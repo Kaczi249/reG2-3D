@@ -23316,3 +23316,62 @@ realistyczne. zauważyłem, że samochody i pedy nie rzucają cienia w Vulkanie.
     **71.93/75.62/69.96**; the OpenGL reference (no GI, no shoulder) is 71.48/75.18/68.78. The overcast noon frame
     is 51.29/55.14/49.30 against GL 60.65/61.87/54.34 (the GI's by-day redistribution, unchanged this turn).
 - **Docs**: this section; `docs-3d/PLAN-3D.md` bullet 657.
+
+## Turn 661 — a closer vehicle camera (2.2 / 2.7) and no self-tilting camera on ramps and stairs
+
+The user: "czy mozesz odrobine przybliżyć kamere w pojazdach? w normalnej jeździe i 3D? wywal też efekt, że przy
+wchodzeniu po schodach/rampach kamera sama się ustawia".
+
+- **Closer vehicle boom.** `sDistanceScale` (`Source/3D/frame3d.cpp`, the per-frame chase setup): a car 2.5 -> **2.2**,
+  a tank 3.0 -> **2.7**; on foot unchanged 1.0. With `kCameraDistance` 0.78 the car's resting boom `wanted` is
+  1.72 cells (was 1.95), at top speed with DISTANCE AT SPEED on (+25 %) 1.94 (was 2.20); measured in a hidden bil run
+  (`REG2_3D_TESTNEWCAR=22.5,87.5,0,1`): `[camdbg] wanted 1.72`, distance at rest 1.716, 1.90-2.00 at speed. The
+  CAMERA DISTANCE option still scales the boom in percent and `REG2_3D_DISTSCALE` still overrides the multiplier.
+- **No self-tilting on ramps/stairs.** Removed the slope follow from `BuildCamera`: the `BoomGroundRise()` ground
+  sampling and the `sRampPitch`/rampPitch block (with `kCameraRampPitchMax`/`kCameraRampClearMax`/`kCameraRampTauIn`/
+  `kCameraRampTauOut` and the `BoomGroundRise` function itself); the camera now keeps the player's own pitch on any
+  ramp or stair. `BoomTerrainLift()` stays in `Clearance()`: it lifts the eye over rising ground behind (descending
+  a ramp) so the boom is not shortened, and does nothing else.
+- **Measured** (hidden GL, bil, the Lubyanka ramp x 196..203, y 53..55, climbed east from 194.5 to the crest at 204):
+  - car: before, `[camdbg]` pitch ran from -0.059 to **+0.058** on the climb (view -0.060; the eye dropped to 0.16
+    below the focus height); after, the view pitch stays -0.060 all the way up and the logged pitch varies
+    -0.060..-0.035 exactly as on the flat street (that range is the look-ahead tilt, -0.043..-0.049 at speed), the eye
+    stays 0.09-0.10 above the focus as on flat ground;
+  - on foot: climbing the same ramp the view pitch stays -0.060 throughout (it used to tilt with the slope).
+- **Checks:** hidden GL bil runs; the bonnet view under the bridge still triggers (headroom 0.90, bonnet 0 -> 0.96 ->
+  0) and the chased car is visible at the new boom; in the open headroom 100, bonnet 0.00; the camera far from walls
+  `distance 1.716` at rest; `upstream_report.py --check` green.
+- Docs: `README-3D.md` (the ramp paragraph rewritten, the CAMERA DISTANCE bullet with the vehicle scales, the
+  `REG2_3D_DISTSCALE` row), `PLAN-3D.md` 661.
+
+## Turn 663 — the flat wagon's deck ends at the art's own ends: the join pattern at both ends, the deck's outline run by run
+
+After turn 658 the Train FB (061) was the fleet's worst plan score (0.9342). Its sprite (55, 88 × 256) has the same
+kind of ends as the Box Car and the locomotive: rows 0..13 and 244..255 are a **join pattern** — a narrow coupling in
+the middle (cols 40..47 → 36..51 → 34..53 → 30..57 at the rear, 30..57 → 34..53 → 38..49 at the front) and the buffer
+blocks at the sides (cols 10..27 / 60..77, 14..23 / 64..73), with the ground showing between them. The deck slab ran
+from station 0 to station 24 (z ±1,0) over all of that, so the end bands read as solid deck. The deck's own outline was
+also the 25 averaged stations: the art's rim is jagged — 0.3281 at the plank ends, 0.2983 between them, alternating
+every few rows (rows 34..47 = 44 px half, 48..49 = 42, 50..59 = 40, …) — which the averaged stations flattened.
+
+**Fix (`tools/models/blender/build_car.py`, `build_onebox` flatbed branch)**:
+- the deck is the art's **body rows 14..243, run by run**: `deck_runs` (55 runs of equal spans, half width = the run's
+  outer pixel column × `cell_x`) become the slab's stations, so the rim follows the plank ends and the notches
+  between them;
+- the two **join bands** (rows 0..13 and 244..255) are built as PAINT boxes in the slab's own thickness
+  (`flatbed_join`, 11 runs, 38 boxes) from the art's spans, the same way the Box Car's (t659) and the locomotive's
+  (t660) joins are;
+- `box_used = deck_st`, so `flank(z, y)` (the chrome pads' placement) reads the raw deck outline.
+
+**Measured** (fleet rebuilt: only `car_061.glb` differs, 82 files byte-identical): Train FB plan IoU **0.9342 →
+0.9582**, triangles 1 512 → **1 892**, slivers 76 → 108, crossings 0, inverted winding 0. Fleet: **384 317**
+triangles (383 937 + 380), slivers 16 537 → **16 569**, plan IoU mean 0.9618 → **0.9621**, `carcheck --all` 83/0,
+0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes.
+
+What is left on the flat wagon's plan: the 2-px slots are pixel-aligned, so a scale-4 rasteriser fills their two
+boundary subpixel columns (the art's hole is exactly 2 px; the geometry is open there — probing the hole in 3D finds
+no triangle); the coupler stubs stand 55 mm past the end plane (the audit's END_MARGIN) and clip the art's top row;
+and the bogie tyres show through the rim slots, which is what the art draws.
+
+Worst plan scores now: Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374, Truck Cab SX 064
+0.9378, Wreck 9 081 0.9386.

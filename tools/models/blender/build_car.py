@@ -7707,11 +7707,43 @@ def build_onebox(bus_style=True):
                       length * 0.5 - (r0 / float(art_h)) * length,
                       [((c0 - art_w * 0.5) * cell_x, (c1 + 1 - art_w * 0.5) * cell_x) for c0, c1 in spans])
                      for r0, r1, spans in gap_art]
+        # The deck is the art's own body rows — 14..243 of the 88 x 256 sprite, run by run, with the join pattern at
+        # the two ends (rows 0..13 and 244..255: a narrow coupling in the middle, the buffer blocks at the sides and
+        # the ground between them) built as boxes like the Box Car's and the locomotive's (turns 659, 660). The
+        # slab used to run wall to wall over the join (turn 663).
+        def _z_row(row):
+            return length * 0.5 - (row / float(art_h)) * length
+
+        deck_runs = [
+            (14, 19, 32.0), (20, 25, 34.0), (26, 27, 38.0), (28, 29, 40.0), (30, 33, 42.0),
+            (34, 47, 44.0), (48, 49, 42.0), (50, 59, 40.0), (60, 65, 44.0), (66, 69, 42.0),
+            (70, 77, 42.0), (78, 83, 44.0), (84, 85, 42.0), (86, 87, 40.0), (88, 95, 40.0),
+            (96, 97, 42.0), (98, 101, 44.0), (102, 103, 42.0), (104, 105, 42.0), (106, 109, 42.0),
+            (110, 113, 42.0), (114, 115, 42.0), (116, 119, 44.0), (120, 121, 42.0), (122, 123, 40.0),
+            (124, 127, 40.0), (128, 129, 40.0), (130, 131, 40.0), (132, 133, 42.0), (134, 139, 44.0),
+            (140, 141, 42.0), (142, 147, 42.0), (148, 149, 42.0), (150, 153, 42.0), (154, 157, 44.0),
+            (158, 159, 44.0), (160, 161, 40.0), (162, 169, 40.0), (170, 171, 40.0), (172, 173, 42.0),
+            (174, 179, 44.0), (180, 187, 42.0), (188, 191, 42.0), (192, 197, 44.0), (198, 199, 42.0),
+            (200, 201, 40.0), (202, 207, 40.0), (208, 211, 42.0), (212, 223, 44.0), (224, 225, 44.0),
+            (226, 227, 42.0), (228, 231, 40.0), (232, 237, 34.0), (238, 243, 32.0),
+        ]
+        deck_top_y = body_top(0.0)
+        deck_st = sorted(((_z_row(r1 + 1), max(0.02, px * cell_x), body_bottom, deck_top_y)
+                          for r0, r1, px in deck_runs), key=lambda st: st[0])
         # A plank deck has square edges: the loft's barrel section narrowed to 0.84 of the half width at the
         # underside, which put the rim's own outline inside the sprite's outer slot (cols 8..9 at 0.77..0.82 of the
         # half), so the deck is the full measured outline from the underside to the top.
-        pierced_slab([(st[0], st[1]) for st in stations], body_bottom, body_top(0.0), deck_gaps, PAINT)
-        box_used = stations
+        pierced_slab([(st[0], st[1]) for st in deck_st], body_bottom, deck_top_y, deck_gaps, PAINT)
+        flatbed_join = [
+            (0, 1, [(40, 47)]), (2, 5, [(36, 51)]),
+            (6, 7, [(14, 23), (36, 41), (46, 51), (64, 73)]),
+            (8, 9, [(10, 27), (36, 41), (46, 51), (60, 77)]),
+            (10, 11, [(10, 27), (34, 53), (60, 77)]), (12, 13, [(10, 27), (30, 57), (60, 77)]),
+            (244, 245, [(10, 27), (30, 57), (60, 77)]), (246, 247, [(10, 27), (34, 53), (60, 77)]),
+            (248, 249, [(12, 27), (34, 53), (60, 75)]), (250, 251, [(16, 23), (34, 53), (64, 73)]),
+            (252, 255, [(38, 49)]),
+        ]
+        box_used = deck_st
         BODY.last_arch_cuts = []
     elif train_join is not None:
         # The shells run between the join bands and are capped there: the art draws the couplings and buffers in the
@@ -8077,6 +8109,15 @@ def build_onebox(bus_style=True):
             beam_h = max(0.008, (car_height - body_bottom) * 0.18)
             beam_w = 2.0 * cell_x
             beam_x = (art_w * 0.5 - 35.0) * cell_x
+            # The two wagons' join pattern at the deck's ends, as boxes in the slab's own thickness.
+            join_y = (body_bottom + deck_top_y) * 0.5
+            join_h = max(0.01, deck_top_y - body_bottom)
+            for r0, r1, spans in flatbed_join:
+                za, zb = length * 0.5 - ((r1 + 1) / float(art_h)) * length, length * 0.5 - (r0 / float(art_h)) * length
+                for c0, c1 in spans:
+                    box((((c0 - art_w * 0.5) * cell_x + (c1 + 1 - art_w * 0.5) * cell_x) * 0.5, join_y,
+                         (za + zb) * 0.5),
+                        ((c1 + 1 - c0) * cell_x, join_h, zb - za), PAINT)
             run_z0, run_z1 = stations_z[0] + length * 0.155, stations_z[-1] - length * 0.155
             for side in (-1.0, 1.0):
                 box((side * sill_x, deck + 0.0006 + sill_h * 0.5, (run_z0 + run_z1) * 0.5),
