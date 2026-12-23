@@ -9109,7 +9109,9 @@ session plan).** Items 31–37 below are older and still open.
     spent casings — on it, its casing atlas gone; turn 634: `blastextras` — scorch marks, shards, hot debris, embers
     and the blast cloud — on it, its three atlases gone; turn 637: `weather` — rain streaks and splash rings — on
     it, the classic 2D hash rain and its atlas ripple cell gone, the 2D additive draw fixed (premultiplied alpha
-    texture and tint) and `Flush2D` added for quads emitted after their layer's turn) — complete
+    texture and tint) and `Flush2D` added for quads emitted after their layer's turn; turn 643: `weather`'s fog
+    wisps — on it, the classic 2D cloud atlas and its veil cell gone, the veil and lightning flash untextured) —
+    complete
     rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
     3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
     wody, wody ze straży pożarnej, hamowania, krwi, oleju, wybuchów i dymu oraz całej reszty efektów, tak żeby była
@@ -22431,3 +22433,42 @@ crossings 0
 −0.0001 is the Beamer's spear break). Sheet views of Romero 000, Beamer 005, Bug 008, Jefferson 031, Stretch
 Limousine 032, Schmidt 036, Miara 037 and Big Bug 038 look clean, and a hidden game run on the model test stand
 (Miara, skin 32) shows the taller car next to the pedestrian.
+
+## Turn 643 — particle rebuild, seventh step: `weather`'s fog wisps go through the shared particle layer, and the classic 2D cloud atlas is gone
+
+Open item 38, step 7 (after the layer itself, turn 619; the game's own particle sprites, turn 626; `fire_smoke`,
+turn 631; `gun_fx`, turn 632; `blastextras`, turn 634; `weather`'s rain, turn 637). The fog wisps of the classic
+top-down frame were the last picture `weather.cpp` still built for itself: a 512×512 atlas made at level start from
+the style's 12 cloud sprite frames (`kFrames`, upscaled 4× bilinear, palette brightness as alpha, box-blurred twice —
+`MakeAtlas`), one cell per `Wisp::mPic` with the sprite's own aspect (`sAspect`), one opaque white cell for the fog
+veil and for the storm's lightning flash, drawn as screen-space quads through `port_DrawMinimap` on the minimap's
+last texture slot (`kAtlasSlot = 63`). The 3D views meanwhile drew the wisps as `AddEffect(0, …)` — the shared smoke
+texture — so the two views showed two different kinds of fog.
+
+- **`port/src/weather.cpp`** (−268 / +65 lines): every wisp is one `PortParticles::Quad` now, in both views:
+  texture 0 (the shared smoke puff), alpha blended, billboard, rotated by `p.mRot`, the fog colour warmed toward
+  `(1.00, 0.55, 0.22)` by `Warmth` (the fires' and blasts' glow, unchanged), alpha
+  `alpha · WispFade(p) · (1 − heat) · 0.40` — the 3D view's own numbers, which the classic frame now takes as they
+  are; `Add3D` emits the same quad (`Emit`), `DrawTopDown` emits it for `Flush2D` (the wisp layer is drawn over the
+  map, as before) and keeps its two height passes (z ≤ `ground + 1.8` first, the higher ones over them). The
+  classic frame keeps its own size factor (`mSize × 0.80`; the 3D view's is `× 2.2`): this camera sits 8 cells
+  above the street and shows a dozen cells, and a 2.2× wisp is half of that picture. **Measured:** with the 3D size
+  factor in the classic frame `ScreenCorners` rejected 495 quads per 30 layer calls (`> 1200 px` half size — a wisp
+  at z ≈ 5 projects to 2500 px across 4.5 cells down); with `× 0.80` 0 are dropped.
+- **The atlas is gone:** `kFrames`, `kNumPics`, `kCell`, `kCols`, `kRows`, `kAtlasW`, `kAtlasH`, `kVeilCell`,
+  `kAtlasSlot`, `sAspect`, `sAtlas`, `sAtlasVersion`, `sAtlasSource`, `sAtlasProcedural`, `SpriteIndex`,
+  `MakeAtlas` and its `if (!MakeAtlas())` gate in `DrawTopDown`, `Wisp::mPic` and the screen-space wisp quad builder
+  (`sXyuv`, `sColours`, `cellU`, `cellV`, the per-cell UVs). The fog veil and the lightning flash are untextured
+  quads now (`port_DrawMinimap(-1, 0, 0, NULL, 0, …)`, the path the weapon wheel and the city map already use), so
+  the weather no longer uploads a texture at all. `AdvanceWisps`, `SpawnWisp`, `WispFade`, `Warmth`, `DensityLevels`
+  and the wind/blast spring are untouched.
+- **Checked** (hidden GL runs, `REG2_3D_FOG=2.5`, 2560×1440): 3D views — `REG2_3D_PARTDBG=1` prints `3D quads
+  emitted last frame: 96` (48 wisps × 2, `count × 2` for TPP and the top-down 3D camera), the haze unchanged; classic
+  top-down (`REG2_3D_TD2D=1`) — `[partdbg] 2D layer 7: … quads drawn … 0 not placed` (wisps, all placed) and soft
+  fog banks over the road; with `REG2_3D_WET=rain` both the fog and the radial rain draw in the classic frame; A/B
+  against the previous build (stashed and rebuilt at the same spot, 90, 96): the old white cloud patches are
+  replaced by the shared smoke puff's softer grey bank, brightness comparable, fps unchanged (94–106 classic,
+  58–113 in the 3D views); `upstream_report.py --check` green (the `weather.cpp` hunks carry the turn-643 markers).
+- **Note:** as with the other migrated modules, `REG2_3D_PARTICLES=0` draws no fog wisps in the classic top-down
+  frame any more (the veil and the flash stay — they are not particles).
+- **Next on item 38:** `heat_haze` (a screen-space refraction, 2D only), then the 2D-only `blood_effects` / `gore`.

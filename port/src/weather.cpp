@@ -550,220 +550,32 @@ WeatherVec EffectiveVec()
 }
 
 // -------------------------------------------------------------------------------------------------------------------
-// The wisps (the rat port's gta2_fog.c): the style's cloud and dust sprites, upscaled 4x, alpha from brightness,
-// blurred into soft haze (make_wisp), drifting and fading.
+// The wisps (the rat port's gta2_fog.c): soft drifting patches of haze around the camera.
+// reG2-3D (turn 643): a wisp is a shared effect particle (PortParticles, the smoke texture 0) in every view - the
+// classic top-down frame drew them from its own atlas of the style's cloud sprites (kFrames, make_wisp's blur) up
+// to this turn; the atlas, its white veil cell and the cloud frames are gone with it.
 // -------------------------------------------------------------------------------------------------------------------
-const s32 kFrames[] = {438, 439, 440, 441, 442, 443, 444, 445, 319, 320, 410, 411};
-const s32 kNumPics = static_cast<s32>(sizeof(kFrames) / sizeof(kFrames[0]));
-const s32 kMaxWisps = 160;
-const s32 kCell = 128; // a picture's cell in the atlas: the sprite, upscaled and softened, with a clear border
-const s32 kCols = 4, kRows = 4;
-const s32 kAtlasW = kCell * kCols, kAtlasH = kCell * kRows; // 512 x 512; cell kNumPics holds the veil's white patch
-const s32 kVeilCell = kNumPics;
-// reG2-3D (turn 637): the top-down rain's own ripple cell is gone - the rain is PortParticles quads in every view
-// now (the shared rain-streak texture 8 and splash-ring texture 9), drawn by ParticleLayer below.
+const s32 kMaxWisps = 160; // reG2-3D (turn 643): the atlas' kFrames/kCell/kCols/kRows/kAtlasW/kVeilCell are gone
 // The wisps and the veil at 0 (none), 1 LIGHT .. 3 THICK, interpolated in between. Their shape follows the rat
 // port's table, its numbers scaled down for our top-down view, which shows a dozen cells across (the rat view is
 // narrower, so the same count and veil washed our whole screen white).
 const s32 kCount[4] = {0, 20, 36, 60};
 const f32 kVeil[4] = {0.0f, 0.035f, 0.075f, 0.14f};
 const f32 kAlpha[4] = {0.0f, 0.28f, 0.40f, 0.52f};
-// The minimap's texture slots (port_DrawMinimap's ids): the minimap uses 0..53 (kNumSlots 27, 2 scales each); the
-// weather's soft fog atlas takes the last one.
-const s32 kAtlasSlot = 63;
+// reG2-3D (turn 643): the cloud-frame atlas (kFrames, kCell, the atlas' white veil cell) is gone - a wisp is a
+// PortParticles quad of the shared smoke texture 0 and the veil is an untextured quad.
 
 struct Wisp
 {
     f32 mX, mY, mZ, mSize, mRot, mVRot, mVx, mVy;
     f32 mOx, mOy, mOvx, mOvy; // pushed by a blast: the offset and its speed, back to 0 (the rat port's fog)
     f32 mAge, mLife; // seconds
-    u8 mPic;
-};
+}; // reG2-3D (turn 643): no mPic any more - every wisp is the same shared smoke texture
 
 Wisp sWisps[kMaxWisps];
 s32 sNumWisps;
 u32 sPushedId; // the last blast the wisps have been pushed by (the rat port's fog)
-f32 sAspect[kNumPics]; // height / width, the sprite's own
-u32 sAtlas[kAtlasW * kAtlasH];
-u32 sAtlasVersion;
-const void* sAtlasSource;
-
-const sprite_index* SpriteIndex(s32 type, s16 idx)
-{
-    return gGtx_0x106C->get_sprite_index(gGtx_0x106C->GetSpriteTrueIndex(type, idx));
-}
-
-// The fog atlas: every cloud frame fitted into its cell, bilinear 4x upscaled with the brightness as alpha (the dark
-// rims vanish), a box blur twice, white with that alpha; and an opaque white cell for the veil and the rain's
-// ripple. Rebuilt when the style's sprites change. A style that carries no cloud frames gets a soft procedural
-// puff in each cell instead, so the 2D fog, the rain streaks and the splashes still draw in every level.
-const char sAtlasProcedural = 0;
-bool MakeAtlas()
-{
-    if (!gGtx_0x106C || !gObjectDefinitions)
-    {
-        return false;
-    }
-    const s32 base = gObjectDefinitions->mDef112BaseSpriteIdx;
-    const sprite_index* pFirst = SpriteIndex(sprite_types_enum::code_obj2_8, static_cast<s16>(base + kFrames[0]));
-    const void* pSource = pFirst && pFirst->mpData ? static_cast<const void*>(pFirst->mpData) : &sAtlasProcedural;
-    if (pSource == sAtlasSource)
-    {
-        return true;
-    }
-    static f32 a[kCell * kCell], b[kCell * kCell];
-    memset(sAtlas, 0, sizeof(sAtlas));
-    for (s32 f = 0; f < kNumPics; f++)
-    {
-        const s16 sprite = static_cast<s16>(base + kFrames[f]);
-        const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::code_obj2_8, sprite);
-        const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
-        const u8* pPal =
-            gGtx_0x106C->GetPalData(gGtx_0x106C->get_phys_pal(gGtx_0x106C->GetTruePalette(palette_types_enum::sprites_2, trueIdx)));
-        if (!pIndex || !pIndex->mpData || !pPal)
-        {
-            // No cloud art in this style: a soft lumpy puff, built from a few sines so it reads as a wisp of haze.
-            sAspect[f] = 0.8f;
-            for (s32 y = 0; y < kCell; y++)
-            {
-                for (s32 x = 0; x < kCell; x++)
-                {
-                    const f32 nx = (static_cast<f32>(x) + 0.5f) / static_cast<f32>(kCell) * 2.0f - 1.0f;
-                    const f32 ny = (static_cast<f32>(y) + 0.5f) / static_cast<f32>(kCell) * 2.0f - 1.0f;
-                    const f32 r = sqrtf(nx * nx + ny * ny);
-                    const f32 lump = 0.62f + 0.24f * sinf(nx * 5.3f + 1.7f) * cosf(ny * 4.1f + 0.6f) +
-                                     0.14f * sinf((nx + ny) * 7.9f + static_cast<f32>(f));
-                    a[y * kCell + x] = ClampF(1.0f - r * 1.05f, 0.0f, 1.0f) * ClampF(lump, 0.0f, 1.0f);
-                }
-            }
-        }
-        else
-        {
-        const f32 sw = static_cast<f32>(pIndex->mWidth), sh = static_cast<f32>(pIndex->mHeight);
-        sAspect[f] = sw > 0.0f ? sh / sw : 1.0f;
-        // Fit the sprite into the cell less a border for the blur (aspect kept).
-        const f32 inner = static_cast<f32>(kCell - 48);
-        const f32 k = sw > sh ? inner / sw : inner / sh;
-        const f32 dw = sw * k, dh = sh * k;
-        const f32 ox = (kCell - dw) * 0.5f, oy = (kCell - dh) * 0.5f;
-        memset(a, 0, sizeof(a));
-        for (s32 y = 0; y < kCell; y++)
-        {
-            for (s32 x = 0; x < kCell; x++)
-            {
-                const f32 fx = (static_cast<f32>(x) + 0.5f - ox) / k - 0.5f, fy = (static_cast<f32>(y) + 0.5f - oy) / k - 0.5f;
-                const s32 x0 = static_cast<s32>(floorf(fx)), y0 = static_cast<s32>(floorf(fy));
-                const f32 tx = fx - static_cast<f32>(x0), ty = fy - static_cast<f32>(y0);
-                f32 v = 0.0f;
-                for (s32 j = 0; j < 2; j++)
-                {
-                    for (s32 i = 0; i < 2; i++)
-                    {
-                        const s32 sx = x0 + i, sy = y0 + j;
-                        f32 l = 0.0f;
-                        if (sx >= 0 && sy >= 0 && sx < pIndex->mWidth && sy < pIndex->mHeight)
-                        {
-                            const u8 c = pIndex->mpData[sy * 256 + sx];
-                            if (c)
-                            {
-                                u32 rgb;
-                                memcpy(&rgb, pPal + c * 256, 4);
-                                // The palette is 0x00RRGGBB: brightness is what the alpha becomes.
-                                l = (0.30f * static_cast<f32>((rgb >> 16) & 0xFF) + 0.55f * static_cast<f32>((rgb >> 8) & 0xFF) +
-                                     0.15f * static_cast<f32>(rgb & 0xFF)) / 255.0f;
-                            }
-                        }
-                        v += l * (i ? tx : 1.0f - tx) * (j ? ty : 1.0f - ty);
-                    }
-                }
-                a[y * kCell + x] = v;
-            }
-        }
-        }
-        // A box blur twice (radius 8), the cell's border zero so the haze fades out before its edge.
-        for (s32 pass = 0; pass < 2; pass++)
-        {
-            const s32 r = 8;
-            for (s32 y = 0; y < kCell; y++)
-            {
-                for (s32 x = 0; x < kCell; x++)
-                {
-                    f32 sum = 0.0f;
-                    s32 n = 0;
-                    for (s32 i = -r; i <= r; i++)
-                    {
-                        const s32 xx = x + i;
-                        if (xx >= 0 && xx < kCell)
-                        {
-                            sum += a[y * kCell + xx];
-                            n++;
-                        }
-                    }
-                    b[y * kCell + x] = sum / static_cast<f32>(n);
-                }
-            }
-            for (s32 y = 0; y < kCell; y++)
-            {
-                for (s32 x = 0; x < kCell; x++)
-                {
-                    f32 sum = 0.0f;
-                    s32 n = 0;
-                    for (s32 i = -r; i <= r; i++)
-                    {
-                        const s32 yy = y + i;
-                        if (yy >= 0 && yy < kCell)
-                        {
-                            sum += b[yy * kCell + x];
-                            n++;
-                        }
-                    }
-                    a[y * kCell + x] = sum / static_cast<f32>(n);
-                }
-            }
-        }
-        const s32 cx = (f % kCols) * kCell, cy = (f / kCols) * kCell;
-        for (s32 y = 0; y < kCell; y++)
-        {
-            for (s32 x = 0; x < kCell; x++)
-            {
-                // A window in to the cell's rim: the blur still leaves a little haze at the border, and bilinear
-                // filtering the quad there would draw its outline.
-                const s32 ex = x < kCell - 1 - x ? x : kCell - 1 - x;
-                const s32 ey = y < kCell - 1 - y ? y : kCell - 1 - y;
-                const s32 edge = ex < ey ? ex : ey;
-                f32 v = a[y * kCell + x] * 1.4f;
-                if (edge < 14)
-                {
-                    const f32 w = static_cast<f32>(edge) / 14.0f;
-                    v *= w * w * (3.0f - 2.0f * w);
-                }
-                v = v > 1.0f ? 1.0f : v;
-                sAtlas[(cy + y) * kAtlasW + cx + x] = static_cast<u32>(v * 255.0f + 0.5f) << 24 | 0xFFFFFFu;
-            }
-        }
-    }
-    // The veil's patch: opaque white.
-    {
-        const s32 cx = (kVeilCell % kCols) * kCell, cy = (kVeilCell / kCols) * kCell;
-        for (s32 y = 0; y < kCell; y++)
-        {
-            for (s32 x = 0; x < kCell; x++)
-            {
-                sAtlas[(cy + y) * kAtlasW + cx + x] = 0xFFFFFFFFu;
-            }
-        }
-    }
-    // reG2-3D (turn 637): the atlas' ripple cell is gone (it only fed the classic top-down rain, now the shared
-    // splash-ring quad).
-    u32 version = 2166136261u;
-    for (s32 i = 0; i < kAtlasW * kAtlasH; i += 7)
-    {
-        version = (version ^ sAtlas[i]) * 16777619u;
-    }
-    sAtlasVersion = version;
-    sAtlasSource = pSource;
-    return true;
-}
+// reG2-3D (turn 643): the wisp atlas (sAspect, sAtlas, MakeAtlas, SpriteIndex) is gone with it.
 
 void SpawnWisp(Wisp& p, f32 x0, f32 y0, f32 x1, f32 y1, f32 ground, f32 camZ, bool anywhere)
 {
@@ -786,8 +598,7 @@ void SpawnWisp(Wisp& p, f32 x0, f32 y0, f32 x1, f32 y1, f32 ground, f32 camZ, bo
     p.mVy = 0.06f * (Rnd() - 0.5f);
     p.mLife = 20.0f + 30.0f * Rnd();
     p.mAge = anywhere ? Rnd() * p.mLife : 0.0f;
-    p.mPic = static_cast<u8>(Rnd() * (kNumPics - 0.01f));
-    p.mOx = p.mOy = p.mOvx = p.mOvy = 0.0f;
+    p.mOx = p.mOy = p.mOvx = p.mOvy = 0.0f; // reG2-3D (turn 643): no mPic - the shared smoke puff is the wisp's shape
 }
 
 // Moves the wisps of the view (its footprint on the ground, the ground's height, the camera's height) and lets it
@@ -1459,19 +1270,7 @@ void DrawTopDown()
         sNumWisps = 0;
         return;
     }
-    if (!MakeAtlas())
-    {
-        if (Debug())
-        {
-            static s32 sWarned;
-            if ((sWarned++ % 120) == 0)
-            {
-                fprintf(stderr, "[weather] 2d: no fog atlas (no style cloud art)\n");
-            }
-        }
-        return;
-    }
-    s32 count = 0;
+    s32 count = 0; // reG2-3D (turn 643): no MakeAtlas gate any more - the fog needs no art of its own
     f32 veil = 0.0f, alpha = 0.0f;
     if (dens > 0.001f)
     {
@@ -1494,15 +1293,14 @@ void DrawTopDown()
     FogColour(fog);
     const u32 fogR = static_cast<u32>(fog[0] * 255.0f) & 0xFF;
     const u32 fogG = static_cast<u32>(fog[1] * 255.0f) & 0xFF;
-    const u32 fogB = static_cast<u32>(fog[2] * 255.0f) & 0xFF;
-    const f32 cellU = 1.0f / static_cast<f32>(kCols), cellV = 1.0f / static_cast<f32>(kRows);
+    const u32 fogB = static_cast<u32>(fog[2] * 255.0f) & 0xFF; // reG2-3D (turn 643): no cellU/cellV - no atlas
     port_AddMinimap(false);
 
-    // The veil first: one quad over the whole frame on the atlas's opaque white cell.
+    // The veil first: one quad over the whole frame (reG2-3D turn 643: untextured - the white patch of the fog atlas
+    // is gone, port_DrawMinimap slot -1 draws the colour as it is).
     if (veil > 0.002f)
     {
-        const f32 sw = static_cast<f32>(pCam->mScreenPxWidth), sh = static_cast<f32>(pCam->mScreenPxHeight);
-        const f32 u = ((kVeilCell % kCols) + 0.5f) * cellU, v = ((kVeilCell / kCols) + 0.5f) * cellV;
+        const f32 sw = static_cast<f32>(pCam->mScreenPxWidth), sh = static_cast<f32>(pCam->mScreenPxHeight); // reG2-3D (turn 643)
         const f32 qx[4] = {0.0f, sw, sw, 0.0f}, qy[4] = {0.0f, 0.0f, sh, sh};
         static const s32 kOrder[6] = {0, 1, 2, 0, 2, 3};
         f32 xyuv[24];
@@ -1512,20 +1310,18 @@ void DrawTopDown()
         {
             xyuv[i * 4] = qx[kOrder[i]];
             xyuv[i * 4 + 1] = qy[kOrder[i]];
-            xyuv[i * 4 + 2] = u;
-            xyuv[i * 4 + 3] = v;
+            xyuv[i * 4 + 2] = 0.0f; // reG2-3D (turn 643): untextured veil
+            xyuv[i * 4 + 3] = 0.0f;
             colours[i] = col;
         }
-        port_DrawMinimap(kAtlasSlot, kAtlasW, kAtlasH, sAtlas, sAtlasVersion, xyuv, colours, 6);
+        port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv, colours, 6); // reG2-3D (turn 643): slot -1 = untextured
     }
 
-    // The wisps: the lower ones first, the higher ones (nearer the lens) over them, all in one call a pass.
-    static f32 sXyuv[kMaxWisps * 6 * 4];
-    static u32 sColours[kMaxWisps * 6];
-    static const s32 kOrder[6] = {0, 1, 2, 0, 2, 3};
-    for (s32 pass = 0; pass < 2; pass++)
+    // reG2-3D (turn 643): the wisps are PortParticles quads of the shared smoke texture 0 here too - the same ones
+    // Add3D emits in the 3D views - the lower ones first, the higher ones (nearer the lens) over them; Flush2D draws
+    // them over the map after this call.
+    for (s32 pass = 0; pass < 2; pass++) // reG2-3D (turn 643): the wisps' two height passes
     {
-        s32 n = 0;
         for (s32 i = 0; i < sNumWisps; i++)
         {
             const Wisp& p = sWisps[i];
@@ -1536,8 +1332,8 @@ void DrawTopDown()
             const f32 wispX = p.mX + p.mOx, wispY = p.mY + p.mOy;
             f32 glow = 0.0f, heat = 0.0f;
             Warmth(wispX, wispY, &glow, &heat);
-            const u32 a = static_cast<u32>(ClampF(alpha * WispFade(p) * (1.0f - heat), 0.0f, 1.0f) * 255.0f);
-            if (a == 0)
+            const f32 a = ClampF(alpha * WispFade(p) * (1.0f - heat) * 0.40f, 0.0f, 1.0f); // reG2-3D (turn 643)
+            if (a < 0.004f)
             {
                 continue;
             }
@@ -1549,40 +1345,25 @@ void DrawTopDown()
                 fg += (0.55f - fg) * glow;
                 fb += (0.22f - fb) * glow;
             }
-            const u32 col = Rgba(static_cast<u32>(fr * 255.0f), static_cast<u32>(fg * 255.0f),
-                                 static_cast<u32>(fb * 255.0f), a);
-            // Smaller than the 3D view's (Add3D): the top-down view shows a dozen cells, a wisp has to be a patch
-            // of haze in it, not half the screen.
-            const f32 sw = p.mSize * 0.80f, sh = sw * sAspect[p.mPic];
-            const f32 cs = cosf(p.mRot), sn = sinf(p.mRot);
-            const f32 rhw = 1.0f / (camZ + (8.0f - p.mZ));
-            const f32 cu0 = (p.mPic % kCols) * cellU, cv0 = (p.mPic / kCols) * cellV;
-            f32 sx[4], sy[4], su[4], sv[4];
-            for (s32 c = 0; c < 4; c++)
-            {
-                const f32 lx = (c == 1 || c == 2) ? sw * 0.5f : -sw * 0.5f;
-                const f32 ly = (c >= 2) ? sh * 0.5f : -sh * 0.5f;
-                const f32 wx = wispX + lx * cs - ly * sn, wy = wispY + lx * sn + ly * cs;
-                sx[c] = scale * (wx - camX) * rhw + cx;
-                sy[c] = scale * (wy - camY) * rhw + cy;
-                su[c] = cu0 + ((c == 1 || c == 2) ? cellU : 0.0f);
-                sv[c] = cv0 + ((c >= 2) ? cellV : 0.0f);
-            }
-            for (s32 k = 0; k < 6; k++)
-            {
-                const s32 c = kOrder[k];
-                f32* pDst = &sXyuv[n * 4];
-                pDst[0] = sx[c];
-                pDst[1] = sy[c];
-                pDst[2] = su[c];
-                pDst[3] = sv[c];
-                sColours[n] = col;
-                n++;
-            }
-        }
-        if (n > 0)
-        {
-            port_DrawMinimap(kAtlasSlot, kAtlasW, kAtlasH, sAtlas, sAtlasVersion, sXyuv, sColours, n);
+            // Smaller than the 3D view's (Add3D): this view's camera is 8 cells above the street and shows only a
+            // dozen cells, so a wisp has to be a patch of haze in it, not half the screen.
+            const f32 size = p.mSize * 0.80f; // reG2-3D (turn 643): the shared smoke quad, projected per layer
+            PortParticles::Quad q;
+            q.mX = wispX;
+            q.mY = wispY;
+            q.mZ = p.mZ;
+            q.mWidth = size;
+            q.mHeight = size;
+            q.mAngle = p.mRot;
+            q.mColour[0] = fr;
+            q.mColour[1] = fg;
+            q.mColour[2] = fb;
+            q.mColour[3] = a;
+            q.mTexture = 0;
+            q.mAdditive = false;
+            q.mFlat = false;
+            q.mNoDepth = false;
+            PortParticles::Emit(q);
         }
     }
 #if defined(GTA2_PORT_SDL)
@@ -1594,8 +1375,7 @@ void DrawTopDown()
     const f32 flash = PortPass3D::WeatherFlash();
     if (flash > 0.001f)
     {
-        const f32 sw = static_cast<f32>(pCam->mScreenPxWidth), sh = static_cast<f32>(pCam->mScreenPxHeight);
-        const f32 u = ((kVeilCell % kCols) + 0.5f) * cellU, v = ((kVeilCell / kCols) + 0.5f) * cellV;
+        const f32 sw = static_cast<f32>(pCam->mScreenPxWidth), sh = static_cast<f32>(pCam->mScreenPxHeight); // reG2-3D (turn 643)
         const f32 qx[4] = {0.0f, sw, sw, 0.0f}, qy[4] = {0.0f, 0.0f, sh, sh};
         static const s32 kOrder[6] = {0, 1, 2, 0, 2, 3};
         f32 xyuv[24];
@@ -1605,11 +1385,11 @@ void DrawTopDown()
         {
             xyuv[i * 4] = qx[kOrder[i]];
             xyuv[i * 4 + 1] = qy[kOrder[i]];
-            xyuv[i * 4 + 2] = u;
-            xyuv[i * 4 + 3] = v;
+            xyuv[i * 4 + 2] = 0.0f; // reG2-3D (turn 643): untextured (the fog atlas is gone)
+            xyuv[i * 4 + 3] = 0.0f;
             colours[i] = col;
         }
-        port_DrawMinimap(kAtlasSlot, kAtlasW, kAtlasH, sAtlas, sAtlasVersion, xyuv, colours, 6);
+        port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv, colours, 6); // reG2-3D (turn 643): slot -1 = untextured
     }
 #endif
 }
@@ -1665,8 +1445,25 @@ void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHalfFov, 
             fg += (0.55f - fg) * glow;
             fb += (0.22f - fb) * glow;
         }
+        // reG2-3D (turn 643): the same quad the classic top-down frame emits (DrawTopDown) - one description of a
+        // wisp for both views.
         const f32 col[4] = {fr, fg, fb, a};
-        PortModels3DDraw::AddEffect(0, wispX, wispY, p.mZ, size, size, p.mRot, col, false);
+        PortParticles::Quad q;
+        q.mX = wispX;
+        q.mY = wispY;
+        q.mZ = p.mZ;
+        q.mWidth = size;
+        q.mHeight = size;
+        q.mAngle = p.mRot;
+        q.mColour[0] = col[0];
+        q.mColour[1] = col[1];
+        q.mColour[2] = col[2];
+        q.mColour[3] = col[3];
+        q.mTexture = 0;
+        q.mAdditive = false;
+        q.mFlat = false;
+        q.mNoDepth = false;
+        PortParticles::Emit(q);
     }
 #else
     (void)pEye;

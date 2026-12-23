@@ -4389,7 +4389,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_PUDDLEREFLECT=<0\|1>` | turn 597: overrides the puddle case of the mirror pass (default: on, a wet frame with no water on screen renders the mirror across the street plane for the puddles). Read every frame |
 | `REG2_3D_LIGHTSHAFT=<f>` | turn 605: the night air's light — a soft additive quad per kept frame light: a halo at every lamp/neon (and a headlight's bulb) and a cone along a beam. 0 off, a number scales the strength (default 1); modern lighting, third-person view only; read every frame. `REG2_3D_LIGHTSHAFTDBG=1` logs the counts |
 | `REG2_3D_SUBMIT3D=<0\|1>` | turn 609: whether the 3D view submits the port's own lights itself (headlights, brake lights, fires, explosions, muzzle flashes) — they were submitted only from the skipped 2D draw. Default on; `0` = the level's grid lights and neon only (the old picture). Read every frame |
-| `REG2_3D_PARTICLES=<0\|1>` | turn 619: the shared effect particle layer's top-down picture (`PortParticles`, `port/src/particles.cpp`) — a particle emitted as one world-space quad is an effect quad in the 3D views and a screen quad of the same shared texture (`port_DrawParticles`, slots 6..17) in the classic top-down view; since turn 637 the modules migrated onto it (`fire_smoke`, `gun_fx`, `blastextras`, `weather`'s rain) draw nothing in the classic top-down frame when this is 0. Default on; `0` = the classic view's own paths only (A/B). Read every frame |
+| `REG2_3D_PARTICLES=<0\|1>` | turn 619: the shared effect particle layer's top-down picture (`PortParticles`, `port/src/particles.cpp`) — a particle emitted as one world-space quad is an effect quad in the 3D views and a screen quad of the same shared texture (`port_DrawParticles`, slots 6..17) in the classic top-down view; since turn 637 the modules migrated onto it (`fire_smoke`, `gun_fx`, `blastextras`, `weather`'s rain and fog wisps) draw nothing in the classic top-down frame when this is 0. Default on; `0` = the classic view's own paths only (A/B). Read every frame |
 | `REG2_3D_TESTPART=1` | turn 619: a row of one quad of every shared effect texture in front of the camera, in whichever view is on — the view-pair check of `PortParticles`; `REG2_3D_PARTDBG=1` prints the classic 2D side's quad counts every 30 layer calls and the 3D side's quads of the previous frame once a second |
 | `REG2_3D_VIEWBOX=<cells>` | turn 615: how many cells a side the game's own 2D view box (`Camera::mViewBounds`) is widened in the behind-the-back view, so traffic and pedestrians spawn and despawn at the edge of the 3D view instead of ~7 cells from the camera (each of those despawns left a fading 3D ghost copy — on a ramp a car doubling and rising). Default **12** (box 12 × 6.8 → ~36 × 20.8 cells), `0` = the game's own box (A/B); the 2D and top-down views are unchanged. Read every frame. `REG2_3D_VIEWDBG=1` prints the box and the model count every 240 frames |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
@@ -4940,6 +4940,16 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   both the texture's alpha (`port_DrawParticles`: a second, premultiplied upload per slot behind `gParticleAddTextures`
   — the `GL_ONE` blend ignores alpha, so an alpha-shaped texture used to come out as a solid square) and the tint's
   alpha (`ToArgb`). `REG2_3D_PARTICLES=0` now also takes the rain out of the classic top-down frame.
+- **Weather's fog wisps on the shared layer (turn 643).** `weather` (`port/src/weather.cpp`) emits its fog wisps as
+  `PortParticles` quads of the shared smoke texture 0 (alpha blended, billboard, rotated by `mRot`, the fog colour
+  warming toward `(1.00, 0.55, 0.22)` near a fire or a blast, alpha `DensityLevels`' alpha × `WispFade` ×
+  `(1 − heat)` × 0.40) in every view — the classic top-down frame used to draw them from its own atlas of the
+  style's 12 cloud sprites (`kFrames`, `MakeAtlas`, `sAtlas`, `sAspect`, `Wisp::mPic`), which is gone, and its fog
+  veil and lightning flash are untextured quads now (`port_DrawMinimap(-1, …)`). The classic frame keeps its own
+  wisp size (`mSize × 0.80`, the 3D view's is `× 2.2`: this camera is 8 cells above the street and shows a dozen
+  cells) and its two height passes (z below `ground + 1.8` first, above after); the wisps are emitted by
+  `PortWeather::DrawTopDown` and drawn by `Flush2D` over the map. `REG2_3D_PARTICLES=0` takes the wisps out of the
+  classic top-down frame too.
 - **The view box the 3D view hands the game (turn 615).** The game's own camera rect (`Camera::mViewBounds`,
   ~12 × 7 cells around the player, `Camera::UpdateBoundaries`) is what spawns and despawns traffic (five cells
   outside it, `TrafficSpawner`) and pedestrians, and what the sprite draw list walks

@@ -1631,3 +1631,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      Dwie nowe kolizje naprawione: chromowana listwa przerywa się na każdym złączu drzwi (`side_door_seams` +
      `flank_strip(gaps=)`, Beamer 005) i marker boczny omija kołnierz nadkola (`arch_lip_width` w
      `add_side_markers`, Miara 037). 378 213 trójkątów (−147), 0 kolizji, 0 odwróconych, carcheck 83/0, plan IoU 0,9585.
+- 643: open item 38 step 7 — `weather`'s fog wisps on the shared layer: one `PortParticles` quad (smoke texture 0)
+  per wisp in every view, the classic 2D cloud atlas (`MakeAtlas`, `kFrames`, `sAtlas`, `sAspect`, `Wisp::mPic`) and
+  its veil cell removed, the veil and the lightning flash untextured (`port_DrawMinimap(-1, …)`) −268 / +65; the
+  classic frame keeps its `× 0.80` wisp size and its two height passes; classic 2D, top-down 3D camera and TPP show
+  the same fog.
