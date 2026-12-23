@@ -350,8 +350,10 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
 // the roof of its 3D model, instead of the upright billboard the attached sprite used to become.
 void AddRoofSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle);
 // A flame particle of a continuous stream (the flamethrower's own particles): an additive, unlit billboard drawn
-// after the bodies, without a shadow, sized so consecutive puffs overlap into one jet.
-void AddFlame(const void* pTexture, float x, float y, float z, float width, float height, float angle);
+// after the bodies, without a shadow, sized so consecutive puffs overlap into one jet. `flat`: laid in the map plane
+// at the height `z` instead, turned by `angle` (an electric arc).
+void AddFlame(const void* pTexture, float x, float y, float z, float width, float height, float angle,
+              bool flat = false);
 // A 3D particle effect quad (the port's own emitters: smoke, fire, sparks, water spray, explosion flashes). `slot`
 // picks one of the procedural soft textures the renderer makes itself (0 smoke, 1 fire, 2 spark, 3 water, 4 flash,
 // 5 spent casing); the quad faces the camera like a billboard, is tinted by `colour` (rgb + alpha) and drawn after

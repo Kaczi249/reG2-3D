@@ -637,6 +637,11 @@ so the player occludes the rear part of the stream and the flames do not occlude
 and particle count stay with the game — the 3D layer changes only the presentation. Bullets/explosions and
 particles of states 3–6, 18–20, 36 have their own paths (unchanged).
 
+Every other sprite that the game draws additively (`Sprite::GetBlendMode() == 2`: a rocket's trail, electric arcs, a
+molotov's flames) goes through `AddFlame` as well, in the game's own size and with the game's own alpha. Bullets,
+rockets with their trail and electric arcs (`IsShot`) lie flat, turned as the game turns them, 0.30 over the layer
+the game draws them on: the height of a gun.
+
 **Weapon, punch, throw, recoil and jump (turn 156).** `JointAnim` now has weapon classes: `1` pistol (one hand),
 `2` two-handed weapon (SMG, shotgun, rocket, flamethrower, dual pistols — the left hand supports the front), `3`
 thrown (molotov, grenade). Without a weapon the hands go into guard, and `punch` (frame progression
@@ -4845,7 +4850,7 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
 - **3D particle effects**: `PortModels3DDraw::AddEffect(slot, x, y, z, w, h, angle, rgba, additive)` — slot 0 smoke,
   1 fire, 2 spark, 3 water, 4 flash; procedural 64×64 textures, pass over bodies/flames (`uSpriteSoft`,
   `uSpriteTint` in the sprite shader). Emitters: `fire_smoke.cpp` (smoke/flames/sparks/explosions from the game's existing emitters)
-  and `frame3d.cpp` (replacing game particle sprites: water 111–123/132, explosions 20–36, 37–40, 56–72, 96, 147–163).
+  and `frame3d.cpp` (replacing game particle sprites: water 111–123/132–145, explosions 20–36, 37–40, 56–72, 96, 147–163).
   `REG2_3D_NOFX=1` disables effect quads; `REG2_3D_TESTFX=1` draws 5 sample quads in front of the camera.
   Since turn 574 the explosion fireball quads follow the game's own frames: 20..36, 56..72 and 147..163 walk a
   0..1 time `t` (white-hot at the start, orange through the boil, deep red and thin at the end, the texture turning

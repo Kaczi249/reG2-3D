@@ -116,7 +116,7 @@ void main()
   // frames behind it is what joins the particles into one stream instead of dark cut-out cards.
   if (uEmissive > 0.5)
   {
-    REG2_OUT_COLOUR(vec4(clamp(texel.rgb * 0.55, 0.0, 1.0), 1.0));
+    REG2_OUT_COLOUR(vec4(texel.rgb * uSpriteTint.rgb, uSpriteTint.a));
     return;
   }
   // Turn 633: the car's night-light overlay — the game's light deltas drawn as a second colour-keyed, unlit quad

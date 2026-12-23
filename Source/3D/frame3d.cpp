@@ -5755,7 +5755,7 @@ bool IsFlameStreamSprite(Sprite* pSprite)
 }
 
 // The game's own particle sprites the 3D view replaces with the port's effect quads: the water cannon's jet and
-// splash (code_obj2 frames 111..123 and 132) and the explosion / flame bursts (20..36, 56..72, 147..163, 37..40,
+// splash (code_obj2 frames 111..123 and 132..145) and the explosion / flame bursts (20..36, 56..72, 147..163, 37..40,
 // 96). Frames 197..204 are the muzzle flash (Particle_4C state 40/41): placeholder squares the top-down view draws at
 // the gun, and the 3D view as a flash at the muzzle. Returns the effect slot (0 smoke, 1 fire, 2 spark, 3 water,
 // 4 flash) or -1.
@@ -5770,7 +5770,7 @@ int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
     {
         *pFrame = frame;
     }
-    if ((frame >= 111 && frame <= 123) || frame == 132)
+    if ((frame >= 111 && frame <= 123) || (frame >= 132 && frame <= 145))
     {
         return 3;
     }
@@ -5793,6 +5793,22 @@ int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
         return 1;
     }
     return -1;
+}
+
+// What flies from a gun: a bullet, a rocket with its trail (frames 104..110 and 164..168) or an electric arc
+// (175..190). The game draws all of these on the layer of the road below.
+bool IsShot(Sprite* pSprite)
+{
+    if (const Object* pObject = pSprite->AsObject2C())
+    {
+        const s32 model = pObject->mModel;
+        return model == objects::rocket_bullet_128 || model == objects::shotgun_bullet_192 ||
+               model == objects::machine_gun_bullet_254 || model == objects::pistol_bullet_265 ||
+               model == objects::electrobaton_bullet_277;
+    }
+    int frame = -1;
+    EffectSlotForParticleSprite(pSprite, &frame);
+    return (frame >= 104 && frame <= 110) || (frame >= 164 && frame <= 168) || (frame >= 175 && frame <= 190);
 }
 
 // One quad of the shared particle layer for a game particle sprite the port replaces (turn 626): the explosion
@@ -5828,12 +5844,16 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
     q->mNoDepth = false;
     if (slot == 3)
     {
-        const float t = (particleFrame >= 111 && particleFrame <= 123) ? (particleFrame - 111) / 12.0f : 0.7f;
-        const float s = particleFrame == 132 ? 0.42f : 0.13f + 0.30f * t;
+        // A splash opens and thins out over its fourteen frames. The water is not additive: the game starts new jet and
+        // splash particles every tick, and together they were a white flash.
+        const bool splash = particleFrame >= 132;
+        const float t = splash ? (particleFrame - 132) / 14.0f : (particleFrame - 111) / 12.0f;
+        const float s = 0.13f + 0.30f * t;
         q->mColour[0] = 0.70f;
         q->mColour[1] = 0.87f;
         q->mColour[2] = 1.0f;
-        q->mColour[3] = particleFrame == 132 ? 0.50f : 0.55f * (1.0f - 0.55f * t);
+        q->mColour[3] = 0.55f * (1.0f - (splash ? 1.0f : 0.55f) * t);
+        q->mAdditive = false;
         q->mWidth = s;
         q->mHeight = s;
     }
@@ -6563,12 +6583,30 @@ bool HideSprite(void* pSprite)
         {
             CarCardTextures(p, pSpriteTexture, &pBodyKey, &pLightsKey);
         }
+        // Shots lie along their way at the height of a gun: they stood on the road like posts.
+        const bool shot = !sTopDown3D && IsShot(p);
         const float cardX = ToF(p->mXy.x);
         const float cardY = ToF(p->mXy.y);
-        const float cardZ = SpriteZ(p);
+        const float cardZ = SpriteZ(p) + (shot ? 0.30f : 0.0f);
         const float cardW = ToF(p->mpVisualShape->mWidth);
         const float cardH = ToF(p->mpVisualShape->mHeight);
         const float cardAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+        if (p->GetBlendMode() == 2)
+        {
+            // What the game adds to the picture (a rocket's trail, an electric arc, a molotov's flames) shines, as the
+            // flame stream does: as a lit cut-out it was a dark card.
+            PortModels3DDraw::AddFlame(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle, shot);
+            PortModels3DDraw::SetLastFade(fade * static_cast<float>(p->GetAlphaBits()) / 255.0f);
+            sInstances++;
+            return true;
+        }
+        if (shot)
+        {
+            PortModels3DDraw::AddFlatSprite(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle);
+            PortModels3DDraw::SetLastFade(fade);
+            sInstances++;
+            return true;
+        }
         // Turn 633: the classic 2D renderer draws a sprite after the map blocks of its own layer and before the layer
         // above (Sprite::ComputeZLayer); the top-down card is depth-tested at that layer's top plane so the ramp
         // under it cannot clip it, while a deck or wall of a higher layer still covers it.
@@ -6651,6 +6689,7 @@ bool HideSprite(void* pSprite)
         const float w = h * 0.45f;
         PortModels3DDraw::AddFlame(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), w, h * 0.62f,
                                    ToF(p->mRotation.rValue) * kAng16ToRadians);
+        PortModels3DDraw::SetLastFade(0.55f);
         sInstances++;
         sSpritesHidden++;
         return true;
