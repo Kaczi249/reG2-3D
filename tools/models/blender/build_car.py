@@ -4608,6 +4608,9 @@ def smooth_profile(points, x):
             (-2.0 * t3 + 3.0 * t2) * ys[i + 1] + (t3 - t2) * span * m[i + 1])
 
 
+FENDER_BUMP_POWER = 0.15
+
+
 def build_beetle():
     """The one-volume Beetle: one dome from the bonnet over the cabin and down the fastback tail, with fenders
     standing proud over the wheels and a round headlight on each front fender.
@@ -4802,6 +4805,12 @@ def build_beetle():
     # the longer one — a Beetle's front fender carries the headlight and runs to the bumper.
     fender_half = max(0.020, width * 0.052)
 
+    def fender_bump(along):
+        """The mudguard's own profile along its length: at the mudguard's width over almost all of it and rounded at
+        the two tips. The old cos**0.35 curve tapered from the axle outwards, so a long mudguard was narrower than
+        the sprite's outline over two thirds of the band the art draws wide (turn 635)."""
+        return max(0.0, math.cos(min(abs(along), 1.0) * math.pi * 0.5)) ** FENDER_BUMP_POWER
+
     def fender(axle_z, span_front, span_rear, top_frac, side):
         reach = max(half_width_at(axle_z), 0.02) * 0.995
         # The mudguard has to start inside the flank and stop at the sprite's outline. On the Bug the default width
@@ -4816,7 +4825,7 @@ def build_beetle():
             t = i / 6.0
             z = axle_z - span_rear + (span_front + span_rear) * t
             along = (z - axle_z) / (span_front if z > axle_z else span_rear)
-            bump = max(0.0, math.cos(min(abs(along), 1.0) * math.pi * 0.5)) ** 0.35
+            bump = fender_bump(along)
             y_top = base + body_h * (top_frac - 0.10 * (1.0 - bump))
             stations_f.append((z, 0.006 + half_w * bump, base + body_h * 0.05, y_top, 0.70))
         with forced_panel_uv():
@@ -4834,10 +4843,31 @@ def build_beetle():
     # The fenders stop short of the doors: they are bolted to the body, not to a panel that has to swing open.
     door_lo = min((span["z0"] for span in DOORS), default=0.0)
     door_hi = max((span["z1"] for span in DOORS), default=0.0)
-    front_to_cabin = min(wheel_radius * 2.4, max(0.04, door_lo - z_front_wheel - 0.012))
-    rear_to_cabin = min(wheel_radius * 2.2, max(0.04, z_rear_wheel - door_hi - 0.012))
-    front_to_nose = min(length * 0.17, max(0.04, z_front_wheel + length * 0.5 - 0.01))
-    rear_to_tail = min(wheel_radius * 2.2, max(0.04, length * 0.5 - z_rear_wheel - 0.01))
+    def outline_extent(axle_z, direction, limit_frac=0.90):
+        """How far a mudguard runs from its axle: to where the sprite's own outline is still at the mudguard's
+        width. The art draws the wide band over the whole mudguard and the body beside it (the Big Bug is 76 px
+        wide from row 4 to row 45 and from row 72 to row 105 against a 16-row wheel), not over two wheel diameters
+        around the axle; and where the outline narrows before the body's end (the Big Bug's round nose) the mudguard
+        stops there instead of standing outside it (turn 635)."""
+        reach = max(half_width_at(axle_z), 0.02) * 0.995
+        limit = reach * limit_frac
+        end = (length * 0.5 - 0.01 - axle_z) if direction > 0 else (axle_z + length * 0.5 - 0.01)
+        step = 0.004
+        d = 0.0
+        while d + step <= end:
+            if raw_half_width_at(axle_z + direction * (d + step)) < limit:
+                break
+            d += step
+        return d
+
+    front_to_nose = max(0.04, outline_extent(z_front_wheel, -1.0))
+    rear_to_tail = max(0.04, outline_extent(z_rear_wheel, 1.0))
+    # Toward the doors the mudguard stops where the door's own panel starts; a beetle without doors (none in the
+    # fleet) keeps the old two-wheel-diameter bound instead.
+    front_to_cabin = min(max(0.04, outline_extent(z_front_wheel, 1.0)),
+                         max(0.04, door_lo - z_front_wheel - 0.012) if DOORS else wheel_radius * 2.4)
+    rear_to_cabin = min(max(0.04, outline_extent(z_rear_wheel, -1.0)),
+                        max(0.04, z_rear_wheel - door_hi - 0.012) if DOORS else wheel_radius * 2.2)
     # The wing's own top: a Beetle's mudguard stands proud of the dome's shoulder beside the bonnet — at 0.46 of
     # the body height it sat just under the dome there and the wings were invisible from above (user, turn 538: the
     # Bug is closest to the 1940s bonnet-and-fenders look but has to be done better).
@@ -4863,24 +4893,19 @@ def build_beetle():
     # cylinder or box inside the fender and cut the paint (car_lamp/car_paint and car_lamp_rear/car_paint on the
     # Bug and the Big Bug, turn 433).
     def fender_mesh_top(z, axle_z, span_front, span_rear, top_frac):
-        zs_f = [axle_z - span_rear + (span_front + span_rear) * i / 6.0 for i in range(7)]
-        ys_f = []
-        for zf in zs_f:
-            along = (zf - axle_z) / (span_front if zf > axle_z else span_rear)
-            bump = max(0.0, math.cos(min(abs(along), 1.0) * math.pi * 0.5)) ** 0.35
-            ys_f.append(base + body_h * (top_frac - 0.10 * (1.0 - bump)))
-        if z <= zs_f[0]:
-            return ys_f[0]
-        if z >= zs_f[-1]:
-            return ys_f[-1]
-        for (za, ya), (zb, yb) in zip(zip(zs_f, ys_f), zip(zs_f[1:], ys_f[1:])):
-            if za <= z <= zb:
-                return lerp(ya, yb, (z - za) / max(1e-9, zb - za))
-        return ys_f[-1]
+        """The mudguard's top line: the smooth `fender_bump` curve the mudguard's rings are sampled from (its seven
+        stations sit on the curve, so the chords between them lie below it and a lamp on the curve never cuts the
+        fender). The curve has no kink at a station either — the interpolated polyline the lamp used to ride gave
+        the headlight tube a 30-degree bend and its rings crossed (10 inverted triangles on each beetle, turn 635)."""
+        along = (z - axle_z) / (span_front if z > axle_z else span_rear)
+        return base + body_h * (top_frac - 0.10 * (1.0 - fender_bump(along)))
 
     lamp_r = max(0.020, width * 0.052)
     for side in (-1.0, 1.0):
-        lz = z_front_wheel - front_to_nose * 0.62
+        # The lamp's ring has to stay inside the mudguard: the mudguard now ends where the sprite's outline narrows
+        # (the Big Bug's round nose, turn 635), and a lamp at 0.62 of a short nose extent landed its front ring on
+        # the mudguard's own tip, where the tube's frame kinks and its faces wind inside out.
+        lz = max(z_front_wheel - front_to_nose * 0.62, z_front_wheel - front_to_nose + lamp_r * 1.35)
         reach = max(half_width_at(z_front_wheel), 0.02) * 0.995
         lx = side * max(0.02, reach - lamp_r * 1.10)
         z0_l, z1_l = lz + lamp_r * 0.9, lz - lamp_r * 1.0
@@ -4903,7 +4928,10 @@ def build_beetle():
         # inside the egg dome's side, which is wider there than the fender (car_lamp_rear/car_paint, turn 433).
         # The flank is the dome's own loft polyline, not `dome_half_at_height`'s analytic arc — that runs up to
         # 2 mm inside the egg's mesh at the shoulder and the plaque's skirt cut it on the Big Bug.
-        rz = z_rear_wheel + rear_to_tail * 0.55
+        # The tail lamp stays at the axle's own shoulder whatever the mudguard's length: the mudguard now runs to
+        # the sprite's wide band (turn 635) and a lamp at 0.55 of it slid off the fender's shoulder onto the dome's
+        # narrowest flank, where the plaque's grid refined to 19 x 66 (5 344 triangles for one lamp).
+        rz = z_rear_wheel + min(rear_to_tail * 0.55, wheel_radius * 1.22)
         top_r = max(fender_mesh_top(rz + dz, z_rear_wheel, rear_to_tail, rear_to_cabin, rear_fender_top)
                     for dz in (-0.012, 0.0, 0.012))
         lamp_y = lamp_r * 1.5

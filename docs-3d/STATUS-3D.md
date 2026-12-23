@@ -8806,7 +8806,11 @@ session plan).** Items 31–37 below are older and still open.
    between the arch lips); turn 618 made the bonnet the sprite's own catwalk trapezoid (measured `half_front` →
    `half_cowl` line, scuttle flare out to the body) and ran the front wing to the scuttle. Turn 628 narrowed the
    flattening `straight_side` does to the cabin's own station span, so the nose, bonnet and tail keep the width the
-   art draws (fleet plan IoU mean 0.9596 → 0.9621, Tow Truck 0.921 → 0.955). Still open: the wing is
+   art draws (fleet plan IoU mean 0.9596 → 0.9621, Tow Truck 0.921 → 0.955). Turn 629 kept the trains' coupling gap,
+   turn 630 made the Fire Truck's cab the widest part of its outline and fixed `modelsheet.plan_iou` (per pixel, not
+   per packed byte — the numbers above are on the old byte basis, ~+0.004), turn 635 ran the Beetle mudguards out to
+   the sprite's own wide band (Big Bug 0.9255 → 0.9513, Bug 0.9680 → 0.9723; fleet mean per pixel 0.9578 → 0.9583).
+   Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
    bodies with their coupling gap, the trains' inset side rails, per-car bonnet vents/ornaments) is still modelled
@@ -22064,3 +22068,48 @@ the renderer's `AddEffect` quads for the 3D one (`sIn3D = TppActive()`).
   draws no shared quads in the classic top-down frame (the extras appear in the 3D views only).
 - **Next on item 38:** `weather` (rain streaks, splash rings, ground wisps), then `heat_haze`, and the 2D-only
   `blood_effects` / `gore`.
+
+## Turn 635 — the Beetle mudguards run to the sprite's own wide band
+
+The two beetle bodies (008 Bug, 038 Big Bug) are the only cars whose flank is held to the cabin's own width with the
+mudguards standing out to the outline (`build_beetle`); the Big Bug was the 5th lowest plan IoU of the fleet
+(0.9255 per pixel) and its profile against the sprite showed two plain mismatches:
+
+- **The mudguards were two wheel diameters long.** `front_to_nose = min(length·0.17, …)`, `rear_to_tail =
+  min(wheel_radius·2.2, …)` around each axle, while the Big Bug's art draws a 76 px wide band from row 4 to row 45
+  (the fastback tail — 0.32 of the length) and from row 72 to row 105 (the nose). Over rows 4..18 and 70..82 the
+  mudguard was absent and the silhouette dropped to the dome's 58.6 px: ~250 px of blue per end.
+- **Mudguard nose reached past the art's round nose.** The far extent ran to 0.01 from the body's end, where the
+  art's outline narrows to 40..24 px (rows 108..113): ~100 px of red.
+- **The wing tapered from the axle.** `bump = cos(along·π/2)^0.35` put the outer edge at 0.89 of the reach a third of
+  the way along and 0.71 at two thirds; on a band as long as the art's the wing must stay at the outline.
+
+**Fix (`build_beetle`, build_car.py)**
+1. `outline_extent(axle_z, direction, limit_frac=0.90)` — a mudguard runs from its axle while the sprite's own
+   measured outline (`raw_half_width_at`, the un-smoothed stations: the 3-point average moved the Big Bug's nose
+   boundary 3 rows) is still ≥ 0.90 of its reach (the half width at the axle × 0.995). Four extents come from it:
+   `front_to_nose`, `rear_to_tail` and both cabin-side ones (those still capped by the door's panel edge — the
+   fenders are bolted to the body, not to a panel that swings open; the old `wheel_radius·2.4` bound stays as the
+   fallback for a beetle without doors). Big Bug measured: rear wing 0.129 → 0.193 toward the tail, front wing
+   0.138 → 0.082 toward the nose, front cabin side 0.141 → 0.152 (the door limit), rear cabin side unchanged.
+2. `fender_bump(along)` replaces the two inline copies: `cos(t·π/2) ** FENDER_BUMP_POWER`, `FENDER_BUMP_POWER`
+   0.35 → **0.15** (measured sweep on the plan mask: 0.35 → 038 0.9475, 0.25 → 0.9490, 0.18 → 0.9499, 0.12 → 0.9511,
+   0.10 → 0.9513, 0.06 → 0.9538, 008 flat at 0.9717; 0.06 was declined — the mudguard's top droop `0.10·(1−bump)`
+   turns the wing into a flat pipe).
+3. `fender_mesh_top` is now the smooth curve itself (the mudguard's seven stations sit on it, so the chords lie
+   below): the lamp path no longer rides an interpolated polyline. With the shorter nose extent the lamp's front ring
+   landed on the mudguard's tip where the polyline kinks — the headlight tube bent 30° and its rings crossed
+   (**10 inverted-winding triangles on each beetle**, caught by the sheet report before the commit).
+4. The headlight's own centre is clamped inside the mudguard: `lz = max(z_front_wheel − front_to_nose·0.62,
+   z_front_wheel − front_to_nose + lamp_r·1.35)`.
+5. The tail lamp stays at the axle's shoulder whatever the mudguard's length: `rz = z_rear_wheel + min(rear_to_tail
+   ·0.55, wheel_radius·1.22)` — at 0.55 of the longer tail extent it slid onto the dome's narrowest flank and the
+   plaque's grid refined to 19 × 66 (5 344 triangles for one lamp; now 1 424).
+
+**Measured** (2 models rebuilt, the other 81 byte-identical; plan IoU per pixel, modelsheet, same atlas):
+Big Bug 038 **0.9255 → 0.9513**, Bug 008 **0.9680 → 0.9723**, fleet mean 0.9580 → 0.9583, triangles 038
+7 770 → 8 430 (+660: the tail lamp plaque 848 → 1 424, the front lamp 120 → 152, the mudguards' own rings the
+same), 008 7 644 → 7 768; fleet **377 269 → 378 053**. Slivers 008 175 → 181, 038 196 → 198. `carcheck.py --all`
+83 cars 0 flagged, audit 0 overhangs, 0 crossings (Big Bug and Bug), 0 duplicate triangle sets, `test_build_car.py`
+passes; the sheets (top view: both wings reach the art's band, the nose stays the dome's own taper) and a hidden
+game run on the model test stand (Big Bug, skin 33).

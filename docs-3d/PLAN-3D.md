@@ -1580,3 +1580,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 634: open item 38 step 5 — `blastextras` on the shared layer: scorch (6), shards and hot debris (7), embers (2) and
   the blast cloud (0) emit `PortParticles` quads; the module's three procedural atlases, its screen-space quad path
   and `sIn3D` removed (−405 / +97); classic 2D, top-down 3D camera and TPP draw the same explosion extras.
+- 635: the Beetle mudguards run to the sprite's wide band — `outline_extent()` in `build_beetle` reads the measured
+  outline (`raw_half_width_at`) for the four wing extents (cabin side still capped by the doors), `fender_bump()` with
+  `FENDER_BUMP_POWER` 0.35 -> 0.15 keeps the wing at the outline's width, the headlight tube rides the smooth
+  `fender_mesh_top` curve (the interpolated polyline kinked it: 10 inverted-winding triangles per beetle) and is
+  clamped inside the wing, the tail lamp plaque stays at the axle's shoulder. Big Bug 038 plan IoU 0.9255 -> 0.9513
+  (7 770 -> 8 430 tris), Bug 008 0.9680 -> 0.9723, fleet mean 0.9580 -> 0.9583, 378 053 tris, slivers 008 175 -> 181 /
+  038 196 -> 198, `carcheck --all` 83/0, 0 overhangs, 0 crossings, 0 doubles, `test_build_car.py` passes, Big Bug shot
+  in a hidden game run.

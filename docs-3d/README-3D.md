@@ -6354,3 +6354,21 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Fire Truck 017: plan IoU 0.9031 → 0.9270 (per-pixel metric), 3 898 → 3 970 triangles, fleet 377 269, slivers 017
   234 → 247, `carcheck --all` 83 cars 0 flagged (was 1), 0 overhangs, 0 crossings, 0 duplicate triangle sets,
   `test_build_car.py` passes.
+
+### Car models: the Beetle mudguards run to the sprite's wide band (turn 635)
+
+- `tools/models/blender/build_car.py`, `build_beetle`:
+  - `outline_extent(axle_z, direction, limit_frac=0.90)`: a mudguard runs from its axle while the sprite's measured
+    outline (`raw_half_width_at`) is still ≥ 0.90 of its reach. The four extents come from it; the two cabin-side
+    ones are still capped by the door panel's edge (a beetle without doors falls back to `wheel_radius·2.4`/`2.2`).
+    Big Bug: the rear wing now reaches the art's fastback band (0.129 → 0.193), its nose wing stops at the round
+    nose (0.138 → 0.082).
+  - `fender_bump(along)` with `FENDER_BUMP_POWER = 0.15` (was cos**0.35 inline): the mudguard stays at the outline's
+    width over almost all its length and rounds only at the tips.
+  - `fender_mesh_top` is the smooth curve (no station kink): the headlight tube follows it instead of an
+    interpolated polyline; the lamp's centre is clamped inside the mudguard (`+ lamp_r·1.35`) and the tail lamp's
+    plaque stays at the axle's shoulder (`min(rear_to_tail·0.55, wheel_radius·1.22)` — at 0.55 of the long tail it
+    refined to 19 × 66, 5 344 triangles for one lamp).
+- Big Bug 038 plan IoU 0.9255 → 0.9513 (7 770 → 8 430 triangles), Bug 008 0.9680 → 0.9723 (7 644 → 7 768); fleet
+  mean 0.9580 → 0.9583, fleet 378 053 triangles; slivers 008 175 → 181, 038 196 → 198; `carcheck --all` 83/0,
+  0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes.
