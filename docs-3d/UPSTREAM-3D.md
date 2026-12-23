@@ -56,6 +56,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/compat/src/main.cpp` | 2 | include + `port_InstallWindowsCrashFilter()` in `main` (Windows SEH; implementation: `compat/src/crash_report.cpp`, new file). |
 | `port/compat/src/dinput.cpp` | 23 | device list on the heap (`Devices()` — closes a UAF on `exit()` from the frame limit) + `pDev->Push(port_SteerDik(dik), …)` (swapping controls in 3D). |
 | `port/compat/src/pad.cpp` | 37 | `port_SetSteerInvert`/`port_SteerDik`/`port_ControlKey`/`port_AltControlKey`, `Press()` with control mapping, `port_MouseMovedFrame` (`sMouseMovedFrame`). |
+| `port/compat/src/mouse.cpp` | 39 | `port_MousePos` finds the pointer on the frontend's centred page; `port_MouseEndFrame` leaves the relative mouse mode of the 3D view's mouse look for a menu, when no game runs and once `V` has gone back to the top-down view. |
 | `port/compat/src/port_platform.hpp` | 14 | declarations of the above input functions (3 lines each). |
 | `port/compat/src/window.cpp` | 7 | `REG2_3D_HIDDEN` — the window does not show up on the desktop (background tests). |
 | `port/renderer/gbh_api.cpp` | 99 | triangle capture in `RenderVerts` when `PortWorld3D::Capturing()` (level bake) + `port_FrameLights()` (per-frame light list for 3D) + the `lit` path with `mPerPixelLighting` (sun and shadows work also in full ambient) + `port_ResolveAlphaTexture()` (sprite alpha texture for top-down shadows) + `carLift` in `RenderVerts` (car shadow in top-down computed from the roof, not from the feet — turn 161). |
