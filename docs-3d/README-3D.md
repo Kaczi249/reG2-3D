@@ -4909,6 +4909,13 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   (`models_sprite.vert.glsl`: `uSpriteSoft > 0.5`), which is what made the cone point along the road instead of
   the screen's x axis — the same fix puts the rain streak's slant, the fireball spin and the debris rotation back in
   the 3D views (the game's sprite cards keep the old rule: their angle is a ground yaw).
+  **Turn 657**: the casters drawn into the sun/lamp depth maps take the *pass's own* frame rows now — the caster
+  model and sprite descriptor sets bind the shadow slice (`pass · 512 B`) instead of the colour pass's frame block,
+  which held the far box (extent 280) and drew a car or a body at 1/8.75 of its size in the 32-cell near cascade
+  (no shadow under any car or ped near the player). The Vulkan light is softer too: a highlight shoulder above 0.80
+  (`lighting.glsl` `Shade`), twice the penumbra disk by day (`core.glsl` `ShadowTaps`) and `kSunBounce` 0.18 → 0.26.
+  `REG2_3D_VKSHADOWDBG=1` prints the near slice; `REG2_3D_VKSHADOWDUMP` now dumps the maps with the frame's
+  captured casters so a missing model shadow shows up in the dump.
 - **The shared particle layer (turn 619, open item 38).** `PortParticles` (`port/src/particles.{hpp,cpp}`) is the
   one description of an effect particle for both pictures: a `Quad` in world cells (centre, size, angle, RGBA tint,
   one of the 12 shared procedural textures of `MakeEffectPixels`, additive / flat / no-depth flags). `Emit` sends it

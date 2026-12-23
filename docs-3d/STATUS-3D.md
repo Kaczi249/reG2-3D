@@ -23276,3 +23276,43 @@ stations), slivers 16 488 → **16 537**, crossings 0, inverted winding 0, `carc
 
 Worst plan scores now: Train FB 061 0.9342, Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374,
 Truck Cab SX 064 0.9378, Wreck 9 081 0.9386.
+
+## Turn 657 — Vulkan: cars and peds cast their shadows again (the caster's light projection took the far map's frame), and a softer daylight (highlight shoulder, wider penumbra, more bounce)
+
+The user: "poprawiaj dalej vulkan, światło jest zbyt ostre i prześwietlone, zamiast tego chcę żeby było miękkie i
+realistyczne. zauważyłem, że samochody i pedy nie rzucają cienia w Vulkanie."
+
+- **No shadows from cars and peds — the depth passes' casters were projected with the colour pass's frame block**
+  (`vk3d.cpp`). `recordCasters` draws the models and sprite cards captured from the GL shadow pass with the *model*
+  pipeline, whose vertex stage projects a caster with `ProjectLight`/`ProjectLamp` — and those read the light's
+  centre, extent and depth from the frame block. The caster descriptor sets bound `o.mFrameBuffer` (the colour
+  pass's rows: the far sun box, extent 280, depth ±300), so in the near cascade's 32-cell map a car or a body was
+  drawn at 32/280 = 1/8.75 of its size near the far box's centre — a few stray fragments, and no shadow under any
+  car or ped near the player. The world's own depth draws were right (they bind the shadow slice through the
+  shadow layout's dynamic descriptor). Fix: one caster model/sprite descriptor set **per shadow pass slice**
+  (`casterPassCount = shadowPassCount`, `casterModelSetTotal`/`casterSpriteSetTotal` in `passSetCount`), each
+  binding the slice's own rows (`VkDescriptorBufferInfo` offset `pass · kShadowSlice`, 512 B); `recordCasters`
+  indexes `casterModelSets[slice · count + group]` / `casterSpriteSets[slice · count + group]`.
+  **Measured**: `REG2_3D_VKSHADOWDUMP` (now dumped with the frame's captured casters, `shadow.mWithModels = true`)
+  against the same dump from a `REG2_3D_NOMODELSHADOW=1` run at the same spot (tp 90,96, hour 12, clear): the near
+  map differs by **12 283 px**, all *nearer* than the world (a caster only writes a smaller depth) — ped
+  silhouettes **0.20 × 0.48 cells**, i.e. 26 × 61 texels at the near map's 128 texels/cell, which is a ped's 0.25 ×
+  0.8 cell body thrown by the sun; before the fix the same casters came out ~8.75× too small. `[vk3d] casters pass
+  1: 841 of 841 model draws, 4 of 4 sprite cards`; `REG2_3D_VKSHADOWDBG=1` prints the near slice (centre 90 98 2,
+  extent 32, depth −52..52 against the far extent 280). The far map's caster diff is 0 (no far-pass casters: the GL
+  far pass is cached, as designed).
+- **The light: softer highlights, a wider penumbra, more bounce — Vulkan programs only** (`REG2_VK_UNIFORMS`, so
+  the OpenGL renderer stays the reference it was since turn 371).
+  - `shader/lighting.glsl` `Shade`: a highlight shoulder above 0.80 instead of the hard clip — `min(c, 0.80) + 0.20
+    · (1 − exp(−(c − 0.80)/0.20))`, so a sunlit face at 1.0 lands at 0.93, 1.5 at 0.99 and only past that reaches
+    white; the sunlit pavement, the paint glint and the skylight no longer flatten into white patches with a hard
+    edge (`plain < 0.5`, the sprite-plain path keeps its own colours).
+  - `shader/core.glsl` `ShadowTaps` (the 3D view's Vogel-disk branch): the penumbra disk is twice the size by day
+    (`daySoft = 1 + 1.0·(1 − night) + 0.9·(1 − night)·clamp((0.78 − sun.z)/0.30)`), the low-sun and moon terms kept
+    on top: the noon disk goes from 1.6 to 3.2 texels (about 2.5 cm on the near cascade, 22 cm on the far one).
+  - `shader/lighting.glsl`: the sun's own bounce `kSunBounce` 0.18 → 0.26 — a shadowed face next to a sunlit one
+    read as a cut-out; the fill is what seats the shadow in the picture.
+  - **Measured** (noon, TPP at 90,96, 2560×1440, clear, before → after): frame mean 72.30/78.34/73.04 →
+    **71.93/75.62/69.96**; the OpenGL reference (no GI, no shoulder) is 71.48/75.18/68.78. The overcast noon frame
+    is 51.29/55.14/49.30 against GL 60.65/61.87/54.34 (the GI's by-day redistribution, unchanged this turn).
+- **Docs**: this section; `docs-3d/PLAN-3D.md` bullet 657.

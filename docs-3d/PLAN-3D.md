@@ -1736,3 +1736,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 653. Braki „lid” tylko dla bloków płaskich, a `build_edit_layer` nie rysuje wieka edycji na skosie/partialu —
      108 takich wierszy (76 part + 32 ramp) wypadło z `edits3d_bil.csv`, które zostało 25 965 czystych edycji.
 662: a wreck keeps its measured outline (straight_side's outline branch returned the 3-point average) — ten wrecks rebuilt, eight gain (Wreck 9 0.9341 -> 0.9386, Wreck 6 0.9392 -> 0.9451, Wreck 0 0.9647 -> 0.9691, Wreck 1 0.9740 -> 0.9773), fleet 383 937 tris, mean 0.9618
+657. Vulkan: cienie samochodów i pedów wracają — zbiory deskryptorów casterów (modeli i kart sprite) były
+     przypięte do ramki passu koloru (projekcja dalekiego słońca: zasięg 280 zamiast 32), teraz jeden zbiór na
+     każdy plaster shadow passu (`pass · kShadowSlice`), więc model cienia ląduje w mapie near we właściwej
+     skali (ped 0,20 × 0,48 ogniwa). Światło miększe (tylko `REG2_VK_UNIFORMS`): rampa na prześwietlenia powyżej
+     0,80 (`min(c,0,80)+0,20·(1−exp(−(c−0,80)/0,20))`), dwa razy szerszy dysk półcienia w dzień (1,6 → 3,2
+     texela), `kSunBounce` 0,18 → 0,26; średnia klatki w południe 72,3/78,3/73,0 → 71,9/75,6/70,0 (OpenGL 71,5/75,2/68,8).

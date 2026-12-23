@@ -3687,6 +3687,14 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             rows[13][0] = rows[13][2];
             rows[13][1] = rows[13][3];
             putRows(nearSlice, rows);
+            if (getenv("REG2_3D_VKSHADOWDBG"))
+            {
+                fprintf(stderr,
+                        "[vk3d] near slice %d: centre %.2f %.2f %.2f extent %.1f depth %.1f..%.1f (far centre %.2f "
+                        "%.2f %.2f extent %.1f)\n", nearSlice, rows[12][0], rows[12][1], rows[12][2], rows[9][3],
+                        rows[13][0], rows[13][1], params.mFrame[12][0], params.mFrame[12][1], params.mFrame[12][2],
+                        params.mFrame[9][3]);
+            }
         }
         if (haveLampAtlas)
         {
@@ -5028,10 +5036,19 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
         }
     }
+    // Turn 657: a caster model or sprite card is projected by the model program's ProjectLight / ProjectLamp, which
+    // read the light's centre, extent and depth (or the lamp's rows) from the frame block — and the caster sets
+    // bound the colour pass's frame block (o.mFrameBuffer), so the near cascade's casters were projected with the
+    // FAR map's centre, extent and depth range: a car or a body landed at the far box's scale near its centre and
+    // cast nothing where it stands (the user's "samochody i pedy nie rzucają cienia w Vulkanie"). One caster set
+    // per shadow pass slice, binding that slice's own frame rows.
+    const int casterPassCount = shadowPassCount;
+    const int casterModelSetTotal = casterPassCount * casterModelSetCount;
+    const int casterSpriteSetTotal = casterPassCount * casterSpriteSetCount;
     // The model, sprite and caster sets follow the frame's draws (how many distinct texture sets they name, which
     // buffers and textures they sample), so they are allocated from the shot pool and written every shot.
     const int passSetCount =
-        modelSetCount + spriteSetCount + casterModelSetCount + casterSpriteSetCount + casterCardSetCount;
+        modelSetCount + spriteSetCount + casterModelSetTotal + casterSpriteSetTotal + casterCardSetCount;
     if (passSetCount > 0 || o.mShotPool)
     {
         if (!EnsureShotPool(o, passSetCount) ||
@@ -5069,8 +5086,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             return false;
         }
     }
-    std::vector<VkDescriptorSet> casterModelSets(static_cast<size_t>(casterModelSetCount), VK_NULL_HANDLE);
-    for (int s = 0; s < casterModelSetCount; s++)
+    std::vector<VkDescriptorSet> casterModelSets(static_cast<size_t>(casterModelSetTotal), VK_NULL_HANDLE);
+    for (int s = 0; s < casterModelSetTotal; s++)
     {
         VkDescriptorSetAllocateInfo allocateInfo = {};
         allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -5084,8 +5101,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             return false;
         }
     }
-    std::vector<VkDescriptorSet> casterSpriteSets(static_cast<size_t>(casterSpriteSetCount), VK_NULL_HANDLE);
-    for (int s = 0; s < casterSpriteSetCount; s++)
+    std::vector<VkDescriptorSet> casterSpriteSets(static_cast<size_t>(casterSpriteSetTotal), VK_NULL_HANDLE);
+    for (int s = 0; s < casterSpriteSetTotal; s++)
     {
         VkDescriptorSetAllocateInfo allocateInfo = {};
         allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -5358,7 +5375,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     // A pass set sampling one texture at binding 1 (dummy everywhere else), for the depth passes' casters: the
     // shadow-pass fragment only reads the sheet (the foliage cut-out / the sprite silhouette's alpha).
-    auto writeTexturePassSet = [&](VkDescriptorSet set, int textureIndex, const VkDescriptorBufferInfo* pDynamic) {
+    auto writeTexturePassSet = [&](VkDescriptorSet set, int textureIndex, const VkDescriptorBufferInfo* pFrame,
+                                   const VkDescriptorBufferInfo* pDynamic) {
         VkDescriptorImageInfo sheetInfo = {o.mShadowSampler, o.mDummy.mView,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         if (textureIndex >= 0 && static_cast<size_t>(textureIndex) < o.mModelTextures.size())
@@ -5412,7 +5430,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             writes[index].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             writes[index].pImageInfo = pInfo;
         };
-        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &frameInfo);
+        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, pFrame);
         addImage(1, 1, &sheetInfo);
         addImage(2, 2, &farInfo);
         addImage(3, 3, &nearInfo);
@@ -5430,20 +5448,28 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         sVk.vkUpdateDescriptorSets(sDevice, 15, writes, 0, nullptr);
     };
     {
+        // Turn 657: per shadow pass slice — the slice's own frame rows are the light projection the casters of that
+        // pass are drawn with (binding 0 is a plain uniform buffer, so the slice is the descriptor's own offset).
         const VkDescriptorBufferInfo casterModelFrameInfo = {o.mCasterModelBuffer, 0,
                                                              static_cast<unsigned int>(sizeof(PortVkModels::Block))};
-        for (int s = 0; s < casterModelSetCount; s++)
-        {
-            writeTexturePassSet(casterModelSets[static_cast<size_t>(s)],
-                                static_cast<int>(casterModelTextures[static_cast<size_t>(s)]),
-                                &casterModelFrameInfo);
-        }
         const VkDescriptorBufferInfo casterSpriteFrameInfo = {o.mCasterSpriteBuffer, 0, kSpriteBlockBytes};
-        for (int s = 0; s < casterSpriteSetCount; s++)
+        for (int pass = 0; pass < casterPassCount; pass++)
         {
-            writeTexturePassSet(casterSpriteSets[static_cast<size_t>(s)],
-                                static_cast<int>(casterSpriteTextures[static_cast<size_t>(s)]),
-                                &casterSpriteFrameInfo);
+            const VkDescriptorBufferInfo passFrameInfo = {o.mShadowFrameBuffer,
+                                                          static_cast<VkDeviceSize>(pass) * kShadowSlice,
+                                                          static_cast<VkDeviceSize>(sizeof(params.mFrame))};
+            for (int s = 0; s < casterModelSetCount; s++)
+            {
+                writeTexturePassSet(casterModelSets[static_cast<size_t>(pass * casterModelSetCount + s)],
+                                    static_cast<int>(casterModelTextures[static_cast<size_t>(s)]),
+                                    &passFrameInfo, &casterModelFrameInfo);
+            }
+            for (int s = 0; s < casterSpriteSetCount; s++)
+            {
+                writeTexturePassSet(casterSpriteSets[static_cast<size_t>(pass * casterSpriteSetCount + s)],
+                                    static_cast<int>(casterSpriteTextures[static_cast<size_t>(s)]),
+                                    &passFrameInfo, &casterSpriteFrameInfo);
+            }
         }
     }
     // Turn 345: the card sets under the shadow layout — the frame block through the dynamic descriptor (the pass's
@@ -5844,8 +5870,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                         VkDeviceSize quadOffset = 0;
                         sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mSpriteVertexBuffer, &quadOffset);
                     }
-                    VkDescriptorSet set =
-                        casterSpriteSets[static_cast<size_t>(casterSpriteGroupOfDraw[static_cast<size_t>(i)])];
+                    VkDescriptorSet set = casterSpriteSets[static_cast<size_t>(
+                        slice * casterSpriteSetCount + casterSpriteGroupOfDraw[static_cast<size_t>(i)])];
                     const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kSpriteSlice;
                     sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1,
                                                 &set, 1, &dynamicOffset);
@@ -5923,7 +5949,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                         sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &range.mMesh->mVertex, &modelOffset);
                         sVk.vkCmdBindIndexBuffer(o.mCommands, range.mMesh->mIndex, 0, VK_INDEX_TYPE_UINT32);
                     }
-                    VkDescriptorSet set = casterModelSets[static_cast<size_t>(range.mGroup)];
+                    VkDescriptorSet set = casterModelSets[static_cast<size_t>(
+                        slice * casterModelSetCount + range.mGroup)];
                     const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kModelStride;
                     sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1,
                                                 &set, 1, &dynamicOffset);

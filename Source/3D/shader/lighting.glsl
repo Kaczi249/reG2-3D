@@ -207,7 +207,9 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 #ifdef REG2_VK_UNIFORMS
   const float kLampBounce = 0.10;
   const float kLampShadowFill = 0.30;
-  const float kSunBounce = 0.18;
+  // Turn 657: the sun's own bounce a little stronger (0.18 -> 0.26) — a shadowed face next to a sunlit one read
+  // as a cut-out, the fill is what makes the shadow sit in the picture.
+  const float kSunBounce = 0.26;
 #endif
   // The moving lights, with the very falloff, ceiling and beam the top-down renderer gives them (LightSum in
   // gl_renderer.cpp): the same numbers, so a lamp lights a street the same way in both views.
@@ -318,6 +320,18 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // gives a glint on wet tarmac and on chrome that the flat diffuse sum never shows; a matte tile's
 // specular is near zero, so the street stays as the original paints it.
   colour += specular * lampSpec * (shininess + 8.0) / 25.0 * 0.5;
+#ifdef REG2_VK_UNIFORMS
+// Turn 657: the user's "światło jest zbyt ostre i prześwietlone" — a shoulder above 0.80 instead of a hard clip.
+// The sunlit face, the glint on paint and the pale pavement all ran into 1.0 and came out as flat white patches
+// with a hard edge where the light ended; the shoulder keeps them under 1.0 and keeps their gradation (v = 1.0
+// lands at 0.93, 1.5 at 0.99, and only past that does it reach white). Vulkan only, as the turn 371 split keeps
+// the OpenGL picture where it was.
+  if (plain < 0.5)
+  {
+    vec3 hi = max(colour - vec3(0.80), vec3(0.0));
+    colour = min(colour, vec3(0.80)) + 0.20 * (vec3(1.0) - exp(-hi / 0.20));
+  }
+#endif
   return colour;
 }
 

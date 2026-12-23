@@ -385,7 +385,14 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
 // The 3D view's penumbra: it widens as the sun gets low (the apparent disc of a low sun is a wider light, and a
 // long shadow's edge is further from what cast it), under the moon (uShadowSoft) and toward the far box (widen).
 // The disk's radius is in texels; the ramp is the world width of that radius, so the edge matches the tap spread.
+#ifdef REG2_VK_UNIFORMS
+// Turn 657: a wider penumbra in the Vulkan programs — at noon the disk was 1.6 texels (about 1 cm on the near
+// cascade), which read as a razor-cut edge wherever a sunlit face met its shadow (the user's "światło jest zbyt
+// ostre"). Twice the disk by day, and the low-sun term stays on top of it.
+    float daySoft = 1.0 + 1.0 * (1.0 - uNight) + 0.9 * (1.0 - uNight) * clamp((0.78 - uSunDir.z) / 0.30, 0.0, 1.0);
+#else
     float daySoft = 1.0 + 0.9 * (1.0 - uNight) * clamp((0.78 - uSunDir.z) / 0.30, 0.0, 1.0);
+#endif
     float radius = max(uShadowSoft, 1.0) * max(daySoft, 1.0) * (1.0 + 1.4 * widen) * 1.6;
     float ang = ShadowIgn() * 6.2831853;
     float soft = (2.0 * extent * texel) * radius / range;
