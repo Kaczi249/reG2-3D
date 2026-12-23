@@ -393,17 +393,7 @@ const s16 kDollarSprite = 16;
 // The cash sign as a texture in the HUD's green, drawn like the digits at the digit scale.
 STexture* CashDollarTexture(s32 palId, f32* pLayoutW, f32* pLayoutH)
 {
-    static const gtx_0x106C* sBuiltFor;
-    static s32 sPaletteId = -1;
     static STexture* sTexture;
-    static s32 sWidth;
-    static s32 sHeight;
-    if (sTexture && sBuiltFor == gGtx_0x106C && sPaletteId == palId)
-    {
-        *pLayoutW = static_cast<f32>(sWidth) * kDigitScale;
-        *pLayoutH = static_cast<f32>(sHeight) * kDigitScale;
-        return sTexture;
-    }
     s32 width = 0, height = 0;
     if (palId < 0 || !SpriteSize(kDollarSprite, &width, &height))
     {
@@ -415,17 +405,18 @@ STexture* CashDollarTexture(s32 palId, f32* pLayoutW, f32* pLayoutH)
     {
         return NULL;
     }
-    // The sprite's own page data reads at the 256 pixel page stride the renderer uses; the alpha variant keeps its
-    // index 0 transparent.
-    sTexture = pgbh_RegisterTexture(width, height, pIndex->mpData, palId, 1);
+    // Every level loads the sprite pages anew, and an option change converts the texture from its page again.
+    if (sTexture && sTexture->field_14_original_pixel_data_ptr != pIndex->mpData)
+    {
+        pgbh_FreeTexture(sTexture);
+        sTexture = NULL;
+    }
     if (!sTexture)
     {
-        return NULL;
+        // The sprite's own page data reads at the 256 pixel page stride the renderer uses; the alpha variant keeps its
+        // index 0 transparent.
+        sTexture = pgbh_RegisterTexture(width, height, pIndex->mpData, palId, 1);
     }
-    sWidth = width;
-    sHeight = height;
-    sPaletteId = palId;
-    sBuiltFor = gGtx_0x106C;
     *pLayoutW = static_cast<f32>(width) * kDigitScale;
     *pLayoutH = static_cast<f32>(height) * kDigitScale;
     return sTexture;
