@@ -1525,7 +1525,8 @@ bool EnsureShadowMaps(int farSize, int nearSize, int lampSize)
         shadowAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         shadowAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         shadowAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        shadowAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        // Not UNDEFINED: a pass that starts there may drop the whole image, and a lamp's pass draws one tile of it.
+        shadowAttachment.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         shadowAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         VkAttachmentReference shadowDepthRef = {};
         shadowDepthRef.attachment = 0;
@@ -5832,6 +5833,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             shadowScissor.extent.height = static_cast<unsigned int>(rh);
             sVk.vkCmdSetScissor(o.mCommands, 0, 1, &shadowScissor);
         };
+        auto barrierToDrawn = [&](VkImage image, VkImageLayout oldLayout) {
+            CmdTransition(o.mCommands, image, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, oldLayout,
+                          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                          VK_ACCESS_SHADER_READ_BIT,
+                          VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                          VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        };
         auto barrierToSampled = [&](VkImage image) {
             VkImageMemoryBarrier imageBarrier = {};
             imageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -5967,6 +5975,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         };
         if (drawFar)
         {
+            barrierToDrawn(o.mFarImage, VK_IMAGE_LAYOUT_UNDEFINED);
             beginShadowPass(o.mFarFramebuffer, 0, 0, farSize, farSize);
             recordShadowDraws(o.mShadowSunPipeline, farSlice, 1.0f, params.mFrame[12],
                               params.mFrame[9][3] + 8.0f, true);
@@ -5975,6 +5984,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         if (drawNear)
         {
+            barrierToDrawn(o.mNearImage, VK_IMAGE_LAYOUT_UNDEFINED);
             beginShadowPass(o.mNearFramebuffer, 0, 0, nearSize, nearSize);
             recordShadowDraws(o.mShadowSunPipeline, nearSlice, 1.0f, params.mFrame[12],
                               params.mFrame[12][3] + 8.0f, true);
@@ -5983,6 +5993,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         if (anyLamp)
         {
+            // The tiles that are not due keep the shadows of an earlier frame.
+            const bool atlasDrawn = std::count(sShadowCache.mLampFresh, sShadowCache.mLampFresh + 16, true) > 0;
+            barrierToDrawn(o.mLampShadowImage,
+                           atlasDrawn ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED);
             for (int slot = 0; slot < 16; slot++)
             {
                 if (!drawLamp[slot])
