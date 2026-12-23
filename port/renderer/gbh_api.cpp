@@ -1201,7 +1201,8 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     // the sun, its shadow and the ambient light shade them (the 3D world's SceneFaceShade does the same for the
     // captured faces), so a sloped road is no darker than the flat road beside it and the tiles the map paints
     // shaded under an elevated connector do not read as its shadow. Walls keep their face colours; classic keeps all.
-    if (PortLighting::Modern() && !(flags & FLAG_VERTEX_DIFFUSE))
+    // Only those faces come shaded, and only they bring corners 4..7: a HUD picture's array ends at 3.
+    if (shade < 255 && PortLighting::Modern() && !(flags & FLAG_VERTEX_DIFFUSE))
     {
         const f32 ex = pVerts[5].x - pVerts[4].x, ey = pVerts[5].y - pVerts[4].y, ez = pVerts[5].z - pVerts[4].z;
         const f32 fx = pVerts[6].x - pVerts[4].x, fy = pVerts[6].y - pVerts[4].y, fz = pVerts[6].z - pVerts[4].z;
