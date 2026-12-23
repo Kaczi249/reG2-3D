@@ -18,6 +18,8 @@
 #if defined(GTA2_PORT)
 #include "../port/src/net_hooks.hpp" // gPortServer
 #include "winmain.hpp" // bStartNetworkGame
+
+bool port_ControlHeld(int control); // compat/src/pad.cpp
 #endif
 
 #define ATTRACT_COUNT 3
@@ -358,13 +360,13 @@ void InputDevices::flush_keyboard_and_gamepad()
     }
 #if defined(GTA2_PORT)
     // Port: keys stuck after Alt+Tab. The flushed events can hold key releases, so the held keys are read back from
-    // the keyboard.
+    // the keyboard, the second keys and the gamepad.
     BYTE keys[256];
     if (gKeyboardDevice && SUCCEEDED(gKeyboardDevice->GetDeviceState(sizeof(keys), keys)))
     {
         for (s32 input = 0; input < 12; input++)
         {
-            if (sControlDeviceType[input] == 0 && !(keys[sPlayerControlsBinding[input] & 0xFF] & 0x80))
+            if (sControlDeviceType[input] == 0 && !(keys[sPlayerControlsBinding[input] & 0xFF] & 0x80) && !port_ControlHeld(input))
             {
                 gInputRecorder.clear_input(input);
             }
