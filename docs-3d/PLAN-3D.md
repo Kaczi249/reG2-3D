@@ -1761,3 +1761,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      czytają już czwartego wierzchołka, `shade < 255` w `RenderVerts`), `a4d4e9f9b`. Build 0 błędów, ctest 8/8, ledger
      zielony, ukryty bieg API 4611 ok. Na GitHubie 0 otwartych PR-ów.
 667: a box body (van, bus, apc, truck, tow, pickup) keeps its measured outline (straight_side outline=half_widths) — SWAT van 0.9462 -> 0.9783, TV van 0.9540 -> 0.9750, APC 0.9509 -> 0.9715, Ice Cream 0.9577 -> 0.9748, Hot Dog vans -> 0.9744, 20 models rebuilt, fleet 388 723 tris, mean 0.9646
+668: a truck's cab is the width the art draws — build_cabbox's cab_scale_at no longer tapers the cab (the measured outline already has it), keeping only the Fire Truck's widen factor; Garbage 0.9500 -> 0.9617, Tow 0.9465 -> 0.9589, Box Truck 0.9624 -> 0.9713, Wreck 7 0.9435 -> 0.9557, Wreck 4 0.9424 -> 0.9489, 8 models rebuilt, fleet 388 651 tris, mean 0.9653

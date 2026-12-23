@@ -8299,14 +8299,13 @@ def build_cabbox():
 
     cab_widen = 1.02 / 0.98 if style == "fire" else 1.0
 
+    # The cab's taper is the measured outline itself now (turn 667: the box kinds keep their measured flank), so the
+    # old scale (0.86 at the bonnet, 0.94 at the windscreen, 0.98 at the cab's back) narrowed the cab a second time:
+    # over the whole cab the model stood a sixth of the way inside the art's own edge (the Garbage Truck 0.9500 ->
+    # 0.9617, the Tow Truck 0.9465 -> 0.9589, the Box Truck 0.9624 -> 0.9713; the truck wrecks 076 / 079 likewise,
+    # turn 668). Only the Fire Truck's widen factor is kept.
     def cab_scale_at(z):
-        if z <= hood_end:
-            scale = lerp(0.86, 0.94, ease((z - cab_start) / max(1e-6, hood_end - cab_start)))
-        elif z <= screen_end:
-            scale = lerp(0.94, 0.98, (z - hood_end) / max(1e-6, screen_end - hood_end))
-        else:
-            scale = 0.98
-        return scale * cab_widen
+        return cab_widen
 
     def cab_half_at(z):
         return max(0.02, (measured_half_at(z) if style == "fire" else half_width_at(z)) * TUB_NARROW

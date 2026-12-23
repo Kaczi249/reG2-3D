@@ -23494,3 +23494,27 @@ triangles (384 249 + 4 474), slivers 16 571 → **16 869**, crossings 0, inverte
 Worst plan scores now: still the cabin-span flattening of the passenger bodies — Rumbler 071 0.9360, Furore GT 083
 0.9371, Sports Limousine 033 0.9374 — then Truck Cab SX 064 0.9378 (its own hood/cab/chassis outline) and Wreck 9 081
 0.9386 (a shattered shell).
+
+## Turn 668 — the cab of a truck is the width the art draws: the old cab taper is gone now that the outline is measured
+
+After turn 667 (box bodies keep their measured flank) the trucks' `cab_scale_at` still multiplied the measured half
+width by 0.86 at the bonnet, 0.94 at the windscreen and 0.98 at the cab's back — a taper that was there to make a
+brick-width cab look narrower, and that now narrowed the cab **a second time** inside the art's own edge (the
+Box Truck's cab was a sixth of the way inside the sprite's outline over the whole cab). Measured: plan IoU Garbage
+Truck 021 0.9500, Tow Truck 058 0.9465, Box Truck 007 0.9624, Fire Truck 017 0.9517, Pickup 041 0.9614, U-Jerk 069
+0.9504, the two truck wrecks 076 0.9424 / 079 0.9435 — all with the model inside the art over the cab rows.
+
+**Fix (`tools/models/blender/build_car.py`, `build_cabbox`)**: `cab_scale_at(z)` returns `cab_widen` (1.0; the Fire
+Truck's 1.02 is kept — without it that cab scored 0.9540 against 0.9544 with it). The cab's own taper is the measured
+outline now (`half_width_at` in `cab_half_at`), which the art draws itself.
+
+**Measured** (fleet rebuilt: 8 models differ — `car_007, 017, 021, 041, 058, 069, 076, 079` — the other 75 files
+byte-identical): plan IoU Garbage Truck 021 **0.9500 → 0.9617**, Tow Truck 058 **0.9465 → 0.9589**, Box Truck 007
+**0.9624 → 0.9713**, U-Jerk 069 0.9504 → **0.9553**, Pickup 041 0.9614 → **0.9648**, Fire Truck 017 0.9517 → 0.9544,
+Wreck 7 (079) 0.9435 → **0.9557**, Wreck 4 (076) 0.9424 → **0.9489**. Fleet: **388 651** triangles (388 723 − 72),
+slivers 16 869 → **16 892**, crossings 0, inverted winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle
+sets, `test_build_car.py` passes, plan IoU mean **0.9646 → 0.9653**.
+
+Worst plan scores now: Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374 (the passenger
+cabin-span flattening, deliberate), Truck Cab SX 064 0.9378 (its hood/cab/chassis outline), Wreck 9 081 0.9386 (a
+shattered shell), then the wrecks 078 0.9451 and the Transporter 066 0.9468 / Compact 036 0.9470.

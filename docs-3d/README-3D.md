@@ -6698,3 +6698,12 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Numbers: SWAT van 0.9462 → 0.9783, TV van / Van 0.9540 → 0.9750, APC 0.9509 → 0.9715, Ice Cream 0.9577 → 0.9748,
   Hot Dog vans 0.9606 → 0.9744, Box Truck 0.9544 → 0.9624; 20 models rebuilt, fleet 388 723 triangles, slivers 16 869,
   plan IoU mean 0.9624 → 0.9646, audits 83/83 clean.
+
+### Car models: a truck's cab is the width the art draws (turn 668)
+
+- `tools/models/blender/build_car.py`, `build_cabbox`: `cab_scale_at` returns the Fire Truck's widen factor only — the
+  old taper (0.86 at the bonnet, 0.94 at the windscreen, 0.98 at the cab's back) narrowed the cab a second time now
+  that the trucks keep their measured outline (turn 667). Affects the trucks and both truck wrecks.
+- Numbers: Garbage Truck 0.9500 → 0.9617, Tow Truck 0.9465 → 0.9589, Box Truck 0.9624 → 0.9713, Wreck 7 0.9435 →
+  0.9557, Wreck 4 0.9424 → 0.9489, U-Jerk 0.9504 → 0.9553, Pickup 0.9614 → 0.9648, Fire Truck 0.9517 → 0.9544; 8 models
+  rebuilt, fleet 388 651 triangles, slivers 16 892, plan IoU mean 0.9653, audits 83/83 clean.
