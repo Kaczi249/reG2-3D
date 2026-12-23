@@ -1550,3 +1550,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   83 cars / 1 flagged (Fire Truck 017 `plan 0.8998` against the 0.90 floor, 0.9012 before — the station-median
   metric under-reads a rounded nose), 0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py`
   passes, Tow Truck shot in a hidden game run.
+- 629: the trains' coupling gap — `straight_side(widths, lo, hi, coupling=half_widths)` keeps a station inside the
+  flat span that is <= 0.85 of the span's widest with both neighbours >= 0.90 of it (the gap between the two coupled
+  wagons the train sprites draw; read off the raw stations, the 3-point average fills it), wired for kind == "train"
+  only. Box Car 006 plan IoU 0.9086 -> 0.9147, 2 980 -> 3 198 triangles, fleet 377 197, mean 0.96206 -> 0.96213,
+  slivers 16 801 -> 16 810, `carcheck --all` 83/1 (017 `plan 0.8998`, known from 628), 0 overhangs, 0 crossings,
+  0 duplicate triangle sets, `test_build_car.py` passes, Box Car shot in a hidden game run.

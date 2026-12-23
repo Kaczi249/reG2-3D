@@ -6295,3 +6295,16 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   floor, 0.9012 before — that metric reads the station medians, which at a rounded nose under-read the art; the
   sprite metric on the same car is 0.9086), 0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py`
   passes.
+
+### Car models: the trains' coupling gap (turn 629)
+
+- `tools/models/blender/build_car.py`, `straight_side(widths, lo, hi, coupling=None)`: when `coupling` (the raw
+  `half_widths`) is given, a station inside the flattened span that is ≤ 0.85 of the span's widest while both its
+  neighbours are ≥ 0.90 of it keeps its measured width. That is the gap between the two coupled wagons the train
+  sprites draw (the Box Car 006: station 12, 0.81 of the wagons' width over rows 116..139 of the art), not the roof
+  shading the flat exists for. Read off the raw stations — the 3-point average fills a one-station gap. Wired for
+  `kind == "train"` only (the Box Truck has a similar dip at its cab/box joint; the cabbox builder already models
+  that as its own narrower cab plus a 1 mm slit).
+- Box Car 006: plan IoU 0.9086 → 0.9147, 2 980 → 3 198 triangles; fleet mean 0.96206 → 0.96213; `carcheck --all`
+  83/1 (the Fire Truck 017 flag from turn 628), 0 overhangs, 0 crossings, 0 duplicate triangle sets, slivers
+  16 801 → 16 810, `test_build_car.py` passes.

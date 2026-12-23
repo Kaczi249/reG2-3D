@@ -198,11 +198,12 @@ smoothed = [sum(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) /
 MEASURED_SHAPES = ("hypercar", "bubble")
 
 
-def straight_side(widths, lo=None, hi=None):
+def straight_side(widths, lo=None, hi=None, coupling=None):
     """The measured half widths with the cabin's pinch taken out: the stations `lo..hi` (the cabin, from the measured
     glass) all take the widest of them, which is the fenders beside it; every other station keeps the art's own
     width, eased into that span over the one station either side so the step is a chamfer rather than a crease.
-    Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured."""
+    Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured. `coupling`
+    keeps a one-station gap the art draws much narrower than the flank (the trains, see below)."""
     n = len(widths)
     if lo is None or hi is None or hi - lo < 1:
         return list(widths)
@@ -216,6 +217,16 @@ def straight_side(widths, lo=None, hi=None):
     out = list(widths)
     for i in range(lo, hi + 1):
         out[i] = flat
+    if coupling is not None:
+        # A train's sprite is two coupled wagons: the station that is well inside the flank while both its
+        # neighbours stand at it is the coupling between them, not the roof shading, and keeps the art's width
+        # (the Box Car 006 draws the gap at 0.81 of the wagons' width over 9 % of the length). Read off the raw
+        # stations: the 3-point average above fills a one-station gap.
+        flat_raw = max(coupling[lo:hi + 1])
+        for i in range(lo + 1, hi):
+            if (coupling[i] <= 0.85 * flat_raw and coupling[i - 1] >= 0.90 * flat_raw
+                    and coupling[i + 1] >= 0.90 * flat_raw):
+                out[i] = coupling[i]
     for i in (lo - 1, hi + 1):
         if 0 <= i < n:
             out[i] = max(widths[i], widths[i] + (flat - widths[i]) * 0.5)
@@ -253,7 +264,7 @@ smoothed_measured = list(smoothed)
 _cabin_z = measured_cabin_z()
 _cabin_lo, _cabin_hi = cabin_stations(*_cabin_z) if _cabin_z else (None, None)
 if kind not in ("beetle",) and ((spec.get("shape") or {}).get("body") or "") not in MEASURED_SHAPES:
-    smoothed = straight_side(smoothed, _cabin_lo, _cabin_hi)
+    smoothed = straight_side(smoothed, _cabin_lo, _cabin_hi, coupling=half_widths if kind == "train" else None)
 
 z_front_window = -table.get("front_window", 0.0) / PIXELS_PER_CELL
 z_rear_window = -table.get("rear_window", 0.0) / PIXELS_PER_CELL

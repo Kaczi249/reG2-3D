@@ -21831,3 +21831,30 @@ Audit: 0 overhangs, fleet 0 crossings, 0 duplicate triangle sets, slivers (all 8
 (+1.7 %, in step with the triangles), `test_build_car.py` passes. Checked on the offline sheets (top view of 058
 before/after: the bed sides now follow the art's step instead of the cab's width; 019) and in a hidden game run on the
 model test stand (Tow Truck, skin 52): the flank is straight, no wave.
+
+## Turn 629 — the Box Car's sprite draws two coupled wagons, so the coupling gap stays in the hull
+
+The Box Car (006) and the Train FB (061) are still the two lowest plan-IoU scores (0.909 / 0.908). Their sprites are
+two **coupled wagons** in one 2-cell art: the Box Car's outline is 80-84 px wide over both wagons (art 84 px) and
+drops to 60-64 px over the 24 rows (rows 116..139, 9 % of the length) where the two meet — the coupling, drawn as a
+gap. The model is one straight box, so that band was 550 px of red in the plan overlay; the trains' other red is the
+art's own per-row ripple (80/84/88 px on the ladders and beams) and the flatbed's three see-through slits between the
+planks, which the straight flank (turn 387) and a solid deck deliberately do not follow.
+
+**Fix (`build_car.py`)**: `straight_side(widths, lo, hi, coupling=None)` — the new argument is the raw station list
+(`half_widths`), and when it is given a station inside the flattened span that is ≤ 0.85 of the span's widest while
+both its neighbours stand at ≥ 0.90 of it keeps its measured width instead of the flat. That is a one-station gap in
+the flank, not the roof shading the flat is there to remove; it is read off the raw stations because the 3-point
+average the flank is built from fills a one-station gap (0.887 of the flat — the rule did not fire at first,
+turn's own trap). Wired only for `kind == "train"`: of the 83 cars exactly two have such a dip — the Box Car
+(station 12, 0.81 of the wagons' width) and the Box Truck (station 10, 0.83, the cab/box joint the cabbox builder
+already draws as a 1 mm slit at its own narrower cab scale).
+
+**Measured** (fleet rebuilt: only `car_006.glb` differs): Box Car **0.9086 → 0.9147** (plan IoU, modelsheet, same
+atlas), 2 980 → **3 198** triangles (+218: the hull's extra rings at the notch), fleet mean 0.96206 → 0.96213, fleet
+377 197 triangles. The overlay now shows the art's waist followed at both sides of the middle (red left only inside
+the two see-through pockets beside the coupling link); the offline sheet shows the joint in the flank and the roof
+(top, right, right-side views) and the model reads as two wagons. Audit: `carcheck --all` 83/1 (Fire Truck 017
+`plan 0.8998`, known from turn 628), 0 overhangs, fleet 0 crossings, 0 duplicate triangle sets, slivers 16 801 →
+16 810 (+9, all in 006 at the notch), `test_build_car.py` passes, hidden game run on the model test stand (Box Car,
+skin 6).
