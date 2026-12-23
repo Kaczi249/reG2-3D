@@ -17,6 +17,7 @@
 #include "input_bits.hpp"
 #if defined(GTA2_PORT)
 #include "../port/src/net_hooks.hpp" // gPortServer
+#include "winmain.hpp" // bStartNetworkGame
 #endif
 
 #define ATTRACT_COUNT 3
@@ -470,7 +471,13 @@ void InputDevices::read_input_device(s32* input_bits, bool bApplyKeyboardControl
             }
 #endif
 
+#if defined(GTA2_PORT)
+            // Port: a network game goes on under the pause menu and a chat line, so a control let go there ends too
+            if (!gHud_2B00->IsInputKeyConsumed(sKeyboardDeviceData.dwOfs) ||
+                (bStartNetworkGame && !(sKeyboardDeviceData.dwData & 0x80)))
+#else
             if (!gHud_2B00->IsInputKeyConsumed(sKeyboardDeviceData.dwOfs))
+#endif
             {
                 // The pad fields are read directly: VC6 keeps them in edi/edx across the loop and
                 // reloads them after each set/clear call, as the original does
