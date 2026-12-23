@@ -12,16 +12,15 @@
 #include "frame_loop.hpp"
 #include "settings.hpp"
 #include "twin_stick.hpp"
-#include "view.hpp"
+// reG2-3D (turn 632): view.hpp is gone - the particles are PortParticles quads, placed by the renderer.
 #include <math.h>
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
-// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-#include "../../Source/3D/frame3d.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code - the gun's barrel end for the muzzle smoke
 #include "../../Source/3D/models3d_draw.hpp"
-void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners, const u32* pColours,
-                        s32 count, bool additive);
+// reG2-3D (turn 632): the shared effect particle layer (PortParticles) - one quad list for both views.
+#include "particles.hpp"
 #endif
 
 namespace PortGunFx
@@ -369,12 +368,7 @@ void Update()
     sNumCasings = kept;
 }
 
-s32 LayerOf(f32 z)
-{
-    const s32 layer = static_cast<s32>(floorf(z));
-    return layer < 1 ? 1 : (layer > 7 ? 7 : layer);
-}
-
+// reG2-3D (turn 632): LayerOf is gone - a particle's layer is its quad's height (PortParticles::Draw2DLayer).
 // One tick of a puff's drift, as state 10 moves it in a shorter life: 3/1024 of a block along the gun, then turned by
 // up to about 115 degrees (Fix16_To_Ang16 of -2 to 1), then 1/1024 a tick the way its own sprite faces (angle 0, the
 // same for all: the wind), rising slightly.
@@ -399,11 +393,10 @@ void Step(const Puff& p, s32 tick, f32* pDx, f32* pDy, f32* pDz)
     *pDz = tick > 6 ? 0.005f : 0.0f;
 }
 
-// The game's single texel of smoke (code_obj + 17, its whole texel once state 10 sets it), fainter than its 20, 10 then 5.
-void DrawPuff(const Puff& p, f64 now)
+// reG2-3D (turn 632): a puff of muzzle smoke - the shared effect texture 0 (PortParticles) in every view, an
+// effect quad in the 3D views and the same quad projected at the same cell in the classic top-down view.
+void EmitPuff(const Puff& p, f64 now)
 {
-    static Sprite sSprite;
-    static SpriteShape sShape;
     const f32 ticks = static_cast<f32>(now - p.mBorn) / kTick;
     const s32 whole = static_cast<s32>(ticks);
     f32 x = p.mX, y = p.mY, z = p.mZ, dx = 0.0f, dy = 0.0f, dz = 0.0f;
@@ -413,185 +406,72 @@ void DrawPuff(const Puff& p, f64 now)
         const f32 part = t <= whole ? 1.0f : ticks - whole;
         x += dx * part, y += dy * part, z += dz * part;
     }
-    const f32 kMaxZ = 8.0f - 1.0f / 64.0f;
-// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-#if defined(GTA2_PORT_SDL)
-    // In the 3D view the same puff is a soft billboard at the muzzle's height, widening and thinning as it drifts:
-    // the top-down projection would put it on the road under the shooter.
-    if (PortFrame3D::TppActive())
+    // reG2-3D (turn 632): the puff widens and thins as it drifts - one quad of the shared smoke texture.
+    const f32 age = Clamp01(ticks / static_cast<f32>(kPuffTicks));
+    PortParticles::Quad q;
+    q.mX = x;
+    q.mY = y;
+    q.mZ = z + p.mHeight;
+    q.mWidth = 0.055f + 0.105f * age;
+    q.mHeight = q.mWidth;
+    q.mAngle = 0.0f;
+    q.mColour[0] = 0.80f;
+    q.mColour[1] = 0.80f;
+    q.mColour[2] = 0.84f;
+    q.mColour[3] = 0.40f * (1.0f - 0.72f * age);
+    q.mTexture = 0;
+    q.mAdditive = false;
+    q.mFlat = false;
+    q.mNoDepth = false;
+    if (q.mColour[3] > 0.004f)
     {
-        const f32 age = Clamp01(ticks / static_cast<f32>(kPuffTicks));
-        const f32 size = 0.055f + 0.105f * age;
-        const f32 col[4] = {0.80f, 0.80f, 0.84f, 0.40f * (1.0f - 0.72f * age)};
-        if (col[3] > 0.004f)
-        {
-            PortModels3DDraw::AddEffect(0, x, y, z + p.mHeight, size, size, 0.0f, col, false);
-        }
-        return;
+        PortParticles::Emit(q);
     }
-#endif
-    sSprite.mpVisualShape = &sShape;
-    sSprite.mSpriteTypeEnum = sprite_types_enum::code_obj2_8;
-    sSprite.mPaletteType = palette_types_enum::sprites_2;
-    sSprite.mTypeSpriteIdx = gObjectDefinitions->mDef112BaseSpriteIdx + 17;
-    sSprite.SetBlendAndAlpha(1, whole < 6 ? 10 : (whole < 18 ? 6 : 3));
-    sSprite.mRotation = Ang16(0);
-    sSprite.mXy.x = Fix16(x);
-    sSprite.mXy.y = Fix16(y);
-    sSprite.mZpos = Fix16(z < kMaxZ ? z : kMaxZ);
-    sSprite.UpdateDimensionsFromSpriteIndex();
-    sShape.mBboxUpToDate = false;
-    sSprite.Draw();
 }
 
 #if defined(GTA2_PORT_SDL)
-// The casings' sprite (RGBA bytes), two cells of 4 game texels: a 9 mm's and a shotgun shell, pre-rendered as the game's sprites
-// are (a lit model brought down to texels, its edges partly transparent).
-const s32 kCell = 4;
-u32 sSprite[kCell * 2 * kCell];
-f32 sCorners[kMaxCasings * 2 * 28];
-u32 sColours[kMaxCasings * 2];
-
-u32 Shade(u32 colour, f32 light)
+// reG2-3D (turn 632): one casing as a PortParticles quad (texture 5, the shared spent casing) in every view: in the air at its height
+// above the road, tumbling end over end, and lying flat on the ground once it stops.
+void EmitCasing(const Casing& c, u32 a)
 {
-    u32 out = 0;
-    for (s32 shift = 0; shift < 24; shift += 8)
-    {
-        const f32 v = static_cast<f32>(colour >> shift & 0xFF) * light;
-        out |= static_cast<u32>(v > 255.0f ? 255.0f : v) << shift;
-    }
-    return out;
+    // reG2-3D (turn 632): brass or a red shell, its length scaled by the tumble while it is in the air.
+    const f32 len = c.mShell ? 0.055f : 0.040f;
+    const f32 thick = c.mShell ? 0.018f : 0.013f;
+    const bool inAir = c.mZ > 0.0f;
+    // End over end in the air: it keeps its length but turns its open end to the camera.
+    const f32 spin = inAir ? fmaxf(fabsf(cosf(c.mTumble)), 0.35f) : 1.0f;
+    PortParticles::Quad q;
+    q.mX = c.mX;
+    q.mY = c.mY;
+    q.mZ = c.mGround + (inAir ? c.mZ : 0.006f);
+    q.mWidth = len * spin;
+    q.mHeight = thick;
+    q.mAngle = c.mAngle;
+    q.mColour[0] = c.mShell ? 0.72f : 0.86f;
+    q.mColour[1] = c.mShell ? 0.20f : 0.70f;
+    q.mColour[2] = c.mShell ? 0.14f : 0.36f;
+    q.mColour[3] = a * (1.0f / 255.0f);
+    q.mTexture = 5;
+    q.mAdditive = false;
+    q.mFlat = !inAir;
+    q.mNoDepth = false;
+    PortParticles::Emit(q);
 }
 
-// A cylinder lying along x on the middle of the cell's second row of texels (filling them), lit from the top of the
-// screen, 8 by 8 samples a texel.
-void PreRender(s32 cell, f32 length, f32 width, bool shell)
+void EmitCasings(f64 now)  // reG2-3D
 {
-    const s32 kSamples = 8;
-    for (s32 ty = 0; ty < kCell; ty++)
-    {
-        for (s32 tx = 0; tx < kCell; tx++)
-        {
-            f32 sum[3] = {}, covered = 0.0f;
-            for (s32 sy = 0; sy < kSamples; sy++)
-            {
-                for (s32 sx = 0; sx < kSamples; sx++)
-                {
-                    const f32 x = tx + (sx + 0.5f) / kSamples - 0.5f * kCell, y = ty + (sy + 0.5f) / kSamples - 1.5f;
-                    const f32 t = y / (0.5f * width);
-                    if (fabsf(x) > 0.5f * length || fabsf(t) > 1.0f)
-                    {
-                        continue;
-                    }
-                    const f32 diffuse = fmaxf(0.8f * sqrtf(1.0f - t * t) - 0.6f * t, 0.0f);
-                    const f32 end = x / (0.5f * length); // -1 at its base, 1 at its open end
-                    u32 colour = shell && end > -0.4f ? 0x8A2C1Au : 0x8E6E38u;
-                    f32 light = 0.55f + 0.9f * diffuse;
-                    if (!shell && end > 0.7f && fabsf(t) < 0.5f)
-                    {
-                        light *= 0.45f; // the open end
-                    }
-                    else if (end < -0.8f)
-                    {
-                        light *= 0.85f; // the rim
-                    }
-                    colour = Shade(colour, light);
-                    sum[0] += colour >> 16 & 0xFF;
-                    sum[1] += colour >> 8 & 0xFF;
-                    sum[2] += colour & 0xFF;
-                    covered += 1.0f;
-                }
-            }
-            u32 texel = shell ? 0x1A2C8Au : 0x386E8Eu; // its colour where transparent, so that filtering adds no dark edge
-            if (covered > 0.0f)
-            {
-                texel = static_cast<u32>(sum[0] / covered) | static_cast<u32>(sum[1] / covered) << 8 |
-                        static_cast<u32>(sum[2] / covered) << 16 |
-                        static_cast<u32>(covered * 255.0f / (kSamples * kSamples)) << 24;
-            }
-            sSprite[ty * kCell * 2 + cell * kCell + tx] = texel;
-        }
-    }
-}
-
-// The sprite turned to angle, length scaled (end on in the air), centred on screen at x, y; size is a game texel.
-void Quad(s32 count, f32 x, f32 y, f32 size, f32 angle, f32 length, const Casing& c, u32 colour)
-{
-    const f32 half = 0.5f * kCell * size;
-    const f32 ux = cosf(angle) * half * length, uy = sinf(angle) * half * length;
-    const f32 vx = -sinf(angle) * half, vy = cosf(angle) * half;
-    const f32 left = c.mShell ? 0.5f : 0.0f;
-    const f32 su[4] = {-1.0f, 1.0f, 1.0f, -1.0f}, sv[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
-    for (s32 k = 0; k < 4; k++)
-    {
-        f32* o = &sCorners[(count * 4 + k) * 7];
-        o[0] = x + su[k] * ux + (sv[k] + 0.25f) * vx; // the casing on its row, a quarter of the cell off centre
-        o[1] = y + su[k] * uy + (sv[k] + 0.25f) * vy;
-        o[2] = left + (su[k] > 0.0f ? 0.5f : 0.0f);
-        o[3] = sv[k] > 0.0f ? 1.0f : 0.0f;
-        o[4] = c.mX;
-        o[5] = c.mY;
-        o[6] = c.mGround;
-    }
-    sColours[count] = colour;
-}
-
-// The casings in the air (above the sprites, as the gun they leave) or on the ground with the shadows of those in the
-// air (under the sprites). Lit as the sprites are.
-s32 BuildCasings(s32 layer, f64 now, bool air)
-{
-    s32 count = 0;
+    // reG2-3D (turn 632): every casing still alive, faded out over its last second (EmitCasing above).
     for (s32 i = 0; i < sNumCasings; i++)
     {
         const Casing& c = sCasings[i];
-        if (LayerOf(c.mGround) != layer)
-        {
-            continue;
-        }
-        const f32 age = static_cast<f32>(now - c.mBorn);
+        const f32 age = static_cast<f32>(now - c.mBorn);  // reG2-3D
         const u32 a = static_cast<u32>(Clamp01((kCasingLife - age) / kCasingFade) * 255.0f);
-        if (!a)
+        if (a)  // reG2-3D
         {
-            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-            continue;
+            EmitCasing(c, a);
         }
-        if (PortFrame3D::TppActive())
-        {
-            // The casings are small brass shapes in the world itself: they bounce, tumble and then lie on the road
-            // as ground decals, so the 3D view draws them at their own height and lets them fall — the top-down
-            // projection of the same quads put them under the shooter.
-            const f32 len = c.mShell ? 0.055f : 0.040f;
-            const f32 thick = c.mShell ? 0.018f : 0.013f;
-            const bool inAir = c.mZ > 0.0f;
-            // End over end in the air: it keeps its length but turns its open end to the camera, as the top-down
-            // quad shortened its length for the same reason.
-            const f32 spin = inAir ? fmaxf(fabsf(cosf(c.mTumble)), 0.35f) : 1.0f;
-            const f32 col[4] = {c.mShell ? 0.72f : 0.86f, c.mShell ? 0.20f : 0.70f, c.mShell ? 0.14f : 0.36f,
-                                a * (1.0f / 255.0f)};
-            PortModels3DDraw::AddEffect(5, c.mX, c.mY, c.mGround + (inAir ? c.mZ : 0.006f), len * spin, thick,
-                                        c.mAngle, col, false, !inAir);
-            continue;
-        }
-        f32 sx, sy, ex, ey;
-        PortView::GroundToScreen(c.mX, c.mY, c.mGround, &sx, &sy);
-        PortView::GroundToScreen(c.mX + 1.0f / 64.0f, c.mY, c.mGround, &ex, &ey);
-        const f32 texel = ex - sx;
-        const f32 thin = c.mShell ? 0.45f : 0.5f; // its width over its length, seen end on
-        const f32 length = fmaxf(fabsf(cosf(c.mTumble)), thin);
-        // Its height drawn as a rise up the screen over its shadow, as top-down games fake it.
-        const bool inAir = c.mZ > 0.0f;
-        if (inAir && !air)
-        {
-            Quad(count++, sx, sy, texel, c.mAngle, length, c, (a / 2) << 24);
-        }
-        if (inAir != air)
-        {
-            continue;
-        }
-        sy -= c.mZ * 64.0f * texel;
-        Quad(count++, sx, sy, texel, c.mAngle, length, c, a << 24 | (inAir ? 0xFFFFFFu : 0xE8E8E8u));
     }
-    return count;
+    // reG2-3D
 }
 #endif
 } // namespace
@@ -693,24 +573,7 @@ bool On(s32 layer)
     return true;
 }
 
-void DrawCasings(s32 layer, bool air)
-{
-#if defined(GTA2_PORT_SDL)
-    static bool sTexture;
-    if (!sTexture)
-    {
-        PreRender(0, 1.8f, 0.9f, false);
-        PreRender(1, 2.4f, 1.0f, true);
-        sTexture = true;
-    }
-    const s32 count = BuildCasings(layer, PortFrameLoop::WorldSeconds(), air);
-    if (count)
-    {
-        port_DrawParticles(2, kCell * 2, kCell, sSprite, 2, sCorners, sColours, count, false);
-    }
-#endif
-}
-
+// reG2-3D (turn 632): the casing atlas (PreRender/Quad/BuildCasings) is gone - EmitCasing above draws them.
 void Reset()
 {
     Clear();
@@ -728,7 +591,11 @@ void DrawGround(s32 layer)
     {
         Update();
     }
-    DrawCasings(layer, false);
+#if defined(GTA2_PORT_SDL)
+    // reG2-3D (turn 632): the casings are shared quads (EmitCasings) drawn with their layer by PortParticles::Draw2DLayer in
+    // the classic top-down view; the 3D views draw them as effect quads straight away.
+    EmitCasings(PortFrameLoop::WorldSeconds());
+#endif
 }
 
 void DrawLayer(s32 layer)
@@ -737,14 +604,17 @@ void DrawLayer(s32 layer)
     {
         return;
     }
-    const f64 now = PortFrameLoop::WorldSeconds();
-    for (s32 i = 0; i < sNumPuffs; i++)
+#if defined(GTA2_PORT_SDL)
+    // reG2-3D (turn 632): the frame's muzzle-smoke puffs, once, as shared quads of the smoke texture.
+    if (layer == 1)
     {
-        if (LayerOf(sPuffs[i].mZ) == layer)
+        const f64 now = PortFrameLoop::WorldSeconds();
+        for (s32 i = 0; i < sNumPuffs; i++)  // reG2-3D
         {
-            DrawPuff(sPuffs[i], now);
+            EmitPuff(sPuffs[i], now);
         }
     }
-    DrawCasings(layer, true);
+    // reG2-3D
+#endif
 }
 } // namespace PortGunFx

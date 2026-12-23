@@ -4877,6 +4877,11 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   always gave it, so the behind-the-back view, the top-down 3D camera and the classic top-down frame show the same
   soft smoke and flame. `REG2_3D_PARTDBG=1` counts them on both sides (`2D layer …`, `3D quads emitted …`). With
   the module on the shared layer `REG2_3D_PARTICLES=0` now draws no smoke in the classic top-down frame at all.
+- **Gun effects on the shared layer (turn 632).** `gun_fx` (`port/src/gun_fx.cpp`) draws its muzzle-smoke puffs
+  (shared smoke texture 0, at the muzzle height the barrel gives) and its spent casings (shared casing texture 5,
+  in the air at their height or flat on the road once stopped) as `PortParticles` quads: effect quads in the 3D
+  views and per-layer projected quads in the classic top-down frame. The module's own pre-rendered casing atlas and
+  its 2D `port_DrawParticles` path are gone.
 - **The view box the 3D view hands the game (turn 615).** The game's own camera rect (`Camera::mViewBounds`,
   ~12 × 7 cells around the player, `Camera::UpdateBoundaries`) is what spawns and despawns traffic (five cells
   outside it, `TrafficSpawner`) and pedestrians, and what the sprite draw list walks

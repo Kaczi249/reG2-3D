@@ -1570,3 +1570,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 631: open item 38 step 3 — `fire_smoke` on the shared layer: `BuildPuffs`/`BuildEmbers` emit `PortParticles` quads
   (smoke 0, flame 1, spark 2; the 3D branch's sizes/colours), the game-frame 2D atlas and per-layer arrays removed
   (−297 / +67); classic 2D + top-down 3D camera + TPP all draw the same soft smoke/flame quads.
+- 632: open item 38 step 4 — `gun_fx` on the shared layer: puffs and casings emit `PortParticles` quads (smoke 0,
+  casing 5; the air casing at ground + mZ, flat when stopped), the pre-rendered casing atlas / 2D path / LayerOf
+  removed (−202 / +63); classic 2D, top-down 3D camera and TPP draw the same casings and smoke.

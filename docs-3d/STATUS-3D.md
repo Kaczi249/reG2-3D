@@ -9094,7 +9094,8 @@ session plan).** Items 31–37 below are older and still open.
 38. **OPEN (started, turn 619: the shared layer `PortParticles` — one Quad per particle drawn by both views, the
     shared effect textures exported to the 2D renderer, the first effect migrated; turn 626: the game's own particle
     sprites — explosion, water cannon, muzzle flash, cigarette smoke — on that layer in both views; turn 631:
-    `fire_smoke` — fires' smoke, flame and embers — on it, its 2D atlas gone) — complete
+    `fire_smoke` — fires' smoke, flame and embers — on it, its 2D atlas gone; turn 632: `gun_fx` — muzzle smoke and
+    spent casings — on it, its casing atlas gone) — complete
     rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
     3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
     wody, wody ze straży pożarnej, hamowania, krwi, oleju, wybuchów i dymu oraz całej reszty efektów, tak żeby była
@@ -21969,3 +21970,28 @@ same puffs.
   embers), `weather` (rain, splash rings), then `heat_haze`, and the 2D-only `blood_effects` / `gore`.
 - **Commit:** `port/src/fire_smoke.cpp`, this section and the README/PLAN lines landed inside `7e58af2c5` (t628, the
   3D map editor) — a concurrent session's commit picked the staged files up; this note records the turn number.
+
+## Turn 632 — particle rebuild, fourth step: gun effects (`gun_fx`: muzzle smoke, spent casings) go through the shared particle layer in every view
+
+Open item 38, step 4 (after the layer itself, turn 619; the game's own particle sprites, turn 626; `fire_smoke`,
+turn 631). `gun_fx` had the same split: the muzzle-smoke puffs were drawn as the game's single-texel smoke sprite
+in 2D and as a soft effect quad in 3D, and the spent casings came from a 4×4-texel atlas the module pre-rendered
+itself (`PreRender`/`Quad`/`BuildCasings`), projected to screen quads in 2D and `AddEffect(5, …)` in 3D.
+
+- **`port/src/gun_fx.cpp`:** every puff is one `PortParticles::Quad` (texture 0 smoke, `0.055 + 0.105·age` cells,
+  `{0.80, 0.80, 0.84}`, alpha `0.40·(1 − 0.72·age)`, at the muzzle height the gun's barrel gives: `PedMuzzle` for a
+  drawn body, 0.32 for a sprite); every casing is one quad of the shared spent-casing texture (5) — in the air at
+  `ground + mZ`, its length scaled by the tumble, or lying flat (`mFlat`) at `ground + 0.006` once it stops — brass
+  `{0.86, 0.70, 0.36}` or a red shell `{0.72, 0.20, 0.14}`, fading over its last second. `EmitPuff` / `EmitCasing` /
+  `EmitCasings` send them through `PortParticles::Emit`: an effect quad in the 3D views (behind the back **and** the
+  top-down 3D camera, which now shows the same smoke and casings as the classic view) and, in the classic top-down
+  frame, the same quads projected at their cells per layer (`PortParticles::Draw2DLayer`). The casing atlas,
+  `PreRender`, `Shade`, `Quad`, `BuildCasings`, the 2D `port_DrawParticles` path and `LayerOf` are gone
+  (−202 / +63 lines); `DrawGround` only updates and emits the casings, `DrawLayer` emits the puffs once (layer 1).
+- **Checked** (hidden GL runs, `REG2_3D_GIVEWEAPON=1`, `REG2_3D_PARTDBG=1`): classic top-down (`REG2_3D_TD2D=1`) —
+  a burst shows the brass casings on the road and the smoke puff at the muzzle (`2D layer …: … quads drawn, 0 not
+  placed`, 0 idle after); the top-down 3D camera — the same picture from the same quads (`3D quads emitted last
+  frame: 1 → 16 → 71 → 113 → 96`); the behind-the-back view — casings on the ground and the smoke (`3D quads 13 →
+  79`); no GL/Vulkan errors, fps unchanged.
+- **Next on item 38:** `blastextras` (blast cloud, scorch, shards, embers), `weather` (rain, splash rings), then
+  `heat_haze` and the 2D-only `blood_effects` / `gore`.
