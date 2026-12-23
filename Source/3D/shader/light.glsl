@@ -37,3 +37,8 @@ vec4 ProjectLight(vec3 world)
   float z = (dot(rel, uLightFwd) - uLightDepth.x) / (uLightDepth.y - uLightDepth.x);
   return vec4(x, y, z * 2.0 - 1.0, 1.0);
 }
+// One of two faces back to back (its normal is 2 long: DedupeCapturedFrom), seen from the other one's side.
+bool FaceHidden(vec3 normal, vec3 toViewer)
+{
+  return dot(normal, normal) > 2.0 && dot(normal, toViewer) < 0.0;
+}

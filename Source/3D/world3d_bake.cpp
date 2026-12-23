@@ -925,7 +925,7 @@ bool Bake()
                     gViewCamera->mCurPos.mY = keepY;
                     if (pBlock)
                     {
-                        PortWorld3D::DedupeCapturedFrom(before);
+                        PortWorld3D::DedupeCapturedFrom(before, x, y);
                     }
                     else
                     {
