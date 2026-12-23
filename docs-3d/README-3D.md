@@ -577,9 +577,10 @@ its position, angle and identifier from the same call that would have drawn the 
   instance with its `Sprite*` in `HideSprite`, `UpdateModelFades(dt)` runs once a frame in `PresentTpp` after the
   static props, and `uFade` is `nearFade × mFade × mSmoothFade` (smoothstep over `REG2_3D_MODELFADE` seconds, default
   0.35; 0 turns it off). The records keep the last full `Instance` so the ghost is drawn in every pass (colour,
-  shadow, reflection); `ShadowCasterHash` includes the fade so the near/lamp shadow maps keep up. The player's own
+  shadow, reflection); `ShadowCasterHash` includes both fades so the near/lamp shadow maps keep up. The player's own
   body is never tagged (a warp keeps him solid), and the top-down 3D view / the view swoop call `ResetModelFades` so
-  the sprites there never get model ghosts. `REG2_3D_MODELFADEBG=1` logs each in/out with the sprite key;
+  the sprites there never get model ghosts; the models of the first frame after a reset count as already there, as the
+  swoop has faded them in. `REG2_3D_MODELFADEBG=1` logs each in/out with the sprite key;
 - a vehicle or character **without** a model also gets a billboard instead of a hole.
 
 Instances accumulate while the game draws a frame, and `PortModels3DDraw::Clear()` is called **after** drawing

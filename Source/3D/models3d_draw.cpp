@@ -84,6 +84,8 @@ struct ModelFadeRecord
 };
 std::map<const void*, ModelFadeRecord> sModelFades;
 unsigned int sModelFadeFrame;
+// Set by a reset: the models of the next frame are already in the picture and must not dissolve in again.
+bool sModelFadesReset;
 // 3D particle effects: soft tinted billboards with procedural textures, drawn after the bodies and flames.
 struct EffectQuad
 {
@@ -1693,7 +1695,7 @@ void UpdateModelFades(float dt)
             record.mInstance = instance;
             record.mInstance.mSmoothFade = 1.0f;
             record.mInstance.mGhost = false;
-            record.mAlpha = 0.0f;
+            record.mAlpha = sModelFadesReset ? 1.0f : 0.0f;
             record.mLastSeen = frame;
             it = sModelFades.emplace(instance.mFadeKey, record).first;
             if (sFadeDbg && sFadeDbgLogged < 4096)
@@ -1741,6 +1743,7 @@ void UpdateModelFades(float dt)
         const float a = record.mAlpha;
         instance.mSmoothFade = a * a * (3.0f - 2.0f * a);
     }
+    sModelFadesReset = false;
     // Models the game no longer hands in: fade their last pose out, then forget them.
     for (std::map<const void*, ModelFadeRecord>::iterator it = sModelFades.begin(); it != sModelFades.end();)
     {
@@ -1783,6 +1786,7 @@ void UpdateModelFades(float dt)
 void ResetModelFades()
 {
     sModelFades.clear();
+    sModelFadesReset = true;
 }
 
 void SetLastShadowOnly(bool on)
@@ -2096,7 +2100,7 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach)
         mix(instance.mOutfit);
         mix(instance.mProne ? 1u : 0u);
         mixf(instance.mFall);
-        mixf(instance.mSmoothFade);
+        mixf(instance.mFade * instance.mSmoothFade);
         mix(static_cast<unsigned int>(instance.mProneDir));
         mix(static_cast<unsigned int>(instance.mPronePose));
         mixf(instance.mWalkPhase);
