@@ -547,6 +547,13 @@ void GroundVert(const View& v, f32 rhw, f32 wx, f32 wy, f32 z, Vert* out)
 // Off the screen by more than a block, for a mark, print or stain whose quads are all within a block of (x, y).
 bool OffScreen(const View& v, f32 rhw, f32 x, f32 y)
 {
+#if defined(GTA2_PORT_SDL)
+    // reG2-3D: the 3D view's camera looks any way from where the game's is; farther off a mark is less than a pixel
+    if (PortFrame3D::TppActive())
+    {
+        return fabsf(x - v.mX) > 16.0f || fabsf(y - v.mY) > 16.0f;
+    }
+#endif
     const f32 sx = v.mScale * (x - v.mX) * rhw + v.mCentreX, sy = v.mScale * (y - v.mY) * rhw + v.mCentreY;
     const f32 block = fabsf(v.mScale * rhw);
     return sx < -block || sx > v.mW + block || sy < -block || sy > v.mH + block;
@@ -1053,6 +1060,12 @@ void DrawGround()
         {
             continue;
         }
+#if defined(GTA2_PORT_SDL)
+        if (PortFrame3D::TppActive())
+        {
+            continue; // reG2-3D: the 3D view widens the pool's own sprite (PortGore::PoolDecalScale)
+        }
+#endif
         const f64 age = now - b.mBorn;
         live = live || age < PoolSeconds();
         if (age < 0.0 || age >= PoolSeconds())
@@ -1099,6 +1112,17 @@ void DrawGround()
     if (!live)
     {
         sLayersUsed &= ~(1u << layer);
+    }
+}
+
+// reG2-3D: Draw's first part alone, for a car without a quad
+void Tracks(const Sprite* pCarSprite)
+{
+    const Car* pCar = pCarSprite->AsCar();
+    if (PortSettings::BloodEffects() && bDo_blood && pCar && pCarSprite->mZoom == 0 && gObjectDefinitions && gCarInfo_808 &&
+        !pCar->IsTrainModel())
+    {
+        LayTracks(pCar, pCarSprite);
     }
 }
 
