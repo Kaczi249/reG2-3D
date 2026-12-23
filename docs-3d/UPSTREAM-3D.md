@@ -69,7 +69,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/src/minimap.cpp` | 18 | `REG2_3D_WAYPOINT=x,y` — waypoint from env, so the arrow on the map can be viewed without clicking on the MAP. |
 | `port/src/day_night.cpp` | 31 | `sAmbient`, `DaylightAtHour`, `Hour()`, `AmbientLevel()`, `DaylightAt()` — the **primary source** of these numbers; the arithmetic for 3D is in `Source/3D/day_night3d.cpp`. |
 | `port/src/day_night.hpp` | 25 | struct `LevelLighting` + declarations of `Lighting()`, `LightingAtHour()`, `AmbientLevel()`, `DaylightAt()`, `Hour()`. |
-| `port/src/lights.cpp` | 17 | `PortLights::LampPixel(...)` — a pixel of a lit car lamp from the game delta (declaration in `lights.hpp`); to be moved together with `FindLampCentre` when upstream exports them. |
+| `port/src/lights.cpp` | 17 | `PortLights::LampPixel(...)` — a pixel of a lit car lamp from the game delta (declaration in `lights.hpp`); to be moved together with `FindLampCentre` when upstream exports them. `Submit3D(...)` — the port's lights around the character for the 3D views, which skip `MapRenderer::Draw`'s tiles, with the light area `gbh_AddLight` keeps to. |
 | `port/src/lights.hpp` | 5 | declaration of `LampPixel`. |
 | `port/src/menu.cpp` | 2 | the `kFollowCamera` (CHASE CAMERA) entry in the options menu; `PlaceRow`, the place of a centred row's label and value for drawing and for the mouse. |
 | `port/src/settings.cpp` | 21 | the `kFollowCamera` option: name, translations, id in the registry, default value, group, help text, `FollowCamera()`. |

@@ -821,8 +821,11 @@ void Submit3D(f32 focusX, f32 focusY)
             return;
         }
     }
-    SubmitLights(false, static_cast<s32>(focusX - kArea), static_cast<s32>(focusY - kArea),
-                 static_cast<s32>(focusX + kArea), static_cast<s32>(focusY + kArea));
+    const s32 min_x = static_cast<s32>(focusX - kArea), min_y = static_cast<s32>(focusY - kArea);
+    const s32 max_x = static_cast<s32>(focusX + kArea), max_y = static_cast<s32>(focusY + kArea);
+    // reG2-3D: gbh_AddLight drops what lies outside the area named last, by MapRenderer::Draw before the 3D pipeline took over.
+    pgbh_SetCamera(static_cast<f32>(min_x), static_cast<f32>(min_y), static_cast<f32>(max_x), static_cast<f32>(max_y));
+    SubmitLights(false, min_x, min_y, max_x, max_y);
 }
 
 void Reset()
