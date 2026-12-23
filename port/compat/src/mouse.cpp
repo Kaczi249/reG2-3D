@@ -1,6 +1,8 @@
 // The mouse, for the menus and TWIN STICK's aim: its position in the game's frame and the frame's clicks
 // and wheel turns; the cursor shows while the mouse is used over a menu.
 #include "port_platform.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): whether the 3D view is on (port_MouseEndFrame)
+#include "../../../Source/3D/frame3d.hpp"
 
 namespace
 {
@@ -141,7 +143,12 @@ void port_MouseEndFrame()
     // frontend — the results after quitting and the main menu — or the pause) or no running game leaves the mode:
     // the frontend no longer calls PollMouse (the 3D frame hook), so after quitting the mode used to stay on and
     // the cursor died there.
-    if (pWindow && SDL_GetWindowRelativeMouseMode(pWindow) && (!port_GameRunning() || port_MenuUsesMouse()))
+    // reG2-3D: so does V back to the top-down view, which aims at the pointer's own place.
+    bool look = PortFrame3D::TppActive();
+#if defined(__EMSCRIPTEN__)
+    look = look || grab; // relative mode too, see below
+#endif
+    if (pWindow && SDL_GetWindowRelativeMouseMode(pWindow) && (!port_GameRunning() || port_MenuUsesMouse() || !look))
     {
         SDL_SetWindowRelativeMouseMode(pWindow, false);
     }
