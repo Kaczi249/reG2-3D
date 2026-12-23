@@ -6749,3 +6749,14 @@ back to English), all stored in the screen section of the registry:
 The speedometer and the flash are drawn by `PortHudSa::DrawOverlays` (`port/src/hud_sa.cpp`), called from
 `Hud::DrawGui` after `PortHudSa::Draw` in both HUD styles. Test switches: `REG2_3D_SPEEDTEST=<km/h>` shows that
 value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2_HUDDBG=1` logs the raw velocity.
+
+### Car models: the Transporter's end rows and its outline (turn 672)
+
+- `tools/models/blender/build_car.py`, `build_trailer` (`style == "transporter"`): the model's box was 5.5 % longer
+  than the sprite (tow eye 55 mm past the nose, lamp domes 22 mm past each end plane), and `plan_iou` centres the
+  model's box on the art's — every row read 2 art px out. The tow eye now ends at the art's horn rows, the lamp
+  domes take `front_z`/`rear_z` flush on the end planes, the deck's end stations are the art's own rows (36 px rows
+  2..3, 38 over 4..5, 40 from row 6; front 36 px over rows 252..253 with the cols 22..57 gap) and the four rear
+  fingers (art cols 6..11, 16..21, 58..63, 68..73) are boxes.
+- Numbers: Transporter 0.9468 -> 0.9754, triangles 1 872 -> 1 936; fleet 388 535 triangles, slivers 16 900, plan
+  IoU mean 0.9657, audits 83/83 clean.

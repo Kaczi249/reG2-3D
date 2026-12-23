@@ -9241,7 +9241,25 @@ def build_trailer():
 
         # The deck is paint right down to its underside: it stands on the chassis, and the art's rim band gives its
         # edge the trailer's own colour (a TRIM band was a flat dark strip hanging below the paint box).
+        # The deck's end rows are the sprite's, not the loft's median stations: the art is full width from row 6,
+        # 38 px over rows 4..5, 36 px over rows 2..3 and its last two rows are the four fingers at the rear (cols
+        # 6..11, 16..21, 58..63, 68..73) — the 3-point averaged cap station was 38 px over the whole taper and
+        # closed those two rows into a full-width plate. At the front the art's last two rows are the two horns
+        # (cols 4..21, 58..75), i.e. the deck's 36 px outline with the gap it already has at cols 22..57.
+        stations = [st for st in stations if st[0] <= z_of_row(2) + 1e-9]
+        stations = sorted(stations + [(z_of_row(2), 36.0 * cell_x, bottom, deck_top),
+                                      (z_of_row(4), 38.0 * cell_x, bottom, deck_top),
+                                      (z_of_row(6), 40.0 * cell_x, bottom, deck_top),
+                                      (z_of_row(252), 36.0 * cell_x, bottom, deck_top),
+                                      (z_of_row(254), 36.0 * cell_x, bottom, deck_top)], key=lambda st: st[0])
         pierced_slab([(st[0], st[1]) for st in stations], bottom, deck_top, deck_gaps, PAINT)
+
+        def end_finger(col0, col1, z0, z1):
+            box((((col0 + col1 + 1) * 0.5 - art_w * 0.5) * cell_x, (bottom + deck_top) * 0.5, (z0 + z1) * 0.5),
+                ((col1 + 1 - col0) * cell_x, deck_top - bottom, abs(z1 - z0)), PAINT)
+
+        for c0, c1 in ((6, 11), (16, 21), (58, 63), (68, 73)):
+            end_finger(c0, c1, z_of_row(2), length * 0.5)
         pan_h = max(0.010, wheel_radius * 0.14)
         # The chassis under the deck is two rails, not one pan across the full width: a pan above 0.164 wide is seen
         # through the deck's own slots (the centre ones open at |x| < 0.016, the inner columns at 0.082..0.098), and
@@ -9330,12 +9348,26 @@ def build_trailer():
     box((0.0, foot + leg_h * 0.5, leg_z), (width * 0.10, leg_h, 0.035), TRIM)
     # The drawbar eye stands 55 mm past the nose, inside the 60 mm a coupling may reach (audit_car_models
     # END_MARGIN; the 140 mm box put the trailer's bounds 14 cm ahead of its paint, turn 468).
-    box((0.0, max(foot + 0.025, base + car_height * 0.18), stations_z[0] - 0.028),
+    draw_z = stations_z[0] - 0.028
+    if style == "transporter":
+        # The carrier's sprite is its own deck: its last two rows are the gap between the two front horns, so the tow
+        # eye ends where the deck's paint does instead of standing 55 mm past the art's own outline (turn 671).
+        draw_z = length * 0.5 - (252.0 / float(art_h)) * length + 0.0275
+    box((0.0, max(foot + 0.025, base + car_height * 0.18), draw_z),
         (width * 0.28, 0.05, 0.055), TRIM)
     # The tanker's end discs stand 12.5 mm in front of the tank's caps (the tube above): the lamps stand on the
     # disc's own face instead of cutting through it (car_lamp/car_trim on the Tanker, turn 506).
-    cap_out = (length * 0.5 + 0.013) if style == "tanker" else None
-    add_lamps(base + (car_height - base) * 0.28, front_z=-cap_out if cap_out else None, rear_z=cap_out)
+    if style == "tanker":
+        lamp_front_z, lamp_rear_z = -(length * 0.5 + 0.013), length * 0.5 + 0.013
+    elif style == "transporter":
+        # The carrier's lamp domes stood 22 mm past each end plane, and with the tow eye 55 mm past the nose the
+        # model's box was 5.5 % longer than the sprite's — the plan overlay centres the model's box on the art's,
+        # so every row read 2 art px out (its slots and rim slits off the art's, turn 671). The domes now end on
+        # the end planes.
+        lamp_front_z, lamp_rear_z = -(length * 0.5 - 0.024), length * 0.5 - 0.020
+    else:
+        lamp_front_z = lamp_rear_z = None
+    add_lamps(base + (car_height - base) * 0.28, front_z=lamp_front_z, rear_z=lamp_rear_z)
     add_wheels(axles=axles, radius_scale=1.05, with_liner=False, arch=wheel_radius * ARCH_RADIUS)
     return car_height
 

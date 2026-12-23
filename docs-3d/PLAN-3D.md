@@ -1775,3 +1775,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      (`port_speedometer`, km/h nad nazwami w prawym dolnym rogu, oba style HUD) i #161 DAMAGE FLASH
      (`port_damage_flash`, czerwony puls brzegów przy utracie zdrowia) — nakładki w `hud_sa.cpp` wołane z
      `Hud::DrawGui`. Testy: `REG2_3D_SPEEDTEST`, `REG2_3D_FLASHTEST`, `REG2_HUDDBG`. Build 0 błędów, ctest 8/8.
+657. Transporter (066): okucia wewnątrz obrysu sprite'a (dyszel kończy się na wierszach klaksonów, lampy na
+     płaszczyznach końcowych — pudło modelu było 5,5 % dłuższe od artu, więc plan czytał każdy wiersz 2 px obok),
+     strop kończy się własnymi wierszami artu (36 px w 2..3, 38 w 4..5, 40 od 6; przód 36 px z luką 22..57) i cztery
+     tylne palce jako boxy. Plan 0.9468 → 0.9754, 1936 tris; flota 388 535, średnia 0.9657.

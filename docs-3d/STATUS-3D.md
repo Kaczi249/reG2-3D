@@ -23559,3 +23559,31 @@ pulse in the screenshot; HUD STYLE CLASSIC (`port_hud_style=0`) with `SPEEDTEST=
 the blocks; the four keys written to the registry at exit. Build `tools/build3d.sh` 0 errors; `ctest` 8/8;
 `ui_translations.py check` 0 problems; `upstream_report.py --check` green (our hunks marked `reG2-3D`). Other
 sessions' files in the worktree were not touched.
+
+## Turn 672 — the Transporter's fittings are inside the sprite's outline, and its deck ends are the art's rows
+
+The Transporter (066, the car carrier) was the fleet's seventh-lowest plan score (0.9468) and its `plan_iou` was
+depressed by a **bounding-box off-by-one**: `plan_iou` centres the model's box on the sprite's, and the model was
+5.5 % longer than the art — the tow eye stood 55 mm past the nose and the lamp domes 22 mm past each end plane — so
+the whole model read **2 art px out of place** (`mz` -0.0166): its deck slots and rim slits were compared against the
+art's rows two down.
+
+- **Everything the sprite draws is inside the end planes now** (`build_trailer`, `style == "transporter"`): the tow
+  eye moves from `stations_z[0] - 0.028` (its face 55 mm out) to end at the art's own horn rows
+  (`length*0.5 - 252/art_h*length`), the lamp domes take `front_z`/`rear_z` flush on the end planes (they were
+  built 22 mm outside each end), so the model's box is the sprite's (`mz` +0.0012).
+- **The deck's end rows are the sprite's, not the loft's median stations.** The art is full width from row 6 of its
+  80 x 254 sprite, 38 px over rows 4..5, 36 px over rows 2..3, and its last two rows are **four fingers** (cols
+  6..11, 16..21, 58..63, 68..73 — the runner ends); at the front the last two rows are the **two horns** (cols
+  4..21, 58..75), i.e. the deck's 36 px outline with the gap it already had at cols 22..57. `pierced_slab` gets
+  those stations and the four fingers as boxes; the 3-point averaged cap station (38 px over the whole taper) had
+  closed the rear rows into a full-width plate.
+- **Measured**: Transporter plan IoU **0.9468 -> 0.9754** (red 6 660 / blue 919 subpixels at scale 4, the residual
+  being the flank edge and the slot edges' one-subpixel rasterisation and the hitch V), triangles 1 872 -> **1 936**,
+  slivers 148 -> 156, no crossings, inverted winding 0. Fleet 388 471 -> **388 535** triangles, slivers 16 892 ->
+  16 900, crossings 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicated triangle sets, plan IoU mean 0.9654 ->
+  **0.9657**, `test_build_car.py` passes, 82 other models byte-identical.
+
+**Tried here and reverted**: clipping the deck at the horn rows (252) with the horns as boxes — the slab's own
+boundary leaves one pixel row painted at the cut, so the art's gap read solid there; keeping the deck to the end
+plane (36 px cap + the cols 22..57 gap) matches the art's horns exactly and is what went in.
