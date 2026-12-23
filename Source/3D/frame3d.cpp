@@ -1506,8 +1506,14 @@ bool HasWallTile(u16 word)
     return (word & block_face::wall) != 0 && (word & block_face::flat) == 0;
 }
 
-// A block the camera may not stand inside: a lid (a solid slab). A gradient slope's solid part is below its
-// surface, a partial block occupies only the strip the map draws it in, and a diagonal wall is handled as a face.
+// A see-through wall (flat bit) stops the camera only on a block with a lid: a pylon or a hedge, not a fence.
+bool WallStopsCamera(const gmp_block_info* pBlock, u16 word)
+{
+    return HasWallTile(word) || ((word & block_face::wall) != 0 && HasLidTile(pBlock));
+}
+
+// A block with a surface to stand on: its lid, the cell's top. The cell below it is free but for its walls: a bridge
+// or an awning is the lid of the very cell the player walks through.
 bool IsSolidBlock(const gmp_block_info* pBlock)
 {
     return pBlock && HasLidTile(pBlock);
@@ -1671,10 +1677,8 @@ bool SphereTouchesDiagonalWall(const PortPass3D::Vec3& p, float x, float y, floa
     return EllipsoidTouches(p, qx, qy, ClampTo(p.mZ, z, z + 1.0f), rh, rv);
 }
 
-// Whether the camera sphere at p touches the level's geometry: a block with a lid is a solid cell, and a wall word is
-// a wall face on the cell's boundary. Walls live on blocks whose lid is empty (a building's walls above the ground
-// level have mLeft/mRight/mTop/mBottom, mLid 0), which is why a test of the lid alone let the eye straight through
-// the walls into the building; both sides of every boundary are tested because the face may be stored on either.
+// Whether the camera sphere at p touches the level's geometry: a lid is the cell's top face and a wall word is a wall
+// face on the cell's boundary. Both sides of every boundary are tested because the face may be stored on either.
 bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
 {
     const int x0 = static_cast<int>(floorf(p.mX - rh)) - 1;
@@ -1713,7 +1717,7 @@ bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
                     {
                         const float qx = ClampTo(p.mX, fx, fx + 1.0f);
                         const float qy = ClampTo(p.mY, fy, fy + 1.0f);
-                        if (p.mZ - rv < GradientHeight(pBlock, x, y, z, qx, qy) + 0.05f)
+                        if (p.mZ + rv > fz && p.mZ - rv < GradientHeight(pBlock, x, y, z, qx, qy) + 0.05f)
                         {
                             return true;
                         }
@@ -1721,24 +1725,13 @@ bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
                     // Its walls (a ramp or a flight of steps between two of them) are still walls: the height field
                     // alone let the eye slip past the wall tile into the inside of the stairs.
                 }
-                else if (IsSolidBlock(pBlock))
+                else if (IsSolidBlock(pBlock) && !IS_PARTIAL_BLOCK(slope) &&
+                         SphereTouchesBox(p, fx, fy, fz + 1.0f - kLidSlabThickness, fx + 1.0f, fy + 1.0f, fz + 1.0f, rh,
+                                          rv))
                 {
-                    // Turn 625: a lid with no wall on any side is a plane, not a box — a street's ground, a bridge
-                    // deck, an elevated road plane. Only its slab (the top of the cell, kLidSlabThickness, as the
-                    // bake's road slab) is solid; the space under it is open, and a car drives there. Testing the
-                    // whole cell as a cube had the eye under a bridge sit inside the deck, and the spring arm
-                    // collapsed the camera into the car.
-                    const bool partial = IS_PARTIAL_BLOCK(slope);
-                    const bool diagonal =
-                        slope >= DIAGONAL_WALL_UP_LEFT && slope <= TRIANGULAR_SIDES_DIAGONAL_DOWN_RIGHT;
-                    const bool plane = !partial && !diagonal && !HasWallTile(pBlock->mLeft) &&
-                                       !HasWallTile(pBlock->mRight) && !HasWallTile(pBlock->mTop) &&
-                                       !HasWallTile(pBlock->mBottom);
-                    const float bottom = plane ? fz + 1.0f - kLidSlabThickness : fz;
-                    if (SphereTouchesBox(p, fx, fy, bottom, fx + 1.0f, fy + 1.0f, fz + 1.0f, rh, rv))
-                    {
-                        return true;
-                    }
+                    // Turn 625: only the slab at the top of the cell (kLidSlabThickness, as the bake's road slab) is
+                    // solid; the space under it is open, and a car drives there.
+                    return true;
                 }
                 if (IS_PARTIAL_BLOCK(slope))
                 {
@@ -1750,27 +1743,36 @@ bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
                     }
                     continue;
                 }
+                // A diagonal's own face is stored on a side it opens to: only the two sides behind it are walls.
+                bool openLeft = false, openRight = false, openTop = false, openBottom = false;
                 if (slope >= DIAGONAL_WALL_UP_LEFT && slope <= TRIANGULAR_SIDES_DIAGONAL_DOWN_RIGHT)
                 {
                     if (SphereTouchesDiagonalWall(p, fx, fy, fz, slope, rh, rv))
                     {
                         return true;
                     }
-                    continue;
+                    const int facing = (slope - DIAGONAL_WALL_UP_LEFT) / 4 % 4; // up left, up right, down left, down right
+                    openLeft = facing % 2 == 0;
+                    openRight = !openLeft;
+                    openTop = facing < 2;
+                    openBottom = !openTop;
                 }
-                if (HasWallTile(pBlock->mLeft) && SphereTouchesWallX(p, fx, fy, fy + 1.0f, fz, fz + 1.0f, rh, rv))
+                if (!openLeft && WallStopsCamera(pBlock, pBlock->mLeft) &&
+                    SphereTouchesWallX(p, fx, fy, fy + 1.0f, fz, fz + 1.0f, rh, rv))
                 {
                     return true;
                 }
-                if (HasWallTile(pBlock->mRight) && SphereTouchesWallX(p, fx + 1.0f, fy, fy + 1.0f, fz, fz + 1.0f, rh, rv))
+                if (!openRight && WallStopsCamera(pBlock, pBlock->mRight) &&
+                    SphereTouchesWallX(p, fx + 1.0f, fy, fy + 1.0f, fz, fz + 1.0f, rh, rv))
                 {
                     return true;
                 }
-                if (HasWallTile(pBlock->mTop) && SphereTouchesWallY(p, fy, fx, fx + 1.0f, fz, fz + 1.0f, rh, rv))
+                if (!openTop && WallStopsCamera(pBlock, pBlock->mTop) &&
+                    SphereTouchesWallY(p, fy, fx, fx + 1.0f, fz, fz + 1.0f, rh, rv))
                 {
                     return true;
                 }
-                if (HasWallTile(pBlock->mBottom) &&
+                if (!openBottom && WallStopsCamera(pBlock, pBlock->mBottom) &&
                     SphereTouchesWallY(p, fy + 1.0f, fx, fx + 1.0f, fz, fz + 1.0f, rh, rv))
                 {
                     return true;

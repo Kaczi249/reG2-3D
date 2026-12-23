@@ -4471,14 +4471,16 @@ ellipsoid with fixed radii: `kCameraWallRadius = 0,06` horizontally and `kCamera
 (the eye margin must be small because the player can stand a few centimetres from a wall). The near plane is **0,05** cells
 (`pass3d.cpp` `uNearFar = 0,05..220`), and `ProjectWorld` in `shader_common.cpp` computes the real `w = view.z` without
 clipping to near — previously geometry behind the eye got a positive `w` and smeared across the screen when the camera
-came close to a wall (that was the main reason for the "going crazy" at walls). Blocks: the lid (`mLid & 0x3FF`) is a full cube; **partial blocks** (`IS_PARTIAL_BLOCK`, 0xD4–0xF4) have
+came close to a wall (that was the main reason for the "going crazy" at walls). Blocks: the lid (`mLid & 0x3FF`) is a
+slab at the top of its cell, not a full cube: a bridge deck or an awning is the lid of the very cell the player walks through;
+**partial blocks** (`IS_PARTIAL_BLOCK`, 0xD4–0xF4) have
 their own narrow box (3/8 or 5/8 cell — previously a full cell blocked the camera everywhere when the character stood in
-such a strip); **gradient ramps** are a solid only below their surface (`GradientHeight`, the same formula as
-`UpdateZFromSlopeAtCoord`) — and that is exactly why they must not be tested with a cell box: a ramp block has the lid
+such a strip); **gradient ramps** are a solid only between their cell's floor and their surface (`GradientHeight`, the
+same formula as `UpdateZFromSlopeAtCoord`) — and that is exactly why they must not be tested with a cell box: a ramp block has the lid
 tile, so the old test "lid = cube" blocked the camera already at the look-at point (the eye 0,37 above the ramp surface
 sits under the top edge of the cell) and `Clearance()` dropped to 0,02 on every ramp. Now a gradient ramp
-is excluded from the cube test, and its solid is described solely by `GradientHeight`; diagonal walls (0xB4–0xD0)
-are a segment.
+is excluded from the lid test, and its solid is described solely by `GradientHeight`; diagonal walls (0xB4–0xD0)
+are a segment, with the straight walls behind it.
 
 On a ramp/stairs the boom tilts with the ground it stands over (turn 405; `RampGradientAt()` in turn 168 read only the
 block under the feet and `sRampPitch` snapped at a cell edge): `BoomGroundRise()` samples the ground
@@ -4496,8 +4498,9 @@ shortening returns with smoothing of 0,30 s (shortening is 0,05 s, clamped to cl
 enters a wall). The tilt applies to any gradient ramp (also 7° sloped streets); on flat ground `YAW`/`PITCH` from the
 mouse remain. Walls are the `mLeft/mRight/mTop/mBottom` words
 with the `block_face::wall` bit **without** `flat` — exactly the same condition with which `world3d_bake.cpp` builds walls
-(`wordWall`), also on blocks with `mLid == 0` and with tile index 0; words without the `wall` bit or with `flat` are not
-surfaces in this renderer and cannot block the camera (the `word != 0` test moved the camera into empty cells).
+(`wordWall`), also on blocks with `mLid == 0` and with tile index 0; words without the `wall` bit are not surfaces in
+this renderer and cannot block the camera (the `word != 0` test moved the camera into empty cells), and see-through ones
+(`flat`) block it only on a block with a lid: a pylon or a hedge, not a fence.
 The lower eye limit is `feet + 0,06`. `REG2_3D_CAMDBG=1` logs `[camdbg] distance/wanted/eye/focus` every 15 frames
 (`=2`: every frame, with the fitted yaw offset `yawfit`).
 
@@ -4506,9 +4509,8 @@ The lower eye limit is `feet + 0,06`. `REG2_3D_CAMDBG=1` logs `[camdbg] distance
   base to its top, so a bridge deck / elevated road plane (a lid with no wall on any side) filled the whole cell: a
   car on the street below (ground z 2,0, the deck at level 2 = cells z 2..3) had its chase eye at z 2,58 inside the
   deck, `Clearance` came back 0,02 cells and the eye sat on the car's centre (the car vanished from the picture). Now
-  a flat lid with no wall on any side (and not a partial/diagonal block) blocks only its slab
-  `[z + 1 − kLidSlabThickness, z + 1]` (0,10 cells, the bake's `kSlabThickness`); the space under it is open. A
-  block with any wall word stays a cube. `CeilingHeadroom(focus)` reads the same underside: the free height above the
+  a lid (not a partial block's) blocks only its slab `[z + 1 − kLidSlabThickness, z + 1]` (0,10 cells, the bake's
+  `kSlabThickness`); the space under it is open, and the block's walls are tested for themselves. `CeilingHeadroom(focus)` reads the same underside: the free height above the
   road to the lowest lid over the car's cell (0,90 under bil's bridge and ste's viaduct, 1,90 under a high deck, 100
   in the open).
 - **The bonnet view.** In a vehicle (`sChasing`, not `sApiCamera` / `sInTank` / `REG2_3D_NOCAMCOLLIDE`)
