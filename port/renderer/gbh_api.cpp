@@ -2277,7 +2277,9 @@ namespace
 // The port's particle textures (port/src/fire_smoke.cpp), by slot.
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 3 and 4 are EXPLOSION EXTRAS' soot marks and debris shards,
 // slot 5 its blast cloud billow (port/src/blastextras.cpp).
-const s32 kNumParticleTextures = 6;
+// reG2-3D (turn 619): 6 the port's own particle modules (fire_smoke, blastextras, gun_fx) plus the 12 shared effect
+// textures of PortParticles (particles.cpp: slots 6..17, models3d_draw.cpp MakeEffectPixels).
+const s32 kNumParticleTextures = 6 + 12;
 RTexture* gParticleTextures[kNumParticleTextures];
 u32 gParticleVersions[kNumParticleTextures];
 IRenderer* gParticleTexturesOwner;

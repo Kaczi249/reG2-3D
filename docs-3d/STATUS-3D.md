@@ -9087,7 +9087,8 @@ session plan).** Items 31–37 below are older and still open.
     the span pass — seat the wheels on `WHEEL_FLANK_PLAIN`, re-clamp the Fire Truck's trim to the measured door
     edges, then turn `door_art` on and re-run `--intersect` / `--doors` / the overhangs on all 83.
 
-38. **OPEN — complete rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
+38. **OPEN (started, turn 619: the shared layer `PortParticles` — one Quad per particle drawn by both views, the
+    shared effect textures exported to the 2D renderer, the first effect migrated) — complete rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
     3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
     wody, wody ze straży pożarnej, hamowania, krwi, oleju, wybuchów i dymu oraz całej reszty efektów, tak żeby była
     3D i działała tak samo w top-down i 3D").** What exists now (surveyed at the end of turn 610): every effect is
@@ -21480,3 +21481,40 @@ trapez równoboczny, tylko przeanalizuj dokładnie problem, nie chcę znowu rozj
 - **Still open from the same analysis**: the wing is still a shell on the hull's flank rather than a shaping of the
   hull itself (its own ridge and underside, turned into the scuttle by the flare); the 12 cars whose sprite does not
   pass the catwalk test keep the wide bonnet.
+
+## Turn 619 — particle rebuild, first layer: one particle description, drawn by both views (PortParticles)
+
+Open item 38, first step. The survey of the turn-610 note stands: every effect is described twice — a 2D picture
+(`port_DrawParticles` screen quads of the module's own atlas, or the game's sprite) and a 3D picture
+(`PortModels3DDraw::AddEffect` quads of the 12 procedural textures of `MakeEffectPixels`) — so the two views drift
+apart and some effects exist in one view only. This turn adds the layer that removes the second description:
+
+- **`port/src/particles.{hpp,cpp}` — `PortParticles`.** One `Quad` per particle in world cells (`mX/mY/mZ`,
+  `mWidth/mHeight`, `mAngle`, RGBA tint, `mTexture` 0..11 = the shared effect textures, `mAdditive`, `mFlat`,
+  `mNoDepth`). `Emit(q)` is the single description: in the 3D views (behind the back, and the top-down 3D camera) it
+  goes straight into `PortModels3DDraw::AddEffect` — depth-tested, lit, soft-particle fade, into the Vulkan capture —
+  and in the classic top-down view it waits for its layer; `Draw2DLayer(layer)` (called from `MapRenderer::Draw`'s
+  layer loop, layers 1..7) projects it to the screen where its cell is (`PortView::GroundToScreen`, the same maths the
+  port's other 2D particles use) and draws it through `port_DrawParticles` **with that very same texture**, so a
+  particle looks the same and stands in the same place in both views. `REG2_3D_PARTICLES=0` turns the 2D side off,
+  `REG2_3D_PARTDBG=1` prints the 2D side's counts, `REG2_3D_TESTPART=1` draws a row of one quad of every texture in
+  front of the camera for a view-pair check. The list is cleared once a frame (`PortParticles::BeginFrame`, called
+  from `frame_loop.cpp` `BeginDraw`).
+- **The shared textures reach the 2D renderer:** `PortModels3DDraw::EffectPixels(slot, &w, &h)`
+  (`models3d_draw.{hpp,cpp}`) builds `MakeEffectPixels` once, independent of the GL context, and
+  `gbh_api.cpp`'s `kNumParticleTextures` grows from 6 to 18 (slots 6..17 are this layer's; 0..5 stay the port's own
+  modules: fire_smoke, blastextras, gun_fx).
+- **First effect on it: the muzzle flash of a shot's flash (`PortShotFlash`).** Its 3D branch called `AddEffect(4, …)`
+  itself and its 2D branch drew the game's 4-frame sprite; now both views get one `PortParticles::Quad` (the star at
+  the muzzle along the shot, `0.20 + 0.14·t` cells, `{1, 0.94, 0.62}`, alpha `0.95 − 0.62·t`, texture 4, additive).
+  That module is the network game's (`port/net/engine/shot_visuals.cpp`); single player's muzzle flash is still the
+  game's own particle sprite replaced in `HideSprite` (the turn-619 frame table, to move into this layer next).
+- **Checked** (hidden GL run, `REG2_3D_TD2D=1` classic top-down and the 3D view): `REG2_3D_TESTPART=1` in the
+  classic 2D view — `[partdbg] 2D layer 2: 720 quads drawn in 120 calls, 0 not placed` (12 particles × 60 frames,
+  6 additive + 6 alpha, layer from `floor(z)`), the row visible above the street; the same row in the 3D view comes out of `AddEffect` (texture slots
+  0..11 of `EffectPixels`); fps 144 in 2D, 110–145 in 3D (unchanged); the classic 2D frame and the 3D view both run
+  with no GL/Vulkan errors. `upstream_report.py --check` green.
+- **Next on item 38:** move `HideSprite`'s `EffectSlotForParticleSprite` frame table (flamethrower 31, muzzle flash
+  197..204, water cannon 111..132, explosion 20..36/56..72/147..163/37..40) onto `PortParticles::Emit`, then migrate
+  `fire_smoke`, `blastextras`, `gun_fx`, `weather`, `shot_flash` and the 2D-only `blood_effects`/`gore` one module
+  per turn, with 2D/3D shot pairs of the same moment.

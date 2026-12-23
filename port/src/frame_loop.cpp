@@ -22,6 +22,7 @@
 #include "radio_dial.hpp"
 #include "sprite.hpp"
 #include "view.hpp"
+#include "particles.hpp"
 #include "winmain.hpp"
 #include <stdio.h>
 #include <stdlib.h>
@@ -591,6 +592,8 @@ void AfterStep()
 void BeginDraw()
 {
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // A new frame's shared effect particle list (PortParticles, particles.hpp; turn 619).
+    PortParticles::BeginFrame();
     if (sProfOn)
     {
         sProfDrawStart = port_NowNs();

@@ -2,6 +2,8 @@
 #include "Camera.hpp"
 #include "Game.hpp"
 #include "Player.hpp"
+#include "particles.hpp"
+#include <stdlib.h>
 
 namespace PortView
 {
@@ -28,6 +30,12 @@ void BeginDraw()
         const Camera& c = pPlayer->mViewCamera;
         sProj = {ToF(c.mCurPos.mX), ToF(c.mCurPos.mY), ToF(c.mCurPos.mZ), ToF(c.mScreenScale.x),
                  static_cast<f32>(c.mScreenPxCenterX), static_cast<f32>(c.mScreenPxCenterY)};
+    }
+    // REG2_3D_TESTPART=1: a row of one quad of every shared effect texture in front of the camera, for a view pair
+    // check of the port's particle layer (PortParticles, turn 619).
+    if (getenv("REG2_3D_TESTPART") && pPlayer)
+    {
+        PortParticles::EmitTestRow(sProj.mX, sProj.mY + 1.5f, 2.05f);
     }
 }
 

@@ -345,6 +345,11 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
 // the bodies, additive for fire/sparks or alpha-blended for smoke, without writing depth. `flat` lays it on the
 // ground instead of standing it up, for something left lying there; `noDepth` draws it over the bodies whatever is
 // in front of it (the muzzle flash, which would otherwise sit behind the shooter's own arms).
+// The pixels of one of the shared effect textures (MakeEffectPixels, 64x64 RGBA, top row first), for the 2D
+// particle path: the top-down picture of a particle is this same texture (PortParticles, turn 619). Built on first
+// use, independent of the GL context; nullptr for a slot out of range.
+const unsigned int* EffectPixels(int slot, int* pWidth, int* pHeight);
+
 void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
                bool additive, bool flat = false, bool noDepth = false);
 int Count();

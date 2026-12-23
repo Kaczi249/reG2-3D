@@ -5,6 +5,8 @@
 // ambient occlusion, FIRE SMOKE, GUN EFFECTS and BLOOD EFFECTS.
 #include "../port/src/blood_effects.hpp"
 #include "../port/src/fire_smoke.hpp"
+// reG2-3D (turn 619): the shared effect particles' top-down picture (PortParticles)
+#include "../port/src/particles.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog in the top-down view (port/src/weather.cpp)
 #include "../port/src/weather.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' scorch marks and debris (port/src/blastextras.cpp)
@@ -3638,6 +3640,8 @@ void MapRenderer::Draw()
             PortFireSmoke::DrawLayer(zLayer);
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' scorch marks and debris at this height
             PortBlastExtras::DrawLayer(zLayer);
+            // reG2-3D (turn 619): the shared effect particles of this height (PortParticles, particles.cpp)
+            PortParticles::Draw2DLayer(zLayer);
 #endif
         }
 
@@ -3808,5 +3812,7 @@ void MapRenderer::Draw()
     PortBlastExtras::DrawLayer(7);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's veil and wisps over the map, under the HUD
     PortWeather::DrawTopDown();
+    // reG2-3D (turn 619): the shared effect particles of the highest layer
+    PortParticles::Draw2DLayer(7);
 #endif
 }

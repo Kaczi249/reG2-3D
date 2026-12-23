@@ -1408,6 +1408,32 @@ void EnsureEffectTextures(const GLFuncs& gl)
 }
 } // namespace
 
+const unsigned int* EffectPixels(int slot, int* pWidth, int* pHeight)
+{
+    if (slot < 0 || slot >= kEffectSlots)
+    {
+        return nullptr;
+    }
+    // Turn 619: the classic top-down view draws a particle with this same texture (PortParticles, particles.cpp),
+    // so the 2D picture and the 3D one are one description. Built on first use, independent of the GL context.
+    static unsigned int sPixels[kEffectSlots][64 * 64];
+    static bool sBuilt[kEffectSlots];
+    if (!sBuilt[slot])
+    {
+        MakeEffectPixels(slot, sPixels[slot], 64, 64);
+        sBuilt[slot] = true;
+    }
+    if (pWidth)
+    {
+        *pWidth = 64;
+    }
+    if (pHeight)
+    {
+        *pHeight = 64;
+    }
+    return sPixels[slot];
+}
+
 void Add(int model, float x, float y, float z, float scale, float angle, bool alwaysDrawn)
 {
     Instance instance;

@@ -1,0 +1,51 @@
+// One description of an effect particle for every view: the particle-effects rebuild (docs-3d/STATUS-3D.md open
+// item 38, turn 619).
+//
+// An emitter calls Emit once per particle per frame with the particle's cell, size, angle and colour. The view that
+// is drawing takes the picture from that one description: the 3D view (behind the back, and the top-down 3D camera)
+// draws it as an effect quad of the shared procedural texture set (PortModels3DDraw::AddEffect: depth-tested,
+// lit by the scene, soft-particle fade, into the Vulkan capture), the classic top-down view projects it to the
+// screen at its cell through the port's 2D particle path (port_DrawParticles) with that same texture — so an effect
+// looks the same and stands in the same place in both views, instead of each view having its own copy of the numbers.
+#pragma once
+
+#include "Function.hpp"
+
+namespace PortParticles
+{
+// One particle, in world cells. mTexture is one of the shared effect textures (models3d_draw.cpp MakeEffectPixels,
+// 64x64 RGBA): 0 smoke puff, 1 fire blob, 2 spark, 3 water spray, 4 flash star, 5 spent casing, 6 soot mark,
+// 7 metal shard, 8 rain streak, 9 splash ring, 10 beam cone, 11 lamp glow.
+struct Quad
+{
+    f32 mX, mY, mZ;      // centre
+    f32 mWidth, mHeight; // extent in cells
+    f32 mAngle;          // radians, anticlockwise on screen
+    f32 mColour[4];      // tint, alpha included
+    u8 mTexture;
+    bool mAdditive;      // additive and unlit (fire, sparks, flashes)
+    bool mFlat;          // lies in the map plane: a decal on the ground (a scorch, a splash ring)
+    bool mNoDepth;       // drawn over the bodies (a flash at the shooter's own gun)
+};
+
+// A new frame's list: the previous frame's undrawn 2D quads are dropped (frame_loop.cpp BeginDraw).
+void BeginFrame();
+
+// One particle of this frame. In the 3D view it goes straight into the effect pass; in the classic top-down view it
+// waits for its layer (Draw2DLayer), so an emitter that runs per layer pushes a particle in its own layer's call.
+void Emit(const Quad& q);
+
+// The classic top-down view's layer about to be drawn (MapRenderer::Draw, layers 1 to 7): draws this layer's
+// particles as screen quads of the shared textures, and drops them from the list. Nothing while the 3D frame draws.
+void Draw2DLayer(s32 layer);
+
+// REG2_3D_PARTICLES=0: the shared 2D picture off (the A/B, and the way back if a texture does not upload).
+bool Enabled();
+
+// The number of quads waiting for the 2D view.
+s32 Pending();
+
+// REG2_3D_TESTPART=1 (view.cpp BeginDraw): one quad of each shared texture in a row around that cell, for a view
+// pair check — the same row in the classic top-down view and in the 3D view.
+void EmitTestRow(float x, float y, float z);
+} // namespace PortParticles

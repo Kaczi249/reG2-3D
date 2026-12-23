@@ -1489,3 +1489,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `_front_end = min(door_lo − gap, max(arch_front_end, cowl))`); 15 of 18 pontoon cars changed, fleet
   368 405 → 369 837 triangles, carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, slivers +17,
   `test_build_car.py` passes, B-Type 50 shot in a hidden game run.
+- 619: open item 38 started — the shared particle layer `PortParticles` (`port/src/particles.{hpp,cpp}`): one world-space
+  `Quad` per particle, `Emit` → `AddEffect` in the 3D views and per-layer projected quads of the same texture through
+  `port_DrawParticles` in the classic top-down view (`EffectPixels` export, `kNumParticleTextures` 6 → 18,
+  `REG2_3D_PARTICLES`/`REG2_3D_TESTPART`/`REG2_3D_PARTDBG`); first effect migrated: `PortShotFlash`.

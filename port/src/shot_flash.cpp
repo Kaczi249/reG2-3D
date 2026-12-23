@@ -7,7 +7,7 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #if defined(GTA2_PORT_SDL)
 #include "../../Source/3D/frame3d.hpp"
-#include "../../Source/3D/models3d_draw.hpp"
+#include "particles.hpp"
 #endif
 
 namespace PortShotFlash
@@ -116,9 +116,11 @@ void DrawLayer(s32 layer)
         // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         const s32 sub = 1 + static_cast<s32>(sTick - f.mTick);
 #if defined(GTA2_PORT_SDL)
-        // In the 3D view the flash is a warm star at the muzzle of the drawn gun, growing and fading over its three
-        // ticks, instead of the game's sprite projected from above onto the wrong place.
-        if (PortFrame3D::TppActive())
+        // Turn 619: the flash is a warm star at the muzzle along the shot, growing and fading over its three ticks,
+        // and one description (PortParticles) draws it in both views: the 3D view as an effect quad, the classic
+        // top-down view as the same star texture projected at the same cell, instead of the game's sprite
+        // projected from above onto the wrong place. REG2_3D_PARTICLES=0 puts the top-down view's sprite back.
+        if (PortFrame3D::TppActive() || PortParticles::Enabled())
         {
             Sprite* pShooter = const_cast<Sprite*>(f.mpShooter);
             Char* pChar = pShooter->AsCharB4();
@@ -127,15 +129,26 @@ void DrawLayer(s32 layer)
                 continue;
             }
             Fix16_Point offset(Fix16(-0x333, 0), pChar->mFlagsBf.bReverseVelocity ? Fix16(0x1999, 0) : Fix16(0x1333, 0));
-            // reG2-3D (docs-3d/UPSTREAM-3D.md): the flash sits at the muzzle along the shot (the crosshair in 3D)
             offset.RotateByAngle(PortTwinStick::ShotAngle(pChar->mpPed, pShooter->mRotation));
             offset = offset.Add(PortTwinStick::ShotLead(pChar));
             const f32 t = static_cast<f32>(sub - 1) * 0.5f;
             const f32 s = 0.20f + 0.14f * t;
-            const f32 col[4] = {1.0f, 0.94f, 0.62f, 0.95f - 0.62f * t};
-            PortModels3DDraw::AddEffect(4, (pShooter->mXy.x + offset.x).ToFloat(),
-                                        (pShooter->mXy.y + offset.y).ToFloat(), pShooter->mZpos.ToFloat() + 0.32f, s, s,
-                                        0.0f, col, true);
+            PortParticles::Quad q;
+            q.mX = (pShooter->mXy.x + offset.x).ToFloat();
+            q.mY = (pShooter->mXy.y + offset.y).ToFloat();
+            q.mZ = pShooter->mZpos.ToFloat() + 0.32f;
+            q.mWidth = s;
+            q.mHeight = s;
+            q.mAngle = 0.0f;
+            q.mColour[0] = 1.0f;
+            q.mColour[1] = 0.94f;
+            q.mColour[2] = 0.62f;
+            q.mColour[3] = 0.95f - 0.62f * t;
+            q.mTexture = 4; // the flash star
+            q.mAdditive = true;
+            q.mFlat = false;
+            q.mNoDepth = false;
+            PortParticles::Emit(q);
             continue;
         }
 #endif
