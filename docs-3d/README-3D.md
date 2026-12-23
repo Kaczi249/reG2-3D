@@ -2342,7 +2342,8 @@ same silhouette the 3D view casts:
 
 - A card lying under its own shadow-only model (turn 510) queries the shadow maps at the model's roof:
   `Instance::mSunLift` / `SetLastSunLift`, set in `HideSprite`'s `shadowModel` block to
-  `ModelTopHeight(model, scale, 0.50) + 0.08` (the classic top-down view's `SetCarSpriteShadowLift` equivalent), GL
+  `ModelTopHeight(model, scale, 0.50) + 0.08` (the classic top-down view's `SetCarSpriteShadowLift` equivalent; what
+  rides on a car, a turret or a gang's sign, takes the car's lift, `sRiders`), GL
   uniform `uSpriteSunLift`, Vulkan `SpriteDraw::mLift` → `SpriteFrame` row 3.z. `lighting.glsl`'s `Shade` has an
   8-argument form taking the shadow query point separately (`SceneSunTerm` and `ShadowLampSlot` use it); the
   7-argument form forwards `world`.

@@ -5322,6 +5322,8 @@ struct AimCar
 };
 // Sprites the game drew this frame (HideSprite handled them): the object pass below must not draw them twice.
 std::vector<const void*> sSpritesSeen;
+// What rides on the cars drawn from above this frame (a turret, a gang's sign) and the lift of the car's own card.
+std::vector<std::pair<const Sprite*, float>> sRiders;
 const int kAimCars = 64;
 const float kAimCarPad = 0.06f;
 const float kAimCarRange = 28.0f;
@@ -5433,6 +5435,7 @@ static void ResetAimedCar()
     sAimCarCount = 0;
     sAimedCarValid = false;
     sSpritesSeen.clear();
+    sRiders.clear();
 }
 
 // Which car the middle of the screen is on, once the game has drawn its sprites and the cars are all noted.
@@ -6511,6 +6514,13 @@ bool HideSprite(void* pSprite)
     // at the sun away from the car (and before the shader fix, unrotated); the model stands on the road and casts
     // the real silhouette. The car / body branches below add it, marked shadow-only so the colour pass skips it.
     bool shadowModel = false;
+    for (const auto& rider : sRiders)
+    {
+        if (rider.first == p)
+        {
+            shadowLift = rider.second;
+        }
+    }
     if (sTopDown3D && haveModels && !sSpritesForced && pSpriteTexture && p->mpVisualShape)
     {
         if (Car* pShadowCar = p->AsCar())
@@ -6536,6 +6546,11 @@ bool HideSprite(void* pSprite)
                 shadowLift = ModelTopHeight(model, look.mScale, 0.50f) + 0.08f;
             }
         }
+    }
+    // What rides on a car is drawn after it, at the same height: it would lie in the model's shade too.
+    for (const AttachedSprite* a = shadowModel && p->AsCar() ? p->AsCar()->mAttachments.mP18 : nullptr; a; a = a->mpNext)
+    {
+        sRiders.push_back({a->mpSprite, shadowLift});
     }
     // The view change's staggered sprite -> model change: the card's own alpha fades out first (spriteFade, 1 full ..
     // 0 gone) and the model fades in after a short gap (modelBlend, 0 gone .. 1 full) — ViewTransitionSpriteFade /
@@ -9228,6 +9243,7 @@ void PresentTpp()
         }
     }
     sSpritesSeen.clear();
+    sRiders.clear();
     if (!sTopDown3D)
     {
         // The top-down view keeps the game's own (2D) sound listener: the camera above the character would put the
