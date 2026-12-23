@@ -1748,3 +1748,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   view -0.060, on foot -0.060); `BoomTerrainLift` in `Clearance` stays; hidden bil run measured, `[camdbg]` wanted
   1.72.
 663: the Train FB's deck is the art's body run by run (55 runs of the jagged plank rim) with the join pattern boxes at both ends (rows 0..13, 244..255) — plan IoU 0.9342 -> 0.9582, 1512 -> 1892 tris, fleet 384 317 tris, mean 0.9621
+654. Rollback: w `edits3d_bil.csv` zostają tylko spody (13 268) — ściany (7 466), wieka (5 166) i ukosy (65)
+     wyrzucone, bo dostawiały kafle na zwykłych elewacjach i dachach. Bake: 13 268 z 13 268, 375 785 trójkątów.
+     Następny krok: analiza „tylko pod konstrukcją" (spód przęsła, droga pod nim, ściany w tym cieniu).

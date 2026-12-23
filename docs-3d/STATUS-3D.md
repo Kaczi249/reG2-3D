@@ -23375,3 +23375,16 @@ and the bogie tyres show through the rim slots, which is what the art draws.
 
 Worst plan scores now: Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374, Truck Cab SX 064
 0.9378, Wreck 9 081 0.9386.
+
+## Turn 654 — only the undersides stay; the rest of the fill is rolled back
+
+The user: "robimy ground-up bake worlds… proszę o ponowną analizę mapy i wychwycenia dolnych tekstur łączników,
+mostów, dróg pod mostami, ścian pod mostami, i nie dostawiać żadnych tekstur nigdzie indziej, bo to psuje mapę".
+
+- `~/.local/share/reG2/data/edits3d_bil.csv` reduced from 25 965 rows to the **13 268 `under` (underside) edits**; the
+  7 466 wall, 5 166 lid and 65 diagonal fills were removed — those were the ones putting tiles on ordinary facades
+  and roofs ("psuje mapę").
+- Game side: hidden bil bake logs `map edits: 13268 of 13268 faces painted … (0 skipped)`, 375 785 triangles.
+- **Next (the ground-up pass)**: keep only the faces that sit *under* a structure — a cell with a painted lid above it
+  (a deck, a connector, a bridge) — and split them into: the underside of the deck itself, the road/ground surface
+  below it, and the walls standing in that shadowed space; no fill on anything open to the sky.
