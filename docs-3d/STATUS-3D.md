@@ -24424,3 +24424,44 @@ smoother lacquer texture with fewer blurry patches).** All in `Source/3D`:
 **Unchanged fleet:** 393 213 triangles, 16 994 slivers, 0 crossings, `carcheck --all` 83/0, 0 overhangs, 0
 duplicated sets, 0 `--intersect` pairs, `test_build_car.py` passes; `car_051.glb` / `car_056.glb` geometry identical
 to turn 697 apart from the roof-sign material.
+
+## Turn 701 — Vulkan: the global illumination no longer paints copies of the character (the boot camera)
+
+**What was wrong.** With the 3D view enabled at start-up (`port_view_3d = 1` in the registry) the boot camera sits at
+`dist 0.78` and the character fills half the screen. The screen-space GI of turn 682 then drew him wrong: the dark
+vest and the street around him took sharp, arm-shaped light (four to six copies of his arm on the tarmac, the green
+ped's copies in the distance). Two causes, both in `Source/3D/shader/post.frag.glsl`:
+- the gather divided by the weight of the taps that *survived* its tests (`around = bsum / wsum`), so a pixel whose
+  seven taps fell on the sky, on another surface or behind its normal took the one tap that landed on something
+  bright as its whole neighbourhood — a shifted copy of that bright thing, added as light;
+- taps on another surface (the character in front of the street) were not filtered at all; the neighbour could be
+  the character's own sleeve a few centimetres from the pixel.
+
+**What changed** (`post.frag.glsl`, under `REG2_VK_UNIFORMS`):
+- a tap is a neighbour only on the same surface: its depth (`Lin(textureLod(uDepth, p, 0.0).r)`) must be within
+  `0.15 * z + 0.3` cells of the receiver's; the sky (`z > 150`) is dark;
+- the average divides by the whole disc's weight (`wden`, the sum of `r²` over all taps): a rejected tap is dark
+  rather than dropped;
+- the cosine weight and the world-space normal reconstruction are gone (`PostWorldPos`/`PostWorldNormal` removed, the
+  shader reads only the depth per tap; the top-of-main normal with its four extra depth reconstructions is gone too);
+- the fill only lifts surfaces darker than their surroundings: `× (1 − smoothstep(0.06, 0.35, lum))`;
+- it fades in over the first cells of depth: `× smoothstep(1.4, 2.4, giZ)` (the character's own sleeve is not a
+  bounce light);
+- the receiver depth is the `z` the depth of field already reads (`giZ = z`); gain stays `uGi * 3.2`.
+
+**Measured** (TPP at 90,96, yaw 0, pitch -0.06, dist 4, `REG2_3D_HOUR=12`, 2560×1440, same frame — the
+`env REG2_3D_GI` A/B back to back, control pair 0.000): noon mean diff **1.92 levels**, by band of the unfilled
+frame — `0–30`: **+4.17**, `30–60`: +1.66, `60–110`: +0.24, `110–170`: 0.00, `170–255`: −0.02 (the turn-682 gather:
+2.05 / +4.86 / +0.65 / +0.33, i.e. the same profile, a little stronger in the mid-shadows); dusk (19 h) 1.37 (+3.85 in
+`0–30`); night (22 h) 0.87 (+1.33). Boot view (44.5, 102, dist 0.78): diff 0.90, no copies — the player and the ped
+behind him are single again. Post GPU stage **0.18–0.19 ms** (was 0.19–0.21 with the world reconstruction).
+OpenGL path checked with `REG2_3D_VULKAN=0`: the same source compiles and renders unchanged (its branch is the
+`#else` bloom).
+
+**Tried and rejected:**
+- an inner-weighted kernel (`1 − r²` instead of `r²`): the gather became the pixel's own colour, effect 0.26 levels,
+  and the copies stayed (the shape was not the cause — the normalisation was);
+- dividing by the full weight *without* the same-surface filter: the mean became a local blur and flattened the
+  texture (mids `60–110` rose **+7.62** against the shadows' **+4.43**) — hence the shadow-only weight;
+- a wider disc (clamp 8 % of the screen instead of 3 %): still 1.5 levels of smeared patches on the vest at the boot
+  camera, no better at the standard view.

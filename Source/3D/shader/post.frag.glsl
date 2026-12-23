@@ -42,30 +42,10 @@ float Lin(float d)
   return 2.0 * uNear * uFar / max(uFar + uNear - z * (uFar - uNear), 1e-4);
 }
 float Luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-// Turn 682: the world point under a texel, rebuilt from the depth target and the camera basis (the motion blur's
-// own reconstruction, shared with the global illumination).
-vec3 PostWorldPos(vec2 uv, out float z)
-{
-  z = Lin(textureLod(uDepth, uv, 0.0).r);
-  vec2 ndc = uv * 2.0 - 1.0;
-  return uEye + uFwd * z + uRight * (ndc.x * uTan.x * z) + uUp * (ndc.y * uTan.y * z);
-}
 #ifdef REG2_VK_UNIFORMS
 #ifndef REG2_GI_TAPS
 #define REG2_GI_TAPS 8
 #endif
-// Turn 682: the world-space normal of the surface under the pixel, from the depth reconstruction's neighbours
-// (the post pass has no normal target: this one is the facet normal the depth map implies, exact on a flat wall,
-// the road or a roof and only smeared across a genuine depth step, where the cosine weight below throws the tap
-// away anyway). The taps are taken one texel either side rather than from dFdx/dFdy: screen derivatives differ
-// between the pixels of one 2x2 quad, so the cosine weight came out per-pixel and left a faint stipple on the road.
-vec3 PostWorldNormal(vec3 world, vec3 dx, vec3 dy)
-{
-  vec3 n = cross(dx, dy);
-  float l = length(n);
-  n = l > 1e-12 ? n / l : vec3(0.0, 0.0, 1.0);
-  return dot(n, uEye - world) < 0.0 ? -n : n;
-}
 #endif
 // FXAA (turn 586): the 3D view renders into a single-sample target, so thin world lines (poles, fences, roof
 // edges, car outlines) arrive as staircases. The four corner lumas give an edge's direction and two or four taps
@@ -98,16 +78,9 @@ void main()
   vec3 col = texture(uImage, vUv).rgb;
   float z = Lin(texture(uDepth, vUv).r);
 #ifdef REG2_VK_UNIFORMS
-// Turn 682: the global illumination's receiver — the world point and the facet normal, taken once at the top of
-// main() so the derivatives stay in uniform control flow.
-  float giZ = 0.0;
-  vec3 giP = PostWorldPos(vUv, giZ);
-  float giDz;
-  vec3 giN = PostWorldNormal(giP,
-                             PostWorldPos(clamp(vUv + vec2(uTexel.x, 0.0), vec2(0.002), vec2(0.998)), giDz) -
-                             PostWorldPos(clamp(vUv - vec2(uTexel.x, 0.0), vec2(0.002), vec2(0.998)), giDz),
-                             PostWorldPos(clamp(vUv + vec2(0.0, uTexel.y), vec2(0.002), vec2(0.998)), giDz) -
-                             PostWorldPos(clamp(vUv - vec2(0.0, uTexel.y), vec2(0.002), vec2(0.998)), giDz));
+// Turn 701: the global illumination's receiver depth (the same depth the depth of field reads); the taps below test
+// their own depth against it.
+  float giZ = z;
 #endif
   if (uFxaa > 0.5) { col = PostFxaa(col); }
 // Depth of field: the eye's focus is the character (uFocus, cells along the view); a surface off it is blurred
@@ -220,16 +193,19 @@ void main()
     }
   }
 #ifdef REG2_VK_UNIFORMS
-// Global illumination (turn 682): on the Vulkan path this replaces the bloom pass — the BLOOM option's strength
-// (row 14.x, uGi) now feeds a screen-space diffuse bounce instead of a glow. Each surface point gathers the
-// finished 3D picture of the surfaces around it with a golden-angle spiral of 8 taps, weighted by the cosine to
-// the receiver's own normal (a wall beside a sunlit street takes the street's bounce, a roof faces up and takes
-// none of the sunlit wall's) and by the disc's area at that radius (the taps sum like solid angle). The disc is
-// sized in world cells at the pixel's depth (the street at your feet and the roof across the road collect the
-// same neighbourhood) and clamped to 3 % of the screen; the sky is never a surface to bounce off (the world
-// shader's sky irradiance owns that light). What the pixel receives is the part of that gathered light brighter
-// than the pixel itself, tinted by the receiver's own hue (its colour without its brightness) — so a shaded
-// street takes the light of the sunlit facade beside it, and a lit surface does not gain from sampling itself.
+// Global illumination (turn 682, reworked in turn 701): on the Vulkan path this replaces the bloom pass — the
+// BLOOM option's strength (row 14.x, uGi) feeds a screen-space diffuse fill instead of a glow. Each pixel gathers
+// the finished 3D picture around it with a golden-angle spiral of 8 taps inside a disc whose radius is the reach
+// (1 + 2.5 * strength cells at the pixel's depth, clamped to 3 % of the screen). A tap is a neighbour only when it
+// lies on the same surface — the sky (the world shader's own sky irradiance owns that light) and a tap whose depth
+// is another surface's are dark, and every tap counts in the average whether or not it carries light: dividing by
+// the surviving taps only made a pixel beside a silhouette take the single tap that landed on the bright thing
+// beyond it as its whole neighbourhood (the boot camera, the character filling half the screen, drew copies of his
+// arm on the street). What the pixel receives is the part of the neighbourhood brighter than itself — only where
+// the surface is darker than its surroundings (the lit street and the sunlit facades are already at their
+// brightness, and lifting them too flattened the texture contrast) — tinted by the receiver's own hue (its colour
+// without its brightness), faded in over the first cells of depth (the character's own sleeve is not a bounce
+// light) and 45 % weaker after dark.
   if (uGi > 0.001 && giZ < 150.0)
   {
     float gi = min(uGi, 1.6);
@@ -237,42 +213,43 @@ void main()
     vec2 reachUv = vec2(reachW / max(2.0 * uTan.x * giZ, 1e-3), reachW / max(2.0 * uTan.y * giZ, 1e-3));
     reachUv = min(reachUv, vec2(0.03));
     vec3 bsum = vec3(0.0);
-    float wsum = 0.0;
+    float wden = 0.0;
     for (int i = 0; i < REG2_GI_TAPS; i++)
     {
       float r = sqrt((float(i) + 0.5) / float(REG2_GI_TAPS));
       float a = float(i) * 2.39996323;
       vec2 off = vec2(cos(a), sin(a)) * r;
       vec2 p = clamp(vUv + off * reachUv, vec2(0.002), vec2(0.998));
-      float zs;
-      vec3 ws = PostWorldPos(p, zs);
-// The sky (the far plane) is not a surface to bounce off, and a tap further than the disc's reach means a depth
-// step the screen-space disc crossed (a wall behind the street).
-      if (zs > 150.0) { continue; }
-      vec3 d = ws - giP;
-      float dist2 = dot(d, d);
-      if (dist2 < 1e-4 || dist2 > reachW * reachW * 6.25) { continue; }
-      float cosR = dot(giN, d * inversesqrt(dist2));
-      if (cosR <= 0.05) { continue; }
+      float shape = r * r;
+      wden += shape;
+      float zs = Lin(textureLod(uDepth, p, 0.0).r);
+// Every tap counts in the mean, whether or not it carries light: the sky (the far plane) is not a surface to bounce
+// off, and a tap from another surface — the wall behind the street, the character in front of it — is dark rather
+// than a neighbour. The first version divided by the surviving taps' weight only, so a pixel beside a silhouette
+// took the one tap that landed on the bright thing beyond it as its whole neighbourhood: at close range (the boot
+// camera, the character filling half the screen) the eight taps each drew a sharp copy of his arm on the street
+// around him.
+      if (zs > 150.0 || abs(zs - giZ) > 0.15 * giZ + 0.3) { continue; }
       vec3 sc = textureLod(uImage, p, 0.0).rgb;
-// The taps fall in the same spiral in every pixel — a per-pixel rotation or radius dither at 8 taps showed up as a
-// stipple on the flat road and on the walls — so the kernel shape alone carries the average: the outer ring of the
-// disc is weighted up (r2) and the near taps, which mostly look at the pixel's own surface, down.
-      float w = (r * r) * (cosR / (1.0 + dist2 * 1.4));
-      bsum += min(sc, vec3(0.62)) * w;
-      wsum += w;
+      bsum += min(sc, vec3(0.62)) * shape;
     }
 // The gathered colour is the neighbourhood's light. What the surface gets is only the part of it brighter than the
-// surface itself: a lit van's own pixels gain nothing from sampling the lit van (the first version added the whole
-// gather, which washed every bright body out and drew a halo of blurred copies around the police vans), while the
-// shaded street beside them takes their light. The receiver's own hue tints it (faded to neutral in the near-black
-// where a hue would be noise), so a red brick wall bounces red light and grey tarmac stays grey.
-    vec3 around = bsum / max(wsum, 1e-4);
-    vec3 fill = max(around - col, vec3(0.0));
+// surface itself: a lit van's own pixels gain nothing from sampling the lit van, while the shaded street beside it
+// takes their light. The receiver's own hue tints it (faded to neutral in the near-black where a hue would be
+// noise), so a red brick wall bounces red light and grey tarmac stays grey.
+    vec3 around = bsum / max(wden, 1e-4);
     float lum = Luma(col);
+// The light a bounce adds is only visible where the surface is darker than its surroundings: the lit street and
+// the sunlit facades are already at their brightness, and lifting them too just flattened the picture's texture
+// contrast (the mid tones rose 7 levels against the shadows' 4).
+    vec3 fill = max(around - col, vec3(0.0)) * (1.0 - smoothstep(0.06, 0.35, lum));
     vec3 hue = mix(vec3(1.0), clamp(col / max(lum, 1e-3), vec3(0.0), vec3(1.8)), smoothstep(0.02, 0.16, lum));
+// A surface within a cell or two of the eye is the character himself: his own sleeve is the only "neighbour"
+// the disc reaches there, and the gather then lightened his dark vest with sharp copies of his arm. The bounce
+// only makes sense on the world behind him, so it fades in over the first cells of depth.
+    float near = smoothstep(1.4, 2.4, giZ);
 // After dark the frame is already dim and the same fill would wash the night out: 45 % less of it under the moon.
-    col += hue * fill * (uGi * 3.2) * (1.0 - 0.45 * uGiNight);
+    col += hue * fill * near * (uGi * 3.2) * (1.0 - 0.45 * uGiNight);
   }
 #else
 // Bloom (turn 586): the bright spots of the 3D picture (lamps, headlights, the explosion and muzzle-flash quads,

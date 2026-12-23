@@ -1870,3 +1870,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      do 0.55 gdy zgaszony; wcześniej `car_lamp` świecił razem z reflektorami. Lakier: paint spec 0.34 → 0.40,
      shininess 64 → 84, shader clear-coat 0.07 → 0.10 i słońce pow 20 → 24 (×1.15), `PaintBlurSigma` 0.55 → 0.85.
      051/056 przebudowane (geometria bez zmian), flota 393 213 tris, 0 crossings.
+701. Vulkan GI (post.frag.glsl) bez kopii postaci na kamerze startowej (dist 0.78): tap liczy się tylko na tej samej
+     powierzchni (głębia w ±(0.15 z + 0.3)), średnia dzielona przez wagę całego dysku (odrzucone tapy ciemne), wypełnienie
+     tylko na ciemniejszych powierzchniach (`1 - smoothstep(0.06, 0.35, lum)`), fade w pierwszych komórkach głębi
+     (`smoothstep(1.4, 2.4, z)`); normalna i rekonstrukcja świata usunięte. Dzień: +1.92 średnio, cienie 0–30 +4.17,
+     półtony +0.24; start 0.90 bez kopii; post GPU 0.18–0.19 ms.

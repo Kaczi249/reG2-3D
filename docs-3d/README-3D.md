@@ -6878,3 +6878,11 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   0.85 source texels (`REG2_3D_CARBLUR` overrides).
 - Verified headless on the model test stand (`REG2_3D_TESTCAR=56 REG2_3D_TESTSKIN=50 REG2_3D_TESTLAMPS=0/32768`, and
   car 37 for the lacquer).
+
+### Vulkan: the global illumination's gather (turn 701)
+
+- `Source/3D/shader/post.frag.glsl` under `REG2_VK_UNIFORMS`: a GI tap counts as a neighbour only when it lies on the
+  same surface (its depth within `0.15 z + 0.3` cells of the pixel's; sky dark), the average divides by the whole
+  disc weight (rejected taps are dark), the fill lifts only surfaces darker than their surroundings
+  (`1 − smoothstep(0.06, 0.35, luma)`) and fades in over the first cells of depth (`smoothstep(1.4, 2.4, z)`). The
+  world-space normal reconstruction is gone — one depth read per tap. `REG2_3D_GI=<f>` and `REG2_GI_TAPS` unchanged.
