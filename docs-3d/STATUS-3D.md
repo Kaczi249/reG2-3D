@@ -23968,3 +23968,21 @@ t684's baseline (plan IoU mean 0.9662, crossings 0).
 
 Nothing is in the tree: `build_car.py`, `cars.py` and the 83 specs are back at t677's state; the measurements above
 are from the scratch builds in `/tmp` (deleted at the end of the turn).
+
+## Turn 685 — the fill tile comes from the nearest painted lid, not the map's commonest (the green stains)
+
+**What was wrong.** `suggestion_smart`'s last resort for a lid or underside face was `common_lid_tile()` — the lid
+tile that appears most often in the whole map, **757**. Under a wide bridge deck the cells around a missing road lid
+are all tile 0, so the 3-cell vote found nothing and thousands of faces fell through to 757: 5 310 `bridge:road` and
+4 167 `gap:suggested` faces got a green field tile, and in the 3D view that reads as green slabs lying over streets
+(the editor shows the same records; that is what the screenshot was).
+
+**What changed.** `mapeditor3d.nearest_lid_tiles(m, level)` — a multi-source BFS out of the cells of a level whose
+lid has a tile, so every cell of that level knows the tile of the closest painted lid; `suggestion_smart` asks it
+before the map-wide commonest tile. A road under a bridge takes the road beside the bridge, a roof underside the
+roof next door. All 17 maps regenerated.
+
+**Measured.** bil: tile 757 in fills 9 477 -> **16** (`bridge:road` 5 310 -> 16, `gap:suggested` 4 167 -> 0);
+`bridge:road` tiles are now the real neighbours (186 x579, 559 x365, 40 x271, 595 x241 …), `gap:suggested` 885 x582,
+886 x459, 595 x453. Counts unchanged (bil 33 410, all maps 247 331); bake on bil:
+`map edits: 33409 of 33410 faces painted from data/facefills_bil.csv (1 skipped)`.

@@ -1820,3 +1820,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      w `zs`/`cargo_zs` kabiny i paki (cabbox) = 0.9703 (8 w dół, te same 5); przycięcie przesunięcia do 2 px =
      0.9688; czapka tylko na dwóch stacjach końcowych = 0.9675 (3 crossings); + `dense_z` na bazowych stacjach =
      0.9667. Drzewo bez zmian (stan t677).
+685. Kafel wypełnienia z najbliższego pomalowanego wieka (`nearest_lid_tiles`, BFS po poziomie) zamiast
+     najczęstszego w mapie (757 = trawa): 757 w bil 9 477 → 16, drogi pod mostem dostają kafel drogi obok.
