@@ -512,9 +512,9 @@ flash lights the cloud deck from inside (`c += vec3(0.52, 0.60, 0.82)·uFlash·(
 billboards from the game's sprites instead of models (nothing disappears, no 2D shadow leaks out). Sprites in
 the 3D pipeline can also be forced even with models present: `REG2_3D_SPRITES=1` (or `REG2_3D_TOPDOWN3D=1`).
 
-`addons` and the runtime `assets` directory are **searched recursively** (up to 3 levels) from: `.`, `..`, `../..`,
-the game directory and the `.exe` directory — plus `REG2_3D_ADDONS` taking priority. The first hit wins and is
-logged: `addons found from <root>`,
+`addons` and the runtime `assets` directory are **searched recursively** (up to 3 levels) from: `REG2_3D_ADDONS`, `.`,
+the game directory, the `.exe` directory, `..` and `../..`, in that order: the directories above may hold another copy
+of the game with older models. The first hit wins and is logged: `addons found from <root>`,
 `models: N from <directory>; sprite stand-ins no/yes`, plus `reG2-3D build <date> <time>` — the last tells you,
 **which** binary is running.
 
