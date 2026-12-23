@@ -253,3 +253,12 @@ konfliktem). **Test narastający serii 232–262** (PR-y scalane po kolei): czys
 | #90 | Display: STEREO, the game in 3D for coloured glasses or a passive 3D TV | SeppoPakonen | CONFLICT: `Source/winmain.cpp`, `port/CMakeLists.txt`, `port/compat/src/video_port.cpp`, `port/renderer/gl_renderer.cpp`, `port/renderer/gl_renderer.hpp`, `port/src/menu.cpp`, `port/src/settings.cpp`, `port/src/settings.hpp` | Display STEREO (anaglyph) — 8 conflicts, touches our renderer; superseded by the 3D view; decline. |
 | #5 | Rain (proof of concept, draft) | parigi-n | CONFLICT: `Source/Game.cpp`, `port/CMakeLists.txt`, `port/renderer/gbh_api.cpp`, `port/renderer/gl_renderer.cpp`, `port/renderer/gl_renderer.hpp` | Rain (draft POC) — 5 conflicts; the fork already has weather; decline. |
 | #4 | Laser rifle (cheat, draft) | parigi-n | CONFLICT: `Source/Frontend.cpp`, `Source/Hud.cpp`, `Source/MapRenderer.cpp`, `Source/Player.cpp`, `Source/sound_obj.cpp`, `port/CMakeLists.txt`, `port/renderer/gbh_api.cpp`, `port/src/lights.cpp` | Laser rifle (draft) — 8 conflicts; decline/defer as a fun draft. |
+
+**Turn 656 — korekta źródła: requesty to PR-y NASZEGO repo `Kaczi249/reG2-3D`** (nie `reG2-project/reG2`, do którego `gh`
+domyślnie kieruje klon). Nasze repo: 0 issues, 43 PR-y (2026-12-23, jochenparm; #35 zamknięty, 42 otwarte, wszystkie
+w warstwę 3D). Test `merge-tree` wobec HEAD: 41 czystych, 1 konflikt (#34, `docs-3d/README-3D.md`). 24 PR-y dotykają
+`Source/3D/frame3d.cpp`/`pass3d.cpp` (pliki z niezacommitowaną pracą innej sesji) — na później: #2, #4, #5, #9–#18,
+#22, #24, #30, #32, #33, #36–#39, #41, #42. **Scalone i zamknięte z komentarzem po angielsku: 18** — #1, #3, #6, #7,
+#8, #19, #20, #21, #23, #25, #26, #27, #28 (konflikt z #6 w `menu.cpp`: `PlaceRow` z `gap = 2*kArrowGap`), #29, #31,
+#34 (konflikt README), #40, #43. W tym samym turnie: MULTIPLAYER usunięty z menu startowego i #227 (F9 = nazwa
+strefy + auta).

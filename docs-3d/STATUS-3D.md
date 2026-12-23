@@ -23086,3 +23086,50 @@ renderer's `PlanUv` paints in (u = 0.5 + x/width, v = 0.5 − z/length), the sam
 
 Next: the same gap table through `pierced_slab` for the Train FB (061, 396 art px), Box Car (006, 248 px) and the 021
 (146 px), whose decks are the flat and one-box lofts.
+
+## Turn 656 — the GitHub requests are our fork's pull requests: 18 merged and closed; MULTIPLAYER leaves the start menu; #227 F9 shows the zone and the car name
+
+The user: "kontynuuj, opcję multiplayer usuń z menu, nie będziemy jej rozwijać" and then "chodzi mi o nasze repo
+reG2-3D, a nie oryginalne" — the requests live in **our** repository `Kaczi249/reG2-3D`, not in the parent
+`reG2-project/reG2` (gh resolved the clone to the parent; turns 651–655 worked on the parent's issues and PRs —
+kept, they were real crash/regression fixes). Our fork has **no issues** and **43 PRs**, all by jochenparm on
+2026-12-23 (#35 closed; 42 open), all against our 3D layer.
+
+**Test-merge of the 42 open PR heads** (`refs/remotes/origin/pr/N`, `git merge-tree --write-tree HEAD <ref>`): 41 clean
+against HEAD, one conflict (#34, `docs-3d/README-3D.md`). **24 of them touch `Source/3D/frame3d.cpp` or
+`pass3d.cpp`**, where another session holds uncommitted changes — left for the next turn (#2, #4, #5, #9–#18, #22,
+#24, #30, #32, #33, #36–#39, #41, #42).
+
+**Merged 18 PRs** that stay clear of those files, ascending, one merge commit each (`t656: merge fork PR #N — title`):
+#1 (build from a fresh download, Windows/macOS, glslangValidator), #3 (analogue gamepad steering/trigger),
+#6 (pause menu SAVE GAME arrows step the slot, new save listed at once), #7 (SAVE ANYWHERE on ramps), #8 (twin-stick
+shots to the crosshair while walking), #19 (fade near the camera), #20 (clear distance — roads and lamp posts),
+#21 (open sea in Vulkan), #23 (no needless rebuilding of shadows/burnt cars), #25 (JUMP ASSIST off in demos),
+#26 (radar GPS line follows the road), #27 (MIXTAPE damaged/surround files), #28 (HUD/fonts/menu pages: cash first
+digit, PIXELATED at once), #29 (CLASSIC/PRESET options, missing texts in 7 languages), #31 (RADIO DIAL sticks),
+#34 (bumpy walls and sea: `SceneBentNormal`, `gSkyLit`), #40 (two-sided signs), #43 (effects in place: scorch marks
+under people/cars, frame rate).
+
+- **#28 x #6 conflict** in `port/src/menu.cpp`: #6 factored the row placement into `PlaceRow`; #28 changed the
+  centred-row gap. Resolved: the `PlaceRow(...)` call stays and `PlaceRow`'s centred branch takes `gap = 2 * kArrowGap`
+  (the left arrow's place).
+- **#34 conflict** in `docs-3d/README-3D.md`: kept the newer turn-651/654 text and folded in the PR's sentences
+  (`gSkyLit`, sky visibility along the facet's own normal, sun bounce only where the surface faces the sun).
+
+**Closed on GitHub**: each of the 18 merged PRs is closed with an English comment naming its merge commit (the
+conflicts ones say how they were resolved). 24 remain open until the files other sessions hold are free.
+
+**Also in this turn** (committed before the merges, `3fe0ac8cb`):
+- **MULTIPLAYER removed from the start menu** (`port/net/menu.cpp` `Setup` no longer replaces option 2 / moves QUIT,
+  no BETA label; `Input`/`Screen` handle only the net page; `port/src/options_menu.cpp` drops the greyed
+  MULTIPLAYER + SOON block of builds without net play). The netcode stays for `-connect`/`-N` starts, which never
+  show the frontend. The fork does not develop multiplayer.
+- **#227** — `PortFrameLoop::InfoKey` (`port/src/frame_loop.cpp`, `DIK_F9`): shows the zone name banner
+  (`Hud_MapZone::ShowZoneName` at the player's position) and, in a car, `Hud::ShowCarName(car->GetCarStr())`.
+  Verified in the hidden run (API 4606, top-down): after the zone banner's 3 s timer ran out (no name in the
+  bottom-right), F9 brings "JESUS SAVES" back; the SA HUD draws it through the same `mZoneName`/`mCarName`.
+
+**Measured**: build in the detached worktree at HEAD `7f0b4c0a9` (reused `/tmp/wt-t656`), 0 errors; `ctest` 8/8;
+hidden run of the merged build (API 4609, TPP): `frame=4068 view=tpp renderer=opengl fps=144`, 0 error lines; TPP
+screenshot shows the HUD and world normal. Working tree of the other sessions untouched (`frame3d.cpp`,
+`pass3d.cpp`, `mis2scr.py`, `build_car.py` still theirs); push `7f0b4c0a9` to `origin/main`.

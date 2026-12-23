@@ -1723,3 +1723,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      nie-powietrznego bloku); cała mapa `bil` uzupełniona jednym `apply_gaps`: 26 071 braków → 0, gra maluje
      25 964 z 26 072 ścian (108 pominiętych), trójkąty 349 181 → 401 107.
 657: pierced_slab — the Transporter's deck is cut open where the sprite's slots, the hitch frame's V and the nose gap are (plan IoU 0.9316 -> 0.9468, 0.9700 origin-aligned); chassis as two rails ending at the hitch frame, rail on the rim band, leg at row 218 up to the deck
+
+656. Requesty z NASZEGO repo (`Kaczi249/reG2-3D`: brak issues, 43 PR-y jochenparma — 42 otwarte): przetestowane
+     scaleniem wszystkie głowy PR; 18 scalonych bez konfliktów z plikami innej sesji (#1,3,6,7,8,19,20,21,23,25,26,
+     27,28,29,31,34,40,43 — #28×#6 `PlaceRow` gap `2*kArrowGap`, #34 README-3D) i zamkniętych na GitHubie z
+     komentarzem; 24 czekają (dotykają `frame3d.cpp`/`pass3d.cpp`, trzymanych przez inną sesję). Dodatkowo:
+     MULTIPLAYER usunięty z menu startowego (`net/menu.cpp`, `options_menu.cpp`) i #227 — F9 pokazuje nazwę strefy i
+     auta (`PortFrameLoop::InfoKey`). Build 0 błędów, ctest 8/8, ukryty bieg API 4609 ok.
