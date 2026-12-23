@@ -349,19 +349,20 @@ void Press(int control, bool down)
     // Let go with the control's own key still held: that key's release ends it.
     if (down || !sKeyDown[sHeldKey[control]])
     {
-        port_PushKey(sHeldKey[control], down);
+        port_PushPadKey(sHeldKey[control], down); // reG2-3D: the event alone, the key is not held on the keyboard
     }
 }
 
 void Tap(DWORD dik)
 {
-    port_PushKey(dik, true);
-    port_PushKey(dik, false);
+    // reG2-3D: the event alone, as in Press
+    port_PushPadKey(dik, true);
+    port_PushPadKey(dik, false);
 }
 
 // In a vehicle the triggers and the stick's X count past these, and give the physics how far past.
 const Sint16 kTriggerDeadZone = 2600;
-const Sint16 kStickDeadZone = 8192;
+// reG2-3D: the stick's is a setting (StickDeadZone below)
 float sCarForward = 1.0f;
 float sCarBackward = 1.0f;
 float sCarSteer = 1.0f;
@@ -371,6 +372,13 @@ float sCarSteer = 1.0f;
 float Curved(float t, float curve)
 {
     return t >= 1.0f || curve <= 1.0f ? t : powf(t, curve);
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): STEER DEAD ZONE (port/src/settings.cpp): the stick steers from here, and its part of
+// the way counts from here
+Sint16 StickDeadZone()
+{
+    return static_cast<Sint16>(PortSettings::SteerDead() * 327.67f);
 }
 
 // 0 at the dead zone, 1 at the end of the travel.
@@ -392,8 +400,9 @@ bool CarPadDown(int control, int code, bool l3Free)
     if (code == kPadLeft || code == kPadRight)
     {
         const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
+        // reG2-3D: the setting's dead zone
         return Button(code == kPadLeft ? SDL_GAMEPAD_BUTTON_DPAD_LEFT : SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ||
-            (code == kPadLeft ? x < -kStickDeadZone : x > kStickDeadZone);
+            (code == kPadLeft ? x < -StickDeadZone() : x > StickDeadZone());
     }
     if (code == 10 || code == 11)
     {
@@ -1058,10 +1067,9 @@ void port_UpdatePad()
     const bool steerFull = key(2) || key(3) || Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (port/src/settings.cpp): the stick's dead zone and the
     // curves of the steering and the pedals; ORIGINAL is a 25 % dead zone and straight curves (as before)
-    const Sint16 stickDead = static_cast<Sint16>(PortSettings::SteerDead() * 327.67f);
     const float steerCurve = PortSettings::SteerCurve() / 10.0f;
     const float pedalCurve = PortSettings::PedalCurve() / 10.0f;
-    const float steer = Curved(CarAnalog(steerFull, x < 0 ? static_cast<Sint16>(-(x + 1)) : x, stickDead), steerCurve);
+    const float steer = Curved(CarAnalog(steerFull, x < 0 ? static_cast<Sint16>(-(x + 1)) : x, StickDeadZone()), steerCurve);
     sCarForward = Curved(
         CarAnalog(!analog || key(0) || Button(SDL_GAMEPAD_BUTTON_DPAD_UP), Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTriggerDeadZone),
         pedalCurve);

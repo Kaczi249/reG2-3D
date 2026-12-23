@@ -489,6 +489,17 @@ bool port_DikHeld(DWORD dik)
     return false;
 }
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the gamepad's and the second keys' presses (pad.cpp): the event alone. If the key
+// counted as held too, a light push of the stick or a trigger would be a full one, as the key's is.
+void port_PushPadKey(DWORD dik, bool down)
+{
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime
+    for (Device* pDev : Devices())
+    {
+        pDev->Push(dik, down ? 0x80 : 0);
+    }
+}
+
 void port_PushKey(DWORD dik, bool down)
 {
     // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
@@ -501,8 +512,8 @@ void port_PushKey(DWORD dik, bool down)
             pDev->mKeys[dik] = down ? 0x80 : 0;
             pDev->mLatched[dik] |= down ? 0x80 : 0;
         }
-        pDev->Push(dik, down ? 0x80 : 0);
     }
+    port_PushPadKey(dik, down);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the port's own bindings (SPRINT, WEAPON WHEEL, the second keys) read
     // the keyboard by its event state (compat/src/pad.cpp's sKeyDown): the pushed key is that state too.
     port_PadKeyState(dik, down);

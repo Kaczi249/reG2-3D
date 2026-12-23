@@ -190,6 +190,7 @@ bool port_WeatherPlay(const char* name, int volume);
 // Keyboard events for the game (dinput.cpp).
 DWORD port_DikFromScancode(SDL_Scancode sc);
 void port_PushKey(DWORD dik, bool down);
+void port_PushPadKey(DWORD dik, bool down); // reG2-3D: the event alone, the key does not count as held
 // reG2-3D (docs-3d/UPSTREAM-3D.md): input helpers the 3D view reads
 bool port_DikHeld(DWORD dik);
 
