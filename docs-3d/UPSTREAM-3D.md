@@ -51,7 +51,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `Source/Char_Pool.cpp` | 7 | the limits for the pedestrians on the screen and in all are for `PortSpawnScreens()` screens. |
 | `Source/Game.cpp` | 8 | `PortFrame3D::PresentTpp()` in `Game::Draw` after the world (the 3D pipeline draws the whole frame under the haze, the scores and the HUD). |
 | `port/src/net_hooks.hpp` | 12 | `PortSpawnScreens()`: how many screens' worth of traffic and pedestrians the game keeps, three for the 3D view's larger box. |
-| `Source/Hud.cpp` | 46 | `PortDebug3D::DrawOverlay()` at the end of `Hud::DrawGui` (agent panel). |
+| `Source/Hud.cpp` | 46 | `PortDebug3D::DrawOverlay()` at the end of `Hud::DrawGui` (agent panel). `PlaceInView3D`: in the 3D view an arrow is put on its target once per step (`Hud_Arrow::Service`) and again when it is drawn (`DrawArrow`), with the camera of that frame. |
 | `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `Source/3D/lights3d.cpp`). |
 | `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `Source/3D/maprenderer3d.cpp`). |
 | `Source/sound_obj.cpp` | 3 | synchronisation of `mnEmittingVolume` with `mnVolume` — 2D sound does not go silent in the 3D provider (turn 175). |

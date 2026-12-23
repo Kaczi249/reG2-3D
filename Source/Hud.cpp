@@ -958,6 +958,27 @@ void Hud_Arrow::UpdateScreenPos()
                                               &mScreenPosY);
 }
 
+#if defined(GTA2_PORT)
+// reG2-3D (docs-3d/UPSTREAM-3D.md): puts the arrow on its target in the 3D view; false when the target is not to be seen
+static bool PlaceInView3D(Hud_Arrow& arrow)
+{
+    Fix16 playerX, playerY, playerZ;
+    gGame_0x40->mLocalPlayer->get_pos(&playerX, &playerY, &playerZ);
+    const ArrowTrace& trace = *arrow.mTargets.mCurrTarget;
+    const float target[3] = {trace.mAimX.ToFloat(), trace.mAimY.ToFloat(), trace.mAimZ.ToFloat()};
+    const float character[3] = {playerX.ToFloat(), playerY.ToFloat(), playerZ.ToFloat()};
+    float screenX = 0.0f, screenY = 0.0f, sinA = 0.0f, cosA = 0.0f;
+    if (!PortFrame3D::TppArrow(target, character, &screenX, &screenY, &sinA, &cosA))
+    {
+        return false;
+    }
+    arrow.mScreenPosX = Fix16(screenX);
+    arrow.mScreenPosY = Fix16(screenY);
+    arrow.mRotation = Fix16::atan2_fixed(Fix16(sinA), Fix16(cosA));
+    return true;
+}
+#endif
+
 MATCH_FUNC(0x5d0c60)
 void Hud_Arrow::Service()
 {
@@ -974,23 +995,7 @@ void Hud_Arrow::Service()
     // of this function places and rotates, has nothing to say from behind the character and is not drawn there.
     if (PortFrame3D::TppActive())
     {
-        mTargets.mGangInfo.mIsVisible = false;
-        if (!UpdateTargets() && CheckVisibility())
-        {
-            Fix16 playerX, playerY, playerZ;
-            gGame_0x40->mLocalPlayer->get_pos(&playerX, &playerY, &playerZ);
-            const ArrowTrace& trace = *mTargets.mCurrTarget;
-            const float target[3] = {trace.mAimX.ToFloat(), trace.mAimY.ToFloat(), trace.mAimZ.ToFloat()};
-            const float character[3] = {playerX.ToFloat(), playerY.ToFloat(), playerZ.ToFloat()};
-            float screenX = 0.0f, screenY = 0.0f, sinA = 0.0f, cosA = 0.0f;
-            if (PortFrame3D::TppArrow(target, character, &screenX, &screenY, &sinA, &cosA))
-            {
-                mScreenPosX = Fix16(screenX);
-                mScreenPosY = Fix16(screenY);
-                mRotation = Fix16::atan2_fixed(Fix16(sinA), Fix16(cosA));
-                mTargets.mGangInfo.mIsVisible = true;
-            }
-        }
+        mTargets.mGangInfo.mIsVisible = !UpdateTargets() && CheckVisibility() && PlaceInView3D(*this);
         return;
     }
 #endif
@@ -1014,6 +1019,13 @@ void Hud_Arrow::DrawArrow()
 
     if (!HasNeitherTarget())
     {
+#if defined(GTA2_PORT)
+        // reG2-3D: once more with the camera of this frame, which turns between two steps of the game
+        if (IsVisible() && PortFrame3D::TppActive() && !PlaceInView3D(*this))
+        {
+            return;
+        }
+#endif
         if (IsVisible())
         {
             if (mTargets.mArrowColour != 5 || (static_cast<u32>(gpRng->get_cur_rng()) % 6 >= 3))
