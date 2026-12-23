@@ -913,4 +913,9 @@ bool port_RadioDialTaking()
 {
     return PortRadioDial::Taking();
 }
+
+bool port_InRadioCar()
+{
+    return PortRadioDial::InRadioCar(PortRadioDial::Local());
+}
 #endif

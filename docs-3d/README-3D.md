@@ -5552,9 +5552,9 @@ MIXTAPE:
   instead of the car's own memory.
 - **Bindings** (CONTROLS page's KEYBINDINGS table): **NEXT STATION**'s pad default is **L3** (as the rat port's RADIO
   NEXT: tap = next station, hold = the dial — in a radio car the dial takes that control, so neither the pad layer nor
-  the pause menu's station-key handler passes it on; L3's SPRINT on foot and the in-car LOOK AROUND are unchanged) and
-  the two stations' second keys are **mouse 4 / mouse 5**. PREVIOUS STATION's pad default stays none (the rat port's
-  too).
+  the pause menu's station-key handler passes it on; L3 stays SPRINT on foot and LOOK AROUND in the cars without a
+  radio) and the two stations' second keys are **mouse 4 / mouse 5**. PREVIOUS STATION's pad default stays none (the
+  rat port's too).
 - **Options** (SOUND page, **RADIO** group): `RADIO DIAL` (`port_radio_dial`, default on), `RADIO TUNING`
   (`port_radio_style`, KNOB / LIST; needs RADIO DIAL), `REMEMBER RADIO STATION` (`port_radio_remember`, off), `TURN
   RADIO OFF` (`port_radio_off`, on), `MIXTAPE SOURCE` (`port_mixtape_source`, EVERY ALBUM or one album by name),

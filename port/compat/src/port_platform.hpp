@@ -233,6 +233,8 @@ int port_RadioStep();
 // station, its hold the dial), and the dial is up.
 bool port_RadioDialTaking();
 bool port_RadioDialOpen();
+// The local player's car has a radio, whether the dial is on or not.
+bool port_InRadioCar();
 // A key pushed by the test API's `key` command (compat/src/dinput.cpp's port_PushKey): the port's own bindings see
 // the keyboard's state as they do with the real keyboard.
 void port_PadKeyState(DWORD dik, bool down);

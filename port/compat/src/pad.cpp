@@ -1035,11 +1035,12 @@ void port_UpdatePad()
     // stick press only in single player, as a network game's server gets the input bits alone.
     const bool car = inGame && !quitShown && port_InVehicle() && port_GetPadBinding(0) == kPadUp && port_GetPadBinding(1) == kPadDown;
     const bool analog = car && port_Driving();
-    bool l3Free = true;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION's default pad button is L3 too: in a car with a radio L3 is
+    // the radio's, in the others the camera's, as in a network game, which has no radio
+    bool l3Free = roundPad || port_GetPadBinding(kNextStationControl) != 8 || !port_InRadioCar();
     for (int i = 0; i < kNumBindings; i++)
     {
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION's default pad button is L3 too (the RADIO DIAL reads
-        // it in a car), so it does not cost the camera its L3
+        // reG2-3D: NEXT STATION has its own test above
         l3Free = l3Free && (!Presses(i) || i == kNextStationControl || port_GetPadBinding(i) != 8);
     }
     const bool lt = LtLooks();
