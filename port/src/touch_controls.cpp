@@ -122,19 +122,19 @@ const char* const kLabels[5][kNumLabels] = {
     {"ATTACK", "JUMP", "ENTER", "GAS", "BRAKE", "FIRE", "HORN", "EXIT", "OK", "BACK", "<", ">", "II", "^",
      "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA"},
     {"FRAPPER", "SAUTER", "MONTER", "GAZ", "FREIN", "TIRER", "KLAXON", "SORTIR", "OK", "RETOUR", "<", ">",
-     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA"},
+     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA"}, // reG2-3D (turn 693)
     {"ANGRIFF", "SPRINGEN", "EIN-\nSTEIGEN", "GAS", "BREMSE", "FEUER", "HUPE", "AUS-\nSTEIGEN", "OK",
-     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAMERA"},
+     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAMERA"}, // reG2-3D (turn 693)
     {"ATTACCA", "SALTA", "SALI", "GAS", "FRENO", "SPARA", "CLACSON", "SCENDI", "OK", "INDIETRO", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAMERA"},
+     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAMERA"}, // reG2-3D (turn 693)
     {"ATACAR", "SALTAR", "SUBIR", "GAS", "FRENO", "DISPARAR", "CLAXON", "BAJAR", "OK", "ATRAS", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAMARA"},
+     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAMARA"}, // reG2-3D (turn 693)
 };
 
 // The port's languages (PortLanguages): each label's key in <code>_ui.txt, NULL for the symbols. Drawn in the game's font
 // only, as lang kPortLabels; English where the translation lacks one.
 const char* const kLabelKeys[kNumLabels] = {"r2_327", "r2_328", "r2_329", "r2_330", "r2_331", "r2_332", "r2_333", "r2_334", "r2_335",
-                                            "r2_336", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "r2_337", "r2_338", NULL};
+                                            "r2_336", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "r2_337", "r2_338", NULL}; // reG2-3D (turn 693): CAMERA has no key
 const s32 kPortLabels = 5;
 
 // The label in the table's glyph codes, '\n' between its lines.
