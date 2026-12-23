@@ -148,17 +148,13 @@ bool WalkStartsOnBlocks(Fix16 x, Fix16 y, Fix16 z, bool dontFlip)
     return b && (!IS_SLOPE_IN_BLOCK_ABOVE(b->mSlopeType) || gMap_0x370->GetBlock(x.ToInt(), y.ToInt(), snapped.ToInt()));
 }
 
-// A train's place on a railway, with a block under it, and within 16 blocks of where it is here: its wagons are
-// placed along the rails from it (Map_0x370::SnapZToRailway and AdvanceAlongRailway)
-bool OnRails(const Train* t, const net::EntityState& e)
+// A train's place on a railway, with a block under it: its wagons are placed along the rails from it
+// (Map_0x370::SnapZToRailway and AdvanceAlongRailway). However far that is from where it is here: at a join in a running
+// game, or after a stall, this game's trains are elsewhere on their way
+bool OnRails(const net::EntityState& e)
 {
     using namespace net::engine;
     const Fix16 x = Raw(e.f[kTrainX]), y = Raw(e.f[kTrainY]), z = Raw(e.f[kTrainZ]);
-    const Sprite* lead = t->mCarriages[0]->mCarSprite;
-    if (Fix16::MaxAbsDistance(lead->mXy.x, lead->mXy.y, x, y) > Fix16(16))
-    {
-        return false;
-    }
     s32 railZ = 0;
     const gmp_block_info* under = gMap_0x370->GetBlock(x.ToInt(), y.ToInt(), (z - Fix16(1)).ToInt());
     if (!gMap_0x370->FindRailwayAtCoord(x.ToInt(), y.ToInt(), railZ) || !under)
@@ -237,7 +233,7 @@ bool net::engine::ApplyTrain(const EntityState& e, std::vector<std::pair<uint32_
 {
     carriages.clear();
     Train* t = LiveTrain((int)(e.id - kTrainIdBase));
-    if (!t || t->mWagonCount != e.f[kTrainWagons] || !MatchReversed(t, e.f[kTrainReversed] != 0) || !OnRails(t, e))
+    if (!t || t->mWagonCount != e.f[kTrainWagons] || !MatchReversed(t, e.f[kTrainReversed] != 0) || !OnRails(e))
     {
         gMismatched++;
         return false;
