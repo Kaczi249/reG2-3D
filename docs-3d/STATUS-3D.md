@@ -22795,3 +22795,61 @@ and **#228** (layering/height, the only issue that lands on the 3D layer; its re
 the four conflict recipes, Phase B (fork fixes), Phase C (take/defer/decline of the 24 feature PRs), the
 verification rules, and the full appendix tables of all 36 open issues and 55 open PRs with their merge-test result.
 The Open items list gained item 40; `PLAN-3D.md` got line 651. Nothing was merged in this turn.
+
+## Turn 651 — the original renderer's face shade is left out under MODERN LIGHTING (sloped roads darker, the shadows painted under connectors)
+
+The user: "W grze, pochyłe drogi są ciemniejsze niż resztę drogi, oraz jakieś łączniki nad ziemią rzucają własny cień,
+są to efekty z oryginalnego renderera, chciałbym je u nas wyłączyć, jeśli shader jest włączony."
+
+**What was wrong.** Since turn 638 the 3D world is the capture of the game's own draws, so each face carries the colour
+`MapRenderer::set_shading_lev` passes to its draw call. At the default shading level 15 a sloped road face is drawn
+with a slope group — `mSlopeEastColour` 0.882, `mSlopeSouthColour` 0.706, `mDiagUpRightColour` 0.627 — against 1.0
+for the flat road's lid (`GetColour(0)` returns 255). The map paints its own shadows the same way: a ground lid under
+an elevated block carries a light level 1..3 in bits 10..11 of its lid word (`GetColour` → `mColourT1`/`mColourT2`/
+`mColourT3` = 0.843 / 0.765 / 0.667). In `bil` 295 road lids (tiles 754..759) carry a light level 1..3 and **every one
+of them stands under an elevated block** — none in the open — so the darker road under a connector is the original
+renderer's painted shadow. Both views applied those values on top of the modern light: `SceneFaceShade(vShade)` in
+the 3D world (`Shade`), and the per-vertex shade (`vShade` / `vUnlit`) the top-down 2D scene shader takes from
+`RenderVerts`.
+
+**Fix — the baked face shade is dropped on the non-vertical faces when MODERN LIGHTING is on:**
+- `Source/3D/shader/lighting.glsl` `SceneFaceShade(code, normal)`: `uModern > 0.5 && abs(normal.z) > 0.2` → 1.0 (lids,
+  slopes, undersides); vertical faces keep the original wall shading; classic keeps every face colour. The Vulkan
+  world program compiles the same shared file (`uModern` is `wf.mModernSoftCloud.x`).
+- `Source/3D/shader/world_frag_main.glsl`: the call passes the geometric normal (`geoN`), not the water-perturbed one.
+- `port/renderer/gbh_api.cpp` `RenderVerts`: with `PortLighting::Modern()` the shade becomes 255 for the game's tile
+  draws (`!(flags & FLAG_VERTEX_DIFFUSE)`) whose world corners (`pVerts[4..6]`) make a non-vertical face — the top-down
+  2D view reads its face shade from the vertex diffuse and `vShade`, so it loses the same values (walls keep theirs).
+  The capture branch above it still records the game's own `baseColour`, so the stored shade codes and classic mode are
+  unchanged; `REG2_3D_SHADEDBG` still prints the raw value.
+
+**Checked** (hidden `ste` runs, NOON, 2560×1440; `tools/build3d.sh --target gta2`): the triangle dump of the sloped road
+at 127..129,37 (tile 556) carries slope shades 0.882 / 0.706 / 0.627; modern against classic (`REG2_3D_LIGHTING=classic`)
+shows the ramp surface unshaded in modern lighting and dark in classic, the walls alike in both; the top-down 2D view
+and the 3D view agree on the same vertex-shade path; the log has no shader compile error; the user confirmed the two
+effects are gone in his run.
+
+## Turn 651 — the editor draws the game's own triangles: the loader that replaces all the shape rules
+
+The user: "żadnych reguł, żadnych przypadków, edytor ma poprawnie ładować całą mapę, skoro w grze jest poprawna…
+muszę mieć czysty i poprawny loader".
+
+The editor no longer re-derives block shapes at all when a mesh dump is present: it loads the triangles the game's own
+`MapRenderer` drew and the bake captured.
+
+- **The dump already existed**: `REG2_3D_TRIDUMP=<csv>` (`world3d.cpp`) writes every captured triangle with its world
+  corners, UV in tile pixels, normal, tile number, alpha, bake flag and shade. One hidden bil run
+  (`REG2_3D_MAXFRAMES=20 REG2_3D_TRIDUMP=…`, no window) gives 349 181 triangles (41 MB).
+- **`load_tridump(path)`** (`tools/editor3d/mapeditor3d.py`): 0.22 s into a numpy `(n, 5)` `[x, y, z, u, v]` array —
+  atlas UV = tile cell + the triangle's own tile-pixel UV. No corner tables, no per-shape rules, no flag transforms:
+  the triangles are exactly the ones the game draws.
+- **`game_mesh_chunks(verts)`** splits them into the same `(level, y>>5, x>>5)` chunks `build_mesh` produced (so the
+  level toggles, frustum culling and the frustum-limited drawing all keep working unchanged).
+- **`MapView`**: `game_mesh` set → `_do_rebuild` uploads those chunks instead of `build_mesh(requested)`; when no dump
+  is there the Python geometry (t647/t648) is still the fallback. Picking still walks the map data (DDA), so the
+  face identity for editing is unaffected — checked `pick_at` → `(126,122,4,4)` on the game mesh.
+- **Where the editor looks for it**: `--mesh <csv>` or `<data>/mesh3d_<map>.csv` beside the map (auto). `bil`'s dump
+  was written to `~/.local/share/reG2/data/mesh3d_bil.csv`, so `--map bil` opens with **geometria: z gry** (the load
+  message says which: `geometria: z gry (mesh3d_bil.csv)` / `edytora (kształty)`).
+- Checked (offscreen, bil with the game mesh): load 0.77 s total, street view draws 50 938 triangles, rooftop view
+  41 857, 20 799 gaps still listed, the picture matches the earlier game-mesh view.

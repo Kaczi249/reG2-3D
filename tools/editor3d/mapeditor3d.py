@@ -1166,6 +1166,47 @@ def build_mesh(m, opts):
     return {k: np.asarray(v, dtype=np.float32).reshape(-1, 5) for k, v in buffers.items() if v}
 
 
+def load_tridump(path):
+    """Siatka prosto z gry (REG2_3D_TRIDUMP=<csv>): bez żadnych reguł kształtów — to są trójkąty, które
+    narysował sam MapRenderer. Kolumny: 3×(x,y,z), 3×(u,v w pikselach kafla), normalna, tile, alpha, bake, shade.
+    Zwraca numpy float32 (n, 5): [x, y, z, u atlasu, v atlasu]."""
+    rows = np.loadtxt(path, delimiter=",", skiprows=1, usecols=(0, 1, 2, 3, 4, 5, 6, 7, 8,
+                                                                9, 10, 11, 12, 13, 14, 18), dtype=np.float64)
+    if rows.ndim == 1:
+        rows = rows.reshape(1, -1)
+    out = np.empty((rows.shape[0] * 3, 5), dtype=np.float32)
+    for c in range(3):
+        out[c::3, 0:3] = rows[:, c * 3:(c + 1) * 3]
+        out[c::3, 3:5] = rows[:, 9 + c * 2:11 + c * 2]
+    tiles = np.repeat(rows[:, 15].astype(np.int64), 3)
+    inv = 1.0 / ATLAS_SIZE
+    out[:, 3] = ((tiles % ATLAS_COLS) * TILE_PX + out[:, 3]) * inv
+    out[:, 4] = ((tiles // ATLAS_COLS) * TILE_PX + out[:, 4]) * inv
+    return out
+
+
+def game_mesh_chunks(verts):
+    """Dzieli trójkąty z load_tridump na chunki (poziom, y>>5, x>>5) — ten sam układ, co build_mesh."""
+    if verts is None or verts.shape[0] == 0:
+        return {}
+    tri = verts.reshape(-1, 3, 5)
+    cx = tri[:, :, 0].mean(axis=1)
+    cy = tri[:, :, 1].mean(axis=1)
+    cz = tri[:, :, 2].mean(axis=1)
+    level = np.clip(np.floor(cz), 0, 7).astype(np.int64)
+    key = (level << 16) | ((cy.astype(np.int64) >> 5) << 8) | (cx.astype(np.int64) >> 5)
+    out = {}
+    order = np.argsort(key, kind="stable")
+    sorted_key = key[order]
+    bounds = np.flatnonzero(np.diff(sorted_key)) + 1
+    starts = np.concatenate(([0], bounds))
+    ends = np.concatenate((bounds, [sorted_key.size]))
+    for a, b in zip(starts, ends):
+        k = int(sorted_key[a])
+        out[(k >> 16, (k >> 8) & 0xFF, k & 0xFF)] = tri[order[a:b]].reshape(-1, 5)
+    return out
+
+
 def diag_word_block(m, i, shape):
     return m.left[i] if shape in (0xB4, 0xBC) else m.right[i]
 
@@ -1385,6 +1426,7 @@ class MapView(QOpenGLWidget):
         self._pending = False
         self.spawns = []
         self.marks = []
+        self.game_mesh = None
         self.tex = None
         self.vao = None
         self.extra_buf = None
@@ -1456,7 +1498,10 @@ class MapView(QOpenGLWidget):
             chunk[0].destroy()
         self.chunks = []
         self.edit_chunks = []
-        self.chunks = self._upload(build_mesh(self.map, self.opts))
+        if getattr(self, "game_mesh", None) is not None:
+            self.chunks = self._upload(game_mesh_chunks(self.game_mesh))
+        else:
+            self.chunks = self._upload(build_mesh(self.map, self.opts))
         self.edit_chunks = self._upload(build_edit_layer(self.map, self.edits, self.opts))
 
     def _upload(self, buffers):
@@ -2771,6 +2816,19 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.palette.set_image(img)
         self.recent = []
         self._fill_recent()
+        mesh_path = getattr(self.args, "mesh", None) or find_file(self.data_dir, "mesh3d_%s.csv" % name)
+        self.mesh_path = mesh_path if mesh_path and os.path.exists(mesh_path) else None
+        if self.mesh_path:
+            try:
+                if getattr(self, "_mesh_loaded", None) != self.mesh_path:
+                    self._mesh_loaded = self.mesh_path
+                    self._mesh_verts = load_tridump(self.mesh_path)
+                self.view.game_mesh = self._mesh_verts
+            except Exception as error:
+                self.view.game_mesh = None
+                self.msg("Siatka z gry się nie wczytała (%s) — geometria z edytora" % error)
+        else:
+            self.view.game_mesh = None
         self.view.set_map(self.map, self.edits, self.resolve_spawns())
         self.setWindowTitle("reG2-3D — edytor mapy: %s" % name)
         self.act_under.setChecked(self.view.opts["under"])
@@ -2781,9 +2839,10 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.refresh_selection()
         self.refresh_gaps()
         self.status_map.setText("%s · styl %s · %s bloków · edycje: %s" % (name, style, m.count, self.edits_path))
-        self.msg("Wczytano %s: %d bloków, %d edycji, %d punktów startu, %d braków "
-                 "(T = szachownica na ścianach bez kafla, N = następny brak)" %
-                 (name, m.count, len(self.edits), len(self.spawn_points), len(self.gaps)))
+        self.msg("Wczytano %s: %d bloków, %d edycji, %d punktów startu, %d braków, geometria: %s" %
+                 (name, m.count, len(self.edits), len(self.spawn_points), len(self.gaps),
+                  ("z gry (%s)" % os.path.basename(self.mesh_path)) if self.view.game_mesh is not None
+                  else "edytora (kształty)"))
 
     def resolve_spawns(self):
         """Punkty startu z .scr jako pozycje w komórkach; z 'ziemia' (duże z) brany jest grunt z mapy."""
@@ -3595,6 +3654,9 @@ def main(argv=None):
     parser.add_argument("--data", default=None, help="folder gry (albo jego data); domyślnie per-user reG2")
     parser.add_argument("--edits", default=None, help="plik edycji (domyślnie <data>/edits3d_<map>.csv)")
     parser.add_argument("--rebuild-atlas", action="store_true", help="zrób atlas kafli jeszcze raz grą")
+    parser.add_argument("--mesh", default=None,
+                        help="siatka z gry (REG2_3D_TRIDUMP=<csv>): zamiast liczyć kształty w edytorze, rysuj to, "
+                             "co narysował MapRenderer; domyślnie <data>/mesh3d_<mapa>.csv, gdy leży obok mapy")
     args = parser.parse_args(argv)
 
     QtCore.QCoreApplication.setAttribute(QtCore.Qt.AA_UseDesktopOpenGL)  # karta graficzna, nie kąt/software

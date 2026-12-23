@@ -1684,3 +1684,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      scalenia w kolejności numerów, 4 konflikty z forkiem (#242 `city_map.cpp`, #251 cząsteczki, #261
      `menu.cpp`/`saves.cpp`, #255/#256 `PedGroup.cpp` vs #234), błędy bez PR (#200, #178, #171, #172, #140, #168,
      #228 w warstwie 3D) i triage 24 pozostałych PR-ów. Kodu nie zmieniano.
+
+651. Wbudowane cienie z klasycznego renderera wyłączone przy MODERN LIGHTING: `SceneFaceShade(code, normal)` zwraca 1.0
+     dla nie-pionowych ścian (wieka, skosy, spody) — `uModern > 0.5`, a `RenderVerts` w `gbh_api.cpp` daje shade 255
+     dla kafli mapy o nie-pionowej normalnej (widok top-down 2D) — więc pochyłe drogi nie są ciemniejsze od płaskich,
+     a kafle pomalowane pod łącznikami nie czytają się jako ich cień; ściany i tryb classic bez zmian.
+651. Edytor czyta siatkę wprost z gry: `REG2_3D_TRIDUMP` → `load_tridump` → te same chunki co `build_mesh`
+     (`<data>/mesh3d_<mapa>.csv` albo `--mesh`); zero reguł kształtów, kształty z Pythona zostają tylko jako
+     zastępstwo, gdy dumpu nie ma.
