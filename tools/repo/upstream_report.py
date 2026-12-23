@@ -74,7 +74,8 @@ def base_commit(against="upstream/main"):
         if r.returncode != 0 or not tree or tree == cur:
             # two PR heads conflict with each other: leave this one out, so its hunks stay reported as unmarked
             continue
-        cur = git("commit-tree", tree, "-p", cur, "-m", "upstream pr %s" % pr[:10]).decode().strip()
+        # two parents: the PR head stays an ancestor, so a later PR stacked on it merges from its own base
+        cur = git("commit-tree", tree, "-p", cur, "-p", pr, "-m", "upstream pr %s" % pr[:10]).decode().strip()
     return cur
 
 

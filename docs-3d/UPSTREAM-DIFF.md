@@ -170,4 +170,6 @@ When an upstream pull request is merged into our `main` before upstream merges i
 of `HEAD` into the base (`merged_pr_heads()`): starting from `merge-base(HEAD, upstream/main)` it merges the PR heads
 in the order of the first-parent merge commits into a synthetic commit, so their hunks are not counted as ours and
 `--check` stays green. Once upstream merges the same commits, `merge-base` moves past them and the fold is empty.
-A PR head that conflicts with another PR head is left out of the fold (its hunks stay reported as unmarked).
+Each synthetic commit keeps the PR head as a second parent, so a PR stacked on an earlier one (#255 on #233)
+still merges from its own base; a PR head that conflicts even then is left out of the fold (its hunks stay reported as
+unmarked).
