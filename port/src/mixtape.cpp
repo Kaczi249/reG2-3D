@@ -867,7 +867,7 @@ bool StationChange(sound_obj* p)
         }
         // The key was pressed while on MIXTAPE: leave it, the first station in the asked direction.
         sMixOn = false;
-        p->MixtapeSlot() = 0;
+        p->MixtapeSlot() = next ? 4 : 0;
         p->SelectBestRadioEmitter();
         if (sDbg)
         {
