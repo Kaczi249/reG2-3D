@@ -15,6 +15,9 @@ void PtrSlot_Gone(const void* p, size_t size);
 // The level's scripts end, and their slots with them.
 void PtrSlot_Clear();
 
+// Whether a slot's object is in its pool: not one that is gone, nor an empty slot's
+bool PtrSlot_Exists(uint32_t handle);
+
 template <typename T> struct PtrSlot32
 {
     uint32_t mHandle;

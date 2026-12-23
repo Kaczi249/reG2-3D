@@ -76,3 +76,8 @@ void PtrSlot_Clear()
     Handles().clear();
     Copies().clear();
 }
+
+bool PtrSlot_Exists(uint32_t handle)
+{
+    return Handles().count(PtrSlot_Pointer(handle)) != 0;
+}

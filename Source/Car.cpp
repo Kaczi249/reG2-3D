@@ -6768,6 +6768,8 @@ void Car::PoolDeallocate()
 #if defined(GTA2_PORT)
     // Port: a roadblock lets go of it (PoliceRoadblock::Update). The original's had it until another car got its place
     mPedType = ped_type::dummy_3;
+    // Port: one taken with its transporter was only deactivated
+    mDespawnStatus = car_despawn_status::despawned_6;
     // Port: a script's variable that names it keeps it as it was (despawned), not the next car in its place
     PtrSlot_Gone(this, sizeof(*this));
 #endif
