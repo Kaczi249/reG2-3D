@@ -592,7 +592,7 @@ void BuildGround(const GLFuncs& gl)
         fprintf(stderr, "[render3d] fallback floor: %d hole cells\n", static_cast<int>(ground.size() / 6));
     }
     gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
-    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ground.size() * sizeof(Vertex)), &ground[0],
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ground.size() * sizeof(Vertex)), ground.data(),
                     GL_STATIC_DRAW);
     sGroundCount = static_cast<int>(ground.size());
     if (sVulkanData)
@@ -1655,7 +1655,6 @@ void Reset(bool sameLevel)
     sOceanVao = 0;
     sOceanVbo = 0;
     sOceanBuiltZ = -2000.0f;
-    sReady = false;
     sFailed = false;
     TilesUploaded = 0;
 }
