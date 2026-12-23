@@ -215,8 +215,8 @@ int port_TwinStick();
 bool port_ControlHeld(int control);
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT held (the port's own binding 15: key, alternate key or pad).
 bool port_SprintHeld();
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL (the port's own binding 16): held, whether its pad button
-// is the PREVIOUS WEAPON one (a hold is the wheel, a tap previous), and the right stick for its pie (x right, y up).
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL (the port's own binding 16): held, whether by the pad button
+// it shares with PREVIOUS WEAPON (a hold is the wheel, a tap previous), and the right stick for its pie (x right, y up).
 bool port_WheelHeld();
 bool port_WheelShared();
 void port_WheelStick(float* pX, float* pY);
@@ -224,6 +224,9 @@ void port_WheelStick(float* pX, float* pY);
 // WHEEL setting is on (a pad button shared with PREVIOUS WEAPON is the wheel's only then).
 bool port_WeaponWheelOpen();
 bool port_WeaponWheelOn();
+void port_WeaponWheelStep(int pieces);
+// The press of a control's key while the wheel is up: true if it steps round the pie, so that the game must not get it.
+bool port_WheelTakes(DWORD dik, bool down);
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp): the control held (its pad button, key or
 // second key), and the PUNCH setting on (a pad button shared with HORN OR TAUNT is the punch's only then).
 bool port_PunchHeld();

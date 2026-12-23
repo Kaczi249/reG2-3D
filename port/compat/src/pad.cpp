@@ -315,6 +315,19 @@ DWORD KeyFor(int control)
         {
             sKeys[i] = ReadControl("%d", i, kDefaultKeys[i]) & 0xFF;
         }
+        // reG2-3D: SPRINT, WEAPON WHEEL and PUNCH are newer than some settings files: a default the player already uses on
+        // another control stays unbound.
+        for (int i = kSprintControl; i < kNumBindings; i++)
+        {
+            const bool saved = ReadControl("%d", i, 0) != 0;
+            for (int j = 0; !saved && j < kNumBindings; j++)
+            {
+                if (j != i && (sKeys[j] == sKeys[i] || ReadControl("alt_%d", j, 0) == sKeys[i]))
+                {
+                    sKeys[i] = 0;
+                }
+            }
+        }
         sKeysRead = true;
         sKeysGeneration = port_RegistryGeneration();
     }
@@ -559,7 +572,7 @@ bool port_WheelHeld()
 
 bool port_WheelShared()
 {
-    return WheelSharesPrev();
+    return WheelSharesPrev() && CodeDown(port_GetPadBinding(kWheelControl));
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH held (its key, its alternate key or its pad button), in game.
@@ -571,6 +584,19 @@ bool port_PunchHeld()
     }
     const int padCode = port_GetPadBinding(kPunchControl);
     return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kPunchControl)] || AltDown(kPunchControl);
+}
+
+// Through the game's queue, one event a step, NEXT and PREVIOUS WEAPON would come far too late: in the wheel's slow
+// motion a step is long, and what is still queued as the wheel closes would change the weapon again.
+bool port_WheelTakes(DWORD dik, bool down)
+{
+    const int pieces = (dik == KeyFor(8)) - (dik == KeyFor(7));
+    if (!down || !pieces || !port_WeaponWheelOpen())
+    {
+        return false;
+    }
+    port_WeaponWheelStep(pieces);
+    return true;
 }
 
 void port_WheelStick(float* pX, float* pY)
@@ -714,6 +740,19 @@ int port_GetPadBinding(int control)
         for (int i = 0; i < kNumBindings; i++)
         {
             sPad[i] = static_cast<int>(ReadControl("pad_%d", i, static_cast<DWORD>(kDefaultPad[i])));
+        }
+        // reG2-3D: as the keys (KeyFor), NEXT STATION too, but for a button that two controls share by default.
+        const DWORD kUnsaved = 0xFFFFFFFE; // -1 is a saved none
+        for (int i = kNextStationControl; i < kNumBindings; i++)
+        {
+            const bool saved = ReadControl("pad_%d", i, kUnsaved) != kUnsaved;
+            for (int j = 0; !saved && j < kNumBindings; j++)
+            {
+                if (kDefaultPad[j] != kDefaultPad[i] && sPad[j] == sPad[i])
+                {
+                    sPad[i] = -1;
+                }
+            }
         }
     }
     return sPad[control];
@@ -940,7 +979,12 @@ void port_PadEvent(const SDL_Event& e)
                 sWheelTurn -= notches;
                 const int code = notches > 0 ? kWheelUpCode : kWheelDownCode;
                 sCapturedKey = code;
-                if (port_GameRunning() && port_FrameCount() > sWheelUntil)
+                // reG2-3D: a notch steps the open WEAPON WHEEL
+                if (port_WeaponWheelOpen())
+                {
+                    port_WeaponWheelStep(((port_GetAltBinding(8) == code) - (port_GetAltBinding(7) == code)) * SDL_abs(notches));
+                }
+                else if (port_GameRunning() && port_FrameCount() > sWheelUntil)
                 {
                     sWheelCode = code;
                     sWheelUntil = port_FrameCount() + 2;

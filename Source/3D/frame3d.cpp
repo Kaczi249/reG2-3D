@@ -19,6 +19,7 @@
 #include "../../port/src/particles.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's knob takes the right stick (port/src/radio_dial.cpp)
 #include "../../port/src/radio_dial.hpp"
+#include "../../port/src/weapon_wheel.hpp"
 #include "lighting3d.hpp"
 #include "options3d.hpp"
 
@@ -2845,8 +2846,9 @@ void PollMouse(SDL_Window* pWindow)
     // The right stick looks too: in the top-down view the sticks were wired to the reticle only (port_TwinStickInput),
     // so in TPP — where the aim is the camera's own direction — the pad could not turn the view at all. Its axis is
     // read on the pad itself so the mouse and the pad add up instead of one swallowing the other.
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): while the RADIO DIAL is up the right stick turns its knob
-    if (SDL_Gamepad* pPad = PortRadioDial::Open() ? NULL : port_ActivePad())
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): while the RADIO DIAL is up the right stick turns its knob, and while the
+    // WEAPON WHEEL is up it points at the pie
+    if (SDL_Gamepad* pPad = PortRadioDial::Open() || PortWeaponWheel::Open() ? NULL : port_ActivePad())
     {
         const float ax = static_cast<float>(SDL_GetGamepadAxis(pPad, SDL_GAMEPAD_AXIS_RIGHTX)) / 32767.0f;
         const float ay = static_cast<float>(SDL_GetGamepadAxis(pPad, SDL_GAMEPAD_AXIS_RIGHTY)) / 32767.0f;

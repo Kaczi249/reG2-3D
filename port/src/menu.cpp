@@ -39,6 +39,7 @@ int port_DefaultPadBinding(int control);
 int port_GetAltBinding(int control);
 void port_SetAltBinding(int control, int code);
 int port_DefaultAltBinding(int control);
+unsigned long port_ControlKey(int control); // reG2-3D
 int port_KeyLetter(int dik);
 int port_KeyChar(int dik);
 void port_CaptureStart();
@@ -789,7 +790,11 @@ s32 DefaultKey(s32 control)
 
 s32 GetKey(s32 control)
 {
+#if defined(GTA2_PORT_SDL) // reG2-3D: the key in use, none for a new default that another control has
+    return static_cast<s32>(port_ControlKey(control));
+#else // reG2-3D: as in reG2
     return gRegistry.Get_Control_Setting(control, DefaultKey(control)) & 0xFF;
+#endif
 }
 
 void SetKey(s32 control, s32 key)
@@ -1475,7 +1480,7 @@ void ItemValues(const Item& item, wchar_t (*pTexts)[kTextLength])
     }
     else if (item.mKind == kBinding)
     {
-        KeyName(GetKey(item.mArg), pTexts[kKeyColumn]);
+        AltName(GetKey(item.mArg), pTexts[kKeyColumn]); // reG2-3D: AltName knows a control without a key
         for (s32 c = kAltColumn; c < kColumns; c++)
         {
             const s32 binding = GetBinding(c, item.mArg);

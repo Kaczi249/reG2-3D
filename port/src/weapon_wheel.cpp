@@ -72,7 +72,7 @@ bool sViewFoot;   // in a car: the foot weapons shown (the toggle on top); false
 s32 sSel = -1;    // the pointed piece, -1 none
 u32 sSelMs;       // when the pointed piece last changed (the toggle's wait)
 bool sToggleArmed;
-bool sStepNext, sStepPrev; // NEXT / PREVIOUS at the last tick (their edges step)
+u32 sHeldBack; // NEXT / PREVIOUS WEAPON down since before the wheel opened: the game's again once let go
 // The button and its shared use with PREVIOUS WEAPON (compat/src/pad.cpp's bindings).
 bool sHeldWas;
 u32 sHeldSince;
@@ -459,7 +459,7 @@ u32 InputWord(u32 inputs)
     {
         sHeldSince = now;
     }
-    if (!pad && sHeldWas && shared && !sOpen && now - sHeldSince < kHoldMs && Usable(p))
+    if (!pad && sPadSharedDown && !sOpen && now - sHeldSince < kHoldMs && Usable(p))
     {
         sPrevTap = true; // the shared button's tap: one PREVIOUS WEAPON press
     }
@@ -478,8 +478,6 @@ u32 InputWord(u32 inputs)
         sSel = ItemOf(static_cast<s16>(p->mCurrWeaponIdx));
         sSelMs = now;
         sToggleArmed = true;
-        sStepNext = (inputs & input_bit::NextWeapon) != 0;
-        sStepPrev = (inputs & input_bit::PrevWeapon) != 0;
         if (sDbg)
         {
             fprintf(stderr, "[wheel] open: driving %d, foot set %d, %d pieces, sel %d\n", sDriving ? 1 : 0, sViewFoot ? 1 : 0,
@@ -496,6 +494,8 @@ u32 InputWord(u32 inputs)
     }
     if (!sOpen)
     {
+        sHeldBack &= inputs;
+        inputs &= ~sHeldBack;
         // The shared button's tap is decided here (a tap is PREVIOUS WEAPON, a hold the wheel).
         if (sPadSharedDown)
         {
@@ -511,7 +511,7 @@ u32 InputWord(u32 inputs)
             // A network game: the wanted weapon by the game's own NEXT / PREVIOUS presses, a press held a tick with
             // a tick free between two, so every player's netcode sees the same presses.
             inputs &= ~(input_bit::PrevWeapon | input_bit::NextWeapon);
-            if (!p || !p->GetInUse() || sSteps > 0x1D)
+            if (!p || !p->GetInUse() || sSteps > 0x1D || !HasWeapon(p, sTarget)) // a car's weapon goes with the car
             {
                 sSwitching = false;
                 return inputs;
@@ -534,12 +534,15 @@ u32 InputWord(u32 inputs)
     {
         // Let go: the pointed piece is taken.
         sOpen = false;
+        sHeldBack = inputs & (input_bit::PrevWeapon | input_bit::NextWeapon);
+        inputs &= ~sHeldBack;
         if (sDbg)
         {
             fprintf(stderr, "[wheel] close: sel %d (weapon %d), held %d, network %d\n", sSel, sSel >= 0 && sSel < sNItem ? sItem[sSel] : -99,
                     (int)p->mCurrWeaponIdx, IsNetworkGame() ? 1 : 0);
         }
-        if (p && sSel >= 0 && sSel < sNItem && sItem[sSel] != kToggle && sItem[sSel] != p->mCurrWeaponIdx)
+        // Not when something else closed it: a kill frenzy's weapon must stay in his hands.
+        if (Usable(p) && sSel >= 0 && sSel < sNItem && sItem[sSel] != kToggle && sItem[sSel] != p->mCurrWeaponIdx)
         {
             if (!IsNetworkGame())
             {
@@ -556,8 +559,6 @@ u32 InputWord(u32 inputs)
         return inputs;
     }
     // The wheel is up: the weapon and attack keys are the wheel's; the player may still move and turn.
-    const bool nextDown = (inputs & input_bit::NextWeapon) != 0;
-    const bool prevDown = (inputs & input_bit::PrevWeapon) != 0;
     inputs &= ~(input_bit::PrevWeapon | input_bit::NextWeapon | input_bit::Attack);
     if (Driving(p) != sDriving)
     {
@@ -580,24 +581,10 @@ u32 InputWord(u32 inputs)
         }
         sSel = static_cast<s32>(floorf(a / (kTau / static_cast<f32>(sNItem)) + 0.5f)) % sNItem;
     }
-    // NEXT / PREVIOUS step round the pie.
-    if (sNItem > 0)
+    if (sNItem > 0 && sSel < 0)
     {
-        if (sSel < 0)
-        {
-            sSel = 0;
-        }
-        else if (nextDown && !sStepNext)
-        {
-            sSel = (sSel + 1) % sNItem;
-        }
-        else if (prevDown && !sStepPrev)
-        {
-            sSel = (sSel + sNItem - 1) % sNItem;
-        }
+        sSel = 0;
     }
-    sStepNext = nextDown;
-    sStepPrev = prevDown;
     // The toggle: pointed for a moment, the other set of weapons; again only once the pointer has left it.
     static s32 sLastSel = -2;
     if (sSel != sLastSel)
@@ -625,6 +612,14 @@ u32 InputWord(u32 inputs)
     return inputs;
 }
 
+void Step(s32 pieces)
+{
+    if (sNItem > 0)
+    {
+        sSel = sSel < 0 ? 0 : ((sSel + pieces) % sNItem + sNItem) % sNItem;
+    }
+}
+
 s32 StepUs(s32 stepUs)
 {
     if (!sOpen || IsNetworkGame() || !PortSettings::WheelSlow())
@@ -646,7 +641,7 @@ bool Enabled()
 
 s16 HudWeapon(s16 current)
 {
-    return sSwitching && IsNetworkGame() ? sTarget : current;
+    return sSwitching && IsNetworkGame() && HasWeapon(Local(), sTarget) ? sTarget : current;
 }
 
 void Start()
@@ -663,7 +658,7 @@ void Reset()
     sHeldWas = false;
     sPrevTap = false;
     sPadSharedDown = false;
-    sStepNext = sStepPrev = false;
+    sHeldBack = 0;
     sToggleArmed = false;
 }
 
@@ -782,12 +777,17 @@ void Draw()
 }
 } // namespace PortWeaponWheel
 
-// compat/src/pad.cpp: the right stick is the wheel's while it is up (port_TwinStickInput's aim goes still), and the
-// WEAPON WHEEL setting's switch decides whether a pad button shared with PREVIOUS WEAPON is the wheel's or the
-// control's.
+// compat/src/pad.cpp: the right stick is the wheel's while it is up (port_TwinStickInput's aim goes still), NEXT and
+// PREVIOUS WEAPON step round it, and the WEAPON WHEEL setting's switch decides whether a pad button shared with
+// PREVIOUS WEAPON is the wheel's or the control's.
 bool port_WeaponWheelOpen()
 {
     return PortWeaponWheel::Open();
+}
+
+void port_WeaponWheelStep(int pieces)
+{
+    PortWeaponWheel::Step(pieces);
 }
 
 bool port_WeaponWheelOn()
