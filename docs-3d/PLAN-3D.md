@@ -1671,3 +1671,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 649. Modele drzew wracają do bake'u po t638: `world3d_bake.cpp` znowu rozpoznaje kafle liści (`tileIsFoliage`,
      `REG2_3D_FOLIAGEDBG`), pomija bloki drzew w siatce świata i sadzi modele `tree_0` na stopkach 2×2
      (`SetMapTrees`) — `bil`: 952 bloki → 119 drzew, 352 513 → 349 181 trójkątów.
+
+650. Wóz strażacki (017): skrzynia ładunkowa czyta mierzone stacje (`measured_half_at`) zamiast spłaszczonej burty,
+     bez mnożnika 0,97 — sprite rysuje drabinę na 76 z 84 px, a wsporniki na 68, więc spłaszczenie dawało całą
+     skrzynię na szerokości kabiny. Plan IoU 0,9270 → 0,9516, trójkąty 3 970 → 4 066; flota 380 465 trójkątów,
+     średnie plan IoU 0,9600, audyty czyste.

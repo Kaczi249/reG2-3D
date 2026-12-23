@@ -8823,7 +8823,10 @@ session plan).** Items 31–37 below are older and still open.
    0.9338, Train Cab 0.9616, flatbed 0.9211, fleet mean 0.9590. The Wreck 9 (081, 0.9167) is now the lowest.
    Turn 648 also let the wreck-styled bodies keep the burnt waist their art draws (081 0.9167 → 0.9341, 078 0.9226 →
    0.9392, 073 0.9544 → 0.9623; fleet mean 0.9597, the Train FB 061 0.9211 is now the lowest) — the same `outline`
-   rule the trains took in turn 645.
+   rule the trains took in turn 645. Turn 650 made the Fire Truck's cargo read the measured stations instead of the
+   flattened width (the ladder body 76 px and its 68 px bracket rows, not the cab's 84): 017 0.9270 → 0.9516,
+   fleet mean 0.9600 — the Train FB (061, 0.9211), the Box Car (006, 0.9261) and the Transporter (066, 0.9316) are
+   the lowest now.
    Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
@@ -22713,3 +22716,27 @@ draw and `GetMapTrees` returned an empty list — the foliage tiles stayed flat 
 blocks → 119 trees** (the turn 554 numbers), captured triangles 352 513 → **349 181** (the dropped canopy geometry),
 screenshot at the 182,193 courtyard shows the tree models again and the top-down view is untouched; hidden `ste` run
 — **2 895 foliage blocks → 364 trees** (also the turn 554 numbers). `reG23D` rebuilt with `tools/build3d.sh`.
+
+## Turn 650 — the Fire Truck's cargo follows the measured outline (the ladder body, not the cab's width)
+
+The Fire Truck (017) was the third-lowest plan score after turns 645/648 (0.9270). Its sprite is 84 art px at the cab
+(rows 174..217 where the mirrors and the front brackets stick out), but the ladder body behind is **76 px** over rows
+90..149 and the bracket rows at both ends of the ladder rack are **68 px** (rows 68..89 and 152..167). The measured
+stations carry exactly that (stations 8..9 and 16..17 at 34 px half, 10..15 at 38, the cab 0..5 at 40..42), but
+`build_cabbox` read the **flattened** `half_width_at` — the fire truck's `straight_side` span flattened the whole cargo
+to the cab's 42 px — and multiplied it by 0.97: a 40.7 px half (81 px wide) straight box, i.e. 3-7 px outside the art
+along the ladder and 12 px at the two bracket rows (the red blocks in the plan overlay).
+
+**Fix (`tools/models/blender/build_car.py`, `build_cabbox`, `style == "fire"` only)**: `cab_half_at` and the cargo
+stations read `measured_half_at(z)` (the measured stations before the flattening) and the cargo drops its 0.97 factor —
+the fire truck's sprite is its own outline, so the cargo IS the outline here (as the trains in turn 645 and the wrecks
+in turn 648). The cab keeps its own `cab_scale_at` (0.86 nose → 0.98 roof × `cab_widen` 1.02 from turn 630).
+
+**Measured** (fleet rebuilt: only `car_017.glb` differs, 82 files byte-identical): **Fire Truck plan IoU 0.9270 →
+0.9516** (the two 12 px red blocks along the bracket rows gone; the plan overlay now shows the ladder's waists),
+3 970 → **4 066** triangles, slivers 246, height unchanged 0.72. Fleet: **380 465** triangles (380 369 + 96), slivers
+16 491 → **16 490**, plan IoU mean 0.9597 → **0.9600**, crossings 0 (83/83), inverted winding 0, `carcheck --all`
+83/0, 0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes. The model's top view shows the two waists
+beside the ladder; the remaining plan misses are 1-4 px of station granularity along the nose taper and the 32 px rear
+handle the art draws at rows 0..1. The Train FB (061, 0.9211), the Box Car (006, 0.9261) and the Transporter (066,
+0.9316) are the fleet's lowest plan scores now.

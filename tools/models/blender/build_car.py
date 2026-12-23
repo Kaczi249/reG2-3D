@@ -8033,7 +8033,8 @@ def build_cabbox():
         return scale * cab_widen
 
     def cab_half_at(z):
-        return max(0.02, half_width_at(z) * TUB_NARROW * cab_scale_at(z))
+        return max(0.02, (measured_half_at(z) if style == "fire" else half_width_at(z)) * TUB_NARROW
+                   * cab_scale_at(z))
 
     win_z0 = screen_end + cab_region * 0.04
     win_z1 = cab_end - cab_region * 0.06
@@ -8204,7 +8205,10 @@ def build_cabbox():
         if kind == "pickup" or kind == "tow":
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
         elif style == "fire":
-            cw = max(0.02, half_width_at(z) * TUB_NARROW * 0.97)
+            # The Fire Truck's sprite is its own outline (turn 649): the ladder body is 76 of the art's 84 px, with the
+            # bracket rows at 68, and the flattened station put the whole cargo box out at the cab's 84 px. Read off
+            # the measured stations, with no widening: the cargo IS the outline here.
+            cw = max(0.02, measured_half_at(z) * TUB_NARROW)
         else:
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 1.02)
         cargo_stations.append((z, cw, cargo_bottom, pickup_bed_floor if kind == "pickup" else cargo_top))

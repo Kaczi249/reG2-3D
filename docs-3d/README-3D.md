@@ -6510,3 +6510,12 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Numbers: Wreck 9 0.9167 → 0.9341, Wreck 6 0.9226 → 0.9392, Wreck 1 0.9544 → 0.9623, Wreck 3 0.9516 → 0.9570,
   Wreck 8 0.9598 → 0.9647, Wreck 7 0.9394 → 0.9448, Wreck 2 0.9481 → 0.9497 (three shallower wrecks −0.0004..−0.0006);
   fleet 380 369 triangles, slivers 16 491, plan IoU mean 0.9597, audits 83/83 clean.
+
+### Car models: the Fire Truck's cargo follows the measured outline (turn 650)
+
+- `tools/models/blender/build_car.py`, `build_cabbox` (`style == "fire"`): `cab_half_at` and the cargo stations read
+  `measured_half_at(z)` (the measured stations, before `straight_side` flattens the span) and the cargo has no 0.97
+  widening factor — the sprite's ladder body is 76 of the art's 84 px with 68 px bracket rows, while the flattened
+  station gave the whole cargo the cab's 84 px (40.7 px half).
+- Numbers: Fire Truck plan IoU 0.9270 → 0.9516, 3 970 → 4 066 triangles; fleet 380 465 triangles, slivers 16 490,
+  plan IoU mean 0.9600, audits 83/83 clean.
