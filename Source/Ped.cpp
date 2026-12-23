@@ -67,6 +67,7 @@
 #if defined(GTA2_PORT)
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
 #include "../port/src/ptr_slot.hpp" // PtrSlot_Gone: the scripts' variables
+#include "EmergencyCrewPool.hpp"
 #endif
 
 // Modes of ChangePedStatesByMode: the ped_state_1/ped_state_2 pair each one sets
@@ -1280,6 +1281,16 @@ void Ped::PoolDeallocate()
         mGameObject = NULL;
     }
 #if defined(GTA2_PORT)
+    // Port: no crew and no group keeps him. The original's did, and took whoever got his place in the pool next for him:
+    // a mission's character lost his orders, or was removed with the crew.
+    for (EmergencyCrew& crew : gEmergencyCrewPool->mSlots)
+    {
+        if (crew.mPed == this)
+        {
+            crew.mPed = NULL;
+        }
+    }
+    PedGroup::PortForget(this);
     // Port: a script's variable that names him keeps him as he was (dead). The original's names his place, and with it
     // the next ped there: a mission waited for a stranger to die, or deleted him.
     PtrSlot_Gone(this, sizeof(*this));
