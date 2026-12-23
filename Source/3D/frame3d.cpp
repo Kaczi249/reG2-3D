@@ -6313,7 +6313,8 @@ bool HideSprite(void* pSprite)
         if (Car* pShadowCar = p->AsCar())
         {
             const int model = PortModels3D::FindCar(pShadowCar->mCarInfoIdx);
-            shadowModel = model >= 0;
+            // The slab a crusher leaves is flat: the whole car's model must not cast its shadow.
+            shadowModel = model >= 0 && !pShadowCar->IsEngineCrushed();
             if (shadowModel)
             {
                 // Turn 540: the card queries the shadow maps at the model's roof (the classic top-down view's own
@@ -6394,6 +6395,16 @@ bool HideSprite(void* pSprite)
     }
     if (Car* pCar = p->AsCar())
     {
+        // What a crusher leaves is a slab: the game's own picture of it, lying flat, not the whole car again.
+        if (pCar->IsEngineCrushed() && pSpriteTexture && p->mpVisualShape)
+        {
+            PortModels3DDraw::AddFlatSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                                            ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
+                                            ToF(p->mRotation.rValue) * kAng16ToRadians, true);
+            sInstances++;
+            sSpritesHidden++;
+            return true;
+        }
         const int model = PortModels3D::FindCar(pCar->mCarInfoIdx);
         if (model >= 0)
         {
