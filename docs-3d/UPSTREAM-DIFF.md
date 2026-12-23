@@ -162,3 +162,12 @@ Candidates, when there is room for it (each is cutting a block out of an upstrea
 3. We do not change files we do not have to (upstream formatting stays as it is — no mass reformats,
    because every such file is a future conflict on sync).
 4. After every sync: `./tools/build3d.sh` and a test in the game (`docs-3d/TEST-API.md`).
+
+## Ledger and upstream pull requests merged ahead of upstream (turn 652)
+
+When an upstream pull request is merged into our `main` before upstream merges it, the PR head is fetched as
+`refs/remotes/upstream/pr/<N>` (local ref). `tools/repo/upstream_report.py` folds every such ref that is an ancestor
+of `HEAD` into the base (`merged_pr_heads()`): starting from `merge-base(HEAD, upstream/main)` it merges the PR heads
+in the order of the first-parent merge commits into a synthetic commit, so their hunks are not counted as ours and
+`--check` stays green. Once upstream merges the same commits, `merge-base` moves past them and the fold is empty.
+A PR head that conflicts with another PR head is left out of the fold (its hunks stay reported as unmarked).

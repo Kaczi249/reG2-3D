@@ -35,12 +35,47 @@ def git(*args, cwd=FORK):
     return r.stdout
 
 
+def merged_pr_heads():
+    """The upstream PR heads merged into HEAD (refs/remotes/upstream/pr/<N>), oldest merge first.
+
+    A pull request branch merged into our main before upstream merged it is upstream's code, not ours: the ledger
+    folds those refs into the base so their hunks are not reported as unmarked reG2-3D edits. Once upstream/main
+    carries the same commits the fold is empty (the merge base moves past them)."""
+    refs = git("for-each-ref", "--format=%(refname)", "refs/remotes/upstream/pr").decode().split()
+    merged = set()
+    for ref in refs:
+        r = subprocess.run(["git", "-C", FORK, "merge-base", "--is-ancestor", ref, "HEAD"], capture_output=True)
+        if r.returncode == 0:
+            merged.add(git("rev-parse", ref).decode().strip())
+    if not merged:
+        return []
+    order = []
+    merges = git("rev-list", "--first-parent", "--merges", "HEAD").decode().split()
+    for m in reversed(merges):
+        parents = git("rev-list", "--parents", "-n", "1", m).decode().split()[1:]
+        for p in parents[1:]:
+            if p in merged and p not in order:
+                order.append(p)
+    # heads whose merges are not on the first-parent line (octopus / squash-free) follow, by commit date
+    rest = sorted(merged - set(order), key=lambda c: git("show", "-s", "--format=%ct", c).decode().strip())
+    return order + rest
+
+
 def base_commit(against="upstream/main"):
-    """The upstream commit our branch is measured against: the merge base with upstream."""
+    """The upstream commit our branch is measured against: the merge base with upstream, with any upstream PR head
+    merged into our branch folded in as a synthetic upstream commit (see merged_pr_heads)."""
     out = git("merge-base", "HEAD", against).decode().strip()
     if not out:
         raise SystemExit("no merge base with %s (is the remote fetched?)" % against)
-    return out
+    cur = out
+    for pr in merged_pr_heads():
+        r = subprocess.run(["git", "-C", FORK, "merge-tree", "--write-tree", cur, pr], capture_output=True)
+        tree = r.stdout.decode().split("\n")[0].strip()
+        if r.returncode != 0 or not tree or tree == cur:
+            # two PR heads conflict with each other: leave this one out, so its hunks stay reported as unmarked
+            continue
+        cur = git("commit-tree", tree, "-p", cur, "-m", "upstream pr %s" % pr[:10]).decode().strip()
+    return cur
 
 
 def lines_of(rev, path):

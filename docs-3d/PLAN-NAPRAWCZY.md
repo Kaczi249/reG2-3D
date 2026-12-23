@@ -5,6 +5,25 @@ Stan na 2026-12-23: `upstream/main` = `486d1a4e8` ("Release 0.10.1"), nasz `main
 commitów za** `upstream/main` (całe 0.10.1 jest w drzewie). **88 issues** (36 otwartych), **173 PR** (55 otwartych:
 31 w serii napraw jochenparm #232–#262, 24 pozostałe).
 
+## Stan realizacji
+
+**Turn 652 — Faza A, czysta część serii: scalone 26 PR-ów** (`#232`–`#241`, `#243`–`#250`, `#252`–`#254`,
+`#257`–`#260`, `#262`) w kolejności numerów, każdy osobnym merge commitem `t652: merge upstream #N — <tytuł>`.
+Weryfikacja: pełny build w osobnym worktree (`tools/build3d.sh`, 278 celów), `ctest` 8/8 (`test_core`,
+`test_encoder`, `test_transport`, `test_bot`, `test_rounds`, `test_link_warning`, `test_pacing`, `test_mis2scr`),
+ukryty start (`/tmp/rel-t652/reG23D`, API 4601: `frame=2086 view=tpp renderer=opengl fps=143`, 0 błędów w logu),
+`python3 tools/repo/upstream_report.py --check` zielony.
+
+- **Księga (`tools/repo/upstream_report.py`)**: scalone w nasze `main` gałęzie PR-ów upstreamu
+  (`refs/remotes/upstream/pr/N`) są kodem upstreamu, nie naszym — `merged_pr_heads()` dokłada je do syntetycznej
+  bazy (`merge-tree` + `commit-tree` w kolejności merge'y z pierwszego rodzica), więc ich hunki nie są zgłaszane
+  jako niemarkowane zmiany `reG2-3D`. Po tym, jak upstream sam zmerguje te PR-y, baza przechodzi na `upstream/main`
+  i zwijanie jest puste. Sprawa opisana w `UPSTREAM-DIFF.md`.
+- **Otwarte konflikty (do zrobienia, nie ruszane — pliki prac innych sesji / wspólne)**: `#242` (`city_map.cpp`),
+  `#251` (5 plików cząsteczek), `#255`/`#256` (`PedGroup.cpp` vs `#234`), `#261` (`menu.cpp`, `saves.cpp`).
+- **Następne kroki**: `#261` (poza plikami 3D — można rozwiązać od razu), `#242`, `#255`/`#256` (ręcznie albo
+  rebase u autora), `#251` po zamknięciu punktu 38; potem Faza B (#200, #178, #171, #172, #140, #168, #228).
+
 ## Metoda (bez zmian w kodzie)
 
 - `gh issue list --state all` / `gh pr list --state all` z treściami i komentarzami (JSON w folderze sesji).
