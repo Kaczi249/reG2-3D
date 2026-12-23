@@ -1792,3 +1792,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 674. Build kopiuje całe `assets/` (każdy podkatalog i plik) do `<runtime>/assets` — `facefills/bil.csv` trafia do
      release; bake szuka pliku wypełnień też w `<katalog exe>/assets/facefills/<map>.csv` (`SDL_GetBasePath`), po
      `data/facefills_<map>.csv` i przed starym `data/edits3d_<map>.csv`; test: 29 665 z 29 665 ścian z kopii w release.
+675. Reguła wypełnień w edytorze (`deck_above`, `fill_record`, `auto_fill`) i `tools/editor3d/autofill.py`:
+     przeskanowane wszystkie 17 map z folderu danych (190 135 ścian), każda ma własny `facefills_<map>.csv` w danych
+     i kopię w `assets/facefills/`; reguła odtwarza dotychczasowy `bil.csv` co do bajtu (29 665 wierszy).

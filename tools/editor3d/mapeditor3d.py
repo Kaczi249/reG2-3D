@@ -966,6 +966,62 @@ def under_open_below(m, i):
     return False
 
 
+def deck_above(m, i):
+    """Is there a bridge deck above this block: walking up the column, the first block that is not air must have a
+    painted lid (a deck, a walkway, a gallery). A block with painted walls or a shaped block in between is a
+    building, and nothing under it is under a deck."""
+    x, y, level = m.bx[i], m.by[i], m.bl[i]
+    for lv in range(level + 1, 8):
+        j = m.block_at(x, y, lv)
+        if j < 0 or m.cell_is_air(x, y, lv):
+            continue
+        if (m.lid[j] & TILE_MASK) != 0:
+            return True
+        if block_shape(m.slope[j]) != "flat" or any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
+            return False
+    return False
+
+
+def fill_record(m, hit, kind, src="rule"):
+    """One fill record for a face: the tile and the mode the editor's smart suggestion picks, in the layout of the
+    fill file (facefills_<map>.csv)."""
+    x, y, level, side = hit
+    i = m.block_at(x, y, level)
+    tile, mode, _ = suggestion_smart(m, hit)
+    word = (tile & TILE_MASK) | ((mode & 7) << 13)
+    return {"x": x, "y": y, "level": level, "side": side, "tile": tile, "word": word, "kind": kind,
+            "mapword": face_map_word(m, i, side) if i >= 0 else 0, "mode": mode,
+            "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT), "slope": face_slope(m, i, side), "src": src,
+            "stamp": ""}
+
+
+def auto_fill(m):
+    """Every face the top-down picture never draws but the 3D view shows, and that has no tile of its own: the
+    underside of a lid with open room below it (`gap:lid` when the lid has a tile, `gap:suggested` when it does
+    not), and under a bridge deck the tile-0 lids (`bridge:road`), walls (`bridge:wall`) and diagonal faces
+    (`bridge:diagonal`). This is the rule the bil fill file was made with; `autofill.py` runs it over a map."""
+    out = []
+    for i in range(m.count):
+        x, y, level = m.bx[i], m.by[i], m.bl[i]
+        shape = block_shape(m.slope[i])
+        if shape == "flat":
+            if has_room_below(m, i) and under_open_below(m, i):
+                kind = "gap:lid" if (m.lid[i] & TILE_MASK) != 0 else "gap:suggested"
+                out.append(fill_record(m, (x, y, level, SIDE_UNDER), kind))
+            if deck_above(m, i):
+                if not m.cell_is_air(x, y, level) and (m.lid[i] & TILE_MASK) == 0:
+                    out.append(fill_record(m, (x, y, level, SIDE_LID), "bridge:road"))
+                for side in range(4):
+                    if (m.word(i, side) & TILE_MASK) == 0 and face_visible(m, i, side, GAP_OPTS):
+                        out.append(fill_record(m, (x, y, level, side), "bridge:wall"))
+        elif shape == "diag":
+            sb = m.slope[i] & 0xFC
+            if sb in (0xB4, 0xB8, 0xBC, 0xC0) and (diag_word_block(m, i, sb) & TILE_MASK) == 0 \
+                    and deck_above(m, i):
+                out.append(fill_record(m, (x, y, level, SIDE_DIAG), "bridge:diagonal"))
+    return out
+
+
 def face_map_word(m, i, side):
     """Słowo ściany prosto z mapy (bez edycji): wieko i jego spód to `m.lid`, ukos to słowo przekątnej."""
     if side in (SIDE_LID, SIDE_UNDER):

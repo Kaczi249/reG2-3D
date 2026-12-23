@@ -23684,3 +23684,41 @@ the folder holding `assets/` — the port chdirs into the game's data folder, so
 specs, ...) and `facefills/bil.csv`. Bake log from a data folder with no fill file:
 `map edits: 29665 of 29665 faces painted from /mnt/Storage/Games/GTA 2/reG2-3D/release/release-linux/assets/facefills/bil.csv (0 skipped)`;
 with the data-folder copy present the data folder still wins.
+
+## Turn 675 — the fill rule lives in the editor and every map gets its own fill file
+
+**What was wrong.** The bil fill set (29 665 rows) had been made by an ad-hoc script nobody could run again, and it
+was the only map with one — ste, wil, the multi-player and the mission maps had no fill data at all.
+
+**What changed.** `mapeditor3d.py` now carries the rule itself, and `tools/editor3d/autofill.py` runs it over map
+files (no arguments: every `*.gmp` in the data folder):
+
+- `deck_above(m, i)` — walking up the column, the first block that is not air must have a painted lid (a deck, a
+  walkway, a gallery); a block with painted walls or a shaped block in between is a building, not a bridge.
+- `fill_record(m, hit, kind)` — the tile and mode come from the editor's own `suggestion_smart`, so a filled face
+  gets the tile the editor would suggest (own lid, neighbour lid, same facade, ceiling, map's common tile).
+- `auto_fill(m)` — the four sets: the underside of a lid with open room below it (`gap:lid` when the lid has a tile,
+  `gap:suggested` when it has none), and under a deck the tile-0 lids (`bridge:road`), walls that the top-down view
+  shows as nothing (`bridge:wall`) and diagonal faces (`bridge:diagonal`).
+- Each map gets `facefills_<map>.csv` in the data folder (the game's first lookup) and a copy in
+  `assets/facefills/<map>.csv` (the build ships it into `<runtime>/assets`).
+
+**Measured.** The rule reproduces the committed `assets/facefills/bil.csv` **byte for byte** (29 665 rows, same
+tiles, modes and kinds — 12 163 road,4 181 wall, 53 diagonal, 4 800 + 8 468 undersides). All 17 maps in the data
+folder scanned, 190 135 faces in total:
+
+| map | faces | | map | faces |
+|---|---|---|---|---|
+| bil | 29 665 | | ste | 27 269 |
+| bil-multi | 29 621 | | wil | 21 233 |
+| mike1m | 9 350 | | wil-multi | 21 234 |
+| mike2m | 9 348 | | mike1h | 6 841 |
+| mike1e | 6 819 | | mike2e | 4 535 |
+| mike2h | 4 391 | | lorne2h | 5 276 |
+| lorne2e | 5 171 | | MP2-comp | 3 964 |
+| MP5-comp | 3 442 | | lorne2m | 286 |
+| MP1-comp | 1 690 | | | |
+
+The game on bil still logs `map edits: 29665 of 29665 faces painted (0 skipped)`; running the port with the registry
+`mapname` switched to `ste.gmp` crashes in the frontend at loading stage 35 — that data folder has no `ste.scr`
+(only `bil.scr` and the Industrial multi-player scripts), before the 3D bake is reached, so it is not the fills.
