@@ -651,9 +651,9 @@ together because the second one needed the first measured on the new host:
   size, post/reflection/mirror flags, whether each pass has draws, the shadow map sizes and the light table sizes.
   `reuse` skips the creation of the samplers, colour/depth/post targets, render pass, framebuffer, set/pipeline
   layouts, shader modules and every pipeline (world, sky, shadow, model, 5 sprite, 3 caster, post) and the world and
-  shadow tile descriptor sets (allocated once under `mDescriptorPool`, written once and only rewritten when the shadow
-  frame buffer had to grow). Per shot only the contents are re-uploaded (`EnsureBuffer` grows the host buffers instead
-  of recreating them, so the sets naming them stay valid), the model/sprite/caster sets are allocated from a second
+  shadow tile descriptor sets (allocated once under `mDescriptorPool`, written once: the shadow frame buffer has room
+  for all eighteen passes). Per shot only the contents are re-uploaded (`EnsureBuffer` keeps the host buffers while
+  they are large enough), the model/sprite/caster sets are allocated from a second
   pool (`mShotPool`) that is reset every shot, the readback buffer and command buffer are reused (reset, re-recorded)
   and the post params are memcpy'd. `ShotEpoch()` (world generation, tile count, tile filter, vertex buffer, the three
   shadow map views, the mirror view, AO generation) drops all entries when a borrowed cache was rebuilt, so an entry
