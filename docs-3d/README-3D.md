@@ -2028,7 +2028,7 @@ sprite draw loops rasterise nothing (every `glDraw*` is guarded), but they still
 the Vulkan capture — and set the GL program's ~30 uniforms and ~12 vertex-attribute calls per draw on the way, three
 passes a frame. `PortModels3DDraw::Draw` now raises `sModelSkipGl` for the length of the walk: the `ModelUniform*`
 wrappers and the per-mesh `glBindBuffer` / `glVertexAttribPointer` block skip the driver call (the wrappers still
-record the values `CaptureModelDraw` copies — `RecordUniform`). The texture binds (`ModelActiveTexture`,
+record the values `CaptureModelDraw` copies — `KeepUniform`). The texture binds (`ModelActiveTexture`,
 `ModelBindTexture`) stay: the same loop uploads a sprite's upscaled texture when its tier changes, and skipping the
 bind made `glTexImage2D` write into whatever texture was bound before (measured: the phone booth and the cars came out
 with another texture, shack zone diff 2.1/255 against 0.04). Measured interleaved A/B under load (hidden TPP,

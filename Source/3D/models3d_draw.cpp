@@ -271,120 +271,98 @@ GLint uReflectionClipOn, uReflectionClipZ;
 GLint sSpriteReflectionClipOn, sSpriteReflectionClipZ;
 GLuint sVao;
 
-// Turn 333: the Vulkan model capture used to read every model uniform back from the GL program (glGetUniformfv —
-// about 75 driver round trips per captured draw; 2 200–2 700 draws a frame cost 27–33 ms in the AMD WGL driver, the
-// frame path's biggest cost after turn 332). The draw loop sets every one of those uniforms through the wrappers
-// below, so the values are recorded on the CPU as they are set and CaptureModelDraw copies the record instead of
-// asking the driver. A location the program does not have (loc < 0) records nothing and reads back as zero, which
-// is what the zero-filled glGetUniformfv default gave; a program relink clears the record.
-#if defined(REG2_VK3D)
-namespace
+// The model program's uniforms as they were last set, by location. A mesh sets some 75 of them, nearly all to what the
+// mesh before it had, so a value the program already holds is not sent again; and the Vulkan model capture copies them
+// from here (turn 333: reading them back with glGetUniformfv cost 27-33 ms a frame in the AMD WGL driver). A location
+// the program does not have (loc < 0) is not kept and reads back as zero, as a uniform nobody set.
+struct UniformValue
 {
-std::map<GLint, std::vector<float>> sUniformRecord;
-GLuint sUniformRecordProgram = 0;
+    float mValues[16] = {};
+    unsigned int mDraw = 0; // the Draw() that set it: another one may find the program changed behind its back
+};
+std::vector<UniformValue> sUniformValues;
+unsigned int sUniformDraw = 1;
 
-void RecordUniform(GLint loc, int count, const float* pValues)
+// Whether the program has to be told: false for the value it was given earlier in this Draw(). The size is a constant
+// so that the compiler compares in place: a frame comes here some hundred thousand times.
+template <int Count>
+bool KeepUniform(GLint loc, const float* pValues)
 {
     if (loc < 0)
     {
-        return;
+        return false;
     }
-    if (sUniformRecordProgram != sProgram.mId)
+    if (static_cast<size_t>(loc) >= sUniformValues.size())
     {
-        sUniformRecord.clear();
-        sUniformRecordProgram = sProgram.mId;
+        sUniformValues.resize(static_cast<size_t>(loc) + 1);
     }
-    std::vector<float>& slot = sUniformRecord[loc];
-    if (static_cast<int>(slot.size()) < count)
+    UniformValue& kept = sUniformValues[static_cast<size_t>(loc)];
+    if (kept.mDraw == sUniformDraw && memcmp(kept.mValues, pValues, sizeof(float) * Count) == 0)
     {
-        slot.resize(static_cast<size_t>(count), 0.0f);
+        return false;
     }
-    memcpy(&slot[0], pValues, sizeof(float) * static_cast<size_t>(count));
+    memcpy(kept.mValues, pValues, sizeof(float) * Count);
+    kept.mDraw = sUniformDraw;
+    return true;
 }
-} // namespace
-#endif
 
 // Turn 531: in Vulkan-only mode the model and sprite draw loops issue no GL draw at all (every glDraw is guarded by
 // VulkanOnly) — they only walk this frame's instances so the Vulkan capture has the draws. The per-draw GL uniform
 // and vertex-attribute calls of that walk were pure CPU cost (~30 uniforms and ~12 attribute calls a draw, three
 // passes a frame), so they are skipped while the flag is on and the wrappers still record the values the capture
-// copies (RecordUniform). The texture binds stay: the same loop uploads a sprite's upscaled texture when its tier
+// copies (KeepUniform). The texture binds stay: the same loop uploads a sprite's upscaled texture when its tier
 // changes (UploadSpriteTextures), and an upload without the bind writes into whatever texture was bound before —
 // measured: the shacks and cars came out with the wrong texture when the binds were skipped too.
 bool sModelSkipGl;
 
 void ModelUniform1f(const GLFuncs& gl, GLint loc, float a)
 {
-    if (!sModelSkipGl)
+    if (KeepUniform<1>(loc, &a) && !sModelSkipGl)
     {
         gl.glUniform1f(loc, a);
     }
-#if defined(REG2_VK3D)
-    RecordUniform(loc, 1, &a);
-#endif
 }
 
 void ModelUniform2f(const GLFuncs& gl, GLint loc, float a, float b)
 {
-    if (!sModelSkipGl)
+    const float values[2] = {a, b};
+    if (KeepUniform<2>(loc, values) && !sModelSkipGl)
     {
         gl.glUniform2f(loc, a, b);
     }
-#if defined(REG2_VK3D)
-    const float values[2] = {a, b};
-    RecordUniform(loc, 2, values);
-#endif
 }
 
 void ModelUniform3f(const GLFuncs& gl, GLint loc, float a, float b, float c)
 {
-    if (!sModelSkipGl)
+    const float values[3] = {a, b, c};
+    if (KeepUniform<3>(loc, values) && !sModelSkipGl)
     {
         gl.glUniform3f(loc, a, b, c);
     }
-#if defined(REG2_VK3D)
-    const float values[3] = {a, b, c};
-    RecordUniform(loc, 3, values);
-#endif
 }
 
 void ModelUniform4f(const GLFuncs& gl, GLint loc, float a, float b, float c, float d)
 {
-    if (!sModelSkipGl)
+    const float values[4] = {a, b, c, d};
+    if (KeepUniform<4>(loc, values) && !sModelSkipGl)
     {
         gl.glUniform4f(loc, a, b, c, d);
     }
-#if defined(REG2_VK3D)
-    const float values[4] = {a, b, c, d};
-    RecordUniform(loc, 4, values);
-#endif
 }
 
 // The only two matrix uploads are the bone array (one location per element: uBoneLocs) and the weapon's attach
 // matrix; the bones past `count` keep the values of an earlier draw, exactly as the GL program's state does.
 void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolean transpose, const float* pValues)
 {
-    if (!sModelSkipGl)
+    bool changed = false;
+    for (GLsizei i = 0; i < count; i++)
+    {
+        changed |= KeepUniform<16>(loc == uBones ? uBoneLocs[i] : loc, pValues + i * 16);
+    }
+    if (changed && !sModelSkipGl)
     {
         gl.glUniformMatrix4fv(loc, count, transpose, pValues);
     }
-#if defined(REG2_VK3D)
-    if (loc < 0)
-    {
-        return;
-    }
-    if (loc == uBones)
-    {
-        for (GLsizei i = 0; i < count; i++)
-        {
-            RecordUniform(uBoneLocs[i], 16, pValues + i * 16);
-        }
-    }
-    else
-    {
-        RecordUniform(loc, 16, pValues);
-    }
-#endif
 }
 
 // Turn 335: the other half of the capture's driver round trips — the active unit and the five texture bindings the
@@ -2227,6 +2205,7 @@ bool Ensure(const GLFuncs& gl)
         const std::string vs = WithIncludes(kVS);
         const std::string fs = WithIncludes(kFS);
         sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/models", kAttributes, 5);
+        sUniformValues.clear();
         if (!sProgram.mOk)
         {
             sFailed = true;
@@ -7791,21 +7770,11 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     draw.mModel = model;
     draw.mMesh = mesh;
     draw.mIndexCount = indexCount;
-    // Turn 333: the values the wrappers recorded as the draw loop set them (glGetUniformfv per uniform was 27-33 ms
-    // a frame in the AMD WGL driver). An unset or absent location reads as zero, the program's own default.
+    // The values the wrappers kept as the draw loop set them; the block is zero where nobody set one.
     auto read = [&](GLint loc, int count, float* pDst) {
-        for (int i = 0; i < count; i++)
+        if (loc >= 0 && static_cast<size_t>(loc) < sUniformValues.size())
         {
-            pDst[i] = 0.0f;
-        }
-        if (loc < 0)
-        {
-            return;
-        }
-        std::map<GLint, std::vector<float>>::const_iterator it = sUniformRecord.find(loc);
-        if (it != sUniformRecord.end() && static_cast<int>(it->second.size()) >= count)
-        {
-            memcpy(pDst, &it->second[0], sizeof(float) * static_cast<size_t>(count));
+            memcpy(pDst, sUniformValues[static_cast<size_t>(loc)].mValues, sizeof(float) * static_cast<size_t>(count));
         }
     };
     float* pRows = &draw.mBlock.mRows[0][0];
@@ -7937,6 +7906,7 @@ void Draw(const GLFuncs& gl)
         ~SkipGlScope() { sModelSkipGl = mPrevious; }
     };
     const SkipGlScope skipGl(PortPass3D::VulkanOnly());
+    sUniformDraw++;
     static const bool sModelDbg = getenv("REG2_3D_MODELDBG") != nullptr;
     const bool dbg = sModelDbg;
     if (dbg)
