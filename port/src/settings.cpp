@@ -2705,13 +2705,14 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
 
 void ApplyRenderOptions()
 {
-#if defined(GTA2_PORT_SDL)
     // reG2-3D: the per-pixel light pass (the old PIXEL LIGHTING option) follows MODERN LIGHTING (the old SHADERS)
-    port_SetRenderOptions(Screen(kTrueColour) != 0, Clamp(Screen(kBloom), 0, kMaxBloom), PortOptions3D::ShaderEnabled(),
+    const bool modernLighting = Screen(kShaders3D) != 0;
+#if defined(GTA2_PORT_SDL)
+    port_SetRenderOptions(Screen(kTrueColour) != 0, Clamp(Screen(kBloom), 0, kMaxBloom), modernLighting,
                           kTextureFilterValues[TextureFilterIndex()], kMsaaValues[MsaaIndex()], Screen(kShadows) != 0);
 #endif
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the SHADERS and 3D VIEW options
-    PortOptions3D::Apply();
+    PortOptions3D::Apply(modernLighting);
 }
 
 void ApplyStyle(Style style)

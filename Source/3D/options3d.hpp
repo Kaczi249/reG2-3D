@@ -11,8 +11,7 @@
 
 namespace PortOptions3D
 {
-// Stored registry values (screen section), default on.
-bool ShaderEnabled();
+// Stored registry value (screen section), default on.
 bool View3DEnabled();
 
 // Keep the registry in step with the V key's view toggle.
@@ -29,8 +28,8 @@ bool VulkanRenderer();
 // desktop with the backend so switching RENDERER to VULKAN needs no level reload; REG2_3D_VULKAN=0 turns it off).
 bool VulkanRetain();
 
-// Called by PortSettings::ApplyRenderOptions at start-up and whenever an option changes.
-void Apply();
+// Called by PortSettings::ApplyRenderOptions at start-up and whenever an option changes, with MODERN LIGHTING's value.
+void Apply(bool modernLighting);
 
 const wchar_t* ShaderHelp();
 const wchar_t* View3DHelp();
