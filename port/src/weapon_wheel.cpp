@@ -16,6 +16,7 @@
 #include "input_bits.hpp"
 #include "minimap.hpp"
 #include "pause_menu.hpp"
+#include "radio_dial.hpp"
 #include "saves.hpp"
 #include "settings.hpp"
 #include "winmain.hpp"
@@ -439,6 +440,22 @@ f32 TextWidth(const wchar_t* pText, f32 scale, s16 font)
     return static_cast<f32>(Frontend::GetMaxTextWidth(const_cast<wchar_t*>(pText), static_cast<u16>(font))) *
            gViewCamera->mUiScale.ToFloat() * scale;
 }
+
+// The right stick points at a piece (piece 0 at the top, then clockwise).
+void PointWithStick()
+{
+    f32 x = 0.0f, y = 0.0f;
+    port_WheelStick(&x, &y);
+    if (x * x + y * y > 0.45f * 0.45f && sNItem > 0)
+    {
+        f32 a = atan2f(x, y);
+        if (a < 0.0f)
+        {
+            a += kTau;
+        }
+        sSel = static_cast<s32>(floorf(a / (kTau / static_cast<f32>(sNItem)) + 0.5f)) % sNItem;
+    }
+}
 } // namespace
 
 u32 InputWord(u32 inputs)
@@ -466,7 +483,8 @@ u32 InputWord(u32 inputs)
     sHeldWas = pad;
     sPadSharedDown = pad && shared;
     const bool padHeld = pad && (!shared || sOpen || now - sHeldSince >= kHoldMs);
-    const bool held = padHeld && Usable(p);
+    // Not over the RADIO DIAL: both slow the game down and read the right stick.
+    const bool held = padHeld && Usable(p) && (sOpen || !PortRadioDial::Open());
     if (held && !sOpen)
     {
         sOpen = true;
@@ -532,7 +550,8 @@ u32 InputWord(u32 inputs)
     }
     if (!held)
     {
-        // Let go: the pointed piece is taken.
+        // Let go: the pointed piece is taken, also one the stick came to after the last step.
+        PointWithStick();
         sOpen = false;
         sHeldBack = inputs & (input_bit::PrevWeapon | input_bit::NextWeapon);
         inputs &= ~sHeldBack;
@@ -569,18 +588,7 @@ u32 InputWord(u32 inputs)
         sSel = ItemOf(static_cast<s16>(p->mCurrWeaponIdx));
     }
     Collect(p);
-    // The right stick points at a piece (piece 0 at the top, then clockwise).
-    f32 x = 0.0f, y = 0.0f;
-    port_WheelStick(&x, &y);
-    if (x * x + y * y > 0.45f * 0.45f && sNItem > 0)
-    {
-        f32 a = atan2f(x, y);
-        if (a < 0.0f)
-        {
-            a += kTau;
-        }
-        sSel = static_cast<s32>(floorf(a / (kTau / static_cast<f32>(sNItem)) + 0.5f)) % sNItem;
-    }
+    PointWithStick();
     if (sNItem > 0 && sSel < 0)
     {
         sSel = 0;

@@ -631,22 +631,21 @@ void port_RadioStick(float* pRightX, float* pRightY, float* pLeftY)
     *pLeftY = -ly;
 }
 
+// Counted as the keys come: in the dial's slow motion a step of the game lasts longer than a short press.
+static int sRadioSteps;
+static void CountRadioStep(DWORD dik)
+{
+    if (port_RadioDialOpen())
+    {
+        sRadioSteps += (dik == DIK_RIGHT || dik == DIK_DOWN) - (dik == DIK_LEFT || dik == DIK_UP);
+    }
+}
+
 int port_RadioStep()
 {
-    static bool sPrev[4];
-    const DWORD keys[4] = {DIK_LEFT, DIK_UP, DIK_RIGHT, DIK_DOWN};
-    const int dirs[4] = {-1, -1, 1, 1};
-    int dir = 0;
-    for (int i = 0; i < 4; i++)
-    {
-        const bool down = sKeyDown[keys[i]];
-        if (down && !sPrev[i])
-        {
-            dir = dirs[i];
-        }
-        sPrev[i] = down;
-    }
-    return dir;
+    const int steps = sRadioSteps;
+    sRadioSteps = 0;
+    return steps;
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a key pushed by the test API (compat/src/dinput.cpp's port_PushKey) is
@@ -655,6 +654,10 @@ void port_PadKeyState(DWORD dik, bool down)
 {
     if (dik < 256)
     {
+        if (down && !sKeyDown[dik])
+        {
+            CountRadioStep(dik);
+        }
         sKeyDown[dik] = down;
     }
 }
@@ -914,6 +917,8 @@ void port_PadEvent(const SDL_Event& e)
             {
                 sMode = kKeyboardMode;
                 sCapturedKey = static_cast<int>(dik);
+                // reG2-3D: the arrow keys step the open RADIO DIAL
+                CountRadioStep(dik);
             }
             break;
         }
