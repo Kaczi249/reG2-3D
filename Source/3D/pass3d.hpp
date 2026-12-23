@@ -308,6 +308,7 @@ struct LightUniforms
     GLint mCloudTime, mCloudCover;
     // How wet the streets are (0..1, the weather's rain with a slow drying tail).
     GLint mWet;
+    GLint mRain;
     // Turn 329: the global ambient hemisphere (sky colour, ground bounce, weight).
     GLint mAmbientSky, mAmbientGround, mAmbientHemi;
     // The clock's night weight (0 day, 1 full night) and how wide the directional shadow's penumbra is this frame.

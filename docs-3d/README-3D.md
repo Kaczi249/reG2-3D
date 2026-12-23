@@ -2629,13 +2629,13 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
 - **drawing 2D under the 3D view (turn 229)**: in TPP `PortFrame3D::SkipsWorld2D()` skips tile drawing in `MapRenderer::Draw`
   (the image is painted over by `Compose` anyway); sprites still walk the grid, because models are built from them,
   and the bake (`Capturing()`) is never skipped. `REG2_3D_DRAW2D=1` restores 2D drawing (A/B);
-- **rain rings and a softer mirror (turn 574)**: while the weather keeps `uWet > 0` (the wet-street value from
-  turn 552), `SceneWater` adds a grid of raindrop rings — a stateless hash (`SceneWaterHash`) gives every 0.62-cell
-  slot its own drop period and lifetime, the ring opens, widens and fades, and its rim tilts the normal (so the sky
-  reflection, the mirror and the sun glint bend round it) plus a small bright lip in the colour; a dry surface
-  (`uWet` 0) skips the 3×3 loop entirely. The mirror blur is a five-tap premultiplied cross `0.0021/0.0032`
+- **rain rings and a softer mirror (turn 574)**: while it rains (`uRain`, 0 as soon as the rain stops, not
+  the wet streets' `uWet`), `SceneWater` adds a grid of raindrop rings — a stateless hash (`SceneWaterHash`) gives every
+  0.62-cell slot its own drop period and lifetime, the ring opens, widens and fades, and its rim tilts the normal (so the sky
+  reflection, the mirror and the sun glint bend round it) plus a small bright lip in the colour; without rain
+  the 3×3 loop is skipped entirely. The mirror blur is a five-tap premultiplied cross `0.0021/0.0032`
   (screen-scaled) instead of two taps, covering the half-resolution reflection's texels so steep reflected walls no
-  longer show pixels; GL and Vulkan share the code (`core.glsl`, both `WorldFrame` uTime/uWet rows already there).
+  longer show pixels; GL and Vulkan share the code (`core.glsl`; `WorldFrame` has uTime in row 20 and uRain in row 27 w).
 - **frame timing (turn 229)**: `REG2_3D_PROF=1` → `[prof]` (3D passes from `frame3d.cpp`: period/present/far
   shadow/near shadow/lamp shadows/reflection/world/models/post/compose) and `[prof-loop]` (swap+wait, game draw,
   logic; `frame_loop.cpp`); `GTA2GL_STATS=<n>` prints `gpu wait`; `state` from the API has `fps=`; the API command
