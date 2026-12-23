@@ -23515,35 +23515,12 @@ case too.
   `braki:wieko`/`braki:podpowiedz` (undersides) 13 268 — nothing on open-sky walls or roofs.
   Hidden bake: `map edits: 29612 of 29612 faces painted … (0 skipped)`, 408 473 triangles.
 
-## Turn 670 — the flat wagon's join pattern is the art's, its lamps and couplings are the art's spans
+## Turn 656 — under-deck diagonals added; the rest of the under-deck space is covered
 
-Three leftovers on the Train FB (061, the flat wagon, the fleet's second-lowest plan score) came from the same place:
-the deck slab and the fittings built round the art's join rows (0..13 and 244..255).
-
-- **The slab ran over the join pattern.** `pierced_slab` (`tools/models/blender/build_car.py`) built its z list from
-  the station z's *plus* every gap band's z edges, and the flat wagon's gap table still carries the slot behind the
-  buffer beam (art rows 6..9, cols 42..45). Those z's lie above the deck's own rows, so the slab was lofted from row
-  6 to row 244 at the deck's 32 px half width and closed the four buffer blocks and the ground between them (rows
-  6..13) into one solid plate — 240 art px of red over rows 6..11 alone. `pierced_slab` now clips its gap bands to
-  the slab's own station range, and `deck_st` gets a station at each end row of the deck (14 and 243+1) so the slab
-  is exactly the art's body rows. The Transporter 066 (the other `pierced_slab` user) is byte-identical.
-- **The end lamps are not in the sprite.** The two amber blobs the part map measures (art rows 31 and 220 of the
-  88 x 256 sprite, ~0.3 m in from each end — they sit on the deck, not on the join) were built as plates on the join
-  plane at x +-0.075..0.133, 28 art px past the wagon's own row 0 (the coupling alone, cols 40..47). The flatbed now
-  skips `add_lamps`; the buffers, pads and rivets stay as `build_onebox` draws them.
-- **The coupling stub is the art's span.** The loco's and the box car's `width * 0.22` stub is 19 art px wide; the
-  flat wagon's own join rows draw 8 px at the rear and 12 px at the front, so the flatbed's stubs take those spans
-  (`12 * cell_x`, `8 * cell_x`).
-
-**Measured** (fleet rebuilt, only `car_061.glb` differs, 82 files byte-identical): Train FB plan IoU **0.9582 ->
-0.9638**, triangles 1 892 -> **1 712**, slivers 108 (unchanged), no crossings, inverted winding 0. Fleet 388 651 ->
-**388 471** triangles, slivers 16 892, crossings 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicated triangle sets,
-plan IoU mean 0.9653 -> **0.9654**, `test_build_car.py` passes.
-
-**Tried and parked**: replacing the 3-point station average (`smoothed`) with an edge-preserving despike so the nose
-and tail caps sit where the art draws them. The fleet mean rose 0.9653 -> **0.9678** (70 cars up, the best +0.011 on
-the Cerberus 040) and the flank's wiggle count stayed at the averaged level, but the lamps are scaled by the end half
-width: the caps are the art's narrow stair-steps, so the train lamps shrank threefold (059 +-0.141 -> +-0.045, 061
-+-0.135 -> +-0.043) and 7 models gained lamp/trim and paint/trim crossings (4..80 triangle pairs, the loco and the
-flat wagon the worst). Keeping the four cap stations at the averaged value cut it to 3 crossing models and +0.0010
-mean; both variants are left out — the caps need the fittings reworked before the outline can sharpen there.
+- 53 diagonal wall faces (`SIDE_DIAG`, `shape 0xB4..0xC0`, diagonal word `tile == 0`) stand under a deck in bil →
+  added as `most:ukos` (`edits3d_bil.csv`: 29 612 → **29 665** rows: `most:droga` 12 163, `most:sciana` 4 181,
+  `most:ukos` 53, undersides 13 268).
+- What cannot be patched through an edit today: 12 ramp blocks under a deck whose lid is `tile == 0` — the bake
+  rejects a lid edit on a non-flat shape (the face is not a cell square), so they stay as they are; a ramp face would
+  need its own sloped quad in the bake's edit loader.
+- Everything on open sky (walls/lids not under a deck) is still untouched by design.
