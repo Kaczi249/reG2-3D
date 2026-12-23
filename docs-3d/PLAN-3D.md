@@ -1678,3 +1678,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      średnie plan IoU 0,9600, audyty czyste.
 648. Geometria edytora przeportowana z `MapRenderer.cpp`: wieka diagonali jako pół komórki z właściwymi
      tabelami flag, ukośne trójkąty czworostronnych diagonali, ściany skosów (trapezy) i ściany bloków częściowych.
+
+651. GitHub: 36 otwartych issues i 55 otwartych PR-ów upstreamu zebrane, każdy PR przetestowany scaleniem
+     (`git merge-tree`) — plan naprawczy w `docs-3d/PLAN-NAPRAWCZY.md`: 26 czystych PR-ów serii #232–#262 do
+     scalenia w kolejności numerów, 4 konflikty z forkiem (#242 `city_map.cpp`, #251 cząsteczki, #261
+     `menu.cpp`/`saves.cpp`, #255/#256 `PedGroup.cpp` vs #234), błędy bez PR (#200, #178, #171, #172, #140, #168,
+     #228 w warstwie 3D) i triage 24 pozostałych PR-ów. Kodu nie zmieniano.

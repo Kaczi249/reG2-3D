@@ -9159,6 +9159,12 @@ session plan).** Items 31–37 below are older and still open.
     (`frame3d.cpp`, called from `Camera::UpdateBoundaries`) now widens the box by 12 cells in the
     behind-the-back view (`REG2_3D_VIEWBOX`); ghost keys per 25 s at one spot 946 / 1194 → 131 / 273, every
     remaining despawn at 18–20 cells, no frame-rate change. See **Turn 615**.
+40. **OPEN — the GitHub triage and repair plan (turn 651).** [PLAN-NAPRAWCZY.md](PLAN-NAPRAWCZY.md): all 36 open
+    issues and 55 open PRs of `reG2-project/reG2`, each PR test-merged against our HEAD; Phase A = the 26 clean
+    jochenparm crash/regression PRs (#232–#262) in ascending order, then 4 conflicts with our fork (#242
+    `city_map.cpp`, #251 particle files, #261 `menu.cpp`/`saves.cpp`, plus #255/#256 `PedGroup.cpp` vs #234),
+    Phase B = issues with no PR (#200, #178, #171, #172, #140, #168, #228 on the 3D layer), Phase C = the other
+    24 feature PRs (take/defer/decline). Nothing merged yet.
 
 ### Notes carried over (turn 259 and later)
 
@@ -22762,3 +22768,30 @@ na pythona".
   (`partial_face_corners`, `DrawPartialBlock*`).
 - Bil: mesz 501 172 trójkąty (było ~480 tys.), okno startuje, 20 799 braków, wskazywanie działa
   (`pick_at` → `(127,169,2,4)`), widok `G` 9 421 ścian w kadrze.
+
+## Turn 651 — GitHub issues and pull requests collected; the repair plan in `PLAN-NAPRAWCZY.md`
+
+The user: "zbierz mi issies i pull request z githuba i zbuduj plan naprawczy". `gh` resolves this clone to the parent
+repository `reG2-project/reG2`; the fork has no issues of its own. Collection (no code touched): 88 issues (36 open)
+and 173 PRs (55 open — 31 of them jochenparm's crash/regression series #232–#262) with bodies and comments, all 55
+open PR heads fetched to local `refs/remotes/upstream/pr/<N>`, and every PR test-merged against our HEAD
+`f0f38b0af` with `git merge-tree --write-tree --name-only HEAD <ref>` (no worktree, no index touched), plus a
+cumulative `commit-tree` pass over the series in ascending order. `upstream/main` is `486d1a4e8` (0.10.1), and our
+fork is 0 commits behind it.
+
+**Measured.** Against HEAD: 28 of the 31 series PRs merge clean, 3 conflict — #242 (`port/src/city_map.cpp`), #251
+(`blood_effects.cpp`, `fire_smoke.cpp`, `gun_fx.cpp`, `shot_flash.cpp`, `view.cpp`) and #261 (`menu.cpp`,
+`saves.cpp`). Cumulatively 232→262: clean 232–241, 243–250, 252–254, 257–260, 262 (26/31); #255 and #256 also
+conflict in `Source/PedGroup.cpp` against #234 (upstream-internal, #256 needs #255). Of the 24 other PRs: 10 clean
+and small (#188, #180, #181, #183, #179, #167, #147, #196, #195, #124), 14 conflict — #185–#191 and #123/#208 with
+10–12 files each because they rewrite `Hud.cpp`, `menu.cpp`, `city_map.cpp`, the netcode; #210 (neon signs) is the
+only renderer PR worth porting into the 3D lighting. Issue triage: fixed by an open PR — #221/#231/#219 (#241,
+#243), #162/#226 (#242), #170 (#255/#236), #134 (#244), #223 (#208), #85 (#123); answered — #166, #176, #160;
+**no PR at all** — #200 (wanted level/health stay on RETRY), #178 (gamepad car machine guns), #171 (server custom
+map scripts), #172 (default IP), #140 (full-screen in-game options), #168 (Android TV Enhanced ~10 FPS after #192),
+and **#228** (layering/height, the only issue that lands on the 3D layer; its repro videos are on Proton Drive).
+
+**Deliverable.** [PLAN-NAPRAWCZY.md](PLAN-NAPRAWCZY.md) (Polish) with the method, Phase A (the clean PR order),
+the four conflict recipes, Phase B (fork fixes), Phase C (take/defer/decline of the 24 feature PRs), the
+verification rules, and the full appendix tables of all 36 open issues and 55 open PRs with their merge-test result.
+The Open items list gained item 40; `PLAN-3D.md` got line 651. Nothing was merged in this turn.
