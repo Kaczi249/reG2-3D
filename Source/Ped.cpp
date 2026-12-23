@@ -4471,6 +4471,11 @@ bool Ped::PoolUpdate()
         mShockCounter = mElectrocutionThreshold;
     }
     if (mShockCounter == mElectrocutionThreshold && mPedState1 != ped_state_1::immobilized_8 &&
+#if defined(GTA2_PORT)
+        // Port: not without a body. ManageShocking resets such a ped's counter only while it lives, and a network client can
+        // take a ped out of the game, which makes it dead, right after a snapshot shocked it and put it into a car
+        mGameObject &&
+#endif
         mPedState2 != ped_state_2::electrocuted_27)
     {
         Ped::ChangeNextPedState1(ped_state_1::immobilized_8);
