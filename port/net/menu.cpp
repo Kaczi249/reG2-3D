@@ -593,7 +593,7 @@ bool Input(Frontend* pFrontend)
             SDL_Log("Network page: opening %s", kDiscordUrl);
             gStatus = port_OpenURL(kDiscordUrl) ? "opening discord in your browser" : "couldn't open a browser";
         }
-        else if (gName.empty())
+        else if (gName.empty()) // reG2-3D (#172): an empty address is the default server (below); a name is required
         {
             gStatus = "type a name";
         }
