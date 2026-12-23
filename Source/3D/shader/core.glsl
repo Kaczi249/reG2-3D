@@ -94,11 +94,15 @@ vec3 SceneLightContribution(vec3 world, vec3 pos, float radius, vec3 colour, flo
 // shadow does not glint.
 vec3 SceneSpecular(vec3 normal, vec3 world, vec3 viewDir, vec3 tint, float shininess, float ndl, float shadow)
 {
+#if defined(REG2_LOW)
+  return vec3(0.0);
+#else
   vec3 n = normalize(normal);
   vec3 halfDir = normalize(uSunDir + normalize(viewDir));
   float spec = pow(max(dot(n, halfDir), 0.0), shininess) * (shininess + 8.0) / 25.0;
 // The glint belongs to the sun, so the classic mode (no sun) has none.
   return tint * uSunColour * spec * ndl * shadow * uModern;
+#endif
 }
 
 // A specular map made from the art itself: the brightness of the pixel says how shiny that bit of surface is.
@@ -107,8 +111,12 @@ vec3 SceneSpecular(vec3 normal, vec3 world, vec3 viewDir, vec3 tint, float shini
 // material's own strength (a car's paint, a lamp lens, a tile).
 float SceneSpecularMap(vec3 art, float base)
 {
+#if defined(REG2_LOW)
+  return 0.0;
+#else
   float luma = dot(art, vec3(0.299, 0.587, 0.114));
   return base * (0.30 + 1.35 * smoothstep(0.30, 0.85, luma));
+#endif
 }
 
 // A stateless 0..1 hash for the raindrop rings on the water surface (turn 574): two independent values per grid
@@ -170,6 +178,12 @@ vec3 SceneBentNormal(vec3 normal, vec3 viewDir)
 vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNormal, out float specTint,
                 out float shininess)
 {
+#if defined(REG2_LOW)
+  outNormal = normalize(normal);
+  specTint = 0.0;
+  shininess = 1.0;
+  return art;
+#else
   vec2 p = world.xy;
   vec3 n = normalize(normal);
   // Two slow, nearly opposite swells: the large undulation only, too long and too broad to band the surface.
@@ -267,6 +281,7 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   specTint = 0.12 + 0.20 * specMap;
   shininess = mix(36.0, 110.0, clamp(specMap, 0.0, 1.0));
   return colour;
+#endif
 }
 
 // The fog is a volume the ray walks through, not a distance ramp: the same in every pass, so a model and the
@@ -298,6 +313,11 @@ vec3 SceneFog(vec3 colour, vec3 world)
   vec3 ray = world - uEye;
   float dist = length(ray);
   if (dist < 1e-4 || uFogDensity <= 0.0) { return colour; }
+#if defined(REG2_LOW)
+  float cover = 1.0 - exp(-max(uFogDensity * max(dist - 6.0, 0.0), 0.0));
+  vec3 tint = mix(uSkyColour, colour, 0.45);
+  return mix(colour, tint, clamp(cover, 0.0, 1.0));
+#else
   vec3 dir = ray / dist;
   const float kFogBase = 2.0;   // the street: a block's ground tile
   const float kFogFall = 0.55;  // the ground layer halves about every 1.3 cells up
@@ -322,6 +342,7 @@ vec3 SceneFog(vec3 colour, vec3 world)
   float glow = (0.55 * pow(cosSun, 6.0) + 1.05 * pow(cosSun, 40.0)) * thick;
   tint += uSunColour * (glow * max(uSunStrength, 0.0) * uModern);
   return mix(colour, tint, clamp(cover, 0.0, 1.0));
+#endif
 }
 
 // --- the sun: one shadow map, one shape, one direction — the same in both views -------------------------

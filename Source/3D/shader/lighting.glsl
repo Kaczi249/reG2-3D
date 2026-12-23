@@ -94,6 +94,9 @@ bool InOcclusionVolume(vec3 world)
 
 float SceneOcclusion(vec3 normal, vec3 world)
 {
+#if defined(REG2_LOW)
+  return 1.0;
+#else
   if (!InOcclusionVolume(world)) { return 1.0; }
   vec3 n = normalize(normal);
   if (dot(n, uEye - world) < 0.0) { n = -n; }
@@ -121,6 +124,7 @@ float SceneOcclusion(vec3 normal, vec3 world)
     occ += w.y * (n.y > 0.0 ? s.b : s.a);
   }
   return 1.0 - uAo * occ;
+#endif
 }
 
 // Turn 549: the baked sky visibility at a point — the AO up volume's G channel, the share of the cosine-weighted
@@ -129,8 +133,12 @@ float SceneOcclusion(vec3 normal, vec3 world)
 // trilinear volume gives a smooth gradient over a street and a wall.
 float SceneSkyVisibility(vec3 world)
 {
+#if defined(REG2_LOW)
+  return 1.0;
+#else
   if (!InOcclusionVolume(world)) { return 1.0; }
   return clamp(textureLod(uAoUp, (world * 2.0 + 0.5) / uAoGrid, 0.0).g, 0.0, 1.0);
+#endif
 }
 #endif
 
@@ -219,7 +227,11 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // matte tile stays matte and a lamp only glints where the art says the surface is shiny.
   vec3 viewDir = normalize(uEye - world);
   vec3 lampSpec = vec3(0.0);
+#if defined(REG2_LOW)
+  float shadowTexelOn = 0.0;
+#else
   float shadowTexelOn = uLampShadowTexel > 0.0 ? 1.0 : 0.0;
+#endif
   int lightCount = uDynCount < kMaxDynLights ? uDynCount : kMaxDynLights;
   int groupCount = (lightCount + kDynLightGroup - 1) / kDynLightGroup;
   for (int g = 0; g < groupCount; g++)
@@ -252,6 +264,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // Every light that has a slot this frame (up to kLampShadowSlots nearby lamps) shadows its own pool: a body standing in one
 // keeps its own shadow, and the next lamp down the street does not wait to be the chosen one. The slot is
 // already resolved per light index by UploadLight, so there is no loop over the slot table here.
+#if !defined(REG2_LOW)
       if (shadowTexelOn > 0.5)
       {
         int shadowSlot = uDynShadowSlot[i];
@@ -266,6 +279,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
           lamp *= ShadowLampSlot(shadowWorld, n, shadowSlot, kLampShadowStrength * (1.0 - 0.22 * sat));
         }
       }
+#endif
 // Turn 359: the light's single bounce (see kLampBounce/kLampShadowFill above): a share of the unshadowed lamp as
 // diffuse fill, plus a share of the part this lamp's shadow map blocked, returning off the lit surroundings.
 #ifdef REG2_VK_UNIFORMS
@@ -273,6 +287,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 #endif
       if (beamDir.w > 0.0) { spots += lamp; }
       else { lamps += lamp; }
+#if !defined(REG2_LOW)
       if (lamp.r + lamp.g + lamp.b > 0.002)
       {
         if (len2 > 1e-4)
@@ -281,6 +296,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
           lampSpec += lamp * pow(max(dot(n, hv), 0.0), shininess);
         }
       }
+#endif
     }
   }
   // The beams together add no more than this (kSpotCap in gbh_api.cpp): a row of cars must not light a junction.
@@ -297,7 +313,9 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   float ndl = 0.0;
   float shadow = 1.0;
   float shape = 1.0;
+#if !defined(REG2_LOW)
   if (plain < 0.5) { shape = SceneSunTerm(n, shadowWorld, ndl, shadow); }
+#endif
   // Turn 387: a shadow weighs only the light it blocks. The sun/moon's shape is the directional (sky) term's own
   // modulation — it darkens `ambientTerm` alone; each lamp's shadow (ShadowLampSlot in the loop above) already
   // removes a share of that lamp's term only. So a moon shadow reads where the moon/sky is the light (a building
@@ -314,12 +332,14 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
                    kSunBounce * uModern * (1.0 - plain));
 #endif
   vec3 colour = art * (ambientTerm * shape + lampTerm + sunBounce) * mix(vec3(1.0), uSunColour, 1.0 - plain);
+#if !defined(REG2_LOW)
   // The sun's specular (SceneSpecular in the shared core): enough for paint, glass and water.
   colour += SceneSpecular(n, world, viewDir, specular, shininess, ndl, shadow) * 0.5;
 // The lamps' specular: each light's own lobe, tinted by the surface's specular map. A lamp two cells away
 // gives a glint on wet tarmac and on chrome that the flat diffuse sum never shows; a matte tile's
 // specular is near zero, so the street stays as the original paints it.
   colour += specular * lampSpec * (shininess + 8.0) / 25.0 * 0.5;
+#endif
 #ifdef REG2_VK_UNIFORMS
 // Turn 657: the user's "światło jest zbyt ostre i prześwietlone" — a shoulder above 0.80 instead of a hard clip.
 // The sunlit face, the glint on paint and the pale pavement all ran into 1.0 and came out as flat white patches

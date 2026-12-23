@@ -8522,6 +8522,27 @@ void Draw(const GLFuncs& gl)
             const float dz = instance.mZ - viewCam.mEye.mZ;
             viewDist = sqrtf(dx * dx + dy * dy + dz * dz);
         }
+        // Turn 694: the Android low profile draws foliage models only up to REG2_3D_TREEREACH cells (90): the city
+        // plants hundreds of tree and bush models and their cards are a large part of the vertex and fill cost.
+        static const float sTreeReach = [] {
+            if (const char* pSwitch = getenv("REG2_3D_TREEREACH"))
+            {
+                if (*pSwitch)
+                {
+                    return static_cast<float>(atof(pSwitch));
+                }
+            }
+#if defined(__ANDROID__)
+            return 90.0f;
+#else
+            return 0.0f;
+#endif
+        }();
+        if (colorPass && sTreeReach > 0.0f && pModel && (pModel->mKind == 4 || pModel->mKind == 5) &&
+            viewDist > sTreeReach + gpu.mRadius * instance.mScale)
+        {
+            continue;
+        }
         // How far out into the game's own drawing range this body stands: 1 at the near end, 0 at the far edge, where
         // the game stops drawing its sprite and the model would otherwise vanish in one frame. Close in, a body also
         // fades out of the way: with the boom squeezed against a wall the camera ends up inside the character and he

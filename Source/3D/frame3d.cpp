@@ -863,7 +863,23 @@ bool PollToggle()
             sView3DOn = PortOptions3D::View3DEnabled() ? 1 : 0;
         }
     }
-    static const bool sClassic2D = getenv("REG2_3D_TD2D") != nullptr;
+    // Turn 694: a phone's top-down view is the game's own 2D picture (fast); the 3D pipeline's top-down frame is a
+    // desktop default. REG2_3D_TOPDOWN3D keeps the 3D top-down frame on a phone, REG2_3D_TD2D forces classic 2D.
+    static const bool sClassic2D = [] {
+        if (getenv("REG2_3D_TD2D") != nullptr)
+        {
+            return true;
+        }
+        if (getenv("REG2_3D_TOPDOWN3D") != nullptr)
+        {
+            return false;
+        }
+#if defined(__ANDROID__)
+        return true;
+#else
+        return false;
+#endif
+    }();
     // REG2_3D_NOKEY leaves the key alone: a scripted run that presses other keys would otherwise switch the view too.
     const bool* pKeys = SDL_GetKeyboardState(nullptr);
     // REG2_3D_VKEYAT=<frame>[,<frame>...]: a scripted press of V on those frames, so a headless run exercises the
@@ -8178,7 +8194,28 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
     // The directional map runs at night too, but under the moon it is rendered with a much wider PCF kernel
     // (uShadowSoft through SetNight) and the soft uShadeLo: a weak light gives a diffuse shadow instead of the hard
     // sunset-like box that made it read wrong before. The lamps' own perspective maps still do the sharp work.
-    PortPass3D::SetSunShadowsEnabled(true);
+    // Turn 694: the sun's shadow maps and their PCF sampling are the heaviest passes of the 3D view on a phone, so
+    // the Android default profile runs without them (REG2_3D_3DSHADOWS=1 asks for them; REG2_3D_NOSHADOWS forces
+    // them off anywhere).
+    static const bool sSunShadows = [] {
+        if (getenv("REG2_3D_NOSHADOWS") != nullptr)
+        {
+            return false;
+        }
+        if (const char* pSwitch = getenv("REG2_3D_3DSHADOWS"))
+        {
+            if (*pSwitch)
+            {
+                return atoi(pSwitch) != 0;
+            }
+        }
+#if defined(__ANDROID__)
+        return false;
+#else
+        return true;
+#endif
+    }();
+    PortPass3D::SetSunShadowsEnabled(sSunShadows);
     PortPass3D::SetNight(1.0f - sSunDayWeightEased);
     PortPass3D::SetLampGroundQuery(&LampGroundZ);
 
@@ -8697,6 +8734,93 @@ bool SphereInCameraView(const PortPass3D::Camera& cam, const PortPass3D::Vec3& c
         return false;
     }
     return true;
+}
+
+// Turn 694: the phone's adaptive 3D resolution. One window a second measures the frame period; a slow window
+// shrinks the 3D target towards MinRenderScale (a very slow one drops straight to it, the area scaling with the
+// frame time), two fast windows in a row grow it back towards MaxRenderScale. The targets are recreated by Ensure
+// (the shaders stay compiled); REG2_3D_RENDERSCALE pins the scale and turns this off, REG2_3D_ADAPT=0 on a phone.
+static void UpdateAdaptiveRenderScale()
+{
+    static Uint64 sLastNs;
+    static Uint64 sWindowStart;
+    static double sSumMs;
+    static int sFrames;
+    static int sCalmWindows;
+    if (!sTppOn || !PortPass3D::AdaptiveRenderScale())
+    {
+        sLastNs = 0;
+        sWindowStart = 0;
+        sSumMs = 0.0;
+        sFrames = 0;
+        sCalmWindows = 0;
+        return;
+    }
+    const Uint64 now = SDL_GetTicksNS();
+    if (!sLastNs)
+    {
+        sLastNs = now;
+        sWindowStart = now;
+        return;
+    }
+    const double ms = static_cast<double>(now - sLastNs) * 1e-6;
+    sLastNs = now;
+    if (ms > 0.0 && ms < 2000.0)
+    {
+        sSumMs += ms;
+        sFrames++;
+    }
+    if (now - sWindowStart < 1000000000ull)
+    {
+        return;
+    }
+    sWindowStart = now;
+    if (!sFrames)
+    {
+        return;
+    }
+    const double avg = sSumMs / static_cast<double>(sFrames);
+    sSumMs = 0.0;
+    sFrames = 0;
+    const float scale = PortPass3D::RenderScale();
+    const float minScale = PortPass3D::MinRenderScale();
+    const float maxScale = PortPass3D::MaxRenderScale();
+    float next = scale;
+    if (avg > 22.0)
+    {
+        sCalmWindows = 0;
+        double ratio = sqrt(16.0 / avg);
+        if (ratio < 0.5)
+        {
+            ratio = 0.5;
+        }
+        next = static_cast<float>(scale * ratio);
+        if (next < minScale)
+        {
+            next = minScale;
+        }
+    }
+    else if (avg < 16.0)
+    {
+        if (++sCalmWindows >= 2)
+        {
+            sCalmWindows = 0;
+            next = scale * 1.12f;
+            if (next > maxScale)
+            {
+                next = maxScale;
+            }
+        }
+    }
+    else
+    {
+        sCalmWindows = 0;
+    }
+    if (next < scale - 0.01f || next > scale + 0.01f)
+    {
+        PortPass3D::SetRenderScale(next);
+        fprintf(stderr, "[render3d] render scale %.2f -> %.2f (frame %.1f ms)\n", scale, next, avg);
+    }
 }
 
 void PresentTpp()
@@ -10180,7 +10304,8 @@ void PresentTpp()
     // The frame's nearby lamps (street lamps at night, car headlights) each get a perspective depth tile, drawn from
     // the same blocks and bodies: up to kLampShadowSlots lights, so a lamp's pool keeps its shadows before the lamp
     // becomes the nearest one. Without a light near the view this does nothing, so a daylight street pays nothing.
-    if (!getenv("REG2_3D_NOSHADOWS") && !getenv("REG2_3D_NOLAMPSHADOW") && PortPass3D::BeginLampShadows(focus) > 0)
+    if (!getenv("REG2_3D_NOSHADOWS") && !getenv("REG2_3D_NOLAMPSHADOW") && PortPass3D::SunShadowsEnabled() &&
+        PortPass3D::BeginLampShadows(focus) > 0)
     {
         const ProfScope prof(sProfTiming ? kProfLampShadow : -1);
         const PortPass3D::Camera& lampShadowCam = PortPass3D::GetCamera();
@@ -10456,6 +10581,7 @@ void PresentTpp()
         sProfFramePresentMs = static_cast<double>(SDL_GetTicksNS() - profEntry) * 1e-6;
         sProfPresentMs += sProfFramePresentMs;
     }
+    UpdateAdaptiveRenderScale();
     ProfReport();
     // The telemetry line is written after the frame's numbers are final; the hole list once per bake.
     PortDebug3D::WriteTelemetry();
@@ -10668,7 +10794,8 @@ void TopDownLighting()
     // frame because a car's headlights move and the street lamps can flicker. The sun map above is cached; this
     // one is only paid for when the frame actually has a light with a pool near the character (a daylight street
     // has none, and the classic lighting mode returned long before here).
-    if (!getenv("REG2_3D_NOSHADOWS") && !getenv("REG2_3D_NOLAMPSHADOW") && PortPass3D::BeginLampShadows(focus) > 0)
+    if (!getenv("REG2_3D_NOSHADOWS") && !getenv("REG2_3D_NOLAMPSHADOW") && PortPass3D::SunShadowsEnabled() &&
+        PortPass3D::BeginLampShadows(focus) > 0)
     {
         // This block redraws the tiles from the top-down casters (sprites, tree models), so the 3D view's per-slot
         // cache no longer describes them.

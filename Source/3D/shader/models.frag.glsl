@@ -259,10 +259,12 @@ layout(location = 1) out vec4 oSceneDepth;
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
+#if !defined(REG2_LOW)
   {
     vec3 gn = cross(dFdx(vWorld), dFdy(vWorld));
     gFacetNormal = dot(gn, gn) > 1e-24 ? normalize(gn) : normalize(vNrm);
   }
+#endif
   if (uShadowPass > 0.5)
   {
 // A body fades in at the edge of the game's drawing range (uFade); its shadow has to fade over the same band. A
@@ -314,6 +316,7 @@ void main()
 // sprite smeared up the side). So above the band the colour is the average of the strip's last row of texels
 // across a few rows of the sprite — a smooth panel the light can shade, with the band's own pixels still at the
 // sill where the sprite really drew them, and the top of the falloff at the roof line.
+#if !defined(REG2_LOW)
     if (rimUv.w > 0.0)
     {
       float panel = smoothstep(0.10, 0.78, rimUv.w);
@@ -349,12 +352,14 @@ void main()
       if (rimUv.z > 1.5) { acc /= 7.0; }
       texel.rgb = mix(texel.rgb, acc, panel);
     }
+#endif
     // A sprite sheet is transparent around the art: cutting it keeps the sprite's own silhouette. A plan face
     // lands on such a corner now and then, and there the paint colour is the honest answer, not a hole.
     if (texel.a < 0.4 && uPlanTex < 0.5) { discard; }
 // The body paint wears the sprite's averaged paint colour as a lacquer: the class map says which pixels are
 // paint, so the windows, stripes, decals and lamps keep the sprite's own pixels (a car stays recognisable) while
 // the flat panels stop being a magnified picture — one colour, with only the sprite's broad shading kept.
+#if !defined(REG2_LOW)
     if (planPaint && rimUv.z < 0.5 && abs(normalize(vLocalNrm).y) >= 0.55)
     {
       vec4 clsLacquer = texture(uClassTex, spriteUv);
@@ -374,12 +379,14 @@ void main()
         texel.rgb = mix(texel.rgb, lacquer, 0.90 * paintMask);
       }
     }
+#endif
 // No unsharp mask and no saturation boost here: the sprite is upscaled four times with Lanczos-3 at load
 // (see SpriteTexture) and linearly filtered, so its curves arrive sharp and the mask would only add halos.
   }
   vec3 albedo = texel.a >= 0.4 ? texel.rgb : uColour;
 // Faint patterns on the car parts that have no sprite uv: tyre tread and sidewall, ribbed lamp lenses, matte
 // plastic grain on the trim. Kept low so the sampled palette colour still rules the look.
+#if !defined(REG2_LOW)
   if (uMatKind > 0.5)
   {
     if (uMatKind < 1.5)
@@ -425,11 +432,13 @@ void main()
       }
     }
   }
+#endif
 // The cars' own tiling detail tiles (tools/atlas/detail_textures.py -> car_paint, car_tyre, car_trim.rgba, unit 11):
 // the tile stores a grey delta around 0.5 and uCloth is the swing the runtime set for the material, so a texel of
 // 0.5 leaves the colour alone and mipmapping to the tile's mean fades it out at a distance. Paint and trim carry no
 // uv to spare (theirs is the sprite atlas), so their tile uv is a planar projection of the model position on the
 // plane the face looks at; the tyre's uv is the tread the wheel carries (build_car.py).
+#if !defined(REG2_LOW)
   if (uMatKind > 0.5 && uCloth > 0.001)
   {
     vec3 an = abs(normalize(vLocalNrm));
@@ -450,6 +459,7 @@ void main()
     }
     albedo *= 1.0 + (texture(uDetail, duv).r - 0.5) * swing;
   }
+#endif
 // Glass: the sprite's own window pixels, pulled a little towards the glass's dark tint, with the sky's colour
 // on top by a Schlick fresnel at a grazing angle. The tint and the reflection are kept small on purpose: a
 // windscreen is one flat face, so it sits inside the fresnel's bright end all at once and the whole window
@@ -460,12 +470,14 @@ void main()
 // pixel over a glass face is not allowed to turn it back into paint: on the bodies whose plan rows under the
 // screen hold the radiator grille, that rule painted the grille straight onto the windscreen.
   bool glassFace = uGlass > 0.5;
+#if !defined(REG2_LOW)
   if (planPaint && abs(normalize(vLocalNrm).y) >= 0.55)
   {
     vec4 cls = texture(uClassTex, spriteUv);
     float texLum = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
     if (uGlass < 0.5 && cls.r > 0.5 && texLum < 0.32) { glassFace = true; }
   }
+#endif
   if (glassFace)
   {
 // A screen is the glass material's own smoked tint on every face of it (the sprite's plan never goes on glass):
@@ -484,6 +496,7 @@ void main()
 // it in tiles (build_ped.py: UV_DENSITY 16 per metre), and uCloth is only how strongly the texel modulates the
 // palette colour (1 cloth, 0.6 shoes, 0 no tile). Nothing is calculated from the vertex position here any more: the
 // pattern is the texture, so it is the same one the renderer draws on every body (turn 426).
+#if !defined(REG2_LOW)
   if (uCloth > 0.001)
   {
     albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth);
@@ -502,6 +515,7 @@ void main()
     float lip = mix(0.80, 1.0, 1.0 - smoothstep(0.33, 0.50, vLocal.y));
     albedo *= grime * foot * lip;
   }
+#endif
 // A lens the game's own damage has already smashed: the lamp goes dark and loses its shine, where the car's
 // `mDamagedAreas` says so. Only the glass or lamp materials (the translucent ones) are touched.
   if (uLampBroken > 0.5) { albedo *= 0.16; }
@@ -509,6 +523,9 @@ void main()
 // (vPaintLocal, before the door rotation, so a scratch stays on the door while it swings), converted to the level's
 // axes and scale; the per-instance seed keeps two cars of the same model from wearing the same scratches. World
 // space made the pattern slide over the body every frame the car moved or turned.
+#if defined(REG2_LOW)
+  if (uDamage > 0.01) { albedo *= mix(1.0, 0.62, clamp(uDamage, 0.0, 1.0)); }
+#else
   if (uDamage > 0.01)
   {
     vec3 pLocal = vec3(vPaintLocal.x, -vPaintLocal.z, vPaintLocal.y) * uScale;
@@ -545,6 +562,7 @@ void main()
       albedo = mix(albedo, vec3(0.84, 0.87, 0.90), crack * 0.85);
     }
   }
+#endif
 // The specular strength comes from the art: the bright pixels of the sprite (chrome, a lamp lens, a highlight the
 // artist painted) throw the sun back, the dark ones (rubber, the shade under the car) do not. A specular map
 // built from the sprite's own luminance — SceneSpecularMap in the shared shader core. A material with no sheet uv
@@ -557,6 +575,7 @@ void main()
 // below and the sun as a sharp glint — tinted by the paint's own colour (a metal's reflection carries the
 // colour of the metal) and strongest at a grazing view, which is the Fresnel a metal shows. It is added to the
 // level's own light rather than replacing it, so the car keeps matching the sprite the street is drawn with.
+#if !defined(REG2_LOW)
   if (uMetal > 0.001 && uMetal < 3.5)
   {
     vec3 mn = normalize(vNrm);
@@ -585,11 +604,13 @@ void main()
     float reflectAt = metalBody ? (0.30 + 0.70 * mfres) : (0.07 + 0.93 * mfres);
     lit += env * tinted * uMetal * reflectAt * (0.55 + 0.45 * mndv);
   }
+#endif
 // Glass reflects what it faces: the sky above and the street below, by the mirrored view direction, so the sheen
 // slides over the pane as the camera moves — that is what reads as glossy glass. The old term mixed a fixed sky
 // tint by the normal's own up-ness, capped at 12 %, which looked like matte grey paint (turn 418). A dielectric's
 // Fresnel starts at 0.04 and climbs to 1 at a grazing view, so a windscreen seen from behind stays dark while the
 // roof rail and the side glass catch the sky; the sun adds a tight glint while the modern light is on.
+#if !defined(REG2_LOW)
   if (glassFace)
   {
     vec3 gn = normalize(vNrm);
@@ -604,6 +625,7 @@ void main()
     genv += uSunColour * pow(max(dot(grefl, uSunDir), 0.0), 64.0) * uModern * 1.80;
     lit += genv * (0.16 + 0.84 * gfres);
   }
+#endif
 // The sprite art of a pedestrian is drawn lit from above and its palette is the colour of that light, so the
 // body keeps most of it at any hour: the top of the head and the shoulders (the surfaces the sprite itself
 // shows) read as the art does, while the sides still shade with the level.

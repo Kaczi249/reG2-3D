@@ -11,10 +11,12 @@ vec2 TileTextureUv(vec2 uv)
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
+#if !defined(REG2_LOW)
   {
     vec3 gn = cross(dFdx(vWorld), dFdy(vWorld));
     gFacetNormal = dot(gn, gn) > 1e-24 ? normalize(gn) : normalize(vNrm);
   }
+#endif
   if (uShadowPass > 0.5)
   {
     // A tile the game draws as a cut-out (fence, railing, scaffolding, a lamp with a hole in it) must not cast
@@ -75,6 +77,7 @@ void main()
 // the relief along the view. The tangent frame comes from the world and UV derivatives, which follows the tile's
 // rotation and flip flags for free. Only the shading normal is perturbed: AO, the sun/lamp shadow lookups
 // (gFacetNormal) and the wet mask keep the geometric one. Both fade out as a tile's texel shrinks below a pixel.
+#if !defined(REG2_LOW)
   if (uBumpStrength > 0.0 && uWater < 0.5 && uModern > 0.5)
   {
     vec2 duvx = dFdx(vUv);
@@ -135,6 +138,7 @@ void main()
     REG2_OUT_COLOUR(vec4(0.5, 0.5, 1.0, 1.0));
     return;
   }
+#endif
 // Specular mapping: the tile's own bright pixels (chrome, a lamp, painted metal, wet stone) glint, the dark ones
 // stay matte, through the shared SceneSpecularMap instead of one constant for every wall and roof.
   float specTint = SceneSpecularMap(art, 0.035);
@@ -168,6 +172,7 @@ void main()
     gSkyLit = 0.0;
   }
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade, geoN));
+#if !defined(REG2_LOW)
   if (puddle > 0.001)
   {
     vec3 vd = normalize(uEye - vWorld);
@@ -187,6 +192,7 @@ void main()
     }
     lit += refl * (puddle * fres * wetUp * 0.75) + uSkyColour * (wetUp * 0.035);
   }
+#endif
   vec3 outv = FogAndFade(lit, vWorld);
   REG2_OUT_COLOUR(vec4(clamp(outv, 0.0, 1.0), 1.0));
 }

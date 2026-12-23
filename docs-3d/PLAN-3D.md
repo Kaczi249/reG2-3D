@@ -1856,3 +1856,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      Zmierzone i odrzucone: TUB_NARROW 0.985/0.97 (0.9662/0.9608), ranga płaszczyzny kabiny (0.9689/0.9688), chamfer
      `straight_side` 0.0/0.25/0.75 (neutralne), błotnik trzy-bryłowy wg `half_width_at` (bez zmian), listwa nadkola
      przycięta do planu (0.9693, ale 5 modeli z crossings), przycięcie końców do komórki (symulacja +0.0001).
+694. Android low profile: skala 3D 0.4 z adaptacją 0.2–0.5 (`UpdateAdaptiveRenderScale`), cienie słońca/lamp
+     domyślnie wyłączone (`REG2_3D_3DSHADOWS`), 16 świateł i 2 sloty lamp, mapy cieni 1024/512/256, snap 16, niebo
+     2/2, bump/parallax off, drzewa do 90 komórek (`REG2_3D_TREEREACH`), uproszczone shadery GLES (`REG2_LOW`);
+     top-down 2D domyślnie klasyczny na Androidzie; GLES software TPP 54.3 → 31.7 ms.

@@ -24300,3 +24300,51 @@ against the art's 26, the 071's 32.2 against 30.
 | three-box front fender's outer face follows `half_width_at(z)` | no plan change: 037, 083, 016 byte-identical, 033 the same 0.9645 |
 | arch lip clipped to `half_width_at(z)` | **0.9693** (20 gains, 14 losses) but 5 crossing models: 017 70, 021 15, 069 2, 076 11, 079 11 |
 | model ends clamped to the cell (simulated in the metric only) | 0.9689 -> 0.9690 (58 better, 9 worse) — a metric-side effect, not a model fix |
+
+## Turn 694 — Android low profile: adaptive resolution, no shadow passes, lean GLES shaders, 16 lights, classic 2D top-down
+
+**Where the phone's 1 fps came from.** After turn 693 made the models load from the APK, the Android build ran the
+desktop-shaped 3D pipeline at 0.5 render scale: every frame drew the sun's far and near shadow maps (world + models
+each, near redrawn whenever a caster moved), up to 8 lamp perspective shadow maps, the full world/model/sprite
+fragment shaders (tile bump + parallax, AO volumes, sun PCF, lamp PCF, water waves, specular, model rim/damage/
+detail/cloth/metal/glass), 96 dynamic lights, a 4-step/3-octave sky march and hundreds of foliage models. In a
+software **GLES 3.2 (Mesa llvmpipe)** run on this host with the Android settings, TPP at 0.5 took **182 ms**
+(far shadow 42.9, near shadow 37.3, reflection 39.1 [reflection is already off on Android], world 27.8, models
+18.5); turning shadows off alone left 54.3 ms.
+
+**What changed.**
+- `Source/3D/pass3d.cpp`:
+  - `RenderScale()` is now `BaseRenderScale()` (desktop 1.0, **Android 0.4**; `REG2_3D_RENDERSCALE` pins it) over an
+    adaptive runtime scale, `SetRenderScale` / `MinRenderScale` (0.2 Android, `REG2_3D_RENDERSCALE_MIN`) /
+    `MaxRenderScale` (0.5 Android) / `AdaptiveRenderScale` (on by default on Android, `REG2_3D_ADAPT=0/1`).
+    `Ensure` stores `sTargetScale` and recreates only the targets when the scale changes (programs stay compiled).
+  - Android shadow maps 2048/1024/512 -> **1024/512/256**, far snap 8 -> **16**, sky 4/3 -> **2/2**, dynamic lights
+    96 -> **16** (one group), lamp slots 8 -> **2**.
+- `Source/3D/frame3d.cpp`: `UpdateAdaptiveRenderScale` measures the frame period once a second and moves the scale
+  towards the measured cost (a window above 22 ms shrinks it, a very slow one drops straight towards the minimum;
+  two windows under 16 ms grow it by 12 %); each change logs
+  `[render3d] render scale 0.40 -> 0.20 (frame 1000.0 ms)`. Sun and lamp shadows default **off on Android**
+  (`REG2_3D_3DSHADOWS=1` asks for them; `REG2_3D_NOSHADOWS` still forces them off); the lamp pass is gated by
+  `SunShadowsEnabled()`. The top-down 2D view on Android now uses the game's own 2D frame by default (`sClassic2D`
+  true on Android; `REG2_3D_TOPDOWN3D` keeps the 3D top-down frame).
+- `Source/3D/world3d.cpp`: the tile relief/parallax is off by default on Android (`REG2_3D_BUMP=1` asks for it).
+- `Source/3D/models3d_draw.cpp`: foliage models (`tree_`, `bush_`) are drawn in the colour pass only within 90
+  cells on Android (`REG2_3D_TREEREACH`).
+- `Source/3D/shader_common.cpp` + `Source/3D/shader/{core,lighting,world_frag_main,models.frag,models_sprite.frag}`:
+  `REG2_LOW` is defined on Android (and with `REG2_3D_LOW=1` on a desktop for the A/B). Under it: `SceneShadow`,
+  `SceneOcclusion`, `SceneSkyVisibility`, `SceneSpecular`, `SceneSpecularMap`, `SceneWater` (flat art) and the fog
+  banks are cut/simplified; `Shade` skips the sun term, shadow/cloud taps, lamp shadows and lamp/sun specular; the
+  world shader drops the bump/parallax block, the facet-normal derivatives and puddle reflection; the model shader
+  drops rim averaging, lacquer class lookup, procedural material patterns, detail/cloth tiles, grime, damage
+  scratches, metal and glass reflections; the sprite shader drops the facet normal.
+
+**Measured (same host, GLES 3.2 llvmpipe, TPP).** Android-like settings without `REG2_LOW` (0.5, shadows off,
+full shaders): 54.3 ms — world 17.8, models 20.9. The low profile at 0.4 with `REG2_LOW=1`, foliage reach 90:
+**31.7 ms (31 fps on a software rasteriser)** — far/near/lamp shadows 0, world **8.9**, models **8.1**, compose
+2.3. Adaptive scale verified on the software renderer: `1.00 -> 0.50 -> 0.31 -> 0.20` in three one-second windows.
+Desktop defaults unchanged (no `REG2_LOW`, shadows on, scale 1.0, bump on, 256 lights / 16 slots, foliage
+unlimited); desktop TPP still compiles and runs (82 fps at the hidden test view, no shader/link errors). Android
+APKs rebuilt (`tools/build-release.sh android`, BUILD SUCCESSFUL in 19 s): `reG2-android-debug.apk` 52 971 525 B,
+`reG2-android-release-unsigned.apk` 34 441 692 B. Not verified on a physical phone (none attached): the numbers
+above are the software GLES proxy; the phone's adaptive scale logs its chosen values to logcat under
+`[render3d] render scale`.

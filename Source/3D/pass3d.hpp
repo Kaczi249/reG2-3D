@@ -163,6 +163,15 @@ Sun EffectiveSun();
 bool Ensure(GLRenderer* pRenderer);
 bool Ready();
 
+// The 3D target's size as a fraction of the game frame (turn 694: Android starts at 0.4 and adapts between 0.2
+// and 0.5 from the measured frame time; REG2_3D_RENDERSCALE overrides it and turns the adaptation off).
+float BaseRenderScale();
+float RenderScale();
+void SetRenderScale(float scale);
+bool AdaptiveRenderScale();
+float MinRenderScale();
+float MaxRenderScale();
+
 // The sun's shadow map. `BeginShadow` binds a depth-only target and sets the light's basis around `centre` (the
 // character), the geometry passes then project into the light's space, and `EndShadow` puts the camera's target back
 // and arms the sampler. False when the target could not be created: without it the sun simply lights everything.

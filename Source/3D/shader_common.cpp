@@ -2,29 +2,60 @@
 
 #include "reg2_shaders_text.hpp"
 
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace PortShader
 {
 namespace
 {
+// Turn 694: the Android low profile's shaders (REG2_LOW in shader/*.glsl) drop the sun shadow taps, the tile
+// relief/parallax, the ambient occlusion lookups, the water wave layers, the lamp specular and the model shader's
+// procedural detail — the fragment work that keeps a phone at a frame a second. A desktop compiles the full shaders
+// unless REG2_3D_LOW=1 asks for the same cut, for an A/B measurement.
+bool LowProfile()
+{
+    static const bool sLow = [] {
+        if (const char* pSwitch = getenv("REG2_3D_LOW"))
+        {
+            if (*pSwitch)
+            {
+                return atoi(pSwitch) != 0;
+            }
+        }
+#if defined(__ANDROID__)
+        return true;
+#else
+        return false;
+#endif
+    }();
+    return sLow;
+}
+
 // The GLSL version header the context needs: the port asks for GLES 3.2 on a GLES driver and for 3.3 core elsewhere.
 // The int precision is spelled out on the GLES side as well: the fragment stage's default int precision is mediump
 // (16 bits), and the lighting indexes its arrays and bit-tests its group counters with ints. Desktop drivers default
 // to highp, phones do not, and a 16-bit index into a 256-light table is how a light loop reads the wrong light.
-const char* VersionHeader(bool es)
+std::string VersionHeader(bool es)
 {
     // sampler3D too: the 3D view's ambient occlusion (SceneOcclusion in lighting.glsl) samples the top-down view's
     // baked AO volumes, and GLSL ES has no default precision for a 3D sampler.
-    return es ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
-                "precision highp sampler3D;\n"
-              : "#version 330 core\n";
+    std::string header = es ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+                              "precision highp sampler3D;\n"
+                            : "#version 330 core\n";
+    if (LowProfile())
+    {
+        header += "#define REG2_LOW 1\n";
+    }
+    return header;
 }
 
 GLuint Compile(const GLFuncs& gl, GLenum type, const char* body, bool es, const char* tag)
 {
-    const char* pHeader = VersionHeader(es);
+    const std::string header = VersionHeader(es);
+    const char* pHeader = header.c_str();
     GLuint shader = gl.glCreateShader(type);
     const char* sources[2] = {pHeader, body};
     gl.glShaderSource(shader, 2, sources, nullptr);

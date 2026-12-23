@@ -1916,11 +1916,11 @@ per program, and the same content went to every pass before. The block index is 
 
 The count of dynamic lights is therefore a **device** number, not a constant: `PortPass3D::DynLightCount()` computes
 it in `ProbeLightBudget` from `GL_MAX_UNIFORM_BLOCK_SIZE` ((block − 16) / 65 lights, rounded down to a group of 16,
-capped at 256), the platform default (256 desktop, **96** Android) and `REG2_3D_DYNLIGHTS`. The count is baked into the
+capped at 256), the platform default (256 desktop, **16** Android since turn 694) and `REG2_3D_DYNLIGHTS`. The count is baked into the
 shader source (`REG2_DYN_LIGHT_COUNT` marker, `PortPass3D::LightingGlsl()`), so CPU and GLSL cannot disagree, and
-`SetDynamicLights` only keeps that many lights. `LampSlotCount()` does the same for the lamp slots (16 desktop, 8
-Android, `REG2_3D_LAMPSLOTS`): every active slot is a depth pass over the world and the models, so a phone fills half
-the table. `[render3d] light budget: N dynamic lights (block B bytes, V fragment uniform vectors), M lamp slots` is
+`SetDynamicLights` only keeps that many lights. `LampSlotCount()` does the same for the lamp slots (16 desktop, 2
+Android since turn 694, `REG2_3D_LAMPSLOTS`): every active slot is a depth pass over the world and the models, so a
+phone fills two. `[render3d] light budget: N dynamic lights (block B bytes, V fragment uniform vectors), M lamp slots` is
 printed once at startup — the first line to read from a phone's `adb logcat` when the 3D view misbehaves.
 
 Also fixed there: the GLES header now declares `precision highp int`. The fragment stage's default int precision is
@@ -4411,14 +4411,17 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NOLAMPVIEWCULL=1` | A/B: without skipping lamp slots outside the camera view |
 | `REG2_3D_NOLAMPSHADOWCACHE=1` | A/B: without the lamp shadow tile cache (every active slot drawn every frame) |
 | `REG2_3D_LAMPVIEWDBG=1` | `[lampview] slots drawn N skipped M` log every 60 frames: how many lamp slots were drawn in the frame |
-| `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.5**): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size |
-| `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **2048**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it). Turn 343: the size follows the shadow box `SetShadowExtent` asked for — the top-down view's 32-cell box gets 1024 (same texel density as 8192 across the 3D view's 280 cells) |
-| `REG2_3D_NEARSHADOWSIZE=<256..8192>` | the near cascade's map (default **8192**, Android **1024**) |
-| `REG2_3D_LAMPSHADOWSIZE=<128..2048>` | one cell of the 4x4 lamp shadow atlas (default **1024**, Android **512**) |
-| `REG2_3D_SHADOWSNAP=<cells>` | how far the character moves before the far shadow box is redrawn (default **4**, Android **8**) |
+| `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.4** since turn 694): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size. Since turn 694 Android adapts the scale at run time between 0.2 (`REG2_3D_RENDERSCALE_MIN`) and 0.5 from the frame period, dropping straight to the minimum on a very slow device; setting `REG2_3D_RENDERSCALE` pins the scale and turns the adaptation off (`REG2_3D_ADAPT=0/1` forces it off/on) |
+| `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **1024**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it). Turn 343: the size follows the shadow box `SetShadowExtent` asked for — the top-down view's 32-cell box gets 1024 (same texel density as 8192 across the 3D view's 280 cells) |
+| `REG2_3D_NEARSHADOWSIZE=<256..8192>` | the near cascade's map (default **8192**, Android **512**) |
+| `REG2_3D_LAMPSHADOWSIZE=<128..2048>` | one cell of the 4x4 lamp shadow atlas (default **1024**, Android **256**) |
+| `REG2_3D_SHADOWSNAP=<cells>` | how far the character moves before the far shadow box is redrawn (default **4**, Android **16**) |
+| `REG2_3D_3DSHADOWS=<0\|1>` | turn 694: the sun and lamp shadow passes and their shader taps; default **1** on a desktop, **0** on Android (the low profile runs without shadows). `REG2_3D_NOSHADOWS=1` still forces them off, `REG2_3D_NOLAMPSHADOW=1` only the lamps |
 | `REG2_3D_PCF=<1..3>` | the sun shadow's kernel radius: 2 = 5x5 taps (default desktop), 1 = 3x3 (Android); both views use the same kernel (`PortScene::WithCore`) |
 | `REG2_3D_CLOUDSHADOW=<0\|1>` | whether the clouds throw their shadow on the ground (default 1, Android 0 — it is three octaves of noise for every sunlit pixel) |
-| `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **10 / 5**, Android **4 / 3**) — the most expensive shader in the 3D view |
+| `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **10 / 5**, Android **2 / 2** since turn 694) — the most expensive shader in the 3D view |
+| `REG2_3D_LOW=<0\|1>` | turn 694: the Android low-profile 3D shaders (`REG2_LOW` in `Source/3D/shader/*.glsl`): no sun-shadow taps, tile bump/parallax, AO lookups, water wave layers, lamp/glass/metal specular or the model shader's procedural detail and rim averaging; default **1** on Android, 0 on a desktop (`1` there for an A/B). Set `REG2_3D_LOW=0` on Android to compile the full shaders |
+| `REG2_3D_TREEREACH=<cells>` | turn 694: foliage models (`tree_`, `bush_`) are drawn only within this many cells in the colour pass; default **90** on Android (turn 694), 0 (no limit) on a desktop. `0` disables the cut on Android |
 | `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays, lens flare): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
 | `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
@@ -4431,8 +4434,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTPART=1` | turn 619: a row of one quad of every shared effect texture in front of the camera, in whichever view is on — the view-pair check of `PortParticles`; `REG2_3D_PARTDBG=1` prints the classic 2D side's quad counts every 30 layer calls and the 3D side's quads of the previous frame once a second |
 | `REG2_3D_VIEWBOX=<cells>` | turn 615: how many cells ahead the game's own 2D view box (`Camera::mViewBounds`) is stretched over the picture in the behind-the-back view, so traffic and pedestrians spawn and despawn at the edge of the 3D view instead of ~7 cells from the camera (each of those despawns left a fading 3D ghost copy — on a ramp a car doubling and rising). Default **18**, `0` = the game's own box (A/B) and its own number of people and cars; the 2D and top-down views and demos are unchanged. Read every frame. `REG2_3D_VIEWDBG=1` prints the box and the model count every 240 frames |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
-| `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
-| `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
+| `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **16** since turn 694; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
+| `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **2** since turn 694). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
 | `REG2_3D_VULKAN` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): measurement override of the **RENDERER** option (Turn 353: the GRAPHICS menu option, registry `port_3d_renderer`; OPENGL by default since turn 366 — at startup a desktop still retains the CPU copy of the world's batches and tile pixels (26 MB) the Vulkan world pass draws from for a live switch). `REG2_3D_VULKAN=0` turns the whole Vulkan path off (GL 3D passes, CPU copies freed after the bake); `REG2_3D_VULKAN=1` forces it on |
 | `REG2_3D_VULKANFRAME` | measurement override of the **RENDERER** option: the Vulkan backend draws every 3D frame (the frame path is slower than the GL one on Windows — 47–50 fps of the frame path vs 99–120 fps on the GL path on the RX 9070 XT; the top-down 2D view is upstream GL either way). Since turn 306 it is the only renderer of the 3D picture — `PortPass3D::VulkanOnly()` skips the GL world/models/sky/post/Compose rasterisation while the GL draw loop still feeds the model/sprite/caster capture (measured 8.6 → 3.8 ms of GL work a frame, picture identical to 0.004/255). Takes effect from the frame after the first valid Vulkan shot, so a Vulkan failure falls back to GL for a frame; a machine with no Vulkan device keeps the GL path (`PortVk3D::Init`). `REG2_3D_VULKANFRAME=0` keeps the retention on but renders on GL |
 | `REG2_3D_VULKANBOTH=1` | debug: with `REG2_3D_VULKANFRAME=1` keeps the pre-turn-306 behaviour (the GL 3D passes rasterise under the Vulkan picture) — the A/B for "one renderer at a time" |
@@ -5068,6 +5071,15 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   button (in game, all three game layouts) toggles the top-down 2D view and the behind-the-back 3D view with the same
   dive and veil as `V`: it calls `PortFrame3D::RequestViewToggle()` (`Source/3D/frame3d.cpp`), which `PollToggle()`
   reads as a V press.
+- **Android low profile (turn 694).** The phone's 3D view on the low profile: adaptive render scale (0.4 start, 0.2..0.5
+  from the frame period, `UpdateAdaptiveRenderScale` in `frame3d.cpp`; `Ensure` recreates the target without
+  recompiling shaders), sun/lamp shadows off by default (`REG2_3D_3DSHADOWS=1` asks for them), 16 dynamic lights and 2
+  lamp shadow slots, 1024/512/256 shadow maps with a 16-cell far snap, 2/2 sky march, tile bump/parallax off, foliage
+  models beyond 90 cells skipped (`REG2_3D_TREEREACH`), and the simplified GLES shaders (`REG2_LOW` from
+  `shader_common.cpp`: no shadow taps, AO 3D lookups, water wave layers, lamp/glass/metal specular or model procedural
+  detail). The top-down 2D view uses the game's own 2D frame by default on Android (`sClassic2D` in `frame3d.cpp`;
+  `REG2_3D_TOPDOWN3D` keeps the 3D top-down frame). Each switch has its `REG2_3D_*` override; `REG2_3D_LOW=0`,
+  `REG2_3D_3DSHADOWS=1`, `REG2_3D_DYNLIGHTS=96` and `REG2_3D_TREEREACH=0` restore the full picture on a fast phone.
 - **References** (`/mnt/Storage/Downloads/models/*.blend`): the Mustang (flat hard-surface + separate parts/materials) and
   the character (smooth, separate eyes) confirm the current split in `build_car.py`/`build_ped.py`.
 

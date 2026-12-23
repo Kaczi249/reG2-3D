@@ -77,10 +77,12 @@ float SoftFxViewDepth(float d)
 }
 void main()
 {
+#if !defined(REG2_LOW)
   {
     vec3 gn = cross(dFdx(vWorld), dFdy(vWorld));
     gFacetNormal = dot(gn, gn) > 1e-24 ? normalize(gn) : vec3(0.0, 0.0, 1.0);
   }
+#endif
   if (uShadowPass > 0.5)
   {
     // The same cut-out the visible pass uses: a sprite shadow is the sprite's own silhouette, not the rectangle

@@ -85,7 +85,7 @@ int ShadowSize()
     static const int sSize = [] {
         int size = 8192;
 #if defined(__ANDROID__)
-        size = 2048;
+        size = 1024;
 #endif
         const char* pSwitch = getenv("REG2_3D_SHADOWSIZE");
         if (pSwitch && *pSwitch)
@@ -119,16 +119,19 @@ int ShadowSize()
     return size < sSize ? size : sSize;
 }
 
+} // namespace
+
 // The 3D target's size as a fraction of the game frame (turn 277). The world and model fragments are the pass's own
-// fill cost (sun shadow taps, the light loop, the lamps' shadow taps) and a phone's GPU is 10x weaker than a
-// desktop's: 0.5 turns 1440x1080 into 720x540 — a quarter of the fragments. REG2_3D_RENDERSCALE overrides it
-// (0.25..1); 1 keeps the desktop rendering pixel for pixel.
-float RenderScale()
+// fill cost (sun shadow taps, the light loop, the lamps' shadow taps) and a phone's GPU is weaker than a desktop's:
+// a phone starts at 0.4 of the game frame and adapts between 0.2 and 0.5 from the measured frame time (turn 694).
+// REG2_3D_RENDERSCALE overrides the scale (0.25..1) and turns the adaptation off; 1 keeps the desktop rendering
+// pixel for pixel.
+float BaseRenderScale()
 {
     static const float sScale = [] {
         float scale = 1.0f;
 #if defined(__ANDROID__)
-        scale = 0.5f;
+        scale = 0.4f;
 #endif
         const char* pSwitch = getenv("REG2_3D_RENDERSCALE");
         if (pSwitch && *pSwitch)
@@ -139,6 +142,75 @@ float RenderScale()
     }();
     return sScale;
 }
+
+float sAdaptiveScale = -1.0f;
+
+float RenderScale()
+{
+    return sAdaptiveScale > 0.0f ? sAdaptiveScale : BaseRenderScale();
+}
+
+void SetRenderScale(float scale)
+{
+    const float clamped = scale < 0.15f ? 0.15f : (scale > 1.0f ? 1.0f : scale);
+    sAdaptiveScale = clamped;
+}
+
+bool AdaptiveRenderScale()
+{
+    static const bool sOn = [] {
+        if (const char* pSwitch = getenv("REG2_3D_RENDERSCALE"))
+        {
+            if (*pSwitch)
+            {
+                return false;
+            }
+        }
+        const char* pAdapt = getenv("REG2_3D_ADAPT");
+        if (pAdapt && *pAdapt)
+        {
+            return atoi(pAdapt) != 0;
+        }
+#if defined(__ANDROID__)
+        return true;
+#else
+        return false;
+#endif
+    }();
+    return sOn;
+}
+
+float MinRenderScale()
+{
+    static const float sMin = [] {
+        float value = 0.2f;
+        if (const char* pSwitch = getenv("REG2_3D_RENDERSCALE_MIN"))
+        {
+            if (*pSwitch)
+            {
+                value = static_cast<float>(atof(pSwitch));
+            }
+        }
+        return value < 0.15f ? 0.15f : (value > 1.0f ? 1.0f : value);
+    }();
+    return sMin;
+}
+
+float MaxRenderScale()
+{
+    static const float sMax = [] {
+        float value = 0.5f;
+#if !defined(__ANDROID__)
+        value = 1.0f;
+#endif
+        return value;
+    }();
+    const float base = BaseRenderScale();
+    return base > sMax ? base : sMax;
+}
+
+namespace
+{
 
 // Whether the post pass (depth of field, motion blur, god rays, lens flare) runs: on by default on a desktop, off on
 // a phone (turn 277), where it is a second full-frame pass with tens of texture taps per pixel. REG2_3D_POST=1
@@ -180,14 +252,14 @@ bool sTopDownFrame;
 
 // The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
 // cloud is dense, two more densities for its own shading — up to ~120 noise evaluations (480 hashes) per sky pixel,
-// the most expensive thing the 3D view draws. A phone marches 4 steps of a 3-octave field instead
+// the most expensive thing the 3D view draws. A phone marches 2 steps of a 2-octave field instead
 // (REG2_3D_SKYSTEPS, REG2_3D_SKYOCT).
 int SkySteps()
 {
     static const int sSteps = [] {
         int steps = 10;
 #if defined(__ANDROID__)
-        steps = 4;
+        steps = 2;
 #endif
         const char* pSwitch = getenv("REG2_3D_SKYSTEPS");
         if (pSwitch && *pSwitch)
@@ -204,7 +276,7 @@ int SkyOctaves()
     static const int sOctaves = [] {
         int octaves = 5;
 #if defined(__ANDROID__)
-        octaves = 3;
+        octaves = 2;
 #endif
         const char* pSwitch = getenv("REG2_3D_SKYOCT");
         if (pSwitch && *pSwitch)
@@ -224,7 +296,7 @@ int ShadowSnapCells()
     static const int sSnap = [] {
         int snap = 4;
 #if defined(__ANDROID__)
-        snap = 8;
+        snap = 16;
 #endif
         const char* pSwitch = getenv("REG2_3D_SHADOWSNAP");
         if (pSwitch && *pSwitch)
@@ -248,7 +320,7 @@ int NearShadowSize()
     static const int sSize = [] {
         int size = 8192;
 #if defined(__ANDROID__)
-        size = 1024;
+        size = 512;
 #endif
         const char* pSwitch = getenv("REG2_3D_NEARSHADOWSIZE");
         if (pSwitch && *pSwitch)
@@ -313,7 +385,7 @@ int LampShadowSize()
     static const int sSize = [] {
         int size = 1024;
 #if defined(__ANDROID__)
-        size = 512;
+        size = 256;
 #endif
         const char* pSwitch = getenv("REG2_3D_LAMPSHADOWSIZE");
         if (pSwitch && *pSwitch)
@@ -651,9 +723,9 @@ void ProbeLightBudget(const GLFuncs& gl)
         byBlock = kMaxDynLights;
     }
 #if defined(__ANDROID__)
-    // A phone's frame is fill-rate bound: the per-pixel loop over the lights is the night's own cost there, and the
-    // strongest 96 lights around the character are the ones a street actually shows.
-    int wanted = 96;
+    // A phone's frame is fill-rate bound: the per-pixel loop over the lights is the night's own cost there. The
+    // low profile keeps one group of 16 (the strongest around the character); REG2_3D_DYNLIGHTS raises it.
+    int wanted = 16;
 #else
     int wanted = kMaxDynLights;
 #endif
@@ -665,8 +737,8 @@ void ProbeLightBudget(const GLFuncs& gl)
     }
     sDynLightCount = wanted < byBlock ? wanted : byBlock;
 #if defined(__ANDROID__)
-    // Every active lamp slot is a depth pass over the world and the models, so a phone fills half of the table.
-    int slotsWanted = kLampShadowSlots / 2;
+    // Every active lamp slot is a depth pass over the world and the models; the low profile fills two.
+    int slotsWanted = 2;
 #else
     int slotsWanted = kLampShadowSlots;
 #endif
@@ -1516,13 +1588,17 @@ std::string SkySource()
     return out;
 }
 
+float sTargetScale = -1.0f;
+
 bool Ensure(GLRenderer* pRenderer)
 {
     if (sFailed || !pRenderer)
     {
         return false;
     }
-    if (sReady && sFrameWidth == pRenderer->TargetWidth() && sFrameHeight == pRenderer->TargetHeight())
+    const float wantedScale = RenderScale();
+    if (sReady && sFrameWidth == pRenderer->TargetWidth() && sFrameHeight == pRenderer->TargetHeight() &&
+        fabsf(sTargetScale - wantedScale) < 0.001f)
     {
         return true;
     }
@@ -1538,7 +1614,8 @@ bool Ensure(GLRenderer* pRenderer)
     // The 3D target is the frame's size times RenderScale: the pass is fill-rate bound (the world and model
     // fragments, the post pass), so a phone renders it smaller and Compose stretches it into the frame the game
     // draws its HUD over. The 2D view is untouched — it draws into the game's own target at full size.
-    const float scale = RenderScale();
+    const float scale = wantedScale;
+    sTargetScale = scale;
     sWidth = static_cast<int>(static_cast<float>(sFrameWidth) * scale + 0.5f);
     sHeight = static_cast<int>(static_cast<float>(sFrameHeight) * scale + 0.5f);
     if (sWidth < 64)
