@@ -24,6 +24,20 @@
 
 namespace PortModels3DDraw
 {
+// What a pedestrian's material is, read from its name once when the model is built (PedPartOf).
+struct PedPart
+{
+    int mSlot = -1;  // PedSlot
+    int mHair = -1;  // the hair style, the beard and the face shape the mesh belongs to: -1 for one every body has
+    int mBeard = -1;
+    int mFace = -1;
+    // The garment layer (PedOutfitBits): drawn when the outfit has one of mNeeds and none of mHides.
+    unsigned int mNeeds = 0;
+    unsigned int mHides = 0;
+    bool mCigarette = false;
+};
+static PedPart PedPartOf(const char* pName);
+
 namespace
 {
 using PortModels3DDraw::Instance;
@@ -47,6 +61,7 @@ struct GpuMesh
     // assembly so the barrel swings about the dome instead of its own middle.
     int mTurret;
     float mTurretPivot[2];
+    PedPart mPed;
 };
 
 struct GpuModel
@@ -532,6 +547,11 @@ void BuildModel(const GLFuncs& gl, int model)
         range.mTurret = 0;
         range.mTurretPivot[0] = 0.0f;
         range.mTurretPivot[1] = 0.0f;
+        if (pModel->mKind == 1 && mesh.mMaterial >= 0 &&
+            static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size())
+        {
+            range.mPed = PedPartOf(pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName);
+        }
         if (pModel->mKind == 0 && mesh.mMaterial >= 0 &&
             static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size())
         {
@@ -866,67 +886,6 @@ int PedSlot(const char* pName)
     return -1;
 }
 
-// Whether the pedestrian's body wears the garment layer a material names: the model carries every layer
-// (tools/blender/build_ped.py) and the outfit of the look (Instance::mOutfit, port/src/ped_looks.hpp) picks the ones
-// this body wears. Without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
-bool PedWears(const Instance& instance, const char* pName)
-{
-    if (!pName)
-    {
-        return true;
-    }
-    const unsigned int outfit = instance.mOutfit;
-    // A helmet hides the hair: the hair styles are shells over the whole skull, so drawn under a helmet the afro or
-    // the cap would come out through its dome. The brows stay (ped_hair, no style suffix).
-    if ((outfit & kPedHelmet) != 0u && strncmp(pName, "ped_hair_", 9) == 0)
-    {
-        return false;
-    }
-    if (strstr(pName, "ped_helmet") != nullptr)
-    {
-        return (outfit & kPedHelmet) != 0u;
-    }
-    // The cigarette in the hand (the paper and its ember): only a body that is smoking carries it — the model has
-    // it weighted to Hand.R, and the smoking arm pose brings its tip to the lips.
-    if (strstr(pName, "ped_cig") != nullptr || strstr(pName, "ped_ember") != nullptr)
-    {
-        return instance.mSmoke > 0.01f;
-    }
-    if (strstr(pName, "ped_sleeve_long") != nullptr)
-    {
-        return (outfit & (kPedShortSleeves | kPedBareArms)) == 0u;
-    }
-    if (strstr(pName, "ped_sleeve_short") != nullptr)
-    {
-        return (outfit & kPedShortSleeves) != 0u;
-    }
-    if (strstr(pName, "ped_vest") != nullptr)
-    {
-        return (outfit & kPedVest) != 0u;
-    }
-    if (strstr(pName, "ped_gloves") != nullptr)
-    {
-        return (outfit & kPedGloves) != 0u;
-    }
-    if (strstr(pName, "ped_pouch") != nullptr || strstr(pName, "ped_holster") != nullptr)
-    {
-        return (outfit & kPedDutyBelt) != 0u;
-    }
-    if (strstr(pName, "ped_pants_pocket") != nullptr)
-    {
-        return (outfit & kPedCargoPants) != 0u;
-    }
-    if (strstr(pName, "ped_shoes_boot") != nullptr)
-    {
-        return (outfit & kPedBoots) != 0u;
-    }
-    if (strstr(pName, "ped_shoes_low") != nullptr)
-    {
-        return (outfit & kPedBoots) == 0u;
-    }
-    return true;
-}
-
 // Which of an authored object's sampled colours a material takes: the phone booth's frame is the phone's gang colour
 // (0), its handset the ringing colour (3); a traffic light's lit lens is the lamp colour (2). -1 for the fixed
 // materials (glass, phone body, keypad, sign, the traffic housing and its three unlit lenses).
@@ -951,21 +910,85 @@ int ObjSlot(const char* pName)
     return -1;
 }
 
-// Which of the ped model's three face shapes a material belongs to: the skull and the lips of each shape are
-// ped_skin_f0..2 / ped_lip_f0..2, and everything else on the head (the eyes, the brows, the ears) and the body is
-// shared. -1 for a material that is not part of a shape.
-int FaceShape(const char* pName)
+// The pedestrian model carries every hair style, beard, face shape and garment layer (tools/blender/build_ped.py); this
+// says which bodies draw a material (PedWears).
+static PedPart PedPartOf(const char* pName)
 {
-    if (!pName)
+    PedPart part;
+    part.mSlot = PedSlot(pName);
+    const auto has = [pName](const char* pText) { return strstr(pName, pText) != nullptr; };
+    // A trailing number: ped_hair_0..8, ped_beard_0..3, and ped_skin_f0..2 / ped_lip_f0..2 for the three face shapes.
+    // Everything else on the head (the eyes, the brows, the ears) and the body is shared.
+    if (strncmp(pName, "ped_hair_", 9) == 0)
     {
-        return -1;
+        part.mHair = pName[9] >= '0' && pName[9] <= '8' ? pName[9] - '0' : -1;
+        // A helmet hides the hair: the styles are shells over the whole skull, so drawn under a helmet the afro or
+        // the cap would come out through its dome. The brows stay (ped_hair, no style suffix).
+        part.mHides = kPedHelmet;
+    }
+    if (strncmp(pName, "ped_beard_", 10) == 0)
+    {
+        part.mBeard = pName[10] >= '0' && pName[10] <= '3' ? pName[10] - '0' : -1;
     }
     const size_t n = strlen(pName);
     if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '2')
     {
-        return pName[n - 1] - '0';
+        part.mFace = pName[n - 1] - '0';
     }
-    return -1;
+    // The layers: without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
+    if (has("ped_helmet"))
+    {
+        part.mNeeds = kPedHelmet;
+    }
+    else if (has("ped_cig") || has("ped_ember"))
+    {
+        // The cigarette in the hand (the paper and its ember): the model has it weighted to Hand.R, and the smoking
+        // arm pose brings its tip to the lips.
+        part.mCigarette = true;
+    }
+    else if (has("ped_sleeve_long"))
+    {
+        part.mHides = kPedShortSleeves | kPedBareArms;
+    }
+    else if (has("ped_sleeve_short"))
+    {
+        part.mNeeds = kPedShortSleeves;
+    }
+    else if (has("ped_vest"))
+    {
+        part.mNeeds = kPedVest;
+    }
+    else if (has("ped_gloves"))
+    {
+        part.mNeeds = kPedGloves;
+    }
+    else if (has("ped_pouch") || has("ped_holster"))
+    {
+        part.mNeeds = kPedDutyBelt;
+    }
+    else if (has("ped_pants_pocket"))
+    {
+        part.mNeeds = kPedCargoPants;
+    }
+    else if (has("ped_shoes_boot"))
+    {
+        part.mNeeds = kPedBoots;
+    }
+    else if (has("ped_shoes_low"))
+    {
+        part.mHides = kPedBoots;
+    }
+    return part;
+}
+
+// Whether this body shows the part: its own hair, beard and face, and the layers of its outfit (Instance::mOutfit,
+// port/src/ped_looks.hpp); the cigarette only while it smokes.
+static bool PedWears(const Instance& instance, const PedPart& part)
+{
+    return (part.mHair < 0 || part.mHair == instance.mHair) && (part.mBeard < 0 || part.mBeard == instance.mBeard) &&
+           (part.mFace < 0 || part.mFace == instance.mFace) && (instance.mOutfit & part.mHides) == 0u &&
+           (part.mNeeds == 0u || (instance.mOutfit & part.mNeeds) != 0u) &&
+           (!part.mCigarette || instance.mSmoke > 0.01f);
 }
 
 void SetClock(float seconds)
@@ -8647,37 +8670,10 @@ void Draw(const GLFuncs& gl)
         for (size_t m = 0; m < gpu.mMeshes.size(); m++)
         {
             const GpuMesh& range = gpu.mMeshes[m];
-            // The ped model carries all the hair styles; a body only wears the one its instance was given.
-            if (pModel && pModel->mKind == 1 && range.mMaterial >= 0 &&
-                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size())
+            // The ped model carries every hair style, beard, face and garment; a body only wears its own.
+            if (!PedWears(instance, range.mPed))
             {
-                const char* pName = pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName;
-                if (pName && strncmp(pName, "ped_hair_", 9) == 0)
-                {
-                    const int variant = pName[9] - '0';
-                    if (variant >= 0 && variant <= 8 && variant != instance.mHair)
-                    {
-                        continue;
-                    }
-                }
-                if (pName && strncmp(pName, "ped_beard_", 10) == 0)
-                {
-                    const int variant = pName[10] - '0';
-                    if (variant >= 0 && variant <= 3 && variant != instance.mBeard)
-                    {
-                        continue;
-                    }
-                }
-                const int shape = FaceShape(pName);
-                if (shape >= 0 && shape != instance.mFace)
-                {
-                    continue;
-                }
-                // The garment layers: sleeves, vest, gloves, duty belt, boots, cargo pockets (PedWears).
-                if (!PedWears(instance, pName))
-                {
-                    continue;
-                }
+                continue;
             }
             bool lampGlass = false;
             bool carGlass = false;
@@ -8712,7 +8708,7 @@ void Draw(const GLFuncs& gl)
                 // the game would have painted it with.
                 if (pModel->mKind == 1)
                 {
-                    const int slot = PedSlot(material.mName);
+                    const int slot = range.mPed.mSlot;
                     const int chosen = instance.mHasColours && slot >= 0 ? slot : -1;
                     if (chosen >= 0)
                     {
@@ -9120,10 +9116,9 @@ void Draw(const GLFuncs& gl)
                         cloth = 0.22f;
                     }
                 }
-                if (pModel && pModel->mKind == 1 && range.mMaterial >= 0 &&
-                    static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size())
+                if (pModel && pModel->mKind == 1)
                 {
-                    const int slot = PedSlot(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName);
+                    const int slot = range.mPed.mSlot;
                     if (slot == 0 || slot == 1 || slot == 5)
                     {
                         tile = kPedDetailCloth;

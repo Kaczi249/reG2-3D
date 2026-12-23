@@ -1636,7 +1636,7 @@ turn-414 lips (`depth=0.34`) were two 0.8 mm tall ridges standing 1.2 mm off the
 lip's path climbs/falls to the seam line at the corners (`seam_y + dy·(1 - t**1.8)`, `seam_y = -0.0182`, upper
 `dy +0.0015`, lower `-0.0016`), the radius is the lip's own height (upper `0.048 s`, lower `0.056 s`) with
 `width=0.55` giving only the protrusion, so the two tubes touch along the whole seam and meet in a corner; the seam is
-one tube in the crease. The seam is **per face shape** — `ped_seam_f0..2` (the renderer's `FaceShape` filters the
+one tube in the crease. The seam is **per face shape** — `ped_seam_f0..2` (the renderer's `PedPartOf` reads the
 `_f<N>` suffix, `modelsheet` colours it `ped_seam`) — because the shared `ped_hair` seam of all three shapes left the
 widest shape's seam sticking out past the narrower shape's lip corners as a dark whisker.
 
@@ -4197,8 +4197,8 @@ open on one side).
 `ped_skin_f0..2` + `ped_lip_f0..2` + `ped_seam_f0..2` (0 base, 1 square jaw/flat chin/wider and shorter nose, 2 long
 narrow face/longer chin/longer narrower nose). The skull from the hairline (`-0.012`) up is **shared** across
 all three, so the 9 hairstyles and 4 beards fit each of them: `hair_ring()` takes `skull_at_widest(y)` (the widest
-of the three), so the hair does not enter the square jaw. Eyes, brows and ears are shared too. Renderer: `FaceShape()`
-reads the `_f<N>` suffix and skips shapes the instance does not wear (`mFace`; `frame3d.cpp` takes `(hash >> 21) % 3`,
+of the three), so the hair does not enter the square jaw. Eyes, brows and ears are shared too. Renderer: `PedPartOf()`
+reads the `_f<N>` suffix and `PedWears` skips shapes the instance does not wear (`mFace`; `frame3d.cpp` takes `(hash >> 21) % 3`,
 the player is 0 by default, `REG2_3D_PLAYERFACE=<0..2>`). Skin and lip colour come from the ped's slots as before (`ped_skin` /
 `ped_lip` in the name).
 **Ped beards (turn 151)**: four beard variants, one material each `ped_beard_0..3` (0 shaved, 1 moustache, 2 goatee,
