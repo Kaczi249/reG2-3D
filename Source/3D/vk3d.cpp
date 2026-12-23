@@ -1696,6 +1696,7 @@ bool Init()
         VkPhysicalDeviceFeatures features = {};
         sAnisoAvailable = supported.samplerAnisotropy == VK_TRUE;
         features.samplerAnisotropy = sAnisoAvailable ? VK_TRUE : VK_FALSE;
+        features.independentBlend = supported.independentBlend; // the scene depth beside the colour is never blended
         // Turn 321/334: the shared frame needs an external-memory export — VK_KHR_external_memory_fd on Linux (with
         // VK_EXT_external_memory_dma_buf, the handle type GL/EGL imports; the opaque fd stays the fallback),
         // VK_KHR_external_memory_win32 on Windows (an opaque HANDLE for GL_EXT_memory_object_win32). A device with
@@ -2928,13 +2929,14 @@ VkPipeline BuildWorldSkyPipeline(VkRenderPass renderPass, VkPipelineLayout layou
     depthStencil.depthTestEnable = VK_FALSE;
     depthStencil.depthWriteEnable = VK_FALSE;
     depthStencil.depthCompareOp = VK_COMPARE_OP_ALWAYS;
-    VkPipelineColorBlendAttachmentState blendAttachment = {};
-    blendAttachment.colorWriteMask =
+    // The sky leaves attachment 1, the scene depth, at its cleared far value.
+    VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
+    blendAttachments[0].colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blend.attachmentCount = 1;
-    blend.pAttachments = &blendAttachment;
+    blend.attachmentCount = 2;
+    blend.pAttachments = blendAttachments;
     const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic = {};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
