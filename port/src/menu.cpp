@@ -1581,7 +1581,7 @@ void PlaceRow(const Layout& layout, const Item& item, const wchar_t* pValue, boo
     *pValueX = layout.mColumnX[0] + TextOffset(item);
     if (layout.mCentredRows && (item.mKind == kRadio || item.mKind == kSaveSlot))
     {
-        const f32 gap = 18;
+        const f32 gap = 2 * kArrowGap; // the left arrow stands in it
         *pNameX = (640 - nameWidth - gap - TextAt(pValue, 0, 0, MenuFont(), selected, false, false)) / 2;
         *pValueX = *pNameX + nameWidth + gap;
     }

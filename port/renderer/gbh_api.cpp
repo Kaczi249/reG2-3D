@@ -1135,12 +1135,13 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         {
             wantHd = mode * 1000;
         }
-        else if (mode >= 0)
+        else if (mode >= 0 || gRenderer->Options().mTextureFilter == 3)
         {
-            // reG2-3D (turn 540): FONTS = ORIGINAL (or REG2_3D_FONTHD 0/1): the game's own pixels, not the faces.
+            // reG2-3D (turn 540): FONTS = ORIGINAL (or REG2_3D_FONTHD 0/1), or TEXTURE FILTERING = PIXELATED: the game's
+            // own pixels, not the faces.
             wantHd = kFontOff;
         }
-        else if (gRenderer->Options().mTextureFilter != 3)
+        else
         {
             // reG2-3D (turn 520): the glyph is rasterised at the draw's real screen scale (screen pixels per art
             // pixel), so its texture is 1:1 with the screen: no minification blur, and a quarter of the texels the

@@ -184,7 +184,8 @@ void Page()
             // a pixel past it on the left, where the stretched badge's tip is sampled across the pad's first column.
             Rect(kPadLeft - 1.0f, kPadTop, kPadRight, kPadBottom, 0xFF000000u);
         }
-        else if (LoadPad(gFrontend))
+        // The end of the game's picture has photos where the others are black: its logo stays as stretched as they are.
+        else if (gFrontend->mMenuScreen != Loading_15 && LoadPad(gFrontend))
         {
             // Right of the badge's own pixels lies the black panel (the stretched art's black around its logo): blacked,
             // nothing of the stretched badge is left.

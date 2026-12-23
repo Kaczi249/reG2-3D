@@ -50,6 +50,8 @@ struct Style
 };
 
 std::map<const gtx_0x106C*, std::unique_ptr<Style>> sStyles;
+// reG2-3D: the file each style was read from: the pause menu's is loaded beside the level's.
+std::map<const gtx_0x106C*, std::string> sStyleFiles;
 
 struct FontContext
 {
@@ -211,6 +213,7 @@ sprite_index* Find(const gtx_0x106C* pStyle, u16 font_type, u16 glyph_code)
 void Forget(const gtx_0x106C* pStyle)
 {
     sStyles.erase(pStyle);
+    sStyleFiles.erase(pStyle); // reG2-3D
 }
 
 // reG2-3D (turn 520): declared here for the growth loop below (it marks each new letter's textures).
@@ -277,7 +280,6 @@ STexture* GetTexture(TextureCache* pCache, u16 font_type, u16 glyph_code, s32 pa
 // any machine; a file of the same name (the tool's, or one put beside the style) still wins.
 namespace
 {
-char sStyleFile[260];
 // By face key: 0 the build failed, 1 a .ttf file was read, 2 the engine built it (rebuilt when a new letter is built).
 std::map<std::string, s32> sFacesTried;
 // Faces the engine has to write even when a .ttf file exists: the font got letters built at run time, which a file
@@ -322,7 +324,7 @@ bool ReadWholeFile(const std::string& path, std::vector<u8>& out)
 // The style file's name without folder and extension ("bil" from "data\bil.sty").
 std::string StyleBaseName()
 {
-    const std::string path = SlashPath(sStyleFile);
+    const std::string path = SlashPath(sStyleFiles[gGtx_0x106C].c_str());
     const size_t slash = path.find_last_of('/');
     const std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
     const size_t dot = file.find_last_of('.');
@@ -449,7 +451,7 @@ bool EnsureFace(s32 font_index)
         return found->second != 0;
     }
     const std::string name = key + ".ttf";
-    const std::string stylePath = SlashPath(sStyleFile);
+    const std::string stylePath = SlashPath(sStyleFiles[gGtx_0x106C].c_str());
     const size_t slash = stylePath.find_last_of('/');
     const std::string styleDir = slash == std::string::npos ? std::string(".") : stylePath.substr(0, slash);
     std::vector<std::string> dirs;
@@ -501,7 +503,7 @@ bool EnsureFace(s32 font_index)
         sNoFaceLogged = true;
         fprintf(stderr, "[font] %s: no .ttf file and the engine could not write the face: style glyphs stay built from "
                         "the .sty art\n",
-                sStyleFile[0] ? sStyleFile : "(no style)");
+                key.c_str());
     }
     sFacesTried[key] = kind;
     return kind != 0;
@@ -514,9 +516,9 @@ namespace
 void ClearDigitStrips();
 } // namespace
 
-void NoteStyleFile(const char* pStyPath)
+void NoteStyleFile(const gtx_0x106C* pStyle, const char* pStyPath)
 {
-    snprintf(sStyleFile, sizeof(sStyleFile), "%s", pStyPath ? pStyPath : "");
+    sStyleFiles[pStyle] = pStyPath;
     sNoFaceLogged = false;
     ClearDigitStrips();
 }
