@@ -1801,3 +1801,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 658. Prosta flanka tylko do 1,5 px nad artem (STRAIGHT_SIDE_MAX_LIFT): zwężenie nad dachem nadal prostowane, ale
      prawdziwa talia sprite'a (Limuzyna 033 i Furore GT 083 po 4 px) zostaje; kształty 40s (pontoon_40s, fastback,
      tapered) bez zmiany. 033 0.9374 → 0.9537, 083 0.9371 → 0.9523, 17 modeli, flota 390 339 tris, średnia 0.9662.
+659. Wiersze brzegowe sprite'a jako stacje (spec `edge_half_widths_px`, `cars.edge_rows`, `_edge_merged`): średnia
+     0.9662 → 0.9698, ale 045/054/062/069 dalej mają crossings (kontur lampy na masce, blok gąsienicy czołgu, płat
+     drzwi, burta pickupa). Odłożone: drzewo bez zmian (build_car.py, cars.py i specy wracają do t677), opis w STATUS.

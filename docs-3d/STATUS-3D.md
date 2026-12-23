@@ -23809,3 +23809,41 @@ partial slab at 44,104 lvl 3) is covered by the new data: `44,104,3,underside,46
   (the teleport lands on z = 2.00 there, the user's HUD read 2.5; the new-game run shows the Industrial District),
   so that comparison needs the user's own session to be conclusive: the pose has to be re-thrown from the same
   starting state (HUD `cell/pos/yaw/pitch/see` after the restart).
+
+## Turn 680 — the sprite's own edge rows as stations: measured, then parked
+
+`sample_rows` measures each station as the median of the rows between its neighbours, so at the ends of the sprite
+the loft is a blunt taper: the Rumbler 071's front end station is 26 art px against the art's own 24 at row 0 and 30
+against 28 at the next one; the Compact 036's tail rows 106..109 draw 20, 20, 6, 6 px against the model's flat 22.
+The experiment: carry the art's first and last rows in the spec (`edge_half_widths_px`, 12 per end, measured by a new
+`cars.edge_rows`) and merge them into the station arrays in `build_car.py` (`_edge_merged`: the base stations inside
+those rows are dropped, the rows stand in their place, the end planes take the art's first and last row).
+
+**What it needed on the way** (all real fixes, kept in the patch notes below):
+
+- `half_width_at`, `measured_half_at`, `raw_half_width_at` and the flatbed's `half_at_deck` all interpolated with
+  `(z - z0) / span * (count - 1)`, i.e. they assumed the stations are evenly spaced. With the edge rows the array is
+  uneven and the index read the wrong pair (the body lost its taper at the very rows added for it) — a binary search
+  `station_lerp(values, z)` fixes that and is a no-op for the 25 even stations.
+- `end_half_front`/`end_half_rear` (the width the lamps, plates and bars are placed on) must stay the *base* smoothed
+  station, not the art's tip row: a train's tip row is its coupling (4..6 art px), and on it the fallback lamp pair of
+  the Box Car, the Loco and the Coach was clamped inside the coupler (car_lamp_rear/car_trim, 38..40 pairs).
+- the generic nose grille slab (`width * 0.15`) can stand prouder than a tapered nose: capped at
+  `end_half_front * 0.55`, else the lamp pair is clamped into the slab (car_lamp/car_trim on 019, 037, 040, 046..048).
+- `rear_taper` (the vans' and buses' own end tuck) double-counts once the art's edge rows are stations: off when the
+  spec carries them.
+
+**Measured** (fleet rebuilt, all 83 models differ): mean plan IoU **0.9662 -> 0.9698** with 12 rows per end (0.9692
+with 6, 0.9679 with 2); 62 cars gain — the best +0.012 (005 Roadster, 038 Buggy, 053), 040 +0.0115, 019/037 +0.0097,
+033 +0.0089, 055 +0.0088, 083 +0.0086; 13 lose (017 Fire Truck -0.0063, 031 Coupe -0.0029, 006 Box Car -0.0021).
+
+**Why it is parked**: four models keep crossings after all of it — 045 (30 pairs, a measured lamp contour laid on the
+bonnet against the lid), 054 (26, the tank's pod block against the hull top), 062 (4+4, a door leaf against the
+flank), 069 (the pickup's bed side and lamps). Tried and not enough: lifting the deck-resting contours 0.4 -> 1.6 mm;
+thinning the loft's stations on the 25 base stations and adding the edge rows on top (that moved the flank mid-car
+and put door leaves proud on 002, 044, 062); using the base arrays for `measured_half_at`; capping the 25 stations at
+the art's row instead of merging (the trains fall to 0.8675 — their edge rows are the coupling, so the station right
+behind it was cut to 24 px; a 25 % floor did not save them). The fittings all read the same smoothed stations the
+loft does, so the next attempt has to give them one shared body-surface function rather than re-derive the widths.
+
+Nothing was changed in the tree: `build_car.py`, `cars.py` and the 83 specs are back at turn 677's state.
