@@ -112,6 +112,13 @@ void KeyboardLayout::LoadKbCfg()
     }
 #endif
     FILE* hConfigFile = fopen(FileName, "rt");
+#if defined(GTA2_PORT)
+    // Port: the western game data has no rus_kb.cfg. The original ends with an error there.
+    if (!hConfigFile)
+    {
+        hConfigFile = fopen("data\\keyboard\\eng_kb.cfg", "rt");
+    }
+#endif
     if (!hConfigFile)
     {
         FatalError(Gta2Error::KeyboardTypeFileOpenError, "C:\\Splitting\\Gta2\\Source\\keybrd.cpp", 187);
