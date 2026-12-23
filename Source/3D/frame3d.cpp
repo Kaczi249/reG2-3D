@@ -1019,7 +1019,9 @@ struct SmoothLight
     bool mActive;
 };
 
-const int kSmoothLightCap = 128;
+// A place for each light of the frame and for as many that are fading out: without a free one, a new light takes the
+// place of another that is still lit, and that one begins again from dark.
+const int kSmoothLightCap = 2 * PortPass3D::kMaxDynLights;
 SmoothLight sSmoothLights[kSmoothLightCap];
 int sSmoothLightCount;
 bool sSmoothReady;

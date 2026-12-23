@@ -2503,7 +2503,7 @@ Frame lights: `LightGrid::CollectLightsInArea` (`Source/Light.cpp`, 220 cells ar
 `Light` objects as in top-down (flicker, range, colour, time-of-day share) — plus `port_FrameLights` (headlights, brake lights, lamp glow, fire, explosions) with duplicate culling. `Frame_lights.hpp` moves the numbers to `PortPass3D::SetDynamicLights`,
 and the shader computes them like `LightSum`: linear falloff, ceiling, beams, limit 0.6 on the sum of beams.
 3D keeps **256** strongest lights from a 220-cell range (`kMaxDynLights = 256` in GLSL and `kMaxDynamicLights` in
-`pass3d.cpp`, turn 236; formerly 128 in 204), and `SmoothLights` (buffer of 256) submits all active lights first and only then
+`pass3d.cpp`, turn 236; formerly 128 in 204), and `SmoothLights` (buffer of 512) submits all active lights first and only then
 the fading ones; lights from the previous frame get a hysteresis multiplier of 1.25 within a 2-cell range so the ranking does not flicker at
 the boundary (turn 174, limit raised in 176, 204 and 236). Every lamp also gives a **glint** (Blinn–Phong: `lampSpec` in
 `Shade` × `specular`) with strength depending on material smoothness — on wet asphalt and chrome it is visible under the lamp, on
@@ -2722,8 +2722,8 @@ needed only with the sun at 0.35; now `sMinSunZ = 0.78`, so `shadowPos = aPos`.
 
 **Shadow and light range in 3D (turn 175–176).** The 3D sun box is **280 cells** per side (texel ~13.7 cm;
 fade starts at 218, i.e. beyond the camera's 220-cell far plane) and the near cascade is **48 cells**
-(texel ~2.34 cm, crossfade 38.4–46.1). Light gathering at night is **220 cells** and **128** lights in the shader
-(`kMaxDynLights = 128`; `SmoothLights` 128 entries) — formerly 32 world lights from a 96/64 range and a 180/32 box.
+(texel ~2.34 cm, crossfade 38.4–46.1). Light gathering at night is **220 cells** and **256** lights in the shader
+(`kMaxDynLights`, 128 at first; `SmoothLights` has twice as many places, for those fading out) — formerly 32 world lights from a 96/64 range and a 180/32 box.
 Fixed `lowSun` (it no longer tints full night warm). **Lamp shadows (turn 177):** instead of one map for
 the nearest lamp there are **16 slots in a 4×4 atlas of 1024² each** (`kLampShadowSlots = 16`, `Source/3D/pass3d.cpp`,
 4096×4096 atlas), and the shader shades every lamp that has a slot (`uLampIndexA[s]`, `ShadowLampSlot`). **Turn 206:** depth passes draw models with `GL_CULL_FACE` + `GL_FRONT`, and a sprite card is a single quad — culling threw out all cards in depth passes; `PortModels3DDraw::Draw` disables culling while drawing the sprite atlas in the depth pass, so a fence, sign, booth and pick-up cast a shadow again. Turn 180
