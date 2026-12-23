@@ -6201,6 +6201,50 @@ float CarScale(const Car* pCar, const Sprite* pSprite)
     return ToF(pCar->mScale) * (left > 0.0f ? left / width : 0.0f);
 }
 
+// The car this sprite is attached to: a cannon's, a badge's, the trailer under a loaded car.
+Car* CarryingCar(const Sprite* pSprite)
+{
+    for (Car* pCar = gCar_BC_Pool ? gCar_BC_Pool->GetFirstCar_420E50() : nullptr; pCar; pCar = pCar->mpNext)
+    {
+        for (const AttachedSprite* a = pCar->mCarSprite ? pCar->mAttachments.mP18 : nullptr; a; a = a->mpNext)
+        {
+            if (a->mpSprite == pSprite)
+            {
+                return pCar;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// How high a car on a flatbed trailer stands over the trailer's own road: the game keeps both at one height and only
+// draws the load later (layer 18, Car::UpdateAttachedToSprite).
+float CarLift(const Sprite* pSprite)
+{
+    const Car* pTrailer = pSprite->mDrawLayer == 18 ? CarryingCar(pSprite) : nullptr;
+    return pTrailer ? 0.21f * CarScale(pTrailer, pTrailer->mCarSprite) : 0.0f;
+}
+
+// The top of a car's painted body: an aerial or a rack reaches higher than the roof.
+float CarRoofHeight(int model)
+{
+    float top = 0.0f;
+    if (const PortModels3D::Model* pModel = PortModels3D::Get(model))
+    {
+        for (const auto& mesh : pModel->mMeshes)
+        {
+            const char* pName = mesh.mMaterial >= 0 && static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size()
+                                    ? pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName
+                                    : nullptr;
+            if (pName && strcmp(pName, "car_paint") == 0 && mesh.mMax[1] > top)
+            {
+                top = mesh.mMax[1];
+            }
+        }
+    }
+    return top > 0.01f ? top : 0.46f;
+}
+
 // Turn 540: the top of a model's bounding box in model space — the roof of a car or the top of a body's head —
 // times `scale`. `fallback` is used when the model has no readable extents. The top-down 3D view lifts a card's
 // shadow lookups to this height so the shadow-only model under it does not shade its own sprite.
@@ -6499,26 +6543,7 @@ bool HideSprite(void* pSprite)
         const s32 attachedModel = pAttached->mDefinition ? pAttached->mDefinition->mObjectIdx : -1;
         if (attachedModel == objects::water_cannon_114 || attachedModel == objects::tank_cannon_148 || attachedModel == 248)
         {
-            Car* pOwner = nullptr;
-            if (gCar_BC_Pool)
-            {
-                for (Car* pCandidate = gCar_BC_Pool->GetFirstCar_420E50(); pCandidate && !pOwner;
-                     pCandidate = pCandidate->mpNext)
-                {
-                    if (!pCandidate->mCarSprite)
-                    {
-                        continue;
-                    }
-                    for (AttachedSprite* a = pCandidate->mAttachments.mP18; a; a = a->mpNext)
-                    {
-                        if (a->mpSprite == p)
-                        {
-                            pOwner = pCandidate;
-                            break;
-                        }
-                    }
-                }
-            }
+            Car* pOwner = CarryingCar(p);
             if (pOwner && !sTopDown3D && PortModels3D::FindCar(pOwner->mCarInfoIdx) >= 0)
             {
                 sSpritesHidden++;
@@ -6793,7 +6818,8 @@ bool HideSprite(void* pSprite)
                             static_cast<int>(pCar->mDamage), pCar->mDamagedAreas.GetRaw(), damage);
                 }
             }
-            PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), scale,
+            const float carZ = SpriteZ(p) + CarLift(p);
+            PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), carZ, scale,
                                      ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
                                      pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear, wreck);
@@ -6829,7 +6855,7 @@ bool HideSprite(void* pSprite)
                                                                       : nullptr;
             if (!shadowModel && !(pPlayerPed && pPlayerPed->get_car() == pCar))
             {
-                NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), scale,
+                NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), carZ, scale,
                            ToF(p->mRotation.rValue) * kAng16ToRadians);
             }
             sInstances++;
@@ -7338,51 +7364,19 @@ bool HideSprite(void* pSprite)
     }
     // The gang car's logo: the game attaches a small icon object to the car's roof for its whole life. In the
     // top-down view it reads as a badge on the roof; stood up as a billboard here it hovered over the car. Draw it
-    // as a flat decal on the model's roof instead, at the same size and angle the top-down view gives it.
+    // as a flat decal on the model's roof instead, at the same size and angle the top-down view gives it. So does the
+    // TV van's dish, which stood unseen inside the van.
     if (Object* pGang = p->AsObject2C())
     {
-        if (pGang->IsGangIcon() && pSpriteTexture && p->mpVisualShape)
+        const bool dish = !sTopDown3D && pGang->mDefinition && pGang->mDefinition->mObjectIdx == objects::tv_antenna_149;
+        if ((pGang->IsGangIcon() || dish) && pSpriteTexture && p->mpVisualShape)
         {
-            Car* pOwner = nullptr;
-            if (gCar_BC_Pool)
-            {
-                for (Car* pCandidate = gCar_BC_Pool->GetFirstCar_420E50(); pCandidate && !pOwner;
-                     pCandidate = pCandidate->mpNext)
-                {
-                    if (!pCandidate->mCarSprite)
-                    {
-                        continue;
-                    }
-                    for (AttachedSprite* a = pCandidate->mAttachments.mP18; a; a = a->mpNext)
-                    {
-                        if (a->mpSprite == p)
-                        {
-                            pOwner = pCandidate;
-                            break;
-                        }
-                    }
-                }
-            }
+            Car* pOwner = CarryingCar(p);
             if (pOwner)
             {
                 const int model = PortModels3D::FindCar(pOwner->mCarInfoIdx);
                 if (model >= 0)
                 {
-                    float roofTop = 0.0f;
-                    if (const PortModels3D::Model* pModel = PortModels3D::Get(model))
-                    {
-                        for (size_t m = 0; m < pModel->mMeshes.size(); m++)
-                        {
-                            if (pModel->mMeshes[m].mMax[1] > roofTop)
-                            {
-                                roofTop = pModel->mMeshes[m].mMax[1];
-                            }
-                        }
-                    }
-                    if (roofTop <= 0.01f)
-                    {
-                        roofTop = 0.46f;
-                    }
                     float iconW = ToF(p->mpVisualShape->mWidth);
                     float iconH = ToF(p->mpVisualShape->mHeight);
                     float planWidth = 0.0f, planLength = 0.0f;
@@ -7402,9 +7396,21 @@ bool HideSprite(void* pSprite)
                         iconW *= k;
                         iconH *= k;
                     }
-                    PortModels3DDraw::AddRoofSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y),
-                                                    SpriteZ(p) + roofTop * scale + 0.012f, iconW, iconH,
-                                                    ToF(p->mRotation.rValue) * kAng16ToRadians);
+                    float ahead = 0.0f;
+                    if (!sTopDown3D && pOwner->mCarInfoIdx == car_model_enum::PICKUP)
+                    {
+                        // The only roof is the cab's: half as long as the badge, whose rear hung over the load bed, and
+                        // ahead of the middle.
+                        const float k = 0.20f * scale / iconH;
+                        iconW *= k;
+                        iconH *= k;
+                        ahead = 0.125f * scale;
+                    }
+                    const float heading = ToF(pOwner->mCarSprite->mRotation.rValue) * kAng16ToRadians;
+                    PortModels3DDraw::AddRoofSprite(
+                        pSpriteTexture, ToF(p->mXy.x) + sinf(heading) * ahead, ToF(p->mXy.y) + cosf(heading) * ahead,
+                        SpriteZ(p) + CarLift(pOwner->mCarSprite) + CarRoofHeight(model) * scale + 0.012f, iconW, iconH,
+                        ToF(p->mRotation.rValue) * kAng16ToRadians);
                     sInstances++;
                     sSpritesHidden++;
                     return true;
