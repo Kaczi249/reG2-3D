@@ -873,6 +873,14 @@ bool CreateLampTarget(const GLFuncs& gl)
 
 bool CreateTarget(const GLFuncs& gl)
 {
+    if (sFbo) // the frame has a new size
+    {
+        gl.glDeleteTextures(1, &sColourTex);
+        gl.glDeleteTextures(1, &sDepthTex);
+        gl.glDeleteTextures(1, &sSoftDepthTex);
+        gl.glDeleteFramebuffers(1, &sFbo);
+        gl.glDeleteFramebuffers(1, &sSoftDepthFbo);
+    }
     gl.glGenTextures(1, &sColourTex);
     gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
     gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sWidth, sHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -1509,13 +1517,13 @@ std::string SkySource()
 
 bool Ensure(GLRenderer* pRenderer)
 {
-    if (sReady)
-    {
-        return true;
-    }
     if (sFailed || !pRenderer)
     {
         return false;
+    }
+    if (sReady && sFrameWidth == pRenderer->TargetWidth() && sFrameHeight == pRenderer->TargetHeight())
+    {
+        return true;
     }
     SetRenderer(pRenderer);
     const GLFuncs& gl = Funcs();
@@ -1542,8 +1550,13 @@ bool Ensure(GLRenderer* pRenderer)
     }
     if (sWidth <= 0 || sHeight <= 0 || !CreateTarget(gl))
     {
+        sReady = false; // from above the game draws its own picture again
         sFailed = true;
         return false;
+    }
+    if (sReady) // only the frame's size is new
+    {
+        return true;
     }
 
     sPresentProgram = PortShader::Build(gl, sEs, kPresentVS, kPresentFS, "render3d/present");
@@ -4083,11 +4096,7 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
         sVkEglDestroyImage(sGetCurrentDisplay(), sVkSharedEglImage);
         sVkSharedEglImage = nullptr;
     }
-    const int fd = dup(pFrame->mFd);
-    if (fd < 0)
-    {
-        return 0;
-    }
+    const int fd = pFrame->mFd; // EGL never takes it over, the backend closes it
     // EGL_LINUX_DMA_BUF_EXT 0x3270, EGL_LINUX_DRM_FOURCC_EXT 0x3271, EGL_DMA_BUF_PLANE0_FD/OFFSET/PITCH 0x3272..0x3274,
     // EGL_DMA_BUF_PLANE0_MODIFIER_LO/HI 0x3443/0x3444, EGL_WIDTH 0x3057, EGL_HEIGHT 0x3056, EGL_NONE 0x3038;
     // DRM_FORMAT_ABGR8888 = 0x34324241 (bytes R,G,B,A = VK_FORMAT_R8G8B8A8_UNORM), modifier 0 = DRM_FORMAT_MOD_LINEAR.
@@ -4113,7 +4122,6 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
     if (!pImage)
     {
         const int err = sGetError ? sGetError() : 0;
-        close(fd); // EGL takes the descriptor on success only
         fprintf(stderr, "[render3d] shared frame: eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT) refused the fd (0x%x), the "
                         "readback stays\n",
                 err);
@@ -4311,6 +4319,7 @@ unsigned int SharedFrameTexture(int w, int h)
 #if defined(_WIN32)
         fprintf(stderr, "[render3d] shared frame: glImportMemoryWin32HandleEXT failed, using the readback\n");
 #else
+        close(fd); // GL takes it over only when the import succeeds
         fprintf(stderr, "[render3d] shared frame: glImportMemoryFdEXT failed, using the readback\n");
 #endif
         sDeleteMemoryObjects(1, &sVkSharedMem);
@@ -4421,7 +4430,8 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     const unsigned int sharedTex = sVkFrameShared ? SharedFrameTexture(w, h) : 0u;
     if (!sharedTex)
     {
-        if (sVkFramePixels.empty())
+        sVkSharedW = 0; // the next shared picture is a new one, though its descriptor may have the same number
+        if (sVkFramePixels.size() != static_cast<size_t>(w) * static_cast<size_t>(h) * 4)
         {
             // Turn 538: the shot put the picture into the shared frame and GL could not import it (SharedFrameTexture
             // set sVkSharedBlocked). Nothing to draw this frame: hand the next frame back to the GL passes so the

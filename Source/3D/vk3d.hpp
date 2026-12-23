@@ -105,8 +105,9 @@ struct WorldParams
 
 // Turn 321: the shared frame (Linux) — the finished colour picture copied on the GPU into a linear image whose file
 // descriptor the GL composite imports as a texture (GL_EXT_memory_object_fd), so a 3D frame never comes back through
-// the CPU (no readback, no 14.7 MB glTexSubImage2D). The descriptor is owned by the backend: a caller imports a
-// duplicate of it. Null when the device lacks VK_KHR_external_memory_fd or the size could not be created.
+// the CPU (no readback, no 14.7 MB glTexSubImage2D). The descriptor is owned by the backend: EGL reads it, a GL
+// memory object takes over what it imports and so gets a duplicate. Null when the device lacks
+// VK_KHR_external_memory_fd or the size could not be created.
 struct SharedFrame
 {
     // Linux: the exported opaque fd / dma-buf. Windows (turn 334): the exported opaque HANDLE (mHandle), mFd stays -1.
