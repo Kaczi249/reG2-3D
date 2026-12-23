@@ -83,18 +83,20 @@ const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps,
                                // reG2-3D (docs-3d/STATUS-3D.md, turn 541): FONTS in the HUD group, after HUD STYLE
                                kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea,
-                               kMinimap, kMinimapSkin, kMinimapOnly};
+                               kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly, kSpeedometer, kDamageFeedback};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly,
+                               kSpeedometer, kDamageFeedback,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
 // reG2-3D: no separate VIEW group here: the camera options are on the CAMERA page, BRIGHTNESS in GRAPHICS
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly,
+                               kSpeedometer, kDamageFeedback};
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
 // reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
@@ -175,7 +177,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
                                        L"MOTION BLUR",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp)
-                                       L"PAD PICTURE"};
+                                       L"PAD PICTURE",
+                                       // reG2-3D: GitHub #134, #218, #161
+                                       L"MINIMAP SIZE", L"MINIMAP ZOOM", L"SPEEDOMETER", L"DAMAGE FLASH"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1208,6 +1212,15 @@ const char* ScreenName(Id id)
             return "port_minimap_only";
         case kMinimapSkin:
             return "port_minimap_skin";
+        // reG2-3D: GitHub #134, #218, #161
+        case kMinimapScale:
+            return "port_minimap_scale";
+        case kMinimapZoom:
+            return "port_minimap_zoom";
+        case kSpeedometer:
+            return "port_speedometer";
+        case kDamageFeedback:
+            return "port_damage_flash";
         case kCarCamera:
             return "port_car_camera";
         case kCarZoom:
@@ -1401,6 +1414,11 @@ s32 ScreenDefault(Id id)
     {
         return 1;
     }
+    // reG2-3D: MINIMAP SIZE and MINIMAP ZOOM at the game's own (100 %); SPEEDOMETER and DAMAGE FLASH on
+    if (id == kMinimapScale || id == kMinimapZoom || id == kSpeedometer || id == kDamageFeedback)
+    {
+        return id == kMinimapScale || id == kMinimapZoom ? 100 : 1;
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and SPRINT are on by default too (JUMP ASSIST off)
     return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation ||
@@ -1517,6 +1535,11 @@ s32 AspectRatio()
 // HUD SCALE in percent, by steps of 10; SAFE AREA in percent. Cached: each HUD element reads them.
 const s32 kMinHudScale = 50;
 const s32 kMaxHudScale = 150;
+// reG2-3D: MINIMAP SIZE in percent (70..150, steps of 10) and MINIMAP ZOOM: how much more map it shows
+const s32 kMinMinimapPercent = 70;
+const s32 kMaxMinimapScale = 150;
+const s32 kMinMinimapZoom = 100;
+const s32 kMaxMinimapZoom = 200;
 
 #if defined(GTA2_PORT_SDL)
 // A screen under 600 dp high (a phone's) gets a HUD larger by what it lacks, up to the most. From the display's mode and
@@ -2063,7 +2086,8 @@ Id Requirement(Id id)
     {
         return kLighting;
     }
-    if (id == kMinimapOnly || id == kMinimapSkin)
+    // reG2-3D: MINIMAP SIZE and MINIMAP ZOOM need MINIMAP too (GitHub #134)
+    if (id == kMinimapOnly || id == kMinimapSkin || id == kMinimapScale || id == kMinimapZoom)
     {
         return kMinimap;
     }
@@ -2373,6 +2397,27 @@ s32 MinimapSkin()
     return Clamp(Screen(kMinimapSkin), 0, kNumMinimapSkins - 1);
 }
 
+// reG2-3D: MINIMAP SIZE and MINIMAP ZOOM in percent (GitHub #134)
+s32 MinimapScalePercent()
+{
+    return Clamp(Screen(kMinimapScale), kMinMinimapPercent, kMaxMinimapScale) / 10 * 10;
+}
+
+s32 MinimapZoomPercent()
+{
+    return Clamp(Screen(kMinimapZoom), kMinMinimapZoom, kMaxMinimapZoom) / 10 * 10;
+}
+
+bool Speedometer()
+{
+    return Screen(kSpeedometer) != 0;
+}
+
+bool DamageFlash()
+{
+    return Screen(kDamageFeedback) != 0;
+}
+
 bool Retry()
 {
     return Screen(kRetry) != 0;
@@ -2530,6 +2575,15 @@ const wchar_t* Help(Id id)
                               : L"THE GAME'S ARROWS AS ALWAYS, WITH THE MINIMAP";
         case kMinimapSkin:
             return MinimapSkin() ? L"A PLAIN ROUND RADAR, AS IN GTA3" : L"A POLICE SCANNER IN THE STYLE OF THE HUD";
+        // reG2-3D: GitHub #134, #218, #161
+        case kMinimapScale:
+            return L"THE MINIMAP'S OWN SIZE, APART FROM HUD SCALE";
+        case kMinimapZoom:
+            return L"HOW MUCH MORE OF THE MAP THE MINIMAP SHOWS: HIGHER IS FURTHER OUT";
+        case kSpeedometer:
+            return L"THE SPEED OF YOUR VEHICLE IN KM/H, ABOVE THE NAMES AT THE BOTTOM RIGHT";
+        case kDamageFeedback:
+            return L"A RED PULSE AT THE SCREEN'S EDGES WHEN YOU ARE HIT";
         // reG2-3D: HUD STYLE
         case kHudStyle:
             return HudStyleNew() ? L"GTA SAN ANDREAS STYLE: WEAPON BOX WITH AMMO, CLOCK, ARMOR AND HEALTH BARS AND GREEN CASH AT THE TOP RIGHT"
@@ -2720,6 +2774,17 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
             *pMax = kMaxHudScale / 10;
             *pValue = HudScalePercent() / 10;
             return true;
+        // reG2-3D: GitHub #134
+        case kMinimapScale:
+            *pMin = kMinMinimapPercent / 10;
+            *pMax = kMaxMinimapScale / 10;
+            *pValue = MinimapScalePercent() / 10;
+            return true;
+        case kMinimapZoom:
+            *pMin = kMinMinimapZoom / 10;
+            *pMax = kMaxMinimapZoom / 10;
+            *pValue = MinimapZoomPercent() / 10;
+            return true;
         case kSafeArea:
             *pMin = 0;
             *pMax = kMaxSafeArea;
@@ -2887,6 +2952,13 @@ void Value(Id id, wchar_t* pOut)
             break;
         case kMinimapSkin:
             Format(pOut, kValueLength, L"%ls", Translate(kMinimapSkins[MinimapSkin()]));
+            break;
+        // reG2-3D: GitHub #134
+        case kMinimapScale:
+            swprintf(pOut, L"%d%%", MinimapScalePercent());
+            break;
+        case kMinimapZoom:
+            swprintf(pOut, L"%d%%", MinimapZoomPercent());
             break;
         // reG2-3D: HUD STYLE
         case kHudStyle:
@@ -3175,6 +3247,9 @@ void Change(Id id, s32 delta)
         case kBloodEffects:
         case kMinimap:
         case kMinimapOnly:
+        // reG2-3D: SPEEDOMETER and DAMAGE FLASH on/off (GitHub #218, #161)
+        case kSpeedometer:
+        case kDamageFeedback:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
             break;
         // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS on/off (port/renderer/gbh_api.cpp reads it every draw)
@@ -3344,6 +3419,13 @@ void Change(Id id, s32 delta)
             break;
         case kMinimapSkin:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(MinimapSkin() + delta, kNumMinimapSkins));
+            break;
+        // reG2-3D: GitHub #134: MINIMAP SIZE and MINIMAP ZOOM in steps of 10 %
+        case kMinimapScale:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(MinimapScalePercent() + delta * 10, kMinMinimapPercent, kMaxMinimapScale));
+            break;
+        case kMinimapZoom:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(MinimapZoomPercent() + delta * 10, kMinMinimapZoom, kMaxMinimapZoom));
             break;
         // reG2-3D: HUD STYLE
         case kHudStyle:

@@ -3633,6 +3633,8 @@ void Hud::DrawGui()
 #if defined(GTA2_PORT)
         // reG2-3D: the GTA San Andreas style HUD (HUD STYLE: NEW); with CLASSIC this only puts the cash colour back.
         PortHudSa::Draw(static_cast<s16>(sPlayerStatsFont), static_cast<s16>(sZoneNameFont), static_cast<s16>(sCarNameFont));
+        // reG2-3D: SPEEDOMETER (GitHub #218) and DAMAGE FLASH (GitHub #161), in both HUD styles (port/src/hud_sa.cpp)
+        PortHudSa::DrawOverlays(static_cast<s16>(sPlayerStatsFont));
 #endif
         mPickupText.Draw();
         mBrief.DrawBrief();

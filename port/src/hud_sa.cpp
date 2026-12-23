@@ -6,6 +6,7 @@
 #if defined(GTA2_PORT)
 
 #include "Camera.hpp"
+#include "Car.hpp"
 #include "Draw.hpp"
 #include "enums.hpp"
 #include "Frontend.hpp"
@@ -26,6 +27,7 @@
 #include "winmain.hpp"
 #if defined(GTA2_PORT_SDL)
 #include "minimap_internal.hpp"
+#include <SDL3/SDL.h>
 #endif
 #include <math.h>
 #include <stdio.h>
@@ -993,6 +995,139 @@ void DrawBottomNames(const Canvas& c, s16 zoneFont, s16 carFont)
                        static_cast<u8>(zone.mTransparency));
     }
 }
+#if defined(GTA2_PORT_SDL)
+// reG2-3D: GitHub #218 — SPEEDOMETER: the speed of the player's vehicle in km/h. The game's velocity is in cells per
+// logic step (30 a second); a cell is about kCellMetres long. Smoothed so the digits do not flicker frame to frame.
+const f32 kSpeedCellMetres = 2.2f;
+const f32 kSpeedTick = 1.0f / 30.0f;
+
+void DrawSpeedometer(const Canvas& c, Player* pPlayer, s16 textFont, f32 dt)
+{
+    static f32 sShown;
+    Ped* pPed = pPlayer->GetPlayerPed();
+    Car* pCar = pPed ? pPed->mCar : NULL;
+    f32 kmh = pCar ? pCar->GetVelocity().ToFloat() / kSpeedTick * kSpeedCellMetres * 3.6f : 0.0f;
+    // REG2_3D_SPEEDTEST=<km/h>: the speedometer shows that value even on foot (a test switch, like the other ones).
+    const char* pTest = getenv("REG2_3D_SPEEDTEST");
+    if (!pCar && pTest && *pTest)
+    {
+        kmh = static_cast<f32>(atof(pTest));
+    }
+    else if (!pCar)
+    {
+        sShown = 0.0f;
+        return;
+    }
+    const f32 k = dt > 0.0f ? 1.0f - expf(-dt / 0.12f) : 1.0f;
+    sShown += (kmh - sShown) * k;
+    if (getenv("REG2_HUDDBG"))
+    {
+        static int sN;
+        if ((sN++ % 30) == 0)
+        {
+            fprintf(stderr, "[hud] inCar %d velocity %.4f -> %.1f km/h (shown %.1f)\n", pCar ? 1 : 0,
+                    pCar ? pCar->GetVelocity().ToFloat() : -1.0f, kmh, sShown);
+        }
+    }
+    wchar_t text[24];
+    swprintf(text, L"%d KM/H", static_cast<s32>(sShown + 0.5f));
+    const f32 ui = c.mUi * kNameScale;
+    const f32 top = c.mBottom - (kMarginBottom + 32.0f) * c.mUi;
+    DrawTextScreen(c.X(kRight), top, text, textFont, ui, palette_types_enum::sprites_2, 0);
+}
+
+// reG2-3D: GitHub #161 — DAMAGE FLASH: a red pulse at the screen's edges when the player's health drops.
+void DrawDamageEdge(f32 alpha)
+{
+    const f32 w = static_cast<f32>(gViewCamera->mScreenPxWidth);
+    const f32 h = static_cast<f32>(gViewCamera->mScreenPxHeight);
+    const f32 t = (w < h ? w : h) * 0.16f;
+    const u32 strong = PortMinimap::Rgba(0.85f, 0.06f, 0.06f, alpha);
+    const u32 none = PortMinimap::Rgba(0.85f, 0.06f, 0.06f, 0.0f);
+    // four strips: x0, y0, x1, y1, x2, y2, x3, y3, outer colour, inner colour
+    const f32 strips[4][8] = {
+        {0, 0, w, 0, w, t, 0, t},
+        {0, h, w, h, w, h - t, 0, h - t},
+        {0, 0, 0, h, t, h, t, 0},
+        {w, 0, w, h, w - t, h, w - t, 0},
+    };
+    f32 xyuv[4 * 6 * 4];
+    u32 colours[4 * 6];
+    s32 n = 0;
+    for (s32 i = 0; i < 4; i++)
+    {
+        const f32* r = strips[i];
+        const s32 order[6] = {0, 1, 2, 0, 2, 3};
+        const u32 edge[4] = {strong, strong, none, none};
+        for (s32 v = 0; v < 6; v++)
+        {
+            const s32 c = order[v];
+            xyuv[n * 4 + 0] = r[c * 2 + 0];
+            xyuv[n * 4 + 1] = r[c * 2 + 1];
+            xyuv[n * 4 + 2] = 0.0f;
+            xyuv[n * 4 + 3] = 0.0f;
+            colours[n] = edge[c];
+            n++;
+        }
+    }
+    port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv, colours, n);
+}
+
+void DrawDamageFlash()
+{
+    static const Player* sPlayer;
+    static s16 sLastHealth = -1;
+    static f32 sFlash;
+    static unsigned sLastMs;
+    const unsigned now = SDL_GetTicks();
+    const f32 dt = sLastMs ? (now - sLastMs) / 1000.0f : 0.0f;
+    sLastMs = now;
+    Player* pPlayer = gGame_0x40->mLocalPlayer;
+    Ped* pPed = pPlayer ? pPlayer->GetPlayerPed() : NULL;
+    const s16 health = pPed ? static_cast<s16>(pPed->get_health()) : 0;
+    if (pPlayer != sPlayer || sLastHealth < 0 || health > sLastHealth + 50)
+    {
+        sPlayer = pPlayer;
+        sLastHealth = health;
+        sFlash = 0.0f;
+    }
+    if (health < sLastHealth)
+    {
+        sFlash += static_cast<f32>(sLastHealth - health) / 100.0f * 1.2f + 0.12f;
+        if (sFlash > 1.0f)
+        {
+            sFlash = 1.0f;
+        }
+    }
+    sLastHealth = health;
+    if (sFlash > 0.0f)
+    {
+        sFlash -= dt * 1.6f;
+        if (sFlash < 0.0f)
+        {
+            sFlash = 0.0f;
+        }
+    }
+    // REG2_3D_FLASHTEST=<0..1>: the flash at that strength, to look at it without being shot (a test switch).
+    if (const char* pTest = getenv("REG2_3D_FLASHTEST"))
+    {
+        sFlash = static_cast<f32>(atof(pTest));
+    }
+    if (!PortSettings::DamageFlash() || sFlash <= 0.01f || !gViewCamera)
+    {
+        return;
+    }
+    DrawDamageEdge(0.55f * sFlash);
+}
+#else
+void DrawSpeedometer(const Canvas&, Player*, s16, f32)
+{
+}
+
+void DrawDamageFlash()
+{
+}
+#endif
 } // namespace
 
 bool Active()
@@ -1021,6 +1156,29 @@ void Draw(s16 textFont, s16 zoneFont, s16 carFont)
     DrawFallback(c, pPlayer, textFont);
 #endif
     DrawBottomNames(c, zoneFont, carFont);
+}
+
+// reG2-3D: the port's own HUD overlays in both HUD styles (GitHub #218 SPEEDOMETER, #161 DAMAGE FLASH).
+void DrawOverlays(s16 textFont)
+{
+#if defined(GTA2_PORT_SDL)
+    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer || bStartNetworkGame)
+    {
+        return;
+    }
+    Player* pPlayer = gGame_0x40->mLocalPlayer;
+    DrawDamageFlash(); // reG2-3D: GitHub #161
+    if (PortSettings::Speedometer() && gViewCamera) // reG2-3D: GitHub #218
+    {
+        static unsigned sLastMs;
+        const unsigned now = SDL_GetTicks();
+        const f32 dt = sLastMs ? (now - sLastMs) / 1000.0f : 0.0f;
+        sLastMs = now;
+        DrawSpeedometer(MakeCanvas(), pPlayer, textFont, dt);
+    }
+#else
+    (void)textFont;
+#endif
 }
 
 } // namespace PortHudSa

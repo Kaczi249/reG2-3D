@@ -116,6 +116,11 @@ enum Id
     kMotionBlur,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE: the GAMEPAD LAYOUT page's pad (port/src/pad_layout.cpp)
     kPadPicture,
+    // reG2-3D: GitHub #134 (MINIMAP's own size and zoom) and #218/#161 (SPEEDOMETER, DAMAGE FLASH), HUD group
+    kMinimapScale,
+    kMinimapZoom,
+    kSpeedometer,
+    kDamageFeedback,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -235,6 +240,14 @@ bool Minimap();
 bool MinimapOnly();
 // MINIMAP STYLE: the minimap's skin, an index of PortMinimap's kSkins (0 the police scanner, 1 the round radar).
 s32 MinimapSkin();
+// reG2-3D: MINIMAP SIZE and MINIMAP ZOOM in percent (GitHub #134): the minimap's own scale apart from HUD SCALE and
+// how much more of the map it shows (100 the game's own)
+s32 MinimapScalePercent();
+s32 MinimapZoomPercent();
+// reG2-3D: SPEEDOMETER (GitHub #218) and DAMAGE FLASH (GitHub #161): the speed in a vehicle and a red pulse at the
+// screen's edges when the player is hit (port/src/hud_sa.cpp, both HUD styles)
+bool Speedometer();
+bool DamageFlash();
 
 // CONTROLS: TWIN STICK moves and aims apart on foot (twin_stick.hpp).
 bool TwinStick();

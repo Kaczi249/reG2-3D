@@ -79,7 +79,9 @@ f32 BlocksAcross(const Sprite* pSprite)
 {
     // The game's view is as wide as the camera's height above the player plus 8 (Camera::IsSpriteInView), 7 at rest.
     const f32 height = ToF(gViewCamera->mCurPos.mZ) - ToF(pSprite->mZpos) + 8.0f;
-    return fminf(fmaxf(kMinBlocksAcross * height / kRestHeight, kMinBlocksAcross), kMaxBlocksAcross);
+    // reG2-3D: MINIMAP ZOOM shows more of the map (GitHub #134), 100 % the game's own.
+    const f32 zoom = static_cast<f32>(PortSettings::MinimapZoomPercent()) / 100.0f;
+    return fminf(fmaxf(kMinBlocksAcross * height / kRestHeight, kMinBlocksAcross), kMaxBlocksAcross) * zoom;
 }
 
 
@@ -656,7 +658,8 @@ void Draw()
     // At the screen's bottom left, kept at its distance from that corner of the safe area. The touch controls' stick has
     // that corner: then under the respect bars (three rows 27 apart from 11, Hud.cpp), smaller if the stick needs it.
     const f32 hud = ToF(gViewCamera->mUiScale);
-    f32 ui = hud;
+    // reG2-3D: MINIMAP SIZE scales the minimap alone, apart from HUD SCALE (GitHub #134).
+    f32 ui = hud * static_cast<f32>(PortSettings::MinimapScalePercent()) / 100.0f;
     bool top = false;
 #if defined(__ANDROID__)
     if (PortTouch::Shown())

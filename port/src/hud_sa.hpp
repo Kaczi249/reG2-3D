@@ -19,4 +19,8 @@ bool Active();
 // Active(), nothing otherwise. textFont, zoneFont and carFont are the game's HUD fonts (Hud.cpp's sPlayerStatsFont,
 // sZoneNameFont and sCarNameFont).
 void Draw(s16 textFont, s16 zoneFont, s16 carFont);
+
+// reG2-3D: the port's HUD overlays in both HUD styles: the SPEEDOMETER (GitHub #218) and the DAMAGE FLASH
+// (GitHub #161), each shown while its option is on.
+void DrawOverlays(s16 textFont);
 } // namespace PortHudSa
