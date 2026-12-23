@@ -1676,3 +1676,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      bez mnożnika 0,97 — sprite rysuje drabinę na 76 z 84 px, a wsporniki na 68, więc spłaszczenie dawało całą
      skrzynię na szerokości kabiny. Plan IoU 0,9270 → 0,9516, trójkąty 3 970 → 4 066; flota 380 465 trójkątów,
      średnie plan IoU 0,9600, audyty czyste.
+648. Geometria edytora przeportowana z `MapRenderer.cpp`: wieka diagonali jako pół komórki z właściwymi
+     tabelami flag, ukośne trójkąty czworostronnych diagonali, ściany skosów (trapezy) i ściany bloków częściowych.

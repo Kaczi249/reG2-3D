@@ -22740,3 +22740,25 @@ in turn 648). The cab keeps its own `cab_scale_at` (0.86 nose → 0.98 roof × `
 beside the ladder; the remaining plan misses are 1-4 px of station granularity along the nose taper and the 32 px rear
 handle the art draws at rows 0..1. The Train FB (061, 0.9211), the Box Car (006, 0.9261) and the Transporter (066,
 0.9316) are the fleet's lowest plan scores now.
+
+## Turn 648 — the editor's geometry ported from MapRenderer (ramps, diagonals, partial blocks)
+
+The user: "w edytorze geometria jest rozpierdolona… czy możemy wykorzystać część z naszego renderera w C++? przepisz to
+na pythona".
+
+`build_mesh` in `tools/editor3d/mapeditor3d.py` now follows `Source/MapRenderer.cpp` shape by shape:
+
+- **Wieka diagonali** (`DIAG_LIDS`, `draw_lid` z `sDiagonalLidType` 0/1/3/2): trójkąt narożników (1,2,3) dla 0xB4,
+  (0,2,3) dla 0xB8, (0,1,2) dla 0xBC, (3,0,1) dla 0xC0 i tak samo dla 0xC4..0xD0 — z tabelą flag, którą gra przy tym
+  ustawia (`kDiagonalRightFlags` / `kDiagonalLidFlags` / `kDiagonalLeftFlags`). Wcześniej 0xB4 i 0xC4 rysowały pełną
+  komórkę (zachodzące wieko na ścianę ukośną).
+- **Czworostronne diagonale** (0xC4..0xD0 z wiekiem != 1023): doszedł ukośny trójkąt kaflem boku
+  (`FOUR_SIDED_DIAG`, `Draw4SidedDiagonal*` — wierzchołki szczyt/dół/szczyt i `TransformTriangleUVs` jako
+  `tri4_uvs`), wcześniej go w ogóle nie było.
+- **Skosy (rampy)**: oprócz górnej połaci doszły cztery ściany boczne jako trapezy od `z = level` do powierzchni
+  skosu (`ramp_corner_heights` z `gGmpSlopes`, jak `DrawGradientSlope*` → `DrawLeftSide/RightSide/TopSide/Bottom`);
+  rysowane, gdy sąsiad jest otwarty (albo x-ray), z kaflem danej ściany.
+- **Bloki częściowe** (0xD4..0xF4): oprócz wieka prostokąta doszły cztery ściany na krawędziach tego prostokąta
+  (`partial_face_corners`, `DrawPartialBlock*`).
+- Bil: mesz 501 172 trójkąty (było ~480 tys.), okno startuje, 20 799 braków, wskazywanie działa
+  (`pick_at` → `(127,169,2,4)`), widok `G` 9 421 ścian w kadrze.

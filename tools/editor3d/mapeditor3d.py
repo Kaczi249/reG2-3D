@@ -102,6 +102,95 @@ PARTIAL_SHAPES = {
     0xF0: (0.0, 0.375, 0.625, 1.0),  # bottom-left
     0xF4: (0.375, 0.625, 0.375, 0.625),  # centre
 }
+FLAGS_DIAG_LID = [0x05, 0x0D, 0x25, 0x2D, 0x45, 0x4D, 0x65, 0x6D]  # MapRenderer::kDiagonalLidFlags
+# Wieko bloku diagonalnego to pół komórki (MapRenderer::draw_lid, sDiagonalLidType 0/1/3/2): trójkąt narożników
+# (0=(x,y) 1=(x+1,y) 2=(x+1,y+1) 3=(x,y+1)) i tabela flag, którą gra przy tym ustawia.
+DIAG_LIDS = {
+    0xB4: ((1, 2, 3), "right"), 0xB8: ((0, 2, 3), "lid"),
+    0xBC: ((0, 1, 2), "lid"), 0xC0: ((3, 0, 1), "left"),
+    0xC4: ((1, 2, 3), "right"), 0xC8: ((0, 2, 3), "lid"),
+    0xCC: ((0, 1, 2), "lid"), 0xD0: ((3, 0, 1), "left"),
+}
+# Czworostronne diagonale (0xC4..0xD0 z wiekiem != 1023): ukośny trójkąt z kaflem boku (Draw4SidedDiagonal*):
+# (narożnik x, narożnik y, czy szczyt) trzy wierzchołki i bok, z którego idzie kafel.
+FOUR_SIDED_DIAG = {
+    0xC4: (((1, 0, True), (0, 0, False), (0, 1, True)), "left"),
+    0xC8: (((1, 1, True), (1, 0, False), (0, 0, True)), "right"),
+    0xCC: (((0, 0, True), (0, 1, False), (1, 1, True)), "left"),
+    0xD0: (((0, 1, True), (1, 1, False), (1, 0, True)), "right"),
+}
+
+
+def tri4_uvs(mode, verts=((0.0, 0.0), (32.0, 63.5), (63.5, 0.0))):
+    """UV trójkąta czworostronnej diagonali po obrocie/lustrze (MapRenderer::TransformTriangleUVs)."""
+    out = [list(p) for p in verts]
+    for v in out:
+        if mode == 1:
+            if v[0] == 0.0:
+                v[0] = 63.5
+            elif v[0] > 32.0:
+                v[0] = 0.0
+        elif mode == 2:
+            if v[0] == 0.0:
+                v[1] = 63.5
+            elif v[0] == 32.0:
+                v[0], v[1] = 63.5, 32.0
+            else:
+                v[0] = 0.0
+        elif mode == 3:
+            if v[0] > 32.0:
+                v[0], v[1] = 0.0, 63.5
+            elif v[0] == 32.0:
+                v[0], v[1] = 63.5, 32.0
+        elif mode == 4:
+            if v[0] == 0.0:
+                v[0], v[1] = 63.5, 63.5
+            elif v[0] == 32.0:
+                v[1] = 0.0
+            else:
+                v[0], v[1] = 0.0, 63.5
+        elif mode == 5:
+            v[1] = 0.0 if v[0] == 32.0 else 63.5
+        elif mode == 6:
+            if v[0] == 0.0:
+                v[0] = 63.5
+            elif v[0] == 32.0:
+                v[0], v[1] = 0.0, 32.0
+            else:
+                v[1] = 63.5
+        elif mode == 7:
+            if v[0] == 32.0:
+                v[0], v[1] = 0.0, 32.0
+            elif v[0] == 0.0:
+                v[0], v[1] = 63.5, 63.5
+    return out
+
+
+def ramp_corner_heights(info):
+    """Wysokość powierzchni skosu w narożnikach komórki (0=(x,y), 1=(x+1,y), 2=(x+1,y+1), 3=(x,y+1)) w piętrach."""
+    d, lo, hi = info
+    if d == 1:      # północ: wysoko na y=0
+        return hi, hi, lo, lo
+    if d == 2:      # południe: wysoko na y=1
+        return lo, lo, hi, hi
+    if d == 3:      # zachód: wysoko na x=0
+        return hi, lo, lo, hi
+    return lo, hi, hi, lo  # wschód: wysoko na x=1
+
+
+def partial_face_corners(x, y, level, side, px0, px1, py0, py1):
+    """Ściana prostokąta bloku częściowego (DrawPartialBlock*): krawędź prostokąta od z=level do z=level+1."""
+    fx0, fx1, fy0, fy1 = x + px0, x + px1, y + py0, y + py1
+    z0, z1 = float(level), float(level) + 1.0
+    if side == SIDE_LEFT:
+        return [[fx0, fy0, z0], [fx0, fy0, z1], [fx0, fy1, z1], [fx0, fy1, z0]]
+    if side == SIDE_RIGHT:
+        return [[fx1, fy0, z1], [fx1, fy0, z0], [fx1, fy1, z0], [fx1, fy1, z1]]
+    if side == SIDE_TOP:
+        return [[fx0, fy0, z0], [fx1, fy0, z0], [fx1, fy0, z1], [fx0, fy0, z1]]
+    return [[fx0, fy1, z1], [fx1, fy1, z1], [fx1, fy1, z0], [fx0, fy1, z0]]
+
+
 # A diagonal block's top is half a cell (MapRenderer::draw_lid sDiagonalLidType): corner index triples of the square
 # (0=(x,y) 1=(x+1,y) 2=(x+1,y+1) 3=(x,y+1)).
 DIAGONAL_TOPS = {
@@ -958,92 +1047,122 @@ def build_mesh(m, opts):
                 tri(b, c[0], c[2], c[1], uv[0], uv[2], uv[1], tile)
                 tri(b, c[0], c[3], c[2], uv[0], uv[3], uv[2], tile)
         elif shape == "ramp":
-            if not face_visible(m, i, SIDE_LID, opts):
-                continue
-            # Skos to wysokość nad komórką: rośnie od z0 do z1 wzdłuż kierunku z tabeli gGmpSlopes.
-            info = slope_info(slope)
-            direction, lo, hi_v = info if info is not None else (1, 0.0, 1.0)
-            z0 = float(level)
-            if direction in (1, 2):
-                a = hi_v if direction == 1 else lo
-                c0z = c1z = a
-                c2z = c3z = hi_v if direction == 2 else lo
-            else:
-                a = hi_v if direction == 3 else lo
-                c0z = c3z = a
-                c1z = c2z = hi_v if direction == 4 else lo
-            w = m.lid[i]
-            tile = w & TILE_MASK
-            c = [[float(x), float(y), z0 + c0z],
-                 [float(x + 1), float(y), z0 + c1z],
-                 [float(x + 1), float(y + 1), z0 + c2z],
-                 [float(x), float(y + 1), z0 + c3z]]
-            uv = face_tile_uv(SIDE_LID, w)
+            # Skos: górna połać to quad między wysokościami narożników (gGmpSlopes), a boki to trapezy od z=level
+            # do powierzchni skosu (MapRenderer::DrawGradientSlope* → DrawLeftSide/RightSide/TopSide/Bottom).
+            info = slope_info(slope) or (1, 0.0, 1.0)
+            hs = ramp_corner_heights(info)
+            base = float(level)
             b = buf(level, x, y)
-            tri(b, c[0], c[1], c[2], uv[0], uv[1], uv[2], tile)
-            tri(b, c[0], c[2], c[3], uv[0], uv[2], uv[3], tile)
+            if face_visible(m, i, SIDE_LID, opts):
+                w = m.lid[i]
+                tile = w & TILE_MASK
+                c = [[float(x), float(y), base + hs[0]], [float(x + 1), float(y), base + hs[1]],
+                     [float(x + 1), float(y + 1), base + hs[2]], [float(x), float(y + 1), base + hs[3]]]
+                uv = face_tile_uv(SIDE_LID, w)
+                tri(b, c[0], c[1], c[2], uv[0], uv[1], uv[2], tile)
+                tri(b, c[0], c[2], c[3], uv[0], uv[2], uv[3], tile)
+            for side in range(4):
+                if not opts.get("xray") and not m.cell_is_air(
+                        x + NEIGHBOUR[side][0], y + NEIGHBOUR[side][1], level):
+                    continue
+                sw_ = m.word(i, side)
+                if opts["empty"] and (sw_ & TILE_MASK) != 0:
+                    continue
+                if (sw_ & TILE_MASK) == 0 and not (opts["empty"] or opts.get("hidden_only")
+                                                   or opts.get("gaps_only")):
+                    continue
+                st = sw_ & TILE_MASK
+                suv = face_tile_uv(side, sw_)
+                if side == SIDE_LEFT:
+                    sc = [[x, y, base], [x, y, base + hs[0]], [x, y + 1, base + hs[3]], [x, y + 1, base]]
+                elif side == SIDE_RIGHT:
+                    sc = [[x + 1, y, base + hs[1]], [x + 1, y, base], [x + 1, y + 1, base], [x + 1, y + 1, base + hs[2]]]
+                elif side == SIDE_TOP:
+                    sc = [[x, y, base], [x + 1, y, base], [x + 1, y, base + hs[1]], [x, y, base + hs[0]]]
+                else:
+                    sc = [[x, y + 1, base + hs[3]], [x + 1, y + 1, base + hs[2]], [x + 1, y + 1, base], [x, y + 1, base]]
+                tri(b, sc[0], sc[1], sc[2], suv[0], suv[1], suv[2], st)
+                tri(b, sc[0], sc[2], sc[3], suv[0], suv[2], suv[3], st)
         elif shape == "diag":
             w = m.lid[i]
             tile = w & TILE_MASK
+            b = buf(level, x, y)
             if sb in THREE_SIDED_TOPS and tile == 1023:
-                # trójstronna diagonal: wieko to dummy 1023, szczyt idzie kaflem ściany bocznej (jak w grze)
+                # trójstronna diagonal: wieko to dummy 1023, szczyt idzie kaflem ściany bocznej (Draw3SidedDiagonal*)
                 corners3, src = THREE_SIDED_TOPS[sb]
                 sw = m.left[i] if src == "left" else m.right[i]
                 if face_visible(m, i, SIDE_LID, opts) and (sw & TILE_MASK) != 0:
                     c = face_corners(x, y, level, SIDE_LID)
                     uv3 = tri3_uvs((sw >> 13) & 7, THREE_SIDED_UVS)
-                    b = buf(level, x, y)
+                    tri(b, c[corners3[0]], c[corners3[1]], c[corners3[2]], uv3[0], uv3[1], uv3[2], sw & TILE_MASK)
+            else:
+                if face_visible(m, i, SIDE_LID, opts):
+                    corners3, ftype = DIAG_LIDS.get(sb, ((0, 1, 2), "lid"))
+                    c = face_corners(x, y, level, SIDE_LID)
+                    uv = [[0.5, 0.5], [63.5, 0.5], [63.5, 63.5], [0.5, 63.5]]
+                    table = FLAGS_DIAG_RIGHT if ftype == "right" else (FLAGS_DIAG_LEFT if ftype == "left" else FLAGS_LID)
+                    apply_tile_flags(table[(w >> 13) & 7], uv)
                     tri(b, c[corners3[0]], c[corners3[1]], c[corners3[2]],
-                        uv3[0], uv3[1], uv3[2], sw & TILE_MASK)
-            elif face_visible(m, i, SIDE_LID, opts):
-                c = face_corners(x, y, level, SIDE_LID)
-                uv = face_tile_uv(SIDE_LID, w)
-                b = buf(level, x, y)
-                for t in DIAGONAL_TOPS.get(sb, [(0, 1, 2), (0, 2, 3)]):
-                    tri(b, c[t[0]], c[t[1]], c[t[2]], uv[t[0]], uv[t[1]], uv[t[2]], tile)
-            if sb in (0xB4, 0xB8, 0xBC, 0xC0):
-                b = buf(level, x, y)
-                dw = diag_word_block(m, i, sb)
-                if face_visible(m, i, SIDE_DIAG, opts) and ((dw & TILE_MASK) != 0 or opts["empty"]
-                                                            or opts.get("hidden_only") or opts.get("gaps_only")):
-                    dc = diag_face_corners(x, y, level, sb)
-                    duv = [[0.5, 0.5], [63.5, 0.5], [63.5, 63.5], [0.5, 63.5]]
-                    left = sb in (0xB4, 0xBC)
-                    apply_tile_flags((FLAGS_DIAG_LEFT if left else FLAGS_DIAG_RIGHT)[(dw >> 13) & 7], duv)
-                    dt = dw & TILE_MASK
-                    tri(b, dc[0], dc[1], dc[2], duv[0], duv[1], duv[2], dt)
-                    tri(b, dc[0], dc[2], dc[3], duv[0], duv[2], duv[3], dt)
-                for side in range(4):
-                    if not diag_side_face(sb, side):
-                        continue
-                    if not face_visible(m, i, side, opts):
-                        continue
-                    sw = m.word(i, side)
-                    st = sw & TILE_MASK
-                    sc = face_corners(x, y, level, side)
-                    suv = face_tile_uv(side, sw)
-                    tri(b, sc[0], sc[1], sc[2], suv[0], suv[1], suv[2], st)
-                    tri(b, sc[0], sc[2], sc[3], suv[0], suv[2], suv[3], st)
-        else:  # partial
-            if not face_visible(m, i, SIDE_LID, opts):
-                continue
-            w = m.lid[i]
-            tile = w & TILE_MASK
+                        uv[corners3[0]], uv[corners3[1]], uv[corners3[2]], tile)
+                if sb in (0xB4, 0xB8, 0xBC, 0xC0):
+                    dw = diag_word_block(m, i, sb)
+                    if face_visible(m, i, SIDE_DIAG, opts) and ((dw & TILE_MASK) != 0 or opts["empty"]
+                                                                or opts.get("hidden_only") or opts.get("gaps_only")):
+                        dc = diag_face_corners(x, y, level, sb)
+                        duv = [[0.5, 0.5], [63.5, 0.5], [63.5, 63.5], [0.5, 63.5]]
+                        left = sb in (0xB4, 0xBC)
+                        apply_tile_flags((FLAGS_DIAG_LEFT if left else FLAGS_DIAG_RIGHT)[(dw >> 13) & 7], duv)
+                        dt = dw & TILE_MASK
+                        tri(b, dc[0], dc[1], dc[2], duv[0], duv[1], duv[2], dt)
+                        tri(b, dc[0], dc[2], dc[3], duv[0], duv[2], duv[3], dt)
+                elif sb in FOUR_SIDED_DIAG:
+                    # czworostronna diagonal: ukośny trójkąt kaflem boku (Draw4SidedDiagonal*)
+                    (pts, src) = FOUR_SIDED_DIAG[sb]
+                    sw = m.left[i] if src == "left" else m.right[i]
+                    if (sw & TILE_MASK) != 0:
+                        c3 = [[x + px, y + py, float(level) + (1.0 if top else 0.0)] for px, py, top in pts]
+                        uv3 = tri4_uvs((sw >> 13) & 7)
+                        tri(b, c3[0], c3[1], c3[2], uv3[0], uv3[1], uv3[2], sw & TILE_MASK)
+            for side in range(4):
+                if not diag_side_face(sb, side):
+                    continue
+                if not face_visible(m, i, side, opts):
+                    continue
+                sw = m.word(i, side)
+                st = sw & TILE_MASK
+                sc = face_corners(x, y, level, side)
+                suv = face_tile_uv(side, sw)
+                tri(b, sc[0], sc[1], sc[2], suv[0], suv[1], suv[2], st)
+                tri(b, sc[0], sc[2], sc[3], suv[0], suv[2], suv[3], st)
+        else:  # partial: prostokąt w komórce + jego cztery ściany (DrawPartialBlock*)
             px0, px1, py0, py1 = PARTIAL_SHAPES.get(sb, (0.0, 1.0, 0.0, 1.0))
-            full = face_tile_uv(SIDE_LID, w)
-            c = [[x + px0, y + py0, level + 1.0], [x + px1, y + py0, level + 1.0],
-                 [x + px1, y + py1, level + 1.0], [x + px0, y + py1, level + 1.0]]
-            uv = []
-            for k, (fx, fy) in enumerate(((px0, py0), (px1, py0), (px1, py1), (px0, py1))):
-                # dwuliniowo w kwadracie kafla (kolejność narożników jak w face_tile_uv)
-                u = ((1 - fx) * (1 - fy) * full[0][0] + fx * (1 - fy) * full[1][0] + fx * fy * full[2][0] +
-                     (1 - fx) * fy * full[3][0])
-                v = ((1 - fx) * (1 - fy) * full[0][1] + fx * (1 - fy) * full[1][1] + fx * fy * full[2][1] +
-                     (1 - fx) * fy * full[3][1])
-                uv.append([u, v])
             b = buf(level, x, y)
-            tri(b, c[0], c[1], c[2], uv[0], uv[1], uv[2], tile)
-            tri(b, c[0], c[2], c[3], uv[0], uv[2], uv[3], tile)
+            if face_visible(m, i, SIDE_LID, opts):
+                w = m.lid[i]
+                tile = w & TILE_MASK
+                full = face_tile_uv(SIDE_LID, w)
+                c = [[x + px0, y + py0, level + 1.0], [x + px1, y + py0, level + 1.0],
+                     [x + px1, y + py1, level + 1.0], [x + px0, y + py1, level + 1.0]]
+                uv = []
+                for fx, fy in ((px0, py0), (px1, py0), (px1, py1), (px0, py1)):
+                    # dwuliniowo w kwadracie kafla (kolejność narożników jak w face_tile_uv)
+                    u = ((1 - fx) * (1 - fy) * full[0][0] + fx * (1 - fy) * full[1][0] + fx * fy * full[2][0] +
+                         (1 - fx) * fy * full[3][0])
+                    v = ((1 - fx) * (1 - fy) * full[0][1] + fx * (1 - fy) * full[1][1] + fx * fy * full[2][1] +
+                         (1 - fx) * fy * full[3][1])
+                    uv.append([u, v])
+                tri(b, c[0], c[1], c[2], uv[0], uv[1], uv[2], tile)
+                tri(b, c[0], c[2], c[3], uv[0], uv[2], uv[3], tile)
+            for side in range(4):
+                sw = m.word(i, side)
+                if (sw & TILE_MASK) == 0 and not opts["empty"]:
+                    continue
+                if opts["empty"] and (sw & TILE_MASK) != 0:
+                    continue
+                sc = partial_face_corners(x, y, level, side, px0, px1, py0, py1)
+                suv = face_tile_uv(side, sw)
+                tri(b, sc[0], sc[1], sc[2], suv[0], suv[1], suv[2], sw & TILE_MASK)
+                tri(b, sc[0], sc[2], sc[3], suv[0], suv[2], suv[3], sw & TILE_MASK)
     return {k: np.asarray(v, dtype=np.float32).reshape(-1, 5) for k, v in buffers.items() if v}
 
 
