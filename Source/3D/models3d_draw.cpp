@@ -7895,7 +7895,11 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     static const bool sCapDbg = getenv("REG2_3D_VKCAPDBG") != nullptr;
     const auto captureStart = std::chrono::steady_clock::now();
     PortVkModels::Draw draw;
-    memset(&draw, 0, sizeof(draw));
+    // Turn 670: only the 17 uniform rows are zeroed here (the columns nobody sets read as zero, as the whole-struct
+    // memset this used to do gave them) — the 3 KB of bones left the struct for PortVkModels' bone list, and a draw
+    // that is not skinned reads none of them.
+    memset(&draw.mRows[0][0], 0, sizeof(draw.mRows));
+    draw.mBoneIndex = -1;
     draw.mPass = CurrentLightPass();
     draw.mModel = model;
     draw.mMesh = mesh;
@@ -7907,7 +7911,7 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
             memcpy(pDst, sUniformValues[static_cast<size_t>(loc)].mValues, sizeof(float) * static_cast<size_t>(count));
         }
     };
-    float* pRows = &draw.mBlock.mRows[0][0];
+    float* pRows = &draw.mRows[0][0];
     read(uOffset, 3, pRows + 0 * 4 + 0);
     read(uScale, 1, pRows + 0 * 4 + 3);
     read(uAngle, 1, pRows + 1 * 4 + 0);
@@ -7950,11 +7954,19 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     read(uPlanTexel, 2, pRows + 15 * 4 + 0);
     read(uRimBand, 3, pRows + 16 * 4 + 0);
     read(uMatKind, 1, pRows + 16 * 4 + 3);
-    for (int b = 0; b < PortVkModels::kMaxBones; b++)
+    // Turn 670: the 48 bone matrices are read only for a skinned draw (a walking body; uSkinned is row 2 col 3). A
+    // rigid draw — a car, a prop, a tree — leaves them out: three kilobytes a draw that the shader never samples
+    // (models.vert.glsl reads uBones only under uSkinned > 0.5), which was most of what the capture walk copied.
+    if (pRows[2 * 4 + 3] > 0.5f)
     {
-        read(uBoneLocs[b], 16, &draw.mBlock.mBones[b][0]);
+        float bones[PortVkModels::kMaxBones * 16] = {};
+        for (int b = 0; b < PortVkModels::kMaxBones; b++)
+        {
+            read(uBoneLocs[b], 16, &bones[b * 16]);
+        }
+        draw.mBoneIndex = PortVkModels::AddDrawBones(bones);
     }
-    read(uAttachMatrix, 16, draw.mBlock.mAttachMatrix);
+    read(uAttachMatrix, 16, draw.mAttachMatrix);
     // The texture units the model program samples: 0 = sheet or plan sprite, 2 = rim strip, 3 = end strip,
     // 10 = class map, 11 = detail — from the bindings ModelBindTexture tracked as the draw loop made them (turn 335;
     // the six glGetIntegerv queries and six unit switches a draw are gone).

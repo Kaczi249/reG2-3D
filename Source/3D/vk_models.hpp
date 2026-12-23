@@ -26,6 +26,11 @@ struct Block
 // One captured draw: a (model, mesh) pair and the state the GL program had when it drew it. `mSeq` is the position
 // in the frame's GL draw order across both programs (the sprite cards come before the models, the flames and the
 // effect quads after them).
+// Turn 670: the draw no longer carries the 3 KB of bone matrices — the colour, reflection and caster lists made
+// 3.5 KB a draw, which the GL walk zeroed and copied twice per pass (memset in CaptureModelDraw, the copy into
+// this vector). The ModelFrame block's rows and attach matrix sit here and the bones of a skinned draw live in the
+// shared bone list (`AddDrawBones`/`GetDrawBones`, mBoneIndex = -1 for a rigid car, prop or tree whose uSkinned is
+// 0 and whose bones the shader never reads).
 struct Draw
 {
     int mSeq;
@@ -36,7 +41,10 @@ struct Draw
     int mMesh;
     int mIndexCount;
     int mTextures[kTextureSlots];  // indices into the texture snapshot; -1 when the unit was unbound
-    Block mBlock;
+    // The ModelFrame block's uniform rows and the attach matrix (Block's layout without the bones).
+    float mRows[kBlockRows][4];
+    float mAttachMatrix[16];
+    int mBoneIndex;  // index into the bone list, -1 when the draw is not skinned
 };
 
 // One captured sprite-program quad (the game's sprite cards, the flame particles, the effect quads): the five
@@ -71,6 +79,11 @@ struct SpriteDraw
     int mDepthTest;   // 1 = on, 0 = off (the effect quads drawn over the bodies)
     int mFirstVert, mNumVerts; // its triangles in PortModels3DDraw::SpriteVerts()
 };
+
+// Turn 670: the bone matrices (kMaxBones x 16 floats = 3 072 B) of one skinned captured draw. AddDrawBones appends
+// the block and returns its index for Draw::mBoneIndex; GetDrawBones returns it, or null for -1.
+int AddDrawBones(const float* pBones);
+const float* GetDrawBones(int boneIndex);
 
 // Turn 345: one top-down sprite card captured for the shadow maps (tdsprites.cpp): the quad's four corners in world
 // space (bl, br, tr, tl) and their sprite UVs, `mTexture` the GL texture id it samples (RegisterTexture's key).

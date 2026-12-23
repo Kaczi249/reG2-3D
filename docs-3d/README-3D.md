@@ -6760,3 +6760,14 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   fingers (art cols 6..11, 16..21, 58..63, 68..73) are boxes.
 - Numbers: Transporter 0.9468 -> 0.9754, triangles 1 872 -> 1 936; fleet 388 535 triangles, slivers 16 900, plan
   IoU mean 0.9657, audits 83/83 clean.
+
+### Vulkan: the captured draw and the host buffers (turn 672)
+
+- `PortVkModels::Draw` holds the ModelFrame rows (17 × vec4) and the attach matrix only; the 48 bone matrices live in
+  `PortVkModels`' bone list (`AddDrawBones`/`GetDrawBones`, `Draw::mBoneIndex`) and only a skinned draw has them
+  (`uSkinned` > 0.5; a rigid car, prop or tree leaves 3 KB per draw out). `WriteModelBlock` writes 336 B for a rigid
+  draw and the bones at the `Block` layout's bone offset for a skinned one.
+- `CreateHostBuffer` takes a `HostMemory` preference: `kHostDeviceLocal` (device local + host visible + coherent — the
+  BAR) for the world vertex buffer and the model meshes the GPU reads every frame, `kHostCached` for the per-shot
+  uniform blocks, `kHostPlain` (host visible + coherent) for staging. `REG2_3D_VKHOSTMEM=0` restores the old
+  first-match selection (A/B), `REG2_3D_VKHOSTDBG=1` logs the memory type, flags and heap of every host buffer.

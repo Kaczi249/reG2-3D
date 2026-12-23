@@ -1,5 +1,6 @@
 #include "vk_models.hpp"
 
+#include <array>
 #include <cstring>
 #include <vector>
 
@@ -23,6 +24,8 @@ std::vector<TextureEntry> sTextures;
 std::vector<Draw> sDraws;
 std::vector<Draw> sCasterDraws;
 std::vector<Draw> sReflectDraws;
+// Turn 670: the bones of the skinned draws (see Draw::mBoneIndex).
+std::vector<std::array<float, kMaxBones * 16>> sDrawBones;
 std::vector<SpriteDraw> sSpriteDraws;
 std::vector<SpriteDraw> sCasterSpriteDraws;
 std::vector<CardDraw> sCasterCards;
@@ -58,6 +61,7 @@ void BeginFrame()
     sDraws.clear();
     sCasterDraws.clear();
     sReflectDraws.clear();
+    sDrawBones.clear();
     sSpriteDraws.clear();
     sCasterSpriteDraws.clear();
     sReflectSpriteDraws.clear();
@@ -70,20 +74,28 @@ void BeginFrame()
 
 void AddDraw(const Draw& draw)
 {
-    Draw copy = draw;
-    copy.mSeq = sSeq++;
-    if (copy.mPass == -1)
+    // Turn 670: straight into its list — one copy of the ~420 B draw instead of a local copy and a push.
+    std::vector<Draw>& target = draw.mPass == -1 ? sDraws : (draw.mPass <= -2 ? sReflectDraws : sCasterDraws);
+    target.push_back(draw);
+    target.back().mSeq = sSeq++;
+}
+
+int AddDrawBones(const float* pBones)
+{
+    std::array<float, kMaxBones * 16> bones;
+    memcpy(bones.data(), pBones, sizeof(float) * bones.size());
+    const int index = static_cast<int>(sDrawBones.size());
+    sDrawBones.push_back(bones);
+    return index;
+}
+
+const float* GetDrawBones(int boneIndex)
+{
+    if (boneIndex < 0 || boneIndex >= static_cast<int>(sDrawBones.size()))
     {
-        sDraws.push_back(copy);
+        return nullptr;
     }
-    else if (copy.mPass <= -2)
-    {
-        sReflectDraws.push_back(copy);
-    }
-    else
-    {
-        sCasterDraws.push_back(copy);
-    }
+    return sDrawBones[static_cast<size_t>(boneIndex)].data();
 }
 
 unsigned int FrameSerial()

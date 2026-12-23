@@ -716,7 +716,18 @@ SkyPush MakeSkyPush(const SkyParams& params)
     return push;
 }
 
-bool CreateHostBuffer(unsigned int bytes, VkBufferUsageFlags usage, VkBuffer* pBuffer, VkDeviceMemory* pMemory)
+// Turn 670: which host memory a buffer asks for. Vulkan's host-visible types are not one kind: on a desktop with a
+// resizable BAR there is a device-local host-visible one (the GPU reads it from its own memory) and a cached system
+// one (the CPU writes it at RAM speed), besides the plain uncached system one the first match used to pick for
+// everything. `prefer` is a VkMemoryPropertyFlags set tried first, then the plain host-visible|coherent.
+enum HostMemory
+{
+    kHostPlain = 0,       // host visible | coherent (the old first match: staging copies)
+    kHostDeviceLocal = 1, // device local | host visible | coherent (the BAR): buffers the GPU reads every frame
+    kHostCached = 2,      // host visible | coherent | cached: blocks the CPU rewrites every shot
+};
+bool CreateHostBuffer(unsigned int bytes, VkBufferUsageFlags usage, VkBuffer* pBuffer, VkDeviceMemory* pMemory,
+                      HostMemory prefer = kHostPlain)
 {
     VkBufferCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -732,8 +743,35 @@ bool CreateHostBuffer(unsigned int bytes, VkBufferUsageFlags usage, VkBuffer* pB
     VkMemoryAllocateInfo allocate = {};
     allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocate.allocationSize = requirements.size;
-    allocate.memoryTypeIndex =
-        MemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    allocate.memoryTypeIndex = 0xFFFFFFFFu;
+    const char* pHostMem = getenv("REG2_3D_VKHOSTMEM");
+    const bool sNoPref = pHostMem != nullptr && *pHostMem && atoi(pHostMem) == 0;
+    if (!sNoPref && prefer == kHostDeviceLocal)
+    {
+        allocate.memoryTypeIndex = MemoryType(requirements.memoryTypeBits,
+                                              VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    }
+    else if (!sNoPref && prefer == kHostCached)
+    {
+        allocate.memoryTypeIndex = MemoryType(requirements.memoryTypeBits,
+                                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                                  VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    }
+    if (allocate.memoryTypeIndex == 0xFFFFFFFFu)
+    {
+        allocate.memoryTypeIndex = MemoryType(requirements.memoryTypeBits,
+                                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    }
+    if (getenv("REG2_3D_VKHOSTDBG") && allocate.memoryTypeIndex < sMemory.memoryTypeCount)
+    {
+        const VkMemoryType& type = sMemory.memoryTypes[allocate.memoryTypeIndex];
+        fprintf(stderr, "[vk3d] host buffer %u bytes (want %d): memory type %u (flags 0x%x), heap %u\n", bytes,
+                static_cast<int>(prefer), allocate.memoryTypeIndex, static_cast<unsigned int>(type.propertyFlags),
+                type.heapIndex);
+    }
     if (allocate.memoryTypeIndex == 0xFFFFFFFFu ||
         sVk.vkAllocateMemory(sDevice, &allocate, nullptr, pMemory) != VK_SUCCESS)
     {
@@ -764,20 +802,23 @@ bool UploadBuffer(VkBuffer buffer, VkDeviceMemory memory, const void* pData, uns
     return true;
 }
 
-// Turn 668: one ModelFrame block (PortVkModels::Block) written straight into host memory. A draw the shader skips
-// the skinning of (uSkinned <= 0.5 — a rigid car, a prop, a tree) only reads the rows and the attach matrix (336 B);
-// its 48 bones (3 072 B, all zeros) are never read, so they are copied only for a skinned draw (a walking ped's
-// body). The blocks used to be memcpy'd whole into a zeroed vector and from there into the buffer — 3.4 KB and two
-// copies per draw, ~3 MB a list at a busy junction, which was the shot's build time.
-void WriteModelBlock(unsigned char* pDst, const PortVkModels::Block& block)
+// Turn 668: one ModelFrame block (PortVkModels::Block's layout) written straight into host memory. A draw the shader
+// skips the skinning of (uSkinned <= 0.5 — a rigid car, a prop, a tree) only reads the rows and the attach matrix
+// (336 B); its 48 bones (3 072 B) are never read, so they are copied only for a skinned draw (a walking ped's body)
+// — and since turn 670 they are not even carried by the captured draw, only by PortVkModels' bone list. The blocks
+// used to be memcpy'd whole into a zeroed vector and from there into the buffer — 3.4 KB and two copies per draw.
+void WriteModelBlock(unsigned char* pDst, const PortVkModels::Draw& draw)
 {
-    if (block.mRows[2][3] > 0.5f)
+    memcpy(pDst, &draw.mRows[0][0], sizeof(draw.mRows));
+    memcpy(pDst + offsetof(PortVkModels::Block, mAttachMatrix), draw.mAttachMatrix, sizeof(draw.mAttachMatrix));
+    if (draw.mRows[2][3] > 0.5f)
     {
-        memcpy(pDst, &block, sizeof(block));
-        return;
+        const float* pBones = PortVkModels::GetDrawBones(draw.mBoneIndex);
+        if (pBones)
+        {
+            memcpy(pDst + offsetof(PortVkModels::Block, mBones), pBones, sizeof(PortVkModels::Block::mBones));
+        }
     }
-    memcpy(pDst, &block.mRows[0][0], sizeof(block.mRows));
-    memcpy(pDst + offsetof(PortVkModels::Block, mAttachMatrix), block.mAttachMatrix, sizeof(block.mAttachMatrix));
 }
 
 void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, unsigned int baseMip,
@@ -1207,8 +1248,10 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
     }
     const unsigned int vertexBytes =
         totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+    // Turn 670: the world's vertices are read by the GPU every frame (tens of MB at a junction): the device-local
+    // host-visible memory (the BAR) when the device has it, so the reads do not cross PCIe.
     if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &sWorldCache.mVertexBuffer,
-                          &sWorldCache.mVertexMemory))
+                          &sWorldCache.mVertexMemory, kHostDeviceLocal))
     {
         Log("world vertex buffer failed");
         return false;
@@ -3149,9 +3192,12 @@ const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
     }
     const unsigned int vertexBytes = static_cast<unsigned int>(vertices.size() * sizeof(float));
     const unsigned int indexBytes = static_cast<unsigned int>(src.mIdx.size() * sizeof(unsigned int));
-    if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &slot.mVertex, &slot.mVertexMemory) ||
+    // Turn 670: the meshes are read every frame — device-local host visible (the BAR) when the device has one.
+    if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &slot.mVertex, &slot.mVertexMemory,
+                          kHostDeviceLocal) ||
         !UploadBuffer(slot.mVertex, slot.mVertexMemory, &vertices[0], vertexBytes) ||
-        !CreateHostBuffer(indexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &slot.mIndex, &slot.mIndexMemory) ||
+        !CreateHostBuffer(indexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &slot.mIndex, &slot.mIndexMemory,
+                          kHostDeviceLocal) ||
         !UploadBuffer(slot.mIndex, slot.mIndexMemory, &src.mIdx[0], indexBytes))
     {
         Log("model mesh upload failed");
@@ -3358,7 +3404,9 @@ bool EnsureBuffer(unsigned int bytes, VkBufferUsageFlags usage, VkBuffer* pBuffe
         *pMemory = VK_NULL_HANDLE;
     }
     *pCapacity = 0;
-    if (!CreateHostBuffer(bytes, usage, pBuffer, pMemory))
+    // Turn 670: these are the per-shot uniform blocks (the model and caster lists, the shadow slices): the CPU
+    // rewrites them every shot, so cached host memory when the device offers it.
+    if (!CreateHostBuffer(bytes, usage, pBuffer, pMemory, kHostCached))
     {
         return false;
     }
@@ -3437,7 +3485,7 @@ unsigned long long CasterPassHash(int pass, int casterModelCount, int casterSpri
         mixWord(static_cast<unsigned int>(pDraw->mIndexCount));
         // Rows 0..10 of the block: offset, scale, angle, prone, tilt, door, attach, turret, dent, damage. The bones of
         // a walking body move its limbs too, but a body that walks moves its offset (row 0) as well.
-        mixFloats(&pDraw->mBlock.mRows[0][0], 11 * 4);
+        mixFloats(&pDraw->mRows[0][0], 11 * 4);
     }
     for (int i = 0; i < casterSpriteCount; i++)
     {
@@ -4760,8 +4808,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 continue;
             }
-            WriteModelBlock(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(i) * kModelStride,
-                            pDraw->mBlock);
+            WriteModelBlock(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(i) * kModelStride, *pDraw);
             modelRanges[static_cast<size_t>(i)].mMesh = pMesh;
             std::array<int, PortVkModels::kTextureSlots> texKey;
             for (int t = 0; t < PortVkModels::kTextureSlots; t++)
@@ -4915,8 +4962,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 continue;
             }
-            WriteModelBlock(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(i) * kModelStride,
-                            pDraw->mBlock);
+            WriteModelBlock(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(i) * kModelStride, *pDraw);
             casterModelRanges[static_cast<size_t>(i)].mMesh = pMesh;
             // The depth-pass model fragment samples only the sheet (binding 1) for the foliage cut-out, so the set
             // is grouped by that texture alone.

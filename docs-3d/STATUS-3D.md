@@ -23587,3 +23587,39 @@ art's rows two down.
 **Tried here and reverted**: clipping the deck at the horn rows (252) with the horns as boxes — the slab's own
 boundary leaves one pixel row painted at the cut, so the art's gap read solid there; keeping the deck to the end
 plane (36 px cap + the cols 22..57 gap) matches the art's horns exactly and is what went in.
+
+## Turn 672 — Vulkan: the captured draw no longer carries 3 KB of bones (the capture walk), and the host buffers get the memory type they were meant to have (world vertices in the BAR)
+
+Continuation of the renderer optimization pass (the user: "kontynuuj"). After turn 669 the remaining frame cost was
+the GL capture walk (models 0.34, reflection 0.37–0.44, near shadow 0.46–0.87 ms) and the GPU world pass
+(`sky+world` 1.3 ms at 2560×1440). `REG2_3D_VKBLKDBG`-style timers inside the shot build showed the per-draw
+ModelFrame block write at 0.22–0.25 ms for ~950 draws and map lookups at only 0.02–0.05 ms.
+
+- **`PortVkModels::Draw` without the inline bone matrices** (`vk_models.hpp/.cpp`, `models3d_draw.cpp`
+  `CaptureModelDraw`, `vk3d.cpp` `WriteModelBlock`). The captured draw was 3.5 KB: 272 B of uniform rows + **48 bone
+  matrices (3 072 B)** + the attach matrix. Every draw of every pass paid for the bones — `memset(&draw, 0,
+  sizeof(draw))` zeroed 3.5 KB, the bones were read from `sUniformValues` with 48 `read()` calls, the draw was
+  copied into the list (3.5 KB) — 860 colour + ~800 caster draws + the reflection pass ≈ 10 MB of copies a frame,
+  with the bones of a rigid car or a tree all zeros and never sampled (`models.vert.glsl` reads `uBones` only under
+  `uSkinned > 0.5`). Now the draw holds the rows and the attach matrix only (~420 B); a skinned draw (a walking
+  body, `uSkinned` = row 2 col 3 > 0.5) has its bones read into `PortVkModels`' bone list (`AddDrawBones` /
+  `GetDrawBones`, `Draw::mBoneIndex`), a rigid one leaves them out entirely. `CaptureModelDraw` zeroes just the 68
+  row floats, `AddDraw` pushes straight into its list (one copy), and `WriteModelBlock` writes rows (272 B) + attach
+  (64 B) and, for a skinned draw only, the bones at the `Block` layout's bone offset. `Block` stays the UBO layout
+  description (`sizeof`/`offsetof`).
+- **Host buffer memory types** (`vk3d.cpp` `CreateHostBuffer`, new `HostMemory` preference). `MemoryType(bits,
+  HOST_VISIBLE|HOST_COHERENT)` returned the first matching type — on this RADV device type 2, plain uncached system
+  RAM, for **every** buffer: staging, the world's vertex buffer (read by the GPU every frame), the model meshes and
+  the per-shot uniform blocks. Now: the buffers the GPU reads every frame ask for `DEVICE_LOCAL|HOST_VISIBLE|
+  HOST_COHERENT` (type 3, the resizable BAR's VRAM, fallback to the old pair on a device without one) and the
+  per-shot blocks (`EnsureBuffer`: model/caster/sprite lists, shadow slices) for `HOST_CACHED`. Switches:
+  `REG2_3D_VKHOSTMEM=0` keeps the old first-match selection for an A/B, `REG2_3D_VKHOSTDBG=1` prints the chosen
+  type/flags/heap per buffer.
+- **Measured** (TPP at 90/96, hour 12, clear, 2560×1440, `REG2_3D_VKGPU=1`): GPU stage `sky+world` **1.38–1.40 →
+  1.02–1.03 ms**, `models` **0.14 → 0.08–0.09 ms** (A/B: `REG2_3D_VKHOSTMEM=0` against the default, same machine);
+  the capture walk at a ~6.7 ms frame period `models` 0.34 → 0.22, `reflection` 0.37–0.44 → 0.22–0.26, `near shadow`
+  0.46–0.87 → 0.37–0.57 ms; `compose` 4.6–4.9 → 3.7–3.8 ms; build medians (machine loaded by other sessions'
+  compiles) 1.81 → 1.44 ms, the `modelblocks` step 0.67 → 0.31 ms. fps 152–156 at the view. (CPU numbers are noisy:
+  other sessions were compiling during the runs; the GPU timestamps above are the stable ones.)
+- **Checked**: TPP and top-down 3D view render as before (screenshots; peds animate with their bones, cars/props
+  intact); `VKHOSTMEM=0` reproduces the old stage times.

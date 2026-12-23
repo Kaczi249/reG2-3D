@@ -3929,7 +3929,7 @@ void PumpModelShots()
             for (int d = 0; d < PortVkModels::DrawCount(); d++)
             {
                 const PortVkModels::Draw* pDraw = PortVkModels::GetDraw(d);
-                if (pDraw && pDraw->mBlock.mRows[2][3] > 0.5f)
+                if (pDraw && pDraw->mRows[2][3] > 0.5f)
                 {
                     skinned++;
                 }

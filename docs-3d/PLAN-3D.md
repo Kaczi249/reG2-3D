@@ -1779,3 +1779,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      płaszczyznach końcowych — pudło modelu było 5,5 % dłuższe od artu, więc plan czytał każdy wiersz 2 px obok),
      strop kończy się własnymi wierszami artu (36 px w 2..3, 38 w 4..5, 40 od 6; przód 36 px z luką 22..57) i cztery
      tylne palce jako boxy. Plan 0.9468 → 0.9754, 1936 tris; flota 388 535, średnia 0.9657.
+672. Vulkan: `Draw` bez 48 macierzy kości (3,5 KB → ~420 B na rysunek; kości tylko dla skina w osobnej liście
+     `AddDrawBones`/`GetDrawBones`) — capture walk models 0,34 → 0,22, reflection 0,37–0,44 → 0,22–0,26, near
+     shadow 0,46–0,87 → 0,37–0,57 ms; typy pamięci hosta (`kHostDeviceLocal` dla bufora wierzchołków świata i siatek
+     modeli → GPU sky+world 1,39 → 1,02 ms, models 0,14 → 0,08; `kHostCached` dla bloków per-shot). A/B:
+     `REG2_3D_VKHOSTMEM=0`, podgląd: `REG2_3D_VKHOSTDBG=1`.
