@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _gamedata  # noqa: F401
 
 import argparse
+import collections
 import csv
 import json
 import math
@@ -2539,6 +2540,37 @@ def mode_rotate(mode):
     return (mode & 1) | ((((mode >> 1) + 1) % 4) << 1)
 
 
+_NEAREST_LID = {}
+
+
+def nearest_lid_tiles(m, level):
+    """Every cell of a level -> the tile of the nearest lid drawn at that level (a multi-source BFS out of the
+    cells whose lid has a tile). A fill on a wide bridge deck or under a roof gets the road or pavement beside it,
+    instead of the map's most common lid tile, which is a green field tile and reads as a stain on a street."""
+    key = (id(m), level)
+    cached = _NEAREST_LID.get(key)
+    if cached is not None:
+        return cached
+    tile = {}
+    queue = collections.deque()
+    for y in range(256):
+        for x in range(256):
+            i = m.block_at(x, y, level)
+            if i >= 0 and (m.lid[i] & TILE_MASK) != 0:
+                tile[(x, y)] = m.lid[i] & TILE_MASK
+                queue.append((x, y))
+    while queue:
+        x, y = queue.popleft()
+        t = tile[(x, y)]
+        for dx, dy in NEIGHBOUR:
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < 256 and 0 <= ny < 256 and (nx, ny) not in tile:
+                tile[(nx, ny)] = t
+                queue.append((nx, ny))
+    _NEAREST_LID[key] = tile
+    return tile
+
+
 def suggestion_ceiling(m, hit):
     """Kafel z sufitu nad wskazaną ścianą: (kafel, tryb, opis) albo None."""
     x, y, level, side = hit
@@ -2587,6 +2619,9 @@ def suggestion_smart(m, hit):
         if votes:
             best = max(votes, key=lambda k: votes[k])
             return best[0], best[1], "wieko z okolicy (2 kratki)"
+        near = nearest_lid_tiles(m, level).get((x, y), 0)
+        if near:
+            return near, 0, "najbliższe pomalowane wieko na tym poziomie"
         return m.common_lid_tile(), 0, "najczęstszy kafel wieka w mapie"
     if i >= 0:
         for other in range(4):
