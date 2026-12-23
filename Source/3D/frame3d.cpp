@@ -6487,8 +6487,9 @@ bool HideSprite(void* pSprite)
         // above (Sprite::ComputeZLayer); the top-down card is depth-tested at that layer's top plane so the ramp
         // under it cannot clip it, while a deck or wall of a higher layer still covers it.
         const float layerZ = sTopDown3D ? static_cast<float>(p->ComputeZLayer()) + 1.0f + 0.02f : 0.0f;
+        // A shadow map knows no half-faded card: the last of it would be a black rectangle on the road.
         PortModels3DDraw::AddSprite(pBodyKey, cardX, cardY, cardZ, cardW, cardH, cardAngle,
-                                    castsShadow && p->CastsShadow());
+                                    castsShadow && p->CastsShadow() && fade >= 1.0f);
         PortModels3DDraw::SetLastFade(fade * seeThrough);
         if (shadowLift > 0.0f)
         {
