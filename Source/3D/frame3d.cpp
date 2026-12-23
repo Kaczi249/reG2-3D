@@ -370,6 +370,7 @@ float sFocus[3];
 bool sFocusValid;
 bool sWorldBaked;
 bool sWorldFailed;
+bool sTopDownShadowValid;
 bool sReportedModelFailure;
 
 // The lamp shadow tiles (PortPass3D atlas) are cached across frames: a slot's tile is only redrawn when its light
@@ -389,6 +390,14 @@ void InvalidateLampShadowTiles()
     {
         sLampTileCache[i].mValid = false;
     }
+}
+
+// The level lets the light through elsewhere than before: every shadow map drawn from it is out of date.
+void InvalidateWorldShadows()
+{
+    PortWorld3D::InvalidateShadows();
+    InvalidateLampShadowTiles();
+    sTopDownShadowValid = false;
 }
 
 // The scripted self test: REG2_3D_SELFTEST names a file of "x y [z] [frames]" waypoints; the run ends on the last.
@@ -5048,7 +5057,10 @@ void BakeWorld()
 {
     if (sWorldBaked)
     {
-        PortWorldBake::ShowTiles();
+        if (PortWorldBake::ShowTiles())
+        {
+            InvalidateWorldShadows();
+        }
         return;
     }
     if (sWorldFailed)
@@ -5061,7 +5073,7 @@ void BakeWorld()
     }
     sWorldBaked = PortWorld3D::Build(PortPass3D::Funcs(), LoadTilePixels);
     sWorldFailed = !sWorldBaked;
-    InvalidateLampShadowTiles();
+    InvalidateWorldShadows();
     LogLine("[render3d] world baked: %d triangles, %d tiles\n", PortWorld3D::Triangles(), PortWorld3D::TileCount());
 }
 } // namespace
@@ -9894,7 +9906,7 @@ void PresentTpp()
                              0.002f;
     const bool shadowsOn = !getenv("REG2_3D_NOSHADOWS") && PortPass3D::SunShadowsEnabled();
     const float farExtent = PortPass3D::ShadowExtent();
-    const unsigned int farWorld = PortWorld3D::VulkanGeneration();
+    const unsigned int farWorld = PortWorld3D::ShadowVersion();
     if (!shadowsOn)
     {
         sFarValid = false;
@@ -10271,7 +10283,6 @@ static bool sTopDownLit;
 // direction. The map is a picture of the level's static blocks, so it holds until one of those two moves.
 static PortPass3D::Vec3 sTopDownShadowBox;
 static PortPass3D::Vec3 sTopDownShadowSun;
-static bool sTopDownShadowValid;
 static unsigned int sTopDownShadowSprites;
 static unsigned int sTopDownShadowCars;
 static unsigned int sTopDownShadowPeds;
@@ -10557,8 +10568,7 @@ void ResetLevel()
     PortWorld3D::Reset();
     sWorldBaked = false;
     sWorldFailed = false;
-    InvalidateLampShadowTiles();
-    sTopDownShadowValid = false;
+    InvalidateWorldShadows();
     sPedLooks.clear();
     sDerivedSprites.clear();
     PortModels3DDraw::ResetLevel();

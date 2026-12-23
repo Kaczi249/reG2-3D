@@ -969,7 +969,7 @@ ShotWorldCache sWorldCache;
 // Turn 457: the world batches' metadata (vertex offset, tile index, bounds) per bake. VulkanBatchAt does a texture
 // map lookup for every batch, and the per-shot walk over all ~9 000 batches did that twice a frame (the `buffers`
 // step of REG2_3D_VULKANFRAMEDBG measured ~1.3 ms per shot); the list is now built once per generation, and again
-// when an animated tile shows its next frame, and both shots (and the reflection shot) share it.
+// when an animated tile or a door shows its next frame, and both shots (and the reflection shot) share it.
 struct ShotWorldBatches
 {
     unsigned int mGeneration = ~0u;
@@ -3757,7 +3757,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     mixKey(baseKey, static_cast<unsigned int>(farSize));
     mixKey(baseKey, static_cast<unsigned int>(nearSize));
     mixKey(baseKey, static_cast<unsigned int>(lampSize));
-    mixKey(baseKey, PortWorld3D::VulkanGeneration());
+    mixKey(baseKey, PortWorld3D::ShadowVersion());
     auto sliceRows = [&](int slice) {
         return reinterpret_cast<const float*>(&shadowSlices[static_cast<size_t>(slice) * kShadowSlice]);
     };

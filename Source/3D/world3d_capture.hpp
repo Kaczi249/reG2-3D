@@ -122,9 +122,13 @@ int FinalizeWallGaps();
 // reported as the number the map data uses ("tile 577") instead of an address a screenshot cannot be compared with.
 void RegisterTileNumber(const void* pTexture, int tileNumber);
 
+// The triangles from `from` on that show `pTexture` belong to `pKey` from now on. Doors of one kind share their tiles,
+// so each door needs a key of its own.
+void KeyCaptured(int from, const void* pTexture, const void* pKey);
+
 // The faces captured with `pKey` show `pTexture` from now on, a texture of the same tile set. The bake names all the
-// art an animated tile will show this way, the one of now last.
-void ShowTile(const void* pKey, const void* pTexture);
+// art an animated tile will show this way, the one of now last. True when they showed another one before.
+bool ShowTile(const void* pKey, const void* pTexture);
 
 // What the reticle is pointing at: the nearest captured triangle under a screen ray, its tile and whether the tile is
 // a cut-out. A report that says "the black rectangle is at cell 178,103 lvl 4 tile 596" can be acted on; a report

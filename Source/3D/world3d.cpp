@@ -204,9 +204,11 @@ struct TileArt
     int mVulkan;   // its index in the Vulkan tile list, -1 when that is not kept
 };
 std::map<const void*, TileArt> sArt;                     // every tile of the set, by its own texture
-// A texture whose faces show changing art (an animated tile's base) -> all that art, the one shown now last.
+// What faces with changing art were captured with (an animated tile's base, a door) -> all that art, the one shown now
+// last.
 std::map<const void*, std::vector<const void*> > sShown;
 unsigned int sTileArtVersion;                            // goes up when a face shows other art
+unsigned int sShadowVersion;
 std::map<const void*, GLuint> sTextures;                 // a batch's texture -> the GL texture it shows now
 std::map<const void*, GLuint> sBumpTextures;             // a batch's texture -> the relief map of that one
 GLuint sFlatBumpTex;                                     // 1x1 flat normal bound when a tile has no relief
@@ -1271,7 +1273,7 @@ int DedupeCapturedFrom(int from)
     return removed;
 }
 
-// The art the faces of a texture can show, the one shown now last: its own, but for an animated tile.
+// The art the faces of a texture can show, the one shown now last: its own, but for an animated tile or a door.
 std::vector<const void*> ArtOf(const void* pKey)
 {
     const auto shown = sShown.find(pKey);
@@ -1291,7 +1293,7 @@ void CollectTiles(TileLoader loader)
             continue;
         }
         TileSource source = {nullptr, 0, 0};
-        if (loader && loader(textureIdx, &source) && source.mWidth > 0 && source.mHeight > 0)
+        if (loader && loader(ArtOf(textureIdx).back(), &source) && source.mWidth > 0 && source.mHeight > 0)
         {
             sTileSize[textureIdx] = source;
         }
@@ -1307,12 +1309,23 @@ namespace
 bool sCaptureFromBake;
 }
 
-void ShowTile(const void* pKey, const void* pTexture)
+void KeyCaptured(int from, const void* pTexture, const void* pKey)
+{
+    for (size_t i = static_cast<size_t>(from); i < sCaptured.size(); i++)
+    {
+        if (sCaptured[i].mTexture == pTexture)
+        {
+            sCaptured[i].mTexture = pKey;
+        }
+    }
+}
+
+bool ShowTile(const void* pKey, const void* pTexture)
 {
     std::vector<const void*>& shown = sShown[pKey];
     if (!shown.empty() && shown.back() == pTexture)
     {
-        return;
+        return false;
     }
     std::erase(shown, pTexture);
     shown.push_back(pTexture);
@@ -1324,6 +1337,7 @@ void ShowTile(const void* pKey, const void* pTexture)
         sVulkanTileIndex[pKey] = art->second.mVulkan;
         sTileArtVersion++;
     }
+    return true;
 }
 
 void SetCaptureFromBake(bool fromBake)
@@ -1882,6 +1896,10 @@ void BuildTileRelief(TileLoader loader)
     {
         return;
     }
+    for (const auto& [pKey, art] : sShown)
+    {
+        tileIndex.emplace(pKey, tileIndex[art.back()]);  // a door is no tile itself
+    }
     // The art the faces can show -> whether they cut holes out of it. The frames of an animated tile all go by its
     // faces: by their own pixels alone the relief would come and go with them.
     std::map<const void*, bool> cutOut;
@@ -2182,7 +2200,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         {
             continue;
         }
-        bool holes = false;
+        bool holes = sTileNumber.count(key.first) == 0;  // no tile but a door: its other pictures are open
         for (const void* pArt : ArtOf(key.first))
         {
             TileSource source = {nullptr, 0, 0};
@@ -4127,6 +4145,16 @@ unsigned int VulkanGeneration()
 unsigned int TileArtVersion()
 {
     return sTileArtVersion;
+}
+
+unsigned int ShadowVersion()
+{
+    return sShadowVersion;
+}
+
+void InvalidateShadows()
+{
+    sShadowVersion++;
 }
 
 int VulkanBatchCount()

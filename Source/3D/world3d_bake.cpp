@@ -6,6 +6,7 @@
 #include "MapRenderer.hpp"
 
 #include "Camera.hpp"
+#include "DoorPool.hpp"
 
 #include "world3d_capture.hpp"
 
@@ -273,14 +274,53 @@ void ForAnimatedTiles(Visit visit)
         }
     }
 }
+
+template <typename Visit>
+void ForDoors(Visit visit)
+{
+    for (int i = 0; gDoor_4D4 && i < gDoor_4D4->mCount; i++)
+    {
+        for (const DoorData* pDoor : {gDoor_4D4->mDoors[i].mPrimaryDoorData, gDoor_4D4->mDoors[i].mSecondaryDoorData})
+        {
+            if (pDoor)
+            {
+                visit(*pDoor);
+            }
+        }
+    }
+}
+
+// Doors get the tile numbers the map leaves free (gtx_0x106C::GetFirstFreeReservedTileIdx).
+bool IsDoorFace(u16 word)
+{
+    return (word & block_face::tile_idx_mask) >= 992;
+}
+
+const STexture* ArtNow(u16 word)
+{
+    return gTextureCache_15D8->GetTexture(gGtx_0x106C->GetTile(word & block_face::tile_idx_mask));
+}
+
+// What a door's leaf shows now, NULL when a script took its block away.
+const STexture* DoorArtNow(const DoorData& door)
+{
+    const gmp_block_info* pBlock = gMap_0x370->GetBlockOrNull(door.mX, door.mY, door.mZ);
+    if (!pBlock)
+    {
+        return NULL;
+    }
+    const u16 faces[4] = {pBlock->mLeft, pBlock->mRight, pBlock->mTop, pBlock->mBottom};
+    return ArtNow(faces[door.mFace - 1]);
+}
 } // namespace
 
-void ShowTiles()
+bool ShowTiles()
 {
-    ForAnimatedTiles([](TileAnim& anim) {
-        PortWorld3D::ShowTile(gTextureCache_15D8->GetTexture(anim.mBase),
-                              gTextureCache_15D8->GetTexture(gGtx_0x106C->GetTile(anim.mBase)));
-    });
+    ForAnimatedTiles([](TileAnim& anim)
+                     { PortWorld3D::ShowTile(gTextureCache_15D8->GetTexture(anim.mBase), ArtNow(anim.mBase)); });
+    bool doorMoved = false;
+    ForDoors([&](const DoorData& door) { doorMoved |= PortWorld3D::ShowTile(&door, DoorArtNow(door)); });
+    return doorMoved;
 }
 
 // reG2-3D turn 629: the bake captures exactly the geometry the game's own renderer draws — no face, lid, slab, kerb
@@ -854,6 +894,15 @@ bool Bake()
                 if (!pBlock)
                 {
                     continue;
+                }
+                if (IsDoorFace(pBlock->mLeft) || IsDoorFace(pBlock->mTop))
+                {
+                    ForDoors([&](const DoorData& door) {
+                        if (door.mX == x && door.mY == y && door.mZ == level)
+                        {
+                            PortWorld3D::KeyCaptured(before, DoorArtNow(door), &door);
+                        }
+                    });
                 }
                 // The solid cells: a cell with a lid is mass the camera sight line cannot pass. A lid that is a
                 // picture of an object (an awning, a hanging lamp, the overhead cables) is decoration over an open

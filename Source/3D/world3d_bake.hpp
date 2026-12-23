@@ -9,8 +9,9 @@ namespace PortWorldBake
 // False when there is no level to read yet.
 bool Bake();
 
-// Puts the frame the game shows now on the faces of the animated tiles, after the bake and once per frame.
-void ShowTiles();
+// Puts the frame the game shows now on the faces of the animated tiles and the doors, after the bake and once per
+// frame. True when a door has moved.
+bool ShowTiles();
 
 // The kerb: the carriageway is drawn this far below the pavement so the street reads as a street. The map data knows
 // nothing about it, and nothing is written back. Zero until a bake has lowered the roads.
