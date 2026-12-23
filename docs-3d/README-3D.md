@@ -4475,7 +4475,9 @@ came close to a wall (that was the main reason for the "going crazy" at walls). 
 slab at the top of its cell, not a full cube: a bridge deck or an awning is the lid of the very cell the player walks through;
 **partial blocks** (`IS_PARTIAL_BLOCK`, 0xD4–0xF4) have
 their own narrow box (3/8 or 5/8 cell — previously a full cell blocked the camera everywhere when the character stood in
-such a strip); **gradient ramps** are a solid only between their cell's floor and their surface (`GradientHeight`, the
+such a strip), and only when one of their faces is a wall (`WallStopsCamera`): the player walks through the others, such as
+a scaffold or the undrawn strip at the church where Downtown starts, and only their lid blocks;
+**gradient ramps** are a solid only between their cell's floor and their surface (`GradientHeight`, the
 same formula as `UpdateZFromSlopeAtCoord`) — and that is exactly why they must not be tested with a cell box: a ramp block has the lid
 tile, so the old test "lid = cube" blocked the camera already at the look-at point (the eye 0,37 above the ramp surface
 sits under the top edge of the cell) and `Clearance()` dropped to 0,02 on every ramp. Now a gradient ramp

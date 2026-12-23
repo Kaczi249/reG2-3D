@@ -1735,9 +1735,13 @@ bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
                 }
                 if (IS_PARTIAL_BLOCK(slope))
                 {
+                    // The player walks through a strip without a wall face (a scaffold, or the bare one at the church where
+                    // Downtown starts), so the camera does too: only its lid is in the way.
+                    const bool sides = WallStopsCamera(pBlock, pBlock->mLeft) || WallStopsCamera(pBlock, pBlock->mRight) ||
+                                       WallStopsCamera(pBlock, pBlock->mTop) || WallStopsCamera(pBlock, pBlock->mBottom);
                     float x0, y0, x1, y1;
-                    if (PartialBlockBox(pBlock, x, y, &x0, &y0, &x1, &y1) &&
-                        SphereTouchesBox(p, x0, y0, fz, x1, y1, fz + 1.0f, rh, rv))
+                    if ((sides || HasLidTile(pBlock)) && PartialBlockBox(pBlock, x, y, &x0, &y0, &x1, &y1) &&
+                        SphereTouchesBox(p, x0, y0, sides ? fz : fz + 1.0f, x1, y1, fz + 1.0f, rh, rv))
                     {
                         return true;
                     }
