@@ -23847,3 +23847,22 @@ behind it was cut to 24 px; a 25 % floor did not save them). The fittings all re
 loft does, so the next attempt has to give them one shared body-surface function rather than re-derive the widths.
 
 Nothing was changed in the tree: `build_car.py`, `cars.py` and the 83 specs are back at turn 677's state.
+
+## Turn 681 — the coordinates HUD names the face: block, side, word, shape, fill record
+
+**What was wrong.** The frame under the reticle was only `see x,y lvl n ±axis tile N` — a point in the air, not a
+face in the data: of which block, which side, with what map word and shape, and whether it was the map's own face or
+one of the bake's fill records (and with which tile, rotation and flip).
+
+**What changed.**
+- `PortWorld3D::PickResult` (world3d_capture.hpp) carries the face: `mBake`, `mOneSided`, `mDistance`, `mBlock[3]`
+  and `mSide` (the block face the hit belongs to — the point pushed 0.05 into the block along the normal), the
+  map's word and shape there (`LookupMapWord` / `LookupMapShape` in the bake's `PortWorld3D`, reading `gMap_0x370`)
+  and the fill record (`LookupFill`), from a table the bake keeps of the `facefills_<map>.csv` rows it read.
+- `debug3d.cpp` `DrawCoords()` — the frame is now six lines: `cell x,y lvl n  pos x y z` (two decimals),
+  `yaw° compass  pitch°  eye x y z`, `see x,y lvl n ±axis tile N [cut] map|FILL distance`, `block x,y lvl n face
+  <left|right|top|bottom|lid|under>  shape <code> <flat|ramp|diag|part>  word NNNN [1side]`, `fill tile N rot R
+  flip F  <kind>` (or `fill none`), and the block's own words `L nnnn R nnnn T nnnn B nnnn lid nnnn`.
+- The telemetry JSON `see` object carries the same fields (bake, oneSided, block, side, mapword, shape, fill,
+  dist), so the values can be read back without a screenshot: at `tp 45.3 111.9 2.2` the record read
+  `block [44,109,1] side 4 shape 0 mapword 259 fill null` for the street lid under the reticle.

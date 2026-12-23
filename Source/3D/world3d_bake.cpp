@@ -54,6 +54,22 @@ bool FaceShadeGroups(float pGroups[8])
 
 namespace PortWorldBake
 {
+// Turn 680: the fill records as loaded (facefills_<map>.csv), keyed by block face, so the coordinates HUD can say
+// which record painted the face under the reticle and with what tile, rotation and flip.
+struct FillRecord
+{
+    unsigned short mTile;
+    unsigned char mRotation;
+    unsigned char mFlip;
+    char mKind[24];
+};
+std::map<unsigned int, FillRecord> sFillRecords;
+unsigned int FillKey(int x, int y, int level, int side)
+{
+    return (static_cast<unsigned int>(level & 7) << 24) | (static_cast<unsigned int>(y & 0xFF) << 16) |
+           (static_cast<unsigned int>(x & 0xFF) << 8) | static_cast<unsigned int>(side & 7);
+}
+
 namespace
 {
 // The resolved tile numbers (the index gTextureCache_15D8->GetTexture takes) whose textures are water right now.
@@ -1300,10 +1316,11 @@ bool Bake()
             int rows = 0;
             int painted = 0;
             int skipped = 0;
+            sFillRecords.clear();
             // Rows are read by column name off the header; a file whose first line is not a header is the older
             // positional form x,y,level,side,tile,word.
             int colX = 0, colY = 1, colLevel = 2, colFace = 3, colTile = 4, colWord = 5;
-            int colRotation = -1, colFlip = -1, colSlope = -1;
+            int colRotation = -1, colFlip = -1, colSlope = -1, colKind = -1;
             bool newFormat = false;
             char line[512];
             if (fgets(line, sizeof(line), pEdits))
@@ -1326,6 +1343,7 @@ bool Bake()
                         else if (strcmp(cols[c], "flip") == 0) colFlip = c;
                         else if (strcmp(cols[c], "slope") == 0) colSlope = c;
                         else if (strcmp(cols[c], "word") == 0) colWord = c;
+                        else if (strcmp(cols[c], "kind") == 0) colKind = c;
                     }
                     newFormat = colX >= 0 && colY >= 0 && colLevel >= 0 && colFace >= 0 && colTile >= 0;
                 }
@@ -1371,6 +1389,13 @@ bool Bake()
                 {
                     skipped++;
                     continue;
+                }
+                {
+                    FillRecord& rec = sFillRecords[FillKey(x, y, lvl, side)];
+                    rec.mTile = static_cast<unsigned short>(tile);
+                    rec.mRotation = static_cast<unsigned char>((word >> 14) & 3);
+                    rec.mFlip = static_cast<unsigned char>((word >> 13) & 1);
+                    snprintf(rec.mKind, sizeof(rec.mKind), "%s", CsvField(fields, n, colKind));
                 }
                 const gmp_block_info* pEditBlock = gMap_0x370->GetBlockOrNull(
                     static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(lvl));
@@ -1806,5 +1831,56 @@ bool IsWaterTileNumber(unsigned short tile)
 bool IsWaterLidTile(unsigned short storedTile)
 {
     return PortWorldBake::IsWaterLidTile(storedTile);
+}
+
+unsigned short LookupMapWord(int x, int y, int level, int side)
+{
+    const gmp_block_info* pBlock = gMap_0x370 ? gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y),
+                                                                          static_cast<u8>(level))
+                                              : NULL;
+    if (!pBlock)
+    {
+        return 0;
+    }
+    switch (side)
+    {
+    case 0: return pBlock->mLeft;
+    case 1: return pBlock->mRight;
+    case 2: return pBlock->mTop;
+    case 3: return pBlock->mBottom;
+    case 4: return pBlock->mLid;
+    default: return 0;  // the underside is the lid's other side, the map keeps no word for it
+    }
+}
+
+unsigned char LookupMapShape(int x, int y, int level)
+{
+    const gmp_block_info* pBlock = gMap_0x370 ? gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y),
+                                                                          static_cast<u8>(level))
+                                              : NULL;
+    return pBlock ? static_cast<unsigned char>(GET_SLOPE_BITS(pBlock->mSlopeType)) : 0;
+}
+
+bool LookupFill(int x, int y, int level, int side, unsigned short* pTile, unsigned char* pRotation,
+                unsigned char* pFlip, char* pKind, int kindSize)
+{
+    if (x < 0 || x > 255 || y < 0 || y > 255 || level < 0 || level > 7 || side < 0 || side > 6)
+    {
+        return false;
+    }
+    std::map<unsigned int, PortWorldBake::FillRecord>::const_iterator it =
+        PortWorldBake::sFillRecords.find(PortWorldBake::FillKey(x, y, level, side));
+    if (it == PortWorldBake::sFillRecords.end())
+    {
+        return false;
+    }
+    if (pTile) *pTile = it->second.mTile;
+    if (pRotation) *pRotation = it->second.mRotation;
+    if (pFlip) *pFlip = it->second.mFlip;
+    if (pKind && kindSize > 0)
+    {
+        snprintf(pKind, static_cast<size_t>(kindSize), "%s", it->second.mKind);
+    }
+    return true;
 }
 } // namespace PortWorld3D

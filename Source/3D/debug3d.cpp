@@ -140,22 +140,27 @@ void DrawCoords()
     static const char* const kCompass[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
     const char* pCompass = kCompass[static_cast<int>(heading / 45.0f + 0.5f) & 7];
     const float pitch = asinf(camera.mFwd.mZ) * 57.29578f;  // negative looks down, as the camera tilts
-    char text[80];
+    char text[128];
+    int rows = 0;
     if (hasFocus)
     {
-        // The cell the player stands in (the integer part) first: that is what goes into REG2_3D_CAMAT or a report.
-        snprintf(text, sizeof(text), "cell %d,%d  lvl %d", static_cast<int>(floorf(x)),
-                 static_cast<int>(floorf(y)), static_cast<int>(floorf(z)));
-        Line(16, text);
-        snprintf(text, sizeof(text), "pos %.1f %.1f %.1f", x, y, z);
-        Line(17, text);
+        // The cell and level the player stands in (the integer parts) and the position to the centimetre: that is
+        // what goes into REG2_3D_CAMAT or a report.
+        snprintf(text, sizeof(text), "cell %d,%d lvl %d  pos %.2f %.2f %.2f", static_cast<int>(floorf(x)),
+                 static_cast<int>(floorf(y)), static_cast<int>(floorf(z)), x, y, z);
+        Line(16 + rows++, text);
     }
-    snprintf(text, sizeof(text), "yaw %.0f %s  pitch %.0f", heading, pCompass, pitch);
-    Line(hasFocus ? 18 : 16, text);
+    {
+        const PortPass3D::Camera& camNow = PortPass3D::GetCamera();
+        snprintf(text, sizeof(text), "yaw %.0f %s  pitch %.1f  eye %.2f %.2f %.2f", heading, pCompass, pitch,
+                 camNow.mEye.mX, camNow.mEye.mY, camNow.mEye.mZ);
+        Line(16 + rows++, text);
+    }
     // What the reticle in the middle of the screen is on: the cell, level, side and the map's own tile number of the
-    // nearest face. "There is a black rectangle on the wall" cannot be acted on; "cell 178,103 lvl 4 side 3 tile 596"
-    // is a face in the map data. REG2_3D_COORDS=0 turns the whole block off.
-    int rows = hasFocus ? 3 : 1;
+    // nearest face, then the face itself — the block face it belongs to (a fill or the map's own face), the map's
+    // word and the block's shape there, the fill record that painted it and the block's four walls and lid. "There
+    // is a black rectangle on the wall" cannot be acted on; "cell 178,103 lvl 4 side 3 tile 596, no fill" can.
+    // REG2_3D_COORDS=0 turns the whole block off.
     PortWorld3D::PickResult see;
     if (PortWorld3D::PickAt(0.5f, 0.5f, &see))
     {
@@ -164,11 +169,36 @@ void DrawCoords()
         const int axis = ax > ay && ax > az ? 0 : (ay > az ? 1 : 2);
         const float along = axis == 0 ? see.mNormal[0] : (axis == 1 ? see.mNormal[1] : see.mNormal[2]);
         const int side = axis * 2 + (along < 0.0f ? 1 : 0);
-        snprintf(text, sizeof(text), "see %d,%d lvl %d %s tile %d%s", static_cast<int>(floorf(see.mPoint[0])),
+        snprintf(text, sizeof(text), "see %d,%d lvl %d %s tile %d%s%s%.2f", static_cast<int>(floorf(see.mPoint[0])),
                  static_cast<int>(floorf(see.mPoint[1])), static_cast<int>(floorf(see.mPoint[2])), kSide[side & 7],
-                 see.mTileNumber, see.mAlpha ? " cut" : "");
-        Line(19, text);
-        rows = hasFocus ? 4 : 2;
+                 see.mTileNumber, see.mAlpha ? " cut" : "", see.mBake ? " FILL" : " map", see.mDistance);
+        Line(16 + rows++, text);
+        static const char* const kFace[7] = {"left", "right", "top", "bottom", "lid", "under", "diag"};
+        const char* pShape = see.mSlope == 0 || see.mSlope == 0xFC ? "flat"
+                             : see.mSlope < 0xB4                    ? "ramp"
+                             : see.mSlope < 0xD4                    ? "diag"
+                                                                    : "part";
+        snprintf(text, sizeof(text), "block %d,%d lvl %d  face %s  shape %02x %s  word %04x%s", see.mBlock[0],
+                 see.mBlock[1], see.mBlock[2], kFace[see.mSide & 7], see.mSlope, pShape, see.mMapWord,
+                 see.mOneSided ? " 1side" : "");
+        Line(16 + rows++, text);
+        if (see.mHasFill)
+        {
+            snprintf(text, sizeof(text), "fill tile %d rot %d flip %d  %s", see.mFillTile, see.mFillRotation,
+                     see.mFillFlip, see.mFillKind[0] ? see.mFillKind : "-");
+        }
+        else
+        {
+            snprintf(text, sizeof(text), "fill none");
+        }
+        Line(16 + rows++, text);
+        const unsigned short lw = PortWorld3D::LookupMapWord(see.mBlock[0], see.mBlock[1], see.mBlock[2], 0);
+        const unsigned short rw = PortWorld3D::LookupMapWord(see.mBlock[0], see.mBlock[1], see.mBlock[2], 1);
+        const unsigned short tw = PortWorld3D::LookupMapWord(see.mBlock[0], see.mBlock[1], see.mBlock[2], 2);
+        const unsigned short bw = PortWorld3D::LookupMapWord(see.mBlock[0], see.mBlock[1], see.mBlock[2], 3);
+        const unsigned short dw = PortWorld3D::LookupMapWord(see.mBlock[0], see.mBlock[1], see.mBlock[2], 4);
+        snprintf(text, sizeof(text), "L %04x R %04x T %04x B %04x lid %04x", lw, rw, tw, bw, dw);
+        Line(16 + rows++, text);
     }
     for (int i = 0; i < rows; i++)
     {
@@ -176,7 +206,7 @@ void DrawCoords()
         // and the minimap. The width comes from the game's own font table so the lines cannot run off the screen.
         const s32 width = Frontend::GetMaxTextWidth(sLines[16 + i], static_cast<u16>(gStyleTextFont));
         const s32 x = 640 - 8 - width;
-        DrawStringScaled(sLines[16 + i], x, 320 + i * 18, gStyleTextFont);
+        DrawStringScaled(sLines[16 + i], x, 320 + i * 17, gStyleTextFont);
     }
 }
 
@@ -230,13 +260,27 @@ const char* Json()
     const PortPass3D::Camera& camera = PortPass3D::GetCamera();
     // The reticle's face goes in the line as well: a telemetry file that names the surface the camera is looking at
     // can be read back after the fact, when the screenshot and the moment are gone.
-    char see[96];
+    char see[320];
     PortWorld3D::PickResult hit;
     if (PortWorld3D::PickAt(0.5f, 0.5f, &hit))
     {
-        snprintf(see, sizeof(see), "{\"point\":[%.2f,%.2f,%.2f],\"normal\":[%.2f,%.2f,%.2f],\"tile\":%d,\"cut\":%d}",
+        char fill[96];
+        if (hit.mHasFill)
+        {
+            snprintf(fill, sizeof(fill), "{\"tile\":%d,\"rotation\":%d,\"flip\":%d,\"kind\":\"%s\"}",
+                     hit.mFillTile, hit.mFillRotation, hit.mFillFlip, hit.mFillKind);
+        }
+        else
+        {
+            snprintf(fill, sizeof(fill), "null");
+        }
+        snprintf(see, sizeof(see),
+                 "{\"point\":[%.2f,%.2f,%.2f],\"normal\":[%.2f,%.2f,%.2f],\"tile\":%d,\"cut\":%d,\"dist\":%.2f,"
+                 "\"bake\":%d,\"oneSided\":%d,\"block\":[%d,%d,%d],\"side\":%d,\"mapword\":%d,\"shape\":%d,"
+                 "\"fill\":%s}",
                  hit.mPoint[0], hit.mPoint[1], hit.mPoint[2], hit.mNormal[0], hit.mNormal[1], hit.mNormal[2],
-                 hit.mTileNumber, hit.mAlpha ? 1 : 0);
+                 hit.mTileNumber, hit.mAlpha ? 1 : 0, hit.mDistance, hit.mBake ? 1 : 0, hit.mOneSided ? 1 : 0,
+                 hit.mBlock[0], hit.mBlock[1], hit.mBlock[2], hit.mSide, hit.mMapWord, hit.mSlope, fill);
     }
     else
     {

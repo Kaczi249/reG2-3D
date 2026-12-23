@@ -3420,6 +3420,42 @@ bool PickAt(float u, float v, PickResult* pOut)
     pOut->mAlpha = pBest->mAlpha && holes != sTileHasHoles.end() && holes->second;
     std::map<const void*, int>::const_iterator number = sTileNumber.find(pBest->mTexture);
     pOut->mTileNumber = number == sTileNumber.end() ? 0 : number->second;
+    // Turn 680: the face itself — the bake's fill or the map's own face, the block face it belongs to (a hair inside
+    // the block along the normal), the map's word and shape there, and the fill record that painted it.
+    pOut->mBake = pBest->mBake;
+    pOut->mOneSided = pBest->mOneSided;
+    pOut->mDistance = bestT;
+    int faceSide = 4;
+    float px = pOut->mPoint[0], py = pOut->mPoint[1], pz = pOut->mPoint[2];
+    const float ax = fabsf(pOut->mNormal[0]), ay = fabsf(pOut->mNormal[1]), az = fabsf(pOut->mNormal[2]);
+    if (ax > ay && ax > az)
+    {
+        faceSide = pOut->mNormal[0] > 0.0f ? 1 : 0;
+        px -= pOut->mNormal[0] * 0.05f;
+    }
+    else if (ay > az)
+    {
+        faceSide = pOut->mNormal[1] > 0.0f ? 3 : 2;
+        py -= pOut->mNormal[1] * 0.05f;
+    }
+    else
+    {
+        faceSide = pOut->mNormal[2] > 0.0f ? 4 : 5;
+        pz -= pOut->mNormal[2] * 0.05f;
+    }
+    const int fbx = static_cast<int>(floorf(px)), fby = static_cast<int>(floorf(py)),
+              fbl = static_cast<int>(floorf(pz));
+    pOut->mBlock[0] = fbx;
+    pOut->mBlock[1] = fby;
+    pOut->mBlock[2] = fbl;
+    pOut->mSide = faceSide;
+    if (fbx >= 0 && fbx < 256 && fby >= 0 && fby < 256 && fbl >= 0 && fbl < 8)
+    {
+        pOut->mMapWord = LookupMapWord(fbx, fby, fbl, faceSide);
+        pOut->mSlope = LookupMapShape(fbx, fby, fbl);
+        pOut->mHasFill = LookupFill(fbx, fby, fbl, faceSide, &pOut->mFillTile, &pOut->mFillRotation,
+                                    &pOut->mFillFlip, pOut->mFillKind, sizeof(pOut->mFillKind));
+    }
     return true;
 }
 

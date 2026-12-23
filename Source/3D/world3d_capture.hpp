@@ -142,9 +142,30 @@ struct PickResult
     const void* mTexture;
     bool mAlpha;
     int mTileNumber;
+    // Turn 680: what the face is, for the coordinates HUD — the bake's own fill or the map's face, the block's own
+    // word and shape code, and the fill record (facefills_<map>.csv) that painted it.
+    bool mBake;          // the bake added this face (a fill record)
+    bool mOneSided;      // the map draws the other side as a face of its own
+    float mDistance;     // eye to the hit point, in cells
+    unsigned short mMapWord;   // the map's own 16-bit word of that block face (0 when the map has none)
+    unsigned char mSlope;      // the block's shape code (slope bits)
+    bool mHasFill;             // the fill file has a record for this face
+    int mBlock[3];             // the block the face belongs to (x, y, level)
+    int mSide;                 // 0 left -x, 1 right +x, 2 top -y, 3 bottom +y, 4 lid, 5 underside
+    unsigned short mFillTile;
+    unsigned char mFillRotation;
+    unsigned char mFillFlip;
+    char mFillKind[24];
 };
 // `u` and `v` are 0..1 across the frame, `v` from the top, as the camera's own projection uses them.
 bool PickAt(float u, float v, PickResult* pOut);
+// The map's own word and shape code for one block face (side: 0 left -x, 1 right +x, 2 top -y, 3 bottom +y, 4 lid,
+// 5 underside) — the HUD names a face in the map data as well as in the bake's fill file.
+unsigned short LookupMapWord(int x, int y, int level, int side);
+unsigned char LookupMapShape(int x, int y, int level);
+// The fill record the bake read for one block face; false when the fill file has none for it.
+bool LookupFill(int x, int y, int level, int side, unsigned short* pTile, unsigned char* pRotation,
+                unsigned char* pFlip, char* pKind, int kindSize);
 
 // A tree the map paints as a cut-out lid tile (its branch art at a level above the ground). The bake drops that flat
 // picture from the world mesh and hands the cell here instead; the 3D view draws a tree model standing on the ground

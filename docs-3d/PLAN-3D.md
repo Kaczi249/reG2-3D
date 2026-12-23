@@ -1804,3 +1804,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 659. Wiersze brzegowe sprite'a jako stacje (spec `edge_half_widths_px`, `cars.edge_rows`, `_edge_merged`): średnia
      0.9662 → 0.9698, ale 045/054/062/069 dalej mają crossings (kontur lampy na masce, blok gąsienicy czołgu, płat
      drzwi, burta pickupa). Odłożone: drzewo bez zmian (build_car.py, cars.py i specy wracają do t677), opis w STATUS.
+681. HUD współrzędnych mówi, na jaką ścianę patrzysz: `PickResult` niesie blok i bok (`mBlock`, `mSide`), słowo
+     mapy i kształt (`LookupMapWord`/`LookupMapShape`), wpis wypełnienia (`LookupFill`: kafel, obrót, odbicie,
+     rodzaj) i `mBake`; HUD pokazuje 6 linii (cell/pos, yaw/pitch/eye, see z map|FILL, block+face+shape+word,
+     fill, słowa L/R/T/B/lid), a to samo jest w JSON-ie telemetrii (`see`).
