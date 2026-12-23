@@ -5711,6 +5711,22 @@ int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
     return -1;
 }
 
+// What flies from a gun: a bullet, a rocket with its trail (frames 104..110 and 164..168) or an electric arc
+// (175..190). The game draws all of these on the layer of the road below.
+bool IsShot(Sprite* pSprite)
+{
+    if (const Object* pObject = pSprite->AsObject2C())
+    {
+        const s32 model = pObject->mModel;
+        return model == objects::rocket_bullet_128 || model == objects::shotgun_bullet_192 ||
+               model == objects::machine_gun_bullet_254 || model == objects::pistol_bullet_265 ||
+               model == objects::electrobaton_bullet_277;
+    }
+    int frame = -1;
+    EffectSlotForParticleSprite(pSprite, &frame);
+    return (frame >= 104 && frame <= 110) || (frame >= 164 && frame <= 168) || (frame >= 175 && frame <= 190);
+}
+
 // One quad of the shared particle layer for a game particle sprite the port replaces (turn 626): the explosion
 // fireball and flash, the water cannon's jet and splash and the muzzle flash. The description lives here once for
 // every view — HideSprite calls it in the 3D views and in the classic top-down frame, and the quad goes to
@@ -6463,9 +6479,11 @@ bool HideSprite(void* pSprite)
         {
             CarCardTextures(p, pSpriteTexture, &pBodyKey, &pLightsKey);
         }
+        // Shots lie along their way at the height of a gun: they stood on the road like posts.
+        const bool shot = !sTopDown3D && IsShot(p);
         const float cardX = ToF(p->mXy.x);
         const float cardY = ToF(p->mXy.y);
-        const float cardZ = SpriteZ(p);
+        const float cardZ = SpriteZ(p) + (shot ? 0.30f : 0.0f);
         const float cardW = ToF(p->mpVisualShape->mWidth);
         const float cardH = ToF(p->mpVisualShape->mHeight);
         const float cardAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
@@ -6473,8 +6491,15 @@ bool HideSprite(void* pSprite)
         {
             // What the game adds to the picture (a rocket's trail, an electric arc, a molotov's flames) shines, as the
             // flame stream does: as a lit cut-out it was a dark card.
-            PortModels3DDraw::AddFlame(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle);
+            PortModels3DDraw::AddFlame(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle, shot);
             PortModels3DDraw::SetLastFade(fade * static_cast<float>(p->GetAlphaBits()) / 255.0f);
+            sInstances++;
+            return true;
+        }
+        if (shot)
+        {
+            PortModels3DDraw::AddFlatSprite(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle);
+            PortModels3DDraw::SetLastFade(fade);
             sInstances++;
             return true;
         }

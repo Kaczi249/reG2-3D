@@ -1985,14 +1985,14 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
     sInstances.push_back(instance);
 }
 
-void AddFlame(const void* pTexture, float x, float y, float z, float width, float height, float angle)
+void AddFlame(const void* pTexture, float x, float y, float z, float width, float height, float angle, bool flat)
 {
     Instance instance;
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
     instance.mY = y;
-    instance.mZ = z + height * 0.5f;
+    instance.mZ = flat ? z : z + height * 0.5f;
     instance.mScale = 1.0f;
     instance.mAngle = angle;
     instance.mFade = 1.0f;
@@ -2002,7 +2002,7 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
     instance.mSpriteWidth = width;
     instance.mSpriteHeight = height;
     instance.mSpriteShadow = false;
-    instance.mFlat = false;
+    instance.mFlat = flat;
     instance.mFlame = true;
     instance.mProne = false;
     instance.mFall = 1.0f;

@@ -635,7 +635,9 @@ and particle count stay with the game — the 3D layer changes only the presenta
 particles of states 3–6, 18–20, 36 have their own paths (unchanged).
 
 Every other sprite that the game draws additively (`Sprite::GetBlendMode() == 2`: a rocket's trail, electric arcs, a
-molotov's flames) goes through `AddFlame` as well, in the game's own size and with the game's own alpha.
+molotov's flames) goes through `AddFlame` as well, in the game's own size and with the game's own alpha. Bullets,
+rockets with their trail and electric arcs (`IsShot`) lie flat, turned as the game turns them, 0.30 over the layer
+the game draws them on: the height of a gun.
 
 **Weapon, punch, throw, recoil and jump (turn 156).** `JointAnim` now has weapon classes: `1` pistol (one hand),
 `2` two-handed weapon (SMG, shotgun, rocket, flamethrower, dual pistols — the left hand supports the front), `3`
