@@ -5953,9 +5953,11 @@ bool CigaretteQuadForSprite(Sprite* p, PortParticles::Quad* q)
     return true;
 }
 
-// A sprite the game lays on the ground rather than standing up: the skid marks a wheel leaves and the blood pools a
-// body bleeds. Both are ordinary objects, so the difference is their own identity — the skid models by object id and
-// the pool by the sprite the particle manager gives it (mDef112BaseSpriteIdx + 191).
+// A sprite the game lays on the ground rather than standing up: the skid marks a wheel leaves, the oil a car's
+// oil-stain weapon drops, its mines and the blood pools a body bleeds. All are ordinary objects, so the difference is
+// their own identity — the skid, oil and mine models by object id and the pool by the sprite the particle manager
+// gives it (mDef112BaseSpriteIdx + 191). Turn 646: the oil and the mine were missing here, so a dropped slick (a
+// black blob) or a mine (a coin) stood up facing the camera instead of lying on the road.
 bool IsGroundDecal(Sprite* pSprite)
 {
     if (!pSprite)
@@ -5994,6 +5996,13 @@ bool IsGroundDecal(Sprite* pSprite)
         case objects::huge_brown_skid_146:
         case objects::huge_grey_skid_147:
         case objects::big_grey_skid_250:
+            return true;
+        // reG2-3D (turn 646): the oil-stain weapon's slick — the growing one (5 sprite frames) and the finished
+        // puddle it turns into for good — lies on the road like a skid mark (thin: depth 0.25 cells, no shadow);
+        // so does a mine (a disc of dots, 0.16 x 0.16 cells), which stood up as a coin facing the camera.
+        case objects::animating_oil_8:
+        case objects::oil_9:
+        case objects::mine_10:
             return true;
         default:
             return false;

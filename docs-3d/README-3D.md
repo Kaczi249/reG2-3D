@@ -4950,6 +4950,14 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   cells) and its two height passes (z below `ground + 1.8` first, above after); the wisps are emitted by
   `PortWeather::DrawTopDown` and drawn by `Flush2D` over the map. `REG2_3D_PARTICLES=0` takes the wisps out of the
   classic top-down frame too.
+- **Oil slicks and mines lie flat on the road (turn 646).** The 3D view's ground decals (`IsGroundDecal`,
+  `Source/3D/frame3d.cpp`, drawn through `AddFlatSprite` — a quad in the map plane, lifted 0.02 cells) now include
+  the oil-stain weapon's objects: the growing slick (`objects::animating_oil_8`, five sprite frames, 0.12×0.22 to
+  0.31×0.38 cells) and the puddle it turns into for good (`objects::oil_9`), plus a mine (`objects::mine_10`, a
+  0.16-cell disc of dots). All three were missing from the switch, so the behind-the-back view stood them up as
+  camera-facing billboards (the user's turn-643 report: "plama oleju to billboard skierowany do kamery zamiast
+  plama na jezdni"); the top-down views were unaffected either way. The classic top-down frame still draws the
+  game's own sprites.
 - **The view box the 3D view hands the game (turn 615).** The game's own camera rect (`Camera::mViewBounds`,
   ~12 × 7 cells around the player, `Camera::UpdateBoundaries`) is what spawns and despawns traffic (five cells
   outside it, `TrafficSpawner`) and pedestrians, and what the sprite draw list walks

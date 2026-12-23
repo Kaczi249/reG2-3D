@@ -9114,7 +9114,8 @@ session plan).** Items 31–37 below are older and still open.
     and the blast cloud — on it, its three atlases gone; turn 637: `weather` — rain streaks and splash rings — on
     it, the classic 2D hash rain and its atlas ripple cell gone, the 2D additive draw fixed (premultiplied alpha
     texture and tint) and `Flush2D` added for quads emitted after their layer's turn; turn 643: `weather`'s fog
-    wisps — on it, the classic 2D cloud atlas and its veil cell gone, the veil and lightning flash untextured) —
+    wisps — on it, the classic 2D cloud atlas and its veil cell gone, the veil and lightning flash untextured;
+    turn 646: the 3D ground-decal path — the oil slick and the mines on it, flat on the road) —
     complete
     rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
     3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
@@ -22565,3 +22566,30 @@ crossings 0 (83/83), inverted winding 0, `carcheck --all` 83/0, 0 overhangs, 0 d
 only red left is the two see-through pockets beside the coupling and the end caps). The Box Car, Train, Train Cab
 and flatbed sheets show the measured waists, and a hidden game run on the model test stand (Box Car, skin 6) shows
 the wagon. The Wreck 9 (081, 0.9167) is now the fleet's lowest plan score.
+
+## Turn 646 — the oil slick and the mines lie flat on the road instead of standing up as billboards (3D ground decals)
+
+The user's report: "plama oleju to billboard skierowany do kamery zamiast plama na jezdni" — the oil the car's
+oil-stain weapon drops stood upright facing the camera in the behind-the-back view. It is not a `Particle_4C` at
+all: `Weapon::oil_stain()` (`Source/Weapon.cpp`) creates a physics object `objects::animating_oil_8` through
+`gObject_5C->NewPhysicsObj`, and that object turns into `objects::oil_9` (the finished puddle) when its five-frame
+animation ends. `Object` sprites have no 3D model, so `HideSprite` hands every one of them to `addBillboard()` — a
+camera-facing card — unless `IsGroundDecal` (`Source/3D/frame3d.cpp`) recognises it and routes it to
+`AddFlatSprite` (a quad in the map plane, `mZ = z + 0.02`). That switch listed the 14 skid-mark models and the
+blood-pool particles (code_obj2 frames 191..196) only.
+
+- **`Source/3D/frame3d.cpp` `IsGroundDecal`:** `objects::animating_oil_8`, `objects::oil_9` and `objects::mine_10`
+  added. The oil objects are thin (0.25 cells depth, no shadow, sprite type `map_obj_5`, 5 frames from base 61
+  → `oil_9` 1 frame base 66, 0.12×0.22 → 0.31×0.38 cells — the slick grows as the animation runs). The mine
+  (`weapon_type::car_mines`, also object 10, 0.16×0.16 cells) is the same kind of thing: a flat disc of dots that
+  stood up as a coin. Verified with `REG2_3D_OBJDBG=1` that neither logs as a billboard any more, and with
+  `REG2_3D_DEFDBG=8,9,10` for the definitions.
+- **Checked** (hidden GL runs, `REG2_3D_TESTOBJ=10,8,9` — the test hook puts the objects 2.2 cells in front of the
+  camera; the spawn point follows the camera's forward axis, so it lands on the church floor at 43.7/45.3/46.9, 102
+  when the game starts in the top-down view): before, the oil was a black blob standing upright in front of the
+  wall and the mine a teal coin; after, both are decals on the floor (the oil as a dark puddle under the feet, the
+  mine as a small dark disc at the bottom edge). Top-down 3D view (`view 2d`): the same three objects still show
+  where they did (a card facing straight down is the same picture as the flat decal), classic 2D unchanged.
+  `upstream_report.py --check` green.
+- **Still open on item 38:** `heat_haze` (a screen-space refraction, 2D only — the 3D pass has no heat-haze shader
+  at all yet), then the 2D-only `blood_effects` / `gore`.

@@ -1653,3 +1653,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      a wagony na 76–80 px, więc spłaszczanie stawiało cały box car na szerokości drabinki. Plan IoU: Box Car 0,9090
      → 0,9261, Train 0,9333 → 0,9338, Train Cab 0,9612 → 0,9616, Train FB 0,9160 → 0,9211; flota 377 713 trójkątów,
      średnie plan IoU 0,9590, wszystkie audyty czyste.
+- 646: the oil slick (`objects::animating_oil_8` / `objects::oil_9`) and mines (`objects::mine_10`) go through the
+  3D ground-decal path (`IsGroundDecal` → `AddFlatSprite`): they lay flat on the road instead of standing up as
+  camera-facing billboards in the behind-the-back view; top-down views unchanged.
