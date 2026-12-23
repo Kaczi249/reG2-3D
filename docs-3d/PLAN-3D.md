@@ -1643,3 +1643,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      chromowane zderzaki na platformach końcowych, światła i sprzęgi w czołowej ściance pokładu; bez `add_floor_pan`,
      `add_simple_bumpers` i `add_measured_details`. Plan IoU 061: 0,9004 → 0,9160, trójkąty 3300 → 1304, wysokość
      0,668 → 0,345; flota 376 217 trójkątów, średnie plan IoU 0,9587, wszystkie audyty czyste.
+642. Okno edytora: obrót kamery myszą wrócił (`mouseMoveEvent` miał zdublowaną linię, która rzucała `TypeError`
+     na każdym ruchu), a różowa szachownica to znacznik ścian z kaflem 0 (bez tekstury w mapie, 7 466 ścian bil) —
+     `T` / Widok → „Szachownica na ścianach bez kafla” włącza ją i wyłącza (bez niej te ściany są przezroczyste,
+     jak w wersji web); komunikat wczytania mapy to tłumaczy.

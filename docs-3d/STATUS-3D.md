@@ -22510,3 +22510,24 @@ half width) — while the model was the same tall one-box as the Box Car (0.67 h
 `carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes. The Box Car (006, 0.9090)
 is now the fleet's lowest plan score; the flatbed is second (0.9160). The model's sheet shows the deck, sills, beams
 and pads, and a hidden game run on the model test stand (Train FB, skin 55) shows the low wagon on the road.
+
+## Turn 642 — the editor window: camera drag back, and the magenta checkerboard explained / switchable
+
+The user, after the window came up: "nie mogę obracać kamerą, po drugie dlaczego mam szachownice jakby czegoś
+brakowało? w wersji web wszystko się ładowało".
+
+- **Camera drag was dead**: `MapView.mouseMoveEvent` still carried a leftover line
+  `dx, dy = ev.position().x() - self._press[0] if self._press else (0.0, 0.0)` above the real computation — Python
+  parses that as `dx, dy = (float) if self._press else (0.0, 0.0)`, so every mouse move threw
+  `TypeError: cannot unpack non-iterable float object` and the yaw/pitch were never touched. Line removed; a
+  synthetic press-move-release now gives `yaw 0.000 -> -0.420, pitch -0.350 -> -0.490` and a click without drag still
+  picks `(117, 188, 2, 4)`.
+- **The checkerboard is the missing-tile marker, not a loading failure**: `_upload_atlas` paints tile 0 (the word's
+  `tile == 0` — a face the map has no texture for) as a magenta checkerboard. bil has 7 466 such walls (2.05 % of the
+  opening view's pixels) — the same faces the "Braki" panel counts and the game's 2D renderer never draws. The web
+  editor's atlas had alpha 0 there, so those faces were simply **invisible**; now they are visible on purpose.
+  Widok → *Szachownica na ścianach bez kafla (braki)* (`T`, default on) turns the checkerboard off (tile 0 goes
+  transparent again, exactly the web look: magenta 2.05 % → 0.00 %), and the load message says it in one line:
+  `różowa szachownica = ściana bez kafla w mapie; T ją wyłącza`.
+- The window is started for the user as `python3 tools/editor3d/mapeditor3d.py --map bil` (detached; log in
+  `/tmp/editor3d.log`, empty — no Qt errors after the fix).

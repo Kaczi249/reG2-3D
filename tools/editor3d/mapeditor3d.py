@@ -1060,7 +1060,7 @@ class MapView(QOpenGLWidget):
         self.setMinimumSize(480, 320)
         self.map = None
         self.opts = {"levels": [True] * 8, "empty": False, "xray": False, "under": True, "fog": True,
-                     "hidden_only": False, "gaps_only": False, "gap_set": None, "marks": True,
+                     "hidden_only": False, "gaps_only": False, "gap_set": None, "marks": True, "checker": True,
                      "speed": 14.0, "far": 220.0, "fov": 75.0, "gamma": 1.0}
         self.edits = {}
         self.chunks = []
@@ -1229,13 +1229,15 @@ class MapView(QOpenGLWidget):
         if img is None:
             return
         img = img.convertedTo(QtGui.QImage.Format_RGBA8888).copy()
-        # kafel 0 (puste słowo) = różowa szachownica: widać ściany bez tekstury
-        painter = QtGui.QPainter(img)
-        for yy in range(0, TILE_PX, 8):
-            for xx in range(0, TILE_PX, 8):
-                colour = QtGui.QColor(255, 0, 255) if ((xx // 8 + yy // 8) % 2 == 0) else QtGui.QColor(45, 0, 45)
-                painter.fillRect(xx, yy, 8, 8, colour)
-        painter.end()
+        if self.opts.get("checker", True):
+            # kafel 0 (puste słowo) = różowa szachownica: widać ściany bez kafla w mapie (bez tego są przezroczyste,
+            # tak jak w obrazie 2D gry — i tak wyglądały w wersji web)
+            painter = QtGui.QPainter(img)
+            for yy in range(0, TILE_PX, 8):
+                for xx in range(0, TILE_PX, 8):
+                    colour = QtGui.QColor(255, 0, 255) if ((xx // 8 + yy // 8) % 2 == 0) else QtGui.QColor(45, 0, 45)
+                    painter.fillRect(xx, yy, 8, 8, colour)
+            painter.end()
         if self.tex is not None:
             self.tex.destroy()
         self.tex = QtOpenGL.QOpenGLTexture(img)
@@ -1431,7 +1433,6 @@ class MapView(QOpenGLWidget):
             self._moved = 0.0
 
     def mouseMoveEvent(self, ev):
-        dx, dy = ev.position().x() - self._press[0] if self._press else (0.0, 0.0)
         if self._press is not None:
             dx = ev.position().x() - self._press[0]
             dy = ev.position().y() - self._press[1]
@@ -2222,6 +2223,11 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.act_gaps.setCheckable(True)
         self.act_gaps.setShortcut(QtGui.QKeySequence("G"))
         self.act_gaps.triggered.connect(self.options_changed)
+        self.act_checker = m_view.addAction("Szachownica na ścianach bez kafla (braki)")
+        self.act_checker.setCheckable(True)
+        self.act_checker.setChecked(True)
+        self.act_checker.setShortcut(QtGui.QKeySequence("T"))
+        self.act_checker.triggered.connect(self.options_changed)
         self.act_marks = m_view.addAction("Znaczniki braków w widoku")
         self.act_marks.setCheckable(True)
         self.act_marks.setChecked(True)
@@ -2422,7 +2428,8 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.refresh_selection()
         self.refresh_gaps()
         self.status_map.setText("%s · styl %s · %s bloków · edycje: %s" % (name, style, m.count, self.edits_path))
-        self.msg("Wczytano %s: %d bloków, %d edycji, %d punktów startu, %d braków" %
+        self.msg("Wczytano %s: %d bloków, %d edycji, %d punktów startu, %d braków "
+                 "(różowa szachownica = ściana bez kafla w mapie; T ją wyłącza)" %
                  (name, m.count, len(self.edits), len(self.spawn_points), len(self.gaps)))
 
     def resolve_spawns(self):
@@ -3075,6 +3082,9 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.view.opts["fog"] = self.act_fog.isChecked()
         self.view.opts["hidden_only"] = self.act_hidden.isChecked()
         self.view.opts["marks"] = self.act_marks.isChecked()
+        if self.view.opts.get("checker", True) != self.act_checker.isChecked():
+            self.view.opts["checker"] = self.act_checker.isChecked()
+            self.view._atlas_dirty = True
         self.view.opts["gaps_only"] = self.act_gaps.isChecked()
         self.view.opts["gap_set"] = {hit for hit, _k in self.gaps}
         self.view.rebuild()
@@ -3124,7 +3134,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             "LPM przeciąganie — obrót kamery, LPM klik — wskazanie ściany, Shift+LPM — zaznaczenie wielokrotne\n"
             "I — kroplomierz (weź kafel z mapy), R — obróć 90°, L — lustro, Enter — zastosuj,\n"
             "Shift+Enter — zastosuj i idź do następnego braku, Z — kafel inteligentnie, C — kafel z sufitu,\n"
-            "B — kubełek (ten kafel na całą ścianę / połać), M — znaczniki braków,\n"
+            "B — kubełek (ten kafel na całą ścianę / połać), M — znaczniki braków, T — szachownica na brakach,\n"
             "Del — usuń edycję, F — podejdź do ściany, Ctrl+C / Ctrl+V — kopiuj / wklej,\n"
             "N / Shift+N — następny / poprzedni brak, H — tylko to, czego top-down nie widzi, G — tylko braki,\n"
             "1..8 — poziomy, Ctrl+Z / Ctrl+Y — cofnij / ponów, Ctrl+S — zapisz, Ctrl+O — mapa, Ctrl+M — model viewer"))
@@ -3190,6 +3200,9 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.options_changed()
         elif ev.key() == QtCore.Qt.Key_M:
             self.act_marks.setChecked(not self.act_marks.isChecked())
+            self.options_changed()
+        elif ev.key() == QtCore.Qt.Key_T:
+            self.act_checker.setChecked(not self.act_checker.isChecked())
             self.options_changed()
         else:
             super().keyPressEvent(ev)
