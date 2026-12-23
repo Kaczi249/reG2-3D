@@ -82,6 +82,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `.gitignore` | 26 | fork ignores `build/`, `release/`, `dumped/`, CodeGraph and tool caches; tracks the two runtime sheets. |
 | `Source/MapRenderer.cpp` | 21 | water-tile flag in `DrawLeftSide` (`PortWorld3D::IsWaterLidTile`), 2D tiles skipped in TPP (`PortFrame3D::SkipsWorld2D`). |
 | `Source/Ped.cpp` | 4 | `PortTwinStick::FreeAimAngle` — the player's shot follows the aimed camera. |
+| `Source/TextTable.cpp` | 3 | `ToUpper`: accented letters of the MIXTAPE's song names over the English text. |
 | `Source/TileAnimManager.hpp` | 3 | declaration of `gTileAnimPool` (the bake walks the tile animations). |
 | `Source/Weapon.cpp` | 20 | `PortTwinStick::ShotAngle` at the four fire sites, inside `GTA2_PORT` guards (the decompilation build keeps `GetRotation()`). |
 | `port/android/app/build.gradle.kts` | 39 | quoted prefix-map flags (a `GTA 2` path with a space) and the 3D `assets` staged into the APK. |

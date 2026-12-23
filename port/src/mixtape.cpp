@@ -6,11 +6,14 @@
 #include "Car.hpp"
 #include "Game.hpp"
 #include "enums.hpp"
+#include "glyphs.hpp"
+#include "languages.hpp"
 #include "Ped.hpp"
 #include "Player.hpp"
 #include "registry.hpp"
 #include "root_sound.hpp"
 #include "sound_obj.hpp"
+#include "TextTable.hpp"
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <mutex>
@@ -92,83 +95,6 @@ std::string Stem(const std::string& name)
 {
     const size_t dot = name.find_last_of('.');
     return dot == std::string::npos ? name : name.substr(0, dot);
-}
-
-// UTF-8 (a file's name) to wchar_t (2 bytes in this build): outside the BMP a '?'.
-void ToWide(const std::string& in, wchar_t* pOut, size_t max)
-{
-    size_t o = 0;
-    for (size_t i = 0; i < in.size() && o + 1 < max;)
-    {
-        const unsigned char c = static_cast<unsigned char>(in[i]);
-        u32 cp;
-        size_t len;
-        if (c < 0x80)
-        {
-            cp = c, len = 1;
-        }
-        else if ((c & 0xE0) == 0xC0)
-        {
-            cp = c & 0x1F, len = 2;
-        }
-        else if ((c & 0xF0) == 0xE0)
-        {
-            cp = c & 0x0F, len = 3;
-        }
-        else if ((c & 0xF8) == 0xF0)
-        {
-            cp = 0xFFFD, len = 4;
-        }
-        else
-        {
-            cp = 0xFFFD, len = 1;
-        }
-        if (len > 1)
-        {
-            if (i + len > in.size())
-            {
-                cp = 0xFFFD, len = 1;
-            }
-            else
-            {
-                for (size_t k = 1; k < len && cp != 0xFFFD; k++)
-                {
-                    cp = (cp << 6) | (static_cast<unsigned char>(in[i + k]) & 0x3F);
-                }
-            }
-        }
-        pOut[o++] = static_cast<wchar_t>(cp);
-        i += len;
-    }
-    pOut[o] = 0;
-}
-
-// For the debug log: the label's bytes (the build's wchar_t is 2 bytes, C's %ls wants 4).
-const char* Narrow(const wchar_t* pText)
-{
-    static char sOut[256];
-    size_t o = 0;
-    for (; pText && *pText && o + 2 < sizeof(sOut); pText++)
-    {
-        const u32 cp = static_cast<u32>(*pText);
-        if (cp < 0x80)
-        {
-            sOut[o++] = static_cast<char>(cp);
-        }
-        else if (cp < 0x800)
-        {
-            sOut[o++] = static_cast<char>(0xC0 | (cp >> 6));
-            sOut[o++] = static_cast<char>(0x80 | (cp & 0x3F));
-        }
-        else
-        {
-            sOut[o++] = static_cast<char>(0xE0 | (cp >> 12));
-            sOut[o++] = static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            sOut[o++] = static_cast<char>(0x80 | (cp & 0x3F));
-        }
-    }
-    sOut[o] = 0;
-    return sOut;
 }
 
 // ---- the library --------------------------------------------------------------------------------------------------
@@ -430,21 +356,22 @@ Decoder* OpenDecoder(const std::string& path)
             {
                 const stb_vorbis_info info = stb_vorbis_get_info(d->pOgg);
                 d->mRate = static_cast<s32>(info.sample_rate);
-                d->mChannels = info.channels;
+                d->mChannels = std::min(info.channels, 2); // the library mixes a surround song down to these
             }
             break;
         }
         default:
             break;
     }
-    if (!ok || d->mRate <= 0 || d->mChannels <= 0)
+    if (!ok) // the failed open has closed the file itself
+    {
+        delete d;
+        return NULL;
+    }
+    if (d->mRate <= 0 || d->mChannels <= 0)
     {
         CloseDecoder(d);
         return NULL;
-    }
-    if (d->mChannels > 2)
-    {
-        d->mChannels = 2; // the mix is stereo: keep the first two channels
     }
     return d;
 }
@@ -515,14 +442,23 @@ s32 ReadS16(Decoder* d, s16* pOut, s32 frames)
     }
 }
 
-void SeekMs(Decoder* d, MixU64 ms)
+void SeekMs(Decoder* d, MixU64 ms, MixU64 lengthMs)
 {
     const MixU64 frame = ms * static_cast<MixU64>(d->mRate) / 1000u;
     switch (d->mKind)
     {
         case kMp3:
+        {
+            // To the same part of the file, near enough: an exact seek decodes the whole song up to there, 2 s for an
+            // hour of music. The decoder gets going within 16 frames, which must follow.
+            const MixU64 at = std::min(ms, lengthMs > 1000u ? lengthMs - 1000u : 0u);
+            const MixU64 start = d->mMp3.streamStartOffset;
+            drmp3_seek_point point = {start + (d->mMp3.streamLength - start) * at / lengthMs, frame, 16, 0};
+            drmp3_bind_seek_table(&d->mMp3, 1, &point);
             drmp3_seek_to_pcm_frame(&d->mMp3, frame);
+            drmp3_bind_seek_table(&d->mMp3, 0, NULL);
             break;
+        }
         case kFlac:
             drflac_seek_to_pcm_frame(d->pFlac, frame);
             break;
@@ -577,6 +513,32 @@ const std::string& PathOf(s32 listIndex)
 {
     const Entry& e = sList[listIndex];
     return sAlbums[e.mAlbum].mTracks[e.mTrack].mPath;
+}
+
+// The song at the play head: its file's name (UTF-8), "MIXTAPE" without one.
+std::string SongName()
+{
+    if (sPos < 0 || sPos >= static_cast<s32>(sList.size()))
+    {
+        return "MIXTAPE";
+    }
+    const Entry& e = sList[sPos];
+    const std::string& name = sAlbums[e.mAlbum].mTracks[e.mTrack].mName;
+    return name.empty() ? "MIXTAPE" : name;
+}
+
+const size_t kNameLength = 90; // more than a row of the menus shows, so that the "..." of a cut name fits
+
+// A file's name (UTF-8) in the letters of the menus' fonts, which have no lower case and no curly apostrophe or long
+// dash; '?' for another one they lack.
+const wchar_t* MenuText(const std::string& name, wchar_t* pOut)
+{
+    pOut[PortLanguages::ToGlyphs(gText_0x14, name.data(), name.size(), pOut, kNameLength - 1)] = 0;
+    for (wchar_t* p = pOut; *p; p++)
+    {
+        *p = *p == 0x2019 ? '\'' : *p == 0x2013 ? '-' : *p < 0x100 || PortGlyphs::IsGlyph(*p) ? gText_0x14->ToUpper(*p) : '?';
+    }
+    return pOut;
 }
 
 s32 SongLenMs(s32 listIndex)
@@ -692,7 +654,7 @@ bool OpenAtHead()
         {
             if (sPosMs)
             {
-                SeekMs(d, sPosMs);
+                SeekMs(d, sPosMs, static_cast<MixU64>(SongLenMs(sPos)));
             }
             sDec = d;
             return true;
@@ -771,7 +733,7 @@ bool FillQueue()
         sQueuePos -= static_cast<double>(n);
     }
     s16 tmp[2048 * 2];
-    const s32 want = 2048;
+    const s32 want = static_cast<s32>(sizeof(tmp) / sizeof(tmp[0])) / ch; // a surround song gives all its channels
     const s32 got = ReadS16(sDec, tmp, want);
     if (got <= 0)
     {
@@ -857,7 +819,7 @@ bool StationChange(sound_obj* p)
         }
         // The key was pressed while on MIXTAPE: leave it, the first station in the asked direction.
         sMixOn = false;
-        p->MixtapeSlot() = 0;
+        p->MixtapeSlot() = next ? 4 : 0;
         p->SelectBestRadioEmitter();
         if (sDbg)
         {
@@ -1070,6 +1032,7 @@ void Mix(float* pOut, s32 frames)
         const s32 a = static_cast<s32>(sQueuePos);
         const double frac = sQueuePos - static_cast<double>(a);
         const s32 b = a + 1 < have ? a + 1 : have - 1;
+        // The mix is stereo: the first two channels
         const s16* pA = &sQueue[static_cast<size_t>(a) * static_cast<size_t>(ch)];
         const s16* pB = &sQueue[static_cast<size_t>(b) * static_cast<size_t>(ch)];
         const f32 l0 = static_cast<f32>(pA[0]) / 32768.0f, l1 = static_cast<f32>(pB[0]) / 32768.0f;
@@ -1098,16 +1061,8 @@ void Mix(float* pOut, s32 frames)
 
 const wchar_t* Label()
 {
-    static wchar_t sLabel[128];
-    if (sList.empty() || sPos < 0 || sPos >= static_cast<s32>(sList.size()))
-    {
-        ToWide("MIXTAPE", sLabel, sizeof(sLabel) / sizeof(sLabel[0]));
-        return sLabel;
-    }
-    const Entry& e = sList[sPos];
-    const std::string& name = sAlbums[e.mAlbum].mTracks[e.mTrack].mName;
-    ToWide(name.empty() ? std::string("MIXTAPE") : name, sLabel, sizeof(sLabel) / sizeof(sLabel[0]));
-    return sLabel;
+    static wchar_t sLabel[kNameLength];
+    return MenuText(SongName(), sLabel);
 }
 
 s32 AlbumCount()
@@ -1118,14 +1073,13 @@ s32 AlbumCount()
 
 const wchar_t* AlbumName(s32 index)
 {
-    static wchar_t sName[kMaxAlbums][96];
+    static wchar_t sName[kNameLength];
     Scan();
     if (index < 0 || index >= static_cast<s32>(sAlbums.size()))
     {
         return L"";
     }
-    ToWide(sAlbums[index].mName, sName[index % kMaxAlbums], sizeof(sName[0]) / sizeof(sName[0][0]));
-    return sName[index % kMaxAlbums];
+    return MenuText(sAlbums[index].mName, sName);
 }
 
 s32 Source()
@@ -1175,7 +1129,7 @@ void TestStep()
     if (strcmp(what, "on") == 0)
     {
         sMixOn = true;
-        fprintf(stderr, "[mixtape] test on at step %d: head %d, label \"%s\"\n", step, sPos, Narrow(Label()));
+        fprintf(stderr, "[mixtape] test on at step %d: head %d, label \"%s\"\n", step, sPos, SongName().c_str());
     }
     else if (strcmp(what, "off") == 0)
     {
@@ -1196,7 +1150,7 @@ void TestStep()
     }
     else if (strcmp(what, "label") == 0)
     {
-        fprintf(stderr, "[mixtape] test label at step %d: MIXTAPE %d, \"%s\"\n", step, sMixOn ? 1 : 0, Narrow(Label()));
+        fprintf(stderr, "[mixtape] test label at step %d: MIXTAPE %d, \"%s\"\n", step, sMixOn ? 1 : 0, SongName().c_str());
     }
     else if (strcmp(what, "tracks") == 0)
     {

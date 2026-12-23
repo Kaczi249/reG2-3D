@@ -45,7 +45,8 @@ bool SetOffAllowed(bool on);
 bool Available();
 // The mixer's share: floats stereo at 44.1 kHz added to the mix (port/compat/src/miles.cpp's AudioCallback).
 void Mix(float* pOut, s32 frames);
-// The name for the pause menu's RADIO line and its banner (the song playing, or "MIXTAPE").
+// The name for the pause menu's RADIO line and its banner (the song playing, or "MIXTAPE"), in capitals: the menus'
+// fonts have no lower case. AlbumName too.
 const wchar_t* Label();
 // The library and the playlist (for the options and the tests): album count and names, the source (-1 all albums,
 // 0.. an album) and the order, kept in the registry (port_mixtape_source, port_mixtape_shuffle).
