@@ -5486,7 +5486,8 @@ GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|open
 ### Radar: GPS routes and 3D rotation (turns 397–398)
 
 - The minimap draws two GPS routes along the level's street network (`gRouteFinder` RGEN junctions and
-  `mHorzSegments`/`mVertSegments`, Dijkstra over enabled links between junction centres): player -> nearest road
+  `mHorzSegments`/`mVertSegments`, Dijkstra over enabled links between junction centres, against a one-way street at
+  three times its length): player -> nearest road
   centre-line point -> junctions -> nearest road point -> target, each with its own cache. The mission arrow's
   target (the nearest non-gang `Hud_Arrow` primary/secondary target) is **purple**; the MAP waypoint is **blue**.
   Both are shown at once when a mission arrow and a waypoint exist, each with a dark border, clipped to the radar
