@@ -1364,14 +1364,11 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     const PortPass3D::Vec3 dayTint = {1.00f, 0.99f, 0.97f};
     const PortPass3D::Vec3 duskTint = {1.06f, 0.99f, 0.90f};
     const PortPass3D::Vec3 nightTint = {0.90f, 0.95f, 1.04f};
-    // Only the low sun around dusk is warm. At full night the street lamps are on (mLight and mDay check) and the
-    // light must stay the cold moon tint, not the dusk warmth: the old condition matched midnight too and turned
-    // every night face orange against the top-down view's blue night ambient.
-    const float lowSun = (light.mLights > 0.5f && day > 0.05f && day < 0.5f) ? 1.0f : 0.0f;
     PortPass3D::Vec3 tint = {nightTint.mX + (dayTint.mX - nightTint.mX) * day,
                              nightTint.mY + (dayTint.mY - nightTint.mY) * day,
                              nightTint.mZ + (dayTint.mZ - nightTint.mZ) * day};
-    const float warmMix = dusk * 0.85f + lowSun * 0.55f;
+    // Only the low sun is warm: `dusk` is 0 at full night, so the light keeps the cold moon tint there.
+    const float warmMix = dusk * 0.85f;
     sun.mColour = {tint.mX + (duskTint.mX - tint.mX) * warmMix, tint.mY + (duskTint.mY - tint.mY) * warmMix,
                    tint.mZ + (duskTint.mZ - tint.mZ) * warmMix};
 
@@ -1399,16 +1396,15 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
         const PortPass3D::Vec3 nightGround = {0.42f, 0.41f, 0.38f};
         const PortPass3D::Vec3 duskGround = {0.98f, 0.74f, 0.46f};
         const PortPass3D::Vec3 dayGround = {0.85f, 0.77f, 0.62f};
-        const float skyWarmMix = dusk * 0.85f + lowSun * 0.45f;
         const PortPass3D::Vec3 skyBase = {nightSky.mX + (daySky.mX - nightSky.mX) * day,
                                           nightSky.mY + (daySky.mY - nightSky.mY) * day,
                                           nightSky.mZ + (daySky.mZ - nightSky.mZ) * day};
         const PortPass3D::Vec3 groundBase = {nightGround.mX + (dayGround.mX - nightGround.mX) * day,
                                              nightGround.mY + (dayGround.mY - nightGround.mY) * day,
                                              nightGround.mZ + (dayGround.mZ - nightGround.mZ) * day};
-        const PortPass3D::Vec3 sky = {skyBase.mX + (duskSky.mX - skyBase.mX) * skyWarmMix,
-                                      skyBase.mY + (duskSky.mY - skyBase.mY) * skyWarmMix,
-                                      skyBase.mZ + (duskSky.mZ - skyBase.mZ) * skyWarmMix};
+        const PortPass3D::Vec3 sky = {skyBase.mX + (duskSky.mX - skyBase.mX) * warmMix,
+                                      skyBase.mY + (duskSky.mY - skyBase.mY) * warmMix,
+                                      skyBase.mZ + (duskSky.mZ - skyBase.mZ) * warmMix};
         const PortPass3D::Vec3 ground = {groundBase.mX + (duskGround.mX - groundBase.mX) * warmMix,
                                          groundBase.mY + (duskGround.mY - groundBase.mY) * warmMix,
                                          groundBase.mZ + (duskGround.mZ - groundBase.mZ) * warmMix};
@@ -1431,10 +1427,9 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     sun.mSky = {nightSky.mX + (daySky.mX - nightSky.mX) * day,
                 nightSky.mY + (daySky.mY - nightSky.mY) * day,
                 nightSky.mZ + (daySky.mZ - nightSky.mZ) * day};
-    const float skyWarm = dusk * 0.85f + lowSun * 0.45f;
-    sun.mSky = {sun.mSky.mX + (duskSky.mX - sun.mSky.mX) * skyWarm,
-                sun.mSky.mY + (duskSky.mY - sun.mSky.mY) * skyWarm,
-                sun.mSky.mZ + (duskSky.mZ - sun.mSky.mZ) * skyWarm};
+    sun.mSky = {sun.mSky.mX + (duskSky.mX - sun.mSky.mX) * warmMix,
+                sun.mSky.mY + (duskSky.mY - sun.mSky.mY) * warmMix,
+                sun.mSky.mZ + (duskSky.mZ - sun.mSky.mZ) * warmMix};
 
     // The direction: the sun while it is the light, the moon at night, blended by the same weight so the shadow
     // never flips. Neither of them goes under, and the sun does not sink to the horizon either: at 18:00 — where the

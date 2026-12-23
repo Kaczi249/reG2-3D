@@ -2724,7 +2724,7 @@ needed only with the sun at 0.35; now `sMinSunZ = 0.78`, so `shadowPos = aPos`.
 fade starts at 218, i.e. beyond the camera's 220-cell far plane) and the near cascade is **48 cells**
 (texel ~2.34 cm, crossfade 38.4–46.1). Light gathering at night is **220 cells** and **256** lights in the shader
 (`kMaxDynLights`, 128 at first; `SmoothLights` has twice as many places, for those fading out) — formerly 32 world lights from a 96/64 range and a 180/32 box.
-Fixed `lowSun` (it no longer tints full night warm). **Lamp shadows (turn 177):** instead of one map for
+The warm tint follows `dusk` alone (`SunForState`): full night stays cold, and nothing jumps in the evening and morning. **Lamp shadows (turn 177):** instead of one map for
 the nearest lamp there are **16 slots in a 4×4 atlas of 1024² each** (`kLampShadowSlots = 16`, `Source/3D/pass3d.cpp`,
 4096×4096 atlas), and the shader shades every lamp that has a slot (`uLampIndexA[s]`, `ShadowLampSlot`). **Turn 206:** depth passes draw models with `GL_CULL_FACE` + `GL_FRONT`, and a sprite card is a single quad — culling threw out all cards in depth passes; `PortModels3DDraw::Draw` disables culling while drawing the sprite atlas in the depth pass, so a fence, sign, booth and pick-up cast a shadow again. Turn 180
 raised the limit from 4 to 8 lights, and turn 182 to 12 and restored the 1024² tile — a model's shadow is no longer
