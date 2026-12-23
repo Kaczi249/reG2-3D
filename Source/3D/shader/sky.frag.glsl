@@ -226,7 +226,9 @@ void main()
   // Below the horizon there is no sky: the map's empty cells look down into this, and a sky there read as a bright
   // hole in the ground. The band is narrow and it ends near black, because a cell the map leaves empty is the
   // original view's black void, and a soft horizon colour there read as a wall whose texture never loaded.
-  colour *= 1.0 - 0.93 * smoothstep(0.0, 0.06, -ray.z);
+  // It starts under the far plane's edge (220 cells), where the open sea ends: a black bar stood on the sea otherwise.
+  float seaEdge = max(uEye.z, 0.0) / 220.0;
+  colour *= 1.0 - 0.93 * smoothstep(seaEdge, seaEdge + 0.06, -ray.z);
   // REG2_3D_HOLEVIEW: below the horizon is where a missing piece of the level shows through, so it is painted
   // magenta and the gaps can be counted instead of hunted for in a screenshot.
   if (uHoleView > 0.5 && ray.z < -0.005) { colour = vec3(1.0, 0.0, 1.0); }

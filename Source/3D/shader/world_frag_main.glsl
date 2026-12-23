@@ -126,7 +126,7 @@ void main()
           REG2_OUT_COLOUR(vec4(clamp(nt * 0.5 + 0.5, 0.0, 1.0), 1.0));
           return;
         }
-        n = pn;
+        n = SceneBentNormal(pn, normalize(uEye - vWorld));
       }
     }
   }
@@ -165,6 +165,7 @@ void main()
     vec3 waterN;
     art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);
     n = waterN;
+    gSkyLit = 0.0;
   }
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade, geoN));
   if (puddle > 0.001)
