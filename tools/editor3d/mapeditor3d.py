@@ -1028,10 +1028,13 @@ def auto_fill(m):
             # and an underside there reads as a texture in the air from above (turn 686).
             if (m.lid[i] & TILE_MASK) != 0:
                 out.append(fill_record(m, (x, y, level, SIDE_UNDER), "gap:lid"))
-            elif shape == "flat":
-                # A block with no lid of its own: the pair — a lid on top and the same tile as the underside below.
-                # The 2D picture draws nothing for a tile-0 lid, so the lid changes no top-down pixel; in 3D it
-                # closes the block, and from above the lid hides the ceiling instead of a slab in the air.
+            elif shape == "flat" and any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
+                # A block with no lid of its own but with art on at least one wall — a real building piece: the pair,
+                # a lid on top and the same tile as the underside below. The 2D picture draws nothing for a tile-0
+                # lid, so the lid changes no top-down pixel; in 3D it closes the block and from above the lid hides
+                # the ceiling instead of a slab in the air. A block with no art on any face is not a block at all
+                # (a sprite anchor — the cable rows over a street, lamps, colliders): leave it empty, or its pair
+                # reads as tiles lying over the road.
                 top = fill_record(m, (x, y, level, SIDE_LID), "gap:top")
                 out.append(top)
                 under = dict(top)
