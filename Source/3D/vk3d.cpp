@@ -1525,7 +1525,8 @@ bool EnsureShadowMaps(int farSize, int nearSize, int lampSize)
         shadowAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         shadowAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         shadowAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        shadowAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        // Not UNDEFINED: a pass that starts there may drop the whole image, and a lamp's pass draws one tile of it.
+        shadowAttachment.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         shadowAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         VkAttachmentReference shadowDepthRef = {};
         shadowDepthRef.attachment = 0;
@@ -2361,8 +2362,6 @@ struct WorldObjects
     int mShotPoolSets = 0;
     std::vector<VkDescriptorSet> mWorldSets;
     std::vector<VkDescriptorSet> mShadowSets;
-    // The shadow frame buffer handle the tile sets were written with; a grow makes the sets stale.
-    VkBuffer mTileShadowFrame = VK_NULL_HANDLE;
 
     ~WorldObjects()
     {
@@ -2657,20 +2656,22 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     return pipeline;
 }
 
-// The model pass's samplers: clamp to edge, no anisotropy. Linear mag/min with trilinear mips for the sheets and
-// the detail texture, NEAREST mag with linear mips for the upscaled sprite plan (the GL path's own two settings);
-// the rim, end and class strips use the shadow sampler (nearest, no mips, clamp).
-bool CreateModelSampler(VkFilter magFilter, VkSampler* pSampler, bool repeat = false)
+// The model pass's samplers, with the GL path's settings: linear with trilinear mips and anisotropy, clamp to edge.
+// The upscaled sprite plan and the car sheet have a mip bias as well (SetSpriteTexParams); the rim, end and class
+// strips use the shadow sampler (nearest, no mips, clamp).
+bool CreateModelSampler(float lodBias, VkSampler* pSampler, bool repeat = false)
 {
     VkSamplerCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    info.magFilter = magFilter;
+    info.magFilter = VK_FILTER_LINEAR;
     info.minFilter = VK_FILTER_LINEAR;
     info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     info.addressModeU = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeV = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeW = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.anisotropyEnable = VK_FALSE;
+    info.mipLodBias = lodBias;
+    info.anisotropyEnable = sAnisoAvailable ? VK_TRUE : VK_FALSE;
+    info.maxAnisotropy = sMaxAnisotropy < 8.0f ? sMaxAnisotropy : 8.0f;
     info.compareEnable = VK_FALSE;
     info.minLod = 0.0f;
     info.maxLod = VK_LOD_CLAMP_NONE;
@@ -3346,11 +3347,11 @@ bool EnsureShotPool(WorldObjects& o, int sets)
     const int maxSets = sets < 1024 ? 1024 : sets * 2;
     VkDescriptorPoolSize sizes[3] = {};
     sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    sizes[0].descriptorCount = static_cast<unsigned int>(3 * maxSets);
+    sizes[0].descriptorCount = static_cast<unsigned int>(2 * maxSets);
     sizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     sizes[1].descriptorCount = static_cast<unsigned int>(10 * maxSets);
     sizes[2].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-    sizes[2].descriptorCount = static_cast<unsigned int>(maxSets);
+    sizes[2].descriptorCount = static_cast<unsigned int>(2 * maxSets);
     VkDescriptorPoolCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     info.maxSets = static_cast<unsigned int>(maxSets);
@@ -3668,6 +3669,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         fprintf(stderr, "[vk3d] world shadows: far %d, near %d, lamp %d (%d active slots), %d passes\n", farSize,
                 nearSize, lampSize, activeLampSlots, shadowPassCount);
     }
+    // Room for every pass at once: the tile sets, written with the cached shot, keep naming this buffer.
+    if (!EnsureBuffer(18u * kShadowSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mShadowFrameBuffer,
+                      &o.mShadowFrameMemory, &o.mShadowFrameCapacity))
+    {
+        Log("shadow frame buffer failed");
+        return false;
+    }
     if (shadowPassCount > 0)
     {
         const size_t sliceBytes = sizeof(params.mFrame);
@@ -3717,9 +3725,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         stamp("slicefill");
         const unsigned int shadowFrameBytes = static_cast<unsigned int>(shadowSlices.size());
-        if (!EnsureBuffer(shadowFrameBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mShadowFrameBuffer,
-                          &o.mShadowFrameMemory, &o.mShadowFrameCapacity) ||
-            !UploadBuffer(o.mShadowFrameBuffer, o.mShadowFrameMemory, &shadowSlices[0], shadowFrameBytes))
+        if (!UploadBuffer(o.mShadowFrameBuffer, o.mShadowFrameMemory, &shadowSlices[0], shadowFrameBytes))
         {
             Log("shadow frame buffer failed");
             return false;
@@ -4048,13 +4054,14 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             Log("shadow pipeline layout failed");
             return false;
         }
-        if (haveModels || haveSprites || haveCasterModels || haveCasterSprites)
+        if (params.mWithModels)
         {
             // V2 model set (shared by the sprite program): 0 WorldFrame, 1 sheet/plan, 2..4 the shadow maps, 5 water spec, 6 reflection, 7 DynLights,
             // 8 LampSlots, 9 rim, 10 end, 11 class map, 12 detail, 13 ModelFrame (dynamic, per draw).
             VkDescriptorSetLayoutBinding modelBindings[15] = {};
             modelBindings[0].binding = 0;
-            modelBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            // The frame's values: the picture's own, or the slice of the shadow pass a caster is drawn in.
+            modelBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
             modelBindings[0].descriptorCount = 1;
             modelBindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
             // Turn 593: binding 14 is the soft particles' previous-depth copy (sprite sets only).
@@ -4356,88 +4363,78 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     if (!reuse)
     {
-        if (haveModels || haveSprites || haveCasterModels || haveCasterSprites)
+        // Whatever the first frame holds: the cached shot serves the later ones too.
+        if (params.mWithModels)
         {
-            if (!CreateModelSampler(VK_FILTER_LINEAR, &o.mModelLinearSampler) ||
-                !CreateModelSampler(VK_FILTER_NEAREST, &o.mModelSpriteSampler) ||
-                !CreateModelSampler(VK_FILTER_LINEAR, &o.mModelRepeatSampler, true))
+            const bool castersToo = o.mShadowRenderPass != VK_NULL_HANDLE;
+            if (!CreateModelSampler(0.0f, &o.mModelLinearSampler) ||
+                !CreateModelSampler(-0.5f, &o.mModelSpriteSampler) ||
+                !CreateModelSampler(0.0f, &o.mModelRepeatSampler, true))
             {
                 Log("model sampler failed");
                 return false;
             }
-            if (haveModels || haveCasterModels)
+            o.mModelVert = ShaderModule("model.vert", kModelVertSpv);
+            o.mModelFrag = ShaderModule("model.frag", kModelFragSpv);
+            if (!o.mModelVert || !o.mModelFrag)
             {
-                o.mModelVert = ShaderModule("model.vert", kModelVertSpv);
-                o.mModelFrag = ShaderModule("model.frag", kModelFragSpv);
-                if (!o.mModelVert || !o.mModelFrag)
+                Log("model shader module failed");
+                return false;
+            }
+            o.mModelPipeline = BuildModelPipeline(o.mRenderPass, o.mModelLayout, o.mModelVert, o.mModelFrag);
+            if (!o.mModelPipeline)
+            {
+                Log("model pipeline failed");
+                return false;
+            }
+            if (castersToo)
+            {
+                // The depth passes: sun casters have no bias (the far and near maps share a pipeline), the lamp's
+                // carry the GL path's glPolygonOffset(2, 2).
+                o.mCasterModelSunPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
+                                                               o.mModelFrag, 0, false);
+                o.mCasterModelLampPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
+                                                                o.mModelFrag, 0, true);
+                if (!o.mCasterModelSunPipeline || !o.mCasterModelLampPipeline)
                 {
-                    Log("model shader module failed");
+                    Log("caster model pipeline failed");
                     return false;
-                }
-                if (haveModels)
-                {
-                    o.mModelPipeline = BuildModelPipeline(o.mRenderPass, o.mModelLayout, o.mModelVert, o.mModelFrag);
-                    if (!o.mModelPipeline)
-                    {
-                        Log("model pipeline failed");
-                        return false;
-                    }
-                }
-                if (haveCasterModels)
-                {
-                    // The depth passes: sun casters have no bias (the far and near maps share a pipeline), the lamp's
-                    // carry the GL path's glPolygonOffset(2, 2).
-                    o.mCasterModelSunPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
-                                                                   o.mModelFrag, 0, false);
-                    o.mCasterModelLampPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
-                                                                    o.mModelFrag, 0, true);
-                    if (!o.mCasterModelSunPipeline || !o.mCasterModelLampPipeline)
-                    {
-                        Log("caster model pipeline failed");
-                        return false;
-                    }
                 }
             }
-            if (haveSprites || haveCasterSprites)
+            o.mSpriteVert = ShaderModule("sprite.vert", kSpriteVertSpv);
+            o.mSpriteFrag = ShaderModule("sprite.frag", kSpriteFragSpv);
+            if (!o.mSpriteVert || !o.mSpriteFrag)
             {
-                o.mSpriteVert = ShaderModule("sprite.vert", kSpriteVertSpv);
-                o.mSpriteFrag = ShaderModule("sprite.frag", kSpriteFragSpv);
-                if (!o.mSpriteVert || !o.mSpriteFrag)
+                Log("sprite shader module failed");
+                return false;
+            }
+            if (castersToo)
+            {
+                o.mCasterSpritePipeline = BuildSpritePipeline(o.mShadowRenderPass, o.mModelLayout, o.mSpriteVert,
+                                                              o.mSpriteFrag, false, true, true, 0);
+                if (!o.mCasterSpritePipeline)
                 {
-                    Log("sprite shader module failed");
+                    Log("caster sprite pipeline failed");
                     return false;
-                }
-                if (haveCasterSprites)
-                {
-                    o.mCasterSpritePipeline = BuildSpritePipeline(o.mShadowRenderPass, o.mModelLayout, o.mSpriteVert,
-                                                                  o.mSpriteFrag, false, true, true, 0);
-                    if (!o.mCasterSpritePipeline)
-                    {
-                        Log("caster sprite pipeline failed");
-                        return false;
-                    }
                 }
             }
-            if (haveSprites)
+            // 0: sprite cards (alpha, depth write + test); 1/2: effect quads alpha with and without the depth test;
+            // 3/4: flames and additive effect quads with and without the depth test.
+            o.mSpritePipelines[0] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        false, true, true);
+            o.mSpritePipelines[1] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        false, false, true);
+            o.mSpritePipelines[2] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        false, false, false);
+            o.mSpritePipelines[3] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        true, false, true);
+            o.mSpritePipelines[4] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        true, false, false);
+            if (!o.mSpritePipelines[0] || !o.mSpritePipelines[1] || !o.mSpritePipelines[2] ||
+                !o.mSpritePipelines[3] || !o.mSpritePipelines[4])
             {
-                // 0: sprite cards (alpha, depth write + test); 1/2: effect quads alpha with and without the depth test;
-                // 3/4: flames and additive effect quads with and without the depth test.
-                o.mSpritePipelines[0] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            false, true, true);
-                o.mSpritePipelines[1] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            false, false, true);
-                o.mSpritePipelines[2] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            false, false, false);
-                o.mSpritePipelines[3] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            true, false, true);
-                o.mSpritePipelines[4] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            true, false, false);
-                if (!o.mSpritePipelines[0] || !o.mSpritePipelines[1] || !o.mSpritePipelines[2] ||
-                    !o.mSpritePipelines[3] || !o.mSpritePipelines[4])
-                {
-                    Log("sprite pipeline failed");
-                    return false;
-                }
+                Log("sprite pipeline failed");
+                return false;
             }
         }
     }
@@ -4951,6 +4948,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // The captured textures (the model program's and the sprite program's share one table): the images live in the
     // device's cache (EnsureModelTexture), the shot borrows their handles and records only the uploads this shot made.
     bool freshModelTextures = false;
+    o.mModelTextures.clear();
     if (haveModels || haveSprites || haveCasterModels || haveCasterSprites || casterCardCount > 0)
     {
         const int textureCount = PortVkModels::TextureCount();
@@ -4978,7 +4976,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     stamp("model textures");
     // One descriptor set per tile plus one that samples the dummy; the other descriptors are the same in all of them.
     // The shadow pass has the same number of sets under its own layout (dynamic frame buffer). Both families belong to
-    // the cached shot: the pool and the sets are created with it and only rewritten when the shadow frame buffer grows.
+    // the cached shot: the pool and the sets are created with it.
     const int setCount = tileCount + 1;
     if (!reuse)
     {
@@ -5119,9 +5117,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     VkDescriptorBufferInfo lampInfo = {o.mLampBuffer, 0, lampBytes};
     VkDescriptorBufferInfo shadowFrameInfo = {o.mShadowFrameBuffer, 0, static_cast<unsigned int>(sizeof(params.mFrame))};
     VkDescriptorBufferInfo modelFrameInfo = {o.mModelBuffer, 0, static_cast<unsigned int>(sizeof(PortVkModels::Block))};
-    // The tile sets name the frame, light and shadow-slice buffers; they are written once and again only if
-    // the shadow frame buffer was reallocated (more lamp passes than before).
-    if (!reuse || o.mTileShadowFrame != o.mShadowFrameBuffer)
+    // The tile sets name the frame, light and shadow-slice buffers, which keep their size: written once.
+    if (!reuse)
     {
         for (int s = 0; s < setCount; s++)
         {
@@ -5269,12 +5266,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             sVk.vkUpdateDescriptorSets(sDevice, 12, shadowWrites, 0, nullptr);
         }
-        o.mTileShadowFrame = o.mShadowFrameBuffer;
     }
     for (int s = 0; s < modelSetCount; s++)
     {
         const std::array<int, PortVkModels::kTextureSlots>& texKey = modelGroupKeys[static_cast<size_t>(s)];
-        VkDescriptorImageInfo sheetInfo = {o.mShadowSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         auto modelTextureInfo = [&](int textureIndex, VkSampler defaultSampler) {
             VkDescriptorImageInfo info = {defaultSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             if (textureIndex >= 0 && static_cast<size_t>(textureIndex) < o.mModelTextures.size())
@@ -5298,6 +5293,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             return info;
         };
+        const VkDescriptorImageInfo sheetInfo = modelTextureInfo(texKey[0], o.mShadowSampler);
         VkDescriptorImageInfo waterInfo = {o.mWaterSampler, o.mWaterSpec.mView,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo farInfo = {o.mShadowSampler, o.mFarView ? o.mFarView : o.mDummy.mView,
@@ -5309,11 +5305,6 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo reflectionInfo = {o.mShadowSampler, o.mDummy.mView,
                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        const VkImageView sheetView =
-            texKey[0] >= 0 && static_cast<size_t>(texKey[0]) < o.mModelTextures.size()
-                ? o.mModelTextures[static_cast<size_t>(texKey[0])].mView
-                : o.mDummy.mView;
-        sheetInfo.imageView = sheetView;
         VkWriteDescriptorSet writes[15] = {};
         auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
             writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5331,7 +5322,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             writes[index].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             writes[index].pImageInfo = pInfo;
         };
-        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &frameInfo);
+        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &frameInfo);
         addImage(1, 1, &sheetInfo);
         addImage(2, 2, &farInfo);
         addImage(3, 3, &nearInfo);
@@ -5412,7 +5403,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             writes[index].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             writes[index].pImageInfo = pInfo;
         };
-        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &frameInfo);
+        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &shadowFrameInfo);
         addImage(1, 1, &sheetInfo);
         addImage(2, 2, &farInfo);
         addImage(3, 3, &nearInfo);
@@ -5580,7 +5571,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 writes[index].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                 writes[index].pImageInfo = pInfo;
             };
-            addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &frameInfo);
+            addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &frameInfo);
             addImage(1, 1, &sheetInfo);
             addImage(2, 2, &farInfo);
             addImage(3, 3, &nearInfo);
@@ -5805,6 +5796,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             shadowScissor.extent.height = static_cast<unsigned int>(rh);
             sVk.vkCmdSetScissor(o.mCommands, 0, 1, &shadowScissor);
         };
+        auto barrierToDrawn = [&](VkImage image, VkImageLayout oldLayout) {
+            CmdTransition(o.mCommands, image, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, oldLayout,
+                          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                          VK_ACCESS_SHADER_READ_BIT,
+                          VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                          VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        };
         auto barrierToSampled = [&](VkImage image) {
             VkImageMemoryBarrier imageBarrier = {};
             imageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -5846,9 +5844,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     }
                     VkDescriptorSet set =
                         casterSpriteSets[static_cast<size_t>(casterSpriteGroupOfDraw[static_cast<size_t>(i)])];
-                    const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kSpriteSlice;
+                    const uint32_t offsets[2] = {static_cast<uint32_t>(slice) * kShadowSlice,
+                                                 static_cast<uint32_t>(i) * kSpriteSlice};
                     sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1,
-                                                &set, 1, &dynamicOffset);
+                                                &set, 2, offsets);
                     sVk.vkCmdDraw(o.mCommands, 6, 1, 0, 0);
                 }
                 if (getenv("REG2_3D_VKCASTDBG"))
@@ -5924,9 +5923,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                         sVk.vkCmdBindIndexBuffer(o.mCommands, range.mMesh->mIndex, 0, VK_INDEX_TYPE_UINT32);
                     }
                     VkDescriptorSet set = casterModelSets[static_cast<size_t>(range.mGroup)];
-                    const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kModelStride;
+                    const uint32_t offsets[2] = {static_cast<uint32_t>(slice) * kShadowSlice,
+                                                 static_cast<uint32_t>(i) * kModelStride};
                     sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1,
-                                                &set, 1, &dynamicOffset);
+                                                &set, 2, offsets);
                     sVk.vkCmdDrawIndexed(o.mCommands, static_cast<unsigned int>(pDraw->mIndexCount), 1, 0, 0, 0);
                     dbgDrawn++;
                 }
@@ -5939,6 +5939,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         };
         if (drawFar)
         {
+            barrierToDrawn(o.mFarImage, VK_IMAGE_LAYOUT_UNDEFINED);
             beginShadowPass(o.mFarFramebuffer, 0, 0, farSize, farSize);
             recordShadowDraws(o.mShadowSunPipeline, farSlice, 1.0f, params.mFrame[12],
                               params.mFrame[9][3] + 8.0f, true);
@@ -5947,6 +5948,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         if (drawNear)
         {
+            barrierToDrawn(o.mNearImage, VK_IMAGE_LAYOUT_UNDEFINED);
             beginShadowPass(o.mNearFramebuffer, 0, 0, nearSize, nearSize);
             recordShadowDraws(o.mShadowSunPipeline, nearSlice, 1.0f, params.mFrame[12],
                               params.mFrame[12][3] + 8.0f, true);
@@ -5955,6 +5957,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         if (anyLamp)
         {
+            // The tiles that are not due keep the shadows of an earlier frame.
+            const bool atlasDrawn = std::count(sShadowCache.mLampFresh, sShadowCache.mLampFresh + 16, true) > 0;
+            barrierToDrawn(o.mLampShadowImage,
+                           atlasDrawn ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED);
             for (int slot = 0; slot < 16; slot++)
             {
                 if (!drawLamp[slot])
@@ -6373,9 +6379,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 sVk.vkCmdBindIndexBuffer(o.mCommands, range.mMesh->mIndex, 0, VK_INDEX_TYPE_UINT32);
             }
             VkDescriptorSet set = modelSets[static_cast<size_t>(range.mGroup)];
-            const uint32_t dynamicOffset = static_cast<uint32_t>(item.mIndex) * kModelStride;
-            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 1,
-                                        &dynamicOffset);
+            const uint32_t offsets[2] = {0, static_cast<uint32_t>(item.mIndex) * kModelStride};
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 2,
+                                        offsets);
             sVk.vkCmdDrawIndexed(o.mCommands, static_cast<unsigned int>(pDraw->mIndexCount), 1, 0, 0, 0);
         }
         else
@@ -6403,9 +6409,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             VkDescriptorSet set =
                 spriteSets[static_cast<size_t>(spriteGroupOfDraw[static_cast<size_t>(item.mIndex)])];
-            const uint32_t dynamicOffset = static_cast<uint32_t>(item.mIndex) * kSpriteSlice;
-            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 1,
-                                        &dynamicOffset);
+            const uint32_t offsets[2] = {0, static_cast<uint32_t>(item.mIndex) * kSpriteSlice};
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 2,
+                                        offsets);
             sVk.vkCmdDraw(o.mCommands, 6, 1, 0, 0);
         }
     }
@@ -6713,14 +6719,6 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             lampAtlasUsed = index >= 0;
         }
     }
-    const int modelDrawCount = params.mWithModels
-                                   ? (params.mReflectionMode ? PortVkModels::ReflectDrawCount()
-                                                             : PortVkModels::DrawCount())
-                                   : 0;
-    const int spriteDrawCount = params.mWithModels
-                                    ? (params.mReflectionMode ? PortVkModels::ReflectSpriteDrawCount()
-                                                              : PortVkModels::SpriteDrawCount())
-                                    : 0;
     // The caches the shot borrows from are brought up to date before the epoch is compared, so the entries see the
     // handles this shot would actually borrow.
     bool freshTiles = false;
@@ -6738,11 +6736,10 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         sShotEpoch = epoch;
     }
     char keyText[256];
-    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d s%d c%d d%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
+    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
              width, height, params.mWithPost ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
-             modelDrawCount > 0 ? 1 : 0, spriteDrawCount > 0 ? 1 : 0, PortVkModels::CasterDrawCount() > 0 ? 1 : 0,
-             PortVkModels::CasterSpriteDrawCount() > 0 ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0,
-             nearSize, lampAtlasUsed ? 1 : 0, lampSize, static_cast<unsigned int>(params.mDynLights.size()),
+             params.mWithModels ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0, nearSize, lampAtlasUsed ? 1 : 0,
+             lampSize, static_cast<unsigned int>(params.mDynLights.size()),
              static_cast<unsigned int>(params.mLampSlots.size()), params.mShadowOnly ? 1 : 0,
              params.mShadowMask);
     const std::string key(keyText);

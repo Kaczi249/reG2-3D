@@ -230,7 +230,8 @@ meshes join the passes with V2).
   pass (`uShadowPass < 0.5`); a depth pass keeps GL's Y and only remaps Z to `[0, w]`. `ShadowCoordAt` /
   `ProjectLamp` address the map rows the way GL's framebuffer does, so a Y-flipped depth map was stored mirrored
   against the uv that samples it (first run: the far tower shaded in Vulkan, lit in GL). With GL's Y the stored
-  depth lands on the sampled rows; the colour picture is unchanged.
+  depth lands on the sampled rows; the colour picture is unchanged. `models.vert.glsl` and `models_sprite.vert.glsl`
+  follow the same rule, as their casters go into the same maps.
 * **Comparison.** `REG2_3D_NOMODELSHADOW=1` makes the GL far/near/lamp depth passes skip the three
   `PortModels3DDraw::Draw` calls, so both backends' maps hold world casters only; `PumpWorldShots` no longer zeroes
   the shadow texel rows. A log line: `[vk3d] world shadows: far …, near …, lamp … (… active slots), … passes`.
@@ -362,7 +363,8 @@ maps.
   only samples binding 1 (the foliage cut-out / sprite silhouette), so a caster descriptor set is one per distinct
   sheet texture. In each shadow pass the world batches are followed by `recordCasters(pass)`: the sprite cards first,
   then the models, as the GL depth pass draws them; `recordCasters` selects the captured draws whose `mPass` is that
-  pass.
+  pass and binds their sets with that pass's frame slice (binding 0 is a dynamic uniform buffer in the model set layout
+  too).
 * **Comparison runs.** `vkmodels`/`glmodels` now compare with the shadow maps *with* casters — run **without**
   `REG2_3D_NOMODELSHADOW` (that switch still leaves both sides world-only). `vkworld`/`glworld` stay the world-only
   comparison and still need `REG2_3D_NOMODELSHADOW=1`.
@@ -522,7 +524,8 @@ cloud hash.
 
 **Post pass (turn 288).** The post program (`shader/post.frag.glsl`, now dual-compiler) runs in Vulkan with
 `vulkan3d/post.vert.glsl` / `post.frag.glsl` and the `PostFrame` block (`post_frame.glsl`, 14 rows from
-`pass3d.cpp GetPostFrameValues` — the same values `PostProcess` sends GL). `WorldParams::mWithPost` adds the pass to
+`pass3d.cpp GetPostFrameValues` — the values `PostProcess` sends GL, with the sun's height and the up vectors turned
+over, because a Vulkan image starts at its top row). `WorldParams::mWithPost` adds the pass to
 `WorldShot` after the colour pass (colour + depth images to `SHADER_READ_ONLY`, a second colour target, read back
 instead of the raw colour). Commands `vkpost <png>` / `glpost <png>`: 0.21–0.37/255 mean.
 
@@ -648,12 +651,12 @@ together because the second one needed the first measured on the new host:
   points still come through SDL and nothing links a Vulkan library.
 - *The cache*: `WorldShot` was split into `WorldShot` (key + epoch + entry lookup) and `WorldShotBody(..., WorldObjects&
   o, bool reuse)`. One `WorldObjects` now lives per shot configuration in `sShotEntries` (`WorldShotEntry`), keyed by
-  size, post/reflection/mirror flags, whether each pass has draws, the shadow map sizes and the light table sizes.
+  size, post/reflection/mirror flags, whether the models are drawn, the shadow map sizes and the light table sizes.
   `reuse` skips the creation of the samplers, colour/depth/post targets, render pass, framebuffer, set/pipeline
   layouts, shader modules and every pipeline (world, sky, shadow, model, 5 sprite, 3 caster, post) and the world and
-  shadow tile descriptor sets (allocated once under `mDescriptorPool`, written once and only rewritten when the shadow
-  frame buffer had to grow). Per shot only the contents are re-uploaded (`EnsureBuffer` grows the host buffers instead
-  of recreating them, so the sets naming them stay valid), the model/sprite/caster sets are allocated from a second
+  shadow tile descriptor sets (allocated once under `mDescriptorPool`, written once: the shadow frame buffer has room
+  for all eighteen passes). Per shot only the contents are re-uploaded (`EnsureBuffer` keeps the host buffers while
+  they are large enough), the model/sprite/caster sets are allocated from a second
   pool (`mShotPool`) that is reset every shot, the readback buffer and command buffer are reused (reset, re-recorded)
   and the post params are memcpy'd. `ShotEpoch()` (world generation, tile count, tile filter, vertex buffer, the three
   shadow map views, the mirror view, AO generation) drops all entries when a borrowed cache was rebuilt, so an entry
