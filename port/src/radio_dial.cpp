@@ -711,7 +711,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
         s32 dir = step;
         if (dir == 0 && (ly < -0.55f || ly > 0.55f))
         {
-            const s32 sdir = ly < 0.0f ? -1 : 1;
+            const s32 sdir = ly < 0.0f ? 1 : -1;
             if (sdir != sRepeatDir || t - sRepeatAt > kRepeatMs)
             {
                 sRepeatAt = t;
@@ -743,7 +743,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
     // down) step to the station before / after.
     if (x * x + y * y > 0.25f * 0.25f)
     {
-        const f32 a = atan2f(x, -y);
+        const f32 a = atan2f(x, y);
         if (sHaveAngle)
         {
             f32 d = a - sLastAngle;
@@ -767,7 +767,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
     s32 dir = step;
     if (dir == 0 && (ly < -0.55f || ly > 0.55f))
     {
-        const s32 sdir = ly < 0.0f ? -1 : 1;
+        const s32 sdir = ly < 0.0f ? 1 : -1;
         if (sdir != sRepeatDir || t - sRepeatAt > kRepeatMs)
         {
             sRepeatAt = t;
