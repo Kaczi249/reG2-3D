@@ -3345,11 +3345,11 @@ bool EnsureShotPool(WorldObjects& o, int sets)
     const int maxSets = sets < 1024 ? 1024 : sets * 2;
     VkDescriptorPoolSize sizes[3] = {};
     sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    sizes[0].descriptorCount = static_cast<unsigned int>(3 * maxSets);
+    sizes[0].descriptorCount = static_cast<unsigned int>(2 * maxSets);
     sizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     sizes[1].descriptorCount = static_cast<unsigned int>(10 * maxSets);
     sizes[2].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-    sizes[2].descriptorCount = static_cast<unsigned int>(maxSets);
+    sizes[2].descriptorCount = static_cast<unsigned int>(2 * maxSets);
     VkDescriptorPoolCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     info.maxSets = static_cast<unsigned int>(maxSets);
@@ -4058,7 +4058,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             // 8 LampSlots, 9 rim, 10 end, 11 class map, 12 detail, 13 ModelFrame (dynamic, per draw).
             VkDescriptorSetLayoutBinding modelBindings[15] = {};
             modelBindings[0].binding = 0;
-            modelBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            // The frame's values: the picture's own, or the slice of the shadow pass a caster is drawn in.
+            modelBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
             modelBindings[0].descriptorCount = 1;
             modelBindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
             // Turn 593: binding 14 is the soft particles' previous-depth copy (sprite sets only).
@@ -5321,7 +5322,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             writes[index].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             writes[index].pImageInfo = pInfo;
         };
-        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &frameInfo);
+        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &frameInfo);
         addImage(1, 1, &sheetInfo);
         addImage(2, 2, &farInfo);
         addImage(3, 3, &nearInfo);
@@ -5402,7 +5403,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             writes[index].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             writes[index].pImageInfo = pInfo;
         };
-        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &frameInfo);
+        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &shadowFrameInfo);
         addImage(1, 1, &sheetInfo);
         addImage(2, 2, &farInfo);
         addImage(3, 3, &nearInfo);
@@ -5570,7 +5571,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 writes[index].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                 writes[index].pImageInfo = pInfo;
             };
-            addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &frameInfo);
+            addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &frameInfo);
             addImage(1, 1, &sheetInfo);
             addImage(2, 2, &farInfo);
             addImage(3, 3, &nearInfo);
@@ -5831,9 +5832,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     }
                     VkDescriptorSet set =
                         casterSpriteSets[static_cast<size_t>(casterSpriteGroupOfDraw[static_cast<size_t>(i)])];
-                    const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kSpriteSlice;
+                    const uint32_t offsets[2] = {static_cast<uint32_t>(slice) * kShadowSlice,
+                                                 static_cast<uint32_t>(i) * kSpriteSlice};
                     sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1,
-                                                &set, 1, &dynamicOffset);
+                                                &set, 2, offsets);
                     sVk.vkCmdDraw(o.mCommands, 6, 1, 0, 0);
                 }
                 if (getenv("REG2_3D_VKCASTDBG"))
@@ -5909,9 +5911,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                         sVk.vkCmdBindIndexBuffer(o.mCommands, range.mMesh->mIndex, 0, VK_INDEX_TYPE_UINT32);
                     }
                     VkDescriptorSet set = casterModelSets[static_cast<size_t>(range.mGroup)];
-                    const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kModelStride;
+                    const uint32_t offsets[2] = {static_cast<uint32_t>(slice) * kShadowSlice,
+                                                 static_cast<uint32_t>(i) * kModelStride};
                     sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1,
-                                                &set, 1, &dynamicOffset);
+                                                &set, 2, offsets);
                     sVk.vkCmdDrawIndexed(o.mCommands, static_cast<unsigned int>(pDraw->mIndexCount), 1, 0, 0, 0);
                     dbgDrawn++;
                 }
@@ -6358,9 +6361,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 sVk.vkCmdBindIndexBuffer(o.mCommands, range.mMesh->mIndex, 0, VK_INDEX_TYPE_UINT32);
             }
             VkDescriptorSet set = modelSets[static_cast<size_t>(range.mGroup)];
-            const uint32_t dynamicOffset = static_cast<uint32_t>(item.mIndex) * kModelStride;
-            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 1,
-                                        &dynamicOffset);
+            const uint32_t offsets[2] = {0, static_cast<uint32_t>(item.mIndex) * kModelStride};
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 2,
+                                        offsets);
             sVk.vkCmdDrawIndexed(o.mCommands, static_cast<unsigned int>(pDraw->mIndexCount), 1, 0, 0, 0);
         }
         else
@@ -6388,9 +6391,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             VkDescriptorSet set =
                 spriteSets[static_cast<size_t>(spriteGroupOfDraw[static_cast<size_t>(item.mIndex)])];
-            const uint32_t dynamicOffset = static_cast<uint32_t>(item.mIndex) * kSpriteSlice;
-            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 1,
-                                        &dynamicOffset);
+            const uint32_t offsets[2] = {0, static_cast<uint32_t>(item.mIndex) * kSpriteSlice};
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 2,
+                                        offsets);
             sVk.vkCmdDraw(o.mCommands, 6, 1, 0, 0);
         }
     }

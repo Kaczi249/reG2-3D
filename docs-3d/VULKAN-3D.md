@@ -362,7 +362,8 @@ maps.
   only samples binding 1 (the foliage cut-out / sprite silhouette), so a caster descriptor set is one per distinct
   sheet texture. In each shadow pass the world batches are followed by `recordCasters(pass)`: the sprite cards first,
   then the models, as the GL depth pass draws them; `recordCasters` selects the captured draws whose `mPass` is that
-  pass.
+  pass and binds their sets with that pass's frame slice (binding 0 is a dynamic uniform buffer in the model set layout
+  too).
 * **Comparison runs.** `vkmodels`/`glmodels` now compare with the shadow maps *with* casters — run **without**
   `REG2_3D_NOMODELSHADOW` (that switch still leaves both sides world-only). `vkworld`/`glworld` stay the world-only
   comparison and still need `REG2_3D_NOMODELSHADOW=1`.
