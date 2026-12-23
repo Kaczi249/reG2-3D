@@ -13,6 +13,7 @@
 #include "settings.hpp"
 #include "shot_flash.hpp"
 #include "sprite.hpp"
+// reG2-3D (turn 631): view.hpp is gone with the 2D smoke atlas - the particles go through PortParticles.
 #include <math.h>
 #include <string.h>
 
@@ -147,7 +148,7 @@ f32 Noise3(u32 seed, f32 x, f32 y, f32 t)
     return a + (b - a) * sy;
 }
 
-// The wisps' size: the game's own smoke frames were a cell of 34 texels, so a wisp keeps that scale (cells):
+// reG2-3D (turn 631): the wisps' size - the game's own smoke frames were a cell of 34 texels, so a wisp keeps that scale (cells):
 // 34 / 64 of a cell at scale 1. Turn 631 draws them with the shared effect textures (PortParticles: slot 0 smoke,
 // 1 fire, 2 spark) in both views instead of the game's pale frames in 2D and the soft puffs in 3D.
 const f32 kPuffScale = 34.0f / 64.0f;
@@ -315,11 +316,11 @@ void Emit(Emitter& e, f64 now, f32 dt)
     }
 }
 
-void BuildPuffs(f64 now)
+void BuildPuffs(f64 now)  // reG2-3D
 {
     // Lowest first, so that the wisps higher up, nearer the camera, cover them.
     static f32 sZ[kMaxPuffs];
-    static s32 sOrder[kMaxPuffs];
+    static s32 sOrder[kMaxPuffs];  // reG2-3D (turn 631)
     s32 n = 0;
     for (s32 i = 0; i < sNumPuffs; i++)
     {
@@ -334,7 +335,7 @@ void BuildPuffs(f64 now)
         }
         sOrder[j] = i;
     }
-    const f32 t = static_cast<f32>(fmod(now, 4096.0));
+    const f32 t = static_cast<f32>(fmod(now, 4096.0));  // reG2-3D (turn 631)
     for (s32 o = 0; o < n; o++)
     {
         const Puff& p = sPuffs[sOrder[o]];
@@ -369,11 +370,11 @@ void BuildPuffs(f64 now)
         if (alpha < 0.004f)
         {
             continue;
-        }
+        }  // reG2-3D
         const f32 size = kPuffScale * p.mScale * (1.25f + 0.45f * ease);
         const f32 z = sZ[sOrder[o]];
         // A little darker where it leaves the fire.
-        const f32 shade = 0.78f + 0.22f * u;
+        const f32 shade = 0.78f + 0.22f * u;  // reG2-3D (turn 631)
         const f32 spin = Hash(p.mSeed, 4) * 6.2831853f + (Hash(p.mSeed, 5) - 0.5f) * 1.2f * u;
         // Turn 631: one description of the wisp for both views (PortParticles, particles.cpp): the soft smoke puff
         // of the shared effect textures, and over a fire the additive flame quad so it reads bright instead of
@@ -407,14 +408,14 @@ void BuildPuffs(f64 now)
             fire.mTexture = 1;
             fire.mAdditive = true;
             PortParticles::Emit(fire);
-        }
+        }  // reG2-3D
     }
 }
 
 void BuildEmbers(f64 now)
 {
     static s32 sOrder[kMaxEmbers];
-    static f32 sZ[kMaxEmbers];
+    static f32 sZ[kMaxEmbers];  // reG2-3D (turn 631)
     s32 n = 0;
     for (s32 i = 0; i < sNumEmbers; i++)
     {
@@ -428,7 +429,7 @@ void BuildEmbers(f64 now)
             j--;
         }
         sOrder[j] = i;
-    }
+    }  // reG2-3D
     for (s32 o = 0; o < n; o++)
     {
         const Ember& m = sEmbers[sOrder[o]];
@@ -436,12 +437,12 @@ void BuildEmbers(f64 now)
         const f32 u = Clamp01(t / m.mLife);
         const f32 x = m.mX + (m.mVx + kWindX * 0.6f) * t;
         const f32 y = m.mY + (m.mVy + kWindY * 0.6f) * t;
-        const f32 z = sZ[sOrder[o]];
+        const f32 z = sZ[sOrder[o]];  // reG2-3D (turn 631)
         // Cooling in steps, and a hard flicker every other step. Turn 631: the shared spark quad (PortParticles) in
         // both views instead of the game's one or two texels in 2D and a soft spark in 3D.
         const u32 colour = kEmberSteps[static_cast<s32>(u * 3.99f)];
         const bool dim = Hash(m.mSeed, static_cast<u32>(t * 15.0f) + 2) < 0.3f;
-        const u32 rgb = dim ? (colour >> 1) & 0x7F7F7Fu : colour & 0xFFFFFFu;
+        const u32 rgb = dim ? (colour >> 1) & 0x7F7F7Fu : colour & 0xFFFFFFu;  // reG2-3D (turn 631)
         PortParticles::Quad q;
         q.mX = x;
         q.mY = y;
@@ -458,7 +459,7 @@ void BuildEmbers(f64 now)
         q.mFlat = false;
         q.mNoDepth = false;
         PortParticles::Emit(q);
-    }
+    }  // reG2-3D
 }
 
 void Clear()
@@ -466,7 +467,7 @@ void Clear()
     sNumEmitters = sNumPuffs = sNumEmbers = 0;
 }
 
-// The frame's emitters, wisps and embers: the simulation, then one PortParticles pass for the frame's quads.
+// reG2-3D (turn 631): the frame's emitters, wisps and embers: the simulation, then one PortParticles pass for the frame's quads.
 void Update()
 {
     const f64 now = PortFrameLoop::WorldSeconds();
@@ -540,7 +541,7 @@ void Update()
     port_ClearSmokeLights();
     PortLights::SmokeLights(1.0f - PortDayNight::LightsShare());
 #endif
-    // Turn 631: the quads go to PortParticles (particles.cpp) - effect quads in the 3D views, projected quads of
+    // reG2-3D (turn 631): the quads go to PortParticles (particles.cpp) - effect quads in the 3D views, projected quads of
     // the same textures per layer in the classic top-down view - so there is no per-layer 2D atlas here any more.
     BuildPuffs(now);
     BuildEmbers(now);
@@ -574,7 +575,7 @@ s32 Haze(f32 (*pOut)[5], s32 max)
 }
 
 void DrawLayer(s32 layer)
-{
+{  // reG2-3D
     PortShotFlash::DrawLayer(layer); // with the same layers, whatever FIRE EFFECTS is set to
     PortGunFx::DrawLayer(layer);
     if (!PortSettings::FireEffects() || !gGame_0x40 || !gGame_0x40->mDrawPlayer || layer < 1 || layer > 7)
@@ -584,11 +585,11 @@ void DrawLayer(s32 layer)
         port_ClearSmokeLights();
 #endif
         return;
-    }
+    }  // reG2-3D
     // The first layer of the frame's map draw brings everything up to date and emits the frame's quads into
     // PortParticles (the classic top-down view draws them in its layer calls, PortParticles::Draw2DLayer).
     if (layer == 1)
-    {
+    {  // reG2-3D
         Update();
     }
 }
