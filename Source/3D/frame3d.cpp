@@ -929,6 +929,30 @@ bool PollToggle()
 // frame counter they need.
 // ---------------------------------------------------------------------------------------------------------------
 
+// What the view keeps from frame to frame of a body or a car it draws: one table per kind of state, by the game's own
+// sprite or car. It has room for more than are ever drawn at once, and the one that was not drawn for the longest time
+// makes way. A state that is new has mLastFrame 0; the caller fills it in and sets mLastFrame.
+const int kKeptStates = 192;
+
+template <typename T>
+T& KeptState(T (&states)[kKeptStates], const void* pKey)
+{
+    T* pOldest = states;
+    for (T& state : states)
+    {
+        if (state.mKey == pKey)
+        {
+            return state;
+        }
+        if (state.mLastFrame < pOldest->mLastFrame)
+        {
+            pOldest = &state;
+        }
+    }
+    *pOldest = T{pKey};
+    return *pOldest;
+}
+
 // A pedestrian's gait is a function of the ground it has covered, not of the clock: keyed by the game's own sprite, so
 // a body standing still keeps its feet together and one walking swings its legs with the distance it covers. The
 // cadence follows that distance with a stride the body's own speed picks from walk to run, so the feet do not slide
@@ -971,7 +995,7 @@ float PedBlend(float speed, float lo, float hi)
     return t * t * (3.0f - 2.0f * t);
 }
 
-PedWalk sPedWalk[192];
+PedWalk sPedWalk[kKeptStates];
 float sWalkDt = 1.0f / 60.0f;
 
 // `animState` is the game's own Char_Anim_state: its walk and run cycles keep playing while the body stands still
@@ -983,31 +1007,11 @@ void PedGait(const void* pKey, float x, float y, float dt, float* pPhase, float*
     {
         dt = 1.0f / 60.0f;
     }
-    PedWalk* pSlot = nullptr;
-    int freeSlot = -1;
-    for (int i = 0; i < 192; i++)
+    PedWalk* pSlot = &KeptState(sPedWalk, pKey);
+    if (!pSlot->mLastFrame)
     {
-        if (sPedWalk[i].mKey == pKey && pKey)
-        {
-            pSlot = &sPedWalk[i];
-            break;
-        }
-        if (freeSlot < 0 && (sPedWalk[i].mKey == nullptr || sFrameCounter - sPedWalk[i].mLastFrame > 120))
-        {
-            freeSlot = i;
-        }
-    }
-    if (!pSlot)
-    {
-        const int at = freeSlot >= 0 ? freeSlot : (sFrameCounter % 192);
-        pSlot = &sPedWalk[at];
-        pSlot->mKey = pKey;
         pSlot->mX = x;
         pSlot->mY = y;
-        pSlot->mPhase = 0.0f;
-        pSlot->mSwing = 0.0f;
-        pSlot->mRun = 0.0f;
-        pSlot->mSpeed = 0.0f;
     }
     const float dx = x - pSlot->mX, dy = y - pSlot->mY;
     const float distance = sqrtf(dx * dx + dy * dy);
@@ -2293,7 +2297,7 @@ struct CarTiltSlot
     float mRoll;
     int mLastFrame;
 };
-CarTiltSlot sCarTilt[64];
+CarTiltSlot sCarTilt[kKeptStates];
 
 void CarSlopeTilt(const void* pKey, float x, float y, float z, float angle, float halfLength, float halfWidth,
                   float* pPitch, float* pRoll)
@@ -2333,24 +2337,9 @@ void CarSlopeTilt(const void* pKey, float x, float y, float z, float angle, floa
             }
         }
     }
-    CarTiltSlot* pSlot = nullptr;
-    int freeSlot = -1;
-    for (int i = 0; i < 64; i++)
+    CarTiltSlot* pSlot = &KeptState(sCarTilt, pKey);
+    if (!pSlot->mLastFrame)
     {
-        if (sCarTilt[i].mKey == pKey && pKey)
-        {
-            pSlot = &sCarTilt[i];
-            break;
-        }
-        if (freeSlot < 0 && (sCarTilt[i].mKey == nullptr || sFrameCounter - sCarTilt[i].mLastFrame > 120))
-        {
-            freeSlot = i;
-        }
-    }
-    if (!pSlot)
-    {
-        pSlot = &sCarTilt[freeSlot >= 0 ? freeSlot : (sFrameCounter % 64)];
-        pSlot->mKey = pKey;
         pSlot->mPitch = pitch;
         pSlot->mRoll = roll;
     }
@@ -6087,7 +6076,7 @@ struct CarDoorSlot
     float mOpen[4];
     int mLastFrame;
 };
-CarDoorSlot sCarDoor[64];
+CarDoorSlot sCarDoor[kKeptStates];
 
 static float CarDoorTarget(const Car_Door* pDoor)
 {
@@ -6129,24 +6118,9 @@ void ReadCarDoors(Car* pCar, float doors[4])
         const Car_Door* pDoor = pCar->IsTrainModel() ? nullptr : pCar->GetDoor(static_cast<u8>(d));
         target[d] = pDoor ? CarDoorTarget(pDoor) : 0.0f;
     }
-    CarDoorSlot* pSlot = nullptr;
-    int freeSlot = -1;
-    for (int i = 0; i < 64; i++)
+    CarDoorSlot* pSlot = &KeptState(sCarDoor, pCar);
+    if (!pSlot->mLastFrame)
     {
-        if (sCarDoor[i].mKey == pCar)
-        {
-            pSlot = &sCarDoor[i];
-            break;
-        }
-        if (freeSlot < 0 && (sCarDoor[i].mKey == nullptr || sFrameCounter - sCarDoor[i].mLastFrame > 120))
-        {
-            freeSlot = i;
-        }
-    }
-    if (!pSlot)
-    {
-        pSlot = &sCarDoor[freeSlot >= 0 ? freeSlot : (sFrameCounter % 64)];
-        pSlot->mKey = pCar;
         for (int d = 0; d < 4; d++)
         {
             pSlot->mOpen[d] = target[d];
@@ -6869,40 +6843,39 @@ bool HideSprite(void* pSprite)
                 PedLook look;
                 ReadPedLook(p, &look);
                 const bool down = PedIsDown(pChar);
-                // The collapse of a body that went down: the sprite that fell and how far through its fall it is.
-                static const Sprite* sFallKey[64];
-                static float sFallT[64];
+                // The animation state kept per body from frame to frame: the collapse of a body that went down, the
+                // shoot's recoil, and the aim, guard and punch a pose blends through. The game hands these over as
+                // steps (bAttacking is on or off, Punching_4 is eight still frames); the pose eases into them so the
+                // arms swing up to the aim and back instead of snapping there in one frame.
+                struct PedAnimState
+                {
+                    const void* mKey;
+                    int mLastFrame;
+                    float mFall;
+                    int mLastReload;
+                    float mRecoil;
+                    float mAttack;
+                    float mGuard;
+                    float mPunch;
+                    float mSmoke;
+                    Uint64 mTicks;
+                };
+                static PedAnimState sAnimStates[kKeptStates];
+                PedAnimState* pAnim = &KeptState(sAnimStates, p);
+                if (!pAnim->mLastFrame)
+                {
+                    pAnim->mLastReload = -1;
+                    pAnim->mPunch = 1.0f;
+                    pAnim->mTicks = SDL_GetTicks();
+                }
+                pAnim->mLastFrame = sFrameCounter;
                 if (down)
                 {
                     // Run over, shot or knocked off its feet: a body on the ground, not a man still standing at the
                     // spot where the game laid him down. The collapse is animated over a third of a second (the
                     // body tips over about its feet) instead of cutting from the standing pose to the lying one,
                     // so being hit reads as a fall.
-                    int slot = -1;
-                    int spare = -1;
-                    for (int i = 0; i < 64; i++)
-                    {
-                        if (sFallKey[i] == p)
-                        {
-                            slot = i;
-                            break;
-                        }
-                        if (!sFallKey[i] && spare < 0)
-                        {
-                            spare = i;
-                        }
-                    }
-                    if (slot < 0)
-                    {
-                        slot = spare >= 0 ? spare : 0;
-                        sFallKey[slot] = p;
-                        sFallT[slot] = 0.0f;
-                    }
-                    sFallT[slot] += sWalkDt / 0.34f;
-                    if (sFallT[slot] > 1.0f)
-                    {
-                        sFallT[slot] = 1.0f;
-                    }
+                    pAnim->mFall = Clamp01(pAnim->mFall + sWalkDt / 0.34f);
                     // Which way he went down and how he lies, read from the very sprite the top-down view would draw:
                     // the lying poses of the ped block are offsets 72 (on his back, arms up), 80 (on his face), 156
                     // and 157 (the two twisted ones, 156 face down and 157 on his back). While the game is still
@@ -6947,7 +6920,7 @@ bool HideSprite(void* pSprite)
                     // The game's own frames drive the collapse where it has them: the knock-down runs eight frames
                     // (base + 65..72 / 73..80) and the fall seventeen (base + 81..97), so the body tips over in step
                     // with the sprite it stands in for instead of on a timer of the port's own.
-                    float fall = sFallT[slot];
+                    float fall = pAnim->mFall;
                     if (pChar->mAnimationState == Char_Anim_state::Knocked_Down_Hit_Front_15 ||
                         pChar->mAnimationState == Char_Anim_state::Knocked_Down_Hit_Behind_16)
                     {
@@ -6993,14 +6966,7 @@ bool HideSprite(void* pSprite)
                 else
                 {
                     // Back on his feet: forget the collapse so a second knock-down falls again instead of snapping.
-                    for (int i = 0; i < 64; i++)
-                    {
-                        if (sFallKey[i] == p)
-                        {
-                            sFallKey[i] = nullptr;
-                            sFallT[i] = 0.0f;
-                        }
-                    }
+                    pAnim->mFall = 0.0f;
                     float phase = 0.0f, swing = 0.0f, run = 0.0f, speed = 0.0f;
                     PedGait(p, ToF(p->mXy.x), ToF(p->mXy.y), sWalkDt, &phase, &swing, &run, &speed,
                             pChar->mAnimationState);
@@ -7077,55 +7043,6 @@ bool HideSprite(void* pSprite)
                     const Uint64 now = SDL_GetTicks();
                     const float idle = static_cast<float>(now % 600000) * 0.001f +
                                        static_cast<float>(reinterpret_cast<uintptr_t>(p) % 997) * 0.001f;
-                    // The animation state kept per body from frame to frame: the shoot's recoil, and the aim, guard
-                    // and punch a pose blends through. The game hands these over as steps (bAttacking is on or off,
-                    // Punching_4 is eight still frames); the pose eases into them so the arms swing up to the aim
-                    // and back instead of snapping there in one frame. Keyed by the game's own sprite, like the
-                    // gait, and recycled oldest-first when a busy street outnumbers the table.
-                    struct PedAnimState
-                    {
-                        const void* mpKey;
-                        const Ped* mpPed;
-                        int mLastReload;
-                        float mRecoil;
-                        float mAttack;
-                        float mGuard;
-                        float mPunch;
-                        float mSmoke;
-                        Uint64 mTicks;
-                        int mLastFrame;
-                    };
-                    static PedAnimState sAnimStates[64];
-                    PedAnimState* pAnim = nullptr;
-                    int animFree = -1;
-                    for (int i = 0; i < 64; i++)
-                    {
-                        if (sAnimStates[i].mpKey == p && p != nullptr)
-                        {
-                            pAnim = &sAnimStates[i];
-                            break;
-                        }
-                        if (animFree < 0 && (sAnimStates[i].mpKey == nullptr ||
-                                             sFrameCounter - sAnimStates[i].mLastFrame > 120))
-                        {
-                            animFree = i;
-                        }
-                    }
-                    if (!pAnim)
-                    {
-                        pAnim = &sAnimStates[animFree >= 0 ? animFree : (sFrameCounter % 64)];
-                        pAnim->mpKey = p;
-                        pAnim->mpPed = pPed;
-                        pAnim->mLastReload = -1;
-                        pAnim->mRecoil = 0.0f;
-                        pAnim->mAttack = 0.0f;
-                        pAnim->mGuard = 0.0f;
-                        pAnim->mPunch = 1.0f;
-                        pAnim->mSmoke = 0.0f;
-                        pAnim->mTicks = now;
-                    }
-                    pAnim->mLastFrame = sFrameCounter;
-                    pAnim->mpPed = pPed;
                     // The frame time this body is animated over (a body that was just added has none yet).
                     float animDt = now > pAnim->mTicks ? static_cast<float>(now - pAnim->mTicks) / 1000.0f : 0.0f;
                     pAnim->mTicks = now;
