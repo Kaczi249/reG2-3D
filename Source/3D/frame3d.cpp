@@ -6455,9 +6455,8 @@ bool HideSprite(void* pSprite)
         }
     }
 
-    // INVISIBILITY: the player's own body is as see-through as his sprite is in the game's own view.
-    const float seeThrough =
-        p->AsCharB4() && p->GetBlendMode() ? static_cast<float>(p->GetAlphaBits()) / 255.0f : 1.0f;
+    // As see-through as in the game's own view: the player's body under INVISIBILITY, the puffs of a small car fire.
+    const float seeThrough = p->GetBlendMode() ? static_cast<float>(p->GetAlphaBits()) / 255.0f : 1.0f;
     // The game's own sprite as a billboard: the test build uses it for everything, and it is the fallback for a body
     // or a vehicle whose model is missing. An object — a lamp post, a pick-up, a decoration — always takes this road:
     // there are no models for those, and drawing them keeps the street furnished.
