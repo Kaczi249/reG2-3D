@@ -1812,3 +1812,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      normalna z rekonstrukcji głębi ±1 teksel, dysk 2.1 komórki, `max(around - col, 0)` w własnym barwniku, noc
      ×0.55); post GPU 0.12 → 0.20 ms, dzień: średnio +2.05 poziomu, cienie (0–30) +4.86; `REG2_3D_GI` A/B,
      `BLOOM` = siła GI.
+683. Boki konstrukcji nad wolną przestrzenią: ściana z kaflem 0 i kolizją (`0x0c00`) dostaje `beam:wall`
+     (ten sam warunek co spód: `has_room_below && under_open_below`); bil 31 801 → 33 410, wszystkie mapy 247 331;
+     bake 33 409 z 33 410 (1 pominięty: bok bloku diagonalnego).

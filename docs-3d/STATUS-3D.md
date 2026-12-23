@@ -23917,3 +23917,22 @@ unfilled frame — `0–30`: **+4.86** (39 % of the pixels), `30–60`: +0.65, `
 motion blur smears the previous frame across it — a tight on/off pair shows ghost copies of the moving cars and peds
 that are the blur's, not the effect's. Screenshots taken back to back without an env command in between are the same
 frame (0.001), so a clean pair needs a static view or the pause menu.
+
+## Turn 683 — the flanks of structures over open air: collision-marked tile-0 walls filled (`beam:wall`)
+
+**What the HUD named.** At the screenshot's reticle the readout was `see 45,114 lvl 6 +z tile 292 map 5.08`,
+`block 45,114 lvl 5 face lid shape bc diag word a124`, `fill none`, `L a136 R 0c00 T 0c00 B 0000 lid a124`: the beam
+at (45,114) lvl 5 is a diagonal block whose **right and top walls sit at tile 0 with the wall+bullet bits**
+(`0x0c00`) — nothing draws them in 2D, and through them the 3D view looks into the sky. The old rule filled a tile-0
+wall only under a painted deck (`deck_above`), and nothing is above a level-5 beam.
+
+**What changed.** `mapeditor3d.auto_fill`: for every block whose underside is open to air below
+(`has_room_below && under_open_below` — the same condition the underside fill uses, i.e. a walkway, beam, balcony or
+roof slab over open space) each wall with tile 0 that carries collision (`BIT_WALL | BIT_BULLET`) and faces air
+(`face_visible`) gets a fill record of kind `beam:wall`, tile from `suggestion_smart`. The map's own art, the
+non-collision zero words and the block shapes are untouched; all 17 maps regenerated.
+
+**Measured.** bil 31 801 -> **33 410** fills (+1 609 `beam:wall`), all maps 198 149 -> 247 331 (lorne2e 5 286 -> 9 382,
+mike1h 6 886 -> 12 011, ste 28 526 -> 31 459, wil 22 094 -> 24 087 …). Bake on bil:
+`map edits: 33409 of 33410 faces painted from data/facefills_bil.csv (1 skipped)` — the one skipped is a diagonal
+block's flank, which the bake's side 0..3 path does not cover for a shaped block.

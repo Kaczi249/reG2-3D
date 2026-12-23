@@ -1024,6 +1024,14 @@ def auto_fill(m):
         if has_room_below(m, i) and under_open_below(m, i):
             kind = "gap:lid" if (m.lid[i] & TILE_MASK) != 0 else "gap:suggested"
             out.append(fill_record(m, (x, y, level, SIDE_UNDER), kind))
+            # The flanks of a structure over open air (a walkway, a beam, a roof slab): a wall the map leaves at
+            # tile 0 but marks as collision is drawn by nothing in the 2D picture, and through it the 3D view looks
+            # straight into the sky. Only collision-marked walls facing air; the map's own art is never touched.
+            for side in range(4):
+                w = m.word(i, side)
+                if (w & TILE_MASK) == 0 and (w & (BIT_WALL | BIT_BULLET)) != 0 \
+                        and face_visible(m, i, side, GAP_OPTS):
+                    out.append(fill_record(m, (x, y, level, side), "beam:wall"))
         if shape == "flat":
             if deck_above(m, i):
                 if not m.cell_is_air(x, y, level) and (m.lid[i] & TILE_MASK) == 0:
