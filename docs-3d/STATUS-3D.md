@@ -8821,6 +8821,9 @@ session plan).** Items 31–37 below are older and still open.
    0.9004 → 0.9160), and turn 645 let the four rail cars keep their measured flank (no flattening to the widest
    station; the ladders and strap bands stay, only the coupling dip is sharpened): Box Car 0.9090 → 0.9261, Train
    0.9338, Train Cab 0.9616, flatbed 0.9211, fleet mean 0.9590. The Wreck 9 (081, 0.9167) is now the lowest.
+   Turn 648 also let the wreck-styled bodies keep the burnt waist their art draws (081 0.9167 → 0.9341, 078 0.9226 →
+   0.9392, 073 0.9544 → 0.9623; fleet mean 0.9597, the Train FB 061 0.9211 is now the lowest) — the same `outline`
+   rule the trains took in turn 645.
    Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
@@ -22646,3 +22649,45 @@ editor never writes into a map file — only into a separate file with everythin
   the t641 camera re-renders identically (same buildings, same textures); a test edit writes
   `0,0,1,1,500,0df4,wall,0c00,0,c00,test,2026-12-23T18:29:46` and reads back
   `{"kind": "wall", "mapword": 3072, "mode": 0, "flags": 3072, "src": "test"}`; undo/redo keeps the full record.
+
+## Turn 648 — a wreck keeps the shell its art draws, not a straightened flank
+
+After turn 645 the fleet's lowest plan score was the **Wreck 9 (081) at 0.9167**, and the plan overlay showed why: the
+model was a full-width box (92 art px at every row) while the sprite draws the burnt shell — 92 px at its ends but
+**78–80 px over rows 84..117**, the burnt-away middle of the car (the Wreck 6 078 the same: 48 at the ends, 42..44
+over rows 24..74; the Wreck 1 073 80 -> 70 over rows 44..62). The measured stations have that waist (081: 46 px half
+at the ends, 40 at stations 8..11), and `straight_side` was throwing it away: it flattens the cabin span to its
+widest station, which is right for a passenger car whose sprite shades its roof narrower than its fenders, but a
+wreck has no roof shading to remove — the art is the shell itself.
+
+**Fix (`tools/models/blender/build_car.py`, `straight_side`)**: the parameter `coupling` became `outline` — the raw
+station list for a body whose sprite is its own outline rather than a car with a shaded cabin. Turn 645 gave the
+trains that treatment; wrecks get it too (`kind == "train" or style == "wreck"` on the one call site), so the measured
+flank stands as measured. The coupling sharpening (a station at ≤ 0.85 of the span's widest with both neighbours
+≥ 0.90) now runs for `kind == "train"` only, since a wreck has one body, not two wagons.
+
+**Measured** (fleet rebuilt: the 10 wreck-styled bodies differ, the other 73 files byte-identical — including the four
+trains of turn 645):
+
+| car | plan IoU t645 | plan IoU t648 | triangles |
+|---|---|---|---|
+| 081 Wreck 9 | 0.9167 | **0.9341** | 5 660 → 6 076 |
+| 078 Wreck 6 | 0.9226 | **0.9392** | 3 928 → 4 256 |
+| 073 Wreck 1 | 0.9544 | **0.9623** | 4 570 → 5 146 |
+| 075 Wreck 3 | 0.9516 | **0.9570** | 3 884 → 4 144 |
+| 080 Wreck 8 | 0.9598 | **0.9647** | 3 628 → 3 928 |
+| 079 Wreck 7 | 0.9394 | **0.9448** | 3 100 → 3 100 |
+| 074 Wreck 2 | 0.9481 | **0.9497** | 3 930 → 4 346 |
+| 072 Wreck 0 | 0.9746 | 0.9740 | 3 778 → 4 032 |
+| 077 Wreck 5 | 0.9528 | 0.9523 | 3 790 → 3 896 |
+| 076 Wreck 4 | 0.9407 | 0.9403 | 3 133 → 3 133 |
+
+The three tiny losses (072 −0.0006, 077 −0.0005, 076 −0.0004) are the shallow waists of the smaller wrecks, where the
+measured flank is noise a few millimetres either side of the flat; the seven deeper ones gain 0.002..0.017.
+
+Fleet: **380 369** triangles (377 713 + 2 656, the wrecks' extra rings — the loft follows the measured flank ring by
+ring), slivers 16 443 → **16 491**, plan IoU mean 0.9590 → **0.9597**, crossings 0 (83/83), inverted winding 0,
+`carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes. Sheet views of the Wreck 9,
+Wreck 6, Wreck 1, Wreck 3 and Wreck 0 show the shell's waist (the top view now pinches in over the middle rows the
+art draws narrow), and a hidden game run on the model test stand (Wreck 9, skin 74) shows the burnt body. The Train FB
+(061, 0.9211), the Box Car (006, 0.9261) and the Fire Truck (017, 0.9270) are now the fleet's lowest plan scores.

@@ -198,13 +198,16 @@ smoothed = [sum(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) /
 MEASURED_SHAPES = ("hypercar", "bubble")
 
 
-def straight_side(widths, lo=None, hi=None, coupling=None):
+def straight_side(widths, lo=None, hi=None, outline=None):
     """The measured half widths with the cabin's pinch taken out: the stations `lo..hi` (the cabin, from the measured
     glass) all take the widest of them, which is the fenders beside it; every other station keeps the art's own
     width, eased into that span over the one station either side so the step is a chamfer rather than a crease.
-    Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured. `coupling`
-    is the raw station list for a train, whose flank is the art's outline and stays as measured; the coupling gap
-    between its two wagons is sharpened from those raw stations (see below)."""
+    Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured.
+
+    `outline` is the raw station list for a body whose sprite is its own outline rather than a car with a shaded
+    cabin — a train (the ladders and plank bands of a wagon) or a burnt wreck (the shell the fire left) — and then
+    the measured flank stays as measured; only a coupling gap between two train wagons is sharpened from those raw
+    stations (see below)."""
     n = len(widths)
     if lo is None or hi is None or hi - lo < 1:
         return list(widths)
@@ -215,7 +218,7 @@ def straight_side(widths, lo=None, hi=None, coupling=None):
     if hi - lo < 1:
         return list(widths)
     out = list(widths)
-    if coupling is not None:
+    if outline is not None:
         # A train's sprite is the art's own outline — the ladders, the plank bands, the coupling between the wagons —
         # not a passenger car's cabin shaded into an hourglass: flattening it to the widest single station (the one
         # ladder row at 84 art px) put the Box Car's whole box out at the ladder width, 4 art px wider than its
@@ -223,11 +226,15 @@ def straight_side(widths, lo=None, hi=None, coupling=None):
         # sharpened: the station that is well inside the flank while both its neighbours stand at it is the coupling
         # between the two wagons (the Box Car 006 draws the gap at 0.81 of the wagons' width, rows 116..137), read
         # off the raw stations because the 3-point average above fills a one-station gap.
-        flat_raw = max(coupling[lo:hi + 1])
-        for i in range(lo + 1, hi):
-            if (coupling[i] <= 0.85 * flat_raw and coupling[i - 1] >= 0.90 * flat_raw
-                    and coupling[i + 1] >= 0.90 * flat_raw):
-                out[i] = coupling[i]
+        # A wreck is the same case without a coupling: the art draws the shell the fire left, and its waist — the
+        # Wreck 9 is 80 art px wide over the middle rows against 92 at the ends, the Wreck 6 42 against 48 — is
+        # that shell, not a roof's shading, which is what the flattening is there to remove (turn 646).
+        if kind == "train":
+            flat_raw = max(outline[lo:hi + 1])
+            for i in range(lo + 1, hi):
+                if (outline[i] <= 0.85 * flat_raw and outline[i - 1] >= 0.90 * flat_raw
+                        and outline[i + 1] >= 0.90 * flat_raw):
+                    out[i] = outline[i]
         return out
     flat = max(widths[lo:hi + 1])
     for i in range(lo, hi + 1):
@@ -269,7 +276,8 @@ smoothed_measured = list(smoothed)
 _cabin_z = measured_cabin_z()
 _cabin_lo, _cabin_hi = cabin_stations(*_cabin_z) if _cabin_z else (None, None)
 if kind not in ("beetle",) and ((spec.get("shape") or {}).get("body") or "") not in MEASURED_SHAPES:
-    smoothed = straight_side(smoothed, _cabin_lo, _cabin_hi, coupling=half_widths if kind == "train" else None)
+    smoothed = straight_side(smoothed, _cabin_lo, _cabin_hi,
+                             outline=half_widths if (kind == "train" or style == "wreck") else None)
 
 z_front_window = -table.get("front_window", 0.0) / PIXELS_PER_CELL
 z_rear_window = -table.get("rear_window", 0.0) / PIXELS_PER_CELL

@@ -1661,3 +1661,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      `MapRenderer::Draw3SidedDiagonal*`, szachownica na kaflu 0 domyślnie wyłączona (`T` włącza), odsiew po frustum
      na chunkach + `AA_UseDesktopOpenGL` + vsync + linia `[editor3d] GL:` w logu, a plik edycji ma pełny opis do
      analizy: `x,y,level,side,tile,word,kind,mapword,mode,flags,src,stamp` (pierwsze 6 kolumn czyta bake gry).
+
+648. Wraki trzymają skorupę z artu (`straight_side` z `outline=` dla `style == "wreck"`, jak pociągi od t645): mierzona
+     burta nie jest spłaszczana do najszerszej stacji, więc zwężenie spalonego środka zostaje (Wreck 9: 92 px na
+     końcach, 80 na wierszach 84..117). Plan IoU: 081 0,9167 → 0,9341, 078 0,9226 → 0,9392, 073 0,9544 → 0,9623,
+     075 0,9516 → 0,9570, 080 0,9598 → 0,9647, 079 0,9394 → 0,9448, 074 0,9481 → 0,9497 (trzy płytsze wraki
+     −0,0004..−0,0006); flota 380 369 trójkątów, średnie plan IoU 0,9597, audyty czyste.

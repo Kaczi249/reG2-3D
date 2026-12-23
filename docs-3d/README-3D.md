@@ -6497,3 +6497,13 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   from the raw stations (one station at ≤ 0.85 of the span's widest with both neighbours ≥ 0.90).
 - Numbers: Box Car 0.9090 → 0.9261, Train 0.9333 → 0.9338, Train Cab 0.9612 → 0.9616, Train FB 0.9160 → 0.9211;
   fleet 377 713 triangles (+1 496, the trains' extra rings), slivers 16 443, plan IoU mean 0.9590.
+
+### Car models: a wreck keeps the shell its art draws (turn 648)
+
+- `tools/models/blender/build_car.py`, `straight_side`: the parameter `coupling` is now `outline` — the raw station
+  list for a body whose sprite is its own outline. Wrecks (`style == "wreck"`, the 10 Wreck bodies) join the trains:
+  the measured flank is **not** flattened to the widest station, so the burnt waist the art draws stays (Wreck 9: 92
+  art px at the ends, 80 over rows 84..117). The coupling sharpening runs for `kind == "train"` only.
+- Numbers: Wreck 9 0.9167 → 0.9341, Wreck 6 0.9226 → 0.9392, Wreck 1 0.9544 → 0.9623, Wreck 3 0.9516 → 0.9570,
+  Wreck 8 0.9598 → 0.9647, Wreck 7 0.9394 → 0.9448, Wreck 2 0.9481 → 0.9497 (three shallower wrecks −0.0004..−0.0006);
+  fleet 380 369 triangles, slivers 16 491, plan IoU mean 0.9597, audits 83/83 clean.
