@@ -118,7 +118,7 @@ void main()
           REG2_OUT_COLOUR(vec4(clamp(nt * 0.5 + 0.5, 0.0, 1.0), 1.0));
           return;
         }
-        n = pn;
+        n = SceneBentNormal(pn, normalize(uEye - vWorld));
       }
     }
   }

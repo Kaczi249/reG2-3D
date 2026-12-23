@@ -150,6 +150,13 @@ vec3 SceneMirrorReflection(vec3 skyRefl, vec2 warp)
   return mix(skyRefl, worldRefl, cover);
 }
 
+// A bump's or a wave's far side is hidden behind its crest. Shade turns a normal to the eye by flipping it, which lit
+// these from the opposite side: hard-edged patches on a wall seen along its length, dark flecks on the water.
+vec3 SceneBentNormal(vec3 normal, vec3 viewDir)
+{
+  return normalize(normal - viewDir * min(dot(normal, viewDir) - 0.01, 0.0));
+}
+
 // Water: the tile's own art stays, a slow two-way swell and three warped layers of the isotropic ripple map turn
 // the normal (closed wavelets instead of directional sine trains, which read as diagonal stripes across the
 // whole surface), the specular map modulates the sun's glint per texel, and a Schlick Fresnel pulls the sky and
@@ -241,6 +248,7 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   // using the reflected direction: even looking down, the wave normals bend the reflection between those two
   // colours, so the ripples show as moving sky patches on water that the sun glint does not reach.
   vec3 viewW = normalize(uEye - world);
+  outNormal = SceneBentNormal(outNormal, viewW);
   float ndv = max(dot(outNormal, viewW), 0.0);
   float fres = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);
 // Without a planar mirror (the top-down view: uReflectionOn 0) the analytic sky is the only reflection the surface
@@ -557,13 +565,14 @@ float SceneSunTerm(vec3 n, vec3 world, out float ndl, out float shadow)
 // is what a cloud leaves).
   if (ndl > 0.0) { shadow *= SceneCloudShadow(world, uSunDir, uCloudTime); }
 // The sun's own elevation divides out: without it the same road was half as bright at 18:00 as at noon.
-  float sunShape = ndl * shadow / max(uSunDir.z, 0.02);
-  float shape = uShadeLo + (1.0 - uShadeLo) * clamp(sunShape, 0.0, 1.2);
+  float facing = ndl / max(uSunDir.z, 0.02);
+  float shape = uShadeLo + (1.0 - uShadeLo) * clamp(facing * shadow, 0.0, 1.2);
 // The top-down view additionally darkens with the game's own soft shadow mask (GLRenderer's oShadow pass), so its
 // shadowed patches come out about a tenth deeper than the sun's shape alone; the 3D view has no such mask and
 // looked lighter next to it. uShadowNearTexel is the 3D view's near cascade (zero in the top-down view), so the
-// last step is taken here for the 3D only.
-  if (uShadowNearTexel > 0.0 && shadow < 1.0) { shape *= 1.0 - 0.10 * (1.0 - shadow); }
+// last step is taken here for the 3D only. A face the sun hardly reaches has hardly a shadow: taken whole, the step
+// drew a hard-edged patch wherever the relief of a wall turned from the sun leans towards it.
+  if (uShadowNearTexel > 0.0 && shadow < 1.0) { shape *= 1.0 - 0.10 * (1.0 - shadow) * min(facing, 1.0); }
 // The directional light's strength (uSunStrength, from the sun's elevation and the hour) scales the shape's
 // contrast: a flat sunlit face stays at 1 (so the 3D and the top-down view keep the same brightness at any
 // hour), while the shadow floor rises under a low sun or the moon — the same shadow takes away less of a

@@ -164,10 +164,10 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 #ifdef REG2_VK_UNIFORMS
   float skyUp = 0.5 + 0.5 * n.z;
 #if defined(REG2_VK_AO)
-// Sampled three quarters of a cell off the surface along its normal: the baked volume marks a building's inside
-// solid (sky visibility 0 there), and a wall's own surface sits on that boundary — the open-air value is the one
-// the wall can actually see.
-  float skyVis = SceneSkyVisibility(world + n * 0.75);
+// Sampled three quarters of a cell off the surface along its normal (the facet's own: a bent one leads back into
+// the wall): the baked volume marks a building's inside solid (sky visibility 0 there), and a wall's own surface
+// sits on that boundary — the open-air value is the one the wall can actually see.
+  float skyVis = SceneSkyVisibility(world + gFacetNormal * (dot(gFacetNormal, uEye - world) < 0.0 ? -0.75 : 0.75));
 #else
   float skyVis = 0.85;
 #endif
@@ -292,10 +292,11 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // Turn 359: the sun's single bounce. Whatever the sun is blocked from (shadow < 1) comes back scattered off the
 // sunlit ground and walls as warm fill, weighted towards walls (hemiUp: a roof sees the sky, which the hemisphere
 // already carries; a wall sees the ground, which the sun lights). It is scaled by the sun's own strength and
-// elevation, so there is no sun bounce at night and none in the classic mode (uModern 0 -> shape 1, shadow 1).
+// elevation, so there is no sun bounce at night and none in the classic mode (uModern 0 -> shape 1, shadow 1), and by
+// no more than the surface faces the sun: only that much was blocked (SceneSunTerm asks no shadow where it is 0).
   vec3 sunBounce = vec3(0.0);
 #ifdef REG2_VK_UNIFORMS
-  sunBounce = vec3(max(uSunStrength, 0.0) * max(uSunDir.z, 0.0) * (1.0 - shadow) * (1.0 - 0.6 * clamp(n.z, 0.0, 1.0)) *
+  sunBounce = vec3(max(uSunStrength, 0.0) * clamp(uSunDir.z, 0.0, ndl) * (1.0 - shadow) * (1.0 - 0.6 * clamp(n.z, 0.0, 1.0)) *
                    kSunBounce * uModern * (1.0 - plain));
 #endif
   vec3 colour = art * (ambientTerm * shape + lampTerm + sunBounce) * mix(vec3(1.0), uSunColour, 1.0 - plain);
