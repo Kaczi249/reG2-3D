@@ -1722,3 +1722,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 652. Braki obejmują też wieka z kaflem 0 (bil: 5 272) i da się je kliknąć (`ray_pick` przyjmuje wieko bez kafla
      nie-powietrznego bloku); cała mapa `bil` uzupełniona jednym `apply_gaps`: 26 071 braków → 0, gra maluje
      25 964 z 26 072 ścian (108 pominiętych), trójkąty 349 181 → 401 107.
+657: pierced_slab — the Transporter's deck is cut open where the sprite's slots, the hitch frame's V and the nose gap are (plan IoU 0.9316 -> 0.9468, 0.9700 origin-aligned); chassis as two rails ending at the hitch frame, rail on the rim band, leg at row 218 up to the deck

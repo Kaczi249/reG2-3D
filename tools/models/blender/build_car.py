@@ -1982,6 +1982,88 @@ def loft_quad(v0, v1, v2, v3, p0, p1, q1, q0, material, outward):
         add_face([v1, v2, v3], material, outward)
 
 
+def pierced_slab(stations, y_bottom, y_top, gaps, material):
+    """A flat slab through (z, half_width) stations with see-through gaps cut in it — the deck a sprite draws open
+    (the Transporter's slotted carrier deck, turn 656). `gaps` is a list of (z0, z1, [(x0, x1), ...]): the hole is
+    the listed x intervals inside the band z0..z1. The top and bottom faces are cut at every hole edge, each hole
+    gets its own walls and the end caps are the solid part of the end cross-section, so the mesh stays closed
+    without a boolean and a gap that reaches the end of the slab stays open."""
+    def half_at(z):
+        if z <= stations[0][0]:
+            return stations[0][1]
+        for i in range(len(stations) - 1):
+            z0, h0 = stations[i]
+            z1, h1 = stations[i + 1]
+            if z0 <= z <= z1:
+                return h0 + (h1 - h0) * (z - z0) / max(1e-9, z1 - z0)
+        return stations[-1][1]
+
+    def spans_at(z):
+        for z0, z1, spans in gaps:
+            if z0 - 1e-9 <= z <= z1 + 1e-9:
+                return sorted((min(a, b), max(a, b)) for a, b in spans)
+        return []
+
+    def minus(a, b):
+        out = []
+        for x0, x1 in a:
+            pieces = [(x0, x1)]
+            for c0, c1 in b:
+                nxt = []
+                for p0, p1 in pieces:
+                    if c1 <= p0 or c0 >= p1:
+                        nxt.append((p0, p1))
+                        continue
+                    if c0 > p0:
+                        nxt.append((p0, c0))
+                    if c1 < p1:
+                        nxt.append((c1, p1))
+                pieces = nxt
+            out.extend(pieces)
+        return out
+
+    zs = sorted(set([z for z, _h in stations] + [z for g in gaps for z in g[:2]]))
+    bands = []
+    for i in range(len(zs) - 1):
+        za, zb = zs[i], zs[i + 1]
+        if zb - za > 1e-9:
+            bands.append((za, zb, spans_at((za + zb) * 0.5)))
+    for za, zb, spans in bands:
+        ha, hb = half_at(za), half_at(zb)
+        cells = []
+        left = None
+        for x0, x1 in spans:
+            cells.append((left, x0))
+            left = x1
+        cells.append((left, None))
+        for xl, xr in cells:
+            la, lb = (-ha if xl is None else xl), (-hb if xl is None else xl)
+            ra, rb = (ha if xr is None else xr), (hb if xr is None else xr)
+            quad((la, y_top, za), (ra, y_top, za), (rb, y_top, zb), (lb, y_top, zb), material, (0.0, 1.0, 0.0))
+            quad((la, y_bottom, za), (ra, y_bottom, za), (rb, y_bottom, zb), (lb, y_bottom, zb),
+                 material, (0.0, -1.0, 0.0))
+        for side in (-1.0, 1.0):
+            quad((side * ha, y_bottom, za), (side * ha, y_top, za), (side * hb, y_top, zb),
+                 (side * hb, y_bottom, zb), material, (side, 0.0, 0.0))
+        for x0, x1 in spans:
+            quad((x0, y_bottom, za), (x0, y_top, za), (x0, y_top, zb), (x0, y_bottom, zb), material, (1.0, 0.0, 0.0))
+            quad((x1, y_bottom, za), (x1, y_top, za), (x1, y_top, zb), (x1, y_bottom, zb), material, (-1.0, 0.0, 0.0))
+    for i in range(len(bands) + 1):
+        z = zs[0] if i == 0 else (zs[-1] if i == len(bands) else bands[i][0])
+        h = half_at(z)
+        below = bands[i - 1][2] if i > 0 else []
+        above = bands[i][2] if i < len(bands) else []
+        if i == 0:
+            pieces = [(s, (0.0, 0.0, -1.0)) for s in minus([(-h, h)], above)]
+        elif i == len(bands):
+            pieces = [(s, (0.0, 0.0, 1.0)) for s in minus([(-h, h)], below)]
+        else:
+            pieces = ([(s, (0.0, 0.0, 1.0)) for s in minus(above, below)] +
+                      [(s, (0.0, 0.0, -1.0)) for s in minus(below, above)])
+        for (x0, x1), normal in pieces:
+            quad((x0, y_bottom, z), (x1, y_bottom, z), (x1, y_top, z), (x0, y_top, z), material, normal)
+
+
 def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True, barrel=True, cap_material_of=None,
          cap_rear=True, warp_z=None, crown=0.0, bulge=0.0, section_of=None):
     """A closed tube through (z, half_width, y_bottom, y_top) stations, capped at both ends. `cap_rear=False` leaves
@@ -8924,19 +9006,42 @@ def build_trailer():
         stations = [(stations_z[i], max(0.02, smoothed[i] * TUB_NARROW), bottom, deck_top)
                     for i in range(stations_count)]
 
+        # The sprite's deck is see-through in slots: two centre slots, two dashed columns of slits inside the deck
+        # (cols 28..29 / 50..51), two dashed columns at the rim (cols 6..7 / 72..73), the V of the hitch frame at
+        # the nose (rows 222..243) and the gap between the two front horns (rows 252..253). The loft covered all of
+        # them, so the art's holes read as solid deck in the plan (turn 656). Art px, columns inclusive, sprite 60
+        # (80 x 254); `z_of_row` and `cell_x` put them on the model's own axes.
+        gap_art = [(44, 53, [(38, 41)]), (172, 183, [(38, 41)])]
+        for r0, r1 in ((66, 67), (78, 85), (94, 101), (110, 117), (128, 135), (144, 151), (160, 161)):
+            gap_art.append((r0, r1, [(6, 7), (72, 73)]))
+        for r0, r1 in ((68, 73), (80, 91), (98, 109), (118, 127), (136, 143), (154, 159)):
+            gap_art.append((r0, r1, [(28, 29), (50, 51)]))
+        gap_art += [(222, 223, [(24, 25), (54, 55)]), (224, 227, [(24, 27), (52, 55)]),
+                    (228, 229, [(24, 25), (54, 55)]), (230, 231, [(34, 45)]), (232, 233, [(32, 47)]),
+                    (234, 235, [(30, 49)]), (236, 237, [(28, 51)]), (238, 239, [(26, 53)]),
+                    (240, 243, [(24, 55)]), (252, 253, [(22, 57)])]
+        deck_gaps = [(z_of_row(r1 + 1), z_of_row(r0),
+                      [((c0 - art_w * 0.5) * cell_x, (c1 + 1 - art_w * 0.5) * cell_x) for c0, c1 in spans])
+                     for r0, r1, spans in gap_art]
+
         # The deck is paint right down to its underside: it stands on the chassis, and the art's rim band gives its
         # edge the trailer's own colour (a TRIM band was a flat dark strip hanging below the paint box).
-        loft(stations, lambda *_: PAINT, 0.94, (), barrel=False)
+        pierced_slab([(st[0], st[1]) for st in stations], bottom, deck_top, deck_gaps, PAINT)
         pan_h = max(0.010, wheel_radius * 0.14)
-        # The chassis pan hangs under the deck: its top face stopped 1 mm inside the deck's underside and the two
-        # planes crossed (the pan is merged into car_trim, so the audit read it as a trim/paint crossing).
-        box((0.0, bottom - pan_h * 0.5 - 0.0008, 0.0),
-            (max(smoothed) * TUB_NARROW * 1.30, pan_h, length * 0.86), UNDERBODY)
+        # The chassis under the deck is two rails, not one pan across the full width: a pan above 0.164 wide is seen
+        # through the deck's own slots (the centre ones open at |x| < 0.016, the inner columns at 0.082..0.098), and
+        # the rails stop at the hitch frame (row 230) so they do not stand in its V gap either.
+        chassis_lo, chassis_hi = z_of_row(230), length * 0.43
+        for side in (-1.0, 1.0):
+            box((side * (0.019 + 0.078) * 0.5, bottom - pan_h * 0.5 - 0.0008, (chassis_lo + chassis_hi) * 0.5),
+                (0.078 - 0.019, pan_h, chassis_hi - chassis_lo), UNDERBODY)
         car_height = deck_top
         half_w = max(smoothed) * TUB_NARROW
         rail_lo, rail_hi = sorted((z_of_row(36), z_of_row(190)))
-        rail_x = half_w * 0.79
-        rail_w = max(0.012, half_w * 0.15)
+        # The rail stands on the art's own rim band (cols 2..5 and 74..77): at 0.79 of the half width its box
+        # covered the sprite's outer slot columns (6..7 / 72..73) and the deck's new gaps there showed nothing.
+        rail_x = half_w * 0.90
+        rail_w = max(0.012, half_w * 0.10)
         rail_h = max(0.020, wheel_radius * 0.34)
         for side in (-1.0, 1.0):
             # The rack rail along each side of the deck: a low wall standing on the deck's own top.
@@ -8960,21 +9065,8 @@ def build_trailer():
         arch_r = max(0.008, half_w * 0.030)
         arch_y = deck_top + arch_r + 0.0004
         tube((-half_w * 0.62, arch_y, arch_z), (half_w * 0.62, arch_y, arch_z), arch_r, CHROME, sides=6)
-        # The hitch frame's V: the dark tapering wedge the art draws folded up on the deck ahead of the arch
-        # (rows 216..246). It lies ON the deck, lifted a little at its own rear edge — a wedge dropped below the
-        # deck's top plane cut through the deck slab (car_paint/car_trim).
-        ramp_near, ramp_far = z_of_row(217), z_of_row(245)
-        ramp_w_near, ramp_w_far = half_w * 0.72, half_w * 0.34
-        ramp_y_near, ramp_y_far = deck_top + 0.013, deck_top + 0.002
-        for side in (-1.0, 1.0):
-            quad((side * ramp_w_near, ramp_y_near, ramp_near), (side * ramp_w_near, deck_top + 0.0004, ramp_near),
-                 (side * ramp_w_far, deck_top + 0.0004, ramp_far), (side * ramp_w_far, ramp_y_far, ramp_far),
-                 TRIM, (side, 0.0, 0.0))
-        quad((-ramp_w_near, ramp_y_near, ramp_near), (ramp_w_near, ramp_y_near, ramp_near),
-             (ramp_w_far, ramp_y_far, ramp_far), (-ramp_w_far, ramp_y_far, ramp_far), TRIM, (0.0, 1.0, 0.06))
-        quad((-ramp_w_far, ramp_y_far, ramp_far), (ramp_w_far, ramp_y_far, ramp_far),
-             (ramp_w_far, deck_top + 0.0004, ramp_far), (-ramp_w_far, deck_top + 0.0004, ramp_far),
-             TRIM, (0.0, 0.0, -1.0))
+        # The V the art draws between the hitch frame's arms is the deck's own gap (the wedge that used to fill it
+        # is gone, turn 656): the opening is in `pierced_slab` above.
     else:
         bottom = base + wheel_radius * 0.55
         stations = [(stations_z[i], max(0.02, smoothed[i] * TUB_NARROW * 1.0), bottom, car_height)
@@ -9004,6 +9096,12 @@ def build_trailer():
         if _lrows:
             leg_z = max(leg_z, -length * 0.5 + max(_lrows) * length + 0.0175 + 0.004)
     leg_top = base + car_height * 0.44
+    if style == "transporter":
+        # The support leg stands where the art draws its centre element (rows 205..221, ahead of the hitch frame's
+        # V) and reaches up to the deck's underside — at the deck's tail row and 80 mm short of it before, it hung
+        # in the air under the deck and stood in the middle of the art's V gap (turn 656).
+        leg_z = length * 0.5 - (218 / float(art_h)) * length
+        leg_top = bottom - 0.001
     if tank_bottom_fn is not None:
         # The tank's own lower surface over the leg box's whole footprint: the belly rises towards the front, and
         # taken at the box centre alone the top face stood through the barrel at its rear half (car_paint/car_trim

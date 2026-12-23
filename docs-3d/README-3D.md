@@ -6555,3 +6555,16 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   triangles, plan IoU mean 0.9603, audits 83/83 clean.
 - `tools/models/blender/test_build_car.py`: checks for the flank rule — `straight_side` flattens a car's cabin span,
   `outline=` keeps the measured flank, a train keeps its coupling dip.
+
+### Car models: the Transporter's deck is the sprite's open deck (turn 657)
+
+- `tools/models/blender/build_car.py`: new **`pierced_slab(stations, y_bottom, y_top, gaps, material)`** — a flat slab
+  with holes (top/bottom cut at every gap edge, walls into each gap, end caps = the solid part of the end section).
+  `build_trailer` (transporter) builds its deck with it from the art's hole table (sprite 60, 80 × 254: centre slots
+  rows 44..53 / 172..183, inner columns cols 28..29 / 50..51, rim columns cols 6..7 / 72..73, the hitch frame's V
+  rows 222..243, the front gap rows 252..253 cols 22..57). The chassis is two rails at |x| 0.019..0.078 ending at
+  row 230, the rail box stands on the art's rim band (0.90 of the half width, 0.10 wide), the TRIM wedge in the V is
+  removed, and the support leg stands at row 218 reaching the deck's underside.
+- Numbers: Transporter plan IoU 0.9316 → 0.9468 (0.9700 aligned by the model origin), 1 758 → 1 872 triangles,
+  slivers 168 → 148, crossings 0, inverted winding 0; fleet 380 507 triangles, slivers 16 468, plan IoU mean 0.9604,
+  audits 83/83 clean.

@@ -23048,3 +23048,41 @@ zaznaczyć, spróbuj sam to uzupełnić a ja sprawdzę rezultat".
   (`kind`, `mapword`, `mode`, `flags`, `src` = `braki:podpowiedz` / `braki:wieko`, `stamp`).
 - **Game side**: hidden bil bake reads it — `map edits: 25964 of 26072 faces painted … (108 skipped)`;
   captured triangles 349 181 → **401 107**.
+
+## Turn 657 — the Transporter's deck is the sprite's open deck: its slots, the hitch frame's V and the nose gap are cut through
+
+After turn 655 the Transporter's remaining red in the plan overlay was the art's **see-through slots**: 888 art px of
+alpha holes inside the sprite's own outline (sprite 60, 80 × 254, measured as transparent regions not connected to the
+border): the two centre slots (rows 44..53 and 172..183, cols 38..41), the two dashed inner columns (cols 28..29 /
+50..51, rows 68..73, 80..91, 98..109, 118..127, 136..143, 154..159), the two dashed columns at the rim (cols 6..7 /
+72..73, rows 66..67, 78..85, 94..101, 110..117, 128..135, 144..151, 160..161), the hitch frame's V (arms rows 222..229
+at cols 24..27 / 52..55, the opening rows 230..243 from cols 34..45 to 24..55) and the gap between the two front
+horns (rows 252..253, cols 22..57 — open to the front, so it is the outline's notch rather than an enclosed hole).
+The deck was a closed `loft`, the chassis pan (0.43 wide) stood in the inner and centre slots, the TRIM wedge filled
+the V, the rail box (0.79 of the half width) covered the rim slot columns and the support leg stood at row 229, in the
+middle of the V.
+
+**Fix (`tools/models/blender/build_car.py`)**: a new helper **`pierced_slab(stations, y_bottom, y_top, gaps,
+material)`** builds a flat slab through (z, half_width) stations with holes: the top and bottom faces are cut at every
+hole edge, each hole gets its own walls (and the x-parts that change between neighbouring bands get their z-facing
+wall), and the end caps are the *solid* part of the end cross-section, so a gap that reaches the end stays open. No
+boolean and the mesh stays within the audit (crossings 0). The transporter branch builds its deck with it from the
+art's row/column table (`gap_art`, converted with `z_of_row` and `cell_x`), the chassis is **two rails** at
+|x| 0.019..0.078 that stop at the hitch frame (row 230), the rail box stands on the art's own rim band (0.90 of the
+half width, 0.10 wide = cols 2..5 / 74..77), the TRIM wedge that filled the V is gone (the V is the deck's gap now)
+and the support leg stands where the art's centre element is (row 218) and reaches the deck's underside
+(`bottom - 0.001`) instead of hanging 80 mm below it at the deck's tail row.
+
+**Measured** (fleet rebuilt: only `car_066.glb` differs, 82 files byte-identical): Transporter plan IoU **0.9316 →
+0.9468**, triangles 1 758 → **1 872**, slivers 168 → **148**, crossings 0, inverted winding 0. Fleet: **380 507**
+triangles, slivers 16 488 → **16 468**, plan IoU mean 0.9603 → **0.9604**, `carcheck --all` 83/0, 0 overhangs,
+0 duplicate triangle sets, `test_build_car.py` passes.
+
+One caveat on the number: `plan_iou` centres the model's *bounding box* on the sprite, and the transporter's drawbar
+eye (55 mm ahead of the nose) and rear lamps (22 mm behind) move that centre ~2 art rows — the whole model then sits
+off its holes in the overlay (a blue edge and a red edge on each slot). Aligned by the **model origin**, the frame the
+renderer's `PlanUv` paints in (u = 0.5 + x/width, v = 0.5 − z/length), the same model scores **0.9700**; the remaining
+0.005 is the rasteriser's half-pixel edge on each slot (a 2-px slot loses a quarter pixel a side at scale 4).
+
+Next: the same gap table through `pierced_slab` for the Train FB (061, 396 art px), Box Car (006, 248 px) and the 021
+(146 px), whose decks are the flat and one-box lofts.
