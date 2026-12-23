@@ -4801,8 +4801,13 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
     // the size and the colours are read once per pedestrian type, and the model keeps them. The body's block is part
     // of the key: the three blocks have palettes of their own.
     const int blockBase = PedSpriteBlockBase(static_cast<int>(pSprite->mTypeSpriteIdx));
+    // The electric shock's pictures of the skeleton are drawn in their own palette; the clothes stay the person's.
+    const Char* pChar = pSprite->AsCharB4();
+    const bool shocked = pChar && pChar->mAnimationState == Char_Anim_state::Electrocuted_17 && pChar->mpPed &&
+                         pChar->mpPed->get_remap() > -1;
+    const auto palette = shocked ? palette_types_enum::ped_remaps_4 : pSprite->mPaletteType;
     const int key = (static_cast<int>(pSprite->mSpriteTypeEnum) << 20) ^ (blockBase << 10) ^
-                    (static_cast<int>(pSprite->mPaletteType) << 6) ^ ((static_cast<int>(pSprite->mRemap) + 1) & 0x3F);
+                    (static_cast<int>(palette) << 6) ^ ((static_cast<int>(pSprite->mRemap) + 1) & 0x3F);
     if (getenv("REG2_3D_PEDSCALEDBG"))
     {
         // The frame the body happened to be on, against the reference the scale is taken from, plus every frame's own
@@ -4852,7 +4857,7 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
         return;
     }
     const STexture* pTexture = gTextureCache_15D8->GetSpriteTexture(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx,
-                                                                   pSprite->mPaletteType, pSprite->mRemap);
+                                                                   palette, pSprite->mRemap);
     if (!pTexture)
     {
         return;
@@ -4930,7 +4935,7 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
     pLook->mOutfit = look.mOutfit;
     const STexture* pLookTexture = pTexture;
     if (const STexture* pBase = gTextureCache_15D8->GetSpriteTexture(pSprite->mSpriteTypeEnum,
-                                                                   static_cast<u16>(blockBase), pSprite->mPaletteType,
+                                                                   static_cast<u16>(blockBase), palette,
                                                                    pSprite->mRemap))
     {
         pLookTexture = pBase;
@@ -5651,6 +5656,11 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
 // sprite for the body, so without this the 3D view stood the model back up where it fell.
 bool PedIsDown(Char* pChar)
 {
+    // Held by the electric shock he stands and shakes (AddPed's `shock`), although the game counts him as immobilized.
+    if (pChar->mAnimationState == Char_Anim_state::Electrocuted_17 && pChar->mPedState1 != ped_state_1::dead_9)
+    {
+        return false;
+    }
     if (pChar->mPedState1 == ped_state_1::dead_9 || pChar->mPedState1 == ped_state_1::immobilized_8)
     {
         return true;
@@ -6060,7 +6070,16 @@ bool IsGroundDecal(Sprite* pSprite)
         case objects::huge_brown_skid_146:
         case objects::huge_grey_skid_147:
         case objects::big_grey_skid_250:
+        case 249: // the medium and the big brown one, which have no name
+        case 253:
             return true;
+        // A police barrier and a traffic cone that were run over, tumbling (47, 155) and at rest (48, 53): the top-down
+        // view's card lies flat already.
+        case 47:
+        case 48:
+        case 53:
+        case objects::moving_cone_155:
+            return !sTopDown3D;
         // reG2-3D (turn 646): the oil-stain weapon's slick — the growing one (5 sprite frames) and the finished
         // puddle it turns into for good — lies on the road like a skid mark (thin: depth 0.25 cells, no shadow);
         // so does a mine (a disc of dots, 0.16 x 0.16 cells), which stood up as a coin facing the camera.
@@ -6569,6 +6588,7 @@ bool HideSprite(void* pSprite)
         {
             PortModels3DDraw::AddFlatSprite(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle);
             PortModels3DDraw::SetLastFade(fade);
+            PortModels3DDraw::SetLastUnlitCard((p->mFlags & 4) != 0);
             sInstances++;
             return true;
         }
@@ -6580,6 +6600,7 @@ bool HideSprite(void* pSprite)
         PortModels3DDraw::AddSprite(pBodyKey, cardX, cardY, cardZ, cardW, cardH, cardAngle,
                                     castsShadow && p->CastsShadow() && fade >= 1.0f);
         PortModels3DDraw::SetLastFade(fade * seeThrough);
+        PortModels3DDraw::SetLastUnlitCard((p->mFlags & 4) != 0);
         if (shadowLift > 0.0f)
         {
             PortModels3DDraw::SetLastSunLift(shadowLift);
