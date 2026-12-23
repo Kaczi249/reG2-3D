@@ -4025,12 +4025,13 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
     if (!sProbed)
     {
         sProbed = true;
-        sQueryString = reinterpret_cast<EglQueryStringFn>(SDL_GL_GetProcAddress("eglQueryString"));
-        sGetError = reinterpret_cast<EglGetErrorFn>(SDL_GL_GetProcAddress("eglGetError"));
-        sCreateImageKhr = reinterpret_cast<EglCreateImageKhronosFn>(SDL_GL_GetProcAddress("eglCreateImageKHR"));
-        sVkEglDestroyImage = reinterpret_cast<EglDestroyImageKhronosFn>(SDL_GL_GetProcAddress("eglDestroyImageKHR"));
-        sGetCurrentDisplay = reinterpret_cast<EglGetCurrentDisplayFn>(SDL_GL_GetProcAddress("eglGetCurrentDisplay"));
-        sGetCurrentContext = reinterpret_cast<EglGetCurrentContextFn>(SDL_GL_GetProcAddress("eglGetCurrentContext"));
+        // Not SDL_GL_GetProcAddress: with GLX (an X11 session) it hands out a stub for any name, and there is no EGL.
+        sQueryString = reinterpret_cast<EglQueryStringFn>(SDL_EGL_GetProcAddress("eglQueryString"));
+        sGetError = reinterpret_cast<EglGetErrorFn>(SDL_EGL_GetProcAddress("eglGetError"));
+        sCreateImageKhr = reinterpret_cast<EglCreateImageKhronosFn>(SDL_EGL_GetProcAddress("eglCreateImageKHR"));
+        sVkEglDestroyImage = reinterpret_cast<EglDestroyImageKhronosFn>(SDL_EGL_GetProcAddress("eglDestroyImageKHR"));
+        sGetCurrentDisplay = reinterpret_cast<EglGetCurrentDisplayFn>(SDL_EGL_GetProcAddress("eglGetCurrentDisplay"));
+        sGetCurrentContext = reinterpret_cast<EglGetCurrentContextFn>(SDL_EGL_GetProcAddress("eglGetCurrentContext"));
         sEglImageTargetTexture2D =
             reinterpret_cast<EglImageTargetTexture2DOesFn>(SDL_GL_GetProcAddress("glEGLImageTargetTexture2DOES"));
         sUsable = sCreateImageKhr && sVkEglDestroyImage && sGetCurrentDisplay && sGetCurrentContext &&
@@ -4047,6 +4048,7 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
     }
     if (!sUsable || !pFrame || pFrame->mFd < 0 || pFrame->mPitch == 0)
     {
+        sVkSharedBlocked = true; // no memory object either: on Mesa its texture stays empty without a GL error
         return 0;
     }
     const GLFuncs& gl = Funcs();
