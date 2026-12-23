@@ -10,6 +10,7 @@
 #include "frame_loop.hpp"
 #include "gbh_graphics.hpp"
 #include "gtx_0x106C.hpp"
+#include "map_0x370.hpp"
 #include "net_hooks.hpp"
 #include "blastextras.hpp"
 #include "fire_smoke.hpp"
@@ -1301,7 +1302,8 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
         {
             if (d.mZ < ground && DropRnd() < splashChance)
             {
-                SpawnSplash(d.mX, d.mY, ground + 0.02f, ri);
+                // The ring lies on what the drop hit, a roof or a lower street too: at the player's height it hung in the air.
+                SpawnSplash(d.mX, d.mY, gMap_0x370->FindGroundZForCoord(Fix16(d.mX), Fix16(d.mY)).ToFloat() + 0.02f, ri);
             }
             SpawnDrop(d, vol, false, ri);
         }
