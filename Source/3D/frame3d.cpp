@@ -8676,7 +8676,9 @@ void PresentTpp()
         for (Object* pObject = gObject_2C_Pool->GetFirstUsed(); pObject; pObject = pObject->mpNext)
         {
             Sprite* pS = pObject->mSprite;
-            if (!pS || !pS->mpVisualShape)
+            // Not its helpers (an explosion's anchor, an invisible bullet): those are in no draw list of the game's.
+            if (!pS || !pS->mpVisualShape || !pS->IsTypeAbove1() ||
+                pObject->mDefinition->mCollisionBucketCategory == collision_bucket_category::none_2)
             {
                 continue;
             }
