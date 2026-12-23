@@ -222,7 +222,7 @@ art, so the text is the font's and still looks like the original — gradients, 
   `Source/TextTable.cpp`'s extended Western map) to the Unicode character the face knows it by, and
   `port_MarkFontTexture` records the face and the character on the texture. Letters built at run time (Polish,
   Cyrillic, …) have no glyph in the faces and keep the art build.
-- **Build** (`RasterGlyphCoverage` + `BuildHdGlyph`): stb_truetype (the imgui copy, static) rasterises the glyph's
+- **Build** (`RasterGlyphCoverage` + `BuildHdGlyph`): stb_truetype (`port/include/3rdParty/`, static) rasterises the glyph's
   outline over the art cell scaled by `N` — the cell's left edge is the pen's start, its bottom edge the baseline —
   and that coverage replaces the silhouette (`BuildHdGlyph` still interpolates the colour from the palette art).
   At whole-number scales the pixel-square outlines land on the art's grid: verified pixel-identical to the .sty
