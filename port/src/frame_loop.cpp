@@ -11,6 +11,7 @@
 #include "TextTable.hpp"
 #include "hud_message_priority.hpp"
 #include "interpolation.hpp"
+#include "map_0x370.hpp"
 #include "net_hooks.hpp"
 #include "rng.hpp"
 #include "settings.hpp"
@@ -546,9 +547,41 @@ void ZoomKeys()
     }
 }
 
+// reG2-3D: GitHub #227 — F9 shows where the player is (the zone's own name banner) and, in a car, its name.
+void InfoKey()
+{
+    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer || gGame_0x40->IsPaused() || port_FrontendActive())
+    {
+        return;
+    }
+    static bool sWas;
+    const bool down = port_DikHeld(DIK_F9);
+    const bool pressed = down && !sWas;
+    sWas = down;
+    if (!pressed || !gHud_2B00 || !gMap_0x370)
+    {
+        return;
+    }
+    Player* pPlayer = gGame_0x40->mLocalPlayer;
+    u8 x, y, z;
+    pPlayer->GetPosU8(x, y, z);
+    gmp_map_zone* pZone = gMap_0x370->GetZoneAtPosOfType(x, y, Navigation_1);
+    gmp_map_zone* pLocal = gMap_0x370->GetZoneAtPosOfType(x, y, Local_Navigation_15);
+    if (pZone || pLocal)
+    {
+        gHud_2B00->mZoneName.ShowZoneName(pZone, pLocal);
+    }
+    Ped* pPed = pPlayer->mPlayerPed;
+    if (pPed && pPed->mCar)
+    {
+        gHud_2B00->ShowCarName(pPed->mCar->GetCarStr());
+    }
+}
+
 void AfterStep()
 {
     ZoomKeys(); // reG2-3D (GitHub #214)
+    InfoKey();  // reG2-3D (GitHub #227)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn && sProfStepStart)
     {

@@ -357,30 +357,8 @@ void StartGame(Frontend* pFrontend)
 
 void Setup(Frontend* pFrontend)
 {
-    // The main menu: "Multiplayer" after options, quit moved down a line
-    MenuPage& main = pFrontend->mMenuPagesArray[MENUPAGE_START_MENU];
-    main.mOptionsArray[3] = main.mOptionsArray[2];
-    main.mOptionsArray[3].mYPos += 20;
-    main.mOptionStates[3] = main.mOptionStates[2];
-    MenuItem& item = main.mOptionsArray[2];
-    const wchar_t* pName = PortSettings::Translate(L"MULTIPLAYER");
-    size_t n = 0;
-    for (; pName[n] && n < 49; n++)
-    {
-        item.mOptionNameStr[n] = pName[n];
-    }
-    item.mOptionNameStr[n] = 0;
-    item.mMenuPageTarget = kPage;
-    main.mNumberOfOptions = 4;
-    // BETA after it, as the build without network play has SOON (port/src/options_menu.cpp)
-    MenuElement& beta = main.mElementsArray[main.mNumberOfElements++];
-    beta.mElementType = STRING_TEXT_1;
-    SetText(beta.mElementNameStr, "Beta");
-    beta.mXpos = item.mXPos + Frontend::GetMaxTextWidth(item.mOptionNameStr, pFrontend->mNormalFont) + 10;
-    beta.mYpos = item.mYPos + 3;
-    beta.mIsItDisplayed = 1;
-    beta.mFontType = gFrontendFont7;
-    beta.mFontPalette = 15; // the small font's yellow
+    // reG2-3D: the start menu keeps its own three lines — the fork does not develop multiplayer, so there is no
+    // MULTIPLAYER entry (the net page below stays for a -connect/-N start, which never shows the frontend).
 
     MenuPage& page = pFrontend->mMenuPagesArray[kPage];
     page.mNumberOfOptions = kOptions;
@@ -503,33 +481,17 @@ void PointerSelects(Frontend* pFrontend, MenuPage& page, u16 option, f32 left, f
     pFrontend->mReturnPressed = pFrontend->mReturnPressed || clicked;
 }
 
-// The picture beside the main menu (UpdateMenuScreen knows three options) and beside ours: the options' one
+// reG2-3D: the picture beside the net page only (the start menu keeps its own, no MULTIPLAYER entry).
 void Screen(Frontend* pFrontend)
 {
-    const u16 option = pFrontend->mMenuPagesArray[MENUPAGE_START_MENU].mCurrentOptionIdx;
-    if (pFrontend->mCurrentPageIdx == kPage || (pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && option == 2))
+    if (pFrontend->mCurrentPageIdx == kPage)
     {
         pFrontend->mMenuScreen = Options_0;
-    }
-    else if (pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && option == 3)
-    {
-        pFrontend->mMenuScreen = Quit_2;
     }
 }
 
 bool Input(Frontend* pFrontend)
 {
-    if (pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU)
-    {
-        if (pFrontend->mMenuPagesArray[MENUPAGE_START_MENU].mCurrentOptionIdx == 2 && pFrontend->mReturnPressed)
-        {
-            pFrontend->ChangeMenuPage(kPage);
-            pFrontend->mMenuPagesArray[kPage].mCurrentOptionIdx = gAddress.empty() ? kAddress : kJoin;
-            snd1.mObjectType = 5;
-            return true;
-        }
-        return false;
-    }
     if (pFrontend->mCurrentPageIdx != kPage)
     {
         return false;
