@@ -1760,9 +1760,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      Stare leftovery `frame3d.cpp`/`pass3d.cpp`: stash → ff → pop. Plus PR #44 (MODERN LIGHTING: HUD-owe obrazki nie
      czytają już czwartego wierzchołka, `shade < 255` w `RenderVerts`), `a4d4e9f9b`. Build 0 błędów, ctest 8/8, ledger
      zielony, ukryty bieg API 4611 ok. Na GitHubie 0 otwartych PR-ów.
-667: a box body (van, bus, apc, truck, tow, pickup) keeps its measured outline (straight_side outline=half_widths) — SWAT van 0.9462 -> 0.9783, TV van 0.9540 -> 0.9750, APC 0.9509 -> 0.9715, Ice Cream 0.9577 -> 0.9748, Hot Dog vans -> 0.9744, 20 models rebuilt, fleet 388 723 tris, mean 0.9646
-668: a truck's cab is the width the art draws — build_cabbox's cab_scale_at no longer tapers the cab (the measured outline already has it), keeping only the Fire Truck's widen factor; Garbage 0.9500 -> 0.9617, Tow 0.9465 -> 0.9589, Box Truck 0.9624 -> 0.9713, Wreck 7 0.9435 -> 0.9557, Wreck 4 0.9424 -> 0.9489, 8 models rebuilt, fleet 388 651 tris, mean 0.9653
 669. Vulkan: klatka CPU (build obu shotów 2,1–2,6 ms → 0,77/0,66 ms) — bloki ModelFrame i SpriteFrame pisane wprost
      w zamapowany bufor (bez zerowanego wektora i drugiej kopii; rysunek sztywny pisze 336 B zamiast 3,4 KB bez
      kości), sąsiednie batche świata o tym samym stanie scalane w jeden `vkCmdDraw` (4 233 → 1 161), test sfery
      przed testem 8 narożników w cullu (lista bez zmian). A/B: `REG2_3D_VKNOMERGE=1`.
+655. Analiza „pod przęsłem" z różnicą jednego bloku (bil to dystrykt 3): 45 716 komórek pod pomalowanym wiekiem,
+     12 163 dróg/gruntów z kaflem 0, 4 181 ścian z kolizją w tym cieniu + 13 268 spodów = 29 612 edycji
+     (`most:droga`, `most:sciana`, `braki:*`); bake maluje 29 612 z 29 612, 408 473 trójkąty.

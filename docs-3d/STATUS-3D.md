@@ -23464,61 +23464,6 @@ ledger `upstream_report.py --check` green; hidden run (API 4611, `/tmp/rel-queue
 renderer=opengl`, 0 error lines, top-down screenshot shows the game's picture; `ui_translations.py check` 0
 problems (#29's texts). Push of main `51f71875e..a4d4e9f9b`.
 
-## Turn 667 — a box body (van, bus, APC, lorry) keeps its measured outline instead of being flattened to its widest station
-
-Turn 662 gave the wrecks their measured flank; the fleet-wide width survey (per row, model span against the art's
-opaque span over the mid body) then found that the **box-bodied kinds** carry the next big systematic error: their
-`straight_side` cabin span (`_cabin_z` = the measured windscreen…rear window, which on a van is nearly the whole
-body — the TV van 67: stations 4..22, the hot-dog van 23: 4..22, the SWAT van 52: 4..22) was flattened to the widest
-station inside it, so the art's own outline was wiped out. The SWAT van's armoured waist (art rows 59..85, 6..73 = 68
-px against the body's 80) came out at the body's width — 4 art px too wide per side over 560 px; the hot-dog vans'
-narrower cab (rows 105..147, 4..83 against 0..87) the same; the APC's tapered nose and flank (rows 77..133, 6..89 /
-4..91 against 0..95) the same.
-
-**Fix (`tools/models/blender/build_car.py`, the `straight_side` call site)**: a body whose kind is `van`, `bus`,
-`apc`, `truck`, `tow` or `pickup` passes `outline=half_widths` — the same rule trains (turn 645) and wrecks (turns
-648, 662) already take: the measured flank stays as measured (the 3-point averaged stations, so a one-row dither is
-still smoothed), no cabin flattening. Passenger cars keep the straight flank (turn 387); the beetle and the declared
-shapes stay as they were.
-
-**Measured** (fleet rebuilt: 20 models differ — `car_003, 004, 007, 011, 017, 021, 023, 024, 025, 026, 027, 034,
-041, 052, 058, 067, 068, 069, 085, 086` — the other 63 files byte-identical): plan IoU SWAT van 052 **0.9462 →
-0.9783**, TV van 067 / Van 068 0.9540 → **0.9750**, APC 003 0.9509 → **0.9715**, Ice Cream van 027 0.9577 → **0.9748**,
-the three Hot Dog vans 023/024/025 0.9606 → **0.9744**, Box Truck 007 0.9544 → **0.9624**, Garbage Truck 021 0.9464 →
-**0.9500**, Bus (school) 086 0.9816 → **0.9869**, Hot Dog noprop 085 0.9699 → 0.9745, Pickup 041 0.9567 → 0.9614,
-Tow Truck 069 0.9491 → 0.9504, Bank van 004 0.9737 → 0.9752, Bug noprop 026 0.9703 → 0.9723; three losses of at most
-0.001 (City Bus 011 0.9944 → 0.9933, Medicar 034 0.9849 → 0.9846, Tow Truck 058 0.9468 → 0.9465). Fleet: **388 723**
-triangles (384 249 + 4 474), slivers 16 571 → **16 869**, crossings 0, inverted winding 0, `carcheck --all` 83/0,
-0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes, plan IoU mean **0.9624 → 0.9646**.
-
-Worst plan scores now: still the cabin-span flattening of the passenger bodies — Rumbler 071 0.9360, Furore GT 083
-0.9371, Sports Limousine 033 0.9374 — then Truck Cab SX 064 0.9378 (its own hood/cab/chassis outline) and Wreck 9 081
-0.9386 (a shattered shell).
-
-## Turn 668 — the cab of a truck is the width the art draws: the old cab taper is gone now that the outline is measured
-
-After turn 667 (box bodies keep their measured flank) the trucks' `cab_scale_at` still multiplied the measured half
-width by 0.86 at the bonnet, 0.94 at the windscreen and 0.98 at the cab's back — a taper that was there to make a
-brick-width cab look narrower, and that now narrowed the cab **a second time** inside the art's own edge (the
-Box Truck's cab was a sixth of the way inside the sprite's outline over the whole cab). Measured: plan IoU Garbage
-Truck 021 0.9500, Tow Truck 058 0.9465, Box Truck 007 0.9624, Fire Truck 017 0.9517, Pickup 041 0.9614, U-Jerk 069
-0.9504, the two truck wrecks 076 0.9424 / 079 0.9435 — all with the model inside the art over the cab rows.
-
-**Fix (`tools/models/blender/build_car.py`, `build_cabbox`)**: `cab_scale_at(z)` returns `cab_widen` (1.0; the Fire
-Truck's 1.02 is kept — without it that cab scored 0.9540 against 0.9544 with it). The cab's own taper is the measured
-outline now (`half_width_at` in `cab_half_at`), which the art draws itself.
-
-**Measured** (fleet rebuilt: 8 models differ — `car_007, 017, 021, 041, 058, 069, 076, 079` — the other 75 files
-byte-identical): plan IoU Garbage Truck 021 **0.9500 → 0.9617**, Tow Truck 058 **0.9465 → 0.9589**, Box Truck 007
-**0.9624 → 0.9713**, U-Jerk 069 0.9504 → **0.9553**, Pickup 041 0.9614 → **0.9648**, Fire Truck 017 0.9517 → 0.9544,
-Wreck 7 (079) 0.9435 → **0.9557**, Wreck 4 (076) 0.9424 → **0.9489**. Fleet: **388 651** triangles (388 723 − 72),
-slivers 16 869 → **16 892**, crossings 0, inverted winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle
-sets, `test_build_car.py` passes, plan IoU mean **0.9646 → 0.9653**.
-
-Worst plan scores now: Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374 (the passenger
-cabin-span flattening, deliberate), Truck Cab SX 064 0.9378 (its hood/cab/chassis outline), Wreck 9 081 0.9386 (a
-shattered shell), then the wrecks 078 0.9451 and the Transporter 066 0.9468 / Compact 036 0.9470.
-
 ## Turn 669 — Vulkan frame: the shot's build path (per-draw blocks written straight into the mapped buffers, rigid draws without the 3 KB of bones, one draw per run of same-state world batches, a sphere pre-test in the cull)
 
 The user: "światło wygląda ok, poproszę dalsze optymalizacje renderera i dopracowania ostatnich szlifów." With the
@@ -23553,3 +23498,19 @@ list ~0.75 ms, `cull` ~0.2 ms.
   the driver already handled the tiny draws), so this is a CPU win, not a GPU one.
 - **Checked**: the same view renders complete (screenshot: street, bus, peds, HUD); GL renderer untouched (all the
   changes are in `vk3d.cpp`); `REG2_3D_VKNOMERGE=1` reproduces the old draw count.
+
+## Turn 655 — under-deck faces only (one-block gap included), everything else left alone
+
+The user: "często jest różnica jednego bloku, zwłaszcza w dystrykcie 3, trzeba dokładnie wszystko przeanalizować" —
+in bil (district 3) the space under a deck is often just **one level** below the painted lid, so the rule counts that
+case too.
+
+- Rule used (`deck_above`): walk up the column from the block; skip empty levels; the first painted lid is the deck
+  and the space below it is hidden — but if a wall with a tile is met on the way up it is a building body, not a
+  bridge. No minimum height gap.
+- bil: 45 716 flat blocks sit under such a deck; of those **12 163** have a `tile == 0` non-air lid (the road/ground
+  under the deck) and **4 181** have exposed `tile == 0` collision walls in that space (plus the 13 268 undersides
+  already in the file).
+- `~/.local/share/reG2/data/edits3d_bil.csv` now holds **29 612** rows: `most:droga` 12 163, `most:sciana` 4 181,
+  `braki:wieko`/`braki:podpowiedz` (undersides) 13 268 — nothing on open-sky walls or roofs.
+  Hidden bake: `map edits: 29612 of 29612 faces painted … (0 skipped)`, 408 473 triangles.
