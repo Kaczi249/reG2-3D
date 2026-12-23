@@ -3806,6 +3806,9 @@ void DumpVulkanShadowMaps(const char* pDir)
     PortVk3D::WorldParams shadow;
     FillWorldParams(&shadow);
     shadow.mShadowOnly = true;
+    // Turn 657: with the frame's captured casters — a car or a body missing from the near map is a projection or a
+    // capture bug, and the dump is where that shows.
+    shadow.mWithModels = true;
     std::vector<float> farDepth;
     std::vector<float> nearDepth;
     std::vector<float> lampDepth;

@@ -4947,6 +4947,13 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   (`models_sprite.vert.glsl`: `uSpriteSoft > 0.5`), which is what made the cone point along the road instead of
   the screen's x axis — the same fix puts the rain streak's slant, the fireball spin and the debris rotation back in
   the 3D views (the game's sprite cards keep the old rule: their angle is a ground yaw).
+  **Turn 657**: the casters drawn into the sun/lamp depth maps take the *pass's own* frame rows now — the caster
+  model and sprite descriptor sets bind the shadow slice (`pass · 512 B`) instead of the colour pass's frame block,
+  which held the far box (extent 280) and drew a car or a body at 1/8.75 of its size in the 32-cell near cascade
+  (no shadow under any car or ped near the player). The Vulkan light is softer too: a highlight shoulder above 0.80
+  (`lighting.glsl` `Shade`), twice the penumbra disk by day (`core.glsl` `ShadowTaps`) and `kSunBounce` 0.18 → 0.26.
+  `REG2_3D_VKSHADOWDBG=1` prints the near slice; `REG2_3D_VKSHADOWDUMP` now dumps the maps with the frame's
+  captured casters so a missing model shadow shows up in the dump.
 - **The shared particle layer (turn 619, open item 38).** `PortParticles` (`port/src/particles.{hpp,cpp}`) is the
   one description of an effect particle for both pictures: a `Quad` in world cells (centre, size, angle, RGBA tint,
   one of the 12 shared procedural textures of `MakeEffectPixels`, additive / flat / no-depth flags). `Emit` sends it
@@ -6649,3 +6656,12 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   rows 12..246, the bumper bars are skipped and the shoulder stations keep the art's half width at rows 12 and 244.
 - Numbers: Train plan IoU 0.9338 → 0.9673, triangles 3 754 → 3 846, slivers 222 → 232, crossings 0, inverted winding
   0; fleet 381 097 triangles, slivers 16 488, plan IoU mean 0.9616, audits 83/83 clean.
+
+### Car models: a wreck keeps its measured outline (turn 662)
+
+- `tools/models/blender/build_car.py`, `straight_side`: the `outline` branch (turn 646) returned the module's 3-point
+  averaged stations, so every wreck's shell was blurred over three stations (≈ 13 art rows). A wreck
+  (`kind == "wreck" or style == "wreck"`) now returns `list(outline)` — the measured stations as measured; trains keep
+  the average plus the coupling-dip sharpening (the locomotive's ribs would otherwise come back as a wavy flank).
+- Numbers: Wreck 9 0.9341 → 0.9386, Wreck 6 0.9392 → 0.9451, Wreck 0 0.9647 → 0.9691, Wreck 1 0.9740 → 0.9773
+  (Wreck 5 / Wreck 8 −0.001); fleet 383 937 triangles, slivers 16 537, plan IoU mean 0.9618, audits 83/83 clean.
