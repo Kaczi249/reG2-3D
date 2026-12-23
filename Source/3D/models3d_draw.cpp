@@ -5520,7 +5520,7 @@ GLuint SpriteTexture(const GLFuncs& gl, const void* pKey, int wantedScale = 0, b
     }
     const bool needsUpload = pEntry->mNeedsUpload || pEntry->mId == 0;
     const int target = wantedScale > 0 ? wantedScale : (needsUpload ? SpriteUpscale() : 0);
-    if (target > 0 && (target != pEntry->mScale || pEntry->mNeedsUpload))
+    if (target > 0 && (needsUpload || target != pEntry->mScale))
     {
         UploadSpriteTextures(gl, pEntry, target);
         pEntry->mNeedsUpload = false;
