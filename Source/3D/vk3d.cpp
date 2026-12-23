@@ -3290,8 +3290,11 @@ void DestroyShotEntries()
 std::string ShotEpoch()
 {
     char text[256];
-    snprintf(text, sizeof(text), "%u/%d/%d/%llu/%llx/%llx/%llx/%llx/%llx/%u", sWorldCache.mGeneration,
-             PortWorld3D::VulkanTileCount(), PortPass3D::TileTextureFilter(),
+    // The frame's size too: the shots draw into pictures of that size, and a new mirror may get the old one's handle.
+    int width, height;
+    PortPass3D::ScreenSize(&width, &height);
+    snprintf(text, sizeof(text), "%u/%d/%d/%dx%d/%llu/%llx/%llx/%llx/%llx/%llx/%u", sWorldCache.mGeneration,
+             PortWorld3D::VulkanTileCount(), PortPass3D::TileTextureFilter(), width, height,
              static_cast<unsigned long long>(PortWorld3D::VulkanGeneration()),
              reinterpret_cast<unsigned long long>(sWorldCache.mVertexBuffer),
              reinterpret_cast<unsigned long long>(sShadowCache.mFarView),

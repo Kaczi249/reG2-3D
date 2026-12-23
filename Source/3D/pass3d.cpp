@@ -874,6 +874,14 @@ bool CreateLampTarget(const GLFuncs& gl)
 
 bool CreateTarget(const GLFuncs& gl)
 {
+    if (sFbo) // the frame has a new size
+    {
+        gl.glDeleteTextures(1, &sColourTex);
+        gl.glDeleteTextures(1, &sDepthTex);
+        gl.glDeleteTextures(1, &sSoftDepthTex);
+        gl.glDeleteFramebuffers(1, &sFbo);
+        gl.glDeleteFramebuffers(1, &sSoftDepthFbo);
+    }
     gl.glGenTextures(1, &sColourTex);
     gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
     gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sWidth, sHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -1502,13 +1510,13 @@ std::string SkySource()
 
 bool Ensure(GLRenderer* pRenderer)
 {
-    if (sReady)
-    {
-        return true;
-    }
     if (sFailed || !pRenderer)
     {
         return false;
+    }
+    if (sReady && sFrameWidth == pRenderer->TargetWidth() && sFrameHeight == pRenderer->TargetHeight())
+    {
+        return true;
     }
     SetRenderer(pRenderer);
     const GLFuncs& gl = Funcs();
@@ -1535,8 +1543,13 @@ bool Ensure(GLRenderer* pRenderer)
     }
     if (sWidth <= 0 || sHeight <= 0 || !CreateTarget(gl))
     {
+        sReady = false; // from above the game draws its own picture again
         sFailed = true;
         return false;
+    }
+    if (sReady) // only the frame's size is new
+    {
+        return true;
     }
 
     sPresentProgram = PortShader::Build(gl, sEs, kPresentVS, kPresentFS, "render3d/present");
@@ -4395,7 +4408,7 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     const unsigned int sharedTex = sVkFrameShared ? SharedFrameTexture(w, h) : 0u;
     if (!sharedTex)
     {
-        if (sVkFramePixels.empty())
+        if (sVkFramePixels.size() != static_cast<size_t>(w) * static_cast<size_t>(h) * 4)
         {
             // Turn 538: the shot put the picture into the shared frame and GL could not import it (SharedFrameTexture
             // set sVkSharedBlocked). Nothing to draw this frame: hand the next frame back to the GL passes so the
