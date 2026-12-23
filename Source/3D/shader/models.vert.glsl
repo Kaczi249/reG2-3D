@@ -279,6 +279,7 @@ void main()
 #ifdef REG2_VK_UNIFORMS
 // The GL clip volume's depth range [-w, w] to Vulkan's [0, w] and the clip-Y convention (docs-3d/VULKAN-3D.md).
   gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
-  gl_Position.y = -gl_Position.y;
+  // The shadow maps keep GL's Y (world.vert.glsl).
+  if (uShadowPass < 0.5) { gl_Position.y = -gl_Position.y; }
 #endif
 }

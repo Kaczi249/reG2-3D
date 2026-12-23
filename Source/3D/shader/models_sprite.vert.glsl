@@ -86,6 +86,7 @@ void main()
                 (uShadowPass > 0.5 ? ProjectLight(w) : ProjectWorld(w, dir));
 #ifdef REG2_VK_UNIFORMS
   gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
-  gl_Position.y = -gl_Position.y;
+  // The shadow maps keep GL's Y (world.vert.glsl).
+  if (uShadowPass < 0.5) { gl_Position.y = -gl_Position.y; }
 #endif
 }
