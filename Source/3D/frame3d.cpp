@@ -445,10 +445,6 @@ static float LampGroundZ(float x, float y)
 // scale; the draw culls it by its own bounds and the shadow passes let it cast a shadow like every other model.
 void AddMapTreeModels()
 {
-    if (PortModels3DDraw::SpritesInsteadOfModels())
-    {
-        return;
-    }
     int treeCount = 0;
     const PortWorld3D::MapTree* pTrees = PortWorld3D::GetMapTrees(&treeCount);
     if (!pTrees || treeCount <= 0)
