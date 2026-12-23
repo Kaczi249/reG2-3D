@@ -632,19 +632,19 @@ void Tick(bool wasInCar, bool inCar, bool paused)
     {
         sOpen = false; // out of the car, paused: the dial goes, nothing is tuned
     }
-    if (PortSaves::Replaying() || !sEnabled)
+    if (PortSaves::Replaying())
     {
         sHeldWas = btn;
         sSwitching = false;
-        if (!sEnabled)
-        {
-            // The dial is off: the radio keeps its REMEMBER RADIO STATION and its car memory, nothing else
-            Remember(usableRadio, wasInCar, inCar);
-        }
         return;
     }
     Walk(usableRadio);
     Remember(usableRadio, wasInCar, inCar);
+    if (!sEnabled)
+    {
+        sHeldWas = btn; // the dial is off: REMEMBER RADIO STATION still tunes, nothing else
+        return;
+    }
     if (btn && !sHeldWas)
     {
         sHeldSince = t;
@@ -682,6 +682,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
         sSwitching = false;
         sHaveAngle = false;
         sRepeatDir = 0;
+        port_RadioStep(); // an arrow key down already is the car's
         const s32 cur = CurrentIndex();
         sFreq = cur >= 0 ? sList[cur].mFreq : sList[0].mFreq;
         FindLock();
@@ -711,7 +712,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
         s32 dir = step;
         if (dir == 0 && (ly < -0.55f || ly > 0.55f))
         {
-            const s32 sdir = ly < 0.0f ? -1 : 1;
+            const s32 sdir = ly < 0.0f ? 1 : -1;
             if (sdir != sRepeatDir || t - sRepeatAt > kRepeatMs)
             {
                 sRepeatAt = t;
@@ -743,7 +744,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
     // down) step to the station before / after.
     if (x * x + y * y > 0.25f * 0.25f)
     {
-        const f32 a = atan2f(x, -y);
+        const f32 a = atan2f(x, y);
         if (sHaveAngle)
         {
             f32 d = a - sLastAngle;
@@ -767,7 +768,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
     s32 dir = step;
     if (dir == 0 && (ly < -0.55f || ly > 0.55f))
     {
-        const s32 sdir = ly < 0.0f ? -1 : 1;
+        const s32 sdir = ly < 0.0f ? 1 : -1;
         if (sdir != sRepeatDir || t - sRepeatAt > kRepeatMs)
         {
             sRepeatAt = t;
@@ -912,5 +913,10 @@ bool port_RadioDialOpen()
 bool port_RadioDialTaking()
 {
     return PortRadioDial::Taking();
+}
+
+bool port_InRadioCar()
+{
+    return PortRadioDial::InRadioCar(PortRadioDial::Local());
 }
 #endif
