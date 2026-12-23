@@ -6721,3 +6721,15 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   view before the 8-corner frustum test; the survivors still take the exact test, so the draw list is unchanged.
 - `REG2_3D_VULKANFRAMEDBG=1` prints each build step's running total (`modelblocks`, `caster models`, `caster sprites`,
   `buffers`, `sets+textures` …); the average build-step line now keeps 24 steps instead of 16.
+
+### Car models: the flat wagon's join pattern, lamps and couplings (turn 670)
+
+- `tools/models/blender/build_car.py`: `pierced_slab` clips its gap bands to the slab's own station range (a band
+  beyond the stations stretched the flat wagon's deck from row 6 to row 244 and closed the art's join pattern), the
+  flat wagon's `deck_st` gets a station at each end row of the deck (14 and 244), the flatbed skips `add_lamps` (its
+  sprite's amber blobs sit on the deck ~0.3 m in from each end, not on the join plane) and its coupling stubs take
+  the art's own spans (12 art px front, 8 rear, instead of `width * 0.22`).
+- Numbers: Train FB 0.9582 -> 0.9638, triangles 1 892 -> 1 712; fleet 388 471 triangles, slivers 16 892, plan IoU
+  mean 0.9654, audits 83/83 clean.
+- Parked: an edge-preserving despike of the measured stations (mean 0.9678) — the lamps scale on the end half width
+  and shrank threefold on the trains; see `STATUS-3D.md` turn 670.

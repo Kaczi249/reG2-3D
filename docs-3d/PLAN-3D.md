@@ -1767,3 +1767,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 655. Analiza „pod przęsłem" z różnicą jednego bloku (bil to dystrykt 3): 45 716 komórek pod pomalowanym wiekiem,
      12 163 dróg/gruntów z kaflem 0, 4 181 ścian z kolizją w tym cieniu + 13 268 spodów = 29 612 edycji
      (`most:droga`, `most:sciana`, `braki:*`); bake maluje 29 612 z 29 612, 408 473 trójkąty.
+656. Płaski wagon (061): strop kończy się na własnych wierszach (pierced_slab przycina pasma szczelin do zakresu
+     stacji, deck_st dostaje stację na wierszach 14 i 244), lampy końcowe pominięte (art rysuje je na pomoście, nie
+     na płaszczyźnie złącza), sprzęgi o szerokości artu (12 px przód / 8 px tył). Plan 0.9582 → 0.9638, 1712 tris;
+     flota 388 471, średnia 0.9654. Odrzucony despike stacji (0.9678 — lampy maleją 3× na pociągach).

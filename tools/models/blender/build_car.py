@@ -2006,6 +2006,12 @@ def pierced_slab(stations, y_bottom, y_top, gaps, material):
                 return h0 + (h1 - h0) * (z - z0) / max(1e-9, z1 - z0)
         return stations[-1][1]
 
+    # A gap outside the slab's own stations would stretch the slab out to its rows: the flat wagon's station list
+    # ends at its deck (rows 14..243) while its gap table also carries the slot behind the buffer beam (rows 6..9),
+    # and the slab the slab's z list built from it closed the art's join pattern into one solid plate (turn 669).
+    z_lo, z_hi = min(z for z, _h in stations), max(z for z, _h in stations)
+    gaps = [(max(z0, z_lo), min(z1, z_hi), spans) for z0, z1, spans in gaps if z1 > z_lo and z0 < z_hi]
+
     def spans_at(z):
         for z0, z1, spans in gaps:
             if z0 - 1e-9 <= z <= z1 + 1e-9:
@@ -7747,8 +7753,15 @@ def build_onebox(bus_style=True):
             (226, 227, 42.0), (228, 231, 40.0), (232, 237, 34.0), (238, 243, 32.0),
         ]
         deck_top_y = body_top(0.0)
-        deck_st = sorted(((_z_row(r1 + 1), max(0.02, px * cell_x), body_bottom, deck_top_y)
-                          for r0, r1, px in deck_runs), key=lambda st: st[0])
+        # The slab's own ends are the deck's rows 14 and 243: without a station at each of them the slab's z list
+        # ran out to the rear buffer-beam slot' s rows (6..9, a gap band it was given) and closed the art's join
+        # pattern — the four buffer blocks and the ground between them — into one solid plate (turn 669).
+        deck_st = sorted(([(_z_row(deck_runs[0][0]), max(0.02, deck_runs[0][2] * cell_x), body_bottom, deck_top_y)]
+                          + [(_z_row(r1 + 1), max(0.02, px * cell_x), body_bottom, deck_top_y)
+                             for r0, r1, px in deck_runs]
+                          + [(_z_row(deck_runs[-1][1] + 1), max(0.02, deck_runs[-1][2] * cell_x),
+                              body_bottom, deck_top_y)]),
+                         key=lambda st: st[0])
         # A plank deck has square edges: the loft's barrel section narrowed to 0.84 of the half width at the
         # underside, which put the rim's own outline inside the sprite's outer slot (cols 8..9 at 0.77..0.82 of the
         # half), so the deck is the full measured outline from the underside to the top.
@@ -8024,9 +8037,14 @@ def build_onebox(bus_style=True):
     # box's top is above them at every row, so they were never seen — only their slabs cut the door interior's
     # end wall (car_lamp/car_trim on the Bus, turn 457). The nose's own lamp domes from the sprite's lamp pixels
     # (`lamp_px`) are the visible lamps there instead.
-    add_lamps(lamp_y, rear_plate_z=stations[-1][0],
-              rear_plate_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0,
-              front_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0)
+    if not flatbed:
+        # A flat wagon draws no lamp on its join plane: its sprite's two amber blobs sit ~0.3 m in from each end,
+        # on the deck itself (rows 31 and 220 of the 88 x 256 art), so the plate built from them on the end plane
+        # hung in the gap between the coupling and the buffer blocks (28 art px past the sprite at each end by the
+        # art's own row 0, which is the coupling alone, turn 669).
+        add_lamps(lamp_y, rear_plate_z=stations[-1][0],
+                  rear_plate_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0,
+                  front_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0)
     # The flat wagon's ends are its buffer beams (the deck itself) with buffers on them: a car's rubber bumper bar
     # 17 cm below the deck would be a second, lower nose hanging under the buffers (turn 643).
     # A box car's and a locomotive's ends are their coupling and buffers (the art's own join pattern, turns 659 and
@@ -8088,8 +8106,12 @@ def build_onebox(bus_style=True):
         # and cut the end cap (car_paint/car_trim on the Train, turn 433). The stub stands 55 mm out of the end
         # plane, inside the 60 mm a coupling is allowed past the painted shell (audit_car_models END_MARGIN; the
         # 80 mm stub put the model's bounds 81 mm past its paint on the four rail cars, turn 468).
-        box((0.0, cy_f, -(length * 0.5 + 0.028)), (width * 0.22, 0.06, 0.055), TRIM)
-        box((0.0, cy_r, (length * 0.5 + 0.028)), (width * 0.22, 0.06, 0.055), TRIM)
+        # A flat wagon's coupling is the art's own span of its join rows — 8 art px across the rear end, 12 across
+        # the front of its 88 x 256 sprite — where the loco's and the box car's `width * 0.22` stub stood 6..11 px
+        # past the width the wagon's own tail row draws (turn 669).
+        stub_f, stub_r = ((12.0 * cell_x, 8.0 * cell_x) if flatbed else (width * 0.22, width * 0.22))
+        box((0.0, cy_f, -(length * 0.5 + 0.028)), (stub_f, 0.06, 0.055), TRIM)
+        box((0.0, cy_r, (length * 0.5 + 0.028)), (stub_r, 0.06, 0.055), TRIM)
         if train_join is not None:
             # The couplings and side buffers at the join bands (turns 659, 660): the art's own spans, rows and
             # columns of its 84 x 256 sprite — a narrow coupling in the middle and the side buffers, with the ground
