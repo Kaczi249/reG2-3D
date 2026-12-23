@@ -132,9 +132,6 @@ namespace
 bool sLoaded;
 bool sTried;
 
-// The cars are already in cells; a ped's scale is read from the sprite it stands in for (ReadPedLook).
-const float kCarScale = 1.0f;
-
 // How far from the character the level's own lights are gathered for the 3D view, in cells: the distance a street
 // lamp is drawn at. The sixty-four best of them end up in the shader, so a bigger area costs the shading nothing and
 // only makes the lamps further down the street reach the picture (160 cells covers the whole camera range).
@@ -5421,7 +5418,7 @@ AimCar sAimedCar;
 bool sAimedCarValid;
 } // namespace
 
-static void NoteTppCar(const Sprite* pSprite, int model, float x, float y, float z, float angle)
+static void NoteTppCar(const Sprite* pSprite, int model, float x, float y, float z, float scale, float angle)
 {
     if (!pSprite || sAimCarCount >= kAimCars)
     {
@@ -5461,12 +5458,12 @@ static void NoteTppCar(const Sprite* pSprite, int model, float x, float y, float
     car.mX = x, car.mY = y, car.mZ = z;
     car.mAngle = angle;
     // glTF is Y up and the level Z up: the shader's (x, -z, y) turn, then the sprite's own scale.
-    car.mMin[0] = lo[0] * kCarScale - kAimCarPad;
-    car.mMax[0] = hi[0] * kCarScale + kAimCarPad;
-    car.mMin[1] = -hi[2] * kCarScale - kAimCarPad;
-    car.mMax[1] = -lo[2] * kCarScale + kAimCarPad;
-    car.mMin[2] = lo[1] * kCarScale - kAimCarPad;
-    car.mMax[2] = hi[1] * kCarScale + kAimCarPad;
+    car.mMin[0] = lo[0] * scale - kAimCarPad;
+    car.mMax[0] = hi[0] * scale + kAimCarPad;
+    car.mMin[1] = -hi[2] * scale - kAimCarPad;
+    car.mMax[1] = -lo[2] * scale + kAimCarPad;
+    car.mMin[2] = lo[1] * scale - kAimCarPad;
+    car.mMax[2] = hi[1] * scale + kAimCarPad;
 }
 
 // True when the ray from the eye along `pDir` (the middle of the screen) meets the car's box within `pOut` cells.
@@ -6148,7 +6145,8 @@ void ReadCarDoors(Car* pCar, float doors[4])
     float target[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     for (int d = 0; d < 4; d++)
     {
-        const Car_Door* pDoor = pCar->GetDoor(static_cast<u8>(d));
+        // A train's doors slide; swung out like a car's, the model's long side panels would cross the platform.
+        const Car_Door* pDoor = pCar->IsTrainModel() ? nullptr : pCar->GetDoor(static_cast<u8>(d));
         target[d] = pDoor ? CarDoorTarget(pDoor) : 0.0f;
     }
     CarDoorSlot* pSlot = nullptr;
@@ -6211,6 +6209,16 @@ void ReadCarPlan(const Car* pCar, float* pWidth, float* pLength)
         *pWidth = static_cast<float>(pCarInfo->w) / 64.0f;
         *pLength = static_cast<float>(pCarInfo->h) / 64.0f;
     }
+}
+
+// The cars are already in cells, but a sinking car's sprite loses mZoom pixels on every side (Sprite::Draw) and a
+// mini car is half as big (Car::mScale): the model follows both.
+float CarScale(const Car* pCar, const Sprite* pSprite)
+{
+    const u16 index = gGtx_0x106C->GetSpriteTrueIndex(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx);
+    const float width = static_cast<float>(gGtx_0x106C->get_sprite_index(index)->mWidth);
+    const float left = width - 2.0f * static_cast<u8>(pSprite->mZoom);
+    return ToF(pCar->mScale) * (left > 0.0f ? left / width : 0.0f);
 }
 
 // Turn 540: the top of a model's bounding box in model space — the roof of a car or the top of a body's head —
@@ -6378,7 +6386,7 @@ bool HideSprite(void* pSprite)
                         caster.mX = ToF(p->mXy.x);
                         caster.mY = ToF(p->mXy.y);
                         caster.mZ = SpriteZ(p);
-                        caster.mScale = kCarScale;
+                        caster.mScale = CarScale(pCar, p);
                         caster.mAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
                         ReadCarPlan(pCar, &caster.mPlanWidth, &caster.mPlanHeight);
                         float damage = static_cast<float>(pCar->mDamage) / 16000.0f;
@@ -6404,7 +6412,7 @@ bool HideSprite(void* pSprite)
                         {
                             modelTop = 0.50f;
                         }
-                        PortTdSprites::SetCarSpriteShadowLift(modelTop * kCarScale + 0.08f);
+                        PortTdSprites::SetCarSpriteShadowLift(modelTop * caster.mScale + 0.08f);
                         return false;
                     }
                 }
@@ -6601,12 +6609,13 @@ bool HideSprite(void* pSprite)
         if (Car* pShadowCar = p->AsCar())
         {
             const int model = PortModels3D::FindCar(pShadowCar->mCarInfoIdx);
-            shadowModel = model >= 0;
+            // The slab a crusher leaves is flat: the whole car's model must not cast its shadow.
+            shadowModel = model >= 0 && !pShadowCar->IsEngineCrushed();
             if (shadowModel)
             {
                 // Turn 540: the card queries the shadow maps at the model's roof (the classic top-down view's own
                 // lift, PortTdSprites::SetCarSpriteShadowLift), so the model above it does not shade the sprite.
-                shadowLift = ModelTopHeight(model, kCarScale, 0.50f) + 0.08f;
+                shadowLift = ModelTopHeight(model, CarScale(pShadowCar, p), 0.50f) + 0.08f;
             }
         }
         else if (Char* pShadowChar = p->AsCharB4())
@@ -6682,6 +6691,16 @@ bool HideSprite(void* pSprite)
     }
     if (Car* pCar = p->AsCar())
     {
+        // What a crusher leaves is a slab: the game's own picture of it, lying flat, not the whole car again.
+        if (pCar->IsEngineCrushed() && pSpriteTexture && p->mpVisualShape)
+        {
+            PortModels3DDraw::AddFlatSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                                            ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
+                                            ToF(p->mRotation.rValue) * kAng16ToRadians, true);
+            sInstances++;
+            sSpritesHidden++;
+            return true;
+        }
         const int model = PortModels3D::FindCar(pCar->mCarInfoIdx);
         if (model >= 0)
         {
@@ -6703,6 +6722,7 @@ bool HideSprite(void* pSprite)
             // the model file.
             float planWidth = 0.0f, planLength = 0.0f;
             ReadCarPlan(pCar, &planWidth, &planLength);
+            const float scale = CarScale(pCar, p);
             float doors[4];
             ReadCarDoors(pCar, doors);
             // The roof turret's own turn: the game keeps the angle on the attached cannon sprite (the tank's cannon,
@@ -6750,7 +6770,7 @@ bool HideSprite(void* pSprite)
                             static_cast<int>(pCar->mDamage), pCar->mDamagedAreas.GetRaw(), damage);
                 }
             }
-            PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), kCarScale,
+            PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), scale,
                                      ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
                                      pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear, wreck);
@@ -6762,7 +6782,7 @@ bool HideSprite(void* pSprite)
             {
                 float tiltPitch = 0.0f, tiltRoll = 0.0f;
                 CarSlopeTilt(p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians,
-                             planLength * kCarScale * 0.5f, planWidth * kCarScale * 0.5f, &tiltPitch, &tiltRoll);
+                             planLength * scale * 0.5f, planWidth * scale * 0.5f, &tiltPitch, &tiltRoll);
                 PortModels3DDraw::AddCarTilt(tiltPitch, tiltRoll);
             }
             if (shadowModel)
@@ -6786,7 +6806,8 @@ bool HideSprite(void* pSprite)
                                                                       : nullptr;
             if (!shadowModel && !(pPlayerPed && pPlayerPed->get_car() == pCar))
             {
-                NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians);
+                NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), scale,
+                           ToF(p->mRotation.rValue) * kAng16ToRadians);
             }
             sInstances++;
             sSpritesHidden++;
@@ -7343,22 +7364,23 @@ bool HideSprite(void* pSprite)
                     float iconH = ToF(p->mpVisualShape->mHeight);
                     float planWidth = 0.0f, planLength = 0.0f;
                     ReadCarPlan(pOwner, &planWidth, &planLength);
+                    const float scale = CarScale(pOwner, pOwner->mCarSprite);
                     // The icon's sprite cell is bigger than the roof it sits on: cap the decal to the roof's own
                     // plan so the badge stays on the car instead of sticking out past its flanks.
-                    if (planWidth > 0.05f && iconW > planWidth * 0.88f)
+                    if (planWidth > 0.05f && iconW > planWidth * scale * 0.88f)
                     {
-                        const float k = planWidth * 0.88f / iconW;
+                        const float k = planWidth * scale * 0.88f / iconW;
                         iconW *= k;
                         iconH *= k;
                     }
-                    if (planLength > 0.05f && iconH > planLength * 0.42f)
+                    if (planLength > 0.05f && iconH > planLength * scale * 0.42f)
                     {
-                        const float k = planLength * 0.42f / iconH;
+                        const float k = planLength * scale * 0.42f / iconH;
                         iconW *= k;
                         iconH *= k;
                     }
                     PortModels3DDraw::AddRoofSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y),
-                                                    SpriteZ(p) + roofTop * kCarScale + 0.012f, iconW, iconH,
+                                                    SpriteZ(p) + roofTop * scale + 0.012f, iconW, iconH,
                                                     ToF(p->mRotation.rValue) * kAng16ToRadians);
                     sInstances++;
                     sSpritesHidden++;
@@ -9026,8 +9048,9 @@ void PresentTpp()
             sChasing = true;
             // Turn 625: the car's own roof above the road and its body at the bonnet point, for the bonnet view.
             const int carModel = PortModels3D::FindCar(pCarChase->mCarInfoIdx);
-            sChaseTop = ModelTopHeight(carModel, kCarScale, 0.50f);
-            sBonnetTop = BonnetTopHeight(carModel);
+            const float carScale = CarScale(pCarChase, pCarChase->mCarSprite);
+            sChaseTop = ModelTopHeight(carModel, carScale, 0.50f);
+            sBonnetTop = BonnetTopHeight(carModel) * carScale;
             const float heading = ToF(pCarChase->mCarSprite->mRotation.rValue) * kAng16ToRadians;
             // How fast the car is going: the game's own velocity against the car's top speed. Measuring the sprite's
             // frame to frame move instead made the camera extras follow the frame time rather than the car: the
