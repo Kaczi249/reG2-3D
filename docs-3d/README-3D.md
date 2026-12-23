@@ -963,8 +963,9 @@ compositions, 0 instances, sprites in place).
   renderer (`models3d_draw.cpp`: `uTurretAngle`/`uTurretPivot` in the vertex shader, `GpuMesh::mTurret`) rotates
   those meshes around the pivot by the angle from `Instance::mTurretAngle`; `frame3d.cpp` reads it from
   `mOffsetRot` of the attached game sprite (`tank_cannon_148`, `water_cannon_114`, `248` —
-  `Car::HandleRoofTurretRotation` / `PortTwinStick::AimTurret`) and hides that sprite so no second billboard
-  hangs over the roof. Test hook: `REG2_3D_TESTTURRET=<rad>`.
+  `Car::HandleRoofTurretRotation` / `PortTwinStick::AimTurret`; the water cannon's sprite points backwards and gets
+  half a turn more) and hides that sprite so no second billboard hangs over the roof. Test hook:
+  `REG2_3D_TESTTURRET=<rad>`.
 
 ### Soft moon shadows and night ambient (turn 190)
 
@@ -4850,7 +4851,7 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
 - **3D particle effects**: `PortModels3DDraw::AddEffect(slot, x, y, z, w, h, angle, rgba, additive)` — slot 0 smoke,
   1 fire, 2 spark, 3 water, 4 flash; procedural 64×64 textures, pass over bodies/flames (`uSpriteSoft`,
   `uSpriteTint` in the sprite shader). Emitters: `fire_smoke.cpp` (smoke/flames/sparks/explosions from the game's existing emitters)
-  and `frame3d.cpp` (replacing game particle sprites: water 111–123/132–145, explosions 20–36, 37–40, 56–72, 96, 147–163).
+  and `frame3d.cpp` (replacing game particle sprites: water 111–126/132–145, explosions 20–36, 37–40, 56–72, 96, 147–163).
   `REG2_3D_NOFX=1` disables effect quads; `REG2_3D_TESTFX=1` draws 5 sample quads in front of the camera.
   Since turn 574 the explosion fireball quads follow the game's own frames: 20..36, 56..72 and 147..163 walk a
   0..1 time `t` (white-hot at the start, orange through the boil, deep red and thin at the end, the texture turning
@@ -5020,7 +5021,9 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   spray) fade out where they meet the world instead of cutting a hard edge: inside the `uSpriteSoft` branch
   `a *= clamp((SoftFxViewDepth(sceneDepth) − SoftFxViewDepth(gl_FragCoord.z)) / uSoftFx, 0, 1)`, the same
   linearisation as the post pass, so the fade is in cells. Flat quads (a splash or scorch decal) and the no-depth
-  ones (muzzle flash over the bodies) do not fade. GL copies `sFbo`'s depth into a depth-only target right before
+  ones (muzzle flash over the bodies) do not fade. A quad nearer to the eye than its own width, two cells at most,
+  thins out (`smoothstep(0.2, 1.0, distance / min(uSize.x, 2.0))`): a fire the camera stands in would fill the
+  screen, and the fog's wide wisps have to stay. GL copies `sFbo`'s depth into a depth-only target right before
   the quads (`pass3d.cpp` `CaptureSoftFxDepth`, sampled on unit 12); Vulkan samples the previous shot's depth
   (binding 14, one frame of lag, `mPrevDepth` copied after the colour pass). `REG2_3D_SOFTFX=<f>` sets the fade
   distance (0.35 default, `0` = off); the mirror pass never reads depth.

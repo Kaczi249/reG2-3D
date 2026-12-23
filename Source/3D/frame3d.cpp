@@ -5755,7 +5755,7 @@ bool IsFlameStreamSprite(Sprite* pSprite)
 }
 
 // The game's own particle sprites the 3D view replaces with the port's effect quads: the water cannon's jet and
-// splash (code_obj2 frames 111..123 and 132..145) and the explosion / flame bursts (20..36, 56..72, 147..163, 37..40,
+// splash (code_obj2 frames 111..126 and 132..145) and the explosion / flame bursts (20..36, 56..72, 147..163, 37..40,
 // 96). Frames 197..204 are the muzzle flash (Particle_4C state 40/41): placeholder squares the top-down view draws at
 // the gun, and the 3D view as a flash at the muzzle. Returns the effect slot (0 smoke, 1 fire, 2 spark, 3 water,
 // 4 flash) or -1.
@@ -5770,7 +5770,7 @@ int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
     {
         *pFrame = frame;
     }
-    if ((frame >= 111 && frame <= 123) || (frame >= 132 && frame <= 145))
+    if ((frame >= 111 && frame <= 126) || (frame >= 132 && frame <= 145))
     {
         return 3;
     }
@@ -5847,13 +5847,18 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
         // A splash opens and thins out over its fourteen frames. The water is not additive: the game starts new jet and
         // splash particles every tick, and together they were a white flash.
         const bool splash = particleFrame >= 132;
-        const float t = splash ? (particleFrame - 132) / 14.0f : (particleFrame - 111) / 12.0f;
+        const float t = splash ? (particleFrame - 132) / 14.0f : (particleFrame - 111) / 15.0f;
         const float s = 0.13f + 0.30f * t;
         q->mColour[0] = 0.70f;
         q->mColour[1] = 0.87f;
         q->mColour[2] = 1.0f;
         q->mColour[3] = 0.55f * (1.0f - (splash ? 1.0f : 0.55f) * t);
         q->mAdditive = false;
+        if (!splash && sTppOn)
+        {
+            // The jet leaves the cannon on the roof and falls to the road; the game flies it at the wheels' height.
+            q->mZ += 0.55f * (1.0f - t * t);
+        }
         q->mWidth = s;
         q->mHeight = s;
     }
@@ -6046,10 +6051,11 @@ bool CigaretteQuadForSprite(Sprite* p, PortParticles::Quad* q)
     }
     else
     {
-        // The puff: starts at the hand, widens and thins out as it climbs a hand's height over his head.
-        size = 0.075f + 0.115f * age;
+        // The puff: starts at the hand, widens and thins out as it climbs a hand's height over his head. The game starts
+        // one every tick, so many lie over each other: each of them is small and faint.
+        size = 0.03f + 0.09f * age;
         lift = 0.30f + 0.32f * age;
-        q->mColour[3] = 0.40f * (1.0f - 0.78f * age);
+        q->mColour[3] = 0.15f * (1.0f - age) * (1.0f - age);
     }
     q->mZ = baseZ + lift;
     q->mWidth = size;
@@ -6782,6 +6788,11 @@ bool HideSprite(void* pSprite)
                         attachedModel == 248)
                     {
                         turret = ToF(a->mOffsetRot.rValue) * kAng16ToRadians;
+                        if (attachedModel == objects::water_cannon_114)
+                        {
+                            // This sprite points backwards: ParticleManager::EmitFireTruckSprayParticle turns it too.
+                            turret += 3.14159265f;
+                        }
                         break;
                     }
                 }

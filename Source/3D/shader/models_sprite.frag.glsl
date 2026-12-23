@@ -42,6 +42,9 @@ uniform float uSpritePlain;
 uniform float uSpriteUnlit;
 #endif
 #ifndef REG2_VK_UNIFORMS
+uniform vec2 uSize;
+#endif
+#ifndef REG2_VK_UNIFORMS
 // Turn 593: soft particles — the scene-depth copy the effect quads sample (models3d_draw.cpp), the fade distance
 // in cells (0 = off), the uniform the fragment reads from the vertex stage (uFlat: a flat quad is a decal on the
 // ground and keeps its edge) and the camera's near/far for the depth linearisation (camera.glsl is vertex-only on
@@ -92,7 +95,9 @@ void main()
   // fire/sparks/water, lit like the world for smoke) instead of the game sprite's hard cut-out.
   if (uSpriteSoft > 0.5)
   {
-    float a = texel.a * uSpriteTint.a;
+    // Thinner the closer the eye is for the quad's size: a fire the camera stands in would fill the screen. Two cells
+    // at most, as the fog's wisps are up to thirteen wide and have to stay.
+    float a = texel.a * uSpriteTint.a * smoothstep(0.2, 1.0, length(vWorld - uEye) / min(uSize.x, 2.0));
     if (a < 0.004) { discard; }
 // Soft particles (turn 593): a quad that meets a wall, a body or the street fades out over uSoftFx cells instead
 // of cutting a hard edge there — the scene depth was copied right before the quads were drawn (GL) or is the
