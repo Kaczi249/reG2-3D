@@ -487,6 +487,7 @@ void Screen(Frontend* pFrontend)
     if (pFrontend->mCurrentPageIdx == kPage)
     {
         pFrontend->mMenuScreen = Options_0;
+        // reG2-3D: the start menu has no MULTIPLAYER entry (its option-2/3 pictures are the game's own again)
     }
 }
 
@@ -494,7 +495,7 @@ bool Input(Frontend* pFrontend)
 {
     if (pFrontend->mCurrentPageIdx != kPage)
     {
-        return false;
+        return false; // reG2-3D: no MULTIPLAYER entry opens this page from the start menu
     }
     bool pressed[256];
     for (int k = 0; k < 256; k++)

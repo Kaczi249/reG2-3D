@@ -25,6 +25,10 @@ FORK = os.path.dirname(os.path.dirname(HERE))  # reG2-3D
 # Folders that are ours entirely (new code, generated assets, scripts) or that upstream has no copy of: they are
 # listed as "added", never as modified.
 OURS = ("assets/", "tools/", "docs-3d/")
+# Generated tables with no comment syntax of their own: the port's _ui.txt translations (built by
+# port/tools/ui_translations.py, checked by its `check`). A line before the first [key] is dropped and one inside an
+# entry joins the text, so these files cannot carry the reG2-3D marker; their lines are still counted.
+NO_MARKER = ("port/resources/translations/",)
 TEXT_EXT = (".c", ".cpp", ".h", ".hpp", ".txt", ".cmake", ".md", ".py", ".sh", ".json", ".yml", ".rc", ".ini")
 
 
@@ -110,6 +114,7 @@ def compare(base):
         if st != "modified" or not rel.endswith(TEXT_EXT):
             rows.append((rel, st, 0, 0))
             continue
+        marker_free = rel.startswith(NO_MARKER)
         old, new = lines_of(base, rel), lines_of("HEAD", rel)
         if old is None or new is None or old == new:
             continue
@@ -120,6 +125,8 @@ def compare(base):
             if tag == "equal":
                 continue
             changed += max(i2 - i1, j2 - j1)
+            if marker_free:
+                continue
             if tag in ("insert", "replace"):
                 if not hunk_marked(new, j1, j2):
                     unmarked += 1

@@ -11,6 +11,7 @@
 #include "TextTable.hpp"
 #include "hud_message_priority.hpp"
 #include "interpolation.hpp"
+// reG2-3D (#227): the zone lookup of the F9 info key
 #include "map_0x370.hpp"
 #include "net_hooks.hpp"
 #include "rng.hpp"
