@@ -107,8 +107,9 @@ bool SkipGameParts(FILE* pFile, SaveData* pSave)
     for (s32 i = 0; i < 3 && complete; i++)
     {
         u32 len;
+        // The last byte read, as a seek goes past the end of a file too.
         complete = fread(&len, sizeof(len), 1, pFile) == 1 && len <= limits[i] && len % units[i] == 0 &&
-            fseek(pFile, static_cast<long>(len), SEEK_CUR) == 0;
+            (!len || (fseek(pFile, static_cast<long>(len) - 1, SEEK_CUR) == 0 && fgetc(pFile) != EOF));
     }
     return complete;
 }
@@ -246,7 +247,8 @@ bool Commit(const char_type* pTempName, const char_type* pFileName)
 {
     char_type backup[260];
     BackupName(pFileName, backup, sizeof(backup));
-    const bool backedUp = sWriting == kWritingAutosave && Move(pFileName, backup);
+    // A damaged one does not take the place of the last good one.
+    const bool backedUp = sWriting == kWritingAutosave && IsValid(pFileName) && Move(pFileName, backup);
     const bool ok = Move(pTempName, pFileName);
     if (!ok)
     {
