@@ -1835,3 +1835,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      są reużyte (`shadowReuse`); `REG2_3D_VULKANFRAMEDBG` drukuje `frame build` (params/reflection/colour). Dzień:
      okres 9.41–10.10 → 6.89–6.99 ms (144 fps), strzał koloru 6.16–6.95 → 2.43 ms (build 0.77), caster models
      0.80–1.20 → 0.01–0.49; noc 16.8 ms (59 fps) — następny cel: `caster models` 2.67 ms przy 18 passach.
+690. Para wieko+spód tylko na bloku z teksturą na którejś ścianie (bloki bez żadnego kafla to kotwice sprite'ów:
+     kable nad jezdnią, latarnie, kolizje) — bil 41 842 → 26 876 (gap:top 985), mapy 176 794.

@@ -24102,3 +24102,19 @@ flare (measured in t677: mixed).
   cap), passes 2.46–2.97 (day: near shadow 1.05–1.14, reflection 0.46–0.71, world 0.47–0.57, models 0.45–0.63; night
   lamp shadows 0.23–0.43). The GL path does not run the Vulkan capture walk (`BeginModelCapture` is armed by
   `VulkanFramePath()`), so the lists above are not on its frame; its 3D passes were already under the refresh cap.
+
+## Turn 690 — the lid+underside pair only on a block that has art on a wall (the cable rows are not blocks)
+
+**What was wrong.** The `gap:top` + `gap:lid` pair went on every flat block with lid tile 0 and open room below. Of
+the 8 468 such blocks in bil only **985 have art on a wall**; the other 7 483 have no tile on any face — they are
+sprite anchors (the rows of blocks carrying the overhead cable across a street, lamps, colliders). The pair on those
+reads as tiles lying over the road.
+
+**What changed.** `mapeditor3d.auto_fill`: the pair needs the block to have art on at least one wall
+(`any(word(s) & TILE_MASK for s in 0..3)`); a block with no art on any face is left empty. All 17 maps regenerated
+(.gmp/.sty untouched).
+
+**Measured.** bil 41 842 -> **26 876** fills (`gap:top` 8 468 -> 985, `gap:lid` 15 368 -> 7 885), all maps
+325 854 -> 176 794; kinds in bil: `bridge:road` 12 163, `gap:lid` 7 885, `bridge:wall` 4 181, `beam:wall` 1 609,
+`gap:top` 985, `bridge:diagonal` 53. Bake on bil:
+`map edits: 26875 of 26876 faces painted from data/facefills_bil.csv (1 skipped)`.
