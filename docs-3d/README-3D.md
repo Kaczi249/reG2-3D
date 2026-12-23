@@ -5139,7 +5139,8 @@ with the average of the opaque interior pixels beside them; `BuildCarSheet` buil
 that cleaned copy (the rim/end band measurement still reads the untouched lacquer copy). The rear/front regions keep
 the sprite's 2D art (`endCols[front][column][step]` from `colEndTop`/`colEndBottom`, bilinear across the width and
 inward from the silhouette, fading into paint above `spanEnd`) instead of one averaged `endProfile`; the `sharp` copy
-of `scaled` is gone. `CarSheetTexture` only invalidates the sheet when planW/planH/modelTop change by more than 0.01.
+of `scaled` is gone. `CarSheetTexture` builds the sheet at the size of the first car that wears the sprite; the burnt
+cars of one class, which share a sprite at different sizes, share that sheet too.
 `Draw()` passes `uMatKind` (1 tyre, 2 headlamp lens, 3 tail lens, 4 trim; `ModelFrame` row 16.w) and `models.frag.glsl`
 adds faint procedural tyre tread/sidewall, ribbed lamp lenses and trim grain from `vPaintLocal`/`vLocalNrm`.
 
