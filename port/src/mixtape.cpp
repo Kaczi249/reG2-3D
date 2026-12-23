@@ -516,14 +516,23 @@ s32 ReadS16(Decoder* d, s16* pOut, s32 frames)
     }
 }
 
-void SeekMs(Decoder* d, MixU64 ms)
+void SeekMs(Decoder* d, MixU64 ms, MixU64 lengthMs)
 {
     const MixU64 frame = ms * static_cast<MixU64>(d->mRate) / 1000u;
     switch (d->mKind)
     {
         case kMp3:
+        {
+            // To the same part of the file, near enough: an exact seek decodes the whole song up to there, 2 s for an
+            // hour of music. The decoder gets going within 16 frames, which must follow.
+            const MixU64 at = std::min(ms, lengthMs > 1000u ? lengthMs - 1000u : 0u);
+            const MixU64 start = d->mMp3.streamStartOffset;
+            drmp3_seek_point point = {start + (d->mMp3.streamLength - start) * at / lengthMs, frame, 16, 0};
+            drmp3_bind_seek_table(&d->mMp3, 1, &point);
             drmp3_seek_to_pcm_frame(&d->mMp3, frame);
+            drmp3_bind_seek_table(&d->mMp3, 0, NULL);
             break;
+        }
         case kFlac:
             drflac_seek_to_pcm_frame(d->pFlac, frame);
             break;
@@ -693,7 +702,7 @@ bool OpenAtHead()
         {
             if (sPosMs)
             {
-                SeekMs(d, sPosMs);
+                SeekMs(d, sPosMs, static_cast<MixU64>(SongLenMs(sPos)));
             }
             sDec = d;
             return true;
