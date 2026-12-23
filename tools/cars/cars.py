@@ -196,6 +196,10 @@ def main():
             # Cop Car's and the SWAT Van's red/blue band, as a share of the roof's length from its front. None
             # when the roof has no such colour; the builder then keeps its own default position.
             "beacon": parts.roof_beacon(),
+            # A taxi's roof sign as the sprite paints it (spritescan.SpriteParts.roof_sign): the dark box inside
+            # the roof band — its row share along the roof, its length and its half width. Taxis only: the
+            # builder puts the lit sign on that box instead of at the roof's middle.
+            "roof_sign": parts.roof_sign() if style == "taxi" else None,
             "doors": info.get("doors", 4),
             # How many people the car carries (the game's `passengers` plus the driver): a car has no more doors
             # than seats, which is what tells a real four-door from the table splitting a coupe's door in two.

@@ -1350,6 +1350,59 @@ class SpriteParts:
         return {"row": round(float(r0 + centre), 2), "share": round(centre / max(1.0, float(r1 - r0)), 3),
                 "area": int(lit[best[0]:best[1] + 1].sum())}
 
+    def roof_sign(self):
+        """A taxi's roof sign as the sprite draws it: the dark box painted inside the roof band — where along the
+        roof it sits (a share of the roof's length from its front), how many rows it is and how wide its half is
+        as a fraction of the body's half width. None when the roof band carries no such box. The builder places
+        the lit sign on this box instead of at a fixed middle of the roof (the sprite paints the sign in the
+        front third of the roof, the box used to stand at the middle)."""
+        if not self.cabin or not self.cabin.get("roof"):
+            return None
+        r0, r1 = self.cabin["roof"]
+        r1 = min(int(r1), self.height - 1)
+        if r1 - r0 < 8:
+            return None
+        body = self.mask & ~self.tyre_mask
+        lum = luminance(self.rgb)
+        ys, xs = np.nonzero(body)
+        if not len(ys):
+            return None
+        x0, x1 = int(xs.min()), int(xs.max())
+        centre = (x0 + x1) * 0.5
+        half = max(1.0, (x1 - x0 + 1) * 0.5)
+        core = np.abs(np.arange(self.width) - centre) <= half * 0.30
+        v = np.array([float(lum[y][body[y] & core].mean()) if (body[y] & core).any() else 0.0
+                      for y in range(r0, r1 + 1)])
+        ref = float(np.percentile(v, 90))
+        if ref <= 0.05:
+            return None
+        thr = 0.62 * ref
+        runs = [r for r in row_runs(v < thr, 0, len(v) - 1)
+                if r[1] - r[0] + 1 >= max(4, int(0.10 * (r1 - r0 + 1)))]
+        if not runs:
+            return None
+        a, b = max(runs, key=lambda r: r[1] - r[0])
+        # The box carries its own lit face inside the dark frame (a couple of brighter rows): grow the run over the
+        # neighbouring rows that are still darker than the roof's own paint, so the sign is measured whole.
+        while a - 1 >= 0 and v[a - 1] < 0.78 * ref:
+            a -= 1
+        while b + 1 < len(v) and v[b + 1] < 0.78 * ref:
+            b += 1
+        colmask = np.zeros(self.width, bool)
+        for y in range(r0 + a, r0 + b + 1):
+            colmask |= body[y] & (lum[y] < 0.62 * ref)
+        cx = int(round(centre))
+        lo = hi = cx
+        while lo - 1 >= 0 and colmask[lo - 1]:
+            lo -= 1
+        while hi + 1 < self.width and colmask[hi + 1]:
+            hi += 1
+        centre_row = r0 + (a + b) * 0.5
+        return {"row": round(float(centre_row), 2),
+                "share": round(float((centre_row - r0) / max(1.0, float(r1 - r0))), 3),
+                "rows": int(b - a + 1), "len": round(float(b - a + 1) / float(self.height), 4),
+                "half": round(float(((hi - lo + 1) * 0.5) / half), 3)}
+
     def windscreen_bow(self):
         """How far the windscreen's front edge sits back at its outer columns than at the centre, in the sprite's own
         pixels, with the half width it was measured at (same pixels). A top-down sprite is a picture of the car from

@@ -3698,11 +3698,13 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
     return radius
 
 
-def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
+def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, roof_at=None):
     """Style details that sit on the roof: hot dogs, ice cream, taxi and emergency lights, fire ladder.
 
     `beacon_share` is where along the roof the emergency bar stands: a fifth of the way down a cab-over roof, and
-    right behind the windscreen on a bonneted van, whose sprite draws it at the very front of the roof."""
+    right behind the windscreen on a bonneted van, whose sprite draws it at the very front of the roof.
+    `roof_at(z, x)` is the roof's own surface height on a crowned cabin (the three-box builder passes its cabin
+    wall): a wide roof part — the taxi's sign — rests on it instead of hovering over the crown's edges."""
     BODY.roof_plates.append((roof_top, roof_z0, roof_z1))
     if skipped("roof"):
         return
@@ -3728,8 +3730,22 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
              radius_end=r * 0.52)
         return
     if style in ("taxi",):
-        # A low roof light, not a crate: the old 6 cm box put the taxi above pedestrian height on its own.
-        box((0.0, roof_top + 0.018, centre_z), (width * 0.20, 0.032, length * 0.05), LAMP)
+        # The roof sign stands where the sprite paints its dark sign box (spec "roof_sign", measured in
+        # spritescan.SpriteParts.roof_sign) and is as wide and long as that box, not a small light at the middle
+        # of the roof. On the three-box cabin the sign follows the roof's crown (`roof_at` is the cabin's own wall
+        # at (x, z)): a flat box of the art's width hovered over the crown's edges.
+        sign = spec.get("roof_sign") or {}
+        share = sign.get("share")
+        if roof_at is not None and share is not None:
+            hw = min(clamp(float(sign.get("half") or 0.0) * width * 0.5, width * 0.06, width * 0.24),
+                     roof_half * 0.70)
+            sign_z = roof_z0 + (roof_z1 - roof_z0) * clamp(float(share), 0.06, 0.94)
+            sign_len = clamp(float(sign.get("len") or 0.0) * length, length * 0.03, length * 0.22)
+            rows = [(sign_z - sign_len * 0.5, -hw, hw), (sign_z + sign_len * 0.5, -hw, hw)]
+            add_deck_plate(rows, lambda x, z: roof_at(z, x), LAMP, raise_top=0.020, columns=6)
+        else:
+            # A low roof light, not a crate: the old 6 cm box put the taxi above pedestrian height on its own.
+            box((0.0, roof_top + 0.018, centre_z), (width * 0.20, 0.032, length * 0.05), LAMP)
         return
     if style in ("police", "medicar", "swat"):
         # A real lightbar, not one grey block: a dark mounting bar across the roof with a red and a blue lens on
@@ -6801,7 +6817,8 @@ def build_threebox():
     # car_trim on the Cop Car's lightbar and the taxis' roof lights, turn 461). The dome shapes (hypercar, bubble)
     # have no crowned arc.
     roof_peak = cabin_top + (0.0 if (teardrop or bubble) else roof_arc * max(0.02, cabin_top - belt))
-    add_roof_extras(roof_peak, roof_front, roof_back, cabin_width)
+    add_roof_extras(roof_peak, roof_front, roof_back, cabin_width,
+                    roof_at=None if (teardrop or bubble) else cabin_wall_y)
     # The roof's peak, not its edge line: the roof is a dome now (roof_arc of the rise), and a measured roof ornament
     # laid at `cabin_top` sat inside its crown (the Panto's chrome badge: car_chrome/car_paint, turn 544).
     return roof_peak

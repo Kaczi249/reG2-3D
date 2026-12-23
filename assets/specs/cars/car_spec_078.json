@@ -225,6 +225,7 @@
   "rear_window_measured": false
  },
  "beacon": null,
+ "roof_sign": null,
  "doors": 0,
  "seats": 1,
  "door_px": [],

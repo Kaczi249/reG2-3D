@@ -6074,3 +6074,19 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   −0.236..−0.212).
 - `carcheck --all` 83/0 flagged, 0 overhangs, 0 crossings, 0 duplicate triangle sets, slivers 178 → 172,
   `test_build_car.py` passes; checked in a hidden game run on the model test stand.
+
+### Car models: the taxis' roof signs follow the sprite's own sign box (turn 613)
+
+- `tools/cars/spritescan.py`, new `SpriteParts.roof_sign()`: the dark box painted inside the roof band — its row
+  share along the roof from the front, its row count (length) and its half width as a fraction of the body's half
+  width. The centre-thirteen luminance (middle 30 % of the width) finds the dark run (below 0.62 × the roof's 90th
+  percentile), grown over adjoining rows below 0.78 × it (the sign's lit face inside its dark frame).
+- `tools/cars/cars.py` writes the spec field `"roof_sign"` for the taxi style (null elsewhere, like `beacon`).
+  Taxi (56): share 0.336, 24 rows, half 0.456. Taxi Xpress (51): share 0.362, 24 rows, half 0.431.
+- `tools/models/blender/build_car.py`, `add_roof_extras`: the taxi branch builds the lit sign (LAMP) as a
+  crown-following `add_deck_plate` at the measured box — 20 mm over a 2 mm lift, 6 columns — instead of a small box
+  at the roof's middle; the new `roof_at(z, x)` argument is the cabin's own wall (`build_threebox` passes
+  `cabin_wall_y`), so the wide plate rests on the crowned roof; one-box/cab/tractor keep the plain box fallback.
+- Models rebuilt: 51 4 696 → 4 772 triangles, 56 4 670 → 4 730 (fleet 367 221); `carcheck --all` 83/0 flagged,
+  0 overhangs, 0 crossings, 0 duplicate triangle sets, slivers unchanged, `test_build_car.py` passes; both checked
+  in a hidden game run on the model test stand.

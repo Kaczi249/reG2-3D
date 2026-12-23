@@ -279,6 +279,13 @@
   "share": 0.5,
   "area": 628
  },
+ "roof_sign": {
+  "row": 58.5,
+  "share": 0.336,
+  "rows": 24,
+  "len": 0.1875,
+  "half": 0.456
+ },
  "doors": 4,
  "seats": 6,
  "door_px": [

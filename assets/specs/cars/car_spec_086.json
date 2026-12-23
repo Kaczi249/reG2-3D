@@ -239,6 +239,7 @@
   "share": 0.367,
   "area": 1751
  },
+ "roof_sign": null,
  "doors": 4,
  "seats": 31,
  "door_px": [

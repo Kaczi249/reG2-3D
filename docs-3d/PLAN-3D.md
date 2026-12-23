@@ -1453,3 +1453,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 612: the walls the map paints but gives no collision bit are rebuilt in 3D (`REG2_3D_DECOWALLS`, bil 4 465 at the
   gate, captured 377 461 → 381 381, ste 1 441, 332 993 → 333 747) and the bake's added faces get batches of their
   own that the top-down 3D frame leaves out (bil 1 229 of 10 235; `REG2_3D_TOPDOWNBAKE=1` A/B).
+- 613: the taxis' roof signs — `spritescan.SpriteParts.roof_sign()` measures the dark sign box inside the roof band
+  (row share along the roof, length, half width); spec field `roof_sign` (taxi style only, all 83 specs regenerated),
+  `add_roof_extras` builds the lit sign as a crown-following `add_deck_plate` at that box (`roof_at(z, x)` = the
+  cabin's own wall from `build_threebox`). Taxi 56: share 0.336, len 0.1875, half 0.456 → 4 670 → 4 730 triangles;
+  Taxi Xpress 51: share 0.362, len 0.1875, half 0.431 → 4 696 → 4 772; fleet 367 221, carcheck 83/0, 0 overhangs,
+  0 crossings, 0 doubles, slivers unchanged, `test_build_car.py` passes, both shot in game.

@@ -296,6 +296,7 @@
   "share": 0.416,
   "area": 20
  },
+ "roof_sign": null,
  "doors": 0,
  "seats": 1,
  "door_px": [],

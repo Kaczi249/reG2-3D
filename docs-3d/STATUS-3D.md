@@ -21220,3 +21220,32 @@ view only — the top-down view never had them and does not need them; no coordi
   point 5 describes a `DedupeCapturedFrom` separation that already pairs only same-texture faces on purpose (the two
   sides of a flat wall carry their own words); no hard-coded tables exist anywhere — all of this is derived from
   the block data during the bake, so no coordinate file is needed.
+
+## Turn 613 — the taxis' roof signs stand where the sprite paints them (and at the sign's own size)
+
+Continuing the per-car sprite pass (open item 6): the two taxis' roof signs. The Taxi (56) and the Taxi Xpress (51)
+each had a small lit box (width×0.20 by length×0.05) at the middle of the roof, while the sprite paints its dark
+sign box in the front third of the roof and much bigger — the box was a different thing from the one the plan paint
+showed on the roof.
+
+- **`tools/cars/spritescan.py`, new `SpriteParts.roof_sign()`.** Inside the roof band, the centre-thirteen luminance
+  (middle 30 % of the body width) finds the dark run of the sign (below 0.62 × the roof's own 90th percentile), grown
+  over the adjoining rows darker than 0.78 × the percentile (the sign's lit face rows sit inside its dark frame);
+  the run's middle row gives the share along the roof from its front, its row count the length, and the dark columns
+  around the centre at those rows its half width as a fraction of the body's half width.
+  - Taxi (56): row 58.5, **share 0.336**, 24 rows, **half 0.456** (roof band 36..103).
+  - Taxi Xpress (51): row 70.5, **share 0.362**, 24 rows, **half 0.431** (roof band 47..112).
+- **`tools/cars/cars.py`.** The spec carries `"roof_sign": parts.roof_sign()` for the taxi style (null on every
+  other car — the `beacon` field's pattern). All 83 specs regenerated: the only value change is the two taxis'.
+- **`build_car.py`, `add_roof_extras`.** The taxi branch now builds the lit sign as a crown-following plate
+  (`add_deck_plate`, raise 20 mm over a 2 mm lift, 6 columns) over the measured box: centre `roof_z0 → roof_z1` at
+  the share, half width `half · width/2` capped at 0.70 of the cabin's half, length `len · length`. `add_roof_extras`
+  gained `roof_at(z, x)`; `build_threebox` passes its own `cabin_wall_y`, so the wide plate follows the roof's crown
+  instead of a flat box hovering over the crown's edges (the old narrow box already stood a few millimetres off the
+  roof at its outer edges). The other builders (one-box, cab, tractor) keep the plain box fallback.
+- **Models.** 51: 4 696 → **4 772** triangles (sign rows 59.8..83, half width 0.121 m, top 22 mm over the roof);
+  56: 4 670 → **4 730** (rows 48.3..71, same width/height); fleet 367 085 → **367 221**.
+- **Checked.** `carcheck.py --all` 83 cars 0 flagged (56 plan 0.946); `audit_car_models.py` on both: 0 overhangs,
+  0 crossing pairs, 0 duplicate triangle sets, slivers unchanged (201 / 197); `test_build_car.py` passes; both
+  taxis shot in a hidden game run on the model test stand (`REG2_3D_TESTCAR` 56/51 with their own sprites, four yaw
+  angles): the lit sign sits over the sprite's painted sign box at the roof's front third.
