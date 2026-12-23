@@ -89,7 +89,7 @@ SDL's relative mouse mode, so the window's cursor shows and moves over the menu 
 takes the window back on RESUME, with the switch's own warp discarded). After quitting, `port_MouseEndFrame`
 (`port/compat/src/mouse.cpp`) leaves relative mode whenever a menu owns the mouse or the game is not running, so the
 results screen and the main menu keep a working cursor even though the 3D frame hook (`PresentTpp`/`PollMouse`) no
-longer runs there (turn 420). The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
+longer runs there (turn 420); so does `V` back to the top-down view. The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
 pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
 games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
 
