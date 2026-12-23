@@ -2870,7 +2870,7 @@ and the slanted quad).
 | `REG2_3D_NEARSHADOWSHOT=<file.pgm>` | screenshot of the sun's near-cascade depth map (desktop GL only — depth readback does not work on OpenGL ES) |
 | `REG2_3D_VKSHADOWDUMP=<dir>` | the Vulkan backend's own shadow maps read back to the CPU once per run — `vkfar.pgm`, `vknear.pgm`, `vklamp.pgm` (depth × 255, Vulkan image row order; `1 - x` matches the GL dumps above) |
 | `REG2_3D_HOUR`, `REG2_3D_YAW`, `REG2_3D_PITCH`, `REG2_3D_CAMDIST` | time of day and camera, for tests without a mouse |
-| `REG2_3D_CAMDBG=1` | `[camdbg] distance/wanted/eye/focus` log every 15 TPP frames — camera collision with walls, boom offset and distance (never below 0.55 when there is space) |
+| `REG2_3D_CAMDBG=1` | `[camdbg] distance/wanted/eye/focus` log every 15 TPP frames — camera collision with walls, boom offset and distance (never below 0.55 when there is space); since turn 625 also `bonnet` (0 chase .. 1 bonnet view) and `headroom` (free height under the lowest lid over the road) |
 | `REG2_3D_WEATHER=clear|overcast|fog|rain|storm|auto` | fixed preset overriding the simulated weather: sun, fog, sky, clouds, rain and lightning (auto switches every 3 min through all five) |
 | `REG2_3D_FOG=0..3` | test: fixes the weather's 2D fog density (0 off .. 3 THICK), as `GTA2_FOG` in the rat port (the rest of the weather vector follows it) |
 | `REG2_3D_WET=<0..1>|drizzle|light|rain|storm` | test: fixes the simulated weather at a rain stage (as `REG2_3D_FOG` does the fog; `drizzle`, `light` = light rain, `rain`, `storm` or a 0..1 amount) — sun, clouds, rain, storm, streaks and sounds then follow it; unset returns the simulation |
@@ -2889,6 +2889,7 @@ and the slanted quad).
 | `REG2_3D_PADLAYOUTDBG=1` | the GAMEPAD LAYOUT page, every frame it is drawn: the pad picture's size and place and the two label columns' widths |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
+| `REG2_3D_NOBONNET=1`, `REG2_3D_BONNET=1` | turn 625: the vehicle's bonnet view under a low deck / a squeezed boom — off for an A/B / forced on (also through the test API `env`) |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
 | `REG2_3D_NOYAWFIT=1`, `REG2_3D_FITYAW=1` | turns the boom's wall slide off everywhere / lets the script camera (`yaw`/`pitch`/`dist`) use it — A/B of the camera |
 | `REG2_3D_SPRITEUPSCALE=<1..4>` | fixed sprite upscale factor (Lanczos-3 + light unsharp) — disables on-the-fly selection for cars; default 4, `1` = native upload with `GL_NEAREST` (A/B) |
@@ -4473,6 +4474,30 @@ with the `block_face::wall` bit **without** `flat` — exactly the same conditio
 surfaces in this renderer and cannot block the camera (the `word != 0` test moved the camera into empty cells).
 The lower eye limit is `feet + 0,06`. `REG2_3D_CAMDBG=1` logs `[camdbg] distance/wanted/eye/focus` every 15 frames
 (`=2`: every frame, with the fitted yaw offset `yawfit`).
+
+**Turn 625 — the camera under a bridge deck, and the bonnet view in a vehicle.**
+- **The deck is a slab, not a box.** `CameraBlocked` treated every block with a lid as a solid cube from the cell's
+  base to its top, so a bridge deck / elevated road plane (a lid with no wall on any side) filled the whole cell: a
+  car on the street below (ground z 2,0, the deck at level 2 = cells z 2..3) had its chase eye at z 2,58 inside the
+  deck, `Clearance` came back 0,02 cells and the eye sat on the car's centre (the car vanished from the picture). Now
+  a flat lid with no wall on any side (and not a partial/diagonal block) blocks only its slab
+  `[z + 1 − kLidSlabThickness, z + 1]` (0,10 cells, the bake's `kSlabThickness`); the space under it is open. A
+  block with any wall word stays a cube. `CeilingHeadroom(focus)` reads the same underside: the free height above the
+  road to the lowest lid over the car's cell (0,90 under bil's bridge and ste's viaduct, 1,90 under a high deck, 100
+  in the open).
+- **The bonnet view.** In a vehicle (`sChasing`, not `sApiCamera` / `sInTank` / `REG2_3D_NOCAMCOLLIDE`)
+  `BuildCamera` turns `onBonnet` on when `CeilingHeadroom < kBonnetHeadroom` (1,25 cells: a low deck over the road)
+  or the boom behind is squeezed to `clearBoom < kCarChaseMinBoom` (0,90 cells: the eye would be in the car), and the
+  bonnet eye fits under the ceiling (`rise + kCameraVerticalRadius + 0,02 ≤ headroom`; a van too tall for that keeps
+  the chase view). `sBonnet` eases the eye (0,08 s in, 0,18 s out) from the chase position to
+  `focus + heading · kBonnetForward` (0,28 cells ahead of the car's centre) at
+  `ground + max(kBonnetMinRise 0,24, BonnetTopHeight(model) + kBonnetLift 0,06)`: `BonnetTopHeight` (cached per
+  model) measures the car's own body on the centre line at the bonnet point from the model's triangles (the model's
+  front is −z), so the eye sits just over the bonnet (Wellard 0,22 → eye 0,28 above the road, a van's front 0,63 →
+  0,69). Mid-slide the eye stays above the car's roof (`sChaseTop`, `ModelTopHeight`), so it passes over a tall cab
+  instead of through it. The view keeps the player's own pitch (the boom's lift/duck fit is dropped in bonnet mode)
+  and the look-ahead aims a fixed −0,07 rad down over the road from ahead of the bonnet. `REG2_3D_NOBONNET=1` turns
+  it off, `REG2_3D_BONNET=1` forces it (`env` also works through the test API).
 
 **Turn 262** — the boom no longer snaps in tight geometry:
 - `BestBoomPitch` solves both ways out of an obstruction (lift over the character, duck under a ceiling) and takes the

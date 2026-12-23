@@ -210,6 +210,21 @@ const float kCameraLiftIn = 0.06f;  // seconds, the pitch offset growing (someth
 const float kCameraLiftOut = 0.24f; // seconds, easing back to the player's own pitch
 const float kCameraBoomIn = 0.05f;  // seconds, the boom shortening
 const float kCameraBoomOut = 0.30f; // seconds, the boom growing back
+// Turn 625: the bonnet view in a vehicle. Under a bridge deck (a low ceiling over the road) the chase boom behind the
+// car has no room, and the spring arm's shortening left the eye inside the car — the car vanished and only the road
+// ahead showed. When the free height above the road is under kBonnetHeadroom, or the boom behind is squeezed closer
+// than kCarChaseMinBoom, the eye slides forward over the car to a point over the bonnet, just above the car's body there,
+// and looks ahead like a hood camera; it slides back behind the car once the way is clear.
+const float kBonnetHeadroom = 1.25f;  // cells of free height under a ceiling that put the camera on the bonnet
+const float kBonnetForward = 0.28f;   // the eye ahead of the car's centre: over the bonnet, behind its front
+const float kBonnetLift = 0.06f;      // clearance over the car's body at that point (the bonnet)
+const float kBonnetMinRise = 0.24f;   // the eye at least this far above the road
+const float kBonnetTauIn = 0.08f;     // seconds, the eye sliding to the bonnet
+const float kBonnetTauOut = 0.18f;    // seconds, sliding back to the chase view
+const float kCarChaseMinBoom = 0.90f; // a vehicle boom shorter than this sits in the car: the bonnet view instead
+// The underside of a flat lid with no wall on any side (a bridge deck, an elevated road plane) is its slab, the same
+// thickness the bake gives a road plane (world3d_bake.cpp, kSlabThickness); the space under it is open.
+const float kLidSlabThickness = 0.10f;
 // The camera's pitch follows the ground the boom stands over (see BoomGroundRise): sampled along the whole boom and
 // eased time-based, so a ramp or stair edge eases the pitch in and out instead of snapping it at a cell boundary.
 // The follow is capped below the steepest 45-degree stair; a ramp or stair landing behind that still needs more tilt
@@ -237,6 +252,9 @@ float sApiYaw, sApiPitch, sApiDistance;
 // own heading, and it drifts back to zero while driving (the camera settles behind the car as in San Andreas).
 float sOrbit;
 bool sChasing;
+float sChaseTop = 0.50f; // the player's car roof above the road, for the bonnet view (turn 625)
+float sBonnetTop = 0.24f; // the car's own body at the bonnet point, the bonnet eye sits just above it (turn 625)
+float sBonnet;            // 0 the chase boom .. 1 the bonnet view (turn 625)
 float sPitch = kDefaultPitch;
 // The texture audit's top-down camera: straight above, and not pulled in by the walls around the character — it has
 // to see the same roofs the game's own top-down frame shows, even when the character stands indoors.
@@ -1700,10 +1718,24 @@ bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
                     // Its walls (a ramp or a flight of steps between two of them) are still walls: the height field
                     // alone let the eye slip past the wall tile into the inside of the stairs.
                 }
-                else if (IsSolidBlock(pBlock) &&
-                         SphereTouchesBox(p, fx, fy, fz, fx + 1.0f, fy + 1.0f, fz + 1.0f, rh, rv))
+                else if (IsSolidBlock(pBlock))
                 {
-                    return true;
+                    // Turn 625: a lid with no wall on any side is a plane, not a box — a street's ground, a bridge
+                    // deck, an elevated road plane. Only its slab (the top of the cell, kLidSlabThickness, as the
+                    // bake's road slab) is solid; the space under it is open, and a car drives there. Testing the
+                    // whole cell as a cube had the eye under a bridge sit inside the deck, and the spring arm
+                    // collapsed the camera into the car.
+                    const bool partial = IS_PARTIAL_BLOCK(slope);
+                    const bool diagonal =
+                        slope >= DIAGONAL_WALL_UP_LEFT && slope <= TRIANGULAR_SIDES_DIAGONAL_DOWN_RIGHT;
+                    const bool plane = !partial && !diagonal && !HasWallTile(pBlock->mLeft) &&
+                                       !HasWallTile(pBlock->mRight) && !HasWallTile(pBlock->mTop) &&
+                                       !HasWallTile(pBlock->mBottom);
+                    const float bottom = plane ? fz + 1.0f - kLidSlabThickness : fz;
+                    if (SphereTouchesBox(p, fx, fy, bottom, fx + 1.0f, fy + 1.0f, fz + 1.0f, rh, rv))
+                    {
+                        return true;
+                    }
                 }
                 if (IS_PARTIAL_BLOCK(slope))
                 {
@@ -1984,6 +2016,37 @@ float Clearance(const PortPass3D::Vec3& focus, const PortPass3D::Vec3& fwd, floa
         allowed = t;
     }
     return allowed < wanted ? allowed : wanted;
+}
+
+// Turn 625: the free height above the road the car stands on, up to the underside of the lowest lid over its cell:
+// a bridge deck or elevated road plane (its slab, kLidSlabThickness below the lid), a solid block (its own bottom).
+// Open sky gives a large number. The bonnet view (BuildCamera) reads it: a low deck sends the camera over the car.
+float CeilingHeadroom(const PortPass3D::Vec3& focus)
+{
+    if (!gMap_0x370)
+    {
+        return 100.0f;
+    }
+    const float ground = focus.mZ - kFocusHeight;
+    const int x = static_cast<int>(floorf(focus.mX));
+    const int y = static_cast<int>(floorf(focus.mY));
+    // The road is the top of the block below the surface, so the blocks over the car start at the surface's level.
+    const int from = static_cast<int>(floorf(ground - 0.001f)) + 1;
+    for (int z = from; z <= 7; z++)
+    {
+        const gmp_block_info* pBlock = BlockOrNull(x, y, z);
+        if (!pBlock || !HasLidTile(pBlock))
+        {
+            continue;
+        }
+        const u8 slope = GET_SLOPE_BITS(pBlock->mSlopeType);
+        const bool plane = (slope == 0 || slope == 0xFC) && !HasWallTile(pBlock->mLeft) &&
+                           !HasWallTile(pBlock->mRight) && !HasWallTile(pBlock->mTop) &&
+                           !HasWallTile(pBlock->mBottom);
+        const float under = static_cast<float>(z) + 1.0f - (plane ? kLidSlabThickness : 1.0f);
+        return under - ground;
+    }
+    return 100.0f;
 }
 
 // The pitch the boom is drawn at: the player's own when the level lets a readable boom stand at it, else the
@@ -2399,6 +2462,7 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
         sViewReady = true;
         sFitOffsetReady = false;
         sYawFit = 0.0f;
+        sBonnet = 0.0f;
     }
     else
     {
@@ -2506,6 +2570,8 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
         sYawFit = 0.0f;
     }
     BuildCameraBasis(yawUsed, pitch, pCamera);
+    // The clearance the boom really has, before the spring arm's easing below: the bonnet view's second trigger.
+    const float clearBoom = distance;
     // The spring arm already shortened `distance` to the first obstacle (or kept the requested one when clear).
     // Coming back out is eased so a ramp or a kerb the boom grazed does not snap the camera away; the shortening is
     // eased too (fast), and clamped to what is clear plus the eye's own radius, so the boom cannot lag into a wall
@@ -2566,6 +2632,72 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     {
         eyeZ = floorZ;
     }
+    // Turn 625: the bonnet view in a vehicle. Under a low deck over the road (a bridge, an elevated road) the chase
+    // boom behind the car has no room, and a wall behind squeezes it into the car; instead of the eye sinking into
+    // the car the camera slides forward over it to just behind the bonnet, just above the car's body there, looking ahead.
+    // The blend eases in fast and back out slowly, so passing under a bridge reads as the camera moving over the car
+    // and returning behind it once the deck is behind. It only engages when the bonnet eye fits under the ceiling —
+    // a tall vehicle that leaves no room over its own roof keeps the chase view.
+    if (sChasing && !sApiCamera && !sTopDownAudit && !sInTank && !getenv("REG2_3D_NOCAMCOLLIDE"))
+    {
+        const float ground = focus.mZ - kFocusHeight;
+        float rise = sBonnetTop + kBonnetLift;
+        if (rise < kBonnetMinRise)
+        {
+            rise = kBonnetMinRise;
+        }
+        const float headroom = CeilingHeadroom(focus);
+        const bool fits = rise + kCameraVerticalRadius + 0.02f <= headroom;
+        bool onBonnet = false;
+        if (getenv("REG2_3D_BONNET"))
+        {
+            onBonnet = true;
+        }
+        else if (!getenv("REG2_3D_NOBONNET"))
+        {
+            onBonnet = fits && (headroom < kBonnetHeadroom || clearBoom < kCarChaseMinBoom);
+        }
+        const float target = onBonnet ? 1.0f : 0.0f;
+        const float tau = target > sBonnet ? kBonnetTauIn : kBonnetTauOut;
+        const float kB = 1.0f - expf(-sWalkDt / tau);
+        sBonnet += (target - sBonnet) * kB;
+        if (fabsf(target - sBonnet) < 0.002f)
+        {
+            sBonnet = target;
+        }
+        if (sBonnet > 0.0f)
+        {
+            const float bonnetX = focus.mX + sinf(yawUsed) * kBonnetForward;
+            const float bonnetY = focus.mY + cosf(yawUsed) * kBonnetForward;
+            const float bonnetZ = ground + rise;
+            eyeX += (bonnetX - eyeX) * sBonnet;
+            eyeY += (bonnetY - eyeY) * sBonnet;
+            eyeZ += (bonnetZ - eyeZ) * sBonnet;
+            // Mid-slide the eye is over the car: keep it above the car's own roof, so it passes over a tall cab
+            // instead of through it (at the bonnet itself the eye is where the bonnet puts it).
+            const float along = (eyeX - focus.mX) * sinf(yawUsed) + (eyeY - focus.mY) * cosf(yawUsed);
+            if (along > -0.60f && along < kBonnetForward - 0.02f)
+            {
+                const float roofClear = ground + sChaseTop + 0.05f;
+                const float bonnetZ = ground + rise;
+                const float keep = roofClear < bonnetZ ? roofClear : bonnetZ;
+                if (eyeZ < keep)
+                {
+                    eyeZ = keep;
+                }
+            }
+        }
+    }
+    else
+    {
+        sBonnet = 0.0f;
+    }
+    if (sBonnet > 0.0f)
+    {
+        // The boom's pitch fit (lift / duck) is measured for the chase boom; in the bonnet view the player's own
+        // pitch holds (turn 625).
+        BuildCameraBasis(yawUsed, pitch + (sViewPitch - pitch) * sBonnet, pCamera);
+    }
     pCamera->mEye = {eyeX, eyeY, eyeZ};
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): in a car LOOK AHEAD tilts the view ahead along the view direction
     // with speed. The eye and the boom stay on the car's own centre (where the orbit, the wall clearance and the
@@ -2577,9 +2709,15 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
         const float lead = PortCameraExtras::LookAheadLead(sChaseSpeed);
         if (lead > 0.0f)
         {
-            const float aimX = focus.mX + sinf(yawUsed) * lead - pCamera->mEye.mX;
-            const float aimY = focus.mY + cosf(yawUsed) * lead - pCamera->mEye.mY;
-            const float aimZ = focus.mZ - pCamera->mEye.mZ;
+            // In the bonnet view the eye is already ahead of (and lower than) the focus, so the aim point moves
+            // forward with it and looks down a fixed gentle angle over the road instead of up at the focus's
+            // height (turn 625): the view keeps looking down the road the way the chase look-ahead does.
+            const float ahead = lead + kBonnetForward * sBonnet;
+            const float aimX = focus.mX + sinf(yawUsed) * ahead - pCamera->mEye.mX;
+            const float aimY = focus.mY + cosf(yawUsed) * ahead - pCamera->mEye.mY;
+            const float chaseAimZ = focus.mZ - pCamera->mEye.mZ;
+            const float bonnetAimZ = -0.07f * (lead + ahead);
+            const float aimZ = chaseAimZ + (bonnetAimZ - chaseAimZ) * sBonnet;
             const float aimLen = sqrtf(aimX * aimX + aimY * aimY + aimZ * aimZ);
             if (aimLen > 1e-4f)
             {
@@ -5590,6 +5728,78 @@ float ModelTopHeight(int model, float scale, float fallback)
     return top * scale;
 }
 
+// Turn 625: the top of the player's car at the bonnet point — the model's centre line at kBonnetForward cells ahead
+// of the middle (the model's front is -z, y is up). The bonnet view sits this high plus kBonnetLift, so its eye is
+// just over the bonnet (or, on a cab-over van or truck, the front of its body). Measured once per model from the
+// model's triangles: the highest triangle covering the centre line at that point, taking the top over a short stretch
+// of the bonnet around it.
+float BonnetTopHeight(int model)
+{
+    static std::map<int, float> sCache;
+    std::map<int, float>::const_iterator it = sCache.find(model);
+    if (it != sCache.end())
+    {
+        return it->second;
+    }
+    float top = 0.0f;
+    if (const PortModels3D::Model* pModel = PortModels3D::Get(model))
+    {
+        for (size_t m = 0; m < pModel->mMeshes.size(); m++)
+        {
+            const PortModels3D::Mesh& mesh = pModel->mMeshes[m];
+            const size_t count = mesh.mPos.size() / 3;
+            for (size_t i = 0; i + 2 < mesh.mIdx.size(); i += 3)
+            {
+                const size_t ia = mesh.mIdx[i], ib = mesh.mIdx[i + 1], ic = mesh.mIdx[i + 2];
+                if (ia >= count || ib >= count || ic >= count)
+                {
+                    continue;
+                }
+                const float x0 = mesh.mPos[ia * 3], y0 = mesh.mPos[ia * 3 + 1], z0 = mesh.mPos[ia * 3 + 2];
+                const float x1 = mesh.mPos[ib * 3], y1 = mesh.mPos[ib * 3 + 1], z1 = mesh.mPos[ib * 3 + 2];
+                const float x2 = mesh.mPos[ic * 3], y2 = mesh.mPos[ic * 3 + 1], z2 = mesh.mPos[ic * 3 + 2];
+                if ((x0 > 0.0f && x1 > 0.0f && x2 > 0.0f) || (x0 < 0.0f && x1 < 0.0f && x2 < 0.0f))
+                {
+                    continue;
+                }
+                // The triangle's z span must cover the stretch of the centre line looked at.
+                if (z0 < -(kBonnetForward + 0.04f) && z1 < -(kBonnetForward + 0.04f) &&
+                    z2 < -(kBonnetForward + 0.04f))
+                {
+                    continue;
+                }
+                if (z0 > -(kBonnetForward - 0.04f) && z1 > -(kBonnetForward - 0.04f) &&
+                    z2 > -(kBonnetForward - 0.04f))
+                {
+                    continue;
+                }
+                const float det = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2);
+                if (fabsf(det) < 1e-9f)
+                {
+                    continue;
+                }
+                for (float f = kBonnetForward - 0.04f; f <= kBonnetForward + 0.04f; f += 0.02f)
+                {
+                    const float px = 0.0f, pz = -f;
+                    const float l0 = ((z1 - z2) * (px - x2) + (x2 - x1) * (pz - z2)) / det;
+                    const float l1 = ((z2 - z0) * (px - x2) + (x0 - x2) * (pz - z2)) / det;
+                    const float l2 = 1.0f - l0 - l1;
+                    if (l0 >= -0.001f && l1 >= -0.001f && l2 >= -0.001f)
+                    {
+                        const float y = l0 * y0 + l1 * y1 + l2 * y2;
+                        if (y > top)
+                        {
+                            top = y;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    sCache[model] = top;
+    return top;
+}
+
 // REG2_3D_DUPDBG=1: one line the first time a sprite is reported as a duplicate — HideSprite called twice for the
 // same sprite in one frame, a car sprite drawn as an object-pool billboard — plus the model-fade lines in
 // models3d_draw.cpp (UpdateModelFades: a model the game stopped handing in, one that came back after a gap).
@@ -8418,6 +8628,10 @@ void PresentTpp()
         if (!topDown3D && pCarChase->mCarSprite)
         {
             sChasing = true;
+            // Turn 625: the car's own roof above the road and its body at the bonnet point, for the bonnet view.
+            const int carModel = PortModels3D::FindCar(pCarChase->mCarInfoIdx);
+            sChaseTop = ModelTopHeight(carModel, kCarScale, 0.50f);
+            sBonnetTop = BonnetTopHeight(carModel);
             const float heading = ToF(pCarChase->mCarSprite->mRotation.rValue) * kAng16ToRadians;
             // How fast the car is going: the game's own velocity against the car's top speed. Measuring the sprite's
             // frame to frame move instead made the camera extras follow the frame time rather than the car: the
@@ -8749,10 +8963,10 @@ void PresentTpp()
             {
                 const float fz = camera.mFwd.mZ > 1.0f ? 1.0f : (camera.mFwd.mZ < -1.0f ? -1.0f : camera.mFwd.mZ);
                 LogLine("[camdbg] f %d yaw %.4f pitch %.4f view %.4f yawfit %.4f distance %.3f wanted %.2f eye "
-                        "%.3f %.3f %.3f focus %.3f %.3f %.3f\n",
+                        "%.3f %.3f %.3f focus %.3f %.3f %.3f bonnet %.2f headroom %.2f\n",
                         sFrameCounter, sViewYaw, asinf(fz), sViewPitch, sYawFit, sCameraDistanceNow,
                         sDistance * sDistanceScale, camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ, focus.mX,
-                        focus.mY, focus.mZ);
+                        focus.mY, focus.mZ, sBonnet, CeilingHeadroom(focus));
             }
         }
     }

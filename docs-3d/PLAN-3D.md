@@ -1523,3 +1523,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   restores it; bil 69 road tiles flat / 623 -> 554 relief tiles, 890 padded albedos; hidden GL + Vulkan clear-noon
   before/after at a fixed `cam` view: zebra crossing / lane lines / STOP flat, pavement relief and kerb unchanged;
   sheets regenerated in `assets/relief/bil` (554 tiles).
+- 625: the camera under a bridge deck — `CameraBlocked` gave any lid block the whole cell as a solid cube, so a
+  bridge deck (a lid with no wall on any side) swallowed the chase eye (distance 2,14 -> 0,020, the car gone); now
+  such a plane blocks only its 0,10-cell slab (`kLidSlabThickness`). `CeilingHeadroom` (free height over the road to
+  the lowest lid) and the vehicle bonnet view: under a low deck (headroom < 1,25) or a boom squeezed below 0,90 in
+  a vehicle the eye slides forward over the car (0,08 s / 0,18 s) to 0,28 ahead of its centre, just above
+  `BonnetTopHeight(model)` (measured from the model's triangles), and looks ahead with the player's pitch
+  (`REG2_3D_NOBONNET`/`REG2_3D_BONNET`, `[camdbg] bonnet/headroom`); bil bridge measured: distance 2,17-2,22 all the
+  way under, bonnet 0 -> 0,96 -> 0; on foot under the bridge 0,78 (was 0,02).

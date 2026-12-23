@@ -21635,6 +21635,7 @@ fleet mean 0.9575 → 0.9596); triangles unchanged (5 281 / 5 013, fleet 369 601
 0 duplicate triangle sets, `test_build_car.py` passes; the plan overlay is all green but a hairline at the deck's
 edge, the textured sheet and a hidden game run on the model test stand (Truck Cab, skin 57) show the fender running
 to the nose and the deck behind the cab.
+
 ## Turn 624 — no relief on the carriageway: painted lane lines, arrows and zebra crossings stay flat paint
 
 The user: "może by wyłączyć bump mapping z jezdni? ponieważ namalowane pasy rzucają niepotrzebnie cienie". The relief
@@ -21670,3 +21671,44 @@ the flat normal.
 - **Assets.** `assets/relief/bil/{normal_sheet.png,height_sheet.png,index.csv}` regenerated from the default bake
   (554 tiles — the road tiles are no longer in the dumps).
 - Docs: `README-3D.md` (the lighting note and the `BUMPROAD` switch row, `DUMPBUMP` note); `PLAN-3D.md` 624.
+
+## Turn 625 — the camera under a bridge deck: the deck is a slab, and a vehicle slides to a bonnet view
+
+The user: "popraw mi kamerę 3D w pojazdach podczas przejeżdżania pod mostami, obecnie kamera wpada w pojazd i nic nie
+widać, chcę żeby przesuwała się za maskę."
+
+- **What was wrong.** `CameraBlocked` (`Source/3D/frame3d.cpp`) treated every block with a lid (`IsSolidBlock`) as a
+  solid cube from the cell's base to its top, so a bridge deck — an elevated road plane, a lid with no wall on any
+  side — filled its whole cell. A car on the street below (bil: ground z 2,0, the deck at level 2 = cells z 2..3) has
+  the chase eye at z 2,58, inside the deck's cube: `Clearance` came back 0,02 cells the moment the car went under
+  the bridge and the eye sat on the car's centre. Measured on bil's bridge (`REG2_3D_TESTNEWCAR=22.5,87.5,0,1`,
+  driving south under it): `distance 2,139 → 0,035 → 0,020 → 0,020` for the whole passage (focus y 94,49..98,14),
+  the car gone from the picture; on foot under the same bridge `0,78 → 0,02`.
+- **Fix 1 — the deck is a slab, not a box** (`CameraBlocked`): a flat lid with no wall on any side and not a
+  partial/diagonal block (a street's ground, a bridge deck, an elevated road plane) blocks only its slab
+  `[z + 1 − kLidSlabThickness, z + 1]` (0,10 cells — the bake's `kSlabThickness`, `world3d_bake.cpp`); the space
+  under it is open. A block with any wall word stays a cube. `CeilingHeadroom(focus)` returns the free height above
+  the road to the underside of the lowest lid over the car's cell (0,90 under bil's bridge and ste's viaduct,
+  1,90 under a higher deck, 100 in the open).
+- **Fix 2 — the bonnet view** (`BuildCamera`): in a vehicle (`sChasing`, not the script camera / tank /
+  `REG2_3D_NOCAMCOLLIDE`) `onBonnet` is on when `CeilingHeadroom < kBonnetHeadroom` (1,25 cells) or the boom
+  behind is squeezed to `clearBoom < kCarChaseMinBoom` (0,90), and the bonnet eye fits under the ceiling
+  (`rise + kCameraVerticalRadius + 0,02 ≤ headroom` — a vehicle too tall for that keeps the chase view). `sBonnet`
+  eases the eye (0,08 s in, 0,18 s out) from the chase position to `focus + heading · kBonnetForward` (0,28 cells
+  ahead of the car's centre) at `ground + max(kBonnetMinRise 0,24, BonnetTopHeight(model) + kBonnetLift 0,06)`:
+  `BonnetTopHeight` (cached per model) measures the car's own body on the centre line at the bonnet point from the
+  model's triangles (the model's front is −z), so the eye sits just over the bonnet (Wellard 0,22 → 0,28 above the
+  road; a van 0,63 → 0,69). Mid-slide the eye is kept above the car's roof (`sChaseTop` = `ModelTopHeight`) so it
+  passes over a tall cab instead of through it. The view keeps the player's own pitch (the boom's lift/duck fit is
+  dropped in bonnet mode) and the look-ahead aims a fixed −0,07 rad down over the road from ahead of the bonnet.
+  `REG2_3D_NOBONNET=1` turns it off, `REG2_3D_BONNET=1` forces it; `REG2_3D_CAMDBG` now appends `bonnet NN headroom NN`.
+- **Measured** (hidden GL, bil): after the fix `distance 2,166 → 2,218` through the whole passage (the boom never
+  collapses), `headroom 0,90` under the deck, `bonnet 0 → 0,19 → 0,87 → 0,96 → 0,69 → 0,28 → 0,13 → 0,05` from the
+  bridge entry to the return behind the car; the forced still (`REG2_3D_BONNET=1`, parked) puts the eye at
+  `22,5 87,78 2,278` (0,28 above the road) with the bonnet and its hood ornament across the lower third of the
+  frame, the road ahead and the deck above in shot; the bridge-crossing shots show the bonnet view with the ceiling
+  overhead (no more car-less frame). On foot under the same bridge `distance 0,780` (was 0,02); ste's viaduct
+  `(210,80)` on foot `distance 0,780`, `headroom 0,90`; in the open `headroom 100`, `bonnet 0,00` (no spurious
+  bonnet in a normal drive).
+- Docs: `README-3D.md` (the turn 625 camera paragraph, the `REG2_3D_BONNET`/`REG2_3D_NOBONNET` rows, the CAMDBG
+  row), `PLAN-3D.md` 625.
