@@ -2748,7 +2748,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 238,11,4,lid,121,2,0,flat,bridge:road,rule
 239,11,4,lid,121,2,0,flat,bridge:road,rule
 236,12,4,right,127,0,0,flat,bridge:wall,rule
-236,12,4,lid,1023,0,0,flat,bridge:road,rule
+236,12,4,lid,608,0,0,flat,bridge:road,rule
 239,12,4,lid,502,1,0,flat,bridge:road,rule
 255,12,4,left,99,0,0,flat,beam:wall,rule
 255,12,4,right,99,0,0,flat,beam:wall,rule

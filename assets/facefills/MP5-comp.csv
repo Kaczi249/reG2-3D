@@ -1293,7 +1293,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 63,198,3,lid,65,0,0,flat,bridge:road,rule
 90,198,3,lid,835,0,0,flat,bridge:road,rule
 91,198,3,lid,835,0,0,flat,bridge:road,rule
-32,199,3,lid,1023,0,0,flat,bridge:road,rule
+32,199,3,lid,608,0,0,flat,bridge:road,rule
 36,199,3,lid,447,0,0,flat,bridge:road,rule
 54,199,3,lid,46,0,0,flat,bridge:road,rule
 63,199,3,lid,65,0,0,flat,bridge:road,rule
@@ -1353,7 +1353,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 117,206,3,right,710,0,0,flat,bridge:wall,rule
 0,207,3,lid,65,0,0,flat,bridge:road,rule
 28,207,3,lid,65,0,0,flat,bridge:road,rule
-31,207,3,lid,1023,0,0,flat,bridge:road,rule
+31,207,3,lid,608,0,0,flat,bridge:road,rule
 58,207,3,lid,65,0,0,flat,bridge:road,rule
 61,207,3,lid,65,0,0,flat,bridge:road,rule
 71,207,3,underside,62,0,0,flat,gap:lid,rule

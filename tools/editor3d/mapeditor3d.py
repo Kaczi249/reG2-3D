@@ -1006,11 +1006,21 @@ def fill_record(m, hit, kind, src="rule"):
     x, y, level, side = hit
     i = m.block_at(x, y, level)
     tile, mode, _ = suggestion_smart(m, hit)
+    tile = _real_tile(tile, m.common_lid_tile() if side in (SIDE_LID, SIDE_UNDER) else m.common_wall_tile())
+    if (tile & TILE_MASK) != (suggestion_smart(m, hit)[0] & TILE_MASK):
+        mode = 0
     word = (tile & TILE_MASK) | ((mode & 7) << 13)
     return {"x": x, "y": y, "level": level, "side": side, "tile": tile, "word": word, "kind": kind,
             "mapword": face_map_word(m, i, side) if i >= 0 else 0, "mode": mode,
             "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT), "slope": face_slope(m, i, side), "src": src,
             "stamp": ""}
+
+
+def _real_tile(tile, fallback):
+    """Sprite-range tiles (>= 992) are object/sprite ids, not surface art: a fill painted with one of those reads as
+    a poster or a sprite lying on the wall, so a fill never takes one — it falls back to the map's common tile."""
+    tile &= TILE_MASK
+    return tile if 0 < tile < 992 else fallback
 
 
 def auto_fill(m):
