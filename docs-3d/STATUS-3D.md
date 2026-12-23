@@ -9095,7 +9095,8 @@ session plan).** Items 31–37 below are older and still open.
     shared effect textures exported to the 2D renderer, the first effect migrated; turn 626: the game's own particle
     sprites — explosion, water cannon, muzzle flash, cigarette smoke — on that layer in both views; turn 631:
     `fire_smoke` — fires' smoke, flame and embers — on it, its 2D atlas gone; turn 632: `gun_fx` — muzzle smoke and
-    spent casings — on it, its casing atlas gone) — complete
+    spent casings — on it, its casing atlas gone; turn 634: `blastextras` — scorch marks, shards, hot debris, embers
+    and the blast cloud — on it, its three atlases gone) — complete
     rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
     3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
     wody, wody ze straży pożarnej, hamowania, krwi, oleju, wybuchów i dymu oraz całej reszty efektów, tak żeby była
@@ -22033,3 +22034,33 @@ worked": the classic 2D renderer's `Sprite::Draw` does all three and the top-dow
   with the depth plane switched off): only the sprite's shadow, the card clipped; with the layer plane 3.02: the ped
   card is drawn, the same spot where the classic 2D frame shows it (`REG2_3D_TD2D=1`); (195, 54.5, 2.0) flat ground
   unchanged. The user confirmed the game looks right after running it. Build clean (`sh tools/build3d.sh --target gta2`).
+
+## Turn 634 — particle rebuild, fifth step: explosion extras (`blastextras`: scorch marks, shards, hot debris, embers, blast cloud) go through the shared particle layer in every view
+
+Open item 38, step 5 (after the layer itself, turn 619; the game's own particle sprites, turn 626; `fire_smoke`,
+turn 631; `gun_fx`, turn 632). `blastextras` still kept three procedural atlases of its own — 64×64 soot marks (two
+variants), a 16-cell strip of eight shard shapes plus an ember dot, and a 64×64 cloud puff — built with
+`MakeTextures`, with a screen-space `Corners`/`GroundQuad`/`MarkLayers` path per layer for the top-down view beside
+the renderer's `AddEffect` quads for the 3D one (`sIn3D = TppActive()`).
+
+- **`port/src/blastextras.cpp`:** `Build()` now only describes the particles, one `PortParticles::Quad` each, and
+  emits them through `PortParticles::Emit` in every view: scorch marks as the shared soot texture 6 laid flat
+  (`mFlat`, soot brown `{0.10, 0.085, 0.07}` × alpha, 2 × radius, quarter turns from the flip), pieces as the shared
+  shard texture 7 in their own colour (billboard in flight, flat once landed; a glowing piece gets an additive orange
+  quad over it), embers as additive spark quads (texture 2, `0.07 + 0.05·(1 − a)` cells, the same cooling colours),
+  the blast cloud as smoke quads (texture 0, the same stem/cap/ring/plume colours and density curves, angle from
+  `mRot + mSpin·age`). `Emit` → `AddEffect` in the 3D views (behind the back **and** the top-down 3D camera, which now
+  shows the same quads) and per-layer projected quads of the same textures in the classic top-down frame. The three
+  atlases, `MakeTextures`/`Noise2`/`Pack`/`Hash01`, `Corners`, `GroundQuad`, `MarkLayers`, `LayerOf`, the per-layer
+  quad arrays and `sIn3D` are gone (−405 / +97 lines); the now single-variant fields `Scorch::mVariant` and
+  `Piece::mShape` went with them. `[blast] quads: scorch … pieces … hot … embers … cloud …` (`REG2_3D_BLASTDBG=1`)
+  still prints the per-frame counts.
+- **Checked** (hidden GL runs, `REG2_3D_BLASTDBG=1`, `REG2_3D_TESTBLAST=<frame>:blast|debris`): classic top-down
+  (`REG2_3D_TD2D=1`) on an open street at 60, 100 — the orange-brown blast cloud and its smoke read where the blast
+  was (`[blast] quads: scorch 6, cloud 150..185`); the top-down 3D camera — the same cloud from the same quads
+  (`[partdbg] 3D quads emitted last frame: 118 → 224`); debris test — `pieces 49, embers 4, hot 3..` (shards with the
+  glowing ones on top); no GL/Vulkan errors, fps unchanged; `upstream_report.py --check` green.
+- **Note:** as with `fire_smoke` and `gun_fx`, the module has no second 2D art path any more: `REG2_3D_PARTICLES=0`
+  draws no shared quads in the classic top-down frame (the extras appear in the 3D views only).
+- **Next on item 38:** `weather` (rain streaks, splash rings, ground wisps), then `heat_haze`, and the 2D-only
+  `blood_effects` / `gore`.

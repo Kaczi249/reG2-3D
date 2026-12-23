@@ -12,17 +12,14 @@
 #include "gtx_0x106C.hpp"
 #include "settings.hpp"
 #include "sprite.hpp"
-#include "view.hpp"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
-#include "../../Source/3D/frame3d.hpp"
-#include "../../Source/3D/models3d_draw.hpp"
-void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners,
-                        const u32* pColours, s32 count, bool additive);
+// reG2-3D (turn 633): the shared effect particle layer (PortParticles) - one quad list for both views.
+#include "particles.hpp"
 #endif
 
 namespace PortBlastExtras
@@ -40,16 +37,6 @@ f32 Rnd()
     sRng ^= sRng >> 17;
     sRng ^= sRng << 5;
     return static_cast<f32>(sRng >> 8) / 16777216.0f;
-}
-
-f32 Hash01(u32 a)
-{
-    a ^= a >> 16;
-    a *= 0x7FEB352Du;
-    a ^= a >> 15;
-    a *= 0x846CA68Bu;
-    a ^= a >> 16;
-    return static_cast<f32>(a >> 8) / 16777216.0f;
 }
 
 f32 Clamp01(f32 v)
@@ -128,7 +115,7 @@ struct Scorch
 {
     f32 mX, mY, mZ, mRadius;
     u32 mBornTick;
-    u8 mVariant, mFlip;
+    u8 mFlip; // reG2-3D (turn 633): the quad's quarter turns; the shared soot texture has one variant
 };
 const s32 kMaxScorch = 24;
 const u32 kScorchFull = 1800, kScorchFade = 600, kScorchIn = 20; // a minute, twenty seconds to fade, over a new one
@@ -139,7 +126,7 @@ struct Piece
 {
     f32 mX, mY, mZ, mVx, mVy, mVz, mRot, mSpin, mSize, mGround, mHot, mEAcc;
     u32 mRgb, mLandedTick; // landed tick 0: still in the air
-    u8 mShape, mBounces;
+    u8 mBounces; // reG2-3D (turn 633): the shared shard texture has one shape
 };
 const s32 kMaxPieces = 192;
 const u32 kPieceLie = 900, kPieceFade = 150; // half a minute on the ground, then five seconds to fade
@@ -157,174 +144,6 @@ Ember sEmbers[kMaxEmbers];
 s32 sNumEmbers;
 
 // -------------------------------------------------------------------------------------------------------------------
-// The pictures: soot marks and shards, made here (never shipped).
-// -------------------------------------------------------------------------------------------------------------------
-const s32 kScorchCell = 64, kScorchW = 128, kScorchH = 64, kScorchVariants = 2;
-u32 sScorchPixels[kScorchW * kScorchH];
-u32 sScorchVersion;
-// Eight 16 x 16 shard shapes and a soft dot (cell 8) for the embers, in a 16-cell strip.
-const s32 kShardCell = 16, kShardW = 256, kShardH = 16, kShardShapes = 8, kDotCell = 8;
-u32 sShardPixels[kShardW * kShardH];
-u32 sShardVersion;
-// The blast cloud's billow: one soft, lumpy round puff (white with alpha), drawn tinted (2D: port_DrawParticles
-// slot 5; 3D: the renderer's smoke texture, slot 0).
-const s32 kPuffTex = 64;
-u32 sPuffPixels[kPuffTex * kPuffTex];
-u32 sPuffVersion;
-bool sTexturesMade;
-
-f32 Noise2(f32 x, f32 y)
-{
-    const s32 ix = static_cast<s32>(floorf(x)), iy = static_cast<s32>(floorf(y));
-    const f32 fx = x - static_cast<f32>(ix), fy = y - static_cast<f32>(iy);
-    const f32 sx = fx * fx * (3.0f - 2.0f * fx), sy = fy * fy * (3.0f - 2.0f * fy);
-    const auto h = [](s32 a, s32 b) {
-        u32 w = static_cast<u32>(a + 64) * 374761393u + static_cast<u32>(b + 64) * 668265263u;
-        w = (w ^ (w >> 13)) * 1274126177u;
-        return static_cast<f32>((w ^ (w >> 16)) & 0xFFFFu) / 65535.0f;
-    };
-    const f32 v0 = h(ix, iy) + (h(ix + 1, iy) - h(ix, iy)) * sx;
-    const f32 v1 = h(ix, iy + 1) + (h(ix + 1, iy + 1) - h(ix, iy + 1)) * sx;
-    return v0 + (v1 - v0) * sy;
-}
-
-u32 Pack(u32 r, u32 g, u32 b, u32 a)
-{
-    return r | g << 8 | b << 16 | a << 24;
-}
-
-void MakeTextures()
-{
-    if (sTexturesMade)
-    {
-        return;
-    }
-    sTexturesMade = true;
-    memset(sScorchPixels, 0, sizeof(sScorchPixels));
-    memset(sShardPixels, 0, sizeof(sShardPixels));
-    // The scorch marks: a dark brown-black patch, densest in the middle, frayed into streaks at the rim.
-    for (s32 v = 0; v < kScorchVariants; v++)
-    {
-        for (s32 y = 0; y < kScorchCell; y++)
-        {
-            for (s32 x = 0; x < kScorchCell; x++)
-            {
-                const f32 dx = (static_cast<f32>(x) + 0.5f) / 32.0f - 1.0f, dy = (static_cast<f32>(y) + 0.5f) / 32.0f - 1.0f;
-                const f32 r = sqrtf(dx * dx + dy * dy), a = atan2f(dy, dx);
-                const s32 k = (static_cast<s32>((a + 3.1416f) / kTwoPi * 24.0f) % 24 + 24) % 24;
-                const f32 streak = 0.55f + 0.35f * Hash01(v * 1000u + static_cast<u32>(k)) +
-                                   0.1f * Hash01(v * 777u + static_cast<u32>(k + 1));
-                const f32 edge = r / streak;
-                f32 al = edge < 0.35f ? 0.9f : edge < 1.0f ? 0.9f * (1.0f - (edge - 0.35f) / 0.65f) : 0.0f;
-                al *= 0.75f + 0.25f * Hash01(v * 9001u + static_cast<u32>(y * 64 + x));
-                if (al <= 0.0f)
-                {
-                    continue;
-                }
-                sScorchPixels[y * kScorchW + v * kScorchCell + x] = Pack(24, 20, 16, static_cast<u32>(Clamp01(al) * 255.0f + 0.5f));
-            }
-        }
-    }
-    // The shards: an irregular polygon of five to seven corners, shaded metal with a dark rim and a lit edge on one
-    // side; every other shape long and thin, a strip of sheet metal.
-    for (s32 s = 0; s < kShardShapes; s++)
-    {
-        const s32 nc = 5 + static_cast<s32>(Hash01(static_cast<u32>(s) * 31u + 7u) * 3.0f);
-        f32 px[8], py[8];
-        for (s32 i = 0; i < nc; i++)
-        {
-            const f32 a = kTwoPi * (static_cast<f32>(i) + 0.6f * Hash01(static_cast<u32>(s) * 97u + static_cast<u32>(i))) /
-                          static_cast<f32>(nc);
-            f32 r = 4.0f + 3.5f * Hash01(static_cast<u32>(s) * 131u + static_cast<u32>(i) * 7u);
-            if (s & 1)
-            {
-                r *= (i & 1) ? 0.55f : 1.0f;
-            }
-            px[i] = 8.0f + cosf(a) * r;
-            py[i] = 8.0f + sinf(a) * r;
-        }
-        for (s32 y = 0; y < kShardCell; y++)
-        {
-            for (s32 x = 0; x < kShardCell; x++)
-            {
-                const f32 fx = static_cast<f32>(x) + 0.5f, fy = static_cast<f32>(y) + 0.5f;
-                f32 dmin = 99.0f;
-                bool in = false;
-                for (s32 i = 0, j = nc - 1; i < nc; j = i++)
-                {
-                    if ((py[i] > fy) != (py[j] > fy) &&
-                        fx < (px[j] - px[i]) * (fy - py[i]) / (py[j] - py[i]) + px[i])
-                    {
-                        in = !in;
-                    }
-                    const f32 ex = px[j] - px[i], ey = py[j] - py[i], l2 = ex * ex + ey * ey;
-                    f32 t = l2 > 0.0f ? ((fx - px[i]) * ex + (fy - py[i]) * ey) / l2 : 0.0f;
-                    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-                    const f32 ddx = fx - (px[i] + ex * t), ddy = fy - (py[i] + ey * t), d = sqrtf(ddx * ddx + ddy * ddy);
-                    if (d < dmin)
-                    {
-                        dmin = d;
-                    }
-                }
-                if (!in)
-                {
-                    continue;
-                }
-                f32 shade = dmin < 1.0f ? 0.7f : 1.0f;
-                if (dmin < 1.0f && fx + fy < 16.0f)
-                {
-                    shade = 1.0f; // the edge toward the light
-                }
-                shade *= 0.88f + 0.12f * Hash01(static_cast<u32>(s * 4099 + y * 16 + x));
-                const u32 v = static_cast<u32>(shade * 255.0f);
-                sShardPixels[y * kShardW + s * kShardCell + x] = Pack(v, v, v, 255u);
-            }
-        }
-    }
-    // The ember: a soft white dot (drawn additive, so the colour is the quad's).
-    for (s32 y = 0; y < kShardCell; y++)
-    {
-        for (s32 x = 0; x < kShardCell; x++)
-        {
-            const f32 dx = static_cast<f32>(x) + 0.5f - 8.0f, dy = static_cast<f32>(y) + 0.5f - 8.0f;
-            f32 a = Clamp01(1.0f - sqrtf(dx * dx + dy * dy) / 8.0f);
-            a = a * a;
-            sShardPixels[y * kShardW + kDotCell * kShardCell + x] = Pack(255u, 255u, 255u, static_cast<u32>(a * 255.0f + 0.5f));
-        }
-    }
-    // The billow: a round puff with a lumpy rim (the same profile as the renderer's smoke texture, slot 0).
-    memset(sPuffPixels, 0, sizeof(sPuffPixels));
-    for (s32 y = 0; y < kPuffTex; y++)
-    {
-        for (s32 x = 0; x < kPuffTex; x++)
-        {
-            const f32 nx = (static_cast<f32>(x) + 0.5f) / static_cast<f32>(kPuffTex) * 2.0f - 1.0f;
-            const f32 ny = (static_cast<f32>(y) + 0.5f) / static_cast<f32>(kPuffTex) * 2.0f - 1.0f;
-            const f32 r = sqrtf(nx * nx + ny * ny);
-            const f32 n = 0.55f * Noise2(nx * 2.2f + 3.0f, ny * 2.2f + 7.0f) + 0.45f * Noise2(nx * 4.1f + 11.0f, ny * 4.1f + 2.0f);
-            f32 a = powf(Clamp01(1.0f - r * 0.95f), 1.35f) * (0.45f + 0.75f * n);
-            a *= Clamp01((0.97f - r) * 8.0f);
-            sPuffPixels[y * kPuffTex + x] = Pack(255u, 255u, 255u, static_cast<u32>(Clamp01(a) * 255.0f + 0.5f));
-        }
-    }
-    u32 version = 2166136261u, version2 = 2166136261u, version3 = 2166136261u;
-    for (s32 i = 0; i < kScorchW * kScorchH; i++)
-    {
-        version = (version ^ sScorchPixels[i]) * 16777619u;
-    }
-    for (s32 i = 0; i < kShardW * kShardH; i++)
-    {
-        version2 = (version2 ^ sShardPixels[i]) * 16777619u;
-    }
-    for (s32 i = 0; i < kPuffTex * kPuffTex; i++)
-    {
-        version3 = (version3 ^ sPuffPixels[i]) * 16777619u;
-    }
-    sScorchVersion = version;
-    sShardVersion = version2;
-    sPuffVersion = version3;
-}
-
 // -------------------------------------------------------------------------------------------------------------------
 // The game's side: what blew up, which car became a wreck, what colour its paint is.
 // -------------------------------------------------------------------------------------------------------------------
@@ -428,11 +247,10 @@ void AddScorch(f32 x, f32 y, f32 z)
     s.mZ = z;
     s.mRadius = 0.75f + 0.4f * Rnd();
     s.mBornTick = sTicks;
-    s.mVariant = static_cast<u8>(Rnd() * kScorchVariants);
     s.mFlip = static_cast<u8>(Rnd() * 4.0f);
     if (Debug())
     {
-        fprintf(stderr, "[blast] scorch at %.2f,%.2f z %.2f radius %.2f (var %d)\n", x, y, z, s.mRadius, s.mVariant);
+        fprintf(stderr, "[blast] scorch at %.2f,%.2f z %.2f radius %.2f\n", x, y, z, s.mRadius);
     }
 }
 
@@ -522,7 +340,6 @@ void SpawnPieces(f32 cx, f32 cy, f32 cz, f32 extent, u32 paint, s32 n)
             p.mVy *= 0.6f;
             p.mVz *= 0.7f;
         }
-        p.mShape = static_cast<u8>(Rnd() * kShardShapes);
         if (paint && Rnd() < 0.55f)
         {
             // The car's own paint, a little lighter or darker.
@@ -958,81 +775,9 @@ void Prune()
     sNumScorch = kept;
 }
 
-// -------------------------------------------------------------------------------------------------------------------
-// The frame's quads (the 2D view) and the renderer's effect quads (the 3D one).
-// -------------------------------------------------------------------------------------------------------------------
-s32 LayerOf(f32 z)
-{
-    const s32 layer = static_cast<s32>(floorf(z));
-    return layer < 1 ? 1 : (layer > 7 ? 7 : layer);
-}
-
-// One quad: corners round the screen centre, half sizes in pixels and blocks, turned by angle; texture coordinates
-// from (u0, v0) over (du, dv).
-void Corners(f32* pOut, f32 sx, f32 sy, f32 halfPx, f32 x, f32 y, f32 z, f32 halfWorld, f32 angle, f32 u0, f32 v0, f32 du,
-             f32 dv)
-{
-    const f32 c = cosf(angle), s = sinf(angle);
-    static const f32 kx[4] = {-1.0f, 1.0f, 1.0f, -1.0f}, ky[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
-    for (s32 i = 0; i < 4; i++)
-    {
-        const f32 rx = kx[i] * c - ky[i] * s, ry = kx[i] * s + ky[i] * c;
-        f32* o = &pOut[i * 7];
-        o[0] = sx + rx * halfPx;
-        o[1] = sy + ry * halfPx;
-        o[2] = u0 + (kx[i] + 1.0f) * 0.5f * du;
-        o[3] = v0 + (ky[i] + 1.0f) * 0.5f * dv;
-        o[4] = x + rx * halfWorld;
-        o[5] = y + ry * halfWorld;
-        o[6] = z;
-    }
-}
-
-// Roughly wherever on the screen a body of half size `halfWorld` blocks at (x, y, z) lands: false off the picture.
-bool GroundQuad(f32* pOut, f32 x, f32 y, f32 z, f32 halfWorld, f32 angle, f32 u0, f32 v0, f32 du, f32 dv)
-{
-    f32 sx, sy, ex, ey;
-    PortView::GroundToScreen(x, y, z, &sx, &sy);
-    PortView::GroundToScreen(x + halfWorld, y, z, &ex, &ey);
-    const f32 halfPx = ex - sx;
-    if (halfPx <= 0.0f || halfPx > 600.0f)
-    {
-        return false;
-    }
-    Corners(pOut, sx, sy, halfPx, x, y, z, halfWorld, angle, u0, v0, du, dv);
-    return true;
-}
-
-f32 sScorchCorners[kMaxScorch * 28];
-u32 sScorchColours[kMaxScorch];
-s32 sScorchStart[9];
-f32 sPieceCorners[kMaxPieces * 28];
-u32 sPieceColours[kMaxPieces];
-s32 sPieceStart[9];
-f32 sHotCorners[kMaxPieces * 28];
-u32 sHotColours[kMaxPieces];
-s32 sHotStart[9];
-f32 sEmberCorners[kMaxEmbers * 28];
-u32 sEmberColours[kMaxEmbers];
-s32 sEmberStart[9];
-f32 sCloudCorners[kMaxPuffs * 28];
-u32 sCloudColours[kMaxPuffs];
-s32 sCloudStart[9];
-
-// pStart[layer] .. pStart[layer + 1] are that layer's quads, for quads given by layer in ascending order.
-void MarkLayers(s32* pStart, const s32* pLayers, s32 count)
-{
-    for (s32 layer = 0, i = 0; layer <= 8; layer++)
-    {
-        while (i < count && pLayers[i] < layer)
-        {
-            i++;
-        }
-        pStart[layer] = i;
-    }
-}
-
-// The scorch marks' opacity: in over twenty ticks, full for a minute, then gone over twenty seconds.
+// The frame's particles: one PortParticles::Quad each (port/src/particles.cpp, turn 633), drawn as effect quads in
+// the 3D views and as screen quads of the same shared textures in the classic top-down frame. Up to turn 633 the
+// module kept its own soot / shard / puff atlases and a second, screen-space path for the top-down view.
 f32 ScorchAlpha(u32 age)
 {
     return age < kScorchIn ? static_cast<f32>(age) / static_cast<f32>(kScorchIn)
@@ -1050,13 +795,9 @@ f32 PieceAlpha(const Piece& p)
     return age < kPieceLie ? 1.0f : 1.0f - static_cast<f32>(age - kPieceLie) / static_cast<f32>(kPieceFade);
 }
 
-bool sIn3D;
-
 void Build()
 {
-    // The 2D arrays only matter in the top-down view; in the 3D view the renderer's own effect quads stand in.
-    s32 scorchN = 0, pieceN = 0, hotN = 0, emberN = 0;
-    s32 scorchLayers[kMaxScorch], pieceLayers[kMaxPieces], hotLayers[kMaxPieces], emberLayers[kMaxEmbers];
+    s32 scorchN = 0, pieceN = 0, hotN = 0, emberN = 0, cloudN = 0;
     static f32 sZ[kMaxPieces];
     static s32 sOrder[kMaxPieces];
 
@@ -1080,29 +821,25 @@ void Build()
         {
             continue;
         }
-        const f32 du = static_cast<f32>(kScorchCell) / kScorchW, dv = static_cast<f32>(kScorchCell) / kScorchH;
-        const f32 u0 = (s.mVariant % kScorchVariants) * du;
-        const f32 angle = (s.mFlip & 3) * 0.25f * kTwoPi;
-        const f32 flipU = (s.mFlip & 1) ? -1.0f : 1.0f, flipV = (s.mFlip & 2) ? -1.0f : 1.0f;
-        if (sIn3D)
-        {
-#if defined(GTA2_PORT_SDL)
-            // The renderer's soot-mark texture (slot 6, its profile the same as the 2D mark's) laid flat on the
-            // ground, soot brown; depth tested like any effect quad.
-            const f32 col[4] = {0.10f, 0.085f, 0.07f, alpha};
-            PortModels3DDraw::AddEffect(6, s.mX, s.mY, s.mZ + 0.02f, 2.0f * s.mRadius, 2.0f * s.mRadius, angle, col, false,
-                                        true);
-#endif
-            continue;
-        }
-        if (GroundQuad(&sScorchCorners[scorchN * 28], s.mX, s.mY, s.mZ + 0.01f, s.mRadius, angle, u0, 0.0f, du * flipU,
-                       dv * flipV))
-        {
-            sScorchColours[scorchN] = static_cast<u32>(alpha * 255.0f) << 24 | 0x00FFFFFFu;
-            scorchLayers[scorchN++] = LayerOf(s.mZ);
-        }
+        // The shared soot-mark texture (6) laid flat on the ground, soot brown; depth tested like any effect quad.
+        PortParticles::Quad q;
+        q.mX = s.mX;
+        q.mY = s.mY;
+        q.mZ = s.mZ + 0.02f;
+        q.mWidth = 2.0f * s.mRadius;
+        q.mHeight = 2.0f * s.mRadius;
+        q.mAngle = (s.mFlip & 3) * 0.25f * kTwoPi;
+        q.mColour[0] = 0.10f;
+        q.mColour[1] = 0.085f;
+        q.mColour[2] = 0.07f;
+        q.mColour[3] = alpha;
+        q.mTexture = 6;
+        q.mAdditive = false;
+        q.mFlat = true;
+        q.mNoDepth = false;
+        PortParticles::Emit(q);
+        scorchN++;
     }
-    MarkLayers(sScorchStart, scorchLayers, scorchN);
 
     // --- the pieces: lowest first ----------------------------------------------------------------------
     for (s32 i = 0; i < sNumPieces; i++)
@@ -1124,46 +861,40 @@ void Build()
         {
             continue;
         }
-        if (sIn3D)
+        // A shard of torn metal (the shared texture 7) in the piece's own colour — a billboard while it flies,
+        // laid flat once it lies on the ground; a glowing piece gets an additive orange quad over it.
+        const f32 size = p.mSize * 1.5f;
+        PortParticles::Quad q;
+        q.mX = p.mX;
+        q.mY = p.mY;
+        q.mZ = p.mZ + 0.02f;
+        q.mWidth = size;
+        q.mHeight = size;
+        q.mAngle = p.mRot;
+        q.mColour[0] = static_cast<f32>(p.mRgb & 0xFF) / 255.0f;
+        q.mColour[1] = static_cast<f32>((p.mRgb >> 8) & 0xFF) / 255.0f;
+        q.mColour[2] = static_cast<f32>((p.mRgb >> 16) & 0xFF) / 255.0f;
+        q.mColour[3] = alpha;
+        q.mTexture = 7;
+        q.mAdditive = false;
+        q.mFlat = p.mLandedTick != 0;
+        q.mNoDepth = false;
+        PortParticles::Emit(q);
+        pieceN++;
+        if (p.mHot > 0.0f)
         {
-#if defined(GTA2_PORT_SDL)
-            // A shard of torn metal (the renderer's slot 7) in the piece's own colour — a billboard while it flies,
-            // laid flat once it lies on the ground; a glowing piece gets an additive orange quad over it.
-            const f32 size = p.mSize * 1.5f;
-            const f32 col[4] = {static_cast<f32>(p.mRgb & 0xFF) / 255.0f, static_cast<f32>((p.mRgb >> 8) & 0xFF) / 255.0f,
-                                static_cast<f32>((p.mRgb >> 16) & 0xFF) / 255.0f, alpha};
-            PortModels3DDraw::AddEffect(7, p.mX, p.mY, p.mZ + 0.02f, size, size, p.mRot, col, false, p.mLandedTick != 0);
-            if (p.mHot > 0.0f)
-            {
-                const f32 hot[4] = {1.0f, 0.42f, 0.12f, Clamp01(p.mHot)};
-                PortModels3DDraw::AddEffect(7, p.mX, p.mY, p.mZ + 0.02f, size, size, p.mRot, hot, true, p.mLandedTick != 0);
-            }
-#endif
-            continue;
-        }
-        const f32 du = static_cast<f32>(kShardCell) / kShardW;
-        const f32 u0 = (p.mShape % kShardShapes) * du;
-        if (GroundQuad(&sPieceCorners[pieceN * 28], p.mX, p.mY, p.mZ, p.mSize * 0.5f, p.mRot, u0, 0.0f, du,
-                       static_cast<f32>(kShardCell) / kShardH))
-        {
-            sPieceColours[pieceN] = static_cast<u32>(alpha * 255.0f) << 24 | (p.mRgb & 0x00FFFFFFu);
-            pieceLayers[pieceN++] = LayerOf(p.mZ);
-            if (p.mHot > 0.0f)
-            {
-                const f32 hot = Clamp01(p.mHot);
-                f32* pDst = &sHotCorners[hotN * 28];
-                memcpy(pDst, &sPieceCorners[(pieceN - 1) * 28], 28 * sizeof(f32));
-                sHotColours[hotN] = static_cast<u32>(hot * 255.0f) << 24 |
-                                    (static_cast<u32>(255.0f * hot) << 16) |
-                                    (static_cast<u32>(120.0f * hot) << 8) | static_cast<u32>(40.0f * hot);
-                hotLayers[hotN++] = LayerOf(p.mZ);
-            }
+            PortParticles::Quad hot = q;
+            hot.mColour[0] = 1.0f;
+            hot.mColour[1] = 0.42f;
+            hot.mColour[2] = 0.12f;
+            hot.mColour[3] = Clamp01(p.mHot);
+            hot.mAdditive = true;
+            PortParticles::Emit(hot);
+            hotN++;
         }
     }
-    MarkLayers(sPieceStart, pieceLayers, pieceN);
-    MarkLayers(sHotStart, hotLayers, hotN);
 
-    // --- the embers: the soft dot of the shard atlas, additive ------------------------------------------
+    // --- the embers: the soft spark, additive ----------------------------------------------------------
     for (s32 i = 0; i < sNumEmbers; i++)
     {
         sZ[i] = sEmbers[i].mZ;
@@ -1190,33 +921,27 @@ void Build()
         {
             continue;
         }
-        const f32 r = 1.0f * k, g = (0.55f - 0.4f * a) * k, b = 0.12f * (1.0f - a) * k;
-        if (sIn3D)
-        {
-#if defined(GTA2_PORT_SDL)
-            const f32 col[4] = {1.0f, 0.55f - 0.4f * a, 0.12f * (1.0f - a), k};
-            const f32 size = 0.07f + 0.05f * (1.0f - a);
-            PortModels3DDraw::AddEffect(2, e.mX, e.mY, e.mZ, size, size, 0.0f, col, true);
-#endif
-            continue;
-        }
-        const f32 du = static_cast<f32>(kShardCell) / kShardW;
-        const f32 u0 = kDotCell * du;
-        const f32 size = 0.10f + 0.06f * (1.0f - a);
-        if (GroundQuad(&sEmberCorners[emberN * 28], e.mX, e.mY, e.mZ, size * 0.5f, 0.0f, u0, 0.0f, du,
-                       static_cast<f32>(kShardCell) / kShardH))
-        {
-            sEmberColours[emberN] = static_cast<u32>(Clamp01(k) * 255.0f) << 24 |
-                                    (static_cast<u32>(Clamp01(r) * 255.0f) << 16) |
-                                    (static_cast<u32>(Clamp01(g) * 255.0f) << 8) | static_cast<u32>(Clamp01(b) * 255.0f);
-            emberLayers[emberN++] = LayerOf(e.mZ);
-        }
+        const f32 size = 0.07f + 0.05f * (1.0f - a);
+        PortParticles::Quad q;
+        q.mX = e.mX;
+        q.mY = e.mY;
+        q.mZ = e.mZ;
+        q.mWidth = size;
+        q.mHeight = size;
+        q.mAngle = 0.0f;
+        q.mColour[0] = 1.0f;
+        q.mColour[1] = 0.55f - 0.4f * a;
+        q.mColour[2] = 0.12f * (1.0f - a);
+        q.mColour[3] = k;
+        q.mTexture = 2;
+        q.mAdditive = true;
+        q.mFlat = false;
+        q.mNoDepth = false;
+        PortParticles::Emit(q);
+        emberN++;
     }
-    MarkLayers(sEmberStart, emberLayers, emberN);
 
     // --- the blast cloud: the column, the mushroom (stem, cap, ground ring) or the plume, lowest first -----------
-    s32 cloudN = 0, cloud3D = 0;
-    s32 cloudLayers[kMaxPuffs];
     if (sNumPuffs > 0)
     {
         static f32 sPZ[kMaxPuffs];
@@ -1293,36 +1018,35 @@ void Build()
             r = r < 4.0f ? 4.0f : (r > 255.0f ? 255.0f : r);
             gg = gg < 4.0f ? 4.0f : (gg > 255.0f ? 255.0f : gg);
             bb = bb < 4.0f ? 4.0f : (bb > 255.0f ? 255.0f : bb);
-            const f32 angle = p.mRot + p.mSpin * age;
-            if (sIn3D)
-            {
-#if defined(GTA2_PORT_SDL)
-                // The renderer's smoke texture (slot 0), a billboard, tinted by the cloud's colour.
-                const f32 col[4] = {r * (1.0f / 255.0f), gg * (1.0f / 255.0f), bb * (1.0f / 255.0f), Clamp01(dens)};
-                PortModels3DDraw::AddEffect(0, x, y, z, size, size, angle, col, false);
-                cloud3D++;
-#endif
-                continue;
-            }
-            if (GroundQuad(&sCloudCorners[cloudN * 28], x, y, z, size * 0.5f, angle, 0.0f, 0.0f, 1.0f, 1.0f))
-            {
-                sCloudColours[cloudN] = static_cast<u32>(Clamp01(dens) * 255.0f) << 24 |
-                                        (static_cast<u32>(r) << 16) | (static_cast<u32>(gg) << 8) | static_cast<u32>(bb);
-                cloudLayers[cloudN++] = LayerOf(z);
-            }
+            PortParticles::Quad q;
+            q.mX = x;
+            q.mY = y;
+            q.mZ = z;
+            q.mWidth = size;
+            q.mHeight = size;
+            q.mAngle = p.mRot + p.mSpin * age;
+            q.mColour[0] = r * (1.0f / 255.0f);
+            q.mColour[1] = gg * (1.0f / 255.0f);
+            q.mColour[2] = bb * (1.0f / 255.0f);
+            q.mColour[3] = Clamp01(dens);
+            q.mTexture = 0;
+            q.mAdditive = false;
+            q.mFlat = false;
+            q.mNoDepth = false;
+            PortParticles::Emit(q);
+            cloudN++;
         }
     }
-    MarkLayers(sCloudStart, cloudLayers, cloudN);
 
     if (Debug())
     {
         static s32 sLogged;
-        const s32 total = scorchN + pieceN + hotN + emberN + cloudN + cloud3D;
+        const s32 total = scorchN + pieceN + hotN + emberN + cloudN;
         if (total != sLogged)
         {
             sLogged = total;
-            fprintf(stderr, "[blast] quads: scorch %d, pieces %d, hot %d, embers %d, cloud %d (%s)\n", scorchN, pieceN,
-                    hotN, emberN, cloudN + cloud3D, sIn3D ? "3D" : "2D");
+            fprintf(stderr, "[blast] quads: scorch %d, pieces %d, hot %d, embers %d, cloud %d\n", scorchN, pieceN,
+                    hotN, emberN, cloudN);
         }
     }
 }
@@ -1407,7 +1131,6 @@ void TestHook()
 
 void Update()
 {
-    MakeTextures();
     const f64 now = PortFrameLoop::WorldSeconds();
     if (sLastSeconds < 0.0)
     {
@@ -1445,11 +1168,6 @@ void Update()
     TrackWrecks();
     Prune();
     TestHook();
-#if defined(GTA2_PORT_SDL)
-    sIn3D = PortFrame3D::TppActive();
-#else
-    sIn3D = false;
-#endif
     Build();
 }
 } // namespace
@@ -1475,48 +1193,12 @@ void DrawLayer(s32 layer)
     {
         return;
     }
+    // reG2-3D (turn 633): the quads go to PortParticles (particles.cpp) - effect quads in the 3D views, projected
+    // quads of the same textures per layer in the classic top-down view - so there is no 2D atlas here any more.
     if (layer == 1)
     {
         Update();
     }
-    if (sIn3D)
-    {
-        return; // the 3D view draws the renderer's own effect quads (emitted in Build)
-    }
-#if defined(GTA2_PORT_SDL)
-    const s32 scorch = sScorchStart[layer + 1] - sScorchStart[layer];
-    if (scorch)
-    {
-        port_DrawParticles(3, kScorchW, kScorchH, sScorchPixels, sScorchVersion, &sScorchCorners[sScorchStart[layer] * 28],
-                           &sScorchColours[sScorchStart[layer]], scorch, false);
-    }
-    const s32 pieces = sPieceStart[layer + 1] - sPieceStart[layer];
-    if (pieces)
-    {
-        port_DrawParticles(4, kShardW, kShardH, sShardPixels, sShardVersion, &sPieceCorners[sPieceStart[layer] * 28],
-                           &sPieceColours[sPieceStart[layer]], pieces, false);
-    }
-    const s32 hot = sHotStart[layer + 1] - sHotStart[layer];
-    if (hot)
-    {
-        port_DrawParticles(4, kShardW, kShardH, sShardPixels, sShardVersion, &sHotCorners[sHotStart[layer] * 28],
-                           &sHotColours[sHotStart[layer]], hot, true);
-    }
-    const s32 embers = sEmberStart[layer + 1] - sEmberStart[layer];
-    if (embers)
-    {
-        port_DrawParticles(4, kShardW, kShardH, sShardPixels, sShardVersion, &sEmberCorners[sEmberStart[layer] * 28],
-                           &sEmberColours[sEmberStart[layer]], embers, true);
-    }
-    const s32 clouds = sCloudStart[layer + 1] - sCloudStart[layer];
-    if (clouds)
-    {
-        port_DrawParticles(5, kPuffTex, kPuffTex, sPuffPixels, sPuffVersion, &sCloudCorners[sCloudStart[layer] * 28],
-                           &sCloudColours[sCloudStart[layer]], clouds, false);
-    }
-#else
-    (void)layer;
-#endif
 }
 
 s32 RecentBlasts(f32 (*pOut)[5], s32 max)

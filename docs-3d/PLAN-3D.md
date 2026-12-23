@@ -1577,3 +1577,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   mask texture (`CarCardTextures`, `DerivedSprite` snapshots) plus the unlit night-lights overlay (`uSpriteUnlit`),
   and are depth-tested at `Sprite::ComputeZLayer() + 1` (`Instance::mDepthZ` / `uSpriteDepthZ`) so a ramp cannot clip
   them.
+- 634: open item 38 step 5 — `blastextras` on the shared layer: scorch (6), shards and hot debris (7), embers (2) and
+  the blast cloud (0) emit `PortParticles` quads; the module's three procedural atlases, its screen-space quad path
+  and `sIn3D` removed (−405 / +97); classic 2D, top-down 3D camera and TPP draw the same explosion extras.

@@ -4898,6 +4898,12 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   in the air at their height or flat on the road once stopped) as `PortParticles` quads: effect quads in the 3D
   views and per-layer projected quads in the classic top-down frame. The module's own pre-rendered casing atlas and
   its 2D `port_DrawParticles` path are gone.
+- **Explosion extras on the shared layer (turn 634).** `blastextras` (`port/src/blastextras.cpp`) draws its soot
+  marks (shared soot texture 6, flat on the ground), torn-metal shards and their glow (shared shard texture 7, flat
+  once landed; additive orange quad over a hot one), embers (additive spark texture 2) and the blast cloud (smoke
+  texture 0, the stem / cap / ring / plume colours and densities) as `PortParticles` quads in every view. The
+  module's own three procedural atlases, its screen-space `Corners`/`GroundQuad` path and `sIn3D` are gone;
+  `REG2_3D_BLASTDBG=1` still prints `[blast] quads: …` per frame.
 - **The view box the 3D view hands the game (turn 615).** The game's own camera rect (`Camera::mViewBounds`,
   ~12 × 7 cells around the player, `Camera::UpdateBoundaries`) is what spawns and despawns traffic (five cells
   outside it, `TrafficSpawner`) and pedestrians, and what the sprite draw list walks
