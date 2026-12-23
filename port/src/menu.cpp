@@ -3003,7 +3003,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         if (layout.mCentredRows && (item.mKind == kRadio || item.mKind == kSaveSlot))
         {
             const f32 valueWidth = TextAt(texts[0], 0, 0, normal, selected, dim, false);
-            const f32 gap = 18;
+            const f32 gap = 2 * kArrowGap; // the left arrow stands in it
             itemX = (640 - nameWidth - gap - TextOffset(item) - valueWidth) / 2;
             valueX = itemX + nameWidth + gap + TextOffset(item);
         }
