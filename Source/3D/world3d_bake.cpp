@@ -546,6 +546,111 @@ bool Bake()
         sObjectArt[pTile] = object;
         return object;
     };
+    // A tree the map paints as a cut-out lid tile: olive-green branch art on a mostly transparent tile, laid at a level
+    // above the ground. The original top-down view reads that picture as the tree's crown; in 3D a flat cut-out (or
+    // one stood up on a neighbouring wall) reads as a levitating clump of branches. Those cells are dropped from the
+    // world geometry here and handed to the renderer as tree models standing on the ground under them — the 2D view
+    // keeps its own tile. The palette is the same one the tile dump reads: mRaw at the end of PalEntry.
+    std::map<const STexture*, bool> sFoliageArt;
+    const auto tileIsFoliage = [&tileCutOut, &sFoliageArt](const void* pKey) -> bool {
+        const STexture* pTile = static_cast<const STexture*>(pKey);
+        if (!pTile || !pTile->field_14_original_pixel_data_ptr || !pTile->field_18_pPaltData || !tileCutOut(pKey))
+        {
+            return false;
+        }
+        std::map<const STexture*, bool>::const_iterator it = sFoliageArt.find(pTile);
+        if (it != sFoliageArt.end())
+        {
+            return it->second;
+        }
+        const u32* pPal = reinterpret_cast<const u32*>(pTile->field_18_pPaltData) + (512 / 2) + 512;
+        const int width = pTile->field_E_width;
+        const int height = pTile->field_10_height;
+        int total = 0, opaque = 0;
+        double sumR = 0.0, sumG = 0.0, sumB = 0.0;
+        for (int y = 0; y < height; y++)
+        {
+            const u8* pSrc = pTile->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+            for (int x = 0; x < width; x++)
+            {
+                total++;
+                if (pSrc[x] == 0)
+                {
+                    continue;
+                }
+                opaque++;
+                const u32 c = pPal[pSrc[x]];
+                sumR += static_cast<double>((c >> 16) & 0xFF);
+                sumG += static_cast<double>((c >> 8) & 0xFF);
+                sumB += static_cast<double>(c & 0xFF);
+            }
+        }
+        bool foliage = false;
+        // A canopy fills a good part of its cut-out tile (the tree tiles are about 28 % opaque). A green roof trim
+        // (ste tiles 335-337, under 10 % opaque) is cut out too and averages the same dark olive, but it is a strip,
+        // not a tree: requiring a fifth of the tile keeps it out.
+        if (opaque > 0 && total > 0 && opaque * 5 >= total && opaque * 2 < total)
+        {
+            const double r = sumR / opaque, g = sumG / opaque, b = sumB / opaque;
+            // Dark olive green: brighter than a black grille, greener than wood or a pipe (which are grey/tan), and
+            // not the flat saturated green of a painted awning or a neon sign (bil tile 404: g - b = 70, b = 8).
+            foliage = (r + g + b) / 3.0 < 60.0 && g >= r && g - b >= 15.0 && g - b <= 40.0 && g - r <= 15.0;
+        }
+        sFoliageArt[pTile] = foliage;
+        return foliage;
+    };
+    // REG2_3D_FOLIAGEDBG=1: every map tile the foliage rule accepts, with its opaque coverage and mean palette
+    // colour, so a district's tree tiles can be checked against the tile art itself.
+    if (getenv("REG2_3D_FOLIAGEDBG") && gGtx_0x106C && gTextureCache_15D8)
+    {
+        for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)
+        {
+            const u16 tile = static_cast<u16>(gGtx_0x106C->GetTile(static_cast<u16>(t)));
+            const STexture* pTile = tile ? gTextureCache_15D8->GetTexture(tile) : NULL;
+            if (pTile && pTile->field_14_original_pixel_data_ptr && pTile->field_18_pPaltData && tileCutOut(pTile) &&
+                tileIsFoliage(pTile))
+            {
+                const u32* pPal = reinterpret_cast<const u32*>(pTile->field_18_pPaltData) + (512 / 2) + 512;
+                int total = 0, opaque = 0;
+                double sumR = 0.0, sumG = 0.0, sumB = 0.0;
+                for (int y = 0; y < pTile->field_10_height; y++)
+                {
+                    const u8* pSrc = pTile->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+                    for (int x = 0; x < pTile->field_E_width; x++)
+                    {
+                        total++;
+                        if (pSrc[x] == 0) continue;
+                        opaque++;
+                        const u32 c = pPal[pSrc[x]];
+                        sumR += static_cast<double>((c >> 16) & 0xFF);
+                        sumG += static_cast<double>((c >> 8) & 0xFF);
+                        sumB += static_cast<double>(c & 0xFF);
+                    }
+                }
+                fprintf(stderr, "[render3d] foliage tile %u: %d/%d opaque, rgb %.1f %.1f %.1f\n",
+                        static_cast<unsigned>(t), opaque, total, sumR / opaque, sumG / opaque, sumB / opaque);
+            }
+        }
+    }
+    // A tree the map builds as a small volume of blocks: a 2x2 footprint of flat canopy lids carrying foliage art
+    // and, at the level above, sloped blocks whose side walls carry the same cut-out foliage picture (the map's way
+    // of giving a tree a rounded crown). Any block touching that art belongs to the tree and is replaced as a whole.
+    const auto faceIsFoliage = [&resolveTile, &tileIsFoliage](u16 word) -> bool {
+        if ((word & block_face::tile_idx_mask) == 0)
+        {
+            return false;
+        }
+        const STexture* pTex = resolveTile(word);
+        return pTex && tileIsFoliage(pTex);
+    };
+    const auto blockIsTree = [&faceIsFoliage](const gmp_block_info* pB) -> bool {
+        if (!pB)
+        {
+            return false;
+        }
+        return faceIsFoliage(pB->mLid) || faceIsFoliage(pB->mLeft) || faceIsFoliage(pB->mRight) ||
+               faceIsFoliage(pB->mTop) || faceIsFoliage(pB->mBottom);
+    };
     // The water: the tile indices the tile set marks as water, resolved to their textures and handed to the renderer,
     // which ripples anything drawn with them. The tile is the level's own; nothing about the map changes.
     if (gGtx_0x106C && gTextureCache_15D8)
@@ -768,6 +873,12 @@ bool Bake()
         fprintf(stderr, "[render3d] road junctions for the relief: %d tile textures\n",
                 PortWorld3D::RoadJunctionTextureCount());
     }
+    // The tree blocks are dropped from the world mesh and turned into tree models after the loop (see blockIsTree).
+    struct TreeCell
+    {
+        int mX, mY, mLevel;
+    };
+    std::vector<TreeCell> treeCells;
     // The game's own geometry: every block of every level through MapRenderer::RenderBlockAt, with nothing added.
     PortWorld3D::BeginCapture();
     for (u32 level = 0; level < 8; level++)
@@ -780,6 +891,17 @@ bool Bake()
             {
                 const gmp_block_info* pBlock =
                     gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(level));
+                // A map tree is a little volume of foliage blocks: its whole geometry (the canopy lids and the sloped
+                // crown walls) is dropped here and one tree model takes its place after the bake.
+                if (blockIsTree(pBlock))
+                {
+                    TreeCell cell;
+                    cell.mX = x;
+                    cell.mY = y;
+                    cell.mLevel = static_cast<int>(level);
+                    treeCells.push_back(cell);
+                    continue;
+                }
                 const int before = PortWorld3D::CapturedCount();
                 s32 px = x;
                 s32 py = y;
@@ -1121,8 +1243,99 @@ bool Bake()
     }
     static const unsigned char sNoFloorBits[256 * 256 * 8 / 8] = {0};
     PortWorld3D::SetFloorBits(sNoFloorBits, sizeof(sNoFloorBits));
-    // No tree models: the map's foliage tiles stay the tiles the map draws.
-    PortWorld3D::SetMapTrees(NULL, 0);
+    // The tree blocks become tree models: the map builds a tree from a 2x2 footprint of flat foliage lids with a
+    // sloped foliage crown above them, so each 2x2 footprint gets one tree standing on the highest surface below it,
+    // sized from the top of the crown it replaces. A little per-tree variation of scale and turn keeps a row of trees
+    // from looking stamped, while the footprint and the ground contact stay exact.
+    {
+        struct Footprint
+        {
+            int mMinLevel, mMaxLevel;
+        };
+        std::map<std::pair<int, int>, Footprint> footprint;
+        for (size_t i = 0; i < treeCells.size(); i++)
+        {
+            const std::pair<int, int> key(treeCells[i].mX, treeCells[i].mY);
+            std::map<std::pair<int, int>, Footprint>::iterator it = footprint.find(key);
+            if (it == footprint.end())
+            {
+                Footprint f;
+                f.mMinLevel = treeCells[i].mLevel;
+                f.mMaxLevel = treeCells[i].mLevel;
+                footprint[key] = f;
+            }
+            else
+            {
+                if (treeCells[i].mLevel < it->second.mMinLevel) it->second.mMinLevel = treeCells[i].mLevel;
+                if (treeCells[i].mLevel > it->second.mMaxLevel) it->second.mMaxLevel = treeCells[i].mLevel;
+            }
+        }
+        std::vector<PortWorld3D::MapTree> trees;
+        std::map<std::pair<int, int>, bool> used;
+        for (std::map<std::pair<int, int>, Footprint>::const_iterator it = footprint.begin(); it != footprint.end();
+             ++it)
+        {
+            if (used.count(it->first))
+            {
+                continue;
+            }
+            const int ax = it->first.first, ay = it->first.second;
+            int minX = ax, maxX = ax, minY = ay, maxY = ay;
+            int minLevel = it->second.mMinLevel, maxLevel = it->second.mMaxLevel;
+            for (int dy = 0; dy <= 1; dy++)
+            {
+                for (int dx = 0; dx <= 1; dx++)
+                {
+                    const std::pair<int, int> key(ax + dx, ay + dy);
+                    const std::map<std::pair<int, int>, Footprint>::const_iterator jt = footprint.find(key);
+                    if (jt == footprint.end() || used.count(key))
+                    {
+                        continue;
+                    }
+                    used[key] = true;
+                    if (key.first < minX) minX = key.first;
+                    if (key.first > maxX) maxX = key.first;
+                    if (key.second < minY) minY = key.second;
+                    if (key.second > maxY) maxY = key.second;
+                    if (jt->second.mMinLevel < minLevel) minLevel = jt->second.mMinLevel;
+                    if (jt->second.mMaxLevel > maxLevel) maxLevel = jt->second.mMaxLevel;
+                }
+            }
+            float groundZ = static_cast<float>(minLevel);
+            for (int l = minLevel - 1; l >= 0; l--)
+            {
+                const gmp_block_info* pG = gMap_0x370->GetBlockOrNull(static_cast<u8>(minX), static_cast<u8>(minY),
+                                                                      static_cast<u8>(l));
+                if (pG && !blockIsTree(pG) && (pG->mLid != 0 || IS_GRADIENT_SLOPE(pG->mSlopeType)))
+                {
+                    groundZ = static_cast<float>(l) + 1.0f;
+                    break;
+                }
+            }
+            // The tree model is about 2.25 cells tall at scale 1: the crown's top level sets the height the tree
+            // should reach, so the replacement keeps the map's own silhouette (a street tree and a tall dockside tree
+            // stay different heights).
+            float scale = (static_cast<float>(maxLevel + 1) + 0.10f - groundZ) / 2.25f;
+            if (scale < 0.40f) scale = 0.40f;
+            if (scale > 1.35f) scale = 1.35f;
+            const unsigned int hash = static_cast<unsigned int>(ax) * 73856093u ^
+                                      static_cast<unsigned int>(ay) * 19349663u ^
+                                      static_cast<unsigned int>(maxLevel) * 83492791u;
+            scale *= 0.94f + 0.12f * static_cast<float>(hash & 255u) / 255.0f;
+            const float angle = static_cast<float>((hash >> 8) & 1023u) * (6.28318531f / 1024.0f);
+            PortWorld3D::MapTree tree;
+            tree.mX = (static_cast<float>(minX + maxX) + 1.0f) * 0.5f;
+            tree.mY = (static_cast<float>(minY + maxY) + 1.0f) * 0.5f;
+            tree.mZ = groundZ;
+            tree.mScale = scale;
+            tree.mAngle = angle;
+            tree.mVariant = 0;
+            trees.push_back(tree);
+        }
+        PortWorld3D::SetMapTrees(trees.empty() ? NULL : &trees[0], static_cast<int>(trees.size()));
+        fprintf(stderr, "[render3d] tree models: %d foliage blocks -> %d trees\n", static_cast<int>(treeCells.size()),
+                static_cast<int>(trees.size()));
+    }
     PortWorld3D::SetSolidBits(sSolidBits, sizeof(sSolidBits));
     PortWorld3D::SetHoleBits(sHoleBits, sizeof(sHoleBits));
     gZCoord = savedZ;

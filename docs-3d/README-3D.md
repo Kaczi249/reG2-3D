@@ -2793,7 +2793,10 @@ paving (`REG2_3D_PAVECELLS`) and the fallback floor (`REG2_3D_FALLBACKFLOOR`) �
 `Source/3D/world3d_bake.cpp` (turn 629: 4273 → 1099 lines). The bake now only captures the faces the game itself
 draws (two opposite views per block), keeps the water/grass/road texture lists, the tile-number registration, the
 kerb (`REG2_3D_KERB`, default off), the hole telemetry (`sHoleBits`, `REG2_3D_DEBUGVIEW=holes`) and the dumps, and
-paints one thing of its own: the faces a person painted in `tools/editor3d` (`data/edits3d_<map>.csv`). Turn 640
+paints one thing of its own: the faces a person painted in `tools/editor3d` (`data/edits3d_<map>.csv`). Turn 649
+brought back the map's trees: blocks whose faces resolve to a foliage tile (`tileIsFoliage`) are dropped from the
+world mesh and each 2×2 footprint becomes a `tree_0` model on the ground below (`SetMapTrees`; `bil` 952 blocks →
+119 trees); `REG2_3D_FOLIAGEDBG=1` lists the accepted tiles again. Turn 640
 added the rule the editor works by: what the top-down picture does not show — `Source/MapRenderer.cpp` draws a side
 only when `GetTile(word & tile_idx_mask) != 0` (`draw_left`/`draw_right`), a lid only when `sLidType` is set
 (`RenderFlatBlock`), and walks levels 0..6 drawing each over the last (`Draw`), so a `tile == 0` face, a lid's

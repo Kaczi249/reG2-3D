@@ -22691,3 +22691,25 @@ ring), slivers 16 443 → **16 491**, plan IoU mean 0.9590 → **0.9597**, cross
 Wreck 6, Wreck 1, Wreck 3 and Wreck 0 show the shell's waist (the top view now pinches in over the middle rows the
 art draws narrow), and a hidden game run on the model test stand (Wreck 9, skin 74) shows the burnt body. The Train FB
 (061, 0.9211), the Box Car (006, 0.9261) and the Fire Truck (017, 0.9270) are now the fleet's lowest plan scores.
+
+## Turn 649 — the map's trees are back: foliage blocks become tree models again
+
+The user: "dlaczego modele 3D przestały się ładować? nie widzę modeli drzew w 3D, tych które zostały przygotowane".
+The `.glb` files were loading the whole time (`[models3d] 110 models, 433931 triangles, 0 failed`), but nothing
+planted them: turn 638 removed the tree pass with the rest of the bake's additions and left
+`PortWorld3D::SetMapTrees(NULL, 0)` in `world3d_bake.cpp`, so `PortModels3D::FindTree(0)` never got an instance to
+draw and `GetMapTrees` returned an empty list — the foliage tiles stayed flat in the world mesh.
+
+**Fix (`Source/3D/world3d_bake.cpp`)**, the turn 172/554 tree code restored against the trimmed bake:
+- `tileIsFoliage` (cut-out tile, 20–50 % opaque, dark olive mean palette colour), `REG2_3D_FOLIAGEDBG`, `faceIsFoliage`
+  and `blockIsTree` (any face of the block resolves to a foliage tile) sit beside `tileIsObject`;
+- in the capture loop a block that `blockIsTree` accepts is skipped whole (`treeCells`: its canopy lids and sloped
+  crown walls never reach the world mesh) and the block is not counted as solid;
+- after the capture the 2×2 footprints become `PortWorld3D::MapTree` entries (`SetMapTrees`): ground = highest
+  non-tree lid/slope below, scale from the crown's top level (`/2.25`, clamped 0.40..1.35, ±6 % hash jitter),
+  hash turn, `mVariant = 0` (`tree_0`); log `[render3d] tree models: N foliage blocks -> M trees`.
+
+**Measured**: hidden `bil` run — foliage tiles 219/220 accepted (1 156 and 1 138 of 4 096 opaque), **952 foliage
+blocks → 119 trees** (the turn 554 numbers), captured triangles 352 513 → **349 181** (the dropped canopy geometry),
+screenshot at the 182,193 courtyard shows the tree models again and the top-down view is untouched; hidden `ste` run
+— **2 895 foliage blocks → 364 trees** (also the turn 554 numbers). `reG23D` rebuilt with `tools/build3d.sh`.

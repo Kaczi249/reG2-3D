@@ -1667,3 +1667,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      końcach, 80 na wierszach 84..117). Plan IoU: 081 0,9167 → 0,9341, 078 0,9226 → 0,9392, 073 0,9544 → 0,9623,
      075 0,9516 → 0,9570, 080 0,9598 → 0,9647, 079 0,9394 → 0,9448, 074 0,9481 → 0,9497 (trzy płytsze wraki
      −0,0004..−0,0006); flota 380 369 trójkątów, średnie plan IoU 0,9597, audyty czyste.
+
+649. Modele drzew wracają do bake'u po t638: `world3d_bake.cpp` znowu rozpoznaje kafle liści (`tileIsFoliage`,
+     `REG2_3D_FOLIAGEDBG`), pomija bloki drzew w siatce świata i sadzi modele `tree_0` na stopkach 2×2
+     (`SetMapTrees`) — `bil`: 952 bloki → 119 drzew, 352 513 → 349 181 trójkątów.
