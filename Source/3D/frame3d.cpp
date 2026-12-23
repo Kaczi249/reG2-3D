@@ -5967,10 +5967,11 @@ bool CigaretteQuadForSprite(Sprite* p, PortParticles::Quad* q)
     }
     else
     {
-        // The puff: starts at the hand, widens and thins out as it climbs a hand's height over his head.
-        size = 0.075f + 0.115f * age;
+        // The puff: starts at the hand, widens and thins out as it climbs a hand's height over his head. The game starts
+        // one every tick, so many lie over each other: each of them is small and faint.
+        size = 0.03f + 0.09f * age;
         lift = 0.30f + 0.32f * age;
-        q->mColour[3] = 0.40f * (1.0f - 0.78f * age);
+        q->mColour[3] = 0.15f * (1.0f - age) * (1.0f - age);
     }
     q->mZ = baseZ + lift;
     q->mWidth = size;
