@@ -1849,3 +1849,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      z nadkolem uciętym przez płaszczyznę końca (045) bez ściągania. Przemiat: 1.5 → 0.9686, 2.0 → 0.9687, 4.0/5.0 → 0.9689
      (5.0 czysto, 61 zysków / 8 strat), 6.0 → 0.9690 ale crossings 040/069. 71 modeli, 083 0.9617 → 0.9650, 053 → 0.9791,
      016 → 0.9762, 037 → 0.9688; flota 393 213 tris, średnia 0.9680 → 0.9689.
+696. Pomiar bez zmian w modelach: rozkład błędu planu po 16 koszykach długości (końce +0.79/+0.60 px na stronę, kabina
+     +0.29/+0.36), ranking wierszy po symetrycznej różnicy (017 782, 059 654, 065 577, 061 561 px²) i wykrycie, że część
+     czołówki to artefakt rasteryzacji `plan_iou` (krawędź pudełka równo na granicy wiersza — 059 wiersz 252: 8 trójkątów
+     o półszerokości 6 px). Realna reszta: listwa nadkola (+3 px na przednim łuku, 037 wiersz 10) i lampy końcowe.
+     Zmierzone i odrzucone: TUB_NARROW 0.985/0.97 (0.9662/0.9608), ranga płaszczyzny kabiny (0.9689/0.9688), chamfer
+     `straight_side` 0.0/0.25/0.75 (neutralne), błotnik trzy-bryłowy wg `half_width_at` (bez zmian), listwa nadkola
+     przycięta do planu (0.9693, ale 5 modeli z crossings), przycięcie końców do komórki (symulacja +0.0001).

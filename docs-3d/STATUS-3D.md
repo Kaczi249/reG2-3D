@@ -24251,3 +24251,52 @@ winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicated sets, 0 `--intersect
 call): no effect on the 045 crossing and it put 9 `car_lamp`/`car_paint` pairs on the Coupe 037; a narrower bonnet
 core (0.36 instead of 0.40 of the tub half): no effect on the 045; the arch-lip flare scale (0.9679, 16 models
 worse); the bbox- vs cell-centred `plan_iou` evaluation (cell-centred scores the fleet lower, 0.9675).
+
+## Turn 696 — where the remaining plan error is: the row bias, the raster's boundary row, and five knobs measured flat
+
+A measurement turn on the t695 fleet (plan IoU mean 0.9689, 393 213 triangles, 0 crossings; atlases dumped fresh,
+port 4648). No model changed.
+
+**The per-row bias.** For every car the model's plan silhouette and the sprite's own were rasterised the way
+`plan_iou` does (scale 4, alpha 128) and the half widths compared row by row, then averaged in 16 bins of the car's
+length (model − art, art px per side):
+
+| bin (0 = rear .. 1 = nose) | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| mean | +0.79 | +0.13 | +0.04 | +0.01 | −0.11 | +0.17 | +0.16 | +0.16 | +0.29 | +0.36 | +0.20 | +0.20 | +0.04 | +0.06 | +0.18 | +0.60 |
+
+So t695's end-station pull-back did not remove the tip bias entirely (+0.79 at the tail end, +0.60 at the nose end
+— the art's last rows are often a 1–2 row nub, the taper is capped at 5 px so the smoothed station stays above
+them), and the cabin span still reads a third of a pixel wide per side (bins 8–9) — the `straight_side` flatten's
+0.5 px lift, which t688 already found is the smallest cap the fleet tolerates.
+
+**The biggest per-row deficits are mostly the metric's own edge row.** Ranking the art rows by symmetric difference
+over all 83 cars (art px², per-row bounding spans at scale 4): truck 017 782, train 059 654, 065 577, flat wagon 061
+561, box car 006 481, wreck 076 464, 079 454, tractor 064 410, limousine 033 365, 028 357, 056 346, 072 332, 074
+331, train 060 327. Taken triangle by triangle, several of the top rows are not geometry at all: `plan_iou` fills
+polygons with `ImageDraw.polygon`, which paints the art row a box edge lands on **exactly**. Train 059: the join
+bands (the art's three runs of rows 246..251) are boxes ending at `art_z(252) = −0.96875`, so the raster paints the
+first subrow of row 252 across the whole join width (12.0..72.2 px) while the art's row 252 is only the 12 px
+coupling (36..47): the metric counts 46.8 px² there, yet the triangles actually covering row 252 are 8 paint tris at
+half 6 px. The same shape shows on 017 (art rows 0–1 are a 12 px nub over the model's 28 px body end), 076 row 217
+(the art's 3.6 px spike), 033 rows 216–217, 056, 028, 074 — so the row ranking overstates the end error; a next
+session should not chase it as a modelling defect.
+
+**Where the real remainder is:** the arch lip's outer PAINT band. On the Coupe 037 the art's row 10 is 26 px half
+while the model's paint there is 28.4 px: the tub's own station interpolation is 25.3 px, the lip's front arc
+stands +3 px outside the flank (the arc is sampled at radius `ar + flare` with the offset `0.9 * ARCH_LIP_OFFSET`
+and the flare `max(0.007, width * 0.022)`). And the end fittings: 037's `car_lamp` reaches 31.3 px at row 9
+against the art's 26, the 071's 32.2 against 30.
+
+**Measured and left out this turn** (all against the t695 baseline 0.9689):
+
+| knob | result |
+|---|---|
+| `TUB_NARROW` 0.985 | 0.9662 (57 models worse; crossings 045 8, 069 11) |
+| `TUB_NARROW` 0.97 | 0.9608 (67 worse; crossings 045, 062, 069) — the flank is not a global scale error |
+| cabin flat = 2nd widest station | 0.9689 (3 gains, 4 losses; 035 −0.0011) |
+| cabin flat = 3rd widest station | 0.9688 (11 losses; 070 −0.0059) |
+| `straight_side` chamfer 0.0 / 0.25 / 0.75 | 0.9690 / 0.9690 / 0.9689 (14/11, 13/11, 9/15) — neutral, 0.5 stays |
+| three-box front fender's outer face follows `half_width_at(z)` | no plan change: 037, 083, 016 byte-identical, 033 the same 0.9645 |
+| arch lip clipped to `half_width_at(z)` | **0.9693** (20 gains, 14 losses) but 5 crossing models: 017 70, 021 15, 069 2, 076 11, 079 11 |
+| model ends clamped to the cell (simulated in the metric only) | 0.9689 -> 0.9690 (58 better, 9 worse) — a metric-side effect, not a model fix |
