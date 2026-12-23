@@ -157,6 +157,7 @@ void main()
     vec3 waterN;
     art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);
     n = waterN;
+    gSkyLit = 0.0;
   }
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade));
   if (puddle > 0.001)
