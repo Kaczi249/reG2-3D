@@ -5187,7 +5187,9 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
     // 2D <-> 3D dissolve, the flame stream and the depth pass's sprite cards all show this picture, and the lacquer
     // blur (BlurPaintTexture) belongs to the 3D models' paint, where the car sheet carries it (UploadCarSheet) —
     // blurring the sprite itself dulled and greyed every billboard against the classic 2D frame.
-    upload(SpritePaintPixels(*pEntry), pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId);
+    // Only without the car sheet does the car model sample it too, and then it carries the model's paint.
+    upload(CarSheetOn() ? pEntry->mSource : SpritePaintPixels(*pEntry), pEntry->mSourceW, pEntry->mSourceH,
+           &pEntry->mId);
     // The sheet replaces only the car's plan, rim, end and class maps: the sprite's own texture (mId) is what the
     // billboard pass, the flame stream and the depth pass's sprite cards sample, so it is still uploaded here.
     if (CarSheetOn())
