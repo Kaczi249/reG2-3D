@@ -2027,7 +2027,7 @@ ped 0.13/255, bubble car 0.085/255, night with 16 lamp slots (2391 caster models
 sprite draw loops rasterise nothing (every `glDraw*` is guarded), but they still walk the frame's instances to feed
 the Vulkan capture — and set the GL program's ~30 uniforms and ~12 vertex-attribute calls per draw on the way, three
 passes a frame. `PortModels3DDraw::Draw` now raises `sModelSkipGl` for the length of the walk: the `ModelUniform*`
-wrappers and the per-mesh `glBindBuffer` / `glVertexAttribPointer` block skip the driver call (the wrappers still
+wrappers and the per-mesh `glBindVertexArray` skip the driver call (the wrappers still
 record the values `CaptureModelDraw` copies — `KeepUniform`). The texture binds (`ModelActiveTexture`,
 `ModelBindTexture`) stay: the same loop uploads a sprite's upscaled texture when its tier changes, and skipping the
 bind made `glTexImage2D` write into whatever texture was bound before (measured: the phone booth and the cars came out

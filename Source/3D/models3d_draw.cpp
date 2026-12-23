@@ -30,8 +30,7 @@ using PortModels3DDraw::Instance;
 
 struct GpuMesh
 {
-    GLuint mVbo;
-    GLuint mIbo;
+    GLuint mVao; // the mesh's vertices, indices and their layout: one bind before its draw
     int mIndexCount;
     int mMaterial;
     // A door panel of a car: which of the car's doors it is (-1 for every other mesh), the hinge the panel swings
@@ -269,7 +268,6 @@ GLint uBoneLocs[48];
 GLint uAttach, uAttachMatrix;
 GLint uReflectionClipOn, uReflectionClipZ;
 GLint sSpriteReflectionClipOn, sSpriteReflectionClipZ;
-GLuint sVao;
 
 // The model program's uniforms as they were last set, by location. A mesh sets some 75 of them, nearly all to what the
 // mesh before it had, so a value the program already holds is not sent again; and the Vulkan model capture copies them
@@ -563,12 +561,23 @@ void BuildModel(const GLFuncs& gl, int model)
                 }
             }
         }
-        gl.glGenBuffers(1, &range.mVbo);
-        gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
+        gl.glGenVertexArrays(1, &range.mVao);
+        gl.glBindVertexArray(range.mVao);
+        GLuint buffers[2] = {0, 0};
+        gl.glGenBuffers(2, buffers);
+        gl.glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
         gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), &vertices[0],
                         GL_STATIC_DRAW);
-        gl.glGenBuffers(1, &range.mIbo);
-        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+        static const int kFloats[5] = {3, 3, 2, 4, 4}; // the members of Vertex, in its order
+        size_t offset = 0;
+        for (GLuint a = 0; a < 5; a++)
+        {
+            gl.glEnableVertexAttribArray(a);
+            gl.glVertexAttribPointer(a, kFloats[a], GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(offset));
+            offset += sizeof(float) * static_cast<size_t>(kFloats[a]);
+        }
+        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
         gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(mesh.mIdx.size() * sizeof(uint32_t)),
                         &mesh.mIdx[0], GL_STATIC_DRAW);
         gpu.mMeshes.push_back(range);
@@ -2356,7 +2365,6 @@ bool Ensure(const GLFuncs& gl)
             }
         }
     }
-    gl.glGenVertexArrays(1, &sVao);
     sModels.resize(static_cast<size_t>(PortModels3D::Count()));
 
     sReady = true;
@@ -8213,7 +8221,6 @@ void Draw(const GLFuncs& gl)
         gl.glEnable(GL_BLEND);
         gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     }
-    gl.glBindVertexArray(sVao);
     // The viewport height feeds the on-the-fly car texture scale (CarTextureScale): how many screen pixels a cell
     // spans at the car's distance is what decides how much texel density its sprite needs.
     GLint viewport[4] = {0, 0, 0, 0};
@@ -9241,22 +9248,7 @@ void Draw(const GLFuncs& gl)
             }
             if (!sModelSkipGl)
             {
-                gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-                gl.glEnableVertexAttribArray(0);
-                gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
-                gl.glEnableVertexAttribArray(1);
-                gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 3));
-                gl.glEnableVertexAttribArray(2);
-                gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 6));
-                gl.glEnableVertexAttribArray(3);
-                gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 8));
-                gl.glEnableVertexAttribArray(4);
-                gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 12));
-                gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+                gl.glBindVertexArray(range.mVao);
             }
 #if defined(REG2_VK3D)
             if (PortVkModels::Capturing())
@@ -9381,23 +9373,7 @@ void Draw(const GLFuncs& gl)
                             ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
                             ModelUniform1f(gl, uSpecStrength, spec);
                             ModelUniform1f(gl, uShininess, shininess);
-                            gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-                            gl.glEnableVertexAttribArray(0);
-                            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(0));
-                            gl.glEnableVertexAttribArray(1);
-                            gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(sizeof(float) * 3));
-                            gl.glEnableVertexAttribArray(2);
-                            gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(sizeof(float) * 6));
-                            gl.glEnableVertexAttribArray(3);
-                            gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(sizeof(float) * 8));
-                            gl.glEnableVertexAttribArray(4);
-                            gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(sizeof(float) * 12));
-                            gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+                            gl.glBindVertexArray(range.mVao);
     #if defined(REG2_VK3D)
                             if (PortVkModels::Capturing())
                             {
