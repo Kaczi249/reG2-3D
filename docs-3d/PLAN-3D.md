@@ -1795,3 +1795,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 675. Reguła wypełnień w edytorze (`deck_above`, `fill_record`, `auto_fill`) i `tools/editor3d/autofill.py`:
      przeskanowane wszystkie 17 map z folderu danych (190 135 ścian), każda ma własny `facefills_<map>.csv` w danych
      i kopię w `assets/facefills/`; reguła odtwarza dotychczasowy `bil.csv` co do bajtu (29 665 wierszy).
+676. Spód każdego kształtu: `under_corners` w edytorze i tabelki `kDiagLidIdx`/`kPartRect` w bake (trójkąt
+     półkomórki diagonali, prostokąt bloku częściowego, kwadrat skosu) — bil 29 665 → 31 801 ścian (belki
+     diagonalne 292 mają spód), wszystkie mapy 198 149; bake: 31 801 z 31 801 (0 pominiętych).

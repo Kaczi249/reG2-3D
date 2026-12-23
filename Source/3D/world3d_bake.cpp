@@ -1386,7 +1386,9 @@ bool Bake()
                 const bool editRamp = !editFlat && editShape < 0xB4;  // a gradient slope block
                 const bool editDiag = editShape >= 0xB4 && editShape <= 0xC0;  // DIAGONAL_WALL_UP_LEFT .. DOWN_RIGHT
                 const bool rampFace = editRamp && side <= 4 && rampFaceFlag;
-                if (!((side <= 5 && editFlat) || rampFace || (side == 6 && editDiag)))
+                // The underside of any block is its own footprint at the block's bottom (square, ramp, slope
+                // corner, partial rectangle or the half-cell triangle of a diagonal) — so side 5 always fits.
+                if (!((side <= 4 && editFlat) || rampFace || side == 5 || (side == 6 && editDiag)))
                 {
                     skipped++;  // a shaped block's face is not the cell square and the row does not say `ramp`
                     continue;
@@ -1473,14 +1475,65 @@ bool Bake()
                 }
                 else if (side == 5)
                 {
-                    // The underside of the lid: the lid's own square at the block's bottom, facing down.
-                    corners[0][0] = fx;        corners[0][1] = fy;        corners[0][2] = z0;
-                    corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = z0;
-                    corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
-                    corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = z0;
+                    // The block's underside: its footprint at the block's own bottom, facing down — the lid's
+                    // square for a flat block (a bridge deck), a ramp or a slope corner, the partial block's
+                    // rectangle, the half-cell triangle of a diagonal wall block (MapRenderer::draw_lid's
+                    // sDiagonalLidType corners).
+                    static const unsigned char kDiagLidIdx[8][3] = {{1, 2, 3}, {0, 2, 3}, {0, 1, 2}, {3, 0, 1},
+                                                                   {1, 2, 3}, {0, 2, 3}, {0, 1, 2}, {3, 0, 1}};
+                    static const float kPartRect[9][4] = {
+                        {0.0f, 0.375f, 0.0f, 1.0f},   {0.625f, 1.0f, 0.0f, 1.0f},   {0.0f, 1.0f, 0.0f, 0.375f},
+                        {0.0f, 1.0f, 0.625f, 1.0f},   {0.0f, 0.375f, 0.0f, 0.375f}, {0.625f, 1.0f, 0.0f, 0.375f},
+                        {0.625f, 1.0f, 0.625f, 1.0f}, {0.0f, 0.375f, 0.625f, 1.0f}, {0.375f, 0.625f, 0.375f, 0.625f}};
+                    const float sq[4][2] = {{fx, fy}, {fx + 1.0f, fy}, {fx + 1.0f, fy + 1.0f}, {fx, fy + 1.0f}};
+                    int idx[4] = {0, 1, 2, 3};
+                    int nCorners = 4;
+                    if (editShape >= 0xB4 && editShape <= 0xD0)
+                    {
+                        const unsigned char* pIdx = kDiagLidIdx[(editShape - 0xB4) >> 2];
+                        idx[0] = pIdx[0]; idx[1] = pIdx[1]; idx[2] = pIdx[2];
+                        nCorners = 3;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            corners[k][0] = sq[idx[k]][0];
+                            corners[k][1] = sq[idx[k]][1];
+                            corners[k][2] = z0;
+                        }
+                    }
+                    else if (editShape >= 0xD4 && editShape <= 0xF4)
+                    {
+                        const float* r = kPartRect[(editShape - 0xD4) >> 2];
+                        corners[0][0] = fx + r[0]; corners[0][1] = fy + r[2]; corners[0][2] = z0;
+                        corners[1][0] = fx + r[1]; corners[1][1] = fy + r[2]; corners[1][2] = z0;
+                        corners[2][0] = fx + r[1]; corners[2][1] = fy + r[3]; corners[2][2] = z0;
+                        corners[3][0] = fx + r[0]; corners[3][1] = fy + r[3]; corners[3][2] = z0;
+                    }
+                    else
+                    {
+                        for (int k = 0; k < 4; k++)
+                        {
+                            corners[k][0] = sq[k][0];
+                            corners[k][1] = sq[k][1];
+                            corners[k][2] = z0;
+                        }
+                    }
+                    float sqUv[4][2];
+                    TileFaceUv(4, word, sqUv);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        const int si = k < nCorners ? idx[k] : 0;
+                        uv[k][0] = sqUv[si][0];
+                        uv[k][1] = sqUv[si][1];
+                    }
                     triOrder[0][0] = 0; triOrder[0][1] = 2; triOrder[0][2] = 1;
-                    triOrder[1][0] = 0; triOrder[1][1] = 3; triOrder[1][2] = 2;
-                    TileFaceUv(4, word, uv);
+                    if (nCorners == 3)
+                    {
+                        triOrder[1][0] = 0; triOrder[1][1] = 0; triOrder[1][2] = 0;  // a triangle: no second pass
+                    }
+                    else
+                    {
+                        triOrder[1][0] = 0; triOrder[1][1] = 3; triOrder[1][2] = 2;
+                    }
                 }
                 else
                 {

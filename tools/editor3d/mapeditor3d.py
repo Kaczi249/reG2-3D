@@ -196,6 +196,23 @@ def ramp_face_corners(slope, x, y, level, side):
     return [[fx, fy, a], [fx + 1, fy, b], [fx + 1, fy + 1, c], [fx, fy + 1, d]]
 
 
+def under_corners(slope, x, y, level):
+    """A block's footprint at its own bottom — what is seen from below: the cell square for a flat block, a ramp
+    or a slope corner, the partial rectangle of a partial block, the half-cell triangle of a diagonal wall
+    block (MapRenderer::draw_lid sDiagonalLidType). Returns (corners, square corner indices for the tile's uv)."""
+    sb = slope & 0xFC
+    fx, fy, z0 = float(x), float(y), float(level)
+    sq = [[fx, fy, z0], [fx + 1, fy, z0], [fx + 1, fy + 1, z0], [fx, fy + 1, z0]]
+    if sb in DIAG_LIDS:
+        idx = list(DIAG_LIDS[sb][0])
+        return [sq[k] for k in idx], idx
+    if sb in PARTIAL_SHAPES:
+        px0, px1, py0, py1 = PARTIAL_SHAPES[sb]
+        return [[fx + px0, fy + py0, z0], [fx + px1, fy + py0, z0],
+                [fx + px1, fy + py1, z0], [fx + px0, fy + py1, z0]], [0, 1, 2, 3]
+    return sq, [0, 1, 2, 3]
+
+
 def partial_face_corners(x, y, level, side, px0, px1, py0, py1):
     """Ściana prostokąta bloku częściowego (DrawPartialBlock*): krawędź prostokąta od z=level do z=level+1."""
     fx0, fx1, fy0, fy1 = x + px0, x + px1, y + py0, y + py1
@@ -1004,10 +1021,10 @@ def auto_fill(m):
     for i in range(m.count):
         x, y, level = m.bx[i], m.by[i], m.bl[i]
         shape = block_shape(m.slope[i])
+        if has_room_below(m, i) and under_open_below(m, i):
+            kind = "gap:lid" if (m.lid[i] & TILE_MASK) != 0 else "gap:suggested"
+            out.append(fill_record(m, (x, y, level, SIDE_UNDER), kind))
         if shape == "flat":
-            if has_room_below(m, i) and under_open_below(m, i):
-                kind = "gap:lid" if (m.lid[i] & TILE_MASK) != 0 else "gap:suggested"
-                out.append(fill_record(m, (x, y, level, SIDE_UNDER), kind))
             if deck_above(m, i):
                 if not m.cell_is_air(x, y, level) and (m.lid[i] & TILE_MASK) == 0:
                     out.append(fill_record(m, (x, y, level, SIDE_LID), "bridge:road"))
@@ -1369,7 +1386,7 @@ def build_edit_layer(m, edits, opts=None):
                 continue
         shape = block_shape(m.slope[i])
         ramp = e.get("slope") == "ramp" and shape == "ramp" and side <= SIDE_LID
-        if shape != "flat" and not ramp and side != SIDE_DIAG:
+        if shape != "flat" and not ramp and side not in (SIDE_UNDER, SIDE_DIAG):
             continue  # the face of a shaped block is not the cell square — do not draw a square in the air
         w = e["word"]
         tile = w & TILE_MASK
@@ -1387,10 +1404,17 @@ def build_edit_layer(m, edits, opts=None):
             nl = math.hypot(nx, ny) or 1.0
             off = (nx / nl * 0.03, ny / nl * 0.03, 0.0)
         else:
-            c = ramp_face_corners(m.slope[i], x, y, level, side) if ramp else face_corners(x, y, level, side)
-            uv = face_tile_uv(SIDE_LID if side in (SIDE_LID, SIDE_UNDER) else side, w)
             if side == SIDE_UNDER:
+                c, cidx = under_corners(m.slope[i], x, y, level)
+                uvq = face_tile_uv(SIDE_LID, w)
+                uv = [uvq[k] for k in cidx]
                 off = (0.0, 0.0, -0.03)
+            else:
+                c = ramp_face_corners(m.slope[i], x, y, level, side) if ramp \
+                    else face_corners(x, y, level, side)
+                uv = face_tile_uv(SIDE_LID if side == SIDE_LID else side, w)
+            if side == SIDE_UNDER:
+                pass
             elif side == SIDE_LID:
                 off = (0.0, 0.0, 0.03)
             else:
@@ -1400,7 +1424,8 @@ def build_edit_layer(m, edits, opts=None):
         b = buf(level, x, y)
         if side == SIDE_UNDER:
             tri(b, c[0], c[2], c[1], uv[0], uv[2], uv[1], tile)
-            tri(b, c[0], c[3], c[2], uv[0], uv[3], uv[2], tile)
+            if len(c) > 3:
+                tri(b, c[0], c[3], c[2], uv[0], uv[3], uv[2], tile)
         else:
             tri(b, c[0], c[1], c[2], uv[0], uv[1], uv[2], tile)
             tri(b, c[0], c[2], c[3], uv[0], uv[2], uv[3], tile)
