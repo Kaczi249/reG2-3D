@@ -169,7 +169,7 @@ void BeforeCharUpdate(Char* pChar)
 Fix16 JumpSpeed(Char* pChar, Fix16 velocity)
 {
     Ped* pPed = NULL;
-    if (!pChar || !IsLocalPlayerChar(pChar, &pPed) || IsNetworkGame() || !PortSettings::JumpAssist())
+    if (!pChar || !IsLocalPlayerChar(pChar, &pPed) || IsNetworkGame() || PortSaves::Replaying() || !PortSettings::JumpAssist())
     {
         return velocity;
     }
