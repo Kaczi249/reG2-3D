@@ -5248,15 +5248,15 @@ bool TopDown3D()
     return sTopDown3D;
 }
 
-float ViewBoundsExtra()
+float ViewBoundsReach()
 {
-    if (!sTppOn || !sWorldBaked || !PortWorld3D::HasGeometry() || !PortPass3D::Ready() ||
+    if (!sTppOn || PortReplaying() || !sWorldBaked || !PortWorld3D::HasGeometry() || !PortPass3D::Ready() ||
         PortWorld3D::Capturing() || getenv("REG2_3D_DRAW2D"))
     {
         return 0.0f;
     }
     const char* pCells = getenv("REG2_3D_VIEWBOX");
-    const float cells = pCells && *pCells ? static_cast<float>(atof(pCells)) : 12.0f;
+    const float cells = pCells && *pCells ? static_cast<float>(atof(pCells)) : 18.0f;
     return cells > 0.0f ? cells : 0.0f;
 }
 
@@ -6362,7 +6362,7 @@ float BonnetTopHeight(int model)
 // same sprite in one frame — plus the model-fade lines in
 // models3d_draw.cpp (UpdateModelFades: a model the game stopped handing in, one that came back after a gap).
 // Turn 615: a car that the game's 2D view box dropped from view a few cells from the camera left a fading 3D ghost
-// copy behind it, which on a ramp read as a car doubling and rising; ViewBoundsExtra widens that box in the 3D view.
+// copy behind it, which on a ramp read as a car doubling and rising; ViewBoundsReach stretches that box in the 3D view.
 static bool sDupDbg = getenv("REG2_3D_DUPDBG") != nullptr;
 
 static bool DupLogFirstTime(const void* p)
@@ -9675,14 +9675,14 @@ void PresentTpp()
             }
         }
     }
-    // REG2_3D_VIEWDBG=1: every 240 frames the game's view box (widened by ViewBoundsExtra in the 3D view), and how
+    // REG2_3D_VIEWDBG=1: every 240 frames the game's view box (stretched by ViewBoundsReach in the 3D view), and how
     // many model instances the frame drew.
     if (getenv("REG2_3D_VIEWDBG"))
     {
         static int sViewDbgFrames;
         if ((sViewDbgFrames++ % 240) == 0 && gViewCamera)
         {
-            LogLine("[viewbox] extra %.1f box %.1f..%.1f %.1f..%.1f models %d\n", ViewBoundsExtra(),
+            LogLine("[viewbox] reach %.1f box %.1f..%.1f %.1f..%.1f models %d\n", ViewBoundsReach(),
                     gViewCamera->mViewBounds.mLeft.ToFloat(), gViewCamera->mViewBounds.mRight.ToFloat(),
                     gViewCamera->mViewBounds.mTop.ToFloat(), gViewCamera->mViewBounds.mBottom.ToFloat(),
                     PortModels3DDraw::Count());
