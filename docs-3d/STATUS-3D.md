@@ -22853,3 +22853,41 @@ The editor no longer re-derives block shapes at all when a mesh dump is present:
   message says which: `geometria: z gry (mesh3d_bil.csv)` / `edytora (kształty)`).
 - Checked (offscreen, bil with the game mesh): load 0.77 s total, street view draws 50 938 triangles, rooftop view
   41 857, 20 799 gaps still listed, the picture matches the earlier game-mesh view.
+
+## Turn 652 — Phase A of the GitHub repair plan: 30 upstream PRs merged (the clean series plus #261, #242, #255, #256)
+
+The user: "Zacznij naprawę i implementację, tylko inne sesje robią inne rzeczy, żeby nie było konfliktów". Other
+sessions were working in `Source/3D/**`, the shaders, `gbh_api.cpp`, `mis2scr.py` and the editor, so only upstream
+PRs whose files stay out of their way were merged — no 3D-layer file was touched by this turn. The 26 clean PRs of
+the jochenparm crash/regression series came first, in ascending order: **#232–#241, #243–#250, #252–#254,
+#257–#260, #262** (the 0.10.1 regressions: #241 fonts #221/#231/#219, #243 phones #219, #244 HUD #134, #236 #170;
+the crash fixes in cars, peds, crews, garages, police, sprite grid, network, server, input, window, sound, day-night,
+menus, map drawing, streets). Then the four PRs that needed a conflict resolved or had to wait for the series:
+
+- **#261 — settings and saves** (`port_platform.hpp`, `registry.cpp`, `window.cpp`, `menu.cpp`, `saves.cpp`,
+  `saves.hpp`). Resolved: `menu.cpp` keeps our `port_MousePos`/`port_MouseMovedFrame`/`port_FrameCount` declarations
+  next to the PR's `bool port_DeferRegistrySaves(bool)`; `saves.cpp` `Commit` keeps the manual slot's backup
+  (`sWriting == kWritingAutosave || sWriting == kWritingManual`) together with the PR's `IsValid(pFileName)` check.
+- **#242 — city map** (#162, #226; `mouse.cpp`, `minimap_data.cpp`, `minimap_internal.hpp`, `city_map.cpp`).
+  Resolved in `HandleInput`: our pause-map extras stay (`inside` excludes the legend panel `OnCityPanel`, the
+  tab-bar click forwarding to `sCityOutsideClick`), the PR's wheel anywhere (`if (wheel)`, centre when beside the
+  map) and the press-only-from-`leftClicks` waypoint rule go in; the label test reads `d.mAcross`.
+- **#255 — missions handles + crane sound** (#170) and **#256 — mission orders to the gone** (#179): merged clean
+  once #234 was in (they had conflicted with #234 in `Source/PedGroup.cpp` when tested before the series was in).
+
+**Ledger (`tools/repo/upstream_report.py`)**: a PR branch merged into our `main` ahead of upstream is upstream's
+code, not ours — new `merged_pr_heads()` folds every `refs/remotes/upstream/pr/<N>` that is an ancestor of `HEAD`
+into the base (`merge-tree` + `commit-tree`, in first-parent merge order), so their hunks are not reported as
+unmarked. After the 30 merges `--check` is green with the same 122 modified upstream files as before
+(`base 553d268913`-style synthetic base; rule in `UPSTREAM-DIFF.md`).
+
+**Measured** (validation in a detached worktree at the committed HEAD, away from the other sessions' uncommitted
+files and the running `release/release-linux/reG23D`): `tools/build3d.sh` from scratch 278 targets, **0 errors**;
+`ctest` **8/8** (`test_core`, `test_encoder`, `test_transport`, `test_bot`, `test_rounds`, `test_link_warning`,
+`test_pacing`, `test_mis2scr`); hidden run API 4603: `frame=5945 view=2d … fps=145`, 0 error lines in the log;
+Russian pause menu (`language = sz:ru`, Esc, shot): `КАРТА`, `НАСТРОЙКИ`, `ИГРА`, `ПРОДОЛЖИТЬ ИГРУ` and 18 gold
+district names drawn clean (the #241 font fix and #242's district list together). **#251 is left open on purpose**:
+it conflicts in the 5 particle files (`blood_effects`, `fire_smoke`, `gun_fx`, `shot_flash`, `view.cpp`) that
+belong to the particle rebuild (Open item 38) another session is in; the other conflicts are closed. Next:
+Phase B (#200, #178, #171, #172, #140, #168, #228) and the small clean PRs (#188, #180, #181, #183, #179, #167,
+#147, #196, #195, #124) — none of them in the files the other sessions hold.

@@ -19,10 +19,14 @@ ukryty start (`/tmp/rel-t652/reG23D`, API 4601: `frame=2086 view=tpp renderer=op
   bazy (`merge-tree` + `commit-tree` w kolejności merge'y z pierwszego rodzica), więc ich hunki nie są zgłaszane
   jako niemarkowane zmiany `reG2-3D`. Po tym, jak upstream sam zmerguje te PR-y, baza przechodzi na `upstream/main`
   i zwijanie jest puste. Sprawa opisana w `UPSTREAM-DIFF.md`.
-- **Otwarte konflikty (do zrobienia, nie ruszane — pliki prac innych sesji / wspólne)**: `#242` (`city_map.cpp`),
-  `#251` (5 plików cząsteczek), `#255`/`#256` (`PedGroup.cpp` vs `#234`), `#261` (`menu.cpp`, `saves.cpp`).
-- **Następne kroki**: `#261` (poza plikami 3D — można rozwiązać od razu), `#242`, `#255`/`#256` (ręcznie albo
-  rebase u autora), `#251` po zamknięciu punktu 38; potem Faza B (#200, #178, #171, #172, #140, #168, #228).
+- **Dodatkowo scalone w tym samym turnie (konflikty rozwiązane)**: `#261` (`menu.cpp` deklaracje nasze + `bool
+  port_DeferRegistrySaves`; `saves.cpp` `Commit`: nasz slot ręczny + `IsValid`), `#242` (`city_map.cpp`
+  `HandleInput`: nasze `OnCityPanel`/`sCityOutsideClick` + kółko z PR, waypoint tylko z `leftClicks`), `#255` i
+  `#256` (po #234 `Source/PedGroup.cpp` zmergował się sam). Razem **30 PR-ów serii**.
+- **Otwarty konflikt**: `#251` (5 plików cząsteczek) — pliki prac innej sesji (item 38), zostaje otwarty do
+  zamknięcia punktu 38.
+- **Następne kroki**: Faza B (#200, #178, #171, #172, #140, #168, #228) i małe czyste PR-y (#188, #180, #181,
+  #183, #179, #167, #147, #196, #195, #124) — żaden nie leży w plikach trzymanych przez inne sesje.
 
 ## Metoda (bez zmian w kodzie)
 

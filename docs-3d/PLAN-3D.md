@@ -1692,3 +1692,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 651. Edytor czyta siatkę wprost z gry: `REG2_3D_TRIDUMP` → `load_tridump` → te same chunki co `build_mesh`
      (`<data>/mesh3d_<mapa>.csv` albo `--mesh`); zero reguł kształtów, kształty z Pythona zostają tylko jako
      zastępstwo, gdy dumpu nie ma.
+
+652. Faza A planu naprawczego: 30 PR-ów upstreamu zmergowanych (seria #232–#241, #243–#250, #252–#254, #257–#260,
+     #262 czysto; #261, #242, #255, #256 po rozwiązaniu — `menu.cpp`/`saves.cpp` i `city_map.cpp` zachowują nasze
+     dodatki, `PedGroup.cpp` zmergował się sam po #234). `upstream_report.py` zwija zmergowane gałęzie PR
+     (`refs/remotes/upstream/pr/N`) do syntetycznej bazy (`merged_pr_heads()`), żeby `--check` został zielony.
+     #251 (5 plików cząsteczek, item 38) zostaje otwarty — pliki prac innej sesji. Build 278 celów, ctest 8/8,
+     ukryty start API 4603 ok, menu rosyjskie rysuje `КАРТА`/`НАСТРОЙКИ`/`ИГРА` i 18 nazw dzielnic.
