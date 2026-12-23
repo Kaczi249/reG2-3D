@@ -1179,6 +1179,14 @@ u32 InputRecorder_67F8B0::get_input_bits()
                 }
                 InputRecorder_67F8B0::replay_save(control_status);
             }
+#if defined(GTA2_PORT)
+            else
+            {
+                // Port: without the window's focus nothing is held: the player walked, drove or fired on by himself. The
+                // bits stay for its return, which drops those let go meanwhile (flush_keyboard_and_gamepad).
+                return 0;
+            }
+#endif
             break;
     }
 
