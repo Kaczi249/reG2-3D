@@ -8172,12 +8172,13 @@ void Draw(const GLFuncs& gl)
                 {
                     const float white[4] = {1.0f, 1.0f, 1.0f, alpha};
                     // Turn 540: a top-down card takes the alpha, no-depth-write, no-depth-test pipeline (2):
-                    // the same order-over-depth picture the GL path draws with the depth test off.
+                    // the same order-over-depth picture the GL path draws with the depth test off. A fading card is
+                    // blended over the picture too, not added to it.
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f,
                                       instance.mSunLift, plainCards ? 1.0f : 0.0f, white,
-                                      topDownCards ? 0 : (fading ? 1 : 0), (fading || topDownCards) ? 0 : 1,
-                                      topDownCards ? 1 : 1, instance.mDepthZ, instance.mUnlitCard ? 1.0f : 0.0f);
+                                      0, (fading || topDownCards) ? 0 : 1, 1, instance.mDepthZ,
+                                      instance.mUnlitCard ? 1.0f : 0.0f);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())
