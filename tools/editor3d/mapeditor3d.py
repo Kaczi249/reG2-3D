@@ -247,6 +247,7 @@ class MapData:
         for i in range(self.count):
             self.index[(self.bl[i] << 16) | (self.by[i] << 8) | self.bx[i]] = i
         self._common_wall = None
+        self._common_lid = None
 
     def block_at(self, x, y, level):
         if x < 0 or y < 0 or level < 0 or x > 255 or y > 255 or level > 7:
@@ -283,6 +284,14 @@ class MapData:
         if self.arrows[i] != 0:
             return False
         return (self.lid[i] | self.left[i] | self.right[i] | self.top[i] | self.bottom[i]) & TILE_MASK == 0
+
+    def common_lid_tile(self):
+        """Najczęstszy kafel wieka (dach / jezdnia): ostatnia deska ratunku dla połaci bez własnej tekstury."""
+        if self._common_lid is None:
+            arr = np.asarray(self.lid, dtype=np.uint16) & TILE_MASK
+            counts = np.bincount(arr[arr != 0], minlength=1024) if arr.size else np.zeros(1024, dtype=np.int32)
+            self._common_lid = int(np.argmax(counts)) or 1
+        return self._common_lid
 
     def common_wall_tile(self):
         """Najczęstszy kafel ścienny mapy: ostatnia deska ratunku dla ściany bez własnej tekstury."""
@@ -641,6 +650,52 @@ def under_open_below(m, i):
         if any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
             return False
     return False
+
+
+def face_map_word(m, i, side):
+    """Słowo ściany prosto z mapy (bez edycji): wieko i jego spód to `m.lid`, ukos to słowo przekątnej."""
+    if side in (SIDE_LID, SIDE_UNDER):
+        return m.lid[i]
+    if side == SIDE_DIAG:
+        sb = m.slope[i] & 0xFC
+        return diag_word_block(m, i, sb) if sb in (0xB4, 0xB8, 0xBC, 0xC0) else 0
+    return m.word(i, side)
+
+
+def fill_region(m, hit, opts=None, limit=4000):
+    """Kubełek: ściany w jednej płaszczyźnie, przylegające do wskazanej i z tym samym kaflem mapy — rząd ścian
+    wzdłuż ściany albo cała połać wieka / spodu. Zwraca (lista trafień, czy przycięte limitem)."""
+    opts = opts or GAP_OPTS
+    x, y, level, side = hit
+    i = m.block_at(x, y, level)
+    if i < 0:
+        return [], False
+    if side in (SIDE_LEFT, SIDE_RIGHT):
+        steps = ((0, -1), (0, 1))
+    elif side in (SIDE_TOP, SIDE_BOTTOM):
+        steps = ((-1, 0), (1, 0))
+    elif side in (SIDE_LID, SIDE_UNDER):
+        steps = ((-1, 0), (1, 0), (0, -1), (0, 1))
+    else:
+        return [hit], False
+    tile0 = face_map_word(m, i, side) & TILE_MASK
+    out = []
+    stack = [hit]
+    seen = {hit}
+    while stack:
+        hx, hy, hl, hs = stack.pop()
+        j = m.block_at(hx, hy, hl)
+        if j < 0 or (face_map_word(m, j, hs) & TILE_MASK) != tile0 or not face_visible(m, j, hs, opts):
+            continue
+        out.append((hx, hy, hl, hs))
+        if len(out) >= limit:
+            return out, True
+        for dx, dy in steps:
+            nb = (hx + dx, hy + dy, hl, hs)
+            if nb not in seen:
+                seen.add(nb)
+                stack.append(nb)
+    return out, False
 
 
 GAP_KINDS = ("wall", "under", "diag")
@@ -1005,7 +1060,7 @@ class MapView(QOpenGLWidget):
         self.setMinimumSize(480, 320)
         self.map = None
         self.opts = {"levels": [True] * 8, "empty": False, "xray": False, "under": True, "fog": True,
-                     "hidden_only": False, "gaps_only": False, "gap_set": None,
+                     "hidden_only": False, "gaps_only": False, "gap_set": None, "marks": True,
                      "speed": 14.0, "far": 220.0, "fov": 75.0, "gamma": 1.0}
         self.edits = {}
         self.chunks = []
@@ -1014,6 +1069,7 @@ class MapView(QOpenGLWidget):
         self._atlas_dirty = False
         self._pending = False
         self.spawns = []
+        self.marks = []
         self.tex = None
         self.vao = None
         self.extra_buf = None
@@ -1253,6 +1309,12 @@ class MapView(QOpenGLWidget):
                 continue
             set_uniform(ps, "uColor", 1.0, 0.72, 0.25, 0.45)
             self._draw_extra(ps, np.asarray(pts, dtype=np.float32).reshape(6, 3))
+        if self.opts.get("marks") and self.marks:
+            # bez testu głębi: znacznik braku ma być widać także przez bryłę, za którą jest
+            f.glDisable(GL_DEPTH_TEST)
+            set_uniform(ps, "uColor", 0.15, 1.0, 0.55, 0.85)
+            self._draw_extra(ps, self._mark_geometry(self.marks))
+            f.glEnable(GL_DEPTH_TEST)
         for sx, sy, sz in self.spawns:
             set_uniform(ps, "uColor", 1.0, 0.25, 0.85, 0.9)
             pts = []
@@ -1270,6 +1332,17 @@ class MapView(QOpenGLWidget):
             self.fps = self._frames * 1000.0 / ms
             self._frames = 0
             self._last_tick.restart()
+
+    @staticmethod
+    def _mark_geometry(centres, size=0.42, thick=0.07):
+        """Dwa prostopadłe krzyżyki na każdym punkcie — znacznik widać z każdej strony."""
+        pts = []
+        for c in centres:
+            x, y, z = float(c[0]), float(c[1]), float(c[2])
+            for quad in (((x - size, y, z), (x - size, y, z + thick), (x + size, y, z + thick), (x + size, y, z)),
+                         ((x, y - size, z), (x, y - size, z + thick), (x, y + size, z + thick), (x, y + size, z))):
+                pts += [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
+        return np.asarray(pts, dtype=np.float32)
 
     def _draw_buffer(self, prog, buf, n):
         buf.bind()
@@ -1909,6 +1982,8 @@ def suggestion_ceiling(m, hit):
         cands = [(nx, ny, level + 1), (x, y, level + 1), (x, y, level), (nx, ny, level)]
     elif side == SIDE_DIAG:
         cands = [(x, y, level + 1), (x, y, level)]
+    elif side == SIDE_UNDER:
+        cands = [(x, y, level)]  # spód bierze kafel własnego wieka
     else:
         cands = [(x, y, level + 1), (x, y, level - 1)]
     for cx, cy, lv in cands:
@@ -1924,6 +1999,29 @@ def suggestion_smart(m, hit):
     najczęstszy kafel ścienny mapy. Zwraca (kafel, tryb, opis)."""
     x, y, level, side = hit
     i = m.block_at(x, y, level)
+    if side in (SIDE_LID, SIDE_UNDER):
+        # połać: własne wieko, potem wieka sąsiadów z tej samej płaszczyzny (to ta sama połać)
+        if i >= 0 and (m.lid[i] & TILE_MASK) != 0:
+            return m.lid[i] & TILE_MASK, (m.lid[i] >> 13) & 7, "wieko tego bloku"
+        votes = {}
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            j = m.block_at(x + dx, y + dy, level)
+            if j >= 0 and (m.lid[j] & TILE_MASK) != 0:
+                key = (m.lid[j] & TILE_MASK, (m.lid[j] >> 13) & 7)
+                votes[key] = votes.get(key, 0) + 1
+        if votes:
+            best = max(votes, key=lambda k: votes[k])
+            return best[0], best[1], "sąsiednie wieko tej samej płaszczyzny"
+        votes = {}
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)):
+            j = m.block_at(x + dx, y + dy, level)
+            if j >= 0 and (m.lid[j] & TILE_MASK) != 0:
+                key = (m.lid[j] & TILE_MASK, (m.lid[j] >> 13) & 7)
+                votes[key] = votes.get(key, 0) + 1
+        if votes:
+            best = max(votes, key=lambda k: votes[k])
+            return best[0], best[1], "wieko z okolicy (2 kratki)"
+        return m.common_lid_tile(), 0, "najczęstszy kafel wieka w mapie"
     if i >= 0:
         for other in range(4):
             w = m.word(i, other)
@@ -1932,6 +2030,16 @@ def suggestion_smart(m, hit):
         if (m.lid[i] & TILE_MASK) != 0:
             w = m.lid[i]
             return w & TILE_MASK, (w >> 13) & 7, "wieko tego bloku"
+    if side in (SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM):
+        # najpierw ta sama fasada: ściana w tym samym rzędzie (do 8 kratek w obie strony)
+        steps = ((0, 1), (0, -1)) if side in (SIDE_LEFT, SIDE_RIGHT) else ((1, 0), (-1, 0))
+        for dist in range(1, 9):
+            for dx, dy in steps:
+                j = m.block_at(x + dx * dist, y + dy * dist, level)
+                if j >= 0:
+                    w = m.word(j, side)
+                    if (w & TILE_MASK) != 0:
+                        return w & TILE_MASK, (w >> 13) & 7, "ściana obok w tym samym rzędzie"
     if side in (SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM):
         nx, ny = x + NEIGHBOUR[side][0], y + NEIGHBOUR[side][1]
         j = m.block_at(nx, ny, level)
@@ -1964,6 +2072,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.spawn_points = []
         self._tick_count = 0
         self.gaps = []
+        self.recent = []
         self.gap_counts = {k: 0 for k in GAP_KINDS}
         self.gap_rows = []
         self._gap_cam = np.zeros(3)
@@ -2052,6 +2161,16 @@ class EditorWindow(QtWidgets.QMainWindow):
         act.setShortcut(QtGui.QKeySequence("I"))
         act.triggered.connect(lambda: self.set_eyedropper(True))
         m_edit.addSeparator()
+        act = m_edit.addAction("Kubełek: powiel na ścianę / połać")
+        act.setShortcut(QtGui.QKeySequence("B"))
+        act.triggered.connect(self.bucket_fill)
+        act = m_edit.addAction("Kafel inteligentnie")
+        act.setShortcut(QtGui.QKeySequence("Z"))
+        act.triggered.connect(self.tile_smart)
+        act = m_edit.addAction("Kafel z sufitu")
+        act.setShortcut(QtGui.QKeySequence("C"))
+        act.triggered.connect(self.tile_from_ceiling)
+        m_edit.addSeparator()
         act = m_edit.addAction("Następny brak (top-down nie widzi)")
         act.setShortcut(QtGui.QKeySequence("N"))
         act.triggered.connect(lambda: self.gap_next(1))
@@ -2103,6 +2222,11 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.act_gaps.setCheckable(True)
         self.act_gaps.setShortcut(QtGui.QKeySequence("G"))
         self.act_gaps.triggered.connect(self.options_changed)
+        self.act_marks = m_view.addAction("Znaczniki braków w widoku")
+        self.act_marks.setCheckable(True)
+        self.act_marks.setChecked(True)
+        self.act_marks.setShortcut(QtGui.QKeySequence("M"))
+        self.act_marks.triggered.connect(self.options_changed)
         self.act_fog = m_view.addAction("Mgła")
         self.act_fog.setCheckable(True)
         self.act_fog.setChecked(True)
@@ -2130,6 +2254,7 @@ class EditorWindow(QtWidgets.QMainWindow):
 
         self.info = QtWidgets.QLabel("Kliknij w mapę, żeby wskazać ścianę (Shift+klik = zaznaczenie wielokrotne).")
         self.info.setWordWrap(True)
+        self.info.setMinimumHeight(104)
         self.info.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
         lay.addWidget(self.info)
 
@@ -2202,12 +2327,28 @@ class EditorWindow(QtWidgets.QMainWindow):
         gap_row.addWidget(self.btn_gap_next)
         gap_row.addWidget(self.btn_gap_fill)
         lay.addLayout(gap_row)
+        self.gap_kind = QtWidgets.QComboBox()
+        for label, kind in (("wszystkie braki", None), ("ściany", "wall"), ("spody", "under"), ("ukosy", "diag")):
+            self.gap_kind.addItem(label, kind)
+        self.gap_kind.currentIndexChanged.connect(lambda _i: self.refresh_gap_list())
+        lay.addWidget(self.gap_kind)
         self.gap_list = QtWidgets.QListWidget()
         self.gap_list.setMaximumHeight(140)
         self.gap_list.itemClicked.connect(self._gap_clicked)
         lay.addWidget(self.gap_list)
         self.btn_gap_next.clicked.connect(lambda: self.gap_next(1))
         self.btn_gap_fill.clicked.connect(self.gap_fill)
+
+        lay.addWidget(QtWidgets.QLabel("Ostatnie kafle"))
+        self.recent_list = QtWidgets.QListWidget()
+        self.recent_list.setViewMode(QtWidgets.QListWidget.IconMode)
+        self.recent_list.setFlow(QtWidgets.QListWidget.LeftToRight)
+        self.recent_list.setResizeMode(QtWidgets.QListWidget.Adjust)
+        self.recent_list.setIconSize(QtCore.QSize(44, 44))
+        self.recent_list.setFixedHeight(66)
+        self.recent_list.setSpacing(2)
+        self.recent_list.itemClicked.connect(self._recent_clicked)
+        lay.addWidget(self.recent_list)
 
         pal_hdr = QtWidgets.QHBoxLayout()
         pal_hdr.addWidget(QtWidgets.QLabel("Paleta kafli"))
@@ -2226,8 +2367,12 @@ class EditorWindow(QtWidgets.QMainWindow):
         lay.addWidget(self.palette_scroll, 1)
         self.palette_search.editingFinished.connect(self._palette_search)
 
-        dock.setWidget(panel)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(panel)
+        dock.setWidget(scroll)
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        scroll.setMinimumWidth(340)
 
     # -- otwieranie mapy ---------------------------------------------------------------------------------------------
 
@@ -2265,6 +2410,8 @@ class EditorWindow(QtWidgets.QMainWindow):
             return
         self.view.set_atlas_image(img)
         self.palette.set_image(img)
+        self.recent = []
+        self._fill_recent()
         self.view.set_map(self.map, self.edits, self.resolve_spawns())
         self.setWindowTitle("reG2-3D — edytor mapy: %s" % name)
         self.act_under.setChecked(self.view.opts["under"])
@@ -2437,10 +2584,75 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.edits[hit] = {"x": x, "y": y, "level": level, "side": side, "tile": word & TILE_MASK,
                                "word": word}
         self.after_edits()
+        self.note_tile(word & TILE_MASK)
         msg = "Nałożono kafel %d na %d ścian" % (word & TILE_MASK, len(self.selection))
         if seen:
             msg += " — uwaga: %d z nich widać w top-down (obraz 2D się zmieni)" % seen
         self.msg(msg)
+
+    def vis_opts(self):
+        """Opcje widoku bez filtrów H/G: do liczenia sąsiedztwa (kubełek) i podpowiedzi."""
+        o = dict(self.view.opts)
+        o["hidden_only"] = False
+        o["gaps_only"] = False
+        return o
+
+    def bucket_fill(self):
+        """Kubełek: ten sam kafel na całej płaszczyźnie przylegającej do wskazanej ściany (rząd ścian, połać wieka
+        albo spodu). Jedno Ctrl+Z cofa całość."""
+        if not self.selection:
+            self.msg("Najpierw wskaż ścianę")
+            return
+        hit = self.selection[-1]
+        region, cut = fill_region(self.map, hit, self.vis_opts())
+        if len(region) <= 1:
+            self.apply_to_selection()
+            return
+        if len(region) > 200:
+            reply = QtWidgets.QMessageBox.question(
+                self, "Kubełek", "Ta płaszczyzna ma %d ścian. Pomalować wszystkie kaflem %d?" %
+                (len(region), self.tile_spin.value()))
+            if reply != QtWidgets.QMessageBox.Yes:
+                return
+        word = self.word_from_inputs()
+        self._push_undo()
+        for hx, hy, hl, hs in region:
+            self.edits[(hx, hy, hl, hs)] = {"x": hx, "y": hy, "level": hl, "side": hs,
+                                            "tile": word & TILE_MASK, "word": word}
+        self.after_edits()
+        self.note_tile(word & TILE_MASK)
+        self.msg("Kubełek: kafel %d na %d ścian%s" % (word & TILE_MASK, len(region),
+                                                     " (przycięte do %d)" % len(region) if cut else ""))
+
+    def note_tile(self, tile):
+        """Pasek ostatnio używanych kafli nad paletą."""
+        if tile <= 0:
+            return
+        if tile in self.recent:
+            self.recent.remove(tile)
+        self.recent.insert(0, tile)
+        del self.recent[16:]
+        self._fill_recent()
+
+    def _fill_recent(self):
+        self.recent_list.clear()
+        img = self.view.atlas_image
+        for t in self.recent:
+            if img is None:
+                self.recent_list.addItem(str(t))
+                continue
+            crop = img.copy((t % ATLAS_COLS) * TILE_PX, (t // ATLAS_COLS) * TILE_PX, TILE_PX, TILE_PX)
+            item = QtWidgets.QListWidgetItem(QtGui.QIcon(QtGui.QPixmap.fromImage(crop)), str(t))
+            item.setToolTip("kafel %d" % t)
+            self.recent_list.addItem(item)
+
+    def _recent_clicked(self, item):
+        row = self.recent_list.row(item)
+        if 0 <= row < len(self.recent):
+            tile = self.recent[row]
+            self.tile_spin.setValue(tile)
+            self.palette.set_selected(tile)
+            self.msg("Kafel %d" % tile)
 
     def remove_from_selection(self):
         if not self.selection:
@@ -2478,6 +2690,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.tile_spin.setValue(tile)
         self.mode_combo.setCurrentIndex(mode)
         self.palette.set_selected(tile)
+        self.note_tile(tile)
         self.msg("Sufit: kafel %d (tryb %d) z %s" % (tile, mode, where))
 
     def tile_smart(self):
@@ -2489,6 +2702,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.tile_spin.setValue(tile)
         self.mode_combo.setCurrentIndex(mode)
         self.palette.set_selected(tile)
+        self.note_tile(tile)
         self.msg("Inteligentnie: kafel %d (tryb %d) — %s" % (tile, mode, where))
 
     def copy_tile(self):
@@ -2597,12 +2811,29 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.gap_rows = []
             self.gap_list.clear()
             return
-        self.gap_rows = sorted(self.gaps, key=lambda g: (g[0][0] + 0.5 - cam[0]) ** 2 + (g[0][1] + 0.5 - cam[1]) ** 2
+        kind = self.gap_kind.currentData()
+        rows = [g for g in self.gaps if kind is None or g[1] == kind]
+        self.gap_rows = sorted(rows, key=lambda g: (g[0][0] + 0.5 - cam[0]) ** 2 + (g[0][1] + 0.5 - cam[1]) ** 2
                                + (g[0][2] + 0.5 - cam[2]) ** 2)[:200]
         self._gap_cam = cam.copy()
+        self.view.marks = [self.face_centre(hit) for hit, _kind in self.gap_rows]
         self.gap_list.clear()
         for hit, kind in self.gap_rows:
             self.gap_list.addItem("%s · %s" % (GAP_NAMES[kind], self._hit_text(hit)))
+
+    @staticmethod
+    def face_centre(hit, lift=0.08):
+        """Środek ściany odsunięty o `lift` od jej płaszczyzny (do znacznika i do kamery)."""
+        x, y, level, side = hit
+        c = np.array([x + 0.5, y + 0.5, level + 0.5], dtype=float)
+        if side == SIDE_LID:
+            c[2] = level + 1.0
+        elif side == SIDE_UNDER:
+            c[2] = float(level)
+        n = FACE_NORMALS.get(side)
+        if n is not None:
+            c = c + np.array(n, dtype=float) * lift
+        return c
 
     def _gap_clicked(self, item):
         row = self.gap_list.row(item)
@@ -2620,6 +2851,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.refresh_gap_list()
         rows = self.gap_rows
         if not rows:
+            self.msg("Brak braków tego rodzaju")
             return
         hits = [h for h, _k in rows]
         row = 0
@@ -2635,11 +2867,7 @@ class EditorWindow(QtWidgets.QMainWindow):
     def goto_hit(self, hit, dist=7.0):
         """Kamera przed wskazaną ścianę (patrzy na nią z jej strony zewnętrznej)."""
         x, y, level, side = hit
-        centre = np.array([x + 0.5, y + 0.5, level + 0.5], dtype=float)
-        if side == SIDE_LID:
-            centre[2] = level + 1.0
-        elif side == SIDE_UNDER:
-            centre[2] = float(level)
+        centre = self.face_centre(hit)
         n = FACE_NORMALS.get(side)
         if n is None:
             fwd, _r, _u = self.view.basis()
@@ -2795,9 +3023,11 @@ class EditorWindow(QtWidgets.QMainWindow):
         if 0 <= row < len(keys):
             self.selection = [keys[row]]
             self.refresh_selection()
+            self.goto_hit(keys[row])
 
     def _palette_chosen(self, tile):
         self.tile_spin.setValue(tile)
+        self.note_tile(tile)
 
     def _palette_search(self):
         try:
@@ -2844,6 +3074,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.view.opts["under"] = self.act_under.isChecked()
         self.view.opts["fog"] = self.act_fog.isChecked()
         self.view.opts["hidden_only"] = self.act_hidden.isChecked()
+        self.view.opts["marks"] = self.act_marks.isChecked()
         self.view.opts["gaps_only"] = self.act_gaps.isChecked()
         self.view.opts["gap_set"] = {hit for hit, _k in self.gaps}
         self.view.rebuild()
@@ -2892,6 +3123,8 @@ class EditorWindow(QtWidgets.QMainWindow):
             "(Shift+kółko — prędkość)\n"
             "LPM przeciąganie — obrót kamery, LPM klik — wskazanie ściany, Shift+LPM — zaznaczenie wielokrotne\n"
             "I — kroplomierz (weź kafel z mapy), R — obróć 90°, L — lustro, Enter — zastosuj,\n"
+            "Shift+Enter — zastosuj i idź do następnego braku, Z — kafel inteligentnie, C — kafel z sufitu,\n"
+            "B — kubełek (ten kafel na całą ścianę / połać), M — znaczniki braków,\n"
             "Del — usuń edycję, F — podejdź do ściany, Ctrl+C / Ctrl+V — kopiuj / wklej,\n"
             "N / Shift+N — następny / poprzedni brak, H — tylko to, czego top-down nie widzi, G — tylko braki,\n"
             "1..8 — poziomy, Ctrl+Z / Ctrl+Y — cofnij / ponów, Ctrl+S — zapisz, Ctrl+O — mapa, Ctrl+M — model viewer"))
@@ -2935,10 +3168,18 @@ class EditorWindow(QtWidgets.QMainWindow):
     def keyPressEvent(self, ev):
         if ev.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
             self.apply_to_selection()
+            if ev.modifiers() & QtCore.Qt.ShiftModifier:
+                self.gap_next(1)
         elif ev.key() in (QtCore.Qt.Key_Delete,):
             self.remove_from_selection()
         elif ev.key() == QtCore.Qt.Key_F:
             self.goto_pick()
+        elif ev.key() == QtCore.Qt.Key_Z:
+            self.tile_smart()
+        elif ev.key() == QtCore.Qt.Key_C:
+            self.tile_from_ceiling()
+        elif ev.key() == QtCore.Qt.Key_B:
+            self.bucket_fill()
         elif ev.key() == QtCore.Qt.Key_N:
             self.gap_next(1 if not (ev.modifiers() & QtCore.Qt.ShiftModifier) else -1)
         elif ev.key() == QtCore.Qt.Key_H:
@@ -2946,6 +3187,9 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.options_changed()
         elif ev.key() == QtCore.Qt.Key_G:
             self.act_gaps.setChecked(not self.act_gaps.isChecked())
+            self.options_changed()
+        elif ev.key() == QtCore.Qt.Key_M:
+            self.act_marks.setChecked(not self.act_marks.isChecked())
             self.options_changed()
         else:
             super().keyPressEvent(ev)

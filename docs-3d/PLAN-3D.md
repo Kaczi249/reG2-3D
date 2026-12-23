@@ -1619,3 +1619,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      kafel 0, spód wieka, wszystko pod wiekiem wyższego poziomu), lista „Braki" (bil 7 466 ścian, 13 268 spodów,
      65 ukosów) z chodzeniem po niej (`N`), uzupełnianiem jednym Ctrl+Z i widokami `H` (tylko niewidoczne)
      i `G` (tylko braki); panel pokazuje, czy zaznaczoną ścianę widać w top-down.
+
+641. Edytor dostaje codzienne narzędzia: kubełek (`B`: rząd ścian albo cała połać wieka/spodu), pasek ostatnich
+     kafli, zielone znaczniki braków w widoku (`M`), filtr rodzaju braków, klawisze na każdy krok (`Z` inteligentnie,
+     `C` z sufitu, `Shift+Enter` zastosuj i następny), lepsze podpowiedzi (połać z sąsiednich wiek, ściana z tej samej
+     fasady, ostatnia deska: najczęstsze wieko mapy) i panel w przewijanym oknie.

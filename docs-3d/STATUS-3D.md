@@ -22343,3 +22343,38 @@ exactly 20 799 quads, `H` 166 852, normal 243 857; clicking the first wall gap s
 to 20 798; a pick on the map face at the screen centre reports `top-down nie widzi`; `apply_gaps({'diag'})` fills 65
 (then `apply_gaps({'under'})` 13 268) and `undo` brings the list back to 20 799; the shortcut/screenshot of the gaps
 view shows only the magenta walls and the deck undersides over an empty sky.
+
+## Turn 641 — the editor's day-to-day tools: bucket, recent tiles, gap markers, a key per step
+
+The user: "kontynuuj dalsze usprawnienia, zobacz co jeszcze się da zaimplementować, żebym miał ułatwioną pracę".
+
+- **Bucket (kubełek, `B`)** — `fill_region(m, hit, opts)`: from the picked face it spreads over the faces in the same
+  plane that are joined to it and carry the same map tile — a run of walls along the wall (`LEFT`/`RIGHT` vary y,
+  `TOP`/`BOTTOM` vary x) or a whole deck (lid/underside: 4-connected in x,y). `bucket_fill` writes them as one undo
+  step, asks first when the run is over 200 faces, caps at 4 000. Measured in bil: a wall gap at (0,0,1,1) gives a run
+  of 31 faces, the bridge deck under (56,0,2) 138 faces.
+- **Last used tiles** — a strip of the 16 most recent tiles above the palette (thumbnails cut from the atlas, click =
+  select). Filled from the palette, the eyedropper, the suggestions and every apply; cleared on a map change (tiles
+  belong to the style).
+- **Gap markers** — the 200 gaps nearest the camera are marked in the view with small green crosses
+  (`MapView._mark_geometry`, drawn without the depth test so a gap behind a wall is still visible), toggled with `M`
+  / Widok → *Znaczniki braków w widoku*.
+- **Filter by kind** — a combo over the gap list (`wszystkie braki` / `ściany` / `spody` / `ukosy`): the list and `N`
+  walk only that kind (bil: walls 7 466, undersides 13 268, diagonals 65).
+- **One key per step** — `Z` smart suggestion, `C` from the ceiling, `B` bucket, `Shift+Enter` = apply and jump to
+  the next gap, `M` markers, on top of `N`/`Shift+N` (next/previous gap), `H` hidden-only, `G` gaps-only, `I`
+  eyedropper, `R` rotate, `L` mirror, `F` fly to the face. A click in the edits list now flies to that face too.
+- **Better suggestions** — `suggestion_ceiling` for an underside takes the block's own lid (nothing above it);
+  `suggestion_smart` for a lid/underside first takes the block's own lid, then the neighbours' lids of the same
+  plane, then lids within two cells, then the map's most common lid tile (`MapData.common_lid_tile`, bil 757) instead
+  of the most common *wall* tile; a wall gap looks along its own facade (same side, same level, up to 8 cells) before
+  the neighbour across and the ceiling. bil's 7 466 wall gaps: 428 take a tile from the same row, 418 from another
+  wall of the block, 729 from the block's lid, 4 853 fall back to the map's common wall tile; the 13 268 undersides:
+  946 own lid, 606 deck neighbour, 1 448 the map's common lid tile.
+- **Panel in a scroll area** (`QScrollArea`) and the info label at a fixed minimum height, so the face description is
+  no longer clipped on a smaller window.
+- **Checked** (offscreen Qt, bil): bucket on a wall run 31 faces, on the deck 138; `N` → `Z` → `Enter` →
+  `Shift+Enter` walks 128,129 lvl5 under → 129,129 lvl3 under; recents strip shows 895 / 506; kind filter *ściany*
+  lists 200 (nearest) of 7 466; `apply_gaps({'diag'})` 65 in 0.28 s, `apply_gaps({'under'})` 13 267 in 0.29 s
+  (13 334 rows in the edits file), `undo` back to 20 733 gaps / 66 edits; `G` 20 733 quads, `H` 156 149, normal
+  243 857.
