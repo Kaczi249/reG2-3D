@@ -23796,3 +23796,16 @@ build (`data/facefills_bil.csv` has 31 801 rows, `assets/facefills/bil.csv` the 
 The turn-676 alley screenshot (player 44.50 102.00 2.00 inside the alley between the x=43 and x=45 blocks, under the
 partial slab at 44,104 lvl 3) is covered by the new data: `44,104,3,underside,465,0,0,flat,gap:lid,rule` is in
 `facefills_bil.csv`, and its walls (43,104)/(45,104)/(43,105)/(45,105) carry painted tiles (160/165/162/179).
+
+## Turn 679 — fills are drawn by the Vulkan renderer: the no-fill A/B differs by 25 % of the pixels
+
+- The user's own run (log `~/.local/share/reG2/test/log_gi11`, build 22:14:02) logs
+  `map edits: 31801 of 31801 faces painted from data/facefills_bil.csv (0 skipped)` — the game reads the fill file.
+- A/B on the built binary with the same pose (tp 45.5 113.5, yaw 0, pitch 49, view tpp, `REG2_3D_EDITS=0` off):
+  mean pixel difference 29.8, **25 % of the pixels differ** — the Vulkan world draw shows the fill triangles
+  (the shoot with fills on is a large underside plane). vk3d sets `cullMode = VK_CULL_MODE_NONE`, so a downward
+  triangle is not culled; the bake batches are skipped only in top-down frames (`topDownBatches && batch.mBake`).
+- At the pose of the user's screenshot the hidden run differs from the user's game in the floor height
+  (the teleport lands on z = 2.00 there, the user's HUD read 2.5; the new-game run shows the Industrial District),
+  so that comparison needs the user's own session to be conclusive: the pose has to be re-thrown from the same
+  starting state (HUD `cell/pos/yaw/pitch/see` after the restart).
