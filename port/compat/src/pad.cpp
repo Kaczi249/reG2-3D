@@ -280,7 +280,11 @@ void Press(int control, bool down)
     {
         sHeldKey[control] = KeyFor(control);
     }
-    port_PushKey(sHeldKey[control], down);
+    // Let go with the control's own key still held: that key's release ends it.
+    if (down || !sKeyDown[sHeldKey[control]])
+    {
+        port_PushKey(sHeldKey[control], down);
+    }
 }
 
 void Tap(DWORD dik)
@@ -530,7 +534,8 @@ bool port_AltKeyInGame(DWORD dik)
     {
         if (Presses(i) && KeyFor(i) == dik)
         {
-            return false;
+            // Let go while the second key or the gamepad holds the control: Press ends that.
+            return !sKeyDown[dik] && sHeld[i] && sHeldKey[i] == dik;
         }
         alt = alt || (Presses(i) && port_GetAltBinding(i) == static_cast<int>(dik));
     }
