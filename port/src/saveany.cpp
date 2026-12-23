@@ -331,8 +331,9 @@ bool GroundUnder(s32 bx, s32 by, s32 bz)
     {
         return true;
     }
-    const u8 here = gMap_0x370->GetBlockTypeAtCoord(bx, by, bz);
-    return GroundType(here) && !Flat(here);
+    // The whole slope byte: GetBlockTypeAtCoord gives the ground type alone, without the ramp.
+    const gmp_block_info* pHere = gMap_0x370->GetBlock(bx, by, bz);
+    return pHere && GroundType(pHere->mSlopeType) && IS_GRADIENT_SLOPE(pHere->mSlopeType);
 }
 
 void TeleportChar(Char* pChar, s32 x, s32 y, s32 z)
