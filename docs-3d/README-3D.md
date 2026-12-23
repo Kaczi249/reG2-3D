@@ -2793,7 +2793,13 @@ paving (`REG2_3D_PAVECELLS`) and the fallback floor (`REG2_3D_FALLBACKFLOOR`) �
 `Source/3D/world3d_bake.cpp` (turn 629: 4273 → 1099 lines). The bake now only captures the faces the game itself
 draws (two opposite views per block), keeps the water/grass/road texture lists, the tile-number registration, the
 kerb (`REG2_3D_KERB`, default off), the hole telemetry (`sHoleBits`, `REG2_3D_DEBUGVIEW=holes`) and the dumps, and
-paints one thing of its own: the faces a person painted in `tools/editor3d` (`data/edits3d_<map>.csv`). The older
+paints one thing of its own: the faces a person painted in `tools/editor3d` (`data/edits3d_<map>.csv`). Turn 640
+added the rule the editor works by: what the top-down picture does not show — `Source/MapRenderer.cpp` draws a side
+only when `GetTile(word & tile_idx_mask) != 0` (`draw_left`/`draw_right`), a lid only when `sLidType` is set
+(`RenderFlatBlock`), and walks levels 0..6 drawing each over the last (`Draw`), so a `tile == 0` face, a lid's
+underside and anything under a higher lid are never in the picture. The editor's `topdown_sees` is that rule and it
+drives the "Braki" list (bil 7 466 walls with tile 0, 13 268 undersides over open space, 65 diagonal walls), the
+`H`/`G` view filters and the warning when a painted face is one the 2D picture shows. The older
 paragraphs in this section describe those deleted passes and are history only — their switches no longer exist
 (setting one does nothing); `REG2_3D_NOBAKE=1` hides the bake's own batches (including the editor's edits) in the 3D
 view as well, for an A/B in the running game.

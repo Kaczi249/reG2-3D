@@ -22296,3 +22296,50 @@ passes. Triangles **378 625 → 378 360** (−265: 036 −240, 070 −16, 000 �
 (−225, of which 036 590 → 390), plan IoU mean unchanged at **0.9586** (036 0.9493, 039 0.9613, 008 0.9722,
 038 0.9513). Sheet views of the Schmidt before/after are identical; a hidden game run on the model test stand
 (Schmidt, skin 31) shows the canopy glass unchanged.
+
+## Turn 640 — the editor works only where the top-down camera sees nothing
+
+The user: "kontynuuj rozbudowę edytora, główna jego idea to dodawanie tekstur tam gdzie kamera top-down nie widzi".
+
+**The rule, taken from the game's own 2D renderer** (`Source/MapRenderer.cpp`): `draw_left`/`draw_right` draw a side
+only when `GetTile(word & tile_idx_mask)` is non-zero, `RenderFlatBlock` draws a lid only when `sLidType` is set, and
+`MapRenderer::Draw` walks the levels `zLayer = 0..6` drawing each level's blocks over the previous one — so the
+top-down picture does **not** show: a `tile == 0` face, the underside of a lid (the 2D renderer has no such face at
+all), and anything under a lid of a higher level in the same column. `topdown_sees(m, i, side)` in
+`tools/editor3d/mapeditor3d.py` is exactly that (`topdown_lid_above` is the level walk); `face_visible` and
+`build_edit_layer` drop the faces it does see when the `hidden_only` view option is on.
+
+**The work list — "Braki"** (`gap_faces`, `GAP_KINDS`): the faces that the top-down does not show, that the 3D mesh
+draws and that have no art yet:
+- `wall` — side 0..3 with `tile == 0` and collision, exposed (`face_visible`): the magenta walls of the normal view,
+- `under` — `SIDE_UNDER` of a flat lid over open space (`under_open_below`: walking down the column finds a floor
+  (a lid) without a walled storey in between — a bridge deck, a viaduct, a gallery over a street; a stack of hollow
+  storeys is a building interior and is left out),
+- `diag` — the slanted face of a diagonal wall block whose diagonal word has `tile == 0`.
+bil: **20 799** gaps — 7 466 walls, 13 268 undersides, 65 diagonals (0.26 s to scan the 137 736 blocks).
+
+**In the window:**
+- a `Braki — to, czego top-down nie widzi` section: the counts, `Następny brak (N)` (`N` / `Shift+N`) and the list of
+  the 200 gaps nearest the camera (click = select + fly to the face, the camera placed on the face's own normal side:
+  `goto_hit`), refreshed as the camera moves more than 6 cells;
+- `Uzupełnij…` (`gap_fill` → `apply_gaps(kinds)`): tick which kinds to fill — `under` takes the block's own lid word
+  (a deck's own ceiling), `wall`/`diag` the smart suggestion (another wall of the block → the neighbour → the ceiling
+  → the map's common wall tile); one undo step, and the gaps list shrinks as the faces are painted (`prune_gaps` after
+  a single edit, a full rescan after undo/redo/clear);
+- menu Widok: **`H` — tylko to, czego top-down nie widzi** (all hidden faces, 166 852 of bil's 243 857 quads) and
+  **`G` — tylko braki** (20 799 quads: the faces still to paint, edits already painted there included);
+- the info panel says `top-down WIDZI tę ścianę (2D się zmieni)` / `nie widzi — tu można malować`, and `Zastosuj`
+  appends `— uwaga: N z nich widać w top-down (obraz 2D się zmieni)` when the selection reaches a face the 2D picture
+  shows, so the classic view stays untouched by construction.
+
+**Small fix while in there:** the `empty` option (`Tylko ściany bez tekstury`) returned before the exposure test, so it
+drew every `tile == 0` wall word in the map, including the ones inside solid mass — 421 983 flat-block walls in bil.
+It now keeps the neighbour test: 123 494 faces (7 466 of them with a collision bit), plus the lids and undersides it
+always took (50 994 + 36 121).
+
+**Checked** (offscreen Qt, Mesa, bil): fresh load prints `braki 20799 (ściany 7466 · spody 13268 · ukosy 65)`; `G` draws
+exactly 20 799 quads, `H` 166 852, normal 243 857; clicking the first wall gap selects `(126,123,3,2)`, `Zastosuj`
+(tile 500) writes `126,123,3,2,500,01f4`, the status line reads `Nałożono kafel 500 na 1 ścian` and the counter drops
+to 20 798; a pick on the map face at the screen centre reports `top-down nie widzi`; `apply_gaps({'diag'})` fills 65
+(then `apply_gaps({'under'})` 13 268) and `undo` brings the list back to 20 799; the shortcut/screenshot of the gaps
+view shows only the magenta walls and the deck undersides over an empty sky.

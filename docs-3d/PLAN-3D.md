@@ -1614,3 +1614,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   because `--only 008` matches no file — it wants basenames). Fleet inverted winding 20 -> 0, crossings 0, carcheck
   83/0, 0 overhangs, 0 doubles, 378 360 triangles (-265), slivers 16 819 -> 16 594, plan IoU mean 0.9586 unchanged,
   `test_build_car.py` passes, Schmidt shot in a hidden game run.
+
+640. Edytor pracuje tylko tam, gdzie kamera top-down nic nie widzi: `topdown_sees` (reguła z `MapRenderer.cpp`:
+     kafel 0, spód wieka, wszystko pod wiekiem wyższego poziomu), lista „Braki" (bil 7 466 ścian, 13 268 spodów,
+     65 ukosów) z chodzeniem po niej (`N`), uzupełnianiem jednym Ctrl+Z i widokami `H` (tylko niewidoczne)
+     i `G` (tylko braki); panel pokazuje, czy zaznaczoną ścianę widać w top-down.

@@ -17,6 +17,11 @@ Edycje (malowane ściany) trzymane są w pliku `<data>/edits3d_<map>.csv` — ta
 całe 16-bitowe słowo ściany (kafel 0..9, wall 0x400, bullet 0x800, flat 0x1000, lustro/obrót 0xE000).
 
 Menu `Plik -> Model viewer` otwiera podgląd modeli GLB z `assets/models` w tym samym oknie.
+
+Cała robota jest tam, gdzie kamera top-down (obraz 2D gry) nic nie widzi: ściany z kaflem 0, spody wiek i wszystko
+pod wiekiem wyższego poziomu (`topdown_sees`, reguła z Source/MapRenderer.cpp). Panel „Braki” liczy te ściany, których
+widok 3D nie ma czym pokryć (`gap_faces`), `N` prowadzi po nich, `Uzupełnij…` maluje je kaflem z podpowiedzi, a `H`
+i `G` pokazują w widoku tylko to, czego top-down nie widzi / tylko same braki.
 """
 
 import os
@@ -553,6 +558,12 @@ def has_room_below(m, i):
 
 def face_visible(m, i, side, opts):
     """Czy ściana jest w ogóle widoczna w widoku (do rysowania i do wskazywania)."""
+    if opts.get("hidden_only") and topdown_sees(m, i, side):
+        return False
+    if opts.get("gaps_only"):
+        gaps = opts.get("gap_set")
+        if gaps is None or (m.bx[i], m.by[i], m.bl[i], side) not in gaps:
+            return False
     shape = block_shape(m.slope[i])
     if side == SIDE_LID:
         tile = m.lid[i] & TILE_MASK
@@ -574,14 +585,105 @@ def face_visible(m, i, side, opts):
     w = m.word(i, side)
     tile = w & TILE_MASK
     if opts["empty"]:
-        return tile == 0
-    if tile == 0 and not face_collides(w):
+        if tile != 0:
+            return False
+    elif tile == 0 and not face_collides(w):
         return False
     if opts["xray"]:
         return True
     nx = m.bx[i] + NEIGHBOUR[side][0]
     ny = m.by[i] + NEIGHBOUR[side][1]
     return m.cell_is_air(nx, ny, m.bl[i])
+
+
+def topdown_lid_above(m, i):
+    """Poziom najbliższego wieka z kaflem nad blokiem (-1, gdy żadnego): obraz 2D rysuje poziomy od dołu w górę,
+    więc wieko wyższego poziomu zasłania wszystko pod sobą."""
+    x, y = m.bx[i], m.by[i]
+    for lv in range(m.bl[i] + 1, 8):
+        j = m.block_at(x, y, lv)
+        if j >= 0 and (m.lid[j] & TILE_MASK) != 0:
+            return lv
+    return -1
+
+
+def topdown_sees(m, i, side):
+    """Czy kamera top-down (obraz 2D gry) widzi tę ścianę. Nie widzi: spodu wieka (renderer 2D nigdy go nie rysuje),
+    ściany z kaflem 0 (GetTile(0) == 0) i niczego pod wiekiem wyższego poziomu w tej samej kolumnie."""
+    if side == SIDE_UNDER:
+        return False
+    if side == SIDE_LID:
+        word = m.lid[i]
+    elif side == SIDE_DIAG:
+        sb = m.slope[i] & 0xFC
+        if sb not in (0xB4, 0xB8, 0xBC, 0xC0):
+            return False
+        word = diag_word_block(m, i, sb)
+    else:
+        word = m.word(i, side)
+    if (word & TILE_MASK) == 0:
+        return False
+    return topdown_lid_above(m, i) < 0
+
+
+def under_open_below(m, i):
+    """Spód widać z dołu, gdy pod wiekiem jest powietrze, a niżej w tej samej kolumnie podłoga (wieko): most,
+    wiadukt, galeria nad ulicą. Bryła z murami pod spodem to wnętrze budynku — stamtąd spodu nie widać."""
+    x, y = m.bx[i], m.by[i]
+    for lv in range(m.bl[i] - 1, -1, -1):
+        j = m.block_at(x, y, lv)
+        if j < 0:
+            continue
+        if (m.lid[j] & TILE_MASK) != 0:
+            return True
+        if block_shape(m.slope[j]) != "flat":
+            return False
+        if any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
+            return False
+    return False
+
+
+GAP_KINDS = ("wall", "under", "diag")
+GAP_NAMES = {"wall": "ściana", "under": "spód", "diag": "ukos"}
+GAP_OPTS = {"levels": [True] * 8, "empty": False, "xray": False, "under": True, "hidden_only": False}
+FACE_NORMALS = {SIDE_LEFT: (-1.0, 0.0, 0.0), SIDE_RIGHT: (1.0, 0.0, 0.0), SIDE_TOP: (0.0, -1.0, 0.0),
+                SIDE_BOTTOM: (0.0, 1.0, 0.0), SIDE_LID: (0.0, 0.0, 1.0), SIDE_UNDER: (0.0, 0.0, -1.0)}
+
+
+def face_has_art(e):
+    """Czy edycja rzeczywiście coś maluje (kafel > 0)."""
+    return e is not None and (e["word"] & TILE_MASK) != 0
+
+
+def gap_faces(m, edits=None):
+    """Lista robocza edytora: ściany, których top-down nie widzi (albo rysuje jako nic), a widok 3D je pokazuje
+    i nie mają tekstury. Tylko tutaj wolno malować — obraz 2D gry i tak tych ścian nie pokazuje.
+    Zwraca [(hit, rodzaj)] z rodzajami z GAP_KINDS."""
+    edits = edits or {}
+    out = []
+    for i in range(m.count):
+        x, y, level = m.bx[i], m.by[i], m.bl[i]
+        shape = block_shape(m.slope[i])
+        if shape == "flat":
+            for side in range(4):
+                if (m.word(i, side) & TILE_MASK) != 0:
+                    continue
+                hit = (x, y, level, side)
+                if face_has_art(edits.get(hit)):
+                    continue
+                if face_visible(m, i, side, GAP_OPTS):
+                    out.append((hit, "wall"))
+            hit = (x, y, level, SIDE_UNDER)
+            if not face_has_art(edits.get(hit)) and face_visible(m, i, SIDE_UNDER, GAP_OPTS) \
+                    and under_open_below(m, i):
+                out.append((hit, "under"))
+        elif shape == "diag":
+            sb = m.slope[i] & 0xFC
+            if sb in (0xB4, 0xB8, 0xBC, 0xC0):
+                hit = (x, y, level, SIDE_DIAG)
+                if not face_has_art(edits.get(hit)) and (diag_word_block(m, i, sb) & TILE_MASK) == 0:
+                    out.append((hit, "diag"))
+    return out
 
 
 def _uv_atlas(tile, cu, cv):
@@ -644,6 +746,8 @@ def build_mesh(m, opts):
                 tri(b, c[0], c[2], c[1], uv[0], uv[2], uv[1], tile)
                 tri(b, c[0], c[3], c[2], uv[0], uv[3], uv[2], tile)
         elif shape == "ramp":
+            if not face_visible(m, i, SIDE_LID, opts):
+                continue
             # Skos to wysokość nad komórką: rośnie od z0 do z1 wzdłuż kierunku z tabeli gGmpSlopes.
             info = slope_info(slope)
             direction, lo, hi_v = info if info is not None else (1, 0.0, 1.0)
@@ -669,14 +773,17 @@ def build_mesh(m, opts):
         elif shape == "diag":
             w = m.lid[i]
             tile = w & TILE_MASK
-            c = face_corners(x, y, level, SIDE_LID)
-            uv = face_tile_uv(SIDE_LID, w)
-            b = buf(level, x, y)
-            for t in DIAGONAL_TOPS.get(sb, [(0, 1, 2), (0, 2, 3)]):
-                tri(b, c[t[0]], c[t[1]], c[t[2]], uv[t[0]], uv[t[1]], uv[t[2]], tile)
+            if face_visible(m, i, SIDE_LID, opts):
+                c = face_corners(x, y, level, SIDE_LID)
+                uv = face_tile_uv(SIDE_LID, w)
+                b = buf(level, x, y)
+                for t in DIAGONAL_TOPS.get(sb, [(0, 1, 2), (0, 2, 3)]):
+                    tri(b, c[t[0]], c[t[1]], c[t[2]], uv[t[0]], uv[t[1]], uv[t[2]], tile)
             if sb in (0xB4, 0xB8, 0xBC, 0xC0):
+                b = buf(level, x, y)
                 dw = diag_word_block(m, i, sb)
-                if face_visible(m, i, SIDE_DIAG, opts) and ((dw & TILE_MASK) != 0 or opts["empty"]):
+                if face_visible(m, i, SIDE_DIAG, opts) and ((dw & TILE_MASK) != 0 or opts["empty"]
+                                                            or opts.get("hidden_only") or opts.get("gaps_only")):
                     dc = diag_face_corners(x, y, level, sb)
                     duv = [[0.5, 0.5], [63.5, 0.5], [63.5, 63.5], [0.5, 63.5]]
                     left = sb in (0xB4, 0xBC)
@@ -696,6 +803,8 @@ def build_mesh(m, opts):
                     tri(b, sc[0], sc[1], sc[2], suv[0], suv[1], suv[2], st)
                     tri(b, sc[0], sc[2], sc[3], suv[0], suv[2], suv[3], st)
         else:  # partial
+            if not face_visible(m, i, SIDE_LID, opts):
+                continue
             w = m.lid[i]
             tile = w & TILE_MASK
             px0, px1, py0, py1 = PARTIAL_SHAPES.get(sb, (0.0, 1.0, 0.0, 1.0))
@@ -720,7 +829,7 @@ def diag_word_block(m, i, shape):
     return m.left[i] if shape in (0xB4, 0xBC) else m.right[i]
 
 
-def build_edit_layer(m, edits):
+def build_edit_layer(m, edits, opts=None):
     """Trojkaty edycji (nałożone 0.02 od ściany, żeby nie walczyły z mapą): {klucz: numpy (n,5)}."""
     buffers = {}
 
@@ -742,6 +851,12 @@ def build_edit_layer(m, edits):
         i = m.block_at(x, y, level)
         if i < 0:
             continue
+        if opts is not None and opts.get("hidden_only") and topdown_sees(m, i, side):
+            continue
+        if opts is not None and opts.get("gaps_only"):
+            gaps = opts.get("gap_set")
+            if gaps is None or (x, y, level, side) not in gaps:
+                continue
         w = e["word"]
         tile = w & TILE_MASK
         sb = m.slope[i] & 0xFC
@@ -890,6 +1005,7 @@ class MapView(QOpenGLWidget):
         self.setMinimumSize(480, 320)
         self.map = None
         self.opts = {"levels": [True] * 8, "empty": False, "xray": False, "under": True, "fog": True,
+                     "hidden_only": False, "gaps_only": False, "gap_set": None,
                      "speed": 14.0, "far": 220.0, "fov": 75.0, "gamma": 1.0}
         self.edits = {}
         self.chunks = []
@@ -970,7 +1086,7 @@ class MapView(QOpenGLWidget):
         self.chunks = []
         self.edit_chunks = []
         self.chunks = self._upload(build_mesh(self.map, self.opts))
-        self.edit_chunks = self._upload(build_edit_layer(self.map, self.edits))
+        self.edit_chunks = self._upload(build_edit_layer(self.map, self.edits, self.opts))
 
     def _upload(self, buffers):
         out = []
@@ -1847,6 +1963,10 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.eyedropper = False
         self.spawn_points = []
         self._tick_count = 0
+        self.gaps = []
+        self.gap_counts = {k: 0 for k in GAP_KINDS}
+        self.gap_rows = []
+        self._gap_cam = np.zeros(3)
 
         self.view = MapView(self)
         self.setCentralWidget(self.view)
@@ -1858,9 +1978,11 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.status_cam = QtWidgets.QLabel("—")
         self.status_count = QtWidgets.QLabel("—")
         self.status_fps = QtWidgets.QLabel("—")
+        self.status_gaps = QtWidgets.QLabel("")
         self.status_msg = QtWidgets.QLabel("")
-        for lbl in (self.status_map, self.status_cam, self.status_count, self.status_fps, self.status_msg):
-            self.statusBar().addWidget(lbl if lbl is not self.status_msg else lbl, 1)
+        for lbl in (self.status_map, self.status_cam, self.status_count, self.status_fps, self.status_gaps,
+                    self.status_msg):
+            self.statusBar().addWidget(lbl, 0 if lbl is not self.status_msg else 1)
         self.resize(1480, 900)
 
         self.timer = QtCore.QTimer(self)
@@ -1930,6 +2052,14 @@ class EditorWindow(QtWidgets.QMainWindow):
         act.setShortcut(QtGui.QKeySequence("I"))
         act.triggered.connect(lambda: self.set_eyedropper(True))
         m_edit.addSeparator()
+        act = m_edit.addAction("Następny brak (top-down nie widzi)")
+        act.setShortcut(QtGui.QKeySequence("N"))
+        act.triggered.connect(lambda: self.gap_next(1))
+        act = m_edit.addAction("Uzupełnij braki (top-down nie widzi)…")
+        act.triggered.connect(self.gap_fill)
+        act = m_edit.addAction("Policz braki jeszcze raz")
+        act.triggered.connect(self.refresh_gaps)
+        m_edit.addSeparator()
         act = m_edit.addAction("Uzupełnij puste ściany kolizji (inteligentnie)…")
         act.triggered.connect(self.auto_fill_collision_walls)
         act = m_edit.addAction("Wyczyść wszystkie edycje…")
@@ -1965,6 +2095,14 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.act_under.setCheckable(True)
         self.act_under.setChecked(True)
         self.act_under.triggered.connect(self.options_changed)
+        self.act_hidden = m_view.addAction("Tylko to, czego top-down nie widzi")
+        self.act_hidden.setCheckable(True)
+        self.act_hidden.setShortcut(QtGui.QKeySequence("H"))
+        self.act_hidden.triggered.connect(self.options_changed)
+        self.act_gaps = m_view.addAction("Tylko braki (niewidoczne bez tekstury)")
+        self.act_gaps.setCheckable(True)
+        self.act_gaps.setShortcut(QtGui.QKeySequence("G"))
+        self.act_gaps.triggered.connect(self.options_changed)
         self.act_fog = m_view.addAction("Mgła")
         self.act_fog.setCheckable(True)
         self.act_fog.setChecked(True)
@@ -2050,9 +2188,26 @@ class EditorWindow(QtWidgets.QMainWindow):
 
         lay.addWidget(QtWidgets.QLabel("Edycje mapy"))
         self.edit_list = QtWidgets.QListWidget()
-        self.edit_list.setMaximumHeight(150)
+        self.edit_list.setMaximumHeight(130)
         self.edit_list.itemClicked.connect(self._edit_clicked)
         lay.addWidget(self.edit_list)
+
+        lay.addWidget(QtWidgets.QLabel("Braki — to, czego top-down nie widzi"))
+        self.gap_label = QtWidgets.QLabel("—")
+        self.gap_label.setWordWrap(True)
+        lay.addWidget(self.gap_label)
+        gap_row = QtWidgets.QHBoxLayout()
+        self.btn_gap_next = QtWidgets.QPushButton("Następny brak (N)")
+        self.btn_gap_fill = QtWidgets.QPushButton("Uzupełnij…")
+        gap_row.addWidget(self.btn_gap_next)
+        gap_row.addWidget(self.btn_gap_fill)
+        lay.addLayout(gap_row)
+        self.gap_list = QtWidgets.QListWidget()
+        self.gap_list.setMaximumHeight(140)
+        self.gap_list.itemClicked.connect(self._gap_clicked)
+        lay.addWidget(self.gap_list)
+        self.btn_gap_next.clicked.connect(lambda: self.gap_next(1))
+        self.btn_gap_fill.clicked.connect(self.gap_fill)
 
         pal_hdr = QtWidgets.QHBoxLayout()
         pal_hdr.addWidget(QtWidgets.QLabel("Paleta kafli"))
@@ -2118,9 +2273,10 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.act_fog.setChecked(self.view.opts["fog"])
         self.refresh_edit_list()
         self.refresh_selection()
+        self.refresh_gaps()
         self.status_map.setText("%s · styl %s · %s bloków · edycje: %s" % (name, style, m.count, self.edits_path))
-        self.msg("Wczytano %s: %d bloków, %d edycji, %d punktów startu" %
-                 (name, m.count, len(self.edits), len(self.spawn_points)))
+        self.msg("Wczytano %s: %d bloków, %d edycji, %d punktów startu, %d braków" %
+                 (name, m.count, len(self.edits), len(self.spawn_points), len(self.gaps)))
 
     def resolve_spawns(self):
         """Punkty startu z .scr jako pozycje w komórkach; z 'ziemia' (duże z) brany jest grunt z mapy."""
@@ -2211,6 +2367,9 @@ class EditorWindow(QtWidgets.QMainWindow):
                                                           1 if w & BIT_FLAT else 0),
                  "kształt  %s (0x%02x)" % (shape, self.map.slope[i] if i >= 0 else 0),
                  ("EDYCJA   kafel %d  0x%04x" % (e["tile"], e["word"])) if e else "brak edycji"]
+        if i >= 0:
+            lines.append("top-down %s" % ("WIDZI tę ścianę (2D się zmieni)" if topdown_sees(self.map, i, side)
+                                          else "nie widzi — tu można malować"))
         if len(self.selection) > 1:
             lines.insert(0, "zaznaczono %d ścian (ostatnia:)" % len(self.selection))
         self.info.setText("\n".join(lines))
@@ -2250,14 +2409,18 @@ class EditorWindow(QtWidgets.QMainWindow):
             return
         self._push_undo()
         del self.edits[hit]
-        self.after_edits()
+        self.after_edits(True)
 
-    def after_edits(self):
+    def after_edits(self, rescan_gaps=False):
         self.view.edits = self.edits
         self.view.rebuild()
         self.refresh_edit_list()
         self.refresh_selection()
         self.save_edits(False)
+        if rescan_gaps:
+            self.refresh_gaps()
+        else:
+            self.prune_gaps()
 
     def apply_to_selection(self):
         if not self.selection:
@@ -2265,12 +2428,19 @@ class EditorWindow(QtWidgets.QMainWindow):
             return
         word = self.word_from_inputs()
         self._push_undo()
+        seen = 0
         for hit in self.selection:
             x, y, level, side = hit
+            i = self.map.block_at(x, y, level)
+            if i >= 0 and topdown_sees(self.map, i, side):
+                seen += 1
             self.edits[hit] = {"x": x, "y": y, "level": level, "side": side, "tile": word & TILE_MASK,
                                "word": word}
         self.after_edits()
-        self.msg("Nałożono kafel %d na %d ścian" % (word & TILE_MASK, len(self.selection)))
+        msg = "Nałożono kafel %d na %d ścian" % (word & TILE_MASK, len(self.selection))
+        if seen:
+            msg += " — uwaga: %d z nich widać w top-down (obraz 2D się zmieni)" % seen
+        self.msg(msg)
 
     def remove_from_selection(self):
         if not self.selection:
@@ -2278,7 +2448,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self._push_undo()
         for hit in self.selection:
             self.edits.pop(hit, None)
-        self.after_edits()
+        self.after_edits(True)
 
     def transform_selection(self, kind):
         if not self.selection:
@@ -2384,8 +2554,160 @@ class EditorWindow(QtWidgets.QMainWindow):
             word = (w & ~(TILE_MASK | 0xE000)) | tile | (mode << 13)
             x, y, level, side = hit
             self.edits[hit] = {"x": x, "y": y, "level": level, "side": side, "tile": tile, "word": word}
-        self.after_edits()
+        self.after_edits(True)
         self.msg("Uzupełniono %d ścian" % len(todo))
+
+    # -- braki: to, czego top-down nie widzi ---------------------------------------------------------
+
+    def refresh_gaps(self):
+        """Pełny skan mapy: ściany widoczne w 3D, których obraz 2D nie rysuje i które nie mają tekstury."""
+        if self.map is None:
+            return
+        self.gaps = gap_faces(self.map, self.edits)
+        self._gaps_changed()
+
+    def prune_gaps(self):
+        """Po pojedynczej edycji lista zmienia się tylko na tej ścianie — bez skanowania całej mapy."""
+        if not self.gaps:
+            return
+        kept = [(hit, kind) for hit, kind in self.gaps if not face_has_art(self.edits.get(hit))]
+        if len(kept) != len(self.gaps):
+            self.gaps = kept
+            self._gaps_changed()
+
+    def _gaps_changed(self):
+        counts = {k: 0 for k in GAP_KINDS}
+        for _hit, kind in self.gaps:
+            counts[kind] += 1
+        self.gap_counts = counts
+        self.gap_label.setText("braki razem %d: ściany %d · spody %d · ukosy %d" %
+                               (len(self.gaps), counts["wall"], counts["under"], counts["diag"]))
+        self.status_gaps.setText("braki %d (ściany %d · spody %d · ukosy %d)" %
+                                 (len(self.gaps), counts["wall"], counts["under"], counts["diag"]))
+        self.btn_gap_next.setText("Następny brak (%d)" % len(self.gaps))
+        self.view.opts["gap_set"] = {hit for hit, _k in self.gaps}
+        if self.view.opts.get("gaps_only"):
+            self.view.rebuild()
+        self.refresh_gap_list()
+
+    def refresh_gap_list(self):
+        """Lista braków od najbliższego kamerze — to, wokół czego właśnie latasz."""
+        cam = self.view.cam
+        if not self.gaps:
+            self.gap_rows = []
+            self.gap_list.clear()
+            return
+        self.gap_rows = sorted(self.gaps, key=lambda g: (g[0][0] + 0.5 - cam[0]) ** 2 + (g[0][1] + 0.5 - cam[1]) ** 2
+                               + (g[0][2] + 0.5 - cam[2]) ** 2)[:200]
+        self._gap_cam = cam.copy()
+        self.gap_list.clear()
+        for hit, kind in self.gap_rows:
+            self.gap_list.addItem("%s · %s" % (GAP_NAMES[kind], self._hit_text(hit)))
+
+    def _gap_clicked(self, item):
+        row = self.gap_list.row(item)
+        if 0 <= row < len(self.gap_rows):
+            hit = self.gap_rows[row][0]
+            self.selection = [hit]
+            self.refresh_selection()
+            self.goto_hit(hit)
+
+    def gap_next(self, delta=1):
+        if not self.gaps:
+            self.msg("Brak braków — top-down nie widzi żadnej ściany bez tekstury")
+            return
+        if not self.gap_rows or float(np.linalg.norm(self._gap_cam - self.view.cam)) > 6.0:
+            self.refresh_gap_list()
+        rows = self.gap_rows
+        if not rows:
+            return
+        hits = [h for h, _k in rows]
+        row = 0
+        if self.selection and self.selection[-1] in hits:
+            row = (hits.index(self.selection[-1]) + delta) % len(hits)
+        hit = rows[row][0]
+        self.selection = [hit]
+        self.refresh_selection()
+        self.gap_list.setCurrentRow(row)
+        self.goto_hit(hit)
+        self.msg("Brak: %s" % self._hit_text(hit))
+
+    def goto_hit(self, hit, dist=7.0):
+        """Kamera przed wskazaną ścianę (patrzy na nią z jej strony zewnętrznej)."""
+        x, y, level, side = hit
+        centre = np.array([x + 0.5, y + 0.5, level + 0.5], dtype=float)
+        if side == SIDE_LID:
+            centre[2] = level + 1.0
+        elif side == SIDE_UNDER:
+            centre[2] = float(level)
+        n = FACE_NORMALS.get(side)
+        if n is None:
+            fwd, _r, _u = self.view.basis()
+            self.view.cam = centre - fwd * dist
+        else:
+            self.view.cam = centre + np.array(n) * dist
+            self.view.pitch = math.asin(max(-1.0, min(1.0, -n[2])))
+            self.view.yaw = math.atan2(-n[0], -n[1])
+        self.view.update()
+
+    def gap_fill(self):
+        """Uzupełnia brakujące ściany (tylko te, których top-down nie widzi) kaflem z podpowiedzi."""
+        if not self.gaps:
+            self.msg("Brak braków do uzupełnienia")
+            return
+        counts = self.gap_counts
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("Uzupełnij braki")
+        lay = QtWidgets.QVBoxLayout(dlg)
+        info = QtWidgets.QLabel(
+            "Tylko ściany, których top-down nie rysuje — obraz 2D mapy się nie zmienia.\n"
+            "Kafle: ściana i ukos z podpowiedzi (inna ściana bloku / sąsiad / sufit / najczęstszy kafel mapy),\n"
+            "spód — kafel wieka tego bloku. Wszystko cofa jedno Ctrl+Z.")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        boxes = {}
+        for kind in GAP_KINDS:
+            cb = QtWidgets.QCheckBox("%s (%d)" % (GAP_NAMES[kind], counts[kind]))
+            cb.setChecked(counts[kind] > 0)
+            cb.setEnabled(counts[kind] > 0)
+            lay.addWidget(cb)
+            boxes[kind] = cb
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        lay.addWidget(buttons)
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return
+        chosen = {k for k, cb in boxes.items() if cb.isChecked()}
+        if chosen:
+            self.apply_gaps(chosen)
+
+    def apply_gaps(self, kinds):
+        """Wstawia edycje dla braków podanych rodzajów (jeden krok cofania). Zwraca liczbę ścian."""
+        todo = [(hit, kind) for hit, kind in self.gaps if kind in kinds]
+        if not todo:
+            return 0
+        self._push_undo()
+        done = 0
+        for hit, kind in todo:
+            x, y, level, side = hit
+            i = self.map.block_at(x, y, level)
+            if i < 0:
+                continue
+            if kind == "under" and (self.map.lid[i] & TILE_MASK) != 0:
+                word = self.map.lid[i]
+            else:
+                tile, mode, _where = suggestion_smart(self.map, hit)
+                if not tile:
+                    continue
+                base = self.current_word(hit)
+                word = (base & ~(TILE_MASK | 0xE000)) | tile | (mode << 13)
+            self.edits[hit] = {"x": x, "y": y, "level": level, "side": side,
+                               "tile": word & TILE_MASK, "word": word}
+            done += 1
+        self.after_edits(True)
+        self.msg("Uzupełniono %d braków (%s)" % (done, ", ".join(GAP_NAMES[k] for k in GAP_KINDS if k in kinds)))
+        return done
 
     def clear_edits(self):
         if not self.edits:
@@ -2395,21 +2717,21 @@ class EditorWindow(QtWidgets.QMainWindow):
             return
         self._push_undo()
         self.edits = {}
-        self.after_edits()
+        self.after_edits(True)
 
     def undo(self):
         if not self.undo_stack:
             return
         self.redo_stack.append({k: dict(v) for k, v in self.edits.items()})
         self.edits = self.undo_stack.pop()
-        self.after_edits()
+        self.after_edits(True)
 
     def redo(self):
         if not self.redo_stack:
             return
         self.undo_stack.append({k: dict(v) for k, v in self.edits.items()})
         self.edits = self.redo_stack.pop()
-        self.after_edits()
+        self.after_edits(True)
 
     def save_edits(self, announce):
         if self.edits_path is None:
@@ -2427,7 +2749,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.edits = {}
         for e in read_edits(self.edits_path):
             self.edits[(e["x"], e["y"], e["level"], e["side"])] = e
-        self.after_edits()
+        self.after_edits(True)
         self.msg("Wczytano %d edycji z %s" % (len(self.edits), self.edits_path))
 
     def export_report(self):
@@ -2521,6 +2843,9 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.view.opts["xray"] = self.act_xray.isChecked()
         self.view.opts["under"] = self.act_under.isChecked()
         self.view.opts["fog"] = self.act_fog.isChecked()
+        self.view.opts["hidden_only"] = self.act_hidden.isChecked()
+        self.view.opts["gaps_only"] = self.act_gaps.isChecked()
+        self.view.opts["gap_set"] = {hit for hit, _k in self.gaps}
         self.view.rebuild()
         self.view.update()
 
@@ -2568,6 +2893,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             "LPM przeciąganie — obrót kamery, LPM klik — wskazanie ściany, Shift+LPM — zaznaczenie wielokrotne\n"
             "I — kroplomierz (weź kafel z mapy), R — obróć 90°, L — lustro, Enter — zastosuj,\n"
             "Del — usuń edycję, F — podejdź do ściany, Ctrl+C / Ctrl+V — kopiuj / wklej,\n"
+            "N / Shift+N — następny / poprzedni brak, H — tylko to, czego top-down nie widzi, G — tylko braki,\n"
             "1..8 — poziomy, Ctrl+Z / Ctrl+Y — cofnij / ponów, Ctrl+S — zapisz, Ctrl+O — mapa, Ctrl+M — model viewer"))
 
     def show_about(self):
@@ -2575,7 +2901,10 @@ class EditorWindow(QtWidgets.QMainWindow):
             "reG2-3D — edytor mapy 3D (aplikacja samodzielna, PySide6 + OpenGL).\n\n"
             "Mapa czytana z <data>/<map>.gmp; kafle z atlasu zrobionego grą (REG2_3D_TILEATLAS).\n"
             "Edycje: <data>/edits3d_<map>.csv (x,y,level,side,tile,word) — plik mapy i styl się nie zmieniają;\n"
-            "te same wpisy czyta bake gry w Source/3D/world3d_bake.cpp."))
+            "te same wpisy czyta bake gry w Source/3D/world3d_bake.cpp.\n\n"
+            "Cała robota jest tam, gdzie kamera top-down nic nie widzi: ściany z kaflem 0 (obraz 2D rysuje tylko\n"
+            "kafle != 0), spody wiek (obraz 2D nigdy ich nie rysuje) i to, co zasłania wieko wyższego poziomu.\n"
+            "Panel „Braki” liczy te ściany i prowadzi po nich (N), a H pokazuje w widoku tylko je."))
 
     # -- pętla -------------------------------------------------------------------------------------------------------
 
@@ -2610,6 +2939,14 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.remove_from_selection()
         elif ev.key() == QtCore.Qt.Key_F:
             self.goto_pick()
+        elif ev.key() == QtCore.Qt.Key_N:
+            self.gap_next(1 if not (ev.modifiers() & QtCore.Qt.ShiftModifier) else -1)
+        elif ev.key() == QtCore.Qt.Key_H:
+            self.act_hidden.setChecked(not self.act_hidden.isChecked())
+            self.options_changed()
+        elif ev.key() == QtCore.Qt.Key_G:
+            self.act_gaps.setChecked(not self.act_gaps.isChecked())
+            self.options_changed()
         else:
             super().keyPressEvent(ev)
 
