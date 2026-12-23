@@ -1470,3 +1470,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   behind-the-back view (`Camera::UpdateBoundaries`, `REG2_3D_VIEWBOX`), ghost keys per 25 s 946/1194 → 131/273, box
   12 × 6.8 → 36 × 20.8, models 30–38 → 47–49, fps unchanged; plus `REG2_3D_TESTNEWCAR`, `REG2_3D_DUPDBG`,
   `REG2_3D_VIEWDBG`.
+- 613: the ceiling under an elevated road deck is the bridge's structure, not its carriageway (bil's bridge 506
+  plain stone instead of lane stripes, ste's viaduct 572 kept; structure lids / deck walls / beside walls compete
+  by strongest tile, wall winners plainest-first; `REG2_3D_SLABDBG=1`).

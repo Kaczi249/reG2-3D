@@ -2778,7 +2778,14 @@ the lid's way (`u` along x, `v` along y, `TileUv(mode)`) — the turn-555 unders
 viaduct's 546/572 ironwork) cannot close its cell: the slab cells are grouped into **decks** (4-connected at one
 level; 50 in ste, 80 in bil) and each deck votes once for a material — its own solid lid art (also counting the
 road-plane neighbours that are not slab cells), its own wall words, the wall it rests on, then `pFallbackWall` — so
-the whole span is one texture instead of a per-cell patchwork. The skirts take the same tile with the ramp-side v
+the whole span is one texture instead of a per-cell patchwork. **Turn 613: the ceiling is the bridge's structure,
+never the carriageway** — the deck's lids are split into the decks' own lids (the road) and the lids of road-plane
+blocks beside the deck that are walls on two sides or more (the bridge's own structure, ste's 572 girders); the
+structure lids, the deck cells' wall words and the walls beside the deck compete by their strongest tile (ties to
+the structure lid) and a wall winner takes the **plainest** tile of its category (lowest luminance spread), so
+facade doors/windows do not land on a soffit; the deck's own road lids are the last resort. bil's bridge ceiling is
+tile 506 (plain stone) instead of the 763/764 lane stripes; ste's viaduct stays 572. `REG2_3D_SLABDBG=1` prints
+each deck's votes. The skirts take the same tile with the ramp-side v
 (`63.5 - h·63`, the bottom sliver of the tile over a 0.1 ribbon). `REG2_3D_ROADSLAB=0` disables the pass. The bake
 logs `road slabs: N candidates, N slabbed, N underside quads, N skirt quads, N triangles, N decks` (ste: 1 645
 candidates, 1 645 slabbed, 1 645 undersides, 663 skirts, 4 616 triangles, 50 decks; bil: 1 661 / 1 661 / 1 661 /
@@ -2951,6 +2958,7 @@ and the slanted quad).
 | `REG2_3D_HOLEDRESS=1` | turn 561 diagnostic opt-in: dress holes with boxes (top/underside/sides from fallback tiles; off by default, `sHoleBits` stays for telemetry/debug) |
 | `REG2_3D_UNDERSIDES=1` | turn 561 diagnostic opt-in: add inverted lid undersides (turn 555 rule; off by default) |
 | `REG2_3D_FALLBACKFLOOR=1` | turn 561 diagnostic opt-in: add the fallback-floor quads from `sFloorBits` (`sGroundVbo`; off by default) |
+| `REG2_3D_SLABDBG=1` | turn 613 diagnostic: print every road-slab deck (12+ cells) with its own / beside / structure-lid / own-lid votes and tile numbers |
 | `REG2_3D_ROADSLAB=0` | turn 563, thinned turn 571: bake without the road-plane slab (A/B; default on: an elevated road plane gets a thin 0.1-cell plate — an opaque underside in the road's own art and 0.1-cell open-edge skirts, 0.9 cell of passage kept; logs `road slabs: N candidates, N slabbed, N underside quads, N skirt quads, N triangles, N decks`) |
 | `REG2_3D_DECOWALLS=0` | turn 612: bake without rebuilding the textured faces that have no collision bit (A/B; default on: a flat block with an open neighbour and a solid tile gets its face back in the map's own tile and mode; logs `textured faces with no collision bit rebuilt: N`) |
 | `REG2_3D_TOPDOWNBAKE=1` | turn 612: draw the bake-added batches in the top-down 3D frame too (A/B; default: the top-down 3D frame leaves them out of the colour, reflection and shadow passes; logs `frame top-down: N of M batches are bake-added (left out)`) |

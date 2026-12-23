@@ -21320,3 +21320,33 @@ of turn 596 behind it.
   `UpdateModelFades` the first frame a model key goes missing ("gone at …") and a key that comes back after a gap.
   `REG2_3D_VIEWDBG=1` prints the view box and the model count every 240 frames.
 - **Open item 39 closed.** Open item 38 (the particle-effects rebuild) is the next one.
+
+## Turn 613 — the ceiling under an elevated deck is the bridge's structure, not its carriageway
+
+The user (asked which tile the soffit of a road deck should take when the lid is a road tile — bil's bridge
+painted lane stripes on the ceiling): the wall/concrete tile from around the deck, like the ste viaduct.
+
+- **What was wrong.** Since turn 571 the underside took the block's own lid art whenever that lid was solid paint:
+  on ste the viaduct's lid is cut-out ironwork, so the deck vote chose the girder tile (572, accepted), but bil's
+  deck cells carry solid road lids (755/757/763/764) and the whole elevated road network is one deck (316 cells),
+  so the soffit showed lane markings and kerbs.
+- **Now** (`world3d_bake.cpp`, the `if (sRoadSlab)` deck vote; candidate walls only, nothing else in the bake
+  moved):
+  1. The deck's lids are split into two votes: `lidOwnVotes` (the deck cells' own lids — the carriageway) and
+     `lidVotes` (the lid of a road-plane block beside the deck that is walls on **two** sides or more — the bridge's
+     own structure: ste's 209,80/81 girder blocks, lid 572).
+  2. The three structural categories compete by their strongest tile: structure lids → deck cells' wall words →
+     walls beside the deck (ties go to the structure lid). The deck's own road lids are only the last resort, before
+     the map fallback.
+  3. When a wall category wins, the **plainest** tile of that category is taken (lowest luminance spread, sampled
+     2 px apart, `artSpread`), so a facade's doors and windows never land on a soffit: bil's deck offered 109 (a wall
+     with a door and a window) and it won the raw vote before this, 310 (steel panels) and 506 (plain stone) were
+     the other beside tiles.
+  4. `REG2_3D_SLABDBG=1` prints each deck (≥12 cells) with its own/beside/lid/own-lid votes and tile numbers.
+- **Measured.** `sh tools/build3d.sh --target gta2` clean. bil deck 44 (114,149 lvl 2, 316 cells): own 0, beside 9
+  (top 310: 15), structure lid 764: 1, own lids 755: 81 / 757: 132 → ceiling **tile 506**, plain, opaque (`pick`
+  under the bridge at 116,153 lvl 2: `z 2.90`, normal `0 0 -1`, cutout 0; screenshot from the street shows a plain
+  stone soffit, no stripes). ste viaduct deck 16 (210,80 lvl 2, 36 cells): structure lid 572: 4 vs beside 620: 4 →
+  tie → lid → **tile 572** as before (`pick` 212,81 → 2.90, tile 572, cutout 0). Road slab counts unchanged (bil
+  1 661 / 444 skirts / 4 210 triangles; ste 1 645 / 663 / 4 616); collision data untouched, top-down frame still
+  leaves every bake-added batch out (turn 612).

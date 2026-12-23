@@ -2683,6 +2683,7 @@ bool Bake()
             {
                 const STexture* mTex;
                 int mMode;
+                bool mWall;  // the tile is a wall tile of the deck, not road (lid) art
             };
             const auto slabQuad = [&](const STexture* pTex, const float corners[4][3], const float uv[4][2],
                                       bool cutOut) -> void {
@@ -2740,6 +2741,44 @@ bool Bake()
                     }
                 }
             };
+            // How busy a tile's art is: the spread of its luminance (0 = one flat colour). The ceiling under a deck
+            // takes the plainest wall tile the deck has, so a facade's doors and windows never land on a soffit
+            // (bil's deck 44 offered tile 109, a wall with a door and a window, and it won the raw vote).
+            const auto artSpread = [](const STexture* pTex) -> float {
+                if (!pTex || !pTex->field_14_original_pixel_data_ptr || !pTex->field_18_pPaltData ||
+                    pTex->field_E_width <= 0 || pTex->field_10_height <= 0)
+                {
+                    return -1.0f;
+                }
+                const u32* pPal = reinterpret_cast<const u32*>(pTex->field_18_pPaltData) + (512 / 2) + 512;
+                const int w = pTex->field_E_width;
+                const int h = pTex->field_10_height;
+                double sum = 0.0, sum2 = 0.0;
+                int n = 0;
+                for (int y = 0; y < h; y += 2)
+                {
+                    const u8* pSrc = pTex->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+                    for (int x = 0; x < w; x += 2)
+                    {
+                        if (pSrc[x] == 0)
+                        {
+                            continue;
+                        }
+                        const u32 c = pPal[pSrc[x]];
+                        const double lum = 0.299 * ((c >> 16) & 0xFF) + 0.587 * ((c >> 8) & 0xFF) + 0.114 * (c & 0xFF);
+                        sum += lum;
+                        sum2 += lum * lum;
+                        n++;
+                    }
+                }
+                if (n < 16)
+                {
+                    return -1.0f;
+                }
+                const double mean = sum / n;
+                const double var = sum2 / n - mean * mean;
+                return static_cast<float>(var > 0.0 ? sqrt(var) : 0.0);
+            };
             const auto bestOf = [](const std::map<const STexture*, int>& votes, const STexture** pOut) {
                 int best = 0;
                 for (std::map<const STexture*, int>::const_iterator it = votes.begin(); it != votes.end(); ++it)
@@ -2761,7 +2800,8 @@ bool Bake()
                 slabDeck[i] = deck;
                 std::vector<int> queue;
                 queue.push_back(static_cast<int>(i));
-                std::map<const STexture*, int> lidVotes;
+                std::map<const STexture*, int> lidVotes;      // lids of the bridge's own structure cells
+                std::map<const STexture*, int> lidOwnVotes;   // the deck cells' own lids (the carriageway)
                 std::map<const STexture*, int> lidModes;
                 std::map<const STexture*, int> ownVotes;
                 std::map<const STexture*, int> besideVotes;
@@ -2776,11 +2816,11 @@ bool Bake()
                         const STexture* pLid = faceTexture(pCell->mLid);
                         if (pLid && !tileCutOut(reinterpret_cast<const void*>(pLid)))
                         {
-                            if (lidVotes.find(pLid) == lidVotes.end())
+                            if (lidOwnVotes.find(pLid) == lidOwnVotes.end())
                             {
                                 lidModes[pLid] = (pCell->mLid >> 13) & 7;
                             }
-                            lidVotes[pLid]++;
+                            lidOwnVotes[pLid]++;
                         }
                     }
                     const int nxs[4] = {c.mX - 1, c.mX + 1, c.mX, c.mX};
@@ -2805,9 +2845,30 @@ bool Bake()
                         }
                         const gmp_block_info* pBeside = gMap_0x370->GetBlockOrNull(
                             static_cast<u8>(nx), static_cast<u8>(ny), static_cast<u8>(c.mLevel));
-                        // A road plane beside the deck that is not one of the slab's own cells (the game already
-                        // draws its ironwork sides) is the same carriageway: its lid art is the deck's art.
-                        if (pBeside && pBeside->mArrows != 0 && (pBeside->mLid & block_face::tile_idx_mask) != 0)
+                        // A road plane beside the deck that is not one of the slab's own cells is the bridge's own
+                        // structure (ste's 572 girder blocks, 209,80/81): its lid art is the deck's art. The deck
+                        // cells' own lids are the carriageway, and a carriageway does not belong on a soffit.
+                        // Only a side block with walls of its own is the bridge's structure; a plain road-plane
+                        // neighbour is just more carriageway (its lid is a road tile too).
+                        // A block that is walls on two sides or more is the bridge's own structure (ste's
+                        // 209,80/81 girder blocks: walls left and right). A road cell whose one edge stands on a
+                        // wall (bil's abutment row, the top word only) is still carriageway, its lid a road tile.
+                        int besideWalls = 0;
+                        if (pBeside)
+                        {
+                            const u16 bw[4] = {pBeside->mLeft, pBeside->mRight, pBeside->mTop, pBeside->mBottom};
+                            for (int w = 0; w < 4; w++)
+                            {
+                                if ((bw[w] & (block_face::wall | block_face::bullet_wall)) != 0)
+                                {
+                                    besideWalls++;
+                                }
+                            }
+                        }
+                        const bool besideStructure = pBeside != NULL && pBeside->mArrows != 0 &&
+                                                     (pBeside->mLid & block_face::tile_idx_mask) != 0 &&
+                                                     besideWalls >= 2;
+                        if (besideStructure)
                         {
                             const STexture* pLid = faceTexture(pBeside->mLid);
                             if (pLid && !tileCutOut(reinterpret_cast<const void*>(pLid)))
@@ -2823,26 +2884,114 @@ bool Bake()
                         countWallWords(pBeside, besideVotes);
                     }
                 }
+                // Turn 613: the ceiling under a deck is the bridge's structure, never its carriageway. The lid art
+                // of the bridge's own structure blocks beside the deck (ste's 572 girders, 209,80/81), the deck's
+                // wall tiles and the walls it stands on compete by their strongest tile; the winner's category is
+                // then taken plainest-first among the wall tiles, so a facade's doors and windows do not land on
+                // a soffit (bil's deck offered tile 109, a wall with a door and a window, and it won the raw vote).
+                // The deck's own road lids are the last resort — lane stripes painted on a ceiling was the bil
+                // complaint.
+                const auto topVotes = [](const std::map<const STexture*, int>& votes) -> int {
+                    int best = 0;
+                    for (std::map<const STexture*, int>::const_iterator it = votes.begin(); it != votes.end(); ++it)
+                    {
+                        if (it->second > best)
+                        {
+                            best = it->second;
+                        }
+                    }
+                    return best;
+                };
                 SlabArt art;
                 art.mTex = NULL;
                 art.mMode = 0;
-                const std::map<const STexture*, int>* pVotes = &lidVotes;
-                if (pVotes->empty())
+                art.mWall = false;
+                const std::map<const STexture*, int>* pVotes = &lidOwnVotes;
+                if (!lidVotes.empty())
+                {
+                    pVotes = &lidVotes;
+                }
+                if (!ownVotes.empty() && topVotes(ownVotes) > topVotes(*pVotes))
                 {
                     pVotes = &ownVotes;
+                    art.mWall = true;
                 }
-                if (pVotes->empty())
+                if (!besideVotes.empty() && topVotes(besideVotes) > topVotes(*pVotes))
                 {
                     pVotes = &besideVotes;
+                    art.mWall = true;
+                }
+                if (pVotes == &ownVotes || pVotes == &besideVotes)
+                {
+                    art.mWall = true;
                 }
                 bestOf(*pVotes, &art.mTex);
+                if (art.mWall && art.mTex)
+                {
+                    float bestSpread = -1.0f;
+                    int bestVotes = 0;
+                    for (std::map<const STexture*, int>::const_iterator it = pVotes->begin(); it != pVotes->end(); ++it)
+                    {
+                        const float spread = artSpread(it->first);
+                        if (spread < 0.0f)
+                        {
+                            continue;
+                        }
+                        if (bestSpread < 0.0f || spread < bestSpread - 0.002f ||
+                            (fabsf(spread - bestSpread) <= 0.002f && it->second > bestVotes))
+                        {
+                            bestSpread = spread;
+                            bestVotes = it->second;
+                            art.mTex = it->first;
+                        }
+                    }
+                }
                 if (!art.mTex)
                 {
                     art.mTex = pFallbackWall ? pFallbackWall : pFallbackLid;
+                    art.mWall = pFallbackWall != NULL;
                 }
                 else if (lidModes.find(art.mTex) != lidModes.end())
                 {
                     art.mMode = lidModes[art.mTex];
+                }
+                if (getenv("REG2_3D_SLABDBG") && queue.size() >= 12)
+                {
+                    const auto tileNumber = [](const STexture* pT) -> int {
+                        for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)
+                        {
+                            const u16 idx = static_cast<u16>(gGtx_0x106C->GetTile(static_cast<u16>(t)));
+                            const STexture* p = idx ? gTextureCache_15D8->GetTexture(idx) : NULL;
+                            if (p == pT)
+                            {
+                                return static_cast<int>(t);
+                            }
+                        }
+                        return 0;
+                    };
+                    const RoadSlabCell& first = roadSlabList[static_cast<size_t>(queue[0])];
+                    fprintf(stderr, "[slabdbg] deck %d at (%d,%d) lvl %d: %d cells, own %d votes, beside %d, lid %d\n",
+                            static_cast<int>(slabDeckArt.size()), first.mX, first.mY, first.mLevel,
+                            static_cast<int>(queue.size()), static_cast<int>(ownVotes.size()),
+                            static_cast<int>(besideVotes.size()), static_cast<int>(lidVotes.size()));
+                    for (std::map<const STexture*, int>::const_iterator it = lidOwnVotes.begin();
+                         it != lidOwnVotes.end(); ++it)
+                    {
+                        fprintf(stderr, "[slabdbg]   ownlid %d: %d\n", tileNumber(it->first), it->second);
+                    }
+                    for (std::map<const STexture*, int>::const_iterator it = ownVotes.begin(); it != ownVotes.end(); ++it)
+                    {
+                        fprintf(stderr, "[slabdbg]   own %d: %d\n", tileNumber(it->first), it->second);
+                    }
+                    for (std::map<const STexture*, int>::const_iterator it = besideVotes.begin(); it != besideVotes.end();
+                         ++it)
+                    {
+                        fprintf(stderr, "[slabdbg]   beside %d: %d\n", tileNumber(it->first), it->second);
+                    }
+                    for (std::map<const STexture*, int>::const_iterator it = lidVotes.begin(); it != lidVotes.end(); ++it)
+                    {
+                        fprintf(stderr, "[slabdbg]   lid %d: %d\n", tileNumber(it->first), it->second);
+                    }
                 }
                 slabDeckArt.push_back(art);
             }
@@ -2912,7 +3061,7 @@ bool Bake()
                 // deck's material.
                 SlabArt under = slabDeckArt[static_cast<size_t>(slabDeck[ci])];
                 const STexture* pOwn = faceTexture(pBlock->mLid);
-                if (pOwn && !tileCutOut(reinterpret_cast<const void*>(pOwn)))
+                if (!under.mWall && pOwn && !tileCutOut(reinterpret_cast<const void*>(pOwn)))
                 {
                     under.mTex = pOwn;
                     under.mMode = (pBlock->mLid >> 13) & 7;
