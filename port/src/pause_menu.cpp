@@ -279,7 +279,7 @@ const wchar_t* StationName()
     }
     if (PortMixtape::Off())
     {
-        return L"RADIO OFF";
+        return PortSettings::Translate(L"RADIO OFF");
     }
     const s32 station = gSound_obj.RadioStation();
     return station > 0 && station < GTA2_COUNTOF_S(kStations) ? kStations[station] : NULL;

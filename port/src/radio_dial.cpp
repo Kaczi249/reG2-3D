@@ -16,6 +16,7 @@
 #include "registry.hpp"
 #include "root_sound.hpp"
 #include "saves.hpp"
+#include "settings.hpp"
 #include "sound_obj.hpp"
 #include "winmain.hpp"
 #include <SDL3/SDL.h>
@@ -822,7 +823,7 @@ void Draw()
     if (sLock >= 0)
     {
         const Entry& e = sList[sLock];
-        pName = e.mKind == kOff ? L"OFF" : e.mKind == kMix ? L"MIXTAPE" : PortPauseMenu::StationNumberName(e.mStation);
+        pName = e.mKind == kOff ? PortSettings::Translate(L"OFF") : e.mKind == kMix ? L"MIXTAPE" : PortPauseMenu::StationNumberName(e.mStation);
         if (!pName)
         {
             pName = L"- - -";
@@ -870,7 +871,7 @@ void Draw()
             if (sList[i].mKind == kOff)
             {
                 swprintf(f, L"-");
-                pRow = L"RADIO OFF";
+                pRow = PortSettings::Translate(L"RADIO OFF");
             }
             else if (sList[i].mKind == kMix)
             {
