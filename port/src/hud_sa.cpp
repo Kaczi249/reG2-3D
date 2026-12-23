@@ -694,7 +694,7 @@ void DrawColonDot(const Canvas& c, f32 centreX, f32 centreY, f32 outer, f32 inne
 // takes from it for its clock and its cash.
 const s16 kDigitStripSprite = 158;
 const s32 kClockSlots = 4;
-const s32 kCashSlots = 8;
+const s32 kCashSlots = 9; // the score goes up to 999,999,999
 
 void DrawClockSa(const Canvas& c)
 {
