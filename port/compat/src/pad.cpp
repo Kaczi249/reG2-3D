@@ -69,6 +69,7 @@ int sAlt[kNumBindings];
 bool sAltRead;
 int sPad[kNumBindings]; // pad_<n>, read once: port_UpdatePad wants them several times a frame
 bool sPadRead;
+float sWheelTurn; // a touchpad or a fine wheel sends a notch in parts: they add up, as in the menus (mouse.cpp)
 int sWheelCode; // a wheel notch holds its control down for two steps
 unsigned sWheelUntil;
 SDL_Gamepad* sRumblePad; // shaking (port_Rumble) until sRumbleEnd, in SDL ticks
@@ -684,9 +685,11 @@ void port_PadEvent(const SDL_Event& e)
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL:
-            if (e.wheel.y != 0.0f)
+            sWheelTurn += e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+            if (const int notches = static_cast<int>(sWheelTurn))
             {
-                const int code = (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y) > 0 ? kWheelUpCode : kWheelDownCode;
+                sWheelTurn -= notches;
+                const int code = notches > 0 ? kWheelUpCode : kWheelDownCode;
                 sCapturedKey = code;
                 if (port_GameRunning() && port_FrameCount() > sWheelUntil)
                 {
