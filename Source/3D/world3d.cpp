@@ -189,8 +189,9 @@ std::vector<int> sVulkanTileBumpWidth;
 std::vector<int> sVulkanTileBumpHeight;
 std::vector<VulkanVertex> sVulkanGround;
 std::vector<VulkanVertex> sVulkanOcean;
-// Bumped at the end of every bake: the Vulkan world pass caches its GPU copy of the batches and tiles against it.
+// Bumped at the end of every bake: the Vulkan world pass caches its GPU copy of the batches against it.
 unsigned int sVulkanGeneration;
+unsigned int sVulkanTileGeneration;  // and that of the tiles against this one: a new bake of the level keeps them
 const void* sVulkanVoidKey;
 int sVoidTileIndex = -1;
 float sPickMarker[3][3];
@@ -543,7 +544,15 @@ bool EnsureProgram(const GLFuncs& gl)
     uBumpStrength = PortShader::Uniform(gl, sProgram, "uBumpStrength");
     uBumpView = PortShader::Uniform(gl, sProgram, "uBumpView");
     uParallax = PortShader::Uniform(gl, sProgram, "uParallax");
+    gl.glGenBuffers(1, &sGroundVbo);
+    gl.glGenVertexArrays(1, &sGroundVao);
+    gl.glGenVertexArrays(1, &sVao);
+    sReady = true;
+    return true;
+}
 
+void BuildGround(const GLFuncs& gl)
+{
     // The fallback floor: one quad per cell that is solid, produced no geometry at all, and whose lid the map paints
     // (the bake's floor bits), at that level's own height and with one tile per cell.
     //
@@ -582,7 +591,6 @@ bool EnsureProgram(const GLFuncs& gl)
     {
         fprintf(stderr, "[render3d] fallback floor: %d hole cells\n", static_cast<int>(ground.size() / 6));
     }
-    gl.glGenBuffers(1, &sGroundVbo);
     gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
     gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ground.size() * sizeof(Vertex)), &ground[0],
                     GL_STATIC_DRAW);
@@ -597,7 +605,6 @@ bool EnsureProgram(const GLFuncs& gl)
     }
     // Its own array object, set up once: the draw used to inherit whatever array the game's renderer had left bound,
     // where our attributes are not enabled, and the quad never reached the screen at all.
-    gl.glGenVertexArrays(1, &sGroundVao);
     gl.glBindVertexArray(sGroundVao);
     gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
     const GLsizei stride = static_cast<GLsizei>(sizeof(Vertex));
@@ -613,10 +620,6 @@ bool EnsureProgram(const GLFuncs& gl)
     gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride,
                              reinterpret_cast<const void*>(sizeof(float) * 8));
     gl.glBindVertexArray(0);
-    gl.glGenVertexArrays(1, &sVao);
-    SetupBatchVao(gl);
-    sReady = true;
-    return true;
 }
 
 } // namespace
@@ -1578,12 +1581,31 @@ int CoveredBoxFacing(int from, int to, float minX, float maxX, float minY, float
     return mask;
 }
 
-void Reset()
+void Reset(bool sameLevel)
 {
     sTriangleCount = 0;
     sCaptured.clear();
     sPickTris.clear();
     sByTexture.clear();
+    sBatches.clear();
+    sBatchState.clear();
+    sDebugBuilt = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        sDebugVerts[i] = 0;
+    }
+    sBatchTexture.clear();
+    sBatchAlpha.clear();
+    sBatchBake.clear();
+    sBatchWater.clear();
+    sBatchGrass.clear();
+    sBatchRoad.clear();
+    sBatchVerts.clear();
+    // The rest stays good for the same level, unless Vulkan was chosen since: it has no copies of the tiles yet.
+    if (sameLevel && (sVulkanData || !VulkanRetainOn()))
+    {
+        return;
+    }
     sTileNumber.clear();
     // The GPU objects of the previous bake go with it: a level change bakes again, and without this each map change
     // left thousands of VBOs and textures behind until the driver gave up on the next bake.
@@ -1611,20 +1633,6 @@ void Reset()
     sBumpTextures.clear();
     sTileRelief.clear();
     sTileSize.clear();
-    sBatches.clear();
-    sBatchState.clear();
-    sDebugBuilt = 0;
-    for (int i = 0; i < 3; i++)
-    {
-        sDebugVerts[i] = 0;
-    }
-    sBatchTexture.clear();
-    sBatchAlpha.clear();
-    sBatchBake.clear();
-    sBatchWater.clear();
-    sBatchGrass.clear();
-    sBatchRoad.clear();
-    sBatchVerts.clear();
     sVulkanTileIndex.clear();
     sVulkanTilePixels.clear();
     sVulkanTileWidth.clear();
@@ -1632,6 +1640,7 @@ void Reset()
     sVulkanTileBumpPixels.clear();
     sVulkanTileBumpWidth.clear();
     sVulkanTileBumpHeight.clear();
+    sVulkanTileGeneration++;
     sVulkanGround.clear();
     sVulkanOcean.clear();
     sVoidTileIndex = -1;
@@ -2182,13 +2191,6 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     sGl = &gl;
     // VulkanRetainOn (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
     sVulkanData = sVulkanData || VulkanRetainOn();
-    sVulkanTileIndex.clear();
-    sVulkanTilePixels.clear();
-    sVulkanTileWidth.clear();
-    sVulkanTileHeight.clear();
-    sVulkanTileBumpPixels.clear();
-    sVulkanTileBumpWidth.clear();
-    sVulkanTileBumpHeight.clear();
     sVoidTileIndex = -1;
     // Which tiles actually contain a hole: a tile the game flagged for a cut-out but whose pixels are all opaque must
     // not be cut, or the map gets holes that are not in the art.
@@ -2213,6 +2215,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     {
         return false;
     }
+    BuildGround(gl);
     sTriangleCount = static_cast<int>(sCaptured.size());
     {
         float lo[3] = {1e30f, 1e30f, 1e30f};
@@ -2232,7 +2235,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 hi[1], hi[2]);
     }
     CollectTiles(loader);
-    BuildTileRelief(loader);
+    if (sArt.empty())
+    {
+        BuildTileRelief(loader);
+    }
     // REG2_3D_TRIDUMP=<csv>: every triangle the bake captured, one line each, for a diff between two bakes. The bake
     // runs through the game's own renderer, whose per-face tests read the camera, so two runs with the camera in
     // different places can capture different faces; only a diff of the two lists shows which faces those are.
@@ -2526,6 +2532,11 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     // The whole tile set, not only what the faces show now: an animated tile goes on to other art.
     for (const auto& [pTileKey, number] : sTileNumber)
     {
+        if (sArt.count(pTileKey))
+        {
+            uploaded++;  // by an earlier bake of this level
+            continue;
+        }
         TileSource source = {nullptr, 0, 0};
         if (!loader || !loader(pTileKey, &source) || !source.mPixels || source.mWidth <= 0 ||
             source.mHeight <= 0)
@@ -4140,6 +4151,11 @@ void Draw(const GLFuncs& gl)
 unsigned int VulkanGeneration()
 {
     return sVulkanGeneration;
+}
+
+unsigned int VulkanTileGeneration()
+{
+    return sVulkanTileGeneration;
 }
 
 unsigned int TileArtVersion()

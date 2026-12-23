@@ -323,6 +323,31 @@ bool ShowTiles()
     return doorMoved;
 }
 
+unsigned int Edits()
+{
+    unsigned int hash = 2166136261u;
+    const auto add = [&hash](unsigned int value) { hash = (hash ^ value) * 16777619u; };
+    for (u32 i = 0; gMap_0x370 && i < static_cast<u32>(gMap_0x370->mObj.mMaxIdx); i++)
+    {
+        const gmp_dmap_info& column = gMap_0x370->mObj.mDmapInfos[i];
+        for (u8 z = 0; z < 8; z++)
+        {
+            const gmp_block_info* pBlock = gMap_0x370->GetBlockOrNull(column.mX, column.mY, z);
+            if (!pBlock)
+            {
+                add(0);
+                continue;
+            }
+            for (const u16 word : {pBlock->mLeft, pBlock->mRight, pBlock->mTop, pBlock->mBottom, pBlock->mLid})
+            {
+                add(IsDoorFace(word) ? block_face::tile_idx_mask : word);
+            }
+            add(pBlock->mSlopeType);
+        }
+    }
+    return hash;
+}
+
 // reG2-3D turn 629: the bake captures exactly the geometry the game's own renderer draws — no face, lid, slab, kerb
 // face, tree or "repair" of its own. The top-down view is the game's own picture and the 3D view is built from the
 // same triangles, so nothing appears in 3D that the map does not draw. Everything that used to be invented here

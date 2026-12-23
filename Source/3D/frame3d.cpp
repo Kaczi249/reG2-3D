@@ -370,6 +370,10 @@ float sFocus[3];
 bool sFocusValid;
 bool sWorldBaked;
 bool sWorldFailed;
+// PortWorldBake::Edits: at the last bake, in the last frame, and the game step in which it changed last.
+unsigned int sBakedEdits;
+unsigned int sLastEdits;
+u32 sLastEditStep;
 bool sTopDownShadowValid;
 bool sReportedModelFailure;
 
@@ -5055,17 +5059,29 @@ void DumpCarInfo(const char* pPath)
 
 void BakeWorld()
 {
+    if (sWorldFailed)
+    {
+        return;
+    }
+    const unsigned int edits = PortWorldBake::Edits();
+    if (edits != sLastEdits)
+    {
+        sLastEdits = edits;
+        sLastEditStep = PortFrameLoop::StepCount();
+    }
     if (sWorldBaked)
     {
         if (PortWorldBake::ShowTiles())
         {
             InvalidateWorldShadows();
         }
-        return;
-    }
-    if (sWorldFailed)
-    {
-        return;
+        // A script changes its blocks one after the other, dozens in a row: one new bake after the last.
+        if (edits == sBakedEdits || PortFrameLoop::StepCount() - sLastEditStep < 4)
+        {
+            return;
+        }
+        PortWorld3D::Reset(true);
+        sWorldBaked = false;
     }
     if (!PortWorldBake::Bake())
     {
@@ -5073,6 +5089,7 @@ void BakeWorld()
     }
     sWorldBaked = PortWorld3D::Build(PortPass3D::Funcs(), LoadTilePixels);
     sWorldFailed = !sWorldBaked;
+    sBakedEdits = edits;
     InvalidateWorldShadows();
     LogLine("[render3d] world baked: %d triangles, %d tiles\n", PortWorld3D::Triangles(), PortWorld3D::TileCount());
 }

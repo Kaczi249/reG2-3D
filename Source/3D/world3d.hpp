@@ -51,7 +51,8 @@ bool WaterVisible();
 
 int Triangles();
 int TileCount();
-void Reset();
+// Drops the baked world; with `sameLevel` its uploaded tiles stay, for a level of which only some blocks changed.
+void Reset(bool sameLevel = false);
 
 bool Capturing();
 
@@ -137,6 +138,8 @@ struct VulkanTile
 };
 // Bumped by every bake that retained the Vulkan data: the Vulkan pass caches its GPU copy against this number.
 unsigned int VulkanGeneration();
+// The same for the tiles alone, which stay when the level is baked again.
+unsigned int VulkanTileGeneration();
 // Goes up when a batch shows another tile than before (VulkanBatch::mTexture): an animated tile's next frame, a door.
 unsigned int TileArtVersion();
 // The shadow maps are cached against this number: every bake and every door that moves lets the light in elsewhere.

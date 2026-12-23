@@ -946,12 +946,13 @@ void RecordWorldTextureUpload(VkCommandBuffer cmd, WorldTexture* pTex)
 // V5: the world pass's GPU copy of the static level data — the tile textures, the water specular map, the dummy texel
 // and the whole vertex buffer of the batches, the fallback floor and the sea ring. They are the same in every shot of
 // a bake, so they are built once and kept across shots; a shot borrows them (WorldObjects copies the handles and does
-// not destroy them). The cache is rebuilt when the world is baked again (PortWorld3D::VulkanGeneration) or the
-// vertex count changes, and is freed in Shutdown.
+// not destroy them). The cache is rebuilt with a new tile set (PortWorld3D::VulkanTileGeneration), the vertex buffer
+// alone when the world is baked again (VulkanGeneration) or the vertex count changes. All is freed in Shutdown.
 struct ShotWorldCache
 {
     bool mValid = false;
     unsigned int mGeneration = 0;
+    unsigned int mVertexGeneration = 0;
     unsigned int mVertexCount = 0;
     VkBuffer mVertexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mVertexMemory = VK_NULL_HANDLE;
@@ -1090,7 +1091,7 @@ void DestroyWorldCache()
 // them: the shot then records their uploads and frees the staging buffers after the submit.
 bool EnsureWorldTextures(int tileCount, bool* pFresh)
 {
-    const unsigned int generation = PortWorld3D::VulkanGeneration();
+    const unsigned int generation = PortWorld3D::VulkanTileGeneration();
     if (sWorldCache.mValid && sWorldCache.mGeneration == generation &&
         static_cast<int>(sWorldCache.mTiles.size()) == tileCount && !sWorldCache.mTiles.empty() &&
         static_cast<int>(sWorldCache.mTileNormals.size()) == tileCount)
@@ -1158,7 +1159,9 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
 // Builds (or reuses) the world vertex buffer; the caller fills it when *pFresh is true.
 bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
 {
-    if (sWorldCache.mVertexBuffer && sWorldCache.mVertexCount == totalVertices)
+    const unsigned int generation = PortWorld3D::VulkanGeneration();
+    if (sWorldCache.mVertexBuffer && sWorldCache.mVertexGeneration == generation &&
+        sWorldCache.mVertexCount == totalVertices)
     {
         *pFresh = false;
         return true;
@@ -1187,6 +1190,7 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
         Log("world vertex buffer failed");
         return false;
     }
+    sWorldCache.mVertexGeneration = generation;
     sWorldCache.mVertexCount = totalVertices;
     sWorldCache.mFreshVertices = true;
     *pFresh = true;

@@ -2680,9 +2680,9 @@ the 3D world program (`gl_renderer` does not set `uReflectionOn`, so top-down st
 `REG2_3D_WATERDBG=1` prints in the bake the first water cells, bbox and cell count per 32×32 block (in `bil`:
 12 water textures, 2231 cells, dense blocks y 0..31; in `wil`: 12 textures, 4860 cells).
 
-### What changes after the bake: animated tiles, doors
+### What changes after the bake: animated tiles, doors, scripted edits
 
-The mesh is baked once; `BakeWorld` (`frame3d.cpp`) keeps its pictures up to date every frame.
+The mesh is baked with the level, but the map is not fixed; `BakeWorld` (`frame3d.cpp`) follows it every frame.
 
 - **Animated tiles** (conveyor belts, running signs, water): the bake captures such a tile under its own number, not
   the frame it shows, and `PortWorldBake::ShowTiles` points its faces at the frame the game shows now
@@ -2690,6 +2690,10 @@ The mesh is baked once; `BakeWorld` (`frame3d.cpp`) keeps its pictures up to dat
 - **Doors** open by showing one tile after the other, the same way. Doors of one kind share their tiles, so the bake
   gives the faces of each door a key of their own (`KeyCaptured`, its `DoorData`). A door that moves lets the light
   through or shuts it out, so all cached shadow maps are drawn again (`InvalidateWorldShadows`).
+- **Blocks a script adds, changes, removes or lowers** are not in the mesh, so the level is baked again, which stops
+  the game for a moment. `PortWorldBake::Edits` fingerprints the columns the game lists as changed
+  (`Map_0x370::mObj`), without the doors; the new bake waits until the fingerprint has held for four game steps. The
+  uploaded tiles stay (`PortWorld3D::Reset(true)`).
 
 ### Tile UVs on walls: the same rule as the game (turn 150)
 
