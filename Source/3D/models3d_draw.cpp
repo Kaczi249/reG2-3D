@@ -1782,7 +1782,7 @@ void SetTopDownSprites(bool on)
 void AddSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                bool castsShadow)
 {
-    Instance instance;
+    Instance instance = {};
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
@@ -1828,7 +1828,7 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
 void AddFlatSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                    bool castsShadow)
 {
-    Instance instance;
+    Instance instance = {};
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
@@ -1874,7 +1874,7 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
 
 void AddRoofSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle)
 {
-    Instance instance;
+    Instance instance = {};
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
@@ -1925,7 +1925,7 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
 
 void AddFlame(const void* pTexture, float x, float y, float z, float width, float height, float angle)
 {
-    Instance instance;
+    Instance instance = {};
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
