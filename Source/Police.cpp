@@ -1102,6 +1102,13 @@ bool Police::TryAssignCarCrewToCriminal(Car* pCar, Ped* pCriminal)
     }
 
     pPursuitTarget->mState = pursuit_state::active_3;
+#if defined(GTA2_PORT)
+    // Port: the crew stayed on the list of the one it was after until now
+    if (pCrew->mpPursuitTarget != pPursuitTarget)
+    {
+        pCrew->UnlinkFromPursuitTarget();
+    }
+#endif
     pCrew->mpPursuitTarget = pPursuitTarget;
     pCrew->mState = police_crew_state::pursue_or_chase_5;
     pCrew->AddToPursuit();
