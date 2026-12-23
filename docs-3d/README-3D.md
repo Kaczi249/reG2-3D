@@ -2267,8 +2267,8 @@ models (`SpritesInsteadOfModels`), so the top-down and 3D views share one lighti
   (`CameraForward(kTopDownYaw, kTopDownPitch)` from `gViewCamera->mCurPos` at `top.mHeight`, aspect from the game's
   screen), the sound listener (2D listener stays) and the "reach 46" object loop. `PortPass3D::SetTopDownFrame(sVkTopDown)`
   stays Vulkan-only: only the Vulkan top-down skips its post pass; the GL top-down runs the full GL frame (world,
-  models/sprites, post, compose) exactly like the 3D view. `TppActive()` stays false — gameplay, controls, HUD and aim
-  remain the 2D ones.
+  models/sprites, post, compose) like the 3D view, but without the motion blur (`PresentTpp` hands it this frame's own
+  camera as the last one). `TppActive()` stays false — gameplay, controls, HUD and aim remain the 2D ones.
 - No change to the 3D view, the V-key swoop (models still dissolve into sprites at the top-down end, turn 483) or the
   Vulkan path; the classic 2D top-down is `REG2_3D_TD2D=1`.
 - Measured (hidden, 2560×1440, RX 9070 XT, RENDERER = OPENGL, spawn 44.5,102, modern lighting): the top-down frame is
@@ -2321,8 +2321,8 @@ same silhouette the 3D view casts:
   its flat-paint/lacquered-shade copy into `SpriteTex::mPaintSource`; `mSource` stays the game's own pixels, and
   `SpriteTextureCrisp` uploads `mSource`. The 3D car models and their sheet read `SpritePaintPixels()` (the
   `mPaintSource` copy when the analyser built one), so the top-down cards cannot see a sprite that `ReadCarLook` /
-  `CarPartSamples` asked for as a car paint source first. (The GL top-down frame's post pass — its motion blur
-  smeared the cards because the top-down camera follows the player — is skipped in top-down; see the post-pass note.)
+  `CarPartSamples` asked for as a car paint source first. (The GL top-down frame has no motion blur: it
+  smeared the cards because the top-down camera follows the player.)
 - **Turn 633: the top-down cards take the game's own sprite layer, damage/door texture and night lights.** The
   classic 2D renderer (`Sprite::Draw`) swaps a car's texture for the damage mask (`DamageAreaFlags::GetOrBuildDamageMask`
   over `mDamagedAreas`: the damage deltas and the door-opening animation bits `Car_Door::Service` sets), draws the

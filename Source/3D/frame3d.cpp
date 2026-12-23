@@ -10238,6 +10238,12 @@ void PresentTpp()
     if (!vkOnly)
     {
         const ProfScope prof(sProfTiming ? kProfPost : -1);
+        if (sTopDown3D)
+        {
+            // No motion blur from above: that camera moves with the player, so the whole picture, himself included,
+            // was smeared with every step. Compared with this frame's own camera nothing has moved.
+            PortPass3D::AdvancePostCamera();
+        }
         PortPass3D::PostProcess(pRenderer, focusDistance);
     }
     else
