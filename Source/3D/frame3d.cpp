@@ -832,8 +832,8 @@ bool PollToggle()
         scripted = scripted || sPressFrames[i] == sFrameCounter;
     }
     const bool down = scripted || (!getenv("REG2_3D_NOKEY") && pKeys && pKeys[SDL_SCANCODE_V]);
-    // Not behind the pause menu.
-    if (down && !sWasDown && sSwoopDir == 0 && !PortPauseMenu::IsOpen())
+    // Not behind the pause menu, nor for a "v" typed in a network game's chat.
+    if (down && !sWasDown && sSwoopDir == 0 && !PortPauseMenu::IsOpen() && !port_ChatTyping())
     {
         if (sView3DOn)
         {
