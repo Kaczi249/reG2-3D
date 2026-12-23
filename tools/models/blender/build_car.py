@@ -198,15 +198,20 @@ smoothed = [sum(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) /
 MEASURED_SHAPES = ("hypercar", "bubble")
 
 
-# How far the straight-flank flattening below may lift one station above the art's own half width: 1.5 art px. The
+# How far the straight-flank flattening below may lift one station above the art's own half width: 0.5 art px. The
 # roof shading dips the measured stations by a pixel or two along the flank (the waves of turn 387, and lifting
 # those to the span's widest station is what removes them); a deeper, longer dip is the body's own waist — the
 # Sports Limousine 033 is 4 art px narrower over its whole cabin than at the fenders (rows 84..153 of its 64 x 218
 # sprite), the Furore GT 083 4 px (rows 40..71) — and lifting that to the fender width built a brick 2 px too wide
-# per side over a third of the car (turn 673: 033 0.9374 -> 0.9537, 083 0.9371 -> 0.9523). The 1940s bodies
-# (pontoon_40s, fastback, tapered) keep the full flatten: their tub is already narrowed by the hull scale, which
-# reads the flattened stations.
-STRAIGHT_SIDE_MAX_LIFT = 1.5
+# per side over a third of the car (turn 677: cap 1.5 px, 033 0.9374 -> 0.9537, 083 0.9371 -> 0.9523).
+# The 3-point averaged stations are already a smooth curve, so the half pixel is all the flatten needs: at 1.5 px the
+# cap still lifted the smooth 2 px dip of a coupe's cabin (the Coupe 037 rows 8..17: 32 -> 30 -> 32 art px), and
+# every such waist reads as red along the flank in the plan. Measured over the fleet (turn 686): 1.5 -> 0.9662,
+# 1.25 -> 0.9666, 1.0 -> 0.9669, 0.75 -> 0.9673, 0.5 -> 0.9677 with no crossing anywhere; 0.4 puts a crossing back
+# (040) and 0.25 another (and 065/066 start to lose), so 0.5 it is. The 1940s bodies (pontoon_40s, fastback,
+# tapered) keep the full flatten: their tub is already narrowed by the hull scale, which reads the flattened
+# stations.
+STRAIGHT_SIDE_MAX_LIFT = 0.5
 
 
 def straight_side(widths, lo=None, hi=None, outline=None):

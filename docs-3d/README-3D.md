@@ -6789,3 +6789,13 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - `REG2_GI_TAPS` (shader define, default 8) is the tap count. The disc is 2.1 world cells at 0.44 and clamped to 3 %
   of the screen; a pixel receives only the part of the gathered neighbourhood brighter than itself, in its own hue,
   and 45 % less of it after dark (`uGiNight`).
+
+### Car models: the straight-flank cap drops to 0.5 art px (turn 688)
+
+- `tools/models/blender/build_car.py`, `STRAIGHT_SIDE_MAX_LIFT = 0.5` (was 1.5): the cabin-span flattening now only
+  removes the sub-pixel jitter of the 3-point averaged stations; a real dip the sprite draws (a coupe's 2 px cabin
+  waist) stays. Swept 0.0 .. 1.5 over the fleet: mean 0.9662 at 1.5, 0.9677 at 0.5 (clean), crossings start again at
+  0.4.
+- Numbers: Coupe 037 0.9555 -> 0.9658, 047 0.9591 -> 0.9690, Hatch 016 0.9633 -> 0.9731, 013 0.9603 -> 0.9697,
+  Furore GT 083 0.9523 -> 0.9617, Limousine 033 0.9537 -> 0.9631; 20 models rebuilt, fleet 392 369 triangles,
+  slivers 17 056, plan IoU mean 0.9677, audits 83/83 clean.

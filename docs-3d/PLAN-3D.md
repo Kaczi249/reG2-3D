@@ -1826,3 +1826,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      z góry jako płyta w powietrzu) usunięty — bil 33 410 → 24 906, wszystkie mapy 168 416; pliki .gmp/.sty nietknięte.
 687. Blok bez własnego wieka dostaje parę: wieko `gap:top` na górze i ten sam kafel jako spód `gap:lid` (2D dla kafla 0
      nic nie rysuje, więc top-down bez zmian; z góry wieko zasłania sufit); bil 24 906 → 41 842, mapy 325 854.
+688. Czapka prostej flanki 1,5 → 0,5 art px (`STRAIGHT_SIDE_MAX_LIFT`): spłaszczenie zdejmuje tylko drganie stacji
+     (średnia z 3 punktów), a prawdziwe wcięcie kabiny zostaje. Przemiat 0.0..1.5: 1.5 → 0.9662, 0.5 → 0.9677 (czysto),
+     0.4 wprowadza crossing (040). Coupe 037 0.9555 → 0.9658, 047 0.9591 → 0.9690, 016 → 0.9731, 083 → 0.9617,
+     033 → 0.9631; 20 modeli, flota 392 369 tris, średnia 0.9677.

@@ -24020,3 +24020,45 @@ untouched — only `facefills_<map>.csv` is written).
 **Measured.** bil 24 906 -> **41 842** fills (+8 468 `gap:top`, +8 468 `gap:lid`), all maps 168 416 -> 325 854;
 kinds in bil: `gap:lid` 15 368, `bridge:road` 12 163, `gap:top` 8 468, `bridge:wall` 4 181, `beam:wall` 1 609,
 `bridge:diagonal` 53. Bake on bil: `map edits: 41841 of 41842 faces painted from data/facefills_bil.csv (1 skipped)`.
+
+## Turn 688 — the straight-flank cap drops to 0.5 art px: only the jitter goes, the real waist stays
+
+Turn 677 capped `straight_side`'s cabin-span flattening at 1.5 art px so a genuine waist (the Sports Limousine 033,
+the Furore GT 083) would survive, and the rest of the cabin-span stations still rise to the span's widest. The
+3-point averaged stations are already a smooth curve, so the cap is really a precision dial: measured over the whole
+fleet (83 builds per value, crossings checked every time):
+
+| cap (art px) | fleet mean | note |
+|---|---|---|
+| 1.5 (turn 677) | 0.9662 | baseline |
+| 1.25 | 0.9666 | |
+| 1.0 | 0.9669 | 002 gains a car_lamp/car_trim crossing |
+| 0.75 | 0.9673 | clean |
+| 0.6 | 0.9675 | clean |
+| **0.5** | **0.9677** | **clean — chosen** |
+| 0.4 | 0.9679 | 040 gains a crossing, 066 loses |
+| 0.25 | 0.9681 | another crossing, 065 and 066 lose |
+| 0.0 (no flatten) | 0.9684 | same losses, 040 crossing |
+
+**`STRAIGHT_SIDE_MAX_LIFT = 0.5`** (`tools/models/blender/build_car.py`): the cap now only removes the sub-pixel
+jitter of the averaged stations (0.5 px = 4 mm on the flank); the smooth 2 px dip of a coupe's cabin stays, because
+the sprite draws it (the Coupe 037 rows 8..17: 32 -> 30 -> 32 art px; the hatch 016, the convertible 013, the
+roadster 044 and the limousine 033 all have the same shape). The 1940s bodies (`pontoon_40s`, `fastback`,
+`tapered`) keep the full flatten as before — their tub is narrowed a second time by the hull scale, which reads the
+flattened stations.
+
+**Measured** (20 models rebuilt: 002 005 013 016 019 033 037 040 044 045 047 048 057 062 063 064 066 071 082 083; the
+other 63 byte-identical): Coupe 037 0.9555 -> **0.9658**, Coupe 047 0.9591 -> **0.9690**, Hatch 016 0.9633 ->
+**0.9731**, Convertible 013 0.9603 -> **0.9697**, Furore GT 083 0.9523 -> **0.9617**, Sports Limousine 033 0.9537 ->
+**0.9631**, Coupe 048 0.9608 -> **0.9701**, Roadster 044 0.9528 -> **0.9610**, Coupe 002 0.9720 -> **0.9801**,
+Race 019 0.9516 -> **0.9595**, 082 0.9624 -> **0.9691**, Rumbler 071 0.9366 -> **0.9427**, 005 0.9560 -> 0.9615,
+062 0.9731 -> 0.9781, 040 0.9720 -> 0.9766, 057 0.9741 -> 0.9763, 045 0.9683 -> 0.9690; 063 and 064 unchanged, 066
+-0.0000. Fleet 390 339 -> **392 369** triangles, slivers 16 983 -> 17 056, crossings 0, inverted winding 0,
+`carcheck --all` 83/0, 0 overhangs, 0 duplicated triangle sets, plan IoU mean 0.9662 -> **0.9677**, lowest 0.9366 ->
+**0.9378** (now the Truck Cab SX 064), `test_build_car.py` passes. The rendered sheet of the 033 (and 040) shows the
+flank as one smooth curve with the waist the sprite draws — no wrecked waviness.
+
+Tried and not used this turn: the sprite's edge rows as stations (turn 680/684 — the parked experiment, mean 0.9703
+but 5 crossing models); clamping the fittings flush to the cell ends (simulated: mean 0.9661, no gain — the bumpers
+and lamp domes legitimately stand proud), dropping the protruding triangles (0.9662, no change), and the arch-lip
+flare (measured in t677: mixed).
