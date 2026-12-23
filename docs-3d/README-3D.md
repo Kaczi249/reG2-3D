@@ -6090,3 +6090,17 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Models rebuilt: 51 4 696 → 4 772 triangles, 56 4 670 → 4 730 (fleet 367 221); `carcheck --all` 83/0 flagged,
   0 overhangs, 0 crossings, 0 duplicate triangle sets, slivers unchanged, `test_build_car.py` passes; both checked
   in a hidden game run on the model test stand.
+
+### Car models: ornaments that straddle a measured lamp band keep their clear rows (turn 614)
+
+- `tools/models/blender/build_car.py`, `add_surface_details`: a hood/boot ornament whose box overlaps a measured
+  front/rear lamp profile was dropped whole (the art's bright lamp band was read as an ornament too). Now the
+  profile is cut to the rows outside the union of the overlapping lamp boxes' z-span (1.5 mm clearance) and the
+  widest remaining run is built when it has at least 2 rows and keeps half the blob's length; a blob wholly on the
+  band is still dropped (65 of 69).
+- Restored: B-Type (50) chrome bonnet strip (z 0.165..0.276 above the headlamp band's last row), GT-A1 (19) boot
+  badge (rows 0.752..0.831 ahead of the tail-lamp band), Big Bug (38) bonnet centre badge, Box Car (6) tail deck
+  plate.
+- Models: 050 4 500 → 4 588, 019 4 744 → 4 780, 038 7 750 → 7 770, 006 2 524 → 2 544 triangles (fleet 367 385);
+  `carcheck --all` 83/0 flagged, 0 overhangs, fleet 0 crossings, 0 duplicate triangle sets, slivers unchanged,
+  `test_build_car.py` passes; B-Type and GT-A1 checked in a hidden game run on the model test stand.

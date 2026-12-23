@@ -1459,3 +1459,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   cabin's own wall from `build_threebox`). Taxi 56: share 0.336, len 0.1875, half 0.456 → 4 670 → 4 730 triangles;
   Taxi Xpress 51: share 0.362, len 0.1875, half 0.431 → 4 696 → 4 772; fleet 367 221, carcheck 83/0, 0 overhangs,
   0 crossings, 0 doubles, slivers unchanged, `test_build_car.py` passes, both shot in game.
+- 614: ornaments that only touch a measured lamp band keep their rows — `add_surface_details` (build_car.py) cuts a
+  hood/boot ornament that overlaps a measured lamp box to the rows outside the band's z-span (widest run, ≥2 rows,
+  ≥ half the blob's length) instead of dropping it; 4 badges restored: B-Type 50 bonnet chrome strip (10 rows),
+  GT-A1 19 boot badge, Big Bug 38 bonnet centre badge, Box Car 6 tail deck plate; models 050 4 500 → 4 588,
+  019 4 744 → 4 780, 038 7 750 → 7 770, 006 2 524 → 2 544 (79 others unchanged; fleet 367 385), carcheck 83/0,
+  0 overhangs, fleet 0 crossings, 0 doubles, slivers unchanged, `test_build_car.py` passes, 50/19 shot in game.

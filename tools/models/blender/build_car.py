@@ -3514,6 +3514,7 @@ def add_measured_details(roof_height):
         panel = rec.get("panel")
         if panel not in ("hood", "roof", "trunk"):
             continue
+        profile_override = None
         if panel == "roof" and decorated_roof:
             continue
         if rec.get("kind") == "ornament":
@@ -3527,7 +3528,23 @@ def add_measured_details(roof_height):
                 bb = profile_bbox(rec["profile"], ornament_half)
                 boxes = front_lamp_boxes if panel == "hood" else rear_lamp_boxes
                 if bb is not None and any(boxes_overlap(bb, lb) for lb in boxes):
-                    continue
+                    # The blob wholly on the band is the lamp art and stays dropped, but a badge the band only
+                    # touches or runs into keeps its rows clear of the band (the B-Type's bonnet strip starts at
+                    # the headlamp band's last row, the GT-A1's boot badge runs two thirds of the boot, the Box
+                    # Car's and the Hachura's tail badges sit ahead of the lamp band). The widest run of rows
+                    # outside the lamp boxes is built, if it keeps half the blob's length.
+                    rows_all = [q for q in rec["profile"] if len(q) >= 3]
+                    lo = min(lb[0] for lb in boxes) - 0.0015
+                    hi = max(lb[1] for lb in boxes) + 0.0015
+                    below = [q for q in rows_all if -length * 0.5 + float(q[0]) * length < lo]
+                    above = [q for q in rows_all if -length * 0.5 + float(q[0]) * length > hi]
+                    runs = [run for run in (below, above) if len(run) >= 2]
+                    rows_clear = max(runs, key=lambda run: float(run[-1][0]) - float(run[0][0])) if runs else []
+                    span_all = max(float(q[0]) for q in rows_all) - min(float(q[0]) for q in rows_all)
+                    span_clear = (float(rows_clear[-1][0]) - float(rows_clear[0][0])) if len(rows_clear) >= 2 else 0.0
+                    if span_all <= 0.0 or span_clear < 0.5 * span_all:
+                        continue
+                    profile_override = rows_clear
             if rec.get("x", 0.0) > 0.0:
                 # The part map lists both blobs of a symmetric ornament, and `add_contour_part_sym` mirrors a
                 # one-sided outline itself: a mirror pair was built twice, the two slabs on top of each other
@@ -3573,7 +3590,7 @@ def add_measured_details(roof_height):
             # The Zaton fastback's boot is the greenhouse shell itself, not the hull lid: a measured boot ornament
             # resting on the hull lid (below the glasshouse deck) cut the deck it should sit on.
             continue
-        profile = rec.get("profile") or []
+        profile = profile_override if profile_override is not None else (rec.get("profile") or [])
         if len(profile) < 2:
             continue
         if panel == "hood" and rec.get("kind") == "ornament" and BODY.windscreen_post_z is not None:

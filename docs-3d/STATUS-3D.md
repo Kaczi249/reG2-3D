@@ -21249,3 +21249,33 @@ showed on the roof.
   0 crossing pairs, 0 duplicate triangle sets, slivers unchanged (201 / 197); `test_build_car.py` passes; both
   taxis shot in a hidden game run on the model test stand (`REG2_3D_TESTCAR` 56/51 with their own sprites, four yaw
   angles): the lit sign sits over the sprite's painted sign box at the roof's front third.
+
+## Turn 614 — ornaments that only touch a measured lamp band keep their rows (4 badges back: B-Type, GT-A1, Big Bug, Box Car)
+
+Continuing the per-car sprite pass (open item 6): the ornaments the part map found beside the headlamp/tail-lamp
+bands. A scan of the 83 specs for hood/boot ornaments whose box touches a measured lamp profile found **69** such
+blobs; the overlap rule (turns 439, 452: a blob that lies on the art's bright lamp band was built as a chrome slab
+over the lamp, so any box overlap dropped the whole ornament) was dropping them all — including several badges the
+art draws clear of the lamp band that only shared its boundary row or a small part of its span.
+
+- **`tools/models/blender/build_car.py`, `add_surface_details`.** Instead of dropping the ornament on a box overlap
+  with a lamp box, the profile is cut to the rows outside the lamp band's z-span (the union of the overlapping lamp
+  boxes, 1.5 mm clearance): the widest of the two runs — ahead of the band or behind it — is kept when it has at
+  least 2 rows and keeps half the blob's length (`profile_override`, used for the contour and every later check).
+  A blob wholly on the band is still dropped (that is the lamp art itself: 65 of the 69 are that).
+- **Restored (4 cars):**
+  - **B-Type (50)** — the long chrome bonnet strip the sprite draws down the centre of the bonnet (10 rows,
+    z 0.165..0.276, half 0.083); the headlamp band ends at row 0.165 and shared its last row. No chrome on the B-Type
+    bonnet before; now rows 0.181..0.276 are a deck plate (`chrome`, 74 triangles in the range) on the 1940s core.
+  - **GT-A1 (19)** — the boot badge (160 px, z 0.752..0.888); the tail-lamp band covers 0.840..0.976, rows
+    0.752..0.831 remain (36 triangles).
+  - **Big Bug (38)** — the bonnet centre badge (91 px, z 0.150..0.257) above the headlamp band's 0.018..0.159
+    (20 triangles); the two side blobs at ±0.37 (19 px) stay dropped (wholly on the band's rows).
+  - **Box Car (6)** — the rear deck plate on the tail (197 px, z 0.792..0.851); the tail-lamp band is 0.831..0.925,
+    rows 0.792..0.827 remain (10 triangles). The 227 px blob (0.878..0.925) is lamp art and stays dropped.
+- **Models.** 050 4 500 → **4 588** (+88), 019 4 744 → **4 780** (+36), 038 7 750 → **7 770** (+20), 006 2 524 →
+  **2 544** (+20); the other 79 rebuilt byte-identical; fleet 367 221 → **367 385**.
+- **Checked.** `carcheck.py --all` 83 cars 0 flagged; `audit_car_models.py`: 0 overhangs on the four, fleet-wide
+  `--intersect` 0 pairs, `--doubles` 0, slivers unchanged (92 / 229 / 196 / 197), `test_build_car.py` passes;
+  B-Type and GT-A1 shot in a hidden game run on the model test stand (`REG2_3D_TESTCAR` 50/19 with their sprites,
+  four yaw angles): the chrome strip down the B-Type's bonnet and the GT-A1's boot badge read on the bodies.
