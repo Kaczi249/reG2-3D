@@ -134,6 +134,11 @@ bool PedGroup::PurgeMembersInCars()
     mCount36 = mCount34;
     if (mPedLeader->mCar != NULL)
     {
+#if defined(GTA2_PORT)
+        // Port: out of the group first, here and below. Kill() took each out itself, and whoever took over from the leader or
+        // got a dead member's place in the list was lost.
+        mPedLeader->ClearGroupAndGroupIdx();
+#endif
         mPedLeader->Kill();
         mPedLeader = NULL;
     }
@@ -143,6 +148,9 @@ bool PedGroup::PurgeMembersInCars()
     {
         if (mPedList[ped_idx]->mCar != NULL)
         {
+#if defined(GTA2_PORT)
+            mPedList[ped_idx]->ClearGroupAndGroupIdx();
+#endif
             mPedList[ped_idx]->Kill();
             mPedList[ped_idx] = NULL;
         }
@@ -168,8 +176,15 @@ bool PedGroup::PurgeMembersInCars()
     ped_idx = 0;
     while (mPedList[ped_idx] != NULL)
     {
+#if defined(GTA2_PORT)
+        mPedList[ped_idx]->set_ped_group_id(ped_idx);
+#endif
         ped_idx++;
     }
+#if defined(GTA2_PORT)
+    mCount34 = ped_idx;
+    mCount36 = ped_idx;
+#endif
 
     if (ped_idx == 0)
     {
