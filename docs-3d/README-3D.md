@@ -4559,8 +4559,10 @@ game's distances (`reference = max/4`, `max = mMaxDistance`, `rolloff = 1`); req
 `mbIs2D`) are `AL_SOURCE_RELATIVE` and stay centred on the listener. Switching the view re-applies the gain/distance model
 on every playing source through `port_Sound3DSpatial()`. `frame3d.cpp` calls it after `BuildCamera` (from
 `pPed->get_car()`/`get_cam_x/y()` and `get_cam_z`/`GetXYZ` like `InterrogateAudioEntities`), and in `TopDownLighting` it
-zeroes the pose (turn 175: it no longer disables the 3D provider on view change). 3D mode enables the game's 3D sound
-option **once**, when the TPP view first appears, and leaves it enabled — `Set3DSound` calls `Terminate`/
+zeroes the pose (turn 175: it no longer disables the 3D provider on view change). 3D mode turns the game's 3D sound
+option on **once per profile** (`port_3d_sound_default` in the registry), when the TPP view first appears, and stores
+it, as the game goes back to the stored setting after a lost focus and at every level; the player's own OFF then stays.
+Leaving the view keeps it on — `Set3DSound` calls `Terminate`/
 `Reset3DSamples` and cuts all playing voices, which was the cause of disappearing sounds when toggling `V`.
 `miles3d.cpp` additionally, at every sample start, always replays the buffer and loop (`SetLoopState`) instead of relying
 on the source state, and `sound_obj.cpp` still synchronises `mnEmittingVolume` with `mnVolume` for 2D samples in the
