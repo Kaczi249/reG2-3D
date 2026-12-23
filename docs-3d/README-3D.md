@@ -5551,7 +5551,7 @@ on). Ten manual saves per profile, `player\anyslot<profile>_<slot>.svg`, written
 (exact spot, power-ups, car kept) and listed next to the church/autosave entries in the frontend LOAD GAME and the
 pause LOAD tab. The pause **GAME** tab has a **SAVE GAME** row (only outside network games and replays): value
 `SLOT n  EMPTY` / `SLOT n  <CITY> <day> hh:mm` (the city from the map file name, the time from the file's mtime),
-left/right or the mouse wheel picks the slot, Select or a click on the row saves (`SAVED` message). The help line
+left/right, the wheel or a click on an arrow picks the slot, Select or a click on the rest saves (`SAVED`). The help line
 says why saving is refused right now (`NOT NOW`, `NOT HERE`, `NOT IN A CAR`, `NOT WHILE WANTED`, `NOT DURING A JOB
 OR FRENZY`). While on foot the same module's `AfterStep` keeps the player above the map: a player falling below the
 ground, or standing 60 steps with no floor under him, is teleported to the nearest standable cell (ring 0..3), the

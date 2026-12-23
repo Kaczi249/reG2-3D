@@ -5,6 +5,8 @@
 #include "saveany.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's pad picture and its labels
 #include "pad_layout.hpp"
+// reG2-3D: ListSaves, after SAVE GAME
+#include "options_menu.hpp"
 #include "pause_menu.hpp"
 #include "Draw.hpp"
 #include "Frontend.hpp"
@@ -348,10 +350,13 @@ s32 Items(Page page, Item* pItems)
                                                  : Item{kUnavailable, kStatsTab, false});
                         break;
                     case kOptionsTab:
-                        // reG2-3D: the six options pages
+                        // reG2-3D: the six options pages (no GAME page in a network game)
                         for (s32 i = 0; i < kNumOptionPages; i++)
                         {
-                            Add(pItems, n, Item{kGoTo, kOptionPages[i], false});
+                            if (!sNetwork || kOptionPages[i] != kGamePage)
+                            {
+                                Add(pItems, n, Item{kGoTo, kOptionPages[i], false});
+                            }
                         }
                         break;
                     case kGameTab:
@@ -1559,6 +1564,21 @@ f32 Height(const Item& item, f32 lineStep)
 // From a setting's value to the centre of the arrows the mouse changes it with.
 const f32 kArrowGap = 14;
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): where a row's label and value start, for drawing and for the mouse: on the pause root
+// the labels are centred, RADIO's and SAVE GAME's together with the value beside them.
+void PlaceRow(const Layout& layout, const Item& item, const wchar_t* pValue, bool selected, f32* pNameX, f32* pValueX)
+{
+    const f32 nameWidth = TextAt(ItemName(item), 0, 0, MenuFont(), selected, false, false);
+    *pNameX = layout.mCentredRows ? (640 - nameWidth) / 2 : layout.mX;
+    *pValueX = layout.mColumnX[0] + TextOffset(item);
+    if (layout.mCentredRows && (item.mKind == kRadio || item.mKind == kSaveSlot))
+    {
+        const f32 gap = 18;
+        *pNameX = (640 - nameWidth - gap - TextAt(pValue, 0, 0, MenuFont(), selected, false, false)) / 2;
+        *pValueX = *pNameX + nameWidth + gap;
+    }
+}
+
 // A group's title in the frontend's small red and white font, a third larger as on the welcome screen, with a dark red
 // rule after it up to right.
 void DrawTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
@@ -2583,7 +2603,17 @@ Result HandleInput(Input input)
                     return kNextStation;
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME writes the selected slot
                 case kSaveSlot:
-                    return PortSaveAny::SaveSelected() ? kEntered : kNothing;
+                {
+                    if (!PortSaveAny::SaveSelected())
+                    {
+                        return kNothing;
+                    }
+                    // reG2-3D: the LOAD tab lists the new save at once
+                    PortSaves::Entry saves[PortSaves::kMaxSaves];
+                    bool cities[PortSaves::kNumCities];
+                    OfferSaves(saves, PortOptionsMenu::ListSaves(NULL, saves, cities), cities);
+                    return kEntered;
+                }
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's view
                 case kPadView:
                     PortPadLayout::ToggleView();
@@ -2819,11 +2849,18 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
     {
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's slot line lowers/raises the slot, the others change a value.
         // The left arrow lowers, the rest of the line raises.
-        const bool lower = wheel ? wheel < 0 : x >= layout.mColumnX[0] - kArrowGap * 2 && x < layout.mColumnX[0] - 2;
+        wchar_t texts[kMaxTexts][kTextLength];
+        ItemValues(item, texts);
+        f32 nameX;
+        f32 valueX;
+        PlaceRow(layout, item, texts[0], true, &nameX, &valueX);
+        const f32 leftX = valueX - TextOffset(item); // a slider's track comes before its value
+        const bool lower = wheel ? wheel < 0 : x >= leftX - kArrowGap * 2 && x < leftX - 2;
         if (item.mKind == kSaveSlot)
         {
-            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the wheel or the left arrow picks the previous slot, the rest the next one
-            if (wheel || lower)
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the wheel and both arrows pick the slot, the rest of the line saves
+            const f32 rightX = valueX + Width(texts[0], MenuFont());
+            if (wheel || lower || (x >= rightX + 2 && x < rightX + kArrowGap * 2))
             {
                 PortSaveAny::CycleSlot(lower ? -1 : 1);
                 return lower ? kLowered : kRaised;
@@ -2995,18 +3032,9 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             continue;
         }
         // reG2-3D (docs-3d/UPSTREAM-3D.md): centre pause-root labels and keep RADIO's value attached to its label.
-        const f32 nameWidth = TextAt(ItemName(item), 0, 0, normal, selected, dim, false);
-        f32 itemX = layout.mCentredRows ? (640 - nameWidth) / 2 : layout.mX;
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): place RADIO's value beside the centered root label.
-        f32 valueX = layout.mColumnX[0] + TextOffset(item);
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's value beside its label, as RADIO's
-        if (layout.mCentredRows && (item.mKind == kRadio || item.mKind == kSaveSlot))
-        {
-            const f32 valueWidth = TextAt(texts[0], 0, 0, normal, selected, dim, false);
-            const f32 gap = 18;
-            itemX = (640 - nameWidth - gap - TextOffset(item) - valueWidth) / 2;
-            valueX = itemX + nameWidth + gap + TextOffset(item);
-        }
+        f32 itemX;
+        f32 valueX;
+        PlaceRow(layout, item, texts[0], selected, &itemX, &valueX);
         Text(ItemName(item), itemX, y, normal, selected, dim);
         Slider slider;
         if (GetSlider(item, &slider))

@@ -910,9 +910,11 @@ s32 List(u8 slot, LevelCheck pCheck, Entry* pEntries)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's manual slots, one entry each, newest first like the rest.
     for (s32 manualIndex = 1; manualIndex <= kSaveSlots; manualIndex++)
     {
+        char_type backup[260];
         ManualSlotName(slot, manualIndex, name, sizeof(name));
+        BackupName(name, backup, sizeof(backup));
         Entry& manual = pEntries[count];
-        if (ReadEntry(name, kManual, pCheck, &manual) && !manual.mBonusStage)
+        if ((ReadEntry(name, kManual, pCheck, &manual) || ReadEntry(backup, kManual, pCheck, &manual)) && !manual.mBonusStage)
         {
             manual.mManualSlot = manualIndex;
             count++;

@@ -546,7 +546,7 @@ void SlotText(wchar_t* pOut, size_t size)
     }
     static const wchar_t* const kCities[3] = {L"DOWNTOWN", L"RESIDENTIAL", L"INDUSTRIAL"};
     wchar_t date[64];
-    PortSettings::Format(date, sizeof(date), L"%ls %d %02d:%02d", Translate(kCities[sInfo.mMainStage]), sInfo.mDay, sInfo.mHour,
+    PortSettings::Format(date, GTA2_COUNTOF(date), L"%ls %d %02d:%02d", Translate(kCities[sInfo.mMainStage]), sInfo.mDay, sInfo.mHour,
                          sInfo.mMinute);
     PortSettings::Format(pOut, size, Translate(L"SLOT %d  %ls"), sSlot, date);
 }
