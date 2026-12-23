@@ -190,6 +190,8 @@ std::vector<VulkanVertex> sVulkanOcean;
 // Bumped at the end of every bake: the Vulkan world pass caches its GPU copy of the batches and tiles against it.
 unsigned int sVulkanGeneration;
 const void* sVulkanVoidKey;
+// The water tile the open sea shows: the one on most of the level's water. Others have a line along one side.
+const void* sOceanKey;
 int sVoidTileIndex = -1;
 float sPickMarker[3][3];
 std::map<std::tuple<const void*, bool>, std::vector<Vertex> > sByTexture;  // on the CPU, until Build
@@ -2306,11 +2308,17 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     const int kClusterShift = 5;
     std::vector<Vertex> packed;
     {
-        size_t total = 0;
+        size_t total = 0, mostWater = 0;
+        sOceanKey = nullptr;
         for (std::map<std::tuple<const void*, bool>, std::vector<Vertex> >::const_iterator it = sByTexture.begin();
              it != sByTexture.end(); ++it)
         {
             total += it->second.size();
+            if (it->second.size() > mostWater && IsWaterTexture(std::get<0>(it->first)))
+            {
+                mostWater = it->second.size();
+                sOceanKey = std::get<0>(it->first);
+            }
         }
         packed.reserve(total);
     }
@@ -3637,20 +3645,12 @@ void Draw(const GLFuncs& gl)
     // the void the removed border wall left behind.
     if (!shadowPass && !lampPass && !reflectionPass && sWaterSurfaceZ > -100.0f)
     {
-        const void* pWaterKey = nullptr;
-        for (size_t i = 0; i < sBatchWater.size(); i++)
-        {
-            if (sBatchWater[i] && sTextures.find(sBatchTexture[i]) != sTextures.end())
-            {
-                pWaterKey = sBatchTexture[i];
-                break;
-            }
-        }
-        if (pWaterKey)
+        const std::map<const void*, GLuint>::const_iterator sea = sTextures.find(sOceanKey);
+        if (sea != sTextures.end())
         {
             gl.glUniform1f(uAlphaTest, 0.0f);
             gl.glUniform1f(uWater, 1.0f);
-            gl.glBindTexture(GL_TEXTURE_2D, sTextures[pWaterKey]);
+            gl.glBindTexture(GL_TEXTURE_2D, sea->second);
             gl.glBindVertexArray(sOceanVao);
             gl.glDrawArrays(GL_TRIANGLES, 0, sOceanCount);
             gl.glBindVertexArray(sVao);
@@ -4033,28 +4033,15 @@ bool VulkanOcean(VulkanBatch* pOut)
     {
         return false;
     }
-    int waterTile = -1;
-    for (size_t i = 0; i < sBatchWater.size() && i < sBatchTexture.size(); i++)
-    {
-        if (!sBatchWater[i])
-        {
-            continue;
-        }
-        std::map<const void*, int>::const_iterator tile = sVulkanTileIndex.find(sBatchTexture[i]);
-        if (tile != sVulkanTileIndex.end())
-        {
-            waterTile = tile->second;
-            break;
-        }
-    }
-    if (waterTile < 0)
+    const std::map<const void*, int>::const_iterator tile = sVulkanTileIndex.find(sOceanKey);
+    if (tile == sVulkanTileIndex.end())
     {
         return false;
     }
     memset(pOut, 0, sizeof(VulkanBatch));
     pOut->mVertices = &sVulkanOcean[0];
     pOut->mVertexCount = static_cast<int>(sVulkanOcean.size());
-    pOut->mTexture = waterTile;
+    pOut->mTexture = tile->second;
     pOut->mWater = true;
     return true;
 }
