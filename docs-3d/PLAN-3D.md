@@ -1815,3 +1815,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 683. Boki konstrukcji nad wolną przestrzenią: ściana z kaflem 0 i kolizją (`0x0c00`) dostaje `beam:wall`
      (ten sam warunek co spód: `has_room_below && under_open_below`); bil 31 801 → 33 410, wszystkie mapy 247 331;
      bake 33 409 z 33 410 (1 pominięty: bok bloku diagonalnego).
+684. Wiersze brzegowe sprite'a, druga runda (odłożone): scalenie 12 wierszy + `station_lerp` + koniec szerokości
+     z bazowej stacji + czapka płyty maski + `rear_taper` off = 0.9698 (13 w dół, 5 modeli z crossings); + wiersze
+     w `zs`/`cargo_zs` kabiny i paki (cabbox) = 0.9703 (8 w dół, te same 5); przycięcie przesunięcia do 2 px =
+     0.9688; czapka tylko na dwóch stacjach końcowych = 0.9675 (3 crossings); + `dense_z` na bazowych stacjach =
+     0.9667. Drzewo bez zmian (stan t677).

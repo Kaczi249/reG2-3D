@@ -23936,3 +23936,35 @@ non-collision zero words and the block shapes are untouched; all 17 maps regener
 mike1h 6 886 -> 12 011, ste 28 526 -> 31 459, wil 22 094 -> 24 087 …). Bake on bil:
 `map edits: 33409 of 33410 faces painted from data/facefills_bil.csv (1 skipped)` — the one skipped is a diagonal
 block's flank, which the bake's side 0..3 path does not cover for a shaped block.
+
+## Turn 684 — the sprite's edge rows, round two: three more variants measured, still parked
+
+Second pass at the edge-row experiment of turn 680 (`edge_half_widths_px`: the art's own first and last rows next to
+the 25 measured stations). Every variant below was built over all 83 models and measured against the same atlases as
+t684's baseline (plan IoU mean 0.9662, crossings 0).
+
+| variant | mean | models down | crossings left |
+|---|---|---|---|
+| edge rows merged as stations (12 per end), `station_lerp`, end-half on the base station, slab cap, `rear_taper` off | **0.9698** | 13 | 037 (9), 045 (26), 054 (20), 062 (4+4), 069 (14+8+16+35) |
+| the same plus the edge z's in `build_cabbox`'s cab and cargo station lists | **0.9703** | 8 | the same five |
+| the same with the merge's shift clamped to 2 art px (`EDGE_MAX_SHIFT`) | 0.9688 | 6 | 037, 045 (16), 054, 069 |
+| only the two end stations capped at the art's first and last row (25 even stations kept) | 0.9675 | 28 | 045 (40), 062 (4+4), 069 |
+| that plus `dense_z` thinned on the base stations instead of the merged ones | 0.9667 | 37 | 002, 044, 045, 062, 069 |
+
+**What the second pass found** (all of it useful for the next attempt):
+
+- the cab/cargo fix is real: the Fire Truck's cargo lofted over its own 8-step station list took the art's 16 px tail
+  row straight from the middle of the box as one long taper (017 -0.0072). Feeding the edge z's into `zs`/`cargo_zs`
+  puts it back and lifts those builders: 0.9698 -> 0.9703, and the Fire Truck leaves the "down" list.
+- the crossings are not about *how many* rows are merged: even two rows per end leave the five models crossing, and a
+  tip-only cap on the 25 even stations still leaves three (045, 062, 069). The parts that cross all read the body's
+  width and height as *functions* (`half_width_at`, `tub_h`, `tub_flank`) while the body itself is a mesh of chords:
+  the measured lamp contours laid on the bonnet (045, 037), the tank's pod blocks against the hull top (054), a door
+  leaf against the arch-lip ring (062), the pickup's bed side and lamps (069).
+- `dense_z` thins its stations with Ramer-Douglas-Peucker over `(stations_z, smoothed)`; the recursion splits at the
+  worst deviation, so changing one station at an *end* moves the stations it keeps **mid-car**. That is why the
+  tip-only variant - which touches nothing but station 0 and the last one - still moved the door leaves of 002, 044
+  and 062. Thinning on the base stations instead did not help either (0.9667, and 062 dropped 0.9731 -> 0.9620).
+
+Nothing is in the tree: `build_car.py`, `cars.py` and the 83 specs are back at t677's state; the measurements above
+are from the scratch builds in `/tmp` (deleted at the end of the turn).
