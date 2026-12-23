@@ -3443,7 +3443,8 @@ runs 2, 1, 0 between frame steps (the frame is held for three ticks), so the fra
 toward that target over the rendered frames (`1 − exp(−dt/0.06 s)`, one slot per `Car*`, recycled oldest-first like
 the slope tilt's; the 3D view and the top-down shadow pass both read the doors in one frame, so only the first eases).
 `close_requested_5`/`about_to_close_4` count as open (the panel used to snap shut two ticks before the game's own
-closing animation started).
+closing animation started). A train's panels stay shut (`Car::IsTrainModel`): its doors slide in the sprite, and the
+model only has long pieces of the side wall to swing out.
 
 **Door glass must be the door's own (turn 448, `audit_car_models.py --doors`).** The renderer swings a door's paint
 panel and its glass about one hinge read from their bounds, so: (a) a cab-box door's glass pane is clamped to its
