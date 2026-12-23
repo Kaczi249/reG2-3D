@@ -282,6 +282,15 @@ struct TopDownPose
     float mTanHalfFov;  // tan of half the vertical field of view: (screen height / 2) / focal
 };
 
+float ViewAspect()
+{
+    if (gViewCamera && gViewCamera->mScreenPxWidth > 0 && gViewCamera->mScreenPxHeight > 0)
+    {
+        return static_cast<float>(gViewCamera->mScreenPxWidth) / gViewCamera->mScreenPxHeight;
+    }
+    return 16.0f / 9.0f;
+}
+
 TopDownPose CurrentTopDownPose()
 {
     // The on-foot numbers a hidden run logs as "z 1.00 zoom 0.887 scale 908.75" on a 768-high logical screen, kept
@@ -2354,14 +2363,6 @@ void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     // zoom on the first frame and stopped it just as abruptly on the last).
     const float pulse = sinf(3.14159265f * t);
     pCamera->mTanHalfFov *= 1.0f + 0.10f * pulse * pulse;
-    // The lens' aspect starts at the top-down picture's (the game's view fills the screen with the widescreen
-    // projection, the screen's width over its height) and blends to the 3D camera's own; on 16:9 they agree.
-    if (gViewCamera && gViewCamera->mScreenPxWidth > 0 && gViewCamera->mScreenPxHeight > 0)
-    {
-        const float topAspect = static_cast<float>(gViewCamera->mScreenPxWidth) /
-                                static_cast<float>(gViewCamera->mScreenPxHeight);
-        pCamera->mAspect = topAspect + (pCamera->mAspect - topAspect) * e;
-    }
 }
 
 // The shortest way from one yaw to another, both in radians.
@@ -8567,7 +8568,7 @@ void PresentTpp()
         LogLine("[render3d] view: camera yaw %.3f, the player's own facing\n", sYaw);
     }
     PortPass3D::Camera camera;
-    BuildCamera(focus, &camera, 16.0f / 9.0f);
+    BuildCamera(focus, &camera, ViewAspect());
     if (sTopDownGamePose)
     {
         // Turn 294: the audit's 3D top-down frame drawn from the game's own camera — its height above the ground
@@ -8586,8 +8587,6 @@ void PresentTpp()
             if (gViewCamera && gViewCamera->mScreenPxWidth > 0 && gViewCamera->mScreenPxHeight > 0)
             {
                 camera.mEye = {gViewCamera->mCurPos.mX.ToFloat(), gViewCamera->mCurPos.mY.ToFloat(), top.mHeight};
-                camera.mAspect = static_cast<float>(gViewCamera->mScreenPxWidth) /
-                                 static_cast<float>(gViewCamera->mScreenPxHeight);
             }
             camera.mValid = true;
         }
