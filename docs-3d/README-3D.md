@@ -2809,6 +2809,19 @@ colour, reflection and shadow passes in both back-ends (`world3d.cpp` Draw, `vk3
 2D frame was always the game's own renderer. `REG2_3D_TOPDOWNBAKE=1` forces them back in for an A/B. Each mode's
 first frame logs `[render3d] frame top-down: N of M batches are bake-added (left out)` / `frame 3D: 0 of M`.
 
+**A cell-by-cell audit of the mesh (turn 617)**: `tools/audit/audit_map_cells.py` reads one hidden bake's
+`REG2_3D_BLOCKDUMP`, `REG2_3D_TRIDUMP` and the new `REG2_3D_FACEDUMP` (the bake's verdict for every side of every
+flat block, plus side 4 for a slab candidate and side 5 for a lid: `wall`/`deco`/`nofill`/`slab`/`lid` or
+`skip-<why>`), samples every map face at nine points against the triangles on its plane and joins map face → bake
+verdict → mesh coverage; it reports per kind (wall, deco, nofill, lid, slab) what is covered, what is absent and why,
+which tile the covering face shows (own or borrowed), and writes the faces that are built but uncovered or
+`skip-covered` but uncovered to `missing.csv`. First run: wall, nofill, lid and slab all covered (0 broken); the one
+real gap was `deco skip-object` — walls whose tile is cut-out object art (railings, fences, lamp posts, signs) were
+never built, bil 6 142 / ste 4 516 uncovered faces. Turn 617 closes it: the deco rebuild takes cut-out object art as
+well (`REG2_3D_DECOOBJECTS=0` turns that part off, `REG2_3D_DECOWALLS=0` the whole deco pass), emitted with
+`tileCutOut` so the renderer alpha-tests them; bil 4 465 walls + 18 717 objects, ste 1 441 + 11 977, and the audit
+after shows 0 faces expected in the mesh and not covered (bil 394 643 / ste 343 115 triangles captured).
+
 **A decoration block is not mass (turn 206)**: `solidAt` computes the same way — a neighbour whose own walls
 (`mLeft/mRight/mTop/mBottom`) are pictures of objects (awning, balustrade) is not a solid body, so its neighbour's wall
 (e.g. a building facade behind an awning) is built rather than skipped as "inside the level".
@@ -2958,6 +2971,8 @@ and the slanted quad).
 | `REG2_3D_HOLEDRESS=1` | turn 561 diagnostic opt-in: dress holes with boxes (top/underside/sides from fallback tiles; off by default, `sHoleBits` stays for telemetry/debug) |
 | `REG2_3D_UNDERSIDES=1` | turn 561 diagnostic opt-in: add inverted lid undersides (turn 555 rule; off by default) |
 | `REG2_3D_FALLBACKFLOOR=1` | turn 561 diagnostic opt-in: add the fallback-floor quads from `sFloorBits` (`sGroundVbo`; off by default) |
+| `REG2_3D_DECOOBJECTS=0` | turn 617: the deco rebuild leaves out faces whose tile is cut-out object art (railings, fences, signs; A/B; default on: they are built as cut-out quads and alpha-tested) |
+| `REG2_3D_FACEDUMP=<csv>` | turn 617 diagnostic: one row per side of every flat block with the bake's verdict (`wall`/`deco`/`nofill`/`skip-<why>`), side 4 for a slab candidate, side 5 for a lid; the input of `tools/audit/audit_map_cells.py` |
 | `REG2_3D_SLABDBG=1` | turn 613 diagnostic: print every road-slab deck (12+ cells) with its own / beside / structure-lid / own-lid votes and tile numbers |
 | `REG2_3D_ROADSLAB=0` | turn 563, thinned turn 571: bake without the road-plane slab (A/B; default on: an elevated road plane gets a thin 0.1-cell plate — an opaque underside in the road's own art and 0.1-cell open-edge skirts, 0.9 cell of passage kept; logs `road slabs: N candidates, N slabbed, N underside quads, N skirt quads, N triangles, N decks`) |
 | `REG2_3D_DECOWALLS=0` | turn 612: bake without rebuilding the textured faces that have no collision bit (A/B; default on: a flat block with an open neighbour and a solid tile gets its face back in the map's own tile and mode; logs `textured faces with no collision bit rebuilt: N`) |

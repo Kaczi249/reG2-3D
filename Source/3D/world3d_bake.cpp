@@ -605,6 +605,32 @@ bool Bake()
         return pValue == NULL || atoi(pValue) != 0;
     }();
     int decoWallsFilled = 0;
+    // Turn 615: the same rebuild for a face whose tile is cut-out object art (a bridge railing, a fence, a sign, a
+    // lamp) — the top-down view draws those too, and the bake used to leave them out of the 3D mesh altogether
+    // (the audit's `deco skip-object` rows: bil 6 142, ste 4 516 uncovered faces). Drawn as a cut-out quad with the
+    // renderer's own alpha test, the way the game draws them. REG2_3D_DECOOBJECTS=0 turns this part off (A/B).
+    static const bool sDecoObjects = []() -> bool {
+        const char* pValue = getenv("REG2_3D_DECOOBJECTS");
+        return pValue == NULL || atoi(pValue) != 0;
+    }();
+    int decoObjectFaces = 0;
+    // REG2_3D_FACEDUMP=<csv>: the bake's verdict for every side of every flat block, so a cell-by-cell audit
+    // (tools/audit/audit_map_cells.py) can tell a face skipped on purpose (a solid neighbour, object art, a shape's
+    // own geometry) from one that should be in the mesh and is not. One row per side, written as the loop leaves it.
+    static FILE* sFaceDump = NULL;
+    static bool sFaceDumpTried = false;
+    if (!sFaceDumpTried)
+    {
+        sFaceDumpTried = true;
+        if (const char* pFacePath = getenv("REG2_3D_FACEDUMP"))
+        {
+            if (*pFacePath && (sFaceDump = fopen(pFacePath, "w")) != NULL)
+            {
+                setvbuf(sFaceDump, NULL, _IOLBF, 0);
+                fprintf(sFaceDump, "x,y,level,side,word,slope,neighbour_lid,decision\n");
+            }
+        }
+    }
     int collisionWallsFilled = 0;
     int collisionWallsSameBlock = 0;
     int collisionWallsNeighbour = 0;
@@ -1341,6 +1367,14 @@ bool Bake()
                             cell.mY = y;
                             cell.mLevel = static_cast<int>(level);
                             roadSlabList.push_back(cell);
+                            if (sFaceDump)
+                            {
+                                // side 4: a road-plane slab candidate, so the audit checks the cells the pass
+                                // really slabs and not every road plane (a road cell whose walls the game drew or
+                                // that stands on a solid storey already has its sides).
+                                fprintf(sFaceDump, "%d,%d,%u,4,%04x,%02x,0000,slab\n", x, y, level, pBlock->mLid,
+                                        pBlock->mSlopeType);
+                            }
                         }
                     }
                 }
@@ -1595,6 +1629,39 @@ bool Bake()
                     u16 word = faces[f].mWord;
                     const int nx = faces[f].mNeighbourX;
                     const int ny = faces[f].mNeighbourY;
+                    const gmp_block_info* pNext0 = (nx < 0 || ny < 0 || nx > 255 || ny > 255)
+                                                       ? NULL
+                                                       : gMap_0x370->GetBlockOrNull(static_cast<u8>(nx),
+                                                                                    static_cast<u8>(ny),
+                                                                                    static_cast<u8>(level));
+                    // The verdict this side ends with, written when the iteration leaves the loop (however it
+                    // leaves it): "wall", "deco", "nofill" for a face built here, "skip-<why>" for one left out.
+                    struct FaceLog
+                    {
+                        FILE* mFile;
+                        int mX, mY, mLevel, mSide;
+                        u16 mWord;
+                        u8 mSlope;
+                        u16 mNeighbourLid;
+                        const char* mDecision;
+                        ~FaceLog()
+                        {
+                            if (mFile)
+                            {
+                                fprintf(mFile, "%d,%d,%d,%d,%04x,%02x,%04x,%s\n", mX, mY, mLevel, mSide, mWord,
+                                        mSlope, mNeighbourLid, mDecision);
+                            }
+                        }
+                    };
+                    FaceLog faceLog = {sFaceDump,
+                                       x,
+                                       y,
+                                       static_cast<int>(level),
+                                       f,
+                                       word,
+                                       pBlock->mSlopeType,
+                                       pNext0 ? static_cast<u16>(pNext0->mLid) : static_cast<u16>(0),
+                                       partialShape ? "skip-partial" : "skip"};
                     if (partialShape)
                     {
                         // The game's own partial block geometry: the face sits on the shape's footprint, not on
@@ -1815,6 +1882,7 @@ bool Bake()
                             gapFace = true;
                         }
                     }
+                    bool decoAccepted = false;
                     if (!wordWall)
                     {
                         // A wall the map paints (a tile of its own) but gives no collision bit: the top-down view
@@ -1824,15 +1892,58 @@ bool Bake()
                         // flip/rotation bits are used, so the face reads the way the 2D view draws it.
                         const STexture* pDeco =
                             (word & block_face::tile_idx_mask) != 0 ? faceTexture(word) : NULL;
+                        {
+                            if ((word & block_face::tile_idx_mask) == 0)
+                            {
+                                faceLog.mDecision = "skip-notile";
+                            }
+                            else if (!flatBlock)
+                            {
+                                faceLog.mDecision = "skip-shaped";
+                            }
+                            else if (pDeco == NULL)
+                            {
+                                faceLog.mDecision = "skip-nores";
+                            }
+                            else if (tileIsObject(reinterpret_cast<const void*>(pDeco)) && !sDecoObjects)
+                            {
+                                faceLog.mDecision = "skip-object";
+                            }
+                            else if (tileIsObject(reinterpret_cast<const void*>(pDeco)) && !sDecoWalls)
+                            {
+                                faceLog.mDecision = "skip-deco-off";
+                            }
+                            else if (tileIsFoliage(pDeco))
+                            {
+                                faceLog.mDecision = "skip-foliage";
+                            }
+                            else if (!sDecoWalls)
+                            {
+                                faceLog.mDecision = "skip-deco-off";
+                            }
+                            else if (solidAt(nx, ny))
+                            {
+                                faceLog.mDecision = "skip-solid";
+                            }
+                        }
+                        const bool decoObject = tileIsObject(reinterpret_cast<const void*>(pDeco));
                         const bool decoFace = sDecoWalls && flatBlock && pDeco != NULL &&
-                                              !tileIsObject(reinterpret_cast<const void*>(pDeco)) &&
-                                              !tileIsFoliage(pDeco) && !solidAt(nx, ny);
+                                              (!decoObject || sDecoObjects) && !tileIsFoliage(pDeco) &&
+                                              !solidAt(nx, ny);
                         if (!decoFace)
                         {
                             continue;
                         }
                         wordWall = true;
-                        decoWallsFilled++;
+                        decoAccepted = true;
+                        if (decoObject)
+                        {
+                            decoObjectFaces++;
+                        }
+                        else
+                        {
+                            decoWallsFilled++;
+                        }
                     }
                     const bool noTile = (word & block_face::tile_idx_mask) == 0;
                     if (noTile)
@@ -1860,6 +1971,7 @@ bool Bake()
                         const bool neighbourPartial = nbBits > 0 && nbBits < 0xFC;
                         if (solidAt(nx, ny) && !neighbourPartial)
                         {
+                            faceLog.mDecision = "skip-solid";
                             continue;
                         }
                     }
@@ -1873,6 +1985,7 @@ bool Bake()
                     const bool diagSideFace = DiagonalWallSideFace(slopeBits, f);
                     if (!flatBlock && !gradientSlope)
                     {
+                        faceLog.mDecision = "skip-shaped";
                         if (diagWallBlock && !diagSideFace)
                         {
                             continue;
@@ -1889,6 +2002,7 @@ bool Bake()
                                                 faces[f].mBoxMin[1], faces[f].mBoxMax[1], faces[f].mBoxMin[2],
                                                 faces[f].mBoxMax[2]))
                     {
+                        faceLog.mDecision = "skip-covered";
                         continue;
                     }
                     // Each corner's height above the cell floor: a flat wall is full height at its top corners and at
@@ -1939,6 +2053,7 @@ bool Bake()
                     // ring there is nothing to see through, so these stay invisible.
                     if (!pFace && (x == 0 || y == 0 || x == 255 || y == 255))
                     {
+                        faceLog.mDecision = "skip-border";
                         continue;
                     }
                     // A ramp side the ramp itself has no word for is stored on the cell beside it, as that cell's
@@ -1984,6 +2099,7 @@ bool Bake()
                             }
                             else
                             {
+                                faceLog.mDecision = "skip-noart";
                                 continue;
                             }
                         }
@@ -2049,6 +2165,7 @@ bool Bake()
                         PortWorld3D::SetCaptureFromBake(false);
                         repairedFaces++;
                         repairedWalls++;
+                        faceLog.mDecision = noTile ? "nofill" : (decoAccepted ? "deco" : "wall");
                     }
                     if (gapFace && PortWorld3D::CapturedCount() > gapTriFrom)
                     {
@@ -2229,10 +2346,36 @@ bool Bake()
                     }
                 }
                 const bool lidFromCeiling = (groundNoLid || deckNoLid) && pCeiling != NULL;
+                // side 5 in REG2_3D_FACEDUMP: a flat block with a lid tile — "lid" when this bake added the top,
+                // "skip-lid" when it did not (the game's own capture drew it, or the block is shaped).
+                struct LidLog
+                {
+                    FILE* mFile;
+                    int mX, mY, mLevel;
+                    u16 mWord;
+                    u8 mSlope;
+                    const char* mDecision;
+                    ~LidLog()
+                    {
+                        if (mFile)
+                        {
+                            fprintf(mFile, "%d,%d,%d,5,%04x,%02x,0000,%s\n", mX, mY, mLevel, mWord, mSlope,
+                                    mDecision);
+                        }
+                    }
+                };
+                LidLog lidLog = {sFaceDump != NULL && flatBlock && lidHasTile ? sFaceDump : NULL,
+                                 x,
+                                 y,
+                                 static_cast<int>(level),
+                                 pBlock->mLid,
+                                 pBlock->mSlopeType,
+                                 "skip-lid"};
                 if ((lidHasTile || lidBorrows || lidFromCeiling) && flatBlock &&
                     !PortWorld3D::CoveredBox(before, after, fx, fx + 1.0f, fy, fy + 1.0f, z1 - 0.03f, z1 + 0.03f))
                 {
                     liddedFlatMissing++;
+                    lidLog.mDecision = "lid";
                     const STexture* pLid =
                         lidHasTile ? faceTexture(pBlock->mLid)
                                    : (lidFromCeiling ? faceTexture(pCeiling->mLid)
@@ -2623,7 +2766,10 @@ bool Bake()
     }
     if (sDecoWalls)
     {
-        fprintf(stderr, "[render3d] textured faces with no collision bit rebuilt: %d\n", decoWallsFilled);
+        fprintf(stderr,
+                "[render3d] textured faces with no collision bit rebuilt: %d walls, %d cut-out objects (%s)\n",
+                decoWallsFilled, decoObjectFaces,
+                sDecoObjects ? "objects on" : "objects off (REG2_3D_DECOOBJECTS=0)");
     }
     else
     {

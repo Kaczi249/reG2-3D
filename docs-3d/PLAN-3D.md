@@ -1479,3 +1479,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   behind the front wing is gone; 18 pontoon cars rebuilt (+48..68 triangles each, fleet 367 385 → 368 405),
   carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, slivers unchanged, `test_build_car.py` passes, B-Type 50
   shot in a hidden game run.
+- 617: `tools/audit/audit_map_cells.py` — a cell-by-cell audit joining `REG2_3D_FACEDUMP` (the bake's verdict per
+  face), `REG2_3D_BLOCKDUMP` and `REG2_3D_TRIDUMP`; it found the last uncovered class (deco faces whose tile is
+  cut-out object art, bil 6 142 / ste 4 516) and the deco rebuild now builds those too (`REG2_3D_DECOOBJECTS`,
+  bil 18 717 / ste 11 977 objects; audit after: 0 faces expected and not covered).

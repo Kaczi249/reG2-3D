@@ -21392,3 +21392,44 @@ geometrię" — the dark wedge between the front fender and the door down to the
   the hull instead of the flat end wall — and the bonnet as an isosceles trapezoid (`hull_scale` hardcodes
   `_cowl_f = 0.84` and `t ** 0.85` instead of a straight line from the sprite's measured `half_front` to
   `half_cowl`); recorded under open item 6.
+
+## Turn 617 — a cell-by-cell audit of the 3D mesh (the bake's own verdict per face), and the cut-out object walls it found
+
+The user: keep fixing the map, and write a better analysis script that walks tile by tile and checks whether every
+variant of the problem is actually solved — otherwise we guess for ever.
+
+- **The audit** (`tools/audit/audit_map_cells.py`, new). Inputs are three dumps of one hidden bake:
+  `REG2_3D_BLOCKDUMP` (every block's lid, four side words, arrows, slope), `REG2_3D_TRIDUMP` (every triangle the bake
+  captured) and the new **`REG2_3D_FACEDUMP`** (the bake's verdict for every side of every flat block, plus side 4 for
+  a road-slab candidate and side 5 for a lid: `wall`/`deco`/`nofill`/`slab`/`lid` when it built the face,
+  `skip-<why>` — solid neighbour, object art, foliage, shaped block, border, no tile, no texture, covered by the
+  capture, deco switch off — when it left it out). The script indexes the triangles by plane and unit cell and samples
+  every map face at nine points (inset corners, mid-edges, centre); a face is covered when all nine lie in a triangle
+  of that plane. It then joins the three: map face → bake verdict → mesh coverage, and reports per kind
+  (wall = collision side with a tile, deco = tile without a collision bit, nofill = collision side with no tile,
+  lid, slab) how many faces are covered, uncovered and for what reason, which tile the covering triangle carries
+  (the map's own or a borrowed one), and writes the faces that are built-but-uncovered or `skip-covered`-but-uncovered
+  to `missing.csv`. 6 s for a district.
+- **The verdict, bil / ste** (`audit_map_cells.py` on a hidden bake, `--blocks/--tris/--faces` as exported):
+  - wall 43 571 / 45 319 — all covered (42 820 by the game's own capture, 751/584 the bake called `skip-solid` but
+    the neighbour's capture draws it anyway); own tile 42 608/44 804, borrowed 963/515.
+  - nofill 15 725 / 10 735 — 3 094 / 2 614 built and covered, the rest legitimately absent (solid neighbour or the
+    map border).
+  - lid 71 175 / 75 048 — all covered, own tile everywhere.
+  - slab 2 459 / 1 952 road-plane cells — 1 661 / 1 645 slab candidates all covered at z1 − 0.10, the rest not
+    candidates (the game drew their walls or they stand on a solid storey).
+  - **deco — the gap the audit found**: before this turn 6 142 (bil) / 4 516 (ste) faces were uncovered with verdict
+    `skip-object`: walls whose tile is cut-out object art (bridge railings 843/592/907, fences 21/244/885, lamp posts
+    577, truss 869, shelters 17, signs 590/591), which the bake has treated as "decoration, not a wall" since turns
+    559/561 and never built — missing in 3D while the top-down view draws them.
+- **Now**: the deco rebuild (turn 612) also takes cut-out object art when the switch `REG2_3D_DECOOBJECTS` is on
+  (default on, `=0` restores the old behaviour; `REG2_3D_DECOWALLS=0` still turns the whole deco pass off). The faces
+  are emitted through the same path with `tileCutOut` set, so the renderer alpha-tests them exactly as the game
+  draws them; foliage stays excluded (trees are models), solid neighbours and shapes are unchanged.
+  Log: `textured faces with no collision bit rebuilt: N walls, N cut-out objects (objects on|off)`.
+  Bil 4 465 walls + 18 717 objects at the gate (captured 381 381 → 394 643 triangles, batches 10 145 → 10 775);
+  ste 1 441 + 11 977 (333 747 → 343 115). The audit after: deco uncovered rows drop to the legitimate ones only
+  (bil `skip-solid` 602, ste 112), `faces expected in the mesh and not covered there: 0` on both maps.
+- Live (hidden bil, OpenGL, hour 13): no GL error in the log, 146 fps in the street, the street under the bil bridge
+  looks like the shed-street it is — corrugated walls, truss roof, bridge railings — and the soffit stays the plain
+  stone tile of turn 613.
