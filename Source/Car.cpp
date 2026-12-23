@@ -1412,6 +1412,7 @@ Car* CarManager::SpawnCarAt(Fix16 xpos, Fix16 ypos, Fix16 zpos, Ang16 rotation, 
         return NULL;
     }
     PortPool::Essential essential; // the car's own lights, sirens and roof objects
+    gCar_BC_Pool->mPool.PortLongestFreeFirst(); // Port: not the place of one that has only just been removed
 #endif
     Car* pCar;
     if (pCarInfo->IsTruckCab())
@@ -6765,6 +6766,8 @@ void Car::PoolDeallocate()
 
     mCarId = 0;
 #if defined(GTA2_PORT)
+    // Port: a roadblock lets go of it (PoliceRoadblock::Update). The original's had it until another car got its place
+    mPedType = ped_type::dummy_3;
     // Port: a script's variable that names it keeps it as it was (despawned), not the next car in its place
     PtrSlot_Gone(this, sizeof(*this));
 #endif
