@@ -3365,13 +3365,14 @@ bool EnsureShotPool(WorldObjects& o, int sets)
         o.mShotPoolSets = 0;
     }
     const int maxSets = sets < 1024 ? 1024 : sets * 2;
+    // What a set of mModelSetLayout holds; the cards' sets (mShadowSetLayout) hold less.
     VkDescriptorPoolSize sizes[3] = {};
     sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    sizes[0].descriptorCount = static_cast<unsigned int>(2 * maxSets);
+    sizes[0].descriptorCount = static_cast<unsigned int>(3 * maxSets);
     sizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    sizes[1].descriptorCount = static_cast<unsigned int>(10 * maxSets);
+    sizes[1].descriptorCount = static_cast<unsigned int>(11 * maxSets);
     sizes[2].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-    sizes[2].descriptorCount = static_cast<unsigned int>(2 * maxSets);
+    sizes[2].descriptorCount = static_cast<unsigned int>(maxSets);
     VkDescriptorPoolCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     info.maxSets = static_cast<unsigned int>(maxSets);
