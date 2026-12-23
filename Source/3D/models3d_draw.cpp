@@ -71,6 +71,16 @@ struct Vertex
 };
 
 std::vector<Instance> sInstances;
+// The bodies' joints (Instance::mPose), worked out in the first pass that draws a body and used by the others: the
+// picture, the water's mirror, the sun's two shadow maps and every lamp's draw the same pose.
+struct Pose
+{
+    int mBoneCount;
+    float mBones[48 * 16];
+    float mHand[16];
+    float mLeftHand[16];
+};
+std::vector<Pose> sPoses;
 // Turn 556: the car and body models the game held last frame, keyed by their game sprite (Instance::mFadeKey), with
 // the alpha of the spawn/despawn fade and the frame each was last handed in. UpdateModelFades advances them once a
 // frame and appends a ghost for every model that disappeared, so a car or a body dissolves in on load and out when
@@ -1115,6 +1125,7 @@ void Clear()
     sDbgUploads = 0;
     sDbgPlanMs = 0.0;
     sInstances.clear();
+    sPoses.clear();
     sEffects.clear();
     // One frame is over: the muzzles recorded in it are a frame older now, and one the body was not drawn in is
     // dropped by PedMuzzle's own age check.
@@ -8552,37 +8563,34 @@ void Draw(const GLFuncs& gl)
         ModelUniform1f(gl, uHasTexture, textured ? (hasSheet && !sprite && sheet == 2 ? 2.0f : 1.0f) : 0.0f);
         // A pedestrian walks: the joints move with a cycle timed from the clock, and every body is a little out of
         // step with its neighbour.
-        float bones[48 * 16];
-        float handMatrix[16];
-        float leftHandMatrix[16];
-        bool haveHand = false;
-        int boneCount = 0;
-        if (pModel && !pModel->mJoints.empty())
+        if (pModel && !pModel->mJoints.empty() && instance.mPose < 0)
         {
             // The gait comes from the caller, which knows how far the body moved this frame: a body standing still
             // keeps its legs under it, and one walking swings them with the distance it covered. The old cycle ran
             // on a clock for every body on screen, walking or not, and at a rate that had the legs windmilling.
-            boneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
-                                   instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
-                                   instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
-                                   instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
-                                   instance.mGuard, bones, handMatrix, leftHandMatrix, instance.mClimb,
-                                   instance.mClimbT, instance.mShock);
-            haveHand = boneCount > 0;
-            if (haveHand && instance.mWeaponModel >= 0 && !instance.mProne)
+            instance.mPose = static_cast<int>(sPoses.size());
+            Pose& pose = sPoses.emplace_back();
+            pose.mBoneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
+                                         instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
+                                         instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
+                                         instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
+                                         instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,
+                                         instance.mClimbT, instance.mShock);
+            if (instance.mWeaponModel >= 0 && !instance.mProne)
             {
                 // Where the gun in this body's hand ends: a shot's flash and smoke come from here.
                 const int muzzleModel = PortModels3D::FindWeapon(instance.mWeaponModel);
                 if (muzzleModel >= 0)
                 {
-                    PedMuzzleRecord(instance, handMatrix, muzzleModel);
+                    PedMuzzleRecord(instance, pose.mHand, muzzleModel);
                 }
             }
         }
-        ModelUniform1f(gl, uSkinned, boneCount > 0 ? 1.0f : 0.0f);
-        if (boneCount > 0)
+        const Pose* pPose = instance.mPose >= 0 ? &sPoses[static_cast<size_t>(instance.mPose)] : nullptr;
+        ModelUniform1f(gl, uSkinned, pPose ? 1.0f : 0.0f);
+        if (pPose)
         {
-            ModelUniformMatrix4fv(gl, uBones, boneCount, GL_FALSE, bones);
+            ModelUniformMatrix4fv(gl, uBones, pPose->mBoneCount, GL_FALSE, pPose->mBones);
         }
         ModelUniform3f(gl, uOffset, instance.mX, instance.mY, instance.mZ);
         ModelUniform1f(gl, uScale, instance.mScale);
@@ -9274,7 +9282,7 @@ void Draw(const GLFuncs& gl)
         // The gun in the hand: the weapon model hangs off the right hand's joint, so it follows the arm as the body
         // carries it, raises it to aim and fires. It goes through the same program as the body, with the hand's own
         // joint matrix in place of skinning, so it lands in the shadow and lamp passes too.
-        if (pModel && pModel->mKind == 1 && instance.mWeaponModel >= 0 && haveHand && !instance.mProne)
+        if (pModel && pModel->mKind == 1 && instance.mWeaponModel >= 0 && pPose && !instance.mProne)
         {
             const int weaponModel = PortModels3D::FindWeapon(instance.mWeaponModel);
             if (weaponModel >= 0)
@@ -9291,7 +9299,7 @@ void Draw(const GLFuncs& gl)
                     // shader's mat3 carries the normals through it and nothing in the model pass is culled, so
                     // the reversed winding does not tell.
                     float pairedAttach[16];
-                    memcpy(pairedAttach, leftHandMatrix, sizeof(pairedAttach));
+                    memcpy(pairedAttach, pPose->mLeftHand, sizeof(pairedAttach));
                     pairedAttach[0] = -pairedAttach[0];
                     pairedAttach[1] = -pairedAttach[1];
                     pairedAttach[2] = -pairedAttach[2];
@@ -9300,7 +9308,7 @@ void Draw(const GLFuncs& gl)
                     for (int weaponHand = 0; weaponHand < weaponHands; weaponHand++)
                     {
                         ModelUniformMatrix4fv(gl, uAttachMatrix, 1, GL_FALSE,
-                                              weaponHand == 0 ? handMatrix : pairedAttach);
+                                              weaponHand == 0 ? pPose->mHand : pairedAttach);
                         ModelUniform1f(gl, uHasTexture, 0.0f);
                         ModelUniform1f(gl, uPlanTex, 0.0f);
                         ModelUniform1f(gl, uPlanPaint, 0.0f);
