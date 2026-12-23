@@ -262,3 +262,11 @@ w warstwę 3D). Test `merge-tree` wobec HEAD: 41 czystych, 1 konflikt (#34, `doc
 #8, #19, #20, #21, #23, #25, #26, #27, #28 (konflikt z #6 w `menu.cpp`: `PlaceRow` z `gap = 2*kArrowGap`), #29, #31,
 #34 (konflikt README), #40, #43. W tym samym turnie: MULTIPLAYER usunięty z menu startowego i #227 (F9 = nazwa
 strefy + auta).
+
+**Turn 666 — koniec kolejki PR-ów naszego repo.** Pozostałe 24 otwarte PR-y (`#2,4,5,9–18,22,24,30,32,33,36–39,41,42`)
+scalone w `main` (osobny worktree `fork-prs-queue`, potem fast-forward), zbudowane (0 błędów), `ctest` 8/8, ledger
+zielony, ukryty bieg API 4611 ok; wszystkie 43 PR-y z 2026-12-23 (42 + #44) są zmergowane i zamknięte z komentarzem po angielsku.
+Konflikty: #42 (`CaptureSpriteDraw` — pełna lista argumentów, poprawia przesunięcie z t633; `vk3d` per-pass caster sets z
+main + zmienny zakres wierzchołków), t657 × #5 (scheme main), t664 × PR-y kamery (`OffTheWalls` zostaje, `BoomGroundRise`
+usunięte). Otwarta zostaje jedynie lista requestów z upstreamu (Faza B: #200, #178, #171, #140, #168, #228 — do
+roboty w naszym kodzie, nie na reG2).

@@ -1752,3 +1752,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      wyrzucone, bo dostawiały kafle na zwykłych elewacjach i dachach. Bake: 13 268 z 13 268, 375 785 trójkątów.
      Następny krok: analiza „tylko pod konstrukcją" (spód przęsła, droga pod nim, ściany w tym cieniu).
 665: the Train Cab (coach 060) has the art's join pattern at its rear (rows 0..13: coupling + side + ladder blocks as PAINT boxes, shell capped at row 14) while its front keeps the plain taper — plan IoU 0.9616 -> 0.9816, 3600 -> 3532 tris, fleet 384 249 tris, mean 0.9624
+
+666. Kolejka PR-ów naszego repo skończona: pozostałe 24 PR-y scalone (`fork-prs-queue` worktree, potem ff main) i
+     zamknięte z komentarzem po angielsku: #2,4,5,9–18,22,24,30,32,33,36–39,41,42; konflikty #42 (pełne argumenty
+     `CaptureSpriteDraw` — naprawia przesunięcie z t633; vk3d: per-pass caster sets main + zmienny zakres
+     wierzchołków), t657 vs #5 (scheme main), t664 vs kamera (`OffTheWalls` zostaje, `BoomGroundRise` usunięte).
+     Stare leftovery `frame3d.cpp`/`pass3d.cpp`: stash → ff → pop. Plus PR #44 (MODERN LIGHTING: HUD-owe obrazki nie
+     czytają już czwartego wierzchołka, `shade < 255` w `RenderVerts`), `a4d4e9f9b`. Build 0 błędów, ctest 8/8, ledger
+     zielony, ukryty bieg API 4611 ok. Na GitHubie 0 otwartych PR-ów.

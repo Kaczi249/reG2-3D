@@ -23418,3 +23418,48 @@ What is left on the coach's plan: the flank ribs the art alternates every few ro
 Worst plan scores now: Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374, Truck Cab SX 064
 0.9378, Wreck 9 081 0.9386 — the first four are the cabin-span flattening (deliberate: the straight-flank rule,
 turn 387) and the truck-cab art ripple.
+
+## Turn 666 — the fork's PR queue finished: the last 24 PRs merged (t661) and #44, all 43 PRs of the 3D layer closed
+
+The user: "działąj, wszystko wykonaj tylko na naszym repo niczego nie zgłaszaj ani nie rówb na reG2". After turn 656
+(18 PRs), the remaining **24 open PRs** of `Kaczi249/reG2-3D` (all by jochenparm, all touching `Source/3D/frame3d.cpp`
+or `pass3d.cpp`) were merged in ascending order in a separate worktree (`fork-prs-queue`, so the other sessions'
+uncommitted files in the main worktree were not touched while working): **#2, #4, #5, #9–#18, #22, #24, #30, #32,
+#33, #36–#39, #41, #42** — Vulkan X11 first frame, kill camera, shadows/paint/hitches, V key in chat/pause, 3D sound,
+doors/garages/scripted map changes/signs, lighting of headlights and blasts, camera height/pad speed, sinking cars,
+skid marks, rocket trails/splashes, fire engine jet, near-camera fade, clear distance, sea in Vulkan, anti-aliasing
+in the top-down view, fewer rebuilds, models folder search, JUMP ASSIST in demos, radar GPS route, MIXTAPE,
+WEAPON WHEEL/PUNCH, weather/3D sound, INVISIBILITY, two-sided signs, camera in passages, top-down picture (trees,
+blood, legs, heat haze, scores), scorch marks. The fork opened one more PR while this ran: **#44** (MODERN LIGHTING:
+menu and HUD pictures no longer read corners they don't have — `port/renderer/gbh_api.cpp` `RenderVerts` reads
+`pVerts[4..6]` only when `shade < 255`; the turn 651 face-shade code had read past the 4-vertex arrays of HUD pictures),
+merged in `a4d4e9f9b`.
+
+**Conflicts and how they were resolved:**
+- **#42** (`models3d_draw.cpp`, `vk3d.cpp`, `docs-3d/UPSTREAM-3D.md`): `CaptureSpriteDraw` takes this PR's full
+  argument list (`0.0f` soft-particle distance, `mDepthZ`, `mUnlitCard`, `mFirstVert`, `mNumVerts`) — this also
+  fixes the argument shift from turn 633 where `mDepthZ` landed in the `softFx` slot and `mUnlitCard` in `depthZ`
+  (PR body: "`CaptureSpriteDraw` got `mDepthZ` as the fade distance of the soft particles and `mUnlitCard` as the
+  depth plane"); `vk3d.cpp` uses main's per-pass caster sets (t657, one dynamic offset, binding 0 a plain frame
+  buffer) with this PR's per-instance vertex range draw in the colour pass; the doc keeps the queue rows and this
+  PR's `Game.cpp` / `Hud.cpp` rows (`PresentTpp` moved to `Game::Draw`).
+- **main into the queue** (t657 "per-slice caster sets" against #5's two-dynamic-offset scheme, and t664 "no
+  self-tilt on ramps" against the camera PRs): `vk3d.cpp` takes main's scheme (model set layout binding 0 plain
+  uniform buffer again; caster sprite/model sets per pass slice with one dynamic draw offset; colour pass binds one
+  dynamic offset, PR #42 keeps the variable vertex count); `frame3d.cpp` keeps PR #41's `focus = OffTheWalls(focus)`
+  and takes t664's removal of `BoomGroundRise` / the ramp pitch follow.
+
+**Landing.** Main worktree had stale uncommitted leftovers from another session (`frame3d.cpp`, `pass3d.cpp`,
+since ~19:00, duplicated the top-down post pass skip already covered by #42/`SetTopDownFrame(sTopDown3D)`; and
+`mis2scr.py`, `build_car.py`, `car_060.glb` being edited by a car session). `frame3d.cpp`/`pass3d.cpp` were stashed,
+main was fast-forwarded to `fork-prs-queue` (24 merge commits + main merges, `18d18261c`), the stash restored:
+`pass3d.cpp`'s top-down pass skip came back cleanly, the `frame3d.cpp` hunk was superseded and dropped. Other
+sessions' files (`mis2scr.py`, `tools/models/blender/build_car.py`, `assets/models/cars/car_060.glb`) untouched.
+
+**Closed on GitHub**: all 24 PRs and #44 carry an English comment naming the merge commit (`bcb7ad6d3`-style on
+main) and the conflict resolutions (#42, #5). 43 PRs merged/closed in all, no PR open on `Kaczi249/reG2-3D`.
+
+**Measured**: queue build `tools/build3d.sh` at the merged HEAD (main up to `a4d4e9f9b`, 0 errors); `ctest` **8/8**;
+ledger `upstream_report.py --check` green; hidden run (API 4611, `/tmp/rel-queue/reG23D`): `view=2d
+renderer=opengl`, 0 error lines, top-down screenshot shows the game's picture; `ui_translations.py check` 0
+problems (#29's texts). Push of main `51f71875e..a4d4e9f9b`.
