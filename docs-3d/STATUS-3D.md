@@ -9088,7 +9088,9 @@ session plan).** Items 31–37 below are older and still open.
     edges, then turn `door_art` on and re-run `--intersect` / `--doors` / the overhangs on all 83.
 
 38. **OPEN (started, turn 619: the shared layer `PortParticles` — one Quad per particle drawn by both views, the
-    shared effect textures exported to the 2D renderer, the first effect migrated) — complete rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
+    shared effect textures exported to the 2D renderer, the first effect migrated; turn 626: the game's own particle
+    sprites — explosion, water cannon, muzzle flash, cigarette smoke — on that layer in both views) — complete
+    rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
     3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
     wody, wody ze straży pożarnej, hamowania, krwi, oleju, wybuchów i dymu oraz całej reszty efektów, tak żeby była
     3D i działała tak samo w top-down i 3D").** What exists now (surveyed at the end of turn 610): every effect is
@@ -21712,3 +21714,33 @@ widać, chcę żeby przesuwała się za maskę."
   bonnet in a normal drive).
 - Docs: `README-3D.md` (the turn 625 camera paragraph, the `REG2_3D_BONNET`/`REG2_3D_NOBONNET` rows, the CAMDBG
   row), `PLAN-3D.md` 625.
+
+## Turn 626 — particle rebuild, second step: the game's own particle sprites (explosion, water cannon, muzzle flash, cigarette smoke) are one description for both views
+
+Open item 38, step 2 (after the `PortParticles` layer of turn 619). The port already replaced the game's
+placeholder particle sprites (`EffectSlotForParticleSprite`: the explosion fireball 20..36 / 56..72 / 147..163,
+the explosion flash 37..40, the single burst 96, the water cannon's jet 111..123 and splash 132, the muzzle flash
+197..204) and the two cigarette-smoke sprites with its own effect quads — but only inside `HideSprite`, so only in
+the 3D views; the classic top-down frame kept drawing the game's tiny squares. This turn makes that one description
+and uses it in every view:
+
+- **`Source/3D/frame3d.cpp`: `ParticleQuadForSprite` and `CigaretteQuadForSprite`** — the sprite → `PortParticles::
+  Quad` tables lifted out of `HideSprite` verbatim (same sizes, colours, angles, the muzzle-flash placement at the
+  gun recorded by `PortModels3DDraw::PedMuzzle`, the explosion heat curve, the cigarette lift measured from the
+  puff's own first height). `HideSprite`'s 3D branch now calls them and `PortParticles::Emit(q)` (which is
+  `AddEffect` in the 3D views — unchanged picture), and its **classic top-down branch** (the early return at the
+  top) calls them too: the game sprite is hidden and the quad is queued for its layer (`PortParticles::Emit` →
+  `MapRenderer::Draw`'s `PortParticles::Draw2DLayer`), so the top-down picture is the same star / fireball / jet as
+  the 3D one, from the same numbers. `REG2_3D_PARTICLES=0` keeps the classic sprite art. The flamethrower stream
+  (`AddFlame`, the game's real flame frames) and `PortShotFlash` (turn 619) stay as they are.
+- **`port/src/particles.cpp`:** `REG2_3D_PARTDBG=1` now also prints the 3D side's count once a second
+  (`[partdbg] 3D quads emitted last frame: N`).
+- **Checked** (hidden GL run, `REG2_3D_TD2D=1` classic top-down and the 3D view): classic 2D, SMG held — the star
+  reads at the gun (screenshot), `[partdbg] 2D layer 2: … quads drawn, 0 not placed` all through the burst, and
+  0 idle; classic 2D with `REG2_3D_TESTBLAST=60:wreck` (the game's own car explosions) — `2D layer 2: 26 quads
+  drawn in 30 calls`, 0 not placed; the 3D view with the same wreck test — `[partdbg] 3D quads emitted last frame`
+  21 → 69, fps unchanged, 0 errors; a molotov thrown in classic 2D — `2D layer 3: 33 quads drawn in 30 calls`.
+  Nothing left in the 2D queue at the end of a burst.
+- **Next on item 38:** the port's two-view modules one per turn — `fire_smoke` (now branching on `TppActive()` to
+  emit its own quads), `blastextras`, `gun_fx`, `weather`, then `blood_effects` / `gore` (2D only today) on the
+  same layer.

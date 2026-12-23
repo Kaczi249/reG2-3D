@@ -93,6 +93,15 @@ s32 Pending()
 
 void BeginFrame()
 {
+    // REG2_3D_PARTDBG=1: the 3D side's count of the previous frame, once a second.
+    if (getenv("REG2_3D_PARTDBG"))
+    {
+        static s32 sDbgFrames;
+        if ((sDbgFrames++ % 60) == 0 && In3D())
+        {
+            fprintf(stderr, "[partdbg] 3D quads emitted last frame: %d\n", sEmitted3D);
+        }
+    }
     sNumQuads = 0;
     sEmitted3D = 0;
 }

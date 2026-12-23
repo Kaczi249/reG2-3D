@@ -1531,3 +1531,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `BonnetTopHeight(model)` (measured from the model's triangles), and looks ahead with the player's pitch
   (`REG2_3D_NOBONNET`/`REG2_3D_BONNET`, `[camdbg] bonnet/headroom`); bil bridge measured: distance 2,17-2,22 all the
   way under, bonnet 0 -> 0,96 -> 0; on foot under the bridge 0,78 (was 0,02).
+- 626: open item 38 step 2 — the game's own particle sprites (explosion fireball / flash, water cannon jet and
+  splash, muzzle flash, cigarette smoke) one description for both views: `ParticleQuadForSprite` /
+  `CigaretteQuadForSprite` lifted out of `HideSprite` into `PortParticles::Emit`, used by the 3D branch and by the
+  classic top-down branch (quad queued per layer; hidden sprite; `REG2_3D_PARTICLES=0` keeps the sprite art);
+  `REG2_3D_PARTDBG=1` prints the 3D count too (wreck test 21..69 quads a frame; classic 2D layer 2 26 quads).

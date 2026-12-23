@@ -15,6 +15,8 @@
 #include "../../port/src/cameraextras.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog wisps in the 3D view (port/src/weather.cpp)
 #include "../../port/src/weather.hpp"
+// reG2-3D (turn 626): the shared effect particle layer (PortParticles).
+#include "../../port/src/particles.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's knob takes the right stick (port/src/radio_dial.cpp)
 #include "../../port/src/radio_dial.hpp"
 #include "lighting3d.hpp"
@@ -5541,6 +5543,248 @@ int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
     return -1;
 }
 
+// One quad of the shared particle layer for a game particle sprite the port replaces (turn 626): the explosion
+// fireball and flash, the water cannon's jet and splash and the muzzle flash. The description lives here once for
+// every view — HideSprite calls it in the 3D views and in the classic top-down frame, and the quad goes to
+// PortParticles (port/src/particles.cpp): an effect quad of the texture in 3D, a screen quad of the same texture in
+// the 2D view.
+bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
+{
+    int particleFrame = -1;
+    const int slot = EffectSlotForParticleSprite(p, &particleFrame);
+    if (slot < 0 || !p->mpVisualShape)
+    {
+        return false;
+    }
+    const float sx = ToF(p->mXy.x), sy = ToF(p->mXy.y), sz = SpriteZ(p) + 0.22f;
+    const float w = ToF(p->mpVisualShape->mWidth), h = ToF(p->mpVisualShape->mHeight);
+    const float size = w > h ? w : h;
+    const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+    q->mX = sx;
+    q->mY = sy;
+    q->mZ = sz;
+    q->mWidth = size;
+    q->mHeight = size;
+    q->mAngle = angle;
+    q->mColour[0] = 1.0f;
+    q->mColour[1] = 0.72f;
+    q->mColour[2] = 0.30f;
+    q->mColour[3] = 0.85f;
+    q->mTexture = static_cast<u8>(slot);
+    q->mAdditive = true;
+    q->mFlat = false;
+    q->mNoDepth = false;
+    if (slot == 3)
+    {
+        const float t = (particleFrame >= 111 && particleFrame <= 123) ? (particleFrame - 111) / 12.0f : 0.7f;
+        const float s = particleFrame == 132 ? 0.42f : 0.13f + 0.30f * t;
+        q->mColour[0] = 0.70f;
+        q->mColour[1] = 0.87f;
+        q->mColour[2] = 1.0f;
+        q->mColour[3] = particleFrame == 132 ? 0.50f : 0.55f * (1.0f - 0.55f * t);
+        q->mWidth = s;
+        q->mHeight = s;
+    }
+    else if (slot == 4)
+    {
+        q->mColour[0] = 1.0f;
+        q->mColour[1] = 0.92f;
+        q->mColour[2] = 0.70f;
+        q->mColour[3] = 0.85f;
+        if (particleFrame >= 197 && particleFrame <= 204)
+        {
+            // The muzzle flash: a warm star at the end of the barrel, opening and fading over the four frames the
+            // shot's particle walks through. It is drawn over the shooter (from behind him the gun and the arms
+            // hide a depth-tested flash entirely), and it is placed at the gun's own muzzle: the particle this
+            // sprite belongs to carries the shooter it came from (`mpSprite`), and the renderer recorded where
+            // that body's weapon ends when it drew him. The old placement was a guessed offset under the sprite
+            // (-7 cm to the side, 6 cm up), which put the flash at the body's belly whatever the arm was doing.
+            const int flashFrame = particleFrame >= 201 ? particleFrame - 201 : particleFrame - 197;
+            const float t = static_cast<float>(flashFrame) * (1.0f / 3.0f);
+            const float s = 0.18f + 0.16f * t;
+            float fx = sx + -0.07f * cosf(angle) + 0.02f * sinf(angle);
+            float fy = sy + 0.07f * sinf(angle) + 0.02f * cosf(angle);
+            float fz = sz + 0.16f;
+            bool atMuzzle = false;
+            if (gParticle_4C_Pool)
+            {
+                for (Particle_4C* pPart = gParticle_4C_Pool->GetFirstUsed(); pPart; pPart = pPart->mpNext)
+                {
+                    if (pPart->mpOwnSprite != p)
+                    {
+                        continue;
+                    }
+                    float muzzle[3];
+                    if (pPart->mpSprite && PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle))
+                    {
+                        fx = muzzle[0];
+                        fy = muzzle[1];
+                        fz = muzzle[2];
+                        atMuzzle = true;
+                    }
+                    break;
+                }
+            }
+            q->mColour[1] = 0.94f;
+            q->mColour[2] = 0.62f;
+            q->mColour[3] = 1.0f - 0.55f * t;
+            // At the muzzle the star reads bigger against the barrel than the guessed one did off the belly.
+            const float flashSize = atMuzzle ? s * 1.15f : s;
+            q->mX = fx;
+            q->mY = fy;
+            q->mZ = fz;
+            q->mWidth = flashSize;
+            q->mHeight = flashSize;
+            q->mAngle = 0.0f;
+            q->mNoDepth = true;
+        }
+        else
+        {
+            // The explosion flash (frames 37..40, Particle_4C state 29): the star opens and thins over its four
+            // frames instead of holding one size and one alpha (turn 574).
+            const float t = (particleFrame >= 37 && particleFrame <= 40) ? (particleFrame - 37) / 3.0f : 0.0f;
+            const float s = (size > 0.10f ? size : 0.25f) * (2.0f + 0.5f * t);
+            q->mColour[3] = 0.95f - 0.45f * t;
+            q->mWidth = s;
+            q->mHeight = s;
+            q->mAngle = t * 0.5f;
+        }
+    }
+    else
+    {
+        // The explosion fireball walks a 17-frame sequence (20..36, 56..72, 147..163): white-hot at the start,
+        // orange and boiling through the middle, deep red and thin as it dies, turning with time (turn 574).
+        // Frame 96 is the single-frame burst and keeps its own size and alpha.
+        float t = -1.0f;
+        if (particleFrame >= 20 && particleFrame <= 36)
+        {
+            t = (particleFrame - 20) / 16.0f;
+        }
+        else if (particleFrame >= 56 && particleFrame <= 72)
+        {
+            t = (particleFrame - 56) / 16.0f;
+        }
+        else if (particleFrame >= 147 && particleFrame <= 163)
+        {
+            t = (particleFrame - 147) / 16.0f;
+        }
+        const float s = particleFrame == 96 ? 0.28f : (size > 0.08f ? size : 0.30f) * 1.9f;
+        q->mWidth = s;
+        q->mHeight = s;
+        if (t >= 0.0f)
+        {
+            const float heat = 1.0f - t;
+            q->mColour[0] = 1.0f;
+            q->mColour[1] = 0.35f + 0.58f * heat * heat;
+            q->mColour[2] = 0.06f + 0.66f * heat * heat * heat;
+            const float in = t < 0.12f ? 0.60f + 3.3f * t : 1.0f;
+            q->mColour[3] = (0.95f * heat + 0.10f) * in;
+            q->mAngle = angle + t * 1.9f;
+        }
+        else
+        {
+            q->mColour[3] = 0.60f;
+        }
+    }
+    return true;
+}
+
+// Cigarette smoke: ParticleManager::SpawnCigaretteSmokePuff walks two tiny sprites — `mDef112BaseSpriteIdx + 3`
+// (the wisp held where he is smoking) and `+ 17` (the puff that climbs a tick at a time). In the top-down view that
+// climb is along z, which the 2D picture cannot show, so the art ends up as 2x3 pixel dots at the smoker's own
+// position; in 3D the same z became a column of hard little dots climbing two and a half cells into the sky. They
+// are drawn as soft smoke wisps instead: the game's own positions and timing, kept to a hand's height over the
+// smoker and thinning out as they rise. The height each puff started from is remembered for its sprite (the game
+// only ever adds to it), so the lift does not depend on which floor the smoker is standing on. True when the sprite
+// is one of the two (q filled in; alpha 0 when the wisp has thinned out and nothing is to be drawn).
+bool CigaretteQuadForSprite(Sprite* p, PortParticles::Quad* q)
+{
+    if (p->mSpriteTypeEnum != sprite_types_enum::code_obj2_8 || !gObjectDefinitions)
+    {
+        return false;
+    }
+    const s32 cigFrame = p->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx;
+    if (cigFrame != 3 && cigFrame != 17)
+    {
+        return false;
+    }
+    struct CigPuff
+    {
+        const Sprite* mpSprite;
+        float mBaseZ;
+        Uint64 mSeenMs;
+    };
+    static CigPuff sPuffs[64];
+    const Uint64 nowMs = SDL_GetTicks();
+    const float z = SpriteZ(p);
+    int slot = -1;
+    int spare = -1;
+    for (int i = 0; i < 64; i++)
+    {
+        if (sPuffs[i].mpSprite == p)
+        {
+            slot = i;
+            break;
+        }
+        if (spare < 0 && (sPuffs[i].mpSprite == nullptr || nowMs - sPuffs[i].mSeenMs > 150))
+        {
+            spare = i;
+        }
+    }
+    if (slot < 0)
+    {
+        slot = spare >= 0 ? spare : (static_cast<int>(nowMs) & 63);
+        sPuffs[slot].mpSprite = p;
+        sPuffs[slot].mBaseZ = z;
+    }
+    else if (nowMs - sPuffs[slot].mSeenMs > 150)
+    {
+        // The pool reused the sprite for a new puff: its own first height is the one to measure from.
+        sPuffs[slot].mBaseZ = z;
+    }
+    else if (z < sPuffs[slot].mBaseZ)
+    {
+        sPuffs[slot].mBaseZ = z;
+    }
+    sPuffs[slot].mSeenMs = nowMs;
+    const float baseZ = sPuffs[slot].mBaseZ;
+    // The puff climbs kFpPoint04 a tick for some sixty ticks (about two and a half cells): 0 that it has just left
+    // the cigarette, 1 the last of it.
+    const float rise = z - baseZ;
+    const float age = rise < 0.0f ? 0.0f : (rise > 2.4f ? 1.0f : rise / 2.4f);
+    float size = 0.0f;
+    float lift = 0.0f;
+    q->mX = ToF(p->mXy.x);
+    q->mY = ToF(p->mXy.y);
+    q->mAngle = 0.0f;
+    q->mColour[0] = 0.80f;
+    q->mColour[1] = 0.80f;
+    q->mColour[2] = 0.83f;
+    q->mColour[3] = 0.0f;
+    q->mTexture = 0; // smoke
+    q->mAdditive = false;
+    q->mFlat = false;
+    q->mNoDepth = false;
+    if (cigFrame == 3)
+    {
+        // The smoker's own hand: a small steady wisp at mouth height.
+        size = 0.06f;
+        lift = 0.30f;
+        q->mColour[3] = 0.30f;
+    }
+    else
+    {
+        // The puff: starts at the hand, widens and thins out as it climbs a hand's height over his head.
+        size = 0.075f + 0.115f * age;
+        lift = 0.30f + 0.32f * age;
+        q->mColour[3] = 0.40f * (1.0f - 0.78f * age);
+    }
+    q->mZ = baseZ + lift;
+    q->mWidth = size;
+    q->mHeight = size;
+    return true;
+}
+
 // A sprite the game lays on the ground rather than standing up: the skid marks a wheel leaves and the blood pools a
 // body bleeds. Both are ordinary objects, so the difference is their own identity — the skid models by object id and
 // the pool by the sprite the particle manager gives it (mDef112BaseSpriteIdx + 191).
@@ -5831,6 +6075,23 @@ bool HideSprite(void* pSprite)
     const bool tpp = PollToggle();
     if (!tpp && !sTopDown3D)
     {
+        // Turn 626: the game's particle sprites (explosion fireball and flash, the water cannon, the muzzle flash,
+        // cigarette smoke) are replaced in the classic top-down frame by the same shared effect quads the 3D views
+        // draw (PortParticles: the quad is queued for its height's layer, MapRenderer::Draw's PortParticles::
+        // Draw2DLayer(2D)), so the two pictures come from one description. REG2_3D_PARTICLES=0 keeps the sprite art.
+        if (PortParticles::Enabled())
+        {
+            PortParticles::Quad q;
+            Sprite* pPart = static_cast<Sprite*>(pSprite);
+            if (pPart && pPart->mpVisualShape && (CigaretteQuadForSprite(pPart, &q) || ParticleQuadForSprite(pPart, &q)))
+            {
+                if (q.mColour[3] > 0.004f)
+                {
+                    PortParticles::Emit(q);
+                }
+                return true;
+            }
+        }
         // Top-down: the game's sprites are the picture. The ones that cast a shadow in its own layer are recorded
         // for the sun's shadow map (PortTdSprites), so buildings are not the only casters there. (Turn 486: the
         // classic 2D frame — REG2_3D_TD2D=1 now that the top-down view is drawn by the 3D pipeline.)
@@ -6089,205 +6350,24 @@ bool HideSprite(void* pSprite)
         sSpritesHidden++;
         return true;
     }
-    // Cigarette smoke: ParticleManager::SpawnCigaretteSmokePuff walks two tiny sprites — `mDef112BaseSpriteIdx + 3`
-    // (the wisp held where he is smoking) and `+ 17` (the puff that climbs a tick at a time). In the top-down view
-    // that climb is along z, which the 2D picture cannot show, so the art ends up as 2x3 pixel dots at the smoker's
-    // own position; in 3D the same z became a column of hard little dots climbing two and a half cells into the sky.
-    // They are drawn here as soft smoke wisps instead: the game's own positions and timing, kept to a hand's height
-    // over the smoker and thinning out as they rise. The height each puff started from is remembered for its sprite
-    // (the game only ever adds to it), so the lift does not depend on which floor the smoker is standing on.
-    if (p->mSpriteTypeEnum == sprite_types_enum::code_obj2_8 && gObjectDefinitions)
+    // Cigarette smoke and the game's particle sprites (fire, explosions, the water cannon, the muzzle flash) are
+    // tiny placeholder frames: the port draws its own effect quads in their place, from the one description both
+    // views use (ParticleQuadForSprite / CigaretteQuadForSprite, PortParticles, turn 626).
     {
-        const s32 cigFrame = p->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx;
-        if (cigFrame == 3 || cigFrame == 17)
+        PortParticles::Quad q;
+        if (CigaretteQuadForSprite(p, &q))
         {
-            struct CigPuff
+            if (q.mColour[3] > 0.004f)
             {
-                const Sprite* mpSprite;
-                float mBaseZ;
-                Uint64 mSeenMs;
-            };
-            static CigPuff sPuffs[64];
-            const Uint64 nowMs = SDL_GetTicks();
-            const float z = SpriteZ(p);
-            int slot = -1;
-            int spare = -1;
-            for (int i = 0; i < 64; i++)
-            {
-                if (sPuffs[i].mpSprite == p)
-                {
-                    slot = i;
-                    break;
-                }
-                if (spare < 0 && (sPuffs[i].mpSprite == nullptr || nowMs - sPuffs[i].mSeenMs > 150))
-                {
-                    spare = i;
-                }
-            }
-            if (slot < 0)
-            {
-                slot = spare >= 0 ? spare : (static_cast<int>(nowMs) & 63);
-                sPuffs[slot].mpSprite = p;
-                sPuffs[slot].mBaseZ = z;
-            }
-            else if (nowMs - sPuffs[slot].mSeenMs > 150)
-            {
-                // The pool reused the sprite for a new puff: its own first height is the one to measure from.
-                sPuffs[slot].mBaseZ = z;
-            }
-            else if (z < sPuffs[slot].mBaseZ)
-            {
-                sPuffs[slot].mBaseZ = z;
-            }
-            sPuffs[slot].mSeenMs = nowMs;
-            const float baseZ = sPuffs[slot].mBaseZ;
-            // The puff climbs kFpPoint04 a tick for some sixty ticks (about two and a half cells): 0 that it has just
-            // left the cigarette, 1 the last of it.
-            const float rise = z - baseZ;
-            const float age = rise < 0.0f ? 0.0f : (rise > 2.4f ? 1.0f : rise / 2.4f);
-            float col[4] = {0.80f, 0.80f, 0.83f, 0.0f};
-            float size = 0.0f;
-            float lift = 0.0f;
-            if (cigFrame == 3)
-            {
-                // The smoker's own hand: a small steady wisp at mouth height.
-                size = 0.06f;
-                lift = 0.30f;
-                col[3] = 0.30f;
-            }
-            else
-            {
-                // The puff: starts at the hand, widens and thins out as it climbs a hand's height over his head.
-                size = 0.075f + 0.115f * age;
-                lift = 0.30f + 0.32f * age;
-                col[3] = 0.40f * (1.0f - 0.78f * age);
-            }
-            if (col[3] > 0.004f)
-            {
-                PortModels3DDraw::AddEffect(0, ToF(p->mXy.x), ToF(p->mXy.y), baseZ + lift, size, size, 0.0f, col,
-                                            false);
+                PortParticles::Emit(q);
                 sInstances++;
             }
             sSpritesHidden++;
             return true;
         }
-    }
-    // The game's particle sprites (fire, explosions, the water cannon) are tiny placeholder frames; in the 3D view
-    // the port's own soft effect quads stand in for them (models3d_draw.cpp: AddEffect).
-    {
-        int particleFrame = -1;
-        const int slot = EffectSlotForParticleSprite(p, &particleFrame);
-        if (slot >= 0 && p->mpVisualShape)
+        if (ParticleQuadForSprite(p, &q))
         {
-            const float sx = ToF(p->mXy.x), sy = ToF(p->mXy.y), sz = SpriteZ(p) + 0.22f;
-            const float w = ToF(p->mpVisualShape->mWidth), h = ToF(p->mpVisualShape->mHeight);
-            const float size = w > h ? w : h;
-            const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
-            float col[4] = {1.0f, 0.72f, 0.30f, 0.85f};
-            if (slot == 3)
-            {
-                const float t = (particleFrame >= 111 && particleFrame <= 123) ? (particleFrame - 111) / 12.0f : 0.7f;
-                const float s = particleFrame == 132 ? 0.42f : 0.13f + 0.30f * t;
-                col[0] = 0.70f;
-                col[1] = 0.87f;
-                col[2] = 1.0f;
-                col[3] = particleFrame == 132 ? 0.50f : 0.55f * (1.0f - 0.55f * t);
-                PortModels3DDraw::AddEffect(3, sx, sy, sz, s, s, angle, col, true);
-            }
-            else if (slot == 4)
-            {
-                col[0] = 1.0f;
-                col[1] = 0.92f;
-                col[2] = 0.70f;
-                col[3] = 0.85f;
-                if (particleFrame >= 197 && particleFrame <= 204)
-                {
-                    // The muzzle flash: a warm star at the end of the barrel, opening and fading over the four frames
-                    // the shot's particle walks through. It is drawn over the shooter (from behind him the gun and
-                    // the arms hide a depth-tested flash entirely), and it is placed at the gun's own muzzle: the
-                    // particle this sprite belongs to carries the shooter it came from (`mpSprite`), and the
-                    // renderer recorded where that body's weapon ends when it drew him. The old placement was a
-                    // guessed offset under the sprite (-7 cm to the side, 6 cm up), which put the flash at the
-                    // body's belly whatever the arm was doing.
-                    const int flashFrame = particleFrame >= 201 ? particleFrame - 201 : particleFrame - 197;
-                    const float t = static_cast<float>(flashFrame) * (1.0f / 3.0f);
-                    const float s = 0.18f + 0.16f * t;
-                    float fx = sx + -0.07f * cosf(angle) + 0.02f * sinf(angle);
-                    float fy = sy + 0.07f * sinf(angle) + 0.02f * cosf(angle);
-                    float fz = sz + 0.16f;
-                    bool atMuzzle = false;
-                    if (gParticle_4C_Pool)
-                    {
-                        for (Particle_4C* pPart = gParticle_4C_Pool->GetFirstUsed(); pPart; pPart = pPart->mpNext)
-                        {
-                            if (pPart->mpOwnSprite != p)
-                            {
-                                continue;
-                            }
-                            float muzzle[3];
-                            if (pPart->mpSprite && PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle))
-                            {
-                                fx = muzzle[0];
-                                fy = muzzle[1];
-                                fz = muzzle[2];
-                                atMuzzle = true;
-                            }
-                            break;
-                        }
-                    }
-                    col[1] = 0.94f;
-                    col[2] = 0.62f;
-                    col[3] = 1.0f - 0.55f * t;
-                    // At the muzzle the star reads bigger against the barrel than the guessed one did off the belly.
-                    const float flashSize = atMuzzle ? s * 1.15f : s;
-                    PortModels3DDraw::AddEffect(4, fx, fy, fz, flashSize, flashSize, 0.0f, col, true, false, true);
-                }
-                else
-                {
-                    // The explosion flash (frames 37..40, Particle_4C state 29): the star opens and thins over its
-                    // four frames instead of holding one size and one alpha (turn 574).
-                    const float t = (particleFrame >= 37 && particleFrame <= 40) ? (particleFrame - 37) / 3.0f : 0.0f;
-                    const float s = (size > 0.10f ? size : 0.25f) * (2.0f + 0.5f * t);
-                    col[3] = 0.95f - 0.45f * t;
-                    PortModels3DDraw::AddEffect(4, sx, sy, sz, s, s, t * 0.5f, col, true);
-                }
-            }
-            else
-            {
-                // The explosion fireball walks a 17-frame sequence (20..36, 56..72, 147..163): white-hot at the
-                // start, orange and boiling through the middle, deep red and thin as it dies, turning with time
-                // (turn 574). Frame 96 is the single-frame burst and keeps its own size and alpha.
-                float t = -1.0f;
-                if (particleFrame >= 20 && particleFrame <= 36)
-                {
-                    t = (particleFrame - 20) / 16.0f;
-                }
-                else if (particleFrame >= 56 && particleFrame <= 72)
-                {
-                    t = (particleFrame - 56) / 16.0f;
-                }
-                else if (particleFrame >= 147 && particleFrame <= 163)
-                {
-                    t = (particleFrame - 147) / 16.0f;
-                }
-                const float s = particleFrame == 96 ? 0.28f : (size > 0.08f ? size : 0.30f) * 1.9f;
-                float fireAngle = angle;
-                if (t >= 0.0f)
-                {
-                    const float heat = 1.0f - t;
-                    col[0] = 1.0f;
-                    col[1] = 0.35f + 0.58f * heat * heat;
-                    col[2] = 0.06f + 0.66f * heat * heat * heat;
-                    const float in = t < 0.12f ? 0.60f + 3.3f * t : 1.0f;
-                    col[3] = (0.95f * heat + 0.10f) * in;
-                    fireAngle = angle + t * 1.9f;
-                }
-                else
-                {
-                    col[3] = 0.60f;
-                }
-                PortModels3DDraw::AddEffect(1, sx, sy, sz, s, s, fireAngle, col, true);
-            }
+            PortParticles::Emit(q);
             sInstances++;
             sSpritesHidden++;
             return true;

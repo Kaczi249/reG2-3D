@@ -4342,7 +4342,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_LIGHTSHAFT=<f>` | turn 605: the night air's light — a soft additive quad per kept frame light: a halo at every lamp/neon (and a headlight's bulb) and a cone along a beam. 0 off, a number scales the strength (default 1); modern lighting, third-person view only; read every frame. `REG2_3D_LIGHTSHAFTDBG=1` logs the counts |
 | `REG2_3D_SUBMIT3D=<0\|1>` | turn 609: whether the 3D view submits the port's own lights itself (headlights, brake lights, fires, explosions, muzzle flashes) — they were submitted only from the skipped 2D draw. Default on; `0` = the level's grid lights and neon only (the old picture). Read every frame |
 | `REG2_3D_PARTICLES=<0\|1>` | turn 619: the shared effect particle layer's top-down picture (`PortParticles`, `port/src/particles.cpp`) — a particle emitted as one world-space quad is an effect quad in the 3D views and a screen quad of the same shared texture (`port_DrawParticles`, slots 6..17) in the classic top-down view. Default on; `0` = the classic view's own paths only (A/B). Read every frame |
-| `REG2_3D_TESTPART=1` | turn 619: a row of one quad of every shared effect texture in front of the camera, in whichever view is on — the view-pair check of `PortParticles`; `REG2_3D_PARTDBG=1` prints the classic 2D side's quad counts every 30 layer calls |
+| `REG2_3D_TESTPART=1` | turn 619: a row of one quad of every shared effect texture in front of the camera, in whichever view is on — the view-pair check of `PortParticles`; `REG2_3D_PARTDBG=1` prints the classic 2D side's quad counts every 30 layer calls and the 3D side's quads of the previous frame once a second |
 | `REG2_3D_VIEWBOX=<cells>` | turn 615: how many cells a side the game's own 2D view box (`Camera::mViewBounds`) is widened in the behind-the-back view, so traffic and pedestrians spawn and despawn at the edge of the 3D view instead of ~7 cells from the camera (each of those despawns left a fading 3D ghost copy — on a ramp a car doubling and rising). Default **12** (box 12 × 6.8 → ~36 × 20.8 cells), `0` = the game's own box (A/B); the 2D and top-down views are unchanged. Read every frame. `REG2_3D_VIEWDBG=1` prints the box and the model count every 240 frames |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
@@ -4854,6 +4854,13 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   So a particle looks the same in both views instead of each view having its own copy of the numbers. First effect
   moved: `PortShotFlash` (a shot's muzzle flash, the network game's); `REG2_3D_PARTICLES=0` turns the classic
   top-down picture off, `REG2_3D_TESTPART=1` draws a test row of every texture in the current view.
+- **The game's own particle sprites on the same layer (turn 626).** The game's placeholder particle sprites — the
+  explosion fireball (frames 20..36 / 56..72 / 147..163), the explosion flash (37..40), the single burst (96), the
+  water cannon's jet (111..123) and splash (132), the muzzle flash (197..204) and the two cigarette-smoke sprites
+  (3 and 17) — are described once in `frame3d.cpp` (`ParticleQuadForSprite`, `CigaretteQuadForSprite`) and go
+  through `PortParticles::Emit`: an effect quad in the 3D views (as before) and, in the **classic top-down**
+  frame, the same quad projected at the same cell with its sprite hidden (`REG2_3D_PARTICLES=0` keeps the game's
+  sprite art there). `REG2_3D_PARTDBG=1` now also prints `[partdbg] 3D quads emitted last frame: N`.
 - **The view box the 3D view hands the game (turn 615).** The game's own camera rect (`Camera::mViewBounds`,
   ~12 × 7 cells around the player, `Camera::UpdateBoundaries`) is what spawns and despawns traffic (five cells
   outside it, `TrafficSpawner`) and pedestrians, and what the sprite draw list walks
