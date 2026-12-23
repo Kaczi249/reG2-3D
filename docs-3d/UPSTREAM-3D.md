@@ -94,6 +94,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/packaging/windows_zip.sh` | 2 | copies `assets/` into the Windows zip next to `reg2.exe`. |
 | `port/resources/prompts_atlas.py` | 14 | arrow prompt cells for the pause legend (turn 312). |
 | `port/resources/prompts_colour.png` | binary | the prompt atlas image extended with the arrow cells (turn 312). |
+| `port/resources/translations/*_ui.txt` | 564 | the texts of our own options, `[r2_344]` and on, and `[r2_261]` (the files have no comments, so no marker). |
 | `port/src/city_map.cpp` | 69 | pause-menu map integration (focus/keys/legend bounds). |
 | `port/src/fire_smoke.cpp` | 28 | 3D/TPP hooks for the fire smoke layer. |
 | `port/src/frame_loop.cpp` | 114 | frame pacing / 3D frame hooks (`sSwapWaits` and the 3D provider path). |

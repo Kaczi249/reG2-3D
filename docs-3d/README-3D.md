@@ -5925,7 +5925,7 @@ tab's root):
 - **SOUND**, **CONTROLS** (its options; subpage **KEYBINDINGS** as in turn 456) unchanged.
 
 **Merged options.** `SHADERS` became **MODERN LIGHTING** and now also switches the per-pixel pass the old PIXEL
-LIGHTING option turned on (`port_SetRenderOptions` receives `PortOptions3D::ShaderEnabled()`); the PIXEL LIGHTING row
+LIGHTING option turned on (`ApplyRenderOptions` gives its value to `port_SetRenderOptions` too); the PIXEL LIGHTING row
 is gone and `gl_pixel_lighting` is left unused. CAR HEADLIGHTS and LIGHT EFFECTS are greyed unless MODERN LIGHTING is
 on. `BLOOD` (registry `blood`: 0 OFF, 1 ORIGINAL, 2 FULL) replaces BLOOD EFFECTS: `port_blood_effects` is still
 written (1 only in FULL) and a setup with `blood = 1` and `port_blood_effects = 1` reads FULL; BIGGER POOLS, LONGER

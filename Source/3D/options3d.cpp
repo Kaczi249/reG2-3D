@@ -19,8 +19,7 @@ namespace PortOptions3D
 {
 namespace
 {
-// The 3D menu rows (settings.cpp: kShaders3D, kView3D, kRenderer3D) store their values here.
-const char* const kShaderKey = "port_3d_shaders";
+// The 3D menu rows (settings.cpp: kView3D, kRenderer3D) store their values here.
 const char* const kViewKey = "port_view_3d";
 const char* const kRendererKey = "port_3d_renderer";
 
@@ -88,11 +87,6 @@ void EnsureState()
 }
 } // namespace
 
-bool ShaderEnabled()
-{
-    return gRegistry.Get_Screen_Setting(kShaderKey, 1) != 0;
-}
-
 bool View3DEnabled()
 {
     return gRegistry.Get_Screen_Setting(kViewKey, 1) != 0;
@@ -141,11 +135,11 @@ bool VulkanRetain()
     return sVulkanRetain;
 }
 
-void Apply()
+void Apply(bool modernLighting)
 {
     // The environment switches stay measurement overrides: REG2_3D_LIGHTING is read by PortLighting::Modern and
     // REG2_3D_TPP by PortFrame3D's toggle.
-    PortLighting::SetModern(ShaderEnabled());
+    PortLighting::SetModern(modernLighting);
     const char* pView = getenv("REG2_3D_TPP");
     if (!pView || !*pView)
     {
