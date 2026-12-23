@@ -1090,6 +1090,13 @@ bool Police::TryAssignCarCrewToCriminal(Car* pCar, Ped* pCriminal)
         return false;
     }
 
+#if defined(GTA2_PORT)
+    // Port: a policeman on patrol can have lost his car. The original then took the first crew without one, and crashed
+    if (!pCar)
+    {
+        return false;
+    }
+#endif
     PoliceCrew* pCrew = FindCrewInCar(this, pCar);
     if (pCrew == NULL)
     {
