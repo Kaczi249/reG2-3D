@@ -264,18 +264,7 @@ const wchar_t* StationName()
     // own name
     if (PortMixtape::On())
     {
-        // The pause screen's font has no lower case: the song's name in capitals
-        static wchar_t sSong[PortSettings::kValueLength];
-        wcsncpy(sSong, PortMixtape::Label(), PortSettings::kValueLength - 1);
-        sSong[PortSettings::kValueLength - 1] = 0;
-        for (wchar_t* p = sSong; *p; p++)
-        {
-            if (*p >= L'a' && *p <= L'z')
-            {
-                *p = static_cast<wchar_t>(*p - L'a' + L'A');
-            }
-        }
-        return sSong;
+        return PortMixtape::Label();
     }
     if (PortMixtape::Off())
     {

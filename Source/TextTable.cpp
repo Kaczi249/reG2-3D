@@ -217,8 +217,8 @@ MATCH_FUNC(0x5B5AD0)
 u16 TextTable::ToUpper(wchar_t ch) const
 {
 #if defined(GTA2_PORT)
-    // Port: the letters built at run time; in the port's languages accented capitals keep their accents, as in Spanish;
-    // Turkish i to İ.
+    // Port: the letters built at run time; in the port's languages, over the English text, and (reG2-3D) in names accented
+    // capitals keep their accents, as in Spanish; Turkish i to İ.
     if (ch == 'i' && PortLanguages::Turkish(this))
     {
         return PortGlyphs::FromUnicode(0x0130);
@@ -227,7 +227,8 @@ u16 TextTable::ToUpper(wchar_t ch) const
     {
         return PortGlyphs::ToUpper(ch);
     }
-    if (ch >= 0x80 && ch <= 0xFF && PortLanguages::Translated(this))
+    // reG2-3D: the MIXTAPE's song names have them over the English text too
+    if (ch >= 0x80 && ch <= 0xFF && mLangCode == 'e')
     {
         return kToUpperTable_626590[ch - 128];
     }

@@ -2961,18 +2961,7 @@ void Value(Id id, wchar_t* pOut)
             }
             else
             {
-                // The menus' fonts have no lower case: the album's name in capitals, as the stations' names are
-                wchar_t name[kValueLength];
-                wcsncpy(name, PortMixtape::AlbumName(source), kValueLength - 1);
-                name[kValueLength - 1] = 0;
-                for (wchar_t* p = name; *p; p++)
-                {
-                    if (*p >= L'a' && *p <= L'z')
-                    {
-                        *p = static_cast<wchar_t>(*p - L'a' + L'A');
-                    }
-                }
-                Format(pOut, kValueLength, L"%ls", name);
+                Format(pOut, kValueLength, L"%ls", PortMixtape::AlbumName(source));
             }
             break;
         }
