@@ -8,6 +8,7 @@
 #include "input_bits.hpp"
 #include "saves.hpp"
 #include "settings.hpp"
+#include "winmain.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -27,7 +28,7 @@ bool sWas;
 
 bool Enabled()
 {
-    return PortSettings::Punch();
+    return PortSettings::Punch() && !IsNetworkGame();
 }
 
 bool Held()
