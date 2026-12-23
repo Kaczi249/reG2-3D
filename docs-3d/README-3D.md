@@ -6761,7 +6761,7 @@ back to English), all stored in the screen section of the registry:
 |---|---|---|---|
 | MINIMAP SIZE | `port_minimap_scale` | 100 | 70–150 % in steps of 10: the minimap's own size, apart from HUD SCALE (`minimap.cpp` multiplies the HUD scale by it; the pause menu's map on a HUD screen keeps its place and size). Needs MINIMAP. |
 | MINIMAP ZOOM | `port_minimap_zoom` | 100 | 100–200 % in steps of 10: that much more of the map across (`BlocksAcross()` is multiplied by it, so the pixels per block drop and the same minimap shows further). Needs MINIMAP. |
-| SPEEDOMETER | `port_speedometer` | on | the speed of the player's vehicle in km/h, right-aligned above the bottom-right names, in both HUD styles (CLASSIC and NEW). The velocity is `Car::GetVelocity()` (cells per 30 Hz step) × 30 × 2.2 m per cell × 3.6 (`kSpeedCellMetres`), eased over 0,12 s. |
+| SPEEDOMETER | `port_speedometer` | on | the speed of the player's vehicle in km/h, right-aligned above the bottom-right names and above a mission text that reaches the corner, in both HUD styles (CLASSIC and NEW). The velocity is `Car::GetVelocity()`, for a train its lead car's `Car::GetCarLinearSpeed()` (cells per 30 Hz step) × 30 × 2.2 m per cell × 3.6 (`kSpeedCellMetres`), eased over 0,12 s. |
 | DAMAGE FLASH | `port_damage_flash` | on | when the player's health drops, a red gradient pulse along the four screen edges (16 % of the shorter screen side, alpha up to 0.55) fades out over ~0.6 s, in both HUD styles. |
 
 The speedometer and the flash are drawn by `PortHudSa::DrawOverlays` (`port/src/hud_sa.cpp`), called from

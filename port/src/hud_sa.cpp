@@ -1004,9 +1004,12 @@ const f32 kSpeedTick = 1.0f / 30.0f;
 void DrawSpeedometer(const Canvas& c, Player* pPlayer, s16 textFont, f32 dt)
 {
     static f32 sShown;
-    Ped* pPed = pPlayer->GetPlayerPed();
+    // A remote-controlled car has a driver of its own
+    Ped* pPed = pPlayer->IsRemoteControlActive() ? pPlayer->GetActivePed() : pPlayer->GetPlayerPed();
     Car* pCar = pPed ? pPed->mCar : NULL;
-    f32 kmh = pCar ? pCar->GetVelocity().ToFloat() / kSpeedTick * kSpeedCellMetres * 3.6f : 0.0f;
+    // GetVelocity stays 0 for a train's carriage, the lead car moves it
+    const Fix16 velocity = !pCar ? Fix16(0) : pCar->IsTrainModel() ? pCar->GetCarLinearSpeed() : pCar->GetVelocity();
+    f32 kmh = velocity.ToFloat() / kSpeedTick * kSpeedCellMetres * 3.6f;
     // REG2_3D_SPEEDTEST=<km/h>: the speedometer shows that value even on foot (a test switch, like the other ones).
     const char* pTest = getenv("REG2_3D_SPEEDTEST");
     if (!pCar && pTest && *pTest)
@@ -1026,13 +1029,26 @@ void DrawSpeedometer(const Canvas& c, Player* pPlayer, s16 textFont, f32 dt)
         if ((sN++ % 30) == 0)
         {
             fprintf(stderr, "[hud] inCar %d velocity %.4f -> %.1f km/h (shown %.1f)\n", pCar ? 1 : 0,
-                    pCar ? pCar->GetVelocity().ToFloat() : -1.0f, kmh, sShown);
+                    velocity.ToFloat(), kmh, sShown);
         }
     }
     wchar_t text[24];
     swprintf(text, L"%d KM/H", static_cast<s32>(sShown + 0.5f));
     const f32 ui = c.mUi * kNameScale;
-    const f32 top = c.mBottom - (kMarginBottom + 32.0f) * c.mUi;
+    // Above both names of DrawBottomNames and a mission text of two lines
+    f32 top = c.mBottom - (kMarginBottom + 58.0f) * c.mUi;
+    const Hud_Brief& brief = gHud_2B00->mBrief;
+    if (brief.mCurrBriefs)
+    {
+        // Above a longer one too, where its lines reach this corner (a narrow screen, a large HUD SCALE)
+        PortUiCentred centred;
+        const f32 left = c.X(kRight) - static_cast<f32>(Frontend::GetMaxTextWidth(text, static_cast<u16>(textFont))) * ui;
+        if (UI_X(Fix16(640)).ToFloat() > left)
+        {
+            const f32 line = static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(static_cast<u16>(textFont)));
+            top = fminf(top, c.mBottom - ((static_cast<f32>(brief.mNumLines) + kNameScale) * line + 2.0f) * c.mUi);
+        }
+    }
     DrawTextScreen(c.X(kRight), top, text, textFont, ui, palette_types_enum::sprites_2, 0);
 }
 
@@ -1162,7 +1178,7 @@ void Draw(s16 textFont, s16 zoneFont, s16 carFont)
 void DrawOverlays(s16 textFont)
 {
 #if defined(GTA2_PORT_SDL)
-    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer || bStartNetworkGame)
+    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer)
     {
         return;
     }
