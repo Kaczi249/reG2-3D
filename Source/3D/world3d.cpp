@@ -1607,6 +1607,10 @@ void Reset(bool sameLevel)
         return;
     }
     sTileNumber.clear();
+    // The next level's tiles come to lie at the same addresses: one that took a road tile's place lost its relief.
+    sRoadTextures.clear();
+    sRoadJunctionTextures.clear();
+    sGrassTextures.clear();
     // The GPU objects of the previous bake go with it: a level change bakes again, and without this each map change
     // left thousands of VBOs and textures behind until the driver gave up on the next bake.
     if (sGl)
