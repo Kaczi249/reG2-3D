@@ -2822,6 +2822,12 @@ well (`REG2_3D_DECOOBJECTS=0` turns that part off, `REG2_3D_DECOWALLS=0` the who
 `tileCutOut` so the renderer alpha-tests them; bil 4 465 walls + 18 717 objects, ste 1 441 + 11 977, and the audit
 after shows 0 faces expected in the mesh and not covered (bil 394 643 / ste 343 115 triangles captured).
 
+**Train tunnels get walls and a roof**: a track on level 0 (`mArrows != 0`, flat, not AIR) runs under the streets and
+houses, and in most places the map stores no face around it, because the top-down view never looks there. The bake
+gives such a cell a wall on every side where the tunnel does not go on (no track and no ramp on level 0) and the map
+has no wall of its own on level 1, and a roof just under the street (`z1 + 0.98`), but not under a grating (the first
+lid above is `flat` and its tile has holes). Both show `pFallbackWall`, the city's commonest wall tile.
+
 **A decoration block is not mass (turn 206)**: `solidAt` computes the same way — a neighbour whose own walls
 (`mLeft/mRight/mTop/mBottom`) are pictures of objects (awning, balustrade) is not a solid body, so its neighbour's wall
 (e.g. a building facade behind an awning) is built rather than skipped as "inside the level".

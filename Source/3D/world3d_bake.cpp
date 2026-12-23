@@ -2446,6 +2446,71 @@ bool Bake()
                         }
                     }
                 }
+                // A track on the lowest level runs in a tunnel under the streets and houses. The top-down view never
+                // looks there, so in most places the map has no walls and no roof for it, and the city showed through.
+                if (level == 0 && pBlock->mArrows != 0 && flatBlock && GET_BLOCK_TYPE(pBlock->mSlopeType) != AIR &&
+                    pFallbackWall)
+                {
+                    const float x1 = fx + 1.0f, y1 = fy + 1.0f, z2 = z1 + 1.0f;
+                    const float roof = z1 + 0.98f; // just under the street
+                    // The walls to the west, east, north and south, then the roof, each facing into the tunnel.
+                    const float lining[5][4][3] = {
+                        {{fx, fy, z1}, {fx, y1, z1}, {fx, y1, z2}, {fx, fy, z2}},
+                        {{x1, y1, z1}, {x1, fy, z1}, {x1, fy, z2}, {x1, y1, z2}},
+                        {{x1, fy, z1}, {fx, fy, z1}, {fx, fy, z2}, {x1, fy, z2}},
+                        {{fx, y1, z1}, {x1, y1, z1}, {x1, y1, z2}, {fx, y1, z2}},
+                        {{fx, fy, roof}, {fx, y1, roof}, {x1, y1, roof}, {x1, fy, roof}}};
+                    static const float kLiningUv[4][2] = {{63.5f, 63.5f}, {0.5f, 63.5f}, {0.5f, 0.5f}, {63.5f, 0.5f}};
+                    static const int kLiningTri[2][3] = {{0, 1, 2}, {0, 2, 3}};
+                    static const int kBeside[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                    static u16 gmp_block_info::*const kSide[4] = {&gmp_block_info::mLeft, &gmp_block_info::mRight,
+                                                                  &gmp_block_info::mTop, &gmp_block_info::mBottom};
+                    u16 lidAbove = 0; // the first lid over the tunnel
+                    for (u32 up = 1; up < 8 && (lidAbove & block_face::tile_idx_mask) == 0; up++)
+                    {
+                        const gmp_block_info* pUp =
+                            gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(up));
+                        lidAbove = pUp ? pUp->mLid : static_cast<u16>(0);
+                    }
+                    // No roof under a grating: the daylight falls in through it.
+                    const bool grating = (lidAbove & block_face::flat) != 0 && tileCutOut(faceTexture(lidAbove));
+                    for (int f = 0; f < (grating ? 4 : 5); f++)
+                    {
+                        // No wall where the tunnel goes on (more track, or the ramp out of it) and where the map has
+                        // one itself (the word of this cell or of the next, one level above the track).
+                        if (f < 4)
+                        {
+                            const int nx = x + kBeside[f][0], ny = y + kBeside[f][1];
+                            const gmp_block_info* pBeside[2] = {NULL, NULL}; // on the track's level and one above
+                            for (int up = 0; up < 2 && nx >= 0 && ny >= 0 && nx < 256 && ny < 256; up++)
+                            {
+                                pBeside[up] = gMap_0x370->GetBlockOrNull(static_cast<u8>(nx), static_cast<u8>(ny),
+                                                                         static_cast<u8>(up));
+                            }
+                            const bool goesOn = pBeside[0] && (pBeside[0]->mArrows != 0 ||
+                                                               GET_BLOCK_TYPE(pBeside[0]->mSlopeType) == AIR);
+                            const int words = (pAbove ? pAbove->*kSide[f] : 0) |
+                                              (pBeside[1] ? pBeside[1]->*kSide[f ^ 1] : 0);
+                            if (goesOn || (words & block_face::tile_idx_mask) != 0)
+                            {
+                                continue;
+                            }
+                        }
+                        PortWorld3D::SetCaptureFromBake(true);
+                        for (int t = 0; t < 2; t++)
+                        {
+                            float world[3][3], uv[3][2];
+                            for (int c = 0; c < 3; c++)
+                            {
+                                memcpy(world[c], lining[f][kLiningTri[t][c]], sizeof(world[c]));
+                                memcpy(uv[c], kLiningUv[kLiningTri[t][c]], sizeof(uv[c]));
+                            }
+                            PortWorld3D::CaptureTriangle(pFallbackWall, world, uv, false);
+                            repairedFaces++;
+                        }
+                        PortWorld3D::SetCaptureFromBake(false);
+                    }
+                }
                 // Every lid is a floor the top-down view paints from above; the map stores no bottom face for it,
                 // so seen from below the block shows its back or nothing at all. The bake gives each lid an inverted
                 // copy of itself at the block's own bottom (z0), drawn with the lid's own tile — the ceiling over
