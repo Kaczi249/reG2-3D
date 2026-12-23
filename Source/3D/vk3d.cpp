@@ -2361,8 +2361,6 @@ struct WorldObjects
     int mShotPoolSets = 0;
     std::vector<VkDescriptorSet> mWorldSets;
     std::vector<VkDescriptorSet> mShadowSets;
-    // The shadow frame buffer handle the tile sets were written with; a grow makes the sets stale.
-    VkBuffer mTileShadowFrame = VK_NULL_HANDLE;
 
     ~WorldObjects()
     {
@@ -3668,6 +3666,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         fprintf(stderr, "[vk3d] world shadows: far %d, near %d, lamp %d (%d active slots), %d passes\n", farSize,
                 nearSize, lampSize, activeLampSlots, shadowPassCount);
     }
+    // Room for every pass at once: the tile sets, written with the cached shot, keep naming this buffer.
+    if (!EnsureBuffer(18u * kShadowSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mShadowFrameBuffer,
+                      &o.mShadowFrameMemory, &o.mShadowFrameCapacity))
+    {
+        Log("shadow frame buffer failed");
+        return false;
+    }
     if (shadowPassCount > 0)
     {
         const size_t sliceBytes = sizeof(params.mFrame);
@@ -3725,9 +3730,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         stamp("slicefill");
         const unsigned int shadowFrameBytes = static_cast<unsigned int>(shadowSlices.size());
-        if (!EnsureBuffer(shadowFrameBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mShadowFrameBuffer,
-                          &o.mShadowFrameMemory, &o.mShadowFrameCapacity) ||
-            !UploadBuffer(o.mShadowFrameBuffer, o.mShadowFrameMemory, &shadowSlices[0], shadowFrameBytes))
+        if (!UploadBuffer(o.mShadowFrameBuffer, o.mShadowFrameMemory, &shadowSlices[0], shadowFrameBytes))
         {
             Log("shadow frame buffer failed");
             return false;
@@ -4986,7 +4989,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     stamp("model textures");
     // One descriptor set per tile plus one that samples the dummy; the other descriptors are the same in all of them.
     // The shadow pass has the same number of sets under its own layout (dynamic frame buffer). Both families belong to
-    // the cached shot: the pool and the sets are created with it and only rewritten when the shadow frame buffer grows.
+    // the cached shot: the pool and the sets are created with it.
     const int setCount = tileCount + 1;
     if (!reuse)
     {
@@ -5136,9 +5139,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     VkDescriptorBufferInfo lampInfo = {o.mLampBuffer, 0, lampBytes};
     VkDescriptorBufferInfo shadowFrameInfo = {o.mShadowFrameBuffer, 0, static_cast<unsigned int>(sizeof(params.mFrame))};
     VkDescriptorBufferInfo modelFrameInfo = {o.mModelBuffer, 0, static_cast<unsigned int>(sizeof(PortVkModels::Block))};
-    // The tile sets name the frame, light and shadow-slice buffers; they are written once and again only if
-    // the shadow frame buffer was reallocated (more lamp passes than before).
-    if (!reuse || o.mTileShadowFrame != o.mShadowFrameBuffer)
+    // The tile sets name the frame, light and shadow-slice buffers, which keep their size: written once.
+    if (!reuse)
     {
         for (int s = 0; s < setCount; s++)
         {
@@ -5286,7 +5288,6 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             sVk.vkUpdateDescriptorSets(sDevice, 12, shadowWrites, 0, nullptr);
         }
-        o.mTileShadowFrame = o.mShadowFrameBuffer;
     }
     for (int s = 0; s < modelSetCount; s++)
     {
