@@ -23779,3 +23779,20 @@ cell ends (no lamp/bumper proudness) left the mean unchanged (0.9657 -> 0.9657).
 outside the art's own outer span against 6 221 px inside its gaps, so an "art-run end prong" treatment (like the
 flat wagon's join rows) is the next big lever: it would need the three-box builder's end fittings moved to the cut
 plane, and the estimate for the whole fleet is mean +0.015.
+
+## Turn 678 — check: the game does load the fill files; the screenshot came from a game process running the old binary
+
+`REG2_3D_TRIDUMP=/tmp/tri_bil.csv` run of the built binary on bil with the 31 801-row fill file: 412 851 triangles,
+and in the turn-676 area (x 42.5..46.5, y 110.5..116.5, z 4..6.5) 14 downward-facing bake triangles — tile 292 x4 at
+z 4.98 (the four diagonal beams at lvl 5), tile 306 x6 (lvl 5 lids), tile 886/893 x4 at z 5.98 (the lvl 6 roof).
+Bake log: `map edits: 31801 of 31801 faces painted from data/facefills_bil.csv (0 skipped)`. So the game's own
+mesh carries the fills; the editor is not the only reader.
+
+The screenshots came from the game started at 11:18:26 (PID 366789, cwd `~/.local/share/reG2/test`, `data` ->
+`~/.local/share/reG2/data`, mapname `bil`): `/proc/366789/exe` points at the since-replaced binary `(deleted)`, so
+that process still runs the image from before t673 and none of the fill work is in it. A restart picks up the new
+build (`data/facefills_bil.csv` has 31 801 rows, `assets/facefills/bil.csv` the same).
+
+The turn-676 alley screenshot (player 44.50 102.00 2.00 inside the alley between the x=43 and x=45 blocks, under the
+partial slab at 44,104 lvl 3) is covered by the new data: `44,104,3,underside,465,0,0,flat,gap:lid,rule` is in
+`facefills_bil.csv`, and its walls (43,104)/(45,104)/(43,105)/(45,105) carry painted tiles (160/165/162/179).
