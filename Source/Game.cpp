@@ -1,6 +1,8 @@
 #include "Game.hpp"
 #include "ped_group_type.hpp"
 #if defined(GTA2_PORT)
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D frame is drawn from Game::Draw
+#include "3D/frame3d.hpp"
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
 #include "../port/src/rand/owner.hpp" // PortRand::Scope
 #endif
@@ -451,11 +453,14 @@ void Game::Draw()
     gpMapRenderer->Draw(); // Note: Also seems to draw sprites
 
 #if defined(GTA2_PORT)
+    // reG2-3D: the 3D picture replaces the world drawn so far, so everything that lies on the world comes after it.
+    PortFrame3D::PresentTpp();
     // Port: HEAT HAZE over fires and blasts, on the world but not on the HUD.
     PortHeatHaze::Draw();
-#endif
-
+    if (!bExplodingScoresOff && !PortFrame3D::TppActive()) // reG2-3D: they are placed with the top-down camera
+#else
     if (!bExplodingScoresOff)
+#endif
     {
         gExplodingScorePool->DrawExplodingScores();
     }

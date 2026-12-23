@@ -70,8 +70,8 @@ bool Focus(float* pX, float* pY, float* pZ);
 // The sprite-hiding hook from Sprite::Draw: true when this sprite is drawn by the model pass instead.
 bool HideSprite(void* pSprite);
 
-// The frame hook from Hud::DrawGui, which runs after the world and before the HUD: the 3D view is drawn and
-// composited here so the HUD lands on top of it.
+// The frame hook from Game::Draw, after the world and before what lies on it (the heat haze, the scores, the HUD): the
+// 3D view is drawn and composited here so they land on top of it.
 void PresentTpp();
 
 // A level is starting (a new game, RETRY or a loaded save): the previous map's baked world, its tile textures and

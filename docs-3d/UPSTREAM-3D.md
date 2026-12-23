@@ -47,7 +47,8 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 
 | file | lines | what our change does |
 | --- | ---: | --- |
-| `Source/Hud.cpp` | 51 | `PortFrame3D::PresentTpp()` at the entry of `Hud::DrawGui` (the TPP view draws the whole frame under the HUD) and `PortDebug3D::DrawOverlay()` at the end (agent panel). |
+| `Source/Game.cpp` | 8 | `PortFrame3D::PresentTpp()` in `Game::Draw` after the world (the 3D pipeline draws the whole frame under the haze, the scores and the HUD). |
+| `Source/Hud.cpp` | 46 | `PortDebug3D::DrawOverlay()` at the end of `Hud::DrawGui` (agent panel). |
 | `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `Source/3D/lights3d.cpp`). |
 | `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `Source/3D/maprenderer3d.cpp`). |
 | `Source/sound_obj.cpp` | 3 | synchronisation of `mnEmittingVolume` with `mnVolume` — 2D sound does not go silent in the 3D provider (turn 175). |

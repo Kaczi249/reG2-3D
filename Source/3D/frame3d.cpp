@@ -10282,7 +10282,7 @@ static unsigned int sTopDownShadowPeds;
 
 void TopDownLighting()
 {
-    // The tiles are drawn before the HUD hook PresentTpp runs in, so the sun and its shadow map have to be ready
+    // The tiles are drawn before PresentTpp runs, so the sun and its shadow map have to be ready
     // by then: this is called from the game's own renderer at the start of its scene (gbh_BeginScene). Nothing of
     // the game's own projection changes — only the numbers the tile shader lights with.
     sTopDownLit = false;

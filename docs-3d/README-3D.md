@@ -32,7 +32,7 @@ Summary by area:
 
 | area | upstream files | what was added |
 | --- | --- | --- |
-| game code (`Source/`) | `Hud.cpp`, `sprite.cpp`, `Light.hpp`, `MapRenderer.hpp`, `MapRenderer.cpp`, `Ped.cpp`, `TileAnimManager.hpp`, `Weapon.cpp`, `sound_obj.cpp` | 2 calls in `Hud::DrawGui` (TPP frame, agent panel), `HideSprite` in `Sprite::Draw`, **declarations only** of `CollectLightsInArea` and `PortBeginLayer` (implementations in `Source/3D/lights3d.cpp`, `maprenderer3d.cpp`), water flag in `DrawLeftSide`, `PortFrame3D::SkipsWorld2D`, aim angle from `PortTwinStick` (guarded by `GTA2_PORT`, so the upstream decompilation build still compiles), `gTileAnimPool` declaration and 2D/3D sound volume sync |
+| game code (`Source/`) | `Game.cpp`, `Hud.cpp`, `sprite.cpp`, `Light.hpp`, `MapRenderer.hpp`, `MapRenderer.cpp`, `Ped.cpp`, `TileAnimManager.hpp`, `Weapon.cpp`, `sound_obj.cpp` | a call in `Game::Draw` (the 3D frame) and one in `Hud::DrawGui` (agent panel), `HideSprite` in `Sprite::Draw`, **declarations only** of `CollectLightsInArea` and `PortBeginLayer` (implementations in `Source/3D/lights3d.cpp`, `maprenderer3d.cpp`), water flag in `DrawLeftSide`, `PortFrame3D::SkipsWorld2D`, aim angle from `PortTwinStick` (guarded by `GTA2_PORT`, so the upstream decompilation build still compiles), `gTileAnimPool` declaration and 2D/3D sound volume sync |
 | build + packaging | `port/CMakeLists.txt`, `port/packaging/{linux_packages,windows_zip,appimage,macos_app}.sh`, `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | `include(port/cmake3d.cmake)` for the 3D build, both platform source lists for `pause_menu_gta2.cpp`, and every package copies the `assets/` tree (models + runtime sheets) beside the binary |
 | renderer | `gbh_api.cpp`, `gl_renderer.hpp/.cpp`, `gl_funcs.hpp` | capture of bake triangles and the frame light list, 4 accessors + 2 `PortPass3D` calls, 10 GL entry points at the end of the list |
 | port | `day_night.cpp/.hpp`, `lights.cpp/.hpp`, `settings.cpp/.hpp`, `menu.cpp`, `twin_stick.cpp` | source of time-of-day numbers for 3D (`Hour`, `AmbientLevel`, `DaylightAt`, `Lighting*` in `day_night3d.cpp`), `LampPixel`, CHASE CAMERA option, crosshair/movement in 3D |
@@ -583,7 +583,7 @@ its position, angle and identifier from the same call that would have drawn the 
 - a vehicle or character **without** a model also gets a billboard instead of a hole.
 
 Instances accumulate while the game draws a frame, and `PortModels3DDraw::Clear()` is called **after** drawing
-the models in `Hud::DrawGui` — the next frame starts with an empty list.
+the models in `PresentTpp` — the next frame starts with an empty list.
 
 ### Peds: size and colours from the sprite
 
@@ -4442,7 +4442,7 @@ TPP diagnostics also go to the `reG2-3d.log` file in the data directory (next to
 the view got enabled and whether the world/composition/model are ready (`models N, world 0/1, pass 0/1`).
 
 Known gaps in TPP: no water, no shadows under models and no object/pickup models. The HUD (bars, minimap, clock, cash,
-text, pause) is drawn **over** the 3D layer — the 3D pass is composed into the game frame in `Hud::DrawGui`, before the HUD.
+text, pause) is drawn **over** the 3D layer — the 3D pass is composed into the game frame in `Game::Draw`, before the HUD.
 
 ## Mouse and TPP camera
 
