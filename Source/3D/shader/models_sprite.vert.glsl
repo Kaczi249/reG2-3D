@@ -66,6 +66,7 @@ void main()
   // card's centre is half its height over the bottom edge): a card left hovering over the road was drawn larger and
   // shifted out from the screen centre than the ground under it, and its shadow landed away from the car it
   // belonged to. A tiny lift keeps the flat card off the road's own depth.
+  // An effect quad's place is its centre: brought down the same way, a blast lay under the road.
   vec2 spun = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
   float down = clamp(-uFwd.z, 0.0, 1.0);
   float lying = smoothstep(0.80, 0.95, down);
@@ -75,8 +76,11 @@ void main()
   // beam drawn from behind a car lay along the screen's own x axis instead of along the road. The game's sprite cards
   // keep the old rule: their uAngle is the object's ground yaw and must not roll the card from the side.
   float effect = step(0.5, uSpriteSoft);
-  vec2 turn = mix(corner, spun, max(lying, effect));
-  vec3 centre = uCentre - vec3(0.0, 0.0, lying * (uSize.y * 0.5 - 0.02));
+  // Lying down, a card follows the map: in the camera's plane its near half sank into the road, and it turned with the
+  // camera, as soon as the view change tilted the view.
+  vec3 card = mix(uRight * corner.x + uUp * corner.y, vec3(onGround, 0.0), lying);
+  vec3 turn = mix(card, uRight * spun.x + uUp * spun.y, effect);
+  vec3 centre = uCentre - vec3(0.0, 0.0, (1.0 - effect) * lying * (uSize.y * 0.5 - 0.02));
   if (uShadowPass > 0.5)
   {
     // A depth pass draws the card the colour pass shows: the camera-facing billboard, stood up in the camera's
@@ -86,12 +90,12 @@ void main()
     // (the crane's art, a decal) still lies on the ground and throws its silhouette straight down; looking straight
     // down, the standing card is the same flat, sprite-angled picture the colour pass shows.
     w = uFlat > 0.5 ? uCentre + vec3(onGround.x, onGround.y, 0.0)
-                    : centre + uRight * turn.x + uUp * turn.y;
+                    : centre + turn;
   }
   else
   {
     w = uFlat > 0.5 ? uCentre + vec3(onGround.x, onGround.y, 0.0)
-                    : centre + uRight * turn.x + uUp * turn.y;
+                    : centre + turn;
   }
   vUv = aUv;
   vWorld = w;
