@@ -270,3 +270,13 @@ Konflikty: #42 (`CaptureSpriteDraw` — pełna lista argumentów, poprawia przes
 main + zmienny zakres wierzchołków), t657 × #5 (scheme main), t664 × PR-y kamery (`OffTheWalls` zostaje, `BoomGroundRise`
 usunięte). Otwarta zostaje jedynie lista requestów z upstreamu (Faza B: #200, #178, #171, #140, #168, #228 — do
 roboty w naszym kodzie, nie na reG2).
+
+**Turn 671 — co z otwartych uwag upstreamu faktycznie wchodzi u nas.**
+- Już naprawione scalonymi PR-ami: #162, #226, #221, #231, #219, #170, dryf HUD (#134 część).
+- Już w forku: #214, #172, #227, #160 (SAVE ANYWHERE), #175 (pogoda + ekrany PS1).
+- Poza zakresem: #85, #222, #223, #230, #171 (multiplayer — usunięty z menu w t656), #198 (POC użytkownika),
+  #166 (aarch64 zmergowany).
+- **Zrobione w t671:** #134 MINIMAP SIZE + MINIMAP ZOOM (`port_minimap_scale`, `port_minimap_zoom`), #218
+  SPEEDOMETER (`port_speedometer`), #161 DAMAGE FLASH (`port_damage_flash`) — opcje HUD i nakładki w obu stylach.
+- **Zostaje na później:** #204 (więcej znaczników na radarze, remap klawisza mapy), #114 (cheaty w pauzie),
+  #212 (analogowy chód), #140 (pełnoekranowe opcje w grze — nasza pauza i tak jest pełnoekranowa).

@@ -1769,3 +1769,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      (`most:droga`, `most:sciana`, `braki:*`); bake maluje 29 612 z 29 612, 408 473 trójkąty.
 656. Pod przęsłami dopisane 53 ukośnych ścian (`most:ukos`) → 29 665 edycji; 12 skosów pod przęsłem z wiekiem
      bez kafla zostaje (bake nie przyjmuje edycji wieka na nie-płaskim bloku — trzeba by dodać pochyły quad w loaderze).
+
+671. GitHub (upstream) requesty zrobione u nas: #134 MINIMAP SIZE (70–150 %) i MINIMAP ZOOM (100–200 %, więcej
+     bloków) jako opcje HUD (`port_minimap_scale`, `port_minimap_zoom`, `minimap.cpp`); #218 SPEEDOMETER
+     (`port_speedometer`, km/h nad nazwami w prawym dolnym rogu, oba style HUD) i #161 DAMAGE FLASH
+     (`port_damage_flash`, czerwony puls brzegów przy utracie zdrowia) — nakładki w `hud_sa.cpp` wołane z
+     `Hud::DrawGui`. Testy: `REG2_3D_SPEEDTEST`, `REG2_3D_FLASHTEST`, `REG2_HUDDBG`. Build 0 błędów, ctest 8/8.

@@ -6733,3 +6733,19 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   mean 0.9654, audits 83/83 clean.
 - Parked: an edge-preserving despike of the measured stations (mean 0.9678) — the lamps scale on the end half width
   and shrank threefold on the trains; see `STATUS-3D.md` turn 670.
+
+### HUD: MINIMAP SIZE and MINIMAP ZOOM, SPEEDOMETER, DAMAGE FLASH (GitHub #134, #218, #161, turn 671)
+
+Four options in the HUD group of the options page (DISPLAY page; all English-only texts, the other languages fall
+back to English), all stored in the screen section of the registry:
+
+| option | key | default | what it does |
+|---|---|---|---|
+| MINIMAP SIZE | `port_minimap_scale` | 100 | 70–150 % in steps of 10: the minimap's own size, apart from HUD SCALE (`minimap.cpp` multiplies the HUD scale by it; the pause menu's map on a HUD screen keeps its place and size). Needs MINIMAP. |
+| MINIMAP ZOOM | `port_minimap_zoom` | 100 | 100–200 % in steps of 10: that much more of the map across (`BlocksAcross()` is multiplied by it, so the pixels per block drop and the same minimap shows further). Needs MINIMAP. |
+| SPEEDOMETER | `port_speedometer` | on | the speed of the player's vehicle in km/h, right-aligned above the bottom-right names, in both HUD styles (CLASSIC and NEW). The velocity is `Car::GetVelocity()` (cells per 30 Hz step) × 30 × 2.2 m per cell × 3.6 (`kSpeedCellMetres`), eased over 0,12 s. |
+| DAMAGE FLASH | `port_damage_flash` | on | when the player's health drops, a red gradient pulse along the four screen edges (16 % of the shorter screen side, alpha up to 0.55) fades out over ~0.6 s, in both HUD styles. |
+
+The speedometer and the flash are drawn by `PortHudSa::DrawOverlays` (`port/src/hud_sa.cpp`), called from
+`Hud::DrawGui` after `PortHudSa::Draw` in both HUD styles. Test switches: `REG2_3D_SPEEDTEST=<km/h>` shows that
+value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2_HUDDBG=1` logs the raw velocity.

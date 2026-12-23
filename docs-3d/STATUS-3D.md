@@ -23524,3 +23524,38 @@ case too.
   rejects a lid edit on a non-flat shape (the face is not a cell square), so they stay as they are; a ramp face would
   need its own sloped quad in the bake's edit loader.
 - Everything on open sky (walls/lids not under a deck) is still untouched by design.
+
+## Turn 671 — GitHub's open requests that fit our fork: MINIMAP SIZE/ZOOM (#134), SPEEDOMETER (#218), DAMAGE FLASH (#161)
+
+The user: "dobra co z tych uwag jest faktycznie do wprowadzenia u nas? zacznij implementację" — the open issues of
+`reG2-project/reG2` were triaged against what our fork already has (our repo has no issues, all 43 fork PRs were
+merged in turns 656/661/666): fixed by merged PRs — #162, #226, #221, #231, #219, #170, #134's HUD drift;
+already in the fork — #214 (zoom keys, t655), #172 (default IP, t655), #227 (car/zone names, F9, t656), #160
+(SAVE ANYWHERE), #175 (weather, PS1 loading); out of scope — #85, #222, #223, #230, #171 (multiplayer is not
+developed here, the entry left the menu in t656), #198 (user's Switch POC), #166 (aarch64 package merged). The ones
+worth building in our own code were implemented here; #204 (radar extras / rebindable map key) and #114 (cheats)
+stay on the list.
+
+**#134 — MINIMAP SIZE and MINIMAP ZOOM** (`port/src/settings.cpp/.hpp`, `port/src/minimap.cpp`): two HUD-page options
+in the HUD group. MINIMAP SIZE 70–150 % step 10 (default 100) scales the minimap alone, apart from HUD SCALE
+(`ui = hud * MinimapScalePercent() / 100` in the minimap's draw; the pause map on a HUD screen stays as it was).
+MINIMAP ZOOM 100–200 % step 10 (default 100) multiplies `BlocksAcross()` — it shows that much more of the map
+(lower pixels per block). Both require MINIMAP (greyed without it). Keys: `port_minimap_scale`, `port_minimap_zoom`.
+**#218 — SPEEDOMETER** (`port/src/hud_sa.cpp`, option `port_speedometer`, default on): the player's vehicle speed in
+km/h above the bottom-right names, drawn by a port overlay in both HUD styles (HUD STYLE NEW and CLASSIC — called
+from `Hud::DrawGui` after `PortHudSa::Draw`); the velocity is `Car::GetVelocity()` in cells per logic step (30 a
+second), calibrated at 2.2 m per cell (`kSpeedCellMetres`; gci `max_speed` 0.245–0.415 → ~58–99 km/h), smoothed
+over 0,12 s. **#161 — DAMAGE FLASH** (`port/src/hud_sa.cpp`, option `port_damage_flash`, default on): when the
+player's health drops since the last frame a red gradient pulse (four edge strips, 16 % of the shorter screen side,
+alpha up to 0.55) fades out over ~0.6 s, in both HUD styles.
+**Test switches** (like the repo's other `REG2_3D_TEST*` ones, README-3D): `REG2_3D_SPEEDTEST=<km/h>` makes the
+speedometer show that value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the damage pulse to that strength,
+`REG2_HUDDBG=1` logs the raw velocity.
+
+**Measured** (hidden `bil` runs, 2560×1440, `/tmp/rel-t670/reG23D` built from a worktree with only these files):
+NEW HUD (`port_hud_style=1`) with `SPEEDTEST=123 FLASHTEST=0.8` — "123 KM/H" drawn bottom-right and the red edge
+pulse in the screenshot; HUD STYLE CLASSIC (`port_hud_style=0`) with `SPEEDTEST=88 FLASHTEST=0.5` and
+`port_minimap_scale=140`, `port_minimap_zoom=150` — the same overlays, the minimap 40 % larger and showing 1.5×
+the blocks; the four keys written to the registry at exit. Build `tools/build3d.sh` 0 errors; `ctest` 8/8;
+`ui_translations.py check` 0 problems; `upstream_report.py --check` green (our hunks marked `reG2-3D`). Other
+sessions' files in the worktree were not touched.
