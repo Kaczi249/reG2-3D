@@ -5060,8 +5060,14 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   camera raised and tilted (`sInTank`, `kTankFocusLift`, `kTankPitch`); turret rotation negated in the shader
   (model and projectiles in the same direction).
 - **Android**: reading models/atlases via `SDL_IOFromFile`, `models/index.txt` (generated in `cmake3d.cmake` and in
-  gradle `copy3dAssets`/`writeModelIndex`), `LoadAtStartup("assets")` on `__ANDROID__` (APK `assets/assets/...`);
-  desktop: `REG2_3D_MODELINDEX=1` tests the index path.
+  gradle `copy3dAssets`/`writeModelIndex`), `LoadAtStartup(".")` on `__ANDROID__`: SDL hands a relative path to
+  `AAssetManager_open`, which takes it relative to the APK's `assets/` folder, so the package's `assets/assets/models`
+  is the asset path `assets/models` (built as `./assets/models`, SDL drops the `./`); turn 693 fixed the old `assets`
+  root that asked for the non-existent `assets/assets/models`. Desktop: `REG2_3D_MODELINDEX=1` tests the index path.
+- **Android touch controls** (`port/src/touch_controls.cpp`): the **CAMERA** button in the top row beside the pause
+  button (in game, all three game layouts) toggles the top-down 2D view and the behind-the-back 3D view with the same
+  dive and veil as `V`: it calls `PortFrame3D::RequestViewToggle()` (`Source/3D/frame3d.cpp`), which `PollToggle()`
+  reads as a V press.
 - **References** (`/mnt/Storage/Downloads/models/*.blend`): the Mustang (flat hard-surface + separate parts/materials) and
   the character (smooth, separate eyes) confirm the current split in `build_car.py`/`build_ped.py`.
 

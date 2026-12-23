@@ -837,6 +837,9 @@ void ProfReport()
     fprintf(stderr, "%s\n", line);
 }
 
+// Set by the touch controls' CAMERA button (RequestViewToggle): a press of V without a keyboard.
+bool sViewToggleRequested;
+
 // V switches the view. Read here rather than through the game's controls: it belongs to the port, and the game's key
 // state is the frontend's only.
 bool PollToggle()
@@ -883,7 +886,9 @@ bool PollToggle()
     {
         scripted = scripted || sPressFrames[i] == sFrameCounter;
     }
-    const bool down = scripted || (!getenv("REG2_3D_NOKEY") && pKeys && pKeys[SDL_SCANCODE_V]);
+    const bool requested = sViewToggleRequested;
+    sViewToggleRequested = false;
+    const bool down = scripted || requested || (!getenv("REG2_3D_NOKEY") && pKeys && pKeys[SDL_SCANCODE_V]);
     // Not behind the pause menu, nor for a "v" typed in a network game's chat.
     if (down && !sWasDown && sSwoopDir == 0 && !PortPauseMenu::IsOpen() && !port_ChatTyping())
     {
@@ -7662,6 +7667,12 @@ void DriveTopDownAudit()
 }
 
 } // namespace
+
+// The touch controls' CAMERA button (touch_controls.cpp): the same toggle as a press of V.
+void RequestViewToggle()
+{
+    sViewToggleRequested = true;
+}
 
 // The frame's light: the time of day, the sun (or the moon) with its eased direction and tint, the sky and the
 // weather — the same numbers both views draw with. Called once per frame, by the 3D view's own pass or by the

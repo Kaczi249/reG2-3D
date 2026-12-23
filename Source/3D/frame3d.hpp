@@ -40,6 +40,9 @@ float ViewBoundsReach();
 // The 3D VIEW menu option: turn the behind-the-back view on or off at the next frame (V also toggles it).
 void SetView3D(bool on);
 
+// The same toggle as a press of V (with the dive/swoop): the touch controls' CAMERA button asks for it.
+void RequestViewToggle();
+
 // The screen veil of the 2D <-> 3D view change, 0 off .. 1 peak: the renderer's final present pass
 // (gl_renderer.cpp) blends a radial zoom blur and a warm light burst over the whole frame with it, so the cut
 // between the 2D picture and the 3D models lands behind the effect instead of in plain sight.

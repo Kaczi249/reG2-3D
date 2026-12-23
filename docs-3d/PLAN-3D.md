@@ -1839,3 +1839,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      kable nad jezdnią, latarnie, kolizje) — bil 41 842 → 26 876 (gap:top 985), mapy 176 794.
 691. Android APKs przebudowane (`tools/build-release.sh android`): debug + release-unsigned, arm64-v8a i armeabi-v7a;
      `release/release-android/reG2-android-debug.apk` 44.6 MB, `reG2-android-release-unsigned.apk` 34.4 MB.
+693. Android: modele ładowane z APK (`LoadAtStartup(".")` — AAssetManager liczy ścieżki od `assets/`, więc
+     `assets/models/...`, a nie `assets/assets/models/...`); przycisk dotykowy CAMERA obok pauzy przełącza kamerę
+     2D <-> 3D jak `V` (`PortFrame3D::RequestViewToggle`).

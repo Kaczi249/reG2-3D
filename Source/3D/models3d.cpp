@@ -1130,8 +1130,12 @@ int SearchAndLoad(const char* root, int maxDepth)
     }
 #if defined(__ANDROID__)
     // The package's assets are not a folder on disk: SDL's IO reads them straight from the APK, so the place the
-    // APK keeps them (assets/assets/models) is probed directly and the walk below stays as it is.
-    LoadAtStartup("assets");
+    // APK keeps them is probed directly and the walk below stays as it is. SDL_IOFromFile hands a relative path to
+    // AAssetManager_open, which takes it relative to the APK's assets/ folder — the package keeps ours one level
+    // deeper (APK: assets/assets/models), so the asset path is "assets/models". LoadAtStartup(".") builds
+    // "./assets/models" and SDL drops the leading "./"; the old "assets" root asked the manager for
+    // "assets/assets/models", which does not exist in the package.
+    LoadAtStartup(".");
     if (Count() > 0)
     {
         return Count();

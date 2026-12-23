@@ -24137,3 +24137,28 @@ fill file once, at the bake on the first frame: a process started at 22:38 carri
 t686 and cannot show the later fixes. A fresh start logs `reG2-3D build Dec 23 2026 23:0x` and
 `map edits: 26875 of 26876 faces painted from data/facefills_bil.csv (1 skipped)`; the 22:14 run already logged
 `31801 of 31801 … (0 skipped)`, so the engine does read and bake the file.
+
+## Turn 693 — Android: the models load from the APK again; a touch CAMERA button toggles the 2D/3D view
+
+**Why no model loaded on the phone.** The APK has been carrying the models and atlases all along (under the zip's
+`assets/assets/...`), but `SearchAndLoad`'s `__ANDROID__` branch called `LoadAtStartup("assets")`, which built
+`assets/assets/models/index.txt` and `assets/assets/models/<car>.glb` and passed them to `SDL_IOFromFile`. On Android
+SDL hands a relative path to `AAssetManager_open`, whose paths are relative to the APK's `assets/` folder: the
+package's `assets/assets/models/...` is `assets/models/...` there, so every open asked the asset manager for
+`assets/assets/models/...` (i.e. a third `assets/` level) and failed: `index.txt` unreadable, 0 models, the log's
+`no .glb under addons/models or assets/models` line, the game fell back to sprite stand-ins. The same off-by-one hit the
+atlases through `AddonsDirectory()`.
+
+**Fix** (`Source/3D/models3d.cpp`, `SearchAndLoad`): the Android branch calls `LoadAtStartup(".")` — candidates
+`./assets/models` and `./assets` (the `./` is stripped by SDL's `GetAssetPath`), so `ReadGlbIndex` opens
+`assets/models/index.txt`, `Load` opens `assets/models/cars/car_NNN.glb` and the atlases resolve to
+`assets/atlases/...`. Verified on the APK layout (`assets/assets/models/index.txt` + 110 `.glb` present, asset path
+`assets/models/...`) and on the desktop with `REG2_3D_MODELINDEX=1`: `[models3d] 110 models, 445835 triangles, 0
+failed`, `83 vehicles in the table, 0 without a model`, all atlases loaded.
+
+**Touch CAMERA button** (`port/src/touch_controls.cpp`, `Source/3D/frame3d.{hpp,cpp}`): a new **CAMERA** button in
+the in-game layouts (`kInGame`: on foot classic/twin stick and in a car), top row left of the pause button. Its press
+calls `PortFrame3D::RequestViewToggle()`, which sets the flag `PollToggle()` reads like a press of `V`
+(`sViewToggleRequested`): the same swoop, veil, `SetView3DEnabled` and logs. Labels `CAMERA` / `KAMERA` / `CAMARA` in
+the five touch label tables; `RequestViewToggle` is defined outside frame3d.cpp's anonymous namespace so the Android
+`libmain.so` link resolves it. Rebuilt both APKs (`tools/build-release.sh android`, BUILD SUCCESSFUL in 29 s).
