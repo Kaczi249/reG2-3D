@@ -6584,6 +6584,7 @@ bool HideSprite(void* pSprite)
         const float w = h * 0.45f;
         PortModels3DDraw::AddFlame(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), w, h * 0.62f,
                                    ToF(p->mRotation.rValue) * kAng16ToRadians);
+        PortModels3DDraw::SetLastFade(0.55f);
         sInstances++;
         sSpritesHidden++;
         return true;

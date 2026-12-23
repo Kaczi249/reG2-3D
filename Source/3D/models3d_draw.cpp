@@ -9502,7 +9502,7 @@ void Draw(const GLFuncs& gl)
                 gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
                 gl.glUniform1f(sSpriteAngle, instance.mAngle);
                 gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
-                const float tint[4] = {0.55f, 0.55f, 0.55f, instance.mFade};
+                const float tint[4] = {1.0f, 1.0f, 1.0f, instance.mFade};
                 gl.glUniform4f(sSpriteTint, tint[0], tint[1], tint[2], tint[3]);
 #if defined(REG2_VK3D)
                 if (PortVkModels::Capturing())
