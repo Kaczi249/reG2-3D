@@ -259,6 +259,30 @@ void TileFaceUv(int side, u16 word, float uv[4][2])
     ApplyTileFlags(flags, uv);
 }
 
+namespace
+{
+// The map's own tile animations; one without a map entry is a door's.
+template <typename Visit>
+void ForAnimatedTiles(Visit visit)
+{
+    for (TileAnim* pAnim = gTileAnimPool ? gTileAnimPool->mPool.GetFirstUsed() : NULL; pAnim; pAnim = pAnim->mpNext)
+    {
+        if (pAnim->mPtr)
+        {
+            visit(*pAnim);
+        }
+    }
+}
+} // namespace
+
+void ShowTiles()
+{
+    ForAnimatedTiles([](TileAnim& anim) {
+        PortWorld3D::ShowTile(gTextureCache_15D8->GetTexture(anim.mBase),
+                              gTextureCache_15D8->GetTexture(gGtx_0x106C->GetTile(anim.mBase)));
+    });
+}
+
 // reG2-3D turn 629: the bake captures exactly the geometry the game's own renderer draws — no face, lid, slab, kerb
 // face, tree or "repair" of its own. The top-down view is the game's own picture and the 3D view is built from the
 // same triangles, so nothing appears in 3D that the map does not draw. Everything that used to be invented here
@@ -276,6 +300,17 @@ bool Bake()
     {
         return false;
     }
+    // An animated tile is captured as itself, not as the frame it shows now, or its faces could not be told from the
+    // plain ones of that frame. All its frames are named first: the relief maps have to know whose art they are.
+    ForAnimatedTiles([](TileAnim& anim) {
+        for (int f = 0; f < anim.mPtr->mAnimLength; f++)
+        {
+            PortWorld3D::ShowTile(gTextureCache_15D8->GetTexture(anim.mBase),
+                                  gTextureCache_15D8->GetTexture(anim.mPtr->mTiles[f]));
+        }
+    });
+    ShowTiles();
+    ForAnimatedTiles([](TileAnim& anim) { gGtx_0x106C->SetTileRemap(anim.mBase, anim.mBase); });
     // REG2_3D_BLOCKDUMP=<csv>: every map block that carries anything, for offline analysis of the level data
     // (bridges over roads, ramps, blocks with no tile). The same block table the bake walks, written once per map.
     if (const char* pBlockDump = getenv("REG2_3D_BLOCKDUMP"))
@@ -461,6 +496,8 @@ bool Bake()
                 numbered++;
             }
         }
+        // Tile 0 as well: a few ramps carry it, and the game draws them.
+        PortWorld3D::RegisterTileNumber(gTextureCache_15D8->GetTexture(0), 0);
         fprintf(stderr, "[render3d] tile numbers: %d of %d resolve to a texture\n", numbered,
                 static_cast<int>(block_face::tile_idx_mask));
     }
@@ -1130,6 +1167,7 @@ bool Bake()
             "[render3d] geometry check: %d lidded blocks, %d without geometry; %d faces without geometry, %d empty "
             "cells, %d triangles captured\n",
             lidded, liddedWithoutGeometry, blanksWithoutGeometry, exempt, PortWorld3D::CapturedCount());
+    ForAnimatedTiles([](TileAnim& anim) { anim.ApplyCurrentFrame(); });
     return true;
 }
 // Re-reads the water textures from the live tile table. The tile textures are recreated when the game reloads the

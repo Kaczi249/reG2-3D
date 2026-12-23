@@ -137,6 +137,8 @@ struct VulkanTile
 };
 // Bumped by every bake that retained the Vulkan data: the Vulkan pass caches its GPU copy against this number.
 unsigned int VulkanGeneration();
+// Goes up when a batch shows another tile than before (VulkanBatch::mTexture): an animated tile's next frame.
+unsigned int TileArtVersion();
 // The batches and tiles, in the order the GL draw uses. Zero batches when the run did not retain the CPU copy.
 int VulkanBatchCount();
 bool VulkanBatchAt(int index, VulkanBatch* pOut);

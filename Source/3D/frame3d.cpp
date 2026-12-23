@@ -5046,7 +5046,12 @@ void DumpCarInfo(const char* pPath)
 
 void BakeWorld()
 {
-    if (sWorldBaked || sWorldFailed)
+    if (sWorldBaked)
+    {
+        PortWorldBake::ShowTiles();
+        return;
+    }
+    if (sWorldFailed)
     {
         return;
     }

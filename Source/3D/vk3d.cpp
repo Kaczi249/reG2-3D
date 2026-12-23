@@ -968,11 +968,12 @@ ShotWorldCache sWorldCache;
 
 // Turn 457: the world batches' metadata (vertex offset, tile index, bounds) per bake. VulkanBatchAt does a texture
 // map lookup for every batch, and the per-shot walk over all ~9 000 batches did that twice a frame (the `buffers`
-// step of REG2_3D_VULKANFRAMEDBG measured ~1.3 ms per shot); the list is now built once per generation and both
-// shots (and the reflection shot) share it.
+// step of REG2_3D_VULKANFRAMEDBG measured ~1.3 ms per shot); the list is now built once per generation, and again
+// when an animated tile shows its next frame, and both shots (and the reflection shot) share it.
 struct ShotWorldBatches
 {
     unsigned int mGeneration = ~0u;
+    unsigned int mArtVersion = 0;
     int mBatchCount = -1;
     std::vector<PortWorld3D::VulkanBatch> mBatches;
     std::vector<unsigned int> mFirst;
@@ -987,11 +988,14 @@ ShotWorldBatches sWorldBatches;
 void EnsureWorldBatches(int batchCount)
 {
     const unsigned int generation = PortWorld3D::VulkanGeneration();
-    if (sWorldBatches.mGeneration == generation && sWorldBatches.mBatchCount == batchCount)
+    const unsigned int artVersion = PortWorld3D::TileArtVersion();
+    if (sWorldBatches.mGeneration == generation && sWorldBatches.mArtVersion == artVersion &&
+        sWorldBatches.mBatchCount == batchCount)
     {
         return;
     }
     sWorldBatches.mGeneration = generation;
+    sWorldBatches.mArtVersion = artVersion;
     sWorldBatches.mBatchCount = batchCount;
     sWorldBatches.mBatches.assign(static_cast<size_t>(batchCount), PortWorld3D::VulkanBatch());
     sWorldBatches.mFirst.assign(static_cast<size_t>(batchCount), 0u);

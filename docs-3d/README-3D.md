@@ -2079,7 +2079,8 @@ lamp tile until their projection or the casters the capture holds for that pass 
 the captured model transform rows, sprite quads and top-down cards). On `VulkanOnly()` frames the GL far shadow
 pass is skipped under the same condition (`frame3d.cpp` `PresentTpp`: the capture walk only runs when the box
 steps; 0 ms in `REG2_3D_PROF`). The world batch metadata (vertex offsets, tile index, bounds, ground floor, sea
-ring) is built once per `PortWorld3D::VulkanGeneration()` (`ShotWorldBatches` / `EnsureWorldBatches`) instead of
+ring) is built once per `PortWorld3D::VulkanGeneration()` (`ShotWorldBatches` / `EnsureWorldBatches`), and again when
+an animated tile shows its next frame (`TileArtVersion()`), instead of
 being walked with a texture map lookup on every shot. Switches: `REG2_3D_VKSHADOWNOCACHE=1` redraws every shadow
 map every frame (the pre-turn-470 behaviour, for an A/B), `REG2_3D_VKSHADOWEACH=1` every shot; with
 `REG2_3D_VULKANFRAMEDBG=1` the log line reads `shadow passes drew N world batches in M passes (far f, near n,
@@ -2678,6 +2679,14 @@ the shadows, and `gl_renderer.cpp` (upstream markers) in the modern top-down lig
 the 3D world program (`gl_renderer` does not set `uReflectionOn`, so top-down stays with the sky reflection).
 `REG2_3D_WATERDBG=1` prints in the bake the first water cells, bbox and cell count per 32×32 block (in `bil`:
 12 water textures, 2231 cells, dense blocks y 0..31; in `wil`: 12 textures, 4860 cells).
+
+### What changes after the bake: animated tiles
+
+The mesh is baked once; `BakeWorld` (`frame3d.cpp`) keeps its pictures up to date every frame.
+
+- **Animated tiles** (conveyor belts, running signs, water): the bake captures such a tile under its own number, not
+  the frame it shows, and `PortWorldBake::ShowTiles` points its faces at the frame the game shows now
+  (`PortWorld3D::ShowTile`). For this every tile of the set is uploaded with the level, not only the ones on a face.
 
 ### Tile UVs on walls: the same rule as the game (turn 150)
 
