@@ -6218,3 +6218,14 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   tapers down to the hull; the fit test asks for 12 mm of wing beside the hull (6 mm gave +11 slivers).
 - Benson 035 plan IoU 0.9734 → 0.9786; fleet 369 657 → 369 601 triangles; slivers 3 362 → 3 360; `carcheck --all`
   83/0, 0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes.
+
+### Car models: the truck cabs' full-width fenders and chassis deck (turn 623)
+
+- `tools/models/blender/build_car.py`, `build_tractor`: the sprite draws the truck as one full-width rectangle, so
+  the front fender rail runs on to the nose (`fz0 = min(z_front_wheel − 1.75 r, z_nose + 0.004)`), the rear rail
+  starts behind the cab (`guard_front = min(tandem[0] − 1.1 r, cab_back + 0.004)`), both stand at `width · 0.4275`
+  (outer face 0.985 of the outline), the chassis deck runs from the cab's back to the tail at `width · 0.70`, and the
+  fuel tank stands 12 mm proud of the cab flank (was 30 mm).
+- Plan IoU: Truck Cab 063 0.8735 → 0.9676, Truck Cab SX 064 0.8782 → 0.9517; triangles unchanged (fleet 369 601),
+  slivers 063 732 → 716, `carcheck --all` 83/0, 0 overhangs, 0 crossings, 0 duplicate triangle sets,
+  `test_build_car.py` passes.

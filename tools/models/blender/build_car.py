@@ -8395,12 +8395,16 @@ def build_tractor():
 
     # Front fenders over the steering wheels: rounded mudguard rails ending at the cab's front face (they used to
     # run into the cab): the paint mudguard over the wheel and a trim drum on the cab's own flank behind it.
+    # The sprite draws the truck's whole outline as one full-width rectangle (sprite 57/58: 80 px of 80 from the
+    # tail to the grille), so the rail runs on to the nose (it stopped 1.75 wheel radii ahead of the axle, leaving
+    # the front 20 px narrower than the art) and its outer face is at 0.985 of the outline — the wheel band the art
+    # draws beside the bonnet (turn 623).
     fend_z1 = cab_front - 0.003
     for side in (-1.0, 1.0):
-        fz0 = z_front_wheel - wheel_radius * 1.75
+        fz0 = min(z_front_wheel - wheel_radius * 1.75, z_nose + 0.004)
         fz1 = min(z_front_wheel + wheel_radius * 1.75, fend_z1)
         if fz1 - fz0 > 0.012:
-            rounded_rail(side * width * 0.40, fz0, fz1, width * 0.065, fender_y - 0.024,
+            rounded_rail(side * width * 0.4275, fz0, fz1, width * 0.065, fender_y - 0.024,
                          fender_y + 0.022, PAINT)
     # Conventional truck cab: the windscreen rakes up from the bonnet to the top of the screen, and the roof (with
     # its own rounded front) stands a little higher behind it. The screen's own rows are the sprite's pane rows, so
@@ -8552,17 +8556,26 @@ def build_tractor():
         return loft_wall_points(cab_used, cab_sections, z)
 
     for side in (-1.0, 1.0):
-        add_flank_drum(cab_flank, side, tank_z0, tank_z1, tank_y, tank_r, 0.030, CHROME, steps=6, zs=cab_ring_z,
+        # The tank stood 30 mm proud of the cab flank, which put the cab band at 0.99 of the outline where the sprite
+        # draws it 72 of its 80 px wide (0.90); a 12 mm bump keeps the tank and the art's width (turn 623).
+        add_flank_drum(cab_flank, side, tank_z0, tank_z1, tank_y, tank_r, 0.012, CHROME, steps=6, zs=cab_ring_z,
                        poly=cab_wall_line)
         add_flank_drum(cab_flank, side, step_z0, step_z1, fender_y - 0.025, 0.019, 0.020, TRIM, steps=2,
                        zs=cab_ring_z, poly=cab_wall_line)
     tandem = (z_rear_wheel - length * 0.10, z_rear_wheel + length * 0.10)
-    box((0.0, frame_y + (car_height - frame_y) * 0.19, z_rear_wheel),
-        (width * 0.62, 0.032, length * 0.34), TRIM)
-    guard_front = tandem[0] - wheel_radius * 1.1
+    # The chassis deck over the tandem axles ran from the middle of the tandem to the tail only, and 0.62 of the
+    # width: the sprite fills the whole rectangle from the cab's back to the tail (rows 0..53 are 80 px wide, laid
+    # over the frame and the fifth wheel), so the deck starts behind the cab and reaches the fender rails at 0.70 of
+    # the width (a wider deck crossed the rails: 76 paint/trim pairs). The rear fender rail starts behind the cab too
+    # (it began 1.1 wheel radii ahead of the front tandem axle, leaving the 6 rows behind the cab 40 px wide against
+    # the art's 80), with its outer face at 0.985 of the outline (turn 623).
+    _deck_z0, _deck_z1 = cab_back + 0.004, min(z_tail - 0.005, tandem[1] + length * 0.08)
+    box((0.0, frame_y + (car_height - frame_y) * 0.19, (_deck_z0 + _deck_z1) * 0.5),
+        (width * 0.70, 0.032, _deck_z1 - _deck_z0), TRIM)
+    guard_front = min(tandem[0] - wheel_radius * 1.1, cab_back + 0.004)
     guard_back = min(z_tail - 0.005, tandem[1] + wheel_radius * 1.1)
     for side in (-1.0, 1.0):
-        rounded_rail(side * width * 0.40, guard_front, guard_back, width * 0.065,
+        rounded_rail(side * width * 0.4275, guard_front, guard_back, width * 0.065,
                      fender_y - 0.020, fender_y + 0.020, PAINT)
 
     lamp_y = base + (car_height - base) * 0.24

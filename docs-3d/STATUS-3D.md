@@ -21603,3 +21603,35 @@ apart and some effects exist in one view only. This turn adds the layer that rem
   0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes. Before/after 3/4 renders of 001, 035, 075 (the
   wing's tail now flows into the bodywork instead of a square cut) and a hidden game run on the model test stand
   (Benson): flank flush, rear fender reaches the tail.
+
+## Turn 623 — the truck cabs' plan: full-width fenders to the grille, the fender behind the cab, a chassis deck the art's width
+
+The tractors (Truck Cab 063, Truck Cab SX 064) were the two lowest plan IoU scores of the fleet (0.874 / 0.878).
+Their sprites draw the truck as **one full-width rectangle** (sprite 57: 80 px of 80 from the tail to the grille,
+only the last row rounded); the model left three narrow notches:
+
+- **Behind the cab** — rows 44..53 (z 0.07..0.15): only the frame rails (half `width · 0.22`) and the exhaust stacks;
+  the fifth-wheel deck `box` started at the front tandem axle (`z_rear_wheel ± length · 0.17`) and was 0.62 of the
+  width, the rear fender rail started `wheel_radius · 1.1` ahead of the tandem — 40 px wide against the art's 80.
+- **The nose** — rows 112..124 (z −0.42..−0.49): the hood tapers to `width · 0.30` and the front fender rail ended
+  1.75 wheel radii ahead of the axle, so the front 20 px of the outline had nothing (56 px against the art's 80).
+- **The fenders' outer edge** at 0.40 of the width + `0.065` half = 0.93 of the outline, the art's wheel band 1.00;
+  and **the fuel tank** stood 30 mm proud of the cab flank, making the cab band 0.99 of the outline where the sprite
+  draws it 72 of 80 px (0.90).
+
+**Fix (`build_tractor`, build_car.py)** — all measured against the real sprites (cars.json `sprite` 57 / 58):
+1. front fender rail `fz0 = min(z_front_wheel − 1.75 r, z_nose + 0.004)` — runs on to the grille;
+2. rear fender rail `guard_front = min(tandem[0] − 1.1 r, cab_back + 0.004)` — starts behind the cab;
+3. both rails at `width · 0.4275` (outer face `0.4925 w` = 0.985 of the outline);
+4. the chassis deck from `cab_back + 0.004` to the tail (`width · 0.70`; a wider deck, 0.78, crossed the rails:
+   76 paint/trim pairs — 0.70 clears them by 2 mm);
+5. fuel tank depth 0.030 → 0.012 (the cab band stays 0.94 of the outline instead of 0.99).
+Rows where the sprite narrows (the last row at each end) are untouched; a `0.4275` rail with a deck 0.62 lost more
+elsewhere (it opened a 2 px slit between rail and deck), which is why the deck went to 0.70 in the same step.
+
+**Measured**: plan IoU **063 0.8735 → 0.9676**, **064 0.8782 → 0.9517** (the two worst of the fleet now sit mid-table;
+fleet mean 0.9575 → 0.9596); triangles unchanged (5 281 / 5 013, fleet 369 601), slivers 732 → 716 (063: the old
+3 mm tank's triangles are gone) / 712 (064); `carcheck --all` 83/0 flagged, audit 0 overhangs, fleet 0 crossings,
+0 duplicate triangle sets, `test_build_car.py` passes; the plan overlay is all green but a hairline at the deck's
+edge, the textured sheet and a hidden game run on the model test stand (Truck Cab, skin 57) show the fender running
+to the nose and the deck behind the cab.

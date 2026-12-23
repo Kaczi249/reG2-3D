@@ -1510,3 +1510,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   row 2.4 mm inside the hull); fit test 12 mm (6 mm gave +11 slivers). Benson plan 0.9734 -> 0.9786, Wreck 3 -116
   tris, fleet 369 657 -> 369 601, slivers 3 362 -> 3 360, carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles,
   `test_build_car.py` passes, Benson shot in a hidden game run.
+- 623: the truck cabs' plan from the sprite's own full-width rectangle — `build_tractor` runs the front fender rail
+  to the nose and the rear one behind the cab, both at 0.4275 of the width (outer 0.985 of the outline), the chassis
+  deck from the cab's back to the tail at 0.70 of the width, and the fuel tank 12 mm proud instead of 30. Plan IoU
+  063 0.8735 -> 0.9676, 064 0.8782 -> 0.9517 (the fleet's two worst); triangles unchanged (369 601), slivers 063
+  732 -> 716, carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, `test_build_car.py` passes, Truck Cab shot in a
+  hidden game run.
