@@ -1735,3 +1735,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 660: the Train (loco) has the Box Car's join pattern at both ends — train_join generalised (gap/ends/shoulders/rows), shells from spans, loco body rows 12..246 with coupling + buffer boxes from the art, no bumper bars; plan IoU 0.9338 -> 0.9673, 3754 -> 3846 tris, fleet 381 097 tris, mean 0.9616
 653. Braki „lid” tylko dla bloków płaskich, a `build_edit_layer` nie rysuje wieka edycji na skosie/partialu —
      108 takich wierszy (76 part + 32 ramp) wypadło z `edits3d_bil.csv`, które zostało 25 965 czystych edycji.
+662: a wreck keeps its measured outline (straight_side's outline branch returned the 3-point average) — ten wrecks rebuilt, eight gain (Wreck 9 0.9341 -> 0.9386, Wreck 6 0.9392 -> 0.9451, Wreck 0 0.9647 -> 0.9691, Wreck 1 0.9740 -> 0.9773), fleet 383 937 tris, mean 0.9618

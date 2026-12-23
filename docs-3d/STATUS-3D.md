@@ -23247,3 +23247,32 @@ The user: "nie wszędzie działa, dodatkowo pojawiają się w edytorze jakieś t
 - Those 108 rows were taken out of `~/.local/share/reG2/data/edits3d_bil.csv` (26 072 → **25 965** rows: 7 466 walls,
   13 268 undersides, 65 diagonals, 5 166 flat lids) — every row left is a face the bake can paint
   (`kind/mapword/mode/flags/src/stamp` kept).
+
+## Turn 662 — a wreck keeps its measured outline, not the 3-point average of it
+
+After turn 660 the worst plan scores were the wrecks: Wreck 9 (081) 0.9341, Wreck 4 (076) 0.9403, Wreck 7 (079)
+0.9448, Wreck 6 (078) 0.9392. Turn 648 gave them `straight_side(..., outline=half_widths)` so that the burnt shell's
+waist would not be flattened to the fenders, and its docstring says "the measured flank stays as measured" — but the
+`outline` branch returns `out = list(widths)`, and `widths` is the **3-point average** the module already made of the
+stations (`smoothed`). So a wreck's stations were smoothed over three stations ≈ 13 art rows: the Wreck 9's own waist
+(raw stations 0.3804 over stations 8..11, i.e. 80 of its 92 art px) came out at 0.4058 / 0.4121 at the waist's two
+ends, 2..4 art px wider than the shell (rows 84..95 and 103..117 red in the plan overlay), and the same blur ate the
+shoulders of every other wreck.
+
+**Fix (`tools/models/blender/build_car.py`, `straight_side`)**: in the `outline` branch a wreck
+(`kind == "wreck" or style == "wreck"`) returns `list(outline)` — the measured stations as they are. Trains keep the
+current behaviour (the 3-point average with the coupling dip sharpened from the raw stations): the locomotive's ribs
+alternate 0.3281 / 0.3125 from station to station and the raw stations would put the wavy flank the straight-flank
+rule removed (turn 387).
+
+**Measured** (fleet rebuilt: the ten wrecks `car_072..081` differ, the other 73 files byte-identical):
+plan IoU Wreck 1 (072) 0.9740 → **0.9773**, Wreck 2 (073) 0.9623 → **0.9669**, Wreck 3 (074) 0.9497 → 0.9502,
+Wreck 5 (075) 0.9570 → 0.9558, Wreck 4 (076) 0.9403 → **0.9424**, Wreck 7 (077) 0.9523 → 0.9526, Wreck 6 (078)
+0.9392 → **0.9451**, Wreck 8 (079) 0.9448 → 0.9435, Wreck 0 (080) 0.9647 → **0.9691**, Wreck 9 (081) 0.9341 →
+**0.9386**. Eight of the ten gain; the two that lose are the shallow-waisted trucks (Wreck 5, Wreck 8, −0.0012 /
+−0.0013) whose outline is nearly straight anyway. Triangles 381 097 → **383 937** (+2 840: the loft carries more
+stations), slivers 16 488 → **16 537**, crossings 0, inverted winding 0, `carcheck --all` 83/0, 0 overhangs,
+0 duplicate triangle sets, `test_build_car.py` passes, plan IoU mean 0.9616 → **0.9618**.
+
+Worst plan scores now: Train FB 061 0.9342, Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374,
+Truck Cab SX 064 0.9378, Wreck 9 081 0.9386.

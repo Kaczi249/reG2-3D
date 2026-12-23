@@ -229,6 +229,8 @@ def straight_side(widths, lo=None, hi=None, outline=None):
         # A wreck is the same case without a coupling: the art draws the shell the fire left, and its waist — the
         # Wreck 9 is 80 art px wide over the middle rows against 92 at the ends, the Wreck 6 42 against 48 — is
         # that shell, not a roof's shading, which is what the flattening is there to remove (turn 646).
+        if kind == "wreck" or style == "wreck":
+            out = list(outline)
         if kind == "train":
             flat_raw = max(outline[lo:hi + 1])
             for i in range(lo + 1, hi):

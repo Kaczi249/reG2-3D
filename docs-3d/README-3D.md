@@ -6604,3 +6604,12 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   rows 12..246, the bumper bars are skipped and the shoulder stations keep the art's half width at rows 12 and 244.
 - Numbers: Train plan IoU 0.9338 → 0.9673, triangles 3 754 → 3 846, slivers 222 → 232, crossings 0, inverted winding
   0; fleet 381 097 triangles, slivers 16 488, plan IoU mean 0.9616, audits 83/83 clean.
+
+### Car models: a wreck keeps its measured outline (turn 662)
+
+- `tools/models/blender/build_car.py`, `straight_side`: the `outline` branch (turn 646) returned the module's 3-point
+  averaged stations, so every wreck's shell was blurred over three stations (≈ 13 art rows). A wreck
+  (`kind == "wreck" or style == "wreck"`) now returns `list(outline)` — the measured stations as measured; trains keep
+  the average plus the coupling-dip sharpening (the locomotive's ribs would otherwise come back as a wavy flank).
+- Numbers: Wreck 9 0.9341 → 0.9386, Wreck 6 0.9392 → 0.9451, Wreck 0 0.9647 → 0.9691, Wreck 1 0.9740 → 0.9773
+  (Wreck 5 / Wreck 8 −0.001); fleet 383 937 triangles, slivers 16 537, plan IoU mean 0.9618, audits 83/83 clean.
