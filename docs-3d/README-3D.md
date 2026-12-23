@@ -6665,3 +6665,12 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   the average plus the coupling-dip sharpening (the locomotive's ribs would otherwise come back as a wavy flank).
 - Numbers: Wreck 9 0.9341 → 0.9386, Wreck 6 0.9392 → 0.9451, Wreck 0 0.9647 → 0.9691, Wreck 1 0.9740 → 0.9773
   (Wreck 5 / Wreck 8 −0.001); fleet 383 937 triangles, slivers 16 537, plan IoU mean 0.9618, audits 83/83 clean.
+
+### Car models: the flat wagon's deck ends where the art's join pattern starts (turn 663)
+
+- `tools/models/blender/build_car.py`, `build_onebox` (flatbed): the deck slab is now the art's body rows 14..243 run by
+  run (`deck_runs`, 55 runs: the rim's jagged plank ends 0.3281 / 0.2983 are kept instead of the 25 averaged stations),
+  and the join bands at both ends (rows 0..13 and 244..255 — coupling 40..47 … 38..49 and the buffer blocks
+  10..27 / 60..77) are PAINT boxes in the slab's thickness (`flatbed_join`). `box_used` is the raw deck station list.
+- Numbers: Train FB plan IoU 0.9342 → 0.9582, triangles 1 512 → 1 892, slivers 76 → 108, crossings 0, inverted
+  winding 0; fleet 384 317 triangles, slivers 16 569, plan IoU mean 0.9621, audits 83/83 clean.
