@@ -6677,3 +6677,13 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   10..27 / 60..77) are PAINT boxes in the slab's thickness (`flatbed_join`). `box_used` is the raw deck station list.
 - Numbers: Train FB plan IoU 0.9342 → 0.9582, triangles 1 512 → 1 892, slivers 76 → 108, crossings 0, inverted
   winding 0; fleet 384 317 triangles, slivers 16 569, plan IoU mean 0.9621, audits 83/83 clean.
+
+### Car models: the Train Cab's rear end is the art's join pattern (turn 665)
+
+- `tools/models/blender/build_car.py`, `build_onebox` (`train_join`, `style == "coach"`): the coach's rear (rows 0..13
+  of its 80 × 256 sprite) is a join pattern like the Box Car's and the locomotive's — the coupling (cols 34..43 →
+  28..51) between the side blocks (6..25 / 54..73) and the six ladder blocks at rows 6..7. The shell now runs from the
+  nose to row 14 (`ends = (row 256, row 14)`) and is capped there, the join stands as 23 PAINT boxes (`rows`), and the
+  art's half width sits on rows 14 / 16 (`shoulders`). Its front stays the plain taper the art draws.
+- Numbers: Train Cab plan IoU 0.9616 → 0.9816, triangles 3 600 → 3 532, slivers 120 → 122, crossings 0, inverted
+  winding 0; fleet 384 249 triangles, slivers 16 571, plan IoU mean 0.9624, audits 83/83 clean.

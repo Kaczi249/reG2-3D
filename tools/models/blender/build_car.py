@@ -7271,16 +7271,31 @@ def build_onebox(bus_style=True):
         # merged over the "none" above: the whole box came out with a pane running its full length.
         params["window"] = "none"
     train_join = None
-    if kind == "train" and style in ("boxcar", "loco"):
-        # Both sprites are drawn tiling: at a wagon's end the art holds a join pattern — a narrow coupling in the
-        # middle and the side buffers, the ground showing between them — instead of a full-width cap. The Box Car
-        # is two wagons with such a join at the waist too (rows 120..136 of its 84 x 256 art, turn 659); the Train
-        # (the locomotive, 059) is one body whose two ends are the join (rows 0..12 and 246..256, turn 660). The
-        # closed one-box loft covered every one of those gaps.
+    if kind == "train" and style in ("boxcar", "loco", "coach"):
+        # All three sprites are drawn tiling: at a wagon's end the art holds a join pattern — a narrow coupling in
+        # the middle and the side buffers, the ground showing between them — instead of a full-width cap. The Box
+        # Car is two wagons with such a join at the waist too (rows 120..136 of its 84 x 256 art, turn 659); the
+        # Train (the locomotive, 059) is one body whose two ends are the join (rows 0..12 and 246..256, turn 660);
+        # the Train Cab (the coach, 060) has one at its rear only (rows 0..13 of its 80 x 256 art, its front a plain
+        # taper). The closed one-box loft covered every one of those gaps.
         def _row_z(row):
             return length * 0.5 - (row / float(art_h)) * length
 
-        if style == "boxcar":
+        if style == "coach":
+            train_join = {
+                "gap": None,
+                "ends": (_row_z(256), _row_z(14)),
+                "shoulders": [(14, 76), (16, 78)],
+                "rows": [
+                    (0, 1, [(34, 43)]), (2, 3, [(34, 45)]),
+                    (4, 5, [(22, 23), (32, 47), (56, 57)]),
+                    (6, 7, [(10, 17), (20, 25), (32, 37), (42, 47), (54, 59), (62, 67)]),
+                    (8, 9, [(6, 25), (32, 49), (54, 73)]),
+                    (10, 11, [(6, 25), (30, 49), (54, 73)]),
+                    (12, 13, [(6, 25), (28, 51), (54, 73)]),
+                ],
+            }
+        elif style == "boxcar":
             train_join = {
                 "gap": (_row_z(136), _row_z(120)),
                 "ends": (_row_z(246), _row_z(10)),

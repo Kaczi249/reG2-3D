@@ -23388,3 +23388,33 @@ mostów, dróg pod mostami, ścian pod mostami, i nie dostawiać żadnych tekstu
 - **Next (the ground-up pass)**: keep only the faces that sit *under* a structure — a cell with a painted lid above it
   (a deck, a connector, a bridge) — and split them into: the underside of the deck itself, the road/ground surface
   below it, and the walls standing in that shadowed space; no fill on anything open to the sky.
+
+## Turn 665 — the Train Cab (the coach) has the join pattern at its rear end, its front a plain taper
+
+The Train Cab (060) was the train family's last car still built as one closed shell over its art's join. Its sprite
+(sprite 54, 80 × 256 art) draws its **rear** end (rows 0..13) the way the Box Car and the locomotive draw theirs — a
+narrow coupling in the middle and the buffer blocks at the sides, with the ground showing between them — and its
+**front** (rows 240..255) as a plain taper. Measured off the art: rows 0..1 coupling cols 34..43, 2..3 34..45, 4..5 the
+coupling flanked by its straps (22..23, 32..47, 56..57), 6..7 six blocks (10..17, 20..25, 32..37, 42..47, 54..59,
+62..67 — the ladders), 8..9 / 10..11 / 12..13 the coupling widening (32..49 → 30..49 → 28..51) between the side blocks
+(6..25 and 54..73). The shell's last station was the coupling width (0.0492) so the body tapered to a wedge — 2 art px
+narrower than the art over rows 6..19 (268 px of blue) — and covered the gaps as red (456 px).
+
+**Fix (`tools/models/blender/build_car.py`, `build_onebox` — `train_join` for `style == "coach"`)**: the coach gets a
+`train_join` entry like the Box Car's and the locomotive's, with the rear join as `rows` (7 runs, 23 PAINT boxes) and
+`ends = (row 256, row 14)`: the shell now runs from the nose to the join's last row (z −1.0 … +0.8906) and is capped
+there, the coupling and the side blocks standing in the gap. `shoulders` = [(14, 76), (16, 78)] put the art's own
+half width on the join's first rows (0.2953 / 0.3117). No waist gap (`gap = None`), so the floor pan runs the whole
+body, and the bumper bars are skipped as for the other trains.
+
+**Measured** (fleet rebuilt: only `car_060.glb` differs, 82 files byte-identical): Train Cab plan IoU **0.9616 →
+0.9816**, triangles 3 600 → **3 532**, slivers 120 → 122, crossings 0, inverted winding 0. Fleet: **384 249**
+triangles (384 317 − 68), slivers 16 569 → **16 571**, plan IoU mean 0.9621 → **0.9624**, `carcheck --all` 83/0,
+0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes.
+
+What is left on the coach's plan: the flank ribs the art alternates every few rows (rows 76..103 = 0.3117 against the
+0.3281 plank rows — the same rib rule the locomotive keeps, turn 660) and the 1-px raster boundary of every join box.
+
+Worst plan scores now: Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374, Truck Cab SX 064
+0.9378, Wreck 9 081 0.9386 — the first four are the cabin-span flattening (deliberate: the straight-flank rule,
+turn 387) and the truck-cab art ripple.

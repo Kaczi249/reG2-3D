@@ -1751,3 +1751,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 654. Rollback: w `edits3d_bil.csv` zostają tylko spody (13 268) — ściany (7 466), wieka (5 166) i ukosy (65)
      wyrzucone, bo dostawiały kafle na zwykłych elewacjach i dachach. Bake: 13 268 z 13 268, 375 785 trójkątów.
      Następny krok: analiza „tylko pod konstrukcją" (spód przęsła, droga pod nim, ściany w tym cieniu).
+665: the Train Cab (coach 060) has the art's join pattern at its rear (rows 0..13: coupling + side + ladder blocks as PAINT boxes, shell capped at row 14) while its front keeps the plain taper — plan IoU 0.9616 -> 0.9816, 3600 -> 3532 tris, fleet 384 249 tris, mean 0.9624
