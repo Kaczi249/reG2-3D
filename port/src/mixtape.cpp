@@ -430,7 +430,7 @@ Decoder* OpenDecoder(const std::string& path)
             {
                 const stb_vorbis_info info = stb_vorbis_get_info(d->pOgg);
                 d->mRate = static_cast<s32>(info.sample_rate);
-                d->mChannels = info.channels;
+                d->mChannels = std::min(info.channels, 2); // the library mixes a surround song down to these
             }
             break;
         }
@@ -446,10 +446,6 @@ Decoder* OpenDecoder(const std::string& path)
     {
         CloseDecoder(d);
         return NULL;
-    }
-    if (d->mChannels > 2)
-    {
-        d->mChannels = 2; // the mix is stereo: keep the first two channels
     }
     return d;
 }
@@ -776,7 +772,7 @@ bool FillQueue()
         sQueuePos -= static_cast<double>(n);
     }
     s16 tmp[2048 * 2];
-    const s32 want = 2048;
+    const s32 want = static_cast<s32>(sizeof(tmp) / sizeof(tmp[0])) / ch; // a surround song gives all its channels
     const s32 got = ReadS16(sDec, tmp, want);
     if (got <= 0)
     {
@@ -1075,6 +1071,7 @@ void Mix(float* pOut, s32 frames)
         const s32 a = static_cast<s32>(sQueuePos);
         const double frac = sQueuePos - static_cast<double>(a);
         const s32 b = a + 1 < have ? a + 1 : have - 1;
+        // The mix is stereo: the first two channels
         const s16* pA = &sQueue[static_cast<size_t>(a) * static_cast<size_t>(ch)];
         const s16* pB = &sQueue[static_cast<size_t>(b) * static_cast<size_t>(ch)];
         const f32 l0 = static_cast<f32>(pA[0]) / 32768.0f, l1 = static_cast<f32>(pB[0]) / 32768.0f;
