@@ -944,8 +944,8 @@ def fill_region(m, hit, opts=None, limit=4000):
     return out, False
 
 
-GAP_KINDS = ("wall", "under", "diag")
-GAP_NAMES = {"wall": "ściana", "under": "spód", "diag": "ukos"}
+GAP_KINDS = ("wall", "under", "diag", "lid")
+GAP_NAMES = {"wall": "ściana", "under": "spód", "diag": "ukos", "lid": "wieko"}
 GAP_OPTS = {"levels": [True] * 8, "empty": False, "xray": False, "under": True, "hidden_only": False}
 FACE_NORMALS = {SIDE_LEFT: (-1.0, 0.0, 0.0), SIDE_RIGHT: (1.0, 0.0, 0.0), SIDE_TOP: (0.0, -1.0, 0.0),
                 SIDE_BOTTOM: (0.0, 1.0, 0.0), SIDE_LID: (0.0, 0.0, 1.0), SIDE_UNDER: (0.0, 0.0, -1.0)}
@@ -984,6 +984,10 @@ def gap_faces(m, edits=None):
                 hit = (x, y, level, SIDE_DIAG)
                 if not face_has_art(edits.get(hit)) and (diag_word_block(m, i, sb) & TILE_MASK) == 0:
                     out.append((hit, "diag"))
+        if shape != "diag" and (m.lid[i] & TILE_MASK) == 0 and not m.cell_is_air(x, y, level):
+            hit = (x, y, level, SIDE_LID)
+            if not face_has_art(edits.get(hit)) and topdown_lid_above(m, i) < 0:
+                out.append((hit, "lid"))
     return out
 
 
@@ -1878,6 +1882,9 @@ class MapView(QOpenGLWidget):
             i = m.block_at(bx, by, bz)
             if i < 0:
                 return None
+            if side == SIDE_LID and (m.lid[i] & TILE_MASK) == 0 and not m.cell_is_air(bx, by, bz) \
+                    and not self.opts.get("hidden_only") and not self.opts.get("gaps_only"):
+                return (bx, by, bz, side)   # wieko bez kafla: niewidoczne w 2D, ale da się w nie kliknąć
             if not face_visible(m, i, side, self.opts):
                 return None
             return (bx, by, bz, side)
@@ -2410,7 +2417,8 @@ def suggestion_smart(m, hit):
             best = max(votes, key=lambda k: votes[k])
             return best[0], best[1], "sąsiednie wieko tej samej płaszczyzny"
         votes = {}
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)):
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2),
+                       (3, 0), (-3, 0), (0, 3), (0, -3)):
             j = m.block_at(x + dx, y + dy, level)
             if j >= 0 and (m.lid[j] & TILE_MASK) != 0:
                 key = (m.lid[j] & TILE_MASK, (m.lid[j] >> 13) & 7)

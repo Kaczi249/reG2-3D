@@ -23026,3 +23026,25 @@ passenger car's cabin span is flattened to its widest station, `outline=` keeps 
 centre slots) are still covered by the deck slab — 888 art px on the Transporter (a plan IoU 0.9325 → **0.9754** if
 they were real holes), 396 px on the Train FB (061: 0.9231 → 0.9412), 248 px on the Box Car (006: 0.9272 → 0.9388),
 146 px on the 021. That is the largest single plan gain left and needs the deck built as a grid instead of a loft.
+
+## Turn 652 — the places under the bridge can be clicked, and bil's gaps are filled
+
+The user (screenshot of the editor under a bridge): "nie mogę kliknąć tych miejsc pod mostem, nie można ich w ogóle
+zaznaczyć, spróbuj sam to uzupełnić a ja sprawdzę rezultat".
+
+- **Why the click was dead**: the gaps under a bridge in bil are a `tile == 0` lid of a level-1 block (`lid 0x400`:
+  the wall bit only) and the undersides of the deck above — the game's 2D picture draws neither, the game's mesh
+  (`mesh3d_bil.csv`) has no triangle there (the void is the dark band), and `ray_pick` refused the lid because
+  `face_visible(SIDE_LID)` wants `tile != 0` for a flat block. `ray_pick.test` now accepts a `tile == 0` lid of a
+  non-air block (unless the H/G filters are on, which stay strict); undersides and walls already worked, they were just
+  not clickable where nothing is drawn.
+- **Gaps now include lids**: `GAP_KINDS` got `"lid"` — `gap_faces` lists `(x, y, level, SIDE_LID)` for a block whose
+  lid has `tile == 0`, that is not `cell_is_air` and has no lid above it (the top of a body with no texture), so
+  `N`, the marker list and `Uzupełnij…` walk and fill them too. `suggestion_smart` for a lid/underside looks for a
+  neighbour lid up to 3 cells away before falling back to the map's most common lid tile.
+- **bil filled** with `apply_gaps({'wall','under','diag','lid'})` on the real file: gaps 26 071 (walls 7 466,
+  undersides 13 268, diagonals 65, lids 5 272) → 0, **26 072 rows** in `~/.local/share/reG2/data/edits3d_bil.csv`
+  (0.6 s, one undo step; the user's earlier `118,181 lvl 2 lid 750/757` edit kept). Each row carries the full record
+  (`kind`, `mapword`, `mode`, `flags`, `src` = `braki:podpowiedz` / `braki:wieko`, `stamp`).
+- **Game side**: hidden bil bake reads it — `map edits: 25964 of 26072 faces painted … (108 skipped)`;
+  captured triangles 349 181 → **401 107**.

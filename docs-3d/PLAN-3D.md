@@ -1719,3 +1719,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      `37.120.165.27`, Enter na pustym polu i Join go przywracają, podpowiedź w linii statusu). Build OK, test w
      ukrytym biegu: `camera_zoom` 0 → 2, `port_cam_distance` 100 → 120.
 655: the Transporter's chrome arch and hitch frame move to the nose (row map flipped to the renderer's order); straight_side flank-rule checks in test_build_car.py
+652. Braki obejmują też wieka z kaflem 0 (bil: 5 272) i da się je kliknąć (`ray_pick` przyjmuje wieko bez kafla
+     nie-powietrznego bloku); cała mapa `bil` uzupełniona jednym `apply_gaps`: 26 071 braków → 0, gra maluje
+     25 964 z 26 072 ścian (108 pominiętych), trójkąty 349 181 → 401 107.
