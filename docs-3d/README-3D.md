@@ -4933,7 +4933,9 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   spray) fade out where they meet the world instead of cutting a hard edge: inside the `uSpriteSoft` branch
   `a *= clamp((SoftFxViewDepth(sceneDepth) − SoftFxViewDepth(gl_FragCoord.z)) / uSoftFx, 0, 1)`, the same
   linearisation as the post pass, so the fade is in cells. Flat quads (a splash or scorch decal) and the no-depth
-  ones (muzzle flash over the bodies) do not fade. GL copies `sFbo`'s depth into a depth-only target right before
+  ones (muzzle flash over the bodies) do not fade. A quad nearer to the eye than its own width, two cells at most,
+  thins out (`smoothstep(0.2, 1.0, distance / min(uSize.x, 2.0))`): a fire the camera stands in would fill the
+  screen, and the fog's wide wisps have to stay. GL copies `sFbo`'s depth into a depth-only target right before
   the quads (`pass3d.cpp` `CaptureSoftFxDepth`, sampled on unit 12); Vulkan samples the previous shot's depth
   (binding 14, one frame of lag, `mPrevDepth` copied after the colour pass). `REG2_3D_SOFTFX=<f>` sets the fade
   distance (0.35 default, `0` = off); the mirror pass never reads depth.
