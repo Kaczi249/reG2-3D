@@ -493,6 +493,7 @@ void Screen(Frontend* pFrontend)
 
 bool Input(Frontend* pFrontend)
 {
+    // reG2-3D: the start menu has no MULTIPLAYER entry that opens this page
     if (pFrontend->mCurrentPageIdx != kPage)
     {
         return false; // reG2-3D: no MULTIPLAYER entry opens this page from the start menu
