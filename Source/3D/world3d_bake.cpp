@@ -41,7 +41,7 @@ bool FaceShadeGroups(float pGroups[8])
 #include "gtx_0x106C.hpp"
 #include "map_0x370.hpp"
 #include "TileAnimManager.hpp"
-#include "registry.hpp"
+#include "GameSession.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -1266,9 +1266,8 @@ bool Bake()
             }
             else
             {
-                char_type regValue[64] = "";
-                gRegistry.Get_Debug_Setting("mapname", reinterpret_cast<LPBYTE>(regValue), GTA2_COUNTOF(regValue));
-                std::string base(regValue);
+                // The map being played; the registry's debug `mapname` is only set when a level is started without the menu.
+                std::string base(gGameSession.GetMapName());
                 const size_t slash = base.find_last_of("\\/");
                 if (slash != std::string::npos)
                 {
