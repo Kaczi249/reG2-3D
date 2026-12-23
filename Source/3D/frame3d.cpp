@@ -195,6 +195,7 @@ bool sInTank;
 // instead of cutting it away or smearing geometry that is behind the eye.
 const float kCameraWallRadius = 0.06f;
 const float kCameraVerticalRadius = 0.08f;
+const float kCameraPivotRadius = 0.18f; // see OffTheWalls
 const float kCameraStep = 0.03f;
 // A boom shorter than this would sit inside the character's own back (the face full of his shoulder, which reads as
 // first person). When the level allows no such boom at the player's own pitch, the camera looks for the nearest
@@ -1633,12 +1634,21 @@ float ClampTo(float value, float lo, float hi)
     return value < lo ? lo : (value > hi ? hi : value);
 }
 
+// Where CameraBlocked was last touched: OffTheWalls pushes away from it.
+float sTouchX, sTouchY;
+
 bool EllipsoidTouches(const PortPass3D::Vec3& p, float qx, float qy, float qz, float rh, float rv)
 {
     const float dx = (p.mX - qx) / rh;
     const float dy = (p.mY - qy) / rh;
     const float dz = (p.mZ - qz) / rv;
-    return dx * dx + dy * dy + dz * dz < 1.0f;
+    if (dx * dx + dy * dy + dz * dz >= 1.0f)
+    {
+        return false;
+    }
+    sTouchX = qx;
+    sTouchY = qy;
+    return true;
 }
 
 bool SphereTouchesBox(const PortPass3D::Vec3& p, float x0, float y0, float z0, float x1, float y1, float z1,
@@ -1719,6 +1729,8 @@ bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
                         const float qy = ClampTo(p.mY, fy, fy + 1.0f);
                         if (p.mZ + rv > fz && p.mZ - rv < GradientHeight(pBlock, x, y, z, qx, qy) + 0.05f)
                         {
+                            sTouchX = qx;
+                            sTouchY = qy;
                             return true;
                         }
                     }
@@ -1785,6 +1797,26 @@ bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
         }
     }
     return false;
+}
+
+// The point the boom swings round, moved off a wall it is closer to than a player gets to a flat one. The game lets a
+// player squeeze past a building's corner, and with the corner nearer than the eye's own radius no boom fits at all.
+PortPass3D::Vec3 OffTheWalls(const PortPass3D::Vec3& focus)
+{
+    PortPass3D::Vec3 p = focus;
+    for (int i = 0; i < 3 && CameraBlocked(p, kCameraPivotRadius, kCameraVerticalRadius); i++)
+    {
+        const float dx = p.mX - sTouchX, dy = p.mY - sTouchY;
+        const float d = sqrtf(dx * dx + dy * dy);
+        if (d < 0.001f)
+        {
+            break;
+        }
+        p.mX = sTouchX + dx / d * kCameraPivotRadius;
+        p.mY = sTouchY + dy / d * kCameraPivotRadius;
+    }
+    // Pushed from one wall into another: a gap too narrow for this
+    return CameraBlocked(p, kCameraWallRadius, kCameraVerticalRadius) ? focus : p;
 }
 
 PortPass3D::Vec3 CameraForward(float yaw, float pitch)
@@ -2451,7 +2483,7 @@ static float YawDelta(float to, float from)
     return d;
 }
 
-void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float aspect)
+void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspect)
 {
     // The pitch offset the boom's fit works with (see BestBoomPitch): kept across frames so the camera eases out of
     // and back into the player's own view, and dropped when the view snaps (a respawn or a scripted camera).
@@ -2490,6 +2522,7 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     float yawUsed = viewYaw;
     if (!sTopDownAudit && !getenv("REG2_3D_NOCAMCOLLIDE"))
     {
+        focus = OffTheWalls(focus);
         // The boom tilts with the ground it stands over (a ramp, a stair, a sloped street), so the camera follows
         // the slope and the eye stays above the surface all the way back. The slope is sampled along the whole boom
         // (BoomGroundRise), so a ramp or stair edge fades the pitch in and out over the boom length instead of

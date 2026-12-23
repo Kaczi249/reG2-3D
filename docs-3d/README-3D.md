@@ -4466,7 +4466,9 @@ would fill the screen), `BuildCamera` raises **pitch only** (same yaw, step 0,04
 −π/2) until `Clearance()` fits ≥ 0,25, and stays at the first such angle; if none fits, it uses
 the base boom. Thanks to this, the view at a wall is a zoom-in or a slight look from above, not side jumps.
 
-`Clearance()` goes from the look-at point along the boom in steps of `kCameraStep = 0,03` cells and checks an eye
+`OffTheWalls()` first moves the look-at point to `kCameraPivotRadius = 0,18` cells from any wall: the game lets a player
+squeeze past a building's corner closer than the eye's own radius, where no boom fits. Then
+`Clearance()` goes from there along the boom in steps of `kCameraStep = 0,03` cells and checks an eye
 ellipsoid with fixed radii: `kCameraWallRadius = 0,06` horizontally and `kCameraVerticalRadius = 0,08` vertically
 (the eye margin must be small because the player can stand a few centimetres from a wall). The near plane is **0,05** cells
 (`pass3d.cpp` `uNearFar = 0,05..220`), and `ProjectWorld` in `shader_common.cpp` computes the real `w = view.z` without
