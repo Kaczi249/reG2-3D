@@ -6595,3 +6595,12 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   rows take the art's own half width (`shoulders`), the floor pan is cut at the waist and the bumper bars are skipped.
 - Numbers: Box Car plan IoU 0.9261 → 0.9732, triangles 3 496 → 4 122, slivers 103 → 113, crossings 0, inverted
   winding 0; fleet 381 005 triangles, slivers 16 478, plan IoU mean 0.9612, audits 83/83 clean.
+
+### Car models: the Train's ends are the art's join pattern (turn 660)
+
+- `tools/models/blender/build_car.py`, `build_onebox`: the Box Car's `boxcar_gap` branch is now `train_join`, one dict
+  per train style (`gap`, `ends`, `shoulders`, `rows`). The Train (loco, 059) gets its two ends from the art's rows
+  0..11 and 246..255 (coupling 38..45 / 34..47 / 34..49 and 36..47, side buffers 8..25 / 58..75); the body shell runs
+  rows 12..246, the bumper bars are skipped and the shoulder stations keep the art's half width at rows 12 and 244.
+- Numbers: Train plan IoU 0.9338 → 0.9673, triangles 3 754 → 3 846, slivers 222 → 232, crossings 0, inverted winding
+  0; fleet 381 097 triangles, slivers 16 488, plan IoU mean 0.9616, audits 83/83 clean.

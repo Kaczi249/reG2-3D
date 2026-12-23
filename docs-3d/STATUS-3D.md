@@ -23204,3 +23204,33 @@ triangles (380 379 + 626), slivers 16 468 → **16 478**, plan IoU mean 0.9606 �
 Worst plan scores now: Train 059 0.9338, Wreck 9 081 0.9341, Train FB 061 0.9342, Rumbler 071 0.9360, Furore GT
 083 0.9371. What is left on the box car's plan is the rasteriser's own half pixel on every box edge (an edge on an art
 pixel boundary covers that pixel) and the measured stations' 3-point taper on the long flanks.
+
+## Turn 660 — the Train (the locomotive) has the same join pattern at its ends as the Box Car
+
+The Train (059) took the Box Car's place as the fleet's worst plan score (0.9338). Its sprite (53, 84 × 256) is drawn
+tiling like the Box Car's: at both ends the art holds a **join pattern** instead of a full-width cap — a narrow
+coupling in the middle and the side buffers with the ground between them. Measured off the art: rows 0..11 = coupling
+(rows 0..1 cols 38..45, 2..3 34..47, 4..5 34..49 — the two halves of the coupler) and buffers (rows 6..7 cols 10..23 /
+60..73 plus the coupler's side straps 34..39 / 44..49, rows 8..9 8..25 / 58..75, rows 10..11 8..25 and 28..55), and
+rows 246..255 the mirror: 246..247 (8..25 / 32..51 / 58..75), 248..249 (10..23 / 32..51 / 60..73), 250..251
+(12..21 / 32..51 / 62..71), 252..255 the coupler tip (36..47). The model was one loft from −1,0 to +1,0 with the
+bumper bar across each end.
+
+**Fix (`tools/models/blender/build_car.py`, `build_onebox`)**: the Box Car's turn 659 branch is generalised into
+`train_join` — one dict per style with `gap` (the Box Car's waist, `None` for the locomotive), `ends` (rows 12 / 246),
+`shoulders` and the art's `rows` table. The shells are now built from the `spans` list (two wagons or one body), the
+floor pan is cut at the waist only when there is one, and `add_simple_bumpers` is skipped for both styles. The
+locomotive's `shoulders` are [(12, 76), (24, 80), (228, 80), (244, 76)] — the art's half width at the join's last
+rows — which keeps the sliver count down (a finer table including rows 14..20 and 234..243 scored 0.9679 but cost
+20 slivers from its 15 mm flank quads). The Box Car's model is byte-identical after the refactor.
+
+**Measured** (fleet rebuilt: only `car_059.glb` differs, 82 files byte-identical): Train plan IoU **0.9338 → 0.9673**,
+triangles 3 754 → **3 846**, slivers 222 → 232, crossings 0, inverted winding 0. Fleet: **381 097** triangles
+(381 005 + 92), slivers 16 478 → **16 488**, plan IoU mean 0.9612 → **0.9616**, `carcheck --all` 83/0, 0 overhangs,
+0 duplicate triangle sets, `test_build_car.py` passes.
+
+Worst plan scores now: Wreck 9 081 0.9341, Train FB 061 0.9342, Rumbler 071 0.9360, Furore GT 083 0.9371, Sports
+Limousine 033 0.9374, Truck Cab SX 064 0.9378. What is left on the locomotive's plan is the art's own **rib pattern**
+along the flank (rows 62..199 alternate half width 0.3281 / 0.3125 every 8 rows — the body's side ribs) against the
+25 measured stations, which average them: the loft would have to carry a station on every rib boundary to follow it,
+and that is the wavy flank the straight-flank rule (turn 387) was introduced to stop.
