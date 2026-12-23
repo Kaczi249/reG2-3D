@@ -2670,6 +2670,11 @@ bool PoliceRoadblock::CreateRoadblock(u8 x, u8 y, u8 z, s32 orientation)
 
                 if (gCarManager_6C->CanAllocateCarOfKind(car_kind::roadblock_car_7))
                 {
+#if defined(GTA2_PORT)
+                    // Port: the army leaves the last lane open; the tank before it was counted twice (as still in a demo,
+                    // which plays as recorded)
+                    pCar = PortReplaying() ? pCar : NULL;
+#endif
                     switch (gCrewKind)
                     {
                         default:
@@ -3012,6 +3017,11 @@ bool PoliceRoadblock::CreateRoadblock(u8 x, u8 y, u8 z, s32 orientation)
 
                 if (gCarManager_6C->CanAllocateCarOfKind(car_kind::roadblock_car_7))
                 {
+#if defined(GTA2_PORT)
+                    // Port: the army leaves the last lane open; the tank before it was counted twice (as still in a demo,
+                    // which plays as recorded)
+                    pCar = PortReplaying() ? pCar : NULL;
+#endif
                     switch (gCrewKind)
                     {
                         default:
