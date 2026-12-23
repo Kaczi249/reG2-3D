@@ -6780,3 +6780,12 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   their tub is already narrowed by the hull scale.
 - Numbers: Sports Limousine 0.9374 -> 0.9537, Furore GT 0.9371 -> 0.9523, 17 models rebuilt, fleet 390 339
   triangles, slivers 16 983, plan IoU mean 0.9662, audits 83/83 clean.
+
+### Vulkan: the post pass's global illumination (turn 682)
+
+- On the Vulkan path the BLOOM option (`gl_bloom` 0..5, ENHANCED = 2) no longer blooms: it is the strength of a
+  screen-space diffuse bounce in the same post shader slot (0 = off, 0.44 at ENHANCED). `REG2_3D_GI=<f>` overrides
+  it for an A/B (read every frame, so the API's `env` flips it in one process). The GL renderer keeps its bloom.
+- `REG2_GI_TAPS` (shader define, default 8) is the tap count. The disc is 2.1 world cells at 0.44 and clamped to 3 %
+  of the screen; a pixel receives only the part of the gathered neighbourhood brighter than itself, in its own hue,
+  and 45 % less of it after dark (`uGiNight`).

@@ -1808,3 +1808,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      mapy i kształt (`LookupMapWord`/`LookupMapShape`), wpis wypełnienia (`LookupFill`: kafel, obrót, odbicie,
      rodzaj) i `mBake`; HUD pokazuje 6 linii (cell/pos, yaw/pitch/eye, see z map|FILL, block+face+shape+word,
      fill, słowa L/R/T/B/lid), a to samo jest w JSON-ie telemetrii (`see`).
+682. Vulkan: bloom na ścieżce Vulkana zamieniony na screen-space GI (`post.frag.glsl`: 8 tapów złotej spirali,
+     normalna z rekonstrukcji głębi ±1 teksel, dysk 2.1 komórki, `max(around - col, 0)` w własnym barwniku, noc
+     ×0.55); post GPU 0.12 → 0.20 ms, dzień: średnio +2.05 poziomu, cienie (0–30) +4.86; `REG2_3D_GI` A/B,
+     `BLOOM` = siła GI.

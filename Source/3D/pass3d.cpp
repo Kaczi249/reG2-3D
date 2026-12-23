@@ -2469,7 +2469,12 @@ struct PostValues
     float mPrevTan[2];
     float mBlur;
     // Turn 586: the post pass's image effects — bloom strength (0 off) and FXAA (1 on).
-    float mBloom, mFxaa;
+    // Turn 682: the Vulkan post pass runs the global illumination in the bloom's place; mGi is its strength (the
+    // same BLOOM option feeds it, REG2_3D_GI overrides it).
+    float mBloom, mFxaa, mGi;
+    // Turn 682: the night weight (row 14.z): the global illumination is scaled down after dark, where the frame is
+    // already dim and a screen-space ambient fill would wash the night out.
+    float mNight;
 };
 
 void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
@@ -2566,6 +2571,13 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
         bloom = 0.22f * static_cast<float>(PortSettings::Bloom());
     }
     p->mBloom = bloom;
+    // Turn 682: the Vulkan post pass's global illumination — the BLOOM option's level (0..5, ENHANCED = 2) as its
+    // strength, REG2_3D_GI=<f> overrides it for an A/B (0 turns it off). Read every frame, so the API's `env`
+    // command flips it in one process.
+    const char* pGiEnv = getenv("REG2_3D_GI");
+    p->mGi = (pGiEnv && *pGiEnv) ? static_cast<float>(atof(pGiEnv))
+                                 : 0.22f * static_cast<float>(PortSettings::Bloom());
+    p->mNight = sNight;
     const char* pFxaaEnv = getenv("REG2_3D_FXAA");
     p->mFxaa = (pFxaaEnv && *pFxaaEnv) ? (atoi(pFxaaEnv) ? 1.0f : 0.0f)
                                         : (PortSettings::AntiAliasing() ? 1.0f : 0.0f);
@@ -2591,7 +2603,7 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     FillPostValues(sPostFocus, &pv, false);
     if (sTopDownFrame)
     {
-        pv.mDof = pv.mRays = pv.mFlare = pv.mBlur = pv.mBloom = 0.0f;
+        pv.mDof = pv.mRays = pv.mFlare = pv.mBlur = pv.mBloom = pv.mGi = 0.0f;
     }
     // The rows of the PostFrame block in Source/3D/vulkan3d/post_frame.glsl, in order.
     pRows[0][0] = pv.mTexelX;
@@ -2628,8 +2640,10 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     }
     pRows[13][0] = pv.mPrevTan[0];
     pRows[13][1] = pv.mPrevTan[1];
-    pRows[14][0] = pv.mBloom;
+    // Turn 682: the Vulkan post pass's row 14.x is the global illumination strength (the GL pass keeps uBloom).
+    pRows[14][0] = pv.mGi;
     pRows[14][1] = pv.mFxaa;
+    pRows[14][2] = pv.mNight;
 }
 
 void PostProcess(GLRenderer* pRenderer, float focusDistance)

@@ -23866,3 +23866,54 @@ one of the bake's fill records (and with which tile, rotation and flip).
 - The telemetry JSON `see` object carries the same fields (bake, oneSided, block, side, mapword, shape, fill,
   dist), so the values can be read back without a screenshot: at `tp 45.3 111.9 2.2` the record read
   `block [44,109,1] side 4 shape 0 mapword 259 fill null` for the street lid under the reticle.
+
+## Turn 682 — Vulkan: the bloom pass became screen-space global illumination
+
+**What was wrong.** On the Vulkan path the post pass still ended with the GL renderer's bloom: a 16-tap bright-knee
+glow of the raw 3D picture, which lifted the highlights into a haze but did nothing for the shading — a shaded street
+beside a sunlit facade stayed as dark as one with nothing lit next to it.
+
+**What changed.** `Source/3D/shader/post.frag.glsl`, under `REG2_VK_UNIFORMS` the bloom block is replaced by a
+screen-space diffuse bounce (the GL branch keeps its bloom untouched):
+- `PostWorldPos(uv, out z)` rebuilds the world point under a texel from the depth target and the camera basis (the
+  motion blur's own reconstruction), `PostWorldNormal(...)` the facet normal from the depth reconstruction's
+  neighbours one texel either side; both are taken once at the top of `main()` (`giP`, `giZ`, `giN`).
+- 8-tap golden-angle spiral (`REG2_GI_TAPS`) over the finished picture, the disc sized in world cells
+  (`reachW = 1.0 + 2.5 * gi`, 2.1 cells at the ENHANCED level) so the street at your feet and the roof across the
+  road collect the same neighbourhood, clamped to 3 % of the screen. A tap is weighted by the cosine to the
+  receiver's normal and by the disc's area at that radius (`r²`, `cos / (1 + 1.4 d²)`), its colour clipped at 0.62
+  (a headlight or an explosion quad is a screen pixel, not an area light), the sky (`z > 150`) and taps past the
+  reach skipped.
+- The gathered colour is the neighbourhood average; the pixel receives `max(around - col, 0)` — only the part of the
+  neighbourhood brighter than itself — tinted by its own hue (its colour without its brightness, faded to neutral in
+  the near-black where a hue would be noise), `× uGi × 3.2`, and `×(1 - 0.45 * uGiNight)` after dark.
+- `vulkan3d/post_frame.glsl`: row 14.x is `uGi` (the same slot as `uBloom`), 14.z `uGiNight`; `pass3d.cpp`
+  `PostValues` gained `mGi`, `mNight`, `FillPostValues` sets `mGi` from `REG2_3D_GI` or `0.22 × PortSettings::Bloom()`
+  (ENHANCED 2 → 0.44) and `mNight = sNight`, `GetPostFrameValues` writes `pRows[14][0..2]` and zeroes `mGi` in the
+  top-down frame like the rest of the post values.
+
+**Measured** (TPP at 90,96, yaw 0, pitch -0.06, dist 4, noon 12 h, clear, 2560×1440; `env REG2_3D_GI 0` vs the
+default 0.44, same frame — the control pair taken back to back reads 0.001 mean difference): the frame goes
+63.09/68.38/64.75 → 65.08/70.59/66.72, mean lift **2.05 levels (0.3 % of 255)**; by luminance band of the
+unfilled frame — `0–30`: **+4.86** (39 % of the pixels), `30–60`: +0.65, `60–110`: +0.33, `110–170`: −0.28,
+`170–255`: +0.04 — the fill lands in the shadows, the lit surfaces keep their brightness. GPU cost
+(`REG2_3D_VKGPU=1`): post stage **0.12 → 0.20 ms** at 2560×1440 (8 taps), the frame's whole GPU chain 1.2 ms.
+
+**Tried and rejected** (all in the same shader, measured on the same view):
+- per-pixel rotation/radius jitter of the spiral: post 0.49–0.80 ms (three to four times the fixed spiral's cost —
+  the same offsets in every pixel hit the texture cache) and a visible stipple on the flat tarmac and on the walls
+  (mean |pixel − 3×3 mean| 5.93 vs 1.70 unfilled in a road patch); the fixed spiral with an `r²` radius weight
+  brings it to 0.0 (1.12 vs 0.40 including the scene's own detail).
+- normals from `dFdx/dFdy`: screen derivatives differ between the pixels of one 2×2 quad, so the cosine weight came
+  out per pixel and left dots on the road (1.30 vs 0.43); the ±1 texel reconstruction removed them (0.73 vs 0.49).
+- an additive gather (the whole neighbourhood added, `× 8.5/8`): lifted the mid tones and the lit bodies too, so a
+  white van washed out and its outline ghosted into the street; the `max(around - col, 0)` form lifts only what is
+  darker than its surroundings.
+- a wider disc (`1.5 + 5.0 * gi`, 5 % clamp): dark lift 8.42 but the near road picked up the sidewalk edge per pixel
+  (hf 1.33 vs 0.40) — kept the 2.1-cell disc.
+- a radius weight of `(1 - r²)` (near taps up): the gain then multiplies the pixel's own colour, 3.75× self-fill.
+
+**Note for the next A/B** of post effects: `env REG2_3D_GI ...` through the API re-renders one extra frame, and the
+motion blur smears the previous frame across it — a tight on/off pair shows ghost copies of the moving cars and peds
+that are the blur's, not the effect's. Screenshots taken back to back without an env command in between are the same
+frame (0.001), so a clean pair needs a static view or the pause menu.
