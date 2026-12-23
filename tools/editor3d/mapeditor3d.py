@@ -984,7 +984,7 @@ def gap_faces(m, edits=None):
                 hit = (x, y, level, SIDE_DIAG)
                 if not face_has_art(edits.get(hit)) and (diag_word_block(m, i, sb) & TILE_MASK) == 0:
                     out.append((hit, "diag"))
-        if shape != "diag" and (m.lid[i] & TILE_MASK) == 0 and not m.cell_is_air(x, y, level):
+        if shape == "flat" and (m.lid[i] & TILE_MASK) == 0 and not m.cell_is_air(x, y, level):
             hit = (x, y, level, SIDE_LID)
             if not face_has_art(edits.get(hit)) and topdown_lid_above(m, i) < 0:
                 out.append((hit, "lid"))
@@ -1243,6 +1243,8 @@ def build_edit_layer(m, edits, opts=None):
             gaps = opts.get("gap_set")
             if gaps is None or (x, y, level, side) not in gaps:
                 continue
+        if side == SIDE_LID and block_shape(m.slope[i]) != "flat":
+            continue  # wieko skosu / bloku częściowego nie jest kwadratem komórki — nie rysuj kwadratu w powietrzu
         w = e["word"]
         tile = w & TILE_MASK
         sb = m.slope[i] & 0xFC

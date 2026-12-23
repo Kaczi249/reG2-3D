@@ -23234,3 +23234,16 @@ Limousine 033 0.9374, Truck Cab SX 064 0.9378. What is left on the locomotive's 
 along the flank (rows 62..199 alternate half width 0.3281 / 0.3125 every 8 rows — the body's side ribs) against the
 25 measured stations, which average them: the loft would have to carry a station on every rib boundary to follow it,
 and that is the wavy flank the straight-flank rule (turn 387) was introduced to stop.
+
+## Turn 653 — no lid edit floats over a slope or a partial block
+
+The user: "nie wszędzie działa, dodatkowo pojawiają się w edytorze jakieś tekstury w powietrzu, skąd on to bierze?".
+
+- The "textures in the air" were the 108 `lid` edits t652 wrote on blocks whose top is **not a cell square** — 76 partial
+  (`part`) and 32 ramp blocks. The bake skips them (side 4 on a shaped block is rejected: exactly the `108 skipped` in
+  the t652 log), but the editor's `build_edit_layer` drew their edit quad flat at `level + 1` regardless of the shape —
+  a rectangle hanging over/above the slope. `build_edit_layer` now skips a `SIDE_LID` edit on a non-flat block and
+  `gap_faces` only lists a flat block's tile-0 lid as a gap (`shape == "flat"`), so `Uzupełnij…` can never create one.
+- Those 108 rows were taken out of `~/.local/share/reG2/data/edits3d_bil.csv` (26 072 → **25 965** rows: 7 466 walls,
+  13 268 undersides, 65 diagonals, 5 166 flat lids) — every row left is a face the bake can paint
+  (`kind/mapword/mode/flags/src/stamp` kept).
