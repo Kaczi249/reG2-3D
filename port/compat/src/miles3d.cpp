@@ -89,10 +89,10 @@ bool sLoaded;
 ALCdevice* sDevice;
 ALCcontext* sContext;
 bool sOpen; // the game's provider is open; the context outlives it, so reopening is instant
-// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's camera is the listener (Miles3D_SetListenerPose active): the game
-// hands over the emitter volume and the provider falls it off with the 3D distance from the listener itself. Off:
-// the top-down placement, where the game's own 2D volume (already fallen off with the distance from the character)
-// is only panned by the provider. Read by sound_obj's tick without the audio lock (port_Sound3DSpatial), so atomic.
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's camera is the listener (Miles3D_SetListenerPose active) and the
+// sounds have their height. Off: the top-down placement. In both the provider only pans the game's own volume, which
+// falls off with the distance from the character. Read by sound_obj's tick without the audio lock
+// (port_Sound3DSpatial), so atomic.
 std::atomic<bool> sSpatial{false};
 bool sHaveEfx;
 ALuint sEffect;
@@ -112,10 +112,7 @@ struct Sample3D
     S32 mLoopEnd;
     U32 mPlaysLeft;    // loop counts above 1: plays still to start, counted on wraps
     ALint mLastOffset; // sample offset at the previous render, to see the wraps
-    S32 mVolume;
-    // reG2-3D (t522): mPlaneDistance removed with the spatial listener falloff
-    float mMinDistance;
-    float mMaxDistance;
+    S32 mVolume; // reG2-3D: the game's own, with its falloff
 };
 
 // Where the listener hears from: this many world blocks above the plane of the sounds (see
@@ -393,26 +390,13 @@ void CountLoops()
         s->mLastOffset = offset;
     }
 }
-// reG2-3D (docs-3d/UPSTREAM-3D.md): the game's volume on the source. In the top-down placement the volume already
-// carries the 2D falloff from the character (sound_obj::CalcVolume), and the provider only places the sound, so it is
-// used as it is. With the TPP
-// camera as the listener the source gets the emitter volume and OpenAL falls it off with the inverse distance
-// between the reference and the maximum distance the game set (DirectSound3D's model: full up to the minimum,
-// 1/d beyond, constant past the maximum).
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the game's volume on the source, as it is in both views: it carries the falloff from
+// the character down to silence at the edge of the sound's range (sound_obj::CalcVolume), and the provider only places
+// the sound.
 void ApplyGain(Sample3D* s)
 {
-    // reG2-3D (t522): the spatial falloff below (marker inside the hunk for the upstream ledger)
+    // reG2-3D: in both views
     al.alSourcef(s->mSource, AL_GAIN, SDL_clamp(s->mVolume, 0, 127) / 127.0f);
-    if (!sSpatial)
-    {
-        al.alSourcef(s->mSource, AL_ROLLOFF_FACTOR, 0.0f);
-        return;
-    }
-    const float minDistance = s->mMinDistance > 0.0f ? s->mMinDistance : 1.0f;
-    const float maxDistance = s->mMaxDistance > minDistance ? s->mMaxDistance : minDistance;
-    al.alSourcef(s->mSource, AL_ROLLOFF_FACTOR, 1.0f);
-    al.alSourcef(s->mSource, AL_REFERENCE_DISTANCE, minDistance);
-    al.alSourcef(s->mSource, AL_MAX_DISTANCE, maxDistance);
 }
 } // namespace
 
@@ -485,12 +469,6 @@ void Miles3D_SetListenerPose(bool active, float x, float y, float height, float 
         const float orient[6] = {fx, fz, fy, ux, uz, uy};
         al.alListenerfv(AL_POSITION, pos);
         al.alListenerfv(AL_ORIENTATION, orient);
-    }
-    // The volumes come from sound_obj in two different shapes (port_Sound3DSpatial), and the distance model
-    // changes with the placement: bring every playing source over at once.
-    for (Sample3D* s : Samples())
-    {
-        ApplyGain(s);
     }
 }
 
@@ -569,8 +547,6 @@ DXDEC H3DSAMPLE AILCALL AIL_allocate_3D_sample_handle(HPROVIDER)
     s->mLoopCount = 1;
     s->mLoopEnd = -1;
     s->mVolume = 127;
-    s->mMinDistance = 1.0f;
-    s->mMaxDistance = 1.0f;
     al.alSourcei(s->mSource, AL_SOURCE_RELATIVE, AL_FALSE); // reG2-3D: 2D requests become relative in the TPP view
     al.alSourcef(s->mSource, AL_ROLLOFF_FACTOR, 0.0f);
     if (sHaveEfx)
@@ -706,29 +682,15 @@ DXDEC void AILCALL AIL_set_3D_position(H3DPOBJECT obj, F32 X, F32 Y, F32 Z)
     {
         al.alSourcei(s->mSource, AL_SOURCE_RELATIVE, AL_TRUE);
         al.alSource3f(s->mSource, AL_POSITION, 0.0f, 0.0f, 0.0f);
-        ApplyGain(s);
         return;
     }
     al.alSourcei(s->mSource, AL_SOURCE_RELATIVE, AL_FALSE);
-    al.alSource3f(s->mSource, AL_POSITION, X, Y - kListenerHeight, -Z);
-    // reG2-3D (t522): mPlaneDistance removed; ApplyGain does the spatial falloff
-    ApplyGain(s);
+    al.alSource3f(s->mSource, AL_POSITION, X, Y - kListenerHeight, -Z); // reG2-3D: a place only, no falloff
 }
 
-DXDEC void AILCALL
-AIL_set_3D_sample_float_distances(H3DSAMPLE h, F32 max_front_dist, F32 min_front_dist, F32, F32)
+// reG2-3D: the volume brings its own falloff (ApplyGain).
+DXDEC void AILCALL AIL_set_3D_sample_float_distances(H3DSAMPLE, F32, F32, F32, F32)
 {
-    LOCK;
-    Sample3D* s = S3(h);
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the port's cSampleManager hands over the maximum distance for both (the
-    // game's own volume already falls off in the top-down placement); the game's original minimum is a quarter of it
-    // (SetChannel3DDistances passes
-    // mMaxDistance >> 2). The 3D listener uses both for the inverse distance falloff.
-    const float maxDist = max_front_dist > 0.0f ? max_front_dist : 1.0f;
-    const float minDist = min_front_dist > 0.0f && min_front_dist < maxDist ? min_front_dist : maxDist * 0.25f;
-    s->mMinDistance = minDist;
-    s->mMaxDistance = maxDist;
-    ApplyGain(s);
 }
 
 #else

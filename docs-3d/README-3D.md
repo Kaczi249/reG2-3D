@@ -4669,12 +4669,11 @@ mode the listener in OpenAL is **the camera**: `Miles3D_SetListenerPose(active, 
 (`port/compat/src/miles3d.cpp`) — `x`, `y` are the camera minus the game listener in the map plane, `height` the camera's
 height above the game listener's plane (not the absolute z: streets sit at their block level), `fwd`/`up` the look
 direction in game axes. Turn 523: `at = M(fwd) = (fx, fz, fy)`, `up = M(up) = (ux, uz, uy)` (the earlier `at = −M(fwd)` was
-the mirror of the camera's right vector, so left and right were swapped); with `sSpatial` set the provider does a real 3D
-mix — the game hands over the **emitting** volume (`sound_obj::AddSampleToRequestedQueue` skips the `mnVolume` copy in this
-mode) and the source's height (`position.mZ`), and OpenAL applies the inverse-distance falloff from the listener with the
-game's distances (`reference = max/4`, `max = mMaxDistance`, `rolloff = 1`); requests at the origin (the game's 2D sounds,
-`mbIs2D`) are `AL_SOURCE_RELATIVE` and stay centred on the listener. Switching the view re-applies the gain/distance model
-on every playing source through `port_Sound3DSpatial()`. `frame3d.cpp` calls it after `BuildCamera` (from
+the mirror of the camera's right vector, so left and right were swapped); with `sSpatial` set the
+source gets its height too (`position.mZ`) and requests at the origin (the game's 2D sounds, `mbIs2D`) are
+`AL_SOURCE_RELATIVE` and stay centred on the listener. The loudness is the game's own in both views
+(`sound_obj::AddSampleToRequestedQueue` copies `mnVolume` into `mnEmittingVolume`): it falls to silence at the edge of a
+sound's range, which OpenAL's inverse distance never does. `frame3d.cpp` calls it after `BuildCamera` (from
 `pPed->get_car()`/`get_cam_x/y()` and `get_cam_z`/`GetXYZ` like `InterrogateAudioEntities`), and in `TopDownLighting` it
 zeroes the pose (turn 175: it no longer disables the 3D provider on view change). 3D mode enables the game's 3D sound
 option **once**, when the TPP view first appears, and leaves it enabled — `Set3DSound` calls `Terminate`/

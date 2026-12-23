@@ -99,6 +99,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/src/gun_fx.cpp` | 43 | 3D gun effects hooks (3D quads, casings, muzzle flash). |
 | `port/src/menu.hpp` | 32 | declarations for the pause-menu API used by the 3D/pause modules. |
 | `port/src/minimap.hpp` | 9 | declarations for the map focus keys / waypoint. |
+| `port/src/net_hooks.hpp` | 6 | declaration of `port_Sound3DSpatial`. |
 | `port/src/pause_menu.cpp` | 137 | pause-menu hooks for the full-screen tabs and the map page. |
 | `port/src/prompts.cpp` | 18 | prompt atlas lookups for the new arrow cells. |
 | `port/src/prompts.hpp` | 8 | declarations for the prompt atlas entries. |
