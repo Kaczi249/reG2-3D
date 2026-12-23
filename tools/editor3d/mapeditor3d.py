@@ -41,6 +41,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 import numpy as np
 
@@ -113,6 +114,68 @@ DIAGONAL_TOPS = {
     0xCC: [(0, 1, 2)],
     0xD0: [(3, 0, 1)],
 }
+
+
+# Trójstronne diagonale (slope 0xC4..0xD0): w słowie wieka stoi wtedy kafel 1023 (dummy) i gra rysuje trójkąt
+# szczytu kaflem ściany bocznej (MapRenderer::Draw3SidedDiagonal*: draw_triangle z gBlockLeft / gBlockRight).
+# Kształt -> (róg szczytu w tablicy face_corners(SIDE_LID), bok z kaflem).
+THREE_SIDED_TOPS = {
+    0xC4: ((2, 3, 1), "left"),    # UP_LEFT:    szczyt (x+1, y+1), dół (x, y+1), (x+1, y)
+    0xC8: ((3, 0, 2), "right"),   # UP_RIGHT:   szczyt (x, y+1), dół (x, y), (x+1, y+1)
+    0xCC: ((1, 2, 0), "left"),    # DOWN_LEFT:  szczyt (x+1, y), dół (x+1, y+1), (x, y)
+    0xD0: ((0, 1, 3), "right"),   # DOWN_RIGHT: szczyt (x, y), dół (x+1, y), (x, y+1)
+}
+# UV trójkąta trójstronnego (szczyt 1, dwa rogi dołu) — TransformTriangleUVsThreeSided z MapRenderer.cpp.
+THREE_SIDED_UVS = ([(32.0, 0.0), (63.5, 63.5), (0.0, 63.5)])
+
+
+def tri3_uvs(mode, verts):
+    """UV trójkąta trójstronnego po obrocie/lustrze (word >> 13, 8 przypadków z MapRenderer::draw_triangle)."""
+    out = [list(p) for p in verts]
+
+    def flip_u(v):
+        if v[0] == 0.0:
+            v[0] = 63.5
+        elif v[0] > 32.0:
+            v[0] = 0.0
+
+    for v in out:
+        if mode == 1:      # 0x2000 lustro
+            flip_u(v)
+        elif mode == 2:    # 0x4000
+            if v[0] == 0.0:
+                v[0] = 63.5
+            elif v[0] == 32.0:
+                v[0], v[1] = 0.0, 32.0
+            else:
+                v[1] = 0.0
+        elif mode == 3:    # 0x6000
+            if v[0] == 0.0:
+                v[0], v[1] = 63.5, 0.0
+            elif v[0] == 32.0:
+                v[0], v[1] = 0.0, 32.0
+        elif mode == 4:    # 0x8000
+            if v[0] == 0.0:
+                v[0], v[1] = 63.5, 0.0
+            elif v[0] == 32.0:
+                v[1] = 63.5
+            else:
+                v[0], v[1] = 0.0, 0.0
+        elif mode == 5:    # 0xA000
+            v[1] = 63.5 if v[0] == 32.0 else 0.0
+        elif mode == 6:    # 0xC000
+            if v[0] == 0.0:
+                v[1] = 0.0
+            elif v[0] == 32.0:
+                v[0], v[1] = 63.5, 32.0
+            else:
+                v[0] = 0.0
+        elif mode == 7:    # 0xE000
+            if v[0] == 32.0:
+                v[0], v[1] = 63.5, 32.0
+            elif v[0] > 32.0:
+                v[0], v[1] = 0.0, 0.0
+    return out
 
 
 def face_collides(word):
@@ -443,6 +506,63 @@ def registry_template(game_root):
     return texts[0] + "\n" + debug
 
 
+def sty_chunks(path):
+    """Chunki pliku .sty: {tag: bajty} — nagłówek GBST + s16 wersja, potem 4-bajtowy tag i u32 rozmiar."""
+    data = open(path, "rb").read()
+    if data[:4] != b"GBST":
+        raise RuntimeError("%s: to nie jest plik STY (%r)" % (path, data[:4]))
+    out = {}
+    pos = 6
+    while pos + 8 <= len(data):
+        tag = data[pos:pos + 4]
+        size = struct.unpack_from("<I", data, pos + 4)[0]
+        out[tag] = data[pos + 8:pos + 8 + size]
+        pos += 8 + size
+    return out
+
+
+def atlas_from_sty(sty_path):
+    """Atlas 32×32 kafli 64 px zbudowany wprost z pliku .sty — bez gry i bez zrzutów.
+
+    Układ (ten sam co w zrzucie gry i w kunerd/arrie, adzierzanowski/gta2-map-editor):
+    - TILE to strony 256×256 bajtów, strona = 4×4 kafle 64×64, kafel `t` leży na stronie `t // 16`,
+    - PALX[t] to numer palety kolorów, PPAL to strony po 64 palety × 256 kolorów: kolor `c` palety `p` leży
+      pod offsetem 4·(c·64 + p % 64) strony p // 64 (BGRA), indeks 0 = przezroczysty.
+    Zwraca numpy (ATLAS_SIZE, ATLAS_SIZE, 4) RGBA."""
+    chunks = sty_chunks(sty_path)
+    if b"TILE" not in chunks or b"PPAL" not in chunks or b"PALX" not in chunks:
+        raise RuntimeError("%s: brak chunków TILE/PPAL/PALX" % sty_path)
+    tile = np.frombuffer(chunks[b"TILE"], dtype=np.uint8)
+    ppal = np.frombuffer(chunks[b"PPAL"], dtype=np.uint8)
+    palx = np.frombuffer(chunks[b"PALX"], dtype="<u2")
+    atlas = np.zeros((ATLAS_SIZE, ATLAS_SIZE, 4), dtype=np.uint8)
+    pages = min(tile.size // 0x10000, palx.size // 16, (ATLAS_SIZE // TILE_PX) ** 2 // 16)
+    idx = np.arange(4)[None, :]
+    for page_id in range(pages):
+        page = tile[page_id * 0x10000:(page_id + 1) * 0x10000].reshape(256, 256)
+        for ty in range(4):
+            for tx in range(4):
+                tid = 16 * page_id + ty * 4 + tx
+                pal_id = int(palx[tid])
+                base = (pal_id // 64) * 0x10000
+                off = 4 * (np.arange(256) * 64 + (pal_id % 64))
+                colours = ppal[base + off[:, None] + idx] if base + off[-1] + 4 <= ppal.size else None
+                if colours is None:
+                    continue
+                sub = page[ty * TILE_PX:(ty + 1) * TILE_PX, tx * TILE_PX:(tx + 1) * TILE_PX]
+                bgra = colours[sub]
+                out = np.empty_like(bgra)
+                out[..., 0] = bgra[..., 2]
+                out[..., 1] = bgra[..., 1]
+                out[..., 2] = bgra[..., 0]
+                out[..., 3] = 255
+                out[sub == 0, 3] = 0
+                x0 = (tid % ATLAS_COLS) * TILE_PX
+                y0 = (tid // ATLAS_COLS) * TILE_PX
+                atlas[y0:y0 + TILE_PX, x0:x0 + TILE_PX] = out
+    return atlas
+
+
 def dump_atlas_with_game(style, dump_map, script, game_root, out_rgba, log_func=print):
     """Robi jeden ukryty bake z REG2_3D_TILEATLAS w tymczasowym folderze gry (styl = `style`)."""
     binary = game_binary()
@@ -498,14 +618,22 @@ def dump_atlas_with_game(style, dump_map, script, game_root, out_rgba, log_func=
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def ensure_atlas(style, dump_map, script, game_root, rebuild=False, log_func=print):
-    """-> ścieżka cache'owanego PNG atlasu kafli danego stylu (robi go grą tylko przy pierwszym użyciu)."""
+def ensure_atlas(style, dump_map, script, game_root, sty_path=None, rebuild=False, log_func=print):
+    """-> ścieżka cache'owanego PNG atlasu kafli danego stylu. Atlas składany jest wprost z pliku .sty
+    (`atlas_from_sty`); gra robi zrzut tylko wtedy, gdy w .sty nie ma chunków TILE/PPAL/PALX."""
     folder = os.path.join(cache_dir(), style)
     png = os.path.join(folder, "atlas.png")
     if os.path.exists(png) and not rebuild:
         return png
     os.makedirs(folder, exist_ok=True)
     from PIL import Image
+
+    if sty_path:
+        try:
+            Image.fromarray(atlas_from_sty(sty_path), "RGBA").save(png)
+            return png
+        except Exception as error:
+            log_func("atlas z %s nie wyszedł (%s) — zrzut grą" % (os.path.basename(sty_path), error))
 
     raw = os.path.join(folder, "atlas_%d.rgba" % os.getpid())
     error = dump_atlas_with_game(style, dump_map, script, game_root, raw, log_func)
@@ -520,7 +648,17 @@ def ensure_atlas(style, dump_map, script, game_root, rebuild=False, log_func=pri
     return png
 
 
+EDIT_COLUMNS = ["x", "y", "level", "side", "tile", "word", "kind", "mapword", "mode", "flags", "src", "stamp"]
+SIDE_KINDS = ("wall", "wall", "wall", "wall", "lid", "under", "diag")
+
+
+def side_kind(side):
+    return SIDE_KINDS[side] if 0 <= side < len(SIDE_KINDS) else "?"
+
+
 def read_edits(path):
+    """Czyta plik edycji: pierwsze 6 kolumn (x,y,level,side,tile,word) to format, który czyta gra; reszta
+    (kind,mapword,mode,flags,src,stamp) to opis do analizy — starsze pliki bez nich też się wczytują."""
     edits = []
     if not os.path.exists(path):
         return edits
@@ -528,20 +666,39 @@ def read_edits(path):
         for row in csv.DictReader(handle):
             try:
                 word = int(str(row["word"]).strip(), 16) & 0xFFFF
-                edits.append({"x": int(row["x"]), "y": int(row["y"]), "level": int(row["level"]),
-                              "side": int(row["side"]), "tile": int(row["tile"]), "word": word})
+                side = int(row["side"])
+                record = {"x": int(row["x"]), "y": int(row["y"]), "level": int(row["level"]), "side": side,
+                          "tile": int(row["tile"]), "word": word, "kind": side_kind(side), "mapword": 0,
+                          "mode": (word >> 13) & 7, "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT),
+                          "src": "", "stamp": ""}
+                if row.get("kind"):
+                    record["kind"] = str(row["kind"])
+                if row.get("mapword"):
+                    record["mapword"] = int(str(row["mapword"]).strip(), 16) & 0xFFFF
+                if row.get("mode"):
+                    record["mode"] = int(row["mode"])
+                if row.get("flags"):
+                    record["flags"] = int(str(row["flags"]).strip(), 16)
+                record["src"] = str(row.get("src") or "")
+                record["stamp"] = str(row.get("stamp") or "")
+                edits.append(record)
             except (KeyError, ValueError, TypeError):
                 continue
     return edits
 
 
 def write_edits(path, edits):
+    """Zapisuje edycje W OSOBNYM PLIKU (nigdy do .gmp/.sty): co, gdzie i jak zostało pomalowane."""
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     with open(path, "w", newline="") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["x", "y", "level", "side", "tile", "word"])
+        writer.writerow(EDIT_COLUMNS)
         for e in sorted(edits, key=lambda e: (e["level"], e["y"], e["x"], e["side"])):
-            writer.writerow([e["x"], e["y"], e["level"], e["side"], e["tile"], "%04x" % (e["word"] & 0xFFFF)])
+            writer.writerow([e["x"], e["y"], e["level"], e["side"], e["tile"], "%04x" % (e["word"] & 0xFFFF),
+                             e.get("kind", side_kind(e["side"])), "%04x" % (e.get("mapword", 0) & 0xFFFF),
+                             e.get("mode", (e["word"] >> 13) & 7),
+                             "%03x" % (e.get("flags", e["word"] & (BIT_WALL | BIT_BULLET | BIT_FLAT)) & 0xFFF),
+                             e.get("src", ""), e.get("stamp", "")])
 
 
 # =====================================================================================================================
@@ -828,7 +985,17 @@ def build_mesh(m, opts):
         elif shape == "diag":
             w = m.lid[i]
             tile = w & TILE_MASK
-            if face_visible(m, i, SIDE_LID, opts):
+            if sb in THREE_SIDED_TOPS and tile == 1023:
+                # trójstronna diagonal: wieko to dummy 1023, szczyt idzie kaflem ściany bocznej (jak w grze)
+                corners3, src = THREE_SIDED_TOPS[sb]
+                sw = m.left[i] if src == "left" else m.right[i]
+                if face_visible(m, i, SIDE_LID, opts) and (sw & TILE_MASK) != 0:
+                    c = face_corners(x, y, level, SIDE_LID)
+                    uv3 = tri3_uvs((sw >> 13) & 7, THREE_SIDED_UVS)
+                    b = buf(level, x, y)
+                    tri(b, c[corners3[0]], c[corners3[1]], c[corners3[2]],
+                        uv3[0], uv3[1], uv3[2], sw & TILE_MASK)
+            elif face_visible(m, i, SIDE_LID, opts):
                 c = face_corners(x, y, level, SIDE_LID)
                 uv = face_tile_uv(SIDE_LID, w)
                 b = buf(level, x, y)
@@ -990,6 +1157,34 @@ out vec4 outColor;
 void main() { outColor = uColor; }"""
 
 
+def frustum_planes(cam, fwd, right, up, fov_deg, aspect, near, far):
+    """Sześć płaszczyzn widoku (normalna, d): punkt p jest w środku, gdy dot(n, p) + d >= 0."""
+    th = math.tan(math.radians(fov_deg) * 0.5)
+    tx = th * aspect
+    f, r, u = np.asarray(fwd, float), np.asarray(right, float), np.asarray(up, float)
+    c = np.asarray(cam, float)
+    cf, cr, cu = float(f @ c), float(r @ c), float(u @ c)
+    out = []
+    for n, d in ((f, -(cf + near)), (-f, cf + far),
+                 (tx * f - r, -(tx * cf - cr)), (tx * f + r, -(tx * cf + cr)),
+                 (th * f - u, -(th * cf - cu)), (th * f + u, -(th * cf + cu))):
+        ln = float(np.linalg.norm(n))
+        if ln > 1e-9:
+            out.append((tuple(float(v / ln) for v in n), float(d / ln)))
+    return out
+
+
+def aabb_outside(bmin, bmax, planes):
+    """Czy prostopadłościan jest cały za którąś płaszczyzną widoku (do odsiewania chunków)."""
+    for n, d in planes:
+        x = bmax[0] if n[0] > 0.0 else bmin[0]
+        y = bmax[1] if n[1] > 0.0 else bmin[1]
+        z = bmax[2] if n[2] > 0.0 else bmin[2]
+        if n[0] * x + n[1] * y + n[2] * z + d < 0.0:
+            return True
+    return False
+
+
 def set_uniform(prog, name, *values):
     """setUniformValue po lokacji: PySide6 nie przyjmuje nazwy jako str, a pojedynczego floata/int trzeba
     podać przez setUniformValue1f/1i (przeciążenie template'owe po cichu nic nie ustawia)."""
@@ -1053,6 +1248,7 @@ class MapView(QOpenGLWidget):
     """Widok mapy: swobodna kamera, wskazywanie ścian (DDA), podświetlenie zaznaczenia i punktów startu."""
 
     picked = QtCore.Signal(object)
+    _gl_logged = False
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1060,7 +1256,7 @@ class MapView(QOpenGLWidget):
         self.setMinimumSize(480, 320)
         self.map = None
         self.opts = {"levels": [True] * 8, "empty": False, "xray": False, "under": True, "fog": True,
-                     "hidden_only": False, "gaps_only": False, "gap_set": None, "marks": True, "checker": True,
+                     "hidden_only": False, "gaps_only": False, "gap_set": None, "marks": True, "checker": False,
                      "speed": 14.0, "far": 220.0, "fov": 75.0, "gamma": 1.0}
         self.edits = {}
         self.chunks = []
@@ -1137,8 +1333,8 @@ class MapView(QOpenGLWidget):
 
     def _do_rebuild(self):
         self._pending = False
-        for buf, _n, _c, _l in self.chunks + self.edit_chunks:
-            buf.destroy()
+        for chunk in self.chunks + self.edit_chunks:
+            chunk[0].destroy()
         self.chunks = []
         self.edit_chunks = []
         self.chunks = self._upload(build_mesh(self.map, self.opts))
@@ -1154,12 +1350,33 @@ class MapView(QOpenGLWidget):
             buf.setUsagePattern(QtOpenGL.QOpenGLBuffer.UsagePattern.StaticDraw)
             buf.allocate(arr.tobytes(), arr.nbytes)
             buf.release()
-            out.append((buf, arr.shape[0], np.array([cx * 32 + 16.0, cy * 32 + 16.0, level + 0.5]), level))
+            x0, y0 = float(cx * 32), float(cy * 32)
+            # (bufor, liczba wierzchołków, poziom, środek xyz, promień, AABB min, AABB max)
+            out.append((buf, arr.shape[0], level, x0 + 16.0, y0 + 16.0, float(level) + 0.5, 23.0,
+                        (x0, y0, float(level) - 0.05), (x0 + 32.0, y0 + 32.0, float(level) + 1.05)))
         return out
 
     # -- GL ----------------------------------------------------------------------------------------------------------
 
+    @staticmethod
+    def _log_gl(handle):
+        """Jedna linia do logu: czy widok leci na karcie graficznej, czy na programowym rastrze."""
+        try:
+            from OpenGL import GL as _GL
+            vendor = _GL.glGetString(_GL.GL_VENDOR)
+            renderer = _GL.glGetString(_GL.GL_RENDERER)
+            version = _GL.glGetString(_GL.GL_VERSION)
+            text = "%s | %s | %s" % (vendor, renderer, version)
+        except Exception:
+            text = "OpenGL %d.%d %s" % (handle.format().majorVersion(), handle.format().minorVersion(),
+                                        handle.format().profile())
+        sys.stderr.write("[editor3d] GL: %s\n" % text)
+        sys.stderr.flush()
+
     def initializeGL(self):
+        if not MapView._gl_logged:
+            MapView._gl_logged = True
+            self._log_gl(self)
         # Qt woła initializeGL ponownie, gdy wymieni kontekst GL (pierwsze pokazanie okna, przeniesienie widgetu).
         # Obiekty z poprzedniego kontekstu są wtedy martwe: atlas, geometria i VAO muszą powstać od nowa,
         # inaczej próbkowanie tekstury daje czerń.
@@ -1184,8 +1401,8 @@ class MapView(QOpenGLWidget):
             self.makeCurrent()
         except Exception:
             pass
-        for buf, _n, _c, _l in self.chunks + self.edit_chunks:
-            buf.destroy()
+        for chunk in self.chunks + self.edit_chunks:
+            chunk[0].destroy()
         self.chunks = []
         self.edit_chunks = []
         if self.tex is not None:
@@ -1229,7 +1446,7 @@ class MapView(QOpenGLWidget):
         if img is None:
             return
         img = img.convertedTo(QtGui.QImage.Format_RGBA8888).copy()
-        if self.opts.get("checker", True):
+        if self.opts.get("checker", False):
             # kafel 0 (puste słowo) = różowa szachownica: widać ściany bez kafla w mapie (bez tego są przezroczyste,
             # tak jak w obrazie 2D gry — i tak wyglądały w wersji web)
             painter = QtGui.QPainter(img)
@@ -1286,18 +1503,33 @@ class MapView(QOpenGLWidget):
         if self.tex is not None:
             self.tex.bind(0)
         drawn = 0
-        far = self.opts["far"] + 48.0
-        for buf, n, centre, level in self.chunks:
-            if not self.opts["levels"][level]:
+        far = float(self.opts["far"]) + 48.0
+        far2 = far * far
+        fwd, right, up = self.basis()
+        planes = frustum_planes(self.cam, fwd, right, up, self.opts["fov"], max(1, w) / max(1, h),
+                                0.05, far)
+        cx, cy, cz = float(self.cam[0]), float(self.cam[1]), float(self.cam[2])
+        levels = self.opts["levels"]
+        visible = []
+        for chunk in self.chunks:
+            if not levels[chunk[2]]:
                 continue
-            if float(np.linalg.norm(centre - self.cam)) > far:
+            dx, dy, dz = chunk[3] - cx, chunk[4] - cy, chunk[5] - cz
+            d2 = dx * dx + dy * dy + dz * dz
+            reach = far2 + chunk[6] * chunk[6]
+            if d2 > reach:
                 continue
-            self._draw_buffer(prog, buf, n)
-            drawn += n // 6
-        for buf, n, _centre, level in self.edit_chunks:
-            if not self.opts["levels"][level]:
+            if aabb_outside(chunk[7], chunk[8], planes):
                 continue
-            self._draw_buffer(prog, buf, n)
+            visible.append((d2, chunk))
+        visible.sort(key=lambda item: item[0])
+        for _d2, chunk in visible:
+            self._draw_buffer(prog, chunk[0], chunk[1])
+            drawn += chunk[1] // 6
+        for chunk in self.edit_chunks:
+            if not levels[chunk[2]]:
+                continue
+            self._draw_buffer(prog, chunk[0], chunk[1])
 
         # --- zaznaczenie i punkty startu ---
         ps = self.prog_solid
@@ -2070,6 +2302,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.redo_stack = []
         self.clipboard = None
         self.eyedropper = False
+        self.tile_src = "paleta"
         self.spawn_points = []
         self._tick_count = 0
         self.gaps = []
@@ -2225,7 +2458,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.act_gaps.triggered.connect(self.options_changed)
         self.act_checker = m_view.addAction("Szachownica na ścianach bez kafla (braki)")
         self.act_checker.setCheckable(True)
-        self.act_checker.setChecked(True)
+        self.act_checker.setChecked(False)
         self.act_checker.setShortcut(QtGui.QKeySequence("T"))
         self.act_checker.triggered.connect(self.options_changed)
         self.act_marks = m_view.addAction("Znaczniki braków w widoku")
@@ -2393,8 +2626,9 @@ class EditorWindow(QtWidgets.QMainWindow):
         try:
             style, script = resolve_map(self.data_dir, name)
             gmp = find_file(self.data_dir, name + ".gmp")
-            atlas = ensure_atlas(style, name, script, self.game_root, rebuild=self.args.rebuild_atlas,
-                                 log_func=lambda *_a: None)
+            sty_path = find_file(self.data_dir, style + ".sty")
+            atlas = ensure_atlas(style, name, script, self.game_root, sty_path=sty_path,
+                                 rebuild=self.args.rebuild_atlas, log_func=lambda *_a: None)
             m = MapData(gmp)
         except Exception as error:
             QtWidgets.QMessageBox.critical(self, "Nie udało się otworzyć mapy", str(error))
@@ -2429,7 +2663,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.refresh_gaps()
         self.status_map.setText("%s · styl %s · %s bloków · edycje: %s" % (name, style, m.count, self.edits_path))
         self.msg("Wczytano %s: %d bloków, %d edycji, %d punktów startu, %d braków "
-                 "(różowa szachownica = ściana bez kafla w mapie; T ją wyłącza)" %
+                 "(T = szachownica na ścianach bez kafla, N = następny brak)" %
                  (name, m.count, len(self.edits), len(self.spawn_points), len(self.gaps)))
 
     def resolve_spawns(self):
@@ -2461,6 +2695,7 @@ class EditorWindow(QtWidgets.QMainWindow):
                 w = self.current_word(hit)
                 tile = w & TILE_MASK
                 if tile:
+                    self.tile_src = "kroplomierz"
                     self.tile_spin.setValue(tile)
                     self.mode_combo.setCurrentIndex((w >> 13) & 7)
                     self.palette.set_selected(tile)
@@ -2545,6 +2780,18 @@ class EditorWindow(QtWidgets.QMainWindow):
             word |= BIT_FLAT
         return word
 
+    def make_edit(self, hit, word, src):
+        """Rekord edycji z pełnym opisem ściany (plik do analizy): co, gdzie, jaki kafel, obrót, flagi, słowo mapy
+        przed edycją i skąd kafel przyszedł."""
+        x, y, level, side = hit
+        i = self.map.block_at(x, y, level) if self.map is not None else -1
+        mapword = face_map_word(self.map, i, side) if i >= 0 else 0
+        word &= 0xFFFF
+        return {"x": x, "y": y, "level": level, "side": side, "tile": word & TILE_MASK, "word": word,
+                "kind": side_kind(side), "mapword": mapword, "mode": (word >> 13) & 7,
+                "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT), "src": src,
+                "stamp": time.strftime("%Y-%m-%dT%H:%M:%S")}
+
     def _push_undo(self):
         self.undo_stack.append({k: dict(v) for k, v in self.edits.items()})
         if len(self.undo_stack) > 200:
@@ -2555,7 +2802,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         if record:
             self._push_undo()
         x, y, level, side = hit
-        self.edits[hit] = {"x": x, "y": y, "level": level, "side": side, "tile": word & TILE_MASK, "word": word}
+        self.edits[hit] = self.make_edit(hit, word, "reka")
         self.after_edits()
 
     def remove_edit(self, hit):
@@ -2588,8 +2835,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             i = self.map.block_at(x, y, level)
             if i >= 0 and topdown_sees(self.map, i, side):
                 seen += 1
-            self.edits[hit] = {"x": x, "y": y, "level": level, "side": side, "tile": word & TILE_MASK,
-                               "word": word}
+            self.edits[hit] = self.make_edit(hit, word, self.tile_src)
         self.after_edits()
         self.note_tile(word & TILE_MASK)
         msg = "Nałożono kafel %d na %d ścian" % (word & TILE_MASK, len(self.selection))
@@ -2624,8 +2870,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         word = self.word_from_inputs()
         self._push_undo()
         for hx, hy, hl, hs in region:
-            self.edits[(hx, hy, hl, hs)] = {"x": hx, "y": hy, "level": hl, "side": hs,
-                                            "tile": word & TILE_MASK, "word": word}
+            self.edits[(hx, hy, hl, hs)] = self.make_edit((hx, hy, hl, hs), word, "kubelek")
         self.after_edits()
         self.note_tile(word & TILE_MASK)
         self.msg("Kubełek: kafel %d na %d ścian%s" % (word & TILE_MASK, len(region),
@@ -2657,6 +2902,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         row = self.recent_list.row(item)
         if 0 <= row < len(self.recent):
             tile = self.recent[row]
+            self.tile_src = "paleta"
             self.tile_spin.setValue(tile)
             self.palette.set_selected(tile)
             self.msg("Kafel %d" % tile)
@@ -2681,7 +2927,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             mode = mode_rotate(mode) if kind == "rotate" else (mode ^ 1)
             word = base | (mode << 13) | tile
             x, y, level, side = hit
-            self.edits[hit] = {"x": x, "y": y, "level": level, "side": side, "tile": tile, "word": word}
+            self.edits[hit] = self.make_edit(hit, word, "obrot" if kind == "rotate" else "lustro")
         self.after_edits()
 
     def tile_from_ceiling(self):
@@ -2694,6 +2940,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.msg("Nie znalazłem sufitu z kaflem nad tą ścianą")
             return
         tile, mode, where = got
+        self.tile_src = "sufit"
         self.tile_spin.setValue(tile)
         self.mode_combo.setCurrentIndex(mode)
         self.palette.set_selected(tile)
@@ -2706,6 +2953,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             return
         hit = self.selection[-1]
         tile, mode, where = suggestion_smart(self.map, hit)
+        self.tile_src = "inteligentnie"
         self.tile_spin.setValue(tile)
         self.mode_combo.setCurrentIndex(mode)
         self.palette.set_selected(tile)
@@ -2726,7 +2974,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self._push_undo()
         for hit in self.selection:
             x, y, level, side = hit
-            self.edits[hit] = {"x": x, "y": y, "level": level, "side": side, "tile": w & TILE_MASK, "word": w}
+            self.edits[hit] = self.make_edit(hit, w, "schowek")
         self.after_edits()
         self.msg("Wklejono na %d ścian" % len(self.selection))
 
@@ -2774,7 +3022,7 @@ class EditorWindow(QtWidgets.QMainWindow):
                 continue
             word = (w & ~(TILE_MASK | 0xE000)) | tile | (mode << 13)
             x, y, level, side = hit
-            self.edits[hit] = {"x": x, "y": y, "level": level, "side": side, "tile": tile, "word": word}
+            self.edits[hit] = self.make_edit(hit, word, "auto:podpowiedz")
         self.after_edits(True)
         self.msg("Uzupełniono %d ścian" % len(todo))
 
@@ -2931,14 +3179,15 @@ class EditorWindow(QtWidgets.QMainWindow):
                 continue
             if kind == "under" and (self.map.lid[i] & TILE_MASK) != 0:
                 word = self.map.lid[i]
+                src = "braki:wieko"
             else:
+                src = "braki:podpowiedz"
                 tile, mode, _where = suggestion_smart(self.map, hit)
                 if not tile:
                     continue
                 base = self.current_word(hit)
                 word = (base & ~(TILE_MASK | 0xE000)) | tile | (mode << 13)
-            self.edits[hit] = {"x": x, "y": y, "level": level, "side": side,
-                               "tile": word & TILE_MASK, "word": word}
+            self.edits[hit] = self.make_edit(hit, word, src)
             done += 1
         self.after_edits(True)
         self.msg("Uzupełniono %d braków (%s)" % (done, ", ".join(GAP_NAMES[k] for k in GAP_KINDS if k in kinds)))
@@ -2997,8 +3246,14 @@ class EditorWindow(QtWidgets.QMainWindow):
             i = self.map.block_at(e["x"], e["y"], e["level"])
             base = self.current_map_word(i, e["side"]) if i >= 0 else 0
             rows.append({"x": e["x"], "y": e["y"], "level": e["level"], "side": e["side"],
-                         "sideName": SIDE_SHORT[e["side"]], "tile": e["tile"], "word": "%04x" % e["word"],
-                         "mapWord": "%04x" % base, "mapTile": base & TILE_MASK})
+                         "sideName": SIDE_SHORT[e["side"]], "kind": e.get("kind", side_kind(e["side"])),
+                         "tile": e["tile"], "word": "%04x" % e["word"],
+                         "mode": (e["word"] >> 13) & 7,
+                         "flip": bool(e["word"] & 0x2000), "rotation": (e["word"] >> 14) & 3,
+                         "wall": bool(e["word"] & BIT_WALL), "bulletWall": bool(e["word"] & BIT_BULLET),
+                         "flat": bool(e["word"] & BIT_FLAT),
+                         "mapWord": "%04x" % base, "mapTile": base & TILE_MASK, "src": e.get("src", ""),
+                         "stamp": e.get("stamp", "")})
         with open(path, "w", encoding="utf-8") as handle:
             json.dump({"map": self.map_name, "edits": rows}, handle, indent=1)
         self.msg("Raport: %d edycji -> %s" % (len(rows), path))
@@ -3034,6 +3289,7 @@ class EditorWindow(QtWidgets.QMainWindow):
 
     def _palette_chosen(self, tile):
         self.tile_spin.setValue(tile)
+        self.tile_src = "paleta"
         self.note_tile(tile)
 
     def _palette_search(self):
@@ -3082,7 +3338,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.view.opts["fog"] = self.act_fog.isChecked()
         self.view.opts["hidden_only"] = self.act_hidden.isChecked()
         self.view.opts["marks"] = self.act_marks.isChecked()
-        if self.view.opts.get("checker", True) != self.act_checker.isChecked():
+        if self.view.opts.get("checker", False) != self.act_checker.isChecked():
             self.view.opts["checker"] = self.act_checker.isChecked()
             self.view._atlas_dirty = True
         self.view.opts["gaps_only"] = self.act_gaps.isChecked()
@@ -3222,12 +3478,15 @@ def main(argv=None):
     parser.add_argument("--rebuild-atlas", action="store_true", help="zrób atlas kafli jeszcze raz grą")
     args = parser.parse_args(argv)
 
+    QtCore.QCoreApplication.setAttribute(QtCore.Qt.AA_UseDesktopOpenGL)  # karta graficzna, nie kąt/software
     app = QtWidgets.QApplication(sys.argv[:1])
     app.setApplicationName("reG2-3D edytor mapy")
     fmt = QtGui.QSurfaceFormat()
     fmt.setVersion(3, 3)
     fmt.setProfile(QtGui.QSurfaceFormat.CoreProfile)
     fmt.setDepthBufferSize(24)
+    fmt.setSwapBehavior(QtGui.QSurfaceFormat.DoubleBuffer)
+    fmt.setSwapInterval(1)
     QtGui.QSurfaceFormat.setDefaultFormat(fmt)
     win = EditorWindow(args)
     win.show()

@@ -1656,3 +1656,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 646: the oil slick (`objects::animating_oil_8` / `objects::oil_9`) and mines (`objects::mine_10`) go through the
   3D ground-decal path (`IsGroundDecal` → `AddFlatSprite`): they lay flat on the road instead of standing up as
   camera-facing billboards in the behind-the-back view; top-down views unchanged.
+647. Edytor: atlas kafli składany wprost z `.sty` (TILE + PALX + PPAL, jak w kunerd/arrie; zrzut grą tylko w
+     zastępstwie), trójstronne diagonale (kafel 1023 w wieka) rysowane kaflem ściany bocznej jak w
+     `MapRenderer::Draw3SidedDiagonal*`, szachownica na kaflu 0 domyślnie wyłączona (`T` włącza), odsiew po frustum
+     na chunkach + `AA_UseDesktopOpenGL` + vsync + linia `[editor3d] GL:` w logu, a plik edycji ma pełny opis do
+     analizy: `x,y,level,side,tile,word,kind,mapword,mode,flags,src,stamp` (pierwsze 6 kolumn czyta bake gry).

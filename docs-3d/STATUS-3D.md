@@ -22593,3 +22593,56 @@ blood-pool particles (code_obj2 frames 191..196) only.
   `upstream_report.py --check` green.
 - **Still open on item 38:** `heat_haze` (a screen-space refraction, 2D only — the 3D pass has no heat-haze shader
   at all yet), then the 2D-only `blood_effects` / `gore`.
+
+## Turn 647 — the editor reads the tiles from the .sty, draws 3-sided diagonals, and runs on the GPU
+
+The user pointed at three reference projects (`kunerd/arrie`, `GitExl/GTAViewer`, `adierzanowski/gta2-map-editor`),
+asked to fix the black-pink checkerboard, to add hardware acceleration (the view stutters), and to make sure the
+editor never writes into a map file — only into a separate file with everything about what was added.
+
+- **Tiles straight from the `.sty`** (`sty_chunks`, `atlas_from_sty` in `tools/editor3d/mapeditor3d.py`): the atlas is
+  now composed from the style file itself — `TILE` pages are 256×256 bytes = 4×4 tiles of 64×64 (tile `t` on page
+  `t // 16`), `PALX[t]` gives the palette, `PPAL` pages hold 64 palettes × 256 colours: colour `c` of palette `p` at
+  `4·(c·64 + p % 64)` of page `p // 64` (BGRA, index 0 transparent). The same rule as `arrie`'s `style/mod.rs`
+  (`load_physical_palettes`, `tile.rs`). It takes 0.05 s and needs neither the game nor its dump; the game dump stays
+  only as a fallback when the `.sty` has no `TILE/PPAL/PALX` (e.g. `fstyle.sty`). Built this way, bil's atlas is
+  **pixel-identical** to the one the game dumped (0 differing pixels on visible texels, 0 alpha differences) — which
+  also proves the cache the editor used before was not the problem. `ensure_atlas(..., sty_path=...)` takes the path
+  from `open_map`.
+- **3-sided diagonals (lid tile 1023)** — the `gta2-map-editor` TileInfo note ("1023 is a dummy tile number to mark
+  3-sided diagonal slopes") is real: in `MapRenderer::DrawTriangularDiagonal` a triangular-side block (slope
+  0xC4..0xD0) with lid 1023 draws its top as **one triangle in the side word's tile** (`draw_triangle(gBlockLeft/
+  gBlockRight)`, UV (32,0),(63.5,63.5),(0,63.5) + `TransformTriangleUVsThreeSided`). The editor drew the full cell
+  with tile 1023 — an empty atlas cell, i.e. an invisible top — 1 425 cells in bil. Now `THREE_SIDED_TOPS` /
+  `tri3_uvs` (the 8 flip/rotation cases of `TransformTriangleUVsThreeSided`) draw the triangle with the left word
+  (0xC4, 0xCC) or right word (0xC8, 0xD0); the four shapes' corner triples come from the four `Draw3SidedDiagonal*`
+  functions.
+- **The checkerboard is off by default now**: tile 0 (a face the map has no texture for) is transparent again — the
+  same look as the web editor — so the magenta patches are gone from the view (0.00 % of pixels at the street view
+  and at the overview). `T` / Widok → *Szachownica na ścianach bez kafla* brings it back for finding gaps (2.05 % of
+  the opening view); the "Braki" panel, `N`, `G` and the green markers (`M`) are how gaps are found now.
+- **Hardware acceleration / stutter:**
+  - frustum culling per chunk (`frustum_planes`, `aabb_outside`, chunk AABB in `_upload`): the chunk loop now tests
+    each 32×32-chunk's box against the six view planes and draws only what is in view, near chunks first. Faces drawn
+    in bil: 243 748 total → 74 864 looking down a street, 62 999 from the overview, 81 168 at the t641 test camera
+    (3–4× fewer triangles and draw calls per frame);
+  - `QtCore.QCoreApplication.setAttribute(QtCore.Qt.AA_UseDesktopOpenGL)` before `QApplication` (desktop GL, not
+    ANGLE/software fallback), `QSurfaceFormat.setSwapBehavior(DoubleBuffer)` and `setSwapInterval(1)` (vsync);
+  - one log line at first paint says what the view actually runs on: `[editor3d] GL: <vendor> | <renderer> |
+    <version>` (reads `glGetString` through PyOpenGL, falls back to the Qt format). In the offscreen tests it printed
+    `Mesa | llvmpipe (LLVM 23.1.7, 256 bits) | 4.6 (Compatibility Profile)` — that is the *software* raster; on the
+    desktop it should name the GPU. If it still says llvmpipe there, the driver/Qt platform is the thing to look at.
+- **The edits file carries every property of what was painted** (`EDIT_COLUMNS`, `make_edit`, `side_kind`):
+  `x,y,level,side,tile,word,kind,mapword,mode,flags,src,stamp` — the first six are exactly what the bake reads
+  (`world3d_bake.cpp`: `sscanf("%d,%d,%d,%d,%d,%31s")`, extra columns ignored), the rest is the description for later
+  analysis: the face kind (wall/lid/under/diag), the map's own word before the edit (hex), the mode
+  (flip + rotation), the collision/flat flags (hex 0x400/0x800/0x1000), where the tile came from (`paleta`,
+  `inteligentnie`, `sufit`, `kroplomierz`, `kubelek`, `schowek`, `obrot`, `lustro`, `braki:podpowiedz`,
+  `braki:wieko`, `auto:podpowiedz`, `reka`) and a timestamp. `read_edits` still reads the old six-column files. The
+  JSON report (`Eksportuj raport`) gained `kind`, `mode`, `flip`, `rotation`, `wall`, `bulletWall`, `flat`, `src`,
+  `stamp`. The editor never touches `.gmp`/`.sty`: only `edits3d_<map>.csv` is written.
+- **Checked** (offscreen Qt, bil, atlas cache deleted so the `.sty` path ran): editor starts in 1.57 s, 137 736 blocks,
+  20 799 gaps; street view draws 74 864 faces with 0.00 % magenta, overview 62 999 faces 0.00 %, `T` → 2.05 %;
+  the t641 camera re-renders identically (same buildings, same textures); a test edit writes
+  `0,0,1,1,500,0df4,wall,0c00,0,c00,test,2026-12-23T18:29:46` and reads back
+  `{"kind": "wall", "mapword": 3072, "mode": 0, "flags": 3072, "src": "test"}`; undo/redo keeps the full record.
