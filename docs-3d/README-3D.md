@@ -32,7 +32,7 @@ Summary by area:
 
 | area | upstream files | what was added |
 | --- | --- | --- |
-| game code (`Source/`) | `Hud.cpp`, `sprite.cpp`, `Light.hpp`, `MapRenderer.hpp`, `MapRenderer.cpp`, `Ped.cpp`, `TileAnimManager.hpp`, `Weapon.cpp`, `sound_obj.cpp` | 2 calls in `Hud::DrawGui` (TPP frame, agent panel), `HideSprite` in `Sprite::Draw`, **declarations only** of `CollectLightsInArea` and `PortBeginLayer` (implementations in `Source/3D/lights3d.cpp`, `maprenderer3d.cpp`), water flag in `DrawLeftSide`, `PortFrame3D::SkipsWorld2D`, aim angle from `PortTwinStick` (guarded by `GTA2_PORT`, so the upstream decompilation build still compiles), `gTileAnimPool` declaration and 2D/3D sound volume sync |
+| game code (`Source/`) | `Game.cpp`, `Hud.cpp`, `sprite.cpp`, `Light.hpp`, `MapRenderer.hpp`, `MapRenderer.cpp`, `Ped.cpp`, `TileAnimManager.hpp`, `Weapon.cpp`, `sound_obj.cpp` | a call in `Game::Draw` (the 3D frame) and one in `Hud::DrawGui` (agent panel), `HideSprite` in `Sprite::Draw`, **declarations only** of `CollectLightsInArea` and `PortBeginLayer` (implementations in `Source/3D/lights3d.cpp`, `maprenderer3d.cpp`), water flag in `DrawLeftSide`, `PortFrame3D::SkipsWorld2D`, aim angle from `PortTwinStick` (guarded by `GTA2_PORT`, so the upstream decompilation build still compiles), `gTileAnimPool` declaration and 2D/3D sound volume sync |
 | build + packaging | `port/CMakeLists.txt`, `port/packaging/{linux_packages,windows_zip,appimage,macos_app}.sh`, `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | `include(port/cmake3d.cmake)` for the 3D build, both platform source lists for `pause_menu_gta2.cpp`, and every package copies the `assets/` tree (models + runtime sheets) beside the binary |
 | renderer | `gbh_api.cpp`, `gl_renderer.hpp/.cpp`, `gl_funcs.hpp` | capture of bake triangles and the frame light list, 4 accessors + 2 `PortPass3D` calls, 10 GL entry points at the end of the list |
 | port | `day_night.cpp/.hpp`, `lights.cpp/.hpp`, `settings.cpp/.hpp`, `menu.cpp`, `twin_stick.cpp` | source of time-of-day numbers for 3D (`Hour`, `AmbientLevel`, `DaylightAt`, `Lighting*` in `day_night3d.cpp`), `LampPixel`, CHASE CAMERA option, crosshair/movement in 3D |
@@ -587,7 +587,7 @@ its position, angle and identifier from the same call that would have drawn the 
   camera gets too close to: a person by the distance to it, a vehicle by the distance to the box around it.
 
 Instances accumulate while the game draws a frame, and `PortModels3DDraw::Clear()` is called **after** drawing
-the models in `Hud::DrawGui` — the next frame starts with an empty list.
+the models in `PresentTpp` — the next frame starts with an empty list.
 
 ### Peds: size and colours from the sprite
 
@@ -2279,8 +2279,8 @@ models (`SpritesInsteadOfModels`), so the top-down and 3D views share one lighti
   (`CameraForward(kTopDownYaw, kTopDownPitch)` from `gViewCamera->mCurPos` at `top.mHeight`, aspect from the game's
   screen), the sound listener (2D listener stays) and the "reach 46" object loop. FXAA apart, `PortPass3D::SetTopDownFrame(sVkTopDown)`
   stays Vulkan-only: only the Vulkan top-down skips its post pass; the GL top-down runs the full GL frame (world,
-  models/sprites, post, compose) exactly like the 3D view. `TppActive()` stays false — gameplay, controls, HUD and aim
-  remain the 2D ones.
+  models/sprites, post, compose) like the 3D view, but without the motion blur (`PresentTpp` hands it this frame's own
+  camera as the last one). `TppActive()` stays false — gameplay, controls, HUD and aim remain the 2D ones.
 - No change to the 3D view, the V-key swoop (models still dissolve into sprites at the top-down end, turn 483) or the
   Vulkan path; the classic 2D top-down is `REG2_3D_TD2D=1`.
 - Measured (hidden, 2560×1440, RX 9070 XT, RENDERER = OPENGL, spawn 44.5,102, modern lighting): the top-down frame is
@@ -2296,6 +2296,10 @@ same silhouette the 3D view casts:
   the view-change dissolve is held at 1 for it (`modelBlend = 1`) and `NoteTppCar` is skipped (no aimed-car card in
   the top-down view). `REG2_3D_SPRITES` / `REG2_3D_TOPDOWN3D` (the new global `sSpritesForced`) keep pure sprite
   stand-ins with card shadows; TPP is unchanged (`shadowModel` is false there).
+- `frame3d.cpp` `AddTopDownQuad`: what the game draws as quads of its own beside its sprites (the blood of
+  `port/src/blood_effects.cpp`, the legs and the torso of TWIN STICK's `DrawLegs` in place of the player's card,
+  `DropSprite`) goes onto the picture too, in the game's order, so the cars and people drawn later cover it. A run of
+  quads with one texture is one card with its own triangles (`AddFlatQuad`, `Instance::mFirstVert`, `SpriteVerts()`).
 - `models3d_draw.{hpp,cpp}`: `Instance::mShadowOnly` (default false) and `SetLastShadowOnly(bool)`; `Draw` skips
   `mShadowOnly` instances in the colour and mirror passes, so they only go into the sun's depth maps and the lamp
   tiles (their `ShadowCasterHash` includes them).
@@ -2333,8 +2337,8 @@ same silhouette the 3D view casts:
   its flat-paint/lacquered-shade copy into `SpriteTex::mPaintSource`; `mSource` stays the game's own pixels, and
   `SpriteTextureCrisp` uploads `mSource`. The 3D car models and their sheet read `SpritePaintPixels()` (the
   `mPaintSource` copy when the analyser built one), so the top-down cards cannot see a sprite that `ReadCarLook` /
-  `CarPartSamples` asked for as a car paint source first. (The GL top-down frame's post pass — its motion blur
-  smeared the cards because the top-down camera follows the player — is skipped in top-down; see the post-pass note.)
+  `CarPartSamples` asked for as a car paint source first. (The GL top-down frame has no motion blur: it
+  smeared the cards because the top-down camera follows the player.)
 - **Turn 633: the top-down cards take the game's own sprite layer, damage/door texture and night lights.** The
   classic 2D renderer (`Sprite::Draw`) swaps a car's texture for the damage mask (`DamageAreaFlags::GetOrBuildDamageMask`
   over `mDamagedAreas`: the damage deltas and the door-opening animation bits `Car_Door::Service` sets), draws the
@@ -2354,7 +2358,8 @@ same silhouette the 3D view casts:
 
 - A card lying under its own shadow-only model (turn 510) queries the shadow maps at the model's roof:
   `Instance::mSunLift` / `SetLastSunLift`, set in `HideSprite`'s `shadowModel` block to
-  `ModelTopHeight(model, scale, 0.50) + 0.08` (the classic top-down view's `SetCarSpriteShadowLift` equivalent), GL
+  `ModelTopHeight(model, scale, 0.50) + 0.08` (the classic top-down view's `SetCarSpriteShadowLift` equivalent; what
+  rides on a car, a turret or a gang's sign, takes the car's lift, `sRiders`), GL
   uniform `uSpriteSunLift`, Vulkan `SpriteDraw::mLift` → `SpriteFrame` row 3.z. `lighting.glsl`'s `Shade` has an
   8-argument form taking the shadow query point separately (`SceneSunTerm` and `ShadowLampSlot` use it); the
   7-argument form forwards `world`.
@@ -2823,7 +2828,8 @@ kerb (`REG2_3D_KERB`, default off), the hole telemetry (`sHoleBits`, `REG2_3D_DE
 paints one thing of its own: the faces a person painted in `tools/editor3d` (`data/edits3d_<map>.csv`). Turn 649
 brought back the map's trees: blocks whose faces resolve to a foliage tile (`tileIsFoliage`) are dropped from the
 world mesh and each 2×2 footprint becomes a `tree_0` model on the ground below (`SetMapTrees`; `bil` 952 blocks →
-119 trees); `REG2_3D_FOLIAGEDBG=1` lists the accepted tiles again. Turn 640
+119 trees), from above too, as no sprite stands for a tree there (`AddMapTreeModels`); `REG2_3D_FOLIAGEDBG=1` lists the
+accepted tiles again. Turn 640
 added the rule the editor works by: what the top-down picture does not show — `Source/MapRenderer.cpp` draws a side
 only when `GetTile(word & tile_idx_mask) != 0` (`draw_left`/`draw_right`), a lid only when `sLidType` is set
 (`RenderFlatBlock`), and walks levels 0..6 drawing each over the last (`Draw`), so a `tile == 0` face, a lid's
@@ -4471,7 +4477,7 @@ TPP diagnostics also go to the `reG2-3d.log` file in the data directory (next to
 the view got enabled and whether the world/composition/model are ready (`models N, world 0/1, pass 0/1`).
 
 Known gaps in TPP: no water, no shadows under models and no object/pickup models. The HUD (bars, minimap, clock, cash,
-text, pause) is drawn **over** the 3D layer — the 3D pass is composed into the game frame in `Hud::DrawGui`, before the HUD.
+text, pause) is drawn **over** the 3D layer — the 3D pass is composed into the game frame in `Game::Draw`, before the HUD.
 
 ## Mouse and TPP camera
 

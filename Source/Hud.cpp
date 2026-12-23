@@ -3576,11 +3576,6 @@ void Hud_PauseScreen::DrawPause()
 MATCH_FUNC(0x5d6860)
 void Hud::DrawGui()
 {
-#if defined(GTA2_PORT)
-    // reG2-3D: the behind-the-back view draws the whole frame itself here, on top of the world the game has drawn
-    // and under the HUD, which is all this function does.
-    PortFrame3D::PresentTpp();
-#endif
     if (!bSkip_user)
     {
         SetFullAmbient();

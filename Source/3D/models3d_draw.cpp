@@ -170,6 +170,13 @@ GLint sSpritePlain;
 GLint sSpriteDepthZ, sSpriteUnlit;
 PortPass3D::LightUniforms sSpriteLight;
 GLuint sSpriteVao, sSpriteVbo;
+// The unit quad every single sprite is drawn with, then AddFlatQuad's of this frame.
+// The sprite pages are stored top row first and uploaded as they are, so row 0 is v=0: the top of the quad
+// (aCorner.y=+0.5) has to carry v=0 or the art is drawn upside down (the old v=0 at the bottom row turned a
+// top-down sprite into a vertically mirrored billboard).
+const size_t kUnitQuadFloats = 24;
+std::vector<float> sSpriteVerts = {-0.5f, -0.5f, 0.0f, 1.0f, 0.5f, -0.5f, 1.0f, 1.0f, 0.5f, 0.5f, 1.0f, 0.0f,
+                                   -0.5f, -0.5f, 0.0f, 1.0f, 0.5f, 0.5f, 1.0f, 0.0f, -0.5f, 0.5f, 0.0f, 0.0f};
 struct SpriteTex
 {
     const void* mKey;
@@ -177,6 +184,7 @@ struct SpriteTex
     // Turn 540: the art's own pixels, GL_NEAREST, no mip chain — the classic 2D frame's exact texels. The top-down
     // 3D view is the game's top-down picture, so its cards sample this instead of the Lanczos upscaled mId.
     GLuint mCrispId;
+    bool mCrispStale = false; // RefreshSprite
     // The opaque rectangle of the sprite inside its own canvas, in (u0, v0, du, dv) with v measured from the top
     // row, inset a little (the outer ring of a car sprite is its dark outline). Computed once from the pixels the
     // game handed over, so the sprite mapping needs nothing from the model file.
@@ -1158,6 +1166,7 @@ void Clear()
     sInstances.clear();
     sPoses.clear();
     sEffects.clear();
+    sSpriteVerts.resize(kUnitQuadFloats);
     // One frame is over: the muzzles recorded in it are a frame older now, and one the body was not drawn in is
     // dropped by PedMuzzle's own age check.
     sMuzzleSeq++;
@@ -1965,6 +1974,48 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
     sInstances.push_back(instance);
 }
 
+void AddFlatQuad(const void* pTexture, const float corners[4][4], float z, float alpha, float sunLift, float depthZ)
+{
+    const Instance* pLast = sInstances.empty() ? nullptr : &sInstances.back();
+    if (!pLast || !pLast->mFirstVert || pLast->mSpriteKey != pTexture || pLast->mZ != z + 0.02f ||
+        pLast->mFade != alpha || pLast->mSunLift != sunLift || pLast->mDepthZ != depthZ)
+    {
+        AddFlatSprite(pTexture, corners[0][0], corners[0][1], z, 1.0f, 1.0f, 0.0f);
+        Instance& card = sInstances.back();
+        card.mFirstVert = static_cast<int>(sSpriteVerts.size() / 4);
+        card.mNumVerts = 0;
+        card.mFade = alpha;
+        card.mSunLift = sunLift;
+        card.mDepthZ = depthZ;
+    }
+    Instance& card = sInstances.back();
+    for (int corner : {0, 1, 2, 0, 2, 3})
+    {
+        const float* pCorner = corners[corner];
+        // The card's own y goes up the map.
+        const float vert[4] = {pCorner[0] - card.mX, card.mY - pCorner[1], pCorner[2], pCorner[3]};
+        sSpriteVerts.insert(sSpriteVerts.end(), vert, vert + 4);
+    }
+    card.mNumVerts += 6;
+}
+
+void DropSprite(const void* pTexture)
+{
+    for (size_t i = sInstances.size(); i-- > 0;)
+    {
+        if (sInstances[i].mSpriteKey == pTexture)
+        {
+            sInstances.erase(sInstances.begin() + static_cast<std::ptrdiff_t>(i));
+            return;
+        }
+    }
+}
+
+const std::vector<float>& SpriteVerts()
+{
+    return sSpriteVerts;
+}
+
 void AddRoofSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle)
 {
     Instance instance = {};
@@ -2242,14 +2293,9 @@ bool Ensure(const GLFuncs& gl)
         sSpriteReflectionClipOn = PortShader::Uniform(gl, sprites, "uReflectionClipOn");
         sSpriteReflectionClipZ = PortShader::Uniform(gl, sprites, "uReflectionClipZ");
         PortPass3D::LookUpLight(gl, sprites, &sSpriteLight);
-        // The sprite pages are stored top row first and uploaded as they are, so row 0 is v=0: the top of the quad
-        // (aCorner.y=+0.5) has to carry v=0 or the art is drawn upside down (the old v=0 at the bottom row turned a
-        // top-down sprite into a vertically mirrored billboard).
-        const float quad[24] = {-0.5f, -0.5f, 0.0f, 1.0f, 0.5f, -0.5f, 1.0f, 1.0f, 0.5f, 0.5f, 1.0f, 0.0f,
-                                -0.5f, -0.5f, 0.0f, 1.0f, 0.5f, 0.5f, 1.0f, 0.0f, -0.5f, 0.5f, 0.0f, 0.0f};
         gl.glGenBuffers(1, &sSpriteVbo);
         gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
-        gl.glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+        gl.glBufferData(GL_ARRAY_BUFFER, sizeof(float) * kUnitQuadFloats, &sSpriteVerts[0], GL_STREAM_DRAW);
         gl.glGenVertexArrays(1, &sSpriteVao);
     }
 
@@ -5555,6 +5601,20 @@ GLuint SpriteTexture(const GLFuncs& gl, const void* pKey, int wantedScale = 0, b
     return pEntry->mId;
 }
 
+void RefreshSprite(const void* pTexture)
+{
+    SpriteTex* pEntry = FindSpriteEntry(pTexture);
+    SpriteSource source;
+    if (!pEntry || !sSpriteLoader || !sSpriteLoader(pTexture, &source))
+    {
+        return;
+    }
+    pEntry->mSourceW = source.mWidth;
+    pEntry->mSourceH = source.mHeight;
+    pEntry->mSource.assign(source.mPixels, source.mPixels + static_cast<size_t>(source.mWidth) * source.mHeight);
+    pEntry->mCrispStale = true;
+}
+
 // Turn 540: the sprite at the game's own resolution, GL_NEAREST, no mip chain — every art pixel a hard block, the
 // picture the classic 2D view draws. Built once per sprite and kept beside the upscaled mId (which the 3D surfaces
 // and the third-person billboards keep sampling), and registered with the Vulkan snapshot as a nearest texture.
@@ -5565,9 +5625,13 @@ GLuint SpriteTextureCrisp(const GLFuncs& gl, const void* pKey)
     {
         return 0;
     }
-    if (pEntry->mCrispId == 0)
+    if (pEntry->mCrispId == 0 || pEntry->mCrispStale)
     {
-        gl.glGenTextures(1, &pEntry->mCrispId);
+        pEntry->mCrispStale = false;
+        if (pEntry->mCrispId == 0)
+        {
+            gl.glGenTextures(1, &pEntry->mCrispId);
+        }
         ModelBindTexture(gl, pEntry->mCrispId);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pEntry->mSourceW, pEntry->mSourceH, 0, GL_RGBA,
                         GL_UNSIGNED_BYTE, &pEntry->mSource[0]);
@@ -7925,7 +7989,8 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
 // and depth state of the draw (alpha or additive, depth write, depth test).
 void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float width, float height, float angle,
                        bool flat, float emissive, float soft, float lift, float plain, const float* pTint, int blend,
-                       int depthWrite, int depthTest, float softFx = 0.0f, float depthZ = 0.0f, float unlit = 0.0f)
+                       int depthWrite, int depthTest, float softFx = 0.0f, float depthZ = 0.0f, float unlit = 0.0f,
+                       int firstVert = 0, int numVerts = 6)
 {
     PortVkModels::SpriteDraw draw;
     memset(&draw, 0, sizeof(draw));
@@ -7952,6 +8017,8 @@ void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float
     draw.mSoftFx = softFx;
     draw.mDepthZ = depthZ;
     draw.mUnlit = unlit;
+    draw.mFirstVert = firstVert;
+    draw.mNumVerts = numVerts;
     PortVkModels::AddSpriteDraw(draw);
 }
 } // namespace
@@ -8094,6 +8161,11 @@ void Draw(const GLFuncs& gl)
             ModelActiveTexture(gl, 0);
             gl.glBindVertexArray(sSpriteVao);
             gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
+            if (!depthPass && sSpriteVerts.size() > kUnitQuadFloats)
+            {
+                gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(float) * sSpriteVerts.size()),
+                                &sSpriteVerts[0], GL_STREAM_DRAW);
+            }
             gl.glEnableVertexAttribArray(0);
             gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<const void*>(0));
             gl.glEnableVertexAttribArray(1);
@@ -8213,13 +8285,14 @@ void Draw(const GLFuncs& gl)
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f,
                                       instance.mSunLift, plainCards ? 1.0f : 0.0f, white,
-                                      0, (fading || topDownCards) ? 0 : 1, 1, instance.mDepthZ,
-                                      instance.mUnlitCard ? 1.0f : 0.0f);
+                                      topDownCards ? 0 : (fading ? 1 : 0), (fading || topDownCards) ? 0 : 1,
+                                      topDownCards ? 1 : 1, 0.0f, instance.mDepthZ, instance.mUnlitCard ? 1.0f : 0.0f,
+                                      instance.mFirstVert, instance.mNumVerts);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())
                 {
-                    gl.glDrawArrays(GL_TRIANGLES, 0, 6);
+                    gl.glDrawArrays(GL_TRIANGLES, instance.mFirstVert, instance.mNumVerts);
                 }
             }
             if (fadeBlend)
@@ -9492,7 +9565,8 @@ void Draw(const GLFuncs& gl)
                 {
                     continue;
                 }
-                const GLuint texture = SpriteTexture(gl, instance.mSpriteKey);
+                const GLuint texture = sTopDownSprites ? SpriteTextureCrisp(gl, instance.mSpriteKey)
+                                                       : SpriteTexture(gl, instance.mSpriteKey);
                 if (!texture)
                 {
                     continue;

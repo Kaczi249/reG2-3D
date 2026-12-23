@@ -20,10 +20,24 @@
 #include <math.h>
 #include <string.h>
 
+#if defined(GTA2_PORT_SDL)
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the blood goes onto the 3D picture of the top-down view too
+#include "../../Source/3D/frame3d.hpp"
+#endif
+
 namespace PortBloodEffects
 {
 namespace
 {
+// reG2-3D: the top-down view's 3D picture covers what is drawn here; the same quad goes onto it.
+void DrawBlood(u32 flags, STexture* pTexture, Vert* pVerts, s32 layer)
+{
+    pgbh_DrawQuad(flags, pTexture, pVerts, 255);
+#if defined(GTA2_PORT_SDL)
+    PortFrame3D::AddTopDownQuad(pTexture, pVerts, layer);
+#endif
+}
+
 // A splatter on the edge of the car the ped hit, a few drops thrown in from it: # a drop, the hit edge the top row.
 const s32 kShapeW = 7, kShapeH = 7;
 const char* const kShapes[] = {".####.."
@@ -911,7 +925,7 @@ void DrawGround()
             verts[i + 4].y = wy;
             verts[i + 4].z = z;
         }
-        pgbh_DrawQuad(gLightingDrawFlag | 0x2180u, pTexture, verts, 255);
+        DrawBlood(gLightingDrawFlag | 0x2180u, pTexture, verts, layer); // reG2-3D: on the 3D picture too
     }
 
     // Footprints, a quad a texel of kFoot in the pool's darkest red, fewer of them step after step and drying.
@@ -964,7 +978,7 @@ void DrawGround()
                     verts[i].u = ru;
                     verts[i].v = rv;
                 }
-                pgbh_DrawQuad(gLightingDrawFlag | 0x2180u, pRed, verts, 255);
+                DrawBlood(gLightingDrawFlag | 0x2180u, pRed, verts, layer); // reG2-3D: on the 3D picture too
             }
         }
     }
@@ -1024,7 +1038,7 @@ void DrawGround()
                     verts[i].u = ux + 0.5f;
                     verts[i].v = uy + 0.5f;
                 }
-                pgbh_DrawQuad(gLightingDrawFlag | 0x80u, pPoolTexture, verts, 255);
+                DrawBlood(gLightingDrawFlag | 0x80u, pPoolTexture, verts, layer); // reG2-3D: on the 3D picture too
             }
         }
     }
@@ -1079,7 +1093,7 @@ void DrawGround()
             verts[i].u = u[i];
             verts[i].v = v[i];
         }
-        pgbh_DrawQuad(gLightingDrawFlag | 0x2180u, bigTextures[poolFrame], verts, 255);
+        DrawBlood(gLightingDrawFlag | 0x2180u, bigTextures[poolFrame], verts, layer); // reG2-3D: on the 3D picture too
     }
 
     if (!live)
@@ -1152,7 +1166,7 @@ void Draw(Sprite* pCarSprite)
             verts[i].v = cv[k];
             verts[i].diff = kAlpha << 24 | 0xC0C0C0u;
         }
-        pgbh_DrawQuad(flags, pTextures[k], verts, 255);
+        DrawBlood(flags, pTextures[k], verts, -1); // reG2-3D: on the 3D picture too
     }
 }
 

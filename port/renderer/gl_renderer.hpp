@@ -90,14 +90,22 @@ class GLRenderer : public IRenderer
     s32 AoGeneration() const { return mAoGeneration; }
     void AoVolumeRead(int index, unsigned char* pDst);
     // Binds the frame buffer the game itself draws into — the multisampled one when MSAA is on, since that is what
-    // gets resolved into the finished image — so a pass of its own composites into the same picture.
+    // gets resolved into the finished image — so a pass of its own composites into the same picture. reG2-3D: it covers
+    // the whole frame and writes the colour alone; the shadow mask and the bloom of what the game has drawn under it go.
     void BindSceneTarget()
     {
-        gl.glBindFramebuffer(GL_FRAMEBUFFER, mTargetsSamples ? mMsFbo : mFbo);
+        mShadowClearPending = mTargetsShadows;
+        BindTarget();
+        if (mTargetsBloom)
+        {
+            ClearDrawBuffer(1);
+        }
+        const GLenum colour = GL_COLOR_ATTACHMENT0;
+        gl.glDrawBuffers(1, &colour);
     }
-    // Drops the renderer's cached state: a pass of its own has just changed the program, the vertex array and the
-    // blend mode, so the next queued draw must set them again.
-    void InvalidateState() { mStateValid = false; }
+    // reG2-3D: drops the renderer's cached state. A pass of its own has just changed the program, the vertex array, the
+    // blend mode and the draw buffers, so the next queued draw must set them again.
+    void InvalidateState() { SetDrawBuffers(); mStateValid = false; }
     // Draws whatever the game has queued so far: the 3D pass composites into the same frame buffer while the game's
     // own triangles are still queued until the frame ends.
     void FlushPending() { Flush(); }

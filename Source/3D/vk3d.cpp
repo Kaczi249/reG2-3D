@@ -9,6 +9,7 @@
 #include "scene_shader.hpp"
 // V2 (docs-3d/VULKAN-3D.md): the captured model draws and the retained model meshes they name.
 #include "models3d.hpp"
+#include "models3d_draw.hpp"
 #include "vk_models.hpp"
 
 #include <SDL3/SDL.h>
@@ -4701,8 +4702,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
 
     stamp("modelblocks");
-    // V2 part 2: the sprite program's quads. The quad buffer is the one the GL path uploads once (models3d_draw.cpp
-    // sSpriteVbo); each draw's SpriteFrame block (four rows) goes in a slice of its own dynamic buffer and every
+    // V2 part 2: the sprite program's quads. The quad buffer is the one the GL path uploads (models3d_draw.cpp
+    // SpriteVerts); each draw's SpriteFrame block (four rows) goes in a slice of its own dynamic buffer and every
     // distinct quad texture its own descriptor set under the model set layout (binding 1 is the sheet).
     std::vector<unsigned int> spriteTextures;
     std::vector<int> spriteGroupOfDraw(static_cast<size_t>(spriteDrawCount), -1);
@@ -4710,15 +4711,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const unsigned int kSpriteSlice = 512;
     // Turn 593: five rows — row 4 x is the soft-particle fade distance of the quad (uSoftFx).
     const unsigned int kSpriteBlockBytes = static_cast<unsigned int>(sizeof(float) * 20);
-    static const float sQuad[24] = {-0.5f, -0.5f, 0.0f, 1.0f, 0.5f, -0.5f, 1.0f, 1.0f,
-                                    0.5f,  0.5f,  1.0f, 0.0f, -0.5f, -0.5f, 0.0f, 1.0f,
-                                    0.5f,  0.5f,  1.0f, 0.0f, -0.5f, 0.5f,  0.0f, 0.0f};
     if (haveSprites || haveCasterSprites)
     {
-        const unsigned int quadBytes = static_cast<unsigned int>(sizeof(sQuad));
+        const std::vector<float>& verts = PortModels3DDraw::SpriteVerts();
+        const unsigned int quadBytes = static_cast<unsigned int>(sizeof(float) * verts.size());
         if (!EnsureBuffer(quadBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &o.mSpriteVertexBuffer,
                           &o.mSpriteVertexMemory, &o.mSpriteQuadCapacity) ||
-            !UploadBuffer(o.mSpriteVertexBuffer, o.mSpriteVertexMemory, sQuad, quadBytes))
+            !UploadBuffer(o.mSpriteVertexBuffer, o.mSpriteVertexMemory, verts.data(), quadBytes))
         {
             Log("sprite quad buffer failed");
             return false;
@@ -6431,7 +6430,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             const uint32_t offsets[2] = {0, static_cast<uint32_t>(item.mIndex) * kSpriteSlice};
             sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 2,
                                         offsets);
-            sVk.vkCmdDraw(o.mCommands, 6, 1, 0, 0);
+            sVk.vkCmdDraw(o.mCommands, static_cast<uint32_t>(pDraw->mNumVerts), 1,
+                          static_cast<uint32_t>(pDraw->mFirstVert), 0);
         }
     }
     sVk.vkCmdEndRenderPass(o.mCommands);

@@ -6,6 +6,8 @@
 
 #include "gl_funcs.hpp"
 
+#include <vector>
+
 namespace PortModels3DDraw
 {
 // The garment layers of a pedestrian's body (tools/blender/build_ped.py): the model carries every garment at once
@@ -52,6 +54,8 @@ struct Instance
     // sprite's own texture, laid flat where the game would have drawn it.
     const void* mSpriteKey;
     float mSpriteWidth, mSpriteHeight;
+    // The card's triangles in SpriteVerts(): the unit quad by default, AddFlatQuad's own otherwise.
+    int mFirstVert = 0, mNumVerts = 6;
     // Whether the sprite casts a shadow (the game's own CastsShadow: peds, cars, objects with mHasShadows) — the
     // 3D depth pass draws it as an upright alpha-tested card, the same silhouette the top-down view casts.
     bool mSpriteShadow;
@@ -348,6 +352,15 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
 // puts a card that is meant to be seen (a flat picture raised off the floor) into the sun's map as well.
 void AddFlatSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                    bool castsShadow = false);
+// A quad laid flat like it, given by its corners (x, y on the map, then u, v in the texture, going round), its alpha and
+// what SetLastSunLift and SetLastDepthZ take: one after another with the same of all these they are one card.
+void AddFlatQuad(const void* pTexture, const float corners[4][4], float z, float alpha, float sunLift, float depthZ);
+// Takes the last card with this texture away again.
+void DropSprite(const void* pTexture);
+// The game has put another palette onto a texture: the top-down cards show the new pixels.
+void RefreshSprite(const void* pTexture);
+// The vertex buffer (corner, uv) the frame's cards are drawn from.
+const std::vector<float>& SpriteVerts();
 // A flat sprite decal laid on a horizontal surface at an explicit height, not on the floor: the gang car's logo on
 // the roof of its 3D model, instead of the upright billboard the attached sprite used to become.
 void AddRoofSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle);

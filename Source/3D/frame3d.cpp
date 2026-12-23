@@ -283,11 +283,9 @@ float sChaseSpeed;
 bool sTppOn;
 // Turn 486: the top-down (2D) view is drawn by the same 3D pipeline as the 3D view in both back-ends (sTopDown3D) —
 // the world pass from the game's own top-down camera (CurrentTopDownPose) with the game's sprites as billboards
-// instead of the 3D models, so the two views share one lighting, shadow and post picture. sVkTopDown is the Vulkan
-// back-end of that frame (turn 355); RENDERER = OPENGL draws it through the GL 3D passes. On while the view is the
+// instead of the 3D models, so the two views share one lighting, shadow and post picture. On while the view is the
 // top-down one (REG2_3D_TD2D=1 keeps the classic 2D game frame); the gameplay, the HUD and TppActive() stay 2D.
 bool sTopDown3D;
-bool sVkTopDown;
 // The test build's forced sprite stand-ins (REG2_3D_SPRITES, REG2_3D_TOPDOWN3D), read once: no models are added
 // then, not even the top-down 3D view's shadow casters.
 bool sSpritesForced;
@@ -513,10 +511,6 @@ float FollowedZ(const Sprite* p)
 // scale; the draw culls it by its own bounds and the shadow passes let it cast a shadow like every other model.
 void AddMapTreeModels()
 {
-    if (PortModels3DDraw::SpritesInsteadOfModels())
-    {
-        return;
-    }
     int treeCount = 0;
     const PortWorld3D::MapTree* pTrees = PortWorld3D::GetMapTrees(&treeCount);
     if (!pTrees || treeCount <= 0)
@@ -927,13 +921,12 @@ bool PollToggle()
     // models; the game's own 2D frame is skipped then (SkipsWorld2D, HideSprite). REG2_3D_TD2D=1 restores the classic
     // 2D top-down frame for an A/B.
     sTopDown3D = !sTppOn && !sClassic2D;
-    sVkTopDown = sTopDown3D && PortOptions3D::VulkanRenderer();
     PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced || sTopDown3D);
     // Turn 540: the top-down frame's cards are the game's 2D picture: the art's own texels, drawn over the world
     // in the game's order (models3d_draw.cpp: SpriteTextureCrisp, depth test off).
     PortModels3DDraw::SetTopDownSprites(sTopDown3D);
-    // Only the Vulkan top-down frame skips the post pass; the GL top-down runs the whole 3D frame like the 3D view.
-    PortPass3D::SetTopDownFrame(sVkTopDown);
+    // Without the faces the bake added, in both back-ends; the Vulkan one also skips the post pass (RenderFullFrame).
+    PortPass3D::SetTopDownFrame(sTopDown3D);
     // The steering swap that used to sit here is gone: it existed only because the 3D camera built its right vector
     // the other way round and every "the steering is inverted" report was that mirror (see BuildCamera).
     return sTppOn;
@@ -5466,6 +5459,8 @@ struct AimCar
 };
 // Sprites the game drew this frame (HideSprite handled them): the object pass below must not draw them twice.
 std::vector<const void*> sSpritesSeen;
+// What rides on the cars drawn from above this frame (a turret, a gang's sign) and the lift of the car's own card.
+std::vector<std::pair<const Sprite*, float>> sRiders;
 const int kAimCars = 64;
 const float kAimCarPad = 0.06f;
 const float kAimCarRange = 28.0f;
@@ -5577,6 +5572,7 @@ static void ResetAimedCar()
     sAimCarCount = 0;
     sAimedCarValid = false;
     sSpritesSeen.clear();
+    sRiders.clear();
 }
 
 // Which car the middle of the screen is on, once the game has drawn its sprites and the cars are all noted.
@@ -5936,11 +5932,16 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
             const int flashFrame = particleFrame >= 201 ? particleFrame - 201 : particleFrame - 197;
             const float t = static_cast<float>(flashFrame) * (1.0f / 3.0f);
             const float s = 0.18f + 0.16f * t;
-            float fx = sx + -0.07f * cosf(angle) + 0.02f * sinf(angle);
-            float fy = sy + 0.07f * sinf(angle) + 0.02f * cosf(angle);
+            float fx = sx;
+            float fy = sy;
             float fz = sz + 0.16f;
+            if (sTppOn && particleFrame < 201) // 201 on: a car's guns, whose own spot is right, as from above
+            {
+                fx += -0.07f * cosf(angle) + 0.02f * sinf(angle);
+                fy += 0.07f * sinf(angle) + 0.02f * cosf(angle);
+            }
             bool atMuzzle = false;
-            if (gParticle_4C_Pool)
+            if (sTppOn && gParticle_4C_Pool)
             {
                 for (Particle_4C* pPart = gParticle_4C_Pool->GetFirstUsed(); pPart; pPart = pPart->mpNext)
                 {
@@ -5970,7 +5971,7 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
             q->mWidth = flashSize;
             q->mHeight = flashSize;
             q->mAngle = 0.0f;
-            q->mNoDepth = true;
+            q->mNoDepth = sTppOn; // from above no card hides it (they write no depth), but a bridge over the shooter does
         }
         else
         {
@@ -6425,6 +6426,9 @@ static bool DupLogFirstTime(const void* p)
     return false;
 }
 
+// The light lift and the depth plane of the last card HideSprite has added, for what the game draws onto that sprite.
+static float sCardLift, sCardDepthZ;
+
 bool HideSprite(void* pSprite)
 {
     const bool tpp = PollToggle();
@@ -6689,6 +6693,8 @@ bool HideSprite(void* pSprite)
             PortModels3DDraw::SetLastDepthZ(layerZ);
         }
         sInstances++;
+        sCardLift = shadowLift;
+        sCardDepthZ = layerZ;
         if (pLightsKey)
         {
             PortModels3DDraw::AddSprite(pLightsKey, cardX, cardY, cardZ, cardW, cardH, cardAngle, false);
@@ -6708,6 +6714,13 @@ bool HideSprite(void* pSprite)
     // at the sun away from the car (and before the shader fix, unrotated); the model stands on the road and casts
     // the real silhouette. The car / body branches below add it, marked shadow-only so the colour pass skips it.
     bool shadowModel = false;
+    for (const auto& rider : sRiders)
+    {
+        if (rider.first == p)
+        {
+            shadowLift = rider.second;
+        }
+    }
     if (sTopDown3D && haveModels && !sSpritesForced && pSpriteTexture && p->mpVisualShape)
     {
         if (Car* pShadowCar = p->AsCar())
@@ -6734,6 +6747,11 @@ bool HideSprite(void* pSprite)
                 shadowLift = ModelTopHeight(model, look.mScale, 0.50f) + 0.08f;
             }
         }
+    }
+    // What rides on a car is drawn after it, at the same height: it would lie in the model's shade too.
+    for (const AttachedSprite* a = shadowModel && p->AsCar() ? p->AsCar()->mAttachments.mP18 : nullptr; a; a = a->mpNext)
+    {
+        sRiders.push_back({a->mpSprite, shadowLift});
     }
     // The view change's staggered sprite -> model change: the card's own alpha fades out first (spriteFade, 1 full ..
     // 0 gone) and the model fades in after a short gap (modelBlend, 0 gone .. 1 full) — ViewTransitionSpriteFade /
@@ -7589,6 +7607,26 @@ bool HideSprite(void* pSprite)
     const bool drawn = addBillboard();
     sSpritesHidden++;
     return drawn;
+}
+
+void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer)
+{
+    if (!sTopDown3D || !SkipsWorld2D() || !pTexture)
+    {
+        return;
+    }
+    float corners[4][4];
+    for (int i = 0; i < 4; i++)
+    {
+        corners[i][0] = pVerts[i + 4].x;
+        corners[i][1] = pVerts[i + 4].y;
+        corners[i][2] = pVerts[i].u / static_cast<float>(pTexture->field_E_width);
+        corners[i][3] = pVerts[i].v / static_cast<float>(pTexture->field_10_height);
+    }
+    const bool onSprite = layer < 0;
+    PortModels3DDraw::AddFlatQuad(pTexture, corners, pVerts[4].z, static_cast<float>(pVerts[0].diff >> 24) / 255.0f,
+                                  onSprite ? sCardLift : 0.0f,
+                                  onSprite ? sCardDepthZ : static_cast<float>(layer) + 1.0f + 0.02f);
 }
 
 // The top-down audit walk: the waypoint file the 3D self test takes, walked in the game's own view. It only
@@ -9459,6 +9497,7 @@ void PresentTpp()
         }
     }
     sSpritesSeen.clear();
+    sRiders.clear();
     if (!sTopDown3D)
     {
         // The top-down view keeps the game's own (2D) sound listener: the camera above the character would put the
@@ -10479,6 +10518,12 @@ void PresentTpp()
     if (!vkOnly)
     {
         const ProfScope prof(sProfTiming ? kProfPost : -1);
+        if (sTopDown3D)
+        {
+            // No motion blur from above: that camera moves with the player, so the whole picture, himself included,
+            // was smeared with every step. Compared with this frame's own camera nothing has moved.
+            PortPass3D::AdvancePostCamera();
+        }
         PortPass3D::PostProcess(pRenderer, focusDistance);
     }
     else
@@ -10522,7 +10567,7 @@ static unsigned int sTopDownShadowPeds;
 
 void TopDownLighting()
 {
-    // The tiles are drawn before the HUD hook PresentTpp runs in, so the sun and its shadow map have to be ready
+    // The tiles are drawn before PresentTpp runs, so the sun and its shadow map have to be ready
     // by then: this is called from the game's own renderer at the start of its scene (gbh_BeginScene). Nothing of
     // the game's own projection changes — only the numbers the tile shader lights with.
     sTopDownLit = false;

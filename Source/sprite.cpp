@@ -1157,8 +1157,10 @@ void Sprite::Draw()
     {
         return; // not drawn this frame
     }
-    // reG2-3D: in the behind-the-back view a vehicle or body that has a 3D model is drawn by the model pass.
-    if (PortFrame3D::HideSprite(this))
+    // reG2-3D: in the behind-the-back view a vehicle or body that has a 3D model is drawn by the model pass. In the
+    // top-down view the sprite is a card of the 3D picture, but what comes with it (the heat haze's mask, the blood on a
+    // car, the strafe legs) comes from the rest of this function.
+    if (PortFrame3D::HideSprite(this) && !PortFrame3D::TopDown3D())
     {
         return;
     }

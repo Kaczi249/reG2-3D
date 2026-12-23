@@ -49,8 +49,9 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | --- | ---: | --- |
 | `Source/Camera.cpp` | 30 | `UpdateBoundaries`: in the behind-the-back view the view box is stretched over the ground the picture shows (`PortFrame3D::ViewBoundsReach`, turn 615). |
 | `Source/Char_Pool.cpp` | 7 | the limits for the pedestrians on the screen and in all are for `PortSpawnScreens()` screens. |
+| `Source/Game.cpp` | 8 | `PortFrame3D::PresentTpp()` in `Game::Draw` after the world (the 3D pipeline draws the whole frame under the haze, the scores and the HUD). |
 | `port/src/net_hooks.hpp` | 12 | `PortSpawnScreens()`: how many screens' worth of traffic and pedestrians the game keeps, three for the 3D view's larger box. |
-| `Source/Hud.cpp` | 51 | `PortFrame3D::PresentTpp()` at the entry of `Hud::DrawGui` (the TPP view draws the whole frame under the HUD) and `PortDebug3D::DrawOverlay()` at the end (agent panel). |
+| `Source/Hud.cpp` | 46 | `PortDebug3D::DrawOverlay()` at the end of `Hud::DrawGui` (agent panel). |
 | `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `Source/3D/lights3d.cpp`). |
 | `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `Source/3D/maprenderer3d.cpp`). |
 | `Source/sound_obj.cpp` | 3 | synchronisation of `mnEmittingVolume` with `mnVolume` — 2D sound does not go silent in the 3D provider (turn 175). |
@@ -65,7 +66,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/renderer/gbh_api.cpp` | 99 | triangle capture in `RenderVerts` when `PortWorld3D::Capturing()` (level bake) + `port_FrameLights()` (per-frame light list for 3D) + the `lit` path with `mPerPixelLighting` (sun and shadows work also in full ambient) + `port_ResolveAlphaTexture()` (sprite alpha texture for top-down shadows) + `carLift` in `RenderVerts` (car shadow in top-down computed from the roof, not from the feet — turn 161). |
 | `port/renderer/gl_funcs.hpp` | 13 | 10 extra GL entry points appended **at the end** of the `GTA2GL_FUNCS` list (one hunk, with a comment). |
 | `port/renderer/gl_renderer.cpp` | 177 | `PortPass3D::SetRenderer(this)` in `BeginScene`, `PortPass3D::DumpFullFrame(...)` in `EndScene`; top-down scene shader with modern lighting/shadow (`SceneSunTerm`, `SCENE_CORE`), `TDSHADOWVIEW` views, `aCarLift` attribute (turn 161). |
-| `port/renderer/gl_renderer.hpp` | 23 | 4 accessors (`Funcs()`, `BindSceneTarget()`, `InvalidateState()`, `FlushPending()`) needed by the 3D pass + top-down scene accessors. |
+| `port/renderer/gl_renderer.hpp` | 36 | 4 accessors (`Funcs()`, `BindSceneTarget()`, `InvalidateState()`, `FlushPending()`) needed by the 3D pass + top-down scene accessors. `BindSceneTarget()` also clears the shadow mask and the bloom source of the 2D frame the 3D picture covers. |
 | `port/compat/src/miles3d.cpp` | 39 | `Miles3D_SetListenerPose(...)` — the 3D OpenAL listener follows the TPP camera; sound computes volume from the character, but pan/position from the camera. |
 | `port/compat/src/miles3d.hpp` | 7 | declaration of `Miles3D_SetListenerPose`. |
 | `port/renderer/renderer.hpp` | 8 | the `carLift` field in `RVertex` (lifting the shadow query for a car sprite in top-down, turn 161). |
@@ -100,6 +101,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/resources/prompts_colour.png` | binary | the prompt atlas image extended with the arrow cells (turn 312). |
 | `port/resources/translations/*_ui.txt` | 564 | the texts of our own options, `[r2_344]` and on, and `[r2_261]` (the files have no comments, so no marker). |
 | `port/src/city_map.cpp` | 69 | pause-menu map integration (focus/keys/legend bounds). |
+| `port/src/blood_effects.cpp` | 144 | GORE: BIGGER POOLS, LONGER BLOOD, the length of the tracks; `DrawBlood` also puts the marks onto the 3D picture of the top-down view (`PortFrame3D::AddTopDownQuad`). |
 | `port/src/fire_smoke.cpp` | 28 | 3D/TPP hooks for the fire smoke layer. |
 | `port/src/frame_loop.cpp` | 114 | frame pacing / 3D frame hooks (`sSwapWaits` and the 3D provider path). |
 | `port/src/frame_loop.hpp` | 4 | declarations for the frame-loop hooks. |
