@@ -158,7 +158,7 @@ void main()
     art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);
     n = waterN;
   }
-  vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade));
+  vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade, geoN));
   if (puddle > 0.001)
   {
     vec3 vd = normalize(uEye - vWorld);

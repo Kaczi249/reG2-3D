@@ -62,8 +62,13 @@ uniform vec4 uFaceShadeB;
 // shade as the game's own draw call gave it: the captured face colour of MapRenderer, so a diagonal wall or a slope
 // carries its own colour; or an index into the live group table — -(index + 1) — so a script that changes the shading
 // level moves the 3D faces with the top-down ones). >= 0 is a raw shade (1 = unshaded, the ground and the roofs).
-float SceneFaceShade(float code)
+// Turn 651: with MODERN LIGHTING on the lid and the sloped faces are drawn unshaded — the sun, its shadow and the
+// ambient light shade them, so a sloped road is no darker than the flat one beside it and the tiles the map paints
+// shaded under an elevated connector do not read as its shadow. Vertical faces keep the original's wall shading;
+// classic lighting keeps every baked face colour.
+float SceneFaceShade(float code, vec3 normal)
 {
+  if (uModern > 0.5 && abs(normal.z) > 0.2) { return 1.0; }
   if (code >= 0.0) { return code; }
   int idx = int(-code + 0.5) - 1;
   if (idx < 0 || idx > 7) { return 1.0; }

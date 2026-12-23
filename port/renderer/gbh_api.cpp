@@ -1196,7 +1196,22 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         pVerts[i].spec = 0;
     }
 
-    const u8 shade = (u8)baseColour;
+    u8 shade = (u8)baseColour;
+    // reG2-3D (turn 651): under MODERN LIGHTING the game's face shade is left off the map's lid and sloped faces —
+    // the sun, its shadow and the ambient light shade them (the 3D world's SceneFaceShade does the same for the
+    // captured faces), so a sloped road is no darker than the flat road beside it and the tiles the map paints
+    // shaded under an elevated connector do not read as its shadow. Walls keep their face colours; classic keeps all.
+    if (PortLighting::Modern() && !(flags & FLAG_VERTEX_DIFFUSE))
+    {
+        const f32 ex = pVerts[5].x - pVerts[4].x, ey = pVerts[5].y - pVerts[4].y, ez = pVerts[5].z - pVerts[4].z;
+        const f32 fx = pVerts[6].x - pVerts[4].x, fy = pVerts[6].y - pVerts[4].y, fz = pVerts[6].z - pVerts[4].z;
+        const f32 nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
+        const f32 len2 = nx * nx + ny * ny + nz * nz;
+        if (len2 > 1e-6f && nz * nz > 0.04f * len2)
+        {
+            shade = 255;
+        }
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // REG2_3D_SHADEDBG: what shade the game gives its tiles (the face colours of MapRenderer::set_shading_lev).
     if (getenv("REG2_3D_SHADEDBG"))
@@ -1204,7 +1219,7 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         static int sShadeCount;
         if ((sShadeCount++ % 500) == 0)
         {
-            fprintf(stderr, "[shadedbg] flags %x shade %u\n", flags, (unsigned)shade);
+            fprintf(stderr, "[shadedbg] flags %x shade %u\n", flags, (unsigned)(baseColour & 0xFFu));
         }
     }
     if (!(flags & FLAG_VERTEX_DIFFUSE))
