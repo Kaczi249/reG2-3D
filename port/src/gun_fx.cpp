@@ -547,7 +547,7 @@ void Shot(const Sprite* pShooter)
         const f32 back = 0.1f + 0.3f * Hash(0xCA5Eu, k * 4 + 1);
         c.mX = m[i].mPortX;
         c.mY = m[i].mPortY;
-        c.mZ = 0.02f;
+        c.mZ = m[i].mHeight; // reG2-3D
         c.mGround = ground;
         c.mVx = m[i].mSideX * speed - m[i].mAheadX * back;
         c.mVy = m[i].mSideY * speed - m[i].mAheadY * back;
