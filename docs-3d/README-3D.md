@@ -2785,6 +2785,19 @@ diagnostics: `REG2_3D_GAPFILL=1` facade gaps, `REG2_3D_UNDERSIDES=1` the undersi
 fallback floor quads (`sFloorBits` → `sGroundVbo`). `sHoleBits`/`MarkGeometryCells` still feed telemetry and
 `REG2_3D_DEBUGVIEW=holes`; `REG2_3D_NOGAP=1` / `REG2_3D_NOPAVECELLS=1` force their patch off.
 
+**The bake adds nothing of its own any more (turn 629)**: every pass that invented geometry — the tile-0
+collision-wall fill (`REG2_3D_COLLISIONWALLS`), the deco rebuild (`REG2_3D_DECOWALLS`, `REG2_3D_DECOOBJECTS`), the
+undersides (`REG2_3D_UNDERSIDES`), the road-plane slab and its grating decks (`REG2_3D_ROADSLAB`, `REG2_3D_SLABDBG`,
+`REG2_3D_GRATEDECKS`), the facade-gap fill (`REG2_3D_GAPFILL`), the hole dress (`REG2_3D_HOLEDRESS`), the per-cell
+paving (`REG2_3D_PAVECELLS`) and the fallback floor (`REG2_3D_FALLBACKFLOOR`) — was deleted from
+`Source/3D/world3d_bake.cpp` (turn 629: 4273 → 1099 lines). The bake now only captures the faces the game itself
+draws (two opposite views per block), keeps the water/grass/road texture lists, the tile-number registration, the
+kerb (`REG2_3D_KERB`, default off), the hole telemetry (`sHoleBits`, `REG2_3D_DEBUGVIEW=holes`) and the dumps, and
+paints one thing of its own: the faces a person painted in `tools/editor3d` (`data/edits3d_<map>.csv`). The older
+paragraphs in this section describe those deleted passes and are history only — their switches no longer exist
+(setting one does nothing); `REG2_3D_NOBAKE=1` hides the bake's own batches (including the editor's edits) in the 3D
+view as well, for an A/B in the running game.
+
 **Road planes get a slab (turn 563, thinned and re-textured in turn 571)**: a block that is only a carriageway lid
 (elevated `level > 1`, `mArrows != 0`, a lid tile, flat slope bits `0`/`0xFC`, no vertical wall in the game's own
 capture, no solid block with a lid and wall bits directly below) is a thin road plane: from the street below its
@@ -3008,6 +3021,9 @@ and the slanted quad).
 | `REG2_3D_DECOWALLS=0` | turn 612: bake without rebuilding the textured faces that have no collision bit (A/B; default on: a flat block with an open neighbour and a solid tile gets its face back in the map's own tile and mode; logs `textured faces with no collision bit rebuilt: N`) |
 | `REG2_3D_TOPDOWNBAKE=1` | turn 612: draw the bake-added batches in the top-down 3D frame too (A/B; default: the top-down 3D frame leaves them out of the colour, reflection and shadow passes; logs `frame top-down: N of M batches are bake-added (left out)`) |
 | `REG2_3D_COLLISIONWALLS=0` | turn 559: bake without the tile-0 collision-wall fill (A/B; default on: `wall` or `bullet_wall`, not `flat`, with tile 0 gets same-block → neighbour → map fallback tile on flat, ramp, partial and diagonal blocks; off leaves those faces invisible as the top-down view draws them). The bake logs `collision walls with no tile: N textured (same block / neighbour / map fallback)` |
+| `REG2_3D_NOBAKE=1` | turn 629: hide every batch the bake added — the editor's edits too — in the 3D view and in the top-down 3D frame (read every frame, so `gameapi.py env REG2_3D_NOBAKE 1` flips it live); the classic 2D frame never had them |
+| `REG2_3D_EDITS=<file.csv>` | turn 629: read the map editor's edits from another file than `data/edits3d_<map>.csv` (`=0` turns the pass off); one row `x,y,level,side,tile,word`, side 0–3 a flat wall, 4 the lid, 5 the lid's underside (a bridge deck seen from below), 6 the slanted face of a diagonal wall block; the face is drawn 0.02 along its normal and marked as the bake's own, so the top-down picture never shows it; logs `map edits: N of M faces painted from <file> (K skipped)` |
+| `REG2_3D_TILEATLAS=<file.rgba>` | turn 628: dump the whole tile set as one 2048×2048 RGBA image (32×32 tiles of 64 px, tile `t` at column `t % 32`, row `t / 32`, palette index 0 transparent) — the tile atlas `tools/editor3d` draws the map with; bil 993 tiles |
 | `REG2_3D_NOCARDETAIL=1` | turn 599: cars without their tiling detail tiles (`car_paint`/`car_tyre`/`car_trim`), back to the model-space procedural patterns (A/B) |
 | `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |
 | `REG2_3D_NOPAVECELLS=1` | bake without the per-cell paving plane (off by default since turn 561 anyway) |

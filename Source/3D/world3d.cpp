@@ -3480,7 +3480,12 @@ void Draw(const GLFuncs& gl)
         const float shadowReach = lampPass ? PortPass3D::LampShadowReach() : PortPass3D::ShadowExtent() + 8.0f;
         // Turn 612: the top-down 3D frame is the game's own 2D picture — the faces the bake added (collision
         // walls, road slabs, undersides) do not exist there, not even as shadow casters.
-        const bool topDownDepth = PortPass3D::TopDownFrame() && getenv("REG2_3D_TOPDOWNBAKE") == nullptr;
+        // Turn 629: REG2_3D_NOBAKE=1 hides every face the bake added in the 3D view too (read every frame, so the
+        // `env` command flips it while the game runs: the map with and without the editor's edits).
+        const char* pNoBake = getenv("REG2_3D_NOBAKE");
+        const bool bakeHidden = pNoBake != nullptr && *pNoBake != '\0' && atoi(pNoBake) != 0;
+        const bool topDownDepth =
+            (PortPass3D::TopDownFrame() && getenv("REG2_3D_TOPDOWNBAKE") == nullptr) || bakeHidden;
         for (std::size_t i = 0; i < sBatches.size(); i++)
         {
             if (topDownDepth && i < sBatchBake.size() && sBatchBake[i])
@@ -3741,7 +3746,9 @@ void Draw(const GLFuncs& gl)
     // Turn 612: the top-down 3D frame is the game's own 2D picture and the bake-added faces are not part of it:
     // they exist only in the 3D view (the classic 2D frame never had them at all, the game drew that itself).
     static const bool sTopDownBake = getenv("REG2_3D_TOPDOWNBAKE") != nullptr;
-    const bool topDownCull = PortPass3D::TopDownFrame() && !shadowPass && !lampPass && !sTopDownBake;
+    const char* pNoBake = getenv("REG2_3D_NOBAKE");
+    const bool bakeHidden = pNoBake != nullptr && *pNoBake != '\0' && atoi(pNoBake) != 0;
+    const bool topDownCull = (PortPass3D::TopDownFrame() && !shadowPass && !lampPass && !sTopDownBake) || bakeHidden;
     if (!shadowPass && !lampPass)
     {
         static int sLastFrameMode = -1;

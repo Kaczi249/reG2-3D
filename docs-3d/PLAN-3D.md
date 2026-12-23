@@ -1600,3 +1600,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `ScreenCorners` projects width and height separately, `Flush2D()` draws what is queued after the layer calls, and
   the 2D additive draw premultiplies the texture's alpha (a second upload per slot) and the tint's alpha; classic
   2D, top-down 3D camera and TPP draw the same rain.
+
+638. `world3d_bake.cpp` przestaje dodawać cokolwiek od siebie (4273 → 1101 linii: bez ścian kolizji, deco, spodów,
+     płyt jezdni, kratek, łatania dziur i płytek) i maluje tylko to, co ktoś namaluje w edytorze: `edits3d_<map>.csv`
+     (boki 0–3, wieko 4, spód wieka 5, ukośna ściana 6; `REG2_3D_EDITS`, `REG2_3D_NOBAKE=1` chowa bake w widoku 3D);
+     `tools/editor3d` to samodzielna aplikacja PySide6/QtOpenGL (bez serwera i strony): wolna kamera, kroplomierz,
+     wielokrotne zaznaczanie, obrót/lustro/kopiowanie, kafel z sufitu i „inteligentnie", spód wieka i ściana ukosna,
+     punkty startu, paleta, model viewer GLB; atlas kafli cache'owany per styl, mapa z `.gmp` przez `gmpfile.py`.

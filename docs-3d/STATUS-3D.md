@@ -22189,3 +22189,76 @@ the 3D one (drops falling from the camera onto the street).
   frame — that now includes the rain there (it used to fall from its own atlas).
 - **Next on item 38:** `weather`'s ground wisps (classic 2D atlas → texture 0), then `heat_haze`, and the 2D-only
   `blood_effects` / `gore`.
+
+## Turn 638 — the bake has nothing of its own to add, and the map editor is a desktop app of its own
+
+The user: "edytor wali błędami, sporo poprzekręcanych teksotr, albo brakujących, załadowanie innej mapy ładuje
+kompletnie losowe tekstury. a w samej grze world3d_bake dostawia niepotrzebne sprite nie proszony. usuń cały kod
+odpowiedzialny za dosawanie czegokolwiek… zrobimy go od nowa na podstawie analizy danych z edytora" and then
+"edytor chciałbym bardziej rozbudować, możliwość zaznaczania tekstury z mapy, wielokrotne zaznaczanie, kopiowania,
+obracania, mirrorowania, obsługa ścian od wewnątrz (żeby oteksturować mosty, które są płaskie), obsługa teksturowania
+ukośnych ścian itd, ma się to zapisywać jak nazwa mapy. dodaj do tego model viewer w oddzielnej opcji i zrób jako
+aplikację standalone, bez serwera www i strony internetowej".
+
+**`Source/3D/world3d_bake.cpp`: rewritten, 4273 → 1101 lines.** Everything the bake used to invent is gone — the
+tile-0 collision-wall fill, the deco rebuild (walls and cut-out objects), the underside pass, the road-plane slab
+with its decks and grating undersides, the facade-gap fill, the hole dress, the per-cell paving, the fallback floor
+and the tree models. What is left is the capture of the game's own faces (the two opposite views per block:
+352 511 triangles in bil, per level 5 382 / 81 236 / 78 224 / 78 912 / 55 298 / 34 420 / 19 039 / 0), the
+water/grass/road texture lists, tile-number registration, the kerb (`REG2_3D_KERB`, default drop 0 → the log line
+`kerb: 31782 road triangles lowered by 0.000`), the hole telemetry (`MarkGeometryCells` → `solid cells with no
+geometry at all: 709`), `REG2_3D_BLOCKDUMP`/`REG2_3D_TILEATLAS`/`REG2_3D_TILESHOT` and `REG2_3D_TILESHOT`. `SetFloorBits`
+gets an all-zero table, `SetMapTrees(NULL, 0)` so the map's foliage stays the tiles the map draws.
+
+**The only thing the bake paints itself: `data/edits3d_<map>.csv`** (map name from the `mapname` registry setting,
+`REG2_3D_EDITS=<path>` to read another file, `=0` off). One row `x,y,level,side,tile,word`: sides 0–3 a flat wall,
+4 the lid, **5 the lid's underside** (the bridge deck seen from the street, drawn at the block's own bottom with the
+lid's uv and reversed winding, lifted −0.02) and **6 the slanted face of a diagonal wall block** (shapes
+0xB4/0xB8/0xBC/0xC0 with the game's own corner order and `kTileFlagsDiagLeft/Right[(word>>13)&7]`, lifted 0.02 along
+the diagonal's normal). A face is only accepted where the block's shape is the one that side assumes (side ≤ 5 flat,
+side 6 diagonal), every quad is drawn 0.02 along its own normal and captured with `SetCaptureFromBake(true)`, so it
+covers the map's own face without z-fighting and never appears in the top-down picture. Log: `map edits: N of M faces
+painted from <file> (K skipped)`.
+
+**`REG2_3D_NOBAKE=1`** (`world3d.cpp` Draw at the two `topDownDepth`/`topDownCull` sites, `vk3d.cpp` WorldShotBody at
+`topDownBatches`/`topDownShadow`) hides every bake-added batch — the edits included — in the 3D view as well; it is
+read every frame, so `gameapi.py env REG2_3D_NOBAKE 1` flips the map with and without the edits while the game runs.
+
+**`tools/editor3d/` is now a standalone desktop application** (PySide6 + `QtOpenGL`, no HTTP server, no page;
+`index.html`/`app.js`/`app.css` deleted, `tools/testmap/gmpfile.py` vendored as `tools/editor3d/gmpfile.py` so the
+app depends on nothing uncommitted). One window: `MapView` (free camera WASD/QE/Shift, drag to look, wheel for
+height, levels 1–8, `MapView.ray_pick` DDA through the cells, sides 0–3, lid, underside and diagonal faces, selection
+outline, spawn beams), a right dock with the face's word/tile/mode/flags/shape, tile number + mode + wall/bullet/flat
+checks, the buttons Zastosuj / Usuń edycję / Z sufitu / Inteligentnie / Obróć 90° / Lustro / Kopiuj / Wklej /
+Kroplomierz, the selection list, the edits list, the tile palette (1023 tiles, search by number) and a status bar.
+Menus Plik (map list, save/reload, JSON report, **Model viewer** — a GLB loader with orbit), Edycja (undo/redo,
+clear, "Uzupełnij puste ściany kolizji"), Widok (levels, spawn, x-ray, empty tiles, under), Opcje, Pomoc.
+`.mmp` descriptors resolve maps that share another style's `.sty` (lorne2e, mike1e, MP1…), the atlas is cached per
+style (`<cache>/reg2-editor3d/<style>/atlas.png`), spawns come from the `.scr` (`u16[6000]` pointer table, SCRCMD
+type 5), the "ziemia" z of 63.75 falls back to the topmost lid in the column.
+
+**Pitfalls met porting to Qt (all cost a rebuild of the view):**
+- `QOpenGLShaderProgram.setUniformValue(loc, float)` / `(loc, int)` silently sets nothing in PySide6 6.12 — single
+  values must go through `setUniformValue1f`/`setUniformValue1i` (the symptom was a black picture with `uGamma`
+  read back as 0, `pow(c.rgb, 1/0)` → 0);
+- Qt calls `initializeGL` again whenever it swaps the GL context (first show of the window in the offscreen platform,
+  reparenting on screen): the atlas texture and the VBOs from the old context are dead, so the atlas is re-uploaded
+  and the mesh re-uploaded in `initializeGL` (`_atlas_dirty`, `_pending`) — before that fix the map drew solid black
+  with the geometry and uv-s provably right;
+- `glDrawElements(…, indices)` rejects a bare `0` in PySide6 — `shiboken6.VoidPtr(0)` works (model viewer);
+- the GLB loader's normal transform was `nrm @ world.T` on an `(n,3)` array — `world[:3,:3].T`;
+- `QOpenGLTexture`/`QOpenGLBuffer` held in attributes crashed at teardown → `release_gl()` on
+  `context().aboutToBeDestroyed`.
+
+**Checked** (offscreen Qt, Mesa 26.3.3, software GL): bil loads 137 736 blocks / 243 857 faces drawn, the view shows
+the city in its own tiles with the magenta checkerboard where the map draws tile 0 (52 843 lids, 116 150–117 597
+walls per side); pick on the centre of the screen returns `(127,183,5,2)`; applying tile 500/mode 2/wall wrote
+`127,183,5,2,500,4df4` to the CSV, rotate/mirror/write/paste/undo/redo/save round-trip, "Inteligentnie" suggested
+tile 482 from another wall of the same block; the model viewer draws `car_000.glb` (13 parts). Game side: a test file
+with a wall, a lid, an underside and a diagonal face logs `map edits: 4 of 4 faces painted` (352 511 → 352 519
+triangles); in a hidden bil run the lid edit at (125,118,3) shows tile 500 (brick) in the 3D view's straight-down
+camera and the top-down picture of the game is untouched; the test file was left as a header only.
+
+**Also:** `tools/editor3d` is still started with `python3 tools/editor3d/mapeditor3d.py [--map bil] [--data <dir>]
+[--edits <file>] [--rebuild-atlas]`; docs: `README-3D.md` (the bake adds nothing any more + `REG2_3D_NOBAKE`,
+`REG2_3D_EDITS`, `REG2_3D_TILEATLAS` rows), `tools/README.md` (`editor3d/` row), `PLAN-3D.md` 638.
