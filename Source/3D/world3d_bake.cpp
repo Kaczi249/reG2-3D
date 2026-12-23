@@ -9,6 +9,7 @@
 #include "DoorPool.hpp"
 
 #include "world3d_capture.hpp"
+#include <SDL3/SDL.h>
 
 #include "block_face.hpp"
 
@@ -1264,22 +1265,30 @@ bool Bake()
                 }
                 if (!base.empty())
                 {
-                    const char* kCandidates[3] = {"data/facefills_%s.csv", "assets/facefills/%s.csv",
-                                                  "data/edits3d_%s.csv"};
-                    for (int c = 0; c < 3 && editPath[0] == '\0'; c++)
+                    // The data folder first (a per-map fix there wins), then the copy that ships next to the
+                    // binary (assets/facefills/<map>.csv), then the older positional edits3d_<map>.csv.
+                    char probes[4][512];
+                    int probeCount = 0;
+                    snprintf(probes[probeCount++], sizeof(probes[0]), "data/facefills_%s.csv", base.c_str());
+                    if (const char* pBasePath = SDL_GetBasePath())
                     {
-                        char probe[512];
-                        snprintf(probe, sizeof(probe), kCandidates[c], base.c_str());
-                        FILE* pProbe = fopen(probe, "rb");
+                        snprintf(probes[probeCount++], sizeof(probes[0]), "%sassets/facefills/%s.csv", pBasePath,
+                                 base.c_str());
+                    }
+                    snprintf(probes[probeCount++], sizeof(probes[0]), "assets/facefills/%s.csv", base.c_str());
+                    snprintf(probes[probeCount++], sizeof(probes[0]), "data/edits3d_%s.csv", base.c_str());
+                    for (int c = 0; c < probeCount && editPath[0] == '\0'; c++)
+                    {
+                        FILE* pProbe = fopen(probes[c], "rb");
                         if (pProbe)
                         {
                             fclose(pProbe);
-                            snprintf(editPath, sizeof(editPath), "%s", probe);
+                            snprintf(editPath, sizeof(editPath), "%s", probes[c]);
                         }
                     }
                     if (editPath[0] == '\0')
                     {
-                        snprintf(editPath, sizeof(editPath), kCandidates[0], base.c_str());
+                        snprintf(editPath, sizeof(editPath), "%s", probes[0]);
                     }
                 }
             }

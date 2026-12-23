@@ -23665,3 +23665,22 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 (29 665 = 12 163 bridge:road + 4 181 bridge:wall + 53 bridge:diagonal + 8 468 gap:suggested + 4 800 gap:lid).
 Ramp path checked with a 3-row `slope = ramp` file on three bil ramp blocks under a painted lid:
 `3 of 3 faces painted (0 skipped)`; the same rows with `slope = flat` are skipped.
+
+## Turn 674 — the build ships all of assets/, and the fill file is found next to the binary too
+
+**What was wrong.** `port/cmake3d.cmake`'s `reg2_assets` target copied a fixed list of folders (`models atlases audio
+fonts`) into `<runtime>/assets`, so `assets/facefills/bil.csv` (turn 673) never reached `release/`. And the bake
+looked for the shipped copy as the relative `assets/facefills/<map>.csv`, which only resolves when the game runs from
+the folder holding `assets/` — the port chdirs into the game's data folder, so a data folder without
+`data/facefills_<map>.csv` found nothing.
+
+**What changed.**
+- `port/cmake3d.cmake`: the asset target now globs everything under `assets/` — every subfolder and every file
+  beside them (`file(GLOB ... CONFIGURE_DEPENDS)`), so a new asset folder ships without touching the build file.
+- `Source/3D/world3d_bake.cpp`: the fill-file probes are `data/facefills_<map>.csv`, `<exe dir>/assets/facefills/
+  <map>.csv` (`SDL_GetBasePath()`), `assets/facefills/<map>.csv`, then the old `data/edits3d_<map>.csv`.
+
+**Measured.** `release/release-linux/assets/` now has 8 entries (atlases, audio, facefills, fonts, models, relief,
+specs, ...) and `facefills/bil.csv`. Bake log from a data folder with no fill file:
+`map edits: 29665 of 29665 faces painted from /mnt/Storage/Games/GTA 2/reG2-3D/release/release-linux/assets/facefills/bil.csv (0 skipped)`;
+with the data-folder copy present the data folder still wins.

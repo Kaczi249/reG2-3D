@@ -1789,3 +1789,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      wprost w pliku; `slope=ramp` daje trapez ściany skosu / połać wieka (`RampCornerHeights` w bake,
      `ramp_face_corners` w edytorze); stare `edits3d_<map>.csv` (pozycyjne `x,y,level,side,tile,word`) nadal czyta,
      `assets/facefills/bil.csv` idzie z runtime; bil: 29 665 z 29 665 ścian, test ramp 3 z 3.
+674. Build kopiuje całe `assets/` (każdy podkatalog i plik) do `<runtime>/assets` — `facefills/bil.csv` trafia do
+     release; bake szuka pliku wypełnień też w `<katalog exe>/assets/facefills/<map>.csv` (`SDL_GetBasePath`), po
+     `data/facefills_<map>.csv` i przed starym `data/edits3d_<map>.csv`; test: 29 665 z 29 665 ścian z kopii w release.
