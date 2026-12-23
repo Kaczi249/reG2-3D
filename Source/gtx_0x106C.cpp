@@ -999,7 +999,7 @@ void gtx_0x106C::LoadSty(const char_type* pStyFileName)
 {
 #if defined(GTA2_PORT)
     // reG2-3D (turn 478): the style's name, for the rebuilt .ttf faces of its fonts (port/src/glyphs.cpp).
-    PortGlyphs::NoteStyleFile(pStyFileName);
+    PortGlyphs::NoteStyleFile(this, pStyFileName);
 #endif
     File::Global_Open(pStyFileName);
 

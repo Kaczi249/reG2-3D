@@ -84,6 +84,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `Source/Ped.cpp` | 4 | `PortTwinStick::FreeAimAngle` — the player's shot follows the aimed camera. |
 | `Source/TileAnimManager.hpp` | 3 | declaration of `gTileAnimPool` (the bake walks the tile animations). |
 | `Source/Weapon.cpp` | 20 | `PortTwinStick::ShotAngle` at the four fire sites, inside `GTA2_PORT` guards (the decompilation build keeps `GetRotation()`). |
+| `Source/gtx_0x106C.cpp` | 4 | `PortGlyphs::NoteStyleFile` in `LoadSty`: the style's file, for its rebuilt .ttf faces. |
 | `port/android/app/build.gradle.kts` | 39 | quoted prefix-map flags (a `GTA 2` path with a space) and the 3D `assets` staged into the APK. |
 | `port/packaging/appimage.sh` | 2 | copies the built `assets/` tree beside `usr/bin/reg2` in the AppImage. |
 | `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | 2 | installs `build/assets` to `/app/bin/assets` beside the binary. |
@@ -96,6 +97,8 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/src/fire_smoke.cpp` | 28 | 3D/TPP hooks for the fire smoke layer. |
 | `port/src/frame_loop.cpp` | 114 | frame pacing / 3D frame hooks (`sSwapWaits` and the 3D provider path). |
 | `port/src/frame_loop.hpp` | 4 | declarations for the frame-loop hooks. |
+| `port/src/glyphs.cpp` | 330 | HD FONTS: the letters of the style fonts from their rebuilt .ttf faces. |
+| `port/src/glyphs.hpp` | 20 | its declarations. |
 | `port/src/gun_fx.cpp` | 43 | 3D gun effects hooks (3D quads, casings, muzzle flash). |
 | `port/src/menu.hpp` | 32 | declarations for the pause-menu API used by the 3D/pause modules. |
 | `port/src/minimap.hpp` | 9 | declarations for the map focus keys / waypoint. |

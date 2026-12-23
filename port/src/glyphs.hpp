@@ -26,10 +26,10 @@ void Forget(const gtx_0x106C* pStyle);
 // The texture for DrawString's palette, NULL if the letter has none.
 STexture* GetTexture(TextureCache* pCache, u16 font_type, u16 glyph_code, s32 palette_type, s16 remap);
 
-// reG2-3D (turn 478): the style's rebuilt .ttf faces (tools/fonts/sty_to_ttf.py). The style file last loaded
+// reG2-3D (turn 478): the style's rebuilt .ttf faces (tools/fonts/sty_to_ttf.py). The style's file
 // (gtx_0x106C::LoadSty) names them; the faces are looked for next to it (data/fonts, data, REG2_3D_FONTDIR,
 // assets/fonts) at the first glyph marked.
-void NoteStyleFile(const char* pStyPath);
+void NoteStyleFile(const gtx_0x106C* pStyle, const char* pStyPath);
 // The Unicode character a style font glyph code draws (TextTable.cpp's extended character map), 0 if none.
 u16 UnicodeFromGlyphCode(u16 glyph_code);
 // Marks a style font glyph for the renderer's high-resolution build: its outline from the rebuilt face of that
