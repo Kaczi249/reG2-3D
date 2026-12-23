@@ -45,6 +45,7 @@ bool FaceShadeGroups(float pGroups[8])
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 #include <algorithm>
