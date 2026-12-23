@@ -1318,6 +1318,14 @@ void SetWeatherState(const WeatherState& state)
     sAutomatic = false;
 }
 
+void ResetWeather()
+{
+    sWet = 0.0f;
+    sFlashAge = 10.0f;
+    sThunderCount = 0;
+    sThunderReady = false;
+}
+
 void UpdateWeather(float seconds)
 {
     if (seconds < 0.0f)

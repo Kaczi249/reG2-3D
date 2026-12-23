@@ -10557,6 +10557,7 @@ void ResetLevel()
     sPedLooks.clear();
     sDerivedSprites.clear();
     PortModels3DDraw::ResetLevel();
+    PortPass3D::ResetWeather();
     ResetAimedCar();
 }
 } // namespace PortFrame3D

@@ -106,6 +106,8 @@ void SetWeatherState(const WeatherState& state);
 // external state as it is), and runs the lightning strikes of a storm (their flash and the thunder claps the audio
 // takes with TakeThunder).
 void UpdateWeather(float seconds);
+// A new level: dry streets, and no thunder still to come from the last one's storm.
+void ResetWeather();
 WeatherState GetWeather();
 // The rain intensity (0..1) and lightning flash (0..1) without the whole state, for the weather's own particles
 // and sounds in port/src/weather.cpp.
