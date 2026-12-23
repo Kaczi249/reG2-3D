@@ -190,11 +190,11 @@ if(TARGET gta2gl)
             list(GET parts 1 file)
             set(src "${REG2_VK_SHADER_SOURCE_DIR}/${file}.glsl")
             set(spv "${REG2_VK_GENERATED_DIR}/${file}.spv")
+            # Both compilers infer the stage from the extension; the file is named .vert.glsl / .frag.glsl, so it is named
+            # explicitly (vert or frag, not sky.vert).
+            string(REPLACE "." ";" stageParts "${file}")
+            list(GET stageParts 1 stage)
             if(REG2_GLSLC MATCHES "glslc(\\.exe)?$")
-                # glslc infers the stage from the extension; the file is named .vert.glsl / .frag.glsl, so it is named
-                # explicitly (vert or frag, not sky.vert).
-                string(REPLACE "." ";" stageParts "${file}")
-                list(GET stageParts 1 stage)
                 add_custom_command(OUTPUT "${spv}"
                     COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 -I "${ROOT}/Source/3D" -fshader-stage=${stage}
                             ${REG2_VK_CONSTANT_FLAGS} "${src}" -o "${spv}"
@@ -204,7 +204,7 @@ if(TARGET gta2gl)
             else()
                 add_custom_command(OUTPUT "${spv}"
                     COMMAND "${REG2_GLSLC}" -V --target-env vulkan1.1 "-I${ROOT}/Source/3D" ${REG2_VK_CONSTANT_FLAGS}
-                            -S ${file} "${src}" -o "${spv}"
+                            -S ${stage} "${src}" -o "${spv}"
                     COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"
                     DEPENDS "${src}" ${REG2_VK_SHADER_DEPS} VERBATIM COMMENT "glslangValidator ${file}.glsl")
