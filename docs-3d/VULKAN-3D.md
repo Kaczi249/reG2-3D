@@ -230,7 +230,8 @@ meshes join the passes with V2).
   pass (`uShadowPass < 0.5`); a depth pass keeps GL's Y and only remaps Z to `[0, w]`. `ShadowCoordAt` /
   `ProjectLamp` address the map rows the way GL's framebuffer does, so a Y-flipped depth map was stored mirrored
   against the uv that samples it (first run: the far tower shaded in Vulkan, lit in GL). With GL's Y the stored
-  depth lands on the sampled rows; the colour picture is unchanged.
+  depth lands on the sampled rows; the colour picture is unchanged. `models.vert.glsl` and `models_sprite.vert.glsl`
+  follow the same rule, as their casters go into the same maps.
 * **Comparison.** `REG2_3D_NOMODELSHADOW=1` makes the GL far/near/lamp depth passes skip the three
   `PortModels3DDraw::Draw` calls, so both backends' maps hold world casters only; `PumpWorldShots` no longer zeroes
   the shadow texel rows. A log line: `[vk3d] world shadows: far …, near …, lamp … (… active slots), … passes`.
