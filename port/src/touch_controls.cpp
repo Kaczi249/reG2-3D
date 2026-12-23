@@ -12,6 +12,7 @@
 #include "minimap.hpp"
 #include "pause_menu.hpp"
 #include "settings.hpp"
+// reG2-3D (turn 693): the touch CAMERA button toggles the 2D/3D camera (PortFrame3D).
 #include "../../Source/3D/frame3d.hpp"
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -109,12 +110,14 @@ enum Label
     kCloseLabel,
     kScoresLabel,
     kChatLabel,
+    // reG2-3D (turn 693): the camera view toggle.
     kCameraLabel,
     kNumLabels,
 };
 
 // ASCII for SDL's debug font, '\n' between two lines. The game's languages in their codes' order below.
 const char kLanguageCodes[] = "efgis";
+// reG2-3D (turn 693): every row gains CAMERA, the 2D/3D view toggle.
 const char* const kLabels[5][kNumLabels] = {
     {"ATTACK", "JUMP", "ENTER", "GAS", "BRAKE", "FIRE", "HORN", "EXIT", "OK", "BACK", "<", ">", "II", "^",
      "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA"},
@@ -170,7 +173,7 @@ struct Button
     f32 mSize;
     bool mNet; // only in a network game's round
     SDL_Scancode mKey; // pressed as this key instead
-    bool mViewToggle; // toggles the 2D/3D camera with the dive, as V does
+    bool mViewToggle; // reG2-3D (turn 693): toggles the 2D/3D camera with the dive, as V does
 };
 const f32 kPauseTop = 0.21f;
 // Under the HUD's money, hearts and weapon, which grow with HUD SCALE.
@@ -195,7 +198,7 @@ const Button kButtons[] = {
     {kExitLabel, kY, -1, kOnCar, 104, 210, 0, 60},
     // Under the HUD's money, hearts and weapon, which take the top fifth of the right edge at HUD SCALE 100.
     {kPauseLabel, kStart, -1, kInGame, 16, -1, kPauseTop, 56},
-    // Left of the pause button: the 2D <-> 3D camera toggle (V on a keyboard).
+    // reG2-3D (turn 693): left of the pause button, the 2D <-> 3D camera toggle (V on a keyboard).
     {kCameraLabel, 0, -1, kInGame, 80, -1, kPauseTop, 56, false, SDL_SCANCODE_UNKNOWN, true},
     // A network game's round: SCORES held shows the scoreboard (the pad's Back), CHAT starts a line (F10); left of
     // the vehicle's EXIT column, which reaches up to the pause button's row on short screens
@@ -688,6 +691,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
                 f.mButton = i;
                 if (sButtons[i].mFingers++ == 0)
                 {
+                    // reG2-3D (turn 693): the CAMERA button asks the frame to toggle the view.
                     if (kButtons[i].mViewToggle)
                     {
                         PortFrame3D::RequestViewToggle();
