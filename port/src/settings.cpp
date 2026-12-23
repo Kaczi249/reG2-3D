@@ -2022,9 +2022,8 @@ Id Requirement(Id id)
     {
         return kRadioDial;
     }
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
     // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM needs the CLASSIC controls (see Enabled)
-    return id == kAimCamera || id == kFollowCamera || id == kStrafeAnimation || id == kCrosshair || id == kMouseAim ? kControls : kCount;
+    return id == kAimCamera || id == kStrafeAnimation || id == kCrosshair || id == kMouseAim ? kControls : kCount;
 }
 
 bool Enabled(Id id)
