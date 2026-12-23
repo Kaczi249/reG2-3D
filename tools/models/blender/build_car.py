@@ -189,43 +189,71 @@ smoothed = [sum(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) /
 # The flank is a straight plane: the sprite's top-down silhouette is widest at the fenders and pinched over the
 # cabin rows (the art draws the roof shading narrow), so the measured half widths run wide-narrow-wide along the
 # length. Lofted, that hourglass reads as waves along the whole side of every passenger car (user, turn 387:
-# "strasznie pofalowane po bokach"). Only the ends keep their measured taper — the nose and the tail — and the
-# middle is one width: the widest station, which is the fenders.
+# "strasznie pofalowane po bokach"). Those cabin stations take the widest of the cabin, and the rest of the body —
+# the nose, the bonnet and the tail — keeps the width the art draws. Turn 626: the flat used to span the middle 86 %
+# of the length at the *global* width, so a sprite whose rear half is uniformly narrower than its front (the
+# Rumbler 30 px against 32, the Tow Truck, the Box Car's wagon sides) got the front's width over the whole body.
 # The two named bodies are shaped from the sprite's own luminance map (the Schmidt's teardrop, the Stinger's bubble)
 # and keep their measured plan.
 MEASURED_SHAPES = ("hypercar", "bubble")
 
 
-def straight_side(widths, end_share=0.14):
-    """The measured half widths with a flat middle and eased ends: the stations between `end_share` and 1 - `end_share`
-    all take the widest of them, and the remaining end stations blend from their measured value (the very end) into
-    that width along a smoothstep — a car whose tail narrows quickly (the Benson's last three stations) got a step
-    where the flat span met the taper."""
+def straight_side(widths, lo=None, hi=None):
+    """The measured half widths with the cabin's pinch taken out: the stations `lo..hi` (the cabin, from the measured
+    glass) all take the widest of them, which is the fenders beside it; every other station keeps the art's own
+    width, eased into that span over the one station either side so the step is a chamfer rather than a crease.
+    Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured."""
     n = len(widths)
-    lo = max(1, int(round(n * end_share)))
-    hi = min(n - 2, int(round(n * (1.0 - end_share))))
+    if lo is None or hi is None or hi - lo < 1:
+        return list(widths)
+    # The nose and the tail keep their own taper whatever the measured glass says: a sprite whose cabin rows run to
+    # the end of the art (the Wreck 6, the Train Cab) still narrows at the cap, and a cabin that reaches past the
+    # last 14 % of the length would flatten the tail to the widest body station (turn 626).
+    lo, hi = max(lo, max(1, int(round(n * 0.14)))), min(hi, min(n - 2, int(round(n * 0.86))))
     if hi - lo < 1:
         return list(widths)
     flat = max(widths[lo:hi + 1])
     out = list(widths)
     for i in range(lo, hi + 1):
         out[i] = flat
-    for edge, span in ((lo, lo), (hi, n - 1 - hi)):
-        if span <= 0:
-            continue
-        for i in range(max(0, edge - span), min(n, edge + span + 1)):
-            if lo <= i <= hi:
-                continue
-            t = 1.0 - abs(i - edge) / float(span)
-            t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-            blend = t * t * (3.0 - 2.0 * t)
-            out[i] = max(widths[i], widths[i] + (flat - widths[i]) * blend)
+    for i in (lo - 1, hi + 1):
+        if 0 <= i < n:
+            out[i] = max(widths[i], widths[i] + (flat - widths[i]) * 0.5)
     return out
 
 
+def cabin_stations(z0, z1):
+    """The station indices the cabin covers (`z0..z1` in model units), widened by the stations either side of it: the
+    fenders sit beside the cabin and the flat width is theirs."""
+    inside = [i for i in range(stations_count) if z0 <= stations_z[i] <= z1]
+    if len(inside) < 2:
+        return None, None
+    return max(0, inside[0]), min(stations_count - 1, inside[-1])
+
+
+def measured_cabin_z():
+    """The cabin's z span from the measured glass rows (row 0 of the reversed art is the front, so the model's front
+    is -z), falling back to the table's window offsets."""
+    glass = spec.get("glass") or {}
+    rows = glass.get("windscreen") or glass.get("roof")
+    if not rows:
+        front, rear = table.get("front_window"), table.get("rear_window")
+        if front is None or rear is None:
+            return None
+        a, b = -front / PIXELS_PER_CELL, -rear / PIXELS_PER_CELL
+        return min(a, b), max(a, b)
+    height = max(1, int(spec["art_px"][1]))
+    back = glass.get("rear_window") or glass.get("roof") or rows
+    z0 = -length * 0.5 + float(rows[0]) / height * length
+    z1 = -length * 0.5 + (float(back[1]) + 1.0) / height * length
+    return min(z0, z1), max(z0, z1)
+
+
 smoothed_measured = list(smoothed)
+_cabin_z = measured_cabin_z()
+_cabin_lo, _cabin_hi = cabin_stations(*_cabin_z) if _cabin_z else (None, None)
 if kind not in ("beetle",) and ((spec.get("shape") or {}).get("body") or "") not in MEASURED_SHAPES:
-    smoothed = straight_side(smoothed)
+    smoothed = straight_side(smoothed, _cabin_lo, _cabin_hi)
 
 z_front_window = -table.get("front_window", 0.0) / PIXELS_PER_CELL
 z_rear_window = -table.get("rear_window", 0.0) / PIXELS_PER_CELL

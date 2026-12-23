@@ -8804,9 +8804,13 @@ session plan).** Items 31–37 below are older and still open.
    turn 258 removed the belt strip, the measured vent plates and the belt-height mirror box for exactly that reason.
    Turn 616 closed the 1940s pontoon fenders onto the hull (inner edge welded, both ends faced, underside strip
    between the arch lips); turn 618 made the bonnet the sprite's own catwalk trapezoid (measured `half_front` →
-   `half_cowl` line, scuttle flare out to the body) and ran the front wing to the scuttle. Still open: the wing is
-   still a shell on the hull's flank rather than a shaping of the hull, and the 12 pontoon cars whose sprite fails
-   the catwalk test keep the wide bonnet.
+   `half_cowl` line, scuttle flare out to the body) and ran the front wing to the scuttle. Turn 628 narrowed the
+   flattening `straight_side` does to the cabin's own station span, so the nose, bonnet and tail keep the width the
+   art draws (fleet plan IoU mean 0.9596 → 0.9621, Tow Truck 0.921 → 0.955). Still open: the wing is
+   still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
+   the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
+   bodies with their coupling gap, the trains' inset side rails, per-car bonnet vents/ornaments) is still modelled
+   only as a plain top.
 7. **[DONE — turn 260]** Lacquer: `BlurPaintTexture` after the Lanczos upscale (sigma 0.55 source texels × scale,
    `REG2_3D_CARBLUR`) on top of `REG2_3D_CARPAINT` / `REG2_3D_CARTEXSCALE`.
 8. **[DONE — turn 262]** Camera through narrow passages: `BestBoomPitch` takes the smaller of the lift/duck turns,
@@ -21787,3 +21791,43 @@ Two separate holes, both under the bridge, both invisible in the top-down view:
   under the mesh, slab 2 459 / 2 459 covered, wall/deco/nofill/lid unchanged.
 - Docs: `README-3D.md` (the slab paragraph now covers the walled road planes and the grating decks; the
   `REG2_3D_GRATEDECKS=0` row), `PLAN-3D.md` 627.
+
+## Turn 628 — the flat flank covers the cabin only: a sprite whose rear half is narrower than its front keeps the art's plan
+
+`straight_side` (build_car.py) flattened the middle 86 % of every body to the widest station in that span — the fix
+for turn 387 ("strasznie pofalowane po bokach", the sprite's roof shading pinches the silhouette over the cabin rows).
+The flat span was the *middle 86 %*, not the cabin, and the flat width was the widest station anywhere in it, so a
+sprite that is uniformly narrower over a long stretch beside the cabin got the fenders' width over the whole body:
+the Rumbler's sprite is 64 px wide over its front half and 60 px over its rear (st. 30 against 32), the Tow Truck's
+bed sides step in behind the cab, the Box Car's wagon sides are inset along the ladders. That was the 4 px red band
+along one whole flank of the worst plan-IoU cars (modelsheet `plan_iou`, same atlas: 006 0.905, 061 0.908,
+017 0.910, 071 0.917, 058 0.921, 083 0.923).
+
+**Fix (`build_car.py`)**: `straight_side(widths, lo, hi)` now takes the span it flattens, and the two new helpers
+`measured_cabin_z()` / `cabin_stations(z0, z1)` give it from the art instead of a fixed share of the length:
+- the cabin's z span comes from the measured glass rows (`glass.windscreen` → `glass.rear_window`/`roof`, row 0 of the
+  reversed art is the front, as in `spritescan`), falling back to the table's `front_window`/`rear_window` offsets;
+- the span is clipped to the old 14 %..86 % window, and the station just outside it takes a half ease towards the
+  flat so the cabin's edge is a chamfer and not a crease (measured: the ease costs 3 % of the overshoot it removes);
+- stations outside the cabin are left as the art measures them.
+Five variants were built over the whole fleet and measured: no ease (mean 0.9621, but a 62 mm step at the cabin
+edge), one-station ease 0.5 (0.9621 — kept), two-station ease (0.9616), ease with the two cap stations pulled up
+(0.9607), and cabin span without the 14 % clip (flattened the Wreck 6's and the Train Cab's tail caps).
+Triangles grow because `dense_z`'s `simplify_profile` keeps the stations the art needs once the outline varies
+outside the cabin: **369 601 → 376 979** (+1.9 %), and the triangle count moves both ways per car (023/024/025
+−180, 006 +444).
+
+**Measured** (83 models rebuilt, all 83 changed): plan IoU mean **0.9596 → 0.9621** over the fleet, 60 cars changed —
+Tow Truck 058 **0.9213 → 0.9545**, GT-A1 019 **0.9336 → 0.9510**, Taxi Xpress 051 0.9595 → 0.9757, B-Type 050
+0.9615 → 0.9774, Furore GT 083 0.9229 → 0.9371, Hot Dog Dummy 3 026 0.9579 → 0.9708, Hot Dog Dummy 4 085
+0.9581 → 0.9686, 047/048 0.9475 → 0.9571/0.9580, 037 0.9435 → 0.9524, 053 0.9659 → 0.9742, 021 0.9425 → 0.9503,
+Train 059 0.9261 → 0.9359, Box Car 006 0.9048 → 0.9102; the regressions are small and come from the same rule
+(Train Cab 060 0.9694 → 0.9643, 040 0.9773 → 0.9738, Romero 000 0.9775 → 0.9746, 079 0.9516 → 0.9499, 017 0.9101 →
+0.9086). `carcheck.py --all`: 83 cars, **1 flagged** — Fire Truck 017 `plan 0.8998` against the 0.90 floor (0.9012
+before): that metric compares the mesh to the *station medians* at fixed z, and the fire truck's nose station is a
+median over the art's own rounding, which the old upward blend hid. The sprite metric on the same car is 0.9086
+(0.9101 before), the art's outline is followed more closely at the tail and one 2x-texel narrower at the nose.
+Audit: 0 overhangs, fleet 0 crossings, 0 duplicate triangle sets, slivers (all 83, `--slivers`) 16 527 → 16 801
+(+1.7 %, in step with the triangles), `test_build_car.py` passes. Checked on the offline sheets (top view of 058
+before/after: the bed sides now follow the art's step instead of the cab's width; 019) and in a hidden game run on the
+model test stand (Tow Truck, skin 52): the flank is straight, no wave.

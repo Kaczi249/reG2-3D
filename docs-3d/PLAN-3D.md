@@ -1540,3 +1540,13 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (`roadSlabExtra` + `slabWork`), a cut-out lid over an air block (the truss grating ramps) gets an opaque underside
   at its own bottom (`REG2_3D_GRATEDECKS`); `artSpread` at block scale, road tiles no longer vote for a soffit;
   bil `road slabs: 2459 (798 walled)`, `grate decks: 2625`.
+- 628: the flat flank covers the cabin only — `straight_side(widths, lo, hi)` takes the span it flattens and gets it
+  from the art (`measured_cabin_z()` reads the measured glass rows, `cabin_stations()` the station indices, clipped to
+  the old 14 %..86 % window; a half ease on the station outside it). The rest of the body keeps the sprite's own
+  width, so a car whose rear half is narrower than its front keeps that plan. Fleet plan IoU mean 0.9596 -> 0.9621
+  (60 of 83 cars changed; Tow Truck 0.9213 -> 0.9545, GT-A1 0.9336 -> 0.9510, Taxi Xpress 0.9595 -> 0.9757, B-Type
+  0.9615 -> 0.9774, Furore GT 0.9229 -> 0.9371; worst regression Train Cab 0.9694 -> 0.9643), triangles 369 601 ->
+  376 979 (`simplify_profile` keeps the stations the new outline needs), slivers 16 527 -> 16 801, `carcheck --all`
+  83 cars / 1 flagged (Fire Truck 017 `plan 0.8998` against the 0.90 floor, 0.9012 before — the station-median
+  metric under-reads a rounded nose), 0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py`
+  passes, Tow Truck shot in a hidden game run.

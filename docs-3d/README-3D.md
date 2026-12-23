@@ -3310,7 +3310,9 @@ widest at the fenders and pinched over the cabin rows, so the measured station h
 the length; lofted, every passenger car had an hourglass body with waves along the whole side. `straight_side`
 (`build_car.py`) was only used for the boxy kinds and now runs for every body but the two measured shapes
 (`hypercar`, `bubble`) and the beetle: the stations between 14 % and 86 % of the length all take the widest of them,
-and the end stations blend from their measured value into that width along a smoothstep. `build_threebox` now sizes
+and the end stations blend from their measured value into that width along a smoothstep. Since turn 628 the span
+flattened is the *cabin's* own (from the measured glass rows, clipped to that 14 %..86 % window) and every other
+station keeps the art's width, so a sprite whose rear half is narrower than its front keeps its plan. `build_threebox` now sizes
 the roof from the sprite's measured roof band (`parts.panels.roof.width`: the roof's rows over the body's width,
 0.49 on the Romero): `cabin_top_scale = clamp(roof_width / 0.90, 0.42, 0.80)` instead of the fixed 0.73, so the roof
 is about half the body wide (Romero's up-facing roof half width 0.180 → 0.151 of a 0.247 body half). The cab-box
@@ -6274,3 +6276,22 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Plan IoU: Truck Cab 063 0.8735 → 0.9676, Truck Cab SX 064 0.8782 → 0.9517; triangles unchanged (fleet 369 601),
   slivers 063 732 → 716, `carcheck --all` 83/0, 0 overhangs, 0 crossings, 0 duplicate triangle sets,
   `test_build_car.py` passes.
+
+### Car models: the flat flank covers the cabin only (turn 628)
+
+- `tools/models/blender/build_car.py`: `straight_side(widths, lo, hi)` takes the station span it flattens instead of
+  flattening the middle 86 % to the widest station anywhere in it. The span comes from the art: `measured_cabin_z()`
+  reads the measured glass rows (`glass.windscreen` → `glass.rear_window`/`roof`; row 0 of the reversed art is the
+  front, so the model's front is −z) and falls back to the table's `front_window`/`rear_window` offsets;
+  `cabin_stations(z0, z1)` turns that z range into station indices, clipped to the old 14 %..86 % window. The station
+  just outside the span takes a half ease towards the flat (a chamfer at the cabin's edge, not a crease).
+- Effect: the nose, the bonnet and the tail keep the width the sprite draws. A sprite whose rear half is uniformly
+  narrower than its front (Rumbler 30 px against 32, Tow Truck bed sides, Box Car wagon sides) no longer gets the
+  fenders' width over the whole body. `dense_z`'s `simplify_profile` keeps the stations the new outline needs, so
+  triangles rise a little (fleet 369 601 → 376 979) — the count moves both ways per car.
+- Plan IoU mean 0.9596 → 0.9621 (60 of 83 cars changed): Tow Truck 058 0.9213 → 0.9545, GT-A1 019 0.9336 → 0.9510,
+  Taxi Xpress 051 0.9595 → 0.9757, B-Type 050 0.9615 → 0.9774, Furore GT 083 0.9229 → 0.9371; worst regression
+  Train Cab 060 0.9694 → 0.9643. `carcheck --all` 83 cars, 1 flagged (Fire Truck 017 `plan 0.8998` against the 0.90
+  floor, 0.9012 before — that metric reads the station medians, which at a rounded nose under-read the art; the
+  sprite metric on the same car is 0.9086), 0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py`
+  passes.
