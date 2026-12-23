@@ -1409,15 +1409,11 @@ bool Bake()
                 const u8 editShape = GET_SLOPE_BITS(pEditBlock->mSlopeType);
                 const bool editFlat = editShape == 0 || editShape == 0xFC;
                 const bool editRamp = !editFlat && editShape < 0xB4;  // a gradient slope block
-                const bool editDiag = editShape >= 0xB4 && editShape <= 0xC0;  // DIAGONAL_WALL_UP_LEFT .. DOWN_RIGHT
                 const bool rampFace = editRamp && side <= 4 && rampFaceFlag;
-                // The underside of any block is its own footprint at the block's bottom (square, ramp, slope
-                // corner, partial rectangle or the half-cell triangle of a diagonal) — so side 5 always fits.
-                if (!((side <= 4 && editFlat) || rampFace || side == 5 || (side == 6 && editDiag)))
-                {
-                    skipped++;  // a shaped block's face is not the cell square and the row does not say `ramp`
-                    continue;
-                }
+                // Turn 696: the CSV is the truth — every row is drawn as it says. The block's shape only picks the
+                // corners (the ramp's slope for slope = ramp, the diagonal's for face 6, the footprint for the
+                // underside), never whether the face exists: a face the file names is drawn even where the old
+                // shape guard would have skipped it, so a fix is a line in the file, not a rebuild.
                 const STexture* pEditTex = resolveTile(word);
                 if (!pEditTex)
                 {
