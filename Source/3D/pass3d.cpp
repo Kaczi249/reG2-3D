@@ -4067,13 +4067,13 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
     }
     // EGL_LINUX_DMA_BUF_EXT 0x3270, EGL_LINUX_DRM_FOURCC_EXT 0x3271, EGL_DMA_BUF_PLANE0_FD/OFFSET/PITCH 0x3272..0x3274,
     // EGL_DMA_BUF_PLANE0_MODIFIER_LO/HI 0x3443/0x3444, EGL_WIDTH 0x3057, EGL_HEIGHT 0x3056, EGL_NONE 0x3038;
-    // DRM_FORMAT_ABGR8888 = 0x52474241 (bytes R,G,B,A = VK_FORMAT_R8G8B8A8_UNORM), modifier 0 = DRM_FORMAT_MOD_LINEAR.
+    // DRM_FORMAT_ABGR8888 = 0x34324241 (bytes R,G,B,A = VK_FORMAT_R8G8B8A8_UNORM), modifier 0 = DRM_FORMAT_MOD_LINEAR.
     // The modifier pair (EGL_DMA_BUF_PLANE0_MODIFIER_LO/HI_EXT, 0 = DRM_FORMAT_MOD_LINEAR) only when the display has
     // EGL_EXT_image_dma_buf_import_modifiers — an unknown attribute makes eglCreateImageKHR fail outright.
-    const int attribsWithModifier[] = {0x3057, w, 0x3056, h, 0x3271, 0x52474241, 0x3272, fd, 0x3273,
+    const int attribsWithModifier[] = {0x3057, w, 0x3056, h, 0x3271, 0x34324241, 0x3272, fd, 0x3273,
                                        static_cast<int>(pFrame->mOffset), 0x3274, static_cast<int>(pFrame->mPitch),
                                        0x3443, 0, 0x3444, 0, 0x3038};
-    const int attribsPlain[] = {0x3057, w, 0x3056, h, 0x3271, 0x52474241, 0x3272, fd, 0x3273,
+    const int attribsPlain[] = {0x3057, w, 0x3056, h, 0x3271, 0x34324241, 0x3272, fd, 0x3273,
                                 static_cast<int>(pFrame->mOffset), 0x3274, static_cast<int>(pFrame->mPitch), 0x3038};
     // Turn 654: EGL_LINUX_DMA_BUF_EXT takes EGL_NO_CONTEXT — Mesa answered EGL_BAD_PARAMETER (0x300c) to the
     // current context that was passed here, so the import had never worked on this machine and every frame went
