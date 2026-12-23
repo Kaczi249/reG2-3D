@@ -1636,3 +1636,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   its veil cell removed, the veil and the lightning flash untextured (`port_DrawMinimap(-1, …)`) −268 / +65; the
   classic frame keeps its `× 0.80` wisp size and its two height passes; classic 2D, top-down 3D camera and TPP show
   the same fog.
+
+644. Train FB (061) to płaski wagon, nie box car: `build_onebox` przy `flatbed` stawia kadłub jako pokład (wysokość
+     clampsowana do 0,28, od `base + wheel_radius*1.52`, bez nadkoli i bez pasów szyby), plan pokładu z mierzonych
+     stacji na końcach i wyprostowanej burty w środku (bez `rear_taper`), do tego listwy boczne, dwie belki i cztery
+     chromowane zderzaki na platformach końcowych, światła i sprzęgi w czołowej ściance pokładu; bez `add_floor_pan`,
+     `add_simple_bumpers` i `add_measured_details`. Plan IoU 061: 0,9004 → 0,9160, trójkąty 3300 → 1304, wysokość
+     0,668 → 0,345; flota 376 217 trójkątów, średnie plan IoU 0,9587, wszystkie audyty czyste.

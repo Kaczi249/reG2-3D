@@ -6466,3 +6466,17 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   the paint (Miara 037).
 - Fleet: 83 models, 378 213 triangles (−147), slivers 16 448, 0 crossings, 0 inverted winding, `carcheck --all`
   83/0, 0 overhangs, 0 duplicate sets, plan IoU mean 0.9585, `test_build_car.py` passes.
+
+### Car models: the Train FB is an open flat wagon (turn 644)
+
+- `tools/models/blender/build_car.py`, `build_onebox`: `flatbed = kind == "train" and style == "flatbed"` turns the
+  Train FB (061) from a box car into the flat wagon its sprite draws. The body is the deck: `params["height"] = 0.40`
+  clamps to the floor **0.28** (a 6.5 cm slab from `base + wheel_radius * 1.52` to 0.28, no wheel arch, no band levels).
+- The deck's plan is the measured outline: `half_at_deck(z)` uses the measured stations at the end three stations either
+  side and the flattened flank in the middle, and `rear_taper` is off for the flatbed.
+- Deck parts from the sprite's own rows: two side sills, two centre beams (at ±0.25 of the half width) and four CHROME
+  buffer pads on the end platforms; lights in the deck's end face (`lamp_y`), couplings in the same face.
+- `add_floor_pan`, `add_simple_bumpers` and `add_measured_details` are skipped for the flatbed (no bumper bar and no
+  pan 15 cm under the deck; the art's bright blobs are the pads and the sill rivets, already built).
+- Numbers: Train FB plan IoU 0.9004 → 0.9160, 3 300 → 1 304 triangles, height 0.668 → 0.345, fleet 376 217
+  triangles, plan IoU mean 0.9587, audits 83/83 clean, `test_build_car.py` passes.

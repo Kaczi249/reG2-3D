@@ -3515,6 +3515,11 @@ def add_measured_details(roof_height):
         # deck height (a measured ornament rests on the belt line, not on a trailer's deck) they sat inside the ramp
         # and cut it (car_chrome/car_trim, turn 544).
         return
+    if kind == "train" and style == "flatbed":
+        # The flat wagon's bright blobs are its buffer pads and the rivets along the side sills, which build_onebox
+        # builds as geometry from the same art rows (turn 643); a measured ornament rests on the belt line, which on
+        # a deck 6 cm thick is under it, so they hung in the air below the deck.
+        return
     if kind in ("beetle", "tractor", "tank"):
         grec = PART_INFO.get("grille") or {}
         if len(grec.get("profile") or []) >= 2:
@@ -7165,6 +7170,12 @@ def build_onebox(bus_style=True):
         # A box car and a flatbed have no side windows, and the kind's own profile (train: a narrow window band) was
         # merged over the "none" above: the whole box came out with a pane running its full length.
         params["window"] = "none"
+    flatbed = kind == "train" and style == "flatbed"
+    if flatbed:
+        # Turn 643: the Train FB's sprite is an open flat wagon — a low deck between two buffer beams, the side sills
+        # and the deck's beams standing on it — and it was built as a box car (the same tall one-box as the Box Car).
+        # Its body is the deck itself now: the height clamps to the floor (0.28), a slab just over the bogie wheels.
+        params["height"] = 0.40
     if kind == "buggy":
         car_height = clamp(passenger_car_height(width, params["height"]), 0.20, 0.42)
     else:
@@ -7467,10 +7478,33 @@ def build_onebox(bus_style=True):
     wheel_radius = car_wheel_radius(wheel_scale)
     arch_radius = wheel_radius * ARCH_RADIUS
     # Trains included: their carriages used to be built with no arch at all, so the body slab ran through the
-    # wheel sets at both ends.
-    arches = [(z_front_wheel, wheel_radius, arch_radius), (z_rear_wheel, wheel_radius, arch_radius)]
+    # wheel sets at both ends. A flat wagon's deck lies over its bogie wheels (like the Transporter's deck, turn 544),
+    # so it has no opening at all and its underside is the wheel's own top (turn 643).
+    arches = [] if flatbed else [(z_front_wheel, wheel_radius, arch_radius), (z_rear_wheel, wheel_radius, arch_radius)]
     BODY.arch_circles[:] = arches
-    stations = [(z, max(0.02, half_width_at(z) * TUB_NARROW * rear_taper(z)), base, body_top(z))
+    body_bottom = base + wheel_radius * 1.52 if flatbed else base
+    if flatbed:
+        # The flat wagon's deck is the sprite's own outline and nothing else: the 3-point average that smooths a
+        # flank smears the coupler's narrow station (0.045) into the deck's first one (0.24 -> 0.18) and the
+        # corner taper then took another tenth off the end, so the deck's ends sat 5-7 px inside the art's own
+        # outline (turn 643). The end stations keep their measured widths and the deck ends square, like the planks
+        # and beams the art draws there.
+        _deck_w = list(smoothed)
+        for _i in (0, 1, 2, stations_count - 3, stations_count - 2, stations_count - 1):
+            _deck_w[_i] = half_widths[_i]
+
+        def half_at_deck(z):
+            if z <= stations_z[0]:
+                return _deck_w[0]
+            if z >= stations_z[-1]:
+                return _deck_w[-1]
+            _t = (z - stations_z[0]) / (stations_z[-1] - stations_z[0]) * (stations_count - 1)
+            _i = int(_t)
+            return lerp(_deck_w[_i], _deck_w[min(stations_count - 1, _i + 1)], _t - _i)
+    else:
+        half_at_deck = half_width_at
+    stations = [(z, max(0.02, half_at_deck(z) * TUB_NARROW * (1.0 if flatbed else rear_taper(z))),
+                 body_bottom, body_top(z))
                 for z in dense_z(top_of=body_top, reach_scale=wheel_scale)]
     door_edges = [edge for span in DOORS if span.get("side") and not span.get("rear")
                   for edge in (span["z0"], span["z1"])]
@@ -7493,6 +7527,11 @@ def build_onebox(bus_style=True):
     band_rows = () if glass_panels else (band_m1, band_m2, band_m3, band_m4)
     levels = (((sill, belt, band_lo) + band_rows + (band_hi, win_top)) if has_sill
               else ((belt, band_lo) + band_rows + (band_hi, win_top)))
+    if flatbed:
+        # A flat wagon has no window band and no sill line to paint: its deck is 6.5 cm tall, so the seven band levels
+        # (each pushed 2 % of the height apart) stacked 1.3 mm rows into the slab and every facet between them was a
+        # sliver (520 of them, turn 643). The deck's own outline and its sills carry its shading.
+        levels = ()
     # Rear doors are the loft's own rear cap faces (rear_cap_material), not panels hung behind the body: opening them
     # leaves a real opening in the wall. The dark box inside is the cargo bay seen through that opening.
     have_rear_doors = rear_door_span() is not None
@@ -7665,7 +7704,10 @@ def build_onebox(bus_style=True):
     BODY.wheel_flank_plain = flank_plain
     BODY.wheel_radius_scale = wheel_scale
 
-    add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches, flank=flank)
+    if not flatbed:
+        # A flat wagon's deck is a solid slab over the wheels: it has no floor opening for a pan to close (the pan
+        # would hang 15 cm under the deck's underside and past the art's outline at the tapered ends, turn 643).
+        add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches, flank=flank)
     side_spans = [span for span in DOORS if span.get("side") and not span.get("rear")]
     if side_spans:
         sz0 = min(span["z0"] for span in side_spans)
@@ -7721,6 +7763,10 @@ def build_onebox(bus_style=True):
         box((0.0, glass_y, (length * 0.5 + 0.0035)), (end_half_rear * 1.30, glass_h * 0.85, 0.006), GLASS)
 
     lamp_y = base + (car_height - base) * 0.30 if kind != "buggy" else base + (car_height - base) * 0.34
+    if flatbed:
+        # The flat wagon's lamps stand in the deck's own end face (the art draws them between the buffers): a third
+        # of the way up the slab, not 30 % up a box that is no longer there (turn 643).
+        lamp_y = body_bottom + (car_height - body_bottom) * 0.62
     # A one-box body's measured front lamps are laid flat at `lamp_y` (30 % of the body height) inside the box: the
     # box's top is above them at every row, so they were never seen — only their slabs cut the door interior's
     # end wall (car_lamp/car_trim on the Bus, turn 457). The nose's own lamp domes from the sprite's lamp pixels
@@ -7728,7 +7774,9 @@ def build_onebox(bus_style=True):
     add_lamps(lamp_y, rear_plate_z=stations[-1][0],
               rear_plate_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0,
               front_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0)
-    bumper_bars = add_simple_bumpers(car_height, 0.12)
+    # The flat wagon's ends are its buffer beams (the deck itself) with buffers on them: a car's rubber bumper bar
+    # 17 cm below the deck would be a second, lower nose hanging under the buffers (turn 643).
+    bumper_bars = {} if flatbed else add_simple_bumpers(car_height, 0.12)
 
     if kind != "train":
         if arches:
@@ -7778,12 +7826,39 @@ def build_onebox(bus_style=True):
         add_wheels(radius_scale=wheel_scale, with_liner=False, arch=arch_radius)
         cy_f = max(base + car_height * 0.22, bar_top(bumper_bars, -1.0) + 0.032)
         cy_r = max(base + car_height * 0.22, bar_top(bumper_bars, 1.0) + 0.032)
+        if flatbed:
+            # The coupling stands in the deck's own end face, between the buffer pads (turn 643).
+            cy_f = cy_r = (body_bottom + car_height) * 0.5
         # The stubs start on the end planes: centred 3 cm out, the back centimetre of each box was inside the body
         # and cut the end cap (car_paint/car_trim on the Train, turn 433). The stub stands 55 mm out of the end
         # plane, inside the 60 mm a coupling is allowed past the painted shell (audit_car_models END_MARGIN; the
         # 80 mm stub put the model's bounds 81 mm past its paint on the four rail cars, turn 468).
         box((0.0, cy_f, -(length * 0.5 + 0.028)), (width * 0.22, 0.06, 0.055), TRIM)
         box((0.0, cy_r, (length * 0.5 + 0.028)), (width * 0.22, 0.06, 0.055), TRIM)
+        if flatbed:
+            # The flat wagon's deck (turn 643), placed from the sprite's own rows of its 88 x 256 art: the side sills
+            # run rows 40..219 at the deck's outer edge (art cols 4..7 and 80..83 = 0.82..0.90 of the half width),
+            # the two longitudinal beams of the deck well stand at cols 32..33 and 54..55 (±0.25 of the half), and
+            # the two buffer pads sit on the end platforms at raw rows 5..30 (x ±0.58 of the half, `deck_half`):
+            # their round heads are what the art draws bright white at both ends.
+            deck = car_height
+            deck_half = max(0.02, flank(0.0, deck - 0.004))
+            sill_h = max(0.030, (car_height - body_bottom) * 0.62)
+            sill_w = max(0.018, deck_half * 0.13)
+            beam_h = max(0.008, (car_height - body_bottom) * 0.18)
+            beam_w = max(0.012, deck_half * 0.08)
+            run_z0, run_z1 = stations_z[0] + length * 0.155, stations_z[-1] - length * 0.155
+            for side in (-1.0, 1.0):
+                box((side * (deck_half - sill_w * 0.5 - 0.002), deck + 0.0006 + sill_h * 0.5,
+                     (run_z0 + run_z1) * 0.5),
+                    (sill_w, sill_h, run_z1 - run_z0), PAINT)
+                box((side * deck_half * 0.25, deck + 0.0006 + beam_h * 0.5, (run_z0 + run_z1) * 0.5),
+                    (beam_w, beam_h, run_z1 - run_z0), PAINT)
+                for pad_z in (-(length * 0.5 - length * 0.070), length * 0.5 - length * 0.070):
+                    pad_half = max(0.02, flank(pad_z, deck - 0.004))
+                    pad_r = max(0.020, pad_half * 0.26)
+                    tube((side * pad_half * 0.70, deck + 0.0006, pad_z),
+                         (side * pad_half * 0.70, deck + pad_r * 1.05, pad_z), pad_r, CHROME, sides=10)
     elif kind == "buggy":
         add_wheels(radius_scale=wheel_scale, with_liner=False, arch=arch_radius)
     else:

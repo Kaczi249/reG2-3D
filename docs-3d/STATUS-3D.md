@@ -8816,7 +8816,9 @@ session plan).** Items 31–37 below are older and still open.
    crossings gone) — the audit is now 83/83 clean on inverted winding, crossings, overhangs and duplicate sets.
    Turn 642 raised every passenger car 9 % (`PASSENGER_CAR_HEIGHT_SCALE`; vans/trucks/buses untouched, dh 0.0000)
    and fixed the two crossings the raise exposed — the chrome spear now breaks at each door seam (`side_door_seams`,
-   `flank_strip(gaps=)`) and a side marker clears the fender lip's ring (`arch_lip_width`).
+   `flank_strip(gaps=)`) and a side marker clears the fender lip's ring (`arch_lip_width`). Turn 644 turned the
+   Train FB (061) from a box car into the flat wagon its art draws (low deck with sills, beams and buffer pads;
+   0.9004 → 0.9160, the Box Car 006 0.9090 is now the lowest).
    Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
@@ -22472,3 +22474,39 @@ texture — so the two views showed two different kinds of fog.
 - **Note:** as with the other migrated modules, `REG2_3D_PARTICLES=0` draws no fog wisps in the classic top-down
   frame any more (the veil and the flash stay — they are not particles).
 - **Next on item 38:** `heat_haze` (a screen-space refraction, 2D only), then the 2D-only `blood_effects` / `gore`.
+
+## Turn 644 — the Train FB is a flat wagon, not a box car
+
+The Train FB (061) was the lowest plan-IoU car in the fleet (0.9004) and the sprite says why: its 88 x 256 art is an
+**open flat wagon** — a low deck with the side sills along both flanks (art cols 4..7 / 80..83), the two longitudinal
+beams of the deck well (cols 32..33 / 54..55) and four bright round buffer pads on the end platforms (x +-0.58 of the
+half width) — while the model was the same tall one-box as the Box Car (0.67 high, built by `build_onebox` with
+`window = none`).
+
+**Fix (`tools/models/blender/build_car.py`, `build_onebox` with `flatbed = kind == "train" and style == "flatbed"`)**:
+
+1. **The deck is the body.** `params["height"] = 0.40` clamps to the floor 0.28: the loft is a 6.5 cm slab from
+   `body_bottom = base + wheel_radius * 1.52` (the wheel's own top, as the Transporter's deck, turn 544) to 0.28,
+   with **no wheel arch** (the deck lies over the bogie wheels). The cabinet of band levels is dropped (`levels = ()`):
+   seven levels pushed 2 % of the height apart in a 6.5 cm slab made 520 sliver facets.
+2. **The deck's plan is the sprite's outline.** `half_at_deck(z)` reads the measured stations at the end three
+   stations either side and the straight flank (`smoothed`) in the middle, and the corner taper is off: the 3-point
+   average smeared the coupler station (0.045) into the deck's first one (0.24 -> 0.18) and the taper took another
+   tenth, so the deck's ends sat 5-7 px inside the art's corners (that was the old blue wedges and the red end cap).
+3. **The deck's own parts**, placed from those art rows: two side sills (0.82..0.90 of the half, 13 % of the half
+   wide, `sill_h` 62 % of the slab), two beams at +-0.25 of the half, and the four buffer pads (`tube`, CHROME, radius
+   26 % of the local half width, on the end platforms `length * 0.070` in from each end). The lights stand in the
+   deck's own end face (`lamp_y` 62 % up from the deck's underside) and the couplings in that same face.
+4. **No car fittings.** `add_floor_pan` and `add_simple_bumpers` are skipped (a 17 cm lower bumper bar and a floor
+   pan 15 cm under the deck's underside — the pan was the one overhang the first attempt reported), and
+   `add_measured_details` skips the flatbed like the Transporter: the art's bright blobs are the buffer pads and the
+   sill rivets, and measured ornaments rest on the belt line, which on a 6.5 cm slab is under the deck (they hung in
+   the air and their plates crossed the new sills).
+
+**Measured** (fleet rebuilt: only `car_061.glb` differs, 82 files byte-identical): Train FB plan IoU **0.9004 ->
+0.9160** (red pixels 23 501 -> 21 380, blue 9 333 -> 6 082), triangles 3 300 -> **1 304**, height 0.668 -> 0.345
+(the pads' tops; the deck's surface 0.28), slivers 118 -> 136. Fleet: **376 217** triangles (378 213 at turn 642,
+-1 996), slivers 16 448 -> 16 466, plan IoU mean 0.9585 -> **0.9587**, crossings 0 (83/83), inverted winding 0,
+`carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes. The Box Car (006, 0.9090)
+is now the fleet's lowest plan score; the flatbed is second (0.9160). The model's sheet shows the deck, sills, beams
+and pads, and a hidden game run on the model test stand (Train FB, skin 55) shows the low wagon on the road.
