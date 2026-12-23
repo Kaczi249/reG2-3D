@@ -4504,7 +4504,8 @@ mouse remain. Walls are the `mLeft/mRight/mTop/mBottom` words
 with the `block_face::wall` bit **without** `flat` — exactly the same condition with which `world3d_bake.cpp` builds walls
 (`wordWall`), also on blocks with `mLid == 0` and with tile index 0; words without the `wall` bit are not surfaces in
 this renderer and cannot block the camera (the `word != 0` test moved the camera into empty cells), and see-through ones
-(`flat`) block it only on a block with a lid: a pylon or a hedge, not a fence.
+(`flat`) block it only on a block with a lid or with a picture that has no holes (`TileHasHoles`): a pylon, a hedge or a
+brick wall, not a fence.
 The lower eye limit is `feet + 0,06`. `REG2_3D_CAMDBG=1` logs `[camdbg] distance/wanted/eye/focus` every 15 frames
 (`=2`: every frame, with the fitted yaw offset `yawfit`).
 

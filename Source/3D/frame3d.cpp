@@ -1507,10 +1507,12 @@ bool HasWallTile(u16 word)
     return (word & block_face::wall) != 0 && (word & block_face::flat) == 0;
 }
 
-// A see-through wall (flat bit) stops the camera only on a block with a lid: a pylon or a hedge, not a fence.
+// A see-through wall (flat bit) stops the camera only on a block with a lid (a pylon or a hedge) or with a picture that has
+// no holes (a brick wall), not at a fence.
 bool WallStopsCamera(const gmp_block_info* pBlock, u16 word)
 {
-    return HasWallTile(word) || ((word & block_face::wall) != 0 && HasLidTile(pBlock));
+    return HasWallTile(word) || ((word & block_face::wall) != 0 &&
+                                 (HasLidTile(pBlock) || !PortWorld3D::TileHasHoles(word & block_face::tile_idx_mask)));
 }
 
 // A block with a surface to stand on: its lid, the cell's top. The cell below it is free but for its walls: a bridge

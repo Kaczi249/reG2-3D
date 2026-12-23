@@ -121,6 +121,8 @@ int FinalizeWallGaps();
 // The map's own tile number for a texture: the bake walks the tile table once, so a surface the pick names can be
 // reported as the number the map data uses ("tile 577") instead of an address a screenshot cannot be compared with.
 void RegisterTileNumber(const void* pTexture, int tileNumber);
+// Whether a see-through side with this tile (0..1023) has something to look through: a fence, not a painted wall.
+bool TileHasHoles(int tileNumber);
 
 // What the reticle is pointing at: the nearest captured triangle under a screen ray, its tile and whether the tile is
 // a cut-out. A report that says "the black rectangle is at cell 178,103 lvl 4 tile 596" can be acted on; a report
