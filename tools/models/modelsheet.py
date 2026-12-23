@@ -582,9 +582,14 @@ def plan_iou(model, sprite, width_cells, length_cells, scale=4):
         draw.polygon(pts, fill=1)
     mask = art.resize((width_px * scale, height_px * scale), Image.LANCZOS).split()[3].point(
         lambda v: 1 if v >= 128 else 0, mode="1")
-    mine, theirs = canvas.tobytes(), mask.tobytes()
-    inter = sum(1 for a, b in zip(mine, theirs) if a and b)
-    union = sum(1 for a, b in zip(mine, theirs) if a or b)
+    # Compared per pixel, not per byte: a mode-"1" image packs eight scale-4 subpixels into one byte, and the
+    # old `canvas.tobytes()` / `mask.tobytes()` zip counted a byte as set when any of its eight subpixels was, so a
+    # flank that moved by up to two art pixels scored the same (turn 630: the Fire Truck's body was two art pixels
+    # too wide on each side and the score rose 0.0015 for a 0.019 gain in true overlap).
+    mine = np.asarray(canvas) > 0
+    theirs = np.asarray(mask) > 0
+    inter = int((mine & theirs).sum())
+    union = int((mine | theirs).sum())
     return (inter / union) if union else 0.0
 
 

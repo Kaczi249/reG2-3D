@@ -21858,3 +21858,37 @@ the two see-through pockets beside the coupling link); the offline sheet shows t
 `plan 0.8998`, known from turn 628), 0 overhangs, fleet 0 crossings, 0 duplicate triangle sets, slivers 16 801 →
 16 810 (+9, all in 006 at the notch), `test_build_car.py` passes, hidden game run on the model test stand (Box Car,
 skin 6).
+
+## Turn 630 — the Fire Truck's cab is the widest part of its outline (and the plan-IoU metric compares pixels)
+
+The Fire Truck (017) sat at the bottom of the plan scores next to the trains, and its profile against the sprite
+showed why: **the model was 84 art px wide over the whole body while the art draws the ladder body 80 px and only
+the cab 84** (art rows 204..217 = z −0.64..−0.73, and the ladder's front 174..182). `build_cabbox` built it the
+other way round: the cab took `cab_scale_at` 0.86..0.98 (narrower at the nose, 0.98 over the roof) and the cargo
+`half_width_at(z) · 1.02` — on a sprite whose body is the narrower half that is 42.2 art px against the art's 40
+(80 px) for 79 % of the length.
+
+**Fix (`build_cabbox`, build_car.py)** — per style, `style == "fire"` only (the 017 is the only one):
+1. `cab_widen = 1.02 / 0.98` multiplies `cab_scale_at`, so the cab sits at 1.02 of the flat width (42.2 art px
+   against the art's 42) and its bonnet/screen ease keeps its shape;
+2. the cargo stations take `half_width_at(z) · 0.97` instead of `· 1.02` (40.1 art px against the art's 40).
+The other cab-box bodies (Box Truck, Garbage Truck, Tow Truck, pickups) keep 1.02: there the art does draw the body
+at the fenders' width (measured: rear 71.8 of 72 on the Box Truck, 72.0 of 80 on the Tow Truck).
+
+**The measurement tool was hiding it: `plan_iou` in `tools/models/modelsheet.py` compared `tobytes()` of the two
+mode-"1" images**, and a mode-"1" image packs eight scale-4 subpixels into one byte — a byte counted as set when any
+of its eight subpixels was, so the metric worked at half-art-pixel resolution and a flank that moved by up to two
+art pixels scored the same (the fire truck's 4 art px narrowing per row: **0.0015 on the old byte score, 0.019 on
+the true per-pixel overlap**). It now compares `np.asarray(canvas) > 0` against `np.asarray(mask) > 0`. Every
+plan IoU quoted for turns 616–629 was on the byte basis, ~+0.004 higher on average (fleet mean 0.9621 → 0.9577 on
+the same models; the order also changes: the Rumbler 071 was *under*-scored, 0.9188 → 0.9371, the Truck Cab SX
+064 over-scored, 0.9517 → 0.9379). `plan_overlay` was already per pixel, only its picture was right.
+
+**Measured** (one model rebuilt, `car_017.glb`; all 83 checked, the other 82 byte-identical):
+- plan IoU **Fire Truck 017 0.9031 → 0.9270** (per-pixel metric, same atlas), fleet mean **0.9577 → 0.9580**;
+  the remaining red is the art's own waist (its outline is 34 px half at two bands and 38 in the middle, which the
+  straight flank deliberately does not follow) and the arch lips standing 12.8 mm proud of the narrower body;
+- triangles 017: 3 898 → 3 970 (+72: the cab's wider rings), fleet 377 197 → 377 269; slivers 017 234 → 247;
+- `carcheck.py --all`: **83 cars, 0 flagged** (the Fire Truck's station-median plan 0.8998 → above 0.90), audit
+  0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes; sheet views and a hidden game
+  run on the model test stand (Fire Truck, skin 15) show the cab's shoulders standing proud of the ladder body.

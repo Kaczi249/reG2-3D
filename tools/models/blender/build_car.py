@@ -7817,12 +7817,16 @@ def build_cabbox():
             return lerp(hood_top_y, cab_top, ease((z - hood_end) / max(1e-6, screen_end - hood_end)))
         return cab_top
 
+    cab_widen = 1.02 / 0.98 if style == "fire" else 1.0
+
     def cab_scale_at(z):
         if z <= hood_end:
-            return lerp(0.86, 0.94, ease((z - cab_start) / max(1e-6, hood_end - cab_start)))
-        if z <= screen_end:
-            return lerp(0.94, 0.98, (z - hood_end) / max(1e-6, screen_end - hood_end))
-        return 0.98
+            scale = lerp(0.86, 0.94, ease((z - cab_start) / max(1e-6, hood_end - cab_start)))
+        elif z <= screen_end:
+            scale = lerp(0.94, 0.98, (z - hood_end) / max(1e-6, screen_end - hood_end))
+        else:
+            scale = 0.98
+        return scale * cab_widen
 
     def cab_half_at(z):
         return max(0.02, half_width_at(z) * TUB_NARROW * cab_scale_at(z))
@@ -7995,6 +7999,8 @@ def build_cabbox():
     for z in sorted(cargo_zs):
         if kind == "pickup" or kind == "tow":
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
+        elif style == "fire":
+            cw = max(0.02, half_width_at(z) * TUB_NARROW * 0.97)
         else:
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 1.02)
         cargo_stations.append((z, cw, cargo_bottom, pickup_bed_floor if kind == "pickup" else cargo_top))

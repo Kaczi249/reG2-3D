@@ -1556,3 +1556,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   only. Box Car 006 plan IoU 0.9086 -> 0.9147, 2 980 -> 3 198 triangles, fleet 377 197, mean 0.96206 -> 0.96213,
   slivers 16 801 -> 16 810, `carcheck --all` 83/1 (017 `plan 0.8998`, known from 628), 0 overhangs, 0 crossings,
   0 duplicate triangle sets, `test_build_car.py` passes, Box Car shot in a hidden game run.
+- 630: the Fire Truck's cab is the widest part of its outline — `build_cabbox` scales the cab by `cab_widen = 1.02 /
+  0.98` and the cargo by 0.97 instead of 1.02 for `style == "fire"` (art: body 80 px, cab 84; the model was 84 the
+  whole length). `modelsheet.plan_iou` now compares pixels instead of packed mode-"1" bytes (the old score could not
+  see a move of up to two art pixels; plan IoU numbers up to turn 629 are ~+0.004 on the byte basis: fleet mean
+  0.9621 per byte = 0.9577 per pixel). Fire Truck 017 plan IoU 0.9031 -> 0.9270, 3 898 -> 3 970 triangles, fleet
+  377 269, slivers 017 234 -> 247, `carcheck --all` 83/0 flagged (was 1), 0 overhangs, 0 crossings, 0 duplicate
+  triangle sets, `test_build_car.py` passes, Fire Truck shot in a hidden game run.
