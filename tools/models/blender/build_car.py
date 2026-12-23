@@ -5079,8 +5079,19 @@ def build_beetle():
             z = axle_z - span_rear + (span_front + span_rear) * t
             along = (z - axle_z) / (span_front if z > axle_z else span_rear)
             bump = fender_bump(along)
-            y_top = base + body_h * (top_frac - 0.10 * (1.0 - bump))
-            stations_f.append((z, 0.006 + half_w * bump, base + body_h * 0.05, y_top, 0.70))
+            half = 0.006 + half_w * bump
+            # The mudguard never stands outside the sprite's own outline for that row (the arch lip's own 1.02
+            # plan limit): both beetles' plans are 2 px narrower beside the wheel than over it (the Bug 28 px
+            # against 30), and a wing held at the axle's width ran 2 px proud over its rear end and its nose
+            # (turn 700).
+            limit = max(0.02, half_width_at(z)) * ARCH_LIP_PLAN_SCALE
+            half = max(0.006, min(half, limit - abs(offset)))
+            y_top = base + body_h * (top_frac - 0.10 * abs(along) ** 2.5)
+            # The mudguard stands on the dome's own flank, not on the sill: from the sill up to the shoulder the body
+            # is narrower than the wing's inner wall, so the wing's lower ends hung beside the body as a free
+            # wall — the skirt around each wheel (turn 700). 0.20 of the body height is where the dome's flank is
+            # still wider than the wing's inner edge on both beetles.
+            stations_f.append((z, half, base + body_h * 0.20, y_top, 0.70))
         with forced_panel_uv():
             # The mudguard's lower edge follows the wheel arch: a U-tunnel down to the sill ran its side walls
             # through the tyre on both sides.
@@ -5092,6 +5103,7 @@ def build_beetle():
                       offset_x=offset,
                       section_of=lambda half, yb, yt, ts: rounded_section(
                           half, yb, yt, min(half * 0.45, (yt - yb) * 0.45), ts, arc=4))
+        return stations_f, offset
 
     # The fenders stop short of the doors: they are bolted to the body, not to a panel that has to swing open.
     door_lo = min((span["z0"] for span in DOORS), default=0.0)
@@ -5125,8 +5137,9 @@ def build_beetle():
     # the body height it sat just under the dome there and the wings were invisible from above (user, turn 538: the
     # Bug is closest to the 1940s bonnet-and-fenders look but has to be done better).
     front_fender_top, rear_fender_top = 0.58, 0.50
+    front_wings = {}
     for side in (-1.0, 1.0):
-        fender(z_front_wheel, front_to_cabin, front_to_nose, front_fender_top, side)
+        front_wings[side] = fender(z_front_wheel, front_to_cabin, front_to_nose, front_fender_top, side)
         fender(z_rear_wheel, rear_to_tail, rear_to_cabin, rear_fender_top, side)
     # Running boards between the fenders: a strip on the body's own flank (a box at one half width cut the
     # tapering dome — car_paint/car_trim on the Bug and the Big Bug, turn 441).
@@ -5140,43 +5153,53 @@ def build_beetle():
                             side, zc, z1 - z0, base + body_h * 0.14, body_h * 0.04, TRIM,
                             proud=0.006, ground=0.0012, zs=[r[0] for r in (dome_rings or ())], ys_extra=rb_ys)
 
-    # Round headlights on the nose of each front fender, tail lamps on the rear fenders — kept inside the sprite's
-    # own silhouette, which is what the plan uv paints. Both rest on the fender loft's own top (its seven stations
-    # interpolated, the same chords the mesh has): a lamp centred on the fender's mid height had half of its
-    # cylinder or box inside the fender and cut the paint (car_lamp/car_paint and car_lamp_rear/car_paint on the
-    # Bug and the Big Bug, turn 433).
-    def fender_mesh_top(z, axle_z, span_front, span_rear, top_frac):
-        """The mudguard's top line: the smooth `fender_bump` curve the mudguard's rings are sampled from (its seven
-        stations sit on the curve, so the chords between them lie below it and a lamp on the curve never cuts the
-        fender). The curve has no kink at a station either — the interpolated polyline the lamp used to ride gave
-        the headlight tube a 30-degree bend and its rings crossed (10 inverted triangles on each beetle, turn 635)."""
-        along = (z - axle_z) / (span_front if z > axle_z else span_rear)
-        return base + body_h * (top_frac - 0.10 * (1.0 - fender_bump(along)))
+    # Round headlights on the nose of each front wing — a Beetle's lamp is bolted to the mudguard, not laid on
+    # the bonnet. The lamp sits on the wing's own station chords (a tube riding the smooth curve above them
+    # floated 13 mm over the wing's nose, whose top drops 3 cm over its last 4 cm, turn 700) and is no wider than
+    # the wing's flat top (its section is 0.70 of the half width there). Its row is the game's own lamp pixel
+    # (`lamp_px`, the delta it draws the headlight glow from), its column the wing's centre line.
+    head_r = clamp(width * 0.036, 0.011, 0.019)
+    lamp_px_front = [entry for entry in (spec.get("lamp_px") or []) if entry[0]]
+    for side in (-1.0, 1.0):
+        wing = sorted((s[0], s[1], s[3]) for s in front_wings[side][0])
+        wing_x = front_wings[side][1]
 
+        def wing_at(z):
+            """(half width, top y) of the wing's own loft at z — the chords between its stations, the mesh."""
+            if z <= wing[0][0]:
+                return wing[0][1], wing[0][2]
+            if z >= wing[-1][0]:
+                return wing[-1][1], wing[-1][2]
+            k = max(i for i in range(len(wing) - 1) if wing[i][0] <= z)
+            t = (z - wing[k][0]) / max(1e-9, wing[k + 1][0] - wing[k][0])
+            return lerp(wing[k][1], wing[k + 1][1], t), lerp(wing[k][2], wing[k + 1][2], t)
+
+        lz = z_front_wheel - front_to_nose * 0.62
+        if lamp_px_front:
+            lz = -length * 0.5 + (sum(e[2] for e in lamp_px_front) / len(lamp_px_front)) * cell_z
+        lz = clamp(lz, z_front_wheel - front_to_nose + head_r * 2.0, z_front_wheel + front_to_cabin - head_r * 2.0)
+        r = min(head_r, wing_at(lz)[0] * 0.68)
+        z0_l, z1_l = lz - r * 1.0, lz + r * 0.9
+        lamp_pts = []
+        for zf in sorted(set([z0_l, lz, z1_l]
+                             + [p[0] for p in wing if z0_l + 1e-4 < p[0] < z1_l - 1e-4])):
+            top_z = wing_at(zf)[1]
+            # The wing slopes to its nose: a tube lifted by its radius *vertically* sinks r·(1/cos θ − 1) into
+            # it, so the lift is the radius times the slope's own length.
+            slope = (wing_at(zf + 1e-3)[1] - wing_at(zf - 1e-3)[1]) / 2e-3
+            lamp_pts.append((wing_x, top_z + r * math.sqrt(1.0 + slope * slope) + 0.0012, zf))
+        poly_tube(lamp_pts, r, LAMP, sides=8)
+
+    # The mudguard's own top line, the curve its seven rings are sampled from.
+    def fender_mesh_top(z, axle_z, span_front, span_rear, top_frac):
+        along = (z - axle_z) / (span_front if z > axle_z else span_rear)
+        return base + body_h * (top_frac - 0.10 * abs(along) ** 2.5)
+
+    # Tail lamps: a plaque on the body's own flank above the rear fender — the headlights above were a tube at the
+    # fender's top and the tail a box there, and both sat inside a rounded body (car_lamp/car_paint and
+    # car_lamp_rear/car_paint on the Bug and the Big Bug, turn 433).
     lamp_r = max(0.020, width * 0.052)
     for side in (-1.0, 1.0):
-        # The lamp's ring has to stay inside the mudguard: the mudguard now ends where the sprite's outline narrows
-        # (the Big Bug's round nose, turn 635), and a lamp at 0.62 of a short nose extent landed its front ring on
-        # the mudguard's own tip, where the tube's frame kinks and its faces wind inside out.
-        lz = max(z_front_wheel - front_to_nose * 0.62, z_front_wheel - front_to_nose + lamp_r * 1.35)
-        reach = max(half_width_at(z_front_wheel), 0.02) * 0.995
-        lx = side * max(0.02, reach - lamp_r * 1.10)
-        z0_l, z1_l = lz + lamp_r * 0.9, lz - lamp_r * 1.0
-        # The lamp is bent through the fender's own stations: the fender's top is a kinked polyline (it climbs
-        # steeply to the nose) and a straight tube between the lamp's ends sagged 4-5 mm under the kink and cut
-        # the fender (turn 433). 1.2 mm clear of the top all the way along.
-        fender_zs = [z_front_wheel - front_to_nose + (front_to_cabin + front_to_nose) * i / 6.0 for i in range(7)]
-        lamp_zs = sorted(set([z0_l, z1_l] + [zf for zf in fender_zs if z1_l + 1e-4 < zf < z0_l - 1e-4]))
-        lamp_pts = []
-        for zf in lamp_zs:
-            # The lamp climbs the fender's slope (0.53 at the nose): a tube lifted by its radius *vertically* sits
-            # r·(1/cos θ − 1) inside the fender, so the lift is the radius times the slope's own length.
-            top_z = fender_mesh_top(zf, z_front_wheel, front_to_cabin, front_to_nose, front_fender_top)
-            slope = ((fender_mesh_top(zf + 1e-3, z_front_wheel, front_to_cabin, front_to_nose, front_fender_top)
-                      - fender_mesh_top(zf - 1e-3, z_front_wheel, front_to_cabin, front_to_nose,
-                                        front_fender_top)) / 2e-3)
-            lamp_pts.append((lx, top_z + lamp_r * math.sqrt(1.0 + slope * slope) + 0.0012, zf))
-        poly_tube(lamp_pts, lamp_r, LAMP, sides=8)
         # The tail lamp is a plaque on the body's own flank above the rear fender: a box on the fender's top sat
         # inside the egg dome's side, which is wider there than the fender (car_lamp_rear/car_paint, turn 433).
         # The flank is the dome's own loft polyline, not `dome_half_at_height`'s analytic arc — that runs up to

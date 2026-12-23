@@ -1875,3 +1875,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      tylko na ciemniejszych powierzchniach (`1 - smoothstep(0.06, 0.35, lum)`), fade w pierwszych komórkach głębi
      (`smoothstep(1.4, 2.4, z)`); normalna i rekonstrukcja świata usunięte. Dzień: +1.92 średnio, cienie 0–30 +4.17,
      półtony +0.24; start 0.90 bez kopii; post GPU 0.18–0.19 ms.
+702. Błotniki i światła w Bug / Big Bug (`build_beetle`): spód błotnika `base + body_h*0.20` zamiast 0.05 (ściana
+     błotnika stała obok węższej flanki — „fartuch" wokół kół), linia dachu błotnika `top_frac - 0.10*|along|^2.5`
+     (gładki spadek zamiast dziobu na ostatnim przęśle; łuk był 13 mm nad siatką), half każdej stacji przycięte do
+     `half_width_at(z) * ARCH_LIP_PLAN_SCALE` (błotnik nie wychodzi poza plan sprite'a), reflektor — rura
+     `clamp(width*0.036, 0.011, 0.019)` (max 0.68 połowy szerokości błotnika) na środku błotnika, w rzędzie
+     gry'owego `lamp_px` (Bug 21 px, Big Bug 25 px), poprowadzona po cięciwach stacji; `fender()` zwraca stacje i
+     offset. Bug 0.9769 → 0.9782, Big Bug 0.9559 → 0.9561; flota 392 905 tris (było 393 213), slivers 16 916
+     (było 16 994), 0 crossings.

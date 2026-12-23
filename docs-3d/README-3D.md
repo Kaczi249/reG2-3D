@@ -3379,6 +3379,20 @@ is a deliberate departure from the measured plan (plan IoU 0.975 → 0.975).
   of the body height (the lamp placement reads the same constants through `fender_mesh_top`), so the wings stand
   proud of the dome's shoulder beside the bonnet.
 
+**The beetle's wings stand on the dome's flank, inside the plan, and their lamps ride the wing's own chords (turn
+702).** In `build_beetle` (the Bug 8, the Big Bug 38):
+- each wing's bottom ring is at `base + body_h * 0.20` (was 0.05, the sill): from the sill up to the shoulder the egg
+  dome is narrower than the wing's inner wall, so the wings' lower ends hung beside the body as a free skirt;
+- the wing's top line is `base + body_h * (top_frac − 0.10·|along|^2.5)` (was `− 0.10·(1 − fender_bump)`), the same in
+  `fender_mesh_top`: a smooth fall to both ends instead of a droop in the last chord (the nose was a 30 mm beak, the
+  curve 13 mm above the mesh);
+- each station's half is clipped to `half_width_at(z) * ARCH_LIP_PLAN_SCALE` — the wing never stands outside the plan
+  the sprite draws for its own row (the Bug's rear wing no longer runs 2.5 px proud over rows 82–86);
+- `fender()` returns its stations and offset; the headlamp is a tube of `clamp(width * 0.036, 0.011, 0.019)` capped to
+  0.68 of the wing's half width at the lamp's z, centred on the wing (not at `reach − lamp_r`), at the row of the
+  game's own lamp pixel `lamp_px` (21 px from the nose on the Bug, 25 px on the Big Bug), bent through the wing's
+  station chords with a 1.2 mm clearance.
+
 **The body flank is straight and the roof narrower than the body (turn 388).** The sprite's top-down silhouette is
 widest at the fenders and pinched over the cabin rows, so the measured station half widths run wide-narrow-wide along
 the length; lofted, every passenger car had an hourglass body with waves along the whole side. `straight_side`

@@ -24465,3 +24465,48 @@ OpenGL path checked with `REG2_3D_VULKAN=0`: the same source compiles and render
   texture (mids `60–110` rose **+7.62** against the shadows' **+4.43**) — hence the shadow-only weight;
 - a wider disc (clamp 8 % of the screen instead of 3 %): still 1.5 levels of smeared patches on the vest at the boot
   camera, no better at the standard view.
+
+## Turn 702 — the Beetle's wings stand on the dome's flank and stay inside the plan; its headlamps ride the wing
+
+**What was wrong** (user: "popraw błotniki i światła w bug" — the Bug 8 and the Big Bug 38, the only two `beetle`
+specs, both built by `build_beetle` in `tools/models/blender/build_car.py`). Four faults, all in the wing loft and
+the headlamp tube:
+- the wing's bottom ring sat at `base + body_h * 0.05` (0.056 m, the sill) while its inner wall stands at x 0.187:
+  from the sill up to the shoulder the egg dome is only 0.15–0.17 wide there, so the wing's lower ends hung beside the
+  body as a free wall — a skirt around each wheel (the Bug's model-sheet `open` edges drop 1302 → 1118 with the fix);
+- the wing's top line drooped only at its tips (`top_frac − 0.10·(1 − bump)`, `bump = cos^0.15` still 0.9 at 65 % of
+  the span), so its nose was a 30 mm beak over a single 37.5 mm chord and the smooth curve stood up to **13 mm above
+  the mesh**; the headlamp rode that curve and so floated over the wing's nose;
+- the wing's outer edge was held at the axle's width (`reach + 0.006`) over its whole length, but both beetles' plans
+  are 2 px narrower beside the wheel than over it (the Bug 28 px against 30 at rows 82–88 and at its nose, the Big
+  Bug its round nose) → the Bug stood **+2.5 px** proud of the art at rows 82–86;
+- the headlamp tube was 49 mm across (`max(0.020, width * 0.052)`) on a 46 mm wing and sat at the wing's front tip,
+  where the art's outline narrows and the mesh's chord is 15 mm below the curve: in the front view the two tubes hung
+  in the air outside the silhouette (the model sheet of turn 700).
+
+**Fix** (`build_beetle`):
+- the wing's bottom ring: `base + body_h * 0.20` (0.105 m — where the dome's flank is still wider than the wing's
+  inner edge on both beetles, so the wing ends inside the body);
+- the top line `top_frac − 0.10·|along|^2.5` (the same in `fender_mesh_top`, the tail-lamp height reads it): a smooth
+  fall to both ends, the chord sag over the nose drops from 13 mm to 1.6 mm;
+- the plan bound: each station's half is clipped to `half_width_at(z) * ARCH_LIP_PLAN_SCALE` (1.02, the arch lip's
+  own plan limit) — 0.995 gives Bug 0.9775 / Big Bug 0.9530, 1.00 gives 0.9781 / 0.9543 (the art's boundary pixel is
+  left uncovered), 1.02 gives **0.9782 / 0.9561** (no clip, the old state: 0.9769 / 0.9559);
+- the headlamps: `fender()` now returns its stations and offset; the lamp is a tube of `clamp(width * 0.036, 0.011,
+  0.019)` capped to 0.68 of the wing's own half width at the lamp's z (the wing's flat top is 0.70 of it) on the wing's
+  centre line, at the game's own lamp pixel `lamp_px` (the row it draws the headlight glow from — 21 px from the nose
+  on the Bug → z −0.242, 25 px on the Big Bug → z −0.250, clamped to the wing), bent through the wing's station
+  chords with the old 1.2 mm clearance and slope lift.
+
+**Measured** (008 and 038 rebuilt; 83-model fleet): Bug plan IoU **0.9769 → 0.9782**, 7532 triangles (was 7560); Big
+Bug **0.9559 → 0.9561**, 7878 (was 8158); fleet **392 905 triangles** (was 393 213), slivers **16 916** (was 16 994),
+crossings 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicated sets, 0 `--intersect` pairs, plan IoU fleet mean 0.9692
+(unchanged to 4 dp), `test_build_car.py` passes. Model sheet rendered for both and a hidden game run on the test
+stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=8 REG2_3D_TESTSKIN=8`, view `tpp`, `dist 0.55`, `pitch −0.32`): the two
+lamps sit on the wing tops instead of floating outside the nose, and both wheels have a wing arch that merges into
+the flank.
+
+**Tried and rejected:** `body_cap = cabin_half * 1.00` with the wing widened to `width * 0.075` (a 70 mm wing shelf
+with the lamps inboard) — it narrows the dome over the wheels where the sprite's own plan is 30 px: Bug 0.978 → 0.972,
+Big Bug 0.953 → 0.944; the headlamps laid on the bonnet at the sprite's painted warm blobs (x ±0.05, z −0.26) — the
+user's turn-506 rule (no lamps on a bonnet or a boot lid) and the plan paint already carries those blobs.
