@@ -9101,7 +9101,9 @@ session plan).** Items 31–37 below are older and still open.
     sprites — explosion, water cannon, muzzle flash, cigarette smoke — on that layer in both views; turn 631:
     `fire_smoke` — fires' smoke, flame and embers — on it, its 2D atlas gone; turn 632: `gun_fx` — muzzle smoke and
     spent casings — on it, its casing atlas gone; turn 634: `blastextras` — scorch marks, shards, hot debris, embers
-    and the blast cloud — on it, its three atlases gone) — complete
+    and the blast cloud — on it, its three atlases gone; turn 637: `weather` — rain streaks and splash rings — on
+    it, the classic 2D hash rain and its atlas ripple cell gone, the 2D additive draw fixed (premultiplied alpha
+    texture and tint) and `Flush2D` added for quads emitted after their layer's turn) — complete
     rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
     3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
     wody, wody ze straży pożarnej, hamowania, krwi, oleju, wybuchów i dymu oraz całej reszty efektów, tak żeby była
@@ -22143,3 +22145,47 @@ mean 0.9583 → 0.9586, fleet **378 053 → 378 625** triangles; slivers 054 80 
 pinch) and a hidden game run on the model test stand (Tank, skin 48). What is left of the tank's red is the art's
 own end prongs (the two track pods stick out past the hull's end plane, with the deck set back between them: rows
 0..9 and 152..161 have transparent notches in the middle), which the flat hull cap does not model yet.
+
+## Turn 637 — particle rebuild, sixth step: `weather`'s rain (streaks and splash rings) goes through the shared particle layer in every view
+
+Open item 38, step 6 (after the layer itself, turn 619; the game's own particle sprites, turn 626; `fire_smoke`,
+turn 631; `gun_fx`, turn 632; `blastextras`, turn 634). Rain was the last effect the classic top-down frame still
+drew from an art path of its own: `DrawTopDownRain` placed `150·rain^0.62` screen-space slots from `RainHash`, a
+streak and a ring per slot drawn from the weather atlas' white cell (`kVeilCell`) and its own ripple cell
+(`kRippleCell`), so the classic 2D rain was a completely different picture (dashes sliding across the screen) from
+the 3D one (drops falling from the camera onto the street).
+
+- **`port/src/weather.cpp`:** the 3D rain's own emit calls are `PortParticles::Emit` now — the falling streak
+  (`AdvanceRain`, texture 8, additive, billboard), the from-above radial streak (`DrawDropFromAbove`, texture 8,
+  additive, flat, no depth) and the splash ring (texture 9, additive, flat) — and `AdvanceRainFromTopDown(const
+  Camera*)` drives that same `AdvanceRain` from the classic view's own camera (eye `mCurPos.mZ + 8`, straight down,
+  focus `mCurPos.mZ + 0.46`, `tanHalfFov = (mScreenPxCenterY·8/scale)/8/1.10`, `aspect` from the screen) instead of a
+  second simulation. `DrawTopDownRain`, `RainHash`, `kMaxRainQuads`, `kRippleCell` and the atlas' ripple cell are
+  gone (−226 / +57 lines); the wisps and the veil keep the atlas.
+- **TPP streaks that vanished:** a drop is 4-8 cm across, well under a pixel a dozen cells from the eye, so the
+  falling streaks were invisible in the third-person view even though ~280 quads a frame were emitted
+  (`REG2_3D_PARTDBG=1`: `3D quads emitted last frame: 257..288`). The quad's width is
+  `max(d.mWidth, distance·0.0016)` now (about 1.5 px wide at 1080p, where a cell is ~935/distance px across).
+- **`port/src/particles.cpp` / `.hpp`:** `ScreenCorners` projects the half width and the half height separately
+  (`GroundToScreen` for `x+halfW` and for `y+halfH`), so an elongated quad (a casing, a rain streak) stays elongated
+  in the top-down frame instead of being squared to one half size; `DrawQueued` was split out of `Draw2DLayer` and
+  `Flush2D()` added — everything still queued after the layer calls is drawn over the map, which is what the rain
+  needs (the weather emits after its layer's turn: `Source/MapRenderer.cpp` calls `PortParticles::Flush2D()` after
+  `PortWeather::DrawTopDown()`). `ToArgb` takes the quad's alpha into its colour for additive quads — the 2D additive
+  draw sums the colour and never looks at the tint's alpha, where the 3D view blends it with `GL_SRC_ALPHA`.
+- **`port/renderer/gbh_api.cpp`:** `port_DrawParticles` uploads a second, premultiplied copy of the texture for its
+  additive draw (`gParticleAddTextures`/`gParticleAddVersions`): the additive blend is `GL_ONE`, so a texture whose
+  shape lives in the alpha alone (every shared effect texture) came out as a solid tint-coloured square in the
+  classic frame. With the alpha in the colour the 2D additive quad adds the same light the 3D one does (the 3D pass
+  blends `GL_SRC_ALPHA, GL_ONE`).
+- **Checked** (hidden GL runs, `REG2_3D_WET=rain`, stills 2560×1440 at 90, 96 and in the alley at 44.5, 102):
+  classic top-down (`REG2_3D_TD2D=1`) — the radial streaks and the small rings of the 3D top-down view, brightness
+  matching it (a ring's tint alpha ~0.3 used to be ignored); top-down 3D camera — unchanged (`AdvanceRain` as
+  before); third-person view — thin slanted streaks against the sky and the brick (~280 quads a frame, none visible
+  before the width fix, visible now); `REG2_3D_TESTPART=1` row: all 12 shared textures are placed and drawn at layer
+  2 of the classic frame (the row itself sits inside a building, the floor tiles drawn after layer 2 cover it);
+  `upstream_report.py --check` green.
+- **Note:** as with the other migrated modules, `REG2_3D_PARTICLES=0` draws no shared quads in the classic top-down
+  frame — that now includes the rain there (it used to fall from its own atlas).
+- **Next on item 38:** `weather`'s ground wisps (classic 2D atlas → texture 0), then `heat_haze`, and the 2D-only
+  `blood_effects` / `gore`.

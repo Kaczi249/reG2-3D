@@ -1594,3 +1594,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   0.9396 -> 0.9607, 4 222 -> 4 794 triangles, fleet mean 0.9583 -> 0.9586, 378 625 triangles, slivers 054 80 -> 68,
   `carcheck --all` 83/0, 0 overhangs, 0 crossings, 0 doubles, `test_build_car.py` passes, Tank shot in a hidden game
   run.
+- 637: open item 38 step 6 — `weather`'s rain on the shared layer: streaks (8) and splash rings (9) emit
+  `PortParticles` quads, `AdvanceRainFromTopDown` drives the 3D `AdvanceRain` from the classic view's camera (the
+  hash-placed 2D rain and the atlas ripple cell removed, −226 / +57), the TPP streak width grows with the distance,
+  `ScreenCorners` projects width and height separately, `Flush2D()` draws what is queued after the layer calls, and
+  the 2D additive draw premultiplies the texture's alpha (a second upload per slot) and the tint's alpha; classic
+  2D, top-down 3D camera and TPP draw the same rain.

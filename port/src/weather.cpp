@@ -25,6 +25,8 @@
 #if defined(GTA2_PORT_SDL)
 #include "../../Source/3D/frame3d.hpp"
 #include "../../Source/3D/models3d_draw.hpp"
+// reG2-3D (turn 637): the shared effect particle layer (PortParticles) - one quad list for both views.
+#include "particles.hpp"
 #include "../../Source/3D/pass3d.hpp"
 // The weather's own sounds in the mixer (compat/src/miles.cpp): a looping WAV (rain) and one-shot WAVs (thunder)
 // under the runtime's assets/audio.
@@ -558,7 +560,8 @@ const s32 kCell = 128; // a picture's cell in the atlas: the sprite, upscaled an
 const s32 kCols = 4, kRows = 4;
 const s32 kAtlasW = kCell * kCols, kAtlasH = kCell * kRows; // 512 x 512; cell kNumPics holds the veil's white patch
 const s32 kVeilCell = kNumPics;
-const s32 kRippleCell = kNumPics + 1; // the top-down rain's splash ring (the 3D splash's slot 9 in 2D)
+// reG2-3D (turn 637): the top-down rain's own ripple cell is gone - the rain is PortParticles quads in every view
+// now (the shared rain-streak texture 8 and splash-ring texture 9), drawn by ParticleLayer below.
 // The wisps and the veil at 0 (none), 1 LIGHT .. 3 THICK, interpolated in between. Their shape follows the rat
 // port's table, its numbers scaled down for our top-down view, which shows a dozen cells across (the rat view is
 // narrower, so the same count and veil washed our whole screen white).
@@ -750,25 +753,8 @@ bool MakeAtlas()
             }
         }
     }
-    // The ripple: the splash ring a drop leaves on the street in the top-down view, the same pattern the 3D
-    // splash quotes (effect slot 9): a soft thin annulus with a fainter second ripple inside it.
-    {
-        const s32 cx = (kRippleCell % kCols) * kCell, cy = (kRippleCell / kCols) * kCell;
-        for (s32 y = 0; y < kCell; y++)
-        {
-            for (s32 x = 0; x < kCell; x++)
-            {
-                const f32 nx = (static_cast<f32>(x) + 0.5f) / static_cast<f32>(kCell) * 2.0f - 1.0f;
-                const f32 ny = (static_cast<f32>(y) + 0.5f) / static_cast<f32>(kCell) * 2.0f - 1.0f;
-                const f32 r = sqrtf(nx * nx + ny * ny);
-                const f32 ring = expf(-powf((r - 0.66f) / 0.15f, 2.0f));
-                const f32 inner = 0.45f * expf(-powf((r - 0.34f) / 0.12f, 2.0f));
-                f32 v = (ring + inner) * ClampF((0.97f - r) * 9.0f, 0.0f, 1.0f);
-                v = v > 1.0f ? 1.0f : v;
-                sAtlas[(cy + y) * kAtlasW + cx + x] = static_cast<u32>(v * 255.0f + 0.5f) << 24 | 0xFFFFFFu;
-            }
-        }
-    }
+    // reG2-3D (turn 637): the atlas' ripple cell is gone (it only fed the classic top-down rain, now the shared
+    // splash-ring quad).
     u32 version = 2166136261u;
     for (s32 i = 0; i < kAtlasW * kAtlasH; i += 7)
     {
@@ -1156,11 +1142,26 @@ void DrawDropFromAbove(const Drop& d, const RainVolume& v, f32 windX, f32 windY,
         return;
     }
     const f32 width = fminf(d.mWidth * (ka + kb) * 0.5f, 0.40f);
-    const f32 c2[4] = {col[0], col[1], col[2], col[3] * near};
-    // models_sprite.vert.glsl's flat quad: local +y (the streak's length) runs along (-sin, -cos) in the map.
+    // reG2-3D (turn 637): models_sprite.vert.glsl's flat quad: local +y (the streak's length) runs along (-sin, -cos)
+    // in the map.
     const f32 angle = atan2f(-dx, -dy);
-    PortModels3DDraw::AddEffect(8, (gax + gbx) * 0.5f, (gay + gby) * 0.5f, v.mGround + 0.02f, width, len, angle, c2, true, true,
-                                true);
+    // reG2-3D (turn 637): the streak is a PortParticles quad (shared rain-streak texture 8) in every view.
+    PortParticles::Quad q;
+    q.mX = (gax + gbx) * 0.5f;
+    q.mY = (gay + gby) * 0.5f;
+    q.mZ = v.mGround + 0.02f;
+    q.mWidth = width;
+    q.mHeight = len;
+    q.mAngle = angle;
+    q.mColour[0] = col[0];
+    q.mColour[1] = col[1];
+    q.mColour[2] = col[2];
+    q.mColour[3] = col[3] * near;
+    q.mTexture = 8;
+    q.mAdditive = true;
+    q.mFlat = true;
+    q.mNoDepth = true;
+    PortParticles::Emit(q);
 }
 
 void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHalfFov, f32 aspect)
@@ -1205,8 +1206,23 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
         const f32 size = s.mSize * (0.50f + 1.10f * u);
         const f32 fade = (1.0f - u) * (1.0f - u);
         const f32 a = fade * (0.28f + 0.52f * rain);
-        const f32 sc[4] = {0.62f * bright, 0.72f * bright, 0.94f * bright, a};
-        PortModels3DDraw::AddEffect(9, s.mX, s.mY, s.mZ, size, size, 0.0f, sc, true, true);
+        // reG2-3D (turn 637): the splash ring is a PortParticles quad (shared splash-ring texture 9) in every view.
+        PortParticles::Quad q;
+        q.mX = s.mX;
+        q.mY = s.mY;
+        q.mZ = s.mZ;
+        q.mWidth = size;
+        q.mHeight = size;
+        q.mAngle = 0.0f;
+        q.mColour[0] = 0.62f * bright;
+        q.mColour[1] = 0.72f * bright;
+        q.mColour[2] = 0.94f * bright;
+        q.mColour[3] = a;
+        q.mTexture = 9;
+        q.mAdditive = true;
+        q.mFlat = true;
+        q.mNoDepth = false;
+        PortParticles::Emit(q);
         i++;
     }
     if (rain <= 0.001f)
@@ -1287,130 +1303,57 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
         }
         else
         {
-            PortModels3DDraw::AddEffect(8, d.mX, d.mY, d.mZ, d.mWidth, d.mLen, slant, col, true);
+            // reG2-3D (turn 637): the falling streak is a PortParticles quad (shared rain-streak texture 8).
+            PortParticles::Quad q;
+            q.mX = d.mX;
+            q.mY = d.mY;
+            q.mZ = d.mZ;
+            // A drop is 4-8 cm across: a dozen cells off the eye that is well under a pixel of the picture, and the
+            // streak vanished. A width that grows with the distance keeps it a pixel and a half wide (at 1080p a
+            // cell is about 935 / distance pixels across).
+            const f32 ex = d.mX - pEye[0], ey = d.mY - pEye[1], ez = d.mZ - pEye[2];
+            q.mWidth = fmaxf(d.mWidth, sqrtf(ex * ex + ey * ey + ez * ez) * 0.0016f);
+            q.mHeight = d.mLen;
+            q.mAngle = slant;
+            q.mColour[0] = col[0];
+            q.mColour[1] = col[1];
+            q.mColour[2] = col[2];
+            q.mColour[3] = col[3];
+            q.mTexture = 8;
+            q.mAdditive = true;
+            q.mFlat = false;
+            q.mNoDepth = false;
+            PortParticles::Emit(q);
         }
     }
 }
 
-// The top-down rain in the classic 2D frame (`REG2_3D_TD2D`): the game's own straight-down projection — the eye
-// mCurPos.mZ + 8 over the street (the street sits at z = 2, the camera one level below it: 7 cells up) — so a drop
-// falling at height z' is drawn at its landing point scaled out from the screen centre by h/(h − z'). That is the
-// same radial streak the 3D top-down view draws: it starts long and far out near the eye and slides along its own
-// line into the spot it lands on, instead of a dash sliding across the picture. Same world clock as the 3D drops,
-// so a paused game holds them still.
-const s32 kMaxRainQuads = 160;
-f32 RainHash(u32 n)
+// reG2-3D (turn 637): the classic top-down view's rain - the same simulation the 3D views run (AdvanceRain), driven from this
+// view's own camera — the game's straight-down projection, the eye mCurPos.mZ + 8 over the street it frames — so the
+// drops and their splash rings are the same world-space particles, emitted as PortParticles quads and drawn with the
+// shared rain-streak and splash-ring textures by Flush2D. Up to turn 637 this view had its own screen-space,
+// hash-placed rain (a streak and a ring per screen slot on a separate atlas).
+void AdvanceRainFromTopDown(const Camera* pCam)
 {
-    u32 x = n * 747796405u + 2891336453u;
-    x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
-    return static_cast<f32>((x >> 22u) ^ x) / 4294967295.0f;
-}
-
-void DrawTopDownRain(const Camera* pCam, const f32* fog)
-{
-    const f32 rain = EffectiveRain();
-    const f32 ri = ClampF(rain, 0.0f, 1.0f);
-    const s32 count = static_cast<s32>(powf(ri, 0.62f) * 150.0f);
-    if (count <= 0)
+    // reG2-3D (turn 637): the eye and the focus in this view's own projection (PortView: d = mZ - z + 8).
+    if (!pCam)
     {
         return;
     }
-    const f32 sw = static_cast<f32>(pCam->mScreenPxWidth), sh = static_cast<f32>(pCam->mScreenPxHeight);
-    const f32 scrCx = static_cast<f32>(pCam->mScreenPxCenterX), scrCy = static_cast<f32>(pCam->mScreenPxCenterY);
-    const f32 cellU = 1.0f / static_cast<f32>(kCols), cellV = 1.0f / static_cast<f32>(kRows);
-    const f32 u = ((kVeilCell % kCols) + 0.5f) * cellU, v = ((kVeilCell / kCols) + 0.5f) * cellV;
-    const f32 t = static_cast<f32>(PortFrameLoop::WorldSeconds());
-    const f32 unit = sh / 1080.0f;
-    // The eye's height over the street in the game's top-down projection (mCurPos.mZ + 8 over the street at z = 2).
-    const f32 eyeH = ClampF(pCam->mCurPos.mZ.ToFloat() + 6.0f, 4.0f, 12.0f);
-    const f32 alpha0 = ClampF(0.08f + 0.26f * ri, 0.0f, 1.0f);
-    const f32 r = ClampF(fog[0] * 1.25f + 0.10f, 0.0f, 1.0f);
-    const f32 g = ClampF(fog[1] * 1.25f + 0.10f, 0.0f, 1.0f);
-    const f32 b = ClampF(fog[2] * 1.25f + 0.10f, 0.0f, 1.0f);
-    const u32 col = Rgba(static_cast<u32>(r * 255.0f), static_cast<u32>(g * 255.0f), static_cast<u32>(b * 255.0f),
-                         static_cast<u32>(ClampF(0.08f + 0.26f * ri, 0.0f, 1.0f) * 255.0f));
-    static f32 sXyuv[kMaxRainQuads * 6 * 4];
-    static u32 sColours[kMaxRainQuads * 6];
-    static const s32 kOrder[6] = {0, 1, 2, 0, 2, 3};
-    s32 n = 0;
-    for (s32 i = 0; i < count && n + 6 <= kMaxRainQuads * 6; i++)
-    {
-        const f32 r1 = RainHash(static_cast<u32>(i) * 3u + 1u);
-        const f32 r2 = RainHash(static_cast<u32>(i) * 3u + 2u);
-        const f32 r3 = RainHash(static_cast<u32>(i) * 3u + 3u);
-        const f32 lampX = r1 * sw, lampY = r2 * sh; // where the drop lands, on the screen
-        const f32 fall = 0.34f + 0.20f * r3; // seconds from the eye to the street
-        const f32 ph = fmodf(t / fall + r1 * 7.0f, 1.0f); // 0 at the top of the fall .. 1 landed
-        const f32 z = (1.0f - ph) * (eyeH - 0.45f); // the head's height above the street
-        const f32 near = ClampF((eyeH - z - 0.45f) / 2.2f, 0.0f, 1.0f);
-        if (near <= 0.01f)
-        {
-            continue;
-        }
-        const f32 lenW = (0.62f + 0.72f * ri) * (0.70f + 0.60f * r2); // the streak's length, world cells
-        const f32 zt = fminf(z + lenW, eyeH - 0.45f);
-        const f32 k0 = eyeH / fmaxf(eyeH - z, 0.25f), k1 = eyeH / fmaxf(eyeH - zt, 0.25f);
-        const f32 hx = scrCx + (lampX - scrCx) * k0, hy = scrCy + (lampY - scrCy) * k0;
-        const f32 tx = scrCx + (lampX - scrCx) * k1, ty = scrCy + (lampY - scrCy) * k1;
-        const f32 dx = tx - hx, dy = ty - hy;
-        const f32 len = sqrtf(dx * dx + dy * dy);
-        if (len < 0.05f * unit)
-        {
-            continue;
-        }
-        const f32 wid = fminf(1.5f * unit * (0.70f + 0.50f * ri) * k0, 26.0f * unit);
-        const f32 nx = -dy / len * wid * 0.5f, ny = dx / len * wid * 0.5f;
-        const f32 qx[4] = {hx - nx, hx + nx, tx + nx, tx - nx};
-        const f32 qy[4] = {hy - ny, hy + ny, ty + ny, ty - ny};
-        const u32 c = Rgba(static_cast<u32>(r * 255.0f), static_cast<u32>(g * 255.0f), static_cast<u32>(b * 255.0f),
-                           static_cast<u32>(ClampF(alpha0 * near, 0.0f, 1.0f) * 255.0f));
-        for (s32 k = 0; k < 6; k++)
-        {
-            const s32 ci = kOrder[k];
-            sXyuv[n * 4] = qx[ci];
-            sXyuv[n * 4 + 1] = qy[ci];
-            sXyuv[n * 4 + 2] = u;
-            sXyuv[n * 4 + 3] = v;
-            sColours[n] = c;
-            n++;
-        }
-    }
-    // The splashes: a few rings on the ground, each spreading and fading over its own short cycle at a hash-placed
-    // spot (fixed spots, so they glisten on the street instead of travelling with the falling streaks).
-    const s32 rings = static_cast<s32>(powf(ri, 0.62f) * 26.0f);
-    const f32 ru = ((kRippleCell % kCols) + 0.5f) * cellU, rv = ((kRippleCell / kCols) + 0.5f) * cellV;
-    const f32 qu = cellU * 0.48f, qv = cellV * 0.48f;
-    for (s32 i = 0; i < rings && n + 6 <= kMaxRainQuads * 6; i++)
-    {
-        const f32 h1 = RainHash(static_cast<u32>(i) * 7u + 101u);
-        const f32 h2 = RainHash(static_cast<u32>(i) * 7u + 202u);
-        const f32 h3 = RainHash(static_cast<u32>(i) * 7u + 303u);
-        const f32 cyc = 0.30f + 0.22f * h3;
-        const f32 ph = fmodf(t / cyc + h1 * 7.0f, 1.0f);
-        const f32 half = (2.4f + 4.2f * h2) * unit * (0.70f + 0.40f * ri) * (0.55f + 1.0f * ph);
-        const f32 sxq = h1 * sw, syq = h2 * sh;
-        const f32 fade = (1.0f - ph) * (1.0f - ph);
-        const u32 rcol = Rgba(static_cast<u32>(r * 255.0f), static_cast<u32>(g * 255.0f), static_cast<u32>(b * 255.0f),
-                              static_cast<u32>(ClampF(fade * (0.12f + 0.30f * rain), 0.0f, 1.0f) * 255.0f));
-        const f32 qx[4] = {sxq - half, sxq + half, sxq + half, sxq - half};
-        const f32 qy[4] = {syq - half, syq - half, syq + half, syq + half};
-        const f32 uu[4] = {ru - qu, ru + qu, ru + qu, ru - qu};
-        const f32 vv[4] = {rv - qv, rv - qv, rv + qv, rv + qv};
-        for (s32 k = 0; k < 6; k++)
-        {
-            const s32 c = kOrder[k];
-            sXyuv[n * 4] = qx[c];
-            sXyuv[n * 4 + 1] = qy[c];
-            sXyuv[n * 4 + 2] = uu[c];
-            sXyuv[n * 4 + 3] = vv[c];
-            sColours[n] = rcol;
-            n++;
-        }
-    }
-    if (n > 0)
-    {
-        port_DrawMinimap(kAtlasSlot, kAtlasW, kAtlasH, sAtlas, sAtlasVersion, sXyuv, sColours, n);
-    }
+    const f32 camX = pCam->mCurPos.mX.ToFloat(), camY = pCam->mCurPos.mY.ToFloat(); // reG2-3D (turn 637)
+    const f32 ground = pCam->mCurPos.mZ.ToFloat(); // the projection's own level: the camera sits "8" above it
+    const f32 eye[3] = {camX, camY, ground + 8.0f};
+    const f32 fwd[3] = {0.0f, 0.0f, -1.0f};
+    const f32 focus[3] = {camX, camY, ground + 0.46f}; // AdvanceRain's ground is focus z - 0.46 (kFocusHeight)
+    const f32 scale = pCam->mScreenScale.x.ToFloat();
+    const f32 cy = static_cast<f32>(pCam->mScreenPxCenterY);
+    // Half the view's height in cells at the ground is cy * 8 / scale (PortView: d = mZ - z + 8); AdvanceRain widens
+    // its own half by 1.10, so the tangent it takes is that height over the eye height, divided by 1.10.
+    const f32 tanHalf = scale > 0.0f ? (cy * 8.0f / scale) / 8.0f / 1.10f : 0.6f;
+    const f32 aspect = pCam->mScreenPxHeight > 0
+                           ? static_cast<f32>(pCam->mScreenPxWidth) / static_cast<f32>(pCam->mScreenPxHeight)
+                           : 1.333f;
+    AdvanceRain(eye, fwd, focus, tanHalf, aspect);
 }
 #endif
 } // namespace
@@ -1538,7 +1481,7 @@ void DrawTopDown()
     const f32 camZ = pCam->mCurPos.mZ.ToFloat();
     const f32 ground = camZ; // the projection's own level: the camera sits "8" above the ground it frames
     const f32 scale = pCam->mScreenScale.x.ToFloat();
-    const f32 camX = pCam->mCurPos.mX.ToFloat(), camY = pCam->mCurPos.mY.ToFloat();
+    const f32 camX = pCam->mCurPos.mX.ToFloat(), camY = pCam->mCurPos.mY.ToFloat(); // reG2-3D (turn 637)
     const f32 cx = static_cast<f32>(pCam->mScreenPxCenterX), cy = static_cast<f32>(pCam->mScreenPxCenterY);
     const f32 d = 8.0f;
     const f32 halfW = cx * d / scale, halfH = cy * d / scale;
@@ -1643,10 +1586,9 @@ void DrawTopDown()
         }
     }
 #if defined(GTA2_PORT_SDL)
-    if (EffectiveRain() > 0.001f)
-    {
-        DrawTopDownRain(pCam, fog);
-    }
+    // reG2-3D (turn 637): the classic top-down view's rain is the same simulation the 3D views run (AdvanceRainFromTopDown):
+    // its drops and splash rings are PortParticles quads, drawn by Flush2D after the map.
+    AdvanceRainFromTopDown(pCam);
     // The storm's lightning in the top-down view: the game's own tile shader does not take the weather's sun, so
     // the flash is a cool veil over the frame (the 3D view gets the same flash from EffectiveSun and the sky).
     const f32 flash = PortPass3D::WeatherFlash();

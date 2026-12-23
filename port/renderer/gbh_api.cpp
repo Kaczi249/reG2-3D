@@ -2282,6 +2282,10 @@ namespace
 const s32 kNumParticleTextures = 6 + 12;
 RTexture* gParticleTextures[kNumParticleTextures];
 u32 gParticleVersions[kNumParticleTextures];
+// reG2-3D (turn 637): the same textures again with the alpha already in the colour, for the additive draw — its
+// blend sums the colour as it is (see port_DrawParticles).
+RTexture* gParticleAddTextures[kNumParticleTextures];
+u32 gParticleAddVersions[kNumParticleTextures];
 IRenderer* gParticleTexturesOwner;
 } // namespace
 
@@ -2383,16 +2387,41 @@ void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 v
     if (gParticleTexturesOwner != gRenderer)
     {
         memset(gParticleTextures, 0, sizeof(gParticleTextures));
+        // reG2-3D (turn 637): the additive textures (the premultiplied copy below) live in their own bank.
+        memset(gParticleAddTextures, 0, sizeof(gParticleAddTextures));
         gParticleTexturesOwner = gRenderer;
     }
-    if (!gParticleTextures[slot] || gParticleVersions[slot] != version)
+    RTexture** ppBank = additive ? gParticleAddTextures : gParticleTextures; // reG2-3D (turn 637)
+    u32* pVersions = additive ? gParticleAddVersions : gParticleVersions;
+    if (!ppBank[slot] || pVersions[slot] != version)
     {
-        if (!gParticleTextures[slot])
+        // reG2-3D (turn 637): this draw's texture, created on first use.
+        if (!ppBank[slot])
         {
-            gParticleTextures[slot] = gRenderer->CreateTexture();
+            ppBank[slot] = gRenderer->CreateTexture(); // reG2-3D (turn 637)
         }
-        gRenderer->UploadTexture(gParticleTextures[slot], width, height, pRgba, RMIP_ALPHA);
-        gParticleVersions[slot] = version;
+        // reG2-3D (turn 637): an additive quad blends GL_ONE, so the texture's colour is added whole whatever its
+        // alpha is — a shape that lives in the alpha alone (the shared effect textures of PortParticles) would come
+        // out as a solid square. The 3D view twice blends such a quad with GL_SRC_ALPHA, so the alpha goes into
+        // the colour here and both views add the same thing.
+        if (additive)
+        {
+            const s32 n = width * height;
+            std::vector<u32> premul(n);
+            for (s32 i = 0; i < n; i++)
+            {
+                const u32 c = pRgba[i];
+                const u32 a = c >> 24;
+                premul[i] = (a << 24) | ((((c >> 16) & 0xFF) * a / 255) << 16) | ((((c >> 8) & 0xFF) * a / 255) << 8) |
+                            ((c & 0xFF) * a / 255);
+            }
+            gRenderer->UploadTexture(ppBank[slot], width, height, &premul[0], RMIP_ALPHA);
+        }
+        else
+        {
+            gRenderer->UploadTexture(ppBank[slot], width, height, pRgba, RMIP_ALPHA);
+        }
+        pVersions[slot] = version;
     }
     const u32 flags = FLAG_VERTEX_DIFFUSE | (additive ? FLAG_BLEND_ADD : FLAG_BLEND_ALPHA | FLAG_LIGHTING | FLAG_TINTED);
     for (s32 q = 0; q < count; q++)
@@ -2411,7 +2440,8 @@ void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 v
             v[i + 4].y = c[5];
             v[i + 4].z = c[6];
         }
-        RenderVerts(flags, NULL, v, 4, 255, gParticleTextures[slot]);
+        // reG2-3D (turn 637): the additive bank's texture (premultiplied), the plain one otherwise.
+        RenderVerts(flags, NULL, v, 4, 255, ppBank[slot]);
     }
 }
 

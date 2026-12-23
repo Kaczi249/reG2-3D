@@ -3814,5 +3814,7 @@ void MapRenderer::Draw()
     PortWeather::DrawTopDown();
     // reG2-3D (turn 619): the shared effect particles of the highest layer
     PortParticles::Draw2DLayer(7);
+    // reG2-3D (turn 637): the quads emitted after their layer's turn (the weather's rain) over the map
+    PortParticles::Flush2D();
 #endif
 }

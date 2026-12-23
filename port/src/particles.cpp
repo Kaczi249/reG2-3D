@@ -37,17 +37,21 @@ bool In3D()
     return PortFrame3D::TppActive() || PortFrame3D::TopDown3D();
 }
 
-void ToArgb(const f32 colour[4], u32* pOut)
+void ToArgb(const f32 colour[4], u32* pOut, bool premultiply)
 {
     const auto c = [](f32 v) {
         return static_cast<u32>(v <= 0.0f ? 0.0f : (v >= 1.0f ? 255.0f : v * 255.0f + 0.5f));
     };
-    *pOut = (c(colour[3]) << 24) | (c(colour[0]) << 16) | (c(colour[1]) << 8) | c(colour[2]);
+    // Turn 637: the additive draw sums the colour and never looks at the tint's alpha (the 3D view blends it with
+    // GL_SRC_ALPHA), so the alpha goes into the colour first - the same light both views add.
+    const f32 k = premultiply ? colour[3] : 1.0f;
+    *pOut = (c(colour[3]) << 24) | (c(colour[0] * k) << 16) | (c(colour[1] * k) << 8) | c(colour[2] * k);
 }
 
 // A particle's quad on the screen, projected where its cell is (the port's own 2D particles place theirs the same
-// way: fire_smoke.cpp Corners). The world corner is kept for the vertex lighting, and the reach in cells of a
-// half-size step gives the screen half size; the projection takes the same scale in x and y.
+// way: fire_smoke.cpp Corners). The world corner is kept for the vertex lighting; the screen half sizes come from
+// projecting a half-size step along each map axis (turn 637: separately, so an elongated quad - a casing, a rain
+// streak - is drawn elongated in the top-down view too, not squared to one half size).
 bool ScreenCorners(const Quad& q, f32* pOut)
 {
     static const f32 kx[4] = {-1.0f, 1.0f, 1.0f, -1.0f};
@@ -55,11 +59,12 @@ bool ScreenCorners(const Quad& q, f32* pOut)
     static const f32 ku[4] = {0.0f, 1.0f, 1.0f, 0.0f};
     static const f32 kv[4] = {0.0f, 0.0f, 1.0f, 1.0f};
     const f32 halfW = q.mWidth * 0.5f, halfH = q.mHeight * 0.5f;
-    f32 sx, sy, ex, ey;
+    f32 sx, sy, ex, ey, fx, fy;
     PortView::GroundToScreen(q.mX, q.mY, q.mZ, &sx, &sy);
-    PortView::GroundToScreen(q.mX + halfW, q.mY + halfH, q.mZ, &ex, &ey);
-    const f32 halfPx = ex - sx;
-    if (halfPx <= 0.02f || halfPx > 1200.0f)
+    PortView::GroundToScreen(q.mX + halfW, q.mY, q.mZ, &ex, &ey);
+    PortView::GroundToScreen(q.mX, q.mY + halfH, q.mZ, &fx, &fy);
+    const f32 halfPxW = ex - sx, halfPxH = fy - sy;
+    if (halfPxW <= 0.02f || halfPxW > 1200.0f || halfPxH <= 0.02f || halfPxH > 1200.0f)
     {
         return false;
     }
@@ -68,8 +73,8 @@ bool ScreenCorners(const Quad& q, f32* pOut)
     {
         const f32 rx = kx[i] * c - ky[i] * s, ry = kx[i] * s + ky[i] * c;
         f32* o = &pOut[i * 7];
-        o[0] = sx + rx * halfPx;
-        o[1] = sy + ry * halfPx;
+        o[0] = sx + rx * halfPxW;
+        o[1] = sy + ry * halfPxH;
         o[2] = ku[i];
         o[3] = kv[i];
         o[4] = q.mX + rx * halfW;
@@ -127,7 +132,11 @@ void Emit(const Quad& q)
 #endif
 }
 
-void Draw2DLayer(s32 layer)
+namespace
+{
+// Draws the queued quads of one layer (all == true: every quad still queued) and drops those from the list. The
+// classic top-down view's side of the shared layer: port_DrawParticles with the shared effect textures.
+void DrawQueued(s32 layer, bool all)
 {
 #if defined(GTA2_PORT_SDL)
     if (!sNumQuads)
@@ -159,7 +168,7 @@ void Draw2DLayer(s32 layer)
             for (s32 i = 0; i < sNumQuads; i++)
             {
                 const Quad& q = sQuads[i];
-                if (q.mTexture != slot || q.mAdditive != additive || LayerOf(q.mZ) != layer)
+                if (q.mTexture != slot || q.mAdditive != additive || (!all && LayerOf(q.mZ) != layer))
                 {
                     continue;
                 }
@@ -168,7 +177,7 @@ void Draw2DLayer(s32 layer)
                     skipped++;
                     continue;
                 }
-                ToArgb(q.mColour, &sColours[count]);
+                ToArgb(q.mColour, &sColours[count], additive);
                 count++;
             }
             if (count)
@@ -180,15 +189,22 @@ void Draw2DLayer(s32 layer)
         }
     }
     // The layer's particles are drawn: drop them, keep whatever is still waiting for a higher layer.
-    s32 keep = 0;
-    for (s32 i = 0; i < sNumQuads; i++)
+    if (all)
     {
-        if (LayerOf(sQuads[i].mZ) != layer)
-        {
-            sQuads[keep++] = sQuads[i];
-        }
+        sNumQuads = 0;
     }
-    sNumQuads = keep;
+    else
+    {
+        s32 keep = 0;
+        for (s32 i = 0; i < sNumQuads; i++)
+        {
+            if (LayerOf(sQuads[i].mZ) != layer)
+            {
+                sQuads[keep++] = sQuads[i];
+            }
+        }
+        sNumQuads = keep;
+    }
     if (getenv("REG2_3D_PARTDBG"))
     {
         // The classic top-down view's side of the shared particle layer: what this layer had and drew.
@@ -198,14 +214,31 @@ void Draw2DLayer(s32 layer)
         sDbgSkipped += skipped;
         if ((sDbgFrames % 30) == 0)
         {
-            fprintf(stderr, "[partdbg] 2D layer %d: %d quads drawn in 30 calls, %d not placed\n", layer, sDbgDrawn,
-                    sDbgSkipped);
+            fprintf(stderr, "[partdbg] 2D layer %d%s: %d quads drawn in 30 calls, %d not placed\n", layer,
+                    all ? " (rest)" : "", sDbgDrawn, sDbgSkipped);
             sDbgDrawn = 0;
             sDbgSkipped = 0;
         }
     }
+#else
+    (void)layer;
+    (void)all;
 #endif
 }
+} // namespace
+
+void Draw2DLayer(s32 layer)
+{
+    DrawQueued(layer, false);
+}
+
+void Flush2D()
+{
+    // Everything still queued: particles emitted after their own layer's turn (the weather's rain and splashes are
+    // emitted by DrawTopDown, which runs after the map's layer loop) - a rain overlay belongs on top anyway.
+    DrawQueued(7, true);
+}
+
 void EmitTestRow(float x, float y, float z)
 {
     static const f32 kTints[kNumTextures][4] = {{0.55f, 0.55f, 0.55f, 0.80f}, {1.00f, 0.55f, 0.16f, 0.95f},

@@ -39,6 +39,10 @@ void Emit(const Quad& q);
 // particles as screen quads of the shared textures, and drops them from the list. Nothing while the 3D frame draws.
 void Draw2DLayer(s32 layer);
 
+// Everything still queued after the layer calls (turn 637: the weather's rain streaks and splash rings are emitted
+// by PortWeather::DrawTopDown, which runs after the map's layer loop): drawn as the top-most layer would be.
+void Flush2D();
+
 // REG2_3D_PARTICLES=0: the shared 2D picture off (the A/B, and the way back if a texture does not upload).
 bool Enabled();
 
