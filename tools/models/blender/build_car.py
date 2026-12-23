@@ -212,7 +212,6 @@ MEASURED_SHAPES = ("hypercar", "bubble")
 # tapered) keep the full flatten: their tub is already narrowed by the hull scale, which reads the flattened
 # stations.
 STRAIGHT_SIDE_MAX_LIFT = 0.5
-
 # The nose and tail stations are the 3-point average of the measured ones, and that average reads wider than the
 # sprite's own tip: over the fleet the outermost station stands a median +4.75 art px above the art's last row (98 %
 # of the ends too wide), where the raw station the spec measured is +2.0. Pulling the end station back towards the
@@ -4209,6 +4208,17 @@ def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=ARCH
         arch_lip_faces(arches, flare, material, segments, offset, flank, zs=zs, flank_plain=flank_plain)
 
 
+# The lip's flare stands proud of the flank, but never far past the plan the sprite draws: the measured stations are
+# the sprite's own outline, and the lip stood up to 12 mm beyond it on the Rumbler 071 and the wrecks (the paint
+# row of the lip band read 33.4 art px half at the Coupe 037's row 37 against the art's 26). Bounded to the plan
+# times this scale, and never closer than `ARCH_LIP_MIN_PROUD` to the flank it stands on: clipped without that
+# guard the lip sank into the paint (car_paint/car_trim on 017, 021, 069, 076, 079, turn 697). Swept over the fleet
+# (t697): scale 0.98 -> 0.9692 but 4 crossing models (007, 041, 058, 069), 1.0 -> 0.9693 (20 gains, 14 losses),
+# 1.01 -> 0.9693 and a 021 crossing, 1.02 -> 0.9692 (23 gains, 5 losses, clean), 1.03 -> 0.9691, 1.05 -> 0.9690.
+ARCH_LIP_PLAN_SCALE = 1.02
+ARCH_LIP_MIN_PROUD = 0.0006
+
+
 def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, flank_plain=None):
     a_start, a_end = math.pi * 0.02, math.pi * 0.98
     z_lo, z_hi = stations_z[0], stations_z[-1]
@@ -4248,7 +4258,9 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, fl
                         base_x = flank(pz, py)
                         if flank_plain is not None:
                             base_x = max(base_x, flank_plain(pz, py))
-                        col.append((side * (base_x + off), py, pz))
+                        out_x = min(base_x + off, max(base_x + ARCH_LIP_MIN_PROUD,
+                                                      max(0.02, half_width_at(pz)) * ARCH_LIP_PLAN_SCALE))
+                        col.append((side * out_x, py, pz))
                     cols.append(col)
                 for row in range(2):
                     quad(cols[0][row], cols[1][row], cols[1][row + 1], cols[0][row + 1],

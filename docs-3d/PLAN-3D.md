@@ -1860,3 +1860,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      domyślnie wyłączone (`REG2_3D_3DSHADOWS`), 16 świateł i 2 sloty lamp, mapy cieni 1024/512/256, snap 16, niebo
      2/2, bump/parallax off, drzewa do 90 komórek (`REG2_3D_TREEREACH`), uproszczone shadery GLES (`REG2_LOW`);
      top-down 2D domyślnie klasyczny na Androidzie; GLES software TPP 54.3 → 31.7 ms.
+697. Listwa nadkola ograniczona do planu: `ARCH_LIP_PLAN_SCALE = 1.02` × `half_width_at(pz)`, z podłogą
+     `ARCH_LIP_MIN_PROUD = 0.6 mm` nad flanką (`arch_lip_faces`). Przemiat: 0.98 → 0.9692 (4 modele z crossings),
+     1.0 → 0.9693 (14 strat), 1.01 → 0.9693 + crossing 021, 1.02 → 0.9692 (23 zyski / 5 strat, czysto), 1.05 → 0.9690.
+     39 modeli: 079 0.9557 → 0.9595, 019 → 0.9632, 078 → 0.9476, 071 → 0.9473, 017 → 0.9566, 036 → 0.9486; flota 393 213 tris,
+     średnia 0.9689 → 0.9692, 0 crossings.

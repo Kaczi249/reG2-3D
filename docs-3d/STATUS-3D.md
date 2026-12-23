@@ -24348,3 +24348,39 @@ APKs rebuilt (`tools/build-release.sh android`, BUILD SUCCESSFUL in 19 s): `reG2
 `reG2-android-release-unsigned.apk` 34 441 692 B. Not verified on a physical phone (none attached): the numbers
 above are the software GLES proxy; the phone's adaptive scale logs its chosen values to logcat under
 `[render3d] render scale`.
+
+## Turn 697 — the arch lip's flare is bounded by the plan the sprite draws
+
+Turn 696's row survey put the remaining plan error on the outer band of the arch lip: the lip's front arc is a ring
+of quads at radius `ar + flare` around the axle, standing `offset * 0.9..3.2` proud of the flank, and the paint row
+of that band read 33.4 art px half at the Coupe 037's row 37 against the art's 26 (the tub's own width there is
+25.3). On the Rumbler 071 the lip stood 0.2623 m at z −0.168 where the plan station is 0.2500 (12 mm out); on the
+Wreck 8 079 0.2986 m against the plan's 0.2813 (17 mm out).
+
+**The bound** (`arch_lip_faces`, `tools/models/blender/build_car.py`): every lip corner's x is clipped to the plan
+width at its own z — `half_width_at(pz) * ARCH_LIP_PLAN_SCALE` — but never closer to the flank than
+`ARCH_LIP_MIN_PROUD` (0.6 mm): the clipped lip also has to stay just outside the body surface it stands on. That
+guard is what makes it clean, and its absence is what the naive clip broke (the lip sank into the paint:
+`car_paint`/`car_trim` 70 pairs on the Truck 017, 15 on 021, 2 on 069, 11 on 076 and 079 without it).
+
+Swept over the whole fleet (83 builds per value, crossings checked each time, baseline t696 mean 0.9689):
+
+| plan scale | fleet mean | note |
+|---|---|---|
+| 0.98 | 0.9692 | 4 crossing models (007 14, 041 15+…, 058 13+…, 069 13+…) |
+| 1.0 | 0.9693 | 20 gains, 14 losses |
+| 1.01 | 0.9693 | the Pickup 021 gains a crossing (14) |
+| **1.02** | **0.9692** | **23 gains, 5 losses, no crossing — chosen** |
+| 1.03 | 0.9691 | 22 gains, 3 losses |
+| 1.05 | 0.9690 | 12 gains, 2 losses |
+| guard 1.5 / 3 mm at scale 1.0 | 0.9693 | both as before, 3 mm adds the 021 crossing |
+
+**Measured** (39 models rebuilt, all rim changes — same triangle counts; the rest byte-identical): Wreck 8 079
+0.9557 -> **0.9595**, Race 019 0.9602 -> **0.9632**, Wreck 7 078 0.9451 -> **0.9476**, Rumbler 071 0.9450 ->
+**0.9473**, Truck 017 0.9545 -> **0.9566**, Compact 036 0.9468 -> **0.9486**, Furore GT 083 0.9650 -> **0.9663**,
+Wreck 4 076 0.9489 -> 0.9492, 046 0.9766 -> 0.9778, 005 0.9633 -> 0.9643, 073 0.9669 -> 0.9676, Wreck 9 081 0.9386
+-> 0.9392, 069 0.9549 -> 0.9555; losses: the Roadster 045 0.9699 -> 0.9687 (its front arch is clipped by the nose
+plane), 032 and 053 −0.0001, 016 and 084 −0.0000. Fleet unchanged at 393 213 triangles and 16 994 slivers,
+crossings 0, inverted winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicated sets, 0 `--intersect` pairs,
+plan IoU mean 0.9689 -> **0.9692** (lowest still the Truck Cab SX 064 0.9378, then Wreck 9 0.9392), `test_build_car.py`
+passes.

@@ -6852,3 +6852,15 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - Numbers: Furore GT 083 0.9617 -> 0.9650, 053 0.9760 -> 0.9791, Hatch 016 0.9731 -> 0.9762, Coupe 037 0.9658 ->
   0.9688, 008 0.9722 -> 0.9748, 048 0.9701 -> 0.9724, 047 0.9690 -> 0.9713, Rumbler 071 0.9427 -> 0.9450; 71 models
   rebuilt, fleet 393 213 triangles, slivers 16 994, crossings 0, plan IoU mean 0.9689, audits 83/83 clean.
+
+### Car models: the arch lip's flare is bounded by the plan (turn 697)
+
+- `tools/models/blender/build_car.py`, `arch_lip_faces`: each arch-lip corner's x is bounded to the plan width at
+  its own z — `half_width_at(pz) * ARCH_LIP_PLAN_SCALE` (1.02) — and never closer than `ARCH_LIP_MIN_PROUD` (0.6 mm)
+  to the flank it stands on (clipped tighter, the lip sank into the paint: `car_paint`/`car_trim` on 017, 021, 069,
+  076, 079). The lip's paint band stood up to 17 mm outside the sprite's own outline (the Coupe 037 row 37 read
+  33.4 art px half against the art's 26). Swept: 0.98 -> 0.9692 (4 crossing models), 1.0 -> 0.9693 (14 losses),
+  1.01 -> 0.9693 + a 021 crossing, 1.02 -> 0.9692 (23 gains, 5 losses, clean), 1.03/1.05 -> 0.9691/0.9690.
+- Numbers: Wreck 8 079 0.9557 -> 0.9595, 019 0.9602 -> 0.9632, Wreck 7 078 0.9451 -> 0.9476, Rumbler 071 0.9450 ->
+  0.9473, Truck 017 0.9545 -> 0.9566, 036 0.9468 -> 0.9486, 083 0.9650 -> 0.9663; 39 models rebuilt, fleet
+  393 213 triangles, slivers 16 994, crossings 0, plan IoU mean 0.9692, audits 83/83 clean.
