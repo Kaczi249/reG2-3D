@@ -5145,9 +5145,10 @@ void BakeWorld()
 
 void Load(const char* pGameFolder)
 {
-    // The addons are looked for rather than assumed: the game folder (which the port enters), the folders above and
-    // below it, the executable's own folder, and whatever REG2_3D_ADDONS names. A shortcut, a launch from the data
-    // folder and a launch from the per-user folder all have to find them, because the 3D view is the models.
+    // The addons are looked for rather than assumed: whatever REG2_3D_ADDONS names, the game folder (which the port
+    // enters), the executable's own folder and the folders above. A shortcut, a launch from the data folder and a
+    // launch from the per-user folder all have to find them, because the 3D view is the models. The folders above come
+    // last: another copy of the game there, an older one too, has models of its own.
     int roots = 0;
     const char* candidates[8];
     if (const char* pEnv = getenv("REG2_3D_ADDONS"))
@@ -5155,8 +5156,6 @@ void Load(const char* pGameFolder)
         candidates[roots++] = pEnv;
     }
     candidates[roots++] = ".";
-    candidates[roots++] = "..";
-    candidates[roots++] = "../..";
     if (pGameFolder && pGameFolder[0])
     {
         candidates[roots++] = pGameFolder;
@@ -5167,6 +5166,8 @@ void Load(const char* pGameFolder)
         snprintf(base, sizeof(base), "%s", pBase);
         candidates[roots++] = base;
     }
+    candidates[roots++] = "..";
+    candidates[roots++] = "../..";
     for (int i = 0; i < roots && PortModels3D::Count() <= 0; i++)
     {
         const int found = PortModels3D::SearchAndLoad(candidates[i], 3);

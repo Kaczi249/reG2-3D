@@ -1077,17 +1077,18 @@ void LoadAtStartup(const char* dataFolder)
     }
 
     // Either "<game>/addons/models" or "<game>/data/../addons/models": the caller passes the game folder,
-    // but a data folder is what half the port hands around, so both are tried.
+    // but a data folder is what half the port hands around, so both are tried. The folder's own two come first: what
+    // lies beside it may belong to another copy of the game.
     char candidate[1024];
     const char* tries[4];
     int n = 0;
     snprintf(candidate, sizeof(candidate), "%s/addons/models", dataFolder);
     tries[n++] = candidate;
     static char second[1024];
-    snprintf(second, sizeof(second), "%s/../addons/models", dataFolder);
+    snprintf(second, sizeof(second), "%s/assets/models", dataFolder);
     tries[n++] = second;
     static char third[1024];
-    snprintf(third, sizeof(third), "%s/assets/models", dataFolder);
+    snprintf(third, sizeof(third), "%s/../addons/models", dataFolder);
     tries[n++] = third;
     static char fourth[1024];
     snprintf(fourth, sizeof(fourth), "%s/../assets/models", dataFolder);
