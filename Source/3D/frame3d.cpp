@@ -275,11 +275,9 @@ float sChaseSpeed;
 bool sTppOn;
 // Turn 486: the top-down (2D) view is drawn by the same 3D pipeline as the 3D view in both back-ends (sTopDown3D) —
 // the world pass from the game's own top-down camera (CurrentTopDownPose) with the game's sprites as billboards
-// instead of the 3D models, so the two views share one lighting, shadow and post picture. sVkTopDown is the Vulkan
-// back-end of that frame (turn 355); RENDERER = OPENGL draws it through the GL 3D passes. On while the view is the
+// instead of the 3D models, so the two views share one lighting, shadow and post picture. On while the view is the
 // top-down one (REG2_3D_TD2D=1 keeps the classic 2D game frame); the gameplay, the HUD and TppActive() stay 2D.
 bool sTopDown3D;
-bool sVkTopDown;
 // The test build's forced sprite stand-ins (REG2_3D_SPRITES, REG2_3D_TOPDOWN3D), read once: no models are added
 // then, not even the top-down 3D view's shadow casters.
 bool sSpritesForced;
@@ -860,13 +858,12 @@ bool PollToggle()
     // models; the game's own 2D frame is skipped then (SkipsWorld2D, HideSprite). REG2_3D_TD2D=1 restores the classic
     // 2D top-down frame for an A/B.
     sTopDown3D = !sTppOn && !sClassic2D;
-    sVkTopDown = sTopDown3D && PortOptions3D::VulkanRenderer();
     PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced || sTopDown3D);
     // Turn 540: the top-down frame's cards are the game's 2D picture: the art's own texels, drawn over the world
     // in the game's order (models3d_draw.cpp: SpriteTextureCrisp, depth test off).
     PortModels3DDraw::SetTopDownSprites(sTopDown3D);
-    // Only the Vulkan top-down frame skips the post pass; the GL top-down runs the whole 3D frame like the 3D view.
-    PortPass3D::SetTopDownFrame(sVkTopDown);
+    // Without the faces the bake added, in both back-ends; the Vulkan one also skips the post pass (RenderFullFrame).
+    PortPass3D::SetTopDownFrame(sTopDown3D);
     // The steering swap that used to sit here is gone: it existed only because the 3D camera built its right vector
     // the other way round and every "the steering is inverted" report was that mirror (see BuildCamera).
     return sTppOn;

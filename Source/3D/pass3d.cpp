@@ -174,8 +174,7 @@ bool VulkanFramePath()
     return PortOptions3D::VulkanRenderer();
 }
 
-// Turn 355: the Vulkan top-down frame (frame3d.cpp's sVkTopDown): a 3D render from the game's top-down camera,
-// without the post pass of the 3D view.
+// Turn 355: the top-down frame: a 3D render from the game's top-down camera, without the faces the bake added.
 bool sTopDownFrame;
 
 // The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
