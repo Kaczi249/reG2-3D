@@ -649,7 +649,7 @@ together because the second one needed the first measured on the new host:
   points still come through SDL and nothing links a Vulkan library.
 - *The cache*: `WorldShot` was split into `WorldShot` (key + epoch + entry lookup) and `WorldShotBody(..., WorldObjects&
   o, bool reuse)`. One `WorldObjects` now lives per shot configuration in `sShotEntries` (`WorldShotEntry`), keyed by
-  size, post/reflection/mirror flags, whether each pass has draws, the shadow map sizes and the light table sizes.
+  size, post/reflection/mirror flags, whether the models are drawn, the shadow map sizes and the light table sizes.
   `reuse` skips the creation of the samplers, colour/depth/post targets, render pass, framebuffer, set/pipeline
   layouts, shader modules and every pipeline (world, sky, shadow, model, 5 sprite, 3 caster, post) and the world and
   shadow tile descriptor sets (allocated once under `mDescriptorPool`, written once: the shadow frame buffer has room
