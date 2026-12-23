@@ -353,6 +353,10 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
 // A quad laid flat like it, given by its corners (x, y on the map, then u, v in the texture, going round), its alpha and
 // what SetLastSunLift and SetLastDepthZ take: one after another with the same of all these they are one card.
 void AddFlatQuad(const void* pTexture, const float corners[4][4], float z, float alpha, float sunLift, float depthZ);
+// Takes the last card with this texture away again.
+void DropSprite(const void* pTexture);
+// The game has put another palette onto a texture: the top-down cards show the new pixels.
+void RefreshSprite(const void* pTexture);
 // The vertex buffer (corner, uv) the frame's cards are drawn from.
 const std::vector<float>& SpriteVerts();
 // A flat sprite decal laid on a horizontal surface at an explicit height, not on the floor: the gang car's logo on

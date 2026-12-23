@@ -22,6 +22,7 @@
 #include "winmain.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
 #include "../../Source/3D/frame3d.hpp"
+#include "../../Source/3D/models3d_draw.hpp"
 
 #if defined(GTA2_PORT_SDL)
 #include <SDL3/SDL.h>
@@ -491,6 +492,9 @@ const Split* GetSplit(const Sprite* pSprite, s32 idx)
         pS->mPal = pal;
         pgbh_AssignPalette(pS->mpTorso, pal);
         pgbh_AssignPalette(pS->mpLegs, pal);
+        // reG2-3D: the top-down view's 3D picture keeps textures of its own.
+        PortModels3DDraw::RefreshSprite(pS->mpTorso);
+        PortModels3DDraw::RefreshSprite(pS->mpLegs);
     }
     return pS;
 }
@@ -527,6 +531,11 @@ void DrawTurned(STexture* pTexture, u32 flags, const Vert* pV, s32 count, const 
         verts[i].v = i < 2 ? tex.v0 : tex.v1;
     }
     pgbh_DrawQuad(flags, pTexture, verts, 255);
+    // reG2-3D: the body, not its shadow, goes onto the top-down view's 3D picture too, which covers this one.
+    if (pV == gSpriteVerts)
+    {
+        PortFrame3D::AddTopDownQuad(pTexture, verts, -1);
+    }
 }
 
 // Backpedalling, from the last drawn row: tall frames have empty rows below the head.
@@ -869,7 +878,7 @@ Fix16_Point ShotLead(const Char* pChar)
     return lead;
 }
 
-bool DrawLegs(const Sprite* pSprite, STexture*, u32 flags, const Vert* pVerts, s32 count)
+bool DrawLegs(const Sprite* pSprite, STexture* pTexture, u32 flags, const Vert* pVerts, s32 count) // reG2-3D: pTexture
 {
     Ped* pPed = OnFootPed();
     const s32 anim = pPed ? pPed->mGameObject->mAnimationState : -1;
@@ -951,6 +960,11 @@ bool DrawLegs(const Sprite* pSprite, STexture*, u32 flags, const Vert* pVerts, s
     const f32 top = pS->mHasLeg ? pS->mLeg.mSplit + (pS->mBack - pS->mLeg.mSplit) * (1.0f - keep) : 0.0f;
     const f32 sway = kSway * (1.0f - keep) * sinf((step - 2) * (3.14159265f / 4.0f));
     DrawTorso(pS, flags, pVerts, count, top, 1.0f - keep, sway, bx, by);
+    // reG2-3D: on the top-down view's 3D picture these quads stand in for the card that HideSprite has put there.
+    if (pVerts == gSpriteVerts && PortFrame3D::TopDown3D())
+    {
+        PortModels3DDraw::DropSprite(pTexture);
+    }
     return true;
 }
 

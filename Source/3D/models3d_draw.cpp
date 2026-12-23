@@ -156,6 +156,7 @@ struct SpriteTex
     // Turn 540: the art's own pixels, GL_NEAREST, no mip chain — the classic 2D frame's exact texels. The top-down
     // 3D view is the game's top-down picture, so its cards sample this instead of the Lanczos upscaled mId.
     GLuint mCrispId;
+    bool mCrispStale = false; // RefreshSprite
     // The opaque rectangle of the sprite inside its own canvas, in (u0, v0, du, dv) with v measured from the top
     // row, inset a little (the outer ring of a car sprite is its dark outline). Computed once from the pixels the
     // game handed over, so the sprite mapping needs nothing from the model file.
@@ -1965,6 +1966,18 @@ void AddFlatQuad(const void* pTexture, const float corners[4][4], float z, float
         sSpriteVerts.insert(sSpriteVerts.end(), vert, vert + 4);
     }
     card.mNumVerts += 6;
+}
+
+void DropSprite(const void* pTexture)
+{
+    for (size_t i = sInstances.size(); i-- > 0;)
+    {
+        if (sInstances[i].mSpriteKey == pTexture)
+        {
+            sInstances.erase(sInstances.begin() + static_cast<std::ptrdiff_t>(i));
+            return;
+        }
+    }
 }
 
 const std::vector<float>& SpriteVerts()
@@ -5555,6 +5568,20 @@ GLuint SpriteTexture(const GLFuncs& gl, const void* pKey, int wantedScale = 0, b
     return pEntry->mId;
 }
 
+void RefreshSprite(const void* pTexture)
+{
+    SpriteTex* pEntry = FindSpriteEntry(pTexture);
+    SpriteSource source;
+    if (!pEntry || !sSpriteLoader || !sSpriteLoader(pTexture, &source))
+    {
+        return;
+    }
+    pEntry->mSourceW = source.mWidth;
+    pEntry->mSourceH = source.mHeight;
+    pEntry->mSource.assign(source.mPixels, source.mPixels + static_cast<size_t>(source.mWidth) * source.mHeight);
+    pEntry->mCrispStale = true;
+}
+
 // Turn 540: the sprite at the game's own resolution, GL_NEAREST, no mip chain — every art pixel a hard block, the
 // picture the classic 2D view draws. Built once per sprite and kept beside the upscaled mId (which the 3D surfaces
 // and the third-person billboards keep sampling), and registered with the Vulkan snapshot as a nearest texture.
@@ -5565,9 +5592,13 @@ GLuint SpriteTextureCrisp(const GLFuncs& gl, const void* pKey)
     {
         return 0;
     }
-    if (pEntry->mCrispId == 0)
+    if (pEntry->mCrispId == 0 || pEntry->mCrispStale)
     {
-        gl.glGenTextures(1, &pEntry->mCrispId);
+        pEntry->mCrispStale = false;
+        if (pEntry->mCrispId == 0)
+        {
+            gl.glGenTextures(1, &pEntry->mCrispId);
+        }
         ModelBindTexture(gl, pEntry->mCrispId);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pEntry->mSourceW, pEntry->mSourceH, 0, GL_RGBA,
                         GL_UNSIGNED_BYTE, &pEntry->mSource[0]);

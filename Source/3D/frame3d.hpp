@@ -73,8 +73,8 @@ bool Focus(float* pX, float* pY, float* pZ);
 // The sprite-hiding hook from Sprite::Draw: true when this sprite is drawn by the model pass instead.
 bool HideSprite(void* pSprite);
 
-// A quad the game draws beside its sprites, onto the top-down view's 3D picture, which covers it (blood): texels and alpha
-// in its first four vertices, their corners on the map in the four after them, as Sprite::Draw's. `layer`: the map layer
+// A quad the game draws beside its sprites, onto the top-down view's 3D picture, which covers it (blood, the strafe legs):
+// texels and alpha in its first four vertices, their corners on the map in the four after them, as Sprite::Draw's. `layer`: the map layer
 // it is drawn with, or -1 when it lies on the sprite just drawn, in the same light.
 void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer);
 
