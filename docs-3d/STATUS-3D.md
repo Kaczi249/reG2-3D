@@ -21123,3 +21123,31 @@ signs alone, and the beam cones of turn 605 never had a beam to follow.
     restores the cheaper old picture.
   - Vulkan (`REG2_3D_VULKAN=1`, `renderer=vulkan`, no validation errors): the same A/B signed mean
     **+[3.20, 2.66, 1.81]**, 317 596 px > 8, `[shaftdbg]` 45 halos + 24 beams.
+
+## Turn 611 — the Furore GT's windscreen grown out of its two-row sliver
+
+The windscreen rule of turn 607 left one car with the same thin-band symptom: the Furore GT (83). Its sprite
+paints a curved, neutral-dark screen across rows 43..58 (the centre-line highlight begins at 55), while the
+chromaticity test only sees the darkest rows 53..54 — a two-row sliver next to the roof (55..94), so the model's
+cabin still started at row 53. The turn-607 search for an earlier solid band does not help this car: its next band
+back is the bonnet's chrome stripe (rows 13..27 against the table's row 41).
+
+- **`tools/cars/spritescan.py`, `SpriteParts._measured_windows`.** After the earlier-band search, if the chosen
+  windscreen is still fewer than 3 rows deep, the sliver is grown over the rows that stay dark
+  (`S < 0.60·ref`, the dark-glass threshold the dark fallback uses), upward and downward while the band stays
+  under 30 % of the length. The grown band is kept only when the game's car table can still place it at the front
+  of the cabin (the same 10 % gate as the earlier-band rule and the reconciler).
+- **Furore GT (83):** windscreen 53..54 → **41..55**, roof 55..94 → 56..94 (rear window 95..104 unchanged);
+  `windscreen_band` half 0.5 → 0.714 (`half_front` 0.238, `half_rear` 0.704 — the art's screen narrows to the
+  cowl), `windscreen_bow` 0 → 5.75 px (`half_px` 9.25 → 9.75).
+- **The bonnet zone follows the corrected cabin:** `carparts` now reads the top of the bonnet as bonnet (not as
+  the nose's dark screen edge) and finds the chrome stripe the sprite draws there: an `ornament hood chrome` 10 rows
+  long (z 0.224..0.320, x 0.00, w 0.188, area 106 px) — built as a raised deck plate on the bonnet; the hood vents
+  of the old spec are gone and the roof vents change (one 4-row vent → two 3/4-row vents).
+- Full-pipeline spec regeneration for all 83 cars: only `car_spec_083.json` differs; model 83 rebuilt,
+  4 798 → 4 950 triangles (+152); fleet 366 881 → 367 033.
+- **Checked:** `carcheck.py --all` 83 cars 0 flagged (83 plan IoU 0.923); `audit_car_models.py --only car_083`:
+  0 overhangs, 0 crossing pairs, 0 duplicate triangle sets; slivers 186 → 247 (`car_glass` 4 → 59: the rounded
+  corners of the now real curved screen); `test_build_car.py` passes; the car shot in a hidden game run on the
+  model test stand (`REG2_3D_TESTCAR 83`, `TESTSKIN 76`, 2.6 cells, four yaw angles): the raked dark windscreen
+  and the bonnet stripe read on the body where the art draws them.

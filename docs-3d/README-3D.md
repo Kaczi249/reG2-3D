@@ -6028,3 +6028,18 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Specs 019/051 regenerated (`sections`, `parts`, `classes` follow the cabin), models rebuilt (019 4 634 → 4 744,
   051 4 760 → 4 696 triangles; fleet 366 881), `carcheck --all` 83/0 flagged, 0 overhangs, 0 crossings, 0
   duplicate triangle sets, `test_build_car.py` passes; both checked in a hidden game run on the model test stand.
+
+### Car models: a thin measured windscreen grows over the dark rows around it (turn 611)
+
+- `tools/cars/spritescan.py`, `SpriteParts._measured_windows`: after the turn-607 rule (a sub-3-row band next to
+  the roof hands the search to the next solid band before it), a band that is still fewer than 3 rows deep is grown
+  upward and downward over the adjacent rows that stay dark (`S < 0.60·ref`, the dark-glass threshold of the
+  fallback), capped at 30 % of the body length. The grown band is kept only when the game's car table still places
+  its front-window offset at the cabin's front (the same 10 % of the length the reconciler uses).
+- Furore GT (83): the art's curved neutral-dark screen spans rows 43..58 and the chromaticity test only caught its
+  darkest rows 53..54 → windscreen 41..55, roof 56..94 (was 53..54 / 55..94); `windscreen_band half` 0.5 → 0.714
+  (`half_front` 0.238, `half_rear` 0.704), `windscreen_bow` 0 → 5.75 px.
+- The corrected cabin shifts the bonnet zone with it: the sprite's chrome bonnet stripe is now measured as a hood
+  ornament (10 rows, z 0.224..0.320, w 0.188) and built as a raised deck plate.
+- Spec 083 regenerated (only car changed of 83), model 83 rebuilt 4 798 → 4 950 triangles (fleet 367 033);
+  `carcheck --all` 83/0 flagged, 0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes.

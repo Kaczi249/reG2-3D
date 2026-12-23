@@ -1436,3 +1436,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   opposite-normal faces (each 0.004 cell along its own normal), no uv is re-interpreted; bil 377 461 / ste
   332 993 / wil 287 752 triangles, church round in 3D, build clean.
 - 609: the port's lights reach the 3D view — `PortLights::Submit3D` (lights.cpp; `Submit` split into `SubmitLights(withNeon)`) refills the renderer's light list from `GatherFrameLights` when `SkipsWorld2D()` (headlights, brake lights, fires, explosions, muzzle flashes — they were submitted only from the skipped 2D draw), 10 cells around the character, no neon (the 3D view adds it itself); `REG2_3D_SUBMIT3D=0` for an A/B; measured GL: 22–46 submitted, 18–32 beams in the shaft counts, signed mean +[1.75,1.67,1.23], fps 97–106 → 75–88 at a busy night junction (lamp shadows 2.8 → 3.1–3.35 ms); Vulkan +[3.20,2.66,1.81], no validation errors; note gbh_AddLight's gLightScale comes from the game's clock (day_start 0x15 for the test).
+- 611: the Furore GT (83) windscreen grown out of its two-row sliver — `spritescan.SpriteParts._measured_windows`
+  grows a sub-3-row measured band over the adjacent dark rows (`S < 0.60·ref`) and keeps it when the table's
+  front-window offset still places it (±10 %); windscreen 53..54 → 41..55, roof 55..94 → 56..94,
+  `windscreen_band` half 0.5 → 0.714 (half_front 0.238 / half_rear 0.704), bow 0 → 5.75 px; the corrected bonnet
+  zone now yields the sprite's chrome bonnet stripe (hood ornament 10 rows, z 0.224..0.320); spec 083 regenerated,
+  model 83 4 798 → 4 950 triangles (fleet 367 033), carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles,
+  `test_build_car.py` passes, shot in game.

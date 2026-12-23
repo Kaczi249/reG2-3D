@@ -956,6 +956,23 @@ class SpriteParts:
                 table = self._table_cabin_rows()
                 if table is None or pick[0] - 0.10 * n <= table[0] <= pick[1] + 0.10 * n:
                     windscreen = pick
+            if windscreen[1] - windscreen[0] + 1 < 3:
+                # The sliver can also be the dark edge of a screen painted in neutral dark glass, where the
+                # chromaticity test only catches its darkest few rows: the Furore GT's screen runs rows 43..55 and
+                # only 53..54 stand out from the paint's hue. Grow the sliver over the rows that stay dark
+                # (S < 0.60 ref, the dark-glass threshold the fallback below uses) and keep the grown band when the
+                # game's table can still place it at the front of the cabin.
+                dark = np.isfinite(S) & (S < 0.60 * ref)
+                lo, hi = windscreen
+                while lo - 1 >= y0 and dark[lo - 1] and windscreen[1] - (lo - 1) + 1 < longest:
+                    lo -= 1
+                while hi + 1 <= y1 and dark[hi + 1] and (hi + 1) - windscreen[0] + 1 < longest:
+                    hi += 1
+                table = self._table_cabin_rows()
+                grown = (lo, hi)
+                if (hi - lo + 1) > (windscreen[1] - windscreen[0] + 1) and \
+                        (table is None or grown[0] - 0.10 * n <= table[0] <= grown[1] + 0.10 * n):
+                    windscreen = grown
         windscreen_dark = False
         if windscreen is None:
             # A windscreen the art paints dark but neutral (no hue shift against the paint) is invisible to the
