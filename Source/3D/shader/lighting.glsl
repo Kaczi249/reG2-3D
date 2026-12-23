@@ -127,6 +127,10 @@ float SceneSkyVisibility(vec3 world)
 }
 #endif
 
+// 0 for a surface whose colour is the sky's own light already: the reflection in the water, lit by the sky once more,
+// was white by day and glowed at night (Vulkan only, as the sky's light on a surface is).
+float gSkyLit = 1.0;
+
 // Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
 // every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
 // model they lie under (uSpriteSunLift), so a car or a body does not shade its own picture.
@@ -180,7 +184,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   float groundShare = 1.0 - skyShare;
   vec3 gi = uAmbientSky * (skyShare * skyVis) + uAmbientGround * groundShare;
 // The classic lighting mode (uModern 0) keeps the original flat ambient, as the hemisphere did.
-  vec3 ambient = uAmbientLight * mix(vec3(1.0), gi, uAmbientHemi * uModern * (1.0 - plain));
+  vec3 ambient = uAmbientLight * mix(vec3(1.0), gi, uAmbientHemi * uModern * gSkyLit * (1.0 - plain));
 #else
   vec3 ambient = uAmbientLight;
 #endif
