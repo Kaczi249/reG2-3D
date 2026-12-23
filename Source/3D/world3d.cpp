@@ -207,8 +207,9 @@ std::vector<bool> sBatchAlpha;
 // Textures the bake flagged as water, and the per-batch answer to "is this one of them".
 std::vector<const void*> sWaterTextures;
 // Turn 299: the sampler the world pass draws its tiles with — the top-down view's own filter choice
-// (PortPass3D::TileTextureFilter, gl_texture_filter: the ENHANCED preset is anisotropic): linear magnification and
-// the option's own mips and anisotropy. The 3D used NEAREST magnification before, which kept the pixel art blocky
+// (PortPass3D::TileTextureFilter, gl_texture_filter: the ENHANCED preset is anisotropic): linear magnification, or
+// nearest for PIXELATED. Mips and anisotropy come with every choice, because the 3D view looks far down the streets,
+// where a tile without them shimmers. The 3D used NEAREST magnification before, which kept the pixel art blocky
 // where the 2D frame blurs it (measured on a grazing wall: the 3D 1.43x the 2D's brightness, 1.05 with the same
 // filter the 2D uses). REPEAT wrapping because the sea ring's UVs run past one tile; a tile's own UVs stay inside it.
 GLuint sTileSampler;
@@ -234,26 +235,19 @@ void EnsureTileSampler(const GLFuncs& gl)
     gl.glGenSamplers(1, &sTileSampler);
     gl.glGenSamplers(1, &sBumpSampler);
     const bool nearest = filter == 3;
-    const bool mip = filter == 1 || filter == 2;
     gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_MIN_FILTER,
-                           nearest ? GL_NEAREST : (mip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR));
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_WRAP_S, GL_REPEAT);
     gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_WRAP_T, GL_REPEAT);
     // Turn 543: the relief maps are sampled clamped. The tile art keeps REPEAT for the sea ring's UVs past one
     // tile, but a relief map's border is the tile's own edge and must not wrap round to the opposite side.
     gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-    gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_MIN_FILTER,
-                           nearest ? GL_NEAREST : (mip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR));
+    gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    float anisotropy = 1.0f;
-    if (filter == 2)
-    {
-        GLint maxAnisotropy = 1;
-        gl.glGetIntegerv(0x84FF, &maxAnisotropy);
-        anisotropy = static_cast<float>(maxAnisotropy < 16 ? (maxAnisotropy < 1 ? 1 : maxAnisotropy) : 16);
-    }
+    GLint maxAnisotropy = 1;
+    gl.glGetIntegerv(0x84FF, &maxAnisotropy);
+    const float anisotropy = static_cast<float>(maxAnisotropy < 16 ? (maxAnisotropy < 1 ? 1 : maxAnisotropy) : 16);
     gl.glSamplerParameterf(sTileSampler, 0x84FE, anisotropy);
     gl.glSamplerParameterf(sBumpSampler, 0x84FE, anisotropy);
     sTileSamplerFilter = filter;
