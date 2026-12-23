@@ -1824,3 +1824,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      najczęstszego w mapie (757 = trawa): 757 w bil 9 477 → 16, drogi pod mostem dostają kafel drogi obok.
 686. Spód tylko pod blokiem, który ma własne wieko (`gap:lid`); `gap:suggested` (spód bloku z wiekiem 0, widoczny
      z góry jako płyta w powietrzu) usunięty — bil 33 410 → 24 906, wszystkie mapy 168 416; pliki .gmp/.sty nietknięte.
+687. Blok bez własnego wieka dostaje parę: wieko `gap:top` na górze i ten sam kafel jako spód `gap:lid` (2D dla kafla 0
+     nic nie rysuje, więc top-down bez zmian; z góry wieko zasłania sufit); bil 24 906 → 41 842, mapy 325 854.

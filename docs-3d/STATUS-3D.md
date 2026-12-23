@@ -24003,3 +24003,20 @@ its Dec 14 13:01 timestamp; only `facefills_<map>.csv` is written (`autofill.py`
 **Measured.** bil 33 410 -> **24 906** fills (24 847 for bil-multi), all maps 247 331 -> 168 416; the kinds left:
 `gap:lid` 6 900, `bridge:road` 12 163, `bridge:wall` 4 181, `beam:wall` 1 609, `bridge:diagonal` 53. Bake on bil:
 `map edits: 24905 of 24906 faces painted from data/facefills_bil.csv (1 skipped)`.
+
+## Turn 687 — a block with no lid gets the pair: a lid on top and the same tile as the underside below (`gap:top`)
+
+**What was wrong.** Turn 686 dropped the underside of every block whose own lid is tile 0 (the `gap:suggested` set),
+because such an underside showed from above as a slab in the air. That left those blocks with **no ceiling at all**
+when you stand under them (the editor's gap list still counted 8 468 `spody`).
+
+**What changed.** `mapeditor3d.auto_fill`: for a flat block with no lid of its own and open room below
+(`has_room_below && under_open_below`) add the **pair** — a `gap:top` lid at the block's top and a `gap:lid`
+underside at its bottom with the same tile (from `suggestion_smart`: the nearest painted lid at that level). The 2D
+picture draws nothing for a tile-0 lid, so the lid changes no top-down pixel; in 3D it closes the block, and from
+above it now hides the ceiling instead of a slab hanging in the air. All 17 maps regenerated (map files still
+untouched — only `facefills_<map>.csv` is written).
+
+**Measured.** bil 24 906 -> **41 842** fills (+8 468 `gap:top`, +8 468 `gap:lid`), all maps 168 416 -> 325 854;
+kinds in bil: `gap:lid` 15 368, `bridge:road` 12 163, `gap:top` 8 468, `bridge:wall` 4 181, `beam:wall` 1 609,
+`bridge:diagonal` 53. Bake on bil: `map edits: 41841 of 41842 faces painted from data/facefills_bil.csv (1 skipped)`.

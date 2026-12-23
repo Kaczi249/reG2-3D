@@ -1028,6 +1028,16 @@ def auto_fill(m):
             # and an underside there reads as a texture in the air from above (turn 686).
             if (m.lid[i] & TILE_MASK) != 0:
                 out.append(fill_record(m, (x, y, level, SIDE_UNDER), "gap:lid"))
+            elif shape == "flat":
+                # A block with no lid of its own: the pair — a lid on top and the same tile as the underside below.
+                # The 2D picture draws nothing for a tile-0 lid, so the lid changes no top-down pixel; in 3D it
+                # closes the block, and from above the lid hides the ceiling instead of a slab in the air.
+                top = fill_record(m, (x, y, level, SIDE_LID), "gap:top")
+                out.append(top)
+                under = dict(top)
+                under["side"] = SIDE_UNDER
+                under["kind"] = "gap:lid"
+                out.append(under)
             # The flanks of a structure over open air (a walkway, a beam, a roof slab): a wall the map leaves at
             # tile 0 but marks as collision is drawn by nothing in the 2D picture, and through it the 3D view looks
             # straight into the sky. Only collision-marked walls facing air; the map's own art is never touched.
