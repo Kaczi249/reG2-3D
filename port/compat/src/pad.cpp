@@ -349,14 +349,15 @@ void Press(int control, bool down)
     // Let go with the control's own key still held: that key's release ends it.
     if (down || !sKeyDown[sHeldKey[control]])
     {
-        port_PushKey(sHeldKey[control], down);
+        port_PushPadKey(sHeldKey[control], down); // reG2-3D: the event alone, the key is not held on the keyboard
     }
 }
 
 void Tap(DWORD dik)
 {
-    port_PushKey(dik, true);
-    port_PushKey(dik, false);
+    // reG2-3D: the event alone, as in Press
+    port_PushPadKey(dik, true);
+    port_PushPadKey(dik, false);
 }
 
 // In a vehicle the triggers and the stick's X count past these, and give the physics how far past.
