@@ -1443,3 +1443,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   zone now yields the sprite's chrome bonnet stripe (hood ornament 10 rows, z 0.224..0.320); spec 083 regenerated,
   model 83 4 798 → 4 950 triangles (fleet 367 033), carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles,
   `test_build_car.py` passes, shot in game.
+- 612: the Panto's roof starts over its windscreen — `spritescan.SpriteParts._find_glass_rows` put the game table's
+  windscreen band (26..29) back for a rejected measured screen (21..24) but left the roof starting at 25, so the
+  roof covered the screen band and the art's chrome strip at the screen head became a 32 mm roof ornament; the roof
+  band is now realigned after the replaced screen (`roof [25,93] → [30,93]`, `sections` roof 30..93). Spec 016
+  regenerated (only car changed of 83), model 16 4 318 → 4 370 triangles, height 0.382 → 0.350 m, glass pane over
+  rows 27..30; carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, slivers 178 → 172, `test_build_car.py` passes,
+  shot in game.

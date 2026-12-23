@@ -6043,3 +6043,17 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   ornament (10 rows, z 0.224..0.320, w 0.188) and built as a raised deck plate.
 - Spec 083 regenerated (only car changed of 83), model 83 rebuilt 4 798 → 4 950 triangles (fleet 367 033);
   `carcheck --all` 83/0 flagged, 0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes.
+
+### Car models: the Panto's roof band realigned after a replaced windscreen band (turn 612)
+
+- `tools/cars/spritescan.py`, `SpriteParts._find_glass_rows`: a measured windscreen the classifier finds no glass in
+  is replaced with the game table's band; the roof band, which the reconciler had cut to start right after the
+  measured screen, now starts after the replacement instead (kept when it stays a valid band). On the Panto (16) the
+  rejected screen 21..24 left the roof starting at 25 over the table's screen 26..29, so the roof covered the
+  windscreen band and the art's chrome strip at the screen's head became a 32 mm roof ornament.
+- Panto (16): `roof [25, 93] → [30, 93]`, windscreen 26..29, rear 94..98; the phantom roof ornament leaves the
+  details; `sections` roof 30..93, roof panel z0 0.225 → 0.270. Spec 016 regenerated (only car changed of 83),
+  model 16 rebuilt 4 318 → 4 370 triangles (height 0.382 → 0.350 m, windscreen pane z −0.267..−0.249 →
+  −0.236..−0.212).
+- `carcheck --all` 83/0 flagged, 0 overhangs, 0 crossings, 0 duplicate triangle sets, slivers 178 → 172,
+  `test_build_car.py` passes; checked in a hidden game run on the model test stand.

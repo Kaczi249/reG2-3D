@@ -1156,6 +1156,15 @@ class SpriteParts:
                         measured = dict(measured)
                         measured["windscreen"] = (int(t0), int(min(t1 - 1, t0 + depth)))
                         measured["synthetic"] = list(measured.get("synthetic") or []) + ["windscreen"]
+                        # The roof band was cut to start right after the measured screen: once the table's band
+                        # takes its place the roof has to start after that one instead, or the two overlap
+                        # (the Panto: the rejected screen 21..24 left the roof starting at 25 over the table's
+                        # screen 26..29 — the roof was built over the windscreen and the glass pane sat behind
+                        # the roof's front edge).
+                        roof_band = measured["roof"]
+                        new_lo = max(int(roof_band[0]), measured["windscreen"][1] + 1)
+                        if new_lo <= int(roof_band[1]):
+                            measured["roof"] = (new_lo, int(roof_band[1]))
             rows = np.zeros(self.height, bool)
             for key in ("windscreen", "rear_window"):
                 span = measured[key]

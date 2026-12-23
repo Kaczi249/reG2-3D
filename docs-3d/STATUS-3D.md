@@ -21151,3 +21151,35 @@ back is the bonnet's chrome stripe (rows 13..27 against the table's row 41).
   corners of the now real curved screen); `test_build_car.py` passes; the car shot in a hidden game run on the
   model test stand (`REG2_3D_TESTCAR 83`, `TESTSKIN 76`, 2.6 cells, four yaw angles): the raked dark windscreen
   and the bonnet stripe read on the body where the art draws them.
+
+## Turn 612 — the Panto's roof no longer starts over its windscreen (a phantom chrome plate on the roof)
+
+While continuing the per-car sprite pass (open item 6) the spec data of all 83 cars was scanned for cabin bands that
+disagree with each other. One car stood out: **Panto (16)** carried `windscreen [26, 29]` (synthetic, from the game's
+car table) but `roof [25, 93]` — the roof band started *before* the windscreen band ended.
+
+- **Cause (`tools/cars/spritescan.py`, `SpriteParts._find_glass_rows`).** The cabin is first reconciled with the
+  table, which cuts the roof band to start right after the measured screen (`roof_lo = windscreen[1] + 1`). On the
+  Panto the measured screen (rows 21..24, the dark-band fallback) had no glass in the classifier's mask, so the
+  routine put the table's band (26..29) back for it — but left the roof starting at the old screen's end (25). The
+  roof therefore covered rows 25..29, i.e. the whole windscreen the table had just placed.
+- **What that did to the model.** `build_threebox` clamps `windscreen_base`/`roof_front` from those rows: the roof
+  front sat in front of the screen band, the glass pane was built over rows ~24..26 instead of 27..30 (14 mm behind
+  the band) and the part map read the art's chrome strip at the windscreen's head (rows 26..27) as a **roof
+  ornament**: a chrome plate 32 mm tall standing on the roof right at the windscreen (20 triangles, top y 0.376
+  against the roof's own 0.344).
+- **Fix.** When the table's band replaces a rejected windscreen, the roof band is realigned to start after it:
+  `measured["roof"] = (max(roof[0], new_windscreen[1] + 1), roof[1])` (kept only when that stays a valid band).
+  Panto: roof 25..93 → **30..93**, windscreen 26..29, rear 94..98; the phantom roof ornament is gone from the
+  details (the chrome strip belongs to the screen band now); `sections` roof 25..93 → 30..93 (taper 0.01 → 0.032),
+  roof panel z0 0.225 → 0.270, roof class 2053 → 1973 px, hood class 779 → 814 px.
+- **Models.** Full-pipeline spec regeneration for all 83 cars: only `car_spec_016.json` differs. Model 16 rebuilt:
+  4 318 → 4 370 triangles (the wide windscreen pane grows 84 → 144 triangles), height 0.382 → 0.350 m (the phantom
+  plate was the 32 mm), front glass pane z −0.267..−0.249 → −0.236..−0.212 (the rake over the art's band).
+- **Checks.** `carcheck.py --all` 83 cars 0 flagged (plan IoU 0.958); `audit_car_models.py --only car_016`:
+  0 overhangs, 0 crossing pairs, 0 duplicate triangle sets, slivers 178 → 172; `test_build_car.py` passes; the car
+  shot in a hidden game run on the model test stand (`REG2_3D_TESTCAR 16`, `TESTSKIN 14`, 2.6 cells, four yaw
+  angles): the windscreen rakes into the roof with no chrome block standing on the roof.
+- Other cars' cabin bands were scanned the same way: the only other overlaps are the six glass-canopy cars
+  (Beamer, Minx, Morton, Maurice, Arachnid, T-Rex) whose canopy is split into windscreen / roof / rear bands that
+  share their boundary rows by design.
