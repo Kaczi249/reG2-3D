@@ -578,7 +578,12 @@ void PedManager::SpawnDummies(Camera* pCam)
             ypos < kFp255_678414 - kFpOne_678664)
         {
             gmp_zone_info* pZoneInfo = gMap_0x370->GetZoneInfoAt(xpos.ToInt(), ypos.ToInt());
+#if defined(GTA2_PORT)
+            // reG2-3D: for each of the screens, as Dummies' limit
+            if (static_cast<u8>(mNumPedsOnScreen) < static_cast<u16>(pZoneInfo->mPedDensity) / 25 * PortSpawnScreens())
+#else
             if (static_cast<u8>(mNumPedsOnScreen) < static_cast<u16>(pZoneInfo->mPedDensity) / 25)
+#endif // reG2-3D
             {
                 if (gMap_0x370->FindPavementBlockForCoord(xpos.ToInt(), ypos.ToInt(), zpos))
                 {
@@ -606,7 +611,8 @@ void PedManager::Dummies()
 #if defined(GTA2_PORT)
     // As many per player (a network server's), up to what leaves the ped pool (200) room for the traffic's drivers, the
     // players, police and crews. A fixed 80, not counted from the pool
-    max_dummies = (s16)(max_dummies * gPortSpawnPlayers < 80 ? max_dummies * gPortSpawnPlayers : 80);
+    // reG2-3D: or for the 3D view's screens (PortSpawnScreens)
+    max_dummies = (s16)(max_dummies * PortSpawnScreens() < 80 ? max_dummies * PortSpawnScreens() : 80);
 #endif
     if (gPolice_7B8->mMaxWantedLevel > cop_level_enum::police_3)
     {

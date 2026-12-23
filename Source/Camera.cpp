@@ -12,8 +12,10 @@
 #if defined(GTA2_PORT)
 // Port: TWIN STICK's AIM CAMERA (UpdateFollowPedCamera).
 #include "../port/src/twin_stick.hpp"
-// reG2-3D: the behind-the-back view widens the view box (ViewBoundsExtra).
+// reG2-3D: the behind-the-back view stretches the view box (ViewBoundsReach).
+#include "../port/src/net_hooks.hpp"
 #include "3D/frame3d.hpp"
+#include <math.h>
 #endif
 
 // Forward declarations: the functions below are in address order
@@ -508,16 +510,24 @@ void Camera::UpdateBoundaries()
     mPaddedViewBounds.mBottom = mViewBounds.mBottom + kFpThreeQuarters_67691C;
 #if defined(GTA2_PORT)
     // reG2-3D (turn 615): the behind-the-back view sees far past this box, while the game spawns traffic five cells
-    // outside it and pedestrians just past its edge — right inside the 3D picture. Widen the box to the 3D view so
-    // the spawn rings sit at its far edge (frame3d.cpp ViewBoundsExtra, REG2_3D_VIEWBOX).
-    const float view_extra = PortFrame3D::ViewBoundsExtra();
-    if (view_extra > 0.0f)
+    // outside it and pedestrians just past its edge — right inside the 3D picture. Stretch the box over the ground the
+    // 3D view shows ahead so the spawn rings sit at its far edge (frame3d.cpp ViewBoundsReach, REG2_3D_VIEWBOX). Not to
+    // every side: people and cars are limited in number, and most would be where nobody looks. In a network game only
+    // for the camera that draws: the players' have the same bounds on both ends (port/net/engine/spawn.cpp).
+    const float reach = gPortAfterPlayersHook && this != gViewCamera ? 0.0f : PortFrame3D::ViewBoundsReach();
+    if (reach > 0.0f)
     {
-        const Fix16 extra(view_extra);
-        mViewBounds.mLeft = mViewBounds.mLeft - extra < kZero_676818 ? kZero_676818 : mViewBounds.mLeft - extra;
-        mViewBounds.mRight = mViewBounds.mRight + extra > kMaxMapCoord ? kMaxMapCoord : mViewBounds.mRight + extra;
-        mViewBounds.mTop = mViewBounds.mTop - extra < kZero_676818 ? kZero_676818 : mViewBounds.mTop - extra;
-        mViewBounds.mBottom = mViewBounds.mBottom + extra > kMaxMapCoord ? kMaxMapCoord : mViewBounds.mBottom + extra;
+        const auto onMap = [](Fix16 v) { return v < kZero_676818 ? kZero_676818 : v > kMaxMapCoord ? kMaxMapCoord : v; };
+        for (float side = -0.8f; side < 0.9f; side += 0.4f) // radians: from edge to edge of a 16:9 picture
+        {
+            const float yaw = PortFrame3D::CameraYaw() + side;
+            const Fix16 x = onMap(mCurPos.mX + Fix16(reach * sinf(yaw)));
+            const Fix16 y = onMap(mCurPos.mY + Fix16(reach * cosf(yaw)));
+            mViewBounds.mLeft = x < mViewBounds.mLeft ? x : mViewBounds.mLeft;
+            mViewBounds.mRight = x > mViewBounds.mRight ? x : mViewBounds.mRight;
+            mViewBounds.mTop = y < mViewBounds.mTop ? y : mViewBounds.mTop;
+            mViewBounds.mBottom = y > mViewBounds.mBottom ? y : mViewBounds.mBottom;
+        }
         mPaddedViewBounds.mLeft = mViewBounds.mLeft - kFpThreeQuarters_67691C;
         mPaddedViewBounds.mRight = mViewBounds.mRight + kFpThreeQuarters_67691C;
         mPaddedViewBounds.mTop = mViewBounds.mTop - kFpThreeQuarters_67691C;

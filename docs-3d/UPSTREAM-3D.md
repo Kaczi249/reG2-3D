@@ -47,6 +47,9 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 
 | file | lines | what our change does |
 | --- | ---: | --- |
+| `Source/Camera.cpp` | 30 | `UpdateBoundaries`: in the behind-the-back view the view box is stretched over the ground the picture shows (`PortFrame3D::ViewBoundsReach`, turn 615). |
+| `Source/Char_Pool.cpp` | 7 | the limits for the pedestrians on the screen and in all are for `PortSpawnScreens()` screens. |
+| `port/src/net_hooks.hpp` | 12 | `PortSpawnScreens()`: how many screens' worth of traffic and pedestrians the game keeps, three for the 3D view's larger box. |
 | `Source/Hud.cpp` | 51 | `PortFrame3D::PresentTpp()` at the entry of `Hud::DrawGui` (the TPP view draws the whole frame under the HUD) and `PortDebug3D::DrawOverlay()` at the end (agent panel). |
 | `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `Source/3D/lights3d.cpp`). |
 | `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `Source/3D/maprenderer3d.cpp`). |

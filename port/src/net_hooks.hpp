@@ -3,6 +3,7 @@
 // until a network game starts.
 #pragma once
 #include "types.hpp"
+#include "../../Source/3D/frame3d.hpp" // reG2-3D: ViewBoundsReach
 
 class Car;
 class Char;
@@ -102,10 +103,16 @@ extern s32 gPortTrafficCap; // the ambient traffic cars per player: 16, or a net
 // The players the ambient traffic and peds are for (Car.cpp, Char_Pool.cpp: the game's limits are for the whole game, and
 // the first players' cameras took them all); 1 but on a network server
 extern s32 gPortSpawnPlayers;
+// The game's screens the ambient traffic and peds are for: the players', or as many as reG2-3D's 3D view shows of the
+// streets (Camera::UpdateBoundaries stretches its box over them)
+inline s32 PortSpawnScreens()
+{
+    return PortFrame3D::ViewBoundsReach() > 0.0f ? 3 : gPortSpawnPlayers;
+}
 // The ambient traffic cars for the whole game (Car.cpp, in place of the original's 16)
 inline s32 PortTrafficLimit()
 {
-    return gPortTrafficCap * gPortSpawnPlayers;
+    return gPortTrafficCap * PortSpawnScreens(); // reG2-3D: not only the players' screens
 }
 // Called in Game::UpdateGame after the players' tick (their cameras moved), before anything spawns; NULL but in a network
 // game, whose ends give every player's cameras the same bounds: the network view, out to where its client already shows
