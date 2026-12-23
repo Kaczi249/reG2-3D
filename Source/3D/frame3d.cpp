@@ -410,6 +410,30 @@ float SpriteZ(const Sprite* p)
     return PortWorldBake::RoadCell(cellX, cellY, level) ? z - drop : z;
 }
 
+// Whom the view follows: whoever the game's camera follows, which in a network game's kill cam is the killer. He can
+// die or leave in the same step, so the first of these that has a car or a body.
+Ped* ViewedPed(const Player* pPlayer)
+{
+    if (!pPlayer)
+    {
+        return nullptr;
+    }
+    Ped* pFollowed = pPlayer->mCameraMode == 2 ? pPlayer->mAuxGameCamera.GetFollowedPed() : nullptr;
+    if (pFollowed == pPlayer->mPlayerPed)
+    {
+        // The step he dies in: the camera moves on to the corpse in the next one, and he is at his respawn already.
+        pFollowed = nullptr;
+    }
+    for (Ped* p : {pFollowed, pPlayer->GetCameraModePed(), pPlayer->mPlayerPed})
+    {
+        if (p && (p->mCar || p->mGameObject) && p->GetSprite())
+        {
+            return p;
+        }
+    }
+    return nullptr;
+}
+
 // The floor under a street lamp, for the lamp's shadow cone (pass3d.cpp): lamps stand at different heights in the
 // map (0.5 to 2.5 cells over the road), and the cone has to cover the whole light pool at that height.
 static float LampGroundZ(float x, float y)
@@ -8121,7 +8145,7 @@ void PresentTpp()
         return;
     }
     Player* pPlayer = gGame_0x40->mDrawPlayer;
-    Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
+    Ped* pPed = ViewedPed(pPlayer);
     Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
     if (!pSprite)
     {
@@ -9696,7 +9720,7 @@ void TopDownLighting()
         return;
     }
     Player* pPlayer = gGame_0x40->mDrawPlayer;
-    Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
+    Ped* pPed = ViewedPed(pPlayer);
     Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
     if (!pSprite)
     {
