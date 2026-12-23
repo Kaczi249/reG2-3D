@@ -39,7 +39,8 @@ namespace
 const s32 kZStableSteps = 60;   // height still 2 s before an air rescue
 const s32 kAirSteps = 60;       // no ground under the player
 const s32 kSafeStillSteps = 30; // standing still 1 s on real ground: a safe spot
-const s32 kRescueCooldownSteps = 300; // 10 s: a second fall goes back to the safe spot before the fall
+const s32 kRescueCooldownSteps = 60; // 2 s to land after a rescue
+const s32 kFellAgainSteps = 300;     // 10 s: a second fall goes back to the safe spot before the fall
 const s32 kSafeMargin = 0x4000 * 15 / 100; // 0.15 block in from a cell's edges
 const s32 kNearGroundLevels[5] = {0, 2, 3, 1, 4}; // the cell's own level, then street, up, down, deep
 
@@ -331,8 +332,9 @@ bool GroundUnder(s32 bx, s32 by, s32 bz)
     {
         return true;
     }
-    const u8 here = gMap_0x370->GetBlockTypeAtCoord(bx, by, bz);
-    return GroundType(here) && !Flat(here);
+    // The whole slope byte: GetBlockTypeAtCoord gives the ground type alone, without the ramp.
+    const gmp_block_info* pHere = gMap_0x370->GetBlock(bx, by, bz);
+    return pHere && GroundType(pHere->mSlopeType) && IS_GRADIENT_SLOPE(pHere->mSlopeType);
 }
 
 void TeleportChar(Char* pChar, s32 x, s32 y, s32 z)
@@ -354,7 +356,7 @@ void Rescue(Ped* pPed, Char* pChar, s32 x, s32 y, s32 z)
     }
     s32 target[3];
     bool found = false;
-    const bool again = sLastRescueStep > 0 && sStep - sLastRescueStep < kRescueCooldownSteps;
+    const bool again = sLastRescueStep > 0 && sStep - sLastRescueStep < kFellAgainSteps;
     if (!again)
     {
         found = NearestGround(x, y, z > 0 ? z >> 14 : 2, target);
