@@ -8811,6 +8811,9 @@ session plan).** Items 31–37 below are older and still open.
    per packed byte — the numbers above are on the old byte basis, ~+0.004), turn 635 ran the Beetle mudguards out to
    the sprite's own wide band (Big Bug 0.9255 → 0.9513, Bug 0.9680 → 0.9723; fleet mean per pixel 0.9578 → 0.9583),
    turn 636 gave the Tank its two track pods and the hull's waist between them (0.9396 → 0.9607; mean 0.9586).
+   Turn 639 closed the fleet's last report flags: every glass cell is triangulated with its own outward winding and
+   the canopy rows are thinned (inverted winding 20 → 0), and the Bug's wing no longer grazes its dome (t635's 4
+   crossings gone) — the audit is now 83/83 clean on inverted winding, crossings, overhangs and duplicate sets.
    Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
@@ -22262,3 +22265,34 @@ camera and the top-down picture of the game is untouched; the test file was left
 **Also:** `tools/editor3d` is still started with `python3 tools/editor3d/mapeditor3d.py [--map bil] [--data <dir>]
 [--edits <file>] [--rebuild-atlas]`; docs: `README-3D.md` (the bake adds nothing any more + `REG2_3D_NOBAKE`,
 `REG2_3D_EDITS`, `REG2_3D_TILEATLAS` rows), `tools/README.md` (`editor3d/` row), `PLAN-3D.md` 638.
+
+## Turn 639 — every glass triangle faces out, and the Beetle's wing clears its dome
+
+The sheet report (`modelsheet.py`) kept a standing flag on two models: **`car_036` 16 `inverted_winding` triangles and
+`car_039` 4** — triangles whose geometric normal stands against their vertex normals. All 20 were **glass slivers**
+(sub-0.1 mm² cells, areas 3e-9..1.4e-7) of the two canopy-type bodies, and three separate causes were behind them:
+
+1. `add_glass_panel` built every grid cell as **one quad** whose winding `add_face` set to face out along the average
+   hint. The glTF exporter triangulates a quad, and on a **warped** cell (a canopy row cresting) the second triangle
+   inherits the parent's winding and comes out inside out — the Schmidt's canopy cells and Morton's bubble shoulder.
+   Now each cell is added as **two triangles, each wound to face out on its own** (the same diagonal the exporter
+   used, so the geometry is unchanged; only a sliver whose corner-collapse drops it disappears).
+2. `add_canopy_glass_panel` built its `zs` from eight fixed shares plus the dome's own stations **without thinning
+   rows** (a side window's `add_side_glass_panel` does thin them). On the Schmidt the pane's 0.86 share landed
+   **0.01 mm** from a dome station: the cells between them had all three vertices at the same z and came out inside
+   out (the last 4). The interior rows now go through `thin_z_rows(zs, 0.0012, stations)` (the pane's two ends stay).
+3. A regression found while re-auditing: **the Bug (008) carried 4 `car_paint/car_trim` crossing pairs** since turn
+   635 — the fuller mudguard (`FENDER_BUMP_POWER` 0.15) put its inner wall 1.5 mm deeper, where it grazed the dome's
+   trim band (dome wall 0.1864 at y 0.070 against the wing's inner edge 0.1854). Turn 635's own check missed it
+   because `audit_car_models.py --only 008,038` matched no file: **`--only` takes file basenames (`car_008`), not car
+   numbers**. `fender_half` 0.052 → **0.049** of the width: measured 0.052 → 4 pairs; 0.049 and 0.046 → 0 pairs with
+   the same plan silhouette; 0.043 starts to lose it (008 0.9749 at my probe scale against 0.9758).
+
+**Measured** (83 models rebuilt; the glass change re-triangulates every glass cell, so 77 files differ — the six
+glassless bodies 006, 054, 055, 061, 065, 066 are byte-identical — and the geometry is identical apart from the
+dropped slivers): **inverted winding 20 → 0 across the fleet**, crossings 4 → 0
+(`--intersect`, all 83), 83/0 flagged in `carcheck --all`, 0 overhangs, 0 duplicate triangle sets, `test_build_car.py`
+passes. Triangles **378 625 → 378 360** (−265: 036 −240, 070 −16, 000 −4, 048 −3, 035 −2), slivers **16 819 → 16 594**
+(−225, of which 036 590 → 390), plan IoU mean unchanged at **0.9586** (036 0.9493, 039 0.9613, 008 0.9722,
+038 0.9513). Sheet views of the Schmidt before/after are identical; a hidden game run on the model test stand
+(Schmidt, skin 31) shows the canopy glass unchanged.

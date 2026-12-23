@@ -1607,3 +1607,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      `tools/editor3d` to samodzielna aplikacja PySide6/QtOpenGL (bez serwera i strony): wolna kamera, kroplomierz,
      wielokrotne zaznaczanie, obrót/lustro/kopiowanie, kafel z sufitu i „inteligentnie", spód wieka i ściana ukosna,
      punkty startu, paleta, model viewer GLB; atlas kafli cache'owany per styl, mapa z `.gmp` przez `gmpfile.py`.
+- 639: every glass triangle faces out — `add_glass_panel` emits each grid cell as two triangles wound by its own hint
+  (a warped quad's second triangle came out inside out after the exporter triangulation), `add_canopy_glass_panel`
+  thins its interior rows with `thin_z_rows` (a share 0.01 mm from a dome station), and `build_beetle`'s
+  `fender_half` 0.052 -> 0.049 clears the Bug's wing from the dome's trim band (4 crossings from t635, missed
+  because `--only 008` matches no file — it wants basenames). Fleet inverted winding 20 -> 0, crossings 0, carcheck
+  83/0, 0 overhangs, 0 doubles, 378 360 triangles (-265), slivers 16 819 -> 16 594, plan IoU mean 0.9586 unchanged,
+  `test_build_car.py` passes, Schmidt shot in a hidden game run.

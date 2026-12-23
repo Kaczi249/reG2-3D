@@ -1556,7 +1556,12 @@ def add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True),
     for i in range(rows_n - 1):
         for j in range(cols_n - 1):
             mid = (nrm[i][j] + nrm[i][j + 1] + nrm[i + 1][j] + nrm[i + 1][j + 1]) * 0.25
-            add_face([verts[i][j], verts[i][j + 1], verts[i + 1][j + 1], verts[i + 1][j]], material, mid)
+            # Each half of the cell is wound to face out on its own instead of letting the exporter triangulate one
+            # quad: on a warped cell (the Schmidt's canopy rows cresting, the Morton's bubble at its shoulder) the
+            # second triangle of a quad inherits its parent's winding and can come out inside out, which
+            # `modelsheet` counted as inverted winding (turn 639).
+            add_face([verts[i][j], verts[i][j + 1], verts[i + 1][j + 1]], material, mid)
+            add_face([verts[i][j], verts[i + 1][j + 1], verts[i + 1][j]], material, mid)
     BODY.glass_plan_uv = previous_plan_uv
 
 
@@ -1829,6 +1834,12 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
     if len(zs) > 14:
         step = (len(zs) - 1) / 13.0
         zs = sorted(set(zs[int(round(i * step))] for i in range(14)) | {z0, z1})
+    # A fixed share and a dome station can land almost on top of each other (the Schmidt's canopy: the pane's 0.86
+    # share 0.01 mm from a station). The cells of that sliver row came out inside out — 4 inverted-winding
+    # triangles on the windscreen's side pane until the rows are thinned like a side window's (`thin_z_rows`,
+    # turn 639). The pane's own two ends stay put.
+    body_zs = [z for z in zs if z0 + 1e-6 < z < z1 - 1e-6]
+    zs = thin_z_rows([z0] + body_zs, 0.0012, [st[0] for st in stations]) + [z1]
     rows = []
     for z in zs:
         pts = wall_polyline(stations, section_of, z)
@@ -4802,8 +4813,11 @@ def build_beetle():
     add_floor_pan(max(smoothed) * body_scale, 0.80, 0.74, arches, flank=flank)
 
     # Fenders: a rounded mudguard over each wheel, standing out to the sprite's own silhouette. The front pair is
-    # the longer one — a Beetle's front fender carries the headlight and runs to the bumper.
-    fender_half = max(0.020, width * 0.052)
+    # the longer one — a Beetle's front fender carries the headlight and runs to the bumper. 0.049 of the width
+    # (was 0.052): the Bug's wing is only 6 mm wider than its dome at the axle, and 0.052 put its inner wall 1.5 mm
+    # too deep — it grazed the dome's trim band (4 car_paint/car_trim crossing pairs, turn 639); 0.046 gives the
+    # same plan silhouette and no crossing, 0.043 starts to lose the silhouette.
+    fender_half = max(0.020, width * 0.049)
 
     def fender_bump(along):
         """The mudguard's own profile along its length: at the mudguard's width over almost all of it and rounded at

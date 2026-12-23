@@ -6412,3 +6412,20 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Tank 054 plan IoU 0.9396 → 0.9607 (4 222 → 4 794 triangles), fleet mean 0.9583 → 0.9586, fleet 378 625
   triangles, slivers 054 80 → 68, `carcheck --all` 83/0, 0 overhangs, 0 crossings, 0 duplicate triangle sets,
   `test_build_car.py` passes.
+
+### Car models: glass panels are triangulated with their own winding (turn 639)
+
+- `tools/models/blender/build_car.py`, `add_glass_panel`: each grid cell is added as **two triangles** (each wound to
+  face out along its hint) instead of one quad — the glTF exporter's triangulation of a warped quad inherits the
+  parent's winding and can turn one half inside out (the Schmidt's canopy, the Morton's bubble shoulder).
+- `add_canopy_glass_panel`: the interior z rows are thinned with `thin_z_rows(zs, 0.0012, stations)` like a side
+  window's (the pane's two ends stay): a fixed share landing 0.01 mm from a dome station made a sliver row whose
+  cells came out inside out.
+- `build_beetle`: `fender_half` 0.052 → 0.049 of the width — at 0.052 the Bug's wing inner wall grazed the dome's
+  trim band (4 `car_paint/car_trim` crossing pairs from turn 635); 0.049 keeps the same plan silhouette and 0
+  crossings, 0.043 loses 0.0009 IoU.
+- Fleet: inverted winding 20 → 0, crossings 0 (83/83), `carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle
+  sets, `test_build_car.py` passes; triangles 378 625 → 378 360, slivers 16 819 → 16 594, plan IoU mean 0.9586
+  (unchanged).
+- Note: `tools/audit/audit_car_models.py --only` takes **file basenames** (`--only car_008`), not car numbers; a
+  `--only 008` run matches no file and prints only `totals:`.
