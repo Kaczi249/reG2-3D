@@ -590,12 +590,12 @@ void DrawGround(s32 layer)
     if (layer == 1)
     {
         Update();
-    }
 #if defined(GTA2_PORT_SDL)
-    // reG2-3D (turn 632): the casings are shared quads (EmitCasings) drawn with their layer by PortParticles::Draw2DLayer in
-    // the classic top-down view; the 3D views draw them as effect quads straight away.
-    EmitCasings(PortFrameLoop::WorldSeconds());
+        // reG2-3D (turn 632): the frame's casings, once, as shared quads (EmitCasings) drawn with their layer by
+        // PortParticles::Draw2DLayer in the classic top-down view; the 3D views draw them as effect quads straight away.
+        EmitCasings(PortFrameLoop::WorldSeconds());
 #endif
+    }  // reG2-3D
 }
 
 void DrawLayer(s32 layer)
