@@ -523,7 +523,8 @@ cloud hash.
 
 **Post pass (turn 288).** The post program (`shader/post.frag.glsl`, now dual-compiler) runs in Vulkan with
 `vulkan3d/post.vert.glsl` / `post.frag.glsl` and the `PostFrame` block (`post_frame.glsl`, 14 rows from
-`pass3d.cpp GetPostFrameValues` — the same values `PostProcess` sends GL). `WorldParams::mWithPost` adds the pass to
+`pass3d.cpp GetPostFrameValues` — the values `PostProcess` sends GL, with the sun's height and the up vectors turned
+over, because a Vulkan image starts at its top row). `WorldParams::mWithPost` adds the pass to
 `WorldShot` after the colour pass (colour + depth images to `SHADER_READ_ONLY`, a second colour target, read back
 instead of the raw colour). Commands `vkpost <png>` / `glpost <png>`: 0.21–0.37/255 mean.
 

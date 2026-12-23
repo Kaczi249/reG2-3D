@@ -2579,7 +2579,8 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     pRows[1][2] = pv.mRays;
     pRows[1][3] = pv.mFlare;
     pRows[2][0] = pv.mSunU[0];
-    pRows[2][1] = pv.mSunU[1];
+    // The Vulkan images start at the top row: the sun's height and the up vectors (rows 6 and 11) are turned over.
+    pRows[2][1] = 1.0f - pv.mSunU[1];
     pRows[2][2] = pv.mSunFront;
     pRows[2][3] = pv.mTime;
     pRows[3][0] = pv.mSunColour[0];
@@ -2596,6 +2597,11 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     memcpy(pRows[10], pv.mPrevRight, sizeof(float) * 3);
     memcpy(pRows[11], pv.mPrevUp, sizeof(float) * 3);
     memcpy(pRows[12], pv.mPrevFwd, sizeof(float) * 3);
+    for (int c = 0; c < 3; c++)
+    {
+        pRows[6][c] = -pRows[6][c];
+        pRows[11][c] = -pRows[11][c];
+    }
     pRows[13][0] = pv.mPrevTan[0];
     pRows[13][1] = pv.mPrevTan[1];
     pRows[14][0] = pv.mBloom;
