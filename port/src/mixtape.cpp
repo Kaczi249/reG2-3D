@@ -527,7 +527,7 @@ std::string SongName()
     return name.empty() ? "MIXTAPE" : name;
 }
 
-const size_t kNameLength = 96;
+const size_t kNameLength = 90; // more than a row of the menus shows, so that the "..." of a cut name fits
 
 // A file's name (UTF-8) in the letters of the menus' fonts, which have no lower case and no curly apostrophe or long
 // dash; '?' for another one they lack.

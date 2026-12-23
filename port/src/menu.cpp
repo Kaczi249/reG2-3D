@@ -1333,8 +1333,9 @@ bool JobTitle(const PortSaves::JobName& job, wchar_t* pOut, size_t size)
 void FitText(wchar_t* pText, f32 width)
 {
     size_t len = wcslen(pText);
-    while (Width(pText, MenuFont()) > width)
+    while (len && Width(pText, MenuFont()) > width) // reG2-3D: a name without spaces is cut after a letter
     {
+        const size_t whole = len;
         while (len && pText[len - 1] != L' ')
         {
             len--;
@@ -1345,7 +1346,7 @@ void FitText(wchar_t* pText, f32 width)
         }
         if (!len)
         {
-            return;
+            len = whole - 1; // reG2-3D
         }
         wcscpy(pText + len, L"...");
     }
@@ -1377,6 +1378,8 @@ s32 BalancedSplit(wchar_t* pText, s32 from, f32 maxFirst = 100000)
 
 // The main page's width, from its names to the panel's right edge.
 const f32 kRetryWidth = 450;
+// reG2-3D: a MIXTAPE song's or album's name beside its label.
+const f32 kSongWidth = 340;
 
 // RETRY's rows: RETRY: <title> (RESTART while it runs), on two rows if it is too wide, RETRY JOB without one, or
 // RETRY FRENZY; then the gang that gave the job, the money then and the checkpoint's age.
@@ -1443,11 +1446,16 @@ void ItemValues(const Item& item, wchar_t (*pTexts)[kTextLength])
     else if (item.mKind == kSetting)
     {
         PortSettings::Value(static_cast<PortSettings::Id>(item.mArg), pTexts[0]);
+        if (item.mArg == PortSettings::kMixtapeSource) // reG2-3D
+        {
+            FitText(pTexts[0], kSongWidth);
+        }
     }
     else if (item.mKind == kRadio)
     {
         wcsncpy(pTexts[0], sRadio, kTextLength - 1);
         pTexts[0][kTextLength - 1] = 0;
+        FitText(pTexts[0], kSongWidth);
     }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot and whether it is free
     else if (item.mKind == kSaveSlot)
