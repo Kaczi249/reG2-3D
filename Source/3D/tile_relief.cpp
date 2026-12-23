@@ -161,6 +161,9 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
 
     std::vector<unsigned char> artValid(static_cast<size_t>(tileCount), 0);
     std::vector<unsigned char> reliefValid(static_cast<size_t>(tileCount), 0);
+    // Turn 624: a road tile whose relief is switched off stays reliefValid (so its seams, its border profile and
+    // its height are still built for the neighbours' padding) but outputs the padded albedo only.
+    std::vector<unsigned char> roadFlat(static_cast<size_t>(tileCount), 0);
     for (int i = 0; i < tileCount; i++)
     {
         const TileInput& tile = tiles[static_cast<size_t>(i)];
@@ -170,6 +173,11 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
         }
         artValid[static_cast<size_t>(i)] = 1;
         reliefValid[static_cast<size_t>(i)] = tile.mCutOut ? 0 : 1;
+        if (reliefValid[static_cast<size_t>(i)] && tile.mRoad && !config.mRoadRelief)
+        {
+            roadFlat[static_cast<size_t>(i)] = 1;
+            stats.mRoadTiles++;
+        }
     }
 
     std::vector<std::vector<float> > lum(static_cast<size_t>(tileCount));
@@ -641,9 +649,9 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
             }
         }
 
-        if (!reliefValid[static_cast<size_t>(i)])
+        if (!reliefValid[static_cast<size_t>(i)] || roadFlat[static_cast<size_t>(i)])
         {
-            continue;  // cut-out art: padded albedo only, the flat normal stands in for the relief
+            continue;  // cut-out art, or a road tile with its relief off: padded albedo only, the flat normal stands in
         }
         // Padded height field, then the normal map from it: the interior is this tile's ramped height, the padding
         // the neighbour's (or the opposite side's) own height, so the relief runs on across the seam.

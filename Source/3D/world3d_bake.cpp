@@ -1155,6 +1155,24 @@ bool Bake()
             roadTiles = PortWorld3D::RoadTextureCount();
         }
         fprintf(stderr, "[render3d] road: %d tile textures\n", roadTiles);
+        // Turn 624: the tile set's own `road_junction_special` spec is carriageway art too (a junction's yellow
+        // edge, stop lines, a zebra crossing — bil's tile 990), what the arrow-lid list above misses. Kept in a
+        // list of its own: the relief exemption reads both, the wet sheen keeps the arrow list alone.
+        for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)
+        {
+            if (gGtx_0x106C->mSpec[t] != tile_spec::road_junction_special)
+            {
+                continue;
+            }
+            const u16 tile = static_cast<u16>(gGtx_0x106C->GetTile(static_cast<u16>(t)));
+            const STexture* pTex = tile ? gTextureCache_15D8->GetTexture(tile) : NULL;
+            if (pTex)
+            {
+                PortWorld3D::AddRoadJunctionTexture(pTex);
+            }
+        }
+        fprintf(stderr, "[render3d] road junctions for the relief: %d tile textures\n",
+                PortWorld3D::RoadJunctionTextureCount());
     }
     const STexture* pFallbackWall = NULL;
     const STexture* pFallbackLid = NULL;

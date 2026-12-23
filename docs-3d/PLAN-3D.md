@@ -1516,3 +1516,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   063 0.8735 -> 0.9676, 064 0.8782 -> 0.9517 (the fleet's two worst); triangles unchanged (369 601), slivers 063
   732 -> 716, carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, `test_build_car.py` passes, Truck Cab shot in a
   hidden game run.
+- 624: no relief on the carriageway — `PortTileRelief::TileInput::mRoad` + `Config::mRoadRelief` (default false): a road
+  tile stays in the seam/height graph (pavement padding, border profile) but outputs the padded albedo only, the flat
+  normal standing in; road set = the arrow-lid list (`IsRoadTexture`, now exported) plus the tile set's
+  `road_junction_special` spec (`AddRoadJunctionTexture`/`RoadJunctionTextureCount`, bil 4 tiles); `REG2_3D_BUMPROAD=1`
+  restores it; bil 69 road tiles flat / 623 -> 554 relief tiles, 890 padded albedos; hidden GL + Vulkan clear-noon
+  before/after at a fixed `cam` view: zebra crossing / lane lines / STOP flat, pavement relief and kerb unchanged;
+  sheets regenerated in `assets/relief/bil` (554 tiles).

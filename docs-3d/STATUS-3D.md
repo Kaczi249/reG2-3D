@@ -21635,3 +21635,38 @@ fleet mean 0.9575 → 0.9596); triangles unchanged (5 281 / 5 013, fleet 369 601
 0 duplicate triangle sets, `test_build_car.py` passes; the plan overlay is all green but a hairline at the deck's
 edge, the textured sheet and a hidden game run on the model test stand (Truck Cab, skin 57) show the fender running
 to the nose and the deck behind the cab.
+## Turn 624 — no relief on the carriageway: painted lane lines, arrows and zebra crossings stay flat paint
+
+The user: "może by wyłączyć bump mapping z jezdni? ponieważ namalowane pasy rzucają niepotrzebnie cienie". The relief
+takes its height from luminance, so a bright painted stripe is a brighter stripe: a raised ridge with a lit crest and
+a dark shadowed side under the sun (and a parallax slide). On a road the paint is flat paint, so the road tiles get
+the flat normal.
+
+- **Road flag in the relief module.** `PortTileRelief::TileInput::mRoad` marks carriageway art; `Config::mRoadRelief`
+  (default `false`) decides whether it gets its own relief. A road tile stays `reliefValid` — it is still in the seam
+  graph, its border profile still agrees with the pavement and its height still feeds the pavement's 8-texel padding
+  — but the output is the padded albedo only (a `roadFlat` mark in `Build` skips the padded-height/normal pass, the
+  same path a cut-out takes); `Stats::mRoadTiles` counts them.
+- **Which tiles are road.** `IsRoadTexture` (`world3d.cpp`, exported in `world3d_capture.hpp`, like `IsWaterTexture`)
+  reads the arrow-lid list the wet sheen already uses (`AddRoadTexture`, the lids of cells with traffic arrows,
+  bil 73 textures) **plus** a new `sRoadJunctionTextures` list filled by the bake from the tile set's own
+  `road_junction_special` spec (`AddRoadJunctionTexture` / `RoadJunctionTextureCount`, bil 4 textures, e.g. tile 990:
+  a junction's yellow edge and white crossing lines). The wet list is untouched — the junction tiles get only the
+  relief exemption.
+- **Switch.** `REG2_3D_BUMPROAD=1` (`BuildTileRelief`, load-time, like `BUMPHEIGHT`/`BUMPBLUR`) gives the road tiles
+  their relief back for an A/B. Default 0. The `[render3d] tile relief:` line and the new
+  `[render3d] road junctions for the relief: N tile textures` line report the counts.
+- **Measured** (hidden bil, 2560×1440, `REG2_3D_HOUR=12 REG2_3D_WEATHER=clear REG2_3D_WET=0`, fixed `cam 50.5 90 2`
+  view at the zebra crossing / STOP road under the truss bridge, default vs `REG2_3D_BUMPROAD=1`):
+  - log: `623 relief tiles … 0 road tiles flat` vs `554 relief tiles and 890 padded albedos of 891 tiles, 5138 seams,
+    … height 0.70 cells, 69 road tiles flat`; the padded albedo count (the UV remap the shader always needs) is
+    unchanged, the seam statistics are identical (the road is still in the graph).
+  - frame difference vs the relief-on run: `cam 50.5 90 2` mean 2.88 / 10.0 % of pixels > 4 / 6.4 % > 12 (flat
+    vs relief), `cam 52.5 91 2` 3.82 / 13.6 % / 7.0 %; 1:1 crops: the white zebra stripes lose their lit crest and
+    dark side and read as flat paint, the yellow dashes likewise; the stone pavement and the kerb keep their relief
+    and are unchanged pixel for pixel outside the road.
+  - Vulkan (`REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`): the same view flat, no validation errors; the flat normal is
+    the shared 1×1 image `mFlatNormal` (the road relief images are simply not uploaded — 69 fewer textures).
+- **Assets.** `assets/relief/bil/{normal_sheet.png,height_sheet.png,index.csv}` regenerated from the default bake
+  (554 tiles — the road tiles are no longer in the dumps).
+- Docs: `README-3D.md` (the lighting note and the `BUMPROAD` switch row, `DUMPBUMP` note); `PLAN-3D.md` 624.

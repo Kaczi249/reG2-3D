@@ -31,6 +31,11 @@ struct TileInput
     int mHeight;
     bool mCutOut;  // a cut-out tile (fence, lamp, scaffolding) keeps the flat normal: its holes make relief noise
     bool mWater;   // a water tile is left alone (SceneWater owns its normal) and keeps its raw 64x64 texture
+    // Turn 624: a carriageway tile (road, with painted lane lines, arrows, crossings). It stays in the seam and
+    // height graph — the kerb's padding still continues onto the road's art and its border profile still agrees
+    // with the pavement — but with Config::mRoadRelief off its own output is the padded albedo only: the flat
+    // normal stands in, so the paint is flat paint and not a raised ridge with a shadow along it.
+    bool mRoad;
 };
 
 // Sides of a tile, the index used by Seam and the output builder: 0 = left (x = 0, t = y), 1 = right (x = w-1,
@@ -78,12 +83,17 @@ struct Config
     // (sigma grows as sqrt(passes/2) texels: 6 passes is ~1.7). 0 gives the unsmoothed turn-562 maps back;
     // `REG2_3D_BUMPBLUR` overrides it at load.
     int mSmoothPasses = 6;
+    // Turn 624: give the road tiles (TileInput::mRoad) a relief map of their own. Off by default: the bright
+    // painted markings become raised ridges with a dark side under the sun (and slide in the parallax), which is
+    // not what painted paint does. `REG2_3D_BUMPROAD=1` turns it back on for an A/B.
+    bool mRoadRelief = false;
 };
 
 // Output for one tile: mNormal is kPaddedSize x kPaddedSize RGBA8, R/G/B = tangent-space normal * 0.5 + 0.5
 // (T = +u / right, B = +v / down, N = out of the surface), A = height 0..255 (for the parallax pass). mArt is the
-// same padded albedo (RGBA in the tile's pixel layout). A cut-out tile has only mArt (the flat normal stands in
-// for its relief); a water tile has neither and keeps its raw 64x64 texture.
+// same padded albedo (RGBA in the tile's pixel layout). A cut-out tile and (with mRoadRelief off) a road tile
+// have only mArt (the flat normal stands in for their relief); a water tile has neither and keeps its raw 64x64
+// texture.
 struct Result
 {
     std::vector<unsigned int> mNormal;
@@ -99,6 +109,7 @@ struct Stats
     int mWrapSides;
     int mOpenSides;
     int mSeamPairs;
+    int mRoadTiles;  // road tiles kept in the graph whose relief output was dropped to the flat normal (turn 611)
     float mMeanMatchedEdgeDiff;
     // Residual height difference across the matched seams after the border profiles converged (0..1 luminance).
     float mSeamProfileResidualMean;

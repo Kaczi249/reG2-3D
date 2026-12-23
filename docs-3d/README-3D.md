@@ -2476,8 +2476,12 @@ centred on 0.5 per connected group of matched tiles, 8 texels of neighbour paddi
 default 1.0 and `REG2_3D_PARALLAX` default 5. Turn 606 went deeper and smoother: the height field is smoothed (6
 passes of [1 2 1]/4, `REG2_3D_BUMPBLUR`) before the normals and the parallax depth are taken from it, the bake's
 height is 0.70 cells and `REG2_3D_PARALLAX` defaults to 6 — normals 29.4° mean / 60.7° p90 (was 19.6 / 42.2) with
-the texel-to-texel tilt step down 13.0° → 8.8°. `REG2_3D_BUMP=0` returns the flat look; the classic 2D view stays
-flat.)
+the texel-to-texel tilt step down 13.0° → 8.8°. Turn 624 takes the relief off the carriageway: a road tile keeps
+its padded albedo and stays in the seam/height graph for the pavement's padding, but gets the flat normal, so the
+painted lane lines, arrows, STOP lettering and zebra crossings read as flat paint instead of raised ridges with a
+shadowed side (`PortTileRelief::TileInput::mRoad`, `Config::mRoadRelief` off by default, `REG2_3D_BUMPROAD=1`
+gives the road its relief back; bil 69 road tiles, the arrow lids plus the `road_junction_special` spec).
+`REG2_3D_BUMP=0` returns the flat look; the classic 2D view stays flat.)
 
 Frame lights: `LightGrid::CollectLightsInArea` (`Source/Light.cpp`, 220 cells around the 3D camera) — the same
 `Light` objects as in top-down (flicker, range, colour, time-of-day share) — plus `port_FrameLights` (headlights, brake lights, lamp glow, fire, explosions) with duplicate culling. `Frame_lights.hpp` moves the numbers to `PortPass3D::SetDynamicLights`,
@@ -2941,9 +2945,10 @@ and the slanted quad).
 | `REG2_3D_BUMPSTRENGTH=<f>` | relief strength multiplier (turn 562: default 1.0, was 0.6; `1.8` with `PARALLAX=8` is the visibly strong end, read per frame) |
 | `REG2_3D_BUMPHEIGHT=<cells>` | turn 562: the bake's relief height for a full 0..1 luminance range (turn 606: default 0.70, was 0.14; read at load — the maps are baked with the level) |
 | `REG2_3D_BUMPBLUR=<passes>` | turn 606: [1 2 1]/4 smoothing passes over the tile's height field before the normals and the parallax depth are taken from it (default 6, σ ≈ 1.7 texels; `0` = the unsmoothed turn-562 maps; read at load like `BUMPHEIGHT`) |
+| `REG2_3D_BUMPROAD=<0\|1>` | turn 624: relief on the carriageway tiles — default off (flat normal: the painted lane lines, arrows and zebra crossings are flat paint, not raised ridges); `1` gives the road its relief back for an A/B; read at load |
 | `REG2_3D_BUMPVIEW=<1\|2>` | debug view: `1` the tangent normal map, `2` the height |
 | `REG2_3D_PARALLAX=<texels>` | turn 546: parallax slide of albedo and relief along the view, in padded texels (turn 606: default 6, was 5 in t562 and 3 in t546; `0` off; stays inside the 8-texel neighbour padding) |
-| `REG2_3D_DUMPBUMP=<folder>` | turn 546: saves every relief tile as `bump-NNN.ppm` (normal) + `bump-NNN-height.pgm` (turn 562: 80x80, was 72x72; `tools/atlas/tile_relief_sheet.py` packs them into sheets in `assets/relief/`, turn 550) |
+| `REG2_3D_DUMPBUMP=<folder>` | turn 546: saves every relief tile as `bump-NNN.ppm` (normal) + `bump-NNN-height.pgm` (turn 562: 80x80, was 72x72; turn 624: only tiles that get a relief — road tiles with `BUMPROAD` off are not dumped; `tools/atlas/tile_relief_sheet.py` packs them into sheets in `assets/relief/`, turn 550) |
 | `REG2_3D_NOROADWET=1` | road without the wet sheen |
 | `REG2_3D_NOKERB=1` | road (cells with movement arrows) at pavement height — for comparison with the kerb |
 | `REG2_3D_MAPDBG=x0,y0,x1,y1` | map blocks from the game data (`lid`, L/R/T/B walls, slope) per level 0–7 — for comparison with what 3D draws |

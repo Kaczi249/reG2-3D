@@ -12,6 +12,7 @@ void BeginCapture();
 void AddWaterTexture(const void* pTexture);
 void ClearWaterTextures();
 bool IsWaterTexture(const void* pTexture);
+bool IsRoadTexture(const void* pTexture);
 // How many water textures the list holds right now (a debug count: the top-down view prints it with its prims).
 int WaterTextureCount();
 // True when a resolved tile number (the index gTextureCache_15D8->GetTexture takes) names one of those water tiles.
@@ -40,6 +41,10 @@ void AddGrassTexture(const void* pTexture);
 // would stand. Purely a surface effect: the map, its heights and its collision are untouched.
 void AddRoadTexture(const void* pTexture);
 int RoadTextureCount();
+// Turn 624: a road-junction texture (the tile set's `road_junction_special` spec): carriageway art for the
+// relief exemption only — the wet sheen list above is unchanged.
+void AddRoadJunctionTexture(const void* pTexture);
+int RoadJunctionTextureCount();
 
 // The kerb: lowers the top surface of every cell `isRoad(x, y, level)` says is carriageway by `drop` cells, so the
 // road lies a little under the pavement without the map data being touched. Only horizontal triangles at a cell's

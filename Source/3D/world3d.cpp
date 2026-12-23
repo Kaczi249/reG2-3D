@@ -284,6 +284,9 @@ void EnsureFlatBumpTexture(const GLFuncs& gl)
 std::vector<const void*> sGrassTextures;
 // And the carriageway: the lids of the cells the map marks with traffic arrows, which get the damp sheen.
 std::vector<const void*> sRoadTextures;
+// Turn 624: the tile set's `road_junction_special` textures (a junction's painted edge, stop lines, a zebra
+// crossing) — carriageway art the arrow-lid list misses; the relief exemption keeps both.
+std::vector<const void*> sRoadJunctionTextures;
 std::vector<bool> sBatchWater;
 std::vector<bool> sBatchGrass;
 std::vector<bool> sBatchRoad;
@@ -744,6 +747,27 @@ int RoadTextureCount()
     return static_cast<int>(sRoadTextures.size());
 }
 
+void AddRoadJunctionTexture(const void* pTexture)
+{
+    if (!pTexture)
+    {
+        return;
+    }
+    for (size_t i = 0; i < sRoadJunctionTextures.size(); i++)
+    {
+        if (sRoadJunctionTextures[i] == pTexture)
+        {
+            return;
+        }
+    }
+    sRoadJunctionTextures.push_back(pTexture);
+}
+
+int RoadJunctionTextureCount()
+{
+    return static_cast<int>(sRoadJunctionTextures.size());
+}
+
 void AddGrassTexture(const void* pTexture)
 {
     if (!pTexture)
@@ -787,6 +811,29 @@ bool IsWaterTexture(const void* pTexture)
     for (size_t i = 0; i < sWaterTextures.size(); i++)
     {
         if (sWaterTextures[i] == pTexture)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Turn 624: the carriageway's own tile textures — the lids of the cells the map marks with traffic arrows (the
+// list the wet sheen reads) plus the tile set's road-junction textures (a yellow edge, stop lines, a zebra
+// crossing). Their relief is off by default: the painted lane lines are flat paint, not a raised ridge that
+// shades one side of itself dark under the sun.
+bool IsRoadTexture(const void* pTexture)
+{
+    for (size_t i = 0; i < sRoadTextures.size(); i++)
+    {
+        if (sRoadTextures[i] == pTexture)
+        {
+            return true;
+        }
+    }
+    for (size_t i = 0; i < sRoadJunctionTextures.size(); i++)
+    {
+        if (sRoadJunctionTextures[i] == pTexture)
         {
             return true;
         }
@@ -1807,7 +1854,7 @@ void BuildTileRelief(TileLoader loader)
     std::vector<PortTileRelief::TileInput> inputs(keys.size());
     for (size_t k = 0; k < keys.size(); k++)
     {
-        PortTileRelief::TileInput in = {nullptr, 0, 0, true, false};
+        PortTileRelief::TileInput in = {nullptr, 0, 0, true, false, false};
         TileSource source = {nullptr, 0, 0};
         if (loader(keys[k], &source) && source.mPixels && source.mWidth > 0 && source.mHeight > 0)
         {
@@ -1819,6 +1866,7 @@ void BuildTileRelief(TileLoader loader)
             std::map<const void*, bool>::const_iterator hole = sTileHasHoles.find(keys[k]);
             in.mCutOut = hole != sTileHasHoles.end() ? hole->second : false;
             in.mWater = IsWaterTexture(keys[k]);
+            in.mRoad = IsRoadTexture(keys[k]);
             if (!bumpOn)
             {
                 in.mCutOut = true;
@@ -1981,6 +2029,12 @@ void BuildTileRelief(TileLoader loader)
         seams.push_back(seam);
     }
     PortTileRelief::Config config;
+    // Turn 624: `REG2_3D_BUMPROAD=1` gives the road tiles their relief back (an A/B for the painted lane lines,
+    // which read as raised ridges with a shadow side under the sun). Load-time, like BUMPHEIGHT.
+    if (const char* pRoad = getenv("REG2_3D_BUMPROAD"))
+    {
+        config.mRoadRelief = pRoad[0] && pRoad[0] != '0';
+    }
     // Turn 562: how tall the relief is, in level cells for a full 0..1 luminance range (higher = steeper slopes).
     // Baked once with the level, so unlike REG2_3D_BUMPSTRENGTH it is read at load.
     if (const char* pHeight = getenv("REG2_3D_BUMPHEIGHT"))
@@ -2029,10 +2083,11 @@ void BuildTileRelief(TileLoader loader)
     }
     fprintf(stderr,
             "[render3d] tile relief: %d relief tiles and %d padded albedos of %d tiles, %d seams (mean edge diff %.3f), "
-            "%d matched sides, %d wrap sides, %d open sides, seam profile residual %.4f (max %.4f), height %.2f cells\n",
+            "%d matched sides, %d wrap sides, %d open sides, seam profile residual %.4f (max %.4f), height %.2f cells, "
+            "%d road tiles flat\n",
             maps, padded, static_cast<int>(keys.size()), stats.mSeamPairs, stats.mMeanMatchedEdgeDiff,
             stats.mMatchedSides, stats.mWrapSides, stats.mOpenSides, stats.mSeamProfileResidualMean,
-            stats.mSeamProfileResidualMax, config.mHeightScale);
+            stats.mSeamProfileResidualMax, config.mHeightScale, stats.mRoadTiles);
     if (const char* pDump = getenv("REG2_3D_DUMPBUMP"))
     {
         if (pDump[0])
