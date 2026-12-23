@@ -5767,11 +5767,16 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
             const int flashFrame = particleFrame >= 201 ? particleFrame - 201 : particleFrame - 197;
             const float t = static_cast<float>(flashFrame) * (1.0f / 3.0f);
             const float s = 0.18f + 0.16f * t;
-            float fx = sx + -0.07f * cosf(angle) + 0.02f * sinf(angle);
-            float fy = sy + 0.07f * sinf(angle) + 0.02f * cosf(angle);
+            float fx = sx;
+            float fy = sy;
             float fz = sz + 0.16f;
+            if (sTppOn && particleFrame < 201) // 201 on: a car's guns, whose own spot is right, as from above
+            {
+                fx += -0.07f * cosf(angle) + 0.02f * sinf(angle);
+                fy += 0.07f * sinf(angle) + 0.02f * cosf(angle);
+            }
             bool atMuzzle = false;
-            if (gParticle_4C_Pool)
+            if (sTppOn && gParticle_4C_Pool)
             {
                 for (Particle_4C* pPart = gParticle_4C_Pool->GetFirstUsed(); pPart; pPart = pPart->mpNext)
                 {
@@ -5801,7 +5806,7 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
             q->mWidth = flashSize;
             q->mHeight = flashSize;
             q->mAngle = 0.0f;
-            q->mNoDepth = true;
+            q->mNoDepth = sTppOn; // from above no card hides it (they write no depth), but a bridge over the shooter does
         }
         else
         {
