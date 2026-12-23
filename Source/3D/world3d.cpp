@@ -2083,6 +2083,11 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         return false;
     }
     sTriangleCount = static_cast<int>(sCaptured.size());
+    // Here and not at the first draw: from the second level on Vulkan draws alone, and Draw never runs.
+    if (sWaterSurfaceZ > -100.0f)
+    {
+        EnsureOcean(gl, sWaterSurfaceZ);
+    }
     {
         float lo[3] = {1e30f, 1e30f, 1e30f};
         float hi[3] = {-1e30f, -1e30f, -1e30f};
@@ -3643,7 +3648,6 @@ void Draw(const GLFuncs& gl)
         }
         if (pWaterKey)
         {
-            EnsureOcean(gl, sWaterSurfaceZ);
             gl.glUniform1f(uAlphaTest, 0.0f);
             gl.glUniform1f(uWater, 1.0f);
             gl.glBindTexture(GL_TEXTURE_2D, sTextures[pWaterKey]);
