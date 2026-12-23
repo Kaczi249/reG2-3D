@@ -39,13 +39,15 @@ void AimTurret(Car* pCar);
 // reG2-3D (docs-3d/UPSTREAM-3D.md)
 bool FreeAim(const Ped* pPed);
 // In Ped::ComputeAimAngle, the angle the bullets leave at: in the 3D view the camera's own direction (the reticle
-// is the middle of the screen), elsewhere the body's facing. The body still turns at the game's own rate — this is
-// the shot, and a shot that waited for the turn landed behind the crosshair whenever the view was swung.
+// is the middle of the screen), with the mouse in the top-down view its aim, elsewhere the body's facing. The body
+// still turns at the game's own rate — this is the shot, and a shot that waited for the turn landed behind the
+// crosshair whenever the view was swung.
 // reG2-3D (docs-3d/UPSTREAM-3D.md)
 Ang16 FreeAimAngle(Ang16 facing);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): a shot's own direction (Weapon.cpp, Ped::ManageWeapon): the angle the bullet
-// leaves at — the crosshair's for the player in the 3D view (on foot or at a car gun), the body's facing everywhere
-// else. The body's rotation is what the original fires along, and it turns at the game's own speed.
+// leaves at — the crosshair's for the player in the 3D view (on foot or at a car gun) and with the mouse on foot in
+// the top-down view, the body's facing everywhere else. The body's rotation is what the original fires along, and it
+// turns at the game's own speed.
 Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation);
 // In Ped::UpdateFacingAngle, a ped standing to shoot: its aim at the player walking on foot leads him, a part of the
 // way his bullets need, as he can walk off his own aim to sidestep them.

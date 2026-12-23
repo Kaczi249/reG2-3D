@@ -1022,6 +1022,12 @@ Ang16 FreeAimAngle(Ang16 facing)
         const f32 yaw = PortFrame3D::CameraYaw();
         return Ang16(static_cast<s16>(Angle(sinf(yaw), cosf(yaw))));
     }
+    // reG2-3D: with the mouse too: the body turns to it only after this step's shot, so that after a walk with the mouse
+    // still the first shot would leave along the walk.
+    if (sMouse && sAimHeld && OnFootPed())
+    {
+        return Ang16(static_cast<s16>(sAim));
+    }
 #endif
     return facing;
 }
