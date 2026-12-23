@@ -9,6 +9,14 @@ namespace PortWorldBake
 // False when there is no level to read yet.
 bool Bake();
 
+// Puts the frame the game shows now on the faces of the animated tiles and the doors, after the bake and once per
+// frame. True when a door has moved.
+bool ShowTiles();
+
+// A fingerprint of the blocks that scripts have changed (the columns Map_0x370::mObj lists): when it differs, the
+// level has to be baked again. A door that opens leaves it as it is.
+unsigned int Edits();
+
 // The kerb: the carriageway is drawn this far below the pavement so the street reads as a street. The map data knows
 // nothing about it, and nothing is written back. Zero until a bake has lowered the roads.
 float KerbDrop();

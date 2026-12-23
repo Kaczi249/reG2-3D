@@ -20,6 +20,7 @@ void NeonTileTriangle(const void* pTexture, const float world[3][3]);
 void ResetNeonTiles();
 }
 
+#include <algorithm>
 #include <cmath>
 #include <chrono>
 #include <cstdio>
@@ -189,8 +190,9 @@ std::vector<int> sVulkanTileBumpWidth;
 std::vector<int> sVulkanTileBumpHeight;
 std::vector<VulkanVertex> sVulkanGround;
 std::vector<VulkanVertex> sVulkanOcean;
-// Bumped at the end of every bake: the Vulkan world pass caches its GPU copy of the batches and tiles against it.
+// Bumped at the end of every bake: the Vulkan world pass caches its GPU copy of the batches against it.
 unsigned int sVulkanGeneration;
+unsigned int sVulkanTileGeneration;  // and that of the tiles against this one: a new bake of the level keeps them
 const void* sVulkanVoidKey;
 // The water tile the open sea shows: the one on most of the level's water. Others have a line along one side.
 const void* sOceanKey;
@@ -199,8 +201,20 @@ float sPickMarker[3][3];
 std::map<std::tuple<const void*, bool>, std::vector<Vertex> > sByTexture;  // on the CPU, until Build
 // One flag per triangle of sByTexture, in the same order: whether the bake added that face (turn 612).
 std::map<std::tuple<const void*, bool>, std::vector<unsigned char> > sTriBake;
-std::map<const void*, GLuint> sTextures;                 // texture index -> GL texture
-std::map<const void*, GLuint> sBumpTextures;             // texture index -> its relief map (turn 543)
+struct TileArt
+{
+    GLuint mGl;
+    GLuint mBump;  // its relief map, 0 when it has none
+    int mVulkan;   // its index in the Vulkan tile list, -1 when that is not kept
+};
+std::map<const void*, TileArt> sArt;                     // every tile of the set, by its own texture
+// What faces with changing art were captured with (an animated tile's base, a door) -> all that art, the one shown now
+// last.
+std::map<const void*, std::vector<const void*> > sShown;
+unsigned int sTileArtVersion;                            // goes up when a face shows other art
+unsigned int sShadowVersion;
+std::map<const void*, GLuint> sTextures;                 // a batch's texture -> the GL texture it shows now
+std::map<const void*, GLuint> sBumpTextures;             // a batch's texture -> the relief map of that one
 GLuint sFlatBumpTex;                                     // 1x1 flat normal bound when a tile has no relief
 GLuint sBumpSampler;
 std::map<const void*, PortTileRelief::Result> sTileRelief;  // padded albedo + relief, until Build uploads them
@@ -527,7 +541,15 @@ bool EnsureProgram(const GLFuncs& gl)
     uBumpStrength = PortShader::Uniform(gl, sProgram, "uBumpStrength");
     uBumpView = PortShader::Uniform(gl, sProgram, "uBumpView");
     uParallax = PortShader::Uniform(gl, sProgram, "uParallax");
+    gl.glGenBuffers(1, &sGroundVbo);
+    gl.glGenVertexArrays(1, &sGroundVao);
+    gl.glGenVertexArrays(1, &sVao);
+    sReady = true;
+    return true;
+}
 
+void BuildGround(const GLFuncs& gl)
+{
     // The fallback floor: one quad per cell that is solid, produced no geometry at all, and whose lid the map paints
     // (the bake's floor bits), at that level's own height and with one tile per cell.
     //
@@ -566,9 +588,8 @@ bool EnsureProgram(const GLFuncs& gl)
     {
         fprintf(stderr, "[render3d] fallback floor: %d hole cells\n", static_cast<int>(ground.size() / 6));
     }
-    gl.glGenBuffers(1, &sGroundVbo);
     gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
-    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ground.size() * sizeof(Vertex)), &ground[0],
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ground.size() * sizeof(Vertex)), ground.data(),
                     GL_STATIC_DRAW);
     sGroundCount = static_cast<int>(ground.size());
     if (sVulkanData)
@@ -581,7 +602,6 @@ bool EnsureProgram(const GLFuncs& gl)
     }
     // Its own array object, set up once: the draw used to inherit whatever array the game's renderer had left bound,
     // where our attributes are not enabled, and the quad never reached the screen at all.
-    gl.glGenVertexArrays(1, &sGroundVao);
     gl.glBindVertexArray(sGroundVao);
     gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
     const GLsizei stride = static_cast<GLsizei>(sizeof(Vertex));
@@ -597,10 +617,6 @@ bool EnsureProgram(const GLFuncs& gl)
     gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride,
                              reinterpret_cast<const void*>(sizeof(float) * 8));
     gl.glBindVertexArray(0);
-    gl.glGenVertexArrays(1, &sVao);
-    SetupBatchVao(gl);
-    sReady = true;
-    return true;
 }
 
 } // namespace
@@ -1281,6 +1297,13 @@ int DedupeCapturedFrom(int from, int cellX, int cellY)
     return removed;
 }
 
+// The art the faces of a texture can show, the one shown now last: its own, but for an animated tile or a door.
+std::vector<const void*> ArtOf(const void* pKey)
+{
+    const auto shown = sShown.find(pKey);
+    return shown == sShown.end() ? std::vector<const void*>(1, pKey) : shown->second;
+}
+
 // The size of every tile that was captured, read from the loader once each, so the UVs can be normalised while the
 // vertices are built.
 void CollectTiles(TileLoader loader)
@@ -1294,7 +1317,7 @@ void CollectTiles(TileLoader loader)
             continue;
         }
         TileSource source = {nullptr, 0, 0};
-        if (loader && loader(textureIdx, &source) && source.mWidth > 0 && source.mHeight > 0)
+        if (loader && loader(ArtOf(textureIdx).back(), &source) && source.mWidth > 0 && source.mHeight > 0)
         {
             sTileSize[textureIdx] = source;
         }
@@ -1308,6 +1331,37 @@ void CollectTiles(TileLoader loader)
 namespace
 {
 bool sCaptureFromBake;
+}
+
+void KeyCaptured(int from, const void* pTexture, const void* pKey)
+{
+    for (size_t i = static_cast<size_t>(from); i < sCaptured.size(); i++)
+    {
+        if (sCaptured[i].mTexture == pTexture)
+        {
+            sCaptured[i].mTexture = pKey;
+        }
+    }
+}
+
+bool ShowTile(const void* pKey, const void* pTexture)
+{
+    std::vector<const void*>& shown = sShown[pKey];
+    if (!shown.empty() && shown.back() == pTexture)
+    {
+        return false;
+    }
+    std::erase(shown, pTexture);
+    shown.push_back(pTexture);
+    const auto art = sArt.find(pTexture);
+    if (art != sArt.end() && sTextures.count(pKey))
+    {
+        sTextures[pKey] = art->second.mGl;
+        sBumpTextures[pKey] = art->second.mBump;
+        sVulkanTileIndex[pKey] = art->second.mVulkan;
+        sTileArtVersion++;
+    }
+    return true;
 }
 
 void SetCaptureFromBake(bool fromBake)
@@ -1451,7 +1505,7 @@ std::map<const void*, int> sTileNumber;
 
 void RegisterTileNumber(const void* pTexture, int tileNumber)
 {
-    if (!pTexture || tileNumber <= 0)
+    if (!pTexture || tileNumber < 0)
     {
         return;
     }
@@ -1548,46 +1602,12 @@ int CoveredBoxFacing(int from, int to, float minX, float maxX, float minY, float
     return mask;
 }
 
-void Reset()
+void Reset(bool sameLevel)
 {
     sTriangleCount = 0;
     sCaptured.clear();
     sPickTris.clear();
     sByTexture.clear();
-    sTileNumber.clear();
-    // The GPU objects of the previous bake go with it: a level change bakes again, and without this each map change
-    // left thousands of VBOs and textures behind until the driver gave up on the next bake.
-    if (sGl)
-    {
-        if (sPackedVbo)
-        {
-            sGl->glDeleteBuffers(1, &sPackedVbo);
-            sPackedVbo = 0;
-        }
-        for (std::map<const void*, GLuint>::iterator t = sTextures.begin(); t != sTextures.end(); ++t)
-        {
-            if (t->second)
-            {
-                sGl->glDeleteTextures(1, &t->second);
-            }
-        }
-        for (std::map<const void*, GLuint>::iterator t = sBumpTextures.begin(); t != sBumpTextures.end(); ++t)
-        {
-            if (t->second)
-            {
-                sGl->glDeleteTextures(1, &t->second);
-            }
-        }
-        if (sFlatBumpTex)
-        {
-            sGl->glDeleteTextures(1, &sFlatBumpTex);
-            sFlatBumpTex = 0;
-        }
-    }
-    sTextures.clear();
-    sBumpTextures.clear();
-    sTileRelief.clear();
-    sTileSize.clear();
     sBatches.clear();
     sBatchState.clear();
     sDebugBuilt = 0;
@@ -1602,6 +1622,42 @@ void Reset()
     sBatchGrass.clear();
     sBatchRoad.clear();
     sBatchVerts.clear();
+    // The rest stays good for the same level, unless Vulkan was chosen since: it has no copies of the tiles yet.
+    if (sameLevel && (sVulkanData || !VulkanRetainOn()))
+    {
+        return;
+    }
+    sTileNumber.clear();
+    // The next level's tiles come to lie at the same addresses: one that took a road tile's place lost its relief.
+    sRoadTextures.clear();
+    sRoadJunctionTextures.clear();
+    sGrassTextures.clear();
+    // The GPU objects of the previous bake go with it: a level change bakes again, and without this each map change
+    // left thousands of VBOs and textures behind until the driver gave up on the next bake.
+    if (sGl)
+    {
+        if (sPackedVbo)
+        {
+            sGl->glDeleteBuffers(1, &sPackedVbo);
+            sPackedVbo = 0;
+        }
+        for (const auto& [pTexture, art] : sArt)
+        {
+            const GLuint names[2] = {art.mGl, art.mBump};
+            sGl->glDeleteTextures(2, names);
+        }
+        if (sFlatBumpTex)
+        {
+            sGl->glDeleteTextures(1, &sFlatBumpTex);
+            sFlatBumpTex = 0;
+        }
+    }
+    sArt.clear();
+    sShown.clear();
+    sTextures.clear();
+    sBumpTextures.clear();
+    sTileRelief.clear();
+    sTileSize.clear();
     sVulkanTileIndex.clear();
     sVulkanTilePixels.clear();
     sVulkanTileWidth.clear();
@@ -1609,6 +1665,7 @@ void Reset()
     sVulkanTileBumpPixels.clear();
     sVulkanTileBumpWidth.clear();
     sVulkanTileBumpHeight.clear();
+    sVulkanTileGeneration++;
     sVulkanGround.clear();
     sVulkanOcean.clear();
     sVoidTileIndex = -1;
@@ -1623,7 +1680,6 @@ void Reset()
     sOceanVao = 0;
     sOceanVbo = 0;
     sOceanBuiltZ = -2000.0f;
-    sReady = false;
     sFailed = false;
     TilesUploaded = 0;
 }
@@ -1844,6 +1900,12 @@ void DumpTileRelief(const std::map<const void*, PortTileRelief::Result>& relief,
     fprintf(stderr, "[render3d] tile relief: %d maps dumped to %s\n", dumped, pDir);
 }
 
+bool HasHoles(const TileSource& source)
+{
+    return std::any_of(source.mPixels, source.mPixels + static_cast<size_t>(source.mWidth) * source.mHeight,
+                       [](unsigned int pixel) { return (pixel >> 24) < 0x80; });
+}
+
 void BuildTileRelief(TileLoader loader)
 {
     sTileRelief.clear();
@@ -1855,21 +1917,32 @@ void BuildTileRelief(TileLoader loader)
     // the padded interior (kPaddedSize), so turning REG2_3D_BUMP=0 at launch must still upload the padded art (with no
     // relief: every tile is treated as cut-out, padding replicates its own border).
     const bool bumpOn = BumpEnabled();
-    // Every texture the capture names, in the order the relief builder indexes them.
+    // The whole tile set, as Build uploads it, in the order the relief builder indexes it.
     std::map<const void*, int> tileIndex;
     std::vector<const void*> keys;
-    for (size_t i = 0; i < sCaptured.size(); i++)
+    for (const auto& [pTexture, number] : sTileNumber)
     {
-        const void* pKey = sCaptured[i].mTexture;
-        if (tileIndex.find(pKey) == tileIndex.end())
-        {
-            tileIndex[pKey] = static_cast<int>(keys.size());
-            keys.push_back(pKey);
-        }
+        tileIndex[pTexture] = static_cast<int>(keys.size());
+        keys.push_back(pTexture);
     }
     if (keys.empty())
     {
         return;
+    }
+    for (const auto& [pKey, art] : sShown)
+    {
+        tileIndex.emplace(pKey, tileIndex[art.back()]);  // a door is no tile itself
+    }
+    // The art the faces can show -> whether they cut holes out of it. The frames of an animated tile all go by its
+    // faces: by their own pixels alone the relief would come and go with them.
+    std::map<const void*, bool> cutOut;
+    for (const auto& [pKey, size] : sTileSize)
+    {
+        const std::map<const void*, bool>::const_iterator hole = sTileHasHoles.find(pKey);
+        for (const void* pArt : ArtOf(pKey))
+        {
+            cutOut[pArt] |= hole != sTileHasHoles.end() && hole->second;
+        }
     }
     std::vector<std::vector<unsigned int> > pixelStore(keys.size());
     std::vector<PortTileRelief::TileInput> inputs(keys.size());
@@ -1884,8 +1957,8 @@ void BuildTileRelief(TileLoader loader)
             in.mPixels = &pixelStore[k][0];
             in.mWidth = source.mWidth;
             in.mHeight = source.mHeight;
-            std::map<const void*, bool>::const_iterator hole = sTileHasHoles.find(keys[k]);
-            in.mCutOut = hole != sTileHasHoles.end() ? hole->second : false;
+            const std::map<const void*, bool>::const_iterator shown = cutOut.find(keys[k]);
+            in.mCutOut = (shown == cutOut.end() || shown->second) && HasHoles(source);
             in.mWater = IsWaterTexture(keys[k]);
             in.mRoad = IsRoadTexture(keys[k]);
             if (!bumpOn)
@@ -2049,6 +2122,24 @@ void BuildTileRelief(TileLoader loader)
         seam.mCount = it->second;
         seams.push_back(seam);
     }
+    // Where an animated tile lies next to itself, so does each of its other frames: a conveyor belt.
+    for (size_t s = 0, observed = seams.size(); s < observed; s++)
+    {
+        PortTileRelief::Seam seam = seams[s];
+        if (seam.mTileA != seam.mTileB)
+        {
+            continue;
+        }
+        const int base = seam.mTileA;
+        for (const void* pFrame : ArtOf(keys[static_cast<size_t>(base)]))
+        {
+            seam.mTileA = seam.mTileB = tileIndex[pFrame];
+            if (seam.mTileA != base)
+            {
+                seams.push_back(seam);
+            }
+        }
+    }
     PortTileRelief::Config config;
     // Turn 624: `REG2_3D_BUMPROAD=1` gives the road tiles their relief back (an A/B for the painted lane lines,
     // which read as raised ridges with a shadow side under the sun). Load-time, like BUMPHEIGHT.
@@ -2124,13 +2215,6 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     sGl = &gl;
     // VulkanRetainOn (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
     sVulkanData = sVulkanData || VulkanRetainOn();
-    sVulkanTileIndex.clear();
-    sVulkanTilePixels.clear();
-    sVulkanTileWidth.clear();
-    sVulkanTileHeight.clear();
-    sVulkanTileBumpPixels.clear();
-    sVulkanTileBumpWidth.clear();
-    sVulkanTileBumpHeight.clear();
     sVoidTileIndex = -1;
     // Which tiles actually contain a hole: a tile the game flagged for a cut-out but whose pixels are all opaque must
     // not be cut, or the map gets holes that are not in the art.
@@ -2142,19 +2226,11 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         {
             continue;
         }
-        TileSource source = {nullptr, 0, 0};
-        bool holes = false;
-        if (loader && loader(key.first, &source) && source.mPixels)
+        bool holes = sTileNumber.count(key.first) == 0;  // no tile but a door: its other pictures are open
+        for (const void* pArt : ArtOf(key.first))
         {
-            const size_t count = static_cast<size_t>(source.mWidth) * static_cast<size_t>(source.mHeight);
-            for (size_t p = 0; p < count; p++)
-            {
-                if ((source.mPixels[p] >> 24) < 0x80)
-                {
-                    holes = true;
-                    break;
-                }
-            }
+            TileSource source = {nullptr, 0, 0};
+            holes = holes || (loader && loader(pArt, &source) && source.mPixels && HasHoles(source));
         }
         sTileHasHoles[key.first] = holes;
     }
@@ -2163,6 +2239,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     {
         return false;
     }
+    BuildGround(gl);
     sTriangleCount = static_cast<int>(sCaptured.size());
     // Here and not at the first draw: from the second level on Vulkan draws alone, and Draw never runs.
     if (sWaterSurfaceZ > -100.0f)
@@ -2187,7 +2264,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 hi[1], hi[2]);
     }
     CollectTiles(loader);
-    BuildTileRelief(loader);
+    if (sArt.empty())
+    {
+        BuildTileRelief(loader);
+    }
     // REG2_3D_TRIDUMP=<csv>: every triangle the bake captured, one line each, for a diff between two bakes. The bake
     // runs through the game's own renderer, whose per-face tests read the camera, so two runs with the camera in
     // different places can capture different faces; only a diff of the two lists shows which faces those are.
@@ -2485,16 +2565,18 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             sBatchVerts.push_back(verts);
         }
     };
-    for (std::map<std::tuple<const void*, bool>, std::vector<Vertex> >::iterator it = sByTexture.begin();
-         it != sByTexture.end(); ++it)
+    // The whole tile set, not only what the faces show now: an animated tile goes on to other art.
+    for (const auto& [pTileKey, number] : sTileNumber)
     {
-        const void* pTileKey = std::get<0>(it->first);
-        const bool tileAlpha = std::get<1>(it->first);
+        if (sArt.count(pTileKey))
+        {
+            uploaded++;  // by an earlier bake of this level
+            continue;
+        }
         TileSource source = {nullptr, 0, 0};
         if (!loader || !loader(pTileKey, &source) || !source.mPixels || source.mWidth <= 0 ||
             source.mHeight <= 0)
         {
-            skipped++;
             continue;
         }
         GLuint id = 0;
@@ -2572,13 +2654,12 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        sTextures[pTileKey] = id;
         TilesUploaded++;
         // The relief map (normal + height), uploaded beside the art. A tile the relief builder skipped (cut-out
         // art, water, a non-64x64 tile) binds the flat normal instead.
+        GLuint bumpId = 0;
         if (haveRelief && reliefIt->second.mNormal.size() == static_cast<size_t>(padSize) * padSize)
         {
-            GLuint bumpId = 0;
             gl.glGenTextures(1, &bumpId);
             gl.glBindTexture(GL_TEXTURE_2D, bumpId);
             gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -2589,11 +2670,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            sBumpTextures[pTileKey] = bumpId;
         }
+        sArt[pTileKey] = {id, bumpId, sVulkanData ? static_cast<int>(sVulkanTilePixels.size()) : -1};
         if (sVulkanData)
         {
-            sVulkanTileIndex[pTileKey] = static_cast<int>(sVulkanTilePixels.size());
             sVulkanTilePixels.push_back(std::vector<unsigned int>(pUpload, pUpload + uploadCount));
             sVulkanTileWidth.push_back(uploadW);
             sVulkanTileHeight.push_back(uploadH);
@@ -2610,6 +2690,22 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 sVulkanTileBumpHeight.push_back(0);
             }
         }
+        uploaded++;
+    }
+    for (std::map<std::tuple<const void*, bool>, std::vector<Vertex> >::iterator it = sByTexture.begin();
+         it != sByTexture.end(); ++it)
+    {
+        const void* pTileKey = std::get<0>(it->first);
+        const bool tileAlpha = std::get<1>(it->first);
+        const std::map<const void*, TileArt>::const_iterator art = sArt.find(ArtOf(pTileKey).back());
+        if (art == sArt.end())
+        {
+            skipped++;
+            continue;
+        }
+        sTextures[pTileKey] = art->second.mGl;
+        sBumpTextures[pTileKey] = art->second.mBump;
+        sVulkanTileIndex[pTileKey] = art->second.mVulkan;
         // Split the tile's triangles by 16-cell area, so each batch's box is local to the piece of the city it
         // covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
         // left one corner in each, and from there every following triple in both areas was shifted by a corner and
@@ -2648,10 +2744,8 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         if (tileDebug && debugLines < 40)
         {
             debugLines++;
-            fprintf(stderr, "[tiledbg] %p %dx%d flat=%d split into %d areas\n", pTileKey, source.mWidth,
-                    source.mHeight, flat ? 1 : 0, static_cast<int>(clusters.size()));
+            fprintf(stderr, "[tiledbg] %p split into %d areas\n", pTileKey, static_cast<int>(clusters.size()));
         }
-        uploaded++;
     }
     // The CPU copy is only needed until the GPU has it.
     sByTexture.clear();
@@ -3966,7 +4060,7 @@ void Draw(const GLFuncs& gl)
         }
         // Turn 543: the tile's relief map on unit 12 (the flat normal when the tile has none, or bump is off).
         const std::map<const void*, GLuint>::const_iterator bumpIt = sBumpTextures.find(sBatchTexture[i]);
-        const GLuint bumpTexture = bumpIt != sBumpTextures.end() ? bumpIt->second : sFlatBumpTex;
+        const GLuint bumpTexture = bumpIt != sBumpTextures.end() && bumpIt->second ? bumpIt->second : sFlatBumpTex;
         if (bumpTexture != boundBumpTexture)
         {
             gl.glActiveTexture(GL_TEXTURE12);
@@ -4085,6 +4179,26 @@ void Draw(const GLFuncs& gl)
 unsigned int VulkanGeneration()
 {
     return sVulkanGeneration;
+}
+
+unsigned int VulkanTileGeneration()
+{
+    return sVulkanTileGeneration;
+}
+
+unsigned int TileArtVersion()
+{
+    return sTileArtVersion;
+}
+
+unsigned int ShadowVersion()
+{
+    return sShadowVersion;
+}
+
+void InvalidateShadows()
+{
+    sShadowVersion++;
 }
 
 int VulkanBatchCount()

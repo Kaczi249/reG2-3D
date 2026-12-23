@@ -946,12 +946,13 @@ void RecordWorldTextureUpload(VkCommandBuffer cmd, WorldTexture* pTex)
 // V5: the world pass's GPU copy of the static level data — the tile textures, the water specular map, the dummy texel
 // and the whole vertex buffer of the batches, the fallback floor and the sea ring. They are the same in every shot of
 // a bake, so they are built once and kept across shots; a shot borrows them (WorldObjects copies the handles and does
-// not destroy them). The cache is rebuilt when the world is baked again (PortWorld3D::VulkanGeneration) or the
-// vertex count changes, and is freed in Shutdown.
+// not destroy them). The cache is rebuilt with a new tile set (PortWorld3D::VulkanTileGeneration), the vertex buffer
+// alone when the world is baked again (VulkanGeneration) or the vertex count changes. All is freed in Shutdown.
 struct ShotWorldCache
 {
     bool mValid = false;
     unsigned int mGeneration = 0;
+    unsigned int mVertexGeneration = 0;
     unsigned int mVertexCount = 0;
     VkBuffer mVertexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mVertexMemory = VK_NULL_HANDLE;
@@ -968,11 +969,12 @@ ShotWorldCache sWorldCache;
 
 // Turn 457: the world batches' metadata (vertex offset, tile index, bounds) per bake. VulkanBatchAt does a texture
 // map lookup for every batch, and the per-shot walk over all ~9 000 batches did that twice a frame (the `buffers`
-// step of REG2_3D_VULKANFRAMEDBG measured ~1.3 ms per shot); the list is now built once per generation and both
-// shots (and the reflection shot) share it.
+// step of REG2_3D_VULKANFRAMEDBG measured ~1.3 ms per shot); the list is now built once per generation, and again
+// when an animated tile or a door shows its next frame, and both shots (and the reflection shot) share it.
 struct ShotWorldBatches
 {
     unsigned int mGeneration = ~0u;
+    unsigned int mArtVersion = 0;
     int mBatchCount = -1;
     std::vector<PortWorld3D::VulkanBatch> mBatches;
     std::vector<unsigned int> mFirst;
@@ -987,11 +989,14 @@ ShotWorldBatches sWorldBatches;
 void EnsureWorldBatches(int batchCount)
 {
     const unsigned int generation = PortWorld3D::VulkanGeneration();
-    if (sWorldBatches.mGeneration == generation && sWorldBatches.mBatchCount == batchCount)
+    const unsigned int artVersion = PortWorld3D::TileArtVersion();
+    if (sWorldBatches.mGeneration == generation && sWorldBatches.mArtVersion == artVersion &&
+        sWorldBatches.mBatchCount == batchCount)
     {
         return;
     }
     sWorldBatches.mGeneration = generation;
+    sWorldBatches.mArtVersion = artVersion;
     sWorldBatches.mBatchCount = batchCount;
     sWorldBatches.mBatches.assign(static_cast<size_t>(batchCount), PortWorld3D::VulkanBatch());
     sWorldBatches.mFirst.assign(static_cast<size_t>(batchCount), 0u);
@@ -1086,7 +1091,7 @@ void DestroyWorldCache()
 // them: the shot then records their uploads and frees the staging buffers after the submit.
 bool EnsureWorldTextures(int tileCount, bool* pFresh)
 {
-    const unsigned int generation = PortWorld3D::VulkanGeneration();
+    const unsigned int generation = PortWorld3D::VulkanTileGeneration();
     if (sWorldCache.mValid && sWorldCache.mGeneration == generation &&
         static_cast<int>(sWorldCache.mTiles.size()) == tileCount && !sWorldCache.mTiles.empty() &&
         static_cast<int>(sWorldCache.mTileNormals.size()) == tileCount)
@@ -1154,7 +1159,9 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
 // Builds (or reuses) the world vertex buffer; the caller fills it when *pFresh is true.
 bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
 {
-    if (sWorldCache.mVertexBuffer && sWorldCache.mVertexCount == totalVertices)
+    const unsigned int generation = PortWorld3D::VulkanGeneration();
+    if (sWorldCache.mVertexBuffer && sWorldCache.mVertexGeneration == generation &&
+        sWorldCache.mVertexCount == totalVertices)
     {
         *pFresh = false;
         return true;
@@ -1183,6 +1190,7 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
         Log("world vertex buffer failed");
         return false;
     }
+    sWorldCache.mVertexGeneration = generation;
     sWorldCache.mVertexCount = totalVertices;
     sWorldCache.mFreshVertices = true;
     *pFresh = true;
@@ -3758,7 +3766,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     mixKey(baseKey, static_cast<unsigned int>(farSize));
     mixKey(baseKey, static_cast<unsigned int>(nearSize));
     mixKey(baseKey, static_cast<unsigned int>(lampSize));
-    mixKey(baseKey, PortWorld3D::VulkanGeneration());
+    mixKey(baseKey, PortWorld3D::ShadowVersion());
     auto sliceRows = [&](int slice) {
         return reinterpret_cast<const float*>(&shadowSlices[static_cast<size_t>(slice) * kShadowSlice]);
     };
