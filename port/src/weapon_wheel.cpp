@@ -539,7 +539,8 @@ u32 InputWord(u32 inputs)
             fprintf(stderr, "[wheel] close: sel %d (weapon %d), held %d, network %d\n", sSel, sSel >= 0 && sSel < sNItem ? sItem[sSel] : -99,
                     (int)p->mCurrWeaponIdx, IsNetworkGame() ? 1 : 0);
         }
-        if (p && sSel >= 0 && sSel < sNItem && sItem[sSel] != kToggle && sItem[sSel] != p->mCurrWeaponIdx)
+        // Not when something else closed it: a kill frenzy's weapon must stay in his hands.
+        if (Usable(p) && sSel >= 0 && sSel < sNItem && sItem[sSel] != kToggle && sItem[sSel] != p->mCurrWeaponIdx)
         {
             if (!IsNetworkGame())
             {
