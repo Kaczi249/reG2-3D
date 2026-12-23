@@ -21518,3 +21518,32 @@ apart and some effects exist in one view only. This turn adds the layer that rem
   197..204, water cannon 111..132, explosion 20..36/56..72/147..163/37..40) onto `PortParticles::Emit`, then migrate
   `fire_smoke`, `blastextras`, `gun_fx`, `weather`, `shot_flash` and the 2D-only `blood_effects`/`gore` one module
   per turn, with 2D/3D shot pairs of the same moment.
+
+## Turn 620 — the tractor's door handles stand on the cab's door, not 35 mm out in the air
+
+- **What was wrong.** `build_tractor` (build_car.py) built the handles on
+  `door_flank = max(cab_flank, half_width_at(z) * TUB_NARROW)` — the **plan's** outline. The tractor's cab is only
+  0.42–0.45 of the width (`cab_factor`), the plan half is 0.3125 (063) / 0.3281 (064), so the handle (14 mm plate,
+  4 mm proud of whatever flank it is given) sat **34.6 mm (Truck Cab) / 32.8 mm (Truck Cab SX) off the door**, a trim
+  bar hanging beside the cab. The mirror had the same fault and was fixed in turn 507 (`mirror_base` → the cab
+  flank); the handle call was missed.
+- **Checked before changing it** — a probe in the three builders that use `door_flank` (one-box at 7516, cab-box at
+  8178, tractor at 8502; 23 cars) printed the real flank against the plan at each door's edge: the two tractors
+  34.6 / 32.8 mm, every other car **0.1–7.9 mm** (the one-box/cab-box flank is the plan's own width, the max is a
+  no-op there) — so the max stays where it is harmless and only the tractor takes `cab_flank`.
+- **Fix** (`build_tractor`): `door_flank = lambda z, y: cab_flank(z, y)` (the loft's own wall, the same query the
+  door seams already use), with the reason in a comment.
+- **Measured**: handle |x| **0.3137..0.3165 → 0.2852** on 063 (cab flank at that height 0.2812: 4 mm proud) and
+  **0.332 → 0.2993** on 064 (flank 0.2953, 4 mm). Models 063/064 rebuilt: triangles unchanged (5 281 / 5 013, fleet
+  369 837), slivers unchanged (732 / 712), `carcheck --all` 83/0 flagged, audit 0 overhangs, fleet 0 crossings,
+  0 duplicate triangle sets, `test_build_car.py` passes; the textured sheet shows the handle on the door.
+- **Also checked (no change)**: the 12 pontoon cars whose sprite fails `hood_catwalk` (000, 014, 028, 029, 035, 039,
+  042, 056, 070, 074, 075, 077 — turn 618 left them on the old wide bonnet). Their luminance profile across the half
+  width over the bonnet rows (6 %..30 % of the length, 20 bins) is monotone or the dip is shallower than half the
+  inner/fender level, i.e. those sprites draw **no** shut-line groove between bonnet and fender — the measured
+  `half_front` / `half_cowl` there are the darkest bin of a smooth gradient, not a catwalk. `present: False` stands
+  and no trapezoid is built for them.
+- **Pitfall noted for the tools**: the atlas is indexed by the car's **sprite** index, which is not the car number
+  (car 63 Truck Cab → sprite 57, car 64 → 58; car 70 Z-Type → sprite 63). Ad-hoc scripts must crop
+  `crops[info["sprite"]]` from `cars.json` — cropping `crops[car_number]` compares a model with another car's
+  sprite (it read the Z-Type's 56 px cab as the truck's and nearly narrowed the truck's cab by 2 cm).

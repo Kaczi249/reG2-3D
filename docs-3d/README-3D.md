@@ -6186,3 +6186,13 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   back, as its sprite draws them); a car whose axle sits behind the cowl keeps the arch span.
 - 15 of 18 pontoon models changed (+20 .. +264 triangles, fleet 368 405 → 369 837); `carcheck --all` 83/0, 0
   overhangs, 0 crossings, 0 duplicate triangle sets, slivers +17, `test_build_car.py` passes.
+
+### Car models: the tractor's door handles on the cab door (turn 620)
+
+- `tools/models/blender/build_car.py`, `build_tractor`: `door_flank = cab_flank(z, y)` instead of
+  `max(cab_flank, half_width_at(z) * TUB_NARROW)` — the tractor's cab is 0.42–0.45 of the width while the plan half
+  is 0.3125, so the door handle was built 35 mm (063) / 33 mm (064) off the door, hanging beside the cab (the same
+  fault the mirror had, fixed in turn 507). One-box and cab-box builders keep the max (their flank is the plan's own
+  width; probe: 0.1–7.9 mm on all 21 other cars).
+- Note for atlas tools: the atlas is indexed by `cars.json`'s `sprite`, not by the car number (63 → sprite 57,
+  64 → 58, 70 → 63); crop `crops[info["sprite"]]`.

@@ -1493,3 +1493,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `Quad` per particle, `Emit` → `AddEffect` in the 3D views and per-layer projected quads of the same texture through
   `port_DrawParticles` in the classic top-down view (`EffectPixels` export, `kNumParticleTextures` 6 → 18,
   `REG2_3D_PARTICLES`/`REG2_3D_TESTPART`/`REG2_3D_PARTDBG`); first effect migrated: `PortShotFlash`.
+- 620: the tractor's door handles on the cab door — `build_tractor` (build_car.py) used
+  `door_flank = max(cab_flank, half_width_at(z) * TUB_NARROW)`, the plan outline, which hung the handle 34.6 mm (063)
+  / 32.8 mm (064) off the cab (the cab is 0.42-0.45 of the width; the mirror had the same fault, turn 507). Now
+  `cab_flank`, handle at 4 mm proud of the wall; 21 other cars probed 0.1-7.9 mm, unchanged. Models 063/064 rebuilt
+  (triangles 5 281 / 5 013, fleet 369 837, slivers unchanged), carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles,
+  `test_build_car.py` passes. Also checked: the 12 pontoon sprites without a catwalk groove draw none (no trapezoid).

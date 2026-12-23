@@ -8499,7 +8499,10 @@ def build_tractor():
     # The tractor's tall chrome grille stands on the nose's centre line (width*0.42 wide): the headlamps flank it.
     add_lamps(lamp_y, size_frac=0.12, grille_half=width * 0.21)
 
-    door_flank = lambda z, y: max(cab_flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
+    # The handle sits on the cab's own door wall, not on the plan's outline: the tractor's cab is narrower than the
+    # hull plan (0.42 of the width), so the max with the plan hung the handle 35 mm off the door in the air — the
+    # same fault the mirror had (turn 507).
+    door_flank = lambda z, y: cab_flank(z, y)
     add_door_handles(door_flank, belt - (belt - cab_bottom) * 0.16)
     def cab_seam_bottom(z):
         # the door gap lines stop on the fuel tank where it runs along the flank
