@@ -1742,7 +1742,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      skali (ped 0,20 × 0,48 ogniwa). Światło miększe (tylko `REG2_VK_UNIFORMS`): rampa na prześwietlenia powyżej
      0,80 (`min(c,0,80)+0,20·(1−exp(−(c−0,80)/0,20))`), dwa razy szerszy dysk półcienia w dzień (1,6 → 3,2
      texela), `kSunBounce` 0,18 → 0,26; średnia klatki w południe 72,3/78,3/73,0 → 71,9/75,6/70,0 (OpenGL 71,5/75,2/68,8).
-- 661: a closer vehicle camera and no self-tilt on ramps/stairs — `sDistanceScale` 2.5 -> 2.2 in a car (3.0 -> 2.7 in
+- 664: a closer vehicle camera and no self-tilt on ramps/stairs — `sDistanceScale` 2.5 -> 2.2 in a car (3.0 -> 2.7 in
   a tank; resting boom 1.95 -> 1.72 cells, at speed 2.20 -> 1.94); removed `BoomGroundRise`/`sRampPitch` from
   `BuildCamera` (the pitch no longer tilts with the slope: bil Lubyanka ramp car climb pitch -0.059..+0.058 ->
   view -0.060, on foot -0.060); `BoomTerrainLift` in `Clearance` stays; hidden bil run measured, `[camdbg]` wanted

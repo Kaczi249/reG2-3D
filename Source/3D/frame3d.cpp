@@ -228,14 +228,6 @@ const float kCarChaseMinBoom = 0.90f; // a vehicle boom shorter than this sits i
 // The underside of a flat lid with no wall on any side (a bridge deck, an elevated road plane) is its slab, the same
 // thickness the bake gives a road plane (world3d_bake.cpp, kSlabThickness); the space under it is open.
 const float kLidSlabThickness = 0.10f;
-// The camera's pitch follows the ground the boom stands over (see BoomGroundRise): sampled along the whole boom and
-// eased time-based, so a ramp or stair edge eases the pitch in and out instead of snapping it at a cell boundary.
-// The follow is capped below the steepest 45-degree stair; a ramp or stair landing behind that still needs more tilt
-// to clear it may go up to kCameraRampClearMax, and the boom's terrain lift (BoomTerrainLift) takes up anything left.
-const float kCameraRampPitchMax = 0.50f;
-const float kCameraRampClearMax = 0.70f;
-const float kCameraRampTauIn = 0.06f;  // seconds, the slope growing under the boom
-const float kCameraRampTauOut = 0.16f; // seconds, easing back to flat once the boom is off the ramp
 float sCameraDistanceNow = kCameraDistance;
 
 float sYaw;
@@ -1893,69 +1885,6 @@ bool GroundSurfaceNear(float wx, float wy, float zRef, float range, float* pHeig
     return found;
 }
 
-// The slope of the ground along the boom behind the character, sampled from the player's feet out to the boom's
-// length and least-squares fitted: height rise per cell of ground along the boom. Sampling the whole boom instead of
-// only the block under the feet makes the slope fade in and out over the boom length when the boom crosses a ramp or
-// stair edge, so the camera pitch follows the ground smoothly rather than stepping at the cell boundary. Also returns
-// the smallest downward tilt (as a tangent) that keeps a level ray from the focus above every sample with margin, so
-// the caller can pitch the boom just enough to clear a ramp or a stair landing behind the player.
-bool BoomGroundRise(const PortPass3D::Vec3& focus, float yaw, float wanted, float* pRise, float* pClearNeed)
-{
-    if (wanted <= 0.05f)
-    {
-        return false;
-    }
-    const float bx = -sinf(yaw), by = -cosf(yaw);
-    const float feet = focus.mZ - kFocusHeight;
-    const float margin = kCameraVerticalRadius + 0.06f;
-    float tSum = 0.0f, hSum = 0.0f, ttSum = 0.0f, thSum = 0.0f;
-    int count = 0;
-    float need = 0.0f;
-    float hPrev = feet, tPrev = 0.0f;
-    const int samples = 6;
-    for (int i = 1; i <= samples; i++)
-    {
-        const float t = wanted * static_cast<float>(i) / static_cast<float>(samples);
-        const float wx = focus.mX + bx * t;
-        const float wy = focus.mY + by * t;
-        const float range = (t - tPrev) * 1.2f + 0.35f;
-        float h;
-        if (!GroundSurfaceNear(wx, wy, hPrev, range, &h))
-        {
-            break;
-        }
-        hPrev = h;
-        tPrev = t;
-        tSum += t;
-        hSum += h;
-        ttSum += t * t;
-        thSum += t * h;
-        count++;
-        const float sampleNeed = (h + margin - focus.mZ) / t;
-        if (sampleNeed > need)
-        {
-            need = sampleNeed;
-        }
-    }
-    if (count < 2)
-    {
-        return false;
-    }
-    const float denom = static_cast<float>(count) * ttSum - tSum * tSum;
-    if (denom < 1e-5f)
-    {
-        return false;
-    }
-    float rise = (static_cast<float>(count) * thSum - tSum * hSum) / denom;
-    rise = ClampTo(rise, -1.1f, 1.1f);
-    *pRise = rise;
-    if (pClearNeed)
-    {
-        *pClearNeed = need;
-    }
-    return true;
-}
-
 // How far the camera eye must rise so the boom clears the ground along its length: the boom is sampled against the
 // ground surface near the feet, and the lift at the far end (scaled by the sample fraction along the boom) is the
 // largest one any sample needs. Clearance() tests the lifted ray, so a ramp or stair behind the player lifts the
@@ -2490,39 +2419,10 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     float yawUsed = viewYaw;
     if (!sTopDownAudit && !getenv("REG2_3D_NOCAMCOLLIDE"))
     {
-        // The boom tilts with the ground it stands over (a ramp, a stair, a sloped street), so the camera follows
-        // the slope and the eye stays above the surface all the way back. The slope is sampled along the whole boom
-        // (BoomGroundRise), so a ramp or stair edge fades the pitch in and out over the boom length instead of
-        // snapping it the frame the feet enter the ramp block; the ease is time-based so the same at any frame rate.
-        // The follow is capped, but a ramp or stair landing behind may ask for more tilt to clear it; the boom's
-        // terrain lift (BoomTerrainLift) covers anything still left.
-        float rampPitch = 0.0f;
-        float rise = 0.0f;
-        float clearNeed = 0.0f;
-        if (BoomGroundRise(focus, viewYaw, wanted, &rise, &clearNeed))
-        {
-            rampPitch = ClampTo(-atanf(rise), -kCameraRampPitchMax, kCameraRampPitchMax);
-            if (clearNeed > 0.0f)
-            {
-                // The clearance limit is on the whole view pitch (the player's own pitch plus the ramp's): the boom
-                // runs along the view, so it must end at or below -atan(clearNeed) to clear the ground behind.
-                const float clearRamp = -atanf(clearNeed) - pitch;
-                if (clearRamp < rampPitch)
-                {
-                    rampPitch = clearRamp;
-                }
-            }
-            rampPitch = ClampTo(rampPitch, -kCameraRampClearMax, kCameraRampPitchMax);
-        }
-        static float sRampPitch;
-        const float rampTau = fabsf(rampPitch) > fabsf(sRampPitch) ? kCameraRampTauIn : kCameraRampTauOut;
-        const float rampK = 1.0f - expf(-sWalkDt / rampTau);
-        sRampPitch += (rampPitch - sRampPitch) * rampK;
-        if (fabsf(sRampPitch) < 0.0004f)
-        {
-            sRampPitch = 0.0f;
-        }
-        pitch += sRampPitch;
+        // Turn 664: the camera keeps the player's own pitch on a ramp or a flight of stairs — the old slope follow
+        // (BoomGroundRise: the pitch tilted with the ground the boom stood over) made the view swing up and back by
+        // itself on every ramp. The boom's terrain lift (BoomTerrainLift, in Clearance) still raises the eye over
+        // ground behind so descending never shortens the boom, and that is all it does.
         // The boom's yaw may slide off the player's along a wall it grazes, so it keeps its length instead of
         // popping in towards the character (see BestBoomYaw). The slide eases in and out like the pitch fit below;
         // the script camera keeps the exact yaw it asked for.
@@ -8923,7 +8823,9 @@ void PresentTpp()
     // behind the car's nose whatever it is doing — reversing included.
     sChasing = false;
     sInTank = pPed && pPed->get_car() && pPed->get_car()->IsTank();
-    sDistanceScale = sInTank ? 3.0f : (pPed && pPed->get_car() ? 2.5f : 1.0f);
+    // Turn 664: a closer vehicle boom — 2.2 (was 2.5) in a car and 2.7 (was 3.0) in a tank, so the car fills more of
+    // the frame in normal driving.
+    sDistanceScale = sInTank ? 2.7f : (pPed && pPed->get_car() ? 2.2f : 1.0f);
     // REG2_3D_DISTSCALE: a scripted run picks the boom length straight away, so the vehicle-length boom can be
     // swept against walls without getting into a car first.
     if (const char* pDistScale = getenv("REG2_3D_DISTSCALE"))

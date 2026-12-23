@@ -23317,7 +23317,7 @@ realistyczne. zauważyłem, że samochody i pedy nie rzucają cienia w Vulkanie.
     is 51.29/55.14/49.30 against GL 60.65/61.87/54.34 (the GI's by-day redistribution, unchanged this turn).
 - **Docs**: this section; `docs-3d/PLAN-3D.md` bullet 657.
 
-## Turn 661 — a closer vehicle camera (2.2 / 2.7) and no self-tilting camera on ramps and stairs
+## Turn 664 — a closer vehicle camera (2.2 / 2.7) and no self-tilting camera on ramps and stairs
 
 The user: "czy mozesz odrobine przybliżyć kamere w pojazdach? w normalnej jeździe i 3D? wywal też efekt, że przy
 wchodzeniu po schodach/rampach kamera sama się ustawia".
@@ -23342,7 +23342,7 @@ wchodzeniu po schodach/rampach kamera sama się ustawia".
   0) and the chased car is visible at the new boom; in the open headroom 100, bonnet 0.00; the camera far from walls
   `distance 1.716` at rest; `upstream_report.py --check` green.
 - Docs: `README-3D.md` (the ramp paragraph rewritten, the CAMERA DISTANCE bullet with the vehicle scales, the
-  `REG2_3D_DISTSCALE` row), `PLAN-3D.md` 661.
+  `REG2_3D_DISTSCALE` row), `PLAN-3D.md` 664.
 
 ## Turn 663 — the flat wagon's deck ends at the art's own ends: the join pattern at both ends, the deck's outline run by run
 
