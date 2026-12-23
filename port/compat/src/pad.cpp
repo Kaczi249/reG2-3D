@@ -315,6 +315,19 @@ DWORD KeyFor(int control)
         {
             sKeys[i] = ReadControl("%d", i, kDefaultKeys[i]) & 0xFF;
         }
+        // reG2-3D: SPRINT, WEAPON WHEEL and PUNCH are newer than some settings files: a default the player already uses on
+        // another control stays unbound.
+        for (int i = kSprintControl; i < kNumBindings; i++)
+        {
+            const bool saved = ReadControl("%d", i, 0) != 0;
+            for (int j = 0; !saved && j < kNumBindings; j++)
+            {
+                if (j != i && (sKeys[j] == sKeys[i] || ReadControl("alt_%d", j, 0) == sKeys[i]))
+                {
+                    sKeys[i] = 0;
+                }
+            }
+        }
         sKeysRead = true;
         sKeysGeneration = port_RegistryGeneration();
     }
@@ -714,6 +727,19 @@ int port_GetPadBinding(int control)
         for (int i = 0; i < kNumBindings; i++)
         {
             sPad[i] = static_cast<int>(ReadControl("pad_%d", i, static_cast<DWORD>(kDefaultPad[i])));
+        }
+        // reG2-3D: as the keys (KeyFor), NEXT STATION too, but for a button that two controls share by default.
+        const DWORD kUnsaved = 0xFFFFFFFE; // -1 is a saved none
+        for (int i = kNextStationControl; i < kNumBindings; i++)
+        {
+            const bool saved = ReadControl("pad_%d", i, kUnsaved) != kUnsaved;
+            for (int j = 0; !saved && j < kNumBindings; j++)
+            {
+                if (kDefaultPad[j] != kDefaultPad[i] && sPad[j] == sPad[i])
+                {
+                    sPad[i] = -1;
+                }
+            }
         }
     }
     return sPad[control];
