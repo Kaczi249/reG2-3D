@@ -45,6 +45,8 @@ void port_PresentAgain();
 // reG2-3D (GitHub #214): the in-game zoom keys read the keyboard and stay out of the frontend.
 bool port_DikHeld(DWORD dik);
 bool port_FrontendActive();
+bool port_MenuUsesMouse(); // the frontend or the pause menu
+bool port_ChatTyping();
 #else
 namespace
 {
@@ -511,10 +513,11 @@ void BeforeStep()
 
 // reG2-3D: GitHub #214 — + and - zoom the camera in game without the pause menu: the OPTIONS ZOOM step in the
 // top-down view, the 3D view's CAMERA DISTANCE (10 % steps) behind the player; repeats while one is held. Not in a
-// paused game, the frontend or a text field.
+// paused game, the frontend or a text field, nor behind the pause menu, whose map zooms with the same keys: a network
+// game runs on there.
 void ZoomKeys()
 {
-    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer || gGame_0x40->IsPaused() || port_FrontendActive())
+    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer || gGame_0x40->IsPaused() || port_MenuUsesMouse() || port_ChatTyping())
     {
         return;
     }
