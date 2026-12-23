@@ -57,6 +57,7 @@
 #if defined(GTA2_PORT)
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
 #include "../port/src/rand/owner.hpp" // PortRand::Scope: who a random draw belongs to
+#include "../port/src/ptr_slot.hpp" // PtrSlot_Gone: the scripts' variables
 #endif
 
 // mLightFlags bits of CarLightFlags8: bEmergencyLights, bLightFlashing and bHeadlightFlash
@@ -6763,6 +6764,10 @@ void Car::PoolDeallocate()
     gCarManager_6C->DecrementAllocatedCarType(mCarKind);
 
     mCarId = 0;
+#if defined(GTA2_PORT)
+    // Port: a script's variable that names it keeps it as it was (despawned), not the next car in its place
+    PtrSlot_Gone(this, sizeof(*this));
+#endif
 }
 
 MATCH_FUNC(0x444860)
