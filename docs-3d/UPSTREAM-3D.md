@@ -102,6 +102,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/src/pause_menu.cpp` | 137 | pause-menu hooks for the full-screen tabs and the map page. |
 | `port/src/prompts.cpp` | 18 | prompt atlas lookups for the new arrow cells. |
 | `port/src/prompts.hpp` | 8 | declarations for the prompt atlas entries. |
+| `port/src/saves.cpp` | 4 | a damaged manual save is listed with its previous copy. |
 | `port/src/shot_flash.cpp` | 37 | 3D shot-flash hooks. |
 | `port/src/twin_stick.hpp` | 10 | declarations of the 3D twin-stick/aim functions. |
 
