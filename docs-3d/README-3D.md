@@ -6707,3 +6707,17 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Numbers: Garbage Truck 0.9500 → 0.9617, Tow Truck 0.9465 → 0.9589, Box Truck 0.9624 → 0.9713, Wreck 7 0.9435 →
   0.9557, Wreck 4 0.9424 → 0.9489, U-Jerk 0.9504 → 0.9553, Pickup 0.9614 → 0.9648, Fire Truck 0.9517 → 0.9544; 8 models
   rebuilt, fleet 388 651 triangles, slivers 16 892, plan IoU mean 0.9653, audits 83/83 clean.
+
+### Vulkan frame path: the shot build (turn 669)
+
+- **Per-draw frame blocks in the mapped buffer** (`vk3d.cpp`, `WriteModelBlock`): the colour pass's ModelFrame blocks
+  and the caster list's are written in place (no zeroed vector, no second copy), and a **rigid** draw (`uSkinned <= 0.5`)
+  writes its 17 rows and the attach matrix only — 336 B instead of 3 416 B; a skinned one (a walking ped) copies the
+  whole block including its 48 bones. The sprite-program blocks (SpriteFrame) take the same mapped write.
+- **World draw merging** (`appendDraw`/`pushDraw`): neighbouring world batches with the same texture and the same
+  flags (alpha, water, flat) that lie back to back in the vertex buffer become one `vkCmdDraw` — 4 233 → 1 161 draws
+  at a busy junction. `REG2_3D_VKNOMERGE=1` (read every shot, so the API `env` flips it live) disables it for an A/B.
+- **Batch cull**: a bounding-sphere pre-test (the batch's `mRadius`) rejects the batches behind or well outside the
+  view before the 8-corner frustum test; the survivors still take the exact test, so the draw list is unchanged.
+- `REG2_3D_VULKANFRAMEDBG=1` prints each build step's running total (`modelblocks`, `caster models`, `caster sprites`,
+  `buffers`, `sets+textures` …); the average build-step line now keeps 24 steps instead of 16.

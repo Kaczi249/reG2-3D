@@ -764,6 +764,22 @@ bool UploadBuffer(VkBuffer buffer, VkDeviceMemory memory, const void* pData, uns
     return true;
 }
 
+// Turn 668: one ModelFrame block (PortVkModels::Block) written straight into host memory. A draw the shader skips
+// the skinning of (uSkinned <= 0.5 — a rigid car, a prop, a tree) only reads the rows and the attach matrix (336 B);
+// its 48 bones (3 072 B, all zeros) are never read, so they are copied only for a skinned draw (a walking ped's
+// body). The blocks used to be memcpy'd whole into a zeroed vector and from there into the buffer — 3.4 KB and two
+// copies per draw, ~3 MB a list at a busy junction, which was the shot's build time.
+void WriteModelBlock(unsigned char* pDst, const PortVkModels::Block& block)
+{
+    if (block.mRows[2][3] > 0.5f)
+    {
+        memcpy(pDst, &block, sizeof(block));
+        return;
+    }
+    memcpy(pDst, &block.mRows[0][0], sizeof(block.mRows));
+    memcpy(pDst + offsetof(PortVkModels::Block, mAttachMatrix), block.mAttachMatrix, sizeof(block.mAttachMatrix));
+}
+
 void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, unsigned int baseMip,
                    unsigned int levelCount, VkImageLayout oldLayout, VkImageLayout newLayout,
                    VkPipelineStageFlags srcStage, VkAccessFlags srcAccess, VkPipelineStageFlags dstStage,
@@ -3468,10 +3484,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // Turn 344: the build steps are timed into accumulators and printed as an average with the shadow-only summary
     // (a log line per step costs milliseconds on Windows when stderr is piped — more than the step itself), and
     // printed per shot only under REG2_3D_VULKANFRAMEDBG.
+    const int kBuildSteps = 24;
     struct BuildSteps
     {
-        const char* mName[16] = {};
-        double mMs[16] = {};
+        const char* mName[24] = {};
+        double mMs[24] = {};
         int mIndex;
         int mShots;
         std::chrono::steady_clock::time_point mLast;
@@ -3495,7 +3512,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             sSteps.mIndex = 0;
             sSteps.mLast = now;
         }
-        if (sSteps.mIndex < 16)
+        if (sSteps.mIndex < kBuildSteps)
         {
             sSteps.mName[sSteps.mIndex] = pName;
             sSteps.mMs[sSteps.mIndex] += std::chrono::duration<double, std::milli>(now - sSteps.mLast).count();
@@ -4556,10 +4573,40 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
 
     // The colour pass's draw list: the fallback floor and the sea ring first, then every batch the camera's box test
     // keeps (the same 8-corner test world3d.cpp Draw runs), in the same order and with the same flags.
+    // Turn 668: neighbouring batches with the same texture and flags that lie back to back in the vertex buffer are
+    // one draw — the batches of a tile's faces and its neighbours' are contiguous, so a street becomes a handful of
+    // vkCmdDraw calls instead of one per face batch (4 233 draws in view at a junction before, see the count in the
+    // shot log). The triangles, their order and the pipeline state are unchanged: one draw of N+M vertices is the
+    // two draws of N and M.
     std::vector<WorldDraw> draws;
+    auto appendDraw = [&draws](const WorldDraw& d) {
+        if (!draws.empty())
+        {
+            WorldDraw& last = draws.back();
+            if (last.mTexture == d.mTexture && last.mAlpha == d.mAlpha && last.mWater == d.mWater &&
+                last.mFlat == d.mFlat && last.mFirstVertex + static_cast<unsigned int>(last.mVertexCount) == d.mFirstVertex)
+            {
+                last.mVertexCount += d.mVertexCount;
+                return;
+            }
+        }
+        draws.push_back(d);
+    };
+    // Read every shot so the API `env` command can A/B it in one process.
+    const bool sNoMerge = getenv("REG2_3D_VKNOMERGE") != nullptr;
+    auto pushDraw = [&](const WorldDraw& d) {
+        if (sNoMerge)
+        {
+            draws.push_back(d);
+        }
+        else
+        {
+            appendDraw(d);
+        }
+    };
     if (hasGround)
     {
-        draws.push_back({groundFirst, groundBatch.mVertexCount, groundBatch.mTexture, false, false, groundBatch.mFlat});
+        pushDraw({groundFirst, groundBatch.mVertexCount, groundBatch.mTexture, false, false, groundBatch.mFlat});
     }
     // The water's mirror holds what the water shows (world3d.cpp Draw's reflection branch): the sea ring is skipped
     // there, alpha-tested batches are left out and the batches are culled to REG2_3D_REFLECTREACH cells (60) around
@@ -4569,7 +4616,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const float reflectReach2 = sReflectReach * sReflectReach;
     if (hasOcean && !params.mReflectionMode)
     {
-        draws.push_back({oceanFirst, oceanBatch.mVertexCount, oceanBatch.mTexture, false, true, false});
+        pushDraw({oceanFirst, oceanBatch.mVertexCount, oceanBatch.mTexture, false, true, false});
     }
     const float eye[3] = {params.mFrame[0][0], params.mFrame[0][1], params.mFrame[0][2]};
     const float right[3] = {params.mFrame[1][0], params.mFrame[1][1], params.mFrame[1][2]};
@@ -4601,6 +4648,38 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 continue;
             }
         }
+        // Turn 668: the batch's bounding sphere first — three dot products reject the batches far behind or well
+        // outside the view instead of the eight corner projections (10 542 batches at a junction, ~3 500 in view).
+        // The sphere test only ever rejects what the corner test would reject too (radius = the batch's own bounding
+        // radius), so the draw list stays exactly the one the corner test alone produced.
+        static const bool sNoCull = getenv("REG2_3D_VKNOCULL") != nullptr;
+        if (!sNoCull && batch.mRadius > 0.0f)
+        {
+            const float cx = batch.mCentre[0] - eye[0];
+            const float cy = batch.mCentre[1] - eye[1];
+            const float cz = batch.mCentre[2] - eye[2];
+            const float forward = cx * fwd[0] + cy * fwd[1] + cz * fwd[2];
+            // Entirely behind the plane the corner test rejects at (nearest corner < -radius): the nearest point of
+            // the sphere is at forward - radius.
+            if (forward < -2.0f * batch.mRadius)
+            {
+                continue;
+            }
+            // Wholly in front: the screen edges are planes side = forward*tanX (up = forward*tanY) and the sphere
+            // reaches radius·(1 + tan) past its centre's value of each. Outside both edges of one axis is outside.
+            if (forward > batch.mRadius)
+            {
+                const float side = cx * right[0] + cy * right[1] + cz * right[2];
+                const float above = cx * up[0] + cy * up[1] + cz * up[2];
+                const float slackX = batch.mRadius * (1.0f + tanX) + 0.05f;
+                const float slackY = batch.mRadius * (1.0f + tanY) + 0.05f;
+                if (side > forward * tanX + slackX || side < -(forward * tanX + slackX) ||
+                    above > forward * tanY + slackY || above < -(forward * tanY + slackY))
+                {
+                    continue;
+                }
+            }
+        }
         float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
         for (int corner = 0; corner < 8; corner++)
         {
@@ -4620,7 +4699,6 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             bottommost = forward * tanY + above > bottommost ? forward * tanY + above : bottommost;
         }
         const float kMargin = 0.05f;
-        static const bool sNoCull = getenv("REG2_3D_VKNOCULL") != nullptr;
         if (!sNoCull && (nearest < -batch.mRadius || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
                          bottommost < -kMargin))
         {
@@ -4630,8 +4708,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             continue;
         }
-        draws.push_back({batchFirst[static_cast<size_t>(i)], batch.mVertexCount, batch.mTexture, batch.mAlpha,
-                         batch.mWater, false});
+        pushDraw({batchFirst[static_cast<size_t>(i)], batch.mVertexCount, batch.mTexture, batch.mAlpha,
+                  batch.mWater, false});
         visibleBatches++;
     }
 
@@ -4653,7 +4731,20 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     if (haveModels)
     {
         std::map<std::array<int, PortVkModels::kTextureSlots>, int> groupIndex;
-        std::vector<unsigned char> blocks(static_cast<size_t>(modelDrawCount) * kModelStride, 0);
+        // Turn 668: written into the mapped buffer (no zeroed vector, no second copy) — see WriteModelBlock.
+        const unsigned int blockBytes = static_cast<unsigned int>(modelDrawCount) * kModelStride;
+        if (!EnsureBuffer(blockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mModelBuffer, &o.mModelMemory,
+                          &o.mModelCapacity))
+        {
+            Log("model buffers failed");
+            return false;
+        }
+        void* pMapped = nullptr;
+        if (sVk.vkMapMemory(sDevice, o.mModelMemory, 0, blockBytes, 0, &pMapped) != VK_SUCCESS)
+        {
+            Log("model buffer map failed");
+            return false;
+        }
         int usable = 0;
         for (int i = 0; i < modelDrawCount; i++)
         {
@@ -4669,7 +4760,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 continue;
             }
-            memcpy(&blocks[static_cast<size_t>(i) * kModelStride], &pDraw->mBlock, kModelBlockBytes);
+            WriteModelBlock(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(i) * kModelStride,
+                            pDraw->mBlock);
             modelRanges[static_cast<size_t>(i)].mMesh = pMesh;
             std::array<int, PortVkModels::kTextureSlots> texKey;
             for (int t = 0; t < PortVkModels::kTextureSlots; t++)
@@ -4690,22 +4782,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             usable++;
         }
-        modelSetCount = static_cast<int>(modelGroupKeys.size());
-        if (usable > 0)
-        {
-            const unsigned int blockBytes = static_cast<unsigned int>(blocks.size());
-            if (!EnsureBuffer(blockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mModelBuffer, &o.mModelMemory,
-                              &o.mModelCapacity) ||
-                !UploadBuffer(o.mModelBuffer, o.mModelMemory, &blocks[0], blockBytes))
-            {
-                Log("model buffers failed");
-                return false;
-            }
-        }
-        else
-        {
-            modelSetCount = 0;
-        }
+        sVk.vkUnmapMemory(sDevice, o.mModelMemory);
+        modelSetCount = usable > 0 ? static_cast<int>(modelGroupKeys.size()) : 0;
     }
 
     stamp("modelblocks");
@@ -4732,7 +4810,21 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     if (haveSprites)
     {
-        std::vector<unsigned char> blocks(static_cast<size_t>(spriteDrawCount) * kSpriteSlice, 0);
+        // Turn 668: the sprite blocks go straight into the mapped buffer, as the model blocks do (no zeroed vector:
+        // the twenty floats a slice uses are all written here, the rest of the 512-byte stride is padding).
+        const unsigned int blockBytes = static_cast<unsigned int>(spriteDrawCount) * kSpriteSlice;
+        if (!EnsureBuffer(blockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mSpriteBuffer, &o.mSpriteMemory,
+                          &o.mSpriteCapacity))
+        {
+            Log("sprite buffers failed");
+            return false;
+        }
+        void* pMapped = nullptr;
+        if (sVk.vkMapMemory(sDevice, o.mSpriteMemory, 0, blockBytes, 0, &pMapped) != VK_SUCCESS)
+        {
+            Log("sprite buffer map failed");
+            return false;
+        }
         std::map<int, int> spriteGroupIndex;
         for (int i = 0; i < spriteDrawCount; i++)
         {
@@ -4741,7 +4833,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 continue;
             }
-            float* pRows = reinterpret_cast<float*>(&blocks[static_cast<size_t>(i) * kSpriteSlice]);
+            float* pRows = reinterpret_cast<float*>(static_cast<unsigned char*>(pMapped) +
+                                                     static_cast<size_t>(i) * kSpriteSlice);
             pRows[0] = pDraw->mCentre[0];
             pRows[1] = pDraw->mCentre[1];
             pRows[2] = pDraw->mCentre[2];
@@ -4775,15 +4868,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 spriteGroupOfDraw[static_cast<size_t>(i)] = groupIt->second;
             }
         }
+        sVk.vkUnmapMemory(sDevice, o.mSpriteMemory);
         spriteSetCount = static_cast<int>(spriteTextures.size());
-        const unsigned int blockBytes = static_cast<unsigned int>(blocks.size());
-        if (!EnsureBuffer(blockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mSpriteBuffer, &o.mSpriteMemory,
-                          &o.mSpriteCapacity) ||
-            !UploadBuffer(o.mSpriteBuffer, o.mSpriteMemory, &blocks[0], blockBytes))
-        {
-            Log("sprite buffers failed");
-            return false;
-        }
     }
 
     stamp("spriteblocks");
@@ -4799,7 +4885,21 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     if (haveCasterModels)
     {
         std::map<int, int> groupIndex;
-        std::vector<unsigned char> blocks(static_cast<size_t>(casterModelCount) * kModelStride, 0);
+        // Turn 668: mapped write, as in the colour pass — the caster list is the bigger of the two (a body is in
+        // the near cascade three times: near, far and one lamp tile per slot it touches).
+        const unsigned int blockBytes = static_cast<unsigned int>(casterModelCount) * kModelStride;
+        if (!EnsureBuffer(blockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mCasterModelBuffer,
+                          &o.mCasterModelMemory, &o.mCasterModelCapacity))
+        {
+            Log("caster model buffers failed");
+            return false;
+        }
+        void* pMapped = nullptr;
+        if (sVk.vkMapMemory(sDevice, o.mCasterModelMemory, 0, blockBytes, 0, &pMapped) != VK_SUCCESS)
+        {
+            Log("caster model buffer map failed");
+            return false;
+        }
         int usable = 0;
         for (int i = 0; i < casterModelCount; i++)
         {
@@ -4815,7 +4915,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 continue;
             }
-            memcpy(&blocks[static_cast<size_t>(i) * kModelStride], &pDraw->mBlock, kModelBlockBytes);
+            WriteModelBlock(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(i) * kModelStride,
+                            pDraw->mBlock);
             casterModelRanges[static_cast<size_t>(i)].mMesh = pMesh;
             // The depth-pass model fragment samples only the sheet (binding 1) for the foliage cut-out, so the set
             // is grouped by that texture alone.
@@ -4834,23 +4935,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             usable++;
         }
-        casterModelSetCount = static_cast<int>(casterModelTextures.size());
-        if (usable > 0)
-        {
-            const unsigned int blockBytes = static_cast<unsigned int>(blocks.size());
-            if (!EnsureBuffer(blockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mCasterModelBuffer,
-                              &o.mCasterModelMemory, &o.mCasterModelCapacity) ||
-                !UploadBuffer(o.mCasterModelBuffer, o.mCasterModelMemory, &blocks[0], blockBytes))
-            {
-                Log("caster model buffers failed");
-                return false;
-            }
-        }
-        else
-        {
-            casterModelSetCount = 0;
-        }
+        sVk.vkUnmapMemory(sDevice, o.mCasterModelMemory);
+        casterModelSetCount = usable > 0 ? static_cast<int>(casterModelTextures.size()) : 0;
     }
+    stamp("caster models");
     if (haveCasterSprites)
     {
         std::vector<unsigned char> blocks(static_cast<size_t>(casterSpriteCount) * kSpriteSlice, 0);
@@ -4906,6 +4994,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
         }
     }
+    stamp("caster sprites");
     // Turn 345: the top-down view's sprite cards (tdsprites.cpp CaptureVulkanCards): an upright quad per card in the
     // world vertex format, drawn by the shadow passes with the world's depth pipeline (the alpha cut-out is the
     // sprite's silhouette). One descriptor set per card texture, under the shadow layout.
@@ -6231,7 +6320,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 fprintf(stderr, "[vk3d] shadow-only shots: %d, avg total %.2f ms (build %.2f, gpu %.2f, %u kB):",
                         sShots, sTotalMs / sShots, sBuildMs / sShots, sGpuMs / sShots, totalBytes / 1024u);
-                for (int i = 0; i < sSteps.mIndex && i < 16; i++)
+                for (int i = 0; i < sSteps.mIndex && i < kBuildSteps; i++)
                 {
                     if (sSteps.mName[i])
                     {
@@ -6243,7 +6332,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 sBuildMs = 0.0;
                 sGpuMs = 0.0;
                 sShots = 0;
-                for (int i = 0; i < 16; i++)
+                for (int i = 0; i < kBuildSteps; i++)
                 {
                     sSteps.mMs[i] = 0.0;
                 }

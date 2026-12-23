@@ -23518,3 +23518,38 @@ sets, `test_build_car.py` passes, plan IoU mean **0.9646 → 0.9653**.
 Worst plan scores now: Rumbler 071 0.9360, Furore GT 083 0.9371, Sports Limousine 033 0.9374 (the passenger
 cabin-span flattening, deliberate), Truck Cab SX 064 0.9378 (its hood/cab/chassis outline), Wreck 9 081 0.9386 (a
 shattered shell), then the wrecks 078 0.9451 and the Transporter 066 0.9468 / Compact 036 0.9470.
+
+## Turn 669 — Vulkan frame: the shot's build path (per-draw blocks written straight into the mapped buffers, rigid draws without the 3 KB of bones, one draw per run of same-state world batches, a sphere pre-test in the cull)
+
+The user: "światło wygląda ok, poproszę dalsze optymalizacje renderera i dopracowania ostatnich szlifów." With the
+EGL dma-buf hand-off working (PR #36) the frame is CPU-bound: at the reference view (TPP, 90/96, hour 12, clear,
+2560×1440, `REG2_3D_PROF=1 REG2_3D_VULKANFRAMEDBG=1`) the frame period was one ~144 Hz refresh (6.9 ms) with
+`compose` 4.8–5.2 ms of it, the two Vulkan shots' **build** 2.1–2.6 ms each (colour) and 2.3–2.8 ms (reflection).
+`REG2_3D_VULKANFRAMEDBG=1`'s per-step stamps put it on the per-draw frame blocks: `modelblocks` ~0.5 ms, the caster
+list ~0.75 ms, `cull` ~0.2 ms.
+
+- **Per-draw blocks written into the mapped buffer** (`vk3d.cpp`, `WriteModelBlock`). The colour list and the
+  caster list each built a zeroed `std::vector<unsigned char>` of `draws × 3 584 B` and then `UploadBuffer` copied
+  it again to the buffer: 841 colour draws and **2 007 caster draws** at the junction = 3 MB + 7 MB of copies per
+  shot, on top of the zero fill. Now the buffer is mapped once per shot and each draw's block is written in place —
+  and a **rigid** draw (`uSkinned <= 0.5`: a car, a prop, a tree) writes only its 17 rows + the attach matrix
+  (**336 B**); its 48 bones (3 072 B, all zeros) are read only under `uSkinned > 0.5` (a walking ped; `models.vert.glsl`)
+  and are copied only then. The sprite-program blocks (colour and casters) take the same mapped write. The build step
+  summary also grew from 16 to 24 slots so the newer `caster models` / `caster sprites` stamps stay in the average.
+- **One draw per run of same-state world batches** (`appendDraw`/`pushDraw` in the colour pass's draw list). The
+  view's 4 232 batches come cell by cell; neighbouring batches with the same texture and flags (alpha, water, flat)
+  that lie back to back in the vertex buffer are merged into one `vkCmdDraw`: **4 233 → 1 161 draws** at the
+  reference view (`[vk3d] world: 1161 draws (4232 batches in view of 10542)`), the record step 0.22 → 0.12 ms.
+  `REG2_3D_VKNOMERGE=1` keeps the old one-draw-per-batch list for an A/B (read every shot, so the API `env` command
+  flips it in one process).
+- **Sphere pre-test before the 8-corner frustum test** in the same cull: the batch's own bounding radius (`mRadius`)
+  rejects the batches far behind or well outside the view with three dot products; survivors still go through the
+  exact corner test, so the draw list is bit-identical (4 233 draws in view before and after). `cull` 0.24 → 0.13 ms.
+- **Measured**: stamps on a quiet GPU — colour shot **build 1.64 → 0.77 ms** (`modelblocks` 0.52 → 0.24,
+  `caster models` +0.74 → +0.25, `cull` 0.24 → 0.13), reflection shot build 1.59 → 0.66 ms; the colour shot total
+  4.1 → 2.9 ms. An in-process A/B of the merge switch: build 1.25–1.33 (merge off, 4 233 draws) against 0.73–0.84
+  (merge on, 1 161 draws). On the loaded machine (other sessions building) the medians were 2.62/2.75 → 1.60/1.52
+  and fps 100 → 141 at the same view. GPU stage stamps are unchanged by the merge (`sky+world` 1.3 ms both ways —
+  the driver already handled the tiny draws), so this is a CPU win, not a GPU one.
+- **Checked**: the same view renders complete (screenshot: street, bus, peds, HUD); GL renderer untouched (all the
+  changes are in `vk3d.cpp`); `REG2_3D_VKNOMERGE=1` reproduces the old draw count.
