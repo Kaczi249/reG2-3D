@@ -66,7 +66,7 @@ void PedGroup::ClearGroupData()
     for (s32 i = 0; i < 9; ++i)
     {
 #if defined(GTA2_PORT)
-        if (mPedList[i] != NULL && mPedList[i]->mPedGroup == this) // Port: not one who is in another group by now (RemovePed)
+        if (mPedList[i] != NULL && mPedList[i]->mPedGroup == this) // Port: not one who is in another group by now
 #else
         if (mPedList[i] != NULL)
 #endif
@@ -560,13 +560,6 @@ void PedGroup::RemovePed(Ped* pPed)
             }
 
             Ped* pNewLeader = mPedList[0];
-#if defined(GTA2_PORT)
-            // Port: only a dead paramedic stays listed past the count, and whoever had his place in the pool by now took over
-            if (!mCount34 && pNewLeader && pNewLeader->get_occupation() != ped_ocupation_enum::paramedic_23)
-            {
-                pNewLeader = NULL;
-            }
-#endif
             if (pNewLeader && !pNewLeader->isDead())
             {
                 PromoteMemberToLeader(0);
@@ -1370,6 +1363,29 @@ PedGroup* PedGroup::New()
     }
     return NULL;
 }
+
+#if defined(GTA2_PORT)
+// Port: he leaves the pool. Ped::Deallocate took him out of his group, but one that a script had taken him from still has
+// him as its leader or member, and a crew's still lists a dead paramedic past the count (RemovePed).
+void PedGroup::PortForget(Ped* pPed)
+{
+    for (PedGroup& group : pedGroups)
+    {
+        if (group.mPedLeader == pPed)
+        {
+            group.ClearGroupData();
+        }
+        group.RemovePed(pPed);
+        for (Ped*& pMember : group.mPedList)
+        {
+            if (pMember == pPed)
+            {
+                pMember = NULL;
+            }
+        }
+    }
+}
+#endif
 
 MATCH_FUNC(0x4cb860)
 PedGroup::PedGroup()
