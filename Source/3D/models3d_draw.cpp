@@ -7940,6 +7940,8 @@ void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float
 } // namespace
 #endif
 
+static void DrawEffects(const GLFuncs& gl, bool marks);
+
 void Draw(const GLFuncs& gl)
 {
     if (!sReady || sInstances.empty())
@@ -8017,6 +8019,10 @@ void Draw(const GLFuncs& gl)
         }
     }
 
+    if (!shadowPass && !lampPass)
+    {
+        DrawEffects(gl, true);
+    }
     // The sprites pass: visible billboards, and in the depth passes the same sprites as upright cards at their own
     // angle (alpha-tested in the fragment shader) so a fence, a lamp post, a bin or a pick-up casts its own shape
     // into the sun's map the way the top-down view does — the 3D depth pass used to skip sprites entirely, which
@@ -9561,9 +9567,26 @@ void Draw(const GLFuncs& gl)
             gl.glUniform1f(sSpriteEmissive, 0.0f);
         }
     }
-    // The port's own 3D particle effects (smoke, fire, sparks, water spray, flashes): soft tinted billboards with
-    // procedural textures, alpha-blended smoke first and the additive fire/sparks over it, neither writing depth.
-    if (!shadowPass && !lampPass && sSpriteProgram != 0 && !sEffects.empty())
+    if (!shadowPass && !lampPass)
+    {
+        DrawEffects(gl, false);
+    }
+    gl.glBindVertexArray(0);
+    gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    if (!shadowPass)
+    {
+        gl.glDisable(GL_BLEND);
+        gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+}
+
+// The port's own 3D particle effects (smoke, fire, sparks, water spray, flashes): soft tinted billboards with
+// procedural textures, alpha-blended smoke first and the additive fire/sparks over it, neither writing depth.
+// marks: only what lies blended on the ground (scorch marks, shards, casings), before the cards, models and smoke
+// that stand on it; the rest after them. The cards from above leave no depth a mark could be tested against.
+static void DrawEffects(const GLFuncs& gl, bool marks)
+{
+    if (sSpriteProgram != 0 && !sEffects.empty())
     {
         EnsureEffectTextures(gl);
         gl.glUseProgram(sSpriteProgram);
@@ -9581,7 +9604,7 @@ void Draw(const GLFuncs& gl)
         // edge. Flat quads and the no-depth ones (the muzzle flash over the bodies) keep the fade at 0.
         const float softFx = PortPass3D::SoftFxDistance();
         GLuint softDepth = 0;
-        if (softFx > 0.0f && !PortPass3D::VulkanOnly() && !PortPass3D::ReflectionClipOn())
+        if (!marks && softFx > 0.0f && !PortPass3D::VulkanOnly() && !PortPass3D::ReflectionClipOn())
         {
             softDepth = PortPass3D::CaptureSoftFxDepth(gl);
         }
@@ -9631,7 +9654,7 @@ void Draw(const GLFuncs& gl)
                 for (size_t i = 0; i < sEffects.size(); i++)
                 {
                     const EffectQuad& e = sEffects[i];
-                    if (e.mAdditive != additive || e.mNoDepth != (over == 1))
+                    if (e.mAdditive != additive || e.mNoDepth != (over == 1) || (e.mFlat && !e.mAdditive) != marks)
                     {
                         continue;
                     }
@@ -9671,17 +9694,11 @@ void Draw(const GLFuncs& gl)
         }
         gl.glEnable(GL_DEPTH_TEST);
         gl.glDepthMask(GL_TRUE);
+        gl.glDisable(GL_BLEND);
         gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gl.glUniform1f(sSpriteSoft, 0.0f);
         gl.glUniform1f(sSpriteEmissive, 0.0f);
         gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
-    }
-    gl.glBindVertexArray(0);
-    gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-    if (!shadowPass)
-    {
-        gl.glDisable(GL_BLEND);
-        gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
 }
 
