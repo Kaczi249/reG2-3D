@@ -908,7 +908,7 @@ game's own top-down camera (`frame3d.cpp`: `sVkTopDown` in `PollToggle`, eye = `
 `CurrentTopDownPose()`'s height and focal, `BuildCameraBasis(kTopDownYaw, kTopDownPitch)`), the world pass (`world.*`)
 and the original sprites as billboards (`SpritesInsteadOfModels`); `SkipsWorld2D` skips the game's tiles, the
 `TopDownLighting` GL shadow-map path returns early (the colour shot renders and samples its own shadow maps) and
-`RenderFullFrame` runs without the post pass (`PortPass3D::SetTopDownFrame`/`TopDownFrame`). Measured: 80–98 fps in 2D
+`RenderFullFrame` runs the post pass for ANTI-ALIASING alone (`PortPass3D::SetTopDownFrame`/`TopDownFrame`). Measured: 80–98 fps in 2D
 Vulkan vs 107–144 GL 2D, TPP and live OPENGL↔VULKAN switching unchanged.
 
 **Turn 356** — leaving the Vulkan top-down restores the 3D camera (the audit branch no longer writes sYaw/sPitch/sDistance; the 2D→TPP→2D state stays 0 / -0.060 / 0.78); soft penumbra in the shared core's \ShadowTaps\ (tap ramp over a texel width); day sky/ground hemisphere ambient (0.16 + 0.84·night).

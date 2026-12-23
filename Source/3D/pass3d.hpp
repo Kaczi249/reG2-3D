@@ -268,8 +268,8 @@ bool VulkanOnly();
 // 4 the lamp atlas, 0 both — and uploads them into the GL depth textures `ShadowTexture()` / `LampShadowTexture()`
 // return, which is what the 2D shader still samples.
 bool TopDownShadowsVulkan();
-// Turn 355: the frame is the Vulkan top-down view (the world pass from the game's own top-down camera with sprites
-// instead of models). The per-frame Vulkan picture then has no post pass — the 2D view never had one.
+// Turn 355: the frame is the top-down view: the world pass from the game's own top-down camera with sprites instead of
+// models, and without the faces the bake added.
 void SetTopDownFrame(bool on);
 bool TopDownFrame();
 void BeginVulkanShadowCapture();
