@@ -1984,10 +1984,12 @@ def loft_quad(v0, v1, v2, v3, p0, p1, q1, q0, material, outward):
 
 def pierced_slab(stations, y_bottom, y_top, gaps, material):
     """A flat slab through (z, half_width) stations with see-through gaps cut in it — the deck a sprite draws open
-    (the Transporter's slotted carrier deck, turn 656). `gaps` is a list of (z0, z1, [(x0, x1), ...]): the hole is
-    the listed x intervals inside the band z0..z1. The top and bottom faces are cut at every hole edge, each hole
-    gets its own walls and the end caps are the solid part of the end cross-section, so the mesh stays closed
-    without a boolean and a gap that reaches the end of the slab stays open."""
+    (the Transporter's slotted carrier deck, turn 657; the flat wagon's, turn 658). `gaps` is a list of
+    (z0, z1, [(x0, x1), ...]): the hole is the listed x intervals inside the band z0..z1. The top and bottom faces
+    are cut at every hole edge, each hole gets its own walls and the end caps are the solid part of the end
+    cross-section, so the mesh stays closed without a boolean and a gap that reaches the end of the slab stays open.
+    The slab is square: its top and bottom are the full measured half width, so a gap edge can never end up outside
+    the surface it opens in (a chamfered rim put the flat wagon's underside inside its sprite's outer slot)."""
     def half_at(z):
         if z <= stations[0][0]:
             return stations[0][1]
@@ -2037,10 +2039,11 @@ def pierced_slab(stations, y_bottom, y_top, gaps, material):
             left = x1
         cells.append((left, None))
         for xl, xr in cells:
-            la, lb = (-ha if xl is None else xl), (-hb if xl is None else xl)
-            ra, rb = (ha if xr is None else xr), (hb if xr is None else xr)
-            quad((la, y_top, za), (ra, y_top, za), (rb, y_top, zb), (lb, y_top, zb), material, (0.0, 1.0, 0.0))
-            quad((la, y_bottom, za), (ra, y_bottom, za), (rb, y_bottom, zb), (lb, y_bottom, zb),
+            quad((-ha if xl is None else xl, y_top, za), (ha if xr is None else xr, y_top, za),
+                 (hb if xr is None else xr, y_top, zb), (-hb if xl is None else xl, y_top, zb),
+                 material, (0.0, 1.0, 0.0))
+            quad((-ha if xl is None else xl, y_bottom, za), (ha if xr is None else xr, y_bottom, za),
+                 (hb if xr is None else xr, y_bottom, zb), (-hb if xl is None else xl, y_bottom, zb),
                  material, (0.0, -1.0, 0.0))
         for side in (-1.0, 1.0):
             quad((side * ha, y_bottom, za), (side * ha, y_top, za), (side * hb, y_top, zb),
@@ -7632,11 +7635,40 @@ def build_onebox(bus_style=True):
     have_rear_doors = rear_door_span() is not None
     # A box body gets the same treatment, gentler: the roof and the bonnet crowned by a few percent of the height
     # and the flank swollen a couple of percent at mid height, so the paint catches a gradient along the panel.
-    box_used = loft(stations, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
-                    cap_rear=not have_rear_doors, crown=0.05, bulge=0.020)
+    if flatbed:
+        # The flat wagon's sprite draws its deck open: two slotted columns inside the deck (cols 32..33 / 54..55 of
+        # its 88 x 256 art), two at the rim (cols 8..9 / 78..79, the gap between the side plank and the deck) and a
+        # slot behind the rear buffer beam (rows 6..9, cols 42..45) — 396 art px the closed loft covered (turn 658).
+        gap_art = [(6, 9, [(42, 45)]),
+                   (70, 77, [(8, 9), (78, 79)]), (88, 95, [(8, 9), (78, 79)]),
+                   (104, 105, [(32, 33), (54, 55)]), (106, 109, [(8, 9), (32, 33), (54, 55), (78, 79)]),
+                   (110, 113, [(8, 9), (78, 79)]), (116, 123, [(32, 33), (54, 55)]),
+                   (124, 127, [(8, 9), (32, 33), (54, 55), (78, 79)]), (128, 129, [(8, 9), (32, 33), (78, 79)]),
+                   (130, 131, [(8, 9), (78, 79)]), (134, 141, [(32, 33), (54, 55)]),
+                   (142, 147, [(8, 9), (32, 33), (54, 55), (78, 79)]), (148, 149, [(8, 9), (78, 79)]),
+                   (154, 157, [(32, 33), (54, 55)]), (162, 169, [(8, 9), (78, 79)]),
+                   (180, 187, [(8, 9), (78, 79)]), (200, 201, [(8, 9), (78, 79)])]
+        deck_gaps = [(length * 0.5 - ((r1 + 1) / float(art_h)) * length,
+                      length * 0.5 - (r0 / float(art_h)) * length,
+                      [((c0 - art_w * 0.5) * cell_x, (c1 + 1 - art_w * 0.5) * cell_x) for c0, c1 in spans])
+                     for r0, r1, spans in gap_art]
+        # A plank deck has square edges: the loft's barrel section narrowed to 0.84 of the half width at the
+        # underside, which put the rim's own outline inside the sprite's outer slot (cols 8..9 at 0.77..0.82 of the
+        # half), so the deck is the full measured outline from the underside to the top.
+        pierced_slab([(st[0], st[1]) for st in stations], body_bottom, body_top(0.0), deck_gaps, PAINT)
+        box_used = stations
+        BODY.last_arch_cuts = []
+    else:
+        box_used = loft(stations, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
+                        cap_rear=not have_rear_doors, crown=0.05, bulge=0.020)
 
     def box_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]
+        if flatbed:
+            # The flat wagon's deck is a square slab now (pierced_slab): its flank is the measured half width all the
+            # way up, so the details placed on it (`flank(z, y)`) sit on the slab's own face (turn 658).
+            return [((half, y_bottom), (1.0, 0.0), -1), ((half, y_top), (1.0, 0.0), -1),
+                    ((-half, y_top), (-1.0, 0.0), -1), ((-half, y_bottom), (-1.0, 0.0), -1)]
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         return rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=8 if barrel else 6,
                                extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
@@ -7939,15 +7971,19 @@ def build_onebox(bus_style=True):
             deck = car_height
             deck_half = max(0.02, flank(0.0, deck - 0.004))
             sill_h = max(0.030, (car_height - body_bottom) * 0.62)
-            sill_w = max(0.018, deck_half * 0.13)
+            # The sill stands on the art's outer strip (cols 2..7) and the beam just inside the inner slot's edge
+            # (cols 34..36): the old centres (0.93 and 0.25 of the flank width, 0.13 wide) stood exactly over the
+            # deck's slotted columns (cols 8..9 and 32..33) and closed the gaps the slab now has (turn 658).
+            sill_w = 6.0 * cell_x
+            sill_x = (art_w * 0.5 - 5.0) * cell_x
             beam_h = max(0.008, (car_height - body_bottom) * 0.18)
-            beam_w = max(0.012, deck_half * 0.08)
+            beam_w = 2.0 * cell_x
+            beam_x = (art_w * 0.5 - 35.0) * cell_x
             run_z0, run_z1 = stations_z[0] + length * 0.155, stations_z[-1] - length * 0.155
             for side in (-1.0, 1.0):
-                box((side * (deck_half - sill_w * 0.5 - 0.002), deck + 0.0006 + sill_h * 0.5,
-                     (run_z0 + run_z1) * 0.5),
+                box((side * sill_x, deck + 0.0006 + sill_h * 0.5, (run_z0 + run_z1) * 0.5),
                     (sill_w, sill_h, run_z1 - run_z0), PAINT)
-                box((side * deck_half * 0.25, deck + 0.0006 + beam_h * 0.5, (run_z0 + run_z1) * 0.5),
+                box((side * beam_x, deck + 0.0006 + beam_h * 0.5, (run_z0 + run_z1) * 0.5),
                     (beam_w, beam_h, run_z1 - run_z0), PAINT)
                 for pad_z in (-(length * 0.5 - length * 0.070), length * 0.5 - length * 0.070):
                     pad_half = max(0.02, flank(pad_z, deck - 0.004))

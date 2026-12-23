@@ -6574,3 +6574,14 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Numbers: Transporter plan IoU 0.9316 → 0.9468 (0.9700 aligned by the model origin), 1 758 → 1 872 triangles,
   slivers 168 → 148, crossings 0, inverted winding 0; fleet 380 507 triangles, slivers 16 468, plan IoU mean 0.9604,
   audits 83/83 clean.
+
+### Car models: the flat wagon's deck is the sprite's open deck (turn 658)
+
+- `tools/models/blender/build_car.py`, `build_onebox` (flatbed): the deck is `pierced_slab` with the sprite's 396 art
+  px of slots (sprite 55, 88 × 256: cols 32..33 / 54..55 inside the deck, cols 8..9 / 78..79 at the rim, rows 6..9
+  cols 42..45 behind the rear buffer beam) and is square — the top and bottom are the full measured half width
+  (`pierced_slab` has no chamfer profile; a barrel rim put the underside inside the sprite's outer slot). The deck's
+  sill stands on the art's outer strip (cols 2..7) and the beam inside the inner slot's edge (cols 34..36); the flat
+  wagon's `box_section_of` is a square 4-point section so `flank(z, y)` follows the slab.
+- Numbers: Train FB plan IoU 0.9211 → 0.9342, triangles 1 640 → 1 512, slivers 76, crossings 0, inverted winding 0;
+  fleet 380 379 triangles, slivers 16 468, plan IoU mean 0.9606, audits 83/83 clean.

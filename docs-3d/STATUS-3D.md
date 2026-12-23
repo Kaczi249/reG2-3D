@@ -23133,3 +23133,38 @@ conflicts ones say how they were resolved). 24 remain open until the files other
 hidden run of the merged build (API 4609, TPP): `frame=4068 view=tpp renderer=opengl fps=144`, 0 error lines; TPP
 screenshot shows the HUD and world normal. Working tree of the other sessions untouched (`frame3d.cpp`,
 `pass3d.cpp`, `mis2scr.py`, `build_car.py` still theirs); push `7f0b4c0a9` to `origin/main`.
+
+## Turn 658 — the flat wagon's deck is open where its sprite draws the slots
+
+The Train FB (061) was the fleet's worst plan score (0.9211). Its sprite (55, 88 × 256) draws the deck **open**: 396
+art px of alpha holes inside the outline — two slotted columns inside the deck (cols 32..33 / 54..55, rows 104..105,
+106..109, 116..123, 124..127, 128..129, 134..141, 142..147, 154..157), two at the rim (cols 8..9 / 78..79, rows
+70..77, 88..95, 106..113, 124..131, 142..149, 162..169, 180..187, 200..201) and a slot behind the rear buffer beam
+(rows 6..9, cols 42..45). The deck was the one-box `loft`, and its own parts stood exactly over the slotted columns:
+the two deck "beams" at 0.25 of the flank width (0.08 wide) and the side "sills" at 0.93 (0.13 wide).
+
+**Fix (`tools/models/blender/build_car.py`, `build_onebox` flatbed branch)**:
+- the deck is built by `pierced_slab` (turn 657's helper) from the art's gap table (17 bands through `z_of_row` and
+  `cell_x`) and is square — its top and bottom are the full measured half width. A chamfered rim (the loft's barrel
+  section, 0.84 of the half width at the underside) was tried first and put the deck's own underside *inside* the
+  sprite's outer slot (cols 8..9 = 0.77..0.82 of the half), leaving a 2 mm strip that triangulated into two
+  inverted triangles; the helper has no profile option now;
+- `box_used = stations` so `flank(z, y)` keeps working, and the flat wagon's `box_section_of` returns a square
+  4-point section (its flank is the measured half width all the way up);
+- the sill stands on the art's outer strip (cols 2..7, centre col 5, 6 px wide) and the beam just inside the inner
+  slot's edge (cols 34..36, 2 px wide): at 0.93 / 0.25 of the flank width both boxes closed the new gaps again.
+
+**Measured** (fleet rebuilt: only `car_061.glb` differs, 82 files byte-identical, `car_066.glb` still byte-identical
+after dropping the unused profile option): Train FB plan IoU **0.9211 → 0.9342**, triangles 1 640 → **1 512**,
+slivers 76 (unchanged), crossings 0, inverted winding 0. Fleet: **380 379** triangles (380 507 − 128), slivers
+16 468, plan IoU mean 0.9604 → **0.9606**, `carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle sets,
+`test_build_car.py` passes. Worst plan scores now: Box Car 006 0.9261, Train 059 0.9338, Wreck 9 081 0.9341,
+Train FB 061 0.9342.
+
+What is left on the flat wagon's plan: **56 art px of the outer slots show the bogie tyres** under them (the wheels'
+plan outline runs through the rim slot columns, y 0.20 against the deck's underside 0.215 — what you would see through
+the gap, left as it is), the rasteriser's half pixel on 2-px slots, and the ends' station ripple.
+
+Next: the Box Car (006) is the worst now, and its 248 art px are a pocket *between* two wagon bodies at rows 120..135
+(cols 22..35 / 48..61) — a gap through the whole box, so it needs the body split into two shells rather than the
+flat-deck treatment. Cars 021 (146 px) and 081 (77 px) have grille and burn holes in the top.

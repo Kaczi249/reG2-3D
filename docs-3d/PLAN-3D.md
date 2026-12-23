@@ -1730,3 +1730,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      komentarzem; 24 czekają (dotykają `frame3d.cpp`/`pass3d.cpp`, trzymanych przez inną sesję). Dodatkowo:
      MULTIPLAYER usunięty z menu startowego (`net/menu.cpp`, `options_menu.cpp`) i #227 — F9 pokazuje nazwę strefy i
      auta (`PortFrameLoop::InfoKey`). Build 0 błędów, ctest 8/8, ukryty bieg API 4609 ok.
+658: the Train FB's flat deck is cut open where the sprite draws its slots (396 art px) — pierced_slab in build_onebox's flatbed branch, square slab, sill and beam moved off the slot columns (plan IoU 0.9211 -> 0.9342, 1640 -> 1512 tris)
