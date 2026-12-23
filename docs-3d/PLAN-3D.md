@@ -1842,3 +1842,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 693. Android: modele ładowane z APK (`LoadAtStartup(".")` — AAssetManager liczy ścieżki od `assets/`, więc
      `assets/models/...`, a nie `assets/assets/models/...`); przycisk dotykowy CAMERA obok pauzy przełącza kamerę
      2D <-> 3D jak `V` (`PortFrame3D::RequestViewToggle`).
+694. `rear_taper` plytszy: `REAR_TAPER_NOSE/TAIL` 0.11/0.10 → 0.06/0.05 (van, bus, wreck, train); 17 modeli,
+     034 0.9846 → 0.9878, 052 → 0.9810, 026 → 0.9746; flota 392 377 tris, średnia 0.9677 → 0.9680, 0 crossings.
+     Odrzucone: stacja końcowa do surowej (`END_TAPER`=1.0 → 0.9685, ale 5 modeli z crossings: 040/045/059/060/069).

@@ -6815,3 +6815,16 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - `REG2_3D_VULKANFRAMEDBG=1` also prints `[vk3d] frame build: params …, reflection …, colour … ms (total …)` every
   30th frame — the split of `RenderFullFrame` (the mirror shot carries the frame's shadow passes; the colour shot's
   time is its build + record + wait).
+
+### Car models: the box bodies' end tuck is shallower (turn 694)
+
+- `tools/models/blender/build_car.py`, `rear_taper`: `REAR_TAPER_NOSE = 0.06`, `REAR_TAPER_TAIL = 0.05` (was 0.11 /
+  0.10), spans unchanged (8 % of the length at the nose, 10 % at the tail). The tuck of a van's / bus's / wreck's /
+  train's plan corners was twice as deep as the sprite's rounding needs. Swept: 0.11/0.10 -> 0.9677, 0.08/0.07 ->
+  0.9679, 0.06/0.05 -> 0.9680 (clean), 0.04/0.035 -> 0.9680 (5 models lose), no tuck -> 0.9679.
+- Numbers: Ambulance 034 0.9846 -> 0.9878, 052 0.9783 -> 0.9810, 026 0.9723 -> 0.9746, 004 0.9752 -> 0.9773, Vans
+  023/024/025 0.9744 -> 0.9762, 085 0.9745 -> 0.9763; 17 models rebuilt, fleet 392 377 triangles, slivers 17 069,
+  crossings 0, plan IoU mean 0.9680, audits 83/83 clean.
+- Measured and left out: pulling the outermost station to the measured one (`min(smoothed, raw)`) is worth 0.9677 ->
+  0.9685 over the fleet, but 040, 045, 059, 060 and 069 then have fittings cutting each other (lamp/trim, paint/trim)
+  because the nose fittings still read the averaged station — see turn 694 in STATUS-3D.md.

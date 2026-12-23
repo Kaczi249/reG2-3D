@@ -7272,6 +7272,17 @@ def build_threebox():
     return roof_peak
 
 
+# How far the box bodies (van, bus, wreck, train) tuck their noses and tails in: the art's plan corners are
+# rounded over the last 8 % of the length, and the loft's square corners stood out past them. Measured over the
+# fleet (turn 694): 0.11/0.10 -> 0.9677, 0.08/0.07 -> 0.9679, 0.06/0.05 -> 0.9680, 0.04/0.035 -> 0.9680,
+# 0.0/0.0 -> 0.9679 (the Coupe 067 and 068 lose 0.0035 with the tuck off, the Vans 023/024/025 and the
+# Ambulance 023-026 gain most with it shallow); 0.06/0.05 with no crossing anywhere.
+REAR_TAPER_NOSE = 0.06
+REAR_TAPER_TAIL = 0.05
+REAR_TAPER_SPAN_NOSE = 0.08
+REAR_TAPER_SPAN_TAIL = 0.10
+
+
 def build_onebox(bus_style=True):
     """A tall one-box body (van, bus, APC, buggy, train): flat sides with a window band, roof nearly flat."""
     params = {
@@ -7654,11 +7665,11 @@ def build_onebox(bus_style=True):
         if kind not in ("van", "wreck", "bus", "train"):
             return 1.0
         t = (z - stations_z[0]) / max(1e-4, stations_z[-1] - stations_z[0])
-        nose = clamp(1.0 - t / 0.08, 0.0, 1.0)
-        tail = clamp((t - 0.90) / 0.10, 0.0, 1.0)
+        nose = clamp(1.0 - t / REAR_TAPER_SPAN_NOSE, 0.0, 1.0)
+        tail = clamp((t - (1.0 - REAR_TAPER_SPAN_TAIL)) / REAR_TAPER_SPAN_TAIL, 0.0, 1.0)
         nose = nose * nose * (3.0 - 2.0 * nose)
         tail = tail * tail * (3.0 - 2.0 * tail)
-        return 1.0 - max(0.11 * nose, 0.10 * tail)
+        return 1.0 - max(REAR_TAPER_NOSE * nose, REAR_TAPER_TAIL * tail)
 
     wheel_scale = 1.0 if kind in ("train", "van", "bus", "apc", "wreck") else 1.20 if kind == "buggy" else 1.0
     wheel_radius = car_wheel_radius(wheel_scale)

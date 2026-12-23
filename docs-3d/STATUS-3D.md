@@ -24162,3 +24162,49 @@ calls `PortFrame3D::RequestViewToggle()`, which sets the flag `PollToggle()` rea
 (`sViewToggleRequested`): the same swoop, veil, `SetView3DEnabled` and logs. Labels `CAMERA` / `KAMERA` / `CAMARA` in
 the five touch label tables; `RequestViewToggle` is defined outside frame3d.cpp's anonymous namespace so the Android
 `libmain.so` link resolves it. Rebuilt both APKs (`tools/build-release.sh android`, BUILD SUCCESSFUL in 29 s).
+
+## Turn 694 — the box bodies tuck their ends in less: the art's rounded corners are shallower than the loft's
+
+The one-box/box bodies (van, bus, wreck, train) end with `rear_taper` (`build_onebox`): the plan corners of a
+constant-width loft stand out past the sprite, so the last 8 % of the length (nose) and the last 10 % (tail) are
+narrowed. Swept the two factors over the whole fleet this turn (83 builds per value, crossings checked each time):
+
+| nose / tail | fleet mean | note |
+|---|---|---|
+| 0.11 / 0.10 (before) | 0.9677 | baseline |
+| 0.08 / 0.07 | 0.9679 | clean |
+| **0.06 / 0.05** | **0.9680** | **clean, 0 crossings — chosen** |
+| 0.04 / 0.035 | 0.9680 | 5 models lose |
+| 0.0 / 0.0 (no tuck) | 0.9679 | 6 models lose, the Coupe 067/068 −0.0035 |
+
+**`REAR_TAPER_NOSE = 0.06`, `REAR_TAPER_TAIL = 0.05`** with the spans kept as `REAR_TAPER_SPAN_NOSE = 0.08` and
+`REAR_TAPER_SPAN_TAIL = 0.10` (`tools/models/blender/build_car.py`, declared above `build_onebox`, used in
+`rear_taper`): the tuck was twice as deep as the art's corner rounding needs. The tail still tucks a touch less
+than the nose, as before.
+
+**Measured** (17 models rebuilt: 004 006 011 023 024 025 026 027 034 052 059 060 067 068 080 085 086; the other 66
+byte-identical): Ambulance 034 0.9846 -> **0.9878**, 052 0.9783 -> **0.9810**, 026 0.9723 -> **0.9746**, 004 0.9752
+-> **0.9773**, the Vans 023/024/025 0.9744 -> **0.9762**, 085 0.9745 -> **0.9763**, 080 0.9691 -> 0.9704, 027 0.9748
+-> 0.9754, 011 0.9933 -> 0.9936, 060 0.9816 -> 0.9821, 086 0.9869 -> 0.9875; losses 067/068 −0.0005, 006 and 059
+−0.0001. Fleet 392 369 -> **392 377** triangles, slivers 17 056 -> 17 069, crossings 0, inverted winding 0,
+`carcheck --all` 83/0, 0 overhangs, 0 duplicated sets, 0 `--intersect` pairs, plan IoU mean 0.9677 ->
+**0.9680**, lowest still the Truck Cab SX 064 0.9378, `test_build_car.py` passes.
+
+**Tried and not used: the end station itself.** The outermost station is a 3-point average, so it always reads wider
+than the art's own tip (fleet median +4.75 art px, 98 % of the ends too wide; the raw station the spec measured is
++2.0 median). Pulling the first and last station back to `min(smoothed, raw * END_TAPER)`:
+
+- `END_TAPER = 1.0` -> fleet mean **0.9685** (52 gains, 13 worse: 052, 034, 069, 004 …) — but 5 models gain
+  crossings: 040 `car_lamp`/`car_trim` 21, 045 `car_paint`/`car_trim` 40, 059 `car_lamp`+`car_lamp_rear`/`car_trim`
+  80, 060 `car_lamp_rear`/`car_trim` 40, 069 `car_lamp`/`car_trim` 11.
+- `0.9` -> 0.9685 (43 gains, 33 worse, the same 5 crossings); `0.85` -> 0.9678 (41 worse); `0.8` -> 0.9670.
+- Front station only -> 0.9680 (+0.0003), still 3 crossings (040, 045, 059).
+
+The crossings are knife-edge fits that the wider averaged station had been hiding, not a broken part: 069's lamp is
+55.0 mm from the centre line and the nose slab 56.2 mm, 040's grille band 70.3 mm against a lamp at 81.2 mm, 059/060
+the lamp 4 mm over the slab's top, 045 the trim's guard 12.35 cm against a tub end of 8.5 cm. Unlocking the +0.0008
+means making the end fittings read the same station the tub does — that is the next car-model turn.
+
+**Tried and not used also:** the arch-lip flare scale (offsets × 0.6: 0.9679, 16 models worse) and the bbox- vs
+cell-centred evaluation of `plan_iou` (cell-centring scores the fleet *lower*, 0.9675 vs 0.9677, so the bbox
+centring stays).
