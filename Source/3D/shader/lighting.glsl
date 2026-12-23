@@ -80,9 +80,16 @@ float SceneFaceShade(float code)
 // world program (bindings 9/10, REG2_VK_AO in vulkan3d/world.frag.glsl). The Vulkan model and sprite programs do
 // not call it — they shade with ao = 1.
 #if !defined(REG2_VK_UNIFORMS) || defined(REG2_VK_AO)
+// The volumes end at the map's border: past it the clamped lookup drew the last cell's shade over the sea to the horizon.
+bool InOcclusionVolume(vec3 world)
+{
+  vec2 onMap = world.xy * 2.0 / uAoGrid.xy;
+  return uAo > 0.0 && onMap == clamp(onMap, 0.0, 1.0);
+}
+
 float SceneOcclusion(vec3 normal, vec3 world)
 {
-  if (uAo <= 0.0) { return 1.0; }
+  if (!InOcclusionVolume(world)) { return 1.0; }
   vec3 n = normalize(normal);
   if (dot(n, uEye - world) < 0.0) { n = -n; }
   vec3 a = abs(n);
@@ -117,7 +124,7 @@ float SceneOcclusion(vec3 normal, vec3 world)
 // trilinear volume gives a smooth gradient over a street and a wall.
 float SceneSkyVisibility(vec3 world)
 {
-  if (uAo <= 0.0) { return 1.0; }
+  if (!InOcclusionVolume(world)) { return 1.0; }
   return clamp(textureLod(uAoUp, (world * 2.0 + 0.5) / uAoGrid, 0.0).g, 0.0, 1.0);
 }
 #endif
