@@ -21967,3 +21967,5 @@ same puffs.
   now simply draws no shared quads in the classic top-down frame (fires and smoke appear in the 3D views only).
 - **Next on item 38:** `gun_fx` (muzzle smoke and spent casings), `blastextras` (blast cloud, scorch, shards,
   embers), `weather` (rain, splash rings), then `heat_haze`, and the 2D-only `blood_effects` / `gore`.
+- **Commit:** `port/src/fire_smoke.cpp`, this section and the README/PLAN lines landed inside `7e58af2c5` (t628, the
+  3D map editor) — a concurrent session's commit picked the staged files up; this note records the turn number.
