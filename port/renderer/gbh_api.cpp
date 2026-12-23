@@ -1214,7 +1214,9 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // REG2_3D_SHADEDBG: what shade the game gives its tiles (the face colours of MapRenderer::set_shading_lev).
-    if (getenv("REG2_3D_SHADEDBG"))
+    // Asked once: this runs for every shape of the frame.
+    static const bool sShadeDbg = getenv("REG2_3D_SHADEDBG") != nullptr;
+    if (sShadeDbg)
     {
         static int sShadeCount;
         if ((sShadeCount++ % 500) == 0)

@@ -1850,7 +1850,7 @@ void SetTopDownSprites(bool on)
 void AddSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                bool castsShadow)
 {
-    Instance instance;
+    Instance instance = {};
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
@@ -1896,7 +1896,7 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
 void AddFlatSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                    bool castsShadow)
 {
-    Instance instance;
+    Instance instance = {};
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
@@ -1942,7 +1942,7 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
 
 void AddRoofSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle)
 {
-    Instance instance;
+    Instance instance = {};
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
@@ -1993,7 +1993,7 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
 
 void AddFlame(const void* pTexture, float x, float y, float z, float width, float height, float angle)
 {
-    Instance instance;
+    Instance instance = {};
     instance.mModel = -1;
     instance.mSource = nullptr;
     instance.mX = x;
@@ -6348,8 +6348,9 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
     }
 }
 
-// The car's sheet texture: built once per sprite (and rebuilt when the tier or the car's footprint changes). Null
-// when the sprite cannot be read, and the caller falls back on the old plan path.
+// The car's sheet texture: built once per sprite (and rebuilt when the tier changes), at the size of the first car that
+// wears it. The burnt cars of one class share a sprite at different sizes: a sheet that followed them was built anew for
+// each of them in every frame. Null when the sprite cannot be read, and the caller falls back on the old plan path.
 static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, float planH, float modelTop)
 {
     SpriteTex* pEntry = EnsureSpriteEntry(pKey, true);
@@ -6357,18 +6358,11 @@ static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, 
     {
         return 0;
     }
-    // A tiny numerical wobble in the footprint (two models sharing a sprite, float rounding) must not rebuild the
-    // sheet on the CPU every frame: a change has to be measurable before the cache is marked stale.
-    const bool firstFootprint = pEntry->mSheetPlanW == 0.0f && pEntry->mSheetPlanH == 0.0f && pEntry->mSheetTop == 0.0f;
-    const bool footprintChanged =
-        firstFootprint || fabsf(pEntry->mSheetPlanW - planW) > 0.01f || fabsf(pEntry->mSheetPlanH - planH) > 0.01f ||
-        fabsf(pEntry->mSheetTop - modelTop) > 0.01f;
-    if (footprintChanged)
+    if (pEntry->mSheetId == 0)
     {
         pEntry->mSheetPlanW = planW;
         pEntry->mSheetPlanH = planH;
         pEntry->mSheetTop = modelTop;
-        pEntry->mSheetStale = true;
     }
     const int scale = pEntry->mScale > 0 ? pEntry->mScale : SpriteUpscale();
     if (pEntry->mSheetId == 0 || pEntry->mSheetScale != scale || pEntry->mSheetStale)
