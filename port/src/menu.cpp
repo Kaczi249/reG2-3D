@@ -49,7 +49,7 @@ bool port_MouseLeftDown();
 void port_MousePos(float* pX, float* pY);
 unsigned long long port_MouseMovedFrame();
 unsigned port_FrameCount();
-void port_DeferRegistrySaves(bool defer);
+bool port_DeferRegistrySaves(bool defer);
 #endif
 
 namespace PortMenu
