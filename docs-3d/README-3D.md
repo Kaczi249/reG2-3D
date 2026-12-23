@@ -6196,3 +6196,16 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   width; probe: 0.1–7.9 mm on all 21 other cars).
 - Note for atlas tools: the atlas is indexed by `cars.json`'s `sprite`, not by the car number (63 → sprite 57,
   64 → 58, 70 → 63); crop `crops[info["sprite"]]`.
+
+### Car models: the pontoon wings and running boards follow the sprite's waist (turn 621)
+
+- `tools/models/blender/build_car.py`: `smoothed_measured` keeps the smoothed station half widths before
+  `straight_side` flattened the middle (the 1940s art draws a waist between the wings: B-Type 0.234 at the doors
+  against 0.281 at the axles); new `measured_half_at(z)` reads it.
+- `pontoon_fender`: the wing's outer wall is capped by `measured_half_at(z) · 0.985` and the wing ends where the
+  outline meets the hull's flank (longest contiguous run of rows with `cap > x_in + 6 mm`); the running board's
+  outer edge is capped by `measured · 0.965` (floor `x_in + 4 mm`). 9 of the 18 pontoon cars have such a waist
+  (0.81–0.88 of the flat width; 010/014/028 are 1.00 and stay as they were).
+- 18 pontoon models rebuilt: plan IoU mean +0.0257 (Wellard 0.920 → 0.968, B-Type 0.915 → 0.962, Z-Type 0.911 →
+  0.956), fleet 369 837 → 369 657 triangles, slivers 3 363 → 3 362, `carcheck --all` 83/0, 0 overhangs, 0 crossings,
+  0 duplicate triangle sets, `test_build_car.py` passes.

@@ -223,6 +223,7 @@ def straight_side(widths, end_share=0.14):
     return out
 
 
+smoothed_measured = list(smoothed)
 if kind not in ("beetle",) and ((spec.get("shape") or {}).get("body") or "") not in MEASURED_SHAPES:
     smoothed = straight_side(smoothed)
 
@@ -844,6 +845,18 @@ def half_width_at(z):
     t = (z - stations_z[0]) / (stations_z[-1] - stations_z[0]) * (stations_count - 1)
     i = int(t)
     return lerp(smoothed[i], smoothed[min(stations_count - 1, i + 1)], t - i)
+
+
+def measured_half_at(z):
+    """The sprite's own half width at z (the smoothed stations, before `straight_side` flattened the middle): the
+    1940s bodies draw the waist between the wings there."""
+    if z <= stations_z[0]:
+        return smoothed_measured[0]
+    if z >= stations_z[-1]:
+        return smoothed_measured[-1]
+    t = (z - stations_z[0]) / (stations_z[-1] - stations_z[0]) * (stations_count - 1)
+    i = int(t)
+    return lerp(smoothed_measured[i], smoothed_measured[min(stations_count - 1, i + 1)], t - i)
 
 
 def raw_half_width_at(z):
@@ -6346,8 +6359,7 @@ def build_threebox():
             zs = thin
             crown = max(0.006, (belt - base) * 0.045)
             max_span = max(axle_z - z0, z1 - axle_z, 0.04)
-            rows = []
-            under = []
+            recs = []
             for z in zs:
                 bonnet = hood_top_of_base(z)
                 h_top = bonnet if bonnet is not None else tub_h(z)
@@ -6370,7 +6382,33 @@ def build_threebox():
                 y_skirt = max(base + 0.008, wheel_radius * 1.02)
                 y_bot = min(y_top - 0.006, max(y_skirt, arch_y + 0.0015))
                 x_in = max(0.01, max(tub_flank(z, y_in), tub_flank_plain(z, y_in)) + 0.0012)
-                x_out = max(x_in + 0.018, outer_half(z) * 0.985)
+                # The sprite's own outline at this station. `outer_half` is the body's flat width (the fenders'
+                # widest station, held along the car by straight_side), while the 1940s art draws a waist between the
+                # wings — B-Type 0.234 at the doors against 0.281 at the axles, the Wellard 0.190 against 0.234 — and
+                # the wing may not stand outside it. The hull is already 0.84 of the flat width (the waist), so where
+                # the outline meets the hull there is no wing at all and the wing ends (turn 621).
+                cap = measured_half_at(z) * 0.985
+                recs.append((z, y_top, y_in, y_bot, x_in, cap, arch_y))
+            ok = [rec[5] > rec[4] + 0.006 for rec in recs]
+            best = (-1, -1)
+            i = 0
+            while i < len(ok):
+                if not ok[i]:
+                    i += 1
+                    continue
+                j = i
+                while j + 1 < len(ok) and ok[j + 1]:
+                    j += 1
+                if j - i > best[1] - best[0]:
+                    best = (i, j)
+                i = j + 1
+            recs = recs[best[0]:best[1] + 1] if best[0] >= 0 else []
+            if len(recs) < 2:
+                return
+            rows = []
+            under = []
+            for z, y_top, y_in, y_bot, x_in, cap, arch_y in recs:
+                x_out = min(max(x_in + 0.018, outer_half(z) * 0.985), cap)
                 dx = x_out - x_in
                 cols = [
                     (x_in, y_in),
@@ -6443,7 +6481,10 @@ def build_threebox():
                     rows = []
                     for z in rb_zs:
                         x_in = max(0.01, max(tub_flank(z, y_board), tub_flank_plain(z, y_board)) + 0.0045)
-                        x_out = max(x_in + 0.02, outer_half(z) * 0.965)
+                        # The board keeps to the sprite's own outline too: over the waist it tucks under the hull's
+                        # flank instead of standing 3-4 cm outside the art (turn 621).
+                        x_out = min(max(x_in + 0.02, outer_half(z) * 0.965),
+                                    max(x_in + 0.004, measured_half_at(z) * 0.965))
                         pts = [(side * x_in, y_board, z), (side * x_out, y_board, z),
                                (side * x_out, y_board - board_t, z)]
                         pts.sort(key=lambda item: item[0])

@@ -1499,3 +1499,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `cab_flank`, handle at 4 mm proud of the wall; 21 other cars probed 0.1-7.9 mm, unchanged. Models 063/064 rebuilt
   (triangles 5 281 / 5 013, fleet 369 837, slivers unchanged), carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles,
   `test_build_car.py` passes. Also checked: the 12 pontoon sprites without a catwalk groove draw none (no trapezoid).
+- 621: the 1940s pontoon waist — `measured_half_at(z)` (the station widths before `straight_side` flattened the
+  middle) caps the wing's outer wall (`· 0.985`, the wing ends where the outline meets the hull's flank) and the
+  running board (`· 0.965`), so the sides at the doors are no longer up to 4.7 cm wider than the sprite; 18 pontoon
+  models rebuilt, plan IoU mean +0.0257 (Wellard 0.920 -> 0.968, B-Type 0.915 -> 0.962, Z-Type 0.911 -> 0.956),
+  fleet 369 837 -> 369 657 triangles, slivers 3 363 -> 3 362, carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles,
+  `test_build_car.py` passes, B-Type and Wellard shot in a hidden game run.

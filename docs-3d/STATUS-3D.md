@@ -21547,3 +21547,36 @@ apart and some effects exist in one view only. This turn adds the layer that rem
   (car 63 Truck Cab → sprite 57, car 64 → 58; car 70 Z-Type → sprite 63). Ad-hoc scripts must crop
   `crops[info["sprite"]]` from `cars.json` — cropping `crops[car_number]` compares a model with another car's
   sprite (it read the Z-Type's 56 px cab as the truck's and nearly narrowed the truck's cab by 2 cm).
+
+## Turn 621 — the 1940s pontoon waist: the wings and running boards follow the sprite's own outline
+
+- **What was wrong.** `straight_side` (`build_car.py`) flattens the measured stations between the ends to the
+  widest station (the fenders' half width) — right for the saloons, whose mid-body pinch is the art's roof shading —
+  but the 1940s pontoon art really draws a **waist** between the wings: B-Type 050 0.234 at the doors against 0.281
+  at the axles, Wellard 001 0.190 against 0.234, Z-Type 070 0.219 against 0.266 (9 of the 18 pontoon cars run
+  0.81–0.88 of the flat width mid-body; 010/014/028 are 1.00). `outer_half(z)` is that flattened width, so the
+  pontoon wing (`outer_half · 0.985`) and the running board (`· 0.965`) stood up to **4.7 cm outside the sprite**
+  along the doors (B-Type 0.271 against the art's 0.234) — the slab-sided look after turn 618's wing reached the
+  scuttle. The hull itself was already right: `hull_scale` 0.84 of the flat width is the waist.
+- **Fix**:
+  1. `measured_half_at(z)` (new, next to `half_width_at`): the smoothed stations **before** `straight_side` are kept
+     in `smoothed_measured` at import; this is the art's own half width with the waist.
+  2. `pontoon_fender`: the wing's outer wall is capped to `measured_half_at(z) · 0.985`; a row where the outline is
+     not wider than the hull's flank (`cap ≤ x_in + 6 mm`) gets no wing at all — the rows are collected first and the
+     longest contiguous run is built, so the wing **ends** there (clamping the rows instead would leave a 4 mm
+     needle along the hull: slivers and a z-fighting lip). On the Wellard the front wing now stops at z −0.104 (was the door at +0.093) and tapers with
+     the art's shoulder.
+  3. Running board: `x_out = min(flat, max(x_in + 4 mm, measured · 0.965))` — over the waist the board tucks under
+     the hull's flank instead of sticking out.
+- **A trap met on the way**: the first version stored the row records without `y_top`, and the grid loop read the
+  previous loop's stale `y_top` — every wing row used the last station's height, and `check_wheels` stopped 3 of the
+  builds (035, 042, 070, 6–10 mm into the tyre). Fixed by putting `y_top` in the record.
+- **Measured** (18 pontoon models rebuilt): plan IoU (modelsheet, same atlas) mean **+0.0257** — Wellard 0.9198 →
+  0.9675, B-Type 0.9145 → 0.9615, Taxi Xpress 0.9124 → 0.9595, Z-Type 0.9112 → 0.9557, Shark 0.9253 → 0.9649,
+  Jefferson 0.9367 → 0.9754, A-Type 0.9413 → 0.9794, Morton 0.9334 → 0.9709, Benson 0.9382 → 0.9734, Taxi 0.9461 →
+  0.9747, Wreck 3 0.9367 → 0.9578, Wreck 5 0.9459 → 0.9643, Wreck 2 0.9428 → 0.9545, Romero 0.9715 → 0.9775;
+  no-waist cars unchanged (Bulwark 0.9855, Eddy 0.9954, Limousine 0.9733). Fleet **369 837 → 369 657** triangles
+  (−180: the truncated wing rows), slivers 3 363 → 3 362, `carcheck --all` 83/0 flagged, audit 0 overhangs, fleet
+  0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes. Checked offline (before/after 3/4 renders of
+  001, 050, 070: the wide ledge along the doors is gone, the rear wing drawn in to the art's width) and in a hidden
+  game run on the model test stand (B-Type, Wellard): the flank is flush, no board protruding.
