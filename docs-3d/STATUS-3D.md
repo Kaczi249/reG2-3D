@@ -23168,3 +23168,39 @@ the gap, left as it is), the rasteriser's half pixel on 2-px slots, and the ends
 Next: the Box Car (006) is the worst now, and its 248 art px are a pocket *between* two wagon bodies at rows 120..135
 (cols 22..35 / 48..61) — a gap through the whole box, so it needs the body split into two shells rather than the
 flat-deck treatment. Cars 021 (146 px) and 081 (77 px) have grille and burn holes in the top.
+
+## Turn 659 — the Box Car is two wagons: its coupling, its side buffers and the gap between them are the sprite's own
+
+The Box Car (006) was the fleet's worst plan score (0.9261) and its sprite (84 × 256) is **two identical
+wagons drawn joined**: the plan is transparent in a band at the waist (rows 120..135, 248 art px: cols
+24..35 / 48..59 around rows 126..129) and at the two outer ends (rows 0..9 and 246..255), and what stands there
+instead is a join pattern — a narrow **coupling** in the middle (cols 28..55 at the rows next to the wagons, down to
+36..47 in the middle) and the **side buffers** (cols 8..25 / 58..75), with ground between them. The model was one
+closed one-box loft from -1,0 to +1,0 with the bumper bar across each end, so every one of those gaps read as solid
+body in the plan.
+
+**Fix (`tools/models/blender/build_car.py`, `build_onebox` — the `boxcar_gap` / `boxcar_ends` branch)**:
+- the body is **two capped wagon shells** instead of one loft: rear wagon rows 10..120 (z +0.9219..+0.0625), front
+  wagon rows 136..246 (z −0.0625..−0.9219), each built with its own `loft(...)` call (`box_used` is the union of
+  both station lists so `flank(z, y)` keeps working);
+- at the two join bands (rows 0..9, the waist rows 120..135 and rows 246..255) one PAINT **box per span of equal
+  rows** (`join_rows`, 16 runs, 46 boxes) from the art's own columns: the couplings (cols 28..55 → 32..51 → 36..47)
+  and the buffers (cols 8..25 / 58..75), from 12 % to 42 % of the body's height. Painted, not trim: it is the wagon's
+  own silhouette and the renderer paints the top faces from the sprite's plan anyway (as trim they stood 134 mm past
+  the paint shell and failed the overhang audit);
+- the 3-point average the measured stations come from rounds every join's shoulder off, so the art's own half width
+  (its right-hand edge column) is put back on the shoulder rows — `shoulders` (10, 74), (14, 82), (114, 82),
+  (120, 74) and (136, 74), (140, 82), (240, 82), (246, 76). A finer table (rows 10, 12, 14 …) scored the same
+  (0.9727) but added 22 slivers, its 15 mm flank quads being needles;
+- the floor pan is cut at the gap (`arch_cuts=[arches…] + [boxcar_gap]`: a plate across the waist filled the gap
+  in the plan) and `add_simple_bumpers` is not called (the art's end rows hold the coupling and the buffers, not a
+  bar across the end plane).
+
+**Measured** (fleet rebuilt: only `car_006.glb` differs, 82 files byte-identical): Box Car plan IoU **0.9261 →
+0.9732**, triangles 3 496 → **4 122**, slivers 103 → 113, crossings 0, inverted winding 0. Fleet: **381 005**
+triangles (380 379 + 626), slivers 16 468 → **16 478**, plan IoU mean 0.9606 → **0.9612**, `carcheck --all` 83/0,
+0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes.
+
+Worst plan scores now: Train 059 0.9338, Wreck 9 081 0.9341, Train FB 061 0.9342, Rumbler 071 0.9360, Furore GT
+083 0.9371. What is left on the box car's plan is the rasteriser's own half pixel on every box edge (an edge on an art
+pixel boundary covers that pixel) and the measured stations' 3-point taper on the long flanks.

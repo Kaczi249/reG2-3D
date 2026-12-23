@@ -1731,3 +1731,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      MULTIPLAYER usunięty z menu startowego (`net/menu.cpp`, `options_menu.cpp`) i #227 — F9 pokazuje nazwę strefy i
      auta (`PortFrameLoop::InfoKey`). Build 0 błędów, ctest 8/8, ukryty bieg API 4609 ok.
 658: the Train FB's flat deck is cut open where the sprite draws its slots (396 art px) — pierced_slab in build_onebox's flatbed branch, square slab, sill and beam moved off the slot columns (plan IoU 0.9211 -> 0.9342, 1640 -> 1512 tris)
+659: the Box Car is two wagon shells with the sprite's join pattern between them — couplings and side buffers as PAINT boxes from the art's rows (rows 0..9, 120..135, 246..255), shoulder stations at the art's own half width, floor pan cut at the waist, no bumper bars; plan IoU 0.9261 -> 0.9732, 3496 -> 4122 tris, fleet 381 005 tris, mean 0.9612

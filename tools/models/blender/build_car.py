@@ -7268,6 +7268,14 @@ def build_onebox(bus_style=True):
         # A box car and a flatbed have no side windows, and the kind's own profile (train: a narrow window band) was
         # merged over the "none" above: the whole box came out with a pane running its full length.
         params["window"] = "none"
+    boxcar_gap = None
+    if kind == "train" and style == "boxcar":
+        # The Box Car's sprite is two wagons drawn joined, and each wagon's end is the same join pattern: a narrow
+        # coupling in the middle and the side buffers, with the ground between them. The waist (rows 120..136 of the
+        # 84 x 256 art) is the band where the two wagons meet, and rows 0..10 / 246..256 are their outer ends; the
+        # closed one-box loft covered all of it (248 art px at the waist alone, turn 659).
+        boxcar_gap = (length * 0.5 - (136 / float(art_h)) * length, length * 0.5 - (120 / float(art_h)) * length)
+        boxcar_ends = (length * 0.5 - (246 / float(art_h)) * length, length * 0.5 - (10 / float(art_h)) * length)
     flatbed = kind == "train" and style == "flatbed"
     if flatbed:
         # Turn 643: the Train FB's sprite is an open flat wagon — a low deck between two buffer beams, the side sills
@@ -7622,6 +7630,18 @@ def build_onebox(bus_style=True):
         # rake down towards the bonnet) from stepping across the whole pane.
         window_edges.append(cab_rake)
     stations = with_stations(stations, door_edges + [-length * 0.5 + t * length for t in window_edges])
+    if boxcar_gap is not None:
+        # A station on each side of the gap and at each outer end, so the wagon shells end where the art's outline
+        # ends (rows 10 and 246: the join pattern's own last rows). The 3-point average the measured stations come
+        # from rounds the shoulder of every join off, so the art's own half width (its right-hand edge column) is
+        # put back on the shoulder rows: 10..14 / 114..120 at the rear wagon, 136..140 / 240..246 at the front one.
+        shoulders = [(10, 74), (14, 82), (114, 82), (120, 74),
+                     (136, 74), (140, 82), (240, 82), (246, 76)]
+        stations = with_stations(stations, list(boxcar_gap) + list(boxcar_ends)
+                                 + [length * 0.5 - (r / float(art_h)) * length for r, _c in shoulders])
+        _shoulder_half = {round(length * 0.5 - (r / float(art_h)) * length, 6):
+                          (c - art_w * 0.5) * cell_x for r, c in shoulders}
+        stations = [(z, _shoulder_half.get(round(z, 6), hw), y0, y1) for z, hw, y0, y1 in stations]
     band_rows = () if glass_panels else (band_m1, band_m2, band_m3, band_m4)
     levels = (((sill, belt, band_lo) + band_rows + (band_hi, win_top)) if has_sill
               else ((belt, band_lo) + band_rows + (band_hi, win_top)))
@@ -7658,6 +7678,18 @@ def build_onebox(bus_style=True):
         pierced_slab([(st[0], st[1]) for st in stations], body_bottom, body_top(0.0), deck_gaps, PAINT)
         box_used = stations
         BODY.last_arch_cuts = []
+    elif boxcar_gap is not None:
+        # Two wagons, not one box: each shell runs between its two end bands (rows 10..120 and 136..246) and is
+        # capped there, the art drawing the couplings and buffers between them.
+        z_gap_front, z_gap_rear = boxcar_gap
+        z_end_front, z_end_rear = boxcar_ends
+        rear_st = [st for st in stations if z_gap_rear - 1e-9 <= st[0] <= z_end_rear + 1e-9]
+        front_st = [st for st in stations if z_end_front - 1e-9 <= st[0] <= z_gap_front + 1e-9]
+        used_rear = loft(rear_st, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
+                         crown=0.05, bulge=0.020)
+        used_front = loft(front_st, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
+                          crown=0.05, bulge=0.020)
+        box_used = sorted((used_rear or []) + (used_front or []), key=lambda r: r[0])
     else:
         box_used = loft(stations, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
                         cap_rear=not have_rear_doors, crown=0.05, bulge=0.020)
@@ -7834,7 +7866,12 @@ def build_onebox(bus_style=True):
     if not flatbed:
         # A flat wagon's deck is a solid slab over the wheels: it has no floor opening for a pan to close (the pan
         # would hang 15 cm under the deck's underside and past the art's outline at the tapered ends, turn 643).
-        add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches, flank=flank)
+        # A box car's pan is cut at the waist too: a plate across it fills the gap the sprite draws between its two
+        # wagons in the plan (turn 659).
+        pan_cuts = None
+        if boxcar_gap is not None:
+            pan_cuts = [(az - ar - 0.022, az + ar + 0.022) for az, _ay, ar in arches] + [boxcar_gap]
+        add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches, flank=flank, arch_cuts=pan_cuts)
     side_spans = [span for span in DOORS if span.get("side") and not span.get("rear")]
     if side_spans:
         sz0 = min(span["z0"] for span in side_spans)
@@ -7903,7 +7940,9 @@ def build_onebox(bus_style=True):
               front_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0)
     # The flat wagon's ends are its buffer beams (the deck itself) with buffers on them: a car's rubber bumper bar
     # 17 cm below the deck would be a second, lower nose hanging under the buffers (turn 643).
-    bumper_bars = {} if flatbed else add_simple_bumpers(car_height, 0.12)
+    # A box car's ends are its coupling and buffers (the art's own join pattern, turn 659): a bumper bar across the
+    # end plane stood over the gap the sprite draws between the coupling and the side buffers.
+    bumper_bars = {} if (flatbed or boxcar_gap is not None) else add_simple_bumpers(car_height, 0.12)
 
     if kind != "train":
         if arches:
@@ -7962,6 +8001,39 @@ def build_onebox(bus_style=True):
         # 80 mm stub put the model's bounds 81 mm past its paint on the four rail cars, turn 468).
         box((0.0, cy_f, -(length * 0.5 + 0.028)), (width * 0.22, 0.06, 0.055), TRIM)
         box((0.0, cy_r, (length * 0.5 + 0.028)), (width * 0.22, 0.06, 0.055), TRIM)
+        if boxcar_gap is not None:
+            # The two wagons' couplings and side buffers (turn 659): the art's own spans, rows and columns of its
+            # 84 x 256 sprite — the waist where the two wagons meet (rows 120..135) and their outer ends (rows 0..9
+            # and 246..255), each a narrow coupling in the middle (cols 28..55 .. 36..47) and the side buffers
+            # (cols 8..25 / 58..75). One TRIM box per span of every run of equal rows.
+            def art_x(col):
+                return (col - art_w * 0.5) * cell_x
+
+            def art_z(row):
+                return length * 0.5 - (row / float(art_h)) * length
+
+            join_rows = [
+                (0, 1, [(38, 45)]), (2, 3, [(10, 23), (36, 47), (60, 73)]),
+                (4, 7, [(8, 25), (34, 49), (58, 75)]), (8, 9, [(12, 23), (28, 55), (60, 71)]),
+                (120, 121, [(10, 23), (28, 55), (60, 73)]), (122, 123, [(12, 21), (32, 51), (62, 71)]),
+                (124, 125, [(8, 25), (32, 51), (58, 75)]), (126, 127, [(8, 25), (36, 47), (58, 75)]),
+                (128, 129, [(10, 23), (36, 47), (60, 73)]), (130, 133, [(8, 25), (34, 49), (58, 75)]),
+                (134, 135, [(12, 23), (28, 55), (60, 71)]),
+                (246, 247, [(10, 23), (28, 55), (60, 73)]), (248, 249, [(12, 21), (32, 51), (62, 71)]),
+                (250, 251, [(8, 25), (32, 51), (58, 75)]), (252, 253, [(8, 25), (36, 47), (58, 75)]),
+                (254, 255, [(10, 23), (36, 47), (60, 73)]),
+            ]
+            join_y0 = base + (car_height - base) * 0.12
+            join_y1 = base + (car_height - base) * 0.42
+            join_h = max(0.02, join_y1 - join_y0)
+            join_y = (join_y0 + join_y1) * 0.5
+            # Painted, not trim: this is the wagon's own silhouette (the shell only runs to rows 10 and 246), and the
+            # renderer paints the top faces from the sprite's plan anyway.
+            for r0, r1, spans in join_rows:
+                za, zb = art_z(r1 + 1), art_z(r0)
+                for c0, c1 in spans:
+                    box(((art_x(c0) + art_x(c1 + 1)) * 0.5, join_y, (za + zb) * 0.5),
+                        (art_x(c1 + 1) - art_x(c0), join_h, zb - za), PAINT)
         if flatbed:
             # The flat wagon's deck (turn 643), placed from the sprite's own rows of its 88 x 256 art: the side sills
             # run rows 40..219 at the deck's outer edge (art cols 4..7 and 80..83 = 0.82..0.90 of the half width),

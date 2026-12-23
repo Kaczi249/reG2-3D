@@ -6585,3 +6585,13 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   wagon's `box_section_of` is a square 4-point section so `flank(z, y)` follows the slab.
 - Numbers: Train FB plan IoU 0.9211 → 0.9342, triangles 1 640 → 1 512, slivers 76, crossings 0, inverted winding 0;
   fleet 380 379 triangles, slivers 16 468, plan IoU mean 0.9606, audits 83/83 clean.
+
+### Car models: the Box Car is two wagons with the art's join pattern (turn 659)
+
+- `tools/models/blender/build_car.py`, `build_onebox` (`boxcar_gap` / `boxcar_ends`): the Box Car's sprite (84 × 256)
+  is two wagons drawn joined — the body is now two capped `loft` shells (rows 10..120 and 136..246) instead of one box,
+  and at the join bands (rows 0..9, 120..135, 246..255) one PAINT box per span of equal rows from the art's columns
+  (`join_rows`): the couplings (cols 28..55 / 32..51 / 36..47) and the side buffers (cols 8..25 / 58..75). The shelf
+  rows take the art's own half width (`shoulders`), the floor pan is cut at the waist and the bumper bars are skipped.
+- Numbers: Box Car plan IoU 0.9261 → 0.9732, triangles 3 496 → 4 122, slivers 103 → 113, crossings 0, inverted
+  winding 0; fleet 381 005 triangles, slivers 16 478, plan IoU mean 0.9612, audits 83/83 clean.
