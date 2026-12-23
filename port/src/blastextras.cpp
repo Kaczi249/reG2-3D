@@ -166,10 +166,9 @@ const s32 kPoolSlots = 40, kPool3D4Slots = 20;
 s16 sSeenId[kPoolSlots], sSeenId3D4[kPool3D4Slots];
 bool sSeen[kPoolSlots], sSeen3D4[kPool3D4Slots];
 // A blast's sprite is not always where it blew up the first frame it exists: an explosion the game attaches to a
-// car (Car::EmitExplosion) is created at (0, 0) and only carried to the car by the attachment, so its place is read
-// a few frames later (0 = no blast waiting for its place).
+// car (Car::EmitExplosion) is created at (0, 0) and only carried to the car by the attachment, in the car's next
+// step at the latest, so its place is read once it has one (0 = no blast waiting for its place).
 u8 sPending[kPoolSlots], sPending3D4[kPool3D4Slots];
-const u8 kPendingFrames = 6;
 
 // The mean colour of a car's sprite, its brighter pixels weighing more (the paint, not the windows and tyres): the
 // palette is the texture's own, so a remapped car (a taxi, a police car) gives the colour it is drawn in.
@@ -439,17 +438,11 @@ void TrackBlast(const Explosion& e, bool used, bool* pSeen, s16* pSeenId, u8* pP
         return;
     }
     const f32 x = pSprite->mXy.x.ToFloat(), y = pSprite->mXy.y.ToFloat(), z = pSprite->mZpos.ToFloat();
-    const bool placed = x != 0.0f || y != 0.0f;
-    if (!placed && *pPending < kPendingFrames)
+    if (x == 0.0f && y == 0.0f)
     {
-        (*pPending)++;
         return;
     }
     *pPending = 0;
-    if (!placed)
-    {
-        return; // never moved off (0, 0): not a blast in the world
-    }
     if (Debug())
     {
         fprintf(stderr, "[blast] blast type %d at %.2f,%.2f z %.2f\n", type, x, y, z);
