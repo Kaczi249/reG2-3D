@@ -25,14 +25,27 @@
 
 namespace PortModels3DDraw
 {
+// What a pedestrian's material is, read from its name once when the model is built (PedPartOf).
+struct PedPart
+{
+    int mSlot = -1;  // PedSlot
+    int mHair = -1;  // the hair style, the beard and the face shape the mesh belongs to: -1 for one every body has
+    int mBeard = -1;
+    int mFace = -1;
+    // The garment layer (PedOutfitBits): drawn when the outfit has one of mNeeds and none of mHides.
+    unsigned int mNeeds = 0;
+    unsigned int mHides = 0;
+    bool mCigarette = false;
+};
+static PedPart PedPartOf(const char* pName);
+
 namespace
 {
 using PortModels3DDraw::Instance;
 
 struct GpuMesh
 {
-    GLuint mVbo;
-    GLuint mIbo;
+    GLuint mVao; // the mesh's vertices, indices and their layout: one bind before its draw
     int mIndexCount;
     int mMaterial;
     // A door panel of a car: which of the car's doors it is (-1 for every other mesh), the hinge the panel swings
@@ -49,6 +62,7 @@ struct GpuMesh
     // assembly so the barrel swings about the dome instead of its own middle.
     int mTurret;
     float mTurretPivot[2];
+    PedPart mPed;
 };
 
 struct GpuModel
@@ -74,6 +88,16 @@ struct Vertex
 };
 
 std::vector<Instance> sInstances;
+// The bodies' joints (Instance::mPose), worked out in the first pass that draws a body and used by the others: the
+// picture, the water's mirror, the sun's two shadow maps and every lamp's draw the same pose.
+struct Pose
+{
+    int mBoneCount;
+    float mBones[48 * 16];
+    float mHand[16];
+    float mLeftHand[16];
+};
+std::vector<Pose> sPoses;
 // Turn 556: the car and body models the game held last frame, keyed by their game sprite (Instance::mFadeKey), with
 // the alpha of the spawn/despawn fade and the frame each was last handed in. UpdateModelFades advances them once a
 // frame and appends a ghost for every model that disappeared, so a car or a body dissolves in on load and out when
@@ -273,122 +297,99 @@ GLint uBoneLocs[48];
 GLint uAttach, uAttachMatrix;
 GLint uReflectionClipOn, uReflectionClipZ;
 GLint sSpriteReflectionClipOn, sSpriteReflectionClipZ;
-GLuint sVao;
 
-// Turn 333: the Vulkan model capture used to read every model uniform back from the GL program (glGetUniformfv —
-// about 75 driver round trips per captured draw; 2 200–2 700 draws a frame cost 27–33 ms in the AMD WGL driver, the
-// frame path's biggest cost after turn 332). The draw loop sets every one of those uniforms through the wrappers
-// below, so the values are recorded on the CPU as they are set and CaptureModelDraw copies the record instead of
-// asking the driver. A location the program does not have (loc < 0) records nothing and reads back as zero, which
-// is what the zero-filled glGetUniformfv default gave; a program relink clears the record.
-#if defined(REG2_VK3D)
-namespace
+// The model program's uniforms as they were last set, by location. A mesh sets some 75 of them, nearly all to what the
+// mesh before it had, so a value the program already holds is not sent again; and the Vulkan model capture copies them
+// from here (turn 333: reading them back with glGetUniformfv cost 27-33 ms a frame in the AMD WGL driver). A location
+// the program does not have (loc < 0) is not kept and reads back as zero, as a uniform nobody set.
+struct UniformValue
 {
-std::map<GLint, std::vector<float>> sUniformRecord;
-GLuint sUniformRecordProgram = 0;
+    float mValues[16] = {};
+    unsigned int mDraw = 0; // the Draw() that set it: another one may find the program changed behind its back
+};
+std::vector<UniformValue> sUniformValues;
+unsigned int sUniformDraw = 1;
 
-void RecordUniform(GLint loc, int count, const float* pValues)
+// Whether the program has to be told: false for the value it was given earlier in this Draw(). The size is a constant
+// so that the compiler compares in place: a frame comes here some hundred thousand times.
+template <int Count>
+bool KeepUniform(GLint loc, const float* pValues)
 {
     if (loc < 0)
     {
-        return;
+        return false;
     }
-    if (sUniformRecordProgram != sProgram.mId)
+    if (static_cast<size_t>(loc) >= sUniformValues.size())
     {
-        sUniformRecord.clear();
-        sUniformRecordProgram = sProgram.mId;
+        sUniformValues.resize(static_cast<size_t>(loc) + 1);
     }
-    std::vector<float>& slot = sUniformRecord[loc];
-    if (static_cast<int>(slot.size()) < count)
+    UniformValue& kept = sUniformValues[static_cast<size_t>(loc)];
+    if (kept.mDraw == sUniformDraw && memcmp(kept.mValues, pValues, sizeof(float) * Count) == 0)
     {
-        slot.resize(static_cast<size_t>(count), 0.0f);
+        return false;
     }
-    memcpy(&slot[0], pValues, sizeof(float) * static_cast<size_t>(count));
+    memcpy(kept.mValues, pValues, sizeof(float) * Count);
+    kept.mDraw = sUniformDraw;
+    return true;
 }
-} // namespace
-#endif
 
 // Turn 531: in Vulkan-only mode the model and sprite draw loops issue no GL draw at all (every glDraw is guarded by
 // VulkanOnly) — they only walk this frame's instances so the Vulkan capture has the draws. The per-draw GL uniform
 // and vertex-attribute calls of that walk were pure CPU cost (~30 uniforms and ~12 attribute calls a draw, three
 // passes a frame), so they are skipped while the flag is on and the wrappers still record the values the capture
-// copies (RecordUniform). The texture binds stay: the same loop uploads a sprite's upscaled texture when its tier
+// copies (KeepUniform). The texture binds stay: the same loop uploads a sprite's upscaled texture when its tier
 // changes (UploadSpriteTextures), and an upload without the bind writes into whatever texture was bound before —
 // measured: the shacks and cars came out with the wrong texture when the binds were skipped too.
 bool sModelSkipGl;
 
 void ModelUniform1f(const GLFuncs& gl, GLint loc, float a)
 {
-    if (!sModelSkipGl)
+    if (KeepUniform<1>(loc, &a) && !sModelSkipGl)
     {
         gl.glUniform1f(loc, a);
     }
-#if defined(REG2_VK3D)
-    RecordUniform(loc, 1, &a);
-#endif
 }
 
 void ModelUniform2f(const GLFuncs& gl, GLint loc, float a, float b)
 {
-    if (!sModelSkipGl)
+    const float values[2] = {a, b};
+    if (KeepUniform<2>(loc, values) && !sModelSkipGl)
     {
         gl.glUniform2f(loc, a, b);
     }
-#if defined(REG2_VK3D)
-    const float values[2] = {a, b};
-    RecordUniform(loc, 2, values);
-#endif
 }
 
 void ModelUniform3f(const GLFuncs& gl, GLint loc, float a, float b, float c)
 {
-    if (!sModelSkipGl)
+    const float values[3] = {a, b, c};
+    if (KeepUniform<3>(loc, values) && !sModelSkipGl)
     {
         gl.glUniform3f(loc, a, b, c);
     }
-#if defined(REG2_VK3D)
-    const float values[3] = {a, b, c};
-    RecordUniform(loc, 3, values);
-#endif
 }
 
 void ModelUniform4f(const GLFuncs& gl, GLint loc, float a, float b, float c, float d)
 {
-    if (!sModelSkipGl)
+    const float values[4] = {a, b, c, d};
+    if (KeepUniform<4>(loc, values) && !sModelSkipGl)
     {
         gl.glUniform4f(loc, a, b, c, d);
     }
-#if defined(REG2_VK3D)
-    const float values[4] = {a, b, c, d};
-    RecordUniform(loc, 4, values);
-#endif
 }
 
 // The only two matrix uploads are the bone array (one location per element: uBoneLocs) and the weapon's attach
 // matrix; the bones past `count` keep the values of an earlier draw, exactly as the GL program's state does.
 void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolean transpose, const float* pValues)
 {
-    if (!sModelSkipGl)
+    bool changed = false;
+    for (GLsizei i = 0; i < count; i++)
+    {
+        changed |= KeepUniform<16>(loc == uBones ? uBoneLocs[i] : loc, pValues + i * 16);
+    }
+    if (changed && !sModelSkipGl)
     {
         gl.glUniformMatrix4fv(loc, count, transpose, pValues);
     }
-#if defined(REG2_VK3D)
-    if (loc < 0)
-    {
-        return;
-    }
-    if (loc == uBones)
-    {
-        for (GLsizei i = 0; i < count; i++)
-        {
-            RecordUniform(uBoneLocs[i], 16, pValues + i * 16);
-        }
-    }
-    else
-    {
-        RecordUniform(loc, 16, pValues);
-    }
-#endif
 }
 
 // Turn 335: the other half of the capture's driver round trips — the active unit and the five texture bindings the
@@ -550,6 +551,11 @@ void BuildModel(const GLFuncs& gl, int model)
         range.mTurret = 0;
         range.mTurretPivot[0] = 0.0f;
         range.mTurretPivot[1] = 0.0f;
+        if (pModel->mKind == 1 && mesh.mMaterial >= 0 &&
+            static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size())
+        {
+            range.mPed = PedPartOf(pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName);
+        }
         if (pModel->mKind == 0 && mesh.mMaterial >= 0 &&
             static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size())
         {
@@ -589,12 +595,23 @@ void BuildModel(const GLFuncs& gl, int model)
                 }
             }
         }
-        gl.glGenBuffers(1, &range.mVbo);
-        gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
+        gl.glGenVertexArrays(1, &range.mVao);
+        gl.glBindVertexArray(range.mVao);
+        GLuint buffers[2] = {0, 0};
+        gl.glGenBuffers(2, buffers);
+        gl.glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
         gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), &vertices[0],
                         GL_STATIC_DRAW);
-        gl.glGenBuffers(1, &range.mIbo);
-        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+        static const int kFloats[5] = {3, 3, 2, 4, 4}; // the members of Vertex, in its order
+        size_t offset = 0;
+        for (GLuint a = 0; a < 5; a++)
+        {
+            gl.glEnableVertexAttribArray(a);
+            gl.glVertexAttribPointer(a, kFloats[a], GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(offset));
+            offset += sizeof(float) * static_cast<size_t>(kFloats[a]);
+        }
+        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
         gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(mesh.mIdx.size() * sizeof(uint32_t)),
                         &mesh.mIdx[0], GL_STATIC_DRAW);
         gpu.mMeshes.push_back(range);
@@ -877,67 +894,6 @@ int PedSlot(const char* pName)
     return -1;
 }
 
-// Whether the pedestrian's body wears the garment layer a material names: the model carries every layer
-// (tools/blender/build_ped.py) and the outfit of the look (Instance::mOutfit, port/src/ped_looks.hpp) picks the ones
-// this body wears. Without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
-bool PedWears(const Instance& instance, const char* pName)
-{
-    if (!pName)
-    {
-        return true;
-    }
-    const unsigned int outfit = instance.mOutfit;
-    // A helmet hides the hair: the hair styles are shells over the whole skull, so drawn under a helmet the afro or
-    // the cap would come out through its dome. The brows stay (ped_hair, no style suffix).
-    if ((outfit & kPedHelmet) != 0u && strncmp(pName, "ped_hair_", 9) == 0)
-    {
-        return false;
-    }
-    if (strstr(pName, "ped_helmet") != nullptr)
-    {
-        return (outfit & kPedHelmet) != 0u;
-    }
-    // The cigarette in the hand (the paper and its ember): only a body that is smoking carries it — the model has
-    // it weighted to Hand.R, and the smoking arm pose brings its tip to the lips.
-    if (strstr(pName, "ped_cig") != nullptr || strstr(pName, "ped_ember") != nullptr)
-    {
-        return instance.mSmoke > 0.01f;
-    }
-    if (strstr(pName, "ped_sleeve_long") != nullptr)
-    {
-        return (outfit & (kPedShortSleeves | kPedBareArms)) == 0u;
-    }
-    if (strstr(pName, "ped_sleeve_short") != nullptr)
-    {
-        return (outfit & kPedShortSleeves) != 0u;
-    }
-    if (strstr(pName, "ped_vest") != nullptr)
-    {
-        return (outfit & kPedVest) != 0u;
-    }
-    if (strstr(pName, "ped_gloves") != nullptr)
-    {
-        return (outfit & kPedGloves) != 0u;
-    }
-    if (strstr(pName, "ped_pouch") != nullptr || strstr(pName, "ped_holster") != nullptr)
-    {
-        return (outfit & kPedDutyBelt) != 0u;
-    }
-    if (strstr(pName, "ped_pants_pocket") != nullptr)
-    {
-        return (outfit & kPedCargoPants) != 0u;
-    }
-    if (strstr(pName, "ped_shoes_boot") != nullptr)
-    {
-        return (outfit & kPedBoots) != 0u;
-    }
-    if (strstr(pName, "ped_shoes_low") != nullptr)
-    {
-        return (outfit & kPedBoots) == 0u;
-    }
-    return true;
-}
-
 // Which of an authored object's sampled colours a material takes: the phone booth's frame is the phone's gang colour
 // (0), its handset the ringing colour (3); a traffic light's lit lens is the lamp colour (2). -1 for the fixed
 // materials (glass, phone body, keypad, sign, the traffic housing and its three unlit lenses).
@@ -962,21 +918,85 @@ int ObjSlot(const char* pName)
     return -1;
 }
 
-// Which of the ped model's three face shapes a material belongs to: the skull and the lips of each shape are
-// ped_skin_f0..2 / ped_lip_f0..2, and everything else on the head (the eyes, the brows, the ears) and the body is
-// shared. -1 for a material that is not part of a shape.
-int FaceShape(const char* pName)
+// The pedestrian model carries every hair style, beard, face shape and garment layer (tools/blender/build_ped.py); this
+// says which bodies draw a material (PedWears).
+static PedPart PedPartOf(const char* pName)
 {
-    if (!pName)
+    PedPart part;
+    part.mSlot = PedSlot(pName);
+    const auto has = [pName](const char* pText) { return strstr(pName, pText) != nullptr; };
+    // A trailing number: ped_hair_0..8, ped_beard_0..3, and ped_skin_f0..2 / ped_lip_f0..2 for the three face shapes.
+    // Everything else on the head (the eyes, the brows, the ears) and the body is shared.
+    if (strncmp(pName, "ped_hair_", 9) == 0)
     {
-        return -1;
+        part.mHair = pName[9] >= '0' && pName[9] <= '8' ? pName[9] - '0' : -1;
+        // A helmet hides the hair: the styles are shells over the whole skull, so drawn under a helmet the afro or
+        // the cap would come out through its dome. The brows stay (ped_hair, no style suffix).
+        part.mHides = kPedHelmet;
+    }
+    if (strncmp(pName, "ped_beard_", 10) == 0)
+    {
+        part.mBeard = pName[10] >= '0' && pName[10] <= '3' ? pName[10] - '0' : -1;
     }
     const size_t n = strlen(pName);
     if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '2')
     {
-        return pName[n - 1] - '0';
+        part.mFace = pName[n - 1] - '0';
     }
-    return -1;
+    // The layers: without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
+    if (has("ped_helmet"))
+    {
+        part.mNeeds = kPedHelmet;
+    }
+    else if (has("ped_cig") || has("ped_ember"))
+    {
+        // The cigarette in the hand (the paper and its ember): the model has it weighted to Hand.R, and the smoking
+        // arm pose brings its tip to the lips.
+        part.mCigarette = true;
+    }
+    else if (has("ped_sleeve_long"))
+    {
+        part.mHides = kPedShortSleeves | kPedBareArms;
+    }
+    else if (has("ped_sleeve_short"))
+    {
+        part.mNeeds = kPedShortSleeves;
+    }
+    else if (has("ped_vest"))
+    {
+        part.mNeeds = kPedVest;
+    }
+    else if (has("ped_gloves"))
+    {
+        part.mNeeds = kPedGloves;
+    }
+    else if (has("ped_pouch") || has("ped_holster"))
+    {
+        part.mNeeds = kPedDutyBelt;
+    }
+    else if (has("ped_pants_pocket"))
+    {
+        part.mNeeds = kPedCargoPants;
+    }
+    else if (has("ped_shoes_boot"))
+    {
+        part.mNeeds = kPedBoots;
+    }
+    else if (has("ped_shoes_low"))
+    {
+        part.mHides = kPedBoots;
+    }
+    return part;
+}
+
+// Whether this body shows the part: its own hair, beard and face, and the layers of its outfit (Instance::mOutfit,
+// port/src/ped_looks.hpp); the cigarette only while it smokes.
+static bool PedWears(const Instance& instance, const PedPart& part)
+{
+    return (part.mHair < 0 || part.mHair == instance.mHair) && (part.mBeard < 0 || part.mBeard == instance.mBeard) &&
+           (part.mFace < 0 || part.mFace == instance.mFace) && (instance.mOutfit & part.mHides) == 0u &&
+           (part.mNeeds == 0u || (instance.mOutfit & part.mNeeds) != 0u) &&
+           (!part.mCigarette || instance.mSmoke > 0.01f);
 }
 
 void SetClock(float seconds)
@@ -1136,6 +1156,7 @@ void Clear()
     sDbgUploads = 0;
     sDbgPlanMs = 0.0;
     sInstances.clear();
+    sPoses.clear();
     sEffects.clear();
     // One frame is over: the muzzles recorded in it are a frame older now, and one the body was not drawn in is
     // dropped by PedMuzzle's own age check.
@@ -2237,6 +2258,7 @@ bool Ensure(const GLFuncs& gl)
         const std::string vs = WithIncludes(kVS);
         const std::string fs = WithIncludes(kFS);
         sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/models", kAttributes, 5);
+        sUniformValues.clear();
         if (!sProgram.mOk)
         {
             sFailed = true;
@@ -2387,7 +2409,6 @@ bool Ensure(const GLFuncs& gl)
             }
         }
     }
-    gl.glGenVertexArrays(1, &sVao);
     sModels.resize(static_cast<size_t>(PortModels3D::Count()));
 
     sReady = true;
@@ -7815,21 +7836,11 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     draw.mModel = model;
     draw.mMesh = mesh;
     draw.mIndexCount = indexCount;
-    // Turn 333: the values the wrappers recorded as the draw loop set them (glGetUniformfv per uniform was 27-33 ms
-    // a frame in the AMD WGL driver). An unset or absent location reads as zero, the program's own default.
+    // The values the wrappers kept as the draw loop set them; the block is zero where nobody set one.
     auto read = [&](GLint loc, int count, float* pDst) {
-        for (int i = 0; i < count; i++)
+        if (loc >= 0 && static_cast<size_t>(loc) < sUniformValues.size())
         {
-            pDst[i] = 0.0f;
-        }
-        if (loc < 0)
-        {
-            return;
-        }
-        std::map<GLint, std::vector<float>>::const_iterator it = sUniformRecord.find(loc);
-        if (it != sUniformRecord.end() && static_cast<int>(it->second.size()) >= count)
-        {
-            memcpy(pDst, &it->second[0], sizeof(float) * static_cast<size_t>(count));
+            memcpy(pDst, sUniformValues[static_cast<size_t>(loc)].mValues, sizeof(float) * static_cast<size_t>(count));
         }
     };
     float* pRows = &draw.mBlock.mRows[0][0];
@@ -7963,6 +7974,7 @@ void Draw(const GLFuncs& gl)
         ~SkipGlScope() { sModelSkipGl = mPrevious; }
     };
     const SkipGlScope skipGl(PortPass3D::VulkanOnly());
+    sUniformDraw++;
     static const bool sModelDbg = getenv("REG2_3D_MODELDBG") != nullptr;
     const bool dbg = sModelDbg;
     if (dbg)
@@ -8274,7 +8286,6 @@ void Draw(const GLFuncs& gl)
         gl.glEnable(GL_BLEND);
         gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     }
-    gl.glBindVertexArray(sVao);
     // The viewport height feeds the on-the-fly car texture scale (CarTextureScale): how many screen pixels a cell
     // spans at the car's distance is what decides how much texel density its sprite needs.
     GLint viewport[4] = {0, 0, 0, 0};
@@ -8635,37 +8646,34 @@ void Draw(const GLFuncs& gl)
         ModelUniform1f(gl, uHasTexture, textured ? (hasSheet && !sprite && sheet == 2 ? 2.0f : 1.0f) : 0.0f);
         // A pedestrian walks: the joints move with a cycle timed from the clock, and every body is a little out of
         // step with its neighbour.
-        float bones[48 * 16];
-        float handMatrix[16];
-        float leftHandMatrix[16];
-        bool haveHand = false;
-        int boneCount = 0;
-        if (pModel && !pModel->mJoints.empty())
+        if (pModel && !pModel->mJoints.empty() && instance.mPose < 0)
         {
             // The gait comes from the caller, which knows how far the body moved this frame: a body standing still
             // keeps its legs under it, and one walking swings them with the distance it covered. The old cycle ran
             // on a clock for every body on screen, walking or not, and at a rate that had the legs windmilling.
-            boneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
-                                   instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
-                                   instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
-                                   instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
-                                   instance.mGuard, bones, handMatrix, leftHandMatrix, instance.mClimb,
-                                   instance.mClimbT, instance.mShock);
-            haveHand = boneCount > 0;
-            if (haveHand && instance.mWeaponModel >= 0 && !instance.mProne)
+            instance.mPose = static_cast<int>(sPoses.size());
+            Pose& pose = sPoses.emplace_back();
+            pose.mBoneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
+                                         instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
+                                         instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
+                                         instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
+                                         instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,
+                                         instance.mClimbT, instance.mShock);
+            if (instance.mWeaponModel >= 0 && !instance.mProne)
             {
                 // Where the gun in this body's hand ends: a shot's flash and smoke come from here.
                 const int muzzleModel = PortModels3D::FindWeapon(instance.mWeaponModel);
                 if (muzzleModel >= 0)
                 {
-                    PedMuzzleRecord(instance, handMatrix, muzzleModel);
+                    PedMuzzleRecord(instance, pose.mHand, muzzleModel);
                 }
             }
         }
-        ModelUniform1f(gl, uSkinned, boneCount > 0 ? 1.0f : 0.0f);
-        if (boneCount > 0)
+        const Pose* pPose = instance.mPose >= 0 ? &sPoses[static_cast<size_t>(instance.mPose)] : nullptr;
+        ModelUniform1f(gl, uSkinned, pPose ? 1.0f : 0.0f);
+        if (pPose)
         {
-            ModelUniformMatrix4fv(gl, uBones, boneCount, GL_FALSE, bones);
+            ModelUniformMatrix4fv(gl, uBones, pPose->mBoneCount, GL_FALSE, pPose->mBones);
         }
         ModelUniform3f(gl, uOffset, instance.mX, instance.mY, instance.mZ);
         ModelUniform1f(gl, uScale, instance.mScale);
@@ -8713,37 +8721,10 @@ void Draw(const GLFuncs& gl)
         for (size_t m = 0; m < gpu.mMeshes.size(); m++)
         {
             const GpuMesh& range = gpu.mMeshes[m];
-            // The ped model carries all the hair styles; a body only wears the one its instance was given.
-            if (pModel && pModel->mKind == 1 && range.mMaterial >= 0 &&
-                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size())
+            // The ped model carries every hair style, beard, face and garment; a body only wears its own.
+            if (!PedWears(instance, range.mPed))
             {
-                const char* pName = pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName;
-                if (pName && strncmp(pName, "ped_hair_", 9) == 0)
-                {
-                    const int variant = pName[9] - '0';
-                    if (variant >= 0 && variant <= 8 && variant != instance.mHair)
-                    {
-                        continue;
-                    }
-                }
-                if (pName && strncmp(pName, "ped_beard_", 10) == 0)
-                {
-                    const int variant = pName[10] - '0';
-                    if (variant >= 0 && variant <= 3 && variant != instance.mBeard)
-                    {
-                        continue;
-                    }
-                }
-                const int shape = FaceShape(pName);
-                if (shape >= 0 && shape != instance.mFace)
-                {
-                    continue;
-                }
-                // The garment layers: sleeves, vest, gloves, duty belt, boots, cargo pockets (PedWears).
-                if (!PedWears(instance, pName))
-                {
-                    continue;
-                }
+                continue;
             }
             bool lampGlass = false;
             bool carGlass = false;
@@ -8778,7 +8759,7 @@ void Draw(const GLFuncs& gl)
                 // the game would have painted it with.
                 if (pModel->mKind == 1)
                 {
-                    const int slot = PedSlot(material.mName);
+                    const int slot = range.mPed.mSlot;
                     const int chosen = instance.mHasColours && slot >= 0 ? slot : -1;
                     if (chosen >= 0)
                     {
@@ -9186,10 +9167,9 @@ void Draw(const GLFuncs& gl)
                         cloth = 0.22f;
                     }
                 }
-                if (pModel && pModel->mKind == 1 && range.mMaterial >= 0 &&
-                    static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size())
+                if (pModel && pModel->mKind == 1)
                 {
-                    const int slot = PedSlot(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName);
+                    const int slot = range.mPed.mSlot;
                     if (slot == 0 || slot == 1 || slot == 5)
                     {
                         tile = kPedDetailCloth;
@@ -9322,22 +9302,7 @@ void Draw(const GLFuncs& gl)
             }
             if (!sModelSkipGl)
             {
-                gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-                gl.glEnableVertexAttribArray(0);
-                gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
-                gl.glEnableVertexAttribArray(1);
-                gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 3));
-                gl.glEnableVertexAttribArray(2);
-                gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 6));
-                gl.glEnableVertexAttribArray(3);
-                gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 8));
-                gl.glEnableVertexAttribArray(4);
-                gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 12));
-                gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+                gl.glBindVertexArray(range.mVao);
             }
 #if defined(REG2_VK3D)
             if (PortVkModels::Capturing())
@@ -9363,7 +9328,7 @@ void Draw(const GLFuncs& gl)
         // The gun in the hand: the weapon model hangs off the right hand's joint, so it follows the arm as the body
         // carries it, raises it to aim and fires. It goes through the same program as the body, with the hand's own
         // joint matrix in place of skinning, so it lands in the shadow and lamp passes too.
-        if (pModel && pModel->mKind == 1 && instance.mWeaponModel >= 0 && haveHand && !instance.mProne)
+        if (pModel && pModel->mKind == 1 && instance.mWeaponModel >= 0 && pPose && !instance.mProne)
         {
             const int weaponModel = PortModels3D::FindWeapon(instance.mWeaponModel);
             if (weaponModel >= 0)
@@ -9380,7 +9345,7 @@ void Draw(const GLFuncs& gl)
                     // shader's mat3 carries the normals through it and nothing in the model pass is culled, so
                     // the reversed winding does not tell.
                     float pairedAttach[16];
-                    memcpy(pairedAttach, leftHandMatrix, sizeof(pairedAttach));
+                    memcpy(pairedAttach, pPose->mLeftHand, sizeof(pairedAttach));
                     pairedAttach[0] = -pairedAttach[0];
                     pairedAttach[1] = -pairedAttach[1];
                     pairedAttach[2] = -pairedAttach[2];
@@ -9389,7 +9354,7 @@ void Draw(const GLFuncs& gl)
                     for (int weaponHand = 0; weaponHand < weaponHands; weaponHand++)
                     {
                         ModelUniformMatrix4fv(gl, uAttachMatrix, 1, GL_FALSE,
-                                              weaponHand == 0 ? handMatrix : pairedAttach);
+                                              weaponHand == 0 ? pPose->mHand : pairedAttach);
                         ModelUniform1f(gl, uHasTexture, 0.0f);
                         ModelUniform1f(gl, uPlanTex, 0.0f);
                         ModelUniform1f(gl, uPlanPaint, 0.0f);
@@ -9462,23 +9427,7 @@ void Draw(const GLFuncs& gl)
                             ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
                             ModelUniform1f(gl, uSpecStrength, spec);
                             ModelUniform1f(gl, uShininess, shininess);
-                            gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-                            gl.glEnableVertexAttribArray(0);
-                            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(0));
-                            gl.glEnableVertexAttribArray(1);
-                            gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(sizeof(float) * 3));
-                            gl.glEnableVertexAttribArray(2);
-                            gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(sizeof(float) * 6));
-                            gl.glEnableVertexAttribArray(3);
-                            gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(sizeof(float) * 8));
-                            gl.glEnableVertexAttribArray(4);
-                            gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                     reinterpret_cast<const void*>(sizeof(float) * 12));
-                            gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+                            gl.glBindVertexArray(range.mVao);
     #if defined(REG2_VK3D)
                             if (PortVkModels::Capturing())
                             {

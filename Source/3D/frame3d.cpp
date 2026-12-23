@@ -2956,6 +2956,24 @@ struct PedLook
 // overflowed the table, and every variant past the limit then rescanned the sprite's pixels 7 times per frame and
 // re-logged its look on every body of that kind on screen.
 std::unordered_map<int, PedLook> sPedLooks;
+// The colours a car, a phone booth or a traffic light takes from its sprite, by the game's texture (one per sprite and
+// remap, kept for the whole level): reading them walks over every pixel, several times.
+struct SpriteLook
+{
+    float mColours[9][3] = {};
+};
+std::unordered_map<const STexture*, SpriteLook> sSpriteLooks;
+
+// The colours `read` finds in the sprite: read once per level.
+const SpriteLook& LookOf(const STexture* pTexture, void (*read)(const STexture*, float (*)[3]))
+{
+    const auto [it, fresh] = sSpriteLooks.try_emplace(pTexture);
+    if (fresh || !pTexture)
+    {
+        read(pTexture, it->second.mColours);
+    }
+    return it->second;
+}
 
 // The colour of one sprite pixel, expanded through the palette the renderer would upload it with.
 unsigned int SpritePixel(const STexture* pTexture, int x, int y)
@@ -4299,11 +4317,14 @@ void ReadPhoneLook(const STexture* pTexture, float colours[4][3])
 // 6 px of that bar, 0.09375 cells (tools/blender/build_traffic_light.py).
 const float kTrafficLensPitch = 0.09375f;
 
-void ReadTrafficLampLook(const STexture* pTexture, float colour[3])
+void ReadTrafficLampLook(const STexture* pTexture, float colours[4][3])
 {
-    colour[0] = 1.0f;
-    colour[1] = 0.45f;
-    colour[2] = 0.14f;
+    for (int i = 0; i < 4; i++)
+    {
+        colours[i][0] = 1.0f;
+        colours[i][1] = 0.45f;
+        colours[i][2] = 0.14f;
+    }
     SpriteBox box;
     if (!pTexture || !SpriteBounds(pTexture, &box))
     {
@@ -4335,11 +4356,11 @@ void ReadTrafficLampLook(const STexture* pTexture, float colour[3])
             }
         }
     }
-    if (best)
+    for (int i = 0; best && i < 4; i++)
     {
-        colour[0] = (best & 0xFF) / 255.0f;
-        colour[1] = ((best >> 8) & 0xFF) / 255.0f;
-        colour[2] = ((best >> 16) & 0xFF) / 255.0f;
+        colours[i][0] = (best & 0xFF) / 255.0f;
+        colours[i][1] = ((best >> 8) & 0xFF) / 255.0f;
+        colours[i][2] = ((best >> 16) & 0xFF) / 255.0f;
     }
 }
 
@@ -4451,15 +4472,7 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
     const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
     if (kind == kPropTrafficLamp)
     {
-        float colours[4][3];
-        float lamp[3];
-        ReadTrafficLampLook(pSpriteTexture, lamp);
-        for (int i = 0; i < 4; i++)
-        {
-            colours[i][0] = lamp[0];
-            colours[i][1] = lamp[1];
-            colours[i][2] = lamp[2];
-        }
+        const float(*colours)[3] = LookOf(pSpriteTexture, ReadTrafficLampLook).mColours;
         // The sprite offset is the lens: 0 red, 1 green, 2 amber (TrafficLights.cpp). In the head's own frame the
         // lenses run red-amber-green along local x; the game's rotation turns local x into the world as (cos, -sin).
         const int offset = static_cast<int>(p->mTypeSpriteIdx - pObject->mDefinition->mBaseSpriteIdx);
@@ -4472,8 +4485,7 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
     }
     else if (kind == kPropPhone)
     {
-        float colours[4][3];
-        ReadPhoneLook(pSpriteTexture, colours);
+        const float(*colours)[3] = LookOf(pSpriteTexture, ReadPhoneLook).mColours;
         // The phone rings in the game's own ringing definitions (the four clones of blue_phone_164, one per gang):
         // only the handset lights up then, gently pulsing on the frame clock. Every other phone state and every other
         // part of the booth stays unlit.
@@ -6763,8 +6775,7 @@ bool HideSprite(void* pSprite)
                 sSpritesHidden++;
                 return true;
             }
-            float colours[9][3];
-            ReadCarLook(pSpriteTexture, colours);
+            const float(*colours)[3] = LookOf(pSpriteTexture, ReadCarLook).mColours;
             // The car's own damage, the number the top-down view picks its sprite with: 0 clean, 32001 a wreck.
             // Read, never written — the model shows what the game's car has taken, the game keeps its own state.
             float damage = static_cast<float>(pCar->mDamage) / 16000.0f;
@@ -10752,6 +10763,7 @@ void ResetLevel()
     InvalidateWorldShadows();
     sPedLooks.clear();
     sDerivedSprites.clear();
+    sSpriteLooks.clear();
     PortModels3DDraw::ResetLevel();
     PortPass3D::ResetWeather();
     ResetAimedCar();
