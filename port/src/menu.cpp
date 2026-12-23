@@ -350,10 +350,13 @@ s32 Items(Page page, Item* pItems)
                                                  : Item{kUnavailable, kStatsTab, false});
                         break;
                     case kOptionsTab:
-                        // reG2-3D: the six options pages
+                        // reG2-3D: the six options pages (no GAME page in a network game)
                         for (s32 i = 0; i < kNumOptionPages; i++)
                         {
-                            Add(pItems, n, Item{kGoTo, kOptionPages[i], false});
+                            if (!sNetwork || kOptionPages[i] != kGamePage)
+                            {
+                                Add(pItems, n, Item{kGoTo, kOptionPages[i], false});
+                            }
                         }
                         break;
                     case kGameTab:
