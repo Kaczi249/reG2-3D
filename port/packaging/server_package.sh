@@ -38,7 +38,8 @@ case $PKG in
         mv "$T/$GAME/bin" "$T/$GAME/licenses" "$D/"
         rm "$D"/bin/libopenal.so* "$D/licenses/OpenAL-Soft.txt"
 # reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
-        cp "$HERE/server/README.md" "$HERE/server/reg2-server" "$D/reG23D-server"
+        cp "$HERE/server/README.md" "$D/"
+        cp "$HERE/server/reg2-server" "$D/reG23D-server"
         chmod 755 "$D/reG23D-server"
         chmod 644 "$D/README.md"
         tar -C "$T" --owner=0 --group=0 --numeric-owner -czf "$OUT/$NAME.tar.gz" "$NAME"

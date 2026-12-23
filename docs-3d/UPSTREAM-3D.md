@@ -125,6 +125,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/packaging/server/README.md` | 29 | server package names `reG23D-server*`. |
 | `port/packaging/server/reg2-server` | 4 | server wrapper starts `bin/reG23D`. |
 | `port/packaging/server/reg2-server.bat` | 2 | server batch starts `reG23D-server.exe`. |
+| `port/packaging/server_package.sh` | 14 | the server package holds `reG23D-server*`. |
 | `port/packaging/smoke_test.sh` | 8 | smoke test runs the `reG23D` launcher and `reG23D-server`. |
 | `port/web/home/index.html` | 4 | download text names `reG23D.exe` / `./reG23D`. |
 | `port/resources.rc` | 1 | Windows version resource `OriginalFilename` is `reG23D.exe`. |

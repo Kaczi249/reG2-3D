@@ -35,7 +35,7 @@ EXTERN_GLOBAL_ARRAY(Vert, gTileVerts, 8);
 // it cannot clash with imgui's own copy in the same binary.
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
-#include "../../3rdParty/GTA2Hax/3rdParty/imgui/imstb_truetype.h"
+#include "../include/3rdParty/stb_truetype.h" // reG2-3D: from github.com/nothings/stb
 #include <memory>
 #include <string>
 
