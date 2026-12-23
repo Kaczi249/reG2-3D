@@ -70,7 +70,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/src/day_night.hpp` | 25 | struct `LevelLighting` + declarations of `Lighting()`, `LightingAtHour()`, `AmbientLevel()`, `DaylightAt()`, `Hour()`. |
 | `port/src/lights.cpp` | 17 | `PortLights::LampPixel(...)` — a pixel of a lit car lamp from the game delta (declaration in `lights.hpp`); to be moved together with `FindLampCentre` when upstream exports them. |
 | `port/src/lights.hpp` | 5 | declaration of `LampPixel`. |
-| `port/src/menu.cpp` | 2 | the `kFollowCamera` (CHASE CAMERA) entry in the options menu. |
+| `port/src/menu.cpp` | 2 | the `kFollowCamera` (CHASE CAMERA) entry in the options menu; `PlaceRow`, the place of a centred row's label and value for drawing and for the mouse. |
 | `port/src/settings.cpp` | 21 | the `kFollowCamera` option: name, translations, id in the registry, default value, group, help text, `FollowCamera()`. |
 | `port/src/settings.hpp` | 5 | `kFollowCamera` in the enum + declaration of `FollowCamera()`. |
 | `port/src/twin_stick.cpp` | 109 | crosshair and controls in 3D: `PlayerPed()` (active when `PortFrame3D::TppActive()`), `Aim()` in the camera frame, rotation of the movement vector by `CameraYaw()`, the body in TPP turns towards the camera heading (A/D = strafe, S = backpedal, also in a jump; turn 162), `sKeyAim`, drawing the crosshair in the middle of the screen. |
