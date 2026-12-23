@@ -57,6 +57,7 @@
 // reG2-3D: the car door states the 3D doors open on
 #include "car_door_state.hpp"
 #include "winmain.hpp"
+#include "registry.hpp"
 #include "root_sound.hpp"
 
 #include <SDL3/SDL.h>
@@ -8067,25 +8068,23 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
 }
 
 // The 3D view is a third-person one: positional sound only makes sense there, and the game's own option (the
-// `do_3d_sound` sound setting) is off on a fresh registry. Turning the view on turns the 3D provider on with it, but
-// leaving the view does not switch it off: Set3DSound reinitialises the sample manager (Terminate/Reset3DSamples) and
-// cuts every voice already playing, which is what made sounds go missing when the view was toggled. The provider
-// stays on once enabled; the top-down view only resets the listener pose (Miles3D_SetListenerPose) and the game's
-// own 3D SOUND option can still switch it off explicitly.
+// `do_3d_sound` sound setting) is off on a fresh registry. The view turns it on when it is first used, once per profile
+// (port_3d_sound_default). The setting is stored, as the game goes back to it after a lost focus and at every level,
+// and the player's own OFF then stays. Leaving the view does not switch it off: Set3DSound reinitialises the sample
+// manager (Terminate/Reset3DSamples) and cuts every voice already playing, which is what made sounds go missing when
+// the view was toggled. The top-down view only resets the listener pose (Miles3D_SetListenerPose).
 void UpdateSound3DMode(bool tpp)
 {
-    if (!tpp)
+    static bool sTried;
+    if (!tpp || sTried)
     {
         return;
     }
-    static bool sEnabled;
-    if (sEnabled)
+    sTried = true;
+    if (!gRegistry.Sound_Setting_Exists("port_3d_sound_default") && gRoot_sound.Set3DSound(1))
     {
-        return;
-    }
-    if (gRoot_sound.Get3DSound() || gRoot_sound.Set3DSound(1))
-    {
-        sEnabled = true;
+        gRegistry.Set_Sound_Setting("port_3d_sound_default", 1);
+        gRegistry.Clear_Or_Delete_Sound_Setting("do_3d_sound", 1);
     }
 }
 
