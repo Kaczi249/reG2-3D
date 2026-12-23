@@ -1679,6 +1679,14 @@ void UpdateModelFades(float dt)
             ModelFadeRecord& record = it->second;
             if (record.mLastSeen + 1 != frame)
             {
+                if (getenv("REG2_3D_DUPDBG") && record.mLastSeen != frame)
+                {
+                    // The model was missing for at least one frame and came back (the game's sprite left the world
+                    // and returned, or its view box dropped it for a frame). A sprite handed in twice in one frame
+                    // is not a gap and is reported by HideSprite's own [dupdbg] line.
+                    fprintf(stderr, "[dupdbg] key %p model %d back after %u frames at %.2f %.2f\n", instance.mFadeKey,
+                            instance.mModel, frame - record.mLastSeen - 1u, instance.mX, instance.mY);
+                }
                 // Back after at least one frame away: the same model at the same spot is the same object coming
                 // back, while a different model or a far spot is a new object that reused the freed sprite (or the
                 // level warped): let it dissolve in from nothing instead of inheriting the old fade.
@@ -1724,6 +1732,13 @@ void UpdateModelFades(float dt)
             }
             it = sModelFades.erase(it);
             continue;
+        }
+        if (getenv("REG2_3D_DUPDBG") && record.mLastSeen + 1 == frame)
+        {
+            // The first frame the game no longer hands this model in (its sprite left the world, or the game's own
+            // view box dropped it): a ghost copy fades out here for REG2_3D_MODELFADE seconds (turn 615).
+            fprintf(stderr, "[dupdbg] key %p model %d gone at %.2f %.2f z %.2f\n", it->first,
+                    record.mInstance.mModel, record.mInstance.mX, record.mInstance.mY, record.mInstance.mZ);
         }
         Instance ghost = record.mInstance;
         ghost.mFadeKey = nullptr;

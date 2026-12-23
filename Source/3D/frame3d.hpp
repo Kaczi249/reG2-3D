@@ -26,6 +26,13 @@ bool TopDown3D();
 // models come from them.
 bool SkipsWorld2D();
 
+// How many cells the game's own camera view box (Camera::mViewBounds — the 2D view rect that also decides where
+// traffic and pedestrians spawn and despawn) is widened by in the behind-the-back view; 0 when it is left as the
+// game has it (turn 615). The game's box is about six cells around the player, so its spawn rings - traffic five
+// cells outside the box - sat right inside the 3D picture: cars popped in and out a few cells from the camera, each
+// despawn leaving a fading 3D ghost copy behind. REG2_3D_VIEWBOX=<cells> overrides the width.
+float ViewBoundsExtra();
+
 // The 3D VIEW menu option: turn the behind-the-back view on or off at the next frame (V also toggles it).
 void SetView3D(bool on);
 

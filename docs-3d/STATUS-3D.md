@@ -9111,14 +9111,13 @@ session plan).** Items 31–37 below are older and still open.
       ParticleManager frame table (frame3d.cpp) into the same table; (d) decals (blood, oil, skid, scorch) on the
       flat path in 3D and as sprites in 2D; (e) verify every effect with a shot pair at the same moment (2D and
       3D); (f) measure the cost.
-39. **OPEN — BUG (user, turn 610): driving up a ramp, one of the cars duplicates and rises into the air.** Seen in
-    the 3D view when a car drives onto a ramp: a second copy of the same car appears and floats up. Not
-    investigated (said at the very end of the session). Places to check first: the sprite card and the model both
-    drawn for the same sprite (HideSprite / the sprite→model transition of turn 603), the car's z on a slope
-    (`SpriteZ`, `AddRoofSprite`, `AddFlatSprite`, the game's sprite z on a ramp), a duplicate entry in
-    `sInstances` / `sModelFades`, or the model's shadow/ghost card left at the previous height. Reproduce with a
-    car driven up the nearest ramp in a hidden run (`gameapi.py` `key` forward, `view tpp`), shots and the
-    instance list at the frame the copy appears.
+39. **DONE (turn 615) — BUG (user, turn 610): driving up a ramp, one of the cars duplicated and rose into the
+    air.** Not a duplicate of the drawn car: the game's 2D view box (~12 × 7 cells) was never widened in the 3D view,
+    so traffic spawned and despawned ~7 cells from the camera and every despawn left the model-fade ghost copy
+    behind — on a ramp the ghost stayed low while the car that had just appeared climbed. `ViewBoundsExtra`
+    (`frame3d.cpp`, called from `Camera::UpdateBoundaries`) now widens the box by 12 cells in the
+    behind-the-back view (`REG2_3D_VIEWBOX`); ghost keys per 25 s at one spot 946 / 1194 → 131 / 273, every
+    remaining despawn at 18–20 cells, no frame-rate change. See **Turn 615**.
 
 ### Notes carried over (turn 259 and later)
 
@@ -21279,3 +21278,45 @@ art draws clear of the lamp band that only shared its boundary row or a small pa
   `--intersect` 0 pairs, `--doubles` 0, slivers unchanged (92 / 229 / 196 / 197), `test_build_car.py` passes;
   B-Type and GT-A1 shot in a hidden game run on the model test stand (`REG2_3D_TESTCAR` 50/19 with their sprites,
   four yaw angles): the chrome strip down the B-Type's bonnet and the GT-A1's boot badge read on the bodies.
+
+## Turn 615 — a car no longer doubles and floats up on a ramp: traffic leaves the 3D view at its edge, not seven cells from the camera
+
+Open item 39 (the user's ramp report, turn 610). Driving a car up the Lubyanka ramp in `bil.gmp` (the 8-step ramp at
+x 196..203, y 53..55, z 2.00 → 3.00) in a hidden 3D run does not duplicate anything on its own — the drive, its
+speed and the car's z read clean, and `[dupdbg]` (`REG2_3D_DUPDBG=1`) showed no sprite handed to `HideSprite`
+twice, no car drawn as an object-pool billboard and no model key drawn twice, over the whole climb. What the log
+did show was **model-fade ghost keys pouring out of the ramp**: 93 distinct sprites in 40 s while the player stood
+at the crest, most of them at the exact same spots — 199.9, 52.5 (mid-ramp, z 2.49) and 208.x, 52.4 (the crest)
+— i.e. traffic spawning and despawning a few cells from the player, each despawn leaving the 0.35 s fading ghost copy
+of turn 596 behind it.
+
+- **Cause.** The behind-the-back view never widened the game's own 2D view box: `Camera::UpdateBoundaries` keeps
+  `mViewBounds` about **12 × 7 cells** around the player (measured 201.1..213.1 × 51.1..57.9 at 207, 54.5) and the
+  game spawns/despawns by it — `TrafficSpawner::MakeTrafficForCurrCamera` / `IsInsideCameraEdge` five cells outside
+  the box (Car.cpp), pedestrians just past its edge (`Char_Pool.cpp`), the sprite draw list itself
+  (`SpriteGrid::DrawSpritesClipped`). In 2D that box *is* the screen; in the 3D view it sits in the middle of the
+  picture, so cars popped in and out ~7 cells away and every pop left a ghost: on a ramp the ghost stayed at the
+  lower height while the car that had just appeared drove on up — "a car doubles and rises".
+- **Fix — `PortFrame3D::ViewBoundsExtra()`** (`Source/3D/frame3d.hpp`, `frame3d.cpp`), called at the end of
+  `Camera::UpdateBoundaries` (`Source/Camera.cpp`, `reG2-3D` marked): in the behind-the-back view only
+  (`sTppOn`, baked world, pass ready, not capturing, `REG2_3D_DRAW2D` off) it widens `mViewBounds` by **12 cells**
+  a side (clamped to the map, padded bounds rebuilt as before, so the spawner's density scale follows the new
+  area). `REG2_3D_VIEWBOX=<cells>` overrides the width (`0` = the old box, the A/B). Nothing changes in the 2D view
+  or the top-down 3D view (`sTppOn` is 0 there).
+- **Measured** (hidden GL run on the same ramp, `REG2_3D_VIEWDBG=1` + `REG2_3D_DUPDBG=1`): box 12 × 6.8 →
+  **36 × 20.8 cells** (185.3..221.4 × 39.1..69.9 at 207, 54.5), models handed to the pass 30–38 → **47–49** a
+  frame; the ghost keys in the same 25 s windows at one spot fell from **946 / 1194** (`VIEWBOX=0`) to
+  **131 / 273** (`VIEWBOX=12`), and every remaining despawn of the ramp area now sits at the box edge (x 183–184
+  and 223, 18–20 cells from the player, nothing at 196..204). Frame rate unchanged at the crest: 140–150
+  (`VIEWBOX=0`) vs 145–146 (`VIEWBOX=12`), 144 steady after the fix; Vulkan renders the same (box 186.0..222.1,
+  models 31, `renderer=vulkan`).
+- **Also in this turn:** `REG2_3D_TESTNEWCAR=<x>,<y>[,<degrees>[,<carInfo>]]` (`frame3d.cpp`, next to `TESTOBJ`) —
+  spawns a game car (`CarManager::SpawnCarAtCorrectZ`) once the camera comes within 25 cells of the spot and sets
+  the player's own enter-car objective on it, so a car can be put on a chosen cell and driven in a hidden run (it is
+  what drove the ramp here: `tp 192.5 54.5`, `key 0x1C`, `key 0xC8` forward, z 2.00 → 2.04 → 2.26 → 2.65 → 3.00).
+  `Ped::SpawnPedInCar` from a hook segfaults — the objective is the way in. `REG2_3D_DUPDBG=1` now logs (a) the
+  first time a sprite is handed to `HideSprite` twice in a frame (the game does that for bodies and for cars on a
+  cell seam; in 2D it is the same picture twice), (b) a car sprite drawn as an object-pool billboard, (c) in
+  `UpdateModelFades` the first frame a model key goes missing ("gone at …") and a key that comes back after a gap.
+  `REG2_3D_VIEWDBG=1` prints the view box and the model count every 240 frames.
+- **Open item 39 closed.** Open item 38 (the particle-effects rebuild) is the next one.

@@ -2911,6 +2911,8 @@ and the slanted quad).
 | `REG2_3D_TESTBUSH=1` | creates a `bush_11` object in front of the camera — checking the bush-to-model replacement |
 | `REG2_3D_TESTPHONE=1` | creates a `blue_phone_not_ringing_163` object in front of the camera — checking the booth model and that the handset does not glow in the non-ringing state |
 | `REG2_3D_TESTOBJ=<idx>[,<idx>…]` | creates those game objects in a row in front of the camera (up to 8) — checking a prop model where its own level does not have it in the pool, e.g. `REG2_3D_TESTOBJ=142,150,21` |
+| `REG2_3D_TESTNEWCAR=<x>,<y>[,<degrees>[,<carInfo>]]` | turn 615: spawns a game car at that cell (`CarManager::SpawnCarAtCorrectZ`) once the camera is within 25 cells of it, and sets the player's enter-car objective on it — a car put on a chosen spot (a ramp) and driven in a hidden run: `tp 192.5 54.5`, `key 0x1C`, `key 0xC8`; facing in degrees (0 south, 90 east), car model 1 by default |
+| `REG2_3D_DUPDBG=1` | turn 615: duplicate/despawn diagnostics — the first time a sprite is handed to `HideSprite` twice in one frame, a car sprite drawn as an object-pool billboard, and in `UpdateModelFades` each model key going missing (`gone at …`, a ghost copy starts here) and coming back after a gap |
 | `REG2_3D_PHONEDBG=1` | prints once per unique combination (object, sprite, palette, remap) the booth colours sampled from the sprite (`frame`, `handset`) and the `ringing`/`glow` state |
 | `REG2_3D_MAPOBJS=1` | list of map objects (`mpMapObjects`) and map object definitions (`mapobjinfo`: sprite, frames, size in cells) |
 | `REG2_3D_GRASSDBG=1` | first cells with grass (the grass shader can be viewed on real ground) |
@@ -4310,6 +4312,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_PUDDLEREFLECT=<0\|1>` | turn 597: overrides the puddle case of the mirror pass (default: on, a wet frame with no water on screen renders the mirror across the street plane for the puddles). Read every frame |
 | `REG2_3D_LIGHTSHAFT=<f>` | turn 605: the night air's light — a soft additive quad per kept frame light: a halo at every lamp/neon (and a headlight's bulb) and a cone along a beam. 0 off, a number scales the strength (default 1); modern lighting, third-person view only; read every frame. `REG2_3D_LIGHTSHAFTDBG=1` logs the counts |
 | `REG2_3D_SUBMIT3D=<0\|1>` | turn 609: whether the 3D view submits the port's own lights itself (headlights, brake lights, fires, explosions, muzzle flashes) — they were submitted only from the skipped 2D draw. Default on; `0` = the level's grid lights and neon only (the old picture). Read every frame |
+| `REG2_3D_VIEWBOX=<cells>` | turn 615: how many cells a side the game's own 2D view box (`Camera::mViewBounds`) is widened in the behind-the-back view, so traffic and pedestrians spawn and despawn at the edge of the 3D view instead of ~7 cells from the camera (each of those despawns left a fading 3D ghost copy — on a ramp a car doubling and rising). Default **12** (box 12 × 6.8 → ~36 × 20.8 cells), `0` = the game's own box (A/B); the 2D and top-down views are unchanged. Read every frame. `REG2_3D_VIEWDBG=1` prints the box and the model count every 240 frames |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
@@ -4786,6 +4789,16 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   soft-particle fade softens their lower edge and the post bloom picks up the hot ones. `EmitLightShafts` in
   `frame3d.cpp`; `REG2_3D_LIGHTSHAFT=<f>` scales or turns it off, `REG2_3D_LIGHTSHAFTDBG=1` logs counts. Modern
   lighting only; third-person view only (the top-down 3D frame lies quads flat in the map plane).
+- **The view box the 3D view hands the game (turn 615).** The game's own camera rect (`Camera::mViewBounds`,
+  ~12 × 7 cells around the player, `Camera::UpdateBoundaries`) is what spawns and despawns traffic (five cells
+  outside it, `TrafficSpawner`) and pedestrians, and what the sprite draw list walks
+  (`SpriteGrid::DrawSpritesClipped`) — in 2D it *is* the screen. In the behind-the-back view
+  `PortFrame3D::ViewBoundsExtra` widens it by 12 cells a side (36 × 20.8 cells, clamped to the map; the padded
+  rect, and so the traffic density scale `w·h/86`, follows it), so the spawn ring sits at the far edge of the 3D
+  picture instead of ~7 cells away — where each despawn also left a fading model-fade ghost copy of the car behind
+  (on a ramp: a car that doubled and rose, the user's turn-610 report). Models a frame 30–38 → 47–49, frame rate
+  unchanged; `REG2_3D_VIEWBOX=<cells>` sets the width, `0` = the game's own box; the 2D and top-down views are
+  untouched.
 - **Puddle reflections (turn 597).** The wet street's standing water (`wet`/`puddle`, turn 573) now reflects the
   city, not just the analytic sky: the puddle block of `world_frag_main.glsl` calls the water's own lookup
   `SceneMirrorReflection` (factored out of `SceneWater` in `core.glsl` — five premultiplied taps, half-size blur,

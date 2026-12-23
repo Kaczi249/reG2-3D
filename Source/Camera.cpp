@@ -12,6 +12,8 @@
 #if defined(GTA2_PORT)
 // Port: TWIN STICK's AIM CAMERA (UpdateFollowPedCamera).
 #include "../port/src/twin_stick.hpp"
+// reG2-3D: the behind-the-back view widens the view box (ViewBoundsExtra).
+#include "3D/frame3d.hpp"
 #endif
 
 // Forward declarations: the functions below are in address order
@@ -504,6 +506,24 @@ void Camera::UpdateBoundaries()
     mPaddedViewBounds.mRight = mViewBounds.mRight + kFpThreeQuarters_67691C;
     mPaddedViewBounds.mTop = mViewBounds.mTop - kFpThreeQuarters_67691C;
     mPaddedViewBounds.mBottom = mViewBounds.mBottom + kFpThreeQuarters_67691C;
+#if defined(GTA2_PORT)
+    // reG2-3D (turn 615): the behind-the-back view sees far past this box, while the game spawns traffic five cells
+    // outside it and pedestrians just past its edge — right inside the 3D picture. Widen the box to the 3D view so
+    // the spawn rings sit at its far edge (frame3d.cpp ViewBoundsExtra, REG2_3D_VIEWBOX).
+    const float view_extra = PortFrame3D::ViewBoundsExtra();
+    if (view_extra > 0.0f)
+    {
+        const Fix16 extra(view_extra);
+        mViewBounds.mLeft = mViewBounds.mLeft - extra < kZero_676818 ? kZero_676818 : mViewBounds.mLeft - extra;
+        mViewBounds.mRight = mViewBounds.mRight + extra > kMaxMapCoord ? kMaxMapCoord : mViewBounds.mRight + extra;
+        mViewBounds.mTop = mViewBounds.mTop - extra < kZero_676818 ? kZero_676818 : mViewBounds.mTop - extra;
+        mViewBounds.mBottom = mViewBounds.mBottom + extra > kMaxMapCoord ? kMaxMapCoord : mViewBounds.mBottom + extra;
+        mPaddedViewBounds.mLeft = mViewBounds.mLeft - kFpThreeQuarters_67691C;
+        mPaddedViewBounds.mRight = mViewBounds.mRight + kFpThreeQuarters_67691C;
+        mPaddedViewBounds.mTop = mViewBounds.mTop - kFpThreeQuarters_67691C;
+        mPaddedViewBounds.mBottom = mViewBounds.mBottom + kFpThreeQuarters_67691C;
+    }
+#endif
 }
 
 MATCH_FUNC(0x435D20)

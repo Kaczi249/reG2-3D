@@ -1465,3 +1465,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   GT-A1 19 boot badge, Big Bug 38 bonnet centre badge, Box Car 6 tail deck plate; models 050 4 500 → 4 588,
   019 4 744 → 4 780, 038 7 750 → 7 770, 006 2 524 → 2 544 (79 others unchanged; fleet 367 385), carcheck 83/0,
   0 overhangs, fleet 0 crossings, 0 doubles, slivers unchanged, `test_build_car.py` passes, 50/19 shot in game.
+- 615: open item 39 closed — the ramp duplicate was the game's 2D view box (~12 × 7 cells) still deciding where traffic
+  spawns/despawns in the 3D view: `PortFrame3D::ViewBoundsExtra` widens `Camera::mViewBounds` by 12 cells in the
+  behind-the-back view (`Camera::UpdateBoundaries`, `REG2_3D_VIEWBOX`), ghost keys per 25 s 946/1194 → 131/273, box
+  12 × 6.8 → 36 × 20.8, models 30–38 → 47–49, fps unchanged; plus `REG2_3D_TESTNEWCAR`, `REG2_3D_DUPDBG`,
+  `REG2_3D_VIEWDBG`.

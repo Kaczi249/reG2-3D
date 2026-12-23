@@ -4842,6 +4842,18 @@ bool TopDown3D()
     return sTopDown3D;
 }
 
+float ViewBoundsExtra()
+{
+    if (!sTppOn || !sWorldBaked || !PortWorld3D::HasGeometry() || !PortPass3D::Ready() ||
+        PortWorld3D::Capturing() || getenv("REG2_3D_DRAW2D"))
+    {
+        return 0.0f;
+    }
+    const char* pCells = getenv("REG2_3D_VIEWBOX");
+    const float cells = pCells && *pCells ? static_cast<float>(atof(pCells)) : 12.0f;
+    return cells > 0.0f ? cells : 0.0f;
+}
+
 bool SkipsWorld2D()
 {
     // The bake's capture reads the tiles the game draws, so it is never skipped; REG2_3D_DRAW2D=1 keeps the 2D
@@ -5578,6 +5590,32 @@ float ModelTopHeight(int model, float scale, float fallback)
     return top * scale;
 }
 
+// REG2_3D_DUPDBG=1: one line the first time a sprite is reported as a duplicate — HideSprite called twice for the
+// same sprite in one frame, a car sprite drawn as an object-pool billboard — plus the model-fade lines in
+// models3d_draw.cpp (UpdateModelFades: a model the game stopped handing in, one that came back after a gap).
+// Turn 615: a car that the game's 2D view box dropped from view a few cells from the camera left a fading 3D ghost
+// copy behind it, which on a ramp read as a car doubling and rising; ViewBoundsExtra widens that box in the 3D view.
+static bool sDupDbg = getenv("REG2_3D_DUPDBG") != nullptr;
+
+static bool DupLogFirstTime(const void* p)
+{
+    static const void* sLogged[256];
+    static int sCount;
+    for (int i = 0; i < sCount; i++)
+    {
+        if (sLogged[i] == p)
+        {
+            return false;
+        }
+    }
+    if (sCount < 256)
+    {
+        sLogged[sCount++] = p;
+        return true;
+    }
+    return false;
+}
+
 bool HideSprite(void* pSprite)
 {
     const bool tpp = PollToggle();
@@ -5706,6 +5744,21 @@ bool HideSprite(void* pSprite)
     }
 
     Sprite* p = static_cast<Sprite*>(pSprite);
+    if (sDupDbg && DupLogFirstTime(p))
+    {
+        for (size_t i = 0; i < sSpritesSeen.size(); i++)
+        {
+            if (sSpritesSeen[i] == p)
+            {
+                // The same sprite walked into the draw list twice in one frame (it sits in two cells' buckets, or
+                // the game added two links): in 2D that is the same picture twice, in 3D a second model or card.
+                LogLine("[dupdbg] sprite %p type %d drawn again this frame at %.2f %.2f z %.2f\n",
+                        static_cast<void*>(p), static_cast<int>(p->mSpriteTypeEnum), ToF(p->mXy.x), ToF(p->mXy.y),
+                        SpriteZ(p));
+                break;
+            }
+        }
+    }
     sSpritesSeen.push_back(p);
     const STexture* pSpriteTexture =
         gTextureCache_15D8
@@ -8657,6 +8710,13 @@ void PresentTpp()
             {
                 continue;
             }
+            if (sDupDbg && pS->mSpriteTypeEnum == sprite_types_enum::car_2 && DupLogFirstTime(pS))
+            {
+                // A car sprite the model pass did not see (HideSprite never got it): drawn here as a card, which
+                // beside its own model is a second copy of the car. Should stay quiet.
+                LogLine("[dupdbg] object-pool billboard for a car sprite %p at %.2f %.2f z %.2f\n",
+                        static_cast<void*>(pS), ToF(pS->mXy.x), ToF(pS->mXy.y), SpriteZ(pS));
+            }
             PortModels3DDraw::AddSprite(pTex, ToF(pS->mXy.x), ToF(pS->mXy.y), SpriteZ(pS),
                                         ToF(pS->mpVisualShape->mWidth), ToF(pS->mpVisualShape->mHeight),
                                         ToF(pS->mRotation.rValue) * kAng16ToRadians, pS->CastsShadow());
@@ -8870,6 +8930,67 @@ void PresentTpp()
                         ToF(fz));
                 slot++;
             }
+        }
+    }
+
+    // REG2_3D_TESTNEWCAR=<x>,<y>[,<degrees>[,<carInfo>]]: spawns a game car at a cell once the camera comes near it,
+    // and sets the player's own enter-car objective on it, so a car can be put on a particular spot (a ramp) and
+    // driven in a hidden run; <degrees> is the facing (0 south, 90 east, 180 north, 270 west; Ang16 has 4 units a
+    // degree, 1440 a circle), <carInfo> the car model (1 by default). Turn 615.
+    if (const char* pNewCar = getenv("REG2_3D_TESTNEWCAR"))
+    {
+        static bool sSpawnedCar;
+        static int sCarFrames;
+        sCarFrames++;
+        float x = 0.0f, y = 0.0f, deg = 0.0f;
+        int carInfo = 1;
+        const int got = sscanf(pNewCar, "%f,%f,%f,%d", &x, &y, &deg, &carInfo);
+        // Waits for the camera to come near the spot (the run teleports the player there), so the car is not swept
+        // away with the level start before anyone is there to see it.
+        if (!sSpawnedCar && gCarManager_6C && gMap_0x370 && *pNewCar && got >= 2 && sCarFrames > 60 &&
+            focus.mX > x - 25.0f && focus.mX < x + 25.0f && focus.mY > y - 25.0f && focus.mY < y + 25.0f)
+        {
+            sSpawnedCar = true;
+                Ang16 ang;
+                int units = static_cast<int>(deg * 4.0f + 0.5f);
+                units %= 1440;
+                if (units < 0)
+                {
+                    units += 1440;
+                }
+                ang.rValue = static_cast<s16>(units);
+                Car* pNew = gCarManager_6C->SpawnCarAtCorrectZ(Fix16(x), Fix16(y), ang, carInfo);
+                LogLine("[newcar] %s car info %d at %.2f %.2f facing %.0f deg: %s\n",
+                        "spawn", carInfo, x, y, deg, pNew ? "ok" : "refused");
+                if (pNew && pNew->mCarSprite)
+                {
+                    LogLine("[newcar] it sits at %.2f %.2f z %.2f\n", ToF(pNew->mCarSprite->mXy.x),
+                            ToF(pNew->mCarSprite->mXy.y), ToF(pNew->mCarSprite->mZpos));
+                }
+                // Ask the player's own enter-car objective to board it (the same objective the Enter key sets in
+                // Player::HandleControls), so the state machine walks him in and drives it.
+                if (pNew && pPed)
+                {
+                    pPed->SetObjective2(objectives_enum::no_obj_0);
+                    pPed->SetObjective(objectives_enum::enter_car_as_driver_35);
+                    pPed->SetTargetObjectiveCar(pNew);
+                    pPed->set_enter_car_as_passenger(0);
+                    pPed->set_target_car_door(0);
+                    LogLine("[newcar] player told to board as driver\n");
+            }
+        }
+    }
+    // REG2_3D_VIEWDBG=1: every 240 frames the game's view box (widened by ViewBoundsExtra in the 3D view), and how
+    // many model instances the frame drew.
+    if (getenv("REG2_3D_VIEWDBG"))
+    {
+        static int sViewDbgFrames;
+        if ((sViewDbgFrames++ % 240) == 0 && gViewCamera)
+        {
+            LogLine("[viewbox] extra %.1f box %.1f..%.1f %.1f..%.1f models %d\n", ViewBoundsExtra(),
+                    gViewCamera->mViewBounds.mLeft.ToFloat(), gViewCamera->mViewBounds.mRight.ToFloat(),
+                    gViewCamera->mViewBounds.mTop.ToFloat(), gViewCamera->mViewBounds.mBottom.ToFloat(),
+                    PortModels3DDraw::Count());
         }
     }
     if (getenv("REG2_3D_TESTFX"))
