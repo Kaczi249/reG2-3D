@@ -6687,3 +6687,14 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   art's half width sits on rows 14 / 16 (`shoulders`). Its front stays the plain taper the art draws.
 - Numbers: Train Cab plan IoU 0.9616 → 0.9816, triangles 3 600 → 3 532, slivers 120 → 122, crossings 0, inverted
   winding 0; fleet 384 249 triangles, slivers 16 571, plan IoU mean 0.9624, audits 83/83 clean.
+
+### Car models: a box body keeps its measured outline (turn 667)
+
+- `tools/models/blender/build_car.py`, the `straight_side` call: vans, buses, APCs and lorries (`kind` in van, bus,
+  apc, truck, tow, pickup) pass `outline=half_widths` like trains and wrecks — the art draws the body's own shape there
+  (the hot-dog van's narrower cab, the SWAT van's armoured waist, the APC's tapered nose), and the "cabin span" on a
+  one-box body is nearly the whole vehicle, so flattening it built the van as a brick 4 art px too wide per side.
+  Passenger cars keep the straight flank (turn 387).
+- Numbers: SWAT van 0.9462 → 0.9783, TV van / Van 0.9540 → 0.9750, APC 0.9509 → 0.9715, Ice Cream 0.9577 → 0.9748,
+  Hot Dog vans 0.9606 → 0.9744, Box Truck 0.9544 → 0.9624; 20 models rebuilt, fleet 388 723 triangles, slivers 16 869,
+  plan IoU mean 0.9624 → 0.9646, audits 83/83 clean.

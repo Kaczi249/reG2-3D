@@ -205,9 +205,12 @@ def straight_side(widths, lo=None, hi=None, outline=None):
     Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured.
 
     `outline` is the raw station list for a body whose sprite is its own outline rather than a car with a shaded
-    cabin — a train (the ladders and plank bands of a wagon) or a burnt wreck (the shell the fire left) — and then
-    the measured flank stays as measured; only a coupling gap between two train wagons is sharpened from those raw
-    stations (see below)."""
+    cabin — a train (the ladders and plank bands of a wagon), a burnt wreck (the shell the fire left) or a box body
+    (a van, a bus, an APC, a lorry: the art draws the body itself — the narrower cab of a hot-dog van, a SWAT van's
+    armoured waist between its plates, the tapered nose of the APC — and the cabin span there is the whole body, so
+    flattening it to the widest station built the vehicle as a brick 4 art px too wide per side; turn 667) — and then
+    the measured flank (the 3-point averaged stations) stays; a wreck takes the raw stations and a train has its
+    coupling gap sharpened from them (see below)."""
     n = len(widths)
     if lo is None or hi is None or hi - lo < 1:
         return list(widths)
@@ -279,7 +282,8 @@ _cabin_z = measured_cabin_z()
 _cabin_lo, _cabin_hi = cabin_stations(*_cabin_z) if _cabin_z else (None, None)
 if kind not in ("beetle",) and ((spec.get("shape") or {}).get("body") or "") not in MEASURED_SHAPES:
     smoothed = straight_side(smoothed, _cabin_lo, _cabin_hi,
-                             outline=half_widths if (kind == "train" or style == "wreck") else None)
+                             outline=half_widths if (kind in ("train", "van", "bus", "apc", "truck", "tow", "pickup")
+                                                     or style == "wreck") else None)
 
 z_front_window = -table.get("front_window", 0.0) / PIXELS_PER_CELL
 z_rear_window = -table.get("rear_window", 0.0) / PIXELS_PER_CELL

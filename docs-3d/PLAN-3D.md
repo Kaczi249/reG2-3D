@@ -1760,3 +1760,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      Stare leftovery `frame3d.cpp`/`pass3d.cpp`: stash → ff → pop. Plus PR #44 (MODERN LIGHTING: HUD-owe obrazki nie
      czytają już czwartego wierzchołka, `shade < 255` w `RenderVerts`), `a4d4e9f9b`. Build 0 błędów, ctest 8/8, ledger
      zielony, ukryty bieg API 4611 ok. Na GitHubie 0 otwartych PR-ów.
+667: a box body (van, bus, apc, truck, tow, pickup) keeps its measured outline (straight_side outline=half_widths) — SWAT van 0.9462 -> 0.9783, TV van 0.9540 -> 0.9750, APC 0.9509 -> 0.9715, Ice Cream 0.9577 -> 0.9748, Hot Dog vans -> 0.9744, 20 models rebuilt, fleet 388 723 tris, mean 0.9646

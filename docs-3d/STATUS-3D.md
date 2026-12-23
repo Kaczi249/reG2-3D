@@ -23463,3 +23463,34 @@ main) and the conflict resolutions (#42, #5). 43 PRs merged/closed in all, no PR
 ledger `upstream_report.py --check` green; hidden run (API 4611, `/tmp/rel-queue/reG23D`): `view=2d
 renderer=opengl`, 0 error lines, top-down screenshot shows the game's picture; `ui_translations.py check` 0
 problems (#29's texts). Push of main `51f71875e..a4d4e9f9b`.
+
+## Turn 667 — a box body (van, bus, APC, lorry) keeps its measured outline instead of being flattened to its widest station
+
+Turn 662 gave the wrecks their measured flank; the fleet-wide width survey (per row, model span against the art's
+opaque span over the mid body) then found that the **box-bodied kinds** carry the next big systematic error: their
+`straight_side` cabin span (`_cabin_z` = the measured windscreen…rear window, which on a van is nearly the whole
+body — the TV van 67: stations 4..22, the hot-dog van 23: 4..22, the SWAT van 52: 4..22) was flattened to the widest
+station inside it, so the art's own outline was wiped out. The SWAT van's armoured waist (art rows 59..85, 6..73 = 68
+px against the body's 80) came out at the body's width — 4 art px too wide per side over 560 px; the hot-dog vans'
+narrower cab (rows 105..147, 4..83 against 0..87) the same; the APC's tapered nose and flank (rows 77..133, 6..89 /
+4..91 against 0..95) the same.
+
+**Fix (`tools/models/blender/build_car.py`, the `straight_side` call site)**: a body whose kind is `van`, `bus`,
+`apc`, `truck`, `tow` or `pickup` passes `outline=half_widths` — the same rule trains (turn 645) and wrecks (turns
+648, 662) already take: the measured flank stays as measured (the 3-point averaged stations, so a one-row dither is
+still smoothed), no cabin flattening. Passenger cars keep the straight flank (turn 387); the beetle and the declared
+shapes stay as they were.
+
+**Measured** (fleet rebuilt: 20 models differ — `car_003, 004, 007, 011, 017, 021, 023, 024, 025, 026, 027, 034,
+041, 052, 058, 067, 068, 069, 085, 086` — the other 63 files byte-identical): plan IoU SWAT van 052 **0.9462 →
+0.9783**, TV van 067 / Van 068 0.9540 → **0.9750**, APC 003 0.9509 → **0.9715**, Ice Cream van 027 0.9577 → **0.9748**,
+the three Hot Dog vans 023/024/025 0.9606 → **0.9744**, Box Truck 007 0.9544 → **0.9624**, Garbage Truck 021 0.9464 →
+**0.9500**, Bus (school) 086 0.9816 → **0.9869**, Hot Dog noprop 085 0.9699 → 0.9745, Pickup 041 0.9567 → 0.9614,
+Tow Truck 069 0.9491 → 0.9504, Bank van 004 0.9737 → 0.9752, Bug noprop 026 0.9703 → 0.9723; three losses of at most
+0.001 (City Bus 011 0.9944 → 0.9933, Medicar 034 0.9849 → 0.9846, Tow Truck 058 0.9468 → 0.9465). Fleet: **388 723**
+triangles (384 249 + 4 474), slivers 16 571 → **16 869**, crossings 0, inverted winding 0, `carcheck --all` 83/0,
+0 overhangs, 0 duplicate triangle sets, `test_build_car.py` passes, plan IoU mean **0.9624 → 0.9646**.
+
+Worst plan scores now: still the cabin-span flattening of the passenger bodies — Rumbler 071 0.9360, Furore GT 083
+0.9371, Sports Limousine 033 0.9374 — then Truck Cab SX 064 0.9378 (its own hood/cab/chassis outline) and Wreck 9 081
+0.9386 (a shattered shell).
