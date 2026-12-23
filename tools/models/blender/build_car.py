@@ -142,6 +142,11 @@ TURRET_PAINT = len(MATERIALS)
 TURRET_TRIM = len(MATERIALS) + 1
 TURRET_CHROME = len(MATERIALS) + 2
 MATERIALS = MATERIALS + ["car_paint_turret", "car_trim_turret", "car_chrome_turret"]
+# The taxi's roof sign: its own material so the renderer lights it on the game's own taxi-light bit (the sprite's
+# BottomLeftRoofLight_15 delta, Car::UpdateTaxiLight: lit while the engine runs with no passenger aboard) and never
+# with the headlamps, which it would share as `car_lamp` (turn 699).
+ROOFSIGN = len(MATERIALS)
+MATERIALS = MATERIALS + ["car_roofsign"]
 
 TUB_NARROW = 1.00
 # How much the tub's lid sags towards its edges: the body loft is crowned with this, and the cabin's own base
@@ -1013,6 +1018,7 @@ MATERIAL_COLOURS = {
     "car_paint_turret": (0.72, 0.72, 0.72),
     "car_trim_turret": (0.16, 0.16, 0.17),
     "car_chrome_turret": (0.78, 0.80, 0.84),
+    "car_roofsign": (1.00, 0.88, 0.42),
 }
 bm = bmesh.new()
 # Faces of the parts that stand over the sprite's own tyres (mudguards, arch lips): they take the flank panel's
@@ -3985,10 +3991,10 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
             sign_z = roof_z0 + (roof_z1 - roof_z0) * clamp(float(share), 0.06, 0.94)
             sign_len = clamp(float(sign.get("len") or 0.0) * length, length * 0.03, length * 0.22)
             rows = [(sign_z - sign_len * 0.5, -hw, hw), (sign_z + sign_len * 0.5, -hw, hw)]
-            add_deck_plate(rows, lambda x, z: roof_at(z, x), LAMP, raise_top=0.020, columns=6)
+            add_deck_plate(rows, lambda x, z: roof_at(z, x), ROOFSIGN, raise_top=0.020, columns=6)
         else:
             # A low roof light, not a crate: the old 6 cm box put the taxi above pedestrian height on its own.
-            box((0.0, roof_top + 0.018, centre_z), (width * 0.20, 0.032, length * 0.05), LAMP)
+            box((0.0, roof_top + 0.018, centre_z), (width * 0.20, 0.032, length * 0.05), ROOFSIGN)
         return
     if style in ("police", "medicar", "swat"):
         # A real lightbar, not one grey block: a dark mounting bar across the roof with a red and a blue lens on

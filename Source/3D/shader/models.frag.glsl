@@ -590,8 +590,8 @@ void main()
     vec3 env = mix(ground, skyUp, smoothstep(-0.10, 0.16, mrefl.z));
 // The sun's own reflection: a tight lobe on the mirrored direction (the clear coat's gloss), only while the sun
 // is up and the panel faces it, plus a broad sheen over the sky.
-    float sunLobe = pow(max(dot(mrefl, uSunDir), 0.0), 20.0) * uModern;
-    env += uSunColour * sunLobe * 1.10;
+    float sunLobe = pow(max(dot(mrefl, uSunDir), 0.0), 24.0) * uModern;
+    env += uSunColour * sunLobe * 1.15;
 // A metal's mirror term is strong at every angle (its F0 is close to 0.5-0.8, not the 0.04 of a dielectric),
 // and the Fresnel lifts it further at the grazing view. Turn 329: the lacquer is not a metal — the old formula
 // (0.30 base, a third of the reflection plain white) lifted a sunlit bonnet by a quarter in white light and
@@ -601,7 +601,9 @@ void main()
     bool metalBody = uMetal > 1.4;
     vec3 tinted = metalBody ? mix(vec3(1.0), albedo * 1.5 + vec3(0.08), 0.62)
                             : (albedo * 1.45 + vec3(0.035));
-    float reflectAt = metalBody ? (0.30 + 0.70 * mfres) : (0.07 + 0.93 * mfres);
+    // Turn 699: the clear coat's base went 0.07 -> 0.10 (a little more of the street on a flat panel, most of it
+    // still at the grazing angle) and the sun's lobe 20 -> 24 (a tighter glint on the lacquer).
+    float reflectAt = metalBody ? (0.30 + 0.70 * mfres) : (0.10 + 0.90 * mfres);
     lit += env * tinted * uMetal * reflectAt * (0.55 + 0.45 * mndv);
   }
 #endif

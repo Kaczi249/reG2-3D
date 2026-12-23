@@ -24384,3 +24384,43 @@ plane), 032 and 053 −0.0001, 016 and 084 −0.0000. Fleet unchanged at 393 213
 crossings 0, inverted winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicated sets, 0 `--intersect` pairs,
 plan IoU mean 0.9689 -> **0.9692** (lowest still the Truck Cab SX 064 0.9378, then Wreck 9 0.9392), `test_build_car.py`
 passes.
+
+## Turn 699 — the taxi's roof sign on the game's own taxi-light bit; a glossier paint and a smoother lacquer
+
+**The taxi roof light (user: "kogut na taxówce … świecił się zależnie od tego czy jest pasażer czy nie jak w
+top-down").** In the game's top-down view the taxi's roof sign is a sprite delta on the `mDamagedAreas` bit
+`BottomLeftRoofLight_15`: `Car::UpdateTaxiLight` sets it while the engine runs with no passenger aboard
+(`mEngineStatus == on_3 && !mPassengersList.mpFirstPed`) and clears it with a passenger on board. The 3D sign was a
+`car_lamp` mesh, so it glowed with `mLampFront` — it lit up with the headlights and went dark with them, passenger or
+not. It now has its own material:
+
+- `tools/models/blender/build_car.py`: `ROOFSIGN = len(MATERIALS)` / `"car_roofsign"` (colour 1.00 0.88 0.42) and
+  the taxi branch of `add_roof_extras` builds its sign (the `add_deck_plate` plate and the fallback box) from it.
+  Rebuilt: `car_051.glb` (sign 176 triangles) and `car_056.glb` (144) — the geometry is unchanged (5156 and 4726
+  triangles, same bounds), only the material name of those faces.
+- `Source/3D/models3d_draw.cpp`: `CarSlot` reads `"roofsign"` as the lamp slot (the sign keeps the sprite's lamp
+  colour), the material gets its own specular (0.50 / 110), and the glow block takes the roof sign before the lamp
+  branches: `glow = (mDamageBits & (1u << 15)) ? 1.0f : 0.0f` in warm yellow (1.00, 0.84, 0.34), and a sign with the
+  bit clear is dimmed to 0.55 of its colour — a dull sign, not a glowing one.
+- Verified in a hidden run on the model test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=56 REG2_3D_TESTSKIN=50`,
+  `REG2_3D_TESTLAMPS=0` / `32768`, top-down shots at 4 cells): the sign is a dull rectangle with the bit clear and a
+  bright yellow plate with the bit set, the rest of the taillights unchanged.
+
+**Lacquering (user: "popraw też odrobinę lakierowanie", points 1 and 4: a nicer / closer to the game gloss, and a
+smoother lacquer texture with fewer blurry patches).** All in `Source/3D`:
+
+- Paint clear coat (`models3d_draw.cpp`, the paint material): `spec 0.34 -> 0.40`, `shininess 64 -> 84` — a tighter,
+  stronger highlight than the old broad sheen that kept a sunlit bonnet nearly flat.
+- `models.frag.glsl`, the lacquer's metallic term (paint, `uMetal = 1.0`): the clear-coat base
+  `reflectAt = 0.07 + 0.93 * mfres` -> `0.10 + 0.90 * mfres` (a little more of the street on a flat panel, most of
+  it still at grazing angles) and the sun's lobe `pow(..., 20.0) * 1.10` -> `pow(..., 24.0) * 1.15` (a tighter
+  glint). Chrome and the rims keep the metal response.
+- `PaintBlurSigma()` 0.55 -> 0.85 source texels (the sheet's lacquer blur, masked to the paint class): at 0.55 the
+  sprite's own shading, magnified 4-8x on the model, read as blocky patches; 0.85 blends them into one lacquer
+  gradient while glass, stripes, chrome and the lamps keep their sharp edges (`REG2_3D_CARBLUR` still overrides).
+- Checked in a hidden test-stand run (`REG2_3D_TESTCAR=37 REG2_3D_TESTSKIN=32`, tp 45 180, hour 12): the coupe's
+  flank and roof read smooth, the highlight tighter, no new artifact.
+
+**Unchanged fleet:** 393 213 triangles, 16 994 slivers, 0 crossings, `carcheck --all` 83/0, 0 overhangs, 0
+duplicated sets, 0 `--intersect` pairs, `test_build_car.py` passes; `car_051.glb` / `car_056.glb` geometry identical
+to turn 697 apart from the roof-sign material.

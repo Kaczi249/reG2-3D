@@ -6864,3 +6864,17 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - Numbers: Wreck 8 079 0.9557 -> 0.9595, 019 0.9602 -> 0.9632, Wreck 7 078 0.9451 -> 0.9476, Rumbler 071 0.9450 ->
   0.9473, Truck 017 0.9545 -> 0.9566, 036 0.9468 -> 0.9486, 083 0.9650 -> 0.9663; 39 models rebuilt, fleet
   393 213 triangles, slivers 16 994, crossings 0, plan IoU mean 0.9692, audits 83/83 clean.
+
+### Car models: the taxi roof sign lights on the taxi-light bit; paint gloss and lacquer blur (turn 699)
+
+- `tools/models/blender/build_car.py`: new material `car_roofsign` (`ROOFSIGN`) for the taxi's roof sign (`style ==
+  "taxi"` in `add_roof_extras`); `car_051.glb` and `car_056.glb` rebuilt (geometry unchanged).
+- `Source/3D/models3d_draw.cpp`: `CarSlot` maps `"roofsign"` to the lamp slot, the sign gets its own specular
+  (0.50 / 110) and its glow follows the game's own taxi-light bit — `mDamagedAreas` bit 15 (`BottomLeftRoofLight_15`,
+  `Car::UpdateTaxiLight`: engine on with no passenger aboard): warm yellow (1.00, 0.84, 0.34) at glow 1.0 when set,
+  dimmed to 0.55 of the sprite's lamp colour when clear. It used to be a `car_lamp` mesh and lit with the headlights.
+- Lacquer: paint `spec` 0.34 -> 0.40, `shininess` 64 -> 84; `models.frag.glsl` clear-coat base `0.07 + 0.93 * mfres`
+  -> `0.10 + 0.90 * mfres` and the sun lobe `pow(..., 20) * 1.10` -> `pow(..., 24) * 1.15`; `PaintBlurSigma()` 0.55 ->
+  0.85 source texels (`REG2_3D_CARBLUR` overrides).
+- Verified headless on the model test stand (`REG2_3D_TESTCAR=56 REG2_3D_TESTSKIN=50 REG2_3D_TESTLAMPS=0/32768`, and
+  car 37 for the lacquer).

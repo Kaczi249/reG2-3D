@@ -858,6 +858,12 @@ int CarSlot(const char* pName)
     {
         return kCarSlotChrome;
     }
+    // The taxi's roof sign wears the sprite's lamp colour too: the top-down art paints the sign box in the car's
+    // lamp class and lights it with the same delta (turn 699).
+    if (strstr(pName, "roofsign"))
+    {
+        return kCarSlotLamp;
+    }
     if (strstr(pName, "lamp"))
     {
         return kCarSlotLamp;
@@ -3197,7 +3203,9 @@ static void UpscaleLanczos(const unsigned int* pSrc, int w, int h, int scale, st
 // The lacquer: after the art has been upscaled as far as its tier allows, a Gaussian blur in source-texel units
 // blends the magnified single texels into one smooth shade gradient — the paint is a lacquer, not the pixel grid of
 // a top-down sprite. The radius follows the upload scale, so the strength is the same at every tier.
-// REG2_3D_CARBLUR overrides the sigma (in source texels; 0 turns the blur off).
+// REG2_3D_CARBLUR overrides the sigma (in source texels; 0 turns the blur off). Turn 699: 0.55 read as blocky
+// patches of the sprite's own shading magnified on the model (the plan region is the art at 4-8x); 0.85 blends
+// them into one lacquer gradient while the non-paint classes (glass, stripes, lamps) stay sharp.
 static float PaintBlurSigma()
 {
     static const float sSigma = [] {
@@ -3207,7 +3215,7 @@ static float PaintBlurSigma()
             const float v = static_cast<float>(atof(pText));
             return v < 0.0f ? 0.0f : v;
         }
-        return 0.55f;
+        return 0.85f;
     }();
     return sSigma;
 }
@@ -9006,6 +9014,12 @@ void Draw(const GLFuncs& gl)
                 {
                     lampGlass = true;
                 }
+                if (material.mName && strstr(material.mName, "roofsign") != nullptr)
+                {
+                    // The taxi sign: a lit plastic box, glossy but not a mirror.
+                    spec = 0.50f;
+                    shininess = 110.0f;
+                }
                 if (beaconMat)
                 {
                     spec = 0.65f;
@@ -9030,9 +9044,11 @@ void Draw(const GLFuncs& gl)
                 if (pModel->mKind == 0 && material.mName && strstr(material.mName, "paint") != nullptr)
                 {
                     // Lacquer: a glossier, tighter highlight than a matte surface, on top of the metallic sheen the
-                    // shader adds for the same material (uMetal).
-                    spec = 0.34f;
-                    shininess = 64.0f;
+                    // shader adds for the same material (uMetal). Turn 699: the highlight was 0.34 / 64 — a broad
+                    // sheen that kept a sunlit bonnet nearly the paint's flat colour; 0.40 / 84 is the clear coat
+                    // the sprite's lacquered cars read as.
+                    spec = 0.40f;
+                    shininess = 84.0f;
                 }
                 if (pModel->mKind == 0 && material.mName && strstr(material.mName, "bumper") != nullptr)
                 {
@@ -9092,7 +9108,28 @@ void Draw(const GLFuncs& gl)
                 pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName)
             {
                 const char* pLampName = pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName;
-                if (strstr(pLampName, "lamp_rear") != nullptr)
+                if (strstr(pLampName, "roofsign") != nullptr)
+                {
+                    // The taxi's roof sign: the game's own taxi-light bit, BottomLeftRoofLight_15 (turn 699).
+                    // Car::UpdateTaxiLight sets it while the engine runs with no passenger aboard and clears it
+                    // with a passenger on board, and the top-down sprite then draws its lit sign delta; the model
+                    // glows warm yellow with the bit and stays a dull sign without it — the sign used to ride the
+                    // headlamp material, so it lit up with the headlights and went dark with them.
+                    const bool lit = (instance.mDamageBits & (1u << 15)) != 0u;
+                    glow = lit ? 1.0f : 0.0f;
+                    glowColour[0] = 1.00f;
+                    glowColour[1] = 0.84f;
+                    glowColour[2] = 0.34f;
+                    if (!lit)
+                    {
+                        for (int c = 0; c < 3; c++)
+                        {
+                            colour[c] *= 0.55f;
+                        }
+                        ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
+                    }
+                }
+                else if (strstr(pLampName, "lamp_rear") != nullptr)
                 {
                     glow = instance.mLampRear * 0.95f;
                     glowColour[0] = 1.00f;

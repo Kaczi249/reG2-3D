@@ -1865,3 +1865,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      1.0 → 0.9693 (14 strat), 1.01 → 0.9693 + crossing 021, 1.02 → 0.9692 (23 zyski / 5 strat, czysto), 1.05 → 0.9690.
      39 modeli: 079 0.9557 → 0.9595, 019 → 0.9632, 078 → 0.9476, 071 → 0.9473, 017 → 0.9566, 036 → 0.9486; flota 393 213 tris,
      średnia 0.9689 → 0.9692, 0 crossings.
+699. Kogut taxi: nowy materiał `car_roofsign` (build_car.py) + świecenie na grze’owym bicie 15
+     (`BottomLeftRoofLight_15`, `Car::UpdateTaxiLight`: silnik on i brak pasażera) — żółty glow 1.0 / przyciemniony
+     do 0.55 gdy zgaszony; wcześniej `car_lamp` świecił razem z reflektorami. Lakier: paint spec 0.34 → 0.40,
+     shininess 64 → 84, shader clear-coat 0.07 → 0.10 i słońce pow 20 → 24 (×1.15), `PaintBlurSigma` 0.55 → 0.85.
+     051/056 przebudowane (geometria bez zmian), flota 393 213 tris, 0 crossings.
