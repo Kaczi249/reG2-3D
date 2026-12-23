@@ -6359,8 +6359,8 @@ def build_threebox():
             zs = thin
             crown = max(0.006, (belt - base) * 0.045)
             max_span = max(axle_z - z0, z1 - axle_z, 0.04)
-            recs = []
-            for z in zs:
+
+            def wing_rec(z):
                 bonnet = hood_top_of_base(z)
                 h_top = bonnet if bonnet is not None else tub_h(z)
                 ridge_frac = 0.76 if bonnet is None else (0.75 if not front else 0.72)
@@ -6388,21 +6388,50 @@ def build_threebox():
                 # the wing may not stand outside it. The hull is already 0.84 of the flat width (the waist), so where
                 # the outline meets the hull there is no wing at all and the wing ends (turn 621).
                 cap = measured_half_at(z) * 0.985
-                recs.append((z, y_top, y_in, y_bot, x_in, cap, arch_y))
-            ok = [rec[5] > rec[4] + 0.006 for rec in recs]
-            best = (-1, -1)
-            i = 0
-            while i < len(ok):
-                if not ok[i]:
-                    i += 1
-                    continue
-                j = i
-                while j + 1 < len(ok) and ok[j + 1]:
-                    j += 1
-                if j - i > best[1] - best[0]:
-                    best = (i, j)
-                i = j + 1
-            recs = recs[best[0]:best[1] + 1] if best[0] >= 0 else []
+                return (z, y_top, y_in, y_bot, x_in, cap, arch_y)
+
+            recs = [wing_rec(z) for z in zs]
+
+            def wing_ok(rec):
+                # 12 mm of wing beside the hull: a thinner end is a vertical blade 5-6 mm wide whose own triangles
+                # shade badly (audit --slivers counts them).
+                return rec[5] > rec[4] + 0.012
+
+            # The wing covers the axle and runs back and forward while the art's outline still stands outside the
+            # hull. Its ends are cut where the two meet — at the boundary itself, interpolated between the last row
+            # that fits and the first that does not, so the wing tapers into the hull instead of stopping at the
+            # nearest hull station (the Benson's tail: the run of rows split at one station 2.4 mm wide of the hull
+            # and the longest-run rule dropped the whole tail, leaving the flank 2.4 cm under the art).
+            ok = [wing_ok(rec) for rec in recs]
+            if not any(ok):
+                return
+            k0 = min((i for i in range(len(recs)) if ok[i]), key=lambda i: abs(recs[i][0] - axle_z))
+            a, b = k0, k0
+            while a > 0 and ok[a - 1]:
+                a -= 1
+            while b + 1 < len(recs) and ok[b + 1]:
+                b += 1
+
+            def wing_end(z_good, z_bad):
+                lo, hi = z_good, z_bad
+                for _ in range(10):
+                    mid = (lo + hi) * 0.5
+                    if wing_ok(wing_rec(mid)):
+                        lo = mid
+                    else:
+                        hi = mid
+                return lo
+
+            kept = recs[a:b + 1]
+            if a > 0:
+                z = wing_end(recs[a][0], recs[a - 1][0])
+                if z > recs[a][0] + 0.003:
+                    kept.insert(0, wing_rec(z))
+            if b + 1 < len(recs):
+                z = wing_end(recs[b][0], recs[b + 1][0])
+                if z < recs[b][0] - 0.003:
+                    kept.append(wing_rec(z))
+            recs = kept
             if len(recs) < 2:
                 return
             rows = []

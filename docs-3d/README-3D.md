@@ -6209,3 +6209,12 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - 18 pontoon models rebuilt: plan IoU mean +0.0257 (Wellard 0.920 → 0.968, B-Type 0.915 → 0.962, Z-Type 0.911 →
   0.956), fleet 369 837 → 369 657 triangles, slivers 3 363 → 3 362, `carcheck --all` 83/0, 0 overhangs, 0 crossings,
   0 duplicate triangle sets, `test_build_car.py` passes.
+
+### Car models: the pontoon wing ends taper into the hull (turn 622)
+
+- `tools/models/blender/build_car.py`, `pontoon_fender`: the wing is the run of valid rows **containing the axle**
+  (turn 621's longest-run rule dropped the Benson's whole tail because one row was 2.4 mm inside it); each end gets
+  one interpolated boundary row (bisection between the last row that fits and the first that does not), so the wing
+  tapers down to the hull; the fit test asks for 12 mm of wing beside the hull (6 mm gave +11 slivers).
+- Benson 035 plan IoU 0.9734 → 0.9786; fleet 369 657 → 369 601 triangles; slivers 3 362 → 3 360; `carcheck --all`
+  83/0, 0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes.

@@ -1505,3 +1505,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   models rebuilt, plan IoU mean +0.0257 (Wellard 0.920 -> 0.968, B-Type 0.915 -> 0.962, Z-Type 0.911 -> 0.956),
   fleet 369 837 -> 369 657 triangles, slivers 3 363 -> 3 362, carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles,
   `test_build_car.py` passes, B-Type and Wellard shot in a hidden game run.
+- 622: the pontoon wing ends taper into the hull — `pontoon_fender` keeps the run of valid rows containing the axle
+  and adds a bisected boundary row at each end (turn 621's longest-run cut dropped the Benson's whole tail after one
+  row 2.4 mm inside the hull); fit test 12 mm (6 mm gave +11 slivers). Benson plan 0.9734 -> 0.9786, Wreck 3 -116
+  tris, fleet 369 657 -> 369 601, slivers 3 362 -> 3 360, carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles,
+  `test_build_car.py` passes, Benson shot in a hidden game run.

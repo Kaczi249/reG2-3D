@@ -21580,3 +21580,26 @@ apart and some effects exist in one view only. This turn adds the layer that rem
   0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes. Checked offline (before/after 3/4 renders of
   001, 050, 070: the wide ledge along the doors is gone, the rear wing drawn in to the art's width) and in a hidden
   game run on the model test stand (B-Type, Wellard): the flank is flush, no board protruding.
+
+## Turn 622 — the pontoon wing's ends taper into the hull (the longest-run cut dropped the Benson's whole tail)
+
+- **What was wrong** (follow-up of turn 621). `pontoon_fender` kept "the longest contiguous run" of rows whose
+  sprite outline stands more than 6 mm outside the hull's flank. On the Benson (035) the rear wing's rows read
+  `ok=110111…`: one row (z 0.4167) had the outline just **2.4 mm** outside the flank (cap 0.2001, flank 0.1977) and
+  broke the run — the longest run then began at z 0.3063 and **the whole tail part of the wing was dropped**
+  (0.3063..0.42 stayed at the hull's 0.21 half against the art's 0.234, 2.4 cm under). And wherever a wing did end,
+  it ended with the square section of the last hull station instead of tapering with the art's shoulder.
+- **Fix** (`pontoon_fender`): the row record is built by a `wing_rec(z)` closure and the wing is the run of valid
+  rows **containing the axle** (not the longest one); a side of the run that stops before the span's edge gets one
+  more row at the **boundary** found by bisecting between the last row that fits and the first that does not (10
+  steps) — the wing now tapers down to the hull instead of stopping at the nearest station. The fit test asks for
+  **12 mm** of wing beside the hull (a 6 mm end is a vertical blade whose 1.8 mm triangles shade badly: at 6 mm the
+  fleet slivers went +11, at 12 mm +3, at 24 mm +0 but the Benson's tail fell back 0.973 → 0.971, so 12 mm).
+- **Measured** (18 pontoon models rebuilt): Benson 035 plan IoU 0.9734 → **0.9786** (+0.0052, the tail fender is
+  back), Z-Type 070 0.9557 → 0.9549, Wellard 001 0.9675 → 0.9665 (the 3-tap smoothed cap stands up to 1 art pixel
+  outside the raw outline at its steep taper), Wreck 3 075 0.9578 unchanged with **−116** triangles (its thin wing
+  strip ahead of the front wheel — 3 mm beside the hull — is no longer built: clean), 001/035/070 +20 triangles
+  each; fleet **369 657 → 369 601**; slivers 3 362 → 3 360; `carcheck --all` 83/0 flagged, audit 0 overhangs, fleet
+  0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes. Before/after 3/4 renders of 001, 035, 075 (the
+  wing's tail now flows into the bodywork instead of a square cut) and a hidden game run on the model test stand
+  (Benson): flank flush, rear fender reaches the tail.
