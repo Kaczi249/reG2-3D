@@ -559,7 +559,7 @@ bool port_WheelHeld()
 
 bool port_WheelShared()
 {
-    return WheelSharesPrev();
+    return WheelSharesPrev() && CodeDown(port_GetPadBinding(kWheelControl));
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH held (its key, its alternate key or its pad button), in game.

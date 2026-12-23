@@ -459,7 +459,7 @@ u32 InputWord(u32 inputs)
     {
         sHeldSince = now;
     }
-    if (!pad && sHeldWas && shared && !sOpen && now - sHeldSince < kHoldMs && Usable(p))
+    if (!pad && sPadSharedDown && !sOpen && now - sHeldSince < kHoldMs && Usable(p))
     {
         sPrevTap = true; // the shared button's tap: one PREVIOUS WEAPON press
     }
