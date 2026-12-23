@@ -511,7 +511,7 @@ u32 InputWord(u32 inputs)
             // A network game: the wanted weapon by the game's own NEXT / PREVIOUS presses, a press held a tick with
             // a tick free between two, so every player's netcode sees the same presses.
             inputs &= ~(input_bit::PrevWeapon | input_bit::NextWeapon);
-            if (!p || !p->GetInUse() || sSteps > 0x1D)
+            if (!p || !p->GetInUse() || sSteps > 0x1D || !HasWeapon(p, sTarget)) // a car's weapon goes with the car
             {
                 sSwitching = false;
                 return inputs;
@@ -646,7 +646,7 @@ bool Enabled()
 
 s16 HudWeapon(s16 current)
 {
-    return sSwitching && IsNetworkGame() ? sTarget : current;
+    return sSwitching && IsNetworkGame() && HasWeapon(Local(), sTarget) ? sTarget : current;
 }
 
 void Start()
