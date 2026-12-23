@@ -6317,7 +6317,7 @@ float BonnetTopHeight(int model)
 }
 
 // REG2_3D_DUPDBG=1: one line the first time a sprite is reported as a duplicate — HideSprite called twice for the
-// same sprite in one frame, a car sprite drawn as an object-pool billboard — plus the model-fade lines in
+// same sprite in one frame — plus the model-fade lines in
 // models3d_draw.cpp (UpdateModelFades: a model the game stopped handing in, one that came back after a gap).
 // Turn 615: a car that the game's 2D view box dropped from view a few cells from the camera left a fading 3D ghost
 // copy behind it, which on a ramp read as a car doubling and rising; ViewBoundsExtra widens that box in the 3D view.
@@ -9309,15 +9309,18 @@ void PresentTpp()
     PortWeather::Add3D(&camera.mEye.mX, &camera.mFwd.mX, &focus.mX, camera.mTanHalfFov, camera.mAspect);
     // The game draws the sprites only inside its own view; the 3D view sees much further, so a street lamp's post and
     // glow turned up only when the sprite layer reached them — the "lights pop in" of a night street. Objects the game
-    // has already shaped are drawn here as their own sprite billboards within reach. Nothing is allocated for them:
-    // the shape comes from the game's own pool, which is finite and belongs to it.
-    if (!sTopDown3D && gObject_2C_Pool && gTextureCache_15D8)
+    // has already shaped are drawn here within reach, by HideSprite like the near ones: a skid mark lies flat. Nothing
+    // is allocated for them: the shape comes from the game's own pool, which is finite and belongs to it.
+    // Not in the frame that ends the way back up: HideSprite would switch to the top-down view in the middle of it.
+    if (sView3DOn == 1 && gObject_2C_Pool && gTextureCache_15D8)
     {
         const float reach = 46.0f;
         for (Object* pObject = gObject_2C_Pool->GetFirstUsed(); pObject; pObject = pObject->mpNext)
         {
             Sprite* pS = pObject->mSprite;
-            if (!pS || !pS->mpVisualShape)
+            // Not its helpers (an explosion's anchor, an invisible bullet): those are in no draw list of the game's.
+            if (!pS || !pS->mpVisualShape || !pS->IsTypeAbove1() ||
+                pObject->mDefinition->mCollisionBucketCategory == collision_bucket_category::none_2)
             {
                 continue;
             }
@@ -9342,26 +9345,10 @@ void PresentTpp()
             }
             const float dx = ToF(pS->mXy.x) - focus.mX;
             const float dy = ToF(pS->mXy.y) - focus.mY;
-            if (dx * dx + dy * dy > reach * reach)
+            if (dx * dx + dy * dy <= reach * reach)
             {
-                continue;
+                HideSprite(pS);
             }
-            const STexture* pTex = gTextureCache_15D8->GetSpriteTexture(pS->mSpriteTypeEnum, pS->mTypeSpriteIdx,
-                                                                       pS->mPaletteType, pS->mRemap);
-            if (!pTex)
-            {
-                continue;
-            }
-            if (sDupDbg && pS->mSpriteTypeEnum == sprite_types_enum::car_2 && DupLogFirstTime(pS))
-            {
-                // A car sprite the model pass did not see (HideSprite never got it): drawn here as a card, which
-                // beside its own model is a second copy of the car. Should stay quiet.
-                LogLine("[dupdbg] object-pool billboard for a car sprite %p at %.2f %.2f z %.2f\n",
-                        static_cast<void*>(pS), ToF(pS->mXy.x), ToF(pS->mXy.y), SpriteZ(pS));
-            }
-            PortModels3DDraw::AddSprite(pTex, ToF(pS->mXy.x), ToF(pS->mXy.y), SpriteZ(pS),
-                                        ToF(pS->mpVisualShape->mWidth), ToF(pS->mpVisualShape->mHeight),
-                                        ToF(pS->mRotation.rValue) * kAng16ToRadians, pS->CastsShadow());
         }
     }
     sSpritesSeen.clear();
