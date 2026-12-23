@@ -939,6 +939,7 @@ void Draw()
     else
     {
         sOnMap = false;
+        sMapDirect = false; // reG2-3D: back on the MAP tab from another one, Escape leads to the tabs
     }
     if (hudMap)
     {
