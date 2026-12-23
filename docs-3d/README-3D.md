@@ -6157,3 +6157,20 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - 18 pontoon models rebuilt (+48..68 triangles each, the four end faces are n-gons); fleet 367 385 → 368 405
   triangles, `carcheck --all` 83/0 flagged, 0 overhangs, 0 crossings, 0 duplicate triangle sets, slivers unchanged,
   `test_build_car.py` passes.
+
+### Car models: the pontoon bonnet follows the sprite's catwalk, and the front wing runs to the scuttle (turn 618)
+
+- `tools/cars/spritescan.py`, `SpriteParts.hood_catwalk`: also returns `row_front` / `row_cowl`, the art rows the two
+  half-width averages were taken over (the window is 6 %..30 % of the length, capped at the windscreen). 82 of 83
+  specs regenerated with the two new `hood_shape` keys.
+- `tools/models/blender/build_car.py`, `hull_scale`: where the art draws the catwalk (`hood_shape.present`) the
+  bonnet's plan is the straight line through `(row_front, half_front)` and `(row_cowl, half_cowl)` — an isosceles
+  trapezoid narrower than the body (B-Type 0.41 → 0.55 of the outline, body 0.84) — and the scuttle flares from it
+  out to the body over the last `length × 0.055` before the cowl; `tub_zs` gets the flare's own stations so the hull
+  mesh follows the curve (without them the flank was one quad and crossed the cabin's wall at the door's corner).
+  Cars: 001, 010, 018, 031, 050, 051.
+- `build_car.py`, `_front_end = min(door_lo − gap, max(arch_front_end, cowl))`: the front wing runs from the nose to
+  the scuttle instead of stopping at the arch's rear lip (long-bonnet cars: the Wellard's wings reach 29 cm further
+  back, as its sprite draws them); a car whose axle sits behind the cowl keeps the arch span.
+- 15 of 18 pontoon models changed (+20 .. +264 triangles, fleet 368 405 → 369 837); `carcheck --all` 83/0, 0
+  overhangs, 0 crossings, 0 duplicate triangle sets, slivers +17, `test_build_car.py` passes.

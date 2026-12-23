@@ -4996,9 +4996,32 @@ def build_threebox():
         _nose_f = clamp(_hf, 0.34, 0.46) if _hf > 0.0 else 0.38
         _cowl_f = 0.84
         _tail_f = 0.76
+        # The bonnet's plan (turn 617): where the art draws its catwalk — the shut lines between the narrow bonnet and
+        # the fenders, measured at `row_front` and `row_cowl` — the bonnet is the straight taper through those two
+        # points, an isosceles trapezoid narrower than the body (B-Type 0.46 → 0.545 of the outline against the
+        # body's 0.84). It used to swell from the measured front straight to the body's own width at the cowl, so the
+        # wing band beside the bonnet vanished into the hull at the cowl. The scuttle then flares from the
+        # trapezoid's wide end out to the body over the last few centimetres before the windscreen — the hull at
+        # `pontoon_cowl_z` is the cabin's own base, so it has to be the body's width again there. Where the art
+        # shows no catwalk the old taper stays.
+        _bonnet = None
+        if _hf > 0.0 and "row_front" in _hood and "row_cowl" in _hood:
+            _hc = float(_hood.get("half_cowl") or 0.0)
+            _zh0 = z_first + float(_hood["row_front"]) / float(art_h) * length
+            _zh1 = z_first + float(_hood["row_cowl"]) / float(art_h) * length
+            if _hc > _hf + 0.02 and _zh1 - _zh0 > length * 0.02:
+                _bonnet = (_hf, _zh0, (_hc - _hf) / (_zh1 - _zh0),
+                           max(z_first + length * 0.08, pontoon_cowl_z - length * 0.055))
 
         def hull_scale(z):
             if z <= pontoon_cowl_z:
+                if _bonnet is not None:
+                    hf, zh0, slope, flare_z = _bonnet
+                    if z <= flare_z:
+                        return clamp(hf + slope * (z - zh0), 0.30, _cowl_f)
+                    t = clamp((z - flare_z) / max(1e-5, pontoon_cowl_z - flare_z), 0.0, 1.0)
+                    start = clamp(hf + slope * (flare_z - zh0), 0.30, _cowl_f)
+                    return start + (_cowl_f - start) * (t * t * (3.0 - 2.0 * t))
                 t = clamp((z - z_first) / max(1e-5, pontoon_cowl_z - z_first), 0.0, 1.0)
                 return _nose_f + (_cowl_f - _nose_f) * (t ** 0.85)
             if z >= pontoon_tail_z:
@@ -5072,8 +5095,14 @@ def build_threebox():
     tub_zs = list(dense_z(top_of=tub_top_for_stations))
     if shape == "hypercar":
         tub_zs = sorted(set(tub_zs) | {lerp(tail_body0, spine_end, i / 10.0) for i in range(1, 10)})
+    if pontoon_body and _bonnet is not None:
+        # The scuttle flare (turn 617) is a curve of z that the sprite's stations do not sample: between the last
+        # station in front of it and the first behind, the flank was one straight quad, so the hull's paint ran a
+        # few millimetres inside the flare the cabin's wall is built from and the two crossed at the door's front
+        # corner (Shark 018, Taxi Xpress 051). Its own stations put the mesh on the curve.
+        _fz = _bonnet[3]
+        tub_zs = sorted(set(tub_zs) | {round(lerp(_fz, pontoon_cowl_z, k / 3.0), 5) for k in range(4)})
     tub = [(z, tub_half(z), base, tub_h(z)) for z in tub_zs]
-
     def tub_lid_y(x, z):
         """Height of the tub's lid at (x, z) as the loft actually builds it. Over the sinking tail the loft's band
         levels clamp to the tail's top (they are not crowned), so the mesh lid there is flat at the top height; on
@@ -6285,7 +6314,13 @@ def build_threebox():
         # arch to the other, so it keeps its own span whatever the doors do to the fenders).
         _arch_front_end = z_front_wheel + _arch_r + min(_pad, length * 0.03)
         _arch_rear_start = max(z_rear_wheel - _arch_r - _pad, z_front_wheel + _arch_r + _pad + length * 0.05)
-        _front_end = min(_arch_front_end, _door_lo - _door_gap) if _side_doors else _arch_front_end
+        # The front wing runs from the nose to the scuttle (the cowl at the windscreen's base), not just to the
+        # arch's rear lip (turn 617): the sprite draws the wing's band beside the bonnet all the way back (the
+        # Wellard's long wings, the B-Type's), and a wing that stopped at the arch left the hull's flank bare and
+        # narrow between the arch and the body — a waist the art does not have. A car whose axle sits behind the
+        # cowl keeps the arch span, so the arch is never left uncovered.
+        _scuttle_end = max(_arch_front_end, pontoon_cowl_z)
+        _front_end = min(_door_lo - _door_gap, _scuttle_end) if _side_doors else _scuttle_end
         _rear_start = max(_arch_rear_start, _door_hi + _door_gap) if _side_doors else _arch_rear_start
         _front_span = (stations_z[0] + length * 0.006, _front_end)
         _rear_span = (_rear_start, stations_z[-1] - length * 0.006)

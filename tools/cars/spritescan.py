@@ -1432,7 +1432,9 @@ class SpriteParts:
         fender) along the front section of the sprite. Rows from 6 % of the length to the windscreen (capped at
         30 %) are averaged as a luminance profile against the normalised half width |x| / half; a clear dark dip
         in the band 0.32..0.62 of the half width is the catwalk. Returns {"present": bool} plus the dip's own
-        half-width fraction at the front of the bonnet and at the cowl (0 where the art draws none)."""
+        half-width fraction at the front of the bonnet and at the cowl (0 where the art draws none), and the art
+        rows those two halves were averaged over (`row_front`, `row_cowl`) — the bonnet's plan is a straight
+        taper between those two points."""
         ws_row = self.height * 0.30
         if self.cabin and self.cabin.get("windscreen"):
             ws_row = float(self.cabin["windscreen"][0])
@@ -1482,11 +1484,18 @@ class SpriteParts:
         present = bool(valley > 0.0 and valley < 0.5 * (inner + fender) * 0.86
                        and valley < inner * 0.90 and valley < fender * 0.93)
         half_front = half_cowl = 0.0
+        row_front = row_cowl = 0.0
         if valleys:
             third = max(1, len(valleys) // 3)
             half_front = float(np.mean([u for _r, u in valleys[:third]]))
             half_cowl = float(np.mean([u for _r, u in valleys[-third:]]))
-        return {"present": present, "half_front": round(half_front, 3), "half_cowl": round(half_cowl, 3)}
+            # The rows those two averages were taken over: the bonnet's plan is a straight taper between them, so
+            # the builder needs where along the car they sit (the window is 6 %..30 % of the length, capped at the
+            # windscreen, which is a different span on a long-bonnet car).
+            row_front = float(np.mean([r for r, _u in valleys[:third]]))
+            row_cowl = float(np.mean([r for r, _u in valleys[-third:]]))
+        return {"present": present, "half_front": round(half_front, 3), "half_cowl": round(half_cowl, 3),
+                "row_front": round(row_front, 1), "row_cowl": round(row_cowl, 1)}
 
     def measurements(self):
         def rounded(item):

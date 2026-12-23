@@ -8803,9 +8803,10 @@ session plan).** Items 31–37 below are older and still open.
    (turn 323); the per-car ornaments/bonnet details remain. The details must sit on the body (no floating trim) —
    turn 258 removed the belt strip, the measured vent plates and the belt-height mirror box for exactly that reason.
    Turn 616 closed the 1940s pontoon fenders onto the hull (inner edge welded, both ends faced, underside strip
-   between the arch lips); still open from the same analysis: blend the wing into the hull with a taper instead of
-   the flat end wall, and the bonnet as an isosceles trapezoid (`hull_scale` hardcodes `_cowl_f = 0.84` and
-   `t ** 0.85` instead of the sprite's measured `half_front` → `half_cowl` line).
+   between the arch lips); turn 618 made the bonnet the sprite's own catwalk trapezoid (measured `half_front` →
+   `half_cowl` line, scuttle flare out to the body) and ran the front wing to the scuttle. Still open: the wing is
+   still a shell on the hull's flank rather than a shaping of the hull, and the 12 pontoon cars whose sprite fails
+   the catwalk test keep the wide bonnet.
 7. **[DONE — turn 260]** Lacquer: `BlurPaintTexture` after the Lanczos upscale (sigma 0.55 source texels × scale,
    `REG2_3D_CARBLUR`) on top of `REG2_3D_CARPAINT` / `REG2_3D_CARTEXSCALE`.
 8. **[DONE — turn 262]** Camera through narrow passages: `BestBoomPitch` takes the smaller of the lift/duck turns,
@@ -21433,3 +21434,49 @@ variant of the problem is actually solved — otherwise we guess for ever.
 - Live (hidden bil, OpenGL, hour 13): no GL error in the log, 146 fps in the street, the street under the bil bridge
   looks like the shed-street it is — corrugated walls, truss roof, bridge railings — and the soffit stays the plain
   stone tile of turn 613.
+
+## Turn 618 — the 1940s bonnet is an isosceles trapezoid from the sprite's catwalk, and the front wing runs to the scuttle
+
+The user's earlier wish (after the fender hole, turn 616): "żeby błotniki były częścią karoserii, a z maski zrobić
+trapez równoboczny, tylko przeanalizuj dokładnie problem, nie chcę znowu rozjechać geometrii."
+
+- **What was wrong.** `hull_scale(z)` (build_car.py, the pontoon hull of turn 568) tapered from the measured
+  `hood_shape.half_front` at the nose straight to the **body's own width** (`_cowl_f = 0.84`) at the cowl, following
+  a `t ** 0.85` bulge — so the bonnet swelled to the body's width and the wing band beside it vanished at the cowl
+  (the sprite draws the bonnet as a narrow trapezoid: B-Type catwalk **0.46 → 0.545** of the outline against the
+  body's 0.84). And the front wing stopped at the arch's rear lip (`_arch_front_end`), leaving the hull's flank
+  bare and narrow between the arch and the body on the long-bonnet cars (the Wellard's wings stop 29 cm ahead of
+  its cowl, though its sprite draws them the whole length).
+- **The catwalk's own rows** (`tools/cars/spritescan.py`, `SpriteParts.hood_catwalk`): returns `row_front` and
+  `row_cowl` — the art rows the two averages were taken over (the window is 6 %..30 % of the length, capped at the
+  windscreen, so it is a different span on a long-bonnet car: the B-Type 12.5 / 33.5, the Bulwark 11.0 / 27.0).
+  82 of 83 specs regenerated (car 011 draws no bonnet groove and returns before the rows); only the two new keys
+  changed.
+- **Fix — `build_car.py`**:
+  1. `hull_scale`: where the art draws the catwalk (`hood_shape.present`, 6 cars: 001 Wellard, 010 Bulwark,
+     018 Shark, 031 Jefferson, 050 B-Type, 051 Taxi Xpress) the bonnet is the **straight line through
+     `(row_front, half_front)` and `(row_cowl, half_cowl)`** — an isosceles trapezoid narrower than the body
+     (B-Type 0.41 at the nose → 0.55 at the wing's end); the scuttle then flares from the trapezoid's wide end out
+     to the body's 0.84 over the last `length × 0.055` before `pontoon_cowl_z` (smoothstep) — the hull there is the
+     cabin's own base, so it has to be the body's width again at the windscreen. Cars without the measurement keep
+     the old taper.
+  2. `tub_zs` gets the flare's own stations (`flare_z`, ⅓, ⅔, `pontoon_cowl_z`): between the last station in front
+     of the flare and the first behind it, the flank was **one straight quad**, so the hull mesh ran 3.6 mm inside
+     the flare the cabin's wall (clamped to `cabin_width`) is built from — the two crossed at the door's front
+     corner (Shark 018: 5 pairs, Taxi Xpress 051: 14 pairs, caught by `audit --intersect`). The stations put the
+     mesh on the curve.
+  3. `_front_end = min(door_lo - gap, max(_arch_front_end, pontoon_cowl_z))`: the front wing runs from the nose to
+     the **scuttle** (the cowl), not just to the arch's rear lip; a car whose axle sits behind the cowl keeps the
+     arch span, so the wheel opening is never left uncovered, and the door edge still wins (the Dementia 029's door
+     clamp — its wing would otherwise run 13 mm over the front door, `car_paint/car_trim` 5 pairs).
+- **Measured**: 15 of the 18 pontoon cars rebuilt (028, 029, 074 byte-identical): 001 +204, 010 +172, 018 +204,
+  031 +248, 050 +264, 051 +260 triangles (trapezoid + wing), 014 / 039 / 070 / 077 +20 (wing), 035 / 042 / 056
+  changed without a triangle-count change (the wing's end row moved, no new station); **fleet 368 405 → 369 837**;
+  `carcheck --all` 83/0 flagged, audit **0 overhangs, 0 crossings**, 0 duplicate triangle sets, slivers +17 (010
+  +15, 031 +7, 050 −6, 018 −2, 001 +2, 051 +1), `test_build_car.py` passes; plan IoU mean 0.9445 → 0.9448 (the
+  running board already fills the plan outline, so the wing shows in the 3D shape, not the top-view footprint);
+  B-Type 050 checked in a hidden game run on the model test stand (skin 50, in-game ochre): narrow bonnet, wing
+  blending into the scuttle, no hole.
+- **Still open from the same analysis**: the wing is still a shell on the hull's flank rather than a shaping of the
+  hull itself (its own ridge and underside, turned into the scuttle by the flare); the 12 cars whose sprite does not
+  pass the catwalk test keep the wide bonnet.

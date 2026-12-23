@@ -1483,3 +1483,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   face), `REG2_3D_BLOCKDUMP` and `REG2_3D_TRIDUMP`; it found the last uncovered class (deco faces whose tile is
   cut-out object art, bil 6 142 / ste 4 516) and the deco rebuild now builds those too (`REG2_3D_DECOOBJECTS`,
   bil 18 717 / ste 11 977 objects; audit after: 0 faces expected and not covered).
+- 618: the 1940s pontoon bonnet as an isosceles trapezoid from the sprite's catwalk (`spritescan.hood_catwalk` now
+  returns `row_front`/`row_cowl`; 82 specs gained the two keys) and the front wing running to the scuttle
+  (`build_car.py`: `hull_scale` line through the measured catwalk + scuttle flare with its own `tub_zs` stations,
+  `_front_end = min(door_lo − gap, max(arch_front_end, cowl))`); 15 of 18 pontoon cars changed, fleet
+  368 405 → 369 837 triangles, carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, slivers +17,
+  `test_build_car.py` passes, B-Type 50 shot in a hidden game run.

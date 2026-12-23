@@ -10,7 +10,9 @@
  "hood_shape": {
   "present": false,
   "half_front": 0.367,
-  "half_cowl": 0.475
+  "half_cowl": 0.475,
+  "row_front": 10.5,
+  "row_cowl": 22.5
  },
  "sprite": 57,
  "size_px": [
