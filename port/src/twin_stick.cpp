@@ -781,13 +781,15 @@ void PedControls(Player* pPlayer, Ped* pPed)
     const unsigned long long nowFrame = port_FrameCount();
     const unsigned long long movedFrame = port_MouseMovedFrame();
     const bool mouseStill = movedFrame == 0 || nowFrame > movedFrame + 30;
-    sKeyAim = moving && !ax && !ay && mouseStill && !tpp;
+    // reG2-3D: not while he attacks, nor before the stick's last aim faded: those keep the aim the crosshair shows.
+    sKeyAim = moving && !sAimHeld && !ax && !ay && mouseStill && !tpp && (sMouse || !sAimSteps);
     if (sKeyAim)
     {
-        static const f32 kKeyReach = 3.0f;
+        // reG2-3D: sAimSteps is left alone, it counts the stick's own aim: the pad's reticle fades while he walks.
         const f32 len = sqrtf(mx * mx + my * my);
-        SetAim(pPed->GetSprite(), ToF(pPed->GetSprite()->mXy.x) + mx / len * kKeyReach,
-               ToF(pPed->GetSprite()->mXy.y) + my / len * kKeyReach);
+        sAim = move;
+        sAimDirX = mx / len;
+        sAimDirY = my / len;
     }
     const bool aiming = sAimSteps > 0;
     const s32 rotation = pChar->mRotation.rValue;
@@ -1019,6 +1021,12 @@ Ang16 FreeAimAngle(Ang16 facing)
     {
         const f32 yaw = PortFrame3D::CameraYaw();
         return Ang16(static_cast<s16>(Angle(sinf(yaw), cosf(yaw))));
+    }
+    // reG2-3D: with the mouse too: the body turns to it only after this step's shot, so that after a walk with the mouse
+    // still the first shot would leave along the walk.
+    if (sMouse && sAimHeld && OnFootPed())
+    {
+        return Ang16(static_cast<s16>(sAim));
     }
 #endif
     return facing;

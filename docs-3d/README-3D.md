@@ -4476,7 +4476,8 @@ Crosshair and controls:
 - in top-down **the crosshair always follows the mouse** (or the right stick), and when a movement key is also held,
   next to it appears a **smaller walking-direction marker** (2 cells in front of the character). Whether the mouse is in use is decided by
   **the frame number of the last mouse movement** (`port_MouseMovedFrame`), not the cursor position — the latter is often quantised by
-  the game and then "stationary" blocked the crosshair. In top-down the character turns to the walking direction only when the mouse is still.
+  the game and then "stationary" blocked the crosshair. In top-down the character turns to the walking direction only when the mouse is still
+  and he does not attack: the shots go to the crosshair.
 - the reticle's **size follows the selected weapon's reach** on foot (turn 558, `twin_stick.cpp` `WeaponReach`: pistol /
   dual pistol / grenade 6 blocks = the base 18 px × UI scale, SMG / silent SMG / molotov 5, shotgun 2.5, flamethrower
   1.5, rocket 14, shocker / electro-baton 1.0 — mapped to 0.6–1.5× and clamped; unarmed, PUNCH held and a car's roof

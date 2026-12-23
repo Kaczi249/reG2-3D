@@ -73,7 +73,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/src/menu.cpp` | 2 | the `kFollowCamera` (CHASE CAMERA) entry in the options menu; `PlaceRow`, the place of a centred row's label and value for drawing and for the mouse. |
 | `port/src/settings.cpp` | 21 | the `kFollowCamera` option: name, translations, id in the registry, default value, group, help text, `FollowCamera()`. |
 | `port/src/settings.hpp` | 5 | `kFollowCamera` in the enum + declaration of `FollowCamera()`. |
-| `port/src/twin_stick.cpp` | 109 | crosshair and controls in 3D: `PlayerPed()` (active when `PortFrame3D::TppActive()`), `Aim()` in the camera frame, rotation of the movement vector by `CameraYaw()`, the body in TPP turns towards the camera heading (A/D = strafe, S = backpedal, also in a jump; turn 162), `sKeyAim`, drawing the crosshair in the middle of the screen. |
+| `port/src/twin_stick.cpp` | 109 | crosshair and controls in 3D: `PlayerPed()` (active when `PortFrame3D::TppActive()`), `Aim()` in the camera frame, rotation of the movement vector by `CameraYaw()`, the body in TPP turns towards the camera heading (A/D = strafe, S = backpedal, also in a jump; turn 162), `sKeyAim` (in the top-down view the aim follows the movement keys while the mouse is still, but not in an attack), the shots along the crosshair (`FreeAimAngle`, with the mouse in the top-down view too), drawing the crosshair in the middle of the screen. |
 
 | `.github/workflows/android.yml` | 4 | started by hand only (`workflow_dispatch`) — a push or commit starts nothing. |
 | `.github/workflows/ci.yml` | 5 | same trigger change for the decompilation CI. |
