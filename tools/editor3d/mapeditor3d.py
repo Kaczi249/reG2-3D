@@ -1106,9 +1106,9 @@ def auto_fill(m):
             if deck_above(m, i):
                 if not m.cell_is_air(x, y, level) and (m.lid[i] & TILE_MASK) == 0:
                     out.append(fill_record(m, (x, y, level, SIDE_LID), "bridge:road"))
-                for side in range(4):
-                    if (m.word(i, side) & TILE_MASK) == 0 and face_visible(m, i, side, GAP_OPTS):
-                        out.append(fill_record(m, (x, y, level, side), "bridge:wall"))
+                # Turn 699: no `bridge:wall` — a tile-0 wall with the wall/bullet bits under a deck is the map's own
+                # invisible collider (a tunnel mouth, a doorway edge), and painting it puts a wall across a passage
+                # that the original game leaves open (the door wall at 31,88 became hidden behind one).
         elif shape == "diag":
             sb = m.slope[i] & 0xFC
             if sb in (0xB4, 0xB8, 0xBC, 0xC0) and (diag_word_block(m, i, sb) & TILE_MASK) == 0 \
