@@ -86,6 +86,8 @@ struct ModelFadeRecord
 };
 std::map<const void*, ModelFadeRecord> sModelFades;
 unsigned int sModelFadeFrame;
+// Set by a reset: the models of the next frame are already in the picture and must not dissolve in again.
+bool sModelFadesReset;
 // 3D particle effects: soft tinted billboards with procedural textures, drawn after the bodies and flames.
 struct EffectQuad
 {
@@ -1699,7 +1701,7 @@ void UpdateModelFades(float dt)
             record.mInstance = instance;
             record.mInstance.mSmoothFade = 1.0f;
             record.mInstance.mGhost = false;
-            record.mAlpha = 0.0f;
+            record.mAlpha = sModelFadesReset ? 1.0f : 0.0f;
             record.mLastSeen = frame;
             it = sModelFades.emplace(instance.mFadeKey, record).first;
             if (sFadeDbg && sFadeDbgLogged < 4096)
@@ -1747,6 +1749,7 @@ void UpdateModelFades(float dt)
         const float a = record.mAlpha;
         instance.mSmoothFade = a * a * (3.0f - 2.0f * a);
     }
+    sModelFadesReset = false;
     // Models the game no longer hands in: fade their last pose out, then forget them.
     for (std::map<const void*, ModelFadeRecord>::iterator it = sModelFades.begin(); it != sModelFades.end();)
     {
@@ -1789,6 +1792,7 @@ void UpdateModelFades(float dt)
 void ResetModelFades()
 {
     sModelFades.clear();
+    sModelFadesReset = true;
 }
 
 void SetLastShadowOnly(bool on)
@@ -2102,7 +2106,7 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach)
         mix(instance.mOutfit);
         mix(instance.mProne ? 1u : 0u);
         mixf(instance.mFall);
-        mixf(instance.mSmoothFade);
+        mixf(instance.mFade * instance.mSmoothFade);
         mix(static_cast<unsigned int>(instance.mProneDir));
         mix(static_cast<unsigned int>(instance.mPronePose));
         mixf(instance.mWalkPhase);
@@ -5189,7 +5193,9 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
     // 2D <-> 3D dissolve, the flame stream and the depth pass's sprite cards all show this picture, and the lacquer
     // blur (BlurPaintTexture) belongs to the 3D models' paint, where the car sheet carries it (UploadCarSheet) —
     // blurring the sprite itself dulled and greyed every billboard against the classic 2D frame.
-    upload(SpritePaintPixels(*pEntry), pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId);
+    // Only without the car sheet does the car model sample it too, and then it carries the model's paint.
+    upload(CarSheetOn() ? pEntry->mSource : SpritePaintPixels(*pEntry), pEntry->mSourceW, pEntry->mSourceH,
+           &pEntry->mId);
     // The sheet replaces only the car's plan, rim, end and class maps: the sprite's own texture (mId) is what the
     // billboard pass, the flame stream and the depth pass's sprite cards sample, so it is still uploaded here.
     if (CarSheetOn())
@@ -5520,7 +5526,7 @@ GLuint SpriteTexture(const GLFuncs& gl, const void* pKey, int wantedScale = 0, b
     }
     const bool needsUpload = pEntry->mNeedsUpload || pEntry->mId == 0;
     const int target = wantedScale > 0 ? wantedScale : (needsUpload ? SpriteUpscale() : 0);
-    if (target > 0 && (target != pEntry->mScale || pEntry->mNeedsUpload))
+    if (target > 0 && (needsUpload || target != pEntry->mScale))
     {
         UploadSpriteTextures(gl, pEntry, target);
         pEntry->mNeedsUpload = false;
@@ -8171,7 +8177,7 @@ void Draw(const GLFuncs& gl)
                     else
                     {
                         gl.glDisable(GL_BLEND);
-                        gl.glDepthMask(GL_TRUE);
+                        gl.glDepthMask(topDownCards ? GL_FALSE : GL_TRUE);
                     }
                 }
                 const float alpha = fading ? fade : 1.0f;
@@ -8190,12 +8196,13 @@ void Draw(const GLFuncs& gl)
                 {
                     const float white[4] = {1.0f, 1.0f, 1.0f, alpha};
                     // Turn 540: a top-down card takes the alpha, no-depth-write, no-depth-test pipeline (2):
-                    // the same order-over-depth picture the GL path draws with the depth test off.
+                    // the same order-over-depth picture the GL path draws with the depth test off. A fading card is
+                    // blended over the picture too, not added to it.
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f,
                                       instance.mSunLift, plainCards ? 1.0f : 0.0f, white,
-                                      topDownCards ? 0 : (fading ? 1 : 0), (fading || topDownCards) ? 0 : 1,
-                                      topDownCards ? 1 : 1, instance.mDepthZ, instance.mUnlitCard ? 1.0f : 0.0f);
+                                      0, (fading || topDownCards) ? 0 : 1, 1, instance.mDepthZ,
+                                      instance.mUnlitCard ? 1.0f : 0.0f);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())

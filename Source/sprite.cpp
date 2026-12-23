@@ -1143,6 +1143,16 @@ void Sprite::Draw()
 
     Sprite::EnsureVisualShape();
 #if defined(GTA2_PORT)
+    // reG2-3D: a player's body that is not to be seen, before the 3D view takes it (the game's own tests for that come
+    // after it): one waiting at its restart place during the death countdown, and another player's with INVISIBILITY.
+    Char* pBody = AsCharB4();
+    Ped* pBodyPed = pBody ? pBody->get_ped() : NULL;
+    if (pBodyPed && pBodyPed->mPlayer &&
+        (pBodyPed->mPlayer->IsWaitingToRespawn(pBodyPed) ||
+         (pBodyPed->mBf21C.bInvisible && !pBodyPed->mPlayer->IsUser())))
+    {
+        return;
+    }
     if (!mpVisualShape)
     {
         return; // not drawn this frame

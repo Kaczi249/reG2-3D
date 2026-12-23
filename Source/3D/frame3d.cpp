@@ -6573,6 +6573,8 @@ bool HideSprite(void* pSprite)
         }
     }
 
+    // As see-through as in the game's own view: the player's body under INVISIBILITY, the puffs of a small car fire.
+    const float seeThrough = p->GetBlendMode() ? static_cast<float>(p->GetAlphaBits()) / 255.0f : 1.0f;
     // The game's own sprite as a billboard: the test build uses it for everything, and it is the fallback for a body
     // or a vehicle whose model is missing. An object — a lamp post, a pick-up, a decoration — always takes this road:
     // there are no models for those, and drawing them keeps the street furnished.
@@ -6620,9 +6622,10 @@ bool HideSprite(void* pSprite)
         // above (Sprite::ComputeZLayer); the top-down card is depth-tested at that layer's top plane so the ramp
         // under it cannot clip it, while a deck or wall of a higher layer still covers it.
         const float layerZ = sTopDown3D ? static_cast<float>(p->ComputeZLayer()) + 1.0f + 0.02f : 0.0f;
+        // A shadow map knows no half-faded card: the last of it would be a black rectangle on the road.
         PortModels3DDraw::AddSprite(pBodyKey, cardX, cardY, cardZ, cardW, cardH, cardAngle,
-                                    castsShadow && p->CastsShadow());
-        PortModels3DDraw::SetLastFade(fade);
+                                    castsShadow && p->CastsShadow() && fade >= 1.0f);
+        PortModels3DDraw::SetLastFade(fade * seeThrough);
         if (shadowLift > 0.0f)
         {
             PortModels3DDraw::SetLastSunLift(shadowLift);
@@ -6635,7 +6638,7 @@ bool HideSprite(void* pSprite)
         if (pLightsKey)
         {
             PortModels3DDraw::AddSprite(pLightsKey, cardX, cardY, cardZ, cardW, cardH, cardAngle, false);
-            PortModels3DDraw::SetLastFade(fade);
+            PortModels3DDraw::SetLastFade(fade * seeThrough);
             PortModels3DDraw::SetLastUnlitCard(true);
             if (layerZ > 0.0f)
             {
@@ -7339,11 +7342,11 @@ bool HideSprite(void* pSprite)
                     // The top-down 3D view's body: the sprite is the picture, this model only casts its shadow.
                     PortModels3DDraw::SetLastShadowOnly(true);
                 }
+                PortModels3DDraw::SetLastFade(modelBlend * seeThrough);
                 if (modelBlend < 0.999f)
                 {
                     // The model arrives at modelBlend after the sprite card has already faded out (spriteFade, 0 by
                     // now — it is only non-zero together with modelBlend through the REG2_3D_MODELBLEND override).
-                    PortModels3DDraw::SetLastFade(modelBlend);
                     if (spriteFade > 0.001f)
                     {
                         addBillboard(spriteFade);
