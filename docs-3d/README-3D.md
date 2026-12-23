@@ -2790,8 +2790,15 @@ the structure lid) and a wall winner takes the **plainest** tile of its category
 facade doors/windows do not land on a soffit; the deck's own road lids are the last resort. bil's bridge ceiling is
 tile 506 (plain stone) instead of the 763/764 lane stripes; ste's viaduct stays 572. `REG2_3D_SLABDBG=1` prints
 each deck's votes. The skirts take the same tile with the ramp-side v
-(`63.5 - h·63`, the bottom sliver of the tile over a 0.1 ribbon). `REG2_3D_ROADSLAB=0` disables the pass. The bake
-logs `road slabs: N candidates, N slabbed, N underside quads, N skirt quads, N triangles, N decks` (ste: 1 645
+(`63.5 - h·63`, the bottom sliver of the tile over a 0.1 ribbon). Turn 618: a road plane that carries its own side walls (a bridge's parapets and kerbs) is a slab cell too —
+it takes the material of the deck it touches (or the plainest of its own wall words when it touches none, the
+steel truss spans), so no strip along a deck's edge is left open (`road slabs: ... (N with their own side
+walls) ...`; bil 1 661 → 2 459 cells, ste 1 645 → 1 921). A cut-out lid over an air block (`mLid == 0`, slope
+bytes `0xFC`: the truss bridges' grating ramps, bil tile 245) is a deck with the map painting nothing under it;
+each of those cells gets an opaque underside at its own bottom in the material of the deck it hangs from
+(`REG2_3D_GRATEDECKS=0` disables it; bil 2 625 cells, log `grate decks: N cells, N opaque undersides`).
+`REG2_3D_ROADSLAB=0` disables the pass. The bake
+logs `road slabs: N candidates (N with their own side walls), N slabbed, N underside quads, N skirt quads, N triangles, N decks` (ste: 1 645
 candidates, 1 645 slabbed, 1 645 undersides, 663 skirts, 4 616 triangles, 50 decks; bil: 1 661 / 1 661 / 1 661 /
 444 / 4 210 / 80; ste with `ROADSLAB=0` reproduces turn 561's 311 427 captured triangles exactly, slab on 316 043).
 At ste's viaduct `(210,80)` the ceiling sits at `z 2.90` (`pick`: normal `0 0 -1`, tile 572 opaque, the same art
@@ -2980,6 +2987,7 @@ and the slanted quad).
 | `REG2_3D_DECOOBJECTS=0` | turn 617: the deco rebuild leaves out faces whose tile is cut-out object art (railings, fences, signs; A/B; default on: they are built as cut-out quads and alpha-tested) |
 | `REG2_3D_FACEDUMP=<csv>` | turn 617 diagnostic: one row per side of every flat block with the bake's verdict (`wall`/`deco`/`nofill`/`skip-<why>`), side 4 for a slab candidate, side 5 for a lid; the input of `tools/audit/audit_map_cells.py` |
 | `REG2_3D_SLABDBG=1` | turn 613 diagnostic: print every road-slab deck (12+ cells) with its own / beside / structure-lid / own-lid votes and tile numbers |
+| `REG2_3D_GRATEDECKS=0` | turn 618: bake without the grating-deck undersides (A/B; default on: a cut-out lid over an air block — the truss bridges' grating ramps, bil tile 245 — gets an opaque down-facing quad at its own bottom in the deck's material, so the sky no longer shows through it from the street; logs `grate decks: N cells, N opaque undersides`) |
 | `REG2_3D_ROADSLAB=0` | turn 563, thinned turn 571: bake without the road-plane slab (A/B; default on: an elevated road plane gets a thin 0.1-cell plate — an opaque underside in the road's own art and 0.1-cell open-edge skirts, 0.9 cell of passage kept; logs `road slabs: N candidates, N slabbed, N underside quads, N skirt quads, N triangles, N decks`) |
 | `REG2_3D_DECOWALLS=0` | turn 612: bake without rebuilding the textured faces that have no collision bit (A/B; default on: a flat block with an open neighbour and a solid tile gets its face back in the map's own tile and mode; logs `textured faces with no collision bit rebuilt: N`) |
 | `REG2_3D_TOPDOWNBAKE=1` | turn 612: draw the bake-added batches in the top-down 3D frame too (A/B; default: the top-down 3D frame leaves them out of the colour, reflection and shadow passes; logs `frame top-down: N of M batches are bake-added (left out)`) |

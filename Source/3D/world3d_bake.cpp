@@ -652,7 +652,16 @@ bool Bake()
     // road plane a slab: a side skirt on every open edge and an underside a little below z1, with the passage
     // underneath left clear. REG2_3D_ROADSLAB=0 turns it off (default on).
     const bool sRoadSlab = getenv("REG2_3D_ROADSLAB") == NULL || atoi(getenv("REG2_3D_ROADSLAB")) != 0;
+    // Turn 618: a cut-out lid standing on a cell that says "slope in the block above" (slope 0xFC) is the map's
+    // grating deck — the truss bridges' approaches (bil's tile 245 ramps at 79..87,63 level 3). The car drives on
+    // the grating and the map paints nothing under it, so from the street the sky showed through the holes and
+    // through the truss above it. Each of these cells gets an opaque underside at its own bottom, in the deck's
+    // material. REG2_3D_GRATEDECKS=0 turns it off (default on).
+    const bool sGrateDecks = getenv("REG2_3D_GRATEDECKS") == NULL || atoi(getenv("REG2_3D_GRATEDECKS")) != 0;
+    int grateDeckCells = 0;
+    int grateDeckUndersides = 0;
     int roadSlabCandidates = 0;
+    int roadSlabWallCells = 0;
     int roadSlabCells = 0;
     int roadSlabUndersides = 0;
     int roadSlabSkirts = 0;
@@ -1155,7 +1164,7 @@ bool Bake()
             roadTiles = PortWorld3D::RoadTextureCount();
         }
         fprintf(stderr, "[render3d] road: %d tile textures\n", roadTiles);
-        // Turn 624: the tile set's own `road_junction_special` spec is carriageway art too (a junction's yellow
+        // Turn 611: the tile set's own `road_junction_special` spec is carriageway art too (a junction's yellow
         // edge, stop lines, a zebra crossing — bil's tile 990), what the arrow-lid list above misses. Kept in a
         // list of its own: the relief exemption reads both, the wet sheen keeps the arrow list alone.
         for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)
@@ -1276,6 +1285,12 @@ bool Bake()
         int mX, mY, mLevel;
     };
     std::vector<RoadSlabCell> roadSlabList;
+    // Turn 618: road planes that carry their own side walls (a bridge's parapets) and stand on open space. They
+    // are not decks of their own: each takes the ceiling material of the deck it touches, so the bridge stays
+    // one surface, and the deck votes are exactly the turn-613 ones.
+    std::vector<RoadSlabCell> roadSlabExtra;
+    // Turn 618: the grating decks (cut-out lid over an air block), collected for the slab section's underside pass.
+    std::vector<RoadSlabCell> grateDeckList;
 
     // The game's own per-layer setup is restored with the level loop's last state; a real frame re-sets it anyway.
     PortWorld3D::BeginCapture();
@@ -1378,21 +1393,58 @@ bool Bake()
                             pSlabBelow != NULL && (pSlabBelow->mLid & block_face::tile_idx_mask) != 0 &&
                             ((pSlabBelow->mLeft | pSlabBelow->mRight | pSlabBelow->mTop | pSlabBelow->mBottom) &
                              block_face::wall) != 0;
-                        if (!hasWalls && !fullSupport)
+                        // Turn 618: a road plane with its own side walls is still a road plane. Turn 563 skipped
+                        // every cell whose sides the game drew (`hasWalls`), which left the parapet rows of every
+                        // bridge without a ceiling — a see-through strip along both edges of the deck (bil: 798
+                        // road-plane cells with side walls, the steel railings 0x0d36 and kerb 0x0cf0). Only a
+                        // cell that stands on a solid storey (`fullSupport`: a lid and a wall bit below) keeps
+                        // its underside out: there the space under it is already closed by the storey's roof.
+                        if (!fullSupport)
                         {
                             RoadSlabCell cell;
                             cell.mX = x;
                             cell.mY = y;
                             cell.mLevel = static_cast<int>(level);
-                            roadSlabList.push_back(cell);
+                            if (hasWalls)
+                            {
+                                roadSlabExtra.push_back(cell);
+                                roadSlabWallCells++;
+                            }
+                            else
+                            {
+                                roadSlabList.push_back(cell);
+                            }
                             if (sFaceDump)
                             {
-                                // side 4: a road-plane slab candidate, so the audit checks the cells the pass
-                                // really slabs and not every road plane (a road cell whose walls the game drew or
-                                // that stands on a solid storey already has its sides).
+                                // side 4: a road-plane the slab pass gives a ceiling, so the audit checks the
+                                // cells the pass really slabs and not every road plane.
                                 fprintf(sFaceDump, "%d,%d,%u,4,%04x,%02x,0000,slab\n", x, y, level, pBlock->mLid,
                                         pBlock->mSlopeType);
                             }
+                        }
+                    }
+                }
+                if (sGrateDecks && level > 1 && (pBlock->mLid & block_face::tile_idx_mask) != 0)
+                {
+                    // Turn 618: a cut-out lid on a cell whose storey below says "the slope is in the block above"
+                    // (slope 0xFC, no lid) is a grating deck hanging over open air: the truss bridges' ramps. An
+                    // overlay (the overhead wires, a hanging sign) stands on no block at all and is left alone.
+                    // Ramps and flat blocks only: a diagonal or partial shape's lid is not the cell square.
+                    const u8 grateShape = GET_SLOPE_BITS(pBlock->mSlopeType);
+                    const gmp_block_info* pGrateBelow = gMap_0x370->GetBlockOrNull(
+                        static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(level - 1));
+                    if (pGrateBelow && pGrateBelow->mLid == 0 &&
+                        GET_SLOPE_BITS(pGrateBelow->mSlopeType) == 0xFC &&
+                        (grateShape == 0 || IS_GRADIENT_SLOPE(pBlock->mSlopeType)))
+                    {
+                        const STexture* pGrate = faceTexture(pBlock->mLid);
+                        if (pGrate && tileCutOut(reinterpret_cast<const void*>(pGrate)))
+                        {
+                            RoadSlabCell cell;
+                            cell.mX = x;
+                            cell.mY = y;
+                            cell.mLevel = static_cast<int>(level);
+                            grateDeckList.push_back(cell);
                         }
                     }
                 }
@@ -2899,7 +2951,8 @@ bool Bake()
                         continue;
                     }
                     const STexture* pTex = faceTexture(words[w]);
-                    if (pTex && !tileCutOut(reinterpret_cast<const void*>(pTex)))
+                    if (pTex && !tileCutOut(reinterpret_cast<const void*>(pTex)) &&
+                        !PortWorld3D::IsRoadTexture(pTex))
                     {
                         votes[pTex]++;
                     }
@@ -2908,6 +2961,12 @@ bool Bake()
             // How busy a tile's art is: the spread of its luminance (0 = one flat colour). The ceiling under a deck
             // takes the plainest wall tile the deck has, so a facade's doors and windows never land on a soffit
             // (bil's deck 44 offered tile 109, a wall with a door and a window, and it won the raw vote).
+            // Turn 618: how plain a tile is, at the scale of the picture's own structure. The tile is averaged into
+            // 8x8-pixel blocks and the score is how far the most different block sits from the tile's median block
+            // colour (luminance + chroma). Fine grain (plaster, brick) averages away inside a block; a window, a
+            // door, a lane stripe does not, so a windowed facade can no longer pass for the plainest wall (tile
+            // 584, a dark wall with one window, has a smaller pixel variance than plain stone yet a window block
+            // 38 units off its median; tile 506, plain plaster, is 5).
             const auto artSpread = [](const STexture* pTex) -> float {
                 if (!pTex || !pTex->field_14_original_pixel_data_ptr || !pTex->field_18_pPaltData ||
                     pTex->field_E_width <= 0 || pTex->field_10_height <= 0)
@@ -2917,31 +2976,76 @@ bool Bake()
                 const u32* pPal = reinterpret_cast<const u32*>(pTex->field_18_pPaltData) + (512 / 2) + 512;
                 const int w = pTex->field_E_width;
                 const int h = pTex->field_10_height;
-                double sum = 0.0, sum2 = 0.0;
+                double lum[64], chr[64];
                 int n = 0;
-                for (int y = 0; y < h; y += 2)
+                for (int by = 0; by < h && n < 64; by += 8)
                 {
-                    const u8* pSrc = pTex->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
-                    for (int x = 0; x < w; x += 2)
+                    for (int bx = 0; bx < w && n < 64; bx += 8)
                     {
-                        if (pSrc[x] == 0)
+                        double sr = 0.0, sg = 0.0, sb = 0.0;
+                        int k = 0;
+                        for (int y = by; y < by + 8 && y < h; y += 2)
+                        {
+                            const u8* pSrc = pTex->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+                            for (int x = bx; x < bx + 8 && x < w; x += 2)
+                            {
+                                if (pSrc[x] == 0)
+                                {
+                                    continue;
+                                }
+                                const u32 c = pPal[pSrc[x]];
+                                sr += static_cast<double>((c >> 16) & 0xFF);
+                                sg += static_cast<double>((c >> 8) & 0xFF);
+                                sb += static_cast<double>(c & 0xFF);
+                                k++;
+                            }
+                        }
+                        if (k == 0)
                         {
                             continue;
                         }
-                        const u32 c = pPal[pSrc[x]];
-                        const double lum = 0.299 * ((c >> 16) & 0xFF) + 0.587 * ((c >> 8) & 0xFF) + 0.114 * (c & 0xFF);
-                        sum += lum;
-                        sum2 += lum * lum;
+                        const double r = sr / k, g = sg / k, b = sb / k;
+                        lum[n] = 0.299 * r + 0.587 * g + 0.114 * b;
+                        const double hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
+                        const double lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+                        chr[n] = hi - lo;
                         n++;
                     }
                 }
-                if (n < 16)
+                if (n < 8)
                 {
                     return -1.0f;
                 }
-                const double mean = sum / n;
-                const double var = sum2 / n - mean * mean;
-                return static_cast<float>(var > 0.0 ? sqrt(var) : 0.0);
+                const auto medianDev = [n](const double* v) -> double {
+                    double sorted[64];
+                    for (int i = 0; i < n; i++)
+                    {
+                        sorted[i] = v[i];
+                    }
+                    for (int i = 1; i < n; i++)
+                    {
+                        const double t = sorted[i];
+                        int j = i - 1;
+                        while (j >= 0 && sorted[j] > t)
+                        {
+                            sorted[j + 1] = sorted[j];
+                            j--;
+                        }
+                        sorted[j + 1] = t;
+                    }
+                    const double med = sorted[n / 2];
+                    double worst = 0.0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        const double d = v[i] > med ? v[i] - med : med - v[i];
+                        if (d > worst)
+                        {
+                            worst = d;
+                        }
+                    }
+                    return worst;
+                };
+                return static_cast<float>(medianDev(lum) + medianDev(chr));
             };
             const auto bestOf = [](const std::map<const STexture*, int>& votes, const STexture** pOut) {
                 int best = 0;
@@ -3034,6 +3138,8 @@ bool Bake()
                                                      besideWalls >= 2;
                         if (besideStructure)
                         {
+                            // The structure's own lid art is the bridge's art even when the tile is one the road
+                            // sheen list carries too (ste's 572 girder tile is the lid of the deck's own cells).
                             const STexture* pLid = faceTexture(pBeside->mLid);
                             if (pLid && !tileCutOut(reinterpret_cast<const void*>(pLid)))
                             {
@@ -3070,22 +3176,27 @@ bool Bake()
                 art.mTex = NULL;
                 art.mMode = 0;
                 art.mWall = false;
-                const std::map<const STexture*, int>* pVotes = &lidOwnVotes;
+                // Turn 618: the deck's own road lids are the last resort — they must not enter the competition
+                // before the wall tiles. Only the categories that have any vote compete: structure lids first
+                // (a deck's own walled cells take theirs with them), then the strongest of the wall votes.
+                const std::map<const STexture*, int>* pVotes = NULL;
                 if (!lidVotes.empty())
                 {
                     pVotes = &lidVotes;
                 }
-                if (!ownVotes.empty() && topVotes(ownVotes) > topVotes(*pVotes))
+                if (!ownVotes.empty() && (pVotes == NULL || topVotes(ownVotes) > topVotes(*pVotes)))
                 {
                     pVotes = &ownVotes;
-                    art.mWall = true;
                 }
-                if (!besideVotes.empty() && topVotes(besideVotes) > topVotes(*pVotes))
+                if (!besideVotes.empty() && (pVotes == NULL || topVotes(besideVotes) > topVotes(*pVotes)))
                 {
                     pVotes = &besideVotes;
-                    art.mWall = true;
                 }
-                if (pVotes == &ownVotes || pVotes == &besideVotes)
+                if (pVotes == NULL)
+                {
+                    pVotes = &lidOwnVotes;
+                }
+                if (pVotes != &lidOwnVotes)
                 {
                     art.mWall = true;
                 }
@@ -3134,10 +3245,13 @@ bool Bake()
                         return 0;
                     };
                     const RoadSlabCell& first = roadSlabList[static_cast<size_t>(queue[0])];
-                    fprintf(stderr, "[slabdbg] deck %d at (%d,%d) lvl %d: %d cells, own %d votes, beside %d, lid %d\n",
+                    fprintf(stderr,
+                            "[slabdbg] deck %d at (%d,%d) lvl %d: %d cells, own %d votes, beside %d, lid %d -> tile "
+                            "%d%s\n",
                             static_cast<int>(slabDeckArt.size()), first.mX, first.mY, first.mLevel,
                             static_cast<int>(queue.size()), static_cast<int>(ownVotes.size()),
-                            static_cast<int>(besideVotes.size()), static_cast<int>(lidVotes.size()));
+                            static_cast<int>(besideVotes.size()), static_cast<int>(lidVotes.size()),
+                            tileNumber(art.mTex), art.mWall ? " (deck art)" : " (own road lid)");
                     for (std::map<const STexture*, int>::const_iterator it = lidOwnVotes.begin();
                          it != lidOwnVotes.end(); ++it)
                     {
@@ -3206,9 +3320,82 @@ bool Bake()
                 }
                 return pFallbackWall ? pFallbackWall : pFallbackLid;
             };
-            for (size_t ci = 0; ci < roadSlabList.size(); ci++)
+            // Turn 618: every slabbable cell with its ceiling material. The deck cells carry their deck's art; a
+            // walled road plane takes the material of the deck it touches (both edge rows of a bridge) or, when
+            // it touches none (the steel truss spans, all walled), the plainest of its own wall tiles.
+            std::vector<std::pair<RoadSlabCell, SlabArt> > slabWork;
+            for (size_t i = 0; i < roadSlabList.size(); i++)
             {
-                const RoadSlabCell& rc = roadSlabList[ci];
+                slabWork.push_back(std::make_pair(roadSlabList[i], slabDeckArt[static_cast<size_t>(slabDeck[i])]));
+            }
+            for (size_t i = 0; i < roadSlabExtra.size(); i++)
+            {
+                const RoadSlabCell& c = roadSlabExtra[i];
+                int deck = -1;
+                const int ex[4] = {c.mX - 1, c.mX + 1, c.mX, c.mX};
+                const int ey[4] = {c.mY, c.mY, c.mY - 1, c.mY + 1};
+                for (int f = 0; f < 4 && deck < 0; f++)
+                {
+                    if (ex[f] < 0 || ey[f] < 0 || ex[f] > 255 || ey[f] > 255)
+                    {
+                        continue;
+                    }
+                    std::map<int, int>::const_iterator it = slabIndex.find((c.mLevel << 16) | (ey[f] << 8) | ex[f]);
+                    if (it != slabIndex.end() && slabDeck[static_cast<size_t>(it->second)] >= 0)
+                    {
+                        deck = slabDeck[static_cast<size_t>(it->second)];
+                    }
+                }
+                SlabArt art;
+                art.mTex = NULL;
+                art.mMode = 0;
+                art.mWall = false;
+                if (deck >= 0 && slabDeckArt[static_cast<size_t>(deck)].mWall)
+                {
+                    art = slabDeckArt[static_cast<size_t>(deck)];
+                }
+                else
+                {
+                    std::map<const STexture*, int> own;
+                    countWallWords(gMap_0x370->GetBlockOrNull(static_cast<u8>(c.mX), static_cast<u8>(c.mY),
+                                                              static_cast<u8>(c.mLevel)),
+                                   own);
+                    float bestSpread = -1.0f;
+                    int bestVotes = 0;
+                    for (std::map<const STexture*, int>::const_iterator it = own.begin(); it != own.end(); ++it)
+                    {
+                        const float spread = artSpread(it->first);
+                        if (spread < 0.0f)
+                        {
+                            continue;
+                        }
+                        if (bestSpread < 0.0f || spread < bestSpread - 0.002f ||
+                            (fabsf(spread - bestSpread) <= 0.002f && it->second > bestVotes))
+                        {
+                            bestSpread = spread;
+                            bestVotes = it->second;
+                            art.mTex = it->first;
+                        }
+                    }
+                    if (!art.mTex)
+                    {
+                        art.mTex = pFallbackWall ? pFallbackWall : pFallbackLid;
+                    }
+                    art.mWall = true;
+                }
+                slabWork.push_back(std::make_pair(c, art));
+            }
+            // The material of every slabbable cell, keyed by cell, so the grating decks (turn 618) can take the
+            // material of the bridge they hang from.
+            std::map<int, SlabArt> slabArtAt;
+            for (size_t i = 0; i < slabWork.size(); i++)
+            {
+                slabArtAt[(slabWork[i].first.mLevel << 16) | (slabWork[i].first.mY << 8) |
+                          slabWork[i].first.mX] = slabWork[i].second;
+            }
+            for (size_t ci = 0; ci < slabWork.size(); ci++)
+            {
+                const RoadSlabCell& rc = slabWork[ci].first;
                 const int x = rc.mX, y = rc.mY, level = rc.mLevel;
                 const gmp_block_info* pBlock = gMap_0x370->GetBlockOrNull(
                     static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(level));
@@ -3223,7 +3410,7 @@ bool Bake()
                 // The ceiling is the road's own art, the way the underside pass copies a lid (turn 555): the block's
                 // own lid tile with its own flip/rotation bits while the tile is solid paint; a cut-out lid takes the
                 // deck's material.
-                SlabArt under = slabDeckArt[static_cast<size_t>(slabDeck[ci])];
+                SlabArt under = slabWork[ci].second;
                 const STexture* pOwn = faceTexture(pBlock->mLid);
                 if (!under.mWall && pOwn && !tileCutOut(reinterpret_cast<const void*>(pOwn)))
                 {
@@ -3314,10 +3501,130 @@ bool Bake()
                 }
             }
             fprintf(stderr,
-                    "[render3d] road slabs: %d candidates, %d slabbed, %d underside quads, %d skirt quads, %d "
-                    "triangles, %d decks\n",
-                    roadSlabCandidates, roadSlabCells, roadSlabUndersides, roadSlabSkirts, roadSlabTriangles,
-                    static_cast<int>(slabDeckArt.size()));
+                    "[render3d] road slabs: %d candidates (%d with their own side walls), %d slabbed, %d underside "
+                    "quads, %d skirt quads, %d triangles, %d decks\n",
+                    roadSlabCandidates, roadSlabWallCells, roadSlabCells, roadSlabUndersides, roadSlabSkirts,
+                    roadSlabTriangles, static_cast<int>(slabDeckArt.size()));
+            // Turn 618: the grating decks (a cut-out lid over an air block) hanging over a passage. The map paints
+            // the grating and nothing under it, so from below the sky showed through the holes and through the
+            // truss above. An opaque underside at the block's own bottom closes it; the material is the deck the
+            // cell hangs from, the cell's own wall tile, the nearest solid wall beside it, the map's most common
+            // wall tile, in that order.
+            if (sGrateDecks && !grateDeckList.empty())
+            {
+                for (size_t gi = 0; gi < grateDeckList.size(); gi++)
+                {
+                    const RoadSlabCell& gc = grateDeckList[gi];
+                    const gmp_block_info* pGrate = gMap_0x370->GetBlockOrNull(
+                        static_cast<u8>(gc.mX), static_cast<u8>(gc.mY), static_cast<u8>(gc.mLevel));
+                    if (!pGrate)
+                    {
+                        continue;
+                    }
+                    const float fx = static_cast<float>(gc.mX), fy = static_cast<float>(gc.mY);
+                    const float zb = static_cast<float>(gc.mLevel);
+                    const STexture* pTex = NULL;
+                    for (int radius = 1; radius <= 3 && !pTex; radius++)
+                    {
+                        for (int dy = -radius; dy <= radius && !pTex; dy++)
+                        {
+                            for (int dx = -radius; dx <= radius && !pTex; dx++)
+                            {
+                                if (dx > -radius && dx < radius && dy > -radius && dy < radius)
+                                {
+                                    continue;  // the ring of this radius only
+                                }
+                                const int nx = gc.mX + dx, ny = gc.mY + dy;
+                                if (nx < 0 || ny < 0 || nx > 255 || ny > 255)
+                                {
+                                    continue;
+                                }
+                                for (int dl = 0; dl <= 1 && !pTex; dl++)
+                                {
+                                    const int lvl = gc.mLevel - dl;
+                                    if (lvl < 0)
+                                    {
+                                        continue;
+                                    }
+                                    std::map<int, SlabArt>::const_iterator it =
+                                        slabArtAt.find((lvl << 16) | (ny << 8) | nx);
+                                    if (it != slabArtAt.end() && it->second.mWall && it->second.mTex)
+                                    {
+                                        pTex = it->second.mTex;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!pTex)
+                    {
+                        std::map<const STexture*, int> own;
+                        countWallWords(pGrate, own);
+                        float bestSpread = -1.0f;
+                        int bestVotes = 0;
+                        for (std::map<const STexture*, int>::const_iterator it = own.begin(); it != own.end(); ++it)
+                        {
+                            const float spread = artSpread(it->first);
+                            if (spread < 0.0f)
+                            {
+                                continue;
+                            }
+                            if (bestSpread < 0.0f || spread < bestSpread - 0.002f ||
+                                (fabsf(spread - bestSpread) <= 0.002f && it->second > bestVotes))
+                            {
+                                bestSpread = spread;
+                                bestVotes = it->second;
+                                pTex = it->first;
+                            }
+                        }
+                    }
+                    if (!pTex)
+                    {
+                        pTex = slabSideTexture(gc.mX, gc.mY, gc.mLevel);
+                    }
+                    if (!pTex)
+                    {
+                        pTex = pFallbackWall ? pFallbackWall : pFallbackLid;
+                    }
+                    if (!pTex || PortWorld3D::CoveredBox(0, slabTotal, fx, fx + 1.0f, fy, fy + 1.0f, zb - 0.04f,
+                                                         zb + 0.04f))
+                    {
+                        continue;
+                    }
+                    const float corners[4][3] = {
+                        {fx, fy, zb}, {fx, fy + 1.0f, zb}, {fx + 1.0f, fy + 1.0f, zb}, {fx + 1.0f, fy, zb}};
+                    const float uvFull[4][2] = {{0.5f, 0.5f}, {0.5f, 63.5f}, {63.5f, 63.5f}, {63.5f, 0.5f}};
+                    float uv[4][2];
+                    for (int k = 0; k < 4; k++)
+                    {
+                        uv[k][0] = uvFull[k][0];
+                        uv[k][1] = uvFull[k][1];
+                    }
+                    for (int t = 0; t < 2; t++)
+                    {
+                        float world[3][3];
+                        float triUv[3][2];
+                        for (int c = 0; c < 3; c++)
+                        {
+                            const int k = slabTri[t][c];
+                            for (int a = 0; a < 3; a++)
+                            {
+                                world[c][a] = corners[k][a];
+                            }
+                            triUv[c][0] = uv[k][0];
+                            triUv[c][1] = uv[k][1];
+                        }
+                        PortWorld3D::SetCaptureFromBake(true);
+                        PortWorld3D::CaptureTriangle(pTex, world, triUv,
+                                                     tileCutOut(reinterpret_cast<const void*>(pTex)));
+                        PortWorld3D::SetCaptureFromBake(false);
+                    }
+                    grateDeckUndersides++;
+                    grateDeckCells++;
+                }
+                fprintf(stderr, "[render3d] grate decks: %d cells, %d opaque undersides\n", grateDeckCells,
+                        grateDeckUndersides);
+            }
         }
         else
         {

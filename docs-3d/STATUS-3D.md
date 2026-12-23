@@ -21744,3 +21744,46 @@ and uses it in every view:
 - **Next on item 38:** the port's two-view modules one per turn — `fire_smoke` (now branching on `TppActive()` to
   emit its own quads), `blastextras`, `gun_fx`, `weather`, then `blood_effects` / `gore` (2D only today) on the
   same layer.
+
+## Turn 627 — the bridge sides closed: a road plane with its own parapets gets its ceiling, and a grating deck over air gets an opaque underside
+
+The user: "mosty są już prawie ok, ale jest przerwa po bokach" (the bil truss bridge, screenshot: a see-through band
+along both edges of the deck, sky showing through the truss and the grating).
+
+Two separate holes, both under the bridge, both invisible in the top-down view:
+
+1. **A road plane with its own side walls was not a slab candidate.** The turn-563 candidate gate required
+   `!hasWalls` (no side of the cell the game drew), so the parapet and kerb rows of every bridge — bil 798 road-plane
+   cells whose own side words carry the steel railing `0x0d36` / kerb `0x0cf0`, ste 276 — got no ceiling at all: a
+   see-through strip along both edges of every deck. `world3d_bake.cpp` slab pass: the candidate set is split in
+   two — `roadSlabList` (no side walls, the turn-613 set, so the deck votes and ceilings do not move) and a new
+   `roadSlabExtra` (side walls, still `!fullSupport`), which each take the material of the deck they touch, or,
+   when they touch none (the steel truss spans, all walled), the plainest of their own wall words. Both are held in
+   one `slabWork` list (cell + `SlabArt`) the cell loop iterates; `FACEDUMP` side 4 is emitted for both so the audit
+   still sees exactly the cells the pass slabs. Log: `road slabs: 2459 candidates (798 with their own side walls),
+   2459 slabbed, 2459 underside quads, 1689 skirt quads, 8296 triangles, 80 decks` (ste 1921 / 276 / 1921 / 872 /
+   5586 / 50; before: bil 1661, ste 1645). Deck picks unchanged: bil bridge `(114,149)` deck 44 → 506, ste viaduct
+   deck 16 → 572.
+   `artSpread` (how plain a tile is, the tie-break of a wall category) is now measured at the scale of the
+   picture's own structure: the tile is averaged into 8×8-pixel blocks (every 2nd pixel, up to 64 blocks) and the
+   score is the largest deviation of block luminance plus the largest deviation of block chroma from the median —
+   a tiled wall scores low, a picture with a door and a window scores high. `countWallWords` now skips road tiles
+   (`PortWorld3D::IsRoadTexture`), so lane stripes cannot vote for a soffit.
+2. **A cut-out lid over an air block is a deck, not an overlay.** The truss bridges' approaches (bil tile 245
+   grating ramps at `79..87,63` level 3, and the same pattern on tiles 383 / 855 / 435 / 594 / 556 / 941) are a
+   cut-out lid standing on a cell whose storey below is slope `0xFC` ("the slope is in the block above") with no
+   lid — the car drives on the grating and the map paints nothing under it, so from the street the sky showed
+   through the holes and through the truss above (`(83,63,3)`: nothing at all between `z 3` and the street).
+   New pass in the slab section: every cell at `level > 1` with a cut-out lid, flat or ramp shape only (a diagonal
+   or partial shape's lid is not the cell square), over a block with `mLid == 0` and slope bytes `0xFC`, gets an
+   opaque down-facing quad at its own bottom `z0` (skipped where the game's own geometry already covers the
+   `z0 ± 0.04` box). Material: the deck cell within 3 cells at the same level or one below (`slabArtAt` of the
+   slab work, wall categories only), else the cell's own plainest wall word, else the nearest solid wall tile
+   (radius 1..4), else the map's most common wall tile. `REG2_3D_GRATEDECKS=0` turns it off (default on); the bake
+   logs `grate decks: 2625 cells, 2625 opaque undersides` (bil). Verified on a hidden bil run at the truss bridge
+   `(83,66,1.2)` looking up: the grating now shows a solid plate in every hole instead of the sky (the truss's own
+   lattice above stays open, it is its art).
+- Audit after the change (`tools/audit/audit_map_cells.py` on fresh bil dumps): 620 802 faces, 0 expected faces
+  under the mesh, slab 2 459 / 2 459 covered, wall/deco/nofill/lid unchanged.
+- Docs: `README-3D.md` (the slab paragraph now covers the walled road planes and the grating decks; the
+  `REG2_3D_GRATEDECKS=0` row), `PLAN-3D.md` 627.

@@ -1536,3 +1536,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `CigaretteQuadForSprite` lifted out of `HideSprite` into `PortParticles::Emit`, used by the 3D branch and by the
   classic top-down branch (quad queued per layer; hidden sprite; `REG2_3D_PARTICLES=0` keeps the sprite art);
   `REG2_3D_PARTDBG=1` prints the 3D count too (wreck test 21..69 quads a frame; classic 2D layer 2 26 quads).
+- **627**: the bridge sides closed — a road plane with its own side walls (parapets, kerbs) is a slab cell too
+  (`roadSlabExtra` + `slabWork`), a cut-out lid over an air block (the truss grating ramps) gets an opaque underside
+  at its own bottom (`REG2_3D_GRATEDECKS`); `artSpread` at block scale, road tiles no longer vote for a soffit;
+  bil `road slabs: 2459 (798 walled)`, `grate decks: 2625`.
