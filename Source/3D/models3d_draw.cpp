@@ -9466,7 +9466,6 @@ void Draw(const GLFuncs& gl)
             PortPass3D::UploadLight(gl, sSpriteLight);
             gl.glUniform1f(sSpriteShadowPass, 0.0f);
             gl.glUniform1f(sSpriteEmissive, 1.0f);
-            gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
             gl.glUniform1f(sSpriteSoft, 0.0f);
             gl.glUniform1f(sSpritePlain, 0.0f);
             gl.glUniform1f(sSpriteDepthZ, 0.0f);
@@ -9503,13 +9502,14 @@ void Draw(const GLFuncs& gl)
                 gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
                 gl.glUniform1f(sSpriteAngle, instance.mAngle);
                 gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
+                const float tint[4] = {0.55f, 0.55f, 0.55f, instance.mFade};
+                gl.glUniform4f(sSpriteTint, tint[0], tint[1], tint[2], tint[3]);
 #if defined(REG2_VK3D)
                 if (PortVkModels::Capturing())
                 {
-                    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 1.0f, 0.0f, 0.0f,
-                                      0.0f, white, 1, 0, 1);
+                                      0.0f, tint, 1, 0, 1);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())

@@ -6469,6 +6469,15 @@ bool HideSprite(void* pSprite)
         const float cardW = ToF(p->mpVisualShape->mWidth);
         const float cardH = ToF(p->mpVisualShape->mHeight);
         const float cardAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+        if (p->GetBlendMode() == 2)
+        {
+            // What the game adds to the picture (a rocket's trail, an electric arc, a molotov's flames) shines, as the
+            // flame stream does: as a lit cut-out it was a dark card.
+            PortModels3DDraw::AddFlame(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle);
+            PortModels3DDraw::SetLastFade(fade * static_cast<float>(p->GetAlphaBits()) / 255.0f);
+            sInstances++;
+            return true;
+        }
         // Turn 633: the classic 2D renderer draws a sprite after the map blocks of its own layer and before the layer
         // above (Sprite::ComputeZLayer); the top-down card is depth-tested at that layer's top plane so the ramp
         // under it cannot clip it, while a deck or wall of a higher layer still covers it.

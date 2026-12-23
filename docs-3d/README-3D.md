@@ -634,6 +634,9 @@ so the player occludes the rear part of the stream and the flames do not occlude
 and particle count stay with the game — the 3D layer changes only the presentation. Bullets/explosions and
 particles of states 3–6, 18–20, 36 have their own paths (unchanged).
 
+Every other sprite that the game draws additively (`Sprite::GetBlendMode() == 2`: a rocket's trail, electric arcs, a
+molotov's flames) goes through `AddFlame` as well, in the game's own size and with the game's own alpha.
+
 **Weapon, punch, throw, recoil and jump (turn 156).** `JointAnim` now has weapon classes: `1` pistol (one hand),
 `2` two-handed weapon (SMG, shotgun, rocket, flamethrower, dual pistols — the left hand supports the front), `3`
 thrown (molotov, grenade). Without a weapon the hands go into guard, and `punch` (frame progression
