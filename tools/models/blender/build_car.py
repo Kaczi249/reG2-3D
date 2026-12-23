@@ -9107,6 +9107,31 @@ def build_tank():
     door_edges = [edge for span in DOORS if span.get("side") and not span.get("rear")
                   for edge in (span["z0"], span["z1"])]
     stations = with_stations(stations, door_edges)
+    # The two ends as the art draws them (054's 92 x 162 sprite): the deck is set back between the track pods — rows
+    # 0..9 at the rear and 150..161 at the front are transparent over the middle (rows 0..1 only from |x| 0.109 out
+    # to 0.312, rows 8..9 from 0.047) while the pods run on to the end plane. The hull's loft stops where the deck is
+    # full width again and the pods carry their ends as prongs (turn 651); the flat cap covered the notch with red.
+    def art_x(px):
+        return abs((px - art_w * 0.5) * cell_x)
+
+    def art_z(row):
+        return length * 0.5 - row * cell_z
+
+    # (row0, row1, x_in, x_out) per step, from the middle outwards; the last step is the pod's end face.
+    end_steps = (
+        (art_z(10), 1.0, ((8, 9, 0.047, 0.359), (4, 7, 0.094, 0.344), (2, 3, 0.094, 0.328),
+                          (0, 1, 0.109, 0.312))),
+        (art_z(150), -1.0, ((150, 153, 0.062, 0.359), (154, 157, 0.016, 0.344), (158, 159, 0.047, 0.328),
+                            (160, 161, 0.109, 0.312))),
+    )
+    # The hull's loft ends at the notch's two cuts (art_z(10) = +0.555, art_z(150) = -0.539): every station further
+    # out is inside the notch and its ring would stand in the middle of the gap.
+    stations = [st for st in stations if end_steps[1][0] < st[0] < end_steps[0][0]]
+    for zc, _zsign, _steps in end_steps:
+        if all(abs(zc - st[0]) > 1e-4 for st in stations):
+            stations.append((zc, max(0.02, min(measured_half_at(zc), hull_half_cap)), hull_bottom,
+                             hull_top((zc + length * 0.5) / length)))
+    stations.sort(key=lambda st: st[0])
     door_y0 = base + track_h
     door_y1 = car_height * 0.94
 
@@ -9117,6 +9142,33 @@ def build_tank():
         return PAINT if y > hull_bottom + (car_height - hull_bottom) * 0.18 else TRIM
 
     hull_used = loft(stations, hull_material, 0.86, barrel=False, section_of=hull_section)
+
+    # The pods' ends: two blocks per side per step (the low flank inside the keel's width, the deck out to the pod's
+    # outer edge), from the hull's cut to the end plane.
+    for zc, _zsign, steps in end_steps:
+        for r0, r1, x_in, x_out in steps:
+            za, zb = sorted((art_z(r1 + 1), art_z(r0)))
+            zb = min(zb, art_z(0))
+            za = max(za, art_z(162))
+            if zb - za < 1e-4:
+                continue
+            top = hull_top(((za + zb) * 0.5 + length * 0.5) / length)
+            x_out_c = min(x_out, hull_half_cap)
+            x_low = min(x_out_c, keel_half)
+            for side in (-1.0, 1.0):
+                if x_low - x_in > 1e-3:
+                    box((side * (x_in + x_low) * 0.5, (hull_bottom + track_top) * 0.5, (za + zb) * 0.5),
+                        (x_low - x_in, track_top - hull_bottom, zb - za), TRIM)
+                box((side * (x_in + x_out_c) * 0.5, (track_top + top) * 0.5, (za + zb) * 0.5),
+                    (x_out_c - x_in, top - track_top, zb - za), PAINT)
+    # The art's ends are the two pods, not a bar across the middle: the bumper blocks stand on the pods' end faces
+    # (rows 0..1: |x| 0.109..0.312) instead of add_simple_bumpers' full-width bar across the notch.
+    tank_x_in, tank_x_out = end_steps[0][2][-1][2], min(end_steps[0][2][-1][3], hull_half_cap)
+    for zsign in (-1.0, 1.0):
+        for side in (-1.0, 1.0):
+            box((side * (tank_x_in + tank_x_out) * 0.5, base + (car_height - base) * 0.10,
+                 zsign * (length * 0.5 + 0.012)),
+                (tank_x_out - tank_x_in, max(0.03, (car_height - base) * 0.14), 0.024), TRIM)
 
     def hull_top_y(z):
         """The hull's own top at z, linear between its rings (the stations the loft really built)."""
@@ -9217,8 +9269,8 @@ def build_tank():
         # ended at x = width*0.5 - 0.010 (inside the side skirts' inner face) instead of running into them
         box((side * (width * 0.5 - track_half * 0.75), track_top - 0.006, -length * 0.465),
             (track_half * 0.75 * 1.68, 0.011, length * 0.055), TRIM)
-        hook_z = -length * 0.482
-        box((side * width * 0.16, track_top + 0.004 + 0.013, hook_z), (0.026, 0.026, 0.030), TRIM)
+        # (the two tow hooks sat at |x| 0.10..0.13, z -0.61: the hull's own nose was 0.135 half there, so they were
+        # buried in the paint already, and with the end prongs (turn 651) the pod's deck covers that spot — gone.)
     # The engine deck: three grille plates behind the turret, resting on the hull's own top line (the formula
     # `hull_top` and the loft's stations differ by a millimetre, and the plates' sides cut the deck), and the two
     # exhaust pipes following the deck's slope at the tail.
@@ -9232,14 +9284,20 @@ def build_tank():
         ex_x = side * width * 0.26
         # ends before the tail plane: the normal lift a steep deck slope adds pushes the last ring past z = length/2
         # and the model's bounds are what the sprite's plan is projected onto
-        ex_zs = sorted(set([length * (0.36 + 0.03 * k) for k in range(4)]
-                           + [z for z in [r[0] for r in (hull_used or [])] if length * 0.36 < z < length * 0.47]))
+        # The exhausts end on the hull's own tail ring (the deck is flat past it — a point beyond the last ring
+        # kinked the tube's last rings into two inside-out triangles when the hull's ends were cut, turn 651).
+        ex_top = max([r[0] for r in (hull_used or [])] or [length * 0.47])
+        ex_fixed = [length * (0.36 + 0.03 * k) for k in range(4)]
+        ex_zs = sorted(set([z for z in ex_fixed if z <= ex_top + 1e-6]
+                           + [z for z in [r[0] for r in (hull_used or [])]
+                              if length * 0.36 < z <= ex_top + 1e-6 and z < length * 0.47
+                              and all(abs(z - f) >= 0.012 for f in ex_fixed)]))
         # lifted along the deck's normal (a vertical lift of the radius dipped under the sloping rear deck)
         ex_pts = [(ex_x, hull_top_y(z), z) for z in ex_zs]
         axis = rest_on_surface(ex_pts, ex_r, clear=0.0006)
         poly_tube(axis, ex_r, TRIM, sides=8, cap=True)
     add_lamps(base + car_height * 0.45, size_frac=0.10)
-    add_simple_bumpers(car_height, 0.10)
+    # (the bumpers are the two pod blocks above: a full-width bar would span the notched middle of the ends)
     return car_height
 
 

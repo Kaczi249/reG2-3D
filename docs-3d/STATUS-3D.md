@@ -8826,7 +8826,8 @@ session plan).** Items 31–37 below are older and still open.
    rule the trains took in turn 645. Turn 650 made the Fire Truck's cargo read the measured stations instead of the
    flattened width (the ladder body 76 px and its 68 px bracket rows, not the cab's 84): 017 0.9270 → 0.9516,
    fleet mean 0.9600 — the Train FB (061, 0.9211), the Box Car (006, 0.9261) and the Transporter (066, 0.9316) are
-   the lowest now.
+   the lowest now. Turn 653 gave the Tank its two end prongs (the deck set back between the track pods, as its art
+   draws rows 0..9 / 150..161): 054 0.9607 → 0.9835, fleet mean 0.9603.
    Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
@@ -22891,3 +22892,32 @@ it conflicts in the 5 particle files (`blood_effects`, `fire_smoke`, `gun_fx`, `
 belong to the particle rebuild (Open item 38) another session is in; the other conflicts are closed. Next:
 Phase B (#200, #178, #171, #172, #140, #168, #228) and the small clean PRs (#188, #180, #181, #183, #179, #167,
 #147, #196, #195, #124) — none of them in the files the other sessions hold.
+
+## Turn 653 — the tank's ends are the two track pods with the deck set back, not a flat cap
+
+The Tank (054) was at 0.9607 plan IoU with almost all of its red at the two ends. Its 92 × 162 sprite draws them
+differently than a flat hull: **rows 0..9 (rear) and 150..161 (front) are transparent over the middle** — the deck ends
+10 rows (0.078 cells) inside the end plane and the two track pods run on to it. Measured off the art (art px from the
+centre, 1 px = 0.0078 cells): the rear blocks are |x| 0.047..0.359 at rows 8..9, 0.094..0.344 at 4..7, 0.094..0.328 at
+2..3 and 0.109..0.312 (with a notch at ±0.203..0.234) at rows 0..1; the front ones 0.062..0.359 at rows 150..153,
+0.016..0.344 at 154..157, 0.047..0.328 at 158..159, 0.109..0.312 at 160..161 (plus the muzzle's own slit ±0.016 at
+rows 146..149, left out).
+
+**Fix (`tools/models/blender/build_car.py`, `build_tank`)**: the hull's loft stops at the two cuts (`art_z(10)` =
++0.555, `art_z(150)` = −0.539) — the stations beyond them were dropped because their rings stood in the middle of the
+notch — and each pod carries its end as a **prong**: per step two boxes, the low flank up to the keel width
+(`keel_half`, inside the track beams, as the hull's own section is below `track_top`) and the deck out to the pod's
+edge, PAINT deck / TRIM flank, from the cut to the end plane. The bumper is no longer `add_simple_bumpers`' full-width
+bar across the notch: two blocks stand on the pods' end faces (|x| 0.109..0.312). Two side-effects cleaned up: the
+tank's tow hooks (|x| 0.10..0.13 at z −0.61: the hull's nose was 0.135 half there, so they were buried in the paint
+even before and the prong covers them now — removed) and the rear exhausts' axis, which now stops on the hull's own
+tail ring (`ex_top`): a point beyond the last ring (the deck is flat there) kinked the tube's last rings into two
+inside-out triangles.
+
+**Measured** (fleet rebuilt: only `car_054.glb` differs, 82 files byte-identical): Tank plan IoU **0.9607 → 0.9835**,
+triangles 4 794 → **4 722**, slivers 70 → 66, crossings 0, inverted winding 0. Fleet: **380 393** triangles
+(380 465 − 72), slivers 16 490 → **16 488**, plan IoU mean 0.9600 → **0.9603**, `carcheck --all` 83/0, 0 overhangs,
+0 duplicate triangle sets, `test_build_car.py` passes. The plan overlay now shows the notched ends; the sheet's top
+and bottom views show the deck recessed between the pods with a prong each side, and a hidden game run on the model
+test stand (Tank, skin 48) shows the notched tail from behind. Lowest plan scores now: Train FB (061, 0.9211), Box
+Car (006, 0.9261), Transporter (066, 0.9316).

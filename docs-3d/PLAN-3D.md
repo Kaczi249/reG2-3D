@@ -1699,3 +1699,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      (`refs/remotes/upstream/pr/N`) do syntetycznej bazy (`merged_pr_heads()`), żeby `--check` został zielony.
      #251 (5 plików cząsteczek, item 38) zostaje otwarty — pliki prac innej sesji. Build 278 celów, ctest 8/8,
      ukryty start API 4603 ok, menu rosyjskie rysuje `КАРТА`/`НАСТРОЙКИ`/`ИГРА` i 18 nazw dzielnic.
+
+653. Czołg (054): końce to dwa paki gąsienic z pokładem cofniętym o 10 wierszy artu, nie płaska kapa — kadłub kończy
+     się na cięciach art_z(10)=+0,555 i art_z(150)=−0,539, a każdy pak dostaje „prong" (na krok: box TRIM do szerokości
+     stępy pod track_top + box PAINT do krawędzi paka), zderzak tylko na czołach paków zamiast belki na całą
+     szerokość, usunięte zakopane haki holownicze i oś wydechów kończona na ostatnim pierścieniu kadłuba. Plan IoU
+     054: 0,9607 → 0,9835, trójkąty 4 794 → 4 722; flota 380 393 trójkątów, średnie plan IoU 0,9603, audyty czyste.

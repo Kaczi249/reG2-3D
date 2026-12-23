@@ -6519,3 +6519,14 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   station gave the whole cargo the cab's 84 px (40.7 px half).
 - Numbers: Fire Truck plan IoU 0.9270 → 0.9516, 3 970 → 4 066 triangles; fleet 380 465 triangles, slivers 16 490,
   plan IoU mean 0.9600, audits 83/83 clean.
+
+### Car models: the tank's ends are its two track pods (turn 653)
+
+- `tools/models/blender/build_car.py`, `build_tank`: the art's ends (054, 92 × 162) are transparent over the middle for
+  rows 0..9 (rear) and 150..161 (front) — the deck ends 10 rows inside the end plane and the pods run out to it. The
+  hull's loft now stops at those two cuts (+0.555 / −0.539) and each pod carries its end as **prongs**: per art step
+  two boxes (a TRIM flank up to the keel width under `track_top`, a PAINT deck out to the pod's edge), with the
+  bumper standing on the pods' end faces instead of a full-width bar (`add_simple_bumpers` is not called for the tank
+  any more). The buried tow hooks are removed and the rear exhausts' axis stops on the hull's tail ring.
+- Numbers: Tank plan IoU 0.9607 → 0.9835, 4 794 → 4 722 triangles, crossings 0, inverted winding 0; fleet 380 393
+  triangles, slivers 16 488, plan IoU mean 0.9603, audits 83/83 clean.
