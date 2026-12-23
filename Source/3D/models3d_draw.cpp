@@ -61,6 +61,7 @@ struct GpuModel
     // body the game hands over.
     float mCenter[3];
     float mRadius;
+    float mHalf[3];  // half the size of the box around it, in the axes of mCenter
 };
 
 struct Vertex
@@ -687,11 +688,15 @@ void BuildModel(const GLFuncs& gl, int model)
         const float dy = boundMax[1] - boundMin[1];
         const float dz = boundMax[2] - boundMin[2];
         gpu.mRadius = 0.5f * sqrtf(dx * dx + dy * dy + dz * dz);
+        gpu.mHalf[0] = dx * 0.5f;
+        gpu.mHalf[1] = dz * 0.5f;
+        gpu.mHalf[2] = dy * 0.5f;
     }
     else
     {
         gpu.mCenter[0] = gpu.mCenter[1] = gpu.mCenter[2] = 0.0f;
         gpu.mRadius = 0.0f;
+        gpu.mHalf[0] = gpu.mHalf[1] = gpu.mHalf[2] = 0.0f;
     }
     gpu.mBuilt = true;
 }
@@ -7684,6 +7689,24 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
 // body is fully there again a little under a cell away (the player's own model is what the boom pushes through).
 static const float kNearFadeStart = 0.22f;
 static const float kNearFadeEnd = 0.86f;
+// The same for a vehicle, from its bodywork: a coach that stops behind the player's car has the camera inside it long
+// before its middle is near.
+static const float kVehicleFadeEnd = 0.35f;
+
+// How far the eye is from the box around a model, 0 inside it.
+static float BoxDistance(const GpuModel& gpu, const Instance& instance, const PortPass3D::Vec3& eye)
+{
+    const float c = cosf(instance.mAngle), s = sinf(instance.mAngle);
+    const float dx = eye.mX - instance.mX, dy = eye.mY - instance.mY;
+    const float local[3] = {dx * c - dy * s, dx * s + dy * c, eye.mZ - instance.mZ};
+    float sum = 0.0f;
+    for (int i = 0; i < 3; i++)
+    {
+        const float out = fabsf(local[i] - gpu.mCenter[i] * instance.mScale) - gpu.mHalf[i] * instance.mScale;
+        sum += out > 0.0f ? out * out : 0.0f;
+    }
+    return sqrtf(sum);
+}
 
 // The far range of every model, one rule for all of them: a body is drawn wherever the game handed its sprite to the
 // pass. The game's sprite range reaches across the district (bodies 200 cells off come through), but the model pass
@@ -8331,9 +8354,10 @@ void Draw(const GLFuncs& gl)
         // fades out of the way: with the boom squeezed against a wall the camera ends up inside the character and he
         // used to fill the screen as an opaque block, which is what the old first-person switch was working around.
         float nearFade = 1.0f;
-        if (colorPass && pModel && pModel->mKind == 1)
+        if (colorPass && pModel && (pModel->mKind == 1 || instance.mHasCarColours))
         {
-            nearFade = (viewDist - kNearFadeStart) / (kNearFadeEnd - kNearFadeStart);
+            nearFade = pModel->mKind == 1 ? (viewDist - kNearFadeStart) / (kNearFadeEnd - kNearFadeStart)
+                                          : BoxDistance(gpu, instance, viewCam.mEye) / kVehicleFadeEnd;
             nearFade = nearFade < 0.0f ? 0.0f : (nearFade > 1.0f ? 1.0f : nearFade);
             nearFade = nearFade * nearFade * (3.0f - 2.0f * nearFade);
         }
