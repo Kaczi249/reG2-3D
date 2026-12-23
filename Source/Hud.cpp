@@ -2724,7 +2724,13 @@ MATCH_FUNC(0x5d5240)
 void Hud::ShowCarName(const wchar_t* pName)
 {
     mCarName.mDisplayTime = 120;
+#if defined(GTA2_PORT)
+    // reG2-3D: a MIXTAPE song's name is as long as its file's.
+    wcsncpy(mCarName.mCarName, pName, GTA2_COUNTOF(mCarName.mCarName) - 1);
+    mCarName.mCarName[GTA2_COUNTOF(mCarName.mCarName) - 1] = 0;
+#else // reG2-3D
     wcscpy(mCarName.mCarName, pName);
+#endif
     gText_0x14->StrToUpper(mCarName.mCarName);
     Hud::CalcCarNameTextWidth();
     mCarName.mYpos = -17;
