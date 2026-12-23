@@ -4621,9 +4621,9 @@ covered the screen/character; `models3d_draw.cpp` skips in the colour pass billb
   plus the eye the tile shader turns a face's normal to (`[faceeye] x y z`); `REG2_3D_SHADEDBG=1` — the base colour
   (shade) the game passes to its tile draws (`[shadedbg] flags .. shade ..`) and, at the world bake, the face-shade
   groups and the tally of captured face shades (`[shadedbg] bake groups: ...`, `[shadedbg] captured shade ...`).
-* The 3D world's tile sampler follows the `gl_texture_filter` option (PIXELATED = nearest; BILINEAR / SHARP BILINEAR =
-  linear without mips; TRILINEAR / ANISOTROPIC = linear + mips + anisotropy), the same filter the top-down view draws
-  its tiles with (`PortPass3D::TileTextureFilter`, turn 299).
+* The 3D world's tile sampler follows the `gl_texture_filter` option (`PortPass3D::TileTextureFilter`, turn 299) in how
+  a tile looks near by: PIXELATED = nearest, the other choices = linear. Mips and anisotropy come with every choice,
+  because without them the roads shimmer in the distance.
 * `REG2_3D_GRIDDBG=1` — four flat markers one link from the feet (a ruler for measuring the scale of the 3D image).
 * `REG2_3D_TOPDOWN3D=1` + `REG2_3D_TOPDOWNDIST=<ogniwa>` — a vertical 3D camera at the given height above the feet.
 * **gaps in the elevation** (`gap` in `REG2_3D_WALLCHECK`, turn 125): the side of a block that has a roof (the building mass is there), but

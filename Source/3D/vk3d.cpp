@@ -2531,23 +2531,22 @@ bool CreateWorldSampler(VkFilter magFilter, VkSampler* pSampler)
 }
 
 // Turn 299: the tile sampler as the GL 3D world has it — the top-down view's own filter option
-// (PortPass3D::TileTextureFilter: 0 bilinear, 1 trilinear, 2 anisotropic, 3 pixelated, 4 sharp bilinear).
+// (PortPass3D::TileTextureFilter: 0 bilinear, 1 trilinear, 2 anisotropic, 3 pixelated, 4 sharp bilinear) near by, and
+// mips and anisotropy with every choice, or the distant streets shimmer.
 bool CreateTileSampler(int filter, VkSampler* pSampler, bool clamp = false)
 {
     VkSamplerCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    const bool nearest = filter == 3;
-    const bool mip = filter == 1 || filter == 2;
-    info.magFilter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-    info.minFilter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-    info.mipmapMode = mip ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    info.magFilter = filter == 3 ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+    info.minFilter = VK_FILTER_LINEAR;
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     // Turn 543: the relief maps want CLAMP_TO_EDGE (their border is the tile's own edge); the tile art keeps REPEAT
     // for the sea ring's UVs past one tile.
     const VkSamplerAddressMode wrap = clamp ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
     info.addressModeU = wrap;
     info.addressModeV = wrap;
     info.addressModeW = wrap;
-    info.anisotropyEnable = (filter == 2 && sAnisoAvailable) ? VK_TRUE : VK_FALSE;
+    info.anisotropyEnable = sAnisoAvailable ? VK_TRUE : VK_FALSE;
     info.maxAnisotropy = info.anisotropyEnable ? sMaxAnisotropy : 1.0f;
     info.compareEnable = VK_FALSE;
     info.minLod = 0.0f;

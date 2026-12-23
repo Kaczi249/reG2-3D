@@ -43,7 +43,15 @@ void main()
   // REG2_3D_POSVIEW: the world position itself, 1/256 of a cell per step, so a pixel can be asked where it is
   // instead of guessed from the picture.
   if (uPosView > 0.5) { REG2_OUT_COLOUR(vec4(fract(vWorld.x), fract(vWorld.y), fract(vWorld.z), 1.0)); return; }
-  if (uAlphaTest > 0.5 && texel.a < 0.5) { discard; }
+  if (uAlphaTest > 0.5)
+  {
+    // In the distance a pixel holds the mean of many texels, and the alpha of a thin bar is lost in it. The threshold
+    // falls with the tile's size on the screen, so that a lamp post or a wire stays whole, but not below the mean of
+    // the whole tile (its smallest mip), or a grating would close.
+    float texelsPerPixel = max(length(dFdx(vUv)), length(dFdy(vUv))) * 64.0;
+    float tileMean = textureLod(uTile, vec2(0.5), 8.0).a;
+    if (texel.a < clamp(tileMean, 0.5 / max(2.0 * texelsPerPixel - 1.0, 1.0), 0.5)) { discard; }
+  }
   // REG2_3D_CUTVIEW: everything drawn by a tile the game marks as a cut-out comes out magenta. A surface that
   // is in the wrong place can then be told from the batch it came from instead of from its colour.
   if (uCutView > 0.5 && uAlphaTest > 0.5) { REG2_OUT_COLOUR(vec4(1.0, 0.0, 1.0, 1.0)); return; }
