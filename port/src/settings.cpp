@@ -1660,7 +1660,9 @@ Preset CurrentPreset()
     for (s32 preset = kClassic; preset <= kEnhanced; preset++)
     {
         s32 i = 0;
-        while (i < kNumPresetValues && PresetSetting(kPresetValues[i].mId) == PresetTarget(kPresetValues[i], preset))
+        // reG2-3D: BLOOD OFF goes with either, as Change leaves it.
+        while (i < kNumPresetValues && (PresetSetting(kPresetValues[i].mId) == PresetTarget(kPresetValues[i], preset) ||
+                                        (kPresetValues[i].mId == kBlood && BloodLevel() == 0)))
         {
             i++;
         }
@@ -3171,8 +3173,12 @@ void Change(Id id, s32 delta)
                 // reG2-3D: the merged BLOOD option writes both of its keys and the game's own blood flag
                 if (kPresetValues[i].mId == kBlood)
                 {
-                    SetBloodLevel(PresetTarget(kPresetValues[i], preset));
-                    Init_FrameRateLightingAndExplodingScores();
+                    // Switched OFF on another page, it stays off.
+                    if (BloodLevel() != 0)
+                    {
+                        SetBloodLevel(PresetTarget(kPresetValues[i], preset));
+                        Init_FrameRateLightingAndExplodingScores();
+                    }
                 }
                 else
                 {
