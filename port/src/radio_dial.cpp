@@ -681,6 +681,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
         sSwitching = false;
         sHaveAngle = false;
         sRepeatDir = 0;
+        port_RadioStep(); // an arrow key down already is the car's
         const s32 cur = CurrentIndex();
         sFreq = cur >= 0 ? sList[cur].mFreq : sList[0].mFreq;
         FindLock();
