@@ -1624,3 +1624,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      kafli, zielone znaczniki braków w widoku (`M`), filtr rodzaju braków, klawisze na każdy krok (`Z` inteligentnie,
      `C` z sufitu, `Shift+Enter` zastosuj i następny), lepsze podpowiedzi (połać z sąsiednich wiek, ściana z tej samej
      fasady, ostatnia deska: najczęstsze wieko mapy) i panel w przewijanym oknie.
+
+642. Samochody osobowe wyższe o 9 % (`PASSENGER_CAR_HEIGHT_SCALE = 1.09` w `passenger_car_height`, clamp wywołań
+     0,38 → 0,42): sports +0,025..0,027, sedan +0,029..0,035, compact +0,028..0,031, limo +0,028, beetle/wreck +0,030,
+     a vany, tiry, autobusy, traktory, naczepy, czołgi, pociągi, pickupy, holownik i APC bez zmian (dh 0,0000).
+     Dwie nowe kolizje naprawione: chromowana listwa przerywa się na każdym złączu drzwi (`side_door_seams` +
+     `flank_strip(gaps=)`, Beamer 005) i marker boczny omija kołnierz nadkola (`arch_lip_width` w
+     `add_side_markers`, Miara 037). 378 213 trójkątów (−147), 0 kolizji, 0 odwróconych, carcheck 83/0, plan IoU 0,9585.

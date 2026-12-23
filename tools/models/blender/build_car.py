@@ -336,8 +336,15 @@ def wheel_seat(axle_z, half):
     return outer, outer - tyre_width * 0.04
 
 
+# Turn 640: turn 187's pedestrian-height cap left the passenger cars looking low against the vans and buses (which
+# never took the cap: a van is 0.60-0.92 model units). Every passenger car is raised by this share of its own
+# height: the cap and the narrow-car "raw" roofline both scale, so the proportions stay as they were.
+PASSENGER_CAR_HEIGHT_SCALE = 1.09
+
+
 def passenger_car_height(width_, profile_height):
-    """Roof height of a passenger car: its sprite-width profile height, capped around the height of a pedestrian.
+    """Roof height of a passenger car: its sprite-width profile height, capped around the height of a pedestrian,
+    then raised by PASSENGER_CAR_HEIGHT_SCALE.
 
     A pedestrian stands ~0.36 of a cell in the street (0.422 model height x the 0.85 look scale), so a sedan's roof
     belongs just below that, not at the old 0.45-0.7 the width-scaled guess produced on wide sprites. Small/low
@@ -348,7 +355,7 @@ def passenger_car_height(width_, profile_height):
     factor = max(0.85, min(1.02, profile_height / 0.80))
     cap = base * factor
     raw = profile_height * width_
-    return max(0.20, min(raw, cap))
+    return max(0.20, min(raw, cap)) * PASSENGER_CAR_HEIGHT_SCALE
 
 
 door_swing = (spec.get("shape") or {}).get("doors") or ""
@@ -3984,7 +3991,54 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
                      material, (side, 0.0, 0.0))
 
 
-def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=0.004, zs=None, flank_plain=None):
+ARCH_LIP_OFFSET = 0.004
+
+
+def arch_lip_width(z0, z1, y0, y1, width, flank, flank_plain=None, margin=0.0005, segments=12):
+    """The widest the flared fender lip (add_arch_lips) stands over a rectangle of the flank, 0.0 where no lip quad
+    reaches it. The lip is a coarse ring of quads (12 segments, up to ARCH_LIP_OFFSET * 3.2 proud of the flank) read
+    off the flank at its own ring points: a detail placed on the flank's own width under a chord of that ring cut the
+    paint where the ring crosses it (car_lamp/car_paint on the Miara, turn 640), and on a twisted arch cell the
+    ring's flank reading is a centimetre wider than the width sampled inside the detail's own rectangle."""
+    flare = max(0.007, width * 0.022)
+    radii = (0.0005, flare * 0.46, flare)
+    offs = (ARCH_LIP_OFFSET * 0.9, ARCH_LIP_OFFSET * 3.2, ARCH_LIP_OFFSET * 1.6)
+    a_start, a_end = math.pi * 0.02, math.pi * 0.98
+    z_lo, z_hi = stations_z[0], stations_z[-1]
+    best = 0.0
+    for az, ay, ar in BODY.arch_circles:
+        if ar <= 0.02:
+            continue
+        r_out = ar + flare
+        a_s = max(a_start, math.acos(clamp((z_hi - az) / r_out, -1.0, 1.0)))
+        a_e = min(a_end, math.acos(clamp((z_lo - az) / r_out, -1.0, 1.0)))
+        if a_e - a_s < 2e-3:
+            continue
+        angles = [lerp(a_s, a_e, k / segments) for k in range(segments + 1)]
+        for ka in range(segments):
+            a0, a1 = angles[ka], angles[ka + 1]
+            for ring in range(2):
+                corners = []
+                for ang, dr, off in ((a0, radii[ring], offs[ring]), (a1, radii[ring], offs[ring]),
+                                     (a1, radii[ring + 1], offs[ring + 1]), (a0, radii[ring + 1], offs[ring + 1])):
+                    py, pz = ay + math.sin(ang) * (ar + dr), az + math.cos(ang) * (ar + dr)
+                    bx = flank(pz, py)
+                    if flank_plain is not None:
+                        bx = max(bx, flank_plain(pz, py))
+                    corners.append((bx + off, py, pz))
+                for u in (0.0, 0.25, 0.5, 0.75, 1.0):
+                    for v in (0.0, 0.25, 0.5, 0.75, 1.0):
+                        w = ((1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v)
+                        px = sum(wi * ci[0] for wi, ci in zip(w, corners))
+                        py = sum(wi * ci[1] for wi, ci in zip(w, corners))
+                        pz = sum(wi * ci[2] for wi, ci in zip(w, corners))
+                        if z0 - margin <= pz <= z1 + margin and y0 - margin <= py <= y1 + margin:
+                            best = max(best, px)
+    return best
+
+
+def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=ARCH_LIP_OFFSET, zs=None,
+                  flank_plain=None):
     """A flared fender lip around each wheel opening: a dark inner edge and a body-coloured flare standing proud
     of the flank (a slim 2-D strip read as trim, not as the fender the wheels sit under). `zs` adds the body's own
     wall stations inside the arch to the lip's columns: a wall that bends at those (the pickup's bed side) and a
@@ -4229,9 +4283,12 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None, skip_
                    for dz in (-m_len * 0.5, m_len * 0.5) for dy in (-m_h * 0.5, m_h * 0.5)):
                 continue
             # The widest the wall is over the marker's own rectangle: read at its centre only, the box's lower or
-            # upper edge sank into the flank wherever the section widens above/below (turn 406).
+            # upper edge sank into the flank wherever the section widens above/below (turn 406). Where a fender lip
+            # crosses the rectangle the marker clears the lip's own ring as well (turn 640).
             x = max(flank(z + dz, my + dy) for dz in (-m_len * 0.5, 0.0, m_len * 0.5)
-                    for dy in (-m_h * 0.5, 0.0, m_h * 0.5)) + offset
+                    for dy in (-m_h * 0.5, 0.0, m_h * 0.5))
+            x = max(x, arch_lip_width(z - m_len * 0.5, z + m_len * 0.5, my - m_h * 0.5, my + m_h * 0.5,
+                                      width, flank, flank_plain=BODY.wheel_flank_plain)) + offset
             box((side * (x + 0.003), my, z), (0.006, m_h, m_len), mat)
 
 
@@ -4391,55 +4448,62 @@ def add_wipers(points, material=TRIM, surface=None, warp=None):
         poly_tube(axis, r, material, sides=4, cap=True)
 
 
+def side_door_seams():
+    """(side, z, width) of every side door's gap line. The seam goes on the side the game's own table puts the door
+    on: the Bus has two doors on its left and one on its right, the Medicar one per side at different points and a
+    pair of back doors — mirroring every span would draw a gap where the sprite has a plain flank.
+
+    A door that starts at the very nose (the Karma Bus's front door) puts its gap line past the end plane, standing
+    in front of the body and through the bumper bar (car_bumper/car_trim, turn 457): the seam stays on the body's
+    own flank. Two doors that share an edge (the front and the rear of a four-door body meet on their pillar — their
+    spans are cut at the same z) would otherwise give the same gap line twice, face on face (duplicated triangles,
+    turn 521)."""
+    seam_w = max(0.003, length * 0.004)
+    out = []
+    seen = set()
+    for span in DOORS:
+        if span.get("rear") or not span.get("side"):
+            continue
+        side = span["side"]
+        for z in (span["z0"], span["z1"]):
+            z = clamp(z, -(length * 0.5) + 0.0008, length * 0.5 - seam_w - 0.0008)
+            key = (side, round(z, 4))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((side, z, seam_w))
+    return out
+
+
 def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0030, steps=6, top=None, bottom=None):
     """The panel gaps at each side door's two ends: a slim dark line down the flank from the sill to the belt.
     The doors are faces of the body itself (there is no separate door panel to see), so the seam is what says where
     the door is — the art draws the same line."""
     if skipped("seams"):
         return
-    seam_w = max(0.003, length * 0.004)
-    drawn = set()
-    for span in DOORS:
-        if span.get("rear") or not span.get("side"):
+    for side, z, seam_w in side_door_seams():
+        # The seam runs above the wheel arch when the door's edge sits over one: a gap line drawn down to the
+        # sill inside the opening ended up in the middle of the tyre.
+        low = max(arch_low_at(z) or y0, arch_low_at(z + seam_w) or y0) + 0.002
+        high = y1
+        if bottom is not None:
+            low = max(low, bottom(z), bottom(z + seam_w))
+        if top is not None:
+            # The seam stops where the flank's wall ends (the lid edge): on a crowned section the wall's top is
+            # below the un-crowned height, and a line running on over the lid looked up a width that is no
+            # longer the wall's (turn 405).
+            high = min(high, top(z), top(z + seam_w))
+        if low >= high - 0.004:
             continue
-        # The seam goes on the side the game's own table puts the door on: the Bus has two doors on its left and one
-        # on its right, the Medicar one per side at different points and a pair of back doors — mirroring every span
-        # would draw a gap where the sprite has a plain flank.
-        side = span["side"]
-        for z in (span["z0"], span["z1"]):
-            # A door that starts at the very nose (the Karma Bus's front door) puts its gap line past the end plane,
-            # standing in front of the body and through the bumper bar (car_bumper/car_trim, turn 457): the seam
-            # stays on the body's own flank.
-            z = clamp(z, -(length * 0.5) + 0.0008, length * 0.5 - seam_w - 0.0008)
-            # Two doors that share an edge (the front and the rear of a four-door body meet on their pillar — their
-            # spans are cut at the same z) would otherwise draw the same gap line twice, face on face (duplicated
-            # triangles, turn 521).
-            key = (side, round(z, 4))
-            if key in drawn:
-                continue
-            drawn.add(key)
-            # The seam runs above the wheel arch when the door's edge sits over one: a gap line drawn down to the
-            # sill inside the opening ended up in the middle of the tyre.
-            low = max(arch_low_at(z) or y0, arch_low_at(z + seam_w) or y0) + 0.002
-            high = y1
-            if bottom is not None:
-                low = max(low, bottom(z), bottom(z + seam_w))
-            if top is not None:
-                # The seam stops where the flank's wall ends (the lid edge): on a crowned section the wall's top is
-                # below the un-crowned height, and a line running on over the lid looked up a width that is no
-                # longer the wall's (turn 405).
-                high = min(high, top(z), top(z + seam_w))
-            if low >= high - 0.004:
-                continue
-            # Both columns follow the flank at their own z (the seam's far edge used the near column's x, which cut
-            # into the panel wherever the body narrowed behind the seam) and the rows follow the curve (turn 398).
-            steps = max(steps, 12)
-            for k in range(steps):
-                ya = lerp(low, high, k / steps)
-                yb = lerp(low, high, (k + 1) / steps)
-                quad((side * (flank(z, ya) + offset), ya, z), (side * (flank(z, yb) + offset), yb, z),
-                     (side * (flank(z + seam_w, yb) + offset), yb, z + seam_w),
-                     (side * (flank(z + seam_w, ya) + offset), ya, z + seam_w), material, (side, 0.0, 0.0))
+        # Both columns follow the flank at their own z (the seam's far edge used the near column's x, which cut
+        # into the panel wherever the body narrowed behind the seam) and the rows follow the curve (turn 398).
+        steps = max(steps, 12)
+        for k in range(steps):
+            ya = lerp(low, high, k / steps)
+            yb = lerp(low, high, (k + 1) / steps)
+            quad((side * (flank(z, ya) + offset), ya, z), (side * (flank(z, yb) + offset), yb, z),
+                 (side * (flank(z + seam_w, yb) + offset), yb, z + seam_w),
+                 (side * (flank(z + seam_w, ya) + offset), ya, z + seam_w), material, (side, 0.0, 0.0))
 
 
 def add_mud_flaps(flank, axle_z, radius, material=TRIM, flank_plain=None):
@@ -4631,7 +4695,7 @@ def build_beetle():
     roof slab, no upright greenhouse on a tube. The three-quarter view is where the old three-box body read as a
     van, so the roof and the tail are the whole point of that profile."""
     prof = spec.get("profile") or {}
-    car_height = clamp(passenger_car_height(width, prof.get("height", 0.88)), 0.20, 0.38)
+    car_height = clamp(passenger_car_height(width, prof.get("height", 0.88)), 0.20, 0.42)
     body_h = car_height - base
     belt = base + body_h * prof.get("belt", 0.60)
     top_scale = prof.get("top_scale", 0.38)
@@ -5028,7 +5092,7 @@ def build_threebox():
 
     height_frac = prof.get("height", params["height"])
     belt_frac = 0.60 if shape == "hypercar" else prof.get("belt", params["belt"])
-    car_height = clamp(passenger_car_height(width, height_frac), 0.20, 0.38)
+    car_height = clamp(passenger_car_height(width, height_frac), 0.20, 0.42)
     belt = base + (car_height - base) * belt_frac
     BODY.belt_line = belt
     roof = base + (car_height - base)
@@ -6910,7 +6974,7 @@ def build_threebox():
     # A trim strip along the flank, following the body's own width at every station. The chrome spear and the belt
     # line used to be straight boxes at one half-width: on a body that narrows towards the nose and the tail their
     # ends came out of the bodywork as two dark bars hanging in the air (the "sticking-out beams", turn 253).
-    def flank_strip(z0, z1, y, height, material, offset=0.0025):
+    def flank_strip(z0, z1, y, height, material, offset=0.0025, gaps=()):
         # Four rows across the height and a column on every loft station: a strip of two chords (bottom, top) across
         # the curved section, or one chord across a station kink, dipped inside the paint (turn 398). Every station
         # interval is split further where the chord at its middle sits off the wall (emit below): the loft splits a
@@ -6918,8 +6982,11 @@ def build_threebox():
         # two rings (the cell at the front edge of an arch, whose ring's sill is lifted by the arch cut). The old
         # ten evenly spaced cuts between the ends are gone (turn 577): the adaptive split already decides where the
         # wall bends away and the fixed cuts were only extra columns (a chrome spear cost 232 quads on the Cop Car).
+        # `gaps` are (side, za, zb) spans the strip leaves out — the door seams stand on the same flank 0.5 mm above
+        # the strip's own offset and a panel gap a strip runs through is one the two surfaces fight over (turn 640).
         rows = 4
-        base_cuts = sorted(set([z0, z1] +
+        gap_cuts = [q for _side, ga, gb in gaps for q in (ga, gb) if z0 + 1e-4 < q < z1 - 1e-4]
+        base_cuts = sorted(set([z0, z1] + gap_cuts +
                                [r[0] for r in (tub_used or ()) if z0 + 1e-4 < r[0] < z1 - 1e-4]))
         cuts = [base_cuts[0]]
 
@@ -6942,6 +7009,9 @@ def build_threebox():
             emit(ca, cb, 0)
         for side in (-1.0, 1.0):
             for za, zb in zip(cuts, cuts[1:]):
+                if any(ga - 1e-6 <= (za + zb) * 0.5 <= gb + 1e-6
+                       for s, ga, gb in gaps if s == side):
+                    continue
                 if any(in_arch(z, yy, pad=0.003)
                        for z in (za, (za + zb) * 0.5, zb) for yy in (y, y + height * 0.5, y + height)):
                     continue
@@ -6956,7 +7026,11 @@ def build_threebox():
         # The spear leaves the fender's own rear edge where the fender is bolted over the wing: run through it, the
         # chrome strip cut the mudguard's paint faces (car_chrome/car_paint on every fendered car).
         spear_z0 = max(-length * 0.26, front_fender_back + 0.004) if front_fender_back is not None else -length * 0.26
-        flank_strip(spear_z0, length * 0.26, base + (belt - base) * 0.50, 0.010, CHROME)
+        # The chrome line breaks at every panel gap: the door seam stands 0.5 mm above the strip on the same flank,
+        # and in a twisted cell the two read the wall differently enough to cross (car_chrome/car_trim on the
+        # Beamer, turn 640).
+        flank_strip(spear_z0, length * 0.26, base + (belt - base) * 0.50, 0.010, CHROME,
+                    gaps=[(sec, z, z + sw) for sec, z, sw in side_door_seams()])
     # No belt strip: the trim bar along the bottom of the side glass stood 2.5 mm off the flank from the A pillar to
     # the tail and ran on past the rear window across the boot in a straight line, where the body has already dropped
     # away - it read as a black beam bolted to the doors instead of a line in the paint (turn 258).
@@ -7092,7 +7166,7 @@ def build_onebox(bus_style=True):
         # merged over the "none" above: the whole box came out with a pane running its full length.
         params["window"] = "none"
     if kind == "buggy":
-        car_height = clamp(passenger_car_height(width, params["height"]), 0.20, 0.38)
+        car_height = clamp(passenger_car_height(width, params["height"]), 0.20, 0.42)
     else:
         car_height = clamp(params["height"] * width * 1.05, 0.28, 0.82)
     sill = base + (car_height - base) * prof.get("sill", 0.0)

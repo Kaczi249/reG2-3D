@@ -4719,7 +4719,9 @@ min 0,910 / median 0,960.
 
 Passenger cars (`car`, `sports`, `compact`, `limo`, `wreck`, `beetle`, `buggy`, `hypercar`) have their height clamped by the
 `passenger_car_height` function to around NPC height (~0,33–0,38 units; sports lower thanks to the profile factor),
-rather than the old `profile × width`, which gave 0,41–0,72. Width and length unchanged (the plan still within the sprite
+rather than the old `profile × width`, which gave 0,41–0,72. Since turn 642 that result is multiplied by
+`PASSENGER_CAR_HEIGHT_SCALE = 1.09` (the callers' clamp went from 0,38 to 0,42), so a sports car stands 0,30–0,33, a
+sedan 0,35–0,37, a compact 0,34–0,43 and a limousine 0,47–0,50 — see "Car models: passenger cars raised 9 % (turn 642)". Width and length unchanged (the plan still within the sprite
 area, IoU min 0,91). Trucks, buses, vans, pickups, car transporters, tractors, trailers, tanks and trains stay
 higher according to their own proportions. The taxi roof sign reduced to a low strip.
 
@@ -6435,3 +6437,22 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   (unchanged).
 - Note: `tools/audit/audit_car_models.py --only` takes **file basenames** (`--only car_008`), not car numbers; a
   `--only 008` run matches no file and prints only `totals:`.
+
+### Car models: passenger cars raised 9 % (turn 642)
+
+- `tools/models/blender/build_car.py`, `passenger_car_height`: the returned height is multiplied by
+  `PASSENGER_CAR_HEIGHT_SCALE = 1.09` **after** its own `min`, so the pedestrian-height cap and the narrow car's
+  `profile × width` roofline both scale and each car keeps its proportions; the three callers' clamp
+  `clamp(passenger_car_height(…), 0.20, 0.38)` became `0.20, 0.42` (Wreck 9). Vans, buses, trucks, tractors,
+  trailers, tanks, trains, pickups, the tow truck and the APC never call it — their heights are byte-identical.
+- Heights: sports +0.025..+0.027, car +0.029..+0.035, compact +0.028..+0.031, limo +0.028, beetle/ wreck +0.030;
+  plan (x/z) moves ≤ 2.7 mm.
+- `side_door_seams()` is shared by `add_door_seams` and the chrome `flank_strip`: the strip leaves its cells out
+  over each side door's seam span (`gaps`, the seam edges become strip cuts, so the break is exactly the gap width) —
+  in a twisted cell the seam, 0.5 mm above the strip, read the wall wider and the two crossed (Beamer 005).
+- `arch_lip_width(z0, z1, y0, y1, width, flank, flank_plain=None)` replays the fender lip's ring quads
+  (`add_arch_lips`: 12 segments, 3 radii, `ARCH_LIP_OFFSET` × 0.9/3.2/1.6 proud) over a rectangle;
+  `add_side_markers` takes the greater of its own grid reading and that, so a marker under the lip no longer cuts
+  the paint (Miara 037).
+- Fleet: 83 models, 378 213 triangles (−147), slivers 16 448, 0 crossings, 0 inverted winding, `carcheck --all`
+  83/0, 0 overhangs, 0 duplicate sets, plan IoU mean 0.9585, `test_build_car.py` passes.

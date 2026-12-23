@@ -8814,6 +8814,9 @@ session plan).** Items 31–37 below are older and still open.
    Turn 639 closed the fleet's last report flags: every glass cell is triangulated with its own outward winding and
    the canopy rows are thinned (inverted winding 20 → 0), and the Bug's wing no longer grazes its dome (t635's 4
    crossings gone) — the audit is now 83/83 clean on inverted winding, crossings, overhangs and duplicate sets.
+   Turn 642 raised every passenger car 9 % (`PASSENGER_CAR_HEIGHT_SCALE`; vans/trucks/buses untouched, dh 0.0000)
+   and fixed the two crossings the raise exposed — the chrome spear now breaks at each door seam (`side_door_seams`,
+   `flank_strip(gaps=)`) and a side marker clears the fender lip's ring (`arch_lip_width`).
    Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
@@ -22378,3 +22381,53 @@ The user: "kontynuuj dalsze usprawnienia, zobacz co jeszcze się da zaimplemento
   lists 200 (nearest) of 7 466; `apply_gaps({'diag'})` 65 in 0.28 s, `apply_gaps({'under'})` 13 267 in 0.29 s
   (13 334 rows in the edits file), `undo` back to 20 733 gaps / 66 edits; `G` 20 733 quads, `H` 156 149, normal
   243 857.
+
+## Turn 642 — passenger cars 9 % taller; vans, trucks and buses untouched
+
+The user: "zobacz czy możesz trochę powiększyć samochody osobowe, bo są za niskie, tirów i vanów nie ruszaj, zrób to
+nie rozwalając geometrii".
+
+**What was low.** Turn 187's `passenger_car_height` capped a passenger car's roof at pedestrian height
+(`base = min(0.38, 0.33 + (width − 0.56)·0.16)`, `factor = clamp(profile/0.80, 0.85, 1.02)`, `min(profile·width,
+base·factor)`), which meant a sports car 0.278–0.307, a sedan 0.319–0.337, a compact 0.314–0.397 against vans
+0.594–0.910, trucks 0.493–0.720 and buses 0.740–0.778 — those kinds never took that cap.
+
+**The fix** (`tools/models/blender/build_car.py`): `PASSENGER_CAR_HEIGHT_SCALE = 1.09` multiplies the function's
+result, after its own `min`, so the cap and the narrow-car `profile·width` roofline both scale and every car keeps
+its own proportions (the sports cars stay the lowest, the limos the highest). The three callers' clamp
+`clamp(passenger_car_height(…), 0.20, 0.38)` became `0.20, 0.42` (Wreck 9's capped 0.388 → 0.423 would otherwise hit
+the old ceiling). Only `build_threebox` (car, sports, compact, limo, wreck, hypercar) and `build_beetle` use the
+function; vans, buses, trucks, tractors, trailers, tanks, trains, pickups, the tow truck and the APC do not.
+
+**Measured** (83 rebuilt, 50 files differ; the other 33 are byte-identical — 12 van, 5 truck, 4 train, 3 trailer, 2
+bus, 2 pickup, 2 tractor, tank, tow, apc): heights **sports +0.0250..0.0268** (0.278–0.307 → 0.303–0.333), **car
++0.0288..0.0350** (0.319–0.497 → 0.348–0.526), **compact +0.0280..0.0311** (0.314–0.397 → 0.342–0.428), **limo
++0.0283..0.0286** (0.437–0.470 → 0.465–0.498), **beetle +0.0303/0.0308** (0.336/0.342 → 0.367/0.373), **wreck
++0.0314**, and **dh 0.0000 on every van, truck, bus, tractor, trailer, tank, train, pickup, tow and the APC**. The
+car's dx from the height is ≤ 2.7 mm and dz 0.
+
+**Two crossings the raise introduced** (both bodies were clean at turn 639) and their fixes:
+
+1. **Beamer 005 — `car_chrome`/`car_trim` ×2.** The chrome spear (`flank_strip`, offset 0.0025) and the door seam
+   (`add_door_seams`, offset 0.0030) lie on the same flank, 0.5 mm apart; in a twisted cell at the rear arch
+   (z 0.2262..0.2281) the seam read the wall 1.1 mm wider than the strip and the two crossed. `side_door_seams()`
+   is now a helper shared by `add_door_seams` (same seams, same clamping and de-duplication) and `flank_strip`,
+   which takes `gaps` and leaves its cells out over each side door's own seam span — the seam edges are added to the
+   strip's cuts so the break is exactly the 4 mm gap, and the dark seam line stands in it. Beamer chrome 598 → 582
+   triangles.
+2. **Miara 037 — `car_lamp`/`car_paint` ×9.** The amber side marker behind the front wheel climbed with the belt
+   into the fender lip's flare (`add_arch_lips`: 12-segment ring quads up to `ARCH_LIP_OFFSET·3.2` = 12.8 mm proud,
+   `x = flank(pz, py) + off` read at the ring's own points, where a twisted arch cell reads a centimetre wider than
+   the marker's own grid). New `arch_lip_width(z0, z1, y0, y1, width, flank, flank_plain=None)` replays that ring
+   (3 radii × 3 offsets, bilinear samples of each quad) over the marker's rectangle and `add_side_markers` takes the
+   greater of its own grid reading and that. Marker inner face 0.2363 → 0.2386.
+
+**Fleet**: 83 models, **378 213 triangles** (378 360 at turn 639, −147 net; per body the raise re-tessellates — the
+adaptive splits of the strips, seams, glass and arch stations all read the new wall — from 038 −360, 008 −208, 012
+−188, 053 −172, 031 −156 to 073 +184, 047/048 +144 each, 033 +92, 000/002 +76), slivers **16 594 → 16 448**,
+crossings 0
+(`--intersect`, 83/83), inverted winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle sets,
+`test_build_car.py` passes, plan IoU mean **0.9585** (0.9586 at turn 639; the height does not touch the plan, the
+−0.0001 is the Beamer's spear break). Sheet views of Romero 000, Beamer 005, Bug 008, Jefferson 031, Stretch
+Limousine 032, Schmidt 036, Miara 037 and Big Bug 038 look clean, and a hidden game run on the model test stand
+(Miara, skin 32) shows the taller car next to the pedestrian.
