@@ -13,9 +13,13 @@ void main()
 // 2 is the lamp's perspective pass, 1 the sun's orthographic one, 0 the view itself.
   gl_Position = uShadowPass > 1.5 ? ProjectLamp(shadowPos) :
                 (uShadowPass > 0.5 ? ProjectLight(shadowPos) : ProjectWorld(aPos, dir));
+  if (FaceHidden(aNrm, uShadowPass > 1.5 ? uLampPos - aPos : (uShadowPass > 0.5 ? -uLightFwd : uEye - aPos)))
+  {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  }
   REG2_CLIP_FIX
   vWorld = aPos;
-  vNrm = aNrm;
+  vNrm = normalize(aNrm);
   vUv = aUv;
   vShade = aShade;
 }

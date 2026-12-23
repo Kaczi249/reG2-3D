@@ -4975,12 +4975,16 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
 ## Two-sided bake, clouds, motion blur (turn 220)
 
 - **Bake independent of the 2D camera**: `world3d_bake.cpp` draws every block from two opposite sides of the camera
-  (`gViewCamera->mCurPos` ±64) — `MapRenderer` from one side shades half the walls. `DedupeCapturedFrom` drops only
-  exact copies (same corners, same uv: the renderer draws the same face from both passes). A flat two-sided wall
+  (`gViewCamera->mCurPos` ±64) — `MapRenderer` from one side shades half the walls. `DedupeCapturedFrom` drops
+  the copies (the renderer draws the same face from both passes). A flat two-sided wall
   (`block_face::flat` on a side word: `RenderFlatBlock` draws the other word's art on the same plane through the
-  opposite side's table — one face per side, opposite winding normals, each with its own word's flip/rotation
-  mode) keeps **both** faces, each lifted 0.004 cell along its own normal (turn 608 — bil church rose windows at
-  42,101..102 lvl 3-4). **No uv is ever re-interpreted**: the turn-220 `CaptureReadability` pick ("the copy that
+  opposite side's table — one face per side, opposite winding normals, each with its own word's tile and flip/rotation
+  mode) keeps **both** faces (turn 608 — bil church rose windows at 42,101..102 lvl 3-4), and each is drawn for its own
+  side only: its normal is 2 long, and the world's vertex stages drop it when it looks away from the eye or, in the
+  shadow passes, from the light (`FaceHidden` in `light.glsl`). Each is lifted 0.004 cell along its own normal, off the
+  back of the neighbour's wall, and the one that looks into its own block twice as far, before the neighbour's face on
+  that plane (`SideOffset`).
+  **No uv is ever re-interpreted**: the turn-220 `CaptureReadability` pick ("the copy that
   reads the right way round") was removed in turn 608 — it chose the unrotated word and dropped the rotated one,
   which broke any map face whose mode bits turn it into part of a larger picture. UVs of vertical walls go straight
   from 2D (`draw_bottom`/`draw_top` with tile rotation/mirror flags) — until turn 221 they were overwritten by normalisation, which

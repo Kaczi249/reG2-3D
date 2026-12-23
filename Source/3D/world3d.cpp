@@ -54,6 +54,7 @@ struct RawTriangle
     float mShade; // the game's face shade for this draw (0..1), -1 when the bake rebuilt the face itself
     bool mAlpha;  // the game draws this tile with a cut-out (its transparent pixels are holes)
     bool mBake;   // the bake rebuilt this face itself; the game's renderer never drew it
+    bool mOneSided = false; // the other side of this face is a face of its own (DedupeCapturedFrom)
 };
 
 struct Batch
@@ -486,7 +487,7 @@ bool EnsureProgram(const GLFuncs& gl)
     PortPass3D::LookUpLight(gl, sProgram, &sLight);
     {
         // The shadow passes' own program. Same attribute slots (aPos, aNrm, aUv) so the batch VAO serves both; the
-        // normal attribute is simply unused by the depth pair.
+        // normal only says which of two faces back to back looks at the light (FaceHidden).
         const std::string dvs = WithIncludes(kDepthVS);
         const std::string dfs = WithIncludes(kDepthFS);
         sDepthProgram =
@@ -1028,7 +1029,8 @@ namespace
 {
 // Two triangles covering the same piece of a plane: parallel, in the same plane, and overlapping (a quad captured
 // from both sides is often split along the other diagonal, so the corners are not the same three points).
-bool CoplanarOverlap(const RawTriangle& a, const RawTriangle& b)
+// 1 when they face the same way, -1 when they stand back to back, 0 when they do not overlap.
+int CoplanarOverlap(const RawTriangle& a, const RawTriangle& b)
 {
     float na[3], nb[3];
     for (int pass = 0; pass < 2; pass++)
@@ -1045,21 +1047,22 @@ bool CoplanarOverlap(const RawTriangle& a, const RawTriangle& b)
         const float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
         if (len < 1e-8f)
         {
-            return false;
+            return 0;
         }
         n[0] /= len;
         n[1] /= len;
         n[2] /= len;
     }
-    if (fabsf(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) < 0.9995f)
+    const float facing = na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2];
+    if (fabsf(facing) < 0.9995f)
     {
-        return false;
+        return 0;
     }
     const float ox = b.mWorld[0][0] - a.mWorld[0][0], oy = b.mWorld[0][1] - a.mWorld[0][1],
                 oz = b.mWorld[0][2] - a.mWorld[0][2];
     if (fabsf(na[0] * ox + na[1] * oy + na[2] * oz) > 0.01f)
     {
-        return false;
+        return 0;
     }
     // Drop the axis the plane faces most: the two triangles become 2D and a separating axis test settles the overlap.
     const float ax = fabsf(na[0]), ay = fabsf(na[1]), az = fabsf(na[2]);
@@ -1099,40 +1102,11 @@ bool CoplanarOverlap(const RawTriangle& a, const RawTriangle& b)
             }
             if (pMax <= qMin + 1e-4f || qMax <= pMin + 1e-4f)
             {
-                return false;
+                return 0;
             }
         }
     }
-    return true;
-}
-
-bool SameCornersAndUv(const RawTriangle& a, const RawTriangle& b)
-{
-    int used = 0;
-    for (int i = 0; i < 3; i++)
-    {
-        int found = -1;
-        for (int j = 0; j < 3; j++)
-        {
-            if ((used & (1 << j)) != 0)
-            {
-                continue;
-            }
-            if (fabsf(a.mWorld[i][0] - b.mWorld[j][0]) < 1e-4f && fabsf(a.mWorld[i][1] - b.mWorld[j][1]) < 1e-4f &&
-                fabsf(a.mWorld[i][2] - b.mWorld[j][2]) < 1e-4f && fabsf(a.mUv[i][0] - b.mUv[j][0]) < 1e-3f &&
-                fabsf(a.mUv[i][1] - b.mUv[j][1]) < 1e-3f)
-            {
-                found = j;
-                break;
-            }
-        }
-        if (found < 0)
-        {
-            return false;
-        }
-        used |= 1 << found;
-    }
-    return true;
+    return facing > 0.0f ? 1 : -1;
 }
 
 bool TriangleNormal(const RawTriangle& t, float n[3])
@@ -1166,9 +1140,26 @@ void OffsetTriangle(RawTriangle& t, const float n[3], float d)
     }
 }
 
+// How far a face comes out along its own normal, so that it does not z-fight with what the next block has on the same
+// plane: a face of a two-sided wall lies before the back of the neighbour's wall, and one that looks into its own
+// block from the cell's edge also before the neighbour's face, as the game draws the block nearer to the viewer last.
+float SideOffset(const RawTriangle& t, const float n[3], int cellX, int cellY)
+{
+    const float kSideOffset = 0.004f;
+    const float centre[2] = {static_cast<float>(cellX) + 0.5f, static_cast<float>(cellY) + 0.5f};
+    for (int a = 0; a < 2; a++)
+    {
+        if (fabsf(n[a]) > 0.99f && n[a] * (t.mWorld[0][a] - centre[a]) < -0.49f)
+        {
+            return 2.0f * kSideOffset;
+        }
+    }
+    return t.mOneSided ? kSideOffset : 0.0f;
+}
+
 } // namespace
 
-int DedupeCapturedFrom(int from)
+int DedupeCapturedFrom(int from, int cellX, int cellY)
 {
     if (from < 0)
     {
@@ -1180,58 +1171,33 @@ int DedupeCapturedFrom(int from)
         return 0;
     }
     std::vector<unsigned char> drop(sCaptured.size() - first, 0);
-    std::vector<unsigned char> separated(sCaptured.size() - first, 0);
     for (size_t i = first; i < sCaptured.size(); i++)
     {
-        if (drop[i - first] || separated[i - first])
+        if (drop[i - first])
         {
             continue;
         }
         for (size_t j = i + 1; j < sCaptured.size(); j++)
         {
-            if (drop[j - first] || separated[j - first] || sCaptured[j].mTexture != sCaptured[i].mTexture ||
-                sCaptured[j].mAlpha != sCaptured[i].mAlpha)
+            const int overlap = drop[j - first] ? 0 : CoplanarOverlap(sCaptured[i], sCaptured[j]);
+            // Back to back, the two are the map's own two-sided wall (block_face::flat on a side word): RenderFlatBlock
+            // draws the opposite word's art on the same plane from the other camera pass, each word with its own side
+            // table and its own flip/rotation mode. Both are real faces — the 2D view shows each from its own side (the
+            // bil church rose window, 42,101..102 lvl 3-4: left word mode 0 outside, right word modes 4/5/1/0 inside) —
+            // so both are kept, and each is drawn for its own side only. Never pick "the more readable" one: the map's
+            // mode bits are the truth, a tile rotated into a larger mural (four quadrants of two cells) is meant to be
+            // rotated.
+            if (overlap < 0)
             {
-                continue;
+                sCaptured[i].mOneSided = true;
+                sCaptured[j].mOneSided = true;
             }
-            if (!CoplanarOverlap(sCaptured[i], sCaptured[j]))
-            {
-                continue;
-            }
-            if (SameCornersAndUv(sCaptured[i], sCaptured[j]))
+            // Same facing: the face was drawn twice on one side; the first draw is kept.
+            else if (overlap > 0 && sCaptured[j].mTexture == sCaptured[i].mTexture &&
+                     sCaptured[j].mAlpha == sCaptured[i].mAlpha)
             {
                 drop[j - first] = 1;
-                continue;
             }
-            // Two coplanar faces of one texture with different uv and opposite winding normals are the map's own
-            // two-sided wall (block_face::flat on a side word): RenderFlatBlock draws the opposite word's art on
-            // the same plane from the other camera pass, each word with its own side table and its own
-            // flip/rotation mode. Both are real faces — the 2D view shows each from its own side (the bil church
-            // rose window, 42,101..102 lvl 3-4: left word mode 0 outside, right word modes 4/5/1/0 inside) — so
-            // both are kept, each a hair out along its own normal so they do not z-fight in 3D. Never pick "the
-            // more readable" one: the map's mode bits are the truth, a tile rotated into a larger mural (four
-            // quadrants of two cells) is meant to be rotated.
-            float ni[3], nj[3];
-            if (TriangleNormal(sCaptured[i], ni) && TriangleNormal(sCaptured[j], nj) &&
-                ni[0] * nj[0] + ni[1] * nj[1] + ni[2] * nj[2] < -0.5f)
-            {
-                const float kSideOffset = 0.004f;
-                OffsetTriangle(sCaptured[i], ni, kSideOffset);
-                OffsetTriangle(sCaptured[j], nj, kSideOffset);
-                if (i < sPickTris.size())
-                {
-                    OffsetTriangle(sPickTris[i], ni, kSideOffset);
-                }
-                if (j < sPickTris.size())
-                {
-                    OffsetTriangle(sPickTris[j], nj, kSideOffset);
-                }
-                separated[i - first] = 1;
-                separated[j - first] = 1;
-                break;
-            }
-            // Same facing, different uv: the face was drawn twice on one side; the first draw is kept.
-            drop[j - first] = 1;
         }
     }
     size_t keep = first;
@@ -1241,13 +1207,18 @@ int DedupeCapturedFrom(int from)
         {
             continue;
         }
+        float n[3];
+        if (TriangleNormal(sCaptured[i], n))
+        {
+            OffsetTriangle(sCaptured[i], n, SideOffset(sCaptured[i], n, cellX, cellY));
+        }
         if (keep != i)
         {
             sCaptured[keep] = sCaptured[i];
-            if (i < sPickTris.size())
-            {
-                sPickTris[keep] = sPickTris[i];
-            }
+        }
+        if (i < sPickTris.size())
+        {
+            sPickTris[keep] = sCaptured[i]; // as it is drawn: where, and seen from which side
         }
         keep++;
     }
@@ -2321,15 +2292,16 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 }
             }
         }
+        const float length = triangle.mOneSided ? 2.0f : 1.0f; // FaceHidden in light.glsl
         for (int v = 0; v < 3; v++)
         {
             Vertex vertex;
             vertex.mPos[0] = triangle.mWorld[v][0];
             vertex.mPos[1] = triangle.mWorld[v][1];
             vertex.mPos[2] = triangle.mWorld[v][2];
-            vertex.mNrm[0] = nx;
-            vertex.mNrm[1] = ny;
-            vertex.mNrm[2] = nz;
+            vertex.mNrm[0] = nx * length;
+            vertex.mNrm[1] = ny * length;
+            vertex.mNrm[2] = nz * length;
             vertex.mUv[0] = triangle.mUv[v][0] / (w > 0.0f ? w : 64.0f);
             vertex.mUv[1] = triangle.mUv[v][1] / (h > 0.0f ? h : 64.0f);
             vertex.mShade = shadeCode;
@@ -3006,11 +2978,12 @@ void PickScreen(float u, float v)
                 e1[a] = tri.mWorld[1][a] - tri.mWorld[0][a];
                 e2[a] = tri.mWorld[2][a] - tri.mWorld[0][a];
             }
-            // Moller-Trumbore, both sides: a backface in the pick is as much of a finding as a front one.
+            // Moller-Trumbore, both sides: a backface in the pick is as much of a finding as a front one. Only the
+            // back of a one-sided face is not drawn, and not picked.
             const float pv[3] = {dir[1] * e2[2] - dir[2] * e2[1], dir[2] * e2[0] - dir[0] * e2[2],
                                  dir[0] * e2[1] - dir[1] * e2[0]};
             const float det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2];
-            if (det > -1e-7f && det < 1e-7f)
+            if (det < 1e-7f && (tri.mOneSided || det > -1e-7f))
             {
                 continue;
             }
@@ -3239,7 +3212,7 @@ bool PickAt(float u, float v, PickResult* pOut)
         const float pv[3] = {dir[1] * e2[2] - dir[2] * e2[1], dir[2] * e2[0] - dir[0] * e2[2],
                              dir[0] * e2[1] - dir[1] * e2[0]};
         const float det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2];
-        if (det > -1e-7f && det < 1e-7f)
+        if (det < 1e-7f && (tri.mOneSided || det > -1e-7f))
         {
             continue;
         }
