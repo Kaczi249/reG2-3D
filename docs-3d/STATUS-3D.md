@@ -24127,3 +24127,13 @@ reads as tiles lying over the road.
 `reG2-android-debug.apk` (44 599 005 B) and `reG2-android-release-unsigned.apk` (34 411 500 B), each carrying
 `libmain.so`, `libSDL3.so` and `libreg2start.so` for both ABIs and the 128 asset files under `assets/assets/`.
 No source changes this turn (the Android tree is the current main; the rebuild picks up t690).
+
+## Turn 692 — check: the game on screen was a 22:38 process (old binary, old fill file read at start)
+
+Both game processes at the time of the report were older than the data: PID 366789 from 11:18 and PID 2890266 from
+22:38, both with `/proc/<pid>/exe -> .../reG23D (deleted)` — the binary was rebuilt after them (23:08) and
+`facefills_bil.csv` was rewritten at 23:01 (26 876 rows; `assets/facefills/bil.csv` copied 23:02). A game reads the
+fill file once, at the bake on the first frame: a process started at 22:38 carries the 33 410-row set from before
+t686 and cannot show the later fixes. A fresh start logs `reG2-3D build Dec 23 2026 23:0x` and
+`map edits: 26875 of 26876 faces painted from data/facefills_bil.csv (1 skipped)`; the 22:14 run already logged
+`31801 of 31801 … (0 skipped)`, so the engine does read and bake the file.
