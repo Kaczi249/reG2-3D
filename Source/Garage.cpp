@@ -288,6 +288,15 @@ void Garage::GaragesService()
 
         case garage_state::pushing_2:
         {
+#if defined(GTA2_PORT)
+            // Port: the car may be gone here too, which the original does not check: a wreck that sticks in the doorway is
+            // removed once no player sees it.
+            if (!mParkingCar->mCarSprite)
+            {
+                mState = garage_state::park_finished_3;
+                return;
+            }
+#endif
             if (!mParkingCar->mPhysics)
             {
                 mParkingCar->SetupCarPhysicsAndSpriteBindingWithTrailer();
