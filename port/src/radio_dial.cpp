@@ -631,19 +631,19 @@ void Tick(bool wasInCar, bool inCar, bool paused)
     {
         sOpen = false; // out of the car, paused: the dial goes, nothing is tuned
     }
-    if (PortSaves::Replaying() || !sEnabled)
+    if (PortSaves::Replaying())
     {
         sHeldWas = btn;
         sSwitching = false;
-        if (!sEnabled)
-        {
-            // The dial is off: the radio keeps its REMEMBER RADIO STATION and its car memory, nothing else
-            Remember(usableRadio, wasInCar, inCar);
-        }
         return;
     }
     Walk(usableRadio);
     Remember(usableRadio, wasInCar, inCar);
+    if (!sEnabled)
+    {
+        sHeldWas = btn; // the dial is off: REMEMBER RADIO STATION still tunes, nothing else
+        return;
+    }
     if (btn && !sHeldWas)
     {
         sHeldSince = t;
