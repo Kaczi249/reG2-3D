@@ -437,7 +437,12 @@ Decoder* OpenDecoder(const std::string& path)
         default:
             break;
     }
-    if (!ok || d->mRate <= 0 || d->mChannels <= 0)
+    if (!ok) // the failed open has closed the file itself
+    {
+        delete d;
+        return NULL;
+    }
+    if (d->mRate <= 0 || d->mChannels <= 0)
     {
         CloseDecoder(d);
         return NULL;
