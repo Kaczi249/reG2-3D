@@ -9894,6 +9894,14 @@ void PresentTpp()
     // passes only feed the capture — the world, the model and sprite cards, the sky and the GL post pass are not
     // rasterised, and the Vulkan picture is the 3D frame. Sampled once, so every pass of this frame agrees.
     const bool vkOnly = PortPass3D::VulkanOnly();
+    // The other renderer's shadow maps are not this one's, and the top-down view leaves the faces out that the bake added.
+    static int sShadowsFor = -1;
+    const int shadowsFor = (vkOnly ? 2 : 0) + (sTopDown3D ? 1 : 0);
+    if (shadowsFor != sShadowsFor)
+    {
+        sShadowsFor = shadowsFor;
+        InvalidateWorldShadows();
+    }
     // REG2_3D_NOMODELSHADOW=1: comparison switch for the Vulkan V3 world-only shadow passes — the depth maps hold the
     // world alone (models and sprite cards are skipped as casters), the same content the Vulkan world pass renders.
     static const bool sNoModelShadow = getenv("REG2_3D_NOMODELSHADOW") != nullptr;
