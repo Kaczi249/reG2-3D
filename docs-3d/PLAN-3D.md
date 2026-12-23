@@ -1647,3 +1647,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      na każdym ruchu), a różowa szachownica to znacznik ścian z kaflem 0 (bez tekstury w mapie, 7 466 ścian bil) —
      `T` / Widok → „Szachownica na ścianach bez kafla” włącza ją i wyłącza (bez niej te ściany są przezroczyste,
      jak w wersji web); komunikat wczytania mapy to tłumaczy.
+
+645. Pociągi trzymają własny, mierzony obrys burty (`straight_side` przy `coupling`: bez spłaszczania do najszerszej
+     stacji, tylko zaostrzenie szczeliny sprzęgu z surowych stacji) — drabinki i pasy desek są w sprincie na 84 px,
+     a wagony na 76–80 px, więc spłaszczanie stawiało cały box car na szerokości drabinki. Plan IoU: Box Car 0,9090
+     → 0,9261, Train 0,9333 → 0,9338, Train Cab 0,9612 → 0,9616, Train FB 0,9160 → 0,9211; flota 377 713 trójkątów,
+     średnie plan IoU 0,9590, wszystkie audyty czyste.

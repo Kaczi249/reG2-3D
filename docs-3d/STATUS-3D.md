@@ -8818,7 +8818,9 @@ session plan).** Items 31–37 below are older and still open.
    and fixed the two crossings the raise exposed — the chrome spear now breaks at each door seam (`side_door_seams`,
    `flank_strip(gaps=)`) and a side marker clears the fender lip's ring (`arch_lip_width`). Turn 644 turned the
    Train FB (061) from a box car into the flat wagon its art draws (low deck with sills, beams and buffer pads;
-   0.9004 → 0.9160, the Box Car 006 0.9090 is now the lowest).
+   0.9004 → 0.9160), and turn 645 let the four rail cars keep their measured flank (no flattening to the widest
+   station; the ladders and strap bands stay, only the coupling dip is sharpened): Box Car 0.9090 → 0.9261, Train
+   0.9338, Train Cab 0.9616, flatbed 0.9211, fleet mean 0.9590. The Wreck 9 (081, 0.9167) is now the lowest.
    Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
@@ -22531,3 +22533,35 @@ brakowało? w wersji web wszystko się ładowało".
   `różowa szachownica = ściana bez kafla w mapie; T ją wyłącza`.
 - The window is started for the user as `python3 tools/editor3d/mapeditor3d.py --map bil` (detached; log in
   `/tmp/editor3d.log`, empty — no Qt errors after the fix).
+
+## Turn 645 — a train's flank is the art's own outline, not a flattened cabin
+
+The Box Car (006) was the fleet's lowest plan score again (0.9090) after turn 644 took the flatbed off the bottom.
+The cause: `straight_side` flattens the measured stations inside the cabin span to the **widest single station** —
+which for a passenger car is the fender beside the shaded cabin, but for a train is the one row of the art that
+reaches furthest out (the ladder/strap band at 84 art px). So the Box Car's whole box stood at 84 px while its
+wagons are drawn 76-80 px wide over nine tenths of the length (the sprite's own rows: 80 at rows 14..29, 76 at
+30..31, 72 at 32..37, ... with the ladders at 84 only at rows 68..79 and 86..97 of each wagon), and the coupling
+gap was the only dip left in the flank.
+
+**Fix (`tools/models/blender/build_car.py`, `straight_side`)**: when `coupling` is given (wired for `kind == "train"`
+only, which is exactly the four rail cars), the measured flank is kept as it is — no flattening, no eased
+neighbours — and the coupling rule still sharpens the one-station dip from the raw stations (the Box Car's station
+12: 0.2656 against 0.3281). So the train's outline follows its ladders, plank bands and coupling, the way the
+sprite draws them; every other kind keeps the flattened cabin.
+
+**Measured** (fleet rebuilt: only the four trains differ — 006, 059, 060, 061; the other 79 files byte-identical):
+
+| car | plan IoU t644 | plan IoU t645 | triangles |
+|---|---|---|---|
+| 006 Box Car | 0.9090 | **0.9261** | 3 198 → 3 496 |
+| 059 Train | 0.9333 | **0.9338** | 3 444 → 3 754 |
+| 060 Train Cab | 0.9612 | **0.9616** | 3 048 → 3 600 |
+| 061 Train FB | 0.9160 | **0.9211** | 1 304 → 1 640 |
+
+Fleet: **377 713** triangles (376 217 + 1 496), slivers 16 466 → **16 443**, plan IoU mean 0.9587 → **0.9590**,
+crossings 0 (83/83), inverted winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle sets,
+`test_build_car.py` passes. The Box Car's plan overlay now follows the art's ladder bands along both flanks (the
+only red left is the two see-through pockets beside the coupling and the end caps). The Box Car, Train, Train Cab
+and flatbed sheets show the measured waists, and a hidden game run on the model test stand (Box Car, skin 6) shows
+the wagon. The Wreck 9 (081, 0.9167) is now the fleet's lowest plan score.

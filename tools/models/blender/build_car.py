@@ -203,7 +203,8 @@ def straight_side(widths, lo=None, hi=None, coupling=None):
     glass) all take the widest of them, which is the fenders beside it; every other station keeps the art's own
     width, eased into that span over the one station either side so the step is a chamfer rather than a crease.
     Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured. `coupling`
-    keeps a one-station gap the art draws much narrower than the flank (the trains, see below)."""
+    is the raw station list for a train, whose flank is the art's outline and stays as measured; the coupling gap
+    between its two wagons is sharpened from those raw stations (see below)."""
     n = len(widths)
     if lo is None or hi is None or hi - lo < 1:
         return list(widths)
@@ -213,20 +214,24 @@ def straight_side(widths, lo=None, hi=None, coupling=None):
     lo, hi = max(lo, max(1, int(round(n * 0.14)))), min(hi, min(n - 2, int(round(n * 0.86))))
     if hi - lo < 1:
         return list(widths)
-    flat = max(widths[lo:hi + 1])
     out = list(widths)
-    for i in range(lo, hi + 1):
-        out[i] = flat
     if coupling is not None:
-        # A train's sprite is two coupled wagons: the station that is well inside the flank while both its
-        # neighbours stand at it is the coupling between them, not the roof shading, and keeps the art's width
-        # (the Box Car 006 draws the gap at 0.81 of the wagons' width over 9 % of the length). Read off the raw
-        # stations: the 3-point average above fills a one-station gap.
+        # A train's sprite is the art's own outline — the ladders, the plank bands, the coupling between the wagons —
+        # not a passenger car's cabin shaded into an hourglass: flattening it to the widest single station (the one
+        # ladder row at 84 art px) put the Box Car's whole box out at the ladder width, 4 art px wider than its
+        # wagons over nine tenths of the length (turn 645). The measured flank stays, with only the coupling gap
+        # sharpened: the station that is well inside the flank while both its neighbours stand at it is the coupling
+        # between the two wagons (the Box Car 006 draws the gap at 0.81 of the wagons' width, rows 116..137), read
+        # off the raw stations because the 3-point average above fills a one-station gap.
         flat_raw = max(coupling[lo:hi + 1])
         for i in range(lo + 1, hi):
             if (coupling[i] <= 0.85 * flat_raw and coupling[i - 1] >= 0.90 * flat_raw
                     and coupling[i + 1] >= 0.90 * flat_raw):
                 out[i] = coupling[i]
+        return out
+    flat = max(widths[lo:hi + 1])
+    for i in range(lo, hi + 1):
+        out[i] = flat
     for i in (lo - 1, hi + 1):
         if 0 <= i < n:
             out[i] = max(widths[i], widths[i] + (flat - widths[i]) * 0.5)

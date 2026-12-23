@@ -6480,3 +6480,12 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   pan 15 cm under the deck; the art's bright blobs are the pads and the sill rivets, already built).
 - Numbers: Train FB plan IoU 0.9004 → 0.9160, 3 300 → 1 304 triangles, height 0.668 → 0.345, fleet 376 217
   triangles, plan IoU mean 0.9587, audits 83/83 clean, `test_build_car.py` passes.
+
+### Car models: a train keeps its measured flank (turn 645)
+
+- `tools/models/blender/build_car.py`, `straight_side`: with `coupling` given (`kind == "train"`, the four rail cars)
+  the measured stations are **not** flattened to the widest one — a train's sprite is the art's own outline (ladder
+  and strap bands at 84 art px, the wagons 76-80 px) and not a shaded cabin. Only the coupling dip is sharpened,
+  from the raw stations (one station at ≤ 0.85 of the span's widest with both neighbours ≥ 0.90).
+- Numbers: Box Car 0.9090 → 0.9261, Train 0.9333 → 0.9338, Train Cab 0.9612 → 0.9616, Train FB 0.9160 → 0.9211;
+  fleet 377 713 triangles (+1 496, the trains' extra rings), slivers 16 443, plan IoU mean 0.9590.
