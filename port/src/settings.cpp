@@ -3248,6 +3248,9 @@ void Change(Id id, s32 delta)
         case kRadioStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Clamp(Screen(id), 0, 1) + delta, 2));
             break;
+        case kRadioOff:
+            gRegistry.Set_Screen_Setting(ScreenName(id), PortMixtape::SetOffAllowed(!Screen(id)));
+            break;
         case kMixtapeOrder:
             PortMixtape::SetShuffle(Wrap((MixtapeOrder() ? 1 : 0) + delta, 2) != 0);
             break;
