@@ -8171,7 +8171,7 @@ void Draw(const GLFuncs& gl)
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f,
                                       instance.mSunLift, plainCards ? 1.0f : 0.0f, white,
                                       topDownCards ? 0 : (fading ? 1 : 0), (fading || topDownCards) ? 0 : 1,
-                                      topDownCards ? 1 : 1, instance.mDepthZ, instance.mUnlitCard ? 1.0f : 0.0f);
+                                      topDownCards ? 1 : 1, 0.0f, instance.mDepthZ, instance.mUnlitCard ? 1.0f : 0.0f);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())
