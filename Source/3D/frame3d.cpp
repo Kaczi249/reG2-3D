@@ -79,6 +79,7 @@ FILE* port_3dLogFile();
 #include <stdio.h>
 #include <string.h>
 #include <map>
+#include <deque>
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
@@ -3345,8 +3346,175 @@ void DumpAtlases(const char* pFolder)
     LogLine("[render3d] atlases: %d pages written to %s\n", written, pFolder);
 }
 
+// ---- the game's own damaged / door-open sprite art for the top-down card (turn 633) ---------------------------
+// In the classic 2D frame Sprite::Draw chooses a car's texture through the game's damage mask: GetOrBuildDamageMask
+// copies the sprite and applies the delta bits of mDamagedAreas — the damage deltas and the door-opening animation
+// frames (Car_Door::Service sets the door bits there) — and the mask cache's STexture is the picture the quad draws;
+// at dusk/night the light deltas are drawn as a second, unlit colour-keyed quad. The top-down 3D view intercepts
+// Sprite::Draw (HideSprite) and its card sampled the base sprite texture only, so a car never showed damage or
+// opened its doors. The mask cache reuses its 48 slots for other cars, so its STexture cannot be the cache key of
+// its own: these derived keys hold a snapshot of the patched pixels under their content (sprite index, delta bits,
+// palette, lights layer). CarCardTextures below runs the original Sprite::Draw selection.
+struct DerivedSprite
+{
+    u16 mSpriteIdx;
+    u16 mPalette;
+    const void* mPalettePtr;
+    u32 mDeltas;
+    bool mLights;
+    int mWidth;
+    int mHeight;
+    std::vector<unsigned int> mPixels;
+};
+std::deque<DerivedSprite> sDerivedSprites;
+
+const DerivedSprite* FindDerivedSprite(const void* pKey)
+{
+    for (size_t i = 0; i < sDerivedSprites.size(); i++)
+    {
+        if (&sDerivedSprites[i] == pKey)
+        {
+            return &sDerivedSprites[i];
+        }
+    }
+    return nullptr;
+}
+
+const void* DerivedSpriteKey(const STexture* pTexture, u16 spriteIdx, u32 deltas, u16 palette, bool lights)
+{
+    if (!pTexture || !pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData)
+    {
+        return nullptr;
+    }
+    const int width = pTexture->field_E_width;
+    const int height = pTexture->field_10_height;
+    if (width <= 0 || height <= 0)
+    {
+        return nullptr;
+    }
+    for (size_t i = 0; i < sDerivedSprites.size(); i++)
+    {
+        const DerivedSprite& d = sDerivedSprites[i];
+        if (d.mSpriteIdx == spriteIdx && d.mPalette == palette && d.mPalettePtr == pTexture->field_18_pPaltData &&
+            d.mDeltas == deltas && d.mLights == lights && d.mWidth == width && d.mHeight == height)
+        {
+            return &d;
+        }
+    }
+    DerivedSprite d;
+    d.mSpriteIdx = spriteIdx;
+    d.mPalette = palette;
+    d.mPalettePtr = pTexture->field_18_pPaltData;
+    d.mDeltas = deltas;
+    d.mLights = lights;
+    d.mWidth = width;
+    d.mHeight = height;
+    d.mPixels.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+    for (int y = 0; y < height; y++)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            d.mPixels[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] =
+                SpritePixel(pTexture, x, y);
+        }
+    }
+    sDerivedSprites.push_back(d);
+    return &sDerivedSprites.back();
+}
+
+// A car's sprite card textures, chosen exactly as Sprite::Draw does (the original damage / door-delta logic):
+// *ppBody is the key of the patched sprite (the base texture when the car has no deltas) and *ppLights the key of
+// the lights-only overlay drawn unlit over the car at dusk/night, or null. Returns true when *ppBody changed.
+bool CarCardTextures(Sprite* pSprite, const STexture* pBase, const void** ppBody, const void** ppLights)
+{
+    *ppBody = pBase;
+    *ppLights = nullptr;
+    Car* pCar = pSprite ? pSprite->AsCar() : nullptr;
+    if (!pCar || !pBase || !gGtx_0x106C || !gTextureCache_15D8)
+    {
+        return false;
+    }
+    u16 spriteIdx = gGtx_0x106C->GetSpriteTrueIndex(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx);
+    const sprite_index* pSpriteIndex = gGtx_0x106C->get_sprite_index(spriteIdx);
+    if (!pSpriteIndex)
+    {
+        return false;
+    }
+    const u16 palette = static_cast<u16>(pSprite->GetTruePalette());
+    const u32 carFlags = pCar->mDamagedAreas.GetRaw();
+    const bool lit = PortDayNight::Lit();
+    if (lit)
+    {
+        if (pCar->HasBottomLeftRoofLight())
+        {
+            pCar->mDamagedAreas.SetGlobal0();
+        }
+        else if (pCar->IsFbiCar())
+        {
+            pCar->mDamagedAreas.SetGlobal1();
+        }
+        else
+        {
+            pCar->mDamagedAreas.SetGlobal2();
+        }
+        pCar->mDamagedAreas.ClearGlobalFlags();
+    }
+    const u32 bodyDeltas = pCar->mDamagedAreas.m_var;
+    u8 bRet = 0;
+    const s16 bodyMask = pCar->mDamagedAreas.GetOrBuildDamageMask(spriteIdx, bRet, palette, false);
+    if (bodyMask >= 0)
+    {
+        if (bRet)
+        {
+            gTextureCache_15D8->SetCarDamageTextureSizeAndPalette(static_cast<u16>(bodyMask), pSpriteIndex->mWidth,
+                                                                 pSpriteIndex->mHeight, palette);
+        }
+        const STexture* pDamage = gTextureCache_15D8->GetCarDamageTexture(static_cast<u16>(bodyMask));
+        const void* pKey = DerivedSpriteKey(pDamage, spriteIdx, bodyDeltas, palette, false);
+        if (pKey)
+        {
+            *ppBody = pKey;
+        }
+    }
+    pCar->mDamagedAreas.m_var = carFlags;
+    if (lit)
+    {
+        pCar->mDamagedAreas.MaskWithGlobalFlags();
+        const u32 lightDeltas = pCar->mDamagedAreas.m_var;
+        if (lightDeltas)
+        {
+            u8 bRetLights = 0;
+            const s16 lightMask = pCar->mDamagedAreas.GetOrBuildDamageMask(spriteIdx, bRetLights, palette, true);
+            if (lightMask >= 0)
+            {
+                if (bRetLights)
+                {
+                    gTextureCache_15D8->SetCarDamageTextureSizeAndPalette(static_cast<u16>(lightMask),
+                                                                         pSpriteIndex->mWidth,
+                                                                         pSpriteIndex->mHeight, palette);
+                }
+                const STexture* pLights = gTextureCache_15D8->GetCarDamageTexture(static_cast<u16>(lightMask));
+                const void* pKey = DerivedSpriteKey(pLights, spriteIdx, lightDeltas, palette, true);
+                if (pKey)
+                {
+                    *ppLights = pKey;
+                }
+            }
+        }
+        pCar->mDamagedAreas.m_var = carFlags;
+    }
+    return *ppBody != pBase || *ppLights != nullptr;
+}
+
 bool LoadSpritePixels(const void* pKey, PortModels3DDraw::SpriteSource* pOut)
 {
+    if (const DerivedSprite* pDerived = FindDerivedSprite(pKey))
+    {
+        pOut->mPixels = &pDerived->mPixels[0];
+        pOut->mWidth = pDerived->mWidth;
+        pOut->mHeight = pDerived->mHeight;
+        return true;
+    }
     const STexture* pTexture = static_cast<const STexture*>(pKey);
     if (!pTexture || !pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData)
     {
@@ -6283,15 +6451,47 @@ bool HideSprite(void* pSprite)
         {
             return false;
         }
-        PortModels3DDraw::AddSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
-                                    ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
-                                    ToF(p->mRotation.rValue) * kAng16ToRadians, castsShadow && p->CastsShadow());
+        // Turn 633: a car's card is the picture Sprite::Draw would have drawn — the game's damage / door-delta mask
+        // texture, and at dusk/night the lights-only overlay quad — not the base sprite.
+        const void* pBodyKey = pSpriteTexture;
+        const void* pLightsKey = nullptr;
+        if (p->AsCar())
+        {
+            CarCardTextures(p, pSpriteTexture, &pBodyKey, &pLightsKey);
+        }
+        const float cardX = ToF(p->mXy.x);
+        const float cardY = ToF(p->mXy.y);
+        const float cardZ = SpriteZ(p);
+        const float cardW = ToF(p->mpVisualShape->mWidth);
+        const float cardH = ToF(p->mpVisualShape->mHeight);
+        const float cardAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+        // Turn 633: the classic 2D renderer draws a sprite after the map blocks of its own layer and before the layer
+        // above (Sprite::ComputeZLayer); the top-down card is depth-tested at that layer's top plane so the ramp
+        // under it cannot clip it, while a deck or wall of a higher layer still covers it.
+        const float layerZ = sTopDown3D ? static_cast<float>(p->ComputeZLayer()) + 1.0f + 0.02f : 0.0f;
+        PortModels3DDraw::AddSprite(pBodyKey, cardX, cardY, cardZ, cardW, cardH, cardAngle,
+                                    castsShadow && p->CastsShadow());
         PortModels3DDraw::SetLastFade(fade);
         if (shadowLift > 0.0f)
         {
             PortModels3DDraw::SetLastSunLift(shadowLift);
         }
+        if (layerZ > 0.0f)
+        {
+            PortModels3DDraw::SetLastDepthZ(layerZ);
+        }
         sInstances++;
+        if (pLightsKey)
+        {
+            PortModels3DDraw::AddSprite(pLightsKey, cardX, cardY, cardZ, cardW, cardH, cardAngle, false);
+            PortModels3DDraw::SetLastFade(fade);
+            PortModels3DDraw::SetLastUnlitCard(true);
+            if (layerZ > 0.0f)
+            {
+                PortModels3DDraw::SetLastDepthZ(layerZ);
+            }
+            sInstances++;
+        }
         return true;
     };
     // Turn 510: in the top-down 3D view the colour picture is the game's sprites (the billboard), but a car or a
@@ -10355,6 +10555,7 @@ void ResetLevel()
     InvalidateLampShadowTiles();
     sTopDownShadowValid = false;
     sPedLooks.clear();
+    sDerivedSprites.clear();
     PortModels3DDraw::ResetLevel();
     ResetAimedCar();
 }

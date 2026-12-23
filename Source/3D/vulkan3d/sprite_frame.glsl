@@ -21,3 +21,7 @@ layout(set = 0, binding = 13, std140) uniform SpriteFrame
 // Turn 593: soft particles — the fade distance in cells for this quad (models_sprite.frag.glsl), from the
 // SpriteDraw the capture recorded (models3d_draw.cpp CaptureSpriteDraw).
 #define uSoftFx (sf.mRows[4].x)
+// Turn 633: the top-down 3D view's card depth plane (the game's sprite layer, 0 = the card's own world z) and the
+// unlit flag of the car's night-light overlay (Sprite::Draw's light-delta quad).
+#define uSpriteDepthZ (sf.mRows[4].y)
+#define uSpriteUnlit (sf.mRows[4].z)

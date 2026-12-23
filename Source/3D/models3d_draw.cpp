@@ -137,6 +137,9 @@ GLint sSpriteSceneDepth, sSpriteSoftFx, sSpriteScreenSize;
 // Turn 570: off by default — the cards go through the full scene Shade (sun, shadows, GI/AO, fog) like the world
 // and the 3D models; REG2_3D_SPRITEPLAIN=1 restores the flat 2D lighting for an A/B.
 GLint sSpritePlain;
+// Turn 633: the top-down card's depth plane (the game's sprite layer, 0 = the card's own z) and the unlit flag of
+// the car's night-light overlay.
+GLint sSpriteDepthZ, sSpriteUnlit;
 PortPass3D::LightUniforms sSpriteLight;
 GLuint sSpriteVao, sSpriteVbo;
 struct SpriteTex
@@ -1800,6 +1803,24 @@ void SetLastSunLift(float lift)
     sInstances.back().mSunLift = lift > 0.0f ? lift : 0.0f;
 }
 
+void SetLastDepthZ(float z)
+{
+    if (sInstances.empty())
+    {
+        return;
+    }
+    sInstances.back().mDepthZ = z > 0.0f ? z : 0.0f;
+}
+
+void SetLastUnlitCard(bool on)
+{
+    if (sInstances.empty())
+    {
+        return;
+    }
+    sInstances.back().mUnlitCard = on;
+}
+
 void SetSpriteLoader(SpriteLoader pLoader)
 {
     sSpriteLoader = pLoader;
@@ -2182,6 +2203,8 @@ bool Ensure(const GLFuncs& gl)
         sSpriteSoft = PortShader::Uniform(gl, sprites, "uSpriteSoft");
         sSpriteSunLift = PortShader::Uniform(gl, sprites, "uSpriteSunLift");
         sSpritePlain = PortShader::Uniform(gl, sprites, "uSpritePlain");
+        sSpriteDepthZ = PortShader::Uniform(gl, sprites, "uSpriteDepthZ");
+        sSpriteUnlit = PortShader::Uniform(gl, sprites, "uSpriteUnlit");
         sSpriteSceneDepth = PortShader::Uniform(gl, sprites, "uSceneDepth");
         sSpriteSoftFx = PortShader::Uniform(gl, sprites, "uSoftFx");
         sSpriteScreenSize = PortShader::Uniform(gl, sprites, "uScreenSize");
@@ -7867,7 +7890,7 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
 // and depth state of the draw (alpha or additive, depth write, depth test).
 void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float width, float height, float angle,
                        bool flat, float emissive, float soft, float lift, float plain, const float* pTint, int blend,
-                       int depthWrite, int depthTest, float softFx = 0.0f)
+                       int depthWrite, int depthTest, float softFx = 0.0f, float depthZ = 0.0f, float unlit = 0.0f)
 {
     PortVkModels::SpriteDraw draw;
     memset(&draw, 0, sizeof(draw));
@@ -7892,6 +7915,8 @@ void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float
     draw.mDepthWrite = depthWrite;
     draw.mDepthTest = depthTest;
     draw.mSoftFx = softFx;
+    draw.mDepthZ = depthZ;
+    draw.mUnlit = unlit;
     PortVkModels::AddSpriteDraw(draw);
 }
 } // namespace
@@ -8018,6 +8043,8 @@ void Draw(const GLFuncs& gl)
             gl.glUniform1f(sSpriteSoft, 0.0f);
             gl.glUniform1f(sSpriteSunLift, 0.0f);
             gl.glUniform1f(sSpritePlain, 0.0f);
+            gl.glUniform1f(sSpriteDepthZ, 0.0f);
+            gl.glUniform1f(sSpriteUnlit, 0.0f);
             gl.glUniform1i(sSpriteSheet, 0);
             gl.glBindSampler(0, 0);
             gl.glBindSampler(1, 0);
@@ -8132,6 +8159,8 @@ void Draw(const GLFuncs& gl)
                 gl.glUniform1f(sSpriteAngle, instance.mAngle);
                 gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
                 gl.glUniform1f(sSpriteSunLift, instance.mSunLift);
+                gl.glUniform1f(sSpriteDepthZ, instance.mDepthZ);
+                gl.glUniform1f(sSpriteUnlit, instance.mUnlitCard ? 1.0f : 0.0f);
 #if defined(REG2_VK3D)
                 if (PortVkModels::Capturing())
                 {
@@ -8142,7 +8171,7 @@ void Draw(const GLFuncs& gl)
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f,
                                       instance.mSunLift, plainCards ? 1.0f : 0.0f, white,
                                       topDownCards ? 0 : (fading ? 1 : 0), (fading || topDownCards) ? 0 : 1,
-                                      topDownCards ? 1 : 1);
+                                      topDownCards ? 1 : 1, instance.mDepthZ, instance.mUnlitCard ? 1.0f : 0.0f);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())
@@ -9440,6 +9469,8 @@ void Draw(const GLFuncs& gl)
             gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
             gl.glUniform1f(sSpriteSoft, 0.0f);
             gl.glUniform1f(sSpritePlain, 0.0f);
+            gl.glUniform1f(sSpriteDepthZ, 0.0f);
+            gl.glUniform1f(sSpriteUnlit, 0.0f);
             gl.glUniform1i(sSpriteSheet, 0);
             gl.glBindSampler(0, 0);
             ModelActiveTexture(gl, 0);
@@ -9504,6 +9535,8 @@ void Draw(const GLFuncs& gl)
         gl.glUniform1i(sSpriteSheet, 0);
         gl.glUniform1f(sSpriteSoft, 1.0f);
         gl.glUniform1f(sSpritePlain, 0.0f);
+        gl.glUniform1f(sSpriteDepthZ, 0.0f);
+        gl.glUniform1f(sSpriteUnlit, 0.0f);
         // Turn 593: soft particles — the scene's depth up to now (world, models, sprite cards) copied into a
         // texture the quads read (unit 12), so one meeting a wall or the street fades out instead of cutting an
         // edge. Flat quads and the no-depth ones (the muzzle flash over the bodies) keep the fade at 0.

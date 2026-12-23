@@ -63,6 +63,13 @@ struct Instance
     // lie under their own shadow-only model, so their sun and lamp shadows are queried at the model's roof, the way
     // the classic top-down view lifts a car's sprite query (PortTdSprites::SetCarSpriteShadowLift).
     float mSunLift = 0.0f;
+    // Turn 633: the depth plane a top-down 3D view sprite card is depth-tested at (world z): the sprite's own game
+    // layer (Sprite::ComputeZLayer + 1 — the top of the layer whose blocks the classic 2D renderer draws before the
+    // sprite), so a ramp surface under the card cannot clip it. 0 keeps the card's own world z.
+    float mDepthZ = 0.0f;
+    // Turn 633: the car's night-light overlay card (the game's own light deltas drawn as a second colour-keyed quad
+    // over the car at dusk/night, Sprite::Draw's pgbh_DrawQuad(128, ...)): unlit, the art as it is.
+    bool mUnlitCard = false;
     // A static map piece (the crane mast): never faded out by the game's body drawing range.
     bool mAlwaysDrawn;
     // A ground decal: a skid mark or a blood pool lies on the floor at the sprite's own angle instead of standing
@@ -323,6 +330,12 @@ void SetLastShadowOnly(bool on);
 // Turn 540: lifts the shadow lookups of the last sprite card added by `lift` cells, so the card lying under its own
 // shadow-only model is lit as its roof is (no self-shadow). 0 puts the query back on the card.
 void SetLastSunLift(float lift);
+// Turn 633: the depth plane (world z) the last sprite card added is depth-tested at — the top-down 3D view passes
+// the game's own sprite layer (Sprite::ComputeZLayer + 1) so the ramp under a card does not clip it. 0 puts the
+// depth test back on the card's own world z.
+void SetLastDepthZ(float z);
+// Turn 633: draws the last sprite card added unlit (no scene shading, no fog): the car's night-light overlay.
+void SetLastUnlitCard(bool on);
 // Turn 540: the top-down 3D view draws the game's 2D picture on the 3D frame: the sprite cards there are drawn over
 // the world in the game's own order (no depth test) with the art's own pixels (GL_NEAREST, as the 2D view draws
 // them) instead of the upscaled texture and depth-tested billboards of the 3D view.

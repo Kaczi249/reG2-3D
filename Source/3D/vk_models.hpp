@@ -61,6 +61,10 @@ struct SpriteDraw
     // Turn 593: soft particles — the fade distance in cells for this quad (SpriteFrame row 4.x, uSoftFx): 0 for
     // ordinary cards, flames, flat decals and the no-depth quads.
     float mSoftFx;
+    // Turn 633: the top-down 3D view's card depth plane (the game's own sprite layer, 0 = the card's own world z) and
+    // the unlit flag of the car's night-light overlay (SpriteFrame row 4.y/4.z, uSpriteDepthZ/uSpriteUnlit).
+    float mDepthZ;
+    float mUnlit;
     float mTint[4];
     int mBlend;       // 0 = alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), 1 = additive (SRC_ALPHA, ONE)
     int mDepthWrite;  // 1 = on (the sprite cards), 0 = off (flames, effects)

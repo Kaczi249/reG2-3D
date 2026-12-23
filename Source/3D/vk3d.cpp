@@ -4737,6 +4737,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             pRows[15] = pDraw->mPlain;
             // The copy is undefined before the shot's first pass ends: the fade waits for the second one.
             pRows[16] = o.mPrevDepthInit ? pDraw->mSoftFx : 0.0f;
+            pRows[17] = pDraw->mDepthZ;
+            pRows[18] = pDraw->mUnlit;
             auto groupIt = spriteGroupIndex.find(pDraw->mTexture);
             if (groupIt == spriteGroupIndex.end())
             {

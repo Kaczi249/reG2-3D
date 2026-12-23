@@ -39,6 +39,9 @@ uniform float uSpriteSunLift;
 uniform float uSpritePlain;
 #endif
 #ifndef REG2_VK_UNIFORMS
+uniform float uSpriteUnlit;
+#endif
+#ifndef REG2_VK_UNIFORMS
 // Turn 593: soft particles — the scene-depth copy the effect quads sample (models3d_draw.cpp), the fade distance
 // in cells (0 = off), the uniform the fragment reads from the vertex stage (uFlat: a flat quad is a decal on the
 // ground and keeps its edge) and the camera's near/far for the depth linearisation (camera.glsl is vertex-only on
@@ -114,6 +117,13 @@ void main()
   if (uEmissive > 0.5)
   {
     REG2_OUT_COLOUR(vec4(clamp(texel.rgb * 0.55, 0.0, 1.0), 1.0));
+    return;
+  }
+  // Turn 633: the car's night-light overlay — the game's light deltas drawn as a second colour-keyed, unlit quad
+  // over the car at dusk/night (Sprite::Draw's pgbh_DrawQuad(128, ...)): the art as it is.
+  if (uSpriteUnlit > 0.5)
+  {
+    REG2_OUT_COLOUR(vec4(texel.rgb, uSpriteTint.a));
     return;
   }
   // Turn 559: the top-down 3D view's cards took the original 2D sprite colours — the art times the level's flat

@@ -21995,3 +21995,41 @@ itself (`PreRender`/`Quad`/`BuildCasings`), projected to screen quads in 2D and 
   79`); no GL/Vulkan errors, fps unchanged.
 - **Next on item 38:** `blastextras` (blast cloud, scorch, shards, embers), `weather` (rain, splash rings), then
   `heat_haze` and the 2D-only `blood_effects` / `gore`.
+
+## Turn 633 — top-down sprite cards use the original Sprite::Draw logic: damage / door-opening texture, night lights overlay and the sprite's own map layer (ramps)
+
+The user: the top-down sprites had no door-opening animation, showed no damage (the art never changed), and a sprite
+driving on a ramp was cut off / hidden under the texture. "The game code got broken — in the original port everything
+worked": the classic 2D renderer's `Sprite::Draw` does all three and the top-down 3D view's `HideSprite` bypassed it.
+
+- **What was bypassed.** `Sprite::Draw` (`Source/sprite.cpp`) picks a car's texture through the game's damage mask
+  (`pCar->mDamagedAreas.GetOrBuildDamageMask`, which applies the delta bits of `mDamagedAreas` — the damage deltas and
+  the door-opening animation frames `Car_Door::Service` sets — to a copy of the sprite and returns the mask cache's
+  `STexture`), at dusk/night masks the light bits per car kind (`HasBottomLeftRoofLight`/`IsFbiCar` → `kGlobalMask0/1/2`,
+  `ClearGlobalFlags`) and draws the light deltas as a second, unlit colour-keyed quad (`pgbh_DrawQuad(128, …)`), and
+  the 2D map renderer depth-orders every sprite by `Sprite::ComputeZLayer()` — after the map blocks of its layer,
+  before the layer above, with no per-pixel depth test against the terrain. `HideSprite` returns true before any of
+  that, and its card sampled the base `GetSpriteTexture` at the sprite's own z: a car never changed its picture (door
+  frames, scratches) and a ramp surface above the card clipped it.
+- **Fix (`Source/3D/frame3d.cpp`):**
+  - `CarCardTextures(Sprite*, pBase, &pBody, &pLights)` runs the original `Sprite::Draw` sequence for a car: sprite
+    true index + `GetTruePalette()`, the `PortDayNight::Lit()` global masks and `ClearGlobalFlags()`,
+    `GetOrBuildDamageMask(sprite_idx, bRet, palette, false)` (+ `SetCarDamageTextureSizeAndPalette` when `bRet`,
+    `GetCarDamageTexture`), restores `mDamagedAreas.m_var`; then at night `MaskWithGlobalFlags()` and the lights-only
+    mask (`bClearMask = true`) for the overlay. Each resulting `STexture` is snapshotted once into a `DerivedSprite`
+    (content key: sprite index, delta bits, palette + palette pointer, lights flag; RGBA via `SpritePixel`) because
+    the 48-slot mask cache reuses its `STexture`s for other cars; `LoadSpritePixels` serves the snapshot from the
+    `std::deque<DerivedSprite>` key, cleared in `ResetLevel`.
+  - `addBillboard` uses `pBodyKey` for the card and, when `pLightsKey` is set, adds the unlit lights overlay card right
+    after it (`SetLastUnlitCard`, `uSpriteUnlit`). `Instance::mUnlitCard` → fragment branch `vec4(texel.rgb, tint.a)`
+    before the plain/Shade paths (GL uniform + Vulkan `SpriteDraw::mUnlit` → `SpriteFrame` row 4.z).
+  - Ramp clipping: `Instance::mDepthZ` (`SetLastDepthZ`, GL `uSpriteDepthZ`, Vulkan `SpriteDraw::mDepthZ` →
+    `SpriteFrame` row 4.y) — `models_sprite.vert.glsl` projects the vertex at `vec3(w.x, w.y, uSpriteDepthZ)` and
+    writes `gl_Position.z = layerPoint.z * (gl_Position.w / layerPoint.w)`, keeping the card's on-screen xy/scale.
+    `addBillboard` passes `p->ComputeZLayer() + 1.0 + 0.02` in the top-down 3D view: on flat ground that equals the
+    old plane (e.g. layer 1 → 2.02), on a ramp `ComputeZLayer()` (+1 with `CheckSlopeTopInFootprint`) gives the top
+    of the layer's blocks, above the ramp surface and below a deck/wall of a higher layer.
+- **Measured** (hidden GL, bil, top-down 3D): at (199.5, 54.5, 2.40) on the Lubyanka ramp — before (a test build
+  with the depth plane switched off): only the sprite's shadow, the card clipped; with the layer plane 3.02: the ped
+  card is drawn, the same spot where the classic 2D frame shows it (`REG2_3D_TD2D=1`); (195, 54.5, 2.0) flat ground
+  unchanged. The user confirmed the game looks right after running it. Build clean (`sh tools/build3d.sh --target gta2`).

@@ -2323,6 +2323,22 @@ same silhouette the 3D view casts:
   `mPaintSource` copy when the analyser built one), so the top-down cards cannot see a sprite that `ReadCarLook` /
   `CarPartSamples` asked for as a car paint source first. (The GL top-down frame's post pass — its motion blur
   smeared the cards because the top-down camera follows the player — is skipped in top-down; see the post-pass note.)
+- **Turn 633: the top-down cards take the game's own sprite layer, damage/door texture and night lights.** The
+  classic 2D renderer (`Sprite::Draw`) swaps a car's texture for the damage mask (`DamageAreaFlags::GetOrBuildDamageMask`
+  over `mDamagedAreas`: the damage deltas and the door-opening animation bits `Car_Door::Service` sets), draws the
+  light deltas as a second, unlit colour-keyed quad at dusk/night (`pgbh_DrawQuad(128, …)`) and depth-orders the
+  sprite by `Sprite::ComputeZLayer()` (painted after the map blocks of its layer, before the layer above). The
+  top-down 3D view intercepted `Sprite::Draw` and showed only the base sprite texture depth-tested at its own z, so
+  cars never showed damage or open doors and a ramp clipped the card. `HideSprite`'s `addBillboard` now resolves the
+  car's card texture through `CarCardTextures` (the original sequence: `GetOrBuildDamageMask` + the global light
+  mask from `HasBottomLeftRoofLight` / `IsFbiCar`, `SetCarDamageTextureSizeAndPalette` when rebuilt) into a
+  `DerivedSprite` snapshot keyed by (sprite index, delta bits, palette, lights layer) — the mask cache's STexture is
+  reused by other cars, so its pixels are copied once per key and served by `LoadSpritePixels` — and at dusk/night
+  adds the lights-only quad (`Instance::mUnlitCard` → `uSpriteUnlit`, GL and Vulkan). The card's depth test uses
+  `Instance::mDepthZ` (`SetLastDepthZ`, GL uniform `uSpriteDepthZ`, Vulkan `SpriteDraw::mDepthZ` → `SpriteFrame` row
+  4.y): the sprite vertex shader projects the vertex at `w.xy, uSpriteDepthZ` and keeps that depth while the card
+  stays at its own world position on screen. `HideSprite` passes `ComputeZLayer() + 1 + 0.02` there, which for a flat
+  ground sprite is the same plane it used before and on a ramp is the top of the sprite's layer.
 
 - A card lying under its own shadow-only model (turn 510) queries the shadow maps at the model's roof:
   `Instance::mSunLift` / `SetLastSunLift`, set in `HideSprite`'s `shadowModel` block to

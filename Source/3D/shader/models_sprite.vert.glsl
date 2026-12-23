@@ -27,6 +27,9 @@ uniform float uLampBroken;
 uniform float uFlat;
 #endif
 #ifndef REG2_VK_UNIFORMS
+uniform float uSpriteDepthZ;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec2 vUv;
 out vec3 vWorld;
 CAMERA_GLSL
@@ -84,6 +87,15 @@ void main()
   // The stand-in is a flat cut-out: it only has to be in the depth map, not to shade itself.
   gl_Position = uShadowPass > 1.5 ? ProjectLamp(w) :
                 (uShadowPass > 0.5 ? ProjectLight(w) : ProjectWorld(w, dir));
+  // Turn 633: the top-down 3D view depth-tests its cards at the game's own sprite layer (uSpriteDepthZ, the top of
+  // the layer whose blocks the classic 2D renderer draws before the sprite): a ramp surface under the card then
+  // cannot clip it, while higher geometry still covers it. The card keeps its own world position on screen.
+  if (uShadowPass < 0.5 && uSpriteDepthZ > 0.0)
+  {
+    vec3 dirDepth;
+    vec4 layerPoint = ProjectWorld(vec3(w.x, w.y, uSpriteDepthZ), dirDepth);
+    gl_Position.z = layerPoint.z * (gl_Position.w / layerPoint.w);
+  }
 #ifdef REG2_VK_UNIFORMS
   gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
   gl_Position.y = -gl_Position.y;

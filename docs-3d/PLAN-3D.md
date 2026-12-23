@@ -1573,3 +1573,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 632: open item 38 step 4 — `gun_fx` on the shared layer: puffs and casings emit `PortParticles` quads (smoke 0,
   casing 5; the air casing at ground + mZ, flat when stopped), the pre-rendered casing atlas / 2D path / LayerOf
   removed (−202 / +63); classic 2D, top-down 3D camera and TPP draw the same casings and smoke.
+- 633: top-down sprite cards follow the original `Sprite::Draw` logic — car cards use the game's damage / door-delta
+  mask texture (`CarCardTextures`, `DerivedSprite` snapshots) plus the unlit night-lights overlay (`uSpriteUnlit`),
+  and are depth-tested at `Sprite::ComputeZLayer() + 1` (`Instance::mDepthZ` / `uSpriteDepthZ`) so a ramp cannot clip
+  them.
