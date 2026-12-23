@@ -93,9 +93,45 @@ void ConsiderSegment(const RouteFinder& rf, const JunctionSegment& seg, bool hor
     }
 }
 
+// A street to a neighbouring junction, by its length in blocks.
+struct Street
+{
+    int mTo;
+    float mLength;
+};
+typedef std::vector<std::vector<Street>> Streets; // by junction
+
+// Every street both ways, so there is a way between any two places that streets connect. Against the traffic it counts
+// longer: a block back up a one-way street rather than a long way round.
+Streets StreetsOf(const RouteFinder& rf)
+{
+    const float kWrongWay = 3.0f;
+    Streets streets(kMaxJunctions);
+    for (int u = 1; u < kMaxJunctions; u++)
+    {
+        const Junction& ju = rf.mJunctions[u];
+        const Link* links[4] = {&ju.mN, &ju.mS, &ju.mE, &ju.mW};
+        for (const Link* pLink : links)
+        {
+            const int v = pLink->GetIndex_0040CE90();
+            if (!v || !pLink->IsEnabled() || !ValidJunction(ju) || !ValidJunction(rf.mJunctions[v]))
+            {
+                continue;
+            }
+            float ux, uy, vx, vy;
+            JunctionCentre(ju, &ux, &uy);
+            JunctionCentre(rf.mJunctions[v], &vx, &vy);
+            const float length = sqrtf((vx - ux) * (vx - ux) + (vy - uy) * (vy - uy));
+            streets[u].push_back(Street{v, length});
+            streets[v].push_back(Street{u, length * kWrongWay});
+        }
+    }
+    return streets;
+}
+
 // The component of the RGEN road graph each junction is in, so a start and an end on different islands never make the
 // search fail across a dead component.
-int JunctionComponents(const RouteFinder& rf, int* pComp)
+int JunctionComponents(const RouteFinder& rf, const Streets& streets, int* pComp)
 {
     for (int i = 0; i < kMaxJunctions; i++)
     {
@@ -117,16 +153,12 @@ int JunctionComponents(const RouteFinder& rf, int* pComp)
         {
             const int u = stack.back();
             stack.pop_back();
-            const Junction& ju = rf.mJunctions[u];
-            const Link* links[4] = {&ju.mN, &ju.mS, &ju.mE, &ju.mW};
-            for (const Link* pLink : links)
+            for (const Street& street : streets[u])
             {
-                const int v = pLink->GetIndex_0040CE90();
-                if (v > 0 && v < kMaxJunctions && pLink->IsEnabled() && ValidJunction(rf.mJunctions[v]) &&
-                    pComp[v] == 0)
+                if (!pComp[street.mTo])
                 {
-                    pComp[v] = count;
-                    stack.push_back(v);
+                    pComp[street.mTo] = count;
+                    stack.push_back(street.mTo);
                 }
             }
         }
@@ -137,8 +169,9 @@ int JunctionComponents(const RouteFinder& rf, int* pComp)
 // Dijkstra over the junction graph inside component comp, from the two ends of the start segment to the two ends of
 // the end segment; pOut gets the route from the start road point through the junction centres to the end road point
 // and the destination.
-bool RouteInComponent(const RouteFinder& rf, const RoadHit& start, const RoadHit& end, float playerX, float playerY,
-                      float targetX, float targetY, int comp, const int* pComp, std::vector<Pt>* pOut)
+bool RouteInComponent(const RouteFinder& rf, const Streets& streets, const RoadHit& start, const RoadHit& end,
+                      float playerX, float playerY, float targetX, float targetY, int comp, const int* pComp,
+                      std::vector<Pt>* pOut)
 {
     float dist[kMaxJunctions];
     int prev[kMaxJunctions];
@@ -182,25 +215,12 @@ bool RouteInComponent(const RouteFinder& rf, const RoadHit& start, const RoadHit
             break;
         }
         used[u] = true;
-        const Junction& ju = rf.mJunctions[u];
-        float ux, uy;
-        JunctionCentre(ju, &ux, &uy);
-        const Link* links[4] = {&ju.mN, &ju.mS, &ju.mE, &ju.mW};
-        for (const Link* pLink : links)
+        for (const Street& street : streets[u])
         {
-            const int v = pLink->GetIndex_0040CE90();
-            if (v <= 0 || v >= kMaxJunctions || !pLink->IsEnabled() || pComp[v] != comp || used[v] ||
-                !ValidJunction(rf.mJunctions[v]))
+            if (dist[u] + street.mLength < dist[street.mTo])
             {
-                continue;
-            }
-            float vx, vy;
-            JunctionCentre(rf.mJunctions[v], &vx, &vy);
-            const float w = sqrtf((vx - ux) * (vx - ux) + (vy - uy) * (vy - uy));
-            if (dist[u] + w < dist[v])
-            {
-                dist[v] = dist[u] + w;
-                prev[v] = u;
+                dist[street.mTo] = dist[u] + street.mLength;
+                prev[street.mTo] = u;
             }
         }
     }
@@ -278,8 +298,9 @@ bool BuildRoute(float playerX, float playerY, float targetX, float targetY, std:
         return false;
     }
     const RouteFinder& rf = *gRouteFinder;
+    const Streets streets = StreetsOf(rf);
     int comp[kMaxJunctions];
-    const int compCount = JunctionComponents(rf, comp);
+    const int compCount = JunctionComponents(rf, streets, comp);
     if (compCount <= 0)
     {
         return false;
@@ -352,7 +373,7 @@ bool BuildRoute(float playerX, float playerY, float targetX, float targetY, std:
             add(targetX, targetY);
             return pOut->size() >= 2;
         }
-        if (RouteInComponent(rf, s, e, playerX, playerY, targetX, targetY, cand.mComp, comp, pOut))
+        if (RouteInComponent(rf, streets, s, e, playerX, playerY, targetX, targetY, cand.mComp, comp, pOut))
         {
             return true;
         }
