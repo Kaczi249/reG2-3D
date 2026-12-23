@@ -19,6 +19,7 @@
 #include <cstring>
 #include <cstdint>
 #include <map>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -8279,9 +8280,16 @@ void Draw(const GLFuncs& gl)
         sDbgPlanMs += NowMs() - planT0;
     }
     static const bool sFadeDbg = getenv("REG2_3D_FADEDBG") != nullptr;
-    for (size_t i = 0; i < sInstances.size(); i++)
+    // A fading body comes after the solid ones, which its depth would hide. It is drawn twice: first at alpha 0, which
+    // leaves only its depth, so that its near side then hides its far side (the collar showed through the head).
+    std::vector<size_t> order(sInstances.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    bool depthOnly = false;
+    for (size_t n = 0; n < order.size(); n += depthOnly ? 0 : 1)
     {
-        const Instance& instance = sInstances[i];
+        const bool depthDone = depthOnly;
+        depthOnly = false;
+        const Instance& instance = sInstances[order[n]];
         // Turn 510: a shadow-only caster (the top-down 3D view's car and body models) draws only into the depth
         // passes — the colour and mirror passes show the game's sprite for it.
         if (instance.mShadowOnly && colorPass)
@@ -8317,6 +8325,27 @@ void Draw(const GLFuncs& gl)
             const float dy = instance.mY - viewCam.mEye.mY;
             const float dz = instance.mZ - viewCam.mEye.mZ;
             viewDist = sqrtf(dx * dx + dy * dy + dz * dz);
+        }
+        // How far out into the game's own drawing range this body stands: 1 at the near end, 0 at the far edge, where
+        // the game stops drawing its sprite and the model would otherwise vanish in one frame. Close in, a body also
+        // fades out of the way: with the boom squeezed against a wall the camera ends up inside the character and he
+        // used to fill the screen as an opaque block, which is what the old first-person switch was working around.
+        float nearFade = 1.0f;
+        if (colorPass && pModel && pModel->mKind == 1)
+        {
+            nearFade = (viewDist - kNearFadeStart) / (kNearFadeEnd - kNearFadeStart);
+            nearFade = nearFade < 0.0f ? 0.0f : (nearFade > 1.0f ? 1.0f : nearFade);
+            nearFade = nearFade * nearFade * (3.0f - 2.0f * nearFade);
+        }
+        const float fade = nearFade * instance.mFade * instance.mSmoothFade;
+        if (fade <= 0.0f)
+        {
+            continue;
+        }
+        if (colorPass && fade < 1.0f && n < sInstances.size())
+        {
+            order.push_back(order[n]);
+            continue;
         }
         if (colorPass)
         {
@@ -8545,18 +8574,9 @@ void Draw(const GLFuncs& gl)
                                                 : 0.0f);
         // A pedestrian wears its sprite's own (already lit) palette; a car and the props are lit by the street.
         ModelUniform1f(gl, uSelfLit, pModel && pModel->mKind == 1 ? 0.62f : 0.0f);
-        // How far out into the game's own drawing range this body stands: 1 at the near end, 0 at the far edge, where
-        // the game stops drawing its sprite and the model would otherwise vanish in one frame. Close in, a body also
-        // fades out of the way: with the boom squeezed against a wall the camera ends up inside the character and he
-        // used to fill the screen as an opaque block, which is what the old first-person switch was working around.
-        float nearFade = 1.0f;
-        if (colorPass && pModel && pModel->mKind == 1)
-        {
-            nearFade = (viewDist - kNearFadeStart) / (kNearFadeEnd - kNearFadeStart);
-            nearFade = nearFade < 0.0f ? 0.0f : (nearFade > 1.0f ? 1.0f : nearFade);
-            nearFade = nearFade * nearFade * (3.0f - 2.0f * nearFade);
-        }
-        ModelUniform1f(gl, uFade, nearFade * instance.mFade * instance.mSmoothFade);
+        depthOnly = colorPass && fade < 1.0f && !depthDone;
+        ModelUniform1f(gl, uFade, depthOnly ? 0.0f : fade);
+        gl.glDepthFunc(depthDone ? GL_LEQUAL : GL_LESS);
         // Damage scratches and soot are tied to the body's own space (models.frag.glsl); this per-instance seed,
         // taken from the car's game sprite key, keeps two cars of the same model from wearing the same pattern.
         {
@@ -9375,6 +9395,7 @@ void Draw(const GLFuncs& gl)
             }
         }
     }
+    gl.glDepthFunc(GL_LESS);
     // The flame stream: the game's own flamethrower particles are drawn after the bodies, additive and unlit, so
     // the overlapping frames join into a continuous jet from the muzzle instead of dark cut-out cards covering the
     // shooter. Depth test keeps them behind walls and bodies in front of them; they write no depth so the puffs

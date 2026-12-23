@@ -581,6 +581,8 @@ its position, angle and identifier from the same call that would have drawn the 
   body is never tagged (a warp keeps him solid), and the top-down 3D view / the view swoop call `ResetModelFades` so
   the sprites there never get model ghosts. `REG2_3D_MODELFADEBG=1` logs each in/out with the sprite key;
 - a vehicle or character **without** a model also gets a billboard instead of a hole.
+- A model that fades, for whatever reason, is drawn after the solid ones and twice: its depth first (`uFade` 0), then
+  itself, so that its far side does not show through its near side.
 
 Instances accumulate while the game draws a frame, and `PortModels3DDraw::Clear()` is called **after** drawing
 the models in `Hud::DrawGui` — the next frame starts with an empty list.

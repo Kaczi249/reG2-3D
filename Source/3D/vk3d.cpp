@@ -2679,7 +2679,7 @@ bool CreateModelSampler(VkFilter magFilter, VkSampler* pSampler, bool repeat = f
 }
 
 // The model program's pipeline (shader/models.vert.glsl + models.frag.glsl in Vulkan flavour): the GL vertex format
-// (pos, nrm, uv, 4 joints, 4 weights = 16 floats), culling off like the GL pass, depth test LESS + write, and the
+// (pos, nrm, uv, 4 joints, 4 weights = 16 floats), culling off like the GL pass, depth test LEQUAL + write, and the
 // colour pass's blend (SRC_ALPHA / ONE_MINUS_SRC_ALPHA, alpha ONE / ONE_MINUS_SRC_ALPHA) for the body fade.
 VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
                               unsigned int colourCount = 2, bool lampBias = false)
@@ -2744,7 +2744,7 @@ VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depthStencil.depthTestEnable = VK_TRUE;
     depthStencil.depthWriteEnable = VK_TRUE;
-    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL; // a fading body is drawn twice (models3d_draw.cpp)
     VkPipelineColorBlendAttachmentState blendAttachment = {};
     blendAttachment.blendEnable = VK_TRUE;
     blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
