@@ -4075,12 +4075,15 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
                                        0x3443, 0, 0x3444, 0, 0x3038};
     const int attribsPlain[] = {0x3057, w, 0x3056, h, 0x3271, 0x52474241, 0x3272, fd, 0x3273,
                                 static_cast<int>(pFrame->mOffset), 0x3274, static_cast<int>(pFrame->mPitch), 0x3038};
-    void* pImage = sCreateImageKhr(sGetCurrentDisplay(), sGetCurrentContext(), 0x3270, nullptr,
+    // Turn 654: EGL_LINUX_DMA_BUF_EXT takes EGL_NO_CONTEXT — Mesa answered EGL_BAD_PARAMETER (0x300c) to the
+    // current context that was passed here, so the import had never worked on this machine and every frame went
+    // back through the readback (1.2 ms) and the upload.
+    void* pImage = sCreateImageKhr(sGetCurrentDisplay(), nullptr, 0x3270, nullptr,
                                    sHaveModifiers ? attribsWithModifier : attribsPlain);
     if (!pImage && sHaveModifiers)
     {
         const int errWith = sGetError ? sGetError() : 0;
-        pImage = sCreateImageKhr(sGetCurrentDisplay(), sGetCurrentContext(), 0x3270, nullptr, attribsPlain);
+        pImage = sCreateImageKhr(sGetCurrentDisplay(), nullptr, 0x3270, nullptr, attribsPlain);
         fprintf(stderr, "[render3d] shared frame: eglCreateImageKHR with the linear modifier failed (0x%x), plain %s\n",
                 errWith, pImage ? "worked" : "failed too");
     }

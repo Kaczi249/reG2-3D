@@ -135,8 +135,9 @@ struct Sun
     float mStrength = 1.0f;
     // Turn 329: the global ambient illumination — a sky/ground hemisphere added on top of the flat `mAmbient`.
     // An up-facing surface takes `mAmbientSky`, a wall or an underside `mAmbientGround` (ground bounce), times
-    // `mAmbientHemi`: 0 in full daylight (the by-day 3D <-> top-down parity is the flat number alone) and 1 at
-    // night/dusk. `Shade` multiplies the sum by the AO, as it does the flat ambient.
+    // `mAmbientHemi`. Since turn 549 it is a physical irradiance pair at every hour; since turn 654 the by-day sky
+    // is 1.26/1.33/1.44 of the level's own flat ambient (was 1.50/1.58/1.72), so the sunlit street is no longer lit
+    // half again on top of the top-down picture. `Shade` multiplies the sum by the AO, as it does the flat ambient.
     Vec3 mAmbientSky;
     Vec3 mAmbientGround;
     float mAmbientHemi = 0.0f;

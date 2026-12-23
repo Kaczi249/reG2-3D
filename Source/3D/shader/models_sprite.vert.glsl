@@ -30,6 +30,12 @@ uniform float uFlat;
 uniform float uSpriteDepthZ;
 #endif
 #ifndef REG2_VK_UNIFORMS
+// Turn 654: the effect pass flag (1 for the port's own effect quads, 0 for the game's sprite cards; the fragment
+// stage reads the same uniform). Vulkan gets it from the SpriteFrame block (sprite_frame.glsl), the GL program
+// from models_sprite.frag.glsl's declaration.
+uniform float uSpriteSoft;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec2 vUv;
 out vec3 vWorld;
 CAMERA_GLSL
@@ -63,7 +69,13 @@ void main()
   vec2 spun = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
   float down = clamp(-uFwd.z, 0.0, 1.0);
   float lying = smoothstep(0.80, 0.95, down);
-  vec2 turn = mix(corner, spun, lying);
+  // Turn 654: an effect quad's angle is a turn in the camera's own plane (uSoftFx/uSpriteSoft pass): the beam cone
+  // of a headlight is built with atan2f(up·dir, right·dir) of the beam as the camera sees it, a rain streak with its
+  // screen slant, a fireball with its spin. It used to be dropped outside the top-down view (turn = corner), so a
+  // beam drawn from behind a car lay along the screen's own x axis instead of along the road. The game's sprite cards
+  // keep the old rule: their uAngle is the object's ground yaw and must not roll the card from the side.
+  float effect = step(0.5, uSpriteSoft);
+  vec2 turn = mix(corner, spun, max(lying, effect));
   vec3 centre = uCentre - vec3(0.0, 0.0, lying * (uSize.y * 0.5 - 0.02));
   if (uShadowPass > 0.5)
   {

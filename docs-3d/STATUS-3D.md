@@ -22921,3 +22921,52 @@ triangles 4 794 → **4 722**, slivers 70 → 66, crossings 0, inverted winding 
 and bottom views show the deck recessed between the pods with a prong each side, and a hidden game run on the model
 test stand (Tank, skin 48) shows the notched tail from behind. Lowest plan scores now: Train FB (061, 0.9211), Box
 Car (006, 0.9261), Transporter (066, 0.9316).
+
+## Turn 654 — Vulkan: blown-out daylight, lamp halos, headlight cones pointing along the road, and a frame that was slow because of three leaked test instances
+
+The user's four Vulkan notes: "w dzień obraz jest przejaśrawiony, wygląda źle", "optymalizacja jest bardzo kiepsa",
+"usunąć/ukryć te bloby świetlne", "światła z lamp samochodów są rozjebane — jedna wisi w powietrzu przed i świeci w
+inną stronę" (a screenshot: a soft white ellipse lying on the road ahead-left of the car, its bright end at the left).
+
+- **Daytime over-brightness — the Vulkan ambient GI by day** (`frame3d.cpp SunForState`). Measured at noon, TPP at
+  90,96, 2560×1440, `REG2_3D_HOUR=12 REG2_3D_WEATHER=clear`, Vulkan against the OpenGL renderer (flat ambient, no GI):
+  whole frame mean **73.05/79.08/72.83** against GL **72.35/76.10/69.09** after the change, **65.56/70.73/65.57** at
+  the first try (1.06/1.11/1.21, too dark) and the old 1.50/1.58/1.72 was **+7.5 % over the flat ambient** (a cloudy
+  noon pair: 77.80/82.30/75.69 against GL 71.57/75.53/68.83, saturated pixels 4.38 % against 0.52 %). The `gi` is a
+  redistribution of the level's flat ambient — a roof or an open street takes the sky, a wall leans to the street's
+  bounce — it must not lift the whole day picture above the top-down one it is built from. New by-day values: sky
+  **{1.26, 1.33, 1.44}** (was 1.50/1.58/1.72), ground **{0.85, 0.77, 0.62}** (was 0.82/0.74/0.60); night and dusk keep
+  their values. Region check after: road 82.94/95.53/79.72 (GL 76.76/84.61/66.50), pavement 99.77/113.02/109.57 (GL
+  104.16/115.04/108.34), a canyon wall 22.30 (GL 26.88 — the GI's own redistribution), saturated pixels 1.83 % against
+  GL 1.38 % (nearly all of it the HUD and the bright horizon strip, the same in both). The stale comment on
+  `Sun.mAmbientHemi` (`pass3d.hpp`: "0 in full daylight") corrected too.
+- **Headlight cones pointing the wrong way — the effect quad's angle was dropped outside the top-down view**
+  (`shader/models_sprite.vert.glsl`). The billboard only rotated the quad by `uAngle` when the camera looked straight
+  down (`lying = smoothstep(0.80, 0.95, -uFwd.z)`), so in TPP every effect quad's angle was ignored: the beam cone
+  built with `atan2f(up·dir, right·dir)` (turn 605, `EmitLightShafts`) came out axis-aligned along the screen's own x
+  — a soft ellipse "hanging in the air and shining in another direction" — and so did the rain streak's slant, the
+  fireball spin and the debris rotation. The vertex shader now turns the billboard by `uAngle` for the effect pass
+  (`uSpriteSoft > 0.5` — set to 1.0 for the whole effect pass in `models3d_draw.cpp` and captured as
+  `SpriteDraw::mSoft` row 3.y in Vulkan; the GL vertex stage declares the same uniform, the fragment stage already
+  had it), and keeps the old rule for the game's sprite cards (their `uAngle` is the object's ground yaw and must not
+  roll the card from the side). Verified with `REG2_3D_TESTBEAM=90,99,1,0` in a night run: a diff of the frame with
+  `REG2_3D_LIGHTSHAFT` 1 against 0 shows the cone lying along the beam (throat at the lamp, widening away from it,
+  angled with the camera at yaw −0.35); `[shaftdbg] 61 lights -> 1 beams`.
+- **Light blobs hidden, the cone sized to the light** (`frame3d.cpp EmitLightShafts`). The round halo quad per lamp
+  (slot 11) is off by default — `REG2_3D_LIGHTHALO=1` brings it back. The beam cone (slot 10) was built from
+  2.6 × 0.85 of the light's range (8 cells for a headlight: a 21 × 7 cell quad, centred 10 cells ahead, far past the
+  pool the shader lights); it is now 0.75 × 0.30 of the range + 0.30 wide — matching `SceneLightContribution`'s cone
+  (reach 0.7·range, gaussian half width 0.06 + 0.58·ahead) — so a headlight's shaft starts at the lamp and ends with
+  its light. `[shaftdbg]` at 22:00: **0 halos, 1 beam** (the test beam).
+- **The frame really was slow — three leaked test instances were saturating the GPU.** `pgrep reG23D` showed five
+  hidden games: three from earlier turns (7 h 54 m, 5 h 23 m and 3 h 47 m old, 53–86 % CPU each), `gpu_busy_percent`
+  **100 %**. With them stopped the same Vulkan view (TPP at 90,96, hour 12, clear) runs **9.1–9.5 ms** a frame
+  (105–110 fps) against **6.9–7.0 ms** for the OpenGL renderer, where the same build measured 24–26 ms before. The
+  Vulkan frame's own numbers now (`REG2_3D_PROF`/`REG2_3D_VULKANFRAMEDBG`): compose 5.4–5.7 ms = shot 2560×1440
+  4.6–5.1 ms (build 1.05, GPU 2.6 [record 0.17, wait 2.4], readback 1.0–1.3) + the deferred 1280×720 mirror shot
+  1.3 ms when water/puddles are in view (0.01 ms otherwise), composite `post` 0.8 ms; `gpu stages: sky+world 1.2,
+  models 0.1, post 0.25, copy 0.20 ms`. Also: the EGL dma-buf import was passing the current GL context to
+  `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`, which Mesa answers with `EGL_BAD_PARAMETER` (0x300c); with
+  `EGL_NO_CONTEXT` (the spec's value) the error is `EGL_BAD_MATCH` (0x3009) — the import still fails on this
+  machine, so the readback and upload stay, but the call is at least no longer malformed.
+- **Note**: three earlier turns were numbered 651 in this log by parallel sessions; this turn's comments say 654.

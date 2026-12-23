@@ -1705,3 +1705,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      stępy pod track_top + box PAINT do krawędzi paka), zderzak tylko na czołach paków zamiast belki na całą
      szerokość, usunięte zakopane haki holownicze i oś wydechów kończona na ostatnim pierścieniu kadłuba. Plan IoU
      054: 0,9607 → 0,9835, trójkąty 4 794 → 4 722; flota 380 393 trójkątów, średnie plan IoU 0,9603, audyty czyste.
+654. Vulkan: dzień bez przejaśnienia (GI w dzień 1,50/1,58/1,72 → 1,26/1,33/1,44 nieba i 0,85/0,77/0,62 odbicia —
+     średnia klatki w południe 73,1/79,1/72,8 przy 72,4/76,1/69,1 w OpenGL), stożki świateł samochodów wzdłuż drogi
+     (kąt quada efektu był w TPP ignorowany — `models_sprite.vert.glsl` kręci billboardem gdy `uSpriteSoft > 0.5`,
+     więc deszcz, ogień i odłamki też mają swój kąt), halo lamp schowane domyślnie (`REG2_3D_LIGHTHALO=1` wraca),
+     stożek wielkości świateł (0,75 × 0,30 zakresu zamiast 2,6 × 0,85). Wydajność: trzy zaczepione od godzin ukryte
+     instancje testowe obciążały GPU w 100 % — po ich zamknięciu Vulkan 9,1–9,5 ms/klatkę przy 6,9 ms w OpenGL;
+     `eglCreateImageKHR` dostaje `EGL_NO_CONTEXT` (błąd 0x300c → 0x3009, import dma-buf nadal odmawiany).

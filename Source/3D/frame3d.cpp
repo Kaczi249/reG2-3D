@@ -1385,12 +1385,18 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     // level's own night ambient dims them with the picture; mAmbientHemi is the GI weight (REG2_3D_AMBIENTHEMI: 0
     // returns the flat ambient).
     {
+        // Turn 654: the by-day sky is 1.26/1.33/1.44 instead of 1.50/1.58/1.72: the GI redistributes the level's
+        // flat ambient (a roof or an open street takes the sky, a wall leans to the street's bounce), it should not
+        // lift the whole day picture above the top-down one it is built from. Measured at noon, same camera, clear
+        // weather (Vulkan default vs the OpenGL renderer, which has the flat ambient only): whole frame
+        // 65.6/70.7/65.6 against 72.4/76.1/69.1 at 1.06/1.11/1.21 — too dark; 77.8/82.3/75.7 at the old values —
+        // the user's "in the daytime the picture is over-lit". Night and dusk keep their values.
         const PortPass3D::Vec3 nightSky = {1.30f, 1.48f, 1.98f};
         const PortPass3D::Vec3 duskSky = {1.85f, 1.42f, 0.96f};
-        const PortPass3D::Vec3 daySky = {1.50f, 1.58f, 1.72f};
+        const PortPass3D::Vec3 daySky = {1.26f, 1.33f, 1.44f};
         const PortPass3D::Vec3 nightGround = {0.42f, 0.41f, 0.38f};
         const PortPass3D::Vec3 duskGround = {0.98f, 0.74f, 0.46f};
-        const PortPass3D::Vec3 dayGround = {0.82f, 0.74f, 0.60f};
+        const PortPass3D::Vec3 dayGround = {0.85f, 0.77f, 0.62f};
         const float skyWarmMix = dusk * 0.85f + lowSun * 0.45f;
         const PortPass3D::Vec3 skyBase = {nightSky.mX + (daySky.mX - nightSky.mX) * day,
                                           nightSky.mY + (daySky.mY - nightSky.mY) * day,
@@ -7823,11 +7829,19 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
 // rain: the strength follows the weather's fog density and rain. REG2_3D_LIGHTSHAFT=<f>: 0 turns it off, a number
 // scales the strength (default 1); read every frame, so the API `env` command A/Bs it in one process. Third-person
 // view only: the top-down frame lays quads flat in the map plane, where the billboard angle has another meaning.
+// Turn 654: the halos are hidden by default (they read as round blobs hanging over every lamp) — REG2_3D_LIGHTHALO=1
+// brings them back. The cones stay and are sized to the pool the shader lights (reach 0.7·range, the gaussian half
+// width 0.06 + 0.58·ahead in SceneLightContribution) instead of the 2.6 × 0.85 range quad that hung in the air.
 static void EmitLightShafts(const PortPass3D::DynamicLight* pLights, int count)
 {
     if (!PortLighting::Modern() || count <= 0)
     {
         return;
+    }
+    bool haloOn = false;
+    if (const char* pSwitch = getenv("REG2_3D_LIGHTHALO"))
+    {
+        haloOn = atoi(pSwitch) != 0;
     }
     float strength = 1.0f;
     if (const char* pSwitch = getenv("REG2_3D_LIGHTSHAFT"))
@@ -7875,8 +7889,9 @@ static void EmitLightShafts(const PortPass3D::DynamicLight* pLights, int count)
         // Nearer lamps glow brighter: the same inverse falloff the lights score with, gentle enough that a row of
         // street lamps keeps its far members.
         const float fade = kReach / (kReach + sqrtf(dist2));
-        // Every lamp gets its glow first: the light's own head seen through the night air. A beam's halo is the
-        // bulb at the headlight, an ordinary lamp's is the bulb of the lamp.
+        // The light's own head seen through the night air: a beam's halo is the bulb at the headlight, an ordinary
+        // lamp's is the bulb of the lamp. Hidden by default since turn 654 (REG2_3D_LIGHTHALO=1 brings them back).
+        if (haloOn)
         {
             const float size = (L.mBeam > 0.5f ? 0.75f : 0.50f + 0.17f * L.mRange) * mist;
             if (SphereInCameraView(camera, L.mPos, size * 0.5f + 0.2f))
@@ -7895,13 +7910,16 @@ static void EmitLightShafts(const PortPass3D::DynamicLight* pLights, int count)
             // the beam's own foreshortened by the view angle (dot with the camera's right/up axes) and its angle
             // the screen direction of the beam. The quad is a billboard at one depth, so the perspective between
             // the two ends is ignored — a soft additive glow does not show it. A beam pointing straight at the
-            // camera (or away) projects to nothing: its halo above already is the glow, so there is no cone.
+            // camera (or away) projects to nothing: there is no cone.
             const float ndx = L.mDirX / dlen, ndy = L.mDirY / dlen;
             const float vx = ndx * camera.mRight.mX + ndy * camera.mRight.mY;
             const float vy = ndx * camera.mUp.mX + ndy * camera.mUp.mY;
             const float foreshorten = sqrtf(vx * vx + vy * vy);
-            const float len = (L.mRange > 0.4f ? L.mRange * 2.6f : 1.2f) * (0.85f + 0.15f * mist);
-            const float wide = (L.mRange * 0.85f + 0.35f) * mist;
+            // Turn 654: sized to the pool the shader actually lights — the cone reaches 0.7·range along the beam
+            // (its gaussian half width is 0.06 + 0.58·ahead) — instead of the 2.6·range long, 0.85·range wide quad
+            // that hung in the air well past the light on the road.
+            const float len = (L.mRange > 0.4f ? L.mRange * 0.75f : 1.2f) * (0.85f + 0.15f * mist);
+            const float wide = (L.mRange * 0.30f + 0.30f) * mist;
             const float length = len * foreshorten;
             const float mx = L.mPos.mX + ndx * (len * 0.5f);
             const float my = L.mPos.mY + ndy * (len * 0.5f);
