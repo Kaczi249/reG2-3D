@@ -24118,3 +24118,12 @@ reads as tiles lying over the road.
 325 854 -> 176 794; kinds in bil: `bridge:road` 12 163, `gap:lid` 7 885, `bridge:wall` 4 181, `beam:wall` 1 609,
 `gap:top` 985, `bridge:diagonal` 53. Bake on bil:
 `map edits: 26875 of 26876 faces painted from data/facefills_bil.csv (1 skipped)`.
+
+## Turn 691 — Android APKs rebuilt
+
+`sh tools/build-release.sh android` on the Linux checkout: Gradle `assembleDebug assembleRelease`, both ABIs
+(`arm64-v8a`, `armeabi-v7a`) reconfigured and compiled with NDK 29.0.14206865 + JDK 21, **BUILD SUCCESSFUL in 54 s**
+(93 tasks, 24 executed). Outputs in `release/release-android/`:
+`reG2-android-debug.apk` (44 599 005 B) and `reG2-android-release-unsigned.apk` (34 411 500 B), each carrying
+`libmain.so`, `libSDL3.so` and `libreg2start.so` for both ABIs and the 128 asset files under `assets/assets/`.
+No source changes this turn (the Android tree is the current main; the rebuild picks up t690).

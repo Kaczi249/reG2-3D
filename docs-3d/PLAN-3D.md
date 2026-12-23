@@ -1837,3 +1837,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      0.80–1.20 → 0.01–0.49; noc 16.8 ms (59 fps) — następny cel: `caster models` 2.67 ms przy 18 passach.
 690. Para wieko+spód tylko na bloku z teksturą na którejś ścianie (bloki bez żadnego kafla to kotwice sprite'ów:
      kable nad jezdnią, latarnie, kolizje) — bil 41 842 → 26 876 (gap:top 985), mapy 176 794.
+691. Android APKs przebudowane (`tools/build-release.sh android`): debug + release-unsigned, arm64-v8a i armeabi-v7a;
+     `release/release-android/reG2-android-debug.apk` 44.6 MB, `reG2-android-release-unsigned.apk` 34.4 MB.
