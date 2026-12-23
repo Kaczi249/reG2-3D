@@ -2968,7 +2968,7 @@ and the slanted quad).
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_NOBONNET=1`, `REG2_3D_BONNET=1` | turn 625: the vehicle's bonnet view under a low deck / a squeezed boom — off for an A/B / forced on (also through the test API `env`) |
-| `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
+| `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.2 in a car, 2.7 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
 | `REG2_3D_NOYAWFIT=1`, `REG2_3D_FITYAW=1` | turns the boom's wall slide off everywhere / lets the script camera (`yaw`/`pitch`/`dist`) use it — A/B of the camera |
 | `REG2_3D_SPRITEUPSCALE=<1..4>` | fixed sprite upscale factor (Lanczos-3 + light unsharp) — disables on-the-fly selection for cars; default 4, `1` = native upload with `GL_NEAREST` (A/B) |
 | `REG2_3D_CARTEXSCALE=<1..8>` | fixed car texture scale (Lanczos-3 + unsharp) — overrides the on-the-fly `CarTextureTier` selection (one scale per sprite per frame); `1` = native artwork pixels, for A/B |
@@ -4547,21 +4547,21 @@ sits under the top edge of the cell) and `Clearance()` dropped to 0,02 on every 
 is excluded from the lid test, and its solid is described solely by `GradientHeight`; diagonal walls (0xB4–0xD0)
 are a segment, with the straight walls behind it.
 
-On a ramp/stairs the boom tilts with the ground it stands over (turn 405; `RampGradientAt()` in turn 168 read only the
-block under the feet and `sRampPitch` snapped at a cell edge): `BoomGroundRise()` samples the ground
-(`GroundSurfaceNear()`: a gradient ramp's height field or a solid lid, nearest to the previous sample) along the whole
-boom behind the character — 6 samples, least-squares fitted — so the slope fades in/out over the boom length, and
-returns `clearNeed`, the smallest downward tilt keeping a level ray above the samples with the `kCameraVerticalRadius`
-margin. `BuildCamera` adds `-atan(rise)` to the pitch (clamped to ±`kCameraRampPitchMax` 0,50 rad), raised to the
-clearance tilt when that needs more (up to `kCameraRampClearMax` 0,70 rad against the whole view pitch), and eases it
-time-based (`kCameraRampTauIn` 0,06 s in, `kCameraRampTauOut` 0,16 s out). `BoomTerrainLift()` samples the same ground
-along the drawn ray and gives the eye lift at the far end so a ramp or stair landing behind does not shorten the boom;
+On a ramp or a flight of stairs the camera keeps the player's own pitch (turn 664): the old slope follow (turn 405;
+`RampGradientAt()` in turn 168 read only the block under the feet and `sRampPitch` snapped at a cell edge;
+`BoomGroundRise()` sampled the ground along the boom and `BuildCamera` added `-atan(rise)` to the pitch, up to
+`kCameraRampPitchMax` 0,50 / `kCameraRampClearMax` 0,70 rad) tilted the boom with the ground the camera stood over
+and made the view swing up by itself on every ramp; it is removed together with `BoomGroundRise`. Measured on the
+Lubyanka ramp in bil (`(194.5, 54.5)` climbing east to the crest at `x 204`): the old build pitched to `+0,058` rad
+(view `−0,060`), the new one stays at `−0,060` on foot and in a car. `BoomTerrainLift()` samples the ground
+(`GroundSurfaceNear()`: a gradient ramp's height field or a solid lid, nearest to the previous sample) along the
+drawn ray and gives the eye lift at the far end so a ramp or stair landing behind does not shorten the boom;
 `Clearance()` tests the lifted ray (`p(t) = focus − fwd·t + up·lift·t/wanted`) and returns the lift, added to the eye
 un-eased. The eye height is smoothed separately, time-based (`sEyeZSmooth`: 0,03 s up, 0,10 s down) on the base eye
 height, so a kerb, an uphill or a downhill does not jump the camera in one frame; the distance after collision
 shortening returns with smoothing of 0,30 s (shortening is 0,05 s, clamped to clear + the wall radius so the eye never
-enters a wall). The tilt applies to any gradient ramp (also 7° sloped streets); on flat ground `YAW`/`PITCH` from the
-mouse remain. Walls are the `mLeft/mRight/mTop/mBottom` words
+enters a wall). `YAW`/`PITCH` from the mouse (and the script camera) are the only pitch there is, on flat ground and
+on ramps alike. Walls are the `mLeft/mRight/mTop/mBottom` words
 with the `block_face::wall` bit **without** `flat` — exactly the same condition with which `world3d_bake.cpp` builds walls
 (`wordWall`), also on blocks with `mLid == 0` and with tile index 0; words without the `wall` bit are not surfaces in
 this renderer and cannot block the camera (the `word != 0` test moved the camera into empty cells), and see-through ones
@@ -5866,7 +5866,10 @@ view on and off in network games and replays:
 
 - **CAMERA DISTANCE** (`port_cam_distance`, slider 60–200 %, default 100): the length of the 3D view's boom in
   percent of its own (on foot and in a car) — `BuildCamera` multiplies `wanted` by `PortCameraExtras::BoomScale`;
-  the wall/ramp/clearance handling runs on the lengthened boom.
+  the wall/ramp/clearance handling runs on the lengthened boom. In a vehicle the on-foot boom is multiplied by
+  `sDistanceScale`: **2.2** in a car and **2.7** in a tank (turn 664; was 2.5 / 3.0 — the car sat a little too far
+  away in normal driving: the resting boom is 1.72 cells, 1.95 before, at top speed 1.94 vs 2.20 with DISTANCE AT
+  SPEED on).
 - **DISTANCE AT SPEED** (`port_cam_speed_distance`, default ON): in a car the boom grows by up to +25 % as the car
   reaches its top speed.
 - **LOOK AHEAD** (`port_cam_lookahead`, default ON): in a car the view's **aim point** moves up to 1.2 blocks ahead
