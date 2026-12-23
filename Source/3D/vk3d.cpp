@@ -331,6 +331,12 @@ void DestroySharedFrame()
     {
         CloseHandle(static_cast<HANDLE>(sSharedFrame.mHandle));
     }
+#else
+    // An open descriptor keeps the picture's memory.
+    if (sSharedFrame.mFd >= 0)
+    {
+        close(sSharedFrame.mFd);
+    }
 #endif
     if (sSharedFrame.mImage)
     {
