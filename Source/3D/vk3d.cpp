@@ -4053,7 +4053,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             Log("shadow pipeline layout failed");
             return false;
         }
-        if (haveModels || haveSprites || haveCasterModels || haveCasterSprites)
+        if (params.mWithModels)
         {
             // V2 model set (shared by the sprite program): 0 WorldFrame, 1 sheet/plan, 2..4 the shadow maps, 5 water spec, 6 reflection, 7 DynLights,
             // 8 LampSlots, 9 rim, 10 end, 11 class map, 12 detail, 13 ModelFrame (dynamic, per draw).
@@ -4362,8 +4362,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     if (!reuse)
     {
-        if (haveModels || haveSprites || haveCasterModels || haveCasterSprites)
+        // Whatever the first frame holds: the cached shot serves the later ones too.
+        if (params.mWithModels)
         {
+            const bool castersToo = o.mShadowRenderPass != VK_NULL_HANDLE;
             if (!CreateModelSampler(VK_FILTER_LINEAR, &o.mModelLinearSampler) ||
                 !CreateModelSampler(VK_FILTER_NEAREST, &o.mModelSpriteSampler) ||
                 !CreateModelSampler(VK_FILTER_LINEAR, &o.mModelRepeatSampler, true))
@@ -4371,79 +4373,67 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 Log("model sampler failed");
                 return false;
             }
-            if (haveModels || haveCasterModels)
+            o.mModelVert = ShaderModule("model.vert", kModelVertSpv);
+            o.mModelFrag = ShaderModule("model.frag", kModelFragSpv);
+            if (!o.mModelVert || !o.mModelFrag)
             {
-                o.mModelVert = ShaderModule("model.vert", kModelVertSpv);
-                o.mModelFrag = ShaderModule("model.frag", kModelFragSpv);
-                if (!o.mModelVert || !o.mModelFrag)
+                Log("model shader module failed");
+                return false;
+            }
+            o.mModelPipeline = BuildModelPipeline(o.mRenderPass, o.mModelLayout, o.mModelVert, o.mModelFrag);
+            if (!o.mModelPipeline)
+            {
+                Log("model pipeline failed");
+                return false;
+            }
+            if (castersToo)
+            {
+                // The depth passes: sun casters have no bias (the far and near maps share a pipeline), the lamp's
+                // carry the GL path's glPolygonOffset(2, 2).
+                o.mCasterModelSunPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
+                                                               o.mModelFrag, 0, false);
+                o.mCasterModelLampPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
+                                                                o.mModelFrag, 0, true);
+                if (!o.mCasterModelSunPipeline || !o.mCasterModelLampPipeline)
                 {
-                    Log("model shader module failed");
+                    Log("caster model pipeline failed");
                     return false;
-                }
-                if (haveModels)
-                {
-                    o.mModelPipeline = BuildModelPipeline(o.mRenderPass, o.mModelLayout, o.mModelVert, o.mModelFrag);
-                    if (!o.mModelPipeline)
-                    {
-                        Log("model pipeline failed");
-                        return false;
-                    }
-                }
-                if (haveCasterModels)
-                {
-                    // The depth passes: sun casters have no bias (the far and near maps share a pipeline), the lamp's
-                    // carry the GL path's glPolygonOffset(2, 2).
-                    o.mCasterModelSunPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
-                                                                   o.mModelFrag, 0, false);
-                    o.mCasterModelLampPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
-                                                                    o.mModelFrag, 0, true);
-                    if (!o.mCasterModelSunPipeline || !o.mCasterModelLampPipeline)
-                    {
-                        Log("caster model pipeline failed");
-                        return false;
-                    }
                 }
             }
-            if (haveSprites || haveCasterSprites)
+            o.mSpriteVert = ShaderModule("sprite.vert", kSpriteVertSpv);
+            o.mSpriteFrag = ShaderModule("sprite.frag", kSpriteFragSpv);
+            if (!o.mSpriteVert || !o.mSpriteFrag)
             {
-                o.mSpriteVert = ShaderModule("sprite.vert", kSpriteVertSpv);
-                o.mSpriteFrag = ShaderModule("sprite.frag", kSpriteFragSpv);
-                if (!o.mSpriteVert || !o.mSpriteFrag)
+                Log("sprite shader module failed");
+                return false;
+            }
+            if (castersToo)
+            {
+                o.mCasterSpritePipeline = BuildSpritePipeline(o.mShadowRenderPass, o.mModelLayout, o.mSpriteVert,
+                                                              o.mSpriteFrag, false, true, true, 0);
+                if (!o.mCasterSpritePipeline)
                 {
-                    Log("sprite shader module failed");
+                    Log("caster sprite pipeline failed");
                     return false;
-                }
-                if (haveCasterSprites)
-                {
-                    o.mCasterSpritePipeline = BuildSpritePipeline(o.mShadowRenderPass, o.mModelLayout, o.mSpriteVert,
-                                                                  o.mSpriteFrag, false, true, true, 0);
-                    if (!o.mCasterSpritePipeline)
-                    {
-                        Log("caster sprite pipeline failed");
-                        return false;
-                    }
                 }
             }
-            if (haveSprites)
+            // 0: sprite cards (alpha, depth write + test); 1/2: effect quads alpha with and without the depth test;
+            // 3/4: flames and additive effect quads with and without the depth test.
+            o.mSpritePipelines[0] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        false, true, true);
+            o.mSpritePipelines[1] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        false, false, true);
+            o.mSpritePipelines[2] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        false, false, false);
+            o.mSpritePipelines[3] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        true, false, true);
+            o.mSpritePipelines[4] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
+                                                        true, false, false);
+            if (!o.mSpritePipelines[0] || !o.mSpritePipelines[1] || !o.mSpritePipelines[2] ||
+                !o.mSpritePipelines[3] || !o.mSpritePipelines[4])
             {
-                // 0: sprite cards (alpha, depth write + test); 1/2: effect quads alpha with and without the depth test;
-                // 3/4: flames and additive effect quads with and without the depth test.
-                o.mSpritePipelines[0] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            false, true, true);
-                o.mSpritePipelines[1] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            false, false, true);
-                o.mSpritePipelines[2] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            false, false, false);
-                o.mSpritePipelines[3] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            true, false, true);
-                o.mSpritePipelines[4] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                            true, false, false);
-                if (!o.mSpritePipelines[0] || !o.mSpritePipelines[1] || !o.mSpritePipelines[2] ||
-                    !o.mSpritePipelines[3] || !o.mSpritePipelines[4])
-                {
-                    Log("sprite pipeline failed");
-                    return false;
-                }
+                Log("sprite pipeline failed");
+                return false;
             }
         }
     }
@@ -4945,6 +4935,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // The captured textures (the model program's and the sprite program's share one table): the images live in the
     // device's cache (EnsureModelTexture), the shot borrows their handles and records only the uploads this shot made.
     bool freshModelTextures = false;
+    o.mModelTextures.clear();
     if (haveModels || haveSprites || haveCasterModels || haveCasterSprites || casterCardCount > 0)
     {
         const int textureCount = PortVkModels::TextureCount();
@@ -6715,14 +6706,6 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             lampAtlasUsed = index >= 0;
         }
     }
-    const int modelDrawCount = params.mWithModels
-                                   ? (params.mReflectionMode ? PortVkModels::ReflectDrawCount()
-                                                             : PortVkModels::DrawCount())
-                                   : 0;
-    const int spriteDrawCount = params.mWithModels
-                                    ? (params.mReflectionMode ? PortVkModels::ReflectSpriteDrawCount()
-                                                              : PortVkModels::SpriteDrawCount())
-                                    : 0;
     // The caches the shot borrows from are brought up to date before the epoch is compared, so the entries see the
     // handles this shot would actually borrow.
     bool freshTiles = false;
@@ -6740,11 +6723,10 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         sShotEpoch = epoch;
     }
     char keyText[256];
-    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d s%d c%d d%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
+    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
              width, height, params.mWithPost ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
-             modelDrawCount > 0 ? 1 : 0, spriteDrawCount > 0 ? 1 : 0, PortVkModels::CasterDrawCount() > 0 ? 1 : 0,
-             PortVkModels::CasterSpriteDrawCount() > 0 ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0,
-             nearSize, lampAtlasUsed ? 1 : 0, lampSize, static_cast<unsigned int>(params.mDynLights.size()),
+             params.mWithModels ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0, nearSize, lampAtlasUsed ? 1 : 0,
+             lampSize, static_cast<unsigned int>(params.mDynLights.size()),
              static_cast<unsigned int>(params.mLampSlots.size()), params.mShadowOnly ? 1 : 0,
              params.mShadowMask);
     const std::string key(keyText);
