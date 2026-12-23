@@ -8151,7 +8151,7 @@ void Draw(const GLFuncs& gl)
                     else
                     {
                         gl.glDisable(GL_BLEND);
-                        gl.glDepthMask(GL_TRUE);
+                        gl.glDepthMask(topDownCards ? GL_FALSE : GL_TRUE);
                     }
                 }
                 const float alpha = fading ? fade : 1.0f;
