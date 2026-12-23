@@ -5284,6 +5284,10 @@ float ViewTransitionVeil()
         const float v = static_cast<float>(atof(pVeil));
         return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
     }
+    if (!gGame_0x40)
+    {
+        return 0.0f; // its clocks run with a level's frames: over the start menu it would never lift
+    }
     float before = 0.0f;
     if (sSwoopDir < 0)
     {
@@ -10948,6 +10952,7 @@ void ResetLevel()
     sPedLooks.clear();
     sDerivedSprites.clear();
     sSpriteLooks.clear();
+    sVeilAfter = 0.0f;
     PortModels3DDraw::ResetLevel();
     PortPass3D::ResetWeather();
     ResetAimedCar();
