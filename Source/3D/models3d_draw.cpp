@@ -9492,7 +9492,8 @@ void Draw(const GLFuncs& gl)
                 {
                     continue;
                 }
-                const GLuint texture = SpriteTexture(gl, instance.mSpriteKey);
+                const GLuint texture = sTopDownSprites ? SpriteTextureCrisp(gl, instance.mSpriteKey)
+                                                       : SpriteTexture(gl, instance.mSpriteKey);
                 if (!texture)
                 {
                     continue;
