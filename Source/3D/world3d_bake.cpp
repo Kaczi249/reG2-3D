@@ -737,10 +737,59 @@ bool Bake()
             }
         }
     }
+    // REG2_3D_TILEATLAS=<file.rgba>: the whole tile set as one 2048x2048 RGBA image (32 columns of 64x64 tiles, tile
+    // number t at column t % 32, row t / 32), palette index 0 transparent. The map editor (tools/editor3d) opens the
+    // map's data without the game and needs every tile the faces can name as one picture.
+    if (const char* pAtlas = getenv("REG2_3D_TILEATLAS"))
+    {
+        if (gGtx_0x106C && gTextureCache_15D8)
+        {
+            const int kTilePx = 64, kCols = 32;
+            const int atlasW = kCols * kTilePx, atlasH = kCols * kTilePx;
+            std::vector<unsigned char> pixels(static_cast<size_t>(atlasW) * atlasH * 4, 0);
+            int atlased = 0;
+            for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)
+            {
+                const u16 tileIdx = static_cast<u16>(gGtx_0x106C->GetTile(static_cast<u16>(t)));
+                const STexture* pTile = tileIdx ? gTextureCache_15D8->GetTexture(tileIdx) : NULL;
+                if (!pTile || !pTile->field_14_original_pixel_data_ptr || !pTile->field_18_pPaltData ||
+                    pTile->field_E_width <= 0 || pTile->field_10_height <= 0)
+                {
+                    continue;
+                }
+                const u32* pPal = reinterpret_cast<const u32*>(pTile->field_18_pPaltData) + (512 / 2) + 512;
+                const int tx = static_cast<int>(t % kCols) * kTilePx;
+                const int ty = static_cast<int>(t / kCols) * kTilePx;
+                for (int py = 0; py < pTile->field_10_height && py < kTilePx; py++)
+                {
+                    const u8* pSrc = pTile->field_14_original_pixel_data_ptr + static_cast<size_t>(py) * 256;
+                    for (int px = 0; px < pTile->field_E_width && px < kTilePx; px++)
+                    {
+                        if (pSrc[px] == 0)
+                        {
+                            continue;  // palette index 0 is the game's own colour key
+                        }
+                        const unsigned int c = pPal[pSrc[px]];
+                        unsigned char* pDst = &pixels[(static_cast<size_t>(ty + py) * atlasW + tx + px) * 4];
+                        pDst[0] = static_cast<unsigned char>((c >> 16) & 0xFF);
+                        pDst[1] = static_cast<unsigned char>((c >> 8) & 0xFF);
+                        pDst[2] = static_cast<unsigned char>(c & 0xFF);
+                        pDst[3] = 0xFF;
+                    }
+                }
+                atlased++;
+            }
+            if (FILE* pFile = fopen(pAtlas, "wb"))
+            {
+                fwrite(pixels.data(), 1, pixels.size(), pFile);
+                fclose(pFile);
+                fprintf(stderr, "[render3d] tile atlas: %dx%d, %d tiles -> %s\n", atlasW, atlasH, atlased, pAtlas);
+            }
+        }
+    }
     // Every tile number the map can name, so a texture the pick reports comes back as the number the map data and
     // the tile dumps use. The district's tile remapping is the game's own (Gtx::GetTile), so this is exactly the
-    // table the faces were resolved through.
-    if (gGtx_0x106C && gTextureCache_15D8)
+    // table the faces were resolved through.    if (gGtx_0x106C && gTextureCache_15D8)
     {
         int numbered = 0;
         for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)

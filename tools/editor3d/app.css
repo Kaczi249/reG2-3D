@@ -1,0 +1,87 @@
+:root {
+  color-scheme: dark;
+  --bg: #10141a; --panel: #171c24; --panel2: #1e242e; --line: #2b3442; --text: #e6ebf2; --muted: #8b97a8;
+  --accent: #ffb347; --accent2: #4ea1ff; --danger: #ff6b6b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+             font: 13px/1.4 ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+/* ---- menu bar ---- */
+#menubar { position: fixed; left: 0; right: 0; top: 0; height: 30px; display: flex; align-items: stretch;
+           background: var(--panel); border-bottom: 1px solid var(--line); z-index: 20; user-select: none; }
+.menu { position: relative; padding: 0 12px; display: flex; align-items: center; cursor: pointer; font-size: 13px; }
+.menu:hover, .menu.open { background: var(--panel2); }
+.menu .drop { display: none; position: absolute; left: 0; top: 30px; min-width: 270px; background: var(--panel);
+              border: 1px solid var(--line); border-radius: 0 0 8px 8px; padding: 5px; z-index: 30;
+              box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+.menu.open .drop { display: block; }
+.menu .drop button, .maps button { display: flex; justify-content: space-between; gap: 14px; width: 100%; text-align: left;
+              background: none; border: 0; color: var(--text); padding: 6px 9px; border-radius: 6px; cursor: pointer;
+              font-size: 13px; }
+.menu .drop button:hover, .maps button:hover { background: var(--panel2); }
+.menu .drop button em { color: var(--muted); font-style: normal; font-size: 11px; }
+.menu .drop hr { border: 0; border-top: 1px solid var(--line); margin: 5px 2px; }
+.menu .drop .row { display: flex; align-items: center; gap: 8px; padding: 5px 9px; font-size: 12px; color: var(--muted); }
+.menu .drop .row label { flex: 1; color: var(--text); display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.menu .drop .row input[type=range] { width: 110px; }
+.menu .drop .row span { min-width: 34px; text-align: right; color: var(--accent); }
+.maps button.active { color: var(--accent); font-weight: 600; }
+.spacer { flex: 1; }
+#maptitle { padding: 0 12px; display: flex; align-items: center; color: var(--muted); font-size: 12px; }
+
+/* ---- viewport ---- */
+#view { position: fixed; left: 0; top: 30px; width: 100%; height: calc(100% - 30px); display: block;
+        cursor: crosshair; touch-action: none; }
+#view.looking { cursor: grabbing; }
+#crosshair { position: fixed; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+             pointer-events: none; opacity: .55; display: none; }
+#crosshair::before, #crosshair::after { content: ""; position: absolute; background: #fff; }
+#crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+#crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
+body.locked #crosshair { display: block; }
+
+/* ---- side panel ---- */
+#side { position: fixed; right: 0; top: 30px; bottom: 26px; width: 330px; background: var(--panel);
+        border-left: 1px solid var(--line); display: flex; flex-direction: column; z-index: 10; }
+#side section { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+#side h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted);
+           margin: 0 0 8px; font-weight: 700; }
+#side h2 span { color: var(--accent); }
+#pickinfo { font-size: 12px; line-height: 1.55; color: var(--text); white-space: pre-wrap; }
+.editrow { display: flex; gap: 8px; margin: 8px 0; }
+.editrow label { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+input[type=number], input[type=search], select { background: #10151c; border: 1px solid var(--line); color: var(--text);
+  border-radius: 6px; padding: 5px 7px; font-size: 12px; outline: none; width: 100%; }
+input[type=number]:focus, input[type=search]:focus, select:focus { border-color: var(--accent); }
+.flags { display: flex; gap: 12px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.flags label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.btnrow { display: flex; gap: 8px; }
+.btnrow button, #side button { flex: 1; background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+  border-radius: 6px; padding: 6px 9px; cursor: pointer; font-size: 12px; }
+.btnrow button:hover { border-color: #46536a; }
+button.primary { background: #33290f; border-color: var(--accent); color: var(--accent); font-weight: 600; }
+#palette { flex: 1; display: flex; flex-direction: column; min-height: 120px; }
+#paletteWrap { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: #0c1016;
+               margin-top: 6px; }
+#paletteCanvas { display: block; image-rendering: pixelated; cursor: pointer; }
+#edits { max-height: 26%; display: flex; flex-direction: column; }
+#editList { overflow: auto; font-size: 11px; }
+#editList .row { display: flex; justify-content: space-between; gap: 6px; padding: 3px 6px; border-radius: 5px;
+                 cursor: pointer; color: var(--muted); }
+#editList .row:hover { background: var(--panel2); color: var(--text); }
+#editList .row.active { background: #2a2417; color: var(--accent); }
+
+/* ---- status bar ---- */
+#statusbar { position: fixed; left: 0; right: 0; bottom: 0; height: 26px; display: flex; gap: 18px; align-items: center;
+             padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+#stMsg { margin-left: auto; color: var(--accent); }
+
+/* ---- modal ---- */
+.modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 560px; max-height: 70%;
+         overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px;
+         z-index: 40; box-shadow: 0 20px 60px rgba(0, 0, 0, .6); font-size: 13px; line-height: 1.6; }
+.modal.hidden { display: none; }
+.modal kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
+             font-family: ui-monospace, Consolas, monospace; font-size: 11px; }

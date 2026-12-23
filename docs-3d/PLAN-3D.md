@@ -1563,3 +1563,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   0.9621 per byte = 0.9577 per pixel). Fire Truck 017 plan IoU 0.9031 -> 0.9270, 3 898 -> 3 970 triangles, fleet
   377 269, slivers 017 234 -> 247, `carcheck --all` 83/0 flagged (was 1), 0 overhangs, 0 crossings, 0 duplicate
   triangle sets, `test_build_car.py` passes, Fire Truck shot in a hidden game run.
+- **628**: the standalone 3D map editor (`tools/editor3d/`): `mapeditor3d.py` serves a WebGL2 view of `<map>.gmp`
+  with a free-fly camera, a 1023-tile palette, DDA face picking and tile painting; edits go to
+  `edits3d_<map>.csv` (`x,y,level,side,tile,word`), never into the map; `REG2_3D_TILEATLAS` dumps the tile atlas
+  once (bil 993 tiles, 137 736 blocks, 150 390 faces in the view).
+- 631: open item 38 step 3 — `fire_smoke` on the shared layer: `BuildPuffs`/`BuildEmbers` emit `PortParticles` quads
+  (smoke 0, flame 1, spark 2; the 3D branch's sizes/colours), the game-frame 2D atlas and per-layer arrays removed
+  (−297 / +67); classic 2D + top-down 3D camera + TPP all draw the same soft smoke/flame quads.

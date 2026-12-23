@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reG2-3D — edytor mapy 3D</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="menubar">
+  <div class="menu" data-menu="file"><span>Plik</span>
+    <div class="drop">
+      <button data-act="save">Zapisz edycje <em>Ctrl+S</em></button>
+      <button data-act="reload">Wczytaj edycje z pliku</button>
+      <button data-act="report">Eksportuj raport (JSON)</button>
+      <hr>
+      <div class="maps" id="maplist"></div>
+      <hr>
+      <button data-act="reloadmap">Odśwież mapę <em>F5</em></button>
+    </div>
+  </div>
+  <div class="menu" data-menu="edit"><span>Edycja</span>
+    <div class="drop">
+      <button data-act="undo">Cofnij <em>Ctrl+Z</em></button>
+      <button data-act="redo">Ponów <em>Ctrl+Y</em></button>
+      <hr>
+      <button data-act="remove">Usuń edycję wskazanej ściany <em>Del</em></button>
+      <button data-act="clear">Wyczyść wszystkie edycje</button>
+    </div>
+  </div>
+  <div class="menu" data-menu="view"><span>Widok</span>
+    <div class="drop">
+      <div class="row"><label>Poziomy</label><span id="levels"></span></div>
+      <div class="row"><label><input type="checkbox" id="optOnlyEmpty"> tylko ściany bez tekstury</label></div>
+      <div class="row"><label><input type="checkbox" id="optXray"> x-ray (ściany wewnątrz brył)</label></div>
+      <hr>
+      <button data-act="viewiso">Widok izometryczny</button>
+      <button data-act="viewtop">Widok z góry</button>
+      <button data-act="viewground">Poziom ulicy</button>
+      <button data-act="viewpick">Na wskazaną ścianę <em>F</em></button>
+    </div>
+  </div>
+  <div class="menu" data-menu="opts"><span>Opcje</span>
+    <div class="drop">
+      <div class="row"><label>Prędkość</label><input type="range" id="optSpeed" min="1" max="60" step="1"><span id="speedVal"></span></div>
+      <div class="row"><label>Zasięg</label><input type="range" id="optFar" min="30" max="400" step="5"><span id="farVal"></span></div>
+      <div class="row"><label>FOV</label><input type="range" id="optFov" min="40" max="110" step="1"><span id="fovVal"></span></div>
+      <div class="row"><label>Jasność</label><input type="range" id="optGamma" min="0.5" max="2" step="0.05"><span id="gammaVal"></span></div>
+      <div class="row"><label><input type="checkbox" id="optFog"> mgła</label></div>
+      <div class="row"><label><input type="checkbox" id="optAuto"> zapis automatyczny</label></div>
+      <hr>
+      <button data-act="clearopts">Przywróć domyślne</button>
+    </div>
+  </div>
+  <div class="menu" data-menu="help"><span>Pomoc</span>
+    <div class="drop">
+      <button data-act="helpkeys">Skróty klawiszowe</button>
+      <button data-act="about">O edytorze</button>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div id="maptitle">—</div>
+</div>
+
+<canvas id="view"></canvas>
+<div id="crosshair"></div>
+<aside id="side">
+  <section id="pick">
+    <h2>Wskazana ściana</h2>
+    <div id="pickinfo" class="mono">kliknij w mapę</div>
+    <div class="editrow">
+      <label>kafel <input id="tileInput" type="number" min="0" max="1023" step="1" class="mono"></label>
+      <label>obrót <select id="modeSel" class="mono"></select></label>
+    </div>
+    <div class="flags">
+      <label><input type="checkbox" id="flagWall"> wall</label>
+      <label><input type="checkbox" id="flagBullet"> bullet</label>
+      <label><input type="checkbox" id="flagFlat"> flat</label>
+    </div>
+    <div class="btnrow">
+      <button id="btnApply" class="primary">Zastosuj</button>
+      <button id="btnRemove">Usuń edycję</button>
+    </div>
+  </section>
+  <section id="palette">
+    <h2>Paleta kafli <span id="paletteInfo"></span></h2>
+    <input id="paletteSearch" type="search" placeholder="numer kafla…" autocomplete="off">
+    <div id="paletteWrap"><canvas id="paletteCanvas"></canvas></div>
+  </section>
+  <section id="edits">
+    <h2>Edycje <span id="editCount">0</span></h2>
+    <div id="editList"></div>
+    <div class="btnrow"><button id="btnSave">Zapisz do pliku</button></div>
+  </section>
+</aside>
+<div id="statusbar">
+  <span id="stMap">—</span>
+  <span id="stCam" class="mono">—</span>
+  <span id="stCount" class="mono">—</span>
+  <span id="stFps" class="mono">—</span>
+  <span id="stMsg"></span>
+</div>
+<div id="help" class="modal hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

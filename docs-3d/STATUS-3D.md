@@ -9093,7 +9093,8 @@ session plan).** Items 31–37 below are older and still open.
 
 38. **OPEN (started, turn 619: the shared layer `PortParticles` — one Quad per particle drawn by both views, the
     shared effect textures exported to the 2D renderer, the first effect migrated; turn 626: the game's own particle
-    sprites — explosion, water cannon, muzzle flash, cigarette smoke — on that layer in both views) — complete
+    sprites — explosion, water cannon, muzzle flash, cigarette smoke — on that layer in both views; turn 631:
+    `fire_smoke` — fires' smoke, flame and embers — on it, its 2D atlas gone) — complete
     rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
     3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
     wody, wody ze straży pożarnej, hamowania, krwi, oleju, wybuchów i dymu oraz całej reszty efektów, tak żeby była
@@ -21892,3 +21893,77 @@ the same models; the order also changes: the Rumbler 071 was *under*-scored, 0.9
 - `carcheck.py --all`: **83 cars, 0 flagged** (the Fire Truck's station-median plan 0.8998 → above 0.90), audit
   0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes; sheet views and a hidden game
   run on the model test stand (Fire Truck, skin 15) show the cab's shoulders standing proud of the ladder body.
+
+## Turn 628 — a standalone 3D map editor (free camera, tile painting, edits in their own file)
+
+The user: "zrób mi prosty edytor 3D mapy w trybie freecam, gdzie będę mógł sam nanosić tekstury… dane do analizy trzeba
+będzie zapisać w pliku zamiast w danych mapy… osobna aplikacja z menu i opcjami".
+
+`tools/editor3d/` — its own app, no game process needed for the map itself:
+
+- **`mapeditor3d.py`** — a local HTTP server + the launcher (`python3 tools/editor3d/mapeditor3d.py --map bil`,
+  `--port`, `--data`, `--edits`, `--no-open`, `--rebuild-atlas`). It reads the map with `tools/testmap/gmpfile.py`
+  (`MapFile.read`, straight from `<data>/<map>.gmp`: 137 736 blocks in bil) and serves the editor page
+  (`index.html` + `app.js` + `app.css`, plain WebGL2, no CDN), the blocks as one binary packet
+  (`/api/blocks`: 15 bytes a block — x, y, level, lid, left, right, top, bottom, arrows, slope), the tile atlas
+  (`/api/atlas.png`) and the edit file (`/api/edits` GET/POST). Every endpoint takes `?map=<name>` and prepares that
+  map on demand, so the Plik menu switches maps without restarting the server; the per-map edit file defaults to
+  `<data>/edits3d_<map>.csv`.
+- **The tile atlas** — `REG2_3D_TILEATLAS=<file.rgba>` in `world3d_bake.cpp`: the whole tile set as one 2048×2048
+  RGBA image (32 columns of 64×64 tiles, tile number `t` at column `t % 32`, row `t / 32`, palette index 0
+  transparent), 993 tiles in bil. The editor dumps it once by running the game hidden in a throw-away game folder
+  (a registry with `mapname`/`stylename`/`skip_frontend = 1` built from the per-user or test registry, symlinks to
+  `data` and `player`) and caches the PNG under `<cache>/reg2-editor3d/<map>/atlas.png`; after that the editor needs
+  neither the game nor its dumps.
+- **The view** (`app.js`) — the map's faces as quads in 32×32-cell chunks per level: a lid when it has a tile, a wall
+  when its side has a tile or a collision bit and the cell across is open (plus the `x-ray` and `tylko ściany bez
+  tekstury` switches). Each quad takes the tile's art from the atlas through the game's own mode bits (the
+  `MapRenderer` side tables + the driver's corner transform, `TileFaceUv`/`ApplyTileFlags` ported to JS). Free-fly
+  camera: WASD / arrows, Q/E down/up, Shift ×4, wheel height (with Shift: speed), drag to look, levels 1–8 toggled
+  with the number keys, camera presets (isometric, top, street level, `F` to fly to the picked face).
+- **Picking and painting** — a 3D DDA ray cast through the cells; the hit is a block face (cell, level, side 0 left
+  (−x), 1 right (+x), 2 top (−y), 3 bottom (+y), 4 lid) with its word, tile, mode, flags and shape. The side panel
+  shows the face's word and lets the user pick a tile from the palette (a 1023-tile contact sheet from the atlas,
+  searchable by number), the rotation mode and the wall/bullet/flat bits, then `Zastosuj` (Enter) writes an edit;
+  `Del` removes it, Ctrl+Z/Y undo/redo. Edited faces are drawn lifted 0.006 off the face so they cover the map's own
+  tile without z-fighting.
+- **The edit file** — one row per painted face, `x,y,level,side,tile,word` (`word` is the whole 16-bit face word:
+  tile + wall/bullet/flat + the two mode bits, so the map's collision bits are never touched by accident). Autosave
+  (on by default) posts the list after every edit; the Plik menu also saves, reloads from the file and exports a JSON
+  report (before/after word per edit).
+- Verified in the integrated browser on bil: the page opens with 137 736 blocks / 150 390 faces, the palette shows
+  the tile art, a click on the deck at `(119,147)` level 2 reports `lid, word 0x42f3, tile 755, mode 2, ramp 0x5d`;
+  applying tile 506 wrote `119,147,2,4,506,41fa` to `edits3d_bil.csv`, undo took it back out (file reduced to the
+  header), 141 702 faces drawn at 9–15 fps in the browser's own GL.
+- **Next:** the game side — the bake reads `edits3d_<map>.csv` and paints those faces with their word (the file is
+  the only input, the `.gmp`/`.sty` stay untouched).
+- Docs: `README-3D.md` (`REG2_3D_TILEATLAS` row, a paragraph on the editor), `tools/README.md` (the `editor3d/` row),
+  `PLAN-3D.md` 628.
+
+## Turn 631 — particle rebuild, third step: fires' smoke and embers (`fire_smoke`) go through the shared particle layer in every view
+
+Open item 38, step 3 (after the layer itself, turn 619, and the game's own particle sprites, turn 626). `fire_smoke`
+was the largest two-path module: in the classic top-down frame it built an atlas from the game's own smoke frames
+(`MakeSmokeTexture`, code_obj + 103..109 and 157..160) and drew screen quads per layer through `port_DrawParticles`,
+while the 3D views emitted `PortModels3DDraw::AddEffect` quads of the soft effect textures — two pictures of the
+same puffs.
+
+- **`port/src/fire_smoke.cpp`:** `BuildPuffs` and `BuildEmbers` now only describe the particles: one
+  `PortParticles::Quad` per wisp (texture 0 smoke, size `34/64 · scale · (1.25 + 0.45·ease)` cells, the same
+  `shade`/`warm` colours and spin as the 3D branch had) plus the additive flame quad (texture 1) over a firing
+  emitter, and one spark quad per ember (texture 2, 0.085 cells, the same cooling steps and flicker). `Emit` sends
+  them to `AddEffect` in the 3D views (behind the back **and** the top-down 3D camera, which now shows the same soft
+  quads instead of the game frames) and queues them per layer for the classic top-down frame
+  (`PortParticles::Draw2DLayer`). The atlas, the frame boxes, the texel trimming, the per-layer quad arrays and
+  `Corners`/`MarkLayers`/`LayerOf` are gone (−297 / +67 lines); `Update` lost its `smoke` flag and `DrawLayer` only
+  runs the simulation on layer 1.
+- **Checked** (hidden GL runs, `REG2_3D_PARTDBG=1`): classic top-down (`REG2_3D_TD2D=1`), a molotov thrown — the
+  fire and its smoke read as the soft flame + smoke quads at the bottle's cell, `[partdbg] 2D layer 1/3/4/6: 121..452
+  quads drawn in 30 calls, 0 not placed` while it burns and **0** once it is out; the top-down 3D camera
+  (`[partdbg] 3D quads emitted last frame: 23..46`) shows the same smoke from above; the behind-the-back view
+  (3D quads 1..5 for the same molotov) keeps the previous look (same numbers, same textures); no GL/Vulkan errors,
+  fps unchanged.
+- **Note:** with the module on the shared layer there is no second 2D art path to fall back on: `REG2_3D_PARTICLES=0`
+  now simply draws no shared quads in the classic top-down frame (fires and smoke appear in the 3D views only).
+- **Next on item 38:** `gun_fx` (muzzle smoke and spent casings), `blastextras` (blast cloud, scorch, shards,
+  embers), `weather` (rain, splash rings), then `heat_haze`, and the 2D-only `blood_effects` / `gore`.

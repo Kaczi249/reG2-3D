@@ -4871,6 +4871,12 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   through `PortParticles::Emit`: an effect quad in the 3D views (as before) and, in the **classic top-down**
   frame, the same quad projected at the same cell with its sprite hidden (`REG2_3D_PARTICLES=0` keeps the game's
   sprite art there). `REG2_3D_PARTDBG=1` now also prints `[partdbg] 3D quads emitted last frame: N`.
+- **Fires' smoke and embers on the shared layer (turn 631).** `fire_smoke` (`port/src/fire_smoke.cpp`) no longer
+  builds a 2D atlas of the game's smoke frames: every wisp is one `PortParticles` quad (smoke texture 0; an
+  additive flame quad 1 over a firing emitter; embers are spark quads 2) in the cells and colours the 3D branch
+  always gave it, so the behind-the-back view, the top-down 3D camera and the classic top-down frame show the same
+  soft smoke and flame. `REG2_3D_PARTDBG=1` counts them on both sides (`2D layer …`, `3D quads emitted …`). With
+  the module on the shared layer `REG2_3D_PARTICLES=0` now draws no smoke in the classic top-down frame at all.
 - **The view box the 3D view hands the game (turn 615).** The game's own camera rect (`Camera::mViewBounds`,
   ~12 × 7 cells around the player, `Camera::UpdateBoundaries`) is what spawns and despawns traffic (five cells
   outside it, `TrafficSpawner`) and pedestrians, and what the sprite draw list walks

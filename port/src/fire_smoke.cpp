@@ -13,18 +13,15 @@
 #include "settings.hpp"
 #include "shot_flash.hpp"
 #include "sprite.hpp"
-#include "view.hpp"
 #include <math.h>
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "../../Source/3D/frame3d.hpp"
-#include "../../Source/3D/models3d_draw.hpp"
+// reG2-3D (turn 631): the shared effect particle layer (PortParticles) - one quad list for both views.
+#include "particles.hpp"
 void port_ClearSmokeLights();
-bool port_PerPixelLighting();
-void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners, const u32* pColours,
-                        s32 count, bool additive);
 #endif
 
 namespace PortFireSmoke
@@ -150,132 +147,12 @@ f32 Noise3(u32 seed, f32 x, f32 y, f32 t)
     return a + (b - a) * sy;
 }
 
-// The wisps: the game's own smoke frames from the loaded style, the grey puffs the car fires' flames end in
-// (code_obj + 103 to 109) and the dark billows the burning wrecks' flames end in (+ 157 to 160), each in a cell of
-// 34 texels, colours from their palette greyed down to a dusty grey brown. Built at run time, never shipped.
-const s32 kSmallFrames = 7, kBigFrames = 4, kFrames = kSmallFrames + kBigFrames;
-const s32 kCell = 34;
-const s32 kAtlasW = 256, kAtlasH = 128;
-const s32 kCellsPerRow = kAtlasW / kCell;
-u32 sSmokePixels[kAtlasW * kAtlasH];
-// Each frame's texels that can show, in its cell (left, top, right, bottom): its opaque box grown by what the
-// filtering and the sample shift reach.
-f32 sFrameBox[kFrames][4];
-u32 sSmokeVersion;
-const void* sSmokeSource;
-
-// Whether the wisps' frames are in hand for the loaded style (rebuilt when it changes).
-bool MakeSmokeTexture()
-{
-    if (!gGtx_0x106C || !gObjectDefinitions)
-    {
-        return false;
-    }
-    const s32 base = gObjectDefinitions->mDef112BaseSpriteIdx;
-    const sprite_index* pFirst =
-        gGtx_0x106C->get_sprite_index(gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::code_obj2_8, static_cast<s16>(base + 103)));
-    if (!pFirst || !pFirst->mpData)
-    {
-        return false;
-    }
-    if (pFirst->mpData == sSmokeSource)
-    {
-        return true;
-    }
-    memset(sSmokePixels, 0, sizeof(sSmokePixels));
-    u32 version = 2166136261u;
-    for (s32 f = 0; f < kFrames; f++)
-    {
-        const s16 idx = static_cast<s16>(base + (f < kSmallFrames ? 103 + f : 157 + f - kSmallFrames));
-        const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::code_obj2_8, idx);
-        const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
-        const u8* pPal = gGtx_0x106C->GetPalData(gGtx_0x106C->get_phys_pal(gGtx_0x106C->GetTruePalette(palette_types_enum::sprites_2, trueIdx)));
-        const s32 w = pIndex->mWidth < kCell - 2 ? pIndex->mWidth : kCell - 2;
-        const s32 h = pIndex->mHeight < kCell - 2 ? pIndex->mHeight : kCell - 2;
-        const s32 x0 = (f % kCellsPerRow) * kCell + (kCell - w) / 2, y0 = (f / kCellsPerRow) * kCell + (kCell - h) / 2;
-        for (s32 y = 0; y < h; y++)
-        {
-            for (s32 x = 0; x < w; x++)
-            {
-                const u8 c = pIndex->mpData[y * 256 + x];
-                if (!c)
-                {
-                    continue;
-                }
-                // Palette entries are 64 dwords apart, 0x00RRGGBB.
-                u32 rgb;
-                memcpy(&rgb, pPal + c * 256, 4);
-                const f32 r = static_cast<f32>((rgb >> 16) & 0xFF), g = static_cast<f32>((rgb >> 8) & 0xFF), b = static_cast<f32>(rgb & 0xFF);
-                const f32 lum0 = 0.3f * r + 0.59f * g + 0.11f * b;
-                // A third of the colour kept, a little warm, the shading flattened towards a mid grey and the near
-                // black of the billows lifted, so that overlapping wisps merge into one smoke.
-                const f32 lum = 140.0f + (lum0 - 140.0f) * 0.6f;
-                const f32 k = 0.33f;
-                const f32 lift = 30.0f * (1.0f - lum / 255.0f);
-                const u32 ro = static_cast<u32>(fminf(lum + (r - lum) * k + lift + 6.0f, 255.0f));
-                const u32 go = static_cast<u32>(fminf(lum + (g - lum) * k + lift, 255.0f));
-                const u32 bo = static_cast<u32>(fminf(lum + (b - lum) * k + lift - 6.0f, 255.0f));
-                const u32 px = ro | go << 8 | bo << 16 | 0xFF000000u;
-                sSmokePixels[(y0 + y) * kAtlasW + x0 + x] = px;
-                version = (version ^ px) * 16777619u;
-            }
-        }
-    }
-    // A texel next to a transparent one is half opaque: a soft rim a texel wide, as the game's own filtering gives.
-    for (s32 y = 1; y < kAtlasH - 1; y++)
-    {
-        for (s32 x = 1; x < kAtlasW - 1; x++)
-        {
-            u32& px = sSmokePixels[y * kAtlasW + x];
-            if (px && (!sSmokePixels[y * kAtlasW + x - 1] || !sSmokePixels[y * kAtlasW + x + 1] || !sSmokePixels[(y - 1) * kAtlasW + x] ||
-                       !sSmokePixels[(y + 1) * kAtlasW + x]))
-            {
-                px = (px & 0xFFFFFFu) | 0x8C000000u;
-            }
-        }
-    }
-    for (s32 f = 0; f < kFrames; f++)
-    {
-        const s32 cx = (f % kCellsPerRow) * kCell, cy = (f / kCellsPerRow) * kCell;
-        s32 x0 = kCell, y0 = kCell, x1 = 0, y1 = 0;
-        for (s32 y = 0; y < kCell; y++)
-        {
-            for (s32 x = 0; x < kCell; x++)
-            {
-                if (sSmokePixels[(cy + y) * kAtlasW + cx + x])
-                {
-                    x0 = x < x0 ? x : x0, x1 = x + 1 > x1 ? x + 1 : x1;
-                    y0 = y < y0 ? y : y0, y1 = y + 1 > y1 ? y + 1 : y1;
-                }
-            }
-        }
-        const s32 kMargin = 3;
-        sFrameBox[f][0] = static_cast<f32>(x0 - kMargin > 0 ? x0 - kMargin : 0);
-        sFrameBox[f][1] = static_cast<f32>(y0 - kMargin > 0 ? y0 - kMargin : 0);
-        sFrameBox[f][2] = static_cast<f32>(x1 + kMargin < kCell ? x1 + kMargin : kCell);
-        sFrameBox[f][3] = static_cast<f32>(y1 + kMargin < kCell ? y1 + kMargin : kCell);
-        if (x1 <= x0 || y1 <= y0)
-        {
-            sFrameBox[f][0] = sFrameBox[f][1] = 0.0f;
-            sFrameBox[f][2] = sFrameBox[f][3] = static_cast<f32>(kCell);
-        }
-    }
-    sSmokeSource = pFirst->mpData;
-    sSmokeVersion = version;
-    return true;
-}
-
-// An ember: a solid square, drawn as one or two of the game's texels on whole pixels.
-const s32 kEmberTex = 4;
-u32 sEmberPixels[kEmberTex * kEmberTex];
-
-void MakeEmberTexture()
-{
-    for (s32 i = 0; i < kEmberTex * kEmberTex; i++)
-    {
-        sEmberPixels[i] = 0xFFFFFFFFu;
-    }
-}
+// The wisps' size: the game's own smoke frames were a cell of 34 texels, so a wisp keeps that scale (cells):
+// 34 / 64 of a cell at scale 1. Turn 631 draws them with the shared effect textures (PortParticles: slot 0 smoke,
+// 1 fire, 2 spark) in both views instead of the game's pale frames in 2D and the soft puffs in 3D.
+const f32 kPuffScale = 34.0f / 64.0f;
+// The embers' colours as they cool, in steps as a palette would have them.
+const u32 kEmberSteps[4] = {0xFFFFEC96u, 0xFFFFB432u, 0xFFEB6414u, 0xFF96280Au};
 
 const Kind* KindOf(const Explosion& explosion, f32* pTarget)
 {
@@ -438,62 +315,11 @@ void Emit(Emitter& e, f64 now, f32 dt)
     }
 }
 
-// One quad: corners round the screen centre (sx, sy), half sizes in pixels and blocks, turned by angle; pPart, when
-// given, the part of the square drawn (left, top, right, bottom from -1 to 1), its texture coordinates in proportion.
-void Corners(f32* pOut, f32 sx, f32 sy, f32 halfPx, f32 x, f32 y, f32 z, f32 halfWorld, f32 angle, f32 u0, f32 v0, f32 du, f32 dv,
-             const f32* pPart = NULL)
-{
-    const f32 c = cosf(angle), s = sinf(angle);
-    static const f32 kWhole[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
-    const f32* b = pPart ? pPart : kWhole;
-    const f32 kx[4] = {b[0], b[2], b[2], b[0]}, ky[4] = {b[1], b[1], b[3], b[3]};
-    for (s32 i = 0; i < 4; i++)
-    {
-        const f32 rx = kx[i] * c - ky[i] * s, ry = kx[i] * s + ky[i] * c;
-        f32* o = &pOut[i * 7];
-        o[0] = sx + rx * halfPx;
-        o[1] = sy + ry * halfPx;
-        o[2] = u0 + (kx[i] + 1.0f) * 0.5f * du;
-        o[3] = v0 + (ky[i] + 1.0f) * 0.5f * dv;
-        o[4] = x + rx * halfWorld;
-        o[5] = y + ry * halfWorld;
-        o[6] = z;
-    }
-}
-
-// The frame's quads, lowest first, and where each layer's quads start (MapRenderer::Draw's layers 1 to 7).
-f32 sPuffCorners[kMaxPuffs * 28];
-u32 sPuffColours[kMaxPuffs];
-s32 sPuffStart[9];
-f32 sEmberCorners[kMaxEmbers * 28];
-u32 sEmberColours[kMaxEmbers];
-s32 sEmberStart[9];
-
-s32 LayerOf(f32 z)
-{
-    const s32 layer = static_cast<s32>(floorf(z));
-    return layer < 1 ? 1 : (layer > 7 ? 7 : layer);
-}
-
-// pStart[layer] .. pStart[layer + 1] are that layer's quads, for quads given by layer in ascending order.
-void MarkLayers(s32* pStart, const s32* pLayers, s32 count)
-{
-    for (s32 layer = 0, i = 0; layer <= 8; layer++)
-    {
-        while (i < count && pLayers[i] < layer)
-        {
-            i++;
-        }
-        pStart[layer] = i;
-    }
-}
-
-void BuildPuffs(f64 now, bool trim)
+void BuildPuffs(f64 now)
 {
     // Lowest first, so that the wisps higher up, nearer the camera, cover them.
     static f32 sZ[kMaxPuffs];
     static s32 sOrder[kMaxPuffs];
-    static s32 sLayers[kMaxPuffs];
     s32 n = 0;
     for (s32 i = 0; i < sNumPuffs; i++)
     {
@@ -509,7 +335,6 @@ void BuildPuffs(f64 now, bool trim)
         sOrder[j] = i;
     }
     const f32 t = static_cast<f32>(fmod(now, 4096.0));
-    s32 count = 0;
     for (s32 o = 0; o < n; o++)
     {
         const Puff& p = sPuffs[sOrder[o]];
@@ -545,74 +370,51 @@ void BuildPuffs(f64 now, bool trim)
         {
             continue;
         }
-        // The game's frames in turn as the wisp thins out, from a random one; a cell is 34 texels, 64 to a block.
-        const s32 first = p.mBig ? kSmallFrames : static_cast<s32>(Hash(p.mSeed, 2) * 2.99f);
-        const s32 last = p.mBig ? kFrames - 1 : kSmallFrames - 1;
-        const s32 frame = first + static_cast<s32>(u * (last - first + 0.99f));
-        const f32 size = kCell / 64.0f * p.mScale * (1.25f + 0.45f * ease);
+        const f32 size = kPuffScale * p.mScale * (1.25f + 0.45f * ease);
         const f32 z = sZ[sOrder[o]];
-        f32 sx, sy, ex, ey;
-        PortView::GroundToScreen(x, y, z, &sx, &sy);
-        PortView::GroundToScreen(x + size * 0.5f, y, z, &ex, &ey);
-        const f32 half = ex - sx;
-        if (half <= 0.0f || half > 600.0f)
-        {
-            continue;
-        }
         // A little darker where it leaves the fire.
         const f32 shade = 0.78f + 0.22f * u;
-        const u32 r = static_cast<u32>(255.0f * fminf(shade + 0.25f * warm, 1.0f));
-        const u32 g = static_cast<u32>(255.0f * shade * (1.0f - 0.45f * warm));
-        const u32 b = static_cast<u32>(255.0f * shade * (1.0f - 0.75f * warm));
-        const u32 a = static_cast<u32>(alpha * 255.0f);
         const f32 spin = Hash(p.mSeed, 4) * 6.2831853f + (Hash(p.mSeed, 5) - 0.5f) * 1.2f * u;
-        const bool flip = Hash(p.mSeed, 6) < 0.5f;
-        const f32 du = static_cast<f32>(kCell) / kAtlasW, dv = static_cast<f32>(kCell) / kAtlasH;
-        const f32 u0 = (frame % kCellsPerRow) * du, v0 = (frame / kCellsPerRow) * dv;
-// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-#if defined(GTA2_PORT_SDL)
-        // In the 3D view the same wisps are soft billboards of the renderer's procedural smoke texture, and a warm
-        // wisp over a fire also gets an additive fire quad so the flame reads bright instead of olive smoke.
-        if (PortFrame3D::TppActive())
+        // Turn 631: one description of the wisp for both views (PortParticles, particles.cpp): the soft smoke puff
+        // of the shared effect textures, and over a fire the additive flame quad so it reads bright instead of
+        // olive smoke. The 3D views draw it as an effect quad, the classic top-down view projected at the same cell.
+        PortParticles::Quad q;
+        q.mX = x;
+        q.mY = y;
+        q.mZ = z;
+        q.mWidth = size * 1.15f;
+        q.mHeight = size * 1.15f;
+        q.mAngle = spin;
+        q.mColour[0] = fminf(shade + 0.25f * warm, 1.0f);
+        q.mColour[1] = shade * (1.0f - 0.45f * warm);
+        q.mColour[2] = shade * (1.0f - 0.75f * warm);
+        q.mColour[3] = alpha;
+        q.mTexture = 0;
+        q.mAdditive = false;
+        q.mFlat = false;
+        q.mNoDepth = false;
+        PortParticles::Emit(q);
+        if (warm > 0.03f)
         {
-            const f32 col[4] = {r * (1.0f / 255.0f), g * (1.0f / 255.0f), b * (1.0f / 255.0f), alpha};
-            PortModels3DDraw::AddEffect(0, x, y, z, size * 1.15f, size * 1.15f, spin, col, false);
-            if (warm > 0.03f)
-            {
-                const f32 fire[4] = {1.0f, 0.52f + 0.30f * warm, 0.10f + 0.12f * warm,
-                                     fminf(1.0f, alpha * (0.55f + 1.2f * warm))};
-                PortModels3DDraw::AddEffect(1, x, y, z, size * 1.05f, size * 1.3f, spin * 1.7f, fire, true);
-            }
+            PortParticles::Quad fire = q;
+            fire.mWidth = size * 1.05f;
+            fire.mHeight = size * 1.3f;
+            fire.mAngle = spin * 1.7f;
+            fire.mColour[0] = 1.0f;
+            fire.mColour[1] = 0.52f + 0.30f * warm;
+            fire.mColour[2] = 0.10f + 0.12f * warm;
+            fire.mColour[3] = fminf(1.0f, alpha * (0.55f + 1.2f * warm));
+            fire.mTexture = 1;
+            fire.mAdditive = true;
+            PortParticles::Emit(fire);
         }
-#endif
-        // Only the frame's texels that can show, where that changes no pixel: magnified (level 0 of the mip levels, no
-        // farther reach) and with the light per pixel (a colour per corner would be spread differently).
-        f32 part[4];
-        const bool cut = trim && 2.0f * half >= kCell;
-        if (cut)
-        {
-            const f32* box = sFrameBox[frame];
-            part[0] = (flip ? kCell - box[2] : box[0]) * (2.0f / kCell) - 1.0f;
-            part[1] = box[1] * (2.0f / kCell) - 1.0f;
-            part[2] = (flip ? kCell - box[0] : box[2]) * (2.0f / kCell) - 1.0f;
-            part[3] = box[3] * (2.0f / kCell) - 1.0f;
-        }
-        Corners(&sPuffCorners[count * 28], sx, sy, half, x, y, z, size * 0.5f, spin, flip ? u0 + du : u0, v0, flip ? -du : du, dv,
-                cut ? part : NULL);
-        sPuffColours[count] = a << 24 | r << 16 | g << 8 | b;
-        sLayers[count++] = LayerOf(z);
     }
-    MarkLayers(sPuffStart, sLayers, count);
 }
-
-// The embers' colours as they cool, in steps as a palette would have them.
-const u32 kEmberSteps[4] = {0xFFFFEC96u, 0xFFFFB432u, 0xFFEB6414u, 0xFF96280Au};
 
 void BuildEmbers(f64 now)
 {
     static s32 sOrder[kMaxEmbers];
     static f32 sZ[kMaxEmbers];
-    static s32 sLayers[kMaxEmbers];
     s32 n = 0;
     for (s32 i = 0; i < sNumEmbers; i++)
     {
@@ -627,7 +429,6 @@ void BuildEmbers(f64 now)
         }
         sOrder[j] = i;
     }
-    s32 count = 0;
     for (s32 o = 0; o < n; o++)
     {
         const Ember& m = sEmbers[sOrder[o]];
@@ -636,31 +437,28 @@ void BuildEmbers(f64 now)
         const f32 x = m.mX + (m.mVx + kWindX * 0.6f) * t;
         const f32 y = m.mY + (m.mVy + kWindY * 0.6f) * t;
         const f32 z = sZ[sOrder[o]];
-        f32 sx, sy, ex, ey;
-        PortView::GroundToScreen(x, y, z, &sx, &sy);
-        PortView::GroundToScreen(x + 1.0f / 64.0f, y, z, &ex, &ey);
-        // One or two of the game's texels, on whole pixels; cooling in steps, and a hard flicker every other step.
-        const f32 texels = Hash(m.mSeed, 1) < 0.6f ? 1.0f : 2.0f;
-        const f32 size = fmaxf(floorf((ex - sx) * texels + 0.5f), 1.0f);
-        const f32 left = floorf(sx - size * 0.5f + 0.5f), top = floorf(sy - size * 0.5f + 0.5f);
+        // Cooling in steps, and a hard flicker every other step. Turn 631: the shared spark quad (PortParticles) in
+        // both views instead of the game's one or two texels in 2D and a soft spark in 3D.
         const u32 colour = kEmberSteps[static_cast<s32>(u * 3.99f)];
         const bool dim = Hash(m.mSeed, static_cast<u32>(t * 15.0f) + 2) < 0.3f;
         const u32 rgb = dim ? (colour >> 1) & 0x7F7F7Fu : colour & 0xFFFFFFu;
-// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-#if defined(GTA2_PORT_SDL)
-        if (PortFrame3D::TppActive())
-        {
-            const f32 col[4] = {((rgb >> 16) & 255) * (1.0f / 255.0f), ((rgb >> 8) & 255) * (1.0f / 255.0f),
-                                (rgb & 255) * (1.0f / 255.0f), 1.0f};
-            PortModels3DDraw::AddEffect(2, x, y, z, 0.085f, 0.085f, 0.0f, col, true);
-        }
-#endif
-        Corners(&sEmberCorners[count * 28], left + size * 0.5f, top + size * 0.5f, size * 0.5f, x, y, z, texels / 128.0f, 0.0f, 0.0f, 0.0f,
-                1.0f, 1.0f);
-        sEmberColours[count] = 0xFF000000u | rgb;
-        sLayers[count++] = LayerOf(z);
+        PortParticles::Quad q;
+        q.mX = x;
+        q.mY = y;
+        q.mZ = z;
+        q.mWidth = 0.085f;
+        q.mHeight = 0.085f;
+        q.mAngle = 0.0f;
+        q.mColour[0] = ((rgb >> 16) & 255) * (1.0f / 255.0f);
+        q.mColour[1] = ((rgb >> 8) & 255) * (1.0f / 255.0f);
+        q.mColour[2] = (rgb & 255) * (1.0f / 255.0f);
+        q.mColour[3] = 1.0f;
+        q.mTexture = 2;
+        q.mAdditive = true;
+        q.mFlat = false;
+        q.mNoDepth = false;
+        PortParticles::Emit(q);
     }
-    MarkLayers(sEmberStart, sLayers, count);
 }
 
 void Clear()
@@ -668,8 +466,8 @@ void Clear()
     sNumEmitters = sNumPuffs = sNumEmbers = 0;
 }
 
-// The frame's emitters, wisps and embers, and their quads.
-void Update(bool smoke)
+// The frame's emitters, wisps and embers: the simulation, then one PortParticles pass for the frame's quads.
+void Update()
 {
     const f64 now = PortFrameLoop::WorldSeconds();
     // Time going back (a new game) or leaping forward: nothing carries over.
@@ -742,15 +540,9 @@ void Update(bool smoke)
     port_ClearSmokeLights();
     PortLights::SmokeLights(1.0f - PortDayNight::LightsShare());
 #endif
-    memset(sPuffStart, 0, sizeof(sPuffStart));
-    if (smoke)
-    {
-#if defined(GTA2_PORT_SDL)
-        BuildPuffs(now, port_PerPixelLighting());
-#else
-        BuildPuffs(now, false);
-#endif
-    }
+    // Turn 631: the quads go to PortParticles (particles.cpp) - effect quads in the 3D views, projected quads of
+    // the same textures per layer in the classic top-down view - so there is no per-layer 2D atlas here any more.
+    BuildPuffs(now);
     BuildEmbers(now);
 }
 } // namespace
@@ -758,7 +550,6 @@ void Update(bool smoke)
 void Reset()
 {
     Clear();
-    sSmokeSource = NULL;
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the fires' places and strengths for the weather's fog
@@ -784,8 +575,6 @@ s32 Haze(f32 (*pOut)[5], s32 max)
 
 void DrawLayer(s32 layer)
 {
-    static bool sEmberTexture;
-    static bool sSmoke;
     PortShotFlash::DrawLayer(layer); // with the same layers, whatever FIRE EFFECTS is set to
     PortGunFx::DrawLayer(layer);
     if (!PortSettings::FireEffects() || !gGame_0x40 || !gGame_0x40->mDrawPlayer || layer < 1 || layer > 7)
@@ -796,30 +585,11 @@ void DrawLayer(s32 layer)
 #endif
         return;
     }
-    // The first layer of the frame's map draw brings everything up to date.
+    // The first layer of the frame's map draw brings everything up to date and emits the frame's quads into
+    // PortParticles (the classic top-down view draws them in its layer calls, PortParticles::Draw2DLayer).
     if (layer == 1)
     {
-        if (!sEmberTexture)
-        {
-            MakeEmberTexture();
-            sEmberTexture = true;
-        }
-        sSmoke = MakeSmokeTexture();
-        Update(sSmoke);
+        Update();
     }
-#if defined(GTA2_PORT_SDL)
-    const s32 puffs = sPuffStart[layer + 1] - sPuffStart[layer];
-    if (sSmoke && puffs)
-    {
-        port_DrawParticles(0, kAtlasW, kAtlasH, sSmokePixels, sSmokeVersion, &sPuffCorners[sPuffStart[layer] * 28],
-                           &sPuffColours[sPuffStart[layer]], puffs, false);
-    }
-    const s32 embers = sEmberStart[layer + 1] - sEmberStart[layer];
-    if (embers)
-    {
-        port_DrawParticles(1, kEmberTex, kEmberTex, sEmberPixels, 1, &sEmberCorners[sEmberStart[layer] * 28],
-                           &sEmberColours[sEmberStart[layer]], embers, true);
-    }
-#endif
 }
 } // namespace PortFireSmoke
