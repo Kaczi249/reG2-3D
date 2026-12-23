@@ -2265,7 +2265,7 @@ models (`SpritesInsteadOfModels`), so the top-down and 3D views share one lighti
   become billboards), `SkipsWorld2D` (the game's tiles are skipped, only while `sWorldBaked && HasGeometry() &&
   PortPass3D::Ready()`), `TopDownLighting` (returns early: the 3D frame owns the shadow maps), the camera pose
   (`CameraForward(kTopDownYaw, kTopDownPitch)` from `gViewCamera->mCurPos` at `top.mHeight`, aspect from the game's
-  screen), the sound listener (2D listener stays) and the "reach 46" object loop. `PortPass3D::SetTopDownFrame(sVkTopDown)`
+  screen), the sound listener (2D listener stays) and the "reach 46" object loop. FXAA apart, `PortPass3D::SetTopDownFrame(sVkTopDown)`
   stays Vulkan-only: only the Vulkan top-down skips its post pass; the GL top-down runs the full GL frame (world,
   models/sprites, post, compose) exactly like the 3D view. `TppActive()` stays false — gameplay, controls, HUD and aim
   remain the 2D ones.
@@ -4746,8 +4746,8 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
     the reach is `(6 + 26·uBloom)` pixels of a 1440-high frame, so it scales with the resolution. BLOOM 0 skips the
     loop. `REG2_3D_BLOOM=<f>` overrides the strength.
   - Plumbing: `PostValues::mBloom/mFxaa` → GL uniforms `uBloom/uFxaa` and Vulkan `PostFrame` row 14
-    (`mBloomFxaa`, `kPostFrameRows` 14 → 15, `PostParams::mRows[15][4]`). The top-down 3D frame runs no post pass
-    (turn 568), so it is untouched.
+    (`mBloomFxaa`, `kPostFrameRows` 14 → 15, `PostParams::mRows[15][4]`). The Vulkan top-down frame runs the pass
+    for FXAA alone (`GetPostFrameValues` zeroes the rest), and not at all without ANTI-ALIASING.
 - **The port's own lights in the 3D view (turn 609).** The dynamic light list (`GatherFrameLights`) merges the
   level's light grid, the neon signs and `port_FrameLights` — the renderer's list, into which `PortLights::Submit`
   adds car headlights, brake lights, blasts, fires, muzzle flashes, flamethrower/electro arcs, rockets and burning

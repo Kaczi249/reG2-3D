@@ -174,8 +174,7 @@ bool VulkanFramePath()
     return PortOptions3D::VulkanRenderer();
 }
 
-// Turn 355: the Vulkan top-down frame (frame3d.cpp's sVkTopDown): a 3D render from the game's top-down camera,
-// without the post pass of the 3D view.
+// Turn 355: the top-down frame: a 3D render from the game's top-down camera, without the faces the bake added.
 bool sTopDownFrame;
 
 // The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
@@ -2569,6 +2568,10 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     memset(pRows, 0, sizeof(float) * kPostFrameRows * 4);
     PostValues pv;
     FillPostValues(sPostFocus, &pv, false);
+    if (sTopDownFrame)
+    {
+        pv.mDof = pv.mRays = pv.mFlare = pv.mBlur = pv.mBloom = 0.0f;
+    }
     // The rows of the PostFrame block in Source/3D/vulkan3d/post_frame.glsl, in order.
     pRows[0][0] = pv.mTexelX;
     pRows[0][1] = pv.mTexelY;
@@ -3834,7 +3837,7 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         }
     }
     GetPostFrameValues(vk.mPost.mRows);
-    vk.mWithPost = !TopDownFrame();
+    vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f; // from above the pass is there for FXAA alone
     const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
     if (const char* pDump = getenv("REG2_3D_VKSHADOWDUMP"))
     {
