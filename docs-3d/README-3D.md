@@ -4983,7 +4983,8 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   side only: its normal is 2 long, and the world's vertex stages drop it when it looks away from the eye or, in the
   shadow passes, from the light (`FaceHidden` in `light.glsl`). Each is lifted 0.004 cell along its own normal, off the
   back of the neighbour's wall, and the one that looks into its own block twice as far, before the neighbour's face on
-  that plane (`SideOffset`).
+  that plane (`SideOffset`). Two blocks with a wall each on the side between them are such a pair too, so `EndCapture`
+  marks both, if each covers the whole cell side and has no holes.
   **No uv is ever re-interpreted**: the turn-220 `CaptureReadability` pick ("the copy that
   reads the right way round") was removed in turn 608 — it chose the unrotated word and dropped the rotated one,
   which broke any map face whose mode bits turn it into part of a larger picture. UVs of vertical walls go straight

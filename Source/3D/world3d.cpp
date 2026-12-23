@@ -54,7 +54,7 @@ struct RawTriangle
     float mShade; // the game's face shade for this draw (0..1), -1 when the bake rebuilt the face itself
     bool mAlpha;  // the game draws this tile with a cut-out (its transparent pixels are holes)
     bool mBake;   // the bake rebuilt this face itself; the game's renderer never drew it
-    bool mOneSided = false; // the other side of this face is a face of its own (DedupeCapturedFrom)
+    bool mOneSided = false; // the other side of this face is a face of its own (DedupeCapturedFrom, EndCapture)
 };
 
 struct Batch
@@ -690,11 +690,6 @@ void ContinueCapture()
     sCapturing = true;
 }
 
-void EndCapture()
-{
-    sCapturing = false;
-}
-
 int LowerRoadSurfaces(float drop, bool (*isRoad)(int x, int y, int level))
 {
     int moved = 0;
@@ -1157,7 +1152,66 @@ float SideOffset(const RawTriangle& t, const float n[3], int cellX, int cellY)
     return t.mOneSided ? kSideOffset : 0.0f;
 }
 
+// The cell side an upright face without holes stands on and the way it looks (-1: none), and how much of that side it
+// covers, 1 being all.
+int CellSide(const RawTriangle& t, float* pArea)
+{
+    float n[3];
+    if (t.mAlpha || !TriangleNormal(t, n))
+    {
+        return -1;
+    }
+    const int axis = fabsf(n[0]) > fabsf(n[1]) ? 0 : 1;
+    const int across = 1 - axis;
+    const float *a = t.mWorld[0], *b = t.mWorld[1], *c = t.mWorld[2];
+    const int plane = static_cast<int>(lroundf(a[axis]));
+    if (fabsf(n[axis]) < 0.99f || fabsf(a[axis] - static_cast<float>(plane)) > 0.02f)
+    {
+        return -1;
+    }
+    *pArea = 0.5f * fabsf((b[across] - a[across]) * (c[2] - a[2]) - (c[across] - a[across]) * (b[2] - a[2]));
+    const int along = static_cast<int>((a[across] + b[across] + c[across]) / 3.0f);
+    const int level = static_cast<int>((a[2] + b[2] + c[2]) / 3.0f);
+    return (((level * 257 + plane) * 256 + along) * 2 + axis) * 2 + (n[axis] > 0.0f ? 1 : 0);
+}
+
+// How much of every cell side such faces cover.
+std::unordered_map<int, float> CoveredSides()
+{
+    std::unordered_map<int, float> covered;
+    float area = 0.0f;
+    for (const RawTriangle& t : sCaptured)
+    {
+        const int side = CellSide(t, &area);
+        if (side >= 0)
+        {
+            covered[side] += area;
+        }
+    }
+    return covered;
+}
 } // namespace
+
+void EndCapture()
+{
+    sCapturing = false;
+    // Two blocks with a wall each on the side between them: back to back like the two of one block, so each is drawn for
+    // its own side only. Both must cover all of it: through a gap in one, the back of the other is to be seen.
+    std::unordered_map<int, float> covered = CoveredSides();
+    float area = 0.0f;
+    for (size_t i = 0; i < sCaptured.size(); i++)
+    {
+        const int side = CellSide(sCaptured[i], &area);
+        if (side >= 0 && covered[side] > 0.99f && covered[side ^ 1] > 0.99f)
+        {
+            sCaptured[i].mOneSided = true;
+            if (i < sPickTris.size())
+            {
+                sPickTris[i].mOneSided = true;
+            }
+        }
+    }
+}
 
 int DedupeCapturedFrom(int from, int cellX, int cellY)
 {
