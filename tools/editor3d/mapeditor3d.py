@@ -178,6 +178,24 @@ def ramp_corner_heights(info):
     return lo, hi, hi, lo  # wschód: wysoko na x=1
 
 
+def ramp_face_corners(slope, x, y, level, side):
+    """A ramp block's face: the wall trapezoid from the storey bottom up to the slope surface, or the slope
+    surface itself for the lid — as MapRenderer::DrawGradientSlope* draws it."""
+    info = slope_info(slope) or (1, 0.0, 1.0)
+    h0, h1, h2, h3 = ramp_corner_heights(info)
+    fx, fy, z0 = float(x), float(y), float(level)
+    a, b, c, d = z0 + h0, z0 + h1, z0 + h2, z0 + h3
+    if side == SIDE_LEFT:
+        return [[fx, fy, z0], [fx, fy, a], [fx, fy + 1, d], [fx, fy + 1, z0]]
+    if side == SIDE_RIGHT:
+        return [[fx + 1, fy, b], [fx + 1, fy, z0], [fx + 1, fy + 1, z0], [fx + 1, fy + 1, c]]
+    if side == SIDE_TOP:
+        return [[fx, fy, z0], [fx + 1, fy, z0], [fx + 1, fy, b], [fx, fy, a]]
+    if side == SIDE_BOTTOM:
+        return [[fx, fy + 1, d], [fx + 1, fy + 1, c], [fx + 1, fy + 1, z0], [fx, fy + 1, z0]]
+    return [[fx, fy, a], [fx + 1, fy, b], [fx + 1, fy + 1, c], [fx, fy + 1, d]]
+
+
 def partial_face_corners(x, y, level, side, px0, px1, py0, py1):
     """Ściana prostokąta bloku częściowego (DrawPartialBlock*): krawędź prostokąta od z=level do z=level+1."""
     fx0, fx1, fy0, fy1 = x + px0, x + px1, y + py0, y + py1
@@ -737,7 +755,15 @@ def ensure_atlas(style, dump_map, script, game_root, sty_path=None, rebuild=Fals
     return png
 
 
-EDIT_COLUMNS = ["x", "y", "level", "side", "tile", "word", "kind", "mapword", "mode", "flags", "src", "stamp"]
+# The fill data (Turn 662): a plain English CSV read at runtime by the game (Source/3D/world3d_bake.cpp), so a fix
+# is an edit to the data file and needs no rebuild. One row per face to paint:
+#   x,y,level,face,tile,rotation,flip,slope,kind,source
+# face: left|right|top|bottom|lid|underside|diagonal; tile: 1..1023 in the map's .sty; rotation: 0..3 quarter turns
+# of the tile; flip: 0|1 mirror; slope: flat|ramp (ramp = the face follows a ramp block's gradient slope); kind and
+# source are notes for analysis and are ignored by the game's loader. Older files (x,y,level,side,tile,word) still
+# read.
+FACE_NAMES = ["left", "right", "top", "bottom", "lid", "underside", "diagonal"]
+EDIT_COLUMNS = ["x", "y", "level", "face", "tile", "rotation", "flip", "slope", "kind", "source"]
 SIDE_KINDS = ("wall", "wall", "wall", "wall", "lid", "under", "diag")
 
 
@@ -745,21 +771,53 @@ def side_kind(side):
     return SIDE_KINDS[side] if 0 <= side < len(SIDE_KINDS) else "?"
 
 
+def face_index(text):
+    """A face's name (or the old 0..6 number) -> the side index."""
+    text = str(text).strip().lower()
+    if text in FACE_NAMES:
+        return FACE_NAMES.index(text)
+    if text == "under":
+        return SIDE_UNDER
+    if text == "diag":
+        return SIDE_DIAG
+    try:
+        n = int(text)
+    except ValueError:
+        return -1
+    return n if 0 <= n <= 6 else -1
+
+
 def read_edits(path):
-    """Czyta plik edycji: pierwsze 6 kolumn (x,y,level,side,tile,word) to format, który czyta gra; reszta
-    (kind,mapword,mode,flags,src,stamp) to opis do analizy — starsze pliki bez nich też się wczytują."""
+    """Reads the fill data: columns by name in any order; the older positional file (x,y,level,side,tile,word)
+    also reads. `kind`/`source`/`mapword`/`mode`/`flags`/`stamp` are notes carried along when present."""
     edits = []
     if not os.path.exists(path):
         return edits
     with open(path, newline="") as handle:
-        for row in csv.DictReader(handle):
+        reader = csv.DictReader(handle)
+        names = [str(name or "").strip().lower() for name in (reader.fieldnames or [])]
+        reader.fieldnames = names
+        new_format = "face" in names
+        for row in reader:
             try:
-                word = int(str(row["word"]).strip(), 16) & 0xFFFF
-                side = int(row["side"])
+                if new_format:
+                    side = face_index(row.get("face"))
+                    tile = int(str(row.get("tile") or "0").strip() or 0)
+                    rotation = int(str(row.get("rotation") or "0").strip() or 0) & 3
+                    flip = 1 if str(row.get("flip") or "0").strip() not in ("", "0") else 0
+                    word = (tile & TILE_MASK) | (flip << 13) | (rotation << 14)
+                    slope = str(row.get("slope") or "flat").strip().lower() or "flat"
+                else:
+                    side = int(row["side"])
+                    tile = int(row["tile"])
+                    word = int(str(row["word"]).strip(), 16) & 0xFFFF
+                    slope = "flat"
+                if side < 0:
+                    continue
                 record = {"x": int(row["x"]), "y": int(row["y"]), "level": int(row["level"]), "side": side,
-                          "tile": int(row["tile"]), "word": word, "kind": side_kind(side), "mapword": 0,
+                          "tile": tile, "word": word, "kind": side_kind(side), "mapword": 0,
                           "mode": (word >> 13) & 7, "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT),
-                          "src": "", "stamp": ""}
+                          "slope": slope, "src": "", "stamp": ""}
                 if row.get("kind"):
                     record["kind"] = str(row["kind"])
                 if row.get("mapword"):
@@ -768,7 +826,7 @@ def read_edits(path):
                     record["mode"] = int(row["mode"])
                 if row.get("flags"):
                     record["flags"] = int(str(row["flags"]).strip(), 16)
-                record["src"] = str(row.get("src") or "")
+                record["src"] = str(row.get("source") or row.get("src") or "")
                 record["stamp"] = str(row.get("stamp") or "")
                 edits.append(record)
             except (KeyError, ValueError, TypeError):
@@ -776,18 +834,28 @@ def read_edits(path):
     return edits
 
 
+def face_slope(m, i, side):
+    """Geometry of a face on this block: `ramp` when the face follows a ramp block's slope, else `flat`."""
+    if i < 0 or side > SIDE_LID:
+        return "flat"
+    return "ramp" if block_shape(m.slope[i]) == "ramp" else "flat"
+
+
 def write_edits(path, edits):
-    """Zapisuje edycje W OSOBNYM PLIKU (nigdy do .gmp/.sty): co, gdzie i jak zostało pomalowane."""
+    """Writes the fill data to its OWN FILE (never the .gmp/.sty): what, where and how, in English, with the full
+    properties — tile, position, rotation, flip, slope. Written to a temp file and renamed."""
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
-    with open(path, "w", newline="") as handle:
+    temp = path + ".tmp"
+    with open(temp, "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(EDIT_COLUMNS)
         for e in sorted(edits, key=lambda e: (e["level"], e["y"], e["x"], e["side"])):
-            writer.writerow([e["x"], e["y"], e["level"], e["side"], e["tile"], "%04x" % (e["word"] & 0xFFFF),
-                             e.get("kind", side_kind(e["side"])), "%04x" % (e.get("mapword", 0) & 0xFFFF),
-                             e.get("mode", (e["word"] >> 13) & 7),
-                             "%03x" % (e.get("flags", e["word"] & (BIT_WALL | BIT_BULLET | BIT_FLAT)) & 0xFFF),
-                             e.get("src", ""), e.get("stamp", "")])
+            word = e["word"] & 0xFFFF
+            side = e["side"]
+            writer.writerow([e["x"], e["y"], e["level"], FACE_NAMES[side] if 0 <= side < len(FACE_NAMES) else "?",
+                             word & TILE_MASK, (word >> 14) & 3, 1 if (word & 0x2000) else 0,
+                             e.get("slope") or "flat", e.get("kind") or side_kind(side), e.get("src", "")])
+    os.replace(temp, path)
 
 
 # =====================================================================================================================
@@ -1243,8 +1311,10 @@ def build_edit_layer(m, edits, opts=None):
             gaps = opts.get("gap_set")
             if gaps is None or (x, y, level, side) not in gaps:
                 continue
-        if side == SIDE_LID and block_shape(m.slope[i]) != "flat":
-            continue  # wieko skosu / bloku częściowego nie jest kwadratem komórki — nie rysuj kwadratu w powietrzu
+        shape = block_shape(m.slope[i])
+        ramp = e.get("slope") == "ramp" and shape == "ramp" and side <= SIDE_LID
+        if shape != "flat" and not ramp and side != SIDE_DIAG:
+            continue  # the face of a shaped block is not the cell square — do not draw a square in the air
         w = e["word"]
         tile = w & TILE_MASK
         sb = m.slope[i] & 0xFC
@@ -1261,7 +1331,7 @@ def build_edit_layer(m, edits, opts=None):
             nl = math.hypot(nx, ny) or 1.0
             off = (nx / nl * 0.03, ny / nl * 0.03, 0.0)
         else:
-            c = face_corners(x, y, level, side)
+            c = ramp_face_corners(m.slope[i], x, y, level, side) if ramp else face_corners(x, y, level, side)
             uv = face_tile_uv(SIDE_LID if side in (SIDE_LID, SIDE_UNDER) else side, w)
             if side == SIDE_UNDER:
                 off = (0.0, 0.0, -0.03)
@@ -2811,7 +2881,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.map_name = name
         self.spawn_points = read_spawns(script)
         self.edits_path = self.args.edits if (self.args.edits and name == (self.args.map or self.map_name)) \
-            else os.path.join(self.data_dir, "edits3d_%s.csv" % name)
+            else os.path.join(self.data_dir, "facefills_%s.csv" % name)
         self.edits = {}
         for e in read_edits(self.edits_path):
             self.edits[(e["x"], e["y"], e["level"], e["side"])] = e
@@ -2977,7 +3047,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         word &= 0xFFFF
         return {"x": x, "y": y, "level": level, "side": side, "tile": word & TILE_MASK, "word": word,
                 "kind": side_kind(side), "mapword": mapword, "mode": (word >> 13) & 7,
-                "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT), "src": src,
+                "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT), "slope": face_slope(self.map, i, side), "src": src,
                 "stamp": time.strftime("%Y-%m-%dT%H:%M:%S")}
 
     def _push_undo(self):
@@ -2990,7 +3060,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         if record:
             self._push_undo()
         x, y, level, side = hit
-        self.edits[hit] = self.make_edit(hit, word, "reka")
+        self.edits[hit] = self.make_edit(hit, word, "hand")
         self.after_edits()
 
     def remove_edit(self, hit):
@@ -3058,7 +3128,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         word = self.word_from_inputs()
         self._push_undo()
         for hx, hy, hl, hs in region:
-            self.edits[(hx, hy, hl, hs)] = self.make_edit((hx, hy, hl, hs), word, "kubelek")
+            self.edits[(hx, hy, hl, hs)] = self.make_edit((hx, hy, hl, hs), word, "bucket")
         self.after_edits()
         self.note_tile(word & TILE_MASK)
         self.msg("Kubełek: kafel %d na %d ścian%s" % (word & TILE_MASK, len(region),
@@ -3115,7 +3185,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             mode = mode_rotate(mode) if kind == "rotate" else (mode ^ 1)
             word = base | (mode << 13) | tile
             x, y, level, side = hit
-            self.edits[hit] = self.make_edit(hit, word, "obrot" if kind == "rotate" else "lustro")
+            self.edits[hit] = self.make_edit(hit, word, "rotate" if kind == "rotate" else "flip")
         self.after_edits()
 
     def tile_from_ceiling(self):
@@ -3162,7 +3232,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self._push_undo()
         for hit in self.selection:
             x, y, level, side = hit
-            self.edits[hit] = self.make_edit(hit, w, "schowek")
+            self.edits[hit] = self.make_edit(hit, w, "clipboard")
         self.after_edits()
         self.msg("Wklejono na %d ścian" % len(self.selection))
 
@@ -3587,7 +3657,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.information(self, "O edytorze", (
             "reG2-3D — edytor mapy 3D (aplikacja samodzielna, PySide6 + OpenGL).\n\n"
             "Mapa czytana z <data>/<map>.gmp; kafle z atlasu zrobionego grą (REG2_3D_TILEATLAS).\n"
-            "Edycje: <data>/edits3d_<map>.csv (x,y,level,side,tile,word) — plik mapy i styl się nie zmieniają;\n"
+            "Fill data: <data>/facefills_<map>.csv (x,y,level,face,tile,rotation,flip,slope,kind,source) — the map and style files never change;\n"
             "te same wpisy czyta bake gry w Source/3D/world3d_bake.cpp.\n\n"
             "Cała robota jest tam, gdzie kamera top-down nic nie widzi: ściany z kaflem 0 (obraz 2D rysuje tylko\n"
             "kafle != 0), spody wiek (obraz 2D nigdy ich nie rysuje) i to, co zasłania wieko wyższego poziomu.\n"
@@ -3662,7 +3732,7 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--map", default=None, help="nazwa mapy bez rozszerzenia (bil, ste, wil, ...)")
     parser.add_argument("--data", default=None, help="folder gry (albo jego data); domyślnie per-user reG2")
-    parser.add_argument("--edits", default=None, help="plik edycji (domyślnie <data>/edits3d_<map>.csv)")
+    parser.add_argument("--edits", default=None, help="plik wypelnień (domyślnie <data>/facefills_<map>.csv)")
     parser.add_argument("--rebuild-atlas", action="store_true", help="zrób atlas kafli jeszcze raz grą")
     parser.add_argument("--mesh", default=None,
                         help="siatka z gry (REG2_3D_TRIDUMP=<csv>): zamiast liczyć kształty w edytorze, rysuj to, "

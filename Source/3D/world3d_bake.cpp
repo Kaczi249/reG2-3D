@@ -261,6 +261,111 @@ void TileFaceUv(int side, u16 word, float uv[4][2])
     ApplyTileFlags(flags, uv);
 }
 
+// The surface height of a ramp block at the cell's four corners (0=(x,y), 1=(x+1,y), 2=(x+1,y+1), 3=(x,y+1)), in
+// storeys — the game's slope table (Source/map_0x370.cpp gGmpSlopes), the same one MapRenderer::DrawGradientSlope*
+// reads. False when the block is not a ramp.
+bool RampCornerHeights(u8 slope, float hs[4])
+{
+    const int idx = (slope >> 2) & 63;
+    if (idx == 0 || idx > 44)
+    {
+        return false;
+    }
+    int dir = 1;
+    float lo = 0.0f;
+    float hi = 1.0f;
+    if (idx <= 8)
+    {
+        dir = ((idx - 1) >> 1) + 1;
+        lo = (idx % 2) == 1 ? 0.0f : 0.5f;
+        hi = lo + 0.5f;
+    }
+    else if (idx <= 40)
+    {
+        dir = (idx - 9) / 8 + 1;
+        lo = static_cast<float>(7 - ((idx - 9) % 8)) / 8.0f;
+        hi = lo + 0.125f;
+    }
+    else
+    {
+        dir = idx - 40;
+    }
+    switch (dir)
+    {
+    case 1:  // high at y = 0
+        hs[0] = hi; hs[1] = hi; hs[2] = lo; hs[3] = lo;
+        break;
+    case 2:  // high at y = 1
+        hs[0] = lo; hs[1] = lo; hs[2] = hi; hs[3] = hi;
+        break;
+    case 3:  // high at x = 0
+        hs[0] = hi; hs[1] = lo; hs[2] = lo; hs[3] = hi;
+        break;
+    default:  // high at x = 1
+        hs[0] = lo; hs[1] = hi; hs[2] = hi; hs[3] = lo;
+        break;
+    }
+    return true;
+}
+
+// CSV field split: trims blanks, drops the line end, returns the field count. Lowercases each field so the header
+// names and the face/slope words compare without caring about case.
+int SplitCsvFields(char* text, char** fields, int maxFields)
+{
+    int count = 0;
+    char* p = text;
+    while (count < maxFields)
+    {
+        fields[count++] = p;
+        char* comma = strchr(p, ',');
+        char* end = comma;
+        if (!end)
+        {
+            end = p + strlen(p);
+        }
+        char* q = end;
+        while (q > p && (q[-1] == '\r' || q[-1] == '\n' || q[-1] == ' ' || q[-1] == '\t'))
+        {
+            q--;
+        }
+        *q = '\0';
+        for (char* s = p; s < q; s++)
+        {
+            *s = static_cast<char>(tolower(static_cast<unsigned char>(*s)));
+        }
+        if (!comma)
+        {
+            break;
+        }
+        p = comma + 1;
+    }
+    return count;
+}
+
+const char* CsvField(char** fields, int count, int col)
+{
+    return (col >= 0 && col < count) ? fields[col] : "";
+}
+
+// A fill record's face word to the side index: 0 left (-x), 1 right (+x), 2 top (-y), 3 bottom (+y), 4 lid,
+// 5 lid underside, 6 diagonal face. Names or the old numbers both read.
+int FaceIndex(const char* text)
+{
+    if (text[0] >= '0' && text[0] <= '9')
+    {
+        const int n = atoi(text);
+        return (n >= 0 && n <= 6) ? n : -1;
+    }
+    if (strcmp(text, "left") == 0) return 0;
+    if (strcmp(text, "right") == 0) return 1;
+    if (strcmp(text, "top") == 0) return 2;
+    if (strcmp(text, "bottom") == 0) return 3;
+    if (strcmp(text, "lid") == 0) return 4;
+    if (strcmp(text, "underside") == 0 || strcmp(text, "under") == 0) return 5;
+    if (strcmp(text, "diagonal") == 0 || strcmp(text, "diag") == 0) return 6;
+    return -1;
+}
+
 namespace
 {
 // The map's own tile animations; one without a map entry is a door's.
@@ -1121,12 +1226,17 @@ bool Bake()
         fprintf(stderr, "[render3d] solid cells with no geometry at all: %d, of which %d have a lid the map paints\n",
                 holes, paintable);
     }
-    // Turn 629: the map editor's edits (tools/editor3d). data/edits3d_<map>.csv, one row per painted face:
-    //   x,y,level,side,tile,word      side 0 left (-x), 1 right (+x), 2 top (-y), 3 bottom (+y), 4 lid
-    // `word` is the face's whole 16-bit word (tile 0..9, wall 0x400, bullet 0x800, flat 0x1000, flip/rotation 0xE000).
+    // Turn 662: the map editor's fill data (tools/editor3d) — a plain English CSV read at runtime, so a fix is an
+    // edit to the data file and needs no rebuild. One row per face to paint, columns by name, any order:
+    //   x,y,level,face,tile,rotation,flip,slope,kind,source
+    // `face` is left|right|top|bottom|lid|underside|diagonal (0..6 also read); `tile` the 1..1023 tile of the
+    // map's style; `rotation` 0..3 quarter turns and `flip` 0/1 mirror the tile (the face word's mode bits);
+    // `slope` is flat (the cell's storey) or ramp (the face follows the block's gradient slope — only on a ramp
+    // block). `kind` and `source` are notes for analysis and are ignored here. Files looked for: data/facefills_
+    // <map>.csv, then assets/facefills/<map>.csv, then the older positional data/edits3d_<map>.csv
+    // (x,y,level,side,tile,word). REG2_3D_EDITS=<path> reads another file, REG2_3D_EDITS=0 turns the pass off.
     // The face is drawn over the map's own by 0.02 along its normal and marked as the bake's own, so the top-down
-    // view (the game's own picture) never shows it. REG2_3D_EDITS=<path> reads another file, REG2_3D_EDITS=0 turns
-    // the pass off. No file, no edits — nothing is added.
+    // view (the game's own picture) never shows it. No file, no faces — nothing is added.
     {
         char editPath[512] = "";
         const char* pEditsEnv = getenv("REG2_3D_EDITS");
@@ -1154,7 +1264,23 @@ bool Bake()
                 }
                 if (!base.empty())
                 {
-                    snprintf(editPath, sizeof(editPath), "data/edits3d_%s.csv", base.c_str());
+                    const char* kCandidates[3] = {"data/facefills_%s.csv", "assets/facefills/%s.csv",
+                                                  "data/edits3d_%s.csv"};
+                    for (int c = 0; c < 3 && editPath[0] == '\0'; c++)
+                    {
+                        char probe[512];
+                        snprintf(probe, sizeof(probe), kCandidates[c], base.c_str());
+                        FILE* pProbe = fopen(probe, "rb");
+                        if (pProbe)
+                        {
+                            fclose(pProbe);
+                            snprintf(editPath, sizeof(editPath), "%s", probe);
+                        }
+                    }
+                    if (editPath[0] == '\0')
+                    {
+                        snprintf(editPath, sizeof(editPath), kCandidates[0], base.c_str());
+                    }
                 }
             }
         }
@@ -1165,17 +1291,72 @@ bool Bake()
             int rows = 0;
             int painted = 0;
             int skipped = 0;
-            char line[256];
+            // Rows are read by column name off the header; a file whose first line is not a header is the older
+            // positional form x,y,level,side,tile,word.
+            int colX = 0, colY = 1, colLevel = 2, colFace = 3, colTile = 4, colWord = 5;
+            int colRotation = -1, colFlip = -1, colSlope = -1;
+            bool newFormat = false;
+            char line[512];
+            if (fgets(line, sizeof(line), pEdits))
+            {
+                char headerBuf[512];
+                snprintf(headerBuf, sizeof(headerBuf), "%s", line);
+                char* cols[16];
+                const int n = SplitCsvFields(headerBuf, cols, 16);
+                if (n >= 5 && strcmp(cols[0], "x") == 0)
+                {
+                    colX = colY = colLevel = colFace = colTile = colWord = -1;
+                    for (int c = 0; c < n; c++)
+                    {
+                        if (strcmp(cols[c], "x") == 0) colX = c;
+                        else if (strcmp(cols[c], "y") == 0) colY = c;
+                        else if (strcmp(cols[c], "level") == 0) colLevel = c;
+                        else if (strcmp(cols[c], "face") == 0) colFace = c;
+                        else if (strcmp(cols[c], "tile") == 0) colTile = c;
+                        else if (strcmp(cols[c], "rotation") == 0) colRotation = c;
+                        else if (strcmp(cols[c], "flip") == 0) colFlip = c;
+                        else if (strcmp(cols[c], "slope") == 0) colSlope = c;
+                        else if (strcmp(cols[c], "word") == 0) colWord = c;
+                    }
+                    newFormat = colX >= 0 && colY >= 0 && colLevel >= 0 && colFace >= 0 && colTile >= 0;
+                }
+                if (!newFormat)
+                {
+                    fseek(pEdits, 0, SEEK_SET);
+                }
+            }
             while (fgets(line, sizeof(line), pEdits))
             {
-                int x = 0, y = 0, lvl = 0, side = 0, tile = 0;
-                char wordText[32] = "";
-                if (sscanf(line, "%d,%d,%d,%d,%d,%31s", &x, &y, &lvl, &side, &tile, wordText) != 6)
+                char rowBuf[512];
+                snprintf(rowBuf, sizeof(rowBuf), "%s", line);
+                char* fields[16];
+                const int n = SplitCsvFields(rowBuf, fields, 16);
+                const char* xText = CsvField(fields, n, colX);
+                if (xText[0] == '\0' || xText[0] == '#')
                 {
-                    continue;  // the header row, or anything that is not a row
+                    continue;  // a blank line or a comment
+                }
+                const int x = atoi(xText);
+                const int y = atoi(CsvField(fields, n, colY));
+                const int lvl = atoi(CsvField(fields, n, colLevel));
+                const int side = FaceIndex(CsvField(fields, n, colFace));
+                const int tile = atoi(CsvField(fields, n, colTile));
+                int rotation = 0;
+                int flip = 0;
+                bool rampFaceFlag = false;
+                u16 word = 0;
+                if (newFormat)
+                {
+                    rotation = atoi(CsvField(fields, n, colRotation)) & 3;
+                    flip = atoi(CsvField(fields, n, colFlip)) != 0 ? 1 : 0;
+                    rampFaceFlag = strcmp(CsvField(fields, n, colSlope), "ramp") == 0;
+                    word = static_cast<u16>((tile & 0x3FF) | (flip << 13) | (rotation << 14));
+                }
+                else
+                {
+                    word = static_cast<u16>(strtoul(CsvField(fields, n, colWord), NULL, 16) & 0xFFFF);
                 }
                 rows++;
-                const u16 word = static_cast<u16>(strtoul(wordText, NULL, 16) & 0xFFFF);
                 if (x < 0 || x > 255 || y < 0 || y > 255 || lvl < 0 || lvl > 7 || side < 0 || side > 6 ||
                     tile <= 0 || tile > static_cast<int>(block_face::tile_idx_mask))
                 {
@@ -1193,10 +1374,12 @@ bool Bake()
                 // seen from below, at the block's own bottom), 6 the slanted face of a diagonal wall block.
                 const u8 editShape = GET_SLOPE_BITS(pEditBlock->mSlopeType);
                 const bool editFlat = editShape == 0 || editShape == 0xFC;
+                const bool editRamp = !editFlat && editShape < 0xB4;  // a gradient slope block
                 const bool editDiag = editShape >= 0xB4 && editShape <= 0xC0;  // DIAGONAL_WALL_UP_LEFT .. DOWN_RIGHT
-                if (!((side <= 5 && editFlat) || (side == 6 && editDiag)))
+                const bool rampFace = editRamp && side <= 4 && rampFaceFlag;
+                if (!((side <= 5 && editFlat) || rampFace || (side == 6 && editDiag)))
                 {
-                    skipped++;  // a shaped block's face is not the cell square; the editor does not paint those
+                    skipped++;  // a shaped block's face is not the cell square and the row does not say `ramp`
                     continue;
                 }
                 const STexture* pEditTex = resolveTile(word);
@@ -1212,7 +1395,55 @@ bool Bake()
                 float corners[4][3];
                 float uv[4][2];
                 int triOrder[2][3] = {{0, 1, 2}, {0, 2, 3}};
-                if (side <= 4)
+                if (rampFace)
+                {
+                    // A ramp block's face (slope = ramp): the wall trapezoid from the storey bottom up to the slope
+                    // surface, or the slope surface itself for the lid — as MapRenderer::DrawGradientSlope* draws it.
+                    float hs[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                    if (!RampCornerHeights(editShape, hs))
+                    {
+                        skipped++;
+                        continue;
+                    }
+                    const float h0 = z0 + hs[0], h1 = z0 + hs[1], h2 = z0 + hs[2], h3 = z0 + hs[3];
+                    if (side == 0)  // left
+                    {
+                        corners[0][0] = fx; corners[0][1] = fy;        corners[0][2] = z0;
+                        corners[1][0] = fx; corners[1][1] = fy;        corners[1][2] = h0;
+                        corners[2][0] = fx; corners[2][1] = fy + 1.0f; corners[2][2] = h3;
+                        corners[3][0] = fx; corners[3][1] = fy + 1.0f; corners[3][2] = z0;
+                    }
+                    else if (side == 1)  // right
+                    {
+                        corners[0][0] = fx + 1.0f; corners[0][1] = fy;        corners[0][2] = h1;
+                        corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = z0;
+                        corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
+                        corners[3][0] = fx + 1.0f; corners[3][1] = fy + 1.0f; corners[3][2] = h2;
+                    }
+                    else if (side == 2)  // top
+                    {
+                        corners[0][0] = fx;        corners[0][1] = fy; corners[0][2] = z0;
+                        corners[1][0] = fx + 1.0f; corners[1][1] = fy; corners[1][2] = z0;
+                        corners[2][0] = fx + 1.0f; corners[2][1] = fy; corners[2][2] = h1;
+                        corners[3][0] = fx;        corners[3][1] = fy; corners[3][2] = h0;
+                    }
+                    else if (side == 3)  // bottom
+                    {
+                        corners[0][0] = fx;        corners[0][1] = fy + 1.0f; corners[0][2] = h3;
+                        corners[1][0] = fx + 1.0f; corners[1][1] = fy + 1.0f; corners[1][2] = h2;
+                        corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
+                        corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = z0;
+                    }
+                    else  // the lid: the slope surface itself
+                    {
+                        corners[0][0] = fx;        corners[0][1] = fy;        corners[0][2] = h0;
+                        corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = h1;
+                        corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = h2;
+                        corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = h3;
+                    }
+                    TileFaceUv(static_cast<int>(side), word, uv);
+                }
+                else if (side <= 4)
                 {
                     // The corner order is the game's own for each side — the order TileFaceUv's tables are defined on.
                     const float sideCorners[5][4][3] = {

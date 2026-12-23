@@ -23623,3 +23623,45 @@ ModelFrame block write at 0.22–0.25 ms for ~950 draws and map lookups at only 
   other sessions were compiling during the runs; the GPU timestamps above are the stable ones.)
 - **Checked**: TPP and top-down 3D view render as before (screenshots; peds animate with their bones, cars/props
   intact); `VKHOSTMEM=0` reproduces the old stage times.
+
+## Turn 673 — the fill data is a runtime file: an English CSV with the tile, position, rotation, flip and slope
+
+**What was wrong.** All the "fill the faces the top-down picture never shows" knowledge lived in code: rule
+functions in `tools/editor3d/mapeditor3d.py` and a positional `x,y,level,side,tile,word` CSV (`edits3d_<map>.csv`)
+the game's bake read with `sscanf` (first six fields only). Adding a face meant re-running a rule script, the
+rotation/flip had to be packed into a hex word by hand, and a face on a ramp block could not be described at all
+(the bake rejected every `tile == 0` lid on a non-flat shape — the 12 under-deck ramps of bil stayed black).
+
+**What changed.** The fill data is now a self-describing English CSV read by the game at runtime, so a fix is an
+edit to the data file — no recompile:
+
+```
+x,y,level,face,tile,rotation,flip,slope,kind,source
+45,112,5,diagonal,310,0,0,flat,bridge:diagonal,rule
+```
+
+- `face`: `left|right|top|bottom|lid|underside|diagonal` (old numbers 0..6 also read)
+- `tile`: 1..1023 in the map's `.sty`
+- `rotation`: 0..3 quarter turns of the tile, `flip`: 0/1 mirror (the face word's mode bits)
+- `slope`: `flat` (the cell's storey) or `ramp` (the face follows a ramp block's gradient slope: the wall
+  trapezoid from the storey bottom up to the slope surface, or the slope surface itself for the lid)
+- `kind`, `source`: notes for analysis, ignored by the loader
+
+**Where.**
+- `Source/3D/world3d_bake.cpp`: the loader reads the header and picks the columns by name (`SplitCsvFields`,
+  `CsvField`, `FaceIndex`); `rotation`/`flip` become the face word's mode bits, so `TileFaceUv` and the diagonal
+  flag tables work unchanged; new `RampCornerHeights` (the game's `gGmpSlopes` table, as in the editor) gives the
+  trapezoid corners for `slope = ramp`, on any of the 5 faces. Files looked for, in order: `data/facefills_<map>.csv`,
+  `assets/facefills/<map>.csv`, then the old positional `data/edits3d_<map>.csv`; `REG2_3D_EDITS=<path>` still
+  overrides and `=0` turns the pass off.
+- `tools/editor3d/mapeditor3d.py`: `EDIT_COLUMNS = x,y,level,face,tile,rotation,flip,slope,kind,source`,
+  `read_edits`/`write_edits` in that format (old files still read; the write goes through a temp file and
+  `os.replace`), `face_slope()` stamps `ramp` on a ramp block's face, the editor's own file is
+  `data/facefills_<map>.csv`, and `build_edit_layer` draws a `ramp` face with the new `ramp_face_corners()`.
+- `assets/facefills/bil.csv`: the bil fill set (29 665 rows) now ships with the runtime, so a fresh data folder
+  gets it too.
+
+**Measured.** bake on bil: `map edits: 29665 of 29665 faces painted from data/facefills_bil.csv (0 skipped)`
+(29 665 = 12 163 bridge:road + 4 181 bridge:wall + 53 bridge:diagonal + 8 468 gap:suggested + 4 800 gap:lid).
+Ramp path checked with a 3-row `slope = ramp` file on three bil ramp blocks under a painted lid:
+`3 of 3 faces painted (0 skipped)`; the same rows with `slope = flat` are skipped.

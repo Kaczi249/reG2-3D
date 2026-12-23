@@ -1784,3 +1784,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      shadow 0,46–0,87 → 0,37–0,57 ms; typy pamięci hosta (`kHostDeviceLocal` dla bufora wierzchołków świata i siatek
      modeli → GPU sky+world 1,39 → 1,02 ms, models 0,14 → 0,08; `kHostCached` dla bloków per-shot). A/B:
      `REG2_3D_VKHOSTMEM=0`, podgląd: `REG2_3D_VKHOSTDBG=1`.
+673. Dane wypełnień to plik runtime: angielski CSV `facefills_<map>.csv` (`x,y,level,face,tile,rotation,flip,slope,
+     kind,source`) czytany przez bake po nazwach kolumn — kafel, pozycja, obrót, odbicie i nachylenie (`flat|ramp`)
+     wprost w pliku; `slope=ramp` daje trapez ściany skosu / połać wieka (`RampCornerHeights` w bake,
+     `ramp_face_corners` w edytorze); stare `edits3d_<map>.csv` (pozycyjne `x,y,level,side,tile,word`) nadal czyta,
+     `assets/facefills/bil.csv` idzie z runtime; bil: 29 665 z 29 665 ścian, test ramp 3 z 3.
