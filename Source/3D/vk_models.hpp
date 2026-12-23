@@ -83,7 +83,7 @@ struct CardDraw
 enum TexFilter
 {
     kLinearMips = 0,  // sheets, detail: linear mag/min, trilinear, clamp
-    kSpriteMips = 1,  // upscaled sprite plan: NEAREST mag, linear min with mips, clamp
+    kSpriteMips = 1,  // upscaled sprite plan, car sheet: linear mag/min, trilinear with a mip bias, clamp
     kNearest = 2,     // rim/end strips, class map: NEAREST, no mips, clamp
     kLinear = 3,      // effect quads: linear min/mag, no mips, clamp
     kDetailRepeat = 4, // the pedestrians' detail tiles: linear with mips, REPEAT

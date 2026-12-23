@@ -2657,20 +2657,22 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     return pipeline;
 }
 
-// The model pass's samplers: clamp to edge, no anisotropy. Linear mag/min with trilinear mips for the sheets and
-// the detail texture, NEAREST mag with linear mips for the upscaled sprite plan (the GL path's own two settings);
-// the rim, end and class strips use the shadow sampler (nearest, no mips, clamp).
-bool CreateModelSampler(VkFilter magFilter, VkSampler* pSampler, bool repeat = false)
+// The model pass's samplers, with the GL path's settings: linear with trilinear mips and anisotropy, clamp to edge.
+// The upscaled sprite plan and the car sheet have a mip bias as well (SetSpriteTexParams); the rim, end and class
+// strips use the shadow sampler (nearest, no mips, clamp).
+bool CreateModelSampler(float lodBias, VkSampler* pSampler, bool repeat = false)
 {
     VkSamplerCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    info.magFilter = magFilter;
+    info.magFilter = VK_FILTER_LINEAR;
     info.minFilter = VK_FILTER_LINEAR;
     info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     info.addressModeU = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeV = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeW = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.anisotropyEnable = VK_FALSE;
+    info.mipLodBias = lodBias;
+    info.anisotropyEnable = sAnisoAvailable ? VK_TRUE : VK_FALSE;
+    info.maxAnisotropy = sMaxAnisotropy < 8.0f ? sMaxAnisotropy : 8.0f;
     info.compareEnable = VK_FALSE;
     info.minLod = 0.0f;
     info.maxLod = VK_LOD_CLAMP_NONE;
@@ -4366,9 +4368,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         if (params.mWithModels)
         {
             const bool castersToo = o.mShadowRenderPass != VK_NULL_HANDLE;
-            if (!CreateModelSampler(VK_FILTER_LINEAR, &o.mModelLinearSampler) ||
-                !CreateModelSampler(VK_FILTER_NEAREST, &o.mModelSpriteSampler) ||
-                !CreateModelSampler(VK_FILTER_LINEAR, &o.mModelRepeatSampler, true))
+            if (!CreateModelSampler(0.0f, &o.mModelLinearSampler) ||
+                !CreateModelSampler(-0.5f, &o.mModelSpriteSampler) ||
+                !CreateModelSampler(0.0f, &o.mModelRepeatSampler, true))
             {
                 Log("model sampler failed");
                 return false;
@@ -5257,7 +5259,6 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     for (int s = 0; s < modelSetCount; s++)
     {
         const std::array<int, PortVkModels::kTextureSlots>& texKey = modelGroupKeys[static_cast<size_t>(s)];
-        VkDescriptorImageInfo sheetInfo = {o.mShadowSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         auto modelTextureInfo = [&](int textureIndex, VkSampler defaultSampler) {
             VkDescriptorImageInfo info = {defaultSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             if (textureIndex >= 0 && static_cast<size_t>(textureIndex) < o.mModelTextures.size())
@@ -5281,6 +5282,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             return info;
         };
+        const VkDescriptorImageInfo sheetInfo = modelTextureInfo(texKey[0], o.mShadowSampler);
         VkDescriptorImageInfo waterInfo = {o.mWaterSampler, o.mWaterSpec.mView,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo farInfo = {o.mShadowSampler, o.mFarView ? o.mFarView : o.mDummy.mView,
@@ -5292,11 +5294,6 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo reflectionInfo = {o.mShadowSampler, o.mDummy.mView,
                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        const VkImageView sheetView =
-            texKey[0] >= 0 && static_cast<size_t>(texKey[0]) < o.mModelTextures.size()
-                ? o.mModelTextures[static_cast<size_t>(texKey[0])].mView
-                : o.mDummy.mView;
-        sheetInfo.imageView = sheetView;
         VkWriteDescriptorSet writes[15] = {};
         auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
             writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
