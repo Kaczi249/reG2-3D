@@ -993,10 +993,10 @@ f32 EffectiveRain()
 }
 
 // The mixer plays the weather's sounds as they are, so the SOUND EFFECTS setting comes in here, as sound_obj does it for
-// its own.
+// its own. In the pause they are half as loud, as the city's background sound is.
 s32 SfxVolume(f32 volume)
 {
-    return static_cast<s32>(volume * gSound_obj.mSfxVol / 127.0f);
+    return static_cast<s32>(volume * gSound_obj.mSfxVol / (gSound_obj.mIsPaused ? 254.0f : 127.0f));
 }
 
 // The weather's sounds: a looping WAV whose volume follows the rain, and the storm's thunder claps as the 3D pass

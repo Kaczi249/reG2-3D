@@ -439,8 +439,8 @@ with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays
   quads and 26 rings; each drop is spawned with speed 13 + 9·rain + 8·rnd, length (0.62 + 0.72·rain)·(0.7 + 0.6·rnd)
   cells and width (0.040 + 0.045·rain)·(0.8 + 0.5·rnd), its streak alpha ×(0.52 + 0.48·rain); the wind strength is
   ×(0.30 + 1.00·rain), so a drizzle falls nearly straight down and a storm drives across the street; the rain loop's
-  volume is `rain^0.9 × 112` (6..118) times the SOUND EFFECTS setting, a hiss for a drizzle and a roar for a storm; the
-  splashes' chance is 0.06 + 0.26·rain.
+  volume is `rain^0.9 × 112` (6..118) times the SOUND EFFECTS setting, half of that in the pause, a hiss for a drizzle
+  and a roar for a storm; the splashes' chance is 0.06 + 0.26·rain.
 - **Smaller splash rings**: the 3D ripple (effect slot 9) went from 0.34–0.60 cells (spreading to 2×) to
   0.12–0.21 cells × (0.75 + 0.35·rain) and spreads only to 1.6× (`0.50 + 1.10·u`), i.e. a ring about a third of the
   old size (0.14–0.24 cells across at storm, a pinprick in a drizzle), with a shorter life (0.22–0.34 s); the 2D
