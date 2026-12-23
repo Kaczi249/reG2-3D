@@ -108,6 +108,24 @@ check("band_half_at: endpoints", abs(bc.band_half_at(0.30, 0.20, 0.40, 0.0) - 0.
       abs(bc.band_half_at(0.30, 0.20, 0.40, 1.0) - 0.30) < 1e-12)
 check("band_half_at: unmeasured band keeps its half", bc.band_half_at(0.30, 0.0, 0.0, 0.5) == 0.30)
 
+# The flank rule (turns 645, 648): a passenger car's cabin span is flattened to its widest station, but a body whose
+# sprite is its own outline (a train, a wreck) hands the raw stations in as `outline=` and keeps them as measured; a
+# train also keeps the coupling dip between its two wagons, which only the raw stations still show.
+flank = [0.30, 0.32, 0.28, 0.28, 0.28, 0.30, 0.30, 0.30]
+flat_side = bc.straight_side(flank, 2, 5)
+check("straight_side: the cabin span is flattened", all(abs(flat_side[i] - 0.30) < 1e-12 for i in (2, 3, 4, 5)),
+      str(flat_side))
+outline_side = bc.straight_side(flank, 2, 5, outline=flank)
+check("straight_side: outline keeps the measured flank", outline_side == flank, str(outline_side))
+coupler = [0.30, 0.30, 0.30, 0.30, 0.24, 0.30, 0.30, 0.30, 0.30, 0.30]
+saved_kind = bc.kind
+bc.kind = "train"
+train_side = bc.straight_side(coupler, 2, 7, outline=coupler)
+bc.kind = saved_kind
+check("straight_side: a train keeps its coupling dip",
+      abs(train_side[4] - 0.24) < 1e-12 and all(abs(train_side[i] - 0.30) < 1e-12 for i in (0, 1, 2, 3, 5, 6, 7, 8, 9)),
+      str(train_side))
+
 # The wheel radius: the sprite trim stays inside [0.85, 1.55] of the formula at every scale.
 formula = bc.car_wheel_radius(1.0, sprite_adjust=False)
 radius = bc.car_wheel_radius(1.0)

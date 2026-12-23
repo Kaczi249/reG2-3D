@@ -1718,3 +1718,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      powtarzanie co 0,3 s); #172 przywrócenie domyślnego IP serwera (`port/net/menu.cpp`: pusty adres = publiczny
      `37.120.165.27`, Enter na pustym polu i Join go przywracają, podpowiedź w linii statusu). Build OK, test w
      ukrytym biegu: `camera_zoom` 0 → 2, `port_cam_distance` 100 → 120.
+655: the Transporter's chrome arch and hitch frame move to the nose (row map flipped to the renderer's order); straight_side flank-rule checks in test_build_car.py

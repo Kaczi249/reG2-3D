@@ -22993,3 +22993,36 @@ code (files the other sessions are not in):
 
 **Checked**: `tools/build3d.sh` in a detached worktree at HEAD with the two files (full build, 0 errors); the hidden
 run above (API 4605, `/tmp/rel-t653/reG23D`, top-down and 3D views). The other sessions' files were not touched.
+
+## Turn 655 — the Transporter's chrome arch and hitch frame stand on its nose, where the art paints them
+
+The Transporter (066) is a trailer whose detail was all placed from the sprite's row numbers by
+`z_of_row(row) = -length/2 + row/art_h*length` — that is, with **art row 0 at the model's front**. The renderer does
+the opposite: it paints the sprite on the plan with `v = 0.5 - z / length` (`models3d_draw.cpp` `PlanUv`, replicated by
+`modelsheet.SpritePainter`), so the sprite's first row is the vehicle's **rear**. Checked on the fleet: the plan IoU
+against the art flipped top-to-bottom is lower for every asymmetric car (Wellard 0 0.9653 vs 0.9534, Fire Truck 017
+0.9503 vs 0.9387, Transporter 066 0.9325 vs 0.9292), which settles the orientation. So the sprite's last rows — the
+chrome arch (204..215) and the V of the hitch frame (216..245) — belong on the nose, while the model built them at
+`+z`: the painted hitch had no geometry and the raised wedge sat on the flat tail.
+
+**Fix (`tools/models/blender/build_car.py`, `build_trailer`, transporter branch)**: `z_of_row` now runs
+`length/2 - row/art_h*length` (`build_tank`'s `art_z` convention). Three places assumed the old direction and were
+fixed with it: the rail span takes `sorted(...)` (it was a negative-depth box once mirrored), the hitch frame's side
+beam length takes `abs(...)`, and the wedge's front quad's outward normal is `(0, 0, -1)` (it was `(0, 0, 1)`).
+The comment block now calls rows 12..35 the rear runners, 190..215 the front ones, 204..215 the arch and 216..245 the
+hitch frame.
+
+**Measured** (only `car_066.glb` rebuilt; 82 other files untouched): Transporter 1 758 triangles (unchanged — the
+detail moved, it was not rebuilt), slivers 168 (unchanged), crossings 0, inverted winding 0, plan IoU 0.9316 (the
+detail lies inside the deck slab's plan, so the flip does not move the score). Exact: the top view of the contact
+sheet (painted with `SpritePainter`) shows the art's V over the geometric wedge. Fleet unchanged: **380 393**
+triangles, slivers 16 488, plan IoU mean 0.9603, `carcheck --all` 83/0, 0 overhangs, 0 duplicate triangle sets.
+
+**Tests (`tools/models/blender/test_build_car.py`)**: the flank rule of turns 645/648 got its three checks — a
+passenger car's cabin span is flattened to its widest station, `outline=` keeps the measured flank, and only a train
+(`kind == "train"`) keeps the coupling dip between its wagons. `test_build_car.py` passes.
+
+**Measured next**: the sprite's see-through gaps (the V of the hitch, the two slotted columns along the deck, the two
+centre slots) are still covered by the deck slab — 888 art px on the Transporter (a plan IoU 0.9325 → **0.9754** if
+they were real holes), 396 px on the Train FB (061: 0.9231 → 0.9412), 248 px on the Box Car (006: 0.9272 → 0.9388),
+146 px on the 021. That is the largest single plan gain left and needs the deck built as a grid instead of a loft.

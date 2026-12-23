@@ -8904,14 +8904,17 @@ def build_trailer():
         box((0.0, base + wheel_radius * 1.05, 0.0), (width * 0.46, wheel_radius * 0.30, length * 0.90), TRIM)
     elif style == "transporter":
         # The Transporter is the game's car carrier: its sprite is an OPEN deck — a raised rack rail along each
-        # side, two pairs of chrome runners at the front, a pair at the rear, a chrome arch and the loading ramp
+        # side, two pairs of chrome runners at the rear, a pair at the front, a chrome arch and the hitch frame
         # folded up between them — and the box the old code lofted (the Container's) stretched that art down a
         # 0.6 m tall slide (user, turn 544: "Transporter to płaska naczepa gdzie w 2D znajduje się sprite innego
         # pojazdu, trzeba to przenieść do 3D"). Everything below is placed from the sprite's own rows: the rail
-        # runs rows 36..190, the front runners 12..35, the rear ones 190..215, the arch 204..215 and the ramp
-        # 216..245 of 254.
+        # runs rows 36..190, the rear runners 12..35, the front ones 190..215, the arch 204..215 and the hitch
+        # frame 216..245 of 254.
         def z_of_row(row):
-            return -length * 0.5 + (row / float(art_h)) * length
+            # The sprite's first row is the vehicle's rear — the mapping the renderer paints with (v = 0.5 - z /
+            # length, modelsheet's plan overlay). The map used to run the other way, so the arch and the hitch
+            # frame stood on the tail while the art drew them on the nose (turn 654).
+            return length * 0.5 - (row / float(art_h)) * length
 
         # The deck lies above the wheels (a flatbed, not a box the tyres are cut into): a wheel's top is at
         # 2*radius and the deck's own underside 1.52 radii over the ground line, so no arch is cut through it and
@@ -8931,7 +8934,7 @@ def build_trailer():
             (max(smoothed) * TUB_NARROW * 1.30, pan_h, length * 0.86), UNDERBODY)
         car_height = deck_top
         half_w = max(smoothed) * TUB_NARROW
-        rail_lo, rail_hi = z_of_row(36), z_of_row(190)
+        rail_lo, rail_hi = sorted((z_of_row(36), z_of_row(190)))
         rail_x = half_w * 0.79
         rail_w = max(0.012, half_w * 0.15)
         rail_h = max(0.020, wheel_radius * 0.34)
@@ -8939,7 +8942,7 @@ def build_trailer():
             # The rack rail along each side of the deck: a low wall standing on the deck's own top.
             box((side * rail_x, deck_top + rail_h * 0.5 - 0.0005, (rail_lo + rail_hi) * 0.5),
                 (rail_w, rail_h, rail_hi - rail_lo), PAINT)
-            # The chrome runners: two tubes per side at the front and two at the rear, lying on the deck (the
+            # The chrome runners: two tubes per side at the rear and two at the front, lying on the deck (the
             # art draws them as long bright bars inside the rails). They stand inside the plan's outline.
             run_r = max(0.008, half_w * 0.035)
             run_y = deck_top + run_r - 0.0006
@@ -8947,19 +8950,19 @@ def build_trailer():
                 x = side * half_w * x_frac
                 for r0, r1 in ((12, 35), (190, 215)):
                     tube((x, run_y, z_of_row(r0)), (x, run_y, z_of_row(r1)), run_r, CHROME, sides=6)
-            # The ramp's own side beam from the arch to the tail: the frame the ramp hangs in, standing on the
-            # deck's top (its bottom 4 mm inside the deck crossed the deck faces — car_paint/car_trim).
+            # The hitch frame's own side beam from the arch to the nose: the frame the V hangs in, standing on
+            # the deck's top (its bottom 4 mm inside the deck crossed the deck faces — car_paint/car_trim).
             beam_h = rail_h * 0.5
             box((side * half_w * 0.66, deck_top + 0.0006 + beam_h * 0.5, z_of_row(232)),
-                (rail_w * 0.8, beam_h, z_of_row(246) - z_of_row(216)), TRIM)
-        # The chrome arch across the ramp (rows 204..215): the bar the ramp folds under.
+                (rail_w * 0.8, beam_h, abs(z_of_row(246) - z_of_row(216))), TRIM)
+        # The chrome arch across the hitch frame (rows 204..215): the bar the frame hangs under.
         arch_z = z_of_row(210)
         arch_r = max(0.008, half_w * 0.030)
         arch_y = deck_top + arch_r + 0.0004
         tube((-half_w * 0.62, arch_y, arch_z), (half_w * 0.62, arch_y, arch_z), arch_r, CHROME, sides=6)
-        # The loading ramp: the dark tapering wedge the art draws folded up on the deck behind the arch (rows
-        # 216..246). It lies ON the deck, lifted a little at its own front edge — a ramp dropped below the deck's
-        # top plane cut through the deck slab (car_paint/car_trim).
+        # The hitch frame's V: the dark tapering wedge the art draws folded up on the deck ahead of the arch
+        # (rows 216..246). It lies ON the deck, lifted a little at its own rear edge — a wedge dropped below the
+        # deck's top plane cut through the deck slab (car_paint/car_trim).
         ramp_near, ramp_far = z_of_row(217), z_of_row(245)
         ramp_w_near, ramp_w_far = half_w * 0.72, half_w * 0.34
         ramp_y_near, ramp_y_far = deck_top + 0.013, deck_top + 0.002
@@ -8971,7 +8974,7 @@ def build_trailer():
              (ramp_w_far, ramp_y_far, ramp_far), (-ramp_w_far, ramp_y_far, ramp_far), TRIM, (0.0, 1.0, 0.06))
         quad((-ramp_w_far, ramp_y_far, ramp_far), (ramp_w_far, ramp_y_far, ramp_far),
              (ramp_w_far, deck_top + 0.0004, ramp_far), (-ramp_w_far, deck_top + 0.0004, ramp_far),
-             TRIM, (0.0, 0.0, 1.0))
+             TRIM, (0.0, 0.0, -1.0))
     else:
         bottom = base + wheel_radius * 0.55
         stations = [(stations_z[i], max(0.02, smoothed[i] * TUB_NARROW * 1.0), bottom, car_height)

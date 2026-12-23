@@ -6537,3 +6537,15 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   any more). The buried tow hooks are removed and the rear exhausts' axis stops on the hull's tail ring.
 - Numbers: Tank plan IoU 0.9607 → 0.9835, 4 794 → 4 722 triangles, crossings 0, inverted winding 0; fleet 380 393
   triangles, slivers 16 488, plan IoU mean 0.9603, audits 83/83 clean.
+
+### Car models: the Transporter's detail follows the art's row order (turn 655)
+
+- `tools/models/blender/build_car.py`, `build_trailer` (transporter): the row→z map was mirrored — the renderer paints
+  the sprite with `v = 0.5 - z / length`, so the sprite's first row is the vehicle's rear. `z_of_row` now returns
+  `length/2 - row/art_h*length`; the rail span, the hitch beam length (`abs`) and the wedge's front normal
+  `(0, 0, -1)` were fixed with it. The chrome arch (rows 204..215) and the hitch frame's V (216..245) now stand on the
+  nose, where the art draws them.
+- Numbers: Transporter 1 758 triangles, slivers 168, crossings 0, inverted winding 0, plan IoU 0.9316; fleet 380 393
+  triangles, plan IoU mean 0.9603, audits 83/83 clean.
+- `tools/models/blender/test_build_car.py`: checks for the flank rule — `straight_side` flattens a car's cabin span,
+  `outline=` keeps the measured flank, a train keeps its coupling dip.
