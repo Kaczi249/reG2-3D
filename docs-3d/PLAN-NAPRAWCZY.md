@@ -25,7 +25,12 @@ ukryty start (`/tmp/rel-t652/reG23D`, API 4601: `frame=2086 view=tpp renderer=op
   `#256` (po #234 `Source/PedGroup.cpp` zmergował się sam). Razem **30 PR-ów serii**.
 - **Otwarty konflikt**: `#251` (5 plików cząsteczek) — pliki prac innej sesji (item 38), zostaje otwarty do
   zamknięcia punktu 38.
-- **Następne kroki**: Faza B (#200, #178, #171, #172, #140, #168, #228) i małe czyste PR-y (#188, #180, #181,
+- **Turn 655 — Faza B, pierwsze dwa w naszym kodzie**: **#214** (klawisze `+`/`-` w grze: `PortFrameLoop::ZoomKeys`
+  w `port/src/frame_loop.cpp` — `kZoom` ±1 w top-down, `kCamDistance` ±10 % w widoku 3D, powtarzanie co 0,3 s) i
+  **#172** (`port/net/menu.cpp`: pusty adres = domyślny serwer `37.120.165.27`, Enter na pustym polu i Join go
+  przywracają, podpowiedź w statusie). Zweryfikowane ukrytym biegiem: `camera_zoom` 0 → 2, `port_cam_distance`
+  100 → 120.
+- **Następne kroki**: reszta Fazy B (#200, #178, #171, #140, #168, #228) i małe czyste PR-y (#188, #180, #181,
   #183, #179, #167, #147, #196, #195, #124) — żaden nie leży w plikach trzymanych przez inne sesje.
 
 ## Metoda (bez zmian w kodzie)

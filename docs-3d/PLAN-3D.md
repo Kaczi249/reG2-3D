@@ -1712,3 +1712,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      stożek wielkości świateł (0,75 × 0,30 zakresu zamiast 2,6 × 0,85). Wydajność: trzy zaczepione od godzin ukryte
      instancje testowe obciążały GPU w 100 % — po ich zamknięciu Vulkan 9,1–9,5 ms/klatkę przy 6,9 ms w OpenGL;
      `eglCreateImageKHR` dostaje `EGL_NO_CONTEXT` (błąd 0x300c → 0x3009, import dma-buf nadal odmawiany).
+
+655. GitHub requesty we własnym kodzie: #214 zoom kamery w grze klawiszami `+`/`-` (`ZoomKeys` w
+     `port/src/frame_loop.cpp`, z `AfterStep`: `kZoom` ±1 w widoku top-down, `kCamDistance` ±10 % w widoku 3D,
+     powtarzanie co 0,3 s); #172 przywrócenie domyślnego IP serwera (`port/net/menu.cpp`: pusty adres = publiczny
+     `37.120.165.27`, Enter na pustym polu i Join go przywracają, podpowiedź w linii statusu). Build OK, test w
+     ukrytym biegu: `camera_zoom` 0 → 2, `port_cam_distance` 100 → 120.

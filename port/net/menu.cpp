@@ -58,7 +58,9 @@ enum
     kOptions
 };
 
-std::string gAddress = "37.120.165.27", gName, gStatus; // the address: the last one joined, the public server the first time
+// reG2-3D (#172): the public server, the address an empty field (or one never saved) means.
+const char* const kDefaultAddress = "37.120.165.27";
+std::string gAddress = kDefaultAddress, gName, gStatus; // the address: the last one joined, the public server the first time
 int gEditing = -1; // the field being typed into (kAddress, kName), or -1
 std::string gBefore; // the field as it was: Esc gives it back
 bool gJoining;
@@ -272,6 +274,11 @@ void Type(const bool* pressed)
         }
         if (k == DIK_RETURN || k == DIK_NUMPADENTER)
         {
+            // reG2-3D (#172): an empty address gives the public server back.
+            if (gEditing == kAddress && text.empty())
+            {
+                text = kDefaultAddress;
+            }
             gEditing = -1;
             Save();
             snd1.mObjectType = 5;
@@ -322,6 +329,10 @@ void Refresh(Frontend* pFrontend)
         c = c == '-' ? ' ' : c; // the small font has no '-' (as the start menu's version)
     }
     const bool hints = gEditing >= 0 && PortMenu::PadMode(); // in the status's place (DrawPadHints)
+    if (!hints && status.empty() && gEditing == kAddress && gAddress.empty())
+    {
+        status = "empty: the default server"; // reG2-3D (#172)
+    }
     const std::vector<std::string> lines = StatusLines(hints ? "" : status, page.mElementsArray[0].mFontType);
     for (int i = 0; i < kStatusLines; i++)
     {
@@ -582,12 +593,16 @@ bool Input(Frontend* pFrontend)
             SDL_Log("Network page: opening %s", kDiscordUrl);
             gStatus = port_OpenURL(kDiscordUrl) ? "opening discord in your browser" : "couldn't open a browser";
         }
-        else if (gAddress.empty() || gName.empty())
+        else if (gName.empty())
         {
-            gStatus = gAddress.empty() ? "type the server's address" : "type a name";
+            gStatus = "type a name";
         }
         else
         {
+            if (gAddress.empty())
+            {
+                gAddress = kDefaultAddress; // reG2-3D (#172): an empty address is the public server again
+            }
             std::string error;
             Save();
             gJoining = NetMenu_Join(gAddress, gName, &error);

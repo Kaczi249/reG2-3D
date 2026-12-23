@@ -22970,3 +22970,26 @@ inną stronę" (a screenshot: a soft white ellipse lying on the road ahead-left 
   `EGL_NO_CONTEXT` (the spec's value) the error is `EGL_BAD_MATCH` (0x3009) — the import still fails on this
   machine, so the readback and upload stay, but the call is at least no longer malformed.
 - **Note**: three earlier turns were numbered 651 in this log by parallel sessions; this turn's comments say 654.
+
+## Turn 655 — GitHub requests in our own code: #214 in-game camera zoom keys, #172 the default server address back
+
+After the upstream PRs of turn 652, the first requests that upstream has no PR for were implemented in the fork's own
+code (files the other sessions are not in):
+
+- **#214 — zoom the camera in game with `+` / `-`** ("without having to pause the game and enter and then exit a
+  menu"). `PortFrameLoop::ZoomKeys` in `port/src/frame_loop.cpp`, called from `AfterStep`: `=`/`+` (`DIK_EQUALS`,
+  keypad `DIK_ADD`) and `-` (`DIK_MINUS`, `DIK_SUBTRACT`) through `port_DikHeld` with an edge test and a repeat every
+  0.3 s while held; off in a paused game, the frontend or a text field. It changes the same settings the OPTIONS
+  menu does: `PortSettings::Change(kZoom, ±1)` in the top-down view (the OPTIONS ZOOM step, −5..+5), and
+  `kCamDistance` ±10 % (60..200) in the 3D view (`PortOptions3D::View3DEnabled()`), which the 3D camera reads live
+  through `cameraextras.cpp`'s `BoomScale`. Verified in a hidden run of the branch build: 3D view
+  (`port_view_3d = 1`, `port_cam_distance` 100): `+` pressed twice and `-` once set 120 (the earlier build with a
+  5-step repeat and the `-` pressed while `+` repeated gave 100 → 120); with the 9-step repeat, two short `+`
+  presses in the top-down view (`port_view_3d = 0`) set `camera_zoom` 0 → **2** in `gta2_registry.ini`.
+- **#172 — restore the default server IP.** `port/net/menu.cpp`: the public address is now `kDefaultAddress`
+  ("37.120.165.27") and an empty Address field means it again: Enter while editing an empty field (and Join with an
+  empty address) fills the default and saves it; while the field is edited empty the status line says "empty: the
+  default server". The registry's empty `ServerAddress` already kept the default at start-up (`Load`).
+
+**Checked**: `tools/build3d.sh` in a detached worktree at HEAD with the two files (full build, 0 errors); the hidden
+run above (API 4605, `/tmp/rel-t653/reG23D`, top-down and 3D views). The other sessions' files were not touched.

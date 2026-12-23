@@ -25,6 +25,9 @@
 // reG2-3D (turn 619): the shared effect particle layer (PortParticles).
 #include "particles.hpp"
 #include "winmain.hpp"
+// reG2-3D: the 3D view's CAMERA DISTANCE, for the in-game zoom keys (GitHub #214)
+#include "../../Source/3D/options3d.hpp"
+#include <dinput.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +41,9 @@ void port_SetGameFlip(bool gameFlip);
 void port_PresentContent(unsigned long long gameNs);
 unsigned long long port_SwapRefreshNs();
 void port_PresentAgain();
+// reG2-3D (GitHub #214): the in-game zoom keys read the keyboard and stay out of the frontend.
+bool port_DikHeld(DWORD dik);
+bool port_FrontendActive();
 #else
 namespace
 {
@@ -502,8 +508,47 @@ void BeforeStep()
     PortInterp::Snapshot();
 }
 
+// reG2-3D: GitHub #214 — + and - zoom the camera in game without the pause menu: the OPTIONS ZOOM step in the
+// top-down view, the 3D view's CAMERA DISTANCE (10 % steps) behind the player; repeats while one is held. Not in a
+// paused game, the frontend or a text field.
+void ZoomKeys()
+{
+    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer || gGame_0x40->IsPaused() || port_FrontendActive())
+    {
+        return;
+    }
+    static bool sIn, sOut;
+    static u32 sRepeat;
+    const bool in = port_DikHeld(DIK_EQUALS) || port_DikHeld(DIK_ADD); // '='/'+' and the keypad's +
+    const bool out = port_DikHeld(DIK_MINUS) || port_DikHeld(DIK_SUBTRACT);
+    if (in == out)
+    {
+        sIn = in;
+        sOut = out;
+        sRepeat = 0;
+        return;
+    }
+    const bool pressed = (in && !sIn) || (out && !sOut);
+    sIn = in;
+    sOut = out;
+    if (!pressed && ++sRepeat < 9) // reG2-3D: one step every 0.3 s while held
+    {
+        return;
+    }
+    sRepeat = 0;
+    if (PortOptions3D::View3DEnabled())
+    {
+        PortSettings::Change(PortSettings::kCamDistance, in ? 10 : -10);
+    }
+    else
+    {
+        PortSettings::Change(PortSettings::kZoom, in ? 1 : -1);
+    }
+}
+
 void AfterStep()
 {
+    ZoomKeys(); // reG2-3D (GitHub #214)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn && sProfStepStart)
     {
