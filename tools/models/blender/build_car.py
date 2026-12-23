@@ -8850,6 +8850,28 @@ def build_tank():
     track_h = car_height * 0.42
     track_half = width * 0.18
     track_top = base + track_h
+    # The sprite draws the running gear as two track pods (front and rear) with the hull's waist between them: the
+    # measured outline drops below the beam's width over the waist stations (Tank 054: 0.87 of the widest over
+    # stations 8..11, rows 84..111 of its 92 x 162 art). The beams, their road wheels and the side skirts on them
+    # run over those two pods only; the hull's own narrower flank shows in the waist (turn 636).
+    step_z = stations_z[1] - stations_z[0]
+    widest_half = max(half_widths)
+    # The runs of raw stations that stand at the beam's full width; the waist stations (the hull between the
+    # pods) break them. Each run is extended half a station either way, the extent its art rows reach.
+    pods = []
+    run = None
+    for i in range(stations_count):
+        if half_widths[i] >= 0.99 * widest_half:
+            run = (i, i) if run is None else (run[0], i)
+        elif run is not None:
+            pods.append(run)
+            run = None
+    if run is not None:
+        pods.append(run)
+    pods = [(max(-length * 0.47, stations_z[a] - 0.5 * step_z),
+             min(length * 0.47, stations_z[b] + 0.5 * step_z)) for a, b in pods]
+    if not pods:
+        pods = [(-length * 0.47, length * 0.47)]
     for side in (-1.0, 1.0):
         offset = side * (width * 0.5 - track_half * 0.75)
 
@@ -8860,8 +8882,9 @@ def build_tank():
             # structural class as a tyre (the audit's overhang check skips it like the wheels).
             return TYRE if base + track_h * 0.05 < y < base + track_h * 0.95 else UNDERBODY
 
-        rounded_rail(offset, -length * 0.47, length * 0.47, track_half * 0.75, base,
-                     track_top, rail_material, stations=5, top_scale=0.70)
+        for pod_z0, pod_z1 in pods:
+            rounded_rail(offset, pod_z0, pod_z1, track_half * 0.75, base,
+                         track_top, rail_material, stations=5, top_scale=0.70)
 
     # The hull's belly hangs down between the two track beams as a narrow keel (inside their inner faces), and above
     # their tops it widens to its full half width with a flat shelf a hair over the beams' lids: with the full
@@ -8897,7 +8920,9 @@ def build_tank():
         rear_drop = min(1.0, (1.0 - t) / 0.18)
         return hull_bottom + (car_height - hull_bottom) * (0.55 + 0.45 * min(front_rise, rear_drop))
 
-    stations = [(stations_z[i], max(0.02, min(smoothed[i], hull_half_cap)), hull_bottom,
+    # The hull's own plan is the measured outline, not the flattened flank the cars get: the tank has no tumblehome
+    # for the art to shade, and its waist stations are the hull between the two track pods (turn 636).
+    stations = [(stations_z[i], max(0.02, min(smoothed_measured[i], hull_half_cap)), hull_bottom,
                  hull_top(i / (stations_count - 1.0))) for i in range(stations_count)]
     door_edges = [edge for span in DOORS if span.get("side") and not span.get("rear")
                   for edge in (span["z0"], span["z1"])]
@@ -8926,7 +8951,7 @@ def build_tank():
         return rings[-1][1]
 
     def hull_half_at_z(z):
-        return max(0.02, min(half_width_at(z), hull_half_cap))
+        return max(0.02, min(measured_half_at(z), hull_half_cap))
     # The turret turns: the game keeps its angle on the attached cannon sprite (Car::HandleRoofTurretRotation) and
     # the renderer spins the meshes named as a turret about the dome's own centre (car_paint_turret is the pivot).
     # Its frustum stands on the hull's own top (a cone's bottom ring 12 mm inside it cut the deck, turn 409) and
@@ -8977,29 +9002,35 @@ def build_tank():
     basket_z0 = cone_r(basket_y0) + 0.0004
     box((0.0, (basket_y0 + basket_y1) * 0.5, basket_z0 + length * 0.035),
         (basket_hx * 2.0, basket_y1 - basket_y0, length * 0.07), TURRET_TRIM)
-    # Road wheels on the track's own outer face (six per side, the sprite's tread blocks): thin discs a millimetre
-    # proud of the band, so the side of the tank reads as wheels in a track and not as one dark beam.
+    # Road wheels on the track's own outer face, along each pod (four on the long pod, two on the short one on the
+    # Tank): thin discs a millimetre proud of the band, so the side of the tank reads as wheels in a track and not
+    # as one dark beam.
     for side in (-1.0, 1.0):
-        for i in range(6):
-            wz = -length * 0.36 + i * length * 0.144
-            # TYRE like the band they sit in (a TRIM wheel cut both the TYRE band and the hull's paint flank),
-            # and the RIM hub stands on the wheel's outer face instead of straddling it.
-            tube((side * (width * 0.5 - 0.006), base + track_h * 0.50, wz),
-                 (side * (width * 0.5 + 0.0012), base + track_h * 0.50, wz), track_h * 0.36, TYRE, sides=10)
-            tube((side * (width * 0.5 + 0.0014), base + track_h * 0.50, wz),
-                 (side * (width * 0.5 + 0.0032), base + track_h * 0.50, wz), track_h * 0.14, RIM, sides=8)
-    # Side skirts: four armour blocks per side over the upper track, the gap between them the panel seams the
+        for pod_z0, pod_z1 in pods:
+            count = max(1, int(round((pod_z1 - pod_z0) / (track_h * 0.36 * 2.3))))
+            for i in range(count):
+                wz = lerp(pod_z0, pod_z1, (i + 0.5) / count)
+                # TYRE like the band they sit in (a TRIM wheel cut both the TYRE band and the hull's paint flank),
+                # and the RIM hub stands on the wheel's outer face instead of straddling it.
+                tube((side * (width * 0.5 - 0.006), base + track_h * 0.50, wz),
+                     (side * (width * 0.5 + 0.0012), base + track_h * 0.50, wz), track_h * 0.36, TYRE, sides=10)
+                tube((side * (width * 0.5 + 0.0014), base + track_h * 0.50, wz),
+                     (side * (width * 0.5 + 0.0032), base + track_h * 0.50, wz), track_h * 0.14, RIM, sides=8)
+    # Side skirts: armour blocks over the upper track of each pod, the gap between them the panel seams the
     # render draws (they sit INSIDE the track's own width — the sprite's outline is the track).
     for side in (-1.0, 1.0):
-        for i in range(4):
-            z0 = -length * 0.44 + i * length * 0.225
-            z1 = z0 + length * 0.195
-            # the inner face clear of the hull's own flank over the block's z range: at a fixed x it cut the hull's
-            # lower (TRIM) band all along the length (turn 409)
-            inner = max(hull_half_at_z(lerp(z0, z1, k / 4.0)) for k in range(5)) + 0.0005
-            outer = max(inner + 0.004, width * 0.5 + 0.001)
-            box((side * (inner + outer) * 0.5, base + track_h * 1.12, (z0 + z1) * 0.5),
-                (outer - inner, track_h * 0.52, z1 - z0), PAINT)
+        for pod_z0, pod_z1 in pods:
+            count = max(1, int(round((pod_z1 - pod_z0) / (length * 0.225))))
+            gap = length * 0.03
+            for i in range(count):
+                z0 = lerp(pod_z0, pod_z1, i / count) + (gap * 0.5 if i else 0.0)
+                z1 = lerp(pod_z0, pod_z1, (i + 1) / count) - (gap * 0.5 if i < count - 1 else 0.0)
+                # the inner face clear of the hull's own flank over the block's z range: at a fixed x it cut the
+                # hull's lower (TRIM) band all along the length (turn 409)
+                inner = max(hull_half_at_z(lerp(z0, z1, k / 4.0)) for k in range(5)) + 0.0005
+                outer = max(inner + 0.004, width * 0.5 + 0.001)
+                box((side * (inner + outer) * 0.5, base + track_h * 1.12, (z0 + z1) * 0.5),
+                    (outer - inner, track_h * 0.52, z1 - z0), PAINT)
     # Front mudguards over the track ends (lying just under the hull's bottom, on the track tops) and the two tow
     # hooks on the glacis, standing on the hull's nose instead of inside it.
     for side in (-1.0, 1.0):

@@ -6372,3 +6372,15 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Big Bug 038 plan IoU 0.9255 → 0.9513 (7 770 → 8 430 triangles), Bug 008 0.9680 → 0.9723 (7 644 → 7 768); fleet
   mean 0.9580 → 0.9583, fleet 378 053 triangles; slivers 008 175 → 181, 038 196 → 198; `carcheck --all` 83/0,
   0 overhangs, 0 crossings, 0 duplicate triangle sets, `test_build_car.py` passes.
+
+### Car models: the Tank's track pods and the hull's waist (turn 636)
+
+- `tools/models/blender/build_car.py`, `build_tank`: the sprite draws the running gear as two track pods (front and
+  rear) with the hull pinched between them (Tank 054: 0.87 of the widest over stations 8..11, rows 84..111 of the
+  92 × 162 art). `pods` = the runs of raw stations standing at ≥ 0.99 of the widest one, each extended half a
+  station either way and clamped to ±0.47L; the track rails, the road wheels (count per pod from `2.3 r`) and the
+  side-skirt blocks (count per pod from `0.225L`) are laid over each pod. The hull's stations and `hull_half_at_z`
+  read the measured outline (`smoothed_measured` / `measured_half_at`) instead of the flattened flank.
+- Tank 054 plan IoU 0.9396 → 0.9607 (4 222 → 4 794 triangles), fleet mean 0.9583 → 0.9586, fleet 378 625
+  triangles, slivers 054 80 → 68, `carcheck --all` 83/0, 0 overhangs, 0 crossings, 0 duplicate triangle sets,
+  `test_build_car.py` passes.

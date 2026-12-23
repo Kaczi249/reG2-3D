@@ -1588,3 +1588,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (7 770 -> 8 430 tris), Bug 008 0.9680 -> 0.9723, fleet mean 0.9580 -> 0.9583, 378 053 tris, slivers 008 175 -> 181 /
   038 196 -> 198, `carcheck --all` 83/0, 0 overhangs, 0 crossings, 0 doubles, `test_build_car.py` passes, Big Bug shot
   in a hidden game run.
+- 636: the Tank's track beams are two pods with the hull's waist between them — `build_tank` lays the rails, the road
+  wheels and the side-skirt blocks over the runs of raw stations standing at >= 0.99 of the widest one, and the hull
+  stations read the measured outline (`smoothed_measured`) instead of the flattened flank. Tank 054 plan IoU
+  0.9396 -> 0.9607, 4 222 -> 4 794 triangles, fleet mean 0.9583 -> 0.9586, 378 625 triangles, slivers 054 80 -> 68,
+  `carcheck --all` 83/0, 0 overhangs, 0 crossings, 0 doubles, `test_build_car.py` passes, Tank shot in a hidden game
+  run.

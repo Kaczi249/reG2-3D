@@ -8809,7 +8809,8 @@ session plan).** Items 31–37 below are older and still open.
    art draws (fleet plan IoU mean 0.9596 → 0.9621, Tow Truck 0.921 → 0.955). Turn 629 kept the trains' coupling gap,
    turn 630 made the Fire Truck's cab the widest part of its outline and fixed `modelsheet.plan_iou` (per pixel, not
    per packed byte — the numbers above are on the old byte basis, ~+0.004), turn 635 ran the Beetle mudguards out to
-   the sprite's own wide band (Big Bug 0.9255 → 0.9513, Bug 0.9680 → 0.9723; fleet mean per pixel 0.9578 → 0.9583).
+   the sprite's own wide band (Big Bug 0.9255 → 0.9513, Bug 0.9680 → 0.9723; fleet mean per pixel 0.9578 → 0.9583),
+   turn 636 gave the Tank its two track pods and the hull's waist between them (0.9396 → 0.9607; mean 0.9586).
    Still open: the wing is
    still a shell on the hull's flank rather than a shaping of the hull, the 12 pontoon cars whose sprite fails
    the catwalk test keep the wide bonnet, and the sprite's *detail* art inside the outline (the Box Car's two wagon
@@ -22113,3 +22114,32 @@ same), 008 7 644 → 7 768; fleet **377 269 → 378 053**. Slivers 008 175 → 1
 83 cars 0 flagged, audit 0 overhangs, 0 crossings (Big Bug and Bug), 0 duplicate triangle sets, `test_build_car.py`
 passes; the sheets (top view: both wings reach the art's band, the nose stays the dome's own taper) and a hidden
 game run on the model test stand (Big Bug, skin 33).
+
+## Turn 636 — the Tank's track beams are two pods with the hull's waist between them
+
+The Tank (054) was the 12th lowest plan IoU (0.9396 per pixel) and its overlay showed one clean cause: **the art
+draws the running gear as two track pods (front and rear) with the hull pinched between them** — 92 px wide over
+rows 8..77 and 118..153, 80 px over rows 84..111 (0.87 of the widest) — while the model carried the full width over
+the whole length: the track rails ran `-0.47L .. +0.47L`, six road wheels per side along the whole length, four
+side-skirt blocks per side along the whole length, and the hull itself was built from `smoothed` — the flank
+`straight_side` had already flattened to the widest station (0.3125 → 0.3594, capped to `hull_half_cap`).
+
+**Fix (`build_tank`, build_car.py)**
+1. `pods` — the runs of **raw** stations (`half_widths`) that stand at ≥ 0.99 of the widest one, each extended half
+   a station either way and clamped to ±0.47L (Tank: stations 2..6 → z −0.554..−0.289 and 13..22 → 0.026..0.554;
+   with no waist at all one pod covers the whole length).
+2. The track rails (`rounded_rail`), the road wheels and the side-skirt blocks are laid over each pod: the wheel count
+   per pod is `round(pod_len / (2.3 r))` (4 on the long pod, 2 on the short one — six per side as before, but on the
+   pods), the skirt count `round(pod_len / 0.225L)` with the same 0.03L seam gap.
+3. The hull's stations and `hull_half_at_z` read the **measured** outline (`smoothed_measured` / `measured_half_at`)
+   instead of the flattening one: a tank has no tumblehome for the art to shade, so its waist stations are real
+   geometry. The crew doors (z −0.227..−0.055) sit exactly in that waist and are now cut on the narrower hull.
+
+**Measured** (one model rebuilt, the other 82 byte-identical; plan IoU per pixel, modelsheet, same atlas):
+Tank 054 **0.9396 → 0.9607**, triangles 4 222 → 4 794 (+572: the two rails and their caps, the skirt blocks), fleet
+mean 0.9583 → 0.9586, fleet **378 053 → 378 625** triangles; slivers 054 80 → 68; `carcheck.py --all` 83 cars
+0 flagged, audit 0 overhangs, 0 crossings (054), 0 duplicate triangle sets, `test_build_car.py` passes; the sheet
+(right/left/side-level views: two track units, front and rear, with the hull's waist between them; top view shows the
+pinch) and a hidden game run on the model test stand (Tank, skin 48). What is left of the tank's red is the art's
+own end prongs (the two track pods stick out past the hull's end plane, with the deck set back between them: rows
+0..9 and 152..161 have transparent notches in the middle), which the flat hull cap does not model yet.
