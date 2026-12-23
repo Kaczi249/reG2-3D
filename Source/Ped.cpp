@@ -4083,6 +4083,10 @@ void Ped::ForceDoNothing()
             if (mCar->mAI->mRouteIdx > 0)
             {
                 gRouteFinder->CancelRoute(mCar->mAI->mRouteIdx);
+#if defined(GTA2_PORT)
+                // Port: the number is free for another car now; kept, this car would cancel that one's route later
+                mCar->mAI->mRouteIdx = -1;
+#endif
             }
         }
 
@@ -7400,6 +7404,9 @@ void Ped::KillCharAnyMeans()
                     if (route_idx > 0)
                     {
                         gRouteFinder->CancelRoute(route_idx);
+#if defined(GTA2_PORT)
+                        mCar->mAI->mRouteIdx = -1; // Port: as in ForceDoNothing
+#endif
                     }
                 }
                 if (mCar->mpChaseTask)
@@ -7430,6 +7437,9 @@ void Ped::KillCharAnyMeans()
                     if (route_idx > 0)
                     {
                         gRouteFinder->CancelRoute(route_idx);
+#if defined(GTA2_PORT)
+                        mCar->mAI->mRouteIdx = -1; // Port: as in ForceDoNothing
+#endif
                     }
                 }
                 if (mCar->mpChaseTask)
