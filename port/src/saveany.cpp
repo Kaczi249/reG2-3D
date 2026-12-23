@@ -635,7 +635,7 @@ void AfterStep()
     }
     if (!ground)
     {
-        if (sAir < 1000)
+        if (sAir < 1000 && !gGame_0x40->IsPaused()) // nobody falls in a pause
         {
             sAir++;
         }
