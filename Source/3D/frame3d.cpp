@@ -6252,6 +6252,9 @@ static bool DupLogFirstTime(const void* p)
     return false;
 }
 
+// The light lift and the depth plane of the last card HideSprite has added, for what the game draws onto that sprite.
+static float sCardLift, sCardDepthZ;
+
 bool HideSprite(void* pSprite)
 {
     const bool tpp = PollToggle();
@@ -6495,6 +6498,8 @@ bool HideSprite(void* pSprite)
             PortModels3DDraw::SetLastDepthZ(layerZ);
         }
         sInstances++;
+        sCardLift = shadowLift;
+        sCardDepthZ = layerZ;
         if (pLightsKey)
         {
             PortModels3DDraw::AddSprite(pLightsKey, cardX, cardY, cardZ, cardW, cardH, cardAngle, false);
@@ -7388,6 +7393,26 @@ bool HideSprite(void* pSprite)
     const bool drawn = addBillboard();
     sSpritesHidden++;
     return drawn;
+}
+
+void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer)
+{
+    if (!sTopDown3D || !SkipsWorld2D() || !pTexture)
+    {
+        return;
+    }
+    float corners[4][4];
+    for (int i = 0; i < 4; i++)
+    {
+        corners[i][0] = pVerts[i + 4].x;
+        corners[i][1] = pVerts[i + 4].y;
+        corners[i][2] = pVerts[i].u / static_cast<float>(pTexture->field_E_width);
+        corners[i][3] = pVerts[i].v / static_cast<float>(pTexture->field_10_height);
+    }
+    const bool onSprite = layer < 0;
+    PortModels3DDraw::AddFlatQuad(pTexture, corners, pVerts[4].z, static_cast<float>(pVerts[0].diff >> 24) / 255.0f,
+                                  onSprite ? sCardLift : 0.0f,
+                                  onSprite ? sCardDepthZ : static_cast<float>(layer) + 1.0f + 0.02f);
 }
 
 // The top-down audit walk: the waypoint file the 3D self test takes, walked in the game's own view. It only

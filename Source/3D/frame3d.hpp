@@ -5,6 +5,9 @@
 // models3d_draw) know nothing about GTA2 structs.
 #pragma once
 
+struct STexture;
+struct Vert;
+
 namespace PortFrame3D
 {
 // Once, with the game folder, so the addons' models are loaded before anything is drawn.
@@ -69,6 +72,11 @@ bool Focus(float* pX, float* pY, float* pZ);
 
 // The sprite-hiding hook from Sprite::Draw: true when this sprite is drawn by the model pass instead.
 bool HideSprite(void* pSprite);
+
+// A quad the game draws beside its sprites, onto the top-down view's 3D picture, which covers it (blood): texels and alpha
+// in its first four vertices, their corners on the map in the four after them, as Sprite::Draw's. `layer`: the map layer
+// it is drawn with, or -1 when it lies on the sprite just drawn, in the same light.
+void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer);
 
 // The frame hook from Game::Draw, after the world and before what lies on it (the heat haze, the scores, the HUD): the
 // 3D view is drawn and composited here so they land on top of it.

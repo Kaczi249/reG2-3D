@@ -94,6 +94,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/resources/prompts_atlas.py` | 14 | arrow prompt cells for the pause legend (turn 312). |
 | `port/resources/prompts_colour.png` | binary | the prompt atlas image extended with the arrow cells (turn 312). |
 | `port/src/city_map.cpp` | 69 | pause-menu map integration (focus/keys/legend bounds). |
+| `port/src/blood_effects.cpp` | 144 | GORE: BIGGER POOLS, LONGER BLOOD, the length of the tracks; `DrawBlood` also puts the marks onto the 3D picture of the top-down view (`PortFrame3D::AddTopDownQuad`). |
 | `port/src/fire_smoke.cpp` | 28 | 3D/TPP hooks for the fire smoke layer. |
 | `port/src/frame_loop.cpp` | 114 | frame pacing / 3D frame hooks (`sSwapWaits` and the 3D provider path). |
 | `port/src/frame_loop.hpp` | 4 | declarations for the frame-loop hooks. |

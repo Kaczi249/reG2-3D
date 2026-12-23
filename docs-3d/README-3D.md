@@ -2284,6 +2284,10 @@ same silhouette the 3D view casts:
   the view-change dissolve is held at 1 for it (`modelBlend = 1`) and `NoteTppCar` is skipped (no aimed-car card in
   the top-down view). `REG2_3D_SPRITES` / `REG2_3D_TOPDOWN3D` (the new global `sSpritesForced`) keep pure sprite
   stand-ins with card shadows; TPP is unchanged (`shadowModel` is false there).
+- `frame3d.cpp` `AddTopDownQuad`: what the game draws as quads of its own beside its sprites (the blood of
+  `port/src/blood_effects.cpp`) goes onto the picture too, in the game's order, so the cars and people drawn later cover
+  it. A run of quads with one texture is one card with its own triangles (`AddFlatQuad`, `Instance::mFirstVert`,
+  `SpriteVerts()`).
 - `models3d_draw.{hpp,cpp}`: `Instance::mShadowOnly` (default false) and `SetLastShadowOnly(bool)`; `Draw` skips
   `mShadowOnly` instances in the colour and mirror passes, so they only go into the sun's depth maps and the lamp
   tiles (their `ShadowCasterHash` includes them).

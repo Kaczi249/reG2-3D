@@ -69,6 +69,7 @@ struct SpriteDraw
     int mBlend;       // 0 = alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), 1 = additive (SRC_ALPHA, ONE)
     int mDepthWrite;  // 1 = on (the sprite cards), 0 = off (flames, effects)
     int mDepthTest;   // 1 = on, 0 = off (the effect quads drawn over the bodies)
+    int mFirstVert, mNumVerts; // its triangles in PortModels3DDraw::SpriteVerts()
 };
 
 // Turn 345: one top-down sprite card captured for the shadow maps (tdsprites.cpp): the quad's four corners in world
