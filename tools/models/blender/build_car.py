@@ -363,6 +363,19 @@ for _end, _axle in ((0, z_front_wheel), (len(smoothed) - 1, z_rear_wheel)):
     _cut = smoothed[_end] - half_widths[_end]
     if _cut > 0.0:
         smoothed[_end] -= min(_cut, END_TAPER_MAX_CUT * cell_x)
+# The measured end section's own width (`sections`: the nose's half_start, the tail's half_end — the mean of the
+# outer fifth of that section's rows) against the band-averaged end station. A sprite whose tip is a narrow bumper
+# or a stub the art draws for two rows (Wreck 2's 15 px tail against its 28 px station, the Pacifier's 28 against
+# 46) reads its outermost station two rows inboard: the cap then covered twice the art's tip. The trains and the
+# trailers keep their measured end station: their tips are the coupling stubs (the Train Cab 060's 8 px tail horn
+# pulled to it crossed its own tail lamp, 40 car_lamp_rear/car_trim pairs).
+_secs = (spec.get("sections") or {}).get("sections") or []
+if len(_secs) >= 2 and kind not in ("train", "trailer"):
+    for _end, _axle, _end_half in ((0, z_front_wheel, float(_secs[0].get("half_start") or 0.0)),
+                                   (len(smoothed) - 1, z_rear_wheel, float(_secs[-1].get("half_end") or 0.0))):
+        if _end_half <= 0.02 or abs(stations_z[_end] - _axle) < _arch_reach:
+            continue
+        smoothed[_end] = min(smoothed[_end], _end_half)
 # The sill sits at ~0.68 of the wheel radius: the tyres clearly carry the body and the floor pan no longer hangs
 # at their level. It scales with the car instead of being the old constant that swallowed small cars' wheels.
 BASE_CLEARANCE = max(0.026, min(WHEEL_RADIUS * 0.68, 0.060))

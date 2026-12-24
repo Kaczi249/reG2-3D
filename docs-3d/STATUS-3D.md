@@ -24668,3 +24668,32 @@ pedestrian has a dozen meshes drawn with one pose.
 **Note on the frame period**: the machine's GPU was 80 % busy with other game instances this turn (the colour shot's
 GPU wait read 4.8–6.8 ms against our own 1.3 ms of stage time), so only the CPU-side medians above are comparable;
 the step numbers were taken in the same view before and after the change in one session.
+
+## Turn 718 — the ends of the plan: the measured end-section width against the band-averaged station
+
+**What was wrong.** The plan's outline is the spec's 25 `station_half_widths_px`, each the mean over a band of art
+rows (6.5 rows a station on a 156-row sprite). At the two ends the art's tip is often drawn much narrower than the
+station just inboard of it — a narrow bumper, plate or stub across the last two rows — so the loft's end cap, set at
+the band average, covered twice the art's tip. Wreck 2 (074): the art's tail rows 0-1 are **15 px** half, row 2 is
+28, the station 28 → the model's cap 28 (mismatch 37 + 36 px² over those two rows alone); Wreck 3 (075) 19 against
+28; the Pacifier (003) 28 against 46 (37 px² on row 0-1); the Aniston BD4 (002) and the Taxi Xpress (051) 22 against
+28; the Wellard (001) 22 against 28. Measured fleet-wide: the first and last two rows of every sprite carry 6196 px²
+of the plan's 26 124 px² mismatch, 5883 of it the model standing outside the art.
+
+**The data was already in the spec**: `sections` (`tools/cars/spritescan.py sections()`) measures each band's own
+mean width over the outer fifth of its rows — `nose.half_start`, `tail.half_end` — and the builders never read it.
+
+**Fix** (`tools/models/blender/build_car.py`, right after the turn-694 end-taper pull-back): for each end the
+station is capped to the measured end-section width — `smoothed[0] = min(smoothed[0], nose.half_start)` and
+`smoothed[-1] = min(..., tail.half_end)`, skipping an end whose wheel arch reaches past it (the same `_arch_reach`
+guard as the cut above) and the **trains and trailers**, whose ends are coupling stubs (the Train Cab 060's 8 px
+tail horn pulled to it crossed its own tail lamp: 40 `car_lamp_rear`/`car_trim` pairs).
+
+**Measured** (83-model fleet, all rebuilt): plan IoU mean **0.9692 → 0.9697**, 58 models differ, crossings 0 (60
+clean after the train/trailer guard), triangles 392 889 → **393 075**, slivers 16 916 → **16 868**. Gains: Wreck 3
+(075) +0.0034, A-Type (042) +0.0026, B-Type (050) and Taxi Xpress (051) +0.0023, Taxi (056) +0.0021, Meteor (047)
++0.0020, Wellard (001) and Shark (018) +0.0019; losses: Bus (011) −0.0023 (its art's nose fifth is 25 px against
+the 32 px station), G4 Bank Van (004) −0.0010, SWAT Van (052) −0.0009, Romero (000) −0.0007, Medicar (034) −0.0007.
+Audits: `audit_car_models.py` 0 overhangs, `--doubles` 0 sets, `--intersect` 0 pairs, `carcheck --all` 83/0,
+`test_build_car.py` passes. Sheets rendered for 075, 042, 050, 018 (ends closed, no pinch) and a hidden run on the
+model test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=50 REG2_3D_TESTSKIN=50`, then `env REG2_3D_TESTCAR 11`).

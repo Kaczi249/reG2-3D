@@ -6914,3 +6914,19 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   draw binds two dynamic offsets — its own block and its pose's bone block. The capture dedupes the bones
   (`sBoneSerial`/`sBoneState` in models3d_draw.cpp, reused by `CaptureModelDraw`), so a pedestrian's dozen meshes
   share one 3 KB block; `PortVkModels::DrawBoneCount()` is printed by `REG2_3D_MODELSHOTDBG`.
+
+### Car models: the end stations capped to the measured end-section width (turn 718)
+
+- `tools/models/blender/build_car.py`, right after the turn-694 end-taper pull-back: the first and last station of
+  the smoothed profile are capped to the width `sections` measures over the outer fifth of the end band's rows —
+  `nose.half_start` for the front station, `tail.half_end` for the rear. The stations are band means (6.5 art rows
+  each on a 156-row sprite) and the art's tip is often a narrow bumper or stub across its last two rows (Wreck 2's
+  tail 15 px against the 28 px station, Wreck 3's 19, the Pacifier's 28 against 46, the Aniston BD4's and the Taxi
+  Xpress's 22 against 28).
+- Guards: an end whose wheel arch reaches past it keeps its station (`_arch_reach`, as the pull-back above), and the
+  **trains and trailers** are skipped — their ends are coupling stubs (the Train Cab 060's 8 px tail horn pulled to
+  it crossed its own tail lamp, 40 `car_lamp_rear`/`car_trim` pairs).
+- Numbers: 58 models rebuilt, plan IoU mean **0.9692 → 0.9697**, fleet 393 075 triangles, slivers 16 868, crossings
+  0, audits 83/83 clean. Gains: Wreck 3 (075) +0.0034, A-Type (042) +0.0026, B-Type (050) and Taxi Xpress (051)
+  +0.0023, Taxi (056) +0.0021, Meteor (047) +0.0020, Wellard (001) and Shark (018) +0.0019; losses: Bus (011)
+  −0.0023, G4 Bank Van (004) −0.0010, SWAT Van (052) −0.0009.

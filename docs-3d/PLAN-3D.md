@@ -1912,3 +1912,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      (336 B), a capture dedupuje kości per poza (`sBoneSerial` + `sBoneState` w `ModelUniformMatrix4fv`/`CaptureModelDraw`;
      792 skinned drawy → 145 bloków). Dzień: build strzału koloru 0.75 → 0.49 ms, odbicia 1.28 → 0.61 ms; noc:
      `caster models` 3.01 → 0.30 ms, build odbicia 3.06–3.45 → 1.24 ms (≈2.2 ms CPU mniej na ramę); GL bez zmian.
+718. Końce planu: stacja końcowa przycięta do zmierzonej szerokości sekcji końcowej (`sections[0].half_start`,
+     `sections[-1].half_end` — średnia z zewnętrznej piątej części wierszy sekcji) w `build_car.py` za ścięciem
+     z t694; wyjątek: pociągi i przyczepy (końce to haki sprzęgu — Train Cab 060 dostał 40 par
+     car_lamp_rear/car_trim). 58 modeli przebudowanych, średnia 0.9692 → 0.9697, 393 075 tris, slivers 16 868,
+     0 crossings; zyski: 075 +0.0034, 042 +0.0026, 050/051 +0.0023; straty: 011 −0.0023, 004 −0.0010.
