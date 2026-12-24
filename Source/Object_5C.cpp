@@ -2137,7 +2137,15 @@ bool Object::UpdateMovementAndEffects(Sprite* pSprite, Fix16 x, Fix16 y, Ang16 r
                         case sprite_types_enum::car_2:
                             if (mpAny.pExplosion->IsFireType())
                             {
+#if defined(GTA2_PORT)
+                                // reG2-3D (docs-3d/UPSTREAM-3D.md): Car::GetZPos (CarPhysics::ComputeZPosition) adds
+                                // a whole block while the car rises, a top-down layering trick; the fire explosion
+                                // took it into the particle height, so in 3D a burning car's flames floated a block
+                                // over the car on every ramp climb. The car sprite's own z is where the car is drawn.
+                                mSprite->set_z_lazy(pSprite->mZpos);
+#else
                                 mSprite->set_z_lazy(pSprite->mCarBcPtr->GetZPos());
+#endif
                                 pSprite->mCarBcPtr->AccumulateDamage(1, &gZeroVector);
                             }
 

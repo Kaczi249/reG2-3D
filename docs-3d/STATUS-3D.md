@@ -26223,3 +26223,27 @@ clean; hidden run (API 4599): `[models3d] 138 models, 565126 triangles, 0 failed
 `REG2_3D_TEST*` switches (`TESTPEDMODEL 158`/`0`, `TESTWEAPON 1/2`, `TESTWEAPONMODEL 0/1/6`, `TESTWALK 0.12,1.0`,
 `TESTATTACK`, `TESTRECOIL`): head up in the run with the SMG and with the pistol, the carry holds the gun straight,
 the shotgun's shot lifts the muzzle visibly further than the pistol's.
+
+## Turn 754 — a burning car's fire stays on the car on a ramp
+
+**What was wrong.** Driving a burning car onto a ramp lifted its fire a whole block above the car.
+`Car::GetZPos()` -> `CarPhysics::ComputeZPosition()` returns `mCp3 + 1` while `mZVel > 0`, i.e. while the car climbs
+(or rises off a jump) — a top-down z-layering trick that puts the fire one sprite layer above the car in the 2D
+view. The attached fire explosion sprite took that z (`Object::UpdateMovementAndEffects` in `Source/Object_5C.cpp`),
+and `Explosion::EmitFireTrail_*` spawned every flame particle at the explosion's z plus its own rise. Measured on
+bil's Lubyanka ramp (`REG2_3D_TESTNEWCAR=192.5,54.5,90,1`, `REG2_3D_TESTCARFIRE=1`, `REG2_3D_FIREDBG=1`): the fire
+particles' own z over the car was **+0.80 .. +1.01 blocks** on the slope, against +0.01 .. +0.15 on the flat (the
+natural rise); the port's smoke layer (`fire_smoke.cpp`), fire light and heat haze read the same over-high sprite.
+
+**Fix.** `Source/Object_5C.cpp`, `Object::UpdateMovementAndEffects`, the `car_2` fire case (inside `GTA2_PORT`): the
+fire explosion's sprite z is the car sprite's own z (`pSprite->mZpos`) instead of `pSprite->mCarBcPtr->GetZPos()` —
+where the car is actually drawn, the height the 3D model uses. The 2D view keeps the fire over the car: particle
+sprites are `code_obj2` (draw layer 33, the car's is 15) and sort after it at the same or higher z (the slope-top
+layer is added by `ComputeZLayer` on a ramp anyway), exactly as on flat ground, where `GetZPos` never added the
+block.
+
+**Measured / verified.** `tools/build3d.sh` clean. Hidden run (bil, the same ramp scenario, `REG2_3D_FIREDBG=1`):
+fire particles' own z minus car z on the slope **-0.196 .. +0.003** (was +0.80 .. +1.01); on the flat +0.01 ..
++0.14, unchanged. A 2D-view screenshot while burning confirms the flames still draw over the car.
+Also added `REG2_3D_TESTCARFIRE=<frame>` (attaches a `car_fire_4` explosion to the player's car at that frame) and
+`REG2_3D_FIREDBG=1` (logs a burning car's fire height against the car every 30 frames) in `port/3D/frame3d.cpp`.

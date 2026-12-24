@@ -44,6 +44,8 @@
 #include "day_night.hpp"
 #include "ObjectDefinitions.hpp"
 #include "Object_5C.hpp"
+#include "Explosion.hpp"
+#include "explosion_type.hpp"
 #include "Cranes.hpp"
 #include "ObjectPool.hpp"
 #include "enums.hpp"
@@ -9825,6 +9827,70 @@ void PresentTpp()
                     pPed->set_enter_car_as_passenger(0);
                     pPed->set_target_car_door(0);
                     LogLine("[newcar] player told to board as driver\n");
+            }
+        }
+    }
+    // REG2_3D_TESTCARFIRE=<frame>: sets the player's own car alight at that frame - a car_fire_4 explosion attached
+    // to the car, as Car::SpawnFire makes (without the fire brigade's dispatch) - so a hidden run can watch a burning
+    // car on a ramp.
+    if (const char* pCarFire = getenv("REG2_3D_TESTCARFIRE"))
+    {
+        static bool sBurned;
+        if (!sBurned && gObject_5C && pPed && pPed->mCar && pPed->mCar->mCarSprite && sFrameCounter >= atoi(pCarFire))
+        {
+            Sprite* pCarSprite = pPed->mCar->mCarSprite;
+            if (Object* pExplosion = gObject_5C->CreateExplosion(pCarSprite->mXy.x, pCarSprite->mXy.y, Fix16(4),
+                                                                 Ang16(0), explosion_type::car_fire_4, 0))
+            {
+                pCarSprite->AttachSprite(pExplosion->mSprite, Fix16(0), Fix16(0), Ang16(0));
+                sBurned = true;
+                LogLine("[carfire] burning car at %.2f %.2f z %.2f (frame %d)\n", ToF(pCarSprite->mXy.x),
+                        ToF(pCarSprite->mXy.y), ToF(pCarSprite->mZpos), sFrameCounter);
+            }
+        }
+    }
+    // REG2_3D_FIREDBG=1: a burning car's fire height against the car, every 30 frames — each attached fire
+    // explosion's sprite z over the car sprite's, and the range of its fire particles' z over the car's.
+    if (getenv("REG2_3D_FIREDBG"))
+    {
+        static int sFireDbgFrames;
+        if ((sFireDbgFrames++ % 30) == 0)
+        {
+            for (int i = 0; gExplosionPool_7A8 && i < 40; i++)
+            {
+                if (!gExplosionPool_7A8->mbUsed[i])
+                {
+                    continue;
+                }
+                const Explosion& e = gExplosionPool_7A8->mExplosions[i];
+                if (!e.mpObj2C || !e.mpObj2C->mSprite || !e.mpAttachedSprite)
+                {
+                    continue;
+                }
+                LogLine("[firedbg] type %d car z %.3f explosion z %.3f diff %.3f at %.2f %.2f\n", e.mType,
+                        e.mpAttachedSprite->mZpos.ToFloat(), e.mpObj2C->mSprite->mZpos.ToFloat(),
+                        e.mpObj2C->mSprite->mZpos.ToFloat() - e.mpAttachedSprite->mZpos.ToFloat(),
+                        e.mpAttachedSprite->mXy.x.ToFloat(), e.mpAttachedSprite->mXy.y.ToFloat());
+            }
+            if (gParticle_4C_Pool)
+            {
+                f32 minDz = 1e9f, maxDz = -1e9f;
+                int count = 0;
+                for (Particle_4C* pPart = gParticle_4C_Pool->GetFirstUsed(); pPart; pPart = pPart->mpNext)
+                {
+                    if (pPart->mpExplosion && pPart->mpExplosion->mpAttachedSprite && pPart->mpOwnSprite)
+                    {
+                        const f32 dz = pPart->mpOwnSprite->mZpos.ToFloat() -
+                                       pPart->mpExplosion->mpAttachedSprite->mZpos.ToFloat();
+                        minDz = dz < minDz ? dz : minDz;
+                        maxDz = dz > maxDz ? dz : maxDz;
+                        count++;
+                    }
+                }
+                if (count)
+                {
+                    LogLine("[firedbg] %d fire particles, own z - car z %.3f .. %.3f\n", count, minDz, maxDz);
+                }
             }
         }
     }

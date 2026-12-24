@@ -56,6 +56,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `port/3D/maprenderer3d.cpp`). |
 | `Source/sound_obj.cpp` | 3 | synchronisation of `mnEmittingVolume` with `mnVolume` — 2D sound does not go silent in the 3D provider (turn 175). |
 | `Source/sprite.cpp` | 9 | `if (PortFrame3D::HideSprite(this)) return;` — a vehicle/corpse with a 3D model is drawn by the model pass, not as a sprite; before it a player's body that is not to be seen is left out (waiting for its restart, another player's INVISIBILITY). |
+| `Source/Object_5C.cpp` | 10 | `Object::UpdateMovementAndEffects`: the attached car-fire explosion takes the car sprite's own z instead of `Car::GetZPos()` (which adds a block while the car rises) — the flames stay on the car on a ramp (turn 754). |
 | `port/CMakeLists.txt` | 9 | `include(port/cmake3d.cmake)` at the end and the separate pause-menu header in both platform source lists. The rest of the 3D build (sources, zlib, asset staging) is in **`port/cmake3d.cmake`** (new file). |
 | `port/compat/src/main.cpp` | 2 | include + `port_InstallWindowsCrashFilter()` in `main` (Windows SEH; implementation: `compat/src/crash_report.cpp`, new file). |
 | `port/compat/src/dinput.cpp` | 23 | device list on the heap (`Devices()` — closes a UAF on `exit()` from the frame limit) + `pDev->Push(port_SteerDik(dik), …)` (swapping controls in 3D). |

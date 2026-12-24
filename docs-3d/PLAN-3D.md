@@ -2220,3 +2220,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      (shotgun ×1.30, rocket ×1.50, clamp 1.0 → 1.4: przyrost lufy 19.0° pistolet / 25.4° shotgun / 27.6° rocket /
      6.1° SMG). Twarze: grzbiet brwiowy szerszy i mocniejszy (0.66+0.34, 0.072), broda do przodu (0.044 → 0.058,
      muzzle 0.016 → 0.020), nos szerszy (nose_w 0.86 → 1.04, depth 0.72 → 0.70). Pęd 34 156 tris bez zmian.
+
+754. Ogień palącego się samochodu zostaje na samochodzie na rampie: `Object::UpdateMovementAndEffects` (przypadek
+     `car_2`, `Source/Object_5C.cpp`) bierze wysokość sprite'a samochodu (`pSprite->mZpos`) zamiast
+     `Car::GetZPos()` (`CarPhysics::ComputeZPosition` dodaje cały blok, gdy auto się wznosi — sztuczka warstw
+     widoku 2D). Cząstki ognia na zboczu: +0.80..+1.01 nad autem → −0.20..0.00. Przełączniki `REG2_3D_TESTCARFIRE`,
+     `REG2_3D_FIREDBG`.
