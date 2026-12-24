@@ -2388,3 +2388,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   3DS) — dwa obrazy 4096² to 134 MB RAM, dwa 2048² to 34 MB; RSS po wczytaniu poziomu 540 → 488 MB, z otwartym MAP
   607 → 503 MB, `BuildWorldMap` 517 → 167 ms (`BuildStyled` ~4× szybszy). Najbliższe przybliżenie (20 bloków w pionie)
   jest miększe (~5 px na texel mapy).
+784. Dłonie: kciuk na wewnętrznej ściance dłoni zamiast pręta przez jej grubość (`THUMB` w `build_ped.py`, kości
+     `Thumb1` 0.0580/0.1754/−0.0040 i `Thumb2` 0.0625/0.1699/−0.0050 w `peds.py`), cztery palce o własnych długościach
+     i grubościach (`finger_profile`, `FINGERS`: mały 0.80/0.88), kostki dłoni jako cztery kopułki nad nasadami palców
+     (rurka siedziała w środku dłoni i nie była widoczna), zaokrąglony koniec dłoni (dwa dodatkowe pierścienie
+     `PALM`), poduszka thenaru pod nowym korzeniem kciuka; otwieranie kciuka 0.35/0.25 rad o x i 0.42 rad o z
+     (`JointPose`, `pedpose.py`), `dump_spec` zapisuje `ground_lift`. Pojedynczy model peda 42 013 → 42 741 tris.

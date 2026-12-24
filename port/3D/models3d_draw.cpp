@@ -7559,8 +7559,12 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         const bool distal = strstr(pName, "2.") != NULL;
         float rx[16];
         float rz[16];
-        MatRotationX(fingerOpen * (distal ? 0.55f : 0.85f), rx);
-        MatRotationZ(0.30f * fingerOpen * (left ? 1.0f : -1.0f), rz);
+        // Turn 784: the thumb mesh now hangs down the front of the palm (a thumb, not a rod across the palm), so
+        // the opening swing is a small forward tilt (0.35 / 0.25 rad, pedpose.py THUMB_OPEN_PROX / _DIST) and a
+        // 0.42 rad oppose that straightens the inboard slant of the rest pose — 0.85 rad of x swung the thumbnail
+        // off the palm's front face like a horn.
+        MatRotationX(fingerOpen * (distal ? 0.25f : 0.35f), rx);
+        MatRotationZ(0.42f * fingerOpen * (left ? 1.0f : -1.0f), rz);
         MatMultiply(rx, rz, out);
         return;
     }
@@ -8041,7 +8045,7 @@ static void AirFallAnim(const char* pName, float t, float out[16])
     if (strstr(pName, "Thumb"))
     {
         const bool distal = strstr(pName, "2.") != NULL;
-        MatRotationX(0.5f * (distal ? 0.55f : 0.85f), out);
+        MatRotationX(0.5f * (distal ? 0.25f : 0.35f), out);
         return;
     }
     return;
@@ -8118,7 +8122,7 @@ static void JumpAnim(const char* pName, float t, bool vault, float out[16])
     if (strstr(pName, "Thumb"))
     {
         const bool distal = strstr(pName, "2.") != NULL;
-        MatRotationX(0.5f * (distal ? 0.55f : 0.85f), out);
+        MatRotationX(0.5f * (distal ? 0.25f : 0.35f), out);
         return;
     }
     if (strstr(pName, "ForeArm"))

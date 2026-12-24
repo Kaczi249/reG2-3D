@@ -38,18 +38,21 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80)}
 # The fingers: four fingers and a thumb per hand, two bones each (proximal and distal). The hand mesh is modelled
 # closed round a weapon's grip (build_ped.py: the grip channel |x| 0.0584..0.0656, y 0.154..0.170, z -0.002..0.014),
 # so the rest pose is a grip and the bones sit on that curl: the knuckle at |x| 0.0674, y 0.1574 and the middle joint
-# at |x| 0.0578, y 0.1548 for the four fingers (stacked 4.2 mm apart front to back, the index at -z), the thumb from
-# (0.0680, 0.1740, -0.0028) at the palm's front edge to (0.0568, 0.1658, -0.0042) across the grip's front-top
-# corner. `sx` is -1 for the right hand (x negative) and +1 for the left. The renderer opens the fingers by rotating
-# the proximal and distal bones about z (the thumb about x) — models3d_draw.cpp JointPose, and the mirror in
-# tools/models/pedpose.py.
+# at |x| 0.0578, y 0.1548 for the four fingers (stacked 4.2 mm apart front to back, the index at -z); the thumb
+# sits on the palm's own inner face: the Thumb1 joint at (0.0580, 0.1754, -0.0040) (the palm's surface under the
+# thenar, |x| 0.0594 there) and Thumb2 at (0.0625, 0.1699, -0.0050), so its distal half presses the grip's front-top
+# corner. Turn 784: the thumb used to run from (0.0680, 0.1740, -0.0028) — the outboard face of the palm — to
+# (0.0568, 0.1658, -0.0042) across the palm's thickness, which in an open hand read as a peg sticking out of the
+# palm's side. `sx` is -1 for the right hand (x negative) and +1 for the left. The renderer opens the fingers by
+# rotating the proximal and distal bones about z (the thumb about x) — models3d_draw.cpp JointPose, and the mirror
+# in tools/models/pedpose.py.
 def _finger_bones(side, sx):
     out = []
     for name, fz in (("Index", -0.0017), ("Middle", 0.0025), ("Ring", 0.0067), ("Little", 0.0109)):
         out.append((name + "1." + side, "Hand." + side, (sx * 0.0054, -0.0225, fz)))
         out.append((name + "2." + side, name + "1." + side, (-sx * 0.0096, -0.0026, 0.0)))
-    out.append(("Thumb1." + side, "Hand." + side, (sx * 0.0060, -0.0059, -0.0028)))
-    out.append(("Thumb2." + side, "Thumb1." + side, (-sx * 0.0048, -0.0040, -0.0022)))
+    out.append(("Thumb1." + side, "Hand." + side, (-sx * 0.0040, -0.0045, -0.0040)))
+    out.append(("Thumb2." + side, "Thumb1." + side, (sx * 0.0045, -0.0055, -0.0010)))
     return out
 
 
@@ -601,6 +604,9 @@ def dump_spec(path):
             {"number": 158, "build": 1, "girth": 1.05, "height_scale": 0.97},
             {"number": 316, "build": 2, "girth": 1.00, "height_scale": 1.03},
         ],
+        # The lift the Blender builder adds to the mesh and the rig, so the boot soles stand on y = 0 (turn 762;
+        # build_ped.py and build_weapon.py PED_LIFT read the same number).
+        "ground_lift": 0.0196,
     }
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(spec, handle, indent=1)

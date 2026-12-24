@@ -1893,16 +1893,33 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
             (0.0678, -0.0112, 0.0034, 0.0038, 0.0088),
             (0.0680, -0.0152, 0.0040, 0.0035, 0.0088),
             (0.0680, -0.0184, 0.0044, 0.0034, 0.0086),
-            (0.0678, -0.0204, 0.0046, 0.0032, 0.0082)]
+            (0.0678, -0.0204, 0.0046, 0.0032, 0.0082),
+            # Turn 784: a rounded knuckle end. The palm used to stop at dy 20.4 mm on a flat fan the whole breadth of
+            # the hand, so from the back it read as a board with a cut edge and the fingers left it through a slot.
+            # Two shrinking rings past the knuckle line (22.5 mm) round that edge off and fill the gaps between the
+            # finger roots with a web, while staying inside the finger row (the palm is narrower than they are).
+            (0.0674, -0.0218, 0.0046, 0.0024, 0.0074),
+            (0.0668, -0.0228, 0.0046, 0.0015, 0.0060)]
     loft([(hp(ax, wr[1] + dy, z), hx, 1.0, hz / hx) for ax, dy, z, hx, hz in PALM], SKIN, arm_w, sides=16,
          cap=(False, True))
     # The knuckle row: one ridge across the four finger roots (weighted to the hand, so it rides with the palm and
     # hides the seam where the fingers leave it), swelling over each knuckle instead of four loose beads, and the
     # thenar pad at the thumb's root.
-    loft([(hp(0.0672, wr[1] - 0.0194, 0.0046 + (k - 2.0) * 0.0021), 0.0021 if k in (1, 3, 5, 7) else 0.00175,
-           1.0, 0.94) for k in range(9)], SKIN, "Hand" + side, sides=10, cap=True)
-    sphere((sign * 0.0648, wr[1] - 0.0060, -0.0030), 0.0044, SKIN, "Hand" + side, rings=4, sides=8,
-           scale=(0.80, 1.20, 0.82))
+    # Turn 784: the ridge was written 0.0046 + (k - 2) * 0.0021 over nine stations, i.e. centred 4.2 mm behind the
+    # finger row and reaching z 0.0172 — 6 mm past the little finger's own 0.0109, a flat tab sticking out behind
+    # the hand. Centred on the row now (k - 4): z -0.0038 .. 0.0130, a 2 mm margin round the four fingers.
+    # Turn 784: that ridge was a tube at |x| 0.0672, i.e. inside the palm's own slab (its back face is 0.0714 there)
+    # and never seen at all; lifted out to 0.0700 it became a ragged frill across the back of the hand. Four round
+    # knuckles instead, one over each finger root (z -0.0017 / 0.0025 / 0.0067 / 0.0109, 4.2 mm apart), 0.3..0.7 mm
+    # proud of the back of the hand and overlapping in z into one row, all on the hand bone.
+    for k, (axk, rk) in enumerate(((0.0700, 0.0026), (0.0699, 0.0028), (0.0700, 0.0027), (0.0701, 0.0025))):
+        sphere(hp(axk, wr[1] - 0.0208, 0.0046 + (k - 1.5) * 0.0042), rk, SKIN, "Hand" + side, rings=6,
+               sides=12, scale=(0.42, 1.15, 1.05))
+    # The thenar pad under the thumb's root: the palm's inner face is |x| 0.0597 there, so the pad swells 3.6 mm
+    # inboard of it and runs 10 mm down from the wrist, merging into the thumb's root (Turn 784: it sat on the old
+    # outboard thumb root at |x| 0.0646 and read as a ball on the palm's side).
+    sphere((sign * 0.0590, wr[1] - 0.0035, -0.0025), 0.0040, SKIN, "Hand" + side, rings=4, sides=8,
+           scale=(0.66, 1.25, 0.80))
     # the four fingers: roots inside the palm, a swelling at the knuckle, the PIP and the DIP joint (the bones' own
     # joints — <Name>1 at station 2, <Name>2 at station 8), round the grip's underside and up its inboard face, the
     # tips curling back onto the grip's top corner. (|x|, depth below the wrist, half radius)
@@ -1920,24 +1937,58 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                       (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.80, 0.20),
                       (0.0, 0.50, 0.50), (0.0, 0.20, 0.80), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0),
                       (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0))
-    for k, fname in enumerate(("Index", "Middle", "Ring", "Little")):
+    # Turn 784: the four fingers were one profile copied four times, so the little finger was as long and as thick as
+    # the middle one and a hanging hand read as four equal noodles. The proximal part (stations 0..8, knuckle to the
+    # PIP joint) has to keep its path — the two joints sit on the bones — so the length difference is taken out of
+    # the distal part (stations 9..15), which is re-spaced along its own curl from the PIP: the little finger ends
+    # at 0.80 of the wrap, the ring at 0.93, the index at 0.96, and every radius carries its own thickness.
+    def finger_profile(length_scale, thick_scale):
+        tail = FINGER[8:]
+        cum = [0.0]
+        for (a0, d0, _), (a1, d1, _) in zip(tail, tail[1:]):
+            cum.append(cum[-1] + math.hypot(a1 - a0, d1 - d0))
+        out = [(ax, dy, r * thick_scale) for ax, dy, r in FINGER[:9]]
+        for k in range(1, len(tail)):
+            sp = cum[k] * length_scale
+            j = 0
+            while j + 2 < len(cum) and cum[j + 1] < sp:
+                j += 1
+            span = cum[j + 1] - cum[j]
+            t = 0.0 if span <= 1e-9 else (sp - cum[j]) / span
+            a0, d0, _ = tail[j]
+            a1, d1, _ = tail[j + 1]
+            out.append((a0 + (a1 - a0) * t, d0 + (d1 - d0) * t, tail[k][2] * thick_scale))
+        return out
+
+    FINGERS = (("Index", 0.97, 0.98, 0.00185), ("Middle", 1.00, 1.00, 0.00190),
+               ("Ring", 0.93, 0.95, 0.00182), ("Little", 0.80, 0.88, 0.00156))
+    for k, (fname, len_s, thick_s, fw) in enumerate(FINGERS):
         fz = 0.0046 + (k - 1.5) * 0.0042
-        fw = 0.00185 if k < 3 else 0.00160
         hand_name, near, far = "Hand" + side, fname + "1" + side, fname + "2" + side
         loft([(hp(ax, wr[1] - dy, fz), r, 1.0, fw / r,
                {hand_name: FINGER_WEIGHTS[i][0], near: FINGER_WEIGHTS[i][1], far: FINGER_WEIGHTS[i][2]})
-              for i, (ax, dy, r) in enumerate(FINGER)], SKIN, arm_w, sides=10, cap=(False, True))
-    # the thumb: out of the palm's front edge (the Thumb1 bone at station 0), across the grip's front-top corner
-    # (Thumb2 at station 4), its tip on the grip's inboard side.
-    THUMB = [(0.0680, -0.0059, -0.0028, 0.00205), (0.0677, -0.0070, -0.0038, 0.00200),
-             (0.0670, -0.0083, -0.0048, 0.00195), (0.0653, -0.0092, -0.0050, 0.00192),
-             (0.0632, -0.0099, -0.0050, 0.00198), (0.0610, -0.0103, -0.0049, 0.00185),
-             (0.0590, -0.0109, -0.0048, 0.00175), (0.0576, -0.0126, -0.0045, 0.00158),
-             (0.0568, -0.0141, -0.0042, 0.00122)]
-    thumb_w = [{"Hand" + side: 0.7, "Thumb1" + side: 0.3}, {"Thumb1" + side: 0.8, "Hand" + side: 0.2},
-               {"Thumb1" + side: 1.0}, {"Thumb1" + side: 1.0},
-               {"Thumb1" + side: 0.65, "Thumb2" + side: 0.35},
-               {"Thumb1" + side: 0.25, "Thumb2" + side: 0.75},
+              for i, (ax, dy, r) in enumerate(finger_profile(len_s, thick_s))], SKIN, arm_w, sides=10,
+             cap=(False, True))
+    # the thumb: down the palm's front-inner corner, from under the thenar pad past the Thumb1 joint (dy 4.5 mm,
+    # station 1-2) and the Thumb2 joint (dy 10.0 mm, station 4) to the grip's front-top corner. Turn 784: it used
+    # to run from |x| 0.0680 — the *outboard* face of the palm — to 0.0568 across the palm's thickness: a thin rod
+    # buried in the palm except for its tip, so in a half-open hand it stuck out of the palm's side as a peg. Now it
+    # follows the palm's own inner surface (|x| 0.0588 at dy 3 mm to 0.0637 at dy 11 mm) on its inboard side, and
+    # curves out past the palm's front face (z -0.006) to 4.5 mm proud of it at the tip, just ahead of the index
+    # finger (its front face is z -0.0036). Its root starts inside the palm at the wrist (dy 0.8 mm) so the loft's
+    # end cap is buried, a thumb is thicker than a finger (5.8 mm at the root, 3.6 mm at the tip), and its distal
+    # half presses the grip's front face (z -0.002).
+    THUMB = [(0.0600, -0.0008, -0.0030, 0.00290), (0.0610, -0.0036, -0.0048, 0.00284),
+             (0.0618, -0.0060, -0.0058, 0.00272), (0.0630, -0.0082, -0.0066, 0.00260),
+             (0.0634, -0.0106, -0.0072, 0.00248), (0.0630, -0.0124, -0.0074, 0.00236),
+             (0.0622, -0.0138, -0.0072, 0.00224), (0.0614, -0.0148, -0.0068, 0.00206),
+             (0.0608, -0.0156, -0.0062, 0.00180)]
+    # the thumb's own weights: the root belongs to the hand (0..2, the Hand -> Thumb1 blend at the Thumb1 joint),
+    # the middle to Thumb1 (2..4), the distal to Thumb2 (4..8)
+    thumb_w = [{"Hand" + side: 0.85, "Thumb1" + side: 0.15}, {"Hand" + side: 0.45, "Thumb1" + side: 0.55},
+               {"Thumb1" + side: 0.92, "Hand" + side: 0.08}, {"Thumb1" + side: 1.0},
+               {"Thumb1" + side: 0.62, "Thumb2" + side: 0.38},
+               {"Thumb1" + side: 0.22, "Thumb2" + side: 0.78},
                {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}]
     loft([(hp(ax, wr[1] + dy, z), r, 1.0, 0.90, thumb_w[i]) for i, (ax, dy, z, r) in enumerate(THUMB)], SKIN, arm_w,
          sides=10)

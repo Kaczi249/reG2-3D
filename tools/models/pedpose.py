@@ -202,7 +202,11 @@ SMOKE_POSE = (-1.074, 0.038, 0.746, 2.393, -0.213, -0.09)
 # ring and little keep more of their curl, so an opened hand fans out instead of opening as one plate.
 FINGER_OPEN = {"Index": 1.00, "Middle": 0.94, "Ring": 0.84, "Little": 0.70}
 # The thumb's opposition across the palm as the hand opens (radians at finger_open 1, about z on top of the x opening).
-THUMB_OPPOSE = 0.30
+THUMB_OPPOSE = 0.42
+# The thumb's forward swing when the hand opens (about x, proximal and distal bone): a thumb hanging down
+# along the palm's front face needs only a little, or it lifts off the palm like a horn.
+THUMB_OPEN_PROX = 0.35
+THUMB_OPEN_DIST = 0.25
 # The cigarette's tip in the right hand's rest frame: the hand joint's own rest position less the offset the
 # builder puts the tube at (build_ped.py: wr[0] + 0.0052, wr[1] - 0.0410, -0.0052).
 CIGARETTE_TIP_OFFSET = (0.0052, -0.0410, -0.0052)
@@ -400,7 +404,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         # palm about z as the hand opens (THUMB_OPPOSE).
         distal = "2." in name
         oppose = THUMB_OPPOSE * finger_open * (1.0 if left else -1.0)
-        return rot_x(finger_open * (0.55 if distal else 0.85)) @ rot_z(oppose)
+        return rot_x(finger_open * (THUMB_OPEN_DIST if distal else THUMB_OPEN_PROX)) @ rot_z(oppose)
     if "Hand" in name:
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return twist_roll_lean(0.0, SMOKE_POSE[5] * smoke,
@@ -634,7 +638,7 @@ def airfall_anim(name, t):
         return rot_z(ang if left else -ang)
     if "Thumb" in name:
         distal = "2." in name
-        return rot_x(0.5 * (0.55 if distal else 0.85))
+        return rot_x(0.5 * (THUMB_OPEN_DIST if distal else THUMB_OPEN_PROX))
     return out
 
 
@@ -674,7 +678,7 @@ def joint_anim_jump(name, t, vault):
         angle = 1.75 * math.sqrt(0.5) if "2." in name else 1.35 * 0.5
         return rot_z(angle if left else -angle)
     if "Thumb" in name:
-        return rot_x(0.5 * (0.55 if "2." in name else 0.85))
+        return rot_x(0.5 * (THUMB_OPEN_DIST if "2." in name else THUMB_OPEN_PROX))
     if "ForeArm" in name:
         if vault and left:
             bend = 0.20 * rise

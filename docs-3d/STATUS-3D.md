@@ -27241,3 +27241,52 @@ sides):
 The MAP at the fit view and mid zoom reads the same (the picture is minified there / 2 px per texel); at the closest
 zoom (20 blocks across, ~42 px a block) each map texel is ~5 screen pixels against 2.6 at 16, so the tile art is
 softer ("SLOW" on the road, the church's lines). The lid-fallback map (`BuildMap`) and the territory edge look the same.
+
+## Turn 784 — the hands: a thumb that lies on the palm, four different fingers, knuckles and a rounded knuckle end
+
+**What was wrong.** The hand was built around the weapon grip and only ever read as a mitten: (1) the thumb ran from
+|x| 0.0680 — the *outboard* back-of-hand face of the palm — to 0.0568 across the palm's whole thickness, a 2 mm rod
+buried in the palm except for its tip, weighted to joints at those outboard positions; in a half-open hand (an empty
+hand opens to `fingerOpen` 0.55) the opening swing (0.85 rad proximal, 0.55 rad distal about x, 0.30 rad opposition
+about z) carried that stub out of the palm's side as a peg. (2) The four fingers were one profile copied four times
+(`for k, fname in enumerate(("Index", "Middle", "Ring", "Little"))` with the same `FINGER` list), so the little finger
+was as long and as thick as the middle one. (3) The knuckle ridge was a tube at |x| 0.0672 — *inside* the palm's own
+slab (its back face is 0.0714 there), so it was never seen and the hand had no knuckles; its stations also ran
+`0.0046 + (k − 2)·0.0021` over nine values, i.e. centred 4.2 mm behind the finger row and reaching z 0.0172, 6 mm
+past the little finger (0.0109). (4) The palm stopped at dy 20.4 mm on a flat fan the breadth of the hand, with the
+finger roots leaving it at dy 17.7 mm, so from the back it read as a board with a cut edge. (5) The thenar pad sat at
+|x| 0.0646 on the old outboard thumb root and read as a ball on the palm's side.
+
+**The fix.**
+- `tools/models/blender/build_ped.py`: the `THUMB` stations now lie on the palm's inner face — `(0.0600, −0.0008,
+  −0.0030, 0.00290) … (0.0634, −0.0106, −0.0072, 0.00248) … (0.0608, −0.0156, −0.0062, 0.00180)`: follows the inner
+  surface (|x| 0.0588 at dy 3 mm → 0.0637 at dy 11 mm), curves out to 4.5 mm proud of the palm's front face (z
+  −0.006) just ahead of the index finger (its front face is z −0.0036), root buried in the palm at dy 0.8 mm, and
+  5.8 mm thick at the root tapering to 3.6 mm (a thumb is thicker than a finger). Its weights moved onto the new
+  joints (`thumb_w`: Hand→Thumb1 across stations 1–2, Thumb1→Thumb2 at station 4). The thenar pad moved to the new
+  root: `(sign·0.0590, wr[1] − 0.0035, −0.0025)`, r 0.0040, scale (0.66, 1.25, 0.80).
+- `finger_profile(length_scale, thick_scale)` re-spaces the distal stations (9..15) along their own curl from the PIP
+  joint and scales every radius; `FINGERS = (("Index", 0.97, 0.98, 0.00185), ("Middle", 1.00, 1.00, 0.00190),
+  ("Ring", 0.93, 0.95, 0.00182), ("Little", 0.80, 0.88, 0.00156))`. Stations 0..8 keep their path — the two joints
+  sit on the bones.
+- The knuckle ridge is replaced by four knuckle domes over the finger roots
+  (`sphere(hp(axk, wr[1] − 0.0208, 0.0046 + (k − 1.5)·0.0042), rk, …, scale=(0.42, 1.15, 1.05))`, r 0.0025–0.0028,
+  all on the hand bone). The palm gets two more rings past the knuckle line (`(0.0674, −0.0218, 0.0046, 0.0024,
+  0.0074)`, `(0.0668, −0.0228, 0.0046, 0.0015, 0.0060)`), rounding its end off and webbing the gaps between the
+  finger roots.
+- `tools/models/peds.py` `_finger_bones`: `Thumb1 = Hand + (−sx·0.0040, −0.0045, −0.0040)` (0.0580, 0.1754, −0.0040)
+  and `Thumb2 = Thumb1 + (sx·0.0045, −0.0055, −0.0010)` (0.0625, 0.1699, −0.0050) — on the palm's inner surface, so
+  the thumb bones ride the new mesh. `dump_spec()` writes `ground_lift: 0.0196` (turn 762's lift was only in the
+  JSON, so regenerating the spec lost it).
+- `port/3D/models3d_draw.cpp` `JointPose` + the two jump/airfall thumb branches, mirrored in
+  `tools/models/pedpose.py`: the thumb's opening swing is now `THUMB_OPEN_PROX` 0.35 / `THUMB_OPEN_DIST` 0.25 rad
+  about x and `THUMB_OPPOSE` 0.42 rad about z (was 0.85 / 0.55 / 0.30) — a thumb hanging down the front of the palm
+  needs only a little, or it lifts off the palm like a horn.
+
+**Measured.** Ped model 42 013 → **42 741 tris** (face count 23 130 → 23 570), 80 materials, bbox unchanged
+(−0.0765…0.0765 × 0…0.4035 × −0.0496…0.0484). Hidden Linux run (API 4713, `TESTMODEL=1 TESTPEDMODEL=158 TESTPED=25
+TESTWEAPON=0 TESTWEAPONMODEL=0`): `[models3d] 139 models, 595398 triangles, 0 failed`; hand close-ups in the Hand
+bone's own frame at the four sides in the open and grip poses — the thumb lies along the index finger on the palm's
+inner face (it was a stub off the palm's side), the four fingers have their own lengths and thicknesses, the knuckles
+stand 0.3–0.7 mm proud of the back of the hand, and with `wpn_0` in the fist the thumb's distal half presses the
+grip's front face.

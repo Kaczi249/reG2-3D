@@ -7628,3 +7628,23 @@ band, no red bar. The frontend pages keep the bar (`frontend_page.cpp`). MAP and
   glide instead of snapping.
 - Pad in the 3D view: the right stick looks around the character (the view turns, the body does not), as the mouse; the
   body turns to the view while attacking or aiming and to the walk direction while moving (`twin_stick.cpp: Aim`).
+
+## Turn 784 — the hands: the thumb, four proper fingers, knuckles
+
+**The hand mesh** (`tools/models/blender/build_ped.py`, the `for side, sign in ((".L", 1.0), (".R", -1.0))` loop):
+the `THUMB` stations follow the palm's inner face down to the grip's front-top corner (root buried at dy 0.8 mm, 5.8
+mm thick tapering to 3.6 mm, its tip 4.5 mm proud of the palm's front face just ahead of the index finger) instead of
+crossing the palm's thickness from its outboard face; the thenar pad sits under that root at |x| 0.0590. The four
+fingers come from `finger_profile(length_scale, thick_scale)` — the knuckle-to-PIP part keeps its path (the joints
+are on the bones) and the distal half is re-spaced along its own curl: `FINGERS` = Index 0.97/0.98, Middle 1.00/1.00,
+Ring 0.93/0.95, Little 0.80/0.88. The knuckle ridge is now four domes over the finger roots (`sphere` at |x| 0.0700,
+z −0.0017/0.0025/0.0067/0.0109, r 0.0025–0.0028, scale (0.42, 1.15, 1.05)) and `PALM` gains two shrinking rings past
+the knuckle line (`dy 21.8/22.8 mm`), so the hand ends rounded instead of on a flat fan.
+
+**The thumb's rig and pose**: `Thumb1` is at (|x| 0.0580, 0.1754, −0.0040) and `Thumb2` at (0.0625, 0.1699, −0.0050)
+(`tools/models/peds.py` `_finger_bones`), i.e. on the palm's inner surface. `JointPose` (models3d_draw.cpp) and its
+mirror `pedpose.py` open the thumb with `THUMB_OPEN_PROX` 0.35 / `THUMB_OPEN_DIST` 0.25 rad about x and `THUMB_OPPOSE`
+0.42 rad about z (was 0.85 / 0.55 / 0.30); the jump and airfall thumb branches use the same 0.35 / 0.25.
+
+**`ped_spec.json`** now reproduces turn 762's `ground_lift: 0.0196` — `tools/models/peds.py --dump-spec` writes it, so
+regenerating the spec no longer drops the lift. Ped model 42 741 triangles.
