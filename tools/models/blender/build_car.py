@@ -202,7 +202,14 @@ row_half_widths = [float(hw) for hw in (spec.get("row_half_widths_px") or [])]
 # them — 007 the tail's sill band, 041 the tailgate domes, 058 the cargo's sill band, 069 the rear side lamps, 086
 # the door panel's sill edge (each an `--intersect` pair, measured turn 736). 058 and 069 also cross with only the
 # `outline_breaks` rings in the loft. They keep the 25 stations until those details are re-seated on the rows.
-STATION_ONLY = (7, 41, 58, 69, 86)
+# Turn 756 (the three-box kinds on the rows): 033 the Sports Limousine, 036 the Schmidt, 062 the Trance-Am, 046 the
+# Stinger and 057 the T-Rex cross their own door panels (car_paint/car_paint_door_0/1 or the door's trim), 036's
+# door glass its door panel (car_glass_door_0/car_paint_door_0 9 + 9) and 045 the Spritzer / 083 the Furore GT a
+# trim detail of the nose (car_paint/car_trim 24 / 12): the door cut and those details are laid on the station
+# flank. They keep the 25 stations; the plan gain the rows gave them (033 0.9649 -> 0.9776, 036 0.9662 -> 0.9717,
+# 045 0.9689 -> 0.9739, 046 0.9790 -> 0.9863, 057 0.9770 -> 0.9814, 062 0.9821 -> 0.9856, 083 0.9677 -> 0.9724)
+# waits until the door cut and the nose detail read the rows too.
+STATION_ONLY = (7, 41, 58, 69, 86, 33, 36, 45, 46, 57, 62, 83)
 STATION_ONLY_BREAKS = (58, 69)
 
 
@@ -210,7 +217,8 @@ def dense_outline_allowed():
     return int(spec.get("car", -1)) not in STATION_ONLY
 
 
-DENSE_OUTLINE = (style == "wreck" or kind in ("train", "truck", "tow", "pickup")) \
+DENSE_OUTLINE = (style == "wreck"
+                 or kind in ("train", "truck", "tow", "pickup", "car", "sports", "compact", "limo")) \
     and len(row_half_widths) >= stations_count and dense_outline_allowed()
 if DENSE_OUTLINE:
     half_widths = list(row_half_widths)

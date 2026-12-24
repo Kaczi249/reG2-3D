@@ -2243,3 +2243,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      0.85, emisja lamp w `models.frag.glsl` mieszana w kolor lampy zamiast dodawana (znak taksówki i klosze nie
      wypalają się na biało), `sunLobe` lakieru 24°/1.15 → 64°/0.90. Pomiary: GL niebo ≥250 12.4 % → 0.2 %, >250 1.37 % →
      0.00 %, >210 4.83 % → 0.61 %; Vulkan >210 0.48 % → 0.18 %, >250 0.04 % → 0 %.
+761. Trzybryłowe nadwozia (car/sports/compact/limo) na własnych wierszach sprite'a: `DENSE_OUTLINE` obejmuje też te
+     rodzaje; `smoothed`/`straight_side` nadal prostują bok (cap 0.5 px), a detale pytają o własną flankę kadłuba.
+     Wyłączone na 25 stacji (`STATION_ONLY` += 33, 36, 45, 46, 57, 62, 83) — na wierszach ich drzwi lub detal nosa
+     przecinał własną karoserię (`--intersect`); potencjał: 033 0.9649→0.9776, 046 0.9790→0.9863 itd. Średnia floty
+     0.9748 → 0.9763, 30 aut lepiej, 4 minimalnie gorzej (Taxi −0.0014), trójkąty 434 140 → 432 429, audyty 0/0, ukryty
+     bieg 563 415 tris 0 błędów. Odrzucone: wycinanie zatok wraków po obrysie twarzy (chełstwo w 3D albo brak zysku).

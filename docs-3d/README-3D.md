@@ -4252,6 +4252,11 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   art between the two (its caps are its own, because `loft_dome`'s cap fans from a single `offset_x`); an
   `add_flank_drum()` drum takes a `depth` callable of z for the same purpose. The tractors (063/064) use all three:
   plan IoU 0.9492 → 0.9802 and 0.9378 → 0.9806.
+- **the three-box bodies on the rows (turn 761).** `DENSE_OUTLINE` now also takes the passenger kinds
+  (`car`, `sports`, `compact`, `limo`): the hull lofts the measured per-art-row outline instead of the 25 band
+  medians while `straight_side`'s flattening (0.5 px cap) keeps the flank straight; fleet plan 0.9748 → 0.9763,
+  triangles 434 140 → 432 429. Seven cars stay on the 25 stations in `STATION_ONLY` (33, 36, 45, 46, 57, 62, 83):
+  on the rows their door cut or a nose trim detail crosses the bodywork (listed in the comment there).
 - **the beetles' wings on the rows (turn 751).** `build_beetle`'s mudguards take their outer face from
   `outline_half_at(z) * 0.995` row by row (`fender_at(z)`: own centre and half per station, bridged to the dome),
   which needed `loft_dome(..., centre_of=z -> x)` — a part whose centre line moves along the body (ring, arch clip
