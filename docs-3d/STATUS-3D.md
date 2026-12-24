@@ -26922,3 +26922,38 @@ the tile art reads (road text "SLOW", zebra crossings, rail sleepers, facade lin
 blocks. The HUD RADAR/scanner minimap is unchanged (`kScreenSlot` 1024², same shading). At the closest zoom (20 blocks
 across) 16 texels a block is still upsampled ~3× — the next step would be 32-48 texels a block (8192/12288) at a much
 higher memory cost (67 MB → 268 MB per picture).
+
+## Turn 775 — old libraries removed; Android compiles on the newest SDK (platform 37.2, build-tools 37.0.0, CMake 4.4.5); targetSdk stays 36
+
+The user: "usuń stare biblioteki, chcę kompilować na najnowszych. zrób to bezpiecznie, żeby nie rozwalić kompatybilności."
+
+- **Cleanup in `build/tools/`** (untracked, so the disk only holds what the current build uses):
+  - `dl/`: removed the superseded archives SDL3-3.4.18.tar.gz, zlib-1.3.2.tar.gz, xz-5.8.4.tar.gz,
+    libarchive-3.8.11.tar.xz, llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64.tar.xz, llvm-mingw-20261020-ucrt-x86_64.zip,
+    angle-x64-2026-11-29.zip. The nine archives left are exactly `versions.sh`'s (296 MB; 589 MB before).
+  - `android-sdk/`: removed NDK 29.0.14206865 (2.4 GB), build-tools 35.0.0 and 36.0.0 (294 MB), platform android-36
+    (126 MB), cmake 3.31.6 (77 MB). Left: NDK 30.0.16248370, build-tools 37.0.0, platform android-37.2, cmake 4.4.5.
+  - `gradle-home/`: removed the Gradle 8.14.8 distribution (wrapper/dists) and its caches/daemon/notifications
+    (149 MB), and the 18 `modules-2/files-2.1` directories of AGP 8.13.2 and its AndroidX/com.android companions.
+    Gradle 9.9.4 remains (1.5 GB -> 897 MB).
+  - `llvm-mingw-win` was still the 20261020 zip (clang.exe 13824 B, unpacked Dec 20); replaced with 20261215 (13312 B,
+    same release as `llvm-mingw-linux`).
+  - removed the stale `b_deps-android` build tree (SDL3-3.4.18 + its build, 53 MB) and the five stale
+    `build/build-android/cxx/RelWithDebInfo/*` trees whose CMakeCache still pointed at the removed cmake 3.31.6.
+- **Newest Android SDK** (installed with sdkmanager into `build/tools/android-sdk`): platform android-37.2
+  (Android SDK Platform 37.2, stable), build-tools 37.0.0 (stable), CMake 4.4.5 (stable; latest in the SDK repo).
+  `port/android/app/build.gradle.kts`: `compileSdk = 37`, `compileSdkMinor = 2`, `buildToolsVersion = "37.0.0"`,
+  `externalNativeBuild.cmake.version = "4.4.5"`. **targetSdk stays 36 and minSdk 26** (runtime compatibility — no
+  Android 17 behaviour change), JDK stays 21. `.github/workflows/android.yml` installs `cmake;4.4.5`,
+  `platforms;android-37.2` and `build-tools;37.0.0` explicitly in its SDK step.
+- **Verified**: from-scratch Android build (`rm -rf build/build-android`, the `port/android/app/.cxx` symlink target
+  recreated — it had to be restored after the delete, otherwise AGP failed on `hash_key.txt`), then
+  `tools/build-release.sh android`: BUILD SUCCESSFUL in 59 s, all four CMakeCache.txt point at
+  `cmake/4.4.5/bin/cmake`; `aapt2 dump badging` on both APKs: `compileSdkVersion='37'` (platformBuildVersionCode 37),
+  targetSdkVersion 36, minSdkVersion 26; release APK 36 036 419 B (signed via keystore.properties), debug APK
+  36 883 983 B. No game/library source changed this turn; Linux and Windows builds were green in t771 and their deps
+  are unchanged. `upstream_report.py --check` passes (markers added where upstream docs changed: `port/README.md`
+  table rows SDL 3.4.22, libarchive 3.8.12, ANGLE 2026-12-20/dd43f14f, zlib 1.4/xz 5.8.5 and the libarchive snippet,
+  `port/android/README.md` platform/build-tools/cmake, `.github/workflows/android.yml`).
+- **Docs**: README-3D (Android bullet), port/README.md (third-party table), port/android/README.md.
+  Nothing dispatched in GitHub Actions; `Web` remains disabled.

@@ -61,7 +61,9 @@ jobs:
       - name: NDK
         run: |
           NDK_VERSION=$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' port/android/app/build.gradle.kts)
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "cmake;3.31.6" > /dev/null
+          # reG2-3D (t775): CMake 3.31.6 -> 4.4.5; the SDK platform and build-tools as in app/build.gradle.kts
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "cmake;4.4.5" \
+              "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           sudo apt-get install -y ninja-build
 

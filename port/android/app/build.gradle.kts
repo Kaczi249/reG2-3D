@@ -65,7 +65,10 @@ val writeModelIndex = tasks.register("writeModelIndex") {
 
 android {
     namespace = "org.reg2"
-    compileSdk = 36
+    // reG2-3D (t775): compile against the newest stable SDK (API 37.2); targetSdk stays 36 for runtime compatibility
+    compileSdk = 37
+    compileSdkMinor = 2
+    buildToolsVersion = "37.0.0"
     // reG2-3D (t771): NDK 29.0.14206865 -> 30.0.16248370
     ndkVersion = "30.0.16248370"
 
@@ -109,7 +112,8 @@ android {
     externalNativeBuild {
         cmake {
             path = file("../../CMakeLists.txt")
-            version = "3.31.6"
+            // reG2-3D (t775): CMake 3.31.6 -> 4.4.5
+            version = "4.4.5"
         }
     }
 

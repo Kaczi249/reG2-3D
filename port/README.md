@@ -347,14 +347,14 @@ code below keeps its own license. The rest of the repository comes from gta2_re,
 
 | Code | Version | License | Use |
 |---|---|---|---|
-| [SDL 3](https://libsdl.org) | 3.4 | zlib | platform layer (linked, static in the Windows and Linux packages) |
+| [SDL 3](https://libsdl.org) | 3.4.22 | zlib | platform layer (linked, static in the Windows and Linux packages) <!-- reG2-3D (t775): 3.4 -> 3.4.22 --> |
 | [libbink](https://github.com/raynorpat/libbink) | 73d884f4 | LGPL 2.1 | the movies' Bink 1 decoder (`3rdParty/libbink`, built in, static) |
 | [OpenAL Soft](https://github.com/kcat/openal-soft) | 1.25.2 | LGPL | 3D sound (loaded at run time, optional) |
-| [libarchive](https://github.com/libarchive/libarchive/releases/tag/v3.8.11) | 3.8.11 | BSD | setup: disc images and archives (linked) |
+| [libarchive](https://github.com/libarchive/libarchive/releases/tag/v3.8.12) | 3.8.12 | BSD | setup: disc images and archives (linked) <!-- reG2-3D (t775): 3.8.11 -> 3.8.12 --> |
 | [unshield](https://github.com/twogood/unshield/releases/tag/1.6.2) | 1.6.2 | MIT | setup: InstallShield cabinets (linked) |
 | [ENet](http://enet.bespin.org) | 1.3.18 | MIT | the network game (vendored in `net/enet`) |
-| [ANGLE](https://chromium.googlesource.com/angle/angle) ([build](https://github.com/mmozeiko/build-angle/releases/tag/2026-11-29)) | b81797b0 | BSD, Abseil's Apache 2.0 | Windows: OpenGL ES 3.0 on Direct3D 11 when the driver has no OpenGL 3.3 (loaded at run time) |
-| [zlib](https://github.com/madler/zlib/releases/tag/v1.3.2), [xz](https://github.com/tukaani-project/xz/releases/tag/v5.8.4) | 1.3.2, 5.8.4 | zlib, 0BSD | their compression, where the system has none (MinGW) |
+| [ANGLE](https://chromium.googlesource.com/angle/angle) ([build](https://github.com/mmozeiko/build-angle/releases/tag/2026-12-20)) | dd43f14f | BSD, Abseil's Apache 2.0 | Windows: OpenGL ES 3.0 on Direct3D 11 when the driver has no OpenGL 3.3 (loaded at run time) <!-- reG2-3D (t775): 2026-11-29/b81797b0 -> 2026-12-20/dd43f14f --> |
+| [zlib](https://github.com/madler/zlib/releases/tag/v1.4), [xz](https://github.com/tukaani-project/xz/releases/tag/v5.8.5) | 1.4, 5.8.5 | zlib, 0BSD | their compression, where the system has none (MinGW) <!-- reG2-3D (t775): zlib 1.3.2 -> 1.4, xz 5.8.4 -> 5.8.5 --> |
 
 libbink is linked statically, so the LGPL asks that its users can rebuild the game with a changed copy:
 the port's source, which holds it, is public, and the packages carry its licence.
@@ -380,7 +380,8 @@ cmake -S unshield-1.6.2 -B b_unshield $TC -DBUILD_STATIC=ON -DCMAKE_DISABLE_FIND
 ninja -C b_unshield install
 # The static library leaves out unshield's MD5 objects.
 llvm-ar rs $P/lib/libunshield.a b_unshield/lib/md5/CMakeFiles/md5.dir/md5c.c.o
-cmake -S libarchive-3.8.11 -B b_archive $TC -DBUILD_SHARED_LIBS=OFF -DPOSIX_REGEX_LIB=NONE -DENABLE_TEST=OFF \
+# reG2-3D (t775): libarchive 3.8.12
+cmake -S libarchive-3.8.12 -B b_archive $TC -DBUILD_SHARED_LIBS=OFF -DPOSIX_REGEX_LIB=NONE -DENABLE_TEST=OFF \
       -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF -DENABLE_OPENSSL=OFF \
       -DENABLE_CNG=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF -DENABLE_ZSTD=OFF -DENABLE_LZ4=OFF \
       -DENABLE_BZip2=OFF -DENABLE_ACL=OFF -DENABLE_XATTR=OFF -DENABLE_ICONV=OFF -DENABLE_LIBB2=OFF

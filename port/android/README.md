@@ -16,8 +16,8 @@ setup and network code. No game data is included.
 
 ## Build
 
-Needs JDK 17 or later, the Android SDK (platform 36, build-tools) with the NDK version `app/build.gradle.kts` names,
-the SDK's cmake 3.31.6 and ninja.
+Needs JDK 17 or later, the Android SDK (platform 37.2, build-tools 37.0.0) with the NDK version `app/build.gradle.kts` names,
+the SDK's cmake 4.4.5 and ninja. <!-- reG2-3D (t775): platform 36 -> 37.2, build-tools 37.0.0, cmake 3.31.6 -> 4.4.5 -->
 
 ```bash
 export ANDROID_HOME=<sdk> ANDROID_NDK_HOME=<sdk>/ndk/<version>

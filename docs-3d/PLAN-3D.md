@@ -2328,3 +2328,6 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   4096×4096, 8 na Androidzie, 2 na 3DS), pas krawędzi terytorium = ćwierć bloku (`kTurfEdge`); mapa HUD (minimapa)
   odcięta na własne 4 texele/blok (`kScreenTexelsPerBlock`), więc bez zmian. `BuildMap` 35 ms, `ReadyScreen` 54 ms,
   `BuildStyled` 44 ms; RSS 485 → 610 MB.
+- 775: old libraries removed from build/tools (old dl archives, NDK 29, build-tools 35/36, platform 36, cmake 3.31.6,
+  Gradle 8.14.8 + AGP 8.13.2 caches, b_deps-android, stale cxx caches; llvm-mingw-win 20261215); Android now compiles
+  on platform 37.2 / build-tools 37.0.0 / CMake 4.4.5 (compileSdk 37.2, targetSdk 36 kept); clean Android build green.

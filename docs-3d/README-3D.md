@@ -1242,11 +1242,11 @@ tools/build-release.sh all
   guarded by `condition` on `${hostSystemName}`, with its own binaryDir, toolchain and runtime directory (the
   Windows preset puts `build/tools/llvm-mingw-win/bin` on `PATH`). The CMake line in `tools/build-release.sh`
   (`build_windows`) stays the same variables as the preset.
-- **Android** (turn 771): the SDK (platform 36, build-tools 36.0.0, NDK 30.0.16248370, cmake 3.31.6) sits in
+- **Android** (turn 775): the SDK (platform 37.2, build-tools 37.0.0, NDK 30.0.16248370, cmake 4.4.5) sits in
   `build/tools/android-sdk` (installed with `sdkmanager` from `cmdline-tools`), AGP 9.5.3 with Gradle 9.9.4 and
   JDK 21 in `build/tools/jdk21` (Gradle 9.9.4 also runs on the system's JDK 27), the per-ABI libraries in
-  `build/tools/deps-android`
-  (`port/android/deps.sh`, built from a space-free temp prefix). `unset ANDROID_SDK_ROOT` is needed when it points at
+  `build/tools/deps-android` (`port/android/deps.sh`, built from a space-free temp prefix). compileSdk 37 (minor 2),
+  buildToolsVersion 37.0.0, targetSdk 36 (kept for runtime compatibility), minSdk 26. `unset ANDROID_SDK_ROOT` is needed when it points at
   another SDK. Gradle's build tree is redirected out of `port/android/app/build` by `tools/android-build-dir.gradle`
   (`REG2_ANDROID_BUILD_DIR`), and `port/android/app/.cxx` is a link to `build/build-android/cxx`.
 
