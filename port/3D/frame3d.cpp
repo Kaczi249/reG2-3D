@@ -171,6 +171,11 @@ const float kMaxPitch = 0.85f;
 // actually draws — and that put the whole figure in the bottom third of the frame.
 const float kFocusHeight = 0.46f;
 const float kFieldOfView = 1.05f;  // radians, vertical
+// reG2-3D (turn 775): the right mouse button's zoom: how much further back the boom goes (and how much narrower the
+// lens gets with it) at full zoom, and the ease in and out (seconds).
+const float kZoomDolly = 0.75f;
+const float kZoomTauIn = 0.10f;
+const float kZoomTauOut = 0.16f;
 const float kMouseYaw = 0.0032f;
 // How quickly the chase camera closes the angle to the car's heading (seconds; exponential).
 const float kChaseFollowTau = 0.18f;
@@ -261,6 +266,8 @@ float sChaseTop = 0.50f; // the player's car roof above the road, for the bonnet
 float sBonnetTop = 0.24f; // the car's own body at the bonnet point, the bonnet eye sits just above it (turn 625)
 float sBonnet;            // 0 the chase boom .. 1 the bonnet view (turn 625)
 float sPitch = kDefaultPitch;
+// reG2-3D (turn 775): the zoom the right mouse button eases in (0 off .. 1 full), see PollMouse and BuildCamera.
+float sZoom;
 // The texture audit's top-down camera: straight above, and not pulled in by the walls around the character — it has
 // to see the same roofs the game's own top-down frame shows, even when the character stands indoors.
 bool sTopDownAudit;
@@ -2514,7 +2521,11 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
     const float viewYaw = sViewYaw;
     float pitch = sViewPitch + (sInTank ? kTankPitch : 0.0f);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE and, in a car, DISTANCE AT SPEED lengthen the boom
-    const float wanted = sDistance * sDistanceScale * PortCameraExtras::BoomScale(sChaseSpeed);
+    // reG2-3D (turn 775): the right button's zoom (sZoom): the boom is this much longer and the lens that much
+    // narrower, so the character keeps its size on the screen and the world around it reads closer. Top-down views
+    // and the audit camera keep their own lens.
+    const float zoomK = sTppOn && !sTopDownAudit ? 1.0f + kZoomDolly * sZoom : 1.0f;
+    const float wanted = sDistance * sDistanceScale * PortCameraExtras::BoomScale(sChaseSpeed) * zoomK;
     float distance = wanted;
     float cameraLift = 0.0f;
     float yawUsed = viewYaw;
@@ -2732,15 +2743,31 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
             }
         }
     }
-    pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f);
+    pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f) / zoomK; // reG2-3D (turn 775): the zoom's narrower lens
     pCamera->mAspect = aspect;
     pCamera->mValid = true;
 }
 
 // Reads the mouse and turns the view. Relative motion: the pointer never leaves the window. REG2_3D_NOMOUSE leaves
 // the view where the environment put it, which is the only way a headless check can aim the camera.
+// reG2-3D (turn 775): the right mouse button zooms the 3D view (BuildCamera): the boom lengths and the lens narrows
+// with it, so the character keeps its size on the screen while the world around it comes closer. Eased both ways.
+static void PollZoom()
+{
+    const bool held = port_MouseRightDown() && !PortPauseMenu::IsOpen() && !getenv("REG2_3D_NOZOOM");
+    const float target = held ? 1.0f : 0.0f;
+    const float tau = target > sZoom ? kZoomTauIn : kZoomTauOut;
+    const float k = 1.0f - expf(-sWalkDt / tau);
+    sZoom += (target - sZoom) * k;
+    if (fabsf(target - sZoom) < 0.002f)
+    {
+        sZoom = target;
+    }
+}
+
 void PollMouse(SDL_Window* pWindow)
 {
+    PollZoom();
     // The pause menu owns the pointer while it is open: relative mode is left, so the cursor shows and moves over the
     // menu as it does in the frontend (in relative mode SDL locks it to the window and keeps it hidden, so only the
     // keyboard worked in the pause). The view behind no longer turns either (nor from the pad's right stick, which
@@ -5428,7 +5455,69 @@ AimCar sAimCars[kAimCars];
 int sAimCarCount;
 AimCar sAimedCar;
 bool sAimedCarValid;
+
+// reG2-3D (turn 775): the 3D view's aim assist. Every body the view draws this frame is noted here with its class —
+// 0 an aggressor (aiming at or attacking the player), 1 an armed ped (a weapon in hand or chosen), 2 anyone else — and
+// the crosshair's own ray, pitch included, takes the nearest one of the best class, so the aim can be on a body above
+// or below the shooter instead of only along the level plane.
+struct AimPed
+{
+    Ped* mPed;
+    float mX, mY, mZ; // the body's feet
+    float mHeight;    // the body's height in cells, for the chest point the ray is tested against
+    int mClass;
+};
+const int kAimPeds = 64;
+const float kAimLockAngle = 0.26f; // radians off the crosshair ray: the lock is only for what is near the reticle
+AimPed sAimPeds[kAimPeds];
+int sAimPedCount;
+float sAimLockX, sAimLockY, sAimLockZ;
+float sAimLockScreenX, sAimLockScreenY;
+Ped* sAimLockPed; // reG2-3D (turn 775): the locked body itself, for the shot's vertical half (TppAimTargetPed)
+bool sAimLockScreenValid;
+bool sAimLocked;
+int sAimLockClass = -1;
 } // namespace
+
+// reG2-3D (turn 775): the class of a body for the aim assist (see AimPed): 0 an aggressor, 1 armed, 2 the rest.
+static int AimPedClass(Ped* pPed, Ped* pPlayerPed)
+{
+    if (pPlayerPed)
+    {
+        const bool targetingPlayer = pPed->mInternalTargetPed == pPlayerPed || pPed->mObjectiveTargetPed == pPlayerPed;
+        if (targetingPlayer || (pPed->IsAttacking() && pPed->IsPedAThreat(pPlayerPed)))
+        {
+            return 0;
+        }
+    }
+    if (pPed->mSelectedWeapon || pPed->mpWeapon || pPed->mCarWeapon)
+    {
+        return 1;
+    }
+    return 2;
+}
+
+// reG2-3D (turn 775): one body drawn this frame, noted for the aim assist. The player's own body is left out.
+static void NoteTppPed(const Sprite* pSprite, Ped* pPed, float x, float y, float z, float scale)
+{
+    if (!pSprite || !pPed || sAimPedCount >= kAimPeds)
+    {
+        return;
+    }
+    Player* pDrawPlayer = gGame_0x40 ? gGame_0x40->mDrawPlayer : nullptr;
+    Ped* pPlayerPed = pDrawPlayer ? pDrawPlayer->GetCameraModePed() : nullptr;
+    if (pPed == pPlayerPed)
+    {
+        return;
+    }
+    AimPed& per = sAimPeds[sAimPedCount++];
+    per.mPed = pPed;
+    per.mX = x;
+    per.mY = y;
+    per.mZ = z;
+    per.mHeight = 0.40f * (scale > 0.01f ? scale : 1.0f);
+    per.mClass = AimPedClass(pPed, pPlayerPed);
+}
 
 static void NoteTppCar(const Sprite* pSprite, int model, float x, float y, float z, float scale, float angle)
 {
@@ -5531,8 +5620,152 @@ static void ResetAimedCar()
 {
     sAimCarCount = 0;
     sAimedCarValid = false;
+    sAimPedCount = 0;
+    sAimLocked = false;
+    sAimLockScreenValid = false;
+    sAimLockClass = -1;
+    sAimLockPed = nullptr;
     sSpritesSeen.clear();
     sRiders.clear();
+}
+
+// reG2-3D (turn 775): whether the straight line from a to b is clear of the level's walls and lids (a thin point-march
+// through the same test the camera boom uses), so the aim assist does not lock a body the shots cannot reach.
+static bool AimLineClear(const float* a, const float* b)
+{
+    const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+    const int steps = static_cast<int>(len / 0.12f) + 1;
+    for (int i = 1; i < steps; i++)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        const PortPass3D::Vec3 p = {a[0] + dx * t, a[1] + dy * t, a[2] + dz * t};
+        if (CameraBlocked(p, 0.02f, 0.02f))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// reG2-3D (turn 775): which body the crosshair's ray locks onto — the best class first (an aggressor, then an armed
+// ped, then anyone else), and within a class the nearest to the ray. On foot only: a roof gun keeps the camera's own
+// direction (the turret's aim is AimTurret's).
+static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPed)
+{
+    sAimLocked = false;
+    sAimLockScreenValid = false;
+    sAimLockClass = -1;
+    sAimLockPed = nullptr;
+    if (!camera.mValid || !sTppOn || sTopDown3D || !pViewPed || pViewPed->get_car() || getenv("REG2_3D_NOAIMASSIST"))
+    {
+        sAimPedCount = 0;
+        return;
+    }
+    const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+    const bool haveShooter = sFocusValid;
+    const float shooter[3] = {sFocus[0], sFocus[1], sFocus[2] + 0.10f};
+    int best = -1;
+    float bestScore = 0.0f;
+    for (int i = 0; i < sAimPedCount; i++)
+    {
+        const AimPed& per = sAimPeds[i];
+        const float chest = per.mZ + per.mHeight * 0.55f;
+        const float rx = per.mX - eye[0];
+        const float ry = per.mY - eye[1];
+        const float rz = chest - eye[2];
+        const float len = sqrtf(rx * rx + ry * ry + rz * rz);
+        if (len < 0.10f)
+        {
+            continue;
+        }
+        const float dot = (rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ) / len;
+        if (dot <= 0.0f)
+        {
+            continue; // behind the camera
+        }
+        const float angle = acosf(dot > 1.0f ? 1.0f : dot);
+        if (angle > kAimLockAngle)
+        {
+            continue;
+        }
+        if (haveShooter)
+        {
+            const float target[3] = {per.mX, per.mY, chest};
+            if (!AimLineClear(shooter, target))
+            {
+                continue;
+            }
+        }
+        const float score = static_cast<float>(per.mClass) * 2.0f * kAimLockAngle + angle;
+        if (best < 0 || score < bestScore)
+        {
+            best = i;
+            bestScore = score;
+        }
+    }
+    if (best >= 0)
+    {
+        const AimPed& per = sAimPeds[best];
+        sAimLocked = true;
+        sAimLockClass = per.mClass;
+        sAimLockPed = per.mPed; // reG2-3D (turn 775): the shot's vertical half reads it
+        sAimLockX = per.mX;
+        sAimLockY = per.mY;
+        sAimLockZ = per.mZ + per.mHeight * 0.55f;
+        const float world[3] = {sAimLockX, sAimLockY, sAimLockZ};
+        sAimLockScreenValid = ProjectToHud(camera, world, &sAimLockScreenX, &sAimLockScreenY);
+    }
+    if (const char* pDbg = getenv("REG2_3D_AIMDBG"))
+    {
+        static int sLastClass = -1;
+        static const void* sLastPed;
+        const void* nowPed = sAimLocked ? static_cast<const void*>(sAimPeds[best].mPed) : nullptr;
+        if ((pDbg[0] && sAimLockClass != sLastClass) || nowPed != sLastPed)
+        {
+            sLastClass = sAimLockClass;
+            sLastPed = nowPed;
+            LogLine("[aimdbg] aim ped lock %d class %d (%s) at %.2f %.2f %.2f, %d bodies noted\n", sAimLocked ? 1 : 0,
+                    sAimLockClass, sAimLockClass == 0 ? "aggressor" : (sAimLockClass == 1 ? "armed" : "ordinary"),
+                    sAimLockX, sAimLockY, sAimLockZ, sAimPedCount);
+        }
+    }
+    sAimPedCount = 0;
+}
+
+// reG2-3D (turn 775): the aim assist's exports (frame3d.hpp).
+bool TppAimTarget(float* pX, float* pY, float* pZ, float* pScreenX, float* pScreenY)
+{
+    if (!sAimLocked)
+    {
+        return false;
+    }
+    if (pX) *pX = sAimLockX;
+    if (pY) *pY = sAimLockY;
+    if (pZ) *pZ = sAimLockZ;
+    if (pScreenX) *pScreenX = sAimLockScreenX;
+    if (pScreenY) *pScreenY = sAimLockScreenY;
+    return true;
+}
+
+// reG2-3D (turn 775): the locked body, for twin_stick.cpp's VerticalAssist.
+void* TppAimTargetPed()
+{
+    return sAimLocked ? static_cast<void*>(sAimLockPed) : nullptr;
+}
+
+float TppAimYaw()
+{
+    if (sAimLocked && sFocusValid)
+    {
+        const float dx = sAimLockX - sFocus[0];
+        const float dy = sAimLockY - sFocus[1];
+        if (dx * dx + dy * dy > 1e-4f)
+        {
+            return atan2f(dx, dy);
+        }
+    }
+    return CameraYaw();
 }
 
 // Which car the middle of the screen is on, once the game has drawn its sprites and the cars are all noted.
@@ -6979,6 +7212,11 @@ bool HideSprite(void* pSprite)
                 ReadPedLook(p, &look);
                 const bool falling = PedFallingInAir(pChar);
                 const bool down = !falling && PedIsDown(pChar);
+                // reG2-3D (turn 775): the aim assist's candidate: a body on its feet (a man down is no target).
+                if (!down && !falling)
+                {
+                    NoteTppPed(p, pPed, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), look.mScale);
+                }
                 // The animation state kept per body from frame to frame: the collapse of a body that went down, the
                 // shoot's recoil, and the aim, guard and punch a pose blends through. The game hands these over as
                 // steps (bAttacking is on or off, Punching_4 is eight still frames); the pose eases into them so the
@@ -8406,12 +8644,12 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         const float pz = pSprite ? ToF(pSprite->mZpos) : 0.0f;
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): rot is the player's own facing, for the mouse aim's checks
         snprintf(pReply, static_cast<size_t>(replySize),
-                 "ok frame=%d view=%s renderer=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u rot=%d",
+                 "ok frame=%d view=%s renderer=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u rot=%d zoom=%.2f",
                  sFrameCounter, sView3DOn ? "tpp" : "2d",
                  PortOptions3D::VulkanRenderer() ? "vulkan" : "opengl", px, py, pz, sYaw, sPitch, sDistance,
                  getenv("REG2_3D_NOCAMCOLLIDE") != nullptr ? 1 : 0,
                  getenv("REG2_3D_TOPDOWN3D") != nullptr ? 1 : 0, static_cast<unsigned>(PortFrameLoop::Fps()),
-                 static_cast<unsigned>(PortFrameLoop::StepCount()), pSprite ? pSprite->mRotation.rValue : -1);
+                 static_cast<unsigned>(PortFrameLoop::StepCount()), pSprite ? pSprite->mRotation.rValue : -1, sZoom);
         return;
     }
     if (sscanf(pCommand, "tp %f %f %f", &a, &b, &c) >= 2)
@@ -8602,17 +8840,20 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
                 }
                 port_OnInputEvent(e);
             };
-            const int button = strcmp(action, "right") == 0 ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+            // reG2-3D (turn 775): rdown/rup hold and release the right button (the 3D view's zoom).
+            const int button = strcmp(action, "right") == 0 || strcmp(action, "rdown") == 0 || strcmp(action, "rup") == 0
+                                   ? SDL_BUTTON_RIGHT
+                                   : SDL_BUTTON_LEFT;
             send(SDL_EVENT_MOUSE_MOTION, 0, 0);
             if (strcmp(action, "wheel") == 0)
             {
                 send(SDL_EVENT_MOUSE_WHEEL, 0, arg ? arg : 1);
             }
-            else if (strcmp(action, "down") == 0)
+            else if (strcmp(action, "down") == 0 || strcmp(action, "rdown") == 0)
             {
                 send(SDL_EVENT_MOUSE_BUTTON_DOWN, button, 0);
             }
-            else if (strcmp(action, "up") == 0)
+            else if (strcmp(action, "up") == 0 || strcmp(action, "rup") == 0)
             {
                 send(SDL_EVENT_MOUSE_BUTTON_UP, button, 0);
             }
@@ -8623,12 +8864,29 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
             }
             else if (strcmp(action, "move") != 0)
             {
-                snprintf(pReply, static_cast<size_t>(replySize), "err mouse action: move, down, up, click, right, wheel");
+                snprintf(pReply, static_cast<size_t>(replySize),
+                         "err mouse action: move, down, up, click, right, rdown, rup, wheel");
                 return;
             }
             snprintf(pReply, static_cast<size_t>(replySize), "ok mouse %.1f %.1f %s", mx, my, action);
             return;
         }
+    }
+    if (strcmp(pCommand, "aim") == 0)
+    {
+        // reG2-3D (turn 775): what the 3D view's aim assist has locked: the body's class and its world and screen
+        // points, so a test can read the lock instead of a screenshot having to be looked at.
+        float tx = 0.0f, ty = 0.0f, tz = 0.0f, sx = 0.0f, sy = 0.0f;
+        if (TppAimTarget(&tx, &ty, &tz, &sx, &sy))
+        {
+            snprintf(pReply, static_cast<size_t>(replySize), "ok aim class %d pos %.2f %.2f %.2f screen %.1f %.1f yaw %.3f",
+                     sAimLockClass, tx, ty, tz, sx, sy, TppAimYaw());
+        }
+        else
+        {
+            snprintf(pReply, static_cast<size_t>(replySize), "ok aim none yaw %.3f", TppAimYaw());
+        }
+        return;
     }
     if (sscanf(pCommand, "pick %f %f", &a, &b) == 2)
     {
@@ -9569,6 +9827,7 @@ void PresentTpp()
     }
     PortPass3D::SetCamera(camera);
     ResolveAimedCar(camera);
+    ResolveAimedPed(camera, pPed); // reG2-3D (turn 775): the aim assist's lock for the next step's aim and the reticle
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog wisps around the view and the pass's fog from the weather
     PortWeather::Add3D(&camera.mEye.mX, &camera.mFwd.mX, &focus.mX, camera.mTanHalfFov, camera.mAspect);
     // The game draws the sprites only inside its own view; the 3D view sees much further, so a street lamp's post and

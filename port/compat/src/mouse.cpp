@@ -11,6 +11,8 @@ float sY;
 bool sMoved;
 int sLeft;
 bool sLeftDown;
+// reG2-3D (turn 775): the right button held, for the 3D view's zoom (frame3d.cpp's PollMouse)
+bool sRightDown;
 int sRight;
 float sWheel;
 bool sCursorShown = true;
@@ -36,6 +38,7 @@ void port_MouseEvent(const SDL_Event& e)
             else if (e.button.button == SDL_BUTTON_RIGHT)
             {
                 sRight++;
+                sRightDown = true; // reG2-3D (turn 775): the 3D view's zoom
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -43,9 +46,15 @@ void port_MouseEvent(const SDL_Event& e)
             {
                 sLeftDown = false;
             }
+            // reG2-3D (turn 775): the 3D view's zoom
+            if (e.button.button == SDL_BUTTON_RIGHT)
+            {
+                sRightDown = false;
+            }
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             sLeftDown = false;
+            sRightDown = false; // reG2-3D (turn 775): the 3D view's zoom
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             sWheel += e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
@@ -118,6 +127,12 @@ void port_MouseWindowPos(float* pX, float* pY)
 bool port_MouseLeftDown()
 {
     return sLeftDown;
+}
+
+// reG2-3D (turn 775): the right button held — the 3D view's zoom (PollMouse in frame3d.cpp).
+bool port_MouseRightDown()
+{
+    return sRightDown;
 }
 
 void port_MouseEndFrame()

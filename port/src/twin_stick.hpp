@@ -9,6 +9,7 @@ class Camera;
 class Car;
 class Char;
 class Fix16_Point;
+class Object;
 class Ped;
 class Player;
 class Sprite;
@@ -52,6 +53,11 @@ Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation);
 // In Ped::UpdateFacingAngle, a ped standing to shoot: its aim at the player walking on foot leads him, a part of the
 // way his bullets need, as he can walk off his own aim to sidestep them.
 void LeadAim(Ped* pShooter);
+// reG2-3D (turn 775): the 3D view's vertical aim assist: a shot the player on foot fires while the aim assist has
+// locked a body that does not stand on his own level (a ramp, a roof, a bridge) goes to that body — the game's bullets
+// only travel on their shooter's level. Returns the body's sprite when the shot hit it (the caller calls the bullet's
+// HandleImpact with it, as the game's own collision would have).
+Sprite* VerticalAssist(Ped* pShooter, Object* pBullet);
 // With the HUD.
 void DrawReticle();
 // AIM CAMERA: after Camera::ApplyPanOffset in Camera::UpdateFollowPedCamera, the target moved along the aim.

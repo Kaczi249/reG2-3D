@@ -7560,3 +7560,18 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 `PortMenu::DrawPageTitle`, at `PortTitleBar::kTitleX`/`kTitleY`) and the GTA2 logo over the pause backdrop: no black
 band, no red bar. The frontend pages keep the bar (`frontend_page.cpp`). MAP and the pause tabs/subpages all go through
 `DrawPageHeader`, so the pause menu has none anywhere.
+
+## Turn 775 — the 3D view's aim assist, shots to another height, and right mouse button zoom
+
+- **Aim assist** (`frame3d.cpp`: `AimPed`, `NoteTppPed`, `ResolveAimedPed`, `TppAimYaw`, `TppAimTargetPed`; the angle
+  read in `twin_stick.cpp`'s `Aim`/`FreeAimAngle`/`PedControls`, the reticle in `DrawReticle`). Class order 0 an
+  aggressor (`mInternalTargetPed`/`mObjectiveTargetPed` = the player, or attacking + `IsPedAThreat`), 1 armed
+  (`mSelectedWeapon`/`mpWeapon`/`mCarWeapon`), 2 the rest; the crosshair's ray (pitch included, 0.26 rad) locks the
+  nearest body of the best class with a clear line (`AimLineClear` → `CameraBlocked`). On foot only;
+  `REG2_3D_NOAIMASSIST=1` off; `REG2_3D_AIMDBG=1` logs locks.
+- **Shots to a body at another height** (`twin_stick.cpp: VerticalAssist`, from `Weapon::spawn_bullet`): a bullet fired
+  by the player on foot in the 3D view at the locked body standing ≥0.30 cells off his level (within 16) goes to that
+  body's own hit handling (`Char::HandlePedObjectHit`) and leaves the pool. The game's bullets only fly on the shooter's
+  own z slab.
+- **Zoom**: hold the right mouse button (`port_MouseRightDown`, `sZoom`): boom × `1 + 0.75·sZoom`, lens ÷ the same,
+  eased 0.10 s in / 0.16 s out; `REG2_3D_NOZOOM=1` off; `state` shows `zoom=`; API `mouse x y rdown|rup`.

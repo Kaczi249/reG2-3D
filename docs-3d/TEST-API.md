@@ -97,3 +97,8 @@ A grid scan of `pick` across the whole frame gives a rough depth map — this wa
 | `REG2_3D_DEFDBG=<ids>` | dumps the object table's entry for those object ids (sprite type, base index, frames, size) — the only way to find an object the level holds no instance of |
 | `REG2_3D_CRANEDBG=1` | prints each crane part's sprite, position and rotation right after the test crane is created |
 | `REG2_3D_TILTDBG=1` | prints what `CarSlopeTilt` sampled under a car (nose, tail, right, left) and the pitch/roll it eased to |
+
+- reG2-3D (turn 775): `state` also reports `zoom=` (0..1, the right mouse button's 3D view zoom); `mouse <x> <y> rdown|rup`
+  holds and releases the right button (the zoom); `aim` answers `ok aim class <0 aggressor|1 armed|2 ordinary> pos x y z screen
+  sx sy yaw <rad>` when the 3D view's aim assist has a body locked, `ok aim none yaw <rad>` otherwise (the heading every shot
+  uses).

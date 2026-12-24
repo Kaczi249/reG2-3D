@@ -70,6 +70,19 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
 // of the screen meets no car this frame.
 bool TppAimedCarSprite(int* pType, short* pSprite, int* pPalette, short* pRemap);
 
+// reG2-3D (turn 775): the 3D view's aim assist. Every body drawn this frame is noted with its class — an aggressor
+// (aiming at or attacking the player) first, then an armed ped (a weapon in hand or chosen), then anyone else — and
+// the crosshair's own ray (the pitch too) takes the nearest one of the best class within a lock angle. True with the
+// ped's world point and its place on the screen in the HUD's pixels (for the reticle); false with nothing to lock.
+bool TppAimTarget(float* pX, float* pY, float* pZ, float* pScreenX, float* pScreenY);
+// The 3D view's aim heading in radians: the locked ped's direction from the player, or CameraYaw() without one. Every
+// shot, the character's facing while attacking and the reticle read it, so the crosshair can be on a body above or
+// below the shooter (a ramp, a roof, a bridge) and not only on the level plane.
+float TppAimYaw();
+// The body the aim assist locked (a Ped*), nullptr when there is none: the vertical half of the aim assist
+// (twin_stick.cpp's VerticalAssist) takes the shot to it when it stands off the shooter's level.
+void* TppAimTargetPed();
+
 // What the camera looks at (the player's position, or the cell REG2_3D_CAMAT pointed it at): the coordinates the
 // debug overlay shows so a place on a screenshot can be reported and found again.
 bool Focus(float* pX, float* pY, float* pZ);

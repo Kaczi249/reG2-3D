@@ -2338,3 +2338,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      artu. `REG2_3D_CARPLANLAC=0` wraca do starego wariantu. 37.4 % texeli planu zmienionych, szorstkość planu
      4.32 → 4.21; A/B w grze na Stingerze i Cop Carze: 1.66 średniej różnicy (lakier był już prawie płaski).
      Plan floty 0.9761 (pozostałe luki = dziury w alfie sprite'ów: 071/070/081/078/061 — zmierzone).
+775. Celowanie w 3D: asysta (`ResolveAimedPed`) — agresorzy, potem uzbrojeni, na końcu reszta, promień celownika z
+     pionem (0.26 rad) i czystą linią (`AimLineClear`), celownik na zablokowanym ciele (`TppAimTarget`), `TppAimYaw` w
+     `Aim`/`FreeAimAngle`/`PedControls`; strzały w ciało na innym poziomie (`VerticalAssist` z `Weapon::spawn_bullet` →
+     `HandlePedObjectHit`). Zoom pod prawym przyciskiem myszy (`sZoom`: dłuższe wysięgnik + węższa soczewka ×
+     `1+0.75·sZoom`); `REG2_3D_NOAIMASSIST`, `REG2_3D_NOZOOM`, API `aim`, `state zoom=`, `mouse … rdown|rup`.

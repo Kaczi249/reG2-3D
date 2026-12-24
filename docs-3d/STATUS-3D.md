@@ -26998,3 +26998,37 @@ The remaining low scores are the sprites' own art: the top-down alpha has holes 
 have (Rumbler 071 0.9566 / 0.9838 with the art's interior gaps filled; Z-Type 070 0.9597 / 0.9837; the wrecks
 081 0.9427, 078 0.9493; Train FB 061 0.9635 with its transparent slots), and the two pickups 041/069 whose
 uniform-width bed flank was a deliberate choice in turn 772.
+
+## Turn 775 — the 3D view's aim assist (aggressors, then armed peds, then the rest), shots that reach a body above or
+below the shooter, and right mouse button zoom
+
+**What was wrong.** Three things in the behind-the-back view. (1) Every player shot was a horizontal line on the
+shooter's own level (`Weapon::spawn_bullet` → the game's 2D collision, which only intersects boxes on the same z slab),
+so a ped on a ramp, a roof or a bridge could not be hit at all, however the crosshair sat on him. (2) There was no
+targeting aid: the reticle was the middle of the screen and the player had to steer the camera onto a body pixel by
+pixel. (3) No view zoom: the boom was the only `CAMERA DISTANCE` setting and changed only from the menu.
+
+**Aim assist** (`port/3D/frame3d.cpp`, `port/src/twin_stick.cpp`). Every body the view draws this frame goes into
+`NoteTppPed(AimPed)`: the ped, its feet, its height and a class — **0 aggressor** (`mInternalTargetPed`/`mObjectiveTargetPed`
+is the player, or attacking and `IsPedAThreat(player)`), **1 armed** (`mSelectedWeapon`/`mpWeapon`/`mCarWeapon`), **2 the
+rest**. `ResolveAimedPed` walks the crosshair's own ray (the camera's forward, **pitch included**, 0.26 rad half-angle),
+drops anything behind a wall or lid (`AimLineClear`, a 0.12-cell point-march through `CameraBlocked`), and locks the
+nearest body of the best class. On foot only; `REG2_3D_NOAIMASSIST=1` turns it off. `TppAimYaw()` returns the locked
+body's direction from the player, else `CameraYaw()`; `Aim()`, `FreeAimAngle()` (every shot's angle) and the attacking
+facing read it, so the crosshair can sit on a body at another height. `DrawReticle` puts the reticle on the locked
+body's screen point (`TppAimTarget`) instead of the dead centre, so what a shot hits is what the reticle covers.
+`REG2_3D_AIMDBG=1` logs `aim ped lock …class …` on every lock change.
+
+**Shots reach the locked body at another height** (`port/src/twin_stick.cpp: VerticalAssist`, called from
+`Weapon::spawn_bullet`): when a player on foot fires in the 3D view and the locked body stands ≥0.30 cells off the
+shooter's level within 16 cells, the bullet is handed to that body's own hit handling (`Char::HandlePedObjectHit` →
+`Ped::HandlePedHitByObject`: the same damage, blood, shots-to-kill and score as a plain hit) and taken out of the pool.
+Measured: shooter at z 3.00 firing down at a ped at z 2.00 (11 cells away) → `[aimdbg] vertical assist hit` and the
+ped took the hit; a level shot at a ped at the same z left the assist out and the game's own bullet hit it.
+
+**Zoom (right mouse button)** (`port/compat/src/mouse.cpp: port_MouseRightDown`, `port/3D/frame3d.cpp: sZoom`):
+holding RMB eases `sZoom` 0→1 in 0.10 s (out in 0.16 s); `BuildCamera` lengthens the boom by `1 + 0.75·sZoom` and
+narrows the lens by the same factor, so the character keeps its size while the world comes closer. `REG2_3D_NOZOOM=1`
+turns it off. `state` reports `zoom=`; `mouse <x> <y> rdown|rup` holds and releases the button in tests. Measured
+1600×900: `zoom=1.00` held, `zoom=0.00` released; the screenshots show the street narrow: the same framing with the
+buildings closer.

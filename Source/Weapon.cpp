@@ -272,6 +272,15 @@ Object* Weapon::spawn_bullet(s32 bullet_type, Fix16 xpos, Fix16 ypos, Fix16 zpos
     {
         sbAllowFlameSegment = true;
         pNewBullet->SetMovementVector(speed);
+#if defined(GTA2_PORT)
+        // reG2-3D (turn 775): the 3D view's vertical aim assist — a shot at the locked body standing off the shooter's
+        // own level (a ramp, a roof, a bridge) hits it; the game's bullets only fly on the level they left from. The
+        // body's own hit handling is the damage (HandlePedHitByObject), so the bullet is only taken out of the pool.
+        if (PortTwinStick::VerticalAssist(mpPed, pNewBullet))
+        {
+            pNewBullet->RequestRemoval();
+        }
+#endif
     }
     return pNewBullet;
 }

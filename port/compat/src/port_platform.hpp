@@ -156,6 +156,8 @@ void port_MouseEndFrame();
 void port_SetGameCursor(); // cursor.cpp
 // The left button is held, for dragging.
 bool port_MouseLeftDown();
+// reG2-3D (turn 775): the right button is held — the 3D view's zoom.
+bool port_MouseRightDown();
 // The position in the game's frame.
 void port_MousePos(float* pX, float* pY);
 void port_MouseWindowPos(float* pX, float* pY);

@@ -70,6 +70,9 @@ const f32 kMinLead = 0.4f;
 const f32 kMaxLead = 0.9f;
 const u32 kLeadSteps = 15;
 const f32 kMaxLeadBlocks = 1.5f;
+// reG2-3D (turn 775): how far the vertical aim assist reaches (cells): a shot at a locked body further off is left to
+// fly on its own level.
+const f32 kVerticalAssistRange = 16.0f;
 // A move further than this in one step is a jump in place (a teleport), not a walk.
 const f32 kMaxStepMove = 0.25f;
 // A walking ped's sprite faces down, its trailing leg the rows above the torso no wider than this.
@@ -247,7 +250,9 @@ void Aim(const Sprite* pSprite, f32 ax, f32 ay)
             return;
         }
         static const f32 kReach = 4.0f;
-        const f32 yaw = PortFrame3D::CameraYaw();
+        // reG2-3D (turn 775): the aim assist's heading — the body the crosshair's ray has locked (an aggressor, then an
+        // armed ped, then the rest), else the camera's own direction.
+        const f32 yaw = PortFrame3D::TppAimYaw();
         SetAim(pSprite, ToF(pSprite->mXy.x) + sinf(yaw) * kReach, ToF(pSprite->mXy.y) + cosf(yaw) * kReach);
         return;
     }
@@ -790,7 +795,9 @@ void PedControls(Player* pPlayer, Ped* pPed)
         const f32 wy = mx * fx - my * fy;
         mx = wx;
         my = wy;
-        tppFacing = Angle(fx, fy);
+        // reG2-3D (turn 775): the body faces the aim assist's target while attacking, else the camera's direction
+        const f32 aimYaw = PortFrame3D::TppAimYaw();
+        tppFacing = Angle(sinf(aimYaw), cosf(aimYaw));
     }
     const bool moving = mx * mx + my * my > 0.01f;
     const s32 move = moving ? Angle(mx, my) : 0;
@@ -1047,7 +1054,8 @@ Ang16 FreeAimAngle(Ang16 facing)
     // left along the old facing: every shot of a fast swing missed where the crosshair was).
     if (PortFrame3D::TppActive())
     {
-        const f32 yaw = PortFrame3D::CameraYaw();
+        // reG2-3D (turn 775): the aim assist's locked body (frame3d.cpp's TppAimYaw), else the camera's direction
+        const f32 yaw = PortFrame3D::TppAimYaw();
         return Ang16(static_cast<s16>(Angle(sinf(yaw), cosf(yaw))));
     }
     // reG2-3D: with the mouse too: the body turns to it only after this step's shot, so that after a walk with the mouse
@@ -1118,6 +1126,51 @@ void LeadAim(Ped* pShooter)
     pShooter->mTargetFacingAngle = Ang16(static_cast<s16>(Angle(dx + lx, dy + ly)), 0);
 }
 
+// reG2-3D (turn 775): the 3D view's vertical aim assist. The game's bullets fly on the level they were fired from, so a
+// shot aimed at a body on a ramp, a roof or a bridge passed it by; a shot at the body the aim assist has locked (the
+// crosshair's ray, pitch included) and that stands off the shooter's own level hits it here instead. Only the player
+// on foot in the 3D view: the game's own bullets still fly for everything on his level.
+Sprite* VerticalAssist(Ped* pShooter, Object* pBullet)
+{
+#if defined(GTA2_PORT_SDL)
+    if (!pBullet || !pShooter || pShooter != OnFootPed() || !PortFrame3D::TppActive())
+    {
+        return NULL;
+    }
+    Ped* pTarget = static_cast<Ped*>(PortFrame3D::TppAimTargetPed());
+    if (!pTarget || pTarget == pShooter || !pTarget->mGameObject)
+    {
+        return NULL;
+    }
+    const Sprite* pShooterSprite = pShooter->GetSprite();
+    const Sprite* pTargetSprite = pTarget->GetSprite();
+    if (!pShooterSprite || !pTargetSprite || fabsf(ToF(pTargetSprite->mZpos) - ToF(pShooterSprite->mZpos)) < 0.30f)
+    {
+        return NULL; // on the shooter's own level: the game's bullet reaches it by itself
+    }
+    const f32 dx = ToF(pTargetSprite->mXy.x) - ToF(pShooterSprite->mXy.x);
+    const f32 dy = ToF(pTargetSprite->mXy.y) - ToF(pShooterSprite->mXy.y);
+    if (dx * dx + dy * dy > kVerticalAssistRange * kVerticalAssistRange)
+    {
+        return NULL; // too far to be the reticle's own target
+    }
+    if (!pTarget->mGameObject->HandlePedObjectHit(static_cast<Object*>(pBullet)))
+    {
+        return NULL;
+    }
+    if (getenv("REG2_3D_AIMDBG"))
+    {
+        SDL_Log("[aimdbg] vertical assist hit: target %.2f %.2f z %.2f, shooter z %.2f", ToF(pTargetSprite->mXy.x),
+                ToF(pTargetSprite->mXy.y), ToF(pTargetSprite->mZpos), ToF(pShooterSprite->mZpos));
+    }
+    return const_cast<Sprite*>(pTargetSprite);
+#else
+    (void)pShooter;
+    (void)pBullet;
+    return NULL;
+#endif
+}
+
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): P1.2 the weapon-reach reticle — how far the drawn weapon carries, in
 // blocks (the pistol 6; the rocket flies far, the shotgun, the flamethrower and the melee weapons are short), and the
 // size factor it maps to against the pistol's reach, clamped so every weapon still reads as the same reticle.
@@ -1185,9 +1238,18 @@ void DrawReticle()
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     if (tpp)
     {
-        // The 3D view's camera turns with the mouse, so the crosshair never leaves the middle of the screen.
-        port_DrawReticle(static_cast<f32>(gViewCamera->mScreenPxCenterX),
-                         static_cast<f32>(gViewCamera->mScreenPxCenterY), size, 1.0f);
+        // The 3D view's camera turns with the mouse, so the crosshair stays in the middle of the screen. With the aim
+        // assist locked (turn 771) it sits on the body it locked instead, so what a shot will hit is on the reticle.
+        f32 x = static_cast<f32>(gViewCamera->mScreenPxCenterX);
+        f32 y = static_cast<f32>(gViewCamera->mScreenPxCenterY);
+        f32 tx, ty, tz, sx, sy;
+        if (PortFrame3D::TppAimTarget(&tx, &ty, &tz, &sx, &sy) && sx >= 0.0f && sy >= 0.0f &&
+            sx <= static_cast<f32>(gViewCamera->mScreenPxWidth) && sy <= static_cast<f32>(gViewCamera->mScreenPxHeight))
+        {
+            x = sx;
+            y = sy;
+        }
+        port_DrawReticle(x, y, size, 1.0f);
         return;
     }
     // The aim, as the player left it: the mouse, or the right stick.
