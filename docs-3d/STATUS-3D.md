@@ -25948,3 +25948,35 @@ The user's list from the end of turn 738: the vans had wavy flanks, the taxi's s
 **Measured** (83 rebuilt, 24 files changed): plan IoU mean 0.9757 → **0.9754** (the vans' dense rows given back), triangles 437 883 → **433 219**; `carcheck --all` 83/0, `audit_car_models.py` 0/83 overhangs, `--doubles` 0, `--intersect` 83 cars 0 pairs, `test_build_car.py` green, modelsheet 0 degenerate / 0 inverted, slivers 19 630 → **19 037**. `tools/build3d.sh` green; hidden run (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=67 REG2_3D_TESTSKIN=67`, API 4680): `[models3d] 138 models, 564205 triangles, 0 failed`, the shot shows the aerial standing on the TV van's roof.
 
 **Not done / left**: the TV van's aerial could not be seen turning in the harness (the engine is off there, `ManageTVAntenna` only runs with `IsEngineOn()`); the van bodies' art-drawn waists (the SWAT van's 34 px over stations 11–16, the Van's 38 over 14–18) are kept — flattening them cost 0.035 / 0.015 plan IoU each (measured, rejected).
+
+
+## Turn 745 — the weapon pickups look like the originals: green, and a bit smaller (the gun in the hand keeps its own colours)
+
+**What was wrong.** The 3D weapon pickups (`obj_200..210`, `obj_218` from turn 742) were exported with the gun's own
+materials — steel, blued steel, brass, wood — so a pistol lying in the street was a grey steel pistol, while every
+hand weapon the original GTA2 draws via `code_obj1` is the same green icon whatever the gun is. And at
+`0.40 + (px/64 − 0.42) × 0.70` a solid pickup read bigger than its flat sprite on the pavement (the smg 0.413 cells
+against the sprite's 28 px = 0.44, the launcher 0.609 against 0.72): the 3D volume stands out where the picture did
+not.
+
+**The fix (`tools/models/blender/build_weapon.py`).** New materials `pck_g_dark`, `pck_g_mid`, `pck_g_light`,
+`pck_g_bright` — four shades of the `code_obj1` icon green — and `pickup_green(names)`, which maps every material of
+a hand weapon to the green that matches its own luminance (dark polymer and the hose nearly black-green, wood, bottle,
+drab and tank mid green, steel leaf green, brass and the paper label pale). `export_pickup()` takes that remap for
+`obj_200..210`; the lit parts keep their own colour, as the sprite's orange flame tip and cyan coil do
+(`PICKUP_KEEP = flame, coil`), and `obj_218` stays the car smg's orange-brass remap. The hand weapons themselves are
+untouched: `wpn_0..10.glb` were rebuilt byte-identical (the export only changes the pickup's material slots).
+`pickup_cells()` is now `0.30 + (px/64 − 0.42) × 0.55` — about 25 % smaller: 200 0.292, 201 0.310, 202 0.464,
+203 0.361, 204 0.275, 205 0.206, 206 0.464, 207 0.292, 208 0.378, 209 0.396, 210 0.310, 218 0.310 cells (was
+0.281..0.609).
+
+**Renderer (`port/3D/models3d_draw.cpp`).** `PickupSpec` gets a `pck_g` branch (0.30 / 46: painted body, not a
+mirror; `pck_g_dark` still takes the `dark` branch first) and `PickupSelfLit` returns 0.44 for `pck_g` — the green
+keeps its colour at night, as the icon does (seen at 21:07 in game: the smg is clearly green in a dark alley).
+
+**Measured / verified.** Rebuilt `obj_200..210` + `obj_218`: open 0 / inverted 0, longest side as listed above, only
+`pck_g_*` (+ `wpn_coil` on 203/207, `wpn_flame` on 204) material slots. `tools/build3d.sh` clean; hidden run (API
+4681): `[models3d] 138 models, 564205 triangles, 0 failed`. In-game TPP shots: obj_201 (smg) green in the alley both
+by day and at 21:07, the pistol in the player's hand still steel grey (the hand models were not touched). Pickup sheet
+regenerated (`/mnt/Storage/Games/GTA 2/tmp/pickup_sheet.png`): the green model rows under the green `code_obj1` rows,
+same scale, the models now a little narrower than the sprites.

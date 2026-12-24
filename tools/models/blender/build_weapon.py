@@ -96,15 +96,24 @@ BASE_COLOUR = {
     "wpn_label": (0.560, 0.500, 0.340),      # the molotov's paper label (a light band on the dark bottle)
     "wpn_orange": (0.760, 0.440, 0.110),     # the car smg pickup (weapon_type 18): the smg in the car-weapon brass
     "wpn_orange_light": (0.900, 0.620, 0.220),
+    # The hand weapons' street pickups (turn 743): the original code_obj1 pickup icons are green whatever the gun
+    # is, so the whole pickup is painted in four shades of that green (PickupGreen picks one per material by its
+    # brightness) — the gun in the hand keeps its own materials.
+    "pck_g_dark": (0.055, 0.140, 0.055),
+    "pck_g_mid": (0.130, 0.330, 0.115),
+    "pck_g_light": (0.300, 0.560, 0.215),
+    "pck_g_bright": (0.520, 0.800, 0.350),
 }
 ROUGHNESS = {"wpn_metal": 0.36, "wpn_blued": 0.30, "wpn_dark": 0.55, "wpn_grip": 0.78, "wpn_wood": 0.62,
              "wpn_brass": 0.30, "wpn_bottle": 0.14, "wpn_rag": 0.90, "wpn_flame": 0.85, "wpn_coil": 0.25,
              "wpn_grenade": 0.62, "wpn_tank": 0.50, "wpn_hose": 0.85, "wpn_label": 0.80, "wpn_orange": 0.34,
-             "wpn_orange_light": 0.30}
+             "wpn_orange_light": 0.30, "pck_g_dark": 0.55, "pck_g_mid": 0.48, "pck_g_light": 0.42,
+             "pck_g_bright": 0.40}
 METALLIC = {"wpn_metal": 0.70, "wpn_blued": 0.72, "wpn_dark": 0.25, "wpn_grip": 0.0, "wpn_wood": 0.0,
             "wpn_brass": 0.85, "wpn_bottle": 0.05, "wpn_rag": 0.0, "wpn_flame": 0.0, "wpn_coil": 0.55,
             "wpn_grenade": 0.12, "wpn_tank": 0.35, "wpn_hose": 0.0, "wpn_label": 0.0, "wpn_orange": 0.70,
-            "wpn_orange_light": 0.75}
+            "wpn_orange_light": 0.75, "pck_g_dark": 0.15, "pck_g_mid": 0.28, "pck_g_light": 0.45,
+            "pck_g_bright": 0.55}
 
 
 # A fixed lift of every design z while a model is built: the flamethrower's icon rows sit the whole gun 21 mm too
@@ -569,16 +578,38 @@ TOTALS = []
 PICKUP_DIR = os.path.join(os.path.dirname(out_dir), "objects")
 os.makedirs(PICKUP_DIR, exist_ok=True)
 # The code_obj1 pickup sprite's longest side in px (the 8 frames of each object; 64 px = 1 cell). The 3D pickup is
-# scaled to that many cells with a light compression (0.40 + (px/64 - 0.42) * 0.70), so the grenade does not vanish
-# and the launcher does not fill a block.
+# scaled to that many cells with a light compression and shrunk a little against the flat sprite (turn 743: a 3D
+# solid reads bigger than its picture, 0.30 + (px/64 - 0.42) * 0.55 is ~25 % under the first pass), so the grenade
+# does not vanish and the launcher does not fill a block.
 PICKUP_PX = {0: 26, 1: 28, 2: 46, 3: 34, 4: 24, 5: 16, 6: 46, 7: 26, 8: 36, 9: 38, 10: 28}
 # The display tilt of a pickup (the icon photo pose): nose up and rolled, so the silhouette reads while it spins.
 PICKUP_PITCH = 25.0
 PICKUP_ROLL = 18.0
+# The green of the original code_obj1 pickup icons, by the brightness of the material being painted (a dark polymer
+# part nearly black-green, steel a leaf green, brass and the molotov's paper band pale).
+PICKUP_GREENS = ((0.06, "pck_g_dark"), (0.22, "pck_g_mid"), (0.45, "pck_g_light"), (9.0, "pck_g_bright"))
+# The lit rag of the molotov and the shocker's live coil keep their own colour (they glow in the 3D pickup, as the
+# orange flame tip and the cyan coil do in the sprite).
+PICKUP_KEEP = ("flame", "coil")
 
 
 def pickup_cells(px):
-    return round(0.40 + (px / 64.0 - 0.42) * 0.70, 3)
+    return round(0.30 + (px / 64.0 - 0.42) * 0.55, 3)
+
+
+def pickup_green(names):
+    """The material remap that paints a hand weapon as its street pickup: every material takes the shade of the
+    code_obj1 green that matches its own brightness."""
+    out = {}
+    for n in names:
+        if any(k in n for k in PICKUP_KEEP):
+            continue
+        luma = sum(c * w for c, w in zip(BASE_COLOUR[n], (0.299, 0.587, 0.114)))
+        for limit, green in PICKUP_GREENS:
+            if luma < limit:
+                out[n] = green
+                break
+    return out
 
 
 def export_pickup(bm_src, names, name, weapon, object_idx, px, remap=None):
@@ -665,13 +696,13 @@ def finish(bm, names, name, out_glb, dim=None):
         bmesh.ops.triangulate(bm, faces=ngons, quad_method='BEAUTY', ngon_method='EAR_CLIP')
         for f in bm.faces:
             f.normal_update()
-    # The street pickup for the same weapon: obj_<200+weapon_type>.glb (the car smg, weapon_type 18, is the smg's
-    # own geometry in the car-weapon brass: obj_218.glb).
+    # The street pickup for the same weapon: obj_<200+weapon_type>.glb, the gun painted in the original icons' green
+    # (the car smg, weapon_type 18, is the smg's own geometry in the car-weapon brass: obj_218.glb).
     base = os.path.basename(out_glb)
     if base.startswith("wpn_") and base.endswith(".glb"):
         k = int(base[4:-4])
         if k in PICKUP_PX:
-            export_pickup(bm, names, name, k, 200 + k, PICKUP_PX[k])
+            export_pickup(bm, names, name, k, 200 + k, PICKUP_PX[k], remap=pickup_green(names))
             if k == 1:
                 export_pickup(bm, names, name, k, 218, PICKUP_PX[k],
                               remap={"wpn_blued": "wpn_orange", "wpn_metal": "wpn_orange_light"})

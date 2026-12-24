@@ -1023,6 +1023,12 @@ void PickupSpec(const char* pMat, float& spec, float& shininess)
         spec = 0.26f;
         shininess = 38.0f;
     }
+    else if (strstr(pMat, "pck_g") != nullptr)
+    {
+        // The hand weapons' street pickups are painted in the original icons' green: a painted body, not a mirror.
+        spec = 0.30f;
+        shininess = 46.0f;
+    }
     else
     {
         spec = 0.14f;
@@ -1068,6 +1074,11 @@ float PickupSelfLit(const char* pMat)
     if (strstr(pMat, "flame") != nullptr || strstr(pMat, "coil") != nullptr || strstr(pMat, "pwr_glow") != nullptr)
     {
         return 0.70f;
+    }
+    if (strstr(pMat, "pck_g") != nullptr)
+    {
+        // The green pickup paint keeps most of its own colour at any hour, as the code_obj1 icon does.
+        return 0.44f;
     }
     if (strstr(pMat, "gold") != nullptr || strstr(pMat, "brass") != nullptr || strstr(pMat, "pwr_light") != nullptr ||
         strstr(pMat, "pwr_orange") != nullptr)

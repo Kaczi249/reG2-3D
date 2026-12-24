@@ -7296,3 +7296,16 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - **Sheets.** `tools/models/weapon_sheet.py`: gamma `c ** 0.55` + vertex normals; new `--pickups` mode renders
   every pickup at one `--cellpx` scale, with a row of the eight `code_obj1` frames over a row of the model at
   eight 45° yaws (`--atlas <REG2_3D_DUMPATLAS folder>` for the sprite rows).
+
+## Turn 745 — the weapon pickups are green like the originals, and a little smaller
+
+- **Green pickup paint.** `tools/models/blender/build_weapon.py`: materials `pck_g_dark` / `pck_g_mid` /
+  `pck_g_light` / `pck_g_bright` (four shades of the `code_obj1` icon green) and `pickup_green(names)`, which paints
+  every material of a hand weapon in the green matching its own brightness. `export_pickup()` uses it for
+  `obj_200..210`; the molotov's rag (`wpn_flame`) and the shocker's coil (`wpn_coil`) keep their glow colour, as the
+  sprite's orange flame tip and cyan coil do. `obj_218` (car smg) keeps the orange-brass remap. The hand models
+  `wpn_0..10.glb` are unchanged — the gun in the player's hand is not green.
+- **Smaller pickups.** `pickup_cells(px) = 0.30 + (px/64 − 0.42) × 0.55` (was `0.40 + … × 0.70`): 0.206..0.464
+  cells against 0.281..0.609.
+- **Renderer.** `port/3D/models3d_draw.cpp`: `PickupSpec` `pck_g` branch 0.30 / 46 and `PickupSelfLit` 0.44 for
+  `pck_g` (the green reads at night too).

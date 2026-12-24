@@ -2158,3 +2158,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `tv_antenna_149` (`frame3d.cpp`: `IsTvVan()` w gałęzi turret, sprite załącznika ukryty). Odznaki gangów ×1.32
      (limity 0.98/0.50). Średnia planu 0.9757 → 0.9754, 433 219 tris, audyty 0/0, ukryty bieg 0 błędów.
      Odrzucone: spłaszczanie boków vanów (max/avg po stacjach: −0.07…−0.14 na 10 autach).
+745. Pickupy broni na zielono jak w oryginale i ~25 % mniejsze: materiały `pck_g_dark/mid/light/bright` +
+     `pickup_green()` (kolor wg jasności materiału, `flame`/`coil` zostają własne) w `export_pickup()` (obj_200..210),
+     obj_218 bez zmian (mosiądz broni aut), `pickup_cells()` 0.30 + (px/64−0.42)·0.55; renderer: `PickupSpec`
+     0.30/46 i `PickupSelfLit` 0.44 dla `pck_g`; broń w dłoni (wpn_*.glb) nietknięta.
