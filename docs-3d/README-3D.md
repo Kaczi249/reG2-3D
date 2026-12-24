@@ -4232,6 +4232,15 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   art between the two (its caps are its own, because `loft_dome`'s cap fans from a single `offset_x`); an
   `add_flank_drum()` drum takes a `depth` callable of z for the same purpose. The tractors (063/064) use all three:
   plan IoU 0.9492 → 0.9802 and 0.9378 → 0.9806.
+- **roof skin, roof props, gang badges (turn 744).** One-box vans no longer loft the sprite's per-row outline (the
+  ±1 px dither of the art read as a fold along the flank); their roof carries a pressed **panel** instead —
+  `add_deck_plate` following the loft's crown, 5 mm proud, in PAINT — and `add_roof_extras` is raised onto it
+  (`roof_panel_raise`). The taxi's roof sign is capped to `roof_half * 0.36` by `length * 0.10` (0.127 × 0.100 m
+  against the art's measured 0.242 × 0.188 m box), a `panel == "roof"` ornament is PAINT (the Rumbler's ribs are no
+  longer chrome lines), the hot dog and ice-cream vans are rounded capsules sized from their 88 × 172 art
+  (`roof_capsule`, a mustard `poly_tube` on the sausage), and the TV Van carries its aerial as a turret assembly
+  turned by the attached `tv_antenna_149`'s `mOffsetRot` (`frame3d.cpp`, `IsTvVan()` in the turret branch). Gang
+  badges draw 1.32 × their cell, capped to the roof at 0.98 / 0.50 of the plan.
 - **the pontoon family on the rows (turn 738).** The 1940s bodies (the central hull with a fender over each wheel
   and a running board between them — 18 cars) now take the fender's cap/outer face and the board's outer edge from
   `outline_half_at(z) * OUTLINE_FRAC` instead of the 3-point stations × 0.985 / 0.965 (which lost 0.5 art px on

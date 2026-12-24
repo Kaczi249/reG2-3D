@@ -2150,3 +2150,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      ramię w każdym ubraniu. Dodatkowy zapas `add` w rękawach usunięty (czysta homotetia 0.84 vs 1.0/1.07).
      Piksele `ped_skin_arm` w górnym pasie sylwetki: chód 59→0, bieg 99→0, celowanie 27→0, bezruch 18→0.
      Pęd 33 556 → 34 156 tris; trzy GLB-y (ped_000/158/316) przebudowane.
+744. Vany: `DENSE_OUTLINE` bez van/bus/apc (gęste wiersze dawały ±1 px falę na boku), dach dostaje panel
+     (`add_deck_plate` po koronie, PAINT, 5 mm) i ozdoby podniesione na niego (`roof_panel_raise` 0.007). Taksówka:
+     kogut 0.242×0.188 → 0.127×0.100 m (`roof_half*0.36`, `length*0.10`). Rumbler: belki dachu w PAINT (nie CHROME).
+     Hot dog i lody z proporcji sztuki (88×172) jako zaokrąglone kapsuły (`roof_capsule`, `poly_tube` musztardy).
+     Antena TV Vana jako zespół „turret" (maszt + wysięgnik + 3 poprzeczki) obracany kątem `mOffsetRot` załącznika
+     `tv_antenna_149` (`frame3d.cpp`: `IsTvVan()` w gałęzi turret, sprite załącznika ukryty). Odznaki gangów ×1.32
+     (limity 0.98/0.50). Średnia planu 0.9757 → 0.9754, 433 219 tris, audyty 0/0, ukryty bieg 0 błędów.
+     Odrzucone: spłaszczanie boków vanów (max/avg po stacjach: −0.07…−0.14 na 10 autach).

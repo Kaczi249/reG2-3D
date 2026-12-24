@@ -6615,7 +6615,8 @@ bool HideSprite(void* pSprite)
     if (Object* pAttached = p->AsObject2C())
     {
         const s32 attachedModel = pAttached->mDefinition ? pAttached->mDefinition->mObjectIdx : -1;
-        if (attachedModel == objects::water_cannon_114 || attachedModel == objects::tank_cannon_148 || attachedModel == 248)
+        if (attachedModel == objects::water_cannon_114 || attachedModel == objects::tank_cannon_148 || attachedModel == 248 ||
+            attachedModel == objects::tv_antenna_149)
         {
             Car* pOwner = CarryingCar(p);
             if (pOwner && !sTopDown3D && PortModels3D::FindCar(pOwner->mCarInfoIdx) >= 0)
@@ -6848,7 +6849,7 @@ bool HideSprite(void* pSprite)
             // the fire truck's water cannon, the gun jeep's machine gun), relative to the car's own facing — the
             // same number the top-down view draws the attached sprite at (Sprite rotation + mOffsetRot).
             float turret = 0.0f;
-            if (pCar->IsTank() || pCar->IsFireTruck() || pCar->IsGunJeep())
+            if (pCar->IsTank() || pCar->IsFireTruck() || pCar->IsGunJeep() || pCar->IsTvVan())
             {
                 for (AttachedSprite* a = pCar->mAttachments.mP18; a; a = a->mpNext)
                 {
@@ -6859,7 +6860,7 @@ bool HideSprite(void* pSprite)
                     }
                     const s32 attachedModel = pAttached->mDefinition->mObjectIdx;
                     if (attachedModel == objects::water_cannon_114 || attachedModel == objects::tank_cannon_148 ||
-                        attachedModel == 248)
+                        attachedModel == 248 || attachedModel == objects::tv_antenna_149)
                     {
                         turret = ToF(a->mOffsetRot.rValue) * kAng16ToRadians;
                         if (attachedModel == objects::water_cannon_114)
@@ -7419,17 +7420,24 @@ bool HideSprite(void* pSprite)
                     float planWidth = 0.0f, planLength = 0.0f;
                     ReadCarPlan(pOwner, &planWidth, &planLength);
                     const float scale = CarScale(pOwner, pOwner->mCarSprite);
+                    if (pGang->IsGangIcon())
+                    {
+                        // A gang's badge reads from across the street at the 3D view's distance: a third larger
+                        // than the sprite's own cell (the decal is still capped to the roof below, turn 740).
+                        iconW *= 1.32f;
+                        iconH *= 1.32f;
+                    }
                     // The icon's sprite cell is bigger than the roof it sits on: cap the decal to the roof's own
                     // plan so the badge stays on the car instead of sticking out past its flanks.
-                    if (planWidth > 0.05f && iconW > planWidth * scale * 0.88f)
+                    if (planWidth > 0.05f && iconW > planWidth * scale * 0.98f)
                     {
-                        const float k = planWidth * scale * 0.88f / iconW;
+                        const float k = planWidth * scale * 0.98f / iconW;
                         iconW *= k;
                         iconH *= k;
                     }
-                    if (planLength > 0.05f && iconH > planLength * scale * 0.42f)
+                    if (planLength > 0.05f && iconH > planLength * scale * 0.50f)
                     {
-                        const float k = planLength * scale * 0.42f / iconH;
+                        const float k = planLength * scale * 0.50f / iconH;
                         iconW *= k;
                         iconH *= k;
                     }

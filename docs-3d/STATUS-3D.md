@@ -25926,3 +25926,25 @@ bare-arm and vest looks still meet the shirt at the armpit, no gap.
 models, 561153 triangles, 0 failed`; hero TPP shots from the front, the side and behind at dist 0.85 — the jacket's
 shoulders are whole, the bare forearms still the rolled-sleeve look. The three GLBs were rebuilt in place
 (`assets/models/peds/ped_000/158/316.glb`).
+
+## Turn 744 — the vans' roof skin, the taxi's sign, the Rumbler's ribs in paint, a modelled hot dog and ice cream, the TV van's turning aerial, larger gang badges
+
+The user's list from the end of turn 738: the vans had wavy flanks, the taxi's sign covered half the roof, the Rumbler's roof ribs read as white lines, the hot dog and ice-cream vans were crude, the TV van's aerial should be a model that turns like the original's (towards the radio tower) and the gang badges should be a bit bigger.
+
+**Vans — the flanks and the roof** (`tools/models/blender/build_car.py`):
+- the one-box bodies left `DENSE_OUTLINE` again (`kind in ("van", "bus", "apc")` no longer loft the art's rows): the rows carried the sprite's ±1 px dither row by row and the flank read as a fold — the wave the user saw after turn 737 (the stations they had before are back; vans plan 011 0.9970 → 0.9947, 052 0.9856 → 0.9856→, 068 0.9794 → 0.9794: the dense rows had only given a van +0.001–0.002).
+- the roof now has a **panel** of its own: `add_deck_plate` over the cab's rake to just short of the tail, inset 22 % from the roof's rounded edge, following the loft's crown (`roof_mesh_y`), 5 mm proud, in PAINT so the sprite's texture paints it; the roof fittings (`add_roof_extras`) are raised onto it (`roof_panel_raise` 0.007) so the beacon bars, aerials and the hot dog / ice cream sit on the panel instead of cutting it.
+
+**Taxi roof sign** (`add_roof_extras`): the measured dark box of the art covered 60 % of the roof's width and 36 % of its length (0.242 × 0.188 m on a 0.402 × 0.524 m roof). Capped to `roof_half * 0.36` and `length * 0.10`: **0.127 × 0.100 m** (32 % of the width, 19 % of the length) — the Taxi and Taxi Xpress both.
+
+**Rumbler roof ribs**: a `panel == "roof"` ornament is now **PAINT** (its ridge stays, the lacquer paints the sprite's bright strip onto it) instead of CHROME — the two white lines across the Rumbler's roof are gone.
+
+**Hot dog and ice cream** (`add_roof_extras`, new `roof_capsule()`): the sizes come from the art (88 × 172): the Hot Dog Van's two buns at ±0.2215 of the width, half 0.085, rows 18..124, the sausage between them (half 0.107, rows 9..129) and a mustard squiggle (a `poly_tube` sine riding the sausage's own tapering top); the Ice-Cream Van's cone lies along the roof (tip at row 8, mouth at row 80, half 0.62 of the roof) with two squashed scoops (rows 97 / 118). Squashed so the prop stays on the roof (027 height 0.772 → 0.796, the audit sees no overhang); the scoops' and the cone's caps take their own material (the loft's cap is PAINT by default and was cutting the prop).
+
+**TV van aerial** (`build_car.py` `style == "tv"` + `port/3D/frame3d.cpp`): the game already turns the attached `tv_antenna_149` sprite towards the radio tower (`Car::ManageTVAntenna` / `GetRadioTowerAngle`: `mOffsetRot` of the attachment), and the 3D view laid it flat on the roof as a decal, so it could not turn. The TV Van's model now carries the aerial as a **turret** assembly (mast, boom pointing forward and three cross bars, TURRET_CHROME / TURRET_TRIM), and frame3d reads the attachment's `mOffsetRot` into the `turret` angle for `IsTvVan()` (as it does for the tank, fire truck and gun jeep) and hides the attached sprite when the car has a model. Angle 0 = the tower straight ahead of the van.
+
+**Gang badges**: `AddRoofSprite` draws a gang icon ×1.32 larger than the sprite's own cell (the caps to the roof's plan went 0.88 / 0.42 → 0.98 / 0.50 so the bigger badge stays on the car).
+
+**Measured** (83 rebuilt, 24 files changed): plan IoU mean 0.9757 → **0.9754** (the vans' dense rows given back), triangles 437 883 → **433 219**; `carcheck --all` 83/0, `audit_car_models.py` 0/83 overhangs, `--doubles` 0, `--intersect` 83 cars 0 pairs, `test_build_car.py` green, modelsheet 0 degenerate / 0 inverted, slivers 19 630 → **19 037**. `tools/build3d.sh` green; hidden run (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=67 REG2_3D_TESTSKIN=67`, API 4680): `[models3d] 138 models, 564205 triangles, 0 failed`, the shot shows the aerial standing on the TV van's roof.
+
+**Not done / left**: the TV van's aerial could not be seen turning in the harness (the engine is off there, `ManageTVAntenna` only runs with `IsEngineOn()`); the van bodies' art-drawn waists (the SWAT van's 34 px over stations 11–16, the Van's 38 over 14–18) are kept — flattening them cost 0.035 / 0.015 plan IoU each (measured, rejected).
