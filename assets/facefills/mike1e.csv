@@ -1668,12 +1668,19 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 64,81,2,underside,578,3,0,flat,gap:lid,rule
 65,81,2,underside,529,0,0,flat,gap:lid,rule
 70,81,2,underside,578,1,0,flat,gap:lid,rule
+83,81,2,lid,580,0,0,flat,bridge:road,rule
+84,81,2,lid,580,0,0,flat,bridge:road,rule
+85,81,2,lid,583,2,0,flat,bridge:road,rule
 141,81,2,underside,512,0,0,flat,gap:lid,rule
 142,81,2,underside,512,0,0,flat,gap:lid,rule
 64,82,2,underside,578,3,0,flat,gap:lid,rule
 65,82,2,underside,529,3,0,flat,gap:lid,rule
 70,82,2,underside,578,1,0,flat,gap:lid,rule
 71,82,2,underside,512,0,0,flat,gap:lid,rule
+80,82,2,lid,512,0,0,flat,bridge:road,rule
+81,82,2,lid,512,0,0,flat,bridge:road,rule
+82,82,2,lid,580,0,0,flat,bridge:road,rule
+83,82,2,lid,580,0,0,flat,bridge:road,rule
 131,82,2,lid,580,0,0,flat,bridge:road,rule
 132,82,2,lid,512,0,0,flat,bridge:road,rule
 133,82,2,lid,512,0,0,flat,bridge:road,rule
@@ -1684,6 +1691,8 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 70,83,2,underside,579,1,0,flat,gap:lid,rule
 71,83,2,underside,580,0,0,flat,gap:lid,rule
 72,83,2,underside,512,0,0,flat,gap:lid,rule
+79,83,2,lid,512,0,0,flat,bridge:road,rule
+84,83,2,lid,512,0,0,flat,bridge:road,rule
 128,83,2,lid,580,0,0,flat,bridge:road,rule
 129,83,2,lid,580,0,0,flat,bridge:road,rule
 130,83,2,lid,580,0,0,flat,bridge:road,rule
@@ -1697,6 +1706,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 70,84,2,underside,583,3,0,flat,gap:lid,rule
 71,84,2,underside,578,0,0,flat,gap:lid,rule
 72,84,2,underside,578,0,0,flat,gap:lid,rule
+84,84,2,lid,512,0,0,flat,bridge:road,rule
 128,84,2,lid,580,0,0,flat,bridge:road,rule
 129,84,2,lid,580,0,0,flat,bridge:road,rule
 130,84,2,lid,580,0,0,flat,bridge:road,rule
@@ -1707,6 +1717,10 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 142,84,2,underside,512,0,0,flat,gap:lid,rule
 64,85,2,underside,578,3,0,flat,gap:lid,rule
 65,85,2,underside,512,0,0,flat,gap:lid,rule
+80,85,2,lid,512,0,0,flat,bridge:road,rule
+81,85,2,lid,512,0,0,flat,bridge:road,rule
+82,85,2,lid,512,0,0,flat,bridge:road,rule
+83,85,2,lid,512,0,0,flat,bridge:road,rule
 131,85,2,lid,580,0,0,flat,bridge:road,rule
 132,85,2,lid,512,0,0,flat,bridge:road,rule
 133,85,2,lid,512,0,0,flat,bridge:road,rule
@@ -1934,6 +1948,8 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 92,117,2,lid,578,0,0,flat,bridge:road,rule
 97,117,2,lid,578,0,0,flat,bridge:road,rule
 98,117,2,lid,578,0,0,flat,bridge:road,rule
+100,117,2,lid,512,0,0,flat,bridge:road,rule
+101,117,2,lid,512,0,0,flat,bridge:road,rule
 103,117,2,lid,578,3,0,flat,bridge:road,rule
 104,117,2,lid,578,3,0,flat,bridge:road,rule
 131,117,2,underside,512,0,0,flat,gap:lid,rule
@@ -1941,6 +1957,8 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 75,118,2,underside,529,0,0,flat,gap:lid,rule
 76,118,2,underside,529,1,0,flat,gap:lid,rule
 77,118,2,underside,578,1,0,flat,gap:lid,rule
+100,118,2,lid,512,0,0,flat,bridge:road,rule
+101,118,2,lid,512,0,0,flat,bridge:road,rule
 103,118,2,lid,578,0,0,flat,bridge:road,rule
 104,118,2,lid,512,0,0,flat,bridge:road,rule
 131,118,2,underside,512,0,0,flat,gap:lid,rule
@@ -1972,6 +1990,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 97,119,2,underside,578,0,0,flat,gap:lid,rule
 98,119,2,underside,578,0,0,flat,gap:lid,rule
 99,119,2,underside,578,0,0,flat,gap:lid,rule
+101,119,2,lid,512,0,0,flat,bridge:road,rule
 131,119,2,underside,512,0,0,flat,gap:lid,rule
 132,119,2,underside,512,0,0,flat,gap:lid,rule
 73,120,2,underside,529,3,0,flat,gap:lid,rule

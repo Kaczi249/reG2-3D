@@ -1015,15 +1015,17 @@ def room_above(m, i):
         and not any(m.word(j, sd) & TILE_MASK for sd in range(4))
 
 
-def fill_record(m, hit, kind, src="rule"):
+def fill_record(m, hit, kind, src="rule", suggest=None):
     """One fill record for a face: the tile and the mode the editor's smart suggestion picks, in the layout of the
-    fill file (facefills_<map>.csv)."""
+    fill file (facefills_<map>.csv). `suggest` = (tile, mode) replaces the smart suggestion."""
     x, y, level, side = hit
     i = m.block_at(x, y, level)
-    tile, mode, _ = suggestion_smart(m, hit)
-    tile = _real_tile(tile, m.common_lid_tile() if side in (SIDE_LID, SIDE_UNDER) else m.common_wall_tile())
-    if (tile & TILE_MASK) != (suggestion_smart(m, hit)[0] & TILE_MASK):
+    picked = suggest or suggestion_smart(m, hit)
+    tile, mode = picked[0], picked[1]
+    real = _real_tile(tile, m.common_lid_tile() if side in (SIDE_LID, SIDE_UNDER) else m.common_wall_tile())
+    if (real & TILE_MASK) != (tile & TILE_MASK):
         mode = 0
+    tile = real
     word = (tile & TILE_MASK) | ((mode & 7) << 13)
     return {"x": x, "y": y, "level": level, "side": side, "tile": tile, "word": word, "kind": kind,
             "mapword": face_map_word(m, i, side) if i >= 0 else 0, "mode": mode,
@@ -1142,6 +1144,102 @@ def underlid_fill(m, i):
             "slope": "flat", "src": "rule", "stamp": ""}
 
 
+def deck_ceiling_above(m, i, alpha=None):
+    """Czy nad wiekiem tego bloku jest sufit z jezdni (most, wiadukt, podjazd): blok płaski lub pochyły, bez
+    tekstury ściany, z pełnym wiekiem (bez alfa, nie szkieletowym). Niskie bity skosu (`slope & 3`) to strzałki
+    jezdni, nie kondygnacja — dlatego `room_above` odmawia każdemu wiaduktowi ze strzałkami."""
+    j = m.block_at(m.bx[i], m.by[i], m.bl[i] + 1)
+    if j < 0 or block_shape(m.slope[j]) not in ("flat", "ramp"):
+        return False
+    if any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
+        return False
+    return solid_lid(m, j, alpha)
+
+
+def nearest_solid_lid(m, level, alpha):
+    """Every cell of a level -> the tile of the nearest opaque lid at that level (a multi-source BFS out of the cells
+    whose lid is a full texture: no alpha, not the see-through flat bit). The twin of `nearest_lid_tiles`, which
+    also counts a railing, a grate or a cable — the wrong tile for a floor."""
+    key = ("solid", level, id(alpha))
+    cached = m._nearest_lid.get(key)
+    if cached is not None:
+        return cached
+    tile = {}
+    queue = collections.deque()
+    for y in range(256):
+        for x in range(256):
+            i = m.block_at(x, y, level)
+            if solid_lid(m, i, alpha):
+                tile[(x, y)] = m.lid[i] & TILE_MASK
+                queue.append((x, y))
+    while queue:
+        x, y = queue.popleft()
+        t = tile[(x, y)]
+        for dx, dy in NEIGHBOUR:
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < 256 and 0 <= ny < 256 and (nx, ny) not in tile:
+                tile[(nx, ny)] = t
+                queue.append((nx, ny))
+    m._nearest_lid[key] = tile
+    return tile
+
+
+def floor_lid_tile(m, i, alpha):
+    """-> (tile, mode) for a lid the map leaves empty under a deck: the full-texture lid of the same row or column
+    one to three cells away (the street goes on there), then the nearest opaque lid of that level, then the deck's
+    own lid one level up, then the map's common lid tile. Never a tile with alpha (a railing, a grate, a cable)."""
+    x, y, level = m.bx[i], m.by[i], m.bl[i]
+    for dist in (1, 2, 3):
+        votes = {}
+        for dx in range(-dist, dist + 1):
+            rest = dist - abs(dx)
+            for dy in ((rest, -rest) if rest else (0,)):
+                j = m.block_at(x + dx, y + dy, level)
+                if solid_lid(m, j, alpha):
+                    key = (m.lid[j] & TILE_MASK, (m.lid[j] >> 13) & 7)
+                    votes[key] = votes.get(key, 0) + 1
+        if votes:
+            return max(votes, key=lambda k: votes[k])
+    near = nearest_solid_lid(m, level, alpha).get((x, y), 0)
+    if near:
+        return near, 0
+    deck = m.block_at(x, y, level + 1)
+    if solid_lid(m, deck, alpha):
+        return m.lid[deck] & TILE_MASK, (m.lid[deck] >> 13) & 7
+    return m.common_lid_tile(), 0
+
+
+def floor_fills(m, cells, alpha):
+    """The tile-0 lids under a deck that the map leaves as empty cubes: one `bridge:road` record per cell of every
+    group that touches a painted floor at the same level (a group enclosed by other empty cubes is a hole nobody
+    can see into). The tile is the full-texture lid next to it — the street or the grass goes on under the deck."""
+    todo = {(m.bx[i], m.by[i], m.bl[i]) for i in cells}
+    out = []
+    seen = set()
+    for cell in sorted(todo):
+        if cell in seen:
+            continue
+        comp = []
+        stack = [cell]
+        seen.add(cell)
+        while stack:
+            cx, cy, cl = stack.pop()
+            comp.append((cx, cy, cl))
+            for dx, dy in NEIGHBOUR:
+                q = (cx + dx, cy + dy, cl)
+                if q in todo and q not in seen:
+                    seen.add(q)
+                    stack.append(q)
+        exposed = any(solid_lid(m, m.block_at(cx + dx, cy + dy, cl), alpha)
+                      for cx, cy, cl in comp for dx, dy in NEIGHBOUR)
+        if not exposed:
+            continue
+        for cx, cy, cl in comp:
+            i = m.block_at(cx, cy, cl)
+            out.append(fill_record(m, (cx, cy, cl, SIDE_LID), "bridge:road", suggest=floor_lid_tile(m, i, alpha)))
+    return out
+
+
 def ceiling_fill(m, hit, kind):
     """One underside record at the block's bottom, tile from `wall_art_tile` (never a sprite id)."""
     rec = fill_record(m, hit, kind)
@@ -1169,10 +1267,14 @@ def auto_fill(m, alpha=None):
     - `gap:wall` — a tile-0 wall with the wall/bullet bits (the map's own collider) under a deck or over open room,
       facing air: invisible in the top-down picture, a see-through hole in 3D;
     - `bridge:road` — a tile-0 lid of the ground, or of a wall, under a deck: the road, the rails, the water or the grass
-      goes on there, in 3D it was a black hole.
+      goes on there, in 3D it was a black hole. Since turn 734 also the empty cube under a road deck with street
+      arrows in its slope (`deck_ceiling_above` — a flat or ramp block with an opaque lid and no wall art above is a
+      ceiling, no matter its arrows), filled per group (`floor_fills`) in the full-texture lid beside it
+      (`floor_lid_tile`: the street or the grass goes on under the deck; never a tile with alpha).
     Nothing else is invented: no lids between the storeys of a house (the road decks and gap:top pairs of turns 686-700
     put them there — the wil door wall at 31,88 was hidden by one)."""
     out = []
+    deck_floors = []  # (turn 734) empty cubes under a deck: one floor per group, filled with the floor beside it
     for i in range(m.count):
         x, y, level = m.bx[i], m.by[i], m.bl[i]
         if x in (0, 255) or y in (0, 255):
@@ -1190,15 +1292,19 @@ def auto_fill(m, alpha=None):
             if room and (m.lid[i] & TILE_MASK) == 0 and covered_above(m, i) \
                     and any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
                 out.append(ceiling_fill(m, (x, y, level, SIDE_UNDER), "gap:ceiling"))
-            if (m.lid[i] & TILE_MASK) == 0 and deck_above(m, i) and room_above(m, i) \
+            if (m.lid[i] & TILE_MASK) == 0 and deck_above(m, i) \
                     and (m.slope[i] & 3 != 0 or any(solid_wall(m, i, sd) for sd in range(4))):
-                out.append(fill_record(m, (x, y, level, SIDE_LID), "bridge:road"))
+                if room_above(m, i):
+                    out.append(fill_record(m, (x, y, level, SIDE_LID), "bridge:road"))
+                elif deck_ceiling_above(m, i, alpha):
+                    deck_floors.append(i)  # filled per group below: a lone empty cube has nothing to continue
             if deck_above(m, i) or room:
                 for side in range(4):
                     w = m.word(i, side)
                     if (w & TILE_MASK) == 0 and (w & (BIT_WALL | BIT_BULLET)) != 0 \
                             and face_visible(m, i, side, GAP_OPTS):
                         out.append(fill_record(m, (x, y, level, side), "gap:wall"))
+    out.extend(floor_fills(m, deck_floors, alpha))
     return out
 
 

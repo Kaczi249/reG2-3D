@@ -2099,3 +2099,13 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      (7, 41, 58, 69, 86) zostają na 25 stacjach. 006 0.9767 → 0.9916, 059 → 0.9921, 017 0.9567 → 0.9710,
      076 0.9494 → 0.9619, 081 0.9394 → 0.9427; średnia floty 0.9720 → 0.9735, 437 879 tris; wszystkie audyty 0/0.
      Zostaje: dziury w sztuce wraków (081 rozpada się na kawałki na końcach) i 5 ciał na `STATION_ONLY`.
+734. Puste kostki pod wiaduktem dostają podłogę (`bridge:road` z `deck_ceiling_above`): w bil 115..118 × 149..157
+     na poziomie 1 bloki bez wieka i bez ścian (bil nie ma bloków poziomu 0), nad nimi jezdnia ze strzałkami w
+     `slope & 3` — `room_above` odmawiał. Teraz `bridge:road` bierze też sufit z jezdni (płaski lub pochyły blok bez
+     ścian z pełnym wiekiem, strzałki ignorowane); `floor_fills` pisze całą grupę stykającą się z pełną podłogą na
+     tym samym poziomie, kafel z `floor_lid_tile` (pełne wieko w tym samym rzędzie 1..3 kratki dalej → `nearest_solid_lid`
+     → wieko jezdni → wspólny kafel; nigdy z alfa). 17 map 34 224 → 94 054 (+59 830, wszystkie `bridge:road`, nic nie
+     usunięte): bil 3 056 → 3 447 (pasy 115..118 × 149..157, 176..181, 188..191), ste 3 992 → 5 080, wil 1 295 →
+     1 472, lorne2e 1 130 → 58 412 (cała warstwa ziemi pod miastem, trawa 608). bil 3447 of 3447 (0 skipped), tris
+     355 361 → 356 143; pick z 118.33 149.79 → tile 755 normal +z z 2.00 (było niebo); korytarz 45,102 i wiadukt
+     106,118 bez zmian; 2D bez zmian.

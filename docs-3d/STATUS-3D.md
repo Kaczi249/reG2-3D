@@ -25559,3 +25559,47 @@ no cargo rings (Wreck 4 0.9543 against 0.9619).
 0–9 and 152–161 break into pieces 1–6 px apart while the model is solid, 769 px² of the 811 over) and the Wreck 4's
 notches; nothing in the outline can match that. The five `STATION_ONLY` bodies and the three-box passenger cars
 still loft the 25 stations — `outline_breaks` and the dense rows are there for them once their details are re-seated.
+
+## Turn 734 — the empty cube under a road deck gets its floor (`bridge:road`, `deck_ceiling_above`)
+
+**What was wrong.** bil 115..118 × 149..157 lvl 1 (the user's screenshot, `cell 118,149 lvl 2 pos 118.33 149.79
+2.46`): the map's blocks there are empty cubes — lid tile 0, all four wall words 0 — with the elevated road deck one
+storey above (level-2 blocks, lid 763/764, `slope` low bits 1/2 = street arrows), the street at level 1 painted all
+around (259/755/757/218) and **no level-0 blocks in bil**. The plane at z = 2 (the top of the level-1 blocks, where
+the player's feet are) is therefore drawn by nothing and the whole strip read as a black wedge going under the bridge.
+`bridge:road` refused it: `room_above` demands `slope & 3 == 0` above the lid and every road block carries street
+arrows; `gap:lid` on the deck wanted `under_open_below` (a painted lid somewhere below — none); `gap:underlid` wants
+an opaque lid on the block below (none). The map itself is untouched.
+
+**The rule** (`tools/editor3d/mapeditor3d.py`, `auto_fill`): the same `bridge:road` kind now also takes a cell whose
+storey above is a *deck ceiling* — new helper `deck_ceiling_above(m, i, alpha)`: the block one level up is flat or a
+ramp, has no wall art and an opaque lid (`solid_lid`: a tile, none of the see-through `0x1000` flags, no alpha pixel in
+the style's atlas). The arrow low bits of `slope` are street arrows, not a storey. The cells are collected and filled
+per group by `floor_fills`: a 4-connected group of empty cubes under a deck is written only when it touches a
+full-texture floor at its own level (a group enclosed by other empty cubes is a hole nobody can reach); every cell of
+it gets a `lid` row at its own level (drawn at z = level + 1, the plane the player walks on). Tile and rotation come
+from `floor_lid_tile`: the full-texture lid of the same row or column 1..3 cells away (majority of the first ring that
+has one, so the strip carries the street's own row pattern), then a BFS `nearest_solid_lid` of that level (the twin of
+`nearest_lid_tiles` that skips alpha tiles), then the deck's own lid one level up, then the map's common lid tile.
+`fill_record` grew a `suggest=` argument for that override. The editor preview and the bake needed no change (the row
+names a level that has a block: side 4, z = level + 1).
+
+**Measured.** `tools/editor3d/autofill.py`: all 17 maps **34 224 → 94 054** rows, **+59 830**, all `bridge:road`, no
+line removed. bil 3 056 → 3 447 (+391: the three strips 115..118 × 149..157 / 176..181 / 188..191 and small groups on
+the upper storeys), ste 3 992 → 5 080 (+1 088: the ground under the raised streets, e.g. x 6..10 y 140 on level 0,
+grass 608 beside it), wil 1 295 → 1 472 (+177), mike1m 2 978 → 3 074 (+96), mike2m 4 626 → 4 670 (+44),
+mike1e 2 410 → 2 429 (+19), MP2-comp 1 405 → 1 560 (+155), MP5-comp 469 → 504 (+35), bil-multi +366, wil-multi +177,
+lorne2e 1 130 → 58 412 (+57 282: the whole ground layer under the city, grass 608). Tiles picked in bil's strip:
+row by row 259 / 755 / 757 / 755 / 218 / 755 / 757 / 755 / 259 — the street pattern on both sides goes on.
+Hidden runs: bil `map edits: 3447 of 3447 faces painted from data/facefills_bil.csv (0 skipped)`, triangles 355 361 →
+**356 143**; ste `5080 of 5080` (0 skipped), 312 696 → 314 872; lorne2e `58412 of 58412` (0 skipped), 142 032 →
+256 596. Picks from the spot (`tp 118.33 149.79`, yaw 352°): `cell 118 150 lvl 2 normal 0.00 0.00 1.00 tile 755
+cutout 0` at z = 2.00 where it was the sky; the other bil strips answer 758 (116,179), 755 (116,190), 682 (190,194).
+The top-down picture is unchanged (`view 2d` at the spot shows the deck as before — the fill is hidden by the lid
+above, the same rule as every fill). Still good: the turn-703 corridor at 45,102 (ceiling 165 at 2.98, wall 109) and
+the turn-730 deck at 106,118 (754 at 2.98). lorne2e at the city edge (94.5,105.5 looking east) had a solid black band
+under the raised street; the before/after crops now show the ground continuing (dark grass in shadow).
+
+**Cost note.** lorne2e carries 57 282 of the 59 830 new rows (2.5 MB CSV). If that map's fill is ever too heavy, the
+group pass is the single place to narrow it (e.g. only groups touching an open side); bil and ste add 1 479 rows in
+total.
