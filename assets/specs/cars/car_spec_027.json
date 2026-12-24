@@ -363,7 +363,7 @@
    170
   ],
   "canopy": false,
-  "windscreen_split": false,
+  "windscreen_split": true,
   "windscreen_post": {
    "present": false,
    "x": 0.0,
@@ -987,8 +987,10 @@
   "win_top": 0.74,
   "top_scale": 0.92,
   "window": "cab",
-  "rake": 0.17,
+  "rake": 0.215,
   "rear_rake": 0.0,
+  "bonnet": 0.16,
+  "bonnet_top": 0.55,
   "kind": "van",
   "style": "icecream"
  }

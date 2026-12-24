@@ -7648,3 +7648,17 @@ mirror `pedpose.py` open the thumb with `THUMB_OPEN_PROX` 0.35 / `THUMB_OPEN_DIS
 
 **`ped_spec.json`** now reproduces turn 762's `ground_lift: 0.0196` — `tools/models/peds.py --dump-spec` writes it, so
 regenerating the spec no longer drops the lift. Ped model 42 741 triangles.
+
+**Bonneted vans and their split screens (turn 787)**: a `kind == "van"` body in `build_onebox` is a 1950s bonneted
+delivery van. Its `bonnet` and `rake` come from the sprite's own rows — `bonnet = clamp(windscreen[0] / art_h, 0.11,
+0.22)`, `cab_rake = clamp(roof[0] / art_h, bonnet + 0.04, 0.28)` — with `bonnet_top` at the belt line (`cowl_top =
+bonnet_top`), so the windscreen is the short rake between the bonnet's deck and the roof band instead of a screen
+lying across the whole nose. The fallback screen width for a van is `ws_half_frac` 0.74 with corner shares 0.30 /
+0.26 (0.67 of the body's half width; was 0.74), and the eleven vans with a windscreen are split screens
+(`vehicle_types.SPLIT_SCREENS` → `glass.windscreen_split`, two panes either side of a painted centre post, the
+Medicar keeps its single screen). The nose is `add_van_nose`: a rounded chrome frame (`add_front_ring`, 10 mm proud)
+around a dark backing sheet (`rrect_face_fan`) with 4..8 chrome bars clipped to the opening's corners, two round
+headlamps at `lamp_px` (chrome bezel `tube` + `lamp_dome(..., sides=14)`) with an indicator under each, and the front
+plate on the bumper's face; the pieces stack in depth and never interpenetrate (`--intersect` 0). The `add_lamps`
+front dome pair is skipped for such a van (`front_hook`), and its mirrors sit at `cab_rake + 0.015`, 20 % up the
+window band. `lamp_dome(centre, width, height, depth, material, face=-1.0, sides=8)` takes the lens polygon count.

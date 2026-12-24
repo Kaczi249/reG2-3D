@@ -27354,3 +27354,46 @@ The user asked theoretically whether the repo is set up for GitHub and whether a
   macOS and flatpak jobs, the VC6 decompile jobs, and the Android runner installing platform 37.2 — expect the first
   dispatched run there to be the confirmation. The release uses the committed state of `origin/main`, not the dirty
   working tree.
+
+## Turn 787 — vans: a bonneted 1950s nose (grille + round headlamps) and a smaller, split windscreen
+
+**What was wrong** (the user, with a photo of an Opel Blitz delivery van: "vany powinny mieć taki przód … popraw też
+kształt szyby, zmniejsz ją i podziel na 2, jak jest na spriteach"). Every van was built as a cab-over: the whole
+front from the nose up to the roof was one big raked windscreen (`rake` 0.17 from the very nose, `cowl_top` 0.44 of
+the body height), and the screen was one sheet 0.82 · 0.90 = 0.74 of the body's half width, single-pane, with the
+generic dark grille slab and the flat `lamp_px` domes across its lower edge. The sprites draw the vans with a front
+panel (bumper, grille, bonnet) ahead of the windscreen band and a narrow two-pane screen: the band's first row is
+where the bonnet ends, the roof band's first row is where the rake ends.
+
+**Fix.**
+- `tools/cars/vehicle_types.py`: the `van` profile becomes a bonneted van (`bonnet` 0.16, `bonnet_top` 0.55 = the
+  belt line, `rake` 0.17 → 0.215); `SPLIT_SCREENS` gains the eleven vans with a windscreen (4, 23, 24, 25, 27, 52,
+  67, 68, 80, 85 and 26) as `True` — the band is table-placed on all of them (`synthetic`), so the row-by-row post
+  test had no glass to read; the art draws the post. Specs regenerated with `tools/cars/cars.py --dump-spec`
+  (11 files, profile + `windscreen_split` only; the Medicar keeps its own profile and single screen).
+- `build_car.py` `build_onebox`: a van's bonnet and rake are read off the sprite's own rows —
+  `bonnet = clamp(windscreen[0] / art_h, 0.11, 0.22)`, `cab_rake = clamp(roof[0] / art_h, bonnet + 0.04, 0.28)`
+  (the hot dog dummies' and the wreck's table-placed bands sit too far back to be a nose, so they clamp), and
+  `cowl_top = bonnet_top`. That is what shrinks the screen: it now spans bonnet → roof over ~5 % of the length
+  instead of lying at 60° across the whole nose. The fallback screen width for `kind == "van"` is
+  `ws_half_frac` 0.74, corners 0.30 / 0.26 (was 0.82 / 0.28 / 0.22) — 0.74 · 0.90 = 0.67 of the body's half.
+- `add_van_nose` (new, with `rounded_rect_outline`, `add_front_ring`, `rrect_face_fan`): the Opel Blitz nose —
+  a rounded-rectangle chrome frame 10 mm proud, a dark backing sheet in its opening, 4..8 chrome bars clipped to the
+  opening's rounded corners, two round headlamps (chrome bezel tube + `lamp_dome` with a new `sides` parameter,
+  14 sides, Ø 0.52 of the grille's height) either side at `lamp_px`, a small indicator under each, and a front
+  number plate on the bumper's face. The pieces are stacked in depth and never interpenetrate (the first cut had
+  the bars cut through the backing sheet: 1642 `car_chrome/car_trim` crossings; now 0). The `add_lamps` front dome
+  pair is skipped for a bonneted van (`front_hook`), and the mirrors hang on the cab's front corner
+  (`cab_rake + 0.015`, 20 % up the window band) instead of part way up the old rake.
+- `lamp_dome(..., sides=8)` — the lens polygon count, a parameter now (default unchanged, so every other lamp is
+  byte-identical).
+
+**Measured.** 12 van models rebuilt (83-car fleet build, 0 failures); vans 60 200 → 66 590 triangles.
+`carcheck --all`: 83 cars, **0 flagged**, fleet mean plan IoU 0.9755 → **0.9755** (per van: 4 0.9795 → 0.9777,
+23/24/25 0.9773 → 0.9780, 26 0.9716 → 0.9709, 27 0.9708, 34 0.9883, 52 0.9723 → 0.9707, 67/68 0.9632 → 0.9636,
+80 0.9812 → 0.9813, 85 0.9764 → 0.9778; `post` no → **yes** on all eleven split screens). `audit_car_models.py`:
+overhangs **0/83**, `--doubles` **0**, `--intersect` **0** pairs on all 83 (was 1642 `car_chrome/car_trim` + 20
+`car_bumper/car_lamp` on the vans in the first cut), `--overlaps` 335 → 343 (67 and 68 +4 each), `--doors` clean,
+`test_build_car.py` passes on 001 and 068. Hidden run: `[models3d] 139 models, 601 788 triangles, 0 failed`; the
+test stand (`REG2_3D_TESTCAR=68`, skin 61) shows the bonneted nose with its barred grille and round lamps and the
+two-pane windscreen in game.

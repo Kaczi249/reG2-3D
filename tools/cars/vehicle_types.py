@@ -215,6 +215,10 @@ SPLIT_SCREENS = {
     66: False,   # Transporter: the band is the car deck, not a cab screen
     69: False,   # U-Jerk Truck: the band is the hood front (grille and badge)
     85: False,   # Hot Dog Dummy 4: the band is the hot dog on the roof
+    # Turn 787: the vans' windscreens are two panes either side of a painted centre post (the 1950s delivery van the
+    # user asked for). The band is table-placed on every one of them (`synthetic`), so the row-by-row post test has
+    # no glass to read; the art draws the post and the builder splits the screen at `windscreen_post`.
+    4: True, 23: True, 24: True, 25: True, 26: True, 27: True, 52: True, 67: True, 68: True, 80: True, 85: True,
 }
 
 
@@ -257,8 +261,11 @@ PROFILES = {
     # and open. A train car is a long box with a narrow window band.
     # win_top 0.80 -> 0.74: the van's door windows came out nearly as tall as the door itself; a van's cab glass is
     # a narrower band in the upper part of the door.
+    # Turn 787: a van is a bonneted delivery van (the Opel Blitz the user showed) — a short bonnet ahead of the cab
+    # (the sprite's front panel runs up to the windscreen band's first row, `build_onebox` reads the row off the
+    # spec), the screen raked back to where the art's roof band begins, the bonnet's deck at the belt line.
     "van":     {"height": 0.92, "sill": 0.11, "belt": 0.55, "win_top": 0.74, "top_scale": 0.92, "window": "cab",
-                "rake": 0.17, "rear_rake": 0.0},
+                "rake": 0.215, "rear_rake": 0.0, "bonnet": 0.16, "bonnet_top": 0.55},
     "bus":     {"height": 0.90, "sill": 0.08, "belt": 0.48, "win_top": 0.74, "top_scale": 0.94, "window": "full",
                 "rake": 0.07, "rear_rake": 0.05},
     "apc":     {"height": 0.88, "sill": 0.14, "belt": 0.60, "win_top": 0.76, "top_scale": 0.86, "window": "slit",

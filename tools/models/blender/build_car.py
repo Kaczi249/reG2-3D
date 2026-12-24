@@ -3114,11 +3114,12 @@ def outline_rail(offset_x, z0, z1, half_x, y_bottom, y_top, material, top_scale=
                          Vector((0.0, 0.0, outward)), smooth=False)
 
 
-def lamp_dome(centre, width, height, depth, material, face=-1.0):
-    """A rounded lamp lens (half-dome) sitting on a flat face; fallback when the sprite gave no contour."""
+def lamp_dome(centre, width, height, depth, material, face=-1.0, sides=8):
+    """A rounded lamp lens (half-dome) sitting on a flat face; fallback when the sprite gave no contour. `sides`:
+    the polygon of the lens — a round headlamp wants more than the eight a corner lamp needs (turn 787)."""
     cx, cy, cz = centre
     layers = ((0.0, 1.0), (0.55, 0.84), (1.0, 0.40))
-    sides = 8
+    sides = max(6, int(sides))
     rings = []
     for t, scale in layers:
         z = cz + face * depth * t
@@ -4874,6 +4875,112 @@ def add_front_grille(flank, nose_z, y, material=TRIM, clear_above=None, top=None
     # nose_z - 0.002 the slab reached 4 mm into the body's nose cap and the strip lay inside the slab (turn 408).
     box((0.0, y, nose_z - 0.0005 - 0.006), (gw, gh, 0.012), material)
     box((0.0, y, nose_z - 0.0005 - 0.012 - 0.004), (gw * 0.80, max(0.008, gh * 0.20), 0.008), CHROME)
+
+
+def rounded_rect_outline(half_w, y0, y1, radius, steps=3):
+    """A rounded rectangle's outline in the (x, y) plane, anticlockwise from the bottom-right corner's arc: each
+    corner is an arc of `steps` segments and the straight runs join the arcs."""
+    r = max(0.0005, min(radius, half_w * 0.95, (y1 - y0) * 0.45))
+    pts = []
+    for cx, cy, a0 in ((half_w - r, y0 + r, -90.0), (half_w - r, y1 - r, 0.0),
+                       (-(half_w - r), y1 - r, 90.0), (-(half_w - r), y0 + r, 180.0)):
+        for k in range(steps + 1):
+            a = math.radians(a0 + 90.0 * k / steps)
+            pts.append((cx + math.cos(a) * r, cy + math.sin(a) * r))
+    return pts
+
+
+def add_front_ring(half_w, y0, y1, radius, thickness, z_face, proud, material=CHROME, steps=3):
+    """A rounded-rectangular frame standing `proud` of a flat front face at z_face (the face turned towards -z):
+    the chrome surround of a van's grille. Closed — front, back, inner and outer walls — so it is a solid."""
+    outer = rounded_rect_outline(half_w, y0, y1, radius, steps)
+    inner = rounded_rect_outline(max(0.002, half_w - thickness), y0 + thickness, y1 - thickness,
+                                 max(0.0008, radius - thickness), steps)
+    zf, zb = z_face - proud, z_face - 0.0004
+    cy = (y0 + y1) * 0.5
+    n = len(outer)
+    for i in range(n):
+        j = (i + 1) % n
+        a0, a1, b0, b1 = outer[i], outer[j], inner[i], inner[j]
+        quad((a0[0], a0[1], zf), (a1[0], a1[1], zf), (b1[0], b1[1], zf), (b0[0], b0[1], zf), material,
+             (0.0, 0.0, -1.0))
+        quad((a0[0], a0[1], zb), (a1[0], a1[1], zb), (b1[0], b1[1], zb), (b0[0], b0[1], zb), material,
+             (0.0, 0.0, 1.0))
+        quad((a0[0], a0[1], zb), (a1[0], a1[1], zb), (a1[0], a1[1], zf), (a0[0], a0[1], zf), material,
+             ((a0[0] + a1[0]) * 0.5, (a0[1] + a1[1]) * 0.5 - cy, 0.0))
+        quad((b0[0], b0[1], zb), (b1[0], b1[1], zb), (b1[0], b1[1], zf), (b0[0], b0[1], zf), material,
+             (-(b0[0] + b1[0]) * 0.5, -((b0[1] + b1[1]) * 0.5 - cy), 0.0))
+
+
+def rrect_face_fan(half_w, y0, y1, radius, z, material, outward=-1.0, steps=3):
+    """A rounded-rectangle sheet at plane z, built as a fan from its centre: the dark backing of a grille. One sheet
+    (no thickness) so it sits behind a frame without cutting into its wall."""
+    pts = rounded_rect_outline(half_w, y0, y1, radius, steps)
+    cy = (y0 + y1) * 0.5
+    ring = [V((x, y, z)) for x, y in pts]
+    centre = V((0.0, cy, z))
+    n = len(ring)
+    for i in range(n):
+        add_face([centre, ring[i], ring[(i + 1) % n]], material, Vector((0.0, 0.0, outward)), smooth=False)
+
+
+def add_van_nose(flank, nose_z, nose_top, bar_top_y, lamp_x=None):
+    """The nose of a bonneted delivery van (the Opel Blitz of the user's picture, turn 787): a tall grille in a
+    chrome surround with horizontal bars, standing between two round headlamps, and a small indicator under each
+    lamp. Everything rests on the body's own front face (`nose_z`, the loft's front cap) and stands only a few
+    millimetres proud of it, so the plan the sprite draws is not stretched.
+
+    The grille's parts are stacked in depth and never interpenetrate (the geometry audit counts two solids that
+    pass through each other): the backing sheet sits in the middle of the frame's opening a hair inside its inner
+    wall, the bars float just in front of it and are clipped to the opening's rounded corners."""
+    if skipped("grille"):
+        return
+    y0 = bar_top_y + 0.009
+    y1 = nose_top - 0.014
+    gh = y1 - y0
+    if gh < 0.045:
+        return
+    gy = (y0 + y1) * 0.5
+    half_g = max(0.02, flank(nose_z, gy))
+    gw = min(width * 0.20, half_g * 0.46)
+    fr = clamp(gh * 0.080, 0.007, 0.012)
+    radius = clamp(gh * 0.24, 0.010, 0.030)
+    add_front_ring(gw, y0, y1, radius, fr, nose_z, 0.010, CHROME)
+    in_hw = max(0.008, gw - fr)
+    in_y0, in_y1 = y0 + fr, y1 - fr
+    in_r = max(0.0008, radius - fr)
+    rrect_face_fan(in_hw - 0.0003, in_y0 + 0.0003, in_y1 - 0.0003, in_r, nose_z - 0.0040, TRIM, outward=-1.0)
+    bars = max(4, min(8, int(round((in_y1 - in_y0) / 0.022))))
+    pitch = (in_y1 - in_y0) / float(bars)
+    bar_t = pitch * 0.42
+    for k in range(bars):
+        by = in_y0 + pitch * (k + 0.5)
+        lo, hi = by - bar_t * 0.5, by + bar_t * 0.5
+        # The opening's half width over this bar: the rounded corners cut the top and bottom bars short.
+        inset = 0.0
+        for yy in (lo, hi):
+            dy = min(yy - in_y0, in_y1 - yy)
+            if dy < in_r:
+                inset = max(inset, in_r - math.sqrt(max(0.0, in_r * in_r - (in_r - dy) ** 2)))
+        half_b = in_hw - inset - 0.0006
+        if half_b < 0.006:
+            continue
+        box((0.0, by, nose_z - 0.0064), (2.0 * half_b, bar_t, 0.0044), CHROME)
+    d = clamp(gh * 0.52, 0.030, 0.086)
+    r = d * 0.5
+    ly = y0 + gh * 0.62
+    ly_half = max(0.02, flank(nose_z, ly))
+    lx = clamp(lamp_x if (lamp_x is not None and abs(lamp_x) > 0.0) else ly_half * 0.76,
+               gw + fr * 0.5 + r * 0.92 + 0.006, max(0.02, ly_half - r * 1.25 - 0.002))
+    for side in (-1.0, 1.0):
+        x = side * lx
+        tube((x, ly, nose_z - 0.0015), (x, ly, nose_z - 0.0065), r * 1.22, CHROME, sides=14, cap=True)
+        lamp_dome((x, ly, nose_z - 0.0065), d, d, min(0.016, r * 0.62), LAMP, face=-1.0, sides=14)
+        ir = max(0.008, d * 0.19)
+        iy = y0 + gh * 0.17
+        if iy - ir * 1.3 > bar_top_y + 0.003:
+            tube((x, iy, nose_z - 0.0015), (x, iy, nose_z - 0.0045), ir * 1.35, TRIM, sides=10, cap=True)
+            lamp_dome((x, iy, nose_z - 0.0045), ir * 2.0, ir * 2.0, ir * 0.8, LAMP, face=-1.0, sides=10)
 
 
 def add_exhaust(flank, tail_z, side=1.0, material=CHROME, bumper=None):
@@ -7913,6 +8020,21 @@ def build_onebox(bus_style=True):
     bonnet = prof.get("bonnet", 0.0)
     bonnet_top = base + (car_height - base) * prof.get("bonnet_top", params["belt"])
     cowl_top = bonnet_top if bonnet > 0.0 else base + (car_height - base) * 0.44
+    if kind == "van" and style != "medicar" and window_mode != "none":
+        # Turn 787: a van is a bonneted delivery van (the Opel Blitz the user showed). The sprite draws the front
+        # panel ahead of the windscreen band — bumper, grille, bonnet — and the band itself is the screen: its first
+        # row is where the bonnet ends and the cab's rake starts, the roof band's first row is where the rake ends.
+        # Held inside the range a van's nose can occupy: the hot dog dummies' and the wreck's table-placed bands
+        # sit too far back (0.26..0.34 of the art's length) to be a nose.
+        _glass = spec.get("glass") or {}
+        _ws_rows = _glass.get("windscreen") or []
+        _roof_rows = _glass.get("roof") or []
+        if len(_ws_rows) == 2 and len(_roof_rows) == 2:
+            bonnet = clamp(_ws_rows[0] / float(max(1, art_h)), 0.11, 0.22)
+            cab_rake = clamp(_roof_rows[0] / float(max(1, art_h)), bonnet + 0.04, 0.28)
+            cowl_top = bonnet_top
+    # A bonneted van carries the 1950s nose of add_van_nose and hangs its mirrors behind the screen (see below).
+    van_bonnet = kind == "van" and bonnet > 0.0
     # The back of a van is a door, not a window: the rear glass is only put on when the art measured one (or a bus,
     # which has a rear window the top-down art cannot show).
     rear_glass = bool((spec.get("glass") or {}).get("rear_window_measured")) or kind == "bus"
@@ -8034,7 +8156,12 @@ def build_onebox(bus_style=True):
     # screen was painted across the whole rake from flank to flank - one glass sheet edge to edge, with square
     # corners. The fallback keeps a pillar each side (about 85 % of the roof's width) and rounds the corners.
     if ws_half_frac <= 0.0 and window_mode != "none" and cab_rake > 0.0:
-        ws_half_frac, ws_corner_f, ws_corner_r = 0.82, 0.28, 0.22
+        # A van's screen is a modest window between thick pillars: the sprite draws its glass about two thirds of
+        # the body's half width (0.82 · 0.90 stretched it from pillar to pillar), with rounder corners.
+        if kind == "van":
+            ws_half_frac, ws_corner_f, ws_corner_r = 0.74, 0.30, 0.26
+        else:
+            ws_half_frac, ws_corner_f, ws_corner_r = 0.82, 0.28, 0.22
     if rw_half_frac <= 0.0 and rear_glass and tail_rake > 0.0:
         rw_half_frac, rw_corner_f, rw_corner_r = 0.82, 0.24, 0.26
 
@@ -8586,7 +8713,8 @@ def build_onebox(bus_style=True):
         # art's own row 0, which is the coupling alone, turn 669).
         add_lamps(lamp_y, rear_plate_z=stations[-1][0],
                   rear_plate_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0,
-                  front_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0)
+                  front_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0,
+                  front_hook=(lambda: None) if van_bonnet else None)
     # The flat wagon's ends are its buffer beams (the deck itself) with buffers on them: a car's rubber bumper bar
     # 17 cm below the deck would be a second, lower nose hanging under the buffers (turn 643).
     # A box car's and a locomotive's ends are their coupling and buffers (the art's own join pattern, turns 659 and
@@ -8620,13 +8748,26 @@ def build_onebox(bus_style=True):
         if kind in ("van", "bus") and style not in ("hotdog", "icecream"):
             roof_half_now = max(0.02, max(smoothed) * TUB_NARROW * params["top_scale"])
             add_aerial(stations_z[-1] - length * 0.10, body_top(stations_z[-1] - length * 0.10), roof_half_now * 0.55)
+        # A bonneted van hangs its mirror on the cab's front corner, just behind the screen's base (the cab-over's
+        # sat part way up the rake, and on a body whose bonnet came forward the rake is where the roof rises).
         add_mirrors(lambda z, y: mirror_base(flank, z, y),
-                    stations_z[0] + length * max(0.065, cab_rake * 0.85 + 0.015),
-                    belt + (win_top - belt) * 0.12)
+                    stations_z[0] + length * (min(0.90, cab_rake + 0.015) if van_bonnet
+                                               else max(0.065, cab_rake * 0.85 + 0.015)),
+                    belt + (win_top - belt) * (0.20 if van_bonnet else 0.12))
         if kind != "wreck":
             add_side_markers(flank, base + (car_height - base) * 0.32, stations_z[0], stations_z[-1])
-            add_front_grille(flank, stations_z[0], base + (car_height - base) * 0.24,
-                             clear_above=bar_top(bumper_bars, -1.0))
+            if van_bonnet:
+                # Turn 787: a bonneted van carries the nose the user asked for — a tall chrome-barred grille between
+                # two round headlamps — instead of the flat dark slab a cab-over nose wore.
+                _lamp_px = [e for e in (spec.get("lamp_px") or []) if e and e[0]]
+                _nose_lamp_x = (sum(abs(float(e[1])) for e in _lamp_px) / (len(_lamp_px) * PIXELS_PER_CELL)
+                                if _lamp_px else None)
+                add_van_nose(flank, stations_z[0], body_top(stations_z[0]), bar_top(bumper_bars, -1.0),
+                             lamp_x=_nose_lamp_x)
+                add_plate(-length * 0.5, bumper_bars[-1.0][0], face=-1.0, standoff=0.019)
+            else:
+                add_front_grille(flank, stations_z[0], base + (car_height - base) * 0.24,
+                                 clear_above=bar_top(bumper_bars, -1.0))
             # The plate stands in front of the rear door seam (10.5 mm proud of the tail): centred 9 mm past it,
             # the plate and the seam box ran through each other (car_lamp/car_trim on the vans, turn 434).
             add_plate(stations_z[-1], base + (car_height - base) * 0.24, face=1.0,
