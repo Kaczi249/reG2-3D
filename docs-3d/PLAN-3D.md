@@ -1989,6 +1989,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      3) wraki 074–081 (wyrwane krawędzie), 4) pontony — błotnik jako kształt kadłuba, 5) `door_art` (item 37),
      6) detale z blatu sztuki (wenty/ozdoby, szyny pociągów, dwie skrzynie Box Cara), 7) laka i tekstura planu
      (item 26). Średnia floty 0.9711, 394 451 tris.
+729. Pełny atlas pędów + zrzut skryptów do `/mnt/Storage/Games/GTA 2/tmp/ped-npc-modelowanie/`: nowy
+     `tools/atlas/ped_atlas.py` (3 korpusy: civilian 0 / character 158 / cop 316 × 53 palety z PALB set 3: 0..26
+     nazwane looki, 27..52 blokowe; wszystkie 158 klatek; hero w remap 25 ×8 identyczny pikselowo z
+     `assets/player-atlas`), `player_atlas.py` dostał argument `base=`; lista animacji poprawiona w t731.
 730. Spód wieka nad otwartą kondygnacją (`gap:underlid`): jezdnia wiaduktu widziana z ulicy pod nią nie miała
      tekstury (wieko rysowane tylko z góry, `world_frag_main.glsl:65` odrzuca je jako tylną stronę). Nowa reguła w
      `auto_fill(m, alpha)`: wiersz na poziomie `level + 1`, twarz `underside`, kafel i obrót z własnego wieka
@@ -1998,3 +2002,13 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      (`editShape = 0`), `pEditBlock` strzeżony; to samo w podglądzie edytora (`build_edit_layer`). 17 map
      29 804 → 34 224 (underlid 4 420: bil 908, ste 886, mike1m 719, lorne2e 552), bil 2 148 → 3 056; bil
      `3056 of 3056 (0 skipped)`, tris 353 545 → 355 361; pick z ulicy 106,118 → lvl 2 normal −z tile 754 z 2.98.
+731. Jeden wspólny atlas pędów z pogrupowaniem z kodu (`Char::UpdateAnimState`): `ANIMATIONS` w `player_atlas.py`
+     przepisane (26 przebiegów: Walking 0..7 / 37..44 / 143..148, Running 8..15 / 45..52 / 135..140, Standing
+     53..56 / 139 / 57..64, Punching 115..122 / 123..130, Jump 16..24, carjacking 24..27 / 32..35 / 28..31,
+     Exiting 33..36 (36,35,34,33) / 28..31, pulled out 36, knocked 65..72 / 73..80, falling 81..97, leżące
+     72/80/156/157, charred 155, electro 151..155; nieużywane 98..114, 131..134, 141..142, 149..150 = 25 klatek),
+     `used_offsets()`/`unused_runs()`, `assets/player-atlas` przegenerowany, domyślne `--out` naprawione.
+     `ped_atlas.py`: `ATLAS_SECTIONS` + `write_common_atlas`/`write_atlas_description` → `atlas_ped_all.png`
+     (4020×3144: 53 looki × 3 korpusy + 32 wiersze stanów × 3 korpusy, offsety nad klatkami) i `atlas_ped_all.md`.
+     Paczka ≤10 plików w `/mnt/Storage/Games/GTA 2/tmp/ped-npc-modelowanie/` (8 plików: README, opis, build_ped.py,
+     bundle narzędzi, samodzielny `04_ped_atlas.py`, referencja warstw, `06_atlas_ped_all.png`, `07_atlas_hero.png`).

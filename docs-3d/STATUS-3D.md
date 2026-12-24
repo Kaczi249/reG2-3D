@@ -25132,9 +25132,10 @@ sprite atlas — all three ped bodies, every look palette and every state/animat
 - `ped_atlas.py` reads the GBST style once with numpy (`SPRG` bytes -> per-sprite index array, a 256-entry RGBA LUT
   per palette; index 0 transparent), and writes `hero/` (`character_1` remap 25, ×8, `hero_native.png` pixel-equal
   to `assets/player-atlas/player_native.png`), and per block — `civilian/` (0, `civilian_0`), `character/` (158,
-  `character_1`), `cop/` (316, `cop_2`) — `*_native.png`, `*_labelled.png` (×4), `*_anims.png` (×4: the 24
-  `ANIMATIONS` runs plus 5 rows for the frame runs no `Char_Anim_state` references: 32, 98..114, 131..134, 141..142,
-  149..150), `manifest.json` (`frames`, `nativeFrames`, `animCells`, `unusedRuns`, `looks`), `looks/remap_00..52.png`
+  `character_1`), `cop/` (316, `cop_2`) — `*_native.png`, `*_labelled.png` (×4), `*_anims.png` (×4: the
+  `ANIMATIONS` runs plus the `unused_runs()` rows; the list here was corrected in turn 731: 26 runs and 4 unused
+  rows — 98..114, 131..134, 141..142, 149..150, 25 frames; offset 32 is used by the carjacking frames 4..7),
+  `manifest.json` (`frames`, `nativeFrames`, `animCells`, `unusedRuns`, `looks`), `looks/remap_00..52.png`
   (all 158 frames in each of the 53 ped remap palettes — `PALB` set 3 holds 53: 0..26 the named `ped_remap_enum`
   looks, 27..52 block palettes) and `looks_sheet.png` (standing frame per look, labelled). The whole run is 3.5 s,
   12 MB.
@@ -25190,3 +25191,44 @@ from data/facefills_bil.csv (0 skipped)`, 353 545 → **355 361** triangles (+1 
 0.00 0.00 -1.00 tile 754 cutout 0` (z = 2.98) where it hit the sky; the deck top in `view 2d` is unchanged (the fill
 faces down and is culled from above); the turn-703 corridor at 45,102 still shows its ceiling and wall. ste from the
 level-0 grass (`tp 137.5 22.5 1.0`): `pick` hits lvl 1 normal −z tile 675 at z = 1.98.
+
+## Turn 731 — the ped atlas grouped from the game code: one common atlas, corrected state/frame map, a ≤10-file pack
+
+**Report** (user: "zrób mi jeden wspólny atlas, czy dasz radę na podstawie kodu gry, pogrupować i opisać
+animacje/stany/klatki?", after the turn-729 request to fit the scripts + atlas into at most 10 files for Gemini).
+**Grouping from the code.** The turn-729 `ANIMATIONS` list was a guess: it named 19..26 "carjacking A" and 24..31
+"carjacking B" and counted offset 32 as unused. `Char::UpdateAnimState` (`Source/char.cpp:701-1666`) actually maps:
+`Walking_0` (0) 0..7 / weapon `weapon_ofs = 37` 37..44 / `mCharState == 0` (`Char_B4_state::Unknown_0`) 143..148;
+`Running_1` (1) 8..15 / weapon 45..52 / `mCharState == 0` 135..140 (a thrown weapon — molotov/grenade — leaves
+`weapon_ofs = 0`); `Standing_2` (2) 53..56, attacking `bAttacking` and `Unknown_3` (3) 139, smoking
+(`mCharState == Smoking_35`, `smoke_ofs = 4`) 57..64; `Punching_4` (4) 115..122 (still) / 123..130 (moving; also the
+throw); `Jumping_5` (5) 16..24 (mAnimationFrame 0..8; 8 lands with `landId = baseId + 23` and returns to
+`Standing_2`); `Entering_Car_6` / `Carjacking_9` frames 0..3 -> 24..27, 4..7 -> 32..35 (`28 + n`), 9..12
+(`carjack_pulling_out_9`, `mAnimationFrame = 9`) -> 28..31 (`19 + n`), with `bDoorOffsetLarge` all 0..7 -> the
+walking frames 0..7; `Exiting_Car_7` frames 0..3 -> 36, 35, 34, 33 and 4..7 -> 28..31; `Getting_pulled_out_of_car_8`
+always 36; `Knocked_Down_Hit_Front_15` 65..72 -> `Lying_Pose_19` (156) or `Lying_Pose_13` (72); `Hit_Behind_16`
+73..80 -> `Lying_Pose_14` (80) / 19 (156) / 20 (157); `Normal_Fall_11` / `Lethal_Fall_12` 81..97 (0..16);
+`Lying_On_Floor_10` / `Lying_Pose_13` 72; `Lying_Pose_14` 80; `Charred_Corpse_21` 155; `Electrocuted_17` 151..155
+(frames 1..4 call `SetPaletteSprites()`, frame 0 keeps the sprite's palette; renderer reads the look in
+`ped_remaps_4`); `Initial_18` has no case (`newId` stays 0). Unused offsets: 98..114, 131..134, 141..142, 149..150
+(25 frames). `player_atlas.py` got this `ANIMATIONS` list and `used_offsets()` / `unused_runs()` (`ped_atlas.py`
+uses them); `assets/player-atlas` was regenerated with it and the default `--out` was fixed to the repository's
+`assets/player-atlas` (it pointed at `tools/assets/player-atlas`).
+
+**One common atlas.** `ped_atlas.py` now also writes `atlas_ped_all.png` (`write_common_atlas`, 4020×3144, 527 kB)
+and its description `atlas_ped_all.md` (`write_atlas_description`): the top strip is the 53 looks (remap 0..52,
+standing frame +53) for all three bodies (remap 25 = the player framed in yellow); below it the `ATLAS_SECTIONS`
+table — the states/animations grouped from the code (8 sections, 32 rows, including the 4 unused runs), each row
+shown for `civilian_0`, `character_1` and `cop_2` side by side with the offset over every frame. The manifest
+records `commonAtlas`.
+
+**The ≤10-file pack** (`/mnt/Storage/Games/GTA 2/tmp/ped-npc-modelowanie/`, 8 files): `00_README.md` (index, script
+table, how to run), `01_ATLAS_OPIS.md` (= `atlas_ped_all.md`), `02_build_ped.py` (the model builder),
+`03_ped_tools_bundle.txt` (peds.py + ped_spec.json + pedpose.py + modelsheet.py + render_model.py +
+build_models.py + modelviewer.py + player_atlas.py + detail_textures.py + build_atlases.py + _toolpaths.py +
+_gamedata.py, separated by banners), `04_ped_atlas.py` (self-contained build of player_atlas + ped_atlas: runs
+without the repo and writes the common atlas, the description and the full per-block/per-look tree),
+`05_layers_reference.txt` (`ped_looks.hpp` + the `PedOutfitBits`/`PedSlot`/`PedPartOf`/`PedWears`/stubble extract),
+`06_atlas_ped_all.png` (the common atlas), `07_atlas_hero.png` (character_1 remap 25 at ×3: labelled grid + anims
+sheet). Verified: `04_ped_atlas.py` run from the tmp folder alone (4020×3144 common atlas, hero native pixel-equal
+to `assets/player-atlas/player_native.png`), the description checked against the source lines above.

@@ -51,36 +51,66 @@ PAD = 4
 # ped_remap_enum::ped_remap_player: the look the player's ped is given (black T-shirt, bare arms)
 PLAYER_REMAP = 25
 
-# The animations of the block: (offset, frames, name), read out of `Char::UpdateAnimState`
-# (`newId = baseId + offset + mAnimationFrame`, the frame counter of each state's branch). A run the game drives
-# only while `mCharState == 0` (the two six-frame pairs) is marked as such; a few offsets are shared, because a state
-# borrows another's frames (walking reuses the car-exit art, the jump reuses the carjack art).
+# The states/animations of the block, read out of `Char::UpdateAnimState` (Source/char.cpp:701-1666) and the
+# Char_Anim_state enum (Source/enums.hpp:497, Source/char_anim_state_more.hpp): (offset, frames, name). The game
+# draws sprite `baseId + offset + mAnimationFrame` (`newId` in the state's branch). Runs overlap on purpose: one
+# run can be borrowed by another state (0..7 is reused while `bDoorOffsetLarge` in the car states; the exit frames
+# 33..36 play as 36, 35, 34, 33; the jumping's mAnimationFrame 8 lands on offset 23).
 ANIMATIONS = [
-    (0, 8, "walking"),
-    (8, 8, "running"),
-    (16, 9, "jump"),
-    (19, 8, "carjacking A"),
-    (24, 8, "carjacking B"),
-    (33, 4, "exiting car, last frames"),
-    (37, 8, "walking with a weapon"),
-    (45, 8, "running with a weapon"),
-    (53, 4, "standing"),
-    (57, 8, "smoking"),
-    (65, 8, "knocked down, hit from the front"),
-    (73, 8, "knocked down, hit from behind"),
-    (81, 17, "falling"),
-    (115, 8, "punching, standing"),
-    (123, 8, "punching, moving"),
-    (135, 6, "running (mCharState 0)"),
-    (143, 6, "walking (mCharState 0)"),
-    (139, 1, "standing, blocking"),
-    (151, 5, "electrocuted"),
-    (72, 1, "lying on the floor"),
-    (80, 1, "lying pose 14"),
-    (155, 1, "charred corpse"),
-    (156, 1, "lying pose 19"),
-    (157, 1, "lying pose 20"),
+    (0, 8, "Walking_0: walk"),
+    (8, 8, "Running_1: run"),
+    (37, 8, "Walking_0 + weapon_ofs 37"),
+    (45, 8, "Running_1 + weapon_ofs 37 + 8"),
+    (143, 6, "Walking_0, mCharState == 0"),
+    (135, 6, "Running_1, mCharState == 0"),
+    (53, 4, "Standing_2"),
+    (139, 1, "Standing_2 attacking / Unknown_3"),
+    (57, 8, "Standing_2, mCharState Smoking_35"),
+    (115, 8, "Punching_4 standing"),
+    (123, 8, "Punching_4 moving"),
+    (16, 9, "Jumping_5 (frame 8 = landing)"),
+    (24, 4, "Carjacking: frames 0..3 (door)"),
+    (32, 4, "Carjacking: frames 4..7 (step in)"),
+    (28, 4, "Carjacking: frames 9..12 (pull driver) / exit 4..7"),
+    (33, 4, "Exiting_Car_7: frames 0..3 (36,35,34,33)"),
+    (36, 1, "Getting_pulled_out_of_car_8"),
+    (65, 8, "Knocked_Down_Hit_Front_15"),
+    (73, 8, "Knocked_Down_Hit_Behind_16"),
+    (81, 17, "Normal_Fall_11 / Lethal_Fall_12"),
+    (72, 1, "Lying_On_Floor_10 / Lying_Pose_13"),
+    (80, 1, "Lying_Pose_14"),
+    (156, 1, "Lying_Pose_19"),
+    (157, 1, "Lying_Pose_20"),
+    (155, 1, "Charred_Corpse_21"),
+    (151, 5, "Electrocuted_17"),
 ]
+
+
+def used_offsets():
+    """Which of the block's 158 frame offsets any run references."""
+    used = [False] * PLAYER_SPRITES
+    for start, frames, _name in ANIMATIONS:
+        for i in range(start, min(start + frames, PLAYER_SPRITES)):
+            used[i] = True
+    return used
+
+
+def unused_runs():
+    """The runs of the block no `Char_Anim_state` references: (offset, frames, name)."""
+    used = used_offsets()
+    runs = []
+    i = 0
+    while i < PLAYER_SPRITES:
+        if used[i]:
+            i += 1
+            continue
+        j = i
+        while j < PLAYER_SPRITES and not used[j]:
+            j += 1
+        runs.append((i, j - i, "unused (no state references these frames)"))
+        i = j
+    return runs
+
 
 def anim_of(offset):
     """The animation a block offset belongs to: the run that contains it, else the nearest run below it."""
@@ -130,14 +160,15 @@ def resolve_style(name):
     return None
 
 
-def load_style(style_path, remap, crops):
-    """Adds the player block's native pixels straight from a style file (`SPRX`/`SPRG`/`PPAL`/`PALX`).
+def load_style(style_path, remap, crops, base=None):
+    """Adds a ped block's native pixels straight from a style file (`SPRX`/`SPRG`/`PPAL`/`PALX`).
 
     The ped blocks sit after the car sprites (`SPRB` mPed base, 77 in the shipped styles) and `PALB` gives the ped
     remap palette base (`mPedRemap`, 3118): the game registers every remapped ped texture with
     `get_phys_pal(GetTruePalette(ped_remaps_4, remap))`, and the sprite's own palette is `sprites_2`'s base + the
-    true sprite index.
+    true sprite index. `base` picks the block (0 civilian, 158 character, 316 cop); None keeps `PLAYER_BASE`.
     """
+    base = PLAYER_BASE if base is None else base
     chunks = sty_chunks(style_path)
     for tag in ("SPRX", "SPRG", "PPAL", "PALX", "SPRB", "PALB"):
         if tag not in chunks:
@@ -158,7 +189,7 @@ def load_style(style_path, remap, crops):
         b, g, r = ppal[pos], ppal[pos + 1], ppal[pos + 2]
         return r, g, b, 255
 
-    for index in range(PLAYER_BASE, PLAYER_BASE + PLAYER_SPRITES):
+    for index in range(base, base + PLAYER_SPRITES):
         true_idx = ped_base + index
         ptr, width, height, _pad = sprx[true_idx]
         phys = palx[ped_remap_base + remap] if remap >= 0 else palx[sprite_pal_base + true_idx]
@@ -238,9 +269,10 @@ def load_crops(dump_dir, atlases, remap, style_path=None):
     return crops
 
 
-def build_sheet(crops, scale, labelled):
+def build_sheet(crops, scale, labelled, base=None):
     """Rows are the block's groups of eight (index // 8), columns the frame inside the group (index % 8). Cells are
     the largest sprite's size plus a pad, so no sprite is scaled."""
+    base = PLAYER_BASE if base is None else base
     rows = sorted(set(index // 8 for index in crops))
     cell_w = max(art.width for art in crops.values()) + PAD * 2
     cell_h = max(art.height for art in crops.values()) + PAD * 2
@@ -262,7 +294,7 @@ def build_sheet(crops, scale, labelled):
             ox = cx + (cell_w * scale - art.width) // 2
             oy = cy + (cell_h * scale - art.height) // 2
             sheet.paste(art, (ox, oy), art)
-            offset = index - PLAYER_BASE
+            offset = index - base
             start, name = anim_of(offset)
             cells[index] = {"x": ox, "y": oy, "w": art.width, "h": art.height, "offset": offset,
                             "row": group, "frame": index % 8, "anim": name,
@@ -272,25 +304,28 @@ def build_sheet(crops, scale, labelled):
     return sheet, cells
 
 
-def build_anim_sheet(crops, scale):
+def build_anim_sheet(crops, scale, base=None, extra_runs=()):
     """The same art as the game's animations: one row per run of `ANIMATIONS`, the frames left to right with the
-    run's name in a column on the left. A frame shared by two runs (walking and the car exit) is drawn on both."""
-    label_w = 210
+    run's name in a column on the left. A frame shared by two runs (walking and the car exit) is drawn on both.
+    `extra_runs` adds more (offset, frames, name) rows (the full ped atlas lists the unused frames there)."""
+    base = PLAYER_BASE if base is None else base
+    runs = list(ANIMATIONS) + list(extra_runs)
+    label_w = 340
     label_h = 14
     cell_w = max(art.width for art in crops.values()) + PAD * 2
     cell_h = max(art.height for art in crops.values()) + PAD * 2
-    per_row = max(frames for _start, frames, _name in ANIMATIONS)
+    per_row = max(frames for _start, frames, _name in runs)
     row_span = cell_h * scale + label_h
-    sheet = Image.new("RGB", (label_w + per_row * cell_w * scale, len(ANIMATIONS) * row_span), (32, 36, 40))
+    sheet = Image.new("RGB", (label_w + per_row * cell_w * scale, len(runs) * row_span), (32, 36, 40))
     draw = ImageDraw.Draw(sheet)
     rows = {}
-    for r, (start, frames, name) in enumerate(ANIMATIONS):
+    for r, (start, frames, name) in enumerate(runs):
         cy = r * row_span
         draw.text((8, cy + (cell_h * scale) // 2 - 4), "%s\n+%d, %d frames" % (name, start, frames),
                   fill=(225, 230, 235))
         frames_cells = []
         for f in range(frames):
-            index = PLAYER_BASE + start + f
+            index = base + start + f
             if index not in crops:
                 continue
             art = crops[index]
@@ -315,8 +350,8 @@ def main():
     parser.add_argument("--remap", type=int, default=PLAYER_REMAP,
                         help="ped remap (look) of the frames; 25 = ped_remap_player, the player's own (default), "
                              "-1 = each sprite's own palette")
-    parser.add_argument("--out", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                                      "assets", "player-atlas"))
+    parser.add_argument("--out", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))), "assets", "player-atlas"))
     parser.add_argument("--scale", type=int, default=4, help="scale of the labelled sheets (default 4)")
     args = parser.parse_args()
     style_path = None

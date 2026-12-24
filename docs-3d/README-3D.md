@@ -1430,6 +1430,34 @@ remap 0 is the same character in long sleeves (`--remap -1` keeps each sprite's 
 are the HUD. The block's patches are animations (`offset` = start, `mAnimationFrame` = frame), direction is rotated
 by the engine (`Sprite::mRotation`) — there is no 8-direction grid.
 
+**Every pedestrian: `tools/atlas/ped_atlas.py --sty ste.sty --out <dir>`** (turns 729-731). It writes:
+- `atlas_ped_all.png` — the **one common atlas**: the top strip is all 53 looks (remap 0..52, standing frame +53)
+  for the three bodies (`civilian_0` 0, `character_1` 158, `cop_2` 316, remap 25 framed in yellow = the player);
+  below it the states/animations grouped from `Char::UpdateAnimState` (`ATLAS_SECTIONS`), every row shown for the
+  three bodies side by side with the offset over each frame (`+N`); `atlas_ped_all.md` is its description (blocks,
+  the state table with code references, notes, look names).
+- `hero/` — `character_1` in remap 25 (`ped_remap_player`) at ×8: `hero_native.png` (pixel-equal to
+  `assets/player-atlas/player_native.png`), `hero_labelled.png`, `hero_anims.png`, `manifest.json`.
+- one folder per body block — `civilian/`, `character/`, `cop/` — with `*_native.png`, `*_labelled.png` (×4),
+  `*_anims.png` (×4: one row per run of `ANIMATIONS` plus `unused_runs()` — 98..114, 131..134, 141..142, 149..150,
+  25 frames no state references), `manifest.json` (`frames`, `nativeFrames`, `animCells`, `unusedRuns`, `looks`),
+  `looks/remap_00..52.png` (all 158 frames in every one of the 53 ped remap palettes: `PALB` set 3 holds 53, 0..26
+  the named `ped_remap_enum` looks and 27..52 the block palettes the game hands out as `mRemap`) and
+  `looks_sheet.png` (the standing frame of every look, labelled).
+- The animation table (`ANIMATIONS` in `player_atlas.py`) was rewritten from `Char::UpdateAnimState`
+  (`Source/char.cpp:701-1666`) in turn 731: `Walking_0` 0..7 (weapon 37..44, `mCharState == 0` 143..148), `Running_1`
+  8..15 (weapon 45..52, `mCharState == 0` 135..140), `Standing_2` 53..56 (attacking / `Unknown_3` 139, smoking
+  57..64), `Punching_4` 115..122 / 123..130, `Jumping_5` 16..24 (frame 8 lands on +23), carjacking 24..27 (frames
+  0..3), 32..35 (4..7), 28..31 (9..12, pulling the driver out; and exit 4..7), `Exiting_Car_7` 33..36 played
+  36, 35, 34, 33, `Getting_pulled_out_of_car_8` 36, knocked down 65..72 / 73..80, falling 81..97, lying +72 / +80 /
+  +156 / +157, `Charred_Corpse_21` 155, `Electrocuted_17` 151..155; reusing `bDoorOffsetLarge` plays the walking
+  frames 0..7. The earlier list (19..26 "carjacking A", 24..31 "carjacking B") was wrong about those runs and
+  counted 32 as unused. `assets/player-atlas` was regenerated with the new list and `player_atlas.py`'s default
+  `--out` now points at the repository's `assets/player-atlas` (it resolved to `tools/assets/...` before).
+- `player_atlas.py`'s `load_style` / `build_sheet` / `build_anim_sheet` take a `base=` block argument (default
+  `PLAYER_BASE`); the generator reads the sprite pages with numpy (`SPRG` index array -> 256-entry LUT per palette)
+  and runs in ~3.5 s.
+
 ## Model textures: game sprites through plan UVs
 
 A model carries no textures or images in `.glb`: the top surfaces of cars and characters sample the original game
