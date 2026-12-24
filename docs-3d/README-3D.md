@@ -3297,6 +3297,13 @@ greenhouse section's crown is `cabin_crown = 0.14` of the section height with it
 by `add_roof_extras` and the roof plates) follows `roof_arc`, and `build_threebox` returns `roof_peak` so a measured
 roof ornament rests on the crown instead of inside it.
 
+**A measured roof ornament is laid on the cabin's own crown (turn 704).** A flat slab at `roof_height` stood over a
+crowned roof's edges — the Rumbler's (071) two chrome ribs hovered 13 mm above the roof at their own x. `build_threebox`
+now stores its `cabin_wall_y` as `BODY.roof_surface` (`(x, z) -> y`, `None` on the flat roofs of the box bodies, the
+tractor and the train) and `add_measured_details` lays a `roof` ornament with `add_deck_plate` — the call the taxi's
+sign uses — one plate per side for a one-sided outline, `columns=1` for a strip narrower than 5 cm (four columns over
+9 mm only added slivers). 071 rebuilt: the ribs' underside 0.313 → 0.297 m, 5556 triangles (was 5572), crossings 0.
+
 **Split screens are only what the art draws (turn 553).** `spritescan._find_glass` no longer measures a windscreen
 post on a *synthetic* band (the table's rows, not the art's — 22 of the 36 split screens were synthetic), and
 `_split_post`'s bright fallback now needs a sharp narrow stripe (brightest column of the middle quarter within 12 %

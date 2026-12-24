@@ -836,6 +836,10 @@ class BodyState(object):
         self.liner_flank = None
         self.deck_half_at = None
         self.deck_zs = None
+        # The roof's own surface as (x, z) -> y on a body whose cabin is crowned (build_threebox stores its
+        # cabin wall): a measured roof ornament laid on it follows the crown instead of a flat slab at the roof's
+        # top height, which hovered over the crown's edges (the Rumbler's two roof strips, turn 704).
+        self.roof_surface = None
         # The roofs the body carries as (top y, z0, z1): the cabin's flat top and a box body's, recorded by
         # add_roof_extras (and by build_beetle for its dome) so bake_plan_uv can give the roof faces their own
         # flat-colour uv region.
@@ -3877,6 +3881,23 @@ def add_measured_details(roof_height):
                     add_deck_plate(rows, BODY.deck_top_at, material, raise_top=height)
                     added += 1
                 continue
+            if panel == "roof" and BODY.roof_surface is not None and len(profile) >= 2:
+                # A cabin's roof is crowned: a flat slab at the roof's top height stood over the crown's edges (the
+                # Rumbler's two roof strips 13 mm above the roof at their own x, turn 704). Laid like the taxi's
+                # sign it follows the roof's own wall — the cabin's loft read at (x, z).
+                xs = [float(v) for entry in profile if len(entry) >= 3 for v in (entry[1], entry[2])]
+                halves = ([profile, mirror_profile(profile)] if (min(xs) >= 0.0 or max(xs) <= 0.0)
+                          else [symmetrize_profile(profile)])
+                for half_profile in halves:
+                    rows = contour_rows(half_profile, None, scale)
+                    if len(rows) >= 2:
+                        # A narrow strip (the Rumbler's two roof ribs) is one column across: four columns over
+                        # 9 mm sample the crown with quads a millimetre wide and only add slivers.
+                        wide = max(abs(x1 - x0) for _z, x0, x1 in rows)
+                        add_deck_plate(rows, BODY.roof_surface, material, raise_top=height,
+                                       columns=1 if wide < 0.05 else 4)
+                added += 1
+                continue
             # A roof ornament rests on the roof's own top height: without a surface it sank a quarter of its height
             # into the roof and its sides cut the roof faces (car_chrome/car_paint on the truck, turn 407).
             surface = panel_surface if panel != "roof" else (lambda z, _t=roof_height: _t)
@@ -6468,6 +6489,9 @@ def build_threebox():
 
         def cabin_wall_x(z, y):
             return wall_x_at(wall_polyline(greenhouse, cabin_section_of, z), y)
+
+        # (x, z) -> y, the order add_deck_plate samples a lid in.
+        BODY.roof_surface = lambda x, z: cabin_wall_y(z, x)
 
         # The measured boot/trunk details and tail lamps rest on the body's own top at the centre line: the tub's
         # lid where the body is the tub, the cabin's shell where the cabin stands above it. A fastback's boot is the

@@ -24553,3 +24553,40 @@ data/facefills_bil.csv (0 skipped)`; picks — v 0.21..0.27 -> (44/45,100) `unde
 `see 44,100 lvl 2 +y tile 109 FILL 2.93`, `block 44,99 lvl 2 face bottom shape 00 flat word 0c00`,
 `fill tile 109 rot 0 flip 0 gap:wall`. The ceiling over the passage now reads as brick (165) and the end wall as
 the district's common wall (109) instead of the void.
+
+## Turn 704 — a measured roof ornament follows the cabin's own crown
+
+**What was wrong.** `add_measured_details` laid a roof ornament as `add_contour_part_sym(profile, roof_height +
+height*0.25, ...)` with the surface pinned to one height (`lambda z: roof_height`). A saloon's roof is flat enough for
+that, but a coupe's cabin is crowned: read at the strip's own x the roof stands lower than its centre line, so the
+Rumbler's (071) two chrome roof ribs — 9 mm wide, 0.20 m long, 20 mm tall — had their underside at 0.313 m while the
+roof's mesh at x 0.09 is 0.296..0.302: the pair hovered **13 mm** over the roof, and in the model sheet's front-right
+view it read as a grey plate floating above the windscreen (the roof's own mesh top at z 0.166 is 0.311 at the centre
+line and 0.292 at x 0.134 — the crown's chord).
+
+**Fix** (`tools/models/blender/build_car.py`):
+- `BodyState.roof_surface`: `build_threebox` stores its `cabin_wall_y` (the cabin's loft wall read at (x, z)) as
+  `lambda x, z: cabin_wall_y(z, x)` — `add_deck_plate`'s argument order; `None` on every other body, whose roof is
+  flat.
+- `add_measured_details`: a `panel == "roof"` ornament on a body that has a roof surface is laid with `add_deck_plate`
+  (the same call the taxi's sign uses on the three-box cabin) instead of the flat-contour part: its rows come from
+  `contour_rows` at the ornament's own `half_scale`, one plate per side when the outline is one-sided (the mirror-pair
+  rule of `add_contour_part_sym`), and `columns=1` for a strip narrower than 5 cm — four columns across 9 mm only
+  added slivers (216 → 256) and triangles (5572 → 5628).
+
+Measured (only 071 changes — the other three-box cars' roof "ornaments" are skipped by the twin / area / shape rules,
+and the box bodies, the tractor and the train keep the flat roof): the ribs' underside moves 0.313 → **0.297**
+(the roof at their x), the top 0.333 → 0.321; plan IoU 0.9473 (unchanged — a 9 mm strip), 5556 triangles (was 5572),
+crossings 0, slivers 216 (unchanged), fleet **392 889 triangles** (was 392 905), plan IoU fleet mean 0.9692,
+`audit_car_models.py` 0 overhangs, `--doubles` 0 sets, `--intersect` clean, `carcheck --all` 83/0,
+`test_build_car.py` passes. Checked on the model sheet (front-right and the top row) and in a hidden game run on the
+test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=71 REG2_3D_TESTSKIN=71`): the ribs read as a strip lying on the roof.
+
+**Tried and rejected (this turn):**
+- fitting the models' length to the plan's box — clamping every vertex's |z| to L/2 shifts `plan_iou`'s bbox centre
+  by a pixel on the asymmetric ends and leaves the fleet mean where it was (0.9692 → 0.9691; the worst 36 −0.0068,
+  64 −0.0056, the best 29 +0.0044), scaling z to L is far worse (0.9612);
+- the Truck Cab SX's (064) mudguard rails: an `outline(z)` clip on `rounded_rail` (the sprite's smoothed station
+  profile) drops it 0.9378 → 0.9327 and the Truck Cab (063) 0.9495 → 0.9486 (the art's nose is a wavy outline —
+  a 40 px bumper bulge, a 36 px waist, the fender — that the smoothed stations do not describe); widening the rails to
+  the art's 42 px without a taper is worse still (0.9260 / 0.9460).

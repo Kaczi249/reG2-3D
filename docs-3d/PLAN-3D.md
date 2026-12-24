@@ -1889,3 +1889,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      przestrzenią i z pomalowanym wiekiem nad kolumną — 43..45,100 lvl 3 underside → 165); `gap:lid` bez zmian,
      bez `gap:top`/`bridge:road`. bil 6 900 → 12 926 (gap:lid 6 900, gap:ceiling 247, gap:wall 5 779), 17 map
      102 647; w grze `pick` na suficie 165 i ścianie 109 tam, gdzie było `none`; bake 12 926/12 926 (0 skipped).
+704. Dach: zmierzony ornament dachu kładziony na koronie kabiny — `build_threebox` zapisuje `BODY.roof_surface`
+     (`cabin_wall_y` jako `(x, z) -> y`), `add_measured_details` buduje ornament `roof` przez `add_deck_plate`
+     (jak szyld taksówki), po jednej płycie na stronę dla jednostronnego obrysu, `columns=1` dla paska < 5 cm.
+     Żebro dachu Rumblra (071): spód 0.313 → 0.297 m (13 mm nad dachem), 5572 → 5556 tris, 0 crossings;
+     flota 392 889 tris, średnia IoU 0.9692. Odrzucone: przycinanie długości do pudełka planu (0.9691) i skalowanie
+     (0.9612), klip błotników ciągnika 064 (0.9378 → 0.9327).
