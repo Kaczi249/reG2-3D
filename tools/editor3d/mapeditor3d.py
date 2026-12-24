@@ -987,13 +987,13 @@ def under_open_below(m, i):
 def deck_above(m, i):
     """Is there a bridge deck above this block: walking up the column, the first block that is not air must have a
     painted lid (a deck, a walkway, a gallery). A block with painted walls or a shaped block in between is a
-    building, and nothing under it is under a deck."""
+    building, and nothing under it is under a deck. A see-through lid (a grating, a cable) hides nothing."""
     x, y, level = m.bx[i], m.by[i], m.bl[i]
     for lv in range(level + 1, 8):
         j = m.block_at(x, y, lv)
         if j < 0 or m.cell_is_air(x, y, lv):
             continue
-        if (m.lid[j] & TILE_MASK) != 0:
+        if (m.lid[j] & TILE_MASK) != 0 and not m.lid[j] & BIT_FLAT:
             return True
         if block_shape(m.slope[j]) != "flat" or any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
             return False
@@ -1024,9 +1024,8 @@ def _real_tile(tile, fallback):
 
 
 def wall_art_tile(m, i, level):
-    """The block's own wall tile, then the facade under it, then the map's common wall tile. A ceiling takes a
-    wall tile, never the lid's: the big roofs of this district have pale glass/sky lids (886, 893) and an
-    underside painted with one reads as sky from the street."""
+    """The tile of a ceiling without a lid of its own: the block's own wall tile, then the facade under it, then the
+    map's common wall tile."""
     for sd in range(4):
         w = m.word(i, sd)
         if (w & TILE_MASK) != 0:
@@ -1044,18 +1043,20 @@ def wall_art_tile(m, i, level):
 
 
 def covered_above(m, i):
-    """A painted lid somewhere over this column: the underside can then never read as a slab in the air from
-    above — the roof over it hides it."""
+    """A solid painted lid on this block or on the storeys that stand on it: the underside can then never read as a
+    slab in the air from above — the roof over it hides it. A sign or a fence under a bridge deck is not a storey."""
     x, y = m.bx[i], m.by[i]
     for up in range(m.bl[i] + 1, 8):
-        j = m.block_at(x, y, up)
-        if j >= 0 and (m.lid[j] & TILE_MASK) != 0:
-            return True
+        if m.cell_is_air(x, y, up):
+            return False
+        lid = m.lid[m.block_at(x, y, up)]
+        if (lid & TILE_MASK) != 0:
+            return not lid & BIT_FLAT
     return False
 
 
 def ceiling_fill(m, hit, kind):
-    """One underside record at the block's bottom, tile from `wall_art_tile` (never the lid's, never a sprite id)."""
+    """One underside record at the block's bottom, tile from `wall_art_tile` (never a sprite id)."""
     rec = fill_record(m, hit, kind)
     tile = _real_tile(wall_art_tile(m, m.block_at(hit[0], hit[1], hit[2]), hit[2]), m.common_wall_tile())
     rec["tile"] = tile & TILE_MASK
@@ -1069,7 +1070,7 @@ def auto_fill(m):
     """The fill set (turn 702): every face the top-down picture never draws, the 3D view shows and the map leaves
     without a tile:
     - `gap:lid` — the underside of a block whose lid is painted and which has open room below it (a bridge deck, a
-      roof over a street);
+      roof over a street), in the lid's own tile;
     - `gap:ceiling` — the underside of a block with no lid of its own but with wall art (a tunnel roof), over
       open room and with a painted lid above it (the roof hides the underside from above);
     - `gap:wall` — a tile-0 wall with the wall/bullet bits (the map's own collider) under a deck or over open room,
@@ -1079,10 +1080,14 @@ def auto_fill(m):
     out = []
     for i in range(m.count):
         x, y, level = m.bx[i], m.by[i], m.bl[i]
+        if x in (0, 255) or y in (0, 255):
+            continue  # the outermost ring is the map's invisible barrier: filled, it stands in the sea as a wall
         shape = block_shape(m.slope[i])
-        room = has_room_below(m, i) and under_open_below(m, i)
+        # A see-through lid (BIT_FLAT: a grating, planks, an overhead cable such as bil's 886 and 893) is seen from
+        # below by itself: an underside at the block's bottom is a second one a storey lower.
+        room = not m.lid[i] & BIT_FLAT and has_room_below(m, i) and under_open_below(m, i)
         if room and (m.lid[i] & TILE_MASK) != 0:
-            out.append(ceiling_fill(m, (x, y, level, SIDE_UNDER), "gap:lid"))
+            out.append(fill_record(m, (x, y, level, SIDE_UNDER), "gap:lid"))
         if shape == "flat":
             if room and (m.lid[i] & TILE_MASK) == 0 and covered_above(m, i) \
                     and any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
