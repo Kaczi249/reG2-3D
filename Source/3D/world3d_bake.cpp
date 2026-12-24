@@ -1616,7 +1616,9 @@ bool Bake()
                         lift[1] = ny * 0.02f;
                     }
                 }
-                else
+                // A lid the map leaves empty covers nothing: level with the ground beside it no gap shows at its edge,
+                // and skid marks, blood and shadows lie on it.
+                else if (side != 4 || (pEditBlock->mLid & block_face::tile_idx_mask) != 0)
                 {
                     const float normals[5][3] = {{-1.0f, 0.0f, 0.0f},
                                                  {1.0f, 0.0f, 0.0f},
