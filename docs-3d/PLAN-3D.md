@@ -2546,3 +2546,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   się do 0.1 mm — zniknęły 2 zdublowane trójkąty szkła). Pomiar: 4 822 → 7 526 trójkątów, carcheck 83/0 (plan 0.980),
   `--doubles` 0, `--intersect` 0, `--overlaps` 339 (0 na car 0), slivers car_paint 147 → 289 / car_glass 57 → 213,
   build floty: tylko `car_000.glb`; ukryty bieg 139 modeli / 631 966 trójkątów / 0 błędów.
+803. Broń dwuręczna w spoczynku opuszczona (`kTwoHandRest`, `twoHand()` w `JointPose`: rest→aim dla gracza, carry→aim
+     dla pieszych, lewa ręka puszczająca chwyt) i własny charakter ruchu dla każdej broni (`kWeaponMotion[11]` po
+     `Instance::mWeaponModel`: restSwing — zamach ręki z bronią w kroku 0.16–0.55 udziału wolnej ręki, runFold —
+     podniesienie łokcia w biegu 0.20–0.36 z odkręceniem nadgarstka (broń dalej celuje w drogę), aimSway — 0.016–0.030
+     rad dawania celowanej broni z krokiem); klasa rzucana dostaje restStep i tuck; lustro w `pedpose.py`
+     (`WEAPON_MOTION`, `TWO_HAND_REST`, `weapon_type=`), tam też zsynchronizowane `TWO_HAND_CARRY/AIM` z C++ (t753).

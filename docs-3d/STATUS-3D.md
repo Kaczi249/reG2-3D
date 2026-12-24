@@ -28135,3 +28135,57 @@ kept its slab section right up to the corner where the tail began.
 slivers on 0: `car_paint` 147 → **289**, `car_glass` 57 → **213**, `car_trim` 14 (the finer rings subdivide the
 thin band triangles beside the belt/roof_rail levels and the pane's tip rows — the builder reports `zero-area 0`
 and no doubles). `test_build_car.py` passes. Hidden run `[models3d] 139 models, 631 966 triangles, 0 failed`.
+
+## Turn 803 — the two-handed gun lowered at rest, and every weapon gets its own walk and run with and without aiming
+
+**What was wrong.** (1) The rest hold of turn 790 covered only the one-handed guns: a two-handed weapon (SMG, silenced
+SMG, shotgun, rocket launcher, flamethrower) at rest still held `kTwoHandCarry` — both hands on the gun up in front of
+the chest, muzzle ~19 degrees down — so with the player's gun down the SMG read as aimed. (2) Moving with a weapon had
+no character of its own: the rest arm swung ±0.05 rad at the most (a `bob`), a run left the gun low to swing against
+the thigh, aiming while walking was the aim pose with the stride's bob zeroed and nothing else, and a pistol, a rocket
+launcher, a flamethrower and a bottle all moved exactly alike. (3) `tools/models/pedpose.py`'s `TWO_HAND_CARRY` /
+`TWO_HAND_AIM` were the pre-turn-753 numbers, so every preview of the two-handed hold showed a pose the game no longer
+uses.
+
+**Fix** — `port/3D/models3d_draw.cpp`:
+- **`kTwoHandRest[2][6]`** — the two-handed gun at rest: the right arm the one-handed rest hold's angles (roll 0.14,
+  lean 0.12, elbow 0.32, no wrist bend) and the left arm free. `JointPose` blends three poses with a `twoHand(arm, k)`
+  lambda — carry + (aim − carry)·attack + (rest − carry)·restHold — and `restHold = rest·(1 − attack)`: for the player
+  (rest 1) the gun goes rest → aim, for a pedestrian (rest 0) the carry → aim it always had. In the rest hold the
+  left arm leaves the fore-end (it took the free arm's roll and swing, blended by `restHold` in both the upper arm and
+  the elbow), and the wrist returns to zero (the 1.145 rad carry bend is part of the table).
+- **`kWeaponMotion[11][3]`**, one row per weapon type (`Instance::mWeaponModel` 0..10, threaded through `BuildBones` →
+  `PrepareJointPose` → `JointPoseValues::restSwing / runFold / aimSway`):
+  | weapon | restSwing | runFold | aimSway |
+  |---|---|---|---|
+  | 0 pistol, 3 shocker | 0.45 | 0.30 | 0.030 |
+  | 1 smg | 0.34 | 0.36 | 0.026 |
+  | 2 rocket launcher | 0.16 | 0.22 | 0.016 |
+  | 4 molotov, 5 grenade | 0.55 | 0.20 | 0.030 |
+  | 6 shotgun | 0.24 | 0.28 | 0.020 |
+  | 7 electro baton | 0.55 | 0.30 | 0.030 |
+  | 8 flamethrower | 0.22 | 0.26 | 0.018 |
+  | 9 silenced smg | 0.30 | 0.32 | 0.024 |
+  | 10 dual pistol | 0.42 | 0.30 | 0.030 |
+  - **restSwing** — the weapon arm's swing with the step in the rest hold, as a share of a free arm's swing
+    (`restStep = restHold·restSwing·0.40·amp·(1 + 0.40·run)·armStride·(1 − 0.50·run)`): the pistol follows the walk
+    ±0.18 rad, the launcher ±0.06.
+  - **runFold** — the elbow lift as the walk turns into a run at rest: `restTuck = restHold·(runFold·run + 0.35·elbow)`
+    on the elbow, and the same angle **taken back at the wrist** (which rotates about the same joint axis), so a running
+    body carries the gun at the hip still pointing at the road (pistol elbow 0.32 → 0.62 at a run against 1.07 aimed).
+  - **aimSway** — the give of the aimed gun with the step (`gunAim·aimSway·amp·sin(legPhase + π)`, 0.016–0.030 rad):
+    the stride's bob is otherwise still taken out of the aim, so this is the little that is left.
+  The thrown class takes `restStep` on its arm and the tuck on its elbow too.
+- **`tools/models/pedpose.py`**: `TWO_HAND_REST`, `WEAPON_MOTION`, `joint_pose(..., weapon_type=)` / `joint_anim(...,
+  weapon_type=)` — the mirror, branch for branch — and `TWO_HAND_CARRY` / `TWO_HAND_AIM` synced to the C++ tables
+  (turn 753's re-solve). The CLI (`--weapon-model N`) passes the type to `walk1/run1/walk2/run2/gun1/gun2/rest1/rest2`.
+
+**Measured.** Strips of all 11 weapon models (wpn_0..10) in the six states — rest stand / rest walk / rest run / aim
+stand / aim walk / aim run — from three sides (tools/models/pedpose.py): the two-handed gun hangs at the thigh at rest
+(SMG, shotgun, silenced SMG, flamethrower, launcher) with the left arm swinging free, tucks to the hip at a run with the
+muzzle down, and comes up to the solved two-hand aim as AIM is held; the pistol, shocker, baton, bottle and grenade
+swing ±0.18–0.22 rad at rest (pistol) against ±0.06 (launcher); the paired pistols swing both arms in antiphase. Hidden
+Linux runs (API 4770–4772, `TESTMODEL=1 TESTPEDMODEL=158 TESTPED=25 TESTDIST=0.30 TESTANGLE=4.2`): SMG rest
+(`TESTWEAPON=2 TESTWEAPONMODEL=1 TESTREST=1`) hangs at the thigh, the same body with `TESTATTACK=1` raises it level in
+both hands, the shotgun with `TESTWEAPONMODEL=6 TESTWALK=0.9` walks with it low and pointing at the road;
+`[models3d] 139 models, 631 966 triangles, 0 failed`.

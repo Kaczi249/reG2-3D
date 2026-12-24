@@ -7335,6 +7335,36 @@ static const float kTwoHandAim[2][6] = {
     {0.216f, 0.733f, 0.182f, 2.661f, -1.226f, 0.812f},
     {1.006f, -1.271f, 0.572f, 0.295f, 0.000f, 0.000f},
 };
+// Turn 803: the two-handed gun at rest (the player's, not aiming). Carried low in the right hand by the thigh —
+// the same arm pose as the one-handed rest hold (shoulder 0.12 rad forward, elbow 0.32, roll 0.14) — with the left
+// arm hanging free instead of on the fore-end. The models are built in the fist with the muzzle down the hanging
+// arm, so a lowered arm lays an SMG or a shotgun down the leg pointing at the road; the old carry (kTwoHandCarry,
+// the gun up in both hands at the chest) read as aiming for as long as the player's gun was down.
+static const float kTwoHandRest[2][6] = {
+    {0.000f, 0.140f, 0.120f, 0.320f, 0.000f, 0.000f},   // right (weapon) arm: the pistol rest hold's angles
+    {0.000f, 0.000f, 0.000f, 0.160f, 0.000f, 0.000f},   // left: unused — the left arm takes the free-arm pose
+};
+// Turn 803: how each weapon type (weapon_type 0..10, Instance::mWeaponModel) rides in the hand when the body moves,
+// since a launcher and a pistol do not walk the same way:
+//   restSwing  the weapon arm's swing with the step in the rest hold, as a share of a free arm's swing (a pistol
+//              at the thigh swings with the walk; a launcher or a flamethrower barely moves);
+//   runFold    how far the elbow folds as the walk turns into a run at rest: a gun hanging low would swing into
+//              the thigh, so a running body tucks it up to the hip;
+//   aimSway    the vertical give of the aimed gun with the steps (radians at a full stride) — the stride's bob is
+//              otherwise taken out of the aim, so the gun stays on the line; this is the little that is left.
+static const float kWeaponMotion[11][3] = {
+    {0.45f, 0.30f, 0.030f},   // 0 pistol
+    {0.34f, 0.36f, 0.026f},   // 1 smg
+    {0.16f, 0.22f, 0.016f},   // 2 rocket launcher
+    {0.45f, 0.30f, 0.030f},   // 3 shocker
+    {0.55f, 0.20f, 0.030f},   // 4 molotov
+    {0.55f, 0.20f, 0.030f},   // 5 grenade
+    {0.24f, 0.28f, 0.020f},   // 6 shotgun
+    {0.55f, 0.30f, 0.030f},   // 7 electro baton
+    {0.22f, 0.26f, 0.018f},   // 8 flamethrower
+    {0.30f, 0.32f, 0.024f},   // 9 silenced smg
+    {0.42f, 0.30f, 0.030f},   // 10 dual pistol
+};
 
 // The cigarette drag (the smoke branches below): the right arm's pose with the cigarette at the lips, the same
 // {twist, roll, lean, elbow, wrist, wrist_yaw} as the two-handed hold, solved with tools/models/pedpose.py so the
@@ -7440,10 +7470,12 @@ struct JointPoseValues
     float armed, twoHanded, throwable, paired, gunAim, recoilClamped, pExt, pWind;
     float still, breathe, sway, look, fingerOpen;
     float rest, stance, lookYaw;
+    float restSwing, runFold, aimSway;
 };
 
 static void PrepareJointPose(bool left, float phase, float amp, float run, float weapon, float attack, float punch,
-                             float recoil, float smoke, float idle, float rest, float look, JointPoseValues* v)
+                             float recoil, float smoke, float idle, float rest, float look, int weaponType,
+                             JointPoseValues* v)
 {
     v->left = left;
     v->phase = phase;
@@ -7534,6 +7566,14 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     v->breathe = sinf(idle * 1.35f);
     v->sway = sinf(idle * 0.85f);
     v->look = sinf(idle * 0.31f + 0.7f);
+    {
+        // Turn 803: the weapon's own walk and run character (kWeaponMotion): how much the carried gun swings with
+        // the step, how far a run tucks it up, and the little vertical give of the aimed gun.
+        const int wt = weaponType < 0 ? 0 : (weaponType > 10 ? 10 : weaponType);
+        v->restSwing = kWeaponMotion[wt][0];
+        v->runFold = kWeaponMotion[wt][1];
+        v->aimSway = kWeaponMotion[wt][2];
+    }
     // Turn 800: the head turned towards what the body is looking at (frame3d.cpp: the player passing by). The
     // instance angle and the spine's own yaw turn the same way about the model's up axis, so a world yaw `look` is
     // handed to the joints as -look: a positive joint yaw turns the face towards the body's right, a positive
@@ -7581,6 +7621,27 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     const float rest = pv.rest;
     const float stance = pv.stance;
     const float lookYaw = pv.lookYaw;
+    const float restSwing = pv.restSwing;
+    const float runFold = pv.runFold;
+    const float aimSway = pv.aimSway;
+    // Turn 803: how far the carried gun is down in the rest hold (frame3d.cpp: the player with no AIM held), and the
+    // two-handed hold's own angles blended carry -> aim, or down to the rest hold when that is in effect: the
+    // weapon arm's {twist, roll, lean, elbow, wrist, wrist_yaw} for one arm.
+    const float restHold = rest * (1.0f - attack);
+    const auto twoHand = [&](int arm, int k)
+    {
+        return kTwoHandCarry[arm][k] + (kTwoHandAim[arm][k] - kTwoHandCarry[arm][k]) * attack +
+               (kTwoHandRest[arm][k] - kTwoHandCarry[arm][k]) * restHold;
+    };
+    // Turn 803: the walking arm's own swing (the one a free arm makes), and the weapon's share of it at rest; and the
+    // give of an aimed gun with the step (small: the stride's bob is otherwise taken out of the aim).
+    const float stepSwing = 0.40f * amp * (1.0f + 0.40f * run) * armStride;
+    const float restStep = restHold * restSwing * stepSwing * (1.0f - 0.50f * run);
+    const float aimGive = gunAim * aimSway * amp * sinf(legPhase + 3.14159265f);
+    // Turn 803: the elbow lifts the lowered gun to the hip as the walk turns into a run and as the arm comes forward
+    // in a step (restTuck) and the wrist tips it back the same amount, so the carried gun keeps pointing at the road
+    // instead of coming up to the horizon — a running body otherwise looked like it was aiming the pistol.
+    const float restTuck = restHold * (runFold * run + 0.35f * elbow);
     if (strstr(pName, "Hip"))
     {
         // The leg's swing is split over two joints: the hip takes the larger part and its roll lets the leg splay out
@@ -7644,10 +7705,22 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             {
                 // The shoulder's own twist is what keeps the gun's sights up: it rolls the palm about the arm's
                 // axis, so the barrel keeps its line and the top of the gun stays on the sky.
-                const float twist = kTwoHandCarry[arm][0] + (kTwoHandAim[arm][0] - kTwoHandCarry[arm][0]) * attack;
-                const float roll = kTwoHandCarry[arm][1] + (kTwoHandAim[arm][1] - kTwoHandCarry[arm][1]) * attack;
-                const float lean = kTwoHandCarry[arm][2] + (kTwoHandAim[arm][2] - kTwoHandCarry[arm][2]) * attack;
-                MatArm(twist, roll, lean, out);
+                // Turn 803: in the rest hold (restHold) the gun is lowered to the right thigh (kTwoHandRest) and the
+                // left arm lets go of the fore-end and swings like a free arm — the two-handed gun walked at rest
+                // used to hold the carry pose, both hands up at the chest, which read as aiming.
+                if (left && restHold > 0.001f)
+                {
+                    const float freeSwing =
+                        armSwing / fmaxf(1.0f - 0.80f * armed, 1e-6f) * (1.0f - (0.45f - 0.25f * rest) * armed);
+                    const float freeRoll = away * (1.0f - 0.6f * attack);
+                    const float freeLean = freeSwing * (1.0f - 0.7f * attack) + 0.10f * attack;
+                    const float hold = 1.0f - restHold;
+                    MatArm(twoHand(1, 0) * hold, freeRoll + (twoHand(1, 1) - freeRoll) * hold,
+                           freeLean + (twoHand(1, 2) - freeLean) * hold, out);
+                    return;
+                }
+                MatArm(twoHand(arm, 0), twoHand(arm, 1),
+                       twoHand(arm, 2) + (left ? 0.0f : restStep + aimGive), out);
                 return;
             }
             if (left && paired < 0.5f)
@@ -7673,12 +7746,13 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                 // and the gun points at the road by his thigh — the old carry held it a forearm's length in front of
                 // the hip, a ready pose that never relaxed. Raised to the aim the rest terms drop out and the
                 // carry/aim angles are what they were; a body with no rest (a pedestrian) keeps the old carry.
-                const float restHold = rest * (1.0f - attack);
                 const float carry = 0.26f + 0.05f * amp * (1.0f - attack) - 0.14f * restHold;
                 const float roll = 0.10f + 0.03f * attack + 0.04f * restHold;
+                // Turn 803: the rest hold swings with the step by the weapon's own share (restStep: a pistol at the
+                // thigh follows the walk, a baton more, a launcher barely) and the aimed gun gives a little.
                 MatTwistAndRoll(0.0f, left ? -roll : roll,
                                 carry + 0.20f * attack + bob * (1.0f - gunAim) + 0.05f * recoilClamped +
-                                    0.018f * still * breathe * restHold, out);
+                                    0.018f * still * breathe * restHold + restStep + aimGive, out);
             }
             return;
         }
@@ -7705,7 +7779,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             }
             else
             {
-                MatTwistAndRoll(0.0f, 0.08f, 0.22f + 0.10f * attack + bob, out);
+                // Turn 803: a bottle or a grenade carried at rest swings with the step by the weapon's own share.
+                MatTwistAndRoll(0.0f, 0.08f, 0.22f + 0.10f * attack + bob + restStep, out);
             }
             return;
         }
@@ -7761,8 +7836,19 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             if (twoHanded > 0.5f)
             {
                 const int arm = left ? 1 : 0;
-                const float fold = kTwoHandCarry[arm][3] + (kTwoHandAim[arm][3] - kTwoHandCarry[arm][3]) * attack;
-                MatRotationX(fold + (left ? 0.0f : 0.10f * recoilClamped), out);
+                float fold = twoHand(arm, 3) + (left ? 0.0f : 0.10f * recoilClamped);
+                if (left && restHold > 0.001f)
+                {
+                    const float freeFold = 0.16f + 0.20f * amp + elbow + 0.55f * run + 0.10f * attack;
+                    fold = freeFold + (fold - freeFold) * (1.0f - restHold);
+                }
+                else if (!left)
+                {
+                    // Turn 803: the rest hold's elbow lifts the gun to the hip as the walk turns into a run
+                    // (restTuck); the wrist takes the angle back (Hand), so the carried gun keeps pointing at the road.
+                    fold += restTuck;
+                }
+                MatRotationX(fold, out);
                 return;
             }
             if (left && paired < 0.5f)
@@ -7773,8 +7859,11 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             // The pistol's aim: 0.45 rad of elbow on top of the 0.62 carry (0.66 pointed the barrel 15-20 degrees up
             // over the target once the shoulders also took the chest lean out). Both elbows fold the same way, so
             // the paired pistols take the same fold on the left arm.
-            MatRotationX(0.62f - 0.30f * rest * (1.0f - attack) + 0.45f * attack + 0.22f * recoilClamped +
-                             0.10f * amp * (1.0f - attack) + 0.015f * still * breathe * rest * (1.0f - attack),
+            // Turn 803: at rest the elbow lifts the lowered gun with the run and with the arm's step (restTuck); the
+            // wrist takes the same angle back (Hand), so the gun keeps pointing at the road. Aiming it gives with
+            // aimGive.
+            MatRotationX(0.62f - 0.30f * restHold + 0.45f * attack + 0.22f * recoilClamped +
+                             0.10f * amp * (1.0f - attack) + 0.015f * still * breathe * restHold + restTuck,
                          out);
             return;
         }
@@ -7795,7 +7884,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                 MatRotationX(0.15f + 1.45f * pWind, out);
                 return;
             }
-            MatRotationX(0.95f + 0.15f * attack, out);
+            // Turn 803: the thrown weapon's arm tucks with the run at rest (kWeaponMotion's runFold).
+            MatRotationX(0.95f + 0.15f * attack + rest * (1.0f - attack) * runFold * run, out);
             return;
         }
         if (punch >= 0.0f)
@@ -7881,14 +7971,16 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         if (weapon > 0.0f && throwable < 0.5f && twoHanded > 0.5f)
         {
             const int arm = left ? 1 : 0;
-            const float wrist = kTwoHandCarry[arm][4] + (kTwoHandAim[arm][4] - kTwoHandCarry[arm][4]) * attack;
-            const float wristYaw = kTwoHandCarry[arm][5] + (kTwoHandAim[arm][5] - kTwoHandCarry[arm][5]) * attack;
-            MatTwistAndRoll(0.0f, wristYaw, wrist, out);
+            // Turn 803: the wrist takes back the rest hold's elbow tuck (right arm only), so a running body's gun
+            // stays pointed at the road.
+            MatTwistAndRoll(0.0f, twoHand(arm, 5), twoHand(arm, 4) - (left ? 0.0f : restTuck), out);
             return;
         }
         // The wrist follows the forearm with a lag, so the hand does not look welded on; holding a sight on a target
-        // the wrist is what steadies the gun, so the lag goes out as the aim comes up.
-        MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - gunAim), out);
+        // the wrist is what steadies the gun, so the lag goes out as the aim comes up. Turn 803: at rest the wrist
+        // also takes back the elbow's tuck (restTuck).
+        MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - gunAim) - restTuck,
+                     out);
         return;
     }
     if (strstr(pName, "Pelvis"))
@@ -8693,7 +8785,7 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
                       float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
                       float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall, float rest,
-                      float look)
+                      float look, int weaponType)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -8714,11 +8806,11 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
         for (int side = 0; side < 2; side++)
         {
             PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, rest, look,
-                             &resting[side]);
+                             weaponType, &resting[side]);
             if (guard > 0.004f)
             {
                 PrepareJointPose(side == 1, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f,
-                                 smoke, idle, rest, look, &fighting[side]);
+                                 smoke, idle, rest, look, weaponType, &fighting[side]);
             }
         }
     }
@@ -9847,7 +9939,7 @@ void Draw(const GLFuncs& gl)
                                          instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
                                          instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,
                                          instance.mClimbT, instance.mShock, instance.mAirFall, instance.mRest,
-                                         instance.mLook);
+                                         instance.mLook, instance.mWeaponModel);
             if (instance.mWeaponModel >= 0 && !instance.mProne)
             {
                 // Where the gun in this body's hand ends: a shot's flash and smoke come from here.

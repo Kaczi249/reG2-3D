@@ -7924,3 +7924,22 @@ into the dome without a curvature step (`cabin_top_scale_at` applies the cone bl
 half included). The rear screen over the cone is laid with `col_step = 0.1` (10 columns per pane) and
 `min_half = 0.0025` (the V's tip keeps a 5 mm width instead of collapsing, which had doubled two glass triangles).
 The other 82 models rebuild byte for byte.
+
+## Turn 803 — the weapon at rest and how each weapon walks, runs and aims
+
+**Two-handed rest hold** (`port/3D/models3d_draw.cpp` `kTwoHandRest`, `JointPose`): with `rest` 1 (the player, no AIM
+held) the two-handed guns — SMG, silenced SMG, shotgun, rocket launcher, flamethrower — are lowered to the right thigh
+(the one-handed rest hold's angles: roll 0.14, lean 0.12, elbow 0.32) with the left arm hanging free; they raise
+through the solved carry into the aim as `attack` comes on (`twoHand(arm, k) = carry + (aim − carry)·attack +
+(rest − carry)·restHold`, `restHold = rest·(1 − attack)`). A pedestrian (`rest` 0) keeps the carry pose.
+
+**Per-weapon motion** (`kWeaponMotion[11][3]`, indexed by `Instance::mWeaponModel` 0..10 and handed to the pose as
+`restSwing`, `runFold`, `aimSway`):
+- `restSwing` — how much the weapon arm swings with the step in the rest hold, as a share of a free arm's swing:
+  0.45 pistol/shocker, 0.42 dual pistols, 0.34 SMG, 0.30 silenced SMG, 0.24 shotgun, 0.22 flamethrower, 0.16 rocket
+  launcher, 0.55 baton/molotov/grenade.
+- `runFold` — the elbow lift as the walk turns into a run at rest (0.20 molotov/grenade … 0.36 SMG); the wrist takes the
+  same angle back, so the carried gun points at the road rather than at the horizon.
+- `aimSway` — the give of the aimed gun with the step (0.016 launcher … 0.030 pistol).
+`tools/models/pedpose.py` mirrors all of it (`TWO_HAND_REST`, `WEAPON_MOTION`, `weapon_type=`), and its two-hand
+tables are synced with the renderer's (they were the pre-turn-753 solve).
