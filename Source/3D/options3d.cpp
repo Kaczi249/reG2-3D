@@ -106,7 +106,20 @@ int DefaultRenderer()
 
 int Renderer()
 {
-#if defined(GTA2_PORT_SDL)
+#if defined(__ANDROID__)
+    // Turn 695: the Vulkan backend on a phone was measured at ~1 fps (an Adreno 616): the GL draw loop still runs
+    // as its capture (glGetUniformfv readbacks) and the shot is composited by a readback. A phone always renders
+    // with OPENGL; REG2_3D_VULKAN=1 still forces Vulkan for a measurement.
+    if (const char* pEnv = getenv("REG2_3D_VULKAN"))
+    {
+        if (pEnv[0] == '1')
+        {
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+#elif defined(GTA2_PORT_SDL)
     static int sValue;
     static unsigned sReadAt;
     static bool sRead;

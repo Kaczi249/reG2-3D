@@ -49,6 +49,9 @@
 #include "ImGuiDebug.hpp"
 #include "MapRenderer.hpp"
 #include "FrameProfiler.hpp"
+// reG2-3D (turn 695): the swap timing of DrawAndFlip under REG2_3D_PROF.
+#include <chrono>
+#include <stdlib.h>
 #include "SpriteRenderer.hpp"
 #include "NetUi.hpp"
 #include "Ped.hpp"
@@ -1107,7 +1110,26 @@ MATCH_FUNC(0x4DA7B0)
 void __stdcall DrawAndFlip()
 {
     gGame_0x40->Draw();
+#if defined(GTA2_PORT)
+    // reG2-3D (turn 695): the swap's own time under REG2_3D_PROF (a phone's eglSwapBuffers blocks on the GPU).
+    static const bool sSwapProf = getenv("REG2_3D_PROF") != nullptr;
+    static double sSwapMs;
+    static int sSwapFrames;
+    const auto swapT = sSwapProf ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+#endif
     pVid_FlipBuffers(gVidSys);
+#if defined(GTA2_PORT)
+    if (sSwapProf)
+    {
+        sSwapMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - swapT).count();
+        if (++sSwapFrames >= 120)
+        {
+            fprintf(stderr, "[gameprof-swap] swap %.2f ms\n", sSwapMs / 120.0);
+            sSwapMs = 0.0;
+            sSwapFrames = 0;
+        }
+    }
+#endif
     if (bSkip_lid || bSkip_top || bSkip_bottom || bSkip_left || bSkip_right)
     {
         pVid_ClearScreen(gVidSys, 0, 0, 0, 0, 0, gVidSys->field_48_rect_right, gVidSys->field_4C_rect_bottom);

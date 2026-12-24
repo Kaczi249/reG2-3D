@@ -2731,6 +2731,31 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     {
         return;
     }
+    // Turn 568: the top-down 3D frame (the game's 2D picture) runs no post pass: the camera follows the player every
+    // frame there, so the motion blur smeared its sprite cards (cars, bodies) — the same picture the Vulkan top-down
+    // frame already draws without a post pass (vk.mWithPost = !TopDownFrame()). The motion blur's previous camera
+    // still advances, so the first frame back in the 3D view does not blur along the stale one.
+    if (TopDownFrame())
+    {
+        if (getenv("REG2_3D_POSTDBG"))
+        {
+            static int sN;
+            if ((sN++ % 60) == 0)
+            {
+                fprintf(stderr, "[postdbg] skipped in top-down (%d)\n", sN);
+            }
+        }
+        AdvancePostCamera();
+        return;
+    }
+    if (getenv("REG2_3D_POSTDBG"))
+    {
+        static int sM;
+        if ((sM++ % 60) == 0)
+        {
+            fprintf(stderr, "[postdbg] post ran (%d)\n", sM);
+        }
+    }
     const GLFuncs& gl = Funcs();
     // The post pass draws straight into the game's own target, sampling the 3D target it is not attached to: a
     // second intermediate texture and a composite step after it only added a copy (and a place for a feedback loop).

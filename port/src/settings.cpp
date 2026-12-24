@@ -73,9 +73,16 @@ const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[
 #if defined(GTA2_PORT_SDL)
 // reG2-3D: the GRAPHICS page: PRESET, RENDERER, LIGHTING (MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS)
 // and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
+// reG2-3D (turn 695): Android renders the 3D view with OPENGL only, so the page has no RENDERER row there.
+#if defined(__ANDROID__)
+const Id kGraphicsSettings[] = {kPreset,
+                                kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
+                                kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
+#else
 const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
                                 kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
+#endif
 // reG2-3D: on the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound. The DISPLAY page holds SCREEN and HUD; the camera options are on the CAMERA page.
 #if defined(__EMSCRIPTEN__)
@@ -3035,8 +3042,9 @@ void Value(Id id, wchar_t* pOut)
             }
             break;
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER option
+        // reG2-3D (turn 695): what the backend really is — Android always renders with OPENGL (PortOptions3D::Renderer).
         case kRenderer3D:
-            Format(pOut, kValueLength, L"%ls", Translate(Screen(id) ? L"VULKAN" : L"OPENGL"));
+            Format(pOut, kValueLength, L"%ls", Translate(PortOptions3D::Renderer() != 0 ? L"VULKAN" : L"OPENGL"));
             break;
 #if defined(GTA2_PORT_SDL)
         case kTextureFilter:

@@ -5,6 +5,55 @@
 #include "3D/frame3d.hpp"
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
 #include "../port/src/rand/owner.hpp" // PortRand::Scope
+// reG2-3D (turn 695): the phone frame budget — where Game::Draw's time goes under REG2_3D_PROF.
+#include <chrono>
+#include <stdio.h>
+#include <stdlib.h>
+namespace
+{
+struct GameDrawProf
+{
+    bool mOn;
+    double mMs[6];
+    int mFrames;
+    GameDrawProf() : mOn(getenv("REG2_3D_PROF") != nullptr), mFrames(0)
+    {
+        for (double& v : mMs)
+        {
+            v = 0.0;
+        }
+    }
+    double Mark(std::chrono::steady_clock::time_point& t, int slot)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - t).count();
+        t = now;
+        mMs[slot] += ms;
+        return ms;
+    }
+    void Report()
+    {
+        if (!mOn || ++mFrames < 120)
+        {
+            return;
+        }
+        mFrames = 0;
+        double total = 0.0;
+        for (double v : mMs)
+        {
+            total += v;
+        }
+        fprintf(stderr,
+                "[gameprof] draw %.2f ms: grids %.2f, map %.2f, present %.2f, post %.2f, hud %.2f, end %.2f\n",
+                total / 120.0, mMs[0] / 120.0, mMs[1] / 120.0, mMs[2] / 120.0, mMs[3] / 120.0, mMs[4] / 120.0,
+                mMs[5] / 120.0);
+        for (double& v : mMs)
+        {
+            v = 0.0;
+        }
+    }
+};
+} // namespace
 #endif
 #include "ped_class.hpp"
 #include "AmbulanceService.hpp"
@@ -442,6 +491,12 @@ void Game::Draw()
     gSpriteManager->ResetDrawnSpriteCount();
     gSpriteRenderer->ResetAll();
 
+#if defined(GTA2_PORT)
+    // reG2-3D (turn 695): the frame budget split of Game::Draw, REG2_3D_PROF only.
+    static GameDrawProf sDrawProf;
+    auto profT = sDrawProf.mOn ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+#endif
+
     gSpriteGrid_3->DrawSpritesClipped();
     gSpriteGrid_2->DrawSpritesClipped();
     gSpriteGrid_1->DrawSpritesClipped();
@@ -450,11 +505,26 @@ void Game::Draw()
 
     pgbh_BeginScene();
 
+#if defined(GTA2_PORT)
+    if (sDrawProf.mOn)
+    {
+        sDrawProf.Mark(profT, 0);
+    }
+#endif
+
     gpMapRenderer->Draw(); // Note: Also seems to draw sprites
 
 #if defined(GTA2_PORT)
+    if (sDrawProf.mOn)
+    {
+        sDrawProf.Mark(profT, 1);
+    }
     // reG2-3D: the 3D picture replaces the world drawn so far, so everything that lies on the world comes after it.
     PortFrame3D::PresentTpp();
+    if (sDrawProf.mOn)
+    {
+        sDrawProf.Mark(profT, 2);
+    }
     // Port: HEAT HAZE over fires and blasts, on the world but not on the HUD.
     PortHeatHaze::Draw();
     if (!bExplodingScoresOff && !PortFrame3D::TppActive()) // reG2-3D: they are placed with the top-down camera
@@ -465,6 +535,12 @@ void Game::Draw()
         gExplodingScorePool->DrawExplodingScores();
     }
 
+#if defined(GTA2_PORT)
+    if (sDrawProf.mOn)
+    {
+        sDrawProf.Mark(profT, 3);
+    }
+#endif
     gHud_2B00->DrawGui(); // user
 
     if (bDo_mike)
@@ -477,9 +553,20 @@ void Game::Draw()
     {
         gPortDrawOverlay(); // what the network game draws over the frame
     }
+    if (sDrawProf.mOn)
+    {
+        sDrawProf.Mark(profT, 4);
+    }
 #endif
     pgbh_EndScene();
     FreeSurface();
+#if defined(GTA2_PORT)
+    if (sDrawProf.mOn)
+    {
+        sDrawProf.Mark(profT, 5);
+        sDrawProf.Report();
+    }
+#endif
 }
 
 MATCH_FUNC(0x4B9380)
