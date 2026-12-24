@@ -24510,3 +24510,46 @@ the flank.
 with the lamps inboard) — it narrows the dome over the wheels where the sprite's own plan is 30 px: Bug 0.978 → 0.972,
 Big Bug 0.953 → 0.944; the headlamps laid on the bonnet at the sprite's painted warm blobs (x ±0.05, z −0.26) — the
 user's turn-506 rule (no lamps on a bonnet or a boot lid) and the plan paint already carries those blobs.
+
+## Turn 703 — the end wall of the passage and its ceiling come back as fills (`gap:wall`, `gap:ceiling`)
+
+**What was wrong** (user: "dlaczego tu nie ma tekstury na ścianie, skoro powinna być? zweryfikuj bake3d i sprawdź co ją usuwa; trzeba też dodać teksturę na suficie jako wypełnienie — tutaj top-down nic nie rysuje, a chcę żeby była widoczna w 3D").
+At bil cell 45,102 lvl 2 (standing on the lvl-1 lid at z = 2.0, yaw 183° looking south down the passage under the
+ramp at 43..45,101 lvl 3):
+- the passage ends at plane y = 100: the `bottom` faces (+y) of blocks (43,99)..(45,99) lvl 2, words `0c00` (tile 0
+  + wall + bullet) — the map's own collider, blank in the top-down picture (`GetTile(0) == 0`), so the 3D view had
+  no triangle there: `pick 0.5 0.45/0.50/0.55` returned `none` and the "wall" was a see-through dark band;
+- the ceiling over the southern cell (43..45,100 lvl 3, own lid tile 0, wall art 165) had no `underside` face:
+  `pick 0.5 0.24` returned `none` too (the ceiling over y = 101..102 was there: `gap:lid` 703/109 at z = 2.98).
+
+**What removes it (bake3d).** `Source/3D/world3d_bake.cpp` (turn 629) no longer invents any geometry — the bake's
+own tile-0 collision-wall pass (`REG2_3D_COLLISIONWALLS`) was deleted and the bake draws only the game's own
+faces (what `MapRenderer` draws, i.e. nothing for a tile-0 face) plus the rows of `facefills_<map>.csv`. The rows
+were removed from the fill files by t699 (`62d5a19bd`: `bridge:wall` dropped) and t700 (`6a429187b`: the
+`gap:top`+`gap:lid` pair dropped, leaving only `gap:lid` on blocks with a lid of their own); bil.csv went
+26 876 -> 22 695 -> 6 900 rows. The reader itself was fine — it paints every row it reads (the wil `bridge:road`
+lid that hid the door wall at 31,88 in t698 was a lid fill, not a wall fill, and stays out).
+
+**What changed** (`tools/editor3d/mapeditor3d.py`, `auto_fill` + new `wall_art_tile`, `covered_above`,
+`ceiling_fill`): three kinds, nothing else:
+- `gap:lid` — unchanged (underside of a block with its own painted lid over open room below, tile from
+  `wall_art_tile`: own wall, facade under it, common wall);
+- `gap:ceiling` — underside of a flat block with no lid of its own but wall art, over open room
+  (`has_room_below && under_open_below`) and with a painted lid somewhere over its column (`covered_above`, so the
+  underside can never read as a slab from above); bil 247 cells, the corridor's 43..45,100 lvl 3 -> tile 165;
+- `gap:wall` — a flat block's tile-0 `wall`/`bullet` face facing air when the block is under a deck (`deck_above`)
+  or over open room (`room`): the exact set t699's `bridge:wall` + t700's `beam:wall` covered (bil 5 779, same as
+  the old 5 780 minus one non-flat block; ste 4 868, wil 4 316 — identical to the old set). Every one carries the
+  wall bit (none is bullet-only) and none has art on the opposite face of the same plane, so a fill there can
+  neither open a passage nor z-fight a painted wall — the corridor's 43..45,99 lvl 2 `bottom` faces -> tile 109.
+No `gap:top`, `bridge:road` or `bridge:diagonal` rows are written (the wil lid at 31,88 stays gone).
+
+**Measured.** All 17 maps regenerated (`tools/editor3d/autofill.py`, also into `<data>/facefills_<map>.csv` and
+`assets/facefills/`): bil 6 900 -> **12 926** fills (`gap:lid` 6 900, `gap:ceiling` 247, `gap:wall` 5 779), ste
+6 640 + 326 + 4 868 = 11 834, wil 7 694, 17 maps 102 647 rows. Hidden run (bil, 45.01 102.12 2.46, yaw 3.193,
+pitch -0.106, dist 0.78, `REG2_3D_COORDS=1`): log `map edits: 12926 of 12926 faces painted from
+data/facefills_bil.csv (0 skipped)`; picks — v 0.21..0.27 -> (44/45,100) `underside` tile **165**
+(`gap:ceiling`), v 0.29..0.55 -> (44,100) `+y` tile **109** (`gap:wall`), where both were `none` before; HUD
+`see 44,100 lvl 2 +y tile 109 FILL 2.93`, `block 44,99 lvl 2 face bottom shape 00 flat word 0c00`,
+`fill tile 109 rot 0 flip 0 gap:wall`. The ceiling over the passage now reads as brick (165) and the end wall as
+the district's common wall (109) instead of the void.

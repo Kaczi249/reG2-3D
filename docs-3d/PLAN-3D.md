@@ -1883,3 +1883,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      gry'owego `lamp_px` (Bug 21 px, Big Bug 25 px), poprowadzona po cięciwach stacji; `fender()` zwraca stacje i
      offset. Bug 0.9769 → 0.9782, Big Bug 0.9559 → 0.9561; flota 392 905 tris (było 393 213), slivers 16 916
      (było 16 994), 0 crossings.
+703. Ściana końca przejścia i sufit nad nim wracają jako wypełnienia: `auto_fill` pisze znów `gap:wall` (ściana
+     z kaflem 0 z bitem wall/bullet pod pokładem lub nad otwartą przestrzenią, zwrócona w powietrze — 43..45,99 lvl 2
+     bottom → 109) i nowy `gap:ceiling` (spód płaskiego bloku bez wieka, ale z kaflem na ścianie, nad otwartą
+     przestrzenią i z pomalowanym wiekiem nad kolumną — 43..45,100 lvl 3 underside → 165); `gap:lid` bez zmian,
+     bez `gap:top`/`bridge:road`. bil 6 900 → 12 926 (gap:lid 6 900, gap:ceiling 247, gap:wall 5 779), 17 map
+     102 647; w grze `pick` na suficie 165 i ścianie 109 tam, gdzie było `none`; bake 12 926/12 926 (0 skipped).

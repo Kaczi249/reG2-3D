@@ -1023,46 +1023,76 @@ def _real_tile(tile, fallback):
     return tile if 0 < tile < 992 else fallback
 
 
+def wall_art_tile(m, i, level):
+    """The block's own wall tile, then the facade under it, then the map's common wall tile. A ceiling takes a
+    wall tile, never the lid's: the big roofs of this district have pale glass/sky lids (886, 893) and an
+    underside painted with one reads as sky from the street."""
+    for sd in range(4):
+        w = m.word(i, sd)
+        if (w & TILE_MASK) != 0:
+            return w & TILE_MASK
+    x, y = m.bx[i], m.by[i]
+    for low in range(level - 1, -1, -1):
+        j = m.block_at(x, y, low)
+        if j < 0:
+            continue
+        for sd in range(4):
+            w = m.word(j, sd)
+            if (w & TILE_MASK) != 0:
+                return w & TILE_MASK
+    return m.common_wall_tile()
+
+
+def covered_above(m, i):
+    """A painted lid somewhere over this column: the underside can then never read as a slab in the air from
+    above — the roof over it hides it."""
+    x, y = m.bx[i], m.by[i]
+    for up in range(m.bl[i] + 1, 8):
+        j = m.block_at(x, y, up)
+        if j >= 0 and (m.lid[j] & TILE_MASK) != 0:
+            return True
+    return False
+
+
+def ceiling_fill(m, hit, kind):
+    """One underside record at the block's bottom, tile from `wall_art_tile` (never the lid's, never a sprite id)."""
+    rec = fill_record(m, hit, kind)
+    tile = _real_tile(wall_art_tile(m, m.block_at(hit[0], hit[1], hit[2]), hit[2]), m.common_wall_tile())
+    rec["tile"] = tile & TILE_MASK
+    rec["word"] = tile & TILE_MASK
+    rec["mode"] = 0
+    rec["flags"] = 0
+    return rec
+
+
 def auto_fill(m):
-    """The conservative fill set (turn 700): only the faces that are a real hole with a lid of the block's own
-    hiding them — the underside of a block whose lid is painted and which has open room below it (`gap:lid`, tile
-    from the block's own wall, then the facade under it, then the map's common wall). Nothing is invented: no lids
-    where the map has none, no flanks, no road decks — those added texture where the original has nothing and were
-    pulled out after the door wall at 31,88 was covered by one of them."""
+    """The fill set (turn 702): every face the top-down picture never draws, the 3D view shows and the map leaves
+    without a tile:
+    - `gap:lid` — the underside of a block whose lid is painted and which has open room below it (a bridge deck, a
+      roof over a street);
+    - `gap:ceiling` — the underside of a block with no lid of its own but with wall art (a tunnel roof), over
+      open room and with a painted lid above it (the roof hides the underside from above);
+    - `gap:wall` — a tile-0 wall with the wall/bullet bits (the map's own collider) under a deck or over open room,
+      facing air: invisible in the top-down picture, a see-through hole in 3D.
+    Nothing else is invented: no lids where the map has none (the road decks and gap:top pairs of turns 686-700 put
+    texture where the original has none — the wil door wall at 31,88 was hidden by one of those lids)."""
     out = []
     for i in range(m.count):
         x, y, level = m.bx[i], m.by[i], m.bl[i]
-        if (m.lid[i] & TILE_MASK) == 0:
-            continue
-        if not (has_room_below(m, i) and under_open_below(m, i)):
-            continue
-        wall_tile = 0
-        for sd in range(4):
-            w = m.word(i, sd)
-            if (w & TILE_MASK) != 0:
-                wall_tile = w & TILE_MASK
-                break
-        if wall_tile == 0:
-            for low in range(level - 1, -1, -1):
-                j = m.block_at(x, y, low)
-                if j < 0:
-                    continue
-                for sd in range(4):
-                    w = m.word(j, sd)
-                    if (w & TILE_MASK) != 0:
-                        wall_tile = w & TILE_MASK
-                        break
-                if wall_tile:
-                    break
-        if wall_tile == 0:
-            wall_tile = m.common_wall_tile()
-        rec = fill_record(m, (x, y, level, SIDE_UNDER), "gap:lid")
-        wall_tile = _real_tile(wall_tile, m.common_wall_tile())
-        rec["tile"] = wall_tile & TILE_MASK
-        rec["word"] = wall_tile & TILE_MASK
-        rec["mode"] = 0
-        rec["flags"] = 0
-        out.append(rec)
+        shape = block_shape(m.slope[i])
+        room = has_room_below(m, i) and under_open_below(m, i)
+        if room and (m.lid[i] & TILE_MASK) != 0:
+            out.append(ceiling_fill(m, (x, y, level, SIDE_UNDER), "gap:lid"))
+        if shape == "flat":
+            if room and (m.lid[i] & TILE_MASK) == 0 and covered_above(m, i) \
+                    and any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
+                out.append(ceiling_fill(m, (x, y, level, SIDE_UNDER), "gap:ceiling"))
+            if deck_above(m, i) or room:
+                for side in range(4):
+                    w = m.word(i, side)
+                    if (w & TILE_MASK) == 0 and (w & (BIT_WALL | BIT_BULLET)) != 0 \
+                            and face_visible(m, i, side, GAP_OPTS):
+                        out.append(fill_record(m, (x, y, level, side), "gap:wall"))
     return out
 
 
