@@ -4313,7 +4313,20 @@ enum StaticPropKind
     kPropModel = 1,
     kPropPhone = 2,
     kPropTrafficLamp = 3,
+    kPropPickup = 4,
 };
+
+// The pickups that carry a 3D model (tools/models/blender/build_weapon.py writes the hand weapons' and the car
+// smg's, build_pickup.py the rest): objects 200..210 are weapon_type 0..10 lying in the street, 215..218 the four
+// car-weapon pickups (car bomb, oil stain, mines, car smg) and 228..240 the thirteen powerup medals (Ped's
+// HandlePickupCollision: model - 200 is the weapon, model - 228 the powerup). The remaining pickup definitions
+// (211..214, 219..227, 241..244 — weapon types the game never places, and the placeholder letter tiles of the
+// code_obj1 atlas) stay their sprite card.
+bool IsModelledPickup(int objectIdx)
+{
+    return (objectIdx >= 200 && objectIdx <= 210) || (objectIdx >= 215 && objectIdx <= 218) ||
+           (objectIdx >= 228 && objectIdx <= 240);
+}
 
 // A static map object's 3D model, from its definition index. A bush the player can be pushed through (`bush_11`) and
 // the one that moves when something hits it (`moving_bush_123`) become the two shrub shapes; every phone state (all
@@ -4371,6 +4384,11 @@ int StaticPropModel(int objectIdx, int* pKind)
         model = PortModels3D::FindObject(2);
         kind = kPropModel;
     }
+    else if (IsModelledPickup(objectIdx))
+    {
+        model = PortModels3D::FindObject(objectIdx);
+        kind = kPropPickup;
+    }
     if (pKind)
     {
         *pKind = kind;
@@ -4398,7 +4416,8 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
         {
             sVegLogged++;
             fprintf(stderr, "[objdbg] object %d drawn as %s model %d at %.1f %.1f\n", objectIdx,
-                    kind == kPropPhone         ? "phone"
+                    kind == kPropPickup        ? "pickup"
+                    : kind == kPropPhone       ? "phone"
                     : objectIdx == objects::traffic_light_hull_170   ? "traffic hull"
                     : kind == kPropTrafficLamp   ? "traffic lamp"
                     : objectIdx == objects::crusher_piston_142      ? "crusher piston"
@@ -4463,6 +4482,28 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
         }
         PortModels3DDraw::AddObject(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle, colours, glow);
     }
+    else if (kind == kPropPickup)
+    {
+        // The pickup turns about the vertical axis through the eight code_obj1 frames: Object::UpdateAnimation
+        // advances mFrameIdx / mFrameCounter on the game's own tick, and that phase is the picture the top-down
+        // view would be showing, so the model steps in time with it (the game's 8 frames are one turn). A pickup
+        // the game holds on one frame stays still, as its sprite does. It also floats: the icon hovers off the
+        // pavement, each one a little out of step with its neighbour.
+        const ObjectDefinition* pDef = pObject->mDefinition;
+        const Object_8* pO8 = pObject->mpAny.o8;
+        float spin = 0.0f;
+        if (pO8 && pDef->mNumFrames > 1)
+        {
+            const int step = pDef->mNextFrameMax > 0 ? pDef->mNextFrameMax : 1;
+            const float phase =
+                (static_cast<float>(pO8->mFrameIdx) + static_cast<float>(pO8->mFrameCounter) / step) / pDef->mNumFrames;
+            spin = phase * 6.2831853f;
+        }
+        const float hoverClock = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f +
+                                 static_cast<float>(reinterpret_cast<uintptr_t>(pObject) % 628) * 0.01f;
+        const float hover = 0.025f + 0.03f * (0.5f + 0.5f * sinf(hoverClock * 1.8f));
+        PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p) + hover, 1.0f, spin);
+    }
     else
     {
         PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle);
@@ -4490,7 +4531,7 @@ void AddStaticObjectModels()
     const int poolCount = static_cast<int>(sizeof(gObject_2C_Pool->mPool) / sizeof(gObject_2C_Pool->mPool[0]));
     static const bool sStaticDbg = getenv("REG2_3D_STATICDBG") != nullptr;
     int added = 0;
-    int kindCounts[4] = {0};
+    int kindCounts[5] = {0};
     for (int i = 0; i < poolCount; i++)
     {
         const Object& object = gObject_2C_Pool->mPool[i];
@@ -4514,15 +4555,17 @@ void AddStaticObjectModels()
         }
         AddStaticPropModel(p, &object, pSpriteTexture, objectIdx, model, kind);
         added++;
-        if (kind >= 0 && kind < 4)
+        if (kind >= 0 && kind < 5)
         {
             kindCounts[kind]++;
         }
     }
     if (sStaticDbg && (sFramesDrawn % 120) == 0)
     {
-        fprintf(stderr, "[static] %d pool props added (plain %d, phone %d, traffic lamp %d) of %d pool entries", added,
-                kindCounts[kPropModel], kindCounts[kPropPhone], kindCounts[kPropTrafficLamp], poolCount);
+        fprintf(stderr, "[static] %d pool props added (plain %d, phone %d, traffic lamp %d, pickup %d) of %d pool "
+                        "entries",
+                added, kindCounts[kPropModel], kindCounts[kPropPhone], kindCounts[kPropTrafficLamp],
+                kindCounts[kPropPickup], poolCount);
         if (gViewCamera)
         {
             fprintf(stderr, ", game view x %.1f..%.1f y %.1f..%.1f", gViewCamera->mViewBounds.mLeft.ToFloat(),
@@ -7159,13 +7202,16 @@ bool HideSprite(void* pSprite)
                         const bool twoHanded = type == weapon_type::smg || type == weapon_type::silence_smg ||
                                                type == weapon_type::shotgun || type == weapon_type::rocket ||
                                                type == weapon_type::flamethrower;
-                        weapon = throwable ? 3.0f : (paired ? 4.0f : (twoHanded ? 2.0f : 1.0f));
                         // The shape in the hand is the weapon's own: weapons/wpn_<type>.glb, one model per
-                        // weapon_type (tools/models/blender/build_weapon.py) drawn from the game's own weapon
+                        // weapon_type 0..10 (tools/models/blender/build_weapon.py) drawn from the game's own weapon
                         // icons — so the SMG is a machine pistol, the shotgun has its pump and stock, the rocket
-                        // launcher is a tube with a scope and so on. A type with no hand shape (the car weapons)
-                        // stays empty-handed.
-                        weaponModel = type >= 0 && type <= weapon_type::dual_pistol ? type : 0;
+                        // launcher is a tube with a scope and so on. A type with no hand shape at all (the car
+                        // weapons 15..18, the tank's and the fire truck's guns, which are fired from a vehicle)
+                        // stays empty-handed and the arms keep their free pose: before, every one of them fell
+                        // through to wpn_0 and a driver-less ped swung a pistol he did not hold.
+                        const bool handWeapon = type >= 0 && type <= weapon_type::dual_pistol;
+                        weapon = handWeapon ? (throwable ? 3.0f : (paired ? 4.0f : (twoHanded ? 2.0f : 1.0f))) : 0.0f;
+                        weaponModel = handWeapon ? type : -1;
                         attack = pPed->mBf21C.bAttacking ? 1.0f : 0.0f;
                         if (throwable && pPed->mPlayer && pPed->mPlayer->GetThrowCharge() > 0)
                         {

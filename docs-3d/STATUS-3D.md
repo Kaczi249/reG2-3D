@@ -25805,3 +25805,84 @@ LAYOUT captures for AUTO (Xbox), PLAYSTATION and NINTENDO, ON FOOT and IN A CAR.
 2400×1080): V via the API key toggles 2D/3D both ways; a virtual pad's R3 (`GTA2_INPUT 620:pad.rightstick:10`,
 `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` for the unfocused window) toggles the view; pause pages render cleanly;
 HUD screenshot shows the enlarged minimap/bars.
+
+
+## Turn 742 — the weapons repaired (closed solids, honest caps) and every pickup on the street gets a 3D model
+
+**What was wrong.** The eleven `wpn_*.glb` models came out of `build_weapon.py` as shells: `tube()`/`bore()`/`coil()`
+defaulted to `cap=(False, False)` and most callers never turned caps on, so every barrel, scope, can and tank was an
+open pipe; `finish()` never recomputed face normals (n-gon caps and mirrored sides exported with inverted winding),
+the `profile_x()` side plates were single faces (a plate seen from behind was invisible), and the smooth tubes of the
+sheet renderer were shaded flat. `weapon_sheet.py` clamped colours with `max(0.24, c * 3.0)`, turning `wpn_dark`,
+`wpn_grip` and `wpn_hose` into the same grey and hiding contrast errors. In the port: a pedestrian with a weapon
+outside `0..dual_pistol` (the car weapons 15..18) fell through to `weaponModel = 0` and swung a pistol he does not
+hold; and on the street the pickups were only ever the `code_obj1` sprite card — no 3D pickup existed, neither for the
+hand weapons (objects 200..210), nor the car-weapon pickups (215..218) nor the thirteen powerup medals (228..240).
+A pickup's own materials (`wpn_`, and none existed for `pwr_`/`pck_`) also got the authored-object procedural grime
+`uGrime`, with no specular, no glow and no self-lit lift, so a flame, a live coil or a medal's emblem would not read
+in the shade.
+
+**Weapons (`tools/models/blender/build_weapon.py`).** `tube()` caps both ends by default and splits rings at creases
+above 35° (a real edge on the silhouette instead of a smeared normal), `coil()` steps `bumps * 4` with its own
+`rx_scale`, `profile_x()` plates are thin closed slabs (outer face, inner face, side walls) instead of single faces,
+`bore()` is capped; new `ball()` and `torus()` helpers, new material `wpn_label` for the molotov's paper band, and a
+`DESIGN_Z` global so `wpn_8` can be authored in its shifted design space without a post-hoc vertex shift.
+`finish()` now takes the anchor in rest space (`(HX, -HZ, HY)`), runs `bmesh.ops.recalc_face_normals`, triangulates
+n-gons with `EAR_CLIP` and updates every face normal — the exported caps are closed and wound outward. `BUDGET` went
+700 → 900. Per-model repairs: **wpn_0** ejection port on the slide's top, serrations as flank slots, a magazine base
+plate, a recoil guide rod and a muzzle crown ring; **wpn_1** the raised top slab reworked, a folded wire stock (two
+rails, butt plate, front sight post); **wpn_2** muzzle collar and mouth disc, flared rear Venturi nozzle with its
+disc, two clamp bands, a shoulder pad, a scope tube with tapered bells and eyepiece, and a profiled `FOREGRIP2`
+replacing the flat plate over the support point; **wpn_3** a 19.6 mm body, an elliptical emitter (`rx = 0.85 rz`) with
+a ball electrode and full-width live bands; **wpn_4** material renamed to `wpn_label` (`wpn_dark` dropped); **wpn_5**
+faceted body with a torus pull ring and inner ring instead of the flat oval; **wpn_6** the wrist offset raised so the
+stock clears the palm; **wpn_7** a ribbed handle (16 stations, three ribs), a guard disc and a ball dome emitter;
+**wpn_8** authored with `DESIGN_Z = 0.021`, a compact dome fore grip and the hose on both flanks; **wpn_9** shorter
+grip, tapered suppressor end ring and a profiled `WELL9`; **wpn_10** the comp is steel, the gas ports sit in the
+slope, the ejection port moved to the slide's flank. Measured: tris 496, 560, 892, 520, 372, 524, 452, 780, 816, 584,
+440 (6 436 total, max 892 ≤ 900); `modelsheet.analyse`: **open 0, inverted 0, degenerate 0** on all eleven; `finish()`
+support gaps wpn_1 0.29, wpn_2 0.47, wpn_6 1.95, wpn_8 0.06, wpn_9 0.29 mm.
+
+**Pickups (`build_weapon.py` + new `tools/models/blender/build_pickup.py`).** `export_pickup()` in `build_weapon.py`
+writes the same solid twice: once in the hand (`wpn_<n>.glb`) and once as the street pickup
+(`assets/models/objects/obj_<200+n>.glb`), turned out of the hand frame into the rest frame (the gun's top becomes +y,
+the muzzle −z: a pure +90° turn about x), centred in x/z with its lowest point on y = 0, pitched 25° nose-up and
+rolled 18° so the spinning silhouette reads, and scaled to the pickup's `code_obj1` sprite size in cells with a light
+compression — `0.40 + (px/64 − 0.42) × 0.70` (200 0.390, 201 0.413, 202 0.609, 203 0.478, 204 0.369, 205 0.281, 206
+0.609, 207 0.390, 208 0.499, 209 0.522, 210 0.413). The car smg (weapon_type 18) is the smg's own geometry recoloured
+(`wpn_blued` → new `wpn_orange`, `wpn_metal` → `wpn_orange_light`) as `obj_218.glb`. `build_pickup.py` builds the
+thirteen powerup medals as 16-gon bevel-risen discs (`MEDAL_R` 0.230, 0.47 cells, 228..240: dark-gold X, walking
+figure, heart, shield, key, `$`, glowing capsule, standalone lime X, slotted red X, lightning bolt, raised hand,
+gold ring with a dark-glasses head, three-finger hand) and the three other car-weapon pickups (215 dynamite bundle
+0.39, 216 oil canister 0.35, 217 mine 0.35); materials `pwr_*` (gold, orange, red, cyan, green, purple, lime, navy,
+light, dark, steel and `pwr_glow`/`pwr_glow_cyan`) and `pck_*` (red, olive, brass, steel, light, wires). Measured:
+16 models, 7 732 tris, max 720 (obj_229), every file open 0 / inverted 0 / no unused material slot.
+
+**Sheet (`tools/models/weapon_sheet.py`).** `model_triangles()` lifts colours with `c ** 0.55` and passes the vertex
+normals so the tubes shade smoothly. New `--pickups` mode prints one row of the game's eight `code_obj1` frames over a
+row of the same model turned through eight 45° yaws, every pickup at one `--cellpx` scale (the grenade small, the
+launcher long) — `--atlas <dump>` draws the sprite rows, without it the model rows alone.
+
+**Renderer.** `port/3D/frame3d.cpp`: `StaticPropKind::kPropPickup`, `IsModelledPickup(objectIdx)` = 200..210,
+215..218, 228..240 (the placeholder letters 211..214, 219..227, 241..244 deliberately keep their sprite card),
+`StaticPropModel` returns `FindObject(objectIdx)` — so `HideSprite` hides the pickup sprite as it already does for the
+other modelled props, and a missing `.glb` falls back to the card. `AddStaticPropModel`'s pickup branch turns the model
+through the game's own animation phase (8 frames = one turn: `(mFrameIdx + mFrameCounter / mNextFrameMax) / mNumFrames`,
+so it steps with the sprite frame the top-down view would show; a pickup held on one frame stays still) and hovers it
+0.025 + 0.03 cells on a per-object-offset sine of `SDL_GetTicks`. `kindCounts` widened to 5, debug print extended.
+Weapon bug: `handWeapon = type >= 0 && type <= dual_pistol`; anything else (car weapons 15..18) now sets
+`weaponModel = -1` and `weapon = 0.0f` — empty hands with the free arm pose.
+`port/3D/models3d_draw.cpp`: `PickupMaterials` (name prefix `wpn_`/`pwr_`/`pck_`), `PickupSpec` (gold/brass/orange/
+coil 0.70/88, metal/blued/steel 0.55/72, bottle 0.80/110, tank/grenade 0.32/44, dark 0.26/38, else 0.14/26),
+`PickupGlow` (flame warm, coil cold blue-white, `pwr_glow*` in its own colour, gently pulsing on `sClock`) and
+`PickupSelfLit` (0.70 for the glowing parts, 0.32 for gold/brass/pwr_orange/pwr_light, 0.28 otherwise). The generic
+loop applies them to kind-2 pickup meshes and switches `uGrime` off for them; the hand-weapon loop uses the same
+table and uploads `uSelfLit`/`uGlow`/`uGlowColour` per mesh (reset after the loop), so the molotov's rag and the
+shocker's coil light themselves in the fist too.
+
+**Measured / verified.** `tools/build3d.sh` clean. Hidden run (API 4599): `[models3d] 138 models, 566721 triangles,
+0 failed`; `[static] 381 pool props added (plain 136, phone 18, traffic lamp 112, pickup 115)`. In-game TPP shots of
+obj_201 (smg), obj_233 (`$` medal), obj_234 (pulsing capsule medal), obj_231 (shield): the pickups stand as spinning
+3D models over the pavement, their sprites hidden; a frame-state log of obj_201 showed `mFrameIdx` cycling 0..7 with
+`mNextFrameMax` 4 (the spin phase advances with the game's animation). The pickup sheet renders 28 pickups (model rows
++ sprite rows from a fresh `REG2_3D_DUMPATLAS` dump).

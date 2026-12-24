@@ -2137,3 +2137,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      dostaje HYBRID (klawiatura+mysz = mouse aim, pad = twin stick przez `port_PadMode`); nowa kontrolka 18
      CAMERA VIEW na V / R3 wołająca `PortFrame3D::RequestViewToggle()`; GAMEPAD LAYOUT narysowany od nowa
      proceduralnie z tabel `PadSpec` (Xbox/PlayStation/Nintendo, widok pieszo/auto, etykiety z geometrii).
+742. Broń od nowa w detalach (zamknięte rury z czapkami i podziałem na zgięciach, profile jako płyty, normy po
+     `recalc_face_normals`, budżet 900; wpn_0..10 poprawione: porty, kolby, dysze, celowniki, chwyty, kompensatory),
+     pickupy 3D dla TPP: `export_pickup` w `build_weapon.py` (obj_200..210 + obj_218 w mosiądzu broni auta) i nowy
+     `build_pickup.py` (13 medali powerupów 228..240 + car_bomb/oil/car_mines 215..217) w skali sprite'ów
+     `code_obj1`; renderer: `kPropPickup` dla 200..210/215..218/228..240 (obrót z fazy animacji obiektu, lewitacja),
+     `weaponModel = -1` dla broni nie-ręcznych, materiałom pickupów własny spec/glow/self-lit zamiast grime'u;
+     `weapon_sheet.py --pickups` (8 klatek sprite'a nad 8 kątami modelu).

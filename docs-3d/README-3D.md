@@ -7231,3 +7231,44 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   pad in a 100×64 design box driven by `PadSpec kPads[kPadKinds]` (Xbox, PlayStation, Nintendo — face labels and
   colours/glyphs, shoulder names, stick/d-pad/face/Back/Start positions), shared `kShoulder` boxes and `AnchorAt()`
   deriving the leader lines from the same geometry. Nintendo: left stick high, d-pad low, B/A/X/Y diamond.
+
+## Turn 742 — the weapons as closed solids, and 3D pickups on the street (weapons, car weapons, powerup medals)
+
+- **Every weapon is a closed solid.** `tools/models/blender/build_weapon.py`: `tube()`/`bore()`/`coil()` cap both
+  ends by default, split a ring at creases over 35°, `profile_x()` plates are closed slabs. `finish()` runs
+  `recalc_face_normals`, triangulates n-gons (`EAR_CLIP`) and updates the normals before export, so
+  `modelsheet.analyse` reads open 0 / inverted 0 / degenerate 0 on all eleven `wpn_*.glb`. Triangle budget
+  `BUDGET = 900` (was 700): 496, 560, 892, 520, 372, 524, 452, 780, 816, 584, 440 (total 6 436). New material
+  `wpn_label` (the molotov's paper band), new helper materials for the car smg pickup `wpn_orange` and
+  `wpn_orange_light`.
+- **The street pickups are models too.** The same builder exports the gun in the rest frame as
+  `assets/models/objects/obj_<200+type>.glb` (`export_pickup()`: +90° about x so the top is +y and the muzzle −z,
+  centred in x/z, lowest point on y = 0, pitched 25° and rolled 18°, scaled to the `code_obj1` sprite's size in
+  cells `0.40 + (px/64 − 0.42) × 0.70` — 200..210 0.281..0.609 cells). The car smg (weapon_type 18) is `obj_218.glb`,
+  the smg recoloured into the car-weapon brass.
+- **New `tools/models/blender/build_pickup.py`** — the pickups with no hand shape: objects 215..217
+  (`obj_215` dynamite, `obj_216` oil canister, `obj_217` mine) and the thirteen powerup medals 228..240
+  (`MEDAL_R` 0.230 = 0.47 cells, 16-gon bevel-risen disc with a raised emblem, materials `pwr_*`: gold, gold_dark,
+  orange, orange_dark, orange_light, red, red_light, cyan, cyan_light, green, green_light, purple, lime, navy,
+  blue_light, light, dark, steel, glow, glow_cyan) plus `pck_*` (red, dark, steel, light, olive, olive_light, brass,
+  wire_red, wire_green). 16 models, 7 732 tris, max 720. Run: `blender -b --factory-startup --python-exit-code 1
+  --python tools/models/blender/build_pickup.py [-- out_dir]`.
+- **Pickup models in the port.** `port/3D/frame3d.cpp: IsModelledPickup()` = objects 200..210, 215..218 and
+  228..240 (the placeholder letters 211..214, 219..227, 241..244 keep their `code_obj1` card), `StaticPropKind::
+  kPropPickup`, `StaticPropModel` → `FindObject(objectIdx)`. `AddStaticPropModel`'s pickup branch spins the model
+  through the game's own animation phase (`(mFrameIdx + mFrameCounter / mNextFrameMax) / mNumFrames`, 8 frames = one
+  turn, matching the sprite frame the top-down view shows) and hovers it 0.025 + 0.03 cells on a per-object-offset
+  sine of `SDL_GetTicks`. `REG2_3D_STATICDBG` now prints the pickup count. As with every modelled prop,
+  `HideSprite` hides the pickup sprite once a model exists; a missing `.glb` falls back to the sprite card.
+- **A non-hand weapon is empty-handed.** `frame3d.cpp` only assigns `weaponModel = type` for
+  `type <= weapon_type::dual_pistol`; car weapons 15..18 (and anything else) now give `weaponModel = -1` and
+  `weapon = 0.0f` instead of falling through to the pistol model.
+- **Pickup materials: spec, glow and self-lit, no grime.** `port/3D/models3d_draw.cpp: PickupMaterials()` (names
+  starting `wpn_`/`pwr_`/`pck_`), `PickupSpec()`, `PickupGlow()` (flame warm, coil cold blue-white, `pwr_glow*` in
+  its own colour), `PickupSelfLit()` (0.70 glowing parts, 0.32 gold/brass/orange/pwr_light, 0.28 rest). The generic
+  loop applies them to pickup meshes and turns `uGrime` off for them; the hand weapon loop uses the same table and
+  uploads `uSelfLit`/`uGlow`/`uGlowColour` per mesh (reset afterwards), so the molotov's burning rag and the
+  shocker's coil light up in the fist too.
+- **Sheets.** `tools/models/weapon_sheet.py`: gamma `c ** 0.55` + vertex normals; new `--pickups` mode renders
+  every pickup at one `--cellpx` scale, with a row of the eight `code_obj1` frames over a row of the model at
+  eight 45° yaws (`--atlas <REG2_3D_DUMPATLAS folder>` for the sprite rows).

@@ -983,6 +983,100 @@ int ObjSlot(const char* pName)
     return -1;
 }
 
+// A pickup's materials (tools/models/blender/build_weapon.py && build_pickup.py): the hand weapons and the
+// car-weapon pickups (wpn_, pck_) and the powerup medals (pwr_). A pickup is the artist's own surface, not a wall:
+// it takes none of the authored-object grime, and its surfaces read through the same names the weapon in the hand
+// uses, so a pickup in the street and the same gun in a fist look alike.
+bool PickupMaterials(const char* pName)
+{
+    return pName && (strncmp(pName, "wpn_", 4) == 0 || strncmp(pName, "pwr_", 4) == 0 || strncmp(pName, "pck_", 4) == 0);
+}
+
+// How shiny a pickup material is — the hand weapons' table (tools/models/blender/build_weapon.py names its
+// materials for the surfaces they are: one gun is steel, blued steel, brass, glass and wood at once).
+void PickupSpec(const char* pMat, float& spec, float& shininess)
+{
+    if (strstr(pMat, "gold") != nullptr || strstr(pMat, "brass") != nullptr || strstr(pMat, "orange") != nullptr ||
+        strstr(pMat, "coil") != nullptr)
+    {
+        spec = 0.70f;
+        shininess = 88.0f;
+    }
+    else if (strstr(pMat, "metal") != nullptr || strstr(pMat, "blued") != nullptr || strstr(pMat, "steel") != nullptr)
+    {
+        spec = 0.55f;
+        shininess = 72.0f;
+    }
+    else if (strstr(pMat, "bottle") != nullptr)
+    {
+        spec = 0.80f;
+        shininess = 110.0f;
+    }
+    else if (strstr(pMat, "tank") != nullptr || strstr(pMat, "grenade") != nullptr)
+    {
+        // The flamethrower's drab tanks and the grenade's olive skin: a dull, broad sheen, not a mirror.
+        spec = 0.32f;
+        shininess = 44.0f;
+    }
+    else if (strstr(pMat, "dark") != nullptr)
+    {
+        spec = 0.26f;
+        shininess = 38.0f;
+    }
+    else
+    {
+        spec = 0.14f;
+        shininess = 26.0f;
+    }
+}
+
+// The parts of a pickup that light themselves: the lit rag of the molotov and the burner of the flamethrower
+// (flame, warm), the shocker's live coil and its electrode (coil, cold blue-white), and the glowing capsule and
+// lightning bolt of the powerup medals (pwr_glow, in the material's own colour). `tint` gets the glow's colour and
+// the return value its strength, pulsing gently on the render clock (a pickup has no frame state of its own to
+// pulse with).
+float PickupGlow(const char* pMat, const float colour[3], float* tint)
+{
+    if (strstr(pMat, "pwr_glow") != nullptr)
+    {
+        tint[0] = colour[0];
+        tint[1] = colour[1];
+        tint[2] = colour[2];
+        return 0.70f + 0.25f * sinf(sClock * 2.6f);
+    }
+    if (strstr(pMat, "flame") != nullptr)
+    {
+        tint[0] = 1.00f;
+        tint[1] = 0.52f;
+        tint[2] = 0.14f;
+        return 0.55f + 0.15f * sinf(sClock * 3.1f);
+    }
+    if (strstr(pMat, "coil") != nullptr)
+    {
+        tint[0] = 0.62f;
+        tint[1] = 0.86f;
+        tint[2] = 1.00f;
+        return 0.48f + 0.22f * sinf(sClock * 5.0f);
+    }
+    return 0.0f;
+}
+
+// How much of a pickup material keeps its painted colour under the street's light: the lit parts stay bright at
+// any hour and the metals a little, so a pickup on a night pavement reads as the same icon the top-down view draws.
+float PickupSelfLit(const char* pMat)
+{
+    if (strstr(pMat, "flame") != nullptr || strstr(pMat, "coil") != nullptr || strstr(pMat, "pwr_glow") != nullptr)
+    {
+        return 0.70f;
+    }
+    if (strstr(pMat, "gold") != nullptr || strstr(pMat, "brass") != nullptr || strstr(pMat, "pwr_light") != nullptr ||
+        strstr(pMat, "pwr_orange") != nullptr)
+    {
+        return 0.32f;
+    }
+    return 0.28f;
+}
+
 // The pedestrian model carries every hair style, beard, face shape and garment layer (tools/blender/build_ped.py); this
 // says which bodies draw a material (PedWears).
 static PedPart PedPartOf(const char* pName)
@@ -9364,6 +9458,10 @@ void Draw(const GLFuncs& gl)
                         colour[2] = instance.mColours[slot][2];
                     }
                 }
+                if (pModel->mKind == 2 && PickupMaterials(material.mName))
+                {
+                    PickupSpec(material.mName, spec, shininess);
+                }
                 if (material.mBaseColor[3] > 0.0f && material.mBaseColor[3] < 0.85f)
                 {
                     // A translucent material in the file is glass or a lamp lens: a tighter highlight, but a small one.
@@ -9526,6 +9624,23 @@ void Draw(const GLFuncs& gl)
                 glowColour[1] = instance.mColours[2][1];
                 glowColour[2] = instance.mColours[2][2];
             }
+            // A pickup's own light: the molotov's burning rag, the shocker's live coil, the powerup medal's glowing
+            // emblem (pwr_glow) — the same pulse the weapon in the hand uses, so a pickup and a carried gun match.
+            if (pModel && pModel->mKind == 2 && range.mMaterial >= 0 &&
+                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                PickupMaterials(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName))
+            {
+                float tint[3];
+                const float value = PickupGlow(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, colour,
+                                               tint);
+                if (value > 0.001f)
+                {
+                    glow = value;
+                    glowColour[0] = tint[0];
+                    glowColour[1] = tint[1];
+                    glowColour[2] = tint[2];
+                }
+            }
             if (beaconMat && !instance.mSiren)
             {
                 // The car's emergency lights are off (a parked police car, an ambulance on a quiet street): the roof
@@ -9605,7 +9720,12 @@ void Draw(const GLFuncs& gl)
             ModelUniform4f(gl, uDent, wheelMat ? 0.0f : dentFR, wheelMat ? 0.0f : dentFL, wheelMat ? 0.0f : dentRR,
                            wheelMat ? 0.0f : dentRL);
             ModelUniform1f(gl, uGlass, carGlass ? 1.0f : 0.0f);
-            ModelUniform1f(gl, uGrime, (pModel && pModel->mKind == 2) ? 1.0f : 0.0f);
+            ModelUniform1f(gl, uGrime,
+                           (pModel && pModel->mKind == 2 && range.mMaterial >= 0 &&
+                            static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                            !PickupMaterials(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName))
+                               ? 1.0f
+                               : 0.0f);
             // Car material micro-detail: tyres, lamp lenses and plastic trim have no sprite uv of their own, so the
             // shader gives them a pattern instead of one flat colour — a tiling tile where one loaded (car_tyre,
             // car_trim, car_paint on unit 11), the model-space procedural fallback otherwise.
@@ -9756,6 +9876,12 @@ void Draw(const GLFuncs& gl)
             }
             ModelUniform1f(gl, uSpecStrength, spec);
             ModelUniform1f(gl, uShininess, shininess);
+            if (pModel && pModel->mKind == 2 && range.mMaterial >= 0 &&
+                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                PickupMaterials(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName))
+            {
+                ModelUniform1f(gl, uSelfLit, PickupSelfLit(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName));
+            }
             // A bumper bar reads our own rubber texture through the model's own uv (nothing of the sprite), and only
             // while that texture loaded: without it the bar falls back to the plan like the rest of the body.
             ModelUniform1f(gl, uBumper, bumperMat && sDetailTex.mLoaded ? 1.0f : 0.0f);
@@ -9893,6 +10019,9 @@ void Draw(const GLFuncs& gl)
                             float colour[3] = {0.19f, 0.19f, 0.21f};
                             float spec = 0.16f;
                             float shininess = 48.0f;
+                            float weaponSelfLit = 0.0f;
+                            float weaponGlow = 0.0f;
+                            float weaponGlowColour[3] = {1.00f, 0.52f, 0.14f};
                             if (range.mMaterial >= 0 &&
                                 static_cast<size_t>(range.mMaterial) < pWeapon->mMaterials.size())
                             {
@@ -9904,38 +10033,34 @@ void Draw(const GLFuncs& gl)
                                 // How the surface answers the light: one weapon model is steel, blued steel, brass,
                                 // glass and wood all at once (tools/models/blender/build_weapon.py names its materials
                                 // for them), and one specular for all of them made the wooden stock shine like a
-                                // slide.
+                                // slide. The lit parts (the molotov's rag, the shocker's coil) light themselves, as
+                                // they do on the same gun lying on the street.
                                 const char* pMatName = material.mName;
-                                if (pMatName && (strstr(pMatName, "brass") != nullptr || strstr(pMatName, "coil") != nullptr))
+                                PickupSpec(pMatName, spec, shininess);
+                                weaponSelfLit = PickupSelfLit(pMatName);
+                                // Only the parts that actually glow keep the self-lit lift; the steel of the gun
+                                // stays lit by the street.
+                                if (strstr(pMatName, "flame") == nullptr && strstr(pMatName, "coil") == nullptr &&
+                                    strstr(pMatName, "pwr_glow") == nullptr)
                                 {
-                                    spec = 0.70f;
-                                    shininess = 88.0f;
+                                    weaponSelfLit = 0.0f;
                                 }
-                                else if (pMatName &&
-                                         (strstr(pMatName, "metal") != nullptr || strstr(pMatName, "blued") != nullptr))
+                                float tint[3];
+                                weaponGlow = PickupGlow(pMatName, colour, tint);
+                                if (weaponGlow > 0.001f)
                                 {
-                                    spec = 0.55f;
-                                    shininess = 72.0f;
-                                }
-                                else if (pMatName && strstr(pMatName, "bottle") != nullptr)
-                                {
-                                    spec = 0.80f;
-                                    shininess = 110.0f;
-                                }
-                                else if (pMatName && strstr(pMatName, "dark") != nullptr)
-                                {
-                                    spec = 0.26f;
-                                    shininess = 38.0f;
-                                }
-                                else
-                                {
-                                    spec = 0.14f;
-                                    shininess = 26.0f;
+                                    weaponGlowColour[0] = tint[0];
+                                    weaponGlowColour[1] = tint[1];
+                                    weaponGlowColour[2] = tint[2];
                                 }
                             }
                             ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
                             ModelUniform1f(gl, uSpecStrength, spec);
                             ModelUniform1f(gl, uShininess, shininess);
+                            ModelUniform1f(gl, uSelfLit, weaponSelfLit);
+                            ModelUniform1f(gl, uGlow, weaponGlow);
+                            ModelUniform3f(gl, uGlowColour, weaponGlowColour[0], weaponGlowColour[1],
+                                           weaponGlowColour[2]);
                             gl.glBindVertexArray(range.mVao);
     #if defined(REG2_VK3D)
                             if (PortVkModels::Capturing())
@@ -9950,6 +10075,8 @@ void Draw(const GLFuncs& gl)
                         }
                     }
                     ModelUniform1f(gl, uAttach, 0.0f);
+                    ModelUniform1f(gl, uSelfLit, 0.0f);
+                    ModelUniform1f(gl, uGlow, 0.0f);
                 }
             }
         }
