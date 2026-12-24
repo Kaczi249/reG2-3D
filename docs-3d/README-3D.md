@@ -7763,3 +7763,14 @@ The car sheet's paint and detail layers now come from a standalone runtime libra
 - **Result:** the Medicar (sprite 29) splits into cream `#0 0.635 0.573 0.486` (top/front/rear) and red
   `#1 0.376 0.153 0.075` (sides) — red flank lacquer with crisp windows/stripe/shut lines, cream roof and bonnet;
   other sprites get 1–3 segments.
+
+- **Fire Truck as a 1950s/60s engine** (`build_car.py`: `PLAN_ROOF_STYLES = ("fire",)`, the `fire` branch of
+  `add_roof_extras`, `add_fire_cab_roof`, `add_fire_nose`, the `style == "fire"` blocks in `build_cabbox`,
+  `bumper_finish`): the deck wears the sprite's own top-down drawing (hose bed, pump panel, turret housing) with a
+  CHROME corrugated hose bed on it (base plate + five raised ribs from the art's own ridge lines, PAINT coamings
+  in `forced_plan_uv`, chrome cross rails); two orange beacon pods on the cab roof with a chrome siren and a vent
+  between them (the old single beacon on the deck is gone); the water cannon sits in the art's round housing on a
+  chrome pedestal ring; the flanks carry equipment lockers (belt seam, vertical seams, chrome handles) and a ground
+  ladder over the rear arch; the tail gains a chrome step platform with two coupler caps; the nose is a
+  chrome-barred grille between two round headlamps over a chrome bumper. `add_fire_nose` and `add_fire_cab_roof`
+  are the reusable pieces for an emergency-vehicle front and roof.

@@ -27674,3 +27674,59 @@ B-Type (56×64) brown + light stripe, Garbage Truck (52×86) one segment — all
 (`REG2_3D_TESTCAR=34 REG2_3D_TESTSKIN=29`, same camera, `REG2_3D_CARLIVERY=0` vs default): the Medicar's flank
 went from a grey/cream smear with red only along the sill to an even red lacquer with the windows, stripe and shut
 lines sharp and the roof/hood cream; the Cop Car A/B is visually unchanged.
+
+## Turn 794 — Fire Truck: the hose bed, twin cab-roof pods, the turret's housing, lockers and a ground ladder, step bumper with couplers, chrome-barred nose
+
+**What was wrong** (the user, with a "GTA 2 · FIRE TRUCK · 3D MODELING REFERENCE SHEET": "czas na poprawę firetruck").
+The Fire Truck (car 17) was a red box with a narrow chrome "ladder" slab lying on a flat cream deck: its sprite draws
+a corrugated silver hose bed over the rear half, the turret in a round housing mid-ship and two big orange pods on
+the cab roof, but the model put one amber beacon on the deck, its ladder over the *front* half of the deck (the
+sprite's bed is at art rows 12..104 = z 0.148..0.867, the ladder ran z -0.20..0.59), its turret 0.27 m behind the
+art's circle, and the deck top took the flat roof colour (the sprite's roof band middle = cream) instead of the plan
+art. Its flanks were bare, its bumpers black rubber, its rear a plain wall.
+
+**Fix.**
+- `PLAN_ROOF_STYLES = ("fire",)`: the fire engine's deck wears the sprite's own top-down drawing (the hose bed, the
+  pump panel, the turret's round housing) instead of one flat colour sampled from its middle (which flattened the
+  whole bed into cream). Every other car keeps the flat lacquer roof.
+- `add_roof_extras`, `style == "fire"`: the hose bed rebuilt off the art — a CHROME base plate (art rows 12..104 =
+  z 0.148..0.867, columns 24..59 = ±0.134 of the 0.625 m width) with the art's five ridge lines as raised ribs
+  (symmetric about the centre line, 2.6 px half width, tops 18 mm over the deck), the coamings PAINT wearing the
+  sprite's dark-red art (`forced_plan_uv`), and a chrome cross rail at each end. The old single amber beacon on
+  the deck is gone (the sprite's beacon measurement, art row 50.5 from the nose, is the cab roof).
+- `add_fire_cab_roof(cab_top, screen_end, cab_end)` (new, after `add_roof_extras`): the twin orange pods — chamfered
+  lozenge lenses (BEACON_AMBER, four shrinking rings) on TRIM pads through `add_roof_pad`, at the art's columns
+  14..31 / 50..68 and rows 189..201 (z −0.609..−0.516) — the chrome siren trumpet between them and the cab vent
+  behind it.
+- `add_fire_nose(nose_z, y0, y1, half_at)` (new, before `add_exhaust`): the reference's tall chrome-barred grille
+  between two round headlamps — `add_front_ring` surround, dark `rrect_face_fan` backing, 3..5 chrome bars clipped
+  to the opening's rounded corners, `lamp_dome` in a chrome socket either side — replacing the small generic
+  `add_front_grille` slab and the generic `add_lamps` front domes for this style (`front_hook`), on the bonnet face
+  from the bumper's top to the deck line.
+- The water cannon moved into the art's round housing: `cannon_z` from art row 139.5 (z −0.129, was +0.16), a
+  chrome pedestal ring (r 0.060, taper) with a dark TRIM well on its cap, the `TURRET_PAINT` base standing on the
+  well (the pivot follows it) and the `TURRET_CHROME` nozzle reaching forward over the pump panel.
+- `build_cabbox`, `style == "fire"`: rear step platform (CHROME, over the rear bar, 0.052 past the tail) with two
+  brackets and two coupler caps (CHROME + TRIM disc) on the tail wall above the plate; side equipment lockers on
+  the cargo flank — belt seam (TRIM `add_rocker_strip`), four vertical seam plates, four chrome handles — and a
+  ground ladder over the rear arch (two CHROME rails + 11 rungs). The lockers start behind the front arch (a seam
+  in the arch opening tripped the wheel check: the tyre reached 66 mm into the body) and everything stands below
+  the cargo section's top corner arc (`_wall_top`), where a plate was refined into needle rows. All of it reads the
+  flank with `outer=True` (the arch-cut quads sit up to 3 mm outside the section the diagonal rule reads — the
+  first cut had 36 `car_paint/car_trim` crossings).
+- `bumper_finish`: CHROME for the fire engine too (the reference's chrome step bumpers; its sprite draws the front
+  one in the pale band the analyser calls trim).
+
+**Measured.** 8 874 triangles (was 5 958), 16 materials, box 0.669 × 0.700 × 2.005 (was … × 0.720 × 1.976 — the
+step bumper reaches 0.052 past the tail); builder 6 290 faces / 8 606 verts, zero-area 0, non-manifold 0. 83-car
+fleet build: **only `car_017.glb`** changed. `carcheck --all`: 83 cars, **0 flagged**; car 17 plan IoU 0.966 →
+**0.963** (the step's overhang stretches the bbox), door span 0.012, tyre −0.023 unchanged; fleet mean 0.9754 →
+**0.9754**. `audit_car_models.py`: overhangs **0/83**, `--doubles` **0**, `--intersect` **0** pairs on every car
+(the first cuts had 36 `car_paint/car_trim`, 104 `car_paint/car_chrome`, 22 `car_trim/car_chrome`), `--overlaps`
+**343** (car 17: `car_trim` 4 + `car_paint` 1 = its own baseline; the first bed had 38 `car_chrome` because the
+outermost ribs' skirts lay on the plate's), `--doors` clean; slivers on 17: `car_paint` 349, `car_trim` 214 (was
+178), `car_glass` 60, `car_chrome` 20 (was 4). `test_build_car.py` passes. Hidden run `[models3d] 139 models,
+606 290 triangles, 0 failed`; test stand (`REG2_3D_TESTCAR=17`, skin 15) shows the ribbed silver bed on the
+sprite-painted deck, the two orange pods and siren on the cab roof, the lockers with their handles, the ladder, the
+step bumper with the two couplers and the chrome-barred nose. Dual rear wheels (the sheet's note) were left out —
+the arch liner is one drum per wheel (`add_wheels`), so a second tyre would sit inside it.

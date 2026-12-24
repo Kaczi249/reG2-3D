@@ -2945,7 +2945,9 @@ def bumper_finish(rec):
     art and reads right off the sprite's palette), otherwise our rubber bumper, which has a texture of its own.
     The ambulance carries the 1959 coach's bright chrome bars whatever the sprite's own bumper band reads as (its
     art draws the bar in the body's own pale shade, which the analyser calls trim), turn 789."""
-    if style == "medicar":
+    if style in ("medicar", "fire"):
+        # The fire engine's bars are the reference sheet's heavy chrome step bumpers too (turn 793); its sprite
+        # draws the front one in the same pale band the analyser calls trim.
         return CHROME
     return CHROME if rec.get("material") == "chrome" else BUMPER
 
@@ -4207,7 +4209,7 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
 
 
 def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, roof_at=None, roof_half_at=None):
-    """Style details that sit on the roof: hot dogs, ice cream, taxi and emergency lights, fire ladder.
+    """Style details that sit on the roof: hot dogs, ice cream, taxi and emergency lights, the fire hose bed.
 
     `beacon_share` is where along the roof the emergency bar stands: a fifth of the way down a cab-over roof, and
     right behind the windscreen on a bonneted van, whose sprite draws it at the very front of the roof.
@@ -4379,27 +4381,83 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
         box((0.0, lens_y - 0.001, bar_z), (0.008, lens_h * 0.86, lens_len), CHROME)
         return
     if style == "fire":
-        # The ladder runs over the front three quarters of the deck and stops short of the rear strip: the sprite's
-        # four amber lamps lie on the deck behind it (z 0.64..0.87 of a 1.92 m truck) and a ladder box to the tail
-        # ran through them (car_chrome/car_lamp_rear, 173 pairs, turn 433). The rails go with it.
-        lad_z0 = roof_z0 + (roof_z1 - roof_z0) * 0.17
-        lad_z1 = roof_z0 + (roof_z1 - roof_z0) * 0.72
-        lad_len = max(0.05, lad_z1 - lad_z0)
-        lad_mid = (lad_z0 + lad_z1) * 0.5
-        box((0.0, roof_top + 0.03, lad_mid), (width * 0.26, 0.05, lad_len), CHROME)
-        for side in (-1.0, 1.0):
-            # The rails stand on the ladder box's top face (ground + only on the box's edge face, 5 mm of the rail
-            # sat inside the box and the two boxes cut each other: car_chrome/car_trim on the Fire Truck, turn 461).
-            box((side * width * 0.115, roof_top + 0.055 + 0.0105, lad_mid), (0.02, 0.02, lad_len), TRIM)
-        # The rotating amber beacon at the front of the ladder deck: a housing, a chrome base and a domed lens.
-        beacon_z = roof_z0 + (roof_z1 - roof_z0) * 0.10
-        beacon_r = max(0.022, min(roof_half * 0.30, width * 0.08))
-        box((0.0, roof_top + 0.012, beacon_z), (beacon_r * 2.4, 0.024, beacon_r * 2.4), CHROME)
-        # The lens starts 1 mm above the housing's top face: starting on the face itself, its cap ring's sides cut
-        # the housing (car_beacon_amber/car_chrome, turn 433).
-        tube((0.0, roof_top + 0.025, beacon_z), (0.0, roof_top + 0.025 + beacon_r * 1.6, beacon_z), beacon_r,
-             BEACON_AMBER, sides=8, radius_end=beacon_r * 0.82)
+        # The hose bed (the user's reference sheet, turn 793): the sprite's own top-down drawing of the deck is a
+        # corrugated silver hose bed over the rear half — five ridges along the length between two red coamings
+        # (art rows 12..104, columns 24..59, ridges at 27/33.5/41.5/49.5/56) — with the turret in its round housing
+        # ahead of it (build_cabbox) and the twin orange pods on the cab roof (`add_fire_cab_roof`). Built as relief
+        # on the flat paint deck: the bed is a CHROME plate with the art's own ridge lines as raised ribs, the
+        # coamings PAINT wearing the sprite's dark-red art (`forced_plan_uv`).
+        bed_z0 = art_z_of_row(104)
+        bed_z1 = art_z_of_row(12)
+        bed_half = (0.5 - 24.0 / float(art_w)) * width
+        coam_out = bed_half + max(0.040, width * 0.070)
+        # The art's five ridges (columns 27/33.5/41.5/49.5/56) put symmetrically about the centre line, and their
+        # edges kept clear of the plate's own side skirts (a rib's skirt on the plate's skirt was a coplanar overlap).
+        ridge_x = 0.5 * ((0.5 - 27.0 / float(art_w)) + (56.0 / float(art_w) - 0.5)) * width
+        ridge_half = (2.6 / float(art_w)) * width
+        ridge_xs = (-ridge_x, -ridge_x * 0.5, 0.0, ridge_x * 0.5, ridge_x)
+        if roof_z0 <= bed_z0 and bed_z1 <= roof_z1 and bed_z1 - bed_z0 > length * 0.10:
+            flat = lambda x, z: roof_top
+            rows = [(lerp(bed_z0, bed_z1, k / 8.0), -bed_half, bed_half) for k in range(9)]
+            add_deck_plate(rows, flat, CHROME, raise_top=0.004, columns=2)
+            for rx in ridge_xs:
+                rr = [(lerp(bed_z0 + 0.014, bed_z1 - 0.014, k / 8.0), rx - ridge_half, rx + ridge_half)
+                      for k in range(9)]
+                add_deck_plate(rr, flat, CHROME, raise_top=0.016, columns=1)
+            # The coamings: the art's dark-red rails either side of the bed, and a silver cross rail at each end.
+            with forced_plan_uv():
+                for side in (-1.0, 1.0):
+                    x0, x1 = side * (bed_half + 0.004), side * coam_out
+                    cr = [(lerp(bed_z0, bed_z1, k / 6.0), min(x0, x1), max(x0, x1)) for k in range(7)]
+                    add_deck_plate(cr, flat, PAINT, raise_top=0.028, columns=1)
+            for z0, z1 in ((bed_z0 - 0.014, bed_z0), (bed_z1, bed_z1 + 0.014)):
+                add_deck_plate([(z0, -coam_out, coam_out), (z1, -coam_out, coam_out)], flat, CHROME,
+                               raise_top=0.032, columns=2)
         return
+
+
+def add_fire_cab_roof(roof_top, roof_z0, roof_z1):
+    """The fire engine's cab roof (the user's reference sheet, turn 793): the sprite draws two big orange emergency
+    pods either side of a round siren there (art rows 189..201, the amber band the `beacon` measurement reads at row
+    50.5 from the nose, columns 14..31 and 50..68) with a vent behind them. The pods flash with the beacon material,
+    so the deck's old single rotating beacon sat at the wrong end of the truck as well as being one lamp where the
+    art has two. `roof_z0`/`roof_z1` is the cab's flat roof (screen end .. cab end); the rows are read off the art
+    against the body's length so the pods land where the sprite draws them."""
+    if skipped("roof"):
+        return
+    def art_z_of_row(row):
+        return length * 0.5 - float(row) / float(art_h) * length
+
+    def pod_lens(cx, cz, hx, hz, y0, h):
+        # A rounded pod: four rings shrinking towards the top (the sheet's pod is a lozenge, not a brick).
+        rings = []
+        for t, k in ((0.0, 1.0), (0.46, 0.95), (0.78, 0.82), (1.0, 0.56)):
+            y = y0 + h * t
+            rings.append([(cx + sx * hx * k, y, cz + sz * hz * k)
+                          for sx, sz in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))])
+        for a, b in zip(rings, rings[1:]):
+            for i in range(4):
+                j = (i + 1) % 4
+                out = ((a[i][0] + a[j][0]) * 0.5 - cx, 0.6, (a[i][2] + a[j][2]) * 0.5 - cz)
+                quad(a[i], a[j], b[j], b[i], BEACON_AMBER, out)
+        quad(rings[-1][0], rings[-1][1], rings[-1][2], rings[-1][3], BEACON_AMBER, (0.0, 1.0, 0.0))
+
+    flat = lambda x, z: roof_top
+    pod_z0, pod_z1 = art_z_of_row(201), art_z_of_row(189)
+    pod_z = clamp((pod_z0 + pod_z1) * 0.5, roof_z0 + length * 0.03, roof_z1 - length * 0.02)
+    pod_x = (0.5 - 14.0 / float(art_w)) * width - (31.0 - 14.0) / float(art_w) * width * 0.5
+    pod_hx = (31.0 - 14.0) * 0.5 / float(art_w) * width
+    pod_hz = (pod_z1 - pod_z0) * 0.5
+    for side in (-1.0, 1.0):
+        y_base = add_roof_pad(side * pod_x, pod_z, pod_hx + 0.007, pod_hz + 0.006, 0.010, TRIM, flat)
+        pod_lens(side * pod_x, pod_z, pod_hx, pod_hz, y_base + 0.0006, max(0.024, width * 0.042))
+    # The siren between the pods: a chrome trumpet on a low pad, its mouth towards the windscreen.
+    y_sir = add_roof_pad(0.0, pod_z, 0.022, 0.024, 0.010, CHROME, flat)
+    tube((0.0, y_sir + 0.012, pod_z + 0.020), (0.0, y_sir + 0.016, pod_z - 0.030), 0.010, CHROME, sides=10,
+         radius_end=0.019)
+    # The cab vent behind the siren.
+    vent_z = clamp(pod_z + length * 0.045, roof_z0, roof_z1 - length * 0.012)
+    add_roof_pad(0.0, vent_z, max(0.030, width * 0.075), 0.014, 0.009, TRIM, flat)
 
 
 def rest_on_surface(points, radius, clear=0.0022, normal_hint=None):
@@ -5051,6 +5109,51 @@ def add_van_nose(flank, nose_z, nose_top, bar_top_y, lamp_x=None, twin_lamp=Fals
         if iy - ir * 1.3 > bar_top_y + 0.003:
             tube((x_ind, iy, nose_z - 0.0015), (x_ind, iy, nose_z - 0.0045), ir * 1.35, TRIM, sides=10, cap=True)
             lamp_dome((x_ind, iy, nose_z - 0.0045), ir * 2.0, ir * 2.0, ir * 0.8, LAMP, face=-1.0, sides=10)
+
+
+def add_fire_nose(nose_z, y0, y1, half_at):
+    """The fire engine's nose (the user's reference sheet, turn 793): a tall chrome-barred grille between two big
+    round headlamps, above the chrome bumper. Built like the bonneted van's nose (add_front_ring + a dark backing
+    sheet + chrome bars clipped to the opening's rounded corners, `lamp_dome` in a chrome socket) but sized from the
+    room beside the grille: the truck's bonnet face is short and wide, so the lamps take the flanks and the grille
+    the middle."""
+    if skipped("grille"):
+        return
+    gh = y1 - y0
+    if gh < 0.040:
+        return
+    gy = (y0 + y1) * 0.5
+    half_nose = max(0.02, half_at(gy))
+    lamp_r = clamp(gh * 0.28, 0.016, 0.030)
+    lx = clamp(half_nose * 0.70, 0.03, max(0.03, half_nose - lamp_r * 1.30 - 0.004))
+    gw = clamp(lx - lamp_r * 1.65 - 0.008, 0.05, half_nose * 0.55)
+    fr = clamp(gh * 0.11, 0.007, 0.012)
+    radius = clamp(gh * 0.28, 0.010, 0.028)
+    add_front_ring(gw, y0, y1, radius, fr, nose_z, 0.010, CHROME)
+    in_hw = max(0.008, gw - fr)
+    in_y0, in_y1 = y0 + fr, y1 - fr
+    in_r = max(0.0008, radius - fr)
+    rrect_face_fan(in_hw - 0.0003, in_y0 + 0.0003, in_y1 - 0.0003, in_r, nose_z - 0.0040, TRIM, outward=-1.0)
+    bars = max(3, min(5, int(round((in_y1 - in_y0) / 0.020))))
+    pitch = (in_y1 - in_y0) / float(bars)
+    bar_t = pitch * 0.44
+    for k in range(bars):
+        by = in_y0 + pitch * (k + 0.5)
+        lo, hi = by - bar_t * 0.5, by + bar_t * 0.5
+        inset = 0.0
+        for yy in (lo, hi):
+            dy = min(yy - in_y0, in_y1 - yy)
+            if dy < in_r:
+                inset = max(inset, in_r - math.sqrt(max(0.0, in_r * in_r - (in_r - dy) ** 2)))
+        half_b = in_hw - inset - 0.0006
+        if half_b < 0.006:
+            continue
+        box((0.0, by, nose_z - 0.0064), (2.0 * half_b, bar_t, 0.0044), CHROME)
+    for side in (-1.0, 1.0):
+        x = side * lx
+        tube((x, gy, nose_z - 0.0015), (x, gy, nose_z - 0.0065), lamp_r * 1.20, CHROME, sides=14, cap=True)
+        lamp_dome((x, gy, nose_z - 0.0065), lamp_r * 2.0, lamp_r * 2.0, min(0.014, lamp_r * 0.60), LAMP,
+                  face=-1.0, sides=14)
 
 
 def add_exhaust(flank, tail_z, side=1.0, material=CHROME, bumper=None):
@@ -9715,7 +9818,8 @@ def build_cabbox():
 
     rear_lamp_y = max(lamp_y, bar_top(bumper_bars, 1.0) + 0.002 + max(0.022, width * 0.05) * 0.5)
     add_lamps(lamp_y, size_frac=0.14, rear_lamp_y=rear_lamp_y,
-              rear_hook=(pickup_rear_lamps if kind == "pickup" else None))
+              rear_hook=(pickup_rear_lamps if kind == "pickup" else None),
+              front_hook=(lambda: None) if style == "fire" else None)
 
     rocker_z0 = max(cab_start + 0.03, z_front_wheel + arch_radius + 0.012)
     rocker_z1 = min(cab_end - 0.03, z_rear_wheel - arch_radius - 0.012)
@@ -9723,6 +9827,51 @@ def build_cabbox():
                      max(0.012, (cab_top - base) * 0.045), bottom=body_wall_bottom,
                      zs=[r[0] for r in (cab_used or ())] + [r[0] for r in (cargo_used or ())])
     add_arch_lips(flank, arches if cargo_arches else arches[:1], width, zs=bed_zs, flank_plain=flank_plain)
+    if style == "fire":
+        # The body's side (the user's reference sheet, turn 793: SIDE EQUIPMENT LOCKERS & GROUND LADDERS): the
+        # cargo flank carries a row of equipment lockers between the cab and the rear arch — vertical gaps, a belt
+        # seam under the deck edge and a chrome handle on each door — and a ground ladder hung along the top of the
+        # flank over the rear arch: two chrome rails with rungs between them. The sprite's flank is its rim band
+        # (plain paint), so the lockers are seams and handles on the paint, not a second texture.
+        # The lockers start behind the front arch: the cargo loft's first quarter shares the front wheel's opening.
+        # Everything stands on the wall's straight part: the cargo section's top corner arc reaches 0.135 down from
+        # the deck edge, and a plate that ran into it was refined into needle rows there.
+        _wall_top = cargo_top - min(max(0.02, max(smoothed) * TUB_NARROW) * 0.45, (cargo_top - base) * 0.45) - 0.010
+        _side_flank = lambda z, y: flank(z, y, outer=True)
+        _lock_z0 = max(cargo_start + length * 0.010, z_front_wheel + arch_radius + 0.018)
+        _lock_z1 = z_rear_wheel - arch_radius - 0.014
+        _lock_y0 = base + (cargo_top - base) * 0.20
+        _lock_y1 = _wall_top - (cargo_top - base) * 0.24
+        _lock_zs = [r[0] for r in (cargo_used or ())]
+        _lock_seam = max(0.006, length * 0.0035)
+        _lockers = 4
+        add_rocker_strip(_side_flank, _lock_z0, _lock_z1, _lock_y1 + 0.004, 0.014, material=TRIM, offset=0.0018,
+                         zs=_lock_zs)
+        for k in range(_lockers + 1):
+            zc = lerp(_lock_z0, _lock_z1, k / float(_lockers))
+            for side in (-1.0, 1.0):
+                add_flank_plate(_side_flank, side, zc, _lock_seam, (_lock_y0 + _lock_y1) * 0.5,
+                                _lock_y1 - _lock_y0, TRIM, proud=0.0030, ground=0.0008, zs=_lock_zs)
+            if k < _lockers:
+                hz = lerp(_lock_z0, _lock_z1, (k + 0.12) / float(_lockers))
+                for side in (-1.0, 1.0):
+                    add_flank_plate(_side_flank, side, hz, max(0.024, length * 0.015), _lock_y1 - 0.014,
+                                    max(0.010, length * 0.006), CHROME, proud=0.0042, ground=0.0010, zs=_lock_zs)
+        # The ladder: rails at two heights over the rear arch (their y clear the arch's top), rungs every ~9 cm.
+        _lad_z0 = z_rear_wheel - arch_radius + 0.030
+        _lad_z1 = cargo_end - length * 0.045
+        _lad_y0 = _lock_y1 + 0.045
+        _lad_y1 = min(_wall_top - 0.014, _lad_y0 + 0.042)
+        if _lad_z1 - _lad_z0 > length * 0.10 and _lad_y1 > _lad_y0 + 0.02:
+            for yy in (_lad_y0, _lad_y1):
+                add_rocker_strip(_side_flank, _lad_z0, _lad_z1, yy, 0.011, material=CHROME, offset=0.0030,
+                                 zs=_lock_zs)
+            _rungs = max(3, int((_lad_z1 - _lad_z0) / max(0.06, length * 0.055)))
+            for k in range(_rungs + 1):
+                zc = lerp(_lad_z0 + 0.008, _lad_z1 - 0.008, k / float(_rungs))
+                for side in (-1.0, 1.0):
+                    add_flank_plate(_side_flank, side, zc, 0.010, (_lad_y0 + _lad_y1) * 0.5,
+                                    (_lad_y1 - _lad_y0) + 0.008, CHROME, proud=0.0044, ground=0.0012, zs=_lock_zs)
     door_flank = lambda z, y: max(flank(z, y, outer=True), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, cab_belt - (cab_belt - base) * 0.16)
     add_door_seams(lambda z, y: flank(z, y, outer=True), base + (cab_belt - base) * 0.24,
@@ -9737,7 +9886,9 @@ def build_cabbox():
     # Truck's rear marker, car_lamp_rear/car_paint, turn 507).
     add_side_markers(lambda z, y: max(flank(z, y, outer=True), flank_plain(z, y)), lamp_y, stations_z[0],
                      stations_z[-1])
-    add_front_grille(flank, stations_z[0], lamp_y, clear_above=bar_top(bumper_bars, -1.0), top=cab_top_at)
+    if style != "fire":
+        # The fire engine wears the chrome-barred grille of `add_van_nose` instead (its block below).
+        add_front_grille(flank, stations_z[0], lamp_y, clear_above=bar_top(bumper_bars, -1.0), top=cab_top_at)
     if kind == "pickup":
         # On the tailgate's own face, between its bottom edge and the handle (the generic plate stood on the
         # loft's last station, inside the gate: lamp/paint, turn 446).
@@ -9752,23 +9903,52 @@ def build_cabbox():
                 bumper=(bumper_bars.get(1.0) or (0.0, 0.0)) + (0.028 * 0.62,))
     add_wheels(radius_scale=wheel_scale, with_liner=True, arch=arch_radius)
     if style == "fire":
-        # The ladder lies on the body's roof, not over the cab.
+        # The hose bed lies on the body's roof, not over the cab; the twin orange pods and the siren are on the
+        # cab's own roof (turn 793: the sprite draws them there, not one beacon on the deck).
         add_roof_extras(cargo_top, cargo_start, cargo_end, max(0.02, width * 0.35))
+        add_fire_cab_roof(cab_top, screen_end, cab_end)
+        # The nose (the reference sheet: a tall chrome-barred grille between two big round headlamps, over the
+        # chrome bumper), on the bonnet's front face from the bumper's top edge to the deck line.
+        add_fire_nose(stations_z[0], bar_top(bumper_bars, -1.0) + 0.010, cab_top_at(stations_z[0]) - 0.012,
+                      lambda y: flank(stations_z[0] + 0.006, y))
         # The water cannon: the game attaches its own sprite (water_cannon_114) to this truck and turns it with
-        # SPECIAL+left/right or the twin-stick aim. The model carries it as rotating geometry on the ladder deck —
-        # the base (car_paint_turret) sets the pivot, the nozzle (car_chrome_turret) swings with it.
-        cannon_z = cargo_start + (cargo_end - cargo_start) * 0.42
-        cannon_y = cargo_top + 0.062
-        cannon_r = max(0.022, width * 0.072)
-        tube((0.0, cannon_y, cannon_z), (0.0, cannon_y + cannon_r * 1.1, cannon_z), cannon_r, TURRET_PAINT,
+        # SPECIAL+left/right or the twin-stick aim. The model carries it as rotating geometry — the base
+        # (car_paint_turret) sets the pivot, the nozzle (car_chrome_turret) swings with it — standing in the pump
+        # panel's round housing the sprite draws at art rows 132..147 (z -0.129 of this body).
+        cannon_z = length * 0.5 - 139.5 / float(art_h) * length
+        ped_r = min(0.060, (8.0 / float(art_w)) * width + 0.010)
+        # The housing: a chrome ring (a taper) with a dark well standing on its cap, so nothing cuts the ring's own
+        # face; the turret's base then stands on the well.
+        tube((0.0, cargo_top + 0.0006, cannon_z), (0.0, cargo_top + 0.016, cannon_z), ped_r, CHROME,
+             sides=14, radius_end=ped_r * 0.90)
+        tube((0.0, cargo_top + 0.0166, cannon_z), (0.0, cargo_top + 0.0200, cannon_z), ped_r * 0.66, TRIM,
+             sides=12)
+        cannon_y = cargo_top + 0.0204
+        cannon_r = max(0.022, width * 0.062)
+        tube((0.0, cannon_y, cannon_z), (0.0, cannon_y + cannon_r * 1.9, cannon_z), cannon_r, TURRET_PAINT,
              sides=10, radius_end=cannon_r * 0.86)
         # The nozzle leaves the base tube's outer wall (its axis ran from the base's centre line through the base
-        # tube's wall) and stops short of the beacon at the front of the deck (a 30 % nozzle reached z -0.34,
-        # straight through the amber dome at z -0.16): car_chrome_turret/car_paint_turret and
-        # car_beacon_amber/car_chrome_turret, turn 433.
-        tube((0.0, cannon_y + cannon_r * 0.7, cannon_z - cannon_r - 0.001), (0.0, cannon_y + cannon_r * 0.7,
-                                                          cannon_z - length * 0.16), cannon_r * 0.46, TURRET_CHROME,
+        # tube's wall) and reaches forward over the pump panel.
+        tube((0.0, cannon_y + cannon_r * 1.30, cannon_z - cannon_r - 0.001),
+             (0.0, cannon_y + cannon_r * 1.30, cannon_z - length * 0.135), cannon_r * 0.46, TURRET_CHROME,
              sides=8)
+        # The rear step and the two couplers (the reference sheet: DUAL REAR COUPLERS & STEP BUMPER): a chrome
+        # platform over the rear bar, the couplers' caps on the tail wall above the plate and the lamps.
+        _bar_y, _bar_h = bumper_bars.get(1.0, (0.0, 0.0))
+        _step_top = _bar_y + _bar_h * 0.5 + 0.014
+        _step_z0, _step_z1 = cargo_end + 0.0008, cargo_end + 0.052
+        _step_half = min(0.215, flank(cargo_end - 0.02, cargo_top * 0.5, outer=True) * 0.90)
+        box((0.0, _step_top - 0.006, (_step_z0 + _step_z1) * 0.5), (_step_half * 2.0, 0.012,
+                                                                  _step_z1 - _step_z0), CHROME)
+        for side in (-1.0, 1.0):
+            # A bracket from the step down into the bar (the bar is chrome too now, so it is one solid piece).
+            box((side * _step_half * 0.52, _bar_y + _bar_h * 0.42, _step_z0 + 0.012),
+                (0.030, 0.026, 0.022), CHROME)
+            cx = side * min(0.115, flank(cargo_end, cargo_top * 0.6, outer=True) * 0.46)
+            cy = base + (cargo_top - base) * 0.52
+            tube((cx, cy, cargo_end + 0.0006), (cx, cy, cargo_end + 0.013), 0.026, CHROME, sides=10,
+                 radius_end=0.021)
+            tube((cx, cy, cargo_end + 0.0136), (cx, cy, cargo_end + 0.0170), 0.013, TRIM, sides=8)
     else:
         add_roof_extras(cab_top, screen_end, cab_end, max(0.02, width * 0.35))
     # The roof the measured roof ornaments rest on: the cab's own top on a pickup (cargo_top is the bed rim, and an
@@ -10806,12 +10986,14 @@ PLAN_UV_REGIONS = {
     "roof": (0.90, 0.75, 1.0, 1.0),
 }
 
-# Styles whose roof wears the sprite's own plan art instead of that one flat colour. Empty since turn 559: the
-# Medicar's roof is lacquered like every other car (user: "użyć lakierowania, zamiast nakładania tekstury") — its
-# sprite draws no roof band for the flat colour to sample (the renderer logs "roof 0.000 0.000 0.000 (band rows
-# -1..-1)"), so the sheet's roof region wears the body's own lacquer, and every up-facing face takes that one flat
-# colour (the MEDICAR_ROOF branch below) instead of the rim band that broke the roof into the turn-538 triangles.
-PLAN_ROOF_STYLES = ()
+# Styles whose roof wears the sprite's own plan art instead of that one flat colour. Empty since turn 559 (the
+# Medicar's roof is lacquered like every other car — user: "użyć lakierowania, zamiast nakładania tekstury" — since
+# its sprite draws no roof band for the flat colour to sample) but for the Fire Truck (turn 793): the sprite's
+# top-down drawing of its deck IS the hose bed — the corrugated silver bed, its red coamings, the pump panel and the
+# turret's round housing — so the deck wears that art instead of one flat colour sampled from its middle (which
+# flattened the whole bed into cream). The 3D bed is built on top of it (add_roof_extras) and the art paints the
+# shoulders and coamings the geometry leaves bare.
+PLAN_ROOF_STYLES = ("fire",)
 
 
 def plan_uv(region, fu, fv):

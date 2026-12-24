@@ -2460,3 +2460,15 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   Medicar 62×114 → krem `0.635 0.573 0.486` (dach/maska/tył) + czerwień `0.376 0.153 0.075` (boki 0.301 0.122 0.060),
   wyostrzanie zmienia 25 013 z 444 969 texeli arkusza; przełączniki `REG2_3D_CARLIVERY=0`, `REG2_3D_CARSHARP=0`,
   `REG2_3D_CARSHARPAMT`, `REG2_3D_CARSEGDBG=1`.
+
+- 794: Fire Truck (17) wg arkusza referencyjnego: `PLAN_ROOF_STYLES = ("fire",)` (pokład dachu nosi własny
+  rysunek sprite'a — wąż/drabina, panel pomp, okrągła obudowa działa), `add_roof_extras` dla `fire` buduje
+  korugowane srebrne łoże węża (płyta CHROME + 5 żeber z kolumn 27/33.5/41.5/49.5/56, odrzwia PAINT z plan-artem,
+  poprzeczki CHROME), nowy `add_fire_cab_roof` stawia na dachu kabiny dwa pomarańczowe koguty (BEACON_AMBER,
+  czworokątne soczewki na podstawkach `add_roof_pad`) + chromowany sygnał + wywietrznik, nowy `add_fire_nose`
+  (chromowana krata z prętami między dwoma okrągłymi reflektorami), działo wodne w obudowie z arkusza (art. wiersz
+  139.5 → z −0.129, chromowany pierścień + ciemna studzienka, `TURRET_PAINT`/`TURRET_CHROME`), schodkowy zderzak z
+  dwoma złączami na tyle, szafki sprzętu (szwy + chromowane klamki) i drabina naziemna na boku nad tylnym
+  błotnikiem; zderzaki CHROME (`bumper_finish`). Pomiar: 8 874 trójkąty (było 5 958), carcheck 83/0, plan 17
+  0.966 → 0.963, średnia floty 0.9754, `--intersect` 0, `--overlaps` 343, w buildzie floty zmienia się tylko
+  `car_017.glb`.
