@@ -6927,6 +6927,25 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             ok = PortPass3D::SavePng(pPngPath, *pDst, width, height, false);
         }
+        // Turn 727: REG2_3D_VKFRAMEDUMP=<prefix> keeps the per-frame picture the composite receives (frame 30 and
+        // every 400th after it, as <prefix>.NNNNN.png) — the only way to see a Vulkan frame of an ordinary frame
+        // while the API `shot` in Vulkan-only mode is white (STATUS-3D Open item 41). Needs REG2_3D_VKSHARED=0: the
+        // shared dma-buf frame never comes back through the CPU.
+        if (!wantPng && pPixels)
+        {
+            static int sDumpN;
+            const char* pDumpPath = getenv("REG2_3D_VKFRAMEDUMP");
+            if (pDumpPath && *pDumpPath)
+            {
+                const int n = sDumpN++;
+                if (n == 30 || (n > 0 && (n % 400) == 0))
+                {
+                    char name[1200];
+                    snprintf(name, sizeof(name), "%s.%05d.png", pDumpPath, n);
+                    PortPass3D::SavePng(name, *pDst, width, height, false);
+                }
+            }
+        }
     }
     if (getenv("REG2_3D_VULKANFRAMEDBG"))
     {

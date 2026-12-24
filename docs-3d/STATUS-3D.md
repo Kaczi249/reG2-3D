@@ -9160,6 +9160,19 @@ session plan).** Items 31–37 below are older and still open.
     (`frame3d.cpp`, called from `Camera::UpdateBoundaries`) now widens the box by 12 cells in the
     behind-the-back view (`REG2_3D_VIEWBOX`); ghost keys per 25 s at one spot 946 / 1194 → 131 / 273, every
     remaining despawn at 18–20 cells, no frame-rate change. See **Turn 615**.
+41. **OPEN — `shot` in Vulkan-only mode answers with a white frame (found turn 727).** `REG2_3D_API`'s `shot <png>`
+    (and `REG2_3D_FULLSHOT`) reads the game's own target (`GLRenderer::mFbo` via `PortPass3D::DumpFullFrame`) and in
+    the default Vulkan renderer that target came out plain white (only a few HUD icons visible) in every hidden run
+    this turn, day and night, with `REG2_3D_VKSHARED=0` (readback upload) as well as with the EGL dma-buf shared
+    frame. The Vulkan picture itself is right: `vkpost` renders the correct frame and the per-frame readback
+    (`worldReadback` → `sVkFramePixels`) dumped with `REG2_3D_VKFRAMEDUMP=<prefix>` (with `REG2_3D_VKSHARED=0`) is
+    the correct street picture; the GL renderer's `shot` is correct too. Suspect the request itself: `shot` sets
+    `GlShotPending`, which flips `VulkanOnly()` false for that frame (the GL world/post/Compose passes then run
+    *and* `CompositeVulkanFrame` draws the Vulkan frame over them), so the frame the shot reads is not an ordinary
+    one. Next session: dump the target in an ordinary frame (`glReadPixels` in `FinishFrame` after
+    `ResolveMultisample`) to tell "the composite is white every frame" from "only the shot frame is". Workaround
+    until then: `REG2_3D_VKSHARED=0 REG2_3D_VKFRAMEDUMP=/tmp/frame` (writes `/tmp/frame.NNNNN.png` of the readback)
+    or the `vkpost` command.
 40. **OPEN — the GitHub triage and repair plan (turn 651).** [PLAN-NAPRAWCZY.md](PLAN-NAPRAWCZY.md): all 36 open
     issues and 55 open PRs of `reG2-project/reG2`, each PR test-merged against our HEAD; Phase A = the 26 clean
     jochenparm crash/regression PRs (#232–#262) in ascending order, then 4 conflicts with our fork (#242
@@ -24859,3 +24872,49 @@ is the wide shell the art draws, the two pipes at its tip) and a hidden run on t
 **Tried and rejected (this turn):** the fleet-wide end cap to the *raw* end station (`min(smoothed[end],
 half_widths[end])` on top of turn 704's section cap): the section cap already sits at or below the raw station on
 all but three models — fleet mean unchanged at 0.9706, and the Pickup 040 and the U-Jerk 069 gain crossings.
+
+## Turn 727 — the Vulkan capture walk touches no GL, and a pedestrian's pose is computed once
+
+**What was wrong.** In Vulkan-only mode (`VulkanOnly()`, the default with the Vulkan renderer) the GL model/sprite
+draw loop is only a *capture walk*: it feeds `PortPass3D`'s per-draw uniform tracking and the Vulkan draw lists, the
+GL picture is never rasterised. It still issued every GL call the real GL path does — `glUseProgram`, `glActiveTexture`
+/ `glBindTexture` per texture change, `glBindSampler`, the blend/depth state, the per-instance uniforms — once per
+shader program, per sprite card and per model, on every one of the frame's passes (near shadow, reflection, colour,
+18 lamp slots at night). Measured in-process (interleaved `REG2_3D_MODELSKIPGL 0/1`, 4 samples each, day view `tp 90
+96 tpp yaw 0 pitch -0.06 dist 4`, `[prof]` medians): near shadow 1.07 → **0.87**, reflection 0.67 → **0.52**, models
+0.61 → **0.46** ms per frame — **0.50 ms a frame** off the CPU capture walk.
+
+Second finding (temporary `REG2_3D_MODELTIMING` instrumentation, removed from the tree): the first pass of the frame
+(near shadow) has to build every pedestrian's pose (`BuildBones` → `JointAnim` → `JointPose`); the colour and
+reflection walks reuse `instance.mPose`. That pass spent **0.40 ms** in `JointPose` against 0.04 ms of the head and
+0.31 ms of the mesh loop. `JointPose` recomputed, inside every one of the rig's 47 joints, the values that depend
+only on the body's pose state and its side: `SkewStride` (the stride curve), the two knee sines, the arm stride, the
+elbow, the two punch curves, the finger open state, `still`, `breathe`/`sway`/`look` — ten transcendentals times 47
+joints and 2 sides per body.
+
+**Fix.**
+- `port/3D/models3d_draw.cpp`: `sModelSkipGl` (`SkipGlScope`, set from `PortPass3D::VulkanOnly()`) now also guards
+  the raw GL calls of the walk — the top `glUseProgram`/`UploadLight`, the sprite-caster state block and its
+  per-instance uniforms, the model setup block (`glDisable(GL_CULL_FACE)`, program, light, the 5 sampler units, the
+  texture-unit uniforms, `glEnable(GL_BLEND)`), the per-instance rim/end `glActiveTexture`, the `glDepthFunc` calls,
+  the flame block, the `Draw()` tail and the whole `DrawEffects` state/blend/uniform/cleanup. The texture helpers
+  `ModelActiveTexture`/`ModelBindTexture` take part (`sModelSkipGl`), and the quad loop names unit 0 before binding a
+  new texture. `REG2_3D_MODELSKIPGL=0` restores the old walk for an A/B (read per call, so the test API's `env`
+  flips it live). What still runs in the walk is exactly what the capture reads: `sUniformValues`/`KeepUniform` and
+  `CaptureModelDraw` (plus the bone-block reuse of turn 717).
+- `port/3D/models3d_draw.cpp`: new `JointPoseValues` + `PrepareJointPose(...)` — one prepared struct per side (and a
+  second "fighting" set when `guard > 0.004f`, with `punch < 0 ? 1 : punch` and `recoil = 0`), computed once in
+  `BuildBones` before the joint loop; `JointPose(pName, const JointPoseValues&, out)` binds the same local names from
+  the struct, so the body of the function is textually unchanged (the formulas and their order are identical —
+  bit-identical poses). `JointAnim` takes the prepared sets.
+- `port/3D/vk3d.cpp`: `REG2_3D_VKFRAMEDUMP=<prefix>` dumps the per-frame readback (`sVkFramePixels`) as
+  `<prefix>.NNNNN.png` (frame 30 and every 400th after that) — the Vulkan picture of an ordinary frame, for
+  verification without the `shot` request (see Open item 41).
+
+**Measured.** In-process A/B above (0.50 ms/frame off the capture walk); the pose timer of the first pass went
+0.40 → **0.04 ms** a frame (`head` 0.44 → 0.06 ms in the same lines, both under the same GPU load). Vulkan day/night
+and GL day smoke runs after the change: capture-walk passes `near shadow 0.34–0.49, reflection 0.20–0.45, models
+0.17–0.63` (machine under heavy load from the parallel sessions, so the absolute `[prof]` period is not comparable
+with turn 717's); GL renderer unchanged (`world 0.35, models 0.84–1.17, near shadow 0.88–1.00`, `shot` picture
+correct, pedestrians walking/standing/armed posed as before); Vulkan frame dump at the tpp view shows the same
+street, cars and pedestrians.

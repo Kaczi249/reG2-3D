@@ -1953,3 +1953,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      przednich overriderów z `bumper_params(0)`/`bumper_guard_at`) → pudło z powrotem na środku planu (wcześniej
      2 px przesunięcia w tył). Plan 0.9486 → 0.9662, 8264 tris, 0 crossings; flota 394 041 tris, średnia 0.9708.
      Odrzucone: cap do surowej stacji końcowej (średnia bez zmian, crossings 040/069).
+727. Vulkanowy „przechód” modeli bez GL: w trybie Vulkan-only pętla modeli/sprite'ów tylko zbiera draw calls, więc nie
+     woła już żadnej funkcji GL (`sModelSkipGl`/`SkipGlScope`, `REG2_3D_MODELSKIPGL=0` do A/B) — w pomiarze A/B w
+     jednym procesie −0.50 ms/ramkę (near shadow 1.07 → 0.87, reflection 0.67 → 0.52, models 0.61 → 0.46).
+     `JointPoseValues`/`PrepareJointPose`: wartości pozy niezależne od stawu (krzywa kroku, zgięcie kolan/łokci, oddech
+     w bezruchu) liczone raz na pozę w `BuildBones` zamiast w każdym z 47 stawów szkieletu — budowa pozy w pierwszym
+     przejściu ramki 0.40 → 0.04 ms. `REG2_3D_VKFRAMEDUMP=<prefiks>` zrzuca readback ramki Vulkan (z `VKSHARED=0`),
+     bo `shot` w trybie Vulkan-only daje biały obrazek (Open item 41 w STATUS-3D).
+

@@ -440,7 +440,12 @@ unsigned int sModelTexBinding[16] = {};
 
 void ModelActiveTexture(const GLFuncs& gl, GLint unit)
 {
-    gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+    // Turn 727: in Vulkan-only mode the model/sprite walk is a capture walk (sModelSkipGl): the unit is tracked for
+    // the capture but the GL call itself feeds nothing the Vulkan shot reads.
+    if (!sModelSkipGl)
+    {
+        gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+    }
 #if defined(REG2_VK3D)
     sModelActiveUnit = unit;
 #endif
@@ -448,7 +453,10 @@ void ModelActiveTexture(const GLFuncs& gl, GLint unit)
 
 void ModelBindTexture(const GLFuncs& gl, GLuint texture)
 {
-    gl.glBindTexture(GL_TEXTURE_2D, texture);
+    if (!sModelSkipGl)
+    {
+        gl.glBindTexture(GL_TEXTURE_2D, texture);
+    }
 #if defined(REG2_VK3D)
     if (sModelActiveUnit >= 0 && sModelActiveUnit < 16)
     {
@@ -6713,13 +6721,29 @@ static float SkewStride(float leg)
     return sinf(leg + 0.22f * sinf(leg));
 }
 
-static void JointPose(const char* pName, float phase, float amp, float run, float weapon, float attack, float punch,
-                      float recoil, float smoke, float idle, float out[16])
+// Turn 727: the pose values that do not depend on the joint — the stride curves, the knee, the arm swing, the idle
+// breath — only on the body's pose state and (for the stride) which side the joint is on. JointPose used to
+// recompute them (eight sinf/sinc calls) for every one of the rig's 47 joints: a pedestrian's pose was 47 copies of
+// the same arithmetic, the biggest item of the model walk's first pass (0.40 ms a frame at day, measured). They are
+// now computed once per pose, two sides (and the guard's own set when he fights), and handed to JointPose; the
+// expressions are the same ones, so the poses are unchanged.
+struct JointPoseValues
 {
-    MatIdentity(out);
-    const bool left = strstr(pName, ".L") != NULL;
-    const float legPhase = left ? phase : phase + 3.14159265f;
-    const float stride = SkewStride(legPhase);
+    bool left;
+    float phase, legPhase, stride, swing, knee, armStride, armSwing, elbow;
+    float amp, run, weapon, attack, punch, recoil, smoke, idle;
+    float armed, twoHanded, throwable, paired, gunAim, recoilClamped, pExt, pWind;
+    float still, breathe, sway, look, fingerOpen;
+};
+
+static void PrepareJointPose(bool left, float phase, float amp, float run, float weapon, float attack, float punch,
+                             float recoil, float smoke, float idle, JointPoseValues* v)
+{
+    v->left = left;
+    v->phase = phase;
+    v->legPhase = left ? phase : phase + 3.14159265f;
+    const float legPhase = v->legPhase;
+    v->stride = SkewStride(legPhase);
     // `amp` is the size of the stride (0 standing, 1 a full step) and `run` how far the walk has turned into a run
     // (0 walking, 1 running); the caller takes both from the body's own speed, so a body speeding up lengthens its
     // stride and then bends into the run over the in-between strides instead of snapping from a walk to a run.
@@ -6727,38 +6751,40 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
     // a running pace reads as a body skating across the road.
     run = run < 0.0f ? 0.0f : (run > 1.0f ? 1.0f : run);
     amp = amp < 0.0f ? 0.0f : (amp > 1.0f ? 1.0f : amp);
-    const float swing = (0.56f + 0.16f * run) * amp * stride;
+    v->amp = amp;
+    v->run = run;
+    v->swing = (0.56f + 0.16f * run) * amp * v->stride;
     // A knee is never locked: a standing body keeps a slight bend, and the walk folds it over that. Only folding
     // made the supporting leg a straight stick that snapped at the hip.
-    const float knee = 0.07f + (0.92f + 0.30f * run) * amp * fmaxf(0.0f, sinf(legPhase + 1.42f)) +
-                       0.17f * amp * fmaxf(0.0f, sinf(legPhase + 0.62f));
+    v->knee = 0.07f + (0.92f + 0.30f * run) * amp * fmaxf(0.0f, sinf(legPhase + 1.42f)) +
+              0.17f * amp * fmaxf(0.0f, sinf(legPhase + 0.62f));
     // The arm swings against its own side's leg, but a shade late: a real arm follows the leg instead of being
     // welded to it, and that small lag is most of what separates a body that walks from a puppet that ticks.
-    const float armStride = -SkewStride(legPhase - 0.16f);
+    v->armStride = -SkewStride(legPhase - 0.16f);
     // With a gun in his hands a pedestrian does not swing his arms: they carry it in front of him and only give a
     // little with the steps.
-    const float armed = weapon > 0.0f ? 1.0f : 0.0f;
-    const float armSwing = 0.40f * amp * (1.0f + 0.40f * run) * armStride * (1.0f - 0.80f * armed);
-    const float elbow = 0.42f * amp * (0.30f + 0.70f * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f)));
+    v->armed = weapon > 0.0f ? 1.0f : 0.0f;
+    v->armSwing = 0.40f * amp * (1.0f + 0.40f * run) * v->armStride * (1.0f - 0.80f * v->armed);
+    v->elbow = 0.42f * amp * (0.30f + 0.70f * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f)));
     // Weapon classes: 1 one-handed gun, 2 two-handed long gun, 3 thrown weapon (molotov, grenade) — which the game's
     // own Punching_4 frames animate as a throw — and 4 a pistol in each hand (weapon_type 10, the paired pistols),
     // where both arms take the one-handed gun's pose, the left one mirrored about the body's own centre line.
     // `attack` is the game's bAttacking (aiming / firing), `recoil` the shot's kick, `punch` the game's Punching_4
     // frame progress (0..1, negative when the body is not punching).
-    const float twoHanded = (weapon > 1.5f && weapon < 2.5f) ? 1.0f : 0.0f;
-    const float throwable = (weapon > 2.5f && weapon < 3.5f) ? 1.0f : 0.0f;
-    const float paired = weapon > 3.5f ? 1.0f : 0.0f;
+    v->twoHanded = (weapon > 1.5f && weapon < 2.5f) ? 1.0f : 0.0f;
+    v->throwable = (weapon > 2.5f && weapon < 3.5f) ? 1.0f : 0.0f;
+    v->paired = weapon > 3.5f ? 1.0f : 0.0f;
     // How far the gun is up on its target (0 carried, 1 aimed): the body squares on the target as it comes up.
-    const float gunAim = (weapon > 0.0f && throwable < 0.5f) ? attack : 0.0f;
-    const float recoilClamped = recoil < 0.0f ? 0.0f : (recoil > 1.0f ? 1.0f : recoil);
-    float pExt = 0.0f;
-    float pWind = 0.0f;
+    v->gunAim = (weapon > 0.0f && v->throwable < 0.5f) ? attack : 0.0f;
+    v->recoilClamped = recoil < 0.0f ? 0.0f : (recoil > 1.0f ? 1.0f : recoil);
+    v->pExt = 0.0f;
+    v->pWind = 0.0f;
     if (punch >= 0.0f)
     {
         const float t = punch > 1.0f ? 1.0f : punch;
         const float s = sinf(3.14159265f * t);
-        pExt = s * s; // 0 at the guard, 1 at the strike, back to the guard
-        pWind = 1.0f - SmoothStep01(0.22f, 0.55f, t);
+        v->pExt = s * s; // 0 at the guard, 1 at the strike, back to the guard
+        v->pWind = 1.0f - SmoothStep01(0.22f, 0.55f, t);
     }
     // The fingers: the hand mesh is modelled closed round a weapon's grip (build_ped.py), so the rest pose is a grip
     // and the finger bones only ever open it — `fingerOpen` 0 is shut, 1 a flat hand. A hand on a gun stays shut;
@@ -6766,13 +6792,13 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
     // through `pExt`); a punch is a fist; the cigarette hand barely opens round the paper; a bare hand hangs half
     // open instead of clutching an invisible gun.
     float fingerOpen = 0.55f;
-    if (weapon > 0.0f && throwable < 0.5f)
+    if (weapon > 0.0f && v->throwable < 0.5f)
     {
         fingerOpen = 0.0f;
     }
-    else if (throwable > 0.5f && !left)
+    else if (v->throwable > 0.5f && !left)
     {
-        fingerOpen = punch >= 0.0f ? 0.10f + 0.95f * pExt : 0.0f;
+        fingerOpen = punch >= 0.0f ? 0.10f + 0.95f * v->pExt : 0.0f;
     }
     else if (punch >= 0.0f)
     {
@@ -6783,13 +6809,54 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
         fingerOpen = 0.55f * (1.0f - smoke) + 0.16f * smoke;
     }
     fingerOpen = fingerOpen < 0.0f ? 0.0f : (fingerOpen > 1.0f ? 1.0f : fingerOpen);
+    v->fingerOpen = fingerOpen;
     // A standing body is not a statue: it breathes, its weight drifts from foot to foot and it looks about. `still`
     // is how much of that shows (none while the legs are carrying him somewhere) and `idle` is the clock it runs on.
     float still = 1.0f - 2.2f * amp - run;
     still = still < 0.0f ? 0.0f : (still > 1.0f ? 1.0f : still);
-    const float breathe = sinf(idle * 1.35f);
-    const float sway = sinf(idle * 0.85f);
-    const float look = sinf(idle * 0.31f + 0.7f);
+    v->still = still;
+    v->breathe = sinf(idle * 1.35f);
+    v->sway = sinf(idle * 0.85f);
+    v->look = sinf(idle * 0.31f + 0.7f);
+    v->weapon = weapon;
+    v->attack = attack;
+    v->punch = punch;
+    v->recoil = recoil;
+    v->smoke = smoke;
+    v->idle = idle;
+}
+
+static void JointPose(const char* pName, const JointPoseValues& pv, float out[16])
+{
+    MatIdentity(out);
+    const bool left = pv.left;
+    const float phase = pv.phase;
+    const float legPhase = pv.legPhase;
+    const float stride = pv.stride;
+    const float amp = pv.amp;
+    const float run = pv.run;
+    const float swing = pv.swing;
+    const float knee = pv.knee;
+    const float armStride = pv.armStride;
+    const float armed = pv.armed;
+    const float armSwing = pv.armSwing;
+    const float elbow = pv.elbow;
+    const float twoHanded = pv.twoHanded;
+    const float throwable = pv.throwable;
+    const float paired = pv.paired;
+    const float gunAim = pv.gunAim;
+    const float recoilClamped = pv.recoilClamped;
+    const float pExt = pv.pExt;
+    const float pWind = pv.pWind;
+    const float fingerOpen = pv.fingerOpen;
+    const float still = pv.still;
+    const float breathe = pv.breathe;
+    const float sway = pv.sway;
+    const float look = pv.look;
+    const float weapon = pv.weapon;
+    const float attack = pv.attack;
+    const float punch = pv.punch;
+    const float smoke = pv.smoke;
     if (strstr(pName, "Hip"))
     {
         // The leg's swing is split over two joints: the hip takes the larger part and its roll lets the leg splay out
@@ -7228,17 +7295,17 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
 // its fists gets there over a few frames instead of snapping out of the walk into a guard in one, and the guard
 // settles again when the punch is over. The game's own Punching_4 frames are eight stills, so `punch` is smoothed
 // by the caller and the pose is only ever sampled between them.
-static void JointAnim(const char* pName, float phase, float amp, float run, float weapon, float attack, float punch,
-                      float recoil, float smoke, float idle, float guard, float out[16])
+static void JointAnim(const char* pName, const JointPoseValues& resting, const JointPoseValues& fighting,
+                      float guard, float out[16])
 {
-    JointPose(pName, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, out);
+    JointPose(pName, resting, out);
     if (guard <= 0.004f)
     {
         return;
     }
-    float fighting[16];
-    JointPose(pName, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f, smoke, idle, fighting);
-    MatBlend(out, fighting, guard, out);
+    float fightPose[16];
+    JointPose(pName, fighting, fightPose);
+    MatBlend(out, fightPose, guard, out);
 }
 
 // How a body lies once it has gone down, from the game's own lying sprites (Char::UpdateAnimState writes
@@ -7763,6 +7830,22 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     // hand — tools/models/peds.py `_finger_bones`). The shader takes 48 (uBones[48]); 64 would blow the 256 vec4
     // vertex uniform floor (64 mat4 is all of it).
     const int limit = count < 48 ? count : 48;
+    // Turn 727: the pose values every joint of this body shares (and the two sides), computed once — see
+    // JointPoseValues. The fighting set exists only while the body guards or punches.
+    JointPoseValues resting[2];
+    JointPoseValues fighting[2];
+    if (jump <= 0.0f)
+    {
+        for (int side = 0; side < 2; side++)
+        {
+            PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, &resting[side]);
+            if (guard > 0.004f)
+            {
+                PrepareJointPose(side == 1, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f,
+                                 smoke, idle, &fighting[side]);
+            }
+        }
+    }
     float global[48][16];
     bool done[48];
     for (int j = 0; j < limit; j++)
@@ -7792,8 +7875,9 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             }
             else
             {
-                JointAnim(pModel->mJoints[static_cast<size_t>(j)].mName, phase, amp, run, weapon, attack, punch,
-                          recoil, smoke, idle, guard, anim);
+                const bool jointLeft = strstr(pModel->mJoints[static_cast<size_t>(j)].mName, ".L") != NULL;
+                JointAnim(pModel->mJoints[static_cast<size_t>(j)].mName, resting[jointLeft ? 1 : 0],
+                          fighting[jointLeft ? 1 : 0], guard, anim);
                 if (climb > 0 || shock > 0.01f)
                 {
                     // `phase` is the clock the electrocuted body shakes on (the caller adds to it while the current
@@ -8104,7 +8188,11 @@ void Draw(const GLFuncs& gl)
         explicit SkipGlScope(bool value) : mPrevious(sModelSkipGl) { sModelSkipGl = value; }
         ~SkipGlScope() { sModelSkipGl = mPrevious; }
     };
-    const SkipGlScope skipGl(PortPass3D::VulkanOnly());
+    // Turn 727: REG2_3D_MODELSKIPGL=0 restores the old walk (every GL state call issued in Vulkan-only mode too) for
+    // an A/B; read per call so the test API's `env` flips it in one process.
+    const char* pSkipGlEnv = getenv("REG2_3D_MODELSKIPGL");
+    const bool skipGlNow = PortPass3D::VulkanOnly() && !(pSkipGlEnv && *pSkipGlEnv && atoi(pSkipGlEnv) == 0);
+    const SkipGlScope skipGl(skipGlNow);
     sUniformDraw++;
     static const bool sModelDbg = getenv("REG2_3D_MODELDBG") != nullptr;
     const bool dbg = sModelDbg;
@@ -8113,8 +8201,11 @@ void Draw(const GLFuncs& gl)
         fprintf(stderr, "[modeldbg] start: err %d, program %u ok %d\n", (int)gl.glGetError(), sProgram.mId,
                 sProgram.mOk ? 1 : 0);
     }
-    gl.glUseProgram(sProgram.mId);
-    PortPass3D::UploadLight(gl, sLight);
+    if (!sModelSkipGl)
+    {
+        gl.glUseProgram(sProgram.mId);
+        PortPass3D::UploadLight(gl, sLight);
+    }
     ModelUniform1f(gl, uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
     ModelUniform1f(gl, uReflectionClipZ, PortPass3D::ReflectionClipZ());
     static bool sDbgLogged;
@@ -8202,42 +8293,47 @@ void Draw(const GLFuncs& gl)
             // A sprite card is one quad with one winding: any culling the depth pass arrived with threw every one of
             // them away, so a fence, a sign or a pick-up cast no shadow at all. The cards and the models that follow
             // both draw with culling off in a depth pass.
-            if (depthPass)
+            // Turn 727: the sprite program's state is GL-only (the Vulkan sprite pass reads the captured draws, not the
+            // GL uniforms) — in Vulkan-only mode none of these calls are made.
+            if (!sModelSkipGl)
             {
-                gl.glDisable(GL_CULL_FACE);
+                if (depthPass)
+                {
+                    gl.glDisable(GL_CULL_FACE);
+                }
+                gl.glUseProgram(sSpriteProgram);
+                PortPass3D::UploadLight(gl, sSpriteLight);
+                gl.glUniform1f(sSpriteShadowPass, shadowPass ? 1.0f : (lampPass ? 2.0f : 0.0f));
+                gl.glUniform1f(sSpriteReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
+                gl.glUniform1f(sSpriteReflectionClipZ, PortPass3D::ReflectionClipZ());
+                gl.glUniform1f(sSpriteEmissive, 0.0f);
+                gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
+                gl.glUniform1f(sSpriteSoft, 0.0f);
+                gl.glUniform1f(sSpriteSunLift, 0.0f);
+                gl.glUniform1f(sSpritePlain, 0.0f);
+                gl.glUniform1f(sSpriteDepthZ, 0.0f);
+                gl.glUniform1f(sSpriteUnlit, 0.0f);
+                gl.glUniform1i(sSpriteSheet, 0);
+                gl.glBindSampler(0, 0);
+                gl.glBindSampler(1, 0);
+                gl.glBindSampler(7, 0);
+                gl.glBindVertexArray(sSpriteVao);
+                gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
+                if (!depthPass && sSpriteVerts.size() > kUnitQuadFloats)
+                {
+                    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(float) * sSpriteVerts.size()),
+                                    &sSpriteVerts[0], GL_STREAM_DRAW);
+                }
+                gl.glEnableVertexAttribArray(0);
+                gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
+                                         reinterpret_cast<const void*>(0));
+                gl.glEnableVertexAttribArray(1);
+                gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
+                                         reinterpret_cast<const void*>(sizeof(float) * 2));
             }
-            gl.glUseProgram(sSpriteProgram);
-            PortPass3D::UploadLight(gl, sSpriteLight);
-            gl.glUniform1f(sSpriteShadowPass, shadowPass ? 1.0f : (lampPass ? 2.0f : 0.0f));
-            gl.glUniform1f(sSpriteReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
-            gl.glUniform1f(sSpriteReflectionClipZ, PortPass3D::ReflectionClipZ());
-            gl.glUniform1f(sSpriteEmissive, 0.0f);
-            gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
-            gl.glUniform1f(sSpriteSoft, 0.0f);
-            gl.glUniform1f(sSpriteSunLift, 0.0f);
-            gl.glUniform1f(sSpritePlain, 0.0f);
-            gl.glUniform1f(sSpriteDepthZ, 0.0f);
-            gl.glUniform1f(sSpriteUnlit, 0.0f);
-            gl.glUniform1i(sSpriteSheet, 0);
-            gl.glBindSampler(0, 0);
-            gl.glBindSampler(1, 0);
-            gl.glBindSampler(7, 0);
-            ModelActiveTexture(gl, 0);
-            gl.glBindVertexArray(sSpriteVao);
-            gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
-            if (!depthPass && sSpriteVerts.size() > kUnitQuadFloats)
-            {
-                gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(float) * sSpriteVerts.size()),
-                                &sSpriteVerts[0], GL_STREAM_DRAW);
-            }
-            gl.glEnableVertexAttribArray(0);
-            gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<const void*>(0));
-            gl.glEnableVertexAttribArray(1);
-            gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
-                                     reinterpret_cast<const void*>(sizeof(float) * 2));
-            gl.glActiveTexture(GL_TEXTURE1);
+            ModelActiveTexture(gl, 1);
             ModelBindTexture(gl, depthPass ? 0 : PortPass3D::ShadowTexture());
-            gl.glActiveTexture(GL_TEXTURE7);
+            ModelActiveTexture(gl, 7);
             ModelBindTexture(gl, depthPass ? 0 : PortPass3D::ShadowNearTexture());
             ModelActiveTexture(gl, 0);
             const PortPass3D::Camera& spriteCam = PortPass3D::GetCamera();
@@ -8252,13 +8348,16 @@ void Draw(const GLFuncs& gl)
             // lighting (art × uAmbientLight + moving lamps, no fog) for a comparison.
             static const bool sSpritePlainSwitch = getenv("REG2_3D_SPRITEPLAIN") != nullptr;
             const bool plainCards = topDownCards && sSpritePlainSwitch;
-            if (topDownCards)
+            if (!sModelSkipGl)
             {
-                gl.glDepthMask(GL_FALSE);
-            }
-            if (plainCards)
-            {
-                gl.glUniform1f(sSpritePlain, 1.0f);
+                if (topDownCards)
+                {
+                    gl.glDepthMask(GL_FALSE);
+                }
+                if (plainCards)
+                {
+                    gl.glUniform1f(sSpritePlain, 1.0f);
+                }
             }
             // A sprite stand-in that is dissolving out during the 2D <-> 3D view change (Instance::mFade < 1) is
             // blended and writes no depth, so the model fading in over it is not cut by the card.
@@ -8313,7 +8412,7 @@ void Draw(const GLFuncs& gl)
                 // The view change's cross-fade: a sprite card dissolving out fades its tint alpha to Instance::mFade.
                 float fade = instance.mFade < 0.0f ? 0.0f : (instance.mFade > 1.0f ? 1.0f : instance.mFade);
                 const bool fading = !depthPass && fade < 0.999f;
-                if (fading != fadeBlend)
+                if (!sModelSkipGl && fading != fadeBlend)
                 {
                     fadeBlend = fading;
                     if (fading)
@@ -8329,16 +8428,22 @@ void Draw(const GLFuncs& gl)
                     }
                 }
                 const float alpha = fading ? fade : 1.0f;
-                gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, alpha);
+                if (!sModelSkipGl)
+                {
+                    gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, alpha);
+                }
                 ModelActiveTexture(gl, 0);
                 ModelBindTexture(gl, texture);
-                gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
-                gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
-                gl.glUniform1f(sSpriteAngle, instance.mAngle);
-                gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
-                gl.glUniform1f(sSpriteSunLift, instance.mSunLift);
-                gl.glUniform1f(sSpriteDepthZ, instance.mDepthZ);
-                gl.glUniform1f(sSpriteUnlit, instance.mUnlitCard ? 1.0f : 0.0f);
+                if (!sModelSkipGl)
+                {
+                    gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
+                    gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
+                    gl.glUniform1f(sSpriteAngle, instance.mAngle);
+                    gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
+                    gl.glUniform1f(sSpriteSunLift, instance.mSunLift);
+                    gl.glUniform1f(sSpriteDepthZ, instance.mDepthZ);
+                    gl.glUniform1f(sSpriteUnlit, instance.mUnlitCard ? 1.0f : 0.0f);
+                }
 #if defined(REG2_VK3D)
                 if (PortVkModels::Capturing())
                 {
@@ -8358,58 +8463,77 @@ void Draw(const GLFuncs& gl)
                     gl.glDrawArrays(GL_TRIANGLES, instance.mFirstVert, instance.mNumVerts);
                 }
             }
-            if (fadeBlend)
+            if (!sModelSkipGl)
             {
-                gl.glDisable(GL_BLEND);
-                gl.glDepthMask(GL_TRUE);
+                if (fadeBlend)
+                {
+                    gl.glDisable(GL_BLEND);
+                    gl.glDepthMask(GL_TRUE);
+                }
+                if (topDownCards)
+                {
+                    gl.glDepthMask(GL_TRUE);
+                    gl.glUniform1f(sSpritePlain, 0.0f);
+                }
+                gl.glBindVertexArray(0);
             }
-            if (topDownCards)
-            {
-                gl.glDepthMask(GL_TRUE);
-                gl.glUniform1f(sSpritePlain, 0.0f);
-            }
-            gl.glBindVertexArray(0);
         }
     }
-    if (shadowPass || lampPass)
+    // Turn 727: the model program's GL state — the light block, the sampler units and the blend — is GL-only work
+    // (the Vulkan shot reads the captured draws and its own WorldFrame block), so in Vulkan-only mode none of it is
+    // called; the per-draw uniform tracking below still runs for CaptureModelDraw.
+    if (!sModelSkipGl)
     {
-        // A depth pass draws the models with culling off, so the map keeps the side that faces the light — the
-        // roof of a car, the shoulders of a body. Keeping the far side instead (what the front-face culling the
-        // sprite cards needed left behind) stored a depth a car's own height below its top, which shortened every
-        // vehicle shadow to a stub and dropped the greenhouse of a glass-canopy car out of the map entirely.
-        gl.glDisable(GL_CULL_FACE);
+        if (shadowPass || lampPass)
+        {
+            // A depth pass draws the models with culling off, so the map keeps the side that faces the light — the
+            // roof of a car, the shoulders of a body. Keeping the far side instead (what the front-face culling the
+            // sprite cards needed left behind) stored a depth a car's own height below its top, which shortened every
+            // vehicle shadow to a stub and dropped the greenhouse of a glass-canopy car out of the map entirely.
+            gl.glDisable(GL_CULL_FACE);
+        }
+        gl.glUseProgram(sProgram.mId);
+        PortPass3D::UploadLight(gl, sLight);
+        // Unit 1 is the sun's depth map for the lit pass; the sun's own pass must not have its target bound as a
+        // sampler. Units 2 and 3 are the rim textures (the flank and end bands of the sprite, bound per instance
+        // below).
+        gl.glUniform1i(uRimTex, 2);
+        gl.glUniform1i(uEndTex, 3);
+        // Unit 11, not 5: the top-down scene shader's light grid is on units 5 and 6 (kLightCellUnit/Unit in
+        // gl_renderer.cpp) and a texture left there fed the grid's texelFetch wild light counts — the detail texture
+        // on unit 5 hung the GPU the first time the top-down view took its grid path (nine lights on one primitive).
+        gl.glUniform1i(uDetail, 11);
+        // Unit 10, not 5: the class texture used to sit on the light grid's unit too.
+        gl.glUniform1i(uClassTex, 10);
+        gl.glBindSampler(5, 0);
+        gl.glBindSampler(1, 0);
+        gl.glBindSampler(2, 0);
+        gl.glBindSampler(3, 0);
     }
-    gl.glUseProgram(sProgram.mId);
-    PortPass3D::UploadLight(gl, sLight);
     ModelUniform1f(gl, uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
     ModelUniform1f(gl, uReflectionClipZ, PortPass3D::ReflectionClipZ());
     ModelUniform1f(gl, uShadowPass, shadowPass ? 1.0f : (lampPass ? 2.0f : 0.0f));
-    // Unit 1 is the sun's depth map for the lit pass; the sun's own pass must not have its target bound as a sampler.
-    // Units 2 and 3 are the rim textures (the flank and end bands of the sprite, bound per instance below).
-    gl.glUniform1i(uRimTex, 2);
-    gl.glUniform1i(uEndTex, 3);
-    // Unit 11, not 5: the top-down scene shader's light grid is on units 5 and 6 (kLightCellUnit/Unit in
-    // gl_renderer.cpp) and a texture left there fed the grid's texelFetch wild light counts — the detail texture on
-    // unit 5 hung the GPU the first time the top-down view took its grid path (nine lights on one primitive).
-    gl.glUniform1i(uDetail, 11);
-    // Unit 10, not 5: the class texture used to sit on the light grid's unit too.
-    gl.glUniform1i(uClassTex, 10);
-    gl.glBindSampler(5, 0);
-    gl.glBindSampler(1, 0);
-    gl.glBindSampler(2, 0);
-    gl.glBindSampler(3, 0);
-    gl.glActiveTexture(GL_TEXTURE1);
+    ModelActiveTexture(gl, 1);
     ModelBindTexture(gl, shadowPass ? 0 : PortPass3D::ShadowTexture());
     // Unit 4: the lamp's own depth map (unit 1 is the sun's, 2 and 3 the sprite bands).
-    gl.glBindSampler(4, 0);
-    gl.glActiveTexture(GL_TEXTURE4);
+    if (!sModelSkipGl)
+    {
+        gl.glBindSampler(4, 0);
+    }
+    ModelActiveTexture(gl, 4);
     ModelBindTexture(gl, (shadowPass || lampPass) ? 0 : PortPass3D::LampShadowTexture());
     // Unit 7: the near sun map (the 3D view's tight cascade; zero in the depth passes and top-down).
-    gl.glBindSampler(7, 0);
-    gl.glActiveTexture(GL_TEXTURE7);
+    if (!sModelSkipGl)
+    {
+        gl.glBindSampler(7, 0);
+    }
+    ModelActiveTexture(gl, 7);
     ModelBindTexture(gl, (shadowPass || lampPass) ? 0 : PortPass3D::ShadowNearTexture());
     ModelActiveTexture(gl, 0);
-    gl.glBindSampler(0, 0);
+    if (!sModelSkipGl)
+    {
+        gl.glBindSampler(0, 0);
+    }
     if (dbg)
     {
         fprintf(stderr, "[modeldbg] after use/upload: err %d\n", (int)gl.glGetError());
@@ -8417,7 +8541,7 @@ void Draw(const GLFuncs& gl)
     // A body close to the eye fades out of the way (uFade) instead of vanishing in one frame. That needs the pass to
     // blend — the shader hands the fade out as the pixel's alpha — and the sun's depth pass, which writes no colour
     // at all, stays opaque.
-    if (!shadowPass)
+    if (!shadowPass && !sModelSkipGl)
     {
         gl.glEnable(GL_BLEND);
         gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -8727,9 +8851,9 @@ void Draw(const GLFuncs& gl)
         ModelUniform1f(gl, uRimOn, rimReady ? 1.0f : 0.0f);
         ModelUniform3f(gl, uRimBand, rimReady ? bands.mRimColumns : 1.0f, rimReady ? bands.mEndRear : 1.0f,
                        rimReady ? bands.mEndFront : 1.0f);
-        gl.glActiveTexture(GL_TEXTURE2);
+        ModelActiveTexture(gl, 2);
         ModelBindTexture(gl, rimReady ? bands.mRim : 0);
-        gl.glActiveTexture(GL_TEXTURE3);
+        ModelActiveTexture(gl, 3);
         ModelBindTexture(gl, rimReady ? bands.mEnd : 0);
         // Our own detail texture (the bumper bar's rubber): unit 11 keeps clear of the top-down light grid's units.
         ModelActiveTexture(gl, 11);
@@ -8842,7 +8966,10 @@ void Draw(const GLFuncs& gl)
         ModelUniform1f(gl, uSelfLit, pModel && pModel->mKind == 1 ? 0.62f : 0.0f);
         depthOnly = colorPass && fade < 1.0f && !depthDone;
         ModelUniform1f(gl, uFade, depthOnly ? 0.0f : fade);
-        gl.glDepthFunc(depthDone ? GL_LEQUAL : GL_LESS);
+        if (!sModelSkipGl)
+        {
+            gl.glDepthFunc(depthDone ? GL_LEQUAL : GL_LESS);
+        }
         // Damage scratches and soot are tied to the body's own space (models.frag.glsl); this per-instance seed,
         // taken from the car's game sprite key, keeps two cars of the same model from wearing the same pattern.
         {
@@ -9632,7 +9759,10 @@ void Draw(const GLFuncs& gl)
             }
         }
     }
-    gl.glDepthFunc(GL_LESS);
+    if (!sModelSkipGl)
+    {
+        gl.glDepthFunc(GL_LESS);
+    }
     // The flame stream: the game's own flamethrower particles are drawn after the bodies, additive and unlit, so
     // the overlapping frames join into a continuous jet from the muzzle instead of dark cut-out cards covering the
     // shooter. Depth test keeps them behind walls and bodies in front of them; they write no depth so the puffs
@@ -9650,28 +9780,33 @@ void Draw(const GLFuncs& gl)
         }
         if (anyFlame)
         {
-            gl.glUseProgram(sSpriteProgram);
-            PortPass3D::UploadLight(gl, sSpriteLight);
-            gl.glUniform1f(sSpriteShadowPass, 0.0f);
-            gl.glUniform1f(sSpriteEmissive, 1.0f);
-            gl.glUniform1f(sSpriteSoft, 0.0f);
-            gl.glUniform1f(sSpritePlain, 0.0f);
-            gl.glUniform1f(sSpriteDepthZ, 0.0f);
-            gl.glUniform1f(sSpriteUnlit, 0.0f);
-            gl.glUniform1i(sSpriteSheet, 0);
-            gl.glBindSampler(0, 0);
+            // Turn 727: GL-only state (the Vulkan flame quads come from the captured draws) — skipped in Vulkan-only.
+            if (!sModelSkipGl)
+            {
+                gl.glUseProgram(sSpriteProgram);
+                PortPass3D::UploadLight(gl, sSpriteLight);
+                gl.glUniform1f(sSpriteShadowPass, 0.0f);
+                gl.glUniform1f(sSpriteEmissive, 1.0f);
+                gl.glUniform1f(sSpriteSoft, 0.0f);
+                gl.glUniform1f(sSpritePlain, 0.0f);
+                gl.glUniform1f(sSpriteDepthZ, 0.0f);
+                gl.glUniform1f(sSpriteUnlit, 0.0f);
+                gl.glUniform1i(sSpriteSheet, 0);
+                gl.glBindSampler(0, 0);
+                gl.glBindVertexArray(sSpriteVao);
+                gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
+                gl.glEnableVertexAttribArray(0);
+                gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
+                                         reinterpret_cast<const void*>(0));
+                gl.glEnableVertexAttribArray(1);
+                gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
+                                         reinterpret_cast<const void*>(sizeof(float) * 2));
+                gl.glEnable(GL_DEPTH_TEST);
+                gl.glDepthMask(GL_FALSE);
+                gl.glEnable(GL_BLEND);
+                gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            }
             ModelActiveTexture(gl, 0);
-            gl.glBindVertexArray(sSpriteVao);
-            gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
-            gl.glEnableVertexAttribArray(0);
-            gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<const void*>(0));
-            gl.glEnableVertexAttribArray(1);
-            gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
-                                     reinterpret_cast<const void*>(sizeof(float) * 2));
-            gl.glEnable(GL_DEPTH_TEST);
-            gl.glDepthMask(GL_FALSE);
-            gl.glEnable(GL_BLEND);
-            gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
             for (size_t i = 0; i < sInstances.size(); i++)
             {
                 const Instance& instance = sInstances[i];
@@ -9687,12 +9822,15 @@ void Draw(const GLFuncs& gl)
                 }
                 ModelActiveTexture(gl, 0);
                 ModelBindTexture(gl, texture);
-                gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
-                gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
-                gl.glUniform1f(sSpriteAngle, instance.mAngle);
-                gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
                 const float tint[4] = {1.0f, 1.0f, 1.0f, instance.mFade};
-                gl.glUniform4f(sSpriteTint, tint[0], tint[1], tint[2], tint[3]);
+                if (!sModelSkipGl)
+                {
+                    gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
+                    gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
+                    gl.glUniform1f(sSpriteAngle, instance.mAngle);
+                    gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
+                    gl.glUniform4f(sSpriteTint, tint[0], tint[1], tint[2], tint[3]);
+                }
 #if defined(REG2_VK3D)
                 if (PortVkModels::Capturing())
                 {
@@ -9706,21 +9844,27 @@ void Draw(const GLFuncs& gl)
                     gl.glDrawArrays(GL_TRIANGLES, 0, 6);
                 }
             }
-            gl.glDepthMask(GL_TRUE);
-            gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            gl.glUniform1f(sSpriteEmissive, 0.0f);
+            if (!sModelSkipGl)
+            {
+                gl.glDepthMask(GL_TRUE);
+                gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                gl.glUniform1f(sSpriteEmissive, 0.0f);
+            }
         }
     }
     if (!shadowPass && !lampPass)
     {
         DrawEffects(gl, false);
     }
-    gl.glBindVertexArray(0);
-    gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-    if (!shadowPass)
+    if (!sModelSkipGl)
     {
-        gl.glDisable(GL_BLEND);
-        gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gl.glBindVertexArray(0);
+        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        if (!shadowPass)
+        {
+            gl.glDisable(GL_BLEND);
+            gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
     }
 }
 
@@ -9733,16 +9877,22 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
     if (sSpriteProgram != 0 && !sEffects.empty())
     {
         EnsureEffectTextures(gl);
-        gl.glUseProgram(sSpriteProgram);
-        PortPass3D::UploadLight(gl, sSpriteLight);
-        gl.glUniform1f(sSpriteShadowPass, 0.0f);
-        gl.glUniform1f(sSpriteReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
-        gl.glUniform1f(sSpriteReflectionClipZ, PortPass3D::ReflectionClipZ());
-        gl.glUniform1i(sSpriteSheet, 0);
-        gl.glUniform1f(sSpriteSoft, 1.0f);
-        gl.glUniform1f(sSpritePlain, 0.0f);
-        gl.glUniform1f(sSpriteDepthZ, 0.0f);
-        gl.glUniform1f(sSpriteUnlit, 0.0f);
+        // Turn 727: this walk is the Vulkan capture of the particle quads in Vulkan-only mode — the sprite program's
+        // GL state and uniforms below are GL-only work and are skipped there (sModelSkipGl).
+        const bool skipGl = sModelSkipGl;
+        if (!skipGl)
+        {
+            gl.glUseProgram(sSpriteProgram);
+            PortPass3D::UploadLight(gl, sSpriteLight);
+            gl.glUniform1f(sSpriteShadowPass, 0.0f);
+            gl.glUniform1f(sSpriteReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
+            gl.glUniform1f(sSpriteReflectionClipZ, PortPass3D::ReflectionClipZ());
+            gl.glUniform1i(sSpriteSheet, 0);
+            gl.glUniform1f(sSpriteSoft, 1.0f);
+            gl.glUniform1f(sSpritePlain, 0.0f);
+            gl.glUniform1f(sSpriteDepthZ, 0.0f);
+            gl.glUniform1f(sSpriteUnlit, 0.0f);
+        }
         // Turn 593: soft particles — the scene's depth up to now (world, models, sprite cards) copied into a
         // texture the quads read (unit 12), so one meeting a wall or the street fades out instead of cutting an
         // edge. Flat quads and the no-depth ones (the muzzle flash over the bodies) keep the fade at 0.
@@ -9756,44 +9906,53 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
         // (binding 14), so the fade stays on; the mirror pass reads no depth at all (a half-size target).
         const bool softOn = softFx > 0.0f && !PortPass3D::ReflectionClipOn() &&
                             (PortPass3D::VulkanOnly() || softDepth != 0);
-        int screenW = 0, screenH = 0;
-        PortPass3D::ScreenSize(&screenW, &screenH);
-        gl.glUniform2f(sSpriteScreenSize, screenW > 0 ? static_cast<float>(screenW) : 1.0f,
-                       screenH > 0 ? static_cast<float>(screenH) : 1.0f);
-        gl.glUniform1i(sSpriteSceneDepth, 12);
-        gl.glBindSampler(12, 0);
-        gl.glActiveTexture(GL_TEXTURE12);
-        gl.glBindTexture(GL_TEXTURE_2D, softDepth);
-        gl.glActiveTexture(GL_TEXTURE0);
-        gl.glBindSampler(0, 0);
-        ModelActiveTexture(gl, 0);
-        gl.glBindVertexArray(sSpriteVao);
-        gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
-        gl.glEnableVertexAttribArray(0);
-        gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<const void*>(0));
-        gl.glEnableVertexAttribArray(1);
-        gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
-                                 reinterpret_cast<const void*>(sizeof(float) * 2));
-        gl.glEnable(GL_DEPTH_TEST);
-        gl.glDepthMask(GL_FALSE);
-        gl.glEnable(GL_BLEND);
+        if (!skipGl)
+        {
+            int screenW = 0, screenH = 0;
+            PortPass3D::ScreenSize(&screenW, &screenH);
+            gl.glUniform2f(sSpriteScreenSize, screenW > 0 ? static_cast<float>(screenW) : 1.0f,
+                           screenH > 0 ? static_cast<float>(screenH) : 1.0f);
+            gl.glUniform1i(sSpriteSceneDepth, 12);
+            gl.glBindSampler(12, 0);
+            gl.glActiveTexture(GL_TEXTURE12);
+            gl.glBindTexture(GL_TEXTURE_2D, softDepth);
+            gl.glActiveTexture(GL_TEXTURE0);
+            gl.glBindSampler(0, 0);
+            ModelActiveTexture(gl, 0);
+            gl.glBindVertexArray(sSpriteVao);
+            gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
+            gl.glEnableVertexAttribArray(0);
+            gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<const void*>(0));
+            gl.glEnableVertexAttribArray(1);
+            gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
+                                     reinterpret_cast<const void*>(sizeof(float) * 2));
+            gl.glEnable(GL_DEPTH_TEST);
+            gl.glDepthMask(GL_FALSE);
+            gl.glEnable(GL_BLEND);
+        }
         static const bool sNoEffects = getenv("REG2_3D_NOFX") != NULL;
         for (int pass = 0; pass < 2 && !sNoEffects; pass++)
         {
             const bool additive = pass == 1;
-            gl.glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-            gl.glUniform1f(sSpriteEmissive, additive ? 1.0f : 0.0f);
+            if (!skipGl)
+            {
+                gl.glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+                gl.glUniform1f(sSpriteEmissive, additive ? 1.0f : 0.0f);
+            }
             GLuint bound = 0;
             for (int over = 0; over < 2; over++)
             {
                 // The quads that keep the depth test first, then the ones drawn over the bodies without it.
-                if (over == 0)
+                if (!skipGl)
                 {
-                    gl.glEnable(GL_DEPTH_TEST);
-                }
-                else
-                {
-                    gl.glDisable(GL_DEPTH_TEST);
+                    if (over == 0)
+                    {
+                        gl.glEnable(GL_DEPTH_TEST);
+                    }
+                    else
+                    {
+                        gl.glDisable(GL_DEPTH_TEST);
+                    }
                 }
                 for (size_t i = 0; i < sEffects.size(); i++)
                 {
@@ -9809,18 +9968,22 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
                     }
                     if (texture != bound)
                     {
+                        ModelActiveTexture(gl, 0);
                         ModelBindTexture(gl, texture);
                         bound = texture;
                     }
-                    gl.glUniform3f(sSpriteCentre, e.mX, e.mY, e.mZ);
-                    gl.glUniform2f(sSpriteSize, e.mW, e.mH);
-                    gl.glUniform1f(sSpriteAngle, e.mAngle);
-                    gl.glUniform1f(sSpriteFlat, e.mFlat ? 1.0f : 0.0f);
-                    gl.glUniform4f(sSpriteTint, e.mColour[0], e.mColour[1], e.mColour[2], e.mColour[3]);
                     // Turn 593: the fade distance of this quad — a flat decal and a no-depth quad (drawn over the
                     // bodies) do not fade.
                     const float quadSoftFx = (softOn && !e.mFlat && over == 0) ? softFx : 0.0f;
-                    gl.glUniform1f(sSpriteSoftFx, quadSoftFx);
+                    if (!skipGl)
+                    {
+                        gl.glUniform3f(sSpriteCentre, e.mX, e.mY, e.mZ);
+                        gl.glUniform2f(sSpriteSize, e.mW, e.mH);
+                        gl.glUniform1f(sSpriteAngle, e.mAngle);
+                        gl.glUniform1f(sSpriteFlat, e.mFlat ? 1.0f : 0.0f);
+                        gl.glUniform4f(sSpriteTint, e.mColour[0], e.mColour[1], e.mColour[2], e.mColour[3]);
+                        gl.glUniform1f(sSpriteSoftFx, quadSoftFx);
+                    }
 #if defined(REG2_VK3D)
                     if (PortVkModels::Capturing())
                     {
@@ -9836,13 +9999,16 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
                 }
             }
         }
-        gl.glEnable(GL_DEPTH_TEST);
-        gl.glDepthMask(GL_TRUE);
-        gl.glDisable(GL_BLEND);
-        gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        gl.glUniform1f(sSpriteSoft, 0.0f);
-        gl.glUniform1f(sSpriteEmissive, 0.0f);
-        gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
+        if (!skipGl)
+        {
+            gl.glEnable(GL_DEPTH_TEST);
+            gl.glDepthMask(GL_TRUE);
+            gl.glDisable(GL_BLEND);
+            gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            gl.glUniform1f(sSpriteSoft, 0.0f);
+            gl.glUniform1f(sSpriteEmissive, 0.0f);
+            gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
+        }
     }
 }
 
