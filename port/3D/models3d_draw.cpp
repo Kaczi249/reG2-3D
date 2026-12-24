@@ -908,10 +908,11 @@ int CarSlot(const char* pName)
 } // namespace
 
 // Which of the ped's colour slots a material name is: ped_shirt, ped_pants, ped_skin, ped_hair, ped_shoes,
-// ped_sleeve, ped_vest, gear (belt, pouches, holster, gloves — one dark leather). -1 for anything else (a car's
-// materials, a name the exporter invented). The sleeve variants, the skin arm, the boots, the cargo pockets and
-// the vest's pouches all sit inside an earlier name: `ped_sleeve_short` is the sleeve's colour, `ped_skin_arm` the
-// skin's, `ped_shoes_boot` the shoes'.
+// ped_sleeve, ped_vest (the outerwear slot: the vest or the leather jacket), gear (belt, pouches, holster, gloves —
+// one dark leather). -1 for anything else (a car's materials, a name the exporter invented: the zip and the watch
+// keep their own colours). The sleeve variants, the skin arm, the boots, the cargo pockets and the vest's pouches
+// all sit inside an earlier name: `ped_sleeve_short` is the sleeve's colour, `ped_skin_arm` the skin's,
+// `ped_shoes_boot` the shoes'.
 int PedSlot(const char* pName)
 {
     if (!pName)
@@ -922,6 +923,21 @@ int PedSlot(const char* pName)
     if (strstr(pName, "ped_helmet") != nullptr)
     {
         return 6;
+    }
+    // The jacket and its sleeves are the outerwear slot too (slot 6: one leather colour and the leather detail tile).
+    if (strstr(pName, "ped_jacket") != nullptr || strstr(pName, "ped_sleeve_jacket") != nullptr ||
+        strstr(pName, "ped_sleeve_rolled") != nullptr)
+    {
+        return 6;
+    }
+    // The shirt's collar, crew neck and placket (and its buttons, below) are the shirt's own colour.
+    if (strstr(pName, "ped_collar") != nullptr || strstr(pName, "ped_placket") != nullptr)
+    {
+        return 0;
+    }
+    if (strstr(pName, "ped_button") != nullptr || strstr(pName, "ped_zip") != nullptr)
+    {
+        return 7;
     }
     static const char* kNames[8] = {"ped_shirt", "ped_pants", "ped_skin", "ped_hair",
                                     "ped_shoes", "ped_sleeve", "ped_vest", nullptr};
@@ -974,8 +990,10 @@ static PedPart PedPartOf(const char* pName)
     PedPart part;
     part.mSlot = PedSlot(pName);
     const auto has = [pName](const char* pText) { return strstr(pName, pText) != nullptr; };
-    // A trailing number: ped_hair_0..8, ped_beard_0..3, and ped_skin_f0..2 / ped_lip_f0..2 for the three face shapes.
-    // Everything else on the head (the eyes, the brows, the ears) and the body is shared.
+    // A trailing number: ped_hair_0..8, ped_beard_0..4, and ped_skin_f0..2 / ped_lip_f0..2 for the three face shapes.
+    // Everything else on the head (the eyes, the brows, the ears) and the body is shared. The stubble
+    // (ped_beard_4_f0..2) carries a face suffix as well: it is a thin layer on the sculpted face, so it is built per
+    // face shape and the _f check below picks the one the body wears.
     if (strncmp(pName, "ped_hair_", 9) == 0)
     {
         part.mHair = pName[9] >= '0' && pName[9] <= '8' ? pName[9] - '0' : -1;
@@ -985,7 +1003,7 @@ static PedPart PedPartOf(const char* pName)
     }
     if (strncmp(pName, "ped_beard_", 10) == 0)
     {
-        part.mBeard = pName[10] >= '0' && pName[10] <= '3' ? pName[10] - '0' : -1;
+        part.mBeard = pName[10] >= '0' && pName[10] <= '4' ? pName[10] - '0' : -1;
     }
     const size_t n = strlen(pName);
     if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '2')
@@ -993,6 +1011,7 @@ static PedPart PedPartOf(const char* pName)
         part.mFace = pName[n - 1] - '0';
     }
     // The layers: without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
+    const unsigned int tee = kPedShortSleeves | kPedBareArms | kPedJacket;
     if (has("ped_helmet"))
     {
         part.mNeeds = kPedHelmet;
@@ -1005,11 +1024,42 @@ static PedPart PedPartOf(const char* pName)
     }
     else if (has("ped_sleeve_long"))
     {
-        part.mHides = kPedShortSleeves | kPedBareArms;
+        part.mHides = tee | kPedRolledSleeves;
     }
     else if (has("ped_sleeve_short"))
     {
         part.mNeeds = kPedShortSleeves;
+    }
+    else if (has("ped_sleeve_jacket"))
+    {
+        part.mNeeds = kPedJacket;
+        part.mHides = kPedRolledSleeves;
+    }
+    else if (has("ped_sleeve_rolled"))
+    {
+        part.mNeeds = kPedRolledSleeves;
+    }
+    else if (has("ped_jacket"))
+    {
+        part.mNeeds = kPedJacket;
+    }
+    else if (has("ped_zip"))
+    {
+        part.mNeeds = kPedJacket;
+    }
+    else if (has("ped_collar_crew"))
+    {
+        part.mNeeds = tee;
+    }
+    else if (has("ped_collar") || has("ped_placket") || has("ped_button"))
+    {
+        // The popped shirt collar, the placket and its buttons belong to a button shirt: a T-shirt (short or bare
+        // sleeves) and the T-shirt under the jacket have none of them (the tee shows its own crew neck instead).
+        part.mHides = tee;
+    }
+    else if (has("ped_watch"))
+    {
+        part.mNeeds = kPedWatch;
     }
     else if (has("ped_vest"))
     {
@@ -1620,7 +1670,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     // Nine cuts in the ped model (ped_hair_0..8, tools/blender/build_ped.py): short crop, long, cap, buzz, afro,
     // tail, mohawk, watch cap, mop. An instance wears exactly one of them.
     sInstances.back().mHair = ((hair % 9) + 9) % 9;
-    sInstances.back().mBeard = ((beard % 4) + 4) % 4;
+    sInstances.back().mBeard = ((beard % 5) + 5) % 5;
     // Three face shapes (tools/blender/build_ped.py): jaw, chin, nose and mouth differ, the eyes and the hair do not.
     sInstances.back().mFace = ((face % 3) + 3) % 3;
     sInstances.back().mWeaponModel = weaponModel;
@@ -9128,6 +9178,7 @@ void Draw(const GLFuncs& gl)
                         const bool iris = strstr(material.mName, "ped_iris") != nullptr;
                         const bool sole = strstr(material.mName, "ped_sole") != nullptr;
                         const bool beard = strstr(material.mName, "ped_beard") != nullptr;
+                        const bool stubble = strstr(material.mName, "ped_beard_4") != nullptr;
                         if (instance.mHasColours && (lip || iris || sole || beard))
                         {
                             const int source = lip ? 2 : (sole ? 4 : 3);
@@ -9141,6 +9192,15 @@ void Draw(const GLFuncs& gl)
                                 colour[0] = luma * 0.42f + colour[0] * 0.52f + 0.045f;
                                 colour[1] = luma * 0.42f + colour[1] * 0.52f - 0.020f;
                                 colour[2] = luma * 0.42f + colour[2] * 0.52f - 0.018f;
+                            }
+                            else if (stubble)
+                            {
+                                // Stubble is a shadow, not a beard: a mix of the hair with the skin under it, so it
+                                // reads as a clipped five o'clock shadow on the face instead of a dark mask.
+                                for (int c = 0; c < 3; c++)
+                                {
+                                    colour[c] = 0.60f * instance.mColours[2][c] + 0.26f * instance.mColours[3][c];
+                                }
                             }
                             else
                             {

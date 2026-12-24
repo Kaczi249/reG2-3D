@@ -64,6 +64,16 @@ MATERIAL_COLOURS = {
     "ped_pupil": (0.02, 0.02, 0.025),
     "ped_buckle": (0.58, 0.47, 0.22),
     "ped_sole": (0.09, 0.09, 0.10),
+    "ped_jacket": (0.115, 0.120, 0.130),
+    "ped_sleeve_jacket": (0.115, 0.120, 0.130),
+    "ped_sleeve_rolled": (0.115, 0.120, 0.130),
+    "ped_zip": (0.30, 0.30, 0.33),
+    "ped_placket": (0.35, 0.45, 0.70),
+    "ped_collar": (0.35, 0.45, 0.70),
+    "ped_collar_crew": (0.35, 0.45, 0.70),
+    "ped_button": (0.30, 0.26, 0.18),
+    "ped_watch": (0.20, 0.16, 0.13),
+    "ped_watch_face": (0.55, 0.56, 0.60),
 }
 VIEWS = [
     ("front", 0.0, 0.0),
@@ -217,6 +227,10 @@ PED_DUTY_BELT = 1 << 4
 PED_BOOTS = 1 << 5
 PED_CARGO_PANTS = 1 << 6
 PED_HELMET = 1 << 7
+PED_JACKET = 1 << 8
+PED_ROLLED_SLEEVES = 1 << 9
+PED_WATCH = 1 << 10
+PED_TEE = PED_SHORT_SLEEVES | PED_BARE_ARMS | PED_JACKET
 
 
 def ped_variant_visible(name, hair=0, beard=0, face=0, outfit=0):
@@ -228,15 +242,32 @@ def ped_variant_visible(name, hair=0, beard=0, face=0, outfit=0):
         return False
     if name.startswith("ped_hair_"):
         return len(name) > 9 and name[9].isdigit() and int(name[9]) == hair
-    if name.startswith("ped_beard_"):
-        return len(name) > 10 and name[10].isdigit() and int(name[10]) == beard
+    if name.startswith("ped_beard_") and len(name) > 10 and name[10].isdigit():
+        if int(name[10]) != beard:
+            return False
     if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "012":
         if int(name[-1]) != face:
             return False
     if "ped_sleeve_long" in name:
-        return (outfit & (PED_SHORT_SLEEVES | PED_BARE_ARMS)) == 0
+        return (outfit & (PED_SHORT_SLEEVES | PED_BARE_ARMS | PED_JACKET | PED_ROLLED_SLEEVES)) == 0
     if "ped_sleeve_short" in name:
         return bool(outfit & PED_SHORT_SLEEVES)
+    if "ped_sleeve_jacket" in name:
+        return bool(outfit & PED_JACKET) and not (outfit & PED_ROLLED_SLEEVES)
+    if "ped_sleeve_rolled" in name:
+        return bool(outfit & PED_ROLLED_SLEEVES)
+    if "ped_jacket" in name:
+        return bool(outfit & PED_JACKET)
+    if "ped_zip" in name:
+        return bool(outfit & PED_JACKET)
+    if "ped_placket" in name or "ped_button" in name:
+        return (outfit & PED_TEE) == 0
+    if "ped_collar_crew" in name:
+        return (outfit & PED_TEE) != 0
+    if "ped_collar" in name:
+        return (outfit & PED_TEE) == 0
+    if "ped_watch" in name:
+        return bool(outfit & PED_WATCH)
     if "ped_vest" in name:
         return bool(outfit & PED_VEST)
     if "ped_gloves" in name:
@@ -729,7 +760,8 @@ def main():
     parser.add_argument("--ped-face", type=int, default=0, help="ped variant to draw: face shape 0..2 (default 0)")
     parser.add_argument("--ped-outfit", type=int, default=0,
                         help="ped garment bits (1 short sleeves, 2 bare arms, 4 vest, 8 gloves, 16 duty belt, "
-                             "32 boots, 64 cargo pants, 128 helmet; default 0)")
+                             "32 boots, 64 cargo pants, 128 helmet, 256 jacket, 512 rolled sleeves, 1024 watch; "
+                             "default 0)")
     parser.add_argument("--all-ped-variants", action="store_true",
                         help="draw every ped hair/beard/face/garment layer at once (the old overlapping preview)")
     args = parser.parse_args()

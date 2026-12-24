@@ -1452,24 +1452,38 @@ filter `PedWears`):
 
 | material (layer) | outfit bit | colour slot |
 | --- | --- | --- |
-| `ped_sleeve_long` / `ped_sleeve_short` / `ped_skin_arm` | no `kPedShortSleeves`+`kPedBareArms` / `kPedShortSleeves` / always | `sleeve` / `sleeve` / `skin` |
-| `ped_vest`, `ped_vest_strap`, `ped_vest_pouch` | `kPedVest` | `vest` (new) |
-| `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves` | `ped_belt` always; the rest `kPedDutyBelt` / `kPedGloves` | `gear` (new) |
-| `ped_shoes_low` / `ped_shoes_boot` | no `kPedBoots` / `kPedBoots` | `shoes` |
-| `ped_pants_pocket` | `kPedCargoPants` | `pants` |
+| `ped_sleeve_long` / `ped_sleeve_short` / `ped_skin_arm` | no `kPedShortSleeves`+`kPedBareArms`+`kPedJacket`+`kPedRolledSleeves` / `kPedShortSleeves` / always | `sleeve` / `sleeve` / `skin` |
+| `ped_sleeve_jacket` | `kPedJacket`, hidden by `kPedRolledSleeves` | `vest` (outerwear) |
+| `ped_sleeve_rolled` | `kPedRolledSleeves` (jacket sleeves rolled below the elbow, forearms bare) | `vest` (outerwear) |
+| `ped_jacket` | `kPedJacket` (shell + collar + lapels + back yoke, turn 728) | `vest` (outerwear) |
+| `ped_zip` | `kPedJacket` (front zip, pull, chest zip pocket) | `gear` |
+| `ped_vest`, `ped_vest_strap`, `ped_vest_pouch` | `kPedVest` | `vest` (outerwear) |
+| `ped_collar`, `ped_placket`, `ped_button` | no `kPedShortSleeves`+`kPedBareArms`+`kPedJacket` (a button shirt's collar, placket and buttons) | `shirt` / `shirt` / `gear` |
+| `ped_collar_crew` | any of `kPedShortSleeves`, `kPedBareArms`, `kPedJacket` (the T-shirt's crew neck) | `shirt` |
+| `ped_watch`, `ped_watch_face` | `kPedWatch` (left wrist) | fixed (`gear` strap / steel dial) |
+| `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves` | `ped_belt` always; the rest `kPedDutyBelt` / `kPedGloves` (rear pouches, pistol grip and lower thigh strap, turn 728) | `gear` (new) |
+| `ped_shoes_low` / `ped_shoes_boot` | no `kPedBoots` / `kPedBoots` (boot laces are in `ped_shoes_boot`) | `shoes` |
+| `ped_pants_pocket` | `kPedCargoPants` (bellows pocket + flap) | `pants` |
 | `ped_helmet` | `kPedHelmet` (and it hides `ped_hair_0..8`) | `vest` (the shirt in dark leather) |
 | `ped_cig`, `ped_ember` | `Instance::mSmoke > 0.01` (a smoking body, turn 451) | fixed: white paper, orange ember |
 
 Outfit and palette are chosen by `port/3D/ped_looks.hpp` (`PortPedLooks::Of(blockBase, remap)` — body block
-0/158/316 + look `ped_remap_enum`): player (block 158, look 25) = the full set from the render
-(`docs-3d/reference/hero-3d-target.png`) with its palette, police (looks 0..3) and army (4) = duty belt, boots, vest
-and helmet, "short sleeve" looks = short sleeve. Colours of the other looks are sampled by `ReadPedLook` from frame 0
-of the sprite **of its own block** (not sprite 0 of the type); when the sleeve band is pure skin, the sleeve gets the
-skin colour (`kPedBareArms`). The helmet is the steel-pot dome the model carries (turn 422) — a helmet hides the hair
-styles (their shells would come out through the dome), the brows stay. Preview of one solid without the game:
+0/158/316 + look `ped_remap_enum`): player (block 158, look 25) = the leather-jacket look of the reference sheet and
+render (`docs-3d/reference/hero-leather-jacket.png`, `hero-leather-render.png`, turn 728): `kPedJacket |
+kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` (black leather
+jacket zipped to the chest and open in a V over the white T-shirt, sleeves rolled below the elbow, dark cargo
+trousers, duty belt with pouches and drop-leg holster, black boots, watch on the left wrist; palette
+`kPlayerColours`), police (looks 0..3) and army (4) = duty belt, boots, vest, helmet, "short sleeve" looks = short
+sleeve (with the crew neck and without the placket/buttons), and the civilian jacket looks — zaibatsu (8), russian
+(10), yakuza (13), mugger (17) = `kPedJacket | kPedBoots` (long jacket sleeves), redneck (5, 6), fireman (14, duty
+belt), medic (16) and prison uniform (22) = boots. Colours of the other looks are sampled by `ReadPedLook` from frame
+0 of the sprite **of its own block** (not sprite 0 of the type); when the sleeve band is pure skin, the sleeve gets
+the skin colour (`kPedBareArms`). The helmet is the steel-pot dome the model carries (turn 422) — a helmet hides the
+hair styles (their shells would come out through the dome), the brows stay. Preview of one solid without the game:
 `tools/models/render_model.py assets/models/peds/ped_158.glb`, and in the game
 `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=<remap>` (`TESTMODEL` picks by addons index, the index
-of `ped_316.glb` is 93; `TESTPEDMODEL` picks the ped model by its number).
+of `ped_316.glb` is 93; `TESTPEDMODEL` picks the ped model by its number; `REG2_3D_TESTHAIR/TESTBEARD/TESTFACE` pick
+the variant on the test body).
 
 **Cloth, skeleton and prone poses (turn 225).** The model shader has a new uniform `uCloth` — the detail of the
 pedestrian's garments, skin and hair; since turn 426 the patterns are the renderer's own tiling textures (see below),
@@ -4271,7 +4285,9 @@ shirts or turns their arms bare; the dead `pTexture = pTexture` retry was remove
 **Ped hairstyles (turn 147, extended in turn 151)**: the model carries 9 styles, one material each `ped_hair_0..8` —
 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 knitted cap (watch cap), 8 fringe/mop.
 The renderer draws only the one the instance was given (`mHair`, `frame3d.cpp` hashes it from the sprite address,
-`REG2_3D_PLAYERHAIR=<0..8>` for the player). The ped's slot colours are **toned down** relative to
+`REG2_3D_PLAYERHAIR=<0..8>` for the player; the player defaults to **3**, the buzz cut, turn 728). The buzz cap has
+seven rows and k 1.036→1.074 (turn 728): at five rows and k 1.026 the crown's own curve sat outside the straight
+quads between two rows and diamond patches of scalp came through the hair. The ped's slot colours are **toned down** relative to
 the sprite palette (pulling to luminance: shirt/pants/sleeve 0.42, shoes 0.50, skin 0.82, hair 0.90, ×0.94
 brightness; `REG2_3D_PEDMUTE=<0..1>`, 1 = palette unchanged) — see `models3d_draw.cpp`. When the ped's sprite has no
 skin colour in its palette (grey, washed-out sprites), `SamplePedColours` gives a fixed flesh **0.65 / 0.44 /
@@ -4293,10 +4309,14 @@ of the three), so the hair does not enter the square jaw. Eyes, brows and ears a
 reads the `_f<N>` suffix and `PedWears` skips shapes the instance does not wear (`mFace`; `frame3d.cpp` takes `(hash >> 21) % 3`,
 the player is 0 by default, `REG2_3D_PLAYERFACE=<0..2>`). Skin and lip colour come from the ped's slots as before (`ped_skin` /
 `ped_lip` in the name).
-**Ped beards (turn 151)**: four beard variants, one material each `ped_beard_0..3` (0 shaved, 1 moustache, 2 goatee,
-3 full beard), hidden the same way as hairstyles (`mBeard`; `frame3d.cpp` takes the same sprite address hash deeper —
-5 of 8 peds have no beard, `REG2_3D_PLAYERBEARD=<0..3>` for the player). The colour is that ped's hair
-(`ped_beard` in `models3d_draw.cpp` = slot `ped_hair` × 0,92).
+**Ped beards (turn 151, stubble turn 728)**: five beard variants, one material each `ped_beard_0..4` (0 shaved,
+1 moustache, 2 goatee, 3 full beard, 4 stubble), hidden the same way as hairstyles (`mBeard`; `frame3d.cpp` takes
+the same sprite address hash deeper — half the peds have no beard, the rest one of the four,
+`REG2_3D_PLAYERBEARD=<0..4>` for the player, default **4**; the player's face shape default is **1**, square jaw,
+`REG2_3D_PLAYERFACE=<0..2>`). The colour is that ped's hair (`ped_beard` in `models3d_draw.cpp` = slot `ped_hair` ×
+0,92) — except the stubble (`ped_beard_4` / `ped_beard_4_f0..2`), which is built per face shape 0.5 mm off the
+sculpted skin and shaded as a shadow: `0.60·skin + 0.26·hair` (the three `_f` materials carry the face suffix, so
+the renderer draws the one of the face the body wears).
 
 **Ped builder fixes (turn 577).** `build_ped.py` builds the rig from `p(name)` so the bones scale with `height_scale`
 (0.97 / 1.03 builds), scales the collar points / placket / buttons / vest webbing heights the same way, computes
@@ -4306,8 +4326,11 @@ pupils with their own dark `ped_pupil` material, shares one 14-sided cranium she
 the afro (shrunk: centre `h0+0.0335`, radius 0.0315, cap `k_top` 1.160), one loft per limb shoulder-to-wrist /
 hip-to-ankle and a 3-section 6-sided shoe loft. A ped is **13 796** tris (was 17 418), 46 primitives with the new
 `ped_pupil` slot. The collar points take `torso_weights(collar_y)` (turn 581), not a rigid `Chest`. `modelsheet.py` now filters ped variants the way the renderer does (default hair 0, beard 0,
-face 0, plain long sleeves/low shoes): `--ped-hair 0..8`, `--ped-beard 0..3`, `--ped-face 0..2`,
-`--ped-outfit <bitfield>`, `--all-ped-variants` (the old union of all styles).
+face 0, plain long sleeves/low shoes): `--ped-hair 0..8`, `--ped-beard 0..4`, `--ped-face 0..2`,
+`--ped-outfit <bitfield>` (256 jacket, 512 rolled sleeves, 1024 watch added in turn 728), `--all-ped-variants` (the
+old union of all styles). After turn 728 the model carries **17 024** tris in 59 primitives (the leather jacket with
+its two sleeve cuts, the zip and chest pocket, the crew-neck band, the watch and the per-face stubble): the hero
+look draws 8 818 of them.
 
 ### Model viewer and analysis (`tools/models/modelsheet.py`)
 
@@ -4425,9 +4448,11 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTDOORS=<0..1>` | with `REG2_3D_TESTCAR`: opens the test model's doors by that fraction (0 — closed, 1 — fully open) |
 | `REG2_3D_TESTDOORIDX=<0..3>` | with `REG2_3D_TESTDOORS`: opens only that one door (preview of a single leaf) |
 | `REG2_3D_TESTHAIR=<0..8>` | with `REG2_3D_TESTMODEL=<ped>`: which model hairstyle (0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap, 8 fringe) |
-| `REG2_3D_PLAYERHAIR=<0..8>` | player's hairstyle (default 0; pedestrians pick from 9 sprite-address daughters) |
-| `REG2_3D_PLAYERBEARD=<0..3>` | player's beard (default 0 = shaved; pedestrians: 5/8 without beard, the rest moustache/goatee/beard) |
-| `REG2_3D_PLAYERFACE=<0..2>` | player's face shape (0 base, 1 square jaw, 2 long narrow; pedestrians pick from three) |
+| `REG2_3D_TESTBEARD=<0..4>` | with `REG2_3D_TESTMODEL=<ped>`: which beard (0 shaved, 1 moustache, 2 goatee, 3 full beard, 4 stubble) |
+| `REG2_3D_TESTFACE=<0..2>` | with `REG2_3D_TESTMODEL=<ped>`: which face shape (0 oval, 1 square jaw, 2 long narrow) |
+| `REG2_3D_PLAYERHAIR=<0..8>` | player's hairstyle (default 3 = buzz cut, the reference sheet; pedestrians pick from 9 sprite-address daughters) |
+| `REG2_3D_PLAYERBEARD=<0..4>` | player's beard (default 4 = stubble; pedestrians: half without beard, the rest moustache/goatee/beard/stubble) |
+| `REG2_3D_PLAYERFACE=<0..2>` | player's face shape (default 1 = square jaw; 0 oval, 2 long narrow; pedestrians pick from three) |
 | `REG2_3D_PEDMUTE=<0..1>` | ped colour saturation: by default per slot (0,42-0,90), `1` = sprite palette unchanged, `0` = greyscale |
 | `REG2_3D_SOUNDDBG=1` | `[sound3d]` log every 60 frames: listener = TPP camera (rel, height above the listener's plane, fwd, up), the state of the 3D sound option and whether the spatial listener is active (`spatial`) |
 | `REG2_3D_PEDSCALEDBG=1` | `[pedscale]` log: reference height of each sprite type and heights of frames 0..39 (where the ped scale comes from) |

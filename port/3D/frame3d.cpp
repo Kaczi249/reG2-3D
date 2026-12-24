@@ -7197,15 +7197,16 @@ bool HideSprite(void* pSprite)
                     // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
                     // down a street and constant for one pedestrian, and it costs no game state (the game has no
                     // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..8> picks the player's, since his own address
-                    // would give him whichever style the allocator happened to produce.
+                    // would give him whichever style the allocator happened to produce. The player is the hero of
+                    // the reference sheet: the buzz cut (3), the stubble (beard 4) and the square face (1).
                     const unsigned long long hash =
                         static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)) * 2654435761ull;
                     int hair = static_cast<int>(hash >> 17) % 9;
-                    // The facial hair takes the same hash at another depth: five of every eight men are clean-shaven
-                    // and the rest wear a moustache, a goatee or a full beard, so a street is not a queue of
-                    // identical faces. REG2_3D_PLAYERBEARD=<0..3> picks the player's.
+                    // The facial hair takes the same hash at another depth: half the men are clean-shaven and the
+                    // rest wear a moustache, a goatee, a full beard or stubble, so a street is not a queue of
+                    // identical faces. REG2_3D_PLAYERBEARD=<0..4> picks the player's.
                     int beard = static_cast<int>((hash >> 29) % 8);
-                    beard = beard >= 5 ? beard - 4 : 0;
+                    beard = beard >= 4 ? beard - 3 : 0;
                     // And the face shape: the jaw, the chin, the nose and the mouth differ in the three the model
                     // carries. REG2_3D_PLAYERFACE=<0..2> picks the player's.
                     int face = static_cast<int>((hash >> 21) % 3);
@@ -7217,7 +7218,7 @@ bool HideSprite(void* pSprite)
                         }
                         else
                         {
-                            hair = 0;
+                            hair = 3;
                         }
                         if (const char* pPlayerBeard = getenv("REG2_3D_PLAYERBEARD"))
                         {
@@ -7225,7 +7226,7 @@ bool HideSprite(void* pSprite)
                         }
                         else
                         {
-                            beard = 0;
+                            beard = 4;
                         }
                         if (const char* pPlayerFace = getenv("REG2_3D_PLAYERFACE"))
                         {
@@ -7233,7 +7234,7 @@ bool HideSprite(void* pSprite)
                         }
                         else
                         {
-                            face = 0;
+                            face = 1;
                         }
                     }
                     // A cigarette in his hand: Char_B4_state::Smoking_35 plays the game's own eight frames of the
@@ -9929,8 +9930,11 @@ void PresentTpp()
             const float testWeapon =
                 getenv("REG2_3D_TESTWEAPON") ? static_cast<float>(atof(getenv("REG2_3D_TESTWEAPON"))) : 0.0f;
             const float testAttack = getenv("REG2_3D_TESTATTACK") ? 1.0f : 0.0f;
-            // REG2_3D_TESTHAIR=<0..8>: which of the ped model's hair styles the test body wears.
+            // REG2_3D_TESTHAIR=<0..8>: which of the ped model's hair styles the test body wears;
+            // REG2_3D_TESTBEARD=<0..4> and REG2_3D_TESTFACE=<0..2> pick its beard and face shape.
             const int testHair = getenv("REG2_3D_TESTHAIR") ? atoi(getenv("REG2_3D_TESTHAIR")) : 0;
+            const int testBeard = getenv("REG2_3D_TESTBEARD") ? atoi(getenv("REG2_3D_TESTBEARD")) : 0;
+            const int testFace = getenv("REG2_3D_TESTFACE") ? atoi(getenv("REG2_3D_TESTFACE")) : 0;
             // REG2_3D_TESTPUNCH=<0..1>: the Punching_4 frame progress; REG2_3D_TESTRECOIL=<0..1>: the shot's kick.
             const float testPunch = getenv("REG2_3D_TESTPUNCH") ? static_cast<float>(atof(getenv("REG2_3D_TESTPUNCH")))
                                                                  : -1.0f;
@@ -9975,7 +9979,7 @@ void PresentTpp()
                 sscanf(pWalk, "%*[^,],%f", &testRun);
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
                                          static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
-                                         testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit, testSmoke,
+                                         testAttack, testHair, testBeard, testFace, testPunch, testRecoil, testOutfit, testSmoke,
                                          testRun, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource);
             }
             else if (const char* pPose = getenv("REG2_3D_TESTPOSE"))
@@ -9989,8 +9993,8 @@ void PresentTpp()
                 const float shock = kind == 4 ? 1.0f : 0.0f;
                 const float clock = kind == 4 ? static_cast<float>(SDL_GetTicks()) * 0.001f : 0.0f;
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, clock,
-                                         0.0f, 0.0f, false, testWeapon, testAttack, testHair, 0, 0, testPunch,
-                                         testRecoil, testOutfit, 0.0f, 0.0f, -1, climb, t, shock);
+                                         0.0f, 0.0f, false, testWeapon, testAttack, testHair, testBeard,
+                                         testFace, testPunch, testRecoil, testOutfit, 0.0f, 0.0f, -1, climb, t, shock);
             }
             else if (pJump)
             {
@@ -9998,14 +10002,16 @@ void PresentTpp()
                 // a vehicle instead of a plain one.
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
                                          static_cast<float>(atof(pJump)), getenv("REG2_3D_TESTVAULT") != nullptr,
-                                         testWeapon, testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit,
+                                         testWeapon, testAttack, testHair, testBeard, testFace, testPunch, testRecoil,
+                                         testOutfit,
                                          0.0f, 0.0f, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource);
             }
             else
             {
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
-                                         0.0f, false, testWeapon, testAttack, testHair, 0, 0, testPunch, testRecoil,
-                                         testOutfit, testSmoke, 0.0f, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard,
+                                         0.0f, false, testWeapon, testAttack, testHair, testBeard, testFace,
+                                         testPunch, testRecoil, testOutfit, testSmoke, 0.0f, testWeaponModel, 0, 0.0f,
+                                         0.0f, 0.0f, testGuard,
                                          pTestSource);
             }
             if (pTestSource)

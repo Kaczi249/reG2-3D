@@ -57,9 +57,13 @@ DUTY_BELT = 1 << 4
 BOOTS = 1 << 5
 CARGO_PANTS = 1 << 6
 HELMET = 1 << 7
+JACKET = 1 << 8
+ROLLED_SLEEVES = 1 << 9
+WATCH = 1 << 10
+TEE = SHORT_SLEEVES | BARE_ARMS | JACKET
 # Not an outfit bit in the game: the cigarette is drawn while Instance::mSmoke is on (models3d_draw.cpp PedWears),
-# and a strip of a smoking body passes it here the same way.
-SMOKING = 1 << 8
+# and a strip of a smoking body passes it here the same way (a bit above the outfit's own).
+SMOKING = 1 << 16
 
 
 def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
@@ -72,15 +76,31 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         return bool(outfit & SMOKING)
     if name.startswith("ped_hair_"):
         return int(name[9]) == hair if len(name) > 9 and name[9].isdigit() else True
-    if name.startswith("ped_beard_"):
-        return int(name[10]) == beard if len(name) > 10 and name[10].isdigit() else True
+    if name.startswith("ped_beard_") and len(name) > 10 and name[10].isdigit() and int(name[10]) != beard:
+        return False
     if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "012":
         if int(name[-1]) != face:
             return False
     if "ped_sleeve_long" in name:
-        return (outfit & (SHORT_SLEEVES | BARE_ARMS)) == 0
+        return (outfit & (SHORT_SLEEVES | BARE_ARMS | JACKET | ROLLED_SLEEVES)) == 0
     if "ped_sleeve_short" in name:
         return (outfit & SHORT_SLEEVES) != 0
+    if "ped_sleeve_jacket" in name:
+        return (outfit & JACKET) != 0 and (outfit & ROLLED_SLEEVES) == 0
+    if "ped_sleeve_rolled" in name:
+        return (outfit & ROLLED_SLEEVES) != 0
+    if "ped_jacket" in name:
+        return (outfit & JACKET) != 0
+    if "ped_zip" in name:
+        return (outfit & JACKET) != 0
+    if "ped_placket" in name or "ped_button" in name:
+        return (outfit & TEE) == 0
+    if "ped_collar_crew" in name:
+        return (outfit & TEE) != 0
+    if "ped_collar" in name:
+        return (outfit & TEE) == 0
+    if "ped_watch" in name:
+        return (outfit & WATCH) != 0
     if "ped_vest" in name:
         return (outfit & VEST) != 0
     if "ped_gloves" in name:

@@ -35,22 +35,35 @@ scene.unit_settings.system = 'METRIC'
 
 MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped_sleeve", "ped_eye",
              "ped_lip", "ped_iris", "ped_buckle", "ped_sole"] + ["ped_hair_%d" % i for i in range(9)] + \
-            ["ped_beard_%d" % i for i in range(4)] + \
+            ["ped_beard_%d" % i for i in range(5)] + \
             ["ped_skin_f%d" % i for i in range(3)] + ["ped_lip_f%d" % i for i in range(3)] + \
             ["ped_seam_f%d" % i for i in range(3)] + \
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
-             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember", "ped_pupil"]
+             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember", "ped_pupil",
+             "ped_jacket", "ped_sleeve_jacket", "ped_sleeve_rolled", "ped_zip", "ped_collar", "ped_collar_crew",
+             "ped_placket", "ped_button", "ped_watch", "ped_watch_face",
+             "ped_beard_4_f0", "ped_beard_4_f1", "ped_beard_4_f2"]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
  HAIR_MOP) = range(11, 20)
-BEARD_NONE, BEARD_MOUSTACHE, BEARD_GOATEE, BEARD_FULL = range(20, 24)
+BEARD_NONE, BEARD_MOUSTACHE, BEARD_GOATEE, BEARD_FULL, BEARD_STUBBLE = range(20, 25)
 # The clothing layers: each garment is its own material so the renderer draws only the ones a look's outfit names
 # (models3d_draw.cpp, kPedShortSleeves / kPedVest / ... — read from port/src/ped_looks.hpp). The layer rule keys on
 # the name, so `ped_sleeve_long` / `ped_sleeve_short` / `ped_skin_arm` all take the sleeve's or the skin's colour.
 SLEEVE_LONG = MATERIALS.index("ped_sleeve_long")
 SLEEVE_SHORT = MATERIALS.index("ped_sleeve_short")
 SKIN_ARM = MATERIALS.index("ped_skin_arm")
+JACKET = MATERIALS.index("ped_jacket")
+SLEEVE_JACKET = MATERIALS.index("ped_sleeve_jacket")
+SLEEVE_ROLLED = MATERIALS.index("ped_sleeve_rolled")
+ZIP = MATERIALS.index("ped_zip")
+COLLAR = MATERIALS.index("ped_collar")
+COLLAR_CREW = MATERIALS.index("ped_collar_crew")
+PLACKET = MATERIALS.index("ped_placket")
+BUTTON = MATERIALS.index("ped_button")
+WATCH = MATERIALS.index("ped_watch")
+WATCH_FACE = MATERIALS.index("ped_watch_face")
 VEST = MATERIALS.index("ped_vest")
 VEST_POUCH = MATERIALS.index("ped_vest_pouch")
 VEST_STRAP = MATERIALS.index("ped_vest_strap")
@@ -90,8 +103,19 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_helmet": (0.13, 0.15, 0.18),
                  "ped_cig": (0.86, 0.85, 0.80),
                  "ped_ember": (0.95, 0.42, 0.10),
+                 "ped_jacket": (0.115, 0.120, 0.130),
+                 "ped_sleeve_jacket": (0.115, 0.120, 0.130),
+                 "ped_sleeve_rolled": (0.115, 0.120, 0.130),
+                 "ped_zip": (0.30, 0.30, 0.33),
+                 "ped_button": (0.30, 0.26, 0.18),
+                 "ped_watch": (0.085, 0.072, 0.062),
+                 "ped_watch_face": (0.38, 0.39, 0.42),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d" % i: (0.16, 0.11, 0.08) for i in range(4)},
+                 "ped_beard_4": (0.38, 0.30, 0.24),
+                 "ped_beard_4_f0": (0.38, 0.30, 0.24),
+                 "ped_beard_4_f1": (0.38, 0.30, 0.24),
+                 "ped_beard_4_f2": (0.38, 0.30, 0.24),
                  **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(3)}}
 
 rest = spec["rest_pose"]
@@ -930,13 +954,12 @@ for sx in (1.0, -1.0):
             z = min(skull_front(x, y - h0) - 0.004 * s, eye_front + r * 0.80 - 0.0001)
             profiles.append((Vector((x, y, z)), r))
         loft(profiles, SKIN, "Head", sides=8, depth=0.80, cap=False)
-    # The brow: a thin strip of hair on the brow ridge, arched over the eye (low on the bridge, the arch above the
-    # pupil, the tail dropping towards the temple). The old brow was three fat columns a centimetre higher, sloping
-    # steeply down to the nose and reading as a scowl.
+    # The brow: a thick low strip of hair on the brow ridge, its inner end sitting down on the bridge (the scowl of
+    # the reference sheet's face), the arch above the pupil and the tail dropping towards the temple.
     loft([
-        (Vector((sx * x * s, h0 + y, skull_front(sx * x * s, y) - 0.0020 * s)), r * s)
-        for x, y, r in ((0.13, 0.0060, 0.011), (0.27, 0.0078, 0.016), (0.40, 0.0086, 0.018),
-                        (0.53, 0.0078, 0.015), (0.61, 0.0062, 0.008))
+        (Vector((sx * x * s, h0 + y, skull_front(sx * x * s, y) - 0.0024 * s)), r * s)
+        for x, y, r in ((0.12, 0.0050, 0.012), (0.26, 0.0068, 0.018), (0.40, 0.0082, 0.020),
+                        (0.53, 0.0078, 0.016), (0.62, 0.0064, 0.009))
     ], HAIR, "Head", sides=6, depth=0.60)
 
 # The ears: flattened against the sides of the head and a couple of millimetres proud of it, tall enough to read
@@ -1151,9 +1174,11 @@ hood([(h0 + 0.0172, _hx_c * 1.078, _hz_c * 1.078, _zc_c),      # root under the 
      crown=False)
 sphere((0.0, h0 + 0.0352, 0.0016), 0.0030, HAIR_CAP, "Head", rings=3, sides=8)      # the button
 
-# 3 — a buzz cut: the cap only a breath off the skull, with a fine clipped texture.
-hair_cap(hairline(0.0142, 0.0072, -0.0020, -0.0170), HAIR_BUZZ, k=1.026, k_top=1.050, out=0.0004, sides=14,
-         rows=5, comb=0.020, comb_n=7, rip=0.0007, rip_n=6)
+# 3 — a buzz cut: the cap only a breath off the skull, with a fine clipped texture. Seven rows and a wider k than the
+# other caps: at five rows and k 1.026 the crown's own curve sat outside the straight quads between two rows and
+# diamond patches of scalp came through the hair (the hero wears this cut).
+hair_cap(hairline(0.0142, 0.0072, -0.0020, -0.0170), HAIR_BUZZ, k=1.036, k_top=1.074, out=0.0006, sides=14,
+         rows=7, comb=0.020, comb_n=7, rip=0.0007, rip_n=6)
 
 # 4 — an afro: a full cap under a mass of overlapping rounded lobes (not one ball) so the outline is lumpy.
 hair_cap(hairline(0.0158, 0.0085, -0.0020, -0.0150), HAIR_AFRO, k=1.075, k_top=1.160, sides=14, rows=5)
@@ -1314,6 +1339,72 @@ for side in (1.0, -1.0):
         hair_ring(+0.0005, 1.04),   # runs up under the hair at the temple, so no strip of skin shows between them
     ], BEARD_FULL, "Head", t0=side * 0.86, t1=side * 1.52, sides=8, crown=False)
 
+# 4 — stubble (ped_beard_4): a five o'clock shadow of clipped beard on the jaw, the chin, the upper lip and the
+# lower cheeks. It is a breath off the skin (0.8 mm), not a shell on the widest face like the beards above, so it
+# has to follow the sculpted face it is on: the three face shapes differ by up to 5 mm at the jaw, and one shell
+# sized for the widest floated off the narrow face like a mask. The three materials ped_beard_4_f0..2 carry both
+# the beard index (4) and the face index (the _f suffix, as the skin and lip materials do), and the renderer draws
+# the one of the face the body wears and shades it between the hair and the skin colour (models3d_draw.cpp: a
+# stubble is a shadow, not a beard — the other beards are the hair colour, this one is mixed with the skin).
+
+
+def stubble_shell(table, material, rows, sides=12, out=0.0005):
+    """One face shape's stubble: rows of (height above the head joint, start angle, end angle) on the face's own
+    skull sections, through sculpt_offset() and `out` metres proud of it."""
+    ring_vs, ring_pts = [], []
+    for y_rel, a0, a1 in rows:
+        y = h0 + y_rel
+        hx, hz, zc = skull_at(y_rel, table)
+        pts = []
+        for k in range(sides + 1):
+            a = a0 + (a1 - a0) * k / sides
+            x = math.sin(a) * hx
+            z = zc - math.cos(a) * hz
+            dx, dz = sculpt_offset(x, y_rel, a)
+            pts.append(Vector((x + dx + math.sin(a) * out, y, z + dz - math.cos(a) * out)))
+        ring_pts.append(pts)
+        ring_vs.append([vert(pt, "Head") for pt in pts])
+    for i in range(len(rows) - 1):
+        mid_z = skull_at(0.5 * (rows[i][0] + rows[i + 1][0]), table)[2]
+        for k in range(sides):
+            quad = [ring_vs[i][k], ring_vs[i][k + 1], ring_vs[i + 1][k + 1], ring_vs[i + 1][k]]
+            pts = [ring_pts[i][k], ring_pts[i][k + 1], ring_pts[i + 1][k + 1], ring_pts[i + 1][k]]
+            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
+            face(quad, material, centre - Vector((0.0, centre.y, mid_z)))
+
+
+for _fi, _shape in enumerate(FACE_SHAPES):
+    _stable = _shape[0] + CRANIUM
+    _smat = MATERIALS.index("ped_beard_4_f%d" % _fi)
+    # the moustache area above the upper lip, on this face's own sculpted surface
+    loft([(Vector((x * s, h0 - 0.0128 - 0.004 * abs(x),
+                   skull_front(x * s, -0.0128, _stable) - 0.0022 * s)), r * s)
+          for x, r in zip((-0.34, -0.18, 0.0, 0.18, 0.34), (0.015, 0.021, 0.025, 0.021, 0.015))],
+         _smat, "Head", sides=8, depth=0.55, cap=False)
+    # the jaw, chin and the sides of the mouth down from the lip to under the chin
+    stubble_shell(_stable, _smat, [
+        (-0.0322, -0.72, 0.72),
+        (-0.0312, -1.02, 1.02),
+        (-0.0272, -1.20, 1.20),
+        (-0.0232, -1.26, 1.26),
+        (-0.0192, -1.24, 1.24),
+        (-0.0158, -1.10, 1.10),
+    ], sides=12)
+    # the cheek patches up to the cheekbone and a short sideburn either side, in front of the ear
+    for _side in (1.0, -1.0):
+        stubble_shell(_stable, _smat, [
+            (-0.0272, _side * 0.88, _side * 1.42),
+            (-0.0222, _side * 0.86, _side * 1.44),
+            (-0.0172, _side * 0.88, _side * 1.46),
+            (-0.0122, _side * 0.94, _side * 1.46),
+            (-0.0072, _side * 1.00, _side * 1.46),
+        ], sides=8)
+        stubble_shell(_stable, _smat, [
+            (-0.0072, _side * 1.24, _side * 1.46),
+            (-0.0022, _side * 1.26, _side * 1.48),
+            (+0.0032, _side * 1.28, _side * 1.50),
+        ], sides=6)
+
 # ---- the helmet (the police and army looks) ----------------------------------------------------------------------
 # A steel-pot helmet: a dome from above the brows round the temples and the nape to the crown, standing further off
 # the head than any hair, with a turned rim flaring at its edge and a short peak over the brow. Its own material
@@ -1398,12 +1489,19 @@ hood([
     (torso[1] + 0.0715, 0.0268 * girth),
     (torso[1] + 0.0790, 0.0254 * girth),
     (torso[1] + 0.0855, 0.0224 * girth),
-], SHIRT, "Chest", t0=0.66, t1=5.62, sides=14, crown=False)
+], COLLAR, "Chest", t0=0.66, t1=5.62, sides=14, crown=False)
 # The two collar points lying on the chest either side of the opening.
 collar_y = 0.3000 * height_scale
 for sx in (1.0, -1.0):
     box((sx * 0.0140 * girth, collar_y, -((torso_section(collar_y)[1] + 0.0016) * girth)),
-        (0.0190, 0.0165, 0.0040), SHIRT, torso_weights(collar_y), tilt=sx * 0.35)
+        (0.0190, 0.0165, 0.0040), COLLAR, torso_weights(collar_y), tilt=sx * 0.35)
+# The crew neck of a T-shirt (a short-sleeve look or the jacket over it): a low round band round the base of the
+# neck, where the popped shirt collar would stand — the tee has no collar to pop.
+loft([
+    (Vector((0.0, torso[1] + 0.0695, 0.0)), 0.0268 * girth, 1.0, 1.06),
+    (Vector((0.0, torso[1] + 0.0735, 0.0)), 0.0258 * girth, 1.0, 1.06),
+    (Vector((0.0, torso[1] + 0.0775, 0.0)), 0.0244 * girth, 1.0, 1.06),
+], COLLAR_CREW, "Chest", sides=14, cap=False)
 # The placket: a strip down the shirt front, following its curve, with buttons down it. It lies only about a
 # millimetre and a half off the shirt, and takes the shirt's own blended spine weights at each height, so it travels
 # with the shirt under the vest instead of turning out through it on a walk (it was 5-8 mm proud and rigid on the
@@ -1416,11 +1514,11 @@ placket = [(y * height_scale, r) for y, r in (
     (0.2185, 0.0064),
 )]
 loft([(Vector((0.0, y, -(torso_section(y)[1] - 0.0020) * girth)), r * girth, 1.55, 0.42) for y, r in placket],
-     SHIRT, torso_weights, sides=8)
+     PLACKET, torso_weights, sides=8)
 # The buttons sit on the placket, about 2 mm proud of the shirt: less, and the vest (VEST_SLACK below) does not
 # cover them and they turn up in the middle of the carrier; more, and they are a second row on top of the shirt.
 for y in (0.2865 * height_scale, 0.2700 * height_scale, 0.2535 * height_scale, 0.2380 * height_scale):
-    sphere((0.0, y, -((torso_section(y)[1] + 0.0010) * girth)), 0.0052, BUCKLE, torso_weights(y), rings=3, sides=8,
+    sphere((0.0, y, -((torso_section(y)[1] + 0.0010) * girth)), 0.0052, BUTTON, torso_weights(y), rings=3, sides=8,
            scale=(1.0, 1.0, 0.22))
 
 for side, sign in ((".L", 1.0), (".R", -1.0)):
@@ -1454,7 +1552,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # with a short sleeve or none at all is a whole arm underneath and not a hole where the sleeve was cut off.
     # One loft from shoulder to wrist: the arm_weights blend around the elbow anyway, and two lofts left an
     # unwelded ring there whose normals broke in a visible crease.
-    loft(deltoid(0.905) + [
+    loft(deltoid(0.84) + [
         (Vector((el[0], el[1] + 0.014, 0.0)), 0.0119 * girth),
         (Vector((el[0], el[1], 0.0)), 0.0106 * girth),
         (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0097 * girth),
@@ -1489,6 +1587,49 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((sh[0], cuff_y - 0.003, 0.0)), 0.0150 * girth),
         (Vector((sh[0], cuff_y - 0.007, 0.0)), 0.0134 * girth),
     ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92)
+
+    # The leather jacket sleeve: the shoulder cap a shade fuller than the shirt's (it has to cover the jacket's
+    # shoulder, JACKET_SLACK over the shirt), the arm to the wrist and a plain cuff turned back there.
+    loft(deltoid(1.07) + [
+        (Vector((el[0], el[1] + 0.014, 0.0)), 0.0144 * girth),
+        (Vector((el[0], el[1], 0.0)), 0.0130 * girth),
+        (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0118 * girth),
+        (Vector((wr[0], wr[1], 0.0)), 0.0096 * girth),
+    ], SLEEVE_JACKET, arm_w, sides=10, depth=0.92, cap=(True, False))
+    loft([
+        (Vector((wr[0], wr[1] + 0.0095, 0.0)), 0.0136 * girth),
+        (Vector((wr[0], wr[1] + 0.0015, 0.0)), 0.0131 * girth),
+    ], SLEEVE_JACKET, arm_w, sides=10, depth=0.92)
+
+    # The rolled sleeve (the hero's look): the jacket sleeve ends just below the elbow in a thick turned-up roll, so
+    # the forearms are the bare skin arm under it.
+    roll_y = el[1] - (el[1] - wr[1]) * 0.24
+    roll_x = el[0] + (wr[0] - el[0]) * 0.24
+    loft(deltoid(1.07) + [
+        (Vector((el[0], el[1] + 0.014, 0.0)), 0.0144 * girth),
+        (Vector((el[0], el[1], 0.0)), 0.0136 * girth),
+        (Vector((roll_x, roll_y, 0.0)), 0.0132 * girth),
+    ], SLEEVE_ROLLED, arm_w, sides=10, depth=0.92, cap=(True, False))
+    loft([
+        (Vector((roll_x, roll_y + 0.0105, 0.0)), 0.0130 * girth),
+        (Vector((roll_x, roll_y + 0.0075, 0.0)), 0.0152 * girth),
+        (Vector((roll_x, roll_y + 0.0010, 0.0)), 0.0160 * girth),
+        (Vector((roll_x, roll_y - 0.0055, 0.0)), 0.0152 * girth),
+        (Vector((roll_x, roll_y - 0.0085, 0.0)), 0.0130 * girth),
+    ], SLEEVE_ROLLED, arm_w, sides=10, depth=0.92)
+
+    if side == ".L":
+        # The wristwatch (the hero's look, kPedWatch): a strap round the forearm above the wrist and a flat face on
+        # the back of the wrist (the outer side in the rest pose, +x on the left hand).
+        wy = wr[1] + 0.0170
+        loft([
+            (Vector((wr[0], wy + 0.0042, 0.0)), 0.0102 * girth),
+            (Vector((wr[0], wy + 0.0020, 0.0)), 0.0110 * girth),
+            (Vector((wr[0], wy - 0.0020, 0.0)), 0.0110 * girth),
+            (Vector((wr[0], wy - 0.0042, 0.0)), 0.0102 * girth),
+        ], WATCH, arm_w, sides=10, depth=0.92, cap=(False, False))
+        sphere((0.0116 * girth, wy, 0.0), 0.0072 * girth, WATCH_FACE, arm_w, rings=4, sides=10,
+               scale=(0.34, 1.05, 1.15))
 
     # ---- the hand ------------------------------------------------------------------------------------------------
     # A flattened palm, four fingers wrapped round the weapon's grip channel and a thumb over its front corner.
@@ -1602,6 +1743,9 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     _pk_y = hip[1] - 0.070
     box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0036), _pk_y, -0.010), (0.010, 0.048, 0.034),
         PANTS_POCKET, "Thigh" + side)
+    # the pocket's flap: a short band over the top of the bellows pocket, standing a millimetre prouder of the leg
+    box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0042), _pk_y + 0.017, -0.010), (0.0116, 0.014, 0.036),
+        PANTS_POCKET, "Thigh" + side)
     # The low shoe and the boot's foot: one smooth three-section loft along the foot (heel -> instep -> toe) rather
     # than two flat boxes crossing in the middle.
     def shoe(material, rx, ry, heel_z, toe_z):
@@ -1619,8 +1763,118 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((ankle[0], ankle[1] + 0.030, 0.0)), 0.0164 * girth),
         (Vector((ankle[0], ankle[1] + 0.056, 0.0)), 0.0172 * girth),
     ], SHOES_BOOT, leg_w, sides=10, depth=0.94)
+    # The laces: three short bars across the front of the boot shaft (in the boot's own material, so a look in low
+    # shoes carries none of them).
+    for _ly in (0.0150, 0.0270, 0.0390):
+        _lr = (0.0156 + (0.0164 - 0.0156) * min(1.0, (_ly - 0.006) / 0.024)) * girth
+        box((ankle[0], ankle[1] + _ly, -_lr * 0.94 - 0.0004), (0.0195 * girth, 0.0032, 0.0026), SHOES_BOOT, leg_w)
     # The sole: a slab of rubber under the whole of the shoe, a shade wider than the upper so it shows at the edge.
     box((ankle[0], ankle[1] - 0.019, -0.019), (0.0252, 0.0033, 0.058), SOLE, "Foot" + side)
+
+# ---- the leather jacket (the hero's look: the GTA 2 protagonist's reference sheet and render) ---------------------
+# A shell over the shirt from a hem just above the belt to the shoulder top and round the neck, open at the front in
+# a V that is zipped shut up to the chest (so the T-shirt shows at the throat): a turned collar round the neck, the
+# zip and its pull on the closed part, a slanted zip pocket on the left chest and a yoke seam across the back. Its
+# own material (ped_jacket, the outfit bit kPedJacket) comes with its own sleeves — the long ped_sleeve_jacket or the
+# rolled ped_sleeve_rolled — so the jacket and its sleeves take one colour (PedSlot slot 6, outerwear) and one
+# leather tile. The shell stands JACKET_SLACK off the shirt: a leather jacket is a thick garment, and the slack has
+# to clear the placket and the buttons the shirt carries under it.
+JACKET_SLACK = 0.0042
+
+
+def jacket_section(y, slack=JACKET_SLACK):
+    hx, hz = torso_section(y)
+    return hx * girth + slack, hz * girth + slack
+
+
+def jacket_front(x, y, slack=JACKET_SLACK):
+    """The jacket shell's front z at (x, y): its own ellipse, so a zip or a pocket lies on the surface."""
+    hx, hz = jacket_section(y, slack)
+    t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
+    return -hz * math.sqrt(max(0.0, 1.0 - t * t))
+
+
+def jacket_shell(rows, sides=18):
+    """The jacket over the shirt: rows of (y, half width, half depth, gap) swept round the back with the front open
+    by `gap` (the half width of the opening, in metres), plus the front edges' rim turned in onto the shirt, so the
+    open V has a thickness instead of a paper edge."""
+    grid_pts, grid_vs, rim_vs = [], [], []
+    for y, hx, hz, gap in rows:
+        a0 = math.asin(max(-1.0, min(1.0, gap / max(hx, 1e-9))))
+        angles = [a0 + (2.0 * math.pi - 2.0 * a0) * k / sides for k in range(sides + 1)]
+        pts = [Vector((-math.sin(a) * hx, y, -math.cos(a) * hz)) for a in angles]
+        grid_pts.append(pts)
+        grid_vs.append([vert(pt, torso_weights(pt.y)) for pt in pts])
+        shx, shz = jacket_section(y, 0.0)
+        rim_vs.append([vert(Vector((-math.sin(a) * shx, y, -math.cos(a) * shz)), torso_weights(y))
+                       for a in (angles[0], angles[-1])])
+    for i in range(len(rows) - 1):
+        for k in range(sides):
+            quad = [grid_vs[i][k], grid_vs[i][k + 1], grid_vs[i + 1][k + 1], grid_vs[i + 1][k]]
+            pts = [grid_pts[i][k], grid_pts[i][k + 1], grid_pts[i + 1][k + 1], grid_pts[i + 1][k]]
+            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
+            face(quad, JACKET, Vector((centre.x, 0.0, centre.z)))
+        face([grid_vs[i][0], grid_vs[i + 1][0], rim_vs[i + 1][0], rim_vs[i][0]], JACKET,
+             Vector((-1.0, 0.0, -0.55)))
+        face([grid_vs[i][sides], rim_vs[i][1], rim_vs[i + 1][1], grid_vs[i + 1][sides]], JACKET,
+             Vector((1.0, 0.0, -0.55)))
+
+
+_jacket_rows = []
+for _jy, _jslack, _jgap in (
+        (waist - 0.017, 0.0008, 0.0010),          # the hem, rolled in onto the shirt
+        (waist - 0.013, 0.0042, 0.0012),
+        (waist + 0.001, 0.0044, 0.0013),
+        (waist + 0.014, 0.0044, 0.0014),
+        (torso[1] + 0.004, 0.0044, 0.0016),       # the zip is closed to here
+        (torso[1] + 0.014, 0.0044, 0.0052),       # and opens into the V
+        (torso[1] + 0.024, 0.0044, 0.0088),
+        (torso[1] + 0.034, 0.0044, 0.0122),
+        (torso[1] + 0.044, 0.0044, 0.0152),
+        (torso[1] + 0.054, 0.0044, 0.0178),
+        (torso[1] + 0.062, 0.0043, 0.0196),
+        (torso[1] + 0.069, 0.0041, 0.0208),
+        (torso[1] + 0.0725, 0.0038, 0.0214)):
+    _jhx, _jhz = jacket_section(_jy, _jslack)
+    _jacket_rows.append((_jy, _jhx, _jhz, _jgap))
+# the shoulder top narrows into the collar base, all the way round the neck
+_jacket_rows.append((torso[1] + 0.0745, 0.0314 * girth, 0.0272 * girth, 0.0216))
+jacket_shell(_jacket_rows)
+
+# the collar: a turned leather stand collar, wider than the shirt's, open at the throat and flaring at its top edge
+hood([
+    (torso[1] + 0.0715, 0.0318 * girth, 0.0284 * girth),
+    (torso[1] + 0.0790, 0.0326 * girth, 0.0294 * girth),
+    (torso[1] + 0.0865, 0.0344 * girth, 0.0316 * girth),
+    (torso[1] + 0.0918, 0.0360 * girth, 0.0334 * girth),
+], JACKET, "Chest", t0=[0.76, 0.73, 0.68, 0.63], sides=14, crown=False)
+# the two collar points folded down on the chest either side of the V
+for _sx in (1.0, -1.0):
+    _ly = torso[1] + 0.0665
+    _lx = _sx * 0.0268 * girth
+    box((_lx, _ly, jacket_front(_lx, _ly) - 0.0004), (0.0260, 0.0200, 0.0048), JACKET, torso_weights(_ly),
+        tilt=_sx * 0.34)
+
+# the zip on the closed part of the front and its pull at the top
+loft([(Vector((0.0, _zy, jacket_front(0.0, _zy) - 0.0006)), 0.0032 * girth, 0.38, 1.0)
+      for _zy in (waist - 0.0145, waist - 0.004, torso[1] - 0.010, torso[1] + 0.004, torso[1] + 0.0135)],
+     ZIP, torso_weights, sides=6)
+_pull_y = torso[1] + 0.010
+box((0.0, _pull_y, jacket_front(0.0, _pull_y) - 0.0022), (0.0045, 0.0120, 0.0026), ZIP, torso_weights(_pull_y))
+# the slanted chest zip pocket on the left of the chest (the reference sheet's left breast)
+_px0, _py0 = 0.0205 * girth, torso[1] + 0.0255
+_px1, _py1 = 0.0275 * girth, torso[1] + 0.0505
+loft([(Vector((_px0, _py0, jacket_front(_px0, _py0) - 0.0006)), 0.0022 * girth, 0.40, 1.0),
+      (Vector((_px1, _py1, jacket_front(_px1, _py1) - 0.0006)), 0.0022 * girth, 0.40, 1.0)],
+     ZIP, torso_weights, sides=6)
+box((_px1 + 0.0010, _py1 + 0.0045, jacket_front(_px1, _py1) - 0.0022), (0.0040, 0.0090, 0.0024), ZIP,
+    torso_weights(_py1), tilt=-0.20)
+# the yoke seam across the back, just under the shoulder blades
+_jhx, _jhz = jacket_section(torso[1] + 0.042)
+hood([
+    (torso[1] + 0.0400, _jhx + 0.0010, _jhz + 0.0010),
+    (torso[1] + 0.0440, _jhx + 0.0010, _jhz + 0.0010),
+], JACKET, torso_weights, t0=1.25, sides=14, crown=False)
 
 # ---- the tactical vest (hero render: a plate carrier over the shirt, pouches, straps, webbing) -------------------
 # A shell over the shirt torso, from just above the waistband to the chest: its hem and its chest edge are rolled in
@@ -1745,6 +1999,10 @@ for px_ in (-0.020, 0.020):
 for sx in (1.0, -1.0):
     box((sx * (_belt_hx * girth + 0.0086), pelvis[1] + 0.017, 0.010), (0.010, 0.027, 0.026), POUCH,
         torso_weights(pelvis[1] + 0.017))
+# The two rear pouches, either side of the spine on the back of the belt (the reference sheet's back view).
+for px_ in (-0.022, 0.022):
+    box((px_ * girth, pelvis[1] + 0.017, (_belt_hz * girth + 0.0090)), (0.021, 0.026, 0.011), POUCH,
+        torso_weights(pelvis[1] + 0.017))
 # The holster hangs off the right thigh (the hero render's drop-leg holster), on the outside of the leg.
 _hip = p("Thigh.R")
 # The holster hangs off the right thigh on the trouser shell's own outline: its strap reaches up to the hip, so it
@@ -1753,6 +2011,16 @@ box((-(trouser_half_width(_hip[1] - 0.058 + 0.031) + 0.0056), _hip[1] - 0.058, 0
     HOLSTER, "Thigh.R")
 box((-(trouser_half_width(_hip[1] - 0.018 + 0.008) + 0.0036), _hip[1] - 0.018, 0.010), (0.008, 0.016, 0.018),
     HOLSTER, "Thigh.R")
+# The pistol in the holster: the grip and the slide's top stand proud of the leather at the holster's mouth.
+box((-(trouser_half_width(_hip[1] - 0.058 + 0.031) + 0.0064), _hip[1] - 0.020, 0.020), (0.0120, 0.030, 0.0130),
+    HOLSTER, "Thigh.R", tilt=-0.18)
+# The lower leg strap round the thigh under the holster, on the trouser shell's own outline.
+_strap_y = _hip[1] - 0.080
+_strap_r = trouser_half_width(_strap_y) - THIGH_CX + 0.0014
+loft([
+    (Vector((_hip[0], _strap_y + 0.0045, 0.0)), _strap_r),
+    (Vector((_hip[0], _strap_y - 0.0045, 0.0)), _strap_r),
+], HOLSTER, leg_weights(".R"), sides=10, depth=0.94, cap=(False, False))
 
 # ---- the uv layer: the pedestrian detail textures ---------------------------------------------------------------
 # The skin pores, cloth weave, hair strands and leather grain are the renderer's own tiling tiles
