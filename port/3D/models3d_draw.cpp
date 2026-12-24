@@ -514,6 +514,27 @@ void ModelBindTexture(const GLFuncs& gl, GLuint texture)
 #endif
 }
 
+// Turn 791: the texture uploads (UploadSpriteTextures, SpriteTextureCrisp, UploadCarSheet, EnsureEffectTextures) are
+// reached from the Vulkan-only capture walk too, where sModelSkipGl has already turned ModelBindTexture into a
+// bookkeeping call and the GL draws of the walk are skipped. The upload's storage calls that follow the bind
+// (glTexImage2D, glTexParameteri, glGenerateMipmap) still act on the texture bound to the active unit, so without a
+// bind reaching the driver they re-specified whatever the frame had left bound — the frame target Present bound last
+// (mFboTex). The target's storage became a 72x72 sprite (mFboTex read back at 72x72 in a 2560x1440 frame) and the
+// composite of the Vulkan picture covered a 72x72 quad stretched over the whole screen: switching RENDERER to VULKAN
+// in the pause menu magnified and distorted the whole picture, and the 2D readbacks came out black outside that
+// corner. This bind always reaches the driver; the capture's tracked binding is recorded as ModelBindTexture
+// records it, so the Vulkan walk sees the same state as before.
+void UploadBindTexture(const GLFuncs& gl, GLuint texture)
+{
+    gl.glBindTexture(GL_TEXTURE_2D, texture);
+#if defined(REG2_VK3D)
+    if (sModelActiveUnit >= 0 && sModelActiveUnit < 16)
+    {
+        sModelTexBinding[sModelActiveUnit] = texture;
+    }
+#endif
+}
+
 // How far a glass pane is pushed into the body in the depth passes (cells): well over the 2 mm a pane is laid
 // off the surface, small against a cabin.
 const float glassPush = -0.020f;
@@ -1854,7 +1875,7 @@ void EnsureEffectTextures(const GLFuncs& gl)
         }
         MakeEffectPixels(slot, sPixels, kSize, kSize);
         gl.glGenTextures(1, &sEffectTex[slot]);
-        ModelBindTexture(gl, sEffectTex[slot]);
+        UploadBindTexture(gl, sEffectTex[slot]);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, sPixels);
 #if defined(REG2_VK3D)
         PortVkModels::RegisterTexture(sEffectTex[slot], sPixels, kSize, kSize, PortVkModels::kLinear);
@@ -5665,7 +5686,7 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
             uploadH = h * scaleUsed;
         }
         gl.glGenTextures(1, pId);
-        ModelBindTexture(gl, *pId);
+        UploadBindTexture(gl, *pId);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, uploadW, uploadH, 0, GL_RGBA, GL_UNSIGNED_BYTE, pPixels);
         gl.glGenerateMipmap(GL_TEXTURE_2D);
         SetSpriteTexParams(gl, upscaled);
@@ -5702,7 +5723,7 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         // The class map stays at the art's own resolution: the shader samples it with NEAREST so a pixel's class
         // never bleeds into its neighbour.
         gl.glGenTextures(1, &pEntry->mClassId);
-        ModelBindTexture(gl, pEntry->mClassId);
+        UploadBindTexture(gl, pEntry->mClassId);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pEntry->mSourceW, pEntry->mSourceH, 0, GL_RGBA,
                         GL_UNSIGNED_BYTE, &pEntry->mClassSource[0]);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -6053,7 +6074,7 @@ GLuint SpriteTextureCrisp(const GLFuncs& gl, const void* pKey)
         {
             gl.glGenTextures(1, &pEntry->mCrispId);
         }
-        ModelBindTexture(gl, pEntry->mCrispId);
+        UploadBindTexture(gl, pEntry->mCrispId);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pEntry->mSourceW, pEntry->mSourceH, 0, GL_RGBA,
                         GL_UNSIGNED_BYTE, &pEntry->mSource[0]);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -6915,7 +6936,7 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
         return;
     }
     gl.glGenTextures(1, &pEntry->mSheetId);
-    ModelBindTexture(gl, pEntry->mSheetId);
+    UploadBindTexture(gl, pEntry->mSheetId);
     gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
     gl.glGenerateMipmap(GL_TEXTURE_2D);
     SetSpriteTexParams(gl, true);

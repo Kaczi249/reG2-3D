@@ -9160,7 +9160,7 @@ session plan).** Items 31–37 below are older and still open.
     (`frame3d.cpp`, called from `Camera::UpdateBoundaries`) now widens the box by 12 cells in the
     behind-the-back view (`REG2_3D_VIEWBOX`); ghost keys per 25 s at one spot 946 / 1194 → 131 / 273, every
     remaining despawn at 18–20 cells, no frame-rate change. See **Turn 615**.
-41. **OPEN — `shot` in Vulkan-only mode answers with a white frame (found turn 727).** `REG2_3D_API`'s `shot <png>`
+41. **DONE (turn 791) — `shot` in Vulkan-only mode answers with a white frame (found turn 727).** `REG2_3D_API`'s `shot <png>`
     (and `REG2_3D_FULLSHOT`) reads the game's own target (`GLRenderer::mFbo` via `PortPass3D::DumpFullFrame`) and in
     the default Vulkan renderer that target came out plain white (only a few HUD icons visible) in every hidden run
     this turn, day and night, with `REG2_3D_VKSHARED=0` (readback upload) as well as with the EGL dma-buf shared
@@ -9184,6 +9184,13 @@ session plan).** Items 31–37 below are older and still open.
     blitted, and that runs after `EndScene`) plus a shot request that never reaches the frame as the GL code
     expects. Next: make `DumpFullFrame` resolve/read the target the composite wrote (or take the picture straight
     from `sVkFramePixels`/the shared image) when `VulkanOnly()` is on.
+    **Turn 791: the target was being re-specified by a sprite upload.** In the Vulkan-only walk (`sModelSkipGl`,
+    turn 727) `ModelBindTexture` no longer calls `glBindTexture`, but the texture uploads that follow it still
+    issue `glTexImage2D`/`glTexParameteri`/`glGenerateMipmap` — so they re-specified whatever was bound on the
+    active unit: `GLRenderer::mFboTex`, bound last by `Present`. Reading the target size back with
+    `glGetTexLevelParameteriv` printed `fbotex 2560x1440` → `92x288` → `72x72` within a few frames of the first
+    upload. The fix (`UploadBindTexture`, models3d_draw.cpp) makes those five uploads bind for real. The Vulkan
+    frame readback was right all along: the target it is composited into had become a 72x72 sprite.
 40. **OPEN — the GitHub triage and repair plan (turn 651).** [PLAN-NAPRAWCZY.md](PLAN-NAPRAWCZY.md): all 36 open
     issues and 55 open PRs of `reG2-project/reG2`, each PR test-merged against our HEAD; Phase A = the 26 clean
     jochenparm crash/regression PRs (#232–#262) in ascending order, then 4 conflicts with our fork (#242
@@ -27532,3 +27539,42 @@ the pistol and staggers the feet. The test save's player owns no weapon (`mSelec
 next-weapon key change nothing), so the player's own branch was run with a temporary forced pistol (removed again):
 `[poselog]` read `aim 0.00→0.00` with the aim mode off, `0.41 → 0.98 → 1.00` over three samples when `REG2_3D_FORCEAIM`
 went on and back to `0.00` when it went off, with `weapon 1 rest 1 tppAim 1`.
+
+## Turn 791 — the picture after switching RENDERER to VULKAN: a sprite upload re-specified the frame target (72×72)
+
+**What was wrong (user: "po przełączeniu na vulkan obraz się strasznie rozjechał i mocno przybliżył").** After
+PAUZA → OPTIONS → GRAPHICS → RENDERER → VULKAN the whole frame — HUD bars, icons and the 3D view — came out
+magnified into the corner (measured on the user's 1366×768 frame: the HUD bar 603×33 px against 104×15 px in a
+normal frame, the health icons stretched 5.8× in x and 2.2× in y), and in a hidden run the API `shot` came out black
+except a 72×72 patch in the top-left. A debug print of the GL target (`GLRenderer::mFbo`'s colour texture size via
+`glGetTexLevelParameteriv`, `REG2_3D_DBGSZ`, probe removed again) showed **`fbotex 2560x1440` → `92x288` → `72x72`**
+within a few frames of the switch, while `mLogicalW/H` and `mTargetW/H` stayed 2560×1440 (`msaa 4`, `design 0x0`).
+
+**Cause.** Turn 727 (`sModelSkipGl`) turns `ModelBindTexture` into a bookkeeping call in the Vulkan-only model walk,
+but the texture uploads reached from that walk still issue real GL storage calls (`glTexImage2D`, `glTexParameteri`,
+`glGenerateMipmap`) — and those act on whatever is bound to the active unit. In GL mode the bind is real, so the
+upload lands on its own texture; in Vulkan-only mode it landed on whatever the frame left bound, and that is
+`GLRenderer::mFboTex` (bound last by `Present`). Five upload sites did this: `EnsureEffectTextures` (64×64),
+`UploadSpriteTextures` (sprite + class map), `SpriteTextureCrisp`, `UploadCarSheet`. So a sprite that appeared or
+changed its tier after the switch resized the frame target to the sprite's size; the Vulkan composite then covered a
+72×72 quad at `glViewport(0, 0, sFrameWidth, sFrameHeight)` (the viewport stayed 2560×1440, the target was 72×72),
+and `Present` stretched that 72×72 picture over the whole window — the "zoomed" picture the user saw, and the
+black `shot` with a 72×72 corner. Starting in Vulkan could look fine because the first uploads happen before the
+first `Present` has bound the target; the bug still hit a run that started in Vulkan as soon as a later sprite was
+uploaded (hidden runs: the `shot` mean 33.3 before the fix's target print, 0.05 without it).
+
+**Fix (`port/3D/models3d_draw.cpp`).** New `UploadBindTexture(gl, id)` — a bind that always reaches the driver and
+records the same tracked binding `ModelBindTexture` records — used by the five upload sites instead of
+`ModelBindTexture`. The GL path is unchanged (`ModelBindTexture` without the skip does the same thing); the
+Vulkan-only walk keeps its skipped binds everywhere else.
+
+**Measured (hidden runs, `bil`, `tp 44.5 102`, TPP, dist 4, hour 12, 2560×1440, MSAA 4, RENDERER toggled in the
+pause menu with the API's `key` presses, `shot` before / in Vulkan / back in GL).**
+- Before the fix: `shot` mean 33.19 → **0.08** (Vulkan) → **0.08** (back in GL, stays broken until restart); the
+  target read back as 72×72 from the first sprite upload after the switch.
+- After the fix: 33.19 → **33.39** → **33.25**; mean absolute difference before↔Vulkan **0.45/255** (animated models
+  and the GL/Vulkan shadow difference), before↔after 0.29/255; the target stays 2560×1440 in all 60 samples.
+- A run *starting* in Vulkan: 33.33 → off (GL) 33.25 → back on 33.39 — the same bug was the reason open item 41's
+  Vulkan-only `shot` read black/white; it reads the real street picture now.
+
+**Also verified:** GL mode untouched (the change only takes effect while `sModelSkipGl` is on); no new switch.

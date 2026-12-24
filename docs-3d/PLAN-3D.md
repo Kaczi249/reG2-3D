@@ -2437,3 +2437,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      krokiem (`stance = gunAim·(1 − 0.55·amp)`). Nowy parametr `rest` w `AddPed`/`Instance::mRest`/`BuildBones`/
      `PrepareJointPose`, lustro w `pedpose.py` (`rest=`, akcje `rest1`/`rest2`), przełączniki `REG2_3D_FORCEAIM=1`
      i `REG2_3D_TESTREST=1`.
+791. Przełączenie RENDERER na VULKAN w pauzie („obraz się rozjechał i przybliżył", zrzut użytkownika): cel GL
+     (`mFboTex`) był przemianowywany przez upload sprite'a na 72×72 — w walce Vulkan-only (`sModelSkipGl`, t727)
+     `ModelBindTexture` nie woła `glBindTexture`, a `glTexImage2D`/`glTexParameteri`/`glGenerateMipmap` w pięciu
+     uploadach (`EnsureEffectTextures`, `UploadSpriteTextures` + class mapa, `SpriteTextureCrisp`, `UploadCarSheet`)
+     działały na tym, co zostało związane (cel klatki po `Present`). Nowe `UploadBindTexture` (zawsze wiąże,
+     zapisuje to samo śledzenie co `ModelBindTexture`) w tych pięciu miejscach. Ukryty bieg 2560×1440 MSAA 4:
+     `shot` 33.19 → 33.39 (Vulkan) → 33.25 (z powrotem GL), cel zostaje 2560×1440 (był 72×72); start w Vulkanie
+     33.33 → 33.25 → 33.39. Zamyka otwarty punkt 41 (czarny `shot` w trybie Vulkan-only).

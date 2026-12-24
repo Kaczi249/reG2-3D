@@ -7722,3 +7722,14 @@ parameter (`models3d_draw.hpp`, default 0), stored in `Instance::mRest` and pass
 **Switches.** `REG2_3D_FORCEAIM=1` holds the aiming mode for a headless run (reticle, aim camera, aim pose);
 `REG2_3D_TESTREST=1` puts the test body's gun in the rest hold (`REG2_3D_TESTWEAPON=<1|2>` picks a one- or
 two-handed gun for it, `REG2_3D_TESTATTACK=1` the aim).
+
+## Turn 791 — switching RENDERER to VULKAN in the pause menu (a sprite upload resized the frame target)
+
+`RENDERER` (OPENGL / VULKAN) can be switched in the pause menu without a restart, in both directions. A switch to
+VULKAN re-bakes the level so the CPU copies the Vulkan pass draws from are filled (t788), and back to OPENGL frees
+them; the world's GL objects are rebuilt from that bake. The 3D model/sprite textures are uploaded by the game's own
+walk in both modes: in the Vulkan-only walk the model draws issue no GL calls (`sModelSkipGl`, t727), and the texture
+uploads (`EnsureEffectTextures`, `UploadSpriteTextures`, `SpriteTextureCrisp`, `UploadCarSheet`) bind their texture
+through `UploadBindTexture`, which always reaches the driver — without that bind they re-specified the texture the
+frame had left bound (`GLRenderer::mFboTex`), which resized the frame target to the sprite's size and magnified the
+whole picture after the switch (t791). No switch of its own.
