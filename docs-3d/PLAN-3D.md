@@ -2012,3 +2012,41 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      (4020×3144: 53 looki × 3 korpusy + 32 wiersze stanów × 3 korpusy, offsety nad klatkami) i `atlas_ped_all.md`.
      Paczka ≤10 plików w `/mnt/Storage/Games/GTA 2/tmp/ped-npc-modelowanie/` (8 plików: README, opis, build_ped.py,
      bundle narzędzi, samodzielny `04_ped_atlas.py`, referencja warstw, `06_atlas_ped_all.png`, `07_atlas_hero.png`).
+
+PLAN (następna sesja, t733) — recenzja Gemini paczki pędów (`/mnt/Storage/Games/GTA 2/tmp/ped-npc-modelowanie/`).
+Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kolejność robienia.
+  1. ZEGAREK (TAK, `build_ped.py:1631`): tarcza `sphere((0.0116 * girth, wy, 0.0), …)` bez `wr[0]` (+0.062) —
+     siedzi w brzuchu, a nie na nadgarstku (pasek używa `Vector((wr[0], wy, 0))`). Poprawić na
+     `wr[0] + 0.0116 * girth`. Przebudować 3 GLB, zrzut hero TPP z zegarkiem (look z `kPedWatch`: gracz 0x80000770).
+  2. PODESZWA (TAK, `build_ped.py:1772`): `box(..., SOLE, "Foot"+side)` w całości na Foot, a cholewka
+     `shoe()` miesza {"Foot": .65, "Toe": .35} → przy zgięciu palców sztywna płyta wychodzi z czubka. Zrobić
+     podeszwę loftem 4 przekrojów z tymi samymi wagami co `shoe()` (tył Foot, środek mix, czub Toe) i lekkim
+     zadarciem czuba; sprawdzić w biegu (toe-off) zrzutem.
+  3. SZWY NORMALNYCH (TAK — brak `normals_split_custom_set` w skrypcie): `ped_skin` i `ped_skin_f0..2` muszą zostać
+     osobnymi materiałami (`PedWears`), ale po `bm.to_mesh()` uśrednić normalne na wspólnym pierścieniu
+     `CRANIUM[0]` (y = h0 − 0.0120) i zapisać `me.normals_split_custom_set_from_vertices(...)` — znika załamanie
+     światła na policzkach/skroni.
+  4. GĘSTOŚĆ GŁOWY (TAK: `build_face`/`build_cranium`/`hair_cap` mają `sides=14`, `hair_cap` rows=5, `comb_n` 5..7):
+     dać 28 (28 w wierzchołkach obwodu = 14 na przednią półkulę) + 2 pierścienie pośrednie (oczy, usta), `rows` 7,
+     `comb_n` 12..16. Budżet: ped 17 024 tris — jest zapas. Po tym ocenić z bliska w `pedpose.py`/model sheet.
+  5. FAZOWANE BRYŁY (TAK: `box()` z `smooth=False`, 24 luźne wierzchołki): ładownice, cargo, kabura, klamra,
+     szlufki, patki → superelipsa 8–12-kątna loftem z `smooth=True`; tylko tam, gdzie widać z 3. osoby.
+  6. ANIMACJE — największa pozycja, robić po 1–5. Obecny ruch w grze jest proceduralny (`port/3D/frame3d.cpp`
+     `PedWalk`/`ped_*`, `models3d_draw.cpp`, `uProne` na upadek), a `pedpose.py` powtarza te same krzywe.
+     Konwerter od Gemini to generator z ręcznie wpisanych krzywych + metryk pikseli 2D (duplikat tego, co mamy),
+     więc NIE wdrażać go hurtem. Realnie brakujące stany, w kolejności widoczności: wsiadanie/wysiadanie
+     (24..27, 32..35, 28..31, 36/35/34/33, wyciągnięty 36), powalenia + leżenie (65..72, 73..80) jako łańcuch
+     na Pelvis zamiast sztywnego `uProne` wokół kostek, upadek (81..97), porażenie (151..155), `mCharState == 0`
+     (135..148). Dla każdego: poza w rendererze, weryfikacja `pedpose.py` + zrzuty w grze.
+     Opcjonalnie potem: wypalone `offset → kwaterniony 47 kości` (JSON/binarka wg `baseId`), wybór w C++ po
+     `spriteId - baseId` — ten sam generator póz co w grze, więc 2D i 3D się nie rozjadą; szacunek 158 × 47 × 28 B
+     < 210 KB (z pominięciem kości tożsamościowych mniej).
+  7. MATERIAŁY/UV — NIE dla gry: renderer C++ nie czyta roughness/metallic z GLB (kolor z `ped_looks.hpp`,
+     specular z własnej tabeli `uSpecStrength`/shininess), więc tabela `PBR_PARAMS` z recenzji zmienia tylko
+     podgląd Blendera (`modelsheet.py`/`pedpose.py`) — zrobić przy okazji punktu 5; UV włosów wzdłuż wzrostu
+     (`(sidx/sides*3, t*2)` w `hair_cap`/`hair_lock`) — tak, tanie.
+  8. WERYFIKACJA/DOXY: tri/prim counts 3 GLB, `modelsheet.py`/`pedpose.py` zmienionych looków (hero, jackety NPC:
+     zaibatsu 8, russian 10, yakuza 13, mugger 17), ukryty test 4599 + `gameapi.py shot` (hero TPP blisko, NPC w
+     biegu), STATUS-3D Turn 733 + PLAN + README-3D, commit+push, `upstream_report.py --check`.
+  Do rozstrzygnięcia: punkty 1–3 robimy od razu (czyste błędy), 4–5 jako „jakość modelu” jeśli priorytetem jest
+  wygląd, a 6 jeśli priorytetem jest ruch w grze; nie brać punktu 6 razem z 4–5 w jednej sesji.
