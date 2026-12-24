@@ -1420,13 +1420,15 @@ tracked `.rgba` runtime sheets). A reG2 installation keeps its game data in its 
 from there (`reg2 --data <reG2>/data`).
 
 The **player** frame sheet (for viewing / model visualisation, not loaded by the game) is made by
-`python3 tools/atlas/player_atlas.py --dump /tmp/gta2-atlas` (pixels straight from `REG2_3D_DUMPATLAS`) or
+`python3 tools/atlas/player_atlas.py --sty ste.sty --scale 8` — sprites and the ped remap palette straight from the
+style file (`ste.wil.bil.sty` share the sprite pages, only the district palettes differ; a bare name is looked up in
+the game data folder), or `--dump /tmp/gta2-atlas` (pixels straight from `REG2_3D_DUMPATLAS`), or
 `--atlases "$GTA2_DIR/addons/atlases"` → `assets/player-atlas/` (`player_native.png`, `player_labelled.png`,
-`player_anims.png`, `manifest.json`): 158 frames of the `character_1` block (`ped` indices 158..315) **in remap 25
-(`ped_remap_player`) — the player's outfit, black T-shirt with bare arms**; remap 0 is the same character in long
-sleeves, and the `user` sprites are the HUD. The block's patches are animations (`offset` = start,
-`mAnimationFrame` = frame), direction is rotated by the engine (`Sprite::mRotation`) — there is no 8-direction
-grid.
+`player_anims.png`, `manifest.json`; the committed sheets are the ×8 run): 158 frames of the `character_1` block
+(`ped` indices 158..315) **in remap 25 (`ped_remap_player`) — the player's outfit, black T-shirt with bare arms**;
+remap 0 is the same character in long sleeves (`--remap -1` keeps each sprite's own palette), and the `user` sprites
+are the HUD. The block's patches are animations (`offset` = start, `mAnimationFrame` = frame), direction is rotated
+by the engine (`Sprite::mRotation`) — there is no 8-direction grid.
 
 ## Model textures: game sprites through plan UVs
 

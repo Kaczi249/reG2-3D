@@ -1943,3 +1943,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      lamp/trim 11 na 069). 24 pliki przebudowane, średnia 0.9697 → 0.9706, 394 029 tris (+954), slivers 17 004
      (+136), 0 crossings; 004 0.9763 → 0.9837, 052 0.9800 → 0.9857, 027 → 0.9822, 058 → 0.9639, 059 → 0.9777,
      060 → 0.9867; straty: 034 −0.0011, 061 −0.0003.
+726. Atlas głównego bohatera jeszcze raz, w wysokiej rozdzielczości: `tools/atlas/player_atlas.py` czyta wprost
+     z `.sty` (`--sty`, SPRX/SPRG/PPAL/PALX, remap 25 = `ped_remap_player`), `assets/player-atlas/` przegenerowane
+     w ×8 (`player_labelled.png` 2560×9408, `player_anims.png` 5650×8016, `player_native.png` 320×840,
+     `manifest.json`); 158 ramek `character_1` (ped 158..315).

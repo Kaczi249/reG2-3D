@@ -24804,3 +24804,23 @@ cabin does not wave — the flattening is what turn 387/628 bought), raw ends fo
 crossings above), and raw stations only inside `lo-1..hi+1` (mean 0.9703 — the ends want the raw width too).
 Sheets rendered for 004, 052, 059, 003, 068 and a hidden run on the model test stand (`REG2_3D_TESTMODEL=1
 REG2_3D_TESTCAR=59 REG2_3D_TESTSKIN=59`): the train's flank follows its own art rows.
+
+## Turn 726 — the hero's sprite atlas again, ×8 straight from the style file
+
+**What was wrong.** `assets/player-atlas/` was removed in turn 237 (unread by the game) and the tool only took
+`--dump` (`REG2_3D_DUMPATLAS` pages) or `--atlases` (the model tools' packed pages), so the protagonist's frame atlas
+could not be produced without running the game or a dump. The user asked (2026-12-24) for only the main hero's
+sprites as a high-resolution atlas again.
+
+**Fix** (`tools/atlas/player_atlas.py`): new `--sty` source (`load_style`, `sty_chunks`, `virtual_offsets`,
+`resolve_style`) reading the `GBST` style's `SPRX`/`SPRG`/`PPAL`/`PALX` directly — the ped block's true sprite index
+is the `SPRB` virtual ped base (77) + the block index (158..315 = `character_1`, the player), and the remap palette
+is `PALX[PALB virtual ped-remap base (3118) + remap]` (`GetTruePalette(ped_remaps_4, remap)` → `get_phys_pal`), with
+`--remap -1` keeping each sprite's own palette. A bare style name is looked up in the game data folder
+(`tools/_gamedata.py`); ste/wil/bil share the sprite pages (identical `SPRX`/`SPRG`), only the district palettes
+differ, so `ste.sty` is the default. The manifest now records `source`, `style` (basename) and `scale`.
+Regenerated `assets/player-atlas/` with `--sty ste.sty --scale 8`: 158 frames in remap 25 (`ped_remap_player`, black
+T-shirt, bare arms), 20 rows × 8 columns — `player_labelled.png` 2560×9408 (index + offset under each cell, the
+earlier ×4 sheet in double resolution), `player_anims.png` 5650×8016 (the 24 animation runs left to right),
+`player_native.png` 320×840, `manifest.json` with the scaled pixel rectangles (standing = index 211, offset 53).
+Run 0.8 s. Docs: README-3D "player frame sheet" paragraph.

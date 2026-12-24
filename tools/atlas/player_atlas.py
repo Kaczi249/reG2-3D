@@ -11,6 +11,7 @@ The player wears **`ped_remap_player` (25)**, not the block's base palette (rema
 long-sleeved suit, while look 25 is the hero — black T-shirt, bare arms. The remap is the palette the game swaps in
 under the sprites (`Char::UpdateAnimState` -> `SetRemap`), so the frames are read at remap 25.
 
+    python3 tools/atlas/player_atlas.py --sty ste.sty --scale 8 --out assets/player-atlas
     python3 tools/atlas/player_atlas.py --dump /tmp/gta2-atlas --out assets/player-atlas
     python3 tools/atlas/player_atlas.py --atlases "$GTA2_DIR/addons/atlases" --out assets/player-atlas
 
@@ -18,12 +19,16 @@ Output, in --out:
 
     player_native.png    the 158 sprites at the game's own pixel size on a flat background (rows = groups of eight
                          consecutive indices, columns = frame inside the group, empty cells at the block's ends)
-    player_labelled.png  the same at four times the size with the sprite index and offset under each cell
+    player_labelled.png  the same at --scale times the size (default 4) with the sprite index and offset under each
+                         cell
     player_anims.png     the same art grouped into the game's animations (one row per animation, frames left to right)
     manifest.json        both layouts: per frame its index, offset, animation and pixel rectangle
 
-The art is the game's own: with `--dump` it is the exact pixels of `REG2_3D_DUMPATLAS`; without it the upscaled
-`ped_stand` / `ped_lie` pages the model tools read are cropped and scaled back down to the game's pixel size.
+The art is the game's own: `--sty` reads the sprites and the ped remap palette straight out of a style file
+(`ste.sty`/`wil.sty`/`bil.sty` — the three share the sprite pages, the palettes differ in district grade; a bare
+name is looked up in the game data folder); `--dump` is the exact pixels of `REG2_3D_DUMPATLAS`; without either the
+upscaled `ped_stand` / `ped_lie` pages the model tools read are cropped and scaled back down to the game's pixel
+size. `--remap -1` keeps each sprite's own palette instead of a ped remap.
 """
 
 import os
@@ -86,6 +91,89 @@ def anim_of(offset):
     return (max(starts)[0], max(starts)[2]) if starts else (-1, "")
 
 
+def virtual_offsets(counts):
+    """gtx_0x106C::ConvertToVirtualOffsets: counts -> the base of each block after the previous blocks."""
+    offsets = [0] * len(counts)
+    for i in range(len(counts) - 1, 0, -1):
+        offsets[i] = counts[i - 1]
+    for i in range(1, len(counts)):
+        offsets[i] += offsets[i - 1]
+    return offsets
+
+
+def sty_chunks(path):
+    """The `GBST` style's chunks: {tag: bytes}."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if data[:4] != b"GBST":
+        raise SystemExit("%s: not a GBST style file" % path)
+    chunks = {}
+    pos = 6
+    while pos + 8 <= len(data):
+        tag = data[pos:pos + 4]
+        size = struct.unpack_from("<I", data, pos + 4)[0]
+        chunks[tag.decode("latin1")] = data[pos + 8:pos + 8 + size]
+        pos += 8 + size
+    return chunks
+
+
+def resolve_style(name):
+    """A style file path: as given, else `<game data>/data/<name>` (`ste.sty` when nothing else was passed)."""
+    if os.path.isfile(name):
+        return name
+    import _gamedata
+    wanted = name if name.endswith(".sty") else name + ".sty"
+    for root in _gamedata.game_roots():
+        candidate = os.path.join(root, "data", wanted)
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def load_style(style_path, remap, crops):
+    """Adds the player block's native pixels straight from a style file (`SPRX`/`SPRG`/`PPAL`/`PALX`).
+
+    The ped blocks sit after the car sprites (`SPRB` mPed base, 77 in the shipped styles) and `PALB` gives the ped
+    remap palette base (`mPedRemap`, 3118): the game registers every remapped ped texture with
+    `get_phys_pal(GetTruePalette(ped_remaps_4, remap))`, and the sprite's own palette is `sprites_2`'s base + the
+    true sprite index.
+    """
+    chunks = sty_chunks(style_path)
+    for tag in ("SPRX", "SPRG", "PPAL", "PALX", "SPRB", "PALB"):
+        if tag not in chunks:
+            raise SystemExit("%s: no %s chunk" % (style_path, tag))
+    sprb = struct.unpack_from("<6H", chunks["SPRB"])
+    palb = struct.unpack_from("<8H", chunks["PALB"])
+    ped_base = virtual_offsets(sprb)[1]
+    sprite_pal_base = virtual_offsets(palb)[1]
+    ped_remap_base = virtual_offsets(palb)[3]
+    palx = struct.unpack("<%dH" % (len(chunks["PALX"]) // 2), chunks["PALX"])
+    ppal = chunks["PPAL"]
+    sprg = chunks["SPRG"]
+    sprx = [struct.unpack_from("<IBBH", chunks["SPRX"], i * 8) for i in range(len(chunks["SPRX"]) // 8)]
+
+    def colour(phys, idx):
+        page = phys // 64
+        pos = page * 65536 + (idx * 64 + phys % 64) * 4
+        b, g, r = ppal[pos], ppal[pos + 1], ppal[pos + 2]
+        return r, g, b, 255
+
+    for index in range(PLAYER_BASE, PLAYER_BASE + PLAYER_SPRITES):
+        true_idx = ped_base + index
+        ptr, width, height, _pad = sprx[true_idx]
+        phys = palx[ped_remap_base + remap] if remap >= 0 else palx[sprite_pal_base + true_idx]
+        art = Image.new("RGBA", (width, height))
+        page = ptr // 65536
+        x0 = ptr % 256
+        y0 = (ptr // 256) % 256
+        for y in range(height):
+            for x in range(width):
+                value = sprg[page * 65536 + (y0 + y) * 256 + x0 + x]
+                if value:
+                    art.putpixel((x, y), colour(phys, value))
+        crops[index] = art
+
+
 def load_dump(dump_dir, remap, crops):
     """Adds the native pixels of the atlas dump (`REG2_3D_DUMPATLAS`: `atlas_ped.rgba` + `.json`)."""
     manifest_path = os.path.join(dump_dir, "atlas_ped.json")
@@ -137,9 +225,11 @@ def load_run(atlases, run, remap, crops):
         crops[index] = art
 
 
-def load_crops(dump_dir, atlases, remap):
-    """index -> RGBA image for the player's sprites: the dump's own pixels when there is one, else the packed pages."""
+def load_crops(dump_dir, atlases, remap, style_path=None):
+    """index -> RGBA image for the player's sprites: the style file's pixels, the dump's, or the packed pages."""
     crops = {}
+    if style_path:
+        load_style(style_path, remap, crops)
     if dump_dir:
         load_dump(dump_dir, remap, crops)
     if atlases:
@@ -218,19 +308,27 @@ def build_anim_sheet(crops, scale):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--sty", help="style file (ste.sty/wil.sty/bil.sty or a path): sprites and palettes straight "
+                                      "from the game data; default ste.sty when no other source is given")
     parser.add_argument("--dump", help="folder written by REG2_3D_DUMPATLAS (exact game pixels)")
     parser.add_argument("--atlases", help="addons/atlases with ped_stand/ped_lie.json and pages")
     parser.add_argument("--remap", type=int, default=PLAYER_REMAP,
-                        help="ped remap (look) of the frames; 25 = ped_remap_player, the player's own (default)")
+                        help="ped remap (look) of the frames; 25 = ped_remap_player, the player's own (default), "
+                             "-1 = each sprite's own palette")
     parser.add_argument("--out", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                                       "assets", "player-atlas"))
     parser.add_argument("--scale", type=int, default=4, help="scale of the labelled sheets (default 4)")
     args = parser.parse_args()
-    if not args.dump and not args.atlases:
-        parser.error("give --dump (native pixels) or --atlases (packed pages)")
+    style_path = None
+    if args.sty or not (args.dump or args.atlases):
+        style_path = resolve_style(args.sty or "ste.sty")
+        if not style_path:
+            parser.error("give --sty (style file or ste/wil/bil), --dump or --atlases")
+    if args.remap >= 0 and args.remap > 52:
+        parser.error("--remap is 0..52 (ped_remap_enum) or -1")
     os.makedirs(args.out, exist_ok=True)
 
-    crops = load_crops(args.dump, args.atlases, args.remap)
+    crops = load_crops(args.dump, args.atlases, args.remap, style_path)
     missing = [i for i in range(PLAYER_BASE, PLAYER_BASE + PLAYER_SPRITES) if i not in crops]
     if missing:
         print("missing %d player sprites: %s" % (len(missing), missing[:16]))
@@ -248,7 +346,9 @@ def main():
         "graphicType": "character_1",
         "remap": args.remap,
         "look": "ped_remap_player" if args.remap == PLAYER_REMAP else "",
-        "source": "dump" if args.dump else "atlases",
+        "source": "dump" if args.dump else ("atlases" if args.atlases else "sty"),
+        "style": os.path.basename(style_path) if style_path else "",
+        "scale": max(1, args.scale),
         "columns": COLUMNS,
         "animations": {name: {"offset": row["offset"], "frames": row["frames"]} for name, row in anim_rows.items()},
         "frames": {str(index): cells[index] for index in sorted(cells)},
