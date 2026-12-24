@@ -267,6 +267,14 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
         up = Vector((0.0, 1.0, 0.0)) if abs(d.y) < 0.9 else Vector((1.0, 0.0, 0.0))
         u = d.cross(up)
         u = u / u.length if u.length else Vector((1.0, 0.0, 0.0))
+        # Turn 747: carry the ring's frame over from the previous station. The up vector switches at |d.y| = 0.9,
+        # and u = d x up then flips sign: the shoulder's quarter turn starts going outboard and ends going straight
+        # down, so the switch falls between the last two stations of the arc and turns those quads half a turn
+        # (a bow-tie band across the tube) — the sleeve's twisted quad and the arm's own crossed there and the bare
+        # arm showed through the jacket at the shoulder. An even-sided ring is the same polygon either way, so
+        # keeping u in the previous frame's hemisphere only re-indexes the vertices and untwists the band.
+        if frames and u.dot(frames[-1][0]) < 0.0:
+            u = -u
         frames.append((u, d.cross(u), d))
     rings = []
     for i, profile in enumerate(profiles):
@@ -1668,12 +1676,18 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         arc = (0.12, 0.23, 0.34, 0.45, 0.56, 0.67, 0.78, 0.89, 1.0)     # ring radius / the arm's own
         chest = (0.70, 0.60, 0.48, 0.34, 0.20, 0.10, 0.05, 0.0, 0.0)
         clav = (0.30, 0.36, 0.40, 0.42, 0.40, 0.36, 0.25, 0.15, 0.0)
+        # The shirt's shoulder shelf is torso[1] + 0.072: the rig scales with height_scale and that 0.072 does not,
+        # so on the tallest build (1.03) the joint lands at 0.3148 with the shelf at 0.3147 and the top of the tube
+        # came out 1.6 mm above the shirt — a sliver of bare shoulder over the collar in every plain-shirt look.
+        # Drop the whole cap so its top stays under the shelf on every build (the jacket body rides 4.2 mm higher,
+        # so it clears by more).
+        drop = max(0.0, sh[1] - (SHIRT_PROFILE[-1][0] - 0.0006) + 0.0145 * arc[0] * 1.07 * girth)
         out = []
         n = len(arc)
         for i in range(n - 1):
             th = math.radians(90.0 * (1.0 - i / (n - 1.0)))     # 90 degrees at the shelf, 0 at the arm's top
             cx = sh[0] - sign * 0.018 * (1.0 - math.cos(th))
-            cy_ = sh[1] - 0.018 * (1.0 - math.sin(th))
+            cy_ = sh[1] - drop - 0.018 * (1.0 - math.sin(th))
             bone = {}
             if chest[i] > 0.0:
                 bone["Chest"] = chest[i]
@@ -1681,7 +1695,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                 bone["Shoulder" + side] = clav[i]
             bone["UpperArm" + side] = max(0.0, 1.0 - chest[i] - clav[i])
             out.append((Vector((cx, cy_, 0.0)), 0.0145 * arc[i] * scale * girth, 1.0, 0.92, bone))
-        out.append((Vector((sh[0], sh[1] - 0.0180, 0.0)), 0.0145 * scale * girth, 1.0, 0.92,
+        out.append((Vector((sh[0], sh[1] - drop - 0.0180, 0.0)), 0.0145 * scale * girth, 1.0, 0.92,
                     "UpperArm" + side))
         return out
 

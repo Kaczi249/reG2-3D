@@ -5465,6 +5465,19 @@ through the air eases its 17-frame flail (`mAirFall`, rate 18/s), and the eight 
 
 ## The shoulder cap as a quarter turn (turn 743)
 
+**`loft()`'s ring frame (turn 747).** `loft()` took each ring's frame from `u = d × up` with `up` switching from
+(0,1,0) to (1,0,0) at `|d.y| = 0.9`, and on a path in the xy-plane `u = (0,0,d.x)` on the first branch but
+`(0,0,−d.y)` on the second — the frame **flips sign** where the path crosses the threshold. The shoulder's quarter
+turn does exactly that between its last two stations, so those quads were a bow-tie band half a turn round the tube;
+the sleeve's twisted quads and the arm's own crossed and the skin showed at the top/back of the shoulder (what shows
+in the game as a skin fleck on a jacket shoulder, 5–17 px in a 500 px render from behind). The frame is now carried
+over from the previous station (`u·u_prev < 0` → `u = −u`): an even-sided ring is the same polygon either way, so
+this only re-indexes the vertices — every material's vertex set is identical before and after. `deltoid()` also
+drops the whole cap by `sh[1] − (SHIRT_PROFILE[-1][0] − 0.0006) + 0.0145·arc[0]·1.07·girth`, because the shirt's
+shelf (`torso[1] + 0.072`) does not scale with `height_scale` and on build 2 the cap stood 1.6 mm above the shirt.
+Sweep of 6 poses × 6 looks × 24 views per build: ped_000 / ped_158 / ped_316 clean (only the wrist gap in the jump
+pose is left).
+
 **`deltoid()` in `tools/models/blender/build_ped.py`.** The shoulder cap used to sweep outboard to the arm and then
 drop 18 mm in one 3.9 mm segment — a ~30° corner on a 14.5 mm ring. A tube cannot turn tighter than its own ring
 radius without folding through itself, and the bare arm is the 0.84 copy of the same tube, so the sleeve's surface

@@ -2169,3 +2169,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      76..96 / 96..120 / kapanie 127). Panel dachu 0.78 → 0.88. Props w PAINT + `forced_plan_uv()` — niosą rysunek
      ze sprite'a (arkusz to kopia lakieru, więc jasne piksele rysunku dostają sheen: bułka 255,206,60 → 140,115,97).
      15 modeli, 432 372 tris, audyty 0/0, ukryty bieg 563358 tris 0 błędów.
+747. Ramię/bark bez prześwitu: `loft()` przenosi ramkę pierścienia ze stacji poprzedniej (`u·u_prev < 0` → `u = -u`),
+     bo `up` przełącza się przy |d.y| = 0.9 i ramka odwracała się o pół obrotu między ostatnimi dwoma stacjami
+     łuku barku — skręcone quady rękawa i skóry przecinały się (wierzchołek skóry 0.19 mm od krawędzi rękawa).
+     Dodatkowo `deltoid()` opuszcza kapturek o `sh[1] − (SHIRT_PROFILE[-1][0] − 0.0006) + 0.0145·arc[0]·1.07·girth`,
+     bo półka koszulki (`torso[1] + 0.072`) nie skaluje się z `height_scale`: na buildzie 2 skóra wystawała 1.6 mm
+     nad koszulkę. Skan 6 póz × 6 ubrań × 24 widoków: ped_000 / ped_158 / ped_316 czyste (zostało 15 px szpary
+     nadgarstka w skoku). 34 156 tris, wierzchołki na swoich miejscach.

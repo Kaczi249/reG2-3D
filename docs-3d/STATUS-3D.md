@@ -25999,3 +25999,45 @@ Two things the user still saw after turn 744: the van flanks read as a wavy curt
 **"Oteksturuj te modele"** — the props are **PAINT** under `forced_plan_uv()` now: the plan uv (`x / width + 0.5`, `0.5 - z / length`) lands the sprite's own column and row on each vertex, so the roof wears the drawing the top-down view shows (buns, sausage, mustard, cone, cream) instead of chrome and rim steel. Verified in the game's own atlas: the sheet's plan region carries the hot dog (bun 226,142,34; mustard 255,198,45). Caveat measured in the dump: the sheet is built from `SpritePaintPixels` = the lacquer copy (`mPaintSource`, `AnalyzeCarSpritePaint`), whose paint-class highlights are rewritten to the lacquer shade + sheen — the bun highlight 255,206,60 comes out (140,115,97) and the mustard keeps its yellow, so the drawing reads **paler** in 3D than in the 2D sprite (the same treatment every painted bonnet gets). Getting the raw art onto a model prop would need a non-lacquer sheet region in the renderer; not done.
 
 **Measured**: 15 models rebuilt (the 14 box bodies + the wreck van 080, whose panel followed the 0.78 → 0.88), triangles 433 219 → **432 372**, fleet plan IoU 0.9754 → **0.9745**; `carcheck --all` 83/0, `audit_car_models.py` 0/83 overhangs, `--doubles` 0, `--intersect` 0 pairs, slivers 19 037 → **19 225**, modelsheet 0 degenerate / 0 inverted, `test_build_car.py` green; hidden run (API 4694, `TESTCAR=23 TESTSKIN=20`): `[models3d] 138 models, 563358 triangles, 0 failed`, the top-down shot shows the hot dog on the roof and the van's flank smooth in the 3/4 view.
+
+## Turn 747 — the twisted band at the shoulder: the loft's ring frame no longer flips halfway round the cap
+
+**What was still wrong.** The turn-743 arc stopped the fold but a fleck of `ped_skin_arm` stayed on the top/back of the
+right shoulder — 3–17 px at 500 px in the standing, walking, running, aiming and punching poses, and it is what shows
+in the game as a small skin speck at the shoulder of the jacket (the earlier sweep only looked from the front, where
+it is 0–1 px; from behind, which is the TPP camera's side, it was 5–17). Root cause: `loft()` builds every ring's
+frame from `u = d × up` with `up = (0,1,0)` while `|d.y| < 0.9` and `up = (1,0,0)` above it, and for a path in the
+xy-plane `u = (0,0,d.x)` on the first branch but `(0,0,-d.y)` on the second — **the frame flips sign** where the
+path crosses the threshold. The shoulder's quarter turn starts going outboard and ends going straight down, so the
+flip fell between the last two stations of the arc (θ 33.75° → 22.5°): those quads were wound half a turn round the
+tube (a bow-tie band). Both the sleeve and the arm had it, but with different radii, so the twisted quads crossed
+each other and the skin came out through the jacket. Measured on the pre-fix GLB: the skin's shoulder vertex
+(ring 5, angle −106.6°) lay 0.19 mm from a sleeve *edge*, with a sleeve triangle 0.137 mm away, its closest point
+at t = 0.10 along the edge that runs from the sleeve's ring 5 to its ring 6.
+
+**Fix (`loft()` in `tools/models/blender/build_ped.py`).** The ring frame is carried over from the previous station:
+`if frames and u.dot(frames[-1][0]) < 0.0: u = -u`. An even-sided ring is the same polygon either way (the 10-sided
+limbs and the 14-sided body lofts), so this only re-indexes the vertices and untwists the band — every material's
+set of vertex positions is byte-identical before and after (checked: 0 differing vertices in all 56 materials).
+It affects any loft whose path crosses the up-vector switch or turns d.x past zero; the body, legs and the straight
+arm below the shoulder never flip and are untouched.
+
+**Second find (the tall build): `deltoid()` drop.** The shirt's shoulder shelf is `torso[1] + 0.072` — the rig
+scales with `height_scale` and that 0.072 does not — so on build 2 (1.03) the joint sits at 0.3148 with the shelf at
+0.3147 and the cap's top came out 1.6 mm above the shirt: a sliver of bare shoulder over the collar in the plain
+looks (1–4 px in every walk/aim view, present since turn 740). The whole cap now drops by
+`sh[1] − (SHIRT_PROFILE[-1][0] − 0.0006) + 0.0145·arc[0]·1.07·girth` (0.37 mm on build 0, 0 on build 1, 2.6 mm on
+build 2), so skin top 0.3074 / 0.3145 sits 0.2 mm under its shelf on every build.
+
+**Measured.** `ped_skin_arm` pixels with a posed height above 0.275 (the shoulder/upper arm), rasterised at 420 px
+over 8 yaws × 3 pitches × 6 poses × 6 looks, per build: ped_000 player/jacket/plain/vest/belt **clean** (walks,
+run, aim, punch, idle and idle-with-weapon; short sleeves list the bare upper arm as expected); ped_158 **clean** in
+all six looks; ped_316 player/jacket/plain/vest/belt **clean** (was 1–3 px per view). What is left is the wrist gap
+between the cuff and the palm in the jump pose (hand at rest y 0.189, 15 px for a long sleeve) — a different, older
+seam, not the shoulder. Ped GLB unchanged in count (18 860 faces / 38 … 34 156 tris) and every vertex where it was.
+
+**Verified.** pedpose previews from behind (yaw 180/225/270, player, plain and jacket): the twisted band and the
+skin patch are gone on the new GLBs and still there on the previous ones. `tools/build3d.sh` could not be completed
+while another session's `port/3D/models3d_draw.cpp` edit is in the tree (link error: undefined `ComputeGpuLook`), so
+the in-game shot check is deferred to the next green build — the model files themselves are the rebuilt
+`assets/models/peds/ped_000/158/316.glb`.
