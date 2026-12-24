@@ -1989,3 +1989,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      3) wraki 074–081 (wyrwane krawędzie), 4) pontony — błotnik jako kształt kadłuba, 5) `door_art` (item 37),
      6) detale z blatu sztuki (wenty/ozdoby, szyny pociągów, dwie skrzynie Box Cara), 7) laka i tekstura planu
      (item 26). Średnia floty 0.9711, 394 451 tris.
+730. Spód wieka nad otwartą kondygnacją (`gap:underlid`): jezdnia wiaduktu widziana z ulicy pod nią nie miała
+     tekstury (wieko rysowane tylko z góry, `world_frag_main.glsl:65` odrzuca je jako tylną stronę). Nowa reguła w
+     `auto_fill(m, alpha)`: wiersz na poziomie `level + 1`, twarz `underside`, kafel i obrót z własnego wieka
+     (`underlid_fill`), tylko dla wieka pełnego (bez alfa w atlasie stylu — `style_alpha`/`tile_cutout`), z płytą
+     dalej (sąsiad na tym samym poziomie z tak samo pełnym wiekiem — `slab_continues`), z otwartym bokiem
+     (`storey_open`) i z pomalowanym wiekiem pod spodem. Bake: wiersz na poziomie bez bloku to kształt płaski
+     (`editShape = 0`), `pEditBlock` strzeżony; to samo w podglądzie edytora (`build_edit_layer`). 17 map
+     29 804 → 34 224 (underlid 4 420: bil 908, ste 886, mike1m 719, lorne2e 552), bil 2 148 → 3 056; bil
+     `3056 of 3056 (0 skipped)`, tris 353 545 → 355 361; pick z ulicy 106,118 → lvl 2 normal −z tile 754 z 2.98.

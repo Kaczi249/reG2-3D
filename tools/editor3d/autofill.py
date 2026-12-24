@@ -8,7 +8,8 @@ Without file arguments every *.gmp in the data folder is scanned. Each map gets 
 <runtime>/assets). The map (.gmp) and style (.sty) files are never written.
 
 The rule is mapeditor3d.auto_fill: the faces the top-down picture never draws but the 3D view shows — the
-underside of a lid with open room below it, and under a bridge deck the tile-0 lids, walls and diagonal faces.
+underside of a lid with open room below it, the underside of an opaque lid over an open storey (a road deck seen
+from the street below), and under a bridge deck the tile-0 lids, walls and diagonal faces.
 """
 import argparse
 import glob
@@ -25,10 +26,19 @@ def default_data_dir():
         os.path.expanduser("~/.local/share/reG2/data")
 
 
-def scan(gmp, out_paths):
+def scan(gmp, out_paths, alphas=None):
     name = os.path.splitext(os.path.basename(gmp))[0]
+    folder = os.path.dirname(os.path.abspath(gmp))
+    alphas = alphas if alphas is not None else {}
+    try:
+        style, _ = ed.resolve_map(folder, name)
+    except RuntimeError as error:
+        print("%-10s %s — bez atlasu kafli" % (name, error))
+        style = None
+    if style is not None and style not in alphas:
+        alphas[style] = ed.style_alpha(folder, style)
     m = ed.MapData(gmp)
-    edits = ed.auto_fill(m)
+    edits = ed.auto_fill(m, alphas.get(style))
     for out in out_paths:
         ed.write_edits(out, edits)
     counts = {}
@@ -49,11 +59,12 @@ def main(argv=None):
     assets = args.assets or os.path.join(os.path.dirname(os.path.dirname(HERE)), "assets")
     maps = args.maps or sorted(glob.glob(os.path.join(data, "*.gmp")))
     total = 0
+    alphas = {}
     for gmp in maps:
         name = os.path.splitext(os.path.basename(gmp))[0]
         outs = [os.path.join(os.path.dirname(os.path.abspath(gmp)), "facefills_%s.csv" % name),
                 os.path.join(assets, "facefills", "%s.csv" % name)]
-        total += scan(gmp, outs)[1]
+        total += scan(gmp, outs, alphas)[1]
     print("%d maps, %d faces" % (len(maps), total))
     return 0
 

@@ -25118,3 +25118,75 @@ Outside the car geometry (other sessions / older items): 41 (Vulkan-only `shot` 
 the ground decals remain), 35 (PLAN-GTA2-RECOMPILED: rest of P2.3, P2.4, P2.6, P3.1, P3.2), 36 (rest of the PS1
 skin), 40 (PLAN-NAPRAWCZY.md), 31 a/d (night shadows on the Windows release / Vulkan), 11 (ped skeleton bones), 25
 (`CarBuilder` refactor), 15, 18, 22.
+
+## Turn 729 — every pedestrian's script and the full ped atlas (all bodies, all 53 looks, all states)
+
+**Report** (user: "/mnt/Storage/Games/GTA 2/tmp/ zrzuć mi tutaj wszystkie skrypty odpowiedzialne za modelowanie
+npc/pedów, wraz z pełnym atlasem wszystkich stanów/animacji"): a copy of the ped modelling toolchain and a complete
+sprite atlas — all three ped bodies, every look palette and every state/animation of the 158-frame block — into
+`/mnt/Storage/Games/GTA 2/tmp/ped-npc-modelowanie/`.
+
+**Tool** (`tools/atlas/ped_atlas.py`, new; `tools/atlas/player_atlas.py` generalised):
+- `player_atlas.py`: `load_style(..., base=None)`, `build_sheet(..., base=None)` and `build_anim_sheet(..., base=None,
+  extra_runs=())` take the block base (default `PLAYER_BASE`, the CLI is unchanged).
+- `ped_atlas.py` reads the GBST style once with numpy (`SPRG` bytes -> per-sprite index array, a 256-entry RGBA LUT
+  per palette; index 0 transparent), and writes `hero/` (`character_1` remap 25, ×8, `hero_native.png` pixel-equal
+  to `assets/player-atlas/player_native.png`), and per block — `civilian/` (0, `civilian_0`), `character/` (158,
+  `character_1`), `cop/` (316, `cop_2`) — `*_native.png`, `*_labelled.png` (×4), `*_anims.png` (×4: the 24
+  `ANIMATIONS` runs plus 5 rows for the frame runs no `Char_Anim_state` references: 32, 98..114, 131..134, 141..142,
+  149..150), `manifest.json` (`frames`, `nativeFrames`, `animCells`, `unusedRuns`, `looks`), `looks/remap_00..52.png`
+  (all 158 frames in each of the 53 ped remap palettes — `PALB` set 3 holds 53: 0..26 the named `ped_remap_enum`
+  looks, 27..52 block palettes) and `looks_sheet.png` (standing frame per look, labelled). The whole run is 3.5 s,
+  12 MB.
+- Whole animation map taken from `Char::UpdateAnimState` (offset + `mAnimationFrame` against the block base).
+
+**Delivered** (in `/mnt/Storage/Games/GTA 2/tmp/ped-npc-modelowanie/`, not in the repo): `README.md` (script table,
+look and animation tables, how to run), `scripts/` (copies of `tools/models/blender/build_ped.py`, `peds.py`,
+`pedpose.py`, `modelsheet.py`, `render_model.py`, `modelviewer.py`, `build_models.py`, `tools/atlas/{player,ped}_atlas.py`,
+`build_atlases.py`, `detail_textures.py`, `tools/{_toolpaths,_gamedata}.py`, `assets/specs/peds/ped_spec.json`,
+`port/3D/ped_looks.hpp` and `RENDERER_ped_layers.txt` — the `PedOutfitBits` / `PedSlot` / `PedPartOf` / `PedWears` /
+stubble-colour extract from `models3d_draw.{hpp,cpp}`), `atlas/` (hero + 3 bodies × 53 looks + manifests).
+
+**Verified**: generator run from `ste.sty` (hero 158 frames, 53 looks per block; 53 files in every `looks/`, 12 MB);
+`hero_native.png` compared against `assets/player-atlas/player_native.png` — 0 differing pixels; the anims and looks
+sheets inspected (all runs + unused rows present, look grid labelled with the `ped_remap_enum` names).
+
+## Turn 730 — the underside of the road deck over a street (`gap:underlid`)
+
+**What was wrong.** Under an elevated road (bil 106,118 lvl 2, lid tile 754 over the street lid at lvl 1) the 3D
+view showed the sky. The lid is drawn from its top only: `port/3D/shader/world_frag_main.glsl:65` discards an opaque
+horizontal face (`uAlphaTest < 0.5 && |vNrm.z| > 0.999`) seen from behind, so the plane at z = 3 is a hole for a
+camera standing on the street at z = 2. `has_room_below` is false there (the block below has a painted lid — the
+street), so `gap:lid` never fired, and `gap:ceiling` wants a lid-less block with wall art. The map itself is right:
+nothing in the `.gmp`/`.sty` changed.
+
+**New rule** (`tools/editor3d/mapeditor3d.py`, `auto_fill(m, alpha)`), `gap:underlid`: a fill row at the storey
+*above* the deck (`level + 1`, face `underside`, so the bake draws the plane at z = level + 1 = the lid's own height,
+facing down, 0.02 below the lid), tile + rotation/flip from the deck's own lid word (`underlid_fill`). It is written
+only where the lid is a real ceiling:
+
+- `solid_lid(m, i, alpha)` — a flat block whose lid has a tile, none of the see-through `0x1000` (BIT_FLAT) flags and
+  no transparent pixel in the style's atlas (`style_alpha`, `tile_cutout`; the atlas comes from `<style>.sty` via
+  `atlas_from_sty`, cached `atlas.png` first) — the user's hint: a tile with alpha (railing, grate, plant) covers no
+  square, so its underside would be a solid plate where the map draws bars;
+- `solid_lid` of the block below — a storey with a floor to stand on (the street under the deck), so a slab hanging
+  over nothing (bil y = 125..126, where the level-1 block is missing and the deck is only 1 m above the street) is
+  left alone;
+- `slab_continues(m, i, alpha)` — a same-level neighbour whose lid is just as solid: the slab goes on, so a lone
+  painted lid (a lamp, a sign, a piece of scenery) is never turned into a ceiling (44 cells in bil, 59 in the four
+  biggest maps);
+- `storey_open(m, i)` — at least one of the four sides has no wall art (the block's own tile 0 and the neighbour's
+  facing tile 0), so the sealed storeys of a house are skipped (137 cells in the four biggest maps).
+
+**Bake** (`port/3D/world3d_bake.cpp`): the row sits on a level with no block (`GetBlockOrNull` NULL), which the loader
+skipped. An empty storey is now the flat shape (`editShape = pEditBlock ? GET_SLOPE_BITS(...) : 0`) and the lift test
+guards `pEditBlock` — the CSV stays the truth; the editor's own preview does the same (`build_edit_layer`).
+
+**Measured.** `tools/editor3d/autofill.py`: 17 maps **29 804 → 34 224** rows, `gap:underlid` 4 420 (bil 908, ste 886,
+mike1m 719, lorne2e 552, wil 109, MP1-comp 29 ...); bil **2 148 → 3 056** (gap:lid 643 / gap:ceiling 173 / gap:wall
+748 / bridge:road 584 / underlid 908), ste 3 106 → 3 992. Hidden bil run: `map edits: 3056 of 3056 faces painted
+from data/facefills_bil.csv (0 skipped)`, 353 545 → **355 361** triangles (+1 816 = 908 × 2); ste `3992 of 3992`
+(0 skipped), 310 924 → 312 696. `pick 0.5 0.35` from the street at 106.69 118.19 hits `cell 106 118 lvl 2 normal
+0.00 0.00 -1.00 tile 754 cutout 0` (z = 2.98) where it hit the sky; the deck top in `view 2d` is unchanged (the fill
+faces down and is culled from above); the turn-703 corridor at 45,102 still shows its ceiling and wall. ste from the
+level-0 grass (`tp 137.5 22.5 1.0`): `pick` hits lvl 1 normal −z tile 675 at z = 1.98.

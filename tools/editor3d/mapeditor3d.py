@@ -1070,6 +1070,78 @@ def covered_above(m, i):
     return False
 
 
+def style_alpha(folder, style):
+    """Kanał alfa atlasu kafli stylu (32×32 kafli 64 px) albo None, gdy nie ma z czego go zrobić: które kafle mają
+    przezroczyste piksele (płot, kabel, roślina), a które pokrywają cały kwadrat."""
+    png = os.path.join(cache_dir(), style, "atlas.png")
+    try:
+        from PIL import Image
+
+        if os.path.exists(png):
+            return np.array(Image.open(png).convert("RGBA"))[..., 3]
+        sty = find_file(folder, style + ".sty")
+        if sty:
+            return atlas_from_sty(sty)[..., 3]
+    except Exception:
+        pass
+    return None
+
+
+def tile_cutout(alpha, tile):
+    """Czy kafel ma choć jeden przezroczysty piksel: taki kafel nie jest pełną teksturą, więc jego kwadrat owego
+    spodu nie pokryje (byłby pełną płytą tam, gdzie mapa rysuje tylko pręty czy liście)."""
+    if alpha is None:
+        return False
+    x0 = (tile % ATLAS_COLS) * TILE_PX
+    y0 = (tile // ATLAS_COLS) * TILE_PX
+    return bool((alpha[y0:y0 + TILE_PX, x0:x0 + TILE_PX] == 0).any())
+
+
+def solid_lid(m, i, alpha):
+    """Wieko, przez które nie widać: kafel bez przezroczystych pikseli i nie z tych szkieletowych (BIT_FLAT: krata,
+    kabel nad ulicą)."""
+    if i < 0:
+        return False
+    lid = m.lid[i]
+    tile = lid & TILE_MASK
+    return tile != 0 and not lid & BIT_FLAT and not tile_cutout(alpha, tile)
+
+
+def slab_continues(m, i, alpha):
+    """Czy płyta idzie dalej: któryś z czterech sąsiadów na tym samym poziomie ma równie pełne wieko. Pojedyncze
+    wieko bez płyty wokół to dekoracja (lampa, znak, budka), nie sufit."""
+    x, y, level = m.bx[i], m.by[i], m.bl[i]
+    for dx, dy in NEIGHBOUR:
+        if solid_lid(m, m.block_at(x + dx, y + dy, level), alpha):
+            return True
+    return False
+
+
+def storey_open(m, i):
+    """Czy kondygnacja pod wiekiem jest pomieszczeniem, do którego można zajrzeć: choć jeden z czterech boków nie ma
+    tekstury ściany (ani własnej, ani tej, którą sąsiad pokazuje w tę stronę)."""
+    x, y, level = m.bx[i], m.by[i], m.bl[i]
+    for side in range(4):
+        if (m.word(i, side) & TILE_MASK) != 0:
+            continue
+        j = m.block_at(x + NEIGHBOUR[side][0], y + NEIGHBOUR[side][1], level)
+        if j < 0 or (m.word(j, side ^ 1) & TILE_MASK) == 0:
+            return True
+    return False
+
+
+def underlid_fill(m, i):
+    """Spód wieka nad otwartą kondygnacją: wiersz kładzie się na poziomie wyżej (`level + 1`, twarz `underside`),
+    bo tam gra rysuje spód — na płaszczyźnie wieka (z = level + 1), skierowany w dół, kaflem własnego wieka."""
+    lid = m.lid[i]
+    tile = lid & TILE_MASK
+    mode = (lid >> 13) & 7
+    word = tile | ((mode & 7) << 13)
+    return {"x": m.bx[i], "y": m.by[i], "level": m.bl[i] + 1, "side": SIDE_UNDER, "tile": tile, "word": word,
+            "kind": "gap:underlid", "mapword": 0, "mode": mode, "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT),
+            "slope": "flat", "src": "rule", "stamp": ""}
+
+
 def ceiling_fill(m, hit, kind):
     """One underside record at the block's bottom, tile from `wall_art_tile` (never a sprite id)."""
     rec = fill_record(m, hit, kind)
@@ -1081,11 +1153,17 @@ def ceiling_fill(m, hit, kind):
     return rec
 
 
-def auto_fill(m):
+def auto_fill(m, alpha=None):
     """The fill set (turn 702): every face the top-down picture never draws, the 3D view shows and the map leaves
     without a tile:
     - `gap:lid` — the underside of a block whose lid is painted and which has open room below it (a bridge deck, a
       roof over a street), in the lid's own tile;
+    - `gap:underlid` — the underside of the lid itself, over a storey you can walk into (the road deck over a
+      street, a roof over the pavement at the level below): the lid is drawn from its top only, so from below it
+      is a hole to the sky. Only an opaque lid (no alpha in its tile — checked against the style's atlas when
+      `alpha` is given), only where the slab goes on (a neighbour at the same level has just as solid a lid — a
+      lone lid is a lamp, a sign, a piece of scenery) and only over a real storey (a painted floor under it and one
+      side open);
     - `gap:ceiling` — the underside of a block with no lid of its own but with wall art (a tunnel roof), over
       open room and with a painted lid above it (the roof hides the underside from above);
     - `gap:wall` — a tile-0 wall with the wall/bullet bits (the map's own collider) under a deck or over open room,
@@ -1105,6 +1183,9 @@ def auto_fill(m):
         room = not m.lid[i] & BIT_FLAT and has_room_below(m, i) and under_open_below(m, i)
         if room and (m.lid[i] & TILE_MASK) != 0:
             out.append(fill_record(m, (x, y, level, SIDE_UNDER), "gap:lid"))
+        if shape == "flat" and level < 7 and solid_lid(m, i, alpha) and slab_continues(m, i, alpha) \
+                and storey_open(m, i) and solid_lid(m, m.block_at(x, y, level - 1), alpha):
+            out.append(underlid_fill(m, i))
         if shape == "flat":
             if room and (m.lid[i] & TILE_MASK) == 0 and covered_above(m, i) \
                     and any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
@@ -1458,21 +1539,21 @@ def build_edit_layer(m, edits, opts=None):
 
     for (x, y, level, side), e in edits.items():
         i = m.block_at(x, y, level)
-        if i < 0:
-            continue
-        if opts is not None and opts.get("hidden_only") and topdown_sees(m, i, side):
+        if i < 0 and side != SIDE_UNDER:
+            continue  # a fill on a storey the map leaves empty: only its underside plane (the lid from below)
+        if opts is not None and opts.get("hidden_only") and i >= 0 and topdown_sees(m, i, side):
             continue
         if opts is not None and opts.get("gaps_only"):
             gaps = opts.get("gap_set")
             if gaps is None or (x, y, level, side) not in gaps:
                 continue
-        shape = block_shape(m.slope[i])
+        shape = "flat" if i < 0 else block_shape(m.slope[i])
         ramp = e.get("slope") == "ramp" and shape == "ramp" and side <= SIDE_LID
         if shape != "flat" and not ramp and side not in (SIDE_UNDER, SIDE_DIAG):
             continue  # the face of a shaped block is not the cell square — do not draw a square in the air
         w = e["word"]
         tile = w & TILE_MASK
-        sb = m.slope[i] & 0xFC
+        sb = 0 if i < 0 else m.slope[i] & 0xFC
         if side == SIDE_DIAG:
             if sb not in (0xB4, 0xB8, 0xBC, 0xC0):
                 continue
@@ -1487,7 +1568,7 @@ def build_edit_layer(m, edits, opts=None):
             off = (nx / nl * 0.03, ny / nl * 0.03, 0.0)
         else:
             if side == SIDE_UNDER:
-                c, cidx = under_corners(m.slope[i], x, y, level)
+                c, cidx = under_corners(0 if i < 0 else m.slope[i], x, y, level)
                 uvq = face_tile_uv(SIDE_LID, w)
                 uv = [uvq[k] for k in cidx]
                 off = (0.0, 0.0, -0.03)

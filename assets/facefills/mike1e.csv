@@ -2202,8 +2202,10 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 86,79,4,left,501,0,0,flat,gap:wall,rule
 84,80,4,top,499,0,0,flat,gap:wall,rule
 85,80,4,top,499,0,1,flat,gap:wall,rule
+80,81,4,underside,589,0,0,flat,gap:underlid,rule
 132,81,4,bottom,499,0,1,flat,gap:wall,rule
 133,81,4,bottom,499,0,0,flat,gap:wall,rule
+71,82,4,underside,589,3,0,flat,gap:underlid,rule
 131,82,4,right,481,1,0,flat,gap:wall,rule
 132,82,4,left,594,1,0,flat,gap:wall,rule
 132,82,4,right,481,3,0,flat,gap:wall,rule
@@ -2211,6 +2213,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 133,82,4,left,530,0,0,flat,gap:wall,rule
 133,82,4,bottom,481,3,0,flat,gap:wall,rule
 134,82,4,left,501,0,0,flat,gap:wall,rule
+72,83,4,underside,589,2,0,flat,gap:underlid,rule
 100,83,4,bottom,498,0,1,flat,gap:wall,rule
 101,83,4,bottom,480,0,0,flat,gap:wall,rule
 102,83,4,bottom,480,0,0,flat,gap:wall,rule
@@ -2223,6 +2226,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 133,83,4,top,481,3,0,flat,gap:wall,rule
 133,83,4,bottom,481,3,0,flat,gap:wall,rule
 134,83,4,left,480,0,1,flat,gap:wall,rule
+85,84,4,underside,589,1,0,flat,gap:underlid,rule
 99,84,4,bottom,480,0,0,flat,gap:wall,rule
 103,84,4,left,501,0,0,flat,gap:wall,rule
 131,84,4,right,481,1,0,flat,gap:wall,rule
@@ -2244,6 +2248,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 133,85,4,top,481,3,0,flat,gap:wall,rule
 133,85,4,bottom,501,0,0,flat,gap:wall,rule
 134,85,4,left,480,0,0,flat,gap:wall,rule
+83,86,4,underside,589,2,0,flat,gap:underlid,rule
 97,86,4,right,501,0,0,flat,gap:wall,rule
 109,86,4,bottom,499,0,1,flat,gap:wall,rule
 110,86,4,bottom,499,0,0,flat,gap:wall,rule
@@ -2338,6 +2343,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 104,114,4,top,481,3,0,flat,gap:wall,rule
 104,114,4,bottom,481,3,0,flat,gap:wall,rule
 105,114,4,left,480,0,0,flat,gap:wall,rule
+101,115,4,underside,589,1,0,flat,gap:underlid,rule
 102,115,4,right,501,0,0,flat,gap:wall,rule
 103,115,4,right,481,3,0,flat,gap:wall,rule
 103,115,4,top,481,1,0,flat,gap:wall,rule
@@ -2354,6 +2360,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 92,116,4,bottom,499,0,0,flat,gap:wall,rule
 97,116,4,bottom,499,0,1,flat,gap:wall,rule
 98,116,4,bottom,499,0,0,flat,gap:wall,rule
+100,116,4,underside,589,3,0,flat,gap:underlid,rule
 102,116,4,right,501,0,0,flat,gap:wall,rule
 103,116,4,right,481,3,0,flat,gap:wall,rule
 103,116,4,top,498,0,0,flat,gap:wall,rule

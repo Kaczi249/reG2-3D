@@ -1398,14 +1398,12 @@ bool Bake()
                 }
                 const gmp_block_info* pEditBlock = gMap_0x370->GetBlockOrNull(
                     static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(lvl));
-                if (!pEditBlock)
-                {
-                    skipped++;
-                    continue;
-                }
+                // Turn 730: a row may name a storey the map leaves empty — the underside of the lid above it (the
+                // road deck over a street, seen from the street), which sits at the lid's own level with no block
+                // there. An empty storey is the flat shape, nothing else changes: the row is drawn as it says.
                 // The sides the edits name: 0..3 a flat wall, 4 the flat lid, 5 the lid's underside (a bridge deck
                 // seen from below, at the block's own bottom), 6 the slanted face of a diagonal wall block.
-                const u8 editShape = GET_SLOPE_BITS(pEditBlock->mSlopeType);
+                const u8 editShape = pEditBlock ? GET_SLOPE_BITS(pEditBlock->mSlopeType) : 0;
                 const bool editFlat = editShape == 0 || editShape == 0xFC;
                 const bool editRamp = !editFlat && editShape < 0xB4;  // a gradient slope block
                 const bool rampFace = editRamp && side <= 4 && rampFaceFlag;
@@ -1618,7 +1616,7 @@ bool Bake()
                 }
                 // A lid the map leaves empty covers nothing: level with the ground beside it no gap shows at its edge,
                 // and skid marks, blood and shadows lie on it.
-                else if (side != 4 || (pEditBlock->mLid & block_face::tile_idx_mask) != 0)
+                else if (side != 4 || !pEditBlock || (pEditBlock->mLid & block_face::tile_idx_mask) != 0)
                 {
                     const float normals[5][3] = {{-1.0f, 0.0f, 0.0f},
                                                  {1.0f, 0.0f, 0.0f},
