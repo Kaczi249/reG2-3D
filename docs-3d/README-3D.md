@@ -4313,6 +4313,15 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   measured off the 88 × 172 art and the roof panel widened 0.78 → 0.88 of the roof's half width. Both props are
   **PAINT** under `forced_plan_uv()`: the sprite's own drawing is their colour, through the sheet's lacquer copy
   (its paint-class highlights take the lacquer sheen, so the drawing reads paler than the 2D sprite).
+- **pickup flanks flattened, the bed's headboard given a thickness (turn 772).** A pickup's 25 stations measure the
+  bed over the rows the tyres hide, so the Pickup 041 zigzags 0.266 / 0.250 and the U-Jerk 069 dips to 0.219 twice
+  (a fold down the side the user saw: "pofałdowane boki karoserii ... bardziej smukłe"): `kind == "pickup"` (not a
+  wreck) now takes the **widest** of stations 3..n-4 for every interior station (the nose and the tail keep their
+  taper); plan IoU 041 0.9707 → 0.964, 069 0.9571 → 0.947, fleet mean 0.9763 → 0.9761. The pickup bed's
+  headboard was two back-to-back quads in one plane (paint outside, trim inside), which the two-sided renderer
+  z-fought into a red/grey lattice in the modelsheet: the inner face now stands `head_t = max(0.018, width · 0.040)`
+  into the bed with a top rim closing it, and the floor ribs fit the narrowest wall over their own 34 mm
+  (`bed_wall_x`).
 - **roof skin, roof props, gang badges (turn 744).** One-box vans no longer loft the sprite's per-row outline (the
   ±1 px dither of the art read as a fold along the flank); their roof carries a pressed **panel** instead —
   `add_deck_plate` following the loft's crown, 5 mm proud, in PAINT — and `add_roof_extras` is raised onto it

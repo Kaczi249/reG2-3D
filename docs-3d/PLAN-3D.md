@@ -2317,3 +2317,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
 - 771: remaining libraries — libarchive 3.8.12 (versions.sh + all scripts, deps-mingw64 and deps-android rebuilt),
   Android AGP 9.5.3 (Variant API source dirs, `tasks.register`), Gradle 9.9.4 (wrapper properties, jar kept), NDK
   30.0.16248370; Linux, Windows and Android builds green, workflows re-linted, nothing dispatched.
+772. Pick-upy: gęste wiersze cofnięte (falowały boki — decyzja użytkownika), zamiast tego stacje 3..n-4 wzięte jako
+     najszersza z nich (`kind == "pickup"`, nie wrak) → proste, smukłe boki; plan 041 0.9707 → 0.964, 069 0.9571 →
+     0.947, średnia floty 0.9763 → 0.9761, 432 865 tris. Główka skrzyni pick-upa ma teraz grubość (`head_t`), więc
+     znika szachownica z-fight w modelsheet; żebra podłogi mieszczą się w najwęższej ściance na swojej długości.

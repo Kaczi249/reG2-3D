@@ -26826,3 +26826,34 @@ w tym gradle."
   only the pre-existing shellcheck notices in upstream scripts), YAML parses; `Web` still `disabled_manually`;
   `android.yml` reads the NDK from `build.gradle.kts` (so it installs 30.0.16248370), `setup-java` 21 matches
   AGP 9.5; the cache key hashes `versions.sh` and the deps scripts, so bumped sources rebuild. Nothing dispatched.
+
+## Turn 772 — pickups: the flanks flattened (no more wavy bed sides), the bed's headboard given a thickness
+
+**What the user saw.** A build of this turn first put the two pickups on the sprite's own rows (`STATION_ONLY` minus
+41/69) — the plan score went up (041 0.9707 → 0.975, 069 0.9571 → 0.971) but the art's row widths dither ±1 px and
+dip at the wheel rows, so the flanks came out wavy. User: "stop, dlaczego porobiłeś takie pofalowane boki karoserii?
+chciałbym aby to było bardziej smukłe". The dense-rows change was reverted; `STATION_ONLY` and `STATION_ONLY_BREAKS`
+are back to their turn-756 lists (41 and 69 still on the 25 stations).
+
+**The wave was there before too — the stations.** The 25 stations of a pickup measure the bed over the rows the tyres
+hide, so 041 zigzags 0.266 / 0.250 along the bed (stations 12..22) and 069 dips 0.25 → 0.234 → 0.219 → 0.234 → 0.25:
+a 1–2 art px step every ~5 cm, a fold down the whole side. `build_car.py`, right after `BOX_SMOOTH_KINDS`: for
+`kind == "pickup"` (not a wreck) stations 3..n-4 all take the **widest** of them (041 0.266, 069 0.250) — one flat
+flank, the nose and the tail (first/last three stations) keep their taper. Tried and rejected: the vans' 5-station
+mean (still a visible 0.237 dip on 069), a 9-station mean (041 0.962, 069 0.941) and the median width (041 0.959);
+the flat widest is the best of them and the only one that reads straight.
+
+**The bed's headboard z-fought (`build_cabbox`, pickup).** Its outer paint face and inner trim face were two quads in
+one plane (back to back); the renderer is two-sided, so at the same depth they drew a fine red/grey lattice in the
+modelsheet on both pickups. The inner face now stands `head_t = max(0.018, width · 0.040)` into the bed and a top
+rim (between ±(hw_f − rim_t), clear of the side walls' own rims — a full-width rim overlapped them, 8 coplanar paint
+pairs) closes the gap. The floor ribs also fit the narrowest wall over their 34 mm (`bed_wall_x` at z ∓ 0.017): with
+the dense rows they poked through the tapering tail (car_paint/car_trim 14 on 069) — kept, it is the wall's own chord
+either way.
+
+**Measured** (2 models rebuilt: car_041, car_069; no spec changed, atlases API 4720): plan IoU 041 0.9707 → **0.964**,
+069 0.9571 → **0.947** — the price of the straight flank, as on the vans in turn 746 (0.9754 → 0.9745); fleet mean
+0.9763 → **0.9761**, triangles 433 311 → **432 865**. `carcheck --all` 83 / **0 flagged**; `audit_car_models.py`
+0/83 overhangs, `--doubles` 0 sets, `--intersect` 0 pairs on both pickups, the modelsheet render shows straight
+flanks and a clean bed well (before: S-shaped bed walls and the lattice). Hidden run not taken this turn (no
+renderer change).

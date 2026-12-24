@@ -453,6 +453,15 @@ if kind in BOX_SMOOTH_KINDS and style != "wreck":
     for _i in range(3, len(smoothed) - 3):
         _seg = _box_raw[_i - 2:_i + 3]
         smoothed[_i] = sum(_seg) / float(len(_seg))
+# Turn 772: the pickups' flanks read as a wave (user: "pofałowane boki karoserii ... bardziej smukłe"). Their 25
+# stations measure the bed over the rows the tyres hide, so the Pickup 041 zigzags 0.266 / 0.250 along the bed and
+# the U-Jerk 069 dips to 0.219 twice — 1-2 art px steps every ~5 cm, a fold down the whole side. A pickup's bed is
+# one straight wall in the art: its interior stations take the widest of them and keep one flat flank; the nose
+# and the tail (first and last three stations) keep their own taper.
+if kind == "pickup" and style != "wreck":
+    _flat = max(smoothed[3:len(smoothed) - 3])
+    for _i in range(3, len(smoothed) - 3):
+        smoothed[_i] = _flat
 # The sill sits at ~0.68 of the wheel radius: the tyres clearly carry the body and the floor pan no longer hangs
 # at their level. It scales with the car instead of being the old constant that swallowed small cars' wheels.
 BASE_CLEARANCE = max(0.026, min(WHEEL_RADIUS * 0.68, 0.060))
@@ -9243,12 +9252,18 @@ def build_cabbox():
                     quad((side * ha, ya, za), (side * hb, yb, zb), (side * (hb - rim_t), yb, zb),
                          (side * (ha - rim_t), ya, za), TRIM, (0.0, -1.0, 0.0))
         hw_f = bed_half(bed_z0)
+        # Turn 772: the headboard has a thickness. Its outer paint face and its trim inner face were two quads in
+        # one plane (back to back), so the two-sided renderer drew them at the same depth and the bed's front wall
+        # came out as a fine red/grey lattice (the U-Jerk 069 and the Pickup 041 modelsheet). The inner face now
+        # stands `head_t` into the bed and the top rim closes the gap.
+        head_t = max(0.018, width * 0.040)
         quad((-hw_f, pickup_bed_floor, bed_z0), (hw_f, pickup_bed_floor, bed_z0), (hw_f, cargo_top, bed_z0),
              (-hw_f, cargo_top, bed_z0), PAINT, (0.0, 0.0, -1.0))
-        quad((-hw_f + rim_t, pickup_bed_floor, bed_z0), (hw_f - rim_t, pickup_bed_floor, bed_z0),
-             (hw_f - rim_t, cargo_top, bed_z0), (-hw_f + rim_t, cargo_top, bed_z0), TRIM, (0.0, 0.0, 1.0))
-        quad((-hw_f + rim_t, cargo_top, bed_z0), (hw_f - rim_t, cargo_top, bed_z0), (hw_f, cargo_top, bed_z0),
-             (-hw_f, cargo_top, bed_z0), PAINT, (0.0, 1.0, 0.0))
+        quad((-hw_f + rim_t, pickup_bed_floor, bed_z0 + head_t), (hw_f - rim_t, pickup_bed_floor, bed_z0 + head_t),
+             (hw_f - rim_t, cargo_top, bed_z0 + head_t), (-hw_f + rim_t, cargo_top, bed_z0 + head_t), TRIM,
+             (0.0, 0.0, 1.0))
+        quad((-(hw_f - rim_t), cargo_top, bed_z0 + head_t), (hw_f - rim_t, cargo_top, bed_z0 + head_t),
+             (hw_f - rim_t, cargo_top, bed_z0), (-(hw_f - rim_t), cargo_top, bed_z0), PAINT, (0.0, 1.0, 0.0))
         # The bed's rear wall is the trim face inside; the tailgate is a separate hinged panel standing proud of it
         # with its own thickness, a top lip, two hinges and a handle.
         hw_r = bed_half(bed_z1)
@@ -9293,7 +9308,10 @@ def build_cabbox():
         rib_z1 = bed_z1 - (bed_z1 - bed_z0) * 0.08
         for k in range(5):
             z = lerp(rib_z0, rib_z1, k / 4.0)
-            rig_half = max(0.02, bed_half(z) - rim_t)
+            # The rib is 34 mm long in z and has to fit the *narrowest* wall over its own length: `bed_wall_x` is
+            # the wall's own chords (the quads it is built from), so neither end of the strip stands through the
+            # paint where the bed tapers at the tail (car_paint/car_trim 14 on the U-Jerk, turn 772).
+            rig_half = max(0.02, min(bed_wall_x(z - 0.017), bed_wall_x(z), bed_wall_x(z + 0.017)) - rim_t)
             # 1 mm clear of the bed floor: centred at +0.007 the rib's bottom face lay on the floor plane
             # (car_paint/car_trim on the U-Jerk, turn 442).
             box((0.0, pickup_bed_floor + 0.0075, z), (rig_half * 2.0, 0.013, 0.034), TRIM)
