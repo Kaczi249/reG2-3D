@@ -323,7 +323,9 @@ def block_shape(slope):
 
 
 # The slope table (Source/map_0x370.cpp gGmpSlopes): direction 1..4 (low to high: 1 north/-y, 2 south/+y, 3 west/-x,
-# 4 east/+x) and the height at the low and high edge as a fraction of the storey.
+# 4 east/+x) and the height at the low and high edge as a fraction of the storey. The table runs from the lowest step
+# of the gradient up (idx 9 = gGmpSlopes entry (1, 8, 7): level 7, z 0..1/8) — the level counts down as the ramp rises
+# (MapRenderer.cpp: slope_z = (gGradientSize - gGradientLevel) / gGradientSize).
 def slope_info(slope):
     idx = (slope >> 2) & 63
     if idx == 0 or idx > 44:
@@ -334,8 +336,7 @@ def slope_info(slope):
         return d, z0, z0 + 0.5
     if idx <= 40:
         d = (idx - 9) // 8 + 1
-        lvl = 7 - ((idx - 9) % 8)
-        z0 = lvl / 8.0
+        z0 = ((idx - 9) % 8) / 8.0
         return d, z0, z0 + 0.125
     return idx - 40, 0.0, 1.0
 
@@ -1132,6 +1133,10 @@ def hidden_faces(m):
     under a bridge. Upwards it does not spread: a room gets its ceiling at the next storey."""
     lid, slope, slab, corner, diag, art, bare, way, walled = (np.zeros((9, 256, 256), bool) for _ in range(9))
     wall, stop = ([np.zeros_like(lid) for _ in range(4)] for _ in range(2))  # per side: hides the view, stops people
+    # A ramp block is solid from its storey bottom up to its slope, but the map paints only the slope: the side where
+    # the slope reaches the storey ceiling (its high end) is a wall the eye cannot pass with no tile of its own.
+    edge = [np.zeros_like(lid) for _ in range(4)]  # per side: ramp edge at the ceiling height, art or not
+    painted_wall = [np.zeros_like(lid) for _ in range(4)]
     for i in range(m.count):
         at = m.bl[i], m.by[i], m.bx[i]
         bits = slope_bits(m.slope[i])
@@ -1141,13 +1146,14 @@ def hidden_faces(m):
         heights = ramp_corner_heights(slope_info(m.slope[i]) or (1, 0.0, 1.0)) if shape == "ramp" else None
         for side in range(4):
             stop[side][at] = m.word(i, side) & BIT_WALL
+            painted_wall[side][at] = (m.word(i, side) & TILE_MASK) != 0
             if shape == "part":  # a pillar or a thin wall: only the side it covers from edge to edge
                 x0, x1, y0, y1 = PARTIAL_SHAPES[bits]
                 wall[side][at] = {SIDE_LEFT: (x0, y0, y1) == (0, 0, 1), SIDE_RIGHT: (x1, y0, y1) == (1, 0, 1),
                                   SIDE_TOP: (y0, x0, x1) == (0, 0, 1), SIDE_BOTTOM: (y1, x0, x1) == (1, 0, 1)}[side]
             else:
-                wall[side][at] = solid_wall(m, i, side) or \
-                    shape == "ramp" and opaque and min(heights[c] for c in RAMP_EDGE[side]) >= 1 or \
+                edge[side][at] = shape == "ramp" and opaque and min(heights[c] for c in RAMP_EDGE[side]) >= 1
+                wall[side][at] = solid_wall(m, i, side) or edge[side][at] or \
                     shape == "diag" and side in DIAG_SOLID[(bits - 0xB4 >> 2) % 4]
         if shape == "part":
             continue
@@ -1166,6 +1172,7 @@ def hidden_faces(m):
     beside = [lambda cells, d=d: shifted(cells, *d) for d in NEIGHBOUR]
     wall = [wall[side] | beside[side](wall[side ^ 1]) for side in range(4)]
     stop = [stop[side] | beside[side](stop[side ^ 1]) for side in range(4)]
+    tiled = [painted_wall[side] | beside[side](painted_wall[side ^ 1]) for side in range(4)]  # a wall with art
     roof = lid | shifted(np.logical_or.accumulate((lid | slab)[::-1])[::-1], dz=1)
     floor = slope & art | shifted(np.logical_or.accumulate(art), dz=-1)
     over_bare = shifted(bare, dz=-1) | bare & slope
@@ -1189,7 +1196,10 @@ def hidden_faces(m):
         seen |= more
 
     closed = roof & ~seen & (house | ~floor)
-    faces = [closed & beside[side](seen) & ~wall[side] for side in range(4)]
+    # The vertical side of a ramp block whose slope reaches the storey ceiling, open air on the other side: solid, but
+    # the map draws only the slope (bil: the tunnel 115..118 x 149, level 2, ends at the ramp's own south face).
+    ramp_side = [edge[side] & seen & beside[side](seen) & ~tiled[side] for side in range(4)]
+    faces = [closed & beside[side](seen) & ~wall[side] | ramp_side[side] for side in range(4)]
     faces.append(bare & shifted(roof, dz=1) & (slope & seen | ~slope & shifted(seen & ~slab, dz=1)))
     faces.append(shifted(seen & (lid | shifted(roof & ~seen | slab, dz=1) | shifted(corner, dz=1) & ~diag), dz=-1))
     # The outermost ring is the map's invisible barrier: filled, it stands in the sea as a wall.
@@ -1236,10 +1246,11 @@ def ceiling_tile(m, hit):
 
 
 def deck_ceiling_above(m, i, alpha):
-    """Is the storey above this block a deck ceiling: flat or a ramp, no wall art, an opaque lid — the road deck over
-    a passage, the ramp over the street."""
+    """Is the storey above this block a deck ceiling: a flat lid, no wall art, an opaque tile — the road deck over a
+    passage. A ramp is no ceiling: its block is solid from its storey bottom up to its slope, so the storey under it
+    is the inside of the wedge (bil's ramp over the passage, 113..121 x 141..148) and a floor there is never seen."""
     j = m.block_at(m.bx[i], m.by[i], m.bl[i] + 1)
-    if j < 0 or block_shape(m.slope[j]) not in ("flat", "ramp"):
+    if j < 0 or block_shape(m.slope[j]) != "flat":
         return False
     if any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
         return False
@@ -1248,11 +1259,10 @@ def deck_ceiling_above(m, i, alpha):
 
 def under_deck_floors(m, alpha, filled, depth=3):
     """The ground under a deck that the flood cannot reach: an empty cube (no lid, no wall art of its own) whose
-    storey above is a deck ceiling and whose slope carries no street arrows, so `hidden_faces` never steps into it —
-    bil 113..121 x 141..148, the wedge under the bridge ramp, stayed black. A group of them gets its ground along its
-    rim only: the cells within `depth` steps of a painted floor or of a cell the flood already floored (bil's wedge is
-    eight deep and only its first rows are seen from the street; lorne2e's empty storey under the whole country stays
-    at its edges). The tile is the floor beside it (`floor_lid_tile`)."""
+    storey above is a flat deck ceiling and whose slope carries no street arrows, so `hidden_faces` never steps into
+    it. A group of them gets its ground along its rim only: the cells within `depth` steps of a painted floor or of a
+    cell the flood already floored (lorne2e's empty storey under the whole country stays at its edges). The tile is
+    the floor beside it (`floor_lid_tile`)."""
     todo = {}
     for i in range(m.count):
         x, y, level = m.bx[i], m.by[i], m.bl[i]

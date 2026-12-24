@@ -26736,3 +26736,45 @@ hours (8:00, 17:00, 21:00, 04:30).
 
 **Left:** the Android profile not re-measured; the day/night curve itself (day 1 until 18:00, night by 20:00) is the
 game clock's own `DaylightAtHour` and was not changed.
+
+## Turn 769 — the tunnel's north wall is the ramp's own side, the ground behind it is gone, fills sit flush on the map's planes (no edge cracks)
+
+**What was wrong** (the user's three screenshots, bil 116,150 looking north into the underpass):
+
+1. **The passage had no north wall.** The tunnel under the deck (bil 114..119 x 149..157, level 2 storey: floor at
+   z 2, deck lid at z 3) ends at the ramp: cells 113..121 x 141..148 level 2, `0x45..0x61` — the ramp climbs south
+   from z 2.0 at y 141 to z 3.0 at y 149. Its south face at plane y 149 is the tunnel's north wall; the map draws it
+   at x 114 (word bottom 52) and x 119 (310) but leaves the four middle cells (115..118) with every word 0, so the
+   tunnel opened onto the street beyond and the ramp's inside showed.
+2. **Ground behind that wall.** `under_deck_floors` (t735) gave the 58 empty cubes under the ramp (113..121 x
+   141..148) a floor (`bridge:road`, tile 259 pavement) because `deck_ceiling_above` accepted a ramp as a ceiling.
+   A gradient block is solid from its storey bottom up to its slope, so that floor is inside the wedge — the
+   pavement the user saw through the hole and called unnecessary.
+3. **`slope_info` (Python) and `RampCornerHeights` (C++) read the slope table upside down.** `gGmpSlopes` runs from
+   the lowest step up (entry 9 = (1, 8, 7), level 7, z 0..1/8; MapRenderer: `slope_z = (gGradientSize -
+   gGradientLevel) / gGradientSize`), the code took `lvl = 7 - ((idx - 9) % 8)` so `0x45` (idx 17) read z 0.875..1.0
+   where the game has 0..0.125. Every ramp-derived geometry (editor preview, the 17 `slope=ramp` fills in bil, the
+   full-height ramp edge `hidden_faces` looks for) was mirrored.
+4. **Fill edges leaked.** Every fill was pushed 0.02 along its normal "so the edit covers the map's own face": a
+   fill over a face the map leaves out has nothing to cover, so the push only opened a 2 cm slit where it met the
+   map's own surface (the deck underside at 2.98 against the deck lid at 3.0, walls 2 cm inside their plane).
+
+**Fix.**
+- `tools/editor3d/mapeditor3d.py`: `slope_info` `z0 = ((idx - 9) % 8) / 8.0`; `deck_ceiling_above` takes a **flat**
+  deck only (a ramp is no ceiling — the storey under it is the inside of the wedge); `hidden_faces` keeps the
+  full-height ramp edge (`edge[side]`) and emits it as a face when the storey on both sides is open air and neither
+  side has a wall tile (`~tiled[side]`): `ramp_side`, merged into the four side faces so `auto_fill` writes it as
+  `gap:wall` in the same facade tile.
+- `port/3D/world3d_bake.cpp`: `RampCornerHeights` `lo = ((idx - 9) % 8) / 8.0f`; the 0.02 lift only for a face the
+  map already draws (`mLeft/mRight/mTop/mBottom/mLid & tile_idx_mask`), the underside never lifted.
+- `assets/facefills/*.csv` regenerated (`tools/editor3d/autofill.py`).
+
+**Measured.** 17 maps 67 627 → **64 287** rows (`gap:wall` 15 907, `gap:ceiling` 27 386, `bridge:road` 25 194):
++562 ramp sides (`gap:wall`), −1 026 `bridge:road` (wedges under ramps), −198 walls/ceilings that only the inverted
+slope asked for (they sat inside the ramp now that its high end is where the table puts it). bil **4 398** (was
+5 060): the four new rows 115..118 x 148 level 2 `bottom` (tiles 52, 52, 310, 310 — `facade_tile`), the 58 wedge
+floors gone, the tunnel's 36 floors and 54 undersides kept; ste 6 695, wil 6 713, lorne2e 19 431. Hidden run (bil,
+API 4611): `map edits: 4398 of 4398 faces painted from data/facefills_bil.csv (0 skipped)`, geometry report 0 off
+the level grid. In game (`tp 116.5 151.5`, yaw 180°): the hole is closed by the 52/310 wall, the pavement band
+behind it is gone (only the tunnel's own floors 259/755/757/218 remain), the ceiling fill meets the wall with no
+slit; the tunnel still shows the deck underside as the ceiling and the peds/cars still walk through it.

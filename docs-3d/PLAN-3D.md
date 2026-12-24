@@ -2300,3 +2300,14 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      (`HourDistance`, mgła 2:00, burza 18:00; `Phase()` usunięte). Pomiar: clear→overcast ~4 s bez szarpnięcia, h 12
      bez zmian, GL vs `vksky` o zmierzchu gain 0.998, korelacja 0.988/0.990/0.987, 55–59 fps. Zostaje: Android,
      krzywa dnia (1 do 18:00, noc od 20:00) bez zmian.
+
+769. Przejazd pod mostem w bil (114..119 x 149..157) zamknięty od północy: ściana to własna południowa ściana rampy
+     (113..121 x 141..148 na poziomie 2) — `hidden_faces` dokłada `ramp_side` (bok rampy, którego skos sięga sufitu
+     piętra, a sąsiednie piętro jest otwarte i nikt tam nie malował kafla): bil 115..118 x 148 poziom 2 `bottom`,
+     kafle 52/52/310/310 z `facade_tile`. Ziemia pod rampą (58 pustych kostek) zniknęła — `deck_ceiling_above` bierze
+     tylko płaski dach (rampa jest bryłą od podłogi piętra do skosu, podłoga pod nią jest w środku klina).
+     `slope_info` i `RampCornerHeights` czytały tabelę skosów odwrotnie (`lvl = 7 - (idx-9)%8`; `gGmpSlopes` idzie od
+     najniższego stopnia: wpis 9 = (1,8,7), z 0..1/8) — poprawione w obu. Fille nie są już wypychane o 0,02, gdy
+     mapa tej ściany nie rysuje (tylko gdy zakrywają własną ścianę mapy) — koniec prześwitów na krawędziach.
+     17 map 67 627 → 64 287 (`gap:wall` 15 907, `gap:ceiling` 27 386, `bridge:road` 25 194), bil 4 398 (było 5 060);
+     ukryty bieg: `4398 of 4398 faces painted`, w grze otwór zasłonięty ścianą 52/310, pas chodnika za nią zniknął.

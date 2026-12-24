@@ -280,7 +280,9 @@ void TileFaceUv(int side, u16 word, float uv[4][2])
 
 // The surface height of a ramp block at the cell's four corners (0=(x,y), 1=(x+1,y), 2=(x+1,y+1), 3=(x,y+1)), in
 // storeys — the game's slope table (Source/map_0x370.cpp gGmpSlopes), the same one MapRenderer::DrawGradientSlope*
-// reads. False when the block is not a ramp.
+// reads. The table runs from the lowest step of the gradient up: entry 9 is (1, 8, 7), level 7, z 0..1/8 — the level
+// counts down as the ramp rises (MapRenderer.cpp: slope_z = (gGradientSize - gGradientLevel) / gGradientSize).
+// False when the block is not a ramp.
 bool RampCornerHeights(u8 slope, float hs[4])
 {
     const int idx = (slope >> 2) & 63;
@@ -300,7 +302,7 @@ bool RampCornerHeights(u8 slope, float hs[4])
     else if (idx <= 40)
     {
         dir = (idx - 9) / 8 + 1;
-        lo = static_cast<float>(7 - ((idx - 9) % 8)) / 8.0f;
+        lo = static_cast<float>((idx - 9) % 8) / 8.0f;
         hi = lo + 0.125f;
     }
     else
@@ -1593,13 +1595,9 @@ bool Bake()
                     ApplyTileFlags(diagFlags, uv);
                 }
                 // A hair off the face toward where the camera sees it from, so the edit covers the map's own face
-                // without z-fighting.
+                // without z-fighting. A face the map leaves out has nothing to cover: its fill stays on the plane.
                 float lift[3] = {0.0f, 0.0f, 0.0f};
-                if (side == 5)
-                {
-                    lift[2] = -0.02f;
-                }
-                else if (side == 6)
+                if (side == 6)
                 {
                     // Away from the cell's centre, horizontally.
                     const float cx = 0.5f * (corners[0][0] + corners[2][0]);
@@ -1614,9 +1612,15 @@ bool Bake()
                         lift[1] = ny * 0.02f;
                     }
                 }
-                // A lid the map leaves empty covers nothing: level with the ground beside it no gap shows at its edge,
-                // and skid marks, blood and shadows lie on it.
-                else if (side != 4 || !pEditBlock || (pEditBlock->mLid & block_face::tile_idx_mask) != 0)
+                // A fill over a face the map leaves out covers nothing: it stays level with the map's own surfaces —
+                // no gap shows at its edge (a lid the map leaves empty is the ground beside it, and skid marks, blood
+                // and shadows lie on it). Only a fill laid over a face the map already draws is pushed off it.
+                else if (side <= 4 && pEditBlock &&
+                         ((side == 4 ? pEditBlock->mLid
+                                     : (side == 0 ? pEditBlock->mLeft
+                                                  : (side == 1 ? pEditBlock->mRight
+                                                               : (side == 2 ? pEditBlock->mTop : pEditBlock->mBottom)))) &
+                          block_face::tile_idx_mask) != 0)
                 {
                     const float normals[5][3] = {{-1.0f, 0.0f, 0.0f},
                                                  {1.0f, 0.0f, 0.0f},
