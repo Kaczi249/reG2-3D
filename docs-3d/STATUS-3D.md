@@ -26509,3 +26509,106 @@ for an A/B. Measured with `REG2_3D_CARSHEETDBG=1` (60 sheets, both settings): 46
 **Measured fleet.** 9 spec files regenerated and 9 models rebuilt (001 0.9768, 002 0.9837, 011 0.9949, 016 0.9784,
 033 0.9649, 038 0.9773, 046 0.9792, 053 0.9854, 060 0.9941) plus 021; `carcheck --all` 83 cars / **0 flagged**,
 fleet plan mean **0.9763** (unchanged), 432 429 → **433 311** tris.
+
+
+## Turn 766 — weapon models: an audit of what can still be improved (measured; no model, builder or renderer changed)
+
+**Why and how.** The user asked what can still be improved in the weapon models without breaking anything again, so
+this turn changes nothing in `assets/models/weapons`, `build_weapon.py` or `port/3D` — it only measures. Method: the
+23 files rebuilt from HEAD into a scratch dir (`build_weapon.py -- /tmp/wcheck`: 6 436 tris, max 892, no `!!` line);
+`modelsheet.analyse` on the eleven `wpn_*.glb`; an own shell check (weld by position, edges with more than two faces,
+edges whose two faces run the same way, coplanar overlaps between shells with an exposure ray test); the HUD icons
+`user_085..095` from a fresh `REG2_3D_DUMPATLAS` run and a raster of each model's side silhouette at the builder's own
+mm/px (the one its comment states: 1.51, 2.69, 2.82, 1.84, 2.26, 2.00, 2.39, 1.63, 1.74, 2.75 and 2.18 mm/px for
+wpn_0..10), IoU against the full icon mask on a 16 px padded canvas after a best translation of ±14 px (the pad
+matters: without it a model that overhangs its icon was clipped and scored too high); and three in-game TPP shots of
+the release build through the `REG2_3D_TESTMODEL` harness (`TESTPEDMODEL 0`, `TESTDIST 0.75`, camera `dist 0.4`):
+wpn_1 aim from the side, wpn_6 aim from the front, wpn_4 in the thrown hold. Turn 762 (parallel) added `PED_LIFT`
+0.0196 to the exported weapons after this audit began; the current GLBs are the audited geometry shifted by exactly
+(0, 19.6, 0) mm (mean of the vertices, all eleven — checked), so every shape number below carries over.
+
+**Healthy — do not touch.** `analyse`: open edges 0, inverted winding 0, degenerate 0 on all eleven; every material
+slot used; the muzzle cluster (`WeaponMuzzlePoint`: the vertices within 1.5 mm of the front) centred on HX = −0.062
+with a symmetric footprint on all eleven; left-palm SUPPORT gaps 0.06 / 0.29 / 0.29 / 0.47 / 1.95 mm (wpn_8 / 1 / 9 /
+2 / 6, all under the 8 mm palm); no exposed coincident face anywhere — the coplanar junction faces that exist (a
+magazine's top against its well, a plate's back against the body) are all buried: the ray test finds geometry in
+front of every one of them, so the z-fighting coincident shells could give is not there. In game the guns sit in the
+fists and the support hand lands on the magazine / pump / fore-end as intended.
+
+**Silhouette against the HUD icon** (nominal design scale, best translation; `area` = model silhouette area / icon
+silhouette area, `best scale` = the uniform scale that would score highest):
+
+| wpn | tris | spare | size mm (x·y·z) | icon px | IoU | area | best scale | extra / missed px |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 pistol | 496 | 404 | 9.5·48.7·34.8 | 39×31 | 0.829 | 1.10 | ×0.99 | 104 / 35 |
+| 1 smg | 560 | 340 | 12.7·93.7·77.5 | 49×40 | 0.803 | 0.89 | ×1.01 | 50 / 165 |
+| 2 rocket launcher | 892 | **8** | 30.8·188.1·92.6 | 89×47 | 0.861 | 1.04 | ×0.99 | 168 / 97 |
+| 3 shocker | 520 | 380 | 14.7·69.0·45.4 | 51×35 | 0.780 | 0.86 | ×1.01 | 45 / 188 |
+| 4 molotov | 372 | 528 | 14.1·71.0·13.4 | 12×42 | **0.641** | 0.68 | ×1.09 | 8 / 134 |
+| 5 grenade | 524 | 376 | 13.5·25.6·13.4 | 14×16 | 0.680 | 0.77 | ×1.16 | 10 / 55 |
+| 6 shotgun | 452 | 448 | 15.6·118.9·45.0 | 75×30 | 0.818 | 0.99 | ×0.99 | 112 / 125 |
+| 7 electro baton | 780 | 120 | 16.7·88.0·15.9 | 71×11 | 0.853 | 0.94 | ×1.00 | 31 / 73 |
+| 8 flamethrower | 816 | 84 | 14.7·86.6·50.4 | 70×34 | 0.872 | 1.05 | ×1.00 | 133 / 65 |
+| 9 silenced smg | 584 | 316 | 15.3·127.7·76.7 | 64×40 | **0.720** | 0.92 | ×1.01 | 137 / 225 |
+| 10 dual pistol | 440 | 460 | 9.5·73.7·56.4 | 46×42 (both pistols) | 0.578 | — | — | — |
+
+The sizes are matched: `best scale` is ×0.99–1.01 on nine of them (a model is not bigger or smaller than its icon),
+the model px against the icon px of the side view at the builder's mm/px: 0 44.8×32.0 vs 39×31, 1 48.4×40.0 vs 49×40,
+2 92.7×45.6 vs 89×47, 3 52.1×34.2 vs 51×35, 6 69.1×26.2 vs 75×30, 7 75.0×13.5 vs 71×11, 8 69.1×40.2 vs 70×34,
+9 64.5×38.7 vs 64×40; 4 (upright, width = the model's z) 8.2×43.6 vs 12×42 and 5 9.3×17.7 vs 14×16; 10 at its own
+2.18 mm/px is 46.9 px long against the icon's 46 px. The real-world sizes (×4.2 on a 0.42 m ped) are all plausible:
+205 / 393 / 788 / 289 / 298 / 107×57 / 498 / 369 / 363 / 535 / 309 mm. The icon is a 2D side art with a 1 px bright
+outline and the view is orthographic, so thickness and the 3D rounding are not in this measure.
+
+**Where the gaps are, in order (what the change would touch, and the risk):**
+
+1. **wpn_9 silenced smg — IoU 0.720, area ×0.92, 225 px missed / 137 extra.** Blue (icon only): the can/receiver top
+   is 1 px higher and the muzzle end 1 px longer in the icon, the whole lower-right triangle of the icon's handle
+   (the grip slopes further down and right), the trigger-guard slot; red: the model's raised rear block overhangs the
+   rear top by ~1 px, the magazine/well's front wall stands ~1 px forward and its bottom 1 px lower. 316 tris spare.
+   Design-space edits of `GRIP9`, `WELL9`, the raised slab and the suppressor's length; the grip is the fist's, so
+   re-check the SUPPORT gap and an aim shot.
+2. **wpn_6 shotgun — 0.818, 112 extra / 125 missed.** The model sits ~1 px high against the icon (red along the whole
+   top edge and under the receiver), the icon's stock butt drops 2 px lower at the back, the barrel/magazine-tube gap
+   is 1 px higher in the icon and the muzzle 1 px longer. 448 tris spare: `WRIST6` butt, `DIM6["muzzle"]`, the gap
+   between `BAR6_Z` and the tube's −0.0049.
+3. **wpn_3 shocker — 0.780, area ×0.86.** The emitter cone is much slimmer than the icon's (a blue wedge all round
+   the model's point), the belly under the barrel is 1–2 px less deep, the heel of the grip 1–2 px shorter; red only
+   at the rear top corner and the grip's front edge. 380 tris spare.
+4. **wpn_1 smg — 0.803, area ×0.89.** The icon's raised top/receiver is 1 px taller at both ends, the trigger-guard
+   well and the magazine's bottom (1 px lower in the icon) and the grip's back are blue; the model's grip front is
+   1 px fatter (red). 340 tris spare.
+5. **wpn_4 molotov — 0.641, area ×0.68.** The whole bottle is 1/3 narrower than the icon's (the left side is blue from
+   top to bottom; only the flame agrees). It is deliberate: the code narrows the body from 19.6 mm to 13 mm so it
+   sits in the palm's grip channel (z −0.003..+0.0125 posed = 15.5 mm wide). The channel would take up to **+2 mm of
+   diameter** without moving the axis; even at ×1.09 the best score is only 0.739, so the width is the whole gap.
+6. **wpn_5 grenade — 0.680, area ×0.77.** Same story: Ø 13.5 mm against the icon's 20.2 mm (23 % under), the axis in
+   the palm channel; up to ~+2 mm possible; height 25.6 mm against 23.0.
+7. **wpn_2 rocket launcher — 0.861, area ×1.04.** The tube is 1 px fatter all along (red above and below), the scope's
+   top 1–2 px higher over its left half, the fore grip 2 px shorter at the bottom (blue), the rear end red. **892 of
+   the 900-triangle budget — 8 spare**, so any detail here has to free triangles first.
+8. **wpn_0 pistol — 0.829, area ×1.10.** Red: the hammer spur + beavertail wedge (~3 px behind the icon's rear face),
+   the slide's top-rear corner, the grip's butt corner; blue: the trigger-guard interior and the grip's front edge.
+9. **wpn_7 baton — 0.853, area ×0.94.** The icon's coil end is thicker at the left (blue under and over the model's
+   coil), the model's tip 1 px longer (red), the coil's ridges stand 1 px proud.
+10. **wpn_8 flamethrower — 0.872, area ×1.05.** The belly tank hangs 1–2 px below the icon's belly and the grip/butt
+    is 1–2 px longer at the lower right (red); the stock's lower-right corner is blue. 84 tris spare.
+11. **wpn_10 dual pistol.** Not comparable: the icon draws both pistols (46×42 px), one model is 46.9×35.9 px at the
+    builder's 2.18 mm/px (its length matches the icon's 46 px). It is 73.7 mm long against the service pistol's 48.7
+    (1.51×) because it is read at 2.18 instead of 1.51 mm/px — stated as deliberate ("the long-slide automatics", to
+    tell the pair from wpn_0); nothing to do unless the pair should read the same size as wpn_0.
+
+**Other (non-silhouette) candidates.** (a) Budget: wpn_2 892/900, wpn_8 816/900. (b) Contact edges: one edge per gun
+where two solids touch exactly (trigger guard against the frame — four faces on it) and eleven on wpn_9, where the
+silencer's joint ring ends at HY−0.0990 with r 0.0092 and the can starts on the same plane with the same radius;
+cosmetic (the exposure test found no visible coincident face, so there is no z-fighting today; 0.05 mm on the can's
+first ring would break the coincidence). (c) Buried coplanar junction faces (magazine top / well top / receiver
+bottom, 10–75 pairs per gun, up to 50 mm² each) — invisible, only triangles if the budget ever has to be paid.
+(d) In game, at the shotgun's aim pose a fingertip of the support hand shows through the receiver (a few pixels at
+2560×1440): the hand pose, not the mesh.
+
+**Suggested order if this is picked up:** wpn_9, then wpn_6, wpn_3, wpn_1, then the molotov/grenade width (+2 mm),
+then the small ones (wpn_0 beavertail, wpn_7 coil/tip, wpn_8 tank, wpn_2 tube — freeing triangles first). After
+each: rebuild; `modelsheet.analyse` open 0 / inverted 0; the SUPPORT gap ≤ 2 mm; `weapon_sheet.py` against the
+icons; the in-game `TESTWEAPON` aim shot. Evidence sheet: `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`
+(green = both, blue = icon only, red = model only, IoU / area / best scale per row).

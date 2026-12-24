@@ -2276,3 +2276,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      26 %), wywrotka z tyłu (pokład niżej o 52 % wysokości, ściany + klapa) → 5 256 tris. `BuildCarSheet`: flanki
      w lakierze (`REG2_3D_CARFLANK`, chroma malowania), 467 texeli na sprite 44. Flota: 0 flag, plan 0.9763,
      433 311 tris.
+766. Audyt modeli broni (bez zmian w modelach): IoU sylwetki `wpn_0..10` vs ikony HUD (pełna maska, płótno z
+     marginesem, skala mm/px buildera) — 0.83, 0.80, 0.86, 0.78, 0.64, 0.68, 0.82, 0.85, 0.87, 0.72, n/d; rozmiary
+     zgodne z ikonami (best scale ×0.99–1.01), molotow/granat o 1/3 węższe celowo (kanał dłoni). Lista do poprawy:
+     wpn_9 (grip/well/tył 1 px), wpn_6 (o 1 px za wysoko, kolba 2 px), wpn_3 (tłumik/emiter za chudy), wpn_1
+     (góra 1 px), wpn_4/5 (+2 mm szerokości), wpn_0 (iglica/beavertail 3 px), wpn_7 (końcówka/cewka), wpn_8 (zbiornik),
+     wpn_2 (rurka 1 px, 8 tri zapasu); zdrowe: open/inverted/degenerate 0, luki SUPPORT 0.06–1.95 mm, brak
+     widocznych twarzy współpłaszczyznowych. Arkusz: `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`.
