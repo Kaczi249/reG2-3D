@@ -2420,3 +2420,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
    14.84 → 10.78 ms (stagger `VKLAMPPERIOD` także na ścieżce GL); niebo rysowane po świecie z testem głębi
    (`DrawSky`, Vulkan `sky+world` GPU 2.3 → 1.3 ms); pauza pomija całą klatkę 3D (CPU 493 → 93 ms/s,
    `REG2_3D_NOPAUSESKIP=1`); obraz identyczny (A/B zrzuty 0.02/255).
+- 789: Medicar (34) przerobiony na autokarową karetkę w stylu Cadillaca 1959: podwójne reflektory
+  (`add_van_nose(..., twin_lamp=True)` — para z każdej strony, mniejsza lampa w chromowanym pierścieniu),
+  chromowane zderzaki (`bumper_finish`), niższa buda (`height` 0.92 → 0.86), chromowane relingi dachu (dwa
+  `poly_tube` na płytkach `add_roof_pad`, `x = ±0.60 roof_half`) i chromowana listwa boczna (`add_rocker_strip`,
+  `base + 0.38` wysokości, 14 mm, 24 kroki, przerwana na błotnikach); `add_roof_pad` (nowy) — płytka o spodzie
+  wziętym z korony dachu i poziomej górze; `add_roof_extras` ma gałąź `medicar` zamiast belki policji: dwa czerwone
+  koguty + chromowany sygnał między nimi + dwa bursztynowe narożne z tyłu dachu. Płetwy z tyłu zbudowane i
+  usunięte na życzenie użytkownika. Pomiar: 6 229 trójkątów, carcheck 83/0, 34 plan 0.9883 → 0.985,
+  `--intersect` 0, `--overlaps` 343, w buildzie floty zmienia się tylko `car_034.glb`.

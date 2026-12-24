@@ -2942,7 +2942,11 @@ def add_floor_pan(half, length_frac=0.84, width_frac=0.76, arches=None, flank=No
 
 def bumper_finish(rec):
     """The bar's own material: chrome when the sprite draws a bright bar (that half of the car is a highlight in the
-    art and reads right off the sprite's palette), otherwise our rubber bumper, which has a texture of its own."""
+    art and reads right off the sprite's palette), otherwise our rubber bumper, which has a texture of its own.
+    The ambulance carries the 1959 coach's bright chrome bars whatever the sprite's own bumper band reads as (its
+    art draws the bar in the body's own pale shade, which the analyser calls trim), turn 789."""
+    if style == "medicar":
+        return CHROME
     return CHROME if rec.get("material") == "chrome" else BUMPER
 
 
@@ -3767,6 +3771,26 @@ def add_deck_plate(rows, top_at, material, raise_top=0.016, columns=4):
                  (line[k][0], line[k][1] + top, line[k][2]), material, (0.0, 0.0, outward))
 
 
+def add_roof_pad(cx, cz, half_x, half_z, height, material, roof_y, columns=2):
+    """A small plinth standing flush on a crowned roof (the medicar's beacons, siren and rail feet): the underside
+    is sampled across its own width on the roof's height, so a flat bottom neither dips into the paint at the
+    inboard edge nor hangs over it at the outboard one (the crown folds at the centre line, so a pad over it needs
+    a column there). The top is level — the highest point under the pad plus `height` — so a lamp set on it keeps a
+    level foot; returns the top's height."""
+    xs = [cx - half_x + 2.0 * half_x * k / float(columns) for k in range(columns + 1)]
+    z0, z1 = cz - half_z, cz + half_z
+    under = [[(x, roof_y(x, z), z) for x in xs] for z in (z0, z1)]
+    ytop = max(p[1] for row in under for p in row) + height
+    quad((xs[0], ytop, z0), (xs[-1], ytop, z0), (xs[-1], ytop, z1), (xs[0], ytop, z1), material, (0.0, 1.0, 0.0))
+    for k in range(columns):
+        quad(under[0][k], under[0][k + 1], under[1][k + 1], under[1][k], material, (0.0, -1.0, 0.0))
+        quad(under[0][k], under[0][k + 1], (xs[k + 1], ytop, z0), (xs[k], ytop, z0), material, (0.0, 0.0, -1.0))
+        quad(under[1][k], under[1][k + 1], (xs[k + 1], ytop, z1), (xs[k], ytop, z1), material, (0.0, 0.0, 1.0))
+    quad(under[0][0], under[1][0], (xs[0], ytop, z1), (xs[0], ytop, z0), material, (-1.0, 0.0, 0.0))
+    quad(under[0][-1], under[1][-1], (xs[-1], ytop, z1), (xs[-1], ytop, z0), material, (1.0, 0.0, 0.0))
+    return ytop
+
+
 def add_flank_badge(flank, side, z, z_len, y, y_len, material, proud=0.0035, thick=0.008):
     """A slim plate standing a hair proud of the flank and following it: the flank narrows towards the nose, the tail
     and the roof line, so a straight box touches the paint at its centre and hangs in the air at both ends."""
@@ -4306,6 +4330,28 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
         else:
             # A low roof light, not a crate: the old 6 cm box put the taxi above pedestrian height on its own.
             box((0.0, roof_top + 0.018, centre_z), (width * 0.20, 0.032, length * 0.05), ROOFSIGN)
+        return
+    if style == "medicar":
+        # The coachbuilt ambulance's roof furniture (the user's reference sheet, turn 789): a pair of red beacons on
+        # chrome bases at the front of the roof with the chrome siren between them, and a pair of small amber corner
+        # lamps at the rear — instead of the police-style red/blue lightbar.
+        def roof_y(z, x):
+            return roof_at(z, x) if roof_at is not None else roof_top
+
+        pad_y = lambda x, z: roof_y(z, x)
+
+        front_z = roof_z0 + (roof_z1 - roof_z0) * max(beacon_share, 0.075)
+        rear_z = roof_z1 - (roof_z1 - roof_z0) * 0.10
+        for side in (-1.0, 1.0):
+            bx = side * roof_half * 0.58
+            yb = add_roof_pad(bx, front_z, 0.020, 0.020, 0.014, CHROME, pad_y)
+            tube((bx, yb, front_z), (bx, yb + 0.036, front_z), 0.0155, BEACON_RED, sides=10, radius_end=0.0105)
+            yr = add_roof_pad(bx, rear_z, 0.015, 0.015, 0.012, CHROME, pad_y)
+            tube((bx, yr, rear_z), (bx, yr + 0.022, rear_z), 0.011, BEACON_AMBER, sides=8)
+        # The siren: a chrome trumpet on the roof's centre line, its mouth towards the windscreen.
+        add_roof_pad(0.0, front_z + 0.002, 0.012, 0.024, 0.014, CHROME, pad_y)
+        sy = roof_y(front_z + 0.002, 0.0) + 0.021
+        tube((0.0, sy, front_z + 0.022), (0.0, sy, front_z - 0.038), 0.008, CHROME, sides=10, radius_end=0.018)
         return
     if style in ("police", "medicar", "swat"):
         # A real lightbar, not one grey block: a dark mounting bar across the roof with a red and a blue lens on
@@ -4924,7 +4970,7 @@ def rrect_face_fan(half_w, y0, y1, radius, z, material, outward=-1.0, steps=3):
         add_face([centre, ring[i], ring[(i + 1) % n]], material, Vector((0.0, 0.0, outward)), smooth=False)
 
 
-def add_van_nose(flank, nose_z, nose_top, bar_top_y, lamp_x=None):
+def add_van_nose(flank, nose_z, nose_top, bar_top_y, lamp_x=None, twin_lamp=False):
     """The nose of a bonneted delivery van (the Opel Blitz of the user's picture, turn 787): a tall grille in a
     chrome surround with horizontal bars, standing between two round headlamps, and a small indicator under each
     lamp. Everything rests on the body's own front face (`nose_z`, the loft's front cap) and stands only a few
@@ -4970,17 +5016,38 @@ def add_van_nose(flank, nose_z, nose_top, bar_top_y, lamp_x=None):
     r = d * 0.5
     ly = y0 + gh * 0.62
     ly_half = max(0.02, flank(nose_z, ly))
-    lx = clamp(lamp_x if (lamp_x is not None and abs(lamp_x) > 0.0) else ly_half * 0.76,
-               gw + fr * 0.5 + r * 0.92 + 0.006, max(0.02, ly_half - r * 1.25 - 0.002))
+    # Twin round headlamps (`twin_lamp`, the 1959 coach the ambulance follows, turn 789): two smaller lamps side by
+    # side where the single one stands, each with its own chrome socket; the pair is clamped inside the nose's own
+    # half width and clear of the grille's frame.
+    r_pair = r * 0.62
+    step_pair = r_pair * 1.22
+    reach_pair = step_pair + r_pair * 1.20
+    if twin_lamp:
+        lo_x = gw + fr * 0.5 + reach_pair + 0.004
+        hi_x = max(0.02, ly_half - reach_pair - 0.002)
+    else:
+        lo_x = gw + fr * 0.5 + r * 0.92 + 0.006
+        hi_x = max(0.02, ly_half - r * 1.25 - 0.002)
+    lx = clamp(lamp_x if (lamp_x is not None and abs(lamp_x) > 0.0) else ly_half * 0.76, lo_x, hi_x)
     for side in (-1.0, 1.0):
-        x = side * lx
-        tube((x, ly, nose_z - 0.0015), (x, ly, nose_z - 0.0065), r * 1.22, CHROME, sides=14, cap=True)
-        lamp_dome((x, ly, nose_z - 0.0065), d, d, min(0.016, r * 0.62), LAMP, face=-1.0, sides=14)
+        if twin_lamp:
+            for k in (-1.0, 1.0):
+                xx = side * (lx + k * step_pair)
+                tube((xx, ly, nose_z - 0.0015), (xx, ly, nose_z - 0.0065), r_pair * 1.18, CHROME, sides=12,
+                     cap=True)
+                lamp_dome((xx, ly, nose_z - 0.0065), r_pair * 2.0, r_pair * 2.0, min(0.014, r_pair * 0.85), LAMP,
+                          face=-1.0, sides=12)
+        else:
+            x = side * lx
+            tube((x, ly, nose_z - 0.0015), (x, ly, nose_z - 0.0065), r * 1.22, CHROME, sides=14, cap=True)
+            lamp_dome((x, ly, nose_z - 0.0065), d, d, min(0.016, r * 0.62), LAMP, face=-1.0, sides=14)
+        # the indicator under the lamps stays where it was, below the pair's middle
+        x_ind = side * (lx if not twin_lamp else lx)
         ir = max(0.008, d * 0.19)
         iy = y0 + gh * 0.17
         if iy - ir * 1.3 > bar_top_y + 0.003:
-            tube((x, iy, nose_z - 0.0015), (x, iy, nose_z - 0.0045), ir * 1.35, TRIM, sides=10, cap=True)
-            lamp_dome((x, iy, nose_z - 0.0045), ir * 2.0, ir * 2.0, ir * 0.8, LAMP, face=-1.0, sides=10)
+            tube((x_ind, iy, nose_z - 0.0015), (x_ind, iy, nose_z - 0.0045), ir * 1.35, TRIM, sides=10, cap=True)
+            lamp_dome((x_ind, iy, nose_z - 0.0045), ir * 2.0, ir * 2.0, ir * 0.8, LAMP, face=-1.0, sides=10)
 
 
 def add_exhaust(flank, tail_z, side=1.0, material=CHROME, bumper=None):
@@ -8729,6 +8796,12 @@ def build_onebox(bus_style=True):
                              max(0.012, (car_height - base) * 0.035), bottom=box_wall_bottom,
                              zs=[r[0] for r in (box_used or ())])
             add_arch_lips(flank, arches, width, flank_plain=flank_plain)
+        if style == "medicar":
+            # The coachbuilt ambulance's chrome side trim (the user's reference sheet, turn 789): a slim chrome
+            # strip along the flank below the belt, from the front wing to the tail, broken at the arches.
+            add_rocker_strip(flank, stations_z[0] + length * 0.05, stations_z[-1] - length * 0.02,
+                             base + (car_height - base) * 0.38, 0.014, material=CHROME, offset=0.0026,
+                             steps=24, zs=[r[0] for r in (box_used or ())])
         door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
         add_door_handles(door_flank, belt - (belt - base) * 0.16, door_offset=0.013)
         # The gap at each door's ends, on the body's own flank: a van or a bus carried handles with no line saying
@@ -8763,7 +8836,7 @@ def build_onebox(bus_style=True):
                 _nose_lamp_x = (sum(abs(float(e[1])) for e in _lamp_px) / (len(_lamp_px) * PIXELS_PER_CELL)
                                 if _lamp_px else None)
                 add_van_nose(flank, stations_z[0], body_top(stations_z[0]), bar_top(bumper_bars, -1.0),
-                             lamp_x=_nose_lamp_x)
+                             lamp_x=_nose_lamp_x, twin_lamp=(style == "medicar"))
                 add_plate(-length * 0.5, bumper_bars[-1.0][0], face=-1.0, standoff=0.019)
             else:
                 add_front_grille(flank, stations_z[0], base + (car_height - base) * 0.24,
@@ -8889,7 +8962,30 @@ def build_onebox(bus_style=True):
     # bonneted van they would hang in the air in front of the windscreen, so that body starts them at its roof.
     add_roof_extras(car_height + roof_panel_raise, stations_z[0] + length * (cab_rake if bonnet > 0.0 else 0.15),
                     stations_z[-1] - length * 0.10, roof_half_local,
-                    beacon_share=0.06 if bonnet > 0.0 else 0.20)
+                    beacon_share=0.06 if bonnet > 0.0 else 0.20,
+                    roof_at=(lambda z, x: roof_mesh_y(x, z) + 0.007)
+                    if (kind == "van" and not flatbed) else None)
+    if style == "medicar":
+        # The coachbuilt ambulance's chrome roof utility rails (the user's reference sheet, turn 789): two slim
+        # rails along the roof's shoulders, from just behind the beacons to near the tail, standing 4 mm over the
+        # roof's own crowned panel and each resting on a foot at either end.
+        _rail_x = max(0.02, roof_half_local * 0.60)
+        _rail_z0 = stations_z[0] + length * max(cab_rake, 0.26) + length * 0.075
+        # The rails stop short of the amber lamps at the roof's rear corners.
+        _rail_z1 = stations_z[-1] - length * 0.10 - (stations_z[-1] - length * 0.10
+                                                     - stations_z[0] - length * (cab_rake if bonnet > 0.0 else 0.15)) * 0.10 - 0.034
+
+        def _rail_y(x, z):
+            if kind == "van" and not flatbed:
+                return roof_mesh_y(x, z) + 0.007
+            return car_height
+
+        for side in (-1.0, 1.0):
+            _pts = [(side * _rail_x, _rail_y(_rail_x, z), z)
+                    for z in (lerp(_rail_z0, _rail_z1, k / 10.0) for k in range(11))]
+            poly_tube([(px, py + 0.010, pz) for px, py, pz in _pts], 0.0065, CHROME, sides=6)
+            for _fz in (_rail_z0 + 0.004, _rail_z1 - 0.004):
+                add_roof_pad(side * _rail_x, _fz, 0.0065, 0.008, 0.012, CHROME, _rail_y)
     if style == "tv":
         # The TV van's aerial (turn 740): the game attaches the tv_antenna sprite to the van's roof and turns it
         # towards the radio tower (Car::ManageTVAntenna, GetRadioTowerAngle), so in the top-down view it swings round

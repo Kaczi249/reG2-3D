@@ -305,7 +305,7 @@ STYLE_OVERRIDES = {
     # front window 32 % down the body (every other van has it at 17 %, `front_window` 17 against 24–30) and the
     # sprite draws the bonnet there, with the windscreen as the short, steep rake behind it. `bonnet` is the deck's
     # length and `bonnet_top` its height (the belt line, where its chrome trim sits); `rake` then starts at the roof.
-    ("van", "medicar"): {"bonnet": 0.31, "bonnet_top": 0.55, "rake": 0.35},
+    ("van", "medicar"): {"bonnet": 0.31, "bonnet_top": 0.55, "rake": 0.35, "height": 0.86},
 }
 
 DEFAULT = {"height": 0.85, "sill": 0.10, "belt": 0.52, "win_top": 0.80, "top_scale": 0.90, "window": "cab"}

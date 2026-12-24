@@ -27448,3 +27448,48 @@ bieg, `bil`, `tp 44.5 102`, TPP, dist 4, 2560×1440, `REG2_3D_PROF=1 REG2_3D_STA
 **Zostało z audytu (t785, następne tury):** GL VBO/tekstury świata nieużywane w trybie Vulkan (−106 MB VRAM),
 odbicie GL w 1/2 rozdzielczości, drugi egzemplarz mapy (tint), sort batchy świata, cień chmur jako tekstura,
 A/B rozmiarów map cienia (8192 → 4096), draw calls modeli / instancing, fence zamiast `vkQueueWaitIdle`.
+
+## Turn 789 — Medicar: a 1959 coachbuilt ambulance (twin lamps, chrome bumpers and trim, roof rails, beacons + siren), the tail fins dropped
+
+**What was wrong** (the user, with a photo of a 1959 Cadillac ambulance: "możesz mi poprawić model karetki na coś
+bliżej takiego?", then, after the first cut with fins, "te skrzydła z tyłu to możemy sobie darować, są za duże i
+psują bryłę … dopracuj model", with a reference sheet). The Medicar (car 34) wore the same plain van face as the
+delivery vans — one round lamp per side, rubber-coloured bumpers — stood at the standard van height (0.92 of the
+sprite width) and carried a police-style red/blue lightbar, while the art draws a long, low, chrome-loaded coach.
+
+**Fix.**
+- `tools/cars/vehicle_types.py`: `STYLE_OVERRIDES[("van", "medicar")]` `"height"` 0.92 → 0.86 (the coach body
+  sits lower); `car_spec_034.json` regenerated — that one profile line only.
+- `add_van_nose(..., twin_lamp=False)`: the Medicar gets quad headlamps (a mirrored pair either side: lamp radius
+  0.62 of the single, step 1.22 r, each on its own chrome bezel with `lamp_dome(..., sides=12)`), the grille frame
+  and bars unchanged; the single-lamp path is untouched for the other vans.
+- `bumper_finish(rec)`: `CHROME` for `style == "medicar"` (was BUMPER, i.e. black rubber).
+- `add_roof_pad(cx, cz, half_x, half_z, height, material, roof_y)` (new, beside `add_deck_plate`): a small plinth
+  standing flush on the crowned roof — its underside is sampled across its own width (two columns, so a pad over
+  the centre line takes the crown's fold), its top is level at the highest point plus `height`, and it returns that
+  height. A flat-bottomed box on the crown either dipped into the plate at the inboard edge or hung over it at the
+  outboard one (86 `car_chrome/car_paint` crossings in the first cut).
+- `add_roof_extras`: a `medicar` branch of its own, ahead of the `("police", "medicar", "swat")` lightbar branch —
+  two red beacon domes on chrome pads at `x = ±0.58 roof_half`, `z = roof_z0 + 0.075`, a chrome siren horn between
+  them (a trumpet on its own pad, mouth towards the windscreen, r 0.018) and two amber corner lamps at the rear
+  (`z = roof_z1 - 0.10`). The beacon materials keep the port's flashing (`car_beacon_red` flashes red,
+  `car_beacon_amber` amber — `models3d_draw.cpp` mBeacon). The police car and the SWAT van keep the red/blue bar.
+- `build_onebox`, `style == "medicar"`: the chrome roof utility rails — two `poly_tube` rails (r 6.5 mm, 6 sides)
+  on `add_roof_pad` feet along the roof's shoulders (`x = ±0.60 roof_half`, standing 10 mm over the panel, from
+  behind the beacons to just short of the amber lamps) — and the chrome side trim strip, an `add_rocker_strip` at
+  `base + 0.38` of the body height, 14 mm tall, 24 steps, `offset` 0.0026, broken at the wheel arches. The strip
+  sits 11 mm under the door handles (at 0.42 it cut through them: 16 `car_chrome/car_trim` crossings).
+- Tail fins: a swept paint blade with two chrome ribs and twin round lamps either side was built for the Medicar
+  and **removed** on the user's word — the function and its call are gone, so the body is the clean coach shape.
+  `add_roof_pad` is the only new helper that stays.
+
+**Measured.** Medicar: builder 4 176 faces / 6 267 verts, 6 229 triangles on the sheet (19 materials), box
+0.536 × 0.610 × 1.582 (was 0.641 tall before the height drop); the 83-car fleet build changes **only**
+`car_034.glb` (82 other glbs byte-identical). `carcheck --all`: 83 cars, **0 flagged**, 34 plan IoU
+0.9883 → **0.985** (a lower coach without the fins); `audit_car_models.py`: overhangs **0/83**, `--doubles` **0**,
+`--intersect` **0** pairs on 34 (the first cut had 86 `car_chrome/car_paint`, 24 `car_beacon_*/car_chrome` and 16
+`car_chrome/car_trim`), `--overlaps` **343** (334 + car 34's own 15 `car_trim`, as before), `--doors` clean,
+slivers on 34: `car_chrome` 32 (16 arch lips + 16 strip ends), `car_trim` 56, `car_paint` 25, `car_glass` 15.
+`test_build_car.py` passes. Hidden test stand (`REG2_3D_TESTCAR=34`, skin 29): the chrome side line along the
+flank, the two roof rails, the amber rear corner lamps and the chrome rear bumper show in game against the sprite's
+cream/red art.

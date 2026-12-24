@@ -7689,3 +7689,12 @@ pixels > 4 are animated bodies; the pause picture 0.003).
   frame is skipped. CPU while paused 493 → 93 ms/s. `REG2_3D_NOPAUSESKIP=1` renders under the pause again.
 - **Sprite texture hash** (`models3d_draw.cpp` `sSpriteIndex`): `FindSpriteTexture`, `FindSpriteClass`,
   `FindSpriteRim`, `FindSpriteEntry` hash instead of scanning `sSpriteTextures` linearly.
+- **Medicar as a 1959 coachbuilt ambulance** (`build_car.py`: `add_van_nose(..., twin_lamp=True)`,
+  `bumper_finish`, `add_roof_pad`, the `medicar` branch of `add_roof_extras`, the `style == "medicar"` blocks in
+  `build_onebox`; `vehicle_types.py` `STYLE_OVERRIDES[("van", "medicar")]` `"height"` 0.86): quad headlamps on
+  chrome bezels, a chrome grille frame and bumpers, the lower coach body, two chrome roof rails on feet, a chrome
+  side trim strip below the door handles (broken at the arches), and the roof furniture of the reference sheet —
+  red beacons front left/right, a chrome siren horn between them and amber corner lamps at the roof's rear — in
+  place of the red/blue lightbar. The tail fins tried in the same turn were removed (too heavy for the body).
+  `add_roof_pad` is the reusable piece: a plinth whose underside takes the roof's own crowned height across its
+  width and whose top is level, so a lamp or a rail foot on the roof neither dips into the paint nor hangs over it.
