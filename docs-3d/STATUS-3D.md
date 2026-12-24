@@ -24590,3 +24590,41 @@ test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=71 REG2_3D_TESTSKIN=71`): the r
   profile) drops it 0.9378 → 0.9327 and the Truck Cab (063) 0.9495 → 0.9486 (the art's nose is a wavy outline —
   a 40 px bumper bulge, a 36 px waist, the fender — that the smoothed stations do not describe); widening the rails to
   the art's 42 px without a taper is worse still (0.9260 / 0.9460).
+
+## Turns 705–715 — fork PRs #45–#55 merged (eleven requests reviewed and taken)
+
+**What was reviewed.** Eleven pull requests were open on `Kaczi249/reG2-3D` on 2026-12-23, all from `jochenparm`, all
+fixing code the fork had just merged (the 43 PRs of turns 656–666) or following up on the 3D view and the fill data.
+Every one was test-merged against `main` (`t704`, `880b34a20`) with `git merge-tree`, then all eleven merged one after
+another in a scratch worktree: no conflict. No open issue on the fork, no PR left open.
+
+**What went in** (one `--no-ff` merge commit per PR, the PR's own commits kept in the history):
+
+| PR | merge | what it fixes |
+|---|---|---|
+| #46 | `640dcb45d` t705 | Vulkan: a fading sprite takes the blended path again (`CaptureSpriteDraw` args after #42/#33), and the frame's descriptor pool holds what `mModelSetLayout` declares — 3 uniform buffers, 11 samplers, 1 dynamic buffer; `2*maxSets/10*maxSets/2*maxSets` was from #5's layout, so from ~680 sets of 1024 a counting driver refused a frame |
+| #48 | `4748d4dfe` t706 | Vulkan BLOOM: the GI gather (turn 701) counts a tap by the cosine to the pixel's own surface normal, rebuilt from the depth, and scales the fill by the part of the disc that found light — no copies beside fences and cars, textures keep their pattern; the BLOOM help text under Vulkan says so, with translations (`r2_544`) |
+| #49 | `2649f0c8c` t707 | 3D view: electric shock pose (`Electrocuted_17` left out of `PedIsDown`, palette kept over the skeleton's), run-over barriers/cones lie on the road (47→48, 155→53), object 249/253 are flat (brown skid marks), flames at night |
+| #50 | `17fef2b20` t708 | 3D view: cars on a flatbed trailer lifted by the bed (`CarLift`), gang badges use the painted body's roof (`CarRoofHeight`) and shrink on a cab roof, the TV van's dish (149) lies on the roof |
+| #51 | `6ef5f9a0a` t709 | 3D view: one `KeptState` table (192 places, evicting the one not drawn longest) instead of five of 64/192 for gait, tilt, doors, pose and fall; `PedGait` uses game time so slowed-down steps stay steps; emergency lights flash at one pace whichever way the car drives |
+| #52 | `9bff26ede` t710 | HUD arrows: `PlaceInView3D` runs again in `DrawArrow`, so arrows to jobs, phones and the waypoint stay on their targets while the view turns |
+| #53 | `1eda38dc8` t711 | RADIO DIAL and WEAPON WHEEL: presses counted in `port_PadEvent` (quick taps count, one just before closing still counts), the wheel reads the stick once more in `InputWord` (`PointWithStick`), the two no longer open together |
+| #54 | `826ad7601` t712 | SAVE ANYWHERE: `sAir` no longer counts while the game is paused — opening the menu in mid-fall no longer moves the player (`sZStable` still counts for `BlockedReason`) |
+| #45 | `395449013` t713 | our `ZoomKeys` (#214, turn 655): + and - leave the view alone behind the pause menu's map and while typing a chat line — `port_MenuUsesMouse()` and `port_ChatTyping()` in `PortFrameLoop::ZoomKeys` |
+| #47 | `7fa25026c` t714 | the fill data is found in a game started from the menu too (`gGameSession.GetMapName()` instead of the registry's `mapname`); `auto_fill` leaves out walls in the sea (the outer ring's invisible barrier) and slabs under overhead cables (`gap:ceiling` gets its lid's tile); all 17 maps regenerated: **bil 12 926 → 1 564**, ste 11 834 → 2 167, wil 628, 17 maps **102 647 → 15 294** rows |
+| #55 | `6b4a6a870` t715 | `bridge:road` is back with a narrower rule (ground, or the top of a wall, with open room above), so water, rails and road go on under a bridge; `nearest_lid_tiles` no longer caches by `id(m)` across maps; a lid with an empty tile is not lifted 0.02 any more (no black line, skid marks and blood stay visible); 17 maps **15 294 → 29 804** rows (`bridge:road` 584 on bil) |
+
+**Verification.** Merged tree built on Linux (`tools/build3d.sh`) with the Vulkan backend enabled (Vulkan headers from
+`build/tools/vulkan-headers`, `glslc`): 0 errors, 353 steps; all five Vulkan fragment shaders compiled with `glslc
+--target-env=vulkan1.1 -DREG2_PCF_RADIUS=2 -DREG2_CLOUD_SHADOW=1 -DREG2_DYN_LIGHT_COUNT=256` (post 28 728 B, model
+106 948, world 109 500, sprite 70 144, sky 27 704); `ctest` 8/8; `tools/editor3d/mapeditor3d.py` compiles; the fill
+counts in the README match `wc -l assets/facefills/*.csv` (29 804 rows + 17 headers). Hidden game run in 3D view on
+the Vulkan renderer with `port_3d_renderer = 1`, `gl_bloom = 2` (API 4630, `/tmp/reg2_r2`): state reports
+`renderer=vulkan`, 105 fps, **0 validation/error lines** in the log, `[vk3d] shaders loaded from …/shaders`; the
+screenshot shows the street, the HUD and the minimap drawn normally. `upstream_report.py --check` green after both
+pushes. The other session's uncommitted files in the main worktree (`models3d_draw.cpp`, `vk3d.cpp`, `vk_models.*`,
+`pass3d.cpp`, `options3d.cpp`, `model_frame.glsl`, `Game.cpp`, `winmain.cpp`, `mis2scr.py`, `settings.cpp`) were
+stashed, the ff made and the stash popped cleanly — none of those regions overlapped the merges.
+
+**Closed on GitHub.** All eleven PRs are `MERGED`; each got an English comment with its merge hash, the build,
+test and Vulkan-run evidence. No open PR or issue is left on `Kaczi249/reG2-3D`.

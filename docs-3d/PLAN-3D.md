@@ -1895,3 +1895,16 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      Żebro dachu Rumblra (071): spód 0.313 → 0.297 m (13 mm nad dachem), 5572 → 5556 tris, 0 crossings;
      flota 392 889 tris, średnia IoU 0.9692. Odrzucone: przycinanie długości do pudełka planu (0.9691) i skalowanie
      (0.9612), klip błotników ciągnika 064 (0.9378 → 0.9327).
+705–715. PR-y forka #45–#55 przejrzane i scalone (0 konfliktów, 0 otwartych PR/issue): #46 Vulkan blend przy
+     zmianie widoku + pula deskryptorów 3/11/1 na set (#5 miał 2/10/2), #48 GI gather liczy cos do własnej normalnej
+     z głębi i skaluje wypełnienie częścią dysku, która widzi światło (BLOOM pod VULKANEM + opis r2_544), #49 elektro
+     szok (Electrocuted_17) / przewrócone bariery i pachołki / brązowe ślady / ogień w nocy, #50 auta na lawecie
+     (CarLift), odznaki na dachu karoserii, antena vana TV na dachu, #51 jedno KeptState (192, evict najdawniej
+     niekreślonego) zamiast pięciu tabel, PedGait liczy czas gry, światła uprzywilejowanych równo, #52 strzałki
+     PlaceInView3D w DrawArrow, #53 radio/tarcza broni: klawisze w port_PadEvent, PointWithStick, nie otwierają się
+     razem, #54 SAVE ANYWHERE: sAir nie liczy w pauzie, #45 ZoomKeys cicho pod mapą pauzy i w czacie
+     (port_MenuUsesMouse, port_ChatTyping), #47 fill w grze z menu (gGameSession.GetMapName), auto_fill bez ścian w
+     morzu i płyt pod kablami (gap:ceiling z kaflem wieka), 17 map 102 647 → 15 294 (bil 12 926 → 1 564), #55
+     bridge:road z węższą regułą (29 804 wiersze, 584 na bil), nearest_lid_tiles bez cache po id(m), puste wieko
+     nie podniesione 0.02. Build z Vulkanem 0 błędów, 5 shaderów frag przez glslc, ctest 8/8, ukryty bieg Vulkan
+     BLOOM 2: 105 fps, 0 błędów walidacji.

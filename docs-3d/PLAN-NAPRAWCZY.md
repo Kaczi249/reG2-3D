@@ -280,3 +280,15 @@ roboty w naszym kodzie, nie na reG2).
   SPEEDOMETER (`port_speedometer`), #161 DAMAGE FLASH (`port_damage_flash`) — opcje HUD i nakładki w obu stylach.
 - **Zostaje na później:** #204 (więcej znaczników na radarze, remap klawisza mapy), #114 (cheaty w pauzie),
   #212 (analogowy chód), #140 (pełnoekranowe opcje w grze — nasza pauza i tak jest pełnoekranowa).
+
+**Turn 705–715 — druga partia PR-ów forka (nowe requesty z 2026-12-23): #45–#55 wszystkie scalone.**
+- Lista: 11 PR-ów `jochenparm` (dopisane po t666), zero konfliktów wobec `main` t704, zero otwartych issues/PR-ów po
+  scaleniu. Każdy PR dostał angielski komentarz z hashem merge'a (GitHub sam oznaczył je `MERGED`, bo commity
+  wejściowe są w `main`).
+- Treść: #46 Vulkan blend + pula deskryptorów; #48 GI gather (BLOOM pod VULKANEM); #49–#51 3D view (elektro szok,
+  bariery, laweta, odznaki, KeptState, kroki, światła); #52 strzałki HUD; #53 radio/tarcza broni; #54 SAVE ANYWHERE
+  w pauzie; #45 nasze ZoomKeys (poprawka do #214 z t655); #47 fill z menu + auto_fill bez ścian w morzu (15 294
+  wiersze); #55 `bridge:road` (29 804 wiersze).
+- Weryfikacja: build z Vulkanem (0 błędów), 5 shaderów frag `glslc`, `ctest` 8/8, ukryty bieg Vulkan BLOOM 2 —
+  105 fps, 0 błędów walidacji, zrzut poprawny; `upstream_report.py --check` zielony.
+- Nadal otwarte u nas (z triage'u t671): #204, #114, #212, #140.
