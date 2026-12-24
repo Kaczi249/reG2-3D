@@ -5444,6 +5444,21 @@ through the air eases its 17-frame flail (`mAirFall`, rate 18/s), and the eight 
 `110 models…` → hidden test `138 models, 567 069 triangles, 0 failed`; previews in `pedpose.py`
 (`airfall`, `prone`, all nine hair styles, three faces).
 
+## The shoulder cap as a quarter turn (turn 743)
+
+**`deltoid()` in `tools/models/blender/build_ped.py`.** The shoulder cap used to sweep outboard to the arm and then
+drop 18 mm in one 3.9 mm segment — a ~30° corner on a 14.5 mm ring. A tube cannot turn tighter than its own ring
+radius without folding through itself, and the bare arm is the 0.84 copy of the same tube, so the sleeve's surface
+came out *inside* the skin's and a wedge of `ped_skin_arm` showed at the top of the shoulder in every sleeved look
+(59 px in a 900 px `pedpose.strip` at the walk's contact frame, 99 at the run). The ring centres now ride a quarter
+circle of radius 0.018 about a centre 0.018 inboard of and below the joint, from the shirt's shoulder shelf down to
+the arm axis (`arc` 0.12 … 1.0, weights unchanged), so the turn is 18 mm against the widest ring (jacket sleeve
+14.7 mm) and cannot fold; the top of the tube stays under the shirt's shelf (0.3076) all the way to the neck side and
+the outer shoulder keeps its old arch to ~1 mm. No additive sleeve margin is needed any more — the sleeve is an exact
+homothetic copy of the skin tube. The ped GLB is 33 556 → **34 156** tris; visible shoulder skin pixels in the
+posed sweep: walk 59 → 0, run 99 → 0, aim 27 → 0, idle 18 → 0 (the jump/smoke remainder sits at the wrist, between
+the cuff and the palm). Previews in `pedpose.py`.
+
 ## Turn 252: visible car damage, Schmidt height, paint smoothing, gun hold, shadow density
 
 - **Dents you can see** (`models3d_draw.cpp`, `uDent`): the corner strength is now `0.55 + 0.45 · damage` and the

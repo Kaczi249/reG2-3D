@@ -2144,3 +2144,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `code_obj1`; renderer: `kPropPickup` dla 200..210/215..218/228..240 (obrót z fazy animacji obiektu, lewitacja),
      `weaponModel = -1` dla broni nie-ręcznych, materiałom pickupów własny spec/glow/self-lit zamiast grime'u;
      `weapon_sheet.py --pickups` (8 klatek sprite'a nad 8 kątami modelu).
+743. Ramię/bark: `deltoid()` w `build_ped.py` to teraz ćwierć łuku o promieniu 0.018 wokół środka 0.018 w głąb
+     i w dół od stawu (stacje 90°→0° + pierścień 0.0180), promienie 0.12→1.0; stara rura skręcała ~30° na
+     pierścieniu 14.5 mm i składała się przez siebie (rękaw wychodził pod skórą własnego ramienia), stąd gołe
+     ramię w każdym ubraniu. Dodatkowy zapas `add` w rękawach usunięty (czysta homotetia 0.84 vs 1.0/1.07).
+     Piksele `ped_skin_arm` w górnym pasie sylwetki: chód 59→0, bieg 99→0, celowanie 27→0, bezruch 18→0.
+     Pęd 33 556 → 34 156 tris; trzy GLB-y (ped_000/158/316) przebudowane.

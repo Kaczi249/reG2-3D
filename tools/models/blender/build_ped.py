@@ -1655,16 +1655,34 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # The loft's upper rings take the chest's and the clavicle's weights (the Shoulder bone) and blend into the arm,
     # so the shoulder rolls over the joint instead of turning a rigid lump inside the chest when the arm comes up.
     def deltoid(scale):
-        rings = [
-            (0.0215, 0.0022, 0.0040, 0.0052, {"Chest": 0.70, "Shoulder" + side: 0.30}),
-            (0.0172, 0.0030, 0.0076, 0.0092, {"Chest": 0.40, "Shoulder" + side: 0.40, "UpperArm" + side: 0.20}),
-            (0.0110, 0.0064, 0.0108, 0.0118, {"Chest": 0.10, "Shoulder" + side: 0.35, "UpperArm" + side: 0.55}),
-            (0.0055, 0.0104, 0.0128, 0.0132, {"Shoulder" + side: 0.15, "UpperArm" + side: 0.85}),
-            (0.0020, 0.0146, 0.0140, 0.0136, "UpperArm" + side),
-        ]
-        out = [(Vector((sh[0] - sign * dx * girth, sh[1] - dy, 0.0)), rx * girth * scale, 1.0, rz / rx, bone)
-               for dx, dy, rx, rz, bone in rings]
-        out.append((Vector((sh[0], sh[1] - 0.0180, 0.0)), 0.0145 * girth * scale, 1.0, 0.92, "UpperArm" + side))
+        # Turn 743: the shoulder cap has to turn the quarter from the shirt's shoulder shelf down the arm without
+        # folding. The old stations swept outboard to the arm (dx 21.5 -> 2.0 mm) and then dropped 18 mm over one
+        # 3.9 mm segment: a ~30 degree corner carried by a 14.5 mm ring. A tube cannot turn tighter than its own
+        # ring radius — the inside of the bend passes through itself, and the sleeve's quads came out *inside* the
+        # arm's own skin (the skin is the 0.84 copy of the same tube), so the bare arm showed at the top of the
+        # shoulder in every sleeved look. The ring centres now ride a quarter circle of radius 0.018 about a centre
+        # 0.018 inboard of and below the joint (the widest ring, the jacket sleeve at 14.7 mm, is smaller than the
+        # 18 mm turn, so nothing can fold), and the 0.0180 ring at the end of it takes the tube straight down the
+        # arm. The radii grow linearly along the turn so the top of the tube stays under the shirt's shelf at
+        # 0.3076 all the way to the neck side, and the outer shoulder keeps its old silhouette to a millimetre.
+        arc = (0.12, 0.23, 0.34, 0.45, 0.56, 0.67, 0.78, 0.89, 1.0)     # ring radius / the arm's own
+        chest = (0.70, 0.60, 0.48, 0.34, 0.20, 0.10, 0.05, 0.0, 0.0)
+        clav = (0.30, 0.36, 0.40, 0.42, 0.40, 0.36, 0.25, 0.15, 0.0)
+        out = []
+        n = len(arc)
+        for i in range(n - 1):
+            th = math.radians(90.0 * (1.0 - i / (n - 1.0)))     # 90 degrees at the shelf, 0 at the arm's top
+            cx = sh[0] - sign * 0.018 * (1.0 - math.cos(th))
+            cy_ = sh[1] - 0.018 * (1.0 - math.sin(th))
+            bone = {}
+            if chest[i] > 0.0:
+                bone["Chest"] = chest[i]
+            if clav[i] > 0.0:
+                bone["Shoulder" + side] = clav[i]
+            bone["UpperArm" + side] = max(0.0, 1.0 - chest[i] - clav[i])
+            out.append((Vector((cx, cy_, 0.0)), 0.0145 * arc[i] * scale * girth, 1.0, 0.92, bone))
+        out.append((Vector((sh[0], sh[1] - 0.0180, 0.0)), 0.0145 * scale * girth, 1.0, 0.92,
+                    "UpperArm" + side))
         return out
 
     # The arm itself: skin from the shoulder to the wrist, a shade thinner than the sleeves that may cover it. The

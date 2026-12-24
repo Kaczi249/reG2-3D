@@ -25886,3 +25886,43 @@ obj_201 (smg), obj_233 (`$` medal), obj_234 (pulsing capsule medal), obj_231 (sh
 3D models over the pavement, their sprites hidden; a frame-state log of obj_201 showed `mFrameIdx` cycling 0..7 with
 `mNextFrameMax` 4 (the spin phase advances with the game's animation). The pickup sheet renders 28 pickups (model rows
 + sprite rows from a fresh `REG2_3D_DUMPATLAS` dump).
+
+## Turn 743 — the shoulder cap turns, it does not fold: no bare arm through a sleeve
+
+**What was wrong.** In every sleeved look a wedge of `ped_skin_arm` showed at the top of the shoulder (59 px at the
+walk's contact frame, 99 at the run, 27 at the aim, 18 at idle, in a 900 px `pedpose.strip` of ped_000 at yaw 20 /
+pitch −8 — the user's "para ręka/bark prześwituje przez ubranie"). The cause was in `deltoid()` in
+`tools/models/blender/build_ped.py`: the ring centres swept outboard almost horizontally and then dropped 18 mm in
+one 3.9 mm segment (`dx 21.5 → 2.0 → 0`, `dy 2.2 → 14.6 → 18.0`), a ~30° corner carried by a 14.5 mm ring. A tube
+cannot turn tighter than its own ring radius without folding through itself on the inside of the bend, and the skin
+arm is the 0.84 copy of that same tube: the sleeve's surface came out *inside* the skin's. Measured on the old GLB:
+the worst skin triangles' centroids sat 0.02–0.12 mm from the sleeve surface (0.04 mm from the jacket body) and a
+40-ray parity test put them **outside** the sleeve solid; the visible skin triangle's nearest sleeve vertex was
+3–4 mm outboard yet the sleeve quad's *plane* crossed the skin quad.
+
+**First attempt (kept out of the commit).** An arc of radius 0.018 round the joint itself (194°→262°) plus an
+additive sleeve margin `add=0.0017` in all four sleeve lofts: the arc ended travelling *outboard* and the appended
+ring turned straight down, an ~86° corner — still ~9 px of skin in the top band and the identical parity result.
+
+**Fix (`deltoid()`).** The ring centres now ride a quarter circle of radius 0.018 about a centre 0.018 inboard of and
+below the joint — θ 90° (at the shirt's shoulder shelf) to 0° (on the arm axis) in 8 stations plus the 0.0180 ring
+that takes the tube straight down — so the turn is 18 mm against the widest ring (the jacket sleeve at
+0.0145·1.07·0.95 = 14.7 mm; 16.3 mm at build 1's girth 1.05) and cannot fold. Radii grow linearly along the turn
+(`arc = 0.12 … 0.89`, then 1.0) so the top of the tube stays under the shirt's shelf at 0.3076 all the way to the
+neck side (skin top 0.3070, sleeve 0.3072) and the outer shoulder keeps its old arch to within 1.2 mm (sleeve top
+0.3097 → 0.3086 at x 0.050). `add` is gone from the long/short/jacket/rolled sleeve lofts — with the fold gone the
+homothety (0.84 skin vs 1.0 / 1.07 sleeve, same centres, same weights per ring) is exact, so no additive margin is
+needed. Weights (`chest`/`clav`) unchanged.
+
+**Measured.** Visible `ped_skin_arm` pixels in the top 30 % of the figure (id-buffer raster of the posed model,
+900 px, yaw 20 / pitch −8), old → new: walk contact 59 → **0**, walk 0.5 31 → **0**, run 99 → **0**, aim 27 → **0**,
+idle 18 → **0**, jump 70 → 50 and smoke 248 → 3 (what is left sits at the wrist, between the cuff and the palm, not
+the shoulder); outfits 0x0, 0x100, 0x300, 0x101, 0x30f all **0** in the top 22 % band; builds 0 / 1 / 2 all 0 (build
+2 keeps 1–4 px of a skin sliver at the shoulder in walk contact, 69 → 3). Ped GLB 33 556 → **34 156** tris (three
+extra deltoid stations per loft, 10 lofts), 18 860 faces, 59 primitives. `pedpose.py` previews: the 0x1f / 0x2
+bare-arm and vest looks still meet the shirt at the armpit, no gap.
+
+**Verified in game.** `tools/build3d.sh` clean; hidden run (API 4599, `~/.local/share/reG2/test`): `[models3d] 138
+models, 561153 triangles, 0 failed`; hero TPP shots from the front, the side and behind at dist 0.85 — the jacket's
+shoulders are whole, the bare forearms still the rolled-sleeve look. The three GLBs were rebuilt in place
+(`assets/models/peds/ped_000/158/316.glb`).
