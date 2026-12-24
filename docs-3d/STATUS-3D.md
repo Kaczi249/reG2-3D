@@ -25494,3 +25494,68 @@ art is the same hunched flail as the fall, so there is no separate 3D gait to gi
 shots of the test body: air-fall at t 0.05 / 0.4 / 0.65 / 0.95 (arms spread and cycling), prone at 0.15 / 0.4 /
 0.7 / 1.0 on the back and 0.3 / 0.6 / 1.0 face down (buckling through the knees into the lying pose), and a plain
 street run after the debug switch was removed; `pedpose.py` strips for `airfall` and `prone --dir 0/1`.
+
+## Turn 737 — the hulls through the sprite's own rows: the wreck and box bodies loft the dense outline, the cab box gets rings at the outline's turns
+
+**What was wrong.** After turn 735 the lowest plan scores left were the wreck bodies (072–081, 0.9394–0.9727) and the
+box bodies — trains 006/059/060, Fire Truck 017, Garbage 021, the vans. Their hulls are lofted through the 25
+station medians (`straight_side`'s outline branch takes the raw stations, but a station is a median over ~5 rows);
+the art's outline steps from row to row (the Wreck 9's tail tip reads 39 art px against the station's 42, its waist
+39 against 40, its shoulder 44 against 45.4; the Box Car's coupling gap and ladder bands, the Loco's join rows).
+And `build_cabbox`'s cab and cargo lofts took their rings from a fixed layout (bonnet, screen, cab's back, nine even
+steps, the arch stations) — a chord across any notch the art draws between them: the Wreck 4 reads 28–30 art px
+over its rear cab rows against the 32 its rings chorded across.
+
+**Fix** (`tools/models/blender/build_car.py`):
+- `DENSE_OUTLINE`: for `style == "wreck"` and the one-box / box kinds (van, bus, apc, train, truck, tow, pickup) the
+  module's `half_widths`, `stations_z` and `smoothed` ARE `row_half_widths_px` (turn 735) — the hull lofts through
+  the art's own rows. The three end trims (END_TAPER_MAX_CUT, the section cap, END_TIP_ROUND) are skipped there: the
+  rows already carry the art's tip. `DENSE_PROFILE_TOLERANCE = 0.006` for `dense_z`: the 0.0025 the 25 stations are
+  thinned with kept a ring at nearly every row (468k triangles against 443k, the score the same to 0.0005).
+- `outline_breaks(z0, z1)`: the stations inside a builder's span where the measured outline turns (`simplify_profile`
+  of `half_width_at` over the span) — added to `build_cabbox`'s cab `zs` and cargo `zs`, so the cab and the box get a
+  ring at every corner of the outline instead of chording across it.
+- `add_side_markers`: the flank is read at five z samples instead of three (the wall is a chain of quads over the
+  body's own rings, and the dense rows put a corner between the old three points).
+- `add_lamps`: the domes are skipped where they cannot sit outboard of the coupler stub (`front_x_min`,
+  `rear_plate_x_min`). A train's dense nose is the art's narrow end row, so `end_half_front * 0.85` no longer left
+  room beside the stub and the dome was clamped back through it (006/059/060: 38 + 78 + 40 crossing pairs before the
+  guard).
+- `STATION_ONLY = (7, 41, 58, 69, 86)` and `STATION_ONLY_BREAKS = (58, 69)`: five bodies whose details are still laid
+  on the station flank and which the denser hull cut — the Box Truck's tail sill band, the Pickup's tailgate domes,
+  the Tow Truck's cargo sill band, the U-Jerk's rear side lamps, the Karma Bus's door panel sill edge. They keep the
+  25 stations (and 058/069 even keep the 25-ring cab) until those details are re-seated on the rows.
+
+**Measured** (35 models rebuilt, only those differ):
+
+| car | plan IoU | triangles |
+|---|---|---|
+| 006 Box Car | 0.9767 → **0.9916** | 4 182 → 7 626 |
+| 059 Train | 0.9777 → **0.9921** | 4 276 → 6 934 |
+| 017 Fire Truck | 0.9567 → **0.9710** | 3 910 → 5 958 |
+| 076 Wreck 4 | 0.9494 → **0.9619** | 3 133 → 6 803 |
+| 060 Train Cab | 0.9867 → **0.9941** | 3 722 → 4 610 |
+| 079 Wreck 7 | 0.9595 → **0.9655** | 3 100 → 5 948 |
+| 004 G4 Bank Van | 0.9837 → **0.9893** | 4 803 → 5 609 |
+| 007 Box Truck | 0.9714 → **0.9764** | 4 013 → 4 347 |
+| 072 Wreck 0 | 0.9773 → **0.9819** | 4 460 → 6 282 |
+| 003 Pacifier | 0.9762 → **0.9801** | 4 785 → 5 193 |
+| 021 Garbage Truck | 0.9657 → **0.9695** | 4 080 → 4 996 |
+| 081 Wreck 9 | 0.9394 → **0.9427** | 6 274 → 7 788 |
+| 002 Aniston BD4 | 0.9825 → 0.9824 | 4 982 → 4 982 (the marker read) |
+
+Fleet plan IoU mean **0.9720 → 0.9735** (the 35 changed cars sum +0.1268), triangles 404 763 → **437 879** (+8 %).
+`carcheck --all` 83 cars 0 flagged, `audit_car_models.py` 0/83 overhangs, `--doubles` 0 sets, `--intersect` 83 cars
+0 pairs, `test_build_car.py` all checks passed, modelsheet 0 degenerate and 0 inverted faces; slivers 15 931 →
+19 612 (the denser rings). Hidden run (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=17 REG2_3D_TESTSKIN=17`, API 4670):
+`[models3d] 110 models, 520265 triangles, 0 failed`, shots of the Fire Truck (the ladder body now stepping with the
+art's bracket rows) and the Box Car (the two wagons and their coupling gap).
+
+**Swept, rejected:** the dense outline at the 0.0025 tolerance (0.9739 mean, 468k triangles — kept 0.006); the
+dense outline on the five `STATION_ONLY` bodies (their details cross, see above); `outline_breaks` on the cab with
+no cargo rings (Wreck 4 0.9543 against 0.9619).
+
+**Left:** the wrecks' remaining loss is the *holes* in the art — the Wreck 9's sprite is shattered at its ends (rows
+0–9 and 152–161 break into pieces 1–6 px apart while the model is solid, 769 px² of the 811 over) and the Wreck 4's
+notches; nothing in the outline can match that. The five `STATION_ONLY` bodies and the three-box passenger cars
+still loft the 25 stations — `outline_breaks` and the dense rows are there for them once their details are re-seated.

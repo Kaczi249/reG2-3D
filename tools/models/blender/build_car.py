@@ -191,6 +191,34 @@ stations_z = [-length * 0.5 + length * i / (stations_count - 1) for i in range(s
 smoothed = [sum(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) /
             len(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) for i in range(stations_count)]
 
+# The sprite's own outline at every art row (`row_half_widths_px`, tools/cars/cars.py). The 25 stations are a
+# median over the ~5 art rows between them, so a notch two or three rows deep is averaged away; a wreck's art IS
+# the outline of that kind — the shell the fire left, torn from row to row (the Wreck 9's tail tip reads 39 art px
+# at its first row against the 42 of the station, its waist 39 against 40, its shoulder 44 against 45.4) — so its
+# hull is lofted through the rows themselves. Everything downstream reads `stations_count` / `stations_z` /
+# `half_widths` generically, and the 3-point average is kept as `smoothed` for the builders that ask for it.
+row_half_widths = [float(hw) for hw in (spec.get("row_half_widths_px") or [])]
+# The bodies that keep the 25 stations for now: their details are laid on the station flank and a denser hull cut
+# them — 007 the tail's sill band, 041 the tailgate domes, 058 the cargo's sill band, 069 the rear side lamps, 086
+# the door panel's sill edge (each an `--intersect` pair, measured turn 736). 058 and 069 also cross with only the
+# `outline_breaks` rings in the loft. They keep the 25 stations until those details are re-seated on the rows.
+STATION_ONLY = (7, 41, 58, 69, 86)
+STATION_ONLY_BREAKS = (58, 69)
+
+
+def dense_outline_allowed():
+    return int(spec.get("car", -1)) not in STATION_ONLY
+
+
+DENSE_OUTLINE = (style == "wreck" or kind in ("van", "bus", "apc", "train", "truck", "tow", "pickup")) \
+    and len(row_half_widths) >= stations_count and dense_outline_allowed()
+if DENSE_OUTLINE:
+    half_widths = list(row_half_widths)
+    stations_count = len(half_widths)
+    stations_z = [-length * 0.5 + length * i / (stations_count - 1) for i in range(stations_count)]
+    smoothed = [sum(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) /
+                len(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) for i in range(stations_count)]
+
 # The flank is a straight plane: the sprite's top-down silhouette is widest at the fenders and pinched over the
 # cabin rows (the art draws the roof shading narrow), so the measured half widths run wide-narrow-wide along the
 # length. Lofted, that hourglass reads as waves along the whole side of every passenger car (user, turn 387:
@@ -371,7 +399,7 @@ WHEEL_RADIUS = car_wheel_radius()
 # Roadster 045's front arch clipped by the nose plane) keeps its station: the flank there is the arch's own flare.
 _arch_reach = WHEEL_RADIUS * ARCH_RADIUS + max(0.007, width * 0.022)
 for _end, _axle in ((0, z_front_wheel), (len(smoothed) - 1, z_rear_wheel)):
-    if abs(stations_z[_end] - _axle) < _arch_reach:
+    if DENSE_OUTLINE or abs(stations_z[_end] - _axle) < _arch_reach:
         continue
     _cut = smoothed[_end] - half_widths[_end]
     if _cut > 0.0:
@@ -383,7 +411,7 @@ for _end, _axle in ((0, z_front_wheel), (len(smoothed) - 1, z_rear_wheel)):
 # trailers keep their measured end station: their tips are the coupling stubs (the Train Cab 060's 8 px tail horn
 # pulled to it crossed its own tail lamp, 40 car_lamp_rear/car_trim pairs).
 _secs = (spec.get("sections") or {}).get("sections") or []
-if len(_secs) >= 2 and kind not in ("train", "trailer"):
+if len(_secs) >= 2 and kind not in ("train", "trailer") and not DENSE_OUTLINE:
     for _end, _axle, _end_half in ((0, z_front_wheel, float(_secs[0].get("half_start") or 0.0)),
                                    (len(smoothed) - 1, z_rear_wheel, float(_secs[-1].get("half_end") or 0.0))):
         if _end_half <= 0.02 or abs(stations_z[_end] - _axle) < _arch_reach:
@@ -398,7 +426,7 @@ if len(_secs) >= 2 and kind not in ("train", "trailer"):
 # the nose grille slab. The vans, buses, lorries, pickups, trains and wrecks keep their ends: they take the raw
 # stations since turn 725 and lost IoU with the cut.
 for _end, _axle in ((0, z_front_wheel), (len(smoothed) - 1, z_rear_wheel)):
-    if kind in ("train", "van", "bus", "apc", "truck", "tow", "pickup") or style == "wreck":
+    if kind in ("train", "van", "bus", "apc", "truck", "tow", "pickup") or style == "wreck" or DENSE_OUTLINE:
         continue
     if abs(stations_z[_end] - _axle) < _arch_reach:
         continue
@@ -963,6 +991,13 @@ def simplify_profile(points, tolerance):
     return simplify_profile(points[:index + 1], tolerance)[:-1] + simplify_profile(points[index:], tolerance)
 
 
+# The profile tolerance for a body lofted through the art's own rows (`DENSE_OUTLINE`): the rows are a real curve
+# (a train's coupling, a van's cab), so the 0.0025 cell the 25 stations are thinned with keeps a ring at nearly every
+# row — 15 % more triangles over the fleet for no visible gain (0.0025 -> 468k tris, 0.006 -> ~430k, the plan score
+# the same to 0.0005 on the models measured: 006 0.9929 / 0.9927, 081 0.9427 / 0.9430, 003 0.9806 / 0.9806).
+DENSE_PROFILE_TOLERANCE = 0.006
+
+
 def dense_z(sub=2, top_of=None, reach_scale=1.0):
     """The body's z stations: the measured outline thinned to what it needs, then subdivided where a wheel arch is
     cut out of the flank — a wheel arch is a circle tested per face midpoint, and on the measured stations the sprite
@@ -974,11 +1009,11 @@ def dense_z(sub=2, top_of=None, reach_scale=1.0):
     wedge (Ambulance 34 lost its rounded screen that way). Both profiles are thinned separately and kept together.
     `reach_scale` is the builder's wheel radius scale (a van's arch is 1.3x a car's, so the finer stations have to
     cover a wider stretch of the flank there)."""
-    kept = [z for z, _half in simplify_profile([(stations_z[i], smoothed[i]) for i in range(stations_count)],
-                                              PROFILE_TOLERANCE)]
+    tol = DENSE_PROFILE_TOLERANCE if DENSE_OUTLINE else PROFILE_TOLERANCE
+    kept = [z for z, _half in simplify_profile([(stations_z[i], smoothed[i]) for i in range(stations_count)], tol)]
     if top_of is not None:
         kept = sorted(set(kept) | {z for z, _top in
-                                   simplify_profile([(z, top_of(z)) for z in stations_z], PROFILE_TOLERANCE)})
+                                   simplify_profile([(z, top_of(z)) for z in stations_z], tol)})
     reach = WHEEL_RADIUS * ARCH_RADIUS * max(1.0, reach_scale)
     for arch_z in (z_front_wheel, z_rear_wheel):
         extra = []
@@ -991,6 +1026,21 @@ def dense_z(sub=2, top_of=None, reach_scale=1.0):
     return kept
 
 
+def outline_breaks(z0, z1, tolerance=None):
+    """The stations between z0 and z1 where the measured outline turns: the stations inside the span thinned by
+    `simplify_profile` (the same 0.5 art px the body lofts use through `dense_z`). A builder whose loft rings come
+    from a fixed layout (build_cabbox's cab: bonnet, screen, cab's back and nine even steps) draws a chord between
+    them, so a notch the art draws in the middle of the cab was a straight flank — the wrecked truck 076 reads 28-30
+    art px over its rear cab rows against the 32 its rings chorded across (turn 736)."""
+    if int(spec.get("car", -1)) in STATION_ONLY_BREAKS:
+        return []
+    tol = PROFILE_TOLERANCE if tolerance is None else tolerance
+    pts = [(z, half_width_at(z)) for z in stations_z if z0 - 1e-9 <= z <= z1 + 1e-9]
+    if len(pts) < 3:
+        return []
+    return [z for z, _half in simplify_profile(pts, tol)]
+
+
 def half_width_at(z):
     """The sprite's half width at a z station, linearly interpolated between the measured ones."""
     if z <= stations_z[0]:
@@ -1000,9 +1050,6 @@ def half_width_at(z):
     t = (z - stations_z[0]) / (stations_z[-1] - stations_z[0]) * (stations_count - 1)
     i = int(t)
     return lerp(smoothed[i], smoothed[min(stations_count - 1, i + 1)], t - i)
-
-
-row_half_widths = [float(hw) for hw in (spec.get("row_half_widths_px") or [])]
 
 
 def outline_half_at(z):
@@ -3298,7 +3345,12 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
                     # The train's coupler stub stands on the nose's centre line: the dome sits outboard of it, as
                     # the tail lamp does at the back (car_lamp/car_trim, turn 457).
                     cx = math.copysign(front_x_min + w * 0.5, cx if cx != 0.0 else 1.0)
-                lamp_dome((clamp(cx, -span_x, span_x), fy, fz), w, lamp_h, 0.024, LAMP, face=-1.0)
+                cx = clamp(cx, -span_x, span_x)
+                if front_x_min > 0.0 and abs(cx) - w * 0.5 < front_x_min - 1e-6:
+                    # No room between the coupler stub and the edge the dome is clamped inside (the dense outline
+                    # of a train's nose is its narrow end row): skipped rather than laid through the stub.
+                    continue
+                lamp_dome((cx, fy, fz), w, lamp_h, 0.024, LAMP, face=-1.0)
         else:
             lamps = [(-width * 0.5 + item["x"] * cell_x,
                       max(0.02, min(end_half_front * 0.60, item["w"] * cell_x)))
@@ -3314,6 +3366,8 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
                 if front_x_min > 0.0 and abs(cx) - w * 0.5 < front_x_min:
                     cx = math.copysign(front_x_min + w * 0.5, cx if cx != 0.0 else 1.0)
                 cx = clamp(cx, -reach, reach)
+                if front_x_min > 0.0 and abs(cx) - w * 0.5 < front_x_min - 1e-6:
+                    continue
                 lamp_dome((cx, fy, fz), w, lamp_h, 0.020, LAMP, face=-1.0)
     if not rear_done:
         # A tall measured rear bar (the Wreck 4's stands 10 cm high) reaches the fallback dome's own height, so the
@@ -3346,9 +3400,14 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
                 for cx2, w2 in pairs[i + 1:])
         if pairs and clear:
             for cx, w in pairs:
+                if rear_plate_x_min > 0.0 and abs(cx) - w * 0.5 < rear_plate_x_min - 1e-6:
+                    continue
                 lamp_dome((cx, ry, rz), w, lamp_h, 0.020, LAMP_REAR, face=1.0)
         else:
             for side in (-1.0, 1.0):
+                if (rear_plate_x_min > 0.0
+                        and abs(side * end_half_rear * 0.62) - end_half_rear * 0.18 < rear_plate_x_min - 1e-6):
+                    continue
                 lamp_dome((side * end_half_rear * 0.62, ry, rz),
                           end_half_rear * 0.36, lamp_h * 0.9, 0.018, LAMP_REAR, face=1.0)
 
@@ -4601,7 +4660,9 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None, skip_
             # The widest the wall is over the marker's own rectangle: read at its centre only, the box's lower or
             # upper edge sank into the flank wherever the section widens above/below (turn 406). Where a fender lip
             # crosses the rectangle the marker clears the lip's own ring as well (turn 640).
-            x = max(flank(z + dz, my + dy) for dz in (-m_len * 0.5, 0.0, m_len * 0.5)
+            # Five z samples: the wall is a chain of quads over the body's own rings, and a deeper outline
+            # (the dense rows, turn 736) puts a corner between the three points the old read used.
+            x = max(flank(z + dz, my + dy) for dz in [m_len * (k / 4.0 - 0.5) for k in range(5)]
                     for dy in (-m_h * 0.5, 0.0, m_h * 0.5))
             x = max(x, arch_lip_width(z - m_len * 0.5, z + m_len * 0.5, my - m_h * 0.5, my + m_h * 0.5,
                                       width, flank, flank_plain=BODY.wheel_flank_plain)) + offset
@@ -8637,6 +8698,7 @@ def build_cabbox():
         for edge in (span["z0"], span["z1"]):
             if cab_start < edge < cab_end:
                 zs.add(edge)
+    zs.update(outline_breaks(cab_start, cab_end))
     cab_stations = [(z, cab_half_at(z), base, cab_top_at(z)) for z in sorted(zs)]
     cab_levels = (cab_sill, cab_belt, cab_win_top) if cab_has_sill else (cab_belt, cab_win_top)
     cab_used = loft(cab_stations, cab_material, 0.92, arches, extra_levels=cab_levels, barrel=False)
@@ -8764,6 +8826,7 @@ def build_cabbox():
         z = z_rear_wheel + arch_radius * math.cos(math.pi * k / 8.0)
         if cargo_start < z < cargo_end:
             cargo_zs.add(z)
+    cargo_zs.update(outline_breaks(cargo_start, cargo_end))
     for z in sorted(cargo_zs):
         if kind == "pickup" or kind == "tow":
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 0.96)

@@ -2092,3 +2092,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      w połowie upadku, miednica opada 7.5 cm, tors się zwija — 0 na obu końcach, więc pozy leżące bez zmian);
      `pedpose.py`: `airfall` + odbicie w `prone_anim`. `mCharState == 0` (135..148) pominięte — stan 0 nigdzie
      w `Source/` nie jest ustawiany, a grafika to ten sam flail co upadek. Test: `REG2_3D_TESTPOSE=5,<t>`.
+737. Kadłuby po własnych wierszach sztuki: `DENSE_OUTLINE` (wraki + van/bus/apc/train/truck/tow/pickup) bierze
+     `row_half_widths_px` jako stacje (konce bez t718/t728 przycięć, `DENSE_PROFILE_TOLERANCE` 0.006); `outline_breaks`
+     dodaje pierścienie na załamaniach obrysu w kabinie i skrzyni `build_cabbox`; znaczniki czytają flankę w 5
+     punktach; domy lamp pociągu pomijane, gdy nie mieszczą się obok zderzaka sprzęgowego; `STATION_ONLY`
+     (7, 41, 58, 69, 86) zostają na 25 stacjach. 006 0.9767 → 0.9916, 059 → 0.9921, 017 0.9567 → 0.9710,
+     076 0.9494 → 0.9619, 081 0.9394 → 0.9427; średnia floty 0.9720 → 0.9735, 437 879 tris; wszystkie audyty 0/0.
+     Zostaje: dziury w sztuce wraków (081 rozpada się na kawałki na końcach) i 5 ciał na `STATION_ONLY`.
