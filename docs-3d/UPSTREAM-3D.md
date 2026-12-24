@@ -191,7 +191,11 @@ directory `dumped/` and custom atlas pages are not part of the repository (`.git
 
 ## What we deliberately do not touch
 
-- `Source/` apart from the hooks in the table: the game code stays exactly as upstream decompiled it.
+- `Source/` apart from the hooks in the table: the game code stays exactly as upstream decompiled it. The **map
+  loader** (`.gmp`: `Map_0x370::LoadMap`/`load_chunk`/`load_dmap` + `File::Global_*`; `.sty`:
+  `gtx_0x106C::LoadSty`/`load_sprite_index`/`load_delx`) is the original's function for function — checked against
+  CriminalRETeam/gta2_re with `tools/audit/audit_map_loader.py` (turn 782: 105/112, 19/19, 49/58 … identical in code
+  shape, every difference a listed port hook, `gGmpSlopes` and the file-format structs identical).
 - upstream `port/` apart from the table: we change the menu, settings and input only where 3D really has to add something.
 - Game assets (the game folder selected by `--data` / `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` or the per-user folder
   the setup installs into): we read them, never write outside the `addons/` directory, where our generated models and
