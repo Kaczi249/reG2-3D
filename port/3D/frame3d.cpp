@@ -7419,6 +7419,7 @@ bool HideSprite(void* pSprite)
                     float mSmoke;
                     float mAirFall;
                     float mClimbT;
+                    float mLook;
                     Uint64 mTicks;
                 };
                 static PedAnimState sAnimStates[kKeptStates];
@@ -7716,6 +7717,48 @@ bool HideSprite(void* pSprite)
                     // pedestrian with a gun should walk in). The pose lowers the gun and relaxes the arm in step with
                     // the aim: aimEase 1 is the aim stance, 0 the rest hold.
                     const float restHold = isPlayer && weapon > 0.0f ? 1.0f : 0.0f;
+                    // Turn 797: a pedestrian glances after the player as he passes — when the player stands within a
+                    // few cells and in front of the body (a world bearing within 1.05 rad of the body's own facing),
+                    // the head turns towards him: a share over the two neck joints and the head itself (JointPose
+                    // 0.20 / 0.30 / 0.50 of it), easing in and out over about a sixth of a second. Heavier weapons and
+                    // the fight pose are left alone, and a body on its feet only (a down one is handled above).
+                    float lookTarget = 0.0f;
+                    if (!isPlayer && !down)
+                    {
+                        Ped* pLookPed = gGame_0x40 && gGame_0x40->mDrawPlayer
+                                            ? gGame_0x40->mDrawPlayer->GetCameraModePed()
+                                            : nullptr;
+                        Sprite* pLookSprite = pLookPed ? pLookPed->GetSprite() : nullptr;
+                        if (pLookSprite && pLookSprite != p)
+                        {
+                            const float lx = ToF(pLookSprite->mXy.x) - ToF(p->mXy.x);
+                            const float ly = ToF(pLookSprite->mXy.y) - ToF(p->mXy.y);
+                            const float d2 = lx * lx + ly * ly;
+                            if (d2 > 0.02f && d2 < 16.0f && punch < 0.0f && jump <= 0.0f)
+                            {
+                                const float facing = ToF(p->mRotation.rValue) * kAng16ToRadians;
+                                // The world yaw of the direction to the player (the renderer's own convention: a body
+                                // facing `a` looks along (sin a, cos a)) less the body's facing.
+                                float rel = atan2f(lx, ly) - facing;
+                                while (rel > 3.14159265f)
+                                {
+                                    rel -= 6.28318531f;
+                                }
+                                while (rel < -3.14159265f)
+                                {
+                                    rel += 6.28318531f;
+                                }
+                                if (fabsf(rel) < 1.05f)
+                                {
+                                    // Across the shoulder at arm's length, fading to a glance at the edge of the range.
+                                    const float nearK = 1.0f - 0.55f * sqrtf(d2) * 0.25f;
+                                    lookTarget = rel * nearK;
+                                }
+                            }
+                        }
+                    }
+                    pAnim->mLook += (lookTarget - pAnim->mLook) * Clamp01(animDt * 6.5f);
+                    const float lookYaw = pAnim->mLook > -0.004f && pAnim->mLook < 0.004f ? 0.0f : pAnim->mLook;
                     // The haircut: the ped model carries ten styles (tools/blender/build_ped.py) and a body wears
                     // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
                     // down a street and constant for one pedestrian, and it costs no game state (the game has no
@@ -7817,7 +7860,7 @@ bool HideSprite(void* pSprite)
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
                                              swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
                                              recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
-                                             idle, guardEase, p, airFall, restHold);
+                                             idle, guardEase, p, airFall, restHold, lookYaw);
                     if (!isPlayer)
                     {
                         PortModels3DDraw::SetLastFadeKey(p);
@@ -10620,6 +10663,9 @@ void PresentTpp()
             // REG2_3D_TESTREST=1: the test body's carried gun in the rest hold (turn 790) — the lower, relaxed pose the
             // player's body takes when he is not aiming.
             const float testRest = getenv("REG2_3D_TESTREST") ? 1.0f : 0.0f;
+            // REG2_3D_TESTLOOK=<radians>: the test body's head turned by that world yaw (turn 797's glance).
+            const float testLook = getenv("REG2_3D_TESTLOOK") ? static_cast<float>(atof(getenv("REG2_3D_TESTLOOK")))
+                                                              : 0.0f;
             // REG2_3D_TESTPUNCH=<0..1>: the Punching_4 frame progress; REG2_3D_TESTRECOIL=<0..1>: the shot's kick.
             const float testPunch = getenv("REG2_3D_TESTPUNCH") ? static_cast<float>(atof(getenv("REG2_3D_TESTPUNCH")))
                                                                  : -1.0f;
@@ -10666,7 +10712,7 @@ void PresentTpp()
                                          static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
                                          testAttack, testHair, testBeard, testFace, testPunch, testRecoil, testOutfit, testSmoke,
                                          testRun, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource, 0.0f,
-                                         testRest);
+                                         testRest, testLook);
             }
             else if (const char* pPose = getenv("REG2_3D_TESTPOSE"))
             {
@@ -10683,7 +10729,7 @@ void PresentTpp()
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, clock,
                                          0.0f, 0.0f, false, testWeapon, testAttack, testHair, testBeard,
                                          testFace, testPunch, testRecoil, testOutfit, 0.0f, 0.0f, -1, climb, t, shock,
-                                         0.0f, 0.0f, pTestSource, airFall, testRest);
+                                         0.0f, 0.0f, pTestSource, airFall, testRest, testLook);
             }
             else if (pJump)
             {
@@ -10694,7 +10740,7 @@ void PresentTpp()
                                          testWeapon, testAttack, testHair, testBeard, testFace, testPunch, testRecoil,
                                          testOutfit,
                                          0.0f, 0.0f, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource, 0.0f,
-                                         testRest);
+                                         testRest, testLook);
             }
             else
             {
@@ -10702,7 +10748,7 @@ void PresentTpp()
                                          0.0f, false, testWeapon, testAttack, testHair, testBeard, testFace,
                                          testPunch, testRecoil, testOutfit, testSmoke, 0.0f, testWeaponModel, 0, 0.0f,
                                          0.0f, 0.0f, testGuard,
-                                         pTestSource, 0.0f, testRest);
+                                         pTestSource, 0.0f, testRest, testLook);
             }
             if (pTestSource)
             {

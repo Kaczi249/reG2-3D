@@ -2515,3 +2515,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   trybie livery), plan i końce zachowują wyostrzone detale; taxi — dach czyta plan (`PLAN_ROOF_STYLES =
   ("fire","taxi")`, przebudowane `car_051.glb` / `car_056.glb`), kratka zostaje. Skan floty: 43/14/1 segmenty
   (27 sprites), Cop Car 58×64 i bus 60×104 3 → 2 segmenty. `REG2_3D_TESTSKINREMAP=0` wybiera `GetRemappedTexture`.
+800. Brody sprawdzone (t796 — bez prześwitów skóry na żadnej z 8 twarzy); linia brody na policzku wygięta
+     (`cheek_rows`: `t²(3−2t)` przed interpolacją x — z kąta ust prawie pionowo, łukiem przez policzek do baków;
+     broda pełna i zarost 4). NPC spogląda za graczem: `HideSprite` liczy kierunek do gracza (do 4 kratek, ±1.05 rad
+     od własnego zwrotu, skala z odległością 1→0.45, easing 6.5/s) i podaje nowy parametr `look` przez `AddPed` /
+     `Instance::mLook` / `BuildBones` / `PrepareJointPose` (`lookYaw = −look`) do `JointPose` (Neck2 0.20, Neck 0.30,
+     Head 0.50); lustro w `pedpose.py`, przełącznik `REG2_3D_TESTLOOK=<rad>`; ped 50 009 tris.

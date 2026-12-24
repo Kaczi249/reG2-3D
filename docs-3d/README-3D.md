@@ -7871,3 +7871,23 @@ other seven V-rear cars keep their geometry byte for byte.
   and `car_056.glb` rebuilt): the sprite's checker stripe survives on the roof instead of one flat yellow.
 - `REG2_3D_TESTSKINREMAP=<n>` set to **0** also goes through `GetRemappedTexture` (the live car's recoloured
   sprite); unset keeps the base-palette page.
+
+## Turn 800 — the beard line curved, and pedestrians glancing at the player
+
+**The beard line** (`tools/models/blender/build_ped.py` `cheek_rows`, used by `ped_beard_3` and the stubble's cheek
+patches): the front edge of the cheek patch is laid out in x with `smile(t)` — `t` being the height from
+`BEARD_LINE_Y` to `BEARD_TOP_Y` — so it leaves the mouth corner almost straight up, sweeps across the cheek and turns
+into the sideburn, instead of a straight diagonal from the mouth corner to the temple. Rows stay on the face's own
+section heights (angles solved by `beard_angle`), so the shell keeps its 0.5 mm / 1.5 mm offset from the skin.
+(The beards themselves — per face shape since turn 796, `ped_beard_1..4_f0..7` — were verified solid: no skin through
+the stubble or the beard on any of the eight faces.)
+
+**The glance** — a pedestrian turns his head towards the player: `port/3D/frame3d.cpp` (`HideSprite`, the ped loop)
+takes every ped that is not the player, not down, not punching and not jumping, with the player within 4 cells and
+within ±1.05 rad of the body's facing, and feeds the world yaw to the player (`atan2(dx, dy) − facing`, scaled 1 → 0.45
+over the range) through `AddPed`'s new last parameter `look` (`models3d_draw.hpp`, `Instance::mLook`, clamp ±1.2 rad,
+in `ShadowCasterHash`). `PrepareJointPose` negates it for the joints (`JointPoseValues::lookYaw = −look`), and
+`JointPose` shares it out: `Neck2` 0.20, `Neck` 0.30, `Head` 0.50, so the head turns up to ~±60° with the neck
+following and the collar staying put. The caller eases it at 6.5/s (`PedAnimState::mLook`), and the player's own body
+never looks at itself. `tools/models/pedpose.py` mirrors it (`joint_pose(..., rest=, look=)`, `joint_anim(..., look=)`).
+`REG2_3D_TESTLOOK=<rad>` turns the test body's head (the pose can be checked outside the street).

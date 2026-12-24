@@ -28003,3 +28003,39 @@ holds the checker (verified in the dumped sheet, `carsheet_000_441x671.rgba`).
 
 **Test switch**: `port/3D/frame3d.cpp` — `REG2_3D_TESTSKINREMAP=0` now also selects `GetRemappedTexture` (the
 recoloured sprite a live car wears); leaving the variable unset keeps the base-palette page.
+
+## Turn 800 — the beards checked, the beard line curved, and a pedestrian glances after the player
+
+**The beards from turn 796 — checked, not changed.** The four beards on all eight faces were rendered from the front,
+3/4 and side: the stubble (4), the full beard (3), the goatee (2) and the moustache (1) are solid shells on the face's
+own sections — no band of skin through the stubble's chin or the beard's jaw on any face, the mouth corners have their
+beard and the moustache sits on the lip. The hero in game (`REG2_3D_TESTHAIR=9 REG2_3D_TESTBEARD=4 REG2_3D_TESTFACE=1`,
+hidden run API 4765) shows the stubble as one piece from the sideburn round the jaw and under the chin. **What was
+still wrong was the line itself**: the cheek patch's front edge ran straight from the mouth corner to the temple (a
+ruler diagonal in `x` — `cheek_rows`: `x = mouth_x + (x_top − mouth_x)·t`), which read as a mask cut from a card.
+
+**Fix.** `tools/models/blender/build_ped.py` `cheek_rows`: `t = t²·(3 − 2t)` before the x interpolation, so the beard
+line leaves the mouth corner almost straight up, sweeps across the cheek and turns up into the sideburn — the same
+rows (one per face section height, angles still solved by `beard_angle` on the hair shell of that face, so no skin can
+show through). Used by the full beard (out 1.5 mm) and the stubble's cheek patches (0.8 mm). The three peds rebuilt:
+27 204 faces / **50 009 tris** / 101 materials each, unchanged counts.
+
+**A pedestrian glances after the player (turn 800).** The ped had one fixed stare: the only head motion was the idle
+look sway. Now `port/3D/frame3d.cpp` (the ped loop of `HideSprite`) measures, for every ped that is not the player,
+not down, not punching and not in the air, the vector to the player's body: within 4 cells and within ±1.05 rad of the
+body's own facing, the head turns towards him — a world yaw `rel = atan2(dx, dy) − facing`, scaled by distance
+(×1 at arm's length, ×0.45 at the edge of the range) and eased at 6.5/s into a new per-body `PedAnimState::mLook`.
+The value goes through the new last parameter of `AddPed` (`models3d_draw.hpp`, `float look = 0.0f`), `Instance::mLook`
+(clamped ±1.2 rad, mixed into `ShadowCasterHash`), `BuildBones` and `PrepareJointPose`
+(`JointPoseValues::lookYaw = −look` — a positive joint yaw turns the face to the body's right, a positive instance
+angle turns the body clockwise, while a world bearing grows the other way round). `JointPose` shares the turn over the
+two neck joints and the head: `Neck2` 0.20, `Neck` 0.30, `Head` 0.50. Mirrored in `tools/models/pedpose.py`
+(`joint_pose(..., rest=, look=)`, `joint_anim(..., look=)`). `REG2_3D_TESTLOOK=<rad>` turns the test body's head.
+
+**Measured.** Posed rig: `look` +0.5 rad puts the head's front at +28.6° world yaw (0.5 rad more than its rest −4.6°),
+−0.5 rad at −28.7° — the neck and head follow with no gap at the collar. Hidden runs API 4755/4756
+(`TESTMODEL=1 TESTPEDMODEL=158 TESTPED=25 TESTDIST=0.30 TESTANGLE=4.2 TESTWEAPON=0`, `REG2_3D_TESTLOOK=±0.6`,
+`REG2_3D_VULKAN=0`): the head turned each way, the collar intact. Live hidden run API 4760 (street at 116.5 130.5, a
+temporary `[looklog]` line, removed again): a pedestrian at (113.5, 128.0) facing 16° read a target of 0.27–0.55 rad
+(`atan2(3.0, 2.5) − 16° = 34°` = 0.60 rad, × nearK) and its eased look followed to 0.30–0.44; every ped out of the
+4 cells stayed at 0.00. `[models3d] 139 models, 629 262 triangles, 0 failed`.

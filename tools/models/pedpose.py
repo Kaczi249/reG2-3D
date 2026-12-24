@@ -245,7 +245,7 @@ def skew_stride(leg):
 
 
 def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0, recoil=0.0, smoke=0.0, idle=0.0,
-                rest=0.0):
+                rest=0.0, look=0.0):
     """One joint's pose for the body outside a fight (or inside one: `punch` >= 0). models3d_draw.cpp JointPose(),
     branch for branch. Phase 0 is the leg passing under the body going forward, pi/2 the heel strike, 3*pi/2 the
     toe-off; the other leg is half a cycle behind. `amp` is the stride size (0 a standing body), `run` how far the
@@ -253,9 +253,10 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     3 thrown weapon, 4 a pistol in each hand (weapon_type 10: both arms take the one-handed pose, the left mirrored);
     `punch` is the game's Punching_4 progress 0..1 (-1 when not fighting), `recoil` the shot's
     kick 0..1, `attack` the game's aim/fire flag, `smoke` the smoking drag, `idle` the clock (seconds) a body
-    standing still breathes and shifts its weight on, and `rest` how far a carried gun sits in the rest hold (1, the
+    standing still breathes and shifts its weight on, `rest` how far a carried gun sits in the rest hold (1, the
     weapon lowered by the thigh) instead of the mid-height carry (0) — the player's AIM control raises it through
-    `attack`."""
+    `attack` — and `look` a world yaw (radians) the head is turned towards: the neck joints and the head share it
+    (0.20 / 0.30 / 0.50), the glance a pedestrian throws after the player."""
     left = ".L" in name
     leg = phase if left else phase + math.pi
     stride = skew_stride(leg)
@@ -286,6 +287,9 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     # Turn 790: the rest hold of a carried gun, and the aim stance — the feet apart, the left forward and the right
     # back, the knees softened, fading out with the stride as a running body has no time to plant them.
     rest = max(0.0, min(1.0, rest))
+    # Turn 800: the head's look (a world yaw) goes to the joints negated: a positive joint yaw turns the face to the
+    # body's right, while a positive world yaw goes to the body's left.
+    look_yaw = -max(-1.2, min(1.2, look))
     stance = gun_aim * (1.0 - 0.55 * amp)
     swing += (0.10 if left else -0.14) * stance
     knee += 0.11 * stance
@@ -495,37 +499,38 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         yaw = 0.025 * amp * stride
         if punch >= 0.0:
             yaw += (-0.05 * p_wind + 0.05 * p_ext) if throwable > 0.5 else 0.05 * p_ext
-        return twist_roll_lean(yaw + 0.030 * still * look, 0.015 * amp * math.cos(phase),
+        return twist_roll_lean(yaw + 0.030 * still * look + 0.20 * look_yaw, 0.015 * amp * math.cos(phase),
                                0.015 * amp + 0.004 * still * breathe + 0.10 * run + 0.02 * attack)
     if "Neck" in name:
         yaw = 0.04 * amp * stride
         if punch >= 0.0:
             yaw += (-0.12 * p_wind + 0.12 * p_ext) if throwable > 0.5 else 0.12 * p_ext
-        return twist_roll_lean(yaw + 0.045 * still * look, 0.03 * amp * math.cos(phase),
+        return twist_roll_lean(yaw + 0.045 * still * look + 0.30 * look_yaw, 0.03 * amp * math.cos(phase),
                                0.03 * amp - 0.006 * still * breathe + 0.20 * run + 0.03 * attack)
     if "Head" in name:
         yaw = 0.05 * amp * stride
         if punch >= 0.0:
             yaw += (-0.10 * p_wind + 0.10 * p_ext) if throwable > 0.5 else 0.10 * p_ext
-        return twist_roll_lean(yaw + 0.050 * still * look, 0.05 * amp * math.cos(phase) + 0.018 * still * sway,
+        return twist_roll_lean(yaw + 0.050 * still * look + 0.50 * look_yaw,
+                               0.05 * amp * math.cos(phase) + 0.018 * still * sway,
                                0.02 * amp * (1.0 - math.cos(2.0 * phase)) - 0.12 * smoke - 0.012 * still * breathe
                                + 0.10 * run + 0.01 * attack)
     return np.eye(4)
 
 
 def joint_anim(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0, recoil=0.0, smoke=0.0,
-               idle=0.0, guard=None, rest=0.0):
+               idle=0.0, guard=None, rest=0.0, look=0.0):
     """models3d_draw.cpp JointAnim(): the pose of `joint_pose` plus the fighting pose (the punch, a thrown weapon's
     throw) blended over it by `guard` — a body raising its fists gets there over a few frames instead of snapping
     from the walk into a guard. `guard` defaults to 1 whenever `punch` is given, which is the plain punch pose.
-    `rest` is the rest hold of a carried gun (joint_pose)."""
-    base = joint_pose(name, phase, amp, run, weapon, attack, -1.0, recoil, smoke, idle, rest)
+    `rest` is the rest hold of a carried gun and `look` the head's own turn (joint_pose)."""
+    base = joint_pose(name, phase, amp, run, weapon, attack, -1.0, recoil, smoke, idle, rest, look)
     if guard is None:
         guard = 1.0 if punch >= 0.0 else 0.0
     if guard <= 0.0:
         return base
     fighting = joint_pose(name, phase, amp, run, weapon, attack, 1.0 if punch < 0.0 else punch, 0.0, smoke, idle,
-                          rest)
+                          rest, look)
     return blend_pose(base, fighting, guard)
 
 

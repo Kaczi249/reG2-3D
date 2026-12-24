@@ -2003,7 +2003,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
             float walkPhase, float walkSwing, float jump, bool vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
             int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource,
-            float airFall, float rest)
+            float airFall, float rest, float look)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
     sInstances.back().mSource = pSource;
@@ -2021,6 +2021,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mWeapon = weapon;
     sInstances.back().mAttack = attack;
     sInstances.back().mRest = rest < 0.0f ? 0.0f : (rest > 1.0f ? 1.0f : rest);
+    sInstances.back().mLook = look < -1.2f ? -1.2f : (look > 1.2f ? 1.2f : look);
     sInstances.back().mPunch = punch;
     sInstances.back().mRecoil = recoil;
     // Nine cuts in the ped model (ped_hair_0..8, tools/blender/build_ped.py): short crop, long, cap, buzz, afro,
@@ -2657,6 +2658,7 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach)
         mixf(instance.mWeapon);
         mixf(instance.mAttack);
         mixf(instance.mRest);
+        mixf(instance.mLook);
         mixf(instance.mPunch);
         mixf(instance.mRecoil);
         mixf(instance.mSmoke);
@@ -7437,11 +7439,11 @@ struct JointPoseValues
     float amp, run, weapon, attack, punch, recoil, smoke, idle;
     float armed, twoHanded, throwable, paired, gunAim, recoilClamped, pExt, pWind;
     float still, breathe, sway, look, fingerOpen;
-    float rest, stance;
+    float rest, stance, lookYaw;
 };
 
 static void PrepareJointPose(bool left, float phase, float amp, float run, float weapon, float attack, float punch,
-                             float recoil, float smoke, float idle, float rest, JointPoseValues* v)
+                             float recoil, float smoke, float idle, float rest, float look, JointPoseValues* v)
 {
     v->left = left;
     v->phase = phase;
@@ -7532,6 +7534,11 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     v->breathe = sinf(idle * 1.35f);
     v->sway = sinf(idle * 0.85f);
     v->look = sinf(idle * 0.31f + 0.7f);
+    // Turn 800: the head turned towards what the body is looking at (frame3d.cpp: the player passing by). The
+    // instance angle and the spine's own yaw turn the same way about the model's up axis, so a world yaw `look` is
+    // handed to the joints as -look: a positive joint yaw turns the face towards the body's right, a positive
+    // instance angle turns the body clockwise too, while the world bearing grows the other way round.
+    v->lookYaw = -look;
     v->weapon = weapon;
     v->attack = attack;
     v->punch = punch;
@@ -7573,6 +7580,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     const float smoke = pv.smoke;
     const float rest = pv.rest;
     const float stance = pv.stance;
+    const float lookYaw = pv.lookYaw;
     if (strstr(pName, "Hip"))
     {
         // The leg's swing is split over two joints: the hip takes the larger part and its roll lets the leg splay out
@@ -7995,7 +8003,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         {
             yaw += throwable > 0.5f ? (-0.05f * pWind + 0.05f * pExt) : 0.05f * pExt;
         }
-        MatTwistAndRoll(yaw + 0.030f * still * look, 0.015f * amp * cosf(phase),
+        // Turn 800: the head's look is shared out over the two neck joints and the head itself (0.20 / 0.30 / 0.50).
+        MatTwistAndRoll(yaw + 0.030f * still * look + 0.20f * lookYaw, 0.015f * amp * cosf(phase),
                         0.015f * amp + 0.004f * still * breathe + 0.10f * run + 0.02f * attack, out);
         return;
     }
@@ -8007,7 +8016,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             yaw += throwable > 0.5f ? (-0.12f * pWind + 0.12f * pExt) : 0.12f * pExt;
         }
         // The neck takes a part of the chest's motion back, which keeps the head steady while the body moves under it.
-        MatTwistAndRoll(yaw + 0.045f * still * look, 0.03f * amp * cosf(phase),
+        MatTwistAndRoll(yaw + 0.045f * still * look + 0.30f * lookYaw, 0.03f * amp * cosf(phase),
                         0.03f * amp - 0.006f * still * breathe + 0.20f * run + 0.03f * attack, out);
         return;
     }
@@ -8019,7 +8028,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             yaw += throwable > 0.5f ? (-0.10f * pWind + 0.10f * pExt) : 0.10f * pExt;
         }
         // A smoker dips his head a little towards the cigarette.
-        MatTwistAndRoll(yaw + 0.050f * still * look, 0.05f * amp * cosf(phase) + 0.018f * still * sway,
+        MatTwistAndRoll(yaw + 0.050f * still * look + 0.50f * lookYaw, 0.05f * amp * cosf(phase) + 0.018f * still * sway,
                         0.02f * amp * (1.0f - cosf(2.0f * phase)) - 0.12f * smoke - 0.012f * still * breathe +
                             0.10f * run + 0.01f * attack,
                         out);
@@ -8683,7 +8692,8 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
                       float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
-                      float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall, float rest)
+                      float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall, float rest,
+                      float look)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -8703,12 +8713,12 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     {
         for (int side = 0; side < 2; side++)
         {
-            PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, rest,
+            PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, rest, look,
                              &resting[side]);
             if (guard > 0.004f)
             {
                 PrepareJointPose(side == 1, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f,
-                                 smoke, idle, rest, &fighting[side]);
+                                 smoke, idle, rest, look, &fighting[side]);
             }
         }
     }
@@ -9836,7 +9846,8 @@ void Draw(const GLFuncs& gl)
                                          instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
                                          instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
                                          instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,
-                                         instance.mClimbT, instance.mShock, instance.mAirFall, instance.mRest);
+                                         instance.mClimbT, instance.mShock, instance.mAirFall, instance.mRest,
+                                         instance.mLook);
             if (instance.mWeaponModel >= 0 && !instance.mProne)
             {
                 // Where the gun in this body's hand ends: a shot's flash and smoke come from here.

@@ -1573,8 +1573,11 @@ def beard_angle(table, y_rel, x_target, out):
 
 def cheek_rows(table, mouth_x, out):
     """The cheek patch's rows for one side: the beard line stands on the mouth corner (`mouth_x`, the face's own
-    mouth half width) below BEARD_LINE_Y and climbs diagonally to the sideburn at the temple, and every row takes
-    the angle the face's hair shell passes that x at — with a row on each of the face's section heights."""
+    mouth half width) below BEARD_LINE_Y and climbs to the sideburn at the temple, and every row takes the angle
+    the face's hair shell passes that x at — with a row on each of the face's section heights. Turn 800: the line
+    bows — `smile` in x, so it leaves the mouth corner almost straight up, sweeps across the cheek and turns up
+    into the sideburn. A straight interpolation put a ruler-straight diagonal on the cheek, which read as a mask
+    cut out of a card rather than a beard line."""
     top_hx = skull_at(BEARD_TOP_Y, table)[0]
     x_top = math.sin(BEARD_TOP_A) * (top_hx + out)
     ys = sorted({CHEEK_BOTTOM_Y, BEARD_LINE_Y, BEARD_TOP_Y} |
@@ -1582,6 +1585,7 @@ def cheek_rows(table, mouth_x, out):
     rows = []
     for y in ys:
         t = min(1.0, max(0.0, (y - BEARD_LINE_Y) / (BEARD_TOP_Y - BEARD_LINE_Y)))
+        t = t * t * (3.0 - 2.0 * t)
         x = mouth_x + (x_top - mouth_x) * t
         rows.append((y, beard_angle(table, y, x, out), BEARD_SIDE_A))
     return rows

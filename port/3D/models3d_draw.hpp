@@ -119,6 +119,10 @@ struct Instance
     // (the pedestrians, whose game AI has only "attacking" or not) keeps the old carry at 0. The wrist's own
     // resting bend follows it (JointPose).
     float mRest = 0.0f;
+    // Turn 800: where the head is turned to look at something (radians, the player passing by): the neck joints and
+    // the head share it, so a pedestrian glances after the player instead of staring straight ahead. Signed like
+    // the instance's own angle (world yaw from the body's facing: positive is to the body's left); 0 faces forward.
+    float mLook = 0.0f;
     // The clock (seconds) a standing body breathes and shifts its weight on, and how far it is into the fighting
     // pose (0 the ordinary body, 1 the guard a punch or a throw is thrown from). Both come smoothed from the caller:
     // the game's aim flag and its Punching_4 frames are steps, and the pose eases into them.
@@ -302,7 +306,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
             unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
             int climb = 0, float climbT = 0.0f, float shock = 0.0f, float idle = 0.0f, float guard = 0.0f,
-            const void* pSource = nullptr, float airFall = 0.0f, float rest = 0.0f);
+            const void* pSource = nullptr, float airFall = 0.0f, float rest = 0.0f, float look = 0.0f);
 // The muzzle of the gun the body drawn for this game sprite holds, in world space (x, y, height): the weapon
 // model's own muzzle — its furthest point down the barrel — carried by the hand joint while the body was posed and
 // then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed
