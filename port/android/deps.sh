@@ -58,6 +58,7 @@ cm -S "$B/unshield-1.6.2" -B "$B/b_unshield" $C -DBUILD_STATIC=ON -DCMAKE_DISABL
 ninja -C "$B/b_unshield" -j"$J" install
 # unshield's static library leaves out its own MD5 objects.
 "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-ar rs "$P/lib/libunshield.a" "$B"/b_unshield/lib/md5/CMakeFiles/md5.dir/md5c.c.o
+# reG2-3D (t771): libarchive 3.8.12
 unpack libarchive-3.8.12.tar.xz
 cm -S "$B/libarchive-3.8.12" -B "$B/b_libarchive" $C -DBUILD_SHARED_LIBS=OFF -DENABLE_OPENSSL=OFF -DENABLE_MBEDTLS=OFF \
       -DENABLE_NETTLE=OFF -DENABLE_MD=OFF -DENABLE_LIBB2=OFF -DENABLE_LZ4=OFF -DENABLE_ZSTD=OFF -DENABLE_BZip2=OFF \

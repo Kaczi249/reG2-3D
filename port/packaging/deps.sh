@@ -127,6 +127,7 @@ else
     $AR rs "$P/lib/libunshield.a" "$MD5"
 fi
 
+# reG2-3D (t771): libarchive 3.8.12
 unpack libarchive-3.8.12.tar.xz
 cmake -S "$B/libarchive-3.8.12" -B "$B/b_libarchive" $C -DBUILD_SHARED_LIBS=OFF -DENABLE_OPENSSL=OFF -DENABLE_MBEDTLS=OFF \
       -DENABLE_NETTLE=OFF -DENABLE_MD=OFF -DENABLE_LIBB2=OFF -DENABLE_LZ4=OFF -DENABLE_ZSTD=OFF -DENABLE_BZip2=OFF \
