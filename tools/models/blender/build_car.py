@@ -4464,6 +4464,25 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
 
 
 ARCH_LIP_OFFSET = 0.004
+# How far (radians) the lip's stand-off takes to come down onto the flank at either end of the ring.
+ARCH_LIP_END_TAPER = 0.45
+
+
+def arch_lip_ring(ang, a_s, a_e, flare, offset):
+    """The lip's three (dr, off) pairs at this angle: how far the ring stands out from the arch and how far proud of
+    the flank it sits. The stand-off comes down onto the flank at the ring's two ends: the old ring stopped at its
+    end angle with the whole flare standing 13 mm in the air, and that open tab read as a fender fragment sticking
+    out of the body (user, turn 778). The radii stay full so the bands stay quads — collapsing them made slivers —
+    and the inner edge keeps a hair of stand-off so it never z-fights with the paint."""
+    radii = (0.0005, flare * 0.46, flare)
+    offs = (offset * 0.9, offset * 3.2, offset * 1.6)
+    reach = min(ARCH_LIP_END_TAPER, max(1e-4, a_e - a_s) * 0.30)
+    w = min(min(max((ang - a_s) / reach, 0.0), 1.0), min(max((a_e - ang) / reach, 0.0), 1.0))
+    w = w * w * (3.0 - 2.0 * w)
+    # only the crest of the flare comes down: the inner edge (3.6 mm) and the outer one (6.4 mm) keep their
+    # stand-off — pulled any closer to the flank the ring's faces crossed the paint beside the arch on the vans
+    # (car_paint/car_trim on 004/021/058/067/068/076)
+    return tuple((dr, max(offset * 1.25, off * w) if i == 1 else off) for i, (dr, off) in enumerate(zip(radii, offs)))
 
 
 def arch_lip_width(z0, z1, y0, y1, width, flank, flank_plain=None, margin=0.0005, segments=12):
@@ -4473,8 +4492,6 @@ def arch_lip_width(z0, z1, y0, y1, width, flank, flank_plain=None, margin=0.0005
     paint where the ring crosses it (car_lamp/car_paint on the Miara, turn 640), and on a twisted arch cell the
     ring's flank reading is a centimetre wider than the width sampled inside the detail's own rectangle."""
     flare = max(0.007, width * 0.022)
-    radii = (0.0005, flare * 0.46, flare)
-    offs = (ARCH_LIP_OFFSET * 0.9, ARCH_LIP_OFFSET * 3.2, ARCH_LIP_OFFSET * 1.6)
     a_start, a_end = math.pi * 0.02, math.pi * 0.98
     z_lo, z_hi = stations_z[0], stations_z[-1]
     best = 0.0
@@ -4489,10 +4506,13 @@ def arch_lip_width(z0, z1, y0, y1, width, flank, flank_plain=None, margin=0.0005
         angles = [lerp(a_s, a_e, k / segments) for k in range(segments + 1)]
         for ka in range(segments):
             a0, a1 = angles[ka], angles[ka + 1]
+            r0, r1 = arch_lip_ring(a0, a_s, a_e, flare, ARCH_LIP_OFFSET), arch_lip_ring(a1, a_s, a_e, flare,
+                                                                                        ARCH_LIP_OFFSET)
             for ring in range(2):
                 corners = []
-                for ang, dr, off in ((a0, radii[ring], offs[ring]), (a1, radii[ring], offs[ring]),
-                                     (a1, radii[ring + 1], offs[ring + 1]), (a0, radii[ring + 1], offs[ring + 1])):
+                for ang, dr, off in ((a0, r0[ring][0], r0[ring][1]), (a1, r1[ring][0], r1[ring][1]),
+                                     (a1, r1[ring + 1][0], r1[ring + 1][1]), (a0, r0[ring + 1][0],
+                                                                              r0[ring + 1][1])):
                     py, pz = ay + math.sin(ang) * (ar + dr), az + math.cos(ang) * (ar + dr)
                     bx = flank(pz, py)
                     if flank_plain is not None:
@@ -4541,8 +4561,6 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, fl
     for az, ay, ar in arches:
         if ar <= 0.02:
             continue
-        radii = (ar + 0.0005, ar + flare * 0.46, ar + flare)
-        offs = (offset * 0.9, offset * 3.2, offset * 1.6)
         bands = (TRIM, material)
         # The lip may not stand past the body's ends: a cab-over front axle sits right at the nose, and the flare
         # ring's front arc then came out through the nose cap into the bumper (bumper/trim, turn 416).
@@ -4568,9 +4586,9 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, fl
                 cols = []
                 for ang in (a0, a1):
                     col = []
-                    for radius, off in zip(radii, offs):
-                        py = ay + math.sin(ang) * radius
-                        pz = az + math.cos(ang) * radius
+                    for dr, off in arch_lip_ring(ang, a_s, a_e, flare, offset):
+                        py = ay + math.sin(ang) * (ar + dr)
+                        pz = az + math.cos(ang) * (ar + dr)
                         base_x = flank(pz, py)
                         if flank_plain is not None:
                             base_x = max(base_x, flank_plain(pz, py))
@@ -6308,12 +6326,31 @@ def build_threebox():
         # Half a cylinder over the doors: the same section and the same width from the dome to the taper.
         for t in (0.33, 0.66):
             greenhouse.append(cockpit_station(lerp(roof_front, barrel_end, t), cabin_top, kFull))
-        # Half a cone from the taper to the ridge on the boot: the roof falls to just above the deck while the plan
-        # draws in to the sprite's ridge, so the cockpit ends as a wedge lying on the body instead of a cut-off box.
-        cone_top = belt + rise * 0.14
-        for t in (0.0, 0.25, 0.5, 0.75, 1.0):
-            greenhouse.append(cockpit_station(lerp(barrel_end, cockpit_rear, t), lerp(cabin_top, cone_top, t),
-                                              kFull * (1.0 - 0.73 * t)))
+        # The tail of the dome: the roof line comes down onto the deck instead of stopping in a wall standing on the
+        # boot (the old cone ended 26 mm over the boot's lid, a sharp lip across the back of the cockpit, user turn
+        # 778). The curve leaves the barrel level (no crease behind the seats) and levels off at the deck's own
+        # height, so the canopy runs into the bootwork; the last ring is buried under the lid and capped out of
+        # sight. The plan holds the sprite's own rear glass band over the screen (0.6 of the body's half at row 84,
+        # 0.541 at row 95, tools/cars/spritescan `rear_band`) and then draws in to the ridge the art ends on.
+        tail_glass = (rear_window_base - barrel_end) / max(1e-4, cockpit_rear - barrel_end)
+        rear_band_frac = clamp(float((glass.get("rear_band") or {}).get("half_rear") or 0.82), 0.30, kFull)
+
+        def tail_frac(t):
+            if t <= tail_glass:
+                return lerp(kFull, rear_band_frac, t / max(1e-4, tail_glass))
+            return lerp(rear_band_frac, kFull * 0.30, rake((t - tail_glass) / max(1e-4, 1.0 - tail_glass)))
+
+        def tail_station(z, top, frac):
+            deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
+            nearest = min(range(stations_count), key=lambda i: abs(stations_z[i] - z))
+            bottom = min(cabin_bottom, deck - 0.016, top - 0.006)
+            return (z, min(cabin_width, max(0.02, station_half_width(nearest, z) * frac)), bottom,
+                    max(top, bottom + 0.004))
+
+        for t in (0.0, 0.12, 0.26, 0.42, 0.58, 0.72, 0.84, 0.93, 1.0):
+            z = lerp(barrel_end, cockpit_rear, t)
+            deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
+            greenhouse.append(tail_station(z, lerp(cabin_top, deck - 0.006, rake(t)), tail_frac(t)))
     else:
         # Seven stations per screen (the smoothstep rise read as three visible facets at five, turn 360), a five
         # station roof arc and four along the rear screen: the roof arc and the rear screen are gentle curves, and
@@ -6556,6 +6593,19 @@ def build_threebox():
                 side_panel(z0, z1, side, DOOR_GLASS_FIRST + span["index"])
 
     def cabin_material(z, y, n, band, x=0.0):
+        if bubble:
+            # The Stinger's door runs up into the cockpit's own wall (user, turn 778): the dome's flank over a
+            # doorway is that door's paint, so the door is one panel from the sill to the window's top edge and
+            # carries its window with it. `band >= 0` is the wall between the belt and the roof rail (the ring
+            # below the belt is buried in the tub's lid and would cross it, car_paint/car_paint_door), and the
+            # arch's own ring at 50 degrees (the face below it reads |n.x| 0.56 on this ellipse, the one above
+            # 0.42) is the window's top — the pane's own top edge (side_y1) sits on it within a millimetre — so
+            # the crown above stays paint and the roof does not swing with the door.
+            if band >= 0 and abs(n.x) > 0.50:
+                span = door_at(1.0 if x > 0.0 else -1.0, z)
+                if span is not None:
+                    return DOOR_FIRST + span["index"]
+            return PAINT
         if glass_panels:
             # Every pane is a panel of its own (build_glass_panels), so the cabin itself is all paint.
             return PAINT
@@ -6741,12 +6791,18 @@ def build_threebox():
                                        canopy_glass_outer, mat, corner=0.022, side=side, round_inner=False,
                                        round_front=False, out_hint=canopy_hint)
     elif bubble:
+        def bubble_arch(half, bottom, top):
+            """The bubble's arch section: the widest line is the belt, and a tail station whose crown has already
+            come down to the belt's own height keeps its widest line half way up instead — with the belt it squeezed
+            the whole arc into the top two millimetres and the crown came out as a fan of needle triangles."""
+            return arch_section(half, bottom, top, min(belt, bottom + (top - bottom) * 0.5))
+
         loft_dome([(z, half, bottom, top, 1.0) for z, half, bottom, top in greenhouse], cabin_material,
-                  section_of=lambda half, bottom, top, _scale: arch_section(half, bottom, top, belt),
+                  section_of=lambda half, bottom, top, _scale: bubble_arch(half, bottom, top),
                   extra_levels=(belt, roof_rail), warp_z=windscreen_warp)
 
         def bubble_section_of(station):
-            return arch_section(station[1], station[2], station[3], belt)
+            return bubble_arch(station[1], station[2], station[3])
 
         def bubble_top_at(z):
             """The dome's roof line at z (the cockpit stations it was lofted through), for a part that has to lie on

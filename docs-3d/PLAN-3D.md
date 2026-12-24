@@ -2366,3 +2366,17 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      (`kBakeShadeFromNormal` = brak), `SceneFaceShade` unshaded tylko dla `normal.z > 0.2`, a AO „w górę" liczone
      też dla lic zwróconych w dół. Pomiar: sufit 22.7/16.7/10.4 kontra ściany 21.5/17.4/13.3 i 17.0/13.8/10.5
      (1.06×, było 1.91×); ulice, dachy i ściany bez zmian; 17 map bez zmian liczby rzędów (64 287).
+
+781. Stinger (46, `bubble`) przemodelowany: zamiast stożka kończącego się 26 mm nad klapą (ostra warga z tyłu
+     kokpitu) dziewięć stacji `tail_frac`/`tail_station` — linia dachu schodzi `rake(t)` do wysokości pokrywy
+     minus 6 mm i ostatni pierścień jest schowany pod klapą; plan trzyma pas tylnej szyby ze sprite'a
+     (`rear_band.half_rear` 0.541) i dopiero potem zwęża się do grzbietu — szyba tylna w rzędzie 95 z połową
+     0.0743 → 0.1224 (art 0.127). Drzwi wchodzą w ścianę kabiny (`cabin_material`: `band >= 0` i `abs(n.x) > 0.50`
+     → `DOOR_FIRST + n`), więc panel drzwi idzie od progu do górnej krawędzi okna (y 0.063..0.281) i niesie swoją
+     szybę; korona dachu zostaje lakierem. `bubble_arch` (szersza linia w połowie wysokości, gdy korona stacji
+     spadła do pasa) usuwa igłowe trójkąty w ogonie. Listwy błotników (`arch_lip_ring`, wspólne dla
+     `arch_lip_faces`/`arch_lip_width`): grzbiet listwy (12.8 mm) schodzi do `offset * 1.25` (5 mm) na
+     `ARCH_LIP_END_TAPER = 0.45` rad przy obu końcach pierścienia — koniec z otwartymi „uszami" na błotnikach;
+     pierścienie 3.6/6.4 mm bez zmian, promienie pełne (bez igieł). Pomiar: 53 z 83 modeli przebudowane, carcheck
+     83 / 0, plan 0.9755 → 0.9755 bez strat, `--intersect` 0, `--overlaps` 335 (bez zmian), `--doors` czysto,
+     `test_build_car.py` przechodzi dla 001 i 046.

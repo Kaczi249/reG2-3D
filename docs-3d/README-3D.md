@@ -7598,3 +7598,19 @@ band, no red bar. The frontend pages keep the bar (`frontend_page.cpp`). MAP and
 - **Aim camera** (`sAimCam`): boom −22 %, lens −16 %, 0.13 cells over the right shoulder, view follow stiffened to
   18 ms while aiming; eased in 0.04 s / out 0.09 s from the aim mode alone (the right-button zoom was removed;
   `state` reports `aim=`).
+
+- **Stinger cockpit tail** (turn 781, `build_car.py` `tail_station`/`tail_frac` in the `bubble` branch): the
+  bubble's rear is a smooth curve from the barrel down to the deck's own height (the last ring buried 6 mm under the
+  lid and capped out of sight) instead of a cone ending 26 mm over the boot; the plan holds the sprite's rear glass
+  band (`glass.rear_band.half_rear`) and then draws in to the ridge. Rear glass half at row 95 measures 0.74 →
+  0.122 of the body half (art 0.127). `bubble_arch` keeps the arch's widest line half way up when a tail station's
+  crown has fallen to the belt (it used to squeeze the whole arc into 2 mm and fan the crown into needle triangles).
+- **Stinger door into the dome** (turn 781, `cabin_material`): over a doorway the dome's wall between the belt and
+  the roof rail (`band >= 0`, `abs(n.x) > 0.50`) is the door's own paint (`car_paint_door_<n>`), so the door runs
+  from the sill to the window's top edge and carries its `car_glass_door_<n>` pane; the crown stays paint, the ring
+  below the belt stays paint (it is buried in the tub's lid and crossed it otherwise).
+- **Fender-lip ends** (turn 781, `arch_lip_ring`, used by `arch_lip_faces` and `arch_lip_width`): the flare's crest
+  (the middle ring, 12.8 mm proud) comes down to `ARCH_LIP_OFFSET * 1.25` (5 mm) over `ARCH_LIP_END_TAPER` 0.45 rad
+  at each end of the ring, so a lip no longer finishes in an open tab standing off the flank; the inner (3.6 mm) and
+  outer (6.4 mm) rings and all three radii are unchanged. Fleet plan IoU unchanged (0.9755), `--intersect` 0,
+  `--overlaps` 335, `--doubles` 0.

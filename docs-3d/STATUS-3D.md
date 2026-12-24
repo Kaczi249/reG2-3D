@@ -27154,3 +27154,44 @@ the right 17.0/13.8/10.5 — **1.06×** the walls (was 1.91×); the passage's br
 over the walls. Street view (`tp 116.5 130.5`, h 12, clear): roads, roofs and walls unchanged (the rule touches
 only faces turned down). The tunnel under the deck (116.5, 152.5) keeps its deck underside; its ceiling sits over
 an open storey, so the up-volume AO there is 1.0 as before.
+
+## Turn 781 — Stinger: cockpit tail into the boot, doors up into the dome, fender-lip tabs
+
+**What was wrong** (the user's model-viewer screenshot): three things on the Stinger (46, `bubble`) and one on the
+fleet. (1) The bubble's rear cone ended **26 mm over the boot's lid** in a vertical cap — a sharp lip across the back
+of the cockpit instead of a canopy running into the bodywork; the plan also drew in too early, so the rear glass
+(measured at rows 84..95, `rear_band.half_rear` 0.541) was pinched to a half width of 0.074 at row 95 against the
+art's 0.127. (2) The doors were a lower-body panel cut off at the belt: the painted flank stopped at y 0.190 while the
+cockpit wall above it was the body's own paint, so the door was not one piece with the cabin. (3) Every fender lip
+(`add_arch_lips`) ended at its own end angle with the full flare standing 12.8 mm off the flank — an open red tab at
+the front and rear of every wheel arch ("fragmenty błotników odstają od karoserii").
+
+**Fix** (`tools/models/blender/build_car.py`).
+- Bubble tail (`build_threebox`, the `elif bubble:` branch): the cone is gone; the rear is now a `tail_frac` /
+  `tail_station` curve over nine stations from `barrel_end` to `cockpit_rear`. The roof line leaves the barrel level
+  (`rake(t)`, zero slope — no crease behind the seats) and levels off at the **deck's own height minus 6 mm**, so the
+  canopy runs into the boot tangentially and its last ring is buried under the lid (capped out of sight). The plan
+  holds the sprite's rear glass band over the screen (`rear_band.half_rear` 0.541 of the body's half) and only then
+  draws in to the ridge. `bubble_arch` replaces the bare `arch_section(..., belt)` for the dome: a tail station
+  whose crown is already at the belt's height keeps its widest line half way up, or the whole arc squeezed into its
+  top 2 mm and the crown became a fan of needle triangles (paint slivers 27 → 41 on the car, was 51 without this).
+- Bubble door (`cabin_material`): the dome's flank over a doorway is the door's paint (`DOOR_FIRST + span["index"]`;
+  `band >= 0` = the ring between the belt and the roof rail, so the buried ring below the belt stays paint and does
+  not cross the tub's lid; `abs(n.x) > 0.50` = the arch's 50° ring, where the door pane's own top edge `side_y1`
+  sits within a millimetre) — the door is one panel from the sill to the window's top edge and carries its window
+  (`car_glass_door_N`), the crown above stays paint so the roof does not swing.
+- Fender lips (`arch_lip_ring`, shared by `arch_lip_faces` and `arch_lip_width`): the flare's crest (the middle ring,
+  12.8 mm proud) comes down to `offset * 1.25` (5 mm) over `ARCH_LIP_END_TAPER = 0.45` rad at each end of the ring,
+  smoothstep; the inner (3.6 mm) and outer (6.4 mm) rings keep their stand-off — pulled any closer to the flank the
+  ring's faces crossed the paint beside the arch on the vans (car_paint/car_trim on 004/021/058/067/068/076), and the
+  radii stay full so the bands stay quads instead of slivers.
+
+**Measured.** Stinger: rear glass half at row 88 **0.1190 → 0.1375**, row 92 0.0959 → 0.1321, row 95 **0.0743 →
+0.1224** (art `rear_band` 0.140 / 0.127); door paint `car_paint_door_0` now y 0.063..0.281 (was 0.063..0.190) with
+its glass y 0.210..0.280; dome tail crosses the deck instead of ending 26 mm above it; 6 918 tris (was 6 382).
+Fleet (83 rebuilt with 8 parallel Blender jobs, 0 failures): 53 models change (all carry fender lips), carcheck
+**83 cars, 0 flagged**, mean plan IoU 0.9755 → **0.9755** (v5: no car loses, 41 gains +0.0009, 33 +0.0005, 5
++0.0004, 48 +0.0003), `audit_car_models.py` overhangs **0/83**, `--doubles` **0**, `--intersect` **0 pairs** (the
+door-on-dome faces first crossed the tub's lid, 30 pairs, hence the `band >= 0` rule), `--overlaps` **335** pairs
+(unchanged), `--doors` clean (glass 0.000 below panel top), slivers 19 311 → 19 326, `test_build_car.py` all checks
+passed on 001 and on 046.
