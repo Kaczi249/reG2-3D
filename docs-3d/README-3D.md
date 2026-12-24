@@ -7837,3 +7837,18 @@ are dropped by `PortWorld3D::MarkVulkanUploaded()` right after the upload (`mall
 stays, so culling and the draw lists keep working, and if the Vulkan cache is dropped the level is baked again by
 `BakeWorld` (`VulkanWorldReady()` / `InvalidateVulkanUpload()`). Switching RENDERER in the pause menu re-bakes as
 before (the copies are refilled) — both directions verified. `REG2_3D_MEM=1` prints the memory line.
+
+## Turn 798 — the Romero's cabin tail is a rounded cone (a section that arches off, one smooth plan, a rounded tip)
+
+The tapered tail of the Romero's greenhouse (turn 797) was lofted through the cabin's own `greenhouse_section`:
+a flat lid over ±0.90 of the half width with a rail radius of 18 % of the section height, and a plan taken from
+the sprite's V taper plus a C pillar, which bent at both ends of the band and finished in a flat 23 mm needle.
+`greenhouse_section` now takes `round_frac` (0..1): the rail radius grows to 0.80 of the section's height, the arc
+(`rail_w`) reaches the whole remaining half width so the wall stands vertical, and the level samples move from the
+wall onto the arc; the point count is the same at every value, so the loft still matches ring to ring. Over the
+tapered tail `build_threebox` feeds it `cone_t(z)` (0 at the roof's back edge → 1 at the buried tip), fades the
+crown with it and closes the lid from the roof's 0.90 slab to a 0.16 ridge. The tail's plan is one curve,
+`hypot(full0 * (1 - t)**1.30, tip)` (the roof's own plan at its last station, a rounded `max(0.008, 0.02·width)`
+tip), sampled at 15 stations with a cosine spacing; the rear screen over it is laid `wide=True`, so its edge is the
+section's widest line rather than the now-ridge lid edge (the split panes and the C pillars are as before). The
+other seven V-rear cars keep their geometry byte for byte.

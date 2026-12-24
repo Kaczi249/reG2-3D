@@ -27911,3 +27911,45 @@ build vs build z HEAD w worktree `/tmp/wt794`, biegi naprzemiennie):
 **Zostaje z audytu (t785):** GL-owy VBO i tekstury świata w trybie Vulkan (~100 MB VRAM — zwolnienie, jak kopii CPU,
 wymaga przebudowy poziomu przy powrocie do GL), mniejsze mapy cieni (decyzja o jakości), sort batchy świata (wczesny
 z-test), cień chmur jako tekstura, fence zamiast `vkQueueWaitIdle`.
+
+## Turn 798 — Romero: the cabin's tail is a cone, not a flat-topped tent (a rounded section, one smooth plan, a rounded tip)
+
+**What was wrong** (the user: "tył kabiny to powinien być bardziej jak rożek, obecny kształt jest zbyt kanciasty").
+Turn 797's cone was made of the roof's own section: `greenhouse_section` gives a cabin a **flat lid** over
+`±top_w` (0.90 of the half width here) with a rail radius of only 18 % of the section height, and the tail carried
+that flat slab and its two sharp lid corners all the way down to the boot. The plan came from the sprite's V taper
+plus a C pillar (`(rw_taper_frac(z) + 0.10) * station_half_width`): the taper bends where the sprite's band ends,
+the ramp off the roof's width added a third bend, the stations at 0.2344 → 0.4477 numbered only nine (long chords),
+and past the V's apex `rw_taper_frac` is 0, so the last 5 cm were a flat **needle** 0.0235 wide. Measured sections
+at z 0.36: half 0.0673, lid 0.035 wide with a 12 mm corner radius — read from behind as a faceted pyramid.
+
+**Fix** (`build_car.py`, all of it gated on `shape == "tapered"` / `cone_tail_end > 0`, the other seven
+`rear_wedge` cars byte-identical):
+- `greenhouse_section(..., round_frac=0.0)`: turns the slab into an arch — the rail's radius grows from `h·0.18`
+  to `h·0.80`, the arc reaches the whole remaining half width (`rail_w`, so the wall becomes vertical), the level
+  samples move from the wall onto the arc (`wall_steps` 4 → 1 of the 8) and the crown the arc carries is faded by
+  the caller. The point count is unchanged at every value (1 + wall + rail + levels + centre, mirrored = 23), so
+  the loft still matches ring to ring and the tail can blend into the arch station by station.
+- `cabin_section_at` passes `round_frac=cone_t(z)` (0 at the roof's back edge → 1 at the cone's tip) and
+  `crown=cabin_crown * (1 - ct)`; `cabin_top_scale_at` closes the lid over the same fraction (`lerp(ts, 0.16,
+  cone_t)`), so the roof's 0.90 slab becomes a 16 % ridge at the tip instead of a flat top.
+- the tail's plan is one smooth curve, `hypot(full0 * (1 - t) ** 1.30, tip)` — `full0` is the roof's own plan at
+  its last station (`cabin_base_half(roof_back, 1 - roof_plan_taper*sin(0.9π))`, so the loft has no bulge to step
+  out of), `tip = max(0.008, width * 0.020)` rounds the last 2.5 cm, and the curve starts with zero slope. 15
+  stations with a cosine spacing (was 9), the last ring buried under the boot lid as before.
+- the rear screen panel over the tapered tail is laid `wide=True`: its edge is the section's widest line instead of
+  the lid edge (`pts[-2][0]`, which has now closed to a ridge and clipped the pane to a strip); the 2-pane split,
+  the sprite's V taper (`rw_taper_frac`) and the C pillars (~36 % of the half at the band's start, as the sprite
+  draws them) are unchanged.
+
+**Measured.** Romero 4 348 → **4 822 triangles**, 13 materials, box 0.500 × 0.367 × 1.046; `carcheck`: plan IoU
+**0.980** (0.9795), post yes / split yes, door span 0.012, fleet mean 0.9754, 83 cars **0 flagged**. Fleet build
+(83 specs, 8 threads) against HEAD changes **only `car_000.glb`** (051/056 in the worktree are another session's).
+`audit_car_models.py`: overhangs **0/83**, `--doubles` **0**, `--intersect` **0**, `--overlaps` **339** (unchanged),
+`--doors` clean; slivers on 0: `car_paint` **265 → 147**, `car_glass` 24 → 57, `car_trim` 14, doors 6 each (the 15
+station rings on the tail cost triangles, the longer rounded arcs cost a few glass slivers — no double, no
+crossing). `test_build_car.py` passes. Hidden run `[models3d] 139 models, 629 262 triangles, 0 failed` (+474, the
+Romero). Test stand (`REG2_3D_TESTCAR=0`, skin 0): the tail reads as a rounded cone in the sprite's paint.
+`wall_columns=True` was tried and dropped: the section has two coincident points where the clamped belt/roof_rail
+levels collapse at a low tail station (`clamp_band_levels`), and the duplicate columns that made 8 doubled glass
+triangles.

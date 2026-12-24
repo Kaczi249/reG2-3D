@@ -2499,3 +2499,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      utrata cache'u Vulkanu przebudowuje poziom (`BakeWorld`). Nowy przyrząd `REG2_3D_MEM=1` (`[mem]` co 120 klatek).
      Ukryty bieg: RSS Vulkan 471–482 → 357–366 MB, VRAM w grze 5364–5761 → 4778–5090 MB, GL bez zmian; obraz vs GL
      dzień 0.18/255, noc 0.05, 2D 0.13; przełączanie RENDERER w obie strony bez błędów.
+- 798: Romero (0) — tył kabiny jako stożek, nie namiot z płaską pokrywą: `greenhouse_section(..., round_frac=0.0)`
+  (promień krawędzi `h·0.18` → `h·0.80`, łuk na całą pozostałą szerokość `rail_w`, próbki ze ściany na łuk, liczba
+  punktów bez zmian — loft dopasowuje pierścienie wierzchołek w wierzchołek), `cabin_section_at` podaje
+  `round_frac = cone_t(z)` i `crown = cabin_crown * (1 - ct)`, `cabin_top_scale_at` zamyka płaską pokrywę
+  (`lerp(ts, 0.16, cone_t)`); plan to jedna gładka krzywa `hypot(full0 * (1 - t)**1.30, tip)` (koniec igły 0.0235
+  i załamania V zniknęły, 15 stacji zamiast 9), szyba tylna `wide=True` (krawędź to najszersza linia przekroju,
+  nie brzeg pokrywy; podział i słupek C bez zmian). Pomiar: 4 348 → 4 822 trójkąty, carcheck 83/0 (plan 0.980,
+  słupek tak), `--intersect` 0, `--overlaps` 339, `--doubles` 0, slivers car_paint 265 → 147 / car_glass 24 → 57,
+  w buildzie floty zmienia się tylko `car_000.glb`; ukryty bieg 139 modeli / 629 262 trójkąty / 0 błędów.
