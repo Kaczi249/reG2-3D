@@ -2595,13 +2595,33 @@ void Begin()
     gl.glDisable(GL_SCISSOR_TEST);
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     // The depth is cleared, the colour comes from the gradient: a flat clear could not give the fog a horizon.
+    // Turn 786: the sky itself is no longer drawn here — DrawSky runs after the opaque world (see there).
     const Sun clearSun = EffectiveSun();
     gl.glClearColor(clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ, 1.0f);
     gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    gl.glDisable(GL_DEPTH_TEST);
+}
+
+// Turn 786: the sky after the opaque world instead of before it. The sky is the background, so every pixel the
+// geometry already wrote (depth below the cleared 1.0) can never show it; with the depth test on (LEQUAL against
+// the cleared 1.0) and the sky vertex stage at the far plane (sky.vert.glsl writes z = w) only the sky the frame
+// actually shows is shaded — the 16-step, 5-octave cloud march used to run for the whole screen. The picture is
+// the same pixel for pixel (the sky is the same function of the same values, the clear still holds the gradient).
+void DrawSky()
+{
+    if (!sReady || VulkanOnly())
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    gl.glEnable(GL_DEPTH_TEST);
+    gl.glDepthFunc(GL_LEQUAL);
+    gl.glDepthMask(GL_FALSE);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_CULL_FACE);
     gl.glUseProgram(sSkyProgram.mId);
     // The gradient is the weather's palette at the clock's hour: the clock scales both colours and tints them
     // (warm at dawn and dusk, cool at night), the same numbers CurrentSkyParams hands the Vulkan sky.
+    const Sun clearSun = EffectiveSun();
     const SkyGradient sky = WeatherSky();
     gl.glUniform3f(sSkyTop, sky.mTop.mX, sky.mTop.mY, sky.mTop.mZ);
     gl.glUniform3f(sSkyHorizon, clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ);
@@ -2625,7 +2645,8 @@ void Begin()
     gl.glBindVertexArray(sSkyVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindVertexArray(0);
-    gl.glEnable(GL_DEPTH_TEST);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDepthFunc(GL_LESS);
 #if defined(REG2_VK3D)
     // The API's "vksky <file.png>": the same sky, with the same camera and the same values, rendered by the Vulkan
     // backend (vk3d.cpp, docs-3d/VULKAN-3D.md) so the two paths can be compared pixel by pixel.

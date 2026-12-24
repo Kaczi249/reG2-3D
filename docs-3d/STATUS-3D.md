@@ -27397,3 +27397,54 @@ overhangs **0/83**, `--doubles` **0**, `--intersect` **0** pairs on all 83 (was 
 `test_build_car.py` passes on 001 and 068. Hidden run: `[models3d] 139 models, 601 788 triangles, 0 failed`; the
 test stand (`REG2_3D_TESTCAR=68`, skin 61) shows the bonneted nose with its barred grille and round lamps and the
 two-pane windscreen in game.
+
+## Turn 788 — optymalizacje z audytu (t785): RAM −101 MB, nocne cienie lamp −82 %, niebo po geometrii, pauza bez passów 3D, hash sprite'ów
+
+Wszystko bez zmiany obrazu (A/B na zrzutach z `REG2_3D_WEATHER=clear`: dzień i noc średnia różnica 0.02/255,
+0.08–0.11 % pikseli > 4 to animowane postacie/ruch; pauza 0.003; na Vulkanie klatki z `REG2_3D_VKFRAMEDUMP`
+średnia 32.5 dzień / 14.2 noc, jak GL). Pomiar A/B: dwa buildy (HEAD i z zmianami), ta sama maszyna, ukryty
+bieg, `bil`, `tp 44.5 102`, TPP, dist 4, 2560×1440, `REG2_3D_PROF=1 REG2_3D_STATS=1`.
+
+**Co i gdzie.**
+- **Kopie CPU świata tylko dla Vulkanu** (`port/3D/options3d.cpp` `ComputeState`: `sVulkanRetain = vulkanOn`).
+  Na desktopie `sVulkanRetain` było zawsze prawdą (turn 353), żeby przełączenie RENDERER nie ładowało poziomu
+  od nowa — 89 MB (`sBatchVerts` 38 MB + kafle i bump 51 MB) leżało bezczynnie w domyślnym GL. Teraz
+  `port/3D/world3d.cpp` `VulkanDataRetained()` / `ReleaseRetained()` (zwalnia kopie i ich pojemność po powrocie
+  do GL; `sBatchVerts` zostaje, gdy `REG2_3D_PICK`), a `BakeWorld` (`port/3D/frame3d.cpp`) widzi zmianę:
+  przejście na Vulkan robi `Reset(true)` + przebudowę (kafle i GL-owe obiekty budowane od nowa), powrót do GL
+  zwalnia kopie.
+- **Zwarta lista pick** (`port/3D/world3d.cpp`): po bake (`Build` → `CompactPickTris`) `sPickTris` (80 B ×
+  358 045 = 28.6 MB) zamieniane na `PickTriangle` 40 B (współrzędne i uv jako int16: 1/64 komórki, 1/256 texela)
+  = 14.3 MB; `PickAt`, `PickScreen`, `MapTriangleAt` dekodują po jednym rekordzie. Stara kopia zwalniana przez
+  swap (nie `clear()`).
+- **Cienie lamp na ścieżce GL** (`frame3d.cpp`, pętla lamp): stagger `(sFrameCounter + slot) % period` (domyślnie
+  4, `REG2_3D_VKLAMPPERIOD`) był bramkowany `PortPass3D::ModelCaptureArmed()` (tylko walka capture Vulkanu).
+  Teraz działa też w GL: kafelek, któremu ruszyły się tylko castery, trzyma mapę sprzed ≤ 3 klatek; światło,
+  które się przesunęło, jest jak dotąd rysowane od razu.
+- **Niebo po geometrii** (`port/3D/pass3d.cpp` `Begin` → nowe `DrawSky`, `port/3D/frame3d.cpp` po
+  `PortWorld3D::Draw`, `port/3D/vk3d.cpp` rysunek `mSkyPipeline` po pętli świata przed `gpuStamp(2)`,
+  `port/3D/shader/sky.vert.glsl`: `z = w` = daleki plan, pipeline sky: depth test `LESS_OR_EQUAL`, bez zapisu
+  głębi). Niebo jest tłem: z testem głębi marż chmur (16 kroków × 5 oktaw) liczy się tylko dla pikseli, których
+  świat nie zakrył. `glworld`/`vkworld` dalej mają niebo (DrawSky przed `PumpWorldShots`).
+- **Pauza nie renderuje 3D** (`frame3d.cpp` `PresentTpp`, po wczesnym wyjściu 2D): tło pauzy jest nieprzezroczyste
+  (`kBackdropShade 0xFF303030`, `DrawBackdrop` na cały ekran), więc przy `PortPauseMenu::IsOpen()` cała klatka 3D
+  (cienie, odbicie, świat, modele, post, composite) jest pomijana; `REG2_3D_NOPAUSESKIP=1` wraca do starego
+  zachowania.
+- **Hash sprite'ów** (`port/3D/models3d_draw.cpp`): `std::unordered_map<const void*, int> sSpriteIndex` obok
+  `sSpriteTextures` (jak `sTextureIndex` w `vk_models.cpp` z turn 689); `FindSpriteTexture`, `FindSpriteClass`,
+  `FindSpriteRim`, `FindSpriteEntry` nie skanują już wektora liniowo (5 lookupów na draw modelu).
+
+**Zmierzone (A/B, ten sam skrypt, `REG2_3D_WEATHER=clear`).**
+- RSS: **513 → 412 MB** (−101 MB, −20 %; drugi bieg 385 MB). Vulkan (z kopiami): 488 MB.
+- Noc 22 h: `lamp shadows` **3.6–4.1 → 0.63–0.75 ms**, CPU/klatkę **14.84 → 10.78 ms** (−27 %), fps 68.7 → 92.3.
+- Dzień 12 h: CPU/klatkę 7.03 → 6.86–7.39 ms (szum ruchu), `world` (z niebem) 0.44–0.52 → 0.50–0.57 ms.
+- Pauza: CPU procesu na sekundę **493 → 93 ms/s** (−81 %), zrzut pauzy identyczny (0.003/255).
+- Vulkan: GPU `sky+world` (dzień/noc, `REG2_3D_VKGPU=1`): **2.28–2.33 → 1.29–1.33 ms** (−1 ms, −44 %).
+- Zrzuty ekranu przed/po (dzień, noc, pauza, powrót z pauzy): różnice tylko na ruchomych obiektach; w nowym
+  buildzie powrót z pauzy jest identyczny z obrazem przed pauzą (0.11), w starym obraz dryfował w czasie pauzy
+  (2.0, 33 % pikseli — pod nieprzezroczystym tłem).
+- `progress` toru `git diff --stat port/3D`: 9 plików; `tools/build3d.sh` linkuje.
+
+**Zostało z audytu (t785, następne tury):** GL VBO/tekstury świata nieużywane w trybie Vulkan (−106 MB VRAM),
+odbicie GL w 1/2 rozdzielczości, drugi egzemplarz mapy (tint), sort batchy świata, cień chmur jako tekstura,
+A/B rozmiarów map cienia (8192 → 4096), draw calls modeli / instancing, fence zamiast `vkQueueWaitIdle`.

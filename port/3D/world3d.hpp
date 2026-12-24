@@ -145,6 +145,12 @@ unsigned int TileArtVersion();
 // The shadow maps are cached against this number: every bake and every door that moves lets the light in elsewhere.
 unsigned int ShadowVersion();
 void InvalidateShadows();
+// Turn 786: whether the CPU copies the Vulkan world pass uploads from (the batches' vertices and the tiles' pixels
+// and relief maps) are held, and the drop when the renderer goes back to OpenGL — the GL draw samples its own
+// textures and VBO, so those copies are the Vulkan pass's alone.
+bool VulkanDataRetained();
+void ReleaseRetained();
+
 // The batches and tiles, in the order the GL draw uses. Zero batches when the run did not retain the CPU copy.
 int VulkanBatchCount();
 bool VulkanBatchAt(int index, VulkanBatch* pOut);

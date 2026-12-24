@@ -261,6 +261,8 @@ GLuint CaptureSoftFxDepth(const GLFuncs& gl);
 
 // Binds the target, sets the viewport and clears it to the sky. The passes draw between this and Compose.
 void Begin();
+// Turn 786: the sky, drawn after the opaque world at the far plane with the depth test on.
+void DrawSky();
 
 // Draws the finished target into the game's own frame with the renderer's own pipeline state dropped, so the HUD
 // the game draws next lands on top of it.

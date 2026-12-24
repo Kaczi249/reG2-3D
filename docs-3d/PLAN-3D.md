@@ -2414,3 +2414,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      nimi, tablica na zderzaku) zastępuje płaską płytę grilla; lusterka na przednim narożniku kabiny. Pomiar:
      12 modeli, 60 200 → 66 590 trójkątów, carcheck 83 / 0, plan 0.9755 → 0.9755, `--intersect` 0, `--overlaps`
      343 (+8), `--doubles` 0, w grze 139 modeli / 0 błędów.
+- 788: optymalizacje z audytu (t785) — RAM −101 MB (RSS 513 → 412 MB): `sVulkanRetain = vulkanOn` (kopie CPU
+   świata tylko dla Vulkanu, `ReleaseRetained` + przebudowa przy zmianie RENDERER), `PickTriangle` 80 → 40 B
+   (14.3 MB), hash sprite'ów (`sSpriteIndex`); nocne `lamp shadows` 3.6–4.1 → 0.63–0.75 ms i CPU/klatkę
+   14.84 → 10.78 ms (stagger `VKLAMPPERIOD` także na ścieżce GL); niebo rysowane po świecie z testem głębi
+   (`DrawSky`, Vulkan `sky+world` GPU 2.3 → 1.3 ms); pauza pomija całą klatkę 3D (CPU 493 → 93 ms/s,
+   `REG2_3D_NOPAUSESKIP=1`); obraz identyczny (A/B zrzuty 0.02/255).

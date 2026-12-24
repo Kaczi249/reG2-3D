@@ -7662,3 +7662,30 @@ headlamps at `lamp_px` (chrome bezel `tube` + `lamp_dome(..., sides=14)`) with a
 plate on the bumper's face; the pieces stack in depth and never interpenetrate (`--intersect` 0). The `add_lamps`
 front dome pair is skipped for such a van (`front_hook`), and its mirrors sit at `cab_rake + 0.015`, 20 % up the
 window band. `lamp_dome(centre, width, height, depth, material, face=-1.0, sides=8)` takes the lens polygon count.
+
+## Turn 788 — performance pass from the turn 785 audit
+
+No visual change (A/B screenshots with `REG2_3D_WEATHER=clear`: mean 0.02/255 day and night, 0.08–0.11 % of
+pixels > 4 are animated bodies; the pause picture 0.003).
+
+- **World CPU copies only for Vulkan** (`options3d.cpp` `ComputeState`: `sVulkanRetain = vulkanOn`; `world3d.cpp`
+  `VulkanDataRetained()` / `ReleaseRetained()`; `frame3d.cpp` `BakeWorld`): the OpenGL renderer no longer holds
+  `sBatchVerts` (38 MB) and the tile pixels + relief maps (51 MB) — RSS 513 → 412 MB. Picking VULKAN in the menu
+  re-bakes the level (`Reset(true)` + `Build`), going back to OPENGL frees the copies (`sBatchVerts` stays under
+  `REG2_3D_PICK`).
+- **Compact pick list** (`world3d.cpp` `CompactPickTris`): after the bake the 358 045 `RawTriangle`s (80 B) are
+  stored as `PickTriangle` (40 B: int16 world × 64, uv × 256, 1 flag byte) — 28.6 → 14.3 MB; `PickAt`,
+  `PickScreen` and `MapTriangleAt` decode one record at a time.
+- **Lamp shadow catch-up stagger on the GL path too** (`frame3d.cpp`): the `REG2_3D_VKLAMPPERIOD` stagger
+  (default 4, slot-staggered) was gated on the Vulkan capture walk (`ModelCaptureArmed`) and now also skips a
+  GL lamp tile whose light stayed put and whose casters alone moved; a tile whose light moved is still drawn at
+  once. Night `lamp shadows` 3.6–4.1 → 0.63–0.75 ms, CPU/frame 14.84 → 10.78 ms.
+- **Sky after the opaque world** (`pass3d.cpp` `Begin` + `DrawSky`, `frame3d.cpp` after `PortWorld3D::Draw`,
+  `vk3d.cpp` the sky draw after the world batch loop, `shader/sky.vert.glsl` z = w, Vulkan sky pipeline depth
+  test `LESS_OR_EQUAL` without write): the cloud march (16 steps × 5 octaves) runs only where the depth is still
+  the cleared 1.0. Vulkan GPU `sky+world` stage 2.28–2.33 → 1.29–1.33 ms.
+- **Pause skips the 3D frame** (`frame3d.cpp` `PresentTpp`): the pause backdrop is opaque (`kBackdropShade
+  0xFF303030`), so nothing of the 3D picture under it can be seen; while `PortPauseMenu::IsOpen()` the whole 3D
+  frame is skipped. CPU while paused 493 → 93 ms/s. `REG2_3D_NOPAUSESKIP=1` renders under the pause again.
+- **Sprite texture hash** (`models3d_draw.cpp` `sSpriteIndex`): `FindSpriteTexture`, `FindSpriteClass`,
+  `FindSpriteRim`, `FindSpriteEntry` hash instead of scanning `sSpriteTextures` linearly.

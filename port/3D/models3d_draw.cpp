@@ -21,6 +21,7 @@
 #include <map>
 #include <numeric>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace PortModels3DDraw
@@ -270,7 +271,17 @@ struct SpriteTex
     float mSheetPlanW, mSheetPlanH, mSheetTop;
 };
 std::vector<SpriteTex> sSpriteTextures;
+// Turn 788: key -> index into sSpriteTextures. Every lookup used to scan the vector linearly (five lookups a model
+// draw, over a cache that grows with every sprite the session meets); FindSpriteEntry/FindSpriteTexture/... now
+// hash, as vk_models' texture table does since turn 689.
+std::unordered_map<const void*, int> sSpriteIndex;
 std::vector<std::pair<const void*, const void*>> sSpriteUploaded;
+
+static int FindSpriteIndex(const void* pKey)
+{
+    const std::unordered_map<const void*, int>::const_iterator it = sSpriteIndex.find(pKey);
+    return it == sSpriteIndex.end() ? -1 : it->second;
+}
 // The GL function table of the live context, for freeing the per-level sprite textures in ResetLevel.
 const GLFuncs* sGl;
 std::vector<GpuModel> sModels;
@@ -2875,39 +2886,36 @@ bool Ensure(const GLFuncs& gl)
 // Finds an uploaded sprite texture and its opaque rectangle; false when the key is not one.
 bool FindSpriteTexture(const void* pKey, GLuint* pId, float rect[4], float texel[2] = nullptr)
 {
-    for (size_t i = 0; i < sSpriteTextures.size(); i++)
+    const int index = FindSpriteIndex(pKey);
+    if (index < 0 || static_cast<size_t>(index) >= sSpriteTextures.size())
     {
-        if (sSpriteTextures[i].mKey == pKey)
-        {
-            if (pId)
-            {
-                *pId = sSpriteTextures[i].mId;
-            }
-            if (rect)
-            {
-                memcpy(rect, sSpriteTextures[i].mRect, sizeof(sSpriteTextures[i].mRect));
-            }
-            if (texel)
-            {
-                memcpy(texel, sSpriteTextures[i].mTexel, sizeof(sSpriteTextures[i].mTexel));
-            }
-            return true;
-        }
+        return false;
     }
-    return false;
+    const SpriteTex& entry = sSpriteTextures[static_cast<size_t>(index)];
+    if (pId)
+    {
+        *pId = entry.mId;
+    }
+    if (rect)
+    {
+        memcpy(rect, entry.mRect, sizeof(entry.mRect));
+    }
+    if (texel)
+    {
+        memcpy(texel, entry.mTexel, sizeof(entry.mTexel));
+    }
+    return true;
 }
 
 // The per-pixel class map of an uploaded sprite (0 when the key is not one or has no map yet).
 static GLuint FindSpriteClass(const void* pKey)
 {
-    for (size_t i = 0; i < sSpriteTextures.size(); i++)
+    const int index = FindSpriteIndex(pKey);
+    if (index < 0 || static_cast<size_t>(index) >= sSpriteTextures.size())
     {
-        if (sSpriteTextures[i].mKey == pKey)
-        {
-            return sSpriteTextures[i].mClassId;
-        }
+        return 0;
     }
-    return 0;
+    return sSpriteTextures[static_cast<size_t>(index)].mClassId;
 }
 
 // The rim textures of an uploaded sprite (0 when the key is not one or its sprite is too small to have a rim), with
@@ -2923,19 +2931,18 @@ struct SpriteBands
 
 bool FindSpriteRim(const void* pKey, SpriteBands* pBands)
 {
-    for (size_t i = 0; i < sSpriteTextures.size(); i++)
+    const int index = FindSpriteIndex(pKey);
+    if (index < 0 || static_cast<size_t>(index) >= sSpriteTextures.size())
     {
-        if (sSpriteTextures[i].mKey == pKey)
-        {
-            pBands->mRim = sSpriteTextures[i].mRimId;
-            pBands->mEnd = sSpriteTextures[i].mEndId;
-            pBands->mRimColumns = static_cast<float>(sSpriteTextures[i].mRimColumns);
-            pBands->mEndRear = static_cast<float>(sSpriteTextures[i].mEndRear);
-            pBands->mEndFront = static_cast<float>(sSpriteTextures[i].mEndFront);
-            return true;
-        }
+        return false;
     }
-    return false;
+    const SpriteTex& entry = sSpriteTextures[static_cast<size_t>(index)];
+    pBands->mRim = entry.mRimId;
+    pBands->mEnd = entry.mEndId;
+    pBands->mRimColumns = static_cast<float>(entry.mRimColumns);
+    pBands->mEndRear = static_cast<float>(entry.mEndRear);
+    pBands->mEndFront = static_cast<float>(entry.mEndFront);
+    return true;
 }
 
 static int ClampInt(int v, int lo, int hi)
@@ -3766,14 +3773,12 @@ static void SetSpriteTexParams(const GLFuncs& gl, bool upscaled)
 
 static SpriteTex* FindSpriteEntry(const void* pKey)
 {
-    for (size_t i = 0; i < sSpriteTextures.size(); i++)
+    const int index = FindSpriteIndex(pKey);
+    if (index < 0 || static_cast<size_t>(index) >= sSpriteTextures.size())
     {
-        if (sSpriteTextures[i].mKey == pKey)
-        {
-            return &sSpriteTextures[i];
-        }
+        return nullptr;
     }
-    return nullptr;
+    return &sSpriteTextures[static_cast<size_t>(index)];
 }
 
 // The car sprite pixel analyzer. The sprite is already lit: the body paint is brighter on the roof and darker in
@@ -5885,6 +5890,7 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         failed.mSheetStale = false;
         failed.mSheetPlanW = failed.mSheetPlanH = failed.mSheetTop = 0.0f;
         sSpriteTextures.push_back(failed);
+        sSpriteIndex[pKey] = static_cast<int>(sSpriteTextures.size()) - 1;
         return &sSpriteTextures.back();
     }
     SpriteTex entry;
@@ -5986,6 +5992,7 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         entry.mEndFront = endFront;
     }
     sSpriteTextures.push_back(entry);
+    sSpriteIndex[entry.mKey] = static_cast<int>(sSpriteTextures.size()) - 1;
     SpriteTex* pEntry = &sSpriteTextures.back();
     if (getenv("REG2_3D_SPRITEBANDS"))
     {
@@ -10728,6 +10735,7 @@ void ResetLevel()
         }
     }
     sSpriteTextures.clear();
+    sSpriteIndex.clear();
     sSpriteUploaded.clear();
     ClearCarShadows();
     ClearPedShadows();

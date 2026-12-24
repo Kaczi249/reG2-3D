@@ -165,6 +165,67 @@ std::vector<RawTriangle> sCaptured;
 // The capture is freed once the batches own the geometry, but REG2_3D_PICK asks its question at draw time, when the
 // camera is known. Keeping a CPU copy is 14 MB, so only a run that asks for a pick pays for it.
 std::vector<RawTriangle> sPickTris;
+// Turn 786: the pick list after the bake, compact: cell coordinates and tile texels as 16-bit fixed point (world
+// * 64 = 1/64 cell, uv * 256 = 1/256 tile texel) and the flags in one byte. RawTriangle is 80 bytes and a level has
+// ~358 000 of them (28.6 MB held for the level — the MAP picture reads them too, turn 778); this record is 40 bytes
+// (14.3 MB). PickAt, PickScreen and MapTriangleAt decode one record at a time.
+struct PickTriangle
+{
+    const void* mTexture;
+    short mWorld[9];
+    short mUv[6];
+    unsigned char mFlags; // 1 alpha, 2 bake, 4 oneSided
+};
+std::vector<PickTriangle> sPickFast;
+
+short PickFixed(float v, float scale)
+{
+    const float x = v * scale;
+    return static_cast<short>(x < -32760.0f ? -32760.0f
+                            : (x > 32760.0f ? 32760.0f
+                            : (x < 0.0f ? x - 0.5f : x + 0.5f)));
+}
+
+void DecodePickTriangle(const PickTriangle& p, RawTriangle* pOut)
+{
+    pOut->mTexture = p.mTexture;
+    for (int i = 0; i < 9; i++)
+    {
+        pOut->mWorld[i / 3][i % 3] = static_cast<float>(p.mWorld[i]) * (1.0f / 64.0f);
+    }
+    for (int i = 0; i < 6; i++)
+    {
+        pOut->mUv[i / 2][i % 2] = static_cast<float>(p.mUv[i]) * (1.0f / 256.0f);
+    }
+    pOut->mShade = 1.0f;
+    pOut->mAlpha = (p.mFlags & 1) != 0;
+    pOut->mBake = (p.mFlags & 2) != 0;
+    pOut->mOneSided = (p.mFlags & 4) != 0;
+}
+
+void CompactPickTris()
+{
+    sPickFast.clear();
+    sPickFast.reserve(sPickTris.size());
+    for (size_t i = 0; i < sPickTris.size(); i++)
+    {
+        const RawTriangle& t = sPickTris[i];
+        PickTriangle c;
+        c.mTexture = t.mTexture;
+        for (int k = 0; k < 9; k++)
+        {
+            c.mWorld[k] = PickFixed(t.mWorld[k / 3][k % 3], 64.0f);
+        }
+        for (int k = 0; k < 6; k++)
+        {
+            c.mUv[k] = PickFixed(t.mUv[k / 2][k % 2], 256.0f);
+        }
+        c.mFlags = static_cast<unsigned char>((t.mAlpha ? 1 : 0) | (t.mBake ? 2 : 0) | (t.mOneSided ? 4 : 0));
+        sPickFast.push_back(c);
+    }
+    // The bake's copy is the 28.6 MB; release its capacity, not only its size.
+    std::vector<RawTriangle>().swap(sPickTris);
+}
 // The triangle the last pick landed on, drawn as a marker: a pick that says "this triangle is on that pixel" is only
 // worth anything if the triangle can be seen to be there.
 bool sPickMarkerSet = false;
@@ -1623,6 +1684,7 @@ void Reset(bool sameLevel)
     sTriangleCount = 0;
     sCaptured.clear();
     sPickTris.clear();
+    sPickFast.clear();
     sByTexture.clear();
     sBatches.clear();
     sBatchState.clear();
@@ -2892,6 +2954,8 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     {
         sVulkanGeneration++;
     }
+    // Turn 786: the bake is over and nothing edits the pick list any more — turn it into its compact form.
+    CompactPickTris();
     return !sBatches.empty();
 }
 
@@ -3135,7 +3199,7 @@ void DrawDebugBoxes(const GLFuncs& gl)
 void PickScreen(float u, float v)
 {
     const PortPass3D::Camera& camera = PortPass3D::GetCamera();
-    if (!camera.mValid || sPickTris.empty())
+    if (!camera.mValid || sPickFast.empty())
     {
         return;
     }
@@ -3169,9 +3233,10 @@ void PickScreen(float u, float v)
         int best = -1;
         float bestT = 1e30f;
         float bestU = 0.0f, bestV = 0.0f;
-        for (size_t t = 0; t < sPickTris.size(); t++)
+        for (size_t t = 0; t < sPickFast.size(); t++)
         {
-            const RawTriangle& tri = sPickTris[t];
+            RawTriangle tri;
+            DecodePickTriangle(sPickFast[t], &tri);
             float e1[3], e2[3];
             for (int a = 0; a < 3; a++)
             {
@@ -3207,7 +3272,8 @@ void PickScreen(float u, float v)
         {
             break;
         }
-        const RawTriangle& tri = sPickTris[static_cast<size_t>(best)];
+        RawTriangle tri;
+        DecodePickTriangle(sPickFast[static_cast<size_t>(best)], &tri);
         float e1[3], e2[3];
         for (int a = 0; a < 3; a++)
         {
@@ -3376,7 +3442,7 @@ bool PickAt(float u, float v, PickResult* pOut)
     }
     *pOut = PickResult();
     const PortPass3D::Camera& camera = PortPass3D::GetCamera();
-    if (!camera.mValid || sPickTris.empty())
+    if (!camera.mValid || sPickFast.empty())
     {
         return false;
     }
@@ -3399,10 +3465,11 @@ bool PickAt(float u, float v, PickResult* pOut)
     }
     const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
     float bestT = 1e30f;
-    const RawTriangle* pBest = NULL;
-    for (size_t t = 0; t < sPickTris.size(); t++)
+    int bestIndex = -1;
+    for (size_t t = 0; t < sPickFast.size(); t++)
     {
-        const RawTriangle& tri = sPickTris[t];
+        RawTriangle tri;
+        DecodePickTriangle(sPickFast[t], &tri);
         float e1[3], e2[3];
         for (int a = 0; a < 3; a++)
         {
@@ -3428,17 +3495,19 @@ bool PickAt(float u, float v, PickResult* pOut)
             continue;
         }
         bestT = hitT;
-        pBest = &tri;
+        bestIndex = static_cast<int>(t);
     }
-    if (!pBest)
+    if (bestIndex < 0)
     {
         return false;
     }
+    RawTriangle best;
+    DecodePickTriangle(sPickFast[static_cast<size_t>(bestIndex)], &best);
     float e1[3], e2[3];
     for (int a = 0; a < 3; a++)
     {
-        e1[a] = pBest->mWorld[1][a] - pBest->mWorld[0][a];
-        e2[a] = pBest->mWorld[2][a] - pBest->mWorld[0][a];
+        e1[a] = best.mWorld[1][a] - best.mWorld[0][a];
+        e2[a] = best.mWorld[2][a] - best.mWorld[0][a];
     }
     const float nx = e1[1] * e2[2] - e1[2] * e2[1];
     const float ny = e1[2] * e2[0] - e1[0] * e2[2];
@@ -3452,15 +3521,15 @@ bool PickAt(float u, float v, PickResult* pOut)
     pOut->mNormal[0] = nx / nlen;
     pOut->mNormal[1] = ny / nlen;
     pOut->mNormal[2] = nz / nlen;
-    pOut->mTexture = pBest->mTexture;
-    std::map<const void*, bool>::const_iterator holes = sTileHasHoles.find(pBest->mTexture);
-    pOut->mAlpha = pBest->mAlpha && holes != sTileHasHoles.end() && holes->second;
-    std::map<const void*, int>::const_iterator number = sTileNumber.find(pBest->mTexture);
+    pOut->mTexture = best.mTexture;
+    std::map<const void*, bool>::const_iterator holes = sTileHasHoles.find(best.mTexture);
+    pOut->mAlpha = best.mAlpha && holes != sTileHasHoles.end() && holes->second;
+    std::map<const void*, int>::const_iterator number = sTileNumber.find(best.mTexture);
     pOut->mTileNumber = number == sTileNumber.end() ? 0 : number->second;
     // Turn 680: the face itself — the bake's fill or the map's own face, the block face it belongs to (a hair inside
     // the block along the normal), the map's word and shape there, and the fill record that painted it.
-    pOut->mBake = pBest->mBake;
-    pOut->mOneSided = pBest->mOneSided;
+    pOut->mBake = best.mBake;
+    pOut->mOneSided = best.mOneSided;
     pOut->mDistance = bestT;
     int faceSide = 4;
     float px = pOut->mPoint[0], py = pOut->mPoint[1], pz = pOut->mPoint[2];
@@ -4312,6 +4381,37 @@ void InvalidateShadows()
     sShadowVersion++;
 }
 
+bool VulkanDataRetained()
+{
+    return sVulkanData;
+}
+
+void ReleaseRetained()
+{
+    if (!sVulkanData)
+    {
+        return;
+    }
+    sVulkanData = false;
+    // The pick debug run (REG2_3D_PICK) names the batch of a hit from sBatchVerts: keep it for that run alone.
+    if (!getenv("REG2_3D_PICK"))
+    {
+        sBatchVerts.clear();
+        sBatchVerts.shrink_to_fit();
+    }
+    sVulkanGround.clear();
+    sVulkanOcean.clear();
+    sVulkanTilePixels.clear();
+    sVulkanTilePixels.shrink_to_fit();
+    sVulkanTileWidth.clear();
+    sVulkanTileHeight.clear();
+    sVulkanTileBumpPixels.clear();
+    sVulkanTileBumpPixels.shrink_to_fit();
+    sVulkanTileBumpWidth.clear();
+    sVulkanTileBumpHeight.clear();
+    sVulkanGeneration++;
+}
+
 int VulkanBatchCount()
 {
     if (!sVulkanData || sBatchVerts.size() != sBatches.size())
@@ -4413,16 +4513,17 @@ bool VulkanOcean(VulkanBatch* pOut)
 // bake's fills) and nothing the view does not.
 int MapTriangleCount()
 {
-    return static_cast<int>(sPickTris.size());
+    return static_cast<int>(sPickFast.size());
 }
 
 bool MapTriangleAt(int index, MapTriangle* pOut)
 {
-    if (!pOut || index < 0 || static_cast<size_t>(index) >= sPickTris.size())
+    if (!pOut || index < 0 || static_cast<size_t>(index) >= sPickFast.size())
     {
         return false;
     }
-    const RawTriangle& t = sPickTris[static_cast<size_t>(index)];
+    RawTriangle t;
+    DecodePickTriangle(sPickFast[static_cast<size_t>(index)], &t);
     pOut->mTexture = t.mTexture;
     memcpy(pOut->mWorld, t.mWorld, sizeof(pOut->mWorld));
     memcpy(pOut->mUv, t.mUv, sizeof(pOut->mUv));

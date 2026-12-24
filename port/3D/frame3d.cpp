@@ -5169,6 +5169,23 @@ void BakeWorld()
     }
     if (sWorldBaked)
     {
+        // Turn 786: the RENDERER option changed between OpenGL and Vulkan. The CPU copies of the world (the batch
+        // vertices and the tile pixels and relief maps) are kept only for the Vulkan pass: picking Vulkan re-bakes
+        // the level so the bake fills them (Reset(true) with no retained data drops the tiles and their GL copies
+        // too, and the bake uploads the GPU objects again), going back to OpenGL frees the copies.
+        const bool retainNow = PortOptions3D::VulkanRetain();
+        if (retainNow && !PortWorld3D::VulkanDataRetained())
+        {
+            PortWorld3D::Reset(true);
+            sWorldBaked = false;
+        }
+        else if (!retainNow && PortWorld3D::VulkanDataRetained())
+        {
+            PortWorld3D::ReleaseRetained();
+        }
+    }
+    if (sWorldBaked)
+    {
         if (PortWorldBake::ShowTiles())
         {
             InvalidateWorldShadows();
@@ -5299,7 +5316,8 @@ bool TppActive()
 }
 
 // reG2-3D (turn 779): the 3D view's aiming mode (frame3d.hpp): on foot, in game, the AIM control held. REG2_3D_NOAIM
-// keeps it off for an A/B measurement.
+// keeps it off for an A/B measurement; REG2_3D_FORCEAIM holds it for a headless run that cannot press a button (the
+// whole mode, the aim camera and reticle included, and the body's aim stance of turn 785).
 bool TppAiming()
 {
     if (!sTppOn || !gGame_0x40 || PortPauseMenu::IsOpen() || getenv("REG2_3D_NOAIM"))
@@ -5312,7 +5330,7 @@ bool TppAiming()
     {
         return false;
     }
-    return port_AimHeld();
+    return port_AimHeld() || getenv("REG2_3D_FORCEAIM") != nullptr;
 }
 
 bool TopDown3D()
@@ -7621,7 +7639,19 @@ bool HideSprite(void* pSprite)
                         const bool handWeapon = type >= 0 && type <= weapon_type::dual_pistol;
                         weapon = handWeapon ? (throwable ? 3.0f : (paired ? 4.0f : (twoHanded ? 2.0f : 1.0f))) : 0.0f;
                         weaponModel = handWeapon ? type : -1;
-                        attack = pPed->mBf21C.bAttacking ? 1.0f : 0.0f;
+                        const bool firing = pPed->mBf21C.bAttacking;
+                        attack = firing ? 1.0f : 0.0f;
+                        // Turn 785: the 3D view's aiming mode (turn 779, TppAiming) raises the gun to the aim with the
+                        // trigger off, and letting the AIM control go drops it back to the rest hold. The player
+                        // holds a weapon without a target far more often than he fires, and the body kept the
+                        // carried pose over the crosshair while the reticle showed and the aim camera leaned over
+                        // his shoulder. `rest` is what he does with it when he is not aiming (models3d_draw.cpp
+                        // JointPose: the gun lowered by his thigh). A thrown weapon is not raised here: AIM over a
+                        // molotov or a grenade is not a wind-up (that is the throw charge, below).
+                        if (isPlayer && handWeapon && !throwable && TppAiming() && !firing)
+                        {
+                            attack = 1.0f;
+                        }
                         if (throwable && pPed->mPlayer && pPed->mPlayer->GetThrowCharge() > 0)
                         {
                             // The throw is being wound up: the arm goes back before the Punching_4 frames release it.
@@ -7648,7 +7678,7 @@ bool HideSprite(void* pSprite)
                                                                                  : 1.0f;
                             pAnim->mRecoil = (rapid ? 0.45f : 1.0f) * kick;
                         }
-                        else if (!throwable && attack > 0.5f && (type == weapon_type::flamethrower || type == weapon_type::shocker))
+                        else if (!throwable && firing && (type == weapon_type::flamethrower || type == weapon_type::shocker))
                         {
                             // A continuous stream: a small steady shake rather than one kick per shot.
                             const float phase = static_cast<float>(now) * 0.035f;
@@ -7678,6 +7708,11 @@ bool HideSprite(void* pSprite)
                     const float aimEase = pAnim->mAttack;
                     const float guardEase = pAnim->mGuard;
                     const float punchEase = pAnim->mPunch;
+                    // Turn 785: the rest hold of the carried weapon — the player's, who has the AIM control to raise
+                    // it from (a pedestrian's game AI only knows attacking or not, and the old carry is what a
+                    // pedestrian with a gun should walk in). The pose lowers the gun and relaxes the arm in step with
+                    // the aim: aimEase 1 is the aim stance, 0 the rest hold.
+                    const float restHold = isPlayer && weapon > 0.0f ? 1.0f : 0.0f;
                     // The haircut: the ped model carries ten styles (tools/blender/build_ped.py) and a body wears
                     // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
                     // down a street and constant for one pedestrian, and it costs no game state (the game has no
@@ -7779,7 +7814,7 @@ bool HideSprite(void* pSprite)
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
                                              swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
                                              recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
-                                             idle, guardEase, p, airFall);
+                                             idle, guardEase, p, airFall, restHold);
                     if (!isPlayer)
                     {
                         PortModels3DDraw::SetLastFadeKey(p);
@@ -9477,6 +9512,22 @@ void PresentTpp()
         }
         return;
     }
+    // Turn 786: while the pause menu is open its opaque backdrop covers the whole frame (pause_menu_gta2.cpp:
+    // kBackdropShade 0xFF303030, DrawBackdrop fills the screen), so nothing of this frame's 3D picture can be seen.
+    // Skip the whole 3D frame — shadow passes, reflection, world, models, post and the composite — until the pause
+    // closes; the sprites the game drew this frame are dropped like in the 2D view's frame so the instance list
+    // starts clean on resume. REG2_3D_NOPAUSESKIP=1 keeps rendering under the pause (A/B switch).
+    {
+        static const bool sNoPauseSkip = getenv("REG2_3D_NOPAUSESKIP") != nullptr;
+        if (!sNoPauseSkip && PortPauseMenu::IsOpen())
+        {
+            PortModels3DDraw::Clear();
+            PortModels3DDraw::ResetModelFades();
+            ResetAimedCar();
+            AdvanceScript(false);
+            return;
+        }
+    }
     Player* pPlayer = gGame_0x40->mDrawPlayer;
     Ped* pPed = ViewedPed(pPlayer);
     Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
@@ -10932,19 +10983,20 @@ void PresentTpp()
                     lampsSkipped++;
                     continue;
                 }
-                // Turn 734: a tile whose light moved (a slot given to another lamp, a headlight driving, a lamp
+                // Turn 734/786: a tile whose light moved (a slot given to another lamp, a headlight driving, a lamp
                 // flickering) is always walked at once — its old depth map belongs to the old light's projection.
-                // One whose casters alone moved waits its turn in Vulkan-only mode: the backend draws the tile from
-                // the casters this walk captures, so the walk cannot be skipped for free, but the tile can hold an
-                // older frame's depth map for a few frames (a body walks a few centimetres in 4 frames — ~36 ms at
-                // the night frame's rate — and the lamp's shadow is a soft pool the eye reads from its edge). Each
-                // slot is walked once every `period` frames (slot-staggered, so the due tiles spread evenly): with 4
-                // a quarter of the tiles a frame instead of all 15, and the lamps' shadow stage — the 1024² tiles,
-                // ~170 world batches and the models of every pass each — dropped from 2.67 to 2.04 ms of GPU time
-                // (measured with REG2_3D_VKGPU=1, REG2_3D_VKNODEFER=1, night view). REG2_3D_VKLAMPPERIOD=1 walks
-                // every due tile every frame as before. A slot left out stays out of the frame's capture mask
-                // (PortPass3D::LampCaptureMask), so the backend keeps its tile.
-                if (PortPass3D::ModelCaptureArmed() && sameSpot)
+                // One whose casters alone moved waits its turn: the tile holds an older frame's depth map for a few
+                // frames (a body walks a few centimetres in 4 frames — ~36 ms at the night frame's rate — and the
+                // lamp's shadow is a soft pool the eye reads from its edge). Each slot is walked once every `period`
+                // frames (slot-staggered, so the due tiles spread evenly): with 4 a quarter of the tiles a frame
+                // instead of all 15, and the lamps' shadow stage — the 1024² tiles, ~170 world batches and the
+                // models of every pass each — dropped from 2.67 to 2.04 ms of GPU time (measured with
+                // REG2_3D_VKGPU=1, REG2_3D_VKNODEFER=1, night view). Turn 786: the stagger runs on the GL path too
+                // (it used to be gated on ModelCaptureArmed, the Vulkan capture walk only), where the lamps' passes
+                // were 3.6–6.0 ms of CPU a night frame. REG2_3D_VKLAMPPERIOD=1 walks every due tile every frame as
+                // before. A slot left out stays out of the frame's capture mask (PortPass3D::LampCaptureMask), so
+                // the Vulkan backend keeps its tile; the GL path simply leaves its depth tile as it was.
+                if (sameSpot)
                 {
                     const char* pPeriod = getenv("REG2_3D_VKLAMPPERIOD");
                     const int period = pPeriod && *pPeriod ? atoi(pPeriod) : 4;
@@ -11127,6 +11179,9 @@ void PresentTpp()
         if (!vkOnly)
         {
             PortWorld3D::Draw(gl);
+            // Turn 786: the sky after the opaque world (far plane + depth test: only the pixels the world left
+            // uncovered are shaded), before the world shots and the models.
+            PortPass3D::DrawSky();
         }
     }
     // The world-only shots of the Vulkan migration's V1 check (vkworld, glworld): answered right after the world draw,

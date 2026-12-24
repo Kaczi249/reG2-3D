@@ -55,14 +55,13 @@ void ComputeState()
     const bool frameOn = sEnvFrame >= 0 ? sEnvFrame != 0 : vulkanOn;
 #if defined(REG2_VK3D)
     sVulkanFrame = vulkanOn && frameOn && PortVk3D::Init();
-    // Turn 353: the CPU world copies are kept on a desktop whenever the backend exists and REG2_3D_VULKAN=0 does
-    // not switch the whole Vulkan path off, so changing RENDERER to VULKAN works without reloading the level. A
-    // phone keeps the OpenGL path's memory unless the option (or the switch) asks for Vulkan.
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-    sVulkanRetain = sEnvVulkan >= 0 ? sEnvVulkan != 0 : selected;
-#else
-    sVulkanRetain = sEnvVulkan != 0;
-#endif
+    // Turn 786: the CPU copies of the world (the batch vertices and the tile pixels and relief maps the Vulkan pass
+    // uploads from) are kept only while the Vulkan path is the one in use. They used to be kept on a desktop in the
+    // OpenGL renderer too (~89 MB: sBatchVerts 38 MB + the tiles and their relief maps 51 MB, turn 353) so that
+    // changing RENDERER to VULKAN in the menu needed no level reload; now the switch to Vulkan re-bakes the world
+    // (BakeWorld sees the change and calls PortWorld3D::Reset(true) + Build) and the switch back to OpenGL frees the
+    // copies (PortWorld3D::ReleaseRetained).
+    sVulkanRetain = vulkanOn;
 #else
     (void)vulkanOn;
     (void)frameOn;

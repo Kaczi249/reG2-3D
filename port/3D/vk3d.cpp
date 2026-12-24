@@ -3000,13 +3000,14 @@ VkPipeline BuildWorldSkyPipeline(VkRenderPass renderPass, VkPipelineLayout layou
     VkPipelineMultisampleStateCreateInfo multisample = {};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-    // The sky fills the frame and writes no depth: the world draws over it with GL_LESS from a cleared 1.0.
+    // Turn 786: the sky is drawn after the world, at the far plane (sky.vert.glsl writes z = w), with the depth test
+    // on and no depth write: it fills only the pixels the opaque geometry left at the cleared 1.0, so the cloud
+    // march runs for the visible sky alone. The picture is the same as when the sky was drawn first.
     VkPipelineDepthStencilStateCreateInfo depthStencil = {};
     depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depthStencil.depthTestEnable = VK_FALSE;
+    depthStencil.depthTestEnable = VK_TRUE;
     depthStencil.depthWriteEnable = VK_FALSE;
-    depthStencil.depthCompareOp = VK_COMPARE_OP_ALWAYS;
-    // The sky leaves attachment 1, the scene depth, at its cleared far value.
+    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
     VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
     blendAttachments[0].colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
@@ -6522,16 +6523,6 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     scissor.extent.height = static_cast<unsigned int>(height);
     sVk.vkCmdSetScissor(o.mCommands, 0, 1, &scissor);
 
-    // The sky first (the GL Begin draws the same sky before the world), then the geometry over it. The reflection
-    // target has no sky: the water shader paints its own sky where the mirror holds no geometry.
-    if (!params.mReflectionMode)
-    {
-        sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyPipeline);
-        const SkyPush skyPush = MakeSkyPush(params.mSky);
-        sVk.vkCmdPushConstants(o.mCommands, o.mSkyLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(skyPush), &skyPush);
-        sVk.vkCmdDraw(o.mCommands, 3, 1, 0, 0);
-    }
-
     if (o.mVertexBuffer)
     {
         VkDeviceSize vertexOffset = 0;
@@ -6586,6 +6577,16 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
         }
         sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, draw.mFirstVertex, 0);
+    }
+    // Turn 786: the sky after the opaque world (before the models, which stand in front of it), at the far plane
+    // with the depth test on — the cloud march runs only where nothing has written depth. The reflection target has
+    // no sky: the water shader paints its own sky where the mirror holds no geometry.
+    if (!params.mReflectionMode)
+    {
+        sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyPipeline);
+        const SkyPush skyPush = MakeSkyPush(params.mSky);
+        sVk.vkCmdPushConstants(o.mCommands, o.mSkyLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(skyPush), &skyPush);
+        sVk.vkCmdDraw(o.mCommands, 3, 1, 0, 0);
     }
     gpuStamp(2);
     // V2: the capture's draws after the world, in the GL frame's own order — the sprite cards before the models,
