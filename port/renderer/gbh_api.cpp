@@ -2157,6 +2157,7 @@ void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha)
 // a soft dark outline behind it so it reads on bright sky too, size pixels wide at (x, y).
 void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha)
 {
+    // reG2-3D (turn 779): the texture lives per renderer, as the ring's does.
     static RTexture* spTex;
     static IRenderer* spOwner;
     if (!gRenderer)
@@ -2166,8 +2167,8 @@ void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha)
     const s32 n = 48;
     if (spOwner != gRenderer)
     {
-        // 48 px across: a 1.3 px half-thickness bar from 6.0 to 19.0 px off the centre in each direction, and a 1.5 px
-        // dot; antialiased by coverage so the bars stay thin at any size the HUD scale puts them at.
+        // reG2-3D (turn 779): 48 px across — a 1.25 px half-thickness bar from 6.0 to 19.0 px off the centre in each
+        // direction, and a 1.6 px dot; antialiased by coverage so the bars stay thin at any size the HUD scale puts them at.
         u32 pixels[n * n];
         const f32 c = n * 0.5f;
         const f32 kHalf = 1.25f;
