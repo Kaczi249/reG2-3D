@@ -2351,7 +2351,7 @@ f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, boo
 }
 
 // reG2-3D (turn 742): the page title in the frontend's title font, palette 5 (the frontend's own title elements draw
-// with it), its top left at a screen position, at that scale (as ScreenText); the pause pages' title bar uses it.
+// with it), its top left at a screen position, at that scale (as ScreenText); the pause pages' header uses it.
 void DrawPageTitle(const wchar_t* pText, f32 x, f32 y, f32 scale)
 {
     if (pText)
@@ -2969,8 +2969,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         {
             pageTitle = Translate(L"PAUSE MENU");
         }
-        // reG2-3D (turn 742): the pause pages draw the frontend's own title bar (the black band and the red bar with the
-        // title at its left end), the same header as every other page.
+        // reG2-3D (turn 742, turn 770): the pause pages draw the page's title and the GTA2 logo over the backdrop — no
+        // red title bar (that is the frontend's pages' header).
         PortPauseMenuGta2::DrawPageHeader(scale, left, top, pageTitle);
     }
     if (HidesLogo())

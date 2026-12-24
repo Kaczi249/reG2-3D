@@ -5,8 +5,9 @@
 namespace PortPauseMenuGta2
 {
 void DrawFullscreenBackdrop(f32 scale, f32 left, f32 top);
-// reG2-3D (turn 742): the pages' one red title bar with the page's title (the black band across the screen's top, the
-// bar in the 640-wide box; the pause canvas' top, 10 design rows under the screen box's, is taken off here).
+// reG2-3D (turn 742, turn 770): the pause pages' header — the page's title and the GTA2 logo, no title bar (the red bar
+// is the frontend's pages' header only; the pause canvas' top, 10 design rows under the screen box's, is taken off
+// here).
 void DrawPageHeader(f32 scale, f32 left, f32 top, const wchar_t* title);
 void DrawSelectedRow(f32 scale, f32 left, f32 top, f32 x, f32 y, f32 width, f32 height);
 void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected);

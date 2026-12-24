@@ -1,6 +1,7 @@
-// reG2-3D (turn 742): the menu pages' one red title bar, in the 640x480 design's units — the frontend's pages and the
-// pause menu's alike: a pill with a rounded left cap, running to the right edge of the screen. Every page draws it via
-// PortFrontend (the frontend) or PortPauseMenuGta2::DrawPageHeader (the pause), so no tab's bar differs from another's.
+// reG2-3D (turn 742): the frontend pages' one red title bar, in the 640x480 design's units: a pill with a rounded left
+// cap, running to the right edge of the screen. Every frontend page draws it via PortFrontend (frontend_page.cpp), so
+// no tab's bar differs from another's. turn 770: the pause menu draws no bar — its header keeps the page title (placed
+// with kTitleX/kTitleY) and the GTA2 logo over the backdrop (pause_menu_gta2.cpp: DrawPageHeader).
 #pragma once
 
 #include "types.hpp"

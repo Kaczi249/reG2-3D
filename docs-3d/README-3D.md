@@ -7521,3 +7521,10 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   released buffer. Log lines: `Audio: mix held for the loading screen`, `Audio: mix released with the first game frame`.
 - **No click at a sound's first frame.** `Ramp` (`miles.cpp`) ramps in from 0 instead of jumping to the target while
   `current < 0`, so a started sample, stream, weather voice or mixtape track fades in over `kRampFrames` (7.5 ms).
+
+## Turn 770 — the pause menu has no red title bar
+
+`PortPauseMenuGta2::DrawPageHeader` (`port/src/pause_menu_gta2.cpp`) draws only the page's title (in
+`PortMenu::DrawPageTitle`, at `PortTitleBar::kTitleX`/`kTitleY`) and the GTA2 logo over the pause backdrop: no black
+band, no red bar. The frontend pages keep the bar (`frontend_page.cpp`). MAP and the pause tabs/subpages all go through
+`DrawPageHeader`, so the pause menu has none anywhere.

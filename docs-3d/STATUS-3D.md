@@ -26778,3 +26778,14 @@ API 4611): `map edits: 4398 of 4398 faces painted from data/facefills_bil.csv (0
 the level grid. In game (`tp 116.5 151.5`, yaw 180°): the hole is closed by the 52/310 wall, the pavement band
 behind it is gone (only the tunnel's own floors 259/755/757/218 remain), the ceiling fill meets the wall with no
 slit; the tunnel still shows the deck underside as the ceiling and the peds/cars still walk through it.
+
+## Turn 770 — no red title bar in the pause menu
+
+The red bar added in turn 742 spanned the frontend's pages and the pause pages alike; the pause menu now draws no bar.
+`PortPauseMenuGta2::DrawPageHeader` (`port/src/pause_menu_gta2.cpp`) keeps only the page's title
+(`PortMenu::DrawPageTitle`, the frontend's title font at `kTitleX`/`kTitleY`, where the bar's text sat) and the GTA2
+logo over the backdrop — the black band and the bar's rows are gone. Both callers (`menu.cpp: PortMenu::Draw` for the
+pause tabs and subpages, `pause_menu.cpp` for the MAP page) use the same function, so every pause page loses the bar.
+The frontend's pages are unchanged (`port/src/frontend_page.cpp` still draws the bar to the screen's edges).
+Checked at 2400×1080: MAP and the pause root show no red outside the GTA2 logo (red pixels only at x 574..1884, the
+title and the logo's "2"); the frontend OPTIONS page still has its bar at x 56..2399.

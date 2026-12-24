@@ -375,18 +375,10 @@ void DrawPageHeader(f32 scale, f32 left, f32 top, const wchar_t* title)
         return;
     }
 
-    // reG2-3D (turn 742): the header the frontend's pages draw too — the black band across the top of the screen and the
-    // one red title bar, from its cap (a margin that grows with the frame) to the right edge of the screen; turn 763. The
-    // pause canvas' top sits 10 design rows under the screen's 480-tall box (pause_menu.cpp's menuTop), taken off here.
+    // reG2-3D (turn 770): the pause pages carry no title bar — the red bar is the frontend's header only (the pause menu
+    // keeps the backdrop, the page's title and the GTA2 logo). The title sits where the bar's text was, the pause canvas'
+    // top being 10 design rows under the screen's 480-tall box (pause_menu.cpp's menuTop) — taken off here.
     const f32 boxTop = top - 10.0f * scale;
-    const f32 width = left * 2 + 640.0f * scale; // the screen's width in pixels
-    const f32 frameWidth = width / scale;        // and in design rows (the 640-wide design stretched over it)
-    Rect(0.0f, 0.0f, width, boxTop + PortTitleBar::kBandBottom * scale, 0x000000);
-    for (s32 y = static_cast<s32>(PortTitleBar::kTop); y < static_cast<s32>(PortTitleBar::kBottom); y++)
-    {
-        Rect(PortTitleBar::LeftAt(static_cast<f32>(y), 0.0f, frameWidth) * scale, boxTop + y * scale, width,
-             boxTop + (y + 1) * scale, PortTitleBar::kColour);
-    }
     PortMenu::DrawPageTitle(title, left + PortTitleBar::kTitleX * scale, boxTop + PortTitleBar::kTitleY * scale, scale);
 #if defined(GTA2_PORT_SDL)
     DrawLogo(scale, left, top);

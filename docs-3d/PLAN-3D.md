@@ -2311,3 +2311,6 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      mapa tej ściany nie rysuje (tylko gdy zakrywają własną ścianę mapy) — koniec prześwitów na krawędziach.
      17 map 67 627 → 64 287 (`gap:wall` 15 907, `gap:ceiling` 27 386, `bridge:road` 25 194), bil 4 398 (było 5 060);
      ukryty bieg: `4398 of 4398 faces painted`, w grze otwór zasłonięty ścianą 52/310, pas chodnika za nią zniknął.
+770. Menu pauzy bez czerwonej belki: `DrawPageHeader` w `pause_menu_gta2.cpp` rysuje już tylko tytuł strony
+     (`PortMenu::DrawPageTitle` na `kTitleX`/`kTitleY`) i logo GTA2 na tle — bez czarnego pasa i belki. Strony
+     frontendu (belka do krawędzi ekranu) bez zmian.
