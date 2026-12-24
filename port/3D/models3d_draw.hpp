@@ -180,7 +180,8 @@ struct Instance
     // Which of the pedestrian model's hair styles this body wears (ped_hair_0..8, tools/blender/build_ped.py): the
     // model carries all nine and only the chosen one is drawn.
     int mHair;
-    // And which facial hair: ped_beard_0..3, clean-shaven, a moustache, a goatee, a full beard.
+    // And which facial hair: a moustache, a goatee, a full beard or a stubble (ped_beard_1..4_f0..7, one set per face
+    // shape, like the skin); 0 is clean-shaven and has no geometry in the model.
     int mBeard;
     // And which of the three face shapes the head is built in (ped_skin_f0..2 / ped_lip_f0..2): jaw, chin, nose and
     // mouth differ between them; the eyes, the brows, the ears and the hair are shared.

@@ -4542,14 +4542,15 @@ of the three), so the hair does not enter the square jaw. Eyes, brows and ears a
 reads the `_f<N>` suffix and `PedWears` skips shapes the instance does not wear (`mFace`; `frame3d.cpp` takes `(hash >> 21) % 3`,
 the player is 0 by default, `REG2_3D_PLAYERFACE=<0..2>`). Skin and lip colour come from the ped's slots as before (`ped_skin` /
 `ped_lip` in the name).
-**Ped beards (turn 151, stubble turn 728)**: five beard variants, one material each `ped_beard_0..4` (0 shaved,
-1 moustache, 2 goatee, 3 full beard, 4 stubble), hidden the same way as hairstyles (`mBeard`; `frame3d.cpp` takes
-the same sprite address hash deeper — half the peds have no beard, the rest one of the four,
-`REG2_3D_PLAYERBEARD=<0..4>` for the player, default **4**; the player's face shape default is **1**, square jaw,
-`REG2_3D_PLAYERFACE=<0..2>`). The colour is that ped's hair (`ped_beard` in `models3d_draw.cpp` = slot `ped_hair` ×
-0,92) — except the stubble (`ped_beard_4` / `ped_beard_4_f0..2`), which is built per face shape 0.5 mm off the
-sculpted skin and shaded as a shadow: `0.60·skin + 0.26·hair` (the three `_f` materials carry the face suffix, so
-the renderer draws the one of the face the body wears).
+**Ped beards (turn 151, stubble turn 728, per face turn 796)**: five beard variants (0 shaved, 1 moustache,
+2 goatee, 3 full beard, 4 stubble), hidden the same way as hairstyles (`mBeard`; `frame3d.cpp` takes the same sprite
+address hash deeper — half the peds have no beard, the rest one of the four, `REG2_3D_PLAYERBEARD=<0..4>` for the
+player, default **4**; the player's face shape default is **1**, square jaw, `REG2_3D_PLAYERFACE=<0..7>`). Every
+beard but the shaved jaw has one material per face shape, `ped_beard_1..4_f0..7`, built on that face's own skull
+sections 0.5 mm off the skin for the stubble and 1.2–1.5 mm for the beards, with the beard line on that face's own
+mouth corner; the renderer's `_f` filter draws the one of the face the body wears. The colour is that ped's hair
+(`ped_beard` in `models3d_draw.cpp` = slot `ped_hair` × 0,92) — except the stubble, which is shaded as a shadow:
+`0.60·skin + 0.26·hair`.
 
 **Ped builder fixes (turn 577).** `build_ped.py` builds the rig from `p(name)` so the bones scale with `height_scale`
 (0.97 / 1.03 builds), scales the collar points / placket / buttons / vest webbing heights the same way, computes
@@ -5604,6 +5605,39 @@ stood ahead of it (no brow in profile) — now `0.66 + 0.34·g(|X|, 0.34, 0.24)`
 came forward (0.044 → 0.058, muzzle 0.016 → 0.020); the nose is wider (`nose_w·0.86, depth 0.72` → `nose_w·1.04,
 depth 0.70`). Profile at x = 0, face 0 (metres from the head joint): brow −0.0291 → −0.0296, chin −0.0290 → −0.0295,
 nose tip −0.0329 → −0.0328. Hair and beards quote `skull_at`/`skull_front` and follow.
+
+## The beards on every face (turn 796)
+
+**What was wrong.** The stubble was a 0.5 mm shell with rows at fixed heights, but the skin evaluates
+`sculpt_offset()` only at its own ring heights and its faces are flat between them: where the profile turns a corner
+(the chin ring into the jaw ring) the flat skin face stands in front of the sculpted surface and the shell cut behind
+it — a band of skin across the chin on every face (face 1 the worst, 3 213 px). The moustache, the goatee and the
+full beard were one shell sized on `skull_at_widest()` (the widest of the eight faces), so the narrow faces poked
+through the chin and the single cheek angle could not sit on every face's mouth corner (the mouth half width runs
+0.29–0.40 skull radii).
+
+**Now.** All four beards are built per face shape: `ped_beard_1_f0..7` (moustache), `ped_beard_2_f0..7` (goatee),
+`ped_beard_3_f0..7` (full beard), `ped_beard_4_f0..7` (stubble); `PedPartOf`/`PedWears` pick the one of the face an
+instance wears (the `_f` suffix the skin and lips already had). `build_ped.py`:
+- `face_hair_shell(table, material, rows, sides, out)` — the old `stubble_shell`, now for every beard: rows of
+  (height, start angle, end angle) on the face's own sections through `sculpt_offset()`, `out` metres proud
+  (0.5 mm stubble, 0.8 mm stubble cheek, 1.2 mm beard chin, 1.5 mm beard cheek).
+- `rows_with_rings(rows, table)` — the face's own ring heights become rows, so the shell's bands are the skin's
+  bands pushed out.
+- `beard_angle(table, y_rel, x_target, out)` + `cheek_rows(table, mouth_x, out)` — the beard line is laid out in x:
+  the cheek patch's front edge stands on that face's mouth corner below `BEARD_LINE_Y` (−0.0142) and climbs
+  diagonally to the sideburn at `BEARD_TOP_Y` (0.0030, angle 1.30), the patch ending at `BEARD_SIDE_A` (1.52) in
+  front of the ear; the angle is solved by bisection per row.
+- `moustache(material, table, mouth_w)` spans that face's own mouth (`MOUTH_LIP_Y` −0.0142, its underside on the
+  upper lip); `chin_band(...)` runs from under the lowest section to `LIP_BOTTOM_Y − 0.0006` (−0.0218), just under
+  the lower lip, so the bare mouth is the lips' own outline instead of a rectangle of skin.
+
+`skull_front_widest()` is gone; `skull_at_widest()` stays for the hair.
+
+**Measured** (front view of the head, 0.1 mm samples, skin pixels in front of a beard pixel): stubble 3 213 → 60
+(face 1), 642 → 3 (0), 66 → 0 (2), 0–34 on faces 3..7; goatee 2 581 → 0 (2), 223 → 0 (5); full beard 1 901 → 0 (2),
+381 → 0 (5) — what is left is the moustache's underside tangent, embedded in the skin. The model carries 32 beard
+materials (80 → 101 materials, 23 570 → 27 204 faces per build; the three peds 2.28 → 2.64 MB each).
 
 ## The beard line, the hero's receding hairline and eight faces (turn 764)
 

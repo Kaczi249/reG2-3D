@@ -1342,10 +1342,10 @@ static PedPart PedPartOf(const char* pName)
     PedPart part;
     part.mSlot = PedSlot(pName);
     const auto has = [pName](const char* pText) { return strstr(pName, pText) != nullptr; };
-    // A trailing number: ped_hair_0..9, ped_beard_0..4, and ped_skin_f0..7 / ped_lip_f0..7 for the eight face shapes.
-    // Everything else on the head (the eyes, the brows, the ears) and the body is shared. The stubble
-    // (ped_beard_4_f0..7) carries a face suffix as well: it is a thin layer on the sculpted face, so it is built per
-    // face shape and the _f check below picks the one the body wears.
+    // A trailing number: ped_hair_0..9, ped_beard_1..4, and ped_skin_f0..7 / ped_lip_f0..7 for the eight face
+    // shapes. Everything else on the head (the eyes, the brows, the ears) and the body is shared. All four beards
+    // (ped_beard_1..4_f0..7) carry a face suffix as well: they are thin layers on the sculpted face, so they are
+    // built per face shape and the _f check below picks the one the body wears.
     if (strncmp(pName, "ped_hair_", 9) == 0)
     {
         part.mHair = pName[9] >= '0' && pName[9] <= '9' ? pName[9] - '0' : -1;

@@ -27776,3 +27776,49 @@ piece the old arch clipped; car 17 now has one `car_paint` pair, as before), `--
 13 / 11 / 60 — the old windscreen's rounded grid was the `car_glass` needles). `test_build_car.py` passes. Hidden
 run `[models3d] 139 models, 606 858 triangles, 0 failed`; test stand (`REG2_3D_TESTCAR=17`, skin 15) shows the two
 glass panes with the painted pillar, the wheel under the front of the cab and the taller bonnet.
+
+## Turn 796 — the beards on every face: no band of skin through the stubble or the beard on any of the eight faces
+
+**What was wrong** (the user: "zarost nie jest kompletny, przy brodzie jest widoczna skóra").
+- The stubble was a thin shell of rows at fixed heights (0.5 mm proud of the sculpted face), but the skin evaluates
+  `sculpt_offset()` only at its own ring heights and its faces are flat in between: where the profile turns a corner
+  (under the chin, the chin ring into the jaw ring) the flat skin face stands in front of the sculpted surface, so
+  the shell cut behind it. Measured on `ped_000.glb` (front view of the head, 0.1 mm samples, pixels where a skin
+  pixel is in front of a beard pixel): face 1 (the player's square face) **3 213 px** of skin across the chin at
+  y_rel −0.026..−0.024, face 0 **642 px**, faces 3, 4, 6, 7 1.4–2.2 k px.
+- The moustache, the goatee and the full beard were single shells sized on `skull_at_widest()` — the widest of the
+  eight faces. On the narrow faces the chin stood in front of them (face 2: **2 581 px** through the goatee,
+  **1 901 px** through the beard), and one cheek angle could not follow the mouth corner of every face (the mouth
+  half width runs 0.29–0.40 skull radii): on face 1 a wedge of skin sat between the moustache and the cheek patch
+  (the moustache was cut for 0.34 radii, the mouth is 0.40).
+
+**Fix** — `tools/models/blender/build_ped.py`, the whole beard section:
+- **A beard per face shape.** All four beards carry the face suffix now: `ped_beard_1_f0..7` (moustache),
+  `ped_beard_2_f0..7` (goatee), `ped_beard_3_f0..7` (full beard), `ped_beard_4_f0..7` (stubble) — 32 materials
+  (80 → 101 materials in the model, 23 570 → 27 204 faces per build). The renderer needed no new code: `PedPartOf` in
+  `port/3D/models3d_draw.cpp` already parsed `ped_beard_<n>` and the trailing `_f0..7` face suffix, and the draw code
+  still shades a beard as the ped's hair × 0.92 and the stubble as 0.60 skin + 0.26 hair.
+- **`face_hair_shell(table, material, rows, sides, out)`** — the old `stubble_shell`, now the one builder for every
+  beard: rows of (height above the head joint, start angle, end angle) on the face's own section table through
+  `sculpt_offset()`, `out` metres proud of the skin.
+- **`rows_with_rings(rows, table)`** — adds the face's own ring heights as rows (interpolating the angles), so the
+  shell's bands are the skin's bands pushed out and there is nothing to cut behind. Used by the chin and goatee bands.
+- **`beard_angle()` / `cheek_rows()`** — the beard line is laid out in x, not in angle: the cheek patch's front edge
+  stands on the mouth corner (`mouth_w * s` of that face) below `BEARD_LINE_Y = −0.0142` and climbs to the sideburn
+  at `BEARD_TOP_Y = 0.0030` (`BEARD_TOP_A = 1.30`), the patch ending at `BEARD_SIDE_A = 1.52` in front of the ear;
+  the angle is solved by bisection on the shell's own point formula for every row, with a row on each ring height.
+- **`moustache(material, table, mouth_w)`** — five columns across that face's own mouth, its underside meeting the
+  upper lip (`MOUTH_LIP_Y = −0.0142`); the stubble's moustache likewise. **`chin_band()`** — from under the lowest
+  section (so it wraps the underside of the chin) up to `LIP_BOTTOM_Y − 0.0006` = **−0.0218**, just under the lower
+  lip (was −0.0240: the mouth was a rectangle of bare skin round the lips). The cheek patches overlap the chin band
+  at their own offset (beard 1.5 mm vs 1.2 mm, stubble 0.8 mm vs 0.5 mm), so the two pieces never share a plane.
+- `skull_front_widest()` removed (its only caller was the shared moustache); `skull_at_widest()` stays for the hair.
+  Comments updated in `port/3D/models3d_draw.cpp` (PedPartOf) and `port/3D/models3d_draw.hpp` (mBeard).
+
+**Measured** — the same front-view raster, skin pixels in front of a beard pixel (`pedpose.py`, 481 × 331 samples):
+stubble 642 → **3** (face 0), 3 213 → **60** (1), 66 → **0** (2), 0–34 px on faces 3..7 (was 1.4–2.2 k); goatee
+2 581 → **0** (2), 223 → **0** (5), 0 on the rest; full beard 1 901 → **0** (2), 381 → **0** (5), 0 on the rest.
+What is left (3–60 px) is the moustache tube's underside tangent where it meets the lip: the shell is embedded in the
+skin there, not visible through it. Contact sheet of faces 0/1/2 × beards 2/3/4 and the mouth close-ups show the beard
+framing the lips, the cheek line running from the mouth corner to the sideburn and the stubble on the jaw. The three
+peds rebuilt (`assets/models/peds/ped_000/158/316.glb`, 2.28 → 2.64 MB each).

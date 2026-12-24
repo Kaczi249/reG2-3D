@@ -2479,3 +2479,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   skaner czyta szyby po barwie a ten sprite maluje ją prawie białą, więc pas szyby pochodzi z tabeli gry i nie ma
   maski szkła do odczytu słupka; słupek w arcie: 4 px ciemniejszy pas kolumn 40..43 z 84). Pomiar: 9 442 trójkąty,
   carcheck 83/0, plan 17 0.9634 → 0.9646, `--intersect` 0, `--overlaps` 339 (było 343), tylko `car_017.glb`.
+796. Brody pieszych per kształt twarzy: `ped_beard_1..4_f0..7` (wąs, bródka, pełna broda, zarost) — 32
+     materiały zamiast 4 wspólnych; `face_hair_shell` (dawne `stubble_shell`), `rows_with_rings` (rząd na każdej
+     wysokości pierścienia twarzy — skóra próbkuje `sculpt_offset()` tylko tam, więc cienka powłoka między
+     pierścieniami chowała się pod płaską ścianką skóry), `beard_angle`/`cheek_rows` (linia brody w x: kąt ust tej
+     twarzy → skroń przy 1.52 rad) i `moustache`/`chin_band` dociągnięte do warg (`MOUTH_LIP_Y` −0.0142, dół
+     brody −0.0218). Pomiar (przód głowy, 0.1 mm): skóra przed zarostem 3 213 → 60 px (twarz 1), 642 → 3 (0),
+     bródka 2 581 → 0 (twarz 2), pełna broda 1 901 → 0; ped 23 570 → 27 204 ściany, 80 → 101 materiałów.
