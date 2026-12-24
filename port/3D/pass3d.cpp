@@ -1332,6 +1332,73 @@ const Sun& GetSun()
     return sSun;
 }
 
+// The 3D sky's two gradient colours for this frame: the weather's own palette (the horizon and the zenith of the
+// weather state) scaled by the clock's brightness and — since turn 768 — tinted by the clock's hue.
+//
+// The weather owns the palette and the clock owns the light, as before; but the clock's hue used to be thrown
+// away (only its brightness scaled the weather's colours), so a clear sunset was the noon blue simply dimmed — no
+// warm horizon, no golden cloud — and midnight was a neutral dark grey. The clock's own sky in `sSun.mSky` (the
+// curve frame3d's SunForState builds: blue-white by day, warm brown at the half-light, navy at night) gives the
+// hue: divided by the full-day hue it is white at noon (the day picture does not change), warm toward dawn and
+// dusk and cool at night. The horizon takes the whole tint and the zenith only a part of it, so a sunset runs from
+// a warm horizon up to a cooler zenith instead of dimming a single colour; a cloud deck hides the sunset, so the
+// tint follows the weather's cover. The GL sky, the Vulkan sky (CurrentSkyParams) and the fog's sky colour
+// (EffectiveSun) all read this, so they cannot disagree.
+struct SkyGradient
+{
+    Vec3 mTop;
+    Vec3 mHorizon;
+};
+
+SkyGradient WeatherSky()
+{
+    // The clock's sky as SunForState eased it into the pass: its brightness says how much of the day is left, its
+    // hue which part of the day it is.
+    const Vec3& clock = sSun.mSky;
+    const float clockLuma = (clock.mX + clock.mY + clock.mZ) / 3.0f;
+    // The clock's brightness is measured against its full-day value (SunForState's daySky luma, 0.5433): 1 by
+    // day, ~0.08 at night. (It was divided by 0.42 and clamped, which held the sky at full brightness through
+    // the first part of the dusk and then dropped it fast; the clock's luma is monotonic through the sunset, so
+    // the plain ratio fades the dome evenly from 18:00.)
+    float dayness = clockLuma / 0.5433333f;
+    dayness = dayness < 0.0f ? 0.0f : (dayness > 1.0f ? 1.0f : dayness);
+    const float scale = 0.05f + 0.95f * dayness;
+    Vec3 tint = {1.0f, 1.0f, 1.0f};
+    if (clockLuma > 1e-4f)
+    {
+        // SunForState's full-day sky is (0.46, 0.53, 0.64); its hue is the neutral the tint is measured from, so
+        // the tint is 1 at noon and the tinted palette is the plain weather palette times the clock's brightness.
+        static const float kNeutral[3] = {0.46f / 0.5433333f, 0.53f / 0.5433333f, 0.64f / 0.5433333f};
+        tint.mX = (clock.mX / clockLuma) / kNeutral[0];
+        tint.mY = (clock.mY / clockLuma) / kNeutral[1];
+        tint.mZ = (clock.mZ / clockLuma) / kNeutral[2];
+    }
+    // How much of the clock's hue the palette takes: none at full day, the warm peak at the half-light (the same
+    // 4·day·(1−day) the sky's own warm band and the clock's warm tint use), and the cool hue through the night.
+    const float duskWeight = 4.0f * dayness * (1.0f - dayness);
+    float nightWeight = (0.45f - dayness) / 0.35f;
+    nightWeight = nightWeight < 0.0f ? 0.0f : (nightWeight > 1.0f ? 1.0f : nightWeight);
+    float weight = duskWeight + nightWeight;
+    weight = weight < 0.0f ? 0.0f : (weight > 1.0f ? 1.0f : weight);
+    // A closed deck keeps the sunset from reaching the ground: the tint fades with the weather's cloud cover.
+    float cover = sCurrent.mCloudCover;
+    cover = cover < 0.0f ? 0.0f : (cover > 1.0f ? 1.0f : cover);
+    const float clear = 1.0f - 0.55f * cover;
+    const float horizonWeight = weight * clear;
+    const float topWeight = horizonWeight * 0.30f;
+    const auto tinted = [&tint](const Vec3& c, float w) {
+        return Vec3{c.mX * (1.0f + (tint.mX - 1.0f) * w), c.mY * (1.0f + (tint.mY - 1.0f) * w),
+                    c.mZ * (1.0f + (tint.mZ - 1.0f) * w)};
+    };
+    SkyGradient g;
+    g.mHorizon = tinted({sCurrent.mSkyHorizon.mX * scale, sCurrent.mSkyHorizon.mY * scale,
+                         sCurrent.mSkyHorizon.mZ * scale},
+                        horizonWeight);
+    g.mTop = tinted({sCurrent.mSkyTop.mX * scale, sCurrent.mSkyTop.mY * scale, sCurrent.mSkyTop.mZ * scale},
+                    topWeight);
+    return g;
+}
+
 Sun EffectiveSun()
 {
     Sun sun = sSun;
@@ -1346,14 +1413,9 @@ Sun EffectiveSun()
     sun.mAmbientGround = {sun.mAmbientGround.mX * sCurrent.mAmbientScale,
                           sun.mAmbientGround.mY * sCurrent.mAmbientScale,
                           sun.mAmbientGround.mZ * sCurrent.mAmbientScale};
-    // The weather owns the sky's tint, the clock owns how much of it there is: without this the sky stayed daylight
-    // bright at midnight and a gap in the map read as a white hole. The clock's own sky brightness is the measure.
-    const float clockSky = (sSun.mSky.mX + sSun.mSky.mY + sSun.mSky.mZ) / 3.0f;
-    float dayness = clockSky / 0.42f;
-    dayness = dayness < 0.0f ? 0.0f : (dayness > 1.0f ? 1.0f : dayness);
-    const float skyScale = 0.05f + 0.95f * dayness;
-    sun.mSky = {sCurrent.mSkyHorizon.mX * skyScale, sCurrent.mSkyHorizon.mY * skyScale,
-                sCurrent.mSkyHorizon.mZ * skyScale};
+    // The fog's sky colour (uSkyColour, the water's sky reflection) is the sky's own horizon — weather palette,
+    // clock brightness and clock hue — so a wall fading into the distance fades into the sky above it.
+    sun.mSky = WeatherSky().mHorizon;
     // A lightning flash lights the whole street: a cool extra ambient on every surface (so a shaded wall and the
     // ground pick it up as a flash does), a small lift of the sun's tint and of the fog's colour. Both views read
     // EffectiveSun, so the top-down view flashes with the 3D one.
@@ -1438,18 +1500,30 @@ void UpdateWeather(float seconds)
                 sAutoClock = 0.0f;
                 sAutoIndex = (sAutoIndex + 1) % 5;
                 sTarget = &kPresets[sAutoIndex];
+                sChangedAt = 0.0f;
             }
         }
-        // Two and a half seconds to settle onto the new preset.
-        const float t = sChangedAt < 2.5f ? sChangedAt / 2.5f : 1.0f;
-        sCurrent.mSunScale = Blend(sCurrent.mSunScale, sTarget->mState.mSunScale, t * 0.12f);
-        sCurrent.mAmbientScale = Blend(sCurrent.mAmbientScale, sTarget->mState.mAmbientScale, t * 0.12f);
-        sCurrent.mFogDensity = Blend(sCurrent.mFogDensity, sTarget->mState.mFogDensity, t * 0.12f);
-        sCurrent.mCloudCover = Blend(sCurrent.mCloudCover, sTarget->mState.mCloudCover, t * 0.12f);
-        sCurrent.mRain = Blend(sCurrent.mRain, sTarget->mState.mRain, t * 0.12f);
-        sCurrent.mStorm = Blend(sCurrent.mStorm, sTarget->mState.mStorm, t * 0.12f);
-        sCurrent.mSkyTop = BlendVec(sCurrent.mSkyTop, sTarget->mState.mSkyTop, t * 0.12f);
-        sCurrent.mSkyHorizon = BlendVec(sCurrent.mSkyHorizon, sTarget->mState.mSkyHorizon, t * 0.12f);
+        // The preset change follows a smoothstep over three seconds (turn 768; before, a fixed 12 % a frame, so the
+        // pace followed the frame rate and the change started with a jolt). The share blended this frame is the one
+        // that takes the smoothstep from its value `seconds` ago to its value now, whatever that step was, and lands
+        // exactly on the target at the end.
+        const float duration = 3.0f;
+        const float prevT = sChangedAt - seconds > 0.0f ? sChangedAt - seconds : 0.0f;
+        const float u1 = sChangedAt < duration ? sChangedAt / duration : 1.0f;
+        const float u0 = prevT < duration ? prevT / duration : 1.0f;
+        const float f1 = u1 * u1 * (3.0f - 2.0f * u1);
+        const float f0 = u0 * u0 * (3.0f - 2.0f * u0);
+        const float rest = 1.0f - f0;
+        float w = rest > 1e-4f ? (f1 - f0) / rest : 1.0f;
+        w = w < 0.0f ? 0.0f : (w > 1.0f ? 1.0f : w);
+        sCurrent.mSunScale = Blend(sCurrent.mSunScale, sTarget->mState.mSunScale, w);
+        sCurrent.mAmbientScale = Blend(sCurrent.mAmbientScale, sTarget->mState.mAmbientScale, w);
+        sCurrent.mFogDensity = Blend(sCurrent.mFogDensity, sTarget->mState.mFogDensity, w);
+        sCurrent.mCloudCover = Blend(sCurrent.mCloudCover, sTarget->mState.mCloudCover, w);
+        sCurrent.mRain = Blend(sCurrent.mRain, sTarget->mState.mRain, w);
+        sCurrent.mStorm = Blend(sCurrent.mStorm, sTarget->mState.mStorm, w);
+        sCurrent.mSkyTop = BlendVec(sCurrent.mSkyTop, sTarget->mState.mSkyTop, w);
+        sCurrent.mSkyHorizon = BlendVec(sCurrent.mSkyHorizon, sTarget->mState.mSkyHorizon, w);
     }
     // Wet surfaces: the streets soak in the rain (a few seconds) and dry slowly once it stops (a minute or more),
     // the wetness a little above the rain itself so even a light shower shows on the road.
@@ -2436,12 +2510,10 @@ PortVk3D::SkyParams CurrentSkyParams()
 {
     PortVk3D::SkyParams vk = {};
     const Sun clearSun = EffectiveSun();
-    const float clearLuma = (sCurrent.mSkyHorizon.mX + sCurrent.mSkyHorizon.mY + sCurrent.mSkyHorizon.mZ) / 3.0f;
-    const float clockLuma = (clearSun.mSky.mX + clearSun.mSky.mY + clearSun.mSky.mZ) / 3.0f;
-    const float gradientScale = clearLuma > 1e-4f ? clockLuma / clearLuma : 0.0f;
-    vk.mTop[0] = sCurrent.mSkyTop.mX * gradientScale;
-    vk.mTop[1] = sCurrent.mSkyTop.mY * gradientScale;
-    vk.mTop[2] = sCurrent.mSkyTop.mZ * gradientScale;
+    const SkyGradient sky = WeatherSky();
+    vk.mTop[0] = sky.mTop.mX;
+    vk.mTop[1] = sky.mTop.mY;
+    vk.mTop[2] = sky.mTop.mZ;
     vk.mHorizon[0] = clearSun.mSky.mX;
     vk.mHorizon[1] = clearSun.mSky.mY;
     vk.mHorizon[2] = clearSun.mSky.mZ;
@@ -2504,13 +2576,10 @@ void Begin()
     gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glUseProgram(sSkyProgram.mId);
-    // The gradient is the weather's shape scaled by the clock: sSkyTop and sSkyHorizon keep their ratio, the clock
-    // decides whether the sky is a day one or a night one.
-    const float clearLuma = (sCurrent.mSkyHorizon.mX + sCurrent.mSkyHorizon.mY + sCurrent.mSkyHorizon.mZ) / 3.0f;
-    const float clockLuma = (clearSun.mSky.mX + clearSun.mSky.mY + clearSun.mSky.mZ) / 3.0f;
-    const float gradientScale = clearLuma > 1e-4f ? clockLuma / clearLuma : 0.0f;
-    gl.glUniform3f(sSkyTop, sCurrent.mSkyTop.mX * gradientScale, sCurrent.mSkyTop.mY * gradientScale,
-                   sCurrent.mSkyTop.mZ * gradientScale);
+    // The gradient is the weather's palette at the clock's hour: the clock scales both colours and tints them
+    // (warm at dawn and dusk, cool at night), the same numbers CurrentSkyParams hands the Vulkan sky.
+    const SkyGradient sky = WeatherSky();
+    gl.glUniform3f(sSkyTop, sky.mTop.mX, sky.mTop.mY, sky.mTop.mZ);
     gl.glUniform3f(sSkyHorizon, clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ);
     // The sky follows the camera and the sun of the clock: the disc moves with the hour and the clouds drift.
     const Sun skySun = EffectiveSun();

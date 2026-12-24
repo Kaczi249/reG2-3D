@@ -2290,3 +2290,13 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      Ten sam kadr z obu backendów (`REG2_3D_VULKANBOTH=1`): średnie |diff| GL vs Vulkan 5.28 → 1.23 (południe), 5.01 →
      1.00 (zmierzch), 5.80 → 0.31 (noc); koszt w szumie ±0.3 ms (23.77 vs 23.81 i 24.28 vs 24.02 ms okresu). Zostaje:
      bloom GL (16 próbek) vs wypełnienie GI Vulkana (8) w passie post.
+768. Niebo idzie za godziną: `WeatherSky()` (pass3d) tintuje paletę pogody odcieniem zegara (z `sSun.mSky`,
+     neutralnie w południe, ciepło o zmierzchu, chłodno w nocy; horyzont całość, zenit 30%, mniej pod chmurami) i liczy
+     jasność od pełnego dnia (0.5433 zamiast 0.42 z clampem — równy zanik od 18:00); `EffectiveSun`, GL i Vulkan czytają
+     to samo; `sky.frag.glsl`: horyzont ciepły ku słońcu / chłodny z drugiej strony, głębszy zenit po zmroku, chmury
+     złote od strony słońca i fioletowe z dala (`duskLit`), tarcza i blask słońca bursztynowe, srebrna obwódka mocniejsza
+     o zmierzchu; przejścia: preset pogody to smoothstep 3 s odporny na fps (było 12%/klatkę), auto resetuje rampę,
+     easing słońca `1−exp(−dt/0.067)`/s (było 0.22/klatkę), `FogLikelihood`/`StormLikelihood` gładkie dzwony godziny
+     (`HourDistance`, mgła 2:00, burza 18:00; `Phase()` usunięte). Pomiar: clear→overcast ~4 s bez szarpnięcia, h 12
+     bez zmian, GL vs `vksky` o zmierzchu gain 0.998, korelacja 0.988/0.990/0.987, 55–59 fps. Zostaje: Android,
+     krzywa dnia (1 do 18:00, noc od 20:00) bez zmian.

@@ -8201,9 +8201,12 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
     static PortPass3D::Sun sSun;
     static bool sSunReady;
     PortPass3D::Sun sun = computed;
+    // The ease is per second, not per frame (a quarter of the gap per 60 Hz frame is ~0.067 s), so the clock's
+    // sunset arrives over the same wall-clock time whatever the frame rate.
+    const float sunEase = 1.0f - expf(-sWalkDt / 0.067f);
     if (sSunReady)
     {
-        const float k = 0.22f;
+        const float k = sunEase;
         const auto ease = [k](float from, float to) { return from + (to - from) * k; };
         sun.mToSun = {ease(sSun.mToSun.mX, computed.mToSun.mX), ease(sSun.mToSun.mY, computed.mToSun.mY),
                       ease(sSun.mToSun.mZ, computed.mToSun.mZ)};
@@ -8234,7 +8237,7 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
     {
         sSunDayWeightEased = sSunDayWeight;
     }
-    sSunDayWeightEased += (sSunDayWeight - sSunDayWeightEased) * 0.22f;
+    sSunDayWeightEased += (sSunDayWeight - sSunDayWeightEased) * sunEase;
     sSun = sun;
     sSunReady = true;
     PortPass3D::SetSun(sun);

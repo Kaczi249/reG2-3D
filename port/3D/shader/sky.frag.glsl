@@ -211,16 +211,24 @@ void main()
   vec2 ndc = vUv * 2.0 - 1.0;
   vec3 ray = normalize(uFwd + uRight * (ndc.x * uTanHalf * uAspect) + uUp * (ndc.y * uTanHalf));
   float up = clamp(ray.z, 0.0, 1.0);
-  vec3 colour = mix(uHorizon, uTop, pow(up, 0.62));
-  // A deeper zenith and a pale band hugging the horizon keep the dome from reading as a flat two-colour ramp; the
-  // haze goes through uHorizon itself so the sky at up = 0 stays exactly the fog colour the world fades into.
-  colour = mix(colour, uTop * vec3(0.80, 0.88, 1.0), smoothstep(0.30, 1.0, up) * (0.45 * day));
-  colour = mix(colour, uHorizon, exp(-up * 9.0) * (0.25 * day));
-  // A low glow on the horizon toward the sun (the moon after dark): one broad lobe for the air near the horizon and
-  // a tighter one around the sun's azimuth.
+  // How far this ray points toward the sun's azimuth (the broad glow, the warm band and the cloud lighting all turn
+  // with it): 1 straight at the sun, 0 at and behind the opposite side.
   vec2 sunFlat = normalize(uSunDir.xy + vec2(1e-4, 0.0));
   vec2 rayFlat = normalize(ray.xy + vec2(1e-4, 0.0));
   float toward = max(dot(rayFlat, sunFlat), 0.0);
+  // uHorizon and uTop already carry the clock's hue (warm at dawn and dusk, cool at night — pass3d's WeatherSky).
+  // At the half-light the horizon turns across the sky: warm on the sun's side and a cooler violet opposite it (the
+  // earth's shadow), so a sunset is not one flat warm band all the way round the dome. The haze goes through the
+  // horizon itself so the sky at up = 0 stays the fog colour the world fades into.
+  vec3 horizon = mix(uHorizon * vec3(0.74, 0.78, 1.06), uHorizon, 1.0 - 0.60 * dusk + 0.60 * dusk * pow(toward, 1.5));
+  vec3 colour = mix(horizon, uTop, pow(up, 0.62));
+  // A deeper zenith keeps the dome from reading as a flat two-colour ramp: deeper blue by day, a deep blue-violet at
+  // the half-light, nearly black overhead at night (the horizon keeps the glow).
+  colour = mix(colour, uTop * vec3(0.80, 0.88, 1.0),
+               smoothstep(0.30, 1.0, up) * (0.45 * day + 0.25 * dusk + 0.40 * (1.0 - day) * (1.0 - day)));
+  colour = mix(colour, uHorizon, exp(-up * 9.0) * (0.25 * day));
+  // A low glow on the horizon toward the sun (the moon after dark): one broad lobe for the air near the horizon and
+  // a tighter one around the sun's azimuth.
   colour += uSunColour * pow(toward, 5.0) * (1.0 - up) * (1.0 - up) * (0.02 + 0.16 * day);
   colour += uSunColour * pow(toward, 24.0) * (1.0 - up) * (1.0 - up) * (1.0 - up) * (0.03 + 0.10 * day);
   // The warm band a low sun throws across the sky on its own side: strongest at the horizon and fading before the
@@ -245,6 +253,11 @@ void main()
   dayLit *= mix(0.58, 1.0, smoothstep(0.25, 0.85, skyLuma)) * day + (1.0 - day);
   vec3 nightLit = mix(uHorizon * 1.10, vec3(0.16, 0.20, 0.30), 0.55);
   vec3 sunLit = mix(nightLit, dayLit, smoothstep(0.0, 1.0, day));
+  // The low sun of dawn and dusk turns the deck with the sky: the face toward the sun catches warm gold, the far
+  // side is left a cool violet, and the unlit underside deepens — the clouds no longer stay white through a sunset.
+  vec3 duskLit = mix(vec3(0.64, 0.68, 0.98), vec3(1.28, 0.86, 0.50), pow(toward, 1.4));
+  sunLit = mix(sunLit, sunLit * duskLit * 1.5, dusk);
+  shade = mix(shade, shade * vec3(0.68, 0.70, 0.96), dusk);
   // The sun by day, the moon at night: a crisp disc with a soft edge, a tight halo and a wide glow. The night
   // tint is close to 1 (it only cools the colour), so the brightness has to follow uDay, not the tint.
   float sun = max(dot(ray, uSunDir), 0.0);
@@ -253,6 +266,9 @@ void main()
   float halo = pow(sun, 110.0) * (0.10 + 0.30 * day);
   float glare = pow(sun, 12.0) * (0.015 + 0.05 * day);
   vec3 sunDiscColour = mix(uSunColour, vec3(1.0, 0.95, 0.84), 0.55 * day);
+  // A low sun reddens: at the half-light the disc and its glow take the warm amber of the horizon.
+  sunDiscColour = mix(sunDiscColour, vec3(1.0, 0.62, 0.32), 0.85 * dusk);
+  vec3 glowColour = mix(uSunColour, vec3(1.0, 0.66, 0.38), 0.80 * dusk);
 // A cloud between the eye and the sun: the density at the sun's spot on the cloud deck dims the disc and its
 // halo, so a passing cloud really covers the sun instead of only hazing the dome around it.
   float sunCloud = 0.0;
@@ -264,7 +280,7 @@ void main()
 // A cloud at the sun's spot takes it away, and a closed deck (overcast, rain, storm, fog) hides the disc entirely:
 // the sky never shows a bright sun while clouds cover it or rain is falling.
   float sunClear = (1.0 - 0.92 * sunCloud) * (1.0 - 0.95 * smoothstep(0.50, 0.80, uClouds));
-  colour += (sunDiscColour * (disc * (1.8 + 1.2 * day)) + uSunColour * (halo + glare)) * (sunFade * sunClear);
+  colour += (sunDiscColour * (disc * (1.8 + 1.2 * day)) + glowColour * (halo + glare)) * (sunFade * sunClear);
   // The high cirrus veil: thin, soft, above the cumulus deck and drifting faster than it, so the sky has depth and
   // keeps moving even where the cumulus layer is sparse.
   if (uClouds > 0.01 && ray.z > 0.02)
@@ -308,7 +324,8 @@ void main()
         // thin edges against the sun (the silver lining).
         float hShade = 0.70 + 0.30 * smoothstep(0.05, 0.70, h);
         vec3 c = shade * (hShade * (1.0 - lit)) + sunLit * lit;
-        c += uSunColour * (pow(fwd, 6.0) * (1.0 - lit) * 0.35 * (0.05 + 0.95 * day));
+        c += mix(uSunColour, vec3(1.0, 0.70, 0.42), dusk) *
+             (pow(fwd, 6.0) * (1.0 - lit) * 0.35 * (0.05 + 0.95 * day) * (1.0 + 0.8 * dusk));
         // Aerial perspective: far clouds take the horizon's haze instead of staying crisp past the fog.
         float hz = pow(clamp((t - 250.0) / 1400.0, 0.0, 1.0), 1.5);
         c = mix(c, uHorizon, hz);

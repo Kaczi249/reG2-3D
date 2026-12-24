@@ -144,37 +144,42 @@ bool Debug()
     return sDebug;
 }
 
-// 0 DAY, 1 SUNSET, 2 NIGHT, 3 SUNRISE; -1 without the day-night cycle.
-s32 Phase()
+f32 SmoothF(f32 a, f32 b, f32 x)
+{
+    const f32 t = ClampF((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// The hour's distance from `peak` on the 24 h clock: 0 at the peak, 12 at the opposite hour. Wraps through
+// midnight, so a curve peaked in the evening or before dawn has no discontinuity.
+f32 HourDistance(f32 hour, f32 peak)
+{
+    f32 d = fabsf(hour - peak);
+    return d > 12.0f ? 24.0f - d : d;
+}
+
+// How likely fog is to form: radiation fog at night and dawn (highest in the small hours), rare in the afternoon
+// sun. A smooth bell of the hour (peaked at 02:00: full by 21:00, lifting through the morning to the afternoon
+// floor by 12:00) instead of a step at fixed phase boundaries — the weather simulation drifts with the clock
+// rather than changing its mind at 8:00 or 21:00.
+f32 FogLikelihood()
 {
     if (!PortSettings::DayNightCycle())
     {
-        return -1;
-    }
-    const f32 h = PortDayNight::Hour();
-    return h >= 8.0f && h < 17.0f ? 0 : (h >= 17.0f && h < 21.0f ? 1 : (h >= 21.0f || h < 4.5f ? 2 : 3));
-}
-
-// How likely fog is to form: radiation fog at night and dawn, rare in the afternoon sun.
-f32 FogLikelihood()
-{
-    const s32 p = Phase();
-    if (p < 0)
-    {
         return 0.30f; // no day-night cycle: any time
     }
-    return p == 2 || p == 3 ? 1.0f : (p == 1 ? 0.45f : 0.06f);
+    return 0.06f + 0.94f * (1.0f - SmoothF(5.0f, 9.0f, HourDistance(PortDayNight::Hour(), 2.0f)));
 }
 
-// How likely a storm is to grow out of rain: most in the warm afternoon and evening.
+// How likely a storm is to grow out of rain: most in the warm afternoon and evening (peaked at 18:00, full from
+// noon to midnight), least around dawn. Smooth in the hour for the same reason as the fog.
 f32 StormLikelihood()
 {
     if (!PortSettings::DayNightCycle())
     {
         return 0.80f;
     }
-    const f32 h = PortDayNight::Hour();
-    return h >= 12.0f && h < 21.0f ? 1.0f : ((h >= 21.0f || h < 5.0f) ? 0.65f : 0.45f);
+    return 0.45f + 0.55f * (1.0f - SmoothF(6.0f, 10.0f, HourDistance(PortDayNight::Hour(), 18.0f)));
 }
 
 WeatherVec LerpVec(const WeatherVec& a, const WeatherVec& b, f32 t)

@@ -26689,3 +26689,50 @@ as before (the Vulkan lighting is the same code, only its constant folding chang
 2. the Vulkan-only GPU stage timers (`[vk3d] gpu stages`) have no GL counterpart — the GL cost of a shader change can
    only be read from the frame period, which on a loaded machine is ±0.3 ms;
 3. Open item 41 (`shot` white/black in Vulkan-only mode) still open.
+
+## Turn 768 — the sky follows the hour: the weather palette tinted by the clock's hue, dusk-lit clouds, and smooth transitions
+
+**What was wrong.** (1) The sky only dimmed with the clock: `EffectiveSun` and the GL/Vulkan sky draws scaled the
+weather's palette by one luma (`dayness = clamp(clockSky / 0.42)`) and threw the clock's hue away — a clear sunset
+was the noon blue scaled down (no warm horizon, no golden cloud) and midnight was a neutral dark grey, while the
+warm dusk band in the shader only touched the sun's azimuth. (2) The brightness curve held `dayness` at 1 until the
+clock's luma fell below 0.42 and then dropped it fast (~0.10 per 0.1 h right after 18:30). (3) The `REG2_3D_WEATHER`
+preset change blended a fixed 12 % per frame (frame-rate dependent, and it jolted in the first second); the sun's
+ease in `UpdateLighting` was 22 % per frame; the weather simulation's fog/storm likelihoods were steps at fixed
+hours (8:00, 17:00, 21:00, 04:30).
+
+**The fix.**
+- `port/3D/pass3d.cpp`: `WeatherSky()` (new, `struct SkyGradient`) returns the frame's sky gradient — the weather's
+  horizon/zenith scaled by the clock's brightness and tinted by the clock's hue. The hue comes from `sSun.mSky` (the
+  `SunForState` curve: (0.46, 0.53, 0.64) by day, (0.34, 0.25, 0.20) at the half-light, (0.03, 0.038, 0.06) at
+  night), divided by its luma and by the full-day hue so the tint is exactly 1 at noon. Tint weight: `4·dayness·(1 −
+  dayness) + nightWeight` (nightWeight ramps in below dayness 0.45), horizon takes all of it, zenith 30 %; a cloud
+  deck fades it (`1 − 0.55·cover`). Brightness is now `clamp(clockLuma / 0.5433333)` (full-day luma), monotonic
+  through the sunset, so the dome fades evenly from 18:00. `EffectiveSun` (fog `uSkyColour`, water reflection), the
+  GL sky draw (`Begin`) and `CurrentSkyParams` (Vulkan) all read `WeatherSky()`. The preset blend is a 3 s
+  smoothstep: the per-frame share is `(f1 − f0) / (1 − f0)` from the curve's values one frame apart (exact at any
+  frame rate, lands on the target); auto mode resets `sChangedAt` when it picks a new preset.
+- `port/3D/shader/sky.frag.glsl`: the horizon turns across the sky at the half-light (warm toward the sun, a cooler
+  violet opposite — `mix(uHorizon·(0.74, 0.78, 1.06), uHorizon, 1 − 0.60·dusk + 0.60·dusk·toward^1.5)`); the zenith
+  deepens after dark (`0.45·day + 0.25·dusk + 0.40·(1 − day)²`); the cloud palette turns with the hour — `duskLit`
+  (`mix((0.64, 0.68, 0.98), (1.28, 0.86, 0.50), toward^1.4)`) warms the sunward face and cools the far side, `shade`
+  cools and deepens at dusk; the sun disc and glow go amber at dusk; the silver lining is boosted at dusk
+  (`×(1 + 0.8·dusk)`).
+- `port/3D/frame3d.cpp`: `UpdateLighting` eases the sun and `sSunDayWeightEased` at `1 − exp(−dt / 0.067)` per
+  second (was 0.22 per frame).
+- `port/src/weather.cpp`: `FogLikelihood` / `StormLikelihood` are smooth bells of the hour (`SmoothF`,
+  `HourDistance`: fog `0.06 + 0.94·(1 − smooth(5..9 h, |h − 2:00|))`, storm `0.45 + 0.55·(1 − smooth(6..10 h,
+  |h − 18:00|))`); `Phase()` removed.
+
+**Measured** (hidden runs in `~/.local/share/reG2/test-sky`, API 4631, 2560x1440, GL):
+- Look: h 12 unchanged (clear/overcast/fog/rain/storm); h 18.5 golden sunset with warm-lit clouds; h 19.0–19.3
+  plum/violet sunset, dark violet overcast and storm deck; h 19.8 deep blue night with stars; h 6.5 peach dawn; the
+  street TPP at h 19 and 18.5 matches the warm ambient of the top-down view.
+- Transitions: clear→overcast at noon sampled every ~0.4 s: frame-mean steps rise smoothly 1.6 → 3.5 → 6.9 → 10.7 →
+  … → 0.35/255 and settle in ~4 s. Good solar ease settles a 0.1 h step in ~0.2 s at any frame rate.
+- GL vs Vulkan dusk sky (`vksky` vs the NOPOST shot, pitch 1.1): gain 0.998, correlation 0.988 / 0.990 / 0.987, MAD
+  1.3–1.8/255.
+- FPS: sky-only 55–56, roof view 58–59 in the hidden run; shader compiles for GLSL 330 / GLES 300 / SPIR-V.
+
+**Left:** the Android profile not re-measured; the day/night curve itself (day 1 until 18:00, night by 20:00) is the
+game clock's own `DaylightAtHour` and was not changed.

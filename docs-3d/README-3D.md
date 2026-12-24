@@ -525,6 +525,30 @@ a ±0.5/255 dither. GL and Vulkan sky (`vksky`) agree in structure (per-channel 
 the same camera); the full-screen march costs ~2.5 ms more than 2 steps at 2560x1440 (47 fps against 52-55 fps in
 the hidden GL run).
 
+**Clock-tinted sky and smoother changes (turn 768).** The weather's palette is tinted by the clock now, not only
+scaled by it. `WeatherSky()` (port/3D/pass3d.cpp) reads the clock's own sky `sSun.mSky` (frame3d's `SunForState`
+curve: blue-white by day, warm brown at the half-light, navy at night), divides it by its brightness and by the
+full-day hue so the tint is exactly 1 at noon, and multiplies the weather's horizon by the whole tint and the zenith
+by 30 % of it — a sunset runs from a warm horizon up to a cooler zenith. The tint fades with the weather's cloud
+cover (`1 − 0.55·cover`: a closed deck hides the sunset). `EffectiveSun` (the fog's `uSkyColour`, the water's sky
+reflection), the GL sky draw and `CurrentSkyParams` (Vulkan) all call `WeatherSky()`, so the dome, the fog and the
+water reflection agree. The clock's brightness is measured against its full-day value (0.5433; it was divided by
+0.42 and clamped, which held the dome at full brightness through the start of the dusk and then dropped it fast),
+so the sky fades evenly from 18:00. `sky.frag.glsl`: at the half-light the horizon turns across the sky — warm on the
+sun's side, a cooler violet opposite (`mix(uHorizon·(0.74, 0.78, 1.06), uHorizon, 1 − 0.60·dusk + 0.60·dusk·toward^1.5)`)
+— the zenith deepens after dark (`0.45·day + 0.25·dusk + 0.40·(1 − day)²`), the cloud palette turns warm gold toward
+the sun and cool violet away from it (`duskLit` on `sunLit`, cooler `shade`), the sun disc and its glow redden
+(amber at dusk) and the silver lining is boosted at dusk. **Transitions:** the `REG2_3D_WEATHER` preset blend is a
+smoothstep over 3 s — the share blended each frame is the step that takes the curve from its value a frame ago to its
+value now, so it is frame-rate independent and lands exactly on the target (was a fixed 12 % a frame); auto mode
+restarts the ramp when it changes preset. `UpdateLighting` (frame3d.cpp) eases the sun at a fixed rate per second
+(`1 − exp(−dt/0.067)`, a quarter per 60 Hz frame as before, but the same wall-clock time at any frame rate).
+`FogLikelihood` / `StormLikelihood` (`port/src/weather.cpp`) are smooth bells of the hour (`HourDistance`, fog peaked
+at 02:00, storm at 18:00) instead of steps at 8:00 / 17:00 / 21:00 / 04:30. Measured (hidden run, 2560x1440, GL):
+clear→overcast at noon eases with frame steps peaking at ~10/255 per 0.4 s and settling in ~4 s (was a jolt in the
+first second); the clear palette at noon is unchanged (tint 1, dayness 1); the GL vs Vulkan dusk sky (`vksky` vs the
+NOPOST shot) matches at gain 0.998, correlation 0.988 / 0.990 / 0.987.
+
 ### Sprite layer → models (NPCs, cars, player)
 
 **TPP = 3D models, top-down = the game.** When there are no models, the 3D view **still works**, but draws
