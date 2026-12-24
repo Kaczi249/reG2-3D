@@ -436,6 +436,7 @@ class MapData:
             self.index[(self.bl[i] << 16) | (self.by[i] << 8) | self.bx[i]] = i
         self._common_wall = None
         self._common_lid = None
+        self._nearest_lid = {}
 
     def block_at(self, x, y, level):
         if x < 0 or y < 0 or level < 0 or x > 255 or y > 255 or level > 7:
@@ -1000,6 +1001,20 @@ def deck_above(m, i):
     return False
 
 
+def solid_wall(m, i, side):
+    """A wall with art the eye cannot pass. One of a pair of opposite walls with BIT_FLAT is the thin see-through kind:
+    a fence, a railing, the frame of a sign."""
+    return (m.word(i, side) & TILE_MASK) != 0 and not (m.word(i, side) | m.word(i, side ^ 1)) & BIT_FLAT
+
+
+def room_above(m, i):
+    """Is the storey above this block's lid open: nothing there, or only a ceiling. With walls it is a house."""
+    x, y, level = m.bx[i], m.by[i], m.bl[i] + 1
+    j = m.block_at(x, y, level)
+    return j < 0 or m.cell_is_air(x, y, level) or block_shape(m.slope[j]) == "flat" and m.slope[j] & 3 == 0 \
+        and not any(m.word(j, sd) & TILE_MASK for sd in range(4))
+
+
 def fill_record(m, hit, kind, src="rule"):
     """One fill record for a face: the tile and the mode the editor's smart suggestion picks, in the layout of the
     fill file (facefills_<map>.csv)."""
@@ -1074,9 +1089,11 @@ def auto_fill(m):
     - `gap:ceiling` — the underside of a block with no lid of its own but with wall art (a tunnel roof), over
       open room and with a painted lid above it (the roof hides the underside from above);
     - `gap:wall` — a tile-0 wall with the wall/bullet bits (the map's own collider) under a deck or over open room,
-      facing air: invisible in the top-down picture, a see-through hole in 3D.
-    Nothing else is invented: no lids where the map has none (the road decks and gap:top pairs of turns 686-700 put
-    texture where the original has none — the wil door wall at 31,88 was hidden by one of those lids)."""
+      facing air: invisible in the top-down picture, a see-through hole in 3D;
+    - `bridge:road` — a tile-0 lid of the ground, or of a wall, under a deck: the road, the rails, the water or the grass
+      goes on there, in 3D it was a black hole.
+    Nothing else is invented: no lids between the storeys of a house (the road decks and gap:top pairs of turns 686-700
+    put them there — the wil door wall at 31,88 was hidden by one)."""
     out = []
     for i in range(m.count):
         x, y, level = m.bx[i], m.by[i], m.bl[i]
@@ -1092,6 +1109,9 @@ def auto_fill(m):
             if room and (m.lid[i] & TILE_MASK) == 0 and covered_above(m, i) \
                     and any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
                 out.append(ceiling_fill(m, (x, y, level, SIDE_UNDER), "gap:ceiling"))
+            if (m.lid[i] & TILE_MASK) == 0 and deck_above(m, i) and room_above(m, i) \
+                    and (m.slope[i] & 3 != 0 or any(solid_wall(m, i, sd) for sd in range(4))):
+                out.append(fill_record(m, (x, y, level, SIDE_LID), "bridge:road"))
             if deck_above(m, i) or room:
                 for side in range(4):
                     w = m.word(i, side)
@@ -2593,15 +2613,11 @@ def mode_rotate(mode):
     return (mode & 1) | ((((mode >> 1) + 1) % 4) << 1)
 
 
-_NEAREST_LID = {}
-
-
 def nearest_lid_tiles(m, level):
     """Every cell of a level -> the tile of the nearest lid drawn at that level (a multi-source BFS out of the
     cells whose lid has a tile). A fill on a wide bridge deck or under a roof gets the road or pavement beside it,
     instead of the map's most common lid tile, which is a green field tile and reads as a stain on a street."""
-    key = (id(m), level)
-    cached = _NEAREST_LID.get(key)
+    cached = m._nearest_lid.get(level)
     if cached is not None:
         return cached
     tile = {}
@@ -2620,7 +2636,7 @@ def nearest_lid_tiles(m, level):
             if 0 <= nx < 256 and 0 <= ny < 256 and (nx, ny) not in tile:
                 tile[(nx, ny)] = t
                 queue.append((nx, ny))
-    _NEAREST_LID[key] = tile
+    m._nearest_lid[level] = tile
     return tile
 
 
