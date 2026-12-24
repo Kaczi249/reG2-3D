@@ -141,7 +141,7 @@ build_android() {
         return 1
     fi
     echo "[build-release] android -> $FORK/build/build-android, $FORK/release/release-android"
-    NDK="$TOOLS/android-sdk/ndk/29.0.14206865"
+    NDK="$TOOLS/android-sdk/ndk/30.0.16248370"
     unset ANDROID_SDK_ROOT ANDROID_NDK_ROOT || true
     export JAVA_HOME="$TOOLS/jdk21" ANDROID_HOME="$TOOLS/android-sdk" ANDROID_NDK_HOME="$NDK"
     export GRADLE_USER_HOME="$TOOLS/gradle-home" REG2_ANDROID_BUILD_DIR="$FORK/build/build-android"

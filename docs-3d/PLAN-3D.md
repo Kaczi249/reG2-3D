@@ -2314,3 +2314,6 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
 770. Menu pauzy bez czerwonej belki: `DrawPageHeader` w `pause_menu_gta2.cpp` rysuje już tylko tytuł strony
      (`PortMenu::DrawPageTitle` na `kTitleX`/`kTitleY`) i logo GTA2 na tle — bez czarnego pasa i belki. Strony
      frontendu (belka do krawędzi ekranu) bez zmian.
+- 771: remaining libraries — libarchive 3.8.12 (versions.sh + all scripts, deps-mingw64 and deps-android rebuilt),
+  Android AGP 9.5.3 (Variant API source dirs, `tasks.register`), Gradle 9.9.4 (wrapper properties, jar kept), NDK
+  30.0.16248370; Linux, Windows and Android builds green, workflows re-linted, nothing dispatched.

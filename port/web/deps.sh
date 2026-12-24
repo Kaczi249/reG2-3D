@@ -8,7 +8,7 @@ mkdir -p "$P" "$B"
 J=$(getconf _NPROCESSORS_ONLN)
 # reG2-3D (t522): bumped sources (SDL3 3.4.22, zlib 1.4, xz 5.8.5)
 sh "$HERE/../packaging/fetch.sh" "$DL" SDL3-3.4.22.tar.gz zlib-1.4.tar.gz xz-5.8.5.tar.gz unshield-1.6.2.tar.gz \
-    libarchive-3.8.11.tar.xz
+    libarchive-3.8.12.tar.xz
 unpack() { tar -xf "$DL/$1" -C "$B"; }
 C="-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$P -DCMAKE_PREFIX_PATH=$P -DCMAKE_FIND_ROOT_PATH=$P"
 
@@ -37,8 +37,8 @@ emcmake cmake -S "$B/unshield-1.6.2" -B "$B/b_unshield" $C -DBUILD_STATIC=ON -DC
 ninja -C "$B/b_unshield" -j"$J" install
 # unshield's static library leaves out its own MD5 objects.
 emar rs "$P/lib/libunshield.a" "$B"/b_unshield/lib/md5/CMakeFiles/md5.dir/md5c.c.o
-unpack libarchive-3.8.11.tar.xz
-emcmake cmake -S "$B/libarchive-3.8.11" -B "$B/b_libarchive" $C -DBUILD_SHARED_LIBS=OFF -DENABLE_OPENSSL=OFF \
+unpack libarchive-3.8.12.tar.xz
+emcmake cmake -S "$B/libarchive-3.8.12" -B "$B/b_libarchive" $C -DBUILD_SHARED_LIBS=OFF -DENABLE_OPENSSL=OFF \
       -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF -DENABLE_MD=OFF -DENABLE_LIBB2=OFF -DENABLE_LZ4=OFF -DENABLE_ZSTD=OFF \
       -DENABLE_BZip2=OFF -DENABLE_LIBXML2=OFF -DENABLE_BSDXML=OFF -DENABLE_EXPAT=OFF -DENABLE_PCREPOSIX=OFF \
       -DENABLE_PCRE2POSIX=OFF -DENABLE_LIBGCC=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF \
@@ -49,7 +49,7 @@ mkdir -p "$P/licenses"
 # reG2-3D (t522): SDL3 3.4.22 licence
 cp "$B/SDL3-3.4.22/LICENSE.txt" "$P/licenses/SDL3.txt"
 cp "$B/unshield-1.6.2/LICENSE" "$P/licenses/unshield.txt"
-cp "$B/libarchive-3.8.11/COPYING" "$P/licenses/libarchive.txt"
+cp "$B/libarchive-3.8.12/COPYING" "$P/licenses/libarchive.txt"
 # reG2-3D (t522): zlib 1.4 and xz 5.8.5 licences
 cp "$B/zlib-1.4/LICENSE" "$P/licenses/zlib.txt"
 cat "$B/xz-5.8.5/COPYING" "$B/xz-5.8.5/COPYING.0BSD" > "$P/licenses/xz.txt"

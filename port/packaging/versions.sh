@@ -4,7 +4,8 @@ SOURCES="
 SDL3-3.4.22.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
 openal-soft-1.25.2.tar.gz https://github.com/kcat/openal-soft/archive/refs/tags/1.25.2.tar.gz fb27e5839aa11f0e5b9d33756965291fad5d6909ab928ea1f796f4a1a6877894
 unshield-1.6.2.tar.gz https://github.com/twogood/unshield/archive/refs/tags/1.6.2.tar.gz a937ef596ad94d16e7ed2c8553ad7be305798dcdcfd65ae60210b1e54ab51a2f
-libarchive-3.8.11.tar.xz https://github.com/libarchive/libarchive/releases/download/v3.8.11/libarchive-3.8.11.tar.xz a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2
+# reG2-3D (t771): libarchive 3.8.11 -> 3.8.12
+libarchive-3.8.12.tar.xz https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.xz eee4c0cd98fd69ca77fa1d8aaca8fc5ecbb93551f3f577ab4fa81cee86faa950
 # reG2-3D (t522): zlib 1.3.2 -> 1.4
 zlib-1.4.tar.gz https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
 # reG2-3D (t522): xz 5.8.4 -> 5.8.5

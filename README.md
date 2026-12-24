@@ -95,7 +95,7 @@ reG2-3D stands on other people's work; their licences and credits stay with them
   ([`docs-3d/RE3-NOTES.md`](docs-3d/RE3-NOTES.md)); Vike's GTA2 11.44 — community crash fixes;
   [Michroma](https://github.com/googlefonts/Michroma-font) — logo font (OFL).
 - **Libraries** (versions pinned in [`port/packaging/versions.sh`](port/packaging/versions.sh)): SDL3 3.4.22,
-  OpenAL Soft 1.25.2, ENet 1.3.18 + `5aa1b68`, ANGLE 2026-12-20, libarchive 3.8.11, unshield 1.6.2, zlib 1.4,
+  OpenAL Soft 1.25.2, ENet 1.3.18 + `5aa1b68`, ANGLE 2026-12-20, libarchive 3.8.12, unshield 1.6.2, zlib 1.4,
   xz 5.8.5, libbink `73d884f`, naett `aa2a55c`, dr_libs `dfbebc36`, stb_vorbis v1.25, stb_truetype, Khronos
   Vulkan headers, llvm-mingw 20261215, AppImage type2-runtime 20251108, Blender 5.3 (models, development).
 - **Submodules** (matching decompilation build only): GTA2Hax, gta2_re_compile_tools, cpp_permuter,

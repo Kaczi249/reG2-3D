@@ -26789,3 +26789,40 @@ pause tabs and subpages, `pause_menu.cpp` for the MAP page) use the same functio
 The frontend's pages are unchanged (`port/src/frontend_page.cpp` still draws the bar to the screen's edges).
 Checked at 2400×1080: MAP and the pause root show no red outside the GTA2 logo (red pixels only at x 574..1884, the
 title and the logo's "2"); the frontend OPTIONS page still has its bar at x 56..2399.
+
+## Turn 771 — remaining libraries updated: libarchive 3.8.12, AGP 9.5.3 / Gradle 9.9.4 / NDK 30.0.16248370
+
+The user: "sprawdz repo, github actions, czy będzie się wszystko kompilować zaktualizuj mi tutaj pozostałe biblioteki
+w tym gradle."
+
+- **Audit (2026-12-24)**: everything else pinned in `port/packaging/versions.sh` and the vendored tree was current:
+  SDL3 3.4.22, OpenAL Soft 1.25.2, unshield 1.6.2, zlib 1.4, xz 5.8.5, llvm-mingw 20261215, ANGLE 2026-12-20,
+  AppImage runtime 20251108 (only `continuous` is newer), ENet master `5aa1b68`, libbink `73d884f`, naett `aa2a55c`,
+  dr_libs `dfbebc36`, stb_vorbis `21866938`. New upstream: **libarchive 3.8.12** (released 2026-12-22).
+- **libarchive 3.8.11 -> 3.8.12**: `versions.sh` (sha256 `eee4c0cd…`), archive names in `port/packaging/deps.sh`,
+  `port/android/deps.sh`, `port/web/deps.sh`, `port/packaging/ci.sh`, `.github/workflows/port.yml`, and the `README.md`
+  libraries list. `build/tools/dl/libarchive-3.8.12.tar.xz` downloaded; `deps-mingw64` (built again from a space-free
+  copy of `port/` in /tmp with the GCC `-posix` symlinks) and `deps-android` (NDK 30) rebuilt and installed.
+- **Android toolchain**: AGP 8.13.2 -> **9.5.3** (`port/android/build.gradle.kts`), Gradle 8.14.8 -> **9.9.4**
+  (`port/android/gradle/wrapper/gradle-wrapper.properties`: `distributionUrl` + `distributionSha256Sum`
+  `b2e94884…`; the 8.14.8 wrapper scripts and jar stay, they download and run 9.9.4 — checked), NDK 29.0.14206865 ->
+  **30.0.16248370** (latest stable; 31 is beta) in `port/android/app/build.gradle.kts` and `tools/build-release.sh`,
+  installed into `build/tools/android-sdk` with `sdkmanager`. compileSdk/targetSdk stay 36, build-tools 36.0.0,
+  cmake 3.31.6, JDK 21 in `build/tools/jdk21` (AGP 9.5 minimum is 17; Gradle 9.9.4 also runs on the system's JDK 27,
+  checked with `./gradlew --version`).
+- **AGP 9 migration (`port/android/app/build.gradle.kts`)**: the old `sourceSets` block no longer accepts Providers
+  ("You cannot add Provider instances to the Android SourceSet API"). Replaced with the Variant API
+  (`androidComponents { onVariants { ... } }`): `sources.java.addStaticSourceDirectory("$deps/<abi>/sdl-java")`,
+  `sources.jniLibs` and `sources.assets` with the generated directories; the copy tasks stay wired through `preBuild`.
+  Also replaced the deprecated `by tasks.registering(...)` delegation with `tasks.register<Copy>("...")` /
+  `tasks.register("...")` (deprecated since Gradle 9.6), which removes our Kotlin-script warnings.
+- **Verified**: `tools/build3d.sh` links; `tools/build-release.sh windows` exit 0 (`reG23D.exe` 15 670 272 bytes,
+  rebuilt deps-mingw64 with libarchive 3.8.12); `tools/build-release.sh android` BUILD SUCCESSFUL with AGP 9.5.3 /
+  Gradle 9.9.4 / NDK 30.0.16248370 (`reG2-android-debug.apk` 44 951 620, `reG2-android-release-unsigned.apk`
+  36 026 463 bytes; `libSDL3.so` / `libmain.so` for arm64-v8a and armeabi-v7a, `assets/assets/models/index.txt`);
+  `./gradlew help --warning-mode all` leaves only AGP's own `Configuration.setVisible` deprecation;
+  `upstream_report.py --check` passes.
+- **GitHub Actions**: all five workflows re-checked with actionlint 1.7.12 + shellcheck 0.12.0 (no action errors,
+  only the pre-existing shellcheck notices in upstream scripts), YAML parses; `Web` still `disabled_manually`;
+  `android.yml` reads the NDK from `build.gradle.kts` (so it installs 30.0.16248370), `setup-java` 21 matches
+  AGP 9.5; the cache key hashes `versions.sh` and the deps scripts, so bumped sources rebuild. Nothing dispatched.

@@ -24,7 +24,7 @@ esac
 apt-get install -y -qq --no-install-recommends $COMMON $PKGS > /dev/null
 
 # reG2-3D (t522): bumped sources (SDL3 3.4.22, zlib 1.4, xz 5.8.5)
-SRC="SDL3-3.4.22.tar.gz openal-soft-1.25.2.tar.gz unshield-1.6.2.tar.gz libarchive-3.8.11.tar.xz zlib-1.4.tar.gz xz-5.8.5.tar.gz"
+SRC="SDL3-3.4.22.tar.gz openal-soft-1.25.2.tar.gz unshield-1.6.2.tar.gz libarchive-3.8.12.tar.xz zlib-1.4.tar.gz xz-5.8.5.tar.gz"
 case $T in
     linux32 | linuxarm64) sh "$HERE/fetch.sh" "$W/dl" $SRC ;;
     linux64) sh "$HERE/fetch.sh" "$W/dl" $SRC appimage-runtime-x86_64 ;;

@@ -20,7 +20,7 @@ val abis = (setting("reg2.abis", "REG2_ANDROID_ABIS") ?: "arm64-v8a,armeabi-v7a"
 
 // libSDL3.so beside the app's own libraries.
 val generatedJniLibs = layout.buildDirectory.dir("generated/reg2/jniLibs")
-val copySdl by tasks.registering(Copy::class) {
+val copySdl = tasks.register<Copy>("copySdl") {
     for (abi in abis) {
         from("$deps/$abi/lib/libSDL3.so") { into(abi) }
     }
@@ -29,7 +29,7 @@ val copySdl by tasks.registering(Copy::class) {
 
 // The libraries' licenses (deps.sh) in the APK, as assets/licenses.
 val generatedAssets = layout.buildDirectory.dir("generated/reg2/assets")
-val copyLicenses by tasks.registering(Copy::class) {
+val copyLicenses = tasks.register<Copy>("copyLicenses") {
     from("$deps/${abis[0]}/licenses")
     into(generatedAssets.map { it.dir("licenses") })
 }
@@ -37,7 +37,7 @@ val copyLicenses by tasks.registering(Copy::class) {
 // The 3D view's assets (models and atlases) in the APK, under assets/assets: the desktop build copies them beside
 // the binary, on Android the game reads them from the package through SDL's IO (see LoadAtStartup in
 // port/renderer/models3d.cpp, which probes "assets/assets/models").
-val copy3dAssets by tasks.registering(Copy::class) {
+val copy3dAssets = tasks.register<Copy>("copy3dAssets") {
     from(rootProject.file("../../assets/models")) {
         into("models")
         exclude("index.txt")
@@ -48,7 +48,7 @@ val copy3dAssets by tasks.registering(Copy::class) {
 }
 
 // The model list the game reads instead of listing the folder: one relative path per line, sorted, LF separated.
-val writeModelIndex by tasks.registering {
+val writeModelIndex = tasks.register("writeModelIndex") {
     dependsOn(copy3dAssets)
     val indexFile = generatedAssets.map { it.file("assets/models/index.txt") }
     outputs.file(indexFile)
@@ -66,7 +66,8 @@ val writeModelIndex by tasks.registering {
 android {
     namespace = "org.reg2"
     compileSdk = 36
-    ndkVersion = "29.0.14206865"
+    // reG2-3D (t771): NDK 29.0.14206865 -> 30.0.16248370
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "io.github.reG2_project.reG2"
@@ -110,12 +111,6 @@ android {
             path = file("../../CMakeLists.txt")
             version = "3.31.6"
         }
-    }
-
-    sourceSets["main"].apply {
-        java.srcDir("$deps/${abis[0]}/sdl-java")
-        jniLibs.srcDir(generatedJniLibs)
-        assets.srcDir(generatedAssets)
     }
 
     // Release signing from the environment (the CI's secrets): REG2_KEYSTORE (a path), REG2_KEYSTORE_PASSWORD,
@@ -163,6 +158,16 @@ android {
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
+    }
+}
+
+// reG2-3D (t771): AGP 9 takes no Provider directories in the sourceSets block — the Variant API lists the same three
+// directories (the tasks are wired through preBuild below).
+androidComponents {
+    onVariants { variant ->
+        variant.sources.java?.addStaticSourceDirectory("$deps/${abis[0]}/sdl-java")
+        variant.sources.jniLibs?.addStaticSourceDirectory(generatedJniLibs.get().asFile.absolutePath)
+        variant.sources.assets?.addStaticSourceDirectory(generatedAssets.get().asFile.absolutePath)
     }
 }
 
