@@ -25282,3 +25282,59 @@ narrowed before generating).
 6. Check the same class in ste/wil/lorne2e/MP2-comp/MP5-comp (counts above) and make sure nothing lands in the sea or
    the sky (the border ring x/y = 0/255 is already skipped).
 7. Docs (STATUS-3D, README-3D `REG2_3D_EDITS` row counts, PLAN-3D), commit, push.
+
+## Turn 734 — the pedestrian model from Gemini's review: watch on the wrist, sole under the shoe, seam normals, denser head, chamfered slabs
+
+**Report** (the review of the ped pack in `/mnt/Storage/Games/GTA 2/tmp/ped-npc-modelowanie/`, plan in turn 732). Turn
+732 checked the review against the code; this turn implements points 1–5 (the model), leaving point 6 (the missing
+motion states) for its own session, as planned.
+
+**1. The wristwatch face** (`build_ped.py`, the `.L` arm): `sphere((0.0116 * girth, wy, 0.0), ...)` had no `wr[0]`,
+so the face hung at the model's centre line inside the belly while the strap sat on `Vector((wr[0], wy, 0))` and
+rode the forearm — the face now is `wr[0] + 0.0116 * girth` and shows on the left wrist (the hero's look carries
+`kPedWatch`, player outfit `0x80000770`).
+
+**2. The sole** (`build_ped.py`, the leg loop): one `box((ankle[0], ankle[1] - 0.019, -0.019), (0.0252, 0.0033,
+0.058), SOLE, "Foot" + side)` weighted rigidly to `Foot`, while `shoe()`'s mid ring blends `{"Foot": .65, "Toe": .35}`
+— on toe-off the toe bent away from the slab and it poked out of the front. Now a 6-station loft along the foot
+(`boot_bottom(z)` = the boot's three `shoe()` rings: heel `-0.006 - 0.78·ry`, mid `-0.010 - ry`, toe `-0.012 -
+0.62·ry`), stations at `z` 0.0105 / 0.0035 / -0.0120 / -0.0300 / -0.0470 / -0.0525 with half widths
+0.0084 / 0.0110 / 0.0126 / 0.0124 / 0.0110 / 0.0082, a 1.2 mm lifted heel back and 1.1 mm turned-up tip, 4 mm thick
+(`sole_hh` 0.0020), its top 0.4 mm inside the upper, weights `Foot` → `{Foot .65, Toe .35}` at the mid station →
+`{Foot .30, Toe .70}` → `Toe` at the ball and tip: the same blend as the upper.
+
+**3. The face/cranium seam.** The three face shells (`ped_skin_f0..2`) and the cranium (`ped_skin`) meet at
+`CRANIUM[0]` (`y = h0 - 0.0120`) in coincident but separate vertices — they have to stay separate, the renderer
+picks the face shape by material — so each shell averaged only its own faces and drew a crease across the cheeks and
+the temples. `head_shell()` now returns its ring vertices, `build_face` collects its top ring in `SEAM_RINGS`,
+`build_cranium` returns its first ring, and `seam_normals()` builds one shared normal per seam vertex (the sum of
+all four coincident vertices' normals); `me.normals_split_custom_set` writes them as custom split normals with zero
+vectors elsewhere (the exporter keeps them: measured in the GLB, the angle between a face primitive's seam normal
+and the cranium's was 3–13° before and is 0.008–0.012° now).
+
+**4. Head resolution.** `build_face` / `build_cranium` 14 → **28 sides** (7 vertices on the front half before, so
+`sculpt_offset`'s orbit, brow ridge and cheekbones landed between vertices); cranium rings 9 → 11 (inserted `+0.0005`
+= the socket floor `Y 0.01` and `+0.0055` = the rim under the brow `Y 0.15`, both taken as the linear interpolation
+of their neighbours so `skull_at()` and the hair stay on the same outline), face rings 5 → 6 (`-0.0190`, the hollow
+under the cheekbone `Y -0.51`). `hair_cap` 14 → 28 sides, 5 → 7 rows (buzz 7 → 9), `comb_n` 5..7 → 6..8,
+`rip_n` 5/6 → 6/8, and a **tuck ring** below the hairline (`k` 0.985, `out` 0, same height as the edge): the cap was
+an open shell whose cut edge stood a few millimetres off the forehead and floated free over the temples. (The face
+loop was `range(rows - 1)`, which with the extra ring left the second-to-top band open and the crown bald —
+`range(len(ring_vs) - 1)`.)
+
+**5. Chamfered slabs.** `box()` was an 8-vertex flat-shaded box (24 loose vertices); it is now a superelliptic slab:
+12 sides, `power` 4 (rounded plan corners, 84 % of the corner at 45°), four rings swept vertically with the top and
+bottom edges chamfered by `min(0.35·min(hx, hz), 0.35·hy)`, smooth shading, the same `centre`/`size`/`tilt`
+signature. All 18 call sites take it (vest pouches, cargo pockets + flaps, holster + pistol grip, belt buckle, belt
+pouches, collar points, chest pocket flap, zip pull, boot laces). `MATERIAL_PBR` adds metallic/roughness per
+material (eye 0.10, skin 0.55, hair 0.62, jacket/holster 0.38, boots 0.42, buckle 0.85/0.24, zip 0.82/0.26, watch
+face 0.80/0.20, the rest 0.80) — **Blender viewport only**: the renderer takes the colour from `ped_looks.hpp` and
+the highlight from its own `uSpecStrength`/`uShininess` table, never the GLB's PBR (the previews read only
+`baseColorFactor` too). Hair UVs were already vertical (`HAIR_UV` pass: `v` = the model's up axis), so the review's
+direct UV write was not needed.
+
+**Verification.** Ped GLBs 17 024 → **23 436 tris**, 59 primitives (was 46 in turn 727); rebuilt `ped_000/158/316.glb`;
+`tools/build3d.sh`; hidden run 4599: `[models3d] 110 models, 476 837 triangles, 0 failed`; `gameapi.py` shots of the
+hero in TPP (`view tpp`, `dist 1.5`, `yaw 3.14`) show the watch on the wrist, the rounded pouches and the boots with
+the rounded sole; `pedpose.py` strips for the hero (hair 3, beard 4, face 1, outfit `0x80000770`), all 9 hair styles
+and the vest / long-jacket looks; seam normals and coincident positions measured in the exported GLB.

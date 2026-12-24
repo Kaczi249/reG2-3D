@@ -4314,12 +4314,43 @@ shirts or turns their arms bare; the dead `pTexture = pTexture` retry was remove
 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 knitted cap (watch cap), 8 fringe/mop.
 The renderer draws only the one the instance was given (`mHair`, `frame3d.cpp` hashes it from the sprite address,
 `REG2_3D_PLAYERHAIR=<0..8>` for the player; the player defaults to **3**, the buzz cut, turn 728). The buzz cap has
-seven rows and k 1.036→1.074 (turn 728): at five rows and k 1.026 the crown's own curve sat outside the straight
-quads between two rows and diamond patches of scalp came through the hair. The ped's slot colours are **toned down** relative to
+nine rows (seven since turn 728, nine since turn 734) and k 1.036→1.074: at five rows and k 1.026 the crown's own
+curve sat outside the straight quads between two rows and diamond patches of scalp came through the hair. The ped's slot colours are **toned down** relative to
 the sprite palette (pulling to luminance: shirt/pants/sleeve 0.42, shoes 0.50, skin 0.82, hair 0.90, ×0.94
 brightness; `REG2_3D_PEDMUTE=<0..1>`, 1 = palette unchanged) — see `models3d_draw.cpp`. When the ped's sprite has no
 skin colour in its palette (grey, washed-out sprites), `SamplePedColours` gives a fixed flesh **0.65 / 0.44 /
 0.31** (turn 204) — previously a grey fallback remained and the face was grey.
+
+**Ped model resolution and shading (turn 734).** `build_ped.py` after the review of the ped pack:
+- the head shells are **28 sides** (`build_face`, `build_cranium`; were 14, i.e. 7 vertices across the front half, so
+  `sculpt_offset`'s eye socket, brow ridge and cheekbones landed between vertices) and carry two extra cranium rings
+  (`+0.0005` the socket floor, `+0.0055` the upper rim under the brow) and one extra face ring (`-0.0190`, the hollow
+  under the cheekbone) — all on the old linear sections, so the skull's outline is unchanged and only the sculpt is
+  sampled finer. `hair_cap`: 28 sides, 7 rows (buzz cut 9), `comb_n` 6..8, `rip_n` 6..8, plus a **tuck ring** under
+  the hairline (`k` 0.985, `out` 0, same height as the edge) — the cap was an open shell standing a few millimetres
+  off the forehead with its cut edge floating free;
+- the **face/cranium seam** (the three face shells' top rings against the cranium's first ring, all at `CRANIUM[0]`,
+  `y = h0 - 0.0120`): the vertices cannot be shared (the renderer picks the face shape by material, `ped_skin_f0..2`
+  against `ped_skin`), so each side averaged only its own faces and drew a crease across the cheeks and the temples.
+  `seam_normals()` writes **custom split normals**: one shared vector for every seam vertex of all three face shells
+  and the cranium (the sum of their vertex normals), applied with `me.normals_split_custom_set` (zero vectors for
+  every other loop — `export_apply` and the glTF exporter both carry them: the seam normals of the primitives now
+  agree to 0.01°, 3–13° apart before);
+- **`box()`** (vest pouches, cargo pockets, holster, buckle, belt loops, collar points, zip pull, pocket flap, laces;
+  18 call sites) is a superelliptic slab now — 12 sides, `power` 4 (a chamfered plan) swept in four rings with the
+  top and bottom edges chamfered by 0.35 of the smaller half size, smooth shaded — instead of an 8-vertex flat-shaded
+  box (24 loose vertices per slab);
+- the **wristwatch face** sat at `x = 0.0116·girth` from the model's centre line instead of `wr[0] + 0.0116·girth`
+  and hung inside the belly (the strap was always on the Hand joint); it rides the wrist now;
+- the **sole** was one `box()` weighted rigidly to `Foot` while the shoe's upper blends a third of the ball into
+  `Toe`, so the slab poked out of the toe on toe-off: it is a 6-station loft along the foot following the boot's own
+  underside (`boot_bottom(z)` from `shoe()`'s three rings; heel → arch → ball → toe, the tip turned up 1.1 mm, the
+  heel back rounded) with the same Foot/Toe weights as the upper, 4 mm thick, its top 0.4 mm inside the upper;
+- `MATERIAL_PBR` gives the 54 materials real metallic/roughness values (eye 0.10, skin 0.55, hair 0.62, leather
+  jacket/holster 0.38, boots 0.42, buckle 0.85/0.24, zip 0.82/0.26, watch face 0.80/0.20 — the rest cloth 0.80)
+  **for the Blender viewport only**: the renderer reads a ped's colour from its look (`ped_looks.hpp`) and its
+  highlight from its own `uSpecStrength`/`uShininess` table, never the GLB's PBR.
+Ped GLBs 17 024 → 23 436 tris, 59 primitives unchanged; `110 models, 476 837 triangles, 0 failed` in the hidden test.
 
 **Ped face and clothing (turn 151)**: the skull is a stack of elliptical cross-sections (`head_shell`, narrow at the front, deep
 front-to-back), on it: an eyeball with iris and pupil under an eyelid, a brow, a nose as a loft from base to nostrils, lips with a dark mouth line, ears. Materials the sprite palette does not have are **shades** of the slots it does have (the renderer computes them in `models3d_draw.cpp`, so they follow that specific ped): `ped_lip` = skin darkened and shifted toward

@@ -2062,3 +2062,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      (4) opcjonalnie spód wieka poziomu 2 na tej samej płaszczyźnie, jeśli void da się zobaczyć; (5) regeneracja +
      build + weryfikacja (pick z 2.02, zrzut bez czarnego klina, 45,102 i 106,118 bez zmian); (6) sprawdzić ten sam
      wzorzec w ste (2 091), wil (1 147), lorne2e (809), MP2-comp (322), MP5-comp (220); (7) dokumentacja + commit.
+734. Model pieszego z recenzji Gemini (punkty 1–5 planu z t732): tarcza zegarka na `wr[0] + 0.0116·girth` (była
+     w brzuchu), podeszwa loftem 6 przekrojów wg `boot_bottom(z)` z wagami Foot/Toe jak cholewka (był box na Foot),
+     szew twarz/czaszka z custom split normals (`seam_normals`, jedna wspólna normalna — 3–13° → 0,01°),
+     głowa 28 boków + 11 pierścieni czaszki + 6 twarzy, `hair_cap` 28 boków / 7 wierszy (buzz 9) + pierścień
+     podwinięty pod linię włosów, `box()` = superelipsa 12 boków z fazą (18 wywołań), `MATERIAL_PBR` (tylko
+     podgląd Blendera). Pęd 17 024 → 23 436 tris, 59 primitives. Punkt 6 (stany ruchu w rendererze) — następna
+     sesja.
