@@ -970,7 +970,8 @@ void Draw()
         UseFrontendStyle(false);
         PortPauseMenuGta2::DrawMapText(scale, left, menuTop);
         const f32 panelLeft = -left / scale;
-        PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, 0, panelLeft + 20, PortMenu::Title());
+        // reG2-3D (turn 742): the pause pages' title bar, the same header as the frontend's pages.
+        PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, PortMenu::Title());
         PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
         UseGameStyle();
         if (back)

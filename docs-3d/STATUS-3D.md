@@ -26116,3 +26116,39 @@ The car plan's next open item after the vans (turn 728 list, item 1's remainder)
 **Measured** (`modelsheet.plan_iou`, atlases from a hidden dump, API 4696): **Big Bug 038 0.9585 → 0.9773**, **Bug 008 0.9783 → 0.9855**, fleet mean 0.9745 → **0.9748**; triangles 432 372 → 434 140 (the two beetles 7 878 → 8 810 and 7 532 → 8 368), 0 degenerate / 0 inverted; `carcheck --all` 83/0, `audit_car_models.py` 0/83 overhangs, `--doubles` 0, `--intersect` 0 crossing pairs on both beetles and the fleet, `test_build_car.py` green; hidden run (`API 4698`, `TESTCAR=38 TESTSKIN=45`): `[models3d] 138 models, 565126 triangles, 0 failed`, the shot shows the four wings standing out to the sprite's width.
 
 **Left in the plan** (turn 728 list): the wrecks' torn ends (the sprites' alpha has bites at the tail and nose rows — Wreck 9's last ten rows are two chunks with a gap, 081 0.9427 / 078 0.9493 / 074 0.9574), the Rumbler 071 0.9497 (its flank reads one art px wide per side over the whole length from the straight-side 0.5 px lift and the ends), the cabover pickups/tow (069 0.9571, 058 0.9639), the Z-Type 070 0.9581 (pontoon body on the stations), the trains' inset side rails, and the lacquer/plan-texture item.
+
+
+## Turn 742 — the one red title bar on every menu page; NEW HUD and HYBRID controls as the defaults
+
+**Defaults.** `PortSettings::ScreenDefault` now returns 1 for `kHudStyle` (the GTA San Andreas style HUD) and
+`kControlsHybrid` for `kControls`; `ApplyStyle` writes the new style's pair (ENHANCED: NEW HUD + HYBRID controls;
+CLASSIC: the original HUD + tank controls). A profile from before keeps whatever it stored, so `MigrateDefaults()`
+(`settings.cpp`, called from `ApplyRenderOptions`, marker `port_defaults_742`) moves an old ENHANCED profile's
+TWIN STICK (`port_controls` 1) to HYBRID once — a later pick of TWIN STICK stays.
+
+**The red title bar.** The menu pages' red bars came from four different places and looked different in each tab: the
+port's pages drew `LevelComplete.tga`'s bar (rows 9..44, x 15..640, rounded left cap, title at (35, 11) in the
+title font), the original `2_*.tga` pages (PLAY / ENTER NAME / LOAD / high scores / bonus) carried a 20-row bar at
+rows 14..33 across the stretched art (stretched non-uniformly on a wide screen: 3.75x wide, 2.25x tall), the score
+tables' `3_Tables.tga` a short bar on the right only, and the pause pages had a centred white title with no bar at all.
+New `port/src/title_bar.hpp` (`PortTitleBar`: rows 9..44, x 15..640, cap radius 17.5 about (32.5, 26.5), colour
+0xBD0818, title at (35, 11) — the `LevelComplete.tga` bar's own numbers) holds the one geometry:
+- frontend (`PortFrontend::Page`, `frontend_page.cpp`): `TitleBarPage(screen)` names the port's pages (`RedBar_16`)
+  and the original pages whose art carries a bar (`BonusAC/DF/GI`, `ViewHiScore`, `PlayArea1..3`,
+  `EnterPlayerName`, `ResumeLoadSave`, the score tables' `HiScoresDisplay`). The header band (rows 0..48) is wiped
+  black across the frame (in the stretched mapping on the split pages — the art's own bar lies there, whatever the
+  screen's width) and the one bar drawn in the page mapping; the page's own texts (the title elements at (35, 11),
+  "ENTER NAME" at (340, 12), the play page's best-score line at (300, 14)) land inside it at ink rows 18..34.
+- pause (`PortPauseMenuGta2::DrawPageHeader(scale, left, top, title)`, `pause_menu_gta2.cpp`): the black band across
+  the screen's top and the same bar in the page's 640-wide box (the pause canvas' top sits 10 design rows under the
+  screen's box — `boxTop = top - 10 * scale`), the title at the bar's left end in the frontend's title font
+  (`PortMenu::DrawPageTitle`, `gFrontendTitleFont`, palette 5, drawn at absolute screen coords so the MAP page — which
+  draws its own header outside `PortMenu::Draw` — gets it too); the GTA2 logo stays on the bar's right end. The two
+  `DrawPageHeader` callers were updated (`menu.cpp`, `pause_menu.cpp`).
+
+**Verification.** Frontend 2400x1080 captures: PLAY, ENTER NAME, VIEW HIGH SCORES, OPTIONS, GRAPHICS and GAMEPAD
+LAYOUT all show the same bar (rounded cap at the page's left, the title inside); the split pages' stretched photo now
+starts under the black header band instead of showing the old stretched bar. In game (hidden, API 4601): pause MAP,
+PAUSE MENU and GAME pages show the same bar with the logo on it; the CONTROLS page shows HYBRID after the migration
+(port_controls 1 -> 2, port_defaults_742 1); a fresh registry gets port_controls 2 and port_hud_style 1 and its HUD
+screenshot is the NEW style with the +10% scale.

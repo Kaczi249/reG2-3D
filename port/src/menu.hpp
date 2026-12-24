@@ -88,6 +88,8 @@ f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, boo
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the same for a text already in the player's language (the GAMEPAD
 // LAYOUT page's labels assembled from two translated names).
 f32 ScreenRawText(const wchar_t* pText, f32 x, f32 y, f32 scale, bool small, bool draw = true);
+// reG2-3D (turn 742): the pause pages' title bar's text: the frontend's title font (palette 5) at a screen position.
+void DrawPageTitle(const wchar_t* pText, f32 x, f32 y, f32 scale);
 // After Open in game: MISSION TRANSCRIPT under STATISTICS, a page with briefs of that height (0: NO MESSAGES YET).
 void OfferTranscript(f32 height);
 // On that page: true; either way the layout's top of the briefs and the height they may take.

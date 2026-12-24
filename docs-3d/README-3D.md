@@ -7356,3 +7356,22 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   cells against 0.281..0.609.
 - **Renderer.** `port/3D/models3d_draw.cpp`: `PickupSpec` `pck_g` branch 0.30 / 46 and `PickupSelfLit` 0.44 for
   `pck_g` (the green reads at night too).
+
+
+## Turn 742 — one red title bar on every menu page; the NEW HUD and HYBRID controls are the defaults
+
+- **HUD STYLE NEW and CONTROLS HYBRID are the defaults.** `PortSettings::ScreenDefault`: `kHudStyle` 1 (the GTA San
+  Andreas style box), `kControls` `kControlsHybrid`. `ApplyStyle` writes the style's own pair (ENHANCED: NEW HUD +
+  HYBRID controls; CLASSIC: the original HUD + tank controls). `MigrateDefaults()` (called from
+  `ApplyRenderOptions`) moves an old ENHANCED profile's TWIN STICK to HYBRID once, remembered by the screen setting
+  `port_defaults_742`; after that TWIN STICK can be chosen again and stays.
+- **The same red title bar on every page** (`port/src/title_bar.hpp`, `PortTitleBar`): rows 9..44, x 15..640 with a
+  rounded left cap (radius 17.5 about (32.5, 26.5)), colour 0xBD0818, the title at (35, 11) in the frontend's title
+  font. The frontend (`PortFrontend::Page`, `TitleBarPage` in `frontend_page.cpp`) wipes the header band (rows 0..48)
+  black across the frame — the art's own bar lies there on the split pages, whatever the window's width — and draws
+  the bar in the page mapping on the port's pages (`RedBar_16`) and the original pages whose art carried a bar
+  (`BonusAC/DF/GI`, `ViewHiScore`, `PlayArea1..3`, `EnterPlayerName`, `ResumeLoadSave`, `HiScoresDisplay`). The pause
+  menu (`PortPauseMenuGta2::DrawPageHeader(scale, left, top, title)`) draws the black band across the screen's top and
+  the same bar in the page box (the pause canvas sits 10 design rows under the screen's box) with the title in
+  `PortMenu::DrawPageTitle` (`gFrontendTitleFont`, palette 5, absolute screen coordinates so the MAP page has it too)
+  and the GTA2 logo on the bar's right end.

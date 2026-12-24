@@ -1,4 +1,5 @@
 #include "frontend_page.hpp"
+#include "title_bar.hpp"
 #include "Frontend.hpp"
 #include "options_menu.hpp"
 #include "types.hpp"
@@ -52,6 +53,17 @@ bool SinglePage(s32 screen)
 {
     return screen == GameOver_13 || screen == RedBar_16 || screen == BlueBar_14 || screen == Loading_15 ||
            screen == HiScoresDisplay_12 || screen == Credits_17;
+}
+
+// reG2-3D (turn 742): the menu pages that draw a title bar: the port's own pages (RedBar_16, the frontend's
+// LevelComplete art: its bar is the one every page copies) and the original pages whose art carries a red bar of its
+// own — the 2_*.tga pages (a full-width bar at rows 14..33) and the high-score tables (3_Tables.tga's short one at the
+// right). Their art's bar is wiped and the one title bar drawn over it, so every page's header is the same.
+bool TitleBarPage(s32 screen)
+{
+    return screen == RedBar_16 || screen == BonusAC_3 || screen == BonusDF_4 || screen == BonusGI_5 || screen == ViewHiScore_6 ||
+           screen == PlayArea1_7 || screen == PlayArea2_8 || screen == PlayArea3_9 || screen == EnterPlayerName_10 ||
+           screen == ResumeLoadSave_11 || screen == HiScoresDisplay_12;
 }
 
 std::vector<u32> sPixels;
@@ -243,6 +255,20 @@ void Page()
             const u32 white = 0xFFFFFFFFu;
             const u32 colours[6] = {white, white, white, white, white, white};
             port_DrawPictureVersioned(kSlot, kPadW, kPadH, sPixels.data(), sVersion, xyuv, colours, 6, false);
+        }
+    }
+    if (designW > 0 && designH > 0 && gFrontend != nullptr &&
+        TitleBarPage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))))
+    {
+        // The header: the black band across the frame's top (the stretched split pages' own art bar lies there) and the
+        // one red bar across the design's page. The single pages (RedBar_16, HiScoresDisplay_12) are already in the
+        // page mapping; the split ones are stretched at this point.
+        Rect(0.0f, 0.0f, static_cast<f32>(designW), PortTitleBar::kBandBottom, 0xFF000000u);
+        port_FrontendStretch(false);
+        for (s32 y = static_cast<s32>(PortTitleBar::kTop); y < static_cast<s32>(PortTitleBar::kBottom); y++)
+        {
+            Rect(PortTitleBar::LeftAt(static_cast<f32>(y)), static_cast<f32>(y), PortTitleBar::kRight, static_cast<f32>(y + 1),
+                 PortTitleBar::kRgba);
         }
     }
     if (designW > 0 && designH > 0)

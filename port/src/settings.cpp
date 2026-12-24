@@ -1434,6 +1434,15 @@ s32 ScreenDefault(Id id)
     {
         return 1;
     }
+    // reG2-3D (turn 742): HUD STYLE NEW (the GTA San Andreas style box) and HYBRID controls are the defaults.
+    if (id == kHudStyle)
+    {
+        return 1;
+    }
+    if (id == kControls)
+    {
+        return kControlsHybrid;
+    }
     // reG2-3D: MINIMAP SIZE and MINIMAP ZOOM at the game's own (100 %); SPEEDOMETER and DAMAGE FLASH on
     if (id == kMinimapScale || id == kMinimapZoom || id == kSpeedometer || id == kDamageFeedback)
     {
@@ -2873,8 +2882,33 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
     }
 }
 
+// reG2-3D (turn 742): the NEW HUD and the HYBRID controls are the defaults. A profile from before that carries the old
+// ENHANCED preset's TWIN STICK moves to HYBRID once (a later pick of TWIN STICK stays); the marker remembers the move.
+void MigrateDefaults()
+{
+#if defined(GTA2_PORT_SDL)
+    static bool sDone;
+    if (sDone)
+    {
+        return;
+    }
+    sDone = true;
+    if (gRegistry.Get_Screen_Setting("port_defaults_742", 0) != 0)
+    {
+        return;
+    }
+    gRegistry.Set_Screen_Setting("port_defaults_742", 1);
+    if (Screen(kControls) == kControlsTwinStick && gRegistry.Get_Screen_Setting("gl_preset", kClassic) == kEnhanced)
+    {
+        gRegistry.Set_Screen_Setting(ScreenName(kControls), kControlsHybrid);
+    }
+#endif
+}
+
 void ApplyRenderOptions()
 {
+    // reG2-3D (turn 742): the one-time move of a profile from the old defaults.
+    MigrateDefaults();
     // reG2-3D: the per-pixel light pass (the old PIXEL LIGHTING option) follows MODERN LIGHTING (the old SHADERS)
     const bool modernLighting = Screen(kShaders3D) != 0;
 #if defined(GTA2_PORT_SDL)
@@ -2915,7 +2949,10 @@ void ApplyStyle(Style style)
     ApplyRenderOptions();
     // The original's dusk, or the day-night cycle as its settings are.
     SetStyleSetting(kLighting, enhanced ? 2 : 1);
-    SetStyleSetting(kControls, enhanced);
+    // reG2-3D (turn 742): the ENHANCED style takes the NEW HUD and the HYBRID controls (keyboard and mouse: mouse aim;
+    // pad: twin stick), the CLASSIC style the original HUD and tank controls.
+    SetStyleSetting(kHudStyle, enhanced ? 1 : 0);
+    SetStyleSetting(kControls, enhanced ? kControlsHybrid : kControlsClassic);
     sTwinStick = -1;
     SetStyleSetting(kAutosave, enhanced);
     SetStyleSetting(kRetry, enhanced);

@@ -1,4 +1,5 @@
 #include "pause_menu_gta2.hpp"
+#include "title_bar.hpp"
 #include "Draw.hpp"
 #include "gbh_graphics.hpp"
 #include "menu.hpp"
@@ -367,21 +368,26 @@ void DrawFullscreenBackdrop(f32 scale, f32 left, f32 top)
 #endif
 }
 
-void DrawPageHeader(f32 scale, f32 left, f32 top, f32 panelTop, f32 titleX, const wchar_t* title)
+void DrawPageHeader(f32 scale, f32 left, f32 top, const wchar_t* title)
 {
     if (!PortPauseMenu::IsOpen() || !title)
     {
         return;
     }
 
-    const f32 textScale = scale * 1.1f;
-    f32 x = left + titleX * scale;
-    if (PortMenu::PauseTabsActive())
+    // reG2-3D (turn 742): the header the frontend's pages draw too — the black band across the top of the screen and the
+    // one red title bar in the page's 640-wide box, its title at the bar's left end. The pause canvas' top sits 10 design
+    // rows under the screen's 480-tall box (pause_menu.cpp's menuTop), taken off here.
+    const f32 boxTop = top - 10.0f * scale;
+    const f32 width = left * 2 + PortTitleBar::kRight * scale;
+    Rect(0.0f, 0.0f, width, boxTop + PortTitleBar::kBandBottom * scale, 0x000000);
+    const f32 barRight = left + PortTitleBar::kRight * scale;
+    for (s32 y = static_cast<s32>(PortTitleBar::kTop); y < static_cast<s32>(PortTitleBar::kBottom); y++)
     {
-        const f32 width = PortMenu::ScreenText(title, 0, 0, textScale, false, false);
-        x = left + 320 * scale - width / 2;
+        Rect(left + PortTitleBar::LeftAt(static_cast<f32>(y)) * scale, boxTop + y * scale, barRight,
+             boxTop + (y + 1) * scale, PortTitleBar::kColour);
     }
-    PortMenu::ScreenText(title, x, top + (panelTop + 10) * scale, textScale, false, true);
+    PortMenu::DrawPageTitle(title, left + PortTitleBar::kTitleX * scale, boxTop + PortTitleBar::kTitleY * scale, scale);
 #if defined(GTA2_PORT_SDL)
     DrawLogo(scale, left, top);
 #endif

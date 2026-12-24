@@ -2195,3 +2195,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      reflektor na `wing_x(z)`. Kopuła: `half_at` z `outline_half_at` + 6 pierścieni na granicach wierszy sztuki z
      każdego końca. Big Bug 0.9585 → 0.9773, Bug 0.9783 → 0.9855, średnia floty 0.9745 → 0.9748, 434 140 tris,
      audyty 0/0, ukryty bieg 565126 tris 0 błędów.
+
+742. Domyślne: HUD STYLE NEW i CONTROLS HYBRID (`ScreenDefault`, `ApplyStyle`, jednorazowa migracja
+     `MigrateDefaults` ze znacznikiem `port_defaults_742`). Jedna czerwona belka tytułu na każdej stronie menu:
+     `title_bar.hpp` (wiersze 9..44, x 15..640, zaokrąglony lewy koniec r 17.5, kolor 0xBD0818, tytuł (35,11));
+     `PortFrontend::Page` (`TitleBarPage`) czerni pas 0..48 w rozciągniętym tle i rysuje belkę w mapie strony dla
+     stron portu i oryginalnych z belką w sztuce (2_*.tga, tabele wyników); `DrawPageHeader` w pauzie rysuje ten sam
+     pas + belkę + tytuł czcionką tytułu frontendu (`PortMenu::DrawPageTitle`), logo GTA2 na końcu belki.

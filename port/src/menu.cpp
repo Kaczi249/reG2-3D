@@ -2350,6 +2350,16 @@ f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, boo
     return width * scale;
 }
 
+// reG2-3D (turn 742): the page title in the frontend's title font, palette 5 (the frontend's own title elements draw
+// with it), its top left at a screen position, at that scale (as ScreenText); the pause pages' title bar uses it.
+void DrawPageTitle(const wchar_t* pText, f32 x, f32 y, f32 scale)
+{
+    if (pText)
+    {
+        DrawString(pText, Fx(x), Fx(y), gFrontendTitleFont, Fx(scale), palette_types_enum::font_remaps_8, 5, 0, 0);
+    }
+}
+
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a text already translated (the GAMEPAD LAYOUT page's labels)
 f32 ScreenRawText(const wchar_t* pText, f32 x, f32 y, f32 scale, bool small, bool draw)
 {
@@ -2959,11 +2969,9 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         {
             pageTitle = Translate(L"PAUSE MENU");
         }
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen title for pause tabs; frontend pages keep their upstream bounds.
-        const f32 headerLeft = sPauseTabsActive ? -left / scale : layout.mPanelLeft;
-        const f32 headerTop = sPauseTabsActive ? 0 : kGamePanelTop;
-        const f32 headerTitleX = sPauseTabsActive ? headerLeft + 20 : layout.mX + 4;
-        PortPauseMenuGta2::DrawPageHeader(scale, left, top, headerTop, headerTitleX, pageTitle);
+        // reG2-3D (turn 742): the pause pages draw the frontend's own title bar (the black band and the red bar with the
+        // title at its left end), the same header as every other page.
+        PortPauseMenuGta2::DrawPageHeader(scale, left, top, pageTitle);
     }
     if (HidesLogo())
     {
