@@ -24697,3 +24697,34 @@ the 32 px station), G4 Bank Van (004) −0.0010, SWAT Van (052) −0.0009, Romer
 Audits: `audit_car_models.py` 0 overhangs, `--doubles` 0 sets, `--intersect` 0 pairs, `carcheck --all` 83/0,
 `test_build_car.py` passes. Sheets rendered for 075, 042, 050, 018 (ends closed, no pinch) and a hidden run on the
 model test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=50 REG2_3D_TESTSKIN=50`, then `env REG2_3D_TESTCAR 11`).
+
+## Turn 719 — the passage wall: a menu-started game had no fill data at all, and the runtime fill copies were stale
+
+**Report** (user: "odpaliłem build ręcznie … ale tej ściany dalej tam nie ma … wszystkie oryginalne tekstury z danych
+mapy mają zostać na swoim miejscu i w oryginalnym układzie; jedyne co ma robić runtime to dodawać"): the wall at
+45,102 lvl 2 was the `gap:wall` fill of turn 703 (`43..45,99 lvl 2 bottom` word `0c00` → tile 109; the ceiling
+over the passage `43..45,100 lvl 3 underside` → `gap:ceiling` 165), verified in the hidden test run — yet absent in
+the user's manual launch. Two separate causes:
+
+1. **A game started from the frontend had no fill data.** `Source/3D/world3d_bake.cpp` took the map name from the
+   registry's debug `mapname`, which is only set by a no-menu start (`skip_frontend` + `mapname=bil.gmp`, what the
+   test folder and all our hidden runs use). In a normal game the name was empty, no `facefills_<map>.csv` was
+   probed and the bake painted **nothing**. Fixed by fork PR #47 (commit `f33982c47`, merged as turn 714): the bake
+   reads `gGameSession.GetMapName()`. The user's manual build (01:05) predated that merge (01:20).
+2. **The runtime copies of the fill files were stale.** `~/.local/share/reG2/data/facefills_*.csv` (read first) and
+   `release/release-linux/assets/facefills/*.csv` still held the turn-703 files (bil 12 926 rows: `gap:wall` 5 779
+   including the map-edge ring — a wall in the sea along every edge — and `gap:lid` 6 900 with wall tiles on
+   ceilings), while the repo files carried the merged rule (bil 2 148: `bridge:road` 584, `gap:ceiling` 173,
+   `gap:lid` 643, `gap:wall` 748; border ring skipped, `gap:lid` in the lid's own tile, see-through lids no deck).
+   Re-ran `tools/editor3d/autofill.py` (writes `<game folder>/data/facefills_<map>.csv` and `assets/facefills/`,
+   all 17 maps match HEAD byte for byte after CR strip) and the `reg2_assets` target (copies into
+   `<runtime>/assets`).
+
+**Verified** (current build, test folder, hidden, API 4599, 45.01 102.12 2.46, yaw 3.193, pitch −0.106, dist 0.78,
+hour 15.53): `map edits: 2148 of 2148 faces painted from data/facefills_bil.csv (0 skipped)`, `world baked: 353545
+triangles, 933 tiles`; `pick 0.5 0.42..0.60` → (44,100) lvl 2 `+y` tile **109** `FILL` (the wall, `gap:wall`;
+HUD `see 44,100 lvl 2 +y tile 109 FILL 2.90`, `fill tile 109 rot 0 flip 0 gap:wall`, `block 44,99 lvl 2 face bottom
+shape 00 flat word 0c00`), `pick 0.5 0.38` → (45,101) lvl 3 `+y` tile 165 (the map's own wall), the ceiling over the
+ramp cell is the map's own slanted ramp face (tile 703, cutout) and over y = 100..101 the `gap:ceiling` 165. Map
+files (`.gmp`/`.sty`) untouched; every fill adds only faces the 2D picture does not draw (tile 0, undersides, tile-0
+lids). README updated for the merged rule and the two run-time fill locations.

@@ -1917,3 +1917,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      z t694; wyjątek: pociągi i przyczepy (końce to haki sprzęgu — Train Cab 060 dostał 40 par
      car_lamp_rear/car_trim). 58 modeli przebudowanych, średnia 0.9692 → 0.9697, 393 075 tris, slivers 16 868,
      0 crossings; zyski: 075 +0.0034, 042 +0.0026, 050/051 +0.0023; straty: 011 −0.0023, 004 −0.0010.
+719. Weryfikacja ściany w przejściu po ręcznym odpaleniu: gra z menu nie miała wypełnień w ogóle — `world3d_bake.cpp`
+     brał nazwę mapy z debugowego `mapname` (tylko start bez menu); od PR #47 (t714, `f33982c47`) bierze
+     `gGameSession.GetMapName()`. Kopia runtime `~/.local/share/reG2/data/facefills_*.csv` i
+     `release/release-linux/assets/facefills/` była z t703 (bil 12 926 wierszy, w tym ściany w morzu na brzegu mapy
+     i kafle ścienne na sufitach) — przegenerowana `autofill.py` + `reg2_assets` (bil 2 148: bridge:road 584,
+     gap:ceiling 173, gap:lid 643, gap:wall 748; 17 map 29 804 zgodne z HEAD). Ukryty bieg: `map edits: 2148 of
+     2148 (0 skipped)`, 353 545 tris; pick na ścianie → 109 `gap:wall` FILL, sufit rampy to własna pochyła
+     twarz mapy (703), nad y=100..101 `gap:ceiling` 165; pliki map nietknięte.
