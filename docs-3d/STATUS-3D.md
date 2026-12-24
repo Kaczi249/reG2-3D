@@ -26037,7 +26037,10 @@ between the cuff and the palm in the jump pose (hand at rest y 0.189, 15 px for 
 seam, not the shoulder. Ped GLB unchanged in count (18 860 faces / 38 … 34 156 tris) and every vertex where it was.
 
 **Verified.** pedpose previews from behind (yaw 180/225/270, player, plain and jacket): the twisted band and the
-skin patch are gone on the new GLBs and still there on the previous ones. `tools/build3d.sh` could not be completed
-while another session's `port/3D/models3d_draw.cpp` edit is in the tree (link error: undefined `ComputeGpuLook`), so
-the in-game shot check is deferred to the next green build — the model files themselves are the rebuilt
-`assets/models/peds/ped_000/158/316.glb`.
+skin patch are gone on the new GLBs and still there on the previous ones. `tools/build3d.sh` clean (a parallel
+session's `models3d_draw.cpp` edit had the link down for a while — `ComputeGpuLook` was undefined — then built);
+hidden run (API 4599, `~/.local/share/reG2/test`): `138 models … 0 failed`; in-game shots of the hero from six
+angles at dist 1.05 (front, front-quarter, side, back-quarter, back, other side) and of the test peds
+(`REG2_3D_TESTMODEL=1` + `REG2_3D_TESTPEDMODEL`/`TESTPED`/`TESTANGLE`): the cop (316, blue uniform, vest, helmet) and
+the civilians (8 jacket, 21 short sleeve, 14 fireman) turned through 0–4 rad — shoulders whole in every look, only
+the neck above the collar and the hands at the wrists are skin.
