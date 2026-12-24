@@ -317,6 +317,11 @@ struct UniformValue
 };
 std::vector<UniformValue> sUniformValues;
 unsigned int sUniformDraw = 1;
+// Turn 717: bumped whenever the model program's bone array takes a new value. The Vulkan capture keeps one copy of
+// a body's bone matrices per change instead of one per mesh: a pedestrian's dozen meshes are all drawn with one
+// pose, and each of them used to copy the 3 KB out of the tracked uniforms and again into the bone list.
+unsigned int sBoneSerial;
+float sBoneState[48 * 16];
 
 // Whether the program has to be told: false for the value it was given earlier in this Draw(). The size is a constant
 // so that the compiler compares in place: a frame comes here some hundred thousand times.
@@ -398,6 +403,28 @@ void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolea
     {
         gl.glUniformMatrix4fv(loc, count, transpose, pValues);
     }
+#if defined(REG2_VK3D)
+    if (loc == uBones && PortVkModels::Capturing())
+    {
+        // Turn 717: the serial follows the values themselves (not the per-Draw() bookkeeping KeepUniform does): the
+        // same pose drawn again in another pass is the same bones. Only while the Vulkan capture is armed — a GL
+        // frame has nobody to tell.
+        const int n = static_cast<int>(count) < 48 ? static_cast<int>(count) : 48;
+        bool moved = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (memcmp(&sBoneState[i * 16], pValues + i * 16, sizeof(float) * 16) != 0)
+            {
+                memcpy(&sBoneState[i * 16], pValues + i * 16, sizeof(float) * 16);
+                moved = true;
+            }
+        }
+        if (moved)
+        {
+            sBoneSerial++;
+        }
+    }
+#endif
 }
 
 // Turn 335: the other half of the capture's driver round trips — the active unit and the five texture bindings the
@@ -7967,12 +7994,29 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     // (models.vert.glsl reads uBones only under uSkinned > 0.5), which was most of what the capture walk copied.
     if (pRows[2 * 4 + 3] > 0.5f)
     {
-        float bones[PortVkModels::kMaxBones * 16] = {};
-        for (int b = 0; b < PortVkModels::kMaxBones; b++)
+        // Turn 717: the pose has not moved since the last skinned capture of this frame (the same body's next mesh,
+        // or the same body in another pass) — its bone block is reused instead of copied out of the tracked
+        // uniforms and appended again.
+        static unsigned int sLastSerial;
+        static unsigned int sLastFrame;
+        static int sLastIndex = -1;
+        const unsigned int frame = PortVkModels::FrameSerial();
+        if (sLastIndex >= 0 && sLastFrame == frame && sLastSerial == sBoneSerial)
         {
-            read(uBoneLocs[b], 16, &bones[b * 16]);
+            draw.mBoneIndex = sLastIndex;
         }
-        draw.mBoneIndex = PortVkModels::AddDrawBones(bones);
+        else
+        {
+            float bones[PortVkModels::kMaxBones * 16] = {};
+            for (int b = 0; b < PortVkModels::kMaxBones; b++)
+            {
+                read(uBoneLocs[b], 16, &bones[b * 16]);
+            }
+            draw.mBoneIndex = PortVkModels::AddDrawBones(bones);
+            sLastIndex = draw.mBoneIndex;
+            sLastSerial = sBoneSerial;
+            sLastFrame = frame;
+        }
     }
     read(uAttachMatrix, 16, draw.mAttachMatrix);
     // The texture units the model program samples: 0 = sheet or plan sprite, 2 = rim strip, 3 = end strip,

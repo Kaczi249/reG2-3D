@@ -103,6 +103,11 @@ const float* GetDrawBones(int boneIndex)
     return sDrawBones[static_cast<size_t>(boneIndex)].data();
 }
 
+int DrawBoneCount()
+{
+    return static_cast<int>(sDrawBones.size());
+}
+
 unsigned int FrameSerial()
 {
     return sFrameSerial;

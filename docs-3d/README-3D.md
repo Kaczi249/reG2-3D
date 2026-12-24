@@ -6906,3 +6906,11 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   normal, rebuilt from the depth (a flat surface never lights itself; sky dark). The fill is scaled by the part of the
   whole disc that found light (rejected taps are dark), is never brighter than that light and fades in over the first
   cells of depth (`smoothstep(1.4, 2.4, z)`). `REG2_3D_GI=<f>` and `REG2_GI_TAPS` unchanged.
+
+### Vulkan: the skinning matrices as their own dynamic block (turn 717)
+
+- `vulkan3d/model_frame.glsl` binding 15 `ModelBones` (`mat4 mBones[48]`, `VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC`,
+  vertex stage): the `ModelFrame` block (binding 13) carries only the 17 rows and the attach matrix now. Every model
+  draw binds two dynamic offsets — its own block and its pose's bone block. The capture dedupes the bones
+  (`sBoneSerial`/`sBoneState` in models3d_draw.cpp, reused by `CaptureModelDraw`), so a pedestrian's dozen meshes
+  share one 3 KB block; `PortVkModels::DrawBoneCount()` is printed by `REG2_3D_MODELSHOTDBG`.

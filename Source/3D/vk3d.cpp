@@ -803,23 +803,19 @@ bool UploadBuffer(VkBuffer buffer, VkDeviceMemory memory, const void* pData, uns
     return true;
 }
 
-// Turn 668: one ModelFrame block (PortVkModels::Block's layout) written straight into host memory. A draw the shader
-// skips the skinning of (uSkinned <= 0.5 — a rigid car, a prop, a tree) only reads the rows and the attach matrix
-// (336 B); its 48 bones (3 072 B) are never read, so they are copied only for a skinned draw (a walking ped's body)
-// — and since turn 670 they are not even carried by the captured draw, only by PortVkModels' bone list. The blocks
-// used to be memcpy'd whole into a zeroed vector and from there into the buffer — 3.4 KB and two copies per draw.
+// Turn 668: one ModelFrame block (PortVkModels::Block's layout) written straight into host memory — the 17 rows
+// and the attach matrix, 336 B. Turn 717: the 48 bone matrices are not part of it any more: they are written once per
+// pose into a bone buffer of their own (WriteBoneBlock) and the draw binds that block at binding 15. A pedestrian's
+// dozen meshes share one pose, so the shot used to copy 3 KB into every one of their blocks.
 void WriteModelBlock(unsigned char* pDst, const PortVkModels::Draw& draw)
 {
     memcpy(pDst, &draw.mRows[0][0], sizeof(draw.mRows));
     memcpy(pDst + offsetof(PortVkModels::Block, mAttachMatrix), draw.mAttachMatrix, sizeof(draw.mAttachMatrix));
-    if (draw.mRows[2][3] > 0.5f)
-    {
-        const float* pBones = PortVkModels::GetDrawBones(draw.mBoneIndex);
-        if (pBones)
-        {
-            memcpy(pDst + offsetof(PortVkModels::Block, mBones), pBones, sizeof(PortVkModels::Block::mBones));
-        }
-    }
+}
+
+void WriteBoneBlock(unsigned char* pDst, const float* pBones)
+{
+    memcpy(pDst, pBones, sizeof(PortVkModels::BoneBlock));
 }
 
 void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, unsigned int baseMip,
@@ -2378,6 +2374,10 @@ struct WorldObjects
     VkSampler mModelRepeatSampler = VK_NULL_HANDLE;
     VkBuffer mModelBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mModelMemory = VK_NULL_HANDLE;
+    // Turn 717: the skinning matrices of this shot's skinned draws (PortVkModels::BoneBlock, one per pose change).
+    VkBuffer mModelBoneBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mModelBoneMemory = VK_NULL_HANDLE;
+    unsigned int mModelBoneCapacity = 0;
     std::vector<WorldTexture> mModelTextures;
     // V2 part 2: the sprite program's quads (cards, flames, effects) — its own pipeline per blend/depth state.
     VkShaderModule mSpriteVert = VK_NULL_HANDLE;
@@ -2510,6 +2510,8 @@ struct WorldObjects
         if (mModelSpriteSampler) { sVk.vkDestroySampler(sDevice, mModelSpriteSampler, nullptr); }
         if (mModelBuffer) { sVk.vkDestroyBuffer(sDevice, mModelBuffer, nullptr); }
         if (mModelMemory) { sVk.vkFreeMemory(sDevice, mModelMemory, nullptr); }
+        if (mModelBoneBuffer) { sVk.vkDestroyBuffer(sDevice, mModelBoneBuffer, nullptr); }
+        if (mModelBoneMemory) { sVk.vkFreeMemory(sDevice, mModelBoneMemory, nullptr); }
         if (!mModelTexturesBorrowed)
         {
             for (size_t i = 0; i < mModelTextures.size(); i++) { DestroyWorldTexture(&mModelTextures[i]); }
@@ -4155,8 +4157,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         if (params.mWithModels)
         {
             // V2 model set (shared by the sprite program): 0 WorldFrame, 1 sheet/plan, 2..4 the shadow maps, 5 water spec, 6 reflection, 7 DynLights,
-            // 8 LampSlots, 9 rim, 10 end, 11 class map, 12 detail, 13 ModelFrame (dynamic, per draw).
-            VkDescriptorSetLayoutBinding modelBindings[15] = {};
+            // 8 LampSlots, 9 rim, 10 end, 11 class map, 12 detail, 13 ModelFrame (dynamic, per draw), 15 ModelBones
+            // (dynamic, per pose — turn 717; 14 is the sprite sets' soft-particle depth).
+            VkDescriptorSetLayoutBinding modelBindings[16] = {};
             modelBindings[0].binding = 0;
             modelBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             modelBindings[0].descriptorCount = 1;
@@ -4182,9 +4185,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             modelBindings[13].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
             modelBindings[13].descriptorCount = 1;
             modelBindings[13].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+            modelBindings[15].binding = 15;
+            modelBindings[15].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+            modelBindings[15].descriptorCount = 1;
+            modelBindings[15].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
             VkDescriptorSetLayoutCreateInfo modelSetInfo = {};
             modelSetInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-            modelSetInfo.bindingCount = 15;
+            modelSetInfo.bindingCount = 16;
             modelSetInfo.pBindings = modelBindings;
             if (sVk.vkCreateDescriptorSetLayout(sDevice, &modelSetInfo, nullptr, &o.mModelSetLayout) != VK_SUCCESS)
             {
@@ -4780,6 +4787,16 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const unsigned int kModelSlice = 512;
     const unsigned int kModelBlockBytes = static_cast<unsigned int>(sizeof(PortVkModels::Block));
     const unsigned int kModelStride = ((kModelBlockBytes + kModelSlice - 1u) / kModelSlice) * kModelSlice;
+    // Turn 717: the skinning matrices — one block per pose change (the capture dedupes them; a body's meshes all
+    // share one). The second dynamic offset of a model draw is its pose's block (0 for a rigid model, whose shader
+    // branch never reads the bones; the descriptor still needs a valid offset).
+    const unsigned int kBoneStride = ((static_cast<unsigned int>(sizeof(PortVkModels::BoneBlock)) + kModelSlice - 1u) /
+                                      kModelSlice) * kModelSlice;
+    const int boneBlockCount = PortVkModels::DrawBoneCount();
+    auto boneOffsetOf = [&](int boneIndex) {
+        return static_cast<uint32_t>(boneIndex >= 0 && boneIndex < boneBlockCount ? boneIndex : 0) *
+               static_cast<uint32_t>(kBoneStride);
+    };
     int modelSetCount = 0;
     if (haveModels)
     {
@@ -5125,6 +5142,34 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 return false;
             }
         }
+    }
+    // Turn 717: the bone blocks, written once for the whole shot: both model set families bind this buffer and each
+    // skinned draw picks its block with the second dynamic offset. A shot with no skinned draw still gets one zeroed
+    // block so the descriptor stays valid.
+    {
+        const unsigned int boneBytes = static_cast<unsigned int>(boneBlockCount > 0 ? boneBlockCount : 1) * kBoneStride;
+        if (!EnsureBuffer(boneBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mModelBoneBuffer, &o.mModelBoneMemory,
+                          &o.mModelBoneCapacity))
+        {
+            Log("model bone buffer failed");
+            return false;
+        }
+        void* pMapped = nullptr;
+        if (sVk.vkMapMemory(sDevice, o.mModelBoneMemory, 0, boneBytes, 0, &pMapped) != VK_SUCCESS)
+        {
+            Log("model bone buffer map failed");
+            return false;
+        }
+        memset(pMapped, 0, boneBytes);
+        for (int i = 0; i < boneBlockCount; i++)
+        {
+            const float* pBones = PortVkModels::GetDrawBones(i);
+            if (pBones)
+            {
+                WriteBoneBlock(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(i) * kBoneStride, pBones);
+            }
+        }
+        sVk.vkUnmapMemory(sDevice, o.mModelBoneMemory);
     }
     stamp("buffers");
     // The captured textures (the model program's and the sprite program's share one table): the images live in the
@@ -5496,7 +5541,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo reflectionInfo = {o.mShadowSampler, o.mDummy.mView,
                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet writes[15] = {};
+        VkWriteDescriptorSet writes[16] = {};
         auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
             writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[index].dstSet = modelSets[static_cast<size_t>(s)];
@@ -5536,7 +5581,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         const VkDescriptorImageInfo softInfo = {o.mShadowSampler, o.mPrevDepthView ? o.mPrevDepthView : o.mDummy.mView,
                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         addImage(14, 14, &softInfo);
-        sVk.vkUpdateDescriptorSets(sDevice, 15, writes, 0, nullptr);
+        // Turn 717: the skinning matrices at binding 15 (dynamic — the draw picks its pose's block).
+        const VkDescriptorBufferInfo boneInfo = {o.mModelBoneBuffer, 0,
+                                                 static_cast<unsigned int>(sizeof(PortVkModels::BoneBlock))};
+        addBuffer(15, 15, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &boneInfo);
+        sVk.vkUpdateDescriptorSets(sDevice, 16, writes, 0, nullptr);
     }
     // A pass set sampling one texture at binding 1 (dummy everywhere else), for the depth passes' casters: the
     // shadow-pass fragment only reads the sheet (the foliage cut-out / the sprite silhouette's alpha).
@@ -5578,7 +5627,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         // 14: the previous-depth image when the shot has one, the dummy otherwise.
         VkDescriptorImageInfo softInfo = {o.mShadowSampler, o.mPrevDepthView ? o.mPrevDepthView : o.mDummy.mView,
                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet writes[15] = {};
+        // Turn 717: binding 15 is the shot's bone blocks, shared by every caster set (a skinned caster picks its
+        // pose's block with the second dynamic offset).
+        const VkDescriptorBufferInfo passBoneInfo = {o.mModelBoneBuffer, 0,
+                                                     static_cast<unsigned int>(sizeof(PortVkModels::BoneBlock))};
+        VkWriteDescriptorSet writes[16] = {};
         auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
             writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[index].dstSet = set;
@@ -5610,7 +5663,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         addImage(12, 12, &dummyInfo);
         addBuffer(13, 13, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, pDynamic);
         addImage(14, 14, &softInfo);
-        sVk.vkUpdateDescriptorSets(sDevice, 15, writes, 0, nullptr);
+        addBuffer(15, 15, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &passBoneInfo);
+        sVk.vkUpdateDescriptorSets(sDevice, 16, writes, 0, nullptr);
     };
     {
         // Turn 657: per shadow pass slice — the slice's own frame rows are the light projection the casters of that
@@ -5754,7 +5808,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             // Turn 593: the soft-particle depth (binding 14): the previous shot's depth attachment.
             VkDescriptorImageInfo softInfo = {o.mShadowSampler, o.mPrevDepthView ? o.mPrevDepthView : o.mDummy.mView,
                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            VkWriteDescriptorSet writes[15] = {};
+            // Turn 717: binding 15 (the skinning matrices) is part of the model set layout the sprite sets share; the
+            // sprite program does not read it, the write keeps the set complete.
+            const VkDescriptorBufferInfo spriteBoneInfo = {o.mModelBoneBuffer, 0,
+                                                           static_cast<unsigned int>(sizeof(PortVkModels::BoneBlock))};
+            VkWriteDescriptorSet writes[16] = {};
             auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
                 writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 writes[index].dstSet = spriteSets[static_cast<size_t>(s)];
@@ -5786,7 +5844,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             addImage(12, 12, &dummyInfo);
             addBuffer(13, 13, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &spriteFrameInfo);
             addImage(14, 14, &softInfo);
-            sVk.vkUpdateDescriptorSets(sDevice, 15, writes, 0, nullptr);
+            addBuffer(15, 15, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &spriteBoneInfo);
+            sVk.vkUpdateDescriptorSets(sDevice, 16, writes, 0, nullptr);
         }
     }
 
@@ -6044,9 +6103,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     }
                     VkDescriptorSet set = casterSpriteSets[static_cast<size_t>(
                         slice * casterSpriteSetCount + casterSpriteGroupOfDraw[static_cast<size_t>(i)])];
-                    const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kSpriteSlice;
+                    const uint32_t dynamicOffsets[2] = {static_cast<uint32_t>(i) * kSpriteSlice, 0u};
                     sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1,
-                                                &set, 1, &dynamicOffset);
+                                                &set, 2, dynamicOffsets);
                     sVk.vkCmdDraw(o.mCommands, 6, 1, 0, 0);
                 }
                 if (getenv("REG2_3D_VKCASTDBG"))
@@ -6123,9 +6182,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     }
                     VkDescriptorSet set = casterModelSets[static_cast<size_t>(
                         slice * casterModelSetCount + range.mGroup)];
-                    const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kModelStride;
+                    const uint32_t dynamicOffsets[2] = {static_cast<uint32_t>(i) * kModelStride,
+                                                        boneOffsetOf(pDraw->mBoneIndex)};
                     sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1,
-                                                &set, 1, &dynamicOffset);
+                                                &set, 2, dynamicOffsets);
                     sVk.vkCmdDrawIndexed(o.mCommands, static_cast<unsigned int>(pDraw->mIndexCount), 1, 0, 0, 0);
                     dbgDrawn++;
                 }
@@ -6578,9 +6638,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 sVk.vkCmdBindIndexBuffer(o.mCommands, range.mMesh->mIndex, 0, VK_INDEX_TYPE_UINT32);
             }
             VkDescriptorSet set = modelSets[static_cast<size_t>(range.mGroup)];
-            const uint32_t dynamicOffset = static_cast<uint32_t>(item.mIndex) * kModelStride;
-            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 1,
-                                        &dynamicOffset);
+            const uint32_t dynamicOffsets[2] = {static_cast<uint32_t>(item.mIndex) * kModelStride,
+                                                boneOffsetOf(pDraw->mBoneIndex)};
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 2,
+                                        dynamicOffsets);
             sVk.vkCmdDrawIndexed(o.mCommands, static_cast<unsigned int>(pDraw->mIndexCount), 1, 0, 0, 0);
         }
         else
@@ -6608,9 +6669,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             VkDescriptorSet set =
                 spriteSets[static_cast<size_t>(spriteGroupOfDraw[static_cast<size_t>(item.mIndex)])];
-            const uint32_t dynamicOffset = static_cast<uint32_t>(item.mIndex) * kSpriteSlice;
-            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 1,
-                                        &dynamicOffset);
+            // Turn 717: the layout's second dynamic binding (the bones) stays at its base — the sprite program does
+            // not read it.
+            const uint32_t dynamicOffsets[2] = {static_cast<uint32_t>(item.mIndex) * kSpriteSlice, 0u};
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 2,
+                                        dynamicOffsets);
             sVk.vkCmdDraw(o.mCommands, static_cast<uint32_t>(pDraw->mNumVerts), 1,
                           static_cast<uint32_t>(pDraw->mFirstVert), 0);
         }

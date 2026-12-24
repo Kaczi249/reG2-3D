@@ -4044,11 +4044,11 @@ void PumpModelShots()
                     skinned++;
                 }
             }
-            fprintf(stderr, "[vk3d] model capture: %d colour draws (%d skinned), %d caster models, %d colour / %d "
-                            "caster sprites, %d textures\n",
-                    PortVkModels::DrawCount(), skinned, PortVkModels::CasterDrawCount(),
-                    PortVkModels::SpriteDrawCount(), PortVkModels::CasterSpriteDrawCount(),
-                    PortVkModels::TextureCount());
+            fprintf(stderr, "[vk3d] model capture: %d colour draws (%d skinned, %d bone blocks), %d caster models, "
+                            "%d colour / %d caster sprites, %d textures\n",
+                    PortVkModels::DrawCount(), skinned, PortVkModels::DrawBoneCount(),
+                    PortVkModels::CasterDrawCount(), PortVkModels::SpriteDrawCount(),
+                    PortVkModels::CasterSpriteDrawCount(), PortVkModels::TextureCount());
         }
         PortTestApi::VkModelsDone(ok, path);
 #else

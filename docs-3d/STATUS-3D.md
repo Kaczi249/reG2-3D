@@ -24628,3 +24628,43 @@ stashed, the ff made and the stash popped cleanly — none of those regions over
 
 **Closed on GitHub.** All eleven PRs are `MERGED`; each got an English comment with its merge hash, the build,
 test and Vulkan-run evidence. No open PR or issue is left on `Kaczi249/reG2-3D`.
+
+## Turn 717 — Vulkan: the skinning matrices live in blocks of their own; the capture keeps one per pose, not one per mesh
+
+**Where the time was.** The Vulkan frame was already CPU-bound on the shot build. With the fixed-camera TPP view
+(90,96, day, 2560×1440) the shot's build medians were: colour shot 0.75 ms (`modelblocks` 0.46), reflection shot
+1.28 ms (`modelblocks` 0.47, `caster models` 0.56), and at night (22 h, 16 lamp slots, 18 shadow passes) the
+reflection shot's build was **3.06–3.45 ms**, of which `caster models` **3.01–3.41 ms** for 5 247 caster draws. Cause:
+every skinned draw's ModelFrame block carried a copy of its 48 bone matrices (3 072 B of the block's 3 408 B) and the
+capture copied them out of the tracked uniforms (`read(uBoneLocs[b], 16, …)`, 48 memcpys) for **every mesh** — and a
+pedestrian has a dozen meshes drawn with one pose.
+
+**What changed.**
+- `models3d_draw.cpp`: `sBoneSerial` is bumped in `ModelUniformMatrix4fv` when the bone values really change
+  (`sBoneState` memcmp; only while `PortVkModels::Capturing()`, so a GL frame pays nothing) and `CaptureModelDraw`
+  reuses the last bone block's index when the serial and the capture frame are the same. The `[vk3d] model capture`
+  debug line (REG2_3D_MODELSHOTDBG) now reports the bone block count.
+- `vk_models.hpp/.cpp`: `Block` is the 17 rows + attach matrix (336 B); the new `BoneBlock` (48 × mat4, 3 072 B) is a
+  separate unit; `PortVkModels::DrawBoneCount()`.
+- `vulkan3d/model_frame.glsl`: `ModelBones` — a second UBO at binding 15 (dynamic, vertex stage), `uBones` →
+  `mb.mBones`.
+- `vk3d.cpp`: the model set layout gains binding 15 (`VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC`, vertex); the shot
+  writes the bone buffer once (`EnsureBuffer`, mapped; block i from `GetDrawBones(i)`), the colour model sets and the
+  caster model sets bind it (the sprite sets write a valid binding 15 and bind with offset 0), and every model draw
+  binds with two dynamic offsets `{draw block, pose block}` via `boneOffsetOf()`. `WriteModelBlock` writes rows and
+  attach matrix only.
+
+**Measured** (medians of the settled frames, `REG2_3D_VULKANFRAMEDBG=1`):
+- capture: **792 skinned colour draws → 145 bone blocks** (5.5× fewer blocks, each 3 KB less to copy);
+- day: colour shot build **0.75 → 0.49 ms** (`modelblocks` 0.46 → **0.11**), reflection shot build **1.28 → 0.61**
+  (`modelblocks` 0.47 → **0.13**, `caster models` 0.56 → **0.10**), `buffers` step +0.07 ms (writing the bone buffer);
+- night: colour build 1.02–1.09 → **0.81**, reflection build 3.06–3.45 → **1.24** (`caster models` 3.01 → **0.30**);
+- the capture walk: reflection 0.42–0.46 → **0.29–0.38 ms**, colour walk `models` 0.30–0.74 → **0.24–0.42 ms**;
+- per frame that is ~0.9 ms of CPU saved by day with water in view and **~2.2 ms at night**;
+- GPU stages unchanged (sky+world 0.97–0.99, models 0.13, post 0.18, copy 0.04 ms); OpenGL checked
+  (`REG2_3D_VULKAN=0`): passes 2.5–3.1 ms as before; noon and night screenshots show the pedestrians posed and the
+  car/body shadows in place, no error or validation line.
+
+**Note on the frame period**: the machine's GPU was 80 % busy with other game instances this turn (the colour shot's
+GPU wait read 4.8–6.8 ms against our own 1.3 ms of stage time), so only the CPU-side medians above are comparable;
+the step numbers were taken in the same view before and after the change in one session.

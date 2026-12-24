@@ -19,8 +19,14 @@ constexpr int kTextureSlots = 5;  // sheet (or the plan sprite), rim, end, class
 struct Block
 {
     float mRows[kBlockRows][4];
-    float mBones[kMaxBones][16];
     float mAttachMatrix[16];
+};
+// Turn 717: the bone matrices of a skinned draw are a block of their own (vulkan3d/model_frame.glsl, binding 15):
+// a body's meshes all share one pose, so the capture dedupes them (one block per pose change) and every draw of
+// that body binds the same bone block — the ModelFrame block carries only the 336 bytes of rows and attach matrix.
+struct BoneBlock
+{
+    float mBones[kMaxBones][16];
 };
 
 // One captured draw: a (model, mesh) pair and the state the GL program had when it drew it. `mSeq` is the position
@@ -84,6 +90,8 @@ struct SpriteDraw
 // the block and returns its index for Draw::mBoneIndex; GetDrawBones returns it, or null for -1.
 int AddDrawBones(const float* pBones);
 const float* GetDrawBones(int boneIndex);
+// Turn 717: how many bone blocks the frame holds (one per pose change since the capture dedupes them).
+int DrawBoneCount();
 
 // Turn 345: one top-down sprite card captured for the shadow maps (tdsprites.cpp): the quad's four corners in world
 // space (bl, br, tr, tl) and their sprite UVs, `mTexture` the GL texture id it samples (RegisterTexture's key).

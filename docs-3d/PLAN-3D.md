@@ -1908,3 +1908,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      bridge:road z węższą regułą (29 804 wiersze, 584 na bil), nearest_lid_tiles bez cache po id(m), puste wieko
      nie podniesione 0.02. Build z Vulkanem 0 błędów, 5 shaderów frag przez glslc, ctest 8/8, ukryty bieg Vulkan
      BLOOM 2: 105 fps, 0 błędów walidacji.
+717. Vulkan: macierze szkieletu w osobnym bloku (binding 15, dynamiczny) — `ModelFrame` to już tylko 17 wierszy + attach
+     (336 B), a capture dedupuje kości per poza (`sBoneSerial` + `sBoneState` w `ModelUniformMatrix4fv`/`CaptureModelDraw`;
+     792 skinned drawy → 145 bloków). Dzień: build strzału koloru 0.75 → 0.49 ms, odbicia 1.28 → 0.61 ms; noc:
+     `caster models` 3.01 → 0.30 ms, build odbicia 3.06–3.45 → 1.24 ms (≈2.2 ms CPU mniej na ramę); GL bez zmian.

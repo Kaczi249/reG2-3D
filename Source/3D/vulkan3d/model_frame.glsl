@@ -6,9 +6,15 @@
 layout(set = 0, binding = 13, std140) uniform ModelFrame
 {
     vec4 mRows[17];
-    mat4 mBones[48];
     mat4 mAttachMatrix;
 } mf;
+// Turn 717: the skinning matrices a skinned draw reads, in a block of their own (dynamic: one block per pose). The
+// mesh's own block above only holds the 17 rows and the attach matrix, so a pedestrian's dozen meshes bind the same
+// bone block instead of carrying a copy each.
+layout(set = 0, binding = 15, std140) uniform ModelBones
+{
+    mat4 mBones[48];
+} mb;
 
 #define uOffset (mf.mRows[0].xyz)
 #define uScale (mf.mRows[0].w)
@@ -53,5 +59,5 @@ layout(set = 0, binding = 13, std140) uniform ModelFrame
 #define uPlanTexel (mf.mRows[15].xy)
 #define uRimBand (mf.mRows[16].xyz)
 #define uMatKind (mf.mRows[16].w)
-#define uBones (mf.mBones)
+#define uBones (mb.mBones)
 #define uAttachMatrix (mf.mAttachMatrix)
