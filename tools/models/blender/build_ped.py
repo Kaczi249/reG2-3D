@@ -34,20 +34,20 @@ scene = bpy.context.scene
 scene.unit_settings.system = 'METRIC'
 
 MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped_sleeve", "ped_eye",
-             "ped_lip", "ped_iris", "ped_buckle", "ped_sole"] + ["ped_hair_%d" % i for i in range(9)] + \
+             "ped_lip", "ped_iris", "ped_buckle", "ped_sole"] + ["ped_hair_%d" % i for i in range(10)] + \
             ["ped_beard_%d" % i for i in range(5)] + \
-            ["ped_skin_f%d" % i for i in range(3)] + ["ped_lip_f%d" % i for i in range(3)] + \
-            ["ped_seam_f%d" % i for i in range(3)] + \
+            ["ped_skin_f%d" % i for i in range(8)] + ["ped_lip_f%d" % i for i in range(8)] + \
+            ["ped_seam_f%d" % i for i in range(8)] + \
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
              "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember", "ped_pupil",
              "ped_jacket", "ped_sleeve_jacket", "ped_sleeve_rolled", "ped_zip", "ped_collar", "ped_collar_crew",
              "ped_placket", "ped_button", "ped_watch", "ped_watch_face",
-             "ped_beard_4_f0", "ped_beard_4_f1", "ped_beard_4_f2"]
+             ] + ["ped_beard_4_f%d" % i for i in range(8)]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
- HAIR_MOP) = range(11, 20)
-BEARD_NONE, BEARD_MOUSTACHE, BEARD_GOATEE, BEARD_FULL, BEARD_STUBBLE = range(20, 25)
+ HAIR_MOP, HAIR_RECEDE) = range(11, 21)
+BEARD_NONE, BEARD_MOUSTACHE, BEARD_GOATEE, BEARD_FULL, BEARD_STUBBLE = range(21, 26)
 # The clothing layers: each garment is its own material so the renderer draws only the ones a look's outfit names
 # (models3d_draw.cpp, kPedShortSleeves / kPedVest / ... — read from port/src/ped_looks.hpp). The layer rule keys on
 # the name, so `ped_sleeve_long` / `ped_sleeve_short` / `ped_skin_arm` all take the sleeve's or the skin's colour.
@@ -113,10 +113,8 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d" % i: (0.16, 0.11, 0.08) for i in range(4)},
                  "ped_beard_4": (0.38, 0.30, 0.24),
-                 "ped_beard_4_f0": (0.38, 0.30, 0.24),
-                 "ped_beard_4_f1": (0.38, 0.30, 0.24),
-                 "ped_beard_4_f2": (0.38, 0.30, 0.24),
-                 **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(3)}}
+                 **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(8)},
+                 **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(8)}}
 
 rest = spec["rest_pose"]
 parents = spec.get("parents", {})
@@ -730,6 +728,33 @@ FACE_SHAPES = [
       (-0.0068, -1.036, 0.082),
       (-0.0098, -1.048, 0.092),
       (-0.0118, -1.010, 0.100)], 1.38, (0.054, -0.0120, -1.040), 0.29),
+]
+def blend_face(a, b, t, nose_len=1.0, nose_w_mul=1.0, mouth_mul=1.0):
+    """A face shape mixed between two of the authored ones: every ring, nose section, nose width, nostril and mouth
+    width is a linear mix, then the nose is stretched down from its root (`nose_len`), widened (`nose_w_mul`) and
+    the mouth scaled (`mouth_mul`). A convex mix of two valid ring tables is itself a valid shell, so the generated
+    shapes need no hand checking, and the three authored ones (0, 1, 2) stay exactly as they were — the hero wears 1.
+    Turn 764: the model carries eight faces instead of three."""
+    rings = [tuple(a[0][i][k] + (b[0][i][k] - a[0][i][k]) * t for k in range(4)) for i in range(len(a[0]))]
+    root_y = a[1][0][0] + (b[1][0][0] - a[1][0][0]) * t
+    nose = []
+    for i, (ay, az, ar) in enumerate(a[1]):
+        by, bz, br = b[1][i]
+        y = ay + (by - ay) * t
+        nose.append((root_y + (y - root_y) * nose_len, az + (bz - az) * t, (ar + (br - ar) * t) * nose_w_mul))
+    nose_w = (a[2] + (b[2] - a[2]) * t) * nose_w_mul
+    ny = a[3][1] + (b[3][1] - a[3][1]) * t
+    nostril = (a[3][0] + (b[3][0] - a[3][0]) * t, root_y + (ny - root_y) * nose_len, a[3][2] + (b[3][2] - a[3][2]) * t)
+    mouth_w = (a[4] + (b[4] - a[4]) * t) * mouth_mul
+    return (rings, nose, nose_w, nostril, mouth_w)
+
+
+FACE_SHAPES = FACE_SHAPES + [
+    blend_face(FACE_SHAPES[0], FACE_SHAPES[1], 0.50, nose_len=1.02, mouth_mul=1.04),            # 3 oval-square
+    blend_face(FACE_SHAPES[1], FACE_SHAPES[2], 0.50, nose_len=0.97, mouth_mul=0.96),            # 4 square-narrow
+    blend_face(FACE_SHAPES[0], FACE_SHAPES[2], 0.50, nose_len=1.04, nose_w_mul=0.94),           # 5 oval-narrow
+    blend_face(FACE_SHAPES[0], FACE_SHAPES[1], 0.30, nose_len=1.06, nose_w_mul=1.06, mouth_mul=0.95),   # 6
+    blend_face(FACE_SHAPES[2], FACE_SHAPES[1], 0.35, nose_len=0.95, nose_w_mul=1.08, mouth_mul=1.06),   # 7
 ]
 HEAD_RINGS = FACE_SHAPES[0][0] + CRANIUM
 
@@ -1455,6 +1480,23 @@ for sx in (1.0, -1.0):
                skull_pt(a, edge_y - 0.0120, 1.070, 0.0014)], [0.0040, 0.0038, 0.0012], HAIR_MOP, sides=6,
               width=1.0, depth=0.60)
 
+# 9 — the hero's cut (turn 764): a buzz cut with the temples receded — the hairline climbs from the forehead to a
+# high corner over each temple before it drops back to the sideburn, the M a receding hairline draws. The reference
+# render's head is a near-crop with a high, pushed-back hairline at the corners and the hair only a breath off the
+# skull, so this is the buzz cut's own shell with the front of `hairline` narrowed (`front_a` 0.55 -> 0.40) and its
+# temple raised from 0.0072 to 0.0230 (the forehead front stays at 0.0135, just above the buzz cut's 0.0142 is the
+# highest the cap can sit before the skin shows above the brows).
+_RECEDE_EDGE = hairline(0.0130, 0.0208, -0.0010, -0.0170, front_a=0.42, temple_a=0.90, side_a=1.42)
+hair_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.036, k_top=1.082, out=0.0006, sides=28, rows=10, comb=0.020, comb_n=14,
+         rip=0.0007, rip_n=12)
+# The one strand that never recedes: a low tuft left on the forehead's centre (the widow's peak), so the middle of
+# the hairline sits below the corners instead of the whole front rising in one arc.
+for i in range(3):
+    a = (i - 1) * 0.155
+    pts = [skull_pt(a, 0.0212, 1.036, 0.0004), skull_pt(a, 0.0182, 1.040, 0.0010),
+           skull_pt(a, 0.0156, 1.038, 0.0010), skull_pt(a, 0.0134, 1.030, 0.0006)]
+    hair_lock(pts, [0.0024, 0.0030, 0.0022, 0.0008], HAIR_RECEDE, sides=5, width=1.20, depth=0.50)
+
 # ---- the beards ------------------------------------------------------------------------------------------------
 # Four faces' worth of facial hair, one material each (ped_beard_0..3: clean-shaven, a moustache, a goatee, a full
 # beard), drawn the way the hair styles are — only the one an instance was given. The colour is its own hair's
@@ -1476,30 +1518,42 @@ def moustache(material):
 
 moustache(BEARD_MOUSTACHE)
 moustache(BEARD_GOATEE)
-sphere((0.0, h0 - 0.0210, skull_front_widest(0.0, -0.0210) + 0.060 * s), 0.135 * s, BEARD_GOATEE, "Head",
-       rings=4, sides=10, scale=(1.00, 1.10, 0.85))
+# Turn 764: the goatee is a patch on the chin (from under the lower lip down and round the chin) instead of a ball
+# stuck on the tip — a round sphere read as a chin knob from the side and left the under-chin bare.
+hood([
+    hair_ring(-0.0318, 1.07),
+    hair_ring(-0.0288, 1.11),
+    hair_ring(-0.0258, 1.125),
+    hair_ring(-0.0228, 1.10),
+], BEARD_GOATEE, "Head", t0=-0.60, t1=0.60, sides=10, crown=False)
 moustache(BEARD_FULL)
 # The beard proper stops under the lower lip, so the mouth stays a mouth; the cheeks get their own patches, which
 # carry it up to the sideburns either side of the face. The k factors leave room for the sculpted chin, muzzle and
 # cheekbones and for the widest of the three faces.
 hood([
-    hair_ring(-0.0310, 1.10),
-    hair_ring(-0.0265, 1.14),
-    hair_ring(-0.0235, 1.15),
+    hair_ring(-0.0330, 1.10),
+    hair_ring(-0.0285, 1.13),
+    hair_ring(-0.0240, 1.14),
 ], BEARD_FULL, "Head", t0=-1.45, t1=1.45, sides=12, crown=False)
+# Turn 764: the cheek patch's front edge runs diagonally from the corner of the mouth up to the sideburn (a per-row
+# t0), instead of standing at one angle for the whole height — at a fixed angle the beard was a rectangle pasted
+# over the cheek, cut off in a straight vertical line at the sideburn and again at the mouth corner.
 for side in (1.0, -1.0):
     hood([
-        hair_ring(-0.0260, 1.06),
-        hair_ring(-0.0180, 1.08),
-        hair_ring(-0.0100, 1.07),
-        hair_ring(-0.0040, 1.06),
-        hair_ring(+0.0005, 1.04),   # runs up under the hair at the temple, so no strip of skin shows between them
-    ], BEARD_FULL, "Head", t0=side * 0.86, t1=side * 1.52, sides=8, crown=False)
+        hair_ring(-0.0280, 1.07),
+        hair_ring(-0.0225, 1.08),
+        hair_ring(-0.0170, 1.08),
+        hair_ring(-0.0115, 1.07),
+        hair_ring(-0.0060, 1.06),
+        hair_ring(-0.0010, 1.05),
+        hair_ring(+0.0030, 1.04),   # runs up under the hair at the temple, so no strip of skin shows between them
+    ], BEARD_FULL, "Head", t0=[side * a for a in (0.58, 0.72, 0.88, 1.02, 1.14, 1.24, 1.30)], t1=side * 1.52,
+       sides=8, crown=False)
 
 # 4 — stubble (ped_beard_4): a five o'clock shadow of clipped beard on the jaw, the chin, the upper lip and the
 # lower cheeks. It is a breath off the skin (0.8 mm), not a shell on the widest face like the beards above, so it
 # has to follow the sculpted face it is on: the three face shapes differ by up to 5 mm at the jaw, and one shell
-# sized for the widest floated off the narrow face like a mask. The three materials ped_beard_4_f0..2 carry both
+# sized for the widest floated off the narrow face like a mask. The eight materials ped_beard_4_f0..7 carry both
 # the beard index (4) and the face index (the _f suffix, as the skin and lip materials do), and the renderer draws
 # the one of the face the body wears and shades it between the hair and the skin colour (models3d_draw.cpp: a
 # stubble is a shadow, not a beard — the other beards are the hair colour, this one is mixed with the skin).
@@ -1549,17 +1603,20 @@ for _fi, _shape in enumerate(FACE_SHAPES):
     ], sides=12)
     # the cheek patches up to the cheekbone and a short sideburn either side, in front of the ear
     for _side in (1.0, -1.0):
+        # Turn 764: the same diagonal front edge as the full beard — the patch starts at the mouth corner on the jaw
+        # row and reaches the sideburn at the top, so the stubble fades along the beard line instead of stopping in
+        # a straight edge over the cheek.
         stubble_shell(_stable, _smat, [
-            (-0.0272, _side * 0.88, _side * 1.42),
-            (-0.0222, _side * 0.86, _side * 1.44),
-            (-0.0172, _side * 0.88, _side * 1.46),
-            (-0.0122, _side * 0.94, _side * 1.46),
-            (-0.0072, _side * 1.00, _side * 1.46),
+            (-0.0272, _side * 0.60, _side * 1.44),
+            (-0.0222, _side * 0.72, _side * 1.46),
+            (-0.0172, _side * 0.86, _side * 1.48),
+            (-0.0122, _side * 0.98, _side * 1.50),
+            (-0.0072, _side * 1.10, _side * 1.52),
         ], sides=8)
         stubble_shell(_stable, _smat, [
-            (-0.0072, _side * 1.24, _side * 1.46),
-            (-0.0022, _side * 1.26, _side * 1.48),
-            (+0.0032, _side * 1.28, _side * 1.50),
+            (-0.0072, _side * 1.26, _side * 1.50),
+            (-0.0022, _side * 1.32, _side * 1.52),
+            (+0.0032, _side * 1.34, _side * 1.55),
         ], sides=6)
 
 # ---- the helmet (the police and army looks) ----------------------------------------------------------------------

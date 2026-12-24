@@ -5525,6 +5525,26 @@ came forward (0.044 → 0.058, muzzle 0.016 → 0.020); the nose is wider (`nose
 depth 0.70`). Profile at x = 0, face 0 (metres from the head joint): brow −0.0291 → −0.0296, chin −0.0290 → −0.0295,
 nose tip −0.0329 → −0.0328. Hair and beards quote `skull_at`/`skull_front` and follow.
 
+## The beard line, the hero's receding hairline and eight faces (turn 764)
+
+**Beards.** The full beard's cheek patch and the stubble's had one angle for the whole height of the face, so they
+read as a rectangle cut off in a straight line at the sideburn and at the mouth corner. The full beard's patch now
+takes a per-row `t0` (0.58 → 1.30 rad, mouth corner → ear), its under-chin band reaches a row lower; the goatee is a
+chin patch on the skull's sections (`hood`, ±0.60 rad) instead of a ball on the tip of the chin; the stubble's cheek
+rows sweep ±0.60 → ±1.10 → ±1.34 with three rows up the sideburn. `modelsheet.MATERIAL_COLOURS` gained the
+renderer's stubble mix (`ped_beard_4`: 0.60 skin + 0.26 hair) and `ped_beard_4_f0..7` all carry a base colour.
+
+**Hero's cut `ped_hair_9` (HAIR_RECEDE).** `hairline(0.0130, 0.0208, −0.0010, −0.0170, front_a=0.42, temple_a=0.90,
+side_a=1.42)` — the hairline climbs to a high corner over each temple and drops back to the sideburn, with a
+three-lock tuft on the centre of the forehead. Ten cuts now (`ped_hair_0..9`); the player defaults to hair 9,
+beard 4, face 1; the NPC hash is `% 10` for hair.
+
+**Eight faces.** `build_ped.blend_face(a, b, t, nose_len, nose_w_mul, mouth_mul)` mixes two authored shapes (rings,
+nose sections, nose width, nostril, mouth width); `FACE_SHAPES` is 8 now (0..2 unchanged, 3..7 blends). Materials
+`ped_skin_f0..7`, `ped_lip_f0..7`, `ped_seam_f0..7`, `ped_beard_4_f0..7`; `PedPartOf` accepts `_f0..7`, `AddPed`
+takes `face % 8`, `frame3d.cpp` hashes `(hash >> 21) % 8` — only the player is fixed (`REG2_3D_PLAYERFACE`,
+`REG2_3D_PLAYERHAIR`, `REG2_3D_PLAYERBEARD`). Ped 34 556 → 42 013 tris, 80 materials.
+
 ## The soles on the pavement, the lash line and the ear fold (turn 762)
 
 **The ground.** A ped's boot sole reached y = −0.0196 while the renderer stands a body with its origin on the road

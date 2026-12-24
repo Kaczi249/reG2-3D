@@ -26423,3 +26423,45 @@ Finish, i.e. the game's own first frame. The release ramps the output in over 25
   done, hold 900 ms` … 66 lines of the 3D world bake … `Audio: mix released with the first game frame`. At the onset
   the peak in the first millisecond is 0.0029 rising over ~25 ms, where before the first frame jumped to −0.0516
   within three samples.
+
+## Turn 764 — beards on the beard line, the hero's receding hairline, and eight faces on a street of pedestrians
+
+**Beards.** The cheek patches of the full beard (3) and of the stubble (4) stood at one angle for the whole height
+of the face (`t0 = side·0.86` and the stubble rows `±0.86..1.46`), so both read as a rectangle pasted on the cheek,
+cut off in a straight vertical line at the sideburn and again at the mouth corner — the render showed a "mask".
+- The full beard's cheek patch now takes a per-row `t0` (`hood()` takes a list): **0.58 → 1.30 rad** from the jaw row
+  up to the sideburn, so its front edge is the beard line (the corner of the mouth up to the ear), the under-chin
+  band reaches a row lower (`−0.0330`), and the Goatee (2) is a chin patch built from the skull's sections
+  (`hood`, ±0.60 rad, `−0.0318…−0.0228`) instead of a 4.1 mm ball on the tip of the chin that left the under-chin
+  bare from the side.
+- The stubble (4, per face) gets the same diagonal: the cheek rows sweep from `±0.60` at the jaw to `±1.10` at the
+  cheekbone, then `±1.26 → 1.34` up to the hairline (three more rows on the sideburn), and the moustache band and
+  the jaw shell meet the cheek patch along that line. The stubble preview colour was the file's 0.8 grey: the sheet
+  now carries the renderer's own mix (`0.60·skin + 0.26·hair`, `ped_beard_4` in `modelsheet.MATERIAL_COLOURS`).
+  The `ped_beard_4_f*` materials for faces 3–7 also had no `MATERIAL_BASE` entry (a `range(3)` left behind) —
+  they were the same pale grey in the game too; fixed.
+
+**The hero's cut (`ped_hair_9`, `HAIR_RECEDE`).** The reference render's head is a buzz cut with the temples
+receded: `hairline(0.0130, 0.0208, −0.0010, −0.0170, front_a=0.42, temple_a=0.90, side_a=1.42)` — the edge climbs
+from the forehead to a high corner over each temple and falls back to the sideburn (the M a receding hairline draws),
+with a three-lock tuft left on the centre of the forehead so the middle sits below the corners. Ten rows, `comb` 14
+ridges, `ripped` 0.7 mm. The model now carries ten cuts (`ped_hair_0..9`, 28 sides each) and the player's default
+is **hair 9** (stubble 4, square face 1); `REG2_3D_PLAYERHAIR=<0..9>` still overrides. Renderer: `pName[9] <= '9'`,
+`mHair` modulo 10.
+
+**Eight faces for the NPCs (`build_ped.blend_face`).** The model carried three face shapes and every body hashed
+one of them (`(hash >> 21) % 3`), so a street kept showing three faces. `blend_face(a, b, t, nose_len, nose_w_mul,
+mouth_mul)` mixes two of the authored shapes ring by ring, nose section by nose section and in nose width, nostril or
+mouth width — a convex mix of two valid ring tables is a valid shell — and the model now builds **eight**
+(`FACE_SHAPES[0..2]` unchanged, plus 0/1 50 %, 1/2 50 %, 0/2 50 %, 0/1 30 %, 2/1 35 % with the nose and mouth
+tweaked). The materials `ped_skin_f0..7`, `ped_lip_f0..7`, `ped_seam_f0..7` and `ped_beard_4_f0..7` are generated per
+shape; the renderer's face suffix accepts `_f0..7` (`PedPartOf`), `AddPed` takes `face % 8`, and `frame3d.cpp`
+hashes `(hash >> 21) % 8`. The player keeps the fixed model: face 1, hair 9, beard 4 (`REG2_3D_PLAYERFACE`, `…HAIR`,
+`…BEARD` still override). `tools/models/pedpose.py` `ped_visible` and `modelsheet.ped_variant_visible` take the
+`_f` digits 0–7.
+
+**Measured.** Face materials: 3 faces → 8 adds 5 × 1 340 = 6 700 tris; ped 34 556 → **42 013** tris (23 130 faces,
+80 materials, primitives grown from 59). `tools/build3d.sh` clean; hidden run (API 4599): `[models3d] 138 models,
+586986 triangles, 0 failed`. In-game: the hero (TPP at dist 1.15 and 0.45) wears the receding hairline with the
+stubble along the beard line; `pedpose` sheets show the 8 faces from front and 40° (jaw, chin, nose and mouth all
+differ), the 5 beard looks and the 10 cuts.

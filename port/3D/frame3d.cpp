@@ -7276,23 +7276,25 @@ bool HideSprite(void* pSprite)
                     const float aimEase = pAnim->mAttack;
                     const float guardEase = pAnim->mGuard;
                     const float punchEase = pAnim->mPunch;
-                    // The haircut: the ped model carries nine styles (tools/blender/build_ped.py) and a body wears
+                    // The haircut: the ped model carries ten styles (tools/blender/build_ped.py) and a body wears
                     // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
                     // down a street and constant for one pedestrian, and it costs no game state (the game has no
-                    // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..8> picks the player's, since his own address
+                    // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..9> picks the player's, since his own address
                     // would give him whichever style the allocator happened to produce. The player is the hero of
-                    // the reference sheet: the buzz cut (3), the stubble (beard 4) and the square face (1).
+                    // the reference render: the buzz cut with the temples receded (9), the stubble (beard 4) and
+                    // the square face (1).
                     const unsigned long long hash =
                         static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)) * 2654435761ull;
-                    int hair = static_cast<int>(hash >> 17) % 9;
+                    int hair = static_cast<int>(hash >> 17) % 10;
                     // The facial hair takes the same hash at another depth: half the men are clean-shaven and the
                     // rest wear a moustache, a goatee, a full beard or stubble, so a street is not a queue of
                     // identical faces. REG2_3D_PLAYERBEARD=<0..4> picks the player's.
                     int beard = static_cast<int>((hash >> 29) % 8);
                     beard = beard >= 4 ? beard - 3 : 0;
-                    // And the face shape: the jaw, the chin, the nose and the mouth differ in the three the model
-                    // carries. REG2_3D_PLAYERFACE=<0..2> picks the player's.
-                    int face = static_cast<int>((hash >> 21) % 3);
+                    // And the face shape: the jaw, the chin, the nose and the mouth differ in the eight the model
+                    // carries (three authored, five blended between them). REG2_3D_PLAYERFACE=<0..7> picks the
+                    // player's.
+                    int face = static_cast<int>((hash >> 21) % 8);
                     if (isPlayer)
                     {
                         if (const char* pPlayerHair = getenv("REG2_3D_PLAYERHAIR"))
@@ -7301,7 +7303,8 @@ bool HideSprite(void* pSprite)
                         }
                         else
                         {
-                            hair = 3;
+                            // The reference render's cut: a buzz with the temples receded (ped_hair_9, turn 764).
+                            hair = 9;
                         }
                         if (const char* pPlayerBeard = getenv("REG2_3D_PLAYERBEARD"))
                         {

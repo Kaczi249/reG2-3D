@@ -2263,3 +2263,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      3D), z rampą 25 ms i wyzerowanym `sMixedUntil`; `Ramp` wchodzi od zera, więc start próbki/strumienia nie
      trzaska (7.5 ms). Zmierzone 2400×1080: belka do x = 2399 na wszystkich stronach; przechwyt audio 1280×720:
      cisza 3.89–5.59 s, log `Audio: mix released with the first game frame`, pierwszy milisekundowy szczyt 0.0029.
+764. Brody: broda pełna (3) i zarost (4) mają teraz ukośną linię brody (per-row `t0` / a0 od 0.58 do 1.30 — kącik
+     ust → bokobrody) zamiast prostokątnej łaty; kozia bródka to łata na brodzie (hood ±0.60) a nie kulka; kolor
+     zarostu w podglądzie = mieszanka renderera; `ped_beard_4_f3..7` dostały własny MATERIAL_BASE. Fryzura
+     `ped_hair_9` (HAIR_RECEDE) z zakolami: `hairline(0.0130, 0.0208, …)` + kosmyk na środku czoła; domyślna dla
+     bohatera. Twarze: `blend_face` → 8 kształtów (0..2 bez zmian + 5 mieszanek), materiały `_f0..7`, renderer
+     `_f0..7`, hashe `% 8` (twarz) i `% 10` (włosy). Pęd 34 556 → 42 013 tris (80 materiałów).

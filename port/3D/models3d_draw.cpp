@@ -1296,13 +1296,13 @@ static PedPart PedPartOf(const char* pName)
     PedPart part;
     part.mSlot = PedSlot(pName);
     const auto has = [pName](const char* pText) { return strstr(pName, pText) != nullptr; };
-    // A trailing number: ped_hair_0..8, ped_beard_0..4, and ped_skin_f0..2 / ped_lip_f0..2 for the three face shapes.
+    // A trailing number: ped_hair_0..9, ped_beard_0..4, and ped_skin_f0..7 / ped_lip_f0..7 for the eight face shapes.
     // Everything else on the head (the eyes, the brows, the ears) and the body is shared. The stubble
-    // (ped_beard_4_f0..2) carries a face suffix as well: it is a thin layer on the sculpted face, so it is built per
+    // (ped_beard_4_f0..7) carries a face suffix as well: it is a thin layer on the sculpted face, so it is built per
     // face shape and the _f check below picks the one the body wears.
     if (strncmp(pName, "ped_hair_", 9) == 0)
     {
-        part.mHair = pName[9] >= '0' && pName[9] <= '8' ? pName[9] - '0' : -1;
+        part.mHair = pName[9] >= '0' && pName[9] <= '9' ? pName[9] - '0' : -1;
         // A helmet hides the hair: the styles are shells over the whole skull, so drawn under a helmet the afro or
         // the cap would come out through its dome. The brows stay (ped_hair, no style suffix).
         part.mHides = kPedHelmet;
@@ -1312,7 +1312,7 @@ static PedPart PedPartOf(const char* pName)
         part.mBeard = pName[10] >= '0' && pName[10] <= '4' ? pName[10] - '0' : -1;
     }
     const size_t n = strlen(pName);
-    if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '2')
+    if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '7')
     {
         part.mFace = pName[n - 1] - '0';
     }
@@ -1978,10 +1978,10 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mRecoil = recoil;
     // Nine cuts in the ped model (ped_hair_0..8, tools/blender/build_ped.py): short crop, long, cap, buzz, afro,
     // tail, mohawk, watch cap, mop. An instance wears exactly one of them.
-    sInstances.back().mHair = ((hair % 9) + 9) % 9;
+    sInstances.back().mHair = ((hair % 10) + 10) % 10;
     sInstances.back().mBeard = ((beard % 5) + 5) % 5;
     // Three face shapes (tools/blender/build_ped.py): jaw, chin, nose and mouth differ, the eyes and the hair do not.
-    sInstances.back().mFace = ((face % 3) + 3) % 3;
+    sInstances.back().mFace = ((face % 8) + 8) % 8;
     sInstances.back().mWeaponModel = weaponModel;
 }
 

@@ -56,6 +56,7 @@ MATERIAL_COLOURS = {
     "ped_shoes": (0.20, 0.16, 0.12),
     "ped_sleeve": (0.55, 0.30, 0.25),
     "ped_lip": (0.48, 0.26, 0.22),
+    "ped_beard_4": (0.47, 0.35, 0.26),   # the stubble's own mix (models3d_draw.cpp: 0.60 skin + 0.26 hair)
     "ped_seam": (0.16, 0.11, 0.08),
     "ped_helmet": (0.13, 0.15, 0.18),
     "ped_cig": (0.86, 0.85, 0.80),
@@ -245,7 +246,7 @@ def ped_variant_visible(name, hair=0, beard=0, face=0, outfit=0):
     if name.startswith("ped_beard_") and len(name) > 10 and name[10].isdigit():
         if int(name[10]) != beard:
             return False
-    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "012":
+    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "01234567":
         if int(name[-1]) != face:
             return False
     if "ped_sleeve_long" in name:

@@ -79,7 +79,7 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         return int(name[9]) == hair if len(name) > 9 and name[9].isdigit() else True
     if name.startswith("ped_beard_") and len(name) > 10 and name[10].isdigit() and int(name[10]) != beard:
         return False
-    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "012":
+    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "01234567":
         if int(name[-1]) != face:
             return False
     if "ped_sleeve_long" in name:
