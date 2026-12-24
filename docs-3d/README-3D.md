@@ -933,6 +933,13 @@ Rendering (`models3d_draw.cpp`):
   stripe, a trim line, a lamp or a shut line — another colour — keeps its own art pixels. `REG2_3D_CARFLANK=0`
   turns it off for an A/B. Measured on the dumped sheets (`REG2_3D_CARSHEETDBG=1`, 60 sprites): 467 texels of
   sprite 44 (50 El Bananero) cleaned, 0 elsewhere — most flanks already sat on the lacquer colour.
+  **Turn 777**: the plan region (u 0..0.75, v 0..0.75 — every up-facing face: bonnet, boot, roof, armour) is
+  lacquered the same way: a texel the class map calls body paint (its G weight, sampled bilinearly by
+  `SheetBilinearChannel` so the edge fades over the art texel instead of stepping in 4x4 blocks) is mixed to
+  `paintRgb` scaled by its luminance ratio clamped to 0.84..1.16, by `SheetSmooth(0.35, 0.65, weight/255)`; the
+  details (stripes, glass edges, chrome, lamps, shut lines) keep the sprite's crisp pixels. `REG2_3D_CARPLANLAC=0`
+  restores the old glint-only lift. Measured: 37.4 % of the plan texels change (735 906 of 1 967 780 over 67
+  sheets), plan roughness 4.32 → 4.21; in-game A/B on the Stinger and the Cop Car 1.66 mean |diff| on the body.
 - **material colours** when the sprite does not cover a fragment: nine colours from the same sprite, sampled per
   material by the pixel model (`CarPartColours` / `SampleCarPartColours`, exposed as `PortModels3DDraw::
   CarPartSamples`) — 0 paint (paint median * shade) / 1 trim, dark (trim + dark classes) / 2 chrome (lit paint when

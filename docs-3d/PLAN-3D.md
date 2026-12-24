@@ -2332,3 +2332,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   Gradle 8.14.8 + AGP 8.13.2 caches, b_deps-android, stale cxx caches; llvm-mingw-win 20261215); Android now compiles
   on platform 37.2 / build-tools 37.0.0 / CMake 4.4.5 (compileSdk 37.2, targetSdk 36 kept); clean Android build green.
 - 776: Android launcher name reG2 -> reG23D (`strings.xml` app_name; applicationId unchanged; APK rebuilt and badging checked).
+777. Lakier na planie arkusza samochodu (`BuildCarSheet`): texel klasy „paint” (mapa klas, waga G) dostaje płaski
+     lakier `paintRgb` × clamp(ratio, 0.84..1.16) mieszany smoothstepem wagi, waga próbkowana bilinearnie
+     (`SheetBilinearChannel`, koniec 4x4-bloków) — paski, szkło, chrom, lampy i linie drzwi zostają pikselami
+     artu. `REG2_3D_CARPLANLAC=0` wraca do starego wariantu. 37.4 % texeli planu zmienionych, szorstkość planu
+     4.32 → 4.21; A/B w grze na Stingerze i Cop Carze: 1.66 średniej różnicy (lakier był już prawie płaski).
+     Plan floty 0.9761 (pozostałe luki = dziury w alfie sprite'ów: 071/070/081/078/061 — zmierzone).

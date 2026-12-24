@@ -26964,3 +26964,37 @@ The user: "usuń stare biblioteki, chcę kompilować na najnowszych. zrób to be
 activity labels already read `@string/app_name`). The applicationId (`io.github.reG2_project.reG2`) is unchanged, so
 installs and app data stay compatible. Rebuilt with `tools/build-release.sh android` (BUILD SUCCESSFUL):
 `aapt2 dump badging` shows `application-label:'reG23D'` and `application-label-fr:'reG23D'`.
+
+## Turn 777 — the plan region of the car sheet in lacquer (the roof and bonnet stop being a blurred photograph)
+
+The user's lacquer note from turn 738: "chciałbym aby były wyciągane detale ze sprite i ręcznie malowane na
+samochodzie, zamiast naciągać oryginalną teksturę, bo wszystko się wtedy robi rozmyte". Turn 765 took the sheet's
+flank panels; the plan region — the sprite's picture seen from above, sampled by every up-facing face (bonnet,
+boot, roof, a tank's armour, a truck's cab roof) — still was the upscaled and paint-blurred art: only its brightest
+glints were lifted to the lacquer, so a magnified plan read as a blurred photograph of the top-down sprite.
+
+**The fix** (`port/3D/models3d_draw.cpp`, `BuildCarSheet`, the plan loop): a texel the analyser's class map calls
+body paint (its G weight) now wears the flat lacquer `paintRgb` scaled by its own luminance ratio clamped to
+**0.84..1.16**, mixed by `SheetSmooth(0.35, 0.65, weight/255)` — so the paint keeps only the broad tone the art
+gave it and the level's light shades the panel. The weight is sampled **bilinearly** (new `SheetBilinearChannel`,
+one channel of the class map at the art texel coordinates) instead of nearest: with nearest the paint edge stepped
+in 4x4-texel blocks of the 4x art upscale. Everything the class map does not call paint — a stripe, a glass edge,
+a chrome trim, a lamp, a shut line — keeps the sprite's own crisp pixels. `REG2_3D_CARPLANLAC=0` restores the old
+glint-only lift (`SheetSmooth(1.15, 1.60, ratio)`) for an A/B.
+
+**Measured** (`REG2_3D_CARSHEETDBG=1` dumps, API 4742/4744, 67 sheets): 37.4 % of the plan-region texels change
+(735 906 of 1 967 780); the mean local roughness (|dL/dx| + |dL/dy| of luminance over the plan region) 4.32 → 4.21,
+i.e. the paint is cleaner without losing the details: the Taxi (sprite 50) and Stinger (40) plans come out as one
+lacquer panel with their dark grille/vent/stripe shapes intact, the tank (4) keeps its hatches and glare patches.
+In game (hidden stand, API 4746/4750 Stinger 46, 4752/4754 Cop Car 12, same angle, `dist 0.55 pitch -0.25`): the
+A/B frame difference on the car body is 1.66 mean |diff| (the ped's own animation differs more than the paint
+does — the lacquer copy the sheet is built from was already almost flat, which is why the change reads as a
+clean-up rather than a new look). `tools/build3d.sh` clean; hidden run `[models3d] 139 models, 592678 triangles,
+0 failed`. Stand shots also confirmed the turn-765 Garbage Truck (21) in game: the compactor body sits on the
+frame with its wheels visible and the rear trough and tailgate read as a rear loader (API 4756, both sides).
+
+**Where the car plan stands** (atlas dump API 4730, `modelsheet.plan_iou`): fleet mean **0.9761**, 432 865 tris.
+The remaining low scores are the sprites' own art: the top-down alpha has holes that a solid 3D body cannot
+have (Rumbler 071 0.9566 / 0.9838 with the art's interior gaps filled; Z-Type 070 0.9597 / 0.9837; the wrecks
+081 0.9427, 078 0.9493; Train FB 061 0.9635 with its transparent slots), and the two pickups 041/069 whose
+uniform-width bed flank was a deliberate choice in turn 772.

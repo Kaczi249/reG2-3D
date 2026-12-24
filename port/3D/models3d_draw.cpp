@@ -6314,6 +6314,29 @@ static float SheetFv(int y, int h, float v0, float v1)
 
 // Bilinear, weighted by alpha so a transparent neighbour does not darken the edge (the upscaled sprite is straight
 // alpha). Returns 0 where nothing is opaque.
+// One channel of a per-pixel map (the class map's paint weight), bilinearly sampled: the plan lacquer's edge then
+// fades across the art texel instead of stepping in 4x4-texel blocks (turn 775).
+static float SheetBilinearChannel(const unsigned int* pSrc, int w, int h, float fx, float fy, int ch)
+{
+    const float gx = fx - 0.5f;
+    const float gy = fy - 0.5f;
+    const int ix = static_cast<int>(floorf(gx));
+    const int iy = static_cast<int>(floorf(gy));
+    const float tx = SheetClamp(gx - static_cast<float>(ix), 0.0f, 1.0f);
+    const float ty = SheetClamp(gy - static_cast<float>(iy), 0.0f, 1.0f);
+    const int xs[2] = {ClampInt(ix, 0, w - 1), ClampInt(ix + 1, 0, w - 1)};
+    const int ys[2] = {ClampInt(iy, 0, h - 1), ClampInt(iy + 1, 0, h - 1)};
+    const float ws[4] = {(1.0f - tx) * (1.0f - ty), tx * (1.0f - ty), (1.0f - tx) * ty, tx * ty};
+    float acc = 0.0f;
+    for (int k = 0; k < 4; k++)
+    {
+        const unsigned int p = pSrc[static_cast<size_t>(ys[k >> 1]) * static_cast<size_t>(w) +
+                                    static_cast<size_t>(xs[k & 1])];
+        acc += static_cast<float>(SheetChannel(p, ch)) * ws[k];
+    }
+    return acc;
+}
+
 static unsigned int SheetBilinear(const unsigned int* pSrc, int w, int h, float fx, float fy)
 {
     const float gx = fx - 0.5f;
@@ -6445,6 +6468,18 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     // pixels (the class map's G channel) are touched: a white stripe, a chrome trim, a lamp or a windscreen keeps
     // the sprite's own pixels instead of being pulled towards the body paint.
     const float paintLum = std::max(0.05f, 0.299f * paintRgb[0] + 0.587f * paintRgb[1] + 0.114f * paintRgb[2]);
+    // Turn 775: the plan is the lacquer too. The top-down art magnified on the 3D roof and bonnet read as a blurred
+    // photograph (the sprite's paint shading smeared by the 4x upscale and the paint-class blur: the user's
+    // "wszystko się wtedy robi rozmyte"). A texel the analyser calls body paint (the class map's G weight, sampled
+    // bilinearly so the paint edge fades over the art texel instead of stepping in 4x4 blocks) now wears the flat
+    // lacquer scaled by its clamped brightness, so the paint keeps only the broad tone of the art and the level's
+    // light shades the panel; a stripe, a glass edge, a chrome trim, a lamp or a shut line is another class (or a
+    // soft weight below the paint band) and keeps the sprite's own crisp pixels. REG2_3D_CARPLANLAC=0 restores the
+    // old glint-only lift for an A/B.
+    static const bool sPlanLacquer = [] {
+        const char* pText = getenv("REG2_3D_CARPLANLAC");
+        return !(pText && pText[0] == '0');
+    }();
     SheetFullTile(0.0f, 0.0f, kSheetPlan, kSheetPlan, w, h, &x0, &y0, &x1, &y1);
     for (int y = y0; y < y1; y++)
     {
@@ -6457,22 +6492,42 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             unsigned int texel = ((c >> 24) & 255u) >= 102u ? (c | 0xFF000000u) : paint;
             if (haveClass && texel != paint)
             {
-                const int cx = ClampInt(static_cast<int>(ax0 + fu * aw), 0, e.mSourceW - 1);
-                const int cy = ClampInt(static_cast<int>(ay0 + fv * ah), 0, e.mSourceH - 1);
-                const unsigned int cls = e.mClassSource[static_cast<size_t>(cy) * static_cast<size_t>(e.mSourceW) +
-                                                        static_cast<size_t>(cx)];
-                if (SheetChannel(cls, 1) > 127u)
+                float paintW = 0.0f;
+                if (sPlanLacquer)
+                {
+                    paintW = SheetBilinearChannel(&e.mClassSource[0], e.mSourceW, e.mSourceH, ax0 + fu * aw,
+                                                  ay0 + fv * ah, 1);
+                }
+                else
+                {
+                    const int cx = ClampInt(static_cast<int>(ax0 + fu * aw), 0, e.mSourceW - 1);
+                    const int cy = ClampInt(static_cast<int>(ay0 + fv * ah), 0, e.mSourceH - 1);
+                    paintW = static_cast<float>(SheetChannel(
+                        e.mClassSource[static_cast<size_t>(cy) * static_cast<size_t>(e.mSourceW) +
+                                       static_cast<size_t>(cx)], 1));
+                }
+                if (paintW > 0.0f)
                 {
                     const float lum = 0.299f * static_cast<float>(SheetChannel(texel, 0)) +
                                       0.587f * static_cast<float>(SheetChannel(texel, 1)) +
                                       0.114f * static_cast<float>(SheetChannel(texel, 2));
                     const float ratio = lum / paintLum;
-                    const float k = SheetSmooth(1.15f, 1.60f, ratio);
-                    if (k > 0.0f)
+                    if (sPlanLacquer)
                     {
-                        const float s = SheetClamp(ratio, 0.0f, 1.35f);
-                        float lac[3] = {paintRgb[0] * s, paintRgb[1] * s, paintRgb[2] * s};
+                        const float k = SheetSmooth(0.35f, 0.65f, paintW / 255.0f);
+                        const float s = SheetClamp(ratio, 0.84f, 1.16f);
+                        const float lac[3] = {paintRgb[0] * s, paintRgb[1] * s, paintRgb[2] * s};
                         texel = SheetMix(texel, SheetPack(lac), k);
+                    }
+                    else if (paintW > 127.0f)
+                    {
+                        const float k = SheetSmooth(1.15f, 1.60f, ratio);
+                        if (k > 0.0f)
+                        {
+                            const float s = SheetClamp(ratio, 0.0f, 1.35f);
+                            float lac[3] = {paintRgb[0] * s, paintRgb[1] * s, paintRgb[2] * s};
+                            texel = SheetMix(texel, SheetPack(lac), k);
+                        }
                     }
                 }
             }
