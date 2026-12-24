@@ -1029,6 +1029,10 @@ const Translation kTranslations[] = {
     {L"SWITCH", NULL, "r2_541", {L"CHANGER", L"WECHSELN", L"CAMBIA", L"CAMBIAR"}},
     {L"DRAG", NULL, "r2_542", {L"GLISSER", L"ZIEHEN", L"TRASCINA", L"ARRASTRAR"}},
     {L"PINCH", NULL, "r2_543", {L"PINCER", L"ZWEI FINGER", L"PIZZICA", L"PELLIZCAR"}},
+    // reG2-3D: BLOOM under the Vulkan renderer
+    {L"IN THE 3D VIEW BRIGHT SURFACES LIGHT WHAT IS BESIDE THEM", NULL, "r2_544",
+     {L"EN VUE 3D, LES SURFACES CLAIRES ECLAIRENT CE QUI LES ENTOURE", L"IN DER 3D-ANSICHT BELEUCHTEN HELLE FLÄCHEN IHRE UMGEBUNG",
+      L"NELLA VISTA 3D LE SUPERFICI CHIARE ILLUMINANO I DINTORNI", L"EN LA VISTA 3D LAS SUPERFICIES CLARAS ILUMINAN SU ENTORNO"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -2612,7 +2616,9 @@ const wchar_t* Help(Id id)
         case kPerPixelLighting:
             return L"LIGHTS WORKED OUT FOR EACH PIXEL, NOT AT TILE CORNERS";
         case kBloom:
-            return L"A GLOW AROUND FIRES, EXPLOSIONS AND LIGHTS";
+            // reG2-3D: under Vulkan the option is the indirect light of post.frag.glsl
+            return PortOptions3D::VulkanRenderer() ? L"IN THE 3D VIEW BRIGHT SURFACES LIGHT WHAT IS BESIDE THEM"
+                                                   : L"A GLOW AROUND FIRES, EXPLOSIONS AND LIGHTS";
         case kTrueColour:
             return L"FULL COLOURS INSTEAD OF THE ORIGINAL'S 16-BIT TEXTURES";
         case kDisplayMode:
