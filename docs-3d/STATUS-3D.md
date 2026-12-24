@@ -25232,3 +25232,53 @@ without the repo and writes the common atlas, the description and the full per-b
 `06_atlas_ped_all.png` (the common atlas), `07_atlas_hero.png` (character_1 remap 25 at ×3: labelled grid + anims
 sheet). Verified: `04_ped_atlas.py` run from the tmp folder alone (4020×3144 common atlas, hero native pixel-equal
 to `assets/player-atlas/player_native.png`), the description checked against the source lines above.
+
+## Turn 733 — diagnosis only (plan for the next session): the big gap under bil's elevated road (118,149)
+
+**The user's screenshot** (bil, `cell 118,149 lvl 2 pos 118.33 149.79 2.46`, yaw 352°, pitch −15.8°, eye 118.43 149.08
+2.66): a huge black wedge in front of the player under the elevated road — the whole ground plane at z = 2 is
+missing.
+
+**What the map has there** (`.gmp` untouched, read with `mapeditor3d.MapData`):
+- level 1: blocks with **lid tile 0 and no wall art at all** (`bil.gmp` 115..118 × 141..157, plus 113..120 × 141..148;
+  a "void cube"), `slope` low bits 1/2 (road arrows), and there are **no level-0 blocks in bil** — the column is
+  empty all the way down (`468` such cells in that strip, see the map below).
+- level 2: the elevated road deck — opaque lids 763/764/755/757/765 with no wall art (girders with lid 88
+  cut-out at 105/108 and 113/120).
+So the plane at z = 2 (where the player stands, feet 2.0) is both the level-1 lid plane (tile 0 → nothing to draw)
+and the bottom of the level-2 deck block (the map renderer never draws a block's bottom). The 2D picture is fine: it
+draws the level-2 deck lid on top of the cell (`topdown_sees` → the fill is allowed by the top-down rule).
+
+**Why the fill rule never fired** — gate values at `(118,149,1)`:
+`lid 0` ✓, `slope 0x2` (`slope & 3 != 0`) ✓, `deck_above` ✓, but **`room_above` = False**: it demands the storey above
+the lid be air or a plain ceiling with `m.slope[j] & 3 == 0` and no wall art, and the deck's slope word carries road
+arrows in its low bits, so `bridge:road` refused every cell of the strip. The other candidate, the deck's underside
+(`gap:lid` on the level-2 block) is refused too: `has_room_below` True but **`under_open_below` False** — it wants a
+painted lid somewhere below in the column and bil has nothing under the strip at all. `gap:underlid` (turn 730)
+wants an opaque lid on the block below, so it is out as well.
+
+**Size of the class** (rough count, "a flat void cube — tile-0 lid, no wall art, nothing painted below it in the
+column — with an opaque deck lid one level up, the slab continuing at that level, and a painted lid on a same-level
+neighbour"): bil 1 452, ste 2 091, wil 1 147, lorne2e 809, MP2-comp 322, MP5-comp 220 (levels 0..5 mixed; to be
+narrowed before generating).
+
+**Plan for turn 734**
+1. In game (hidden bil): `tp 118.33 149.79 2.46`, `pick` into the black wedge (expect the sky), `view 2d` (the deck
+   lid covers the cell → our fill stays invisible in the top-down picture). Record the exact picks before/after.
+2. `mapeditor3d.auto_fill`: let `bridge:road` see a road deck — replace the `room_above` gate with a check that the
+   level+1 block is a plain ceiling: flat, wall art all tile 0, opaque lid, not BIT_FLAT; **ignore the arrow low bits
+   (`slope[j] & 3`)**, they are street arrows, not a storey. Add a helper (e.g. `deck_ceiling_above`) rather than
+   loosening `room_above`, so the other callers keep their meaning.
+3. Tile of those rows: `fill_record` → `suggestion_smart` at the same level would take a cut-out neighbour (bil 88 =
+   girder) or the pavement 259; it must skip cut-out tiles (reuse `solid_lid`/`tile_cutout` from turn 730) and prefer
+   the deck's own lid tile one level up (763..765 road) or the nearest solid road lid at the same level.
+4. Optional second face on the same plane: the deck's underside (`gap:lid` on the level-2 block) with
+   `under_open_below` relaxed to "nothing painted below the column at all" — only if a camera can ever be in the void
+   cube (level 1, z 1..2); check first, it may be invisible and unnecessary.
+5. Regenerate (`tools/editor3d/autofill.py`), rebuild (`tools/build3d.sh`), verify: bil `map edits: N of N (0
+   skipped)`, `pick` on the strip hits the new lid (tile ~763/757, normal +z, z ≈ 2.02), screenshot from 118.33
+   149.79 shows the road instead of the black wedge, the top-down unchanged, and the turn-703 corridor (45,102) and
+   the turn-730 deck (106,118) still filled.
+6. Check the same class in ste/wil/lorne2e/MP2-comp/MP5-comp (counts above) and make sure nothing lands in the sea or
+   the sky (the border ring x/y = 0/255 is already skipped).
+7. Docs (STATUS-3D, README-3D `REG2_3D_EDITS` row counts, PLAN-3D), commit, push.

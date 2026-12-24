@@ -2050,3 +2050,15 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      biegu), STATUS-3D Turn 733 + PLAN + README-3D, commit+push, `upstream_report.py --check`.
   Do rozstrzygnięcia: punkty 1–3 robimy od razu (czyste błędy), 4–5 jako „jakość modelu” jeśli priorytetem jest
   wygląd, a 6 jeśli priorytetem jest ruch w grze; nie brać punktu 6 razem z 4–5 w jednej sesji.
+733. (diagnoza + plan, bez zmian w kodzie) Duży prześwit pod wiaduktem w bil: `cell 118,149 lvl 2` — na poziomie 1
+     bloki z wiekiem 0 i bez żadnej tekstury ściany (pusty cube), nad nimi na poziomie 2 jezdnia (wieka
+     763/764/755/757/765), a w bil nie ma bloków poziomu 0 — płaszczyzna z=2 (na której stoi gracz) nie jest
+     rysowana przez nic. `bridge:road` odmawia, bo `room_above` wymaga `slope[j] & 3 == 0` nad wiekiem, a jezdnia ma
+     w niskich bitach strzałki; `gap:lid` na wieki poziomu 2 odmawia (`under_open_below` False — pod kolumną nic nie
+     ma), `gap:underlid` też (potrzebuje wieka pod spodem). Plan: (1) w grze `pick` w czarny klin + `view 2d`;
+     (2) w `auto_fill` dać `bridge:road` nowy warunek „nad wiekiem jest sufit z jezdni" (flat, ściany 0, pełne wieko,
+     bez BIT_FLAT, bez patrzenia na `slope & 3`) zamiast `room_above`; (3) kafel z własnego wieka o poziom wyżej
+     (763..765) albo najbliższe pełne wieko (pomijać cut-out, np. 88) — użyć `solid_lid`/`tile_cutout` z tury 730;
+     (4) opcjonalnie spód wieka poziomu 2 na tej samej płaszczyźnie, jeśli void da się zobaczyć; (5) regeneracja +
+     build + weryfikacja (pick z 2.02, zrzut bez czarnego klina, 45,102 i 106,118 bez zmian); (6) sprawdzić ten sam
+     wzorzec w ste (2 091), wil (1 147), lorne2e (809), MP2-comp (322), MP5-comp (220); (7) dokumentacja + commit.
