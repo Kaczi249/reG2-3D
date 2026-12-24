@@ -7641,7 +7641,7 @@ bool HideSprite(void* pSprite)
                         weaponModel = handWeapon ? type : -1;
                         const bool firing = pPed->mBf21C.bAttacking;
                         attack = firing ? 1.0f : 0.0f;
-                        // Turn 785: the 3D view's aiming mode (turn 779, TppAiming) raises the gun to the aim with the
+                        // Turn 790: the 3D view's aiming mode (turn 779, TppAiming) raises the gun to the aim with the
                         // trigger off, and letting the AIM control go drops it back to the rest hold. The player
                         // holds a weapon without a target far more often than he fires, and the body kept the
                         // carried pose over the crosshair while the reticle showed and the aim camera leaned over
@@ -7708,7 +7708,7 @@ bool HideSprite(void* pSprite)
                     const float aimEase = pAnim->mAttack;
                     const float guardEase = pAnim->mGuard;
                     const float punchEase = pAnim->mPunch;
-                    // Turn 785: the rest hold of the carried weapon — the player's, who has the AIM control to raise
+                    // Turn 790: the rest hold of the carried weapon — the player's, who has the AIM control to raise
                     // it from (a pedestrian's game AI only knows attacking or not, and the old carry is what a
                     // pedestrian with a gun should walk in). The pose lowers the gun and relaxes the arm in step with
                     // the aim: aimEase 1 is the aim stance, 0 the rest hold.
@@ -10610,6 +10610,9 @@ void PresentTpp()
             const int testHair = getenv("REG2_3D_TESTHAIR") ? atoi(getenv("REG2_3D_TESTHAIR")) : 0;
             const int testBeard = getenv("REG2_3D_TESTBEARD") ? atoi(getenv("REG2_3D_TESTBEARD")) : 0;
             const int testFace = getenv("REG2_3D_TESTFACE") ? atoi(getenv("REG2_3D_TESTFACE")) : 0;
+            // REG2_3D_TESTREST=1: the test body's carried gun in the rest hold (turn 790) — the lower, relaxed pose the
+            // player's body takes when he is not aiming.
+            const float testRest = getenv("REG2_3D_TESTREST") ? 1.0f : 0.0f;
             // REG2_3D_TESTPUNCH=<0..1>: the Punching_4 frame progress; REG2_3D_TESTRECOIL=<0..1>: the shot's kick.
             const float testPunch = getenv("REG2_3D_TESTPUNCH") ? static_cast<float>(atof(getenv("REG2_3D_TESTPUNCH")))
                                                                  : -1.0f;
@@ -10655,7 +10658,8 @@ void PresentTpp()
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
                                          static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
                                          testAttack, testHair, testBeard, testFace, testPunch, testRecoil, testOutfit, testSmoke,
-                                         testRun, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource);
+                                         testRun, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource, 0.0f,
+                                         testRest);
             }
             else if (const char* pPose = getenv("REG2_3D_TESTPOSE"))
             {
@@ -10672,7 +10676,7 @@ void PresentTpp()
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, clock,
                                          0.0f, 0.0f, false, testWeapon, testAttack, testHair, testBeard,
                                          testFace, testPunch, testRecoil, testOutfit, 0.0f, 0.0f, -1, climb, t, shock,
-                                         0.0f, 0.0f, pTestSource, airFall);
+                                         0.0f, 0.0f, pTestSource, airFall, testRest);
             }
             else if (pJump)
             {
@@ -10682,7 +10686,8 @@ void PresentTpp()
                                          static_cast<float>(atof(pJump)), getenv("REG2_3D_TESTVAULT") != nullptr,
                                          testWeapon, testAttack, testHair, testBeard, testFace, testPunch, testRecoil,
                                          testOutfit,
-                                         0.0f, 0.0f, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource);
+                                         0.0f, 0.0f, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource, 0.0f,
+                                         testRest);
             }
             else
             {
@@ -10690,7 +10695,7 @@ void PresentTpp()
                                          0.0f, false, testWeapon, testAttack, testHair, testBeard, testFace,
                                          testPunch, testRecoil, testOutfit, testSmoke, 0.0f, testWeaponModel, 0, 0.0f,
                                          0.0f, 0.0f, testGuard,
-                                         pTestSource);
+                                         pTestSource, 0.0f, testRest);
             }
             if (pTestSource)
             {

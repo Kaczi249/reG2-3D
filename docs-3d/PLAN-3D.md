@@ -2429,3 +2429,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   koguty + chromowany sygnał między nimi + dwa bursztynowe narożne z tyłu dachu. Płetwy z tyłu zbudowane i
   usunięte na życzenie użytkownika. Pomiar: 6 229 trójkątów, carcheck 83/0, 34 plan 0.9883 → 0.985,
   `--intersect` 0, `--overlaps` 343, w buildzie floty zmienia się tylko `car_034.glb`.
+790. Tryb spoczynku trzymanej broni: tryb celowania (AIM, t779) podnosi broń do celowania nawet bez spustu
+     (`attack = 1` gdy `TppAiming()`, flamethrower czyta własną flagę `firing`), puszczenie AIM spuszcza broń do
+     postawy spoczynku — ramię prawie proste, pistolet przy udzie skierowany w drogę (JointPose: bark 0.26 → 0.12,
+     łokieć 0.62 → 0.32, oddech 0.018/0.015, wolna ręka macha w 80 %), a celowanie dodaje postawę strzelecką: stopy
+     0.052 → 0.118 jednostek modelu, lewa wysunięta, prawa cofnięta, kolana +0.11, miednica 0.005 niżej, wygasa z
+     krokiem (`stance = gunAim·(1 − 0.55·amp)`). Nowy parametr `rest` w `AddPed`/`Instance::mRest`/`BuildBones`/
+     `PrepareJointPose`, lustro w `pedpose.py` (`rest=`, akcje `rest1`/`rest2`), przełączniki `REG2_3D_FORCEAIM=1`
+     i `REG2_3D_TESTREST=1`.

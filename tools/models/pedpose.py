@@ -21,7 +21,8 @@ the garment layers the outfit names. The defaults are the plain body a look with
 face 0, long sleeves, low shoes, no vest/gloves/duty belt/cargo pockets); pass --hair/--beard/--face/--outfit to pick
 another look or --all to draw every variant at once.
 
-Actions: walk, run (phase strips), walk1/run1 (pistol), walk2/run2 (two-handed gun), gun1/gun2 (aimed), punch, throw,
+Actions: walk, run (phase strips), walk1/run1 (pistol), walk2/run2 (two-handed gun), gun1/gun2 (aimed), rest1/rest2
+(a carried gun in the rest hold, then standing and aimed), punch, throw,
 throwwalk, recoil, smoke (the cigarette drag, 0..1; pass `--outfit 256` to draw the cigarette), jump, vault, airfall
 (the flail of a body falling through the air, 0..1 over the game's seventeen frames) and prone (fall 0..1 with `--dir`
 0 face down / 1 on the back and `--pose` 0 sprawl / 1 twisted; the strip shows the ground plane the vertex shader's
@@ -243,15 +244,18 @@ def skew_stride(leg):
     return math.sin(leg + 0.22 * math.sin(leg))
 
 
-def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0, recoil=0.0, smoke=0.0, idle=0.0):
+def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0, recoil=0.0, smoke=0.0, idle=0.0,
+                rest=0.0):
     """One joint's pose for the body outside a fight (or inside one: `punch` >= 0). models3d_draw.cpp JointPose(),
     branch for branch. Phase 0 is the leg passing under the body going forward, pi/2 the heel strike, 3*pi/2 the
     toe-off; the other leg is half a cycle behind. `amp` is the stride size (0 a standing body), `run` how far the
     walk has turned into a run (0..1). Weapon classes mirror the renderer: 1 one-handed gun, 2 two-handed long gun,
     3 thrown weapon, 4 a pistol in each hand (weapon_type 10: both arms take the one-handed pose, the left mirrored);
     `punch` is the game's Punching_4 progress 0..1 (-1 when not fighting), `recoil` the shot's
-    kick 0..1, `attack` the game's aim/fire flag, `smoke` the smoking drag and `idle` the clock (seconds) a body
-    standing still breathes and shifts its weight on."""
+    kick 0..1, `attack` the game's aim/fire flag, `smoke` the smoking drag, `idle` the clock (seconds) a body
+    standing still breathes and shifts its weight on, and `rest` how far a carried gun sits in the rest hold (1, the
+    weapon lowered by the thigh) instead of the mid-height carry (0) — the player's AIM control raises it through
+    `attack`."""
     left = ".L" in name
     leg = phase if left else phase + math.pi
     stride = skew_stride(leg)
@@ -279,6 +283,12 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     # A body holding a gun on a target squares its shoulders on it: the chest takes back the torso's twist and roll
     # (see the Chest branch). `gun_aim` is how far the gun is up on the target (0 carried, 1 aimed).
     gun_aim = attack if (weapon > 0.0 and throwable < 0.5) else 0.0
+    # Turn 790: the rest hold of a carried gun, and the aim stance — the feet apart, the left forward and the right
+    # back, the knees softened, fading out with the stride as a running body has no time to plant them.
+    rest = max(0.0, min(1.0, rest))
+    stance = gun_aim * (1.0 - 0.55 * amp)
+    swing += (0.10 if left else -0.14) * stance
+    knee += 0.11 * stance
     # The fingers (models3d_draw.cpp JointPose, `fingerOpen`): the hand mesh is modelled closed round a weapon's
     # grip, so the rest pose is a grip and the finger bones only open it — 0 shut, 1 a flat hand. A hand on a gun
     # stays shut; the throwing hand is shut while carried and opens as the throw releases (p_ext); a punch is a
@@ -301,10 +311,12 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     sway = math.sin(idle * 0.85)
     look = math.sin(idle * 0.31 + 0.7)
     if "Hip" in name:
-        return twist_roll_lean(0.0, (-0.055 * amp - 0.03 * run) if left else (0.055 * amp + 0.03 * run),
-                               swing * 0.70)
+        return twist_roll_lean(0.0,
+                               (-0.055 * amp - 0.03 * run + 0.100 * stance) if left
+                               else (0.055 * amp + 0.03 * run - 0.100 * stance), swing * 0.70)
     if "Thigh" in name:
-        return twist_roll_lean(0.0, -0.035 * amp if left else 0.035 * amp, swing * 0.30)
+        return twist_roll_lean(0.0, (-0.035 * amp + 0.050 * stance) if left else (0.035 * amp - 0.050 * stance),
+                               swing * 0.30)
     if "Calf" in name:
         return rot_x(-knee)
     if "Foot" in name:
@@ -328,17 +340,21 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
                 lean = carry[2] + (aim[2] - carry[2]) * attack
                 return arm_pose(twist, roll, lean)
             if left and paired < 0.5:
-                free_swing = arm_swing / max(1.0 - 0.80 * armed, 1e-6) * (1.0 - 0.45 * armed)
+                free_swing = arm_swing / max(1.0 - 0.80 * armed, 1e-6) *                     (1.0 - (0.45 - 0.25 * rest) * armed)
                 return twist_roll_lean(0.0, away * (1.0 - 0.6 * attack),
                                        free_swing * (1.0 - 0.7 * attack) + 0.10 * attack)
             # Waiting in a ready carry the pistol hangs lower and gives with the steps; raised to the aim it is
             # steady — the stride's bob came through the arm and pointed the barrel 10 degrees up every step. With
             # a pistol in each hand the left arm takes the same pose with its roll negated (the left arm's axis
-            # points the other way, so the roll that brings the right hand in swings the left one out).
-            carry = 0.26 + 0.05 * amp * (1.0 - attack)
-            roll = 0.10 + 0.03 * attack
+            # points the other way, so the roll that brings the right hand in swings the left one out). Turn 790:
+            # in the rest hold (`rest` 1, not aiming) the arm hangs almost straight and the gun points at the road by
+            # the thigh instead of the mid-height carry.
+            rest_hold = rest * (1.0 - attack)
+            carry = 0.26 + 0.05 * amp * (1.0 - attack) - 0.14 * rest_hold
+            roll = 0.10 + 0.03 * attack + 0.04 * rest_hold
             return twist_roll_lean(0.0, -roll if left else roll,
-                                   carry + 0.20 * attack + bob * (1.0 - gun_aim) + 0.05 * rc)
+                                   carry + 0.20 * attack + bob * (1.0 - gun_aim) + 0.05 * rc +
+                                   0.018 * still * breathe * rest_hold)
         if throwable > 0.5:
             if left:
                 if punch >= 0.0:
@@ -373,7 +389,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
                 return rot_x(e0 + (e1 - e0) * attack + 0.10 * rc * (0.0 if left else 1.0))
             if left and paired < 0.5:
                 return rot_x(0.16 + 0.20 * amp + elbow + 0.55 * run + 0.10 * attack)
-            return rot_x(0.62 + 0.45 * attack + 0.22 * rc + 0.10 * amp * (1.0 - attack))
+            return rot_x(0.62 - 0.30 * rest * (1.0 - attack) + 0.45 * attack + 0.22 * rc +
+                         0.10 * amp * (1.0 - attack) + 0.015 * still * breathe * rest * (1.0 - attack))
         if throwable > 0.5:
             if left:
                 if punch >= 0.0:
@@ -434,7 +451,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         # and the whole body drifts over the foot that is carrying it.
         m = twist_roll_lean(yaw, -0.055 * amp * math.cos(phase) + 0.014 * still * sway,
                             -0.05 * run + 0.015 * rc)
-        m[1, 3] -= 0.0075 * amp * (1.0 - math.cos(2.0 * phase))
+        m[1, 3] -= 0.0075 * amp * (1.0 - math.cos(2.0 * phase)) + 0.005 * stance
         m[0, 3] += -0.0042 * amp * math.cos(phase) + 0.0016 * still * sway
         return m
     if "Spine3" in name:
@@ -497,16 +514,18 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
 
 
 def joint_anim(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0, recoil=0.0, smoke=0.0,
-               idle=0.0, guard=None):
+               idle=0.0, guard=None, rest=0.0):
     """models3d_draw.cpp JointAnim(): the pose of `joint_pose` plus the fighting pose (the punch, a thrown weapon's
     throw) blended over it by `guard` — a body raising its fists gets there over a few frames instead of snapping
-    from the walk into a guard. `guard` defaults to 1 whenever `punch` is given, which is the plain punch pose."""
-    base = joint_pose(name, phase, amp, run, weapon, attack, -1.0, recoil, smoke, idle)
+    from the walk into a guard. `guard` defaults to 1 whenever `punch` is given, which is the plain punch pose.
+    `rest` is the rest hold of a carried gun (joint_pose)."""
+    base = joint_pose(name, phase, amp, run, weapon, attack, -1.0, recoil, smoke, idle, rest)
     if guard is None:
         guard = 1.0 if punch >= 0.0 else 0.0
     if guard <= 0.0:
         return base
-    fighting = joint_pose(name, phase, amp, run, weapon, attack, 1.0 if punch < 0.0 else punch, 0.0, smoke, idle)
+    fighting = joint_pose(name, phase, amp, run, weapon, attack, 1.0 if punch < 0.0 else punch, 0.0, smoke, idle,
+                          rest)
     return blend_pose(base, fighting, guard)
 
 
@@ -903,6 +922,13 @@ if __name__ == '__main__':
         poses = armed("gun1", 1.0, 1.0, 0.0)
     elif what == "gun2":
         poses = armed("gun2", 2.0, 1.0, 0.0)
+    elif what in ("rest1", "rest2"):
+        # Turn 790: a carried gun in the rest hold (the player's when he is not aiming), walking and standing.
+        cls = 1.0 if what == "rest1" else 2.0
+        poses = [("p %.2f" % p, lambda n, p=p: joint_anim(n, p * 2.0 * math.pi, 1.0, 0.0, cls, 0.0, -1.0, 0.0, 0.0,
+                                                         0.0, None, 1.0)) for p in phases] + \
+                [("still", lambda n: joint_anim(n, 0.0, 0.0, 0.0, cls, 0.0, -1.0, 0.0, 0.0, 0.0, None, 1.0)),
+                 ("aim", lambda n: joint_anim(n, 0.0, 0.0, 0.0, cls, 1.0, -1.0, 0.0, 0.0, 0.0, None, 1.0))]
     elif what == "smoke":
         poses = [("s %.2f" % s, lambda n, s=s: joint_anim(n, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, s)) for s in
                  (0.0, 0.25, 0.5, 0.75, 1.0)]

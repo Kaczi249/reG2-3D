@@ -27493,3 +27493,42 @@ slivers on 34: `car_chrome` 32 (16 arch lips + 16 strip ends), `car_trim` 56, `c
 `test_build_car.py` passes. Hidden test stand (`REG2_3D_TESTCAR=34`, skin 29): the chrome side line along the
 flank, the two roof rails, the amber rear corner lamps and the chrome rear bumper show in game against the sprite's
 cream/red art.
+
+## Turn 790 — the carried gun has a rest hold: the AIM control raises it to the aim, letting go drops it by the thigh, and the aim brings a stance with it
+
+**What was wrong.** The 3D view's aiming mode (turn 779) showed the reticle, leaned the camera over the right shoulder
+and (turn 782) turned the body to the aim — but the body itself never knew: the aim pose (`attack`,
+models3d_draw.cpp JointPose) came only from the game's `bAttacking`, i.e. the trigger. Standing over the crosshair with
+the AIM control held he still carried the pistol at his hip. And the carry was one pose — the arm bent, the gun a
+forearm's length in front of the hip — used both for walking and for standing with nothing to shoot at, so a body with
+a gun never rested; and a standing body put its legs exactly together (with `amp` 0 the thigh roll is 0 and both toes
+sit at |x| 0.026, 0.052 apart), which under a raised gun read as standing at attention.
+
+**The fix.**
+- `port/3D/frame3d.cpp`: for the player with a hand gun (not a molotov or a grenade) `attack` is 1 while `TppAiming()`
+  even with the trigger off (`const bool firing = pPed->mBf21C.bAttacking`, the flamethrower's stream-shake branch keeps
+  reading the game's own flag); the pose eases into it as before (`mAttack`, 14/s up, 8/s down). A new `rest` value — 1
+  for the player carrying a hand gun, 0 for everybody else — goes through the new last parameter of `AddPed`
+  (`models3d_draw.hpp`, default 0) into `Instance::mRest`, `BuildBones` and `PrepareJointPose`. `TppAiming()` also takes
+  `REG2_3D_FORCEAIM` (holds the aiming mode for a headless run that cannot press a button); `REG2_3D_TESTREST=1` puts
+  the test body's gun in the rest hold.
+- `port/3D/models3d_draw.cpp` `JointPose`: **the rest hold** — one-handed (and paired pistols): the shoulder 0.26 →
+  0.12 rad and the elbow 0.62 → 0.32 (the barrel then points ~65° at the road instead of ~40° below the horizon), the
+  roll 0.04 rad further in to the thigh, a breathing drift of 0.018 rad on the shoulder and 0.015 on the elbow, and the
+  free arm swings 80 % of an unarmed arm (it kept 55 %). Every rest term is multiplied by `(1 − attack)`, so raised to
+  the aim the carry/aim angles are exactly what they were; a body without rest (a pedestrian) keeps the old carry.
+  **The aim stance**: `stance = gunAim·(1 − 0.55·amp)` — the left thigh 0.10 rad forward and the right −0.14 back, the
+  knees +0.11 rad, the hip roll ±0.100 and the thigh roll ±0.050 rad splayed, the pelvis 0.005 lower; a walking body
+  keeps walking into it (`1 − 0.55·amp`).
+- Mirror: `tools/models/pedpose.py` `joint_pose(..., rest=0.0)` / `joint_anim(..., rest=0.0)` with the same numbers,
+  and the CLI actions `rest1`/`rest2` (the rest hold over the walk, then standing and aimed).
+
+**Measured.** Posed rig (pedpose): feet apart 0.052 → **0.118** model units in the aim stance, left toe z −0.032
+(forward) and right +0.009 (back), both still on the road (toe y 0.003 vs 0.0035 at rest — the pelvis drop and the
+knee bend cancel). Hidden runs (API 4741/4742, `TESTMODEL=1 TESTPEDMODEL=158 TESTPED=25 TESTWEAPON=1
+TESTWEAPONMODEL=0`, `REG2_3D_VULKAN=0`): `[models3d] 139 models, 603282 triangles, 0 failed`; the test body with
+`TESTREST=1` holds the pistol down by the thigh pointing at the road, with `TESTATTACK=1` it extends the arm, levels
+the pistol and staggers the feet. The test save's player owns no weapon (`mSelectedWeapon` nil, three presses of the
+next-weapon key change nothing), so the player's own branch was run with a temporary forced pistol (removed again):
+`[poselog]` read `aim 0.00→0.00` with the aim mode off, `0.41 → 0.98 → 1.00` over three samples when `REG2_3D_FORCEAIM`
+went on and back to `0.00` when it went off, with `weapon 1 rest 1 tppAim 1`.

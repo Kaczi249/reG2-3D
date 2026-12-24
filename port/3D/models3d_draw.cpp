@@ -1978,7 +1978,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
             float walkPhase, float walkSwing, float jump, bool vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
             int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource,
-            float airFall)
+            float airFall, float rest)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
     sInstances.back().mSource = pSource;
@@ -1995,6 +1995,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mVault = vault;
     sInstances.back().mWeapon = weapon;
     sInstances.back().mAttack = attack;
+    sInstances.back().mRest = rest < 0.0f ? 0.0f : (rest > 1.0f ? 1.0f : rest);
     sInstances.back().mPunch = punch;
     sInstances.back().mRecoil = recoil;
     // Nine cuts in the ped model (ped_hair_0..8, tools/blender/build_ped.py): short crop, long, cap, buzz, afro,
@@ -2609,6 +2610,7 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach)
         mix(instance.mVault ? 1u : 0u);
         mixf(instance.mWeapon);
         mixf(instance.mAttack);
+        mixf(instance.mRest);
         mixf(instance.mPunch);
         mixf(instance.mRecoil);
         mixf(instance.mSmoke);
@@ -7196,10 +7198,11 @@ struct JointPoseValues
     float amp, run, weapon, attack, punch, recoil, smoke, idle;
     float armed, twoHanded, throwable, paired, gunAim, recoilClamped, pExt, pWind;
     float still, breathe, sway, look, fingerOpen;
+    float rest, stance;
 };
 
 static void PrepareJointPose(bool left, float phase, float amp, float run, float weapon, float attack, float punch,
-                             float recoil, float smoke, float idle, JointPoseValues* v)
+                             float recoil, float smoke, float idle, float rest, JointPoseValues* v)
 {
     v->left = left;
     v->phase = phase;
@@ -7238,6 +7241,16 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     v->paired = weapon > 3.5f ? 1.0f : 0.0f;
     // How far the gun is up on its target (0 carried, 1 aimed): the body squares on the target as it comes up.
     v->gunAim = (weapon > 0.0f && v->throwable < 0.5f) ? attack : 0.0f;
+    // Turn 790: the rest hold of a carried gun (frame3d.cpp: the player's AIM control raises the gun through
+    // `attack` and lets it down to `rest`).
+    v->rest = rest < 0.0f ? 0.0f : (rest > 1.0f ? 1.0f : rest);
+    // The aim stance: with a gun up on a target and the legs under him, he stands as a shot is taken — the left
+    // foot forward, the right back (a stride's own swing split, so a walking body keeps walking into the stance),
+    // the knees softened. It fades out with the stride: a running body has no time to plant its feet.
+    const float stance = v->gunAim * (1.0f - 0.55f * amp);
+    v->stance = stance;
+    v->swing += (left ? 0.10f : -0.14f) * stance;
+    v->knee += 0.11f * stance;
     v->recoilClamped = recoil < 0.0f ? 0.0f : (recoil > 1.4f ? 1.4f : recoil);
     v->pExt = 0.0f;
     v->pWind = 0.0f;
@@ -7319,18 +7332,24 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     const float attack = pv.attack;
     const float punch = pv.punch;
     const float smoke = pv.smoke;
+    const float rest = pv.rest;
+    const float stance = pv.stance;
     if (strstr(pName, "Hip"))
     {
         // The leg's swing is split over two joints: the hip takes the larger part and its roll lets the leg splay out
         // a little as the knee comes up, and the thigh finishes the stride. One joint swung the whole leg from a
         // single point and read as a doll's leg.
-        MatTwistAndRoll(0.0f, left ? -0.055f * amp - 0.03f * run : 0.055f * amp + 0.03f * run, swing * 0.70f, out);
+        // Turn 790: the aim stance splays the thighs a little out of the hip, so the feet stand apart instead of
+        // on one line under the raised gun.
+        MatTwistAndRoll(0.0f, left ? -0.055f * amp - 0.03f * run + 0.100f * stance : 0.055f * amp + 0.03f * run - 0.100f * stance,
+                        swing * 0.70f, out);
         return;
     }
     if (strstr(pName, "Thigh"))
     {
         // The thigh also rolls a touch inwards, which is how a leg clears the other one instead of passing through it.
-        MatTwistAndRoll(0.0f, left ? -0.035f * amp : 0.035f * amp, swing * 0.30f, out);
+        MatTwistAndRoll(0.0f, left ? -0.035f * amp + 0.050f * stance : 0.035f * amp - 0.050f * stance,
+                        swing * 0.30f, out);
         return;
     }
     if (strstr(pName, "Calf"))
@@ -7388,7 +7407,10 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             {
                 // The free hand keeps more of its swing with a pistol in the other one (the old armed factor cut it
                 // to a fifth, which left the arm frozen while the legs walked and ran).
-                const float freeSwing = 0.40f * amp * (1.0f + 0.40f * run) * armStride * (1.0f - 0.45f * armed);
+                // Turn 790: in the rest hold the free arm swings like an unarmed one (it kept only 55 % of its
+                // swing, which read as a second arm pinned to the body).
+                const float freeSwing =
+                    0.40f * amp * (1.0f + 0.40f * run) * armStride * (1.0f - (0.45f - 0.25f * rest) * armed);
                 MatTwistAndRoll(0.0f, away * (1.0f - 0.6f * attack),
                                 freeSwing * (1.0f - 0.7f * attack) + 0.10f * attack, out);
                 return;
@@ -7400,10 +7422,16 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                 // through it and pointed the barrel 10 degrees up with every step. With a pistol in each hand
                 // (paired) the left arm takes the same pose with the roll turned the other way (the left arm's axis
                 // points the other way, so its roll is negated to swing out where the right's comes in).
-                const float carry = 0.26f + 0.05f * amp * (1.0f - attack);
-                const float roll = 0.10f + 0.03f * attack;
+                // Turn 790: the rest hold. Carrying the pistol with no target (rest 1) the arm hangs almost straight
+                // and the gun points at the road by his thigh — the old carry held it a forearm's length in front of
+                // the hip, a ready pose that never relaxed. Raised to the aim the rest terms drop out and the
+                // carry/aim angles are what they were; a body with no rest (a pedestrian) keeps the old carry.
+                const float restHold = rest * (1.0f - attack);
+                const float carry = 0.26f + 0.05f * amp * (1.0f - attack) - 0.14f * restHold;
+                const float roll = 0.10f + 0.03f * attack + 0.04f * restHold;
                 MatTwistAndRoll(0.0f, left ? -roll : roll,
-                                carry + 0.20f * attack + bob * (1.0f - gunAim) + 0.05f * recoilClamped, out);
+                                carry + 0.20f * attack + bob * (1.0f - gunAim) + 0.05f * recoilClamped +
+                                    0.018f * still * breathe * restHold, out);
             }
             return;
         }
@@ -7498,7 +7526,9 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             // The pistol's aim: 0.45 rad of elbow on top of the 0.62 carry (0.66 pointed the barrel 15-20 degrees up
             // over the target once the shoulders also took the chest lean out). Both elbows fold the same way, so
             // the paired pistols take the same fold on the left arm.
-            MatRotationX(0.62f + 0.45f * attack + 0.22f * recoilClamped + 0.10f * amp * (1.0f - attack), out);
+            MatRotationX(0.62f - 0.30f * rest * (1.0f - attack) + 0.45f * attack + 0.22f * recoilClamped +
+                             0.10f * amp * (1.0f - attack) + 0.015f * still * breathe * rest * (1.0f - attack),
+                         out);
             return;
         }
         if (throwable > 0.5f)
@@ -7632,7 +7662,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         // the hip at the heel strike instead of letting it fall in the swing.
         MatTwistAndRoll(yaw, -0.055f * amp * cosf(phase) + 0.014f * still * sway,
                         -0.05f * run + 0.015f * recoilClamped, out);
-        out[13] -= 0.0075f * amp * (1.0f - cosf(2.0f * phase));
+        out[13] -= 0.0075f * amp * (1.0f - cosf(2.0f * phase)) + 0.005f * stance;
         out[12] += -0.0042f * amp * cosf(phase) + 0.0016f * still * sway;
         return;
     }
@@ -8414,7 +8444,7 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
                       float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
-                      float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall)
+                      float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall, float rest)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -8434,11 +8464,12 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     {
         for (int side = 0; side < 2; side++)
         {
-            PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, &resting[side]);
+            PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, rest,
+                             &resting[side]);
             if (guard > 0.004f)
             {
                 PrepareJointPose(side == 1, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f,
-                                 smoke, idle, &fighting[side]);
+                                 smoke, idle, rest, &fighting[side]);
             }
         }
     }
@@ -9566,7 +9597,7 @@ void Draw(const GLFuncs& gl)
                                          instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
                                          instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
                                          instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,
-                                         instance.mClimbT, instance.mShock, instance.mAirFall);
+                                         instance.mClimbT, instance.mShock, instance.mAirFall, instance.mRest);
             if (instance.mWeaponModel >= 0 && !instance.mProne)
             {
                 // Where the gun in this body's hand ends: a shot's flash and smoke come from here.

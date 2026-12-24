@@ -7698,3 +7698,27 @@ pixels > 4 are animated bodies; the pause picture 0.003).
   place of the red/blue lightbar. The tail fins tried in the same turn were removed (too heavy for the body).
   `add_roof_pad` is the reusable piece: a plinth whose underside takes the roof's own crowned height across its
   width and whose top is level, so a lamp or a rail foot on the roof neither dips into the paint nor hangs over it.
+
+## Turn 790 — the rest hold of a carried gun, the aim stance, and the AIM mode on the body
+
+**The pose (`port/3D/models3d_draw.cpp` `JointPose`, `PrepareJointPose`).** A new value `rest` (0..1) says how far a
+carried gun sits in the rest hold: for the player with a hand gun it is 1, and `attack` (the aim) moves it to the aim
+pose as it rises. In the rest hold the one-handed gun (and the paired pistols, the same branch mirrored): the shoulder
+0.26 → 0.12 rad, the elbow 0.62 → 0.32 rad, the roll 0.04 rad further in to the thigh, a breathing drift 0.018 / 0.015
+rad, and the free arm swings 80 % of an unarmed arm. Every rest term is multiplied by `(1 − attack)`, so the aim pose
+is unchanged; a body with `rest` 0 (the pedestrians, whose AI has only `bAttacking`) keeps the old carry.
+**The aim stance**: `stance = gunAim · (1 − 0.55·amp)` puts the left thigh 0.10 rad forward, the right −0.14 back, the
+knees +0.11 rad, the hip roll ±0.100 and the thigh roll ±0.050 rad splayed and the pelvis 0.005 lower — the feet go
+from 0.052 to 0.118 model units apart and still stand on the road. `tools/models/pedpose.py` mirrors both
+(`joint_pose(..., rest=)`, `joint_anim(..., rest=)`, CLI `rest1` / `rest2`).
+
+**Driving it (`port/3D/frame3d.cpp`).** The player's `attack` is 1 while `TppAiming()` (the AIM control, turn 779) for
+any hand gun that is not thrown, so the body raises the gun over the crosshair and drops to the rest hold when it is
+let go; the pose eases between them (`mAttack`). The flamethrower's stream shake still reads the game's own
+`bAttacking`. The player's `rest` is 1 whenever he carries a hand gun. `AddPed` takes `rest` as its new last
+parameter (`models3d_draw.hpp`, default 0), stored in `Instance::mRest` and passed to `BuildBones` (and mixed into
+`ShadowCasterHash`).
+
+**Switches.** `REG2_3D_FORCEAIM=1` holds the aiming mode for a headless run (reticle, aim camera, aim pose);
+`REG2_3D_TESTREST=1` puts the test body's gun in the rest hold (`REG2_3D_TESTWEAPON=<1|2>` picks a one- or
+two-handed gun for it, `REG2_3D_TESTATTACK=1` the aim).
