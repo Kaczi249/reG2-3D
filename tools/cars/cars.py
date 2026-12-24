@@ -65,6 +65,23 @@ def sample_rows(mask, width_px, height_px, count, cell_x):
 
 
 
+def row_half_widths(mask, width_px, height_px, cell_x):
+    """The silhouette's half width at every art row, in cells: the same measurement `sample_rows` takes, but one
+    row at a time instead of a median over a band of six, and off the alpha mask rather than the smoothed body
+    mask. The 25 stations are a smooth curve and cannot describe a profile that steps between rows (a tractor's
+    nose is a wavy outline — the bumper, the waist, the fender — and its end rows step from 10 to 24 px in two
+    rows), so the builder gets the rows themselves and lofts the outline from them where it can follow one."""
+    rows = []
+    for y in range(height_px):
+        xs = [x for x in range(width_px) if mask[y][x]]
+        rows.append((max(xs) - min(xs) + 1) * 0.5 * cell_x if xs else None)
+    known = [hw for hw in rows if hw]
+    fallback = max(known) if known else width_px * 0.5 * cell_x
+    # A flat list, one entry per art row from row 0 (the front): a [row, half] pair per row is four lines of JSON
+    # each and the row number is the index anyway.
+    return [round(hw if hw else fallback, 6) for hw in rows]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--atlases", required=True, help="addons/atlases with car_body.json and its pages")
@@ -140,6 +157,10 @@ def main():
             "table": {k: info[k] for k in ("front_window", "rear_window", "front_wheel", "rear_wheel")
                       if k in info},
             "station_half_widths_px": sample_rows(parts.body_mask, parts.width, parts.height, STATION_COUNT,
+                                                  info["w"] / PIXELS_PER_CELL / parts.width),
+            # The same outline at every art row (see `row_half_widths`): the sprite's own alpha, not the smoothed
+            # body mask the stations come from, because that is the silhouette the plan is compared against.
+            "row_half_widths_px": row_half_widths(parts.mask, parts.width, parts.height,
                                                   info["w"] / PIXELS_PER_CELL / parts.width),
             "wheels": [dict(w) for w in parts.wheels],
             "lamp_front": [dict(v) for v in parts.lamp_front],

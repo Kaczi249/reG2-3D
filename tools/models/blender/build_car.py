@@ -1002,6 +1002,26 @@ def half_width_at(z):
     return lerp(smoothed[i], smoothed[min(stations_count - 1, i + 1)], t - i)
 
 
+row_half_widths = [float(hw) for hw in (spec.get("row_half_widths_px") or [])]
+
+
+def outline_half_at(z):
+    """The sprite's own half width at z, row by row (`row_half_widths_px`: one measurement per art row, row 0 of
+    the spec is the front, the same index the stations carry). The 25 stations are a median over six rows and a
+    wavy outline — a tractor's bumper, waist and fender — steps between them; the rows are the silhouette itself.
+    Falls back to `half_width_at` when the spec has no rows."""
+    count = len(row_half_widths)
+    if count < 2:
+        return half_width_at(z)
+    t = (z + length * 0.5) / length * (count - 1)
+    if t <= 0.0:
+        return row_half_widths[0]
+    if t >= count - 1:
+        return row_half_widths[-1]
+    i = int(t)
+    return lerp(row_half_widths[i], row_half_widths[i + 1], t - i)
+
+
 def measured_half_at(z):
     """The sprite's own half width at z (the smoothed stations, before `straight_side` flattened the middle): the
     1940s bodies draw the waist between the wings there."""
@@ -2957,6 +2977,65 @@ def rounded_rail(offset_x, z0, z1, half_x, y_bottom, y_top, material, stations=5
                   if callable(material) else material)
 
 
+# How much of the sprite's outline (`outline_half_at`) the outer face of a rail or a drum reaches: the flank parts
+# that ARE the silhouette in the top view (a truck's mudguards, a fuel tank) follow the art's own rows — a beam at
+# one width stood 1-4 art px proud of the waist between the axles and short of the fender — right out to the rows
+# themselves. A share below 1 (0.985, the value the tractor's rails were placed at by hand in turn 623) leaves the
+# widest rows 0.6 art px short on each side: 064's plan 0.985 -> 0.9747 -> 1.0 -> 0.9824.
+OUTLINE_FRAC = 1.0
+
+
+def rail_inner(offset_x, half_x):
+    """The face of a flank rail towards the car's centre line: where the beam's inner face already stood, or the
+    bonnet's own flank, whichever is further out (the beam thickens towards the outline from here, and the chassis
+    deck between the rails is laid exactly to this face, so no gap opens between them)."""
+    return min(abs(offset_x) - half_x, width * 0.34)
+
+
+def outline_rail(offset_x, z0, z1, half_x, y_bottom, y_top, material, top_scale=0.82, min_share=0.35):
+    """`rounded_rail` whose outer face follows the sprite's outline instead of one fixed width: a ring every second
+    art row, the outer face at `outline_half_at(z) * OUTLINE_FRAC` and the inner face fixed at `rail_inner` — so the
+    beam gets thicker and thinner with the outline instead of pinching away from the chassis (a beam narrowed about
+    its own centre line left a gap the art fills, 4 px wide over the tail). The thickness never drops below
+    `min_share` of `half_x`. It is lofted here rather than through `loft_dome` because the beam's centre line moves
+    row by row: loft_dome's cap fans from a single `offset_x`, so the fan ran across the bonnet and the chassis."""
+    side = 1.0 if offset_x >= 0.0 else -1.0
+    inner = rail_inner(offset_x, half_x)
+    min_thick = 2.0 * half_x * min_share
+    span = abs(z1 - z0)
+    steps = max(5, int(round(span / max(length, 1e-9) * max(1, len(row_half_widths)) / 2.0)) + 1)
+    mat_fn = material if callable(material) else (lambda *_: material)
+    with forced_panel_uv():
+        rings = []
+        for i in range(steps):
+            z = lerp(z0, z1, i / float(steps - 1))
+            outer = outline_half_at(z) * OUTLINE_FRAC
+            half = 0.5 * max(min_thick, min(2.0 * half_x * 2.0, outer - inner))
+            centre = side * (inner + half)
+            sec = rounded_section(half, y_bottom, y_top, min(half * 0.45, (y_top - y_bottom) * 0.45),
+                                  top_scale, arc=8)
+            rings.append((z, centre, sec, [V((centre + p[0], p[1], z)) for p, _n, _tag in sec]))
+        for i in range(len(rings) - 1):
+            z0_i, c0, sec0, vs0 = rings[i]
+            z1_i, c1, sec1, vs1 = rings[i + 1]
+            for k in range(len(sec0)):
+                k2 = (k + 1) % len(sec0)
+                (p0, n0, _t0), (p1, n1, _t1) = sec0[k], sec0[k2]
+                (q0, _m0, _t2), (q1, _m1, _t3) = sec1[k], sec1[k2]
+                y_mid = (p0[1] + p1[1] + q0[1] + q1[1]) * 0.25
+                n_mid = Vector(((n0[0] + n1[0]) * 0.5, (n0[1] + n1[1]) * 0.5, 0.0))
+                mat_face = mat_fn((z0_i + z1_i) * 0.5, y_mid, n_mid, 0, c0 + p0[0])
+                loft_quad(vs0[k], vs0[k2], vs1[k2], vs1[k],
+                          (c0 + p0[0], p0[1]), (c0 + p1[0], p1[1]), (c1 + q1[0], q1[1]), (c1 + q0[0], q0[1]),
+                          mat_face, n_mid)
+        for (z, centre, sec, vs), outward in ((rings[0], -1.0), (rings[-1], 1.0)):
+            hub = V((centre, sum(p[1] for p, _n, _t in sec) / len(sec), z))
+            for k in range(len(vs)):
+                add_face([hub, vs[k], vs[(k + 1) % len(vs)]],
+                         mat_fn(0.0, y_bottom, Vector((0.0, 0.0, 0.0)), -1, 0.0),
+                         Vector((0.0, 0.0, outward)), smooth=False)
+
+
 def lamp_dome(centre, width, height, depth, material, face=-1.0):
     """A rounded lamp lens (half-dome) sitting on a flat face; fallback when the sprite gave no contour."""
     cx, cy, cz = centre
@@ -4412,13 +4491,14 @@ def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, seg
             ys.update(q[1] for q in poly(z) if y_lo + 1e-5 < q[1] < y_hi - 1e-5)
     ys = sorted(ys)
 
-    def arc_out(yy):
+    def arc_out(yy, z):
         t = max(-1.0, min(1.0, (yy - y) / max(radius, 1e-9)))
-        return depth * math.sqrt(max(0.0, 1.0 - t * t))
+        depth_z = depth(z) if callable(depth) else depth
+        return depth_z * math.sqrt(max(0.0, 1.0 - t * t))
 
     cols = []
     for z in zs:
-        cols.append([(side * (flank(z, yy) + clear + arc_out(yy)), yy, z) for yy in ys])
+        cols.append([(side * (flank(z, yy) + clear + arc_out(yy, z)), yy, z) for yy in ys])
     for i in range(len(zs) - 1):
         for k in range(len(ys) - 1):
             ym = (ys[k] + ys[k + 1]) * 0.5
@@ -9084,8 +9164,8 @@ def build_tractor():
         cab_front = min(cab_front, min(span["z0"] for span in side_doors) - length * 0.012)
         cab_back = max(cab_back, max(span["z1"] for span in side_doors) + length * 0.018)
     cab_span = max(0.05, cab_back - cab_front)
-    hood = [(z_nose + 0.008, width * 0.30, frame_y + 0.03, hood_top - 0.05),
-            (lerp(z_nose, hood_end_z, 0.45), width * 0.35, frame_y + 0.03, hood_top - 0.01),
+    hood = [(z_nose + 0.008, width * 0.35, frame_y + 0.03, hood_top - 0.05),
+            (lerp(z_nose, hood_end_z, 0.45), width * 0.37, frame_y + 0.03, hood_top - 0.01),
             (hood_end_z, width * 0.40, frame_y + 0.03, hood_top)]
     loft(hood, lambda z, y, n, band, x=0.0: PAINT, 0.88, barrel=False,
          cap_rear=cab_front < hood_end_z - 0.0002)
@@ -9114,7 +9194,8 @@ def build_tractor():
     for i in range(3):
         box((0.0, frame_y + 0.04 + grille_h * (0.25 + 0.25 * i), grille_z - 0.023),
             (width * 0.36, 0.010, 0.006), TRIM)
-    curved_bumper(-1.0, width * 0.47, frame_y + 0.035, 0.065, 0.036, CHROME)
+    curved_bumper(-1.0, min(width * 0.47, outline_half_at(z_nose + length * 0.03)), frame_y + 0.035, 0.065, 0.036,
+                  CHROME)
 
     # The cab, with the sleeper behind the doors and a flat back wall. It used to be fixed at 36%..74% of the length,
     # which left the cab longer than the sprite draws it and the chassis behind it a stub — the sprite's cab sits at
@@ -9140,7 +9221,7 @@ def build_tractor():
         fz0 = min(z_front_wheel - wheel_radius * 1.75, z_nose + 0.004)
         fz1 = min(z_front_wheel + wheel_radius * 1.75, fend_z1)
         if fz1 - fz0 > 0.012:
-            rounded_rail(side * width * 0.4275, fz0, fz1, width * 0.065, fender_y - 0.024,
+            outline_rail(side * width * 0.4275, fz0, fz1, width * 0.065, fender_y - 0.024,
                          fender_y + 0.022, PAINT)
     # Conventional truck cab: the windscreen rakes up from the bonnet to the top of the screen, and the roof (with
     # its own rounded front) stands a little higher behind it. The screen's own rows are the sprite's pane rows, so
@@ -9283,21 +9364,26 @@ def build_tractor():
     tank_y = frame_y + (car_height - frame_y) * 0.20
     tank_r = 0.048
     tank_z0 = max(z_front_wheel + length * 0.10, cab_front + 0.006)
-    tank_z1 = min(z_rear_wheel - length * 0.14, cab_back - 0.006)
+    tank_z1 = min(z_rear_wheel - length * 0.14, cab_back - 0.001)
     # a trim step behind the front wheel on the cab's flank too (the old trim rail sat inside the cab)
-    step_z0, step_z1 = clamp(z_front_wheel + wheel_radius * 1.55, cab_front + 0.006, cab_back - 0.02), \
+    step_z0, step_z1 = clamp(z_front_wheel + wheel_radius * 1.25, cab_front + 0.004, cab_back - 0.02), \
         clamp(z_front_wheel + wheel_radius * 2.15, cab_front + 0.02, cab_back - 0.012)
     tank_z0 = max(tank_z0, step_z1 + 0.004)
     def cab_wall_line(z):
         return loft_wall_points(cab_used, cab_sections, z)
 
+    def drum_depth(y):
+        """A flank drum's depth at z: out to the sprite's own outline wherever the art is wider than the cab's flank
+        (the fuel tank's rows read 40-42 art px against the cab's 37.8, and the art narrows again at the cab's back),
+        and flush where the outline stands inside the flank — the 1.5 mm floor keeps a skin instead of a zero-width
+        quad. A fixed 12 mm bump (turn 623) stood 1.4 art px proud of the waist and short of the widest rows."""
+        return lambda z: max(0.0015, outline_half_at(z) * OUTLINE_FRAC - abs(cab_flank(z, y)) - 0.0005)
+
     for side in (-1.0, 1.0):
-        # The tank stood 30 mm proud of the cab flank, which put the cab band at 0.99 of the outline where the sprite
-        # draws it 72 of its 80 px wide (0.90); a 12 mm bump keeps the tank and the art's width (turn 623).
-        add_flank_drum(cab_flank, side, tank_z0, tank_z1, tank_y, tank_r, 0.012, CHROME, steps=6, zs=cab_ring_z,
-                       poly=cab_wall_line)
-        add_flank_drum(cab_flank, side, step_z0, step_z1, fender_y - 0.025, 0.019, 0.020, TRIM, steps=2,
-                       zs=cab_ring_z, poly=cab_wall_line)
+        add_flank_drum(cab_flank, side, tank_z0, tank_z1, tank_y, tank_r, drum_depth(tank_y), CHROME,
+                       steps=6, zs=cab_ring_z, poly=cab_wall_line)
+        add_flank_drum(cab_flank, side, step_z0, step_z1, fender_y - 0.025, 0.019, drum_depth(fender_y - 0.025),
+                       TRIM, steps=2, zs=cab_ring_z, poly=cab_wall_line)
     tandem = (z_rear_wheel - length * 0.10, z_rear_wheel + length * 0.10)
     # The chassis deck over the tandem axles ran from the middle of the tandem to the tail only, and 0.62 of the
     # width: the sprite fills the whole rectangle from the cab's back to the tail (rows 0..53 are 80 px wide, laid
@@ -9307,11 +9393,11 @@ def build_tractor():
     # the art's 80), with its outer face at 0.985 of the outline (turn 623).
     _deck_z0, _deck_z1 = cab_back + 0.004, min(z_tail - 0.005, tandem[1] + length * 0.08)
     box((0.0, frame_y + (car_height - frame_y) * 0.19, (_deck_z0 + _deck_z1) * 0.5),
-        (width * 0.70, 0.032, _deck_z1 - _deck_z0), TRIM)
-    guard_front = min(tandem[0] - wheel_radius * 1.1, cab_back + 0.004)
-    guard_back = min(z_tail - 0.005, tandem[1] + wheel_radius * 1.1)
+        (2.0 * rail_inner(width * 0.4275, width * 0.065), 0.032, _deck_z1 - _deck_z0), TRIM)
+    guard_front = min(tandem[0] - wheel_radius * 1.1, cab_back + 0.001)
+    guard_back = z_tail - 0.005
     for side in (-1.0, 1.0):
-        rounded_rail(side * width * 0.4275, guard_front, guard_back, width * 0.065,
+        outline_rail(side * width * 0.4275, guard_front, guard_back, width * 0.065,
                      fender_y - 0.020, fender_y + 0.020, PAINT)
 
     lamp_y = base + (car_height - base) * 0.24

@@ -25338,3 +25338,70 @@ direct UV write was not needed.
 hero in TPP (`view tpp`, `dist 1.5`, `yaw 3.14`) show the watch on the wrist, the rounded pouches and the boots with
 the rounded sole; `pedpose.py` strips for the hero (hair 3, beard 4, face 1, outfit `0x80000770`), all 9 hair styles
 and the vest / long-jacket looks; seam normals and coincident positions measured in the exported GLB.
+
+## Turn 735 — the tractors' outline row by row: the sprite's own profile (one measure per art row) drives the mudguards, the fuel tank and the cab step
+
+**What was wrong.** The two tractor cabs were the lowest plan scores of the fleet and nobody had touched them since the
+plan checks existed: **063 Truck Cab 0.9492, 064 Truck Cab SX 0.9378**. `build_tractor` builds the whole body from
+constants of the width — the bonnet 0.30/0.35/0.40, the cab 0.42-0.45, the front mudguard rails and the rear guard
+rails a fixed 0.4925 (outer face 41.4 art px), the fuel tank and the step 12 and 20 mm proud of the cab flank — while
+the sprites draw a **wave**: 064's art rows read 36 (bumper) → 40 → 42 (front fenders) → 40 → 36-38 (waist) → 40 → 42
+(cab) → 38 (over the deck) → 42 (tandem) → 40 / 36 / 40 / 36 at the tail. The plan comparison (`plan_iou`) put 426
+px² of the art outside the model and 263 px² of the model outside the art, one to four art pixels per row.
+
+The 25 stations cannot say that either: a station is the median of the ~5 art rows between its neighbours, so a
+2-4 row notch (36 px between two 40 px rows) is averaged away — 064's station 13 (row 69) read 42 where the art is
+38, station 11 (row 58) 38 where the art is 42.
+
+**Fix.**
+- `tools/cars/cars.py`: `row_half_widths()` — the silhouette at **every art row** (`(max_x - min_x + 1) * 0.5 *
+  cell_x`, the same measure as `sample_rows` but one row at a time) off `parts.mask`, the alpha mask the plan
+  comparison reads, where the stations come from the smoothed `body_mask`. Written to the spec as
+  `row_half_widths_px`, a flat list (row 0 of the spec is the front, 127-129 rows per car). All 83 specs
+  regenerated; a `--dump-spec` round trip before the field was added reproduced the committed spec byte for byte.
+- `build_car.py`: `outline_half_at(z)` (the row profile at z, `half_width_at` as fallback), `rail_inner()` (the
+  face of a flank rail towards the centre line: the beam's old inner face or the bonnet's flank, whichever is
+  further out), `OUTLINE_FRAC = 1.0` and `outline_rail()` — a rail lofted with a ring **every second art row**: the
+  outer face on `outline_half_at(z) * OUTLINE_FRAC`, the inner face fixed at `rail_inner`, the thickness following
+  the art between the two, thickness floor `min_share` (0.35) of `half_x`. It lofts its own rings and caps because
+  `loft_dome`'s cap fans from one `offset_x`: with the rows' centres moving, the fan ran from the car's centre line
+  across the bonnet and the deck (424 crossing pairs) and the seam where the caps met the loft's rings doubled 148
+  paint triangles.
+- `add_flank_drum`: `depth` may now be a callable of z.
+- `build_tractor`: the front mudguards and the rear guard rails are `outline_rail`; `drum_depth(y)` drives the fuel
+  tank and the step out to the outline (and flush, a 1.5 mm skin, where the outline stands inside the flank); the
+  chassis deck is laid to `2 * rail_inner` (0.68 of the width, was 0.70 — the rail's inner face now sits 0.2231
+  against the deck's 0.2297 and cut it: 348 paint/trim pairs); the bonnet is 0.35/0.37/0.40 of the width (was
+  0.30/0.35/0.40: a 3-4 art px gap between the bonnet and the rails' inner face at the nose); the front bumper bar
+  is `min(width * 0.47, outline_half_at(z_nose + length * 0.03))` (0.47 = 39.5 art px against the art's 35-38 at
+  the last rows); the fuel tank runs to `cab_back - 0.001` and the guard rail starts at `cab_back + 0.001` (a
+  0.010 gap left the cab's 37.8 flank where the art is 40-41) and to `z_tail - 0.005` (it stopped at the tandem,
+  leaving the art's last four rows at the deck's 29.5); the trim step starts at `wheel_radius * 1.25` (1.05 covered
+  four more rows but crossed the cab's flank, 4 pairs; 1.55 left three rows of the art uncovered).
+
+**Measured** (83 rebuilt; only `car_063.glb` and `car_064.glb` differ from the committed files):
+
+| | 063 Truck Cab | 064 Truck Cab SX |
+|---|---|---|
+| plan IoU | 0.9492 → **0.9802** | 0.9378 → **0.9806** |
+| triangles | 5 281 → 10 373 | 5 013 → 10 233 |
+| slivers (`--slivers`) | 716 → 246 | 712 → 302 |
+
+Fleet plan IoU mean **0.9711 → 0.9720**, triangles 394 451 → **404 763**, slivers −880. The lowest model is now the
+Wreck 9 (081) 0.9394 (was the Truck Cab SX 0.9378). `carcheck --all` 83 cars 0 flagged (63 plan 0.984, 64 0.977),
+`audit_car_models.py` 0/83 overhangs, `--doubles` 0 sets, `--intersect` 83 cars 0 pairs, `test_build_car.py` all
+checks passed. Hidden test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=64 REG2_3D_TESTSKIN=64`, API 4666):
+`[models3d] 110 models, 487149 triangles, 0 failed`, the shot shows the truck with the mudguards following the
+sprite's wave; the model sheet's top row reads the same.
+
+**Swept, rejected:** the outline share at 0.985 (the old hand-placed rail value) — 064 0.9747 against 0.9824 at 1.0;
+the rail with no inner-face change (0.34 of the width) without moving the deck — 348 paint/trim pairs; the rail's
+end taper 0.86 / 0.94 — 0.9326 / 0.9442 against 0.9566 at 1.0 (the art's own tip has the taper); the trim step at
+1.05 (4 crossing pairs) and at 1.55 (0.9778).
+
+**Left in the tractor's plan** (17 px²): the model's box is 5 % longer than the art (bumper bulge, plate, lamps hang
+past ±L/2 — the fleet's median overhang is 0.051 cells), so `plan_iou` shifts the model 0.65 art px and clips the
+rows beyond, and the tractor's front bumper, grille slab and lamps all stand in front of z = −L/2: the art's last
+rows keep a ~10 art px hole between the grille (17.75) and the rails' inner face (28.5). The other builders still
+read the 25 stations; the wavy outlines (the wrecks' torn notches, the stub ends of the Land Roamers) are what the
+row profile would bring them next.

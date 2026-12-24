@@ -2069,3 +2069,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      podwinięty pod linię włosów, `box()` = superelipsa 12 boków z fazą (18 wywołań), `MATERIAL_PBR` (tylko
      podgląd Blendera). Pęd 17 024 → 23 436 tris, 59 primitives. Punkt 6 (stany ruchu w rendererze) — następna
      sesja.
+735. Traktory z własnego obrysu sztuki wiersz po wierszu: nowe pole specu `row_half_widths_px` (83 specy
+     przegenerowane, `cars.py row_half_widths`) + `outline_half_at`/`outline_rail`/`rail_inner` w `build_car.py` —
+     błotniki przednie i belki tylne, zbiornik paliwa i stopień (`drum_depth`) idą za obrysem sztuki; pokład do
+     `2*rail_inner` (0.68 szerokości), maska 0.35/0.37/0.40, zderzak `min(0.47w, obrys nosa)`, zbiornik do
+     `cab_back-0.001`, belka do `z_tail-0.005`, stopień `1.25*r`. 063 0.9492 → 0.9802, 064 0.9378 → 0.9806, średnia
+     floty 0.9711 → 0.9720, 404 763 tris, slivers −880, wszystkie audyty 0/0, ukryty bieg 64 0 błędów.
+     Odrzucone: udział 0.985 (0.9747), zwężenie belki bez pokładu (348 par paint/trim), taper końca 0.86/0.94,
+     stopień 1.05 (4 pary) / 1.55 (0.9778).
