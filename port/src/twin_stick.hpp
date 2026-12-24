@@ -9,7 +9,7 @@ class Camera;
 class Car;
 class Char;
 class Fix16_Point;
-class Object;
+class Object; // reG2-3D (turn 775): VerticalAssist's bullet type
 class Ped;
 class Player;
 class Sprite;
@@ -55,8 +55,8 @@ Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation);
 void LeadAim(Ped* pShooter);
 // reG2-3D (turn 775): the 3D view's vertical aim assist: a shot the player on foot fires while the aim assist has
 // locked a body that does not stand on his own level (a ramp, a roof, a bridge) goes to that body — the game's bullets
-// only travel on their shooter's level. Returns the body's sprite when the shot hit it (the caller calls the bullet's
-// HandleImpact with it, as the game's own collision would have).
+// only travel on their shooter's level. Returns the body's sprite when the shot hit it (the caller takes the bullet out
+// of the pool; the body's own hit handling is the damage).
 Sprite* VerticalAssist(Ped* pShooter, Object* pBullet);
 // With the HUD.
 void DrawReticle();
