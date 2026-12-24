@@ -186,6 +186,12 @@ DISPLAY > MINIMAP, off by default and in both styles: it adds what the original 
     `tools/make_frames.py <dir> K 88x88`, `assets/frames/K_radar_ring`), the map a disc of 82, no glass.
 
   Where a brief's face reaches it (4:3), it fades while the brief shows.
+- **The pause menu's MAP picture** (reG2-3D, turn 778): the level as the 3D view draws it — the world bake's captured
+  triangles (`PortWorld3D::MapTriangleAt`, `port/3D/worldmap3d.hpp`) rasterised straight from above into the
+  4096x4096 picture by `PortMinimap::BuildWorldMap` (`port/src/minimap_data.cpp`), once per level after the bake: every
+  up-facing face (lids, slopes, diagonal and partial blocks, the bake's fills) in its tile's own art, the lowest face
+  first, a cut-out tile's see-through texels blending over the face under it. The lid map below stays as the picture
+  until the bake and the HUD's drawn map stays as it is.
 - **Map** (reG2-3D, turn 774): built while each level loads (`PortMinimap::Reset` after `Game::BootGame`) from `gMap_0x370` and the
   style's tiles, 16 texels per block on the desktop (4096x4096; 8 on Android, 2 on the 3DS, for their memory): each
   texel the average colour of 4x4 texels of the top lid, turned and flipped as its face word says. A lid more than

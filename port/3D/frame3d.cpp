@@ -33,6 +33,8 @@
 #include "testapi.hpp"
 
 #include "../src/pause_menu.hpp"
+// reG2-3D (turn 778): the MAP picture is made from the world this file bakes (PortMinimap::BuildWorldMap).
+#include "../src/minimap.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's frames stay out of the top-down lighting pass.
 #include "../src/loading.hpp"
 #include "Camera.hpp"
@@ -5172,8 +5174,28 @@ void BakeWorld()
     sBakedEdits = edits;
     InvalidateWorldShadows();
     LogLine("[render3d] world baked: %d triangles, %d tiles\n", PortWorld3D::Triangles(), PortWorld3D::TileCount());
+    // reG2-3D (turn 778): the pause menu's MAP picture is the world just baked, seen straight from above.
+    if (sWorldBaked)
+    {
+        PortMinimap::BuildWorldMap();
+    }
 }
 } // namespace
+
+// reG2-3D (turn 778): one game tile's pixels for the flat map (minimap_data.cpp's BuildWorldMap), copied out of the
+// loader the world bake uses so the map reads the very art the 3D view draws.
+bool TilePixels(const void* pTexture, const unsigned int** ppPixels, int* pWidth, int* pHeight)
+{
+    PortWorld3D::TileSource source = {nullptr, 0, 0};
+    if (!ppPixels || !pWidth || !pHeight || !LoadTilePixels(pTexture, &source) || !source.mPixels)
+    {
+        return false;
+    }
+    *ppPixels = source.mPixels;
+    *pWidth = source.mWidth;
+    *pHeight = source.mHeight;
+    return true;
+}
 
 void Load(const char* pGameFolder)
 {

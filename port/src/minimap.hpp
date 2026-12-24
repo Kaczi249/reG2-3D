@@ -13,6 +13,11 @@ namespace PortMinimap
 {
 // A level has loaded: nothing of the last one's stays, its map is built.
 void Reset();
+// reG2-3D (turn 778): the MAP picture from the level as the 3D view draws it (PortWorld3D's captured triangles seen
+// straight from above: lids, slopes, diagonal and partial blocks and the bake's fills, the highest face at each
+// texel and a cut-out tile's see-through texels showing the face under it). Called after each world bake; false (the
+// lid map stays) when nothing was captured.
+bool BuildWorldMap();
 
 // With the HUD, under the briefs and the pause menu.
 void Draw();

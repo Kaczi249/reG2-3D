@@ -112,4 +112,8 @@ void TopDownLighting();
 // True when this frame's top-down tiles are lit by the modern pass (the scene shader asks: 1 means the sun's shape,
 // the shadow map, the glint and the water are on).
 bool TopDownLit();
+
+// reG2-3D (turn 778): one game tile's RGBA pixels (the palette expanded, its own alpha kept), for the flat map. The
+// pointer stays good only until the next call.
+bool TilePixels(const void* pTexture, const unsigned int** ppPixels, int* pWidth, int* pHeight);
 } // namespace PortFrame3D

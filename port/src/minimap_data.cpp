@@ -23,10 +23,18 @@
 #include "winmain.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): clears the radar's cached GPS route on a new level
 #include "radar3d.hpp"
+// reG2-3D (turn 778): the MAP picture from the world the 3D view bakes (worldmap3d.hpp, frame3d.hpp TilePixels)
+#include "frame3d.hpp"
+#include "worldmap3d.hpp"
+// reG2-3D (turn 778): SDL_GetTicks for the map build's time, and the tile cache as a map.
+#include <SDL3/SDL.h>
 #include <math.h>
 #include <string.h>
 #include <algorithm>
 #include <array>
+// reG2-3D (turn 778): the tile cache and the face list of BuildWorldMap.
+#include <map>
+#include <vector>
 #endif
 
 namespace PortMinimap
@@ -192,6 +200,9 @@ const s32 kStyleTiles = 992;
 
 // The level's map, art and districts ready (Reset).
 bool sBuilt;
+// reG2-3D (turn 778): the map picture already comes from the world bake of this level (BuildWorldMap); a later bake
+// of the same level (a door the script opened) keeps it.
+bool sWorldMapBuilt;
 
 // Logic steps until the pins are looked for again: the cranes and the gangs' respect come with the level's script,
 // after the map loads.
@@ -200,11 +211,14 @@ const s32 kPinRefreshSteps = 60;
 
 const f32 kWaypointReached = 3.0f;
 
-// Per lid tile, -1 until worked out: the share of its texels that are see-through (colour 0), and its colour in 4x4
-// cells (RGB, 0 to 1). Tiles live four to a 256 texel wide row (gtx_0x106C::get_tile), their palette is the tile's
-// (palette_types_enum::tiles_1), a physical palette's colours 64 palettes apart (gtx_0x106C::GetPalData), BGRA.
+// Per lid tile, -1 until worked out: the share of its texels that are see-through (colour 0), its colour in
+// kTexelsPerBlock x kTexelsPerBlock cells (RGB, 0 to 1, the see-through texels left out) and how much of each cell is
+// opaque (reG2-3D, turn 778: a lid tile is laid over the lid under it by that share). Tiles live four to a 256 texel
+// wide row (gtx_0x106C::get_tile), their palette is the tile's (palette_types_enum::tiles_1), a physical palette's
+// colours 64 palettes apart (gtx_0x106C::GetPalData), BGRA.
 f32 sTileClear[kStyleTiles];
 f32 sTileCells[kStyleTiles][kTexelsPerBlock][kTexelsPerBlock][3];
+f32 sTileCover[kStyleTiles][kTexelsPerBlock][kTexelsPerBlock]; // reG2-3D (turn 778): the opaque share of each cell
 
 void ReadTile(s32 tile)
 {
@@ -244,6 +258,8 @@ void ReadTile(s32 tile)
             {
                 sTileCells[tile][cy][cx][k] = n ? sum[k] / (n * 255.0f) : 0.0f;
             }
+            // reG2-3D (turn 778): how much of the cell is opaque (BuildMap lays the lid under it through the rest).
+            sTileCover[tile][cy][cx] = n / static_cast<f32>(cell * cell);
         }
     }
     sTileClear[tile] = clear / 4096.0f;
@@ -378,9 +394,22 @@ void BuildMap()
         y = y < 0 ? 0 : (y >= kMapBlocks ? kMapBlocks - 1 : y);
         return static_cast<f32>(sHeight[y][x] < 0 ? 0 : sHeight[y][x]);
     };
+    // reG2-3D (turn 778): the heights between the block centres, so what stands higher shades the blocks beside it
+    // with a soft diagonal shadow instead of a hard square a block long (the crane's top over the pavement).
+    const auto heightBetween = [&heightAt](f32 wx, f32 wy) {
+        const f32 fx = wx - 0.5f, fy = wy - 0.5f;
+        const s32 x0 = static_cast<s32>(floorf(fx)), y0 = static_cast<s32>(floorf(fy));
+        const f32 tx = fx - x0, ty = fy - y0;
+        const f32 top = heightAt(x0, y0) * (1.0f - tx) + heightAt(x0 + 1, y0) * tx;
+        const f32 bottom = heightAt(x0, y0 + 1) * (1.0f - tx) + heightAt(x0 + 1, y0 + 1) * tx;
+        return top * (1.0f - ty) + bottom * ty;
+    };
     Picture& map = sPictures[kMapSlot][0];
     map.mWidth = map.mHeight = kMapTexels;
     map.mPixels.assign(static_cast<size_t>(kMapTexels) * kMapTexels, Rgba(0.04f, 0.06f, 0.08f, 1.0f));
+    // reG2-3D (turn 778): the level's columns, read as TopLid reads them (the block list of each column from its
+    // lowest level up).
+    gmp_compressed_map_32* pDmap = gMap_0x370->mpDmap;
     for (s32 y = 0; y < kMapBlocks; y++)
     {
         for (s32 x = 0; x < kMapBlocks; x++)
@@ -389,37 +418,83 @@ void BuildMap()
             {
                 continue;
             }
-            const f32 h = heightAt(x, y);
-            f32 cast = 0.0f;
-            for (s32 k = 1; k <= 2; k++)
+            // reG2-3D (turn 778): the column's lid tiles from the bottom up; a lid's see-through texels show the lid
+            // under them (a crane's truss, a bridge's hatch, a sign) instead of the tile's own colour filled in flat.
+            u16 sLayer[kLevels];
+            s32 layers = 0;
+            const gmp_col_info* pCol = reinterpret_cast<const gmp_col_info*>(&pDmap->mpColumn[*pDmap->get_base(y, x)]);
+            const s32 top = (pCol->mHeight < kLevels ? pCol->mHeight : kLevels) - 1;
+            for (s32 z = pCol->mOffset; z <= top; z++)
             {
-                cast = fmaxf(cast, fminf(fmaxf(heightAt(x - k, y - k) - h, 0.0f), 3.0f) / (3.0f * k));
+                const gmp_block_info* pBlock = &pDmap->mBlock[pCol->mBlockd[z - pCol->mOffset]];
+                const s32 tile = pBlock->mLid & block_face::tile_idx_mask;
+                if (!tile || tile >= kStyleTiles)
+                {
+                    continue;
+                }
+                ReadTile(tile);
+                if (z > 0 && sTileClear[tile] > 0.6f)
+                {
+                    continue;
+                }
+                if (layers < kLevels)
+                {
+                    sLayer[layers++] = pBlock->mLid;
+                }
             }
-            // Brighter than the lids' own colours, which are dark at this size.
-            const f32 shade = 1.25f * (0.85f + 0.045f * fminf(fmaxf(h - 2.0f, 0.0f), 6.0f)) * (1.0f - 0.35f * fminf(cast, 1.0f));
-            const u16 lid = sLid[y][x];
-            const s32 tile = lid & block_face::tile_idx_mask;
-            const bool flip = (lid & block_face::flip) != 0;
-            const s32 turns = (lid >> 14) & 3; // quarter turns clockwise
+            if (!layers)
+            {
+                sLayer[layers++] = sLid[y][x]; // a column with no lid of its own: the sea lid
+            }
+            const f32 h = heightAt(x, y);
+            // reG2-3D (turn 778): brighter than the lids' own colours, which are dark at this size; what stands higher
+            // rises in brightness too.
+            const f32 rise = 0.85f + 0.045f * fminf(fmaxf(h - 2.0f, 0.0f), 6.0f);
             for (s32 ty = 0; ty < kTexelsPerBlock; ty++)
             {
                 for (s32 tx = 0; tx < kTexelsPerBlock; tx++)
                 {
-                    // The tile's cell shown here: undo the turns, then the flip.
-                    s32 cx = tx, cy = ty;
-                    for (s32 t = 0; t < turns; t++)
+                    // reG2-3D (turn 778): the column's lids laid one over the other, the bottom one first.
+                    f32 rgb[3] = {0.0f, 0.0f, 0.0f};
+                    for (s32 l = 0; l < layers; l++)
                     {
-                        const s32 ox = cx;
-                        cx = cy;
-                        cy = kTexelsPerBlock - 1 - ox;
+                        const u16 lid = sLayer[l];
+                        const s32 tile = lid & block_face::tile_idx_mask;
+                        // The tile's cell shown here: undo the turns, then the flip.
+                        s32 cx = tx, cy = ty;
+                        for (s32 t = 0; t < ((lid >> 14) & 3); t++)
+                        {
+                            const s32 ox = cx;
+                            cx = cy;
+                            cy = kTexelsPerBlock - 1 - ox;
+                        }
+                        if (lid & block_face::flip)
+                        {
+                            cx = kTexelsPerBlock - 1 - cx;
+                        }
+                        // reG2-3D (turn 778): the cell's opaque share blends it over the lid under it.
+                        const f32 cover = sTileCover[tile][cy][cx];
+                        if (cover > 0.0f)
+                        {
+                            for (s32 k = 0; k < 3; k++)
+                            {
+                                rgb[k] = rgb[k] * (1.0f - cover) + sTileCells[tile][cy][cx][k] * cover;
+                            }
+                        }
                     }
-                    if (flip)
+                    // reG2-3D (turn 778): the soft cast shadow, its heights read between the block centres at this
+                    // texel's place (a slope and a block's edge fade instead of a hard square a block long).
+                    const f32 wx = x + (tx + 0.5f) / kTexelsPerBlock, wy = y + (ty + 0.5f) / kTexelsPerBlock;
+                    f32 cast = 0.0f;
+                    // reG2-3D (turn 778): the shadow of what stands higher, up to two blocks away.
+                    for (s32 k = 1; k <= 2; k++)
                     {
-                        cx = kTexelsPerBlock - 1 - cx;
+                        cast = fmaxf(cast, fminf(fmaxf(heightBetween(wx - k, wy - k) - h, 0.0f), 3.0f * k) / (3.0f * k));
                     }
-                    const f32* c = sTileCells[tile][cy][cx];
+                    // reG2-3D (turn 778): the face's colour in its block's shade.
+                    const f32 shade = 1.25f * rise * (1.0f - 0.35f * fminf(cast, 1.0f));
                     map.mPixels[static_cast<size_t>(y * kTexelsPerBlock + ty) * kMapTexels + x * kTexelsPerBlock + tx] =
-                        Rgba(c[0] * shade, c[1] * shade, c[2] * shade, 1.0f);
+                        Rgba(rgb[0] * shade, rgb[1] * shade, rgb[2] * shade, 1.0f);
                 }
             }
         }
@@ -963,6 +1038,7 @@ void Reset()
 #if defined(GTA2_PORT_SDL)
     // A new level: nothing of the last one's is kept, its gangs' pointers least of all.
     sBuilt = false;
+    sWorldMapBuilt = false; // reG2-3D (turn 778)
     sPinCountdown = 0;
     sPins.clear();
     sScriptPins.clear();
@@ -985,6 +1061,183 @@ void Reset()
         FindDistricts();
         sBuilt = true;
     }
+#endif
+}
+
+// reG2-3D (turn 778): the MAP picture from the world the 3D view draws — PortWorld3D's captured triangles seen
+// straight from above (lids, slopes, diagonal and partial blocks and the bake's fills), the lowest face first so that
+// a slope covers its block and a cut-out tile's see-through texels show the face under it, each face in its tile's
+// own art. Built again after every world bake (frame3d.cpp BakeWorld).
+bool BuildWorldMap()
+{
+#if defined(GTA2_PORT_SDL)
+    const s32 count = PortWorld3D::MapTriangleCount();
+    if (!sBuilt || sWorldMapBuilt || count <= 0)
+    {
+        return false;
+    }
+    const Uint64 start = SDL_GetTicks();
+    const s32 size = kMapTexels;
+    const s32 t = kTexelsPerBlock;
+    Picture& map = sPictures[kMapSlot][0];
+    map.mWidth = map.mHeight = size;
+    map.mPixels.assign(static_cast<size_t>(size) * static_cast<size_t>(size), Rgba(0.04f, 0.06f, 0.08f, 1.0f));
+
+    // The faces a view from above sees, the lowest first: the painter's order.
+    struct Face
+    {
+        f32 mZ;
+        s32 mIndex;
+    };
+    std::vector<Face> faces;
+    faces.reserve(static_cast<size_t>(count));
+    for (s32 i = 0; i < count; i++)
+    {
+        PortWorld3D::MapTriangle tri;
+        if (!PortWorld3D::MapTriangleAt(i, &tri))
+        {
+            continue;
+        }
+        const f32* a = tri.mWorld[0];
+        const f32* b = tri.mWorld[1];
+        const f32* c = tri.mWorld[2];
+        const f32 e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+        const f32 e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+        const f32 nx = e1y * e2z - e1z * e2y;
+        const f32 ny = e1z * e2x - e1x * e2z;
+        const f32 nz = e1x * e2y - e1y * e2x;
+        // Walls and undersides are not in a view from above; a slope is (its normal leans up).
+        if (!(nz > 0.3f * sqrtf(nx * nx + ny * ny + nz * nz)))
+        {
+            continue;
+        }
+        faces.push_back(Face{(a[2] + b[2] + c[2]) / 3.0f, i});
+    }
+    std::stable_sort(faces.begin(), faces.end(), [](const Face& l, const Face& r) { return l.mZ < r.mZ; });
+
+    // Each tile's pixels as the 3D view draws them, once per texture: the loader hands out one tile at a time.
+    struct Art
+    {
+        std::vector<u32> mPixels;
+        s32 mWidth;
+        s32 mHeight;
+    };
+    std::map<const void*, Art> arts;
+    for (const Face& f : faces)
+    {
+        PortWorld3D::MapTriangle tri;
+        if (!PortWorld3D::MapTriangleAt(f.mIndex, &tri) || !tri.mTexture)
+        {
+            continue;
+        }
+        std::map<const void*, Art>::iterator found = arts.find(tri.mTexture);
+        if (found == arts.end())
+        {
+            Art art = {};
+            const unsigned int* pPixels = NULL;
+            s32 w = 0, h = 0;
+            if (PortFrame3D::TilePixels(tri.mTexture, &pPixels, &w, &h) && pPixels && w > 0 && h > 0 && w <= 256 && h <= 256)
+            {
+                art.mPixels.assign(pPixels, pPixels + static_cast<size_t>(w) * static_cast<size_t>(h));
+                art.mWidth = w;
+                art.mHeight = h;
+            }
+            found = arts.insert(std::make_pair(tri.mTexture, art)).first;
+        }
+        const Art& art = found->second;
+        if (!art.mWidth)
+        {
+            continue;
+        }
+        const f32 ax = tri.mWorld[0][0] * t, ay = tri.mWorld[0][1] * t;
+        const f32 bx = tri.mWorld[1][0] * t, by = tri.mWorld[1][1] * t;
+        const f32 cx = tri.mWorld[2][0] * t, cy = tri.mWorld[2][1] * t;
+        const f32 area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+        if (fabsf(area) < 1e-3f)
+        {
+            continue;
+        }
+        const f32 inv = 1.0f / area;
+        s32 x0 = static_cast<s32>(floorf(fminf(ax, fminf(bx, cx))));
+        s32 x1 = static_cast<s32>(ceilf(fmaxf(ax, fmaxf(bx, cx))));
+        s32 y0 = static_cast<s32>(floorf(fminf(ay, fminf(by, cy))));
+        s32 y1 = static_cast<s32>(ceilf(fmaxf(ay, fmaxf(by, cy))));
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 > size ? size : x1;
+        y1 = y1 > size ? size : y1;
+        // How much of the tile's texels one map texel covers (4x4 on a 64 texel tile at 16 texels a block): the
+        // sample offsets within it, the same for every pixel of the face.
+        const f32 du = art.mWidth / static_cast<f32>(t), dv = art.mHeight / static_cast<f32>(t);
+        f32 uo[4], vo[4];
+        for (s32 i = 0; i < 4; i++)
+        {
+            uo[i] = ((i + 0.5f) * 0.25f - 0.5f) * du;
+            vo[i] = ((i + 0.5f) * 0.25f - 0.5f) * dv;
+        }
+        for (s32 py = y0; py < y1; py++)
+        {
+            for (s32 px = x0; px < x1; px++)
+            {
+                const f32 sx = px + 0.5f, sy = py + 0.5f;
+                const f32 w0 = ((bx - sx) * (cy - sy) - (cx - sx) * (by - sy)) * inv;
+                const f32 w1 = ((cx - sx) * (ay - sy) - (ax - sx) * (cy - sy)) * inv;
+                const f32 w2 = 1.0f - w0 - w1;
+                if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f)
+                {
+                    continue;
+                }
+                const f32 u = w0 * tri.mUv[0][0] + w1 * tri.mUv[1][0] + w2 * tri.mUv[2][0];
+                const f32 v = w0 * tri.mUv[0][1] + w1 * tri.mUv[1][1] + w2 * tri.mUv[2][1];
+                u32 sum[3] = {0, 0, 0};
+                s32 opaque = 0;
+                for (s32 j = 0; j < 4; j++)
+                {
+                    for (s32 i = 0; i < 4; i++)
+                    {
+                        s32 ix = static_cast<s32>(u + uo[i]);
+                        s32 iy = static_cast<s32>(v + vo[j]);
+                        ix = ix < 0 ? 0 : (ix >= art.mWidth ? art.mWidth - 1 : ix);
+                        iy = iy < 0 ? 0 : (iy >= art.mHeight ? art.mHeight - 1 : iy);
+                        const u32 c = art.mPixels[static_cast<size_t>(iy) * static_cast<size_t>(art.mWidth) + static_cast<size_t>(ix)];
+                        if (tri.mAlpha && ((c >> 24) & 0xFFu) < 128u)
+                        {
+                            continue;
+                        }
+                        sum[0] += c & 0xFFu;
+                        sum[1] += (c >> 8) & 0xFFu;
+                        sum[2] += (c >> 16) & 0xFFu;
+                        opaque++;
+                    }
+                }
+                if (!opaque)
+                {
+                    continue;
+                }
+                const u32 r = sum[0] / opaque, g = sum[1] / opaque, b = sum[2] / opaque;
+                u32& dst = map.mPixels[static_cast<size_t>(py) * static_cast<size_t>(size) + static_cast<size_t>(px)];
+                if (opaque == 16)
+                {
+                    dst = r | (g << 8) | (b << 16) | 0xFF000000u;
+                }
+                else
+                {
+                    // A cut-out tile: only its opaque texels cover here, the face under it shows through the rest.
+                    const u32 keep = 16 - opaque;
+                    dst = ((dst & 0xFFu) * keep + r * opaque) / 16 |
+                          ((((dst >> 8) & 0xFFu) * keep + g * opaque) / 16 << 8) |
+                          ((((dst >> 16) & 0xFFu) * keep + b * opaque) / 16 << 16) | 0xFF000000u;
+                }
+            }
+        }
+    }
+    map.mVersion++;
+    sWorldMapBuilt = true;
+    fprintf(stderr, "[minimap] world map: %d faces of %d triangles, %d tiles, %d ms\n", static_cast<s32>(faces.size()), count,
+            static_cast<s32>(arts.size()), static_cast<s32>(SDL_GetTicks() - start));
+    return true;
+#else
+    return false;
 #endif
 }
 } // namespace PortMinimap

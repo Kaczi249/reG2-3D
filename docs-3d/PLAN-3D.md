@@ -2343,3 +2343,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `Aim`/`FreeAimAngle`/`PedControls`; strzały w ciało na innym poziomie (`VerticalAssist` z `Weapon::spawn_bullet` →
      `HandlePedObjectHit`). Zoom pod prawym przyciskiem myszy (`sZoom`: dłuższe wysięgnik + węższa soczewka ×
      `1+0.75·sZoom`); `REG2_3D_NOAIMASSIST`, `REG2_3D_NOZOOM`, API `aim`, `state zoom=`, `mouse … rdown|rup`.
+- 778: mapa w menu pauzy z geometrii świata 3D zamiast lidów: `PortWorld3D::MapTriangle`/`MapTriangleCount`/`MapTriangleAt`
+  (`port/3D/worldmap3d.hpp`, `world3d.cpp` — trójkąty z `sPickTris`), `PortFrame3D::TilePixels` (`frame3d.hpp/.cpp`),
+  `PortMinimap::BuildWorldMap()` (`minimap_data.cpp`) po `BakeWorld` (raz na poziom): rzut z góry trójkątów do góry
+  (lidy, skosy, diagonalne, częściowe, fille), od najniższego, texele cut-outów mieszają z warstwą pod spodem. 166 881
+  z 358 045 trójkątów, 563 kafle, ~540 ms; żuraw (32,93) to ćwierćblokowy maszt (0xF4), kwadraty cieni zniknęły; fallback:
+  mapa lidów z `BuildMap` (kompozycja `sTileCover`, miękki cień z `heightBetween`).

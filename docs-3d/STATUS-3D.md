@@ -27032,3 +27032,41 @@ narrows the lens by the same factor, so the character keeps its size while the w
 turns it off. `state` reports `zoom=`; `mouse <x> <y> rdown|rup` holds and releases the button in tests. Measured
 1600×900: `zoom=1.00` held, `zoom=0.00` released; the screenshots show the street narrow: the same framing with the
 buildings closer.
+## Turn 778 — the pause menu's MAP picture is the world the 3D view bakes, seen straight from above
+
+**What was wrong.** Turn 774 raised the MAP picture to 16 texels a block, but it was still built from each column's top
+lid tile alone (`BuildMap` in `minimap_data.cpp`) with the block height shading. At that resolution the tiles the map
+uses as decoration read as random squares: the crane's truss tile (468) filled a whole pavement block at level 6 as a
+black 4-dot square, its height differences turned the neighbours into hard 1-block translucent shadow squares, the
+hatch tile (88) filled a road block as a solid dark band, and partial blocks (the 0xF4 quarter-block mast, partial
+walls) and diagonal blocks (tile 1023) were drawn as whole blocks or skipped. The user: "na mapie są artefakty
+graficzne, jakieś losowe kafle … może by to zrobić z naszego map editora? tam jest poprawnie wszystko rysowane,
+tylko że trzeba by spłaszczyć mapę".
+
+**The fix — the flat map is the 3D view's own geometry, flattened.** The editor and the 3D view draw the same faces
+(world3d_bake.cpp's capture); the MAP picture is now rasterised from that capture instead of from the lid tiles:
+- `port/3D/worldmap3d.hpp` (new): `PortWorld3D::MapTriangle { mTexture, mWorld[3][3], mUv[3][2], mAlpha }` and
+  `MapTriangleCount`/`MapTriangleAt` (`world3d.cpp`), read off `sPickTris` — the triangles the bake captured and the
+  world draws (after dedupe/offsets), the same list the crosshair readout uses; kept alike on the GL and the Vulkan
+  paths, so no Vulkan CPU copy is needed.
+- `port/3D/frame3d.cpp`: `BakeWorld()` calls `PortMinimap::BuildWorldMap()` once the world is built (after the bake of
+  a level load; later re-bakes of the same level — a door the script opened — do not rebuild it); `PortFrame3D::TilePixels`
+  (`frame3d.hpp`) exposes the bake's own tile loader (the palette expanded to RGBA, its alpha kept).
+- `port/src/minimap_data.cpp`: `BuildWorldMap()` selects the triangles a view from above sees (normal z > 0.3·|n|:
+  lids, slopes, diagonal and partial-block lids and tops; walls and undersides out), sorts them lowest face first
+  (painter's order, so a slope covers its block and a cut-out's see-through texels show the face under it), and
+  rasterises each into the 4096×4096 picture: barycentrics at the texel centre, 4×4 tile texels averaged per map texel
+  (a 64-texel tile at 16 texels a block); a cut-out tile's texels with alpha < 128 are dropped and the rest blended
+  over what is already there. `sWorldMapBuilt` (cleared in `Reset()`) keeps it once per level.
+- The lid map stays as the picture until the bake and as the fallback (classic lighting without the 3D view), and its
+  own two fixes from this turn stay: `BuildMap` composites the column's lid tiles by their opaque share (`sTileCover`)
+  instead of filling cut-out texels with the tile's mean colour, and the cast shadow is a per-texel soft diagonal one
+  (`heightBetween`, bilinear heights) instead of a hard block square; the territory edge is `kTurfEdge` (quarter block).
+
+**Measured** (hidden bil run, 2560×1440, GL, TPP and 2D, `REG2_3D_API`): `[minimap] world map: 166 881 faces of
+358 045 triangles, 563 tiles, 528–570 ms` right after `[render3d] world baked: 358 045 triangles, 932 tiles`. On the
+MAP: the crane at (32,93) is the quarter-block mast top it is in the world (a 0xF4 partial block, tile 468's art) with
+no shadow squares; the hatch tile 88 reads as hatch over the road; the church, the parking, the buildings and the
+"JESUS SAVES" district label as before; the whole-city fit view (gang tints, district names, unexplored mask) and the
+HUD radar (rebuilt from the new picture by `ReadyScreen`) unchanged in behaviour. Note: 528 ms is the cost of the
+16-sample-per-texel rasteriser; a cheaper single-sample path would trade that blur back in.

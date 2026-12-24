@@ -1,4 +1,5 @@
 #include "world3d.hpp"
+#include "worldmap3d.hpp"
 
 #include "reg2_shaders_text.hpp"
 // reG2-3D: the shader core both views share (lighting, water, fog)
@@ -4396,6 +4397,28 @@ bool VulkanOcean(VulkanBatch* pOut)
     pOut->mVertexCount = static_cast<int>(sVulkanOcean.size());
     pOut->mTexture = tile->second;
     pOut->mWater = true;
+    return true;
+}
+
+// reG2-3D (turn 778): what the bake captured, as the flat map reads it: the same triangles sPickTris keeps for the
+// crosshair readout, so the map shows every face the 3D view shows (lids, slopes, diagonal and partial blocks, the
+// bake's fills) and nothing the view does not.
+int MapTriangleCount()
+{
+    return static_cast<int>(sPickTris.size());
+}
+
+bool MapTriangleAt(int index, MapTriangle* pOut)
+{
+    if (!pOut || index < 0 || static_cast<size_t>(index) >= sPickTris.size())
+    {
+        return false;
+    }
+    const RawTriangle& t = sPickTris[static_cast<size_t>(index)];
+    pOut->mTexture = t.mTexture;
+    memcpy(pOut->mWorld, t.mWorld, sizeof(pOut->mWorld));
+    memcpy(pOut->mUv, t.mUv, sizeof(pOut->mUv));
+    pOut->mAlpha = t.mAlpha;
     return true;
 }
 } // namespace PortWorld3D
