@@ -2160,7 +2160,7 @@ void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha)
     // reG2-3D (turn 779): the texture lives per renderer, as the ring's does.
     static RTexture* spTex;
     static IRenderer* spOwner;
-    if (!gRenderer)
+    if (!gRenderer) // reG2-3D (turn 779): no renderer yet, nothing to draw on
     {
         return;
     }
