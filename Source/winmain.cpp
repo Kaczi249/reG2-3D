@@ -1118,6 +1118,7 @@ void __stdcall DrawAndFlip()
     const auto swapT = sSwapProf ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 #endif
     pVid_FlipBuffers(gVidSys);
+    // reG2-3D (turn 695): the swap time under REG2_3D_PROF.
 #if defined(GTA2_PORT)
     if (sSwapProf)
     {

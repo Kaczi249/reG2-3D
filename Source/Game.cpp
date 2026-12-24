@@ -505,6 +505,7 @@ void Game::Draw()
 
     pgbh_BeginScene();
 
+    // reG2-3D (turn 695): the frame budget split of Game::Draw under REG2_3D_PROF.
 #if defined(GTA2_PORT)
     if (sDrawProf.mOn)
     {
@@ -514,6 +515,7 @@ void Game::Draw()
 
     gpMapRenderer->Draw(); // Note: Also seems to draw sprites
 
+    // reG2-3D (turn 695): the profiler's map / present split.
 #if defined(GTA2_PORT)
     if (sDrawProf.mOn)
     {
@@ -535,6 +537,7 @@ void Game::Draw()
         gExplodingScorePool->DrawExplodingScores();
     }
 
+    // reG2-3D (turn 695): the profiler's post and hud splits.
 #if defined(GTA2_PORT)
     if (sDrawProf.mOn)
     {
@@ -548,11 +551,13 @@ void Game::Draw()
         gMike_A80->DebugDrawProfiling();
     }
 
+    // reG2-3D (turn 695): the profiler's overlay split.
 #if defined(GTA2_PORT)
     if (gPortDrawOverlay)
     {
         gPortDrawOverlay(); // what the network game draws over the frame
     }
+    // reG2-3D (turn 695): the overlay's split.
     if (sDrawProf.mOn)
     {
         sDrawProf.Mark(profT, 4);
@@ -560,6 +565,7 @@ void Game::Draw()
 #endif
     pgbh_EndScene();
     FreeSurface();
+    // reG2-3D (turn 695): the profiler's end split and report.
 #if defined(GTA2_PORT)
     if (sDrawProf.mOn)
     {

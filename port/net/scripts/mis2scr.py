@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A small mission script compiler: a .mis of PLAYER_PED, PARKED_CAR, GENERATOR, LEVELSTART, SWITCH_GENERATOR and
-LEVELEND into the compiled .scr the game loads (Source/ScriptManager.cpp, ScriptManager::Load). Enough for a
+LEVELEND into the compiled .scr (reG2-3D, turn 695: PARKED_CAR, the test map's cars) the game loads (Source/ScriptManager.cpp, ScriptManager::Load). Enough for a
 multiplayer map's script (port/net/testdata/tiny-10p.mis) and the test map (tools/testmap/make_testmap.py); anything
 else is an error.
 
@@ -21,6 +21,7 @@ FIRST_OFFSET = 8  # offset 0 means "no command" (ScriptManager::GetBasePointer)
 
 # ScriptManager.hpp's SCRCMD_ types
 PLAYER_PED = 5
+# reG2-3D (turn 695): PARKED_CAR, the test map (tools/testmap/make_testmap.py)
 PARKED_CAR_2D = 425  # SCRCMD_PARKED_CAR_DECSET_2D: the ground's z
 PARKED_CAR_3D = 426  # SCRCMD_PARKED_CAR_DECSET_3D
 GENERATOR_2D = 29  # SCRCMD_GENERATOR_DECSET1: no z, the ground's
@@ -35,7 +36,7 @@ NUM = r"(-?\d+(?:\.\d+)?)"
 NAME = r"([A-Za-z_][A-Za-z0-9_]*)"
 POINT = r"\(\s*" + NUM + r"\s*,\s*" + NUM + r"\s*(?:,\s*" + NUM + r"\s*)?\)"
 RE_PLAYER_PED = re.compile(r"PLAYER_PED\s+" + NAME + r"\s*=\s*" + POINT + r"\s+(\d+)\s+(\d+)$")
-RE_PARKED_CAR = re.compile(r"PARKED_CAR\s+" + NAME + r"\s*=\s*" + POINT + r"\s+(\d+)\s+(\d+)(?:\s+(-?\d+))?$")
+RE_PARKED_CAR = re.compile(r"PARKED_CAR\s+" + NAME + r"\s*=\s*" + POINT + r"\s+(\d+)\s+(\d+)(?:\s+(-?\d+))?$")  # reG2-3D
 RE_GENERATOR = re.compile(r"GENERATOR\s+" + NAME + r"\s*=\s*" + POINT + r"\s+(\d+)\s+(COLLECT_\d+|\d+)\s+(\d+)\s+(\d+)(?:\s+(\d+))?$")
 RE_SWITCH = re.compile(r"SWITCH_GENERATOR\s*\(\s*" + NAME + r"\s*,\s*(ON|\d+)\s*\)$")
 
@@ -78,6 +79,7 @@ def parse(text):
             if m.group(4) is None:
                 fail("a PLAYER_PED has a z (255.0: the ground)")
             cmds.append(("PLAYER_PED", m.group(1), (m.group(2), m.group(3), m.group(4), int(m.group(5)), int(m.group(6)))))
+        # reG2-3D (turn 695): PARKED_CAR name = (x, y[, z]) rotation model [remap]
         elif state == "declarations" and RE_PARKED_CAR.match(line):
             m = RE_PARKED_CAR.match(line)
             # PARKED_CAR name = (x, y[, z]) rotation model [remap]; z left out (or 255.0): the ground
@@ -122,6 +124,7 @@ def compile_mis(text):
             # SCR_PLAYER_PED: the ped's slot (filled at run time), x y z, the rotation in degrees, the look
             body = struct.pack("<iiiiHH", 0, fix16(x), fix16(y), fix16(z), rot, remap)
             cmd, ret = PLAYER_PED, 1
+        # reG2-3D (turn 695): PARKED_CAR, SCRCMD_PARKED_CAR_DECSET / _2D
         elif kind == "PARKED_CAR":
             x, y, z, rot, model, remap = f
             for v, what in ((remap, "remap"), (model, "model")):
