@@ -2403,3 +2403,4 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
    jedna −17 MB, hash sprite'ów), etap 2 CPU (stagger lamp + indeks klastrowy, draw calls modeli, odbicie 1/2,
    fence), etap 3 GPU (niebo po geometrii, sort front-to-back, cień chmur jako tekstura, A/B 8192→4096), etap 4
    pauza/minimalizacja. Kodu gry nie zmieniano.
+- 786: release readiness audit (read-only): flow release.yml -> tag -> port.yml -> packages/flatpak/macos/android/signed release; blocker: zero Actions secrets (android release needs the four ANDROID_KEYSTORE_* secrets, else release job is skipped); tag push alone triggers nothing; pins/scripts/workflows consistent; leftover draft release from 2026-12-19 noted.

@@ -27320,3 +27320,37 @@ w `[prof]`); Etap 1 RAM bez zmiany obrazu (`VulkanRetain` tylko przy RENDERER=Vu
 instancing/grupowanie, odbicie 1/2, Vulkan fence zamiast wait, pytanie o domyślny Vulkan na desktopie); Etap 3 GPU
 (niebo po geometrii z testem głębi, sort front-to-back, cień chmur jako tekstura, A/B 8192 → 4096); Etap 4
 pauza/minimalizacja. Nic nie zmienione w kodzie; otwarte pytania w AUDIT-OPT.md §7.
+
+## Turn 786 — release readiness audit (read-only, nothing dispatched, no tag, no release run of our own)
+
+The user asked theoretically whether the repo is set up for GitHub and whether a tag + release would run cleanly.
+
+- **Flow**: `release.yml` (workflow_dispatch + `version` input) tags the commit it runs on `v<version>`, pushes the
+  tag and dispatches `port.yml` on that tag (a tag pushed with GITHUB_TOKEN starts no workflow by itself). `port.yml`
+  on a tag: `package` (mingw64, linux64, linuxarm64) -> `flatpak`, `macos`, `android` (calls `android.yml` with
+  `release: true`, `secrets: inherit`) -> `release` (draft release from the `reG2-*` artifacts). Pushing a tag by hand
+  starts nothing in this fork (all workflows are `workflow_dispatch`-only); a manual tag also makes `release.yml`
+  fail at `git tag` ("already exists") — use one path or the other.
+- **Repo state**: public fork (`isFork: true`), default branch `main`, Actions enabled (`allowed_actions: all`,
+  workflows active: Android, CI, Port, Release; Web `disabled_manually`), `main` not protected, no tags yet, one
+  leftover draft release from 2026-12-19 (empty tag/name, prerelease, asset `reG2-3D-test-windows-1.7z` — harmless,
+  worth deleting). Default workflow token permission is `read`; the workflows request `contents: write` /
+  `actions: write` explicitly where needed (release.yml, the release job of port.yml), which overrides the default.
+- **Blocker found: no secrets** (`gh api repos/.../actions/secrets` -> total_count 0). `android.yml` with
+  `release: true` fails at "Release checks" without ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+  ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD; `release` needs [package, flatpak, macos, android], so no draft release
+  would be created. Add the four secrets (or delete/skip the android job) before the first real release.
+- **Static checks passed**: all five workflow YAML parse; every `uses:` tag exists (actions/* v4/v5, gradle/actions
+  v6); pinned archive names in `ci.sh`, `deps.sh`, `android/deps.sh`, `web/deps.sh`, `port.yml` (macOS) match
+  `versions.sh`; all local `build/tools/dl` archives hash-match `versions.sh` (appimage-runtime-x86_64 not cached, same
+  pin as upstream); flatpak manifest archive (unshield 1.6.2) matches `versions.sh` and `app.sh`'s APP_ID; packaging
+  scripts pass `sh -n` and keep their executable bits; `android.yml` installs NDK 30.0.16248370 (read from
+  build.gradle.kts), `cmake;4.4.5`, `platforms;android-37.2`, `build-tools;37.0.0`, JDK 21, Gradle 9.9.4 (old wrapper
+  jar runs it), AGP 9.5.3; `port.yml` expects `reG23D-server.exe`/`.bat`, `reG23D.app/Contents/MacOS/reG23D`,
+  `reG2-linux-*`/`reG2-windows-*` names that the scripts produce.
+- **Verified locally before (t771/t775)**: Linux build, net tests 8/8, Windows cross build with rebuilt deps, Android
+  from-scratch build (compileSdk 37.2, targetSdk 36). **Never run in Actions since the t522 bumps**: linux64 /
+  linuxarm64 Debian-sysroot builds (mmdebstrap, new SDL3 3.4.22 / libarchive 3.8.12 / xz 5.8.5 / zlib 1.4), the
+  macOS and flatpak jobs, the VC6 decompile jobs, and the Android runner installing platform 37.2 — expect the first
+  dispatched run there to be the confirmation. The release uses the committed state of `origin/main`, not the dirty
+  working tree.
