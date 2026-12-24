@@ -5525,6 +5525,22 @@ came forward (0.044 → 0.058, muzzle 0.016 → 0.020); the nose is wider (`nose
 depth 0.70`). Profile at x = 0, face 0 (metres from the head joint): brow −0.0291 → −0.0296, chin −0.0290 → −0.0295,
 nose tip −0.0329 → −0.0328. Hair and beards quote `skull_at`/`skull_front` and follow.
 
+## The soles on the pavement, the lash line and the ear fold (turn 762)
+
+**The ground.** A ped's boot sole reached y = −0.0196 while the renderer stands a body with its origin on the road
+(`models.vert.glsl`: the prone tilt turns a body about y = 0), so a quarter of every boot was under the pavement and
+the drawn body was 95.6 % of the sprite's own length, shifted down 4.6 %. `ped_spec.json` now carries
+`"ground_lift": 0.0196`; `build_ped.py` adds it to every vertex and every bone after the UV pass (and warns if the
+lowest vertex is not within 0.6 mm of y = 0), and `build_weapon.py` adds the same `PED_LIFT` to every `wpn_*.glb`
+after its SCALE pass so the grip stays in the fist; the palm-support check uses `SUPPORT_POSED_LIFTED`. The pickups
+(`obj_*.glb`) are exported before that pass and are untouched. The two-handed hold and the cigarette pose live in
+model space and move with body and gun together — no table changed. Measured: ped bbox y −0.0196…+0.3839 →
+0.0000…+0.4035.
+
+**Eyes / ears.** An upper-lid lash line (the hair's material, radius 0.0125·s at the centre, at `eye_front − 1.1·r`
+— in front of the white, since the lid's own face already touches the white's front plane) and the ear's inner fold
+(antihelix, a 7-point arc at 0.58/0.60 of the ear's radii) plus a lobe. Ped 34 156 → 34 556 tris.
+
 ## The shoulder cap as a quarter turn (turn 743)
 
 **`loft()`'s ring frame (turn 747).** `loft()` took each ring's frame from `u = d × up` with `up` switching from

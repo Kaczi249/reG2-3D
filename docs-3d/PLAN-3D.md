@@ -2249,3 +2249,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      przecinał własną karoserię (`--intersect`); potencjał: 033 0.9649→0.9776, 046 0.9790→0.9863 itd. Średnia floty
      0.9748 → 0.9763, 30 aut lepiej, 4 minimalnie gorzej (Taxi −0.0014), trójkąty 434 140 → 432 429, audyty 0/0, ukryty
      bieg 563 415 tris 0 błędów. Odrzucone: wycinanie zatok wraków po obrysie twarzy (chełstwo w 3D albo brak zysku).
+762. Stopy na chodniku: podeszwa buta sięgała −0.0196 w ramie riga, a renderer stawia ciało początkiem na jezdni
+     (models.vert.glsl: obrót leżącego ciała wokół y = 0) — 22% buta pod drogą, a rysowana wysokość to 95.6%
+     długości sprite'a. `ped_spec.json` dostaje `ground_lift: 0.0196`; `build_ped.py` podnosi siatkę i kości,
+     `build_weapon.py` dokłada `PED_LIFT` do `wpn_*.glb` (pickupy bez zmian), `SUPPORT_POSED_LIFTED` w kontroli
+     podpory; bbox −0.0196..0.3839 → 0..0.4035. Twarz: linia rzęs na górnej powiece (materiał włosów, +168 tris)
+     i ucho z antyhelicą + płatkiem (+232 tris). Pęd 34 156 → 34 556 tris.

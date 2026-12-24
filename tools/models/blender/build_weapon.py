@@ -78,6 +78,9 @@ def posed(p):
 
 
 SUPPORT_POSED = posed(SUPPORT)
+# The lift every ped model carries (tools/models/blender/build_ped.py, the spec's ground_lift): the weapon shares it.
+PED_LIFT = 0.0196
+SUPPORT_POSED_LIFTED = (SUPPORT_POSED[0], SUPPORT_POSED[1] + PED_LIFT, SUPPORT_POSED[2])
 
 BASE_COLOUR = {
     "wpn_metal": (0.320, 0.340, 0.370),      # bright steel: barrels, bolts, levers
@@ -710,6 +713,10 @@ def finish(bm, names, name, out_glb, dim=None):
     anchor = Vector((HX, -HZ, HY))
     for v in bm.verts:
         v.co = anchor + (v.co - anchor) * SCALE
+        # The ped model is lifted so its boot soles stand on y = 0 (build_ped.py: the spec's ground_lift), and the
+        # hand moves with it: the weapon takes the same lift, or a gun drawn in the ped's rest frame would hang
+        # 19.6 mm below the fist that holds it. Blender z is the game's up axis.
+        v.co.z += PED_LIFT
     bm.to_mesh(me)
     bm.free()
     for n in names:
@@ -739,7 +746,8 @@ def finish(bm, names, name, out_glb, dim=None):
         # a magazine's flank is far from every corner), in the game's own frame
         from mathutils.geometry import intersect_point_tri
 
-        palm = Vector((SUPPORT_POSED[0], -SUPPORT_POSED[2], SUPPORT_POSED[1]))  # game -> Blender (x, -z, y)
+        palm = Vector((SUPPORT_POSED_LIFTED[0], -SUPPORT_POSED_LIFTED[2],
+                       SUPPORT_POSED_LIFTED[1]))  # game -> Blender (x, -z, y)
         best = 1e9
         for poly in me.polygons:
             corners = [me.vertices[i].co for i in poly.vertices]

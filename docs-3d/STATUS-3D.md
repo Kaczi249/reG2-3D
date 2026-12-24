@@ -26351,3 +26351,39 @@ Held to the 25 band medians so far were the passenger bodies (the three-box kind
 **Measured** (`modelsheet.plan_iou`, atlases from a hidden dump, API 4700): fleet mean **0.9748 → 0.9763**, 30 cars improved, 4 slightly down (Taxi 0.9725 → 0.9711, Shark 0.9726 → 0.9721, Eddy 0.9961 → 0.9957, Bulwark 0.9836 → 0.9835). Best: Sports Limousine (excluded), then GT-A1 0.9642 → 0.9756, Beamer 0.9662 → 0.9767, Maurice 0.9800 → 0.9882, Taxi Xpress 0.9726 → 0.9799, Meteor 0.9753 → 0.9822, B-Type 0.9719 → 0.9787, Miara 0.9715 → 0.9782, Rumbler 0.9497 → 0.9566. Triangles 434 140 → **432 429** (`dense_z`'s simplification keeps fewer rings on the cabin's straight flank than the old fixed station grid). Audits: `carcheck --all` 83/0, `audit_car_models.py` 0/83 overhangs, `--doubles` 0, `--intersect` **0 pairs** (fleet), slivers 19 225 → 19 290, `test_build_car.py` green, modelsheet 0 degenerate / 0 inverted; hidden run (API 4702, `TESTCAR=19 TESTSKIN=19`): `[models3d] 138 models, 563415 triangles, 0 failed`.
 
 **Tried and dropped this turn: the wrecks' bays.** The burnt sprites leave transparent bays and ragged edges (Wreck 9's tail is two burnt corners with a gap between them), and a face-cut pass (`row_spans_px` in the specs + `cut_wreck_bays` after the details) was built and measured: cutting every face outside the art gave the wrecks +0.002…+0.021 plan each but left a chewed shell in the 3/4 and front views (whole quads of the roof and flank gone), and restricting the cut to the up/down faces left the plan nearly unchanged (±0.002, two wrecks worse). Both were reverted (specs and builder) — the face grid is too coarse for a per-row bay until the hull itself can be clipped to the spans.
+
+## Turn 762 — the soles on the pavement (the ped and its weapon models lifted 19.6 mm), a lash line on the eye and an ear with a fold
+
+**What was wrong (the ground).** Every ped's boot sole reached **−0.0196** in the rig frame while the renderer stands a
+body with its origin on the road (`models.vert.glsl`: the prone tilt turns a body about y = 0, and the lift there is
+the body's own thickness, 0.052) — so a pedestrian stood with a quarter of his boots under the pavement, and his
+drawn height was `bbox 0.4035 × cells / 0.422` = 95.6 % of the sprite's own body length, shifted down 4.6 %. The
+sole was at the same depth in the original `peds.py` foot boxes (−0.0072), so it had been there from the start; the
+`pedpose` strip with the ground quad (y = 0) showed the boot passing through the quad.
+- `assets/specs/peds/ped_spec.json` gains `"ground_lift": 0.0196`; `build_ped.py` lifts every vertex and every bone
+  by it after the UV pass (Blender z = the game's up axis) and prints a warning if the lowest vertex is not within
+  0.6 mm of y = 0 (so a boot change cannot silently move the ground again).
+- The weapons are drawn in the ped's rest frame and ride the hand's skinning matrix, so they take the same lift:
+  `build_weapon.py` adds `PED_LIFT = 0.0196` to every `wpn_*.glb` vertex after the SCALE pass, and the palm-support
+  check uses `SUPPORT_POSED_LIFTED`. The pickups (`obj_*.glb`) are exported before that pass and stay where they
+  are — checked: only the eleven `wpn_*.glb` changed. The two-handed hold and the cigarette pose are solved in model
+  space and move with the body and the gun together, so their tables are unchanged (the support gap is the same
+  0.06–1.95 mm on the five long guns).
+- Measured: ped bbox y **−0.0196 … +0.3839 → 0.0000 … +0.4035** (builds 1 and 2 within ±0.4 mm); the boots now stand
+  on the y = 0 quad in `pedpose` and the prone collapse still rests on it.
+
+**Eyes.** The upper lid was plain skin from the white up to the crease, so the eye read as a white almond with only
+the brow above it. A lash tube (the hair's own material, so it takes the ped's hair colour) follows the lid's arc at
+its inner rim — `y = eye_y + 0.044·(1 − a^1.35)·s − 0.0022·s`, radius 0.0125·s at the centre tapering to 0.0073·s at
+the canthi, `z = eye_front − 1.1·r` (in front of the white; a lash at `eye_front + r·0.8` was buried inside the
+lid, whose tube's face already touches the white's front plane). +168 tris.
+
+**Ears.** The ear was an oval plate with a rolled helix rim: an inner fold (antihelix) now runs from above the canal
+round the back down to the lobe (a 7-point arc at 0.58/0.60 of the ear's radii, 0.9 mm tube, 2.2 mm proud) and a
+lobe (a 3.1 mm sphere at the bottom front, 0.62/1.05/0.95). +232 tris.
+
+**Measured / verified.** Ped GLB 34 156 → **34 556** tris (18 860 → 19 100 faces), three GLBs rebuilt; eleven
+weapon GLBs rebuilt (6 436 tris, budget 900, all support gaps unchanged). `tools/build3d.sh` clean; hidden run (API
+4599): `[models3d] 138 models, 564615 triangles, 0 failed`; hero TPP shots at dist 0.85 (face) and 1.5 / pitch 0.15
+(feet on the pavement), the stand on the y = 0 quad, the pistol in the fist, the smoke hand at the mouth and the
+prone collapse all rendered after the change.

@@ -1011,6 +1011,22 @@ for sx in (1.0, -1.0):
             z = min(skull_front(x, y - h0) - 0.004 * s, eye_front + r * 0.80 - 0.0001)
             profiles.append((Vector((x, y, z)), r))
         loft(profiles, SKIN, "Head", sides=8, depth=0.80, cap=False)
+    # Turn 756: the upper lid's inner rim carries a lash line. The lid was plain skin from the white up to the
+    # crease, so at any distance the eye read as a white almond with nothing but a brow above it; a thin dark tube
+    # (the hair's own colour, since a lash is the hair's colour) follows the same arc a shade lower and a shade
+    # forward of the lid tube's lower edge, and stops at the canthi.
+    lash = []
+    for t in (-0.94, -0.70, -0.38, 0.0, 0.38, 0.70, 0.94):
+        a = abs(t)
+        r = (0.0125 - 0.0052 * a ** 1.6) * s
+        x = ex + t * 0.170 * s
+        y = eye_y + (0.044 * (1.0 - a ** 1.35)) * s - 0.0022 * s
+        # In front of the white, not behind it: the white's front plane is eye_front and the lid's tube touches it
+        # (its centre stands r*0.8 back and its depth 0.8 r brings the face of it level), so a lash centred at
+        # eye_front + r*0.8 was buried inside the lid.
+        z = min(skull_front(x, y - h0) - 0.004 * s, eye_front - 1.1 * r)
+        lash.append((Vector((x, y, z)), r))
+    loft(lash, HAIR, "Head", sides=6, depth=0.70, cap=(True, True))
     # The brow: a thick low strip of hair on the brow ridge, its inner end sitting down on the bridge (the scowl of
     # the reference sheet's face), the arch above the pupil and the tail dropping towards the temple.
     loft([
@@ -1033,6 +1049,19 @@ for sx in (1.0, -1.0):
                                 _ey + math.cos(ang) * _ry,
                                 _ez + math.sin(ang) * _rz)), 0.00105))
     loft(rim_pts, SKIN, "Head", sides=6, cap=(True, True))
+    # Turn 756: an inner fold (the antihelix) and the lobe. The rim made the outline of an ear and the plate inside
+    # was a bare oval: the antihelix is a second, shorter arc of the same tube a third of the way in from the rim
+    # (from the top of the ear down the back to the lobe), and the lobe a small swelling at the bottom front,
+    # both in skin so the shading does the work.
+    anti = []
+    for k in range(7):
+        ang = 0.55 + (k / 6.0) * 2.30           # from above the canal, round the back, down to the lobe
+        anti.append((Vector((sx * (0.795 * s + 0.0022),
+                             _ey + math.cos(ang) * _ry * 0.58,
+                             _ez + math.sin(ang) * _rz * 0.60)), 0.00090))
+    loft(anti, SKIN, "Head", sides=6, cap=(True, True))
+    sphere((sx * (0.795 * s + 0.0012), _ey - _ry * 0.86, _ez - _rz * 0.10), 0.0031, SKIN, "Head", rings=3, sides=8,
+           scale=(0.62, 1.05, 0.95))
 
 # ---- the hair ---------------------------------------------------------------------------------------------------
 # The hair is a hood over the head, not a cap on top of it: the skin shell is the whole skull, so a second shell that
@@ -2258,6 +2287,22 @@ for _face in bm.faces:
             _u, _v = _co.x, _co.z
         _loop[uv_layer].uv = (_u * UV_DENSITY, _v * UV_DENSITY)
 
+# ---- the ground: the soles stand on y = 0 ------------------------------------------------------------------------
+# The boot soles reached 19.6 mm below the rig's origin while the renderer stands a body with its origin on the
+# pavement (models.vert.glsl: the prone tilt turns a body about y = 0, and the lift there is the body's own
+# thickness), so every pedestrian had a quarter of his boots under the road. The whole model, mesh and bones
+# together, is lifted by the spec's ground_lift; the weapons take the same constant (build_weapon.py PED_LIFT) so the
+# grip stays in the fist, and every pose that is defined in model space (the two-handed hold, the cigarette hand)
+# moves with the body and needs no change.
+ground_lift = float(spec.get("ground_lift", 0.0))
+if ground_lift:
+    for _v in bm.verts:
+        _v.co.z += ground_lift
+_lowest = min(_v.co.z for _v in bm.verts)
+if abs(_lowest) > 0.0006:
+    print("!! the lowest vertex is at y %+.4f, not on the ground plane: set ground_lift in %s to %+.4f and rebuild the "
+          "weapons (build_weapon.py PED_LIFT)" % (_lowest, spec_path, ground_lift - _lowest))
+
 bm.verts.index_update()
 
 
@@ -2308,7 +2353,7 @@ bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode='EDIT')
 for name in bones:
     eb = arm_data.edit_bones.new(name)
-    eb.head = to_blender(p(name))
+    eb.head = to_blender(p(name)) + Vector((0.0, 0.0, ground_lift))
     eb.tail = eb.head + Vector((0.0, 0.0, 0.05))
     eb.roll = 0.0
 for name in bones:
