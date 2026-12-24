@@ -1,0 +1,86 @@
+// Runtime car livery library: scans a top-down vehicle sprite and turns it into a segmented lacquer plus a
+// sharpened detail layer for the 3D car models.
+//
+// The GTA2 sprites are tiny top-down drawings: a car is a handful of flat livery colours (body paint, a second
+// colour for a two-tone roof/bonnet such as the Medicar's red flanks and cream roof, a stripe) with small details
+// drawn on top (windows, chrome, lamps, grilles, emblems, shut lines). The library recovers the flat livery
+// colours as a small set of segments and marks every pixel as either livery paint (to be lacquered evenly) or a
+// detail (to be kept sharp and painted onto the model). `models3d_draw.cpp`'s car sheet (BuildCarSheet) then
+// lacquers each panel of the model with the segment that belongs to it — the flank with the rim band's segment,
+// the plan and roof with the top's segment, the ends with their own — while details stay on top of the paint.
+#pragma once
+
+#include <vector>
+
+namespace PortCarLivery
+{
+constexpr int kMaxSegments = 4;
+
+struct Segment
+{
+    float mColour[3];         // 0..1, the lacquer colour with the car-paint shade applied
+    float mRaw[3];            // 0..1, the median of the segment's own pixels before the shade
+    float mShare;             // share of the sprite's opaque area the segment covers
+};
+
+struct Analysis
+{
+    int mWidth = 0;
+    int mHeight = 0;
+    int mCount = 0;
+    Segment mSegments[kMaxSegments];
+
+    // Per source pixel. `mLabel` is the livery segment (0..mCount-1) or 255 when the pixel is art detail (glass,
+    // chrome, lamps, stripes, shut lines, the silhouette outline). `mPaint` is 255 on livery paint (sampled
+    // bilinearly by the sheet so the lacquer edge fades across the art texel). `mDetail` is 255 on details that
+    // should be sharpened. mFillLabel gives every opaque pixel the nearest livery segment (255 when none is near),
+    // so the plan can lacquer the outline ring and panel gaps with the colour beside them.
+    std::vector<unsigned char> mLabel;
+    std::vector<unsigned char> mPaint;
+    std::vector<unsigned char> mDetail;
+    std::vector<unsigned char> mFillLabel;
+
+    // Region colours (0..1, shade applied): the largest segment, the dominant segment of the plan/top, of the
+    // rim band (the sides), of the front (the sprite's last rows) and of the rear (its first rows).
+    float mDominant[3] = {0.0f, 0.0f, 0.0f};
+    float mTop[3] = {0.0f, 0.0f, 0.0f};
+    float mSide[3] = {0.0f, 0.0f, 0.0f};
+    float mFront[3] = {0.0f, 0.0f, 0.0f};
+    float mRear[3] = {0.0f, 0.0f, 0.0f};
+    int mDominantId = -1;
+    int mTopId = -1;
+    int mSideId = -1;
+    int mFrontId = -1;
+    int mRearId = -1;
+};
+
+struct Options
+{
+    float mShade = 0.80f;
+    int mRimColumns = 0;
+    // AnalyzeCarSpritePaint's class map (R glass, G paint, B material class * 36, A opaque), or null.
+    const unsigned int* mClassMap = nullptr;
+    // The old single paint colour (0..1, already shaded) — kept as the caller's fallback when no segment is found.
+    float mFallback[3] = {0.0f, 0.0f, 0.0f};
+};
+
+// Scans the sprite. `pixels` are the sprite's RGBA texels as the game stores them (0xAABBGGRR: red in the low
+// byte, alpha in the top one). Returns false only when the input is unusable; a sprite with no recoverable livery
+// yields mCount 0 and Usable() false, so the caller keeps its old single-colour path.
+bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, Analysis* pOut);
+
+bool Usable(const Analysis& analysis);
+bool SegmentColour(const Analysis& analysis, int id, float out[3]);
+// The dominant segment inside a rectangle of the canvas (inclusive pixel bounds); -1 when there is no livery paint.
+int DominantSegmentIn(const Analysis& analysis, int x0, int y0, int x1, int y1);
+// Colour at a source pixel: its own segment, else the nearest lacquer segment (mFillLabel), else the fallback.
+bool ColourAt(const Analysis& analysis, float x, float y, const float fallback[3], float out[3]);
+// True when an RGB colour (0..1) matches one of the livery segments within the shade range the analysis accepts.
+bool IsLiveryColour(const Analysis& analysis, float r, float g, float b);
+// Bilinear weights (0..1) of livery paint and detail at source coordinates.
+float PaintWeightAt(const Analysis& analysis, float x, float y);
+float DetailWeightAt(const Analysis& analysis, float x, float y);
+// Sharpens the detail pixels of a Lanczos-upscaled sprite with a 5-tap unsharp mask masked by mDetail, so glass
+// edges, stripes, emblems, lamps and shut lines come out crisp while the lacquer panels stay smooth.
+void SharpenDetail(std::vector<unsigned int>& pixels, int w, int h, const Analysis& analysis, int scale, float amount);
+} // namespace PortCarLivery

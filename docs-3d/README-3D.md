@@ -7738,3 +7738,28 @@ whole picture after the switch (t791). No switch of its own.
   on top of the corner tuck — 14.5 % narrower at the tail), the roofline sweeps down over the back 30 %, and the
   flank carries two fixed glass panes behind the cab door (t 0.555..0.725 and 0.760..0.930, a painted post between
   them) beside the door's own window; the chrome roof rails and the rear amber lamps follow the narrowed roof.
+
+## Turn 793 — runtime car livery library (car_livery.hpp / car_livery.cpp)
+
+The car sheet's paint and detail layers now come from a standalone runtime library, `port/3D/car_livery.hpp` +
+`port/3D/car_livery.cpp` (built into `gta2gl` by `port/cmake3d.cmake`):
+- **`PortCarLivery::Analyze`** scans one sprite: body-paint candidates (colour filter + the class map's glass /
+  chrome / trim / lens vetoes), deterministic k-means in chroma + log2-luminance space, merging of same-colour
+  shade clusters, up to 4 livery segments with median colours (shade applied), a per-pixel label map (paint segment
+  or detail), paint/detail maps, a BFS fill of the nearest segment, and region colours for the sides (rim band), the
+  top/plan, the front (last rows) and the rear (first rows). Details = every opaque pixel that is not livery paint.
+- **`ColourAt`** samples the filled segment labels bilinearly; **`IsLiveryColour`** tells whether an RGB texel belongs
+  to any livery segment; **`PaintWeightAt` / `DetailWeightAt`** are bilinear masks; **`SharpenDetail`** runs a 5-tap
+  unsharp mask (reach `scale/2`) masked to detail pixels of the Lanczos-upscaled sprite.
+- **`BuildCarSheet`** (`models3d_draw.cpp`) in livery mode: plan texels take their own pixel's segment colour (mixed
+  by the bilinear paint weight, local luminance ratio 0.84..1.16), flanks take the row's side segment colour (read
+  from the rim band's labels; the global side segment wins when present, else the first livery pixel from the
+  silhouette; any livery-coloured rim texel is flattened, details stay sharp), nose/tail bands sample the sharpened
+  upscale and flatten livery pixels to the front/rear segment, and the flat roof region falls back to the top
+  segment instead of the global paint. `SpriteTex::mLivery` is built once per sprite in `EnsureSpriteEntry`.
+- **Switches:** `REG2_3D_CARLIVERY=0` restores the old single-colour car sheet for an A/B; `REG2_3D_CARSHARP=0`
+  turns the detail unsharp mask off (`REG2_3D_CARSHARPAMT=<0..2.5>` scales it, default 1.0); `REG2_3D_CARSEGDBG=1`
+  logs `[carseg]` segment colours/shares and region picks.
+- **Result:** the Medicar (sprite 29) splits into cream `#0 0.635 0.573 0.486` (top/front/rear) and red
+  `#1 0.376 0.153 0.075` (sides) — red flank lacquer with crisp windows/stripe/shut lines, cream roof and bonnet;
+  other sprites get 1–3 segments.

@@ -27,6 +27,7 @@ set(RE_G2_3D_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/src/font_face.cpp)
 # The renderer side of the 3D layer is part of the port's GL library (it includes gl_funcs.hpp / gl_renderer.hpp).
 set(RE_G2_3D_RENDER_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/3D/car_livery.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/models3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/models3d_draw.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/pass3d.cpp

@@ -27610,3 +27610,67 @@ before), `--doors` clean, slivers on 34: `car_glass` 29 (the new panes), `car_pa
 `car_trim` 56. 83-car fleet build: only `car_034.glb`; `test_build_car.py` passes. Hidden run `[models3d] 139
 models, 603 374 triangles, 0 failed`; test stand (`REG2_3D_TESTCAR=34`, skin 29) shows the swept tail, the rails
 converging with it and the two rear panes on each flank.
+
+## Turn 793 — runtime car livery library: segmented lacquer from the sprite, sharpened details on the model
+
+The user asked for an advanced runtime library that scans the vehicle sprites and turns them into a texture/lacquer
+on the 3D models: every detail is to be extracted from the low-resolution sprite, sharpened and painted on the car,
+while everything else is lacquered in an even colour taken from the sprite — and the lacquer has to be segmented
+(one vehicle, several colours: the Medicar has red sides and a cream roof and bonnet).
+
+**What was wrong.** `AnalyzeCarSpritePaint` reduced a sprite to one paint colour (`mPaintColour`). The car sheet
+lacquered every paint-class pixel of the plan with that one colour, and the flank lacquer only flattened rim-band
+pixels whose chroma matched the global paint. On the Medicar (sprite 29, 62×114) the single colour came from the
+cream area (`0.608 0.557 0.478` after shade), the red sides did not match its chroma and stayed a blurred photograph
+of the upscaled rim band, and the roof region fell back to the same global paint when no roof band was found.
+Details were only Lanczos-upscaled, never sharpened.
+
+**New runtime library — `port/3D/car_livery.hpp` / `port/3D/car_livery.cpp`.** One CPU module, no GL dependency:
+- `Analyze(pixels, w, h, Options, Analysis*)`: finds body-paint candidates (opaque, inside the silhouette ring,
+  colour filter, class-map veto for glass/chrome/trim/lenses, hard veto only for chrome and lenses unless the model
+  calls the pixel paint), runs deterministic k-means (k ≤ 5) in a livery feature space (chroma + log2 luminance),
+  merges clusters that are one colour under different shading (`chroma < 0.085`, shade ratio ≤ 2.7, or chroma < 0.04),
+  keeps up to 4 segments with ≥ 5 % candidate share / ≥ 24 px, and takes each segment's per-channel median as its
+  colour (raw stored, shade applied through `CarPaintShade()`). It writes per-pixel `mLabel` (segment or 255 =
+  detail), `mPaint` (bilinear-weight map), `mDetail` (sharpening mask) and a BFS `mFillLabel` (nearest segment for
+  the outline ring / panel gaps), plus the region colours `mDominant`, `mTop`, `mSide`, `mFront`, `mRear` (dominant
+  segment of the plan interior, the rim band, the sprite's last/first rows).
+- Lookup helpers: `Usable`, `SegmentColour`, `DominantSegmentIn`, `ColourAt` (bilinear over the filled labels so a
+  livery boundary fades across one source texel instead of stepping in upscaled blocks), `IsLiveryColour`,
+  `PaintWeightAt`, `DetailWeightAt`, and `SharpenDetail` — a 5-tap unsharp mask (reach `scale/2`) applied only to
+  the detail mask of the Lanczos-upscaled art, so glass edges, stripes, emblems, lamps and shut lines crisp up while
+  the lacquer panels stay smooth.
+- Switches: `REG2_3D_CARLIVERY=0` keeps the old single-colour sheet for an A/B, `REG2_3D_CARSHARP=0` disables the
+  detail unsharp mask (`REG2_3D_CARSHARPAMT` scales it, default 1.0), `REG2_3D_CARSEGDBG=1` logs `[carseg]` lines
+  with the segments, their raw colours, shares and region picks.
+
+**Integration — `port/3D/models3d_draw.cpp`.** `SpriteTex` holds `PortCarLivery::Analysis mLivery`;
+`BuildLiveryAnalysis` runs once per car sprite in `EnsureSpriteEntry` (both the fresh and the normalised entry paths)
+after the class map and rim columns are measured. `BuildCarSheet` in livery mode:
+- starts the sheet from the sprite's untouched pixels (`mSource`) instead of the global-flattened `mPaintSource`, and
+  cuts the rim strip it paints the flanks from out of that source too;
+- plan: every paint texel wears **its own segment's** lacquer scaled by the local luminance ratio clamped to
+  0.84..1.16 and mixed by the bilinear paint weight; non-paint pixels stay the sharpened Lanczos detail;
+- flank: each row's side segment is read from the rim band's livery labels (the global side segment when present in
+  the row, else the first livery-labelled pixel walking in from the silhouette; a 3-row majority removes single-row
+  flips, gaps borrow the nearest row). In the flank panel any livery-coloured texel (`IsLiveryColour`, including the
+  roof's cream that the top-down rim band reaches into) is flattened to the row's side lacquer (0.92..1.08), while a
+  real detail keeps the sharpened source pixels;
+- nose/tail: the band is sampled from the sharpened upscale; livery-paint pixels are flattened to the front/rear
+  segment colour (0.84..1.16) and grille/lamp/plate/trim details stay crisp; above the band the fade targets that
+  end's own segment;
+- roof: the flat roof region wears `mRoofColour` when the analyser found a band, otherwise the livery's top segment
+  (`mTop`) instead of the global paint.
+
+**Measured.** Medicar sprite 29 (62×114), `REG2_3D_CARSEGDBG=1`: 2 519 candidates → **2 segments**: #0 cream raw
+`0.635 0.573 0.486` (67.5 % candidates, 57 % of opaque pixels), #1 red raw `0.376 0.153 0.075` (32.5 %, 27 %);
+region picks side **#1 red** (shaded `0.301 0.122 0.060`), top/front/rear **#0 cream** (shaded `0.508 0.458 0.389`).
+Sheet dump (`REG2_3D_CARSHEETDBG=1`, 441×1009): flanks flat red with crisp windows, shut lines and the white side
+stripe; plan cream with the red cross and side markers; nose/tail cream with lamp/plate details. Sharpening A/B
+(`REG2_3D_CARSHARP=0` vs `1`): 25 013 of 444 969 sheet texels change (19 019 in the plan region, mean |diff| 0.23).
+Other sprites: Cop Car (58×64) pale `0.702 0.773 0.851` + blue `0.200 0.259 0.361`, Stinger (52×62) brown + tan,
+B-Type (56×64) brown + light stripe, Garbage Truck (52×86) one segment — all 1–3 segments. Hidden run in bil:
+82 car sprites scanned, `[models3d] 139 models, 606290 triangles, 0 failed`, 91 fps at 2560×1440. In-game A/B
+(`REG2_3D_TESTCAR=34 REG2_3D_TESTSKIN=29`, same camera, `REG2_3D_CARLIVERY=0` vs default): the Medicar's flank
+went from a grey/cream smear with red only along the sill to an even red lacquer with the windows, stripe and shut
+lines sharp and the roof/hood cream; the Cop Car A/B is visually unchanged.

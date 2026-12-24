@@ -2452,3 +2452,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   i bursztynowe lampki narożne idą za zwężeniem (`_rail_x(z)`, nowy parametr `roof_half_at` w `add_roof_extras`).
   Pomiar: 6 321 trójkątów, 19 materiałów, plan 34 0.985 → 0.9776, średnia floty 0.9755 → 0.9754, carcheck 83/0,
   `--intersect` 0, `--overlaps` 343, w buildzie floty zmienia się tylko `car_034.glb`.
+- 793: biblioteka lakieru w runtime (`port/3D/car_livery.hpp/.cpp`): skan sprite'a (k-means w chroma + log2 lum,
+  scalanie odcieni, do 4 segmentów z medianową barwą, mapa piksel/płaszczyzna/detal, BFS najbliższego segmentu,
+  kolory regionów bok/dach/przód/tył), `ColourAt` bilinear, `IsLiveryColour`, `SharpenDetail` (unsharp 5-tap tylko
+  na detalach po Lanczosie). `BuildCarSheet` (t793): plan lakierowany segmentem własnego piksela, boki kolorem
+  segmentu wiersza z rim bandu, przód/tył z wyostrzonego upscale'u z kolorem segmentu końca, dach z `mTop`;
+  Medicar 62×114 → krem `0.635 0.573 0.486` (dach/maska/tył) + czerwień `0.376 0.153 0.075` (boki 0.301 0.122 0.060),
+  wyostrzanie zmienia 25 013 z 444 969 texeli arkusza; przełączniki `REG2_3D_CARLIVERY=0`, `REG2_3D_CARSHARP=0`,
+  `REG2_3D_CARSHARPAMT`, `REG2_3D_CARSEGDBG=1`.
