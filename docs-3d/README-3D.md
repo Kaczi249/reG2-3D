@@ -899,6 +899,13 @@ Rendering (`models3d_draw.cpp`):
   span`, `mCanopy = false`). A sampled roof in the paint's own chroma
   (distance < 0.075) and a plausible brightness ratio (0.62..2.60 of the paint's luminance) wears the lacquer —
   the same colour as the body; a roof painted another colour or a glass canopy keeps its sampled colour.
+  **Turn 765**: the flank panel of the car sheet (u .75..1, the sprite's rim strip stretched round the whole side)
+  now wears the flat lacquer too: a flank texel whose own hue is the body paint's (`CarChroma` distance < 0.055,
+  faded out to 0.105) is mixed to `paintRgb` scaled by its clamped brightness (0.84..1.16), so the artist's broad
+  shading stays as a narrow band while the magnified top-down paint no longer reads as a blurred photograph; a
+  stripe, a trim line, a lamp or a shut line — another colour — keeps its own art pixels. `REG2_3D_CARFLANK=0`
+  turns it off for an A/B. Measured on the dumped sheets (`REG2_3D_CARSHEETDBG=1`, 60 sprites): 467 texels of
+  sprite 44 (50 El Bananero) cleaned, 0 elsewhere — most flanks already sat on the lacquer colour.
 - **material colours** when the sprite does not cover a fragment: nine colours from the same sprite, sampled per
   material by the pixel model (`CarPartColours` / `SampleCarPartColours`, exposed as `PortModels3DDraw::
   CarPartSamples`) — 0 paint (paint median * shade) / 1 trim, dark (trim + dark classes) / 2 chrome (lit paint when

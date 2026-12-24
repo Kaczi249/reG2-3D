@@ -525,11 +525,11 @@
    245
   ],
   "canopy": false,
-  "windscreen_split": false,
+  "windscreen_split": true,
   "windscreen_post": {
-   "present": false,
+   "present": true,
    "x": 0.0,
-   "w": 0.0
+   "w": 0.253
   },
   "rear_window_split": false,
   "rear_post": {

@@ -6641,6 +6641,19 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     // The two flank panels: the left side in u [.75, .875], the right in u [.875, 1].
     static const float kFlankU[2][2] = {{0.75f, 0.875f}, {0.875f, 1.0f}};
     const int flankBand = e.mRimColumns;
+    // Turn 762: the flank's lacquer. The band a flank panel is painted from is the sprite's rim strip — the top-down
+    // art's outermost columns — stretched round the whole side of the car, so the artist's painted shading arrives
+    // there as a magnified, blurred photograph of the roof view ("wszystko się wtedy robi rozmyte"). A texel in the
+    // body paint's own hue now wears the flat lacquer instead and lets the level's light draw the panel; a stripe, a
+    // trim line, a lamp or a shut line — another colour — keeps its own pixels from the art. The brightness of the
+    // art's broad shading is kept as a narrow band under the lacquer colour, so the panel still fades where the
+    // artist shaded it instead of flipping to one flat sheet.
+    static const bool sFlankLacquer = [] {
+        const char* pText = getenv("REG2_3D_CARFLANK");
+        return !(pText && pText[0] == '0');
+    }();
+    float flankCr = 0.0f, flankCb = 0.0f;
+    CarChroma(paintRgb[0], paintRgb[1], paintRgb[2], &flankCr, &flankCb);
     for (int side = 0; side < 2; side++)
     {
         SheetFullTile(kFlankU[side][0], 0.0f, kFlankU[side][1], kSheetPlan, w, h, &x0, &y0, &x1, &y1);
@@ -6664,6 +6677,24 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
                     const unsigned int c0 = FlankTexel(pRow0, flankBand, t, spanFlank, paint, paint);
                     const unsigned int c1 = FlankTexel(pRow1, flankBand, t, spanFlank, paint, paint);
                     texel = SheetMix(c0, c1, rf);
+                    if (sFlankLacquer && texel != paint)
+                    {
+                        float cr = 0.0f, cb = 0.0f;
+                        CarChroma(static_cast<float>(SheetChannel(texel, 0)), static_cast<float>(SheetChannel(texel, 1)),
+                                  static_cast<float>(SheetChannel(texel, 2)), &cr, &cb);
+                        const float dcr = cr - flankCr, dcb = cb - flankCb;
+                        const float dist = std::sqrt(dcr * dcr + dcb * dcb);
+                        const float k = 1.0f - SheetSmooth(0.055f, 0.105f, dist);
+                        if (k > 0.0f)
+                        {
+                            const float lum = 0.299f * static_cast<float>(SheetChannel(texel, 0)) +
+                                              0.587f * static_cast<float>(SheetChannel(texel, 1)) +
+                                              0.114f * static_cast<float>(SheetChannel(texel, 2));
+                            const float s = SheetClamp(lum / std::max(1.0f, paintLum), 0.84f, 1.16f);
+                            const float lac[3] = {paintRgb[0] * s, paintRgb[1] * s, paintRgb[2] * s};
+                            texel = SheetMix(texel, SheetPack(lac), k);
+                        }
+                    }
                 }
                 out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = texel;
             }

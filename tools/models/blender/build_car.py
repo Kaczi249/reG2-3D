@@ -6220,8 +6220,11 @@ def build_threebox():
     # leave a gap the screen views and carcheck read as a split (POST_GAP_MIN 0.008).
     ws_split = split_pillar_half(glass, "windscreen_post", 0.008, 0.016, 0.015) \
         if glass.get("windscreen_split") and not teardrop else 0.0
+    # Turn 762: the bubble's rear screen too, now that its band is measured from the art (the Stinger's two rear
+    # panes around the body-coloured post: rear window 84..95, rear_post 0.203 of the body, where the game table
+    # had placed a 4-row strip). The teardrop cockpit has no rear screen at all — its cone is the glasshouse.
     rw_split = split_pillar_half(glass, "rear_post", 0.004, 0.016, 0.015) \
-        if glass.get("rear_window_split") and not (teardrop or bubble) else 0.0
+        if glass.get("rear_window_split") and not teardrop else 0.0
     # No open-top cars: the six sprites whose cabin reads as one glass canopy (5 Beamer, 13 Minx, 40 Maurice,
     # 44 Arachnid, 57 T-Rex, 39 Morton) all draw the same glass-coloured glasshouse with a highlight — none draws
     # seats or a cockpit — so they are closed cars whose cabin the artist painted in the glass colour. Turn 415's
@@ -8990,7 +8993,16 @@ def build_cabbox():
     # The cargo part behind the cab. A pickup's or the tow truck's bed side is the body's flank as well: it reaches
     # down to the sill so the arch circle cuts the wheel opening out of it — a bed that ended above the tyres left
     # the rear wheels hanging loose under the body (the U-Jerk truck's "koła są oddzielne").
-    cargo_bottom = base if kind in ("pickup", "tow") else base + (car_height - base) * 0.10
+    # The Garbage Truck's compactor body sits on the chassis, its floor over the rear axles, so the tyres show
+    # under it instead of being swallowed by a van's low sill (turn 762: "lepiej wymodelowany garbage truck
+    # zamiast żeby wyglądał jak VAN"). The box truck and the fire truck keep their skirt.
+    garbage_hopper = style == "garbage"
+    if kind == "pickup" or kind == "tow":
+        cargo_bottom = base
+    elif garbage_hopper:
+        cargo_bottom = base + (car_height - base) * 0.26
+    else:
+        cargo_bottom = base + (car_height - base) * 0.10
     # The pickup's bed is a well, not a lid (user: "wymodeluj głębszy bagażnik"): the cargo box is lofted only up to
     # the bed's own floor — whose lid is then the floor — and the sides, the headboard and the tailgate stand on it
     # up to the rim, with ribs across the floor the way the sprite draws them. The rim stays at cargo_top.
@@ -9002,11 +9014,21 @@ def build_cabbox():
                                min(cargo_top - 0.008, max(wheel_radius + arch_radius + 0.006,
                                                           wheel_radius * 2.0 + 0.006)))
 
+    # The rear loader: the container's lid stops a hopper's length short of the tail and the deck there drops to the
+    # trough's floor (`hopper_floor`); the trough's side walls and the tailgate stand over that lowered deck, so the
+    # back of the truck is a bin rather than a van's flat tail (turn 762). The lowered deck is the trough's floor.
+    hopper_len = length * 0.115 if garbage_hopper else 0.0
+    hopper_z = cargo_end - hopper_len
+    hopper_floor = cargo_bottom + (cargo_top - cargo_bottom) * 0.52
+
     def cargo_material(z, y, n, band, x=0.0):
         if kind == "pickup":
             return TRIM if n.y > 0.55 and y > pickup_bed_floor - 0.02 else PAINT
         if kind == "tow":
             return PAINT
+        if garbage_hopper and z > hopper_z - 1e-6 and (n.y > 0.45 or n.z < -0.45):
+            # The trough: its lowered deck and the step wall facing the tail are bare metal.
+            return TRIM
         if y <= cargo_bottom + (cargo_top - cargo_bottom) * 0.10:
             return TRIM
         return PAINT
@@ -9021,6 +9043,10 @@ def build_cabbox():
         if cargo_start < z < cargo_end:
             cargo_zs.add(z)
     cargo_zs.update(outline_breaks(cargo_start, cargo_end))
+    if garbage_hopper:
+        # The step down to the trough is a pair of stations 1.5 mm apart: the loft's own wall between them is the
+        # container's back wall above the lid.
+        cargo_zs.update((hopper_z, hopper_z + 0.0015, cargo_end - length * 0.020))
     for z in sorted(cargo_zs):
         if kind == "pickup" or kind == "tow":
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
@@ -9031,7 +9057,11 @@ def build_cabbox():
             cw = max(0.02, measured_half_at(z) * TUB_NARROW)
         else:
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 1.02)
-        cargo_stations.append((z, cw, cargo_bottom, pickup_bed_floor if kind == "pickup" else cargo_top))
+        if garbage_hopper and z > hopper_z + 1e-6:
+            top = hopper_floor
+        else:
+            top = pickup_bed_floor if kind == "pickup" else cargo_top
+        cargo_stations.append((z, cw, cargo_bottom, top))
     cargo_arches = arches
     cargo_scale = 0.94 if kind == "truck" else 0.90
 
@@ -9267,6 +9297,39 @@ def build_cabbox():
             # 1 mm clear of the bed floor: centred at +0.007 the rib's bottom face lay on the floor plane
             # (car_paint/car_trim on the U-Jerk, turn 442).
             box((0.0, pickup_bed_floor + 0.0075, z), (rig_half * 2.0, 0.013, 0.034), TRIM)
+    if garbage_hopper:
+        # The trough's sides and its tailgate. The lowered deck the container loft built between them is the floor,
+        # so the truck's back is an open bin: a long truck with a rear-loader body instead of a van's flat tail.
+        trough_t = max(0.020, width * 0.045)
+        gate_t = max(0.028, width * 0.060)
+        gate_z0 = cargo_end - gate_t
+
+        def hopper_half(z):
+            return max(0.02, half_width_at(z) * TUB_NARROW * 1.02)
+
+        wall_zs = sorted(set([hopper_z + 0.0015] + [z for z in cargo_zs if hopper_z + 0.0015 < z < gate_z0 - 1e-6]
+                             + [gate_z0]))
+        wall_y0 = hopper_floor - 0.010
+        for side in (-1.0, 1.0):
+            for za, zb in zip(wall_zs, wall_zs[1:]):
+                ha, hb = hopper_half(za), hopper_half(zb)
+                quad((side * ha, wall_y0, za), (side * hb, wall_y0, zb),
+                     (side * hb, cargo_top, zb), (side * ha, cargo_top, za), PAINT, (side, 0.0, 0.0))
+                quad((side * (ha - trough_t), wall_y0, za), (side * (hb - trough_t), wall_y0, zb),
+                     (side * (hb - trough_t), cargo_top, zb), (side * (ha - trough_t), cargo_top, za), TRIM,
+                     (-side, 0.0, 0.0))
+                quad((side * (ha - trough_t), cargo_top, za), (side * (hb - trough_t), cargo_top, zb),
+                     (side * hb, cargo_top, zb), (side * ha, cargo_top, za), PAINT, (0.0, 1.0, 0.0))
+            hw_f = hopper_half(hopper_z + 0.0015)
+            quad((side * hw_f, wall_y0, hopper_z + 0.0015), (side * (hw_f - trough_t), wall_y0, hopper_z + 0.0015),
+                 (side * (hw_f - trough_t), cargo_top, hopper_z + 0.0015), (side * hw_f, cargo_top, hopper_z + 0.0015),
+                 TRIM, (0.0, 0.0, -1.0))
+        # The tailgate: the container's own section (rounded top corner) over the last few centimetres.
+        gate_cw = hopper_half(cargo_end)
+        loft([(gate_z0, gate_cw, hopper_floor, cargo_top),
+              (lerp(gate_z0, cargo_end, 0.5), gate_cw, hopper_floor, cargo_top),
+              (cargo_end, gate_cw, hopper_floor, cargo_top)],
+             cargo_material, cargo_scale, (), barrel=False)
     if kind == "tow":
         # The boom: a wedge rising from the bed towards the rear.
         z_front = cargo_start + length * 0.10

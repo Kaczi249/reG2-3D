@@ -213,10 +213,16 @@ class SpriteParts:
     """One sprite, taken apart. Everything is in the sprite's pixel grid (the returned arrays are portrait: the car's
     length runs down the image)."""
 
-    def __init__(self, art, info=None, scale=1.0, trust_art=False):
+    def __init__(self, art, info=None, scale=1.0, trust_art=False, kind="", shape="", style=""):
         # How much bigger the art is than the 64-pixel sprite: the constants that count pixels (how close to the
         # edge a tyre has to be, how big an enclosed hole is) grow with it. The upscaled art is 4x.
         self.scale = float(scale)
+        # The vehicle kind and named body shape (tools/cars/vehicle_types.py): only the passenger bodies read their
+        # rear window off the glass classifier when the centre line missed it (a van's dark tail rows are its rear
+        # doors, not glass; a teardrop canopy's are the boot of the dome). See `_rear_band_from_glass`.
+        self.kind = kind or ""
+        self.shape = shape or ""
+        self.style = style or ""
         """`info` is the car's own table entry (car_info). Its window offsets are what says where the cabin is: a
         top-down sprite shades a windscreen and a bonnet the same way, so the pixels alone put the cabin in the wrong
         place on half the cars. The sprite still decides the outline, the wheels, the lamps and the relief."""
@@ -529,11 +535,16 @@ class SpriteParts:
             return out
         shoulder = float(np.mean(sides))
         peak = profile[peak_col]
-        if not (shoulder > 0.02 and peak - shoulder >= 0.25):
+        # The contrast and the width of the strip (turn 762): 0.25 / 7.5 % of the body rejected the classic saloons
+        # whose post is a wider, paler strip than a chrome bar — the Wellard 0.20, the Aniston BD4 0.18, the Sports
+        # Limousine 0.17, all a symmetric hump centred on the screen over a flat glass either side (0.26 vs 0.54,
+        # 0.27 vs 0.54, 0.40 vs 0.66), while no single-pane screen in the fleet reads above 0.11 (the Stinger's
+        # 0.11 is its bonnet reflection, off centre at -1.5 px). 0.16 and a 9 % strip sit in that gap.
+        if not (shoulder > 0.02 and peak - shoulder >= 0.16):
             return out
         level = shoulder + 0.5 * (peak - shoulder)
         run = [c for c, v in profile.items() if v >= level and abs(c - peak_col) <= 6]
-        if not run or (max(run) - min(run) + 1) > max(4, int(round(span * 0.075))):
+        if not run or (max(run) - min(run) + 1) > max(6, int(round(span * 0.09))):
             return out
         return {"present": True, "x": round((peak_col - centre) / half, 3),
                 "w": round(float(len(run)) / span, 3)}
@@ -659,6 +670,21 @@ class SpriteParts:
     def _windscreen_split(self, rows, x0, x1):
         """Two panes with a pillar between them (see _split_post)."""
         return bool(self._split_post(rows, x0, x1).get("present"))
+
+    def _band_glass_share(self, rows, x0, x1):
+        """The share of a band's body pixels the classifier calls glass: 0 on a band placed over paint (a bonnet
+        the game table called a windscreen), a third or more on a real screen whose rows happened to come from the
+        table (see `_find_glass`)."""
+        if not rows or self.glass_mask is None or self.glass_mask.size == 0:
+            return 0.0
+        r0, r1 = max(0, int(rows[0])), min(self.height - 1, int(rows[1]))
+        if r1 < r0:
+            return 0.0
+        body = self.mask[r0:r1 + 1] & ~self.tyre_mask[r0:r1 + 1]
+        total = float(body.sum())
+        if total <= 0.0:
+            return 0.0
+        return float((self.glass_mask[r0:r1 + 1] & body).sum()) / total
 
     def _rear_split(self, rows, x0, x1):
         """The pillar between the two panes of a split rear window (the Romero's V, the Benson's, the A-Type's, the
@@ -1098,7 +1124,14 @@ class SpriteParts:
         if ws and "windscreen" not in synth:
             self.cabin["windscreen_post"] = self._split_post(ws, x0, x1)
         elif ws:
-            self.cabin["windscreen_post"] = self._split_post_curve(ws, x0, x1)
+            post = self._split_post_curve(ws, x0, x1)
+            if not post.get("present") and self._band_glass_share(ws, x0, x1) >= 0.18:
+                # A table-placed band that really is on glass (a third of the band's body pixels the classifier
+                # calls glass — the Bus 0.34, the Panto 0.46, against the Stretch Limousine's 0.05 on its bonnet):
+                # the band average can be trusted after all, and it reads the wide centre post of the Bus and the
+                # bright post of the Panto that the row-by-row gap test cannot (turn 762).
+                post = self._split_post(ws, x0, x1)
+            self.cabin["windscreen_post"] = post
         else:
             self.cabin["windscreen_post"] = {"present": False, "x": 0.0, "w": 0.0}
         self.cabin["windscreen_split"] = bool(self.cabin["windscreen_post"].get("present"))
@@ -1110,6 +1143,43 @@ class SpriteParts:
             else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0},
             "rear_window": self._glass_band(rw, x0, x1) if "rear_window" not in synth
             else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0}}
+
+    def _rear_band_from_glass(self, measured, glass_like, band_body, y0, y1):
+        """The rear window the centre-line reading missed: a screen drawn around a centre post (the Stinger's two
+        panes with the body between them) or in a glass too close in hue to the paint (the Michelli Roadster's)
+        leaves `_measured_windows` with no rear band, and the game table then places a four-row strip where the
+        art draws ten to seventeen. Read off the glass-like classifier instead: the share of glass-like pixels in
+        the middle third of the body, per row; the first band of three rows or more behind the roof (within a gap
+        of 7 % of the body) becomes the rear window, and the roof ends where that band starts."""
+        roof = measured.get("roof")
+        if not roof:
+            return measured
+        n = float(max(1, y1 - y0))
+        gap = max(3, int(round(0.07 * n)))
+        r0 = int(roof[1]) + 1
+        runs, cur = [], None
+        for y in range(r0, y1 + 1):
+            total = float(band_body[y].sum())
+            share = float((glass_like[y] & band_body[y]).sum()) / total if total > 0.0 else 0.0
+            if share >= 0.25:
+                cur = (y, y) if cur is None else (cur[0], y)
+            elif cur is not None:
+                runs.append(cur)
+                cur = None
+        if cur is not None:
+            runs.append(cur)
+        for start, end in runs:
+            if end - start + 1 < 3:
+                continue
+            if start - r0 > gap:
+                break
+            out = dict(measured)
+            out["rear_window"] = (int(start), int(end))
+            out["synthetic"] = [key for key in (measured.get("synthetic") or []) if key != "rear_window"]
+            if start - 1 >= int(roof[0]) + 4:
+                out["roof"] = (int(roof[0]), int(start) - 1)
+            return out
+        return measured
 
     def _find_glass_rows(self):
         """The windows of the sprite: the measured bands when the art yields them, the game's car table otherwise.
@@ -1139,6 +1209,10 @@ class SpriteParts:
         # Kept before the bands clip it to their own rows: a V-shaped screen's panes run on past the band as thin
         # tips, and `_glass_band` reads them to find the apex the panes close at.
         self.glass_like = glass_like
+        if measured is not None and measured.get("roof") and "rear_window" in (measured.get("synthetic") or []) \
+                and self.kind in ("car", "sports", "compact", "limo") and self.shape != "hypercar" \
+                and self.style != "wreck":
+            measured = self._rear_band_from_glass(measured, glass_like, band_body, y0, y1)
         if measured is not None:
             # A measured windscreen the classifier finds no glass in is not a screen (the dark-band fallback in
             # _measured_windows can land on a bonnet's shadow): put the game table's band back for it. The rest of

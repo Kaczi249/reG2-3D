@@ -2269,3 +2269,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `ped_hair_9` (HAIR_RECEDE) z zakolami: `hairline(0.0130, 0.0208, …)` + kosmyk na środku czoła; domyślna dla
      bohatera. Twarze: `blend_face` → 8 kształtów (0..2 bez zmian + 5 mieszanek), materiały `_f0..7`, renderer
      `_f0..7`, hashe `% 8` (twarz) i `% 10` (włosy). Pęd 34 556 → 42 013 tris (80 materiałów).
+765. Spritescan: podział szyby z artu łagodniej (`_split_post` kontrast 0.25 → 0.16, pasek 7.5 → 9 %), fallback dla
+     pasm syntetycznych po udziale szkła (`_band_glass_share` ≥ 0.18) → 7 nowych splitów (001, 002, 011, 016, 033,
+     038, 060); `_rear_band_from_glass` mierzy tylną szybę z artu: Stinger 046 83..86 → 84..95 z podziałem
+     (`rw_split` dopuszczony dla bubble), 053 94..98 → 98..114. Garbage 021: skrzynia na ramie (`cargo_bottom`
+     26 %), wywrotka z tyłu (pokład niżej o 52 % wysokości, ściany + klapa) → 5 256 tris. `BuildCarSheet`: flanki
+     w lakierze (`REG2_3D_CARFLANK`, chroma malowania), 467 texeli na sprite 44. Flota: 0 flag, plan 0.9763,
+     433 311 tris.

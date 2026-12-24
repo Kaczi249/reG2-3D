@@ -117,7 +117,9 @@ def main():
         art, width_px, height_px = art_box(sprite)
         # A declared body shape (tools/cars/vehicle_types.py: BODY_SHAPES) is measured with the art trusted over
         # the table's window offsets, which do not always agree with what the sprite draws.
-        parts = spritescan.SpriteParts(art, info, 1.0, trust_art=vehicle_types.shape_trusts_art(number))
+        parts = spritescan.SpriteParts(art, info, 1.0, trust_art=vehicle_types.shape_trusts_art(number),
+                                       kind=vehicle_types.vehicle(number)[1], shape=vehicle_types.body_shape(number),
+                                       style=vehicle_types.vehicle(number)[2])
         # The sprite's own canvas and the rectangle its art sits in: the plan uv maps the model's top surfaces
         # to those pixels, and the renderer binds the sprite itself as the texture there.
         art_rect = sprite.split()[3].getbbox() or (0, 0, sprite.width, sprite.height)

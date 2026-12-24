@@ -26465,3 +26465,47 @@ hashes `(hash >> 21) % 8`. The player keeps the fixed model: face 1, hair 9, bea
 586986 triangles, 0 failed`. In-game: the hero (TPP at dist 1.15 and 0.45) wears the receding hairline with the
 stubble along the beard line; `pedpose` sheets show the 8 faces from front and 40° (jaw, chin, nose and mouth all
 differ), the 5 beard looks and the 10 cuts.
+
+## Turn 765 — the Stinger's rear screen, a rear-loader Garbage Truck, more split windscreens, the flank's lacquer
+
+**Split windscreens from the sprite (`tools/cars/spritescan.py`).** The split test demanded a 0.25 contrast across the
+centre line and a 7.5 % strip; the art draws weaker posts, so five more cars had a single pane where the sprite draws
+two.
+- `_split_post` contrast 0.25 → **0.16** and the strip `max(4, span·0.075)` → `max(6, span·0.09)`: Wellard 001,
+  Aniston BD4 002, Sports Limousine 033, Big Bug 038 and Train Cab 060 become split.
+- `_find_glass`'s synthetic-band branch falls back to the linear `_split_post` when `_split_post_curve` says no and
+  the band's glass share is ≥ 0.18 (`_band_glass_share`): Bus 011 (0.253) and Panto 016 (0.063). Stretch Limousine
+  032 (0.049 — its band is on the bonnet) stays whole.
+- `SpriteParts` now takes `kind=` / `shape=` / `style=` (`cars.py` passes them) so the scanner can tell a passenger
+  body from a van or a refuse truck.
+
+**Stinger 046 — the rear of the cabin.** The cabin's rear screen was the game table's 4-row wedge (rows 83..86) and
+read as a flattened tail. `_rear_band_from_glass` walks the glass-like share of the middle third from the roof's
+last row and takes the first run of ≥ 3 rows inside a gap ≤ 7 % of the body (passenger kinds only, no hypercar, no
+wreck): the Stinger's rear window is now rows **84..95** (12 rows) with a measured post (`rear_post` 0.203 of the
+width) and `rear_window_split` true; the roof ends at 83. The bubble greenhouse now also builds the split rear pane
+(`build_car.py`: `rw_split` is refused for `teardrop` only) — glass vertices in the rear screen start at |x| = 0.0161
+against 0.0000 before, both sides standing. Michelli Roadster 053 rear 94..98 → **98..114**, Panto 016 94..98 →
+98..100. Plan 0.9792 on 046, 0.9854 on 053.
+
+**Garbage Truck 021 — a rear loader, not a van.** The container was one flat box down to the sill.
+- The compactor body now sits on the chassis (`cargo_bottom` 10 % → **26 %** of the build height), so the rear tyres
+  show under it and the box reads as a body on a frame.
+- The lid stops 11.5 % of the length short of the tail and the deck drops to the trough's floor (52 % of the cargo
+  height) over a pair of stations 1.5 mm apart; the trough's side walls (outer face on the body's own flank, 2 cm
+  inner face, top lip) and a tailgate loft over the last 2 % stand on it, the lowered deck and the step wall facing
+  the tail are TRIM. From the top it reads as the sprite's own ribbed tail block and step.
+- 4 996 → **5 256** tris, plan 0.969 (modelsheet) / 0.978 (carcheck), audits: 0 overhang, 0 doubles, 0 coplanar
+  overlaps, 0 intersect pairs, slivers 277/138 (was 270/82).
+
+**The flank's lacquer (`port/3D/models3d_draw.cpp`, `BuildCarSheet`).** The flank panel of the car sheet is the
+sprite's rim strip stretched round the whole side of the car — the top-down art's shading arrived there as a
+magnified, blurred photograph. A flank texel in the body paint's own hue now wears the flat lacquer scaled by its
+clamped brightness (0.84..1.16); stripes, trims, lamps and shut lines keep their own pixels. `REG2_3D_CARFLANK=0`
+for an A/B. Measured with `REG2_3D_CARSHEETDBG=1` (60 sheets, both settings): 467 texels cleaned on sprite 44 (car
+50), 0 on the other 59 — their flanks already sat on the lacquer colour, which is why the in-game A/B on the Cop Car
+(API 4710/4712, dist 0.42) showed no visible difference. `tools/build3d.sh` clean.
+
+**Measured fleet.** 9 spec files regenerated and 9 models rebuilt (001 0.9768, 002 0.9837, 011 0.9949, 016 0.9784,
+033 0.9649, 038 0.9773, 046 0.9792, 053 0.9854, 060 0.9941) plus 021; `carcheck --all` 83 cars / **0 flagged**,
+fleet plan mean **0.9763** (unchanged), 432 429 → **433 311** tris.
