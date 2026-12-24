@@ -985,34 +985,10 @@ def under_open_below(m, i):
     return False
 
 
-def deck_above(m, i):
-    """Is there a bridge deck above this block: walking up the column, the first block that is not air must have a
-    painted lid (a deck, a walkway, a gallery). A block with painted walls or a shaped block in between is a
-    building, and nothing under it is under a deck. A see-through lid (a grating, a cable) hides nothing."""
-    x, y, level = m.bx[i], m.by[i], m.bl[i]
-    for lv in range(level + 1, 8):
-        j = m.block_at(x, y, lv)
-        if j < 0 or m.cell_is_air(x, y, lv):
-            continue
-        if (m.lid[j] & TILE_MASK) != 0 and not m.lid[j] & BIT_FLAT:
-            return True
-        if block_shape(m.slope[j]) != "flat" or any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
-            return False
-    return False
-
-
 def solid_wall(m, i, side):
     """A wall with art the eye cannot pass. One of a pair of opposite walls with BIT_FLAT is the thin see-through kind:
     a fence, a railing, the frame of a sign."""
     return (m.word(i, side) & TILE_MASK) != 0 and not (m.word(i, side) | m.word(i, side ^ 1)) & BIT_FLAT
-
-
-def room_above(m, i):
-    """Is the storey above this block's lid open: nothing there, or only a ceiling. With walls it is a house."""
-    x, y, level = m.bx[i], m.by[i], m.bl[i] + 1
-    j = m.block_at(x, y, level)
-    return j < 0 or m.cell_is_air(x, y, level) or block_shape(m.slope[j]) == "flat" and m.slope[j] & 3 == 0 \
-        and not any(m.word(j, sd) & TILE_MASK for sd in range(4))
 
 
 def fill_record(m, hit, kind, src="rule", suggest=None):
@@ -1038,38 +1014,6 @@ def _real_tile(tile, fallback):
     a poster or a sprite lying on the wall, so a fill never takes one — it falls back to the map's common tile."""
     tile &= TILE_MASK
     return tile if 0 < tile < 992 else fallback
-
-
-def wall_art_tile(m, i, level):
-    """The tile of a ceiling without a lid of its own: the block's own wall tile, then the facade under it, then the
-    map's common wall tile."""
-    for sd in range(4):
-        w = m.word(i, sd)
-        if (w & TILE_MASK) != 0:
-            return w & TILE_MASK
-    x, y = m.bx[i], m.by[i]
-    for low in range(level - 1, -1, -1):
-        j = m.block_at(x, y, low)
-        if j < 0:
-            continue
-        for sd in range(4):
-            w = m.word(j, sd)
-            if (w & TILE_MASK) != 0:
-                return w & TILE_MASK
-    return m.common_wall_tile()
-
-
-def covered_above(m, i):
-    """A solid painted lid on this block or on the storeys that stand on it: the underside can then never read as a
-    slab in the air from above — the roof over it hides it. A sign or a fence under a bridge deck is not a storey."""
-    x, y = m.bx[i], m.by[i]
-    for up in range(m.bl[i] + 1, 8):
-        if m.cell_is_air(x, y, up):
-            return False
-        lid = m.lid[m.block_at(x, y, up)]
-        if (lid & TILE_MASK) != 0:
-            return not lid & BIT_FLAT
-    return False
 
 
 def style_alpha(folder, style):
@@ -1107,53 +1051,6 @@ def solid_lid(m, i, alpha):
     lid = m.lid[i]
     tile = lid & TILE_MASK
     return tile != 0 and not lid & BIT_FLAT and not tile_cutout(alpha, tile)
-
-
-def slab_continues(m, i, alpha):
-    """Czy płyta idzie dalej: któryś z czterech sąsiadów na tym samym poziomie ma równie pełne wieko. Pojedyncze
-    wieko bez płyty wokół to dekoracja (lampa, znak, budka), nie sufit."""
-    x, y, level = m.bx[i], m.by[i], m.bl[i]
-    for dx, dy in NEIGHBOUR:
-        if solid_lid(m, m.block_at(x + dx, y + dy, level), alpha):
-            return True
-    return False
-
-
-def storey_open(m, i):
-    """Czy kondygnacja pod wiekiem jest pomieszczeniem, do którego można zajrzeć: choć jeden z czterech boków nie ma
-    tekstury ściany (ani własnej, ani tej, którą sąsiad pokazuje w tę stronę)."""
-    x, y, level = m.bx[i], m.by[i], m.bl[i]
-    for side in range(4):
-        if (m.word(i, side) & TILE_MASK) != 0:
-            continue
-        j = m.block_at(x + NEIGHBOUR[side][0], y + NEIGHBOUR[side][1], level)
-        if j < 0 or (m.word(j, side ^ 1) & TILE_MASK) == 0:
-            return True
-    return False
-
-
-def underlid_fill(m, i):
-    """Spód wieka nad otwartą kondygnacją: wiersz kładzie się na poziomie wyżej (`level + 1`, twarz `underside`),
-    bo tam gra rysuje spód — na płaszczyźnie wieka (z = level + 1), skierowany w dół, kaflem własnego wieka."""
-    lid = m.lid[i]
-    tile = lid & TILE_MASK
-    mode = (lid >> 13) & 7
-    word = tile | ((mode & 7) << 13)
-    return {"x": m.bx[i], "y": m.by[i], "level": m.bl[i] + 1, "side": SIDE_UNDER, "tile": tile, "word": word,
-            "kind": "gap:underlid", "mapword": 0, "mode": mode, "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT),
-            "slope": "flat", "src": "rule", "stamp": ""}
-
-
-def deck_ceiling_above(m, i, alpha=None):
-    """Czy nad wiekiem tego bloku jest sufit z jezdni (most, wiadukt, podjazd): blok płaski lub pochyły, bez
-    tekstury ściany, z pełnym wiekiem (bez alfa, nie szkieletowym). Niskie bity skosu (`slope & 3`) to strzałki
-    jezdni, nie kondygnacja — dlatego `room_above` odmawia każdemu wiaduktowi ze strzałkami."""
-    j = m.block_at(m.bx[i], m.by[i], m.bl[i] + 1)
-    if j < 0 or block_shape(m.slope[j]) not in ("flat", "ramp"):
-        return False
-    if any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
-        return False
-    return solid_lid(m, j, alpha)
 
 
 def nearest_solid_lid(m, level, alpha):
@@ -1209,102 +1106,205 @@ def floor_lid_tile(m, i, alpha):
     return m.common_lid_tile(), 0
 
 
-def floor_fills(m, cells, alpha):
-    """The tile-0 lids under a deck that the map leaves as empty cubes: one `bridge:road` record per cell of every
-    group that touches a painted floor at the same level (a group enclosed by other empty cubes is a hole nobody
-    can see into). The tile is the full-texture lid next to it — the street or the grass goes on under the deck."""
-    todo = {(m.bx[i], m.by[i], m.bl[i]) for i in cells}
-    out = []
-    seen = set()
-    for cell in sorted(todo):
-        if cell in seen:
-            continue
-        comp = []
-        stack = [cell]
-        seen.add(cell)
-        while stack:
-            cx, cy, cl = stack.pop()
-            comp.append((cx, cy, cl))
-            for dx, dy in NEIGHBOUR:
-                q = (cx + dx, cy + dy, cl)
-                if q in todo and q not in seen:
-                    seen.add(q)
-                    stack.append(q)
-        exposed = any(solid_lid(m, m.block_at(cx + dx, cy + dy, cl), alpha)
-                      for cx, cy, cl in comp for dx, dy in NEIGHBOUR)
-        if not exposed:
-            continue
-        for cx, cy, cl in comp:
-            i = m.block_at(cx, cy, cl)
-            out.append(fill_record(m, (cx, cy, cl, SIDE_LID), "bridge:road", suggest=floor_lid_tile(m, i, alpha)))
+# The corners of ramp_corner_heights along each side of the cell, and the two sides of a diagonal block (0xB4, 0xB8, 0xBC,
+# 0xC0 and the four with a slanted top) that belong to its solid half.
+RAMP_EDGE = {SIDE_LEFT: (0, 3), SIDE_RIGHT: (1, 2), SIDE_TOP: (0, 1), SIDE_BOTTOM: (3, 2)}
+DIAG_SOLID = ((SIDE_RIGHT, SIDE_BOTTOM), (SIDE_LEFT, SIDE_BOTTOM), (SIDE_RIGHT, SIDE_TOP), (SIDE_LEFT, SIDE_TOP))
+
+
+def shifted(cells, dx=0, dy=0, dz=0):
+    """For every cell of a [level, y, x] grid the value of the cell at that offset, False beyond the map."""
+    out = np.zeros_like(cells)
+    there = tuple(slice(max(d, 0), n + min(d, 0)) for d, n in zip((dz, dy, dx), cells.shape))
+    here = tuple(slice(max(-d, 0), n - max(d, 0)) for d, n in zip((dz, dy, dx), cells.shape))
+    out[here] = cells[there]
     return out
 
 
-def ceiling_fill(m, hit, kind):
-    """One underside record at the block's bottom, tile from `wall_art_tile` (never a sprite id)."""
-    rec = fill_record(m, hit, kind)
-    tile = _real_tile(wall_art_tile(m, m.block_at(hit[0], hit[1], hit[2]), hit[2]), m.common_wall_tile())
-    rec["tile"] = tile & TILE_MASK
-    rec["word"] = tile & TILE_MASK
-    rec["mode"] = 0
-    rec["flags"] = 0
-    return rec
+def hidden_faces(m):
+    """The faces the 3D view needs and the map leaves out, as (x, y, level, side): the air that can be seen from under
+    the open sky is closed on every side.
+
+    The view spreads from the open air sideways and down: not through walls, lids and slopes, not into a storey with
+    walls of its own that nobody can stand in (the map draws a block's walls for the eye outside it: a house), and into
+    a cell without painted ground below only where a street, a track or a path without a tile leads in and no collider
+    stops people. What it then borders on without a face is a wall of a house or a tunnel, a ceiling, or the ground
+    under a bridge. Upwards it does not spread: a room gets its ceiling at the next storey."""
+    lid, slope, slab, corner, diag, art, bare, way, walled = (np.zeros((9, 256, 256), bool) for _ in range(9))
+    wall, stop = ([np.zeros_like(lid) for _ in range(4)] for _ in range(2))  # per side: hides the view, stops people
+    for i in range(m.count):
+        at = m.bl[i], m.by[i], m.bx[i]
+        bits = slope_bits(m.slope[i])
+        shape = block_shape(m.slope[i])
+        painted = (m.lid[i] & TILE_MASK) != 0
+        opaque = painted and not m.lid[i] & BIT_FLAT
+        heights = ramp_corner_heights(slope_info(m.slope[i]) or (1, 0.0, 1.0)) if shape == "ramp" else None
+        for side in range(4):
+            stop[side][at] = m.word(i, side) & BIT_WALL
+            if shape == "part":  # a pillar or a thin wall: only the side it covers from edge to edge
+                x0, x1, y0, y1 = PARTIAL_SHAPES[bits]
+                wall[side][at] = {SIDE_LEFT: (x0, y0, y1) == (0, 0, 1), SIDE_RIGHT: (x1, y0, y1) == (1, 0, 1),
+                                  SIDE_TOP: (y0, x0, x1) == (0, 0, 1), SIDE_BOTTOM: (y1, x0, x1) == (1, 0, 1)}[side]
+            else:
+                wall[side][at] = solid_wall(m, i, side) or \
+                    shape == "ramp" and opaque and min(heights[c] for c in RAMP_EDGE[side]) >= 1 or \
+                    shape == "diag" and side in DIAG_SOLID[(bits - 0xB4 >> 2) % 4]
+        if shape == "part":
+            continue
+        art[at] = painted or shape == "diag"
+        bare[at] = not painted and m.slope[i] & 3 and shape != "diag"
+        way[at] = m.arrows[i]
+        lid[at] = opaque and shape == "flat"
+        slope[at] = shape == "ramp"
+        slab[at] = opaque and shape == "ramp"
+        diag[at] = shape == "diag"
+        corner[at] = opaque and shape == "diag" and not any(
+            m.word(i, side) & BIT_FLAT and m.word(i, side) & TILE_MASK for side in range(4))
+        ground = m.block_at(m.bx[i], m.by[i], m.bl[i] - 1)
+        walled[at] = shape == "flat" and any(solid_wall(m, i, side) for side in range(4)) \
+            and not (ground >= 0 and m.slope[ground] & 3)
+    beside = [lambda cells, d=d: shifted(cells, *d) for d in NEIGHBOUR]
+    wall = [wall[side] | beside[side](wall[side ^ 1]) for side in range(4)]
+    stop = [stop[side] | beside[side](stop[side ^ 1]) for side in range(4)]
+    roof = lid | shifted(np.logical_or.accumulate((lid | slab)[::-1])[::-1], dz=1)
+    floor = slope & art | shifted(np.logical_or.accumulate(art), dz=-1)
+    over_bare = shifted(bare, dz=-1) | bare & slope
+    house = walled & roof
+    # Off the roads and tracks nobody looks further than a dozen cells under a deck (lorne2e's whole country is one).
+    near = floor | shifted(way, dz=-1) | way & slope
+    for _ in range(12):
+        for side in range(4):
+            near = near | beside[side](near)
+    over_bare &= near
+
+    seen = floor & ~roof
+    while True:
+        reach = floor | shifted(seen & ~lid, dz=-1)
+        more = shifted(seen & ~slab, dz=1) & ~lid & ~(bare & ~slope) & (floor | over_bare)
+        for side in range(4):
+            more |= beside[side](seen) & ~wall[side] & (reach | over_bare & ~stop[side])
+        more &= ~house & ~seen
+        if not more.any():
+            break
+        seen |= more
+
+    closed = roof & ~seen & (house | ~floor)
+    faces = [closed & beside[side](seen) & ~wall[side] for side in range(4)]
+    faces.append(bare & shifted(roof, dz=1) & (slope & seen | ~slope & shifted(seen & ~slab, dz=1)))
+    faces.append(shifted(seen & (lid | shifted(roof & ~seen | slab, dz=1) | shifted(corner, dz=1) & ~diag), dz=-1))
+    # The outermost ring is the map's invisible barrier: filled, it stands in the sea as a wall.
+    return [(int(x), int(y), int(level), side) for side, cells in enumerate(faces)
+            for level, y, x in np.argwhere(cells[:8]) if 0 < x < 255 and 0 < y < 255]
+
+
+def wall_tile(m, x, y, level, side):
+    """The tile of a wall the eye cannot pass, 0 without one."""
+    i = m.block_at(x, y, level)
+    return _real_tile(m.word(i, side), 0) if i >= 0 and solid_wall(m, i, side) else 0
+
+
+def facade_tile(m, hit):
+    """The tile of a wall the map leaves out: the same wall a storey higher or lower, the wall beside it, the walls
+    across the house, else the map's common wall."""
+    x, y, level, side = hit
+    dx, dy = NEIGHBOUR[side ^ 1]  # into the house
+
+    def spots():
+        for other in (*range(level + 1, 8), *range(level - 1, -1, -1)):
+            yield x, y, other, side
+        for k in range(1, 6):
+            yield x - dy * k, y - dx * k, level, side
+            yield x + dy * k, y + dx * k, level, side
+        for k in range(9):
+            for face in (side ^ 1, side, side ^ 2, side ^ 3):
+                yield x + dx * k, y + dy * k, level, face
+
+    return next(filter(None, (wall_tile(m, *spot) for spot in spots())), m.common_wall_tile())
+
+
+def ceiling_tile(m, hit):
+    """-> (tile, mode) of an underside: the deck's own lid (a thin deck lies right on it, a storey lower), else the
+    nearest wall around the storeys under it, else the map's common wall."""
+    x, y, level, _ = hit
+    thin, thick = m.block_at(x, y, level - 1), m.block_at(x, y, level)
+    for i in (thin if thin >= 0 and block_shape(m.slope[thin]) == "flat" else -1, thick):
+        if i >= 0 and not m.lid[i] & BIT_FLAT and _real_tile(m.lid[i], 0):
+            return m.lid[i] & TILE_MASK, (m.lid[i] >> 13) & 7
+    walls = (tile for low in range(level, -1, -1) for side, (dx, dy) in enumerate(NEIGHBOUR)
+             for tile in (wall_tile(m, x, y, low, side), wall_tile(m, x + dx, y + dy, low, side ^ 1)))
+    return next(filter(None, walls), m.common_wall_tile()), 0
+
+
+def deck_ceiling_above(m, i, alpha):
+    """Is the storey above this block a deck ceiling: flat or a ramp, no wall art, an opaque lid — the road deck over
+    a passage, the ramp over the street."""
+    j = m.block_at(m.bx[i], m.by[i], m.bl[i] + 1)
+    if j < 0 or block_shape(m.slope[j]) not in ("flat", "ramp"):
+        return False
+    if any((m.word(j, s) & TILE_MASK) != 0 for s in range(4)):
+        return False
+    return solid_lid(m, j, alpha)
+
+
+def under_deck_floors(m, alpha, filled, depth=3):
+    """The ground under a deck that the flood cannot reach: an empty cube (no lid, no wall art of its own) whose
+    storey above is a deck ceiling and whose slope carries no street arrows, so `hidden_faces` never steps into it —
+    bil 113..121 x 141..148, the wedge under the bridge ramp, stayed black. A group of them gets its ground along its
+    rim only: the cells within `depth` steps of a painted floor or of a cell the flood already floored (bil's wedge is
+    eight deep and only its first rows are seen from the street; lorne2e's empty storey under the whole country stays
+    at its edges). The tile is the floor beside it (`floor_lid_tile`)."""
+    todo = {}
+    for i in range(m.count):
+        x, y, level = m.bx[i], m.by[i], m.bl[i]
+        if x in (0, 255) or y in (0, 255) or (x, y, level, SIDE_LID) in filled:
+            continue
+        if block_shape(m.slope[i]) != "flat" or (m.lid[i] & TILE_MASK) != 0:
+            continue
+        if any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
+            continue
+        if deck_ceiling_above(m, i, alpha):
+            todo[(x, y, level)] = i
+    rim = {}
+    queue = collections.deque()
+    for cell in todo:
+        x, y, level = cell
+        if any(solid_lid(m, m.block_at(x + dx, y + dy, level), alpha) or (x + dx, y + dy, level, SIDE_LID) in filled
+               for dx, dy in NEIGHBOUR):
+            rim[cell] = 0
+            queue.append(cell)
+    while queue:
+        cell = queue.popleft()
+        if rim[cell] >= depth:
+            continue
+        for dx, dy in NEIGHBOUR:
+            n = (cell[0] + dx, cell[1] + dy, cell[2])
+            if n in todo and n not in rim:
+                rim[n] = rim[cell] + 1
+                queue.append(n)
+    return [fill_record(m, (x, y, level, SIDE_LID), "bridge:road", suggest=floor_lid_tile(m, todo[(x, y, level)], alpha))
+            for x, y, level in sorted(rim)]
 
 
 def auto_fill(m, alpha=None):
-    """The fill set (turn 702): every face the top-down picture never draws, the 3D view shows and the map leaves
-    without a tile:
-    - `gap:lid` — the underside of a block whose lid is painted and which has open room below it (a bridge deck, a
-      roof over a street), in the lid's own tile;
-    - `gap:underlid` — the underside of the lid itself, over a storey you can walk into (the road deck over a
-      street, a roof over the pavement at the level below): the lid is drawn from its top only, so from below it
-      is a hole to the sky. Only an opaque lid (no alpha in its tile — checked against the style's atlas when
-      `alpha` is given), only where the slab goes on (a neighbour at the same level has just as solid a lid — a
-      lone lid is a lamp, a sign, a piece of scenery) and only over a real storey (a painted floor under it and one
-      side open);
-    - `gap:ceiling` — the underside of a block with no lid of its own but with wall art (a tunnel roof), over
-      open room and with a painted lid above it (the roof hides the underside from above);
-    - `gap:wall` — a tile-0 wall with the wall/bullet bits (the map's own collider) under a deck or over open room,
-      facing air: invisible in the top-down picture, a see-through hole in 3D;
-    - `bridge:road` — a tile-0 lid of the ground, or of a wall, under a deck: the road, the rails, the water or the grass
-      goes on there, in 3D it was a black hole. Since turn 734 also the empty cube under a road deck with street
-      arrows in its slope (`deck_ceiling_above` — a flat or ramp block with an opaque lid and no wall art above is a
-      ceiling, no matter its arrows), filled per group (`floor_fills`) in the full-texture lid beside it
-      (`floor_lid_tile`: the street or the grass goes on under the deck; never a tile with alpha).
-    Nothing else is invented: no lids between the storeys of a house (the road decks and gap:top pairs of turns 686-700
-    put them there — the wil door wall at 31,88 was hidden by one)."""
+    """The fill set: `hidden_faces` in the map's own tiles.
+    - `gap:wall`: the side of a house, a pier or a tunnel under a deck, in the tile of the same facade;
+    - `gap:ceiling`: the underside of a deck, a roof or the storey above, in the deck's own tile;
+    - `bridge:road`: the road, the rails, the water or the grass that goes on under a deck — and the ground of an
+      empty cube under a deck ceiling that the flood cannot reach (`under_deck_floors`)."""
+    faces = hidden_faces(m)
     out = []
-    deck_floors = []  # (turn 734) empty cubes under a deck: one floor per group, filled with the floor beside it
-    for i in range(m.count):
-        x, y, level = m.bx[i], m.by[i], m.bl[i]
-        if x in (0, 255) or y in (0, 255):
-            continue  # the outermost ring is the map's invisible barrier: filled, it stands in the sea as a wall
-        shape = block_shape(m.slope[i])
-        # A see-through lid (BIT_FLAT: a grating, planks, an overhead cable such as bil's 886 and 893) is seen from
-        # below by itself: an underside at the block's bottom is a second one a storey lower.
-        room = not m.lid[i] & BIT_FLAT and has_room_below(m, i) and under_open_below(m, i)
-        if room and (m.lid[i] & TILE_MASK) != 0:
-            out.append(fill_record(m, (x, y, level, SIDE_UNDER), "gap:lid"))
-        if shape == "flat" and level < 7 and solid_lid(m, i, alpha) and slab_continues(m, i, alpha) \
-                and storey_open(m, i) and solid_lid(m, m.block_at(x, y, level - 1), alpha):
-            out.append(underlid_fill(m, i))
-        if shape == "flat":
-            if room and (m.lid[i] & TILE_MASK) == 0 and covered_above(m, i) \
-                    and any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
-                out.append(ceiling_fill(m, (x, y, level, SIDE_UNDER), "gap:ceiling"))
-            if (m.lid[i] & TILE_MASK) == 0 and deck_above(m, i) \
-                    and (m.slope[i] & 3 != 0 or any(solid_wall(m, i, sd) for sd in range(4))):
-                if room_above(m, i):
-                    out.append(fill_record(m, (x, y, level, SIDE_LID), "bridge:road"))
-                elif deck_ceiling_above(m, i, alpha):
-                    deck_floors.append(i)  # filled per group below: a lone empty cube has nothing to continue
-            if deck_above(m, i) or room:
-                for side in range(4):
-                    w = m.word(i, side)
-                    if (w & TILE_MASK) == 0 and (w & (BIT_WALL | BIT_BULLET)) != 0 \
-                            and face_visible(m, i, side, GAP_OPTS):
-                        out.append(fill_record(m, (x, y, level, side), "gap:wall"))
-    out.extend(floor_fills(m, deck_floors, alpha))
+    for hit in faces:
+        side = hit[3]
+        if side == SIDE_LID:
+            kind, tile = "bridge:road", floor_lid_tile(m, m.block_at(*hit[:3]), alpha)
+        elif side == SIDE_UNDER:
+            kind, tile = "gap:ceiling", ceiling_tile(m, hit)
+        else:
+            kind, tile = "gap:wall", (facade_tile(m, hit), 0)
+        out.append(fill_record(m, hit, kind, suggest=tile))
+        if side < SIDE_LID:
+            out[-1]["slope"] = "flat"  # a slope without a tile is inside the wall too
+    out.extend(under_deck_floors(m, alpha, set(faces)))
     return out
 
 

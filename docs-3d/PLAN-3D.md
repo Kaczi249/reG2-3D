@@ -2202,3 +2202,14 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `PortFrontend::Page` (`TitleBarPage`) czerni pas 0..48 w rozciągniętym tle i rysuje belkę w mapie strony dla
      stron portu i oryginalnych z belką w sztuce (2_*.tga, tabele wyników); `DrawPageHeader` w pauzie rysuje ten sam
      pas + belkę + tytuł czcionką tytułu frontendu (`PortMenu::DrawPageTitle`), logo GTA2 na końcu belki.
+735. Fork PR #59 scalony („3D view: the city is closed wherever it can be seen from the street”): jedno prawo
+     `hidden_faces` zamiast pięciu rodzajów — zalewanie powietrza widocznego z ulicy (w bok i w dół, nie w górę)
+     i domykanie tego, z czym się styka bez ściany: `gap:wall` (kafel z `facade_tile`), `gap:ceiling` (`ceiling_tile`)
+     i `bridge:road` (`floor_lid_tile`). Nie przechodzi przez ściany, wieka i skosy, nie wchodzi do domu ani w kostkę
+     bez pomalowanego gruntu, chyba że prowadzi tam ulica/tor bez kafla (do 12 kratek od dróg) i nic nie blokuje
+     kolizją. Wszystkie mapy 94 054 → 57 159 wierszy. Dołożony jeden przebieg `under_deck_floors`: pusta kostka pod
+     sufitem z jezdni (bez wieka, bez ścian, bez strzałek w skosie — bil 113..121 × 141..148 pod rampą) dostaje
+     grunt tylko na obrzeżu grupy (3 kratki od pomalowanej podłogi albo od komórki wypełnionej przez zalewanie).
+     17 map 67 627 (gap:wall 13 660 / gap:ceiling 27 499 / bridge:road 26 468): bil 5 060 (było 3 447), ste 7 336,
+     wil 7 138, lorne2e 19 370 (było 58 412). bil 5060 of 5060 (0 skipped), tris 356 143 → 359 369; czarna wstęga pod
+     rampą zniknęła (pick 116 146 tile 259 z 2.00), spód mostu nad pasem 115..118 jest.

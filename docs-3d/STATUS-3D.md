@@ -26152,3 +26152,33 @@ starts under the black header band instead of showing the old stretched bar. In 
 PAUSE MENU and GAME pages show the same bar with the logo on it; the CONTROLS page shows HYBRID after the migration
 (port_controls 1 -> 2, port_defaults_742 1); a fresh registry gets port_controls 2 and port_hud_style 1 and its HUD
 screenshot is the NEW style with the +10% scale.
+
+## Turn 735 — fork PR #59 merged: one rule under the street (`hidden_faces`), plus the rim of the empty cubes
+
+**What changed.** Fork PR #59 (jochenparm, "3D view: the city is closed wherever it can be seen from the street")
+replaces the five fill kinds of turns 703–734 with one rule: `mapeditor3d.hidden_faces` floods the air that can be
+seen from under the open sky (sideways and down, never up) and closes what it borders without a face — a wall of a
+house, a pier or a tunnel under a deck (`gap:wall`, tile from `facade_tile`: the same wall a storey higher or lower,
+the wall beside it, the walls across the house), a ceiling (`gap:ceiling`, tile from `ceiling_tile`: the deck's own
+lid, else the wall around it) and the ground under a deck (`bridge:road`, tile from `floor_lid_tile`). It does not
+spread through walls, lids and slopes, not into a house (a storey with walls of its own and no ground to stand on),
+and into a cell without painted ground only where a street, a track or a path without a tile leads in (at most twelve
+cells off the roads and tracks) and no collider stops people. The 17 maps drop from 94 054 rows to 57 159.
+
+**The hole it left in our case** (bil 118,153, the user's screenshot): the wedge under the bridge ramp (bil
+113..121 × 141..148, 72 empty cubes) has no street arrows in its slope (`0xFC`) and no collider, so the flood never
+steps into it and its floor stayed black — in game the strip under the deck was closed but a black band was still
+there behind the pavement. One more pass on top, `under_deck_floors(m, alpha, filled, depth=3)`: an empty cube (no
+lid, no wall art of its own) whose storey above is a deck ceiling (`deck_ceiling_above`: flat or ramp, no wall art,
+opaque lid) gets its ground along the group's rim only — within three steps of a painted floor or of a cell the flood
+already floored (`floor_lid_tile` for the tile). The rim is what can be seen from the street: the pillar's wedge is
+eight deep and only its first rows show; lorne2e's empty storey under the whole country stays at its edges.
+
+**Measured.** `tools/editor3d/autofill.py`: all 17 maps **67 627** rows (`gap:wall` 13 660, `gap:ceiling` 27 499,
+`bridge:road` 26 468) — PR #59 alone 57 159, the rim pass adds 10 468; bil **5 060** (was 3 447 t734 / 4 001 PR #59),
+ste 7 336, wil 7 138, lorne2e 19 370 (was 58 412). bil: 58 of the 72 cubes in the wedge, the 36 floors of the strip,
+36 undersides at level 3 over the strip and 6 walls. Hidden runs: bil `map edits: 5060 of 5060 faces painted from
+data/facefills_bil.csv (0 skipped)`, triangles 356 143 → 359 369. In game (`tp 116.5 150.5`, yaw 180°, pitch −18°) the
+black band is gone (pick at the floor under the ramp: `cell 116 146 ... normal 0 0 1 tile 259` at z 2.00) and at the
+user's spot (`tp 118.99 153.71`, yaw 218°, pitch 11.7°) the deck underside covers the sky; the top-down picture is
+untouched (every fill is a face the 2D view never draws).
