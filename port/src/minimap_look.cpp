@@ -70,15 +70,14 @@ f32 Smooth(f32 a, f32 b, f32 v)
 // Each texel's height in levels, sea and empty blocks at the ground's.
 std::vector<f32> TexelHeights()
 {
-    std::vector<f32> h(static_cast<size_t>(kMapTexels) * kMapTexels);
-    for (s32 y = 0; y < kMapTexels; y++)
+    // reG2-3D (turn 774): the drawn map keeps its own screen grid (kScreenTexels), whatever the lids' map resolution is.
+    std::vector<f32> h(static_cast<size_t>(kScreenTexels) * kScreenTexels);
+    for (s32 b = 0; b < kScreenTexels * kScreenTexels; b++)
     {
-        for (s32 x = 0; x < kMapTexels; x++)
-        {
-            const s32 bx = x / kTexelsPerBlock, by = y / kTexelsPerBlock;
-            const s8 level = sHeights[by][bx];
-            h[static_cast<size_t>(y) * kMapTexels + x] = sWater[by][bx] ? 1.0f : static_cast<f32>(level < 2 ? 2 : level);
-        }
+        // reG2-3D (turn 774): the block's column and lid level, from the screen grid.
+        const s32 bx = (b % kScreenTexels) / kScreenTexelsPerBlock, by = (b / kScreenTexels) / kScreenTexelsPerBlock;
+        const s8 level = sHeights[by][bx];
+        h[b] = sWater[by][bx] ? 1.0f : static_cast<f32>(level < 2 ? 2 : level);
     }
     return h;
 }
@@ -86,7 +85,8 @@ std::vector<f32> TexelHeights()
 // A box blur of radius r, rows then columns.
 std::vector<f32> Blur(const std::vector<f32>& in, s32 r)
 {
-    const s32 n = kMapTexels;
+    // reG2-3D (turn 774): the screen grid's size.
+    const s32 n = kScreenTexels;
     std::vector<f32> tmp(in.size()), out(in.size());
     const auto row = [&](s32 y) { return static_cast<size_t>(y < 0 ? 0 : (y >= n ? n - 1 : y)) * n; };
     for (s32 a = 0; a < n; a++)
@@ -394,17 +394,18 @@ std::vector<f32> FlatColours()
 // faded, blacks lifted, as an old monitor shows it.
 void BuildScreen()
 {
-    const Picture& map = sPictures[kMapSlot][0];
+    // reG2-3D (turn 774): the drawn map is the screen grid's size (kScreenTexels), not the lids' map's.
     Picture& out = sPictures[kScreenSlot][0];
     const std::vector<f32> flat = FlatColours();
     const std::vector<f32> h = TexelHeights();
-    // Its distances and slopes set at 4 texels a block, kept in blocks at any other.
-    const f32 slope = 1.3f * kTexelsPerBlock / 4, fall = 0.3f * 4 / kTexelsPerBlock;
+    // reG2-3D (turn 774): its distances and slopes set at 4 texels a block, kept in blocks at any other.
+    const f32 slope = 1.3f * kScreenTexelsPerBlock / 4, fall = 0.3f * 4 / kScreenTexelsPerBlock;
     const std::vector<f32> bevel = Blur(h, 1);
-    const std::vector<f32> wide = Blur(h, 6 * kTexelsPerBlock / 4);
-    const s32 n = kMapTexels;
+    const std::vector<f32> wide = Blur(h, 6 * kScreenTexelsPerBlock / 4);
+    const s32 n = kScreenTexels;
+    // reG2-3D (turn 774): the picture is the screen grid's own n x n texels.
     out.mWidth = out.mHeight = n;
-    out.mPixels.resize(map.mPixels.size());
+    out.mPixels.assign(static_cast<size_t>(n) * n, 0);
     // Light from the top left, a little raised; the flat ground lit at 1.
     const f32 lx = -0.55f, ly = -0.55f, lz = 0.63f;
     const f32 hx = lx, hy = ly, hz = lz + 1.0f, hl = sqrtf(hx * hx + hy * hy + hz * hz);
@@ -423,9 +424,9 @@ void BuildScreen()
             const f32 nl = sqrtf(nx * nx + ny * ny + 1.0f);
             const f32 diffuse = Max((nx * lx + ny * ly + lz) / nl, 0.0f) / lz;
             const f32 spec = 0.5f * Max(Pow28(Max((nx * hx + ny * hy + hz) / (nl * hl), 0.0f)) - flatSpec, 0.0f);
-            // What stands higher to the top left shades this texel, the further the more it must rise.
+            // reG2-3D (turn 774): what stands higher to the top left shades this texel, the further the more it must rise.
             f32 shadow = 0.0f;
-            for (s32 k = 1; k <= 14 * kTexelsPerBlock / 4 && x >= k && y >= k && shadow < 1.0f; k++)
+            for (s32 k = 1; k <= 14 * kScreenTexelsPerBlock / 4 && x >= k && y >= k && shadow < 1.0f; k++)
             {
                 shadow = Max(shadow, Clamp01((h[i - static_cast<size_t>(k) * (n + 1)] - h[i] - k * fall) * 1.5f));
             }
@@ -435,7 +436,8 @@ void BuildScreen()
                                  : 0.0f;
             const f32 rise = h[i] > 3.0f ? Min(h[i] - 3.0f, 5.0f) : 0.0f;
             const f32 light = (0.6f + 0.4f * diffuse) * (1.0f - 0.38f * shadow) * (1.0f - occlusion) * (1.0f + 0.04f * rise) * (1.0f - 0.35f * edge);
-            const f32* c = &flat[((y / kTexelsPerBlock) * kMapBlocks + x / kTexelsPerBlock) * 3];
+            // reG2-3D (turn 774): the block's flat colour, indexed by the screen grid's texels per block.
+            const f32* c = &flat[((y / kScreenTexelsPerBlock) * kMapBlocks + x / kScreenTexelsPerBlock) * 3];
             const f32 rgb[3] = {c[0] * light + spec * 0.55f, c[1] * light + spec * 0.5f, c[2] * light + spec * 0.4f};
             const f32 grey = 0.3f * rgb[0] + 0.55f * rgb[1] + 0.15f * rgb[2];
             const auto fade = [&](f32 v) {

@@ -68,15 +68,26 @@ extern Picture sPictures[kNumSlots][2];
 // The pictures from their PNGs (once): false if one does not decode.
 bool Load();
 
-// The map: 256x256 blocks at kTexelsPerBlock texels across each, a texel the average colour of its part of the block's
-// lid. The 3DS holds a quarter of the texels, for its memory.
+// reG2-3D (turn 774): the map is 256x256 blocks at kTexelsPerBlock texels across each, a texel the average colour of
+// its part of the block's lid. 16 texels a block (4096x4096) on the desktop shows the lids' own art when the MAP
+// zooms in; 8 on Android and 2 on the 3DS, for their memory.
 const s32 kMapBlocks = 256;
 #if defined(__3DS__)
 const s32 kTexelsPerBlock = 2;
+#elif defined(__ANDROID__) // reG2-3D (turn 774): half the desktop's texels, for the phone's memory.
+const s32 kTexelsPerBlock = 8;
 #else
-const s32 kTexelsPerBlock = 4;
+const s32 kTexelsPerBlock = 16; // reG2-3D (turn 774): 4096x4096 on the desktop
 #endif
 const s32 kMapTexels = kMapBlocks * kTexelsPerBlock;
+// reG2-3D (turn 774): the minimap's drawn map (minimap_look.cpp) stays at 4 texels a block (2 on the 3DS, for its
+// memory): the HUD shows some 24 blocks across in 74 pixels, and the drawing works texel by texel.
+#if defined(__3DS__)
+const s32 kScreenTexelsPerBlock = 2;
+#else
+const s32 kScreenTexelsPerBlock = 4;
+#endif
+const s32 kScreenTexels = kMapBlocks * kScreenTexelsPerBlock;
 // Water, or no lid at all (the sea round the city), per block.
 extern bool sWater[kMapBlocks][kMapBlocks];
 // The level of each column's top lid as the map shows it (1 and 2 the ground, 3 up roofs).

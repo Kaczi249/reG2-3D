@@ -26898,3 +26898,27 @@ pixels: the adaptive scale therefore kept shrinking and the picture was a 312x14
   `sh tools/build-release.sh android` BUILD SUCCESSFUL (AGP 9.5.3 / Gradle 9.9.4 / NDK 30.0.16248370), the release
   APK signed and `apksigner verify` green. The phone was off adb for the measurement of this build.
 
+## Turn 774 — the MAP page in the lids' full resolution: 16 texels a block (4096×4096) on desktop
+
+**What was wrong.** The MAP (pause menu, M) built its picture from the level's lid tiles at 4 texels a block
+(`kTexelsPerBlock` in `minimap_internal.hpp` → 1024×1024): every texel was the mean of 16×16 texels of the tile, so
+zooming in showed 4×4 colour blocks per block instead of the tile art (road markings, rails, roof details smeared).
+At the fit zoom (256 blocks across ~850 px on the 2560×1440 run) the map sat near 1:1 and hid it; the wheel zoom
+showed the loss at once.
+
+**The fix.** Desktop builds the map at `kTexelsPerBlock` **16** (8 on Android, 2 on the 3DS as before, for memory), so
+`BuildMap`/`BuildStyled` (`minimap_data.cpp`) produce 4096×4096 pictures, each texel the mean of 4×4 tile texels
+turned and flipped by the lid's face word exactly as before; the gang territories' edge band stays a quarter block
+(`kTurfEdge`, 4 texels) so the tinted borders look the same. The HUD minimap's drawn map (`minimap_look.cpp`) was
+decoupled from the lid map's resolution onto `kScreenTexelsPerBlock` 4 (1024×1024, 2 on the 3DS): `TexelHeights`,
+`Blur` and `BuildScreen` read the screen constants, `BuildScreen` sizes its picture `n*n`, and `FlatColours` averages
+the 4096² map per block (256 texels instead of 16 per block, so the block colours are a hair less biased by empty
+corners). Mipmapping/minification is the renderer's usual (`RMIP_ALPHA`, default anisotropic filter).
+
+**Measured** (hidden run, wil, 2560×1440, GL, `REG2_3D_API`): `BuildMap` 35 ms, `ReadyScreen` 54 ms during the level
+load, `BuildStyled` 44 ms on the first MAP open (instrumented temporarily, removed); RSS 485 MB before → 543 MB after
+the level load (map + styled pictures) → 610 MB with the MAP opened. MAP at fit unchanged in size; 8 wheel notches in,
+the tile art reads (road text "SLOW", zebra crossings, rail sleepers, facade lines) where the 4-texel map showed 4×4
+blocks. The HUD RADAR/scanner minimap is unchanged (`kScreenSlot` 1024², same shading). At the closest zoom (20 blocks
+across) 16 texels a block is still upsampled ~3× — the next step would be 32-48 texels a block (8192/12288) at a much
+higher memory cost (67 MB → 268 MB per picture).

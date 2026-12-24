@@ -821,6 +821,8 @@ void ToggleWaypoint(f32 x, f32 y, f32 radius)
 // the territories of its gang wars.
 void BuildStyled()
 {
+    // reG2-3D (turn 774): the territory's edge band is a quarter of a block, at least a texel.
+    const s32 kTurfEdge = kTexelsPerBlock >= 4 ? kTexelsPerBlock / 4 : 1;
     static s8 sTurf[kMapBlocks][kMapBlocks]; // index in sGangs and colours, -1 none
     std::vector<std::array<f32, 4>> colours; // r, g, b and how pale, by sGangs
     for (const Gang* pGang : sGangs)
@@ -883,10 +885,11 @@ void BuildStyled()
                 continue;
             }
             const f32* tint = colours[static_cast<size_t>(g)].data();
-            // The territory's edge: the outer texel of a block next to another territory or none.
+            // reG2-3D (turn 774): the territory's edge is the outer quarter block (1 texel at 4 a block) of a block next
+            // to another territory or none.
             const s32 sx = tx % kTexelsPerBlock, sy = ty % kTexelsPerBlock;
-            const bool edge = (sx == 0 && turfAt(bx - 1, by) != g) || (sx == kTexelsPerBlock - 1 && turfAt(bx + 1, by) != g) ||
-                (sy == 0 && turfAt(bx, by - 1) != g) || (sy == kTexelsPerBlock - 1 && turfAt(bx, by + 1) != g);
+            const bool edge = (sx < kTurfEdge && turfAt(bx - 1, by) != g) || (sx >= kTexelsPerBlock - kTurfEdge && turfAt(bx + 1, by) != g) ||
+                (sy < kTurfEdge && turfAt(bx, by - 1) != g) || (sy >= kTexelsPerBlock - kTurfEdge && turfAt(bx, by + 1) != g);
             u32& c = styled.mPixels[static_cast<size_t>(ty) * kMapTexels + tx];
             const f32 rgb[3] = {(c & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, ((c >> 16) & 0xFF) / 255.0f};
             const f32 lum = 0.30f * rgb[0] + 0.59f * rgb[1] + 0.11f * rgb[2];

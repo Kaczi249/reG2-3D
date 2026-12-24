@@ -2324,3 +2324,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
 - 773: Android draw-call diet — world clusters 64 cells + far cut 120 cells (`uFogFar` fog fade), a 100-cell model
   reach, 30 fps adaptive scale window (32/24 ms, aim 26) and an unsharp mask in the upscale; release signing
   (`tools/android-sign.sh keygen|sign|info`, keystore.properties read by Gradle, signed APK from build-release.sh).
+- 774: MAP w menu pauzy w pełnej rozdzielczości lidów: `kTexelsPerBlock` 4 → 16 na desktopie (mapa i stylizowana
+  4096×4096, 8 na Androidzie, 2 na 3DS), pas krawędzi terytorium = ćwierć bloku (`kTurfEdge`); mapa HUD (minimapa)
+  odcięta na własne 4 texele/blok (`kScreenTexelsPerBlock`), więc bez zmian. `BuildMap` 35 ms, `ReadyScreen` 54 ms,
+  `BuildStyled` 44 ms; RSS 485 → 610 MB.

@@ -186,11 +186,13 @@ DISPLAY > MINIMAP, off by default and in both styles: it adds what the original 
     `tools/make_frames.py <dir> K 88x88`, `assets/frames/K_radar_ring`), the map a disc of 82, no glass.
 
   Where a brief's face reaches it (4:3), it fades while the brief shows.
-- **Map:** built while each level loads (`PortMinimap::Reset` after `Game::BootGame`) from `gMap_0x370` and the
-  style's tiles, 4 texels per block: each texel the average colour of 16x16 texels of the top lid, turned and
-  flipped as its face word says. A lid more than 60% see-through above the ground is skipped (tree tops, wires),
-  and so is a lid tile past the style's 992 (1023 marks a diagonal block's three-sided lid). Roofs lighten as they
-  rise, with a cast shadow to the bottom right (`render_map.py`'s shading). Custom levels work as they are.
+- **Map** (reG2-3D, turn 774): built while each level loads (`PortMinimap::Reset` after `Game::BootGame`) from `gMap_0x370` and the
+  style's tiles, 16 texels per block on the desktop (4096x4096; 8 on Android, 2 on the 3DS, for their memory): each
+  texel the average colour of 4x4 texels of the top lid, turned and flipped as its face word says. A lid more than
+  60% see-through above the ground is skipped (tree tops, wires), and so is a lid tile past the style's 992 (1023
+  marks a diagonal block's three-sided lid). Roofs lighten as they rise, with a cast shadow to the bottom right
+  (`render_map.py`'s shading). Custom levels work as they are. The HUD's drawn map below stays at 4 texels per block
+  (2 on the 3DS) whatever the map is.
 - **Drawn map:** what the minimap shows, from the map above (the MAP keeps the lids' picture). It (`minimap_look.cpp`, built with the map, about 0.1 s on a PC) shows each block flat in the level's own
   colours: the ground by kind (road, pavement, field, water: the level's average lid colour for it, livelier) and each
   building (roof blocks joined at one level) in its roof's average, then lights it as a model: roof edges bevelled and lit from the top

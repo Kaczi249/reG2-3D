@@ -73,7 +73,10 @@ right-aligned at canvas x 630 with the bottom line at y 452, below the tab grid 
 LAST SAVE WILL BE LOST" page with CONTINUE/CANCEL, with no intermediate `LOAD GAME` row in the pause tabs. The `MAP`
 page is part of the pause menu (`pause_menu_gta2.cpp`): the city map fills the page above the controls row, its zoom
 in/out/centre metal buttons and a separate `LEGEND` button sit under it (click the button, press `L`, or pad `Y`), and
-the legend opens while that button is on as a translucent panel centred over the map (`DrawShadeAlpha`,
+the map's picture is built at **16 texels a block** (4096×4096, `kTexelsPerBlock` in `minimap_internal.hpp`; 8 on
+Android, 2 on the 3DS) so the zoomed MAP shows the lids' own tile art instead of 4×4 averaged blocks — the HUD
+minimap's drawn map stays at 4 texels a block (`kScreenTexelsPerBlock`), and the gang territory edge is a quarter
+block (`kTurfEdge`); the legend opens while that button is on as a translucent panel centred over the map (`DrawShadeAlpha`,
 0.02/0.03/0.06 at alpha 0.74): two columns of icon and name in the menu font under a `LEGEND` heading, every column
 and the text scale measured in that font (`MeasureLegend`) so the longest name and the row count still fit inside the
 map area (nothing leaves the frame); the map stays full width behind the panel and a click, drag or wheel over the
