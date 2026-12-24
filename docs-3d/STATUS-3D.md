@@ -26612,3 +26612,80 @@ then the small ones (wpn_0 beavertail, wpn_7 coil/tip, wpn_8 tank, wpn_2 tube �
 each: rebuild; `modelsheet.analyse` open 0 / inverted 0; the SUPPORT gap ≤ 2 mm; `weapon_sheet.py` against the
 icons; the in-game `TESTWEAPON` aim shot. Evidence sheet: `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`
 (green = both, blue = icon only, red = model only, IoU / area / best scale per row).
+## Turn 767 — OpenGL gets Vulkan's lighting: the ambient GI hemisphere, the bounce and shadow fill, the soft graded shadows, the highlight shoulder (one runtime weight, `REG2_3D_GLVK`)
+
+**What was asked.** The user asked what is left to improve and whether OpenGL can be brought up to Vulkan's
+effects and look without losing performance — an audit first, then the step itself.
+
+**The audit (what actually differed between the two backends).** Diffing the shared shaders (core.glsl, lighting.glsl,
+models*.glsl, world_frag_main.glsl, sky.frag.glsl) for `#ifdef REG2_VK_UNIFORMS` turned up **exactly five** places
+where the Vulkan programs shaded differently (all the other `#ifndef REG2_VK_UNIFORMS` blocks are uniform declarations
+the Vulkan side maps onto its UBO rows):
+1. the **ambient GI hemisphere** (turn 549) — `uAmbientSky`/`uAmbientGround` weighted by `uAmbientHemi`, the normal,
+   and the baked **sky visibility** (`SceneSkyVisibility`, the AO up volume's G channel; 0.85 constant on models);
+2. the **lamps' single bounce and shadow fill** (turn 359) — `kLampBounce` 0.10, `kLampShadowFill` 0.30, and with it
+   `ShadowLampSlot`'s `strength = 1.0` (the map takes the whole lamp, the fill returns a share of what was blocked);
+3. the **sun's bounce** (turns 359/657) — `kSunBounce` 0.26;
+4. the **soft graded shadows** (turns 364/657) — `daySoft` twice the disk at noon, and the far cascade's
+   `clamp(0.5 + d / soft)` instead of `step(...)`;
+5. the **0.80 highlight shoulder** in `Shade` (turn 657).
+The GL path already computed and uploaded everything these need — `uAmbientSky/uAmbientGround/uAmbientHemi`
+(`LookUpLight`/`UploadLight`), `uShadowNearTexel`, the AO volumes on units 10/11 — the difference was purely the
+compile-time `#ifdef`. The post pass is the one place the two still differ by design: GL blooms (16 taps), Vulkan
+runs the 8-tap screen-space diffuse GI fill (the BLOOM option's other meaning, turn 682).
+
+**The fix.** One runtime weight, nothing forked:
+- `port/3D/shader/core.glsl`: `uVkLook` — `#define uVkLook 1.0` for the Vulkan programs, `uniform float uVkLook;` for
+  the GL 3D programs (`REG2_GL_VKLOOK`), `#define uVkLook 0.0` everywhere else (the top-down scene shader), so both
+  existing pictures fold to exactly what they were. `ShadowTaps` takes the Vulkan `daySoft` and the graded far taps
+  through it (`uVkLook > 0.5 ? clamp(...) : step(0.0, tap)`), `ShadowLampSlot` does `strength = mix(strength, 1.0, uVkLook)`.
+- `port/3D/shader/lighting.glsl`: the ambient GI, the bounce constants, `lampIndirect`, `sunBounce` and the shoulder
+  compile for `#if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)` and are scaled by `uVkLook` (the shoulder is
+  `if (plain < 0.5 && uVkLook > 0.5)`). The ambient block's sky-visibility lookup is
+  `#if defined(REG2_VK_AO) || defined(REG2_GL_WORLD)`: the GL **world** program defines `REG2_GL_WORLD` (it is the one
+  GL 3D program that binds the AO volumes, `world3d.cpp` kFS) while the GL models and sprites keep the 0.85 constant,
+  exactly like the Vulkan model program (`REG2_VK_AO` only in `vulkan3d/world.frag.glsl`).
+- `port/3D/shader_common.cpp`: `VersionHeader()` appends `#define REG2_GL_VKLOOK 1` — the GL 3D programs (world, models,
+  sprites) only; the top-down scene shader has its own header (`gl_renderer.cpp CompileProgram`) and never sees it.
+- `port/3D/pass3d.hpp/.cpp`: `LightUniforms::mVkLook` (`LookUpLight`), `FrameValues::mVkLook` +
+  `VkLookWeight()` reading **`REG2_3D_GLVK`** (default 1, every frame, so the test API's `env` flips it in a process),
+  `glUniform1f` in `UploadLight`. The Vulkan side is untouched: its programs fold `uVkLook` to 1.0 at compile time
+  (every `× 1.0`, `mix(..., 1.0, 1.0)`, `1.0 > 0.5` is exact), so the Vulkan picture cannot move.
+
+**Measured — the same frame from both backends** (`REG2_3D_VULKAN=1 REG2_3D_VULKANBOTH=1` renders the GL passes under
+the Vulkan picture, `glpost` + `vkpost` of one frame, `tp 90 96 tpp yaw 0 pitch -0.06 dist 4`, clear, 4 pairs each,
+mean |diff| in 0..255):
+
+| hour | GL vs Vulkan with `REG2_3D_GLVK=0` | with `REG2_3D_GLVK=1` (default) | p90 | pixels > 16 |
+|---|---|---|---|---|
+| noon | 5.28 | **1.23** | 11.0 → 2.2 | 5.36 % → 1.10 % |
+| dusk (18:00) | 5.01 | **1.00** | 9.2 → 1.5 | 3.70 % → 1.43 % |
+| night (23:00) | 5.80 | **0.31** | 14.8 → 0.8 | 16.22 % → 0.41 % |
+
+Mean colour of the frame, GL against Vulkan after the change: noon GL (61.5, 66.8, 64.0) vs VK (61.6, 67.0, 64.1);
+dusk (59.4, 63.4, 60.2) vs (59.5, 63.4, 60.2); night (34.4, 35.0, 35.8) vs (34.4, 35.0, 35.9) — before the change the
+GL frame was (61.7, 65.5, 61.2) / (35.2, 33.7, 27.5) at noon / night: flat and warm, the Vulkan frame blue in the
+shade. What is left of the 1.23 at noon is the sky's post pass (~0.9 mean) and the cars and pedestrians that move
+between the two shots (they are 0.15 s apart); at night the two frames are all but identical.
+
+**Measured — the cost.** In-process alternating A/B of `REG2_3D_GLVK` (`REG2_3D_PROF=1`, the `[prof]` period median
+over ~20 lines a state, the machine loaded by other sessions at 42 fps): run 1 23.77 ms vs **23.81 ms**, run 2
+24.28 ms vs **24.02 ms** — the switch is inside the noise (the second run reads the GL-extras frame slightly faster),
+the `world`/`models` pass scopes unchanged (3.47–4.18 ms / 3.33–4.14 ms, i.e. only the pass bookkeeping moves). The
+shader adds one AO volume fetch (`uAoUp.g`, the world program only) and a handful of ALU in the colour pass; the
+depth passes (the sun's and the lamps' maps) are `world_depth.frag.glsl` and never call `Shade`, so the shadow
+rasterisation cannot get slower. `REG2_3D_GLVK=0` reproduces the old GL picture (the `uVkLook = 0` path: flat
+ambient, no bounce, step shadows, no shoulder).
+
+**Verified.** `tools/build3d.sh --target gta2` clean (shaders recompiled through `reg2_shaders_text.hpp`); the GL run's
+log has no shader error; the GL 2D view (`view 2d`) and the switch back to `tpp` unchanged (that shader is built by
+`GLRenderer::CompileProgram`, no `REG2_GL_VKLOOK`, `uVkLook` folds to 0.0); Vulkan-only mode (no `VULKANBOTH`) renders
+as before (the Vulkan lighting is the same code, only its constant folding changed).
+
+**Left (the next parity steps, in order of size):**
+1. the GL post pass's bloom (16 taps, GL only) against Vulkan's screen-space GI fill (8 taps): compiling the GI gather
+   for GL too (it is `#ifdef REG2_VK_UNIFORMS` in `post.frag.glsl` and needs the depth target the GL post pass already
+   samples for DOF/god rays) would close the last ~1/255 at noon and give GL the same soft fill in the shadows;
+2. the Vulkan-only GPU stage timers (`[vk3d] gpu stages`) have no GL counterpart — the GL cost of a shader change can
+   only be read from the frame period, which on a loaded machine is ±0.3 ms;
+3. Open item 41 (`shot` white/black in Vulkan-only mode) still open.

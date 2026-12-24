@@ -180,10 +180,11 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // plus the street's bounce, an underside the bounce alone, and a yard or a passage under a deck far less sky.
 // `uAmbientSky`/`uAmbientGround` are those two irradiances relative to the level's flat ambient (`uAmbientLight`
 // scales them with the hour and the level's own night ambient) and `uAmbientHemi` is the GI weight (the switch
-// `REG2_3D_AMBIENTHEMI`: 0 returns the flat ambient of turns 293/363). Vulkan-only, as the hemisphere was.
-#ifdef REG2_VK_UNIFORMS
+// `REG2_3D_AMBIENTHEMI`: 0 returns the flat ambient of turns 293/363). Turn 767: the GL 3D programs take the same
+// hemisphere through uVkLook (REG2_3D_GLVK), so the two back-ends' shade now agrees.
+#if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
   float skyUp = 0.5 + 0.5 * n.z;
-#if defined(REG2_VK_AO)
+#if defined(REG2_VK_AO) || defined(REG2_GL_WORLD)
 // Sampled three quarters of a cell off the surface along its normal (the facet's own: a bent one leads back into
 // the wall): the baked volume marks a building's inside solid (sky visibility 0 there), and a wall's own surface
 // sits on that boundary — the open-air value is the one the wall can actually see.
@@ -199,7 +200,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   float groundShare = 1.0 - skyShare;
   vec3 gi = uAmbientSky * (skyShare * skyVis) + uAmbientGround * groundShare;
 // The classic lighting mode (uModern 0) keeps the original flat ambient, as the hemisphere did.
-  vec3 ambient = uAmbientLight * mix(vec3(1.0), gi, uAmbientHemi * uModern * gSkyLit * (1.0 - plain));
+  vec3 ambient = uAmbientLight * mix(vec3(1.0), gi, uAmbientHemi * uModern * gSkyLit * (1.0 - plain) * uVkLook);
 #else
   vec3 ambient = uAmbientLight;
 #endif
@@ -209,10 +210,10 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   // a lamp's own unshadowed light that returns as diffuse fill (a wall beside a street lamp catches its glow); the
   // part a lamp's shadow map blocked (kLampShadowFill) comes back from the lit surroundings instead of leaving the
   // shadow black. No glint is added for it — it is diffuse only.
-  // Only the vulkan3d programs (REG2_VK_UNIFORMS) take the bounce: the OPENGL look stays the flat ambient + direct
-  // lights it had (the user's "two independent renderers"; see turn 363 for the by-day parity it keeps).
+  // The vulkan3d programs (REG2_VK_UNIFORMS) and, since turn 764, the GL 3D programs (uVkLook, REG2_3D_GLVK) take
+  // the bounce; the GL top-down keeps the flat ambient + direct lights it had (turn 363).
   vec3 lampIndirect = vec3(0.0);
-#ifdef REG2_VK_UNIFORMS
+#if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
   const float kLampBounce = 0.10;
   const float kLampShadowFill = 0.30;
   // Turn 657: the sun's own bounce a little stronger (0.18 -> 0.26) — a shadowed face next to a sunlit one read
@@ -282,8 +283,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 #endif
 // Turn 359: the light's single bounce (see kLampBounce/kLampShadowFill above): a share of the unshadowed lamp as
 // diffuse fill, plus a share of the part this lamp's shadow map blocked, returning off the lit surroundings.
-#ifdef REG2_VK_UNIFORMS
-      lampIndirect += lampRaw * kLampBounce + (lampRaw - lamp) * kLampShadowFill;
+#if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
+      lampIndirect += (lampRaw * kLampBounce + (lampRaw - lamp) * kLampShadowFill) * uVkLook;
 #endif
       if (beamDir.w > 0.0) { spots += lamp; }
       else { lamps += lamp; }
@@ -327,9 +328,9 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // elevation, so there is no sun bounce at night and none in the classic mode (uModern 0 -> shape 1, shadow 1), and by
 // no more than the surface faces the sun: only that much was blocked (SceneSunTerm asks no shadow where it is 0).
   vec3 sunBounce = vec3(0.0);
-#ifdef REG2_VK_UNIFORMS
+#if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
   sunBounce = vec3(max(uSunStrength, 0.0) * clamp(uSunDir.z, 0.0, ndl) * (1.0 - shadow) * (1.0 - 0.6 * clamp(n.z, 0.0, 1.0)) *
-                   kSunBounce * uModern * (1.0 - plain));
+                   kSunBounce * uModern * (1.0 - plain) * uVkLook);
 #endif
   vec3 colour = art * (ambientTerm * shape + lampTerm + sunBounce) * mix(vec3(1.0), uSunColour, 1.0 - plain);
 #if !defined(REG2_LOW)
@@ -340,13 +341,13 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // specular is near zero, so the street stays as the original paints it.
   colour += specular * lampSpec * (shininess + 8.0) / 25.0 * 0.5;
 #endif
-#ifdef REG2_VK_UNIFORMS
+#if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
 // Turn 657: the user's "światło jest zbyt ostre i prześwietlone" — a shoulder above 0.80 instead of a hard clip.
 // The sunlit face, the glint on paint and the pale pavement all ran into 1.0 and came out as flat white patches
 // with a hard edge where the light ended; the shoulder keeps them under 1.0 and keeps their gradation (v = 1.0
-// lands at 0.93, 1.5 at 0.99, and only past that does it reach white). Vulkan only, as the turn 371 split keeps
-// the OpenGL picture where it was.
-  if (plain < 0.5)
+// lands at 0.93, 1.5 at 0.99, and only past that does it reach white). Turn 767: the GL 3D programs take it too
+// with uVkLook (REG2_3D_GLVK); the post pass's own roll-off (turn 760) then works on the result in both.
+  if (plain < 0.5 && uVkLook > 0.5)
   {
     vec3 hi = max(colour - vec3(0.80), vec3(0.0));
     colour = min(colour, vec3(0.80)) + 0.20 * (vec3(1.0) - exp(-hi / 0.20));

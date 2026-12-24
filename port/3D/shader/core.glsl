@@ -55,6 +55,18 @@ uniform float uShadowNearTexel;
 uniform float uLightNearExtent;
 uniform vec2 uLightNearDepth;
 #endif
+// Turn 767: the GL 3D programs take the Vulkan lighting extras — the ambient GI hemisphere, the lamps' one bounce
+// and shadow fill, the sun's bounce, the soft graded shadows and the highlight shoulder — through one runtime weight
+// (`REG2_3D_GLVK`, default 1; 0 returns the OpenGL look of turns 293/363/371). The Vulkan programs fold it to 1.0 at
+// compile time, the top-down scene shader (which defines neither REG2_VK_UNIFORMS nor REG2_GL_VKLOOK) to 0.0, so
+// both keep the picture they had.
+#ifdef REG2_VK_UNIFORMS
+#define uVkLook 1.0
+#elif defined(REG2_GL_VKLOOK)
+uniform float uVkLook;
+#else
+#define uVkLook 0.0
+#endif
 // One lamp: the falloff, the height it stops at (a headlight does not light a bridge over it), and — for a lamp
 // that throws a beam — the cone plus the glow at its source, nothing behind it. This is the arithmetic the
 // top-down renderer's LightSum has always used, moved here so the 3D view cannot differ from it.
@@ -423,14 +435,11 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
 // The 3D view's penumbra: it widens as the sun gets low (the apparent disc of a low sun is a wider light, and a
 // long shadow's edge is further from what cast it), under the moon (uShadowSoft) and toward the far box (widen).
 // The disk's radius is in texels; the ramp is the world width of that radius, so the edge matches the tap spread.
-#ifdef REG2_VK_UNIFORMS
 // Turn 657: a wider penumbra in the Vulkan programs — at noon the disk was 1.6 texels (about 1 cm on the near
 // cascade), which read as a razor-cut edge wherever a sunlit face met its shadow (the user's "światło jest zbyt
-// ostre"). Twice the disk by day, and the low-sun term stays on top of it.
-    float daySoft = 1.0 + 1.0 * (1.0 - uNight) + 0.9 * (1.0 - uNight) * clamp((0.78 - uSunDir.z) / 0.30, 0.0, 1.0);
-#else
-    float daySoft = 1.0 + 0.9 * (1.0 - uNight) * clamp((0.78 - uSunDir.z) / 0.30, 0.0, 1.0);
-#endif
+// ostre"). Twice the disk by day, and the low-sun term stays on top of it. Turn 767: the GL 3D programs take it
+// too through uVkLook (REG2_3D_GLVK); the top-down view's map lookup folds uVkLook to 0 and keeps its own disk.
+    float daySoft = 1.0 + uVkLook * (1.0 - uNight) + 0.9 * (1.0 - uNight) * clamp((0.78 - uSunDir.z) / 0.30, 0.0, 1.0);
     float radius = max(uShadowSoft, 1.0) * max(daySoft, 1.0) * (1.0 + 1.4 * widen) * 1.6;
     float ang = ShadowIgn() * 6.2831853;
     float ca = cos(ang), sa = sin(ang);
@@ -461,11 +470,10 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
   float spacing = max(uShadowSoft, 1.0) * (1.0 + 1.4 * widen);
 // The vulkan3d programs (#define REG2_VK_UNIFORMS) grade a tap from lit to shaded across the world width of one map
 // texel instead of taking a hard step: the 25 taps then make a soft penumbra, where a hard step left a stippled
-// 1-bit edge from the rotated kernel (the fixed grain on a road) and a shadow that reads as a cut-out. The GL
-// programs keep the step, so the OPENGL look stays what it was (turn 363).
-#ifdef REG2_VK_UNIFORMS
+// 1-bit edge from the rotated kernel (the fixed grain on a road) and a shadow that reads as a cut-out. Turn 767: the
+// GL 3D programs take the same grading through uVkLook (REG2_3D_GLVK); the top-down scene shader folds it to 0 and
+// keeps the step (turn 363).
   float soft = max((2.0 * extent * texel) * spacing * 1.6 / range, 1e-5);
-#endif
   float lit = 0.0;
 // The kernel's radius is the device's (WithCore substitutes REG2_PCF_RADIUS): 2 is the 5x5 desktop kernel, 1 the
 // 3x3 a phone takes (9 taps instead of 25, twice per pixel for the two cascades).
@@ -476,12 +484,8 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
       vec2 g = vec2(float(x), float(y)) * spacing;
       vec2 offset = vec2(g.x * ca - g.y * sa, g.x * sa + g.y * ca) * texel;
       float depth = textureLod(map, uv + offset, 0.0).r;
-#ifdef REG2_VK_UNIFORMS
-      float d = depth - (z + offset.x * kx + offset.y * ky - bias);
-      lit += clamp(0.5 + d / soft, 0.0, 1.0);
-#else
-      lit += step(z + offset.x * kx + offset.y * ky - bias, depth);
-#endif
+      float tap = depth - (z + offset.x * kx + offset.y * ky - bias);
+      lit += uVkLook > 0.5 ? clamp(0.5 + tap / soft, 0.0, 1.0) : step(0.0, tap);
     }
   }
   return lit / float((2 * REG2_PCF_RADIUS + 1) * (2 * REG2_PCF_RADIUS + 1));
@@ -736,9 +740,10 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
 // close to the road lights far past its shadow cone, and the cutoff inside the pool read as the shadow being
 // cut off halfway across the street.
   float fade = smoothstep(0.004, 0.05, edge);
-#if defined(REG2_VK_UNIFORMS)
-  strength = 1.0;
-#endif
+// Turn 767: at strength 1.0 the map takes the whole lamp and the Vulkan bounce (kLampShadowFill in lighting.glsl)
+// puts a share of what was blocked back; the GL 3D programs do the same with uVkLook (REG2_3D_GLVK), the GL
+// top-down keeps kLampShadowStrength.
+  strength = mix(strength, 1.0, uVkLook);
 // reG2-3D (turn 387): how much of a light its own shadow takes away. At 1.0 the map takes the whole lamp, so a
 // pedestrian or a car inside a pool was a black cut-out — at night the lamp is the only light there is. The lit
 // surroundings scatter a share of it back into the shade, so the map takes `strength` of the lamp and the shadow

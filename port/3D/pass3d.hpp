@@ -333,6 +333,8 @@ struct LightUniforms
     GLint mAmbientSky, mAmbientGround, mAmbientHemi;
     // The clock's night weight (0 day, 1 full night) and how wide the directional shadow's penumbra is this frame.
     GLint mNight, mShadowSoft, mSunStrength;
+    // Turn 767: the weight of the Vulkan lighting extras in the GL 3D programs (REG2_3D_GLVK; see core.glsl uVkLook).
+    GLint mVkLook;
     GLint mLightRight, mLightUp, mLightFwd, mLightDepth, mLightExtent, mLightCentre, mShadowMap, mShadowTexel;
     GLint mLightNearExtent, mLightNearDepth, mShadowNearMap, mShadowNearTexel;
     // The lamp atlas and the projection of the pass being drawn (the scalar ones are the vertex stage's ProjectLamp).

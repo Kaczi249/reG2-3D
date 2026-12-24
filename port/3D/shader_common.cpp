@@ -49,6 +49,12 @@ std::string VersionHeader(bool es)
     {
         header += "#define REG2_LOW 1\n";
     }
+    // Turn 767: the GL 3D programs compile the Vulkan lighting extras (ambient GI hemisphere, the lamps' bounce and
+    // shadow fill, the sun's bounce, the soft graded shadows, the highlight shoulder) behind the runtime weight
+    // `uVkLook` (REG2_3D_GLVK, default 1; 0 = the OpenGL look of turns 293/363/371). A program that does not upload
+    // the uniform sees 0 and keeps the old picture; the top-down scene shader has its own header and never sees the
+    // define at all.
+    header += "#define REG2_GL_VKLOOK 1\n";
     return header;
 }
 

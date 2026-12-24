@@ -2283,3 +2283,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      (góra 1 px), wpn_4/5 (+2 mm szerokości), wpn_0 (iglica/beavertail 3 px), wpn_7 (końcówka/cewka), wpn_8 (zbiornik),
      wpn_2 (rurka 1 px, 8 tri zapasu); zdrowe: open/inverted/degenerate 0, luki SUPPORT 0.06–1.95 mm, brak
      widocznych twarzy współpłaszczyznowych. Arkusz: `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`.
+767. Parytet oświetlenia OpenGL z Vulkanem: audyt `#ifdef REG2_VK_UNIFORMS` (ambient GI z wypieczoną widocznością nieba,
+     bounce i shadow fill lamp, bounce słońca, miękkie stopniowane cienie, garb 0.80) i jedno waga runtime `uVkLook`
+     w `core.glsl`/`lighting.glsl` (`REG2_GL_VKLOOK` w `VersionHeader`, `REG2_GL_WORLD` tylko dla programu świata — czyta
+     `uAoUp.g`; Vulkan zwija do 1.0, widok top-down do 0.0), `LightUniforms::mVkLook` + `REG2_3D_GLVK` (domyślnie 1).
+     Ten sam kadr z obu backendów (`REG2_3D_VULKANBOTH=1`): średnie |diff| GL vs Vulkan 5.28 → 1.23 (południe), 5.01 →
+     1.00 (zmierzch), 5.80 → 0.31 (noc); koszt w szumie ±0.3 ms (23.77 vs 23.81 i 24.28 vs 24.02 ms okresu). Zostaje:
+     bloom GL (16 próbek) vs wypełnienie GI Vulkana (8) w passie post.

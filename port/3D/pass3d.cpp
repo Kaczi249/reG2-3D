@@ -3097,6 +3097,7 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mAmbientHemi = PortShader::Uniform(gl, program, "uAmbientHemi");
     pUniforms->mShadeLo = PortShader::Uniform(gl, program, "uShadeLo");
     pUniforms->mModern = PortShader::Uniform(gl, program, "uModern");
+    pUniforms->mVkLook = PortShader::Uniform(gl, program, "uVkLook");
     pUniforms->mNight = PortShader::Uniform(gl, program, "uNight");
     pUniforms->mShadowSoft = PortShader::Uniform(gl, program, "uShadowSoft");
     pUniforms->mSunStrength = PortShader::Uniform(gl, program, "uSunStrength");
@@ -3289,7 +3290,19 @@ struct FrameValues
     const LampSlot* mpProjection;
     float mLampPass;
     float mLampShadowTexel;
+    // Turn 767: the weight of the Vulkan lighting extras in the GL 3D programs (REG2_3D_GLVK, 0 = the OpenGL look of
+    // turns 293/363/371). The Vulkan programs fold it to 1.0 at compile time, so only the GL upload reads it.
+    float mVkLook;
 };
+
+// Turn 767: REG2_3D_GLVK=0 turns the GL 3D programs' Vulkan lighting extras off (ambient GI hemisphere, the lamps'
+// bounce and shadow fill, the sun's bounce, the soft graded shadows, the highlight shoulder). Read every frame, so
+// the test API's `env` flips it in one process.
+float VkLookWeight()
+{
+    const char* pSwitch = getenv("REG2_3D_GLVK");
+    return (pSwitch && *pSwitch) ? (atof(pSwitch) > 0.0 ? 1.0f : 0.0f) : 1.0f;
+}
 
 // REG2_3D_NOSHADOWMAPS=1: the shading samples no shadow map (the sun's and the lamps' texel sizes are zero). A
 // measurement switch: the Vulkan world pass has no depth passes until V3 (docs-3d/VULKAN-3D.md), so the GL picture
@@ -3355,6 +3368,7 @@ void FillFrameValues(FrameValues* p)
     p->mLampPass = sLampShadowPass ? 1.0f : 0.0f;
     p->mLampShadowTexel =
         (!NoShadowMaps() && sLampShadowCreated) ? 1.0f / static_cast<float>(LampShadowSize()) : 0.0f;
+    p->mVkLook = VkLookWeight();
 }
 } // namespace
 
@@ -3547,6 +3561,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform3f(uniforms.mAmbientGround, sun.mAmbientGround.mX, sun.mAmbientGround.mY, sun.mAmbientGround.mZ);
     gl.glUniform1f(uniforms.mAmbientHemi, sun.mAmbientHemi);
     gl.glUniform1f(uniforms.mShadeLo, sun.mShadeLo);
+    gl.glUniform1f(uniforms.mVkLook, v.mVkLook);
     gl.glUniform1f(uniforms.mNight, sNight);
     gl.glUniform1f(uniforms.mShadowSoft, v.mShadowSoft);
     gl.glUniform1f(uniforms.mSunStrength, sun.mStrength);

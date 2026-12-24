@@ -425,6 +425,10 @@ const char* kDepthVS = PortShaderText::kWorldDepthVert;
 const char* kDepthFS = PortShaderText::kWorldDepthFrag;
 
 const std::string kFS = std::string(
+    // Turn 767: the GL world program is the one GL 3D program that binds the baked AO volumes (units 10/11 in Draw),
+    // so the ambient GI's sky visibility reads `uAoUp.g` here as the Vulkan world program does (REG2_VK_AO there);
+    // the models and sprites keep the 0.85 fallback, like the Vulkan model program.
+    "#define REG2_GL_WORLD 1\n"
     "in vec3 vNrm;\n"
     "in vec3 vWorld;\n"
     "in vec2 vUv;\n"
