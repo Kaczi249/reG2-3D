@@ -27290,3 +27290,33 @@ bone's own frame at the four sides in the open and grip poses — the thumb lies
 inner face (it was a stub off the palm's side), the four fingers have their own lengths and thicknesses, the knuckles
 stand 0.3–0.7 mm proud of the back of the hand, and with `wpn_0` in the fist the thumb's distal half presses the
 grip's front face.
+
+## Turn 785 — audyt wydajności (CPU / GPU / RAM) i wstępny plan optymalizacji
+
+Bez zmian w kodzie gry. Pomiar ukrytym biegiem (`bil`, `tp 44.5 102`, TPP, dist 4, 2560×1440, `REG2_3D_PROF`,
+`REG2_3D_STATS`, `REG2_3D_VKGPU`): domyślny **OpenGL** to 9,35 ms CPU/klatkę w dzień i 15,1 ms nocą — `[prof]`
+passes 11,6–12,0 ms (dzień: models 4,3–4,7, near shadow 1,8–2,0, reflection 1,3–1,5, world 0,4–0,5; noc: lamp
+shadows 3,6–3,8 do tego), 1895 batchy i 3026–5098 drawów modeli (7783–13220 uniformów) na klatkę. **Vulkan**:
+GPU 2,1 ms dzień / 2,6 ms noc (sky+world 1,68–2,18, models 0,15–0,22, post 0,19–0,21, copy 0,04), CPU 4,96 ms.
+**RAM**: RSS 518 MB (`heap` 281 MB) — kopie CPU świata na desktopie zawsze (`sBatchVerts` 38 MB + `sPickTris`
+28,6 MB + kafle/bump 50,8 MB = ~117 MB), mapka 33,6 MB (po t783); **VRAM**: cienie 2×8192² + 4096² D32F = 604 MB
+(Vulkan) / ~537 + 67 MB (GL), GL VBO + tekstury kafli ~90–106 MB nieużywane w trybie Vulkan, Vulkan ~91 MB.
+Pomiary GPU robione przy 3–4 zaległych ukrytych instancjach z poprzednich sesji (kontencja GPU 71 %), stąd
+`wait` w Vulkanie 16 ms przy 2,1 ms roboty GPU.
+
+Znaleziska: (1) GL `models` 4,3–4,7 ms to koszt ~5000 drawów (per mesh per instancja) + liniowe skany
+`sSpriteTextures` (`FindSpriteEntry`/`FindSpriteTexture`, `models3d_draw.cpp`); (2) nocą lamp shadows 3,6–6,0 ms —
+stagger `VKLAMPPERIOD` działa tylko w Vulkanie, a `PortWorld3D::Draw` iteruje 9866 batchy w każdym z 16 passów;
+(3) bliska kaskada 8192² przerysowywana co klatkę, gdy ruszy się dowolny caster; (4) odbicie GL w pełnej
+rozdzielczości (Vulkan ma 1/2); (5) niebo (raymarch 16 kroków × 5 oktaw) rysowane przed geometrią na cały ekran
+(overdraw); (6) batchy świata bez sortu front-to-back; (7) cień chmur 3 oktawy na piksel; (8) nieprzezroczyste tło
+pauzy (`kBackdropShade 0xFF303030`) nie zatrzymuje passów 3D; (9) w tle wisiały 3 zaległe ukryte instancje (10 h,
+~200 % CPU) i log testowy 280 MB (`REG2_3D_TESTPED` co klatkę z `fflush`).
+
+Plan (etapy 0–4, kolejność i szacunki) w [AUDIT-OPT.md](AUDIT-OPT.md): Etap 0 przyrządy (`REG2_3D_MEM`, `wait`
+w `[prof]`); Etap 1 RAM bez zmiany obrazu (`VulkanRetain` tylko przy RENDERER=Vulkan −89 MB, zwolnienie/kompakt
+`sPickTris` −20–28 MB, w Vulkan-only nie budować GL VBO/tekstur świata −~106 MB VRAM, jedna mapka zamiast dwóch
+−17 MB, hash sprite'ów + eviction); Etap 2 CPU (stagger lamp + indeks klastrowy batchy, draw calls modeli
+instancing/grupowanie, odbicie 1/2, Vulkan fence zamiast wait, pytanie o domyślny Vulkan na desktopie); Etap 3 GPU
+(niebo po geometrii z testem głębi, sort front-to-back, cień chmur jako tekstura, A/B 8192 → 4096); Etap 4
+pauza/minimalizacja. Nic nie zmienione w kodzie; otwarte pytania w AUDIT-OPT.md §7.

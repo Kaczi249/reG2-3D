@@ -2394,3 +2394,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      (rurka siedziała w środku dłoni i nie była widoczna), zaokrąglony koniec dłoni (dwa dodatkowe pierścienie
      `PALM`), poduszka thenaru pod nowym korzeniem kciuka; otwieranie kciuka 0.35/0.25 rad o x i 0.42 rad o z
      (`JointPose`, `pedpose.py`), `dump_spec` zapisuje `ground_lift`. Pojedynczy model peda 42 013 → 42 741 tris.
+- 785: audyt wydajności (CPU/GPU/RAM) i wstępny plan — dokument `AUDIT-OPT.md`. Pomiar (bil, 44.5 102, TPP, dist 4,
+   2560×1440): OpenGL 9,35 ms CPU/klatkę dzień i 15,1 noc (`[prof]` passes 11,6–12,0: models 4,3–4,7, lamp shadows
+   3,6–3,8 nocą, near shadow 1,7–2,0, reflection 1,3–1,5, world 0,5; 1895 batchy, 3026–5098 drawów); Vulkan GPU
+   2,1/2,6 ms, CPU 4,96 ms; RSS 518 MB (`heap` 281 MB: kopie CPU świata ~117 MB); VRAM cienie 604 MB (2×8192² +
+   4096²). Plan: etap 0 przyrządy (`REG2_3D_MEM`), etap 1 RAM bez zmiany obrazu (`VulkanRetain` tylko przy
+   Vulkanie −89 MB, `sPickTris` 28,6 MB po `BuildWorldMap`, GL VBO/kafle nieużywane w Vulkanie −106 MB VRAM, mapka
+   jedna −17 MB, hash sprite'ów), etap 2 CPU (stagger lamp + indeks klastrowy, draw calls modeli, odbicie 1/2,
+   fence), etap 3 GPU (niebo po geometrii, sort front-to-back, cień chmur jako tekstura, A/B 8192→4096), etap 4
+   pauza/minimalizacja. Kodu gry nie zmieniano.
