@@ -65,10 +65,12 @@ uniform vec4 uFaceShadeB;
 // Turn 651: with MODERN LIGHTING on the lid and the sloped faces are drawn unshaded — the sun, its shadow and the
 // ambient light shade them, so a sloped road is no darker than the flat one beside it and the tiles the map paints
 // shaded under an elevated connector do not read as its shadow. Vertical faces keep the original's wall shading;
-// classic lighting keeps every baked face colour.
+// classic lighting keeps every baked face colour. Turn 772: only a face turned UP is the top-down view's lid and
+// skips its face colour; a face turned down is a ceiling the map never draws (the fill carries the shade of the
+// brick wall its tile came from), and drawing it unshaded hung a full-brightness slab over dark walls.
 float SceneFaceShade(float code, vec3 normal)
 {
-  if (uModern > 0.5 && abs(normal.z) > 0.2) { return 1.0; }
+  if (uModern > 0.5 && normal.z > 0.2) { return 1.0; }
   if (code >= 0.0) { return code; }
   int idx = int(-code + 0.5) - 1;
   if (idx < 0 || idx > 7) { return 1.0; }
@@ -109,7 +111,9 @@ float SceneOcclusion(vec3 normal, vec3 world)
   w /= ws;
   vec3 p = (floor(world * 64.0) + 0.5) / 64.0;
   float occ = 0.0;
-  if (w.z > 0.01 && n.z > 0.0)
+  // Turn 772: the up volume is sampled for a face turned down as well — the solid mass above a ceiling is what
+  // occludes it, and skipping the lookup left every ceiling in an enclosed storey as unoccluded as an open field.
+  if (w.z > 0.01)
   {
     occ += w.z * textureLod(uAoUp, (vec3(p.xy, world.z) * 2.0 + 0.5) / uAoGrid, 0.0).r;
   }

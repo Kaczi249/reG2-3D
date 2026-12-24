@@ -94,14 +94,19 @@ bool CoveredBox(int from, int to, float minX, float maxX, float minY, float maxY
 int CoveredBoxFacing(int from, int to, float minX, float maxX, float minY, float maxY, float minZ, float maxZ,
                      float nx, float ny, float nz);
 
+// The shade of a face the bake rebuilt itself when the fill file names no face-shade group: the 3D takes the shade
+// from the face's normal instead. Every other negative shade is the group code -(group + 1) itself (the game's
+// face-shade groups, PortPass3D::FaceShadeGroups: 0 the -x wall .. 4 the lid .. 7 an east slope).
+extern const float kBakeShadeFromNormal;
 // One triangle as the game produced it: world corners in level cells, UV in the tile's pixels, and the STexture the
 // game would have sampled (its identity, not a copy). `alpha` is the game's own answer to whether the tile is drawn
 // with a cut-out: lamp posts, fences and scaffolding have transparent pixels. `shade` is the per-face colour the
 // game's own draw call passed for it (MapRenderer's set_shading_lev face colour, 0..1: the top-down scene shader
-// multiplies the tile's art by it), or -1 for a face the bake rebuilt itself (no draw call: the 3D takes the shade
-// from the face's normal instead). Returns false when no bake is running.
+// multiplies the tile's art by it); a face the bake rebuilt itself passes kBakeShadeFromNormal (no draw call: the
+// shade comes from the face's normal) or a group code from the fill file's `shade` column. Returns false when no
+// bake is running.
 bool CaptureTriangle(const void* pTexture, const float world[3][3], const float uv[3][2], bool alpha,
-                     float shade = -1.0f);
+                     float shade = kBakeShadeFromNormal);
 // The bake's own faces (a wall the game's renderer culled and the bake rebuilt) go through the same capture; this
 // marks them so a dump can tell them from the game's own triangles.
 void SetCaptureFromBake(bool fromBake);

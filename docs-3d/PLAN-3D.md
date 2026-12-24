@@ -2355,3 +2355,14 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      zasięg 10 komórek, stożek 0.20 rad, linia bez ścian (krok 0.05, promień 0.06), lead (prędkość celu × czas lotu
      kuli, max 2.5), kamera celowania: wysięgnik −22 %, soczewka −16 %, 0.13 na prawe ramię, sztywny follow 18 ms,
      wejście 0.04 s / wyjście 0.09 s.
+
+780. Sufit z `gap:ceiling` przestał świecić nad ciemnymi ścianami: w bil 43..45 × 100 poziom 3 kafel 165 (cegła
+     korytarza) był 2× jaśniejszy od ścian (40.7/29.9/18.6 vs 21.5/17.5/13.3). Trzy przyczyny: `SceneFaceShade`
+     dawał 1.0 każdemu poziomemu licu (`abs(normal.z) > 0.2`, reguła z t651 pisana pod lidy) — także sufitowi, choć
+     mapa go nie rysuje; bake brał shade z normalnej (poziome → 1.0), więc fill nie mógł nieść koloru ściany, której
+     przedłuża; `SceneOcclusion` próbkował wolumen AO „w górę" tylko dla `n.z > 0`, więc sufit miał ao = 1.0.
+     Teraz: nowa kolumna `shade` w CSV (grupa `MapRenderer::set_shading_lev`: 0 -x, 1 +x, 2 +y, 3 -y, 4 lid) —
+     `ceiling_tile` zwraca ją razem z kaflą, loader bake'u przekazuje `-(grupa+1)` do `CaptureTriangle`
+     (`kBakeShadeFromNormal` = brak), `SceneFaceShade` unshaded tylko dla `normal.z > 0.2`, a AO „w górę" liczone
+     też dla lic zwróconych w dół. Pomiar: sufit 22.7/16.7/10.4 kontra ściany 21.5/17.4/13.3 i 17.0/13.8/10.5
+     (1.06×, było 1.91×); ulice, dachy i ściany bez zmian; 17 map bez zmian liczby rzędów (64 287).

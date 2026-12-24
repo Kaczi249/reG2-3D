@@ -27112,3 +27112,45 @@ and its target depends on nothing but the aim mode held, so the picture no longe
 zoom's 0.10 / 0.16 s easing and `port_MouseRightDown` are gone). `state` reports `aim=` (0..1). Measured: `aim=0.00` ->
 `aim=1.00` while the button was held, `aim=0.00` after it; the shots show the body left of the crosshair and the street
 closer.
+
+## Turn 780 — the ceiling fill is no longer a lit slab over dark walls (its shade is the brick wall's, and the up AO volume reaches a face turned down)
+
+**What was wrong** (the user's screenshot of the bil start passage, 43..45 × 100 at level 3): the ceiling fill
+(`gap:ceiling`, tile 165, the passage's own brick) came out about **2× brighter** than the walls beside it — measured
+in a hidden run at `tp 44.5 100.5`, yaw 0°, pitch 0.5 rad, h 14: ceiling **40.7/29.9/18.6**, the same tile on the
+left wall **21.5/17.5/13.3** and on the right **16.9/13.7/10.5**. Three causes, all on the same face:
+
+1. `SceneFaceShade` (lighting.glsl) returned 1.0 for **any** horizontal face with `uModern` on (`abs(normal.z) >
+   0.2`) — the turn-651 rule written for the top-down view's lids and slopes. A ceiling is a face the map never
+   draws, so it got no face colour at all where the walls kept the game's (`mColourT1..T3`: 0.57..0.84 in bil) —
+   a ×1.5.
+2. The bake gave every face it built the shade from its normal, and a horizontal one became 1.0
+   (`world3d.cpp`), so there was no way for a fill to carry the colour of the surface it continues.
+3. `SceneOcclusion` sampled the up AO volume only for `n.z > 0`; a down-facing face got **ao = 1.0** — a ceiling
+   inside an enclosed storey was as unoccluded as an open field. With the GI giving an underside the ground bounce
+   whole (`uAmbientGround` 0.85/0.77/0.62 at noon) the ambient term came out ~1.6× the walls'.
+
+**Fix.**
+- `tools/editor3d/mapeditor3d.py`: `ceiling_tile` returns `(tile, mode, shade)` — the face-shade group of the map
+  face the tile came from (`SIDE_GROUP`: 0 -x, 1 +x, 2 +y, 3 -y, 4 the lid; None for the map's common wall);
+  `fill_record(..., shade=)`, `write_edits`/`read_edits` and `EDIT_COLUMNS` carry it as the new last CSV column
+  `shade` (blank = derive from the normal). `auto_fill` fills it for `SIDE_UNDER` only — wall and floor fills keep
+  the normal rule, which already matches the walls they continue.
+- `port/3D/world3d_bake.cpp`: the loader reads `shade` (a single digit 0..7) and passes `-(group + 1)` to
+  `CaptureTriangle`; `kBakeShadeFromNormal` (-100) stays the "derive from the normal" code.
+- `port/3D/world3d.cpp` / `world3d_capture.hpp`: `CaptureTriangle` keeps the shade it is given (`mShade = shade`
+  instead of forcing -1 for every bake face) and the shade-resolution branch passes a negative group code through
+  untouched.
+- `port/3D/shader/lighting.glsl`: `SceneFaceShade` — the unshaded lid rule applies to up-facing faces only
+  (`normal.z > 0.2`); `SceneOcclusion` — the up volume is sampled whenever `w.z > 0.01` (the `n.z > 0` gate gone),
+  so a ceiling takes the occlusion of the mass above it.
+
+**Measured.** 17 maps 64 287 rows unchanged (the `shade` column is the only change; `autofill.py` reproduces
+`assets/facefills/bil.csv` byte for byte, round trip through `read_edits`/`write_edits` identical). bil 4 398
+(`gap:ceiling` 2 072: shade 4 `× 1 649`, 0 `× 81`, 1 `× 65`, 3 `× 56`, 2 `× 44`, blank `× 177`). Hidden run (API 4613,
+new build): `map edits: 4398 of 4398 faces painted from data/facefills_bil.csv (0 skipped)`, geometry report 0 off
+the level grid. Same camera as the "before": ceiling **22.7/16.7/10.4** against the left wall 21.5/17.4/13.3 and
+the right 17.0/13.8/10.5 — **1.06×** the walls (was 1.91×); the passage's brick ceiling now reads as a dark vault
+over the walls. Street view (`tp 116.5 130.5`, h 12, clear): roads, roofs and walls unchanged (the rule touches
+only faces turned down). The tunnel under the deck (116.5, 152.5) keeps its deck underside; its ceiling sits over
+an open storey, so the up-volume AO there is 1.0 as before.

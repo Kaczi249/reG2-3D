@@ -1338,6 +1338,9 @@ namespace
 bool sCaptureFromBake;
 }
 
+// The shade that sends a face the bake rebuilt to its normal (world3d_capture.hpp): below every group code.
+const float kBakeShadeFromNormal = -100.0f;
+
 void KeyCaptured(int from, const void* pTexture, const void* pKey)
 {
     for (size_t i = static_cast<size_t>(from); i < sCaptured.size(); i++)
@@ -1384,7 +1387,7 @@ bool CaptureTriangle(const void* pTexture, const float world[3][3], const float 
     triangle.mTexture = pTexture;
     triangle.mAlpha = alpha;
     triangle.mBake = sCaptureFromBake;
-    triangle.mShade = sCaptureFromBake ? -1.0f : shade;
+    triangle.mShade = shade;
     memcpy(triangle.mWorld, world, sizeof(triangle.mWorld));
     memcpy(triangle.mUv, uv, sizeof(triangle.mUv));
     // A lit sign tile: a coloured light at the face, one per sign (PortLights merges its faces). Every triangle of the
@@ -2411,9 +2414,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         }
         // The face's shade code: the colour the game's own draw call gave the face, mapped to its live group; a face
         // the bake rebuilt itself takes its group from its normal the way the top-down view's axis faces are
-        // coloured (a horizontal face is unshaded: the ground and the roofs are drawn 255).
+        // coloured (a horizontal face is unshaded: the ground and the roofs are drawn 255) unless the fill file named
+        // the group of the map face its tile came from (kBakeShadeFromNormal is the only "derive" code, below -8).
         float shadeCode = triangle.mShade;
-        if (shadeCode < 0.0f)
+        if (shadeCode <= -99.0f)
         {
             const float anx = fabsf(nx), any = fabsf(ny), anz = fabsf(nz);
             if (anz >= 0.75f)
@@ -2428,6 +2432,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             {
                 shadeCode = ny > 0.0f ? -3.0f : -4.0f;
             }
+        }
+        else if (shadeCode < 0.0f)
+        {
+            // A group the fill file named: already -(group + 1), the code the game's own faces get below.
         }
         else
         {

@@ -1321,7 +1321,7 @@ bool Bake()
             // Rows are read by column name off the header; a file whose first line is not a header is the older
             // positional form x,y,level,side,tile,word.
             int colX = 0, colY = 1, colLevel = 2, colFace = 3, colTile = 4, colWord = 5;
-            int colRotation = -1, colFlip = -1, colSlope = -1, colKind = -1;
+            int colRotation = -1, colFlip = -1, colSlope = -1, colKind = -1, colShade = -1;
             bool newFormat = false;
             char line[512];
             if (fgets(line, sizeof(line), pEdits))
@@ -1345,6 +1345,7 @@ bool Bake()
                         else if (strcmp(cols[c], "slope") == 0) colSlope = c;
                         else if (strcmp(cols[c], "word") == 0) colWord = c;
                         else if (strcmp(cols[c], "kind") == 0) colKind = c;
+                        else if (strcmp(cols[c], "shade") == 0) colShade = c;
                     }
                     newFormat = colX >= 0 && colY >= 0 && colLevel >= 0 && colFace >= 0 && colTile >= 0;
                 }
@@ -1372,6 +1373,7 @@ bool Bake()
                 int rotation = 0;
                 int flip = 0;
                 bool rampFaceFlag = false;
+                float shade = PortWorld3D::kBakeShadeFromNormal;
                 u16 word = 0;
                 if (newFormat)
                 {
@@ -1379,6 +1381,13 @@ bool Bake()
                     flip = atoi(CsvField(fields, n, colFlip)) != 0 ? 1 : 0;
                     rampFaceFlag = strcmp(CsvField(fields, n, colSlope), "ramp") == 0;
                     word = static_cast<u16>((tile & 0x3FF) | (flip << 13) | (rotation << 14));
+                    // The face-shade group of the map face the tile came from (0..7, blank when unknown): the top-down
+                    // view paints that tile in this colour, so a ceiling of brick hangs as dark as the brick walls.
+                    const char* pShade = CsvField(fields, n, colShade);
+                    if (pShade[0] >= '0' && pShade[0] <= '7' && pShade[1] == '\0')
+                    {
+                        shade = -static_cast<float>(pShade[0] - '0' + 1);
+                    }
                 }
                 else
                 {
@@ -1655,7 +1664,7 @@ bool Bake()
                         triUv[c][0] = uv[k][0];
                         triUv[c][1] = uv[k][1];
                     }
-                    PortWorld3D::CaptureTriangle(pEditTex, triWorld, triUv, cutOut);
+                    PortWorld3D::CaptureTriangle(pEditTex, triWorld, triUv, cutOut, shade);
                 }
                 PortWorld3D::SetCaptureFromBake(false);
                 painted++;

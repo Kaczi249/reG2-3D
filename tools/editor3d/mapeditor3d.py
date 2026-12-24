@@ -777,14 +777,19 @@ def ensure_atlas(style, dump_map, script, game_root, sty_path=None, rebuild=Fals
 
 # The fill data (Turn 662): a plain English CSV read at runtime by the game (port/3D/world3d_bake.cpp), so a fix
 # is an edit to the data file and needs no rebuild. One row per face to paint:
-#   x,y,level,face,tile,rotation,flip,slope,kind,source
+#   x,y,level,face,tile,rotation,flip,slope,kind,source,shade
 # face: left|right|top|bottom|lid|underside|diagonal; tile: 1..1023 in the map's .sty; rotation: 0..3 quarter turns
 # of the tile; flip: 0|1 mirror; slope: flat|ramp (ramp = the face follows a ramp block's gradient slope); kind and
-# source are notes for analysis and are ignored by the game's loader. Older files (x,y,level,side,tile,word) still
-# read.
+# source are notes for analysis and are ignored by the game's loader; shade: 0..7 = the game's face-shade group of
+# the map face the tile was taken from (MapRenderer::set_shading_lev as FaceShadeGroups orders it: 0 the -x wall,
+# 1 +x, 2 +y, 3 -y, 4 the lid), blank = the 3D takes the shade from the face's normal. Older files
+# (x,y,level,side,tile,word) still read.
 FACE_NAMES = ["left", "right", "top", "bottom", "lid", "underside", "diagonal"]
-EDIT_COLUMNS = ["x", "y", "level", "face", "tile", "rotation", "flip", "slope", "kind", "source"]
+EDIT_COLUMNS = ["x", "y", "level", "face", "tile", "rotation", "flip", "slope", "kind", "source", "shade"]
 SIDE_KINDS = ("wall", "wall", "wall", "wall", "lid", "under", "diag")
+# A face's shade group (PortPass3D::FaceShadeGroups): the game paints a tile of a wall face in the colour of that
+# wall's direction and a lid in the lid's own.
+SIDE_GROUP = {SIDE_LEFT: 0, SIDE_RIGHT: 1, SIDE_BOTTOM: 2, SIDE_TOP: 3, SIDE_LID: 4}
 
 
 def side_kind(side):
@@ -848,6 +853,8 @@ def read_edits(path):
                     record["flags"] = int(str(row["flags"]).strip(), 16)
                 record["src"] = str(row.get("source") or row.get("src") or "")
                 record["stamp"] = str(row.get("stamp") or "")
+                shade = str(row.get("shade") or "").strip()
+                record["shade"] = int(shade) if shade else None
                 edits.append(record)
             except (KeyError, ValueError, TypeError):
                 continue
@@ -872,9 +879,11 @@ def write_edits(path, edits):
         for e in sorted(edits, key=lambda e: (e["level"], e["y"], e["x"], e["side"])):
             word = e["word"] & 0xFFFF
             side = e["side"]
+            shade = e.get("shade")
             writer.writerow([e["x"], e["y"], e["level"], FACE_NAMES[side] if 0 <= side < len(FACE_NAMES) else "?",
                              word & TILE_MASK, (word >> 14) & 3, 1 if (word & 0x2000) else 0,
-                             e.get("slope") or "flat", e.get("kind") or side_kind(side), e.get("src", "")])
+                             e.get("slope") or "flat", e.get("kind") or side_kind(side), e.get("src", ""),
+                             "" if shade is None else int(shade)])
     os.replace(temp, path)
 
 
@@ -992,9 +1001,10 @@ def solid_wall(m, i, side):
     return (m.word(i, side) & TILE_MASK) != 0 and not (m.word(i, side) | m.word(i, side ^ 1)) & BIT_FLAT
 
 
-def fill_record(m, hit, kind, src="rule", suggest=None):
+def fill_record(m, hit, kind, src="rule", suggest=None, shade=None):
     """One fill record for a face: the tile and the mode the editor's smart suggestion picks, in the layout of the
-    fill file (facefills_<map>.csv). `suggest` = (tile, mode) replaces the smart suggestion."""
+    fill file (facefills_<map>.csv). `suggest` = (tile, mode) replaces the smart suggestion; `shade` = the face-shade
+    group (0..7) of the map face the tile was taken from, None to let the 3D take it from the face's normal."""
     x, y, level, side = hit
     i = m.block_at(x, y, level)
     picked = suggest or suggestion_smart(m, hit)
@@ -1007,7 +1017,7 @@ def fill_record(m, hit, kind, src="rule", suggest=None):
     return {"x": x, "y": y, "level": level, "side": side, "tile": tile, "word": word, "kind": kind,
             "mapword": face_map_word(m, i, side) if i >= 0 else 0, "mode": mode,
             "flags": word & (BIT_WALL | BIT_BULLET | BIT_FLAT), "slope": face_slope(m, i, side), "src": src,
-            "stamp": ""}
+            "stamp": "", "shade": shade}
 
 
 def _real_tile(tile, fallback):
@@ -1233,16 +1243,22 @@ def facade_tile(m, hit):
 
 
 def ceiling_tile(m, hit):
-    """-> (tile, mode) of an underside: the deck's own lid (a thin deck lies right on it, a storey lower), else the
-    nearest wall around the storeys under it, else the map's common wall."""
+    """-> (tile, mode, shade) of an underside: the deck's own lid (a thin deck lies right on it, a storey lower), else
+    the nearest wall around the storeys under it, else the map's common wall. `shade` is the face-shade group of the
+    face the tile came from (SIDE_GROUP, None for the common wall): the top-down view paints that tile in that
+    colour, so a ceiling of brick is as dark as the brick walls it hangs between."""
     x, y, level, _ = hit
     thin, thick = m.block_at(x, y, level - 1), m.block_at(x, y, level)
     for i in (thin if thin >= 0 and block_shape(m.slope[thin]) == "flat" else -1, thick):
         if i >= 0 and not m.lid[i] & BIT_FLAT and _real_tile(m.lid[i], 0):
-            return m.lid[i] & TILE_MASK, (m.lid[i] >> 13) & 7
-    walls = (tile for low in range(level, -1, -1) for side, (dx, dy) in enumerate(NEIGHBOUR)
-             for tile in (wall_tile(m, x, y, low, side), wall_tile(m, x + dx, y + dy, low, side ^ 1)))
-    return next(filter(None, walls), m.common_wall_tile()), 0
+            return m.lid[i] & TILE_MASK, (m.lid[i] >> 13) & 7, SIDE_GROUP[SIDE_LID]
+    for low in range(level, -1, -1):
+        for side, (dx, dy) in enumerate(NEIGHBOUR):
+            for spot in ((x, y, low, side), (x + dx, y + dy, low, side ^ 1)):
+                tile = wall_tile(m, *spot)
+                if tile:
+                    return tile, 0, SIDE_GROUP[spot[3]]
+    return m.common_wall_tile(), 0, None
 
 
 def deck_ceiling_above(m, i, alpha):
@@ -1305,13 +1321,15 @@ def auto_fill(m, alpha=None):
     out = []
     for hit in faces:
         side = hit[3]
+        shade = None
         if side == SIDE_LID:
-            kind, tile = "bridge:road", floor_lid_tile(m, m.block_at(*hit[:3]), alpha)
+            kind, suggest = "bridge:road", floor_lid_tile(m, m.block_at(*hit[:3]), alpha)
         elif side == SIDE_UNDER:
-            kind, tile = "gap:ceiling", ceiling_tile(m, hit)
+            tile, mode, shade = ceiling_tile(m, hit)
+            kind, suggest = "gap:ceiling", (tile, mode)
         else:
-            kind, tile = "gap:wall", (facade_tile(m, hit), 0)
-        out.append(fill_record(m, hit, kind, suggest=tile))
+            kind, suggest = "gap:wall", (facade_tile(m, hit), 0)
+        out.append(fill_record(m, hit, kind, suggest=suggest, shade=shade))
         if side < SIDE_LID:
             out[-1]["slope"] = "flat"  # a slope without a tile is inside the wall too
     out.extend(under_deck_floors(m, alpha, set(faces)))
