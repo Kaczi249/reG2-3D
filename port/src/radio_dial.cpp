@@ -18,6 +18,7 @@
 #include "saves.hpp"
 #include "settings.hpp"
 #include "sound_obj.hpp"
+#include "weapon_wheel.hpp"
 #include "winmain.hpp"
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -268,7 +269,21 @@ void StepList(s32 dir)
     const s32 cur = sLock >= 0 ? sLock : Nearest();
     if (cur >= 0)
     {
-        sFreq = sList[(cur + dir + sN) % sN].mFreq;
+        sFreq = sList[((cur + dir) % sN + sN) % sN].mFreq;
+    }
+}
+
+// The arrow keys' and the stick's steps, however many came in one step of the game.
+void StepBy(s32 steps)
+{
+    if (sStyle == 1)
+    {
+        StepList(steps);
+        return;
+    }
+    for (s32 n = SDL_abs(steps); n > 0; n--)
+    {
+        StepKnob(steps);
     }
 }
 
@@ -653,6 +668,11 @@ void Tick(bool wasInCar, bool inCar, bool paused)
     {
         if (sOpen)
         {
+            if (const s32 step = port_RadioStep()) // a press since the last step counts too
+            {
+                StepBy(step);
+                FindLock();
+            }
             const s32 pick = sLock >= 0 ? sLock : Nearest();
             sOpen = false;
             if (pick >= 0 && usable)
@@ -670,7 +690,8 @@ void Tick(bool wasInCar, bool inCar, bool paused)
         }
     }
     sHeldWas = btn;
-    const bool held = btn && usable && (sOpen || t - sHeldSince >= kHoldMs);
+    // Not over the WEAPON WHEEL: both slow the game down and read the right stick.
+    const bool held = btn && usable && (sOpen || (!PortWeaponWheel::Open() && t - sHeldSince >= kHoldMs));
     if (held && !sOpen)
     {
         Collect();
@@ -682,7 +703,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
         sSwitching = false;
         sHaveAngle = false;
         sRepeatDir = 0;
-        port_RadioStep(); // an arrow key down already is the car's
+        port_RadioStep(); // none left over from the last time
         const s32 cur = CurrentIndex();
         sFreq = cur >= 0 ? sList[cur].mFreq : sList[0].mFreq;
         FindLock();
@@ -726,11 +747,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
         }
         if (dir != 0)
         {
-            const s32 cur = sLock >= 0 ? sLock : Nearest();
-            if (cur >= 0)
-            {
-                sFreq = sList[(cur + dir + sN) % sN].mFreq;
-            }
+            StepBy(dir);
         }
         const s32 was = sLock;
         FindLock();
@@ -782,7 +799,7 @@ void Tick(bool wasInCar, bool inCar, bool paused)
     }
     if (dir != 0)
     {
-        StepKnob(dir);
+        StepBy(dir);
     }
     if (sFreq < BottomFreq())
     {
