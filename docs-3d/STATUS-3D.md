@@ -28039,3 +28039,34 @@ two neck joints and the head: `Neck2` 0.20, `Neck` 0.30, `Head` 0.50. Mirrored i
 temporary `[looklog]` line, removed again): a pedestrian at (113.5, 128.0) facing 16° read a target of 0.27–0.55 rad
 (`atan2(3.0, 2.5) − 16° = 34°` = 0.60 rad, × nearK) and its eased look followed to 0.30–0.44; every ped out of the
 4 cells stayed at 0.00. `[models3d] 139 models, 629 262 triangles, 0 failed`.
+
+## Turn 801 — Romero: the cone's sides are an oval, not a wedge cut off at the roof's back edge
+
+**What was wrong** (the user: "boki tyłu kabiny powinny być owalne a nie tak ścięte"). The turn 798 cone was already
+round in section, but its *plan* still started at `roof_back`: the roof held its full width (0.185) to the roof's
+back edge and the tail then tapered from there with `hypot(full0 * (1 - t)^1.30, tip)`. In the top view that is a
+corner at the roof's back edge and a nearly straight diagonal side down to the tip (`0.185 → 0.076` over 11 cm, a
+constant slope), i.e. a wedge with its sides cut off; the section's rail arc also only spanned 80 % of the section
+height, so the flank kept a vertical band under it.
+
+**Fix** (`build_car.py`, gated on `cone_tail_end > 0`, the other seven `rear_wedge` cars byte-identical):
+- the plan is one oval from the middle of the roof (`cone_z0 = lerp(roof_front, roof_back, 0.5)`) to the buried tip:
+  `cone_half(z) = hypot(cone_half0 * (1 - t²)^0.85, cone_tip)` with `cone_half0 = cabin_base_half(cone_z0, 1 −
+  roof_plan_taper)` (0.176) and `cone_tip = max(0.008, 0.02·width)`. Zero slope at the roof's middle (so the roof's
+  own sides are part of the curve — no corner), then the rounded end.
+- the roof's own stations past `cone_z0` take the oval too (`plan = cone_half(zr) / cabin_base_half(zr, 1.0)` in the
+  roof loop of `build_threebox`), so the roof's rear half narrows with the tail instead of staying a slab.
+- the 0.85 power instead of a plain quarter ellipse: the plain ellipse left the tail far too wide (0.119 half at the
+  rear band's end against the sprite's 0.082 + pillar, the C pillars disappearing into it); 0.85 gives 0.0896 there
+  (0.141 at `roof_back`, 0.115 at 0.295, 0.050 at the V apex) and is still oval.
+- `greenhouse_section` with `round_frac`: the rail arc now takes up to 0.92 of the section's height (`h·0.18 → h·0.92`,
+  the horizontal cap relaxes 0.45 → 4.0 so it does not bind) and `rail_w = lerp(radius, half_base − top_w,
+  round_frac)`, so on the tail the arc runs from the deck up to the lid and the vertical band under it is gone.
+
+**Measured.** Romero 4 822 triangles (same face count, 13 materials), box 0.500 × 0.367 × 1.046; `carcheck`: plan IoU
+**0.980**, post yes / split yes, door span 0.012, fleet mean 0.9754, 83 cars **0 flagged**. Fleet build (83 specs, 8
+threads) against HEAD changes **only `car_000.glb`**. `audit_car_models.py`: overhangs **0/83**, `--doubles` **0**,
+`--intersect` **0**, `--overlaps` **339** fleet-wide (**0** on car 0), `--doors` clean; slivers on 0: `car_paint`
+147 → **141**, `car_glass` 57, `car_trim` 14, doors 6 each. `test_build_car.py` passes. Hidden run `[models3d] 139
+models, 629 262 triangles, 0 failed`. Top view against the sprite: the tail's outline curves from the roof to the tip
+with the V rear window and its C pillars in place.

@@ -1611,9 +1611,9 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
     y_top = max(y_top, y_bottom + 0.004)
     h = y_top - y_bottom
     top_w = half_base * max(0.15, min(0.94, top_scale))
-    radius = max(0.0012, min(h * lerp(0.18, 0.80, round_frac),
-                             max(0.0, half_base - top_w) * lerp(0.45, 1.0, round_frac)))
-    rail_w = max(radius, lerp(radius, half_base - top_w, round_frac))
+    radius = max(0.0012, min(h * lerp(0.18, 0.92, round_frac),
+                             max(0.0, half_base - top_w) * lerp(0.45, 4.0, round_frac)))
+    rail_w = max(1e-4, lerp(radius, max(1e-4, half_base - top_w), round_frac))
     y_rail = y_top - radius
     wall_top = top_w + rail_w
 
@@ -6522,6 +6522,22 @@ def build_threebox():
     roof_arc = 0.10
     roof_plan_taper = 0.07
 
+    # Turn 801: the cone's plan is an oval, not a wedge cut off at the roof's back edge (the user: "boki tyłu kabiny
+    # powinny być owalne a nie tak ścięte"). The cabin is widest at the middle of its roof and draws in on a quarter
+    # ellipse from there to the tip, so the roof's own sides are part of the curve and there is no corner where the
+    # roof ends: the old plan held the roof at its full width to `roof_back` and only then started to taper.
+    cone_z0 = lerp(roof_front, roof_back, 0.5)
+    cone_half0 = cabin_base_half(cone_z0, 1.0 - roof_plan_taper * math.sin(math.pi * 0.5))
+    cone_span = max(1e-4, cone_tail_end - cone_z0)
+    cone_tip = max(0.008, width * 0.020)
+
+    def cone_half(z):
+        # A superellipse rather than a plain quarter ellipse: the plain one left the tail as wide as the roof half
+        # way down and the sprite's C pillars vanished into it (0.119 at the rear band's end against the sprite's
+        # 0.082), the 0.85 power keeps the oval's flat-then-round outline at a slimmer tail.
+        t = clamp((z - cone_z0) / cone_span, 0.0, 1.0)
+        return math.hypot(cone_half0 * max(0.0, 1.0 - t * t) ** 0.85, cone_tip)
+
     # The windscreen's front edge, as the sprite draws it. A top-down sprite is a picture of the car from above, so a
     # screen that sweeps round into the pillars has a bowed front edge: its corners start further back than its
     # middle does (tools/spritescan.py: windscreen_bow). The sprite's edge is flat across most of the screen and only
@@ -6678,8 +6694,11 @@ def build_threebox():
             greenhouse.append(station)
         for t in (0.10, 0.30, 0.50, 0.70, 0.90):
             arc = math.sin(math.pi * t)
-            greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * (1.0 + roof_arc * arc),
-                                            1.0 - roof_plan_taper * arc))
+            zr = lerp(roof_front, roof_back, t)
+            plan = 1.0 - roof_plan_taper * arc
+            if cone_tail_end > 0.0 and zr > cone_z0:
+                plan = cone_half(zr) / cabin_base_half(zr, 1.0)
+            greenhouse.append(cabin_station(zr, belt + rise * (1.0 + roof_arc * arc), plan))
         if rear_wedge:
             # A rear window drawn as a V (spritescan.SpriteParts._glass_band apex): the panes narrow and meet at the
             # centre a few rows past the band, the boot behind the tip is short. The screen runs on to that apex and
@@ -6701,12 +6720,6 @@ def build_threebox():
                 # back edge (its own plan there, so the loft has no bulge to step out of) to a rounded tip, and the
                 # section rounds off with it (cabin_section_at: round_frac, and the lid closes from the roof's
                 # slab to a 16 % ridge), the two things that make the tail a cone instead of a pyramid.
-                full0 = cabin_base_half(roof_back, 1.0 - roof_plan_taper * math.sin(math.pi * 0.90))
-                tip = max(0.008, width * 0.020)
-
-                def tail_half(t):
-                    return math.hypot(full0 * (1.0 - t) ** 1.30, tip)
-
                 def tail_station(z, top, half):
                     deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
                     bottom = min(cabin_bottom, deck - 0.016, top - 0.006)
@@ -6716,7 +6729,7 @@ def build_threebox():
                     t = 0.5 * (1.0 - math.cos(math.pi * i / 14.0))
                     z = lerp(roof_back, cone_tail_end, t)
                     deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
-                    greenhouse.append(tail_station(z, lerp(cabin_top, deck - 0.006, rake(t)), tail_half(t)))
+                    greenhouse.append(tail_station(z, lerp(cabin_top, deck - 0.006, rake(t)), cone_half(z)))
             else:
                 for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
                     z = lerp(roof_back, rear_wedge_z, t)

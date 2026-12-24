@@ -2521,3 +2521,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      od własnego zwrotu, skala z odległością 1→0.45, easing 6.5/s) i podaje nowy parametr `look` przez `AddPed` /
      `Instance::mLook` / `BuildBones` / `PrepareJointPose` (`lookYaw = −look`) do `JointPose` (Neck2 0.20, Neck 0.30,
      Head 0.50); lustro w `pedpose.py`, przełącznik `REG2_3D_TESTLOOK=<rad>`; ped 50 009 tris.
+- 801: Romero (0) — boki tyłu kabiny owalne: plan stożka to jedna krzywa od środka dachu
+  (`cone_z0 = lerp(roof_front, roof_back, 0.5)`) do zakopanego końca, `cone_half(z) = hypot(cone_half0 * (1 - t²)^0.85,
+  cone_tip)` (`cone_half0` = plan dachu w `cone_z0`, 0.176) — stacje dachu za `cone_z0` też biorą owal (koniec
+  prostego ścięcia na krawędzi dachu), a potęga 0.85 zamiast ćwierć-elipsy trzyma słupek C sprite'a (0.090 na końcu
+  pasma zamiast 0.119); `greenhouse_section` z `round_frac`: łuk bierze do 0.92 wysokości przekroju i
+  `rail_w = lerp(radius, half_base - top_w, round_frac)`, więc pionowy pas pod nim znika. Pomiar: 4 822 trójkąty,
+  carcheck 83/0 (plan 0.980, słupek tak), `--intersect` 0, `--overlaps` 339 (0 na car 0), `--doubles` 0, slivers
+  car_paint 147 → 141, w buildzie floty zmienia się tylko `car_000.glb`; ukryty bieg 139 modeli / 629 262 trójkąty /
+  0 błędów.

@@ -7891,3 +7891,15 @@ in `ShadowCasterHash`). `PrepareJointPose` negates it for the joints (`JointPose
 following and the collar staying put. The caller eases it at 6.5/s (`PedAnimState::mLook`), and the player's own body
 never looks at itself. `tools/models/pedpose.py` mirrors it (`joint_pose(..., rest=, look=)`, `joint_anim(..., look=)`).
 `REG2_3D_TESTLOOK=<rad>` turns the test body's head (the pose can be checked outside the street).
+
+## Turn 801 — the Romero's tail is an oval in plan (no corner at the roof's back edge)
+
+The turn 798 cone tapered from `roof_back` only, so its plan was a wedge: a corner where the roof's full width ended
+and almost straight sides down to the tip. The plan is now a superellipse from the middle of the roof,
+`cone_half(z) = hypot(cone_half0 * (1 - t²)^0.85, cone_tip)` over `cone_z0 = lerp(roof_front, roof_back, 0.5)` to the
+buried tip, and the roof's own stations behind `cone_z0` use it too — the roof's rear half narrows with the tail, so
+the outline curves all the way (0.176 at the roof's middle, 0.141 at `roof_back`, 0.090 at the rear band's end, 0.010
+at the tip). The 0.85 power keeps the sprite's C pillars, which a plain quarter ellipse swallowed (0.119 there).
+`greenhouse_section`'s `round_frac` now lets the rail arc take up to 0.92 of the section's height with
+`rail_w = lerp(radius, half_base - top_w, round_frac)`, so the tail's side is an arc from the deck to the lid with no
+vertical band under it. The other seven V-rear cars are byte-identical.
