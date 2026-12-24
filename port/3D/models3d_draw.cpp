@@ -1622,6 +1622,7 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mClimb = 0;
     instance.mClimbT = 0.0f;
     instance.mShock = 0.0f;
+    instance.mAirFall = 0.0f;
     instance.mSiren = false;
     instance.mLampFront = 0.0f;
     instance.mLampRear = 0.0f;
@@ -1649,7 +1650,8 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             float walkPhase, float walkSwing, float jump, bool vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
-            int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource)
+            int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource,
+            float airFall)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
     sInstances.back().mSource = pSource;
@@ -1659,6 +1661,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mClimb = climb;
     sInstances.back().mClimbT = climbT < 0.0f ? 0.0f : (climbT > 1.0f ? 1.0f : climbT);
     sInstances.back().mShock = shock < 0.0f ? 0.0f : (shock > 1.0f ? 1.0f : shock);
+    sInstances.back().mAirFall = airFall < 0.0f ? 0.0f : (airFall > 1.0f ? 1.0f : airFall);
     sInstances.back().mOutfit = outfit;
     sInstances.back().mSmoke = smoke < 0.0f ? 0.0f : (smoke > 1.0f ? 1.0f : smoke);
     sInstances.back().mJump = jump > 0.0f ? jump : 0.0f;
@@ -7382,10 +7385,16 @@ static void ProneAnim(const char* pName, float t, int pose, int dir, float out[1
     const bool back = dir != 0;
     // A rotation towards the model's front (negative Z), read in the ground's frame.
     const float front = back ? 1.0f : -1.0f;
+    // The collapse itself: a body going down does not hinge at the ankles like a plank (uProne is that hinge). Half
+    // way through the fall the knees give way and the pelvis sinks, the torso folds and the arms come down towards
+    // the ground, so the body crumples instead of topple. The buckle peaks mid-fall and is zero at both ends — the
+    // standing body and the lying pose the sprite draws are unchanged, only the way the body gets there.
+    const float buckle = sinf(3.14159265f * k);
     if (strstr(pName, "Hip"))
     {
-        // Sideways splay only: the hips lie flat on the ground in every lying pose.
-        MatTwistAndRoll(0.0f, (left ? -0.08f : 0.08f) * k, 0.0f, out);
+        // Sideways splay only: the hips lie flat on the ground in every lying pose. The buckle's knee fold swings
+        // the thigh forward from the hip.
+        MatTwistAndRoll(0.0f, (left ? -0.08f : 0.08f) * k, 0.52f * buckle, out);
         return;
     }
     if (strstr(pName, "Thigh"))
@@ -7393,7 +7402,7 @@ static void ProneAnim(const char* pName, float t, int pose, int dir, float out[1
         const float roll = (left ? -0.16f : 0.16f) * k;
         // The drawn-up leg of the twisted pose: the knee comes up on the back, and on the stomach the thigh stays
         // down while the shin folds up (the Calf branch).
-        const float bend = (left ? (back ? 0.42f : 0.15f) : 0.0f) * twist * k;
+        const float bend = (left ? (back ? 0.42f : 0.15f) : 0.0f) * twist * k + 0.24f * buckle;
         MatTwistAndRoll(0.0f, roll, bend, out);
         return;
     }
@@ -7412,12 +7421,12 @@ static void ProneAnim(const char* pName, float t, int pose, int dir, float out[1
         {
             knee = (back ? 0.35f : 0.15f) * k;
         }
-        MatRotationX(-knee, out);
+        MatRotationX(-(knee + 0.95f * buckle), out);
         return;
     }
     if (strstr(pName, "Foot"))
     {
-        MatRotationX((left ? 0.16f : 0.22f) * k * front, out);
+        MatRotationX((left ? 0.16f : 0.22f) * k * front - 0.18f * buckle, out);
         return;
     }
     if (strstr(pName, "UpperArm"))
@@ -7442,7 +7451,7 @@ static void ProneAnim(const char* pName, float t, int pose, int dir, float out[1
                 lean = back ? -0.45f : 0.05f;
             }
         }
-        MatTwistAndRoll(0.0f, roll * k, lean * k, out);
+        MatTwistAndRoll(0.0f, roll * k, lean * k + 0.42f * buckle, out);
         return;
     }
     if (strstr(pName, "Shoulder"))
@@ -7465,7 +7474,7 @@ static void ProneAnim(const char* pName, float t, int pose, int dir, float out[1
     if (strstr(pName, "ForeArm"))
     {
         // A small elbow bend both ways: the forearm rests on the ground instead of folding into it or waving over it.
-        MatRotationX((back ? 0.12f : 0.14f) * k, out);
+        MatRotationX((back ? 0.12f : 0.14f) * k + 0.55f * buckle, out);
         return;
     }
     if (strstr(pName, "Hand"))
@@ -7475,38 +7484,160 @@ static void ProneAnim(const char* pName, float t, int pose, int dir, float out[1
     }
     if (strstr(pName, "Spine3"))
     {
-        MatTwistAndRoll(0.04f * twist * k, 0.0f, 0.03f * k, out);
+        MatTwistAndRoll(0.04f * twist * k, 0.0f, 0.03f * k - 0.07f * buckle, out);
         return;
     }
     if (strstr(pName, "Spine2"))
     {
-        MatTwistAndRoll(0.06f * twist * k, 0.0f, 0.05f * k, out);
+        MatTwistAndRoll(0.06f * twist * k, 0.0f, 0.05f * k - 0.09f * buckle, out);
         return;
     }
     if (strstr(pName, "Chest"))
     {
-        MatTwistAndRoll(0.12f * twist * k, 0.0f, 0.06f * k, out);
+        MatTwistAndRoll(0.12f * twist * k, 0.0f, 0.06f * k - 0.13f * buckle, out);
         return;
     }
     if (strstr(pName, "Neck2"))
     {
-        MatTwistAndRoll(-0.08f * k, 0.0f, 0.0f, out);
+        MatTwistAndRoll(-0.08f * k, 0.0f, -0.06f * buckle, out);
         return;
     }
     if (strstr(pName, "Neck"))
     {
-        MatTwistAndRoll(-0.20f * k, 0.0f, 0.0f, out);
+        MatTwistAndRoll(-0.20f * k, 0.0f, -0.10f * buckle, out);
         return;
     }
     if (strstr(pName, "Head"))
     {
         // The head lies on its side: turned about the body's long axis (roll), with the chin dropped.
-        MatTwistAndRoll(-0.25f * k, 0.35f * k, 0.10f * k * front, out);
+        MatTwistAndRoll(-0.25f * k, 0.35f * k, 0.10f * k * front - 0.12f * buckle, out);
         return;
     }
     if (strstr(pName, "Pelvis"))
     {
         MatTwistAndRoll(0.0f, 0.06f * twist * k, 0.0f, out);
+        // The pelvis sinks with the buckled knees (bone-local Y is the body's up axis; 7.5 cm at the middle).
+        out[13] -= 0.075f * buckle;
+        return;
+    }
+    return;
+}
+
+// A body falling through the air: the game's own Normal_Fall_11 / Lethal_Fall_12 (the sprite's frames 81..97, the
+// spread-eagled flail of a pedestrian who walked off a ledge or was blown off one). He is not lying down yet — the
+// game drops the sprite's z frame by frame until it lands — so unlike ProneAnim this pose is for a body still on
+// its feet in the air: the back arches, the arms spread wide and windmill, the legs kick alternately. `t` runs 0..1
+// through the seventeen frames (one a frame), a cycle and a half of flailing over them. The pose replaces the walk
+// outright, the way JumpAnim does.
+static void AirFallAnim(const char* pName, float t, float out[16])
+{
+    MatIdentity(out);
+    const bool left = strstr(pName, ".L") != NULL;
+    const float clamped = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    const float cyc = clamped * 2.0f * 3.14159265f * 1.5f;   // a cycle and a half over the game's seventeen frames
+    const float phi = left ? cyc : cyc + 3.14159265f;        // the other side is half a cycle behind
+    const float arch = 0.06f * sinf(cyc);
+    if (strstr(pName, "Pelvis"))
+    {
+        MatTwistAndRoll(0.0f, arch, 0.14f + arch, out);
+        return;
+    }
+    if (strstr(pName, "Spine3"))
+    {
+        MatTwistAndRoll(0.03f * sinf(phi), 0.0f, 0.05f, out);
+        return;
+    }
+    if (strstr(pName, "Spine2"))
+    {
+        MatTwistAndRoll(0.04f * sinf(phi), 0.0f, 0.05f, out);
+        return;
+    }
+    if (strstr(pName, "Spine"))
+    {
+        MatTwistAndRoll(0.04f * sinf(phi), 0.0f, 0.04f, out);
+        return;
+    }
+    if (strstr(pName, "Chest"))
+    {
+        MatTwistAndRoll(0.05f * sinf(phi), 0.0f, 0.06f, out);
+        return;
+    }
+    if (strstr(pName, "Neck2"))
+    {
+        MatTwistAndRoll(0.0f, 0.0f, -0.04f, out);
+        return;
+    }
+    if (strstr(pName, "Neck"))
+    {
+        MatTwistAndRoll(0.0f, 0.0f, -0.06f, out);
+        return;
+    }
+    if (strstr(pName, "Head"))
+    {
+        MatTwistAndRoll(0.10f * sinf(cyc), 0.06f * sinf(cyc), 0.10f, out);
+        return;
+    }
+    if (strstr(pName, "Shoulder"))
+    {
+        MatTwistAndRoll(0.0f, 0.0f, 0.10f, out);
+        return;
+    }
+    if (strstr(pName, "UpperArm"))
+    {
+        // Wide out to the side (1.24 rad is 71 degrees — the spread of the sprite) and circling: the arm comes up
+        // over the head and back down to the hip.
+        const float roll = (left ? 1.24f : -1.24f) + (left ? 0.22f : -0.22f) * sinf(phi);
+        const float lean = 0.08f + 0.30f * cosf(phi);
+        MatTwistAndRoll(0.0f, roll, lean, out);
+        return;
+    }
+    if (strstr(pName, "ForeArm"))
+    {
+        MatRotationX(0.55f + 0.40f * sinf(phi + 1.0f), out);
+        return;
+    }
+    if (strstr(pName, "Hand"))
+    {
+        MatRotationX(0.12f * sinf(phi + 0.4f), out);
+        return;
+    }
+    if (strstr(pName, "Hip"))
+    {
+        MatTwistAndRoll(0.0f, left ? 0.24f : -0.24f, 0.30f * sinf(phi), out);
+        return;
+    }
+    if (strstr(pName, "Thigh"))
+    {
+        MatTwistAndRoll(0.0f, left ? 0.10f : -0.10f, 0.14f * sinf(phi), out);
+        return;
+    }
+    if (strstr(pName, "Calf"))
+    {
+        MatRotationX(-(0.30f + 0.42f * fmaxf(0.0f, sinf(phi + 1.2f))), out);
+        return;
+    }
+    if (strstr(pName, "Foot"))
+    {
+        MatRotationX(-0.34f, out);
+        return;
+    }
+    if (strstr(pName, "Toe"))
+    {
+        MatRotationX(0.10f, out);
+        return;
+    }
+    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
+    {
+        // The hands are open and clawing at the air (the spread JumpAnim gives them, a little wider).
+        const bool distal = strstr(pName, "2.") != NULL;
+        const float angle = distal ? 1.75f * 0.95f : 1.35f * 0.88f;
+        MatRotationZ(left ? angle : -angle, out);
+        return;
+    }
+    if (strstr(pName, "Thumb"))
+    {
+        const bool distal = strstr(pName, "2.") != NULL;
+        MatRotationX(0.5f * (distal ? 0.55f : 0.85f), out);
         return;
     }
     return;
@@ -7868,7 +7999,7 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
                       float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
-                      float* pLeftHandMatrix, int climb, float climbT, float shock)
+                      float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -7884,7 +8015,7 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     // JointPoseValues. The fighting set exists only while the body guards or punches.
     JointPoseValues resting[2];
     JointPoseValues fighting[2];
-    if (jump <= 0.0f)
+    if (jump <= 0.0f && airFall <= 0.0f)
     {
         for (int side = 0; side < 2; side++)
         {
@@ -7918,8 +8049,12 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             }
             float anim[16];
             // A body in the air has its own pose: the walk is not blended into it, the jump fades in and out of the
-            // standing body on its own.
-            if (jump > 0.0f)
+            // standing body on its own, and the fall through the air flails outright.
+            if (airFall > 0.0f)
+            {
+                AirFallAnim(pModel->mJoints[static_cast<size_t>(j)].mName, airFall, anim);
+            }
+            else if (jump > 0.0f)
             {
                 JumpAnim(pModel->mJoints[static_cast<size_t>(j)].mName, jump, vault, anim);
             }
@@ -8989,7 +9124,7 @@ void Draw(const GLFuncs& gl)
                                          instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
                                          instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
                                          instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,
-                                         instance.mClimbT, instance.mShock);
+                                         instance.mClimbT, instance.mShock, instance.mAirFall);
             if (instance.mWeaponModel >= 0 && !instance.mProne)
             {
                 // Where the gun in this body's hand ends: a shot's flash and smoke come from here.
@@ -10213,6 +10348,7 @@ unsigned int CommitPedShadows()
         mix(&down, sizeof(down));
         const float fall[3] = {c.mFall, static_cast<float>(c.mFallDir), static_cast<float>(c.mFallPose)};
         mix(fall, sizeof(fall));
+        mix(&c.mAirFall, sizeof(c.mAirFall));
     }
     return hash;
 }
@@ -10252,7 +10388,8 @@ void DrawPedShadows(const GLFuncs& gl)
         else
         {
             AddPed(c.mModel, c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mColours, c.mPhase, c.mSwing, 0.0f, false,
-                   0.0f, 0.0f, 0, 0, 0, -1.0f, 0.0f, c.mOutfit, 0.0f, c.mRun);
+                   0.0f, 0.0f, 0, 0, 0, -1.0f, 0.0f, c.mOutfit, 0.0f, c.mRun, -1, 0, 0.0f, 0.0f, 0.0f, 0.0f, nullptr,
+                   c.mAirFall);
         }
     }
     const bool savedCarShadowDraw = sCarShadowDraw;

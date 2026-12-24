@@ -25453,3 +25453,44 @@ a pixel-identical PNG. The manifest lists 20 + 15·8 + 7 + 13·8 = **251** place
 `wpn_`→`mKind 6`/`FindWeapon`, weapon model = type, classes 1–4, `uAttach`/`uAttachMatrix`, muzzle, two-hand poses,
 `PrepareJointPose`, weapon draw block, `pedpose.py`), `08_weapon_docs.txt` (README-3D weapon turns 156..590 + enums),
 `09_atlas_bron_pickupy.json`.
+
+## Turn 735 — the fall through the air flails, and a knock-down buckles at the knees (review point 6)
+
+**Report** (the plan from turn 732, point 6: the motion states the model review called missing). Turn 732 guessed
+that the car poses, the electrocution, the fall and the collapse were all absent — reading the code, the car poses
+(`CarPoseAnim`, turn 249), the shock and the frame-driven collapse were already there. What was wrong is smaller
+and specific: the **fall through the air** was drawn as a body going down at its feet, and the collapse was a rigid
+plank hinging at the ankles.
+
+**The fall flails.** `Char_Anim_state::Normal_Fall_11` / `Lethal_Fall_12` (sprite offsets 81..97, seventeen frames)
+is a body in the air: the game sets `ped_state_2::falling_19`, drops the sprite's z frame by frame (`char.cpp`,
+`mFallZSpeed += 0.01`, `mZpos -= mFallZSpeed`) and only the landing hands the ped to `Lying_On_Floor_10` /
+`Knocked_Down_*` / `Killed`. `PedIsDown` included `falling_19` and both animation states, so the renderer tipped
+the ped over about its feet during the descent (`uProne` 0..90° over the 17 frames). Now:
+- `frame3d.cpp`: `PedFallingInAir(pChar)` (`mAnimationState == Normal_Fall_11 || Lethal_Fall_12`); `down` is
+  `!falling && PedIsDown(pChar)`; the standing branch computes `airFall = (mAnimationFrame + 0.5) / 17` and hands
+  it to `AddPed`; the shadow caster takes the same value (`PedShadow::mAirFall`, mixed into `CommitPedShadows`
+  hash) instead of a lying shadow at the feet.
+- `models3d_draw.{hpp,cpp}`: `Instance::mAirFall`, `AddPed(..., const void* pSource = nullptr, float airFall = 0)`,
+  `BuildBones(..., float airFall)` — when `airFall > 0` the walk is not prepared and the pose is the new
+  `AirFallAnim(name, t, out)` (the way `JumpAnim` replaces the walk): back arched, arms spread wide (roll 1.24 rad)
+  and windmilling ±0.22, `lean` ±0.30, elbows 0.55 ± 0.40, legs kicking alternately (hip ±0.30, knee 0.30 + 0.42),
+  toes down 0.34, hands open 0.95 / 0.88. One and a half flail cycles over the 17 frames; `uProne` stays 0, so the
+  body falls upright at the z the game gives it and only the landing collapses it.
+- Test preview: `REG2_3D_TESTPOSE=5,<t>` (with `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=158 REG2_3D_TESTDIST=1.6`).
+
+**The collapse buckles.** `ProneAnim` got the chain the review asked for: `buckle = sin(pi·k)` (peak mid-fall, 0
+at both ends so the standing body and the lying poses 72/80/156/157 are untouched): hips flex 0.52 rad, knees fold
+0.95, pelvis sinks 7.5 cm (`out[13]`), spine 0.07 + spine2 0.09 + chest 0.13 + neck2 0.06 + neck 0.10 + head 0.12
+curl forward, upper arms come down 0.42 with elbows 0.55, feet lift the toes 0.18. Mirrored in
+`tools/models/pedpose.py` `prone_anim` (the `prone` strip shows the ground plane).
+
+**Also**: `pedpose.py` gained `airfall` (the flail strip, t 0..1) and `prone_anim` matches the C++ curve.
+`Char_B4_state::Unknown_0` (mCharState == 0 → the `Walking_0`/`Running_1` frames 143..148 / 135..140) was **not**
+implemented: state 0 is never assigned in `Source/` (the `if (mCharState)` guards mean "has an AI task") and its
+art is the same hunched flail as the fall, so there is no separate 3D gait to give it.
+
+**Verification.** `tools/build3d.sh`; hidden run 4599 `110 models, 525 585 triangles, 0 failed`; `gameapi.py`
+shots of the test body: air-fall at t 0.05 / 0.4 / 0.65 / 0.95 (arms spread and cycling), prone at 0.15 / 0.4 /
+0.7 / 1.0 on the back and 0.3 / 0.6 / 1.0 face down (buckling through the knees into the lying pose), and a plain
+street run after the debug switch was removed; `pedpose.py` strips for `airfall` and `prone --dir 0/1`.

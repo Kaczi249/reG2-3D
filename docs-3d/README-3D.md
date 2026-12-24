@@ -4210,16 +4210,6 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   the average plan IoU of cars 0.937 → **0.941** (best 0.98, weakest 0.886). The sections stay in the spec for reading the artwork
   (`tools/cars/spritescan.py`, `tools/cars/sprite_study.py`), not for the solid. The "tube" has 0.56 of height, a rounded section
   with a narrowed roof,
-- **the outline at every art row (turn 735).** The spec also carries `row_half_widths_px` — the same silhouette
-  measure as `station_half_widths_px` (0.5 · `cell_x` per side) but **one entry per art row**, off the alpha mask
-  the plan comparison reads (`parts.mask`), where the stations come from the smoothed `body_mask`. The 25 stations
-  are a median over the ~5 rows between them and cannot describe an outline that steps from row to row (a tractor's
-  bumper, waist and fender), so `build_car.py` reads the rows through `outline_half_at(z)` where a builder wants
-  the art's own edge. `outline_rail()` is `rounded_rail()` with a ring every second art row: its outer face sits on
-  `outline_half_at(z) * OUTLINE_FRAC`, its inner face stays on `rail_inner()`, and the beam's thickness follows the
-  art between the two (its caps are its own, because `loft_dome`'s cap fans from a single `offset_x`); an
-  `add_flank_drum()` drum takes a `depth` callable of z for the same purpose. The tractors (063/064) use all three:
-  plan IoU 0.9492 → 0.9802 and 0.9378 → 0.9806 (fleet mean 0.9720). The other builders still loft the 25 stations.
 - **heights and side bands** from the side profile (`tools/cars/vehicle_types.py`, above) — `sill`, `belt`, `win_top`
   are levels in the section (`extra_levels`), and the materials follow the bands: sill `TRIM`, body `PAINT`, glass `GLASS`,
 - **`hypercar` shape** (`BODY_SHAPES[36]`, Schmidt): a low solid (0.58 of width, `belt` band 0.58) with **the whole
@@ -4515,7 +4505,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTDIST=<cells>` | with `REG2_3D_TESTMODEL`: how far in front of the camera the test model stands (default 1,6) |
 | `REG2_3D_TESTDAMAGE=<0..1>` | with `REG2_3D_TESTMODEL=<car>`: dents, soot and cracked glass on the test model |
 | `REG2_3D_TESTWRECK=1` | with `REG2_3D_TESTMODEL=<car>`: the wreck pose — the burnt-out body sits on its springs |
-| `REG2_3D_TESTPOSE=<1..3>[,<t>]` | with `REG2_3D_TESTMODEL=<ped>`: the game's car poses at frame progress `t` — `1` getting in/carjacking, `2` getting out, `3` pulled out through the window; `REG2_3D_TESTPOSE=4` the electrocuted body shaking |
+| `REG2_3D_TESTPOSE=<1..3>[,<t>]` | with `REG2_3D_TESTMODEL=<ped>`: the game's car poses at frame progress `t` — `1` getting in/carjacking, `2` getting out, `3` pulled out through the window; `REG2_3D_TESTPOSE=4` the electrocuted body shaking; `REG2_3D_TESTPOSE=5,<t>` a body falling through the air (t 0..1 through its 17 frames) |
 | `REG2_3D_TESTMODEL=<n>` | holds a single model (index from `addons/models/index.json`) 1,6 cells in front of the camera — checking an individual file |
 | `REG2_3D_TESTSKIN=<i>` | with `REG2_3D_TESTMODEL=<car>`: gives the model the sprite with index `i` (`car_2`, palette 2) — the model is evaluated together with its own texture, without looking for the car in the city. The four colours come from that sprite the way a live car's do (`ReadCarLook`, turn 301), so the lacquer matches the art; without a skin the fixed `kTestCar` colours are used |
 | `REG2_3D_TESTSKINREMAP=<n>` | with `REG2_3D_TESTSKIN`: the sprite in that remap variant (`CarRemapTextures.GetRemappedTexture(i, n)`) instead of remap 0 — the recoloured art the game hands a live car of the type, so the analyser is tested on the palette the game really uses (turn 388) |
@@ -5346,6 +5336,31 @@ matrix multiplied into the joint animation):
 - `Charred_Corpse_21` → the lying model's colours go to soot (`×0.16 + 0.015`), matching the black sprite.
 - `AddPed(..., int climb, float climbT, float shock)` carries all of it; preview:
   `REG2_3D_TESTMODEL=<ped> REG2_3D_TESTPOSE=1,0.7` (climb in at frame 7/8), `=2,0.3`, `=3,0.6`, `=4` (shock).
+
+## The fall through the air and the collapse (turn 735)
+
+- **The fall is not a lie-down** (`frame3d.cpp` `PedFallingInAir`, `models3d_draw.cpp` `AirFallAnim`): the game's
+  own `Char_Anim_state::Normal_Fall_11` / `Lethal_Fall_12` (sprite offsets 81..97, seventeen frames) is a body in
+  the air — `ped_state_2::falling_19` drops its z frame by frame — and only the landing hands it over to a
+  knock-down or a lying pose. Before this turn `PedIsDown` filed the fall with the down states, so the model tipped
+  over about its feet during the 17 frames of the descent. Now `PedFallingInAir` takes the air case out of `down`
+  and `AirFallAnim` replaces the walk outright (like `JumpAnim`): the back arches, the arms spread wide (roll
+  1.24 rad) and windmill, the legs kick alternately, the hands are open — one and a half flail cycles over the
+  seventeen frames (`airFall = (mAnimationFrame + 0.5) / 17`). The shadow caster carries the same value
+  (`PedShadow::mAirFall`), so the top-down shadow flails too. Preview: `REG2_3D_TESTMODEL=0
+  REG2_3D_TESTPEDMODEL=158 REG2_3D_TESTPOSE=5,0.4` (needs `REG2_3D_TESTDIST=1.6` and `view tpp`; the test body
+  stands 1.6 cells ahead of the focus at the camera's height, `focus.mZ - 0.45`).
+- **The collapse buckles** (`ProneAnim`): `uProne` is one rigid hinge at the ankles, so a knock-down was a plank
+  going over. `buckle = sin(pi·k)` now peaks mid-fall: the hips flex 0.52 rad, the knees fold 0.95, the pelvis
+  sinks 7.5 cm (`out[13]`), the spine, chest and neck curl forward (0.07 + 0.09 + 0.13 + 0.06 + 0.10 + 0.12), the
+  arms come down towards the ground (0.42, elbows 0.55) and the toes lift 0.18. It is zero at k = 0 and k = 1, so
+  the standing body and the four lying poses (72 / 80 / 156 / 157) are unchanged — a body hit by a car or a punch
+  now goes down through its knees. `tools/models/pedpose.py prone` draws the same curve (mirrored in `prone_anim`);
+  in the game `REG2_3D_TESTPRONE=0.4,1,0` (on the back) / `=0.5,0,0` (face down).
+- **Not done, and why**: `Char_B4_state::Unknown_0` (mCharState == 0, the `Walking_0`/`Running_1` frames 143..148 /
+  135..140) is never assigned anywhere in `Source/` (`if (mCharState)` guards mean "has an AI task"), and its art is
+  the same hunched flail as the fall — there is no separate 3D gait for it. `pedpose.py` also gained `airfall` to
+  preview the frame strip outside the game.
 
 ## Turn 252: visible car damage, Schmidt height, paint smoothing, gun hold, shadow density
 

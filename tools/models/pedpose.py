@@ -22,9 +22,10 @@ face 0, long sleeves, low shoes, no vest/gloves/duty belt/cargo pockets); pass -
 another look or --all to draw every variant at once.
 
 Actions: walk, run (phase strips), walk1/run1 (pistol), walk2/run2 (two-handed gun), gun1/gun2 (aimed), punch, throw,
-throwwalk, recoil, smoke (the cigarette drag, 0..1; pass `--outfit 256` to draw the cigarette), jump, vault and prone
-(fall 0..1 with `--dir` 0 face down / 1 on the back and `--pose` 0 sprawl / 1 twisted; the strip shows the ground
-plane the vertex shader's uProne lift puts the body on). `--weapon-model N` attaches
+throwwalk, recoil, smoke (the cigarette drag, 0..1; pass `--outfit 256` to draw the cigarette), jump, vault, airfall
+(the flail of a body falling through the air, 0..1 over the game's seventeen frames) and prone (fall 0..1 with `--dir`
+0 face down / 1 on the back and `--pose` 0 sprawl / 1 twisted; the strip shows the ground plane the vertex shader's
+uProne lift puts the body on). `--weapon-model N` attaches
 assets/models/weapons/wpn_N.glb to the right hand the way the renderer does. The fingers open per finger
 (`FINGER_OPEN`: index 1.00, middle 0.94, ring 0.84, little 0.70 of `finger_open`) and the thumb opposes across the
 palm about z (`THUMB_OPPOSE` 0.30 rad at finger_open 1) — the game's JointPose mirror is still the single
@@ -518,20 +519,25 @@ def prone_anim(name, t, pose=0, dir=0):
     twist = 1.0 if pose else 0.0
     back = bool(dir)
     front = 1.0 if back else -1.0  # towards the model's front, read in the ground's frame
+    # The collapse itself, models3d_draw.cpp ProneAnim: a body going down does not hinge at the ankles like a plank.
+    # In the middle of the fall the knees give way and the pelvis sinks, the torso folds and the arms come down
+    # towards the ground; the buckle peaks half way (0 at both ends), so the standing body and the lying pose are
+    # unchanged and only the way the body gets there is different.
+    buckle = math.sin(math.pi * k)
     if "Hip" in name:
-        return twist_roll_lean(0.0, (-0.08 if left else 0.08) * k, 0.0)
+        return twist_roll_lean(0.0, (-0.08 if left else 0.08) * k, 0.52 * buckle)
     if "Thigh" in name:
         roll = (-0.16 if left else 0.16) * k
-        bend = ((0.42 if back else 0.15) if left else 0.0) * twist * k
+        bend = ((0.42 if back else 0.15) if left else 0.0) * twist * k + 0.24 * buckle
         return twist_roll_lean(0.0, roll, bend)
     if "Calf" in name:
         if twist > 0.5 and left:
             knee = (1.20 if back else 0.80) * k
         else:
             knee = ((0.35 if back else 0.15) if not twist else (0.20 if back else 0.15)) * k
-        return rot_x(-knee)
+        return rot_x(-(knee + 0.95 * buckle))
     if "Foot" in name:
-        return rot_x((0.16 if left else 0.22) * k * front)
+        return rot_x((0.16 if left else 0.22) * k * front - 0.18 * buckle)
     if "UpperArm" in name:
         if twist > 0.5:
             roll = 1.50 if left else 0.45
@@ -539,7 +545,7 @@ def prone_anim(name, t, pose=0, dir=0):
         else:
             roll = 1.05 if left else -1.05
             lean = -0.42 if back else 0.22
-        return twist_roll_lean(0.0, roll * k, lean * k)
+        return twist_roll_lean(0.0, roll * k, lean * k + 0.42 * buckle)
     if "Shoulder" in name:
         return twist_roll_lean(0.0, 0.0, 0.10 * k * front)
     if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
@@ -549,24 +555,86 @@ def prone_anim(name, t, pose=0, dir=0):
         return rot_x((0.15 if "2." in name else 0.25) * k)
     if "ForeArm" in name:
         elbow = (0.12 if back else 0.14) * k
-        return rot_x(elbow)
+        return rot_x(elbow + 0.55 * buckle)
     if "Hand" in name:
         return rot_x(0.15 * k * front)
     if "Spine3" in name:
-        return twist_roll_lean(0.04 * twist * k, 0.0, 0.03 * k)
+        return twist_roll_lean(0.04 * twist * k, 0.0, 0.03 * k - 0.07 * buckle)
     if "Spine2" in name:
-        return twist_roll_lean(0.06 * twist * k, 0.0, 0.05 * k)
+        return twist_roll_lean(0.06 * twist * k, 0.0, 0.05 * k - 0.09 * buckle)
     if "Chest" in name:
-        return twist_roll_lean(0.12 * twist * k, 0.0, 0.06 * k)
+        return twist_roll_lean(0.12 * twist * k, 0.0, 0.06 * k - 0.13 * buckle)
     if "Neck2" in name:
-        return twist_roll_lean(-0.08 * k, 0.0, 0.0)
+        return twist_roll_lean(-0.08 * k, 0.0, -0.06 * buckle)
     if "Neck" in name:
-        return twist_roll_lean(-0.20 * k, 0.0, 0.0)
+        return twist_roll_lean(-0.20 * k, 0.0, -0.10 * buckle)
     if "Head" in name:
-        return twist_roll_lean(-0.25 * k, 0.35 * k, 0.10 * k * front)
+        return twist_roll_lean(-0.25 * k, 0.35 * k, 0.10 * k * front - 0.12 * buckle)
     if "Pelvis" in name:
-        return twist_roll_lean(0.0, 0.06 * twist * k, 0.0)
+        out = twist_roll_lean(0.0, 0.06 * twist * k, 0.0)
+        out[1, 3] -= 0.075 * buckle
+        return out
     return out
+
+
+def airfall_anim(name, t):
+    """models3d_draw.cpp AirFallAnim(): a body falling through the air — the game's own Normal_Fall_11 / Lethal_Fall_12
+    (sprite offsets 81..97, seventeen frames). The peds' own art shows him spread out with the arms wide and the legs
+    running, so the 3D body keeps its feet down and flails: the back arches, the arms spread and windmill, the legs
+    kick alternately. `t` runs 0..1 through the seventeen frames."""
+    out = np.eye(4)
+    left = ".L" in name
+    cyc = 2.0 * math.pi * 1.5 * t          # a cycle and a half of flailing over the seventeen frames
+    phi = cyc if left else cyc + math.pi   # the legs and arms alternate: the other side is half a cycle behind
+    arch = 0.06 * math.sin(cyc)
+    if "Pelvis" in name:
+        return twist_roll_lean(0.0, arch, 0.14 + arch)
+    if "Spine3" in name:
+        return twist_roll_lean(0.03 * math.sin(phi), 0.0, 0.05)
+    if "Spine2" in name:
+        return twist_roll_lean(0.04 * math.sin(phi), 0.0, 0.05)
+    if "Spine" in name:
+        return twist_roll_lean(0.04 * math.sin(phi), 0.0, 0.04)
+    if "Chest" in name:
+        return twist_roll_lean(0.05 * math.sin(phi), 0.0, 0.06)
+    if "Neck2" in name:
+        return twist_roll_lean(0.0, 0.0, -0.04)
+    if "Neck" in name:
+        return twist_roll_lean(0.0, 0.0, -0.06)
+    if "Head" in name:
+        return twist_roll_lean(0.10 * math.sin(cyc), 0.06 * math.sin(cyc), 0.10)
+    if "Shoulder" in name:
+        return twist_roll_lean(0.0, 0.0, 0.10)
+    if "UpperArm" in name:
+        # Wide out to the side and circling: the arm comes up over the head and back down to the hip.
+        roll = (1.24 if left else -1.24) + (0.22 if left else -0.22) * math.sin(phi)
+        lean = 0.08 + 0.30 * math.cos(phi)
+        return twist_roll_lean(0.0, roll, lean)
+    if "ForeArm" in name:
+        return rot_x(0.55 + 0.40 * math.sin(phi + 1.0))
+    if "Hand" in name:
+        return rot_x(0.12 * math.sin(phi + 0.4))
+    if "Hip" in name:
+        return twist_roll_lean(0.0, 0.24 if left else -0.24, 0.30 * math.sin(phi))
+    if "Thigh" in name:
+        return twist_roll_lean(0.0, 0.10 if left else -0.10, 0.14 * math.sin(phi))
+    if "Calf" in name:
+        return rot_x(-(0.30 + 0.42 * max(0.0, math.sin(phi + 1.2))))
+    if "Foot" in name:
+        return rot_x(-0.34)
+    if "Toe" in name:
+        return rot_x(0.10)
+    if any(f in name for f in ("Index", "Middle", "Ring", "Little")):
+        # The hands are open and clawing at the air (the same spread the jump gives them, a little wider).
+        distal = "2." in name
+        ang = (1.75 * 0.95) if distal else (1.35 * 0.88)
+        return rot_z(ang if left else -ang)
+    if "Thumb" in name:
+        distal = "2." in name
+        return rot_x(0.5 * (0.55 if distal else 0.85))
+    return out
+
+
 
 
 def joint_anim_jump(name, t, vault):
@@ -840,6 +908,8 @@ if __name__ == '__main__':
                  for p in phases]
     elif what == "recoil":
         poses = [("r %.2f" % r, lambda n, r=r: joint_anim(n, 0.0, 0.0, 0.0, 2.0, 1.0, -1.0, r)) for r in strike]
+    elif what == "airfall":
+        poses = [("t %.2f" % tt, lambda n, tt=tt: airfall_anim(n, tt)) for tt in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)]
     elif what == "prone":
         ground = True
         sign = -1.0 if args.dir else 1.0

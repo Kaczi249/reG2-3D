@@ -2086,3 +2086,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      (oryginalne zaślepki DMA w banku sprite'ów, do czego służą w grze). Wyjście 1432×3628 (z literami 1432×4172) +
      .md + manifest .json z prostokątami. Paczka 10 plików w `/mnt/Storage/Games/GTA 2/tmp/atlas-bron-pickupy/`
      (atlas, generator, build_weapon.py, weapon_sheet.py, modelsheet.py, wycinki renderera 07, docs+enumy 08).
+735. Punkt 6 z t732: `Normal_Fall_11`/`Lethal_Fall_12` (81..97) to spadanie w powietrzu, nie leżenie — nowa
+     `AirFallAnim` w `models3d_draw.cpp`, `PedFallingInAir` w `frame3d.cpp`, `Instance::mAirFall` +
+     `AddPed(..., airFall)` + `PedShadow::mAirFall`; `ProneAnim` dostał `buckle = sin(pi·k)` (kolana zginają się
+     w połowie upadku, miednica opada 7.5 cm, tors się zwija — 0 na obu końcach, więc pozy leżące bez zmian);
+     `pedpose.py`: `airfall` + odbicie w `prone_anim`. `mCharState == 0` (135..148) pominięte — stan 0 nigdzie
+     w `Source/` nie jest ustawiany, a grafika to ten sam flail co upadek. Test: `REG2_3D_TESTPOSE=5,<t>`.

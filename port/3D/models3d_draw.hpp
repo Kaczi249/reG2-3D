@@ -189,6 +189,10 @@ struct Instance
         int mClimb;
         float mClimbT;
         float mShock;
+        // Falling through the air (Char_Anim_state::Normal_Fall_11 / Lethal_Fall_12): 0 on the ground, otherwise 0..1
+        // through the game's seventeen fall frames. The body flails upright instead of being tipped over as a lying
+        // body — the game drops its z frame by frame until it lands and hands it to the collapse.
+        float mAirFall;
     // The body's joints in this frame's pose list, -1 until a pass has worked them out.
     mutable int mPose = -1;
 };
@@ -261,6 +265,7 @@ struct PedShadow
     float mFall;
     int mFallDir;
     int mFallPose;
+    float mAirFall;
 };
 void BeginPedShadowCapture();
 void CapturePedShadow(const PedShadow& caster);
@@ -290,7 +295,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
             unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
             int climb = 0, float climbT = 0.0f, float shock = 0.0f, float idle = 0.0f, float guard = 0.0f,
-            const void* pSource = nullptr);
+            const void* pSource = nullptr, float airFall = 0.0f);
 // The muzzle of the gun the body drawn for this game sprite holds, in world space (x, y, height): the weapon
 // model's own muzzle — its furthest point down the barrel — carried by the hand joint while the body was posed and
 // then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed

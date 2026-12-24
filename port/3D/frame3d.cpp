@@ -5709,6 +5709,18 @@ bool PedIsDown(Char* pChar)
     }
 }
 
+// A body still in the air: the game's own fall (Char_Anim_state::Normal_Fall_11 / Lethal_Fall_12 — the frames
+// 81..97 of the ped block), a pedestrian who walked off a ledge or was blown off one. The game drops the sprite's z
+// frame by frame (ped_state_2::falling_19) and only its landing hands the body over to a knocks-down or a lying
+// pose, so while this is true the 3D body must not be collapsed at its feet: it flails upright, and the landing is
+// the collapse. `PedIsDown` still files the fall with the down states (the sprite's own flail is a lying-height
+// card in the top-down view); the caller takes the air case out of it.
+bool PedFallingInAir(Char* pChar)
+{
+    return pChar->mAnimationState == Char_Anim_state::Normal_Fall_11 ||
+           pChar->mAnimationState == Char_Anim_state::Lethal_Fall_12;
+}
+
 // The flamethrower's stream: Particle_4C state 31 walks its sprite through the fifteen flame frames
 // (mDef112BaseSpriteIdx + 73..88, each a tall thin puff drawn upright in the top-down view). In 3D they are the
 // stream's particles, not ordinary billboards — drawn as lit cut-outs they cover the shooter with a dark wall
@@ -6477,7 +6489,12 @@ bool HideSprite(void* pSprite)
                         caster.mAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
                         memcpy(caster.mColours, look.mColours, sizeof(caster.mColours));
                         caster.mOutfit = look.mOutfit;
-                        if (PedIsDown(pChar))
+                        if (PedFallingInAir(pChar))
+                        {
+                            // In the air the shadow follows the flail, not a lying pose at his feet.
+                            caster.mAirFall = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 17.0f;
+                        }
+                        else if (PedIsDown(pChar))
                         {
                             caster.mDown = true;
                             caster.mFall = 1.0f;
@@ -6910,7 +6927,8 @@ bool HideSprite(void* pSprite)
                 // proportions against the map and wears the sprite's own colours.
                 PedLook look;
                 ReadPedLook(p, &look);
-                const bool down = PedIsDown(pChar);
+                const bool falling = PedFallingInAir(pChar);
+                const bool down = !falling && PedIsDown(pChar);
                 // The animation state kept per body from frame to frame: the collapse of a body that went down, the
                 // shoot's recoil, and the aim, guard and punch a pose blends through. The game hands these over as
                 // steps (bAttacking is on or off, Punching_4 is eight still frames); the pose eases into them so the
@@ -7078,6 +7096,9 @@ bool HideSprite(void* pSprite)
                     // body in the air gets its own pose instead of the walk, and the game's own bonus jump over a
                     // vehicle — the one mJumpOverTimer opens when a pedestrian runs into a car — sweeps the legs to
                     // one side and puts a hand on the bonnet.
+                    // A fall through the air (Normal_Fall_11 / Lethal_Fall_12): the body flails upright while the game
+                    // drops it, over the seventeen frames of the fall.
+                    const float airFall = falling ? (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 17.0f : 0.0f;
                     float jump = 0.0f;
                     bool vault = false;
                     if (pChar->GetCharState() == Char_B4_state::Jumping_15 ||
@@ -7284,7 +7305,7 @@ bool HideSprite(void* pSprite)
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
                                              swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
                                              recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
-                                             idle, guardEase, p);
+                                             idle, guardEase, p, airFall);
                     if (!isPlayer)
                     {
                         PortModels3DDraw::SetLastFadeKey(p);
@@ -9985,16 +10006,19 @@ void PresentTpp()
             else if (const char* pPose = getenv("REG2_3D_TESTPOSE"))
             {
                 // REG2_3D_TESTPOSE=<1..3>[,<t>]: the car poses (1 getting in, 2 getting out, 3 pulled out) at frame
-                // progress t; REG2_3D_TESTPOSE=4: the electrocuted body shaking.
+                // progress t; REG2_3D_TESTPOSE=4: the electrocuted body shaking; REG2_3D_TESTPOSE=5,<t>: a body
+                // falling through the air (Normal_Fall_11 / Lethal_Fall_12), t 0..1 through its seventeen frames.
                 const int kind = atoi(pPose);
                 const char* pComma = strchr(pPose, ',');
                 const float t = pComma ? static_cast<float>(atof(pComma + 1)) : 0.5f;
                 const int climb = kind >= 1 && kind <= 3 ? kind : 0;
                 const float shock = kind == 4 ? 1.0f : 0.0f;
                 const float clock = kind == 4 ? static_cast<float>(SDL_GetTicks()) * 0.001f : 0.0f;
+                const float airFall = kind == 5 ? t : 0.0f;
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, clock,
                                          0.0f, 0.0f, false, testWeapon, testAttack, testHair, testBeard,
-                                         testFace, testPunch, testRecoil, testOutfit, 0.0f, 0.0f, -1, climb, t, shock);
+                                         testFace, testPunch, testRecoil, testOutfit, 0.0f, 0.0f, -1, climb, t, shock,
+                                         0.0f, 0.0f, pTestSource, airFall);
             }
             else if (pJump)
             {
@@ -10262,6 +10286,10 @@ void PresentTpp()
         PortPass3D::BeginLampShadows(focus) > 0)
     {
         const ProfScope prof(sProfTiming ? kProfLampShadow : -1);
+        // Turn 734: in Vulkan-only mode this walk is the capture the Vulkan lamp passes draw their casters from, so
+        // a slot left out of the walk is reported in the frame's capture mask (PortPass3D::LampCaptureMask) and the
+        // backend keeps that tile; the GL path skips untouched tiles in its own cache further down instead.
+        PortPass3D::SetLampCaptureMasked(vkOnly);
         const PortPass3D::Camera& lampShadowCam = PortPass3D::GetCamera();
         static const bool sNoLampViewCull = getenv("REG2_3D_NOLAMPVIEWCULL") != NULL;
         int lampsDrawn = 0;
@@ -10288,16 +10316,36 @@ void PresentTpp()
             // shadows and the pass (world + every model, one per slot) can be skipped.
             static const bool sNoLampTileCache = getenv("REG2_3D_NOLAMPSHADOWCACHE") != NULL;
             unsigned int casterHash = 0;
-            if (!sNoLampTileCache && !PortPass3D::ModelCaptureArmed())
+            if (!sNoLampTileCache)
             {
                 casterHash = PortModels3DDraw::ShadowCasterHash(lampCentre.mX, lampCentre.mY, lampCentre.mZ,
                                                                 lampReach + 2.0f);
                 const LampShadowTileCache& tile = sLampTileCache[slot];
-                if (tile.mValid && tile.mHash == casterHash && fabsf(tile.mX - lampCentre.mX) < 0.01f &&
-                    fabsf(tile.mY - lampCentre.mY) < 0.01f && fabsf(tile.mZ - lampCentre.mZ) < 0.01f)
+                const bool sameSpot = tile.mValid && fabsf(tile.mX - lampCentre.mX) < 0.01f &&
+                                      fabsf(tile.mY - lampCentre.mY) < 0.01f &&
+                                      fabsf(tile.mZ - lampCentre.mZ) < 0.01f;
+                if (sameSpot && tile.mHash == casterHash)
                 {
                     lampsSkipped++;
                     continue;
+                }
+                // Turn 734: a tile whose light moved (a slot given to another lamp, a headlight driving, a lamp
+                // flickering) is always walked at once — its old depth map belongs to the old light's projection.
+                // One whose casters alone moved waits its turn in Vulkan-only mode: the backend draws the tile from
+                // the casters this walk captures, so the walk cannot be skipped for free, but the tile can hold last
+                // frame's depth map for a frame or two (a body walks a few centimetres in 2–3 frames, and the lamp's
+                // shadow is a soft pool the eye reads from its edge). Every third slot a frame: ~4 of 16, so the
+                // lamp stage — 16 × 1024² tiles, ~170 world batches and the models of every pass each — costs a
+                // third of what it did. A slot left out stays out of the frame's capture mask, so its tile is kept.
+                if (PortPass3D::ModelCaptureArmed() && sameSpot)
+                {
+                    const char* pPeriod = getenv("REG2_3D_VKLAMPPERIOD");
+                    const int period = pPeriod && *pPeriod ? atoi(pPeriod) : 3;
+                    if (period > 1 && ((sFrameCounter + slot) % period) != 0)
+                    {
+                        lampsSkipped++;
+                        continue;
+                    }
                 }
             }
             if (!PortPass3D::BeginLampShadowPass(slot))
