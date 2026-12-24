@@ -772,8 +772,8 @@ def sculpt_offset(x, y_rel, a):
     # The brow ridge runs over the eyes, not over the bridge of the nose (the old ridge was centred on X = 0 and sat
     # at the forehead ring): it is strongest above each eye, so the brow overhangs the socket and throws it into
     # shade, and the forehead above it stays a plain dome.
-    brow = g(Y, 0.32, 0.16) * (0.45 + 0.55 * g(abs(X), 0.34, 0.24)) * front
-    dz -= 0.060 * brow
+    brow = g(Y, 0.32, 0.16) * (0.66 + 0.34 * g(abs(X), 0.34, 0.24)) * front
+    dz -= 0.072 * brow
     for side in (1.0, -1.0):
         # The eye socket is a deep, flat-bottomed recess following the orbital plane, not the skull's ellipse: the
         # ellipse curves forward towards the nose, so a Gaussian recess left the inner side of the eye buried in
@@ -798,9 +798,9 @@ def sculpt_offset(x, y_rel, a):
         hollow = g(X, side * 0.40, 0.16) * g(Y, -0.50, 0.16) * front
         dz += 0.034 * hollow
     muzzle = g(Y, -0.61, 0.18) * g(X, 0.0, 0.26) * front
-    dz -= 0.016 * muzzle
+    dz -= 0.020 * muzzle
     chin = g(Y, -0.85, 0.16) * g(X, 0.0, 0.24) * front
-    dz -= 0.044 * chin
+    dz -= 0.058 * chin
     return dx * s, dz * s
 
 
@@ -929,7 +929,7 @@ def build_face(shape, index):
 
     # The nose: a tapered ridge from the root under the brow through the bridge to a rounded tip and a base between
     # the nostrils; the wing spheres give it alae, so it is a nose and not a stick on a flat cheek.
-    nose_shell(nose, skin, "Head", nose_w * 0.86, depth=0.72)
+    nose_shell(nose, skin, "Head", nose_w * 1.04, depth=0.70)
     for side in (1.0, -1.0):
         sphere((side * (nostril[0] + 0.045) * s, h0 + nostril[1] + 0.0015, nostril[2] * s + 0.028 * s),
                0.047 * s, skin, "Head", rings=4, sides=8, scale=(0.88, 0.80, 0.96))

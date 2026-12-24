@@ -2213,3 +2213,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      17 map 67 627 (gap:wall 13 660 / gap:ceiling 27 499 / bridge:road 26 468): bil 5 060 (było 3 447), ste 7 336,
      wil 7 138, lorne2e 19 370 (było 58 412). bil 5060 of 5060 (0 skipped), tris 356 143 → 359 369; czarna wstęga pod
      rampą zniknęła (pick 116 146 tile 259 z 2.00), spód mostu nad pasem 115..118 jest.
+753. Animacje + twarze: głowa w biegu podniesiona (Neck2/Neck/Head biorą lean z powrotem: +0.10/+0.20/+0.10·run,
+     +0.02/+0.03/+0.01·attack; pitch głowy w biegu 26–28° → 3–5°, w biegu z celowaniem 33.5° → 7.2°, w celowaniu
+     6.3° → 2.8°); `kTwoHandCarry`/`kTwoHandAim` przeliczone (carry yaw 10.9° → 0°, cant 72.9° → 77.9°, podpora
+     11.4 → 1.9 mm; aim cant 87.4° → 90°, yaw 1.5° → 0°, podpora 9.1 → 5.0 mm); kopnięcia strzału zależne od broni
+     (shotgun ×1.30, rocket ×1.50, clamp 1.0 → 1.4: przyrost lufy 19.0° pistolet / 25.4° shotgun / 27.6° rocket /
+     6.1° SMG). Twarze: grzbiet brwiowy szerszy i mocniejszy (0.66+0.34, 0.072), broda do przodu (0.044 → 0.058,
+     muzzle 0.016 → 0.020), nos szerszy (nose_w 0.86 → 1.04, depth 0.72 → 0.70). Pęd 34 156 tris bez zmian.

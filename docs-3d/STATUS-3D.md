@@ -26182,3 +26182,44 @@ data/facefills_bil.csv (0 skipped)`, triangles 356 143 → 359 369. In game (`tp
 black band is gone (pick at the floor under the ramp: `cell 116 146 ... normal 0 0 1 tile 259` at z 2.00) and at the
 user's spot (`tp 118.99 153.71`, yaw 218°, pitch 11.7°) the deck underside covers the sky; the top-down picture is
 untouched (every fill is a face the 2D view never draws).
+
+## Turn 753 — the head comes up in a run, the two-handed hold re-solved, the shot's kick is the weapon's own; faces: brow, chin, nose
+
+**Animations (`port/3D/models3d_draw.cpp` `JointPose`, mirrored in `tools/models/pedpose.py` `joint_pose`).**
+- *The head in a run.* The chest leans 31° into a run (pelvis 0.05 + Spine 0.06 + Spine2 0.06 + Spine3 0.07 +
+  chest 0.21 rad) and the neck chain took back only ~0.05 rad, so the face pointed at the road: measured head pitch
+  **+26…+28° in the run, +33.5° running and aiming, +6.3° standing and aiming**. `Neck2` / `Neck` / `Head` now take
+  the lean back (`+0.10 / +0.20 / +0.10 · run`, `+0.02 / +0.03 / +0.01 · attack`): head pitch **+3.1…+5.4° in the
+  run, +7.2° running and aiming, +2.8° standing and aiming** (walk unchanged at 2.6°).
+- *The two-handed hold re-solved.* `kTwoHandCarry` / `kTwoHandAim` re-solved with a coordinate-descent search over
+  {twist, roll, lean, elbow, wrist, wrist_yaw} × 2 arms against the rig (barrel level and straight, gun upright, the
+  left palm on `SUPPORT_POSED`, elbows kept below the shoulders and inside the body). Carry: yaw **+10.9° → 0.0°**,
+  cant 72.9° → 77.9° (up = +Y is 90), support 11.4 → **1.9 mm**, muzzle −17.1° → −12.1°. Aim: cant 87.4° → **90.0°**,
+  yaw 1.5° → 0.0°, support 9.1 → **5.0 mm**, muzzle 0.8° → 0.0°. Tables:
+  carry R (0.226, 0.436, −0.284, 2.792, −1.145, 0.463) L (1.134, −1.030, 0.424, 0.475),
+  aim R (0.216, 0.733, 0.182, 2.661, −1.226, 0.812) L (1.006, −1.271, 0.572, 0.295).
+- *The kick is the weapon's own.* `frame3d.cpp` scaled the shot's recoil impulse by weapon type — shotgun ×1.30,
+  rocket launcher ×1.50, everything else ×1.0 (the rapid guns keep their 0.45 impulse) — and `recoilClamped` in
+  `PrepareJointPose` (and `rc` in pedpose) now clamps at 1.4 instead of 1.0. Measured muzzle climb from a level
+  aim: pistol (1-handed, impulse 1.0) **19.0°**, shotgun **25.4°**, rocket **27.6°**, SMG (rapid 0.45) **6.1°**,
+  two-handed impulse 1.0 **13.4°**. A continuous stream (flamethrower, shocker) is unchanged.
+
+**Faces (`tools/models/blender/build_ped.py`, `sculpt_offset` and `build_face`).**
+- The brow ridge ran only over the eyes (`0.45 + 0.55·g(|X|, 0.34, 0.24)`) and the forehead stood ahead of it, so
+  the profile had no brow at all: it is now `0.66 + 0.34·…` and 0.072 instead of 0.060 skull radii forward — the brow
+  is the forward-most point of the upper face, as the reference's scowl needs.
+- The chin came forward: `chin` 0.044 → 0.058, `muzzle` 0.016 → 0.020 — the profile's chin now sits ahead of the
+  lips instead of level with the under-chin step.
+- The nose is wider: `nose_shell(..., nose_w·0.86, depth=0.72)` → `nose_w·1.04, depth=0.70` — the two hard side
+  lines of the shell against the cheek move out from the bridge, and the tip is a shade rounder.
+- Measured profile (x = 0, metres from the head joint, face 0): brow +0.0080 **−0.0291 → −0.0296**, forehead
+  +0.0125 −0.0288 → −0.0292, chin −0.0260 **−0.0290 → −0.0295**, nose tip −0.0329 → −0.0328 (wider, not longer —
+  `depth` 0.72 → 0.70 keeps the tip where it was while the base widens). Hair, beards and the three face shapes
+  quote `skull_at` / `skull_front` and follow the sculpt; the hero look (buzz cut, stubble, square face), the
+  mohawk + goatee, the ponytail and the shaggy cut all rendered before/after with no gap or poke.
+
+**Measured / verified.** Ped GLB 18 860 faces (34 156 tris, unchanged); three GLBs rebuilt in place. `tools/build3d.sh`
+clean; hidden run (API 4599): `[models3d] 138 models, 565126 triangles, 0 failed`. In-game test poses through the
+`REG2_3D_TEST*` switches (`TESTPEDMODEL 158`/`0`, `TESTWEAPON 1/2`, `TESTWEAPONMODEL 0/1/6`, `TESTWALK 0.12,1.0`,
+`TESTATTACK`, `TESTRECOIL`): head up in the run with the SMG and with the pistol, the carry holds the gun straight,
+the shotgun's shot lifts the muzzle visibly further than the pistol's.

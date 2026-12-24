@@ -6982,12 +6982,12 @@ static float SmoothStep01(float e0, float e1, float v)
 // roll out at the chest, so walking and running keep the barrel on the target instead of sweeping +-5 degrees with
 // every step.
 static const float kTwoHandCarry[2][6] = {
-    {0.132f, 0.483f, -0.236f, 2.642f, -1.194f, 0.565f},   // right (weapon) arm
-    {0.692f, -0.771f, 0.262f, 0.849f, 0.000f, 0.000f},    // left (support) arm
+    {0.226f, 0.436f, -0.284f, 2.792f, -1.145f, 0.463f},   // right (weapon) arm
+    {1.134f, -1.030f, 0.424f, 0.475f, 0.000f, 0.000f},    // left (support) arm
 };
 static const float kTwoHandAim[2][6] = {
-    {0.204f, 0.768f, 0.187f, 2.630f, -1.205f, 0.809f},
-    {0.524f, -1.251f, 0.520f, 0.370f, 0.000f, 0.000f},
+    {0.216f, 0.733f, 0.182f, 2.661f, -1.226f, 0.812f},
+    {1.006f, -1.271f, 0.572f, 0.295f, 0.000f, 0.000f},
 };
 
 // The cigarette drag (the smoke branches below): the right arm's pose with the cigarette at the lips, the same
@@ -7135,7 +7135,7 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     v->paired = weapon > 3.5f ? 1.0f : 0.0f;
     // How far the gun is up on its target (0 carried, 1 aimed): the body squares on the target as it comes up.
     v->gunAim = (weapon > 0.0f && v->throwable < 0.5f) ? attack : 0.0f;
-    v->recoilClamped = recoil < 0.0f ? 0.0f : (recoil > 1.0f ? 1.0f : recoil);
+    v->recoilClamped = recoil < 0.0f ? 0.0f : (recoil > 1.4f ? 1.4f : recoil);
     v->pExt = 0.0f;
     v->pWind = 0.0f;
     if (punch >= 0.0f)
@@ -7619,8 +7619,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         {
             yaw += throwable > 0.5f ? (-0.05f * pWind + 0.05f * pExt) : 0.05f * pExt;
         }
-        MatTwistAndRoll(yaw + 0.030f * still * look, 0.015f * amp * cosf(phase), 0.015f * amp + 0.004f * still * breathe,
-                        out);
+        MatTwistAndRoll(yaw + 0.030f * still * look, 0.015f * amp * cosf(phase),
+                        0.015f * amp + 0.004f * still * breathe + 0.10f * run + 0.02f * attack, out);
         return;
     }
     if (strstr(pName, "Neck"))
@@ -7631,8 +7631,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             yaw += throwable > 0.5f ? (-0.12f * pWind + 0.12f * pExt) : 0.12f * pExt;
         }
         // The neck takes a part of the chest's motion back, which keeps the head steady while the body moves under it.
-        MatTwistAndRoll(yaw + 0.045f * still * look, 0.03f * amp * cosf(phase), 0.03f * amp - 0.006f * still * breathe,
-                        out);
+        MatTwistAndRoll(yaw + 0.045f * still * look, 0.03f * amp * cosf(phase),
+                        0.03f * amp - 0.006f * still * breathe + 0.20f * run + 0.03f * attack, out);
         return;
     }
     if (strstr(pName, "Head"))
@@ -7644,7 +7644,9 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         }
         // A smoker dips his head a little towards the cigarette.
         MatTwistAndRoll(yaw + 0.050f * still * look, 0.05f * amp * cosf(phase) + 0.018f * still * sway,
-                        0.02f * amp * (1.0f - cosf(2.0f * phase)) - 0.12f * smoke - 0.012f * still * breathe, out);
+                        0.02f * amp * (1.0f - cosf(2.0f * phase)) - 0.12f * smoke - 0.012f * still * breathe +
+                            0.10f * run + 0.01f * attack,
+                        out);
         return;
     }
     return;

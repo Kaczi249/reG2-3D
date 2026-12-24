@@ -5487,6 +5487,32 @@ through the air eases its 17-frame flail (`mAirFall`, rate 18/s), and the eight 
 `110 models…` → hidden test `138 models, 567 069 triangles, 0 failed`; previews in `pedpose.py`
 (`airfall`, `prone`, all nine hair styles, three faces).
 
+## Faces, and the poses that carry a gun (turn 753)
+
+**The head comes up in a run** (`models3d_draw.cpp` `JointPose`, mirrored in `pedpose.py` `joint_pose`). The chest
+leans 31° into a run (pelvis 0.05 + Spine 0.06 + Spine2 0.06 + Spine3 0.07 + chest 0.21 rad) and the neck chain took
+back only ~0.05 rad, so the face pointed at the road: head pitch measured +26…+28° in the run, +33.5° running and
+aiming, +6.3° standing and aiming. `Neck2` / `Neck` / `Head` now take the lean back — `+0.10 / +0.20 / +0.10 · run`
+and `+0.02 / +0.03 / +0.01 · attack` — for head pitch +3.1…+5.4° in the run, +7.2° running and aiming, +2.8° standing
+and aiming (walk unchanged, 2.6°).
+
+**The two-handed hold re-solved.** `kTwoHandCarry` / `kTwoHandAim` re-solved with a coordinate-descent search over
+{twist, roll, lean, elbow, wrist, wrist_yaw} × 2 arms against `pedpose.build_bones` (barrel level and straight, gun
+upright, the left palm on `SUPPORT_POSED`, elbows below the shoulders and inside the body). Carry: yaw +10.9° → 0.0°,
+cant 72.9° → 77.9° (up = +Y is 90°), support 11.4 → **1.9 mm**, muzzle −17.1° → −12.1°. Aim: cant 87.4° → 90.0°, yaw
+1.5° → 0.0°, support 9.1 → 5.0 mm, muzzle 0.8° → 0.0°.
+
+**The kick is the weapon's own.** `frame3d.cpp` scales the shot's recoil impulse by weapon type — shotgun ×1.30,
+rocket launcher ×1.50, everything else ×1.0 (the rapid guns keep their 0.45) — and `recoilClamped` in
+`PrepareJointPose` (and `rc` in `pedpose.py`) clamps at 1.4 instead of 1.0. Muzzle climb from a level aim: pistol
+19.0°, shotgun 25.4°, rocket 27.6°, SMG 6.1° (rapid), a two-handed gun at impulse 1.0 13.4°.
+
+**Faces** (`build_ped.py` `sculpt_offset`, `build_face`): the brow ridge ran only over the eyes and the forehead
+stood ahead of it (no brow in profile) — now `0.66 + 0.34·g(|X|, 0.34, 0.24)` and 0.072 skull radii forward; the chin
+came forward (0.044 → 0.058, muzzle 0.016 → 0.020); the nose is wider (`nose_w·0.86, depth 0.72` → `nose_w·1.04,
+depth 0.70`). Profile at x = 0, face 0 (metres from the head joint): brow −0.0291 → −0.0296, chin −0.0290 → −0.0295,
+nose tip −0.0329 → −0.0328. Hair and beards quote `skull_at`/`skull_front` and follow.
+
 ## The shoulder cap as a quarter turn (turn 743)
 
 **`loft()`'s ring frame (turn 747).** `loft()` took each ring's frame from `u = d × up` with `up` switching from

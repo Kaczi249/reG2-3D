@@ -7232,7 +7232,13 @@ bool HideSprite(void* pSprite)
                         {
                             const bool rapid = type == weapon_type::smg || type == weapon_type::silence_smg ||
                                                type == weapon_type::flamethrower;
-                            pAnim->mRecoil = rapid ? 0.45f : 1.0f;
+                            // The kick is the weapon's own: a machine pistol barely jumps, a shotgun or a rocket
+                            // launcher shoves the chest back and lifts the muzzle well past the pistols'. The
+                            // pose code reads the recoil as a 0..1.4 kick (models3d_draw.cpp recoilClamped).
+                            const float kick = type == weapon_type::shotgun      ? 1.30f
+                                               : type == weapon_type::rocket     ? 1.50f
+                                                                                 : 1.0f;
+                            pAnim->mRecoil = (rapid ? 0.45f : 1.0f) * kick;
                         }
                         else if (!throwable && attack > 0.5f && (type == weapon_type::flamethrower || type == weapon_type::shocker))
                         {

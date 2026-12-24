@@ -265,7 +265,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     two_handed = 1.0 if 1.5 < weapon < 2.5 else 0.0
     throwable = 1.0 if 2.5 < weapon < 3.5 else 0.0
     paired = 1.0 if weapon > 3.5 else 0.0
-    rc = max(0.0, min(1.0, recoil))
+    rc = max(0.0, min(1.4, recoil))
     p_ext = p_wind = 0.0
     if punch >= 0.0:
         t = min(1.0, punch)
@@ -474,18 +474,21 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         yaw = 0.025 * amp * stride
         if punch >= 0.0:
             yaw += (-0.05 * p_wind + 0.05 * p_ext) if throwable > 0.5 else 0.05 * p_ext
-        return twist_roll_lean(yaw + 0.030 * still * look, 0.015 * amp * math.cos(phase), 0.015 * amp + 0.004 * still * breathe)
+        return twist_roll_lean(yaw + 0.030 * still * look, 0.015 * amp * math.cos(phase),
+                               0.015 * amp + 0.004 * still * breathe + 0.10 * run + 0.02 * attack)
     if "Neck" in name:
         yaw = 0.04 * amp * stride
         if punch >= 0.0:
             yaw += (-0.12 * p_wind + 0.12 * p_ext) if throwable > 0.5 else 0.12 * p_ext
-        return twist_roll_lean(yaw + 0.045 * still * look, 0.03 * amp * math.cos(phase), 0.03 * amp - 0.006 * still * breathe)
+        return twist_roll_lean(yaw + 0.045 * still * look, 0.03 * amp * math.cos(phase),
+                               0.03 * amp - 0.006 * still * breathe + 0.20 * run + 0.03 * attack)
     if "Head" in name:
         yaw = 0.05 * amp * stride
         if punch >= 0.0:
             yaw += (-0.10 * p_wind + 0.10 * p_ext) if throwable > 0.5 else 0.10 * p_ext
         return twist_roll_lean(yaw + 0.050 * still * look, 0.05 * amp * math.cos(phase) + 0.018 * still * sway,
-                               0.02 * amp * (1.0 - math.cos(2.0 * phase)) - 0.12 * smoke - 0.012 * still * breathe)
+                               0.02 * amp * (1.0 - math.cos(2.0 * phase)) - 0.12 * smoke - 0.012 * still * breathe
+                               + 0.10 * run + 0.01 * attack)
     return np.eye(4)
 
 
