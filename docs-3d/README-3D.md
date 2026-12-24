@@ -7817,3 +7817,9 @@ The car sheet's paint and detail layers now come from a standalone runtime libra
   (flipped rows 34..41, columns 40..43 of 84) but the scanner's hue-based window reader misses this sprite's pale
   screen, so the split comes from the `SPLIT_SCREENS` override. The fire engine's two "hood ornaments" are skipped:
   they are the sprite's bright front bumper band, and the truck builds its own bumper and grille.
+- **Romero: the cabin tail runs down onto the boot** (`build_car.py` `build_threebox`, the `tapered` path of the
+  `rear_wedge` greenhouse branch): the roof line comes down to the deck's own height (the old wedge stopped at the
+  belt, 3.5 cm over the boot lid), the tail runs past the rear window's V apex with its last ring buried under the
+  lid, and the plan narrows to the sprite's V glass plus a C pillar each side (`rw_taper_frac + 0.10` of the body's
+  half width, ramped from the roof's width) — the same tail construction the Stinger's cockpit got in turn 781.
+  The other six V-rear cars keep their stations.

@@ -6667,10 +6667,44 @@ def build_threebox():
             def wedge_plan(z):
                 return clamp(rw_taper_frac(z) / max(1e-4, rw_hf), 0.16, 1.0) if rw_hf > 0.0 else 1.0
 
-            for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
-                z = lerp(roof_back, rear_wedge_z, t)
-                top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
-                greenhouse.append(cabin_station(z, top, wedge_plan(z)))
+            if tapered:
+                # Turn 797: the Romero's cabin tail is a cone that runs down onto the boot the way the Stinger's
+                # cockpit does (the user: "bardziej smukły tył kabiny, coś podobnego jak w Stinger"). The roof line
+                # used to stop at the belt height — a wall standing 3.5 cm over the boot's lid at the V's apex —
+                # so the cone is laid down onto the deck instead: the top falls to the lid's own height, the plan
+                # draws in to a ridge and the last ring is buried under the boot lid (capped out of sight). The
+                # sprite's V taper (rw_taper_frac) still drives the plan, its tip shortened to a 12 % ridge.
+                tail_end = min(stations_z[-1] - length * 0.02,
+                               rear_wedge_z + (rear_wedge_z - roof_back) * 0.30)
+
+                def tail_half(z, t):
+                    # The plan draws in to the sprite's V glass plus a C pillar each side (10 % of the body's half
+                    # width) instead of the roof's full width: the old wedge held the cabin at 0.9 of the body's
+                    # half down to the screen's start, so the tail stayed a wide shoulder. The roof's own width
+                    # is ramped into the V over the tail's first 22 % (a shoulder, not a step at the roof's edge).
+                    full = cabin_base_half(z, 1.0)
+                    if rw_hf <= 0.0:
+                        return full
+                    nearest = min(range(stations_count), key=lambda i: abs(stations_z[i] - z))
+                    v_half = (rw_taper_frac(z) + 0.10) * station_half_width(nearest, z)
+                    k = clamp(t / 0.22, 0.0, 1.0)
+                    k = k * k * (3.0 - 2.0 * k)
+                    return min(full, lerp(full, max(0.018, v_half), k))
+
+                def tail_station(z, top, half):
+                    deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
+                    bottom = min(cabin_bottom, deck - 0.016, top - 0.006)
+                    return (z, min(cabin_width, max(0.018, half)), bottom, max(top, bottom + 0.004))
+
+                for t in (0.0, 0.12, 0.26, 0.42, 0.58, 0.72, 0.84, 0.93, 1.0):
+                    z = lerp(roof_back, tail_end, t)
+                    deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
+                    greenhouse.append(tail_station(z, lerp(cabin_top, deck - 0.006, rake(t)), tail_half(z, t)))
+            else:
+                for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+                    z = lerp(roof_back, rear_wedge_z, t)
+                    top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
+                    greenhouse.append(cabin_station(z, top, wedge_plan(z)))
         else:
             for t in (0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0):
                 top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)

@@ -27822,3 +27822,35 @@ What is left (3–60 px) is the moustache tube's underside tangent where it meet
 skin there, not visible through it. Contact sheet of faces 0/1/2 × beards 2/3/4 and the mouth close-ups show the beard
 framing the lips, the cheek line running from the mouth corner to the sideburn and the stubble on the jaw. The three
 peds rebuilt (`assets/models/peds/ped_000/158/316.glb`, 2.28 → 2.64 MB each).
+
+## Turn 797 — Romero: the cabin's tail runs down onto the boot (a slimmer C pillar and a buried ridge), like the Stinger's cockpit
+
+**What was wrong** (the user: "Teraz popraw romero, chcę bardziej smukły tył kabiny, coś podobnego jak w Stinger").
+The Romero (car 0, shape `tapered`) is a coupe with a V-shaped rear window (the sprite's band tapers 0.441 → 0.229
+of the body's half width and comes to an apex at row 115). Its greenhouse's tail (the `rear_wedge` branch of
+`build_threebox`) ended on the belt line: the last station at the apex sat at y = belt, 3.5 cm **above** the boot's
+own lid (the tapered tail has already dropped the deck there), so the cabin stopped in a wall standing over the
+boot — the same lip the Stinger's cockpit had before turn 781 — and the plan held the cabin at 0.9 of the body's
+half width all the way down to the rear screen's start, leaving a wide shoulder either side of the V glass.
+
+**Fix** (`build_car.py`, `build_threebox`, `rear_wedge` branch: a `tapered` path, the other six wedge cars keep
+their stations byte-identical):
+- the tail is a cone laid down onto the deck: `top = lerp(cabin_top, deck - 0.006, rake(t))` (the roof line leaves
+  the roof level and levels off at the lid's own height), with the stations' bottom taken from the deck
+  (`min(cabin_bottom, deck - 0.016, top - 0.006)`), so the cone is embedded in the boot instead of floating on it;
+- the tail runs 30 % past the apex row to `tail_end` (clamped 0.02 m short of the tail) and the last ring is buried
+  under the boot lid and capped out of sight — the same construction the Stinger's `tail_station` uses (turn 781);
+- the plan draws in to the sprite's V glass plus a C pillar each side (`v_half = (rw_taper_frac(z) + 0.10) *
+  station_half_width`, 25 mm on this body) instead of the roof's full width, ramped from the roof's own half over
+  the tail's first 22 % (a shoulder, not a step at the roof's edge), with a 0.018 m minimum ridge;
+- nine stations along the tail instead of six (a smoother cone; `rake` still eases both ends).
+
+**Measured.** Romero 4 222 → **4 348 triangles**, 13 materials, box 0.500 × 0.367 × 1.046; `carcheck`: plan IoU
+**0.9795** (0.980 before — the plan outline is the body's, the cabin is inside it), door span 0.0118, post yes/yes,
+bow −0.0012, fleet mean **0.9754**, 83 cars **0 flagged**. An 83-car fleet build with only this change, compared
+against HEAD, changes **only `car_000.glb`** (the other six V-rear cars are byte-identical). `audit_car_models.py`:
+overhangs **0/83**, `--doubles` **0**,
+`--intersect` **0** pairs, `--overlaps` **339** (unchanged), `--doors` clean; slivers on 0: `car_paint` 265 (199
+before — the finer tail), `car_glass` 24, `car_trim` 14, `car_glass_door_0/1` 6 each. `test_build_car.py` passes.
+Hidden run `[models3d] 139 models, 628 788 triangles, 0 failed`; test stand (`REG2_3D_TESTCAR=0`, skin 0) shows the
+roof running down into the boot and the narrower tail behind the rear screen.

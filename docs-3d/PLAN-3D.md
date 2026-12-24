@@ -2486,3 +2486,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      twarzy → skroń przy 1.52 rad) i `moustache`/`chin_band` dociągnięte do warg (`MOUTH_LIP_Y` −0.0142, dół
      brody −0.0218). Pomiar (przód głowy, 0.1 mm): skóra przed zarostem 3 213 → 60 px (twarz 1), 642 → 3 (0),
      bródka 2 581 → 0 (twarz 2), pełna broda 1 901 → 0; ped 23 570 → 27 204 ściany, 80 → 101 materiałów.
+- 797: Romero (0) — smuklejszy tył kabiny jak w Stingerze: w `build_threebox` gałąź `rear_wedge` dostaje dla
+  `shape == "tapered"` stożek schodzący na pokrywę bagażnika (`top = lerp(cabin_top, deck - 0.006, rake(t))`,
+  spód stacji z pokrywy), 30 % za wierzchołek V z ostatnim pierścieniem schowanym pod klapą, plan zwężony do szkła
+  V + słupek C (`(rw_taper_frac(z) + 0.10) * station_half_width`, ramp z szerokości dachu na pierwszych 22 %
+  ogona) i 9 stacji zamiast 6. Pomiar: 4 222 → 4 348 trójkątów, carcheck 83/0 (plan 0.9795), `--intersect` 0,
+  `--overlaps` 339, w buildzie floty zmienia się tylko `car_000.glb`.
