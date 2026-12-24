@@ -2180,7 +2180,8 @@ namespace
 // reG2-3D (docs-3d/UPSTREAM-3D.md): slot 7 is the pause screen's GTA2 logo and slot 8 its backdrop
 // (pause_menu_gta2.cpp).
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): slots 9..12 are the loading screen's pictures (loading.cpp).
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 13..15 are the GAMEPAD LAYOUT page's pad pictures (pad_layout.cpp).
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 13..15 were the GAMEPAD LAYOUT page's pad pictures; turn 741
+// draws the pad in code (pad_layout.cpp), the slots stay reserved.
 // reG2-3D: slot 16 is the frontend page's logo in its own shape over the art stretched across a widescreen
 // (frontend_page.cpp).
 const s32 kNumPictures = 17;
@@ -2543,8 +2544,14 @@ GBH_EXPORT s32 GTA2_CC gbh_DrawFlatRect(Vert* pVerts, s32 colour)
     {
         return 0;
     }
-    // As the original: untextured, no blending, colour as given.
-    DrawColouredQuad(pVerts[0].x, pVerts[0].y, pVerts[2].x, pVerts[2].y, (u32)colour);
+    // reG2-3D (turn 741): untextured, no blending, the colour made opaque. The port's callers pass 0x00RRGGBB (the API's colour
+    // has no alpha): an alpha of 0 in the target was transparent on Android's surface and a hole in a captured frame.
+    u32 argb = (u32)colour;
+    if ((argb & 0xFF000000u) == 0)
+    {
+        argb |= 0xFF000000u;
+    }
+    DrawColouredQuad(pVerts[0].x, pVerts[0].y, pVerts[2].x, pVerts[2].y, argb);
     return 0;
 }
 

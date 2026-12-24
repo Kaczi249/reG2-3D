@@ -46,6 +46,14 @@ const f32 kMaskFull = 47.0f;
 const f32 kMaskOut = 48.0f;
 const s32 kSlot = 16; // port_DrawPicture (gbh_api.cpp)
 
+// The screens whose picture is the whole 640x480 page (Frontend::DrawBackground's single blits): their art and the text
+// drawn over it must share the same coordinates, so the page is drawn in its own pixels instead of stretched.
+bool SinglePage(s32 screen)
+{
+    return screen == GameOver_13 || screen == RedBar_16 || screen == BlueBar_14 || screen == Loading_15 ||
+           screen == HiScoresDisplay_12 || screen == Credits_17;
+}
+
 std::vector<u32> sPixels;
 s32 sLoadedScreen = -1;
 bool sLoadFailed;
@@ -119,8 +127,7 @@ bool LoadPad(Frontend* pFrontend)
     u8 index = 0;
     u8 index2 = 0;
     pFrontend->GetTgaIdxsForMenuScreen(static_cast<u8>(screen), &index, &index2);
-    const bool single = screen == GameOver_13 || screen == RedBar_16 || screen == BlueBar_14 || screen == Loading_15 ||
-                        screen == HiScoresDisplay_12 || screen == Credits_17;
+    const bool single = SinglePage(screen);
     bool ok;
     if (single)
     {
@@ -166,6 +173,32 @@ void Rect(f32 left, f32 top, f32 right, f32 bottom, u32 colour)
 }
 } // namespace
 
+void BeforeBackground()
+{
+    int designW = 0;
+    int designH = 0;
+    int screenW = 0;
+    int screenH = 0;
+    port_FrameSize(&designW, &designH);
+    port_FrameScreenSize(&screenW, &screenH);
+    if (designW <= 0 || designH <= 0 || gFrontend == nullptr)
+    {
+        return;
+    }
+    if (!SinglePage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))))
+    {
+        return;
+    }
+    // The page's own pixels: the art is drawn in the design's coordinates centred in the frame (port_FrontendStretch),
+    // the bars a wide frame leaves beside it black.
+    port_FrontendStretch(false);
+    const f32 pageX = static_cast<f32>(screenW - designW) * 0.5f;
+    if (pageX > 0.5f)
+    {
+        Rect(-pageX, 0.0f, static_cast<f32>(designW) + pageX, static_cast<f32>(designH), 0xFF000000u);
+    }
+}
+
 void Page()
 {
     int designW = 0;
@@ -174,7 +207,17 @@ void Page()
     int screenH = 0;
     port_FrameSize(&designW, &designH);
     port_FrameScreenSize(&screenW, &screenH);
-    if (designW > 0 && designH > 0 && screenW > designW)
+    if (designW > 0 && designH > 0 && gFrontend != nullptr &&
+        SinglePage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))))
+    {
+        // The whole page is the art, drawn in its own pixels: only the settings pages' logo pad is blacked (the art's
+        // logo is not their title bar), at the page's own coordinates.
+        if (PortOptionsMenu::HidesLogo())
+        {
+            Rect(kPadLeft, kPadTop, kPadRight, kPadBottom, 0xFF000000u);
+        }
+    }
+    else if (designW > 0 && designH > 0 && screenW > designW)
     {
         // The art is drawn across the frame (s times its design width): its logo pad is s times as wide on the screen.
         const f32 s = static_cast<f32>(screenW) / static_cast<f32>(designW);
@@ -184,8 +227,7 @@ void Page()
             // a pixel past it on the left, where the stretched badge's tip is sampled across the pad's first column.
             Rect(kPadLeft - 1.0f, kPadTop, kPadRight, kPadBottom, 0xFF000000u);
         }
-        // The end of the game's picture has photos where the others are black: its logo stays as stretched as they are.
-        else if (gFrontend->mMenuScreen != Loading_15 && LoadPad(gFrontend))
+        else if (LoadPad(gFrontend))
         {
             // Right of the badge's own pixels lies the black panel (the stretched art's black around its logo): blacked,
             // nothing of the stretched badge is left.

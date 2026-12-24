@@ -25746,3 +25746,62 @@ the existing `PedAnimState`; a body that is simply lying no longer cuts from sta
 `138 models, 567 069 triangles, 0 failed` (weapons now in the model list from a parallel turn); `pedpose.py` strips:
 all nine hair styles, three faces (front), hero look full body / hand / boot close-ups, face front+profile, and
 the `prone`/`airfall` strips; in-game shots at the test body (index 120 = ped_158) with the player look.
+
+
+## Turn 741 — menu and HUD QoL: single-page screens centred, the credits fix and the strip, intro fills the screen, HYBRID controls, HUD +10%, CAMERA VIEW on R3 and a redrawn pad layout
+
+**What was wrong.** The frontend's split pages (Play/Load/options) were centred in a 640×480 page while the full-page
+single pictures (Credits, Hi-Scores, Game Over, Level Complete, MPLose, Loading) were drawn stretched over the whole
+window, so their text and logo drifted off the picture on wide screens (worst on Android, 20:9). `Frontend::Render`
+drew `PortFrontend::Page`'s own-pixel badge inside that stretched mapping, then `DrawCredits` blitted `Mask3.tga`
+(451×144, containing its own badge and photo strips) in page mapping — a ghost badge and a thin photo strip right of
+the GTA2 logo (the user's "cieńki pasek nad logiem"). `gbh_DrawFlatRect` left alpha 0 for every caller's 0x00RRGGBB
+colour, making menu rects/sliders/blackouts/selected rows transparent (most visible on Android's surface). The
+intro movie (`GLRenderer::PresentImage`) letterboxed 4:3 into the wide window. Controls had no hybrid mode and no
+gamepad view-toggle button; the GAMEPAD LAYOUT page used three flat CC0 PNGs and hardcoded label anchors.
+
+**Menu.** `port/src/frontend_page.cpp` gained `SinglePage()` and `PortFrontend::BeforeBackground()` (called from
+`Frontend::Render`): single screens switch to page mapping (`port_FrontendStretch(false)`) and paint opaque black
+full-frame bars in page coordinates, so the 640×480 art, text and badge share one coordinate system centred in the
+window; split pages keep the stretched art. `Page()` no longer draws the own-pixel logo badge on single screens
+(only the opaque pad when `PortOptionsMenu::HidesLogo()`), so `DrawCredits`' `Mask3.tga` lands exactly on
+`Credits.tga` (badge aligned, ghost and strip gone). `gbh_DrawFlatRect` now forces alpha 255 when the caller passes
+0 alpha (all callers use 0x00RRGGBB; the intentional 0xFFFF00FF stays), fixing the invisible sliders, rules,
+blackouts and selected rows.
+
+**Intro.** `GLRenderer::PresentImage` sets the viewport to the whole drawable (no aspect letterbox) and draws the
+movie frame across it, with the nearest sampler only when the dimensions are exact multiples; the intro now fills a
+20:9 screen like the menu art and loading picture do.
+
+**HUD +10%.** `PortHudUiScale` (`port/src/game_hooks.cpp`) multiplies `PortSettings::HudScale()` by
+`kHudExtraScale = 1.10f` (still capped by `byWidth`), so at 2400×1080 the HUD scale goes 2.25 → 2.475 — the
+minimap's radius measured ~103 → ~115 px and the health/weapon bars grew with it; 4:3 windows are width-capped as
+before.
+
+**HYBRID controls.** `PortSettings::Controls` gains `kControlsHybrid` (the CONTROLS option cycles CLASSIC /
+TWIN STICK / HYBRID; `kControlModes`, `Help`). `Hybrid()` turns MOUSE AIM on by itself (greyed ON, requirement
+"AUTOMATIC IN HYBRID"); `Enabled(kMouseAim)` stays CLASSIC-only. `port/src/twin_stick.cpp`'s `TwinStickActive()`
+returns `Hybrid() ? port_PadMode() : TwinStick()`, so with the keyboard and mouse the port uses classic mouse aim
+and the pad switches to twin stick the moment it gives input (touch controls are a virtual pad, so a phone gets
+twin stick); `PlayerPed()`/`ClassicPed()` follow it, and `port_TwinStick()` (derived from `PlayerPed`) reports 0 in
+hybrid + mouse, 1 on foot on the pad, 2 in a car.
+
+**CAMERA VIEW (control 18, V / R3).** A new binding in `port/compat/src/pad.cpp` (`kViewControl`, `kNumBindings`
+19, defaults DIK_V and pad code 9 = R3, no alt, excluded from `Presses`) and `port/src/menu.cpp` (KEYBINDINGS row
+"CAMERA VIEW", 19 controls). `port_UpdatePad` edge-detects the pad binding or the key (the NOKEY rule leaves the key
+to `frame3d.cpp`) and calls `PortFrame3D::RequestViewToggle()`; the KEYBINDINGS page shows V / – / R3.
+
+**GAMEPAD LAYOUT redrawn.** `port/src/pad_layout.cpp` was rewritten from scratch: no embedded PNGs, one procedural
+vector drawing in a shared 100×64 design box with a data-driven `PadSpec kPads[kPadKinds]` table per pad style
+(Xbox / PlayStation / Nintendo: face labels/colours/glyphs, shoulder names, d-pad/stick/face/Back/Start positions),
+shared `kShoulder` boxes, primitives (`Circle`, `Ring`, `RoundedRect`, `Polygon`, `Triangles`, `Bar`, `ButtonText`,
+`DrawFaceShape`) and `AnchorAt()` deriving each leader line's anchor from the same geometry. Nintendo now has its
+left stick high, d-pad low and its B/A/X/Y diamond; the CAMERA VIEW label points at R3 in both the ON FOOT and IN A
+CAR views, and the labels follow the HYBRID twin-stick foot text.
+
+**Measured / verified.** Frontend captures at 2400×1080: credits and hi-scores centred page with no ghost badge or
+strip; options/controls/keybindings rows aligned and opaque; KEYBINDINGS shows CAMERA VIEW V / – / R3; GAMEPAD
+LAYOUT captures for AUTO (Xbox), PLAYSTATION and NINTENDO, ON FOOT and IN A CAR. In-game (hidden, API 4601,
+2400×1080): V via the API key toggles 2D/3D both ways; a virtual pad's R3 (`GTA2_INPUT 620:pad.rightstick:10`,
+`SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` for the unfocused window) toggles the view; pause pages render cleanly;
+HUD screenshot shows the enlarged minimap/bars.

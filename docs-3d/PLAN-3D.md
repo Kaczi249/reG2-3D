@@ -2130,3 +2130,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      boków z zgrubieniami MCP/PIP i zaokrąglonym czubkiem), buty (5 stacji × 12 boków, nosek, manszeta, 4
      sznurówki, podeszwa 3 mm). Animacje: `mFall`/`mAirFall`/`mClimbT` wygładzone wykładniczo w `frame3d.cpp`.
      Pęd 23 436 → 33 556 tris.
+741. QoL menu/sterowanie/HUD: ekrany jednostronicowe (Credits, Hi-Scores, Game Over, wyniki, ładowanie) w mapie
+     strony 640×480 z czarnymi pasami zamiast rozciąganej grafiki, poprawiony `Mask3.tga` w Credits (znika duch
+     odznaki i cienki pasek obok logo), `gbh_DrawFlatRect` wymusza alfa 255 (suwaki, linie, zaczernienia, wiersze);
+     intro wypełnia całe okno (`PresentImage` viewport na cały drawable); HUD ×1.10 (`PortHudUiScale`); CONTROLS
+     dostaje HYBRID (klawiatura+mysz = mouse aim, pad = twin stick przez `port_PadMode`); nowa kontrolka 18
+     CAMERA VIEW na V / R3 wołająca `PortFrame3D::RequestViewToggle()`; GAMEPAD LAYOUT narysowany od nowa
+     proceduralnie z tabel `PadSpec` (Xbox/PlayStation/Nintendo, widok pieszo/auto, etykiety z geometrii).

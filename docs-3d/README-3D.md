@@ -7204,3 +7204,30 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - Numbers: 49 models rebuilt, plan IoU mean **0.9708 → 0.9711**, fleet 394 451 triangles, slivers 17 046,
   crossings 0, audits 83/83 clean. Sports bodies gain most (053 0.9798 → 0.9812, 071 0.9497, 012 0.9850, 084
   0.9984); the Dementia pair lose 0.0006-0.0007.
+
+## Turn 741 — menu single pages, the credits fix, the intro fit, HYBRID controls, HUD +10%, CAMERA VIEW and the redrawn pad layout
+
+- **Single-page frontend screens are centred in their 640×480 design page.** `PortFrontend::SinglePage()` names
+  Credits, Hi-Scores, Game Over, Level Complete, MPLose and Loading; `PortFrontend::BeforeBackground()` (called from
+  `Frontend::Render`) turns off the stretched mapping for them and paints opaque black bars left and right in page
+  coordinates. Split pages (Play/Load/options) keep the stretched art. On single pages `PortFrontend::Page()` no
+  longer draws its own-pixel logo badge, so `Frontend::DrawCredits`' `Mask3.tga` (its badge and photo strips) lands
+  exactly on `Credits.tga` — no ghost badge, no thin strip right of the logo.
+- **Flat menu rectangles are opaque.** `gbh_DrawFlatRect` forces alpha 255 when the caller's colour has alpha 0 (all
+  callers pass 0x00RRGGBB), so sliders, rules, blackouts and selected rows show on every surface (Android included).
+- **The intro movie fills the window.** `GLRenderer::PresentImage` draws the frame into the whole drawable (viewport
+  0..drawable), no 4:3 letterbox on wide screens; the nearest sampler is used only when the movie's size divides the
+  drawable exactly.
+- **HUD 10 % larger.** `PortHudUiScale` (`port/src/game_hooks.cpp`) multiplies the HUD scale by
+  `kHudExtraScale = 1.10f` (still capped by the screen width): at 2400×1080 the HUD scale is 2.25 → 2.475.
+- **Control mode CONTROLS gains HYBRID.** `port_controls` 0 CLASSIC, 1 TWIN STICK, 2 HYBRID. In HYBRID the port
+  follows the last input device (`port_PadMode()`): keyboard and mouse use classic MOUSE AIM (the option is shown ON
+  and greyed, the requirement line reads "AUTOMATIC IN HYBRID"), the pad uses twin stick; touch controls are a
+  virtual pad, so a phone gets twin stick. `port/src/twin_stick.cpp: TwinStickActive()`.
+- **New binding 18 CAMERA VIEW (V on the keyboard, R3 on the pad, no second key).** Shown in KEYBINDINGS and on the
+  GAMEPAD LAYOUT labels; `port_UpdatePad` calls `PortFrame3D::RequestViewToggle()` on its press and edge (the NOKEY
+  rule leaves the keyboard's V to the frame's own check).
+- **GAMEPAD LAYOUT is drawn in code.** `port/src/pad_layout.cpp` no longer uses the embedded PNGs: one procedural
+  pad in a 100×64 design box driven by `PadSpec kPads[kPadKinds]` (Xbox, PlayStation, Nintendo — face labels and
+  colours/glyphs, shoulder names, stick/d-pad/face/Back/Start positions), shared `kShoulder` boxes and `AnchorAt()`
+  deriving the leader lines from the same geometry. Nintendo: left stick high, d-pad low, B/A/X/Y diamond.

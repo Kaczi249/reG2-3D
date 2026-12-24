@@ -48,7 +48,7 @@ class VidSystem
     void FreeSurface();
     // scanSurface false: nothing wrote the CPU surface since GetSurface, so it is not composited.
     void Flip(bool scanSurface = true);
-    // Presents an RGBA image alone, letterboxed in the window (GLRenderer::PresentImage), in place of a frame.
+    // reG2-3D (turn 741): presents an RGBA image alone, filling the window (GLRenderer::PresentImage), in place of a frame.
     void ShowImage(const u8* pRgba, s32 width, s32 height);
     // Shows the last flipped frame again, for one more refresh.
     void Represent();

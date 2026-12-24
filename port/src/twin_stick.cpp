@@ -161,12 +161,26 @@ Ped* ControlledPed()
     return pPlayer && pPlayer->mCameraMode == 0 ? pPlayer->mPlayerPed : NULL;
 }
 
+// reG2-3D (turn 741): HYBRID switches by the device that gave the last input: the gamepad drives TWIN STICK, the
+// keyboard and mouse use MOUSE AIM (the CLASSIC walk with the pointer's heading). Any other CONTROLS mode keeps its one
+// behaviour.
+bool TwinStickActive()
+{
+#if defined(GTA2_PORT_SDL)
+    if (PortSettings::Hybrid())
+    {
+        return port_PadMode();
+    }
+#endif
+    return PortSettings::TwinStick();
+}
+
 Ped* PlayerPed()
 {
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     // The 3D view aims and moves through this code whatever the controls setting is: its reticle is the middle of the
     // screen, and its keys are read in the camera's frame.
-    return (PortSettings::TwinStick() || PortFrame3D::TppActive()) ? ControlledPed() : NULL;
+    return (TwinStickActive() || PortFrame3D::TppActive()) ? ControlledPed() : NULL;
 }
 
 Ped* OnFootPed()
@@ -180,7 +194,7 @@ Ped* OnFootPed()
 // STICK (the mouse aims there already) or in a car (the original's driving and roof gun).
 Ped* ClassicPed()
 {
-    if (!PortSettings::MouseAim() || PortSettings::TwinStick() || PortFrame3D::TppActive())
+    if (!PortSettings::MouseAim() || TwinStickActive() || PortFrame3D::TppActive())
     {
         return NULL;
     }

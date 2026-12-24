@@ -214,6 +214,15 @@ const wchar_t* const kMinimapSkins[] = {L"SCANNER", L"RADAR"};
 const s32 kNumMinimapSkins = sizeof(kMinimapSkins) / sizeof(kMinimapSkins[0]);
 // reG2-3D: HUD STYLE in the order of PortSettings::HudStyleNew (settings.hpp kHudStyle).
 const wchar_t* const kHudStyles[] = {L"CLASSIC", L"NEW"};
+// reG2-3D (turn 741): CONTROLS: CLASSIC, TWIN STICK and HYBRID (keyboard and mouse: mouse aim; gamepad: twin stick).
+enum Controls
+{
+    kControlsClassic,
+    kControlsTwinStick,
+    kControlsHybrid,
+    kNumControls
+};
+const wchar_t* const kControlModes[] = {L"CLASSIC", L"TWIN STICK", L"HYBRID"};
 const s32 kNumHudStyles = sizeof(kHudStyles) / sizeof(kHudStyles[0]);
 // In the order of PortCarCameraMode.
 const wchar_t* const kCarCameras[] = {L"ORIGINAL", L"CENTRED", L"LOCKED"};
@@ -2124,10 +2133,10 @@ Id Requirement(Id id)
 bool Enabled(Id id)
 {
     // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM is the CLASSIC controls' pointer heading: with TWIN STICK
-    // the mouse already aims on foot (twin_stick.cpp).
+    // the mouse already aims on foot, and HYBRID turns it on with the keyboard and mouse (twin_stick.cpp).
     if (id == kMouseAim)
     {
-        return !TwinStick();
+        return ControlsMode() == kControlsClassic;
     }
     const Id requirement = Requirement(id);
     if (requirement == kCount)
@@ -2162,21 +2171,40 @@ bool Clock()
     return DayNightCycle() && Screen(kClock) != 0;
 }
 
-bool TwinStick()
+// reG2-3D (turn 741): the CONTROLS value as stored: 0 CLASSIC, 1 TWIN STICK, 2 HYBRID.
+s32 ControlsMode()
 {
 #if defined(GTA2_PORT_SDL)
     if (sTwinStick < 0)
     {
-        sTwinStick = Screen(kControls) != 0;
+        // reG2-3D (turn 741): an older file's 0/1 stays CLASSIC/TWIN STICK, 2 is HYBRID.
+        sTwinStick = Clamp(Screen(kControls), kControlsClassic, kControlsHybrid);
     }
-    return sTwinStick != 0;
+    return sTwinStick;
+#else
+    return kControlsClassic;
+#endif
+}
+bool TwinStick()
+{
+#if defined(GTA2_PORT_SDL)
+    return ControlsMode() == kControlsTwinStick;
+#else
+    return false;
+#endif
+}
+// reG2-3D (turn 741): HYBRID controls (keyboard and mouse: MOUSE AIM; gamepad: TWIN STICK).
+bool Hybrid()
+{
+#if defined(GTA2_PORT_SDL)
+    return ControlsMode() == kControlsHybrid;
 #else
     return false;
 #endif
 }
 bool AimCamera()
 {
-    return TwinStick() && Screen(kAimCamera) != 0;
+    return ControlsMode() != kControlsClassic && Screen(kAimCamera) != 0;
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
 }
 bool FollowCamera()
@@ -2185,16 +2213,17 @@ bool FollowCamera()
 }
 bool StrafeAnimation()
 {
-    return TwinStick() && Screen(kStrafeAnimation) != 0;
+    // reG2-3D (turn 741): HYBRID keeps the strafe legs too.
+    return ControlsMode() != kControlsClassic && Screen(kStrafeAnimation) != 0;
 }
 bool Crosshair()
 {
     return Screen(kCrosshair) != 0;
 }
-// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM (HYBRID uses it whenever the keyboard and mouse are the device)
 bool MouseAim()
 {
-    return Screen(kMouseAim) != 0;
+    return Hybrid() || Screen(kMouseAim) != 0;
 }
 bool Vibration()
 {
@@ -2539,11 +2568,14 @@ const wchar_t* Help(Id id)
             return L"THE TOUCH CONTROLS' SIZE, IN PERCENT";
         case kTouchOpacity:
             return L"HOW SOLID THE TOUCH CONTROLS ARE DRAWN, IN PERCENT";
+        // reG2-3D (turn 741): the HYBRID help line.
         case kControls:
             return TwinStick() ? L"ON FOOT: WALK, AND AIM WITH THE MOUSE OR RIGHT STICK"
-                               : L"ON FOOT: THE ORIGINAL'S TANK CONTROLS";
+                               : (Hybrid() ? L"KEYBOARD AND MOUSE: MOUSE AIM. GAMEPAD: TWIN STICK"
+                                           : L"ON FOOT: THE ORIGINAL'S TANK CONTROLS");
+        // reG2-3D (turn 741): SHIFT or LT now, R3 is the CAMERA VIEW binding.
         case kAimCamera:
-            return Screen(id) ? L"THE VIEW LEADS TOWARD THE AIM. SHIFT, LT OR R3 LOOKS FURTHER"
+            return Screen(id) ? L"THE VIEW LEADS TOWARD THE AIM. SHIFT OR LT LOOKS FURTHER"
                               : L"THE VIEW STAYS ON THE PLAYER";
         case kStrafeAnimation:
             return Screen(id) ? L"EXPERIMENTAL: THE LEGS FOLLOW YOUR MOVE, NOT YOUR AIM"
@@ -2562,9 +2594,10 @@ const wchar_t* Help(Id id)
             return Screen(id) ? L"A RING SHOWS WHERE YOU AIM" : L"NO RING: THE PLAYER FACES WHERE YOU AIM";
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, its help and the why of its needing CLASSIC controls
         case kMouseAim:
-            return TwinStick() ? L"TWIN STICK ALREADY AIMS WITH THE MOUSE"
-                               : (Screen(id) ? L"ON FOOT: THE PLAYER FACES THE MOUSE POINTER; THE TURN KEYS STILL TURN HIM"
-                                             : L"ON FOOT: ONLY THE TURN KEYS TURN THE PLAYER");
+            return Hybrid() ? L"HYBRID USES MOUSE AIM WITH THE KEYBOARD AND MOUSE"
+                            : (TwinStick() ? L"TWIN STICK ALREADY AIMS WITH THE MOUSE"
+                                           : (Screen(id) ? L"ON FOOT: THE PLAYER FACES THE MOUSE POINTER; THE TURN KEYS STILL TURN HIM"
+                                                         : L"ON FOOT: ONLY THE TURN KEYS TURN THE PLAYER"));
         case kVibration:
             return L"THE PAD SHAKES WHEN YOU ARE HIT, IN EXPLOSIONS AND IN CRASHES";
         case kHeadlights:
@@ -3014,8 +3047,9 @@ void Value(Id id, wchar_t* pOut)
             swprintf(pOut, L"%d", Clamp(Screen(id), id == kTouchSize ? kMinTouchSize : kMinTouchOpacity,
                                         id == kTouchSize ? kMaxTouchSize : kMaxTouchOpacity) / 10 * 10);
             break;
+        // reG2-3D (turn 741): CLASSIC / TWIN STICK / HYBRID.
         case kControls:
-            Format(pOut, kValueLength, L"%ls", Translate(TwinStick() ? L"TWIN STICK" : L"CLASSIC"));
+            Format(pOut, kValueLength, L"%ls", Translate(kControlModes[ControlsMode()]));
             break;
         case kBloom:
             if (Screen(id))
@@ -3128,6 +3162,10 @@ void Value(Id id, wchar_t* pOut)
             swprintf(pOut, L"%d.%d", tenths / 10, tenths % 10);
             break;
         }
+        // reG2-3D (turn 741): HYBRID always aims with the mouse on the keyboard and mouse, whatever the stored flag
+        case kMouseAim:
+            Format(pOut, kValueLength, L"%ls", Translate(MouseAim() ? L"ON" : L"OFF"));
+            break;
         default:
             Format(pOut, kValueLength, L"%ls", Translate(Screen(id) ? L"ON" : L"OFF"));
             break;
@@ -3462,8 +3500,9 @@ void Change(Id id, s32 delta)
                                          Clamp(Clamp(Screen(id), kMinTouchOpacity, kMaxTouchOpacity) / 10 * 10 + delta * 10,
                                                kMinTouchOpacity, kMaxTouchOpacity));
             break;
+        // reG2-3D (turn 741): CONTROLS cycles CLASSIC -> TWIN STICK -> HYBRID.
         case kControls:
-            sTwinStick = !TwinStick();
+            sTwinStick = Wrap(ControlsMode() + delta, kNumControls);
             gRegistry.Set_Screen_Setting(ScreenName(id), sTwinStick);
             break;
         case kLighting:

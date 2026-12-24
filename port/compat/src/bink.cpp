@@ -1,5 +1,5 @@
 // The Bink API the game's movie code calls (Source/Bink.cpp), on the libbink decoder: each frame at the
-// file's rate, shown letterboxed by the renderer, the sound mixed by miles.cpp. A file that cannot be
+// reG2-3D (turn 741): file's rate, filling the window as the renderer presents it, the sound mixed by miles.cpp. A file that cannot be
 // played opens as an empty movie, which ends at once.
 #include "types.hpp"
 #include "3rdParty/bink.h"

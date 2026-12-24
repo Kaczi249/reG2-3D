@@ -3210,6 +3210,9 @@ void Frontend::Render()
     // Port: the first start's CHOOSE YOUR STYLE screen, drawn in place of the page while it shows.
     if (!PortWelcome::Draw())
     {
+        // reG2-3D: a full-page art (the score tables, results, credits) keeps the 640x480 page centred, the split pages
+        // stretch their photo art across the frame.
+        PortFrontend::BeforeBackground();
         DrawBackground();
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the logo at its own shape over the art stretched across the frame, the
         // page's own drawings (text, figures) in the design's own pixels.

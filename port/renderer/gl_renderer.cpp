@@ -2659,18 +2659,13 @@ void GLRenderer::PresentImage(const u8* pRgba, s32 width, s32 height, s32 drawab
     {
         gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pRgba);
     }
+    // reG2-3D (turn 741): the movie frame fills the drawable, the aspect letterbox is gone.
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    gl.glViewport(0, 0, drawableW, drawableH);
     gl.glClearColor(0, 0, 0, 1);
     gl.glClear(GL_COLOR_BUFFER_BIT);
-    s32 w = drawableW;
-    s32 h = (s32)((long long)drawableW * height / width);
-    if (h > drawableH)
-    {
-        h = drawableH;
-        w = (s32)((long long)drawableH * width / height);
-    }
-    gl.glViewport((drawableW - w) / 2, (drawableH - h) / 2, w, h);
+    // reG2-3D (turn 741): the movie fills the window with the window's shape, as the menu art and the loading picture do;
+    // a 4:3 intro is no longer a small picture between black bars on a wide screen.
+    gl.glViewport(0, 0, drawableW, drawableH);
     gl.glUseProgram(mPresentProgram);
     gl.glUniform3f(mUniGamma, mGamma[0], mGamma[1], mGamma[2]);
     gl.glUniform1i(mUniFlipY, 1);
@@ -2678,7 +2673,8 @@ void GLRenderer::PresentImage(const u8* pRgba, s32 width, s32 height, s32 drawab
     gl.glUniform1f(mUniVeil, 0.0f);
     gl.glUniform1f(mUniVeilBlur, 0.0f);
     gl.glActiveTexture(GL_TEXTURE0);
-    gl.glBindSampler(0, w % width == 0 && h % height == 0 ? mSamplerNearest : mSamplerLinear);
+    // reG2-3D (turn 741): nearest only when the movie's size divides the drawable exactly.
+    gl.glBindSampler(0, drawableW % width == 0 && drawableH % height == 0 ? mSamplerNearest : mSamplerLinear);
     gl.glDisable(GL_BLEND);
     DrawFullscreen();
     mStateValid = false;

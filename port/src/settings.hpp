@@ -249,8 +249,12 @@ s32 MinimapZoomPercent();
 bool Speedometer();
 bool DamageFlash();
 
-// CONTROLS: TWIN STICK moves and aims apart on foot (twin_stick.hpp).
+// reG2-3D (turn 741): CONTROLS: 0 CLASSIC, 1 TWIN STICK, 2 HYBRID (twin_stick.hpp). The mode as stored and the two behaviours:
+// TWIN STICK alone, and HYBRID (keyboard and mouse: MOUSE AIM; gamepad: TWIN STICK, port/src/twin_stick.cpp).
+s32 ControlsMode();
 bool TwinStick();
+// reG2-3D (turn 741): HYBRID controls (keyboard and mouse: MOUSE AIM; gamepad: TWIN STICK).
+bool Hybrid();
 // AIM CAMERA: with TWIN STICK, the view leads along the aim.
 bool AimCamera();
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option

@@ -173,11 +173,13 @@ Page ParentPage(Page page)
 const s32 kScoresControl = 12;
 const s32 kPreviousStationControl = 13;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL, bindings the port reads itself
-const s32 kNumControls = 18;
+const s32 kNumControls = 19;
 const s32 kSprintControl = 15;
 const s32 kWheelControl = 16;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, a binding of the port alone (port/src/punch.cpp)
 const s32 kPunchControl = 17;
+// reG2-3D (turn 741): CAMERA VIEW, the 2D/3D view toggle (V), the pad's R3
+const s32 kViewControl = 18;
 // The page's order. SPECIAL 3 does nothing in the game: it keeps its bindings but is not shown. The DirectX build has no
 // network game, so no SCORES.
 const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
@@ -187,6 +189,8 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
                               kWheelControl,
                               // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH shown with the controls
                               kPunchControl,
+                              // reG2-3D (turn 741): CAMERA VIEW (the view toggle)
+                              kViewControl,
                               kScoresControl
 #endif
 };
@@ -198,13 +202,17 @@ const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGH
                                             DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
                                             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH
                                             // (compat/src/pad.cpp's defaults too)
-                                            DIK_LSHIFT, DIK_T, DIK_G};
+                                            DIK_LSHIFT, DIK_T, DIK_G,
+                                            // reG2-3D (turn 741): CAMERA VIEW (V; R3 on the pad)
+                                            DIK_V};
 const wchar_t* const kControlNames[kNumControls] = {L"FORWARD", L"BACKWARD", L"LEFT", L"RIGHT", L"ATTACK", L"ENTER OR EXIT",
                                                     L"JUMP OR BRAKE", L"PREVIOUS WEAPON", L"NEXT WEAPON", L"HORN OR TAUNT",
                                                     L"LOOK AROUND", L"SPECIAL 3", L"SCORES", L"PREVIOUS STATION",
                                                     L"NEXT STATION",
                                                     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH
-                                                    L"SPRINT", L"WEAPON WHEEL", L"PUNCH"};
+                                                    L"SPRINT", L"WEAPON WHEEL", L"PUNCH",
+                                                    // reG2-3D (turn 741): the 2D/3D view toggle
+                                                    L"CAMERA VIEW"};
 // Pad binding codes (compat/src/pad.cpp): buttons 0 to 11, then the stick and d-pad directions.
 const wchar_t* const kPadButtonNames[12] = {L"A", L"B", L"X", L"Y", L"LB", L"RB", L"BACK", L"START", L"L3", L"R3", L"LT", L"RT"};
 const s32 kPadB = 1;
@@ -1230,10 +1238,19 @@ void DrawRequirement(const Item& item, f32 x, f32 y, bool centre = false)
     }
     const PortSettings::Id requirement = PortSettings::Requirement(static_cast<PortSettings::Id>(item.mArg));
     wchar_t text[64];
-    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM needs CLASSIC (TWIN STICK aims with the mouse already)
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM needs CLASSIC (TWIN STICK aims with the mouse already);
+    // turn 741: HYBRID turns it on itself whenever the keyboard and mouse are the device
+    const PortSettings::Id id = static_cast<PortSettings::Id>(item.mArg);
+    if (id == PortSettings::kMouseAim && PortSettings::Hybrid())
+    {
+        const wchar_t* pAuto = Translate(L"AUTOMATIC IN HYBRID");
+        Text(pAuto, centre ? (640 - Width(pAuto, MenuFont())) / 2 : x, y, MenuFont());
+        return;
+    }
+    // reG2-3D (turn 741): HYBRID forces MOUSE AIM on, the remaining requirement lines name their mode.
     const wchar_t* pName = requirement == PortSettings::kLighting ? L"DAY-NIGHT CYCLE"
                                                                   : (requirement == PortSettings::kControls
-                                                                         ? (static_cast<PortSettings::Id>(item.mArg) == PortSettings::kMouseAim ? L"CLASSIC" : L"TWIN STICK")
+                                                                         ? (id == PortSettings::kMouseAim ? L"CLASSIC" : L"TWIN STICK")
                                                                          : PortSettings::Name(requirement));
     PortSettings::Format(text, GTA2_COUNTOF(text), Translate(L"NEEDS %ls"), Translate(pName));
     // reG2-3D (docs-3d/UPSTREAM-3D.md): centre when the pause page is centred.

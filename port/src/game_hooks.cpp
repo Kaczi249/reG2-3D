@@ -179,12 +179,15 @@ Fix16 PortUiStringX(const wchar_t* pStr, Fix16 x, u16 font)
 // The layout fits the safe area's height on wide screens, its width on tall ones. Scaled up, it can go
 // past the height (its edges stay anchored) but not the width, which its texts span. In fixed point:
 // the defaults give the scale the screen alone gives.
+// reG2-3D (turn 741): the whole HUD is 10% larger than that base.
+const f32 kHudExtraScale = 1.10f;
 Fix16 PortHudUiScale(u32 width, u32 height)
 {
     const Fix16 safe = FromF(1 - 2 * PortSettings::SafeArea());
     const Fix16 byWidth = Fix16(HudWidth(width, height)) / 640 * safe;
     const Fix16 byHeight = Fix16(height) / 480 * safe;
-    const Fix16 scale = (byHeight < byWidth ? byHeight : byWidth) * FromF(PortSettings::HudScale());
+    // reG2-3D (turn 741): the 10% extra scale.
+    const Fix16 scale = (byHeight < byWidth ? byHeight : byWidth) * FromF(PortSettings::HudScale() * kHudExtraScale);
     return scale < byWidth ? scale : byWidth;
 }
 

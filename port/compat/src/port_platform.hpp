@@ -172,7 +172,7 @@ int port_FrontendFrame(bool design);
 // own pixels centred in it — false (port/src/frontend_page.cpp, port/src/loading.cpp).
 void port_FrontendStretch(bool stretched);
 float port_PixelScale();
-// A movie frame (bink.cpp): RGBA rows presented alone, letterboxed; it counts as a test frame.
+// reG2-3D (turn 741): a movie frame (bink.cpp), RGBA rows presented alone and filling the window; it counts as a test frame.
 void port_ShowMovieFrame(const unsigned char* pRgba, int width, int height);
 
 // Movie sound (miles.cpp): 16-bit PCM queued as it is decoded, mixed with the game's at the master volume.

@@ -20,6 +20,12 @@
 #include <math.h>
 #include "../../src/settings.hpp"
 
+// reG2-3D (turn 741): the 2D/3D view toggle the frame's PollToggle reads (port/3D/frame3d.cpp); V was its own key
+namespace PortFrame3D
+{
+void RequestViewToggle();
+}
+
 namespace
 {
 const int kNumControls = 12;
@@ -35,12 +41,16 @@ const int kNextStationControl = 14;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, a binding of the port alone (port/src/punch.cpp); its pad default
 // is the HORN OR TAUNT button, which it takes while the PUNCH setting is on (on foot)
 const int kPunchControl = 17;
-const int kNumBindings = 18;
+// reG2-3D (turn 741): CAMERA VIEW, the 2D/3D view toggle (frame3d.cpp's PollToggle, the V key): the pad's free R3.
+const int kViewControl = 18;
+const int kNumBindings = 19;
 // As the controls menu's (port/src/menu.cpp)
 const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                           DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
                                           // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL, PUNCH
-                                          DIK_LSHIFT, DIK_T, DIK_G};
+                                          DIK_LSHIFT, DIK_T, DIK_G,
+                                          // reG2-3D (turn 741): CAMERA VIEW (the V key)
+                                          DIK_V};
 // Forward, backward, left, right, attack, enter/exit, jump/handbrake, previous and next weapon,
 // special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (NEXT STATION on L3, as in the
 // rat port: in a car a tap is the next station and a hold the RADIO DIAL; PREVIOUS STATION none).
@@ -48,22 +58,28 @@ const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0,
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3, WEAPON WHEEL on LB (with
                                        // PREVIOUS WEAPON: hold for the wheel, tap for previous), PUNCH on X (with HORN OR
                                        // TAUNT: the punch's while the PUNCH setting is on, on foot)
-                                       8, 4, 2};
+                                       8, 4, 2,
+                                       // reG2-3D (turn 741): CAMERA VIEW on R3 (the free button)
+                                       9};
 // W, S, A, D, F and E by position; the stations on the mouse's two side buttons.
 const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
                                        kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0,
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PREVIOUS / NEXT STATION on mouse 4 / 5
                                        kMouseCode + SDL_BUTTON_X1, kMouseCode + SDL_BUTTON_X2,
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL, PUNCH
-                                       0, 0, 0};
+                                       0, 0, 0,
+                                       // reG2-3D (turn 741): CAMERA VIEW has no second key
+                                       0};
 const Sint16 kThreshold = 24000;
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are not game buttons, so SCORES, SPRINT,
 // WEAPON WHEEL and PUNCH are left out. The bindings that press their keyboard key in game: all but those four.
 bool Presses(int control)
 {
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are read by their own modules
-    return control != kScoresControl && control != kSprintControl && control != kWheelControl && control != kPunchControl;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are read by their own modules;
+    // turn 741: CAMERA VIEW is read by frame3d.cpp's PollToggle
+    return control != kScoresControl && control != kSprintControl && control != kWheelControl && control != kPunchControl &&
+           control != kViewControl;
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL shares the PREVIOUS WEAPON pad button: a hold opens the
@@ -1212,6 +1228,19 @@ void port_UpdatePad()
             sPrevDir[d] = down;
         }
     }
+    // reG2-3D (turn 741): CAMERA VIEW (binding 18, R3 on the pad, V on the keyboard): its press toggles the 2D/3D view.
+    // REG2_3D_NOKEY still leaves the keyboard's binding alone, as PollToggle leaves the V key.
+    static bool sPrevView;
+    static const bool sNoKey = getenv("REG2_3D_NOKEY") != NULL;
+    const int viewPad = port_GetPadBinding(kViewControl);
+    const bool viewPadDown = viewPad >= 0 && CodeDown(viewPad);
+    const bool viewKeyDown = !sNoKey && (sKeyDown[KeyFor(kViewControl)] || AltDown(kViewControl));
+    const bool viewDown = inGame && !quitShown && !chatting && (viewPadDown || viewKeyDown);
+    if (viewDown && !sPrevView)
+    {
+        PortFrame3D::RequestViewToggle();
+    }
+    sPrevView = viewDown;
     sBackScores = sBackScores && inGame;
     sPrevStart = start;
     sPrevA = a;
