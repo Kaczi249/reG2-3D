@@ -228,6 +228,9 @@ STRAIGHT_SIDE_MAX_LIFT = 0.5
 # 16 mm behind the nose): the flank there is the arch's own flare, and moving the station tipped the arch lip's
 # ring into the paint (car_paint/car_trim, 26 pairs).
 END_TAPER_MAX_CUT = 5.0
+# How much of the end station is taken off for the sprite's rounded, anti-aliased tip (art px, see the note in
+# build_car.py after the end caps).
+END_TIP_ROUND = 1.0
 
 
 def straight_side(widths, lo=None, hi=None, outline=None):
@@ -386,6 +389,20 @@ if len(_secs) >= 2 and kind not in ("train", "trailer"):
         if _end_half <= 0.02 or abs(stations_z[_end] - _axle) < _arch_reach:
             continue
         smoothed[_end] = min(smoothed[_end], _end_half)
+# The last art row of a sprite is its anti-aliased, rounded tip: the station there (a band median) reads about
+# one art px per side wider than the row the art paints, and the end ring of the loft — a square cap at the
+# station — then stood proud of the nose and the tail over its last two rows (the fleet's 25 station check: the
+# end stations were the only ones reading +2 px on average). One art px is taken off each end of a body whose
+# stations follow the art's own outline: swept over the fleet, 0.5 px -> 0.9710, 1.0 px -> 0.9711 (32 gains,
+# 8 losses, no crossing), 1.5/2.0 px -> 0.9712 but the Pickup 040 (and 016 at 2 px) cross their front lamp on
+# the nose grille slab. The vans, buses, lorries, pickups, trains and wrecks keep their ends: they take the raw
+# stations since turn 725 and lost IoU with the cut.
+for _end, _axle in ((0, z_front_wheel), (len(smoothed) - 1, z_rear_wheel)):
+    if kind in ("train", "van", "bus", "apc", "truck", "tow", "pickup") or style == "wreck":
+        continue
+    if abs(stations_z[_end] - _axle) < _arch_reach:
+        continue
+    smoothed[_end] = max(0.02, smoothed[_end] - END_TIP_ROUND * cell_x)
 # The sill sits at ~0.68 of the wheel radius: the tyres clearly carry the body and the floor pan no longer hangs
 # at their level. It scales with the car instead of being the old constant that swallowed small cars' wheels.
 BASE_CLEARANCE = max(0.026, min(WHEEL_RADIUS * 0.68, 0.060))
@@ -7016,7 +7033,11 @@ def build_threebox():
         if len((PART_INFO.get("grille") or {}).get("profile") or []) >= 2:
             nose_obstacle = 0.0
         else:
-            slab_half = width * 0.15
+            # The generic nose slab stays inside a narrow nose: on the Maurice (40) the nose station is 40 % of
+            # the half width, so width * 0.15 alone was 80 % of it and the headlamps had no room beside it — with
+            # the tip rounding above the dome ring cut the slab (car_lamp/car_trim, 19 pairs). Capped to 0.55 of
+            # the nose's own half width (the Maurice's slab 0.140 -> 0.103 m), the lamp clears it again.
+            slab_half = min(width * 0.15, end_half_front * 0.55)
             if _guard0 is not None:
                 slab_half = min(slab_half, _guard0[0] - _guard0[1] - 0.006)
             slab_half = max(0.02, slab_half)

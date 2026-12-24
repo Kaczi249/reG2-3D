@@ -6977,3 +6977,20 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   rearward; the pipes balance the box on the plan's own length.
 - Numbers: 036 only, plan IoU **0.9486 → 0.9662**, 8264 triangles (was 8252), slivers 358, crossings 0, fleet
   394 041 triangles, slivers 17 036, plan IoU mean **0.9708**, audits 83/83 clean.
+
+### Car models: the sprite's rounded tip costs the end station one art px (turn 728)
+
+- `tools/models/blender/build_car.py`, after the turn-718 end-section cap: `END_TIP_ROUND = 1.0` (art px) is
+  taken off both end stations of the bodies whose stations follow the art's own outline (the flattened
+  passenger bodies). The sprite's last row is its anti-aliased, rounded tip and the end station is the median of
+  the outer band (~2 rows), which reads about a pixel wider than the row the art paints — the model's square end
+  ring then stood proud of the nose and the tail over its last two rows (carcheck's per-station comparison:
+  the two end stations were the fleet's only ones reading +2 px on average). Swept: 0.5 → 0.9710, **1.0 →
+  0.9711**, 1.5/2.0 → 0.9712 with a `car_lamp`/`car_trim` crossing on the Pickup 040 (and 016 at 2 px). The vans,
+  buses, APCs, lorries, tow trucks, pickups, trains and wrecks keep their ends (raw stations since turn 725).
+- the generic nose grille slab is capped to the nose's own width: `slab_half = min(width * 0.15, end_half_front
+  * 0.55)` — on the Maurice (40) the nose station is 40 % of its half width, so `width * 0.15` alone filled 80 %
+  of the nose and the headlamp dome had no room beside it.
+- Numbers: 49 models rebuilt, plan IoU mean **0.9708 → 0.9711**, fleet 394 451 triangles, slivers 17 046,
+  crossings 0, audits 83/83 clean. Sports bodies gain most (053 0.9798 → 0.9812, 071 0.9497, 012 0.9850, 084
+  0.9984); the Dementia pair lose 0.0006-0.0007.

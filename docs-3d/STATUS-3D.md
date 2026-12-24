@@ -9173,6 +9173,17 @@ session plan).** Items 31–37 below are older and still open.
     `ResolveMultisample`) to tell "the composite is white every frame" from "only the shot frame is". Workaround
     until then: `REG2_3D_VKSHARED=0 REG2_3D_VKFRAMEDUMP=/tmp/frame` (writes `/tmp/frame.NNNNN.png` of the readback)
     or the `vkpost` command.
+    **Turn 728 narrowed it down (probes removed again):** the composite is fine — an in-process `glReadPixels` right
+    after its `glDrawArrays` read the street pixel `135 154 156 255` with `glError 0` (single-sample target, MSAA
+    forced off), so the Vulkan frame does reach the game's target and the presented picture is the one the player
+    sees (which is why Windows runs look right). The API `shot` still reads **black** (`0 0 0 0`, MSAA off) or white
+    (MSAA 4) — i.e. the cleared target — and a probe at `CompositeVulkanFrame`'s entry never saw
+    `PortTestApi::GlShotPending()` true, so `VulkanOnly()` stayed on and the GL 3D passes never ran for the shot
+    frame (no `glpost`/`glmodels` reference either). So the problem is the GL-side readback/target hand-over in
+    `DumpFullFrame` (reads `GLRenderer::mFbo`, which with MSAA holds only what `FinishFrame`→`ResolveMultisample`
+    blitted, and that runs after `EndScene`) plus a shot request that never reaches the frame as the GL code
+    expects. Next: make `DumpFullFrame` resolve/read the target the composite wrote (or take the picture straight
+    from `sVkFramePixels`/the shared image) when `VulkanOnly()` is on.
 40. **OPEN — the GitHub triage and repair plan (turn 651).** [PLAN-NAPRAWCZY.md](PLAN-NAPRAWCZY.md): all 36 open
     issues and 55 open PRs of `reG2-project/reG2`, each PR test-merged against our HEAD; Phase A = the 26 clean
     jochenparm crash/regression PRs (#232–#262) in ascending order, then 4 conflicts with our fork (#242
@@ -24918,3 +24929,142 @@ and GL day smoke runs after the change: capture-walk passes `near shadow 0.34–
 with turn 717's); GL renderer unchanged (`world 0.35, models 0.84–1.17, near shadow 0.88–1.00`, `shot` picture
 correct, pedestrians walking/standing/armed posed as before); Vulkan frame dump at the tpp view shows the same
 street, cars and pedestrians.
+
+## Turn 728 — `shot` in Vulkan-only mode: the composite is right, the capture reads the wrong buffer
+
+Turn 728 was a diagnostic pass (no renderer change kept): the user asked what else is left to improve, and the
+white/black API screenshots of turn 727 (Open item 41) were the first thing to settle so later turns can use `shot`
+again for Vulkan pictures.
+
+**What was measured** (hidden Vulkan run, day view `tp 90 96 tpp yaw 0 pitch -0.06 dist 4`, temporary probes in
+`port/3D/pass3d.cpp`, all removed again):
+
+- a `glReadPixels` of the centre texel right after `CompositeVulkanFrame`'s fullscreen triangle returned
+  **`135 154 156 255`** (the road/sky colour of that view) with `glError 0` — the composite uploads the Vulkan
+  picture and draws it into the game's target correctly;
+- the same probe failed (`GL_INVALID_OPERATION`) whenever the target was multisampled (`gl_msaa = 4`, the test
+  registry's value) — `BindSceneTarget()` then binds `mMsFbo`, which is not readable;
+- the API `shot` of the same process returned a **black** frame (`0 0 0 0`, mean 0.0) with MSAA off and a white one
+  (the clear colour) with MSAA on, in both the shared dma-buf and the `REG2_3D_VKSHARED=0` readback path;
+- a probe at `CompositeVulkanFrame`'s entry never saw `PortTestApi::GlShotPending()` true, so `VulkanOnly()` stays
+  on during a `shot` frame and the GL 3D passes (the `glpost`/`glmodels` reference pictures) do not run for it;
+- the per-frame readback dump (`REG2_3D_VKFRAMEDUMP`, turn 727) is the correct street picture on every sampled frame
+  (frames 30, 400, 800 at `tpp`), with the pedestrians properly posed.
+
+**Conclusion.** The Vulkan picture reaches the frame buffer; `DumpFullFrame` reads `GLRenderer::mFbo`, which under
+MSAA only holds what `FinishFrame` → `ResolveMultisample` blitted (after `EndScene`), and in Vulkan-only mode the
+composite's target is not what the API capture lands on. Open item 41 updated with the turn-728 evidence and the
+next step (read/resolve the composite's target, or hand `DumpFullFrame` the Vulkan picture itself, when
+`VulkanOnly()` is on). Workaround stays `REG2_3D_VKSHARED=0 REG2_3D_VKFRAMEDUMP=<prefix>` and `vkpost`.
+
+**Still open for the next passes** (the list handed back to the user): the `shot` capture above; skipping the
+fragment-only material uniforms (plan/rim/band lookups, paint, dents) in the depth passes of the capture walk
+(0.28–0.35 ms per pass); letting the lamp-slot tile cache (`LampShadowTileCache`, bypassed while the capture is
+armed) skip the per-slot model walk at night (`lamp shadows` 1.13–1.16 ms a frame); a precomputed joint kind + side
+per rig joint instead of the per-joint `strstr` chains in `JointPose`/`ProneAnim`/`CarPoseAnim`; and the day frame
+being pinned to the 144 fps cap (6.9–7.0 ms) already, so further day CPU savings only show below vsync.
+
+## Turn 728 — the sprites' rounded tips: one art px off the end stations of the cars that follow the art's outline
+
+**What was wrong.** `tools/audit/carcheck.py` compares the model's cross-section at each of the sprite's 25
+stations with the measured half width (`station_half_widths_px`). Fleet-wide the middle stations were within
+±0.5 art px of the measurement, but the two end stations read **+2.19 / +2.47 art px** on average (median
++1.33 / +1.77) — the model's end cap (a square ring at `z = ±L/2`, at the end station's width) stood proud of
+the sprite's last rows on nearly every car. The art's last row is its anti-aliased, rounded tip: the station
+there is the median of the outer band (~2 rows), which is wider than the single outer row; e.g. the Rumbler 071
+art rows 127→123 read 24.0, 24.8, 26.0, 26.9, 28.0 against the end station's 26.0 and the model's 26.2 → 28.7.
+
+**Fix** (`tools/models/blender/build_car.py`):
+- `END_TIP_ROUND = 1.0` (art px), applied right after the turn-718 section cap: each end station of the bodies
+  whose stations follow the art's own outline loses one art px per side (`smoothed[end] -= END_TIP_ROUND *
+  cell_x`, the same `_arch_reach` guard as the cuts above). vans, buses, APCs, lorries, tow trucks, pickups,
+  trains and wrecks are skipped — they take the raw stations since turn 725 and lost IoU with the cut (32
+  gains against 6 losses when it is limited to the flattened passenger bodies). Swept: 0.5 px → 0.9710,
+  **1.0 px → 0.9711** (32 gains, 8 losses), 1.5 / 2.0 px → 0.9712 but the Pickup 040 (and 016 at 2 px) cross
+  their front lamp on the nose grille slab.
+- the generic nose grille slab is capped to the nose's own width: `slab_half = min(width * 0.15, end_half_front
+  * 0.55)` (the Maurice 40's nose station is 40 % of its half width, so `width * 0.15` alone was 80 % of it and
+  the headlamp dome had no room beside it: with the tip rounding the dome ring cut the slab,
+  `car_lamp`/`car_trim` 19 pairs; the slab goes 0.140 → 0.103 m on the Maurice and 16, 47, 48, 83 shift a little).
+- Plus the two tried-and-rejected items of this turn, measured and not kept: a pure end-station shrink over the
+  whole fleet (the outline bodies lose), a global width scale (0.99/0.98 → 0.9693/0.9657: the sports cars gain
+  0.005, the saloons and limos lose 0.01), and the 1940s pontoon fender cap 0.985 → 1.0 (only +0.0005 over
+  those 18 cars: the waist at the doors is the hull and running board, not the wing).
+
+**Measured** (49 models rebuilt): plan IoU mean **0.9708 → 0.9711**, fleet **394 451 triangles** (was 394 041),
+slivers **17 046** (was 17 036), crossings 0, `audit_car_models.py` 0 overhangs, `--doubles` 0 sets, `--intersect`
+0 pairs, `carcheck --all` 83/0, `test_build_car.py` passes. Gains: the sports bodies mostly (Michelli Roadster
+053 0.9798 → 0.9812, T-Rex 057, Furore GT 083, Miara 037, Rumbler 071 0.9484 → 0.9497, Meteor 048, Stinger 046,
+Beamer 005, Cop Car 012 0.9838 → 0.9850, Special Agent Car 084 0.9974 → 0.9984, Trance-Am 062, Big Bug 038
+0.9577 → 0.9585); losses: Dementia 029 −0.0007, Dementia Limousine 028 −0.0006, Jefferson 031 −0.0005, Bulwark
+010 −0.0004, Morton 039 −0.0002.
+
+## Turn 728 — the protagonist's leather-jacket model and the pedestrian details from the reference sheet
+
+**Report** (user: "Wykonaj jeszcze raz model głównego bohatera gry, dołączam atlas, wizualizacje i render … na
+podstawie tych detali możesz też poprawić pozostałe modele npc"): the hero was still the turn-223 look — a tactical
+vest over a khaki T-shirt, fingerless gloves, short sleeves. The attachment is a new reference: black leather jacket
+worn zipped to the chest and open in a V over a white T-shirt (turned collar with lapels, zip and pull, slanted zip
+pocket on the left chest, yoke seam across the back), sleeves rolled below the elbow with bare muscular forearms,
+dark cargo trousers, a wide duty belt with front/side/rear pouches and a drop-leg holster with a pistol in it, black
+combat boots with laces, a buzz cut, stubble and a heavy scowling brow, and a watch on the left wrist. The reference
+sheet and render are saved as `docs-3d/reference/hero-leather-jacket.png` and `hero-leather-render.png`.
+
+**Model** (`tools/models/blender/build_ped.py`, all three GLBs rebuilt: **17 024** tris in 59 primitives, was
+13 796 / 46; the hero look draws 8 818 of them):
+- new materials/layers: `ped_jacket` (shell, collar, lapels, yoke), `ped_sleeve_jacket` (long jacket sleeve),
+  `ped_sleeve_rolled` (jacket sleeve to below the elbow with a turned-up roll at 24 % down the forearm),
+  `ped_zip` (front zip, pull, chest pocket zip + pull), `ped_collar` / `ped_collar_crew` (the popped shirt collar
+  moved to its own material; the T-shirt's crew-neck band), `ped_placket`, `ped_button`, `ped_watch` /
+  `ped_watch_face` (left wrist, arm-weighted), and the stubble `ped_beard_4` (`ped_beard_4_f0..2`, one per face).
+- `jacket_shell()` builds the shell from rows `(y, hx, hz, gap half width)` around the back with the front open by
+  `gap`: zipped to `torso + 0.004` (1.6 mm gap), then a V opening to 21.6 mm at the neck base, the front edges
+  turned in to the shirt as a rim (no paper edge), the hem rolled in above the belt (slack 0.0008). `JACKET_SLACK`
+  0.0042 clears placket and buttons. `hood()` collar with per-ring `t0` 0.76..0.63 flaring at the top, two lapel
+  boxes on the chest, `loft()` zip along the closed part (`jacket_front()` gives the shell's own ellipse) with a
+  4.5×12 mm pull, the slanted chest zip pocket, and a 2-ring back yoke band 1 mm proud of the shell.
+- stubble `stubble_shell()` follows the sculpted face (`sculpt_offset()` + 0.5 mm), not `skull_at_widest()` like the
+  beards: the three faces differ by up to 5 mm at the jaw, so a wide shell floated off the narrow face; the
+  `_f0..2` names carry both the beard index (4) and the face index.
+- buzz cut fixed: `rows=7`, `k` 1.036→1.074, `out` 0.0006 (at 5 rows / k 1.026 the crown's curve sat outside the
+  straight quads and diamond patches of scalp came through the hair — the hero wears this cut); the brows are
+  thicker and sit lower at the bridge (the scowl); the bare-arm deltoid came down 0.905 → 0.84 (shoulder-region
+  skin pixels through the sleeves: worst 79 against the baseline long sleeve's 91, old short-sleeve hero 539).
+- belt / holster / cargo / boots (shared by every look): two rear pouches on the belt back; the pistol's grip
+  standing proud of the holster mouth (tilted box) and a lower thigh strap ring on the trouser shell's own outline
+  (`trouser_half_width - THIGH_CX + 1.4 mm`); a flap band over each cargo pocket; three lace bars across each boot
+  shaft (in `ped_shoes_boot`, so a low-shoe look carries none — they were `ped_sole` first and hung in the air).
+
+**Renderer** (`port/3D/models3d_draw.hpp/.cpp`, `port/3D/ped_looks.hpp`, `port/3D/frame3d.cpp`):
+- `PedOutfitBits`: `kPedJacket = 1u << 8`, `kPedRolledSleeves = 1u << 9`, `kPedWatch = 1u << 10`.
+- `PedSlot()`: `ped_jacket` / `ped_sleeve_jacket` / `ped_sleeve_rolled` → slot 6 (outerwear: one leather colour, the
+  leather detail tile); `ped_collar` / `ped_collar_crew` / `ped_placket` → 0 (shirt); `ped_button` / `ped_zip` → 7
+  (gear); `ped_watch` / `ped_watch_face` keep their own colours (-1).
+- `PedPartOf()` / `PedWears`: jacket layers `kPedJacket`; `ped_sleeve_jacket` hidden by `kPedRolledSleeves`; the T-shirt
+  rule `tee = kPedShortSleeves | kPedBareArms | kPedJacket` hides `ped_collar`, `ped_placket` and `ped_button` and
+  shows `ped_collar_crew`; `ped_watch*` needs `kPedWatch`; `mBeard` takes `ped_beard_0..4`, the `_f` suffix picks the
+  face for `ped_beard_4_f0..2`; `AddPed` `mBeard % 5`; the stubble is shaded `0.60·skin + 0.26·hair` (a shadow, not a
+  beard — the others stay hair × 0.92).
+- player look (`PortPedLooks::Of(158, 25)`): `kPedJacket | kPedRolledSleeves | kPedDutyBelt | kPedBoots |
+  kPedCargoPants | kPedWatch | kPedAuthoredColours` = `0x80000770`; `kPlayerColours` re-read from the sheet (white
+  tee 0.86 0.84 0.79, pants 0.16 0.17 0.19, skin 0.78 0.62 0.48, hair 0.12 0.085 0.06, boots 0.09 0.09 0.10, sleeves
+  0.105 0.11 0.125, jacket 0.115 0.12 0.135, gear 0.10 0.085 0.07).
+- NPC looks: civilian jacket looks zaibatsu (8), russian (10), yakuza (13), mugger (17) = `kPedJacket | kPedBoots`
+  (long jacket sleeves from `ped_sleeve_jacket`); redneck (5, 6), medic (16), prison uniform (22) = `kPedBoots`;
+  fireman (14) = `kPedDutyBelt | kPedBoots`; short-sleeve looks 20/21 now get the crew neck and lose the placket and
+  buttons they never had in the art.
+- `frame3d.cpp`: player defaults hair **3** (buzz), beard **4** (stubble), face **1** (square); NPC beard hash
+  `% 8` → 0..3 shaved, 4..7 moustache/goatee/full/stubble (half shaved, 1/8 each); `REG2_3D_TESTBEARD=<0..4>` and
+  `REG2_3D_TESTFACE=<0..2>` added for the test stand.
+- tools: `modelsheet.py` (`--ped-outfit` bits 256/512/1024, `ped_beard_4*` face filter, colours for the new
+  materials) and `pedpose.py` (same filter; its `SMOKING` pseudo-bit moved to `1 << 16`, it collided with the jacket).
+
+**Verified**: three GLBs built (9 428 faces each); modelsheet / pedpose previews (hero outfit 1904, short-sleeve,
+long-jacket and stubble variants, walk strip — jacket, sleeves, watch and holster follow the skeleton); hidden game
+run on the test stand (`REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=158 REG2_3D_TESTPED=25 REG2_3D_TESTHAIR=3
+REG2_3D_TESTBEARD=4 REG2_3D_TESTFACE=1`, API 4599): `[models3d] 110 models, 457191 triangles, 0 failed`,
+`[testped] remap 25 player: outfit 0x80000770`, `[render3d] ped look: block 158 remap 25 player, … outfit 0x80000770`,
+shots at dist 0.55/0.78 show the black leather jacket, white tee in the V, belt with brass buckle, watch, rolled
+sleeves, cargo trousers and boots; `tools/build3d.sh` green.
+**Remaining**: the NPC jacket looks were not seen in a real street yet (the hidden harness draws no NPCs); the
+shorts looks (15/20/26) still have no `ped_pants_short` layer.

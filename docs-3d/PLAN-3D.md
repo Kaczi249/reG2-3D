@@ -1961,3 +1961,19 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      przejściu ramki 0.40 → 0.04 ms. `REG2_3D_VKFRAMEDUMP=<prefiks>` zrzuca readback ramki Vulkan (z `VKSHARED=0`),
      bo `shot` w trybie Vulkan-only daje biały obrazek (Open item 41 w STATUS-3D).
 
+728. Końce planu zaokrąglone: `END_TIP_ROUND = 1.0` (art px) zdejmowane z obu stacji końcowych korpusów, których
+     stacje idą za obrysem sztuki (nie vany/busy/APC/ciężarówki/tow/pickupy/pociągi/wraki — te biorą surowe stacje
+     od t725); plus czapka płyty grilla nosa `slab_half = min(width*0.15, end_half_front*0.55)` (Maurice 040:
+     reflektor ciął płytę 19 par). 49 modeli, średnia 0.9708 → 0.9711, 394 451 tris, slivers 17 046, 0 crossings;
+     zyski: 053 0.9798 → 0.9812, 071 → 0.9497, 012 → 0.9850, 084 → 0.9984; straty: 029 −0.0007, 028 −0.0006.
+     Odrzucone: shrink na całą flotę, skala szerokości 0.99/0.98 (0.9693/0.9657), cap błotnika pontonu 0.985 → 1.0.
+728. Główny bohater od zera pod nowy arkusz referencyjny (`docs-3d/reference/hero-leather-jacket.png`,
+     `hero-leather-render.png`): czarna kurtka skórzana (`ped_jacket`, `ped_sleeve_jacket`, `ped_sleeve_rolled`,
+     `ped_zip`, `ped_collar`, `ped_collar_crew`, `ped_placket`, `ped_button`, `ped_watch`), biały T-shirt w V,
+     rękawy podwinięte pod łokieć, pas z tylnymi sakwami, kabura z pistoletem i dolnym paskiem na udzie, klapki
+     kieszeni cargo, sznurowadła w butach (materiał `ped_shoes_boot`), buzz cut bez dziar scalp (7 rzędów, k 1.036),
+     grubsza brew niżej przy nosie, zarost `ped_beard_4_f0..2` po sculpt_offset (0.5 mm, kolor 0.60·skóra +
+     0.26·włosy), deltoid gołego ramienia 0.905 → 0.84. Renderer: bity `kPedJacket/kPedRolledSleeves/kPedWatch`
+     (0x80000770 dla gracza), reguły T-shirt (kołnierz/koszulka), `mBeard % 5`, wyglądy NPC: kurtka dla 8/10/13/17,
+     buty dla 5/6/14/16/22, `REG2_3D_TESTBEARD/TESTFACE`, gracz domyślnie włosy 3 / zarost 4 / twarz 1. 17 024 tris,
+     59 prymitywów (było 13 796 / 46). Ukryty bieg 110 modeli 0 błędów, outfit 0x80000770, zrzuty z gry poprawne.
