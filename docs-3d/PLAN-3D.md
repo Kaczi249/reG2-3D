@@ -2492,3 +2492,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   V + słupek C (`(rw_taper_frac(z) + 0.10) * station_half_width`, ramp z szerokości dachu na pierwszych 22 %
   ogona) i 9 stacji zamiast 6. Pomiar: 4 222 → 4 348 trójkątów, carcheck 83/0 (plan 0.9795), `--intersect` 0,
   `--overlaps` 339, w buildzie floty zmienia się tylko `car_000.glb`.
+797. Pamięć trybu Vulkan 3D: GL-owe cele cieni (8192² + 8192² + atlas lamp 4096² = 576 MB) nie są w nim tworzone ani
+     trzymane — `SetGlShadowTargetsNeeded(!vkOnly)` w `PresentTpp`, `true` w `TopDownLighting` (widok 2D próbkuje
+     mapę GL); kopie CPU świata (36 + 24 + 15 MB) zwalniane po uploadzie do Vulkanu (`MarkVulkanUploaded` /
+     `VulkanWorldReady`, `malloc_trim`), metadane batchy i kafli zostają, więc cull i rysowanie działają dalej, a
+     utrata cache'u Vulkanu przebudowuje poziom (`BakeWorld`). Nowy przyrząd `REG2_3D_MEM=1` (`[mem]` co 120 klatek).
+     Ukryty bieg: RSS Vulkan 471–482 → 357–366 MB, VRAM w grze 5364–5761 → 4778–5090 MB, GL bez zmian; obraz vs GL
+     dzień 0.18/255, noc 0.05, 2D 0.13; przełączanie RENDERER w obie strony bez błędów.

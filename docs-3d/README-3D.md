@@ -3238,6 +3238,7 @@ and the slanted quad).
 | `REG2_3D_SPRITETEX=1` | upload model sprite textures from the game's cache (debug toggle shown in the debug panel) |
 | `REG2_3D_SPRITETEXDBG=1` | log the sprite-texture cache key handed to the loader |
 | `REG2_3D_STATS=1` | bake/draw statistics (drawn/culled batches, timing) |
+| `REG2_3D_MEM=1` | turn 797: one `[mem]` line every 120 3D frames to stderr — RSS / peak, world batches, the CPU copies kept for the Vulkan pass (batch vertices, pick list, tile pixels + relief maps, floor/sea), the GL tile texture count and the sprite cache (`PortWorld3D::MemoryStats`, `PortModels3DDraw::SpriteMemoryStats`). In Vulkan mode the copies are freed after the first upload (`copies freed`), `malloc_trim` included |
 | `REG2_3D_TESTBEAM=x,y[,dx,dy]` | one fixed car-headlight-style beam to exercise the lamp shadow pass |
 | `REG2_3D_TESTPEDMODEL=<ped>` | test a ped model by its index in the addons (see also `REG2_3D_TESTCAR`) |
 | `REG2_3D_TESTSMOKE=1` | the player lights up repeatedly (idle smoking animation test) |
@@ -7823,3 +7824,16 @@ The car sheet's paint and detail layers now come from a standalone runtime libra
   lid, and the plan narrows to the sprite's V glass plus a C pillar each side (`rw_taper_frac + 0.10` of the body's
   half width, ramped from the roof's width) — the same tail construction the Stinger's cockpit got in turn 781.
   The other six V-rear cars keep their stations.
+
+## Turn 797 — memory in the Vulkan 3D mode: the GL shadow maps and the CPU world copies are not kept
+
+In a Vulkan-only 3D frame (`VulkanOnly()`, RENDERER = VULKAN) nothing samples the GL side's resources, so they are
+not held: the shadow passes still run as the capture walk (the backend draws its own maps), but `CreateShadowTarget`
+/ `CreateNearShadowTarget` / `CreateLampTarget` allocate no GL depth target — and free the one a GL frame left
+(`SetGlShadowTargetsNeeded(!vkOnly)` from `PresentTpp`; the 2D view sets it true in `TopDownLighting`, since there the
+GL map is what the view samples and gets the Vulkan-drawn depth uploaded). That is ~512 MB of VRAM (576 MB at night
+with the 4096² lamp atlas). The CPU copies the Vulkan world pass uploads (batch vertices, tile pixels, relief maps)
+are dropped by `PortWorld3D::MarkVulkanUploaded()` right after the upload (`malloc_trim`); the batch and tile metadata
+stays, so culling and the draw lists keep working, and if the Vulkan cache is dropped the level is baked again by
+`BakeWorld` (`VulkanWorldReady()` / `InvalidateVulkanUpload()`). Switching RENDERER in the pause menu re-bakes as
+before (the copies are refilled) — both directions verified. `REG2_3D_MEM=1` prints the memory line.

@@ -2574,6 +2574,27 @@ double DbgPlanMs()
     return sDbgPlanMs;
 }
 
+// Turn 797: the sprite cache's memory, for the REG2_3D_MEM line (debug3d.cpp). The per-sprite sources are the big
+// part: every sprite the session met keeps its art, its lacquer copy and the rim / end / class strips for good.
+void SpriteMemoryStats(SpriteMemory* pOut)
+{
+    if (!pOut)
+    {
+        return;
+    }
+    memset(pOut, 0, sizeof(SpriteMemory));
+    pOut->mEntries = static_cast<int>(sSpriteTextures.size());
+    for (size_t i = 0; i < sSpriteTextures.size(); i++)
+    {
+        const SpriteTex& e = sSpriteTextures[i];
+        pOut->mSource += (e.mSource.capacity() + e.mPaintSource.capacity()) * sizeof(unsigned int);
+        pOut->mStrips += (e.mRimSource.capacity() + e.mEndSource.capacity() + e.mClassSource.capacity()) *
+                         sizeof(unsigned int);
+        pOut->mTextures += (e.mId ? 1 : 0) + (e.mCrispId ? 1 : 0) + (e.mRimId ? 1 : 0) + (e.mEndId ? 1 : 0) +
+                           (e.mClassId ? 1 : 0) + (e.mSheetId ? 1 : 0);
+    }
+}
+
 int Count()
 {
     return static_cast<int>(sInstances.size());

@@ -21,6 +21,10 @@ void NeonTileTriangle(const void* pTexture, const float world[3][3]);
 void ResetNeonTiles();
 }
 
+#if defined(__linux__)
+#include <malloc.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <chrono>
@@ -243,6 +247,14 @@ bool VulkanRetainOn()
 // The Vulkan world pass (docs-3d/VULKAN-3D.md, V1): the CPU copy of the level's vertices (shared with the pick path)
 // and the tile pixels (VulkanRetainOn).
 bool sVulkanData;
+// Turn 797: the Vulkan world pass uploads the CPU copies once — the vertex buffer and the tile textures are on the
+// GPU from then on — so the copies (sBatchVerts 36 MB, the tile pixels 24 MB and their relief maps 15 MB) are
+// dropped after that upload (MarkVulkanUploaded). The metadata stays (the batches' bounds and counts in sBatches, the
+// tiles' sizes in sVulkanTileWidth/Height), which is what the per-frame batch list and draws read. If the Vulkan
+// cache is dropped again (a new bake, an error) the flag goes with it and VulkanWorldReady turns false, so
+// BakeWorld bakes the level again — the same re-bake the RENDERER switch runs.
+bool sVulkanUploaded;
+unsigned int sVulkanUploadedGeneration;
 std::map<const void*, int> sVulkanTileIndex;
 std::vector<std::vector<unsigned int> > sVulkanTilePixels;
 std::vector<int> sVulkanTileWidth;
@@ -1746,6 +1758,7 @@ void Reset(bool sameLevel)
     sVulkanTileGeneration++;
     sVulkanGround.clear();
     sVulkanOcean.clear();
+    sVulkanUploaded = false;
     sVoidTileIndex = -1;
     // The paving texture went with the rest: leaving the old id behind made the floor pass bind a deleted name, which
     // is a driver-side crash rather than a stuck texture.
@@ -4386,10 +4399,88 @@ bool VulkanDataRetained()
     return sVulkanData;
 }
 
-void ReleaseRetained()
+bool VulkanWorldReady()
 {
+    return sVulkanData || (sVulkanUploaded && sVulkanUploadedGeneration == sVulkanGeneration);
+}
+
+void InvalidateVulkanUpload()
+{
+    sVulkanUploaded = false;
+}
+
+void MarkVulkanUploaded()
+{
+    if (!VulkanWorldReady())
+    {
+        return;
+    }
+    sVulkanUploaded = true;
+    sVulkanUploadedGeneration = sVulkanGeneration;
     if (!sVulkanData)
     {
+        return;
+    }
+    // The GPU holds the level now: drop the CPU copies (not the pick debug run's, which names batches from them, and
+    // not the fallback floor / sea ring, which are a few KB and are what VulkanGround/VulkanOcean still report).
+    sVulkanData = false;
+    if (!getenv("REG2_3D_PICK"))
+    {
+        sBatchVerts.clear();
+        sBatchVerts.shrink_to_fit();
+    }
+    for (size_t i = 0; i < sVulkanTilePixels.size(); i++)
+    {
+        std::vector<unsigned int>().swap(sVulkanTilePixels[i]);
+    }
+    sVulkanTilePixels.clear();
+    sVulkanTilePixels.shrink_to_fit();
+    for (size_t i = 0; i < sVulkanTileBumpPixels.size(); i++)
+    {
+        std::vector<unsigned int>().swap(sVulkanTileBumpPixels[i]);
+    }
+    sVulkanTileBumpPixels.clear();
+    sVulkanTileBumpPixels.shrink_to_fit();
+#if defined(__GLIBC__)
+    // The vectors were a thousand small heap blocks (a batch a few KB, a tile 25 KB): freeing them leaves the pages in
+    // the allocator's arenas and the process's RSS does not move until the heap is trimmed back to the system.
+    malloc_trim(0);
+#endif
+}
+
+void MemoryStats(MemoryUse* pOut)
+{
+    if (!pOut)
+    {
+        return;
+    }
+    memset(pOut, 0, sizeof(MemoryUse));
+    pOut->mBatches = static_cast<int>(sBatches.size());
+    for (size_t i = 0; i < sBatchVerts.size(); i++)
+    {
+        pOut->mCpuVertices += sBatchVerts[i].capacity() * sizeof(Vertex);
+    }
+    pOut->mPickTris = sPickFast.capacity() * sizeof(PickTriangle);
+    for (size_t i = 0; i < sVulkanTilePixels.size(); i++)
+    {
+        pOut->mTilePixels += sVulkanTilePixels[i].capacity() * sizeof(unsigned int);
+    }
+    for (size_t i = 0; i < sVulkanTileBumpPixels.size(); i++)
+    {
+        pOut->mTileBumpPixels += sVulkanTileBumpPixels[i].capacity() * sizeof(unsigned int);
+    }
+    pOut->mGroundOcean = (sVulkanGround.capacity() + sVulkanOcean.capacity()) * sizeof(VulkanVertex);
+    pOut->mGlTiles = static_cast<int>(sTextures.size());
+    pOut->mGlTilesWithBump = static_cast<int>(sBumpTextures.size());
+    pOut->mCopiesHeld = sVulkanData;
+}
+
+void ReleaseRetained()
+{
+    sVulkanUploaded = false;
+    if (!sVulkanData)
+    {
+        sVulkanGeneration++;
         return;
     }
     sVulkanData = false;
@@ -4414,7 +4505,7 @@ void ReleaseRetained()
 
 int VulkanBatchCount()
 {
-    if (!sVulkanData || sBatchVerts.size() != sBatches.size())
+    if (!VulkanWorldReady() || (sVulkanData && sBatchVerts.size() != sBatches.size()))
     {
         return 0;
     }
@@ -4423,14 +4514,16 @@ int VulkanBatchCount()
 
 bool VulkanBatchAt(int index, VulkanBatch* pOut)
 {
-    if (!pOut || index < 0 || static_cast<size_t>(index) >= sBatches.size() ||
-        static_cast<size_t>(index) >= sBatchVerts.size())
+    if (!pOut || index < 0 || static_cast<size_t>(index) >= sBatches.size() || !VulkanWorldReady())
     {
         return false;
     }
     const Batch& batch = sBatches[static_cast<size_t>(index)];
-    const std::vector<Vertex>& verts = sBatchVerts[static_cast<size_t>(index)];
-    pOut->mVertices = verts.empty() ? nullptr : reinterpret_cast<const VulkanVertex*>(&verts[0]);
+    // Turn 797: the vertices are null once the CPU copies were dropped after the upload; the batch's bounds, count
+    // and tile are the bake's own and stay valid.
+    const bool haveVerts = static_cast<size_t>(index) < sBatchVerts.size() && !sBatchVerts[static_cast<size_t>(index)].empty();
+    pOut->mVertices = haveVerts ? reinterpret_cast<const VulkanVertex*>(&sBatchVerts[static_cast<size_t>(index)][0])
+                                : nullptr;
     pOut->mVertexCount = batch.mVertexCount;
     std::map<const void*, int>::const_iterator tile = sVulkanTileIndex.find(sBatchTexture[static_cast<size_t>(index)]);
     pOut->mTexture = tile == sVulkanTileIndex.end() ? -1 : tile->second;
@@ -4447,16 +4540,19 @@ bool VulkanBatchAt(int index, VulkanBatch* pOut)
 
 int VulkanTileCount()
 {
-    return static_cast<int>(sVulkanTilePixels.size());
+    // Turn 797: the size list is kept when the pixels are dropped after the upload.
+    return static_cast<int>(sVulkanTileWidth.size());
 }
 
 bool VulkanTileAt(int index, VulkanTile* pOut)
 {
-    if (!pOut || index < 0 || static_cast<size_t>(index) >= sVulkanTilePixels.size())
+    if (!pOut || index < 0 || static_cast<size_t>(index) >= sVulkanTileWidth.size())
     {
         return false;
     }
-    pOut->mPixels = &sVulkanTilePixels[static_cast<size_t>(index)][0];
+    const bool havePixels = static_cast<size_t>(index) < sVulkanTilePixels.size() &&
+                            !sVulkanTilePixels[static_cast<size_t>(index)].empty();
+    pOut->mPixels = havePixels ? &sVulkanTilePixels[static_cast<size_t>(index)][0] : nullptr;
     pOut->mWidth = sVulkanTileWidth[static_cast<size_t>(index)];
     pOut->mHeight = sVulkanTileHeight[static_cast<size_t>(index)];
     if (static_cast<size_t>(index) < sVulkanTileBumpPixels.size() &&

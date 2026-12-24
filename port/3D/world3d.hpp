@@ -150,6 +150,30 @@ void InvalidateShadows();
 // textures and VBO, so those copies are the Vulkan pass's alone.
 bool VulkanDataRetained();
 void ReleaseRetained();
+// Turn 797: the CPU copies are dropped once the Vulkan world pass has uploaded them (MarkVulkanUploaded: the GPU
+// holds the vertex buffer and the tile textures; the metadata stays). VulkanWorldReady says the Vulkan pass has a
+// world to draw — the copies held, or the GPU cache built from this bake; when it turns false (a bake that refilled
+// nothing, an error that dropped the cache) BakeWorld bakes the level again. InvalidateVulkanUpload is the cache's
+// side of that (vk3d.cpp DestroyWorldCache).
+bool VulkanWorldReady();
+void MarkVulkanUploaded();
+void InvalidateVulkanUpload();
+
+// Turn 797: the world layer's memory, for the REG2_3D_MEM line (debug3d.cpp). Bytes, from the vectors' own
+// capacities; the GL tile textures' count (their VRAM is the driver's to report).
+struct MemoryUse
+{
+    int mBatches;
+    size_t mCpuVertices; // the batch vertices kept for the Vulkan upload (sBatchVerts)
+    size_t mPickTris;    // the pick list (sPickFast, 40 B a triangle)
+    size_t mTilePixels;  // the tile pixels kept for the Vulkan upload
+    size_t mTileBumpPixels;
+    size_t mGroundOcean; // the fallback floor and the sea ring's CPU vertices
+    int mGlTiles;        // GL tile textures created by the last bake (art; the relief maps are as many)
+    int mGlTilesWithBump;
+    bool mCopiesHeld;
+};
+void MemoryStats(MemoryUse* pOut);
 
 // The batches and tiles, in the order the GL draw uses. Zero batches when the run did not retain the CPU copy.
 int VulkanBatchCount();

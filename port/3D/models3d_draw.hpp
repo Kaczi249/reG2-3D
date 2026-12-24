@@ -407,6 +407,17 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach);
 int DbgUploads();
 double DbgPlanMs();
 
+// Turn 797: what the sprite cache holds (REG2_3D_MEM): entries, the bytes of the kept art and of the strips cut
+// from it, and how many GL textures the entries own.
+struct SpriteMemory
+{
+    int mEntries;
+    size_t mSource; // the art and its lacquer copy, per sprite
+    size_t mStrips; // rim, end and class strips
+    int mTextures;  // GL names the entries own (sprite, crisp, rim, end, class, car sheet)
+};
+void SpriteMemoryStats(SpriteMemory* pOut);
+
 // The cars placed this frame (a model instance with a car's colours), for whatever needs their position and facing:
 // the headlights the 3D view casts at night read them from here.
 int CarCount();

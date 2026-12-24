@@ -226,6 +226,10 @@ int LampShadowPassSlot();
 // (EndLampShadowPass), and the Vulkan backend keeps the tile of every slot whose bit is clear.
 void SetLampCaptureMasked(bool on);
 bool LampCaptureMask(unsigned int* pMask);
+// Turn 797: whether this frame's shadow passes allocate (or keep) their GL depth targets — false in a Vulkan-only 3D
+// frame, where the backend's own maps are the ones sampled and ~576 MB of GL shadow maps were going unused. The
+// passes still run: the capture of the casters is what the backend draws from. True in a GL frame and in the 2D view.
+void SetGlShadowTargetsNeeded(bool needed);
 GLuint LampShadowTexture();
 // Where the current lamp pass is centred and how far its reach goes, for the geometry cull of that pass.
 Vec3 LampShadowCentre();

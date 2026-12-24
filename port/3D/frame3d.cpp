@@ -5169,17 +5169,20 @@ void BakeWorld()
     }
     if (sWorldBaked)
     {
-        // Turn 786: the RENDERER option changed between OpenGL and Vulkan. The CPU copies of the world (the batch
-        // vertices and the tile pixels and relief maps) are kept only for the Vulkan pass: picking Vulkan re-bakes
-        // the level so the bake fills them (Reset(true) with no retained data drops the tiles and their GL copies
-        // too, and the bake uploads the GPU objects again), going back to OpenGL frees the copies.
+        // Turn 786/797: the RENDERER option changed between OpenGL and Vulkan, or the Vulkan world pass needs the
+        // level baked again (its GPU cache was dropped after the CPU copies went). Picking Vulkan, or needing a bake
+        // under it, re-bakes the level so the bake fills the copies (Reset(true) with no retained data drops the
+        // tiles and their GL copies too, and the bake uploads the GPU objects again); going back to OpenGL frees them.
+        // VulkanWorldReady is "the CPU copies are held, or the Vulkan pass already uploaded them from this bake" —
+        // the copies are dropped once uploaded (PortWorld3D::MarkVulkanUploaded), so this does not re-bake each frame
+        // in Vulkan mode.
         const bool retainNow = PortOptions3D::VulkanRetain();
-        if (retainNow && !PortWorld3D::VulkanDataRetained())
+        if (retainNow && !PortWorld3D::VulkanWorldReady())
         {
             PortWorld3D::Reset(true);
             sWorldBaked = false;
         }
-        else if (!retainNow && PortWorld3D::VulkanDataRetained())
+        else if (!retainNow && PortWorld3D::VulkanWorldReady())
         {
             PortWorld3D::ReleaseRetained();
         }
@@ -10811,6 +10814,9 @@ void PresentTpp()
     // passes only feed the capture — the world, the model and sprite cards, the sky and the GL post pass are not
     // rasterised, and the Vulkan picture is the 3D frame. Sampled once, so every pass of this frame agrees.
     const bool vkOnly = PortPass3D::VulkanOnly();
+    // Turn 797: a Vulkan-only 3D frame samples the backend's own shadow maps, so the GL depth targets (far 256 MB,
+    // near 256 MB, lamp atlas 64 MB) are not allocated for it: the passes below still run for the caster capture.
+    PortPass3D::SetGlShadowTargetsNeeded(!vkOnly);
     // The other renderer's shadow maps are not this one's, and the top-down view leaves the faces out that the bake added.
     static int sShadowsFor = -1;
     const int shadowsFor = (vkOnly ? 2 : 0) + (sTopDown3D ? 1 : 0);
@@ -11275,6 +11281,9 @@ void TopDownLighting()
     // by then: this is called from the game's own renderer at the start of its scene (gbh_BeginScene). Nothing of
     // the game's own projection changes — only the numbers the tile shader lights with.
     sTopDownLit = false;
+    // Turn 797: the 2D view samples the GL depth maps (the Vulkan-drawn depth is uploaded into them), so its shadow
+    // passes allocate them: the previous 3D frame may have been a Vulkan-only one, which left them out.
+    PortPass3D::SetGlShadowTargetsNeeded(true);
     // The top-down water flag is a pointer match against the live tile textures: follow the tile table in case the
     // district's tile set was reloaded since the last frame.
     PortWorldBake::RefreshWaterTextures();

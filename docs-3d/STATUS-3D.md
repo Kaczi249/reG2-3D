@@ -27854,3 +27854,60 @@ overhangs **0/83**, `--doubles` **0**,
 before — the finer tail), `car_glass` 24, `car_trim` 14, `car_glass_door_0/1` 6 each. `test_build_car.py` passes.
 Hidden run `[models3d] 139 models, 628 788 triangles, 0 failed`; test stand (`REG2_3D_TESTCAR=0`, skin 0) shows the
 roof running down into the boot and the narrower tail behind the rear screen.
+
+## Turn 797 — Vulkan 3D bez zbędnych kopii: mapy cieni GL nie trzymane (−512 MB VRAM, −576 MB z atlasem lamp), kopie CPU świata zwalniane po uploadzie (RSS 471–482 → 357–366 MB), `REG2_3D_MEM=1`
+
+**Co było źle.** Tryb Vulkan-only 3D (RENDERER = VULKAN, `VulkanOnly()`) trzymał równolegle dwa zestawy zasobów
+świata i cieni: własne (Vulkan: 2×8192² map cieni + atlas lamp 4096², VBO i tekstury świata) i GL-owe, których w tym
+trybie nic nie próbkuje:
+- passy cieni w trybie Vulkan-only wołają `BeginShadow`/`BeginShadowNear`/`BeginLampShadows` (walka capture — castery
+  dla backendu), a te tworzyły GL-owe cele głębi: 8192² `DEPTH_COMPONENT24` (256 MB) + 8192² (256 MB) + atlas lamp
+  4096² (64 MB) = **576 MB VRAM** (w dzień 512 MB, bez atlasu). `BeginShadowState` już od t306 pomijało czyszczenie,
+  ale sama alokacja zostawała na całą sesję (VRAM w grze: Vulkan 5364–5761 MB vs GL 3344–3579 MB).
+- Po pierwszym uploadzie do Vulkanu kopie CPU świata (`sBatchVerts` 36 MB, piksele kafli 24 MB + bump 15 MB) leżały
+  do końca poziomu: RSS w Vulkanie 471–482 MB (GL 411 MB).
+- Brakowało przyrządu: rozmiary dało się tylko szacować z kodu.
+
+**Poprawka.**
+- **Cele cieni GL tylko wtedy, gdy ktoś je próbkuje** (`port/3D/pass3d.cpp`): nowe `sShadowGl`/`sNearShadowGl`/
+  `sLampShadowGl` + `SetGlShadowTargetsNeeded(bool)`; `Create*Target` przy `false` albo nie alokują, albo zwalniają
+  GL-owy cel zostawiony przez klatkę GL. Flagi logiczne (`sShadowCreated`, sloty lamp, `FillFrameValues`) zostają
+  prawdziwe — z nich liczą się parametry cienia shadera, tablica slotów lamp dla Vulkanu i maska capture.
+  `BeginShadow*`/`EndShadow*`/`BeginLampShadowPass`/`EndLampShadowPass` pomijają wtedy wywołania GL, a
+  `ShadowTexture()`/`NearShadowTexture()`/`LampShadowTexture()` zwracają 0. `frame3d.cpp`: `PresentTpp` ustawia
+  `SetGlShadowTargetsNeeded(!vkOnly)` (3D), `TopDownLighting` `true` (widok 2D próbkuje mapę GL, a rysunek z Vulkanu
+  jest do niej uploadowany — `VulkanShadowMaps`).
+- **Kopie CPU świata zwalniane po uploadzie** (`port/3D/world3d.cpp`, `port/3D/vk3d.cpp`): `VulkanDataRetained()`
+  rozdzielone na „kopie trzymane" i „GPU ma świat z tego bake'a": `VulkanWorldReady()`, `MarkVulkanUploaded()`,
+  `InvalidateVulkanUpload()`. `VulkanBatchAt`/`VulkanTileAt`/`VulkanBatchCount`/`VulkanTileCount` czytają metadane
+  (granice, liczba wierzchołków, indeks kafla, rozmiary kafli) także bez wierzchołków/pikseli (`mVertices`/`mPixels`
+  = null); sprawdzenia w `vk3d` (cull, cień, ground/ocean) patrzą na `mVertexCount`, nie na wskaźnik. `vk3d` woła
+  `MarkVulkanUploaded()` po `ReleaseUploadStaging()`, a `DestroyWorldCache`/brak kafla/wierzchołków woła
+  `InvalidateVulkanUpload()` — `BakeWorld` (frame3d.cpp) widzi `!VulkanWorldReady()` i piecze poziom od nowa (to
+  samo, co przy przełączaniu RENDERER). Po zwolnieniu `malloc_trim(0)` (glibc) oddaje strony heapu systemowi — bez
+  tego RSS nie drżał (kafle i batche to tysiące małych bloków).
+- **`REG2_3D_MEM=1`** (`port/3D/debug3d.cpp` `WriteMemory`, `PortWorld3D::MemoryStats`,
+  `PortModels3DDraw::SpriteMemoryStats`): jedna linia `[mem]` co 120 klatek 3D — RSS/szczyt, batche, kopie CPU
+  wierzchołków, pick, kafle + bump, podłoga/morze, liczba tekstur GL kafli, wpisy sprite'ów i ich bajty.
+
+**Zmierzone** (ukryty bieg, `bil`, `tp 44.5 102`, TPP, dist 4, 2560×1440, MSAA 4, `hour 12`, pogoda czysta; nowy
+build vs build z HEAD w worktree `/tmp/wt794`, biegi naprzemiennie):
+- **RSS**: Vulkan **471–482 → 357–366 MB** (3 biegi: 362, 366, 357; `[mem]`: `copies freed`, 0.0 MB kopii), GL 411 MB
+  bez zmian. Vulkan jest teraz szczuplejszy od GL o ~45 MB.
+- **VRAM w grze** (systemowy licznik `mem_info_vram_used`, mediana; zawiera desktop i inne procesy): Vulkan
+  **5364–5761 → 4778–5090 MB**, GL 3344–3579 MB bez zmian. Z kodu: −512 MB (dwa cele 8192²) w dzień, −576 MB nocą z
+  atlasem lamp — Vulkan przestał być ponad GL o ~800 MB.
+- **Obraz**: Vulkan vs GL w tych samych scenach: dzień 0.18/255, noc 0.05, widok 2D 0.13 (średnia różnica — tyle
+  samo, co przed zmianą; GL i Vulkan różnią się cieniowaniem o tę wartość). Przełączanie RENDERER w pauzie w obie
+  strony (GL→VK→GL i VK→GL→VK, `key` przez API): `shot` 33.19 → 33.39 → 33.24 i 33.33 → 33.26 → 33.38, `world
+  baked` 2 na bieg (poziom + przełączenie).
+- **GPU (Vulkan, `REG2_3D_VKGPU=1` + `REG2_3D_VULKANFRAMEDBG=1`)**: sky+world 0.71, models 0.09, post 0.19, copy
+  0.04 = 1.03 ms (bez zmian w robocie; GPU nie jest wąskim gardłem).
+- **GL** (`REG2_3D_PROF=1`, dzień): period 6.95 ms (144 Hz), passes 3.04 ms: near shadow 1.20, reflection 0.80,
+  world 0.26, models 0.78 — bez zmian.
+- Sprzątanie: zatrzymane 3 zaległe ukryte instancje `reG23D` z poprzednich sesji (PID 851755, 1117037, 1321610;
+  ~1,5 GB RAM i ~170 % CPU).
+
+**Zostaje z audytu (t785):** GL-owy VBO i tekstury świata w trybie Vulkan (~100 MB VRAM — zwolnienie, jak kopii CPU,
+wymaga przebudowy poziomu przy powrocie do GL), mniejsze mapy cieni (decyzja o jakości), sort batchy świata (wczesny
+z-test), cień chmur jako tekstura, fence zamiast `vkQueueWaitIdle`.

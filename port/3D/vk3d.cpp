@@ -1120,6 +1120,9 @@ void DestroyWorldCache()
     {
         return;
     }
+    // Turn 797: the GPU cache of the world is gone — with the CPU copies dropped after the upload (MarkVulkanUploaded)
+    // there is nothing left to rebuild it from, so the world layer is told to have the level baked again.
+    PortWorld3D::InvalidateVulkanUpload();
     FreeWorldTextureStaging(&sWorldCache.mDummy);
     FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
     FreeWorldTextureStaging(&sWorldCache.mFlatNormal);
@@ -1166,8 +1169,15 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
     for (int i = 0; i < tileCount; i++)
     {
         PortWorld3D::VulkanTile tile = {};
-        if (!PortWorld3D::VulkanTileAt(i, &tile) ||
-            !CreateWorldTexture(reinterpret_cast<const unsigned char*>(tile.mPixels), tile.mWidth, tile.mHeight,
+        if (!PortWorld3D::VulkanTileAt(i, &tile) || !tile.mPixels)
+        {
+            // Turn 797: no pixels — the CPU copies were dropped after an upload and the cache is being built again
+            // without a new bake. Invalidate so BakeWorld re-bakes the level (the next frame).
+            Log("world tile pixels are gone: re-bake needed");
+            DestroyWorldCache();
+            return false;
+        }
+        if (!CreateWorldTexture(reinterpret_cast<const unsigned char*>(tile.mPixels), tile.mWidth, tile.mHeight,
                                 &sWorldCache.mTiles[static_cast<size_t>(i)], true))
         {
             Log("world tile texture failed");
@@ -4610,9 +4620,17 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 Log("world vertex map failed");
                 return false;
             }
+            // Turn 797: the copies are dropped after the upload (PortWorld3D::MarkVulkanUploaded), so a fresh
+            // buffer without vertices to fill it is not a frame to draw — the bake has to run again.
+            bool missing = false;
             auto copyVertices = [&](unsigned int first, const PortWorld3D::VulkanBatch& batch) {
-                if (batch.mVertexCount <= 0 || !batch.mVertices)
+                if (batch.mVertexCount <= 0)
                 {
+                    return;
+                }
+                if (!batch.mVertices)
+                {
+                    missing = true;
                     return;
                 }
                 const unsigned int bytes = static_cast<unsigned int>(batch.mVertexCount) *
@@ -4634,6 +4652,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 copyVertices(oceanFirst, oceanBatch);
             }
             sVk.vkUnmapMemory(sDevice, o.mVertexMemory);
+            if (missing)
+            {
+                Log("world vertex copies are gone: re-bake needed");
+                DestroyWorldCache();
+                return false;
+            }
         }
     }
 
@@ -4770,7 +4794,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             continue;
         }
-        if (!batch.mVertices || batch.mVertexCount <= 0)
+        // Turn 797: mVertices may be null once the CPU copies were dropped after the upload; the vertex count and the
+        // cached offset (batchFirst) are the draw's own.
+        if (batch.mVertexCount <= 0)
         {
             continue;
         }
@@ -5990,7 +6016,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             for (int i = 0; i < batchCount; i++)
             {
                 const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
-                if (batch.mVertexCount <= 0 || !batch.mVertices || (topDownShadow && batch.mBake))
+                if (batch.mVertexCount <= 0 || (topDownShadow && batch.mBake))
                 {
                     continue;
                 }
@@ -6894,6 +6920,16 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // The uploads were submitted: the cached textures no longer need their staging buffers (and a deferred shot's
     // too — this wait covered them, turn 477).
     ReleaseUploadStaging();
+    if (sWorldCache.mValid)
+    {
+        // Turn 797: the GPU holds the level — the CPU copies the upload read (the batch vertices, the tile pixels)
+        // are dropped. The cached batch list's pointers go with them; the counts and offsets stay.
+        PortWorld3D::MarkVulkanUploaded();
+        for (size_t i = 0; i < sWorldBatches.mBatches.size(); i++)
+        {
+            sWorldBatches.mBatches[i].mVertices = nullptr;
+        }
+    }
     (void)freshTiles;
     (void)freshModelTextures;
     if (PerShotLog())

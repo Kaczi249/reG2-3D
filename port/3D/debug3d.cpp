@@ -304,8 +304,58 @@ const char* Json()
     return sJson;
 }
 
+// Turn 797: REG2_3D_MEM=1 — one line every 120 3D frames with what the port's own big allocations hold and the
+// process's RSS, so a memory claim can be read off a run instead of estimated from the sources.
+void WriteMemory()
+{
+    static const bool sOn = getenv("REG2_3D_MEM") != nullptr;
+    if (!sOn)
+    {
+        return;
+    }
+    static int sFrames;
+    if ((++sFrames % 120) != 0)
+    {
+        return;
+    }
+    double rssMb = 0.0;
+    double peakMb = 0.0;
+#if defined(__linux__)
+    if (FILE* pFile = fopen("/proc/self/status", "r"))
+    {
+        char line[256];
+        while (fgets(line, sizeof(line), pFile))
+        {
+            unsigned long kb = 0;
+            if (sscanf(line, "VmRSS: %lu kB", &kb) == 1)
+            {
+                rssMb = static_cast<double>(kb) / 1024.0;
+            }
+            else if (sscanf(line, "VmHWM: %lu kB", &kb) == 1)
+            {
+                peakMb = static_cast<double>(kb) / 1024.0;
+            }
+        }
+        fclose(pFile);
+    }
+#endif
+    PortWorld3D::MemoryUse world = {};
+    PortWorld3D::MemoryStats(&world);
+    PortModels3DDraw::SpriteMemory sprites = {};
+    PortModels3DDraw::SpriteMemoryStats(&sprites);
+    fprintf(stderr,
+            "[mem] rss %.0f MB (peak %.0f) | world: %d batches, cpu verts %.1f MB, pick %.1f MB, tiles %.1f MB + bump "
+            "%.1f MB, ground/ocean %.2f MB, GL tiles %d (+%d relief), copies %s | sprites: %d entries, art %.1f MB, "
+            "strips %.1f MB, %d GL textures\n",
+            rssMb, peakMb, world.mBatches, world.mCpuVertices / 1048576.0, world.mPickTris / 1048576.0,
+            world.mTilePixels / 1048576.0, world.mTileBumpPixels / 1048576.0, world.mGroundOcean / 1048576.0,
+            world.mGlTiles, world.mGlTilesWithBump, world.mCopiesHeld ? "held" : "freed", sprites.mEntries,
+            sprites.mSource / 1048576.0, sprites.mStrips / 1048576.0, sprites.mTextures);
+}
+
 void WriteTelemetry()
 {
+    WriteMemory();
     if (!sTelemetry && !sTelemetryPath[0])
     {
         const char* pPath = getenv("REG2_3D_TELEMETRY");

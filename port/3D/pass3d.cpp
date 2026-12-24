@@ -359,6 +359,15 @@ float ShadowExtentCells()
 GLuint sShadowFbo;
 GLuint sShadowTex;
 bool sShadowCreated;
+// Turn 797: whether the GL depth target of the shadow passes exists. In a Vulkan-only 3D frame nothing samples these
+// maps (the backend keeps its own: 604 MB of VRAM, while the GL far and near maps and the lamp atlas are another
+// ~576 MB that were allocated and never used). The "created" flag still says the shadow system is on — the shader
+// parameters, the lamp slot table and the capture all read it — while sGlShadowWanted says whether the GL targets are
+// asked for this frame (SetGlShadowTargetsNeeded: true in a GL frame and in the 2D view, false in the Vulkan 3D one).
+bool sShadowGl;
+bool sNearShadowGl;
+bool sLampShadowGl;
+bool sGlShadowWanted = true;
 bool sShadowPass;
 // The water's planar reflection target (same size as the frame) and the clip plane the mirror pass draws with.
 GLuint sReflectionFbo;
@@ -590,17 +599,46 @@ bool CreateShadowTarget(const GLFuncs& gl)
     const int size = ShadowSize();
     if (sShadowCreated && sShadowSizeCreated == size)
     {
-        return true;
+        if (!sGlShadowWanted)
+        {
+            if (sShadowGl)
+            {
+                // Turn 797: the frame became Vulkan-only — free the GL target a GL frame left (the backend keeps its
+                // own map, and the 256 MB was never sampled again).
+                gl.glDeleteFramebuffers(1, &sShadowFbo);
+                gl.glDeleteTextures(1, &sShadowTex);
+                sShadowFbo = 0;
+                sShadowTex = 0;
+                sShadowGl = false;
+            }
+            return true;
+        }
+        if (sShadowGl)
+        {
+            return true;
+        }
     }
     if (sShadowCreated)
     {
         // Turn 343: the map follows the shadow box (ShadowSize), so the target is rebuilt when the view changes it.
-        gl.glDeleteFramebuffers(1, &sShadowFbo);
-        gl.glDeleteTextures(1, &sShadowTex);
-        sShadowFbo = 0;
-        sShadowTex = 0;
+        if (sShadowGl)
+        {
+            gl.glDeleteFramebuffers(1, &sShadowFbo);
+            gl.glDeleteTextures(1, &sShadowTex);
+            sShadowFbo = 0;
+            sShadowTex = 0;
+            sShadowGl = false;
+        }
         sShadowCreated = false;
         sShadowSizeCreated = 0;
+    }
+    if (!sGlShadowWanted)
+    {
+        // Turn 797: a Vulkan-only 3D frame — the pass still runs for the capture (the backend's own map is the one the
+        // shader samples), so only the GL target's storage is skipped.
+        sShadowSizeCreated = size;
+        sShadowCreated = true;
+        return true;
     }
     gl.glGenTextures(1, &sShadowTex);
     gl.glBindTexture(GL_TEXTURE_2D, sShadowTex);
@@ -625,6 +663,7 @@ bool CreateShadowTarget(const GLFuncs& gl)
     }
     sShadowSizeCreated = size;
     sShadowCreated = true;
+    sShadowGl = true;
     return true;
 }
 
@@ -632,7 +671,23 @@ bool CreateNearShadowTarget(const GLFuncs& gl)
 {
     if (sNearShadowCreated)
     {
-        return true;
+        if (!sGlShadowWanted)
+        {
+            if (sNearShadowGl)
+            {
+                // Turn 797: as the far map — a Vulkan-only frame frees the GL target and keeps no GL storage.
+                gl.glDeleteFramebuffers(1, &sNearShadowFbo);
+                gl.glDeleteTextures(1, &sNearShadowTex);
+                sNearShadowFbo = 0;
+                sNearShadowTex = 0;
+                sNearShadowGl = false;
+            }
+            return true;
+        }
+        if (sNearShadowGl)
+        {
+            return true;
+        }
     }
     gl.glGenTextures(1, &sNearShadowTex);
     gl.glBindTexture(GL_TEXTURE_2D, sNearShadowTex);
@@ -655,6 +710,7 @@ bool CreateNearShadowTarget(const GLFuncs& gl)
         return false;
     }
     sNearShadowCreated = true;
+    sNearShadowGl = true;
     return true;
 }
 
@@ -918,6 +974,33 @@ bool CreateLampTarget(const GLFuncs& gl)
 {
     if (sLampShadowCreated)
     {
+        if (!sGlShadowWanted)
+        {
+            if (sLampShadowGl)
+            {
+                // Turn 797: the atlas (64 MB) is the backend's in a Vulkan-only 3D frame; the slot bookkeeping stays.
+                gl.glDeleteFramebuffers(1, &sLampShadowFbo);
+                gl.glDeleteTextures(1, &sLampShadowTex);
+                sLampShadowFbo = 0;
+                sLampShadowTex = 0;
+                sLampShadowGl = false;
+            }
+            return true;
+        }
+        if (sLampShadowGl)
+        {
+            return true;
+        }
+    }
+    if (!sGlShadowWanted)
+    {
+        // Turn 797: the atlas is the backend's in a Vulkan-only 3D frame; the slot bookkeeping below still runs.
+        for (int slot = 0; slot < kLampShadowSlots; slot++)
+        {
+            sLampSlots[slot] = {};
+            sLampSlots[slot].mIndex = -1;
+        }
+        sLampShadowCreated = true;
         return true;
     }
     gl.glGenTextures(1, &sLampShadowTex);
@@ -947,6 +1030,7 @@ bool CreateLampTarget(const GLFuncs& gl)
         sLampSlots[slot].mIndex = -1;
     }
     sLampShadowCreated = true;
+    sLampShadowGl = true;
     return true;
 }
 
@@ -1905,7 +1989,10 @@ bool BeginShadow(const Vec3& centre)
     SetShadowLightBasis(centre);
     sShadowPass = true;
     sShadowNearPass = false;
-    BeginShadowState(gl, sShadowFbo, ShadowSize());
+    if (sShadowGl)
+    {
+        BeginShadowState(gl, sShadowFbo, ShadowSize());
+    }
     return true;
 }
 
@@ -1916,18 +2003,24 @@ void EndShadow()
         return;
     }
     const GLFuncs& gl = Funcs();
-    if (const char* pShot = getenv("REG2_3D_SHADOWSHOT"))
+    if (sShadowGl)
     {
-        // The sun's depth map as a PGM, for checking that the pass rendered the level and not a blank page.
-        static bool sDone;
-        if (!sDone)
+        if (const char* pShot = getenv("REG2_3D_SHADOWSHOT"))
         {
-            sDone = true;
-            WriteDepthMap(gl, sShadowFbo, ShadowSize(), pShot, true);
+            // The sun's depth map as a PGM, for checking that the pass rendered the level and not a blank page.
+            static bool sDone;
+            if (!sDone)
+            {
+                sDone = true;
+                WriteDepthMap(gl, sShadowFbo, ShadowSize(), pShot, true);
+            }
         }
     }
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (sShadowGl)
+    {
+        gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
     sShadowPass = false;
 }
 
@@ -1952,7 +2045,10 @@ bool BeginShadowNear(const Vec3& centre)
     SetShadowLightBasis(centre);
     sShadowPass = true;
     sShadowNearPass = true;
-    BeginShadowState(gl, sNearShadowFbo, NearShadowSize());
+    if (sNearShadowGl)
+    {
+        BeginShadowState(gl, sNearShadowFbo, NearShadowSize());
+    }
     return true;
 }
 
@@ -1963,17 +2059,23 @@ void EndShadowNear()
         return;
     }
     const GLFuncs& gl = Funcs();
-    if (const char* pShot = getenv("REG2_3D_NEARSHADOWSHOT"))
+    if (sNearShadowGl)
     {
-        static bool sDone;
-        if (!sDone)
+        if (const char* pShot = getenv("REG2_3D_NEARSHADOWSHOT"))
         {
-            sDone = true;
-            WriteDepthMap(gl, sNearShadowFbo, NearShadowSize(), pShot, true);
+            static bool sDone;
+            if (!sDone)
+            {
+                sDone = true;
+                WriteDepthMap(gl, sNearShadowFbo, NearShadowSize(), pShot, true);
+            }
         }
     }
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (sNearShadowGl)
+    {
+        gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
     sShadowPass = false;
     sShadowNearPass = false;
 }
@@ -1985,7 +2087,7 @@ bool ShadowNearPass()
 
 GLuint ShadowNearTexture()
 {
-    return sNearShadowCreated ? sNearShadowTex : 0;
+    return sNearShadowCreated && sNearShadowGl ? sNearShadowTex : 0;
 }
 
 int BeginLampShadows(const Vec3& centre)
@@ -2282,6 +2384,11 @@ bool BeginLampShadowPass(int slot)
     const int row = slot / kLampShadowTilesX;
     sLampPassSlot = slot;
     sLampShadowPass = true;
+    if (!sLampShadowGl)
+    {
+        // Turn 797: no GL atlas in a Vulkan-only 3D frame — the walk below is the capture the backend draws from.
+        return true;
+    }
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sLampShadowFbo);
     gl.glViewport(col * LampShadowSize(), row * LampShadowSize(), LampShadowSize(), LampShadowSize());
     gl.glEnable(GL_DEPTH_TEST);
@@ -2311,7 +2418,7 @@ void EndLampShadowPass()
         return;
     }
     const GLFuncs& gl = Funcs();
-    if (sLampPassSlot == 0)
+    if (sLampShadowGl && sLampPassSlot == 0)
     {
         if (const char* pShot = getenv("REG2_3D_LAMPSHADOWSHOT"))
         {
@@ -2323,9 +2430,12 @@ void EndLampShadowPass()
             }
         }
     }
-    gl.glDisable(GL_POLYGON_OFFSET_FILL);
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (sLampShadowGl)
+    {
+        gl.glDisable(GL_POLYGON_OFFSET_FILL);
+        gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
     if (sLampPassSlot >= 0 && sLampPassSlot < kLampShadowSlots)
     {
         sLampCapturedMask |= 1u << sLampPassSlot;
@@ -2337,6 +2447,15 @@ void EndLampShadowPass()
 void SetLampCaptureMasked(bool on)
 {
     sLampCaptureMasked = on;
+}
+
+// Turn 797: whether this frame's shadow passes need their GL depth targets. The 3D frame sets it from VulkanOnly
+// (frame3d.cpp PresentTpp): in a Vulkan-only 3D frame the GL maps are not allocated at all — the backend keeps its
+// own — and the passes still run as the capture walk. The 2D view sets it true: there the GL map is what the view
+// samples (the Vulkan-drawn depth is uploaded into it) and what the GL shadow pass draws into.
+void SetGlShadowTargetsNeeded(bool needed)
+{
+    sGlShadowWanted = needed;
 }
 
 bool LampCaptureMask(unsigned int* pMask)
@@ -2360,7 +2479,7 @@ int LampShadowPassSlot()
 
 GLuint LampShadowTexture()
 {
-    return sLampShadowCreated ? sLampShadowTex : 0;
+    return sLampShadowCreated && sLampShadowGl ? sLampShadowTex : 0;
 }
 
 Vec3 LampShadowCentre()
@@ -2380,7 +2499,7 @@ bool ShadowPass()
 
 GLuint ShadowTexture()
 {
-    return sShadowCreated ? sShadowTex : 0;
+    return sShadowCreated && sShadowGl ? sShadowTex : 0;
 }
 
 bool BeginReflection()
