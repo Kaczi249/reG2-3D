@@ -25068,3 +25068,53 @@ shots at dist 0.55/0.78 show the black leather jacket, white tee in the V, belt 
 sleeves, cargo trousers and boots; `tools/build3d.sh` green.
 **Remaining**: the NPC jacket looks were not seen in a real street yet (the hidden harness draws no NPCs); the
 shorts looks (15/20/26) still have no `ped_pants_short` layer.
+
+## Car models — next steps (turn 728, plan for the following sessions)
+
+State: 83 models, plan IoU mean **0.9711** against the sprite art (`modelsheet.plan_iou`, atlases from a hidden
+dump), 394 451 triangles, 17 046 slivers, 0 crossings, 0 overhangs, `carcheck --all` 83/0,
+`test_build_car.py` green. The twenty lowest plan scores (the ones worth the next turns):
+
+| plan | car | type | | plan | car | type |
+|---|---|---|---|---|---|---|
+| 0.9378 | 064 Truck Cab SX | tractor | | 0.9548 | 000 Romero | car |
+| 0.9394 | 081 Wreck 9 | car | | 0.9567 | 017 Fire Truck | truck |
+| 0.9476 | 078 Wreck 6 | compact | | 0.9571 | 069 U-Jerk Truck | pickup |
+| 0.9492 | 063 Truck Cab | tractor | | 0.9582 | 056 Taxi | car |
+| 0.9494 | 076 Wreck 4 | truck | | 0.9585 | 038 Big Bug | beetle |
+| 0.9497 | 071 Rumbler | sports | | 0.9592 | 075 Wreck 3 | car |
+| 0.9504 | 074 Wreck 2 | car | | 0.9595 | 079 Wreck 7 | truck |
+| 0.9528 | 077 Wreck 5 | car | | 0.9612 | 039 Morton | sports |
+| 0.9530 | 028 Dementia Limousine | limo | | 0.9631 | 029 Dementia | compact |
+| 0.9539 | 070 Z-Type | sports | | 0.9635 | 061 Train FB | train |
+
+1. **Denser stations for the wavy outlines (biggest gain; tractors first).** 064 (0.9378) and 063 (0.9492) are the
+   two lowest, and their sprite's nose is a wavy outline — a 40 px bumper bulge, a 36 px waist, the fender — that the
+   25 band medians cannot describe (turn 704 clipped the mudguard rails to the smoothed station: 0.9378 → 0.9327,
+   rejected). The same limit shows at the stub ends (22/30 Land Roamer: station 24 = 10 px against a 26 px neighbour,
+   the art steps from 10 to 24 px in two rows). Do: `tools/cars/cars.py --dump-spec` also writes the per-row half
+   widths (or 49 stations), `build_car.py` lofts from that dense profile (extra rings where the row profile has a
+   step — the ends and the wavy noses), the 25 stations stay as the carcheck/spec report. Check `--intersect` on the
+   tractors, then the fleet.
+2. **The sharp end step without the global 1 px.** t728's `END_TIP_ROUND = 1.0` is a linear stand-in for the art's
+   rounded tip; 1.5/2.0 px scored 0.9712 but the Maurice's (040) lamp crossed the grille slab (016 too at 2 px).
+   Once (1) gives row-level stations the shrink comes from the art's own rows and the slab cap
+   (`end_half_front * 0.55`) has to read the row profile instead.
+3. **Wrecks 074–081 (0.9394–0.9595, seven of the lowest twenty).** t648 gave them the burnt waist; what is left is
+   the torn outline — notches where a panel is missing or bent in the art. Do: `modelsheet.py --plan` overlays for
+   the seven, then cut the notches in the wreck bodies only.
+4. **Pontoon bodies (12 cars, item 6's outline bodies):** the wing is still a shell on the hull's flank instead of a
+   shaping of the hull, and the 12 that fail the catwalk test keep the wide bonnet (070 Z-Type 0.9539, 000 Romero
+   0.9548, 074/075/077 wrecks are this family).
+5. **`door_art` (item 37, 68 of 83 cars measured).** Seat the wheels on `WHEEL_FLANK_PLAIN`, re-clamp the Fire
+   Truck's trim to the measured door edges, turn `door_art` on in the specs, re-run `--intersect --doors` and the
+   overhangs; the door seams and the door-edge stations then follow the sprite's own frames.
+6. **Per-car details from the sprite (item 6).** Bonnet vents/ornaments, the trains' inset side rails, the Box Car's
+   two wagon bodies with the coupling gap — modelled as a plain top so far.
+7. **Lacquer and the plan texture (item 26, `car-texturing-fragment.md`).** Independent of the outline work.
+
+Outside the car geometry (other sessions / older items): 41 (Vulkan-only `shot` — the composite is right,
+`DumpFullFrame` reads `mFbo` before the resolve and never sees `GlShotPending()`), 38 (particles — blood/gore and
+the ground decals remain), 35 (PLAN-GTA2-RECOMPILED: rest of P2.3, P2.4, P2.6, P3.1, P3.2), 36 (rest of the PS1
+skin), 40 (PLAN-NAPRAWCZY.md), 31 a/d (night shadows on the Windows release / Vulkan), 11 (ped skeleton bones), 25
+(`CarBuilder` refactor), 15, 18, 22.

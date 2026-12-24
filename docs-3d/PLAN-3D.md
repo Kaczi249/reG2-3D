@@ -1983,4 +1983,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      ResolveMultisample` przepisał już po `EndScene`, a żądanie `shot` nie ustawia `GlShotPending()` w ramce 3D
      (`VulkanOnly()` zostaje włączone, więc passy GL też się nie rysują). Bez zmian w rendererze — sondy usunięte;
      dowody i następny krok w STATUS-3D. Lista pozostałych optymalizacji dla kolejnych tur też tam.
-
+728. Plan na następny dzień (pomiary w STATUS-3D „Car models — next steps”): 1) gęste stacje z wierszy sztuki dla
+     falistych obrysów (064 Truck Cab SX 0.9378, 063 0.9492 — zderzak 40 px / pas 36 px / błotnik, tego 25 median nie
+     opisuje; przy okazji „stubowe” końce 22/30), 2) ostry skok końca z wierszy zamiast globalnego `END_TIP_ROUND`,
+     3) wraki 074–081 (wyrwane krawędzie), 4) pontony — błotnik jako kształt kadłuba, 5) `door_art` (item 37),
+     6) detale z blatu sztuki (wenty/ozdoby, szyny pociągów, dwie skrzynie Box Cara), 7) laka i tekstura planu
+     (item 26). Średnia floty 0.9711, 394 451 tris.
