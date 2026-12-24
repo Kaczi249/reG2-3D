@@ -1977,3 +1977,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      (0x80000770 dla gracza), reguły T-shirt (kołnierz/koszulka), `mBeard % 5`, wyglądy NPC: kurtka dla 8/10/13/17,
      buty dla 5/6/14/16/22, `REG2_3D_TESTBEARD/TESTFACE`, gracz domyślnie włosy 3 / zarost 4 / twarz 1. 17 024 tris,
      59 prymitywów (było 13 796 / 46). Ukryty bieg 110 modeli 0 błędów, outfit 0x80000770, zrzuty z gry poprawne.
+728. Diagnoza `shot` w trybie Vulkan-only (STATUS-3D, Open item 41 + „Turn 728 — `shot` in Vulkan-only mode”):
+     kompozyt Vulkan rysuje poprawny piksel do celu (`glReadPixels` po `CompositeVulkanFrame`: 135 154 156 255,
+     glError 0), ale `DumpFullFrame` czyta `mFbo`, które przy MSAA trzyma tylko to, co `FinishFrame →
+     ResolveMultisample` przepisał już po `EndScene`, a żądanie `shot` nie ustawia `GlShotPending()` w ramce 3D
+     (`VulkanOnly()` zostaje włączone, więc passy GL też się nie rysują). Bez zmian w rendererze — sondy usunięte;
+     dowody i następny krok w STATUS-3D. Lista pozostałych optymalizacji dla kolejnych tur też tam.
+
