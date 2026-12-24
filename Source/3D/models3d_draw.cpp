@@ -9175,10 +9175,11 @@ void Draw(const GLFuncs& gl)
             else if (beaconMat)
             {
                 // Emergency lightbars: red and blue lenses flash alternately on the frame clock, offset by the
-                // car's position so a row of police cars does not blink in lockstep; a fire truck's amber beacon
-                // turns with a slower, softer pulse.
+                // car's own key so a row of police cars does not blink in lockstep (its position would change the
+                // pace of a driving one); a fire truck's amber beacon turns with a slower, softer pulse.
                 const char* pName = pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName;
-                const float offset = fmodf(instance.mX * 0.37f + instance.mY * 0.53f, 6.2831853f);
+                const float offset =
+                    static_cast<float>((reinterpret_cast<uintptr_t>(instance.mFadeKey) >> 4) & 63) * 0.1f;
                 if (strstr(pName, "beacon_red"))
                 {
                     const float wave = sinf(sClock * 8.0f + offset);
