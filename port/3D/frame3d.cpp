@@ -7717,7 +7717,7 @@ bool HideSprite(void* pSprite)
                     // pedestrian with a gun should walk in). The pose lowers the gun and relaxes the arm in step with
                     // the aim: aimEase 1 is the aim stance, 0 the rest hold.
                     const float restHold = isPlayer && weapon > 0.0f ? 1.0f : 0.0f;
-                    // Turn 797: a pedestrian glances after the player as he passes — when the player stands within a
+                    // Turn 800: a pedestrian glances after the player as he passes — when the player stands within a
                     // few cells and in front of the body (a world bearing within 1.05 rad of the body's own facing),
                     // the head turns towards him: a share over the two neck joints and the head itself (JointPose
                     // 0.20 / 0.30 / 0.50 of it), easing in and out over about a sixth of a second. Heavier weapons and
