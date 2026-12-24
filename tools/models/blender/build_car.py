@@ -373,6 +373,13 @@ if kind not in ("beetle",) and ((spec.get("shape") or {}).get("body") or "") not
 z_front_window = -table.get("front_window", 0.0) / PIXELS_PER_CELL
 z_rear_window = -table.get("rear_window", 0.0) / PIXELS_PER_CELL
 z_front_wheel = -table.get("front_wheel", 0.0) / PIXELS_PER_CELL
+if style == "fire":
+    # Turn 795: the fire engine's front axle stands under the rear of its bonnet (the user: "koła bliżej maski").
+    # The game's table puts it 0.48 m behind the nose, under the cab door; a 1950s engine's front wheels sit under
+    # the bonnet's cowl, so the model's arch (and the wheel that fills it) moves 12 cm forward — at 8.5 cm the
+    # arch's rear edge still crossed the cab/cargo seam (12 car_paint/car_trim crossings); here it ends 16 mm
+    # before the cargo box's front station.
+    z_front_wheel -= 0.120
 z_rear_wheel = -table.get("rear_wheel", 0.0) / PIXELS_PER_CELL
 
 # The lorries' sprites draw wheels far bigger than the formula: the tyre blob measures 1.4-1.8 of `0.066 * length`
@@ -4064,6 +4071,12 @@ def add_measured_details(roof_height):
             continue
         profile = profile_override if profile_override is not None else (rec.get("profile") or [])
         if len(profile) < 2:
+            continue
+        if panel == "hood" and style == "fire":
+            # Turn 795: the fire engine's two "hood ornaments" are the sprite's bright front bumper band (rows
+            # 0.008..0.016 of the body, x 0.12..0.84 of the half width) — the truck builds its own chrome bumper and
+            # chrome-barred grille (`add_simple_bumpers`, `add_fire_nose`). They used to stand as two chrome slabs
+            # on the bonnet; with the bonnet raised (hood_top 0.66) they sank inside it.
             continue
         if panel == "hood" and rec.get("kind") == "ornament" and BODY.windscreen_post_z is not None:
             # The split screen (windscreen_post_z is the forward edge of its pillar zone): a hood ornament whose
@@ -9346,6 +9359,14 @@ def build_cabbox():
     ws_span = screen_end - hood_end
     ws_z0 = hood_end + ws_span * 0.08
     ws_z1 = screen_end - ws_span * 0.04
+    if style == "fire":
+        # Turn 795: a slightly smaller screen that keeps a painted brow under the roof edge and wider pillars (the
+        # user: "odrobinę mniejsza szyba, żeby nie nachodziła na dach"): the pane covers 68 % of the rake, inset 16 %
+        # at both ends, and 0.68 of the half width (the sprite's screen band is 16 % of the body's width narrower
+        # than the default 0.82 reads).
+        ws_half_frac = 0.68
+        ws_z0 = hood_end + ws_span * 0.16
+        ws_z1 = screen_end - ws_span * 0.16
 
     def cab_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]

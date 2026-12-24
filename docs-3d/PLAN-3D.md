@@ -2472,3 +2472,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   błotnikiem; zderzaki CHROME (`bumper_finish`). Pomiar: 8 874 trójkąty (było 5 958), carcheck 83/0, plan 17
   0.966 → 0.963, średnia floty 0.9754, `--intersect` 0, `--overlaps` 343, w buildzie floty zmienia się tylko
   `car_017.glb`.
+- 795: Fire Truck — koła bliżej maski (oś przednia 12 cm do przodu dla `style == "fire"`, 0.484 → 0.604 m za
+  nosem; przy 8,5 cm łuk błotnika wchodził w szew kabina/skrzynia i dawał 12 par `car_paint/car_trim`), wyższa
+  maska (`hood_top` 0.56 → 0.66 w `STYLE_OVERRIDES[("truck","fire")]`), mniejsza szyba (`ws_half_frac` 0.82 →
+  0.68, wcięcie 16 % z obu stron rampy) i **dzielona szyba** wg sprite'a (`SPLIT_SCREENS[17]` False → True —
+  skaner czyta szyby po barwie a ten sprite maluje ją prawie białą, więc pas szyby pochodzi z tabeli gry i nie ma
+  maski szkła do odczytu słupka; słupek w arcie: 4 px ciemniejszy pas kolumn 40..43 z 84). Pomiar: 9 442 trójkąty,
+  carcheck 83/0, plan 17 0.9634 → 0.9646, `--intersect` 0, `--overlaps` 339 (było 343), tylko `car_017.glb`.

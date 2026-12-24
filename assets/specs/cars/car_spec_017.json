@@ -496,7 +496,7 @@
    231
   ],
   "canopy": false,
-  "windscreen_split": false,
+  "windscreen_split": true,
   "windscreen_post": {
    "present": false,
    "x": 0.0,
@@ -1543,6 +1543,7 @@
   "cab_top": 0.88,
   "cargo_top": 0.98,
   "cab": 0.21,
+  "hood_top": 0.66,
   "kind": "truck",
   "style": "fire"
  }

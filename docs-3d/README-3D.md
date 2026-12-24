@@ -7774,3 +7774,12 @@ The car sheet's paint and detail layers now come from a standalone runtime libra
   ladder over the rear arch; the tail gains a chrome step platform with two coupler caps; the nose is a
   chrome-barred grille between two round headlamps over a chrome bumper. `add_fire_nose` and `add_fire_cab_roof`
   are the reusable pieces for an emergency-vehicle front and roof.
+- **Fire Truck details: wheels under the bonnet, taller bonnet, smaller split screen** (`build_car.py`
+  `z_front_wheel` (fire: −0.12 m), the `style == "fire"` block in `build_cabbox` (windscreen 0.68 of the half
+  width, inset 16 % at both ends of the rake), the `fire` skip in `add_measured_details`; `vehicle_types.py`
+  `SPLIT_SCREENS[17] = True`, `STYLE_OVERRIDES[("truck", "fire")]["hood_top"] = 0.66`): the front axle stands
+  under the bonnet's cowl, the bonnet deck is taller (and the rake shorter), the screen keeps a painted brow under
+  the roof edge, and the screen is split into two panes around a centre pillar — the sprite draws that pillar
+  (flipped rows 34..41, columns 40..43 of 84) but the scanner's hue-based window reader misses this sprite's pale
+  screen, so the split comes from the `SPLIT_SCREENS` override. The fire engine's two "hood ornaments" are skipped:
+  they are the sprite's bright front bumper band, and the truck builds its own bumper and grille.

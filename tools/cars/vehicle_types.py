@@ -206,7 +206,13 @@ SPLIT_SCREENS = {
     # Turn 587: the Cop Car (12) came off this list. Turn 553 read its pale centre strip as the roof light bar, but
     # the bar sits on the roof (rows 72..95 of the flipped sprite) while the measured windscreen band (40..44) is
     # the art's two dark panes either side of a pale pillar — the art draws a split screen there.
-    17: False,   # Fire Truck: the band is the grille between the headlamps
+    # Turn 795: the Fire Truck (17) came off this list. The scanner's glass classifier is hue-based (cool window
+    # colours) and this sprite paints its screen near-white, so `_measured_windows()` returns None, the band comes
+    # from the game's table (rows 31..42, which land on the art's pale screen) and no post was ever read. The
+    # sprite does draw the pillar: the screen band (flipped rows 34..41) is two panes either side of a 4 px darker
+    # strip at columns 40..43 of 84 — 0.036 of the body's width, on the centre line. `SPLIT_SCREENS` keys the
+    # override; the builder's default post for an unmeasured one is 0.016 half-width (32 mm), the art's 30 mm.
+    17: True,
     19: False,   # GT-A1: the band is the white roundel painted across the roof
     34: False,   # Medicar: the band is the bonnet front, not a screen
     42: False,   # A-Type: the bands are the roof's own centre highlight (the art splits its rear V instead)
@@ -297,7 +303,10 @@ PROFILES = {
 # Styles that change the side elevation rather than only the trim: the cargo body's height.
 STYLE_OVERRIDES = {
     ("truck", "garbage"): {"cab": 0.28, "cargo_top": 1.06},
-    ("truck", "fire"): {"cab": 0.21, "cargo_top": 0.98},
+    # Turn 795: the fire engine's bonnet stands higher (hood_top 0.56 -> 0.66 of the cab's rise): the sheet's
+    # 1950s engine has a tall bonnet with a big chrome grille, and the taller deck also shortens the windscreen's
+    # rake — the screen the user asked to be smaller ("wyższa maska ... odrobinę mniejsza szyba").
+    ("truck", "fire"): {"cab": 0.21, "cargo_top": 0.98, "hood_top": 0.66},
     ("truck", "box"): {"cab": 0.26, "cargo_top": 1.00},
     ("van", "hotdog"): {"window": "cab"},
     ("van", "icecream"): {"window": "cab"},

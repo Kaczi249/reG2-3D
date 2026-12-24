@@ -27730,3 +27730,49 @@ outermost ribs' skirts lay on the plate's), `--doors` clean; slivers on 17: `car
 sprite-painted deck, the two orange pods and siren on the cab roof, the lockers with their handles, the ladder, the
 step bumper with the two couplers and the chrome-barred nose. Dual rear wheels (the sheet's note) were left out —
 the arch liner is one drum per wheel (`add_wheels`), so a second tyre would sit inside it.
+
+## Turn 795 — Fire Truck: front wheels shifted under the bonnet, a higher bonnet, a smaller split windscreen (the scanner's miss explained)
+
+**What was wrong** (the user: "popraw jeszcze detale jak koła bliżej maski, odrobinę mniejsza szyba, żeby nie
+nachodziła na dach, wyższa maska i dzielona szyba jak na spricie, nie wiem czemu ignorujesz te dzielenie szyb,
+skaner spriteów nie domaga?").
+- Front wheel: the game's table (`front_wheel` 31 → z −0.484) puts the axle under the cab door, 0.48 m behind the
+  nose; the reference sheet's 1950s engine has it under the bonnet's cowl.
+- Bonnet: `hood_top` 0.56 of the cab's rise — a low, long ramp where the sheet draws a tall bonnet over a big
+  chrome grille.
+- Windscreen: the default pane covers 88 % of the rake (inset 8 % / 4 %) and 0.82 of the half width — one black
+  sheet running right up to the roof edge.
+- Split: the sprite draws two panes either side of a centre pillar (flipped art rows 34..41, a 4 px darker strip
+  at columns 40..43 of 84 — 0.036 of the body's width) but the model built one pane. **Why**: the scanner's
+  "windows" reading (`spritescan.SpriteParts._measured_windows`) is hue-based — it looks for the palette's cool
+  window colours along the centre line — and this sprite paints its screen near-white, so the reading returns
+  None, the windscreen band comes from the game's table (`synthetic`, rows 31..42, which happen to land on the
+  art's screen) and `_split_post_curve` then finds no `glass_mask` to read a gap in. `SPLIT_SCREENS` had an old
+  override `17: False` ("the band is the grille between the headlamps") disabling the split for this car for good.
+
+**Fix.**
+- `tools/cars/vehicle_types.py`: `SPLIT_SCREENS[17]` False → **True** (the note above, rewritten); the builder
+  splits the screen at `windscreen_post`; an unmeasured post defaults to `length * 0.012` clamped to 0.016
+  half-width = 32 mm, the art's 30 mm.
+- `STYLE_OVERRIDES[("truck", "fire")]` gains `"hood_top": 0.66` (`car_spec_017.json` regenerated: `hood_top` and
+  `windscreen_split` only). The taller deck also shortens the rake the screen sits on.
+- `build_car.py`, `z_front_wheel`: for `style == "fire"` the front axle moves **12 cm forward** (−0.484 →
+  −0.604). At 8.5 cm the arch's rear edge still crossed the cab/cargo seam at z −0.446 and the two clipped lofts
+  cut each other (12 `car_paint/car_trim` crossings); at 12 cm the arch ends 16 mm before the cargo box.
+- `build_cabbox`, `style == "fire"`: `ws_half_frac` 0.82 → **0.68** and the pane inset 16 % at both ends of the
+  rake (`ws_z0 = hood_end + 0.16 span`, `ws_z1 = screen_end − 0.16 span`) — a painted brow under the roof edge and
+  wider pillars, as the sheet draws.
+- `add_measured_details`: for `style == "fire"` the two "hood ornaments" are skipped — they are the sprite's
+  bright front bumper band (rows 0.008..0.016, x 0.12..0.84 of the half width) and the truck builds its own
+  chrome bumper and `add_fire_nose` grille; at the raised bonnet they had sunk inside the paint.
+
+**Measured.** 9 442 triangles (8 874), 16 materials, box 0.669 × 0.700 × 2.005; builder 6 621 faces / 9 166 verts.
+83-car fleet build: **only `car_017.glb`** changed. `carcheck --all`: 83 cars, **0 flagged**; car 17 plan IoU
+0.9634 → **0.9646** (the wheel sits where the art's plan has it; the split pane does not move the silhouette),
+door span 0.0118, tyre −0.0234, fleet mean **0.9754**. `audit_car_models.py`: overhangs **0/83**, `--doubles`
+**0**, `--intersect` **0** pairs, `--overlaps` **339** (343 → 339: car 17's four `car_trim` pairs were a bumper trim
+piece the old arch clipped; car 17 now has one `car_paint` pair, as before), `--doors` clean; slivers on 17:
+`car_paint` 390, `car_trim` 216, `car_chrome` 32, `car_paint_door_0/1` 8 each, `car_glass` 4 (was 349 / 214 / 20 /
+13 / 11 / 60 — the old windscreen's rounded grid was the `car_glass` needles). `test_build_car.py` passes. Hidden
+run `[models3d] 139 models, 606 858 triangles, 0 failed`; test stand (`REG2_3D_TESTCAR=17`, skin 15) shows the two
+glass panes with the painted pillar, the wheel under the front of the cab and the taller bonnet.
