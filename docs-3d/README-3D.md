@@ -4250,6 +4250,12 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   art between the two (its caps are its own, because `loft_dome`'s cap fans from a single `offset_x`); an
   `add_flank_drum()` drum takes a `depth` callable of z for the same purpose. The tractors (063/064) use all three:
   plan IoU 0.9492 → 0.9802 and 0.9378 → 0.9806.
+- **the beetles' wings on the rows (turn 751).** `build_beetle`'s mudguards take their outer face from
+  `outline_half_at(z) * 0.995` row by row (`fender_at(z)`: own centre and half per station, bridged to the dome),
+  which needed `loft_dome(..., centre_of=z -> x)` — a part whose centre line moves along the body (ring, arch clip
+  and cap fans all follow it). `outline_extent` walks the rows, the headlight rides `wing_x(z)`, and the dome's
+  `half_at` plus six extra end rings step the nose and tail with the art's own rows: Big Bug 0.9585 → 0.9773,
+  Bug 0.9783 → 0.9855 (fleet 0.9745 → 0.9748).
 - **box flanks smoothed, hot dog and ice cream rebuilt and painted (turn 746).** A one-box body's flank is a flat
   wall but the sprite's rows dither ±1 art px (the Van 068: 20, 21, 19, 21 art px along its side), and a station one
   pixel wider than the next over ~5 cm is a 15° fold: `BOX_SMOOTH_KINDS = ("van", "bus", "apc")` averages stations

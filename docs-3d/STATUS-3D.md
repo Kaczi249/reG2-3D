@@ -26098,3 +26098,21 @@ still computes the whole colour/specular/glow material state and sends every fra
 depth fragment branch reads only `uFade`, `uHasTexture`, `uSheet` (`models.frag.glsl`): a `colorPass` guard around
 the colour and glow block would cut the depth passes' per-mesh cost further; the remaining ~80 ns/mesh of uniform
 bookkeeping (`KeepUniform`) and ~70 ns/draw of `CaptureModelDraw` are the next items after that.
+
+## Turn 751 — the beetles' mudguards on the sprite's own outline: the wing follows the row profile, the dome's nose and tail step with it
+
+The car plan's next open item after the vans (turn 728 list, item 1's remainder): the two Beetles' plan was the lowest of the non-wreck cars — the **Big Bug 0.9585** and the Bug 0.9783 — and the plan overlays showed why: the art's fenders (76 px wide over the wings on the Big Bug against the 56 px cabin) were 2..4 px short, and the mudguard's tapering tip stood 9 px outside the art's last rows.
+
+**The mudguard's outer face follows the sprite's rows** (`tools/models/blender/build_car.py`, `build_beetle`):
+- `outline_at(z)` = `outline_half_at(z)` (the measured row profile, the same source the tractors' rails and the pontoon wings take since t735/t738) with `half_width_at` as the fallback when a spec has no rows. The old wing read the 25 stations: a median over six rows, so the Big Bug's 38 px band read 36 and the round nose (16..20 px over three rows) read 34 over its last station.
+- `fender_at(z)` gives each station its own centre and half: the outer face on `outline_at(z) * 0.995`, the half from `fender_bump(along)`, grown to bridge to the dome wherever the outline is further out than the wing's inner edge (`half_at(z) - 0.004`). The loft therefore needed a **per-station centre**: `loft_dome(..., centre_of=z -> x)` — the ring, the arch-clipped quads (the centre is interpolated with the clipped vertex's z) and both cap fans read it; `offset_x` stays the constant case.
+- `outline_extent` (how far a mudguard runs) walks `outline_at`: the raw stations step 36 -> 16 in one station, so the walk used to run to the very nose.
+- The wing's headlight tube rides the moving centre line (`wing_x(z)`), not one fixed offset.
+
+**The dome's nose and tail step with the rows:**
+- `half_at` reads `plan_half(z) = outline_half_at(z)` (capped by the cabin's `body_cap * 1.08` and `body_scale` as before) instead of the 3-point stations.
+- six extra dome rings at the art's own row boundaries at each end (`_end_rings`, rows 1..6 from each end): the Big Bug's tail reads 16, 16, 20, 20, 36, 36 art px, which the even 27-station grid chorded over 4 rows.
+
+**Measured** (`modelsheet.plan_iou`, atlases from a hidden dump, API 4696): **Big Bug 038 0.9585 → 0.9773**, **Bug 008 0.9783 → 0.9855**, fleet mean 0.9745 → **0.9748**; triangles 432 372 → 434 140 (the two beetles 7 878 → 8 810 and 7 532 → 8 368), 0 degenerate / 0 inverted; `carcheck --all` 83/0, `audit_car_models.py` 0/83 overhangs, `--doubles` 0, `--intersect` 0 crossing pairs on both beetles and the fleet, `test_build_car.py` green; hidden run (`API 4698`, `TESTCAR=38 TESTSKIN=45`): `[models3d] 138 models, 565126 triangles, 0 failed`, the shot shows the four wings standing out to the sprite's width.
+
+**Left in the plan** (turn 728 list): the wrecks' torn ends (the sprites' alpha has bites at the tail and nose rows — Wreck 9's last ten rows are two chunks with a gap, 081 0.9427 / 078 0.9493 / 074 0.9574), the Rumbler 071 0.9497 (its flank reads one art px wide per side over the whole length from the straight-side 0.5 px lift and the ends), the cabover pickups/tow (069 0.9571, 058 0.9639), the Z-Type 070 0.9581 (pontoon body on the stations), the trains' inset side rails, and the lacquer/plan-texture item.

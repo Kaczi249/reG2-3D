@@ -2188,3 +2188,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      koloru ~2100–2300 mesh): materiał 0.150 → 0.045 ms, pętla meshy 0.61 → 0.42 ms, cały `Draw()` 0.68–0.78 →
      0.47–0.51 ms (~0.45 ms/ramkę przez 3 przejścia, Vulkan i GL). Zostaje: pominięcie uniformów fragmentu w passach
      głębi (gałąź cienia czyta tylko `uFade`/`uHasTexture`/`uSheet`) i księgowość `KeepUniform`/`CaptureModelDraw`.
+751. Beetle 008/038 (najniższe z nie-wraków): błotniki i kopuła czytają własne wiersze sprite'a — `outline_at(z)`
+     (`outline_half_at`, fallback `half_width_at`), `fender_at(z)` daje każdej stacji własny środek i pół-szerokość
+     (zewnętrzna krawędź na obrysie, wewnętrzna wewnątrz kopuły), `loft_dome(..., centre_of=z→x)` dla ruchomej linii
+     środka (ring, przycięcie łuku z interpolowanym środkiem, czapki), `outline_extent` chodzi po `outline_at`,
+     reflektor na `wing_x(z)`. Kopuła: `half_at` z `outline_half_at` + 6 pierścieni na granicach wierszy sztuki z
+     każdego końca. Big Bug 0.9585 → 0.9773, Bug 0.9783 → 0.9855, średnia floty 0.9745 → 0.9748, 434 140 tris,
+     audyty 0/0, ukryty bieg 565126 tris 0 błędów.

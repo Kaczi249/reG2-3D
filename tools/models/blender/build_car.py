@@ -5057,13 +5057,16 @@ def dome_section(half, y_bottom, y_top, top_scale=0.45, sill=0.72, shoulder=0.42
 
 
 def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_material=PAINT, section_of=None,
-              extra_levels=(), warp_z=None):
+              extra_levels=(), warp_z=None, centre_of=None):
     """loft() for a body whose roof line and crown width change along it: each station is
     (z, half_width, y_bottom, y_top, top_scale). A Beetle's dome is one closed loft from the bonnet to the rear
     bumper — its crown is narrow at the ends and wide over the cabin — which a single top_scale cannot say.
 
     `extra_levels` and `warp_z` are loft()'s: the height bands whose faces the material function tells apart (the
-    side glass of a bubble canopy sits between the belt and the roof rail), and the curved edge of a section."""
+    side glass of a bubble canopy sits between the belt and the roof rail), and the curved edge of a section.
+    `centre_of(z)` is `offset_x` per station for a part whose own centre line moves along the body (a mudguard
+    whose outer face follows the sprite's outline row by row, see build_beetle's fenders): the cap fans from each
+    end ring's own centre and the arch clip carries the centre with the vertex's z."""
     def band_levels(y_bottom, y_top):
         return clamp_band_levels(y_bottom, y_top, extra_levels)
 
@@ -5085,23 +5088,25 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
         else:
             radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
             section = rounded_section(half, y_bottom, y_top, radius, top_scale, arc=8)
+        cx = offset_x if centre_of is None else centre_of(z)
         rings.append((z, section,
-                      [V((p[0] + offset_x, p[1], z + (warp_z(p[0] + offset_x, z) if warp_z else 0.0)))
+                      [V((p[0] + cx, p[1], z + (warp_z(p[0] + cx, z) if warp_z else 0.0)))
                        for p, _n, _t in section],
-                      band_levels(y_bottom, y_top)))
+                      band_levels(y_bottom, y_top), cx))
     for i in range(len(rings) - 1):
-        z0, sec0, vs0, lv0 = rings[i]
-        z1, sec1, vs1, _lv1 = rings[i + 1]
+        z0, sec0, vs0, lv0, c0 = rings[i]
+        z1, sec1, vs1, _lv1, c1 = rings[i + 1]
         z_mid = (z0 + z1) * 0.5
+        c_mid = (c0 + c1) * 0.5
         for k in range(len(sec0)):
             k2 = (k + 1) % len(sec0)
             (p0, n0, t0), (p1, n1, t1) = sec0[k], sec0[k2]
             (q0, _m0, _t2), (q1, _m1, _t3) = sec1[k], sec1[k2]
             y_mid = (p0[1] + p1[1] + q0[1] + q1[1]) * 0.25
-            x_mid = (p0[0] + p1[0] + q0[0] + q1[0]) * 0.25 + offset_x
+            x_mid = (p0[0] + p1[0] + q0[0] + q1[0]) * 0.25 + c_mid
             n_mid = Vector(((n0[0] + n1[0]) * 0.5, (n0[1] + n1[1]) * 0.5, 0.0))
             hw_mid = max(abs(p[0]) for p, _n, _t in sec0 + sec1)
-            outboard = abs(x_mid - offset_x) > hw_mid * 0.55
+            outboard = abs(x_mid - c_mid) > hw_mid * 0.55
             mat_face = material_of(z_mid, y_mid, n_mid, band_at(y_mid, lv0), x_mid)
             # The arch is cut out of the quad by clipping it to the circle's own 18-gon, as `loft()` does: dropping
             # whole faces left a staircase whose edge stood inside the circle and crossed the liner drum's facets
@@ -5116,16 +5121,17 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
                         pv = []
                         for zz, yy in poly:
                             xx, _qy, _qz = _quad_unmap((zz, yy), p0, p1, q0, q1, z0, z1)
-                            pv.append(V((xx + offset_x, yy, zz)))
+                            cx_zz = lerp(c0, c1, min(1.0, max(0.0, (zz - z0) / (z1 - z0)))) if z1 != z0 else c_mid
+                            pv.append(V((xx + cx_zz, yy, zz)))
                         for i in range(1, len(pv) - 1):
                             add_face([pv[0], pv[i], pv[i + 1]], mat_face, n_mid)
                     continue
             loft_quad(vs0[k], vs0[k2], vs1[k2], vs1[k], p0, p1, q1, q0, mat_face, n_mid)
     if cap:
         for end in (0, len(rings) - 1):
-            z, sec, vs, _lv = rings[end]
+            z, sec, vs, _lv, c_end = rings[end]
             outward = Vector((0.0, 0.0, -1.0 if end == 0 else 1.0))
-            centre = V((offset_x, sum(p[1] for p, _n, _t in sec) / len(sec), z))
+            centre = V((c_end, sum(p[1] for p, _n, _t in sec) / len(sec), z))
             for k in range(len(sec)):
                 k2 = (k + 1) % len(sec)
                 add_face([centre, vs[k], vs[k2]], cap_material, outward, smooth=False)
@@ -5234,14 +5240,24 @@ def build_beetle():
     # the body is held to the cabin's own width (+8% for the shoulder) and the fenders below reach the outline.
     BODY.cabin_half = min(half_width_at(z_of_frac(r / art_rows)) for r in range(int(roof_rows[0]), int(roof_rows[1]) + 1))
     body_cap = BODY.cabin_half * 1.08
+    # The dome's own plan: the sprite's rows at the nose and the tail, where the dome IS the silhouette (the
+    # Big Bug's last six rows are 16, 16, 20, 20, 36, 36 art px against the 25 stations' 36 -> 16 in one station,
+    # so the dome ran 2..4 px wide over its last four rows and the tail cap was a wedge, turn 748). Inside the
+    # fender spans the rows are the mudguards' width and the cap holds the body to the cabin's own.
+    def plan_half(z):
+        return outline_half_at(z) if len(row_half_widths) >= 2 else half_width_at(z)
 
     def half_at(z):
-        return max(0.02, min(half_width_at(z), body_cap) * body_scale)
+        return max(0.02, min(plan_half(z), body_cap) * body_scale)
 
     door_edges = [edge for span in DOORS for edge in (span["z0"], span["z1"])]
+    # A ring on the outline's own row boundaries at both ends (the six rows either side) so the taper steps with
+    # the art instead of chording 4 rows of it.
+    _end_rings = [stations_z[0] + length * k / float(art_h - 1) for k in range(1, 7)] \
+        + [stations_z[-1] - length * k / float(art_h - 1) for k in range(1, 7)]
     zs = sorted(set(round(z, 5) for z in
                     ([stations_z[0] + (stations_z[-1] - stations_z[0]) * i / 26.0 for i in range(27)] + door_edges
-                     + [-length * 0.5 + 0.004, length * 0.5 - 0.004])))
+                     + _end_rings + [-length * 0.5 + 0.004, length * 0.5 - 0.004])))
     stations = []
     for z in zs:
         # The sill lifts at both ends: the nose and the tail hang over the bumpers instead of dragging a flat pan.
@@ -5360,13 +5376,36 @@ def build_beetle():
         the sprite's outline over two thirds of the band the art draws wide (turn 635)."""
         return max(0.0, math.cos(min(abs(along), 1.0) * math.pi * 0.5)) ** FENDER_BUMP_POWER
 
+    def outline_at(z):
+        """The sprite's own half width at z, row by row (`outline_half_at`): the mudguards are the widest thing
+        the art draws (the Big Bug's 76 px band over the wings against the 56 the cabin rows hold), and the 25
+        stations — a median over six rows — read the band one or two art px narrow and the round nose two rows
+        wide. `half_width_at` stays the body's own plan."""
+        if len(row_half_widths) >= 2:
+            return max(0.02, outline_half_at(z) * OUTLINE_FRAC)
+        return max(0.02, half_width_at(z))
+
     def fender(axle_z, span_front, span_rear, top_frac, side):
-        reach = max(half_width_at(axle_z), 0.02) * 0.995
+        reach = outline_at(axle_z) * 0.995
         # The mudguard has to start inside the flank and stop at the sprite's outline. On the Bug the default width
         # already does (the body reaches nearly as far as the fender); on a sprite whose body is pinched at the cabin
         # the fender is as wide as the gap it has to bridge, or it hangs in the air beside the body.
         half_w = max(fender_half, (reach - half_at(axle_z)) * 0.5 + 0.012)
-        offset = side * (reach - half_w)
+
+        def fender_at(z):
+            """The mudguard's centre and half width at z: its outer face sits on the sprite's own outline row by
+            row (`outline_at`), its inner face inside the dome (`half_at`). The old mudguard held one centre line
+            at the axle's reach, so at the round nose — three rows of 16..20 art px — its tapering tip stood as a
+            stub 9 px outside the art, and over the wings the stations' width left it 2 px short (turn 748)."""
+            along = (z - axle_z) / (span_front if z > axle_z else span_rear)
+            outer = outline_at(z) * 0.995
+            half = max(0.006, half_w * fender_bump(along))
+            body = half_at(z) - 0.004  # the dome's own flank at this row
+            if outer - 2.0 * half > body:
+                # The wing would hang beside the dome: bridge the gap to the outline.
+                half = max(0.006, (outer - body) * 0.5)
+            return side * (outer - half), half
+
         stations_f = []
         # Seven stations across the mudguard (was nine): the profile is a smooth arc and the trim is small at the
         # game's scale, so two rings only added triangles without changing the silhouette.
@@ -5374,14 +5413,7 @@ def build_beetle():
             t = i / 6.0
             z = axle_z - span_rear + (span_front + span_rear) * t
             along = (z - axle_z) / (span_front if z > axle_z else span_rear)
-            bump = fender_bump(along)
-            half = 0.006 + half_w * bump
-            # The mudguard never stands outside the sprite's own outline for that row (the arch lip's own 1.02
-            # plan limit): both beetles' plans are 2 px narrower beside the wheel than over it (the Bug 28 px
-            # against 30), and a wing held at the axle's width ran 2 px proud over its rear end and its nose
-            # (turn 700).
-            limit = max(0.02, half_width_at(z)) * ARCH_LIP_PLAN_SCALE
-            half = max(0.006, min(half, limit - abs(offset)))
+            _centre, half = fender_at(z)
             y_top = base + body_h * (top_frac - 0.10 * abs(along) ** 2.5)
             # The mudguard stands on the dome's own flank, not on the sill: from the sill up to the shoulder the body
             # is narrower than the wing's inner wall, so the wing's lower ends hung beside the body as a free
@@ -5396,10 +5428,10 @@ def build_beetle():
             # itself over the four wings of the Bug and the Big Bug).
             loft_dome(stations_f, lambda *_: PAINT,
                       [(axle_z, wheel_radius, wheel_radius * ARCH_RADIUS + max(0.005, width * 0.01))],
-                      offset_x=offset,
+                      centre_of=lambda z: fender_at(z)[0],
                       section_of=lambda half, yb, yt, ts: rounded_section(
                           half, yb, yt, min(half * 0.45, (yt - yb) * 0.45), ts, arc=4))
-        return stations_f, offset
+        return stations_f, fender_at
 
     # The fenders stop short of the doors: they are bolted to the body, not to a panel that has to swing open.
     door_lo = min((span["z0"] for span in DOORS), default=0.0)
@@ -5409,14 +5441,15 @@ def build_beetle():
         width. The art draws the wide band over the whole mudguard and the body beside it (the Big Bug is 76 px
         wide from row 4 to row 45 and from row 72 to row 105 against a 16-row wheel), not over two wheel diameters
         around the axle; and where the outline narrows before the body's end (the Big Bug's round nose) the mudguard
-        stops there instead of standing outside it (turn 635)."""
-        reach = max(half_width_at(axle_z), 0.02) * 0.995
+        stops there instead of standing outside it (turn 635). Read off the rows (`outline_at`): the raw stations
+        step from 36 to 16 in one station, so the walk ran to the very nose (turn 748)."""
+        reach = outline_at(axle_z) * 0.995
         limit = reach * limit_frac
         end = (length * 0.5 - 0.01 - axle_z) if direction > 0 else (axle_z + length * 0.5 - 0.01)
         step = 0.004
         d = 0.0
         while d + step <= end:
-            if raw_half_width_at(axle_z + direction * (d + step)) < limit:
+            if outline_at(axle_z + direction * (d + step)) < limit:
                 break
             d += step
         return d
@@ -5458,6 +5491,8 @@ def build_beetle():
     lamp_px_front = [entry for entry in (spec.get("lamp_px") or []) if entry[0]]
     for side in (-1.0, 1.0):
         wing = sorted((s[0], s[1], s[3]) for s in front_wings[side][0])
+        # The wing's own centre line at z: the mudguard follows the sprite's outline row by row now (fender_at),
+        # so the lamp rides it instead of one fixed offset.
         wing_x = front_wings[side][1]
 
         def wing_at(z):
@@ -5483,7 +5518,7 @@ def build_beetle():
             # The wing slopes to its nose: a tube lifted by its radius *vertically* sinks r·(1/cos θ − 1) into
             # it, so the lift is the radius times the slope's own length.
             slope = (wing_at(zf + 1e-3)[1] - wing_at(zf - 1e-3)[1]) / 2e-3
-            lamp_pts.append((wing_x, top_z + r * math.sqrt(1.0 + slope * slope) + 0.0012, zf))
+            lamp_pts.append((wing_x(zf)[0], top_z + r * math.sqrt(1.0 + slope * slope) + 0.0012, zf))
         poly_tube(lamp_pts, r, LAMP, sides=8)
 
     # The mudguard's own top line, the curve its seven rings are sampled from.
