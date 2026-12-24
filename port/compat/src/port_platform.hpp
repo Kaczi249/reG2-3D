@@ -156,8 +156,6 @@ void port_MouseEndFrame();
 void port_SetGameCursor(); // cursor.cpp
 // The left button is held, for dragging.
 bool port_MouseLeftDown();
-// reG2-3D (turn 775): the right button is held — the 3D view's zoom.
-bool port_MouseRightDown();
 // The position in the game's frame.
 void port_MousePos(float* pX, float* pY);
 void port_MouseWindowPos(float* pX, float* pY);
@@ -231,6 +229,10 @@ bool port_WeaponWheelOn();
 void port_WeaponWheelStep(int pieces);
 // The press of a control's key while the wheel is up: true if it steps round the pie, so that the game must not get it.
 bool port_WheelTakes(DWORD dik, bool down);
+// reG2-3D (turn 779): AIM held (the 3D view's aiming mode: LT on the pad, the right mouse button on the keyboard and
+// mouse) and the same with the gamepad as the device in use (the aim assist is the pad's alone).
+bool port_AimHeld();
+bool port_AimPadHeld();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp): the control held (its pad button, key or
 // second key), and the PUNCH setting on (a pad button shared with HORN OR TAUNT is the punch's only then).
 bool port_PunchHeld();

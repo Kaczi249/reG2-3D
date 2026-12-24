@@ -173,13 +173,15 @@ Page ParentPage(Page page)
 const s32 kScoresControl = 12;
 const s32 kPreviousStationControl = 13;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL, bindings the port reads itself
-const s32 kNumControls = 19;
+const s32 kNumControls = 20;
 const s32 kSprintControl = 15;
 const s32 kWheelControl = 16;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, a binding of the port alone (port/src/punch.cpp)
 const s32 kPunchControl = 17;
 // reG2-3D (turn 741): CAMERA VIEW, the 2D/3D view toggle (V), the pad's R3
 const s32 kViewControl = 18;
+// reG2-3D (turn 779): AIM, the 3D view's aiming mode: the pad's LT, the right mouse button for the keyboard and mouse
+const s32 kAimControl = 19;
 // The page's order. SPECIAL 3 does nothing in the game: it keeps its bindings but is not shown. The DirectX build has no
 // network game, so no SCORES.
 const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
@@ -191,6 +193,8 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
                               kPunchControl,
                               // reG2-3D (turn 741): CAMERA VIEW (the view toggle)
                               kViewControl,
+                              // reG2-3D (turn 779): AIM (the 3D view's aiming mode)
+                              kAimControl,
                               kScoresControl
 #endif
 };
@@ -204,7 +208,9 @@ const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGH
                                             // (compat/src/pad.cpp's defaults too)
                                             DIK_LSHIFT, DIK_T, DIK_G,
                                             // reG2-3D (turn 741): CAMERA VIEW (V; R3 on the pad)
-                                            DIK_V};
+                                            DIK_V,
+                                            // reG2-3D (turn 779): AIM has no keyboard key (the right mouse button on the mouse)
+                                            0};
 const wchar_t* const kControlNames[kNumControls] = {L"FORWARD", L"BACKWARD", L"LEFT", L"RIGHT", L"ATTACK", L"ENTER OR EXIT",
                                                     L"JUMP OR BRAKE", L"PREVIOUS WEAPON", L"NEXT WEAPON", L"HORN OR TAUNT",
                                                     L"LOOK AROUND", L"SPECIAL 3", L"SCORES", L"PREVIOUS STATION",
@@ -212,7 +218,9 @@ const wchar_t* const kControlNames[kNumControls] = {L"FORWARD", L"BACKWARD", L"L
                                                     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH
                                                     L"SPRINT", L"WEAPON WHEEL", L"PUNCH",
                                                     // reG2-3D (turn 741): the 2D/3D view toggle
-                                                    L"CAMERA VIEW"};
+                                                    L"CAMERA VIEW",
+                                                    // reG2-3D (turn 779): the 3D view's aiming mode
+                                                    L"AIM"};
 // Pad binding codes (compat/src/pad.cpp): buttons 0 to 11, then the stick and d-pad directions.
 const wchar_t* const kPadButtonNames[12] = {L"A", L"B", L"X", L"Y", L"LB", L"RB", L"BACK", L"START", L"L3", L"R3", L"LT", L"RT"};
 const s32 kPadB = 1;
@@ -538,6 +546,8 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kSetting, PortSettings::kFollowCamera, false});
             Add(pItems, n, Item{kSetting, PortSettings::kStrafeAnimation, false});
             Add(pItems, n, Item{kSetting, PortSettings::kCrosshair, false});
+            // reG2-3D (turn 779): RETICLE, the ring or the GTA III-style crosshair
+            Add(pItems, n, Item{kSetting, PortSettings::kReticle, false});
             Add(pItems, n, Item{kSetting, PortSettings::kVibration, false});
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the
             // pedals' curve (compat/src/pad.cpp)

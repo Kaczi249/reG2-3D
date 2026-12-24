@@ -7580,3 +7580,21 @@ band, no red bar. The frontend pages keep the bar (`frontend_page.cpp`). MAP and
   own z slab.
 - **Zoom**: hold the right mouse button (`port_MouseRightDown`, `sZoom`): boom × `1 + 0.75·sZoom`, lens ÷ the same,
   eased 0.10 s in / 0.16 s out; `REG2_3D_NOZOOM=1` off; `state` shows `zoom=`; API `mouse x y rdown|rup`.
+
+## Turn 779 — AIM (the 3D view's aiming mode), the aim assist fixed, lead, the GTA III reticle and the aim camera
+
+- **AIM control** (19): pad LT by default, the right mouse button as its second key (`compat/src/pad.cpp`); LOOK AROUND
+  (10) loses its LT default (`AimSharesLook()` keeps LT from pressing it if bound back). `port_AimHeld()` /
+  `port_AimPadHeld()`; menu rows AIM in KEYBINDINGS, the pad's LT label `AIM` (on foot). `PortFrame3D::TppAiming()`:
+  on foot, in game, AIM held. `REG2_3D_NOAIM=1` turns the aiming mode off.
+- **Reticle**: hidden in the 3D view unless aiming (`PortTwinStick::DrawReticle`). New RETICLE setting
+  (`port_reticle`, `kReticle`): `GTA III` (default) is `port_DrawGta3Reticle` — a white crosshair with an open centre
+  and a dot with a dark silhouette behind it — or `CLASSIC`, the ring with the red lamp. The CONTROLS page lists it under
+  CROSSHAIR.
+- **Aim assist** (`ResolveAimedPed`): only on the pad (`port_AimPadHeld`) and while aiming; 10 cells range, 0.20 rad
+  cone, a swept line test (step 0.05, radius 0.06) so it never locks through a wall. Order: aggressor, armed, ordinary.
+- **Lead**: the lock point is the body plus its velocity times the flight time (`AimLeadSpeed`: the bullet's 0.1 cells a
+  tick, as the game's own `LeadAim` reads), at most 2.5 cells ahead.
+- **Aim camera** (`sAimCam`): boom −22 %, lens −16 %, 0.13 cells over the right shoulder, view follow stiffened to
+  18 ms while aiming; eased in 0.04 s / out 0.09 s from the aim mode alone (the right-button zoom was removed;
+  `state` reports `aim=`).

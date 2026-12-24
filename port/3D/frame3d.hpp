@@ -19,6 +19,11 @@ bool Available();
 // True when the behind-the-back view is on, so a sprite that has a model must not be drawn by the 2D pass.
 bool TppActive();
 
+// reG2-3D (turn 779): the 3D view's aiming mode — on foot and the AIM control held (LT on the pad, the right mouse
+// button on the keyboard and mouse; pad.cpp's port_AimHeld). The reticle shows only then, the aim camera (shorter
+// boom, narrower lens, over the right shoulder) follows it, and the aim assist locks only with the pad.
+bool TppAiming();
+
 // True when the top-down view is drawn by the 3D pipeline (frame3d.cpp sTopDown3D, turn 486): the world pass from
 // the game's own top-down camera with the game's sprites, instead of the game's 2D frame. The weather's 3D effects
 // and its state push belong to the 3D pipeline there too, and the 2D overlay of MapRenderer::Draw is not seen.

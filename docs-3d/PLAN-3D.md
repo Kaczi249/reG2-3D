@@ -2349,3 +2349,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (lidy, skosy, diagonalne, częściowe, fille), od najniższego, texele cut-outów mieszają z warstwą pod spodem. 166 881
   z 358 045 trójkątów, 563 kafle, ~540 ms; żuraw (32,93) to ćwierćblokowy maszt (0xF4), kwadraty cieni zniknęły; fallback:
   mapa lidów z `BuildMap` (kompozycja `sTileCover`, miękki cień z `heightBetween`).
+779. Tryb celowania w 3D: kontrolka AIM (19) — na padzie LT, drugi klawisz prawy przycisk myszy (`port_AimHeld`,
+     `port_AimPadHeld`, LT zabrane LOOK AROUND; `TppAiming`), celownik widoczny tylko w trybie celowania, nowy
+     celownik GTA III + opcja RETICLE (`port_reticle`, domyślnie GTA III), asysta tylko na padzie i w celowaniu,
+     zasięg 10 komórek, stożek 0.20 rad, linia bez ścian (krok 0.05, promień 0.06), lead (prędkość celu × czas lotu
+     kuli, max 2.5), kamera celowania: wysięgnik −22 %, soczewka −16 %, 0.13 na prawe ramię, sztywny follow 18 ms,
+     wejście 0.04 s / wyjście 0.09 s.

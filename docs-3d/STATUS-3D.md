@@ -27070,3 +27070,45 @@ no shadow squares; the hatch tile 88 reads as hatch over the road; the church, t
 "JESUS SAVES" district label as before; the whole-city fit view (gang tints, district names, unexplored mask) and the
 HUD radar (rebuilt from the new picture by `ReadyScreen`) unchanged in behaviour. Note: 528 ms is the cost of the
 16-sample-per-texel rasteriser; a cheaper single-sample path would trade that blur back in.
+
+## Turn 779 — the 3D view's aiming mode (AIM on LT / right mouse button), the aim assist fixed (10 cells, clear line, pad only), the lead, the GTA III reticle setting and a stiff aim camera
+
+**What was wrong.** (1) The aim assist of turn 775 locked bodies at any distance and could lock through a wall: the line
+test marched 0.12 cells with a 0.02 radius, so a wall plane could fall between two samples, and there was no range cap.
+(2) There was no aiming mode: the reticle was always on in the 3D view, the aim assist was on for every device, and the
+right button zoom eased in and out slowly with nothing but the zoom changing. (3) The reticle had one look. (4) Shots
+went at a walking body, not in front of it, while the game's bullets are slow (0.1 cells a tick).
+
+**AIM, the aiming mode** (`port/compat/src/pad.cpp`: control 19 `kAimControl`; `port_AimHeld`, `port_AimPadHeld`; menu
+`AIM` row; `pad_layout.cpp` LT label `AIM`). Defaults: pad LT (code 10), second key the right mouse button
+(`kMouseCode + SDL_BUTTON_RIGHT`), no keyboard key. LOOK AROUND (control 10, the old LT) loses its pad default
+(`kDefaultPad[10] = -1`), and if a player binds it back to the same button `AimSharesLook()` keeps the pad layer from
+pressing its key. `port_LookFurther()` also takes the AIM control, so LT still looks further in the top-down twin stick.
+`PortFrame3D::TppAiming()` (`frame3d.cpp`) is true on foot in game with the AIM control held (not in a car, not in the
+pause, `REG2_3D_NOAIM=1` off).
+
+**The aim assist now** (`ResolveAimedPed`): only while `TppAiming()` and `port_AimPadHeld()` — the gamepad is the device
+in use, so the keyboard and mouse aim with the crosshair alone. Range **10 cells** (was unbounded), cone **0.20 rad** (was
+0.26), and a swept line test (`AimLineClear`: step 0.05 cells, radius 0.06, the last 0.06 cells of the line excluded so
+the body's own doorway does not stop it) — measured: blocked points land on the alley walls (45.95, 100.86, 2.46 from
+(44.5, 102)), no lock there; on an open street the lock follows the walker. Class order unchanged: aggressor, armed,
+ordinary.
+
+**Lead** (`AimLeadSpeed`, the same `machine_gun_bullet_254` speed the game's own `LeadAim` reads, 0.1 cells a tick): the
+lock point is the body plus its velocity times the flight time (the distance from the shooter to the chest over that
+speed), capped at 2.5 cells. Measured: a walker at (45.11, 109.53) moving (−0.0151, +0.0043) cells/tick was locked at
+(44.87, 109.60). The body turns to that point and `VerticalAssist` hits the locked body when it is off the shooter's level.
+
+**The GTA III reticle + RETICLE setting** (`port/renderer/gbh_api.cpp: port_DrawGta3Reticle`, `DrawReticleQuad`;
+`settings.cpp: kReticle`, `port_reticle`, default GTA III; `menu.cpp`: the CONTROLS page row under CROSSHAIR). A white
+crosshair with an open centre and a dot (48×48 texture from a coverage field: 1.25 px half-thickness bars 6..19 px out,
+1.6 px dot), drawn twice — a 14 % larger black silhouette at 45 % behind it, then white. Checked at 1600×900 with
+`port_reticle = 1` (crosshair) and `0` (the classic ring) while aiming; the 3D reticle shows only while `TppAiming()`.
+
+**The aim camera** (`sAimCam`, `PollAimCam`, `BuildCamera`): while aiming the boom shortens 22 % (`kAimBoomDolly`), the
+lens narrows 16 % (`kAimFovNarrow`), the eye slides 0.13 cells over the right shoulder (`kAimSide`), and the view's own
+follow goes stiff (a 18 ms time constant while aiming instead of 75 ms). The blend eases in at 0.04 s and out at 0.09 s
+and its target depends on nothing but the aim mode held, so the picture no longer swims in and out (the old right-button
+zoom's 0.10 / 0.16 s easing and `port_MouseRightDown` are gone). `state` reports `aim=` (0..1). Measured: `aim=0.00` ->
+`aim=1.00` while the button was held, `aim=0.00` after it; the shots show the body left of the crosshair and the street
+closer.

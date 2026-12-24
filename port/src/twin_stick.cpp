@@ -29,6 +29,8 @@
 bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAimY);
 void port_MousePos(float* pX, float* pY);
 void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha);
+// reG2-3D (turn 779): the GTA III-style crosshair, one of the RETICLE setting's two looks.
+void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha);
 bool port_LookFurther();
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
 unsigned long long port_MouseMovedFrame();
@@ -240,7 +242,9 @@ void Aim(const Sprite* pSprite, f32 ax, f32 ay)
         // at the character from the front — turning the camera turned him with it, because the aim is what turns
         // him. Standing still he keeps the facing he has and the view orbits right round him; walking, the movement
         // keys already turn him, so the camera ends up behind his shoulders again (see the follow in frame3d.cpp).
-        if (!sAimHeld && !ax && !ay)
+        // reG2-3D (turn 779): while the aiming mode is held he faces the aim (the lock or the crosshair) without
+        // firing too, as an aim stance; outside it he turns to the aim only while attacking.
+        if (!sAimHeld && !ax && !ay && !PortFrame3D::TppAiming())
         {
             // Not attacking: he keeps his facing and walks where the keys point him. The aim counter has to be
             // cleared with it: it is decremented only in the top-down branch below, so a single shot left it above
@@ -1209,7 +1213,9 @@ void DrawReticle()
     const Sprite* pSprite = AimFrom();
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     const bool tpp = PortFrame3D::TppActive();
-    if (!pSprite || !gViewCamera || !PortSettings::Crosshair())
+    // reG2-3D (turn 779): in the 3D view the reticle is the aiming reticle: it shows only while the player aims (the
+    // AIM control held: LT on the pad, the right mouse button on the keyboard and mouse).
+    if (!pSprite || !gViewCamera || !PortSettings::Crosshair() || (tpp && !PortFrame3D::TppAiming()))
     {
         return;
     }
@@ -1234,12 +1240,24 @@ void DrawReticle()
     sPulse += ((firing ? 1.0f : 0.0f) - sPulse) * (1.0f - expf(-dt / (firing ? kPulseRise : kPulseFall)));
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     const f32 size = 18.0f * ToF(gViewCamera->mUiScale) * reach * (1.0f + kPulseSize * sPulse);
+    // reG2-3D (turn 779): the RETICLE setting picks the look — the classic ring or the GTA III-style crosshair.
+    const bool gta3 = PortSettings::ReticleGta3();
+    const auto reticle = [&](f32 rx, f32 ry, f32 rsize, f32 ralpha) {
+        if (gta3)
+        {
+            port_DrawGta3Reticle(rx, ry, rsize, ralpha);
+        }
+        else
+        {
+            port_DrawReticle(rx, ry, rsize, ralpha);
+        }
+    };
     f32 x, y;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     if (tpp)
     {
         // The 3D view's camera turns with the mouse, so the crosshair stays in the middle of the screen. With the aim
-        // assist locked (turn 771) it sits on the body it locked instead, so what a shot will hit is on the reticle.
+        // assist locked (turn 775) it sits on the body it locked instead, so what a shot will hit is on the reticle.
         f32 x = static_cast<f32>(gViewCamera->mScreenPxCenterX);
         f32 y = static_cast<f32>(gViewCamera->mScreenPxCenterY);
         f32 tx, ty, tz, sx, sy;
@@ -1249,7 +1267,7 @@ void DrawReticle()
             x = sx;
             y = sy;
         }
-        port_DrawReticle(x, y, size, 1.0f);
+        reticle(x, y, size, 1.0f);
         return;
     }
     // The aim, as the player left it: the mouse, or the right stick.
@@ -1257,14 +1275,14 @@ void DrawReticle()
     {
         port_MousePos(&x, &y);
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
-        port_DrawReticle(x, y, size, 1.0f);
+        reticle(x, y, size, 1.0f);
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     else if (sAimSteps > 0)
     {
         PortView::GroundToScreen(ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), ToF(pSprite->mZpos), &x, &y);
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
-        port_DrawReticle(x + sPadX, y + sPadY, size, static_cast<f32>(sAimSteps) / kAimSteps);
+        reticle(x + sPadX, y + sPadY, size, static_cast<f32>(sAimSteps) / kAimSteps);
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     // Walking with the keys: a smaller marker where the character is heading, next to the aim.
@@ -1273,7 +1291,7 @@ void DrawReticle()
         static const f32 kKeyMark = 1.5f;
         PortView::GroundToScreen(ToF(pSprite->mXy.x) + sAimDirX * kKeyMark,
                                  ToF(pSprite->mXy.y) + sAimDirY * kKeyMark, ToF(pSprite->mZpos), &x, &y);
-        port_DrawReticle(x, y, size * 0.55f, 0.7f);
+        reticle(x, y, size * 0.55f, 0.7f);
     }
 #endif
 }

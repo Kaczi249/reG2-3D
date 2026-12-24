@@ -173,11 +173,15 @@ const float kMaxPitch = 0.85f;
 // actually draws — and that put the whole figure in the bottom third of the frame.
 const float kFocusHeight = 0.46f;
 const float kFieldOfView = 1.05f;  // radians, vertical
-// reG2-3D (turn 775): the right mouse button's zoom: how much further back the boom goes (and how much narrower the
-// lens gets with it) at full zoom, and the ease in and out (seconds).
-const float kZoomDolly = 0.75f;
-const float kZoomTauIn = 0.10f;
-const float kZoomTauOut = 0.16f;
+// reG2-3D (turn 779): the 3D view's aim camera — the AIM control held on foot (LT on the pad, the right mouse button
+// on the keyboard and mouse): the boom shortens by kAimBoomDolly of its length, the lens narrows by kAimFovNarrow and
+// the eye slides kAimSide cells over the right shoulder. The blend is stiff both ways (a few frames), and its target
+// depends on nothing but the aim mode held, so the picture no longer breathes in and out while aiming.
+const float kAimBoomDolly = 0.22f;
+const float kAimFovNarrow = 0.16f;
+const float kAimSide = 0.13f;
+const float kAimCamIn = 0.04f;
+const float kAimCamOut = 0.09f;
 const float kMouseYaw = 0.0032f;
 // How quickly the chase camera closes the angle to the car's heading (seconds; exponential).
 const float kChaseFollowTau = 0.18f;
@@ -268,8 +272,8 @@ float sChaseTop = 0.50f; // the player's car roof above the road, for the bonnet
 float sBonnetTop = 0.24f; // the car's own body at the bonnet point, the bonnet eye sits just above it (turn 625)
 float sBonnet;            // 0 the chase boom .. 1 the bonnet view (turn 625)
 float sPitch = kDefaultPitch;
-// reG2-3D (turn 775): the zoom the right mouse button eases in (0 off .. 1 full), see PollMouse and BuildCamera.
-float sZoom;
+// reG2-3D (turn 779): the aim camera's blend (0 the normal view .. 1 aiming), see PollAimCam and BuildCamera.
+float sAimCam;
 // The texture audit's top-down camera: straight above, and not pulled in by the walls around the character — it has
 // to see the same roofs the game's own top-down frame shows, even when the character stands indoors.
 bool sTopDownAudit;
@@ -2515,7 +2519,12 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
     else
     {
         // A slow move eases like before; a fast one closes quicker so the view follows a swipe instead of trailing it.
-        const float tau = yawGap > 0.30f ? 0.032f : 0.075f;
+        // reG2-3D (turn 779): aiming makes the view stiff (a 18 ms follow), so the crosshair does not trail the stick.
+        float tau = yawGap > 0.30f ? 0.032f : 0.075f;
+        if (sTppOn && !sTopDownAudit && sAimCam > 0.0f)
+        {
+            tau += (0.018f - tau) * sAimCam;
+        }
         const float k = 1.0f - expf(-sWalkDt / tau);
         sViewYaw += YawDelta(sYaw, sViewYaw) * k;
         sViewPitch += (sPitch - sViewPitch) * k;
@@ -2523,11 +2532,12 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
     const float viewYaw = sViewYaw;
     float pitch = sViewPitch + (sInTank ? kTankPitch : 0.0f);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE and, in a car, DISTANCE AT SPEED lengthen the boom
-    // reG2-3D (turn 775): the right button's zoom (sZoom): the boom is this much longer and the lens that much
-    // narrower, so the character keeps its size on the screen and the world around it reads closer. Top-down views
-    // and the audit camera keep their own lens.
-    const float zoomK = sTppOn && !sTopDownAudit ? 1.0f + kZoomDolly * sZoom : 1.0f;
-    const float wanted = sDistance * sDistanceScale * PortCameraExtras::BoomScale(sChaseSpeed) * zoomK;
+    // reG2-3D (turn 779): the aim camera (sAimCam): the boom shortens and the lens narrows with it, so the character
+    // keeps its size on the screen while the street comes closer. Top-down views and the audit camera keep their own
+    // lens and boom.
+    const float aimK = sTppOn && !sTopDownAudit ? sAimCam : 0.0f;
+    const float wanted =
+        sDistance * sDistanceScale * PortCameraExtras::BoomScale(sChaseSpeed) * (1.0f - kAimBoomDolly * aimK);
     float distance = wanted;
     float cameraLift = 0.0f;
     float yawUsed = viewYaw;
@@ -2745,31 +2755,37 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
             }
         }
     }
-    pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f) / zoomK; // reG2-3D (turn 775): the zoom's narrower lens
+    if (aimK > 0.0f)
+    {
+        // reG2-3D (turn 779): over the right shoulder while aiming, so the body sits just left of the crosshair
+        pCamera->mEye.mX += pCamera->mRight.mX * kAimSide * aimK;
+        pCamera->mEye.mY += pCamera->mRight.mY * kAimSide * aimK;
+        pCamera->mEye.mZ += pCamera->mRight.mZ * kAimSide * aimK;
+    }
+    pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f) / (1.0f + kAimFovNarrow * aimK); // turn 779: the aim camera's lens
     pCamera->mAspect = aspect;
     pCamera->mValid = true;
 }
 
 // Reads the mouse and turns the view. Relative motion: the pointer never leaves the window. REG2_3D_NOMOUSE leaves
 // the view where the environment put it, which is the only way a headless check can aim the camera.
-// reG2-3D (turn 775): the right mouse button zooms the 3D view (BuildCamera): the boom lengths and the lens narrows
-// with it, so the character keeps its size on the screen while the world around it comes closer. Eased both ways.
-static void PollZoom()
+// reG2-3D (turn 779): the aim camera's blend: 1 while the AIM control is held on foot in the 3D view (TppAiming),
+// else 0; stiff both ways (kAimCamIn / kAimCamOut), so the view snaps to the shoulder without swimming.
+static void PollAimCam()
 {
-    const bool held = port_MouseRightDown() && !PortPauseMenu::IsOpen() && !getenv("REG2_3D_NOZOOM");
-    const float target = held ? 1.0f : 0.0f;
-    const float tau = target > sZoom ? kZoomTauIn : kZoomTauOut;
+    const float target = TppAiming() ? 1.0f : 0.0f;
+    const float tau = target > sAimCam ? kAimCamIn : kAimCamOut;
     const float k = 1.0f - expf(-sWalkDt / tau);
-    sZoom += (target - sZoom) * k;
-    if (fabsf(target - sZoom) < 0.002f)
+    sAimCam += (target - sAimCam) * k;
+    if (fabsf(target - sAimCam) < 0.002f)
     {
-        sZoom = target;
+        sAimCam = target;
     }
 }
 
 void PollMouse(SDL_Window* pWindow)
 {
-    PollZoom();
+    PollAimCam();
     // The pause menu owns the pointer while it is open: relative mode is left, so the cursor shows and moves over the
     // menu as it does in the frontend (in relative mode SDL locks it to the window and keeps it hidden, so only the
     // keyboard worked in the pause). The view behind no longer turns either (nor from the pad's right stick, which
@@ -5282,6 +5298,23 @@ bool TppActive()
     return sTppOn;
 }
 
+// reG2-3D (turn 779): the 3D view's aiming mode (frame3d.hpp): on foot, in game, the AIM control held. REG2_3D_NOAIM
+// keeps it off for an A/B measurement.
+bool TppAiming()
+{
+    if (!sTppOn || !gGame_0x40 || PortPauseMenu::IsOpen() || getenv("REG2_3D_NOAIM"))
+    {
+        return false;
+    }
+    Player* pPlayer = gGame_0x40->mDrawPlayer;
+    Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
+    if (!pPed || pPed->get_car())
+    {
+        return false;
+    }
+    return port_AimHeld();
+}
+
 bool TopDown3D()
 {
     return sTopDown3D;
@@ -5490,7 +5523,13 @@ struct AimPed
     int mClass;
 };
 const int kAimPeds = 64;
-const float kAimLockAngle = 0.26f; // radians off the crosshair ray: the lock is only for what is near the reticle
+// reG2-3D (turn 779): the lock's reach and cone, tightened from the first pass: a body further than this (10 cells)
+// or further off the crosshair than this (11 degrees) is not locked, so the assist stays a close-range aim aid.
+const float kAimLockAngle = 0.20f;
+const float kAimLockRange = 10.0f;
+// The lead is capped at this many cells ahead of a running body (a slow bullet over a long shot must not ask for the
+// moon).
+const float kAimLeadMax = 2.5f;
 AimPed sAimPeds[kAimPeds];
 int sAimPedCount;
 float sAimLockX, sAimLockY, sAimLockZ;
@@ -5651,18 +5690,28 @@ static void ResetAimedCar()
     sRiders.clear();
 }
 
-// reG2-3D (turn 775): whether the straight line from a to b is clear of the level's walls and lids (a thin point-march
-// through the same test the camera boom uses), so the aim assist does not lock a body the shots cannot reach.
+// reG2-3D (turn 775, turn 779): whether the straight line from a to b is clear of the level's walls and lids, so the
+// aim assist does not lock a body behind a wall. The march is a sphere swept along the line (step 0.05 cells, radius
+// 0.06): the first version stepped 0.12 cells with a 0.02 radius and a wall plane could fall between two samples, which
+// is how bodies behind a wall got locked.
 static bool AimLineClear(const float* a, const float* b)
 {
     const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
     const float len = sqrtf(dx * dx + dy * dy + dz * dz);
-    const int steps = static_cast<int>(len / 0.12f) + 1;
-    for (int i = 1; i < steps; i++)
+    if (len < 1e-4f)
     {
-        const float t = static_cast<float>(i) / static_cast<float>(steps);
-        const PortPass3D::Vec3 p = {a[0] + dx * t, a[1] + dy * t, a[2] + dz * t};
-        if (CameraBlocked(p, 0.02f, 0.02f))
+        return true;
+    }
+    const float kStep = 0.05f;
+    const float kRadius = 0.06f;
+    const float ux = dx / len, uy = dy / len, uz = dz / len;
+    // The last kRadius of the line is the body itself: its own cell's wall (a doorway, a corner it stands behind) must
+    // not stop the lock.
+    const float reach = len - kRadius;
+    for (float d = kStep; d < reach; d += kStep)
+    {
+        const PortPass3D::Vec3 p = {a[0] + ux * d, a[1] + uy * d, a[2] + uz * d};
+        if (CameraBlocked(p, kRadius, kRadius))
         {
             return false;
         }
@@ -5670,16 +5719,30 @@ static bool AimLineClear(const float* a, const float* b)
     return true;
 }
 
-// reG2-3D (turn 775): which body the crosshair's ray locks onto — the best class first (an aggressor, then an armed
-// ped, then anyone else), and within a class the nearest to the ray. On foot only: a roof gun keeps the camera's own
-// direction (the turret's aim is AimTurret's).
+// reG2-3D (turn 779): a bullet's flight speed in cells per logic step (the definition the game's own LeadAim reads:
+// bullets are slow, about a tenth of a cell a step), for the aim assist's lead on a moving body.
+static float AimLeadSpeed()
+{
+    if (!gObjectDefinitions)
+    {
+        return 0.0f;
+    }
+    const ObjectDefinition* pDef = gObjectDefinitions->GetObjectDefinition(objects::machine_gun_bullet_254);
+    return pDef ? ToF(pDef->mSpeed) : 0.0f;
+}
+
+// reG2-3D (turn 775, turn 779): which body the crosshair's ray locks onto — the best class first (an aggressor, then
+// an armed ped, then anyone else), and within a class the nearest to the ray. On foot, only while aiming with the
+// gamepad (the AIM control held and the pad the device in use: the keyboard and mouse aim with the crosshair alone),
+// within kAimLockRange cells and with a clear line from the shooter to the body.
 static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPed)
 {
     sAimLocked = false;
     sAimLockScreenValid = false;
     sAimLockClass = -1;
     sAimLockPed = nullptr;
-    if (!camera.mValid || !sTppOn || sTopDown3D || !pViewPed || pViewPed->get_car() || getenv("REG2_3D_NOAIMASSIST"))
+    if (!camera.mValid || !sTppOn || sTopDown3D || !pViewPed || pViewPed->get_car() || !port_AimPadHeld() ||
+        getenv("REG2_3D_NOAIMASSIST"))
     {
         sAimPedCount = 0;
         return;
@@ -5713,6 +5776,12 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         }
         if (haveShooter)
         {
+            // Out of reach, or behind a wall: not a target (turn 779).
+            const float sx = per.mX - shooter[0], sy = per.mY - shooter[1], sz = chest - shooter[2];
+            if (sx * sx + sy * sy + sz * sz > kAimLockRange * kAimLockRange)
+            {
+                continue;
+            }
             const float target[3] = {per.mX, per.mY, chest};
             if (!AimLineClear(shooter, target))
             {
@@ -5729,12 +5798,35 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     if (best >= 0)
     {
         const AimPed& per = sAimPeds[best];
+        const float chest = per.mZ + per.mHeight * 0.55f;
+        // reG2-3D (turn 779): the lead — the game's bullets are slow, so a body on the move is aimed where it will be
+        // when the bullet gets there (its velocity times the flight time), never more than kAimLeadMax cells ahead.
+        float leadX = 0.0f, leadY = 0.0f;
+        if (haveShooter && per.mPed && per.mPed->mGameObject)
+        {
+            const float vx = ToF(per.mPed->mGameObject->mVelocityVector.x);
+            const float vy = ToF(per.mPed->mGameObject->mVelocityVector.y);
+            const float speed = AimLeadSpeed();
+            if (speed > 1e-4f && (vx != 0.0f || vy != 0.0f))
+            {
+                const float sx = per.mX - shooter[0], sy = per.mY - shooter[1], sz = chest - shooter[2];
+                const float flight = sqrtf(sx * sx + sy * sy + sz * sz) / speed;
+                leadX = vx * flight;
+                leadY = vy * flight;
+                const float lead = sqrtf(leadX * leadX + leadY * leadY);
+                if (lead > kAimLeadMax)
+                {
+                    leadX *= kAimLeadMax / lead;
+                    leadY *= kAimLeadMax / lead;
+                }
+            }
+        }
         sAimLocked = true;
         sAimLockClass = per.mClass;
         sAimLockPed = per.mPed; // reG2-3D (turn 775): the shot's vertical half reads it
-        sAimLockX = per.mX;
-        sAimLockY = per.mY;
-        sAimLockZ = per.mZ + per.mHeight * 0.55f;
+        sAimLockX = per.mX + leadX;
+        sAimLockY = per.mY + leadY;
+        sAimLockZ = chest;
         const float world[3] = {sAimLockX, sAimLockY, sAimLockZ};
         sAimLockScreenValid = ProjectToHud(camera, world, &sAimLockScreenX, &sAimLockScreenY);
     }
@@ -8666,12 +8758,12 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         const float pz = pSprite ? ToF(pSprite->mZpos) : 0.0f;
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): rot is the player's own facing, for the mouse aim's checks
         snprintf(pReply, static_cast<size_t>(replySize),
-                 "ok frame=%d view=%s renderer=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u rot=%d zoom=%.2f",
+                 "ok frame=%d view=%s renderer=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u rot=%d aim=%.2f",
                  sFrameCounter, sView3DOn ? "tpp" : "2d",
                  PortOptions3D::VulkanRenderer() ? "vulkan" : "opengl", px, py, pz, sYaw, sPitch, sDistance,
                  getenv("REG2_3D_NOCAMCOLLIDE") != nullptr ? 1 : 0,
                  getenv("REG2_3D_TOPDOWN3D") != nullptr ? 1 : 0, static_cast<unsigned>(PortFrameLoop::Fps()),
-                 static_cast<unsigned>(PortFrameLoop::StepCount()), pSprite ? pSprite->mRotation.rValue : -1, sZoom);
+                 static_cast<unsigned>(PortFrameLoop::StepCount()), pSprite ? pSprite->mRotation.rValue : -1, sAimCam);
         return;
     }
     if (sscanf(pCommand, "tp %f %f %f", &a, &b, &c) >= 2)

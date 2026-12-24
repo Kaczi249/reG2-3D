@@ -60,7 +60,9 @@ const s32 kPadDown = 227;
 const s32 kLookAround = 10;
 // reG2-3D (turn 741): CAMERA VIEW, a binding of the port alone (compat/src/pad.cpp, frame3d.cpp's PollToggle)
 const s32 kViewControl = 18;
-const s32 kNumControls = 19;
+// reG2-3D (turn 779): AIM (the pad's LT)
+const s32 kAimControl = 19;
+const s32 kNumControls = 20;
 
 // The pad's drawing in a 100 x 64 design box (x right, y down). All the geometry is here: one row per pad, edit a
 // coordinate to move a control on the picture (the labels' leader lines follow its anchor).
@@ -200,6 +202,8 @@ bool ControlLabel(s32 control, bool inCar, bool ltLooks, bool wheel, bool punch,
         case 17: if (inCar || !punch) { return false; } *pOut = {L"PUNCH", L"PUNCH"}; return true;
         // reG2-3D (turn 741): the 2D/3D view toggle
         case kViewControl: *pOut = {L"CAMERA VIEW", L"VIEW"}; return true;
+        // reG2-3D (turn 779): AIM (on foot; in a car the trigger is the brake pedal)
+        case kAimControl: if (inCar) { return false; } *pOut = {L"AIM", L"AIM"}; return true;
         default: return false;
     }
 }

@@ -43,24 +43,32 @@ const int kNextStationControl = 14;
 const int kPunchControl = 17;
 // reG2-3D (turn 741): CAMERA VIEW, the 2D/3D view toggle (frame3d.cpp's PollToggle, the V key): the pad's free R3.
 const int kViewControl = 18;
-const int kNumBindings = 19;
+// reG2-3D (turn 779): AIM, the 3D view's aiming mode (frame3d.cpp's TppAiming): LT on the pad, the right mouse button
+// on the keyboard and mouse; the aim assist, the reticle and the aim camera all follow from it.
+const int kAimControl = 19;
+const int kNumBindings = 20;
 // As the controls menu's (port/src/menu.cpp)
 const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                           DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
                                           // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL, PUNCH
                                           DIK_LSHIFT, DIK_T, DIK_G,
                                           // reG2-3D (turn 741): CAMERA VIEW (the V key)
-                                          DIK_V};
+                                          DIK_V,
+                                          // reG2-3D (turn 779): AIM has no keyboard key (its second key is the right mouse button)
+                                          0};
 // Forward, backward, left, right, attack, enter/exit, jump/handbrake, previous and next weapon,
 // special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (NEXT STATION on L3, as in the
 // rat port: in a car a tap is the next station and a hold the RADIO DIAL; PREVIOUS STATION none).
-const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, 8,
+const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, -1, 11, 6, -1, 8,
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3, WEAPON WHEEL on LB (with
                                        // PREVIOUS WEAPON: hold for the wheel, tap for previous), PUNCH on X (with HORN OR
                                        // TAUNT: the punch's while the PUNCH setting is on, on foot)
                                        8, 4, 2,
                                        // reG2-3D (turn 741): CAMERA VIEW on R3 (the free button)
-                                       9};
+                                       9,
+                                       // reG2-3D (turn 779): AIM on the left trigger (LOOK AROUND, the old LT, has no pad
+                                       // button by default now; see AimSharesLook)
+                                       10};
 // W, S, A, D, F and E by position; the stations on the mouse's two side buttons.
 const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
                                        kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0,
@@ -69,7 +77,9 @@ const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL, PUNCH
                                        0, 0, 0,
                                        // reG2-3D (turn 741): CAMERA VIEW has no second key
-                                       0};
+                                       0,
+                                       // reG2-3D (turn 779): AIM on the right mouse button (the keyboard and mouse's aim mode)
+                                       kMouseCode + SDL_BUTTON_RIGHT};
 const Sint16 kThreshold = 24000;
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are not game buttons, so SCORES, SPRINT,
@@ -79,7 +89,16 @@ bool Presses(int control)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are read by their own modules;
     // turn 741: CAMERA VIEW is read by frame3d.cpp's PollToggle
     return control != kScoresControl && control != kSprintControl && control != kWheelControl && control != kPunchControl &&
-           control != kViewControl;
+           control != kViewControl && control != kAimControl;
+}
+
+// reG2-3D (turn 779): LOOK AROUND (control 10) keeps whatever pad button it has, but its old default LT is AIM's now:
+// while both are on the same button, the pad layer does not press LOOK AROUND's key (as the WEAPON WHEEL with
+// PREVIOUS WEAPON).
+bool AimSharesLook()
+{
+    const int aim = port_GetPadBinding(kAimControl);
+    return aim >= 0 && aim == port_GetPadBinding(10);
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL shares the PREVIOUS WEAPON pad button: a hold opens the
@@ -528,7 +547,8 @@ bool port_LookFurther()
     }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): on foot, Shift is SPRINT's key (unless the player rebinds it)
     const bool shiftLooks = sKeyDown[DIK_LSHIFT] && !(port_SprintHeld() && !port_InVehicle() && !port_Driving());
-    return shiftLooks || r3 || (LtLooks() && CodeDown(10));
+    // reG2-3D (turn 779): the AIM control (LT on the pad) keeps LT's LOOK FURTHER in the top-down view
+    return shiftLooks || r3 || (LtLooks() && CodeDown(10)) || port_AimHeld();
 }
 
 // The gamepads not open yet, or only those whose name contains $GTA2_GAMEPAD.
@@ -589,6 +609,24 @@ bool port_WheelHeld()
 bool port_WheelShared()
 {
     return WheelSharesPrev() && CodeDown(port_GetPadBinding(kWheelControl));
+}
+
+// reG2-3D (turn 779): AIM held — the aiming mode of the 3D view (its pad button, key or second key), in game.
+bool port_AimHeld()
+{
+    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
+    {
+        return false;
+    }
+    const int padCode = port_GetPadBinding(kAimControl);
+    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kAimControl)] || AltDown(kAimControl);
+}
+
+// The same, but only when the gamepad is the device in use: the aim assist is the pad's (the keyboard and mouse aim
+// with the crosshair alone).
+bool port_AimPadHeld()
+{
+    return port_AimHeld() && port_PadMode();
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH held (its key, its alternate key or its pad button), in game.
@@ -1168,6 +1206,10 @@ void port_UpdatePad()
             pad = false;
         }
         if (i == 9 && PunchSharesSpecial())  // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the button is PUNCH's then
+        {
+            pad = false;
+        }
+        if (i == 10 && AimSharesLook())  // reG2-3D (turn 779): the button is AIM's then
         {
             pad = false;
         }

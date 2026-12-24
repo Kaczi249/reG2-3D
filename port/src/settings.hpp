@@ -121,6 +121,8 @@ enum Id
     kMinimapZoom,
     kSpeedometer,
     kDamageFeedback,
+    // reG2-3D (turn 779): RETICLE: the classic GTA2 ring or the GTA III-style crosshair (port/renderer/gbh_api.cpp)
+    kReticle,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -263,6 +265,8 @@ bool FollowCamera();
 // STRAFE ANIMATION: with TWIN STICK, the legs follow the walk rather than the aim.
 bool StrafeAnimation();
 bool Crosshair();
+// reG2-3D (turn 779): RETICLE: the GTA III-style crosshair (true) or the classic ring (false).
+bool ReticleGta3();
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM: with CLASSIC controls the player on foot in the 2D view faces
 // the mouse pointer (twin_stick.cpp).
 bool MouseAim();

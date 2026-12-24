@@ -186,7 +186,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp)
                                        L"PAD PICTURE",
                                        // reG2-3D: GitHub #134, #218, #161
-                                       L"MINIMAP SIZE", L"MINIMAP ZOOM", L"SPEEDOMETER", L"DAMAGE FLASH"};
+                                       L"MINIMAP SIZE", L"MINIMAP ZOOM", L"SPEEDOMETER", L"DAMAGE FLASH",
+                                       // reG2-3D (turn 779): the reticle's own look
+                                       L"RETICLE"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1199,6 +1201,9 @@ const char* ScreenName(Id id)
             return "port_follow_camera_follow";
         case kCrosshair:
             return "port_crosshair";
+        // reG2-3D (turn 779): RETICLE (the classic ring or the GTA III-style crosshair)
+        case kReticle:
+            return "port_reticle";
         case kVibration:
             return "port_vibration";
         case kBlood:
@@ -1436,6 +1441,11 @@ s32 ScreenDefault(Id id)
     }
     // reG2-3D (turn 742): HUD STYLE NEW (the GTA San Andreas style box) and HYBRID controls are the defaults.
     if (id == kHudStyle)
+    {
+        return 1;
+    }
+    // reG2-3D (turn 779): the RETICLE defaults to the new GTA III-style crosshair.
+    if (id == kReticle)
     {
         return 1;
     }
@@ -2229,6 +2239,12 @@ bool Crosshair()
 {
     return Screen(kCrosshair) != 0;
 }
+
+// reG2-3D (turn 779): RETICLE: 0 the classic ring, 1 the GTA III-style crosshair.
+bool ReticleGta3()
+{
+    return Screen(kReticle) != 0;
+}
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM (HYBRID uses it whenever the keyboard and mouse are the device)
 bool MouseAim()
 {
@@ -2601,6 +2617,10 @@ const wchar_t* Help(Id id)
             return PortOptions3D::RendererHelp();
         case kCrosshair:
             return Screen(id) ? L"A RING SHOWS WHERE YOU AIM" : L"NO RING: THE PLAYER FACES WHERE YOU AIM";
+        // reG2-3D (turn 779): the reticle's own look
+        case kReticle:
+            return ReticleGta3() ? L"THE GTA III CROSSHAIR"
+                                 : L"THE CLASSIC RING WITH A DOT IN THE MIDDLE";
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, its help and the why of its needing CLASSIC controls
         case kMouseAim:
             return Hybrid() ? L"HYBRID USES MOUSE AIM WITH THE KEYBOARD AND MOUSE"
@@ -3046,6 +3066,10 @@ void Value(Id id, wchar_t* pOut)
         // reG2-3D: HUD STYLE
         case kHudStyle:
             Format(pOut, kValueLength, L"%ls", Translate(HudStyleNew() ? L"NEW" : L"CLASSIC"));
+            break;
+        // reG2-3D (turn 779): RETICLE
+        case kReticle:
+            Format(pOut, kValueLength, L"%ls", Translate(ReticleGta3() ? L"GTA III" : L"CLASSIC"));
             break;
         // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS
         case kFontStyle:
@@ -3519,6 +3543,10 @@ void Change(Id id, s32 delta)
         // reG2-3D: HUD STYLE
         case kHudStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap((HudStyleNew() ? 1 : 0) + delta, kNumHudStyles));
+            break;
+        // reG2-3D (turn 779): RETICLE
+        case kReticle:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap((ReticleGta3() ? 1 : 0) + delta, 2));
             break;
         case kSafeArea:
             sSafeArea = Clamp(SafeAreaPercent() + delta, 0, kMaxSafeArea);

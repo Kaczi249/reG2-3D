@@ -2090,6 +2090,27 @@ bool port_HudScreenPointer(f32* pX, f32* pY)
     return gRenderer && gRenderer->HudScreenPointer(pX, pY);
 }
 
+// One reticle quad: the texture `pTex`, size pixels wide at (x, y), tinted `rgb` (0xRRGGBB) with `alpha`.
+static void DrawReticleQuad(RTexture* pTex, f32 x, f32 y, f32 size, f32 alpha, u32 rgb)
+{
+    const u32 rgba = (rgb & 0xFFFFFFu) | (static_cast<u32>(fminf(fmaxf(alpha, 0.0f), 1.0f) * 255.0f) << 24);
+    const f32 h = size / 2;
+    const f32 corners[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    RVertex v[4] = {};
+    for (s32 i = 0; i < 4; i++)
+    {
+        v[i].x = x + h * corners[i][0];
+        v[i].y = y + h * corners[i][1];
+        v[i].rhw = 1.0f;
+        v[i].rgba = rgba;
+        v[i].u = corners[i][0] > 0 ? 1.0f : 0.0f;
+        v[i].v = corners[i][1] > 0 ? 1.0f : 0.0f;
+    }
+    const RVertex tris[6] = {v[0], v[1], v[2], v[0], v[2], v[3]};
+    // reG2-3D: interface reticle, never lit nor bloomed.
+    gRenderer->DrawTriangles(tris, 6, pTex, RS_BLEND_ALPHA | RS_FILTER_LINEAR | RS_UI);
+}
+
 // TWIN STICK's reticle (port/src/twin_stick.cpp): an aged bronze ring round a red lamp, shaded as the HUD's sprites
 // (lit from the top left), size pixels wide at (x, y).
 void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha)
@@ -2129,22 +2150,49 @@ void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha)
         gRenderer->UploadTexture(spTex, n, n, pixels, RMIP_ALPHA);
         spOwner = gRenderer;
     }
-    const u32 rgba = 0xFFFFFFu | (static_cast<u32>(fminf(fmaxf(alpha, 0.0f), 1.0f) * 255.0f) << 24);
-    const f32 h = size / 2;
-    const f32 corners[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-    RVertex v[4] = {};
-    for (s32 i = 0; i < 4; i++)
+    DrawReticleQuad(spTex, x, y, size, alpha, 0xFFFFFFu);
+}
+
+// reG2-3D (turn 779): the GTA III-style reticle (the RETICLE setting): a white crosshair with an open centre and a dot,
+// a soft dark outline behind it so it reads on bright sky too, size pixels wide at (x, y).
+void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha)
+{
+    static RTexture* spTex;
+    static IRenderer* spOwner;
+    if (!gRenderer)
     {
-        v[i].x = x + h * corners[i][0];
-        v[i].y = y + h * corners[i][1];
-        v[i].rhw = 1.0f;
-        v[i].rgba = rgba;
-        v[i].u = corners[i][0] > 0 ? 1.0f : 0.0f;
-        v[i].v = corners[i][1] > 0 ? 1.0f : 0.0f;
+        return;
     }
-    const RVertex tris[6] = {v[0], v[1], v[2], v[0], v[2], v[3]};
-    // reG2-3D: interface reticle, never lit nor bloomed.
-    gRenderer->DrawTriangles(tris, 6, spTex, RS_BLEND_ALPHA | RS_FILTER_LINEAR | RS_UI);
+    const s32 n = 48;
+    if (spOwner != gRenderer)
+    {
+        // 48 px across: a 1.3 px half-thickness bar from 6.0 to 19.0 px off the centre in each direction, and a 1.5 px
+        // dot; antialiased by coverage so the bars stay thin at any size the HUD scale puts them at.
+        u32 pixels[n * n];
+        const f32 c = n * 0.5f;
+        const f32 kHalf = 1.25f;
+        const f32 kInner = 6.0f;
+        const f32 kOuter = 19.0f;
+        for (s32 i = 0; i < n * n; i++)
+        {
+            const f32 ax = fabsf(i % n + 0.5f - c);
+            const f32 ay = fabsf(i / n + 0.5f - c);
+            // A bar: thin across, long along.
+            const f32 barH = fminf(kHalf + 0.5f - ay, fminf(ax - kInner + 0.5f, kOuter - ax + 0.5f));
+            const f32 barV = fminf(kHalf + 0.5f - ax, fminf(ay - kInner + 0.5f, kOuter - ay + 0.5f));
+            const f32 r = sqrtf(ax * ax + ay * ay);
+            const f32 dot = 1.6f - r;
+            const f32 a = fminf(fmaxf(fmaxf(fmaxf(barH, barV), dot), 0.0f), 1.0f);
+            pixels[i] = static_cast<u32>(a * 255.0f) << 24 | 0xFFFFFFu;
+        }
+        spTex = gRenderer->CreateTexture();
+        gRenderer->UploadTexture(spTex, n, n, pixels, RMIP_ALPHA);
+        spOwner = gRenderer;
+    }
+    // The outline: the same shape a little larger and in black, at half strength, then the white crosshair.
+    const f32 drawn = size * 48.0f / 38.0f; // the texture's 38 px of shape across the `size` the ring reticle spans
+    DrawReticleQuad(spTex, x, y, drawn * 1.14f, alpha * 0.45f, 0x000000u);
+    DrawReticleQuad(spTex, x, y, drawn, alpha, 0xFFFFFFu);
 }
 
 // Triangles from x, y, u, v in pXyuv and a colour (bytes r, g, b, a) per vertex, in batches of whole triangles.
