@@ -10483,8 +10483,12 @@ void PresentTpp()
                 if (gTextureCache_15D8)
                 {
                     const int skinIdx = atoi(pSkinIdx);
-                    const int skinRemap = getenv("REG2_3D_TESTSKINREMAP") ? atoi(getenv("REG2_3D_TESTSKINREMAP")) : 0;
-                    if (skinRemap > 0 && gTextureCache_15D8->mCarRemapTextures.mpTextures &&
+                    const char* pRemap = getenv("REG2_3D_TESTSKINREMAP");
+                    const int skinRemap = pRemap ? atoi(pRemap) : 0;
+                    // Setting the variable at all (remap 0 included) picks the remapped art through
+                    // GetRemappedTexture — remap 0 is the recoloured sprite a live car of the type wears; leaving
+                    // it unset keeps the base-palette page.
+                    if (pRemap && gTextureCache_15D8->mCarRemapTextures.mpTextures &&
                         skinRemap < gTextureCache_15D8->mCarRemapTextures.mRemapsPerSprite)
                     {
                         pSkin = gTextureCache_15D8->mCarRemapTextures.GetRemappedTexture(static_cast<s16>(skinIdx),

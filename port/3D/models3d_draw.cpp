@@ -6851,7 +6851,9 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
         }
     }
     std::vector<unsigned int> flankRows[2];
-    if (rimColsUsed > 0 && rimWUsed > 0 && !rimArt.empty())
+    // The rim band is the old flank path's material: with the livery library the flank is the flat lacquer of the
+    // side's segment (see below) and the band is not read at all.
+    if (!useLivery && rimColsUsed > 0 && rimWUsed > 0 && !rimArt.empty())
     {
         const int band = rimColsUsed;
         const size_t stride = static_cast<size_t>(rimWUsed);
@@ -6896,117 +6898,6 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             }
         }
     }
-    // Turn 793: the livery colour of each flank row. The rim band beside that row names the segment the side wears
-    // there (the Medicar's red flanks against its cream top, a two-tone cab/bed boundary along the body); rows with
-    // no livery paint (tyres, side glass) borrow the nearest row's segment, and a 3-row majority removes single-row
-    // flips. Each side is measured on its own.
-    std::vector<unsigned int> rowLacquer[2];
-    if (useLivery)
-    {
-        for (int side = 0; side < 2; side++)
-        {
-            std::vector<int> rowSeg(static_cast<size_t>(rowCount), -1);
-            for (int i = 0; i < rowCount; i++)
-            {
-                const int r = row0 + i;
-                const size_t base = static_cast<size_t>(r) * static_cast<size_t>(e.mSourceW);
-                int xl = e.mSourceW, xr = -1;
-                for (int x = 0; x < e.mSourceW; x++)
-                {
-                    if (((e.mSource[base + static_cast<size_t>(x)] >> 24) & 0xFFu) >= 102u)
-                    {
-                        if (x < xl) xl = x;
-                        if (x > xr) xr = x;
-                    }
-                }
-                if (xr - xl < 4)
-                {
-                    continue;
-                }
-                // The row's own side paint: the global side segment when it is present in this row's band (the
-                // Medicar's red flanks, a red cab on a cream body), otherwise the first livery-labelled pixel
-                // walking in from the silhouette (a genuine second colour along the body, e.g. a two-tone cab/bed).
-                // The band's inner columns reach into the plan, so a row whose red side is all detail-labelled must
-                // not take the cream roof edge beside it.
-                int first = -1;
-                bool haveSide = false;
-                for (int k = 0; k < rimColsUsed; k++)
-                {
-                    const int x = side == 0 ? ClampInt(xl + 1 + k, xl + 1, xr - 1)
-                                            : ClampInt(xr - 1 - k, xl + 1, xr - 1);
-                    const unsigned char label = e.mLivery.mLabel[base + static_cast<size_t>(x)];
-                    if (label < e.mLivery.mCount)
-                    {
-                        if (first < 0)
-                        {
-                            first = label;
-                        }
-                        if (e.mLivery.mSideId >= 0 && label == e.mLivery.mSideId)
-                        {
-                            haveSide = true;
-                        }
-                    }
-                }
-                rowSeg[static_cast<size_t>(i)] = haveSide ? e.mLivery.mSideId : first;
-            }
-            int last = -1;
-            for (int i = 0; i < rowCount; i++)
-            {
-                if (rowSeg[static_cast<size_t>(i)] >= 0)
-                {
-                    last = rowSeg[static_cast<size_t>(i)];
-                }
-                else if (last >= 0)
-                {
-                    rowSeg[static_cast<size_t>(i)] = last;
-                }
-            }
-            last = -1;
-            for (int i = rowCount - 1; i >= 0; i--)
-            {
-                if (rowSeg[static_cast<size_t>(i)] >= 0)
-                {
-                    last = rowSeg[static_cast<size_t>(i)];
-                }
-                else if (last >= 0)
-                {
-                    rowSeg[static_cast<size_t>(i)] = last;
-                }
-            }
-            rowLacquer[side].assign(static_cast<size_t>(rowCount), sidePaint);
-            for (int i = 0; i < rowCount; i++)
-            {
-                int counts[PortCarLivery::kMaxSegments] = {0, 0, 0, 0};
-                for (int j = -1; j <= 1; j++)
-                {
-                    const int s = rowSeg[static_cast<size_t>(ClampInt(i + j, 0, rowCount - 1))];
-                    if (s >= 0 && s < e.mLivery.mCount)
-                    {
-                        counts[s]++;
-                    }
-                }
-                int best = -1, bestCount = 0;
-                for (int s = 0; s < e.mLivery.mCount; s++)
-                {
-                    if (counts[s] > bestCount)
-                    {
-                        bestCount = counts[s];
-                        best = s;
-                    }
-                }
-                if (best < 0)
-                {
-                    best = e.mLivery.mSideId >= 0 ? e.mLivery.mSideId : 0;
-                }
-                float rgb[3];
-                if (PortCarLivery::SegmentColour(e.mLivery, best, rgb))
-                {
-                    const float packed[3] = {rgb[0] * 255.0f, rgb[1] * 255.0f, rgb[2] * 255.0f};
-                    rowLacquer[side][static_cast<size_t>(i)] = SheetPack(packed);
-                }
-            }
-        }
-    }
     // The two flank panels: the left side in u [.75, .875], the right in u [.875, 1].
     static const float kFlankU[2][2] = {{0.75f, 0.875f}, {0.875f, 1.0f}};
     const int flankBand = rimColsUsed;
@@ -7036,78 +6927,43 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             for (int x = x0; x < x1; x++)
             {
                 const float t = SheetClamp(SheetFu(x, w, kFlankU[side][0], kFlankU[side][1]), 0.0f, 1.0f);
-                const unsigned int flankDefault = useLivery ? sidePaint : paint;
-                unsigned int texel = flankDefault;
-                if (!flankRows[side].empty() && flankBand > 0)
+                unsigned int texel = useLivery ? sidePaint : paint;
+                if (useLivery)
                 {
-                    unsigned int lac0 = flankDefault;
-                    unsigned int lac1 = flankDefault;
-                    if (useLivery && !rowLacquer[side].empty())
-                    {
-                        lac0 = rowLacquer[side][static_cast<size_t>(r0i)];
-                        lac1 = rowLacquer[side][static_cast<size_t>(r1i)];
-                    }
+                    // Turn 795: the flank is one even lacquer of the side's own livery segment. The rim band is a
+                    // six-px foreshortened strip of the top-down art — its outer columns are the shaded edge of the
+                    // body, its inner ones reach up onto the roof shoulder — so neither a per-pixel nor a per-row
+                    // reading of it gives a clean side (the van's doors smeared, the Medicar picked up a cream
+                    // stripe, the Cop Car broke into pale/navy bands). Magnified over the whole flank its non-paint
+                    // pixels read as blotches, and the model carries its windows, door seams, handles and trims
+                    // itself. The plan and the end panels keep the sprite's sharpened details.
+                    texel = sidePaint;
+                }
+                else if (!flankRows[side].empty() && flankBand > 0)
+                {
                     const unsigned int* pRow0 =
                         &flankRows[side][static_cast<size_t>(r0i) * static_cast<size_t>(flankBand)];
                     const unsigned int* pRow1 =
                         &flankRows[side][static_cast<size_t>(r1i) * static_cast<size_t>(flankBand)];
-                    const unsigned int c0 = FlankTexel(pRow0, flankBand, t, spanFlank, lac0, lac0);
-                    const unsigned int c1 = FlankTexel(pRow1, flankBand, t, spanFlank, lac1, lac1);
+                    const unsigned int c0 = FlankTexel(pRow0, flankBand, t, spanFlank, paint, paint);
+                    const unsigned int c1 = FlankTexel(pRow1, flankBand, t, spanFlank, paint, paint);
                     texel = SheetMix(c0, c1, rf);
-                    const unsigned int lac = useLivery ? SheetMix(lac0, lac1, rf) : paint;
-                    if (sFlankLacquer && (useLivery || texel != paint))
+                    if (sFlankLacquer && texel != paint)
                     {
-                        float baseCr = flankCr, baseCb = flankCb;
-                        float baseLum = paintLum;
-                        float k = 0.0f;
-                        if (useLivery)
-                        {
-                            // With the livery map a flank texel is either livery paint — any of the sprite's paint
-                            // segments, the roof's cream that the rim band reaches into included — and then wears
-                            // this row's side lacquer, or it is a detail (window, shut line, trim stripe, lamp) and
-                            // keeps the sharpened art.
-                            const float tr = static_cast<float>(SheetChannel(texel, 0)) * (1.0f / 255.0f);
-                            const float tg = static_cast<float>(SheetChannel(texel, 1)) * (1.0f / 255.0f);
-                            const float tb = static_cast<float>(SheetChannel(texel, 2)) * (1.0f / 255.0f);
-                            k = PortCarLivery::IsLiveryColour(e.mLivery, tr, tg, tb) ? 1.0f : 0.0f;
-                            baseCr = 0.0f;
-                            baseCb = 0.0f;
-                        }
-                        else
-                        {
-                            float cr = 0.0f, cb = 0.0f;
-                            CarChroma(static_cast<float>(SheetChannel(texel, 0)),
-                                      static_cast<float>(SheetChannel(texel, 1)),
-                                      static_cast<float>(SheetChannel(texel, 2)), &cr, &cb);
-                            const float dcr = cr - baseCr, dcb = cb - baseCb;
-                            const float dist = std::sqrt(dcr * dcr + dcb * dcb);
-                            k = 1.0f - SheetSmooth(0.055f, 0.105f, dist);
-                        }
+                        float cr = 0.0f, cb = 0.0f;
+                        CarChroma(static_cast<float>(SheetChannel(texel, 0)),
+                                  static_cast<float>(SheetChannel(texel, 1)),
+                                  static_cast<float>(SheetChannel(texel, 2)), &cr, &cb);
+                        const float dcr = cr - flankCr, dcb = cb - flankCb;
+                        const float dist = std::sqrt(dcr * dcr + dcb * dcb);
+                        const float k = 1.0f - SheetSmooth(0.055f, 0.105f, dist);
                         if (k > 0.0f)
                         {
-                            const unsigned int lacUse = useLivery ? lac : SheetPack(paintRgb);
-                            float s = 1.0f;
-                            if (useLivery)
-                            {
-                                const float lum = 0.299f * static_cast<float>(SheetChannel(texel, 0)) +
-                                                  0.587f * static_cast<float>(SheetChannel(texel, 1)) +
-                                                  0.114f * static_cast<float>(SheetChannel(texel, 2));
-                                const float lacLum = std::max(1.0f, 0.299f * static_cast<float>(SheetChannel(lacUse, 0)) +
-                                                                   0.587f * static_cast<float>(SheetChannel(lacUse, 1)) +
-                                                                   0.114f * static_cast<float>(SheetChannel(lacUse, 2)));
-                                s = SheetClamp(lum / lacLum, 0.92f, 1.08f);
-                            }
-                            else
-                            {
-                                const float lum = 0.299f * static_cast<float>(SheetChannel(texel, 0)) +
-                                                  0.587f * static_cast<float>(SheetChannel(texel, 1)) +
-                                                  0.114f * static_cast<float>(SheetChannel(texel, 2));
-                                s = SheetClamp(lum / baseLum, 0.84f, 1.16f);
-                            }
-                            const float lacRgb[3] = {
-                                static_cast<float>(SheetChannel(lacUse, 0)) * s,
-                                static_cast<float>(SheetChannel(lacUse, 1)) * s,
-                                static_cast<float>(SheetChannel(lacUse, 2)) * s};
+                            const float lum = 0.299f * static_cast<float>(SheetChannel(texel, 0)) +
+                                              0.587f * static_cast<float>(SheetChannel(texel, 1)) +
+                                              0.114f * static_cast<float>(SheetChannel(texel, 2));
+                            const float s = SheetClamp(lum / paintLum, 0.84f, 1.16f);
+                            const float lacRgb[3] = {paintRgb[0] * s, paintRgb[1] * s, paintRgb[2] * s};
                             texel = SheetMix(texel, SheetPack(lacRgb), k);
                         }
                     }

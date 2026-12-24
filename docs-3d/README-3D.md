@@ -7852,3 +7852,22 @@ crown with it and closes the lid from the roof's 0.90 slab to a 0.16 ridge. The 
 tip), sampled at 15 stations with a cosine spacing; the rear screen over it is laid `wide=True`, so its edge is the
 section's widest line rather than the now-ridge lid edge (the split panes and the C pillars are as before). The
 other seven V-rear cars keep their geometry byte for byte.
+
+### Turn 799 — the livery scanner in detail (highlight patches, the even flank, the taxi roof)
+
+- The body-paint clustering runs in **HSV**: `LiveryDistance` (hue weighted by saturation, `log2(sat)/0.62`,
+  `log2(val)/2.6`) groups the palette's shade steps of one paint; `ChromaVecDistance` (< 0.25, value ratio ≤ 3,
+  hue within 0.9 rad, both saturations ≥ 0.15) merges a highlight step whose hue drifts as it desaturates.
+- **The artist's gloss/reflection patches are ignored when the lacquer is made**: `IsHighlightOf` tests a pixel
+  against the line from the segment's colour to white (t in [0.08, 0.75], residual < 0.10); a fold pass swallows a
+  small gloss step (value ≥ 0.90×, saturation ≤ 0.75×) or shadow step (value ≤ 0.85×, saturation ≤ 0.85×) of a
+  bigger cluster of the same hue; a non-dominant segment under 12 % of the candidates is dropped.
+- The segment colour is a **trimmed saturation-weighted peak**: members p25..p85 by luminance, a 20-bin luminance
+  histogram weighted by sat² + 0.01, the peak bin, then the saturation-weighted median RGB of that bin.
+- **The flank is one even lacquer per side** — the library's side segment (`e.mLivery.mSide`). The rim band is a
+  6 px foreshortened strip (its outer columns the shaded body edge, its inner ones reaching onto the roof shoulder)
+  and is no longer read in livery mode; the plan and the end panels keep the sharpened sprite details.
+- **The taxis' roof reads the plan art** (`PLAN_ROOF_STYLES = ("fire", "taxi")` in `build_car.py`, `car_051.glb`
+  and `car_056.glb` rebuilt): the sprite's checker stripe survives on the roof instead of one flat yellow.
+- `REG2_3D_TESTSKINREMAP=<n>` set to **0** also goes through `GetRemappedTexture` (the live car's recoloured
+  sprite); unset keeps the base-palette page.

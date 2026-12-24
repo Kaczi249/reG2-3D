@@ -27953,3 +27953,53 @@ Romero). Test stand (`REG2_3D_TESTCAR=0`, skin 0): the tail reads as a rounded c
 `wall_columns=True` was tried and dropped: the section has two coincident points where the clamped belt/roof_rail
 levels collapse at a low tail station (`clamp_band_levels`), and the duplicate columns that made 8 doubled glass
 triangles.
+
+## Turn 799 — runtime car livery: the reflection patches are folded out of the paint, the flank is one even lacquer per side, the taxi roof keeps its checker
+
+**What was wrong** (the user, three screenshots apart: "van ma dziwnie polakierowane drzwi, a taxi ma cały
+ciemno-żółty dach zamiast czarnej kratki", then "część jaśniejszych plam na spricie to symulacja odbicia światła —
+to powinno być ignorowane do tworzenia lakieru, bo tworzy tylko zakłamanie"). Turn 793's scanner clustered the
+sprite's body pixels in a chroma-absolute space and took the palette mean of each cluster: the light patches the
+2D artist painted for gloss became their own "paint" segments (the van's doors were lacquered in two blues and the
+gloss read as blotches), and the segments' colours were dragged bright by those patches. On the taxi the roof faces
+read a flat colour from the roof band, so the black-and-white checker stripe of the sprite vanished.
+
+**Fix — the scanner** (`port/3D/car_livery.cpp`, `Analyze` and helpers):
+- the sample is HSV (`Sample {mHue, mSat, mVal, mR, mG, mB}`) and the clustering distance is
+  `LiveryDistance` — hue weighted by saturation, `log2(sat)/0.62`, `log2(val)/2.6` — so the palette's steps of one
+  paint (one hue, one saturation, different value) land in one cluster while two real paints stay apart. A second
+  rule (`ChromaVecDistance` < 0.25, value ratio ≤ 3, hue within 0.9 rad, both saturations ≥ 0.15) merges a
+  highlight step whose hue drifts as it desaturates (the Medicar's cream going pink in the light). Seeding is
+  farthest-point in that space; a non-dominant neutral cluster (median saturation < 0.12) is dropped.
+- **the reflection patches no longer become paint**: `IsHighlightOf` tests a pixel against the line from a
+  segment's colour to white (t = projection in [0.08, 0.75], residual < 0.10) — a bright patch of one paint is a
+  highlight of it, not a colour of its own. A fold pass afterwards also swallows a small cluster that is a gloss
+  step (value ≥ 0.90×, saturation ≤ 0.75×) or a shadow step (value ≤ 0.85×, saturation ≤ 0.85×) of a bigger one
+  with the same hue, and a non-dominant segment under 12 % of the candidates is dropped.
+- the segment's colour is now the **trimmed, saturation-weighted peak**: members trimmed to the luminance
+  percentiles p25..p85, a 20-bin luminance histogram weighted by sat² + 0.01, the peak bin, then the
+  saturation-weighted median RGB of that bin. The gloss highs and the shadow lows outside the trim no longer pull
+  the lacquer.
+- measured representatives (raw sprite colour): taxi (0.710, 0.451, 0.094); van blue (0.259, 0.388, 0.675);
+  Medicar red (0.376, 0.114, 0.075) + cream (0.663, 0.616, 0.486); Cop Car pale (0.714, 0.773, 0.863) + blue
+  (0.133, 0.231, 0.365).
+- fleet scan (58 sprite analyses in one city start, 27 distinct sprites): **43 one-segment, 14 two, 1 three**;
+  the four sprites seen in both scans lost a spurious segment (Cop Car 58×64 3 → 2, bus 60×104 3 → 2, two 2 → 1).
+
+**Fix — the flank** (`port/3D/models3d_draw.cpp`, `BuildCarSheet`): in livery mode the flank panel is **one even
+lacquer of the side's own segment** (`sidePaint` = `e.mLivery.mSide`, picked in the library from the rim band's
+outer columns), and the rim band is not built at all in that mode (`!useLivery` guards `flankRows`). Per-pixel and
+per-row readings of the rim band were both tried and both failed: it is a 6 px foreshortened strip whose outer
+columns are the shaded body edge and whose inner ones reach onto the roof shoulder — the van's doors smeared, the
+Medicar picked up a cream stripe inside its red flank, the Cop Car broke into pale/navy bands. The model carries
+its windows, door seams, handles and trims itself; the plan and the end panels keep the sprite's sharpened detail.
+Verified in a hidden run: Medicar red flank + cream roof + white stripe, Cop Car navy flank + pale roof, Taxi
+golden with door handles, Van and Fire Truck even sides.
+
+**Fix — the taxi roof** (`tools/models/blender/build_car.py`, `PLAN_ROOF_STYLES = ("fire", "taxi")`): the taxis'
+roof faces now read the plan art (like the fire engine's deck) instead of the sheet's flat roof region, so the
+checker stripe stays on the roof. `car_051.glb` and `car_056.glb` rebuilt (Blender 5.3.1) — the sheet's plan region
+holds the checker (verified in the dumped sheet, `carsheet_000_441x671.rgba`).
+
+**Test switch**: `port/3D/frame3d.cpp` — `REG2_3D_TESTSKINREMAP=0` now also selects `GetRemappedTexture` (the
+recoloured sprite a live car wears); leaving the variable unset keeps the base-palette page.

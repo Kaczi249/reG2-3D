@@ -2508,3 +2508,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   nie brzeg pokrywy; podział i słupek C bez zmian). Pomiar: 4 348 → 4 822 trójkąty, carcheck 83/0 (plan 0.980,
   słupek tak), `--intersect` 0, `--overlaps` 339, `--doubles` 0, slivers car_paint 265 → 147 / car_glass 24 → 57,
   w buildzie floty zmienia się tylko `car_000.glb`; ukryty bieg 139 modeli / 629 262 trójkąty / 0 błędów.
+- 799: biblioteka lakieru pojazdów (runtime) — skaner w HSV (`LiveryDistance`, `ChromaVecDistance`), plamy
+  odbicia światła wycinane z lakieru (`IsHighlightOf` — test na linii kolor→biel, pass składania kroków połysku
+  i cienia, odrzucanie segmentów < 12 %), kolor segmentu jako przycięty szczyt histogramu luminancji ważony
+  nasyceniem (mediana ważona nasyceniem); flanka = jeden równy lakier segmentu boku (pasmo krawędzi nieczytane w
+  trybie livery), plan i końce zachowują wyostrzone detale; taxi — dach czyta plan (`PLAN_ROOF_STYLES =
+  ("fire","taxi")`, przebudowane `car_051.glb` / `car_056.glb`), kratka zostaje. Skan floty: 43/14/1 segmenty
+  (27 sprites), Cop Car 58×64 i bus 60×104 3 → 2 segmenty. `REG2_3D_TESTSKINREMAP=0` wybiera `GetRemappedTexture`.

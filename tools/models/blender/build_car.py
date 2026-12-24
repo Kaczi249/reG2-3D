@@ -11066,8 +11066,11 @@ PLAN_UV_REGIONS = {
 # top-down drawing of its deck IS the hose bed — the corrugated silver bed, its red coamings, the pump panel and the
 # turret's round housing — so the deck wears that art instead of one flat colour sampled from its middle (which
 # flattened the whole bed into cream). The 3D bed is built on top of it (add_roof_extras) and the art paints the
-# shoulders and coamings the geometry leaves bare.
-PLAN_ROOF_STYLES = ("fire",)
+# shoulders and coamings the geometry leaves bare. The taxis (turn 795): their sprites draw the black-and-white
+# checker stripe running the length of the car's top — the roof and bonnet wear that plan art instead of one flat
+# yellow sampled from the roof band (the model's roof reads the plan right out to the silhouette edge, the same as
+# the fire engine's deck).
+PLAN_ROOF_STYLES = ("fire", "taxi")
 
 
 def plan_uv(region, fu, fv):

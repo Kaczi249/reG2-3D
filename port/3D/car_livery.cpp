@@ -30,45 +30,110 @@ inline float Luma(float r, float g, float b)
     return 0.299f * r + 0.587f * g + 0.114f * b;
 }
 
-inline void Chroma(float r, float g, float b, float* pCr, float* pCb)
-{
-    const float l = Luma(r, g, b);
-    *pCr = (r - l) * 0.85f;
-    *pCb = (b - l) * 0.85f;
-}
-
-// A colour in the livery feature space: chromaticity (shade invariant), log2 luminance (shade tolerant) and the
-// plain RGB (for the segment's representative colour).
+// A colour in the livery feature space: hue angle and saturation (HSV, shade tolerant — a palette ramp's darker
+// and lighter steps of one paint share them), the value (max channel, used loosely), and the plain RGB (for the
+// segment's representative colour).
 struct Sample
 {
-    float mCr, mCb, mLog;
+    float mHue, mSat, mVal;
     float mR, mG, mB;
 };
 
 Sample MakeSample(float r, float g, float b)
 {
     Sample s;
-    Chroma(r, g, b, &s.mCr, &s.mCb);
-    s.mLog = std::log2(std::max(Luma(r, g, b), 0.02f));
+    const float hi = std::max(r, std::max(g, b));
+    const float lo = std::min(r, std::min(g, b));
+    const float d = hi - lo;
+    s.mVal = hi;
+    s.mSat = hi > 1e-4f ? d / hi : 0.0f;
+    float h = 0.0f;
+    if (d > 1e-5f)
+    {
+        if (hi == r)
+        {
+            h = (g - b) / d;
+        }
+        else if (hi == g)
+        {
+            h = 2.0f + (b - r) / d;
+        }
+        else
+        {
+            h = 4.0f + (r - g) / d;
+        }
+        h *= 1.0471975512f;
+        if (h < 0.0f)
+        {
+            h += 6.283185307f;
+        }
+    }
+    s.mHue = h;
     s.mR = r;
     s.mG = g;
     s.mB = b;
     return s;
 }
 
-float ChromaDistance(const Sample& a, const Sample& b)
+// Squared distance in the livery space. Hue is weighted by saturation (a grey has no hue), saturation is compared
+// as a ratio (same paint shading keeps it, a white highlight or a pale two-tone partner does not), and the value
+// only carries a small weight so the palette's shade ramp stays inside one segment.
+float LiveryDistance(const Sample& a, const Sample& b)
 {
-    const float dcr = a.mCr - b.mCr;
-    const float dcb = a.mCb - b.mCb;
-    return std::sqrt(dcr * dcr + dcb * dcb);
+    float dh = a.mHue - b.mHue;
+    while (dh > 3.14159265f)
+    {
+        dh -= 6.283185307f;
+    }
+    while (dh < -3.14159265f)
+    {
+        dh += 6.283185307f;
+    }
+    const float hueWeight = 0.5f + 0.5f * std::min(a.mSat, b.mSat);
+    const float hn = dh * hueWeight / 0.45f;
+    const float sn = std::log2(std::max(a.mSat, 0.04f) / std::max(b.mSat, 0.04f)) / 0.62f;
+    const float vn = std::log2(std::max(a.mVal, 0.05f) / std::max(b.mVal, 0.05f)) / 2.6f;
+    return hn * hn + sn * sn + vn * vn;
 }
 
-float FeatureDistance(const Sample& a, const Sample& b)
+// Whether `p` is a highlight of the livery paint `seg`: the artist's simulated reflection — the paint lightened
+// and desaturated towards white along the line from the paint's colour to white (a gloss patch on a bonnet or
+// roof, a lit body side). A pure white or a near-white (the Taxi's checker, a chrome strip) sits far along that
+// line (t near 1) or off it, and a second livery colour does not lie on it at all.
+bool IsHighlightOf(const Sample& p, const Sample& seg)
 {
-    const float dcr = a.mCr - b.mCr;
-    const float dcb = a.mCb - b.mCb;
-    const float dl = a.mLog - b.mLog;
-    return 14.0f * (dcr * dcr + dcb * dcb) + 0.35f * dl * dl;
+    const float d[3] = {1.0f - seg.mR, 1.0f - seg.mG, 1.0f - seg.mB};
+    const float dn = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    if (dn < 0.02f)
+    {
+        return false;
+    }
+    const float v[3] = {p.mR - seg.mR, p.mG - seg.mG, p.mB - seg.mB};
+    const float t = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dn;
+    if (t < 0.08f || t > 0.75f)
+    {
+        return false;
+    }
+    float res2 = 0.0f;
+    for (int c = 0; c < 3; c++)
+    {
+        const float pred = (c == 0 ? seg.mR : (c == 1 ? seg.mG : seg.mB)) + t * d[c];
+        const float own = c == 0 ? p.mR : (c == 1 ? p.mG : p.mB);
+        const float e = own - pred;
+        res2 += e * e;
+    }
+    return res2 < 0.10f * 0.10f;
+}
+
+// Distance between two colours as points of the chroma plane (saturation times the hue unit vector): a highlight
+// step of one paint drifts in hue as it desaturates (the Medicar's cream turns pinkish when lit), but the chroma
+// vector stays close; two true livery colours (red against cream, dark blue against a pale top) are far apart.
+float ChromaVecDistance(const Sample& a, const Sample& b)
+{
+    const float ax = a.mSat * std::cos(a.mHue), ay = a.mSat * std::sin(a.mHue);
+    const float bx = b.mSat * std::cos(b.mHue), by = b.mSat * std::sin(b.mHue);
+    const float dx = ax - bx, dy = ay - by;
+    return std::sqrt(dx * dx + dy * dy);
 }
 
 struct Candidate
@@ -80,7 +145,8 @@ struct Candidate
 
 struct Cluster
 {
-    float mCr = 0.0f, mCb = 0.0f, mLog = 0.0f;
+    float mHueCos = 0.0f, mHueSin = 0.0f, mHueWeight = 0.0f;
+    float mSatLog = 0.0f, mValLog = 0.0f;
     float mSumR = 0.0f, mSumG = 0.0f, mSumB = 0.0f;
     int mCount = 0;
     bool mActive = true;
@@ -89,9 +155,14 @@ struct Cluster
     {
         Sample s;
         const float inv = mCount > 0 ? 1.0f / static_cast<float>(mCount) : 0.0f;
-        s.mCr = mCr * inv;
-        s.mCb = mCb * inv;
-        s.mLog = mLog * inv;
+        float hue = std::atan2(mHueSin, mHueCos);
+        if (hue < 0.0f)
+        {
+            hue += 6.283185307f;
+        }
+        s.mHue = hue;
+        s.mSat = std::exp2(mSatLog * inv);
+        s.mVal = std::exp2(mValLog * inv);
         s.mR = mSumR * inv;
         s.mG = mSumG * inv;
         s.mB = mSumB * inv;
@@ -101,9 +172,12 @@ struct Cluster
 
 void AddToCluster(Cluster* pCluster, const Sample& s, int count)
 {
-    pCluster->mCr += s.mCr * static_cast<float>(count);
-    pCluster->mCb += s.mCb * static_cast<float>(count);
-    pCluster->mLog += s.mLog * static_cast<float>(count);
+    const float w = std::max(s.mSat, 0.05f) * static_cast<float>(count);
+    pCluster->mHueCos += std::cos(s.mHue) * w;
+    pCluster->mHueSin += std::sin(s.mHue) * w;
+    pCluster->mHueWeight += w;
+    pCluster->mSatLog += std::log2(std::max(s.mSat, 0.04f)) * static_cast<float>(count);
+    pCluster->mValLog += std::log2(std::max(s.mVal, 0.05f)) * static_cast<float>(count);
     pCluster->mSumR += s.mR * static_cast<float>(count);
     pCluster->mSumG += s.mG * static_cast<float>(count);
     pCluster->mSumB += s.mB * static_cast<float>(count);
@@ -119,6 +193,34 @@ float MedianOf(std::vector<float>& values)
     const size_t mid = values.size() / 2;
     std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid), values.end());
     return values[mid];
+}
+
+// Weighted median: the value where the accumulated weight passes half of the total. Weights are the members'
+// squared saturation, so the paint's own steps (the more saturated ones) decide the colour and a desaturated
+// highlight or shadow step (which also carries little weight) cannot pull it.
+float WeightedMedianOf(std::vector<std::pair<float, float>>& entries)
+{
+    if (entries.empty())
+    {
+        return 0.0f;
+    }
+    std::sort(entries.begin(), entries.end(),
+              [](const std::pair<float, float>& a, const std::pair<float, float>& b) { return a.first < b.first; });
+    float total = 0.0f;
+    for (const std::pair<float, float>& e : entries)
+    {
+        total += e.second;
+    }
+    float acc = 0.0f;
+    for (const std::pair<float, float>& e : entries)
+    {
+        acc += e.second;
+        if (acc >= total * 0.5f)
+        {
+            return e.first;
+        }
+    }
+    return entries.back().first;
 }
 
 float BilinearWeight(const std::vector<unsigned char>& map, int w, int h, float x, float y)
@@ -289,7 +391,7 @@ bool IsLiveryColour(const Analysis& analysis, float r, float g, float b)
     {
         const Segment& colour = analysis.mSegments[seg];
         const Sample centre = MakeSample(colour.mRaw[0], colour.mRaw[1], colour.mRaw[2]);
-        if (ChromaDistance(s, centre) < 0.09f && std::fabs(s.mLog - centre.mLog) < 1.75f)
+        if (LiveryDistance(s, centre) < 1.25f || IsHighlightOf(s, centre))
         {
             return true;
         }
@@ -432,7 +534,9 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         return true;
     }
 
-    // Deterministic k-means (kBounded <= 5) seeded at luminance quantiles, the same recipe the sprite scanner uses.
+    // Deterministic k-means (k <= 5) with farthest-point seeding in the livery space: the first seed is the
+    // candidate at the median luminance, every next one the candidate farthest from the seeds chosen so far — so
+    // the seeds land on the sprite's distinct livery colours (the Medicar's red and cream), not on its shade ramp.
     const int k = candidates.size() >= 200 ? 5 : (candidates.size() >= 64 ? 4 : 3);
     std::vector<size_t> order(candidates.size());
     for (size_t i = 0; i < order.size(); i++)
@@ -440,20 +544,41 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         order[i] = i;
     }
     std::sort(order.begin(), order.end(),
-              [&candidates](size_t a, size_t b) { return candidates[a].mSample.mLog < candidates[b].mSample.mLog; });
+              [&candidates](size_t a, size_t b) { return candidates[a].mSample.mVal < candidates[b].mSample.mVal; });
     std::vector<Cluster> clusters(static_cast<size_t>(k));
-    for (int i = 0; i < k; i++)
+    std::vector<Sample> seeds;
+    seeds.reserve(static_cast<size_t>(k));
+    seeds.push_back(candidates[order[order.size() / 2]].mSample);
+    while (static_cast<int>(seeds.size()) < k)
     {
-        const size_t pick = (order.size() * static_cast<size_t>(2 * i + 1)) / static_cast<size_t>(2 * k);
-        const Sample& s = candidates[order[pick < order.size() ? pick : order.size() - 1]].mSample;
-        Cluster& c = clusters[static_cast<size_t>(i)];
-        c.mCr = s.mCr;
-        c.mCb = s.mCb;
-        c.mLog = s.mLog;
-        c.mSumR = s.mR;
-        c.mSumG = s.mG;
-        c.mSumB = s.mB;
-        c.mCount = 1;
+        size_t pick = 0;
+        float best = -1.0f;
+        for (size_t i = 0; i < candidates.size(); i++)
+        {
+            float nearest = -1.0f;
+            for (size_t s = 0; s < seeds.size(); s++)
+            {
+                const float d = LiveryDistance(candidates[i].mSample, seeds[s]);
+                if (nearest < 0.0f || d < nearest)
+                {
+                    nearest = d;
+                }
+            }
+            if (nearest > best)
+            {
+                best = nearest;
+                pick = i;
+            }
+        }
+        if (best <= 1e-6f)
+        {
+            break;
+        }
+        seeds.push_back(candidates[pick].mSample);
+    }
+    for (size_t i = 0; i < seeds.size(); i++)
+    {
+        AddToCluster(&clusters[i], seeds[i], 1);
     }
     std::vector<int> labels(candidates.size(), 0);
     for (int iteration = 0; iteration < 12; iteration++)
@@ -469,7 +594,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     continue;
                 }
                 const Sample centre = clusters[static_cast<size_t>(c)].Centre();
-                const float d = FeatureDistance(centre, candidates[i].mSample);
+                const float d = LiveryDistance(centre, candidates[i].mSample);
                 if (bestDistance < 0.0f || d < bestDistance)
                 {
                     bestDistance = d;
@@ -503,8 +628,10 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         }
     }
 
-    // Merge clusters that are the same livery colour under different shading (same chromaticity, within a shade
-    // range of ~2.5x). Two truly different paints — the Medicar's red flanks and cream roof — differ in chroma.
+    // Merge clusters that are the same livery colour under different shading: in the livery space hue and
+    // saturation match (the palette ramp's steps of one paint), only the value differs. Two true livery colours —
+    // the Medicar's red flanks against its cream roof, the Cop Car's dark blue against its pale top — differ in
+    // saturation by more than the threshold (LiveryDistance above 1.3) and stay apart.
     bool merged = true;
     while (merged)
     {
@@ -525,9 +652,20 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 }
                 const Sample ca = a.Centre();
                 const Sample cb = b.Centre();
-                const float cd = ChromaDistance(ca, cb);
-                const float ld = std::fabs(ca.mLog - cb.mLog);
-                if (cd < 0.085f && (ld < 1.45f || cd < 0.04f))
+                const float valueRatio = std::max(ca.mVal, cb.mVal) / std::max(0.05f, std::min(ca.mVal, cb.mVal));
+                float hueDiff = std::fabs(ca.mHue - cb.mHue);
+                if (hueDiff > 3.14159265f)
+                {
+                    hueDiff = 6.283185307f - hueDiff;
+                }
+                // The chroma-plane merge needs enough colour on both sides: near the neutral axis every grey is
+                // close to every other, and a pale blue top must not swallow a white highlight step. Its value
+                // band is narrow on purpose: a highlight step of one paint is a shade brighter (the Medicar's
+                // cream beside its pink-lit shadow), while two real paints of one family are not (the Fire Truck's
+                // dark red body against its cream cab roof, 2.8x brighter).
+                const bool chromatic = std::min(ca.mSat, cb.mSat) >= 0.15f;
+                if (LiveryDistance(ca, cb) < 1.3f ||
+                    (chromatic && ChromaVecDistance(ca, cb) < 0.25f && valueRatio <= 3.0f && hueDiff < 0.9f))
                 {
                     // Merge b into a (weighted sums).
                     AddToCluster(&a, cb, b.mCount);
@@ -545,6 +683,8 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         Cluster mCluster;
         Sample mCentre;
         int mCount;
+        float mRawSat = 0.0f;
+        float mRaw[3] = {0.0f, 0.0f, 0.0f};
     };
     std::vector<Kept> kept;
     for (int i = 0; i < k; i++)
@@ -568,6 +708,193 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         kept.push_back(entry);
     }
     std::sort(kept.begin(), kept.end(), [](const Kept& a, const Kept& b) { return a.mCount > b.mCount; });
+    // Each kept cluster's representative colour is the palette step the sprite actually paints it in. The ramp's
+    // deepest shadow steps (below the 25th luminance percentile) and its brightest gloss (above the 85th) are
+    // trimmed — the sprite's brighter patches are the artist's simulation of reflected light and would pull the
+    // lacquer pale; the darkest are shadow. In the trimmed ramp a saturation-weighted luminance histogram finds
+    // the peak (the paint's own step: a highlight is desaturated and carries little weight, a shadow step sits at
+    // the bottom), and the colour is the saturation-weighted median of the peak step. The saturation of that
+    // colour also decides the neutral filter below: a neutral cluster (grey, white, silver) is a livery colour only
+    // as the sprite's dominant paint — a white or silver car; smaller neutral clusters are chrome, glass
+    // reflections, the Taxi's checker, lamps, and stay details.
+    {
+        struct Member
+        {
+            float mR, mG, mB, mLum, mSat;
+        };
+        std::vector<std::vector<Member>> members(kept.size());
+        for (size_t i = 0; i < candidates.size(); i++)
+        {
+            int best = 0;
+            float bestDistance = -1.0f;
+            for (size_t k2 = 0; k2 < kept.size(); k2++)
+            {
+                const float d = LiveryDistance(kept[k2].mCentre, candidates[i].mSample);
+                if (bestDistance < 0.0f || d < bestDistance)
+                {
+                    bestDistance = d;
+                    best = static_cast<int>(k2);
+                }
+            }
+            const Sample& sm = candidates[i].mSample;
+            members[static_cast<size_t>(best)].push_back(Member{
+                sm.mR, sm.mG, sm.mB, 0.299f * sm.mR + 0.587f * sm.mG + 0.114f * sm.mB, sm.mSat});
+        }
+        std::vector<Kept> coloured;
+        for (size_t i = 0; i < kept.size(); i++)
+        {
+            std::vector<Member>& mem = members[i];
+            std::vector<float> sorted;
+            sorted.reserve(mem.size());
+            for (const Member& m : mem)
+            {
+                sorted.push_back(m.mLum);
+            }
+            std::sort(sorted.begin(), sorted.end());
+            float trimLo = 0.0f, trimHi = 1.0f;
+            if (sorted.size() >= 8)
+            {
+                trimLo = sorted[sorted.size() * 25 / 100];
+                trimHi = sorted[sorted.size() * 85 / 100];
+            }
+            const int kBins = 20;
+            float hist[kBins] = {};
+            for (const Member& m : mem)
+            {
+                if (m.mLum < trimLo || m.mLum > trimHi)
+                {
+                    continue;
+                }
+                const int b = ClampI(static_cast<int>(m.mLum * static_cast<float>(kBins)), 0, kBins - 1);
+                hist[b] += m.mSat * m.mSat + 0.01f;
+            }
+            int peak = 0;
+            for (int b = 1; b < kBins; b++)
+            {
+                if (hist[b] > hist[peak])
+                {
+                    peak = b;
+                }
+            }
+            std::vector<std::pair<float, float>> rr, gg, bb;
+            rr.reserve(mem.size());
+            gg.reserve(mem.size());
+            bb.reserve(mem.size());
+            for (const Member& m : mem)
+            {
+                if (m.mLum < trimLo || m.mLum > trimHi)
+                {
+                    continue;
+                }
+                const int b = ClampI(static_cast<int>(m.mLum * static_cast<float>(kBins)), 0, kBins - 1);
+                if (b != peak)
+                {
+                    continue;
+                }
+                const float wgt = m.mSat * m.mSat + 0.01f;
+                rr.emplace_back(m.mR * 255.0f, wgt);
+                gg.emplace_back(m.mG * 255.0f, wgt);
+                bb.emplace_back(m.mB * 255.0f, wgt);
+            }
+            if (rr.size() < 6)
+            {
+                rr.clear();
+                gg.clear();
+                bb.clear();
+                for (const Member& m : mem)
+                {
+                    const float wgt = m.mSat * m.mSat + 0.01f;
+                    rr.emplace_back(m.mR * 255.0f, wgt);
+                    gg.emplace_back(m.mG * 255.0f, wgt);
+                    bb.emplace_back(m.mB * 255.0f, wgt);
+                }
+            }
+            const float r = WeightedMedianOf(rr) / 255.0f;
+            const float g = WeightedMedianOf(gg) / 255.0f;
+            const float b = WeightedMedianOf(bb) / 255.0f;
+            const float vhi = std::max(r, std::max(g, b));
+            const float vlo = std::min(r, std::min(g, b));
+            kept[i].mRaw[0] = r;
+            kept[i].mRaw[1] = g;
+            kept[i].mRaw[2] = b;
+            kept[i].mRawSat = vhi > 1e-4f ? (vhi - vlo) / vhi : 0.0f;
+            if (kept[i].mRawSat < 0.12f && i != 0)
+            {
+                continue;
+            }
+            coloured.push_back(kept[i]);
+        }
+        kept.swap(coloured);
+    }
+    // Fold the gloss and shadow steps of a paint into its main cluster. A smaller cluster that is the same hue (in
+    // hue angle or in the chroma plane) and either brighter and paler (a reflection/gloss step: the bright yellow
+    // highlights of a yellow sprite) or darker and paler (a shadow step) is not a second livery colour — only a
+    // lighter or darker palette step of the bigger paint. A genuine second colour is comparable in size (the Cop
+    // Car's pale top is as big as its dark blue) or has another hue. The folded pixels are classified per pixel
+    // afterwards: they join the parent as its paint or stay details when they are far from it.
+    // Fold the gloss and shadow steps of a paint into its main cluster. A smaller cluster that is the same hue (in
+    // hue angle or in the chroma plane) and either brighter and paler (a reflection/gloss step: the bright yellow
+    // highlights of a yellow sprite) or darker and paler (a shadow step) is not a second livery colour — only a
+    // lighter or darker palette step of the bigger paint. A genuine second colour is comparable in size (the Cop
+    // Car's pale top is as big as its dark blue) or has another hue. The folded pixels are classified per pixel
+    // afterwards: they join the parent as its paint or stay details when they are far from it.
+    if (kept.size() > 1)
+    {
+        for (size_t i = 0; i < kept.size(); i++)
+        {
+            if (kept[i].mCount <= 0)
+            {
+                continue;
+            }
+            const Sample a = MakeSample(kept[i].mRaw[0], kept[i].mRaw[1], kept[i].mRaw[2]);
+            for (size_t j = i + 1; j < kept.size(); j++)
+            {
+                if (kept[j].mCount <= 0 ||
+                    static_cast<float>(kept[j].mCount) >= 0.6f * static_cast<float>(kept[i].mCount))
+                {
+                    continue;
+                }
+                const Sample b = MakeSample(kept[j].mRaw[0], kept[j].mRaw[1], kept[j].mRaw[2]);
+                float hueDiff = std::fabs(a.mHue - b.mHue);
+                if (hueDiff > 3.14159265f)
+                {
+                    hueDiff = 6.283185307f - hueDiff;
+                }
+                const bool gloss = b.mVal >= a.mVal * 0.90f && b.mSat <= a.mSat * 0.75f;
+                const bool shadow = b.mVal <= a.mVal * 0.85f && b.mSat <= a.mSat * 0.85f;
+                const bool sameHue = hueDiff < 0.55f || ChromaVecDistance(a, b) < 0.35f;
+                if ((gloss || shadow) && sameHue)
+                {
+                    kept[i].mCount += kept[j].mCount;
+                    kept[j].mCount = 0;
+                }
+            }
+        }
+        std::vector<Kept> folded;
+        for (const Kept& k : kept)
+        {
+            if (k.mCount > 0)
+            {
+                folded.push_back(k);
+            }
+        }
+        kept.swap(folded);
+    }
+    // A small second colour (below 12 % of the paint candidates) is a tinted reflection or a tiny decoration (the
+    // Cop Car's olive glass tint at 7 %), not a livery colour: it is dropped and its pixels stay detail or join the
+    // dominant paint per pixel.
+    {
+        std::vector<Kept> main;
+        for (size_t i = 0; i < kept.size(); i++)
+        {
+            if (i > 0 && static_cast<float>(kept[i].mCount) < 0.12f * static_cast<float>(candidates.size()))
+            {
+                continue;
+            }
+            main.push_back(kept[i]);
+        }
+        kept.swap(main);
+    }
     if (static_cast<int>(kept.size()) > kMaxSegments)
     {
         kept.resize(kMaxSegments);
@@ -577,34 +904,13 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         return true;
     }
 
-    // Reassign every candidate to the nearest kept segment and take the per-channel median as the segment's
-    // representative colour (the sprite's dithering and shading average out, the paint colour remains).
     const int segmentCount = static_cast<int>(kept.size());
-    std::vector<std::vector<float>> rr(static_cast<size_t>(segmentCount)), gg(static_cast<size_t>(segmentCount)),
-        bb(static_cast<size_t>(segmentCount));
-    for (size_t i = 0; i < candidates.size(); i++)
-    {
-        int best = 0;
-        float bestDistance = -1.0f;
-        for (int s = 0; s < segmentCount; s++)
-        {
-            const float d = FeatureDistance(kept[static_cast<size_t>(s)].mCentre, candidates[i].mSample);
-            if (bestDistance < 0.0f || d < bestDistance)
-            {
-                bestDistance = d;
-                best = s;
-            }
-        }
-        rr[static_cast<size_t>(best)].push_back(candidates[i].mSample.mR * 255.0f);
-        gg[static_cast<size_t>(best)].push_back(candidates[i].mSample.mG * 255.0f);
-        bb[static_cast<size_t>(best)].push_back(candidates[i].mSample.mB * 255.0f);
-    }
     out.mCount = segmentCount;
     for (int s = 0; s < segmentCount; s++)
     {
-        const float r = MedianOf(rr[static_cast<size_t>(s)]) / 255.0f;
-        const float g = MedianOf(gg[static_cast<size_t>(s)]) / 255.0f;
-        const float b = MedianOf(bb[static_cast<size_t>(s)]) / 255.0f;
+        const float r = kept[static_cast<size_t>(s)].mRaw[0];
+        const float g = kept[static_cast<size_t>(s)].mRaw[1];
+        const float b = kept[static_cast<size_t>(s)].mRaw[2];
         Segment& segment = out.mSegments[s];
         segment.mRaw[0] = r;
         segment.mRaw[1] = g;
@@ -619,16 +925,26 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         fprintf(stderr, "[carseg] %dx%d candidates %zu segments %d:", w, h, candidates.size(), segmentCount);
         for (int s = 0; s < segmentCount; s++)
         {
-            fprintf(stderr, " #%d raw %.3f %.3f %.3f (%.1f%% cand)", s, out.mSegments[s].mRaw[0],
-                    out.mSegments[s].mRaw[1], out.mSegments[s].mRaw[2],
+            const Sample c = MakeSample(out.mSegments[s].mRaw[0], out.mSegments[s].mRaw[1],
+                                        out.mSegments[s].mRaw[2]);
+            fprintf(stderr, " #%d raw %.3f %.3f %.3f (h %.0f s %.2f v %.2f rs %.2f, %.1f%% cand)", s,
+                    out.mSegments[s].mRaw[0], out.mSegments[s].mRaw[1], out.mSegments[s].mRaw[2],
+                    c.mHue * 57.29578f, c.mSat, c.mVal, kept[static_cast<size_t>(s)].mRawSat,
                     100.0f * static_cast<float>(kept[static_cast<size_t>(s)].mCount) /
                         static_cast<float>(candidates.size()));
         }
         fprintf(stderr, "\n");
     }
 
-    // Per-pixel labelling: a pixel is livery paint when it is close to one of the segments (in chroma and one
-    // shade step) and the class map does not call it glass, chrome or a lamp; everything else is art detail.
+    // Per-pixel labelling: a pixel is livery paint when it lies in one of the segments' hue/saturation neighbourhood
+    // (any shade of the paint) and the class map does not call it glass, chrome or a lamp; everything else is art
+    // detail. The segment's representative colour is the reference (the same one IsLiveryColour uses).
+    std::vector<Sample> segSamples(static_cast<size_t>(segmentCount));
+    for (int s = 0; s < segmentCount; s++)
+    {
+        segSamples[static_cast<size_t>(s)] =
+            MakeSample(out.mSegments[s].mRaw[0], out.mSegments[s].mRaw[1], out.mSegments[s].mRaw[2]);
+    }
     int labelCounts[kMaxSegments] = {0, 0, 0, 0};
     for (int y = 0; y < h; y++)
     {
@@ -653,28 +969,30 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             }
             const Sample s = MakeSample(r, g, b);
             int best = -1;
-            float bestChroma = 0.0f;
-            float bestLog = 0.0f;
+            float bestDist = 0.0f;
             for (int seg = 0; seg < segmentCount; seg++)
             {
-                const Sample& centre = kept[static_cast<size_t>(seg)].mCentre;
-                const float cd = ChromaDistance(s, centre);
-                const float ld = std::fabs(s.mLog - centre.mLog);
-                bool accept = cd < 0.085f && ld < 1.70f;
+                const Sample& segSample = segSamples[static_cast<size_t>(seg)];
+                const float dist = LiveryDistance(s, segSample);
+                // Paint of the segment's hue/saturation in any shade, or the artist's gloss on that paint (a
+                // brighter, paler step of the same hue: the van's light-blue roof highlights, which the material
+                // model reads as glass reflections).
+                const bool highlight = IsHighlightOf(s, segSample);
+                bool accept = dist < 1.15f || highlight;
                 if (accept && options.mClassMap)
                 {
                     const unsigned int cls = options.mClassMap[at];
                     const float paintProb = static_cast<float>(ByteOf(cls, 1)) * (1.0f / 255.0f);
                     const float glassProb = static_cast<float>(ByteOf(cls, 0)) * (1.0f / 255.0f);
                     const int material = MaterialIdOf(cls);
-                    // A colour that matches a segment very closely is livery paint even when the material model
-                    // leaned towards glass/trim (the Cop Car's dark blue flanks were read as glass reflections and
-                    // left the pale roof colour as the side); lamps and chrome stay details unless the model itself
-                    // calls them paint.
-                    const bool strong = cd < 0.042f && ld < 0.85f;
+                    // A colour that matches a segment very closely (or a clear gloss step of its hue) is livery
+                    // paint even when the material model leaned towards glass/trim (the Cop Car's dark blue flanks
+                    // were read as glass reflections and left the pale roof colour as the side); lamps and chrome
+                    // stay details unless the model itself calls them paint.
+                    const bool strong = dist < 0.40f || highlight;
                     const bool hardVeto = material == 2 || material >= 5 || glassProb > 0.72f;
                     const bool softVeto = material == 1 || material == 3 || glassProb > 0.5f;
-                    if (hardVeto && paintProb < 0.80f)
+                    if (hardVeto && paintProb < 0.80f && !highlight)
                     {
                         accept = false;
                     }
@@ -687,11 +1005,11 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 {
                     continue;
                 }
-                if (best < 0 || cd < bestChroma || (cd == bestChroma && ld < bestLog))
+                const float rank = highlight && dist >= 1.15f ? 1.15f : dist;
+                if (best < 0 || rank < bestDist)
                 {
                     best = seg;
-                    bestChroma = cd;
-                    bestLog = ld;
+                    bestDist = rank;
                 }
             }
             if (best >= 0)
@@ -786,6 +1104,8 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             {
                 const int xa = ClampI(xl + 1 + k, xl + 1, xr - 1);
                 const int xb = ClampI(xr - 1 - k, xl + 1, xr - 1);
+                // The outer columns are the lower body side (the flank); the inner ones reach up onto the roof
+                // shoulder (the Medicar's cream there inside its red flank), so the outer columns weigh more.
                 const int weight = band - k;
                 for (int side = 0; side < 2; side++)
                 {
