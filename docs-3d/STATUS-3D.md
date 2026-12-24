@@ -26957,3 +26957,10 @@ The user: "usuń stare biblioteki, chcę kompilować na najnowszych. zrób to be
   `port/android/README.md` platform/build-tools/cmake, `.github/workflows/android.yml`).
 - **Docs**: README-3D (Android bullet), port/README.md (third-party table), port/android/README.md.
   Nothing dispatched in GitHub Actions; `Web` remains disabled.
+
+## Turn 776 — the Android app's launcher name is reG23D
+
+`port/android/app/src/main/res/values/strings.xml`: `app_name` reG2 -> reG23D (the manifest's application and
+activity labels already read `@string/app_name`). The applicationId (`io.github.reG2_project.reG2`) is unchanged, so
+installs and app data stay compatible. Rebuilt with `tools/build-release.sh android` (BUILD SUCCESSFUL):
+`aapt2 dump badging` shows `application-label:'reG23D'` and `application-label-fr:'reG23D'`.

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">reG2</string>
+    <!-- reG2-3D (t776): the app's name in the launcher is reG23D -->
+    <string name="app_name">reG23D</string>
     <string name="shortcut_import">Import GTA2 files</string>
 </resources>
