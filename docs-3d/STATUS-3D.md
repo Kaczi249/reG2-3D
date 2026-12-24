@@ -24763,11 +24763,12 @@ code with the fork's own files (78 tracked files in `Source/3D/`: 45 `.cpp/.hpp`
   had no diff yet).
 
 **Ledger.** `upstream_report.py --check` flagged the unmarked t720 hunks (`Source/Game.cpp` 4, `Source/winmain.cpp` 1,
-`port/net/scripts/mis2scr.py` 5) — `reG2-3D` comments added in t722, check green again (80+ modified upstream files,
+`port/net/scripts/mis2scr.py` 5) — `reG2-3D` comments added in t722, check green again (134 modified upstream files,
 136 added by the fork: `port/3D` 78).
 
 **Verified.** Removed `build/build-linux` (stale paths in `CMakeCache`/`build.ninja`) and ran `tools/build3d.sh`:
 configure + 329 targets built `gta2` + `reg2_assets`, Vulkan backend on (glslc rebuilt the 10 SPIR-V stages from
 `port/3D/shader` + `port/3D/vulkan3d`, baked into `vk3d_shaders.hpp`, identical to the runtime copies), runtime
-`release/release-linux/reG23D` linked. `git grep "Source/3D"` outside `docs-3d/upstream/*.diff` → empty;
+`release/release-linux/reG23D` linked. `git grep "Source/3D"` outside `docs-3d/` → empty (inside it only the
+turn-720/721 texts);
 `git ls-files Source/3D` → empty; `git ls-files port/3D | wc -l` = 78.
