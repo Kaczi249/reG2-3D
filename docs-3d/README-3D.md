@@ -7903,3 +7903,13 @@ at the tip). The 0.85 power keeps the sprite's C pillars, which a plain quarter 
 `greenhouse_section`'s `round_frac` now lets the rail arc take up to 0.92 of the section's height with
 `rail_w = lerp(radius, half_base - top_w, round_frac)`, so the tail's side is an arc from the deck to the lid with no
 vertical band under it. The other seven V-rear cars are byte-identical.
+
+## Turn 801 — a sprite with no livery cluster (`port/3D/car_livery.cpp`)
+
+`PortCarLivery::Analyze` returns early with `mCount = 0` (no livery segments — the caller keeps its old single-colour
+paint path) when the paint candidates are too few or split so that no k-means cluster passes the filters (≥ 24 pixels,
+≥ 5 % share, luminance ≥ 0.10). Before the guard it went on into the percentile step that indexes `members[kept]`
+and crashed with a null dereference; the analysis runs for every sprite in `EnsureSpriteEntry` (`BuildLiveryAnalysis`),
+so it hit the first time such a sprite came on screen — the top-down view's crisp sprite card (`SpriteTextureCrisp`),
+a vehicle's own sprite. This is the crash reported after switching TPP → top-down in a vehicle on the Vulkan renderer
+(the bug is renderer-independent). No switch.

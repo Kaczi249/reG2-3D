@@ -28070,3 +28070,36 @@ threads) against HEAD changes **only `car_000.glb`**. `audit_car_models.py`: ove
 147 → **141**, `car_glass` 57, `car_trim` 14, doors 6 each. `test_build_car.py` passes. Hidden run `[models3d] 139
 models, 629 262 triangles, 0 failed`. Top view against the sprite: the tail's outline curves from the roof to the tip
 with the V rear window and its C pillars in place.
+
+## Turn 801 — crash: Vulkan, TPP → top-down w pojeździe (`PortCarLivery::Analyze`, pusta lista klastrów → null deref)
+
+**Zgłoszenie:** „crash gry na vulkanie po zmianie trybu z tpp na top-down będąc w pojeździe".
+
+**Źródło (z core dumpa, nie z domysłów).** `coredumpctl` — cztery zrzuty z 23:55, 00:13, 00:32, 00:34, wszystkie z
+tym samym stosem: `PortCarLivery::Analyze` ← `BuildLiveryAnalysis` ← `EnsureSpriteEntry` ← `SpriteTextureCrisp` /
+`SpriteTexture` ← `PortModels3DDraw::Draw` ← `PortFrame3D::PresentTpp` (SIGSEGV, `SEGV_MAPERR`, adres 0x8).
+Instrukcja `0x...a098` w `Analyze` (na zrzucie z 00:34): `mov 0x8(%rdx,%rax,8),%rbx` z `rdx = 0`, `rax = 0` — to
+`members[static_cast<size_t>(best)].push_back(...)` w bloku percentyli (`car_livery.cpp:740`), gdzie `members` to
+`std::vector<std::vector<Member>>(kept.size())`: **gdy `kept` jest puste, `members.data()` jest nullptr, a `best`
+zaczyna od 0**. `kept` wychodzi puste, gdy kandydaci na lakier (≥ 24, inaczej funkcja wraca wcześniej) rozpadną się
+na klastry, z których żaden nie ma ≥ 24 pikseli albo < 5 % udziału, albo ma luminancję < 0.10 — czyli sprite z
+kilkudziesięcioma pikselami lakieru w wielu odcieniach. Analiza leci dla **każdego** nowego sprite'a w
+`EnsureSpriteEntry` (`BuildLiveryAnalysis`), więc crash następuje, gdy taki sprite pierwszy raz trafi na ekran — w
+top-downie karta `SpriteTextureCrisp` (widok z góry rysuje sprite'y samochodów jako karty), w TPP pierwszy plan
+sprite'a. `Analyze` ma niżej, po bloku filtrów, `if (kept.empty()) return true;` — ale do bloku percentyli z
+`members[best]` pusty `kept` już nie dochodził. Bug jest niezależny od renderera (Vulkan tylko pierwszy go pokazał).
+
+**Poprawka (`port/3D/car_livery.cpp`):** po sortowaniu `kept` — `if (kept.empty()) return true;` przed blokiem
+percentyli: brak segmentów lakieru (to samo, co zwraca dalsza ścieżka dla pustego `kept`: `mCount = 0`, wołający
+zostaje przy starym kolorze z jednego próbkowania). Reszta `Analyze` (`kept.size() > 1`, filtr małych kolorów,
+`resize`) na pustym `kept` jest bezpieczna; `Usable()`/`ColourAt()`/`SegmentColour()` i tak wymagają `mCount > 0`.
+
+**Weryfikacja.**
+- Test jednostkowy (syntetyczne sprite'y: 8×8 z każdym pikselem w innym odcieniu): przed poprawką SIGSEGV w
+  `car_livery.cpp:740` (gdb: `Analyze`, linia 740), po poprawce: wszystkie 6 przypadków `ok`, 0–3 segmentów.
+- W grze (ukryty bieg, Vulkan, widok 2d/top-down, `REG2_3D_TESTMODEL=1`, pętla `env REG2_3D_TESTCAR n` +
+  `REG2_3D_TESTSKIN n` po sprite'ach 0..59, `REG2_3D_CARSEGDBG=1`): **bez poprawki proces pada na sprite 41**
+  (SIGSEGV, `err closed` z API); **z poprawką 60/60 sprite'ów przechodzi**, 378 analiz, 5 z nich `segments 0`
+  (pusta ścieżka), zrzut top-down poprawny. Pojedynczy test sprite 41 w TPP → 2d → TPP: Vulkan i GL, wyjście 0.
+- Nowy zrzut gdy w pojeździe nie był potrzebny — ten sam błąd łapie pętla po sprite'ach (każda analiza sprite'a
+  samochodu przechodzi tę samą funkcję).

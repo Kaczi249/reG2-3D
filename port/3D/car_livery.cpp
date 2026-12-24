@@ -708,6 +708,16 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         kept.push_back(entry);
     }
     std::sort(kept.begin(), kept.end(), [](const Kept& a, const Kept& b) { return a.mCount > b.mCount; });
+    if (kept.empty())
+    {
+        // Turn 801: no cluster survived the filters (the candidates too few or too split: a sprite with only a
+        // handful of paint pixels or every one a different shade) — there is no livery segment to read, the same
+        // answer the empty result gets further down. The per-cluster percentile step right below indexes
+        // members[best] over kept.size() members, and with none kept that was a null dereference: the crash when
+        // such a sprite was first met (the top-down view's crisp card, the vehicle's own sprite, the stack in
+        // PortCarLivery::Analyze).
+        return true;
+    }
     // Each kept cluster's representative colour is the palette step the sprite actually paints it in. The ramp's
     // deepest shadow steps (below the 25th luminance percentile) and its brightest gloss (above the 85th) are
     // trimmed — the sprite's brighter patches are the artist's simulation of reflected light and would pull the

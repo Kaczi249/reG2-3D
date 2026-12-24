@@ -2530,3 +2530,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   carcheck 83/0 (plan 0.980, słupek tak), `--intersect` 0, `--overlaps` 339 (0 na car 0), `--doubles` 0, slivers
   car_paint 147 → 141, w buildzie floty zmienia się tylko `car_000.glb`; ukryty bieg 139 modeli / 629 262 trójkąty /
   0 błędów.
+801. Crash (Vulkan, TPP → top-down w pojeździe): `PortCarLivery::Analyze` (car_livery.cpp) sięgał po
+     `members[best]` w bloku percentyli z pustym `kept` — `members.data()` nullptr → SIGSEGV 0x8 (core dumpy:
+     `Analyze` ← `BuildLiveryAnalysis` ← `EnsureSpriteEntry` ← `SpriteTextureCrisp` ← `Draw` ← `PresentTpp`). Pusty
+     `kept` = sprite z ≥ 24 kandydatami lakieru, których klastry nie przechodzą progu 24 px / 5 % / lum 0.10.
+     Poprawka: `if (kept.empty()) return true;` po sortowaniu `kept` (brak segmentów lakieru, ścieżka jak niżej w
+     funkcji). Weryfikacja: test jednostkowy (syntetyk 8×8 — przed: SIGSEGV w linii 740, po: ok), w grze ukryty bieg
+     Vulkan w widoku 2d z pętlą po sprite'ach samochodów 0..59: przed poprawką pada na sprite 41, po: 60/60, 378
+     analiz, 5 × `segments 0`; sprite 41 w TPP → 2d → TPP czysty w Vulkanie i GL.
