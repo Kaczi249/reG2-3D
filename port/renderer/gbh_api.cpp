@@ -2153,11 +2153,11 @@ void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha)
     DrawReticleQuad(spTex, x, y, size, alpha, 0xFFFFFFu);
 }
 
-// reG2-3D (turn 779): the GTA III-style reticle (the RETICLE setting): a white crosshair with an open centre and a dot,
-// a soft dark outline behind it so it reads on bright sky too, size pixels wide at (x, y).
+// reG2-3D (turn 779, turn 782): the GTA III-style reticle (the RETICLE setting): a white ring with a dot in its
+// middle and a soft dark outline behind it so it reads on bright sky too, size pixels across at (x, y).
 void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha)
 {
-    // reG2-3D (turn 779): the texture lives per renderer, as the ring's does.
+    // reG2-3D (turn 779): the texture lives per renderer, as the classic ring's does.
     static RTexture* spTex;
     static IRenderer* spOwner;
     if (!gRenderer) // reG2-3D (turn 779): no renderer yet, nothing to draw on
@@ -2167,31 +2167,29 @@ void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha)
     const s32 n = 48;
     if (spOwner != gRenderer)
     {
-        // reG2-3D (turn 779): 48 px across — a 1.25 px half-thickness bar from 6.0 to 19.0 px off the centre in each
-        // direction, and a 1.6 px dot; antialiased by coverage so the bars stay thin at any size the HUD scale puts them at.
+        // reG2-3D (turn 782): 48 px across — a ring of radius 17.5 px, 1.1 px half thickness, and a 1.8 px dot in the
+        // middle; antialiased by coverage so the ring stays thin at any size the HUD scale puts it at.
         u32 pixels[n * n];
         const f32 c = n * 0.5f;
-        const f32 kHalf = 1.25f;
-        const f32 kInner = 6.0f;
-        const f32 kOuter = 19.0f;
+        const f32 kRadius = 17.5f;
+        const f32 kHalf = 1.1f;
+        const f32 kDot = 1.8f;
         for (s32 i = 0; i < n * n; i++)
         {
             const f32 ax = fabsf(i % n + 0.5f - c);
             const f32 ay = fabsf(i / n + 0.5f - c);
-            // A bar: thin across, long along.
-            const f32 barH = fminf(kHalf + 0.5f - ay, fminf(ax - kInner + 0.5f, kOuter - ax + 0.5f));
-            const f32 barV = fminf(kHalf + 0.5f - ax, fminf(ay - kInner + 0.5f, kOuter - ay + 0.5f));
             const f32 r = sqrtf(ax * ax + ay * ay);
-            const f32 dot = 1.6f - r;
-            const f32 a = fminf(fmaxf(fmaxf(fmaxf(barH, barV), dot), 0.0f), 1.0f);
+            const f32 ring = kHalf + 0.5f - fabsf(r - kRadius);
+            const f32 dot = kDot + 0.5f - r;
+            const f32 a = fminf(fmaxf(fmaxf(ring, dot), 0.0f), 1.0f);
             pixels[i] = static_cast<u32>(a * 255.0f) << 24 | 0xFFFFFFu;
         }
         spTex = gRenderer->CreateTexture();
         gRenderer->UploadTexture(spTex, n, n, pixels, RMIP_ALPHA);
         spOwner = gRenderer;
     }
-    // The outline: the same shape a little larger and in black, at half strength, then the white crosshair.
-    const f32 drawn = size * 48.0f / 38.0f; // the texture's 38 px of shape across the `size` the ring reticle spans
+    // The outline: the same shape a little larger and in black, at half strength, then the white ring.
+    const f32 drawn = size * 48.0f / 38.0f; // the texture's 38 px ring across the `size` the reticle spans
     DrawReticleQuad(spTex, x, y, drawn * 1.14f, alpha * 0.45f, 0x000000u);
     DrawReticleQuad(spTex, x, y, drawn, alpha, 0xFFFFFFu);
 }

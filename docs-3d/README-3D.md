@@ -7614,3 +7614,14 @@ band, no red bar. The frontend pages keep the bar (`frontend_page.cpp`). MAP and
   at each end of the ring, so a lip no longer finishes in an open tab standing off the flank; the inner (3.6 mm) and
   outer (6.4 mm) rings and all three radii are unchanged. Fleet plan IoU unchanged (0.9755), `--intersect` 0,
   `--overlaps` 335, `--doubles` 0.
+
+## Turn 782 — RETICLE as a ring with a dot, a sticky eased aim assist, pad right stick orbit in the 3D view
+
+- `port_DrawGta3Reticle` (`gbh_api.cpp`) draws a white ring (radius 17.5 px of a 48 px texture, 1.1 px half thickness)
+  with a 1.8 px centre dot and a dark silhouette behind it; `RETICLE` setting unchanged (`GTA III` default, `CLASSIC`).
+- Aim assist (`frame3d.cpp: ResolveAimedPed`): the locked body keeps the lock inside a wider keep cone (0.34 rad vs the
+  0.20 rad acquire cone) and reach (13 cells vs 10) with the clear-line test; a strictly better class inside the cone
+  still takes it. The lock point eases onto the target (`kAimLockEaseTau` 0.08 s), so the body turn and the reticle
+  glide instead of snapping.
+- Pad in the 3D view: the right stick looks around the character (the view turns, the body does not), as the mouse; the
+  body turns to the view while attacking or aiming and to the walk direction while moving (`twin_stick.cpp: Aim`).

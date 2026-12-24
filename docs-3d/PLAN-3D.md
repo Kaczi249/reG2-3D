@@ -2380,3 +2380,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      pierścienie 3.6/6.4 mm bez zmian, promienie pełne (bez igieł). Pomiar: 53 z 83 modeli przebudowane, carcheck
      83 / 0, plan 0.9755 → 0.9755 bez strat, `--intersect` 0, `--overlaps` 335 (bez zmian), `--doors` czysto,
      `test_build_car.py` przechodzi dla 001 i 046.
+782. Celownik GTA III jako kółko z kropką (`port_DrawGta3Reticle`: pierścień r 17.5 px, kropka 1.8 px, ciemna otoczka);
+     asysta lepiąca (`kAimKeepAngle` 0.34, `kAimKeepRange` 13, lepsza klasa w stożku przejmuje) i wygładzony punkt
+     locka (`kAimLockEaseTau` 0.08 s); prawa gałka pada w 3D tylko obraca widok jak mysz — postać obraca się do widoku
+     przy ataku/celowaniu i do kierunku marszu (`Aim`, branch TPP bez ax/ay).

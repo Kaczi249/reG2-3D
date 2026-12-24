@@ -27195,3 +27195,25 @@ Fleet (83 rebuilt with 8 parallel Blender jobs, 0 failures): 53 models change (a
 door-on-dome faces first crossed the tub's lid, 30 pairs, hence the `band >= 0` rule), `--overlaps` **335** pairs
 (unchanged), `--doors` clean (glass 0.000 below panel top), slivers 19 311 → 19 326, `test_build_car.py` all checks
 passed on 001 and on 046.
+
+## Turn 782 — the RETICLE ring with a dot, a sticky and eased aim assist, and the pad's right stick orbits the character in the 3D view like the mouse
+
+**The reticle look** (`port/renderer/gbh_api.cpp: port_DrawGta3Reticle`): the GTA III option is now a 48 px ring with a
+dot in the middle — ring radius 17.5 px, 1.1 px half thickness, dot 1.8 px, antialiased by coverage, with the black
+14 % larger silhouette at 45 % behind it; drawn `size × 48/38` wide so the ring spans the same box the classic ring
+does. The `RETICLE` setting (`GTA III` / `CLASSIC`) is unchanged. Screenshot at 1600×900 while aiming: the white ring
+with the centre dot at the crosshair.
+
+**The aim assist is no longer stiff** (`ResolveAimedPed`):
+- **Sticky lock**: the body locked last frame stays locked through a wider keep cone (0.34 rad against the 0.20 rad
+  acquire cone) and a little more reach (13 cells against 10), still with the clear-line test — the aim no longer
+  flicks between two bodies at the cone's edge. A body of a strictly better class (an aggressor over an armed ped, etc.)
+  coming inside the acquire cone still takes the lock.
+- **Eased lock point**: `sAimLockX/Y/Z` glide onto the target (the lit lead point) with a 0.08 s time constant
+  (`kAimLockEaseTau`), starting on the target when the lock is new — so the body turn (`TppAimYaw`) and the reticle
+  slide onto the target instead of snapping there in one frame.
+
+**Pad orbit in the 3D view** (`port/src/twin_stick.cpp: Aim`, TPP branch): the right stick only looks around — as the
+mouse does, `PollMouse` turns the view — and no longer drags the body round with it. The body turns to the view only
+while attacking or holding the AIM control (turn 779's aim stance) and to the walk direction while moving
+(`PedControls`); standing still with the right stick, the camera now orbits the character exactly like the mouse.

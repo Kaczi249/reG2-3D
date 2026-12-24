@@ -242,9 +242,10 @@ void Aim(const Sprite* pSprite, f32 ax, f32 ay)
         // at the character from the front — turning the camera turned him with it, because the aim is what turns
         // him. Standing still he keeps the facing he has and the view orbits right round him; walking, the movement
         // keys already turn him, so the camera ends up behind his shoulders again (see the follow in frame3d.cpp).
-        // reG2-3D (turn 779): while the aiming mode is held he faces the aim (the lock or the crosshair) without
-        // firing too, as an aim stance; outside it he turns to the aim only while attacking.
-        if (!sAimHeld && !ax && !ay && !PortFrame3D::TppAiming())
+        // reG2-3D (turn 782): the right stick looks around the character in the 3D view as the mouse does (PollMouse
+        // turns the view), so it no longer drags the body round with it: the body turns to the aim only while he
+        // attacks or holds the aiming mode (turn 779), and to his walk while moving (PedControls below).
+        if (!sAimHeld && !PortFrame3D::TppAiming())
         {
             // Not attacking: he keeps his facing and walks where the keys point him. The aim counter has to be
             // cleared with it: it is decremented only in the top-down branch below, so a single shot left it above

@@ -5527,6 +5527,12 @@ const int kAimPeds = 64;
 // or further off the crosshair than this (11 degrees) is not locked, so the assist stays a close-range aim aid.
 const float kAimLockAngle = 0.20f;
 const float kAimLockRange = 10.0f;
+// reG2-3D (turn 782): once a body is locked it stays locked through a wider keep cone and a little more reach, so the
+// aim does not flick between two bodies at the edge of the cone; the lock point glides onto the body over
+// kAimLockEaseTau seconds instead of jumping there, which is what made the assist feel stiff.
+const float kAimKeepAngle = 0.34f;
+const float kAimKeepRange = 13.0f;
+const float kAimLockEaseTau = 0.08f;
 // The lead is capped at this many cells ahead of a running body (a slow bullet over a long shot must not ask for the
 // moon).
 const float kAimLeadMax = 2.5f;
@@ -5538,6 +5544,9 @@ Ped* sAimLockPed; // reG2-3D (turn 775): the locked body itself, for the shot's 
 bool sAimLockScreenValid;
 bool sAimLocked;
 int sAimLockClass = -1;
+// reG2-3D (turn 782): the eased lock point (sAimLockX/Y/Z follow it), so the body and the reticle glide onto a body.
+float sAimLockEaseX, sAimLockEaseY, sAimLockEaseZ;
+bool sAimLockEaseValid;
 } // namespace
 
 // reG2-3D (turn 775): the class of a body for the aim assist (see AimPed): 0 an aggressor, 1 armed, 2 the rest.
@@ -5686,6 +5695,7 @@ static void ResetAimedCar()
     sAimLockScreenValid = false;
     sAimLockClass = -1;
     sAimLockPed = nullptr;
+    sAimLockEaseValid = false;
     sSpritesSeen.clear();
     sRiders.clear();
 }
@@ -5737,6 +5747,8 @@ static float AimLeadSpeed()
 // within kAimLockRange cells and with a clear line from the shooter to the body.
 static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPed)
 {
+    // reG2-3D (turn 782): the body locked last frame, for the sticky lock (reset below, the keep test reads this copy)
+    Ped* const prevPed = sAimLockPed;
     sAimLocked = false;
     sAimLockScreenValid = false;
     sAimLockClass = -1;
@@ -5745,6 +5757,7 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         getenv("REG2_3D_NOAIMASSIST"))
     {
         sAimPedCount = 0;
+        sAimLockEaseValid = false;
         return;
     }
     const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
@@ -5752,6 +5765,7 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     const float shooter[3] = {sFocus[0], sFocus[1], sFocus[2] + 0.10f};
     int best = -1;
     float bestScore = 0.0f;
+    int keep = -1; // the body locked last frame, if it is still in the wider keep zone with a clear line
     for (int i = 0; i < sAimPedCount; i++)
     {
         const AimPed& per = sAimPeds[i];
@@ -5770,15 +5784,17 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
             continue; // behind the camera
         }
         const float angle = acosf(dot > 1.0f ? 1.0f : dot);
-        if (angle > kAimLockAngle)
+        const bool isPrev = prevPed != nullptr && per.mPed == prevPed;
+        if (angle > (isPrev ? kAimKeepAngle : kAimLockAngle))
         {
             continue;
         }
         if (haveShooter)
         {
-            // Out of reach, or behind a wall: not a target (turn 779).
+            // Out of reach, or behind a wall: not a target (turn 779). The body already locked gets the keep reach.
             const float sx = per.mX - shooter[0], sy = per.mY - shooter[1], sz = chest - shooter[2];
-            if (sx * sx + sy * sy + sz * sz > kAimLockRange * kAimLockRange)
+            const float reach = isPrev ? kAimKeepRange : kAimLockRange;
+            if (sx * sx + sy * sy + sz * sz > reach * reach)
             {
                 continue;
             }
@@ -5788,12 +5804,25 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
                 continue;
             }
         }
+        if (isPrev)
+        {
+            keep = i;
+        }
+        if (angle > kAimLockAngle)
+        {
+            continue; // inside the keep cone only: it holds the lock it has, it cannot take a new one
+        }
         const float score = static_cast<float>(per.mClass) * 2.0f * kAimLockAngle + angle;
         if (best < 0 || score < bestScore)
         {
             best = i;
             bestScore = score;
         }
+    }
+    // reG2-3D (turn 782): the sticky lock — the body held keeps the lock unless a better class came inside the cone.
+    if (keep >= 0 && (best < 0 || sAimPeds[keep].mClass <= sAimPeds[best].mClass))
+    {
+        best = keep;
     }
     if (best >= 0)
     {
@@ -5824,11 +5853,32 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         sAimLocked = true;
         sAimLockClass = per.mClass;
         sAimLockPed = per.mPed; // reG2-3D (turn 775): the shot's vertical half reads it
-        sAimLockX = per.mX + leadX;
-        sAimLockY = per.mY + leadY;
-        sAimLockZ = chest;
+        // reG2-3D (turn 782): the lock point glides onto the body (a new lock starts on it), so the body turn and the
+        // reticle follow the target instead of snapping there in one frame.
+        const float targetX = per.mX + leadX, targetY = per.mY + leadY, targetZ = chest;
+        if (!sAimLockEaseValid || per.mPed != prevPed)
+        {
+            sAimLockEaseX = targetX;
+            sAimLockEaseY = targetY;
+            sAimLockEaseZ = targetZ;
+            sAimLockEaseValid = true;
+        }
+        else
+        {
+            const float k = 1.0f - expf(-sWalkDt / kAimLockEaseTau);
+            sAimLockEaseX += (targetX - sAimLockEaseX) * k;
+            sAimLockEaseY += (targetY - sAimLockEaseY) * k;
+            sAimLockEaseZ += (targetZ - sAimLockEaseZ) * k;
+        }
+        sAimLockX = sAimLockEaseX;
+        sAimLockY = sAimLockEaseY;
+        sAimLockZ = sAimLockEaseZ;
         const float world[3] = {sAimLockX, sAimLockY, sAimLockZ};
         sAimLockScreenValid = ProjectToHud(camera, world, &sAimLockScreenX, &sAimLockScreenY);
+    }
+    else
+    {
+        sAimLockEaseValid = false;
     }
     if (const char* pDbg = getenv("REG2_3D_AIMDBG"))
     {
