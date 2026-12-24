@@ -2538,3 +2538,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      funkcji). Weryfikacja: test jednostkowy (syntetyk 8×8 — przed: SIGSEGV w linii 740, po: ok), w grze ukryty bieg
      Vulkan w widoku 2d z pętlą po sprite'ach samochodów 0..59: przed poprawką pada na sprite 41, po: 60/60, 378
      analiz, 5 × `segments 0`; sprite 41 w TPP → 2d → TPP czysty w Vulkanie i GL.
+- 802: Romero (0) — cała kabina wygładzona: `CONE_ARC = 16` (pierścienie 39-punktowe zamiast 23 tam, gdzie przekrój
+  jest widoczną powierzchnią), stacje dachu 5 → 9 i ogona 15 → 25, `cone_t(z)` liczony od środka dachu
+  (`lerp(roof_front, roof_back, 0.5)`) i wygładzony (`t²(3−2t)`) — plan, zamykanie pokrywy, zaokrąglanie przekroju
+  i wygaszanie crown startują od środka dachu bez skoku krzywizny (`cabin_top_scale_at` przebudowane, żeby blends
+  działał na każde z), szyba tylna: `col_step = 0.1` (10 kolumn na pane) i `min_half = 0.0025` (koniec V nie zwija
+  się do 0.1 mm — zniknęły 2 zdublowane trójkąty szkła). Pomiar: 4 822 → 7 526 trójkątów, carcheck 83/0 (plan 0.980),
+  `--doubles` 0, `--intersect` 0, `--overlaps` 339 (0 na car 0), slivers car_paint 147 → 289 / car_glass 57 → 213,
+  build floty: tylko `car_000.glb`; ukryty bieg 139 modeli / 631 966 trójkątów / 0 błędów.

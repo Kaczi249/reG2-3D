@@ -157,6 +157,9 @@ TUB_CROWN = 0.10
 # The cabin keeps eight: at six the GT-A1's cabin wall crossed its trim strip (10 paint/trim pairs, turn 576).
 TUB_ARC = 4
 CABIN_ARC = 8
+# The Romero's cone tail (turn 802) is the one place where the cabin's own section IS the visible surface — a slab's
+# eight-step arc reads as a faceted dome there, so the tapered shape lofts its rings at twice the steps.
+CONE_ARC = 16
 # Two loft stations closer than this are one ring with a needle between them (see arch_stations, turn 509).
 ARCH_STATION_GAP = 0.004
 # The wheel opening is this many wheel radii about the axle — a real fender has the tyre's own clearance around it.
@@ -1926,7 +1929,7 @@ def loft_sheet_warp(stations, section_of, warp, x, z):
 
 
 def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
-                           plan_art=False, wall_columns=False, split=0.0):
+                           plan_art=False, wall_columns=False, split=0.0, col_step=0.2):
     """A windscreen or a rear screen: its plan outline (`allow_at(z)` is the half width the glass reaches at z) laid on
     the body's own raked top. The columns are the wall's own vertices across the lid, so no column misses a corner.
     `wide` reads the pane's edge as the section's widest point (an arch: the bubble canopy) instead of the lid edge
@@ -1973,7 +1976,8 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
         # over the paint (the beetle's rear screen went from 267 to 512 crossings, turn 404). The Stinger's and the
         # Schmidt's canopy passes `wall_columns` instead: its half-cylinder arch turns fast enough that a fifth of
         # it as a chord dipped under the dome (183 -> 0 crossings there).
-        shares = thin_shares([0.0, 0.2, 0.4, 0.6, 0.8, 1.0], 0.020)
+        n_col = max(2, int(round(1.0 / col_step)))
+        shares = thin_shares([i / float(n_col) for i in range(n_col + 1)], 0.020)
     else:
         col_shares = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0} if wide else ({0.0, 0.34, 0.67, 1.0} if split > 0.0
                                                                      else {0.34, 0.67, 1.0})
@@ -6430,9 +6434,14 @@ def build_threebox():
                      if (tapered and rear_wedge) else 0.0)
 
     def cone_t(z):
+        """How far into the cone z is, 0 at the middle of the roof (where the plan, the lid's closing and the
+        section's rounding all start) and 1 at the buried tip. Eased at both ends: the ring parameters change with
+        zero slope there, so the roof's own surface runs into the dome without a curvature step"""
         if cone_tail_end <= roof_back + 1e-6:
             return 0.0
-        return clamp((z - roof_back) / (cone_tail_end - roof_back), 0.0, 1.0)
+        z0 = lerp(roof_front, roof_back, 0.5)
+        t = clamp((z - z0) / (cone_tail_end - z0), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
 
     rw_taper = glass.get("rear_band") or {}
 
@@ -6463,39 +6472,43 @@ def build_threebox():
         def share(frac):
             return clamp(frac / (TUB_NARROW * tub_top_scale), 0.25, 0.94)
         if z <= roof_front:
-            if ws_half_frac <= 0.0:
-                return share(roof_share)
-            b0, b1 = ws_band_z if ws_band_z else (windscreen_base, roof_front)
-            ub = clamp((z - b0) / max(1e-4, b1 - b0), 0.0, 1.0)
-            m = band_half_at(ws_half_frac, ws_half_f, ws_half_r, ub)
-            if ws_half_f > ws_half_r + 0.03:
-                shape = clamp((m - ws_half_r) / max(1e-4, ws_half_f - ws_half_r), 0.0, 1.0)
-            else:
-                # A band the sprite measures at one width (or after the arch clamp above) still cannot keep its cowl
-                # width right up to the head of the roof: the first roof station holds the roof slab's own width, so
-                # the lid stepped down there and the two corners it left stood up as pointed ears over the top of
-                # the windscreen (Morton +0.144 of the half width, U-Jerk +0.116, GT-A1 +0.104, A-Type +0.094,
-                # Benson +0.093). The widening fades out over the band the way the rake does, and ends exactly on
-                # the roof slab's width at roof_front.
-                shape = 1.0 - ub * ub * (3.0 - 2.0 * ub)
-            return share(max(roof_share, roof_share + (max(ws_half_frac, roof_share) - roof_share) * shape))
-        if z >= roof_back:
-            if rw_half_frac <= 0.0:
-                return share(roof_share)
-            b0, b1 = rw_band_z if rw_band_z else (roof_back, rear_window_base)
-            ub = clamp((z - b0) / max(1e-4, b1 - b0), 0.0, 1.0)
-            m = band_half_at(rw_half_frac, rw_half_f, rw_half_r, ub)
-            shape = (clamp((m - rw_half_f) / max(1e-4, rw_half_r - rw_half_f), 0.0, 1.0)
-                     if rw_half_r > rw_half_f + 0.03 else 1.0)
-            ts = share(max(roof_share, roof_share + (max(rw_half_frac, roof_share) - roof_share) * shape))
-            # A cone's lid closes to a point as the cone narrows: the roof's slab width carried down the tail kept a
-            # flat top and two sharp lid corners the whole way to the boot (turn 798).
-            return lerp(ts, 0.16, cone_t(z)) if cone_tail_end > 0.0 else ts
-        return cabin_top_scale
+            ts = share(roof_share)
+            if ws_half_frac > 0.0:
+                b0, b1 = ws_band_z if ws_band_z else (windscreen_base, roof_front)
+                ub = clamp((z - b0) / max(1e-4, b1 - b0), 0.0, 1.0)
+                m = band_half_at(ws_half_frac, ws_half_f, ws_half_r, ub)
+                if ws_half_f > ws_half_r + 0.03:
+                    shape = clamp((m - ws_half_r) / max(1e-4, ws_half_f - ws_half_r), 0.0, 1.0)
+                else:
+                    # A band the sprite measures at one width (or after the arch clamp above) still cannot keep its
+                    # cowl width right up to the head of the roof: the first roof station holds the roof slab's own
+                    # width, so the lid stepped down there and the two corners it left stood up as pointed ears over
+                    # the top of the windscreen (Morton +0.144 of the half width, U-Jerk +0.116, GT-A1 +0.104,
+                    # A-Type +0.094, Benson +0.093). The widening fades out over the band the way the rake does, and
+                    # ends exactly on the roof slab's width at roof_front.
+                    shape = 1.0 - ub * ub * (3.0 - 2.0 * ub)
+                ts = share(max(roof_share, roof_share + (max(ws_half_frac, roof_share) - roof_share) * shape))
+        elif z >= roof_back:
+            ts = share(roof_share)
+            if rw_half_frac > 0.0:
+                b0, b1 = rw_band_z if rw_band_z else (roof_back, rear_window_base)
+                ub = clamp((z - b0) / max(1e-4, b1 - b0), 0.0, 1.0)
+                m = band_half_at(rw_half_frac, rw_half_f, rw_half_r, ub)
+                shape = (clamp((m - rw_half_f) / max(1e-4, rw_half_r - rw_half_f), 0.0, 1.0)
+                         if rw_half_r > rw_half_f + 0.03 else 1.0)
+                ts = share(max(roof_share, roof_share + (max(rw_half_frac, roof_share) - roof_share) * shape))
+        else:
+            ts = cabin_top_scale
+        # A cone's lid closes to a point as the cone narrows: the roof's slab width carried down the tail kept a
+        # flat top and two sharp lid corners the whole way to the boot (turn 798). From turn 802 the closing starts
+        # at the roof's own middle, with the plan and the section, so the roof's rear half is part of the dome and
+        # there is no station where the flat slab suddenly starts to round off.
+        return lerp(ts, 0.16, cone_t(z)) if cone_tail_end > 0.0 else ts
 
     def cabin_section_at(station):
         ct = cone_t(station[0])
-        return greenhouse_section(station[1], station[2], station[3], cabin_top_scale_at(station[0]), arc=CABIN_ARC,
+        return greenhouse_section(station[1], station[2], station[3], cabin_top_scale_at(station[0]),
+                                  arc=(CONE_ARC if cone_tail_end > 0.0 else CABIN_ARC),
                                   extra_levels=cabin_levels, crown=cabin_crown * (1.0 - ct), round_frac=ct)
     # The glasshouse stands on the body's own top edge: the tub's lid ends at `tub_top_scale` of its half width, and
     # a cabin narrower than that leaves a shelf of bare bonnet running round it — which read as a second block
@@ -6692,7 +6705,8 @@ def build_threebox():
             top = belt + rise * rake(t)
             station = cabin_station(z, top)
             greenhouse.append(station)
-        for t in (0.10, 0.30, 0.50, 0.70, 0.90):
+        for t in ((0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90) if cone_tail_end > 0.0
+                  else (0.10, 0.30, 0.50, 0.70, 0.90)):
             arc = math.sin(math.pi * t)
             zr = lerp(roof_front, roof_back, t)
             plan = 1.0 - roof_plan_taper * arc
@@ -6725,8 +6739,8 @@ def build_threebox():
                     bottom = min(cabin_bottom, deck - 0.016, top - 0.006)
                     return (z, min(cabin_width, max(0.008, half)), bottom, max(top, bottom + 0.004))
 
-                for i in range(15):
-                    t = 0.5 * (1.0 - math.cos(math.pi * i / 14.0))
+                for i in range(25):
+                    t = 0.5 * (1.0 - math.cos(math.pi * i / 24.0))
                     z = lerp(roof_back, cone_tail_end, t)
                     deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
                     greenhouse.append(tail_station(z, lerp(cabin_top, deck - 0.006, rake(t)), cone_half(z)))
@@ -6890,7 +6904,8 @@ def build_threebox():
             return cabin_section_at(station)
 
         def screen_panel(z0, z1, half_frac, corner_f, corner_r, material, half_front=0.0, half_rear=0.0,
-                         band_z=None, taper_fn=None, split=0.0, wide=False, wall_columns=False):
+                         band_z=None, taper_fn=None, split=0.0, wide=False, wall_columns=False, col_step=0.2,
+                         min_half=1e-4):
             span = max(1e-4, z1 - z0)
             b0, b1 = band_z if band_z else (z0, z1)
 
@@ -6915,10 +6930,10 @@ def build_threebox():
                 if cr > 0.001:
                     allow = min(allow, glass_round_allow(half_x, min(cr * span, span * 0.22, half_x * 0.45),
                                                          z1 - z, span))
-                return max(1e-4, allow)
+                return max(min_half, allow)
 
             add_screen_glass_panel(greenhouse, section_of, z0, z1, allow_at, material, windscreen_warp,
-                                   split=split, wide=wide, wall_columns=wall_columns)
+                                   split=split, wide=wide, wall_columns=wall_columns, col_step=col_step)
 
         def side_panel(z0, z1, side, material):
             margin, radius = pane_frame(z0, z1)
@@ -6933,7 +6948,8 @@ def build_threebox():
             # Over a tapered tail the pane's edge is the section's own widest line, not the lid edge: the cone's
             # lid has closed to a ridge there (turn 798) and the old test clipped the screen to a strip of the lid.
             screen_panel(rw_glass_start, rear_wedge_z, rw_half_frac, rw_corner_f, 0.0, GLASS,
-                         taper_fn=rw_taper_frac, split=rw_split, wide=tapered)
+                         taper_fn=rw_taper_frac, split=rw_split, wide=tapered,
+                         col_step=(0.1 if tapered else 0.2), min_half=(0.0025 if tapered else 1e-4))
         else:
             screen_panel(rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r, GLASS,
                          rw_half_f, rw_half_r, rw_band_z, split=rw_split)

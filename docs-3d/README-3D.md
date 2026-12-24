@@ -7913,3 +7913,14 @@ and crashed with a null dereference; the analysis runs for every sprite in `Ensu
 so it hit the first time such a sprite came on screen — the top-down view's crisp sprite card (`SpriteTextureCrisp`),
 a vehicle's own sprite. This is the crash reported after switching TPP → top-down in a vehicle on the Vulkan renderer
 (the bug is renderer-independent). No switch.
+
+## Turn 802 — the Romero's tail mesh refined, the dome starts at the roof's middle
+
+The tapered cabin's rings are lofted at `CONE_ARC = 16` arc steps (39-point rings instead of 23), the roof carries
+nine stations and the tail twenty-five (cosine spaced), and `cone_t(z)` — the fraction of the cone that drives the
+plan, the lid's closing, the section's rounding and the crown fade — now runs from the middle of the roof
+(`lerp(roof_front, roof_back, 0.5)`) to the buried tip and is eased (`t²(3−2t)`), so the roof's own surface turns
+into the dome without a curvature step (`cabin_top_scale_at` applies the cone blend at every z, the roof's rear
+half included). The rear screen over the cone is laid with `col_step = 0.1` (10 columns per pane) and
+`min_half = 0.0025` (the V's tip keeps a 5 mm width instead of collapsing, which had doubled two glass triangles).
+The other 82 models rebuild byte for byte.

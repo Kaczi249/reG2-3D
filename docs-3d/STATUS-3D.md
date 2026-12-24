@@ -28103,3 +28103,35 @@ zostaje przy starym kolorze z jednego próbkowania). Reszta `Analyze` (`kept.siz
   (pusta ścieżka), zrzut top-down poprawny. Pojedynczy test sprite 41 w TPP → 2d → TPP: Vulkan i GL, wyjście 0.
 - Nowy zrzut gdy w pojeździe nie był potrzebny — ten sam błąd łapie pętla po sprite'ach (każda analiza sprite'a
   samochodu przechodzi tę samą funkcję).
+
+## Turn 802 — Romero: the tail's mesh refined and the dome started at the roof's middle (everything smoother)
+
+**What was wrong** (the user: "okej, jest lepiej, ale czy mozesz jeszcze wszystko wygładzić?"). Turn 801's oval was
+right in shape but coarse in mesh: the cabin's rings came from `CABIN_ARC = 8` (on the cone's round section that is
+only seven arc segments), the tail had 15 stations, the roof 5, and the rear pane six columns — the dome read
+faceted in a flat-shaded view and the pane's V outline came out as a polygon of chords. The dome also only began at
+`roof_back`: the plan, the lid closing, the section's rounding and the crown fade all started there, so the roof
+kept its slab section right up to the corner where the tail began.
+
+**Fix** (`build_car.py`, `cone_tail_end > 0` only — the other 82 cars rebuild byte for byte):
+- `CONE_ARC = 16`: the tapered cabin lofts its rings with 16 arc steps (39-point rings instead of 23) — on the cone,
+  where the section IS the visible surface, 14 segments of arc instead of 7.
+- roof stations 5 → 9 (t = 0.1 … 0.9) and tail stations 15 → 25 (cosine spacing), so the plan's oval and the top
+  line's rake are chords of 4-9 mm instead of 15-25 mm.
+- `cone_t(z)` now runs from the roof's middle (`lerp(roof_front, roof_back, 0.5)`) to the tip and is eased
+  (`t²(3−2t)`): the plan, the lid closing (`cabin_top_scale_at`), the section's rounding and the crown fade all
+  start at the roof's middle with zero slope, so the roof's own surface runs into the dome without a curvature
+  step. `cabin_top_scale_at` was restructured (one `ts`, the cone blend applied at every z) so the roof's rear half
+  takes part in the lid closing too — previously the `z < roof_back` branch returned `cabin_top_scale` untouched.
+- `add_screen_glass_panel(..., col_step=0.2)`: the `wide` pane's fixed column shares come from `col_step`; the
+  Romero's rear screen passes 0.1 (10 columns per pane instead of 5) so the pane's surface follows the finer arc.
+- `screen_panel(..., min_half=1e-4)`: the tapered rear pane passes 0.0025 — its tip no longer collapses to a
+  0.1 mm point, which with the denser rows had produced 2 doubled glass triangles at the V's apex.
+
+**Measured.** Romero 4 822 → **7 526 triangles**, 13 materials, box 0.500 × 0.367 × 1.046; `carcheck`: plan IoU
+**0.980**, post yes / split yes, door span 0.012, fleet mean 0.9754, 83 cars **0 flagged**. Fleet build (83 specs,
+8 threads): every model byte-identical to HEAD except **`car_000.glb`**. `audit_car_models.py`: overhangs 0/83,
+`--doubles` **0**, `--intersect` **0**, `--overlaps` **339** fleet-wide (**0** on car 0), `--doors` clean;
+slivers on 0: `car_paint` 147 → **289**, `car_glass` 57 → **213**, `car_trim` 14 (the finer rings subdivide the
+thin band triangles beside the belt/roof_rail levels and the pane's tip rows — the builder reports `zero-area 0`
+and no doubles). `test_build_car.py` passes. Hidden run `[models3d] 139 models, 631 966 triangles, 0 failed`.
