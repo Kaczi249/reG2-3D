@@ -69,15 +69,15 @@ extern Picture sPictures[kNumSlots][2];
 bool Load();
 
 // reG2-3D (turn 774): the map is 256x256 blocks at kTexelsPerBlock texels across each, a texel the average colour of
-// its part of the block's lid. 16 texels a block (4096x4096) on the desktop shows the lids' own art when the MAP
-// zooms in; 8 on Android and 2 on the 3DS, for their memory.
+// its part of the block's lid. Turn 783: 8 texels a block (2048x2048, 16 MB a picture) on the desktop — 16 was
+// 4096x4096 and two such pictures took 134 MB; 4 on Android and 2 on the 3DS, for their memory.
 const s32 kMapBlocks = 256;
 #if defined(__3DS__)
 const s32 kTexelsPerBlock = 2;
-#elif defined(__ANDROID__) // reG2-3D (turn 774): half the desktop's texels, for the phone's memory.
-const s32 kTexelsPerBlock = 8;
+#elif defined(__ANDROID__) // reG2-3D (turn 783): half the desktop's texels, for the phone's memory.
+const s32 kTexelsPerBlock = 4;
 #else
-const s32 kTexelsPerBlock = 16; // reG2-3D (turn 774): 4096x4096 on the desktop
+const s32 kTexelsPerBlock = 8; // reG2-3D (turn 783): 2048x2048 on the desktop (16 was 4x the memory)
 #endif
 const s32 kMapTexels = kMapBlocks * kTexelsPerBlock;
 // reG2-3D (turn 774): the minimap's drawn map (minimap_look.cpp) stays at 4 texels a block (2 on the 3DS, for its

@@ -73,8 +73,11 @@ right-aligned at canvas x 630 with the bottom line at y 452, below the tab grid 
 LAST SAVE WILL BE LOST" page with CONTINUE/CANCEL, with no intermediate `LOAD GAME` row in the pause tabs. The `MAP`
 page is part of the pause menu (`pause_menu_gta2.cpp`): the city map fills the page above the controls row, its zoom
 in/out/centre metal buttons and a separate `LEGEND` button sit under it (click the button, press `L`, or pad `Y`), and
-the map's picture is built at **16 texels a block** (4096×4096, `kTexelsPerBlock` in `minimap_internal.hpp`; 8 on
-Android, 2 on the 3DS) — turn 778: from the **world the 3D view bakes** (`PortMinimap::BuildWorldMap` in
+the map's picture is built at **8 texels a block** (2048×2048, `kTexelsPerBlock` in `minimap_internal.hpp`; 4 on
+Android, 2 on the 3DS) — turn 783 halved it from 16 (4096×4096): the two 4096² pictures (the map and its tinted
+copy) took 134 MB of RAM, the 2048² ones 34 MB, and the world-map build 517 → 167 ms (it is 16 MB a picture: the MAP
+is softest at the closest zoom, 20 blocks across); the picture comes from the **world the 3D view bakes**
+(`PortMinimap::BuildWorldMap` in
 `minimap_data.cpp`, after `BakeWorld`), i.e. the captured triangles seen straight from above: lids, slopes, diagonal
 and partial blocks and the bake's fills (so a quarter-block crane mast is a quarter-block, a cut-out tile's
 see-through texels show the face under it), lowest face first; before that bake (or with classic lighting and no

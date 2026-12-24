@@ -27217,3 +27217,27 @@ with the centre dot at the crosshair.
 mouse does, `PollMouse` turns the view — and no longer drags the body round with it. The body turns to the view only
 while attacking or holding the AIM control (turn 779's aim stance) and to the walk direction while moving
 (`PedControls`); standing still with the right stick, the camera now orbits the character exactly like the mouse.
+## Turn 783 — the MAP picture halved: 8 texels a block (2048×2048), a quarter of the memory
+
+**The question.** After the 2× trial (32 texels a block, 8192², +210 MB after the level load and +600 MB with the MAP
+open) the user: "strasznie dużo ram to zabiera, to może zmniejszyć o połowę?" — halve the picture's resolution.
+
+**The change.** `port/src/minimap_internal.hpp`: `kTexelsPerBlock` 16 → **8** on the desktop (2048×2048; Android 8 → 4,
+3DS 2 as it was); everything else (`sTileCells`/`sTileCover` sized by the constant, `kTurfEdge` = quarter block =
+2 texels, `FlatColours` averaging 8×8 map texels a block, the world rasteriser sampling the 8×8 tile texels under each
+map texel with its 4×4 points) follows the constant — no other code change. The HUD drawn map stays at
+`kScreenTexelsPerBlock` 4 (1024²), unchanged.
+
+**Measured** (hidden bil run, 2560×1440, GL, TPP, `REG2_3D_API`; RSS from `/proc/<pid>/status`, same protocol both
+sides):
+
+| | 16 texels a block (before) | 8 texels a block (after) |
+|---|---|---|
+| `[minimap] world map:` build (once per level) | 517 ms | **167 ms** |
+| RSS after the level load | 540 MB | **488 MB** |
+| RSS with the MAP open (map + styled pictures, textures) | 607 MB | **503 MB** |
+| the two pictures' CPU pixels (map + styled copy) | 2 × 67 MB | **2 × 17 MB** |
+
+The MAP at the fit view and mid zoom reads the same (the picture is minified there / 2 px per texel); at the closest
+zoom (20 blocks across, ~42 px a block) each map texel is ~5 screen pixels against 2.6 at 16, so the tile art is
+softer ("SLOW" on the road, the church's lines). The lid-fallback map (`BuildMap`) and the territory edge look the same.

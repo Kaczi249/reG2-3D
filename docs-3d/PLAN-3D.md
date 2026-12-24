@@ -2384,3 +2384,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      asysta lepiąca (`kAimKeepAngle` 0.34, `kAimKeepRange` 13, lepsza klasa w stożku przejmuje) i wygładzony punkt
      locka (`kAimLockEaseTau` 0.08 s); prawa gałka pada w 3D tylko obraca widok jak mysz — postać obraca się do widoku
      przy ataku/celowaniu i do kierunku marszu (`Aim`, branch TPP bez ax/ay).
+- 783: mapa w menu pauzy o połowę mniejsza: `kTexelsPerBlock` 16 → 8 na desktopie (2048×2048, 4 na Androidzie, 2 na
+  3DS) — dwa obrazy 4096² to 134 MB RAM, dwa 2048² to 34 MB; RSS po wczytaniu poziomu 540 → 488 MB, z otwartym MAP
+  607 → 503 MB, `BuildWorldMap` 517 → 167 ms (`BuildStyled` ~4× szybszy). Najbliższe przybliżenie (20 bloków w pionie)
+  jest miększe (~5 px na texel mapy).

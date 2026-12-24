@@ -1166,8 +1166,8 @@ bool BuildWorldMap()
         y0 = y0 < 0 ? 0 : y0;
         x1 = x1 > size ? size : x1;
         y1 = y1 > size ? size : y1;
-        // How much of the tile's texels one map texel covers (4x4 on a 64 texel tile at 16 texels a block): the
-        // sample offsets within it, the same for every pixel of the face.
+        // reG2-3D (turn 783): how much of the tile's texels one map texel covers (8x8 on a 64 texel tile at 8 texels
+        // a block, 4x4 at 16): the 4x4 sample offsets sit inside it, the same for every pixel of the face.
         const f32 du = art.mWidth / static_cast<f32>(t), dv = art.mHeight / static_cast<f32>(t);
         f32 uo[4], vo[4];
         for (s32 i = 0; i < 4; i++)
