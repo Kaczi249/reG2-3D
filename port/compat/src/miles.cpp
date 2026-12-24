@@ -106,7 +106,13 @@ const int kRampFrames = kOutRate * 3 / 400;
 float Ramp(float current, float target)
 {
     const float step = 1.0f / kRampFrames;
-    return current < 0 ? target : current + SDL_clamp(target - current, -step, step);
+    // reG2-3D (turn 763): a start ramps in from silence too — -1 means "not mixed yet", and stepping straight to the
+    // target clicked: the first frame of a sample or of a stream jumped from 0 to its full gain.
+    if (current < 0)
+    {
+        current = 0;
+    }
+    return current + SDL_clamp(target - current, -step, step);
 }
 
 // 1 while playing, then down to 0 over a fade-out; false once it ended.
@@ -676,6 +682,13 @@ void MixSampleTimed(Sample* s, float* out, const MixWindow& window)
 
 Uint64 sMixedUntil;
 
+// reG2-3D (turn 763): the mix held silent and frozen while the loading picture is up (port/src/loading.cpp). The first
+// game logic step opens the mission's vocal and the radio station while the world is still baking behind the loading
+// picture, so the sound started before the load looked finished; the release ramps the output in over a few ms.
+bool sAudioHeld;
+float sHoldGain = 1.0f;
+const int kHoldRampMs = 25;
+
 // reG2-3D: the weather's own voices (port/src/weather.cpp): a looping WAV (rain) whose volume follows the weather
 // and one-shot WAVs (thunder). They belong to this mixer, not to a Driver: the game closes and reopens the driver
 // when 3D SOUND is toggled, and a storm must not be cut short by that.
@@ -697,7 +710,8 @@ void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
     u32 voices = 0;
     {
         std::lock_guard<std::recursive_mutex> lock(Lock());
-        if (sDriver)
+        // reG2-3D (turn 763): a held mix leaves every source where it is (sAudioHeld, port_HoldAudio).
+        if (sDriver && !sAudioHeld)
         {
             const Uint64 now = SDL_GetTicksNS();
             const MixWindow window = {sMixedUntil ? sMixedUntil : now, now, frames};
@@ -783,6 +797,22 @@ void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
         sMixerStats.frames += (u32)frames;
         sMixerStats.voicesMax = SDL_max(sMixerStats.voicesMax, voices);
         sMixerStats.peak = SDL_max(sMixerStats.peak, peak);
+        // reG2-3D (turn 763): the hold and its release ramp (sAudioHeld, port_HoldAudio).
+        if (sAudioHeld)
+        {
+            sHoldGain = 0.0f;
+            std::fill(mix.begin(), mix.end(), 0.0f);
+        }
+        else if (sHoldGain < 1.0f)
+        {
+            const float step = 1.0f / (kOutRate * kHoldRampMs / 1000);
+            for (int i = 0; i < frames; i++)
+            {
+                sHoldGain = SDL_min(1.0f, sHoldGain + step);
+                mix[(size_t)i * 2] *= sHoldGain;
+                mix[(size_t)i * 2 + 1] *= sHoldGain;
+            }
+        }
     }
     sLimiter.Process(mix.data(), frames);
     for (float& v : mix)
@@ -987,6 +1017,25 @@ void port_PauseAudio(bool pause)
     if (sDevice)
     {
         pause ? SDL_PauseAudioStreamDevice(sDevice) : ResumeDevice();
+    }
+}
+
+// reG2-3D (turn 763): holds the mix silent and frozen while the loading picture is up (port/src/loading.cpp) — see
+// sAudioHeld — and lets it go on with the first game frame after it, the release ramping in.
+void port_HoldAudio(bool hold)
+{
+    std::lock_guard<std::recursive_mutex> lock(Lock());
+    if (sAudioHeld == hold)
+    {
+        return;
+    }
+    sAudioHeld = hold;
+    sHoldGain = 0.0f;
+    SDL_Log("Audio: %s", hold ? "mix held for the loading screen" : "mix released with the first game frame");
+    if (!hold)
+    {
+        // The next buffer is the one the sounds start in (the game's starts keep their place in it).
+        sMixedUntil = 0;
     }
 }
 

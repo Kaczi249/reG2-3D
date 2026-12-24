@@ -260,15 +260,19 @@ void Page()
     if (designW > 0 && designH > 0 && gFrontend != nullptr &&
         TitleBarPage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))))
     {
-        // The header: the black band across the frame's top (the stretched split pages' own art bar lies there) and the
-        // one red bar across the design's page. The single pages (RedBar_16, HiScoresDisplay_12) are already in the
-        // page mapping; the split ones are stretched at this point.
-        Rect(0.0f, 0.0f, static_cast<f32>(designW), PortTitleBar::kBandBottom, 0xFF000000u);
+        // reG2-3D (turn 763): the header: the black band across the frame's top (the split pages' stretched art carries its
+        // own bar there) and the one red bar, from its rounded left cap (a margin that grows with the frame) to the right
+        // edge of the screen. In the page mapping, where the logical frame spans -pageX..designW+pageX.
         port_FrontendStretch(false);
+        const f32 pageX = static_cast<f32>(screenW - designW) * 0.5f;
+        const f32 frameLeft = -pageX;
+        const f32 frameRight = static_cast<f32>(designW) + pageX;
+        const f32 frameWidth = static_cast<f32>(screenW);
+        Rect(frameLeft, 0.0f, frameRight, PortTitleBar::kBandBottom, 0xFF000000u);
         for (s32 y = static_cast<s32>(PortTitleBar::kTop); y < static_cast<s32>(PortTitleBar::kBottom); y++)
         {
-            Rect(PortTitleBar::LeftAt(static_cast<f32>(y)), static_cast<f32>(y), PortTitleBar::kRight, static_cast<f32>(y + 1),
-                 PortTitleBar::kRgba);
+            Rect(PortTitleBar::LeftAt(static_cast<f32>(y), frameLeft, frameWidth), static_cast<f32>(y), frameRight,
+                 static_cast<f32>(y + 1), PortTitleBar::kRgba);
         }
     }
     if (designW > 0 && designH > 0)

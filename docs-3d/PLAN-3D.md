@@ -2255,3 +2255,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `build_weapon.py` dokłada `PED_LIFT` do `wpn_*.glb` (pickupy bez zmian), `SUPPORT_POSED_LIFTED` w kontroli
      podpory; bbox −0.0196..0.3839 → 0..0.4035. Twarz: linia rzęs na górnej powiece (materiał włosów, +168 tris)
      i ucho z antyhelicą + płatkiem (+232 tris). Pęd 34 156 → 34 556 tris.
+763. Belka tytułowa do krawędzi ekranu: `title_bar.hpp` liczy margines z szerokości ramki (`kMargin × frameWidth/640`,
+     `LeftAt(y, frameLeft, frameWidth)`), a `PortFrontend::Page` i `DrawPageHeader` rysują belkę od zaokrąglonego
+     lewego końca do prawej krawędzi ekranu (front i pauza; 4:3 bez zmian). Dźwięk wstrzymany na czas obrazka
+     ładowania: `port_HoldAudio(bool)` (`sAudioHeld` w `miles.cpp`) — `PortLoading::Begin` wstrzymuje, a
+     `PortLoading::AfterFlip()` (z `Vid_FlipBuffers`) puszcza z pierwszym kadrem gry po `Finish` (po wypieku świata
+     3D), z rampą 25 ms i wyzerowanym `sMixedUntil`; `Ramp` wchodzi od zera, więc start próbki/strumienia nie
+     trzaska (7.5 ms). Zmierzone 2400×1080: belka do x = 2399 na wszystkich stronach; przechwyt audio 1280×720:
+     cisza 3.89–5.59 s, log `Audio: mix released with the first game frame`, pierwszy milisekundowy szczyt 0.0029.

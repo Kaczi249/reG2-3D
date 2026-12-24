@@ -26387,3 +26387,39 @@ weapon GLBs rebuilt (6 436 tris, budget 900, all support gaps unchanged). `tools
 4599): `[models3d] 138 models, 564615 triangles, 0 failed`; hero TPP shots at dist 0.85 (face) and 1.5 / pitch 0.15
 (feet on the pavement), the stand on the y = 0 quad, the pistol in the fist, the smoke hand at the mouth and the
 prone collapse all rendered after the change.
+
+## Turn 763 — the red title bar runs to the screen's edges, and the mix is held until the loading picture is gone
+
+**The bar's width.** Since turn 742 the bar was the 640-pixel page's own (`x 15..640` of the design), so on a
+widescreen it stopped where the page box ends — the black band carried on to the right edge and the left cap sat at
+the page's edge, not the frame's. `port/src/title_bar.hpp` now takes the frame: `kMargin` 15 design rows scaled by
+`frameWidth / 640`, and `LeftAt(y, frameLeft, frameWidth)` — the same half-circle cap of radius 17.5 about
+`(frameLeft + margin + 17.5, 26.5)` — while the bar itself runs to the caller's frame right edge. At 4:3
+(`frameWidth` 640, `frameLeft` 0) that is the frontend art's own bar to the pixel.
+- `port/src/frontend_page.cpp: PortFrontend::Page`: the header block switches to the page mapping first, then draws
+  the band and the bar across the whole logical frame (`pageX = (screenW - designW) / 2`, the frame spanning
+  `-pageX .. designW + pageX`), which covers the stretched split pages and the single pages (`RedBar_16`,
+  `HiScoresDisplay_12`) alike.
+- `port/src/pause_menu_gta2.cpp: DrawPageHeader`: the screen is `left * 2 + 640 * scale` wide, so the bar is drawn in
+  that width with `frameWidth = width / scale` (the 640-wide design stretched, as the frontend's pages are).
+- Measured at 2400×1080: the PLAY page, OPTIONS and VIEW HIGH SCORES in the frontend and the pause MAP and PAUSE MENU
+  pages all have red bar pixels in the last column (`x = 2399`), the cap starting at `x = 56` (25 design rows =
+  15 × 1067/640), the title unchanged at `x = 562` (`480 + 35 × 2.25`).
+
+**The sound before the loading picture goes.** The loading screen ends with `PortLoading::Finish` (900 ms hold + 120),
+then the first game logic step (`ExecuteGameTimed`) opens the mission's vocal and the radio station while the first
+`gGame_0x40->Draw()` bakes the 3D world for most of a second — the loading picture was still on screen with the sound
+already playing. `port_HoldAudio(bool hold)` (`port/compat/src/port_platform.hpp`, `miles.cpp`) holds the mix:
+`AudioCallback` mixes no source, keeps `sMixedUntil` where it was and zeroes the buffer while held.
+`PortLoading::Begin` sets the hold (also when there is no loading picture); `Finish` sets `sReleaseFlip`, and
+`PortLoading::AfterFlip()` — called from `Vid_FlipBuffers` after the present — releases it on the first flip after
+Finish, i.e. the game's own first frame. The release ramps the output in over 25 ms (`sHoldGain`) and resets
+`sMixedUntil` so the sounds started during the hold begin at the start of the first released buffer.
+- **The click.** `Ramp(current, target)` returned the target at once for `current < 0`, the "not mixed yet" value, so
+  a started sample or stream jumped from 0 to its full gain in one frame. It now ramps in from 0 (the same 7.5 ms
+  `kRampFrames` ramp a volume change uses): every start — game sounds, frontend sounds, weather, mixtape — fades in.
+- Measured (1280×720, `SDL_AUDIODRIVER=disk`, `input 40:Return:2,90:Return:2`): the capture is silent from 3.89 s
+  (the frontend's own sound ends) to 5.59 s and the log shows `Audio: mix held for the loading screen` … `Loading:
+  done, hold 900 ms` … 66 lines of the 3D world bake … `Audio: mix released with the first game frame`. At the onset
+  the peak in the first millisecond is 0.0029 rising over ~25 ms, where before the first frame jumped to −0.0516
+  within three samples.

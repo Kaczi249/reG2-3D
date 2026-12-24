@@ -1,6 +1,7 @@
 // The video DLL's Vid_* API on top of VidSystem, with an OpenGL ES context on the game's SDL window,
 // and the registration of the built-in render and video DLLs.
 #include "port_platform.hpp"
+#include "../../src/loading.hpp" // PortLoading::AfterFlip (reG2-3D turn 763)
 #include "../../net/eval/sim_bench.hpp"
 #include "../../renderer/gl_context.hpp"
 #include "../../renderer/vid_system.hpp"
@@ -654,6 +655,7 @@ VID_EXPORT void GTA2_CC Vid_FlipBuffers(SVideo* pVideo)
         // In game nothing writes the CPU surface (movies play outside games); scanning it is costly on the 3DS.
         pSys->Flip(!port_GameRunning());
         LogFirstFrames();
+        PortLoading::AfterFlip(); // reG2-3D (turn 763): the held mix starts with the first game frame
     }
     port_MouseEndFrame();
     static unsigned sFlips;

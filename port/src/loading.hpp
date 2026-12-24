@@ -20,6 +20,9 @@ bool DrawPage();
 void Begin();
 void Progress(f32 fraction);
 void Finish();
+// reG2-3D (turn 763): called from Vid_FlipBuffers after the frame is presented; the first flip after Finish is the
+// game's own frame (the loading picture's flips come before), and the mixer held since Begin goes on with it.
+void AfterFlip();
 
 // True from Begin to Finish: the frames drawn then are the loading screen, not the game's, so the top-down lighting
 // pass must stay out of them (its level bake needs the booted map, and Begin's frame is drawn before BootGame).

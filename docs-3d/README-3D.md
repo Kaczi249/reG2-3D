@@ -7443,3 +7443,21 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   the same bar in the page box (the pause canvas sits 10 design rows under the screen's box) with the title in
   `PortMenu::DrawPageTitle` (`gFrontendTitleFont`, palette 5, absolute screen coordinates so the MAP page has it too)
   and the GTA2 logo on the bar's right end.
+
+## Turn 763 — the red title bar to the screen's edges, and the mix held while the loading picture is up
+
+- **The bar spans the frame.** `port/src/title_bar.hpp`: `kMargin` 15 design rows scaled by `frameWidth / 640` and
+  `LeftAt(y, frameLeft, frameWidth)` (the cap is still a half circle of radius 17.5, now about
+  `frameLeft + margin + 17.5`); the bar runs from that cap to the frame's right edge. `PortFrontend::Page`
+  (`frontend_page.cpp`) draws the band and the bar in the page mapping across `-pageX .. designW + pageX`
+  (`pageX = (screenW - designW) / 2`, `port_FrameScreenSize`) and `PortPauseMenuGta2::DrawPageHeader` in the screen's
+  own width (`left * 2 + 640 * scale`, `frameWidth = width / scale`). 4:3 is unchanged (the art's own bar).
+- **The mixer is held while the loading screen is up.** `port_HoldAudio(bool hold)` (`port_platform.hpp`,
+  `miles.cpp`, `sAudioHeld`): `AudioCallback` mixes nothing and writes silence while held. `PortLoading::Begin` holds
+  it, `PortLoading::AfterFlip()` (from `Vid_FlipBuffers`) releases it on the first frame presented after `Finish` —
+  the game's own first frame, after the 3D world bake — so the mission's vocal and the radio station the first logic
+  step opens no longer sound while the loading picture is still on screen. The release ramps the output in over
+  25 ms (`sHoldGain`) and clears `sMixedUntil`, so sounds started during the hold begin at the head of the first
+  released buffer. Log lines: `Audio: mix held for the loading screen`, `Audio: mix released with the first game frame`.
+- **No click at a sound's first frame.** `Ramp` (`miles.cpp`) ramps in from 0 instead of jumping to the target while
+  `current < 0`, so a started sample, stream, weather voice or mixtape track fades in over `kRampFrames` (7.5 ms).

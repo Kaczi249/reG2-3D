@@ -376,15 +376,15 @@ void DrawPageHeader(f32 scale, f32 left, f32 top, const wchar_t* title)
     }
 
     // reG2-3D (turn 742): the header the frontend's pages draw too — the black band across the top of the screen and the
-    // one red title bar in the page's 640-wide box, its title at the bar's left end. The pause canvas' top sits 10 design
-    // rows under the screen's 480-tall box (pause_menu.cpp's menuTop), taken off here.
+    // one red title bar, from its cap (a margin that grows with the frame) to the right edge of the screen; turn 763. The
+    // pause canvas' top sits 10 design rows under the screen's 480-tall box (pause_menu.cpp's menuTop), taken off here.
     const f32 boxTop = top - 10.0f * scale;
-    const f32 width = left * 2 + PortTitleBar::kRight * scale;
+    const f32 width = left * 2 + 640.0f * scale; // the screen's width in pixels
+    const f32 frameWidth = width / scale;        // and in design rows (the 640-wide design stretched over it)
     Rect(0.0f, 0.0f, width, boxTop + PortTitleBar::kBandBottom * scale, 0x000000);
-    const f32 barRight = left + PortTitleBar::kRight * scale;
     for (s32 y = static_cast<s32>(PortTitleBar::kTop); y < static_cast<s32>(PortTitleBar::kBottom); y++)
     {
-        Rect(left + PortTitleBar::LeftAt(static_cast<f32>(y)) * scale, boxTop + y * scale, barRight,
+        Rect(PortTitleBar::LeftAt(static_cast<f32>(y), 0.0f, frameWidth) * scale, boxTop + y * scale, width,
              boxTop + (y + 1) * scale, PortTitleBar::kColour);
     }
     PortMenu::DrawPageTitle(title, left + PortTitleBar::kTitleX * scale, boxTop + PortTitleBar::kTitleY * scale, scale);

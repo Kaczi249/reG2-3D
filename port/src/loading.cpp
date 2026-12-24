@@ -17,6 +17,8 @@ void port_FrameSize(int* pW, int* pH);
 void port_SetFrontendRendering(bool on);
 // reG2-3D: the frontend's widescreen frame: the design stretched over the whole frame for the picture (frontend_page.cpp).
 void port_FrontendStretch(bool stretched);
+// reG2-3D (turn 763): the mixer held silent while the loading picture is up (port_platform.hpp / miles.cpp).
+void port_HoldAudio(bool hold);
 #endif
 
 namespace PortLoading
@@ -43,6 +45,8 @@ struct Art
 Art sArts[kNumArts] = {{}, {}, {}, {}};
 s32 sArt = -1; // the picture of this boot (chosen once, new on the next boot)
 bool sActive;
+bool sHold;        // the mixer is held until the loading picture is off the screen (turn 763)
+bool sReleaseFlip; // Finish is done: the next frame presented is the game's, the mix goes on with it
 bool sPageLogged;
 bool sMissingLogged;
 f32 sShown;
@@ -283,6 +287,15 @@ void Begin()
     {
         return;
     }
+    // reG2-3D (turn 763): the mix is held silent from here until the first game frame is on the screen: the level boot
+    // opens the mission's vocal and the radio station before the 3D world is baked, which takes most of a second, so
+    // the sound used to start while the loading picture was still up.
+    if (!sHold)
+    {
+        sHold = true;
+        sReleaseFlip = false;
+        port_HoldAudio(true);
+    }
     SelectArt();
     if (sArt < 0)
     {
@@ -325,6 +338,7 @@ void Finish()
 {
     if (!sActive)
     {
+        sReleaseFlip = sHold; // no picture was drawn (no art): the hold still ends with the game's first frame
         return;
     }
     const f32 start = sShown;
@@ -354,6 +368,19 @@ void Finish()
     sShown = 1.0f;
     sArt = -1; // the next boot picks again
     sPageLogged = false;
+    sReleaseFlip = sHold;
+}
+
+// reG2-3D (turn 763): the first frame presented after Finish (Vid_FlipBuffers) is the game's, once its world is baked
+// and drawn: the held mix goes on with it.
+void AfterFlip()
+{
+    if (sReleaseFlip)
+    {
+        sReleaseFlip = false;
+        sHold = false;
+        port_HoldAudio(false);
+    }
 }
 
 bool Active()
@@ -375,6 +402,10 @@ void Progress(f32)
 }
 
 void Finish()
+{
+}
+
+void AfterFlip()
 {
 }
 

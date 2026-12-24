@@ -66,6 +66,8 @@ void port_GameAway();
 // Android: the sound's focus lost to a call or another app's audio (GameActivity), and the mixer paused meanwhile.
 bool port_AudioFocusLost();
 void port_PauseAudio(bool pause);
+// reG2-3D (turn 763): holds the mix silent and frozen (the loading screen), and lets it on with a short ramp in.
+void port_HoldAudio(bool hold);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): stops the mixer and closes its device stream before the process exits (miles.cpp).
 void port_ShutdownAudio();
 // The OpenGL ES context was lost while in the background and SDL made a new one: the renderer rebuilt on it.
