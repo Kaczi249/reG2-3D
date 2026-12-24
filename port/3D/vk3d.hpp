@@ -96,6 +96,11 @@ struct WorldParams
     // and redraws the lamp atlas every frame, so it asks for one at a time (the map sizes still come from the frame
     // rows, so the shadow cache is not rebuilt between them).
     int mShadowMask;
+    // Turn 734: the lamp walk this frame was governed by a slot mask (the Vulkan-only 3D view's lamp loop, which
+    // walks only the tiles that are due): one bit per slot walked. A slot whose bit is clear keeps the tile it has
+    // — its cached key is not touched, so the first frame it is walked again compares against the tile's own casters.
+    unsigned int mLampCaptureMask;
+    bool mLampCaptureMasked;
     // Turn 479: record the shot (and its submit into the queue) but leave the wait to the next shot's submit, which
     // sends both command buffers in one submission and waits once — the frame path's reflection shot, followed by
     // the colour pass that samples the mirror: one GPU round trip a frame instead of two. A shot with no picture to

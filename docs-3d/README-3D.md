@@ -2176,6 +2176,18 @@ readback copies the mapped staging buffer once into `sVkFramePixels`, which keep
 14.7 MB allocation, no second copy): 2.2–3.8 → 1.1–1.4 ms. `REG2_3D_VULKANFRAMEDBG=1` splits the shot's `gpu` time
 into `record` (0.2–0.3 ms for a 2560×1440 shot) and `wait`.
 
+**Night lamps, turn 739.** The lamps' shadow tiles (up to 16 in a 4x4 atlas, 1024² each) were all redrawn every
+night frame in Vulkan: a tile is invalidated as soon as any caster in its pool moves, and the Vulkan-only capture
+walk is the only source of the lamp passes' casters, so the GL path's "untouched tile is free" trick cannot apply
+as it is. The 3D view's lamp loop now walks a tile whose casters alone moved once every `REG2_3D_VKLAMPPERIOD` frames
+(default 4, staggered by slot) and keeps a slot it left out in the frame's capture mask out of the Vulkan draw
+(`PortPass3D::LampCaptureMask` → `WorldParams::mLampCaptureMask`); a tile whose light moved (another lamp in the
+slot, a driving headlight) is always walked at once. In-process A/B: the reflection shot's shadow GPU stage
+2.67 → 2.04 ms, the `lamp shadows` CPU pass 0.79 → ~0.2 ms. The shared shadow shader (`core.glsl`) also swapped the
+Vogel disk's per-tap `sqrt`/`sin`/`cos` for a constant table (`kVogelDisk`) rotated per pixel — same offsets, 2
+trig ops a lookup instead of 24 (neutral on the desktop GPU; kept for the weaker targets) — and dropped the dead
+`gShadowDbg` writes.
+
 **Vulkan capture walk, turn 727.** In Vulkan-only mode (`VulkanOnly()`, the default with the RENDERER = VULKAN) the
 GL model/sprite loop is a capture walk only — it feeds the per-draw uniform tracking and the Vulkan draw lists, the
 GL picture is never rasterised — and since turn 727 it issues no GL call at all (`sModelSkipGl`, `SkipGlScope`,
@@ -4614,6 +4626,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_MODELSHOTDBG=1` | debug: logs what the V2 model capture held (draws, skinned draws, textures) on every `vkmodels` |
 | `REG2_3D_MODELSKIPGL=0` | turn 727: in Vulkan-only mode the model/sprite draw loop is only a capture walk and issues **no** GL calls (program, textures, samplers, blend/depth, per-instance uniforms are all skipped; the uniform tracking and draw capture still run). `=0` restores the old walk that made every GL call for an A/B — read per call, so the test API's `env` flips it live |
 | `REG2_3D_VKFRAMEDUMP=<prefix>` | turn 727: dumps the Vulkan frame path's own readback (`sVkFramePixels`, the picture the composite receives) as `<prefix>.NNNNN.png` — frame 30 and every 400th after it. Needs `REG2_3D_VKSHARED=0` (the shared dma-buf frame never comes back through the CPU). The way to see the Vulkan picture of an ordinary frame while Open item 41 (`shot` in Vulkan-only mode) is open |
+| `REG2_3D_VKLAMPPERIOD=<n>` | turn 739: in Vulkan-only mode a lamp shadow tile whose casters moved is walked (captured) once every `n` frames (default **4**, staggered by slot: `(frame + slot) % n == 0`), so a quarter of the lamp tiles are redrawn a frame instead of all of them; a tile whose light moved is always walked at once and a tile nothing changed in is skipped as before. `=1` walks every due tile every frame (the pre-turn-739 behaviour, read per slot so the test API's `env` flips it live). Night: the reflection shot's shadow GPU stage 2.67 → 2.04 ms |
 | `REG2_3D_SHADELO=<0..1>` | sun shape floor: shadow and wall turned away from the sun (default **0,50** by day, 0,82 at night — turn 147 raised the shadow from 0,70); `1.0` = no shape (flat light like in top-down) |
 | `REG2_3D_AMBIENTHEMI=<0..3>` | turn 549: the weight of the ambient global illumination (sky irradiance × baked sky visibility on the upper hemisphere, ground bounce on the lower; see the level-ambient row in the shading table). **0** = the flat top-down ambient only, **1** (default) as shipped, up to 3 to compare; Vulkan only |
 | `REG2_3D_SUNZ=<0..1>` | lowest sun height (sin of elevation), default **0,78** (turn 156; previously 0,35 — with a low sun the whole street lay in shadow and in top-down no shadow was visible); at 0,10 (old) at 18:00 the whole street lay in the buildings' shadow |

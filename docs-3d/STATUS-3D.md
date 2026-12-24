@@ -25654,3 +25654,59 @@ triangles, 0 failed`; the shot shows the Eddy with the fenders on the sprite's o
 art's 28; capping it is the rejected item above); the nose and tail rows (over 13-19 px² on the Z-Type) are the
 plan's z-centring shift — the model's box is longer in front than behind (front overhang median 4.0 art px against
 rear 2.58, so the bbox centre sits 0.71 px forward), which is the same for the whole fleet.
+
+## Turn 739 — night lamps: a quarter of the shadow tiles a frame (Vulkan), and the shadow lookup without per-tap trig
+
+**What was measured first** (hidden Vulkan run, night 22 h, `tp 90 96 tpp yaw 0 pitch -0.06 dist 4`, `REG2_3D_VKGPU=1`,
+`REG2_3D_VULKANFRAMEDBG=1`, `REG2_3D_VKNODEFER=1` so each shot reports its own GPU stages):
+
+- the colour pass `sky+world` stage is **2.85–2.99 ms** with the lamp shadows on and **1.40 ms** with
+  `REG2_3D_NOSHADOWMAPS=1`: the lamps' 12-tap PCF sampling in the world fragment shader is ~1.5 ms of the night
+  frame's GPU time (the sun/moon's own shadow taps cost ~nothing at this view);
+- the frame's 18 shadow passes (near 8192² + 15 lamp tiles 1024², `shadow passes drew 3187–3253 world batches in 18
+  passes (far 0, near 1, lamp 1)`) are all redrawn **every frame**: `CasterPassHash` changes as soon as any caster in
+  a pool moves (pedestrians walk, cars drive), so the Vulkan shadow cache never hits for a tile with a moving body.
+  The reflection shot (the first shot of the frame, which carries the shadow passes) spent **2.35–2.67 ms** there,
+  ~1.3 ms of it the near cascade and ~1.35 ms the 15 lamp tiles.
+
+**Fix 1 — the lamp walk walks only the tiles that are due** (`port/3D/frame3d.cpp`, the 3D view's lamp shadow loop;
+`port/3D/pass3d.hpp/.cpp`; `port/3D/vk3d.hpp/.cpp`). The GL path's tile cache skips an untouched tile for free
+because the GL pass it skips is its own work; in Vulkan-only mode the same walk *is* the capture the Vulkan lamp
+passes draw their casters from, so a skipped tile would only mean "last frame's casters" would be captured again.
+The walk is now governed by a slot mask and a redraw period:
+
+- a tile whose **light** moved (slot given to another lamp, a driving headlight, a flickering lamp) is walked at
+  once — its old depth map belongs to the old light's projection;
+- a tile whose **casters only** moved is walked once every `REG2_3D_VKLAMPPERIOD` frames (default **4**), staggered
+  by slot (`(sFrameCounter + slot) % period == 0`) so the due tiles spread over the frame's slots — a quarter of
+  them a frame instead of all 15;
+- a slot the walk leaves out stays out of the frame's capture mask: `EndLampShadowPass` sets its bit in
+  `sLampCapturedMask`, `BeginLampShadows`/`BeginModelCapture` clear the mask, `SetLampCaptureMasked(vkOnly)` says
+  the frame's walk is mask-governed and `LampCaptureMask` hands the mask to `WorldParams::mLampCaptureMask`
+  (`mLampCaptureMasked`) in `FillWorldParams`. `WorldShotBody` draws a lamp tile only when its bit is set
+  (`0xFFFF` when the frame is not mask-governed, i.e. the 2D view's shadow walk and everything in GL); a slot left
+  out keeps the tile it had and its cached key is not touched, so the frame it is walked again compares against the
+  tile's own casters.
+
+**Measured** (in-process A/B, `REG2_3D_VKLAMPPERIOD 1` versus the new period alternating in one process, 6 samples a
+side, `VKNODEFER=1`, the reflection shot's shadow GPU stage): period 1 **2.67** → period 4 **2.04 ms** (period 3:
+2.66 → 2.14, period 5: 2.60 → 1.90) — **−0.63 ms of GPU time a night frame**, and the `lamp shadows` CPU pass
+0.79 → 0.51 ms (period 3) with the final build reporting 0.12–0.25 ms. Shadow batches: 3253 → 2647 in the
+`[prof]` run and 2340–2870 in the `VKCASTDBG` run (~6 of 16 lamp tile passes drawn a frame; the machine was under
+heavy load from the parallel sessions throughout — the other game instances kept the GPU at 64–98 % — so only the
+interleaved same-process A/B numbers are quoted).
+
+**Fix 2 — the shadow disk's per-tap trig is a constant table** (`port/3D/shader/core.glsl`). The 3D view's sun and
+lamp Vogel disks recomputed `sqrt(fi / taps)` and `cos/sin(float(i) * 2.39996323 + ang)` **inside every tap** (the
+loop stays rolled in the SPIR-V: 24 SFU ops per shadow lookup, on both sun cascades and on every lamp pool, per
+pixel). `kVogelDisk[REG2_PCF_TAPS]` now holds the disk's unit vectors as constants (`r * (cos, sin)` of each tap's
+own angle, per kernel size 12/6) and the pixel's noise angle is one `cos/sin` pair plus a rotation per tap
+(`vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca)`), mathematically the same offsets. The dead `gShadowDbg` writes
+inside both loops (and in `SceneShadow`) are gone — nothing read the variable. SPIR-V: 20 Sin/Cos ops as before but
+none of them inside the tap loops, `Sqrt` 5 → 3. **On the desktop GPU it measured neutral** (old and new SPIR-V
+swapped in place, same binary, night: colour `sky+world` 2.98 vs 2.99 ms; tested with `glslc`-compiled copies in
+`release/release-linux/shaders/`) — kept for the ALU-limited targets (phone, iGPU) and the removed dead code.
+
+**Verification**: Vulkan night `vkpost` renders the same street (lamps, cars, pedestrians, shadows); the GL renderer
+is unchanged by the lamp walk (`REG2_3D_VULKAN=0` night run: `lamp shadows 2.8–5.0 ms`, GL draws its own tiles,
+`shot` correct). Open item 41 (`shot` in Vulkan-only mode) is still open.

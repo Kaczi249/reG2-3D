@@ -218,6 +218,14 @@ bool BeginLampShadowPass(int slot);
 void EndLampShadowPass();
 bool LampShadowPass();
 int LampShadowPassSlot();
+// Turn 734: which lamp slots were walked this frame. In Vulkan-only mode the 3D view's lamp loop (frame3d, the
+// lamp shadow section) walks only the tiles that are due — a tile whose light moved every frame, a tile whose
+// casters moved once every REG2_3D_VKLAMPPERIOD frames (3) — because the walk is the capture the Vulkan shadow
+// pass draws its casters from, so a skipped tile is not recaptured for nothing. SetLampCaptureMasked(true) says
+// this frame's walk is governed by that mask; LampCaptureMask then reports the bits of the slots actually walked
+// (EndLampShadowPass), and the Vulkan backend keeps the tile of every slot whose bit is clear.
+void SetLampCaptureMasked(bool on);
+bool LampCaptureMask(unsigned int* pMask);
 GLuint LampShadowTexture();
 // Where the current lamp pass is centred and how far its reach goes, for the geometry cull of that pass.
 Vec3 LampShadowCentre();

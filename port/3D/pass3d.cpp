@@ -402,6 +402,9 @@ GLuint sLampShadowFbo;
 GLuint sLampShadowTex;
 bool sLampShadowCreated;
 bool sLampShadowPass;
+// Turn 734: the lamp slots walked this frame (see pass3d.hpp) and whether the walk is mask-governed.
+unsigned int sLampCapturedMask;
+bool sLampCaptureMasked;
 int sLampPassSlot = -1;
 struct LampSlot
 {
@@ -1896,6 +1899,8 @@ int BeginLampShadows(const Vec3& centre)
     }
     sLampShadowPass = false;
     sLampPassSlot = -1;
+    sLampCapturedMask = 0;
+    sLampCaptureMasked = false;
     if (!sReady || sDynamicCount <= 0)
     {
         return 0;
@@ -2221,8 +2226,26 @@ void EndLampShadowPass()
     gl.glDisable(GL_POLYGON_OFFSET_FILL);
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (sLampPassSlot >= 0 && sLampPassSlot < kLampShadowSlots)
+    {
+        sLampCapturedMask |= 1u << sLampPassSlot;
+    }
     sLampShadowPass = false;
     sLampPassSlot = -1;
+}
+
+void SetLampCaptureMasked(bool on)
+{
+    sLampCaptureMasked = on;
+}
+
+bool LampCaptureMask(unsigned int* pMask)
+{
+    if (pMask)
+    {
+        *pMask = sLampCapturedMask;
+    }
+    return sLampCaptureMasked;
 }
 
 bool LampShadowPass()
@@ -3612,6 +3635,8 @@ void FillWorldParams(PortVk3D::WorldParams* pVk)
     // this shot (the vkreflect path renders it on its own).
     pVk->mWithReflection = PortVkModels::HasReflectionFrame();
     pVk->mFrame[14][3] = pVk->mWithReflection ? 1.0f : 0.0f; // uReflectionOn
+    // Turn 734: the lamp tiles this frame's walk captured; the backend keeps the tile of any slot left out.
+    pVk->mLampCaptureMasked = LampCaptureMask(&pVk->mLampCaptureMask);
 }
 } // namespace
 #endif
@@ -3794,6 +3819,10 @@ bool VulkanShadowMaps(int mask)
 
 void BeginModelCapture()
 {
+    // Turn 734: a new frame — its lamp walk starts with no slot captured and no mask in charge (BeginLampShadows
+    // clears the same state; this covers a frame whose lamp loop does not run at all).
+    sLampCapturedMask = 0;
+    sLampCaptureMasked = false;
 #if defined(REG2_VK3D)
     // vkmodels: called at the top of the 3D frame (before the shadow passes), so the capture holds the depth passes'
     // casters and the colour pass's draws of one frame.

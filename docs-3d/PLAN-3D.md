@@ -2115,3 +2115,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      średnia floty 0.9735 → 0.9757, 437 883 tris, audyty 0/0, ukryty bieg 0 błędów. Odrzucone: lift płaskiej flanki
      0.25/0.0 (0.9761/0.9764, ale 040 10/6 par przecięć), cap kadłuba na obrysie (+0.008, 001 6 par).
      Zostaje: kadłub przy drzwiach = spłaszczona stacja × 0.84 oraz przesunięcie pudła modelu w planie (−0.71 px).
+
+739. Nocne latarnie w Vulkanie: przejście modeli do cieni latarni chodzi tylko po kaflach, które są „due" — kafel z
+     przesuniętym światłem od razu, kafel z samymi poruszonymi kasterami raz na `REG2_3D_VKLAMPPERIOD` klatek
+     (domyślnie 4, przesunięte po slotach), a slot pominięty zostaje poza maską capture'u ramki
+     (`PortPass3D::SetLampCaptureMasked`/`LampCaptureMask` → `WorldParams::mLampCaptureMask`, `vk3d` rysuje kafel
+     tylko z ustawionym bitem). A/B w jednym procesie: etap shadow reflection-zrzutu 2.67 → 2.04 ms GPU (−0.63 ms
+     nocy), przejście `lamp shadows` CPU 0.79 → ~0.2 ms, 15 → ~6 kafli na ramkę. `core.glsl`: Vogel-dysk z tabeli
+     `kVogelDisk` + obrót na piksel zamiast sin/cos na każdy tap (24 → 2 SFU na lookup) i usunięte martwe zapisy
+     `gShadowDbg`; na desktopowym GPU neutralne (2.98 vs 2.99 ms), zostaje pod słabsze GPU.

@@ -3929,6 +3929,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                            !farSunDrifted);
     const bool drawNear = nearSlice >= 0 && o.mNearFramebuffer &&
                           !(shadowCaching && sShadowCache.mNearFresh && sShadowCache.mNearKey == nearKey);
+    // Turn 734: the frame's lamp walk may have left slots out — in Vulkan-only mode the 3D view's lamp loop walks
+    // only the tiles that are due (a third of those whose casters moved, every one whose light moved; frame3d's
+    // LampTileRedrawPeriod), because the walk is the capture the lamp passes draw their casters from. A slot not
+    // walked this frame has no captured casters, so its key cannot be compared: it simply keeps its tile.
+    const unsigned int lampCaptureMask = params.mLampCaptureMasked ? params.mLampCaptureMask : 0xFFFFu;
     bool drawLamp[16] = {};
     bool anyLamp = false;
     for (int slot = 0; slot < 16; slot++)
@@ -3937,7 +3942,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             continue;
         }
-        drawLamp[slot] = o.mLampShadowFramebuffer != VK_NULL_HANDLE &&
+        drawLamp[slot] = o.mLampShadowFramebuffer != VK_NULL_HANDLE && ((lampCaptureMask >> slot) & 1u) != 0 &&
                          !(shadowCaching && sShadowCache.mLampFresh[slot] && sShadowCache.mLampKey[slot] == lampKey[slot]);
         anyLamp = anyLamp || drawLamp[slot];
     }

@@ -10332,15 +10332,19 @@ void PresentTpp()
                 // Turn 734: a tile whose light moved (a slot given to another lamp, a headlight driving, a lamp
                 // flickering) is always walked at once — its old depth map belongs to the old light's projection.
                 // One whose casters alone moved waits its turn in Vulkan-only mode: the backend draws the tile from
-                // the casters this walk captures, so the walk cannot be skipped for free, but the tile can hold last
-                // frame's depth map for a frame or two (a body walks a few centimetres in 2–3 frames, and the lamp's
-                // shadow is a soft pool the eye reads from its edge). Every third slot a frame: ~4 of 16, so the
-                // lamp stage — 16 × 1024² tiles, ~170 world batches and the models of every pass each — costs a
-                // third of what it did. A slot left out stays out of the frame's capture mask, so its tile is kept.
+                // the casters this walk captures, so the walk cannot be skipped for free, but the tile can hold an
+                // older frame's depth map for a few frames (a body walks a few centimetres in 4 frames — ~36 ms at
+                // the night frame's rate — and the lamp's shadow is a soft pool the eye reads from its edge). Each
+                // slot is walked once every `period` frames (slot-staggered, so the due tiles spread evenly): with 4
+                // a quarter of the tiles a frame instead of all 15, and the lamps' shadow stage — the 1024² tiles,
+                // ~170 world batches and the models of every pass each — dropped from 2.67 to 2.04 ms of GPU time
+                // (measured with REG2_3D_VKGPU=1, REG2_3D_VKNODEFER=1, night view). REG2_3D_VKLAMPPERIOD=1 walks
+                // every due tile every frame as before. A slot left out stays out of the frame's capture mask
+                // (PortPass3D::LampCaptureMask), so the backend keeps its tile.
                 if (PortPass3D::ModelCaptureArmed() && sameSpot)
                 {
                     const char* pPeriod = getenv("REG2_3D_VKLAMPPERIOD");
-                    const int period = pPeriod && *pPeriod ? atoi(pPeriod) : 3;
+                    const int period = pPeriod && *pPeriod ? atoi(pPeriod) : 4;
                     if (period > 1 && ((sFrameCounter + slot) % period) != 0)
                     {
                         lampsSkipped++;

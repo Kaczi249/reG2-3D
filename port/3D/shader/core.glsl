@@ -365,7 +365,6 @@ float ShadowCoordAt(vec3 world, vec3 centre, float extent, vec2 depthRange, out 
 // - the old slope-scaled one grew to half a block at the sun's 0.35 elevation and swallowed every shadow shorter
 // than that (a kerb, a fence, a low wall, a person's legs). One function for both maps: the near cascade of the
 // 3D view runs it with its own extent, depth range and texel size.
-vec3 gShadowDbg = vec3(0.0);
 // The rasterised facet normal, taken once per fragment in uniform control flow by each shader's main(). The
 // lamp bias needs the triangle's own plane (smoothed body normals lie about it), but computing dFdx/dFdy inside
 // the conditional/looped shadow lookup is undefined and wedged the AMD driver. Every main sets this before any
@@ -379,6 +378,23 @@ vec3 gFacetNormal = vec3(0.0, 0.0, 1.0);
 #define REG2_PCF_TAPS 12
 #else
 #define REG2_PCF_TAPS 6
+#endif
+// Turn 734: the disk's unit vectors as a constant table, turned per pixel by the noise angle — the loop used to
+// recompute sqrt and a sin/cos pair of `float(i) * 2.39996323 + ang` for every tap (24 SFU ops per shadow lookup,
+// on the sun's two cascades and on every lamp's pool, every pixel) and glslc cannot fold them because `ang` is
+// per pixel and the loop stays rolled. The table holds r * (cos, sin) of each tap's own angle; the pixel's turn
+// is one sin/cos pair and a rotation per tap, mathematically the same offsets. The two tables differ
+// only in r = sqrt((i + 0.5) / taps).
+#if REG2_PCF_RADIUS >= 2
+const vec2 kVogelDisk[REG2_PCF_TAPS] = vec2[REG2_PCF_TAPS](
+  vec2(0.2041241, 0.0000000), vec2(-0.2606993, 0.2388219), vec2(0.0399042, -0.4546878),
+  vec2(0.3285945, 0.4285934), vec2(-0.6030114, -0.1066642), vec2(0.5712250, -0.3633666),
+  vec2(-0.1910636, 0.7107470), vec2(-0.3643790, -0.7015896), vec2(0.7905567, 0.2887100),
+  vec2(-0.8224425, 0.3394923), vec2(0.3964716, -0.8472368), vec2(0.2929824, 0.9340742));
+#else
+const vec2 kVogelDisk[REG2_PCF_TAPS] = vec2[REG2_PCF_TAPS](
+  vec2(0.2886751, 0.0000000), vec2(-0.3686844, 0.3377451), vec2(0.0564331, -0.6430256),
+  vec2(0.4647029, 0.6061226), vec2(-0.8527869, -0.1508460), vec2(0.8078342, -0.5138780));
 #endif
 float ShadowIgn()
 {
@@ -417,18 +433,14 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
 #endif
     float radius = max(uShadowSoft, 1.0) * max(daySoft, 1.0) * (1.0 + 1.4 * widen) * 1.6;
     float ang = ShadowIgn() * 6.2831853;
+    float ca = cos(ang), sa = sin(ang);
     float soft = (2.0 * extent * texel) * radius / range;
     float lit = 0.0;
     for (int i = 0; i < REG2_PCF_TAPS; i++)
     {
-      float fi = float(i) + 0.5;
-      float r = sqrt(fi / float(REG2_PCF_TAPS));
-      float a = float(i) * 2.39996323 + ang;
-      vec2 offset = vec2(cos(a), sin(a)) * (r * radius) * texel;
+      vec2 v = kVogelDisk[i];
+      vec2 offset = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * (radius * texel);
       float depth = textureLod(map, uv + offset, 0.0).r;
-// REG2_3D_TDSHADOWVIEW=2 reads the map's own depth at the centre tap against the depth the receiver compares
-// with: "is the map holding the wrong surface here" (a shifted map, or a neighbour read as an occluder).
-      if (i == 0) { gShadowDbg.r = depth; gShadowDbg.g = z; }
       float d = depth - (z + offset.x * kx + offset.y * ky - bias);
       lit += clamp(0.5 + d / max(soft, 1e-5), 0.0, 1.0);
     }
@@ -464,9 +476,6 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
       vec2 g = vec2(float(x), float(y)) * spacing;
       vec2 offset = vec2(g.x * ca - g.y * sa, g.x * sa + g.y * ca) * texel;
       float depth = textureLod(map, uv + offset, 0.0).r;
-// REG2_3D_TDSHADOWVIEW=2 reads the map's own depth at the centre tap against the depth the receiver compares
-// with: "is the map holding the wrong surface here" (a shifted map, or a neighbour read as an occluder).
-      if (x == 0 && y == 0) { gShadowDbg.r = depth; gShadowDbg.g = z; }
 #ifdef REG2_VK_UNIFORMS
       float d = depth - (z + offset.x * kx + offset.y * ky - bias);
       lit += clamp(0.5 + d / soft, 0.0, 1.0);
@@ -490,7 +499,6 @@ float SceneShadow(vec3 world, vec3 n, float ndl)
   vec3 lifted = world + nn * 0.02;
   vec2 uv;
   float z = ShadowCoordAt(lifted, uLightCentre, uLightExtent, uLightDepth, uv);
-  gShadowDbg = vec3(z, uv.x, uv.y);
   float edge;
   float widen = uShadowNearTexel > 0.0 ? clamp((length(world - uEye) - 6.0) / 50.0, 0.0, 1.0) : 0.0;
 // The 3D view's near cascade: a tight 32-cell map over the character. Inside it the shadow is the top-down view's
@@ -695,13 +703,12 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
     float pool = clamp(length(uv * 2.0 - 1.0), 0.0, 1.0);
     float radius = (0.75 + 0.9 * pool) * (1.0 + 0.25 * uNight);
     float ang = ShadowIgn() * 6.2831853;
+    float ca = cos(ang), sa = sin(ang);
     float soft = (2.0 * tanHalf * v.z * uLampShadowTexel) * radius / range;
     for (int i = 0; i < REG2_PCF_TAPS; i++)
     {
-      float fi = float(i) + 0.5;
-      float r = sqrt(fi / float(REG2_PCF_TAPS));
-      float a = float(i) * 2.39996323 + ang;
-      vec2 off = vec2(cos(a), sin(a)) * (r * radius) * uLampShadowTexel;
+      vec2 v = kVogelDisk[i];
+      vec2 off = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * (radius * uLampShadowTexel);
       float depth = textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r;
       float d = depth - (z + off.x * kx + off.y * ky - bias);
       lit += clamp(0.5 + d / max(soft, 1e-5), 0.0, 1.0);
