@@ -55,7 +55,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `port/3D/lights3d.cpp`). |
 | `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `port/3D/maprenderer3d.cpp`). |
 | `Source/sound_obj.cpp` | 3 | synchronisation of `mnEmittingVolume` with `mnVolume` — 2D sound does not go silent in the 3D provider (turn 175). |
-| `Source/sprite.cpp` | 9 | `if (PortFrame3D::HideSprite(this)) return;` — a vehicle/corpse with a 3D model is drawn by the model pass, not as a sprite; before it a player's body that is not to be seen is left out (waiting for its restart, another player's INVISIBILITY). |
+| `Source/sprite.cpp` | 9 | `if (PortFrame3D::HideSprite(this)) return;` — a vehicle/corpse with a 3D model is drawn by the model pass, not as a sprite, and only leaves its tyre tracks and footprints of blood; before it a player's body that is not to be seen is left out (waiting for its restart, another player's INVISIBILITY). |
 | `Source/Object_5C.cpp` | 10 | `Object::UpdateMovementAndEffects`: the attached car-fire explosion takes the car sprite's own z instead of `Car::GetZPos()` (which adds a block while the car rises) — the flames stay on the car on a ramp (turn 754). |
 | `port/CMakeLists.txt` | 9 | `include(port/cmake3d.cmake)` at the end and the separate pause-menu header in both platform source lists. The rest of the 3D build (sources, zlib, asset staging) is in **`port/cmake3d.cmake`** (new file). |
 | `port/compat/src/main.cpp` | 2 | include + `port_InstallWindowsCrashFilter()` in `main` (Windows SEH; implementation: `compat/src/crash_report.cpp`, new file). |
@@ -102,7 +102,8 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/resources/prompts_colour.png` | binary | the prompt atlas image extended with the arrow cells (turn 312). |
 | `port/resources/translations/*_ui.txt` | 564 | the texts of our own options, `[r2_344]` and on, and `[r2_261]` (the files have no comments, so no marker). |
 | `port/src/city_map.cpp` | 69 | pause-menu map integration (focus/keys/legend bounds). |
-| `port/src/blood_effects.cpp` | 144 | GORE: BIGGER POOLS, LONGER BLOOD, the length of the tracks; `DrawBlood` also puts the marks onto the 3D picture of the top-down view (`PortFrame3D::AddTopDownQuad`). |
+| `port/src/blood_effects.cpp` | 144 | GORE: BIGGER POOLS, LONGER BLOOD, the length of the tracks; `DrawBlood` also puts the marks onto the 3D picture (`PortFrame3D::AddTopDownQuad`); `Tracks`, the tyre tracks apart from `Draw`, for the 3D view. |
+| `port/src/blood_effects.hpp` | 2 | `Tracks`, the tyre tracks apart from `Draw`. |
 | `port/src/fire_smoke.cpp` | 28 | 3D/TPP hooks for the fire smoke layer. |
 | `port/src/frame_loop.cpp` | 114 | frame pacing / 3D frame hooks (`sSwapWaits` and the 3D provider path). |
 | `port/src/frame_loop.hpp` | 4 | declarations for the frame-loop hooks. |

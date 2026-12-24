@@ -7570,7 +7570,9 @@ bool HideSprite(void* pSprite)
 
 void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer)
 {
-    if (!sTopDown3D || !SkipsWorld2D() || !pTexture)
+    // In the 3D view only what lies on the ground: the cars and bodies are models there.
+    const bool onSprite = layer < 0;
+    if ((onSprite && !sTopDown3D) || !SkipsWorld2D() || !pTexture)
     {
         return;
     }
@@ -7582,10 +7584,10 @@ void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer)
         corners[i][2] = pVerts[i].u / static_cast<float>(pTexture->field_E_width);
         corners[i][3] = pVerts[i].v / static_cast<float>(pTexture->field_10_height);
     }
-    const bool onSprite = layer < 0;
-    PortModels3DDraw::AddFlatQuad(pTexture, corners, pVerts[4].z, static_cast<float>(pVerts[0].diff >> 24) / 255.0f,
-                                  onSprite ? sCardLift : 0.0f,
-                                  onSprite ? sCardDepthZ : static_cast<float>(layer) + 1.0f + 0.02f);
+    // There a mark has to win against the depth of the pool of blood it lies on; from above the order decides.
+    PortModels3DDraw::AddFlatQuad(pTexture, corners, pVerts[4].z + (sTopDown3D ? 0.0f : 0.002f),
+                                  static_cast<float>(pVerts[0].diff >> 24) / 255.0f, onSprite ? sCardLift : 0.0f,
+                                  onSprite ? sCardDepthZ : (sTopDown3D ? static_cast<float>(layer) + 1.0f + 0.02f : 0.0f));
 }
 
 // The top-down audit walk: the waypoint file the 3D self test takes, walked in the game's own view. It only

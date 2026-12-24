@@ -8882,8 +8882,8 @@ void Draw(const GLFuncs& gl)
                 // A world sprite card (a poster, a fire escape, a lamp) has no collision of its own: the third-person
                 // camera can slide into one and the card then fills the screen or covers the character. Skip the ones
                 // the eye is inside or right next to in the colour pass; the shadow pass keeps them, so shadows do
-                // not blink.
-                if (!depthPass)
+                // not blink. A flat one on the ground cannot: all marks of a texture are one card (AddFlatQuad).
+                if (!depthPass && !instance.mFlat)
                 {
                     const float dx = instance.mX - spriteCam.mEye.mX;
                     const float dy = instance.mY - spriteCam.mEye.mY;

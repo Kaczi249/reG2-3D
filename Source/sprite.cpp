@@ -1162,6 +1162,9 @@ void Sprite::Draw()
     // car, the strafe legs) comes from the rest of this function.
     if (PortFrame3D::HideSprite(this) && !PortFrame3D::TopDown3D())
     {
+        // reG2-3D: what it leaves on the ground lies in the 3D picture too
+        PortBloodEffects::Tracks(this);
+        PortBloodEffects::Feet(this);
         return;
     }
 #endif

@@ -17,6 +17,8 @@ void Hit(Car* pCar, Char* pChar, const Fix16_Point& impact);
 void Clean(Car* pCar);
 // In Sprite::Draw, just after the car's quad (gSpriteVerts): its blood, and its tyres through any pool of blood.
 void Draw(Sprite* pCarSprite);
+// reG2-3D: the tyres alone, for a car the 3D view draws as a model.
+void Tracks(const Sprite* pCarSprite);
 // In Sprite::Draw, just after a ped's quad: its feet through any pool of blood.
 void Feet(Sprite* pPedSprite);
 // A drop of a bullet's blood burst landing (Particle_4C::UpdateSimpleBallisticMotion_state_1): its sprite, particle
