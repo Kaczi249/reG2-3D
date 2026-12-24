@@ -6950,3 +6950,19 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   027 0.9822, Tow Truck 058 0.9639, Train 059 0.9777, Train Cab 060 0.9867, Pacifier 003 0.9762, Box Car 006
   +0.0038, Hot Dog vans 023-026 +0.0032..0.0039, TV Van/Van 067/068 +0.0027, Bus 011 and Karma Bus 086
   +0.0023/+0.0024; losses: Medicar 034 −0.0011, Train FB 061 −0.0003.
+
+### Car models: the hypercar's tail keeps the art's width; its exhausts balance the model on the plan (turn 727)
+
+- `tools/models/blender/build_car.py`, `build_threebox`, the `hypercar` branch (the Schmidt, 036): `tail_sink`'s
+  width factor is only the tip rounding now — `w = 1 − 0.75·tip²` over the last 4.5 % of the length — instead of
+  the cone (`1 − 0.86·kw^2.2` × a 0.35 tip factor), which narrowed the model's last ten rows to 11–17 art px
+  against the sprite's 20–22 (the art draws the shell 22 px half wide up to its last two rows, where only two 4 px
+  exhaust stubs stick out). The height sink (`1 − 0.52·kh^1.5`) is unchanged, so the side elevation is still the
+  teardrop.
+- the twin exhausts: their tip is `tail_z + _reach`, the front overriders' own reach (`bumper_params(0)` /
+  `bumper_guard_at`: the bar's bulge · the ellipse `out` at the guard's lowest chain point + the guard clearance
+  along the ellipse normal + the guard radius). The nose fittings overhang the front end plane by 4.7 px while the
+  tail stopped at +L/2, and the plan comparison centres the model on its bounding box, so every row was drawn 2 px
+  rearward; the pipes balance the box on the plan's own length.
+- Numbers: 036 only, plan IoU **0.9486 → 0.9662**, 8264 triangles (was 8252), slivers 358, crossings 0, fleet
+  394 041 triangles, slivers 17 036, plan IoU mean **0.9708**, audits 83/83 clean.

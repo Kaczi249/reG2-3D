@@ -24824,3 +24824,38 @@ T-shirt, bare arms), 20 rows × 8 columns — `player_labelled.png` 2560×9408 (
 earlier ×4 sheet in double resolution), `player_anims.png` 5650×8016 (the 24 animation runs left to right),
 `player_native.png` 320×840, `manifest.json` with the scaled pixel rectangles (standing = index 211, offset 53).
 Run 0.8 s. Docs: README-3D "player frame sheet" paragraph.
+
+## Turn 727 — the Schmidt's (036) tail is the wide shell the art draws, not a cone; its twin exhausts balance the model on the plan
+
+**What was wrong.** The Schmidt is the fleet's only `hypercar` body (`shape.body == "hypercar"`); its `tail_sink`
+narrowed the tail like a cone over the last quarter of the length — `w = 1 − 0.86·kw^2.2` × a tip factor — while
+the sprite draws the shell **22 art px half wide right up to its last two rows** (only two 4 px exhaust stubs
+stick out there: art rows 0-1 = 5.9 / 6.8 px, rows 2-3 = 20 / 20.9, rows 4-9 = 22). The model's last ten rows
+read 11.1 → 19.1 px against the art's 20-22: four of the model's worst plan rows (rows 2, 3, 4, 5 at −8.4 px per
+side, 61 px² of the 241 px² mismatch). Second fault: the model's bounding box is 5.4 px longer than the plan's
+length because the nose fittings overhang the front end plane — the bumper's D-section bulge + the chrome
+overriders (`car_chrome` to −0.4504 against L/2 = 0.4141) and the splitter — while the tail stops at +L/2, so the
+plan comparison, which centres the model on its bounding box, drew every row 2 px rearward (the nose rows 108-109
+came out 20.2 px wide against the art's 16.2 / 11.9).
+
+**Fix** (`tools/models/blender/build_car.py`, `build_threebox`, the `hypercar` branches):
+- `tail_sink`: the width factor is now just the tip rounding — `w = 1 − 0.75·tip²` over the last 4.5 % of the
+  length (0.25 of the half width at the very tip, where the art's stubs are) instead of the 0.86 cone plus 0.35
+  tip. The height sink (`1 − 0.52·kh^1.5`, `1 − 0.30·tip²`) is unchanged: the side elevation is still the teardrop.
+  Swept: cone 0.86/0.25/0.10/0.00 with tip 0.35..0.90 — the best is no mid-tail taper at all, only the tip.
+- the twin exhausts: their tip is no longer fixed at `tail_z + 0.004`; it reaches `tail_z + _reach`, the front
+  guard's own reach (the bar's bulge · the ellipse's `out` at the guard's lowest chain point + the guard clearance
+  along the ellipse normal + the guard radius) taken from `bumper_params(0)` / `bumper_guard_at`, so the bounding
+  box is centred on the plan's own length. (Measured reach 0.0337 m; the guard ring's real overhang is 0.0363 —
+  the 0.3 px gap costs 0.0006 IoU, a shared helper was not worth it.)
+
+**Measured** (only 036 rebuilds): plan IoU **0.9486 → 0.9662**, 8264 triangles (was 8252), slivers 358 (was 326),
+crossings 0, bounding box now symmetric (±0.4504 against L/2 0.4141). Fleet **394 041 triangles** (was 394 029),
+slivers 17 036, crossings 0, plan IoU mean **0.9706 → 0.9708**; `audit_car_models.py` 0 overhangs, `--doubles` 0
+sets, `--intersect` 0 pairs, `carcheck --all` 83/0, `test_build_car.py` passes. Sheet rendered (top view: the tail
+is the wide shell the art draws, the two pipes at its tip) and a hidden run on the model test stand
+(`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=36 REG2_3D_TESTSKIN=36`): the tail reads wide with the twin exhausts.
+
+**Tried and rejected (this turn):** the fleet-wide end cap to the *raw* end station (`min(smoothed[end],
+half_widths[end])` on top of turn 704's section cap): the section cap already sits at or below the raw station on
+all but three models — fleet mean unchanged at 0.9706, and the Pickup 040 and the U-Jerk 069 gain crossings.

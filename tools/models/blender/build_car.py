@@ -5456,12 +5456,15 @@ def build_threebox():
     def tail_sink(z):
         if shape != "hypercar" or z <= spine0:
             return 1.0, 1.0
-        kw = clamp((z - tail_body0) / max(1e-5, spine_end - tail_body0), 0.0, 1.0)
         kh = clamp((z - spine0) / max(1e-5, spine_end - spine0), 0.0, 1.0)
-        w = 1.0 - 0.86 * kw ** 2.2
-        h = 1.0 - 0.52 * kh ** 1.5
         tip = clamp((z - (spine_end - length * 0.045)) / max(1e-5, length * 0.045), 0.0, 1.0)
-        w *= 1.0 - 0.35 * tip * tip
+        # The plan's tail keeps its width: the art draws the Schmidt's shell 22 px half wide to its last two rows
+        # (only the two 4 px exhaust stubs stick out there), and the old cone (w = 1 - 0.86·kw^2.2) narrowed the
+        # model's last ten rows to 11-17 px against the art's 20-22 (turn 727: plan IoU 0.9486 -> 0.9662). Only
+        # the last 4.5 % of the length rounds in (0.75 of the half width at the tip). The height sink stays: the
+        # side elevation is still the teardrop.
+        w = 1.0 - 0.75 * tip * tip
+        h = 1.0 - 0.52 * kh ** 1.5
         h *= 1.0 - 0.30 * tip * tip
         return w, h
 
@@ -7110,9 +7113,23 @@ def build_threebox():
         ex_half = max(0.02, tub_half(ex_z))
         ex_r = max(0.008, width * 0.022)
         ex_y = max(ex_r + 0.002, base * 0.75)
+        # The pipes reach behind the tail as far as the front overriders stand ahead of the nose: the plan uv maps
+        # z = ±L/2 onto the sprite, so a body whose nose fittings stick out further than its tail ones reads the
+        # whole model shifted in the plan (the Schmidt's 4.7 px nose overhang moved every row 2 px rearward; the
+        # exhausts at the nose's own reach put the bounding box back on the plan's centre, plan IoU 0.9558 ->
+        # 0.9662, turn 727). The reach is the guard chain's own: the bar's D-section bulge + the guard tube.
+        _bh, _by, _bar_h, _bm, _brec = bumper_params(0)
+        _bulge = 0.028 * 0.62
+        _reach = _bulge
+        _guard = bumper_guard_at(max(0.025, _bh), _bar_h, _bm)
+        if _guard is not None:
+            _out = math.sqrt(1.0 - 0.64 * 0.64)
+            _gout = _guard[1] + 0.0016
+            _nz, _ny = _out / _bulge, -0.64 / max(1e-4, _bar_h * 0.5)
+            _reach = max(_reach, _bulge * _out + _gout * _nz / math.hypot(_nz, _ny) + _guard[1])
         for side in (-1.0, 1.0):
-            tube((side * ex_half * 0.42, ex_y, diff_z1 + 0.002), (side * ex_half * 0.42, ex_y, tail_z + 0.004),
-                 ex_r, CHROME, sides=6)
+            tube((side * ex_half * 0.42, ex_y, diff_z1 + 0.002),
+                 (side * ex_half * 0.42, ex_y, tail_z + _reach), ex_r, CHROME, sides=6)
     if fastback and not pontoon_body:
         # The Zaton nose: a tall, narrow chrome grille standing proud of the bonnet between the headlamps, and a pair
         # of vertical bumper guards. It is what reads as "1940s saloon" at the game's scale, where a grille is three

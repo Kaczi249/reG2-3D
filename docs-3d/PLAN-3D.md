@@ -1947,3 +1947,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      z `.sty` (`--sty`, SPRX/SPRG/PPAL/PALX, remap 25 = `ped_remap_player`), `assets/player-atlas/` przegenerowane
      w ×8 (`player_labelled.png` 2560×9408, `player_anims.png` 5650×8016, `player_native.png` 320×840,
      `manifest.json`); 158 ramek `character_1` (ped 158..315).
+727. Schmidt (036, jedyny `hypercar`): `tail_sink` szerokość to już tylko zaokrąglenie czuba (`w = 1 - 0.75*tip²`,
+     ogon pełnej szerokości jak w sztuce — wcześniej stożek 0.86*kw^2.2 zwężał ostatnie 10 wierszy do 11-17 px
+     przy 20-22 w sztuce); wysokość (boczny teardrop) bez zmian. Wydechy sięgają `tail_z + _reach` (zasięg
+     przednich overriderów z `bumper_params(0)`/`bumper_guard_at`) → pudło z powrotem na środku planu (wcześniej
+     2 px przesunięcia w tył). Plan 0.9486 → 0.9662, 8264 tris, 0 crossings; flota 394 041 tris, średnia 0.9708.
+     Odrzucone: cap do surowej stacji końcowej (średnia bez zmian, crossings 040/069).
