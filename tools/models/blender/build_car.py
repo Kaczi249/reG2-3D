@@ -431,6 +431,20 @@ for _end, _axle in ((0, z_front_wheel), (len(smoothed) - 1, z_rear_wheel)):
     if abs(stations_z[_end] - _axle) < _arch_reach:
         continue
     smoothed[_end] = max(0.02, smoothed[_end] - END_TIP_ROUND * cell_x)
+# A box body's flank is a flat wall, and the art's per-row silhouette is dithered: the 25 stations of the Van 068
+# read 20, 21, 19, 21, 20 art px along its side (rows 40..120 of its 84 x 144 sprite), and a station one art px
+# wider than its neighbour over the ~5 cm to the next is a 15-degree fold down the whole flank — the "wavy sides"
+# the user still saw after the dense rows were taken back out (turn 744). The interior stations of a one-box body
+# take a running average over five of them (the nose and tail keep their own taper: the first and last three
+# stations stay raw); the mean width is kept and only the ~1 px dither goes (a row-mask overlap proxy over the 14
+# box bodies 0.9917 -> 0.9853; the sheet's own plan IoU 0.9754 -> 0.9745 over the fleet, the Van 068 0.979 ->
+# 0.969, the SWAT van 0.986 -> 0.976), the fold being worth more than the pixel.
+BOX_SMOOTH_KINDS = ("van", "bus", "apc")
+if kind in BOX_SMOOTH_KINDS and style != "wreck":
+    _box_raw = list(smoothed)
+    for _i in range(3, len(smoothed) - 3):
+        _seg = _box_raw[_i - 2:_i + 3]
+        smoothed[_i] = sum(_seg) / float(len(_seg))
 # The sill sits at ~0.68 of the wheel radius: the tyres clearly carry the body and the floor pan no longer hangs
 # at their level. It scales with the car instead of being the old constant that swallowed small cars' wheels.
 BASE_CLEARANCE = max(0.026, min(WHEEL_RADIUS * 0.68, 0.060))
@@ -4162,78 +4176,81 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
         return
     centre_z = (roof_z0 + roof_z1) * 0.5
     def art_z_of_row(row):
-        """The z of an art row (row 0 of the sprite is the car's front, the map the spec's stations use)."""
-        return -length * 0.5 + float(row) / float(art_h) * length
+        """The z of a sprite row: the art's row 0 is the car's tail (the plan uv's own `along = 0.5 - z / length`
+        lands row 0 on the rear end), and the last row the nose."""
+        return length * 0.5 - float(row) / float(art_h) * length
 
-    def roof_capsule(cx, half, y_mid, height, z0, z1, material, top_scale=0.78, floor=0.20, rows=13):
+    def roof_capsule(cx, half, height, z0, z1, material, top_scale=0.78, floor=0.20, rows=13):
         """A rounded prop running along the roof: a loft of rounded sections whose ends round off in plan and in
-        height (an ellipse: k = sqrt(1-(2t-1)^2)), the way a bun or a sausage ends."""
+        height (an ellipse: k = sqrt(1-(2t-1)^2)), the way a bun or a sausage ends. It stands on the roof's panel
+        and is painted with the sprite's own plan art (`forced_plan_uv`), so the drawing the top-down view shows
+        is the colour of the prop: the art's row and column land on the geometry at `art_z_of_row` / the model's
+        own x."""
         st = []
         for i in range(rows):
             tq = i / float(rows - 1)
             k = math.sqrt(max(0.0, 1.0 - (2.0 * tq - 1.0) ** 2))
             k = max(floor, k)
-            st.append((lerp(z0, z1, tq), half * k, y_mid - height * 0.5 * k, y_mid + height * 0.5 * k, top_scale))
+            st.append((lerp(z0, z1, tq), half * k, roof_top + 0.0004, roof_top + 0.0004 + height * k, top_scale))
 
         def sec(h, y0, y1, ts):
             return rounded_section(h, y0, y1, min(h * 0.49, (y1 - y0) * 0.49), ts, arc=6, barrel=False)
 
-        with forced_panel_uv():
+        with forced_plan_uv():
             loft_dome(st, lambda *_: material, section_of=sec, offset_x=cx, cap_material=material)
 
     if style == "hotdog":
-        # The top-down art of the Hot Dog Van (88 x 172): two buns along the roof (cols 17..32 and 56..71, rows
-        # 18..124) with the sausage between them (cols 34..54, rows 8..130) and a mustard squiggle on it. Sizes and
-        # places from those rows; the old boxes (0.07 m wide, a fifth of the roof long) read as two wedges of
-        # cheese beside a rod (turn 740).
-        bun_half = width * 0.085
-        bun_x = width * 0.2215
+        # The Hot Dog Van's roof carries the sprite's own hot dog (88 x 172 art, row 0 the tail): two buns (cols
+        # 13..29 and 59..75, rows 22..118) with the sausage between them (cols 30..58, rows 4..134) and the mustard
+        # squiggle on it (rows 20..121). The props are the drawing's relief, measured off those rows, and PAINT so
+        # the plan art paints them — a chrome bun beside a steel rod read as metal, not a hot dog (turn 744).
+        bun_half = 8.5 * cell_x
+        bun_x = (21.0 - art_w * 0.5) * cell_x
         for side in (-1.0, 1.0):
-            roof_capsule(side * bun_x, bun_half, roof_top + bun_half * 0.82, bun_half * 1.64,
-                         art_z_of_row(18), art_z_of_row(124), CHROME)
-        saus_half = width * 0.107
-        roof_capsule(0.0, saus_half, roof_top + saus_half * 1.02, saus_half * 1.72,
-                     art_z_of_row(9), art_z_of_row(129), RIM, top_scale=0.90, floor=0.16)
+            roof_capsule(side * bun_x, bun_half, bun_half * 1.05,
+                         art_z_of_row(118), art_z_of_row(22), PAINT)
+        saus_half = 14.5 * cell_x
+        roof_capsule(0.0, saus_half, saus_half * 0.72,
+                     art_z_of_row(134), art_z_of_row(4), PAINT, top_scale=0.90, floor=0.16)
         # The mustard: a squiggle of its own standing on the sausage's top, a sine in x along its length. Its
         # height follows the sausage's own tapering top (a flat line sank into it towards the ends).
-        _sz0, _sz1 = art_z_of_row(26), art_z_of_row(112)
-        _sa, _sb = art_z_of_row(9), art_z_of_row(129)
+        _sa, _sb = art_z_of_row(134), art_z_of_row(4)
         _must_r = max(0.006, saus_half * 0.13)
         _pts = []
         for i in range(17):
             tq = i / 16.0
-            _z = lerp(_sz0, _sz1, tq)
+            _z = lerp(art_z_of_row(121), art_z_of_row(20), tq)
             _ts = (_z - _sa) / max(1e-9, _sb - _sa)
             _ks = max(0.16, math.sqrt(max(0.0, 1.0 - (2.0 * _ts - 1.0) ** 2)))
-            _top = roof_top + saus_half * (1.02 + 0.86 * _ks)
-            _pts.append((math.sin(tq * math.pi * 4.0) * saus_half * 0.52, _top + _must_r * 1.06, _z))
-        poly_tube(_pts, _must_r, LAMP, sides=6)
+            _top = roof_top + 0.0004 + saus_half * 0.72 * _ks
+            _pts.append((math.sin(tq * math.pi * 4.0) * saus_half * 0.52, _top + _must_r * 1.02, _z))
+        with forced_plan_uv():
+            poly_tube(_pts, _must_r, PAINT, sides=6)
         return
     if style == "icecream":
-        # The Ice-Cream Van's roof is one big cone lying along it: the tip at the front (row 8), widening to rows
-        # 76..80, two scoops behind it (rows 78..126). The old model was a small cone standing on its point at the
-        # roof's middle (turn 740). Height kept low (a squashed section, 0.62 of the radius) so the van stays
-        # under a storey with the prop on its roof.
-        cone_half = roof_half * 0.62
-        cone_squash = 0.60
-        _cz0, _cz1 = art_z_of_row(8), art_z_of_row(80)
+        # The Ice-Cream Van's roof is the sprite's own ice cream (88 x 172 art, row 0 the tail): a cone lying along
+        # it with its tip at the tail's end of the drawing (row 8) and its rim at row 78, then the scoops in front
+        # of the mouth — a wide one over rows 76..96 (cols 16..71 at its widest) and a smaller one over 96..120,
+        # with a drip to row 127. The cone's own half width per row (rows 10..78: 5, 6.5, 8.5, 10.5, 14.5, 16.5,
+        # 21.5, 24.5 art px) and the scoops' radii are the art's; the props are PAINT so the plan art paints the
+        # wafer orange and the cream white.
+        cone_rows = ((78, 24.5), (74, 21.5), (66, 16.5), (56, 14.5), (46, 10.5), (34, 8.5), (22, 6.5), (8, 4.5))
+        cone_squash = 0.42
         st = []
-        for i in range(11):
-            tq = i / 10.0
-            k = 0.10 + 0.90 * (tq ** 0.9)
-            if i == 10:
-                k = 1.0
-            half = max(0.010, cone_half * k)
-            st.append((lerp(_cz0, _cz1, tq), half, roof_top + 0.0006, roof_top + half * cone_squash, 0.86))
+        for _row, _half_px in cone_rows:
+            half = max(0.010, _half_px * cell_x)
+            st.append((art_z_of_row(_row), half, roof_top + 0.0004, roof_top + 0.0004 + half * cone_squash, 0.86))
 
         def cone_sec(h, y0, y1, ts):
             return rounded_section(h, y0, y1, min(h * 0.49, (y1 - y0) * 0.49), 0.86, arc=6, barrel=False)
 
-        with forced_panel_uv():
-            loft_dome(st, lambda *_: RIM, section_of=cone_sec, cap_material=RIM)
-        # The scoops: two squashed balls, the big one behind the cone's mouth and a smaller one at the tail.
-        for (zc, rad, sq) in ((art_z_of_row(97), roof_half * 0.66, 0.40), (art_z_of_row(118), roof_half * 0.54, 0.36)):
-            ring_h = rad * sq
+        with forced_plan_uv():
+            loft_dome(st, lambda *_: PAINT, section_of=cone_sec, cap_material=PAINT)
+        # The scoops and the drip: squashed balls centred on the art's rows, radii from its columns.
+        for (row, rad_px, squash) in ((86, 27.5, 0.34), (107, 18.5, 0.34), (123, 10.5, 0.40)):
+            zc = art_z_of_row(row)
+            rad = max(0.012, rad_px * cell_x)
+            ring_h = rad * squash
             st = []
             for i in range(9):
                 tq = i / 8.0
@@ -4242,13 +4259,13 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
                 half = rad * k
                 hh = ring_h * (0.45 + 0.55 * k)
                 z = zc + (tq - 0.5) * rad * 1.0
-                st.append((z, half, roof_top + 0.0006, roof_top + hh * 1.15, 0.80))
+                st.append((z, half, roof_top + 0.0004, roof_top + 0.0004 + hh, 0.80))
 
             def scoop_sec(h, y0, y1, ts):
                 return rounded_section(h, y0, y1, min(h * 0.49, (y1 - y0) * 0.49), 0.80, arc=6, barrel=False)
 
-            with forced_panel_uv():
-                loft_dome(st, lambda *_: CHROME, section_of=scoop_sec, cap_material=CHROME)
+            with forced_plan_uv():
+                loft_dome(st, lambda *_: PAINT, section_of=scoop_sec, cap_material=PAINT)
         return
     if style in ("taxi",):
         # The roof sign stands where the sprite paints its dark sign box (spec "roof_sign", measured in
@@ -8608,7 +8625,7 @@ def build_onebox(bus_style=True):
             for i in range(_n + 1):
                 z = lerp(_z0, _z1, i / float(_n))
                 half_z = max(0.02, half_at_deck(z) * TUB_NARROW * rear_taper(z))
-                hw = half_z * params["top_scale"] * 0.78
+                hw = half_z * params["top_scale"] * 0.88
                 # The ends of the panel round off towards the roof's own shape.
                 edge = min(i, _n - i) / 2.0
                 hw *= 0.72 + 0.28 * min(1.0, edge)

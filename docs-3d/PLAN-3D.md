@@ -2162,3 +2162,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `pickup_green()` (kolor wg jasności materiału, `flame`/`coil` zostają własne) w `export_pickup()` (obj_200..210),
      obj_218 bez zmian (mosiądz broni aut), `pickup_cells()` 0.30 + (px/64−0.42)·0.55; renderer: `PickupSpec`
      0.30/46 i `PickupSelfLit` 0.44 dla `pck_g`; broń w dłoni (wpn_*.glb) nietknięta.
+746. Boki jednościanowych wanów/busów/APC: stacje 3..n-4 biorą średnią z pięciu sąsiednich (pierwsze i ostatnie trzy
+     zostają surowe) — ±1 px ditheru sztuki to był 15-stopniowy fałd na całym boku; plan IoU 0.9754 → 0.9745.
+     `art_z_of_row` mapował wiersz 0 sprite'a na przód, a to jest tył — hot dog i lody stały na kabinie i były
+     lustrzane; wymiary z artefaktu 88×172 (bułki ±23 px / 8.5 px, parówka 14.5 px, rożek wiersze 8..78, gałki
+     76..96 / 96..120 / kapanie 127). Panel dachu 0.78 → 0.88. Props w PAINT + `forced_plan_uv()` — niosą rysunek
+     ze sprite'a (arkusz to kopia lakieru, więc jasne piksele rysunku dostają sheen: bułka 255,206,60 → 140,115,97).
+     15 modeli, 432 372 tris, audyty 0/0, ukryty bieg 563358 tris 0 błędów.

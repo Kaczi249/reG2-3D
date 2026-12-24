@@ -4232,6 +4232,16 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   art between the two (its caps are its own, because `loft_dome`'s cap fans from a single `offset_x`); an
   `add_flank_drum()` drum takes a `depth` callable of z for the same purpose. The tractors (063/064) use all three:
   plan IoU 0.9492 → 0.9802 and 0.9378 → 0.9806.
+- **box flanks smoothed, hot dog and ice cream rebuilt and painted (turn 746).** A one-box body's flank is a flat
+  wall but the sprite's rows dither ±1 art px (the Van 068: 20, 21, 19, 21 art px along its side), and a station one
+  pixel wider than the next over ~5 cm is a 15° fold: `BOX_SMOOTH_KINDS = ("van", "bus", "apc")` averages stations
+  3..n-4 over five of them (the wreck keeps its torn shell, the ends stay raw); fleet plan IoU 0.9754 → 0.9745.
+  `art_z_of_row()` had row 0 of the art at the **nose** — the sprite's row 0 is the tail (the plan uv's own
+  `along = 0.5 - z / length`), so both props were mirrored onto the cab; the hot dog's buns, sausage and mustard and
+  the ice-cream cone (rows 8..78, its half width per row) and scoops (rows 76..96, 96..120, drip to 127) are now
+  measured off the 88 × 172 art and the roof panel widened 0.78 → 0.88 of the roof's half width. Both props are
+  **PAINT** under `forced_plan_uv()`: the sprite's own drawing is their colour, through the sheet's lacquer copy
+  (its paint-class highlights take the lacquer sheen, so the drawing reads paler than the 2D sprite).
 - **roof skin, roof props, gang badges (turn 744).** One-box vans no longer loft the sprite's per-row outline (the
   ±1 px dither of the art read as a fold along the flank); their roof carries a pressed **panel** instead —
   `add_deck_plate` following the loft's crown, 5 mm proud, in PAINT — and `add_roof_extras` is raised onto it
