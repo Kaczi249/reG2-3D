@@ -25710,3 +25710,39 @@ swapped in place, same binary, night: colour `sky+world` 2.98 vs 2.99 ms; tested
 **Verification**: Vulkan night `vkpost` renders the same street (lamps, cars, pedestrians, shadows); the GL renderer
 is unchanged by the lamp walk (`REG2_3D_VULKAN=0` night run: `lamp shadows 2.8–5.0 ms`, GL draws its own tiles,
 `shot` correct). Open item 41 (`shot` in Vulkan-only mode) is still open.
+
+## Turn 740 — the pedestrian rework: hair with strands, a face that is not a muzzle, hands, boots; the frame poses eased
+
+**Report**: after the review-driven fixes (turns 734–735) the model still read as a smooth helmet over a mask: the
+hair was a hard-rimmed cap, the lips stood 2 mm proud of the chin in profile with the nose barely longer, the
+hands had four loose beads for knuckles and hexagonal shoes. All in `tools/models/blender/build_ped.py`.
+
+**Hair.** New `hair_flow()` (see README-3D for the argument list): flattened tapered locks along the skull's
+meridians from the crown over the hairline and past it, seeded (`_jitter`) lengths/thickness/sweep/flare, 1.4–2.2
+mm over the cap. Applied: short crop 26 locks (`t_end` -0.006, sweep 0.20, flare 0.010), long 24 + the curtain 13
+hanging locks (nape to past the collar, per-lock length, curled end) + shorter side locks, ponytail 24, mop 26
+(`t_end` -0.046, flare 0.034), afro re-shaped into two blobs (0.033 low dome at `h0 + 0.0245` + 0.0235 crown lobe,
+jitter 0.20/0.26, 14/12 sides) because the single 0.72-aspect dome read as a chef's hat; buzz comb 13 grooves / rip
+11. 9 styles, hair 13 156 tris.
+
+**Face.** `sculpt_offset`: muzzle 0.022 → 0.016, chin 0.030 → 0.044; under-chin rings forward (-0.485/-0.44/-0.53);
+`CRANIUM` + two crown rings (0.0250, 0.0302) and a closed tip (0.0337) — the dome no longer ends in a flat fan.
+Noses +0.02..0.07 skull radii forward (3.9 mm projection compared with the 1.6 before) at 0.86 width and depth
+0.72, nostrils follow. Lips: 0.42 radius proud (was 0.55), heights 0.042/0.050, `tuck` 0.014 at the corners (rolled
+back into the skin, squared), seam 0.015 / width 0.80. Ears: an 11-point helix rim lofted on the plate's outline.
+
+**Hands.** PALM 16 sides; the four knuckle spheres → one 9-ring ridge across the finger roots; FINGER 10 sides
+with MCP/PIP swells and a rounded tip station (weights + one entry); thumb 10 sides.
+
+**Boots.** `shoe()` 5 stations × 12 sides (heel back, heel, instep, ball, toe) with `shoe_stations()` shared with the
+sole's `boot_bottom(z)` (stations' `dy - sy`); toe cap band, 12-side shaft, turned cuff (0.0186·girth ring pair),
+4 lace bars; sole 3 mm (was 4), narrower, tip at -0.0492.
+
+**Poses eased.** `frame3d.cpp`: `mFall` eases to the frame target (knock-down 8 frames / fall 17 / 1.0 for a lying
+body) at 16/s; `mAirFall` (17-frame flail) at 18/s; `mClimbT` (8 car frames) at 20/s — all `Clamp01(dt · rate)` on
+the existing `PedAnimState`; a body that is simply lying no longer cuts from standing to flat in one frame.
+
+**Verification.** 3 GLBs rebuilt (33 556 tris, 59 primitives; was 23 436); `tools/build3d.sh`; hidden test 4599:
+`138 models, 567 069 triangles, 0 failed` (weapons now in the model list from a parallel turn); `pedpose.py` strips:
+all nine hair styles, three faces (front), hero look full body / hand / boot close-ups, face front+profile, and
+the `prone`/`airfall` strips; in-game shots at the test body (index 120 = ped_158) with the player look.

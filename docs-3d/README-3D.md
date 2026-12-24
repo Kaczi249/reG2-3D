@@ -5401,6 +5401,49 @@ matrix multiplied into the joint animation):
   the same hunched flail as the fall — there is no separate 3D gait for it. `pedpose.py` also gained `airfall` to
   preview the frame strip outside the game.
 
+## Ped hair, face, hands and boots rework, and eased frame poses (turn 740)
+
+**Hair (`tools/models/blender/build_ped.py` `hair_flow`).** The nine cuts were smooth caps with a hard rim. New
+helper `hair_flow(edge, material, count, k, k_top, out, seed, t_end, radius, width, depth, sweep, sides, flare)`:
+`count` flattened locks (radius/width 1.30, depth 0.42, five sides) laid along the skull's meridians from near the
+crown over the hairline and `t_end` past it (the uneven edge), each with its own length, thickness, sideways drift
+(`sweep`, radians — combed to one side) and flare, seeded (`_jitter`) so a head is the same on every build; they
+stand 1.4–2.2 mm proud of the cap, so the hair reads as strands instead of a helmet. Used by the short crop (26
+locks, `t_end` -0.006), long (24 + a curtain of 13 hanging locks from the nape down past the collar, each of its
+own length and a curled end), ponytail (24, the tail unchanged), the mop (26, `t_end` -0.046, over the fringe) and
+the afro (two lumpy blobs now — a low wide dome 0.033 at `h0 + 0.0245` and a smaller 0.0235 lobe over the crown —
+instead of one tall narrow dome that read as a chef's hat). The buzz cut's comb got finer (13 grooves, rip 11).
+`hair_cap` also tucks a ring under its hairline (`k` 0.985, the edge ring) since turn 734.
+
+**Face.** `sculpt_offset`: muzzle 0.022 → 0.016, chin 0.030 → 0.044 (a chin instead of a sloping jaw); the
+under-chin rings of the three faces moved forward; `CRANIUM` got two extra rings rounding the crown
+(0.0250/0.0302 and a closed tip at 0.0337 instead of a flat fan at 0.0325). Noses: the three shapes' z-planes
+moved 0.02–0.07 skull radii forward (a nose that projects 3.9 mm past the lips, it was 1.6) at 0.86 width,
+`depth` 0.72; the nostril pair follows (`nostril[2]` -1.03/-1.018/-1.040). Lips: 0.42 of the tube radius proud
+(was 0.55), heights 0.042/0.050, corners rolled back into the skin (`tuck` 0.014 squared towards the corners),
+a thinner seam (0.015, width 0.80) — the mouth was a 2 mm muzzle in profile. Ears: the flat oval plate gained a
+rolled helix rim (an 11-point loft of the outline, 1.05 mm, 1 mm proud).
+
+**Hands.** Palm 16 sides (was 12), the four knuckle beads replaced by one ridge across the finger roots (a 9-ring
+loft, 0.0021 over each knuckle), fingers 10 sides (8) with a swelling at the MCP and PIP joints (r 0.00212 /
+0.00208) and a rounded tip station (0.00062); the thumb is 10 sides too. Same weights (the 15 FINGER_WEIGHTS
+entries plus one for the tip station).
+
+**Boots.** `shoe()` is a five-station, twelve-side loft along the foot (heel back, heel, instep, ball, toe) instead
+of three stations of six sides; the boot gains a toe-cap band, a shaft in 12 sides with a turned cuff
+(0.0186·girth) and four lace bars; the sole loft is 3 mm thick, narrower and its stations follow the shoe's own
+underside (`boot_bottom(z)` reads the stations' `dy - sy`), its tip at -0.0492.
+
+**Poses eased (renderer).** `frame3d.cpp`: the collapse of a body that went down eases towards the game's frames
+(`mFall += (target - mFall) · clamp(sWorldDt · 16)`), so a knock-down (8 frames) and a body that is simply lying
+(no frames at all — it used to cut from standing to flat in one frame) both go down as one motion; the fall
+through the air eases its 17-frame flail (`mAirFall`, rate 18/s), and the eight frames of a car climb ease
+(`mClimbT`, rate 20/s) — the same per-body easing `mSmoke`/`mPunch`/`mAttack` already had.
+
+**Numbers.** Ped GLB 23 436 → **33 556 tris**, 59 primitives (hair 13 156 of them, one cut drawn per body);
+`110 models…` → hidden test `138 models, 567 069 triangles, 0 failed`; previews in `pedpose.py`
+(`airfall`, `prone`, all nine hair styles, three faces).
+
 ## Turn 252: visible car damage, Schmidt height, paint smoothing, gun hold, shadow density
 
 - **Dents you can see** (`models3d_draw.cpp`, `uDent`): the corner strength is now `0.55 + 0.45 · damage` and the

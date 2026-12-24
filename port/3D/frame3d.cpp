@@ -6944,6 +6944,8 @@ bool HideSprite(void* pSprite)
                     float mGuard;
                     float mPunch;
                     float mSmoke;
+                    float mAirFall;
+                    float mClimbT;
                     Uint64 mTicks;
                 };
                 static PedAnimState sAnimStates[kKeptStates];
@@ -6958,10 +6960,8 @@ bool HideSprite(void* pSprite)
                 if (down)
                 {
                     // Run over, shot or knocked off its feet: a body on the ground, not a man still standing at the
-                    // spot where the game laid him down. The collapse is animated over a third of a second (the
-                    // body tips over about its feet) instead of cutting from the standing pose to the lying one,
-                    // so being hit reads as a fall.
-                    pAnim->mFall = Clamp01(pAnim->mFall + sWorldDt / 0.34f);
+                    // spot where the game laid him down. The collapse is animated instead of cutting from the
+                    // standing pose to the lying one, so being hit reads as a fall.
                     // Which way he went down and how he lies, read from the very sprite the top-down view would draw:
                     // the lying poses of the ped block are offsets 72 (on his back, arms up), 80 (on his face), 156
                     // and 157 (the two twisted ones, 156 face down and 157 on his back). While the game is still
@@ -7004,25 +7004,25 @@ bool HideSprite(void* pSprite)
                             break;
                     }
                     // The game's own frames drive the collapse where it has them: the knock-down runs eight frames
-                    // (base + 65..72 / 73..80) and the fall seventeen (base + 81..97), so the body tips over in step
-                    // with the sprite it stands in for instead of on a timer of the port's own.
-                    float fall = pAnim->mFall;
+                    // (base + 65..72 / 73..80) and the fall seventeen (base + 81..97). Those frames step (every
+                    // FrameDelay ticks) and a body that is simply lying has no frames at all — the old code cut it
+                    // from standing to flat in one frame and moved the stepping ones in eight stills. The collapse
+                    // now eases towards the frames: one continuous motion down, the frames setting the pace.
+                    float fallTarget = 1.0f;
                     if (pChar->mAnimationState == Char_Anim_state::Knocked_Down_Hit_Front_15 ||
                         pChar->mAnimationState == Char_Anim_state::Knocked_Down_Hit_Behind_16)
                     {
                         const float f = (static_cast<float>(pChar->mAnimationFrame) + 1.0f) / 8.0f;
-                        fall = f < 0.05f ? 0.05f : (f > 1.0f ? 1.0f : f);
+                        fallTarget = f < 0.05f ? 0.05f : (f > 1.0f ? 1.0f : f);
                     }
                     else if (pChar->mAnimationState == Char_Anim_state::Normal_Fall_11 ||
                              pChar->mAnimationState == Char_Anim_state::Lethal_Fall_12)
                     {
                         const float f = (static_cast<float>(pChar->mAnimationFrame) + 1.0f) / 17.0f;
-                        fall = f < 0.05f ? 0.05f : (f > 1.0f ? 1.0f : f);
+                        fallTarget = f < 0.05f ? 0.05f : (f > 1.0f ? 1.0f : f);
                     }
-                    else
-                    {
-                        fall = 1.0f;
-                    }
+                    pAnim->mFall += (fallTarget - pAnim->mFall) * Clamp01(sWorldDt * 16.0f);
+                    const float fall = pAnim->mFall;
                     // A charred corpse (Char_Anim_state::Charred_Corpse_21) is the blackened body the sprite draws
                     // burnt: the model's own colours go to soot, with just enough left to read as a body.
                     float charred[8][3];
@@ -7097,8 +7097,9 @@ bool HideSprite(void* pSprite)
                     // vehicle — the one mJumpOverTimer opens when a pedestrian runs into a car — sweeps the legs to
                     // one side and puts a hand on the bonnet.
                     // A fall through the air (Normal_Fall_11 / Lethal_Fall_12): the body flails upright while the game
-                    // drops it, over the seventeen frames of the fall.
-                    const float airFall = falling ? (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 17.0f : 0.0f;
+                    // drops it, over the seventeen frames of the fall. The frames step, so the flail eases after
+                    // them (the same per-body easing the smoke and the punch use) instead of ticking frame by frame.
+                    const float airTarget = falling ? (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 17.0f : 0.0f;
                     float jump = 0.0f;
                     bool vault = false;
                     if (pChar->GetCharState() == Char_B4_state::Jumping_15 ||
@@ -7139,6 +7140,8 @@ bool HideSprite(void* pSprite)
                     {
                         animDt = 0.2f;
                     }
+                    pAnim->mAirFall += (airTarget - pAnim->mAirFall) * Clamp01(animDt * 18.0f);
+                    const float airFall = pAnim->mAirFall < 0.02f ? 0.0f : pAnim->mAirFall;
                     // A gun in his hand: the arms carry it in front instead of swinging with the steps, and the
                     // attack flag raises it to the aim. The weapon is the game's own (`mSelectedWeapon`); a
                     // two-handed one — smg, silenced smg, shotgun, rocket launcher, flamethrower — brings the
@@ -7299,6 +7302,13 @@ bool HideSprite(void* pSprite)
                             break;
                         default:
                             break;
+                    }
+                    // The eight frames of a climb step every FrameDelay ticks: the pose eases after them, the way the
+                    // smoke and the punch do.
+                    pAnim->mClimbT += (climbT - pAnim->mClimbT) * Clamp01(animDt * 20.0f);
+                    if (climb > 0)
+                    {
+                        climbT = pAnim->mClimbT;
                     }
                     PortModels3DDraw::AddPed(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
                                              look.mScale * (isPlayer ? kPlayerScale : 1.0f),

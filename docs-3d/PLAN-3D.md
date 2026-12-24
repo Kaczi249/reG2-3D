@@ -2124,3 +2124,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      nocy), przejście `lamp shadows` CPU 0.79 → ~0.2 ms, 15 → ~6 kafli na ramkę. `core.glsl`: Vogel-dysk z tabeli
      `kVogelDisk` + obrót na piksel zamiast sin/cos na każdy tap (24 → 2 SFU na lookup) i usunięte martwe zapisy
      `gShadowDbg`; na desktopowym GPU neutralne (2.98 vs 2.99 ms), zostaje pod słabsze GPU.
+740. Pęd: włosy od nowa (`hair_flow`: kosmyki na czapce — krótki 26, długi 24 + kurtyna 13, kucyk 24, mop 26, afro
+     z dwóch brył), twarz (muzzle 0.016, chin 0.044, czubek czaszki domknięty, nosy +0.02..0.07, wargi 0.42
+     wysunięcia z `tuck` w kącikach, uszy z obręczą), dłonie (palma 16 boków, jeden grzbiet knykci, palce 10
+     boków z zgrubieniami MCP/PIP i zaokrąglonym czubkiem), buty (5 stacji × 12 boków, nosek, manszeta, 4
+     sznurówki, podeszwa 3 mm). Animacje: `mFall`/`mAirFall`/`mClimbT` wygładzone wykładniczo w `frame3d.cpp`.
+     Pęd 23 436 → 33 556 tris.
