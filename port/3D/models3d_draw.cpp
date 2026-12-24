@@ -345,6 +345,12 @@ struct UniformValue
 };
 std::vector<UniformValue> sUniformValues;
 unsigned int sUniformDraw = 1;
+// Turn 773: what a model frame costs the CPU in driver calls — the uniforms the cache let through, the draws, and
+// the instances walked. Printed every 60 frames under REG2_3D_STATS: a phone's model pass was 8.7 ms a frame and
+// these numbers say whether it is the uniforms, the draws or the walk.
+unsigned int sStatUniforms;
+unsigned int sStatDraws;
+unsigned int sStatInstances;
 // Turn 717: bumped whenever the model program's bone array takes a new value. The Vulkan capture keeps one copy of
 // a body's bone matrices per change instead of one per mesh: a pedestrian's dozen meshes are all drawn with one
 // pose, and each of them used to copy the 3 KB out of the tracked uniforms and again into the bone list.
@@ -387,6 +393,7 @@ void ModelUniform1f(const GLFuncs& gl, GLint loc, float a)
 {
     if (KeepUniform<1>(loc, &a) && !sModelSkipGl)
     {
+        sStatUniforms++;
         gl.glUniform1f(loc, a);
     }
 }
@@ -396,6 +403,7 @@ void ModelUniform2f(const GLFuncs& gl, GLint loc, float a, float b)
     const float values[2] = {a, b};
     if (KeepUniform<2>(loc, values) && !sModelSkipGl)
     {
+        sStatUniforms++;
         gl.glUniform2f(loc, a, b);
     }
 }
@@ -405,6 +413,7 @@ void ModelUniform3f(const GLFuncs& gl, GLint loc, float a, float b, float c)
     const float values[3] = {a, b, c};
     if (KeepUniform<3>(loc, values) && !sModelSkipGl)
     {
+        sStatUniforms++;
         gl.glUniform3f(loc, a, b, c);
     }
 }
@@ -414,6 +423,7 @@ void ModelUniform4f(const GLFuncs& gl, GLint loc, float a, float b, float c, flo
     const float values[4] = {a, b, c, d};
     if (KeepUniform<4>(loc, values) && !sModelSkipGl)
     {
+        sStatUniforms++;
         gl.glUniform4f(loc, a, b, c, d);
     }
 }
@@ -9185,6 +9195,10 @@ void Draw(const GLFuncs& gl)
         const bool depthDone = depthOnly;
         depthOnly = false;
         const Instance& instance = sInstances[order[n]];
+        if (!shadowPass && !lampPass)
+        {
+            sStatInstances++;
+        }
         // Turn 510: a shadow-only caster (the top-down 3D view's car and body models) draws only into the depth
         // passes — the colour and mirror passes show the game's sprite for it.
         if (instance.mShadowOnly && colorPass)
@@ -9239,6 +9253,29 @@ void Draw(const GLFuncs& gl)
         }();
         if (colorPass && sTreeReach > 0.0f && pModel && (pModel->mKind == 4 || pModel->mKind == 5) &&
             viewDist > sTreeReach + gpu.mRadius * instance.mScale)
+        {
+            continue;
+        }
+        // Turn 773: the same reach for every model, not only foliage: on a phone the pass is draw-call bound (3 000
+        // draws a frame on the desktop test scene) and a car or a body 100 cells out is a few pixels of haze. It sits
+        // just past the fog's cut (WorldFarCut x 0.8 = 96 cells), so what it drops the fog has already faded out.
+        // REG2_3D_MODELREACH sets the reach in cells, 0 switches it off (the desktop's behaviour).
+        static const float sModelReach = [] -> float {
+            if (const char* pSwitch = getenv("REG2_3D_MODELREACH"))
+            {
+                if (*pSwitch)
+                {
+                    return static_cast<float>(atof(pSwitch));
+                }
+            }
+#if defined(__ANDROID__)
+            return 100.0f;
+#else
+            return 0.0f;
+#endif
+        }();
+        if (colorPass && sModelReach > 0.0f && !instance.mAlwaysDrawn &&
+            viewDist > sModelReach + gpu.mRadius * instance.mScale)
         {
             continue;
         }
@@ -10013,6 +10050,7 @@ void Draw(const GLFuncs& gl)
             const int before = dbg ? (int)gl.glGetError() : 0;
             if (!PortPass3D::VulkanOnly())
             {
+                sStatDraws++;
                 gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
             }
             if (dbg)
@@ -10135,6 +10173,7 @@ void Draw(const GLFuncs& gl)
     #endif
                             if (!PortPass3D::VulkanOnly())
                             {
+                                sStatDraws++;
                                 gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
                             }
                         }
@@ -10242,6 +10281,24 @@ void Draw(const GLFuncs& gl)
     if (!shadowPass && !lampPass)
     {
         DrawEffects(gl, false);
+        static const bool sStats = getenv("REG2_3D_STATS") != nullptr;
+        if (sStats)
+        {
+            static int sFrames;
+            static unsigned int sUniformTotal, sDrawTotal, sInstanceTotal;
+            sUniformTotal += sStatUniforms;
+            sDrawTotal += sStatDraws;
+            sInstanceTotal += sStatInstances;
+            if (++sFrames >= 60)
+            {
+                fprintf(stderr, "[render3d] model stats: %.0f instances, %.0f draws, %.0f uniforms set per frame\n",
+                        static_cast<double>(sInstanceTotal) / sFrames, static_cast<double>(sDrawTotal) / sFrames,
+                        static_cast<double>(sUniformTotal) / sFrames);
+                sFrames = 0;
+                sUniformTotal = sDrawTotal = sInstanceTotal = 0;
+            }
+        }
+        sStatUniforms = sStatDraws = sStatInstances = 0;
     }
     if (!sModelSkipGl)
     {

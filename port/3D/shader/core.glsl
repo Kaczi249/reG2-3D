@@ -14,6 +14,10 @@ uniform vec3 uAmbientGround;
 uniform float uAmbientHemi;
 uniform vec3 uSkyColour;
 uniform float uFogDensity;
+// Turn 773: the distance at which the world's visible passes stop drawing (PortPass3D::WorldFarCut, 0 = no cut).
+// SceneFog fades the last stretch before it into the sky's own colour, so a batch the draw left out is already
+// invisible: the fog colour is what the sky is at the horizon behind it.
+uniform float uFogFar;
 uniform float uShadeLo;
 uniform float uModern;
 // How diffuse the directional (sun/moon) shadow is: 1 by day, wider under the moon, where a weak light throws a
@@ -328,6 +332,12 @@ vec3 SceneFog(vec3 colour, vec3 world)
 #if defined(REG2_LOW)
   float cover = 1.0 - exp(-max(uFogDensity * max(dist - 6.0, 0.0), 0.0));
   vec3 tint = mix(uSkyColour, colour, 0.45);
+  if (uFogFar > 0.0)
+  {
+    float cut = smoothstep(uFogFar * 0.80, uFogFar, dist);
+    cover = max(cover, cut);
+    tint = mix(tint, uSkyColour, cut);
+  }
   return mix(colour, tint, clamp(cover, 0.0, 1.0));
 #else
   vec3 dir = ray / dist;

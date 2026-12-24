@@ -4695,6 +4695,11 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **16 / 5** since turn 748, was 10 / 5; Android **2 / 2** since turn 694) — the most expensive shader in the 3D view |
 | `REG2_3D_LOW=<0\|1>` | turn 694: the Android low-profile 3D shaders (`REG2_LOW` in `port/3D/shader/*.glsl`): no sun-shadow taps, tile bump/parallax, AO lookups, water wave layers, lamp/glass/metal specular or the model shader's procedural detail and rim averaging; default **1** on Android, 0 on a desktop (`1` there for an A/B). Set `REG2_3D_LOW=0` on Android to compile the full shaders |
 | `REG2_3D_TREEREACH=<cells>` | turn 694: foliage models (`tree_`, `bush_`) are drawn only within this many cells in the colour pass; default **90** on Android (turn 694), 0 (no limit) on a desktop. `0` disables the cut on Android |
+| `REG2_3D_CLUSTER=<cells>` | turn 773: the world batch clustering in cells per side (one batch per tile texture per cluster). Default **32**, Android **64** (fewer draw calls: 9 866 -> 5 178 batches; 1 895 -> 884 drawn at TPP) |
+| `REG2_3D_WORLDFAR=<cells>` | turn 773: the reach of the visible world passes in cells (0 = the whole 220-cell view). Default 0, Android **120**: a batch whose box's nearest point is past it is dropped, and `SceneFog` fades into the sky colour between 0.8x and 1.0x the reach (`uFogFar`) so nothing pops |
+| `REG2_3D_MODELREACH=<cells>` | turn 773: every model (not only foliage) drawn only within this many cells in the colour pass; Android **100**, desktop 0 (no limit). Sits just past the fog cut 0.8 x 120 = 96 |
+| `REG2_3D_ADAPT_HI=<ms>`, `REG2_3D_ADAPT_LO=<ms>` | turn 773: the adaptive render scale's water marks — above HI the target shrinks, below LO it grows after two calm windows, aiming between them. Desktop 22/16, Android **32/24** (aim 26 ms, a 30 fps window; was 22/16) |
+| `REG2_3D_SHARPEN=<0..1>` | turn 773: the unsharp mask of the upscale in `present.frag.glsl` (4 neighbour taps); default `(1 - render scale) * 1.5` capped at 1 on Android when the target is smaller than the frame, 0 on a desktop (0 = plain bilinear blit, also on the Vulkan capture path) |
 | `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays, lens flare): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
 | `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
 | `REG2_3D_TONEMAP=<0\|1>` | turn 760: the highlight roll-off over the finished picture of both renderers (`PostHighlightRolloff` in `post.frag.glsl`: a hue-preserving shoulder above 0.86, 1.0 → 0.95). Default **1**, `0` leaves the old per-channel clamp. Read every frame, so the API `env` flips it in one process |
@@ -5362,6 +5367,13 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   detail). The top-down 2D view uses the game's own 2D frame by default on Android (`sClassic2D` in `frame3d.cpp`;
   `REG2_3D_TOPDOWN3D` keeps the 3D top-down frame). Each switch has its `REG2_3D_*` override; `REG2_3D_LOW=0`,
   `REG2_3D_3DSHADOWS=1`, `REG2_3D_DYNLIGHTS=96` and `REG2_3D_TREEREACH=0` restore the full picture on a fast phone.
+- **Turn 773 — Android draw calls and sharpness.** The phone frame is bound by ~4 900 draw calls, not pixels: the
+  world is clustered 64 cells a batch on Android (`REG2_3D_CLUSTER`) with a 120-cell far cut whose fog fade
+  (`uFogFar`) hides it (`REG2_3D_WORLDFAR`), models get a 100-cell reach (`REG2_3D_MODELREACH`), the adaptive render
+  scale aims at 30 fps (32/24 ms, `REG2_3D_ADAPT_HI`/`_LO`) instead of a 16 ms frame that pinned it at 0.2, and the
+  last blit sharpens the stretched target with a 4-tap unsharp mask (`REG2_3D_SHARPEN`). Release APKs are signed
+  from `port/android/keystore.properties` (`tools/android-sign.sh keygen|sign|info`), git-ignored.
+
 - **References** (`/mnt/Storage/Downloads/models/*.blend`): the Mustang (flat hard-surface + separate parts/materials) and
   the character (smooth, separate eyes) confirm the current split in `build_car.py`/`build_ped.py`.
 

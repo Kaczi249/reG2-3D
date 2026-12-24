@@ -89,3 +89,8 @@ build.log
 !/assets/relief/bil/normal_sheet.png
 !/assets/relief/bil/height_sheet.png
 !/assets/relief/bil/index.csv
+
+# reG2-3D: the Android signing key and its passwords (tools/android-sign.sh keygen) — never committed
+/port/android/reg2-release.p12
+/port/android/keystore.properties
+*.p12

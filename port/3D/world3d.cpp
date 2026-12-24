@@ -2478,7 +2478,31 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     // One batch per tile AND per 16-cell area: a batch that spans the whole level has a box the size of the map, so
     // the camera test can never reject it and the sun's pass draws every wall of the city. Small boxes are what make
     // the culling (and the shadow pass) worth anything.
-    const int kClusterShift = 5;
+    // Turn 773: 4 900 draws a frame (1 900 world batches + 3 000 model draws) is what a phone driver spends its frame
+    // on, not the pixels: the Android build batches the world 64 cells a cluster (four times fewer batches, a box
+    // still small enough to cull the far half). To the power of two: the desktop keeps 32 cells, REG2_3D_CLUSTER=<cells>
+    // sets the area anywhere.
+    const int kClusterShift = [] {
+        int cells = 32;
+#if defined(__ANDROID__)
+        cells = 64;
+#endif
+        const char* pSwitch = getenv("REG2_3D_CLUSTER");
+        if (pSwitch && *pSwitch)
+        {
+            const int value = atoi(pSwitch);
+            if (value >= 4)
+            {
+                cells = value;
+            }
+        }
+        int shift = 2;
+        while ((1 << shift) < cells && shift < 7)
+        {
+            shift++;
+        }
+        return shift;
+    }();
     std::vector<Vertex> packed;
     {
         size_t total = 0, mostWater = 0;
@@ -3848,6 +3872,10 @@ void Draw(const GLFuncs& gl)
     const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
     const bool noCull = sNoCull;
     const bool cull = !shadowPass && !lampPass && camera.mValid && !noCull;
+    // Turn 773: the view reaches 220 cells, but on a phone the far half of that is a few pixels of haze that still
+    // costs a draw call each and a full vertex pass. REG2_3D_WORLDFAR is the reach in cells of the visible passes
+    // (120 on Android, 0 = off elsewhere); FogFar below fades the world into the fog just before it so nothing pops.
+    const float farCull = PortPass3D::WorldFarCut();
     // The shadow map covers a box around the camera, so a wall 100 units away cannot cast anything into it. Without
     // this the sun's pass drew all 16 000 clustered batches every frame.
     const bool shadowCull = (shadowPass || lampPass) && camera.mValid && !noCull;
@@ -3988,6 +4016,26 @@ void Draw(const GLFuncs& gl)
         else if (cull)
         {
             const Batch& batch = sBatches[i];
+            // Turn 773: the far cut (WorldFarCut, REG2_3D_WORLDFAR): a box whose nearest point is past the reach is
+            // dropped. SceneFog fades into the sky's own colour just before it, so nothing goes visibly missing.
+            if (farCull > 0.0f)
+            {
+                const float dx = eye[0] < batch.mMin[0] ? batch.mMin[0] - eye[0]
+                                                        : (eye[0] > batch.mMax[0] ? eye[0] - batch.mMax[0] : 0.0f);
+                const float dy = eye[1] < batch.mMin[1] ? batch.mMin[1] - eye[1]
+                                                        : (eye[1] > batch.mMax[1] ? eye[1] - batch.mMax[1] : 0.0f);
+                const float dz = eye[2] < batch.mMin[2] ? batch.mMin[2] - eye[2]
+                                                        : (eye[2] > batch.mMax[2] ? eye[2] - batch.mMax[2] : 0.0f);
+                if (dx * dx + dy * dy + dz * dz > farCull * farCull)
+                {
+                    culled++;
+                    if (i < sBatchState.size())
+                    {
+                        sBatchState[i] = 2;
+                    }
+                    continue;
+                }
+            }
             // The box against the view, plane by plane: a batch is dropped only when all eight corners of its box are
             // outside ONE of the view's planes. A wall running along the edge of the screen, a floor the camera stands
             // on, or a box that contains the eye all keep their corners spread over several planes, so they stay;

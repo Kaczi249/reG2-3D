@@ -114,14 +114,22 @@ android {
     }
 
     // Release signing from the environment (the CI's secrets): REG2_KEYSTORE (a path), REG2_KEYSTORE_PASSWORD,
-    // REG2_KEY_ALIAS and REG2_KEY_PASSWORD. Without them the release APK is left unsigned.
-    val keystore = System.getenv("REG2_KEYSTORE")
-    if (!keystore.isNullOrEmpty()) {
+    // REG2_KEY_ALIAS and REG2_KEY_PASSWORD, or from port/android/keystore.properties (storeFile, storePassword,
+    // keyAlias, keyPassword) that tools/android-sign.sh keygen writes beside this project and git ignores — the
+    // environment wins. Neither: the release APK is left unsigned.
+    val signingProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun signingValue(key: String, env: String): String? =
+        System.getenv(env)?.takeIf { it.isNotEmpty() } ?: signingProps.getProperty(key)?.takeIf { it.isNotEmpty() }
+    val keystore = signingValue("storeFile", "REG2_KEYSTORE")
+    if (keystore != null) {
         signingConfigs.create("release") {
-            storeFile = file(keystore)
-            storePassword = System.getenv("REG2_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("REG2_KEY_ALIAS")
-            keyPassword = System.getenv("REG2_KEY_PASSWORD")
+            storeFile = rootProject.file(keystore)
+            storePassword = signingValue("storePassword", "REG2_KEYSTORE_PASSWORD")
+            keyAlias = signingValue("keyAlias", "REG2_KEY_ALIAS")
+            keyPassword = signingValue("keyPassword", "REG2_KEY_PASSWORD")
         }
     }
 

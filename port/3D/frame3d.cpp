@@ -8790,8 +8790,40 @@ bool SphereInCameraView(const PortPass3D::Camera& cam, const PortPass3D::Vec3& c
 // shrinks the 3D target towards MinRenderScale (a very slow one drops straight to it, the area scaling with the
 // frame time), two fast windows in a row grow it back towards MaxRenderScale. The targets are recreated by Ensure
 // (the shaders stay compiled); REG2_3D_RENDERSCALE pins the scale and turns this off, REG2_3D_ADAPT=0 on a phone.
+// Turn 773: the phone's window is 30 fps, not 60: a 22 ms high water aimed the scale at a 16 ms frame, which on the
+// Mi 9 Lite settled at 0.2 (a 312x144 target — the "everything is blurry" report) for a frame rate the screen's
+// 60 Hz could not show anyway. Android shrinks above 32 ms and grows below 24 ms, aiming at 26 ms; the desktop keeps
+// 22/16/16 ms. REG2_3D_ADAPT_HI and REG2_3D_ADAPT_LO override the pair in milliseconds.
 static void UpdateAdaptiveRenderScale()
 {
+    static const double sHiMs = [] {
+        double value = 22.0;
+#if defined(__ANDROID__)
+        value = 32.0;
+#endif
+        if (const char* pSwitch = getenv("REG2_3D_ADAPT_HI"))
+        {
+            if (*pSwitch && atof(pSwitch) > 0.0)
+            {
+                value = atof(pSwitch);
+            }
+        }
+        return value;
+    }();
+    static const double sLoMs = [] {
+        double value = 16.0;
+#if defined(__ANDROID__)
+        value = 24.0;
+#endif
+        if (const char* pSwitch = getenv("REG2_3D_ADAPT_LO"))
+        {
+            if (*pSwitch && atof(pSwitch) > 0.0)
+            {
+                value = atof(pSwitch);
+            }
+        }
+        return value;
+    }();
     static Uint64 sLastNs;
     static Uint64 sWindowStart;
     static double sSumMs;
@@ -8836,10 +8868,10 @@ static void UpdateAdaptiveRenderScale()
     const float minScale = PortPass3D::MinRenderScale();
     const float maxScale = PortPass3D::MaxRenderScale();
     float next = scale;
-    if (avg > 22.0)
+    if (avg > sHiMs)
     {
         sCalmWindows = 0;
-        double ratio = sqrt(16.0 / avg);
+        double ratio = sqrt(((sHiMs + sLoMs) * 0.5) / avg);
         if (ratio < 0.5)
         {
             ratio = 0.5;
@@ -8850,7 +8882,7 @@ static void UpdateAdaptiveRenderScale()
             next = minScale;
         }
     }
-    else if (avg < 16.0)
+    else if (avg < sLoMs)
     {
         if (++sCalmWindows >= 2)
         {

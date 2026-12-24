@@ -438,6 +438,8 @@ Vec3 sLightCentre = {0.0f, 0.0f, 0.0f};
 
 PortShader::Program sPresentProgram;
 GLint pImage, pFlip;
+// Turn 773: the upscale's unsharp mask (the target's texel size and its strength).
+GLint pTexel, pSharpen;
 GLuint sVao;
 
 // The 3D view's post pass (depth of field, god rays, lens flare): the frame in sFbo, read through kPostFS and drawn
@@ -1215,6 +1217,26 @@ int ShadowSnap()
     return ShadowSnapCells();
 }
 
+float WorldFarCut()
+{
+    static const float sDefault = [] {
+#if defined(__ANDROID__)
+        return 120.0f;
+#else
+        return 0.0f;
+#endif
+    }();
+    // Read per frame: the `env` command of the test API can move the cut while the game runs, which is the only way
+    // to see what the far batches cost without a restart.
+    const char* pSwitch = getenv("REG2_3D_WORLDFAR");
+    if (pSwitch && *pSwitch)
+    {
+        const float reach = static_cast<float>(atof(pSwitch));
+        return reach > 0.0f ? reach : 0.0f;
+    }
+    return sDefault;
+}
+
 void SetRenderer(GLRenderer* pRenderer)
 {
     sRenderer = pRenderer;
@@ -1781,6 +1803,8 @@ bool Ensure(GLRenderer* pRenderer)
     gl.glGenVertexArrays(1, &sSkyVao);
     pImage = PortShader::Uniform(gl, sPresentProgram, "uImage");
     pFlip = PortShader::Uniform(gl, sPresentProgram, "uFlipY");
+    pTexel = PortShader::Uniform(gl, sPresentProgram, "uTexel");
+    pSharpen = PortShader::Uniform(gl, sPresentProgram, "uSharpen");
     gl.glGenVertexArrays(1, &sVao);
     sReady = true;
     return true;
@@ -2989,6 +3013,32 @@ void Compose(GLRenderer* pRenderer)
     gl.glUseProgram(sPresentProgram.mId);
     gl.glUniform1i(pImage, 0);
     gl.glUniform1f(pFlip, -1.0f);
+    {
+        // Turn 773: a target smaller than the frame is stretched 2-5x and reads soft (the phone's "everything is
+        // blurry"). An unsharp mask in this one blit puts the edge back for four extra taps; the strength follows
+        // how far the target is below the frame, REG2_3D_SHARPEN=<0..1> sets it (0 off; on by default on a phone).
+        const float scale = RenderScale();
+        float sharpen = 0.0f;
+        if (scale < 0.999f)
+        {
+            sharpen = (1.0f - scale) * 1.5f;
+            const char* pSwitch = getenv("REG2_3D_SHARPEN");
+            if (pSwitch && *pSwitch)
+            {
+                sharpen = static_cast<float>(atof(pSwitch));
+            }
+#if !defined(__ANDROID__)
+            else
+            {
+                sharpen = 0.0f;
+            }
+#endif
+        }
+        sharpen = sharpen < 0.0f ? 0.0f : (sharpen > 1.0f ? 1.0f : sharpen);
+        gl.glUniform2f(pTexel, sWidth > 0 ? 1.0f / static_cast<float>(sWidth) : 0.0f,
+                       sHeight > 0 ? 1.0f / static_cast<float>(sHeight) : 0.0f);
+        gl.glUniform1f(pSharpen, sharpen);
+    }
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
@@ -3187,6 +3237,7 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     }
     pUniforms->mSkyColour = PortShader::Uniform(gl, program, "uSkyColour");
     pUniforms->mFogDensity = PortShader::Uniform(gl, program, "uFogDensity");
+    pUniforms->mFogFar = PortShader::Uniform(gl, program, "uFogFar");
     pUniforms->mLightRight = PortShader::Uniform(gl, program, "uLightRight");
     pUniforms->mLightUp = PortShader::Uniform(gl, program, "uLightUp");
     pUniforms->mLightFwd = PortShader::Uniform(gl, program, "uLightFwd");
@@ -3637,6 +3688,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mModern, v.mModern);
     gl.glUniform3f(uniforms.mSkyColour, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ);
     gl.glUniform1f(uniforms.mFogDensity, sCurrent.mFogDensity * sFogScale);
+    gl.glUniform1f(uniforms.mFogFar, WorldFarCut());
     // The depth passes (the sun's box, each lamp's tile) write no colour and never read a light: refilling the
     // light blocks into the program sixteen times a frame (one per lamp slot) was a large part of that pass's cost.
     if (!ShadowPass() && !LampShadowPass() && uniforms.mDynBlock >= 0)
@@ -4738,6 +4790,8 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     gl.glUniform1i(pImage, 0);
     // uFlipY +1: the quad carries the mirror, the rows are uploaded as they came back (see the upload above).
     gl.glUniform1f(pFlip, 1.0f);
+    gl.glUniform2f(pTexel, 0.0f, 0.0f);
+    gl.glUniform1f(pSharpen, 0.0f);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, sharedTex ? sharedTex : sVkFrameTex);

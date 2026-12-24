@@ -152,8 +152,15 @@ build_android() {
     mkdir -p "$FORK/release/release-android"
     cp "$FORK/build/build-android/_app/outputs/apk/debug/app-debug.apk" \
        "$FORK/release/release-android/reG2-android-debug.apk"
-    cp "$FORK/build/build-android/_app/outputs/apk/release/app-release-unsigned.apk" \
-       "$FORK/release/release-android/reG2-android-release-unsigned.apk"
+    # A keystore (port/android/keystore.properties, tools/android-sign.sh keygen) or the REG2_KEYSTORE variables make
+    # Gradle sign the release; without them the APK is the unsigned one.
+    if [ -f "$FORK/build/build-android/_app/outputs/apk/release/app-release.apk" ]; then
+        cp "$FORK/build/build-android/_app/outputs/apk/release/app-release.apk" \
+           "$FORK/release/release-android/reG2-android-release.apk"
+    else
+        cp "$FORK/build/build-android/_app/outputs/apk/release/app-release-unsigned.apk" \
+           "$FORK/release/release-android/reG2-android-release-unsigned.apk"
+    fi
 }
 
 case "$TARGET" in

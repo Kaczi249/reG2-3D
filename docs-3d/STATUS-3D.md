@@ -26857,3 +26857,44 @@ either way.
 0/83 overhangs, `--doubles` 0 sets, `--intersect` 0 pairs on both pickups, the modelsheet render shows straight
 flanks and a clean bed well (before: S-shaped bed walls and the lattice). Hidden run not taken this turn (no
 renderer change).
+
+## Turn 773 — Android: halved draw calls, 30 fps adaptive target, sharpened upscale, release signing
+
+What was wrong (measured on the Mi 9 Lite over adb, GL path, TPP pinned at render scale 0.5):
+`[prof] period 63.97 present 22.12 | passes 21.01: reflection 0.75, world 11.32, models 8.73, compose 0.21` and
+`[gameprof] draw 29.52 ms: present 28.18`, `[prof-loop] frame 63.96 ms = swap/wait 0.28 + game draw 60.84 + logic 2.32`
+— the cost was linear in a *draw call count* of ~4 900 a frame (1 895 world batches + ~3 000 model draws), not in
+pixels: the adaptive scale therefore kept shrinking and the picture was a 312x144 target stretched to 1560x720 (the
+"everything is blurry" report). A phone driver spends ~6 us on each of those calls; the pixels at 0.5 were cheap.
+
+- **World draw calls 1 895 -> 884 a frame** (desktop test scene 44.5,102 at TPP, `[render3d] stats`):
+  `port/3D/world3d.cpp` `Build`: `kClusterShift` is now a run-time value — 64-cell clusters on `__ANDROID__`
+  (desktop keeps the 32-cell default), `REG2_3D_CLUSTER=<cells>` anywhere; 9 866 -> 5 178 batches for the level.
+  `Draw`: a far cut for the visible passes, `PortPass3D::WorldFarCut()` (`port/3D/pass3d.cpp`, Android 120 cells,
+  `REG2_3D_WORLDFAR`, 0 = off): a batch box whose nearest point is past the reach is dropped. `SceneFog`
+  (`port/3D/shader/core.glsl`, `uFogFar`, uploaded in `UploadLight`) fades the world into the sky's own colour
+  between 0.8x and 1.0x the reach, so the dropped batches are already invisible: no popping.
+- **Models**: `port/3D/models3d_draw.cpp` `Draw` got a general reach cut (`sModelReach`, Android 100 cells,
+  `REG2_3D_MODELREACH`, 0 = off) — just past the fog cut — beside the existing foliage one; the model pass now has
+  counters (`[render3d] model stats: N instances, N draws, N uniforms set per frame` under `REG2_3D_STATS`,
+  `sStatInstances`/`sStatDraws`/`sStatUniforms`) that measured the 3 000 draws / 7 800 uniforms a frame this is
+  based on. Reach 100 -> 2 755 draws: the draws are concentrated within 40 cells (reach 40 still gives 2 451), so
+  the pass is dominated by the near bodies, not by distance.
+- **Adaptive scale aims at 30 fps on Android** (`UpdateAdaptiveRenderScale`, `port/3D/frame3d.cpp`): the 22/16 ms
+  pair aimed at a 16 ms frame and settled at the 0.2 floor; Android now shrinks above 32 ms and grows below 24 ms,
+  aiming at 26 ms (desktop unchanged; `REG2_3D_ADAPT_HI`/`REG2_3D_ADAPT_LO` set the pair in ms).
+- **Sharpened upscale** (`port/3D/shader/present.frag.glsl`: `uTexel`/`uSharpen`, uploaded in `Pass3D::Compose`):
+  an unsharp mask (4 neighbours) in the one blit that stretches the 3D target into the frame, strength
+  `(1 - scale) * 1.5` on Android, `REG2_3D_SHARPEN=<0..1>` anywhere, 0 = plain blit (the Vulkan capture path sets 0).
+- **APK signing** (`tools/android-sign.sh` + `port/android/app/build.gradle.kts`): `keygen` writes
+  `port/android/reg2-release.p12` (PKCS12, alias `reg2`, RSA 4096, 10 000 days, random 48-hex passwords) and
+  `port/android/keystore.properties` (git-ignored, `.gitignore`), `sign` signs a built APK with the SDK's newest
+  `apksigner` and verifies it, `info` prints the SHA-256 fingerprint. `build.gradle.kts` reads the properties file
+  (the environment's `REG2_*` still wins, as in CI), so `tools/build-release.sh android` now yields a signed
+  `release/release-android/reG2-android-release.apk` (`apksigner verify`: v2, CN=reG2, SHA-256
+  ed41852e...7758); without a keystore it still leaves the unsigned APK. `port/android/README.md` documents it.
+- **Verified**: desktop `tools/build3d.sh` links; `[render3d] stats` 1 895 -> 884 batches and `model stats`
+  3 038 -> 2 755 draws with `REG2_3D_CLUSTER=64 REG2_3D_WORLDFAR=120 REG2_3D_MODELREACH=100`; no shader errors;
+  `sh tools/build-release.sh android` BUILD SUCCESSFUL (AGP 9.5.3 / Gradle 9.9.4 / NDK 30.0.16248370), the release
+  APK signed and `apksigner verify` green. The phone was off adb for the measurement of this build.
+

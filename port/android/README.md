@@ -47,6 +47,26 @@ release. Without the signing secrets that job fails, and so does the release. Th
 Before a release, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (for 0.9.0, `900.txt`): a few
 lines that F-Droid and Obtainium show as the release's changes.
 
+### Signing on this machine (tools/android-sign.sh)
+
+<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): the local keystore + signing flow below is the fork's; upstream signs in CI only. -->
+
+```bash
+sh tools/android-sign.sh keygen    # once: port/android/reg2-release.p12 + keystore.properties (both git-ignored)
+sh tools/build-release.sh android  # signs by itself: release/release-android/reG2-android-release.apk
+sh tools/android-sign.sh sign [in.apk] [out.apk]   # or sign an already built APK, then verify it
+sh tools/android-sign.sh info      # alias, owner, validity and the SHA-256 fingerprint
+```
+
+`keygen` makes a PKCS12 keystore (alias `reg2`, RSA 4096, 10 000 days) with a random 48-hex-character password and
+writes it, with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, into `port/android/keystore.properties`
+(both files are in `.gitignore` — never commit them; **back them up**, an app signed with another key cannot update
+an installed one). `app/build.gradle.kts` reads that file when the `REG2_KEYSTORE*` environment variables are not set;
+`tools/build-release.sh android` then copies Gradle's signed `app-release.apk` to
+`release/release-android/reG2-android-release.apk` (and the unsigned build stays as
+`reG2-android-release-unsigned.apk` only when there is no key). `sign` uses the newest `apksigner` in the checkout's
+SDK (then the environment's SDK, then the PATH) and verifies the result.
+
 ### Signing key (once)
 
 The key signs every release: keep the keystore and its passwords safe and backed up. An app signed with another key

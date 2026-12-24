@@ -308,6 +308,12 @@ Vec3 ShadowCentre();
 float ShadowExtent();
 // How many cells the far shadow box moves before it is redrawn (4 desktop, 8 Android, REG2_3D_SHADOWSNAP).
 int ShadowSnap();
+// Turn 773: how far out the visible passes draw the world, in cells of the eye's distance to a batch (0 = the whole
+// view, 220). A phone's frame is fill- and draw-call-bound: the far half of the view is a few pixels of haze there,
+// and 120 cells of it is most of the batches the top-down camera's shallow pitch drags in. REG2_3D_WORLDFAR sets
+// another reach, 0 turns the cut off; the fog fades to its own colour just before the cut (uFogFar) so the dropped
+// batches are already invisible when they go.
+float WorldFarCut();
 // The half-size of that box in cells for the next pass; 0 goes back to the default (280, or
 // REG2_3D_SHADOWEXTENT). The top-down view shows a dozen cells, so it asks for a small box: the same 4096-texel map
 // then has five times the resolution there and the sun's pass has a hundredth of the geometry to draw.
@@ -323,7 +329,7 @@ std::string LightingGlsl();
 struct LightUniforms
 {
     GLint mEye, mRight, mUp, mFwd, mTanHalf, mAspect, mNearFar;
-    GLint mSunDir, mSunColour, mAmbientLight, mShadeLo, mSkyColour, mFogDensity, mModern;
+    GLint mSunDir, mSunColour, mAmbientLight, mShadeLo, mSkyColour, mFogDensity, mFogFar, mModern;
     // The cloud layer: its clock (seconds) and the weather state's cloud cover.
     GLint mCloudTime, mCloudCover;
     // How wet the streets are (0..1, the weather's rain with a slow drying tail).

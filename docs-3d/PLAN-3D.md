@@ -2321,3 +2321,6 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      najszersza z nich (`kind == "pickup"`, nie wrak) → proste, smukłe boki; plan 041 0.9707 → 0.964, 069 0.9571 →
      0.947, średnia floty 0.9763 → 0.9761, 432 865 tris. Główka skrzyni pick-upa ma teraz grubość (`head_t`), więc
      znika szachownica z-fight w modelsheet; żebra podłogi mieszczą się w najwęższej ściance na swojej długości.
+- 773: Android draw-call diet — world clusters 64 cells + far cut 120 cells (`uFogFar` fog fade), a 100-cell model
+  reach, 30 fps adaptive scale window (32/24 ms, aim 26) and an unsharp mask in the upscale; release signing
+  (`tools/android-sign.sh keygen|sign|info`, keystore.properties read by Gradle, signed APK from build-release.sh).
