@@ -26247,3 +26247,45 @@ fire particles' own z minus car z on the slope **-0.196 .. +0.003** (was +0.80 .
 +0.14, unchanged. A 2D-view screenshot while burning confirms the flames still draw over the car.
 Also added `REG2_3D_TESTCARFIRE=<frame>` (attaches a `car_fire_4` explosion to the player's car at that frame) and
 `REG2_3D_FIREDBG=1` (logs a burning car's fire height against the car every 30 frames) in `port/3D/frame3d.cpp`.
+
+## Turns 755–757 — fork PRs #56–#58 merged; #59 was already in `main` (t735)
+
+**What was reviewed.** Four pull requests were open on `Kaczi249/reG2-3D` on 2026-12-24 (`jochenparm`), no open issue.
+Test-merged against `main` at `t754` (`ae3e342c8`): #56, #57, #58 clean; #59 conflicted on the fill tables because its
+content had already been merged by the parallel session as `t735` (`d26aba3c5`, a single-parent commit, so GitHub kept
+the PR open) together with `under_deck_floors` (`t734`).
+
+**#59 — already merged, no code change.** `git log --is-ancestor` says the PR head `c86ce00ef` is not in `main`, but
+every line of it is: `tools/editor3d/mapeditor3d.py` in `main` is the PR's version plus `under_deck_floors` (diff
+`d26aba3c5..origin/pr/59` shows only that function and its 17 rows in the tables removed), `autofill.py` identical, and
+all **48 022** distinct fill rows of the PR are present in `main` (which has 55 729, 67 644 with the 17 headers).
+Closed with an English comment naming `d26aba3c5`.
+
+**What went in** (one `--no-ff` merge commit per PR, the PR's own commits kept):
+
+| PR | merge | what it fixes |
+|---|---|---|
+| #56 | `5d7915cde` t755 | 3D VIEW changed in the start menu no longer leaves every menu blurred and washed out: `ViewTransitionVeil()` returns 0 while `gGame_0x40` is null (the veil's clocks run with a level's frames, so over the menu `sVeilAfter` never lifted) and `ResetLevel()` clears `sVeilAfter` |
+| #57 | `63845169c` t756 | BLOOD EFFECTS in the 3D view: `Sprite::Draw` lays the tyre tracks and footprints before `HideSprite` returns (`PortBloodEffects::Tracks`/`Feet`); `AddTopDownQuad` takes the ground marks in the 3D view too (`layer >= 0`, +0.002 z above the pools, depth 0 instead of the top-down layer order); `OffScreen` goes by distance under `TppActive()`; `DrawGround` skips the pools there (the 3D view widens them with `PortGore::PoolDecalScale`); the near-eye card skip in `models3d_draw.cpp` leaves flat cards alone (all marks of a texture are one card) |
+| #58 | `a82accb3c` t757 | SPEEDOMETER: a train reads `Car::GetCarLinearSpeed()` (the carriage's own velocity is 0), a remote-controlled car reads `Player::GetActivePed()`, network games are no longer excluded from SPEEDOMETER/DAMAGE FLASH (`bStartNetworkGame` dropped in `DrawOverlays`); in HUD STYLE NEW it sits above both names (`kMarginBottom + 58`) and above a mission text whose lines reach the corner (narrow screens, large HUD SCALE) |
+
+**Verification.** Merged tree built with `tools/build3d.sh` and the Vulkan backend enabled (headers from
+`build/tools/vulkan-headers`, `glslc`), 0 errors, 163 steps incremental. `ctest` **7/8**: `test_transport` fails at
+`test_transport.cpp:184` (the "nobody listening" disconnect), identically on a plain `origin/main` build of the same
+day — pre-existing in this environment, not caused by the merges. Hidden runs of the merged build:
+- OpenGL (`port_3d_renderer=0`), `REG2_3D_SPEEDTEST=150 REG2_3D_FLASHTEST=0.5`: 57 fps, no error line in the log; the
+  screenshot shows `150 KM/H` in the bottom-right above the names and the red damage vignette;
+- Vulkan (`port_3d_renderer=1`): `renderer=vulkan`, 0 validation lines in the log; the API `shot` frame is black —
+  the same on the plain `main` build (676 non-black samples of 57 600 in both), which is the known `shot` capture issue
+  of turn 728 / Open item 41, not a regression from these merges.
+
+**Ledger.** `upstream_report.py --check` came red on `Source/Object_5C.cpp` (one unmarked hunk): the `PtrSlot_Gone`
+change of `65201f0bf` was merged without the `reG2-3D` markers. `t758` (`6fc4b9ec8`) marks those hunks
+(`#include "../port/src/ptr_slot.hpp" // reG2-3D …`, `// reG2-3D … PtrSlot_Gone` and `#endif // reG2-3D`); the check is
+green again. The conflict in `docs-3d/UPSTREAM-3D.md` between #57 and `t754` was resolved by keeping both rows
+(`Source/sprite.cpp` from the PR, `Source/Object_5C.cpp` from `t754`).
+
+**Other sessions.** The main worktree's uncommitted files (`port/3D/pass3d.cpp`, `shader/models.frag.glsl`,
+`shader/post.frag.glsl`, `vulkan3d/post_frame.glsl`, `tools/models/blender/build_car.py`, `docs-3d/PLAN-3D.md`,
+`README-3D.md`, `STATUS-3D.md`) were stashed before the fast-forward and popped clean afterwards. The turn numbers
+`t755`–`t758` were free at the time of the merge (the parallel work's highest was `t754`).

@@ -2226,3 +2226,15 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `Car::GetZPos()` (`CarPhysics::ComputeZPosition` dodaje cały blok, gdy auto się wznosi — sztuczka warstw
      widoku 2D). Cząstki ognia na zboczu: +0.80..+1.01 nad autem → −0.20..0.00. Przełączniki `REG2_3D_TESTCARFIRE`,
      `REG2_3D_FIREDBG`.
+755–757. PR-y forka #56–#58 scalone (#56 `5d7915cde`, #57 `63845169c`, #58 `a82accb3c`), #59 był już w `main` jako t735
+     (`d26aba3c5` + `under_deck_floors` z t734) — zamknięty komentarzem. #56: `ViewTransitionVeil()` zwraca 0 bez
+     `gGame_0x40` (menu startowe nie bluruje się po zmianie 3D VIEW), `ResetLevel` czyści `sVeilAfter`. #57: ślady
+     krwi/opony/buty w widoku 3D (`Tracks`/`Feet` przed wyjściem z `HideSprite`, `AddTopDownQuad` bierze naziemne
+     znaczniki w 3D — +0.002 z, depth 0; `OffScreen` po odległości pod `TppActive`, `DrawGround` pomija kałuże,
+     płaskie karty nie są pomijane przy oku). #58: prędkościomierz w pociągu (`Car::GetCarLinearSpeed`), w zdalnym
+     aucie (`Player::GetActivePed`), w sieci (bez `bStartNetworkGame`), w HUD NEW nad nazwami (+58) i nad tekstem
+     misji sięgającym narożnika. Weryfikacja: build z Vulkanem 0 błędów, `ctest` 7/8 (`test_transport` 184 pada tak
+     samo na czystym `main`), ukryty bieg GL z `SPEEDTEST=150 FLASHTEST=0.5` — 57 fps, „150 KM/H” nad nazwami i
+     czerwona winieta; Vulkan: 0 błędów walidacji (czarny `shot` = znane Open item 41 z t728, tak samo na `main`).
+758. `reG2-3D` markery na hunkach `Source/Object_5C.cpp` ze zmianą `PtrSlot_Gone` (65201f0bf) — `upstream_report.py
+     --check` znowu zielony. Konflikt `UPSTREAM-3D.md` #57 × t754 rozwiązany (oba wiersze zostają).

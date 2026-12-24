@@ -292,3 +292,14 @@ roboty w naszym kodzie, nie na reG2).
 - Weryfikacja: build z Vulkanem (0 błędów), 5 shaderów frag `glslc`, `ctest` 8/8, ukryty bieg Vulkan BLOOM 2 —
   105 fps, 0 błędów walidacji, zrzut poprawny; `upstream_report.py --check` zielony.
 - Nadal otwarte u nas (z triage'u t671): #204, #114, #212, #140.
+
+**Turn 755–758 — trzecia partia PR-ów forka (nowe requesty z 2026-12-24): #56, #57, #58 scalone, #59 już był w `main`.**
+- #56 (t755) — zmiana 3D VIEW w menu startowym nie zostawia już rozmytych, wypranych menu.
+- #57 (t756) — BLOOD EFFECTS w widoku 3D: ślady opon, stopy i plamy na ziemi (karta i ekran), kałuże bez dublowania.
+- #58 (t757) — SPEEDOMETER w pociągu, w zdalnym aucie i w sieci; nad nazwami i nad tekstem misji w narożniku;
+  DAMAGE FLASH działa też w grze sieciowej.
+- #59 (t735, wcześniej przez drugą sesję) — jedna reguła `hidden_faces` + `under_deck_floors`; PR zamknięty po
+  angielsku z hashem `d26aba3c5` (jego commit nie był w `main`, ale treść — wszystkie 48 022 wiersze i kod — tak).
+- Weryfikacja: build z Vulkanem 0 błędów, `ctest` 7/8 (test_transport 184 pada i na czystym `main`), ukryty bieg GL
+  ze `SPEEDTEST=150 FLASHTEST=0.5` (57 fps, poprawne HUD-y), Vulkan 0 błędów walidacji; `--check` zielony po t758.
+- Nadal otwarte u nas (z triage'u t671): #204, #114, #212, #140.
