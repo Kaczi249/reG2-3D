@@ -266,7 +266,17 @@ def straight_side(widths, lo=None, hi=None, outline=None):
         # A wreck is the same case without a coupling: the art draws the shell the fire left, and its waist — the
         # Wreck 9 is 80 art px wide over the middle rows against 92 at the ends, the Wreck 6 42 against 48 — is
         # that shell, not a roof's shading, which is what the flattening is there to remove (turn 646).
-        if kind == "wreck" or style == "wreck":
+        # The art's own per-station width, not the 3-point average: the average lifts every station towards its
+        # neighbours, which on these bodies read 0.3 art px per side wider than the sprite over the middle of the
+        # vehicle (turn 725: G4 Bank Van 0.9763 -> 0.9837, SWAT Van 0.9800 -> 0.9857, Train 0.9676 -> 0.9777,
+        # fleet mean 0.9697 -> 0.9706).
+        if kind in ("train", "pickup"):
+            # The trains' and pickups' end stations stay the averaged ones: the coupling stub and the pickup's tail
+            # fittings are placed off them (raw end stations on the Train 059 and the U-Jerk 069 crossed their own
+            # lamps, lamp/trim 40 + 40 and paint/trim 14 + lamp/trim 11).
+            for i in range(2, n - 2):
+                out[i] = outline[i]
+        else:
             out = list(outline)
         if kind == "train":
             flat_raw = max(outline[lo:hi + 1])

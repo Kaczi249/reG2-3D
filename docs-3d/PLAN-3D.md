@@ -1937,3 +1937,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      Clean configure + `tools/build3d.sh`: 329 celów, gta2 + reg2_assets + Vulkan (10 SPIR-V z port/3D), 0 błędów.
 722. Znaczniki `reG2-3D` na hunkach z t720 (`Game.cpp` podział budżetu ramy, `winmain.cpp` czas swapu, `mis2scr.py`
      `PARKED_CAR`) — `upstream_report.py --check` znowu zielony; t723: `docs-3d/upstream/*.diff` przegenerowane.
+725. Korpusy „obrysowe" (van, bus, APC, ciężarówka, tow, pickup, pociąg, wrak) biorą surowe stacje planu zamiast
+     średniej 3-punktowej w `straight_side` (gałąź `outline`); pociągi i pickupy tylko wewnętrzne stacje 2..n-3
+     (końce = haki sprzęgu / okucia paki: surowe końce dawały car_lamp/car_trim 40+40 na 059 i paint/trim 14 +
+     lamp/trim 11 na 069). 24 pliki przebudowane, średnia 0.9697 → 0.9706, 394 029 tris (+954), slivers 17 004
+     (+136), 0 crossings; 004 0.9763 → 0.9837, 052 0.9800 → 0.9857, 027 → 0.9822, 058 → 0.9639, 059 → 0.9777,
+     060 → 0.9867; straty: 034 −0.0011, 061 −0.0003.

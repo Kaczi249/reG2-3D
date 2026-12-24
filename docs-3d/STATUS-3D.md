@@ -24772,3 +24772,35 @@ configure + 329 targets built `gta2` + `reg2_assets`, Vulkan backend on (glslc r
 `release/release-linux/reG23D` linked. `git grep "Source/3D"` outside `docs-3d/` → empty (inside it only the
 turn-720/721 texts);
 `git ls-files Source/3D` → empty; `git ls-files port/3D | wc -l` = 78.
+
+## Turn 725 — the outline bodies (van, bus, APC, lorry, tow, pickup, train, wreck) keep the raw measured stations
+
+**What was wrong.** The plan's stations (`station_half_widths_px`) are the sprite's own per-band half widths, and
+`build_car.py` passes a 3-point average of them (`smoothed`) to everything. Bodies whose sprite *is* the outline
+(a train, a wreck, a van, a bus, an APC, a lorry — `straight_side(..., outline=half_widths)`) skipped the cabin
+flattening but still took the averaged stations (`out = list(widths)`), and that average is a lift: each station
+is pulled towards its neighbours, so over the middle of the vehicle the model read a median +0.2..+0.5 art px per
+side wider than the art (measured, whole fleet: the middle 50 % of the length held 9722 px² outside the art against
+7193 px² missing; the top offenders were the Train FB 061, the Train 059, the Fire Truck 017, the Transporter 066,
+Wreck 4 076, Wreck 7 079, Box Car 006, Container 065 — all of them `outline` bodies).
+
+**Fix** (`tools/models/blender/build_car.py`, the `outline` branch of `straight_side`): the outline bodies take the
+raw `outline` stations — the art's own widths — instead of the average. The wrecks already did (turn 646) and the
+trains' coupling-gap sharpen stays as it was. The trains and pickups take the raw stations for the interior only
+(`2..n-3`): their ends stay the averaged ones, because the coupling stub and the pickup's tail fittings are placed
+off the end station (raw ends on the Train 059 crossed its own lamps, `car_lamp`/`car_trim` 40 + `car_lamp_rear`/
+`car_trim` 40, and on the U-Jerk 069 `car_paint`/`car_trim` 14 + `car_lamp`/`car_trim` 11).
+
+**Measured** (83 models rebuilt, 24 files differ): plan IoU mean **0.9697 → 0.9706**, fleet 394 029 triangles (was
+393 075), slivers 17 004 (was 16 868, +136: 068/067 +49 each, 059 +44, 003 +32), crossings 0,
+`audit_car_models.py` 0 overhangs, `--doubles` 0 sets, `--intersect` 0 pairs, `carcheck --all` 83/0,
+`test_build_car.py` passes. Gains: G4 Bank Van 004 0.9763 → **0.9837**, SWAT Van 052 0.9800 → **0.9857**, Ice-Cream
+Van 027 0.9776 → **0.9822**, Tow Truck 058 0.9593 → **0.9639**, Train 059 0.9676 → **0.9777**, Train Cab 060
+0.9825 → 0.9867, Pacifier 003 0.9723 → 0.9762, Box Car 006 +0.0038, Hot Dog vans 023-026 +0.0032..0.0039, TV
+Van/Van 067/068 +0.0027, Karma Bus 086 and Bus 011 +0.0023/+0.0024, Garbage Truck 021 +0.0017, pickups 041/069
++0.0017, Box Truck 007 +0.0004; losses: Medicar 034 −0.0011, Train FB 061 −0.0003.
+Swept and rejected: raw stations for the *flattened* passenger bodies too (they are shortened on purpose so the
+cabin does not wave — the flattening is what turn 387/628 bought), raw ends for the trains and pickups (the
+crossings above), and raw stations only inside `lo-1..hi+1` (mean 0.9703 — the ends want the raw width too).
+Sheets rendered for 004, 052, 059, 003, 068 and a hidden run on the model test stand (`REG2_3D_TESTMODEL=1
+REG2_3D_TESTCAR=59 REG2_3D_TESTSKIN=59`): the train's flank follows its own art rows.

@@ -6931,3 +6931,20 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   0, audits 83/83 clean. Gains: Wreck 3 (075) +0.0034, A-Type (042) +0.0026, B-Type (050) and Taxi Xpress (051)
   +0.0023, Taxi (056) +0.0021, Meteor (047) +0.0020, Wellard (001) and Shark (018) +0.0019; losses: Bus (011)
   −0.0023, G4 Bank Van (004) −0.0010, SWAT Van (052) −0.0009.
+
+### Car models: an outline body keeps the raw measured stations (turn 725)
+
+- `tools/models/blender/build_car.py`, the `outline` branch of `straight_side`: the bodies whose sprite *is* the
+  outline (a van, a bus, an APC, a lorry, a tow truck, a pickup, a train, a wreck — `outline=half_widths`) now take
+  the raw measured stations instead of the 3-point average of them that `smoothed` carries. The average pulls every
+  station towards its neighbours and read a median +0.2..+0.5 art px per side wider than the art over the middle of
+  the vehicle. The wrecks already kept the raw stations (turn 646) and the trains' coupling-gap sharpen is unchanged.
+- The trains and pickups take the raw stations for the interior only (`2..n-3`): their end stations stay the averaged
+  ones, since the coupling stub and the pickup's tail fittings are placed off them (raw ends on the Train 059 crossed
+  its own lamps: `car_lamp`/`car_trim` 40 + `car_lamp_rear`/`car_trim` 40; on the U-Jerk 069 `car_paint`/`car_trim`
+  14 + `car_lamp`/`car_trim` 11).
+- Numbers: 24 models rebuilt, plan IoU mean **0.9697 → 0.9706**, fleet 394 029 triangles, slivers 17 004 (+136),
+  crossings 0, audits 83/83 clean. G4 Bank Van 004 0.9763 → 0.9837, SWAT Van 052 0.9800 → 0.9857, Ice-Cream Van
+  027 0.9822, Tow Truck 058 0.9639, Train 059 0.9777, Train Cab 060 0.9867, Pacifier 003 0.9762, Box Car 006
+  +0.0038, Hot Dog vans 023-026 +0.0032..0.0039, TV Van/Van 067/068 +0.0027, Bus 011 and Karma Bus 086
+  +0.0023/+0.0024; losses: Medicar 034 −0.0011, Train FB 061 −0.0003.
