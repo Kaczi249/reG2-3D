@@ -3,12 +3,12 @@
 #   cmake -DOUT=<header> "-DFILES=Core=<path>;Camera=<path>" -P tools/vulkan/text-to-header.cmake
 #
 # Each entry `Name=path` becomes `PortShaderText::k<Name>` (a NUL-terminated char array). The shared GLSL lives in
-# Source/3D/shader as files both compilers read: the GL path embeds them through this header, the Vulkan backend
+# port/3D/shader as files both compilers read: the GL path embeds them through this header, the Vulkan backend
 # compiles the same files to SPIR-V.
 if(NOT OUT OR NOT FILES)
     message(FATAL_ERROR "text-to-header.cmake: OUT and FILES are required")
 endif()
-file(WRITE "${OUT}" "// Generated from Source/3D/shader/*.glsl by tools/vulkan/text-to-header.cmake. Do not edit.\n#pragma once\n\nnamespace PortShaderText\n{\n")
+file(WRITE "${OUT}" "// Generated from port/3D/shader/*.glsl by tools/vulkan/text-to-header.cmake. Do not edit.\n#pragma once\n\nnamespace PortShaderText\n{\n")
 foreach(entry IN LISTS FILES)
     string(FIND "${entry}" "=" eq)
     if(eq LESS 0)

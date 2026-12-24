@@ -9,7 +9,7 @@ stays as it is.** This file is the plan and the record of what is done.
 |---|---|---|
 | game frame, tiles, sprites, HUD, window | upstream port (`port/renderer/gl_renderer.cpp`) | OpenGL, unchanged |
 | top-down game view | upstream + the shared lighting core | OpenGL, unchanged |
-| 3D view (TPP camera): sky, world, models, sprites, shadow maps, post | fork (`Source/3D/`) | **Vulkan** (`Source/3D/vk3d.cpp`) |
+| 3D view (TPP camera): sky, world, models, sprites, shadow maps, post | fork (`port/3D/`) | **Vulkan** (`port/3D/vk3d.cpp`) |
 
 The 2D frame is the game's own drawing and it is what the top-down view *is*, so it stays on GL. The 3D view is this
 fork's own layer: it renders into an off-screen image of its own and that image is composited into the game's frame
@@ -25,7 +25,7 @@ frame to the GL frame.
   `SDL_Vulkan_GetVkGetInstanceProcAddr`) into a function table (`Funcs` in `vk3d.cpp`), the same way the GL side
   loads GL. Windows, Linux and Android build without an import library, and a machine without a Vulkan driver keeps
   the GL path (`Init()` fails with a line in the log; nothing else changes).
-* **Shaders are GLSL files** in `Source/3D/vulkan3d/*.glsl`, compiled to SPIR-V at build time (`glslc`, else
+* **Shaders are GLSL files** in `port/3D/vulkan3d/*.glsl`, compiled to SPIR-V at build time (`glslc`, else
   `glslangValidator`) and embedded in the binary (`tools/vulkan/spv-to-header.cmake` → `reg2_vk3d/vk3d_shaders.hpp`).
   Nothing can go missing next to the executable or inside an APK. Build prerequisites: the Khronos headers (the
   system's, the NDK's for Android, or `build/tools/vulkan-headers`, which `port/cmake3d.cmake` stages from the NDK
@@ -69,11 +69,11 @@ switch until V4/V5.
 
 ## V0 — what turn 278 ships
 
-* `Source/3D/vk3d.hpp/.cpp`: `Init()` (SDL's loader → instance → the first physical device with a graphics queue →
+* `port/3D/vk3d.hpp/.cpp`: `Init()` (SDL's loader → instance → the first physical device with a graphics queue →
   logical device + one queue + command pool), `CreateImage`/`CreateReadback`/`ShaderModule` helpers, and `SkyShot`:
   the sky rendered into a `VK_FORMAT_R8G8B8A8_UNORM` image through a single render pass and one graphics pipeline
   (no vertex buffer — one triangle from `gl_VertexIndex`, as the GL sky), read back and written as a PNG.
-* `Source/3D/vulkan3d/sky.vert.glsl`, `sky.frag.glsl`: the GL sky (pass3d.cpp `kSkyVS`/`kSkyFS`) with the camera and
+* `port/3D/vulkan3d/sky.vert.glsl`, `sky.frag.glsl`: the GL sky (pass3d.cpp `kSkyVS`/`kSkyFS`) with the camera and
   sky values in a push-constant block (`float k[30]` + `steps` + `octs`; the fragment body is unchanged, the
   `#define uTop …` aliases name the block members as the GLSL did).
 * `pass3d.cpp`: the API command **`vksky <file.png>`** (also in TEST-API.md) renders the next 3D sky with the same
@@ -92,7 +92,7 @@ that only the GL frame has: the Vulkan path renders the same sky with the same n
 The first half of task 0 and the whole world pass, verified against the GL 3D target with the `vkworld` / `glworld`
 commands.
 
-### Task 0, part 1 — the shared GLSL lives in `Source/3D/shader/`
+### Task 0, part 1 — the shared GLSL lives in `port/3D/shader/`
 
 The shared text moved out of the C++ string literals into files both compilers read:
 
@@ -124,8 +124,8 @@ The shared text moved out of the C++ string literals into files both compilers r
   `gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5; gl_Position.y = -gl_Position.y;` — the GL clip volume's
   depth range `[-w, w]` remapped to Vulkan's `[0, w]` plus the clip-Y convention of *Design*.
 * Build: `port/cmake3d.cmake` generates the text header unconditionally (the GL path needs it even without Vulkan) and
-  compiles `vulkan3d/world.vert.glsl` / `world.frag.glsl` next to the sky, with `-I Source/3D` and every shared file
-  as a dependency (plus `vulkan3d/world_frame.glsl`, which is not in `Source/3D/shader` — its dependency had to be
+  compiles `vulkan3d/world.vert.glsl` / `world.frag.glsl` next to the sky, with `-I port/3D` and every shared file
+  as a dependency (plus `vulkan3d/world_frame.glsl`, which is not in `port/3D/shader` — its dependency had to be
   added explicitly after a rename of its block instance went unnoticed by the build).
 
 **Task 0 completed in turn 281.** The rest of the GL 3D programs moved out of the C++ literals into the same
@@ -154,7 +154,7 @@ preamble with the stage that moves it (V2/V3/V4).
   The two light tables are exposed as `DynLightTable` / `LampSlotTable` (the exact std140 bytes the GL blocks hold).
   `REG2_3D_NOSHADOWMAPS=1` forces the three shadow texel sizes to 0 (a measurement switch: V1 has no depth maps; V3
   removes the need).
-* **Geometry.** `Source/3D/world3d.cpp` keeps the CPU copy of the batches and the tile pixels when the run starts with
+* **Geometry.** `port/3D/world3d.cpp` keeps the CPU copy of the batches and the tile pixels when the run starts with
   `REG2_3D_VULKAN=1` (`sBatchVerts` — already the pick path's 26 MB copy — and the tile pixel arrays) and exposes
   `VulkanBatchCount/VulkanBatchAt`, `VulkanTileCount/VulkanTileAt`, `VulkanGround` (the fallback floor) and
   `VulkanOcean` (the sea ring). `vk3d.cpp`'s `WorldShot` uploads one vertex buffer for the visible draws and one
@@ -256,7 +256,7 @@ The model pass is the largest GL program of the 3D layer (~50 uniforms per draw,
 in `models3d_draw.cpp`). The Vulkan pass does **not** recompute any of it: it **captures** what the GL draw loop
 already has at each `glDrawElements` and re-renders the same meshes with the same shared GLSL.
 
-* **Capture (`Source/3D/vk_models.cpp/.hpp`).** With a `vkmodels` request pending, the next frame's model draw loop
+* **Capture (`port/3D/vk_models.cpp/.hpp`).** With a `vkmodels` request pending, the next frame's model draw loop
   snapshots every draw (in the colour pass only): `{model, mesh, indexCount}`, the model program's own uniform values
   — read back with `glGetUniformfv` (new entry in `glFuncs`, the bone array read per element: the GLES path returns
   only part of a matrix array from the array's own location) — and the texture ids bound on the model's five units
@@ -423,7 +423,7 @@ inventory the port has to cover, gathered from the GL code.
 
 Today the GL programs are C++ string literals and the Vulkan sky is a `.glsl` copy. As soon as the world moves, the
 same GLSL must compile two ways (GLES 300 es / GL 330 for GL, SPIR-V for Vulkan). Move the shared text into
-`Source/3D/shader/*.glsl` and embed it as strings for the GL path exactly the way the SPIR-V is embedded today
+`port/3D/shader/*.glsl` and embed it as strings for the GL path exactly the way the SPIR-V is embedded today
 (`tools/vulkan/spv-to-header.cmake` has the pattern; add a text variant). The pieces, in dependency order:
 
 * `scene_shader.cpp` `kCoreGlsl` (the shared core: ambient, lamp, specular, water, fog, sun shadow, cloud, lamp
@@ -547,7 +547,7 @@ allocation, are the cost.
 
 **AO volumes (turn 292).** The top-down renderer's baked ambient occlusion (the ENHANCED preset) is uploaded as two
 3D images so the Vulkan world pass darkens with the same texels the top-down scene shader and the GL 3D world sample
-(`SceneOcclusion` in `Source/3D/shader/lighting.glsl`). The source is the renderer itself: `GLRenderer::AoGeneration`
+(`SceneOcclusion` in `port/3D/shader/lighting.glsl`). The source is the renderer itself: `GLRenderer::AoGeneration`
 (bumped by every `SetOcclusion` bake) and `AoVolumeRead` (layer-by-layer `glReadPixels` from the bake FBO, both volumes
 RGBA8 so the readback is GL/GLES-portable) → `PortPass3D::AoVolumeGeneration`/`AoVolumePixels` → `ShotAOCache` in
 `vk3d.cpp` (two `VK_IMAGE_TYPE_3D` RGBA8 images, a linear/clamp sampler and a 1×1×1 zero stand-in, rebuilt only when
@@ -749,8 +749,8 @@ samples (0, 2, 3, 10, 11) from the tracked array — the capture makes no GL cal
   `REG2_3D_VKPOSTFLAT=1` still binds the colour view in place of the scene depth for the old A/B.
 
 **Turn 341: Vulkan by default on the desktop.**
-- `PortPass3D::VulkanFramePath()` ([pass3d.cpp](../Source/3D/pass3d.cpp)) and `VulkanRetainOn()` (the `sVulkanData`
-  CPU-copy retention, [world3d.cpp](../Source/3D/world3d.cpp)) now default **on** on a desktop: both switches
+- `PortPass3D::VulkanFramePath()` ([pass3d.cpp](../port/3D/pass3d.cpp)) and `VulkanRetainOn()` (the `sVulkanData`
+  CPU-copy retention, [world3d.cpp](../port/3D/world3d.cpp)) now default **on** on a desktop: both switches
   (`REG2_3D_VULKAN`, `REG2_3D_VULKANFRAME`) parse a set value as on/off (`=0` off) and fall back to the platform
   default (on for desktop builds with `REG2_VK3D`, off for Android or a build without the Vulkan backend).
   `VulkanFramePath()` also returns `PortVk3D::Init()`'s cached answer, so a machine with no Vulkan device keeps the GL
@@ -766,7 +766,7 @@ samples (0, 2, 3, 10, 11) from the tracked array — the capture makes no GL cal
   Vulkan-only mode); the frame path is currently slower than the GL path on Windows (build + readback + upload).
 
 Next after this list (turn 322, done in turn 329): **shader work — global ambient (illuminating) light**, which lives
-in the shared 3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with
+in the shared 3D GLSL (`port/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with
 `REG2_VK_UNIFORMS`), so the two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`,
 `uNight`, `uSkyColour`) are already in `world_frame.glsl`, and the AO volumes are bound at 9/10 for a direction-weighted
 ambient. Landed in turn 329 (frame rows 26/27, `kWorldFrameRows` 28).
@@ -887,7 +887,7 @@ again (mean 0.00, 1024²), the shot 3.5–3.8 ms, the 2D view 124 fps; at night 
 **Turn 353 — RENDERER: OPENGL and VULKAN as two modes in the GRAPHICS menu.** The 3D layer's API is now a menu
 option instead of environment defaults: `kRenderer3D` = **RENDERER** in the GRAPHICS page (`settings.cpp`, registry
 `port_3d_renderer`, `0` OPENGL / `1` VULKAN), default `PortOptions3D::DefaultRenderer()` — VULKAN on a desktop when
-`PortVk3D::Init()` succeeds, OPENGL on a phone or without a Vulkan device. `Source/3D/options3d.cpp` holds the
+`PortVk3D::Init()` succeeds, OPENGL on a phone or without a Vulkan device. `port/3D/options3d.cpp` holds the
 decision: `Renderer()` (registry value cached by `port_RegistryGeneration()`), `VulkanRenderer()` and `VulkanRetain()`
 computed again only when the registry changed, with `REG2_3D_VULKAN` / `REG2_3D_VULKANFRAME` still read once as
 measurement overrides. `VulkanFramePath()` (`pass3d.cpp`) returns `VulkanRenderer()`; `VulkanOnly()` and

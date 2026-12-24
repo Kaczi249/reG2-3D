@@ -5,7 +5,7 @@
 // nothing but the declaration of the method (Source/MapRenderer.hpp, guarded by GTA2_PORT) — see
 // docs-3d/UPSTREAM-3D.md.
 
-#include "../MapRenderer.hpp"
+#include "../../Source/MapRenderer.hpp"
 #include "Camera.hpp"
 
 // The globals MapRenderer.cpp defines with DEFINE_GLOBAL (a plain variable in the static port build). They are not

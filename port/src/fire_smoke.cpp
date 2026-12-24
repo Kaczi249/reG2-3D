@@ -19,7 +19,7 @@
 
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-#include "../../Source/3D/frame3d.hpp"
+#include "../3D/frame3d.hpp"
 // reG2-3D (turn 631): the shared effect particle layer (PortParticles) - one quad list for both views.
 #include "particles.hpp"
 void port_ClearSmokeLights();

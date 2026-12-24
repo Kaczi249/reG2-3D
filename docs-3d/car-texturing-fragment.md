@@ -2,7 +2,7 @@
 
 > **Turn 305 note:** this is the *old* shader plan path, kept for reference. Since turn 305 a car no longer projects
 > the sprite in the fragment shader: the model's own uv addresses a per-sprite **car sheet** (`BuildCarSheet` /
-> `CarSheetTexture` in `Source/3D/models3d_draw.cpp`, `PLAN_UV_REGIONS` / `bake_plan_uv` in
+> `CarSheetTexture` in `port/3D/models3d_draw.cpp`, `PLAN_UV_REGIONS` / `bake_plan_uv` in
 > `tools/models/blender/build_car.py`) and the shader samples it at `vUv` like any textured model. `PlanUv` /
 > `PlanRimUv` below are only used with `REG2_3D_CARSHEET=0` (A/B). See `docs-3d/README-3D.md`, "Turn 305".
 
@@ -36,10 +36,10 @@ commit `5f5f1b731`), for an external review. No code was changed for this file.
 
 ## Contents
 
-- `Source/3D/shader/models.frag.glsl` — uniforms for the plan mapping, `PlanUv`, `PlanRimUv`, the `main()` sampling
+- `port/3D/shader/models.frag.glsl` — uniforms for the plan mapping, `PlanUv`, `PlanRimUv`, the `main()` sampling
   block (sprite / rim / end, above-band smoothing, paint lacquer, glass tint).
-- `Source/3D/models3d_draw.hpp` — the instance fields that carry the plan.
-- `Source/3D/models3d_draw.cpp` — `SpriteTex` (per-sprite cache entry), `CarSlot`, `AddCar` overloads,
+- `port/3D/models3d_draw.hpp` — the instance fields that carry the plan.
+- `port/3D/models3d_draw.cpp` — `SpriteTex` (per-sprite cache entry), `CarSlot`, `AddCar` overloads,
   `FindSpriteTexture` / `FindSpriteClass` / `SpriteBands` / `FindSpriteRim`, the rim and end strip builders
   (`RimRow`, `BandSize`, `ClampDepth`, `SmoothDepth`, `BuildRimStrip`, `EndRow`, `BuildEndStrip`), the upscale
   (`SpriteUpscale`, `Lanczos3`, `LanczosTable`, `UpscaleLanczos`, `BlurPaintTexture`, `SetSpriteTexParams`),
@@ -47,16 +47,16 @@ commit `5f5f1b731`), for an external review. No code was changed for this file.
   (`CartexScaleOverride`, `CarTextureExact`, `CarTextureTier`), `EnsureSpriteEntry`, `SpriteTexture`,
   `CarPaintSample`, and the three blocks of `Draw` that drive all of it (tier choice, per-instance uniforms,
   per-material `uPlanPaint` / `uGlass`).
-- `Source/3D/frame3d.cpp` — `ReadCarLook` (paint/dark/bright/tail colours from the recoloured sprite) and the live
+- `port/3D/frame3d.cpp` — `ReadCarLook` (paint/dark/bright/tail colours from the recoloured sprite) and the live
   car's `AddCar` call.
 
 ---
 
-## 1. Shader — `Source/3D/shader/models.frag.glsl`
+## 1. Shader — `port/3D/shader/models.frag.glsl`
 
 ### Uniforms of the plan mapping, `PlanUv`, `PlanRimUv`
 
-`Source/3D/shader/models.frag.glsl` lines 23–177:
+`port/3D/shader/models.frag.glsl` lines 23–177:
 
 ```c
 uniform vec3 uColour;
@@ -218,7 +218,7 @@ vec4 PlanRimUv(vec3 p, vec3 n)
 
 ### `main()`: sprite sampling (plan / rim band / end band), above-band panel smoothing, paint lacquer, glass
 
-`Source/3D/shader/models.frag.glsl` lines 263–383:
+`port/3D/shader/models.frag.glsl` lines 263–383:
 
 ```c
   vec4 texel = vec4(0.0);
@@ -346,11 +346,11 @@ vec4 PlanRimUv(vec3 p, vec3 n)
 
 ---
 
-## 2. Instance fields — `Source/3D/models3d_draw.hpp`
+## 2. Instance fields — `port/3D/models3d_draw.hpp`
 
 ### Plan texture fields of `Instance`
 
-`Source/3D/models3d_draw.hpp` lines 94–102:
+`port/3D/models3d_draw.hpp` lines 94–102:
 
 ```cpp
     // The sprite this model stands in for, sampled by the model's own faces: a car's top surfaces then carry the art
@@ -366,11 +366,11 @@ vec4 PlanRimUv(vec3 p, vec3 n)
 
 ---
 
-## 3. Texture construction and draw — `Source/3D/models3d_draw.cpp`
+## 3. Texture construction and draw — `port/3D/models3d_draw.cpp`
 
 ### `struct SpriteTex` — one cached sprite and its derived textures
 
-`Source/3D/models3d_draw.cpp` lines 115–154:
+`port/3D/models3d_draw.cpp` lines 115–154:
 
 ```cpp
 struct SpriteTex
@@ -417,7 +417,7 @@ struct SpriteTex
 
 ### `CarSlot` — maps a material name to the car's colour slot
 
-`Source/3D/models3d_draw.cpp` lines 515–535:
+`port/3D/models3d_draw.cpp` lines 515–535:
 
 ```cpp
 int CarSlot(const char* pName)
@@ -445,7 +445,7 @@ int CarSlot(const char* pName)
 
 ### `AddCar` overloads — an instance stores `mPlanKey`, `mPlanWidth`, `mPlanHeight`
 
-`Source/3D/models3d_draw.cpp` lines 970–1018:
+`port/3D/models3d_draw.cpp` lines 970–1018:
 
 ```cpp
 void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3])
@@ -501,7 +501,7 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
 
 ### `FindSpriteTexture` — the sprite's own opaque rectangle and one-texel step
 
-`Source/3D/models3d_draw.cpp` lines 1525–1547:
+`port/3D/models3d_draw.cpp` lines 1525–1547:
 
 ```cpp
 bool FindSpriteTexture(const void* pKey, GLuint* pId, float rect[4], float texel[2] = nullptr)
@@ -531,7 +531,7 @@ bool FindSpriteTexture(const void* pKey, GLuint* pId, float rect[4], float texel
 
 ### `FindSpriteClass` — the class map texture of a sprite
 
-`Source/3D/models3d_draw.cpp` lines 1550–1560:
+`port/3D/models3d_draw.cpp` lines 1550–1560:
 
 ```cpp
 static GLuint FindSpriteClass(const void* pKey)
@@ -549,7 +549,7 @@ static GLuint FindSpriteClass(const void* pKey)
 
 ### `SpriteBands` — the rim/end texture ids and band sizes
 
-`Source/3D/models3d_draw.cpp` lines 1564–1571:
+`port/3D/models3d_draw.cpp` lines 1564–1571:
 
 ```cpp
 struct SpriteBands
@@ -564,7 +564,7 @@ struct SpriteBands
 
 ### `FindSpriteRim`
 
-`Source/3D/models3d_draw.cpp` lines 1573–1588:
+`port/3D/models3d_draw.cpp` lines 1573–1588:
 
 ```cpp
 bool FindSpriteRim(const void* pKey, SpriteBands* pBands)
@@ -587,7 +587,7 @@ bool FindSpriteRim(const void* pKey, SpriteBands* pBands)
 
 ### `RimRow` — left/right depth inside the silhouette at one sprite row
 
-`Source/3D/models3d_draw.cpp` lines 1611–1672:
+`port/3D/models3d_draw.cpp` lines 1611–1672:
 
 ```cpp
 static void RimRow(const unsigned int* pRow, int w, int* pX0, int* pX1, int* pDepthLeft, int* pDepthRight)
@@ -656,7 +656,7 @@ static void RimRow(const unsigned int* pRow, int w, int* pX0, int* pX1, int* pDe
 
 ### `BandSize`
 
-`Source/3D/models3d_draw.cpp` lines 1674–1692:
+`port/3D/models3d_draw.cpp` lines 1674–1692:
 
 ```cpp
 static int BandSize(const std::vector<int>& depths)
@@ -682,7 +682,7 @@ static int BandSize(const std::vector<int>& depths)
 
 ### `ClampDepth`
 
-`Source/3D/models3d_draw.cpp` lines 1694–1734:
+`port/3D/models3d_draw.cpp` lines 1694–1734:
 
 ```cpp
 static void ClampDepth(std::vector<int>* pDepths)
@@ -730,7 +730,7 @@ static void ClampDepth(std::vector<int>* pDepths)
 
 ### `SmoothDepth`
 
-`Source/3D/models3d_draw.cpp` lines 1739–1770:
+`port/3D/models3d_draw.cpp` lines 1739–1770:
 
 ```cpp
 static void SmoothDepth(const std::vector<int>& in, int window, std::vector<int>* pOut)
@@ -769,7 +769,7 @@ static void SmoothDepth(const std::vector<int>& in, int window, std::vector<int>
 
 ### `BuildRimStrip` — the flank band, both sides side by side
 
-`Source/3D/models3d_draw.cpp` lines 1772–1829:
+`port/3D/models3d_draw.cpp` lines 1772–1829:
 
 ```cpp
 static std::vector<unsigned int> BuildRimStrip(const unsigned int* pSrc, int w, int h, int* pWidth, int* pColumns)
@@ -834,7 +834,7 @@ static std::vector<unsigned int> BuildRimStrip(const unsigned int* pSrc, int w, 
 
 ### `EndRow`
 
-`Source/3D/models3d_draw.cpp` lines 1835–1893:
+`port/3D/models3d_draw.cpp` lines 1835–1893:
 
 ```cpp
 static void EndRow(const unsigned int* pSrc, int w, int h, int x, int* pY0, int* pY1, int* pDepthTop, int* pDepthBottom)
@@ -900,7 +900,7 @@ static void EndRow(const unsigned int* pSrc, int w, int h, int x, int* pY0, int*
 
 ### `BuildEndStrip` — the nose/tail band, rear rows then front rows
 
-`Source/3D/models3d_draw.cpp` lines 1895–1951:
+`port/3D/models3d_draw.cpp` lines 1895–1951:
 
 ```cpp
 static std::vector<unsigned int> BuildEndStrip(const unsigned int* pSrc, int w, int h, int* pHeight, int* pRear,
@@ -964,7 +964,7 @@ static std::vector<unsigned int> BuildEndStrip(const unsigned int* pSrc, int w, 
 
 ### `SpriteUpscale`
 
-`Source/3D/models3d_draw.cpp` lines 1960–1976:
+`port/3D/models3d_draw.cpp` lines 1960–1976:
 
 ```cpp
 static int SpriteUpscale()
@@ -988,7 +988,7 @@ static int SpriteUpscale()
 
 ### Lanczos-3 kernel and weight table
 
-`Source/3D/models3d_draw.cpp` lines 1978–2042:
+`port/3D/models3d_draw.cpp` lines 1978–2042:
 
 ```cpp
 static double Lanczos3(double x)
@@ -1060,7 +1060,7 @@ static const LanczosWeights& LanczosTable(int scale)
 
 ### `UpscaleLanczos`
 
-`Source/3D/models3d_draw.cpp` lines 2044–2192:
+`port/3D/models3d_draw.cpp` lines 2044–2192:
 
 ```cpp
 static void UpscaleLanczos(const unsigned int* pSrc, int w, int h, int scale, std::vector<unsigned int>* pOut)
@@ -1216,7 +1216,7 @@ static void UpscaleLanczos(const unsigned int* pSrc, int w, int h, int scale, st
 
 ### `BlurPaintTexture`
 
-`Source/3D/models3d_draw.cpp` lines 2212–2300:
+`port/3D/models3d_draw.cpp` lines 2212–2300:
 
 ```cpp
 static void BlurPaintTexture(std::vector<unsigned int>& px, int w, int h, float sigma)
@@ -1312,7 +1312,7 @@ static void BlurPaintTexture(std::vector<unsigned int>& px, int w, int h, float 
 
 ### `SetSpriteTexParams`
 
-`Source/3D/models3d_draw.cpp` lines 2310–2350:
+`port/3D/models3d_draw.cpp` lines 2310–2350:
 
 ```cpp
 static void SetSpriteTexParams(const GLFuncs& gl, bool upscaled)
@@ -1360,7 +1360,7 @@ static void SetSpriteTexParams(const GLFuncs& gl, bool upscaled)
 
 ### `FindSpriteEntry`
 
-`Source/3D/models3d_draw.cpp` lines 2352–2362:
+`port/3D/models3d_draw.cpp` lines 2352–2362:
 
 ```cpp
 static SpriteTex* FindSpriteEntry(const void* pKey)
@@ -1378,7 +1378,7 @@ static SpriteTex* FindSpriteEntry(const void* pKey)
 
 ### Paint analyser input type and helpers (`CarSample`, `PixelR/G/B/Lum`, `PackRGB`, `MedianOf`, `NearestCentre`)
 
-`Source/3D/models3d_draw.cpp` lines 2364–2429:
+`port/3D/models3d_draw.cpp` lines 2364–2429:
 
 ```cpp
 // The car sprite pixel analyzer. The sprite is already lit: the body paint is brighter on the roof and darker in
@@ -1451,7 +1451,7 @@ static int NearestCentre(const CarSample centres[5], const CarSample& sample)
 
 ### `AnalyzeCarSpritePaint` — k-means paint/glass/trim split, class map + averaged paint colour
 
-`Source/3D/models3d_draw.cpp` lines 2430–2851:
+`port/3D/models3d_draw.cpp` lines 2430–2851:
 
 ```cpp
 static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int h, float paintOut[3],
@@ -1880,7 +1880,7 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
 
 ### `UploadSpriteTextures` — resample and upload the sprite and its derived textures
 
-`Source/3D/models3d_draw.cpp` lines 2856–2950:
+`port/3D/models3d_draw.cpp` lines 2856–2950:
 
 ```cpp
 static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale)
@@ -1982,7 +1982,7 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
 
 ### `CartexScaleOverride`
 
-`Source/3D/models3d_draw.cpp` lines 2952–2972:
+`port/3D/models3d_draw.cpp` lines 2952–2972:
 
 ```cpp
 static int CartexScaleOverride()
@@ -2010,7 +2010,7 @@ static int CartexScaleOverride()
 
 ### `CarTextureExact` — how many texels per sprite texel this car needs on screen
 
-`Source/3D/models3d_draw.cpp` lines 2977–2992:
+`port/3D/models3d_draw.cpp` lines 2977–2992:
 
 ```cpp
 static float CarTextureExact(const SpriteTex& entry, float planHeight, float distance, float tanHalfFov, int viewportH)
@@ -2033,7 +2033,7 @@ static float CarTextureExact(const SpriteTex& entry, float planHeight, float dis
 
 ### `CarTextureTier`
 
-`Source/3D/models3d_draw.cpp` lines 2997–3040:
+`port/3D/models3d_draw.cpp` lines 2997–3040:
 
 ```cpp
 static int CarTextureTier(const SpriteTex& entry, float exact)
@@ -2084,7 +2084,7 @@ static int CarTextureTier(const SpriteTex& entry, float exact)
 
 ### `EnsureSpriteEntry` — build the derived textures of one sprite
 
-`Source/3D/models3d_draw.cpp` lines 3045–3195:
+`port/3D/models3d_draw.cpp` lines 3045–3195:
 
 ```cpp
 static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
@@ -2242,7 +2242,7 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
 
 ### `SpriteTexture`
 
-`Source/3D/models3d_draw.cpp` lines 3197–3212:
+`port/3D/models3d_draw.cpp` lines 3197–3212:
 
 ```cpp
 GLuint SpriteTexture(const GLFuncs& gl, const void* pKey, int wantedScale = 0, bool carPaint = false)
@@ -2265,7 +2265,7 @@ GLuint SpriteTexture(const GLFuncs& gl, const void* pKey, int wantedScale = 0, b
 
 ### `CarPaintSample`
 
-`Source/3D/models3d_draw.cpp` lines 3214–3229:
+`port/3D/models3d_draw.cpp` lines 3214–3229:
 
 ```cpp
 bool CarPaintSample(const void* pKey, float out[3])
@@ -2288,7 +2288,7 @@ bool CarPaintSample(const void* pKey, float out[3])
 
 ### `Draw`: per-sprite texture tier choice
 
-`Source/3D/models3d_draw.cpp` lines 4698–4773:
+`port/3D/models3d_draw.cpp` lines 4698–4773:
 
 ```cpp
     const bool planTiers = colorPass && sPlanTexture && !PortPass3D::ReflectionClipOn();
@@ -2371,7 +2371,7 @@ bool CarPaintSample(const void* pKey, float out[3])
 
 ### `Draw`: per-instance plan uniforms and texture units
 
-`Source/3D/models3d_draw.cpp` lines 4853–4918:
+`port/3D/models3d_draw.cpp` lines 4853–4918:
 
 ```cpp
         // The model's own texture comes from the game's memory, not from a shipped sheet: the sprite this body stands
@@ -2444,7 +2444,7 @@ bool CarPaintSample(const void* pKey, float out[3])
 
 ### `Draw`: `carGlass` from the material name
 
-`Source/3D/models3d_draw.cpp` lines 5241–5252:
+`port/3D/models3d_draw.cpp` lines 5241–5252:
 
 ```cpp
                     shininess = 90.0f;
@@ -2463,7 +2463,7 @@ bool CarPaintSample(const void* pKey, float out[3])
 
 ### `Draw`: per-material `uPlanPaint`
 
-`Source/3D/models3d_draw.cpp` lines 5407–5415:
+`port/3D/models3d_draw.cpp` lines 5407–5415:
 
 ```cpp
             // The painted panels wear the sprite's plan (the mask in the shader decides which pixels are lacquer);
@@ -2479,7 +2479,7 @@ bool CarPaintSample(const void* pKey, float out[3])
 
 ### `Draw`: per-material `uGlass`
 
-`Source/3D/models3d_draw.cpp` lines 5429–5429:
+`port/3D/models3d_draw.cpp` lines 5429–5429:
 
 ```cpp
             gl.glUniform1f(uGlass, carGlass ? 1.0f : 0.0f);
@@ -2487,11 +2487,11 @@ bool CarPaintSample(const void* pKey, float out[3])
 
 ---
 
-## 4. Who feeds it — `Source/3D/frame3d.cpp`
+## 4. Who feeds it — `port/3D/frame3d.cpp`
 
 ### `ReadCarLook` — the car's four colours from its recoloured sprite
 
-`Source/3D/frame3d.cpp` lines 3155–3183:
+`port/3D/frame3d.cpp` lines 3155–3183:
 
 ```cpp
 void ReadCarLook(const STexture* pTexture, float colours[4][3])
@@ -2527,7 +2527,7 @@ void ReadCarLook(const STexture* pTexture, float colours[4][3])
 
 ### `ReadCarPlan` — the car's footprint in cells from the game's car table
 
-`Source/3D/frame3d.cpp` lines 4559–4569:
+`port/3D/frame3d.cpp` lines 4559–4569:
 
 ```cpp
 void ReadCarPlan(const Car* pCar, float* pWidth, float* pLength)
@@ -2545,7 +2545,7 @@ void ReadCarPlan(const Car* pCar, float* pWidth, float* pLength)
 
 ### Live car → `AddCar(..., colours, pSpriteTexture, ...)`, plan footprint and doors
 
-`Source/3D/frame3d.cpp` lines 4919–4985:
+`port/3D/frame3d.cpp` lines 4919–4985:
 
 ```cpp
     if (Car* pCar = p->AsCar())

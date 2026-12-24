@@ -1,7 +1,7 @@
 #include "sprite.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): a body/vehicle with a 3D model is drawn by the model pass
 #if defined(GTA2_PORT)
-#include "3D/frame3d.hpp"
+#include "../port/3D/frame3d.hpp"
 #endif
 #include "explosion_type.hpp"
 #include "car_despawn_status.hpp"

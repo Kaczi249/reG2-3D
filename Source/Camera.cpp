@@ -14,7 +14,7 @@
 #include "../port/src/twin_stick.hpp"
 // reG2-3D: the behind-the-back view stretches the view box (ViewBoundsReach).
 #include "../port/src/net_hooks.hpp"
-#include "3D/frame3d.hpp"
+#include "../port/3D/frame3d.hpp"
 #include <math.h>
 #endif
 

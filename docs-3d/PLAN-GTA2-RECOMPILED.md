@@ -43,7 +43,7 @@ files, verification) is in its own "Status" line below.
    (`kNumControls 12`, `kNumBindings 18`: keyboard, pad, alt columns) and the KEYBINDINGS page in
    `port/src/menu.cpp`.
 2. **CAMERA PAN** — the right stick pans the game's camera while LOOK AROUND is held (`gta2_input.c` `gta2_pan_held`,
-   the right stick feeding look-around directions; our own right-stick 3D camera in `Source/3D/frame3d.cpp` is
+   the right stick feeding look-around directions; our own right-stick 3D camera in `port/3D/frame3d.cpp` is
    already suppressed while the radio dial is open).
 3. **TURRET AIM** — the right stick aims the turret in the three turret vehicles. Our twin stick already points
    the roof gun (`port_TwinStickAims` in `port/src/twin_stick.cpp`), so the work is mostly its option and mapping
@@ -75,7 +75,7 @@ wraps the lifted functions (`sub_0041FC20`) and calls back into them. Our fork i
   down as behaviour);
 - their feature modules (`gta2_*.c`) are readable reference implementations (MIT): algorithms, constants, tuning,
   data tables and UI flows can be ported with attribution. Per-repo rule stays: new code goes into `port/src/` (2D
-  port layer) or `Source/3D/` (3D layer); hooks in `Source/`/`port/` get the `reG2-3D` marker and the ledger entry;
+  port layer) or `port/3D/` (3D layer); hooks in `Source/`/`port/` get the `reG2-3D` marker and the ledger entry;
 - pure-algorithm helpers (`tools/gxt.py`, palette/scroll/decoder helpers, asset SVGs) can be taken almost directly.
 
 Attribution when code is ported: a header comment `Port of GTA 2 Recompiled (MIT, almost-drowned-rat) <file/src>`
@@ -94,7 +94,7 @@ Before choosing, both feature sets were compared against our `port/src/` and `do
 | frames / display | frame limit to 240, interpolation of extra frames, V-Sync, aspect ratio to 32:9, HUD scale, safe area, FPS counter, minimap skins (scanner / radar), 3D renderer switch |
 | radio | stations cycling (F1/F2, RADIO line in the pause), 3D sound |
 | saves | church saves per city, autosave, retry jobs, frenzy respawn, RESUME SAVED STATUS with city tabs |
-| map | minimap, MINIMAP ONLY, city MAP with districts/gangs/legend/zoom/waypoint/explored streets, 3D radar (`Source/3D/radar3d.cpp`) |
+| map | minimap, MINIMAP ONLY, city MAP with districts/gangs/legend/zoom/waypoint/explored streets, 3D radar (`port/3D/radar3d.cpp`) |
 | controls | complete gamepad, analog driving, twin stick + aim camera, vibration/rumble, touch controls, rebindable keys in 3 columns |
 | languages | game's GXT + own translations (pl, nl, pt_BR, pt_PT, ru, tr, uk) with `<code>.txt` overlays and composed glyphs |
 | extras | infinite lives, exploding scores, 1.03 script fixes rebuilt byte-for-byte (`script_versions.cpp` — stricter than their in-memory patches), multiplayer netcode, Android/web builds |
@@ -150,7 +150,7 @@ files.
   3.5 / 0.5 / 3, lock until released and full again, bar position; `JUMP_ASSIST_FACTOR` ≈ +15 % on air speed),
   `docs/stick_feel.md` (analogue tuning; the feel part belongs to P2.3).
 - **Lands in:** `Source/Ped.cpp`/`char.cpp` movement step (walk speed scale, airborne speed), `port/src/
-  frame_loop.cpp` input/tick, HUD bar in `Source/Hud.cpp` hook or `Source/3D/tpphud.cpp`, settings/menu.
+  frame_loop.cpp` input/tick, HUD bar in `Source/Hud.cpp` hook or `port/3D/tpphud.cpp`, settings/menu.
 - **Cheats as switches:** the game's `gCheat*` flags (`Source/Frontend.cpp`, `Source/debug.cpp`, e.g.
   `gCheatMiniCars`, `gCheatAllGangMaxRespect`) exposed as menu switches (reG2 has only INFINITE LIVES).
 - **Gates:** single player only (netcode lockstep), like the rat port.
@@ -168,7 +168,7 @@ files.
   overflow (check before allowing 2×); in a car the follow code already leads by speed; the rat option
   LOOK-AHEAD makes the lead configurable and CENTRED removes it.
 - **Lands in:** `Source/Camera.cpp` (zoom/height/lead fields), `port/src/settings.cpp` (`kZoom`/`kCarZoom`/
-  `kCarCamera` exist), `Source/3D/frame3d.cpp` `BuildCamera`/`PollMouse` if the same options should drive the 3D
+  `kCarCamera` exist), `port/3D/frame3d.cpp` `BuildCamera`/`PollMouse` if the same options should drive the 3D
   chase camera (distance at speed, look-ahead).
 - **Effort:** S–M. **Risk:** low–medium (camera side effects; verify spawns and tile peaks).
 - **Status (turn 436): the 3D view's part is done** in `port/src/cameraextras.{hpp,cpp}`: CAMERA DISTANCE (60..200 % of
@@ -185,7 +185,7 @@ files.
   full-screen veil, lit by the world light — dark at night).
 - **Lands in:** new `port/src/weather.cpp/.hpp` (state machine + RNG, like the rat code) + a hook in the top-down
   map draw (`port/renderer/gbh_api.cpp` or the GL/Vulkan 2D path); for the 3D view: `uFogDensity` and the sky fog
-  in `Source/3D/shader/core.glsl` + wisps as billboards in `Source/3D/frame3d.cpp`; settings page + `_ui.txt`.
+  in `port/3D/shader/core.glsl` + wisps as billboards in `port/3D/frame3d.cpp`; settings page + `_ui.txt`.
 - **Value:** the top-down and 3D atmosphere both; pairs with day/night.
 - **Effort:** M (top-down) + M (3D). **Risk:** low (purely visual, own RNG).
 - **Status (turn 442): done** in `port/src/weather.{hpp,cpp}`: the state machine (ALWAYS / RANDOM / NIGHT, LIGHT /
@@ -212,8 +212,8 @@ files.
   the lighting list. Genuinely missing: cloud shapes (mushroom / plume / column / random — we have one plume),
   scorch marks, debris in car paint, fog push, per-stage smoke chance, neon-sign heuristic (compare with our
   `lights3d.cpp`/`lighting3d.cpp`), the 32-lights-per-polygon tuning note.
-- **Lands in:** `port/src/fire_smoke.cpp`, `shot_flash.cpp`, `lights.cpp`, `Source/3D/frame3d.cpp` (3D billboards
-  and ground decals), `Source/3D/shader` fog push, settings/menu.
+- **Lands in:** `port/src/fire_smoke.cpp`, `shot_flash.cpp`, `lights.cpp`, `port/3D/frame3d.cpp` (3D billboards
+  and ground decals), `port/3D/shader` fog push, settings/menu.
 - **Effort:** M. **Risk:** low–medium (performance at night; measure like turn 242).
 - **Status (turn 449): the blast pictures are done** in `port/src/blastextras.{hpp,cpp}`: the blasts found in the
   explosion pools (their place read once an attached explosion has been carried onto its car), SCORCH MARKS (soot
@@ -222,7 +222,7 @@ files.
   casing billboard in 3D), and the blasts / fires in the fog (`PortFireSmoke::Haze`, blasts push the weather's
   wisps and light them orange, fires light and thin them). Settings are registry keys (`port_scorch_marks`,
   `port_debris`) for now — the menu rows wait for the ADVANCED page's own edit to settle.
-  **Turn 453:** the 3D view got its own effect textures (`Source/3D/models3d_draw.cpp` slots 6 soot and 7 shard,
+  **Turn 453:** the 3D view got its own effect textures (`port/3D/models3d_draw.cpp` slots 6 soot and 7 shard,
   replacing the smoke-puff and casing stand-ins) and the BLAST CLOUD shapes arrived: COLUMN / MUSHROOM / PLUME /
   RANDOM billows ported from `gta2_blast.c` (`port_blast_cloud`, default MUSHROOM; `REG2_3D_BLASTPLUME=1|0`), drawn
   through `port_DrawParticles` slot 5 in top-down and the renderer's smoke billboard (`AddEffect` slot 0) in 3D.
@@ -236,7 +236,7 @@ files.
   **Turn 465:** the neon heuristic reached the 64×64 **world tiles** too (`NeonTileTexture`, the rat port's
   `gbh.c` `neon_classify` thresholds; lights merged per sign and sized like its `gbh_synth_add`): the top-down view
   records them from the game's own tile quads (`port/renderer/gbh_api.cpp` `DrawTileImpl`, `NeonTileFace`, double
-  buffered) and the 3D world from its bake (`Source/3D/world3d.cpp` `CaptureTriangle`, `NeonTileTriangle`), 16
+  buffered) and the 3D world from its bake (`port/3D/world3d.cpp` `CaptureTriangle`, `NeonTileTriangle`), 16
   tile signs in the top-down view at 84.5, 110.5 and 24 city-wide after the bake. Still not done: an emissive glow
   on the sign texture itself (`gbh.frag`'s `neon_mask`), the 32-lights-per-polygon note.
 
@@ -249,7 +249,7 @@ files.
   right stick points, NEXT/PREVIOUS steps (keyboard path), release takes it; in a car a top slice toggles the
   car's weapons; single-player slow motion ×1/4 while open; the selection reaches the game as normal NEXT/PREVIOUS
   weapon presses so the netcode stays lockstep-safe.
-- **Lands in:** `Source/Player.cpp`/`Weapon.*`, HUD/enum icons (`Source/Hud.cpp`, our `Source/3D/tpphud.cpp` and
+- **Lands in:** `Source/Player.cpp`/`Weapon.*`, HUD/enum icons (`Source/Hud.cpp`, our `port/3D/tpphud.cpp` and
   `hud_sa.cpp`), `port/compat/src/pad.cpp` input, tick divider in `port/src/frame_loop.cpp` (single player), menu
   page + `_ui.txt`.
 - **Effort:** M (1–2 turns). **Risk:** medium (slow motion vs interpolation/network).
@@ -336,7 +336,7 @@ files.
   200–244, token 266), churches (script 0x1B6 rect), garages (model 130), cranes, zones type 16/20 and the arrow
   manager (17 × 0x7C) are in minimap.md.
 - **Lands in:** `port/src/minimap.cpp`, `minimap_data.cpp`, `minimap_look.cpp`, `city_map.cpp` (+ hooks in
-  `Source/Hud.cpp`/arrows already shared), `Source/3D/radar3d.cpp` for the 3D radar; settings page.
+  `Source/Hud.cpp`/arrows already shared), `port/3D/radar3d.cpp` for the 3D radar; settings page.
 - **Effort:** M (2 turns). **Risk:** low–medium (HUD/UI layout; our pause menu MAP has its own layout).
 
 #### P2.5 Mods system (data mods first, native API later)
@@ -368,7 +368,7 @@ files.
 - **Source:** `src/gta2_shaders.c` (433); shader packs in `shader/` (folders or one `.zip`, unpacked once to
   `data/shaders`), preset browser, per-preset parameter storage (FNV-1a key).
 - **What it gives:** CRT, scanlines and the whole libretro slang collection as post-processing.
-- **Lands in:** the final image before present — our Vulkan present pass (`Source/3D/shader/present.frag.glsl`,
+- **Lands in:** the final image before present — our Vulkan present pass (`port/3D/shader/present.frag.glsl`,
   `vk3d.cpp` present) and the 2D GL present (`port/renderer/gl_renderer.cpp`); new `port/src/shader_packs.cpp`
   (browser + settings) + a `librashader` build dependency (MPL-2.0; their `port/packaging` shows how they ship
   it; our `build/tools` builds third-party deps from source).

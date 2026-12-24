@@ -46,7 +46,7 @@ LOT_AREA = (88, 64)
 PLAZA_AREA = (112, 112)
 PLAZA_SIZE = 32
 
-# Camera yaw 0 looks south (+y, Source/3D/frame3d.cpp CameraForward), pi north, pi/2 east, -pi/2 west.
+# Camera yaw 0 looks south (+y, port/3D/frame3d.cpp CameraForward), pi north, pi/2 east, -pi/2 west.
 NORTH = 3.14159
 SPOTS = {
     # name: (x, y, yaw, pitch, dist)

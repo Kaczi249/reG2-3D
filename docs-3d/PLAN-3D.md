@@ -9,7 +9,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
 ## Done in recent turns (for context, do not repeat)
 - 235: ornament plates on the flank follow the bodywork (`add_flank_badge`), filter for stretched records; `tools/audit/audit_car_models.py`;
   own material + bumper texture (`car_bumper`, `assets/atlases/details.rgba` from `tools/atlas/detail_textures.py`);
-  paint without rim stripes; TPP HUD: car sprite under the crosshair above the radar (`AimCar`, `Source/3D/tpphud.cpp`).
+  paint without rim stripes; TPP HUD: car sprite under the crosshair above the radar (`AimCar`, `port/3D/tpphud.cpp`).
 - 236: lamps in the models glow like in the sprites (delta bits `mDamagedAreas` → `Instance::mLampFront/mLampRear` → `uGlow`);
   fixed `uLampBroken`; light budget 128→256 + better selection stickiness (`REG2_3D_LIGHTCOUNT` for A/B); paint with fallback
   by luminance; audit `--seams` / `--slivers`.
@@ -73,7 +73,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   length (no first person next to walls, no jump under an obstacle); `tools/` grouped into `atlas/ cars/ models/
   audit/ repo/`; `docs-3d/RE3-NOTES.md` (GTA III camera study); `sync_upstream.py`/`upstream_report.py` git-based,
   upstream/main merged, base sync from gta2_re.
-- 251: all our source files in `Source/3D/` (listed in `port/cmake3d.cmake`, `port/CMakeLists.txt` back to one
+- 251: all our source files in `port/3D/` (listed in `port/cmake3d.cmake`, `port/CMakeLists.txt` back to one
   include line); the ten upstream files our fork had reverted restored; `reG2-3D` markers on every hooked hunk
   (`upstream_report.py --check` green, 41 modified upstream files).
 
@@ -186,13 +186,13 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 279: audit of the Vulkan stage 0 — clip-Y flip moved into the vertex shaders (no more double inversion), Shutdown
   latch, `vksky` guard without a backend, glslc target-env; VULKAN-3D.md carries the audit table and the full V1–V5
   work list with the inventory (programs, vertex formats, targets, pass order, per-instance data, textures).
-- 280: Vulkan V1 — shared GLSL moved to `Source/3D/shader/` (embedded for GL, included by the SPIR-V) and the world
+- 280: Vulkan V1 — shared GLSL moved to `port/3D/shader/` (embedded for GL, included by the SPIR-V) and the world
   pass in `vk3d.cpp` (`WorldShot`, `vulkan3d/world.*.glsl` + `world_frame.glsl`), frame block `GetWorldFrameValues`
   shared with `UploadLight`, two light tables as UBOs, mips, cut-out depth bias; `vkworld`/`glworld` API commands and
   `REG2_3D_VULKAN` (retains the CPU geometry). World geometry vs the GL target: 0.002/255 mean; clouds differ 3.5/255
   (the `sin` noise hash rounds differently in the two compilers).
 - 281: task 0 finished — the remaining GL programs (models, sprites, tdsprites, sky, world depth, post, present) moved
-  to `Source/3D/shader/` (embedded for GL, `PortShaderText::*`), and the Vulkan sky wrappers now include the shared
+  to `port/3D/shader/` (embedded for GL, `PortShaderText::*`), and the Vulkan sky wrappers now include the shared
   sky body instead of carrying a copy; Vulkan SPIR-V, Linux run (`shot`/`glworld`/`vkworld`/`vksky`), Windows and
   Android builds green.
 - 282: Vulkan V3 (world-only) — sun far/near shadow maps and the 4x4 lamp atlas rendered by `WorldShot` as depth-only
@@ -355,7 +355,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 322: session close — Vulkan summary (t306 one renderer, t309 readback cache, t315 asset caches + model casters, t317
   shadow maps once per frame, t321 shared-image hand-off opt-in) and the next job written down: shader work, global
   ambient (illuminating) light — hemisphere sky/ground ambient weighted by the AO, built in the shared
-  Source/3D/shader/lighting.glsl so GL and Vulkan get it alike (see STATUS turn 322 and the Open items).
+  port/3D/shader/lighting.glsl so GL and Vulkan get it alike (see STATUS turn 322 and the Open items).
 - 323: the car roof is paint from the sprite (only the Schmidt's bubble canopy stays glass) — `canopy = shape ==
   "hypercar"` in `build_threebox`; wheels checked against the bodywork: `check_wheels()` in build_car.py (3 mm, exit
   on failure, `REG2_SKIP_WHEELCHECK=1`, `REG2_3D_WHEELDBG=1`) and the geometry it found fixed — arch cut on face
@@ -515,7 +515,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 395: floor pan cut to the body flank at its height and 22 mm clear of the arch opening; 83 models rebuilt,
   carcheck 83/0, fleet paint/trim 31.5k→30.7k.
 - 396: split windscreen post lifted onto the glass (1.15x radius); 83 rebuilt, carcheck 83/0, glass/paint 7.7k→7.2k.
-- 397: radar in `Source/3D/radar3d.{hpp,cpp}` — GPS route along RGEN street centre lines to the mission arrow target
+- 397: radar in `port/3D/radar3d.{hpp,cpp}` — GPS route along RGEN street centre lines to the mission arrow target
   (waypoint fallback), cached and clipped to the radar; in the 3D view only the minimap turns (`mRotation`,
   `ToScreen`/`DrawLensMap`/`DrawPlayer`/`DrawFrame`), N badge stays north; verified in a hidden bil run.
 - 397: contour parts rest on the lid (no 25% sink), fallback lamp domes and cap boxes on the end plane; 83 rebuilt,
@@ -525,7 +525,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   wanted cop heads, health/armor bars, weapon+ammo, lives/multiplier and power-ups at the top right, area and car names
   at the bottom right; classic HUD in Hud.cpp unchanged, radar (MINIMAP / MINIMAP STYLE) untouched; `REG2_3D_HUDSTYLE`.
 - 398: radar GPS mission route in purple next to the blue MAP waypoint route (separate caches in
-  `Source/3D/radar3d.cpp`); verified in a mission.
+  `port/3D/radar3d.cpp`); verified in a mission.
 - 399: HUD STYLE NEW redone after classic-hud (weapon box + ammo, white clock, armor over health bars, green cash from
   GTA2 digit/`$` atlases); radar untouched.
 - 400: SA HUD scaled to 0.85 (digits 1.7x, bars/weapon/counters/names), cop heads 21 px with a 27 px pitch.
@@ -762,7 +762,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   with a smooth ramp in the 3D view, penumbra scaled by sun elevation, moon, distance and (lamps) pool radius,
   0.22 saturation lift of a lamp's shadow strength; top-down keeps its hard-step 5x5/3x3 loops (`core.glsl`
   `ShadowTaps`/`ShadowLampSlot`, `lighting.glsl` `Shade`).
-- 453: EXPLOSION EXTRAS in 3D — `Source/3D/models3d_draw.cpp` effect slots 6 (soot mark) and 7 (metal shard)
+- 453: EXPLOSION EXTRAS in 3D — `port/3D/models3d_draw.cpp` effect slots 6 (soot mark) and 7 (metal shard)
   used by `blastextras.cpp` (the scorch flat on the ground, debris flat once it lies, hot additive), and the BLAST
   CLOUD (rat's column / mushroom / plume billows, `port_blast_cloud` 0..4 default 2, `REG2_3D_BLASTPLUME=1|0`,
   2D `port_DrawParticles` slot 5, 3D `AddEffect` slot 0); 130–157 fps TPP.
@@ -1174,7 +1174,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `sWorldBaked`/`sWorldFailed` cleared, lamp/top-down/near-shadow caches invalidated, `PortModels3DDraw::ResetLevel`
   drops the old level's `STexture`-keyed sprite cache); hidden two-city frontend run: one bake before → bil
   338184/890 then wil 340272/890 after, exit 0.
-- 546: global tile relief — `Source/3D/tile_relief.{hpp,cpp}`: seam-matched luminance height (every relief tile
+- 546: global tile relief — `port/3D/tile_relief.{hpp,cpp}`: seam-matched luminance height (every relief tile
   shares its border profile with the matching neighbours, residual 0.0014) -> 72x72 padded normal maps (RGB normal
   + A height) and padded albedos (neighbour texels, 4-texel border); `world_frag_main.glsl` derives the tangent
   frame from derivatives, perturbs only `Shade` and slides the sample for parallax; GL unit 12 + clamped sampler,
@@ -1369,7 +1369,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   true`), rear band half 0.625; Wellard rear 114..116 → 112..115; specs 001/012 regenerated (parts/sections follow
   the cabin), both models rebuilt (12: 3 892 tris, 1: 3 257 faces); carcheck 83/0 flagged, 0 overhangs, 0 crossings,
   0 doubles, slivers 221/144, `test_build_car.py` passes.
-- 592: code audit + Rust rewrite verdict — tracked tree 425 429 lines (Source 167 090, Source/3D 45 338 + 3 394 GLSL, port/src 46 768, port/net 39 805, renderer 14 947, compat 11 077, tools 27 591 Python); no Rust rewrite (upstream-matching decompilation in Source, 624 GTA2_PORT hooks, GPU-bound renderer, Python/Blender pipeline); instead: ctest+ASan/fuzz in CI, split giant TUs, warnings for fork code, pure-function unit tests.
+- 592: code audit + Rust rewrite verdict — tracked tree 425 429 lines (Source 167 090, port/3D 45 338 + 3 394 GLSL, port/src 46 768, port/net 39 805, renderer 14 947, compat 11 077, tools 27 591 Python); no Rust rewrite (upstream-matching decompilation in Source, 624 GTA2_PORT hooks, GPU-bound renderer, Python/Blender pipeline); instead: ctest+ASan/fuzz in CI, split giant TUs, warnings for fork code, pure-function unit tests.
 - 593: soft particles — effect quads fade over `uSoftFx` cells of the scene depth (`SoftFxViewDepth` = the post pass's linearisation): GL copies `sFbo`'s depth into a depth-only target right before the quads (`CaptureSoftFxDepth`, unit 12), Vulkan samples the previous shot's depth (binding 14, `mPrevDepth` copied after the colour pass, `SpriteFrame` row 4.x); flat and no-depth quads and the mirror pass are excluded; `REG2_3D_SOFTFX=<f>` (0.35 default, 0 off); GL/Vulkan measured: no change at 0.35 when the quads are 0.45 cells clear, peaks at 0.41–0.49 of the unfaded value at 1.0, smoke puffs behind the body gone; cost inside the prof noise (period pinned 6.93–7.01 ms).
 - 594: rim/end strips sample one pixel inside the silhouette on wide rows (no dark outline at the flank sill / end band start); BuildCarSheet ends read cleanArt; paint flake micro-detail via uMatKind 5 with fwidth fade; verified GL + Vulkan.
 - 595: the guessed rear window ("jeśli nie widać szyby to można zgadywać, że jakaś jest poza train i box") — audited
@@ -1925,3 +1925,13 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      gap:ceiling 173, gap:lid 643, gap:wall 748; 17 map 29 804 zgodne z HEAD). Ukryty bieg: `map edits: 2148 of
      2148 (0 skipped)`, 353 545 tris; pick na ścianie → 109 `gap:wall` FILL, sufit rampy to własna pochyła
      twarz mapy (703), nad y=100..101 `gap:ceiling` 165; pliki map nietknięte.
+720. Committed the leftover edits of the parallel sessions unchanged (Android OPENGL-only 3D + RENDERER row off the
+     phone's GRAPHICS page, `REG2_3D_PROF` splits in `Game::Draw`/`DrawAndFlip`, top-down skips the GL post pass,
+     `mis2scr.py` `PARKED_CAR`, `tools/testmap/`).
+721. Folder move: `git mv Source/3D port/3D` (78 files, `shader/` i `vulkan3d/` bez zmian) — `Source/` zostaje tylko
+     z gta2_re i hookami. `port/cmake3d.cmake` (wszystkie `${ROOT}/Source/3D` → `${CMAKE_CURRENT_LIST_DIR}/3D`,
+     katalogi include, korzeń GLSL `-I`, `vk3d.cpp`), include'y w `Source/` (`../port/3D/…`), `port/` (`../3D/…`,
+     `../../3D/…`) i wewnątrz `port/3D` (`../src/`, `../compat/src/`, `../../Source/Light.hpp`,
+     `../../Source/MapRenderer.hpp`), komentarze i narzędzia (`tools/vulkan`, `tools/editor3d`, `tools/testmap`,
+     `copilot-instructions.md`), `docs-3d/*.md` (`Source/3D` → `port/3D`), `upstream/*.diff` przegenerowane.
+     Clean configure + `tools/build3d.sh`: 329 celów, gta2 + reg2_assets + Vulkan (10 SPIR-V z port/3D), 0 błędów.

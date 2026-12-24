@@ -1,6 +1,6 @@
 # reG2-3D — how a session works on this repo
 
-The user writes in Polish and works on the 3D layer of this GTA2 port (C++ in `Source/3D/` + the Blender car/ped
+The user writes in Polish and works on the 3D layer of this GTA2 port (C++ in `port/3D/` + the Blender car/ped
 builders in `tools/models/blender/`). The 3D work log lives in `docs-3d/`.
 
 ## Every turn ends with a commit **and a push**

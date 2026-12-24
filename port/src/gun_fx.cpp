@@ -18,7 +18,7 @@
 
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code - the gun's barrel end for the muzzle smoke
-#include "../../Source/3D/models3d_draw.hpp"
+#include "../3D/models3d_draw.hpp"
 // reG2-3D (turn 632): the shared effect particle layer (PortParticles) - one quad list for both views.
 #include "particles.hpp"
 #endif
@@ -174,7 +174,7 @@ s32 Muzzles(const Sprite* pSprite, Muzzle* pOut)
     const f32 lx = lead.x.ToFloat(), ly = lead.y.ToFloat();
     Muzzle& m = pOut[0];
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-    // The muzzle the 3D view drew the gun's barrel ending at (Source/3D/models3d_draw.cpp PedMuzzle), so the smoke
+    // The muzzle the 3D view drew the gun's barrel ending at (port/3D/models3d_draw.cpp PedMuzzle), so the smoke
     // comes out of the barrel; the old estimate stays for a body drawn as a sprite.
     float muzzle[3];
     if (PortModels3DDraw::PedMuzzle(pSprite, muzzle))

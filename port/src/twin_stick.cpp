@@ -21,8 +21,8 @@
 #include <string.h>
 #include "winmain.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
-#include "../../Source/3D/frame3d.hpp"
-#include "../../Source/3D/models3d_draw.hpp"
+#include "../3D/frame3d.hpp"
+#include "../3D/models3d_draw.hpp"
 
 #if defined(GTA2_PORT_SDL)
 #include <SDL3/SDL.h>

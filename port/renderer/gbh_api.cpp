@@ -1,14 +1,14 @@
 // gbh_* render API on top of IRenderer. Logic ported from GTA2Hax d3ddll.cpp; portable C++.
 #include "gbh_api.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
-#include "../../Source/3D/frame_lights.hpp"
+#include "../3D/frame_lights.hpp"
 #include "port_exports.hpp"
 #include "cmdlog.hpp"
 #include "renderer.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
-#include "../../Source/3D/world3d_capture.hpp"
-#include "../../Source/3D/tdsprites_api.hpp"
-#include "../../Source/3D/lighting3d.hpp"
+#include "../3D/world3d_capture.hpp"
+#include "../3D/tdsprites_api.hpp"
+#include "../3D/lighting3d.hpp"
 // reG2-3D: gLighting (NOON vs DUSK) selects the top-down unlit ambient and lamps.
 #include "../../Source/Function.hpp"
 // reG2-3D (docs-3d/STATUS-3D.md, turn 540): the FONTS option (PortSettings::FontFaces) — read every draw, like

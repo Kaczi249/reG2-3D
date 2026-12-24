@@ -3,7 +3,7 @@
 // until a network game starts.
 #pragma once
 #include "types.hpp"
-#include "../../Source/3D/frame3d.hpp" // reG2-3D: ViewBoundsReach
+#include "../3D/frame3d.hpp" // reG2-3D: ViewBoundsReach
 
 class Car;
 class Char;

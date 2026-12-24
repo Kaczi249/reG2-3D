@@ -26,7 +26,7 @@ s32 NeonLights(s32 min_x, s32 min_y, s32 max_x, s32 max_y, f32 (*pOut)[8], s32 m
 // A lit world tile face drawn by the game's own renderer in the top-down view (port/renderer/gbh_api.cpp's
 // DrawTile): `world` its four corners in level cells. Recorded for the next frame's lights, one light per sign.
 void NeonTileFace(const void* pTexture, const f32 world[4][3]);
-// A lit tile triangle of the 3D world bake (Source/3D/world3d.cpp CaptureTriangle): the same, kept for the session.
+// A lit tile triangle of the 3D world bake (port/3D/world3d.cpp CaptureTriangle): the same, kept for the session.
 void NeonTileTriangle(const void* pTexture, const f32 world[3][3]);
 // The world bake starts over: drops the baked tile lights and the last drawn frame's.
 void ResetNeonTiles();

@@ -7,8 +7,8 @@
 
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's effect quads and the shared textures
-#include "../../Source/3D/frame3d.hpp"
-#include "../../Source/3D/models3d_draw.hpp"
+#include "../3D/frame3d.hpp"
+#include "../3D/models3d_draw.hpp"
 void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners,
                         const u32* pColours, s32 count, bool additive);
 #endif

@@ -1,6 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// The Vulkan sky fragment stage (turn 278; the body shared with GL since turn 281): Source/3D/shader/sky.frag.glsl is
+// The Vulkan sky fragment stage (turn 278; the body shared with GL since turn 281): port/3D/shader/sky.frag.glsl is
 // the very text the GL sky program compiles, with the camera and sky values in a push constant block instead of
 // plain uniforms (32 floats = 128 bytes, the guaranteed push constant size). k[31] packs the cloud march counts,
 // the hole debug view and the target height the dither needs for the GL bottom-up gl_FragCoord (Vulkan numbers it

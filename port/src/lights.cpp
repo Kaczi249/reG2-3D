@@ -536,7 +536,7 @@ void NeonTileFace(const void* pTexture, const f32 world[4][3])
     NeonFaceAdd(sTileNeon[sTileNeonCur], sTileNeonCount[sTileNeonCur], 96, f);
 }
 
-// reG2-3D: a lit tile triangle of the 3D world bake (`Source/3D/world3d.cpp` CaptureTriangle): half a face, merged
+// reG2-3D: a lit tile triangle of the 3D world bake (`port/3D/world3d.cpp` CaptureTriangle): half a face, merged
 // with the other half and with the sign's other tiles. No camera here, so the wall light keeps the triangle's own
 // normal (0.45 blocks is small against the light's reach).
 void NeonTileTriangle(const void* pTexture, const f32 world[3][3])

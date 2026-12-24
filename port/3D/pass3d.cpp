@@ -2683,7 +2683,7 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     {
         pv.mDof = pv.mRays = pv.mFlare = pv.mBlur = pv.mBloom = pv.mGi = 0.0f;
     }
-    // The rows of the PostFrame block in Source/3D/vulkan3d/post_frame.glsl, in order.
+    // The rows of the PostFrame block in port/3D/vulkan3d/post_frame.glsl, in order.
     pRows[0][0] = pv.mTexelX;
     pRows[0][1] = pv.mTexelY;
     pRows[0][2] = pv.mNear;
@@ -3028,7 +3028,7 @@ std::string LightingGlsl()
     if (sText.empty())
     {
         // The lighting block carries the SCENE_CORE marker: the shared surface lighting both views run. The shared
-        // text itself (Source/3D/shader/lighting.glsl) no longer has the marker, so it can also be included by the
+        // text itself (port/3D/shader/lighting.glsl) no longer has the marker, so it can also be included by the
         // Vulkan shader right after the core file.
         sText = "SCENE_CORE\n";
         sText += PortShader::kLightingGlsl;
@@ -3333,7 +3333,7 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     const Camera& camera = v.mCamera;
     const Sun& sun = v.mSun;
     const LampSlot* pProjection = v.mpProjection;
-    // The rows of the WorldFrame block in Source/3D/vulkan3d/world_frame.glsl, in order.
+    // The rows of the WorldFrame block in port/3D/vulkan3d/world_frame.glsl, in order.
     pRows[0][0] = camera.mEye.mX;
     pRows[0][1] = camera.mEye.mY;
     pRows[0][2] = camera.mEye.mZ;

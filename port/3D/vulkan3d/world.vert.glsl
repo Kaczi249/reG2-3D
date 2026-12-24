@@ -1,7 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 // The world pass's vertex stage in Vulkan (V1 of docs-3d/VULKAN-3D.md). The body is the GL program's own main
-// (Source/3D/shader/world_vert_main.glsl) with the camera and light projections from Source/3D/shader; only the
+// (port/3D/shader/world_vert_main.glsl) with the camera and light projections from port/3D/shader; only the
 // declarations differ: the frame values come from the WorldFrame block, the per-batch flags from push constants, and
 // the clip position is converted from GL's conventions at the end of the shared body (REG2_CLIP_FIX: the depth range
 // [-w, w] to Vulkan's [0, w] and the clip Y negated, so the picture is the GL picture row for row).

@@ -2,7 +2,7 @@
 // and wheel turns; the cursor shows while the mouse is used over a menu.
 #include "port_platform.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): whether the 3D view is on (port_MouseEndFrame)
-#include "../../../Source/3D/frame3d.hpp"
+#include "../../3D/frame3d.hpp"
 
 namespace
 {

@@ -171,7 +171,7 @@ bool sPickMarkerSet = false;
 // bounding box. 26 MB, and only a run that asks for a pick pays it.
 std::vector<std::vector<Vertex> > sBatchVerts;
 // Whether the CPU copies of the level's vertices and tile pixels are kept for the Vulkan world pass. Turn 353: read
-// from the RENDERER option (Source/3D/options3d.cpp) — kept on a desktop with the Vulkan backend even while OPENGL
+// from the RENDERER option (port/3D/options3d.cpp) — kept on a desktop with the Vulkan backend even while OPENGL
 // is selected, so switching to VULKAN in the menu needs no level reload; REG2_3D_VULKAN=0 (a phone in OPENGL, a
 // build without the Vulkan backend) keeps the GL path's behaviour and frees them once the VBOs hold the geometry.
 bool VulkanRetainOn()
@@ -352,7 +352,7 @@ GLint uMirrorZ;
 GLint uScreenSize;
 GLint uReflectionClipOn;
 GLint uReflectionClipZ;
-// The baked ambient occlusion volumes (SceneOcclusion in Source/3D/shader/lighting.glsl), the top-down view's.
+// The baked ambient occlusion volumes (SceneOcclusion in port/3D/shader/lighting.glsl), the top-down view's.
 GLint uAoSides;
 GLint uAoUp;
 GLint uAoGrid;
@@ -3754,7 +3754,7 @@ void Draw(const GLFuncs& gl)
     gl.glUniform1f(uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
     gl.glUniform1f(uReflectionClipZ, PortPass3D::ReflectionClipZ());
     // The baked ambient occlusion volumes the top-down view samples (GLRenderer::SetOcclusion), on units 10 and 11:
-    // the 3D world's own AO (SceneOcclusion in Source/3D/shader/lighting.glsl) reads the very same volumes.
+    // the 3D world's own AO (SceneOcclusion in port/3D/shader/lighting.glsl) reads the very same volumes.
     {
         unsigned int aoSides = 0;
         unsigned int aoUp = 0;

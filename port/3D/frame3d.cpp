@@ -6,20 +6,20 @@
 #include "frame_lights.hpp"
 #include "models3d_draw.hpp"
 #include "ped_looks.hpp"
-#include "../../port/compat/src/port_platform.hpp"
+#include "../compat/src/port_platform.hpp"
 #include "debug3d.hpp"
 #include "settings.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (port/src/gore.cpp)
-#include "../../port/src/gore.hpp"
+#include "../src/gore.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE, DISTANCE AT SPEED and LOOK AHEAD (port/src/cameraextras.cpp)
-#include "../../port/src/cameraextras.hpp"
+#include "../src/cameraextras.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog wisps in the 3D view (port/src/weather.cpp)
-#include "../../port/src/weather.hpp"
+#include "../src/weather.hpp"
 // reG2-3D (turn 626): the shared effect particle layer (PortParticles).
-#include "../../port/src/particles.hpp"
+#include "../src/particles.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's knob takes the right stick (port/src/radio_dial.cpp)
-#include "../../port/src/radio_dial.hpp"
-#include "../../port/src/weapon_wheel.hpp"
+#include "../src/radio_dial.hpp"
+#include "../src/weapon_wheel.hpp"
 #include "lighting3d.hpp"
 #include "options3d.hpp"
 
@@ -32,9 +32,9 @@
 #include "world3d_bake.hpp"
 #include "testapi.hpp"
 
-#include "../port/src/pause_menu.hpp"
+#include "../src/pause_menu.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's frames stay out of the top-down lighting pass.
-#include "../../port/src/loading.hpp"
+#include "../src/loading.hpp"
 #include "Camera.hpp"
 #include "Game.hpp"
 #include "Player.hpp"

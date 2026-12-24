@@ -47,7 +47,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import modelsheet as ms
 
-# The look's garment bits (Source/3D/models3d_draw.hpp, PedOutfitBits): the model carries every layer from
+# The look's garment bits (port/3D/models3d_draw.hpp, PedOutfitBits): the model carries every layer from
 # build_ped.py and the renderer draws the ones the outfit names.
 SHORT_SLEEVES = 1 << 0
 BARE_ARMS = 1 << 1

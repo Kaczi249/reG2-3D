@@ -12,7 +12,7 @@ jednego atlasu 2048x2048 (32 kolumny po 64 px), który gra robi raz poleceniem R
 cache'uje pod `<cache>/reg2-editor3d/<styl>/atlas.png` (styl bierze z `<map>.sty` albo z opisów `.mmp`).
 
 Edycje (malowane ściany) trzymane są w pliku `<data>/edits3d_<map>.csv` — tak, jak czyta je gra
-(Source/3D/world3d_bake.cpp): wiersz `x,y,level,side,tile,word`. `side`: 0 lewa (-x), 1 prawa (+x), 2 górna (-y),
+(port/3D/world3d_bake.cpp): wiersz `x,y,level,side,tile,word`. `side`: 0 lewa (-x), 1 prawa (+x), 2 górna (-y),
 3 dolna (+y), 4 wieko, 5 spód wieka (most płaski widziany z dołu), 6 ukośna ściana bloku diagonalnego; `word` to
 całe 16-bitowe słowo ściany (kafel 0..9, wall 0x400, bullet 0x800, flat 0x1000, lustro/obrót 0xE000).
 
@@ -79,7 +79,7 @@ TILE_PX = 64
 ATLAS_COLS = 32
 
 # MapRenderer's side flag tables (the same the game uses to turn a face word's mode bits into a picture): see
-# Source/3D/world3d_bake.cpp TileFaceUv / ApplyTileFlags.
+# port/3D/world3d_bake.cpp TileFaceUv / ApplyTileFlags.
 FLAGS_SIDE = [
     [0x23, 0x33, 0x43, 0x53, 0x63, 0x73, 0x03, 0x13],
     [0x64, 0x74, 0x04, 0x14, 0x24, 0x34, 0x44, 0x54],
@@ -774,7 +774,7 @@ def ensure_atlas(style, dump_map, script, game_root, sty_path=None, rebuild=Fals
     return png
 
 
-# The fill data (Turn 662): a plain English CSV read at runtime by the game (Source/3D/world3d_bake.cpp), so a fix
+# The fill data (Turn 662): a plain English CSV read at runtime by the game (port/3D/world3d_bake.cpp), so a fix
 # is an edit to the data file and needs no rebuild. One row per face to paint:
 #   x,y,level,face,tile,rotation,flip,slope,kind,source
 # face: left|right|top|bottom|lid|underside|diagonal; tile: 1..1023 in the map's .sty; rotation: 0..3 quarter turns
@@ -3851,7 +3851,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             "reG2-3D — edytor mapy 3D (aplikacja samodzielna, PySide6 + OpenGL).\n\n"
             "Mapa czytana z <data>/<map>.gmp; kafle z atlasu zrobionego grą (REG2_3D_TILEATLAS).\n"
             "Fill data: <data>/facefills_<map>.csv (x,y,level,face,tile,rotation,flip,slope,kind,source) — the map and style files never change;\n"
-            "te same wpisy czyta bake gry w Source/3D/world3d_bake.cpp.\n\n"
+            "te same wpisy czyta bake gry w port/3D/world3d_bake.cpp.\n\n"
             "Cała robota jest tam, gdzie kamera top-down nic nie widzi: ściany z kaflem 0 (obraz 2D rysuje tylko\n"
             "kafle != 0), spody wiek (obraz 2D nigdy ich nie rysuje) i to, co zasłania wieko wyższego poziomu.\n"
             "Panel „Braki” liczy te ściany i prowadzi po nich (N), a H pokazuje w widoku tylko je."))

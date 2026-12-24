@@ -357,13 +357,13 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
 void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
 
 // The frame's values as the world shaders see them: 28 vec4 rows in the order of the WorldFrame block in
-// Source/3D/vulkan3d/world_frame.glsl (the Vulkan world pass uploads these into its UBO; UploadLight pushes the same
+// port/3D/vulkan3d/world_frame.glsl (the Vulkan world pass uploads these into its UBO; UploadLight pushes the same
 // numbers through glUniform, so the GL and Vulkan pictures are lit by one set of values).
 constexpr int kWorldFrameRows = 28;
 void GetWorldFrameValues(float pRows[kWorldFrameRows][4]);
 
 // The renderer's baked ambient occlusion volumes (sides, up), their grid and the strength, for the 3D view's own
-// AO (SceneOcclusion in Source/3D/shader/lighting.glsl): the same volumes the top-down scene shader samples. False
+// AO (SceneOcclusion in port/3D/shader/lighting.glsl): the same volumes the top-down scene shader samples. False
 // when the renderer has none (classic mode, AO off).
 bool AoVolumes(unsigned int* pSides, unsigned int* pUp, float* pStrength, float pGrid[3]);
 // Turn 292: the same two volumes for the Vulkan backend, which uploads them as 3D images (it cannot sample the GL

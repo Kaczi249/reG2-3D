@@ -27,7 +27,7 @@ f32 Density();
 // The top-down view, once per frame after the game's sprites (MapRenderer::Draw): the veil and the wisps over the
 // map, in the game's own top-down projection. Nothing in the 3D view or with WEATHER off.
 void DrawTopDown();
-// The 3D view, once per frame with the camera (Source/3D/frame3d.cpp): the wisps as soft billboards around the
+// The 3D view, once per frame with the camera (port/3D/frame3d.cpp): the wisps as soft billboards around the
 // view, the rain streaks and sounds, and the 3D pass's continuous weather state (unless REG2_3D_WEATHER fixes the
 // pass's preset itself). tanHalfFov and aspect are the camera's own lens, so the top-down view knows the street box
 // it covers and keeps the rain inside it.

@@ -26,14 +26,14 @@ void BeforePedState(Ped* pPed);
 // Particle_4C::UpdateStaticAnim_state_39, at its entry (the pool's counter already went down by this tick):
 // LONGER BLOOD gives every other tick back and then holds the pool at its last frame as the stain.
 void PoolParticleTick(Particle_4C* pParticle);
-// The 3D view's ground decal of a pool (Source/3D/frame3d.cpp): 1, or the BIGGER POOLS scale for that pool.
+// The 3D view's ground decal of a pool (port/3D/frame3d.cpp): 1, or the BIGGER POOLS scale for that pool.
 f32 PoolDecalScale(const Sprite* pSprite);
 // BIGGER POOLS in the top-down view (blood_effects.cpp): a pool at those Fix16 coordinates is one of the big ones.
 bool IsBigPool(s32 x, s32 y);
 // With the game (PortEffects::EndGame): the kept bodies are forgotten.
 void Reset();
 
-// REG2_3D_TESTGORE (Source/3D/frame3d.cpp): the nearest living pedestrian is killed, / a pool of blood is spawned by
+// REG2_3D_TESTGORE (port/3D/frame3d.cpp): the nearest living pedestrian is killed, / a pool of blood is spawned by
 // the player, so a hidden run exercises a kept body and a pool without having to fight the street first.
 void TestKillNearest();
 void TestSpawnPool();

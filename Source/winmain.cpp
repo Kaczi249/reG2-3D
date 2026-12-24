@@ -96,7 +96,7 @@
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's picture and progress bar.
 #include "../port/src/loading.hpp"
 // reG2-3D: the 3D view drops the previous level's baked world when a new one starts (3D/frame3d.cpp ResetLevel).
-#include "3D/frame3d.hpp"
+#include "../port/3D/frame3d.hpp"
 #endif
 
 DEFINE_STATIC_GLOBAL(u8, sNetDisconnectPlayersBits, 0x6F56B8);

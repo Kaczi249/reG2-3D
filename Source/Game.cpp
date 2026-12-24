@@ -2,7 +2,7 @@
 #include "ped_group_type.hpp"
 #if defined(GTA2_PORT)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D frame is drawn from Game::Draw
-#include "3D/frame3d.hpp"
+#include "../port/3D/frame3d.hpp"
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
 #include "../port/src/rand/owner.hpp" // PortRand::Scope
 // reG2-3D (turn 695): the phone frame budget — where Game::Draw's time goes under REG2_3D_PROF.

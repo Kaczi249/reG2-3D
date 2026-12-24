@@ -13,7 +13,7 @@
 #include "pause_menu.hpp"
 #include "settings.hpp"
 // reG2-3D (turn 693): the touch CAMERA button toggles the 2D/3D camera (PortFrame3D).
-#include "../../Source/3D/frame3d.hpp"
+#include "../3D/frame3d.hpp"
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <string.h>

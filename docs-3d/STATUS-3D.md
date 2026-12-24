@@ -512,7 +512,7 @@ Top-down without `REG2_3D_TPP`: 90 frames, 0 instances, sprites as before, `exit
    and `SetLevelCamera` was called only under `REG2_3D_LOWER_CAMERA` — so in TPP `sCam` stayed zero
    and the models landed outside the frame. Added: `uPersp` + a `ProjectWorld` branch from `PortShader::kCameraGlsl`
    in the model vertex shader; in TPP the models use the same perspective camera as the map.
-2. **`Source/3D/models3d.cpp` didn't compile on Windows** — the `_WIN32` branch used
+2. **`port/3D/models3d.cpp` didn't compile on Windows** — the `_WIN32` branch used
    `FindFirstFileA`/`WIN32_FIND_DATAA` without `#include <windows.h>`.
 3. **The selftest report wasn't created on Windows** — the port redirects `fopen` to `port_fopen`, which turns an
    absolute path to a **non-existent** file into `data\<path>` (protection for games from a disc);
@@ -1367,7 +1367,7 @@ are drawn by the neighbour that owns the wall — coverage by geometry (and not 
   `flags`. This is the input for offline analysis — after a pass you know **what** changed and **when**.
 - `REG2_3D_DUMPHOLES=<csv>` — list of holes once per bake; `REG2_3D_CAMAT=x,y,z` — camera at a cell.
 
-Implementation: `Source/3D/debug3d.cpp` (`BeginFrame`/`DrawOverlay`/`Json`/`WriteTelemetry`/`WriteHoleCells`),
+Implementation: `port/3D/debug3d.cpp` (`BeginFrame`/`DrawOverlay`/`Json`/`WriteTelemetry`/`WriteHoleCells`),
 counter in `world3d.cpp` (`GetStats()`), panel drawn at the end of `Hud::DrawGui` (above the HUD).
 
 **Verification:** release 140 and 420 frames → `EXIT=0`; ASAN 140 frames with panel, holes view and telemetry →
@@ -1968,7 +1968,7 @@ sprite — and two runs of the same binary produce **0 differing pixels**).
 
 **3. Top-down checked:** a run without `REG2_3D_TPP` (the original 2D renderer: `gbh_api.cpp`/`gl_renderer.cpp`, **not
 touched** in this turn) — 120 frames, `EXIT=0`, screenshot `/tmp/topdown_check.png` looks like the original.
-The changes in this turn are only in `Source/3D/world3d.cpp`, i.e. in code drawn only in 3D mode.
+The changes in this turn are only in `port/3D/world3d.cpp`, i.e. in code drawn only in 3D mode.
 
 **3D renderer stack (answer to the question):** there is no engine — it is a **custom OpenGL renderer** written in this
 port: context and window via **SDL3** (`sdl_gl_context.cpp`: OpenGL 3.3 core on desktop, OpenGL ES 3.0 as fallback; on
@@ -2401,7 +2401,7 @@ So:
 
 ## Turn 77 — tile fix: own map tile in holes and rotation from bits 0xE000
 
-Two things from the turn 76 pass, purely on the renderer side (world baking in `Source/3D/world3d_bake.cpp`):
+Two things from the turn 76 pass, purely on the renderer side (world baking in `port/3D/world3d_bake.cpp`):
 no changes in game logic, map data or assets.
 
 1. **Holes take their own map tile.** When closing a hole (`holes dressed`), every wall and cell lid now has
@@ -2992,12 +2992,12 @@ outwards — so the UV mapping derived from the sprite layout must not be baked 
 - **`tools/models/blender/build_car.py`**: removed baking of the sprite UV (function `sprite_uv`, loop over walls);
   all `TEXCOORD_0` are now `(-1,-1)`. Materials get their own base colours (`MATERIAL_COLOURS` in
   `build_car.py`, the same as in `cars.py`: glass window, dark tyre, warm lamp, red rear).
-- **`Source/3D/models3d_draw.cpp`**: sprite mapping in the shader — varyings `vLocal`/`vLocalNrm`
+- **`port/3D/models3d_draw.cpp`**: sprite mapping in the shader — varyings `vLocal`/`vLocalNrm`
   (model space) and function `PlanUv(p, n)` + uniforms `uPlanRect` (u0,v0,du,dv), `uPlanSize` (width, length,
   height), `uPlanPaint` (only the `*paint*` material). `SpriteTexture()` computes the sprite's alpha bounding box at upload
   (0.75 px inset) and keeps it in `SpriteTex::mRect`; model height from mesh bounds; footprint
   `car_info.w/h / 64` from the game.
-- **`Source/3D/frame3d.cpp`**: `AddCar(... planWidth, planLength)` (`w/h` from `get_car_info_4BF1F0`), the test model
+- **`port/3D/frame3d.cpp`**: `AddCar(... planWidth, planLength)` (`w/h` from `get_car_info_4BF1F0`), the test model
   too; `ReadCarLook` computes a **fourth** colour (rear lamps — `kReddest` from the rear sprite band), `CarSlot`
   distinguishes `lamp_rear`; `Instance::mCarColours[4][3]`.
 - **Missing models**: start log `car models: 83 vehicles in the table, 0 without a model` (loop over
@@ -3045,7 +3045,7 @@ Verified on the cycle (the real registry is `~/.local/share/reG2/gta2_registry.i
 0:00 0.150/0.159; night tint green in both (top-down 0.119/0.195/0.140, TPP 0.114/0.232/0.133). Fixed modes:
 NOON 0.277/0.294, DUSK (ambient 0.1) 0.104/0.150.
 
-**Lights come from the game, not from our own model.** `port_FrameLights()` (`Source/3D/frame_lights.hpp` + `gbh_api.cpp`)
+**Lights come from the game, not from our own model.** `port_FrameLights()` (`port/3D/frame_lights.hpp` + `gbh_api.cpp`)
 returns `gLights[256]` — exactly the list that top-down sums in `LightSum`: map lamps (with `Light::PoolUpdate` flicker),
 port lamp glows (`port_LampLight`), headlights and brake lights of cars, fire, explosions. In 3D:
 `DynamicLight` got `mCeiling` and a radius (`mDirX/mDirY/mWidth/mBeam`), the `Shade` shader computes the same as `LightSum`
@@ -3319,7 +3319,7 @@ pixel, 15 = boundary with the roof), `strip_image()` draws both sides next to ea
 `rim.json`. Measured `ratio` 0.15–0.57: B-Type 50 → 13 px of 33 (0.39), van 68 → 16/40 (0.40), bus 11 →
 14/40 (0.35), tractor cab 63 → 6/40 (0.15; narrow silhouette, thin band), buggy → 0.57.
 
-**Renderer (`Source/3D/models3d_draw.cpp`).** Bands are built **when the sprite is loaded** (no artwork
+**Renderer (`port/3D/models3d_draw.cpp`).** Bands are built **when the sprite is loaded** (no artwork
 pixels enter the models): `BuildRimStrip` (32 columns = left 16 + right 16, row per row of the artwork) and
 `BuildEndStrip` (32 rows = front 16 + rear 16, column per column of the artwork) → `SpriteTex.mRimId`/`mEndId`
 (`GL_RGBA8`, `LINEAR`, `CLAMP_TO_EDGE`), in `SpriteTexture()`. Shader: `PlanRimUv(p, n)` returns uv and kind — 0 for
@@ -3367,7 +3367,7 @@ with the rear at the front and the bonnet at the back (that "V" at the bottom of
   point on `row 0` = front everywhere: sections, windows, lamps, `row0/row1` in the spec, `build_car`. `_measured_windows`
   (band before the roof = windscreen), `_table_cabin_rows` (`row = (h/2 - offset)/h`), `_find_lamps`
   (bright spots at the top = headlights) were already written for "row 0 = front", so they worked unchanged.
-- `Source/3D/models3d_draw.cpp` (shader): `PlanUv` and `PlanRimUv` compute `along = 0.5 - p.z / uPlanSize.y`
+- `port/3D/models3d_draw.cpp` (shader): `PlanUv` and `PlanRimUv` compute `along = 0.5 - p.z / uPlanSize.y`
   (was `+`), the slope fallback swapped sides (`q.z <= 0` → lower rows of the artwork), and `PlanRimUv` for the front
   takes the second half of the end band (`facing = q.z <= 0.0 ? 1.0 : 0.0`; `BuildEndStrip` has in its first half the band
   under the first row of the artwork = rear). The `u` axis unchanged (u grows with model x on both sides).
@@ -3401,7 +3401,7 @@ a temporary solution: sprites have different sizes and shapes, so the band (how 
 belong to the side/front of the car) must be computed **for each piece of artwork separately** and only from pixels whose measurement is
 reliable.
 
-**What was added in the renderer** (`Source/3D/models3d_draw.cpp`, "on the fly" from the game pixels when a sprite is first
+**What was added in the renderer** (`port/3D/models3d_draw.cpp`, "on the fly" from the game pixels when a sprite is first
 drawn):
 - `BandSize()` — band width in texels = **median** of the measured depths (rows for the side, columns for the
   ends), clamped to 2–24 px. A few odd rows no longer set the width for the whole artwork.
@@ -3455,11 +3455,11 @@ remaining change in an upstream file marked and entered in the registry, so that
   and asset staging (`REG2_DATA_DIR` now also looks for `GTA2 DATA` one level up). `port/CMakeLists.txt` has
   **one** added line: `include(cmake3d.cmake)`. By the way: the previous 3 3D files in two long
   `add_executable` lists went back to upstream text.
-- `Source/3D/lights3d.cpp` — `LightGrid::CollectLightsInArea` + `LightGridCells` (was in `Source/Light.cpp`;
+- `port/3D/lights3d.cpp` — `LightGrid::CollectLightsInArea` + `LightGridCells` (was in `Source/Light.cpp`;
   `Source/Light.cpp` is now **identical** to upstream, in `Light.hpp` only a guard with the declaration remains).
-- `Source/3D/maprenderer3d.cpp` — `MapRenderer::PortBeginLayer` (was in `Source/MapRenderer.cpp`, that file is also
+- `port/3D/maprenderer3d.cpp` — `MapRenderer::PortBeginLayer` (was in `Source/MapRenderer.cpp`, that file is also
   identical to upstream; in `MapRenderer.hpp` only the declaration).
-- `Source/3D/day_night3d.cpp` — `Lighting()`/`LightingAtHour()` (was in `port/src/day_night.cpp`); the upstream
+- `port/3D/day_night3d.cpp` — `Lighting()`/`LightingAtHour()` (was in `port/src/day_night.cpp`); the upstream
   `day_night.cpp` now has only the number sources: `Hour()`, `AmbientLevel()`, `DaylightAt()` (3 lines each).
 - `port/compat/src/crash_report.cpp/.hpp` — Windows exception filter (`port_InstallWindowsCrashFilter()`), `main.cpp`
   gets an include + one call instead of 26 lines.
@@ -3493,7 +3493,7 @@ related cases. Result on `bil.gmp`:
 empty — and a 3D camera from the street sees the empty interior of the building and the sky through it.** The wall does not "lack a
 texture" — it was not in the mesh. (By the way: the building is hollow, so through the hole one sees further than the street.)
 
-**Fix (bake, `Source/3D/world3d_bake.cpp`).** We close such a wall with the tile of the wall standing next to it in the same
+**Fix (bake, `port/3D/world3d_bake.cpp`).** We close such a wall with the tile of the wall standing next to it in the same
 row (the same side of the `±1` neighbour along the plane), with its rotation/mirror mods. Conditions are tight so as not to
 return to "ghost walls": the block has a roof, is not a roadway cell (`mArrows == 0`), there is air in front of the side
 (`!solidAt`), and the neighbouring cell along the wall has a wall **with a tile** on the same side (to resolve the tile). An arch/entrance
@@ -3532,8 +3532,8 @@ yaw 115 SE  pitch -17      <- view direction (0 = N = +y, 90 = E = +x, as on the
   width is computed by `Frontend::GetMaxTextWidth` from the game font table, so nothing escapes off screen.
 - Switch: `REG2_3D_COORDS=0`. In 2D the frame is not drawn (verified: a run without TPP unchanged).
 
-Code: `Source/3D/debug3d.cpp` (`DrawCoords`, lines 16..18 of the line buffer so they don't collide with the panel) and
-`Source/3D/frame3d.cpp/.hpp` (`Focus()`). Build 284/284, `[models3d] 92 models, 0 failed`, headless TPP and 2D runs OK.
+Code: `port/3D/debug3d.cpp` (`DrawCoords`, lines 16..18 of the line buffer so they don't collide with the panel) and
+`port/3D/frame3d.cpp/.hpp` (`Focus()`). Build 284/284, `[models3d] 92 models, 0 failed`, headless TPP and 2D runs OK.
 
 **Next step (reported "stretched textures"):** without a location — with the new frame a screenshot with `cell …` is enough.
 To check first: whether it is not a result of closing gaps from turn 125 (`REG2_3D_NOGAP=1` at the same
@@ -3644,7 +3644,7 @@ makes the picture read like a lamp hanging from a wall. In 3D the same quad lay 
 looked like a black plate stuck to the elevation (this is the "attached lamp from a sprite").
 
 **3. Fix: object lids stand on the wall they hang on.**
-- `StandUpObjectLids()` (`Source/3D/world3d_capture.hpp` + `world3d.cpp`): the level triangles of such a lid are
+- `StandUpObjectLids()` (`port/3D/world3d_capture.hpp` + `world3d.cpp`): the level triangles of such a lid are
   replaced by a vertical quad in the middle of the cell, in a plane parallel to the wall (wall direction from the record),
   1 cell high, top at the lid height, with the same UV (top of the picture = v 0.5), the same texture and the same
   cut-out flag. Pick/probe get the same list (`sPickTris = sCaptured`), so the crosshair does not lie.
@@ -3905,7 +3905,7 @@ from the nape over the crown, closed at the crown, open at the front (angle 0 ±
 lying **on** the head, from nape to forehead. Three ped models rebuilt (ped_000/158/316.glb, 1268 triangles),
 rear/side/front view clean.
 
-**3. Run and weapon in the rowing cycle** (`Source/3D/models3d_draw.cpp`: `JointAnim`/`BuildBones`).
+**3. Run and weapon in the rowing cycle** (`port/3D/models3d_draw.cpp`: `JointAnim`/`BuildBones`).
 - `Instance` got `mWeapon` and `mAttack`; `AddPed(..., weapon, attack)` (`frame3d.cpp` reads
   `pPed->mSelectedWeapon->GetWeaponType()`: 2 = two-handed (SMG, shotgun, rocket, flamethrower, dual), 1 = pistol,
   0 = unarmed; `attack = pPed->mBf21C.bAttacking`).
@@ -3919,7 +3919,7 @@ rear/side/front view clean.
   The first version had the arm at 0.55 + 0.55·attack — the hand went **over the head** (`pose_weapon.png`); after lowering
   to 0.22 the hand is at the side, and the elbow holds it at waist height.
 
-**4. GTA SA-style camera: orbit around the character + return behind the back** (`Source/3D/frame3d.cpp`, `port/src/twin_stick.cpp`).
+**4. GTA SA-style camera: orbit around the character + return behind the back** (`port/3D/frame3d.cpp`, `port/src/twin_stick.cpp`).
 Problem: in TPP the crosshair is at the centre of the screen, so `Aim` rotated the body toward the view direction **every frame** — the mouse
 turned both the view and the character at once, making it impossible to walk around the character to the front. Now:
 - `twin_stick.cpp`: `sAimHeld = pPlayer->mNowAttackPressed` (set in `PedControls` by `Aim`), and the TPP branch
@@ -3931,7 +3931,7 @@ turned both the view and the character at once, making it impossible to walk aro
   Effect: you stand — the mouse views the character from every side; you move — the camera goes behind your back by itself (with a delay,
   so there's no jerking).
 
-**5. Smooth fade-in and fade-out with distance** (`Source/3D/models3d_draw.cpp`).
+**5. Smooth fade-in and fade-out with distance** (`port/3D/models3d_draw.cpp`).
 The game draws the ped/car sprite only within its own range and in 3D the model **popped in and disappeared in a single frame**.
 New uniform `uFade` (`oColour.a = uFade` in the model shader; the billboard shader stays at 1.0) computed per
 instance from `FadeAt(dist)` to `PortPass3D::GetCamera().mEye`: **1 up to 9.0 cells, smoothstep down to 0 at 10.6**
@@ -4020,7 +4020,7 @@ and at the ends where the art actually drew them.
 - run: to the existing torso lean (0.22 rad) were added pelvis (0.05) and spine (0.09) — about 19° in total
   above the legs, i.e. a runner's silhouette from the side.
 
-**7. One shared shader: `Source/3D/scene_shader.hpp/.cpp` (new file).**
+**7. One shared shader: `port/3D/scene_shader.hpp/.cpp` (new file).**
 Common GLSL core of both modes: `SceneLightContribution` (falloff, ceiling, radius + glow), `SceneAmbient`,
 `SceneSpecular`, `SceneWater`, `SceneFog`. Injected with the `SCENE_CORE` marker (`PortScene::WithCore`).
 - `shader_common.cpp` (`kLightingGlsl`, 3D world + models) calls these functions; declarations `uEye/uSunDir/uSunColour/
@@ -4098,7 +4098,7 @@ have flipped signs (0.03 / 0.02). Same in `JumpAnim` (jump and vault over a car:
 spine −0.10, chest −0.08/−0.18, neck +0.10, head +0.12).
 
 **3. About the shared shader — and what wasn't visible.**
-The core (`Source/3D/scene_shader.cpp`, turn 136) is **a single source of truth**, not a new effect: the 3D world already had
+The core (`port/3D/scene_shader.cpp`, turn 136) is **a single source of truth**, not a new effect: the 3D world already had
 sun, shadows, dynamic lights, specular and water; the top-down view now calls the same lamp function (`LightSum`),
 so looking the same, it computes the same. That's why "there were no effects" — there weren't supposed to be any.
 What actually came from the core now (visible in 3D): **specular map from art brightness** — `SceneSpecularMap(art,
@@ -4159,7 +4159,7 @@ Report: "dynamic shadows cast by the sun and other light sources at night, build
 The sun (and moon) already had its shadow map (turn 139: ±60 box, slope-based bias, jitter). A **second
 map was added: from the frame's strongest lamp** — perspective, looking along the light.
 
-- `Source/3D/pass3d.cpp`: `BeginLampShadow()` picks a lamp from the frame list (`sDynamicLights`, the same one the
+- `port/3D/pass3d.cpp`: `BeginLampShadow()` picks a lamp from the frame list (`sDynamicLights`, the same one the
   shader already sums): a beam (headlights, spotlight) within range wins over a regular lamp, otherwise the one closest to the
   eye with the largest headroom; 1024² depth map (`CreateLampTarget`), 60° cone for a beam, **146° for the street lamp**
   (the lamp hangs 1.5 cells above the road and shines 5 cells across — at 60° the shadow covered only 2.5 cells of its
@@ -4197,7 +4197,7 @@ position; in top-down we leave it as before".
 fell one and a half blocks from the character: the shadow vanished (fade `smoothstep(0.78, 1.0, edge)`) already ~47 cells away, so
 the far half of the street was in sun and the near half in shadow. Now:
 
-- `Source/3D/pass3d.cpp`: `kShadowExtent` 60 → **130** cells, depth along the sun **±(extent+20)** (was ±80).
+- `port/3D/pass3d.cpp`: `kShadowExtent` 60 → **130** cells, depth along the sun **±(extent+20)** (was ±80).
   At 4096² the texel is 6 cm, and the bias in the shader is **computed from the texel** (`2·extent·texel·(0.9+3·tan)/range`), so
   the bigger box doesn't return to the self-shadowing the old ±140 had (the constant bias was to blame there, not the size).
 - `REG2_3D_SHADOWEXTENT=<cells>`: shadow range is a single switch (default 130) — `ShadowExtentCells()`,
@@ -4214,7 +4214,7 @@ lit by ambient alone after dusk. Checked with `REG2_3D_LAMPDBG=1` (HOUR=23): 16 
 15–30 cells from the character.
 
 **3. HUD in 3D mode: target arrow on the target, only near it.**
-- `Source/3D/frame3d.cpp`: `TppArrow(target, character, &screenX, &screenY, &sin, &cos)` — projects the target through its own
+- `port/3D/frame3d.cpp`: `TppArrow(target, character, &screenX, &screenY, &sin, &cos)` — projects the target through its own
   3D camera onto HUD pixels (`ProjectToHud`, the same space in which `ProjectWorldToScreen_Hud_4B90E0` draws)
   and returns the sprite's "up" axis in those pixels (character→target direction, as in top-down). `false` when the target is
   farther than `REG2_3D_ARROW_RANGE` cells (default **30**), behind the camera or off-screen — then in 3D the arrow simply
@@ -4224,7 +4224,7 @@ lit by ambient alone after dusk. Checked with `REG2_3D_LAMPDBG=1` (HOUR=23): 16 
   only then. The top-down path is unchanged.
 - `Source/Hud.cpp` (`Hud_UnderRoofArrowMarker::Update`): in 3D `mPedUnderSolid = false` — there is no player position
   arrow under a bridge roof (the model under the roof is visible; in top-down it still is).
-- `Source/3D/frame3d.cpp`: `REG2_3D_ARROWDBG=1` prints the arrow state on every change ("7.8 cells away, shown at
+- `port/3D/frame3d.cpp`: `REG2_3D_ARROWDBG=1` prints the arrow state on every change ("7.8 cells away, shown at
   535.4,374.0" / "36.8 cells off … hidden" / "behind the camera: hidden" / "off the screen …").
 - `port/src/minimap.cpp`: `REG2_3D_WAYPOINT=x,y` sets a waypoint from the environment MAP (hunk marked) — the only
   way to test the arrow without clicking on the map. Note: `port_minimap_only=1` in the registry (`HidesArrows()`)
@@ -4253,15 +4253,15 @@ the whole image: the level darkened by half at every hour, and the sun shape and
 (only `REG2_3D_SHADOWVIEW` saw them, because that path doesn't flip the normal). Same for models
 and glass fresnel (`models3d_draw.cpp`).
 
-- `Source/3D/shader_common.cpp`: `Shade` flips the normal **toward the eye** (`dot(n, uEye - world) < 0`), regardless of the
+- `port/3D/shader_common.cpp`: `Shade` flips the normal **toward the eye** (`dot(n, uEye - world) < 0`), regardless of the
   view handedness; same in `models3d_draw.cpp` for glass.
 - Same file: the sun shape is measured **relative to a flat, lit surface**, not relative to the sun's own
   angle: `sunShape = ndl · shadow / max(uSunDir.z, 0.02)`, `shape = uShadeLo + (1 − uShadeLo)·clamp(sunShape,
   0, 1.2)`. A flat surface in sun = 1.0 **at every hour** (previously with the sun at 0.1 the whole street was at
   0.51 of top-down brightness), a wall facing away from the sun and a shadow = `uShadeLo`, a wall facing a low sun up to 1.1.
-- `Source/3D/scene_shader.cpp`: `SceneAmbient` — roof exactly 1.0 (was 1.04), wall 0.93, bottom 0.84; only
+- `port/3D/scene_shader.cpp`: `SceneAmbient` — roof exactly 1.0 (was 1.04), wall 0.93, bottom 0.84; only
   this one shader calls `SceneAmbient` (top-down doesn't), so the top-down view is unchanged.
-- `Source/3D/frame3d.cpp`: `mShadeLo` 0.46+0.36·night → **0.70+0.14·night** (at 0.46 a shadow is a 54 % drop, and 0.46 was
+- `port/3D/frame3d.cpp`: `mShadeLo` 0.46+0.36·night → **0.70+0.14·night** (at 0.46 a shadow is a 54 % drop, and 0.46 was
   chosen earlier when the whole image sat on the floor anyway); minimum sun elevation 0.10 → **0.35** (`sMinSunZ`,
   `REG2_3D_SUNZ`): at 18:00 — the hour the game clock starts at — a sun at 0.10 put the whole street in the shadow of its own
   buildings, which top-down (flat, without shadows) never shows. Switches for measurement: `REG2_3D_SHADELO`,
@@ -4287,12 +4287,12 @@ textured door at that spot. The black patch in the user's frame has exactly the 
 (`colour *= 1 − 0.93·smoothstep(0, 0.06, −ray.z)` in `kSkyFS`) — i.e. a geometry hole that the current build doesn't
 have. To be re-checked on a fresh binary; if it returns: `REG2_3D_WALLCHECK=<csv>` + position from the HUD.
 
-**2. New lighting mode, two levels: `classic` / `modern` (`Source/3D/lighting3d.cpp`).** `REG2_3D_LIGHTING`
+**2. New lighting mode, two levels: `classic` / `modern` (`port/3D/lighting3d.cpp`).** `REG2_3D_LIGHTING`
 (default `modern`) reads a single switch, and both views ask about it in the same place
 (`PortLighting::Modern()`). `classic` is the original's flat light: no sun, no shadows, no specular and no
 water rippling — in TPP and in top-down (`uModern = 0` in `SceneSpecular`, `SceneSunTerm` then returns 1.0).
 
-**3. The core took over the whole sun block.** `Source/3D/scene_shader.cpp`: declarations
+**3. The core took over the whole sun block.** `port/3D/scene_shader.cpp`: declarations
 `uShadeLo/uModern/uLight*/uShadowMap/uShadowTexel` moved above `SceneSpecular`, so core functions can
 use them; `ShadowCoord`, `SceneShadow` (5×5 PCF, angle-based bias, edge fade) and the new
 `SceneSunTerm(n, world, out ndl, out shadow)` are now in the core and **both** views call the same function.
@@ -4405,7 +4405,7 @@ from the sprite you can also determine exactly where the hinges are and how long
   mirrored graphics, `delta_idx - 17`). So the door graphics **exist for every car** and are a picture of the door
   opening — from them follows the door length and which end the hinge sits on.
 
-**2. Dumping the door frames** (`DumpAtlases`, `Source/3D/frame3d.cpp`): new pass `atlas_car_open.*` —
+**2. Dumping the door frames** (`DumpAtlases`, `port/3D/frame3d.cpp`): new pass `atlas_car_open.*` —
 `open_<model>_d<door>_f<frame>` (714 entries): base + delta applied to its pixel side (256-wide, like
 `CopyPixels`), through the base palette (`PlacePaletted`). There is no frame 0 — the closed body is in `atlas_car`.
 
@@ -4554,7 +4554,7 @@ materials by name) — 7 sheets, each haircut different; in the game `REG2_3D_PL
 - Smoke: `3D sound: OpenAL Soft with EAX reverb`, `[sound3d] listener at camera: rel 0.00 −0.68 (height 2.41),
   fwd 0.00 1.00 −0.06, up 0.00 0.06 1.00, 3d sound 1`.
 
-**5. Shadows — stronger and without eating short shadows (`Source/3D/scene_shader.cpp`, `frame3d.cpp`).**
+**5. Shadows — stronger and without eating short shadows (`port/3D/scene_shader.cpp`, `frame3d.cpp`).**
 - **Biasing to the receiver plane**: `SceneShadow(world, n, ndl)` computes for each of the 25 PCF samples the depth
   of the plane the fragment lies on: `z + du·kx + dv·ky`, `kx = −(n·R)·2E/(n·F)` in depth-range units.
   The old bias grew with slope (`texel·(0.9+3·slope)/range`) and at sun 0.35 ate every shadow shorter than
@@ -4643,7 +4643,7 @@ the hips, visible neck; in the game the player: wider figure, smaller head, same
 Report: the stained glass in the church (65,133) still looks "cut", and it's on the TPP rendering side. Instruction: find
 the cause and fix it **globally** (a rule, not patching one place).
 
-**Cause (found from the data).** In `Source/3D/world3d_bake.cpp`, walls the game didn't draw during baking
+**Cause (found from the data).** In `port/3D/world3d_bake.cpp`, walls the game didn't draw during baking
 (isometric projection culling — the church is on the other side of the camera) are built by the bake and get UVs from
 `TileUv(mode)`: **bit 0x2000 = mirror u, higher bits = quarter-turn rotation**. This model is true for **lids**
 (`TransformTriangleUVs`/`kLidFlags`), but **not for walls**: the game picks flags from a table depending on the wall side
@@ -5040,9 +5040,9 @@ top-down), `mFlat` decals do not cast. The lamp pass also gets cards (previously
 * `REG2_3D_SHADOWSHOT`/`NEARSHADOWSHOT` on this context: `readback unsupported` (GLES), so verification was done
   via the `SHADOWVIEW=1` view / image comparison and the `[sprcast]` log (temporary, removed before commit).
 
-**Files:** `Source/3D/pass3d.cpp/.hpp`, `Source/3D/scene_shader.cpp`, `Source/3D/models3d_draw.cpp/.hpp`,
-`Source/3D/world3d.cpp`, `port/renderer/gl_renderer.cpp` (the `reG2-3D` marker was already there — no new
-upstream hunks), `Source/3D/frame3d.cpp`, `docs-3d/README-3D.md`. Tests: hidden smoke `[models3d] 92 models, 190467
+**Files:** `port/3D/pass3d.cpp/.hpp`, `port/3D/scene_shader.cpp`, `port/3D/models3d_draw.cpp/.hpp`,
+`port/3D/world3d.cpp`, `port/renderer/gl_renderer.cpp` (the `reG2-3D` marker was already there — no new
+upstream hunks), `port/3D/frame3d.cpp`, `docs-3d/README-3D.md`. Tests: hidden smoke `[models3d] 92 models, 190467
 triangles, 0 failed`, top-down/TPP/night, `upstream_report.py --check` green. Test files `/tmp/lv3` removed.
 
 ## Turn 158 — TPP camera collision with walls, light leaks in the shadow (pushing the caster along the normal), near map on unit 7
@@ -5094,8 +5094,8 @@ darker. Top-down 15:00: 127 355 px, 106 461 brighter / 20 894 darker (same patte
 no acne). 3D top-down view of roofs (`TOPDOWN3D`, distance 12): roofs clean, no self-shadowing.
 `REG2_3D_SHADOWVIEW=1` near vs `REG2_3D_NONEARSHADOW=1`: near cascade sharp, far blurred as in turn 157.
 
-**Files:** `Source/3D/frame3d.cpp`, `Source/3D/pass3d.cpp`, `Source/3D/models3d_draw.cpp`,
-`Source/3D/world3d.cpp`, `port/renderer/gl_renderer.cpp`, `docs-3d/STATUS-3D.md`, `docs-3d/README-3D.md`.
+**Files:** `port/3D/frame3d.cpp`, `port/3D/pass3d.cpp`, `port/3D/models3d_draw.cpp`,
+`port/3D/world3d.cpp`, `port/renderer/gl_renderer.cpp`, `docs-3d/STATUS-3D.md`, `docs-3d/README-3D.md`.
 **Verification:** `cmake --build build-3d-linux`, hidden smoke `[models3d] 92 models, 190467 triangles, 0 failed`,
 `python3 tools/repo/upstream_report.py --check` green (no new upstream hunks). Test files `/tmp/lv3` removed.
 
@@ -5137,7 +5137,7 @@ car's silhouette (visible on the road, because the shadow is long and on a clean
 * no regression: hidden TPP smoke `[models3d] 92 models, 190467 triangles, 0 failed`; top-down with the other sprites
   unchanged (fences, street lamps, pedestrians still as cards); top-down frame time (offscreen, `GTA2_PRESENT_LOG`):
   p50 7,48 ms with car models vs 7,56 ms without — within noise.
-**Files:** `Source/3D/models3d_draw.hpp/.cpp`, `Source/3D/frame3d.cpp`, `docs-3d/STATUS-3D.md`,
+**Files:** `port/3D/models3d_draw.hpp/.cpp`, `port/3D/frame3d.cpp`, `docs-3d/STATUS-3D.md`,
 `docs-3d/README-3D.md`. `python3 tools/repo/upstream_report.py --check` green. Test files `/tmp/lv3` removed.
 
 ## Turn 160 — camera does not enter walls (collision with wall words, not only with lid)
@@ -5177,7 +5177,7 @@ cells north **inside the building** (a close-up wall filling the whole screen), 
 * hidden TPP smoke: `[models3d] 92 models, 190467 triangles, 0 failed`; top-down untouched (this branch does not use
   `BuildCamera`/`Clearance`).
 
-**Files:** `Source/3D/frame3d.cpp`, `docs-3d/STATUS-3D.md`, `docs-3d/README-3D.md`. `upstream_report.py --check`
+**Files:** `port/3D/frame3d.cpp`, `docs-3d/STATUS-3D.md`, `docs-3d/README-3D.md`. `upstream_report.py --check`
 green. Test files `/tmp/lv3` removed.
 
 ## Turn 161 — car sprite in top-down does not shadow itself (shadow query lifted to the roof)
@@ -5213,7 +5213,7 @@ the query from the sprite's position hit the car model above it → the bodywork
 * `[tdshadow] … sprites 14 cars 4` unchanged; hidden TPP smoke `[models3d] 92 models, 190467 triangles, 0 failed`;
   `upstream_report.py --check` green (markers on all hunks).
 **Files:** `port/renderer/renderer.hpp`, `port/renderer/gl_renderer.cpp`, `port/renderer/gbh_api.cpp`,
-`Source/3D/tdsprites.cpp`, `Source/3D/tdsprites_api.hpp`, `Source/3D/frame3d.cpp`,
+`port/3D/tdsprites.cpp`, `port/3D/tdsprites_api.hpp`, `port/3D/frame3d.cpp`,
 `docs-3d/STATUS-3D.md`, `docs-3d/README-3D.md`, `docs-3d/UPSTREAM-3D.md`. `/tmp/lv3` cleaned up.
 
 ### Turn 162 — lighter and sharper cars, TPP camera does not hide the character or jam into walls, A/D = strafe
@@ -5279,8 +5279,8 @@ Added `REG2_3D_STRAFETEST=1` (only A 10–70, then only S 70–130, log `[strafe
 - hidden smoke `[models3d] 92 models, 138495 triangles, 0 failed`, exit 0; `upstream_report.py --check` green
   (twin_stick.cpp 109 lines, markers on new hunks).
 
-**Files:** `tools/models/blender/build_car.py`, `assets/models/car_*.glb` (83), `Source/3D/models3d_draw.cpp`,
-`Source/3D/frame3d.cpp`, `port/src/twin_stick.cpp`, `docs-3d/{STATUS,README,UPSTREAM}-3D.md`,
+**Files:** `tools/models/blender/build_car.py`, `assets/models/car_*.glb` (83), `port/3D/models3d_draw.cpp`,
+`port/3D/frame3d.cpp`, `port/src/twin_stick.cpp`, `docs-3d/{STATUS,README,UPSTREAM}-3D.md`,
 `docs-3d/upstream/twin_stick.cpp.diff`. `/tmp/lv3` cleaned up.
 
 ### Turn 163 — TPP camera as a simple spring arm (no boom rotation), bushes as models at ground level
@@ -5323,7 +5323,7 @@ turn and now works on the correct models.
 - hidden smoke exit 0; `python3 tools/repo/upstream_report.py --check` green (no changes to upstream files in this
   turn — `twin_stick.cpp` unchanged since turn 162).
 
-**Files:** `Source/3D/shader_common.cpp`, `Source/3D/pass3d.cpp`, `Source/3D/frame3d.cpp`,
+**Files:** `port/3D/shader_common.cpp`, `port/3D/pass3d.cpp`, `port/3D/frame3d.cpp`,
 `tools/models/blender/build_tree.py`, `assets/models/bush_0.glb`, `assets/models/bush_1.glb`,
 `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv3` cleaned up.
 
@@ -5394,8 +5394,8 @@ the sprite-mode return), so 2D comparisons remain possible.
 - `REG2_3D_SPRITES=1` TPP: exit 0, billboards stand upright; `TOPDOWN3D` exit 0;
 - `python3 tools/repo/upstream_report.py --check`: green (no changes in upstream files in this turn).
 
-**Files:** `Source/3D/models3d_draw.cpp`, `Source/3D/models3d_draw.hpp`, `Source/3D/models3d.cpp`,
-`Source/3D/frame3d.cpp`, `tools/models/blender/build_phone.py` (new), `tools/models/blender/make_phonebooth.py` (removed),
+**Files:** `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d.cpp`,
+`port/3D/frame3d.cpp`, `tools/models/blender/build_phone.py` (new), `tools/models/blender/make_phonebooth.py` (removed),
 `assets/models/obj_0.glb`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv4` cleaned up.
 
 ### Turn 165 — cables over the street do not fall apart in 3D (wire tiles stay flat)
@@ -5436,7 +5436,7 @@ continuous), except that by default street lamps/traffic lights (382) stand on w
 up (1876 overhead cable tiles kept flat)`, exit 0. Hidden smoke `wil` (3×): exit 0, `[models3d] 92 models, 137588
 triangles, 0 failed`. `upstream_report.py --check`: green (fork files only).
 
-**Files:** `Source/3D/world3d_bake.cpp` (run rule + MAPDBG 0–7), `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv5`
+**Files:** `port/3D/world3d_bake.cpp` (run rule + MAPDBG 0–7), `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv5`
 cleaned up.
 
 ### Turn 166 — flying scraps in the air are the "undersides" of transparent lids (the cause, not the symptom)
@@ -5467,7 +5467,7 @@ the main wires (upper flat lids at z=5/z=6) remained continuous and match the ga
 **Verification:** screenshot from the same position: wires run uninterrupted from the brackets on the walls, zero
 loose streaks; the 156,1 147,1 view from turn 165 still clean; hidden smoke `wil` exit 0 (`92 models, 137588
 triangles, 0 failed`). `upstream_report.py --check`: green.
-**Files:** `Source/3D/world3d_bake.cpp`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv6` cleaned up.
+**Files:** `port/3D/world3d_bake.cpp`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv6` cleaned up.
 
 ### Turn 167 — open booth with a visible handset inside; only the handset glows and only when ringing
 
@@ -5499,8 +5499,8 @@ emission.
   emission, whole booth dark; side view (`YAW=1.5708`) shows the open interior and the low side panel;
 - `[models3d] 92 models, 137624 triangles, 0 failed`, exit 0; 2D/top-down unchanged (there the game draws sprites).
 
-**Files:** `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`, `Source/3D/models3d_draw.{hpp,cpp}`,
-`Source/3D/frame3d.cpp`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv7` cleaned up.
+**Files:** `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`, `port/3D/models3d_draw.{hpp,cpp}`,
+`port/3D/frame3d.cpp`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv7` cleaned up.
 
 ## Turn 168 — shimmering cut-out texture takes priority over the wall, taller Schmidt, car textures scaled on the fly, camera on ramps
 
@@ -5564,8 +5564,8 @@ its surface along the whole length. **Verification (hidden, `wil`):**
   flat ground `146.0 14.4`, `CAMDIST=0.63`: 0.63 (unchanged).
 
 **Other:** `[models3d] 92 models, 137648 triangles, 0 failed` (wil and bil, exit 0), `car models: 83 vehicles,
-0 without a model`; `tools/repo/upstream_report.py --check` green. **Files:** `Source/3D/world3d.cpp`,
-`port/renderer/gl_funcs.hpp`, `Source/3D/models3d_draw.cpp`, `Source/3D/frame3d.cpp`,
+0 without a model`; `tools/repo/upstream_report.py --check` green. **Files:** `port/3D/world3d.cpp`,
+`port/renderer/gl_funcs.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`,
 `tools/models/blender/build_car.py`, `assets/models/car_036.glb`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv8` cleaned up.
 
 ## Turn 169 — more open phone booth rotated like the sprite; car body details computed from cross-sections
@@ -5628,7 +5628,7 @@ handles on the door panels, mirrors by the A-pillar, markers and plates at the e
 
 Report: "can you improve the water shader and add a specular map to the shader?". Water in both views is still the
 world tiles that `PortWorld3D::IsWaterTexture` marks as water; the shared core function `PortScene::SceneWater`
-(`Source/3D/scene_shader.cpp`) got a new body, so 3D and top-down compute the same water.
+(`port/3D/scene_shader.cpp`) got a new body, so 3D and top-down compute the same water.
 
 **Shader (`scene_shader.cpp`).** Instead of two waves and a flat normal:
 - **6 directional wave trains** — a long swell (0.090 / 2.6) and 5 chops (0.060 / 4.1; 0.036 / 6.7;
@@ -5666,7 +5666,7 @@ Fresnel ×0.80) produced sharp white streaks across the whole surface. After red
 micronormal 0.14), narrowing the glint (110..290), reducing Fresnel (0.55) and adding 2 chops that break up
 the banding of the glint, the water has fine, scattered glints and readable crests, while the artwork (white crests) stays.
 
-**Diagnostics.** `REG2_3D_WATERDBG=1` in `Source/3D/world3d_bake.cpp`: prints the first 16 water cells, bbox
+**Diagnostics.** `REG2_3D_WATERDBG=1` in `port/3D/world3d_bake.cpp`: prints the first 16 water cells, bbox
 and the number of water cells per 32×32 block (≥48). Results: `bil` — 12 water textures, 2231 cells (first 56.0 lvl 0),
 dense blocks y 0..31, x 32..223; `wil` — 12 textures, 4860 cells (first 54.0 lvl 0).
 
@@ -5680,8 +5680,8 @@ dense blocks y 0..31, x 32..223; `wil` — 12 textures, 4860 cells (first 54.0 l
   height, but the scene program, lighting and tiles draw correctly);
 - smoke `wil`/`bil`: `[models3d] 92 models, 147584 triangles, 0 failed`, exit 0; `water: 12 tile textures…`;
   `tools/repo/upstream_report.py --check` green (26 upstream files, all hooks `ok`).
-**Files:** `Source/3D/scene_shader.cpp`, `Source/3D/scene_shader.hpp`, `Source/3D/world3d.cpp`,
-`port/renderer/gl_renderer.cpp`, `Source/3D/world3d_bake.cpp`, `docs-3d/{STATUS,README}-3D.md`.
+**Files:** `port/3D/scene_shader.cpp`, `port/3D/scene_shader.hpp`, `port/3D/world3d.cpp`,
+`port/renderer/gl_renderer.cpp`, `port/3D/world3d_bake.cpp`, `docs-3d/{STATUS,README}-3D.md`.
 
 ## Turn 171 — smaller phone booth, continuous flamethrower stream in TPP, car optimization
 
@@ -5695,7 +5695,7 @@ the authoring dimensions by (depth 1.0, height 0.72, width 0.8125): volume **0.3
 and rotation axis unchanged. Verification (`bil`, `REG2_3D_TESTPHONE=1`, TPP screenshot): booth ~1.25 pedestrian heights, still
 fits within the object's collision box (0.50 × 0.47).
 
-**2. Flamethrower in TPP: continuous stream (`Source/3D/frame3d.cpp`, `Source/3D/models3d_draw.{hpp,cpp}`).**
+**2. Flamethrower in TPP: continuous stream (`port/3D/frame3d.cpp`, `port/3D/models3d_draw.{hpp,cpp}`).**
 Report: "it should be a continuous stream". `Particle_4C` particles of state 31 (`EmitFlameStreamSegment`) go over
 frames `mDef112BaseSpriteIdx + 73..88` (in `bil` sprites 379..393, dimensions 0.03..0.19 × 0.25..0.50 cell).
 `HideSprite` drew them as ordinary lit billboards (dark cards covering the shooter). Now
@@ -5746,13 +5746,13 @@ vehicles in the table, 0 without a model`, exit 0; no shader errors in logs; `RE
 `REG2_3D_SPRITEUPSCALE` work; `tools/repo/upstream_report.py --check` green (0 changes in upstream files in this
 turn); screenshots: booth vs player (`phone_after.png`), flame stream (frames 24..52), test car 36 with plan texture,
 wil after culling. **Files:** `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`,
-`tools/models/blender/build_car.py`, `assets/models/car_*.glb`, `Source/3D/frame3d.cpp`,
-`Source/3D/models3d_draw.cpp`, `Source/3D/models3d_draw.hpp`, `docs-3d/{STATUS,README}-3D.md`.
+`tools/models/blender/build_car.py`, `assets/models/car_*.glb`, `port/3D/frame3d.cpp`,
+`port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`, `docs-3d/{STATUS,README}-3D.md`.
 `/tmp/lv11` cleaned up.
 
 ## Turn 172 — plates above water, visible water shader, booth in the sprite's rotation, trees instead of floating bushes
 
-**1. Erroneous "ground" plates above water by the bridge (`Source/3D/world3d_bake.cpp`).**
+**1. Erroneous "ground" plates above water by the bridge (`port/3D/world3d_bake.cpp`).**
 Report (`bil` screenshot 155,8 lvl 2, bridge on the Lubyanka): beside/under the balconies in 3D there are floating
 colourful ground plates visible that don't exist in top-down. `REG2_3D_PICK` on the plate hit cell 154,7 at z = 1.97, batch
 9324 — that's `paveCells` ("replace an empty level-1 cell with `prevTexture`"), whose condition was
@@ -5762,7 +5762,7 @@ and a cell above water is not paved (above solid ground the mechanism stays). Ve
 (`CAMAT=155,8,2 YAW=0.0175 PITCH=-0.314 CAMDIST=4.2 NOCAMCOLLIDE=1`) — floating plates gone, top-down unchanged
 (2D draws its own layer).
 
-**2. "There is no water shader at all" (`port/renderer/gbh_api.cpp`, `Source/3D/scene_shader.cpp`).**
+**2. "There is no water shader at all" (`port/renderer/gbh_api.cpp`, `port/3D/scene_shader.cpp`).**
 Two causes:
 - **top-down wasn't getting the water flag**: `Resolve` in `gbh_api.cpp` called `SetTextureWater` only in the upload block
   (`if (pData->mDirty[variant])`), and the water list (`PortWorld3D::IsWaterTexture`) is filled by the 3D bake, which in top view may run
@@ -5788,8 +5788,8 @@ swapped (0.39 wide × 0.455 deep). Now `DEPTH_SCALE=0.8585`, `WIDTH_SCALE=0.9440
 → volume **0.453 wide × 0.39 deep × 0.446 high** (glTF x = 0.391 deep, z = 0.453 wide), 408 tri, 5 materials,
 open front at -x unchanged. Checked `REG2_3D_TESTPHONE=1` in `bil` — booth ~1.25 pedestrian heights.
 
-**4. Trees from the map instead of floating bushes (`Source/3D/world3d_bake.cpp`, `Source/3D/world3d.cpp`,
-`Source/3D/frame3d.cpp`, `Source/3D/models3d_draw.cpp`).**
+**4. Trees from the map instead of floating bushes (`port/3D/world3d_bake.cpp`, `port/3D/world3d.cpp`,
+`port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`).**
 Report: "provide tree models instead of floating bushes". Cause: in GTA2 a tree is a **volume of blocks** —
 2×2 cells of flat lids with cut-out branch artwork at crown level (`bil`: tiles 219/220, `wil`: 856) and
 sloped blocks above them (`slope c4/c8/cc/d0`, lid 1023, walls with the same leaf artwork — `bil` 220, `wil`
@@ -5818,14 +5818,14 @@ remained.
 (~1.6–2.8 thousand fewer tree-block triangles), exit 0; `GTA2GL_STATS=30`: `bil` 66.4 fps / `gpu wait` 10.5 ms,
 `wil` 65.5 fps / 11.8 ms (no regression vs turn 171); modern top-down (`REG2_2D_SELFTEST` on the bridge) — bake
 passes, no shader errors; `tools/repo/upstream_report.py --check` green (26 upstream files, `ok`).
-**Files:** `Source/3D/world3d_bake.cpp`, `Source/3D/world3d.cpp`, `Source/3D/world3d_capture.hpp`,
-`Source/3D/scene_shader.cpp`, `port/renderer/gbh_api.cpp`, `Source/3D/models3d_draw.cpp`,
-`Source/3D/frame3d.cpp`, `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`,
+**Files:** `port/3D/world3d_bake.cpp`, `port/3D/world3d.cpp`, `port/3D/world3d_capture.hpp`,
+`port/3D/scene_shader.cpp`, `port/renderer/gbh_api.cpp`, `port/3D/models3d_draw.cpp`,
+`port/3D/frame3d.cpp`, `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`,
 `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv12` cleaned up.
 
 ## Turn 173 — fixing model loading in TPP, water as a rippling sheet with world reflection (no stripes)
 
-**1. "All models stopped loading in TPP view" (`Source/3D/models3d_draw.cpp`).**
+**1. "All models stopped loading in TPP view" (`port/3D/models3d_draw.cpp`).**
 Regression from turn 172: in `TopDownLighting` (top-down shadow pass) we called `PortModels3DDraw::Ensure(gl)` for
 tree shadows, and that happens on the first frame — **before** `PresentTpp` does `Load(".")` and loads addons
 (`PortModels3D::Count() == 0`). In that situation `Ensure` built only the sprite program and set `sReady = true`
@@ -5867,15 +5867,15 @@ Report: "water shader looks striped, more like a rippling sheet — diagonal str
 organic, moving clumps/patches of waves and reflection of wall/sky (harbor), calmer sheet with reflections (bridge);
 no shader errors; `REG2_3D_TPP=1` normal start: models are back; top-down start without errors; smoke
 `bil`/`wil`: `92 models, 147584 triangles, 0 failed`, `car models: 83, 0 without`, exit 0;
-`tools/repo/upstream_report.py --check` green. **Files:** `Source/3D/models3d_draw.cpp`,
-`Source/3D/scene_shader.cpp`, `Source/3D/pass3d.{hpp,cpp}`, `Source/3D/world3d.cpp`,
-`Source/3D/world3d_capture.hpp`, `Source/3D/shader_common.cpp`, `Source/3D/world3d_bake.cpp`,
-`Source/3D/frame3d.cpp`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv13` cleaned up.
+`tools/repo/upstream_report.py --check` green. **Files:** `port/3D/models3d_draw.cpp`,
+`port/3D/scene_shader.cpp`, `port/3D/pass3d.{hpp,cpp}`, `port/3D/world3d.cpp`,
+`port/3D/world3d_capture.hpp`, `port/3D/shader_common.cpp`, `port/3D/world3d_bake.cpp`,
+`port/3D/frame3d.cpp`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv13` cleaned up.
 
 ## Turn 174 — decorations flat like in top-down, 32 night lights without flicker, more booth details
 
 **1. Lamps/decorations rotated 90° and hanging in the air — removing the "standing up" of object lids
-(`Source/3D/world3d_bake.cpp`, `Source/3D/world3d.cpp`, `Source/3D/world3d_capture.hpp`).**
+(`port/3D/world3d_bake.cpp`, `port/3D/world3d.cpp`, `port/3D/world3d_capture.hpp`).**
 Report (`wil` screenshot, cell 199,240 lvl 2, tile 737): two lamps on the wall stood vertically, rotated 90°
 and raised to the middle of the wall; in top-down the game draws them **flat** on the level lid. Cause: the
 `StandUpObjectLids` pass from turn 129 (fixed in 165/166) took every cut-out, mostly empty object lid
@@ -5895,7 +5895,7 @@ turn 165). `tileIsObject` still excludes them from walls/undersides; the log `ob
 in top-down (previously vertical posts on the wall), TPP with `CAMAT` at 200,239 — no hanging objects.
 
 **2. Night lights suddenly switching on/off — limit 16 → 32 and selection stabilization
-(`Source/3D/shader_common.cpp`, `Source/3D/pass3d.cpp`, `Source/3D/frame3d.cpp`).**
+(`port/3D/shader_common.cpp`, `port/3D/pass3d.cpp`, `port/3D/frame3d.cpp`).**
 Cause: a frame collected hundreds of lights within radius 64 cells and kept the **16** best, and `SmoothLights`
 had 32 entries and on overflow skipped new lights or clipped active ones when writing the output (buffer
 16) — without selection hysteresis two lights with a similar score swapped places when the player moved by a pixel,
@@ -5928,15 +5928,15 @@ shelf, handset visible; `[models3d] 92 models, 148280 triangles, 0 failed` (+696
 TPP start (`REG2_3D_TPP=1 REG2_3D_MAXFRAMES=60`): exit 0, `92 models, 148280 triangles, 0 failed`,
 `car models: 83 vehicles in the table, 0 without a model`, `world baked: bil 358936 / wil 297793`;
 `REG2_2D_SELFTEST` on `wil` — exit 0; top-down 3D on the lamps — flat; `tools/repo/upstream_report.py --check`
-green (26 upstream files, 33 forks). **Files:** `Source/3D/world3d_bake.cpp`, `Source/3D/world3d.cpp`,
-`Source/3D/world3d_capture.hpp`, `Source/3D/shader_common.cpp`, `Source/3D/pass3d.cpp`,
-`Source/3D/frame3d.cpp`, `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`,
+green (26 upstream files, 33 forks). **Files:** `port/3D/world3d_bake.cpp`, `port/3D/world3d.cpp`,
+`port/3D/world3d_capture.hpp`, `port/3D/shader_common.cpp`, `port/3D/pass3d.cpp`,
+`port/3D/frame3d.cpp`, `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`,
 `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv14` cleaned up.
 
 ## Turn 175 — assets in sections, SHADERS/3D VIEW options, night shadow and light range, stable 3D audio
 
 **1. 3D assets organized in sections and copied at build (`assets/`, `port/cmake3d.cmake`,
-`Source/3D/models3d.cpp`, `tools/`).** `assets/models` is now split into `cars/` (83 cars + `index.json`),
+`port/3D/models3d.cpp`, `tools/`).** `assets/models` is now split into `cars/` (83 cars + `index.json`),
 `peds/` (3 peds + `ped_index.json`), `objects/` (`obj_0.glb`) and `vegetation/` (3 trees + 2 bushes); specs go to
 `assets/specs/cars/` (`cars.json`, `car_spec_NNN.json`, `car_anatomy.json`, `doors.json`, `sections_prior.json`) and
 `assets/specs/peds/ped_spec.json`. `PortModels3D::ListGlb` reads `addons/models` recursively
@@ -5945,7 +5945,7 @@ green (26 upstream files, 33 forks). **Files:** `Source/3D/world3d_bake.cpp`, `S
 the binary) and `GTA2 DATA/addons`; checked: 92 `.glb` files in both places, `[models3d] 92 models, 148280 triangles,
 0 failed`, `car models: 83 vehicles in the table, 0 without a model`.
 
-**2. Two new menu options in a separate module (`Source/3D/options3d.{hpp,cpp}`, `settings.{hpp,cpp}` hooks only).**
+**2. Two new menu options in a separate module (`port/3D/options3d.{hpp,cpp}`, `settings.{hpp,cpp}` hooks only).**
 - **SHADERS** in GRAPHICS (default ON, registry `port_3d_shaders`): `PortLighting::SetModern` switches at runtime
   modern lighting/shadows/water in both views; `REG2_3D_LIGHTING` remains a measurement switch.
 - **3D VIEW** in GAME (default ON, registry `port_view_3d`): start in TPP/3D, `SetView3D` changes the view, `V`
@@ -5971,7 +5971,7 @@ marked); `/tmp/lv15` cleaned up.
 
 ## Turn 176 — clean runtime (binary + libraries + assets), larger shadow range and 64 lights in 3D
 
-**1. Runtime next to CMake (`tools/build3d.sh`, `port/cmake3d.cmake`, `Source/3D/models3d.cpp`).**
+**1. Runtime next to CMake (`tools/build3d.sh`, `port/cmake3d.cmake`, `port/3D/models3d.cpp`).**
 CMake now builds in `../build-3d-linux-cmake` (cache, `CMakeFiles`, `build.ninja`, static libraries, generated
 `reg2_commit.h`/`reg2_version.h`), and the runtime output lands in `../build-3d-linux`: only `reg2`, runtime libraries
 copied by POST_BUILD (if present) and `assets/` (`models/` + `atlases/`). `tools/build3d.sh` cleans any
@@ -5983,7 +5983,7 @@ old CMake files/headers/static libraries from the runtime and the old `addons/` 
 `addons found from .../build-3d-linux/: 92 models`, `models: 92 from .../build-3d-linux/assets`,
 `sheet .../assets/atlases/{car,ped}.rgba`, exit 0.
 
-**2. Shadow range and light limit in 3D (`Source/3D/pass3d.cpp`, `shader_common.cpp`, `Source/3D/frame3d.cpp`).**
+**2. Shadow range and light limit in 3D (`port/3D/pass3d.cpp`, `shader_common.cpp`, `port/3D/frame3d.cpp`).**
 3D sun box `180 → 280` cells (fade 218–280; the whole camera plane 220 without shadow fade), near cascade
 `32 → 48` cells (crossfade 38.4–46.1), light collection `96 → 160` cells, dynamic light limit
 `32 → 64`. The shader packs lights into three `vec4` arrays (`uDynPosRange`, `uDynColourCeil`, `uDynDir`), and
@@ -6006,22 +6006,22 @@ no shader errors, night screenshot correct, exit 0. `/tmp/lv16` cleaned up.
    the model. In addition, lamp passes didn't cull models by the lamp sphere, so each slot drew the whole street.
 
 **Fix.**
-- `Source/3D/pass3d.cpp/.hpp`: lamp depth atlas **2×2 (4 slots of 1024²)**; `BeginLampShadows()` selects up to
+- `port/3D/pass3d.cpp/.hpp`: lamp depth atlas **2×2 (4 slots of 1024²)**; `BeginLampShadows()` selects up to
   4 lamps (range `range+16`, penalty for lamps behind the camera) and assigns them to fixed slots with 1.25 hysteresis, so a
   street lamp stays in its slot as long as it is in range. `BeginLampShadowPass(slot)` renders only the slot tile
   (viewport + scissor clear), `EndLampShadowPass()` ends it; `LampShadowCentre/Reach` refer to the current slot.
   `LookUpLight`/`UploadLight` send arrays `uLampPosA...uLampNearFarA` per slot (queries `[s]`, because the port
   has no `glUniform*fv`), and `uLampShadowTexel`/`uLampShadowMap` are shared across the atlas.
-- `Source/3D/shader_common.cpp`: `ShadowLampSlot(world, slot)` maps local uv to the atlas tile
+- `port/3D/shader_common.cpp`: `ShadowLampSlot(world, slot)` maps local uv to the atlas tile
   `(tile + uv) * 0.5` and computes bias at tile resolution; `Shade` multiplies each lamp by its slot if it has
   `uLampIndexA[s] >= 0`; `LampShadowDepth(world, slot)` for preview. Preview `REG2_3D_LAMPSHADOWVIEW=1` shows
   the minimum of members of all active slots, `=2` the depth of slot 0.
-- `Source/3D/models3d_draw.cpp`: the model depth pass computes the same `FadeAt` as colour; the model
+- `port/3D/models3d_draw.cpp`: the model depth pass computes the same `FadeAt` as colour; the model
   shader in `uShadowPass` discards world-space stipple fragments when `uFade < 1`, so the car/pedestrian shadow fades
   together with the model instead of popping. `sCarShadowDraw` disables this fade in the top-down car pass
   (`DrawCarShadows`), so the top-down shadow map still gets all cars. Lamp passes cull models and
   sprite cards by the lamp sphere (`LampShadowReach + radius`), so 4 slots don't multiply drawing the whole street.
-- `Source/3D/frame3d.cpp`: loop over lamp slots (`BeginLampShadows` → `BeginLampShadowPass` → world+models →
+- `port/3D/frame3d.cpp`: loop over lamp slots (`BeginLampShadows` → `BeginLampShadowPass` → world+models →
   `EndLampShadowPass`).
 **Verification:** `tools/build3d.sh` clean; nightly smoke `wil` (23:00): `[lampshadow] 4 slots active` with four
 different street lamps in the slots, no GL errors (`[modeldbg] err 0`), `REG2_3D_LAMPSHADOWVIEW=1` shows shadows of
@@ -6047,20 +6047,20 @@ Result after the changes: 92 models, **146,392 triangles** (was 148,280), cars 1
 Bug; Beetle got 7 fender stations instead of 9 and `dome_section arc=5`, threebox windows 4 stations instead of 5).
 `modelsheet.py` audit: 0 degenerate, 0 flipped normals, 0 >2-edge edges outside intended joints.
 
-**3. On-screen coordinates: hidden by default, F5, moved lower (`Source/3D/debug3d.cpp`).**
+**3. On-screen coordinates: hidden by default, F5, moved lower (`port/3D/debug3d.cpp`).**
 The `cell/pos/yaw/see` frame is off by default and moved from `y=56` to `y=320` (bottom-right corner), so it does not
 cover the weapon and ammo icons. `F5` toggles it (the only unassigned function key: F1/F2 are stations,
 F3–F12 game/port; `REG2_3D_NOKEY` blocks the toggle in scripted runs); `REG2_3D_COORDS=1` starts with it
 enabled. `coords_0`/`coords_1` screenshots confirm.
 
-**4. Shadows independent of camera rotation (`Source/3D/pass3d.cpp/.hpp`, `frame3d.cpp`).**
+**4. Shadows independent of camera rotation (`port/3D/pass3d.cpp/.hpp`, `frame3d.cpp`).**
 `BeginLampShadows` scored lamps by distance from the camera eye and penalized lamps behind the camera (`facing`), so camera
 rotation changed the set of 4 slots and shadows "appeared and disappeared". Now the selection centre is the character
 `focus` (`BeginLampShadows(const Vec3& centre)`), independent of camera direction; a run with `REG2_3D_YAW=0/90/180` gives
 identical slots. Sun/moon shadows and caster culling were already computed from `ShadowCentre` (the character), not from the
 camera.
 
-**5. Optimizations of our parts (`Source/3D/models3d_draw.cpp`, `Source/3D/frame3d.cpp`).**
+**5. Optimizations of our parts (`port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`).**
 - Culling of models and sprite cards in the sun shadow passes: previously the near cascade (48 cells) and top-down
   (26) sent all trees/models from the map to the GPU; now they use a sphere `ShadowExtent()*1.42 + 8` (the radius
   includes the corners of the square box), and a lamp its own sphere.
@@ -6082,7 +6082,7 @@ the list of cars with the shortest roof / longest window (Beamer/T-Rex/Arachnid/
 Miara, Meteor 47/48, Hachura, Trance-Am, Rumbler) was checked with `modelsheet.py` sheets — apart from the fastbacks none
 had glass on the bonnet; their bands are measured from the artwork and remain.
 
-**2. Beacons on special vehicles (`tools/models/blender/build_car.py`, `Source/3D/models3d_draw.cpp`).**
+**2. Beacons on special vehicles (`tools/models/blender/build_car.py`, `port/3D/models3d_draw.cpp`).**
 New materials `car_beacon_red` / `car_beacon_blue` / `car_beacon_amber` and geometry: a bar with a base, two
 lenses and a chrome divider for `police`/`medicar`/`swat`; for `fire` a chrome housing and a domed
 amber lens at the front of the ladder. Renderer: the lenses do not take the paint colour from the sprite (`CarSlot`),
@@ -6090,15 +6090,15 @@ they have their own colour and `uGlow` emission from `uGlowColour` (new uniform;
 blue light up alternately (a `sin` phase with an offset from the car position), amber with a slower pulse; the "off"
 phase darkens (`colour *= 0.14 + 0.86·glow`), so the flash is clearly visible day and night.
 
-**3. Gang logo on the roof instead of a floating sprite (`Source/3D/models3d_draw.cpp/.hpp`,
-`Source/3D/frame3d.cpp`).**
+**3. Gang logo on the roof instead of a floating sprite (`port/3D/models3d_draw.cpp/.hpp`,
+`port/3D/frame3d.cpp`).**
 The gang icon (objects 287–293) is attached to the car (`Car::AttachGangIcon`) and in TPP was drawn as a billboard in
 the middle of the car. `HideSprite` now looks for the owner car via `gCar_BC_Pool`/`mAttachments`, takes the top of the
 model and draws the icon as a horizontal decal with `AddRoofSprite` just above the roof (the car's angle, size clamped
 to the car's plan, the sprite's alpha from the game, no shadow). No billboard — the logo lies on the roof.
 
-**4. Night lamp shadows in top-down + clipping at the map edge (`Source/3D/frame3d.cpp`,
-`Source/3D/scene_shader.cpp`, `shader_common.cpp`, `gl_renderer.cpp`, `pass3d.cpp`, `tdsprites.cpp`).**
+**4. Night lamp shadows in top-down + clipping at the map edge (`port/3D/frame3d.cpp`,
+`port/3D/scene_shader.cpp`, `shader_common.cpp`, `gl_renderer.cpp`, `pass3d.cpp`, `tdsprites.cpp`).**
 - Gathering frame lights (`GatherFrameLights`) was extracted from `PresentTpp` into a function and is also called from
   `TopDownLighting`; previously top-down had `sDynamicLights` empty (0 lamps in `BeginLampShadows`).
 - `TopDownLighting` draws the lamp atlas (4 slots) over the sun map: world, trees (once for all slots),
@@ -6121,7 +6121,7 @@ the map edge; `tools/repo/upstream_report.py --check` green; `/tmp/lv`, `/tmp/re
 
 ## Turn 180 — sprite paint analysis pixel by pixel, 8 lamp shadow slots
 
-**1. Car paint instead of washed-out reflections (`tools/cars/spritemap.py`, `Source/3D/models3d_draw.cpp`).**
+**1. Car paint instead of washed-out reflections (`tools/cars/spritemap.py`, `port/3D/models3d_draw.cpp`).**
 `ReadCarLook` took the dominant colour of the body rectangle (`kDominant`), and sprites are dominated by bright reflections —
 Taxi came out white, Z-Type light beige. The new analyser splits pixels with k-means k=5 (initialized with luminance
 quantiles), picks the median of the paint cluster (narrowed by chromaticity), determines the paint mask
@@ -6133,7 +6133,7 @@ base for `ReadCarLook`, and `EnsureSpriteEntry` can process an entry created ear
 albedo, debug PNG per sprite). `REG2_3D_CARPAINT=0` disables normalization (A/B), `REG2_3D_CARPAINTDBG=1` logs
 `[carpaint]`.
 
-**2. More shadow-casting lamps (`Source/3D/pass3d.cpp/.hpp`, `scene_shader.cpp`, `shader_common.cpp`).**
+**2. More shadow-casting lamps (`port/3D/pass3d.cpp/.hpp`, `scene_shader.cpp`, `shader_common.cpp`).**
 The lamp shadow atlas was enlarged from 4 slots 2×2×1024 to **8 slots 4×2×512** (2048×1024, half the memory with 2×
 the number of lights). `BeginLampShadows` picks the top 8 lights from `sDynamicLights`, `BeginLampShadowPass` computes the tile
 `slot%4, slot/4`, GLSL maps `uLampShadowTexel` via `tileCount=vec2(4,2)`; `Shade` multiplies each lamp by
@@ -6150,8 +6150,8 @@ all walls of partial blocks and words with the `flat` bit, so in 3D from the nor
 wall was visible — hence the mirrored "LETOH". The previous local attempt (full-cell walls for all
 `flat` blocks) added 5,144 triangles and junk textures in the corners; rolled back.
 
-**2. Global fix: geometry and UV of partial blocks (`Source/3D/world3d_bake.cpp`,
-`Source/3D/world3d.cpp`/`world3d_capture.hpp`).** Added `PartialShapeBounds` (9 shapes 0xD4–0xF4 per
+**2. Global fix: geometry and UV of partial blocks (`port/3D/world3d_bake.cpp`,
+`port/3D/world3d.cpp`/`world3d_capture.hpp`).** Added `PartialShapeBounds` (9 shapes 0xD4–0xF4 per
 `MapRenderer::DrawPartialBlock*`: 3/8, 5/8, corner, 1/4×1/4 pillar) and `PartialUvBasisFor` reproducing
 `SetUVCorners` + `Set_UV` (clipping the tile to the wall part). For each wall of a partial block the bake builds
 the missing side on its proper plane and with the correct UV crop, but only when `CoveredBoxFacing`
@@ -6210,7 +6210,7 @@ per-pixel classification, not as rectangular bands `rows[:, None] & band_body` a
 `spritemap.py` draws the real window shape in `classes` (`map_000`: two separate front windows and two rear ones,
 `map_037`: trapezoidal windows). Review of all 83 cars: `spritescan.py` 83/83, `spritemap.py` 83/83 without errors.
 
-**2. Class map in the renderer (`Source/3D/models3d_draw.cpp`).** `AnalyzeCarSpritePaint` writes the same
+**2. Class map in the renderer (`port/3D/models3d_draw.cpp`).** `AnalyzeCarSpritePaint` writes the same
 per-pixel classification into `mClassSource` (R = glass, G = paint, A = opacity), and `UploadSpriteTextures` sends it
 as `mClassId` at the sprite's original resolution with `GL_NEAREST` filtering; `SpriteTex` also gets
 `mClassId`, and the model program gets unit 5 (`uClassTex`, `FindSpriteClass`). The shader on top of the plan
@@ -6237,7 +6237,7 @@ Beetle 008 has visible front/rear and side windows. In the game (`wil`, day 13:0
 
 ## Turn 184 — night without moon shadows, fixed street lamp shadows, smoothed camera on ramps
 
-**1. Night: only lamp shadows (`Source/3D/pass3d.{hpp,cpp}`, `Source/3D/frame3d.cpp`).** Added
+**1. Night: only lamp shadows (`port/3D/pass3d.{hpp,cpp}`, `port/3D/frame3d.cpp`).** Added
 `PortPass3D::SetSunShadowsEnabled` / `SunShadowsEnabled`; `UpdateLighting` disables directional shadows when
 `sSunDayWeightEased <= 0,05` (night), `BeginShadow`/`BeginShadowNear` then return `false`, and `UploadLight` passes
 `uShadowTexel = 0` and `uShadowNearTexel = 0`, so the shader does not sample the moon map (the moon still shapes
@@ -6428,12 +6428,12 @@ Assets copied by `reg2_assets`.
 
 - **Crash (ring gfx timeout) — hardening of lamp shadows.** Cores from the end of the previous session (PID 373636, 382848) are
   again `amdgpu ring gfx_0.0.0 timeout` in the lamp shadow pass in TPP (16–40 s of night gameplay); not reproducible
-  in hidden/headless. `ShadowLampSlot` and `LampShadowDepth` in `Source/3D/scene_shader.cpp` now sample
+  in hidden/headless. `ShadowLampSlot` and `LampShadowDepth` in `port/3D/scene_shader.cpp` now sample
   `textureLod(..., 0.0)` — sampling with implicit LOD inside loops and data-dependent branches (PCF 3×3 in
   the slot loop) is undefined in GLSL and can hang the AMD driver. In addition, `sigma` in
   `SceneLightContribution` has `max(..., 0.05)` (division by zero in the headlight cone).
 - **Sirens only when activated.** `Car::AreEmergencyLightsOn()` goes via `AddCar(..., bool siren)` to
-  `Instance::mSiren`; in `Source/3D/models3d_draw.cpp` beacons (`car_beacon_*`) without an active siren are a dark
+  `Instance::mSiren`; in `port/3D/models3d_draw.cpp` beacons (`car_beacon_*`) without an active siren are a dark
   lens (`glow = 0`, colour ×0.42) instead of flashing always. Only cars with the siren on flash and light up
   (`bEmergencyLights` from `ActivateEmergencyLights`/`ToggleEmergencyLights`).
 - **Larger door windows (and side glass in general).**
@@ -6459,11 +6459,11 @@ Assets copied by `reg2_assets`.
   - `tools/models/blender/build_car.py`: new materials `car_paint_turret` (base = pivot), `car_trim_turret`,
     `car_chrome_turret`; tank: dome + barrel, fire truck: water cannon on the ladder, Armed Land Roamer
     (`style == "jeep"`): MG on the roof ring.
-  - `Source/3D/models3d_draw.cpp`: `GpuMesh::mTurret` + pivot from mesh `car_paint_turret` (shared for the whole
+  - `port/3D/models3d_draw.cpp`: `GpuMesh::mTurret` + pivot from mesh `car_paint_turret` (shared for the whole
     assembly), `Instance::mTurretAngle`, uniforms `uTurretAngle`/`uTurretPivot` in the vertex shader — rotation around a vertical
     axis in model space (before the paint plan projection, like doors), so the turret rotates with
     the sprite texture.
-  - `Source/3D/frame3d.cpp`: angle from `a->mOffsetRot` for `IsTank()/IsFireTruck()/IsGunJeep()`, and the sprite
+  - `port/3D/frame3d.cpp`: angle from `a->mOffsetRot` for `IsTank()/IsFireTruck()/IsGunJeep()`, and the sprite
     of the attached turret itself is hidden so a second cannon does not hang above the roof as a billboard.
     Test hook: `REG2_3D_TESTTURRET=<rad>` rotates the test car's turret (verified with a screenshot: angle 0 vs 1.1).
 - Regeneration of 83 cars after turrets: **237,802 triangles** (avg 2865.1, max 4154 `car_008`), 92 models **259,786**. Assets copied `reg2_assets`, `reg2`
@@ -6949,7 +6949,7 @@ User note: view models in `tools/models/modelviewer.py` (not through in-game tes
 - `tools/models/blender/build_tree.py`: `leaf_card` (a quad with UV in the atlas tile, drawn from both sides), `foliage`
   (cards distributed at the golden angle over the clump), a UV layer in each model; the remaining faces with UV `(-1,-1)`.
   `tree_0` 1241 faces, `tree_1` 1604, `tree_2` 275, `bush_0` 275, `bush_1` 284.
-- `Source/3D/models3d_draw.cpp`: third sheet `veg.rgba` (loaded: log `sheet …/veg.rgba: 128x128`),
+- `port/3D/models3d_draw.cpp`: third sheet `veg.rgba` (loaded: log `sheet …/veg.rgba: 128x128`),
   `SheetOf()` → 2 for `mKind` 4/5, `uHasTexture = 2` for plants → `discard` when `texel.a < 0.4`, also in the depth
   pass. Built `reg2`, assets copied; in `tree_0.glb` the cards carry UV ≥ 0 (536 + 408 leaf vertices),
   the trunk and crown mass `-1`.
@@ -7199,7 +7199,7 @@ still builds from the sprite silhouette — "more curves" is a separate pass), L
 
 ## Turn 222 — stairs shader removed, wall UVs from 2D (mirrors), player frame atlas, walk with weapon
 
-**1. Stairs shader gone.** Cut from `Source/3D/world3d.cpp`: `RawTriangle::mStairs`, the `uStairs` uniform and its
+**1. Stairs shader gone.** Cut from `port/3D/world3d.cpp`: `RawTriangle::mStairs`, the `uStairs` uniform and its
 block in `kFS`, batching by `stairs` (`sByTexture` without the `bool`, no `sBatchStairs`), `MarkStairsRange`,
 `IsStairTile`, the `stairs` column in `REG2_3D_TRIDUMP`, the `REG2_3D_NOSTAIRS` switch. `world3d_capture.hpp` and
 `world3d_bake.cpp` without `MarkStairsRange`. Stairs are ordinary geometry with the original tile texture — no
@@ -7317,7 +7317,7 @@ hair, shoes, sleeve, **vest**, **gear**). `models3d_draw.cpp`: `PedSlot` (8 slot
 renderer draws only the layers the outfit wears (no outfit = the previous look: long sleeve + low boots), colour
 mute/lift skipped for `kPedAuthoredColours`, `ped_vest`/gear path in the `switch`.
 
-**3. Synchronisation with 2D.** `Source/3D/ped_looks.hpp` (new file): `PortPedLooks::Of(blockBase, remap)` — the outfit
+**3. Synchronisation with 2D.** `port/3D/ped_looks.hpp` (new file): `PortPedLooks::Of(blockBase, remap)` — the outfit
 for (body block, look): police (0..3, body 316) = duty belt + boots, army (4) = boots, civilian
 "short sleeve"/"tshirt" 20/21 = short sleeve, **player (158, 25)** = full kit + **palette from the render**
 (`kPlayerColours`: shirt #D6C7A9, pants #2B2D33, skin #C69E7B, vest #1B1C1F, the rest dark). `frame3d.cpp`:
@@ -7561,7 +7561,7 @@ check what lowers performance the most" plus further model improvements.
 **1. Measurement: `REG2_3D_PROF=1` and `GTA2GL_STATS`.** Two new (and one existing) counters, because "what eats the
 frame" had to be measured, not guessed:
 
-- `Source/3D/frame3d.cpp` — `REG2_3D_PROF=1` prints every 120 frames `[prof] period X present Y | passes ...`: the time
+- `port/3D/frame3d.cpp` — `REG2_3D_PROF=1` prints every 120 frames `[prof] period X present Y | passes ...`: the time
   of the whole frame, the whole `PresentTpp`, and each of its passes separately (far shadow, near shadow, lamps,
   reflection, world, models, post, compose). The clock is `SDL_GetTicksNS()` around the pass calls (the cost of the
   draw calls themselves, and on an immediate driver also of rasterisation).
@@ -7917,7 +7917,7 @@ road next to them; TPP unchanged.
   onto the `AimCar` list (sprite, palette, position, angle, model box in level axes — from `mMin/mMax` after the
   glTF→level rotation), and `ResolveAimedCar(camera)` after setting the camera casts a ray at the centre of the screen (where the game
   draws the crosshair) and picks the nearest hit within a radius of 28 tiles. `PortFrame3D::TppAimedCarSprite` →
-  new `Source/3D/tpphud.cpp` (`PortTppHud::DrawAimedCar`, called from `Hud::DrawGui` after the minimap): the sprite is drawn by
+  new `port/3D/tpphud.cpp` (`PortTppHud::DrawAimedCar`, called from `Hud::DrawGui` after the minimap): the sprite is drawn by
   `PortMinimap::DrawHudSprite` (split out of `DrawSprite`) above the radar, height 56 px HUD, width no greater
   than the radar; no radar/too little room — nothing. `REG2_3D_AIMDBG=1` logs hits and the car list (`[aimdbg] …`).
   Verified in game: above the radar appears the sprite of exactly the car the crosshair points at (white van,
@@ -8064,7 +8064,7 @@ like in remap 3171.
   382675 triangles, 0 failed`. Models passed `tools/models/modelsheet.py` (0 degenerate, 0 flipped, 0 open
   edges).
 
-**Turn 241 — skybox and clouds at night (`Source/3D/pass3d.cpp`, `kSkyFS`).** The cause of "white clouds at night":
+**Turn 241 — skybox and clouds at night (`port/3D/pass3d.cpp`, `kSkyFS`).** The cause of "white clouds at night":
 `day` in the cloud block was computed as `clamp(luminance(uSunColour) · 1.6)`, and `uSunColour` is the sun/moon **tint**
 (`nightTint ≈ (0.90, 0.95, 1.04)`, luminance ≈ 1) — so `day` stood at 1.0 all night and `sunLit` (~1.5) shone
 white over the dark city (night measurement 22:00, top 60% of the frame: `mean` 35–43, `std` ~29). In addition, the sun disc
@@ -8162,7 +8162,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 
 - **Small dark specks on the road in top-down at night (report with a screenshot).** In the lamp shadow atlas the
   sprite cards were projected with the sun's **orthographic projection** instead of the lamp's perspective: the card shader
-  (`Source/3D/tdsprites.cpp`) chose `ProjectLamp` with the condition `uLampPass > 1.5`, while `UploadLight` sets
+  (`port/3D/tdsprites.cpp`) chose `ProjectLamp` with the condition `uLampPass > 1.5`, while `UploadLight` sets
   `uLampPass` to 1.0 in the lamp pass (0.0 outside it), so the condition was never true. The cards landed at
   random places in the atlas tile (coordinates from the sun box) and the tile shader read them as scattered
   specks in the lamp's light pool. Fix: `uLampPass > 0.5`. Proof: `REG2_3D_NOLAMPSHADOW=1` from start (the lamp atlas
@@ -8296,7 +8296,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 **Turn 250 — camera fit smooth (no first person next to walls, no snapping under an obstacle); tools grouped; GTA III camera study; upstream sync made git-based.**
 
 - **Camera (user: it must not sink or jump, transitions under something must be smooth, it drops into first person
-  next to walls — it should behave like the old GTA games).** `BuildCamera` (`Source/3D/frame3d.cpp`) no longer runs
+  next to walls — it should behave like the old GTA games).** `BuildCamera` (`port/3D/frame3d.cpp`) no longer runs
   the discrete ladder of 39 fixed 0.04 rad pitch lifts (first fit wins) that snapped the pitch to an overhead view
   whenever a wall stood behind the character. New `BestBoomPitch`: the player's own pitch is kept when the clearance
   leaves a readable boom (`kCameraMinBoom` 0.32 cells); otherwise the nearest pitch that does is found by bisection
@@ -8328,19 +8328,19 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   composer, saves), base `gta2_re` contributed the VC6 resource files reG2 lacks (`test.rc`, the icons,
   `appveyor.yml`; `CLAUDE.md` and the binary `resources.aps` skipped on purpose).
 
-**Turn 251 — all our source files in `Source/3D/`; the upstream files our fork had reverted restored; the ledger green again.**
+**Turn 251 — all our source files in `port/3D/`; the upstream files our fork had reverted restored; the ledger green again.**
 
-- **`Source/3D/`** (user request: create `Source/3D` and put every source file we wrote from scratch there; keep the
+- **`port/3D/`** (user request: create `port/3D` and put every source file we wrote from scratch there; keep the
   original project's code as close to upstream as possible, add to the original files only what is needed): all 37
   of our source files moved from `port/src` and `port/renderer` into one flat folder — `frame3d`, `world3d_bake`,
   `debug3d`, `lights3d`, `lighting3d`, `maprenderer3d`, `day_night3d`, `options3d`, `tpphud`, `testapi`, `ped_looks`
   and the renderer half (`models3d`, `models3d_draw`, `pass3d`, `scene_shader`, `shader_common`, `tdsprites`,
   `tex_rgba`, `world3d`, `world3d_capture`, `frame_lights`). `port/cmake3d.cmake` lists them: the game side through
-  `target_sources(gta2)`, the GL side through `target_sources(gta2gl)`, and `Source/3D` is on both include paths so
+  `target_sources(gta2)`, the GL side through `target_sources(gta2gl)`, and `port/3D` is on both include paths so
   the files keep including each other and the port's headers by bare name. The upstream files that name them
   (`Source/Hud.cpp`, `Source/MapRenderer.cpp`, `Source/sprite.cpp`, `port/src/fire_smoke.cpp`, `gun_fx.cpp`,
   `shot_flash.cpp`, `settings.cpp`, `twin_stick.cpp`, `port/renderer/gbh_api.cpp`, `gl_renderer.cpp`) include
-  `3D/...` or `../../Source/3D/...` now. `port/CMakeLists.txt` is down to two lines again: the `src/testapi.cpp`
+  `3D/...` or `../../port/3D/...` now. `port/CMakeLists.txt` is down to two lines again: the `src/testapi.cpp`
   entry our fork had added to upstream's source lists went away with the move.
 - **Accidental reverts of upstream code repaired.** `git diff upstream/main..HEAD` showed ten files where our fork
   carried the *older* upstream copy (the squash onto a newer upstream kept them): `Source/ScriptThread.cpp`,
@@ -8352,7 +8352,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 - **Ledger green**: 94 hunks in 15 upstream files had no `reG2-3D` marker; each now carries one
   (`upstream_report.py --check`: "every modified upstream file carries the reG2-3D marker on its hunks"). The register
   is 41 modified upstream files + 45 fork files; `UPSTREAM-3D.md` and `README-3D.md` were rewritten around
-  `Source/3D/`, and every moved path in `docs-3d/` now points at `Source/3D/`.
+  `port/3D/`, and every moved path in `docs-3d/` now points at `port/3D/`.
 
 **Turn 252 — car dents visible at last, Schmidt raised, paint smoothed, ped gun hold natural, why top-down shadows are sharper.**
 
@@ -8376,7 +8376,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   `blender -b --factory-startup --python tools/models/blender/build_car.py -- assets/specs/cars/car_spec_036.json
   assets/models/cars/car_036.glb`; checked in TPP with `REG2_3D_TESTCAR=36 REG2_3D_TESTSKIN=31`.
 - **The lacquer: smoother paint, as the engine-side filter the user asked for.** `AnalyzeCarSpritePaint`
-  (`Source/3D/models3d_draw.cpp`) used a 5×5 box average of the sprite's luminance, and a box average quantises the
+  (`port/3D/models3d_draw.cpp`) used a 5×5 box average of the sprite's luminance, and a box average quantises the
   gradient into kernel-sized steps — on a bonnet magnified eight times those steps are the blocks that were still
   visible. Now: the paint mask is wider (chroma distance < 0.22, luminance ratio 0.30…2.60, saturation ≥ 0.25 of the
   paint's), the artist's highlights (bright, desaturated pixels that failed the hue test and stayed raw white blobs)
@@ -8682,7 +8682,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 
 ## Turn 262 — camera: smaller pitch turn, boom slide along a grazing wall
 
-- **The pitch fit takes the smaller turn.** `BestBoomPitch` (`Source/3D/frame3d.cpp`) used to return the first
+- **The pitch fit takes the smaller turn.** `BestBoomPitch` (`port/3D/frame3d.cpp`) used to return the first
   passing branch: the lift over the character whenever it found any pitch that cleared (up to 1.60 rad), and only
   fell back to flattening under a ceiling otherwise. In a passage tight on both sides the lift's offset grew past
   the duck's and the answer stepped across from one branch to the other. Both branches are now solved by the same
@@ -8786,7 +8786,7 @@ ramp); after those the one remaining step of the graphics plan is wheel spin and
 session plan).** Items 31–37 below are older and still open.
 
 1. **[DONE — turn 260]** Crane mast drawn only from close (draw range): `Instance::mAlwaysDrawn` + `Add(..., true)`
-   in `Source/3D/frame3d.cpp` (`AddCraneArt`), so the map-tree exemption covers static decor models too.
+   in `port/3D/frame3d.cpp` (`AddCraneArt`), so the map-tree exemption covers static decor models too.
 2. **[DONE — turn 260]** Pickups (41 Pickup, 69 U-Jerk Truck): tailgate panel with lip/hinges/handle/ribs, split
    rounded front and rear screens (centre pillar), pickup height lowered (`build_cabbox`, `build_car.py`).
 3. **[DONE — turn 260]** Rounded screens on every car: cabbox/tractor screens via `add_screen_glass_panel`, split
@@ -8844,7 +8844,7 @@ session plan).** Items 31–37 below are older and still open.
 10. **[DONE — turn 263]** Player model and the vest: vest, placket and buttons weighted per spine bone, placket
     recessed to ~1.5 mm, vest hem 2 mm deeper (shirt-outside-vest vertices 16/27 → 0/1).
 11. **OPEN — weapon hold and walk animation — more bones.** The body is still stiff: add skeleton joints (spine,
-    shoulder/upper-arm twist, wrists) in `BuildBones` / `JointAnim` (`Source/3D/models3d_draw.cpp`, ~3900–4800).
+    shoulder/upper-arm twist, wrists) in `BuildBones` / `JointAnim` (`port/3D/models3d_draw.cpp`, ~3900–4800).
 12. **[DONE — turn 260]** TPP map edge: `EnsureOcean` water ring at the level's water height, drawn with the water
     material.
 13. **[DONE — turn 260]** Vehicle sprite above the radar: `NoteTppCar` is skipped for the car the player ped is in.
@@ -8870,7 +8870,7 @@ session plan).** Items 31–37 below are older and still open.
     and snap, PCF radius, cloud shadow, sky cloud march, post and reflection off by default on Android), verified
     pixel-identical on the desktop defaults and 270 -> 1085 fps on this machine.
 21. **OPEN — the 3D view to Vulkan (turn 278–283).** Stage 0 (turn 278, audit 279), **V1 (turn 280)**, the
-    rest of task 0 (turn 281: every GL 3D program now lives in `Source/3D/shader/`, the Vulkan sky wrappers include
+    rest of task 0 (turn 281: every GL 3D program now lives in `port/3D/shader/`, the Vulkan sky wrappers include
     the shared sky body), **V3 world-only** (turn 282: the sun far/near maps and the 4x4 lamp atlas rendered as
     depth-only passes of the world batches and sampled by the colour pass; `REG2_3D_NOMODELSHADOW=1` makes the GL
     maps world-only for the comparison; maps 0.04–0.15/255 mean by day/night, lamp shadows within an edge texel) and
@@ -8898,8 +8898,8 @@ session plan).** Items 31–37 below are older and still open.
     of the frame block; `vkmodels`/`glmodels` 0.09/255, `vkpost`/`glpost` 0.081 — the GL 3D world got the same AO the
     same turn) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
-    `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
-    Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
+    `port/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
+    Vulkan SPIR-V; the Vulkan world pass (`port/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
     `world_frame.glsl`) with the frame block `GetWorldFrameValues` (24 rows since turn 292, shared with `UploadLight`), the two
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
@@ -8982,7 +8982,7 @@ session plan).** Items 31–37 below are older and still open.
     one-box roof sampling the sprite's end-wall rows — is done in turn 484: `BODY_LAYOUT` + the `roof` role in
     `bake_plan_uv`.)
 
-28. **DONE (turn 329) — global ambient (illuminating) light.** `Shade()` in `Source/3D/shader/lighting.glsl` adds a
+28. **DONE (turn 329) — global ambient (illuminating) light.** `Shade()` in `port/3D/shader/lighting.glsl` adds a
     sky/ground hemisphere on top of the flat `uAmbientLight`: `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky,
     clamp(n.z, 0, 1)) × uAmbientHemi`, multiplied by AO with the rest of the ambient. The weight is `night` (0 in full
     day, so the by-day top-down parity is untouched; 1 at night, 0,5 at dusk), the colours follow the hour (`SunForState`
@@ -9010,7 +9010,7 @@ session plan).** Items 31–37 below are older and still open.
 31. **Night shadows after turn 387 — b, c, e verified in turn 390 (Linux OPENGL); a (Windows release) and d (Vulkan) still open.**
     a. **Release build is still t386.** `tools/build-release.sh windows` fails with `failed to write output
        release/release-windows/reG23D.exe: Permission denied` while the user's game (launched from that path) is
-       running. Close the game, then run the script — the shipped exe must carry `Source/3D/shader/core.glsl`
+       running. Close the game, then run the script — the shipped exe must carry `port/3D/shader/core.glsl`
        (`kLampShadowStrength`) and the `Shade`/`SunForState`/`BeginLampShadows` changes of turn 387. The private
        A/B build used for the measurements (`build/build-windows-opt`) also compiled the parallel session's car WIP
        (`models3d_draw.cpp/.hpp`), so it must not be copied into `release/`.
@@ -9231,7 +9231,7 @@ session plan).** Items 31–37 below are older and still open.
   `build_cabbox`, `build_tractor`); the bowed screen comes from the sprite's own `windscreen_bow` and is applied as
   `windscreen_warp` (measured for 31 specs, 15 of the 17 coupes). What is left is the cars the scan could not
   measure — a per-car pass with the sprites at hand, not a blanket change.
-- **Where the 3D layer lives: decided to stay.** `Source/3D` (the fork's own 48 files) and `assets/models` keep
+- **Where the 3D layer lives: decided to stay.** `port/3D` (the fork's own 48 files) and `assets/models` keep
   their place: moving them would rewrite include paths inside five upstream `port/` files (the ledger's marked
   hunks) plus 18 doc and script references, for no functional gain. `docs-3d/README-3D.md` now has a short "where
   the 3D layer lives" note so the layout is written down.
@@ -9274,7 +9274,7 @@ session plan).** Items 31–37 below are older and still open.
 
 ## Turn 267 — the pause menu keeps the view still, car audit tuned
 
-- **The camera no longer turns behind the pause menu.** `PollMouse` (`Source/3D/frame3d.cpp`) now returns early
+- **The camera no longer turns behind the pause menu.** `PollMouse` (`port/3D/frame3d.cpp`) now returns early
   while `PortPauseMenu::IsOpen()`: the window keeps the relative mouse mode while the menu is up, so dragging the
   mouse over it turned the view behind the panel (and the pad's right stick did the same). The motion is drained
   (`SDL_GetRelativeMouseState` into throw-away locals) rather than left to accumulate, or the first frame after
@@ -9327,7 +9327,7 @@ session plan).** Items 31–37 below are older and still open.
     yellow bars) on its open side and a grey foot at each flank;
   - `obj_21.glb` (168 tri, 0.50 × 0.33 × 0.26): red/white striped bar 5 stripes wide on two white legs with grey
     feet, the bar sitting in the game's own 0.28-cell footprint.
-- **The sprite hook gives them the models** (`Source/3D/frame3d.cpp`, the same place the phone and the traffic
+- **The sprite hook gives them the models** (`port/3D/frame3d.cpp`, the same place the phone and the traffic
   light are mapped): `FindObject(142)` / `FindObject(150)` / `FindObject(21)`; the sprite is hidden and the model
   drawn at the object's own rotation. `[objdbg]` names them (`crusher piston`, `crusher base`, `roadblock`).
 - **New test hook `REG2_3D_TESTOBJ=<idx>[,<idx>…]`** (up to 8): spawns those game objects in a row in front of the
@@ -9369,7 +9369,7 @@ session plan).** Items 31–37 below are older and still open.
 
 ## Turn 271 — one draw range for every model, the stair wall block modelled, darker lacquer
 
-- **One range for all models.** `Source/3D/models3d_draw.cpp` (`Draw`): the far fade is gone. `FadeAt` cut every
+- **One range for all models.** `port/3D/models3d_draw.cpp` (`Draw`): the far fade is gone. `FadeAt` cut every
   car and pedestrian off at the top-down view's own 10.6-cell edge (`edge = 10.6f`, the game's sprite range), while
   a map tree (`mKind == 4`) and the crane (`mAlwaysDrawn`) were exempt — so a street of parked cars emptied a few
   car lengths ahead of the camera and a pedestrian popped in and out, with the trees and the crane mast standing at
@@ -9472,8 +9472,8 @@ session plan).** Items 31–37 below are older and still open.
 
 - **Windows cross build works** (llvm-mingw 20261020 UCRT, as `port/packaging` pins) after **two compile fixes in
   the 3D layer**: MinGW's `minwindef.h` defines `near` and `far` as empty macros, and the fork's code used both as
-  locals — `ClampDepth`'s window in `Source/3D/models3d_draw.cpp` (now `nearby`) and `RayMeetsAimCar`'s slab bounds
-  plus the arrow's distance in `Source/3D/frame3d.cpp` (`tNear`/`tFar`, `distSq`). With that the whole tree builds
+  locals — `ClampDepth`'s window in `port/3D/models3d_draw.cpp` (now `nearby`) and `RayMeetsAimCar`'s slab bounds
+  plus the arrow's distance in `port/3D/frame3d.cpp` (`tNear`/`tFar`, `distSq`). With that the whole tree builds
   with the packaging flags (`-Wshorten-64-to-32`, gate clean: the only two hits are `size_t`/`__ptrdiff_t`, which
   the gate filters). `reg2.exe` is 13 MB stripped (61 MB with debug info; the unstripped copy stays in
   `build/build-windows/reg2-x64-symbols.exe`), imports only system DLLs (kernel32, user32, gdi32, ws2_32, winhttp,
@@ -9512,8 +9512,8 @@ very low. Cause found by reading the shader sources against the GLES 3.0 minimum
   is exactly the "glitched TPP" picture. The top-down view already had its own lights in a std140 block, which is why
   the game itself kept running.
 - **Fix — both tables are std140 uniform blocks** (`layout(std140) uniform DynLights` in
-  `Source/3D/shader_common.cpp`, `layout(std140) uniform LampSlots` in `Source/3D/scene_shader.cpp`), filled by
-  `UploadDynLights`/`UploadLampSlots` + `UploadBlock` in `Source/3D/pass3d.cpp` with one `glBufferData` per pass
+  `port/3D/shader_common.cpp`, `layout(std140) uniform LampSlots` in `port/3D/scene_shader.cpp`), filled by
+  `UploadDynLights`/`UploadLampSlots` + `UploadBlock` in `port/3D/pass3d.cpp` with one `glBufferData` per pass
   instead of ~1150 `glUniform` calls, bound per program in `PortPass3D::LookUpLight` (`glGetUniformBlockIndex` +
   `glUniformBlockBinding`, bindings 1 and 2; the top-down renderer's `Lights` block stays at 0). A block member is
   16 bytes in std140 whatever its type, so the int shadow-slot array costs a vec4 row; the layout comment in each
@@ -9548,7 +9548,7 @@ per-pixel light loop, the lamp shadow taps, a cloud-noise term — and then a fu
 cloud march alone is up to ~120 noise evaluations (480 hashes) per sky pixel, which is the most expensive shader in
 the view.
 
-What changed (`Source/3D/pass3d.cpp`, `scene_shader.cpp`, `frame3d.cpp`): every fill cost became a device number
+What changed (`port/3D/pass3d.cpp`, `scene_shader.cpp`, `frame3d.cpp`): every fill cost became a device number
 with a switch, desktop value unchanged:
 
 - **3D target scale** (`RenderScale()`): the pass target (colour + depth + reflection) is `RenderScale()` of the game
@@ -9581,14 +9581,14 @@ Vulkan, the top-down game view, the HUD and the window stay on the port's OpenGL
 
 This turn lays the foundation and proves it end to end; the full plan is in [VULKAN-3D.md](./VULKAN-3D.md).
 
-- **`Source/3D/vk3d.hpp/.cpp`** — the backend: `Init()` loads Vulkan through SDL (`SDL_Vulkan_LoadLibrary`,
+- **`port/3D/vk3d.hpp/.cpp`** — the backend: `Init()` loads Vulkan through SDL (`SDL_Vulkan_LoadLibrary`,
   `SDL_Vulkan_GetVkGetInstanceProcAddr`; no import library, no link dependency, so Windows/Linux/Android all build
   and a machine without a driver simply keeps the GL path), creates an instance (API 1.1, no surface — Vulkan renders
   off-screen), picks the first physical device with a graphics queue, creates the logical device + queue + command
   pool; helpers `CreateImage` / `CreateReadback` / `ShaderModule`. `SkyShot` renders the 3D sky into a
   `R8G8B8A8_UNORM` image through one render pass and one pipeline (one triangle from `gl_VertexIndex`, no vertex
   buffer), copies it to a host buffer and writes a PNG with `PortPass3D::SavePng`.
-- **`Source/3D/vulkan3d/sky.vert.glsl` / `sky.frag.glsl`** — the GL sky (pass3d.cpp `kSkyVS`/`kSkyFS`) in Vulkan
+- **`port/3D/vulkan3d/sky.vert.glsl` / `sky.frag.glsl`** — the GL sky (pass3d.cpp `kSkyVS`/`kSkyFS`) in Vulkan
   form: the camera and sky values in one push-constant block (30 floats + the two cloud-march counts = 128 bytes),
   the fragment body unchanged behind `#define uTop …` aliases.
 - **Build**: `port/cmake3d.cmake` finds the Khronos headers (system, NDK, or `build/tools/vulkan-headers` staged
@@ -9652,11 +9652,11 @@ file point at it.
 Asked to continue the unfinished work; the open item was the Vulkan migration (stage 0 was in, V1 not started).
 
 - **Task 0, part 1 — one shader source, two compilers.** The shared GLSL moved out of the C++ literals into
-  `Source/3D/shader/`: `core.glsl`, `camera.glsl`, `light.glsl`, `lighting.glsl`, `world_vert_main.glsl`,
+  `port/3D/shader/`: `core.glsl`, `camera.glsl`, `light.glsl`, `lighting.glsl`, `world_vert_main.glsl`,
   `world_frag_main.glsl`. The GL path embeds them as strings via `tools/vulkan/text-to-header.cmake`
   (`reg2_shaders_text.hpp`), keeping the existing `SCENE_CORE`/`CAMERA_GLSL`/`LIGHT_GLSL`/`LIGHTING_GLSL` composition
   (pass3d's `LightingGlsl()` prepends `SCENE_CORE` itself now); the Vulkan shaders `#include` the same files with
-  `-I Source/3D`. Uniform declarations are wrapped in `#ifndef REG2_VK_UNIFORMS`; the two std140 blocks take their
+  `-I port/3D`. Uniform declarations are wrapped in `#ifndef REG2_VK_UNIFORMS`; the two std140 blocks take their
   layout from `REG2_LAMP_BLOCK_LAYOUT` / `REG2_DYN_BLOCK_LAYOUT` macros (GL: `layout(std140)`, Vulkan:
   `layout(set=0, binding=8/7, std140)`). `PortShader::kCameraGlsl/kLightGlsl/kLightingGlsl` and
   `scene_shader.cpp`'s `kCoreGlsl` now point at the generated text. Models, tdsprites, sky, depth pair and
@@ -9688,7 +9688,7 @@ Asked to continue the unfinished work; the open item was the Vulkan migration (s
   `REG2_3D_VKNOCULL` (9061 draws vs 73) gives the same image; `vksky` still works; Windows and both Android APKs
   rebuilt green.
 
-## Turn 281 — task 0 finished: every GL 3D program is a file in `Source/3D/shader/`
+## Turn 281 — task 0 finished: every GL 3D program is a file in `port/3D/shader/`
 
 The remaining C++ shader literals moved to the shared folder, so one source feeds both compilers for all 3D programs:
 
@@ -9768,7 +9768,7 @@ stand-ins, flames, effect quads) for V2 part 2.
 
 - **Capture instead of a second implementation.** The GL draw loop already computes everything a model draw needs
   (material colour, plan sprite mapping, bones, doors, turret, damage, dents, colours per ped look). New
-  `Source/3D/vk_models.hpp/.cpp` holds the snapshot: one `Draw` per `glDrawElements` of the model program in the
+  `port/3D/vk_models.hpp/.cpp` holds the snapshot: one `Draw` per `glDrawElements` of the model program in the
   colour pass — `{model, mesh, indexCount}`, a `Block` (17 vec4 rows + `mat4 mBones[32]` + `mat4 mAttachMatrix`)
   and five texture indices. `models3d_draw.cpp` `CaptureModelDraw` fills it right before each draw from the program's
   own uniform values (`glGetUniformfv` — new entry in `glFuncs`; the bone array read per element because the GLES
@@ -10047,7 +10047,7 @@ with it switched off **40.22** — 345,981 px darker by >8, **0 px brighter**. S
 because of the AO volumes (no blur — a baked 8-tap ring per half block, `kAoBakeFS` in `gl_renderer.cpp`,
 `kStrength = 0.6`, applied as `ambient × ao` and `lamps × mix(1, ao, 0.25)`; `FaceOcclusion`/`Occlusion` there).
 
-**3D, GL path.** `Source/3D/shader/lighting.glsl` gained `SceneOcclusion(normal, world)` — the top-down lookup driven
+**3D, GL path.** `port/3D/shader/lighting.glsl` gained `SceneOcclusion(normal, world)` — the top-down lookup driven
 by the 3D surface normal: the same half-block grid `(floor(world*64)+0.5)/64`, the same axis-facing weights
 (`w = |n|⁴` normalised), the same volumes (sides RGBA = +x,-x,+y,-y, up = R) and strength — and `Shade` now splits
 `ambient` from `lamps` (`ambient * ao + lamps * mix(1.0, ao, 0.25)`, no AO on the sun term, as in top-down).
@@ -10083,7 +10083,7 @@ both sides.
 The user: the 3D view must take the level's ambient **flat**, the base picture 1:1 like the top-down view, the rest
 (the sun, the specular lobes) added by the shaders on top.
 
-- **What changed.** `Shade` (Source/3D/shader/lighting.glsl) took the ambient through the hemispherical
+- **What changed.** `Shade` (port/3D/shader/lighting.glsl) took the ambient through the hemispherical
   `SceneAmbient(n)`: a roof got `uAmbientLight` exactly, a wall 0.95 by day / 0.90 by night, an underside the street
   bounce. Now it is `vec3 ambient = uAmbientLight;` — the very number the top-down scene shader lights a tile with —
   so the base term of the 3D view is the top-down one on every face: `art × (ambient × ao + lamps × mix(1, ao, 0.25))
@@ -10394,7 +10394,7 @@ The user asked (turn 301): the models are still poor after the last fixes, re-in
 that puts the textures onto the vehicles into a file for an external review.
 
 **1. Found a real reason why the in-game test shots looked worse than the models are — the test car's own colours.**
-The `REG2_3D_TESTMODEL` car in `Source/3D/frame3d.cpp` always passed the fixed red `kTestCar`
+The `REG2_3D_TESTMODEL` car in `port/3D/frame3d.cpp` always passed the fixed red `kTestCar`
 (paint `0.62, 0.13, 0.12`) as `colours[4][3]`, while `REG2_3D_TESTSKIN=<sprite>` put a *different* car's sprite on
 its roof. The paint lacquer (`models.frag.glsl`, `texel.rgb = mix(texel.rgb, lacquer, 0.90)` with `lacquer` from
 `uPaint`) therefore painted a brown/tan sprite over red, and every model judged in the hidden game so far was judged
@@ -10406,16 +10406,16 @@ What still looks wrong in those corrected shots is listed below, and it is not t
 
 **2. The extraction** — `docs-3d/car-texturing-fragment.md` (2631 lines, 40 code blocks, every one with its file and
 line range, verbatim from the tree):
-- `Source/3D/shader/models.frag.glsl` — the plan-mapping uniforms, `PlanUv`, `PlanRimUv`, the `main()` block that
+- `port/3D/shader/models.frag.glsl` — the plan-mapping uniforms, `PlanUv`, `PlanRimUv`, the `main()` block that
   samples sprite/rim/end, smooths the area above the band, applies the paint lacquer and the glass tint;
-- `Source/3D/models3d_draw.hpp` — the `Instance` fields that carry the plan;
-- `Source/3D/models3d_draw.cpp` — `SpriteTex`, `CarSlot`, the `AddCar` overloads, `FindSpriteTexture/Class/Rim`,
+- `port/3D/models3d_draw.hpp` — the `Instance` fields that carry the plan;
+- `port/3D/models3d_draw.cpp` — `SpriteTex`, `CarSlot`, the `AddCar` overloads, `FindSpriteTexture/Class/Rim`,
   `RimRow`/`BandSize`/`ClampDepth`/`SmoothDepth`/`BuildRimStrip`/`EndRow`/`BuildEndStrip`,
   `SpriteUpscale`/`Lanczos3`/`LanczosTable`/`UpscaleLanczos`/`BlurPaintTexture`/`SetSpriteTexParams`,
   `AnalyzeCarSpritePaint`, `UploadSpriteTextures`, `CartexScaleOverride`/`CarTextureExact`/`CarTextureTier`,
   `EnsureSpriteEntry`, `SpriteTexture`, `CarPaintSample`, the three `Draw` blocks (tier choice, per-instance uniforms,
   per-material `uPlanPaint`/`uGlass`) and the glass-name check;
-- `Source/3D/frame3d.cpp` — `ReadCarLook`, `ReadCarPlan`, the live car's `AddCar` call.
+- `port/3D/frame3d.cpp` — `ReadCarLook`, `ReadCarPlan`, the live car's `AddCar` call.
 The file ends with the short list of weak points to look at first.
 
 **3. What the corrected screenshots and the code say is still wrong** (screenshots taken with the test car in the
@@ -10515,7 +10515,7 @@ fraction). Every region is inset by `PLAN_UV_PAD` / `kSheetPad` = 0.008 so a bil
   the flank panel colour instead of the plan's wheel pixels. The height fraction is capped at the model's own width
   (`min(top, width)`: a van's roof aerial would otherwise squeeze the body into the bottom 76 % of the flank). The
   builder writes `1 - v`: the glTF exporter flips V again, so the file carries the atlas v as the renderer samples it.
-- `Source/3D/models3d_draw.cpp`: `BuildCarSheet()` (the atlas: plan = the analysed sprite at its art rect, upscaled
+- `port/3D/models3d_draw.cpp`: `BuildCarSheet()` (the atlas: plan = the analysed sprite at its art rect, upscaled
   and blurred as before; flanks = the rim band by height plus one panel colour per side — the mean of the band's
   innermost column along the body; ends = the end band by height plus one panel colour per end), `UploadCarSheet()`,
   `CarSheetTexture()`, `SpriteTex::mSheetId/mSheetScale/mSheetStale/mSheetPlanW/mSheetPlanH/mSheetTop`. The band
@@ -10997,7 +10997,7 @@ The user's list of what still looked wrong on the models: the nose and the tail 
 against the sprite, the wheels, and the truck's windscreen (too tall and too narrow). This turn does the two the
 evidence pinned down; the wheels and the lacquer colour are left on the open items.
 
-**Nose and tail panels (`Source/3D/models3d_draw.cpp`, `BuildCarSheet`).** `EndTexel` stretched the *shaded end band*
+**Nose and tail panels (`port/3D/models3d_draw.cpp`, `BuildCarSheet`).** `EndTexel` stretched the *shaded end band*
 of the sprite (`mEndRear` / `mEndFront` rows — 2 rows on the Romero) over `span = clamp(band * texelZ / height * 3,
 0.20, 1.0)` = 57 % of the face's height, and painted what was left above it with the mean colour of the band's
 deepest row — the *bumper's* dark outline. The tail therefore came out a dark grey wall of vertical stripes
@@ -11063,7 +11063,7 @@ module. There was also no way to drive the menus with the test API (`key` only p
     replaces `MapOutsideClick`/`SelectPauseTabAt`) so both go through `Apply()` and play their sound; a click on a
     zoom button still lands on the map's own three-button hit test (it is outside the map rect, so it is also recorded
     as an outside click the LEGEND/tab test then ignores).
-- **Test API** (`Source/3D/frame3d.cpp`, `docs-3d/TEST-API.md`): `mouse <x> <y> <move|down|up|click|right|wheel> [n]`
+- **Test API** (`port/3D/frame3d.cpp`, `docs-3d/TEST-API.md`): `mouse <x> <y> <move|down|up|click|right|wheel> [n]`
   — a synthetic SDL mouse event at a point of the game's frame (converted to window coordinates through the window's
   and the frame's sizes) handed to `port_OnInputEvent`, the path the window's pump uses, so it sets the mouse mode and
   the "moved this frame" stamp like a real mouse.
@@ -11177,7 +11177,7 @@ Vulkan queue, in order (details in [VULKAN-3D.md](./VULKAN-3D.md)):
 4. then Vulkan by default on the desktop and the GL 3D passes retired.
 
 **Next up (the user's call): shader work — global ambient (illuminating) light.** Today the 3D base is flat ambient
-(`Shade()` in `Source/3D/shader/lighting.glsl`: `vec3 ambient = uAmbientLight;` since turn 293, the very number the
+(`Shade()` in `port/3D/shader/lighting.glsl`: `vec3 ambient = uAmbientLight;` since turn 293, the very number the
 top-down scene shader lights a tile with, times the top-down AO `SceneOcclusion` and the captured per-face shade
 groups `SceneFaceShade`), with the sun's shape, the sun's and the lamps' specular added on top. The hemispherical
 `SceneAmbient` that used to be there was removed in turn 293 because it made a wall read 5 % darker by day than the
@@ -11186,7 +11186,7 @@ not come from one direction — a sky/ground hemisphere (up-facing gets the sky 
 bounce, tinted by the sun and the sky of the hour), scaled by AO so corners stay dark, and rising at dusk/night when
 the flat ambient alone leaves surfaces black.
 
-Where to build it: the 3D shaders are **shared** by both backends — `Source/3D/shader/*.glsl` is compiled into GL
+Where to build it: the 3D shaders are **shared** by both backends — `port/3D/shader/*.glsl` is compiled into GL
 programs (`reg2_shaders_text.cpp`) and included by the Vulkan wrappers `vulkan3d/world.vert/frag.glsl` with
 `REG2_VK_UNIFORMS` mapping the uniforms onto the `WorldFrame` block (`vulkan3d/world_frame.glsl`, 26 rows) — so an
 ambient term written in `lighting.glsl` lands identically in GL and Vulkan. On Vulkan it can also be done at the
@@ -11415,7 +11415,7 @@ documentation up to date with the code.
 - **What was wrong.** The 3D view's ambient was one flat number (`uAmbientLight`, turn 293): at night the
   top-down's ambient (0.285, 0.294, 0.318) times the face shade and the AO left walls and undersides almost black
   (night walls sampled (15, 12, 11)). The turn 322 plan (Open item 28) asked for ambient with no single direction.
-- **The term** ([lighting.glsl](../Source/3D/shader/lighting.glsl), `Shade`):
+- **The term** ([lighting.glsl](../port/3D/shader/lighting.glsl), `Shade`):
   `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky, clamp(n.z, 0, 1)) * uAmbientHemi` — an up-facing
   surface takes the sky colour, a wall (n.z = 0) or an underside the ground bounce; the sum is multiplied by the AO
   and the face-shade weight exactly as the flat ambient was, so corners stay dark and the top-down weights are
@@ -11507,7 +11507,7 @@ documentation up to date with the code.
 - **Measured on Windows first (fps 7)**: the colour shot took 47–54 ms of which the build was **35–42 ms** (stamps from
   `REG2_3D_VULKANFRAMEDBG=1`: targets +9.7, world pipelines +4.4, model+sprite pipelines +4.1, buffers +9.2, model
   textures +4.9, sets+textures +12.3) — per-shot object creation, not GPU work or the readback.
-- **Fix — the shot cache** ([vk3d.cpp](../Source/3D/vk3d.cpp)): `WorldShot` is now the front door (configuration key,
+- **Fix — the shot cache** ([vk3d.cpp](../port/3D/vk3d.cpp)): `WorldShot` is now the front door (configuration key,
   epoch check, entry lookup) and calls `WorldShotBody(..., WorldObjects& o, bool reuse)`. One `WorldObjects` lives per
   configuration in `sShotEntries`/`WorldShotEntry`, keyed by size, the post/reflection/mirror flags, which passes have
   draws (model, sprite, caster model, caster sprite), the shadow map sizes and the light-table sizes. With
@@ -11570,7 +11570,7 @@ documentation up to date with the code.
   draws (~12 µs a draw), i.e. the whole pass figure. Each captured draw called `glGetUniformfv` ~75 times (40 scalars,
   32 bones, the attach matrix) plus 6 `glGetIntegerv` for the active unit and the five texture bindings — driver round
   trips in the AMD WGL driver.
-- **Fix** ([models3d_draw.cpp](../Source/3D/models3d_draw.cpp)): the model draw loop sets every uniform itself, so all
+- **Fix** ([models3d_draw.cpp](../port/3D/models3d_draw.cpp)): the model draw loop sets every uniform itself, so all
   112 model-program `glUniform1f/2f/3f/4f/Matrix4fv` calls now go through `ModelUniform1f/2f/3f/4f/Matrix4fv` wrappers
   that forward to GL and (under `REG2_VK3D`) record the values in `sUniformRecord` keyed by program location; a
   `glUniformMatrix4fv(uBones, count, …)` records each matrix at `uBoneLocs[i]` (the capture reads the array one
@@ -11590,11 +11590,11 @@ documentation up to date with the code.
 - **Probe first.** New `REG2_3D_GLEXT=1` prints the GL renderer and the cross-API extensions once
   (`[render3d] GL 3.3.0 Core Profile Context 26.11.2.261114 (AMD Radeon RX 9070 XT)`): `GL_EXT_memory_object` **yes**,
   `GL_EXT_memory_object_win32` **yes**, `GL_EXT_memory_object_fd` no (Linux only), `GL_EXT_semaphore*` yes.
-- **Built.** Vulkan ([vk3d.cpp](../Source/3D/vk3d.cpp)): `VK_USE_PLATFORM_WIN32_KHR` + `windows.h` before `vulkan.h`,
+- **Built.** Vulkan ([vk3d.cpp](../port/3D/vk3d.cpp)): `VK_USE_PLATFORM_WIN32_KHR` + `windows.h` before `vulkan.h`,
   device extension `VK_KHR_external_memory_win32` enabled when listed, `vkGetMemoryWin32HandleKHR` loaded,
   `EnsureSharedFrame` exports the linear RGBA8 TRANSFER_DST image's dedicated allocation as an opaque HANDLE
   (`VkExportMemoryWin32HandleInfoKHR`, `GENERIC_ALL`), `SharedFrame::mHandle` carries it (the backend owns it,
-  `CloseHandle` on destroy). GL ([pass3d.cpp](../Source/3D/pass3d.cpp)): `SharedFrameTexture` probes
+  `CloseHandle` on destroy). GL ([pass3d.cpp](../port/3D/pass3d.cpp)): `SharedFrameTexture` probes
   `GL_EXT_memory_object` + `GL_EXT_memory_object_win32`, loads `glImportMemoryWin32HandleEXT`, imports a
   `DuplicateHandle` copy, marks the memory object dedicated (`glMemoryObjectParameterivEXT`,
   `GL_DEDICATED_MEMORY_OBJECT_EXT` — a *texture* parameter of that enum is GL_INVALID_ENUM), sets
@@ -11619,7 +11619,7 @@ documentation up to date with the code.
 
 - **What was left** after turn 333: `CaptureModelDraw` still read the active unit and the five texture bindings with
   `glGetIntegerv` after switching units (6 queries + 6 `glActiveTexture` round trips a draw, ~1 ms of the 2 ms capture).
-- **Fix** ([models3d_draw.cpp](../Source/3D/models3d_draw.cpp)): this file's 2 + 11 `glActiveTexture` and 18
+- **Fix** ([models3d_draw.cpp](../port/3D/models3d_draw.cpp)): this file's 2 + 11 `glActiveTexture` and 18
   `glBindTexture` calls go through `ModelActiveTexture(gl, unit)` / `ModelBindTexture(gl, texture)`, which forward to
   GL and track the active unit and the binding of each of the 16 units (`sModelTexBinding`, `REG2_VK3D` builds). The
   capture reads the units it samples (0, 2, 3, 10, 11) straight from the tracked array, so it makes no GL calls of its
@@ -11703,14 +11703,14 @@ documentation up to date with the code.
   `VK_IMAGE_USAGE_SAMPLED_BIT`** — sampling it at the post set's binding 0 was undefined and AMD's driver returned a
   screen-space coordinate gradient (R≈v, G≈v/2, B≈u) that the post pass turned into noise. The post set's binding 1
   (the depth) sampled fine once it was a colour-format image with the SAMPLED usage.
-- **World render pass** ([vk3d.cpp](../Source/3D/vk3d.cpp) `WorldShotBody`): three attachments — 0 RGBA8 colour,
+- **World render pass** ([vk3d.cpp](../port/3D/vk3d.cpp) `WorldShotBody`): three attachments — 0 RGBA8 colour,
   1 `R32_SFLOAT` scene depth (clear 1.0, store, `finalLayout` `SHADER_READ_ONLY_OPTIMAL`), 2 `D32_SFLOAT` depth;
   framebuffer 3 views. `WorldObjects` gains `mSceneDepth / mSceneDepthMemory / mSceneDepthView` (destroyed in the
   destructor); the colour image gets `VK_IMAGE_USAGE_SAMPLED_BIT` when `mWithPost`; the D32 image is no longer
   created with SAMPLED and is never sampled.
-- **Shaders**: `REG2_OUT_COLOUR(v)` in the shared fragment mains ([world_frag_main.glsl](../Source/3D/shader/world_frag_main.glsl),
-  [models.frag.glsl](../Source/3D/shader/models.frag.glsl), [models_sprite.frag.glsl](../Source/3D/shader/models_sprite.frag.glsl)) —
-  under `REG2_VK_UNIFORMS` ([vulkan3d/world.frag.glsl](../Source/3D/vulkan3d/world.frag.glsl) and the VK branch of the
+- **Shaders**: `REG2_OUT_COLOUR(v)` in the shared fragment mains ([world_frag_main.glsl](../port/3D/shader/world_frag_main.glsl),
+  [models.frag.glsl](../port/3D/shader/models.frag.glsl), [models_sprite.frag.glsl](../port/3D/shader/models_sprite.frag.glsl)) —
+  under `REG2_VK_UNIFORMS` ([vulkan3d/world.frag.glsl](../port/3D/vulkan3d/world.frag.glsl) and the VK branch of the
   two model files) it writes `oColour` and `oSceneDepth = vec4(gl_FragCoord.z, 0, 0, 0)` at location 1; the GL path
   keeps the identity macro. `gl_FragCoord.z` after `REG2_CLIP_FIX` is exactly the value the GL depth texture holds,
   so `Lin()` in `shader/post.frag.glsl` reads the same depth.
@@ -11734,8 +11734,8 @@ documentation up to date with the code.
 ## Turn 341 — the Vulkan per-frame path is the default on desktop (`REG2_3D_VULKAN` / `REG2_3D_VULKANFRAME` default on)
 
 - **What changed**: turn 340 fixed the Windows frame picture, so the default switch followed. `PortPass3D::VulkanFramePath()`
-  ([pass3d.cpp](../Source/3D/pass3d.cpp)) and the `sVulkanData` CPU-copy retention (`VulkanRetainOn()`,
-  [world3d.cpp](../Source/3D/world3d.cpp)) now default **on** for desktop builds with `REG2_VK3D` and **off** on
+  ([pass3d.cpp](../port/3D/pass3d.cpp)) and the `sVulkanData` CPU-copy retention (`VulkanRetainOn()`,
+  [world3d.cpp](../port/3D/world3d.cpp)) now default **on** for desktop builds with `REG2_VK3D` and **off** on
   Android / a build without the backend. A set switch always wins (`REG2_3D_VULKAN=0`, `REG2_3D_VULKANFRAME=0`),
   unset falls back to the platform default. `VulkanFramePath()` also returns `PortVk3D::Init()`'s cached answer, so a
   machine with no Vulkan device keeps the GL path and pays nothing for the capture feed the Vulkan shot replays.
@@ -11756,15 +11756,15 @@ documentation up to date with the code.
 
 - **Why this step first**: the request "the whole 3D engine and shaders Vulkan-only, OpenGL completely off" cannot
   delete the GL world/model draw before the 2D top-down view stops taking its shadow maps from GL depth passes
-  (`TopDownLighting` in [frame3d.cpp](../Source/3D/frame3d.cpp) draws the world, the tree/car/ped models and the
+  (`TopDownLighting` in [frame3d.cpp](../port/3D/frame3d.cpp) draws the world, the tree/car/ped models and the
   td sprite cards into GL depth FBOs the 2D shader samples). This turn gives Vulkan that capability and verifies it.
-- **`vk3d`** ([vk3d.cpp](../Source/3D/vk3d.cpp), [vk3d.hpp](../Source/3D/vk3d.hpp)): `WorldParams::mShadowOnly`
+- **`vk3d`** ([vk3d.cpp](../port/3D/vk3d.cpp), [vk3d.hpp](../port/3D/vk3d.hpp)): `WorldParams::mShadowOnly`
   with `mpFarDepth` / `mpNearDepth` / `mpLampDepth`. The shot records the shadow passes as usual and then copies the
   three D32 images into one host buffer (`vkCmdCopyImageToBuffer`, aspect DEPTH, layout SHADER_READ_ONLY →
   TRANSFER_SRC → back to SHADER_READ_ONLY) and returns: no colour pass, no models, no mirror, no post. The shadow
   images gain `VK_IMAGE_USAGE_TRANSFER_SRC_BIT`; `WorldObjects::mShadowReadback`/`mShadowReadbackCapacity` hold the
   buffer (it grows; `CreateReadback`, host cached); the shot-cache key carries the mode (`sh0`/`sh1`).
-- **`pass3d`** ([pass3d.cpp](../Source/3D/pass3d.cpp)): `REG2_3D_VKSHADOWDUMP=<dir>` renders the shadow maps from the
+- **`pass3d`** ([pass3d.cpp](../port/3D/pass3d.cpp)): `REG2_3D_VKSHADOWDUMP=<dir>` renders the shadow maps from the
   current frame's parameters once per run and writes `vkfar.pgm`, `vknear.pgm`, `vklamp.pgm` (`depth * 255`, Vulkan
   image row order).
 - **Measured on Windows** (2560×1440, hidden API run, RX 9070 XT, TPP at 44.5,102; far 8192², near 8192², lamp
@@ -11830,9 +11830,9 @@ documentation up to date with the code.
 
 - **What changed**: the 2D top-down view's sun map and lamp atlas are rendered by the Vulkan backend and uploaded into
   the GL depth textures the 2D shader still samples. `PortPass3D::TopDownShadowsVulkan()`
-  ([pass3d.cpp](../Source/3D/pass3d.cpp)) is on whenever `VulkanFramePath()` is (default on desktop);
+  ([pass3d.cpp](../port/3D/pass3d.cpp)) is on whenever `VulkanFramePath()` is (default on desktop);
   `REG2_3D_TDGL=1` brings the original GL depth passes back — the whole GL block is still in `TopDownLighting`
-  ([frame3d.cpp](../Source/3D/frame3d.cpp)), only skipped.
+  ([frame3d.cpp](../port/3D/frame3d.cpp)), only skipped.
 - **Cast(er) capture**: `BeginVulkanShadowCapture()` arms `PortVkModels` (`SetCapture(true)` + `BeginFrame()`) before
   the top-down caster draws (trees, car models with the front-face cull, ped models); `VulkanShadowMaps(mask)` runs
   the shadow-only shot (mask 1 the sun's far map, 4 the lamp atlas) and uploads the floats with
@@ -11843,7 +11843,7 @@ documentation up to date with the code.
   still come from the frame rows, so the shadow cache is not rebuilt between them. `EnsureShadowMaps` now keeps an
   existing map when a shot asks for 0 of it (no rebuild between the sun and lamp shots or between day and night).
 - **Cull fix**: the Vulkan shadow passes culled the world batches by the nearest point of the batch box against the
-  reach, while the GL pass tests the batch's **centre** against `reach + radius` ([world3d.cpp](../Source/3D/world3d.cpp)
+  reach, while the GL pass tests the batch's **centre** against `reach + radius` ([world3d.cpp](../port/3D/world3d.cpp)
   `Draw`). At the top-down view's 32-cell box that dropped whole blocks the GL map had (a map dump showed them); the
   Vulkan cull now uses the GL formula.
 - **Map size follows the box** (`ShadowSize()`): the top-down view's 32-cell box gets a 1024-texel map (the 3D view's
@@ -11864,7 +11864,7 @@ documentation up to date with the code.
 
 ## Turn 344 — clean car lacquer (no smeared sprite bands), wider Jefferson/Box Car windscreens, bigger Schmidt side windows
 
-- **What was wrong.** The car sheet (`BuildCarSheet`, `Source/3D/models3d_draw.cpp`) mapped the sprite's rim band
+- **What was wrong.** The car sheet (`BuildCarSheet`, `port/3D/models3d_draw.cpp`) mapped the sprite's rim band
   column by column onto the flanks (`FlankTexel(e, side, row, t, ...)`): the top-down art has no side, so the 9-px rim
   band (windows, doors, handles, shading) was stretched over the whole 3D flank as blocks the size of a sprite pixel —
   the "ugly smears" seen up close (Schmidt door, Bug flank). The end panels sampled the sprite's end rows column by
@@ -11912,11 +11912,11 @@ documentation up to date with the code.
   line per step) showed the whole build is **0.05–0.6 ms** — the 7–11 ms went to a *single* `fprintf` per shot:
   `[vk3d] world shadows: far … near … lamp … passes` (and `[vk3d] world: N draws …`), with stderr redirected through
   the test harness. On Windows a log line per shot costs more than the shot.
-- **Fix** ([vk3d.cpp](../Source/3D/vk3d.cpp)): `PerShotLog()` — the per-shot lines (`world shadows: …`,
+- **Fix** ([vk3d.cpp](../port/3D/vk3d.cpp)): `PerShotLog()` — the per-shot lines (`world shadows: …`,
   `world/reflection: N draws …`) print only under `REG2_3D_VKLOG=1` or `REG2_3D_VULKANFRAMEDBG=1`. The shadow-only
   shot prints one averaged line every 120 shots (`total / build / gpu / kB` plus the build steps:
   borrow, sizes, lampparse, slicefill, sliceupload, buffers, model textures, sets+textures);
-  [pass3d.cpp](../Source/3D/pass3d.cpp) `VulkanShadowMaps` prints the average shot + upload every 120 shots.
+  [pass3d.cpp](../port/3D/pass3d.cpp) `VulkanShadowMaps` prints the average shot + upload every 120 shots.
 - **Measured on Windows** (2560×1440, hidden API run, RX 9070 XT, top-down view at 44.5,102, hour 12): the shadow-only
   shot is **2.8–3.2 ms** (build **0.57 ms**, gpu 1.7–1.9 ms, 4 MB read back, upload 0.22 ms) — before: 20–50 ms;
   2D top-down view **123 fps** (GL depth passes `REG2_3D_TDGL=1`: 143 fps the same hour; before: 15 fps);
@@ -11976,10 +11976,10 @@ documentation up to date with the code.
   - `bake_plan_uv`: a face near the silhouette's edge in x (within `band_x + 0.5 cell_x` of the widest point) or near
     either end in z (`end_*_px + 0.5 cell_z`) takes the flank band / end band, even when it faces up — the plan's
     first/last rows and its outline ring are the sprite's bumper art, not roof.
-- **Sheet (`Source/3D/models3d_draw.cpp`).** `FlankTexel`: the band profile's fade into the panel colour now runs
+- **Sheet (`port/3D/models3d_draw.cpp`).** `FlankTexel`: the band profile's fade into the panel colour now runs
   over the first third above the band (`SheetSmooth(0.0f, 0.32f, above)`, was `0.10..0.78` over the whole height) —
   the dark edge colour no longer reaches the upper flank and the twisted corner faces no longer show it as zigzags.
-- **Tyres black (`Source/3D/frame3d.cpp`, `ReadCarLook`).** Slot 4 (rubber) is scaled to a near-black luminance:
+- **Tyres black (`port/3D/frame3d.cpp`, `ReadCarLook`).** Slot 4 (rubber) is scaled to a near-black luminance:
   `kRubberBlack = 0.050f` with the sprite's sampled rubber kept as a faint tint (`kRubberBlack * (0.30 + 0.70 *
   tint)`); the default (no sprite) is 0.050/0.050/0.053. The art's wheel grey (~0.17) was a top-down convention
   that read as dusty concrete in 3D, and as brown on a brown van. (Committed with the other session's t345 sweep.)
@@ -12004,7 +12004,7 @@ documentation up to date with the code.
 
 ## Turn 349 — the pause menu's cursor: relative mouse mode is left while paused
 
-- **What was wrong**: in the 3D view the frame's mouse look (`PollMouse`, [frame3d.cpp](../Source/3D/frame3d.cpp)) put
+- **What was wrong**: in the 3D view the frame's mouse look (`PollMouse`, [frame3d.cpp](../port/3D/frame3d.cpp)) put
   the SDL window in relative mouse mode (`SDL_SetWindowRelativeMouseMode(true)`) and never left it while the pause
   menu was open — the early return only drained the motion. In relative mode SDL locks the pointer to the window and
   keeps it hidden, and the absolute motion the menus read stays at the lock point, so the pause menu could not be
@@ -12032,7 +12032,7 @@ documentation up to date with the code.
   maps from Vulkan, sprite cards in the Vulkan shadow maps, per-shot log gating) is in; the GL strip of t346/t347 is
   reverted. Commits t346/t347 still exist in history if anything from them is wanted (they were a pure deletion).
 - **Uncommitted**: nothing of mine. Note: an uncommitted WIP of the parallel car-models session may appear in
-  `Source/3D/frame3d.cpp`, `Source/3D/models3d_draw.cpp`, `tools/models/blender/build_car.py`,
+  `port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`, `tools/models/blender/build_car.py`,
   `assets/models/cars/*.glb` — do not commit or revert those. (The pause-menu mouse change in `PollMouse` already went
   in with `f56bb5751`.)
 - **Build (Windows)**: `& 'C:\Program Files\Git\bin\sh.exe' tools/build-release.sh windows`. It fails with
@@ -12059,7 +12059,7 @@ documentation up to date with the code.
      (`VulkanFramePath()`, `VulkanRetainOn()`, `TopDownShadowsVulkan()`, `REG2_3D_TDGL`) instead of env only.
      Default suggestion: whatever the user's machine supports (Vulkan when `PortVk3D::Init()` succeeds).
 2. **One shared shader for top-down and 3D** (user: "obraz się różni"): the core IS shared
-   (`Source/3D/shader/core.glsl` + `lighting.glsl`; Vulkan includes them via `vulkan3d/world.frag.glsl`, the 2D GL
+   (`port/3D/shader/core.glsl` + `lighting.glsl`; Vulkan includes them via `vulkan3d/world.frag.glsl`, the 2D GL
    shader via `PortShaderText::kCore` + `PortPass3D::LightingGlsl()`). Differences to remove: the Vulkan module is
    compiled with fixed desktop constants (`REG2_PCF_RADIUS 2`, `REG2_CLOUD_SHADOW 1`, `REG2_DYN_LIGHT_COUNT 256`)
    while the 2D GL shader gets device values injected (`ProbeLightBudget`, PCF radius) — unify; then compare the same
@@ -12084,12 +12084,12 @@ documentation up to date with the code.
   `GTA2_DIR=… SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599`, drive
   with `python tools/audit/gameapi.py state|view tpp|view 2d|hour N|shot <png>|vkpost <png>|glpost <png>|quit`.
   The game boots into the last view (`view 2d` persists in the options).
-- Key files: `Source/3D/vk3d.cpp` (WorldParams, WorldShotBody, shadow-only shot + readback, card pipeline use),
-  `Source/3D/pass3d.cpp` (`VulkanFramePath`, `TopDownShadowsVulkan`, `VulkanShadowMaps`, `FillWorldParams`,
-  `RenderFullFrame`, `CompositeVulkanFrame`, `LookUpLight`/`UploadLight`, `ShadowSize`), `Source/3D/frame3d.cpp`
-  (`PresentTpp`, `TopDownLighting`), `Source/3D/vk_models.*` (capture: Draw/SpriteDraw/CardDraw/RegisterTexture),
-  `Source/3D/tdsprites.*` (`CaptureVulkanCards`), `port/renderer/gbh_api.cpp` (`port_ExpandAlphaTexture`),
-  `port/renderer/gl_renderer.cpp` + `Source/3D/scene_shader.cpp` (2D GL shader).
+- Key files: `port/3D/vk3d.cpp` (WorldParams, WorldShotBody, shadow-only shot + readback, card pipeline use),
+  `port/3D/pass3d.cpp` (`VulkanFramePath`, `TopDownShadowsVulkan`, `VulkanShadowMaps`, `FillWorldParams`,
+  `RenderFullFrame`, `CompositeVulkanFrame`, `LookUpLight`/`UploadLight`, `ShadowSize`), `port/3D/frame3d.cpp`
+  (`PresentTpp`, `TopDownLighting`), `port/3D/vk_models.*` (capture: Draw/SpriteDraw/CardDraw/RegisterTexture),
+  `port/3D/tdsprites.*` (`CaptureVulkanCards`), `port/renderer/gbh_api.cpp` (`port_ExpandAlphaTexture`),
+  `port/renderer/gl_renderer.cpp` + `port/3D/scene_shader.cpp` (2D GL shader).
 - Saved session patch with the t346 GL strip: `gl3d-strip-wip.patch` in the session files folder (only useful if
   the deletion is ever redone).
 
@@ -12166,7 +12166,7 @@ inside the bodywork, so the sprite's headlight/tail-light layout never showed.
   THE TOP-DOWN SHADOWS". Default (`PortOptions3D::DefaultRenderer()`, written to the registry on the first read):
   VULKAN on a desktop when `PortVk3D::Init()` succeeds, OPENGL elsewhere (Android, a machine without a Vulkan
   device, a build without the backend).
-- **Driving the back-ends** (`Source/3D/options3d.hpp`/`.cpp`): `PortOptions3D::Renderer()` (the registry value,
+- **Driving the back-ends** (`port/3D/options3d.hpp`/`.cpp`): `PortOptions3D::Renderer()` (the registry value,
   cached by `port_RegistryGeneration()` like `PortSettings::Screen`), `VulkanRenderer()` and `VulkanRetain()` — the
   answers the backend switches ask for, recomputed only when the registry changed (the option was toggled).
   `REG2_3D_VULKAN` / `REG2_3D_VULKANFRAME` stay measurement overrides (read once, as the old latched switches did)
@@ -12232,8 +12232,8 @@ Two complaints from the same car (the Minx, 13):
 
 - **The user's design (clarified this turn)**: in VULKAN mode the top-down view is not the GL 2D frame any more — it is
   the Vulkan 3D render from a camera above, with the original sprites in place of the 3D models, sharing the same
-  pipeline and shader as the 3D view (`Source/3D/frame3d.cpp`, `PresentTpp`, the world/model/sprite pass and
-  `Source/3D/shader/*.glsl`).
+  pipeline and shader as the 3D view (`port/3D/frame3d.cpp`, `PresentTpp`, the world/model/sprite pass and
+  `port/3D/shader/*.glsl`).
 - **How it works** (`frame3d.cpp`): `sVkTopDown = !sTppOn && PortOptions3D::VulkanRenderer()`, recomputed in
   `PollToggle` every frame; it also drives `PortModels3DDraw::SetSpritesInsteadOfModels` (all bodies and vehicles are
   the game's own sprite billboards, `HideSprite`'s 3D branch), `SkipsWorld2D()` (the game's tiles are skipped — the
@@ -12265,7 +12265,7 @@ Two complaints from the same car (the Minx, 13):
   for the env audit (`REG2_3D_TOPDOWN3D`); the Vulkan top-down sets `sTopDownGamePose`/`sTopDownAudit` alone and
   leaves the 3D view's camera state untouched. Verified (2D → `view tpp` → 2D): `yaw=0.000 pitch=-0.060 dist=0.78`
   unchanged through both switches; TPP 44 fps, Vulkan 2D 36–44 fps (loaded machine).
-- **Soft shadows** (`Source/3D/shader/core.glsl`, `ShadowTaps` — shared by both views, models and the Vulkan/GL
+- **Soft shadows** (`port/3D/shader/core.glsl`, `ShadowTaps` — shared by both views, models and the Vulkan/GL
   programs): the tap compare is no longer a hard `step` but ramps across the world width of one map texel
   (`soft = 2·extent·texel·spacing·1.6 / range`), so the 5×5 rotated kernel makes a soft penumbra instead of a
   stippled 1-bit edge (the grain that read as fixed noise on the road); the ramp widens with `uShadowSoft`/`widen`
@@ -12394,14 +12394,14 @@ the Vulkan work; the 3D shading/lighting must be the same as top-down, top-down 
 two turn-356 edits, made during the Vulkan top-down work, landed in the shared core and moved both views off the
 turn-345 look:
 
-- `Source/3D/shader/core.glsl` `ShadowTaps`: the PCF compare became a soft ramp over 1.6 texel widths
+- `port/3D/shader/core.glsl` `ShadowTaps`: the PCF compare became a soft ramp over 1.6 texel widths
   (`clamp(0.5 + d / soft)`) instead of `step(...)`. The top-down scene shader (`port/renderer/gl_renderer.cpp`
   `kSceneFS`, compiled through `PortScene::WithCore`) embeds the same core, so the top-down shadow edge changed too.
-- `Source/3D/frame3d.cpp` `SunForState`: `sun.mAmbientHemi = (0.16 + 0.84 * night) * sHemiScale` gave the 3D view a
+- `port/3D/frame3d.cpp` `SunForState`: `sun.mAmbientHemi = (0.16 + 0.84 * night) * sHemiScale` gave the 3D view a
   daylight sky/ground hemisphere the top-down tiles do not have, so by day the 3D walls and roofs no longer took the
   flat level ambient the top-down view lights with.
 
-**Fix** (`Source/3D/shader/core.glsl`, `Source/3D/frame3d.cpp` `SunForState`): restored the turn-345 compare
+**Fix** (`port/3D/shader/core.glsl`, `port/3D/frame3d.cpp` `SunForState`): restored the turn-345 compare
 `lit += step(z + offset.x * kx + offset.y * ky - bias, depth);` (no `soft` term) and the night-only hemisphere
 `sun.mAmbientHemi = night * sHemiScale` — by day the 3D view again takes the top-down flat ambient as its base;
 the night hemisphere (turn 329) is unchanged. No top-down code was changed: the top-down shader, the GL renderer
@@ -12412,9 +12412,9 @@ other session and is not part of this commit.
 
 **Verified on Windows** (hidden API run, 2560×1440, RX 9070 XT, RENDERER = OPENGL): `state` reports
 `renderer=opengl`, top-down 2D 142–143 fps, TPP 62–66 fps, no shader compile/link errors in the log; `build-release.sh
-windows` builds `release/release-windows/reG23D.exe` (the GL shader text is embedded from `Source/3D/shader`).
+windows` builds `release/release-windows/reG23D.exe` (the GL shader text is embedded from `port/3D/shader`).
 
-**Shaders are OpenGL GLSL** (`Source/3D/shader/*.glsl`: `core.glsl`, `lighting.glsl`, `models.frag.glsl`,
+**Shaders are OpenGL GLSL** (`port/3D/shader/*.glsl`: `core.glsl`, `lighting.glsl`, `models.frag.glsl`,
 `world_frag_main.glsl`, …): the OpenGL programs compile them directly; the Vulkan backend compiles the same files via
 the `vulkan3d/` wrappers (`REG2_VK_UNIFORMS`) with glslc, so the shading/lighting is one source for both backends.
 
@@ -12534,7 +12534,7 @@ in the bed side, the tow truck's wheel likewise, no grey dome outside any flank,
   modern top-down differs from classic by mean 18.5/255 and from `REG2_3D_NOSHADOWMAPS=1` by 12.4/255 (5% of pixels
   at the 0.55 shadow ratio), and the shadow-term debug view at the 49.5,102 pedestrian cluster shows the pedestrians'
   cast shadow blobs on the sidewalk.
-- **RENDERER default** (`Source/3D/options3d.cpp` `DefaultRenderer`): OPENGL again (the restored classic back-end:
+- **RENDERER default** (`port/3D/options3d.cpp` `DefaultRenderer`): OPENGL again (the restored classic back-end:
   GL top-down + GL 3D, GL shadow maps); VULKAN remains the independent option the GRAPHICS menu selects, and the
   Vulkan implementation is untouched. `ComputeState` now makes `REG2_3D_VULKAN=1` force the Vulkan path even while
   RENDERER is OPENGL (the frame switch follows `REG2_3D_VULKAN` unless `REG2_3D_VULKANFRAME` says otherwise), as the
@@ -12577,10 +12577,10 @@ in the bed side, the tow truck's wheel likewise, no grey dome outside any flank,
   tile's face shade from its ambient; (4) the same stale `gLightScale` kept the top-down street lamps lit while
   the 3D view had `lights = 0` at noon.
 - **Fixes.**
-  - [lighting.glsl](../Source/3D/shader/lighting.glsl) `Shade`: the hemisphere term is now inside
+  - [lighting.glsl](../port/3D/shader/lighting.glsl) `Shade`: the hemisphere term is now inside
     `#ifdef REG2_VK_UNIFORMS`; OPENGL uses the turn 293 flat `vec3 ambient = uAmbientLight;` on every face at
     every hour, the exact number the top-down shader lights a tile with. Vulkan keeps its hemisphere.
-  - [pass3d.cpp](../Source/3D/pass3d.cpp) `ShadowSize()`: when `!PortOptions3D::VulkanRenderer()` it returns the
+  - [pass3d.cpp](../port/3D/pass3d.cpp) `ShadowSize()`: when `!PortOptions3D::VulkanRenderer()` it returns the
     configured `sSize` (8192 desktop) for the top-down box too — the 2D view and the 3D near cascade now render
     the same 32-cell box into the same size map (same texel size, bias and PCF edge). The Vulkan top-down
     capture (which reads the map back each frame) keeps the turn 343 scaled 1024 map.
@@ -12763,7 +12763,7 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **User report:** after the Python sprite analyser (turn 379) the same thing was wanted in the game itself — the
   lacquer should sample and recognise the sprite's colour better and paint a matching colour on the model's own parts
   ("żeby algorytm lepiej próbkował i rozpoznawał kolor i nakładał podobny na konkretne części pojazdu w 3D").
-- **What was wrong** (`Source/3D/models3d_draw.cpp`, `Source/3D/frame3d.cpp`):
+- **What was wrong** (`port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`):
   - `AnalyzeCarSpritePaint` sampled the paint base from one k-means cluster and then split pixels with a binary
     chroma/ratio test grown by a flood pass — the class map was R = glass 0/255, G = paint 0/255, so the shader could
     only blend the lacquer all-or-nothing on a 0.5 threshold, and a dithered or shaded panel pixel dropped out of the
@@ -12832,19 +12832,19 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **What was slow.** `[prof]` (2560x1440, OPENGL, SHADERS+AO, NOON, spawn 44.5,102, hidden API run, vsync off,
   RX 9070 XT) showed the frame's CPU time is the driver's draw-issue cost, not the GPU: the shadow sampling measured
   nearly free (2D with `REG2_3D_NOSHADOWMAPS=1` the same fps), while every pass that drew the world paid per batch.
-- **One packed VBO for the level** ([world3d.cpp](../Source/3D/world3d.cpp)): `Batch` carried a VBO per batch
+- **One packed VBO for the level** ([world3d.cpp](../port/3D/world3d.cpp)): `Batch` carried a VBO per batch
   (9061 buffers), so every batch in every pass bound its buffer and set four attribute pointers again. `Build` now
   packs all vertices into one `sPackedVbo`, `Batch::mFirst` is the first vertex, `SetupBatchVao` points the four
   attributes at it once, and both draw paths (the depth-only program of the shadow/lamp passes and the full world
   program) issue `glDrawArrays(GL_TRIANGLES, mFirst, mVertexCount)` with no per-batch state; `Reset` deletes the
   single buffer. Same vertices, same draw order, bit-identical picture.
-- **Half the shadow taps in the 3D view** ([core.glsl](../Source/3D/shader/core.glsl) `SceneShadow`): the shader
+- **Half the shadow taps in the 3D view** ([core.glsl](../port/3D/shader/core.glsl) `SceneShadow`): the shader
   sampled the far map (25 taps) and then the near cascade (25 taps) and mixed them; inside the near box the weight
   is exactly 1 (the far taps were multiplied by zero) and outside its fade it is 0 (the near taps were). The near
   cascade is now sampled first and its weight decides whether the far map is read at all; a mix with weight 1 or 0
   returns the other operand exactly, so the pixels are unchanged. Applies to the Vulkan programs too (one shared
   core). `uShadowNearTexel == 0` in top-down: unchanged there.
-- **Near cascade cache** ([frame3d.cpp](../Source/3D/frame3d.cpp) `PresentTpp`, `pass3d.cpp/.hpp`
+- **Near cascade cache** ([frame3d.cpp](../port/3D/frame3d.cpp) `PresentTpp`, `pass3d.cpp/.hpp`
   `NearShadowExtent()`): the near map is the static world plus the frame's instances, so a frame where the box, the
   sun and the casters (`PortModels3DDraw::ShadowCasterHash` over the pass's own caster reach) are the ones the map
   already holds skips the pass entirely — the map then holds exactly what a redraw would have written.
@@ -12874,7 +12874,7 @@ and the rest of the body), and hand the results to the agent for evaluation.
   whole lamp and the lamp is the only light in the pool). Plain lamps also stood with their shadow camera
   **120 cells above the lamp looking straight down** (turn 199), so every lamp in the street cast the same
   directionless shadow under its caster instead of shadows falling from several light sources.
-- **Shadows weigh the light they block** (`Source/3D/shader/lighting.glsl` `Shade`): the light is kept as two
+- **Shadows weigh the light they block** (`port/3D/shader/lighting.glsl` `Shade`): the light is kept as two
   terms — `ambientTerm = ambient × ao × mix(shade, 1, uNight)` and
   `lampTerm = (lamps + lampIndirect) × mix(1, ao, 0.25) × shade²` — and `colour = art × (ambientTerm × shape +
   lampTerm + sunBounce) × uSunColour`, so the sun/moon's `shape` (`SceneSunTerm`) darkens the ambient (sky/moon)
@@ -12993,7 +12993,7 @@ and the rest of the body), and hand the results to the agent for evaluation.
   (`car_door.json`) it fills `door_art` in 68 specs (the committed specs have it empty), so the models would then
   use the measured door ways instead of the table spacing. To rebuild models without touching the specs, call
   Blender per spec (the loop is in the README); turn 388 rebuilt the 83 `.glb` that way.
-- **Linux**: nothing in t388 is Windows-only — the runtime changes are standard C++ in `Source/3D/models3d_draw.cpp`,
+- **Linux**: nothing in t388 is Windows-only — the runtime changes are standard C++ in `port/3D/models3d_draw.cpp`,
   `models3d_draw.hpp`, `frame3d.cpp`, the builder is Python + Blender (`tools/models/blender/build_car.py`), and the
   rebuilt `.glb` files are committed, so a Linux checkout only needs `tools/build3d.sh` (build/build-linux,
   release/release-linux). The Blender view renders and the temp atlas dump (`REG2_3D_DUMPATLAS` →
@@ -13032,11 +13032,11 @@ and the rest of the body), and hand the results to the agent for evaluation.
     `uv_role` 2 on those faces; `add_canopy_glass_panel` (the teardrop canopy strips) and the bubble's two
     `add_screen_glass_panel` calls pass `plan_art=True`; `bake_plan_uv` gives `uv_role` 2 glass faces the plan uv of
     their rest-pose (x,z); the door/side glass panels keep (-1,-1).
-  - `Source/3D/shader/models.frag.glsl`: `glassArt = uGlass > 0.5 && vUv.x >= 0 && uPlanTex < 0.5 && uHasTexture > 0.5`;
+  - `port/3D/shader/models.frag.glsl`: `glassArt = uGlass > 0.5 && vUv.x >= 0 && uPlanTex < 0.5 && uHasTexture > 0.5`;
     the sheet-sampling branch accepts glass faces only when `glassArt`, and the glass branch sets
     `albedo = glassArt && texel.a >= 0.4 ? texel.rgb : uColour` (the fresnel sky mix unchanged). Old plan mode
     (`uPlanTex` 1) never samples for glass.
-  - `Source/3D/models3d_draw.cpp`: `CarSheetOn()` (one reader of `REG2_3D_CARSHEET`) and `UploadSpriteTextures` now
+  - `port/3D/models3d_draw.cpp`: `CarSheetOn()` (one reader of `REG2_3D_CARSHEET`) and `UploadSpriteTextures` now
     keeps only `mScale` in sheet mode — the plan/rim/end/class textures are no longer uploaded (4 fewer textures per
     car sprite per tier; item 27's upload note). The old plan path stays behind `REG2_3D_CARSHEET=0` for A/B (checked:
     it still renders, glass stays flat, no discards).
@@ -13160,7 +13160,7 @@ and the rest of the body), and hand the results to the agent for evaluation.
 
 ## Turn 397 — radar: GPS route along streets, rotation in the 3D view
 
-- The minimap was north-up in both views and had no route to the mission objective. New `Source/3D/radar3d.{hpp,cpp}`
+- The minimap was north-up in both views and had no route to the mission objective. New `port/3D/radar3d.{hpp,cpp}`
   (added to `port/cmake3d.cmake`):
   - `PortRadar3D::RadarRotation()` — 0 in the 2D view; in the 3D view `PortFrame3D::CameraYaw() + pi`, so the top of
     the radar is the direction the character looks (the view/aim heading; the player arrow still shows the body's
@@ -13218,7 +13218,7 @@ and the rest of the body), and hand the results to the agent for evaluation.
 
 ## Turn 398 — radar: mission route in purple next to the blue waypoint route
 
-- `Source/3D/radar3d.cpp`: `FindDestinations` now returns the mission arrow target and the MAP waypoint separately;
+- `port/3D/radar3d.cpp`: `FindDestinations` now returns the mission arrow target and the MAP waypoint separately;
   `RouteCache sCache` became `sCaches[kWaypointRoute]` / `sCaches[kMissionRoute]` and `DrawRoute` draws both through
   `DrawCachedRoute`/`DrawPolyline` with their own colours. The mission objective route is purple
   (`Rgba(0.78, 0.36, 1.0)`), the waypoint route stays blue (`Rgba(0.35, 0.78, 1.0)`); both show at once when the
@@ -13388,7 +13388,7 @@ and the rest of the body), and hand the results to the agent for evaluation.
 ## Turn 405 — camera: ground-following boom and terrain lift; no jerking or blocking on ramps and stairs
 
 - **Problem** (user: the camera jerks up/down badly and blocks while the player walks up and down ramps — stairs and
-  sloped streets). Three coupled causes in `Source/3D/frame3d.cpp`:
+  sloped streets). Three coupled causes in `port/3D/frame3d.cpp`:
   - `RampGradientAt()` read only the block directly under the player's feet, so the ramp pitch target switched on/off
     the frame the feet crossed a cell edge, and `BuildCamera`'s `sRampPitch` eased it with per-frame factors
     (0.28 in / 0.12 out, frame-rate dependent). A 45° stair swung the whole view by 45° in ~0.1 s, with single-frame
@@ -13397,7 +13397,7 @@ and the rest of the body), and hand the results to the agent for evaluation.
     (or on the flat just off a ramp) the ray grazed the ground behind and the boom shortened (0.78 → 0.65 and lower),
     or `BestBoomPitch` lifted the camera — read as the camera blocking on every step onto/off a ramp.
   - `sEyeZSmooth` was also per-frame (0.42 up / 0.16 down), so the eye lagged focus and caught up in steps.
-- **Fix** (`Source/3D/frame3d.cpp`):
+- **Fix** (`port/3D/frame3d.cpp`):
   - New `GroundSurfaceNear()`: the ground surface (a gradient ramp's height field or a solid lid) nearest to a
     reference height in one column, within a range; used to follow one walkable layer along the boom.
   - New `BoomGroundRise()`: samples the ground along the whole boom behind the character (6 samples, least-squares
@@ -13808,7 +13808,7 @@ materials, no renderer change).
 Report: fix walking and running with a weapon; lying NPCs have detached arms (the model), lying NPCs do not always fall
 and hang in the air (the code). All three traced and fixed; peds rebuilt, Linux build verified.
 
-- **Bodies on their back never tipped over (the "do not always fall" bug).** `Source/3D/shader/models.vert.glsl` ran
+- **Bodies on their back never tipped over (the "do not always fall" bug).** `port/3D/shader/models.vert.glsl` ran
   the prone rotation under `if (uProne > 0.001)`, but `uProne` is `mFall * 90° * (mProneDir ? -1 : 1)`: a body that
   goes down on its back (`mProneDir = 1` — the `+72`/`+157` sprites: `Lying_On_Floor_10`, `Lying_Pose_13/19/20`)
   passes a **negative** angle and skipped the whole `uProne` block — the test stand with `REG2_3D_TESTPRONE=1,1,0`
@@ -13992,7 +13992,7 @@ Report: the animated pick-up sprites disappeared from the map. In the 3D view ev
 level's pick-ups, lamps, signs, and the `REG2_3D_SPRITES=1` stand-in cars and bodies) while the 2D top-down view
 still drew them.
 
-- **What was wrong.** Turn 390 made `UploadSpriteTextures` (`Source/3D/models3d_draw.cpp`) return early in car-sheet
+- **What was wrong.** Turn 390 made `UploadSpriteTextures` (`port/3D/models3d_draw.cpp`) return early in car-sheet
   mode (`CarSheetOn()`, the default) before uploading anything, keeping only `mScale` for the sheet tier. The sheet
   replaces a **car's** plan, rim, end and class maps — but the first of those four uploads is `mId`, the sprite's own
   texture, and it is also what the billboard pass (`SpriteTexture(gl, instance.mSpriteKey)` in `Draw`, the GL/Vulkan
@@ -14099,7 +14099,7 @@ wheels, is the glass black and shiny. Measured first: screen widths 0.83-1.19 of
 Bug the only outlier at 0.77), lorry tyres 0.085-0.107 against the sprite's 0.111-0.137 (model/art 0.70-0.86), and
 the shader's glass was a dark tint plus a 12 % sky mix taken from the normal's up-ness only — matte grey paint.
 
-- **Glass (`Source/3D/shader/models.frag.glsl`).** The glass block now pulls the pane near-black
+- **Glass (`port/3D/shader/models.frag.glsl`).** The glass block now pulls the pane near-black
   (`mix(albedo, vec3(0.015, 0.018, 0.024), 0.55 canopy art / 0.72 tint)`) and the shine moved to a reflection
   added after `Shade`, built like the paint's metal term but for a dielectric: the mirrored view direction
   (`reflect(-gview, gn)`) picks the sky above or the street below, Fresnel 0.04 + 0.96·(1 - ndv)^5, weight
@@ -14128,7 +14128,7 @@ keeps them in memory.
 
 - **What was wrong.** The modelled static props (traffic light housing `170` + lit lens `255`, the gang phones, the
   shrubs `11`/`123`, the crusher pistons/housings `142`/`150`, the stair roadblock `21`, the bollard `2`) were added
-  to the model pass only from `HideSprite` (`Source/3D/frame3d.cpp`). The game calls that hook only for the sprites
+  to the model pass only from `HideSprite` (`port/3D/frame3d.cpp`). The game calls that hook only for the sprites
   its own sprite grid draws, and `SpriteGrid::DrawSpritesClipped` clips that grid to `gViewCamera->mViewBounds` — at
   the Industrial spawn measured as `x 38.5..50.5`, `y 98.6..105.4`, a box only 12 × 7 cells. Outside it the props
   vanished while the 3D view still looked 220 cells down the street; the trees (baked list, `AddMapTreeModels`) and
@@ -14136,7 +14136,7 @@ keeps them in memory.
   turn 239 fallback billboard loop only walks the pool's active list (`GetFirstUsed`), which holds the objects with
   `mInPoolList` set — the map-placed static props are allocated untracked (`AllocateUntracked`), so it never covered
   them.
-- **The fix (`Source/3D/frame3d.cpp`).** `StaticPropModel` maps an object definition to its model + kind (plain
+- **The fix (`port/3D/frame3d.cpp`).** `StaticPropModel` maps an object definition to its model + kind (plain
   model, gang phone, traffic lens); `AddStaticPropModel` places it with the same live data the hook used (phone
   colours/ringing glow, traffic lens colour and red/green/amber offset from the sprite index, bush variant); new
   `AddStaticObjectModels` walks every live entry of `gObject_2C_Pool->mPool` (3825, state by `mId`/`mSprite`/
@@ -14215,7 +14215,7 @@ Windows). `tools/models/build_models.py` already called `--dump-spec` alone, so 
 Report: the cursor works in the menu at startup, but after leaving the game it does not work on the scoreboard and
 in the main menu.
 
-- **What was wrong.** In the 3D view `PollMouse` ([frame3d.cpp](../Source/3D/frame3d.cpp)) puts the SDL window in
+- **What was wrong.** In the 3D view `PollMouse` ([frame3d.cpp](../port/3D/frame3d.cpp)) puts the SDL window in
   relative mouse mode for the mouse look (`SDL_SetWindowRelativeMouseMode(true)`): SDL then hides the cursor, locks
   it to the window and reports only relative motion, so the menus read a frozen absolute position. Turn 349 left the
   mode while `PortPauseMenu::IsOpen()` (the pause menu), but the pause is closed again just before the exit timer
@@ -14266,7 +14266,7 @@ worth porting and for a separate plan for it.
 
 Asked whether the police and army wear vests and for helmets on them (the game's art shows a helmeted cop).
 
-- **What the looks wore before.** `Source/3D/ped_looks.hpp` gave the four police palettes (body block 316, looks
+- **What the looks wore before.** `port/3D/ped_looks.hpp` gave the four police palettes (body block 316, looks
   0..3) `kPedDutyBelt | kPedBoots` and the army (4) only `kPedBoots`; the tactical vest (`kPedVest`) was the
   player's alone. The cop/army sprites (`ped_316` with the `ped_remaps_4` palettes, dumped with `REG2_3D_DUMPATLAS`)
   are a plain uniform — teal-blue for the police, greens for the army, no plate carrier — so nothing was missing
@@ -14278,7 +14278,7 @@ Asked whether the police and army wear vests and for helmets on them (the game's
   `1.19`–`1.32` up to the crown at `+0.0392`, a short peak over the brow (`0.0090·cos(a)**5`, rim rows only) and an
   under-ring closing the lip to the skull so it is not two skins from below. 360 tris per ped (11206 → **11566**);
   43 materials; 0 degenerate, 0 inverted.
-- **The renderer (`Source/3D/models3d_draw.hpp/.cpp`).** `kPedHelmet = 1u << 7` (PedOutfitBits); `PedWears` draws
+- **The renderer (`port/3D/models3d_draw.hpp/.cpp`).** `kPedHelmet = 1u << 7` (PedOutfitBits); `PedWears` draws
   `ped_helmet` only with that bit and **skips the hair styles** `ped_hair_0..8` while it is on (their shells — the
   afro, the beanie, the cap — would come out through the dome; the brows, material `ped_hair`, stay);
   `PedSlot("ped_helmet")` returns 6, the vest slot, so the helmet is the shirt at 0.45: dark navy on the blue
@@ -14439,13 +14439,13 @@ character is dirty"; bring the clothes closer to what the NPCs wear in the top-d
   pocket also moved to `hip - 0.070`, below the shell's hem). Checked on the walk/run cycle in `pedpose`: the
   trouser leg follows the thigh (same weights), the belt stays with the torso; 4 influences on the 12 centre-line
   crotch vertices, sums 1.0. Ped GLBs 11566 → **11804 tris** (+238), 43 materials, 0 degenerate, 0 inverted.
-- **Skin looked dirty (`Source/3D/shader/models.frag.glsl`).** The skin branch darkened a face by up to **23 %**
+- **Skin looked dirty (`port/3D/shader/models.frag.glsl`).** The skin branch darkened a face by up to **23 %**
   (`(0.92 + 0.08·pore) · mix(0.88, 1, fold) · (0.95 + 0.05·vein)` at `uCloth = 0.40`, folds at 42 and 17 rad/m in
   broad blotches). Now `(0.975 + 0.025·pore) · mix(0.965, 1.0, fold)`, max 6 %, and the cool tint shift is halved
   (`vec3(1.015, 1.0, 0.985)` at `uCloth·1.2`). The cloth branch went from `0.90 · tone · soil` (darkest 0.52,
   typical 0.75) to `0.97 · tone · soil` (darkest 0.75, typical 0.86): `fold` 0.84 → 0.91, `cell` 0.93 → 0.965,
   `weave` 0.94 → 0.965, `panel` ±0.08 → ±0.04, `soil` 0.82 → 0.93, stitch 0.28 → 0.22.
-- **Colours lifted to the sprite's (`Source/3D/models3d_draw.cpp`, PedSlot mute block).** shirt/pants/sleeve
+- **Colours lifted to the sprite's (`port/3D/models3d_draw.cpp`, PedSlot mute block).** shirt/pants/sleeve
   0.42 → **0.80**, shoes 0.50 → 0.84, skin 0.82 → **1.00**, vest 0.35 → 0.75, gear 0.45 → 0.78, hair 0.90 → 1.00;
   lift 0.94 → 1.00. Blue-police shirt: sprite lit pixel `(0.14, 0.34, 0.42)`, worn `(0.213, 0.292, 0.324)` before,
   `(0.170, 0.330, 0.394)` now (the sampled colour *is* the sprite's lit shade, `SamplePedFamily`). `REG2_3D_PEDMUTE`
@@ -14598,7 +14598,7 @@ shader only samples one.
   6.25 cm, one weave thread 8 mm), so nothing is stretched and the grain is the same size on the face, the shirt and
   the trousers. Three ped GLBs rebuilt: `uv_spread: true` in the modelsheet report, 11804 tris each, 0 degenerate, 0
   inverted.
-- **The renderer** (`Source/3D/models3d_draw.cpp`, `tex_rgba.cpp/.hpp`, `vk_models.hpp`, `vk3d.cpp`):
+- **The renderer** (`port/3D/models3d_draw.cpp`, `tex_rgba.cpp/.hpp`, `vk_models.hpp`, `vk3d.cpp`):
   `PortMipTexture::Load(gl, path, repeat)` gained a repeat wrap (GL_REPEAT; Vulkan gets `PortVkModels::kDetailRepeat`
   + `mModelRepeatSampler`, created/destroyed with the other model samplers, mip-mapped like the sheets).
   `sPedDetail[4]` is loaded at init next to the bumper sheet (`[render3d] ped detail …: 64x64` ×4 in the log) and
@@ -14607,7 +14607,7 @@ shader only samples one.
   hair → hair (1); a missing tile leaves `uCloth` 0. The bumper bar keeps the same sampler with `details.rgba`.
   `hasSheet` now excludes pedestrians (`pModel->mKind != 1`): with a real uv on the ped model the old sheet branch
   could have painted a body from a random texel of `ped.rgba`.
-- **The shader** (`Source/3D/shader/models.frag.glsl`): the three procedural branches (≈40 lines: hair strands,
+- **The shader** (`port/3D/shader/models.frag.glsl`): the three procedural branches (≈40 lines: hair strands,
   skin pores/folds/veins, cloth weave/cells/panels/ground/stitches) are replaced by one statement —
   `if (uCloth > 0.001) albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth);`. Nothing in the fragment
   shader computes a pattern from the vertex position any more.
@@ -14694,7 +14694,7 @@ FIRE and GUN EFFECTS):
   Single player only (a network game's dead peds are shared simulation, a replay keeps what it recorded).
 - **BIGGER POOLS** (`port_big_pools`, 0-100 % in 1 % steps, default 0 = off): the share of pools drawn 1.6 x as wide,
   chosen by the pool's own Fix16 position (the rat port's hash: `x * 2654435761 ^ y * 40503`, `^ h >> 15`, `% 100`),
-  so a pool is always big or always small. 3D: the pool's ground decal in `Source/3D/frame3d.cpp`
+  so a pool is always big or always small. 3D: the pool's ground decal in `port/3D/frame3d.cpp`
   (`PortGore::PoolDecalScale` scales the `AddFlatSprite` width and height). Top-down: `PortBloodEffects::DrawGround`
   draws the chosen pool over the game's own sprite, growing through the same six frames.
 - **LONGER BLOOD** (`port_long_blood`, default off): the pool's particle (`Particle_4C::UpdateStaticAnim_state_39`)
@@ -14802,7 +14802,7 @@ in a network game and in a replay (`OffInNetworkGame`, `menu.cpp`) and greyed ou
   by up to 1.2 blocks (`kLeadBlocks`) with that speed: `PortCameraExtras::LookAhead(&focus.mX, &focus.mY,
   sChaseHeading, sChaseSpeed)` right after the focus is built in `PresentTpp`.
 - The classic top-down camera keeps the game's own zoom (CAMERA ZOOM / CAR ZOOM / CAR CAMERA, already there).
-- Hooks in `Source/3D/frame3d.cpp`: the include, the file-scope `sChaseSpeed`/`sChaseHeading` set in the chase
+- Hooks in `port/3D/frame3d.cpp`: the include, the file-scope `sChaseSpeed`/`sChaseHeading` set in the chase
   block (zeroed before it), the one `BoomScale` factor in `BuildCamera`, the `LookAhead` call at the focus.
   Translations r2_367..r2_372; 3 settings in the DISPLAY page lists of all four platform variants.
 
@@ -15004,7 +15004,7 @@ New module `port/src/weather.{hpp,cpp}` (nothing of the game's code touched beyo
   camera (`w = 1/(camZ + 8 - z)`), so the higher ones move faster across the screen; a veil quad covers the frame.
   Count 20/36/60, veil 0.035/0.075/0.14, wisp alpha 0.28/0.40/0.52 for LIGHT/MEDIUM/THICK, fog colour
   `(0.80,0.84,0.86) × (0.18 + 0.82 × ambient)` from `PortDayNight::Lighting()` (dark at night).
-- **3D volumetric fog**: `SceneFog` (`Source/3D/shader/core.glsl`, the shared core of both views and both backends)
+- **3D volumetric fog**: `SceneFog` (`port/3D/shader/core.glsl`, the shared core of both views and both backends)
   is no longer a distance ramp. Its optical depth is the closed-form integral of `uFogDensity` as a uniform haze
   (`1 − kFogShare` = 0.45) plus a ground layer exp(−0.55·(z − 2)) (kFogShare 0.55, base the street at z = 2), so
   fog is thicker low down and the ray's mean density is the analytic mean of that curve; drifting banks (two octaves
@@ -15074,7 +15074,7 @@ screeny".
   - **Crash fixed while testing:** `GLRenderer::BeginScene` calls `PortFrame3D::TopDownLighting()`, which at the 68 %
     frame (after `BootGame`, `gGame_0x40` and the player sprite exist) started `BakeWorld` mid-boot and segfaulted in
     `MapRenderer::PortBeginLayer` (`Loading: stage 68` then SIGSEGV, gdb backtrace). `TopDownLighting`'s early-return
-    condition now includes `PortLoading::Active()` (`Source/3D/frame3d.cpp`).
+    condition now includes `PortLoading::Active()` (`port/3D/frame3d.cpp`).
   - **Slots:** `kNumPictures` 9 → 13 (`port/renderer/gbh_api.cpp`), loading pictures in `port_DrawPicture` slots 9..12.
   - **Verified** (rebuilt `reG23D`, hidden Linux runs): frontend start (`~/.local/share/reG2`, `GTA2_INPUT` 6×Return,
     frames every 20–40): log `Loading: frontend page, art Load03`, `Loading: begin, art Load03, hold 900 ms`,
@@ -15320,7 +15320,7 @@ punch still draws the guard at full weight (the ease lives in `frame3d.cpp`).
 The user: "kontynuuj dalsze poprawki, chce takze abyś znacząco poprawił animacje dzwi w modelach, na bardziej
 płynną. należy sie też pochylic nad geometrią samych drzwi, czy są spójne wraz z szybą."
 
-**Animation.** `ReadCarDoors` (`Source/3D/frame3d.cpp`) read the game's `mAnimationFrame / 4`, so a door moved in
+**Animation.** `ReadCarDoors` (`port/3D/frame3d.cpp`) read the game's `mAnimationFrame / 4`, so a door moved in
 four jumps, and `close_requested_5`/`about_to_close_4` (the two ticks the game waits before closing) fell through to
 0 — the panel snapped shut before its own animation started. Now:
 - while opening, the game holds every frame for three ticks (`mFrameDelay` 2, 1, 0: `Car_Door::AnimateOpening`), so
@@ -15428,7 +15428,7 @@ replaces the original's walking with WASD movement; P1.1 in [PLAN-GTA2-FRONTEND-
   `ClassicPed()` — reticle drawn at the pointer and the window grabbed while aiming (`port_TwinStickAims`) — and
   `FreeAim()` includes it, so the machine guns fire along the facing instead of the original's lock.
 - **Test API**: the `state` reply has `rot=` (the player sprite's facing, Ang16: 0 south, 360 east, 720 north,
-  1080 west) — `Source/3D/frame3d.cpp`, `docs-3d/TEST-API.md`.
+  1080 west) — `port/3D/frame3d.cpp`, `docs-3d/TEST-API.md`.
 - **Measured** (hidden run, test folder, `tools/audit/gameapi.py`): CLASSIC + 2D + `port_mouse_aim=1`: pointer
   right/left/up/down → `rot` 360 / 1080 / 720 / 0; right turn key held with the pointer up → 720 → 485 → 182 → 1319 →
   1016, released → 720; forward held → (44.50, 102.00) → (44.47, 100.19), toward the pointer. `port_mouse_aim=0`:
@@ -15499,7 +15499,7 @@ top-down art the 3D view must match (the "no tonemap, no grade" rule in `world_f
 albedo/roughness data to read (the material model is already the art-driven `SceneSpecularMap` + metal/glass Fresnel),
 and a third cascade / texture array is not needed with the cached 32-cell near box.
 
-- **Sun and moon (`Source/3D/shader/core.glsl` `ShadowTaps`).** For the 3D view (`uShadowNearTexel > 0`, i.e. the
+- **Sun and moon (`port/3D/shader/core.glsl` `ShadowTaps`).** For the 3D view (`uShadowNearTexel > 0`, i.e. the
   two-cascade setup; the top-down view has it zero and keeps the old 5x5 hard-step path untouched) a bounded
   **Vogel disk** of `REG2_PCF_TAPS` taps — **12** on the desktop kernel (`REG2_PCF_RADIUS` 2), **6** on a phone's
   (radius 1) — turned per pixel by **interleaved gradient noise** (`ShadowIgn`: 52.9829189·fract(dot(gl_FragCoord,
@@ -15541,7 +15541,7 @@ The user: "okej, kontynuuj implementacje, chce aby te efekty też działały w 3
 
 - **The 3D view had only stand-ins.** Turn 449 drew the scorch mark in 3D with the renderer's lumpy smoke puff
   (effect slot 0) and a debris piece with the casing capsule (slot 5); they showed, but as a round smudge and
-  capsules. `Source/3D/models3d_draw.cpp` (the fork's own 3D layer): `kEffectSlots` 6 → 8 and two more procedural
+  capsules. `port/3D/models3d_draw.cpp` (the fork's own 3D layer): `kEffectSlots` 6 → 8 and two more procedural
   effect textures — **slot 6 the soot mark** (a round blot densest in the middle, frayed into 24 angular streaks,
   clear rim; the quad's tint is the soot colour) and **slot 7 a shard of torn metal** (an irregular five-corner
   polygon, a darker rim and a lit edge on one side). `port/src/blastextras.cpp`'s 3D branches now add the scorch
@@ -15859,7 +15859,7 @@ alone) for all eight: the grip hangs straight down below the fist and the guard'
 one; hidden game runs (`TESTWEAPONMODEL` 0/1/2/6, `TESTWEAPON` 1/2, `TESTATTACK=1`, `TESTMUZZLE=1`,
 `TESTANGLE=1.5708`) show the pistol's grip and tang below the hand on screen, the flash still at the muzzle.
 
-Note: `tools/build3d.sh` failed on `Source/3D/vk3d.cpp` (`ShotShadowCache` members — another session's in-flight edit),
+Note: `tools/build3d.sh` failed on `port/3D/vk3d.cpp` (`ShotShadowCache` members — another session's in-flight edit),
 so the runtime binary is the previous one; the assets were copied with `sh tools/build3d.sh --target reg2_assets` and
 checked by md5 against `assets/models/weapons/`.
 
@@ -15870,7 +15870,7 @@ checked by md5 against `assets/models/weapons/`.
 The user: "kontynuuj dalszy plan, zwróć uwagę na szyby na drzwiach czy mają odpowiedni rozmiar, popraw też pojazd
 truck, dach powinien być w kolorze karoserii a nie czarny."
 
-- **The truck's black roof** (`Source/3D/models3d_draw.cpp` `BuildCarMaterialMap`): the Truck Cab's sprite (64x64)
+- **The truck's black roof** (`port/3D/models3d_draw.cpp` `BuildCarMaterialMap`): the Truck Cab's sprite (64x64)
   draws the chassis behind the cab in near-black and the U-Jerk pickup's bed is dark too; the classifier read those
   rows as one long glass run, the canopy fallback took the middle 44 % of it as the roof band (rows 9..19 on the
   Truck Cab, 11..20 on the U-Jerk) and the sheet's roof region was filled with the sampled dark colour
@@ -15932,9 +15932,9 @@ P1.6's leftovers (plan in [`PLAN-GTA2-RECOMPILED.md`](./PLAN-GTA2-RECOMPILED.md)
   light's colour is the mean of the bright texels (read from the texture's own palette, so remapped signs keep
   their colour). The light sits at the object, radius 1.9 blocks, intensity 105/255.
   - Top-down: added in `PortLights::Submit` next to the street lamps.
-  - 3D: added in `Source/3D/frame3d.cpp` `GatherFrameLights` (the renderer's `port_FrameLights` are empty in TPP,
+  - 3D: added in `port/3D/frame3d.cpp` `GatherFrameLights` (the renderer's `port_FrameLights` are empty in TPP,
     so the game's grid lights alone light the street there). The frame keeps only its best 256 lights and a 1.9
-    block sign loses to dozens of street lamps, so `PortFrameLight` gained `mPriority` (`Source/3D/frame_lights.hpp`,
+    block sign loses to dozens of street lamps, so `PortFrameLight` gained `mPriority` (`port/3D/frame_lights.hpp`,
     0 for everything `port_FrameLights` returns, 2 for the signs → ×3 score in the cut).
   - `REG2_3D_NEONDBG=1` logs the classification of each texture and the sign count every 300 calls.
 
@@ -16105,11 +16105,11 @@ tiles** (`gbh.c` `neon_classify` / `neon_add`, the shop signs, the church's JESU
 - **Top-down**: `port/renderer/gbh_api.cpp` `DrawTileImpl` — the map's own tile quad (`pData == gTileVerts`,
   world corners in `gTileVerts[4..7]` = `pData[4..7]`) goes to `PortLights::NeonTileFace`. The list is double
   buffered like the rat port's `g_neon`: `Submit` reads last frame's and flips the buffers at its end.
-- **3D**: `Source/3D/world3d.cpp` `CaptureTriangle` — every captured triangle of the world bake goes through
+- **3D**: `port/3D/world3d.cpp` `CaptureTriangle` — every captured triangle of the world bake goes through
   `PortLights::NeonTileTriangle` (the bake-rebuilt faces too, not only the game's own: `sCaptureFromBake` is false
   for the drawn ones, which had the first version recording nothing) and `PortWorld3D::BeginCapture` calls
   `PortLights::ResetNeonTiles`. `NeonLights` prefers the baked list when it is non-empty, else the top-down draw's.
-  `Source/3D/frame3d.cpp` `GatherFrameLights` takes the intensity from the row instead of the fixed 105/255.
+  `port/3D/frame3d.cpp` `GatherFrameLights` takes the intensity from the row instead of the fixed 105/255.
 
 **Measured** (hidden run in `/tmp/reg2_sa`, `REG2_3D_NEONDBG=1`): 2D at 84.5, 110.5 `[neon] objects 172 with
 texture 172, 16 tile signs (baked 0), 16 signs`; after the 3D bake (333 816 triangles, 890 tiles) `[neon] objects
@@ -16126,7 +16126,7 @@ The user: "zrób mi jakiś ładny efekt graficzny podczas przełączania tryby 2
   pose, but the first 3D frame at t = 0 is already the 3D models where the previous frame was the 2D sprites, and
   the climb back cuts from the top-down 3D frame to the game's 2D picture at the moment `sSwoop` reaches 0
   (`PollToggle` / the swoop tick in `PresentTpp`). Nothing covered either cut.
-- **The veil clock** (`Source/3D/frame3d.cpp`): `sVeilAfter` (1 at a swap, fades linearly over `kVeilAfterSeconds`
+- **The veil clock** (`port/3D/frame3d.cpp`): `sVeilAfter` (1 at a swap, fades linearly over `kVeilAfterSeconds`
   = 0.45 s, ticked in `PresentTpp` before the 2D early return so the fade keeps running on the 2D frames) and
   `ViewTransitionVeil()` (`frame3d.hpp`), which returns `max(sVeilAfter, before)`: `before` is the smoothstep ramp
   over the last `kVeilBeforeSpan` = 0.30 of the climb back (`sSwoopDir < 0`), so the camera rises into the effect
@@ -16176,7 +16176,7 @@ too big, and some parts sticking out.
   arm numbers twist/roll/lean/elbow) gave `kTwoHandCarry[1]` (0.702, −1.009, 0.493, 0.194) → (0.692, −0.771, 0.262,
   0.849) and `kTwoHandAim[1]` (0.525, −1.292, 0.599, 0.193) → (0.524, −1.251, 0.520, 0.370) — the elbow folds
   0.85 rad in the carry instead of 0.19; the right arm's tables are unchanged. The same numbers went into
-  `Source/3D/models3d_draw.cpp` (`JointPose`, `kTwoHandCarry`/`kTwoHandAim`) and `tools/models/pedpose.py`. The
+  `port/3D/models3d_draw.cpp` (`JointPose`, `kTwoHandCarry`/`kTwoHandAim`) and `tools/models/pedpose.py`. The
   residual is 0.04 mm in the carry and 0.06 mm in the aim. `finish()`'s SUPPORT gap follows the scale: wpn_1
   0.72 mm, wpn_2 0.72, wpn_6 4.34, wpn_8 1.87, wpn_9 1.30 (no warning, the limit is 8 mm).
 - **The shotgun's stock** (`WRIST6`): 39 mm deep at the butt → 27 mm (11.3 cm → 7.7 cm at life size), the comb
@@ -16297,7 +16297,7 @@ its `android` branch tip (`ae09f79`, 2026-12-18; MIT + a GPL-3.0 Android driver-
   lookup per batch. Both are now cached. (Their other trick — presenting straight to the swapchain with no
   readback — needs the whole frame in Vulkan; our 2D frame and HUD are GL.)
 
-**1. Per-map shadow cache across frames (`Source/3D/vk3d.cpp`).** Turn 317's single per-frame key forced the far
+**1. Per-map shadow cache across frames (`port/3D/vk3d.cpp`).** Turn 317's single per-frame key forced the far
 sun map, the near cascade and every lamp tile to be redrawn every frame. `ShotShadowCache` now keeps a key and a
 fresh flag per map and `WorldShotBody` records only what changed:
 
@@ -16318,7 +16318,7 @@ fresh flag per map and `WorldShotBody` records only what changed:
   every shot; `REG2_3D_VULKANFRAMEDBG=1` now logs `shadow passes drew N world batches in M passes (far f, near n,
   lamp l)`.
 
-**2. The GL far pass is skipped when the backend's map is cached (`Source/3D/frame3d.cpp` `PresentTpp`).** In
+**2. The GL far pass is skipped when the backend's map is cached (`port/3D/frame3d.cpp` `PresentTpp`).** In
 `VulkanOnly()` mode the far shadow pass only existed to feed the capture walk (`ModelCaptureArmed()` forced it
 every frame); it now runs under the same condition as the GL far map — the snapped box, the sun, the extent or
 the world generation changed (or the cache switches above are set) — so its ~2 ms capture walk is gone from the
@@ -16389,8 +16389,8 @@ in-game fps 91-94 at 1440p (no measurable change). `tools/build3d.sh --target gt
 ## Turn 472 — WEAPON WHEEL: a closed pie of every carried weapon, with the port's own pad layer (and the tile NEON SIGNS restored)
 
 **The tile neon work had been reverted in git.** The parallel session's commits after t465 carried their older copies of
-`port/src/lights.{hpp,cpp}`, `Source/3D/world3d.cpp` and `Source/3D/world3d_bake.cpp`, and an older `neonOut[64][7]`
-in `Source/3D/frame3d.cpp`: at HEAD `gbh_api.cpp` still called `PortLights::NeonTileFace` with no definition of it
+`port/src/lights.{hpp,cpp}`, `port/3D/world3d.cpp` and `port/3D/world3d_bake.cpp`, and an older `neonOut[64][7]`
+in `port/3D/frame3d.cpp`: at HEAD `gbh_api.cpp` still called `PortLights::NeonTileFace` with no definition of it
 left (so HEAD did not link), and the tile classifier was gone. This commit carries the worktree's copies of those
 files again — `NeonTileTexture`/`NeonTileFace`/`NeonTileTriangle`/`ResetNeonTiles`, `NeonLights`' 8-column rows and
 `frame3d.cpp`'s intensity read — so the tile neon is back in the tree as it was measured in turn 465.
@@ -16616,7 +16616,7 @@ and `REG2_3D_VKSHADOWEACH`.
 The user asked to expand the weather system: rain and thunderstorms with lightning illuminating the sky, a dynamic
 sky (clouds moving and changing, able to cover the sun), and rain/thunder sound samples fetched from the internet.
 
-- **Presets, rain and storm (`Source/3D/pass3d.cpp` `kPresets`, `FindPreset`, `WeatherState`):** a fifth preset
+- **Presets, rain and storm (`port/3D/pass3d.cpp` `kPresets`, `FindPreset`, `WeatherState`):** a fifth preset
   `storm` (sun 0.12, ambient 0.52, fog 0.014, cloud cover 1, dark sky, rain 1, storm 1); `rain` carries rain 0.65;
   the new state fields `mRain`, `mStorm`, `mLightning`, `mBoltSeed`. `UpdateWeather` now also blends `mCloudCover`
   (it was never blended — the cloud cover stayed at the clear preset's 0.22 for every preset, so overcast, rain and
@@ -16629,7 +16629,7 @@ sky (clouds moving and changing, able to cover the sun), and rain/thunder sound 
   sky shader adds the dome and cloud glow and draws the bolt (`LightningBolt`, a 12-segment seeded jagged polyline
   in an equal-angle sky plane, hard core `smoothstep(0.16, 0.025)` plus a halo, 2.6× the flash envelope).
   `REG2_3D_FLASH` / `REG2_3D_BOLT` hold a flash/bolt for a still.
-- **Dynamic sky (`Source/3D/shader/sky.frag.glsl`, `core.glsl`):** cloud wind 0.55/0.18 → 0.85/0.28 cells/s, the
+- **Dynamic sky (`port/3D/shader/sky.frag.glsl`, `core.glsl`):** cloud wind 0.55/0.18 → 0.85/0.28 cells/s, the
   warp turns with time and with the field itself (`sin(time·0.11 + q.y·1.7)`, `cos(time·0.09 + q.x·1.6)`) in both
   copies (the sky and the ground's cloud shadows); a cloud at the sun's spot on the deck
   (`CloudDensity(uEye.xy + uSunDir.xy·120/uSunDir.z)`) dims the sun disc/halo/glare by up to 92 % on top of the
@@ -16890,7 +16890,7 @@ dowolność, ale chcę mieć porządek i czytelność."
   FOOTPRINTS require FULL (`Requirement`/`Enabled`); kPresetValues now has `{kShaders3D, {0,1}}` and `{kBlood, {1,2}}`
   in place of PIXEL LIGHTING / BLOOD EFFECTS and the preset apply paths write BLOOD's two keys and call
   `Init_FrameRateLightingAndExplodingScores`; `PresetSetting(kBlood)` is the level. Help/Value/Change cases for
-  BLOOD; the default `Change` no longer special-cases kBlood. `Source/3D/options3d.{cpp,hpp}` ShaderHelp and the
+  BLOOD; the default `Change` no longer special-cases kBlood. `port/3D/options3d.{cpp,hpp}` ShaderHelp and the
   header comment updated (MODERN LIGHTING now names per-pixel lights, 3D VIEW is on the CAMERA page). New texts
   `r2_434`..`r2_444` (MODERN LIGHTING and its help, WORLD, CAMERA, 3D CAMERA, TIME, BLOOD AND GORE, FULL, NO BLOOD,
   the ORIGINAL and FULL blood helps).
@@ -16914,7 +16914,7 @@ jednym a drugim?".
 
 - **What cut before.** The V dive always started at the game's own top-down pose, but the very first 3D frame swapped
   every pedestrian, car and modelled prop in one frame: sprites became models at sSwoop 0 (or 1), under the veil.
-- **The blend clock** (`Source/3D/frame3d.cpp` `ViewTransitionModelBlend()`): 0 the game sprites .. 1 the 3D models,
+- **The blend clock** (`port/3D/frame3d.cpp` `ViewTransitionModelBlend()`): 0 the game sprites .. 1 the 3D models,
   `smoothstep((sSwoop - 0.12) / 0.60)` — pure sprites at the top-down end of the swoop (where the billboards, drawn
   from the game's own top-down pose, are the 2D picture), the dissolve over sSwoop 0.12..0.72, pure models at the
   end of the dive. Same curve both ways: on the climb back models dissolve back into sprites before the 2D frame
@@ -16927,7 +16927,7 @@ jednym a drugim?".
   snaps (sSwoop = 1, no dissolve); `SetView3D` (the GAME menu 3D VIEW switch) also lands `sSwoop` on the chosen view's
   end pose, so a menu switch out of a finished climb cannot leave the 3D camera at the top-down pose and the
   dissolve on sprites.
-- **The renderer** (`Source/3D/models3d_draw.{hpp,cpp}`): `Instance::mFade` (default 1 in every Add* constructor and
+- **The renderer** (`port/3D/models3d_draw.{hpp,cpp}`): `Instance::mFade` (default 1 in every Add* constructor and
   the top-down car-shadow copy), `SetLastFade(float)`. Models: `uFade = nearFade * mFade` — the model shader already
   blended its alpha (the near-camera fade), so the model fades in over whatever is behind it (the model pass always
   blends; Vulkan's model pipeline does too and the uniform is captured in `ModelFrame` row 3.w). Sprite billboards:
@@ -17011,7 +17011,7 @@ of the models); OPENGL stayed on the separate 2D game frame (the game's own tile
 `RenderVerts` shader and the top-down shadow maps from `TopDownLighting`). Now OPENGL draws the top-down view through
 the same GL 3D passes as the 3D view, so both views share the lighting, shadows, AO, water and post shader.
 
-- **`Source/3D/frame3d.cpp` `PollToggle`**: `sTopDown3D = !sTppOn` (off with `REG2_3D_TD2D=1`, the classic 2D
+- **`port/3D/frame3d.cpp` `PollToggle`**: `sTopDown3D = !sTppOn` (off with `REG2_3D_TD2D=1`, the classic 2D
   frame), `sVkTopDown = sTopDown3D && PortOptions3D::VulkanRenderer()`; `SetSpritesInsteadOfModels(sSpritesForced ||
   sTopDown3D)` makes all bodies, vehicles and props the game's sprite billboards; `PortPass3D::SetTopDownFrame` stays
   Vulkan-only (only the Vulkan top-down skips its post pass — the GL top-down runs the whole GL frame, post included,
@@ -17055,7 +17055,7 @@ the nearest. The tune goes through the game's own station change: one request pe
 there (`StartSwitch` / `Walk`), max 8 steps. Between stations the radio's own static plays (the game's retune static
 at volume 100, its station muted: `PortRadioDial::StaticWanted` in `sound_obj::UpdateCarRadioAudio`); single player
 runs in slow motion meanwhile (`PortRadioDial::StepUs` in `port/src/frame_loop.cpp`, chained with the weapon wheel's);
-the 3D camera's right-stick look stops while the dial is up (`Source/3D/frame3d.cpp`). Drawn in `Source/Hud.cpp`
+the 3D camera's right-stick look stops while the dial is up (`port/3D/frame3d.cpp`). Drawn in `Source/Hud.cpp`
 after the weapon wheel (`PortRadioDial::Draw`).
 
 **RADIO OFF** (mixtape.cpp): the radio's off position after MIXTAPE — next past MIXTAPE tunes it off (the game's
@@ -17152,9 +17152,9 @@ renderer's pose functions (no `Hip`/`Hand`/`Toe`/… substring). Global rest agr
 `Hand` 1.0, ring 1 `Hand` 0.45 / `Thumb1` 0.55, ring 2 `Thumb1` 0.45 / `Thumb2` 0.55, rings 3–4 `Thumb2` 1.0.
 1128 exported vertices now ride finger bones; every weight sum 1, max 4 influences. 13140 tris per ped, unchanged.
 
-**Renderer** (`Source/3D/models3d_draw.cpp`, `JointPose`): the palette had to grow — 47 joints did not fit
-`uBones[32]`. **`uBones[48]`** (GL shader `Source/3D/shader/models.vert.glsl`), `kMaxBones = 48`
-(`Source/3D/vk_models.hpp`), `mBones[48]` (`Source/3D/vulkan3d/model_frame.glsl`), `uBoneLocs[48]`,
+**Renderer** (`port/3D/models3d_draw.cpp`, `JointPose`): the palette had to grow — 47 joints did not fit
+`uBones[32]`. **`uBones[48]`** (GL shader `port/3D/shader/models.vert.glsl`), `kMaxBones = 48`
+(`port/3D/vk_models.hpp`), `mBones[48]` (`port/3D/vulkan3d/model_frame.glsl`), `uBoneLocs[48]`,
 `bones[48 * 16]`, `BuildBones`'s `global[48][16]` / `limit` 48. **Not 64**: the vertex shader already spends ~48
 vec4 on the camera, lamp, light and model uniforms, and 64 mat4 alone is the whole 256-vec4 vertex uniform floor
 of GL 3.3 / GLES 3.0. `JointPose` gained `fingerOpen` (0 shut, 1 a flat hand): a hand on a gun 0; the throwing hand
@@ -17265,7 +17265,7 @@ The user: "możesz jeszcze poprawić model budki telefonicznej, dodać jej chara
     corner bolts on the front ends of the side caps. Builders: `P`/`RADIUS_SCALE`, `tube_final`, `add_cylinder_y`,
     `helix_final`, `add_face_verts` (outward-winding check).
 - **The handset colour was the gang frame on red and yellow phones** (`ReadPhoneLook` in
-  `Source/3D/frame3d.cpp`): `kReddest` over the whole sprite box picked the saturated frame on those remaps
+  `port/3D/frame3d.cpp`): `kReddest` over the whole sprite box picked the saturated frame on those remaps
   (255,0,0 / 255,232,0), so the red phone's handset was painted 1.00, 0.00, 0.00 (the wall colour) and the yellow
   one 1.00, 0.91, 0.00; the blue and green phones took a brown-tan (0.59, 0.50, 0.43). The handset's grip column
   (21 px into the 25 px box, rows 11..17 — `kHandsetGrip = {0.88, 0.40, 0.89, 0.60}`) holds receiver pixels only,
@@ -17358,7 +17358,7 @@ były wyblakłe"):
   rendered (88, 120, 158) against the atlas sprite's (94, 118, 150)); whole-frame chroma statistics of the Vulkan
   and the GL top-down frame match (chroma > 60: 1 617 vs 1 543; mean luma 40.2 vs 38.9). The Vulkan top-down
   skipping the post pass is not the cause (a `REG2_3D_VKTOPPOST` try was invisible in stills).
-- **The lead found at the end of this turn** (`Source/3D/models3d_draw.cpp`, `UploadSpriteTextures`): the texture a
+- **The lead found at the end of this turn** (`port/3D/models3d_draw.cpp`, `UploadSpriteTextures`): the texture a
   billboard samples (`mId`) is **not** the game's sprite art — it is `UpscaleLanczos`-scaled (`SpriteUpscale()`,
   default 4×, `REG2_3D_SPRITEUPSCALE`) **and then blurred** by `BlurPaintTexture(scaled, w·s, h·s,
   PaintBlurSigma()·s)` (`PaintBlurSigma()` default 0.55 source texels, `REG2_3D_CARBLUR`), the car-paint lacquer
@@ -17383,7 +17383,7 @@ były wyblakłe"):
   semaphores 1.2, sync2/dynamic rendering 1.3); the requested version stays 1.1 for Android.
 
 **State for tomorrow:** HEAD `7cbc7e4e8` (the parallel session's t493 plan/status handoff in
-PLAN-GTA2-RECOMPILED.md §0); her uncommitted edits in `Source/3D/frame3d.cpp` and `Source/Hud.cpp` are in the tree
+PLAN-GTA2-RECOMPILED.md §0); her uncommitted edits in `port/3D/frame3d.cpp` and `Source/Hud.cpp` are in the tree
 — not touched by this turn. Docs touched: this entry, `PLAN-3D.md` (`- 494:`), `README-3D.md` (the top-down
 billboard texture note under the sprite upsample row).
 
@@ -17397,7 +17397,7 @@ the user and this session worked on since turn 466 (weapons, ped shoulders, hand
 
 | turn | what | where |
 |---|---|---|
-| 466 | weapons at life size: `SCALE = 0.72` about the fist in `build_weapon.py` (`posed()`, `SUPPORT_POSED`, applied in `finish()`), the left arm's four numbers re-solved for the 4.2 cm SUPPORT reach in `models3d_draw.cpp` (`kTwoHandCarry[1]`/`kTwoHandAim[1]`) and `pedpose.py` (palm 0.04 / 0.06 mm off); shotgun stock `WRIST6` 39 → 27 mm, flamethrower `GRIP8` off the belly tank, wpn_1/9/10 guards 14 mm | `tools/models/blender/build_weapon.py`, `Source/3D/models3d_draw.cpp`, `tools/models/pedpose.py` |
+| 466 | weapons at life size: `SCALE = 0.72` about the fist in `build_weapon.py` (`posed()`, `SUPPORT_POSED`, applied in `finish()`), the left arm's four numbers re-solved for the 4.2 cm SUPPORT reach in `models3d_draw.cpp` (`kTwoHandCarry[1]`/`kTwoHandAim[1]`) and `pedpose.py` (palm 0.04 / 0.06 mm off); shotgun stock `WRIST6` 39 → 27 mm, flamethrower `GRIP8` off the belly tank, wpn_1/9/10 guards 14 mm | `tools/models/blender/build_weapon.py`, `port/3D/models3d_draw.cpp`, `tools/models/pedpose.py` |
 | 473 | flamethrower `wpn_8` rebuilt from the icon's pixel spans (vented shroud, nozzle, wedge-nosed belly tank, dome fore grip, gas pipe + valve, straight hose, slanted grip); no pilot flame; 422 → 674 tris, 7 → 6 materials | `build_weapon.py` (`wpn_8` block) |
 | 481 | ped shoulders: the ball on each `UpperArm` joint → a deltoid loft that starts inside the shirt's shoulder shelf (`Chest`/`Shoulder`/`UpperArm` blended weights; `SHIRT_PROFILE` top rings 0.0500/0.0474); the hand: a flattened palm + four fingers round the weapon's grip channel + a thumb, gloves a palm-shaped shell; 11844 → 13140 tris | `tools/models/blender/build_ped.py` |
 | 489 | finger bones: 20 new joints (`Index1/2`, `Middle1/2`, `Ring1/2`, `Little1/2`, `Thumb1/2` per hand; 27 → **47 bones**), per-ring weights, skinning palette 32 → **48** (`uBones[48]`, `kMaxBones = 48`, `mBones[48]`, `uBoneLocs[48]`, `bones[48 * 16]`), `JointPose` `fingerOpen` (shut on a gun, 0.55 on a bare hand, opens on a throw release, 0 on a punch) mirrored in `pedpose.py` | `tools/models/peds.py` (`_finger_bones`), `build_ped.py`, `models3d_draw.cpp`, `pedpose.py`, `models.vert.glsl`, `vk_models.hpp`, `vulkan3d/model_frame.glsl` |
@@ -17633,7 +17633,7 @@ opisać, chcę się pozbyć tego rwania kamery".
 - **What jerked.** In the top-down view the picture is drawn from the game's own camera (`gViewCamera->mCurPos`): it
   leads a driving car by `Camera::ApplyCarVelocityCameraOffset` (180–240 units of screen radius, `Camera.cpp`),
   lags a running character (the `smooth_1` follow), pans on foot and stops at the map edge — so the character is
-  off the screen centre, more so the faster he moves. `SwoopCamera()` (`Source/3D/frame3d.cpp`) blended the camera
+  off the screen centre, more so the faster he moves. `SwoopCamera()` (`port/3D/frame3d.cpp`) blended the camera
   around the character's `focus` and placed the eye **straight above `focus`** at t = 0, the height and lens taken
   from `CurrentTopDownPose()` only. On the first 3D frame the whole street therefore snapped sideways by the 2D
   camera's lead/lag (the same in reverse on the climb: the dive ended above the character and the top-down frame
@@ -17702,14 +17702,14 @@ and the settings are not yet reduced to ON/OFF — that is the first thing for t
   partly cloudy / overcast). `Current()` adds the slow breathing (cloud ±0.04, fog ±16 %) so a settled stage still
   moves. `EffectiveVec()` is what the visuals read: `REG2_3D_WEATHER=<preset>` reads the pass's state back,
   `REG2_3D_FOG` / `REG2_3D_WET` override the vector (pulling cloud/sun along so the picture stays logical).
-- **`Source/3D/pass3d.{hpp,cpp}`: external continuous state.** `SetWeatherState(const WeatherState&)`; while set,
+- **`port/3D/pass3d.{hpp,cpp}`: external continuous state.** `SetWeatherState(const WeatherState&)`; while set,
   `UpdateWeather` takes the handed state as it is instead of blending towards a `kPresets` entry and the 3-minute
   `auto` cycle is off (the pass's own lightning envelope, bolt seed and thunder queue still run on top of
   `mStorm`). `SetWeather(name)` clears the external state again. `port/src/weather.cpp` now includes the real
-  `Source/3D/pass3d.hpp` (the hand-declared subset moved out) and calls `PortPass3D::SetWeatherState` from
+  `port/3D/pass3d.hpp` (the hand-declared subset moved out) and calls `PortPass3D::SetWeatherState` from
   `PushPass3D()` in both `DrawTopDown` and `Add3D` (was `SyncPass3D`), with `SetFogScale(1.0f)` — the simulation
   hands absolute densities.
-- **`Source/3D/shader/sky.frag.glsl`:** a closed deck hides the sun disc completely (`sunClear` now multiplied by
+- **`port/3D/shader/sky.frag.glsl`:** a closed deck hides the sun disc completely (`sunClear` now multiplied by
   `1 − 0.95·smoothstep(0.50, 0.80, uClouds)`), on top of the cloud sampled at the sun's spot: no bright sun while
   overcast, raining or storming in the 3D sky (GL and Vulkan, shared shader).
 - **Verified this turn:** `sh tools/build3d.sh --target gta2` links (`release/release-linux/reG23D`). NOT verified
@@ -17734,7 +17734,7 @@ and the settings are not yet reduced to ON/OFF — that is the first thing for t
    the Weather section) and PLAN-3D.md.
 
 State: HEAD at the start of this turn `694fff43f` (t501). Files changed by this turn: `port/src/weather.cpp`,
-`port/src/weather.hpp`, `Source/3D/pass3d.cpp`, `Source/3D/pass3d.hpp`, `Source/3D/shader/sky.frag.glsl`,
+`port/src/weather.hpp`, `port/3D/pass3d.cpp`, `port/3D/pass3d.hpp`, `port/3D/shader/sky.frag.glsl`,
 `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/PLAN-3D.md`; the other sessions' staged/unstaged edits
 (phone, doors, fonts, music, etc.) were left out of the commit.
 
@@ -17811,7 +17811,7 @@ front tyre or the seat must stop following the loft's chord grid) before `door_a
 
 The user: "coś jest nie tak, strasznie szarpie kamerą podczas jazdy" (3D view, behind the wheel).
 
-- **What was wrong** (`Source/3D/frame3d.cpp`, the chase block in `PresentTpp`):
+- **What was wrong** (`port/3D/frame3d.cpp`, the chase block in `PresentTpp`):
   - The yaw follow was a per-frame factor, `sYaw += diff * kChaseFollow` (`kChaseFollow = 0.09`), and the mouse
     orbit decay `sOrbit *= 1 - (0.004 + 0.030 * speed)` was per-frame too: at the 144 Hz vsync frame rate the
     follow closed in 0.1 s against 0.33 s at the original 30 Hz, and every change of the frame time changed the
@@ -17898,17 +17898,17 @@ dark shadow blob shifted below it, away from the car ("w 3d cień wraca i dział
   Classic 2D draws the sprite flat on its base (the game's own draw layer) and its card shadows sit at the object.
 - **The fix — a car or a body casts its 3D model's shadow in the top-down 3D view** (the same model silhouette the
   3D view casts; the colour picture stays the game's sprite):
-  - `Source/3D/models3d_draw.{hpp,cpp}`: new `Instance::mShadowOnly` (default false) and `SetLastShadowOnly(bool)`
+  - `port/3D/models3d_draw.{hpp,cpp}`: new `Instance::mShadowOnly` (default false) and `SetLastShadowOnly(bool)`
     for the instance just added; `Draw` skips `mShadowOnly` instances in the colour (and mirror) pass, so they are
     only drawn into the sun's depth maps and the lamp tiles.
-  - `Source/3D/frame3d.cpp` `HideSprite`: in the top-down 3D view (`sTopDown3D`), a car or a char with a 3D model
+  - `port/3D/frame3d.cpp` `HideSprite`: in the top-down 3D view (`sTopDown3D`), a car or a char with a 3D model
     (`FindCar` / `FindPedByOrdinal` >= 0, unless `REG2_3D_SPRITES` / `REG2_3D_TOPDOWN3D` forced the stand-ins — the
     new global `sSpritesForced`, read once in `PollToggle`) gets its sprite billboard added with `castsShadow = false`
     (the `addBillboard` lambda takes a second `castsShadow` argument) and then its model added normally and marked
     `SetLastShadowOnly(true)`. The view-change dissolve is held at 1 for those (`modelBlend = 1`; the sprite is the
     picture, the model is only its shadow), and the aimed-car HUD note (`NoteTppCar`) is skipped in the top-down
     view. TPP is unchanged (`shadowModel` false there: the models draw as before, sprites only in the swoop).
-  - `Source/3D/shader/models_sprite.vert.glsl`: when the camera looks straight down
+  - `port/3D/shader/models_sprite.vert.glsl`: when the camera looks straight down
     (`lying = smoothstep(0.80, 0.95, clamp(-uFwd.z, 0, 1))` — 1 in the top-down view, 0 in TPP) the card's centre
     drops by half its height minus 0.02 (`centre = uCentre - vec3(0, 0, lying * (uSize.y * 0.5 - 0.02))`): the
     billboard lies on the sprite's own base layer (its road footprint) with no parallax from the elevated card, and
@@ -17935,7 +17935,7 @@ dark shadow blob shifted below it, away from the car ("w 3d cień wraca i dział
 
 The user: sprites in the top-down view have the wrong colours, some cars are washed out.
 
-- **What was wrong.** `UploadSpriteTextures` (`Source/3D/models3d_draw.cpp`) built every sprite's *billboard* texture
+- **What was wrong.** `UploadSpriteTextures` (`port/3D/models3d_draw.cpp`) built every sprite's *billboard* texture
   as `UpscaleLanczos` × 4 **and then `BlurPaintTexture`** (σ 0.55 source texels × scale, `REG2_3D_CARBLUR`) — the
   lacquer blur written for the 3D car models' paint (turn 260), which the car sheet (`UploadCarSheet`) carries on its
   own. The billboard pass, the top-down 3D view's billboards (turns 355/486), the 2D ↔ 3D dissolve and every
@@ -17985,7 +17985,7 @@ The user: sprites in the top-down view have the wrong colours, some cars are was
 
 The user: "popraw kamere pojazdu tpp, kamera powinna się obracać względem centrum pojazdu a nie gdzieś przed".
 
-- **What was wrong** (`Source/3D/frame3d.cpp`, `PresentTpp`): LOOK AHEAD moved the focus itself ahead of the car
+- **What was wrong** (`port/3D/frame3d.cpp`, `PresentTpp`): LOOK AHEAD moved the focus itself ahead of the car
   (`PortCameraExtras::LookAhead(&focus.mX, &focus.mY, sChaseHeading, sChaseSpeed)` up to 1.2 blocks along the heading
   at top speed) before `BuildCamera`. The focus is the spring arm's pivot: the eye (`focus - fwd * distance`), the
   wall clearance, the ramp pitch and the mouse orbit were all measured from that shifted point, so in a driving car
@@ -18018,7 +18018,7 @@ The user: "popraw kamere pojazdu tpp, kamera powinna się obracać względem cen
 
 The user: sprites in the top-down view have the wrong colours, some cars are washed out.
 
-- **What was wrong.** `UploadSpriteTextures` (`Source/3D/models3d_draw.cpp`) built every sprite's *billboard* texture
+- **What was wrong.** `UploadSpriteTextures` (`port/3D/models3d_draw.cpp`) built every sprite's *billboard* texture
   as `UpscaleLanczos` × 4 **and then `BlurPaintTexture`** (σ 0.55 source texels × scale, `REG2_3D_CARBLUR`) — the
   lacquer blur written for the 3D car models' paint (turn 260), which the car sheet (`UploadCarSheet`) carries on its
   own. The billboard pass, the top-down 3D view's billboards (turns 355/486), the 2D ↔ 3D dissolve and every
@@ -18073,7 +18073,7 @@ The user: "ta płynna podmiana spriteów na modele bardziej szkodzi niż pomaga,
   was drawn twice — a sprite card and a model in the same place at complementary alpha — and read as a ghost sliding
   over itself. And the veil of turn 468 was a radial zoom smear + warm wash, which blurs the edges least where the
   eye is (the centre), so the ghosts stayed in plain sight.
-- **The cut** (`Source/3D/frame3d.cpp`): `ViewTransitionModelBlend()` now returns 0 or 1 —
+- **The cut** (`port/3D/frame3d.cpp`): `ViewTransitionModelBlend()` now returns 0 or 1 —
   `sSwoop >= kModelSwapSwoop`, `kModelSwapSwoop = 0.33f`. That is exactly where the sprite cards stop matching the
   2D frame: `models_sprite.vert.glsl` lays a card flat in the map plane while `-uFwd.z` ≥ 0.95 (`lying`), which
   holds until the dive's eased clock reaches e = 0.21 (swoop 0.33); past it the cards stand up. The
@@ -18212,7 +18212,7 @@ out in `port/packaging/deps.sh`, `port/android/deps.sh`, `port/web/deps.sh`, `po
 | OpenAL Soft | 3D sound (`compat/src/miles3d.cpp`, loaded at run time) | 1.25.2 | 1.25.2 | up to date |
 | libarchive | first-start setup: disc images and archives (`port/setup/install.cpp`) | 3.8.11 | 3.8.11 | up to date |
 | unshield | first-start setup: InstallShield cabinets | 1.6.2 | 1.6.2 | up to date |
-| zlib | PNG captures (`Source/3D/pass3d.cpp`) and libarchive's dependency | 1.3.2 | v1.4 (2026-11-05) | 1 release behind |
+| zlib | PNG captures (`port/3D/pass3d.cpp`) and libarchive's dependency | 1.3.2 | v1.4 (2026-11-05) | 1 release behind |
 | xz (liblzma) | libarchive's dependency | 5.8.4 | v5.8.5 (2026-12-03) | 1 release behind |
 | llvm-mingw (toolchain) | Windows / Android-host cross build | 20261020 | 20261215 | 2 releases behind |
 | ANGLE (mmozeiko/build-angle) | Windows GLES-on-D3D11 DLLs (`libEGL.dll`, `libGLESv2.dll`) | 2026-11-29 | 2026-12-20 | 3 builds behind |
@@ -18349,7 +18349,7 @@ point instead of at the listener.
 - `Source/sound_obj.cpp`: `AddSampleToRequestedQueue` copies `mnVolume` into `mnEmittingVolume` only when the listener
   is not the camera (or for 2D samples): the TPP path hands over the emitting volume. `ProcessActiveQueues` sends the
   source's height (`position.mZ`, relative to the game listener's plane) in the TPP mode and 0 in top-down.
-- `Source/3D/frame3d.cpp`: `UpdateSoundListener` passes `height = camera.mEye.mZ − baseZ` (baseZ from
+- `port/3D/frame3d.cpp`: `UpdateSoundListener` passes `height = camera.mEye.mZ − baseZ` (baseZ from
   `pPed->get_cam_z()` / `pCar->GetXYZ`, the game's own listener z), so the listener's height is over the street level,
   not its absolute coordinate; the `REG2_3D_SOUNDDBG=1` line adds `spatial %d`.
 - `port/src/net_hooks.hpp`: declaration of `port_Sound3DSpatial()`.
@@ -18521,7 +18521,7 @@ page in ON FOOT and IN A CAR with the Xbox and PlayStation pictures, the help li
   uniforms (~30 per draw) and the per-mesh vertex-attribute block (~12 calls) — three passes a frame (the near
   shadow pass, the reflection pass, the colour model pass). Measured through `REG2_3D_PROF` on a quiet machine: those
   three scopes cost 0.80 + 0.76 + 0.36 ms a frame.
-- **The change** (`Source/3D/models3d_draw.cpp`): a new `bool sModelSkipGl` raised for the length of `Draw` by a
+- **The change** (`port/3D/models3d_draw.cpp`): a new `bool sModelSkipGl` raised for the length of `Draw` by a
   `SkipGlScope` when `VulkanOnly()` is on; `ModelUniform1f/2f/3f/4f/Matrix4fv` and the per-mesh
   `glBindBuffer`/`glEnableVertexAttribArray`/`glVertexAttribPointer` block skip their driver calls while it is set.
   The wrappers still record every value into `sUniformRecord` (`RecordUniform`), which is what `CaptureModelDraw`
@@ -18531,7 +18531,7 @@ page in ON FOOT and IN A CAR with the Xbox and PlayStation pictures, the help li
   without binding its texture and wrote into whatever was bound before — the phone booth and the cars came out with
   the wrong texture (shack zone of the frame diff 2.08/255 against a 0.04–0.40 noise floor). The binds are back and
   the picture matches the baseline on static geometry (street zone 0.001, phone booth 0.041).
-- **`CompositeVulkanFrame` names its texture unit** (`Source/3D/pass3d.cpp`): `glActiveTexture(GL_TEXTURE0)` before
+- **`CompositeVulkanFrame` names its texture unit** (`port/3D/pass3d.cpp`): `glActiveTexture(GL_TEXTURE0)` before
   `glBindTexture(sVkFrameTex)`. It relied on the model pass leaving unit 0 active; with the pass's GL calls skipped
   the upload landed on a foreign unit and the whole 3D picture came out as the clear's sky (measured: the frame
   was sky-only while the backend shot was correct).
@@ -18910,7 +18910,7 @@ DISPLAY MODE, VSYNC, FRAME LIMIT, UNLIMITED rounder, still legible. FONTS = ORIG
 The user: choosing another level in the menu and playing teleported him somewhere else — different textures and
 collision — "something somewhere shifts the picture".
 
-- **What was wrong.** `PortFrame3D::BakeWorld` (`Source/3D/frame3d.cpp`) bakes once per process: it returns early on
+- **What was wrong.** `PortFrame3D::BakeWorld` (`port/3D/frame3d.cpp`) bakes once per process: it returns early on
   `sWorldBaked` and nothing ever cleared it. `PortWorld3D::Reset()` (the reset the map change was written for,
   `world3d.cpp`) had no caller at all, so after the first level every later level (a new game from the frontend,
   RETRY, a loaded save — all call `InitializeGame` again) kept the first map's mesh, tile textures and the solid
@@ -18944,7 +18944,7 @@ view; GL and Vulkan; classic 2D untouched).
   seams. 1 782 sides match a neighbour's edge (mean RGB edge difference 0.026, threshold 0.05), 1 162 sides repeat
   with themselves, 641 are open. A naive per-tile relief breaks at every tile border: even on matched seams the
   pointwise luminance mismatch reaches 0.085 (median of the max along the seam), up to 0.64.
-- **New module `Source/3D/tile_relief.{hpp,cpp}`** (no GL, called from `PortWorld3D::Build`): luminance height per
+- **New module `port/3D/tile_relief.{hpp,cpp}`** (no GL, called from `PortWorld3D::Build`): luminance height per
   tile, seam classification from the tile pixels, an edge-centric consensus over the side graph (24 passes) so the
   borders of linked sides converge to one shared height profile (residual mean 0.0014, max 0.0607 of 0..1), the
   profile ramped 4 texels into each tile, then a tangent-space normal map (height scale 0.05 cell). 626 tiles get a
@@ -18954,7 +18954,7 @@ view; GL and Vulkan; classic 2D untouched).
   when it matches nothing). The albedo and the relief share that padding, so sampling across a tile edge never
   leaves the real art. Water tiles keep their raw 64x64 texture (SceneWater owns their normal; the sea ring repeats
   their UVs). 889 of 890 tiles are padded in `bil`.
-- **Shaders.** `Source/3D/shader/world_frag_main.glsl` (shared GL/Vulkan): the tile UV is remapped into the padded
+- **Shaders.** `port/3D/shader/world_frag_main.glsl` (shared GL/Vulkan): the tile UV is remapped into the padded
   interior, the tangent frame comes from `dFdx/dFdy` of the world and UV (so the tile rotation/flip flags work
   unchanged), the normal map perturbs only the `Shade` normal (AO, `gFacetNormal`, the wet mask keep the geometric
   one), fades out when a tile texel drops below ~1.5 screen pixels, and the parallax slide (`REG2_3D_PARALLAX`,
@@ -19047,7 +19047,7 @@ the game may stay in assets, keep the bump/parallax (tile relief) but in a folde
   `normal_sheet.png` (1.1 MB), `height_sheet.png` (434 KB), `index.csv`; `.gitignore` whitelists the new path and
   the old `assets/atlases/tile_relief/` rules are gone. `assets/atlases/` now holds only the runtime `.rgba` sheets
   the game loads (`details`, `ped_skin/cloth/hair/leather`, `veg`). `tools/atlas/tile_relief_sheet.py`'s usage lines
-  and README-3D's `REG2_3D_DUMPBUMP` row name `assets/relief/`. The relief code (`Source/3D/tile_relief.*`,
+  and README-3D's `REG2_3D_DUMPBUMP` row name `assets/relief/`. The relief code (`port/3D/tile_relief.*`,
   `world3d.cpp`, the shaders) is unchanged.
 - **No game graphics in assets**: removed `assets/atlases/veg.png` (the authoring preview of `veg.rgba`, untracked
   junk) and, from the runtime folder the game runs from, the 155 MB of sprite-sheet pages a `build_atlases.py` run
@@ -19087,7 +19087,7 @@ podnieść jakość oświetlenia?"
   solid block under a surface up by about half a cell and a binary hit test reads 0 on every street. The bake is one
   pass per map (when the level's blocks change): **4.0–4.6 ms** for 513×513×17 texels with the sky march.
   Nothing else reads `oUp.g` (`SceneOcclusion` and the GL scene shader take `.r`).
-- **`SceneSkyVisibility(world)`** (`Source/3D/shader/lighting.glsl`, next to `SceneOcclusion`, inside the Vulkan AO
+- **`SceneSkyVisibility(world)`** (`port/3D/shader/lighting.glsl`, next to `SceneOcclusion`, inside the Vulkan AO
   block): `clamp(textureLod(uAoUp, (world·2 + 0.5) / uAoGrid, 0.0).g, 0, 1)`, 1.0 with no volume (AO off, classic
   preset). Read **0.75 cells along the normal**: the volume marks a building's inside solid (sky visibility 0) and
   a wall's own surface sits on that boundary, so the open-air value is the one the wall can see.
@@ -19100,7 +19100,7 @@ podnieść jakość oświetlenia?"
   or a passage under a deck far less sky. `uAmbientSky`/`uAmbientGround` are expressed relative to the level's flat
   ambient, so the level's own night ambient dims them with the picture. The old `hemiUp` in `sunBounce` became
   `clamp(n.z, 0, 1)` (same value).
-- **`SunForState`** (`Source/3D/frame3d.cpp`): the night-only hemisphere replaced by a sky/ground irradiance pair —
+- **`SunForState`** (`port/3D/frame3d.cpp`): the night-only hemisphere replaced by a sky/ground irradiance pair —
   sky `night {1.30,1.48,1.98}` (moonlit blue), `dusk {1.85,1.42,0.96}` (warm afterglow), `day {1.50,1.58,1.72}`
   (cool daylight); ground bounce `night {0.42,0.41,0.38}`, `dusk {0.98,0.74,0.46}`, `day {0.82,0.74,0.60}`; both
   take the sun's tint and the weather. `sun.mAmbientHemi = sHemiScale` (the GI weight, default **1.0**;
@@ -19136,7 +19136,7 @@ podnieść jakość oświetlenia?"
   `uSkyColour`, plus 0.035 flat). Measured TPP, hour 12 clear sky, `REG2_3D_WET=storm` 5 s then `REG2_3D_WET=0` vs
   the same view 100 s later (dry): roadside paving 97.9 → 124.3 (−21 %), road 83.0 → 94.4 (−12 %, the sky sheen
   gives part back), wall 23.3 → 25.4 (−8 %).
-- **Rain splashes** (`Source/3D/models3d_draw.cpp`, `weather.cpp`): effect slot 9 is a ripple ring (`MakeEffectPixels`,
+- **Rain splashes** (`port/3D/models3d_draw.cpp`, `weather.cpp`): effect slot 9 is a ripple ring (`MakeEffectPixels`,
   `kEffectSlots` 10); `AdvanceRain` spawns one when a drop reaches the ground (22 % chance, max 120, life 0.26–0.40 s,
   size 0.34–0.60 cells, spreading to 2× as its alpha falls (1 − u)², additive, flat) and lets the last ones fade after
   the rain stops; `DrawTopDownRain` draws 26 hash-placed rings on the atlas ripple cell (`kRippleCell` 13). Seen in
@@ -19243,7 +19243,7 @@ club, while the top-down view has no vegetation there — "zweryfikuj to".
     (`CollectWaterTextures` already notes the new `STexture` objects), so after a level switch the new district's
     tile could reuse an old `STexture` address and inherit the previous district's cut-out/object/foliage answer
     (the same class of bug as the sprite texture cache fixed in turn 545).
-- **The fix** (`Source/3D/world3d_bake.cpp`):
+- **The fix** (`port/3D/world3d_bake.cpp`):
   - `tileIsFoliage` now requires the opaque pixels to cover at least a fifth of the tile (`opaque * 5 >= total`,
     still under half: `opaque * 2 < total`), and rejects saturated green (`g - b <= 40`): the canopy tiles are
     27.8–28.2 % opaque, the roof trims 1.2–9.6 % and the neon sign has `g - b = 70.5`, `b = 8`.
@@ -19272,7 +19272,7 @@ own tile and add it inverted, whatever the height of the ceiling, with the bake 
   below level 2 — the map does not store the road under it — so the turn-208 `spanOverGround` and the turn-517
   `deckCeiling` test ("is there ground anywhere in the column?") answered no for every cell of it, the lid's back
   face was culled, and from the street the underside was a few stray quads with the sky between them.
-- **Fix** (`Source/3D/world3d_bake.cpp`, the underside pass): the three narrow gates (`floorNeighbours >= 2`,
+- **Fix** (`port/3D/world3d_bake.cpp`, the underside pass): the three narrow gates (`floorNeighbours >= 2`,
   `spanOverGround`, `deckCeiling`) are gone. A block gets the inverted copy of its lid when it has a top (`hasTop`),
   sits above level 1, is not `lidIsObject` (object art stays an overlay) and there is room under it — `openUnder`:
   the storey below carries no lid and no gradient ramp (`pBelow == NULL || (pBelow->mLid == 0 &&
@@ -19305,7 +19305,7 @@ from memory.
   (`Instance::mFade`), but no lifetime fade: a car or a body appeared at full opacity the first frame the game handed
   its sprite to `HideSprite` and vanished the first frame the game did not draw it (sprite removed from its grid view
   box / the game dropped it from memory). The models popped in and out of the street.
-- **The fix (`Source/3D/models3d_draw.hpp`, `Source/3D/models3d_draw.cpp`, `Source/3D/frame3d.cpp`).**
+- **The fix (`port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`).**
   - `Instance` gained `mFadeKey` (the game `Sprite*` the model stands for), `mSmoothFade` (0 invisible .. 1 solid) and
     `mGhost`. `SetLastFadeKey(p)` is called right after the car `AddCar` and the non-player ped `AddPed`/`AddPedLying`
     calls in `HideSprite`. The player's own body is left untagged so a player warp/teleport never fades him.
@@ -19398,7 +19398,7 @@ last frontend-fix leftover beside the PS1 skin (P1.2) and checked the build rest
   neighbour, never another wall of the same block; and partial shapes (`0xD4..0xF4`) plus diagonal walls
   (`0xB4..0xC0`) with tile 0 collision kept their holes (the partial branch required a tile, the face loop skipped
   every diagonal block that had captured geometry).
-- **The fix** (`Source/3D/world3d_bake.cpp`, bake only — no map/style data or collision code touched):
+- **The fix** (`port/3D/world3d_bake.cpp`, bake only — no map/style data or collision code touched):
   - `faceCollides(word)` = `(word & (block_face::wall | block_face::bullet_wall)) != 0 && (word & block_face::flat) == 0`;
     `wordWall = faceCollides(word)` (flat words keep their original behaviour, the facade-gap repair is unchanged).
     The bake's wall-tile statistics and `REG2_3D_WALLCHECK` use the same predicate.
@@ -19448,7 +19448,7 @@ lacquer instead of a texture. This turn did 1, 2 and 4.
 - **Sprite colours (top-down 3D).** In the top-down 3D view the sprite cards go through the shared `Shade()`, which
   adds the 3D view's own light on top of the 2D renderer's sum: the sun's shape and shadow (`SceneSunTerm`),
   the GI hemisphere sky/ground (`uAmbientSky`/`uAmbientGround`), the sun bounce, the `uSunColour` tint and
-  `FogAndFade`. `Source/3D/shader/lighting.glsl` `Shade` took a ninth argument `plain` (the 8-argument overloads
+  `FogAndFade`. `port/3D/shader/lighting.glsl` `Shade` took a ninth argument `plain` (the 8-argument overloads
   forward 0): with `plain` 1, the ambient is the flat `uAmbientLight` (no GI), the shape is 1 (no shadow query),
   no sun bounce, `uSunColour` is mixed out and the specular is off — `art · (uAmbientLight + moving lamps)`, the
   classic 2D renderer's own sum. `models_sprite.frag.glsl` branches on a new `uSpritePlain` uniform for the
@@ -19514,11 +19514,11 @@ The user's review of the bake: `sCollisionWallFill` / `faceCollides(word)` alrea
 but the bake still invented geometry outside that rule. This turn narrows the default bake to that rule and moves
 the rest behind diagnostic switches.
 
-- **What still violated the rule** (`Source/3D/world3d_bake.cpp`): (1) whole boxes for `sHoleBits` cells after the
+- **What still violated the rule** (`port/3D/world3d_bake.cpp`): (1) whole boxes for `sHoleBits` cells after the
   main pass (`ContinueCapture`, top/underside/sides from fallback tiles), (2) the facade `gapFace` repair on a
   neighbour's wall word, (3) the lid underside pass (`undersides`), (4) the per-cell paving plane (`sPaveCells`,
   default on), and (5) the fallback floor quads from `sFloorBits` in `world3d.cpp` (`sGroundVbo`).
-- **The fix** (`Source/3D/world3d_bake.cpp`): the only added walls remain
+- **The fix** (`port/3D/world3d_bake.cpp`): the only added walls remain
   `faceCollides(word) && (word & block_face::tile_idx_mask) == 0` (map border `x/y == 0 || 255` and `solidAt`
   neighbours still skipped); the partial-shape branch also requires `faceCollides` when its word has tile 0. The
   non-wall patches are now off by default and only run through diagnostic opt-ins, read once per bake:
@@ -19592,7 +19592,7 @@ sees the level-2 lid plane (`tile 546`, a cut-out road tile with `mArrows != 0` 
 a transparent/black gap, or straight through the cell; peds and cars stand on the plane with no thickness under
 them. Asked to keep the level-3 lattice/mesh above and only give the carriageway a textured underside at runtime.
 
-- **Detection** (`Source/3D/world3d_bake.cpp`, per-block loop, after the tree skip): `REG2_3D_ROADSLAB` default on
+- **Detection** (`port/3D/world3d_bake.cpp`, per-block loop, after the tree skip): `REG2_3D_ROADSLAB` default on
   (`=0` disables). A candidate is `level > 1`, `mArrows != 0`, a lid tile, flat slope bits (`0` or `0xFC`, no
   ramps), no vertical wall in the game's own capture `[before, after)` (four side boxes tested with
   `CoveredBox(before, after, ...)`) and no full support below (the level-1 block has both a lid and a `wall` side
@@ -19638,7 +19638,7 @@ fixes a crash found while testing (the API `quit` segfault).
   (remap 0), and the red/blue light bar is the model's own 3D piece (`add_roof_extras`). All 83 cars rebuilt;
   `modelsheet` views of 12/36/46 before and after are identical apart from the 12's top; `carcheck.py --only 12`
   0 flagged.
-- **Roof-band analysis fallback** (`Source/3D/models3d_draw.cpp`, `BuildCarMaterialMap`): the Cop Car's sprite has
+- **Roof-band analysis fallback** (`port/3D/models3d_draw.cpp`, `BuildCarMaterialMap`): the Cop Car's sprite has
   no glass row at all — its windows are painted in the body colour, so the chroma rule read the whole white cabin
   as glass and the painted light bar split the run in two (`roof 0.000`, band rows 21..21, `model.mCount == 0`).
   New branch: `model.mCount == 0 && found.mCount >= 1 && span >= 7` → the roof band is the inner 72 % of the
@@ -19683,7 +19683,7 @@ were stale (the work they ask for is in the code and verified), and the one meas
 
 - **Item 11 (ped bones) — closed.** The ped models already carry the whole rig the note asked for (49 nodes per
   `ped_*.glb`: pelvis and a three-joint spine, chest, shoulders, upper arms, forearms, hands, four fingers + thumb
-  with two joints each, neck and head, hip/thigh/calf/foot/toe) and `JointPose` in `Source/3D/models3d_draw.cpp`
+  with two joints each, neck and head, hip/thigh/calf/foot/toe) and `JointPose` in `port/3D/models3d_draw.cpp`
   has a branch for every one of them — stride with a skewed step, arm swing against the leg, shoulder and spine
   twist (`MatTwistAndRoll`), wrist and finger poses, the weapon classes (one-handed, two-handed, thrown, paired),
   `JointAnim`'s guard blend and `ProneAnim`'s lying poses. Nothing to add.
@@ -19729,7 +19729,7 @@ were stale (the work they ask for is in the code and verified), and the one meas
   libc `free`). Cause found in `frame3d.cpp`: the API `quit`, the self-test's frame limit and done paths and the
   top-down audit end call `exit(0)` **straight from a game frame / the API worker thread**, so `main()` never
   reaches the `port_ShutdownAudio()` that turn 564 put before `SDL_Quit`, and `exit()` tears the mixer's statics
-  down under a still-running audio thread. New `ExitNow(int)` (`Source/3D/frame3d.cpp`, right above
+  down under a still-running audio thread. New `ExitNow(int)` (`port/3D/frame3d.cpp`, right above
   `AdvanceScript`): `port_ShutdownAudio()` then `exit(code)`, and all four `exit(0)` sites go through it. Measured:
   three consecutive hidden Vulkan runs (`/tmp/reg2_vk`, API `quit` — the direct-exit path) all exit 0, no new cores
   in `coredumpctl`; build clean.
@@ -19759,7 +19759,7 @@ by that commit).
 The user: why are vehicle sprites in the top-down view smeared? They are used for lacquering, but in top-down the
 original sprite is wanted, not the one turned into lacquer.
 
-- **Where the lacquer got into the top-down card.** `AnalyzeCarSpritePaint` (`Source/3D/models3d_draw.cpp`) rewrites
+- **Where the lacquer got into the top-down card.** `AnalyzeCarSpritePaint` (`port/3D/models3d_draw.cpp`) rewrites
   the pixel buffer it is handed in place: every paint-class pixel is replaced by the flat paint base × a Gaussian
   2.2-blurred shade field (plus a sheen). The car-paint path (`EnsureSpriteEntry(key, true)`, called by
   `CarPartSamples`/`CarPaintSample`/`CarSheetTexture`) ran that on `SpriteTex::mSource`. In the top-down 3D view
@@ -19938,7 +19938,7 @@ open items.
 The user asked whether the graphics can still be pushed, naming the water shader and the particle effects. Both were
 taken on in one pass:
 
-- **Water (`Source/3D/shader/core.glsl`, `SceneWater`).**
+- **Water (`port/3D/shader/core.glsl`, `SceneWater`).**
   - **Rain rings.** While the weather keeps the surfaces wet (`uWet`, the value turn 552 already feeds the world
     shader from the weather's rain with its drying tail), the water gets a grid of expanding raindrop rings: a
     stateless hash (`SceneWaterHash`) gives every 0.62-cell slot its own drop period (0.85–1.60 s) and lifetime
@@ -19953,7 +19953,7 @@ taken on in one pass:
     (the 1024-scaled UV form the code already used), weights 0.40 centre / 0.15 per arm — ~1.5 reflection texels, so
     the pixels that showed on steep reflected walls are gone and the reflection smears slightly more vertically,
     as a rippled surface does.
-- **Particle effects (`Source/3D/frame3d.cpp`, `HideSprite` → `AddEffect`).**
+- **Particle effects (`port/3D/frame3d.cpp`, `HideSprite` → `AddEffect`).**
   - The explosion fireball quads mapped from the game's particle sprites (frames 20..36, 56..72, 147..163) used one
     constant orange tint and alpha for the whole sequence; now each sequence gives a 0..1 time `t` (frame / 16) that
     drives the quad: white-hot at the start (`col` 1, 0.93, 0.72), orange through the boil, deep red and thin at the
@@ -20248,7 +20248,7 @@ All 83 models rebuilt:
   plane (upright on the screen everywhere) while its centre moved radially inward with the drop — a dash sliding
   across the picture. The drops also lived in the 3D view's ±11-cell box up to 11 cells high, above the top-down
   eye at z 9, so most of them never appeared.
-- **The fix** (`port/src/weather.cpp`, `port/src/weather.hpp`, `Source/3D/frame3d.cpp`):
+- **The fix** (`port/src/weather.cpp`, `port/src/weather.hpp`, `port/3D/frame3d.cpp`):
   - `RainVolume` (box centre, half extents, top, `mFromAbove`, eye) replaces the loose `cx, cy, ground` arguments of
     `SpawnDrop`/`AdvanceRain`. When `pFwd[2] < −0.95` the volume is the street rectangle the lens sees (half-height
     `h·tanHalfFov·1.10`, × aspect across; 3.25 × 5.8 cells at h 7, tanHalfFov 0.4225, 16:9) centred on the eye, with
@@ -20375,7 +20375,7 @@ single-sample target (MSAA only exists on the 2D GL renderer) and the BLOOM opti
 `oBloom` attachment, so neither reached the TPP picture. Both now live in the post pass. (The parallel sessions
 took turns 577–585 while this was written; the comments say turn 586.)
 
-- **Post shader (`Source/3D/shader/post.frag.glsl`, compiled for GL and Vulkan).**
+- **Post shader (`port/3D/shader/post.frag.glsl`, compiled for GL and Vulkan).**
   - **FXAA** (`PostFxaa`, first thing after the raw picture is sampled, before the depth of field and the motion
     blur): the four corner lumas give the edge direction, the luma range (`max(0.0312, 0.125·luma)`) leaves flat
     areas untouched, two or four taps blend along the edge (clamped offsets). Enabled by `uFxaa > 0.5`.
@@ -20384,14 +20384,14 @@ took turns 577–585 while this was written; the comments say turn 586.)
     muzzle-flash quads, the sun disc) glow; added as `glow · uBloom · 1.25 / 16`. The reach is
     `(6 + 26 · min(uBloom, 1.6))` pixels of a 1440-high frame (`1 / uTexel.y / 1440`), so the glow keeps its size at
     any resolution. `uBloom <= 0.001` skips the loop entirely.
-- **Values (`Source/3D/pass3d.cpp` `FillPostValues`, `PostValues::mBloom/mFxaa`).**
+- **Values (`port/3D/pass3d.cpp` `FillPostValues`, `PostValues::mBloom/mFxaa`).**
   - `mBloom = 0.22 × PortSettings::Bloom()` (the BLOOM option level 0..5; ENHANCED = 2 → 0.44; 0 = off),
     `REG2_3D_BLOOM=<f>` overrides.
   - `mFxaa` = `PortSettings::AntiAliasing()` (the ANTI-ALIASING option: any MSAA count above 0), `REG2_3D_FXAA=0|1`
     overrides. Both env switches are read every frame, so the API `env` command A/Bs them in one process.
   - New accessors `PortSettings::Bloom()` / `PortSettings::AntiAliasing()` (`port/src/settings.cpp/.hpp`).
   - GL: uniforms `qBloom`/`qFxaa`; Vulkan: `PostFrame` row 14 `mBloomFxaa` — `kPostFrameRows` 14 → 15
-    (`Source/3D/pass3d.hpp`), `PostParams::mRows[15][4]` (`Source/3D/vk3d.hpp`), `vulkan3d/post_frame.glsl`.
+    (`port/3D/pass3d.hpp`), `PostParams::mRows[15][4]` (`port/3D/vk3d.hpp`), `vulkan3d/post_frame.glsl`.
   - The top-down 3D frame runs no post pass (turn 568), so it is untouched; classic 2D keeps its own MSAA/bloom.
 - **Measured** (`sh tools/build3d.sh --target gta2` clean, GL text and Vulkan SPIR-V rebuilt). Hidden GL run
   2560×1440, `bil`, `REG2_3D_TESTFX=1` quads at 44.5 102 (cam auto, yaw 0.9, pitch −0.10, dist 3, hour 13):
@@ -20554,13 +20554,13 @@ from `deea47701` (t591).
 
 - **Size and ownership.** Tracked tree 425 429 lines (cpp/hpp/h/c/py/glsl/js/kts). `Source/` 167 090 lines / 284
   files — decompiled GTA2 (upstream reG2, reccmp targets `9.6f.exe`/`10.5.exe`, shared with upstream merges).
-  `Source/3D/` 45 338 C++ + 3 394 GLSL — the fork's 3D layer (Vulkan + GL, own glTF loader, lighting, weather).
+  `port/3D/` 45 338 C++ + 3 394 GLSL — the fork's 3D layer (Vulkan + GL, own glTF loader, lighting, weather).
   `port/src/` 46 768 (124 files) — gameplay/UI/settings hooks, 624 `GTA2_PORT` guards in `Source/`. `port/net/`
   39 805 — ENet transport, bitstream/protocol, session, server, 8 ctest suites (2 822 lines). `port/renderer/`
   14 947, `port/compat/` 11 077, `port/android` + `port/web` 7 003, `tools/` 27 591 Python (45 files, Blender model
   builders, audits, game API). Fork-owned C++ ≈ decompiled game, ~168k lines each; Linux binary 10.6 MB.
 - **Strengths.** Upstream `Source/` is touched only at registered hooks (`upstream_report.py --check`); new code
-  goes to `Source/3D/` + `port/src/`. `port/net/` is modern and tested (`test_core` 886, `test_encoder` 779,
+  goes to `port/3D/` + `port/src/`. `port/net/` is modern and tested (`test_core` 886, `test_encoder` 779,
   `test_rounds` 412, `test_transport` 195, `test_bot` 173, `test_pacing` 172, `test_link_warning` 119,
   `test_mis2scr.py` 86; `GTA2_GAME=OFF` builds only them). Build-time guards (`ui_translations.py check`,
   `test_build_car.py`, car audits, `gameapi.py` hidden runs). 15 TODO/FIXME/HACK/XXX markers.
@@ -20569,7 +20569,7 @@ from `deea47701` (t591).
   in `Source/`: 178 `goto`, 1 059 `strcpy/strcat/sprintf/memcpy`, 16 `extern` global headers. Fork C++: 1 237
   `reinterpret_cast`, 627 raw alloc/free vs 48 `unique_ptr` and 0 `shared_ptr`, 4 templates. Giant TUs:
   `frame3d.cpp` 9 753, `models3d_draw.cpp` 9 669, `vk3d.cpp` 6 754, `pass3d.cpp` 4 526, `settings.cpp` 3 373,
-  `menu.cpp` 3 313; `Source/3D` includes `Source/` and `port/src/` by relative path. No automated tests for the 3D
+  `menu.cpp` 3 313; `port/3D` includes `Source/` and `port/src/` by relative path. No automated tests for the 3D
   layer or the port UI (verified by hidden runs/stills); no workflow runs `ctest` (CI builds/packages on dispatch
   and tags). Single-threaded game (7 thread uses).
 - **Verdict: no Rust rewrite.** (1) `Source/` exists to match the original EXEs and merge upstream — rewriting it
@@ -20582,7 +20582,7 @@ from `deea47701` (t591).
   protector + auto-var-init, and the next step is fuzzing/sanitizers on the net parsers, not a language change.
   Rust could fit a new standalone sidecar/tool with a C ABI; nothing in the tree needs it.
 - **Worth doing instead (ROI):** 1. `ctest -L net` + an ASan/UBSan build and a fuzz loop over
-  `BitReader`/snapshot decode in CI. 2. split the four giant `Source/3D` TUs. 3. a thin read-only game-state
+  `BitReader`/snapshot decode in CI. 2. split the four giant `port/3D` TUs. 3. a thin read-only game-state
   header for the 3D layer. 4. warnings/clang-tidy for fork code only (`GTA2_WARN_SHORTEN` as a start). 5. unit tests
   for pure 3D functions (tile relief, GLB/JSON loader, day/night curves).
 
@@ -20594,7 +20594,7 @@ write: a smoke plume standing in a doorway or a puff rising through a car cut a 
 thing it touches. A quad now fades over `uSoftFx` cells of the scene depth instead. (Parallel sessions took turns
 587–592 while this was written; the comments say turn 593.)
 
-- **Shader (`Source/3D/shader/models_sprite.frag.glsl`, GL; `vulkan3d/sprite.frag.glsl` + `sprite_frame.glsl`
+- **Shader (`port/3D/shader/models_sprite.frag.glsl`, GL; `vulkan3d/sprite.frag.glsl` + `sprite_frame.glsl`
   for Vulkan, same `SoftFxViewDepth` linearisation as the post pass).** Inside the `uSpriteSoft` branch, after the
   `a < 0.004` cut-out:
   ```
@@ -20724,7 +20724,7 @@ sky colour, and the planar mirror pass ran only while water was in view — on a
 Now a puddle samples the same mirror the water does, and the mirror is rendered for the puddles when no water is
 showing. (Parallel sessions took turns 587–596 while this was written; the comments say turn 597.)
 
-- **Shared mirror sampling (`Source/3D/shader/core.glsl`).** The five-tap premultiplied lookup that lived inside
+- **Shared mirror sampling (`port/3D/shader/core.glsl`).** The five-tap premultiplied lookup that lived inside
   `SceneWater` is now `SceneMirrorReflection(skyRefl, warp)`: screen uv from `gl_FragCoord / uScreenSize`, the warp
   from the caller (a wave normal for water, a slow ripple for a puddle), the same half-size-target blur
   (`blur = (0.0021, 0.0032) · 1024 / screenSize`), the same premultiplied mix and the coverage (`alpha`) fallback
@@ -20830,13 +20830,13 @@ unchanged.
   two-texel grain and the slow mottle of a sprayed coat. Tyre: eight tread blocks per tile with a dark groove, a
   chevron shift across the tread's width (1.5 blocks), a sipe across each block's middle and the rubber's grain.
   Trim: fine grain over a per-row brushed streak and the slow mottle of an aged moulding.
-- **Runtime** (`Source/3D/models3d_draw.cpp`): `sCarDetail[3]` / `CarDetailTile` / `CarDetailPath`, loaded next to
+- **Runtime** (`port/3D/models3d_draw.cpp`): `sCarDetail[3]` / `CarDetailTile` / `CarDetailPath`, loaded next to
   the ped tiles. In `Draw` the same per-range block that picks the ped tile now picks a car tile by `matKind` — tyre
   1 → `car_tyre` with swing 0.40, trim/underbody 4 → `car_trim` 0.20, paint 5 → `car_paint` 0.22 — and `uCloth`
   carries the swing. **A range without a tile re-binds `sDetailTex` (the bumper sheet)**: the model's materials run
   paint, trim, tyre … bumper, so the bar would otherwise read the previous range's tile under `texture(uDetail, vUv)`
   (`uBumper`). `REG2_3D_NOCARDETAIL=1` is the A/B off switch (the procedural fallback stays).
-- **Shader** (`Source/3D/shader/models.frag.glsl`): `tyreMat` is excluded from the sprite-sheet branch (the tyre's
+- **Shader** (`port/3D/shader/models.frag.glsl`): `tyreMat` is excluded from the sprite-sheet branch (the tyre's
   uv is its tread now, not the sheet); a new block samples `uDetail` at a planar projection of `vPaintLocal` picked
   by `vLocalNrm`'s dominant axis for paint (×16, tile = 1/16 unit = 6.25 cm, about a millimetre a texel) and trim
   (×32), and at the wheel's own uv for the tyre with the sidewall masked off by the normal
@@ -20862,7 +20862,7 @@ Handoff item 4 (the smoke pose) and the first half of item 2 (per-finger variati
   opening as one plate — the little finger keeps more of its curl, the index straightens first. The thumb adds an
   opposition across the palm about z (`THUMB_OPPOSE` 0.30 rad at `finger_open` 1, sign mirrored on the left hand) on
   top of its x opening. Both are no-ops at `finger_open` 0, so a hand on a gun, the throw's release ramp and the
-  punch are untouched; the game's `JointPose` in `Source/3D/models3d_draw.cpp` still uses the single `fingerOpen`
+  punch are untouched; the game's `JointPose` in `port/3D/models3d_draw.cpp` still uses the single `fingerOpen`
   (that file was under the parallel t599 light-shaft edit when this landed — the C++ mirror is the next step).
 - **Smoke pose action.** `pedpose.py smoke` renders the cigarette drag (`smoke` 0, 0.25, 0.5, 0.75, 1; pass
   `--outfit 256` to draw the cigarette). Measured: with `SMOKE_POSE`, the cigarette tip (right hand's skinning
@@ -20892,7 +20892,7 @@ rotated wrong.
   alpha, different UVs). `DedupeCapturedFrom` treated them as duplicates and dropped one by `CaptureReadability`,
   which knows nothing about the mode bits — it kept the left word's mode 0 raw copy on 3 of the 4 panels (and the
   right word's mode 0 raw copy on the east wall), so the quadrants lost their rotations.
-- **Fix** (`Source/3D/world3d.cpp`, `DedupeCapturedFrom` + new `TriangleNormal`/`OffsetTriangle`): when two
+- **Fix** (`port/3D/world3d.cpp`, `DedupeCapturedFrom` + new `TriangleNormal`/`OffsetTriangle`): when two
   coplanar overlapping same-texture/same-alpha triangles have *opposite* winding normals (dot < -0.5) they are the
   two sides of a flat two-sided wall, not duplicates — keep both and lift each 0.004 cell along its own winding
   normal, so each side of the wall shows its own word's art without z-fighting (as the two-sided sign panels
@@ -20919,7 +20919,7 @@ The user: "teraz widzę, jak jedno znika pojawia się drugie, trzeba to zrobić 
   under the defocus: on that single frame every game-sprite card was gone and every 3D model was there — one
   picture gone and the next one there, so the swap still read as a pop even though the blur peaked on it. Nothing
   was gradual: the model had no fade-in, the card no fade-out.
-- **The stagger** (`Source/3D/frame3d.cpp`): three steps over the swoop, the same curves in both directions —
+- **The stagger** (`port/3D/frame3d.cpp`): three steps over the swoop, the same curves in both directions —
   - the game-sprite card's own alpha (`ViewTransitionSpriteFade()`, new) fades 1 → 0 over swoop 0.22..0.32
     (`kSwapSpriteOutStart` / `kSwapSpriteOutEnd`), while the cards still lie flat in the map plane
     (`models_sprite.vert.glsl`'s `lying` holds to swoop 0.33), so a body dissolves away in the top-down picture;
@@ -21003,7 +21003,7 @@ additive quads. (Parallel sessions took turns 587–603 while this was written; 
 ## Turn 606 — per-finger opening and thumb opposition in the engine's `JointPose` (the turn-600 pedpose values)
 
 The turn-600 `pedpose.py` change (`FINGER_OPEN`, `THUMB_OPPOSE`) is now mirrored in the game's `JointPose`
-(`Source/3D/models3d_draw.cpp`, the four-finger and thumb branches):
+(`port/3D/models3d_draw.cpp`, the four-finger and thumb branches):
 
 - **Fingers.** Each finger follows `fingerOpen` by its own share before the existing curl — index 1.00, middle 0.94,
   ring 0.84, little 0.70 — so the proximal angle is `1.35·open` and the distal `1.75·√open` of that share: an
@@ -21025,7 +21025,7 @@ step grows with the height: a deeper bake alone turned every one-texel luminance
 brick joint) into a one-texel wall.
 
 - **Height smoothing (`Config::mSmoothPasses`, default 6; `REG2_3D_BUMPBLUR=<passes>` overrides at load).** In
-  `PortTileRelief::Build` (`Source/3D/tile_relief.cpp`), after the ramped height field `finalH` is built and before
+  `PortTileRelief::Build` (`port/3D/tile_relief.cpp`), after the ramped height field `finalH` is built and before
   the padded height/normal pass, every relief tile gets `mSmoothPasses` separable [1 2 1]/4 blurs (the tile's own
   edges clamped; σ ≈ √(passes/2) = 1.7 texels at 6). The neighbour padding is built from the smoothed fields
   afterwards, so the relief still runs on into the neighbour, and the A channel (parallax depth) is the smoothed
@@ -21100,7 +21100,7 @@ The user (after turn 602's patch): the map data is right, so a change of ours br
 same change could have broken others; restore the map loader to factory state, and the missing-texture work must
 not touch textures already laid.
 
-- **Root cause.** Turn 220 added `CaptureReadability` to `DedupeCapturedFrom` (`Source/3D/world3d.cpp`): when the
+- **Root cause.** Turn 220 added `CaptureReadability` to `DedupeCapturedFrom` (`port/3D/world3d.cpp`): when the
   two-camera bake had two coplanar faces of one texture with different uv, it kept the copy that "read the right
   way round" (v falling with world z, u towards the viewer's right) and dropped the other. That heuristic knows
   nothing about the map's face words. A two-sided flat wall (`block_face::flat` on a side word) is two real faces
@@ -21345,7 +21345,7 @@ of turn 596 behind it.
   (`SpriteGrid::DrawSpritesClipped`). In 2D that box *is* the screen; in the 3D view it sits in the middle of the
   picture, so cars popped in and out ~7 cells away and every pop left a ghost: on a ramp the ghost stayed at the
   lower height while the car that had just appeared drove on up — "a car doubles and rises".
-- **Fix — `PortFrame3D::ViewBoundsExtra()`** (`Source/3D/frame3d.hpp`, `frame3d.cpp`), called at the end of
+- **Fix — `PortFrame3D::ViewBoundsExtra()`** (`port/3D/frame3d.hpp`, `frame3d.cpp`), called at the end of
   `Camera::UpdateBoundaries` (`Source/Camera.cpp`, `reG2-3D` marked): in the behind-the-back view only
   (`sTppOn`, baked world, pass ready, not capturing, `REG2_3D_DRAW2D` off) it widens `mViewBounds` by **12 cells**
   a side (clamped to the map, padded bounds rebuilt as before, so the spawner's density scale follows the new
@@ -21719,7 +21719,7 @@ the flat normal.
 The user: "popraw mi kamerę 3D w pojazdach podczas przejeżdżania pod mostami, obecnie kamera wpada w pojazd i nic nie
 widać, chcę żeby przesuwała się za maskę."
 
-- **What was wrong.** `CameraBlocked` (`Source/3D/frame3d.cpp`) treated every block with a lid (`IsSolidBlock`) as a
+- **What was wrong.** `CameraBlocked` (`port/3D/frame3d.cpp`) treated every block with a lid (`IsSolidBlock`) as a
   solid cube from the cell's base to its top, so a bridge deck — an elevated road plane, a lid with no wall on any
   side — filled its whole cell. A car on the street below (bil: ground z 2,0, the deck at level 2 = cells z 2..3) has
   the chase eye at z 2,58, inside the deck's cube: `Clearance` came back 0,02 cells the moment the car went under
@@ -21764,7 +21764,7 @@ the explosion flash 37..40, the single burst 96, the water cannon's jet 111..123
 the 3D views; the classic top-down frame kept drawing the game's tiny squares. This turn makes that one description
 and uses it in every view:
 
-- **`Source/3D/frame3d.cpp`: `ParticleQuadForSprite` and `CigaretteQuadForSprite`** — the sprite → `PortParticles::
+- **`port/3D/frame3d.cpp`: `ParticleQuadForSprite` and `CigaretteQuadForSprite`** — the sprite → `PortParticles::
   Quad` tables lifted out of `HideSprite` verbatim (same sizes, colours, angles, the muzzle-flash placement at the
   gun recorded by `PortModels3DDraw::PedMuzzle`, the explosion heat curve, the cigarette lift measured from the
   puff's own first height). `HideSprite`'s 3D branch now calls them and `PortParticles::Emit(q)` (which is
@@ -22045,7 +22045,7 @@ worked": the classic 2D renderer's `Sprite::Draw` does all three and the top-dow
   before the layer above, with no per-pixel depth test against the terrain. `HideSprite` returns true before any of
   that, and its card sampled the base `GetSpriteTexture` at the sprite's own z: a car never changed its picture (door
   frames, scratches) and a ramp surface above the card clipped it.
-- **Fix (`Source/3D/frame3d.cpp`):**
+- **Fix (`port/3D/frame3d.cpp`):**
   - `CarCardTextures(Sprite*, pBase, &pBody, &pLights)` runs the original `Sprite::Draw` sequence for a car: sprite
     true index + `GetTruePalette()`, the `PortDayNight::Lit()` global masks and `ClearGlobalFlags()`,
     `GetOrBuildDamageMask(sprite_idx, bRet, palette, false)` (+ `SetCarDamageTextureSizeAndPalette` when `bRet`,
@@ -22226,7 +22226,7 @@ obracania, mirrorowania, obsługa ścian od wewnątrz (żeby oteksturować mosty
 ukośnych ścian itd, ma się to zapisywać jak nazwa mapy. dodaj do tego model viewer w oddzielnej opcji i zrób jako
 aplikację standalone, bez serwera www i strony internetowej".
 
-**`Source/3D/world3d_bake.cpp`: rewritten, 4273 → 1101 lines.** Everything the bake used to invent is gone — the
+**`port/3D/world3d_bake.cpp`: rewritten, 4273 → 1101 lines.** Everything the bake used to invent is gone — the
 tile-0 collision-wall fill, the deco rebuild (walls and cut-out objects), the underside pass, the road-plane slab
 with its decks and grating undersides, the facade-gap fill, the hole dress, the per-cell paving, the fallback floor
 and the tree models. What is left is the capture of the game's own faces (the two opposite views per block:
@@ -22587,11 +22587,11 @@ oil-stain weapon drops stood upright facing the camera in the behind-the-back vi
 all: `Weapon::oil_stain()` (`Source/Weapon.cpp`) creates a physics object `objects::animating_oil_8` through
 `gObject_5C->NewPhysicsObj`, and that object turns into `objects::oil_9` (the finished puddle) when its five-frame
 animation ends. `Object` sprites have no 3D model, so `HideSprite` hands every one of them to `addBillboard()` — a
-camera-facing card — unless `IsGroundDecal` (`Source/3D/frame3d.cpp`) recognises it and routes it to
+camera-facing card — unless `IsGroundDecal` (`port/3D/frame3d.cpp`) recognises it and routes it to
 `AddFlatSprite` (a quad in the map plane, `mZ = z + 0.02`). That switch listed the 14 skid-mark models and the
 blood-pool particles (code_obj2 frames 191..196) only.
 
-- **`Source/3D/frame3d.cpp` `IsGroundDecal`:** `objects::animating_oil_8`, `objects::oil_9` and `objects::mine_10`
+- **`port/3D/frame3d.cpp` `IsGroundDecal`:** `objects::animating_oil_8`, `objects::oil_9` and `objects::mine_10`
   added. The oil objects are thin (0.25 cells depth, no shadow, sprite type `map_obj_5`, 5 frames from base 61
   → `oil_9` 1 frame base 66, 0.12×0.22 → 0.31×0.38 cells — the slick grows as the animation runs). The mine
   (`weapon_type::car_mines`, also object 10, 0.16×0.16 cells) is the same kind of thing: a flat disc of dots that
@@ -22710,7 +22710,7 @@ planted them: turn 638 removed the tree pass with the rest of the bake's additio
 `PortWorld3D::SetMapTrees(NULL, 0)` in `world3d_bake.cpp`, so `PortModels3D::FindTree(0)` never got an instance to
 draw and `GetMapTrees` returned an empty list — the foliage tiles stayed flat in the world mesh.
 
-**Fix (`Source/3D/world3d_bake.cpp`)**, the turn 172/554 tree code restored against the trimmed bake:
+**Fix (`port/3D/world3d_bake.cpp`)**, the turn 172/554 tree code restored against the trimmed bake:
 - `tileIsFoliage` (cut-out tile, 20–50 % opaque, dark olive mean palette colour), `REG2_3D_FOLIAGEDBG`, `faceIsFoliage`
   and `blockIsTree` (any face of the block resolves to a foliage tile) sit beside `tileIsObject`;
 - in the capture loop a block that `blockIsTree` accepts is skipped whole (`treeCells`: its canopy lids and sloped
@@ -22814,10 +22814,10 @@ the 3D world (`Shade`), and the per-vertex shade (`vShade` / `vUnlit`) the top-d
 `RenderVerts`.
 
 **Fix — the baked face shade is dropped on the non-vertical faces when MODERN LIGHTING is on:**
-- `Source/3D/shader/lighting.glsl` `SceneFaceShade(code, normal)`: `uModern > 0.5 && abs(normal.z) > 0.2` → 1.0 (lids,
+- `port/3D/shader/lighting.glsl` `SceneFaceShade(code, normal)`: `uModern > 0.5 && abs(normal.z) > 0.2` → 1.0 (lids,
   slopes, undersides); vertical faces keep the original wall shading; classic keeps every face colour. The Vulkan
   world program compiles the same shared file (`uModern` is `wf.mModernSoftCloud.x`).
-- `Source/3D/shader/world_frag_main.glsl`: the call passes the geometric normal (`geoN`), not the water-perturbed one.
+- `port/3D/shader/world_frag_main.glsl`: the call passes the geometric normal (`geoN`), not the water-perturbed one.
 - `port/renderer/gbh_api.cpp` `RenderVerts`: with `PortLighting::Modern()` the shade becomes 255 for the game's tile
   draws (`!(flags & FLAG_VERTEX_DIFFUSE)`) whose world corners (`pVerts[4..6]`) make a non-vertical face — the top-down
   2D view reads its face shade from the vertex diffuse and `vShade`, so it loses the same values (walls keep theirs).
@@ -22858,7 +22858,7 @@ The editor no longer re-derives block shapes at all when a mesh dump is present:
 ## Turn 652 — Phase A of the GitHub repair plan: 30 upstream PRs merged (the clean series plus #261, #242, #255, #256)
 
 The user: "Zacznij naprawę i implementację, tylko inne sesje robią inne rzeczy, żeby nie było konfliktów". Other
-sessions were working in `Source/3D/**`, the shaders, `gbh_api.cpp`, `mis2scr.py` and the editor, so only upstream
+sessions were working in `port/3D/**`, the shaders, `gbh_api.cpp`, `mis2scr.py` and the editor, so only upstream
 PRs whose files stay out of their way were merged — no 3D-layer file was touched by this turn. The 26 clean PRs of
 the jochenparm crash/regression series came first, in ascending order: **#232–#241, #243–#250, #252–#254,
 #257–#260, #262** (the 0.10.1 regressions: #241 fonts #221/#231/#219, #243 phones #219, #244 HUD #134, #236 #170;
@@ -23096,7 +23096,7 @@ kept, they were real crash/regression fixes). Our fork has **no issues** and **4
 2026-12-23 (#35 closed; 42 open), all against our 3D layer.
 
 **Test-merge of the 42 open PR heads** (`refs/remotes/origin/pr/N`, `git merge-tree --write-tree HEAD <ref>`): 41 clean
-against HEAD, one conflict (#34, `docs-3d/README-3D.md`). **24 of them touch `Source/3D/frame3d.cpp` or
+against HEAD, one conflict (#34, `docs-3d/README-3D.md`). **24 of them touch `port/3D/frame3d.cpp` or
 `pass3d.cpp`**, where another session holds uncommitted changes — left for the next turn (#2, #4, #5, #9–#18, #22,
 #24, #30, #32, #33, #36–#39, #41, #42).
 
@@ -23322,7 +23322,7 @@ realistyczne. zauważyłem, że samochody i pedy nie rzucają cienia w Vulkanie.
 The user: "czy mozesz odrobine przybliżyć kamere w pojazdach? w normalnej jeździe i 3D? wywal też efekt, że przy
 wchodzeniu po schodach/rampach kamera sama się ustawia".
 
-- **Closer vehicle boom.** `sDistanceScale` (`Source/3D/frame3d.cpp`, the per-frame chase setup): a car 2.5 -> **2.2**,
+- **Closer vehicle boom.** `sDistanceScale` (`port/3D/frame3d.cpp`, the per-frame chase setup): a car 2.5 -> **2.2**,
   a tank 3.0 -> **2.7**; on foot unchanged 1.0. With `kCameraDistance` 0.78 the car's resting boom `wanted` is
   1.72 cells (was 1.95), at top speed with DISTANCE AT SPEED on (+25 %) 1.94 (was 2.20); measured in a hidden bil run
   (`REG2_3D_TESTNEWCAR=22.5,87.5,0,1`): `[camdbg] wanted 1.72`, distance at rest 1.716, 1.90-2.00 at speed. The
@@ -23422,7 +23422,7 @@ turn 387) and the truck-cab art ripple.
 ## Turn 666 — the fork's PR queue finished: the last 24 PRs merged (t661) and #44, all 43 PRs of the 3D layer closed
 
 The user: "działąj, wszystko wykonaj tylko na naszym repo niczego nie zgłaszaj ani nie rówb na reG2". After turn 656
-(18 PRs), the remaining **24 open PRs** of `Kaczi249/reG2-3D` (all by jochenparm, all touching `Source/3D/frame3d.cpp`
+(18 PRs), the remaining **24 open PRs** of `Kaczi249/reG2-3D` (all by jochenparm, all touching `port/3D/frame3d.cpp`
 or `pass3d.cpp`) were merged in ascending order in a separate worktree (`fork-prs-queue`, so the other sessions'
 uncommitted files in the main worktree were not touched while working): **#2, #4, #5, #9–#18, #22, #24, #30, #32,
 #33, #36–#39, #41, #42** — Vulkan X11 first frame, kill camera, shadows/paint/hitches, V key in chat/pause, 3D sound,
@@ -23648,7 +23648,7 @@ x,y,level,face,tile,rotation,flip,slope,kind,source
 - `kind`, `source`: notes for analysis, ignored by the loader
 
 **Where.**
-- `Source/3D/world3d_bake.cpp`: the loader reads the header and picks the columns by name (`SplitCsvFields`,
+- `port/3D/world3d_bake.cpp`: the loader reads the header and picks the columns by name (`SplitCsvFields`,
   `CsvField`, `FaceIndex`); `rotation`/`flip` become the face word's mode bits, so `TileFaceUv` and the diagonal
   flag tables work unchanged; new `RampCornerHeights` (the game's `gGmpSlopes` table, as in the editor) gives the
   trapezoid corners for `slope = ramp`, on any of the 5 faces. Files looked for, in order: `data/facefills_<map>.csv`,
@@ -23677,7 +23677,7 @@ the folder holding `assets/` — the port chdirs into the game's data folder, so
 **What changed.**
 - `port/cmake3d.cmake`: the asset target now globs everything under `assets/` — every subfolder and every file
   beside them (`file(GLOB ... CONFIGURE_DEPENDS)`), so a new asset folder ships without touching the build file.
-- `Source/3D/world3d_bake.cpp`: the fill-file probes are `data/facefills_<map>.csv`, `<exe dir>/assets/facefills/
+- `port/3D/world3d_bake.cpp`: the fill-file probes are `data/facefills_<map>.csv`, `<exe dir>/assets/facefills/
   <map>.csv` (`SDL_GetBasePath()`), `assets/facefills/<map>.csv`, then the old `data/edits3d_<map>.csv`.
 
 **Measured.** `release/release-linux/assets/` now has 8 entries (atlases, audio, facefills, fonts, models, relief,
@@ -23737,7 +23737,7 @@ you looked straight through the beam into the sky.
   half-cell triangle of a diagonal wall (`DIAG_LIDS`, the same corners `draw_lid` uses); `auto_fill` now adds the
   underside for every block that has room below (`has_room_below && under_open_below`), whatever its shape;
   `build_edit_layer` draws those triangles/rectangles (a triangular footprint is one triangle).
-- `Source/3D/world3d_bake.cpp`: side 5 (`underside`) is accepted for any shape and built from the same three
+- `port/3D/world3d_bake.cpp`: side 5 (`underside`) is accepted for any shape and built from the same three
   tables (`kDiagLidIdx`, `kPartRect`, the cell square), the tile's uvs picked from the square corner the footprint
   corner comes from, winding reversed; a triangular footprint draws one triangle.
 - All 17 maps regenerated by `autofill.py`.
@@ -23873,7 +23873,7 @@ one of the bake's fill records (and with which tile, rotation and flip).
 glow of the raw 3D picture, which lifted the highlights into a haze but did nothing for the shading — a shaded street
 beside a sunlit facade stayed as dark as one with nothing lit next to it.
 
-**What changed.** `Source/3D/shader/post.frag.glsl`, under `REG2_VK_UNIFORMS` the bloom block is replaced by a
+**What changed.** `port/3D/shader/post.frag.glsl`, under `REG2_VK_UNIFORMS` the bloom block is replaced by a
 screen-space diffuse bounce (the GL branch keeps its bloom untouched):
 - `PostWorldPos(uv, out z)` rebuilds the world point under a texel from the depth target and the camera basis (the
   motion blur's own reconstruction), `PostWorldNormal(...)` the facet normal from the depth reconstruction's
@@ -24149,14 +24149,14 @@ package's `assets/assets/models/...` is `assets/models/...` there, so every open
 `no .glb under addons/models or assets/models` line, the game fell back to sprite stand-ins. The same off-by-one hit the
 atlases through `AddonsDirectory()`.
 
-**Fix** (`Source/3D/models3d.cpp`, `SearchAndLoad`): the Android branch calls `LoadAtStartup(".")` — candidates
+**Fix** (`port/3D/models3d.cpp`, `SearchAndLoad`): the Android branch calls `LoadAtStartup(".")` — candidates
 `./assets/models` and `./assets` (the `./` is stripped by SDL's `GetAssetPath`), so `ReadGlbIndex` opens
 `assets/models/index.txt`, `Load` opens `assets/models/cars/car_NNN.glb` and the atlases resolve to
 `assets/atlases/...`. Verified on the APK layout (`assets/assets/models/index.txt` + 110 `.glb` present, asset path
 `assets/models/...`) and on the desktop with `REG2_3D_MODELINDEX=1`: `[models3d] 110 models, 445835 triangles, 0
 failed`, `83 vehicles in the table, 0 without a model`, all atlases loaded.
 
-**Touch CAMERA button** (`port/src/touch_controls.cpp`, `Source/3D/frame3d.{hpp,cpp}`): a new **CAMERA** button in
+**Touch CAMERA button** (`port/src/touch_controls.cpp`, `port/3D/frame3d.{hpp,cpp}`): a new **CAMERA** button in
 the in-game layouts (`kInGame`: on foot classic/twin stick and in a car), top row left of the pause button. Its press
 calls `PortFrame3D::RequestViewToggle()`, which sets the flag `PollToggle()` reads like a press of `V`
 (`sViewToggleRequested`): the same swoop, veil, `SetView3DEnabled` and logs. Labels `CAMERA` / `KAMERA` / `CAMARA` in
@@ -24313,24 +24313,24 @@ software **GLES 3.2 (Mesa llvmpipe)** run on this host with the Android settings
 18.5); turning shadows off alone left 54.3 ms.
 
 **What changed.**
-- `Source/3D/pass3d.cpp`:
+- `port/3D/pass3d.cpp`:
   - `RenderScale()` is now `BaseRenderScale()` (desktop 1.0, **Android 0.4**; `REG2_3D_RENDERSCALE` pins it) over an
     adaptive runtime scale, `SetRenderScale` / `MinRenderScale` (0.2 Android, `REG2_3D_RENDERSCALE_MIN`) /
     `MaxRenderScale` (0.5 Android) / `AdaptiveRenderScale` (on by default on Android, `REG2_3D_ADAPT=0/1`).
     `Ensure` stores `sTargetScale` and recreates only the targets when the scale changes (programs stay compiled).
   - Android shadow maps 2048/1024/512 -> **1024/512/256**, far snap 8 -> **16**, sky 4/3 -> **2/2**, dynamic lights
     96 -> **16** (one group), lamp slots 8 -> **2**.
-- `Source/3D/frame3d.cpp`: `UpdateAdaptiveRenderScale` measures the frame period once a second and moves the scale
+- `port/3D/frame3d.cpp`: `UpdateAdaptiveRenderScale` measures the frame period once a second and moves the scale
   towards the measured cost (a window above 22 ms shrinks it, a very slow one drops straight towards the minimum;
   two windows under 16 ms grow it by 12 %); each change logs
   `[render3d] render scale 0.40 -> 0.20 (frame 1000.0 ms)`. Sun and lamp shadows default **off on Android**
   (`REG2_3D_3DSHADOWS=1` asks for them; `REG2_3D_NOSHADOWS` still forces them off); the lamp pass is gated by
   `SunShadowsEnabled()`. The top-down 2D view on Android now uses the game's own 2D frame by default (`sClassic2D`
   true on Android; `REG2_3D_TOPDOWN3D` keeps the 3D top-down frame).
-- `Source/3D/world3d.cpp`: the tile relief/parallax is off by default on Android (`REG2_3D_BUMP=1` asks for it).
-- `Source/3D/models3d_draw.cpp`: foliage models (`tree_`, `bush_`) are drawn in the colour pass only within 90
+- `port/3D/world3d.cpp`: the tile relief/parallax is off by default on Android (`REG2_3D_BUMP=1` asks for it).
+- `port/3D/models3d_draw.cpp`: foliage models (`tree_`, `bush_`) are drawn in the colour pass only within 90
   cells on Android (`REG2_3D_TREEREACH`).
-- `Source/3D/shader_common.cpp` + `Source/3D/shader/{core,lighting,world_frag_main,models.frag,models_sprite.frag}`:
+- `port/3D/shader_common.cpp` + `port/3D/shader/{core,lighting,world_frag_main,models.frag,models_sprite.frag}`:
   `REG2_LOW` is defined on Android (and with `REG2_3D_LOW=1` on a desktop for the A/B). Under it: `SceneShadow`,
   `SceneOcclusion`, `SceneSkyVisibility`, `SceneSpecular`, `SceneSpecularMap`, `SceneWater` (flat art) and the fog
   banks are cut/simplified; `Shade` skips the sun term, shadow/cloud taps, lamp shadows and lamp/sun specular; the
@@ -24398,7 +24398,7 @@ not. It now has its own material:
   the taxi branch of `add_roof_extras` builds its sign (the `add_deck_plate` plate and the fallback box) from it.
   Rebuilt: `car_051.glb` (sign 176 triangles) and `car_056.glb` (144) — the geometry is unchanged (5156 and 4726
   triangles, same bounds), only the material name of those faces.
-- `Source/3D/models3d_draw.cpp`: `CarSlot` reads `"roofsign"` as the lamp slot (the sign keeps the sprite's lamp
+- `port/3D/models3d_draw.cpp`: `CarSlot` reads `"roofsign"` as the lamp slot (the sign keeps the sprite's lamp
   colour), the material gets its own specular (0.50 / 110), and the glow block takes the roof sign before the lamp
   branches: `glow = (mDamageBits & (1u << 15)) ? 1.0f : 0.0f` in warm yellow (1.00, 0.84, 0.34), and a sign with the
   bit clear is dimmed to 0.55 of its colour — a dull sign, not a glowing one.
@@ -24407,7 +24407,7 @@ not. It now has its own material:
   bright yellow plate with the bit set, the rest of the taillights unchanged.
 
 **Lacquering (user: "popraw też odrobinę lakierowanie", points 1 and 4: a nicer / closer to the game gloss, and a
-smoother lacquer texture with fewer blurry patches).** All in `Source/3D`:
+smoother lacquer texture with fewer blurry patches).** All in `port/3D`:
 
 - Paint clear coat (`models3d_draw.cpp`, the paint material): `spec 0.34 -> 0.40`, `shininess 64 -> 84` — a tighter,
   stronger highlight than the old broad sheen that kept a sunlit bonnet nearly flat.
@@ -24430,7 +24430,7 @@ to turn 697 apart from the roof-sign material.
 **What was wrong.** With the 3D view enabled at start-up (`port_view_3d = 1` in the registry) the boot camera sits at
 `dist 0.78` and the character fills half the screen. The screen-space GI of turn 682 then drew him wrong: the dark
 vest and the street around him took sharp, arm-shaped light (four to six copies of his arm on the tarmac, the green
-ped's copies in the distance). Two causes, both in `Source/3D/shader/post.frag.glsl`:
+ped's copies in the distance). Two causes, both in `port/3D/shader/post.frag.glsl`:
 - the gather divided by the weight of the taps that *survived* its tests (`around = bsum / wsum`), so a pixel whose
   seven taps fell on the sky, on another surface or behind its normal took the one tap that landed on something
   bright as its whole neighbourhood — a shifted copy of that bright thing, added as light;
@@ -24522,7 +24522,7 @@ ramp at 43..45,101 lvl 3):
 - the ceiling over the southern cell (43..45,100 lvl 3, own lid tile 0, wall art 165) had no `underside` face:
   `pick 0.5 0.24` returned `none` too (the ceiling over y = 101..102 was there: `gap:lid` 703/109 at z = 2.98).
 
-**What removes it (bake3d).** `Source/3D/world3d_bake.cpp` (turn 629) no longer invents any geometry — the bake's
+**What removes it (bake3d).** `port/3D/world3d_bake.cpp` (turn 629) no longer invents any geometry — the bake's
 own tile-0 collision-wall pass (`REG2_3D_COLLISIONWALLS`) was deleted and the bake draws only the game's own
 faces (what `MapRenderer` draws, i.e. nothing for a tile-0 face) plus the rows of `facefills_<map>.csv`. The rows
 were removed from the fill files by t699 (`62d5a19bd`: `bridge:wall` dropped) and t700 (`6a429187b`: the
@@ -24706,7 +24706,7 @@ mapy mają zostać na swoim miejscu i w oryginalnym układzie; jedyne co ma robi
 over the passage `43..45,100 lvl 3 underside` → `gap:ceiling` 165), verified in the hidden test run — yet absent in
 the user's manual launch. Two separate causes:
 
-1. **A game started from the frontend had no fill data.** `Source/3D/world3d_bake.cpp` took the map name from the
+1. **A game started from the frontend had no fill data.** `port/3D/world3d_bake.cpp` took the map name from the
    registry's debug `mapname`, which is only set by a no-menu start (`skip_frontend` + `mapname=bil.gmp`, what the
    test folder and all our hidden runs use). In a normal game the name was empty, no `facefills_<map>.csv` was
    probed and the bake painted **nothing**. Fixed by fork PR #47 (commit `f33982c47`, merged as turn 714): the bake
@@ -24728,3 +24728,41 @@ shape 00 flat word 0c00`), `pick 0.5 0.38` → (45,101) lvl 3 `+y` tile 165 (the
 ramp cell is the map's own slanted ramp face (tile 703, cutout) and over y = 100..101 the `gap:ceiling` 165. Map
 files (`.gmp`/`.sty`) untouched; every fill adds only faces the 2D picture does not draw (tile 0, undersides, tile-0
 lids). README updated for the merged rule and the two run-time fill locations.
+
+## Turn 720 — leftover work from the parallel sessions committed asis
+
+The working tree carried uncommitted edits from the sessions that had ended (phone/Android and the test map):
+`port/3D/options3d.cpp` (Android renders 3D with OPENGL only; `REG2_3D_VULKAN=1` still forces Vulkan),
+`port/src/settings.cpp` (the RENDERER row gone from the GRAPHICS page on Android), `Source/Game.cpp` and
+`Source/winmain.cpp` (`REG2_3D_PROF` frame-budget split), `Source/3D/pass3d.cpp` (top-down skips the GL post pass;
+the post camera still advances), `port/net/scripts/mis2scr.py` (`PARKED_CAR`) and the new `tools/testmap/`
+(`gmpfile.py`, `make_testmap.py`, `run_testmap.py`). Committed unchanged before the folder move (the untracked
+`lot/` test map output was left out).
+
+## Turn 721 — folder move: Source/3D → port/3D (Source/ holds only gta2_re)
+
+**What was wrong.** All our 3D code sat in `Source/3D/`, inside the gta2_re tree, so `Source/` mixed upstream game
+code with the fork's own files (78 tracked files in `Source/3D/`: 45 `.cpp/.hpp`, 19 `shader/*.glsl`, 14
+`vulkan3d/*.glsl`). The fork's own code belongs next to the rest of the port.
+
+**Fix.** `git mv Source/3D port/3D` (all 78 files, renames kept in history; `shader/` and `vulkan3d/` unchanged).
+`Source/` now holds only gta2_re plus the marked hooks (17 files, the 6 includes among them). Changed:
+- `port/cmake3d.cmake`: every `${ROOT}/Source/3D` → `${CMAKE_CURRENT_LIST_DIR}/3D` (sources, include dirs of `gta2`
+  and `gta2gl`, `REG2_SHADER_TEXT_DIR`, `REG2_VK_SHADER_SOURCE_DIR`, both `glslc`/`glslangValidator` `-I` roots,
+  `vk3d.cpp`); comments `port/3D`.
+- Includes: `Source/{Camera,Game,Hud,MapRenderer,sprite,winmain}.cpp` `"3D/…"` → `"../port/3D/…"` (9 lines);
+  `port/{src,renderer,compat/src}/*` `"../../Source/3D/…"` → `"../3D/…"` / `"../../3D/…"` (20 lines);
+  inside the moved tree `port/3D/frame3d.cpp` `../../port/src` → `../src`, `../../port/compat/src` → `../compat/src`,
+  `../port/src/pause_menu.hpp` → `../src/pause_menu.hpp`; `port/3D/lights3d.cpp` `../Light.hpp` →
+  `../../Source/Light.hpp`; `port/3D/maprenderer3d.cpp` `../MapRenderer.hpp` → `../../Source/MapRenderer.hpp`.
+- Comments and tools: `tools/vulkan/{spv,text}-to-header.cmake`, `tools/editor3d/mapeditor3d.py`,
+  `tools/models/pedpose.py`, `tools/repo/rat_watch.py`, `tools/testmap/make_testmap.py`,
+  `.github/copilot-instructions.md`; `docs-3d/*.md` `Source/3D` → `port/3D`, `docs-3d/README-3D.md` says the folder moved in turn 721.
+- `docs-3d/upstream/*.diff` regenerated by `tools/repo/upstream_report.py --patches` (the include-path hunks of the
+  port files changed).
+
+**Verified.** Removed `build/build-linux` (stale paths in `CMakeCache`/`build.ninja`) and ran `tools/build3d.sh`:
+configure + 329 targets built `gta2` + `reg2_assets`, Vulkan backend on (glslc rebuilt the 10 SPIR-V stages from
+`port/3D/shader` + `port/3D/vulkan3d`, baked into `vk3d_shaders.hpp`, identical to the runtime copies), runtime
+`release/release-linux/reG23D` linked. `git grep "Source/3D"` outside `docs-3d/upstream/*.diff` → empty;
+`git ls-files Source/3D` → empty; `git ls-files port/3D | wc -l` = 78.

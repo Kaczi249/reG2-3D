@@ -1,7 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 // The world pass's fragment stage in Vulkan (V1 of docs-3d/VULKAN-3D.md). The lighting core, the lamp slots and the
-// world program's own main are the same files the GL path compiles (Source/3D/shader/core.glsl, lighting.glsl,
+// world program's own main are the same files the GL path compiles (port/3D/shader/core.glsl, lighting.glsl,
 // world_frag_main.glsl). The GL declarations become descriptor bindings here: the frame block, the eight samplers
 // (the tile at 1, the shadow maps at 2..4, the water specular map at 5, the reflection at 6) and the two std140
 // light tables (DynLights at 7, LampSlots at 8). The per-batch flags are push constants, shared with the vertex stage.

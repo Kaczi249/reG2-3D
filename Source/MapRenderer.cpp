@@ -17,7 +17,7 @@
 #include "../port/src/day_night.hpp"
 #include "../port/src/ambient_occlusion.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-#include "3D/frame3d.hpp"
+#include "../port/3D/frame3d.hpp"
 #endif
 #include "winmain.hpp"
 #include "gbh_graphics.hpp"
@@ -29,7 +29,7 @@
 #include "SpriteRenderer.hpp"
 #include "TextureCache.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-#include "3D/world3d_capture.hpp"
+#include "../port/3D/world3d_capture.hpp"
 #include "winmain.hpp"
 #include "block_face.hpp"
 

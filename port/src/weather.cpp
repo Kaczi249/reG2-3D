@@ -25,18 +25,18 @@
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
-#include "../../Source/3D/frame3d.hpp"
-#include "../../Source/3D/models3d_draw.hpp"
+#include "../3D/frame3d.hpp"
+#include "../3D/models3d_draw.hpp"
 // reG2-3D (turn 637): the shared effect particle layer (PortParticles) - one quad list for both views.
 #include "particles.hpp"
-#include "../../Source/3D/pass3d.hpp"
+#include "../3D/pass3d.hpp"
 // The weather's own sounds in the mixer (compat/src/miles.cpp): a looping WAV (rain) and one-shot WAVs (thunder)
 // under the runtime's assets/audio.
 bool port_WeatherLoop(const char* name, int volume);
 bool port_WeatherPlay(const char* name, int volume);
 #endif
 
-// Source/3D/frame3d.cpp / port/renderer/gbh_api.cpp: the port's own interface quads on a texture uploaded by version.
+// port/3D/frame3d.cpp / port/renderer/gbh_api.cpp: the port's own interface quads on a texture uploaded by version.
 void port_DrawMinimap(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pXyuv,
                       const u32* pColours, s32 count);
 void port_AddMinimap(bool add);

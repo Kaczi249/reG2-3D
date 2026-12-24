@@ -1,5 +1,5 @@
 // The world pass's frame block (V1 of docs-3d/VULKAN-3D.md): one std140 uniform buffer with every per-frame value
-// the shared GLSL reads. The GL path declares the same names as plain uniforms (Source/3D/shader/*.glsl, the
+// the shared GLSL reads. The GL path declares the same names as plain uniforms (port/3D/shader/*.glsl, the
 // declarations wrapped in #ifndef REG2_VK_UNIFORMS); here the names are macros over the block's rows, so the shared
 // functions compile unchanged. The rows are filled by GetWorldFrameValues in pass3d.cpp. The members carry an `m`
 // prefix so no macro name can collide with a member.

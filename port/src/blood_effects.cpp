@@ -22,7 +22,7 @@
 
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the blood goes onto the 3D picture of the top-down view too
-#include "../../Source/3D/frame3d.hpp"
+#include "../3D/frame3d.hpp"
 #endif
 
 namespace PortBloodEffects

@@ -61,7 +61,7 @@ class GLRenderer : public IRenderer
     const GLFuncs& Funcs() const { return gl; }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the baked ambient occlusion volumes the top-down scene shader samples (0 the
     // four wall facings, 1 up), their grid and the strength (0 when off) — read by the 3D view's own shading
-    // (SceneOcclusion in Source/3D/shader/lighting.glsl), so the 3D picture carries the same AO as the top-down one.
+    // (SceneOcclusion in port/3D/shader/lighting.glsl), so the 3D picture carries the same AO as the top-down one.
     GLuint AoVolume(int index) const { return index == 0 ? mAoTex[0] : mAoTex[1]; }
     void AoVolumeGrid(s32* pGrid) const
     {

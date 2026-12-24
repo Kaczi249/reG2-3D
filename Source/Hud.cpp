@@ -7,12 +7,12 @@
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the SPRINT stamina bar
 #include "../port/src/playextras.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
-#include "3D/debug3d.hpp"
+#include "../port/3D/debug3d.hpp"
 #include "../port/src/retry.hpp"
 #include "../port/src/pause_menu.hpp"
 #include "../port/src/day_night.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
-#include "3D/frame3d.hpp"
+#include "../port/3D/frame3d.hpp"
 #include "../port/src/frame_loop.hpp"
 #include "../port/src/twin_stick.hpp"
 #include "../port/src/minimap.hpp"
@@ -23,7 +23,7 @@
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL drawn over the rest of the HUD (port/src/radio_dial.cpp)
 #include "../port/src/radio_dial.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-#include "3D/tpphud.hpp"
+#include "../port/3D/tpphud.hpp"
 #endif
 #include "hud_message_priority.hpp"
 #include "hud_brief_priority.hpp"

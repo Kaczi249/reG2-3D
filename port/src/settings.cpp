@@ -14,7 +14,7 @@
 #include "map_0x370.hpp"
 #include "languages.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's own menu options
-#include "../../Source/3D/options3d.hpp"
+#include "../3D/options3d.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's source and order in the SOUND page (port/src/mixtape.cpp)
 #include "mixtape.hpp"
 #include "registry.hpp"
@@ -181,7 +181,7 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"ANALOGUE FEEL", L"STEER DEAD ZONE", L"STEER CURVE", L"PEDAL CURVE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp)
                                        L"PUNCH",
-                                       // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+                                       // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp)
                                        L"MOTION BLUR",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp)
                                        L"PAD PICTURE",
@@ -933,7 +933,7 @@ const Translation kTranslations[] = {
       L"MIT DEN FÄUSTEN ANGREIFEN, AUCH MIT GEZOGENER WAFFE, ZU FUSS: TASTE ODER KNOPF SCHLAG",
       L"ATTACCA CON I PUGNI ANCHE CON UN'ARMA IN MANO, A PIEDI: IL TASTO O IL BOTTONE PUGNO",
       L"ATACAR CON LOS PUÑOS AUN CON UN ARMA EN MANO, A PIE: LA TECLA O EL BOTÓN PUÑETAZO"}},
-    // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+    // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp)
     {L"MOTION BLUR", NULL, "r2_475", {L"FLOU DE MOUVEMENT", L"BEWEGUNGSUNSCHÄRFE", L"SFOCATURA DI MOVIMENTO", L"DESENFOQUE DE MOVIMIENTO"}},
     {L"THE 3D VIEW STREAKS WHEN THE CAMERA MOVES", NULL, "r2_476",
      {L"LA VUE 3D S'ÉTIRE QUAND LA CAMÉRA BOUGE", L"DIE 3D-ANSICHT ZIEHT STREIFEN, WENN DIE KAMERA SICH BEWEGT",
@@ -1309,7 +1309,7 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp reads the switch too)
         case kPunch:
             return "port_punch";
-        // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp reads the switch too)
+        // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp reads the switch too)
         case kMotionBlur:
             return "port_motion_blur";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp reads it)
@@ -2714,7 +2714,7 @@ bool GunEffects()
     return Screen(kGunEffects) != 0;
 }
 
-// reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+// reG2-3D: MOTION BLUR (port/3D/pass3d.cpp)
 bool MotionBlur()
 {
     return Screen(kMotionBlur) != 0;
@@ -3254,7 +3254,7 @@ void Change(Id id, s32 delta)
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:
-        // reG2-3D: MOTION BLUR on/off (Source/3D/pass3d.cpp reads it every frame)
+        // reG2-3D: MOTION BLUR on/off (port/3D/pass3d.cpp reads it every frame)
         case kMotionBlur:
         case kFireEffects:
         case kGunEffects:

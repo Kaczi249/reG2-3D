@@ -28,7 +28,7 @@
 #include "particles.hpp"
 #include "winmain.hpp"
 // reG2-3D: the 3D view's CAMERA DISTANCE, for the in-game zoom keys (GitHub #214)
-#include "../../Source/3D/options3d.hpp"
+#include "../3D/options3d.hpp"
 #include <dinput.h>
 #include <stdio.h>
 #include <stdlib.h>

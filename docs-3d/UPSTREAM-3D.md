@@ -4,7 +4,7 @@ The base of the fork is **upstream reG2 `main`** — the branch is upstream plus
 merge base between `HEAD` and `upstream/main` (the last upstream commit merged in). The older gta2_re tree is only
 ever a source of the files that exist nowhere else (see `tools/repo/sync_upstream.py`).
 
-Rule: **3D-layer code lives in `Source/3D/`** (the frame, bake, models, passes, shaders, and test API); the independent
+Rule: **3D-layer code lives in `port/3D/`** (the frame, bake, models, passes, shaders, and test API); the independent
 pause-menu header lives in `port/src/pause_menu_gta2.cpp`. We touch existing upstream files only when there is no other
 way (a hook in a place that cannot be replaced from the outside), and then every change is marked with a comment
 `reG2-3D` in the code and listed in this file.
@@ -43,7 +43,7 @@ The table below describes the hooks; the authoritative list with current line co
 the 3D options in `menu.cpp`/`settings.cpp`, the twin-stick/minimap/pause-menu hooks, the workflow triggers, the
 packaging scripts that carry the 3D assets and the `reG23D` binary name, and the upstream docs/netcode helper scripts
 that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and one `include(port/cmake3d.cmake)`): the
-`src/testapi.cpp` entry our fork had added to upstream's source lists moved out again with `Source/3D/`.
+`src/testapi.cpp` entry our fork had added to upstream's source lists moved out again with `port/3D/`.
 
 | file | lines | what our change does |
 | --- | ---: | --- |
@@ -52,8 +52,8 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `Source/Game.cpp` | 8 | `PortFrame3D::PresentTpp()` in `Game::Draw` after the world (the 3D pipeline draws the whole frame under the haze, the scores and the HUD). |
 | `port/src/net_hooks.hpp` | 12 | `PortSpawnScreens()`: how many screens' worth of traffic and pedestrians the game keeps, three for the 3D view's larger box. |
 | `Source/Hud.cpp` | 46 | `PortDebug3D::DrawOverlay()` at the end of `Hud::DrawGui` (agent panel). `PlaceInView3D`: in the 3D view an arrow is put on its target once per step (`Hud_Arrow::Service`) and again when it is drawn (`DrawArrow`), with the camera of that frame. |
-| `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `Source/3D/lights3d.cpp`). |
-| `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `Source/3D/maprenderer3d.cpp`). |
+| `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `port/3D/lights3d.cpp`). |
+| `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `port/3D/maprenderer3d.cpp`). |
 | `Source/sound_obj.cpp` | 3 | synchronisation of `mnEmittingVolume` with `mnVolume` — 2D sound does not go silent in the 3D provider (turn 175). |
 | `Source/sprite.cpp` | 9 | `if (PortFrame3D::HideSprite(this)) return;` — a vehicle/corpse with a 3D model is drawn by the model pass, not as a sprite; before it a player's body that is not to be seen is left out (waiting for its restart, another player's INVISIBILITY). |
 | `port/CMakeLists.txt` | 9 | `include(port/cmake3d.cmake)` at the end and the separate pause-menu header in both platform source lists. The rest of the 3D build (sources, zlib, asset staging) is in **`port/cmake3d.cmake`** (new file). |
@@ -71,7 +71,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/compat/src/miles3d.hpp` | 7 | declaration of `Miles3D_SetListenerPose`. |
 | `port/renderer/renderer.hpp` | 8 | the `carLift` field in `RVertex` (lifting the shadow query for a car sprite in top-down, turn 161). |
 | `port/src/minimap.cpp` | 18 | `REG2_3D_WAYPOINT=x,y` — waypoint from env, so the arrow on the map can be viewed without clicking on the MAP. |
-| `port/src/day_night.cpp` | 31 | `sAmbient`, `DaylightAtHour`, `Hour()`, `AmbientLevel()`, `DaylightAt()` — the **primary source** of these numbers; the arithmetic for 3D is in `Source/3D/day_night3d.cpp`. |
+| `port/src/day_night.cpp` | 31 | `sAmbient`, `DaylightAtHour`, `Hour()`, `AmbientLevel()`, `DaylightAt()` — the **primary source** of these numbers; the arithmetic for 3D is in `port/3D/day_night3d.cpp`. |
 | `port/src/day_night.hpp` | 25 | struct `LevelLighting` + declarations of `Lighting()`, `LightingAtHour()`, `AmbientLevel()`, `DaylightAt()`, `Hour()`. |
 | `port/src/lights.cpp` | 17 | `PortLights::LampPixel(...)` — a pixel of a lit car lamp from the game delta (declaration in `lights.hpp`); to be moved together with `FindLampCentre` when upstream exports them. `Submit3D(...)` — the port's lights around the character for the 3D views, which skip `MapRenderer::Draw`'s tiles, with the light area `gbh_AddLight` keeps to. |
 | `port/src/lights.hpp` | 5 | declaration of `LampPixel`. |
@@ -146,15 +146,15 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 Each of these files has a comment `reG2-3D (docs-3d/UPSTREAM-3D.md): …` at the change site — `--check` ensures that
 no hunk is left without a marker.
 
-## New fork files (90) — the 3D layer is in `Source/3D/`; the pause-menu header is in `port/src/` (turn 324)
+## New fork files (90) — the 3D layer is in `port/3D/`; the pause-menu header is in `port/src/` (turn 324)
 
-At turn 251 every source file we wrote was moved from `port/src/` and `port/renderer/` into **`Source/3D/`**
+At turn 251 every source file we wrote was moved from `port/src/` and `port/renderer/` into **`port/3D/`**
 (37 files, one flat folder) and listed in `port/cmake3d.cmake`: the game-side files are added to `gta2`
-(`target_sources`), the GL side to `gta2gl`, and `Source/3D` is on both targets' include paths so the files still
+(`target_sources`), the GL side to `gta2gl`, and `port/3D` is on both targets' include paths so the files still
 find each other and the port's headers by their bare names. The upstream files that name them (`Source/Hud.cpp`,
 `Source/MapRenderer.cpp`, `Source/sprite.cpp`, `port/src/fire_smoke.cpp`, `gun_fx.cpp`, `shot_flash.cpp`,
 `settings.cpp`, `twin_stick.cpp`, `port/renderer/gbh_api.cpp`, `gl_renderer.cpp`) include them as `3D/...` or
-`../../Source/3D/...`.
+`../../port/3D/...`.
 
 The same turn restored the upstream files our fork had silently reverted (the squash onto a newer upstream kept the
 older copies): `Source/ScriptThread.cpp`, `Source/ScriptGosubStack.cpp/.hpp`, `Source/ScriptManager.cpp`,
@@ -162,7 +162,7 @@ older copies): `Source/ScriptThread.cpp`, `Source/ScriptGosubStack.cpp/.hpp`, `S
 `port/android/gradle/wrapper/gradle-wrapper.properties`. Nothing of ours was in them; upstream`s own changes (job
 fail depth, `FreeToDepth`, `EndCmd`, `port_InVehicle`, `GetCameraModePed`, the frenzy respawn) are back.
 
-3D renderer (`Source/3D/`, the GL half, added to `gta2gl` in `port/cmake3d.cmake`):
+3D renderer (`port/3D/`, the GL half, added to `gta2gl` in `port/cmake3d.cmake`):
 
 - `models3d.cpp/.hpp` — loading `.glb` (car, ped, tree models) into the GPU,
 - `models3d_draw.cpp/.hpp` — drawing instances, model shaders, sprites as plane textures (edge strips),
@@ -172,7 +172,7 @@ fail depth, `FreeToDepth`, `EndCmd`, `port_InVehicle`, `GetCameraModePed`, the f
   and a headerless bridge to `frame3d.cpp`,
 - `shader_common.cpp/.hpp`, `scene_shader.cpp/.hpp`, `tex_rgba.cpp/.hpp`, `frame_lights.hpp`.
 
-3D logic (`Source/3D/`, the game half, added to `gta2` in `port/cmake3d.cmake`):
+3D logic (`port/3D/`, the game half, added to `gta2` in `port/cmake3d.cmake`):
 
 - `frame3d.cpp/.hpp` — the TPP frame: camera, light, models, sprites (test harness `REG2_3D_TEST*`),
 - `world3d_bake.cpp/.hpp` — running the game through map blocks (bake) in `MapRenderer`,

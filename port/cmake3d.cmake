@@ -4,22 +4,22 @@
 # the fork's apart from that line (the ledger is docs-3d/UPSTREAM-3D.md). Nothing here is needed for the 2D game:
 # drop this file and the include line and upstream builds unchanged.
 
-# All of our own source files live in Source/3D (docs-3d/UPSTREAM-3D.md): the frame, the bake of the level, the
+# All of our own source files live in port/3D (docs-3d/UPSTREAM-3D.md): the frame, the bake of the level, the
 # renderer side (models, world, passes, shaders, sprites) and the 3D-only helpers. They are added with
 # target_sources() instead of listing them in upstream's add_executable calls, so those lines stay as upstream wrote
 # them.
 set(RE_G2_3D_SOURCES
-    ${ROOT}/Source/3D/frame3d.cpp
-    ${ROOT}/Source/3D/world3d_bake.cpp
-    ${ROOT}/Source/3D/debug3d.cpp
-    ${ROOT}/Source/3D/lights3d.cpp
-    ${ROOT}/Source/3D/maprenderer3d.cpp
-    ${ROOT}/Source/3D/day_night3d.cpp
-    ${ROOT}/Source/3D/lighting3d.cpp
-    ${ROOT}/Source/3D/options3d.cpp
-    ${ROOT}/Source/3D/tpphud.cpp
-    ${ROOT}/Source/3D/radar3d.cpp
-    ${ROOT}/Source/3D/testapi.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/frame3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/world3d_bake.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/debug3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/lights3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/maprenderer3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/day_night3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/lighting3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/options3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/tpphud.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/radar3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/testapi.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat/src/crash_report.cpp
     # The loading screen (port/src/loading.cpp; the PS1 loading pictures and bar, PLAN-GTA2-FRONTEND-FIX.md P1.3).
     ${CMAKE_CURRENT_LIST_DIR}/src/loading.cpp
@@ -27,16 +27,16 @@ set(RE_G2_3D_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/src/font_face.cpp)
 # The renderer side of the 3D layer is part of the port's GL library (it includes gl_funcs.hpp / gl_renderer.hpp).
 set(RE_G2_3D_RENDER_SOURCES
-    ${ROOT}/Source/3D/models3d.cpp
-    ${ROOT}/Source/3D/models3d_draw.cpp
-    ${ROOT}/Source/3D/pass3d.cpp
-    ${ROOT}/Source/3D/scene_shader.cpp
-    ${ROOT}/Source/3D/shader_common.cpp
-    ${ROOT}/Source/3D/vk_models.cpp
-    ${ROOT}/Source/3D/tdsprites.cpp
-    ${ROOT}/Source/3D/tex_rgba.cpp
-    ${ROOT}/Source/3D/tile_relief.cpp
-    ${ROOT}/Source/3D/world3d.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/3D/models3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/models3d_draw.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/pass3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/scene_shader.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/shader_common.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/vk_models.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/tdsprites.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/tex_rgba.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/tile_relief.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/world3d.cpp)
 
 if(TARGET gta2)
     foreach(src IN LISTS RE_G2_3D_SOURCES)
@@ -44,9 +44,9 @@ if(TARGET gta2)
             target_sources(gta2 PRIVATE "${src}")
         endif()
     endforeach()
-    # Source/3D includes the port's own headers by their bare names (settings.hpp, gl_funcs.hpp, ...), the way the
+    # port/3D includes the port's own headers by their bare names (settings.hpp, gl_funcs.hpp, ...), the way the
     # folders they came from did.
-    target_include_directories(gta2 PRIVATE ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/src
+    target_include_directories(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/3D ${CMAKE_CURRENT_LIST_DIR}/src
                                             ${CMAKE_CURRENT_LIST_DIR}/renderer)
 endif()
 if(TARGET gta2gl)
@@ -57,7 +57,7 @@ if(TARGET gta2gl)
     endforeach()
     # ${ROOT}/Source too: settings.hpp (gbh_api.cpp reads the FONTS option, pass3d.cpp MOTION BLUR) includes its
     # types.hpp from there.
-    target_include_directories(gta2gl PRIVATE ${ROOT}/Source ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
+    target_include_directories(gta2gl PRIVATE ${ROOT}/Source ${CMAKE_CURRENT_LIST_DIR}/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
                                               ${CMAKE_CURRENT_LIST_DIR}/src)
 endif()
 
@@ -70,7 +70,7 @@ endif()
 
 # --- the shared 3D GLSL as C++ strings (task 0 of docs-3d/VULKAN-3D.md, turn 280) ----------------------------
 # The shader core, the camera and the light projections, the lighting and the world program's main bodies live in
-# Source/3D/shader/*.glsl and are compiled twice: as GLSL embedded here for the GL path, and as SPIR-V by the Vulkan
+# port/3D/shader/*.glsl and are compiled twice: as GLSL embedded here for the GL path, and as SPIR-V by the Vulkan
 # block below. One source, two compilers, so the two renderers cannot drift into different lights or fog.
 set(REG2_SHADER_TEXT_GEN_DIR "${CMAKE_BINARY_DIR}/reg2_shaders")
 file(MAKE_DIRECTORY "${REG2_SHADER_TEXT_GEN_DIR}")
@@ -94,7 +94,7 @@ if(NOT REG2_RUNTIME_DIR)
     set(REG2_RUNTIME_DIR "${CMAKE_BINARY_DIR}")
 endif()
 set(REG2_SHADER_TEXT_HEADER "${REG2_SHADER_TEXT_GEN_DIR}/reg2_shaders_text.hpp")
-set(REG2_SHADER_TEXT_DIR "${ROOT}/Source/3D/shader")
+set(REG2_SHADER_TEXT_DIR "${CMAKE_CURRENT_LIST_DIR}/3D/shader")
 set(REG2_SHADER_TEXT_ENTRIES
     Core=${REG2_SHADER_TEXT_DIR}/core.glsl
     Camera=${REG2_SHADER_TEXT_DIR}/camera.glsl
@@ -137,7 +137,7 @@ if(TARGET gta2)
 endif()
 
 # --- the Vulkan 3D backend (docs-3d/VULKAN-3D.md, turn 278) ------------------------------------------------
-# The 3D view's Vulkan path: vk3d.cpp, plus the shaders in Source/3D/vulkan3d compiled to SPIR-V at build time and
+# The 3D view's Vulkan path: vk3d.cpp, plus the shaders in port/3D/vulkan3d compiled to SPIR-V at build time and
 # embedded in the binary (tools/vulkan/spv-to-header.cmake) — nothing to lose next to the executable or inside an
 # APK. The Vulkan entry points are loaded through SDL at run time, so no Vulkan library is linked; only the
 # Khronos headers are needed to compile. They come from the system, from the NDK (Android) or from a copy staged
@@ -162,13 +162,13 @@ if(TARGET gta2gl)
     endif()
     find_program(REG2_GLSLC NAMES glslc glslangValidator HINTS "$ENV{VULKAN_SDK}/bin")
     if(REG2_VK_HEADERS AND REG2_GLSLC)
-        set(REG2_VK_SHADER_SOURCE_DIR "${ROOT}/Source/3D/vulkan3d")
+        set(REG2_VK_SHADER_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/3D/vulkan3d")
         set(REG2_VK_GENERATED_DIR "${CMAKE_BINARY_DIR}/reg2_vk3d")
         file(MAKE_DIRECTORY "${REG2_VK_GENERATED_DIR}")
         set(REG2_VK_SPV_LIST)
         set(REG2_VK_HEADER_ENTRIES)
-        # The Vulkan programs include the shared GLSL in Source/3D/shader (camera, light, core, lighting, the world
-        # main bodies), the same files the GL path embeds as strings: the include root is Source/3D and every shared
+        # The Vulkan programs include the shared GLSL in port/3D/shader (camera, light, core, lighting, the world
+        # main bodies), the same files the GL path embeds as strings: the include root is port/3D and every shared
         # file is a dependency of every SPIR-V output. world_frame.glsl holds the Vulkan frame block and is included by
         # the world stages.
         set(REG2_VK_SHADER_DEPS ${REG2_SHADER_TEXT_DEPS} "${REG2_VK_SHADER_SOURCE_DIR}/world_frame.glsl"
@@ -196,14 +196,14 @@ if(TARGET gta2gl)
             list(GET stageParts 1 stage)
             if(REG2_GLSLC MATCHES "glslc(\\.exe)?$")
                 add_custom_command(OUTPUT "${spv}"
-                    COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 -I "${ROOT}/Source/3D" -fshader-stage=${stage}
+                    COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 -I "${CMAKE_CURRENT_LIST_DIR}/3D" -fshader-stage=${stage}
                             ${REG2_VK_CONSTANT_FLAGS} "${src}" -o "${spv}"
                     COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"
                     DEPENDS "${src}" ${REG2_VK_SHADER_DEPS} VERBATIM COMMENT "glslc ${file}.glsl")
             else()
                 add_custom_command(OUTPUT "${spv}"
-                    COMMAND "${REG2_GLSLC}" -V --target-env vulkan1.1 "-I${ROOT}/Source/3D" ${REG2_VK_CONSTANT_FLAGS}
+                    COMMAND "${REG2_GLSLC}" -V --target-env vulkan1.1 "-I${CMAKE_CURRENT_LIST_DIR}/3D" ${REG2_VK_CONSTANT_FLAGS}
                             -S ${stage} "${src}" -o "${spv}"
                     COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"
@@ -219,7 +219,7 @@ if(TARGET gta2gl)
             DEPENDS ${REG2_VK_SPV_LIST} "${ROOT}/tools/vulkan/spv-to-header.cmake"
             VERBATIM COMMENT "embedding the Vulkan 3D shaders")
         add_custom_target(reg2_vk3d_shaders DEPENDS "${REG2_VK_HEADER}")
-        target_sources(gta2gl PRIVATE "${ROOT}/Source/3D/vk3d.cpp")
+        target_sources(gta2gl PRIVATE "${CMAKE_CURRENT_LIST_DIR}/3D/vk3d.cpp")
         target_include_directories(gta2gl PRIVATE "${REG2_VK_HEADERS}" "${REG2_VK_GENERATED_DIR}")
         target_compile_definitions(gta2gl PRIVATE REG2_VK3D=1)
         add_dependencies(gta2gl reg2_vk3d_shaders)

@@ -1,8 +1,8 @@
 #include "gl_renderer.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D pass this renderer hands its function table and target to
-#include "../../Source/3D/pass3d.hpp"
-#include "../../Source/3D/scene_shader.hpp"
-#include "../../Source/3D/frame3d.hpp"
+#include "../3D/pass3d.hpp"
+#include "../3D/scene_shader.hpp"
+#include "../3D/frame3d.hpp"
 #include <algorithm>
 #include <math.h>
 #include <stdlib.h>

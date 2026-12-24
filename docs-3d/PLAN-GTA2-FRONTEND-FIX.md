@@ -23,7 +23,7 @@ change the task queue.
   loading pictures: **not committed here** — installed locally into the game data's `data\frontend` folder (turn 443)
   and read from there by `port/src/loading.cpp`; the repo carries none of them.
 - Architecture differs completely: our fork is the **decompiled C++ source** (`Source/`) with SDL3 port layers
-  (`port/`, `Source/3D/`), where every frontend page, input and display mode is an ordinary function we own. Its
+  (`port/`, `port/3D/`), where every frontend page, input and display mode is an ordinary function we own. Its
   `gta2.exe` addresses (`0x453020`, `0x4A7683`, `0x4CA080`, …) have no meaning for us — the features map to our own
   modules directly, mostly as smaller edits than the plugin's patches.
 

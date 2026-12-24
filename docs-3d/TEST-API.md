@@ -1,8 +1,8 @@
 # Test API: controlling the running game from Python
 
 `REG2_3D_API=<port>` opens a TCP socket in the game at `127.0.0.1:<port>`. One line = one command, one line =
-reply (`ok ...` or `err ...`). Commands are executed by the 3D frame code (`ApiCommand` in `Source/3D/frame3d.cpp`), the transport
-is `Source/3D/testapi.cpp` — thanks to this the script drives exactly what the player drives: the character, the camera and the view.
+reply (`ok ...` or `err ...`). Commands are executed by the 3D frame code (`ApiCommand` in `port/3D/frame3d.cpp`), the transport
+is `port/3D/testapi.cpp` — thanks to this the script drives exactly what the player drives: the character, the camera and the view.
 
 Thanks to this there is no longer any need to plan the test run in advance through environment variables (`REG2_3D_CAMAT`, `REG2_3D_YAW`,
 `REG2_3D_FULLSHOT`...): a single game launch handles any number of places, shots and screenshots.

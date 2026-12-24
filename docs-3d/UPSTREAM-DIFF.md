@@ -16,7 +16,7 @@ It complements [UPSTREAM-3D.md](./UPSTREAM-3D.md) (why and where the 3D code sit
   conflicts were only in `port/CMakeLists.txt` (their `game_effects.cpp`/`glyph_paint.cpp` kept) and
   `port/src/lights.hpp` (their `Reset()` plus our `LampPixel`). No merge is pending. Base `gta2_re` contributed
   `test.rc`, the icons and `appveyor.yml` (its `CLAUDE.md` and binary `resources.aps` are skipped on purpose).
-- **All our sources are in `Source/3D/`** (turn 251): 37 files, listed in `port/cmake3d.cmake`; the renderer half is
+- **All our sources are in `port/3D/`** (turn 251): 37 files, listed in `port/cmake3d.cmake`; the renderer half is
   built into `gta2gl`, the rest into `gta2`; `port/CMakeLists.txt` is back to two lines (comment + include).
 - **Ten upstream files our fork had reverted were restored** (`Source/ScriptThread.cpp`, `ScriptGosubStack.*`,
   `ScriptManager.cpp`, `port/src/retry.*`, `rumble.cpp`, `touch_controls.cpp`, `port/web/src/web_input.cpp`,
@@ -111,7 +111,7 @@ core (`SCENE_CORE`) on upstream's new, faster renderer.
 ## Our changes in upstream files (35 files, ~1000 lines)
 
 Everything is marked with the comment `reG2-3D (docs-3d/UPSTREAM-3D.md)`. Rule: **the hook in an upstream file is minimal**,
-all logic lives in separate files (`Source/3D/frame3d.cpp`, `port/renderer/{pass3d,world3d,models3d*,
+all logic lives in separate files (`port/3D/frame3d.cpp`, `port/renderer/{pass3d,world3d,models3d*,
 scene_shader,shader_common,tdsprites}.cpp`, `port/cmake3d.cmake`, `tools/*`).
 
 | upstream file | +/− | what is ours there |
