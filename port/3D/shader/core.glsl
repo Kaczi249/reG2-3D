@@ -540,38 +540,42 @@ float SceneShadow(vec3 world, vec3 n, float ndl)
 // ---- the cloud layer -----------------------------------------------------------------------------------------
 // One noise field for the sky and for the shadows it throws on the ground: the sky raymarches the same density
 // through a slab of air, the ground projects the point along the sun onto the same plane, so the shadow a roof
-// stands in sits exactly under the cloud the sky draws. The layer drifts on the wind and slowly thickens and
-// thins, so the sky keeps changing through the day.
+// stands in sits exactly under the cloud the sky draws. The layer drifts on the wind and changes shape on the
+// way, so the sky keeps moving and re-forming through the day. The numbers (wind, warp, octave shear, coverage
+// range, hash and fade) are the ones in sky.frag.glsl's CloudBaseField / CloudCoverRange — keep the two copies
+// in step, or a shadow slips from under its cloud.
 float SceneCloudHash(vec2 p)
 {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 float SceneCloudNoise(vec2 p)
 {
   vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(SceneCloudHash(i), SceneCloudHash(i + vec2(1.0, 0.0)), f.x),
-             mix(SceneCloudHash(i + vec2(0.0, 1.0)), SceneCloudHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(SceneCloudHash(i), SceneCloudHash(i + vec2(1.0, 0.0)), u.x),
+             mix(SceneCloudHash(i + vec2(0.0, 1.0)), SceneCloudHash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 float SceneCloudDensity(vec2 p, float time, int octaves)
 {
-// The wind carries the masses across the sky and the warp turns with time and with the field itself, so the
-// clouds change shape as they go instead of sliding like a frozen picture (the same field as sky.frag.glsl).
-  vec2 wind = vec2(time * 0.85, time * 0.28);
-  vec2 q = (p + wind) * (1.0 / 150.0);
-  q += vec2(sin(time * 0.11 + q.y * 1.7), cos(time * 0.09 + q.x * 1.6)) * 0.34;
-  float v = 0.0, a = 0.5;
+  vec2 q = (p + vec2(2.8, 0.92) * time) * (1.0 / 150.0);
+  q += vec2(sin(time * 0.22 + q.y * 1.7), cos(time * 0.19 + q.x * 1.6)) * 0.20;
+  q += vec2(sin(time * 0.45 + q.y * 3.1 + 2.0), cos(time * 0.39 + q.x * 2.9 + 1.0)) * 0.06;
+  float v = 0.0, a = 1.0, norm = 0.0;
   for (int i = 0; i < 5; i++)
   {
     if (i >= octaves) { break; }
-    v += a * SceneCloudNoise(q);
-    q = q * 2.07 + vec2(17.3, 9.1);
+    v += a * SceneCloudNoise(q + vec2(time * 0.045, time * 0.032) * float(i + 1));
+    norm += a;
+    q = mat2(0.8, 0.6, -0.6, 0.8) * q * 2.03 + vec2(17.3, 9.1);
     a *= 0.5;
   }
+  float f = norm > 0.0 ? v / norm : 0.5;
   float cover = clamp(uCloudCover, 0.0, 1.0);
-  float lo = mix(0.70, 0.26, cover);
-  float hi = lo + mix(0.30, 0.16, cover);
-  return smoothstep(lo, hi, v);
+  float lo = mix(0.74, 0.20, cover);
+  float hi = lo + mix(0.14, 0.12, cover);
+  return smoothstep(lo, hi, f);
 }
 // How much of the sun a cloud takes away at a world point: 1 = full sun. The point is carried along the sun's
 // own direction up to the cloud plane (120 cells up), and the density there is the shadow.

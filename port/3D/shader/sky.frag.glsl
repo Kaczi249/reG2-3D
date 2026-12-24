@@ -27,22 +27,22 @@ uniform float uBoltSeed;
 out vec4 oColour;
 #endif
 
+// A sine-free hash (the multiply/xor form): the old sin(dot(p, ...)) hash round-tripped through the trig unit,
+// whose precision differs between GPU vendors, so the GL and Vulkan skies (and the ground's cloud shadow) could
+// disagree on the same cloud by rounding alone. This one rounds the same way everywhere and is cheaper.
 float Hash(vec2 p)
 {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
+// Quintic fade: the value noise is C2 across cell borders (a cubic fade leaves a visible grid in the smooth
+// gradients of a cloud edge).
 float Noise(vec2 p)
 {
   vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(Hash(i), Hash(i + vec2(1, 0)), f.x), mix(Hash(i + vec2(0, 1)), Hash(i + vec2(1, 1)), f.x),
-             f.y);
-}
-float Fbm(vec2 p)
-{
-  float v = 0.0, a = 0.5;
-  for (int i = 0; i < 5; i++) { v += a * Noise(p); p *= 2.03; a *= 0.5; }
-  return v;
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(Hash(i), Hash(i + vec2(1, 0)), u.x), mix(Hash(i + vec2(0, 1)), Hash(i + vec2(1, 1)), u.x), u.y);
 }
 float Hash3(vec3 p)
 {
@@ -67,27 +67,106 @@ float Stars(vec3 d, float time)
   float twinkle = 0.62 + 0.38 * sin(time * (1.3 + 2.4 * h) + h * 41.0);
   return smoothstep(0.045, 0.0, dot(q, q)) * twinkle * (0.5 + 0.5 * Hash3(c + vec3(23.0)));
 }
-// The cloud layer: the same field the world's shading samples for the shadows on the ground (scene_shader.cpp,
-// SceneCloudDensity): same drift, same warp, same scale, so a shadow on a roof lies under the cloud above it.
-float CloudDensity(vec2 p, float time, int octaves)
+// ---- the cloud deck ---------------------------------------------------------------------------------------------
+// One field for the sky and for the shadows on the ground (SceneCloudField / SceneCloudDensity in core.glsl — the
+// same numbers, so a shadow on a roof lies under the cloud above it): a broken cumulus deck that drifts on the
+// wind and changes shape on the way.
+// The wind (cells/s) carries the masses across the sky fast enough that both the clouds and their shadows travel
+// visibly; the shape churn comes from CloudBaseField below.
+const vec2 kCloudWind = vec2(2.8, 0.92);
+// The slab the deck lives in: its base 120 cells above the ground and 55 cells deep.
+const float kCloudBase = 120.0;
+const float kCloudThick = 55.0;
+const float kCloudDetailBase = 30.0;
+
+float CloudBaseField(vec2 p, float time, int octaves)
 {
-// The wind carries the masses across the sky and the warp turns with time and with the field itself, so the
-// clouds change shape as they go instead of sliding like a frozen picture.
-  vec2 wind = vec2(time * 0.85, time * 0.28);
-  vec2 q = (p + wind) * (1.0 / 150.0);
-  q += vec2(sin(time * 0.11 + q.y * 1.7), cos(time * 0.09 + q.x * 1.6)) * 0.34;
-  float v = 0.0, a = 0.5;
+  vec2 q = (p + kCloudWind * time) * (1.0 / 150.0);
+  // A slow, large warp and a faster, small one: the masses bend while they travel and their edges churn as they
+  // pass, so a cloud grows and dissolves instead of sliding across a frozen sky.
+  q += vec2(sin(time * 0.22 + q.y * 1.7), cos(time * 0.19 + q.x * 1.6)) * 0.20;
+  q += vec2(sin(time * 0.45 + q.y * 3.1 + 2.0), cos(time * 0.39 + q.x * 2.9 + 1.0)) * 0.06;
+  float v = 0.0, a = 1.0, norm = 0.0;
   for (int i = 0; i < 5; i++)
   {
     if (i >= octaves) { break; }
-    v += a * Noise(q);
-    q = q * 2.07 + vec2(17.3, 9.1);
+    // Every octave drifts a little faster than the one below it (wind shear): the fine detail runs through the
+    // large masses, which is what makes the deck look alive rather than merely translated.
+    v += a * Noise(q + vec2(time * 0.045, time * 0.032) * float(i + 1));
+    norm += a;
+    // A rotation per octave: no axis-aligned grid shows through the cloud edges.
+    q = mat2(0.8, 0.6, -0.6, 0.8) * q * 2.03 + vec2(17.3, 9.1);
     a *= 0.5;
   }
-  float cover = clamp(uClouds, 0.0, 1.0);
-  float lo = mix(0.70, 0.26, cover);
-  float hi = lo + mix(0.30, 0.16, cover);
-  return smoothstep(lo, hi, v);
+  return norm > 0.0 ? v / norm : 0.5;
+}
+// How a cloud cover maps the field to cloud: `cover` lowers the threshold from a few fair-weather puffs (clear,
+// 0.22) to a closed deck (overcast/storm, 0.9-1.0) and widens the transition so the edges stay soft.
+void CloudCoverRange(float cover, out float lo, out float hi)
+{
+  cover = clamp(cover, 0.0, 1.0);
+  lo = mix(0.74, 0.20, cover);
+  hi = lo + mix(0.14, 0.12, cover);
+}
+// The deck's footprint on its base plane: what the sun-occlusion test here and the ground's cloud shadow
+// (SceneCloudDensity) read.
+float CloudBaseDensity(vec2 p, float time, int octaves)
+{
+  float lo, hi;
+  CloudCoverRange(uClouds, lo, hi);
+  return smoothstep(lo, hi, CloudBaseField(p, time, octaves));
+}
+// One sample inside the slab at height h (0 base .. 1 top): the field, eroded by a finer noise that also moves
+// with the height (so the cloud edge bulges and recedes as the march climbs through it), then shaped into a
+// column — a soft base, and a top that thins with the field, which gives the thin fringes of a cumulus. The
+// erosion is skipped below four octaves: it is detail, and the shadow probes and phones run without it.
+float CloudSample(vec2 p, float time, float h, int octaves)
+{
+  float lo, hi;
+  CloudCoverRange(uClouds, lo, hi);
+  float f = CloudBaseField(p, time, octaves);
+  if (octaves >= 4)
+  {
+    vec2 e = (p + vec2(time * 4.2, time * 1.5)) * (1.0 / kCloudDetailBase);
+    e += vec2(sin(time * 0.35 + e.y * 2.1), cos(time * 0.31 + e.x * 1.9)) * 0.45;
+    e += h * vec2(1.25, -1.05);
+    f += (Noise(e) - 0.5) * 0.32;
+  }
+  float c = smoothstep(lo, hi, f);
+  // The column: a soft base and a top that thins with the field (dense cores stand taller than the fringes),
+  // with a wide fade so the height samples of the march never read as stacked plates.
+  float top = 0.58 + 0.42 * smoothstep(0.18, 0.62, f);
+  float prof = smoothstep(0.0, 0.15, h) * (1.0 - smoothstep(top - 0.42, top, h));
+  return c * prof;
+}
+// A high, thin veil of cirrus above the cumulus deck: the same field stretched along a faster wind, low and
+// soft, so the sky has depth and keeps moving even when the cumulus layer is sparse. Zero at and below the
+// horizon.
+float CirrusAlpha(vec3 ray, float time, float cover)
+{
+  if (ray.z < 0.02) { return 0.0; }
+  vec2 p = uEye.xy + ray.xy * (max(235.0 - uEye.z, 1.0) / ray.z);
+  vec2 q = vec2(dot(p, vec2(0.9, 0.45)), dot(p, vec2(-0.45, 0.9))) + vec2(5.0, 1.6) * time;
+  q = vec2(q.x / 260.0, q.y / 125.0);
+  q += vec2(sin(time * 0.42 + q.y * 2.0 + 1.0) * 0.55, cos(time * 0.34 + q.x * 1.3) * 0.30);
+  float v = 0.0, a = 1.0, norm = 0.0;
+  for (int i = 0; i < 4; i++)
+  {
+    v += a * Noise(q);
+    norm += a;
+    q = mat2(0.8, 0.6, -0.6, 0.8) * q * 2.03 + vec2(5.3, 1.7);
+    a *= 0.55;
+  }
+  v /= norm;
+  float c = clamp(cover, 0.0, 1.0);
+  float lo = 0.60 - 0.20 * c;
+  return smoothstep(lo, lo + 0.30, v) * (0.16 + 0.22 * c) * smoothstep(0.02, 0.10, ray.z);
+}
+// Interleaved gradient noise at the fragment (Jimenez): a blue-ish screen-space dither that turns the cloud
+// march's step offset (and the sky gradient's 8-bit quantisation) into fine noise instead of banding.
+float SkyJitter()
+{
+  return fract(52.9829189 * fract(dot(REG2_SKY_FRAGCOORD, vec2(0.06711056, 0.00583715))));
 }
 // A lightning bolt on the sky dome: a jagged stroke climbing from near the horizon into the cloud deck at the
 // azimuth the seed picks (seed 0 = no bolt). Measured in an equal-angle sky plane so the stroke keeps about the
@@ -127,16 +206,26 @@ float LightningBolt(vec3 ray, float seed)
 void main()
 {
   float day = clamp(uDay, 0.0, 1.0);
+  // The weight of dawn/dusk (0 at noon and at midnight, 1 at the half-light): it warms the sky toward the sun.
+  float dusk = 4.0 * day * (1.0 - day);
   vec2 ndc = vUv * 2.0 - 1.0;
   vec3 ray = normalize(uFwd + uRight * (ndc.x * uTanHalf * uAspect) + uUp * (ndc.y * uTanHalf));
   float up = clamp(ray.z, 0.0, 1.0);
-  vec3 colour = mix(uHorizon, uTop, pow(up, 0.70));
-  // A low glow on the horizon toward the sun (the moon after dark) so the dome reads as air rather than as a
-  // two-colour ramp: strongest at the horizon and vanishing before the zenith.
+  vec3 colour = mix(uHorizon, uTop, pow(up, 0.62));
+  // A deeper zenith and a pale band hugging the horizon keep the dome from reading as a flat two-colour ramp; the
+  // haze goes through uHorizon itself so the sky at up = 0 stays exactly the fog colour the world fades into.
+  colour = mix(colour, uTop * vec3(0.80, 0.88, 1.0), smoothstep(0.30, 1.0, up) * (0.45 * day));
+  colour = mix(colour, uHorizon, exp(-up * 9.0) * (0.25 * day));
+  // A low glow on the horizon toward the sun (the moon after dark): one broad lobe for the air near the horizon and
+  // a tighter one around the sun's azimuth.
   vec2 sunFlat = normalize(uSunDir.xy + vec2(1e-4, 0.0));
   vec2 rayFlat = normalize(ray.xy + vec2(1e-4, 0.0));
   float toward = max(dot(rayFlat, sunFlat), 0.0);
   colour += uSunColour * pow(toward, 5.0) * (1.0 - up) * (1.0 - up) * (0.02 + 0.16 * day);
+  colour += uSunColour * pow(toward, 24.0) * (1.0 - up) * (1.0 - up) * (1.0 - up) * (0.03 + 0.10 * day);
+  // The warm band a low sun throws across the sky on its own side: strongest at the horizon and fading before the
+  // zenith, only in the half-light.
+  colour += vec3(1.0, 0.58, 0.30) * (dusk * pow(toward, 2.5) * pow(1.0 - up, 3.0) * 0.35);
   // Stars: only after dark and above the horizon, added before the cloud march so the cloud's transmittance
   // dims them like the sky behind it.
   if (day < 0.75)
@@ -144,11 +233,23 @@ void main()
     float starFade = (1.0 - smoothstep(0.0, 0.75, day)) * smoothstep(0.02, 0.24, ray.z);
     colour += vec3(0.82, 0.88, 1.0) * (Stars(normalize(ray), uTime) * starFade);
   }
+  // The cloud palette, shared by the cirrus veil and the cumulus deck. A cloud is lit by the sun it stands under
+  // and, after dark, only faintly by the moon: the cloud colour follows the clock's day weight (uDay), never the
+  // sun's tint — the tint stays near 1 all night, so a luminance test on it read the moon as a noon sun and left
+  // the whole layer white over a dark street.
+  // The sunlit colour also follows the weather's own sky brightness (the clear horizon is ~0.80 luma, overcast
+  // ~0.63, a storm ~0.33): a closed dark deck must not glow white over a storm-dark sky.
+  vec3 shade = mix(uHorizon * 0.62, uTop * 0.90, 0.50);
+  float skyLuma = dot(uHorizon, vec3(0.299, 0.587, 0.114));
+  vec3 dayLit = mix(uHorizon, vec3(1.0), 0.35) * 1.03 + uSunColour * 0.05;
+  dayLit *= mix(0.58, 1.0, smoothstep(0.25, 0.85, skyLuma)) * day + (1.0 - day);
+  vec3 nightLit = mix(uHorizon * 1.10, vec3(0.16, 0.20, 0.30), 0.55);
+  vec3 sunLit = mix(nightLit, dayLit, smoothstep(0.0, 1.0, day));
   // The sun by day, the moon at night: a crisp disc with a soft edge, a tight halo and a wide glow. The night
   // tint is close to 1 (it only cools the colour), so the brightness has to follow uDay, not the tint.
   float sun = max(dot(ray, uSunDir), 0.0);
   float sunFade = smoothstep(-0.05, 0.12, ray.z);
-  float disc = smoothstep(0.99990, 0.99997, sun);
+  float disc = smoothstep(0.99993, 0.99998, sun);
   float halo = pow(sun, 110.0) * (0.10 + 0.30 * day);
   float glare = pow(sun, 12.0) * (0.015 + 0.05 * day);
   vec3 sunDiscColour = mix(uSunColour, vec3(1.0, 0.95, 0.84), 0.55 * day);
@@ -157,60 +258,70 @@ void main()
   float sunCloud = 0.0;
   if (uClouds > 0.01 && uSunDir.z > 0.02)
   {
-    vec2 sunSpot = uEye.xy + uSunDir.xy * (120.0 / uSunDir.z);
-    sunCloud = CloudDensity(sunSpot, uTime, REG2_SKY_OCT - 1);
+    vec2 sunSpot = uEye.xy + uSunDir.xy * (kCloudBase / uSunDir.z);
+    sunCloud = CloudBaseDensity(sunSpot, uTime, max(REG2_SKY_OCT - 1, 1));
   }
 // A cloud at the sun's spot takes it away, and a closed deck (overcast, rain, storm, fog) hides the disc entirely:
 // the sky never shows a bright sun while clouds cover it or rain is falling.
   float sunClear = (1.0 - 0.92 * sunCloud) * (1.0 - 0.95 * smoothstep(0.50, 0.80, uClouds));
   colour += (sunDiscColour * (disc * (1.8 + 1.2 * day)) + uSunColour * (halo + glare)) * (sunFade * sunClear);
-  // Clouds: a slab of cloud 120..160 cells above the eye, marched in ten jittered steps. The field is the one
-  // the ground's cloud shadows sample (SceneCloudDensity), so a shadow lies under its own cloud; the column has a
-  // flat dense base and a top that thins into wisps, so the layer reads as cumulus rather than as one grey sheet.
-  // Each sample's density toward the sun is its own little shadow (two distances: the crisp bright edge and the
-  // soft body), the sun-facing rim gets a silver lining, and what the march accumulates dims the sky behind it
-  // (transmittance) instead of pasting an opaque sprite over it.
+  // The high cirrus veil: thin, soft, above the cumulus deck and drifting faster than it, so the sky has depth and
+  // keeps moving even where the cumulus layer is sparse.
+  if (uClouds > 0.01 && ray.z > 0.02)
+  {
+    float cirrus = CirrusAlpha(ray, uTime, uClouds);
+    colour = mix(colour, sunLit * 1.05, cirrus);
+  }
+  // The cumulus deck: a slab of cloud 120..175 cells above the ground, marched in jittered steps. The field is the
+  // one the ground's cloud shadows sample (SceneCloudDensity), so a shadow lies under its own cloud. Every sample
+  // looks toward the sun for how much cloud stands between it and the light (two probes: the crisp edge and the
+  // soft body); the lit side takes the sun's colour, the base and the far side the sky's own shade, and the thin
+  // edges toward the sun get a silver lining. The march accumulates the light it scatters and what it leaves
+  // reaches the rest of the sky (transmittance) instead of an opaque sprite being pasted over it.
   if (ray.z > 0.015 && uClouds > 0.01)
   {
-    float h0 = 120.0;
-    float thick = 40.0;
-    float t0 = h0 / ray.z;
-    float t1 = (h0 + thick) / ray.z;
-    float jitter = fract(sin(dot(REG2_SKY_FRAGCOORD, vec2(12.9898, 78.233))) * 43758.5453);
+    float t0 = max(kCloudBase - uEye.z, 0.0) / ray.z;
+    float t1 = (kCloudBase + kCloudThick - uEye.z) / ray.z;
+    float jitter = SkyJitter();
     float dt = (t1 - t0) / float(REG2_SKY_STEPS);
+    int octLight = max(REG2_SKY_OCT - 2, 1);
     vec3 accum = vec3(0.0);
     float trans = 1.0;
-    vec3 shade = mix(uHorizon * 0.72, uTop * 0.86, 0.42);
-// A cloud is lit by the sun it stands under and, after dark, only faintly by the moon: the cloud colour follows
-// the clock's day weight (uDay), never the sun's tint — the tint stays near 1 all night, so a luminance test on
-// it read the moon as a noon sun and left the whole layer white over a dark street.
-    vec3 dayLit = mix(uHorizon, vec3(1.0), 0.35) * 1.12 + uSunColour * 0.06;
-    vec3 nightLit = mix(uHorizon * 1.10, vec3(0.16, 0.20, 0.30), 0.55);
-    vec3 sunLit = mix(nightLit, dayLit, smoothstep(0.0, 1.0, day));
-    float fwd = max(dot(normalize(ray), uSunDir), 0.0);
+    float fwd = max(dot(ray, uSunDir), 0.0);
     for (int i = 0; i < REG2_SKY_STEPS; i++)
     {
       float t = t0 + dt * (float(i) + jitter);
-      float h = clamp((t * ray.z - h0) / thick, 0.0, 1.0);
+      float h = clamp((uEye.z + t * ray.z - kCloudBase) / kCloudThick, 0.0, 1.0);
       vec2 p = uEye.xy + ray.xy * t;
-      float profile = smoothstep(0.0, 0.18, h) * (1.0 - smoothstep(0.42, 1.0, h));
-      float d = CloudDensity(p, uTime, REG2_SKY_OCT) * profile;
+      float d = CloudSample(p, uTime, h, REG2_SKY_OCT);
       if (d > 0.01)
       {
-        float dl = CloudDensity(p + uSunDir.xy * 10.0, uTime, REG2_SKY_OCT - 1) * profile;
-        float dl2 = CloudDensity(p + uSunDir.xy * 34.0, uTime, REG2_SKY_OCT - 2) * 0.6 * profile;
-        float lit = exp(-(dl * 1.8 + dl2 * 1.4));
-        vec3 c = mix(shade, sunLit, 0.16 + 0.84 * lit);
-        c += uSunColour * pow(fwd, 6.0) * (1.0 - lit) * (0.05 + 0.40 * day);
+        float od = CloudSample(p + uSunDir.xy * 7.0, uTime,
+                               clamp(h + uSunDir.z * 7.0 / kCloudThick, 0.0, 1.0), octLight) * 1.5 +
+                   CloudSample(p + uSunDir.xy * 28.0, uTime,
+                               clamp(h + uSunDir.z * 28.0 / kCloudThick, 0.0, 1.0), octLight) * 0.9;
+        // Beer's law through the cloud toward the sun, with a second, wider term standing in for the light that
+        // scatters back out of the bright parts (a single term leaves the shaded side too black).
+        float sunT = exp(-od * 2.3);
+        float lit = sunT * 0.70 + exp(-od * 0.45) * 0.30;
+        // The base of a cloud sits in the sky's own shade; the forward lobe of the scattered light brightens the
+        // thin edges against the sun (the silver lining).
+        float hShade = 0.70 + 0.30 * smoothstep(0.05, 0.70, h);
+        vec3 c = shade * (hShade * (1.0 - lit)) + sunLit * lit;
+        c += uSunColour * (pow(fwd, 6.0) * (1.0 - lit) * 0.35 * (0.05 + 0.95 * day));
+        // Aerial perspective: far clouds take the horizon's haze instead of staying crisp past the fog.
+        float hz = pow(clamp((t - 250.0) / 1400.0, 0.0, 1.0), 1.5);
+        c = mix(c, uHorizon, hz);
 // A lightning flash lights the cloud deck from inside: the thin edges and the dense bodies both glow.
         c += vec3(0.52, 0.60, 0.82) * (uFlash * (0.16 + 0.26 * lit));
-        float a = 1.0 - exp(-d * 0.06 * dt);
+        float a = 1.0 - exp(-d * 0.075 * dt);
         accum += trans * a * c;
         trans *= 1.0 - a;
+        if (trans < 0.01) { break; }
       }
     }
     // The slab thins into the horizon haze instead of ending on a hard band just above it.
-    colour = mix(colour, colour * trans + accum, smoothstep(0.015, 0.10, ray.z));
+    colour = mix(colour, colour * trans + accum, smoothstep(0.02, 0.18, ray.z));
   }
 // Lightning: the flash lifts the whole dome — clouds and all — and a seeded bolt stands on the sky for the first
 // quarter second of the strike (`uFlash` is the strike's envelope, 0 between strikes).
@@ -229,6 +340,9 @@ void main()
   // It starts under the far plane's edge (220 cells), where the open sea ends: a black bar stood on the sea otherwise.
   float seaEdge = max(uEye.z, 0.0) / 220.0;
   colour *= 1.0 - 0.93 * smoothstep(seaEdge, seaEdge + 0.06, -ray.z);
+  // A one-step dither of the gradient: an 8-bit target shows the smooth sky ramp as bands without it, and the
+  // interleaved gradient noise pattern is the same one the cloud march jitters its steps with.
+  colour += vec3((SkyJitter() - 0.5) / 255.0);
   // REG2_3D_HOLEVIEW: below the horizon is where a missing piece of the level shows through, so it is painted
   // magenta and the gaps can be counted instead of hunted for in a screenshot.
   if (uHoleView > 0.5 && ray.z < -0.005) { colour = vec3(1.0, 0.0, 1.0); }

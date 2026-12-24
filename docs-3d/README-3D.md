@@ -507,6 +507,24 @@ core (`smoothstep(0.16, 0.025, dmin)`) and a soft halo, white with a blue cast, 
 flash lights the cloud deck from inside (`c += vec3(0.52, 0.60, 0.82)·uFlash·(0.16 + 0.26·lit)`) and the dome
 (`+ vec3(0.14, 0.17, 0.26)·uFlash`).
 
+**The deck rebuilt (turn 748).** Supersedes the field and march numbers of turn 477. `sky.frag.glsl` and `core.glsl`
+(`SceneCloud*` — the same numbers, so a shadow still lies under its cloud): the noise is a sine-free multiply hash
+(equal on GL and Vulkan, where the old `sin(dot(p, ...))` hash could round differently) with a quintic fade;
+`CloudBaseField` drifts at 2.8/0.92 cells/s with a slow and a fast warp, wind shear per octave (the detail octaves
+move faster than the masses) and a rotation per octave. The slab is 120..175 cells above the ground (55 deep);
+`CloudSample` adds one detail noise that moves with the height (`kCloudDetailBase` 30 cells) and shapes each column
+(soft base, a top that thins with the field). The march (default **16** steps, `SkySteps`, Android still 2 / 2;
+5 octaves) jitters with interleaved gradient noise (`SkyJitter`), takes two sun probes per dense sample (7 and 28
+cells, `Oct - 2` octaves) for Beer's law plus a wide multiple-scatter lobe, a silver lining scaled by `uDay`, aerial
+perspective to the horizon, and a horizon fade over 0.02..0.18. The cumulus palette follows the weather's sky luma
+(a storm deck no longer glows white) and the sun-occlusion test reads `CloudBaseDensity`. Above it `CirrusAlpha`
+draws a thin 4-octave veil on a 235-cell plane, stretched along a faster wind. The dome gradient is
+`mix(uHorizon, uTop, up^0.62)` with a deeper zenith, a horizon haze that goes through `uHorizon` (the fog colour
+stays exact at the horizon), a tighter sun lobe, a warm band toward a low sun (`4·day·(1−day)`), a tighter disc and
+a ±0.5/255 dither. GL and Vulkan sky (`vksky`) agree in structure (per-channel correlation 0.99 / 0.99 / 0.97 at
+the same camera); the full-screen march costs ~2.5 ms more than 2 steps at 2560x1440 (47 fps against 52-55 fps in
+the hidden GL run).
+
 ### Sprite layer → models (NPCs, cars, player)
 
 **TPP = 3D models, top-down = the game.** When there are no models, the 3D view **still works**, but draws
@@ -2026,7 +2044,7 @@ of device-sized knobs, all with the desktop value unchanged and every one overri
 | dynamic lights | 256 | 96 | the per-pixel light loop (turn 276) |
 | sun PCF kernel | 5x5 | 3x3 | twice per pixel (far + near cascade) |
 | cloud shadow | on | off | 3 octaves of noise (12 hashes) per sunlit pixel |
-| sky cloud march | 10 steps x 5 octaves | 4 x 3 | up to ~120 noise evaluations per sky pixel |
+| sky cloud march | 16 steps x 5 octaves | 4 x 3 | ~6 noise a step (5 field + 1 detail) and two 3-octave sun probes on dense samples (turn 748: was 10 steps) |
 | post pass | on | off | a second full-frame pass, ~35 texture taps a pixel |
 | water reflection | on | off | the whole scene a second time from the mirrored camera |
 
@@ -4612,7 +4630,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_3DSHADOWS=<0\|1>` | turn 694: the sun and lamp shadow passes and their shader taps; default **1** on a desktop, **0** on Android (the low profile runs without shadows). `REG2_3D_NOSHADOWS=1` still forces them off, `REG2_3D_NOLAMPSHADOW=1` only the lamps |
 | `REG2_3D_PCF=<1..3>` | the sun shadow's kernel radius: 2 = 5x5 taps (default desktop), 1 = 3x3 (Android); both views use the same kernel (`PortScene::WithCore`) |
 | `REG2_3D_CLOUDSHADOW=<0\|1>` | whether the clouds throw their shadow on the ground (default 1, Android 0 — it is three octaves of noise for every sunlit pixel) |
-| `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **10 / 5**, Android **2 / 2** since turn 694) — the most expensive shader in the 3D view |
+| `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **16 / 5** since turn 748, was 10 / 5; Android **2 / 2** since turn 694) — the most expensive shader in the 3D view |
 | `REG2_3D_LOW=<0\|1>` | turn 694: the Android low-profile 3D shaders (`REG2_LOW` in `port/3D/shader/*.glsl`): no sun-shadow taps, tile bump/parallax, AO lookups, water wave layers, lamp/glass/metal specular or the model shader's procedural detail and rim averaging; default **1** on Android, 0 on a desktop (`1` there for an A/B). Set `REG2_3D_LOW=0` on Android to compile the full shaders |
 | `REG2_3D_TREEREACH=<cells>` | turn 694: foliage models (`tree_`, `bush_`) are drawn only within this many cells in the colour pass; default **90** on Android (turn 694), 0 (no limit) on a desktop. `0` disables the cut on Android |
 | `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays, lens flare): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |

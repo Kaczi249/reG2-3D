@@ -63,34 +63,6 @@ struct GpuMesh
     int mTurret;
     float mTurretPivot[2];
     PedPart mPed;
-    // Turn 740: what the mesh's material looks like — the specular, the material kind and every flag the draw loop
-    // used to re-read off the material name with ~25 strstr calls a mesh, a pass and an instance (0.15 ms of a
-    // colour pass at 2 300 draws; the walk runs through every mesh three passes a frame in both renderers). The look
-    // is the model's own and never changes, so it is derived once when the GPU mesh is built (ComputeGpuLook below),
-    // from the very checks the loop ran inline.
-    struct Look
-    {
-        float mSpec;
-        float mShininess;
-        float mMatKind;      // 0 none, 1 tyre, 2 lamp, 3 rear lamp, 4 trim/underbody, 5 paint (car detail tile)
-        float mMetal;        // 0 dielectric, 1 lacquer (paint), 1.9 chrome / rim
-        float mSelfLit;      // pickups: how much of its own colour the surface keeps
-        unsigned char mBeacon;      // 0 none, 1 red, 2 blue, 3 other (the lens flashes about the clock)
-        unsigned char mGlowKind;    // car lamps: 0 none, 1 roofsign (taxi), 2 rear lamp, 3 other lamp
-        unsigned char mLampBroken;  // 0 none, 1 rear lamp, 2 front lamp (which damage bits smash it)
-        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble
-        signed char mCarSlot;       // the car colour slot of the name, -1 when not a car
-        signed char mObjSlot;       // the authored object's colour slot, -1
-        bool mLampGlass;            // a translucent or "lamp" material: the tight highlight, the broken-lens uniform
-        bool mCarGlass;             // a "glass" material: the window tint and the depth-pass glass push
-        bool mBumper;               // a "bumper": the bar reads the detail sheet through its own uv
-        bool mWheel;                // a tyre or rim: the crushed corner leaves it alone
-        bool mPlanPaint;            // the paint panels sample the sprite's plan
-        bool mPickup;               // a pickup's own surface (no authored-object grime)
-        bool mGrime;                // an authored object: the grime layer
-        bool mRoofsign;             // the taxi's roof sign: the car slot and the glow
-    };
-    Look mLook;
 };
 
 struct GpuModel
@@ -550,9 +522,6 @@ int SheetOf(int model)
     return -1;
 }
 
-// Defined with the material helpers below (it needs CarSlot, ObjSlot, PedSlot and the pickup lookups).
-static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMaterial);
-
 void BuildModel(const GLFuncs& gl, int model)
 {
     if (model < 0 || static_cast<size_t>(model) >= sModels.size())
@@ -669,10 +638,6 @@ void BuildModel(const GLFuncs& gl, int model)
                 }
             }
         }
-        range.mLook = ComputeGpuLook(
-            pModel->mKind, mesh.mMaterial >= 0 && static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size()
-                               ? &pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)]
-                               : nullptr);
         gl.glGenVertexArrays(1, &range.mVao);
         gl.glBindVertexArray(range.mVao);
         GLuint buffers[2] = {0, 0};
@@ -1122,172 +1087,6 @@ float PickupSelfLit(const char* pMat)
     }
     return 0.28f;
 }
-
-namespace
-{
-// Turn 740: the per-mesh material look (GpuMesh::Look), derived once per mesh from the same checks the draw loop
-// used to run inline: the specular from the material's name and its alpha, the car detail kind, the metal, the lamp
-// and glass flags. `kind` is the model's (0 car, 1 ped, 2 object); a mesh with no material gets the neutral look.
-static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMaterial)
-{
-    GpuMesh::Look look = {};
-    look.mSpec = 0.10f;
-    look.mShininess = 48.0f;
-    look.mCarSlot = -1;
-    look.mObjSlot = -1;
-    const char* pName = pMaterial ? pMaterial->mName : nullptr;
-    const auto has = [pName](const char* pText) { return pName && strstr(pName, pText) != nullptr; };
-    look.mBeacon = has("beacon") ? (has("beacon_red") ? 1 : (has("beacon_blue") ? 2 : 3)) : 0;
-    if (kind == 0)
-    {
-        look.mCarSlot = static_cast<signed char>(CarSlot(pName));
-        look.mRoofsign = has("roofsign");
-    }
-    if (kind == 1 && pName)
-    {
-        const bool lip = has("ped_lip");
-        const bool iris = has("ped_iris");
-        const bool sole = has("ped_sole");
-        const bool beard = has("ped_beard");
-        const bool stubble = has("ped_beard_4");
-        // The order the draw loop's branches take: the lip first, the stubble before the plain beard/iris shades,
-        // the rest by `beard ? 0.92 : (iris ? 0.85 : 0.45)`. A material with none of them has no shade of its own.
-        look.mPedDetail = lip ? 1 : (sole ? 3 : (stubble ? 5 : (beard ? 4 : (iris ? 2 : 0))));
-    }
-    if (kind == 2)
-    {
-        look.mObjSlot = static_cast<signed char>(ObjSlot(pName));
-        look.mPickup = PickupMaterials(pName);
-        look.mGrime = !look.mPickup;
-    }
-    if (pMaterial)
-    {
-        if (look.mPickup)
-        {
-            PickupSpec(pName, look.mSpec, look.mShininess);
-        }
-        // A translucent material in the file is glass or a lamp lens: a tighter highlight, but a small one.
-        if (pMaterial->mBaseColor[3] > 0.0f && pMaterial->mBaseColor[3] < 0.85f)
-        {
-            look.mSpec = 0.18f;
-            look.mShininess = 96.0f;
-            look.mLampGlass = true;
-        }
-        if (has("lamp"))
-        {
-            look.mLampGlass = true;
-        }
-        if (has("roofsign"))
-        {
-            look.mSpec = 0.50f;
-            look.mShininess = 110.0f;
-        }
-        if (look.mBeacon != 0)
-        {
-            look.mSpec = 0.65f;
-            look.mShininess = 90.0f;
-        }
-        if (has("glass"))
-        {
-            look.mCarGlass = true;
-            look.mSpec = 0.18f;
-            look.mShininess = 96.0f;
-        }
-        if (kind == 0 && pName)
-        {
-            if (has("paint"))
-            {
-                look.mSpec = 0.40f;
-                look.mShininess = 84.0f;
-            }
-            if (has("bumper"))
-            {
-                look.mSpec = 0.26f;
-                look.mShininess = 36.0f;
-                look.mBumper = true;
-            }
-            if (has("tyre"))
-            {
-                look.mSpec = 0.025f;
-                look.mShininess = 10.0f;
-            }
-            else if (has("trim") || has("underbody"))
-            {
-                look.mSpec = 0.07f;
-                look.mShininess = 26.0f;
-            }
-            else if (has("chrome") || has("rim"))
-            {
-                look.mSpec = 0.62f;
-                look.mShininess = 190.0f;
-            }
-            else if (has("lamp"))
-            {
-                look.mSpec = 0.46f;
-                look.mShininess = 150.0f;
-            }
-            if (has("tyre"))
-            {
-                look.mMatKind = 1.0f;
-            }
-            else if (has("lamp_rear"))
-            {
-                look.mMatKind = 3.0f;
-            }
-            else if (has("lamp"))
-            {
-                look.mMatKind = 2.0f;
-            }
-            else if (has("trim") || has("underbody"))
-            {
-                look.mMatKind = 4.0f;
-            }
-            else if (has("paint"))
-            {
-                look.mMatKind = 5.0f;
-            }
-            look.mWheel = has("tyre") || (!has("trim") && has("rim"));
-            look.mPlanPaint = has("paint");
-            if (has("roofsign"))
-            {
-                look.mGlowKind = 1;
-            }
-            else if (has("lamp_rear"))
-            {
-                look.mGlowKind = 2;
-            }
-            else if (has("lamp"))
-            {
-                look.mGlowKind = 3;
-            }
-            if (has("lamp_rear"))
-            {
-                look.mLampBroken = 1;
-            }
-            else if (has("lamp"))
-            {
-                look.mLampBroken = 2;
-            }
-            if (!look.mCarGlass && !look.mLampGlass)
-            {
-                if (has("paint"))
-                {
-                    look.mMetal = 1.0f;
-                }
-                else if (has("chrome") || (!has("trim") && has("rim")))
-                {
-                    look.mMetal = 1.9f;
-                }
-            }
-        }
-        if (look.mPickup)
-        {
-            look.mSelfLit = PickupSelfLit(pName);
-        }
-    }
-    return look;
-}
-} // namespace
 
 // The pedestrian model carries every hair style, beard, face shape and garment layer (tools/blender/build_ped.py); this
 // says which bodies draw a material (PedWears).
@@ -9501,10 +9300,13 @@ void Draw(const GLFuncs& gl)
             {
                 continue;
             }
-            // Turn 740: the mesh's look (specular, flags, material kind) is the model's own — computed once when the
-            // GPU mesh is built; see GpuMesh::Look.
-            const GpuMesh::Look& look = range.mLook;
+            bool lampGlass = false;
+            bool carGlass = false;
+            bool beaconMat = false;
+            bool bumperMat = false;
             float colour[3] = {0.72f, 0.72f, 0.78f};
+            float spec = 0.10f;
+            float shininess = 48.0f;
             if (pModel && range.mMaterial >= 0 &&
                 static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size())
             {
@@ -9514,14 +9316,15 @@ void Draw(const GLFuncs& gl)
                 colour[2] = material.mBaseColor[2];
                 // A vehicle wears the sprite's own colours too — except the roof beacons, which keep their red,
                 // blue or amber lens colour whatever the paint of the car is.
-                if (pModel->mKind == 0 && instance.mHasCarColours && look.mBeacon == 0)
+                beaconMat = material.mName && strstr(material.mName, "beacon") != nullptr;
+                if (pModel->mKind == 0 && instance.mHasCarColours && !beaconMat)
                 {
                     // Turn 385: the windows have their own slot (kCarSlotGlass) — the sprite's glass class colour,
                     // the art's own canopy colour in this car's remap. Up to now every glass face was overridden
                     // with a fixed smoked tint because the slot it shared with the trim was the darkest pixel,
                     // which on a green or brown car was dark paint; the glass class is the art's windows, not the
                     // darkest pixel, and a sprite with no glass class keeps the smoked default (ReadCarLook).
-                    const int slot = look.mCarSlot;
+                    const int slot = CarSlot(material.mName);
                     colour[0] = instance.mCarColours[slot][0];
                     colour[1] = instance.mCarColours[slot][1];
                     colour[2] = instance.mCarColours[slot][2];
@@ -9611,11 +9414,11 @@ void Draw(const GLFuncs& gl)
                         // towards red and darkened, the iris and the beard the hair colour, the sole the shoe
                         // darkened. They follow the pedestrian they are on, or one man's mouth would be another
                         // man's colour.
-                        const bool lip = look.mPedDetail == 1;
-                        const bool iris = look.mPedDetail == 2;
-                        const bool sole = look.mPedDetail == 3;
-                        const bool beard = look.mPedDetail == 4 || look.mPedDetail == 5;
-                        const bool stubble = look.mPedDetail == 5;
+                        const bool lip = strstr(material.mName, "ped_lip") != nullptr;
+                        const bool iris = strstr(material.mName, "ped_iris") != nullptr;
+                        const bool sole = strstr(material.mName, "ped_sole") != nullptr;
+                        const bool beard = strstr(material.mName, "ped_beard") != nullptr;
+                        const bool stubble = strstr(material.mName, "ped_beard_4") != nullptr;
                         if (instance.mHasColours && (lip || iris || sole || beard))
                         {
                             const int source = lip ? 2 : (sole ? 4 : 3);
@@ -9658,7 +9461,7 @@ void Draw(const GLFuncs& gl)
                 // phone's gang colour and its handset the colour of the handset in the frame the game is showing.
                 if (pModel->mKind == 2 && instance.mHasColours)
                 {
-                    const int slot = look.mObjSlot;
+                    const int slot = ObjSlot(material.mName);
                     if (slot >= 0)
                     {
                         colour[0] = instance.mColours[slot][0];
@@ -9666,13 +9469,106 @@ void Draw(const GLFuncs& gl)
                         colour[2] = instance.mColours[slot][2];
                     }
                 }
+                if (pModel->mKind == 2 && PickupMaterials(material.mName))
+                {
+                    PickupSpec(material.mName, spec, shininess);
+                }
+                if (material.mBaseColor[3] > 0.0f && material.mBaseColor[3] < 0.85f)
+                {
+                    // A translucent material in the file is glass or a lamp lens: a tighter highlight, but a small one.
+                    // At 0.55 the whole of a flat windscreen sat inside the lobe and blew out to a grey slab the
+                    // sprite's own windows never had.
+                    spec = 0.18f;
+                    shininess = 96.0f;
+                    lampGlass = true;
+                }
+                // The lamps of the car models are named for what they are (tools/regen_cars.py writes car_lamp and
+                // car_lamp_rear), so a smashed headlight is found by name, not only by the translucency of the file.
+                if (material.mName && strstr(material.mName, "lamp") != nullptr)
+                {
+                    lampGlass = true;
+                }
+                if (material.mName && strstr(material.mName, "roofsign") != nullptr)
+                {
+                    // The taxi sign: a lit plastic box, glossy but not a mirror.
+                    spec = 0.50f;
+                    shininess = 110.0f;
+                }
+                if (beaconMat)
+                {
+                    spec = 0.65f;
+                    shininess = 90.0f;
+                }
+                if (material.mName && strstr(material.mName, "glass") != nullptr)
+                {
+                    // The builder writes the glass with full alpha (an opaque material in the file), so the
+                    // translucency test above never saw it: the windows took the paint's highlight instead of the
+                    // tight one glass gets. The name says what it is.
+                    carGlass = true;
+                    spec = 0.18f;
+                    shininess = 96.0f;
+                }
                 // A window's glass still casts its shadow, but it is pushed `glassPush` into the body in the depth
                 // passes: the panes are laid a couple of millimetres off the cabin, and with their own depth the
                 // paint under them picked up the pane's shadow as a thin bar along its edge (the dark sticks
                 // standing out of the roof rails and the bonnet, turn 253). Pushed inside the body, a pane over
                 // paint never reaches the map ahead of the paint, while a canopy that IS the body's surface — the
                 // bubble, the teardrop/Schmidt, the beetle dome — casts its own silhouette.
-                ModelUniform1f(gl, uShadowPush, (look.mCarGlass && (shadowPass || lampPass)) ? glassPush : 0.0f);
+                ModelUniform1f(gl, uShadowPush, (carGlass && (shadowPass || lampPass)) ? glassPush : 0.0f);
+                if (pModel->mKind == 0 && material.mName && strstr(material.mName, "paint") != nullptr)
+                {
+                    // Lacquer: a glossier, tighter highlight than a matte surface, on top of the metallic sheen the
+                    // shader adds for the same material (uMetal). Turn 699: the highlight was 0.34 / 64 — a broad
+                    // sheen that kept a sunlit bonnet nearly the paint's flat colour; 0.40 / 84 is the clear coat
+                    // the sprite's lacquered cars read as.
+                    spec = 0.40f;
+                    shininess = 84.0f;
+                }
+                if (pModel->mKind == 0 && material.mName && strstr(material.mName, "bumper") != nullptr)
+                {
+                    // A moulded plastic bumper: softer and broader than lacquer, but with more sheen than the matte
+                    // trim it used to be, so the bar's rounded edges catch the sun and the street lamps.
+                    spec = 0.26f;
+                    shininess = 36.0f;
+                    bumperMat = true;
+                }
+                // The materials the car builder already splits the model into (tools/models/blender/build_car.py
+                // MATERIALS) each get their own look here: the file names the part, the renderer gives it the
+                // surface. Rubber is matte and broad, the metals mirror the street, the lamp lenses are glossy glass,
+                // the trim and the underbody are matte plastic (turn 265).
+                if (pModel->mKind == 0 && material.mName)
+                {
+                    const char* pMat = material.mName;
+                    if (strstr(pMat, "tyre") != nullptr)
+                    {
+                        // Rubber: hardly any highlight and a very broad one — a tyre is the one part of a car that
+                        // must never sparkle, and at spec 0.10 / shininess 48 it did under the street lamps.
+                        spec = 0.025f;
+                        shininess = 10.0f;
+                    }
+                    else if (strstr(pMat, "trim") != nullptr || strstr(pMat, "underbody") != nullptr)
+                    {
+                        // Matte black plastic, the grille recess and the shade under the car: a small, wide sheen.
+                        // Tested before the rim: "trim" contains "rim", so the old order gave every seal, grille
+                        // and arch liner the chrome's tight highlight.
+                        spec = 0.07f;
+                        shininess = 26.0f;
+                    }
+                    else if (strstr(pMat, "chrome") != nullptr || strstr(pMat, "rim") != nullptr)
+                    {
+                        // Steel, chrome and the wheel rims: a tight, bright highlight (a dielectric-like 0.10 / 48
+                        // read as painted plastic) and the mirrored street the metal branch adds below.
+                        spec = 0.62f;
+                        shininess = 190.0f;
+                    }
+                    else if (strstr(pMat, "lamp") != nullptr)
+                    {
+                        // The lenses: polished glass over the reflector — glossy, and the mesh's own glow still wins
+                        // when the game lights it.
+                        spec = 0.46f;
+                        shininess = 150.0f;
+                    }
+                }
             }
             ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
             // The glow belongs to the object's handset material only (slot 3), never to its frame, body or sign.
@@ -9681,9 +9577,12 @@ void Draw(const GLFuncs& gl)
             // A car's lamps: the game's own delta bits say when the sprite draws the lit headlights and the brake
             // lights (Car::SetHeadlightDeltas / UpdateBrakeLights), and the lens meshes of the model light up with
             // them — white at the front, red at the back — so a model in the dark reads the same as its sprite.
-            if (look.mGlowKind != 0)
+            if (pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
+                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName)
             {
-                if (look.mGlowKind == 1)
+                const char* pLampName = pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName;
+                if (strstr(pLampName, "roofsign") != nullptr)
                 {
                     // The taxi's roof sign: the game's own taxi-light bit, BottomLeftRoofLight_15 (turn 699).
                     // Car::UpdateTaxiLight sets it while the engine runs with no passenger aboard and clears it
@@ -9704,14 +9603,14 @@ void Draw(const GLFuncs& gl)
                         ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
                     }
                 }
-                else if (look.mGlowKind == 2)
+                else if (strstr(pLampName, "lamp_rear") != nullptr)
                 {
                     glow = instance.mLampRear * 0.95f;
                     glowColour[0] = 1.00f;
                     glowColour[1] = 0.16f;
                     glowColour[2] = 0.09f;
                 }
-                else
+                else if (strstr(pLampName, "lamp") != nullptr)
                 {
                     glow = instance.mLampFront * 0.85f;
                     glowColour[0] = 1.00f;
@@ -9719,13 +9618,17 @@ void Draw(const GLFuncs& gl)
                     glowColour[2] = 0.76f;
                 }
             }
-            if (look.mObjSlot == 3)
+            if (pModel && pModel->mKind == 2 && range.mMaterial >= 0 &&
+                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                ObjSlot(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName) == 3)
             {
                 glow = instance.mGlow;
             }
             // A traffic light's lit lens (slot 2): the lamp glows in its own colour — the hook reads it from the
             // lighting sprite the game switched to for the current phase.
-            if (look.mObjSlot == 2)
+            if (pModel && pModel->mKind == 2 && range.mMaterial >= 0 &&
+                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                ObjSlot(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName) == 2)
             {
                 glow = instance.mGlow;
                 glowColour[0] = instance.mColours[2][0];
@@ -9734,7 +9637,9 @@ void Draw(const GLFuncs& gl)
             }
             // A pickup's own light: the molotov's burning rag, the shocker's live coil, the powerup medal's glowing
             // emblem (pwr_glow) — the same pulse the weapon in the hand uses, so a pickup and a carried gun match.
-            if (look.mPickup)
+            if (pModel && pModel->mKind == 2 && range.mMaterial >= 0 &&
+                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                PickupMaterials(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName))
             {
                 float tint[3];
                 const float value = PickupGlow(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, colour,
@@ -9747,7 +9652,7 @@ void Draw(const GLFuncs& gl)
                     glowColour[2] = tint[2];
                 }
             }
-            if (look.mBeacon != 0 && !instance.mSiren)
+            if (beaconMat && !instance.mSiren)
             {
                 // The car's emergency lights are off (a parked police car, an ambulance on a quiet street): the roof
                 // lightbar is a dark plastic lens, not a flashing beacon. Only a car that actually runs its siren
@@ -9759,14 +9664,15 @@ void Draw(const GLFuncs& gl)
                 }
                 ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
             }
-            else if (look.mBeacon != 0)
+            else if (beaconMat)
             {
                 // Emergency lightbars: red and blue lenses flash alternately on the frame clock, offset by the
                 // car's own key so a row of police cars does not blink in lockstep (its position would change the
                 // pace of a driving one); a fire truck's amber beacon turns with a slower, softer pulse.
+                const char* pName = pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName;
                 const float offset =
                     static_cast<float>((reinterpret_cast<uintptr_t>(instance.mFadeKey) >> 4) & 63) * 0.1f;
-                if (look.mBeacon == 1)
+                if (strstr(pName, "beacon_red"))
                 {
                     const float wave = sinf(sClock * 8.0f + offset);
                     glow = 0.14f + 0.86f * (wave > 0.0f ? wave * wave : 0.0f);
@@ -9774,7 +9680,7 @@ void Draw(const GLFuncs& gl)
                     glowColour[1] = 0.09f;
                     glowColour[2] = 0.07f;
                 }
-                else if (look.mBeacon == 2)
+                else if (strstr(pName, "beacon_blue"))
                 {
                     const float wave = -sinf(sClock * 8.0f + offset);
                     glow = 0.14f + 0.86f * (wave > 0.0f ? wave * wave : 0.0f);
@@ -9803,22 +9709,69 @@ void Draw(const GLFuncs& gl)
             // The painted panels wear the sprite's plan (the mask in the shader decides which pixels are lacquer);
             // the glass is the material's own tint and reads nothing of the picture. The tyres, rims, chrome and
             // lamps keep their own materials, painted from the sprite's dark and bright palette entries.
-            ModelUniform1f(gl, uPlanPaint, planActive && look.mPlanPaint ? 1.0f : 0.0f);
+            ModelUniform1f(gl, uPlanPaint,
+                           (pModel && pModel->mKind == 0 && planActive && range.mMaterial >= 0 &&
+                            static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                            pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName[0] &&
+                            strstr(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, "paint") != nullptr)
+                               ? 1.0f
+                               : 0.0f);
             ModelUniform1f(gl, uDamage, instance.mDamage);
             // The crush belongs to the bodywork: a tyre or a rim inside the crushed corner would be pulled away from
             // its own wheel arch, so the wheels keep their shape and the wing folds around them.
             // "rim" is tested with "trim" excluded: the substring is in every seal, grille and arch liner too, and
             // the old test froze those with the wheels while the knocked corner of the body folded in around them.
-            const bool wheelMat = look.mWheel;
+            const char* pWheelMat = pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
+                                            static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size()
+                                        ? pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName
+                                        : nullptr;
+            const bool wheelMat =
+                pWheelMat && (strstr(pWheelMat, "tyre") != nullptr ||
+                              (strstr(pWheelMat, "trim") == nullptr && strstr(pWheelMat, "rim") != nullptr));
             ModelUniform4f(gl, uDent, wheelMat ? 0.0f : dentFR, wheelMat ? 0.0f : dentFL, wheelMat ? 0.0f : dentRR,
                            wheelMat ? 0.0f : dentRL);
-            ModelUniform1f(gl, uGlass, look.mCarGlass ? 1.0f : 0.0f);
-            ModelUniform1f(gl, uGrime, look.mGrime ? 1.0f : 0.0f);
+            ModelUniform1f(gl, uGlass, carGlass ? 1.0f : 0.0f);
+            ModelUniform1f(gl, uGrime,
+                           (pModel && pModel->mKind == 2 && range.mMaterial >= 0 &&
+                            static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                            !PickupMaterials(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName))
+                               ? 1.0f
+                               : 0.0f);
             // Car material micro-detail: tyres, lamp lenses and plastic trim have no sprite uv of their own, so the
             // shader gives them a pattern instead of one flat colour — a tiling tile where one loaded (car_tyre,
             // car_trim, car_paint on unit 11), the model-space procedural fallback otherwise.
-            const float matKind = look.mMatKind;
-            ModelUniform1f(gl, uMatKind, matKind);
+            float matKind = 0.0f;
+            {
+                const char* pKindName =
+                    pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
+                            static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size()
+                        ? pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName
+                        : nullptr;
+                if (pKindName)
+                {
+                    if (strstr(pKindName, "tyre") != nullptr)
+                    {
+                        matKind = 1.0f;
+                    }
+                    else if (strstr(pKindName, "lamp_rear") != nullptr)
+                    {
+                        matKind = 3.0f;
+                    }
+                    else if (strstr(pKindName, "lamp") != nullptr)
+                    {
+                        matKind = 2.0f;
+                    }
+                    else if (strstr(pKindName, "trim") != nullptr || strstr(pKindName, "underbody") != nullptr)
+                    {
+                        matKind = 4.0f;
+                    }
+                    else if (strstr(pKindName, "paint") != nullptr)
+                    {
+                        matKind = 5.0f;
+                    }
+                }
+                ModelUniform1f(gl, uMatKind, matKind);
+            }
             // The detail tiles on unit 11 (uDetail), one for the range being drawn:
             //  - pedestrians: the renderer owns the textures (PedDetail). The fabric slots (shirt, pants, sleeve)
             //    sample the woven tile, the vest and the gear the leather grain, the shoes a lighter touch of it,
@@ -9916,32 +9869,58 @@ void Draw(const GLFuncs& gl)
             // is why a lit headlight used to be dressed down as a broken one.
             {
                 bool lampBroken = false;
-                if (look.mLampBroken == 1)
+                if (pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
+                    static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                    pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName)
                 {
-                    lampBroken = (instance.mDamageBits & ((1u << 0) | (1u << 1))) != 0u;
-                }
-                else if (look.mLampBroken == 2)
-                {
-                    lampBroken = (instance.mDamageBits & ((1u << 2) | (1u << 3))) != 0u;
+                    const char* pLampName = pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName;
+                    if (strstr(pLampName, "lamp_rear") != nullptr)
+                    {
+                        lampBroken = (instance.mDamageBits & ((1u << 0) | (1u << 1))) != 0u;
+                    }
+                    else if (strstr(pLampName, "lamp") != nullptr)
+                    {
+                        lampBroken = (instance.mDamageBits & ((1u << 2) | (1u << 3))) != 0u;
+                    }
                 }
                 ModelUniform1f(gl, uLampBroken, lampBroken ? 1.0f : 0.0f);
             }
-            ModelUniform1f(gl, uSpecStrength, look.mSpec);
-            ModelUniform1f(gl, uShininess, look.mShininess);
-            if (look.mPickup)
+            ModelUniform1f(gl, uSpecStrength, spec);
+            ModelUniform1f(gl, uShininess, shininess);
+            if (pModel && pModel->mKind == 2 && range.mMaterial >= 0 &&
+                static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                PickupMaterials(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName))
             {
-                ModelUniform1f(gl, uSelfLit, look.mSelfLit);
+                ModelUniform1f(gl, uSelfLit, PickupSelfLit(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName));
             }
             // A bumper bar reads our own rubber texture through the model's own uv (nothing of the sprite), and only
             // while that texture loaded: without it the bar falls back to the plan like the rest of the body.
-            ModelUniform1f(gl, uBumper, look.mBumper && sDetailTex.mLoaded ? 1.0f : 0.0f);
+            ModelUniform1f(gl, uBumper, bumperMat && sDetailTex.mLoaded ? 1.0f : 0.0f);
             // Metallic lacquer on a car's painted panels only (the body, the doors, the turret): glass is already a
-            // different branch of the shader, and rubber, chrome and lamps keep their own looks. The lacquer reflects
-            // the street at 1.0; chrome and the rims are a real metal and reflect it harder (the shader's mirror term
-            // is multiplied by this); everything else is a dielectric and takes none.
+            // different branch of the shader, and rubber, chrome and lamps keep their own looks.
             {
                 static const bool sNoMetal = getenv("REG2_3D_NOMETAL") != nullptr;
-                ModelUniform1f(gl, uMetal, sNoMetal ? 0.0f : look.mMetal);
+                const char* pMetalName =
+                    pModel && pModel->mKind == 0 && !carGlass && !lampGlass && range.mMaterial >= 0 &&
+                            static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size()
+                        ? pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName
+                        : nullptr;
+                // The lacquer reflects the street at 1.0; chrome and the rims are a real metal and reflect it harder
+                // (the shader's mirror term is multiplied by this); everything else is a dielectric and takes none.
+                float metal = 0.0f;
+                if (pMetalName)
+                {
+                    if (strstr(pMetalName, "paint") != nullptr)
+                    {
+                        metal = 1.0f;
+                    }
+                    else if (strstr(pMetalName, "chrome") != nullptr ||
+                             (strstr(pMetalName, "trim") == nullptr && strstr(pMetalName, "rim") != nullptr))
+                    {
+                        metal = 1.9f;
+                    }
+                }
+                ModelUniform1f(gl, uMetal, sNoMetal ? 0.0f : metal);
             }
             // A door panel: swung out by the open fraction the game's own Car_Door keeps. The hinge and the side are
             // the mesh's own (BuildModel), so the same code opens every door of every model.

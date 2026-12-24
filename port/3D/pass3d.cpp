@@ -250,14 +250,15 @@ bool VulkanFramePath()
 // Turn 355: the top-down frame: a 3D render from the game's top-down camera, without the faces the bake added.
 bool sTopDownFrame;
 
-// The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
-// cloud is dense, two more densities for its own shading — up to ~120 noise evaluations (480 hashes) per sky pixel,
-// the most expensive thing the 3D view draws. A phone marches 2 steps of a 2-octave field instead
-// (REG2_3D_SKYSTEPS, REG2_3D_SKYOCT).
+// The cloud march in the sky (turn 277): steps through the slab, each calling a five-octave field, one detail noise
+// where the cloud is dense and, for a dense sample, two more densities for its own shading — the most expensive
+// thing the 3D view draws. The default went from 10 to 16 steps with the turn 748 cloud rework (a thicker slab,
+// a detailed edge and height-varying density need finer steps to avoid banding at the horizon); a phone marches 2
+// steps of a 2-octave field instead (REG2_3D_SKYSTEPS, REG2_3D_SKYOCT).
 int SkySteps()
 {
     static const int sSteps = [] {
-        int steps = 10;
+        int steps = 16;
 #if defined(__ANDROID__)
         steps = 2;
 #endif
