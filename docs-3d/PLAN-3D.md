@@ -2109,3 +2109,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      1 472, lorne2e 1 130 → 58 412 (cała warstwa ziemi pod miastem, trawa 608). bil 3447 of 3447 (0 skipped), tris
      355 361 → 356 143; pick z 118.33 149.79 → tile 755 normal +z z 2.00 (było niebo); korytarz 45,102 i wiadukt
      106,118 bez zmian; 2D bez zmian.
+738. Pontony z własnych wierszy sztuki: błotnik (`cap`, `x_out`) i podest idą po `outline_half_at(z) * 1.0` zamiast
+     `measured_half_at/outer_half * 0.985/0.965` — 17 aut zyskuje (000 0.9548 → 0.9823, 010 → 0.9836, 028 → 0.9712,
+     014 0.9780 → 0.9961, 056 → 0.9725, 077 → 0.9699, 029 → 0.9769, 035 → 0.9841, 042 → 0.9804), 031 −0.0021;
+     średnia floty 0.9735 → 0.9757, 437 883 tris, audyty 0/0, ukryty bieg 0 błędów. Odrzucone: lift płaskiej flanki
+     0.25/0.0 (0.9761/0.9764, ale 040 10/6 par przecięć), cap kadłuba na obrysie (+0.008, 001 6 par).
+     Zostaje: kadłub przy drzwiach = spłaszczona stacja × 0.84 oraz przesunięcie pudła modelu w planie (−0.71 px).

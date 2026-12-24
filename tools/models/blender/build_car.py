@@ -6938,7 +6938,10 @@ def build_threebox():
                 # wings — B-Type 0.234 at the doors against 0.281 at the axles, the Wellard 0.190 against 0.234 — and
                 # the wing may not stand outside it. The hull is already 0.84 of the flat width (the waist), so where
                 # the outline meets the hull there is no wing at all and the wing ends (turn 621).
-                cap = measured_half_at(z) * 0.985
+                # The wing's outer face on the sprite's own row (`outline_half_at`): the 3-point averaged stations
+                # read 0.6-0.9 art px wide at the waist (the Z-Type's doors: 28.8 against 28) and 0.5 short at the
+                # fenders once the 0.985 share was taken (34 -> 33.5).
+                cap = outline_half_at(z) * OUTLINE_FRAC if row_half_widths else measured_half_at(z) * 0.985
                 return (z, y_top, y_in, y_bot, x_in, cap, arch_y)
 
             recs = [wing_rec(z) for z in zs]
@@ -6988,7 +6991,7 @@ def build_threebox():
             rows = []
             under = []
             for z, y_top, y_in, y_bot, x_in, cap, arch_y in recs:
-                x_out = min(max(x_in + 0.018, outer_half(z) * 0.985), cap)
+                x_out = min(max(x_in + 0.018, cap if row_half_widths else outer_half(z) * 0.985), cap)
                 dx = x_out - x_in
                 cols = [
                     (x_in, y_in),
@@ -7063,8 +7066,15 @@ def build_threebox():
                         x_in = max(0.01, max(tub_flank(z, y_board), tub_flank_plain(z, y_board)) + 0.0045)
                         # The board keeps to the sprite's own outline too: over the waist it tucks under the hull's
                         # flank instead of standing 3-4 cm outside the art (turn 621).
-                        x_out = min(max(x_in + 0.02, outer_half(z) * 0.965),
-                                    max(x_in + 0.004, measured_half_at(z) * 0.965))
+                        # The board is the widest thing between the fenders (the art draws the waist on it: the
+                        # Taxi Xpress' doors read 30 art px against the board's 0.965 share -> 29), so on a body with
+                        # the row profile it reaches the outline itself.
+                        if row_half_widths:
+                            x_out = max(x_in + 0.004, min(max(x_in + 0.02, outline_half_at(z) * OUTLINE_FRAC),
+                                                          outline_half_at(z) * OUTLINE_FRAC))
+                        else:
+                            x_out = min(max(x_in + 0.02, outer_half(z) * 0.965),
+                                        max(x_in + 0.004, measured_half_at(z) * 0.965))
                         pts = [(side * x_in, y_board, z), (side * x_out, y_board, z),
                                (side * x_out, y_board - board_t, z)]
                         pts.sort(key=lambda item: item[0])

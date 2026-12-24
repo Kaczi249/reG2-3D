@@ -25603,3 +25603,54 @@ under the raised street; the before/after crops now show the ground continuing (
 **Cost note.** lorne2e carries 57 282 of the 59 830 new rows (2.5 MB CSV). If that map's fill is ever too heavy, the
 group pass is the single place to narrow it (e.g. only groups touching an open side); bil and ste add 1 479 rows in
 total.
+
+## Turn 738 — the 1940s body's outline: the pontoon fenders and the running board read the sprite's own rows
+
+**What was wrong.** The pontoon-family bodies (18 cars: the 1940s central hull with a fender over each wheel and a
+running board between them) laid their fenders and board from the 3-point averaged stations: the fender's cap was
+`measured_half_at(z) * 0.985` and its outer face `outer_half(z) * 0.985`, the board 0.965 of the same. The `0.985`
+share took 0.5 art px off every widest row (the Z-Type's fenders 34 -> 33.5, the B-Type, the Taxi ...) and the
+average is wider than the art at a waist — the Z-Type's doors read 28 art px in the sprite against the 28.6 model.
+`plan_iou` of the family sat at 0.9530-0.9849, ten of them below 0.97; the four lowest after turn 737 were
+028 Dementia Limousine 0.9530, 070 Z-Type 0.9539, 000 Romero 0.9548, 056 Taxi 0.9582.
+
+**Fix** (`tools/models/blender/build_car.py`, the wing and the running board in `build_threebox`'s pontoon block —
+both already have the row profile of turn 735 in `row_half_widths`):
+- the fender's cap and outer face are `outline_half_at(z) * OUTLINE_FRAC` (1.0, the sprite's row): `cap` in
+  `wing_rec` and `x_out` in the wing rows. The wing ends where the art meets the hull, as before (`wing_ok`).
+- the running board reaches `outline_half_at(z) * OUTLINE_FRAC` too (the art draws the waist on the board: the
+  Taxi Xpress' doors read 30 px against the board's old 29).
+
+**Measured** (83 rebuilt; 18 differ — the pontoon family):
+
+| car | plan IoU | | car | plan IoU |
+|---|---|---|---|---|
+| 000 Romero | 0.9548 → **0.9823** | | 042 A-Type | 0.9724 → **0.9804** |
+| 010 Bulwark | 0.9645 → **0.9836** | | 074 Wreck 2 | 0.9508 → **0.9574** |
+| 028 Dementia Limousine | 0.9530 → **0.9712** | | 018 Shark | 0.9671 → **0.9726** |
+| 014 Eddy | 0.9780 → **0.9961** | | 051 Taxi Xpress | 0.9672 → **0.9726** |
+| 056 Taxi | 0.9582 → **0.9725** | | 075 Wreck 3 | 0.9609 → **0.9659** |
+| 077 Wreck 5 | 0.9561 → **0.9699** | | 050 B-Type | 0.9674 → **0.9719** |
+| 029 Dementia | 0.9631 → **0.9769** | | 070 Z-Type | 0.9539 → **0.9581** |
+| 035 Benson | 0.9739 → **0.9841** | | 001 Wellard | 0.9724 → **0.9746** |
+| 039 Morton | 0.9612 → **0.9698** | | 031 Jefferson | 0.9668 → 0.9647 |
+
+Fleet plan IoU mean **0.9735 → 0.9757** (+0.1829 over the 18), triangles 437 879 → **437 883**, slivers 19 612 →
+19 630. `carcheck --all` 83 cars 0 flagged, `audit_car_models.py` 0/83 overhangs, `--doubles` 0 sets, `--intersect`
+83 cars 0 pairs, `test_build_car.py` all checks passed, modelsheet 0 degenerate / 0 inverted faces. Hidden run
+(`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=14 REG2_3D_TESTSKIN=14`, API 4674): `[models3d] 138 models, 567069
+triangles, 0 failed`; the shot shows the Eddy with the fenders on the sprite's outline and the board between them.
+
+**Swept, rejected:**
+- `STRAIGHT_SIDE_MAX_LIFT` (the straight-flank flattening) 0.5 → 0.35/0.25/0.1/0.0: the plan score rises monotonically
+  0.9757 → 0.9759 → 0.9761 → 0.9763 → **0.9764** (ten cars gain 0.004-0.006 — 037, 047, 048, 083, 016, 082, 002,
+  033, 044, 019), but the Maurice (040) door panel cuts the flank (10 crossing pairs at 0.25, 6 at 0.0), and the
+  flatten is what took the waves off the flanks in turn 387 — left at 0.5.
+- `tub_half` capped at the outline (`min(outer_half * hull_scale, outline)`): +0.008 in total (Z-Type 0.9584 ->
+  0.9616, Shark +0.003) but the Wellard's door edge crosses its own paint (6 pairs) and the hull loses its smooth
+  ring sequence at every door edge — reverted.
+
+**Left in the family:** the hull at the doors is still the flattened station × 0.84 (the Z-Type 28.6 against the
+art's 28; capping it is the rejected item above); the nose and tail rows (over 13-19 px² on the Z-Type) are the
+plan's z-centring shift — the model's box is longer in front than behind (front overhang median 4.0 art px against
+rear 2.58, so the bbox centre sits 0.71 px forward), which is the same for the whole fleet.

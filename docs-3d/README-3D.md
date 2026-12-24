@@ -4220,6 +4220,12 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   art between the two (its caps are its own, because `loft_dome`'s cap fans from a single `offset_x`); an
   `add_flank_drum()` drum takes a `depth` callable of z for the same purpose. The tractors (063/064) use all three:
   plan IoU 0.9492 → 0.9802 and 0.9378 → 0.9806.
+- **the pontoon family on the rows (turn 738).** The 1940s bodies (the central hull with a fender over each wheel
+  and a running board between them — 18 cars) now take the fender's cap/outer face and the board's outer edge from
+  `outline_half_at(z) * OUTLINE_FRAC` instead of the 3-point stations × 0.985 / 0.965 (which lost 0.5 art px on
+  every widest row and kept 0.6 px too much at a waist: the Z-Type's doors read 28 against 28.6). Fleet plan IoU
+  mean **0.9735 → 0.9757** (Romero 0.9548 → 0.9823, Bulwark 0.9645 → 0.9836, Eddy 0.9780 → 0.9961, Dementia
+  Limousine 0.9530 → 0.9712).
 - **the hull through the rows (turn 737).** `DENSE_OUTLINE` makes the whole station array the row profile for the
   wreck and box bodies (`style == "wreck"` and the van, bus, apc, train, truck, tow and pickup kinds): the hull
   lofts through the art's own rows, the three end trims are skipped (the rows already carry the tip) and `dense_z`
