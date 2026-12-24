@@ -34,6 +34,8 @@ uniform float uBlur;
 // GL programs keep the bloom they had.
 uniform float uBloom;
 uniform float uFxaa;
+// Turn 760: the highlight roll-off (0 off, 1 on): the camera's soft shoulder over the finished 3D picture.
+uniform float uTone;
 out vec4 oColour;
 #endif
 float Lin(float d)
@@ -42,6 +44,23 @@ float Lin(float d)
   return 2.0 * uNear * uFar / max(uFar + uNear - z * (uFar - uNear), 1e-4);
 }
 float Luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+// Turn 760: the highlight roll-off — the soft shoulder a camera (or a film curve) gives the brightest tones. Every
+// pixel above 0.86 is compressed on its own brightness instead of being clamped per channel: the ratio of the
+// channels stays (the hue is kept — a clipped channel is what turned a lit yellow lamp lens into a white blob), the
+// mid-tones are untouched (0.86 stays 0.86), 1.0 lands at 0.95 and only a value far past white reaches it. It is
+// applied to the finished picture of both renderers, after the post effects and the fill, so the sky, the sun's
+// glint, additive sparks and the lamp emission all pass the same curve.
+vec3 PostHighlightRolloff(vec3 c, float amount)
+{
+  if (amount <= 0.001) { return c; }
+  float hi = max(max(c.r, c.g), c.b);
+  if (hi > 0.86)
+  {
+    float shoulder = 0.86 + 0.14 * (1.0 - exp(-(hi - 0.86) / 0.14));
+    c *= mix(hi, shoulder, amount) / hi;
+  }
+  return c;
+}
 // Turn 682: the world point under a texel, rebuilt from the depth target and the camera basis (the motion blur's
 // own reconstruction, shared with the global illumination).
 vec3 PostWorldPos(vec2 uv, out float z)
@@ -302,10 +321,16 @@ void main()
       vec2 p = clamp(vUv + vec2(cos(a), sin(a)) * r * reach * uTexel, vec2(0.0), vec2(1.0));
       vec3 s = texture(uImage, p).rgb;
       float l = max(max(s.r, s.g), s.b);
-      glow += s * smoothstep(0.62, 0.92, l);
+// Turn 760: the knee sat at 0.62..0.92, so the sky and the pavement — anything past mid-bright — fed the glow and
+// the bloom added back up to 44 % of a bright pixel's own colour: at noon 12.4 % of the sky came out clipped white
+// (measured, GL vs Vulkan with the bloom off: 0 %). 0.86..1.0 keeps the glow to the highlights that are actually
+// near white (a lamp lens, the sun, a muzzle flash) and the gain is lower, so the halo stays and the sky does not
+// blow out.
+      glow += s * smoothstep(0.86, 1.0, l);
     }
-    col += glow * (uBloom * 1.25 / 16.0);
+    col += glow * (uBloom * 0.85 / 16.0);
   }
 #endif
+  col = PostHighlightRolloff(col, uTone);
   oColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

@@ -26289,3 +26289,53 @@ green again. The conflict in `docs-3d/UPSTREAM-3D.md` between #57 and `t754` was
 `shader/post.frag.glsl`, `vulkan3d/post_frame.glsl`, `tools/models/blender/build_car.py`, `docs-3d/PLAN-3D.md`,
 `README-3D.md`, `STATUS-3D.md`) were stashed before the fast-forward and popped clean afterwards. The turn numbers
 `t755`–`t758` were free at the time of the merge (the parallel work's highest was `t754`).
+## Turn 760 — natural light: the highlight shoulder, the bloom knee, the lamp glow
+
+**What was wrong.** The user asked for the light to be less over-bright and more natural. Measured on the hidden runs
+(noon, `tp 90 96 tpp yaw 0 pitch -0.06 dist 4`, clear weather, same frame):
+- **OpenGL** noon: mean luminance 66.8 of 255, 4.83 % of the picture above 210, 1.37 % above 250, **12.4 % of the sky at
+  ≥ 250** — the sky came out as a clipped white sheet, chroma p90 1.00 (0.78 with the bloom off). With
+  `REG2_3D_BLOOM=0` the sky clipping vanished (12.4 % → 0 %), so the GL post bloom was the cause: its knee sat at
+  `smoothstep(0.62, 0.92, l)` (the sky and the pavement fed the glow) with a gain of `uBloom * 1.25 / 16` — BLOOM 2 is
+  `uBloom` 0.44, i.e. up to 44 % of a bright pixel's own colour added back on top of itself.
+- **Vulkan** noon did not bloom-clip (mean 62.4, >210 0.48 %, >250 0.04 %), but the brightest 0.1 % of the frame was the
+  taxi's roof sign at (254.8, 254.8, 203.5) — flat white. The additive lamp emission
+  `lit += uGlowColour * (0.55 + 0.45*g) * g` put a full unit on top of an already sunlit surface. The lacquer's sun lobe
+  was `pow(..., 24.0) * 1.15` — a 28° spot of more than a full sun colour, a white sheet over a horizontal bonnet.
+- Neither renderer had a shoulder over the finished picture: the GL path clamps per channel; Vulkan's shoulder
+  (turn 657) lives in `Shade()`, inside the lighting only, so nothing downstream (bloom, fill, additive quads) passed it.
+
+**Fix.**
+- `port/3D/shader/post.frag.glsl`, new `PostHighlightRolloff(vec3 c, float amount)` — the camera's soft shoulder above
+  0.86: `shoulder = 0.86 + 0.14 * (1 - exp(-(hi - 0.86) / 0.14))`, all three channels scaled by `shoulder / hi`. The
+  mid-tones are untouched (0.86 stays 0.86), 1.0 lands at 0.95, only a value far past white reaches it, and the ratio of
+  the channels stays — a lit yellow lens stays yellow instead of clipping to white. Called at the end of `main()`
+  (`col = PostHighlightRolloff(col, uTone)`), so **both** renderers pass the sky, the sun's glint, additive sparks and
+  the lamp emission through the same curve.
+- `port/3D/pass3d.cpp`: `PostValues::mTone` (row 14.w → `PostFrame::mBloomFxaa.w` in
+  `port/3D/vulkan3d/post_frame.glsl`), GL uniform `qTone`/`uTone`. `REG2_3D_TONEMAP=0` turns the shoulder off (default
+  on, read every frame so the API's `env` flips it in one process).
+- GL bloom: knee `smoothstep(0.62, 0.92, l)` → `smoothstep(0.86, 1.0, l)`, gain `uBloom * 1.25 / 16` →
+  `uBloom * 0.85 / 16`. Only highlights that are actually near white (a lamp lens, the sun disc, a muzzle flash) feed the
+  halo now, and it is weaker.
+- `port/3D/shader/models.frag.glsl`: the self-lit emission keeps the lamp's own colour — `vec3 lamp = uGlowColour *
+  (0.62 + 0.32 * g); lit = mix(lit, max(lit, lamp), g);` instead of the additive form (it leaves a lens that is already
+  brighter in sunlight alone, and lifts everything else to the lamp's colour at 0.94 of the display range); the
+  lacquer's `sunLobe` `pow(..., 24.0) * 1.15` → `pow(..., 64.0) * 0.90` (a clear-coat glint a few degrees wide, under the
+  shoulder).
+
+**Measured** (hidden runs, same stand, in-process A/B where noted):
+- OpenGL noon after: mean lum 63.6, **>210 4.83 % → 0.61 %**, **>250 1.37 % → 0.00 %**, **sky ≥ 250 12.4 % → 0.2 %**.
+  Bloom A/B (`env REG2_3D_BLOOM 0` vs default, medians of 6 alternating pairs): >210 0.78 % vs 0.60 %, >250 0.00 % both,
+  sky ≥ 250 **0.15 % vs 0.05 %** — with the knee at 0.80 the same A/B read 1.20 % vs 0.53 % and 0.57 % vs 0.05 %, which is
+  why the knee went up to 0.86.
+- Vulkan noon after: >210 0.48 % → 0.18 %, >250 0.04 % → 0 %.
+- `REG2_3D_TONEMAP` A/B on the taxi test stand (Vulkan noon, car 56, `REG2_3D_TESTSKIN=50`, `REG2_3D_TESTLAMPS=65535`):
+  max 1.000 → 0.949, the top-200 mean rgb (233.6, 237.2, 238.9) → (228.6, 237.3, 234.7); the taxi's roof sign is a warm
+  yellow box with its own shading instead of a white blob.
+- Night (hour 23, both renderers) and dusk were already clear of clipping and are unchanged in the smoke shots; the GL
+  night lamp halos survive the weaker bloom (the lamps' pixels are the ones above the new knee).
+
+**No behaviour or performance change**: `uTone` is one uniform, the roll-off three ops per pixel at the end of a shader
+that already runs; `REG2_3D_TONEMAP=0` reproduces the old per-channel clamp. Build (`tools/build3d.sh --target gta2`)
+clean; shaders recompiled (glslc).

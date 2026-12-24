@@ -2238,3 +2238,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      czerwona winieta; Vulkan: 0 błędów walidacji (czarny `shot` = znane Open item 41 z t728, tak samo na `main`).
 758. `reG2-3D` markery na hunkach `Source/Object_5C.cpp` ze zmianą `PtrSlot_Gone` (65201f0bf) — `upstream_report.py
      --check` znowu zielony. Konflikt `UPSTREAM-3D.md` #57 × t754 rozwiązany (oba wiersze zostają).
+760. Światło naturalne: `PostHighlightRolloff` (wspólny dla GL i Vulkana, `post.frag.glsl` — miękki garb powyżej
+     0.86 zachowujący barwę, `REG2_3D_TONEMAP=0` wyłącza), kolano blooma GL 0.62..0.92 → 0.86..1.0 i wzmocnienie 1.25 →
+     0.85, emisja lamp w `models.frag.glsl` mieszana w kolor lampy zamiast dodawana (znak taksówki i klosze nie
+     wypalają się na biało), `sunLobe` lakieru 24°/1.15 → 64°/0.90. Pomiary: GL niebo ≥250 12.4 % → 0.2 %, >250 1.37 % →
+     0.00 %, >210 4.83 % → 0.61 %; Vulkan >210 0.48 % → 0.18 %, >250 0.04 % → 0 %.

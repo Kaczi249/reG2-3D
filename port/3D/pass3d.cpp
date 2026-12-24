@@ -461,7 +461,7 @@ int sVkFrameTexW, sVkFrameTexH;
 GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qFlare, qSunUv, qSunFront, qSunColour, qTime, qFlip;
 GLint qEye, qRight, qUp, qFwd, qTan, qPrevEye, qPrevRight, qPrevUp, qPrevFwd, qPrevTan, qBlur;
 // Turn 586: the post pass's two image effects (bloom strength, FXAA on).
-GLint qBloom, qFxaa;
+GLint qBloom, qFxaa, qTone;
 
 const char* kPostFS = PortShaderText::kPostFrag;
 
@@ -1680,6 +1680,7 @@ bool Ensure(GLRenderer* pRenderer)
     qBlur = PortShader::Uniform(gl, sPostProgram, "uBlur");
     qBloom = PortShader::Uniform(gl, sPostProgram, "uBloom");
     qFxaa = PortShader::Uniform(gl, sPostProgram, "uFxaa");
+    qTone = PortShader::Uniform(gl, sPostProgram, "uTone");
     const std::string skyFs = SkySource();
     sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, skyFs.c_str(), "render3d/sky");
     if (!sSkyProgram.mOk)
@@ -2577,6 +2578,9 @@ struct PostValues
     // Turn 682: the night weight (row 14.z): the global illumination is scaled down after dark, where the frame is
     // already dim and a screen-space ambient fill would wash the night out.
     float mNight;
+    // Turn 760: the highlight roll-off over the finished picture (post.frag.glsl, both renderers; row 14.w):
+    // REG2_3D_TONEMAP=0 leaves the picture clamped per channel as it was.
+    float mTone;
 };
 
 void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
@@ -2680,6 +2684,9 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     p->mGi = (pGiEnv && *pGiEnv) ? static_cast<float>(atof(pGiEnv))
                                  : 0.22f * static_cast<float>(PortSettings::Bloom());
     p->mNight = sNight;
+    // Turn 760: the highlight roll-off, read every frame so the test API's `env` flips it in an A/B.
+    const char* pToneEnv = getenv("REG2_3D_TONEMAP");
+    p->mTone = (pToneEnv && *pToneEnv) ? (atof(pToneEnv) > 0.0 ? 1.0f : 0.0f) : 1.0f;
     const char* pFxaaEnv = getenv("REG2_3D_FXAA");
     p->mFxaa = (pFxaaEnv && *pFxaaEnv) ? (atoi(pFxaaEnv) ? 1.0f : 0.0f)
                                         : (PortSettings::AntiAliasing() ? 1.0f : 0.0f);
@@ -2746,6 +2753,7 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     pRows[14][0] = pv.mGi;
     pRows[14][1] = pv.mFxaa;
     pRows[14][2] = pv.mNight;
+    pRows[14][3] = pv.mTone;
 }
 
 void PostProcess(GLRenderer* pRenderer, float focusDistance)
@@ -2828,6 +2836,7 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUniform1f(qBlur, pv.mBlur);
     gl.glUniform1f(qBloom, pv.mBloom);
     gl.glUniform1f(qFxaa, pv.mFxaa);
+    gl.glUniform1f(qTone, pv.mTone);
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     // glpost <png>: the GL post-processed picture (the reference the Vulkan post shot `vkpost` is compared

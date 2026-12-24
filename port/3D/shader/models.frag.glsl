@@ -590,8 +590,11 @@ void main()
     vec3 env = mix(ground, skyUp, smoothstep(-0.10, 0.16, mrefl.z));
 // The sun's own reflection: a tight lobe on the mirrored direction (the clear coat's gloss), only while the sun
 // is up and the panel faces it, plus a broad sheen over the sky.
-    float sunLobe = pow(max(dot(mrefl, uSunDir), 0.0), 24.0) * uModern;
-    env += uSunColour * sunLobe * 1.15;
+// Turn 760: the lobe was 24 with a 1.15 sun — a 28-degree wide spot of more than a full sun colour added on top of
+// the paint, which laid a blown white sheet over a horizontal bonnet at noon (the "over-lit" light the user asked
+// to reduce). 64 is a clear-coat glint a few degrees wide and 0.90 keeps it under the highlight shoulder.
+    float sunLobe = pow(max(dot(mrefl, uSunDir), 0.0), 64.0) * uModern;
+    env += uSunColour * sunLobe * 0.90;
 // A metal's mirror term is strong at every angle (its F0 is close to 0.5-0.8, not the 0.04 of a dielectric),
 // and the Fresnel lifts it further at the grazing view. Turn 329: the lacquer is not a metal — the old formula
 // (0.30 base, a third of the reflection plain white) lifted a sunlit bonnet by a quarter in white light and
@@ -637,13 +640,19 @@ void main()
     float up = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
     lit = mix(lit, albedo * (0.80 + 0.30 * up), uSelfLit);
   }
-// A ringing phone's handset: the one surface that lights itself. The draw loop hands uGlow to the material the
-// object's handset slot names and zero to the rest of the booth, so the glow reads as the ringing handset and
-// not as a lit model.
+// A ringing phone's handset, a lit lamp lens, the taxi's roof sign: the surfaces that light themselves. The draw
+// loop hands uGlow to the material and zero to the rest of the model.
+// Turn 760: the emission keeps the lamp's own colour instead of adding past white. The additive form
+// (lit += colour * (0.55 + 0.45 g) * g) put a full unit on top of the sunlit surface, so the taxi's roof sign and
+// the headlamps came out as flat white blobs at noon (measured 254/254/203 on the roof sign) and as pure white
+// discs at night. Blending toward the lamp's colour leaves the surface untouched where it is already brighter (a
+// lens in sunlight) and everywhere else lifts it to the lamp's colour at 0.94 of the display range — the yellow
+// stays yellow, the red tail lamp stays red.
   if (uGlow > 0.001)
   {
     float g = clamp(uGlow, 0.0, 1.0);
-    lit += uGlowColour * (0.55 + 0.45 * g) * g;
+    vec3 lamp = uGlowColour * (0.62 + 0.32 * g);
+    lit = mix(lit, max(lit, lamp), g);
   }
   REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), uFade));
 }

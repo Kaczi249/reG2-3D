@@ -4643,6 +4643,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TREEREACH=<cells>` | turn 694: foliage models (`tree_`, `bush_`) are drawn only within this many cells in the colour pass; default **90** on Android (turn 694), 0 (no limit) on a desktop. `0` disables the cut on Android |
 | `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays, lens flare): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
 | `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
+| `REG2_3D_TONEMAP=<0\|1>` | turn 760: the highlight roll-off over the finished picture of both renderers (`PostHighlightRolloff` in `post.frag.glsl`: a hue-preserving shoulder above 0.86, 1.0 → 0.95). Default **1**, `0` leaves the old per-channel clamp. Read every frame, so the API `env` flips it in one process |
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
 | `REG2_3D_SOFTFX=<f>` | turn 593: soft particles — the fade distance in cells of the port's effect quads (smoke, fire, sparks, water) against the scene depth (default **0.35**, `0` = the fade off). Read every frame; off in the mirror pass either way |
 | `REG2_3D_PUDDLEREFLECT=<0\|1>` | turn 597: overrides the puddle case of the mirror pass (default: on, a wet frame with no water on screen renders the mirror across the street plane for the puddles). Read every frame |
@@ -5138,10 +5139,14 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
     untouched, two or four taps blend along the edge. On with any `PortSettings::AntiAliasing()` (MSAA > 0);
     `REG2_3D_FXAA=0|1` overrides.
   - **Bloom** runs last: a golden-angle spiral of 16 taps over the raw 3D picture, each weighted by
-    `smoothstep(0.62, 0.92, maxChannel)` (only bright pixels — lamps, headlights, explosion and muzzle-flash quads,
-    the sun disc), added as `glow · uBloom · 1.25 / 16`. `uBloom` = 0.22 × the BLOOM option level (ENHANCED 2 → 0.44);
-    the reach is `(6 + 26·uBloom)` pixels of a 1440-high frame, so it scales with the resolution. BLOOM 0 skips the
-    loop. `REG2_3D_BLOOM=<f>` overrides the strength.
+    `smoothstep(0.86, 1.0, maxChannel)` (turn 760 — was `0.62, 0.92`, which let the sky and the pavement feed the glow
+    and clipped 12.4 % of the noon sky to white), added as `glow · uBloom · 0.85 / 16` (was `1.25`). `uBloom` = 0.22 ×
+    the BLOOM option level (ENHANCED 2 → 0.44); the reach is `(6 + 26·uBloom)` pixels of a 1440-high frame, so it
+    scales with the resolution. BLOOM 0 skips the loop. `REG2_3D_BLOOM=<f>` overrides the strength.
+  - **The highlight roll-off** (turn 760, both renderers) runs after the effects: `PostHighlightRolloff` compresses
+    every pixel above 0.86 on its own brightness — `shoulder = 0.86 + 0.14·(1 − exp(−(hi − 0.86) / 0.14))`, the three
+    channels scaled by `shoulder / hi` — so a lit yellow lens stays yellow instead of clipping to white. 1.0 lands at
+    0.95; `REG2_3D_TONEMAP=0` turns it off.
   - Plumbing: `PostValues::mBloom/mFxaa` → GL uniforms `uBloom/uFxaa` and Vulkan `PostFrame` row 14
     (`mBloomFxaa`, `kPostFrameRows` 14 → 15, `PostParams::mRows[15][4]`). The Vulkan top-down frame runs the pass
     for FXAA alone (`GetPostFrameValues` zeroes the rest), and not at all without ANTI-ALIASING.
@@ -7142,6 +7147,20 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   their tub is already narrowed by the hull scale.
 - Numbers: Sports Limousine 0.9374 -> 0.9537, Furore GT 0.9371 -> 0.9523, 17 models rebuilt, fleet 390 339
   triangles, slivers 16 983, plan IoU mean 0.9662, audits 83/83 clean.
+
+### Natural light: the highlight shoulder, the bloom knee, the lamp glow (turn 760)
+
+- The picture is no longer clamped per channel. `post.frag.glsl` ends with `PostHighlightRolloff(col, uTone)` on both
+  renderers (`uTone` = `PostValues::mTone`, GL uniform `qTone`, Vulkan `PostFrame::mBloomFxaa.w`; `REG2_3D_TONEMAP=0`
+  off). Mid-tones untouched, 1.0 → 0.95, hue preserved — measured on the noon frame: GL > 250 pixels 1.37 % → 0.00 %,
+  the sky's ≥ 250 pixels 12.4 % → 0.2 %; Vulkan > 210 0.48 % → 0.18 %, > 250 0.04 % → 0 %.
+- GL bloom knee `0.62..0.92` → `0.86..1.0`, gain `1.25` → `0.85` (see the Bloom bullet above).
+- Self-lit model materials (`models.frag.glsl`, `uGlow`: a lamp lens, the taxi's roof sign, a ringing handset) keep the
+  lamp's own colour: `lamp = uGlowColour · (0.62 + 0.32·g); lit = mix(lit, max(lit, lamp), g)` — it never adds past the
+  display range on a sunlit surface (was `lit += uGlowColour · (0.55 + 0.45·g) · g`, which clipped the roof sign to
+  254/254/203 white).
+- The lacquer's sun reflection `sunLobe` is `pow(..., 64.0) · 0.90` (was `24.0 · 1.15`): a few-degree clear-coat
+  glint under the shoulder instead of a 28° white sheet over a horizontal bonnet at noon.
 
 ### Vulkan: the post pass's global illumination (turn 682)
 

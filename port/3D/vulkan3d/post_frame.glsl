@@ -17,7 +17,7 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
     vec4 mPrevUp;          // xyz previous up
     vec4 mPrevFwd;         // xyz previous forward
     vec4 mPrevTan;         // xy previous tanX, tanY
-    vec4 mBloomFxaa;       // x bloom strength (GL) / global illumination strength (Vulkan, turn 682; 0 off), y FXAA on (turn 586), z night weight (turn 682)
+    vec4 mBloomFxaa;       // x bloom strength (GL) / global illumination strength (Vulkan, turn 682; 0 off), y FXAA on (turn 586), z night weight (turn 682), w highlight roll-off (turn 753)
 } pf;
 
 #define uTexel (pf.mTexelNearFar.xy)
@@ -47,3 +47,5 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
 #define uGi (pf.mBloomFxaa.x)
 #define uFxaa (pf.mBloomFxaa.y)
 #define uGiNight (pf.mBloomFxaa.z)
+// Turn 760: the highlight roll-off over the finished picture (post.frag.glsl).
+#define uTone (pf.mBloomFxaa.w)
