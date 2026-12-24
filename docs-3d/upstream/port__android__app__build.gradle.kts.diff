@@ -1,8 +1,8 @@
 diff --git a/port/android/app/build.gradle.kts b/port/android/app/build.gradle.kts
-index f3c93c614..a7114bd5b 100644
+index f3c93c614..1223b39e2 100644
 --- a/port/android/app/build.gradle.kts
 +++ b/port/android/app/build.gradle.kts
-@@ -34,6 +34,34 @@ val copyLicenses by tasks.registering(Copy::class) {
+@@ -34,6 +34,35 @@ val copyLicenses by tasks.registering(Copy::class) {
      into(generatedAssets.map { it.dir("licenses") })
  }
  
@@ -15,6 +15,7 @@ index f3c93c614..a7114bd5b 100644
 +        exclude("index.txt")
 +    }
 +    from(rootProject.file("../../assets/atlases")) { into("atlases") }
++    from(rootProject.file("../../assets/audio")) { into("audio") }
 +    into(generatedAssets.map { it.dir("assets") })
 +}
 +
@@ -37,7 +38,7 @@ index f3c93c614..a7114bd5b 100644
  android {
      namespace = "org.reg2"
      compileSdk = 36
-@@ -60,9 +88,14 @@ android {
+@@ -60,9 +89,14 @@ android {
                      "-DGTA2_VERSION=$reg2Version",
                  )
                  // Reproducible: no checkout or library path in the binaries.
@@ -54,7 +55,7 @@ index f3c93c614..a7114bd5b 100644
                  )
                  cFlags += prefixMaps
                  cppFlags += prefixMaps
-@@ -133,5 +166,5 @@ android {
+@@ -133,5 +167,5 @@ android {
  }
  
  tasks.named("preBuild") {

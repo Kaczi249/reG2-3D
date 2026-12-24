@@ -1,8 +1,16 @@
 diff --git a/port/src/prompts.cpp b/port/src/prompts.cpp
-index d1f8b2d28..08de18c74 100644
+index d1f8b2d28..439375f2d 100644
 --- a/port/src/prompts.cpp
 +++ b/port/src/prompts.cpp
-@@ -17,8 +17,8 @@ namespace
+@@ -1,5 +1,7 @@
+ #include "prompts.hpp"
+ #include "png.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE picks the button symbols too (AUTO follows the pad at hand)
++#include "settings.hpp"
+ #include <math.h>
+ #include <string.h>
+ #include <vector>
+@@ -17,8 +19,8 @@ namespace
  {
  #if defined(GTA2_PORT_SDL)
  // One row of 16 pixel cells, by port/resources/prompts_atlas.py: each pad's A, B, X and Y (or their symbols),
@@ -13,7 +21,7 @@ index d1f8b2d28..08de18c74 100644
  const unsigned char kColourPng[] = {
  #embed "../resources/prompts_colour.png"
  };
-@@ -29,10 +29,11 @@ enum Cell
+@@ -29,10 +31,11 @@ enum Cell
      kPlayStationCells = 10,
      kStickCells = 20,
      kDpadLeftCell = 22,
@@ -29,7 +37,25 @@ index d1f8b2d28..08de18c74 100644
  };
  // After the welcome screen's.
  const s32 kSlot = 3;
-@@ -95,9 +96,10 @@ s32 CellOf(Glyph glyph)
+@@ -67,6 +70,17 @@ s32 CellX(s32 cell)
+ 
+ s32 PadCells(SDL_Gamepad* pPad)
+ {
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the PAD PICTURE choice decides the symbols; AUTO follows the pad at hand
++    switch (PortSettings::PadPicture())
++    {
++        case 1:
++        case 3:
++            return kXboxCells;
++        case 2:
++            return kPlayStationCells;
++        default:
++            break;
++    }
+     switch (SDL_GetGamepadType(pPad))
+     {
+         case SDL_GAMEPAD_TYPE_PS3:
+@@ -95,9 +109,10 @@ s32 CellOf(Glyph glyph)
      }
      SDL_Gamepad* pPad = port_ActivePad();
      const s32 cells = PadCells(pPad);

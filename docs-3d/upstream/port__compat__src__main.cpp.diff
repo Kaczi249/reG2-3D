@@ -1,5 +1,5 @@
 diff --git a/port/compat/src/main.cpp b/port/compat/src/main.cpp
-index 118c1fb93..a7cacf1a1 100644
+index 118c1fb93..592400e28 100644
 --- a/port/compat/src/main.cpp
 +++ b/port/compat/src/main.cpp
 @@ -10,6 +10,7 @@
@@ -18,3 +18,13 @@ index 118c1fb93..a7cacf1a1 100644
      // Wine drops SDL_* variables before a Windows program sees them.
      if (const char* driver = getenv("GTA2_AUDIO_DRIVER"))
      {
+@@ -291,6 +293,9 @@ int main(int argc, char** argv)
+     port_WebQuit(result);
+ #endif
+     port_LogExit(result);
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): before SDL_Quit and the static destructors — the audio thread must not
++    // outlive the mixer's own statics.
++    port_ShutdownAudio();
+     SDL_Quit();
+     return result;
+ }

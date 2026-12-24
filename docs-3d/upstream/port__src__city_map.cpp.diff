@@ -1,5 +1,5 @@
 diff --git a/port/src/city_map.cpp b/port/src/city_map.cpp
-index 4815b61cc..50975917f 100644
+index 2f9cafb1f..9503c6c96 100644
 --- a/port/src/city_map.cpp
 +++ b/port/src/city_map.cpp
 @@ -39,11 +39,23 @@ f32 sCityX, sCityY;
@@ -71,10 +71,10 @@ index 4815b61cc..50975917f 100644
 +        sCityClickX = mouseX;
 +        sCityClickY = mouseY;
 +    }
-     if (wheel && inside)
+     if (wheel)
      {
-         ZoomCity(static_cast<f32>(wheel), mouseX - centreX, mouseY - centreY, height);
-@@ -211,7 +237,8 @@ bool HandleInput(f32 left, f32 top, f32 right, f32 bottom, f32 ui)
+         // About the middle from beside the map.
+@@ -213,7 +239,8 @@ bool HandleInput(f32 left, f32 top, f32 right, f32 bottom, f32 ui)
          {
              CentreCityMap();
          }
@@ -84,7 +84,7 @@ index 4815b61cc..50975917f 100644
          {
              const f32 blocksPerPixel = sCityAcross / height;
              ToggleWaypoint(sCityX + (clickX - centreX) * blocksPerPixel, sCityY + (clickY - centreY) * blocksPerPixel, sCityNear);
-@@ -423,6 +450,9 @@ void OpenCityMap()
+@@ -425,6 +452,9 @@ void OpenCityMap()
      sCityAcross = kMapBlocks;
      sCityDragging = false;
      sCityTicks = 0;
@@ -94,7 +94,7 @@ index 4815b61cc..50975917f 100644
      // The clicks and wheel turns from before it opened are not the MAP's.
      int left, right, wheel;
      float x, y;
-@@ -430,6 +460,51 @@ void OpenCityMap()
+@@ -432,6 +462,51 @@ void OpenCityMap()
  #endif
  }
  
@@ -146,7 +146,7 @@ index 4815b61cc..50975917f 100644
  void CentreCityMap()
  {
  #if defined(GTA2_PORT_SDL)
-@@ -669,4 +744,18 @@ void DrawShade(f32 left, f32 top, f32 right, f32 bottom)
+@@ -671,4 +746,18 @@ void DrawShade(f32 left, f32 top, f32 right, f32 bottom)
      (void)bottom;
  #endif
  }

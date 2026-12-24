@@ -1,5 +1,5 @@
 diff --git a/port/docs/netcode.md b/port/docs/netcode.md
-index f27bfd312..b10b6af4a 100644
+index 8c3d717e3..883bcb4ab 100644
 --- a/port/docs/netcode.md
 +++ b/port/docs/netcode.md
 @@ -26,12 +26,14 @@ traffic and peds are 3 players' worth for everyone, and the respawns go round th

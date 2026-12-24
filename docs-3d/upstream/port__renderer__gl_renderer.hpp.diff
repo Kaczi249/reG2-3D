@@ -1,17 +1,27 @@
 diff --git a/port/renderer/gl_renderer.hpp b/port/renderer/gl_renderer.hpp
-index 6bd4a9e94..3011989e9 100644
+index 6bd4a9e94..336f5781c 100644
 --- a/port/renderer/gl_renderer.hpp
 +++ b/port/renderer/gl_renderer.hpp
-@@ -46,6 +46,51 @@ class GLRenderer : public IRenderer
+@@ -46,6 +46,69 @@ class GLRenderer : public IRenderer
      void RestoreTextures();
  
      void SetLogicalSize(s32 width, s32 height);
++    // reG2-3D: the drawing design while the frame has another shape — the frontend's 640x480 across a widescreen frame
++    // (port_FrontendFrame in port/compat/src/video_port.cpp): the 2D draws keep their 640x480 coordinates and are
++    // stretched over the logical frame. 0: the logical size is the drawing space itself.
++    void SetDesignSize(s32 width, s32 height);
++    s32 DesignWidth() const { return mDesignW; }
++    s32 DesignHeight() const { return mDesignH; }
++    // reG2-3D: the design's own pixels, centred in the logical frame (the page's text and pictures over the art stretched
++    // across it), instead of the design stretched over the frame (the art itself, port_FrontendStretch).
++    void SetDesignPage(bool page);
++    bool DesignPage() const { return mDesignPage; }
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): the bridges the 3D pass drives the renderer through.
 +    // The GL function table, so the 3D pass uses the same loaded entry points.
 +    const GLFuncs& Funcs() const { return gl; }
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): the baked ambient occlusion volumes the top-down scene shader samples (0 the
 +    // four wall facings, 1 up), their grid and the strength (0 when off) — read by the 3D view's own shading
-+    // (SceneOcclusion in Source/3D/shader/lighting.glsl), so the 3D picture carries the same AO as the top-down one.
++    // (SceneOcclusion in port/3D/shader/lighting.glsl), so the 3D picture carries the same AO as the top-down one.
 +    GLuint AoVolume(int index) const { return index == 0 ? mAoTex[0] : mAoTex[1]; }
 +    void AoVolumeGrid(s32* pGrid) const
 +    {
@@ -40,21 +50,49 @@ index 6bd4a9e94..3011989e9 100644
 +    s32 AoGeneration() const { return mAoGeneration; }
 +    void AoVolumeRead(int index, unsigned char* pDst);
 +    // Binds the frame buffer the game itself draws into — the multisampled one when MSAA is on, since that is what
-+    // gets resolved into the finished image — so a pass of its own composites into the same picture.
++    // gets resolved into the finished image — so a pass of its own composites into the same picture. reG2-3D: it covers
++    // the whole frame and writes the colour alone; the shadow mask and the bloom of what the game has drawn under it go.
 +    void BindSceneTarget()
 +    {
-+        gl.glBindFramebuffer(GL_FRAMEBUFFER, mTargetsSamples ? mMsFbo : mFbo);
++        mShadowClearPending = mTargetsShadows;
++        BindTarget();
++        if (mTargetsBloom)
++        {
++            ClearDrawBuffer(1);
++        }
++        const GLenum colour = GL_COLOR_ATTACHMENT0;
++        gl.glDrawBuffers(1, &colour);
 +    }
-+    // Drops the renderer's cached state: a pass of its own has just changed the program, the vertex array and the
-+    // blend mode, so the next queued draw must set them again.
-+    void InvalidateState() { mStateValid = false; }
++    // reG2-3D: drops the renderer's cached state. A pass of its own has just changed the program, the vertex array, the
++    // blend mode and the draw buffers, so the next queued draw must set them again.
++    void InvalidateState() { SetDrawBuffers(); mStateValid = false; }
 +    // Draws whatever the game has queued so far: the 3D pass composites into the same frame buffer while the game's
 +    // own triangles are still queued until the frame ends.
 +    void FlushPending() { Flush(); }
      // Menus: magnified textures with transparency get smooth edges (SmoothSample in the shaders).
      void SetSmoothMagnify(bool smooth) { mSmoothMagnify = smooth; }
      s32 LogicalWidth() const { return mLogicalW; }
-@@ -192,6 +237,13 @@ class GLRenderer : public IRenderer
+@@ -54,6 +117,8 @@ class GLRenderer : public IRenderer
+     // size itself with GTA2GL_NATIVE=0.
+     s32 TargetWidth() const { return mTargetW; }
+     s32 TargetHeight() const { return mTargetH; }
++    // reG2-3D (turn 471): the output's pixels per logical frame pixel (the font HD scale).
++    f32 PixelScale() const override { return mLogicalH > 0 ? static_cast<f32>(mTargetH) / static_cast<f32>(mLogicalH) : 1.0f; }
+ 
+     // Rectangle in logical pixels, right/bottom exclusive. Empty rect means everything.
+     void Clear(u8 r, u8 g, u8 b, s32 left, s32 top, s32 right, s32 bottom);
+@@ -136,6 +201,10 @@ class GLRenderer : public IRenderer
+     f32 mClip[4];
+     s32 mLogicalW;
+     s32 mLogicalH;
++    // reG2-3D: the drawing design (SetDesignSize), 0 when the logical frame is the drawing space itself.
++    s32 mDesignW;
++    s32 mDesignH;
++    bool mDesignPage;
+     s32 mTargetW;
+     s32 mTargetH;
+     s32 mDrawableW;
+@@ -192,6 +261,13 @@ class GLRenderer : public IRenderer
          GLuint mId;
          GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient;
          GLint mLightGrid, mAoGrid, mAo, mAoDebug;
@@ -68,7 +106,30 @@ index 6bd4a9e94..3011989e9 100644
          // The uniforms as last set, valid while mEpoch is the renderer's: a program keeps them while others draw.
          u32 mEpoch;
          u32 mState;
-@@ -316,6 +368,8 @@ class GLRenderer : public IRenderer
+@@ -225,6 +301,11 @@ class GLRenderer : public IRenderer
+     GLuint mPresentProgram;
+     GLint mUniGamma;
+     GLint mUniFlipY;
++    // reG2-3D: the 2D <-> 3D view change's screen veil and defocus (PortFrame3D::ViewTransitionVeil /
++    // ViewTransitionBlur) in the two final passes.
++    GLint mUniVeil = -1;
++    GLint mUniVeilBlur = -1;
++    GLint mUniVeilAspect = -1;
+     GLuint mDownProgram;
+     GLint mUniDownTexel;
+     GLuint mBlurProgram;
+@@ -234,6 +315,10 @@ class GLRenderer : public IRenderer
+     GLint mUniComposeShadows = -1;
+     GLint mUniComposeGamma = -1;
+     GLint mUniComposeFlipY = -1;
++    // reG2-3D: the view change's veil and defocus in the Compose program.
++    GLint mUniComposeVeil = -1;
++    GLint mUniComposeVeilBlur = -1;
++    GLint mUniComposeVeilAspect = -1;
+     void Compose(bool flipY, const f32* pGamma, GLuint sampler);
+     // What the final pass applies to the frame FinishFrame finished; the shadow mask is cleared when the next
+     // frame binds the target.
+@@ -316,6 +401,8 @@ class GLRenderer : public IRenderer
      s32 mNumLights;
      f32 mAmbient[3];
      f32 mUnlitAmbient;
@@ -77,7 +138,7 @@ index 6bd4a9e94..3011989e9 100644
      // Ambient occlusion (SetOcclusion): the map's blocks as a 3D texture, the occlusion baked from them for the four
      // sides and for up (kAoBakeFS), the grid of the baked volumes, and the strength, 0 when off.
      GLuint mOccTex;
-@@ -323,6 +377,8 @@ class GLRenderer : public IRenderer
+@@ -323,6 +410,8 @@ class GLRenderer : public IRenderer
      GLuint mAoFbo;
      s32 mAoGrid[3];
      f32 mAoStrength;

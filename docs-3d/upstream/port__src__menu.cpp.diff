@@ -1,16 +1,30 @@
 diff --git a/port/src/menu.cpp b/port/src/menu.cpp
-index 0c4f51a81..013c67e08 100644
+index 4ffee8e84..54b0f5a7a 100644
 --- a/port/src/menu.cpp
 +++ b/port/src/menu.cpp
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,13 @@
  #include "menu.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): use the separate pause-menu presentation layer.
 +#include "pause_menu_gta2.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot line
++#include "saveany.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's pad picture and its labels
++#include "pad_layout.hpp"
++// reG2-3D: ListSaves, after SAVE GAME
++#include "options_menu.hpp"
 +#include "pause_menu.hpp"
  #include "Draw.hpp"
  #include "Frontend.hpp"
  #include "Function.hpp"
-@@ -38,6 +41,10 @@ int port_CapturedPad();
+@@ -30,6 +39,7 @@ int port_DefaultPadBinding(int control);
+ int port_GetAltBinding(int control);
+ void port_SetAltBinding(int control, int code);
+ int port_DefaultAltBinding(int control);
++unsigned long port_ControlKey(int control); // reG2-3D
+ int port_KeyLetter(int dik);
+ int port_KeyChar(int dik);
+ void port_CaptureStart();
+@@ -38,6 +48,10 @@ int port_CapturedPad();
  bool port_MouseMode();
  bool port_TakeMouse(float* pX, float* pY, int* pLeft, int* pRight, int* pWheel);
  bool port_MouseLeftDown();
@@ -18,10 +32,38 @@ index 0c4f51a81..013c67e08 100644
 +void port_MousePos(float* pX, float* pY);
 +unsigned long long port_MouseMovedFrame();
 +unsigned port_FrameCount();
- void port_DeferRegistrySaves(bool defer);
+ bool port_DeferRegistrySaves(bool defer);
  #endif
  
-@@ -83,6 +90,8 @@ enum Kind
+@@ -51,11 +65,20 @@ using PortSettings::TranslatePlural;
+ enum Page
+ {
+     kMainPage,
++    // reG2-3D: the six options pages, in the order both menus list them
+     kGamePage,
+     kGraphicsPage,
++    kCameraPage,
+     kDisplayPage,
+     kSoundPage,
+     kControlsPage,
++    // reG2-3D: the subpages, opened by a row at the bottom of their parent page (Back goes back there)
++    kPlayerPage,      // GAME: PLAY and BLOOD & GORE
++    kWorldPage,       // GAME: TIME OF DAY and WEATHER
++    kEffectsPage,     // GRAPHICS: post effects and EXPLOSIONS
++    kKeyBindingsPage, // CONTROLS: the key and pad bindings
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CONTROLS: the pad's picture and its controls' functions
++    kPadLayoutPage,
+     kStatsPage,
+     kTranscriptPage,
+     kMapPage,
+@@ -80,9 +103,15 @@ enum Kind
+     kContinue,
+     kSaveAndQuit,
+     kRadio,
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot line (left / right pick a slot, Enter saves)
++    kSaveSlot,
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's view: ON FOOT / IN A CAR
++    kPadView,
      kReady,
      kVoteYes,
      kVoteNo,
@@ -30,16 +72,17 @@ index 0c4f51a81..013c67e08 100644
  };
  
  struct Item
-@@ -93,7 +102,22 @@ struct Item
+@@ -93,30 +122,89 @@ struct Item
      const wchar_t* mTitle; // its group's title above it, in English, NULL if none
  };
  
 -const s32 kMaxItems = 21;
+-const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"STATISTICS",
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-+// A page's items: CONTROLS is the longest (the shown bindings, the settings under them, DEFAULT KEYS and BACK), and a
-+// page that outgrew the array wrote past it (the pause menu's item list is on the stack, so the count came out as
-+// float bits and Draw read garbage labels).
-+const s32 kMaxItems = 24;
++// A page's items: KEYBINDINGS is the longest (the shown bindings, DEFAULT KEYS and BACK), and a page that outgrew the
++// array wrote past it (the pause menu's item list is on the stack, so the count came out as float bits and Draw read
++// garbage labels).
++const s32 kMaxItems = 25;
 +
 +// One item into the page's array, never past its end: a page that grew past kMaxItems loses its last lines instead of
 +// overwriting the layout that follows it.
@@ -51,19 +94,81 @@ index 0c4f51a81..013c67e08 100644
 +    }
 +}
 +
- const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"STATISTICS",
++// reG2-3D: the page titles in the order of the Page enum (a subpage row shows its title too)
++const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"CAMERA", L"DISPLAY", L"SOUND", L"CONTROLS",
++                                           L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"GAMEPAD LAYOUT", L"STATISTICS",
                                             L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
  
-@@ -110,6 +134,8 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
++// reG2-3D: the OPTIONS page list (the subpages PLAYER, WORLD, EFFECTS and KEYBINDINGS are not listed; they open from
++// their parent page's last rows).
++const s32 kOptionPages[] = {kGamePage, kGraphicsPage, kCameraPage, kDisplayPage, kSoundPage, kControlsPage};
++const s32 kNumOptionPages = GTA2_COUNTOF_S(kOptionPages);
++
++// reG2-3D: the page a subpage goes back to (Back in GAME, GRAPHICS or CONTROLS), else the main page.
++Page ParentPage(Page page)
++{
++    switch (page)
++    {
++        case kPlayerPage:
++        case kWorldPage:
++            return kGamePage;
++        case kEffectsPage:
++            return kGraphicsPage;
++        case kKeyBindingsPage:
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT is CONTROLS's subpage too
++        case kPadLayoutPage:
++            return kControlsPage;
++        default:
++            return kMainPage;
++    }
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, the port's own control, after the game's 12 and the radio's.
+ // The game's 12 controls; SCORES: held, a network game's scoreboard (compat/src/pad.cpp), its pad input Back; then the
+-// radio's, which the pause menu takes (StationKey).
++// radio's, which the pause menu takes (StationKey); SPRINT, the port's own (compat/src/pad.cpp).
+ const s32 kScoresControl = 12;
+ const s32 kPreviousStationControl = 13;
+-const s32 kNumControls = 15;
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL, bindings the port reads itself
++const s32 kNumControls = 18;
++const s32 kSprintControl = 15;
++const s32 kWheelControl = 16;
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, a binding of the port alone (port/src/punch.cpp)
++const s32 kPunchControl = 17;
+ // The page's order. SPECIAL 3 does nothing in the game: it keeps its bindings but is not shown. The DirectX build has no
+ // network game, so no SCORES.
+ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
+ #if defined(GTA2_PORT_SDL)
++                              // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL shown with the controls
++                              kSprintControl,
++                              kWheelControl,
++                              // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH shown with the controls
++                              kPunchControl,
+                               kScoresControl
  #endif
  };
  const s32 kNumShownControls = GTA2_COUNTOF_S(kShownControls);
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-+static_assert(kNumShownControls + 8 <= kMaxItems, "the CONTROLS page must fit kMaxItems");
++static_assert(kNumShownControls + 2 <= kMaxItems, "the KEYBINDINGS page must fit kMaxItems");
  // As compat/src/pad.cpp's
  const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
-                                             DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2};
-@@ -157,6 +183,12 @@ const s16 kArrowSprite = 38;
+-                                            DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2};
++                                            DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
++                                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH
++                                            // (compat/src/pad.cpp's defaults too)
++                                            DIK_LSHIFT, DIK_T, DIK_G};
+ const wchar_t* const kControlNames[kNumControls] = {L"FORWARD", L"BACKWARD", L"LEFT", L"RIGHT", L"ATTACK", L"ENTER OR EXIT",
+                                                     L"JUMP OR BRAKE", L"PREVIOUS WEAPON", L"NEXT WEAPON", L"HORN OR TAUNT",
+                                                     L"LOOK AROUND", L"SPECIAL 3", L"SCORES", L"PREVIOUS STATION",
+-                                                    L"NEXT STATION"};
++                                                    L"NEXT STATION",
++                                                    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH
++                                                    L"SPRINT", L"WEAPON WHEEL", L"PUNCH"};
+ // Pad binding codes (compat/src/pad.cpp): buttons 0 to 11, then the stick and d-pad directions.
+ const wchar_t* const kPadButtonNames[12] = {L"A", L"B", L"X", L"Y", L"LB", L"RB", L"BACK", L"START", L"L3", L"R3", L"LT", L"RT"};
+ const s32 kPadB = 1;
+@@ -157,6 +245,12 @@ const s16 kArrowSprite = 38;
  
  Page sPage;
  s32 sSelected[kNumPages];
@@ -76,7 +181,19 @@ index 0c4f51a81..013c67e08 100644
  PortSaves::Entry sSaves[PortSaves::kMaxSaves];
  s32 sNumSaves;
  // The saves page's city tab, the one under the mouse, and the cities that can be chosen.
-@@ -209,11 +241,13 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
+@@ -196,8 +290,9 @@ struct KeyName
+ std::vector<KeyName> sKeyNames;
+ u32 sKeyNamesGeneration;
+ 
+-// A page of settings, each group's title over its first one, then BACK. A group without settings shows nothing.
+-s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
++// reG2-3D: a page of settings, each group's title over its first one, then the subpage rows (link1, link2; -1 none)
++// and BACK. A group without settings shows nothing.
++s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link1 = -1, s32 link2 = -1)
+ {
+     s32 n = 0;
+     const wchar_t* pTitle = NULL;
+@@ -209,11 +304,22 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
          }
          else
          {
@@ -87,12 +204,21 @@ index 0c4f51a81..013c67e08 100644
          }
      }
 -    pItems[n++] = Item{kBack, 0, true};
++    // reG2-3D: the subpage rows, set apart from the settings
++    if (link1 >= 0)
++    {
++        Add(pItems, n, Item{kGoTo, link1, true});
++    }
++    if (link2 >= 0)
++    {
++        Add(pItems, n, Item{kGoTo, link2, link1 < 0});
++    }
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-+    Add(pItems, n, Item{kBack, 0, true});
++    Add(pItems, n, Item{kBack, 0, link1 < 0 && link2 < 0});
      return n;
  }
  
-@@ -224,52 +258,120 @@ s32 Items(Page page, Item* pItems)
+@@ -224,105 +330,242 @@ s32 Items(Page page, Item* pItems)
      switch (page)
      {
          case kMainPage:
@@ -117,9 +243,13 @@ index 0c4f51a81..013c67e08 100644
 +                                                 : Item{kUnavailable, kStatsTab, false});
 +                        break;
 +                    case kOptionsTab:
-+                        for (s32 page = kGamePage; page <= kControlsPage; page++)
++                        // reG2-3D: the six options pages (no GAME page in a network game)
++                        for (s32 i = 0; i < kNumOptionPages; i++)
 +                        {
-+                            Add(pItems, n, Item{kGoTo, page, false});
++                            if (!sNetwork || kOptionPages[i] != kGamePage)
++                            {
++                                Add(pItems, n, Item{kGoTo, kOptionPages[i], false});
++                            }
 +                        }
 +                        break;
 +                    case kGameTab:
@@ -144,6 +274,11 @@ index 0c4f51a81..013c67e08 100644
 +                        if (sRadio)
 +                        {
 +                            Add(pItems, n, Item{kRadio, 0, false});
++                        }
++                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME, a slot picked with left / right
++                        if (!sNetwork && PortSaveAny::Enabled())
++                        {
++                            Add(pItems, n, Item{kSaveSlot, 0, sRadio != NULL});
 +                        }
 +                        Add(pItems, n, Item{kQuit, 0, true});
 +                        break;
@@ -189,6 +324,11 @@ index 0c4f51a81..013c67e08 100644
 -                pItems[n++] = Item{kRadio, 0, false};
 +                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +                Add(pItems, n, Item{kRadio, 0, false});
++            }
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME in the pause root too
++            if (inGame && !sNetwork && PortSaveAny::Enabled())
++            {
++                Add(pItems, n, Item{kSaveSlot, 0, false});
              }
              if (inGame && sMap)
              {
@@ -214,9 +354,17 @@ index 0c4f51a81..013c67e08 100644
 +                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +                Add(pItems, n, Item{kGoTo, kLoadPage, false});
              }
-             for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kControlsPage; page++)
+-            for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kControlsPage; page++)
++            // reG2-3D: the six options pages (no GAME page in a network game)
++            for (s32 i = 0; i < kNumOptionPages; i++)
              {
 -                pItems[n++] = Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))};
++                const s32 page = kOptionPages[i];
++                // reG2-3D: no GAME page in a network game
++                if (sNetwork && page == kGamePage)
++                {
++                    continue;
++                }
 +                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +                Add(pItems, n, Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))});
              }
@@ -224,9 +372,28 @@ index 0c4f51a81..013c67e08 100644
 +            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +            Add(pItems, n, Item{inGame ? kQuit : kBack, 0, true});
              break;
++        // reG2-3D: GAME opens PLAYER (PLAY, BLOOD & GORE) and WORLD (TIME OF DAY, WEATHER)
          case kGamePage:
-             return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings);
-@@ -283,46 +385,56 @@ s32 Items(Page page, Item* pItems)
+-            return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings);
++            return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings, kPlayerPage, kWorldPage);
++        case kPlayerPage:
++            return SettingsPage(pItems, PortSettings::kPlayerSettings, PortSettings::kNumPlayerSettings);
++        case kWorldPage:
++            return SettingsPage(pItems, PortSettings::kWorldSettings, PortSettings::kNumWorldSettings);
++        // reG2-3D: GRAPHICS opens EFFECTS (post effects, EXPLOSIONS)
+         case kGraphicsPage:
+-            return SettingsPage(pItems, PortSettings::kGraphicsSettings, PortSettings::kNumGraphicsSettings);
++            return SettingsPage(pItems, PortSettings::kGraphicsSettings, PortSettings::kNumGraphicsSettings, kEffectsPage);
++        case kEffectsPage:
++            return SettingsPage(pItems, PortSettings::kEffectsSettings, PortSettings::kNumEffectsSettings);
++        case kCameraPage:
++            return SettingsPage(pItems, PortSettings::kCameraSettings, PortSettings::kNumCameraSettings);
+         case kDisplayPage:
+             return SettingsPage(pItems, PortSettings::kDisplaySettings, PortSettings::kNumDisplaySettings);
+         case kSoundPage:
+             return SettingsPage(pItems, PortSettings::kSoundSettings, PortSettings::kNumSoundSettings);
++        // reG2-3D: the EXPLOSIONS and WEATHER pages are the EFFECTS subpage and GAME's WORLD subpage now
+         case kStatsPage:
          case kTranscriptPage:
          case kPlayersPage:
          case kMapPage:
@@ -268,38 +435,103 @@ index 0c4f51a81..013c67e08 100644
 +            Add(pItems, n, Item{kQuit, 1, false});
 +            Add(pItems, n, Item{kBack, 1, false});
              break;
-         default:
-             for (s32 i = 0; i < kNumShownControls; i++)
-             {
--                pItems[n++] = Item{kBinding, kShownControls[i], false};
-+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-+                Add(pItems, n, Item{kBinding, kShownControls[i], false});
-             }
- #if defined(GTA2_PORT_SDL)
--            pItems[n++] = Item{kSetting, PortSettings::kControls, true};
--            pItems[n++] = Item{kSetting, PortSettings::kAimCamera, false};
--            pItems[n++] = Item{kSetting, PortSettings::kStrafeAnimation, false};
--            pItems[n++] = Item{kSetting, PortSettings::kCrosshair, false};
--            pItems[n++] = Item{kSetting, PortSettings::kVibration, false};
-+            Add(pItems, n, Item{kSetting, PortSettings::kControls, true});
+-        default:
++        // reG2-3D: CONTROLS keeps the control options and opens KEYBINDINGS for the key and pad bindings
++        case kControlsPage:
++#if defined(GTA2_PORT_SDL)
++            Add(pItems, n, Item{kSetting, PortSettings::kControls, false});
++            // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading with CLASSIC controls (P1.1)
++            Add(pItems, n, Item{kSetting, PortSettings::kMouseAim, false});
 +            Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});
 +            // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option in the menu
 +            Add(pItems, n, Item{kSetting, PortSettings::kFollowCamera, false});
 +            Add(pItems, n, Item{kSetting, PortSettings::kStrafeAnimation, false});
 +            Add(pItems, n, Item{kSetting, PortSettings::kCrosshair, false});
 +            Add(pItems, n, Item{kSetting, PortSettings::kVibration, false});
- #endif
-             // Under the TWIN STICK settings, or set apart from the bindings.
-             const bool gap = n == kNumShownControls;
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the
++            // pedals' curve (compat/src/pad.cpp)
++            Add(pItems, n, Item{kSetting, PortSettings::kAnalogFeel, false});
++            Add(pItems, n, Item{kSetting, PortSettings::kSteerDead, false});
++            Add(pItems, n, Item{kSetting, PortSettings::kSteerCurve, false});
++            Add(pItems, n, Item{kSetting, PortSettings::kPedalCurve, false});
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
++            Add(pItems, n, Item{kSetting, PortSettings::kPunch, false});
++#endif
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT, the pad's picture and its labels
++            Add(pItems, n, Item{kGoTo, kPadLayoutPage, true});
++            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++            Add(pItems, n, Item{kGoTo, kKeyBindingsPage, false});
++            Add(pItems, n, Item{kBack, 0, false});
++            break;
++        case kKeyBindingsPage:
+             for (s32 i = 0; i < kNumShownControls; i++)
+             {
+-                pItems[n++] = Item{kBinding, kShownControls[i], false};
++                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++                Add(pItems, n, Item{kBinding, kShownControls[i], false});
+             }
+-#if defined(GTA2_PORT_SDL)
+-            pItems[n++] = Item{kSetting, PortSettings::kControls, true};
+-            pItems[n++] = Item{kSetting, PortSettings::kAimCamera, false};
+-            pItems[n++] = Item{kSetting, PortSettings::kStrafeAnimation, false};
+-            pItems[n++] = Item{kSetting, PortSettings::kCrosshair, false};
+-            pItems[n++] = Item{kSetting, PortSettings::kVibration, false};
+-#endif
+-            // Under the TWIN STICK settings, or set apart from the bindings.
+-            const bool gap = n == kNumShownControls;
 -            pItems[n++] = Item{kDefaultKeys, 0, gap};
 -            pItems[n++] = Item{kBack, 0, false};
 +            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-+            Add(pItems, n, Item{kDefaultKeys, 0, gap});
++            Add(pItems, n, Item{kDefaultKeys, 0, true});
++            Add(pItems, n, Item{kBack, 0, false});
++            break;
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT: the view (ON FOOT / IN A CAR), the pad picture
++        // and BACK; the picture and the labels are drawn under the rows (PortPadLayout::Draw)
++        case kPadLayoutPage:
++            Add(pItems, n, Item{kPadView, 0, false});
++            Add(pItems, n, Item{kSetting, PortSettings::kPadPicture, false});
++            Add(pItems, n, Item{kBack, 0, true});
++            break;
++        default:
++            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +            Add(pItems, n, Item{kBack, 0, false});
              break;
      }
      return n;
-@@ -376,6 +488,19 @@ const wchar_t* EnglishName(const Item& item)
+@@ -340,6 +583,9 @@ const wchar_t* EnglishName(const Item& item)
+             return kControlNames[item.mArg];
+         case kDefaultKeys:
+             return L"DEFAULT KEYS";
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's view row
++        case kPadView:
++            return L"VIEW";
+         case kResume:
+             return L"RESUME";
+         case kQuit:
+@@ -357,6 +603,13 @@ const wchar_t* EnglishName(const Item& item)
+                     return L"CHURCH";
+                 case PortSaves::kAutosave:
+                     return L"AUTOSAVE";
++                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a SAVE ANYWHERE manual slot
++                case PortSaves::kManual:
++                {
++                    static wchar_t sManual[kTextLength];
++                    PortSettings::Format(sManual, kTextLength, Translate(L"SLOT %d"), sSaves[item.mArg].mManualSlot);
++                    return sManual;
++                }
+                 default:
+                     return sSaves[item.mArg].mCheckpoint == PortSaves::kBeforeFrenzy ? L"BEFORE LAST FRENZY" : L"BEFORE LAST JOB";
+             }
+@@ -370,12 +623,28 @@ const wchar_t* EnglishName(const Item& item)
+             return L"CONTINUE";
+         case kRadio:
+             return L"RADIO";
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's line and the manual saves in the load list
++        case kSaveSlot:
++            return L"SAVE GAME";
+         case kReady:
+             return sReady == 2 ? L"NOT READY" : L"READY";
+         case kVoteYes:
              return L"VOTE YES";
          case kVoteNo:
              return L"VOTE NO";
@@ -319,7 +551,19 @@ index 0c4f51a81..013c67e08 100644
          default:
              return item.mArg ? L"CANCEL" : L"BACK";
      }
-@@ -622,8 +747,31 @@ s32 FrontendKeyPressed()
+@@ -521,7 +790,11 @@ s32 DefaultKey(s32 control)
+ 
+ s32 GetKey(s32 control)
+ {
++#if defined(GTA2_PORT_SDL) // reG2-3D: the key in use, none for a new default that another control has
++    return static_cast<s32>(port_ControlKey(control));
++#else // reG2-3D: as in reG2
+     return gRegistry.Get_Control_Setting(control, DefaultKey(control)) & 0xFF;
++#endif
+ }
+ 
+ void SetKey(s32 control, s32 key)
+@@ -622,9 +895,32 @@ s32 FrontendKeyPressed()
  }
  #endif
  
@@ -343,15 +587,17 @@ index 0c4f51a81..013c67e08 100644
 +
  void GoTo(Page page)
  {
+-    if (page == kControlsPage)
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): preserve each pause tab's selected row while opening its content page.
 +    if (sPauseTabsActive && sPage == kMainPage)
 +    {
 +        sPauseSelections[sPauseTab] = sSelected[kMainPage];
 +    }
-     if (page == kControlsPage)
++    if (page == kControlsPage || page == kKeyBindingsPage || page == kPadLayoutPage)
      {
          sColumn = PadMode() ? kPadColumn : kKeyColumn;
-@@ -636,6 +784,23 @@ void GoTo(Page page)
+     }
+@@ -636,11 +932,36 @@ void GoTo(Page page)
  // In game the saves page goes back to the pause menu.
  Result Back()
  {
@@ -362,6 +608,13 @@ index 0c4f51a81..013c67e08 100644
 +        if (sPauseTabBar)
 +        {
 +            return kClosed;
++        }
++        // reG2-3D: a subpage goes back to the page that opens it, not straight to the tab's root
++        if (sPage == kPlayerPage || sPage == kEffectsPage || sPage == kWorldPage || sPage == kKeyBindingsPage ||
++            sPage == kPadLayoutPage)
++        {
++            sPage = ParentPage(sPage);
++            return kWentBack;
 +        }
 +        const Page home = TabRootPage(sPauseTab);
 +        if (sPage == home)
@@ -375,7 +628,14 @@ index 0c4f51a81..013c67e08 100644
      if (sPage == kMainPage || (sPage == kSavesPage && !port_GameRunning()))
      {
          return kClosed;
-@@ -673,11 +838,15 @@ s32 TextColour(bool selected, bool dim)
+     }
+-    sPage = kMainPage;
++    // reG2-3D: a subpage goes back to the page that opens it
++    sPage = ParentPage(sPage);
+     return kWentBack;
+ }
+ 
+@@ -673,11 +994,15 @@ s32 TextColour(bool selected, bool dim)
      return dim ? (selected ? 0x5C1212 : 0x707070) : (selected ? 0xB72323 : 0xFFFFFF);
  }
  
@@ -394,7 +654,7 @@ index 0c4f51a81..013c67e08 100644
  }
  
  const u16 kRedRemap = 4;
-@@ -687,8 +856,18 @@ const f32 kDashY = 8;
+@@ -687,8 +1012,18 @@ const f32 kDashY = 8;
  // Draws the text if asked; its width. Dim: half transparent, grey on the panel or the frontend's black.
  f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim, bool draw)
  {
@@ -414,7 +674,7 @@ index 0c4f51a81..013c67e08 100644
      f32 width = 0;
      while (*pText)
      {
-@@ -702,8 +881,9 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
+@@ -702,8 +1037,9 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
          pText += n;
          if (n && draw)
          {
@@ -426,7 +686,7 @@ index 0c4f51a81..013c67e08 100644
                         dim ? 1 : 0, dim ? 12 : 0);
          }
          width += n ? Frontend::GetMaxTextWidth(run, font) : 0;
-@@ -711,13 +891,16 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
+@@ -711,13 +1047,16 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
          {
              if (draw)
              {
@@ -445,7 +705,113 @@ index 0c4f51a81..013c67e08 100644
  }
  
  f32 Width(const wchar_t* pText, s16 font)
-@@ -796,15 +979,23 @@ bool IsEnabled(const Item& item)
+@@ -765,15 +1104,87 @@ f32 TextOffset(const Item& item)
+     return GetSlider(item, &slider) ? kSliderWidth + kSliderGap : 0;
+ }
+ 
+-// The text's colours, a darker grey for the empty part of the track.
++// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the PS1-style pieces gta2-frontend-fix's menus used — a segment
++// level meter filled green through yellow to red, and a moving colour scan over the row that waits for a key.
++const s32 kSliderSegments = 32;
++
++// A rainbow of ratio 0..1 at the given brightness, as an RGB colour.
++s32 Rainbow(f32 ratio, f32 level)
++{
++    ratio -= static_cast<f32>(static_cast<s32>(ratio));
++    const s32 region = static_cast<s32>(ratio * 6.0f);
++    const f32 x = ratio * 6.0f - region;
++    s32 r = 0;
++    s32 g = 0;
++    s32 b = 0;
++    switch (region)
++    {
++        case 0:
++            r = 255;
++            g = static_cast<s32>(x * 255.0f);
++            break;
++        case 1:
++            r = static_cast<s32>((1.0f - x) * 255.0f);
++            g = 255;
++            break;
++        case 2:
++            g = 255;
++            b = static_cast<s32>(x * 255.0f);
++            break;
++        case 3:
++            g = static_cast<s32>((1.0f - x) * 255.0f);
++            b = 255;
++            break;
++        case 4:
++            b = 255;
++            r = static_cast<s32>(x * 255.0f);
++            break;
++        default:
++            r = 255;
++            b = static_cast<s32>((1.0f - x) * 255.0f);
++            break;
++    }
++    return (static_cast<s32>(r * level) << 16) | (static_cast<s32>(g * level) << 8) | static_cast<s32>(b * level);
++}
++
++// The binding waiting for a key: the colour scan behind the row and a bright strip along its foot.
++void DrawCaptureScan(f32 left, f32 top, f32 right, f32 bottom)
++{
++    const s32 slices = 24;
++    const f32 t = static_cast<f32>(timeGetTime() % 2000) / 2000.0f;
++    for (s32 i = 0; i < slices; i++)
++    {
++        const f32 hue = t + static_cast<f32>(i) / slices;
++        const f32 sliceLeft = left + (right - left) * i / slices;
++        const f32 sliceRight = left + (right - left) * (i + 1) / slices;
++        Rect(sliceLeft, top, sliceRight + 0.5f, bottom, Rainbow(hue, 0.22f));
++        Rect(sliceLeft, bottom - 2, sliceRight + 0.5f, bottom, Rainbow(hue, 0.9f));
++    }
++}
++
+ void DrawSlider(const Slider& slider, f32 x, f32 y, bool selected, bool dim)
+ {
+-    const s32 colour = TextColour(selected, dim);
+-    const f32 middle = y + 7;
+-    const f32 knob = x + kSliderWidth * (slider.mValue - slider.mMin) / (slider.mMax - slider.mMin);
+-    Rect(x, middle - 1.5f, kSliderWidth + x, middle + 1.5f, 0x606060);
+-    Rect(x, middle - 1.5f, knob, middle + 1.5f, colour);
+-    Rect(knob - 3, middle - 7, knob + 3, middle + 7, colour);
++    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the plugin's 32-segment level meter in place of the track and knob.
++    const f32 top = y + 3;
++    const f32 bottom = y + 11;
++    const f32 pitch = kSliderWidth / kSliderSegments;
++    const f32 bar = pitch - 1;
++    const f32 fill = slider.mMax > slider.mMin
++                         ? static_cast<f32>(slider.mValue - slider.mMin) / static_cast<f32>(slider.mMax - slider.mMin)
++                         : 0.0f;
++    const f32 level = dim ? 0.4f : (selected ? 1.0f : 0.55f);
++    for (s32 i = 0; i < kSliderSegments; i++)
++    {
++        const f32 left = x + i * pitch;
++        Rect(left, top, left + bar, bottom, 0x232323);
++        if (static_cast<f32>(i) + 0.5f <= fill * kSliderSegments)
++        {
++            const f32 t = static_cast<f32>(i) / (kSliderSegments - 1);
++            const s32 r = static_cast<s32>(255.0f * t * level);
++            const s32 g = static_cast<s32>(255.0f * (1.0f - t) * level);
++            Rect(left, top, left + bar, bottom, (r << 16) | (g << 8));
++        }
++    }
+ }
+ 
+ // What a network game turns off (port/docs/netcode.md): TWIN STICK and MINIMAP with their settings, and the camera's.
+@@ -783,7 +1194,9 @@ bool OffInNetworkGame(const Item& item)
+     const PortSettings::Id need = PortSettings::Requirement(id);
+     return sNetwork && item.mKind == kSetting &&
+         (id == PortSettings::kControls || id == PortSettings::kZoom || id == PortSettings::kCarZoom || id == PortSettings::kCarCamera ||
+-         id == PortSettings::kMinimap || need == PortSettings::kControls || need == PortSettings::kMinimap);
++         id == PortSettings::kMinimap || need == PortSettings::kControls || need == PortSettings::kMinimap ||
++         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras off in a network game too
++         id == PortSettings::kCamDistance || id == PortSettings::kSpeedDistance || id == PortSettings::kLookAhead);
+ }
+ 
+ bool IsEnabled(const Item& item)
+@@ -796,23 +1209,35 @@ bool IsEnabled(const Item& item)
      {
          return !sQuitBlocked;
      }
@@ -471,9 +837,13 @@ index 0c4f51a81..013c67e08 100644
          return;
      }
      const PortSettings::Id requirement = PortSettings::Requirement(static_cast<PortSettings::Id>(item.mArg));
-@@ -812,7 +1003,8 @@ void DrawRequirement(const Item& item, f32 x, f32 y)
+     wchar_t text[64];
++    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM needs CLASSIC (TWIN STICK aims with the mouse already)
      const wchar_t* pName = requirement == PortSettings::kLighting ? L"DAY-NIGHT CYCLE"
-                                                                   : (requirement == PortSettings::kControls ? L"TWIN STICK" : PortSettings::Name(requirement));
+-                                                                  : (requirement == PortSettings::kControls ? L"TWIN STICK" : PortSettings::Name(requirement));
++                                                                  : (requirement == PortSettings::kControls
++                                                                         ? (static_cast<PortSettings::Id>(item.mArg) == PortSettings::kMouseAim ? L"CLASSIC" : L"TWIN STICK")
++                                                                         : PortSettings::Name(requirement));
      PortSettings::Format(text, GTA2_COUNTOF(text), Translate(L"NEEDS %ls"), Translate(pName));
 -    Text(text, x, y, MenuFont());
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): centre when the pause page is centred.
@@ -481,7 +851,69 @@ index 0c4f51a81..013c67e08 100644
  }
  
  // The value under the mouse on a slider's track, or nearest to it.
-@@ -1064,6 +1256,11 @@ struct Layout
+@@ -918,8 +1343,9 @@ bool JobTitle(const PortSaves::JobName& job, wchar_t* pOut, size_t size)
+ void FitText(wchar_t* pText, f32 width)
+ {
+     size_t len = wcslen(pText);
+-    while (Width(pText, MenuFont()) > width)
++    while (len && Width(pText, MenuFont()) > width) // reG2-3D: a name without spaces is cut after a letter
+     {
++        const size_t whole = len;
+         while (len && pText[len - 1] != L' ')
+         {
+             len--;
+@@ -930,7 +1356,7 @@ void FitText(wchar_t* pText, f32 width)
+         }
+         if (!len)
+         {
+-            return;
++            len = whole - 1; // reG2-3D
+         }
+         wcscpy(pText + len, L"...");
+     }
+@@ -962,6 +1388,8 @@ s32 BalancedSplit(wchar_t* pText, s32 from, f32 maxFirst = 100000)
+ 
+ // The main page's width, from its names to the panel's right edge.
+ const f32 kRetryWidth = 450;
++// reG2-3D: a MIXTAPE song's or album's name beside its label.
++const f32 kSongWidth = 340;
+ 
+ // RETRY's rows: RETRY: <title> (RESTART while it runs), on two rows if it is too wide, RETRY JOB without one, or
+ // RETRY FRENZY; then the gang that gave the job, the money then and the checkpoint's age.
+@@ -1028,15 +1456,31 @@ void ItemValues(const Item& item, wchar_t (*pTexts)[kTextLength])
+     else if (item.mKind == kSetting)
+     {
+         PortSettings::Value(static_cast<PortSettings::Id>(item.mArg), pTexts[0]);
++        if (item.mArg == PortSettings::kMixtapeSource) // reG2-3D
++        {
++            FitText(pTexts[0], kSongWidth);
++        }
+     }
+     else if (item.mKind == kRadio)
+     {
+         wcsncpy(pTexts[0], sRadio, kTextLength - 1);
+         pTexts[0][kTextLength - 1] = 0;
++        FitText(pTexts[0], kSongWidth);
++    }
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot and whether it is free
++    else if (item.mKind == kSaveSlot)
++    {
++        PortSaveAny::SlotText(pTexts[0], kTextLength);
++    }
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's view, "<  ON FOOT  >" or "<  IN A CAR  >"
++    else if (item.mKind == kPadView)
++    {
++        wcsncpy(pTexts[0], PortPadLayout::ViewText(), kTextLength - 1);
++        pTexts[0][kTextLength - 1] = 0;
+     }
+     else if (item.mKind == kBinding)
+     {
+-        KeyName(GetKey(item.mArg), pTexts[kKeyColumn]);
++        AltName(GetKey(item.mArg), pTexts[kKeyColumn]); // reG2-3D: AltName knows a control without a key
+         for (s32 c = kAltColumn; c < kColumns; c++)
+         {
+             const s32 binding = GetBinding(c, item.mArg);
+@@ -1064,6 +1508,11 @@ struct Layout
      f32 mPanelRight;
      f32 mUnderPage; // the help's or requirement's first line
      f32 mBottom; // the page's, with the two lines of help it has room for
@@ -493,7 +925,7 @@ index 0c4f51a81..013c67e08 100644
  };
  
  // The first line's top: under the frontend's logo, under its title bar on the pages that hide the logo, or near the
-@@ -1080,6 +1277,9 @@ const f32 kGta2LogoBottom = 144;
+@@ -1080,10 +1529,15 @@ const f32 kGta2LogoBottom = 144;
  // The statistics' rows, from one's top to the next.
  const f32 kStatStep = 24;
  
@@ -503,7 +935,36 @@ index 0c4f51a81..013c67e08 100644
  // The frontend's settings and CONTROLS pages cover the logo, for room.
  bool HidesLogo()
  {
-@@ -1138,22 +1338,33 @@ void DrawTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
+-    return !port_GameRunning() && sPage >= kGamePage && sPage <= kControlsPage;
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page hides the logo with the other settings pages
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT hides it too
++    return !port_GameRunning() && sPage >= kGamePage && sPage <= kPadLayoutPage;
+ }
+ 
+ f32 ListTop()
+@@ -1123,6 +1577,21 @@ f32 Height(const Item& item, f32 lineStep)
+ // From a setting's value to the centre of the arrows the mouse changes it with.
+ const f32 kArrowGap = 14;
+ 
++// reG2-3D (docs-3d/UPSTREAM-3D.md): where a row's label and value start, for drawing and for the mouse: on the pause root
++// the labels are centred, RADIO's and SAVE GAME's together with the value beside them.
++void PlaceRow(const Layout& layout, const Item& item, const wchar_t* pValue, bool selected, f32* pNameX, f32* pValueX)
++{
++    const f32 nameWidth = TextAt(ItemName(item), 0, 0, MenuFont(), selected, false, false);
++    *pNameX = layout.mCentredRows ? (640 - nameWidth) / 2 : layout.mX;
++    *pValueX = layout.mColumnX[0] + TextOffset(item);
++    if (layout.mCentredRows && (item.mKind == kRadio || item.mKind == kSaveSlot))
++    {
++        const f32 gap = 2 * kArrowGap; // the left arrow stands in it
++        *pNameX = (640 - nameWidth - gap - TextAt(pValue, 0, 0, MenuFont(), selected, false, false)) / 2;
++        *pValueX = *pNameX + nameWidth + gap;
++    }
++}
++
+ // A group's title in the frontend's small red and white font, a third larger as on the welcome screen, with a dark red
+ // rule after it up to right.
+ void DrawTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
+@@ -1138,22 +1607,33 @@ void DrawTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
  }
  
  // Dim unless asked, on two lines of about the same length if it is wider than right - x; further left, down to left, if a line
@@ -541,18 +1002,34 @@ index 0c4f51a81..013c67e08 100644
      Text(first, x, y, font, false, dim);
      Text(pSecond, x, y + kLineStep, font, false, dim);
  }
-@@ -1169,6 +1380,10 @@ void GetLayout(Layout* pLayout)
-     const bool controls = sPage == kControlsPage;
+@@ -1166,9 +1646,14 @@ void GetLayout(Layout* pLayout)
+     }
+     Item* pItems = pLayout->mItems;
+     const s32 count = Items(sPage, pItems);
+-    const bool controls = sPage == kControlsPage;
++    // reG2-3D: KEYBINDINGS lays its bindings out in columns; CONTROLS is a plain settings page
++    const bool controls = sPage == kKeyBindingsPage;
      const bool saves = sPage == kSavesPage;
      const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tabs centre every page: an options or saves page centres its
 +    // columns as one block, a list centres each row, and the page is centred vertically above the tab grid.
-+    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kControlsPage;
++    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kPadLayoutPage;
 +    const bool pauseBlock = pauseSettings || (sPauseTabsActive && saves && count > 1);
  
      // The first column at its place, or further right for longer names, each a gap after the longest
      // text of the one before.
-@@ -1213,34 +1428,89 @@ void GetLayout(Layout* pLayout)
+@@ -1197,7 +1682,9 @@ void GetLayout(Layout* pLayout)
+     for (s32 i = 0; i < (saves ? sNumSaves : count); i++)
+     {
+         const Item item = saves ? Item{kSave, i, false} : pItems[i];
+-        if (item.mKind == kSetting || item.mKind == kBinding || item.mKind == kSave || item.mKind == kRadio)
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's value in the width pass too
++        if (item.mKind == kSetting || item.mKind == kBinding || item.mKind == kSave || item.mKind == kRadio || item.mKind == kSaveSlot ||
++            item.mKind == kPadView)
+         {
+             ItemValues(item, texts);
+             // As wide as when selected: the red font is wider.
+@@ -1213,34 +1700,89 @@ void GetLayout(Layout* pLayout)
      const f32 x = controls ? 80.0f : (saves ? 40.0f : (centred ? 320 - Width(ItemName(pItems[0]), normal) / 2 : 140.0f));
      f32 columnX[kNumColumns];
      f32 right;
@@ -657,24 +1134,55 @@ index 0c4f51a81..013c67e08 100644
      // In game the hints go under the page, on a panel that ends with them, and two lines are kept under the page for
      // a setting's help or requirement.
      bool help = sPage == kQuitPage && !sNetwork;
-@@ -1249,7 +1519,8 @@ void GetLayout(Layout* pLayout)
+@@ -1249,7 +1791,17 @@ void GetLayout(Layout* pLayout)
          const PortSettings::Id id = static_cast<PortSettings::Id>(pItems[i].mArg);
          help = help || (pItems[i].mKind == kSetting && (PortSettings::Help(id) || PortSettings::Requirement(id) != PortSettings::kCount));
      }
 -    const f32 lowest = port_GameRunning() ? kHintsY - kLineStep : kHintsY;
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): pause pages fit above the tab grid.
 +    const f32 lowest = sPauseTabsActive ? 378.0f : (port_GameRunning() ? kHintsY - kLineStep : kHintsY);
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page (GAME, GRAPHICS...) carries many rows: its help
++    // sits closer under the page and its lines may come one step tighter than kMinLineStep, so the page keeps clear
++    // of the tab grid.
++    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kPadLayoutPage;
++    const f32 helpGap = pauseOptions ? 8.0f : kGapStep + 4;
++    const f32 helpLines = pauseOptions ? 24.0f : kLineStep * 2;
++    const f32 minStep = kMinLineStep;
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): BACK comes right under the last row there, not kGapStep below it
++    const f32 gapStep = pauseOptions ? 0.0f : (controls ? kGapStep - 4 : kGapStep);
      // The controls page closer, its last line above the frontend's left logo.
      for (f32 step = controls ? kLineStep - 1 : kLineStep;; step--)
      {
-@@ -1276,6 +1547,24 @@ void GetLayout(Layout* pLayout)
+@@ -1264,18 +1816,55 @@ void GetLayout(Layout* pLayout)
+         {
+             if (i)
+             {
+-                y += (pItems[i].mGap ? (controls ? kGapStep - 4 : kGapStep) : step) + Height(pItems[i - 1], step) - step;
++                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): on a pause options page BACK keeps the line step
++                y += (pItems[i].mGap ? (pauseOptions ? step : gapStep) : step) + Height(pItems[i - 1], step) - step;
+             }
+             y += pItems[i].mTitle ? kTitleStep + (i ? step / 2 : 0) : 0;
+             pLayout->mY[i] = y;
+         }
+-        pLayout->mUnderPage = y + kGapStep + 4;
+-        pLayout->mBottom = Max(y + Height(pItems[count - 1], step), help ? pLayout->mUnderPage + kLineStep * 2 : 0);
+-        if (pLayout->mBottom <= lowest || step <= kMinLineStep)
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page's help closer, its lines closer and one step
++        // tighter when crowded, so it still fits above the tab grid
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page's help starts under the whole last line
++        // (its gap is only 8), not at its top
++        pLayout->mUnderPage = y + (pauseOptions ? step : 0.0f) + helpGap;
++        pLayout->mBottom = Max(y + Height(pItems[count - 1], step), help ? pLayout->mUnderPage + helpLines : 0);
++        if (pLayout->mBottom <= lowest || step <= minStep)
+         {
              break;
          }
      }
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): centre the pause page vertically between the header and the tab grid; the
 +    // load warning's question counts as the page's first line.
 +    pLayout->mOffsetY = 0;
-+    if (sPauseTabsActive && count > 0 && sPage != kMapPage && sPage != kStatsPage && sPage != kTranscriptPage)
++    if (sPauseTabsActive && count > 0 && sPage != kMapPage && sPage != kStatsPage && sPage != kTranscriptPage &&
++        sPage != kPadLayoutPage)
 +    {
 +        const f32 top = 66;
 +        const f32 bottom = 376;
@@ -689,10 +1197,23 @@ index 0c4f51a81..013c67e08 100644
 +        pLayout->mBottom += offset;
 +        pLayout->mOffsetY = offset;
 +    }
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT: the rows sit under the page's title, the pad picture
++    // takes the middle of the screen and the help line goes under the picture, so selecting a row never moves it.
++    if (sPage == kPadLayoutPage && count > 0)
++    {
++        const f32 offset = (sPauseTabsActive ? 58.0f : ListTop()) - pLayout->mY[0];
++        for (s32 i = 0; i < count; i++)
++        {
++            pLayout->mY[i] += offset;
++        }
++        pLayout->mUnderPage = sPauseTabsActive ? 346.0f : 396.0f;
++        pLayout->mBottom = pLayout->mUnderPage + 2.0f * kLineStep;
++        pLayout->mOffsetY = offset;
++    }
  }
  
  // The line under that layout position, -1 if none.
-@@ -1285,6 +1574,23 @@ s32 LineAt(const Layout& layout, f32 x, f32 y)
+@@ -1285,6 +1874,23 @@ s32 LineAt(const Layout& layout, f32 x, f32 y)
      {
          return -1;
      }
@@ -716,7 +1237,7 @@ index 0c4f51a81..013c67e08 100644
      for (s32 i = 0; i < layout.mCount; i++)
      {
          if (y >= layout.mY[i] - 3 && y < layout.mY[i] + Height(layout.mItems[i], layout.mLineStep) - 3)
-@@ -1320,11 +1626,14 @@ f32 GlyphAt(PortPrompts::Glyph glyph, f32 x, f32 y, bool draw, bool selected = f
+@@ -1320,11 +1926,14 @@ f32 GlyphAt(PortPrompts::Glyph glyph, f32 x, f32 y, bool draw, bool selected = f
  }
  
  // The pictures of one or two keys or buttons, or the keys' names without them, then what they do.
@@ -731,7 +1252,7 @@ index 0c4f51a81..013c67e08 100644
  };
  
  // The touch controls' OK and BACK named in the hints while they are shown.
-@@ -1344,8 +1653,19 @@ f32 HintAt(const Hint& hint, f32 x, f32 y, bool draw)
+@@ -1344,8 +1953,19 @@ f32 HintAt(const Hint& hint, f32 x, f32 y, bool draw)
      const f32 start = x;
      if (hint.mGlyphs[0] != PortPrompts::kNoGlyph && PortPrompts::Available())
      {
@@ -753,7 +1274,7 @@ index 0c4f51a81..013c67e08 100644
          x += 6;
      }
      else
-@@ -1369,6 +1689,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
+@@ -1369,6 +1989,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
      f32 gap = 40;
      f32 x = kRight - width - gap * (count - 1);
      x = x > 120 ? 120 : (x < kLeft ? kLeft : x);
@@ -767,7 +1288,7 @@ index 0c4f51a81..013c67e08 100644
      if (count > 1 && x + width + gap > kRight)
      {
          gap = kRight - x - width > 10 ? kRight - x - width : 10;
-@@ -1444,7 +1771,8 @@ void DrawTabs(const Layout& layout)
+@@ -1444,7 +2071,8 @@ void DrawTabs(const Layout& layout)
      f32 x[PortSaves::kNumCities];
      f32 widths[PortSaves::kNumCities];
      TabsLayout(x, widths);
@@ -777,7 +1298,7 @@ index 0c4f51a81..013c67e08 100644
      const f32 left = x[0] - kTabMarkerGap;
      const f32 right = x[PortSaves::kNumCities - 1] + widths[PortSaves::kNumCities - 1] + kTabMarkerGap;
      if (PadMode())
-@@ -1471,17 +1799,23 @@ void DrawTabs(const Layout& layout)
+@@ -1471,17 +2099,23 @@ void DrawTabs(const Layout& layout)
      }
      if (layout.mCount == 1)
      {
@@ -804,7 +1325,7 @@ index 0c4f51a81..013c67e08 100644
      {
          return -1;
      }
-@@ -1561,6 +1895,13 @@ void Open()
+@@ -1561,6 +2195,13 @@ void Open()
  {
      sPage = kMainPage;
      sSelected[kMainPage] = 0;
@@ -818,7 +1339,7 @@ index 0c4f51a81..013c67e08 100644
      sRetry = PortSaves::kNoCheckpoint;
      sStatRows = 0;
      sTranscript = -1;
-@@ -1587,7 +1928,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
+@@ -1587,7 +2228,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
      sRetryMoney = money;
      sRetryTime = time;
      sRetryJob = job;
@@ -840,7 +1361,7 @@ index 0c4f51a81..013c67e08 100644
  }
  
  void OfferStatistics(s32 rows)
-@@ -1605,18 +1959,74 @@ bool OnMap()
+@@ -1605,18 +2259,88 @@ bool OnMap()
      return sPage == kMapPage;
  }
  
@@ -901,24 +1422,46 @@ index 0c4f51a81..013c67e08 100644
 +        sPauseTab = kMapTab;
 +        sPauseTabBar = false;
 +    }
++}
++
++// reG2-3D (docs-3d/UPSTREAM-3D.md): expose the menu's selected text treatment to the pause-tab renderer.
++f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, bool draw, bool selected)
++{
++    const f32 left = sLeft, top = sTop, oldScale = sScale;
++    sLeft = x;
++    sTop = y;
++    sScale = scale;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): measure and draw tab labels with the same selected-state rendering as menu rows.
++    const f32 width = TextAt(Translate(pEnglish), 0, 0, small ? gFrontendFont6 : MenuFont(), selected, false, draw);
++    sLeft = left;
++    sTop = top;
++    sScale = oldScale;
++    return width * scale;
  }
  
 -f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, bool draw)
-+// reG2-3D (docs-3d/UPSTREAM-3D.md): expose the menu's selected text treatment to the pause-tab renderer.
-+f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, bool draw, bool selected)
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a text already translated (the GAMEPAD LAYOUT page's labels)
++f32 ScreenRawText(const wchar_t* pText, f32 x, f32 y, f32 scale, bool small, bool draw)
  {
      const f32 left = sLeft, top = sTop, oldScale = sScale;
      sLeft = x;
      sTop = y;
      sScale = scale;
 -    const f32 width = TextAt(Translate(pEnglish), 0, 0, small ? gFrontendFont6 : MenuFont(), false, false, draw);
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): measure and draw tab labels with the same selected-state rendering as menu rows.
-+    const f32 width = TextAt(Translate(pEnglish), 0, 0, small ? gFrontendFont6 : MenuFont(), selected, false, draw);
++    const f32 width = TextAt(pText, 0, 0, small ? gFrontendFont6 : MenuFont(), false, false, draw);
      sLeft = left;
      sTop = top;
      sScale = oldScale;
-@@ -1734,6 +2144,9 @@ const PortSaves::Entry& SelectedSave()
+@@ -1732,8 +2456,17 @@ const PortSaves::Entry& SelectedSave()
+     return sSaves[selected < count && items[selected].mKind == kSave ? items[selected].mArg : 0];
+ }
  
++// reG2-3D: the page covers the frontend's logo pad (frontend_page.cpp blacks the stretched art's logo out over it).
++bool LogoHidden()
++{
++    return HidesLogo();
++}
++
  void Close()
  {
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): frontend menus must not retain gameplay pause-tab mode.
@@ -927,7 +1470,7 @@ index 0c4f51a81..013c67e08 100644
  #if defined(GTA2_PORT_SDL)
      port_DeferRegistrySaves(false);
  #endif
-@@ -1741,9 +2154,52 @@ void Close()
+@@ -1741,9 +2474,52 @@ void Close()
  
  Result HandleInput(Input input)
  {
@@ -980,7 +1523,26 @@ index 0c4f51a81..013c67e08 100644
      const Item& item = items[selected];
      switch (input)
      {
-@@ -1819,6 +2275,9 @@ Result HandleInput(Input input)
+@@ -1759,6 +2535,18 @@ Result HandleInput(Input input)
+             {
+                 return ChangeTab(sTab + (input == kLeft ? -1 : 1), input == kLeft ? -1 : 1);
+             }
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's slot line
++            if (item.mKind == kSaveSlot)
++            {
++                PortSaveAny::CycleSlot(input == kLeft ? -1 : 1);
++                return input == kLeft ? kLowered : kRaised;
++            }
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's view switches ON FOOT / IN A CAR
++            if (item.mKind == kPadView)
++            {
++                PortPadLayout::ToggleView();
++                return input == kLeft ? kLowered : kRaised;
++            }
+             if (item.mKind == kRadio)
+             {
+                 return input == kLeft ? kPreviousStation : kNextStation;
+@@ -1819,10 +2607,30 @@ Result HandleInput(Input input)
                      return kEntered;
                  case kBack:
                      return Back();
@@ -990,7 +1552,28 @@ index 0c4f51a81..013c67e08 100644
                  case kResume:
                      return kClosed;
                  case kRadio:
-@@ -1903,6 +2362,60 @@ Result UpdateCapture()
+                     return kNextStation;
++                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME writes the selected slot
++                case kSaveSlot:
++                {
++                    if (!PortSaveAny::SaveSelected())
++                    {
++                        return kNothing;
++                    }
++                    // reG2-3D: the LOAD tab lists the new save at once
++                    PortSaves::Entry saves[PortSaves::kMaxSaves];
++                    bool cities[PortSaves::kNumCities];
++                    OfferSaves(saves, PortOptionsMenu::ListSaves(NULL, saves, cities), cities);
++                    return kEntered;
++                }
++                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's view
++                case kPadView:
++                    PortPadLayout::ToggleView();
++                    return kRaised;
+                 case kReady:
+                     return kReadyChosen;
+                 case kVoteYes:
+@@ -1903,6 +2711,60 @@ Result UpdateCapture()
      return kEntered;
  }
  
@@ -1051,7 +1634,7 @@ index 0c4f51a81..013c67e08 100644
  Result HandleMouse(f32 scale, f32 left, f32 top)
  {
  #if defined(GTA2_PORT_SDL)
-@@ -1930,15 +2443,38 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1930,15 +2792,38 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      const f32 x = (frameX - left) / scale;
      const f32 y = (frameY - top) / scale;
@@ -1093,7 +1676,55 @@ index 0c4f51a81..013c67e08 100644
      s32& selected = sSelected[sPage];
      sDragging = sDragging && port_MouseLeftDown();
      if (sDragging)
-@@ -1984,6 +2520,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1971,19 +2856,50 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+         sDragging = true;
+         return SetSliderAt(item, x, layout.mColumnX[0]);
+     }
+-    if ((item.mKind == kSetting || item.mKind == kRadio) && (wheel || leftClicks))
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's slot line takes the wheel and the arrows; a click
++    // elsewhere saves (the select path below).
++    if ((item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot) && (wheel || leftClicks))
+     {
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's slot line lowers/raises the slot, the others change a value.
+         // The left arrow lowers, the rest of the line raises.
+-        const bool lower = wheel ? wheel < 0 : x >= layout.mColumnX[0] - kArrowGap * 2 && x < layout.mColumnX[0] - 2;
+-        if (item.mKind == kRadio)
++        wchar_t texts[kMaxTexts][kTextLength];
++        ItemValues(item, texts);
++        f32 nameX;
++        f32 valueX;
++        PlaceRow(layout, item, texts[0], true, &nameX, &valueX);
++        const f32 leftX = valueX - TextOffset(item); // a slider's track comes before its value
++        const bool lower = wheel ? wheel < 0 : x >= leftX - kArrowGap * 2 && x < leftX - 2;
++        if (item.mKind == kSaveSlot)
+         {
+-            return lower ? kPreviousStation : kNextStation;
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the wheel and both arrows pick the slot, the rest of the line saves
++            const f32 rightX = valueX + Width(texts[0], MenuFont());
++            if (wheel || lower || (x >= rightX + 2 && x < rightX + kArrowGap * 2))
++            {
++                PortSaveAny::CycleSlot(lower ? -1 : 1);
++                return lower ? kLowered : kRaised;
++            }
+         }
+-        PortSettings::Change(static_cast<PortSettings::Id>(item.mArg), lower ? -1 : 1);
+-        return lower ? kLowered : kRaised;
++        else
++        {
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the other options change their value
++            if (item.mKind == kRadio)
++            {
++                return lower ? kPreviousStation : kNextStation;
++            }
++            PortSettings::Change(static_cast<PortSettings::Id>(item.mArg), lower ? -1 : 1);
++            return lower ? kLowered : kRaised;
++        }
++    }
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a click or the wheel on GAMEPAD LAYOUT's view switches it
++    if (item.mKind == kPadView && (wheel || leftClicks))
++    {
++        PortPadLayout::ToggleView();
++        return kRaised;
      }
      if (leftClicks)
      {
@@ -1102,7 +1733,7 @@ index 0c4f51a81..013c67e08 100644
          return HandleInput(kSelect);
      }
      return kNothing;
-@@ -2015,7 +2553,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2015,7 +2931,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
      if (panel)
      {
@@ -1126,7 +1757,7 @@ index 0c4f51a81..013c67e08 100644
      }
      if (HidesLogo())
      {
-@@ -2023,7 +2576,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2023,7 +2954,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      }
      for (s32 c = 0; c < layout.mColumns && layout.mControls; c++)
      {
@@ -1136,7 +1767,7 @@ index 0c4f51a81..013c67e08 100644
      }
      if (sPage == kSavesPage)
      {
-@@ -2036,41 +2590,93 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2036,49 +2968,109 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      }
      if (sPage == kLoadPage)
      {
@@ -1167,7 +1798,9 @@ index 0c4f51a81..013c67e08 100644
 +            {
 +                rowRight = Max(rowRight, layout.mColumnX[0] + kSliderWidth + 8);
 +            }
-+            if (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kBinding || item.mKind == kSave)
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's row width
++            if (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot || item.mKind == kBinding ||
++                item.mKind == kSave || item.mKind == kPadView)
 +            {
 +                rowRight = Max(rowRight, layout.mColumnX[0] + TextOffset(item) + Width(texts[0], normal) + 12);
 +            }
@@ -1178,6 +1811,17 @@ index 0c4f51a81..013c67e08 100644
 +            const f32 rowHeight = item.mKind == kRetry ? RetryRows(texts) * layout.mLineStep : layout.mLineStep;
 +            PortPauseMenuGta2::DrawSelectedRow(scale, sLeft, sTop, layout.mX - 10, y - 2,
 +                                               rowRight - layout.mX + 10, rowHeight);
++        }
++        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the binding waiting for a key gets the plugin's moving colour
++        // scan behind its row and a bright strip along its foot.
++        if (item.mKind == kBinding && sCapturing == item.mArg)
++        {
++            f32 scanRight = layout.mX + Width(ItemName(item), normal) + 14;
++            for (s32 c = 0; c < layout.mColumns; c++)
++            {
++                scanRight = Max(scanRight, layout.mColumnX[c] + Width(texts[c], normal) + 12);
++            }
++            DrawCaptureScan(layout.mX - 10, y - 2, scanRight, y + layout.mLineStep - 3);
 +        }
          if (item.mTitle)
          {
@@ -1208,17 +1852,9 @@ index 0c4f51a81..013c67e08 100644
          }
 -        Text(ItemName(item), layout.mX, y, normal, selected, dim);
 +        // reG2-3D (docs-3d/UPSTREAM-3D.md): centre pause-root labels and keep RADIO's value attached to its label.
-+        const f32 nameWidth = TextAt(ItemName(item), 0, 0, normal, selected, dim, false);
-+        f32 itemX = layout.mCentredRows ? (640 - nameWidth) / 2 : layout.mX;
-+        // reG2-3D (docs-3d/UPSTREAM-3D.md): place RADIO's value beside the centered root label.
-+        f32 valueX = layout.mColumnX[0] + TextOffset(item);
-+        if (layout.mCentredRows && item.mKind == kRadio)
-+        {
-+            const f32 valueWidth = TextAt(texts[0], 0, 0, normal, selected, dim, false);
-+            const f32 gap = 18;
-+            itemX = (640 - nameWidth - gap - TextOffset(item) - valueWidth) / 2;
-+            valueX = itemX + nameWidth + gap + TextOffset(item);
-+        }
++        f32 itemX;
++        f32 valueX;
++        PlaceRow(layout, item, texts[0], selected, &itemX, &valueX);
 +        Text(ItemName(item), itemX, y, normal, selected, dim);
          Slider slider;
          if (GetSlider(item, &slider))
@@ -1236,8 +1872,11 @@ index 0c4f51a81..013c67e08 100644
          }
          const wchar_t* pHelp = item.mKind == kSetting ? PortSettings::Help(static_cast<PortSettings::Id>(item.mArg)) : NULL;
          // QUIT GAME's choices: why SAVE AND QUIT is greyed, what QUIT loses.
-@@ -2078,7 +2684,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
-         pHelp = item.mKind == kSaveAndQuit ? sQuitBlocked : (item.mKind == kQuit && item.mArg && !sNetwork ? pLost : pHelp);
+         const wchar_t* pLost = L"PROGRESS SINCE YOUR LAST SAVE WILL BE LOST";
+-        pHelp = item.mKind == kSaveAndQuit ? sQuitBlocked : (item.mKind == kQuit && item.mArg && !sNetwork ? pLost : pHelp);
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): why SAVE GAME cannot save now
++        pHelp = item.mKind == kSaveSlot ? PortSaveAny::BlockedReason()
++                                        : (item.mKind == kSaveAndQuit ? sQuitBlocked : (item.mKind == kQuit && item.mArg && !sNetwork ? pLost : pHelp));
          if (selected && (!dim || item.mKind != kSetting) && pHelp)
          {
 -            DrawHelp(Translate(pHelp), Max(layout.mX, helpLeft), underPage, helpLeft, helpRight);
@@ -1246,21 +1885,32 @@ index 0c4f51a81..013c67e08 100644
          }
          for (s32 c = 1; c < layout.mColumns && (item.mKind == kBinding || item.mKind == kSave); c++)
          {
-@@ -2097,14 +2704,233 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2097,14 +3089,244 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
          {
              Sprite(kArrowSprite, layout.mColumnX[sColumn] - 12, y + 6);
          }
 -        // RADIO's arrows whatever the input, as its previous and next.
+-        if (selected && ((item.mKind == kSetting && !dim && MouseMode()) || item.mKind == kRadio))
 +        // reG2-3D (docs-3d/UPSTREAM-3D.md): keep the RADIO arrows beside its centred label and value.
-         if (selected && ((item.mKind == kSetting && !dim && MouseMode()) || item.mKind == kRadio))
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's arrows beside its value
++        if (selected && ((item.mKind == kSetting && !dim && MouseMode()) || item.mKind == kRadio || item.mKind == kSaveSlot))
          {
 -            Sprite(kLeftArrowSprite, layout.mColumnX[0] - kArrowGap, y + 6);
-+            const f32 arrowX = layout.mCentredRows && item.mKind == kRadio ? valueX : layout.mColumnX[0];
++            const f32 arrowX = layout.mCentredRows && (item.mKind == kRadio || item.mKind == kSaveSlot) ? valueX : layout.mColumnX[0];
 +            Sprite(kLeftArrowSprite, arrowX - kArrowGap, y + 6);
              Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
          }
      }
 -    DrawHints(hintsY);
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's pad picture and its labels, under the page's rows
++    // down to the bottom of the page (above the pause tabs, or the frontend's hints).
++    if (sPage == kPadLayoutPage)
++    {
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the pad picture between the rows and the help line under it
++        const f32 areaTop = layout.mY[layout.mCount - 1] + layout.mLineStep + 6.0f;
++        const f32 areaBottom = sPauseTabsActive ? 342.0f : 388.0f;
++        PortPadLayout::Draw(scale, left, top, areaTop, areaBottom);
++    }
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen tabs own their control legend; don't draw the old centered hints.
 +    if (!sPauseTabsActive)
 +    {
@@ -1386,7 +2036,8 @@ index 0c4f51a81..013c67e08 100644
 +        hints = touch ? mapTouch : (pad ? mapPad : mapKeyboard);
 +        count = touch ? GTA2_COUNTOF_S(mapTouch) : (pad ? GTA2_COUNTOF_S(mapPad) : GTA2_COUNTOF_S(mapKeyboard));
 +    }
-+    else if (sPage >= kGamePage && sPage <= kControlsPage)
++    // reG2-3D: the options pages and their subpages use the options hints
++    else if (sPage >= kGamePage && sPage <= kPadLayoutPage)
 +    {
 +        hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
 +        count = touch ? GTA2_COUNTOF_S(optionsTouch) : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));

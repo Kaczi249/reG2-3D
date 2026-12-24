@@ -1935,3 +1935,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      `../../Source/MapRenderer.hpp`), komentarze i narzędzia (`tools/vulkan`, `tools/editor3d`, `tools/testmap`,
      `copilot-instructions.md`), `docs-3d/*.md` (`Source/3D` → `port/3D`), `upstream/*.diff` przegenerowane.
      Clean configure + `tools/build3d.sh`: 329 celów, gta2 + reg2_assets + Vulkan (10 SPIR-V z port/3D), 0 błędów.
+722. Znaczniki `reG2-3D` na hunkach z t720 (`Game.cpp` podział budżetu ramy, `winmain.cpp` czas swapu, `mis2scr.py`
+     `PARKED_CAR`) — `upstream_report.py --check` znowu zielony; t723: `docs-3d/upstream/*.diff` przegenerowane.

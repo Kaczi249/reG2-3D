@@ -1,8 +1,107 @@
 diff --git a/port/compat/src/pad.cpp b/port/compat/src/pad.cpp
-index d26a09eba..35b0088ce 100644
+index 833d0a739..ea8950011 100644
 --- a/port/compat/src/pad.cpp
 +++ b/port/compat/src/pad.cpp
-@@ -62,6 +62,8 @@ bool sMigrated;
+@@ -16,27 +16,90 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include "port_platform.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the pedals' curve
++#include <math.h>
++#include "../../src/settings.hpp"
+ 
+ namespace
+ {
+ const int kNumControls = 12;
+ const int kScoresControl = 12;
+-const int kNumBindings = 15;
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, a binding of the port alone (the game never sees its key)
++const int kSprintControl = 15;
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL, a binding of the port alone (port/src/weapon_wheel.cpp);
++// its pad default is the PREVIOUS WEAPON button, where a hold opens the wheel and a tap stays PREVIOUS WEAPON
++const int kWheelControl = 16;
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION, whose control the RADIO DIAL (port/src/radio_dial.cpp)
++// reads in a radio car: a tap is the next station, a hold the dial
++const int kNextStationControl = 14;
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, a binding of the port alone (port/src/punch.cpp); its pad default
++// is the HORN OR TAUNT button, which it takes while the PUNCH setting is on (on foot)
++const int kPunchControl = 17;
++const int kNumBindings = 18;
+ // As the controls menu's (port/src/menu.cpp)
+ const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
+-                                          DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2};
++                                          DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
++                                          // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL, PUNCH
++                                          DIK_LSHIFT, DIK_T, DIK_G};
+ // Forward, backward, left, right, attack, enter/exit, jump/handbrake, previous and next weapon,
+-// special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (none).
+-const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, -1};
+-// W, S, A, D, F and E by position.
++// special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (NEXT STATION on L3, as in the
++// rat port: in a car a tap is the next station and a hold the RADIO DIAL; PREVIOUS STATION none).
++const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, 8,
++                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3, WEAPON WHEEL on LB (with
++                                       // PREVIOUS WEAPON: hold for the wheel, tap for previous), PUNCH on X (with HORN OR
++                                       // TAUNT: the punch's while the PUNCH setting is on, on foot)
++                                       8, 4, 2};
++// W, S, A, D, F and E by position; the stations on the mouse's two side buttons.
+ const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
+-                                       kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0, 0, 0};
++                                       kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0,
++                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PREVIOUS / NEXT STATION on mouse 4 / 5
++                                       kMouseCode + SDL_BUTTON_X1, kMouseCode + SDL_BUTTON_X2,
++                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL, PUNCH
++                                       0, 0, 0};
+ const Sint16 kThreshold = 24000;
+ 
+-// The bindings that press their keyboard key in game: all but SCORES.
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are not game buttons, so SCORES, SPRINT,
++// WEAPON WHEEL and PUNCH are left out. The bindings that press their keyboard key in game: all but those four.
+ bool Presses(int control)
+ {
+-    return control != kScoresControl;
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are read by their own modules
++    return control != kScoresControl && control != kSprintControl && control != kWheelControl && control != kPunchControl;
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL shares the PREVIOUS WEAPON pad button: a hold opens the
++// wheel (port_WheelHeld), a short tap is one PREVIOUS WEAPON press (port/src/weapon_wheel.cpp), so the pad button
++// does not press the control itself. Only while the WEAPON WHEEL setting is on: switched off, the button is plainly
++// PREVIOUS WEAPON.
++bool WheelSharesPrev()
++{
++    if (!port_WeaponWheelOn())
++    {
++        return false;
++    }
++    const int padCode = port_GetPadBinding(kWheelControl);
++    return padCode >= 0 && padCode == port_GetPadBinding(7);
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL reads the NEXT STATION control itself in a radio car (a
++// tap is the next station, a hold the dial), so the pad layer and the radio's key handler leave that control to it.
++// Its default pad button is also SPRINT's (L3): on foot the dial does not take it, and SPRINT is the one that fires.
++bool RadioSharesNext()
++{
++    return port_RadioDialTaking();
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH's pad default is HORN OR TAUNT's button: while the PUNCH setting is
++// on that button is the punch's, so HORN OR TAUNT does not press its key (as the WEAPON WHEEL with PREVIOUS WEAPON).
++bool PunchSharesSpecial()
++{
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH is an on-foot control (port/src/punch.cpp), so in a vehicle
++    // the button stays HORN's even with the option on
++    if (!port_PunchOn() || port_InVehicle())
++    {
++        return false;
++    }
++    const int padCode = port_GetPadBinding(kPunchControl);
++    return padCode >= 0 && padCode == port_GetPadBinding(9);
+ }
+ 
+ const int kMaxGamepads = 8;
+@@ -62,6 +125,8 @@ bool sMigrated;
  bool sMenuBlocked; // back from a game with a button or W, A, S or D still down: the menus wait for its release
  bool sAccelHeld; // RT held since the player drove or was getting into a vehicle: it attacks once pressed again
  bool sMouseAims; // the mouse was used in game after the pad
@@ -11,7 +110,87 @@ index d26a09eba..35b0088ce 100644
  bool sBackScores; // Back held in a network game's round
  bool sKeyDown[256]; // by DIK code
  unsigned sButtonsDown; // bit n: SDL mouse button n
-@@ -343,6 +345,39 @@ void Stick(SDL_GamepadAxis x, SDL_GamepadAxis y, float* pX, float* pY)
+@@ -250,6 +315,19 @@ DWORD KeyFor(int control)
+         {
+             sKeys[i] = ReadControl("%d", i, kDefaultKeys[i]) & 0xFF;
+         }
++        // reG2-3D: SPRINT, WEAPON WHEEL and PUNCH are newer than some settings files: a default the player already uses on
++        // another control stays unbound.
++        for (int i = kSprintControl; i < kNumBindings; i++)
++        {
++            const bool saved = ReadControl("%d", i, 0) != 0;
++            for (int j = 0; !saved && j < kNumBindings; j++)
++            {
++                if (j != i && (sKeys[j] == sKeys[i] || ReadControl("alt_%d", j, 0) == sKeys[i]))
++                {
++                    sKeys[i] = 0;
++                }
++            }
++        }
+         sKeysRead = true;
+         sKeysGeneration = port_RegistryGeneration();
+     }
+@@ -284,23 +362,38 @@ void Press(int control, bool down)
+     // Let go with the control's own key still held: that key's release ends it.
+     if (down || !sKeyDown[sHeldKey[control]])
+     {
+-        port_PushKey(sHeldKey[control], down);
++        port_PushPadKey(sHeldKey[control], down); // reG2-3D: the event alone, the key is not held on the keyboard
+     }
+ }
+ 
+ void Tap(DWORD dik)
+ {
+-    port_PushKey(dik, true);
+-    port_PushKey(dik, false);
++    // reG2-3D: the event alone, as in Press
++    port_PushPadKey(dik, true);
++    port_PushPadKey(dik, false);
+ }
+ 
+ // In a vehicle the triggers and the stick's X count past these, and give the physics how far past.
+ const Sint16 kTriggerDeadZone = 2600;
+-const Sint16 kStickDeadZone = 8192;
++// reG2-3D: the stick's is a setting (StickDeadZone below)
+ float sCarForward = 1.0f;
+ float sCarBackward = 1.0f;
+ float sCarSteer = 1.0f;
+ 
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL's curve: the push (0..1) raised to the setting's power, so
++// a small push steers or gives gas more gently while the end of the travel stays full. 1 (a key, the d-pad) is 1.
++float Curved(float t, float curve)
++{
++    return t >= 1.0f || curve <= 1.0f ? t : powf(t, curve);
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): STEER DEAD ZONE (port/src/settings.cpp): the stick steers from here, and its part of
++// the way counts from here
++Sint16 StickDeadZone()
++{
++    return static_cast<Sint16>(PortSettings::SteerDead() * 327.67f);
++}
++
+ // 0 at the dead zone, 1 at the end of the travel.
+ float Beyond(Sint16 value, Sint16 deadZone)
+ {
+@@ -320,12 +413,14 @@ bool CarPadDown(int control, int code, bool l3Free)
+     if (code == kPadLeft || code == kPadRight)
+     {
+         const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
++        // reG2-3D: the setting's dead zone
+         return Button(code == kPadLeft ? SDL_GAMEPAD_BUTTON_DPAD_LEFT : SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ||
+-            (code == kPadLeft ? x < -kStickDeadZone : x > kStickDeadZone);
++            (code == kPadLeft ? x < -StickDeadZone() : x > StickDeadZone());
+     }
+     if (code == 10 || code == 11)
+     {
+-        return control == 10 && l3Free && CodeDown(8);
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): while the RADIO DIAL is up L3 turns its knob, not the camera
++        return control == 10 && l3Free && CodeDown(8) && !port_RadioDialOpen();
+     }
+     return CodeDown(code);
+ }
+@@ -348,10 +443,48 @@ void Stick(SDL_GamepadAxis x, SDL_GamepadAxis y, float* pX, float* pY)
  }
  } // namespace
  
@@ -51,7 +230,211 @@ index d26a09eba..35b0088ce 100644
  bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAimY)
  {
      Stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, pMoveX, pMoveY);
-@@ -676,6 +711,8 @@ void port_PadEvent(const SDL_Event& e)
+     Stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, pAimX, pAimY);
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's right stick points at its pie, not at the aim
++    if (port_WeaponWheelOpen())
++    {
++        *pAimX = *pAimY = 0.0f;
++    }
+     *pMoveX += (Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || AltDown(3)) - (Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || AltDown(2));
+     *pMoveY += (Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || AltDown(1)) - (Button(SDL_GAMEPAD_BUTTON_DPAD_UP) || AltDown(0));
+     return sMouseAims;
+@@ -377,7 +510,9 @@ bool port_LookFurther()
+     {
+         r3 = r3 && (!Presses(i) || port_GetPadBinding(i) != 9);
+     }
+-    return sKeyDown[DIK_LSHIFT] || r3 || (LtLooks() && CodeDown(10));
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): on foot, Shift is SPRINT's key (unless the player rebinds it)
++    const bool shiftLooks = sKeyDown[DIK_LSHIFT] && !(port_SprintHeld() && !port_InVehicle() && !port_Driving());
++    return shiftLooks || r3 || (LtLooks() && CodeDown(10));
+ }
+ 
+ // The gamepads not open yet, or only those whose name contains $GTA2_GAMEPAD.
+@@ -411,6 +546,122 @@ bool port_ControlHeld(int control)
+     return control >= 0 && control < kNumControls && sHeld[control];
+ }
+ 
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT held (its key, its alternate key or its pad button), in game.
++bool port_SprintHeld()
++{
++    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
++    {
++        return false;
++    }
++    const int padCode = port_GetPadBinding(kSprintControl);
++    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kSprintControl)] || AltDown(kSprintControl);
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL held (its key, its alternate key or its pad button), in
++// game; whether that pad button is the PREVIOUS WEAPON one (a hold is the wheel, a tap previous); and the right
++// stick for its pie (x right, y up).
++bool port_WheelHeld()
++{
++    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
++    {
++        return false;
++    }
++    const int padCode = port_GetPadBinding(kWheelControl);
++    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kWheelControl)] || AltDown(kWheelControl);
++}
++
++bool port_WheelShared()
++{
++    return WheelSharesPrev() && CodeDown(port_GetPadBinding(kWheelControl));
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH held (its key, its alternate key or its pad button), in game.
++bool port_PunchHeld()
++{
++    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
++    {
++        return false;
++    }
++    const int padCode = port_GetPadBinding(kPunchControl);
++    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kPunchControl)] || AltDown(kPunchControl);
++}
++
++// Through the game's queue, one event a step, NEXT and PREVIOUS WEAPON would come far too late: in the wheel's slow
++// motion a step is long, and what is still queued as the wheel closes would change the weapon again.
++bool port_WheelTakes(DWORD dik, bool down)
++{
++    const int pieces = (dik == KeyFor(8)) - (dik == KeyFor(7));
++    if (!down || !pieces || !port_WeaponWheelOpen())
++    {
++        return false;
++    }
++    port_WeaponWheelStep(pieces);
++    return true;
++}
++
++void port_WheelStick(float* pX, float* pY)
++{
++    float x = 0.0f, y = 0.0f;
++    Stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, &x, &y);
++    *pX = x;
++    *pY = -y;
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp): the NEXT STATION control held
++// (its pad button, key or second key), in game; the right stick for the knob (x right, y up) with the left stick's y
++// (up) for the list; and the arrow keys' press edges (Left or Up before, Right or Down after) stepping the stations.
++bool port_RadioHeld()
++{
++    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
++    {
++        return false;
++    }
++    const int padCode = port_GetPadBinding(kNextStationControl);
++    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kNextStationControl)] || AltDown(kNextStationControl);
++}
++
++void port_RadioStick(float* pRightX, float* pRightY, float* pLeftY)
++{
++    float x = 0.0f, y = 0.0f;
++    Stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, &x, &y);
++    *pRightX = x;
++    *pRightY = -y;
++    float lx = 0.0f, ly = 0.0f;
++    Stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, &lx, &ly);
++    *pLeftY = -ly;
++}
++
++// Counted as the keys come: in the dial's slow motion a step of the game lasts longer than a short press.
++static int sRadioSteps;
++static void CountRadioStep(DWORD dik)
++{
++    if (port_RadioDialOpen())
++    {
++        sRadioSteps += (dik == DIK_RIGHT || dik == DIK_DOWN) - (dik == DIK_LEFT || dik == DIK_UP);
++    }
++}
++
++int port_RadioStep()
++{
++    const int steps = sRadioSteps;
++    sRadioSteps = 0;
++    return steps;
++}
++
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a key pushed by the test API (compat/src/dinput.cpp's port_PushKey) is
++// the keyboard's event state for the port's own bindings too.
++void port_PadKeyState(DWORD dik, bool down)
++{
++    if (dik < 256)
++    {
++        if (down && !sKeyDown[dik])
++        {
++            CountRadioStep(dik);
++        }
++        sKeyDown[dik] = down;
++    }
++}
++
+ bool port_PadMode()
+ {
+     return sMode == kPadMode;
+@@ -421,6 +672,31 @@ SDL_Gamepad* port_ActivePad()
+     return sActivePad;
+ }
+ 
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the kind of the pad at hand, for the GAMEPAD LAYOUT page's picture and
++// the button pictures: 0 Xbox (any other pad too, and no pad), 1 PlayStation, 2 Nintendo.
++int port_PadKind()
++{
++    SDL_Gamepad* pPad = sActivePad ? sActivePad : (sNumGamepads ? sGamepads[0] : NULL);
++    if (!pPad)
++    {
++        return 0;
++    }
++    switch (SDL_GetGamepadType(pPad))
++    {
++        case SDL_GAMEPAD_TYPE_PS3:
++        case SDL_GAMEPAD_TYPE_PS4:
++        case SDL_GAMEPAD_TYPE_PS5:
++            return 1;
++        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
++        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
++        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
++        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
++            return 2;
++        default:
++            return 0;
++    }
++}
++
+ void port_Rumble(float low, float high, int ms)
+ {
+     const Uint64 now = SDL_GetTicks();
+@@ -468,6 +744,19 @@ int port_GetPadBinding(int control)
+         {
+             sPad[i] = static_cast<int>(ReadControl("pad_%d", i, static_cast<DWORD>(kDefaultPad[i])));
+         }
++        // reG2-3D: as the keys (KeyFor), NEXT STATION too, but for a button that two controls share by default.
++        const DWORD kUnsaved = 0xFFFFFFFE; // -1 is a saved none
++        for (int i = kNextStationControl; i < kNumBindings; i++)
++        {
++            const bool saved = ReadControl("pad_%d", i, kUnsaved) != kUnsaved;
++            for (int j = 0; !saved && j < kNumBindings; j++)
++            {
++                if (kDefaultPad[j] != kDefaultPad[i] && sPad[j] == sPad[i])
++                {
++                    sPad[i] = -1;
++                }
++            }
++        }
+     }
+     return sPad[control];
+ }
+@@ -628,6 +917,8 @@ void port_PadEvent(const SDL_Event& e)
+             {
+                 sMode = kKeyboardMode;
+                 sCapturedKey = static_cast<int>(dik);
++                // reG2-3D: the arrow keys step the open RADIO DIAL
++                CountRadioStep(dik);
+             }
+             break;
+         }
+@@ -682,6 +973,8 @@ void port_PadEvent(const SDL_Event& e)
              {
                  sMode = kMouseMode;
                  sMouseAims = sMouseAims || port_GameRunning();
@@ -60,7 +443,21 @@ index d26a09eba..35b0088ce 100644
              }
              break;
          case SDL_EVENT_MOUSE_WHEEL:
-@@ -754,11 +791,15 @@ void port_UpdatePad()
+@@ -691,7 +984,12 @@ void port_PadEvent(const SDL_Event& e)
+                 sWheelTurn -= notches;
+                 const int code = notches > 0 ? kWheelUpCode : kWheelDownCode;
+                 sCapturedKey = code;
+-                if (port_GameRunning() && port_FrameCount() > sWheelUntil)
++                // reG2-3D: a notch steps the open WEAPON WHEEL
++                if (port_WeaponWheelOpen())
++                {
++                    port_WeaponWheelStep(((port_GetAltBinding(8) == code) - (port_GetAltBinding(7) == code)) * SDL_abs(notches));
++                }
++                else if (port_GameRunning() && port_FrameCount() > sWheelUntil)
+                 {
+                     sWheelCode = code;
+                     sWheelUntil = port_FrameCount() + 2;
+@@ -762,11 +1060,15 @@ void port_UpdatePad()
      const bool a = Button(SDL_GAMEPAD_BUTTON_SOUTH);
      const bool b = Button(SDL_GAMEPAD_BUTTON_EAST);
      const bool padX = Button(SDL_GAMEPAD_BUTTON_WEST);
@@ -76,7 +473,72 @@ index d26a09eba..35b0088ce 100644
      static bool sPrevBack;
  
      const bool inGame = port_GameRunning();
-@@ -856,6 +897,11 @@ void port_UpdatePad()
+@@ -799,10 +1101,13 @@ void port_UpdatePad()
+     // stick press only in single player, as a network game's server gets the input bits alone.
+     const bool car = inGame && !quitShown && port_InVehicle() && port_GetPadBinding(0) == kPadUp && port_GetPadBinding(1) == kPadDown;
+     const bool analog = car && port_Driving();
+-    bool l3Free = true;
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION's default pad button is L3 too: in a car with a radio L3 is
++    // the radio's, in the others the camera's, as in a network game, which has no radio
++    bool l3Free = roundPad || port_GetPadBinding(kNextStationControl) != 8 || !port_InRadioCar();
+     for (int i = 0; i < kNumBindings; i++)
+     {
+-        l3Free = l3Free && (!Presses(i) || port_GetPadBinding(i) != 8);
++        // reG2-3D: NEXT STATION has its own test above
++        l3Free = l3Free && (!Presses(i) || i == kNextStationControl || port_GetPadBinding(i) != 8);
+     }
+     const bool lt = LtLooks();
+     // TWIN STICK in a vehicle with a roof gun: RB fires, so the thumb stays on the aiming stick.
+@@ -810,9 +1115,17 @@ void port_UpdatePad()
+     const auto key = [](int control) { return sKeyDown[KeyFor(control)] || AltDown(control); };
+     const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
+     const bool steerFull = key(2) || key(3) || Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+-    const float steer = CarAnalog(steerFull, x < 0 ? static_cast<Sint16>(-(x + 1)) : x, kStickDeadZone);
+-    sCarForward = CarAnalog(!analog || key(0) || Button(SDL_GAMEPAD_BUTTON_DPAD_UP), Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTriggerDeadZone);
+-    sCarBackward = CarAnalog(!analog || key(1) || Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN), Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTriggerDeadZone);
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (port/src/settings.cpp): the stick's dead zone and the
++    // curves of the steering and the pedals; ORIGINAL is a 25 % dead zone and straight curves (as before)
++    const float steerCurve = PortSettings::SteerCurve() / 10.0f;
++    const float pedalCurve = PortSettings::PedalCurve() / 10.0f;
++    const float steer = Curved(CarAnalog(steerFull, x < 0 ? static_cast<Sint16>(-(x + 1)) : x, StickDeadZone()), steerCurve);
++    sCarForward = Curved(
++        CarAnalog(!analog || key(0) || Button(SDL_GAMEPAD_BUTTON_DPAD_UP), Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTriggerDeadZone),
++        pedalCurve);
++    sCarBackward = Curved(
++        CarAnalog(!analog || key(1) || Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN), Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTriggerDeadZone),
++        pedalCurve);
+     // From three fifths of the wheels' turn: less, a car at town speeds slides sideways without turning. A thumb on the
+     // touch controls has no spring to hold a stick part way: from two fifths.
+     SDL_Gamepad* pActive = port_ActivePad();
+@@ -828,9 +1141,25 @@ void port_UpdatePad()
+         // TWIN STICK on foot: the stick, d-pad and movement second keys move (port_TwinStickInput), RT attacks.
+         const int code = port_GetPadBinding(i);
+         const bool move = twin == 1 && i < 4;
+-        const bool pad = (car ? CarPadDown(i, code, l3Free) : CodeDown(code) && !(twin == 1 && (code == 11 || (code == 10 && lt)))) &&
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's shared pad button does not press PREVIOUS
++        // WEAPON: weapon_wheel.cpp reads it itself (a hold is the wheel, a tap one press)
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the same for the RADIO DIAL and NEXT STATION in a radio car
++        const bool radioNext = i == kNextStationControl && RadioSharesNext();
++        bool pad = (car ? CarPadDown(i, code, l3Free) : CodeDown(code) && !(twin == 1 && (code == 11 || (code == 10 && lt)))) &&
+             !(rbFires && code == 5);
+-        const bool down = !move && (pad || (AltDown(i) && !chatting) || (twin == 1 && i == 4 && CodeDown(11) && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)));
++        if (i == 7 && WheelSharesPrev())  // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the shared button is the wheel's
++        {
++            pad = false;
++        }
++        if (i == 9 && PunchSharesSpecial())  // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the button is PUNCH's then
++        {
++            pad = false;
++        }
++        if (radioNext)
++        {
++            pad = false;
++        }
++        const bool down = !move && (pad || (AltDown(i) && !chatting && !radioNext) || (twin == 1 && i == 4 && CodeDown(11) && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)));
+         // A press begun in a menu, as the A that closes it, is the menu's: its control waits for the next one.
+         static bool sMenuPress[kNumBindings];
+         sMenuPress[i] = down && (!gameListens || sMenuPress[i]);
+@@ -864,6 +1193,11 @@ void port_UpdatePad()
          {
              Tap(DIK_DELETE); // the MAP's back to the player
          }
@@ -88,7 +550,7 @@ index d26a09eba..35b0088ce 100644
          // The pause menu's navigation; LB and RB change LOAD GAME's city.
          static bool sPrevDir[6];
          const int dirs[6] = {kPadUp, kPadDown, kPadLeft, kPadRight, 4, 5};
-@@ -875,5 +921,7 @@ void port_UpdatePad()
+@@ -883,5 +1217,7 @@ void port_UpdatePad()
      sPrevA = a;
      sPrevB = b;
      sPrevX = padX;

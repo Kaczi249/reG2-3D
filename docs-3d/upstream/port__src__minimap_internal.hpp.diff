@@ -1,5 +1,5 @@
 diff --git a/port/src/minimap_internal.hpp b/port/src/minimap_internal.hpp
-index 2fc95f6b5..2afde587f 100644
+index 05afb840b..83ce95520 100644
 --- a/port/src/minimap_internal.hpp
 +++ b/port/src/minimap_internal.hpp
 @@ -49,6 +49,10 @@ enum Slot

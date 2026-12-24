@@ -1,29 +1,35 @@
 diff --git a/Source/Hud.cpp b/Source/Hud.cpp
-index 4ecc461be..a6422c761 100644
+index c5a9af3d7..29759eaf7 100644
 --- a/Source/Hud.cpp
 +++ b/Source/Hud.cpp
-@@ -4,12 +4,20 @@
+@@ -4,12 +4,26 @@
  // Port: AUTOSAVE, RETRY JOBS, the pause menu, the day and night cycle, the frame loop, TWIN STICK and the MINIMAP on
  // the HUD.
  #include "../port/src/autosave.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the SPRINT stamina bar
++#include "../port/src/playextras.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
-+#include "3D/debug3d.hpp"
++#include "../port/3D/debug3d.hpp"
  #include "../port/src/retry.hpp"
  #include "../port/src/pause_menu.hpp"
  #include "../port/src/day_night.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
-+#include "3D/frame3d.hpp"
++#include "../port/3D/frame3d.hpp"
  #include "../port/src/frame_loop.hpp"
  #include "../port/src/twin_stick.hpp"
  #include "../port/src/minimap.hpp"
 +// reG2-3D: the GTA San Andreas style HUD (HUD STYLE: NEW)
 +#include "../port/src/hud_sa.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL drawn over the rest of the HUD (port/src/weapon_wheel.cpp)
++#include "../port/src/weapon_wheel.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL drawn over the rest of the HUD (port/src/radio_dial.cpp)
++#include "../port/src/radio_dial.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-+#include "3D/tpphud.hpp"
++#include "../port/3D/tpphud.hpp"
  #endif
  #include "hud_message_priority.hpp"
  #include "hud_brief_priority.hpp"
-@@ -213,6 +221,16 @@ void Hud_BriefSelector::ShowPrevNumberedBrief()
+@@ -213,6 +227,16 @@ void Hud_BriefSelector::ShowPrevNumberedBrief()
  MATCH_FUNC(0x5cf730)
  void Hud_UnderRoofArrowMarker::Update()
  {
@@ -40,7 +46,35 @@ index 4ecc461be..a6422c761 100644
      Ped* pPed = gGame_0x40->mLocalPlayer->GetCameraModePed();
  
      if (!pPed || static_cast<u8>(pPed->IsInTrain()))
-@@ -944,6 +962,30 @@ void Hud_Arrow::Service()
+@@ -934,6 +958,27 @@ void Hud_Arrow::UpdateScreenPos()
+                                               &mScreenPosY);
+ }
+ 
++#if defined(GTA2_PORT)
++// reG2-3D (docs-3d/UPSTREAM-3D.md): puts the arrow on its target in the 3D view; false when the target is not to be seen
++static bool PlaceInView3D(Hud_Arrow& arrow)
++{
++    Fix16 playerX, playerY, playerZ;
++    gGame_0x40->mLocalPlayer->get_pos(&playerX, &playerY, &playerZ);
++    const ArrowTrace& trace = *arrow.mTargets.mCurrTarget;
++    const float target[3] = {trace.mAimX.ToFloat(), trace.mAimY.ToFloat(), trace.mAimZ.ToFloat()};
++    const float character[3] = {playerX.ToFloat(), playerY.ToFloat(), playerZ.ToFloat()};
++    float screenX = 0.0f, screenY = 0.0f, sinA = 0.0f, cosA = 0.0f;
++    if (!PortFrame3D::TppArrow(target, character, &screenX, &screenY, &sinA, &cosA))
++    {
++        return false;
++    }
++    arrow.mScreenPosX = Fix16(screenX);
++    arrow.mScreenPosY = Fix16(screenY);
++    arrow.mRotation = Fix16::atan2_fixed(Fix16(sinA), Fix16(cosA));
++    return true;
++}
++#endif
++
+ MATCH_FUNC(0x5d0c60)
+ void Hud_Arrow::Service()
+ {
+@@ -945,6 +990,14 @@ void Hud_Arrow::Service()
          mTargets.mGangInfo.mIsVisible = false;
          return;
      }
@@ -49,37 +83,51 @@ index 4ecc461be..a6422c761 100644
 +    // of this function places and rotates, has nothing to say from behind the character and is not drawn there.
 +    if (PortFrame3D::TppActive())
 +    {
-+        mTargets.mGangInfo.mIsVisible = false;
-+        if (!UpdateTargets() && CheckVisibility())
-+        {
-+            Fix16 playerX, playerY, playerZ;
-+            gGame_0x40->mLocalPlayer->get_pos(&playerX, &playerY, &playerZ);
-+            const ArrowTrace& trace = *mTargets.mCurrTarget;
-+            const float target[3] = {trace.mAimX.ToFloat(), trace.mAimY.ToFloat(), trace.mAimZ.ToFloat()};
-+            const float character[3] = {playerX.ToFloat(), playerY.ToFloat(), playerZ.ToFloat()};
-+            float screenX = 0.0f, screenY = 0.0f, sinA = 0.0f, cosA = 0.0f;
-+            if (PortFrame3D::TppArrow(target, character, &screenX, &screenY, &sinA, &cosA))
-+            {
-+                mScreenPosX = Fix16(screenX);
-+                mScreenPosY = Fix16(screenY);
-+                mRotation = Fix16::atan2_fixed(Fix16(sinA), Fix16(cosA));
-+                mTargets.mGangInfo.mIsVisible = true;
-+            }
-+        }
++        mTargets.mGangInfo.mIsVisible = !UpdateTargets() && CheckVisibility() && PlaceInView3D(*this);
 +        return;
 +    }
  #endif
      if (!UpdateTargets())
      {
-@@ -3515,16 +3557,37 @@ void Hud_PauseScreen::DrawPause()
- MATCH_FUNC(0x5d6860)
- void Hud::DrawGui()
- {
+@@ -966,6 +1019,13 @@ void Hud_Arrow::DrawArrow()
+ 
+     if (!HasNeitherTarget())
+     {
 +#if defined(GTA2_PORT)
-+    // reG2-3D: the behind-the-back view draws the whole frame itself here, on top of the world the game has drawn
-+    // and under the HUD, which is all this function does.
-+    PortFrame3D::PresentTpp();
++        // reG2-3D: once more with the camera of this frame, which turns between two steps of the game
++        if (IsVisible() && PortFrame3D::TppActive() && !PlaceInView3D(*this))
++        {
++            return;
++        }
 +#endif
+         if (IsVisible())
+         {
+             if (mTargets.mArrowColour != 5 || (static_cast<u32>(gpRng->get_cur_rng()) % 6 >= 3))
+@@ -2677,7 +2737,13 @@ MATCH_FUNC(0x5d5240)
+ void Hud::ShowCarName(const wchar_t* pName)
+ {
+     mCarName.mDisplayTime = 120;
++#if defined(GTA2_PORT)
++    // reG2-3D: a MIXTAPE song's name is as long as its file's.
++    wcsncpy(mCarName.mCarName, pName, GTA2_COUNTOF(mCarName.mCarName) - 1);
++    mCarName.mCarName[GTA2_COUNTOF(mCarName.mCarName) - 1] = 0;
++#else // reG2-3D
+     wcscpy(mCarName.mCarName, pName);
++#endif
+     gText_0x14->StrToUpper(mCarName.mCarName);
+     Hud::CalcCarNameTextWidth();
+     mCarName.mYpos = -17;
+@@ -3015,7 +3081,8 @@ void Hud_PlayerStats::DrawPlayerStats()
+     PortUiGroup right(bStartNetworkGame ? -1 : 640);
+ #endif
+ 
+-    s16 ammo_idx = pPlayer->mCurrWeaponIdx;
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a network game's WEAPON WHEEL switch shows the weapon wanted
++    s16 ammo_idx = PortWeaponWheel::HudWeapon(pPlayer->mCurrWeaponIdx);
+     if (ammo_idx == -1)
+     {
+         DrawAmmo(-1, 0);
+@@ -3524,25 +3591,63 @@ void Hud::DrawGui()
      if (!bSkip_user)
      {
          SetFullAmbient();
@@ -111,7 +159,9 @@ index 4ecc461be..a6422c761 100644
          PortFrameLoop::DrawFps();
          PortAutosave::Draw();
          PortRetry::Draw();
-@@ -3532,11 +3595,29 @@ void Hud::DrawGui()
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the SPRINT stamina bar
++        PortPlayExtras::Draw();
+         PortTwinStick::DrawReticle();
  #endif
          mUnderRoofArrowMarker.Draw();
          mPlayerNames.DrawPlayerNames();
@@ -142,11 +192,21 @@ index 4ecc461be..a6422c761 100644
 +#if defined(GTA2_PORT)
 +        // reG2-3D: the GTA San Andreas style HUD (HUD STYLE: NEW); with CLASSIC this only puts the cash colour back.
 +        PortHudSa::Draw(static_cast<s16>(sPlayerStatsFont), static_cast<s16>(sZoneNameFont), static_cast<s16>(sCarNameFont));
++        // reG2-3D: SPEEDOMETER (GitHub #218) and DAMAGE FLASH (GitHub #161), in both HUD styles (port/src/hud_sa.cpp)
++        PortHudSa::DrawOverlays(static_cast<s16>(sPlayerStatsFont));
 +#endif
          mPickupText.Draw();
          mBrief.DrawBrief();
          mPagers.DrawPagers();
-@@ -3556,6 +3637,10 @@ void Hud::DrawGui()
+@@ -3558,10 +3663,18 @@ void Hud::DrawGui()
+         mChatInput.DrawChatMessages();
+         mQuitMessage.DrawQuitMessage();
+ #if defined(GTA2_PORT)
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL, over the rest of the HUD (under the pause menu)
++        PortWeaponWheel::Draw();
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
++        PortRadioDial::Draw();
+         // Port: the in-game pause menu that Escape or the pad's Start opens.
          PortPauseMenu::Draw();
  #endif
      }

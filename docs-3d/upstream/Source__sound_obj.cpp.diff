@@ -1,5 +1,5 @@
 diff --git a/Source/sound_obj.cpp b/Source/sound_obj.cpp
-index 1d1626e22..f3ee6751c 100644
+index 2d5671ba3..21fcdd515 100644
 --- a/Source/sound_obj.cpp
 +++ b/Source/sound_obj.cpp
 @@ -32,6 +32,10 @@
@@ -13,19 +13,19 @@ index 1d1626e22..f3ee6751c 100644
  #include <stdio.h>
  #include "Char_Pool.hpp"
  
-@@ -4232,7 +4236,10 @@ void sound_obj::AddSampleToRequestedQueue()
+@@ -4243,7 +4247,10 @@ void sound_obj::AddSampleToRequestedQueue()
  #if defined(GTA2_PORT)
      // Port: 3D sound plays the 2D path's volume, which falls with distance, and only adds the direction: the
      // original's emitting volume is full up to a quarter of the maximum distance, 32 blocks for a train (issue #111)
 -    if (mB3dSound && !msQueueSample.mbIs2D && !msQueueSample.mpReleaseSource)
 +    // reG2-3D: 2D samples in the 3D provider read mnEmittingVolume too, so sync it for them as well (a 2D request
-+    // that only set mnVolume was silent in TPP). The third-person view's listener is the camera and the provider
-+    // (port_Sound3DSpatial) falls the emitter volume off with the true 3D distance instead, so it keeps its own.
-+    if (mB3dSound && !msQueueSample.mpReleaseSource && (msQueueSample.mbIs2D || !port_Sound3DSpatial()))
++    // that only set mnVolume was silent in TPP). In the third-person view too, whose camera only gives the direction:
++    // the provider's own falloff never gets to silence, so sounds stopped short at the edge of their range.
++    if (mB3dSound && !msQueueSample.mpReleaseSource)
      {
          msQueueSample.mnEmittingVolume = msQueueSample.mnVolume;
      }
-@@ -4524,8 +4531,15 @@ void sound_obj::ProcessActiveQueues()
+@@ -4535,8 +4542,15 @@ void sound_obj::ProcessActiveQueues()
                  FromFix16(position.mX, &x);
                  FromFix16(position.mY, &y);
                  FromFix16(position.mZ, &z);
@@ -43,7 +43,7 @@ index 1d1626e22..f3ee6751c 100644
                  gSampManager.SetChannel3DDistances(j,
                                                     static_cast<f32>(static_cast<u32>(sample.mMaxDistance)),
                                                     static_cast<f32>(static_cast<u32>(sample.mMaxDistance) >> 2));
-@@ -4658,7 +4672,14 @@ void sound_obj::ProcessActiveQueues()
+@@ -4669,7 +4683,14 @@ void sound_obj::ProcessActiveQueues()
                      FromFix16(position.mZ, &z);
                  }
  
@@ -59,7 +59,7 @@ index 1d1626e22..f3ee6751c 100644
                  gSampManager.SetChannel3DDistances(j,
                                                     static_cast<f32>(static_cast<u32>(active.mMaxDistance)),
                                                     static_cast<f32>(static_cast<u32>(active.mMaxDistance) >> 2));
-@@ -7057,6 +7078,10 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+@@ -7075,6 +7096,10 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
              mbInRadioCar = 1;
              if (!mbWasInRadioCar)
              {
@@ -70,7 +70,7 @@ index 1d1626e22..f3ee6751c 100644
                  ChooseRadioEmitterForVehicle();
                  UpdateActiveRadioEmitterVolume();
                  mMuteTimer = 0;
-@@ -7067,7 +7092,14 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+@@ -7085,7 +7110,14 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
                  {
                      mRadioEmitters[mActiveEmitterIdx[0]].mElapsedFrames = 0;
                  }
@@ -86,7 +86,7 @@ index 1d1626e22..f3ee6751c 100644
              }
              else
              {
-@@ -7083,6 +7115,12 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+@@ -7101,6 +7133,12 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
  
              HandleVocalStreamSwitching(pCar->mScale != kFpOne_6FF3F4);
              sLastPlayerCar = pCar;
@@ -99,7 +99,7 @@ index 1d1626e22..f3ee6751c 100644
              return;
          }
      }
-@@ -7100,6 +7138,14 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+@@ -7118,6 +7156,14 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
          {
              sLastPlayerCar->mEmitterStatus = mRadioEmitters[mActiveEmitterIdx[0]].mStationIdx;
          }
@@ -114,7 +114,7 @@ index 1d1626e22..f3ee6751c 100644
          if (mActiveEmitterIdx[1] < 5)
          {
              mRadioEmitters[mActiveEmitterIdx[1]].mElapsedFrames = 0;
-@@ -7107,6 +7153,12 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+@@ -7125,6 +7171,12 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
      }
      mActiveEmitterIdx[0] = 0x66;
      UpdateVocalStream();
@@ -127,7 +127,7 @@ index 1d1626e22..f3ee6751c 100644
  }
  
  // bFastForward is the caller's flag; the local bFast is only PlayVocal's append flag.
-@@ -7323,6 +7375,20 @@ void sound_obj::UpdateCarRadioAudio()
+@@ -7341,6 +7393,20 @@ void sound_obj::UpdateCarRadioAudio()
              static_volume = 0;
              vocal_volume >>= 1;
          }
@@ -148,7 +148,7 @@ index 1d1626e22..f3ee6751c 100644
  
          gCarRadioStaticVolume = static_volume;
          if (static_volume > 0)
-@@ -7468,6 +7534,14 @@ void sound_obj::ChooseRadioEmitterForVehicle()
+@@ -7486,6 +7552,14 @@ void sound_obj::ChooseRadioEmitterForVehicle()
          return;
      }
  
@@ -163,7 +163,7 @@ index 1d1626e22..f3ee6751c 100644
      if (pCar->mEmitterStatus)
      {
          mActiveEmitterIdx[0] = FindEmitterByStation(pCar->mEmitterStatus);
-@@ -7869,6 +7943,11 @@ void sound_obj::CycleRadioStation(char_type bPrev)
+@@ -7887,6 +7961,11 @@ void sound_obj::CycleRadioStation(char_type bPrev)
                              {
                                  mRadioStationChangeMode = 2;
                              }

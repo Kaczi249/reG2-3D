@@ -1,8 +1,46 @@
 diff --git a/port/src/frame_loop.cpp b/port/src/frame_loop.cpp
-index c34f1ae2b..f4db8381c 100644
+index f84b0ccdf..059e26e45 100644
 --- a/port/src/frame_loop.cpp
 +++ b/port/src/frame_loop.cpp
-@@ -94,6 +94,15 @@ unsigned long long sLastPresent; // vsync pacing
+@@ -11,12 +11,25 @@
+ #include "TextTable.hpp"
+ #include "hud_message_priority.hpp"
+ #include "interpolation.hpp"
++// reG2-3D (#227): the zone lookup of the F9 info key
++#include "map_0x370.hpp"
+ #include "net_hooks.hpp"
+ #include "rng.hpp"
+ #include "settings.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's slow motion (port/src/weapon_wheel.cpp)
++#include "weapon_wheel.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's headless test harness (port/src/mixtape.cpp)
++#include "mixtape.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's slow motion (port/src/radio_dial.cpp)
++#include "radio_dial.hpp"
+ #include "sprite.hpp"
+ #include "view.hpp"
++// reG2-3D (turn 619): the shared effect particle layer (PortParticles).
++#include "particles.hpp"
+ #include "winmain.hpp"
++// reG2-3D: the 3D view's CAMERA DISTANCE, for the in-game zoom keys (GitHub #214)
++#include "../3D/options3d.hpp"
++#include <dinput.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -30,6 +43,11 @@ void port_SetGameFlip(bool gameFlip);
+ void port_PresentContent(unsigned long long gameNs);
+ unsigned long long port_SwapRefreshNs();
+ void port_PresentAgain();
++// reG2-3D (GitHub #214): the in-game zoom keys read the keyboard and stay out of the frontend.
++bool port_DikHeld(DWORD dik);
++bool port_FrontendActive();
++bool port_MenuUsesMouse(); // the frontend or the pause menu
++bool port_ChatTyping();
+ #else
+ namespace
+ {
+@@ -94,6 +112,15 @@ unsigned long long sLastPresent; // vsync pacing
  unsigned long long sDrawDueNs; // when a draw came due that steps still to run were put before; 0: none
  u32 sRepeatsLeft;
  u32 sRefreshesPerFrame;
@@ -18,7 +56,7 @@ index c34f1ae2b..f4db8381c 100644
  f32 sAlpha;
  bool sInDraw;
  u32 sDrawSteps;
-@@ -110,6 +119,20 @@ bool sWorldMoved;
+@@ -110,6 +137,20 @@ bool sWorldMoved;
  u32 sStatsSteps;
  u32 sStatsDraws;
  unsigned long long sStatsStart;
@@ -39,7 +77,7 @@ index c34f1ae2b..f4db8381c 100644
  // SHOW FPS: the draws since sFpsStart, and sFps, their rate over the last half second.
  u32 sFpsDraws;
  unsigned long long sFpsStart;
-@@ -243,7 +266,12 @@ bool DrawDue(unsigned long long now)
+@@ -243,7 +284,12 @@ bool DrawDue(unsigned long long now)
          return false;
      }
      const unsigned long long refreshNs = port_SwapRefreshNs();
@@ -53,7 +91,7 @@ index c34f1ae2b..f4db8381c 100644
  }
  
  // Where a draw now sits between the last two steps. One that came due while steps ran shows the moment it came due:
-@@ -300,6 +328,8 @@ void ApplySettings()
+@@ -300,6 +346,8 @@ void ApplySettings()
          const char* pTrace = getenv("GTA2_LOOP_TRACE");
          spTrace = pTrace && *pTrace ? fopen(pTrace, "w") : NULL;
          sStats = getenv("GTA2_LOOP_STATS") != NULL;
@@ -62,7 +100,7 @@ index c34f1ae2b..f4db8381c 100644
          // Otherwise only the frontend's options menu hands them to the renderer, and skip_frontend never builds it.
          PortSettings::ApplyRenderOptions();
      }
-@@ -314,6 +344,9 @@ void Reset()
+@@ -314,6 +362,9 @@ void Reset()
      sStepsSinceDraw = 0;
      sRepeatsLeft = 0;
      sDrawDueNs = 0;
@@ -72,7 +110,18 @@ index c34f1ae2b..f4db8381c 100644
      PortInterp::Clear();
      ApplySettings();
  }
-@@ -354,11 +387,20 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
+@@ -329,7 +380,9 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
+     }
+     sAccumulated += now - sLast;
+     sLast = now;
+-    sStepNs = static_cast<unsigned long long>(stepUs) * 1000;
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL and the RADIO DIAL run a single-player game at a
++    // quarter of the speed (port/src/weapon_wheel.cpp, port/src/radio_dial.cpp)
++    sStepNs = static_cast<unsigned long long>(PortRadioDial::StepUs(PortWeaponWheel::StepUs(stepUs))) * 1000;
+     Stats(now);
+ 
+     if (forceStep || noDraw)
+@@ -354,11 +407,20 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
      unsigned long long wake = now + (sStepNs - sAccumulated);
      const unsigned long long refreshNs = Original() ? 0 : port_SwapRefreshNs();
      sRefreshesPerFrame = refreshNs ? RefreshesPerFrame(refreshNs) : 0;
@@ -93,7 +142,7 @@ index c34f1ae2b..f4db8381c 100644
              return kDraw;
          }
      }
-@@ -366,7 +408,10 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
+@@ -366,7 +428,10 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
      {
          // Vsync: present on every refresh, since the swap waits for it, so frames follow the screen's clock.
          // A new frame every sRefreshesPerFrame, the last one again in between.
@@ -105,7 +154,7 @@ index c34f1ae2b..f4db8381c 100644
          if (now >= due)
          {
              sLastPresent = now;
-@@ -378,6 +423,8 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
+@@ -378,6 +443,8 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
              }
              sRepeatsLeft = sRefreshesPerFrame - 1;
              sAlpha = AlphaNow(now);
@@ -114,7 +163,7 @@ index c34f1ae2b..f4db8381c 100644
              return kDraw;
          }
          if (due < wake)
-@@ -393,6 +440,8 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
+@@ -393,6 +460,8 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
              const unsigned long long interval = sMaxFps ? 1000000000ull / sMaxFps : 0;
              sNextDraw = now - sNextDraw > interval ? now + interval : sNextDraw + interval;
              sAlpha = AlphaNow(now);
@@ -123,7 +172,7 @@ index c34f1ae2b..f4db8381c 100644
              return kDraw;
          }
          if (sNextDraw < wake)
-@@ -408,13 +457,49 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
+@@ -408,13 +477,125 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
      return kIdle;
  }
  
@@ -162,22 +211,100 @@ index c34f1ae2b..f4db8381c 100644
      PortInterp::Snapshot();
  }
  
++// reG2-3D: GitHub #214 — + and - zoom the camera in game without the pause menu: the OPTIONS ZOOM step in the
++// top-down view, the 3D view's CAMERA DISTANCE (10 % steps) behind the player; repeats while one is held. Not in a
++// paused game, the frontend or a text field, nor behind the pause menu, whose map zooms with the same keys: a network
++// game runs on there.
++void ZoomKeys()
++{
++    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer || gGame_0x40->IsPaused() || port_MenuUsesMouse() || port_ChatTyping())
++    {
++        return;
++    }
++    static bool sIn, sOut;
++    static u32 sRepeat;
++    const bool in = port_DikHeld(DIK_EQUALS) || port_DikHeld(DIK_ADD); // '='/'+' and the keypad's +
++    const bool out = port_DikHeld(DIK_MINUS) || port_DikHeld(DIK_SUBTRACT);
++    if (in == out)
++    {
++        sIn = in;
++        sOut = out;
++        sRepeat = 0;
++        return;
++    }
++    const bool pressed = (in && !sIn) || (out && !sOut);
++    sIn = in;
++    sOut = out;
++    if (!pressed && ++sRepeat < 9) // reG2-3D: one step every 0.3 s while held
++    {
++        return;
++    }
++    sRepeat = 0;
++    if (PortOptions3D::View3DEnabled())
++    {
++        PortSettings::Change(PortSettings::kCamDistance, in ? 10 : -10);
++    }
++    else
++    {
++        PortSettings::Change(PortSettings::kZoom, in ? 1 : -1);
++    }
++}
++
++// reG2-3D: GitHub #227 — F9 shows where the player is (the zone's own name banner) and, in a car, its name.
++void InfoKey()
++{
++    if (!gGame_0x40 || !gGame_0x40->mLocalPlayer || gGame_0x40->IsPaused() || port_FrontendActive())
++    {
++        return;
++    }
++    static bool sWas;
++    const bool down = port_DikHeld(DIK_F9);
++    const bool pressed = down && !sWas;
++    sWas = down;
++    if (!pressed || !gHud_2B00 || !gMap_0x370)
++    {
++        return;
++    }
++    Player* pPlayer = gGame_0x40->mLocalPlayer;
++    u8 x, y, z;
++    pPlayer->GetPosU8(x, y, z);
++    gmp_map_zone* pZone = gMap_0x370->GetZoneAtPosOfType(x, y, Navigation_1);
++    gmp_map_zone* pLocal = gMap_0x370->GetZoneAtPosOfType(x, y, Local_Navigation_15);
++    if (pZone || pLocal)
++    {
++        gHud_2B00->mZoneName.ShowZoneName(pZone, pLocal);
++    }
++    Ped* pPed = pPlayer->mPlayerPed;
++    if (pPed && pPed->mCar)
++    {
++        gHud_2B00->ShowCarName(pPed->mCar->GetCarStr());
++    }
++}
++
  void AfterStep()
  {
++    ZoomKeys(); // reG2-3D (GitHub #214)
++    InfoKey();  // reG2-3D (GitHub #227)
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +    if (sProfOn && sProfStepStart)
 +    {
 +        sProfStepNs += port_NowNs() - sProfStepStart;
 +        sProfStepStart = 0;
 +    }
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's headless test harness (port/src/mixtape.cpp)
++    PortMixtape::TestStep();
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's headless test harness (port/src/radio_dial.cpp)
++    PortRadioDial::TestStep();
      // GTA2_TEST_SCORE=<step>,...: an exploding score over the local player at those steps (the trace's test)
      static const char* sTestScore = getenv("GTA2_TEST_SCORE");
      for (const char* p = sTestScore; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : "")
-@@ -493,6 +578,11 @@ void AfterStep()
+@@ -493,6 +674,13 @@ void AfterStep()
  
  void BeginDraw()
  {
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++    // reG2-3D (turn 619): a new frame's shared effect particle list (PortParticles, particles.hpp).
++    PortParticles::BeginFrame();
 +    if (sProfOn)
 +    {
 +        sProfDrawStart = port_NowNs();
@@ -185,7 +312,7 @@ index c34f1ae2b..f4db8381c 100644
      sInDraw = true;
      sDrawSteps = sStepsSinceDraw;
      if (!Original())
-@@ -505,12 +595,26 @@ void BeginDraw()
+@@ -505,12 +693,26 @@ void BeginDraw()
      }
      Trace('D');
      port_PresentContent(static_cast<unsigned long long>((sStepCount + static_cast<f64>(sAlpha)) * sStepNs));
@@ -212,7 +339,7 @@ index c34f1ae2b..f4db8381c 100644
      port_SetGameFlip(false);
      PortInterp::Restore();
      sStepsSinceDraw = 0;
-@@ -548,6 +652,12 @@ u32 StepCount()
+@@ -548,6 +750,12 @@ u32 StepCount()
      return sStepCount;
  }
  

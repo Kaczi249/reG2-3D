@@ -1,26 +1,37 @@
 diff --git a/Source/MapRenderer.cpp b/Source/MapRenderer.cpp
-index 14a882506..7916bc84c 100644
+index bb01ab1b1..cd0005822 100644
 --- a/Source/MapRenderer.cpp
 +++ b/Source/MapRenderer.cpp
-@@ -10,6 +10,8 @@
+@@ -5,11 +5,19 @@
+ // ambient occlusion, FIRE SMOKE, GUN EFFECTS and BLOOD EFFECTS.
+ #include "../port/src/blood_effects.hpp"
+ #include "../port/src/fire_smoke.hpp"
++// reG2-3D (turn 619): the shared effect particles' top-down picture (PortParticles)
++#include "../port/src/particles.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog in the top-down view (port/src/weather.cpp)
++#include "../port/src/weather.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' scorch marks and debris (port/src/blastextras.cpp)
++#include "../port/src/blastextras.hpp"
+ #include "../port/src/gun_fx.hpp"
+ #include "../port/src/frame_loop.hpp"
  #include "../port/src/lights.hpp"
  #include "../port/src/day_night.hpp"
  #include "../port/src/ambient_occlusion.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-+#include "3D/frame3d.hpp"
++#include "../port/3D/frame3d.hpp"
  #endif
  #include "winmain.hpp"
  #include "gbh_graphics.hpp"
-@@ -20,6 +22,8 @@
+@@ -20,6 +28,8 @@
  #include "map_0x370.hpp"
  #include "SpriteRenderer.hpp"
  #include "TextureCache.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-+#include "3D/world3d_capture.hpp"
++#include "../port/3D/world3d_capture.hpp"
  #include "winmain.hpp"
  #include "block_face.hpp"
  
-@@ -737,7 +741,14 @@ void MapRenderer::DrawLeftSide(u16& left_word)
+@@ -737,7 +747,14 @@ void MapRenderer::DrawLeftSide(u16& left_word)
              {
                  sTileDrawFlags = sTileDrawFlags | 0x80;
              }
@@ -36,7 +47,15 @@ index 14a882506..7916bc84c 100644
                            gTextureCache_15D8->GetTexture(texture_idx),
                            gTileVerts,
                            mColourT1);
-@@ -3625,7 +3636,15 @@ void MapRenderer::Draw()
+@@ -3621,11 +3638,23 @@ void MapRenderer::Draw()
+ #if defined(GTA2_PORT)
+             // Port: FIRE SMOKE at this height, with the sprites, so that the blocks drawn next hide it as they do them.
+             PortFireSmoke::DrawLayer(zLayer);
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' scorch marks and debris at this height
++            PortBlastExtras::DrawLayer(zLayer);
++            // reG2-3D (turn 619): the shared effect particles of this height (PortParticles, particles.cpp)
++            PortParticles::Draw2DLayer(zLayer);
+ #endif
          }
  
          // render blocks
@@ -52,3 +71,18 @@ index 14a882506..7916bc84c 100644
          {
              // compute tile rendering boundaries
              Fix16 z_distance = gViewCamera->mCurPos.mZ - Fix16(zLayer) + Fix16(8);
+@@ -3790,5 +3819,13 @@ void MapRenderer::Draw()
+     gSpriteRenderer->Draw(7);    // draw all sprites on the highest layer
+ #if defined(GTA2_PORT)
+     PortFireSmoke::DrawLayer(7);
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' scorch marks and debris at this height
++    PortBlastExtras::DrawLayer(7);
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's veil and wisps over the map, under the HUD
++    PortWeather::DrawTopDown();
++    // reG2-3D (turn 619): the shared effect particles of the highest layer
++    PortParticles::Draw2DLayer(7);
++    // reG2-3D (turn 637): the quads emitted after their layer's turn (the weather's rain) over the map
++    PortParticles::Flush2D();
+ #endif
+ }
+\ No newline at end of file

@@ -1,0 +1,165 @@
+diff --git a/Source/winmain.cpp b/Source/winmain.cpp
+index 1e3123b29..042bfcac2 100644
+--- a/Source/winmain.cpp
++++ b/Source/winmain.cpp
+@@ -49,6 +49,9 @@
+ #include "ImGuiDebug.hpp"
+ #include "MapRenderer.hpp"
+ #include "FrameProfiler.hpp"
++// reG2-3D (turn 695): the swap timing of DrawAndFlip under REG2_3D_PROF.
++#include <chrono>
++#include <stdlib.h>
+ #include "SpriteRenderer.hpp"
+ #include "NetUi.hpp"
+ #include "Ped.hpp"
+@@ -68,6 +71,20 @@
+ // Port: AUTOSAVE, the places explored, the day-night cycle, the frame loop, the MINIMAP, the settings menu, RETRY JOBS
+ // and INFINITE LIVES.
+ #include "../port/src/autosave.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and the fall rescue
++#include "../port/src/saveany.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
++#include "../port/src/playextras.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog (port/src/weather.cpp)
++#include "../port/src/weather.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's input (port/src/weapon_wheel.cpp)
++#include "../port/src/weapon_wheel.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE, the player's own music as a radio station (port/src/mixtape.cpp)
++#include "../port/src/mixtape.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
++#include "../port/src/radio_dial.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
++#include "../port/src/punch.hpp"
+ #include "../port/src/day_night.hpp"
+ #include "../port/src/explored.hpp"
+ #include "../port/src/frame_loop.hpp"
+@@ -76,6 +93,10 @@
+ #include "../port/src/options_menu.hpp"
+ #include "../port/src/retry.hpp"
+ #include "../port/src/settings.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's picture and progress bar.
++#include "../port/src/loading.hpp"
++// reG2-3D: the 3D view drops the previous level's baked world when a new one starts (3D/frame3d.cpp ResetLevel).
++#include "../port/3D/frame3d.hpp"
+ #endif
+ 
+ DEFINE_STATIC_GLOBAL(u8, sNetDisconnectPlayersBits, 0x6F56B8);
+@@ -948,6 +969,11 @@ MATCH_FUNC(0x4DA4D0)
+ EXPORT void __stdcall InitializeGame()
+ {
+ #if defined(GTA2_PORT)
++    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen starts with the level boot.
++    PortLoading::Begin();
++    // reG2-3D: a level starts over (a new game, RETRY or a loaded save): the previous map's baked world, tiles and
++    // sprite textures go, so the 3D view bakes this level's map instead of drawing the first one's.
++    PortFrame3D::ResetLevel();
+     // Port: INFINITE LIVES as the game starts; a replay's header and a network game's ClearDebugFlags below override it.
+     PortSettings::ApplyInfiniteLives(sbReplayMode != 0);
+ #endif
+@@ -1006,24 +1032,46 @@ EXPORT void __stdcall InitializeGame()
+ 
+     gGame_0x40->LoadGameFiles();
+ #if defined(GTA2_PORT)
++    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the map files are in — a third of the way.
++    PortLoading::Progress(0.35f);
+     // Port: AUTOSAVE, RETRY JOBS, the places explored and the cycle's hour start with the level; a church save goes to
+     // plyslotN.svg, never over the file the level was loaded from (an autosave, a copy or a checkpoint).
+     PortAutosave::Start();
+     PortRetry::Start();
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's watch starts with the level
++    PortSaveAny::Start();
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT's stamina is full
++    PortPlayExtras::Start();
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER starts afresh
++    PortWeather::Start();
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL starts closed
++    PortWeaponWheel::Start();
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's library and its play head start over with the level
++    PortMixtape::Start();
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL goes with the level
++    PortRadioDial::Start();
+     PortExplored::Start(gGameSession.GetSaveName());
+     PortDayNight::Start(gGameSession.GetSaveName());
+     gGameSession.SetSaveFileName("");
+ #endif
+     gGame_0x40->BootGame();
++#if defined(GTA2_PORT)
++    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the map has booted — the bar is at two thirds.
++    PortLoading::Progress(0.68f);
++#endif
+ 
+     sMatchStartTime = timeGetTime();
+     sFramesSinceDraw = 0;
+     sbForceGameUpdate = false;
+     sbInputsPending = true;
+ #if defined(GTA2_PORT)
++    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the level is ready — finish the bar (and hold it when a player watches).
++    PortLoading::Progress(0.78f);
+     // Port: the frame loop's backlog and interpolation start over with the game; the MINIMAP's map is built for the level.
+     PortFrameLoop::Reset();
+     PortMinimap::Reset();
++    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): hold the finished bar when a player started the level
++    PortLoading::Finish();
+ #endif
+ }
+ 
+@@ -1062,7 +1110,27 @@ MATCH_FUNC(0x4DA7B0)
+ void __stdcall DrawAndFlip()
+ {
+     gGame_0x40->Draw();
++#if defined(GTA2_PORT)
++    // reG2-3D (turn 695): the swap's own time under REG2_3D_PROF (a phone's eglSwapBuffers blocks on the GPU).
++    static const bool sSwapProf = getenv("REG2_3D_PROF") != nullptr;
++    static double sSwapMs;
++    static int sSwapFrames;
++    const auto swapT = sSwapProf ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
++#endif
+     pVid_FlipBuffers(gVidSys);
++    // reG2-3D (turn 695): the swap time under REG2_3D_PROF.
++#if defined(GTA2_PORT)
++    if (sSwapProf)
++    {
++        sSwapMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - swapT).count();
++        if (++sSwapFrames >= 120)
++        {
++            fprintf(stderr, "[gameprof-swap] swap %.2f ms\n", sSwapMs / 120.0);
++            sSwapMs = 0.0;
++            sSwapFrames = 0;
++        }
++    }
++#endif
+     if (bSkip_lid || bSkip_top || bSkip_bottom || bSkip_left || bSkip_right)
+     {
+         pVid_ClearScreen(gVidSys, 0, 0, 0, 0, 0, gVidSys->field_48_rect_right, gVidSys->field_4C_rect_bottom);
+@@ -1467,7 +1535,8 @@ EXPORT void __stdcall do_network_and_local_inputs()
+                 } while (sNetDisconnectPlayersBits);
+             }
+ 
+-            sCurrentNetInputs.mInputs[sNetworkPlayerIdx].mInputs = gInputRecorder.get_input_bits();
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's own presses (and what it holds back)
++            sCurrentNetInputs.mInputs[sNetworkPlayerIdx].mInputs = PortWeaponWheel::InputWord(gInputRecorder.get_input_bits());
+             Net_Send_Our_Inputs();
+ #if defined(GTA2_PORT)
+             // Port: in reG2's frame loop the frames are drawn between the steps (PortRunGameFrame). A headless
+@@ -1504,8 +1573,10 @@ EXPORT void __stdcall do_network_and_local_inputs()
+     }
+     else
+     {
+-        const u32 inputs = gInputRecorder.get_input_bits();
+-        gGame_0x40->mLocalPlayer->SetInputs(inputs);
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's own presses (and what it holds back)
++        const u32 inputs = PortWeaponWheel::InputWord(gInputRecorder.get_input_bits());
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH's attack bit in the local game's word (port/src/punch.cpp)
++        gGame_0x40->mLocalPlayer->SetInputs(PortPunch::InputWord(inputs));
+     }
+ }
+ 
+@@ -1563,6 +1634,8 @@ static bool PortRunGameFrame()
+             {
+                 PortAutosave::AfterStep();
+                 PortRetry::AfterStep();
++                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's fall rescue
++                PortSaveAny::AfterStep();
+             }
+             sbForceGameUpdate = false;
+             sbInputsPending = true;

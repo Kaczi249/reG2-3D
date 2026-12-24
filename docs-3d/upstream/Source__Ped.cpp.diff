@@ -1,8 +1,17 @@
 diff --git a/Source/Ped.cpp b/Source/Ped.cpp
-index 4b585956e..65ee59132 100644
+index 0b857e788..8b45bfcb6 100644
 --- a/Source/Ped.cpp
 +++ b/Source/Ped.cpp
-@@ -1596,7 +1596,9 @@ Ang16 Ped::ComputeAimAngle()
+@@ -5,6 +5,8 @@
+ // Port: VIBRATION for the player's hits (TakeDamage).
+ #include "../port/src/rumble.hpp"
+ #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's KEEP BODIES (port/src/gore.cpp)
++#include "../port/src/gore.hpp"
+ #endif
+ #include "ped_move_target_type.hpp"
+ #include "ped_attack_target_type.hpp"
+@@ -1623,7 +1625,9 @@ Ang16 Ped::ComputeAimAngle()
          if (PortTwinStick::FreeAim(this))
          {
              mTargetFacingAngle = mFacingAngle;
@@ -13,7 +22,42 @@ index 4b585956e..65ee59132 100644
          }
  #endif
          Ped* best = gThreateningPedsList.FindClosestPedInViewCone(this->mCam.x,
-@@ -11337,6 +11339,11 @@ void Ped::ManageWeapon()
+@@ -4157,6 +4161,10 @@ void Ped::UpdateOnScreenCounter()
+ MATCH_FUNC(0x4626b0)
+ bool Ped::StateMachineTick()
+ {
++#if defined(GTA2_PORT)
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): KEEP BODIES: a kept corpse's off-screen countdown starts again
++    PortGore::BeforePedState(this);
++#endif
+     switch (this->mPedType)
+     {
+         case ped_type::player_2:
+@@ -4497,6 +4505,23 @@ bool Ped::PoolUpdate()
+         default:
+             break;
+     }
++#if defined(GTA2_PORT)
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): KEEP BODIES: a kept corpse does not count against the ped caps
++    switch (PortGore::KeptPedCounter(this))
++    {
++        case 1:
++            --gNumDummyChars;
++            break;
++        case 2:
++            --gNumEmergencyPeds;
++            break;
++        case 3:
++            --gNumScriptCreatedPeds;
++            break;
++        default:
++            break;
++    }
++#endif
+     if (mBf21C.bScheduledForRemoval)
+     {
+         Ped::DeallocateWithGroupCleanup();
+@@ -11467,6 +11492,11 @@ void Ped::ManageWeapon()
          if (mGameObject)
          {
              mAimAngle = mGameObject->mSpritePtr->mRotation;
@@ -25,3 +69,13 @@ index 4b585956e..65ee59132 100644
          }
      }
  #if defined(GTA2_PORT)
+@@ -11917,7 +11947,8 @@ void Ped::Kill()
+                 {
+ #if defined(GTA2_PORT)
+                     // Port: BLOOD EFFECTS, tyres and feet through the pool leave bloody tracks (design document, page 23).
+-                    PortBloodEffects::Pool(mCam.x, mCam.y);
++                    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): its z, for GORE's BIGGER POOLS on the pool's layer
++                    PortBloodEffects::Pool(mCam.x, mCam.y, mCam.z);
+ #endif
+                     gParticle_8->SpawnBlood(mCam.x, mCam.y, mCam.z);
+                 }

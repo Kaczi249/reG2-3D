@@ -1,5 +1,5 @@
 diff --git a/port/compat/src/dinput.cpp b/port/compat/src/dinput.cpp
-index e6f73910e..67609827d 100644
+index 84fe8519d..eadbdf9f8 100644
 --- a/port/compat/src/dinput.cpp
 +++ b/port/compat/src/dinput.cpp
 @@ -362,7 +362,16 @@ class Device : public IDirectInputDevice2A
@@ -51,17 +51,51 @@ index e6f73910e..67609827d 100644
      {
          if (dik < 256 && pDev->mKeys[dik])
          {
-@@ -478,7 +491,8 @@ bool port_DikHeld(DWORD dik)
+@@ -476,14 +489,41 @@ bool port_DikHeld(DWORD dik)
+     return false;
+ }
  
- void port_PushKey(DWORD dik, bool down)
+-void port_PushKey(DWORD dik, bool down)
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the gamepad's and the second keys' presses (pad.cpp): the event alone. If the key
++// counted as held too, a light push of the stick or a trigger would be a full one, as the key's is.
++void port_PushPadKey(DWORD dik, bool down)
  {
 -    for (Device* pDev : sDevices)
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
++    // reG2-3D: the open WEAPON WHEEL's step
++    if (port_WheelTakes(dik, down))
++    {
++        return;
++    }
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime
 +    for (Device* pDev : Devices())
      {
          pDev->Push(dik, down ? 0x80 : 0);
      }
-@@ -495,7 +509,8 @@ void port_OnInputEvent(const SDL_Event& e)
+ }
+ 
++void port_PushKey(DWORD dik, bool down)
++{
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
++    for (Device* pDev : Devices())
++    {
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the pushed key is the key's state as well, not only its event: the
++        // game's controls read GetDeviceState (hold to move), which is what makes the test API's `key` command work
++        if (dik < 256 && (pDev->mKeys[dik] != 0) != down)
++        {
++            pDev->mKeys[dik] = down ? 0x80 : 0;
++            pDev->mLatched[dik] |= down ? 0x80 : 0;
++        }
++    }
++    port_PushPadKey(dik, down);
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the port's own bindings (SPRINT, WEAPON WHEEL, the second keys) read
++    // the keyboard by its event state (compat/src/pad.cpp's sKeyDown): the pushed key is that state too.
++    port_PadKeyState(dik, down);
++}
++
+ void port_OnInputEvent(const SDL_Event& e)
+ {
+     if (port_IsAltEnter(e))
+@@ -495,7 +535,8 @@ void port_OnInputEvent(const SDL_Event& e)
      if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST)
      {
          // The releases of the keys held now would go to the next window.
@@ -71,11 +105,13 @@ index e6f73910e..67609827d 100644
          {
              for (DWORD dik = 0; dik < 256; dik++)
              {
-@@ -526,7 +541,8 @@ void port_OnInputEvent(const SDL_Event& e)
+@@ -528,8 +569,9 @@ void port_OnInputEvent(const SDL_Event& e)
+         const SDL_Keycode c = SDL_GetKeyFromScancode(e.key.scancode, e.key.mod, false);
          sTypedChar[dik & 0xFF] = c > ' ' && c < 256 && c != SDLK_DELETE ? static_cast<unsigned short>(c) : 0;
      }
-     const bool buffered = !port_AltKeyInGame(dik) && !(down && port_ScoresKeyInGame(dik));
+-    const bool buffered = !port_AltKeyInGame(dik) && !(down && port_ScoresKeyInGame(dik));
 -    for (Device* pDev : sDevices)
++    const bool buffered = !port_AltKeyInGame(dik) && !(down && port_ScoresKeyInGame(dik)) && !port_WheelTakes(dik, down);
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
 +    for (Device* pDev : Devices())
      {

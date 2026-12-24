@@ -1,0 +1,82 @@
+diff --git a/port/compat/src/mouse.cpp b/port/compat/src/mouse.cpp
+index edfee0af2..759d430c5 100644
+--- a/port/compat/src/mouse.cpp
++++ b/port/compat/src/mouse.cpp
+@@ -1,6 +1,8 @@
+ // The mouse, for the menus and TWIN STICK's aim: its position in the game's frame and the frame's clicks
+ // and wheel turns; the cursor shows while the mouse is used over a menu.
+ #include "port_platform.hpp"
++// reG2-3D (docs-3d/UPSTREAM-3D.md): whether the 3D view is on (port_MouseEndFrame)
++#include "../../3D/frame3d.hpp"
+ 
+ namespace
+ {
+@@ -55,7 +57,9 @@ void port_MouseEvent(const SDL_Event& e)
+ 
+ void port_MousePos(float* pX, float* pY)
+ {
+-    // The frame is drawn at its aspect ratio, centred in the window (GLRenderer::Present).
++    // reG2-3D: the frame is drawn at its aspect ratio, centred in the window (GLRenderer::Present); the frontend's
++    // 640x480 page (port_FrontendFrame in video_port.cpp) sits in its own pixels centred in that frame
++    // (GLRenderer::SetDesignPage), so the pointer is read in the page's design.
+     int windowW = 0;
+     int windowH = 0;
+     int frameW = 640;
+@@ -65,15 +69,29 @@ void port_MousePos(float* pX, float* pY)
+         SDL_GetWindowSize(pWindow, &windowW, &windowH);
+     }
+     port_FrameSize(&frameW, &frameH);
+-    float scale = 1.0f;
+-    if (windowW > 0 && windowH > 0 && frameW > 0 && frameH > 0)
++    // reG2-3D: the logical frame the page is centred in (port_FrontendFrame), fitted into the window keeping its
++    // shape (Present's viewport).
++    int screenW = frameW;
++    int screenH = frameH;
++    port_FrameScreenSize(&screenW, &screenH);
++    float rectW = static_cast<float>(screenW);
++    float rectH = static_cast<float>(screenH);
++    if (windowW > 0 && windowH > 0 && screenW > 0 && screenH > 0)
+     {
+-        const float scaleX = static_cast<float>(windowW) / frameW;
+-        const float scaleY = static_cast<float>(windowH) / frameH;
+-        scale = scaleX < scaleY ? scaleX : scaleY;
++        // reG2-3D: the fitted rect in window units.
++        rectW = static_cast<float>(windowW);
++        rectH = static_cast<float>(windowW) * screenH / screenW;
++        if (rectH > windowH)
++        {
++            rectH = static_cast<float>(windowH);
++            rectW = static_cast<float>(windowH) * screenW / screenH;
++        }
+     }
+-    *pX = (sX - (windowW - frameW * scale) / 2) / scale;
+-    *pY = (sY - (windowH - frameH * scale) / 2) / scale;
++    // reG2-3D: the window point in the logical frame, less the page's centring.
++    const float left = (windowW - rectW) / 2.0f;
++    const float top = (windowH - rectH) / 2.0f;
++    *pX = (sX - left) * screenW / (rectW > 0 ? rectW : 1.0f) - (screenW - frameW) * 0.5f;
++    *pY = (sY - top) * screenH / (rectH > 0 ? rectH : 1.0f) - (screenH - frameH) * 0.5f;
+ }
+ 
+ bool port_TakeMouse(float* pX, float* pY, int* pLeft, int* pRight, int* pWheel)
+@@ -120,6 +138,20 @@ void port_MouseEndFrame()
+     static bool sGrabbed;
+     const bool grab = port_GameRunning() && !port_MenuUsesMouse() && (port_TwinStickAims() || port_TwinStick() == 2);
+     SDL_Window* pWindow = port_MainSDLWindow();
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's mouse look holds the window in relative mode while it draws
++    // the player's frame; SDL then hides and locks the cursor and the menus read no absolute motion. A menu (the
++    // frontend — the results after quitting and the main menu — or the pause) or no running game leaves the mode:
++    // the frontend no longer calls PollMouse (the 3D frame hook), so after quitting the mode used to stay on and
++    // the cursor died there.
++    // reG2-3D: so does V back to the top-down view, which aims at the pointer's own place.
++    bool look = PortFrame3D::TppActive();
++#if defined(__EMSCRIPTEN__)
++    look = look || grab; // relative mode too, see below
++#endif
++    if (pWindow && SDL_GetWindowRelativeMouseMode(pWindow) && (!port_GameRunning() || port_MenuUsesMouse() || !look))
++    {
++        SDL_SetWindowRelativeMouseMode(pWindow, false);
++    }
+     if (grab != sGrabbed && pWindow)
+     {
+         sGrabbed = grab;
