@@ -7733,3 +7733,8 @@ uploads (`EnsureEffectTextures`, `UploadSpriteTextures`, `SpriteTextureCrisp`, `
 through `UploadBindTexture`, which always reaches the driver — without that bind they re-specified the texture the
 frame had left bound (`GLRenderer::mFboTex`), which resized the frame target to the sprite's size and magnified the
 whole picture after the switch (t791). No switch of its own.
+- **Medicar: the boat-tail and the long greenhouse** (`build_car.py`: `rear_taper`, `body_top`, `panes_side`,
+  `add_roof_extras(..., roof_half_at)`, `_rail_x(z)`): the Medicar's body draws in over its back 38 % (a boat-tail
+  on top of the corner tuck — 14.5 % narrower at the tail), the roofline sweeps down over the back 30 %, and the
+  flank carries two fixed glass panes behind the cab door (t 0.555..0.725 and 0.760..0.930, a painted post between
+  them) beside the door's own window; the chrome roof rails and the rear amber lamps follow the narrowed roof.

@@ -2445,3 +2445,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      zapisuje to samo śledzenie co `ModelBindTexture`) w tych pięciu miejscach. Ukryty bieg 2560×1440 MSAA 4:
      `shot` 33.19 → 33.39 (Vulkan) → 33.25 (z powrotem GL), cel zostaje 2560×1440 (był 72×72); start w Vulkanie
      33.33 → 33.25 → 33.39. Zamyka otwarty punkt 41 (czarny `shot` w trybie Vulkan-only).
+- 792: Medicar — smuklejszy tył i więcej szyb po bokach: `rear_taper` dostaje dla `medicar` długi boat-tail na
+  ostatnich 38 % długości (10 % nałożone na narożnikowy tuck → tył 14,5 % węższy niż środek), `body_top` opuszcza
+  linię dachu o 10 % wysokości nadwozia na ostatnich 30 %, a `panes_side` dla medicara to szyby drzwi kabiny plus
+  dwa stałe okna z każdej strony (t 0.555..0.725 i 0.760..0.930, lakierowany słupek między nimi) w `GLASS`; relingi
+  i bursztynowe lampki narożne idą za zwężeniem (`_rail_x(z)`, nowy parametr `roof_half_at` w `add_roof_extras`).
+  Pomiar: 6 321 trójkątów, 19 materiałów, plan 34 0.985 → 0.9776, średnia floty 0.9755 → 0.9754, carcheck 83/0,
+  `--intersect` 0, `--overlaps` 343, w buildzie floty zmienia się tylko `car_034.glb`.

@@ -27578,3 +27578,35 @@ pause menu with the API's `key` presses, `shot` before / in Vulkan / back in GL)
   Vulkan-only `shot` read black/white; it reads the real street picture now.
 
 **Also verified:** GL mode untouched (the change only takes effect while `sModelSkipGl` is on); no new switch.
+
+## Turn 792 — Medicar: a boat-tail and a longer greenhouse (two rear side panes either side)
+
+**What was wrong** (the user: "popraw jeszcze karetkę, chcę żeby miała bardziej smukły tył i więcej szyb po bokach").
+The coach still ended in the same square box as the delivery vans: the plan's half width took only the 5 % corner
+tuck every box body gets (`REAR_TAPER_TAIL`) and the roof stayed flat to the very tail, and its flank carried one
+pane per side, in the cab door — window mode `cab` gives panes only over the doorways.
+
+**Fix.**
+- `rear_taper(z)`: a `medicar` boat-tail — a smoothstep sweep from t 0.62 to the tail taking 10 % off on top of the
+  corner tuck, so the tail is 14.5 % narrower than the waist. The rear wheels (t 0.79, half width 0.213) keep
+  their clearance (0.239 at the arch).
+- `body_top(z)`: a `medicar` branch drops the roofline 10 % of the body height over the back 30 % (smoothstep from
+  t 0.70), added to the 5.5 % tuck at the very end — the silhouette now sweeps down to the tail instead of being a
+  brick.
+- `panes_side`: after the `window_mode` chain the Medicar keeps the cab-door panes (the door's own glass stays
+  `car_glass_door_0/1`) and appends two fixed panes per side, t 0.555..0.725 and 0.760..0.930, a painted post
+  between them; ownerless panes come out in `GLASS` through `add_side_glass_panel`. (Replacing the list instead of
+  appending dropped `car_glass_door_0/1` — 19 → 17 materials — caught on the sheet.)
+- `add_roof_extras(..., roof_half_at=None)` and the rails follow the taper: the rails sample the roof's local half
+  width per z (`_rail_x(z)` = 0.60 of `half_at_deck(z) * TUB_NARROW * rear_taper(z) * top_scale`), so they converge
+  toward the tail and stay on the roof (a fixed x would have hung them off the narrowed roof), with their feet at
+  the sampled ends, and the rear amber lamps sit on `roof_half_at(rear_z)`.
+
+**Measured.** 6 321 triangles, 19 materials, box 0.536 × 0.580 × 1.582 (height 0.610 → 0.580 with the dropping
+roofline); builder 4 324 faces / 6 747 verts. `carcheck`: 34 plan IoU 0.985 → **0.9776** (the boat-tail departs
+from the sprite's rectangular plan), fleet mean 0.9755 → **0.9754**, 83 cars **0 flagged**. `audit_car_models.py`:
+overhangs **0/83**, `--doubles` **0**, `--intersect` **0** on 34, `--overlaps` **343** (34: `car_trim` 15, as
+before), `--doors` clean, slivers on 34: `car_glass` 29 (the new panes), `car_paint` 35, `car_chrome` 32,
+`car_trim` 56. 83-car fleet build: only `car_034.glb`; `test_build_car.py` passes. Hidden run `[models3d] 139
+models, 603 374 triangles, 0 failed`; test stand (`REG2_3D_TESTCAR=34`, skin 29) shows the swept tail, the rails
+converging with it and the two rear panes on each flank.

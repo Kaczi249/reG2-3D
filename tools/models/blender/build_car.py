@@ -4206,7 +4206,7 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
     return radius
 
 
-def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, roof_at=None):
+def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, roof_at=None, roof_half_at=None):
     """Style details that sit on the roof: hot dogs, ice cream, taxi and emergency lights, fire ladder.
 
     `beacon_share` is where along the roof the emergency bar stands: a fifth of the way down a cab-over roof, and
@@ -4342,12 +4342,15 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
 
         front_z = roof_z0 + (roof_z1 - roof_z0) * max(beacon_share, 0.075)
         rear_z = roof_z1 - (roof_z1 - roof_z0) * 0.10
+        # A coach body that draws in towards its tail puts the rear lamps on the narrower roof there.
+        rear_half = roof_half_at(rear_z) if roof_half_at is not None else roof_half
         for side in (-1.0, 1.0):
             bx = side * roof_half * 0.58
             yb = add_roof_pad(bx, front_z, 0.020, 0.020, 0.014, CHROME, pad_y)
             tube((bx, yb, front_z), (bx, yb + 0.036, front_z), 0.0155, BEACON_RED, sides=10, radius_end=0.0105)
-            yr = add_roof_pad(bx, rear_z, 0.015, 0.015, 0.012, CHROME, pad_y)
-            tube((bx, yr, rear_z), (bx, yr + 0.022, rear_z), 0.011, BEACON_AMBER, sides=8)
+            rx = side * rear_half * 0.58
+            yr = add_roof_pad(rx, rear_z, 0.015, 0.015, 0.012, CHROME, pad_y)
+            tube((rx, yr, rear_z), (rx, yr + 0.022, rear_z), 0.011, BEACON_AMBER, sides=8)
         # The siren: a chrome trumpet on the roof's centre line, its mouth towards the windscreen.
         add_roof_pad(0.0, front_z + 0.002, 0.012, 0.024, 0.014, CHROME, pad_y)
         sy = roof_y(front_z + 0.002, 0.0) + 0.021
@@ -8174,6 +8177,10 @@ def build_onebox(bus_style=True):
             # doors keeps its rear window in those doors (rear_door_cap).
     else:
         panes_side = {side: [] for side in (1.0, -1.0)}
+    if style == "medicar":
+        # The coach's long greenhouse (the user: "więcej szyb po bokach"): two fixed panes behind the cab door on
+        # each flank with a painted post between them, so the side glazing runs back along the whole body.
+        panes_side = {side: sorted(panes_side[side] + [(0.555, 0.725), (0.760, 0.930)]) for side in (1.0, -1.0)}
     panes_t = sorted(set(panes_side[1.0]) | set(panes_side[-1.0]))
 
     def window_span(z, side=0.0):
@@ -8356,6 +8363,15 @@ def build_onebox(bus_style=True):
         if tail_rake > 0.0 and t > 1.0 - tail_rake:
             f = (1.0 - t) / tail_rake
             return lerp(tail_top, car_height, f * f * (3.0 - 2.0 * f))
+        if style == "medicar" and t > 0.70:
+            # The coach's roofline sweeps down over its back third (the user: "bardziej smukły tył"), on top of the
+            # small tuck every van's tail takes at the very end.
+            f = clamp((t - 0.70) / 0.30, 0.0, 1.0)
+            drop = 0.10 * f * f * (3.0 - 2.0 * f)
+            if t > 0.955:
+                f2 = clamp((t - 0.955) / 0.045, 0.0, 1.0)
+                drop += 0.055 * f2 * f2 * (3.0 - 2.0 * f2)
+            return car_height - (car_height - base) * drop
         # The roof drops a little over the very tail of a van (the rear doors' top edge), so the silhouette is not
         # a perfect brick at the back either.
         if kind in ("van", "wreck") and t > 0.955:
@@ -8374,7 +8390,14 @@ def build_onebox(bus_style=True):
         tail = clamp((t - (1.0 - REAR_TAPER_SPAN_TAIL)) / REAR_TAPER_SPAN_TAIL, 0.0, 1.0)
         nose = nose * nose * (3.0 - 2.0 * nose)
         tail = tail * tail * (3.0 - 2.0 * tail)
-        return 1.0 - max(REAR_TAPER_NOSE * nose, REAR_TAPER_TAIL * tail)
+        tuck = 1.0 - max(REAR_TAPER_NOSE * nose, REAR_TAPER_TAIL * tail)
+        if style == "medicar":
+            # A long boat-tail (the user: "bardziej smukły tył"): the coach's body draws in over its back third on
+            # top of the corner tuck every box body gets — 14 % narrower at the tail than at the waist.
+            sweep = clamp((t - 0.62) / 0.38, 0.0, 1.0)
+            sweep = sweep * sweep * (3.0 - 2.0 * sweep)
+            tuck *= 1.0 - 0.10 * sweep
+        return tuck
 
     wheel_scale = 1.0 if kind in ("train", "van", "bus", "apc", "wreck") else 1.20 if kind == "buggy" else 1.0
     wheel_radius = car_wheel_radius(wheel_scale)
@@ -8964,12 +8987,13 @@ def build_onebox(bus_style=True):
                     stations_z[-1] - length * 0.10, roof_half_local,
                     beacon_share=0.06 if bonnet > 0.0 else 0.20,
                     roof_at=(lambda z, x: roof_mesh_y(x, z) + 0.007)
-                    if (kind == "van" and not flatbed) else None)
+                    if (kind == "van" and not flatbed) else None,
+                    roof_half_at=(lambda z: max(0.02, half_at_deck(z) * TUB_NARROW * rear_taper(z))
+                                  * params["top_scale"]) if (kind == "van" and not flatbed) else None)
     if style == "medicar":
         # The coachbuilt ambulance's chrome roof utility rails (the user's reference sheet, turn 789): two slim
         # rails along the roof's shoulders, from just behind the beacons to near the tail, standing 4 mm over the
         # roof's own crowned panel and each resting on a foot at either end.
-        _rail_x = max(0.02, roof_half_local * 0.60)
         _rail_z0 = stations_z[0] + length * max(cab_rake, 0.26) + length * 0.075
         # The rails stop short of the amber lamps at the roof's rear corners.
         _rail_z1 = stations_z[-1] - length * 0.10 - (stations_z[-1] - length * 0.10
@@ -8980,12 +9004,19 @@ def build_onebox(bus_style=True):
                 return roof_mesh_y(x, z) + 0.007
             return car_height
 
+        def _rail_x(z):
+            # The rails ride the roof's own local width: the body's boat-tail draws them in towards the tail.
+            if kind == "van" and not flatbed:
+                return max(0.02, half_at_deck(z) * TUB_NARROW * rear_taper(z) * params["top_scale"] * 0.60)
+            return max(0.02, roof_half_local * 0.60)
+
         for side in (-1.0, 1.0):
-            _pts = [(side * _rail_x, _rail_y(_rail_x, z), z)
+            _pts = [(side * _rail_x(z), _rail_y(_rail_x(z), z), z)
                     for z in (lerp(_rail_z0, _rail_z1, k / 10.0) for k in range(11))]
             poly_tube([(px, py + 0.010, pz) for px, py, pz in _pts], 0.0065, CHROME, sides=6)
-            for _fz in (_rail_z0 + 0.004, _rail_z1 - 0.004):
-                add_roof_pad(side * _rail_x, _fz, 0.0065, 0.008, 0.012, CHROME, _rail_y)
+            for _k in (0, 10):
+                _fz, _fx = _pts[_k][2], abs(_pts[_k][0])
+                add_roof_pad(side * max(0.02, _fx), _fz, 0.0065, 0.008, 0.012, CHROME, _rail_y)
     if style == "tv":
         # The TV van's aerial (turn 740): the game attaches the tv_antenna sprite to the van's roof and turns it
         # towards the radio tower (Car::ManageTVAntenna, GetRadioTowerAngle), so in the top-down view it swings round
