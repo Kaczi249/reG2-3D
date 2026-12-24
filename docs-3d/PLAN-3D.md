@@ -2077,3 +2077,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      floty 0.9711 → 0.9720, 404 763 tris, slivers −880, wszystkie audyty 0/0, ukryty bieg 64 0 błędów.
      Odrzucone: udział 0.985 (0.9747), zwężenie belki bez pokładu (348 par paint/trim), taper końca 0.86/0.94,
      stopień 1.05 (4 pary) / 1.55 (0.9778).
+736. Atlas broni i pickupów: nowy `tools/atlas/weapon_atlas.py` (zrzut `REG2_3D_DUMPATLAS` → `atlas_user` +
+     `atlas_code_obj1`, paleta p2) składa jeden PNG: ikony HUD broni `user_<85+wt>` (20 z artem: wt 0..10, 15..23),
+     sprite'y pickupów broni (object 200..210 = wt 0..10, 215..218 = wt 15..18; `model-200` w HandlePickupCollision),
+     ikony HUD powerupów `user_<141+pu>` (7 z artem: 3,4,6,7,8,9,11), sprite'y pickupów powerupów (228..240 = 0..12,
+     8 klatek); litery-placeholdery (wt 11..14/24..27, HUD pu 0..2/5/10/12..13..16, obiekty 211..214, 219..227,
+     241..244) domyślnie pominięte, `--placeholders` dorysowuje; notka „Litery-placeholdery — ciekawostka” w .md
+     (oryginalne zaślepki DMA w banku sprite'ów, do czego służą w grze). Wyjście 1432×3628 (z literami 1432×4172) +
+     .md + manifest .json z prostokątami. Paczka 10 plików w `/mnt/Storage/Games/GTA 2/tmp/atlas-bron-pickupy/`
+     (atlas, generator, build_weapon.py, weapon_sheet.py, modelsheet.py, wycinki renderera 07, docs+enumy 08).

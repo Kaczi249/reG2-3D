@@ -1458,6 +1458,25 @@ by the engine (`Sprite::mRotation`) — there is no 8-direction grid.
   `PLAYER_BASE`); the generator reads the sprite pages with numpy (`SPRG` index array -> 256-entry LUT per palette)
   and runs in ~3.5 s.
 
+**Weapons and pickups: `tools/atlas/weapon_atlas.py --dump <dir> --out <dir>`** (turn 736). One atlas of the HUD
+icons beside the animated pickup sprites, from `REG2_3D_DUMPATLAS` (`atlas_user`, `atlas_code_obj1`, palette `p2`):
+`atlas_bron_pickupy.png` (1432×3628) + `atlas_bron_pickupy.md` (tables with code references) + `.json` (every placed
+rectangle and the mappings). Weapon HUD icons `user_<85+ammo_idx>` (`DrawAmmo`, `Source/Hud.cpp:3258`) for
+`weapon_type` 0..10 and the car weapons 15..23; pickup sprites `code_obj1` objects 200..210 (`weapon_type` 0..10)
+and 215..218 (15..18), 8 frames each, `mNextFrameMax` 4; powerup HUD icons `user_<141+powerup_idx>`
+(`DrawPlayerStatsHelper`, `Hud.cpp:3308`) for the art that exists (3, 4, 6, 7, 8, 9, 11); pickup sprites 228..240
+(`power_up_indices` 0..12), 8 frames, `mNextFrameMax` 3. The base sprite of every object is the running sum of
+`mNumSprites` over `gCodeObjectTemplates` (`Source/ObjectDefinitions.cpp:827`, 126 templates / 552 sprites);
+`HandlePickupCollision` (`Ped.cpp:2390`) maps `model - 200` to `weapon_type` and `model - 228` to `power_up_indices`.
+The placeholder letters in the sprite banks (weapon types 11..14 / 24..27 = `user_096..099` L M N O and
+`user_109..112` J K L M; HUD icons of Multiplier/ExtraLife/Health/CopBribe/Respect/InstantGang = A B C F K M and
+`Unused_13..16` = N O P Q; pickup objects 211..214, 219..227, 241..244 = L M N O / E..M / N O P Q) are the original
+DMA placeholder art for slots that never got real art; the engine draws whatever sprite sits under the index, so
+they appear only when a script or debug reaches those slots (`Unused_13..16` = one-tick timer from
+`CollectPowerUp`'s `default`; `SelectNextOrPrevWeapon` stops the on-foot list at `car_bomb` 15). The atlas skips
+them by default; `--placeholders` draws them (1432×4172) and the description has the note "Litery-placeholdery —
+ciekawostka".
+
 ## Model textures: game sprites through plan UVs
 
 A model carries no textures or images in `.glb`: the top surfaces of cars and characters sample the original game

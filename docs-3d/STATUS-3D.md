@@ -25405,3 +25405,51 @@ rows beyond, and the tractor's front bumper, grille slab and lamps all stand in 
 rows keep a ~10 art px hole between the grille (17.75) and the rails' inner face (28.5). The other builders still
 read the 25 stations; the wavy outlines (the wrecks' torn notches, the stub ends of the Land Roamers) are what the
 row profile would bring them next.
+
+
+## Turn 736 — the weapon and pickup atlas: HUD icons beside the animated pickup sprites, plus the letter placeholders (what they are and what the game does with them)
+
+**What was added.** `tools/atlas/weapon_atlas.py` — one atlas of weapons and pickups straight from the sprite cache
+the game draws from (`REG2_3D_DUMPATLAS` → `atlas_user` + `atlas_code_obj1`, palette `sprites_2` = `p2_r0`), written
+as `atlas_bron_pickupy.png`, its description `atlas_bron_pickupy.md` and a manifest `atlas_bron_pickupy.json`
+(every placed rectangle + the mapping tables). Every mapping is read off the game code, not guessed:
+
+- **HUD icons**: `DrawAmmo` (`Source/Hud.cpp:3258-3267`) draws `user_<85 + ammo_idx>` → `weapon_type` 0..27
+  (`user_085..112`); `DrawPlayerStatsHelper` (`Source/Hud.cpp:3308-3315`, timer loop `Hud.cpp:3096-3102`) draws
+  `user_<141 + powerup_idx>` for the 17 `mPowerUpTimers` (`power_up_indices` 0..16, `Source/Player.hpp:23`).
+- **Pickup sprites**: `ObjectDefinitions::CreateCodeObjectDefinitions` (`Source/ObjectDefinitions.cpp:827`) runs
+  `sprite_base` over `gCodeObjectTemplates` (126 templates, 552 sprites), adding each `mNumSprites` → `mBaseSpriteIdx`
+  / `mNumFrames`; the clone loop for definitions 200..244 is `Source/ObjectDefinitions.cpp:1073`.
+  `Ped::HandlePickupCollision` (`Source/Ped.cpp:2390`): `model - 200` → `AddWeaponWithAmmo(weapon_type)` for
+  200..227, `model - 228` → `CollectPowerUp(power_up_indices)` for 228..244. Frames advance every `mNextFrameMax`
+  (`Object_5C.cpp:1612-1616`): 4 for weapon pickups, 3 for powerups.
+- **Objects mapped**: 200..210 = `weapon_type` 0..10 (8 frames, `code_obj1` 18..105); **215..218 = `weapon_type`
+  15..18** (car weapons `car_bomb`, `oil_stain`, `car_mines`, `car_smg`, `code_obj1` 110..141, 8 frames — the earlier
+  note "no reference in Source" was wrong: `model - 200` gives 15..18, and the art matches the car-weapon icons
+  100..103); 228..240 = `power_up_indices` 0..12 (8 frames, `code_obj1` 151..254); 211..214 (`weapon_type` 11..14),
+  219..227 (`weapon_type` 19..27), 241..244 (`Unused_13..16`) are single-frame letter placeholders.
+
+**The letters.** Those big letters (`A B C`, `F`, `K`, `M`, `N O P Q`, `E..M`, `L M N O`, `J K L M`) are the original
+DMA placeholder art in the game's `user` / `code_obj1` sprite banks, not a dump artefact: the slots never got real
+art. The engine has no knowledge of them — it only draws the sprite under the index: `weapon_type` 11..14
+(`user_096..099` L M N O; pickups 211..214), 24..27 (`user_109..112` J K L M; pickups 224..227); HUD icons of the
+implemented powerups Multiplier 0 = A, ExtraLife 1 = B, Health 2 = C, CopBribe 5 = F, Respect 10 = K, InstantGang
+12 = M; `Unused_13..16` = N O P Q (`Player.hpp:40`: "pickups 241-244, whose HUD and pickup sprites are the
+placeholder letters N to Q"); pickups of weapon 19..23 = E..I. `CollectPowerUp`'s `default` branch sets
+`mPowerUpTimers[idx] = 1` (one tick) so the letter HUD icon flashes if a script/debug ever reaches those slots;
+`SelectNextOrPrevWeapon` stops the on-foot list at `car_bomb` (15), so 11..14 / 24..27 cannot normally be selected.
+**The atlas skips the letter cells by default; `--placeholders` draws them** (5th section + the letter HUD icons) —
+along with the full note "Litery-placeholdery — ciekawostka" in `atlas_bron_pickupy.md`.
+
+**Measured.** Default atlas `atlas_bron_pickupy.png` **1432×3628** (4 sections: 20 weapon HUD icons, 15 weapon pickup
+rows × 8 frames, 7 powerup HUD icons, 13 powerup pickup rows × 8 frames); with `--placeholders` **1432×4172**.
+Generated from the fresh dump `/tmp/atlas736/dump`; a standalone run of `03_atlas_bron_pickupy.py` from the pack gives
+a pixel-identical PNG. The manifest lists 20 + 15·8 + 7 + 13·8 = **251** placed rectangles (286 with `--placeholders`).
+
+**The ≤10-file pack** (`/mnt/Storage/Games/GTA 2/tmp/atlas-bron-pickupy/`, 10 files): `00_README.md`,
+`01_ATLAS_OPIS.md` (= the generated description), `02_atlas_bron_pickupy.png`, `03_atlas_bron_pickupy.py`
+(self-contained generator, runs without the repo), `04_build_weapon.py` (current weapon builder),
+`05_weapon_sheet.py`, `06_modelsheet.py` (rasteriser used by 05), `07_weapon_render_extract.txt` (renderer code:
+`wpn_`→`mKind 6`/`FindWeapon`, weapon model = type, classes 1–4, `uAttach`/`uAttachMatrix`, muzzle, two-hand poses,
+`PrepareJointPose`, weapon draw block, `pedpose.py`), `08_weapon_docs.txt` (README-3D weapon turns 156..590 + enums),
+`09_atlas_bron_pickupy.json`.
