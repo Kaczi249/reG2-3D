@@ -7,9 +7,8 @@ Without file arguments every *.gmp in the data folder is scanned. Each map gets 
 <data>/facefills_<map>.csv, plus a copy in <assets>/facefills/<map>.csv (the repo copy the build ships into
 <runtime>/assets). The map (.gmp) and style (.sty) files are never written.
 
-The rule is mapeditor3d.auto_fill: the faces the top-down picture never draws but the 3D view shows — the
-underside of a lid with open room below it, the underside of an opaque lid over an open storey (a road deck seen
-from the street below), and under a bridge deck the tile-0 lids, walls and diagonal faces.
+The rule is mapeditor3d.auto_fill: the faces the top-down picture never draws but the 3D view shows — the air that
+can be seen from under the open sky is closed on every side with the walls, ceilings and ground the map leaves out.
 """
 import argparse
 import glob
