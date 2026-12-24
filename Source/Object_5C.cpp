@@ -31,7 +31,7 @@
 #include "block_face.hpp"
 #if defined(GTA2_PORT)
 #include "../port/src/net_hooks.hpp" // gPortObjectMade
-#include "../port/src/ptr_slot.hpp" // PtrSlot_Gone: the scripts' variables
+#include "../port/src/ptr_slot.hpp" // reG2-3D (docs-3d/UPSTREAM-3D.md): PtrSlot_Gone — the scripts' variables
 
 // Room for the Object_3C and Object_8 that an object of this behaviour needs, besides those it has, and <reserve> more
 static bool PortRoomForBehavior(s32 behavior, bool has3C, bool has8, s32 reserve = 0)
@@ -184,7 +184,7 @@ void Object::PoolDeallocate()
     }
     this->mId = 0;
 #if defined(GTA2_PORT)
-    // Port: a script's variable that names it keeps it as it was, not the next object in its place
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): a script's variable that names it keeps it as it was, not the next object in its place
     PtrSlot_Gone(this, sizeof(*this));
 #endif
 }
@@ -2145,7 +2145,7 @@ bool Object::UpdateMovementAndEffects(Sprite* pSprite, Fix16 x, Fix16 y, Ang16 r
                                 mSprite->set_z_lazy(pSprite->mZpos);
 #else
                                 mSprite->set_z_lazy(pSprite->mCarBcPtr->GetZPos());
-#endif
+#endif // reG2-3D
                                 pSprite->mCarBcPtr->AccumulateDamage(1, &gZeroVector);
                             }
 
