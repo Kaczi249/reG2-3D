@@ -26044,3 +26044,57 @@ angles at dist 1.05 (front, front-quarter, side, back-quarter, back, other side)
 (`REG2_3D_TESTMODEL=1` + `REG2_3D_TESTPEDMODEL`/`TESTPED`/`TESTANGLE`): the cop (316, blue uniform, vest, helmet) and
 the civilians (8 jacket, 21 short sleeve, 14 fireman) turned through 0–4 rad — shoulders whole in every look, only
 the neck above the collar and the hands at the wrists are skin.
+
+## Turn 749 — the 3D view culls already (what was asked and measured), and a mesh's material look is computed once, not per pass
+
+**The culling question (user, turn 749: "czy dla widoku 3D można zastosować culling dla obiektów za kamerą, żeby nie
+trzymać całej mapy?").** The 3D view already does it, in both renderers, and the numbers at the test spot (`tp 90 96
+tpp yaw 0 pitch -0.06 dist 4`, day 12 h) say how much:
+
+- **the level's geometry** is baked once into one packed VBO (GL) / one vertex buffer (Vulkan): 9 817 batches — the
+  *whole* map's faces, held as static geometry for the lifetime of the level (it is reloaded only when the bake
+  rebuilds). Per frame the world draw walks every batch and drops what the camera cannot see: GL's `PortWorld3D::Draw`
+  (port/3D/world3d.cpp) tests the batch's 8-corner box against the view's five planes (behind the camera: the nearest
+  corner < -radius), Vulkan's `WorldShotBody` (port/3D/vk3d.cpp) tests the batch's bounding sphere first and the box
+  only for what survives it. Measured: **4 164 of 9 817 batches in view and pushed, the other 5 653 dropped** — i.e.
+  the frame does not touch the map behind the camera. The mirror (water) pass adds its own 60-cell reach (`REG2_3D_
+  REFLECTREACH`), the sun's passes cull by the shadow box and every lamp pass by that lamp's pool.
+- **models** (cars, pedestrians, props, trees, the crane): the colour pass culls each instance by its bounding sphere
+  against the view — `zf < -rad` drops anything wholly behind the eye, and the screen-edge planes drop what is outside
+  the view (the `colorPass` block in `PortModels3DDraw::Draw`, port/3D/models3d_draw.cpp); the depth passes cull
+  casters by the light's box / the lamp's pool (`casterCull`). The 412 static props the game's pool holds are added
+  as instances every frame and then dropped by the same test (~97 sprite cards and ~2 400 model meshes are left in a
+  busy street). Only the sprite cards (`AddSprite`) have no frustum test in the colour pass — they are few (97) and
+  the near-eye test already drops the ones the camera is inside.
+- So nothing "holds the whole map" per frame beyond the static vertex buffers; the culling is per batch / per
+  instance and already in the build, and the "zwykła gra" comparison holds: GTA2's own 2D renderer draws only the
+  blocks in its view box — our 3D view's batch cull is that same rule, in 3D.
+
+**What was changed this turn: a mesh's material look is precomputed.** With the temporary `REG2_3D_MESHTIME`
+instrumentation the walk's per-mesh cost at ~2 300 meshes in a colour pass was: material analysis 0.150 ms, uniform
+bookkeeping 0.188 ms, `CaptureModelDraw` 0.167 ms, and the per-instance head 0.049 ms — the material analysis being
+~25 strstr calls per mesh per pass on the same material name (`car_paint`, `car_lamp_rear`, `ped_shirt` …), * 3
+passes a frame (near shadow, reflection, colour) in both renderers.
+
+`GpuMesh::Look` (port/3D/models3d_draw.cpp) now carries the material's derived look — `mSpec`/`mShininess`,
+`mMatKind`, `mMetal`, `mSelfLit`, the beacon/glow/lamp-broken kind, the glass/bumper/wheel/plan-paint/pickup/grime
+flags, the car/ped/object colour slot — computed once per mesh in `BuildModel` by `ComputeGpuLook`, from the very
+same checks the loop ran inline (name substrings, the alpha translucency test, `PickupSpec`). The draw loop reads the
+struct instead.
+
+**Verification (equivalence).** A temporary dump (`REG2_3D_LOOKDBG`) printed the effective material uniforms
+(spec, shininess, metal, matKind, glass, grime, lampBroken, bumper, selfLit, planPaint, cloth, shadowPush, rimOn) of
+every mesh drawn in 25 s of a live street for the old (HEAD) and the new build: **530 (model, mesh) pairs, 528 in
+both runs, zero values differing**. `vkpost` day/night and the GL `shot` render the same scene.
+
+**Measured** (same `REG2_3D_MESHTIME`, colour pass at ~2 100–2 300 meshes): material 0.150 → **0.045 ms**, the mesh
+loop 0.61 → **0.42 ms**, the whole `Draw()` 0.68–0.78 → **0.47–0.51 ms** — ~0.19 ms off each colour pass, ~0.45 ms a
+frame across the three walk passes, in Vulkan-only (the capture walk) and in GL (the same loop + the GL draws).
+Instrumentation removed before the commit (both `REG2_3D_MESHTIME` and the temporary `REG2_3D_NOLAMPTEX` switch
+used to split the night shader cost).
+
+**Next** (left for the following turns): in the depth passes (near shadow — and each lamp tile at night) the walk
+still computes the whole colour/specular/glow material state and sends every fragment-only uniform, though the
+depth fragment branch reads only `uFade`, `uHasTexture`, `uSheet` (`models.frag.glsl`): a `colorPass` guard around
+the colour and glow block would cut the depth passes' per-mesh cost further; the remaining ~80 ns/mesh of uniform
+bookkeeping (`KeepUniform`) and ~70 ns/draw of `CaptureModelDraw` are the next items after that.

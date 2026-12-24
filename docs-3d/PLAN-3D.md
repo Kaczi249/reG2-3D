@@ -2176,3 +2176,15 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      bo półka koszulki (`torso[1] + 0.072`) nie skaluje się z `height_scale`: na buildzie 2 skóra wystawała 1.6 mm
      nad koszulkę. Skan 6 póz × 6 ubrań × 24 widoków: ped_000 / ped_158 / ped_316 czyste (zostało 15 px szpary
      nadgarstka w skoku). 34 156 tris, wierzchołki na swoich miejscach.
+
+749. Pytanie o culling w widoku 3D: już jest — świat per batch (GL: test 8 narożników pudełka o 5 płaszczyzn kamery;
+     Vulkan: najpierw sfera, potem pudełko): na `tp 90 96` w kadrze 4164 z 9817 batchy (5653 odrzuconych), modelki w
+     passie koloru testem sfery (za kamerą `zf < -rad`), kastery w passach głębi po pudełku światła / zasięgu latarni;
+     tylko karty sprite (97) nie mają testu frustum w passie koloru. Mapa trzymana jest raz jako statyczne bufory
+     wierzchołków, nie „na ramkę". Zmiana tej tury: `GpuMesh::Look` + `ComputeGpuLook` — wygląd materiału (spec,
+     shininess, matKind, metal, selfLit, flagi beacon/glow/glass/bumper/wheel/planPaint/pickup/grime, sloty kolorów)
+     liczony raz na mesh w `BuildModel` zamiast ~25 strstr na mesh na przejście. Weryfikacja: zrzut uniformów
+     (`REG2_3D_LOOKDBG`) stary vs nowy build — 528 par (model, mesh), 0 różnic. Pomiar (`REG2_3D_MESHTIME`, pass
+     koloru ~2100–2300 mesh): materiał 0.150 → 0.045 ms, pętla meshy 0.61 → 0.42 ms, cały `Draw()` 0.68–0.78 →
+     0.47–0.51 ms (~0.45 ms/ramkę przez 3 przejścia, Vulkan i GL). Zostaje: pominięcie uniformów fragmentu w passach
+     głębi (gałąź cienia czyta tylko `uFade`/`uHasTexture`/`uSheet`) i księgowość `KeepUniform`/`CaptureModelDraw`.
