@@ -11857,21 +11857,23 @@ def weld_body(dist=1e-5):
     tym samym położeniu i tym samym materiale (wierzchołek na styku dwóch materiałów zostaje: eksporter i tak
     rozdziela prymitywy po materiale) scala je w jeden ciągły płat, a jego normalne są uśredniane. Zwraca liczbę
     zespawnych wierzchołków."""
-    cell = 1.0 / dist
-    groups = {}
+    # Per material, `remove_doubles` (turn 832, the review): the old hash grid (round(v.co * 1/dist)) missed pairs whose
+    # coordinates straddle a cell boundary — two vertices 1e-9 apart either side of x = k/dist landed in different
+    # cells and stayed apart. A vertex shared by two materials is left to both (the exporter splits primitives per
+    # material anyway, and `unify_paint_normals` handles the paint/door seam).
+    by_mat = {}
     for v in bm.verts:
         mats = {f.material_index for f in v.link_faces}
         if len(mats) != 1:
             continue
-        key = (next(iter(mats)), round(v.co.x * cell), round(v.co.y * cell), round(v.co.z * cell))
-        groups.setdefault(key, []).append(v)
+        by_mat.setdefault(next(iter(mats)), []).append(v)
     welded = 0
-    for vs in groups.values():
+    for vs in by_mat.values():
         if len(vs) < 2:
             continue
-        target = vs[0]
-        bmesh.ops.weld_verts(bm, targetmap={v: target for v in vs[1:]})
-        welded += len(vs) - 1
+        before = len(bm.verts)
+        bmesh.ops.remove_doubles(bm, verts=vs, dist=dist)
+        welded += before - len(bm.verts)
     if welded:
         bm.verts.ensure_lookup_table()
         bm.edges.ensure_lookup_table()
@@ -11910,6 +11912,76 @@ bm.free()
 # keep their own flat faces. 40 degrees: the loft's arcs turn a few degrees a ring, its creases far more.
 me.set_sharp_from_angle(angle=math.radians(40.0))
 
+
+def unify_paint_normals(mesh, angle_deg=40.0):
+    """Normalne lakieru i lakierowanych drzwi liczone razem (turn 832, the review): glTF dzieli siatkę po
+    materiale, więc drzwi (`car_paint_door_N`) mają własne wierzchołki na tej samej krawędzi co lakier ciała — gdy
+    drzwi są zamknięte, wzdłuż szwu zostawała widoczna krawędź cienia, której na gładkiej burcie nie ma. Dla każdej
+    grupy wierzchołków w tym samym punkcie liczymy normalną ze wszystkich ścianek lakieru (drzwi włącznie) w granicy
+    `angle_deg`, więc szew cieniuje się jak jedna powierzchnia, a twarde krawędzie (kąt większy) zostają twarde.
+    Ustawiamy ją jako normalne pętli (`normals_split_custom_set`), żeby eksporter zapisał ją w NORMAL."""
+    cosang = math.cos(math.radians(angle_deg))
+    family = {PAINT} | set(range(DOOR_FIRST, DOOR_FIRST + 4)) | \
+        set(range(REAR_DOOR_L, REAR_DOOR_L + 4)) | set(range(REAR_DOOR_R, REAR_DOOR_R + 4))
+    loops = mesh.loops
+    current = [Vector(c.vector) for c in mesh.corner_normals]
+    mat_of_loop = [0] * len(loops)
+    for poly in mesh.polygons:
+        for li in range(poly.loop_start, poly.loop_start + poly.loop_total):
+            mat_of_loop[li] = poly.material_index
+    groups = {}
+    for li, loop in enumerate(loops):
+        if mat_of_loop[li] not in family:
+            continue
+        co = mesh.vertices[loop.vertex_index].co
+        key = (int(round(co.x * 1e5)), int(round(co.y * 1e5)), int(round(co.z * 1e5)))
+        groups.setdefault(key, []).append(li)
+    changed = 0
+    for idxs in groups.values():
+        if len(idxs) < 2 or len({mat_of_loop[li] for li in idxs}) < 2:
+            continue
+        # Loops at one point that shade as one surface: the connected groups of loops within `angle_deg` of each
+        # other (union-find), each given the average of its own members — so both sides of the seam get exactly the
+        # same normal (averaging each loop against its own neighbourhood left the two sides a hair apart).
+        parent = list(range(len(idxs)))
+
+        def find(a):
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            return a
+
+        for a in range(len(idxs)):
+            for b in range(a + 1, len(idxs)):
+                if current[idxs[a]].dot(current[idxs[b]]) >= cosang:
+                    ra, rb = find(a), find(b)
+                    if ra != rb:
+                        parent[rb] = ra
+        comps = {}
+        for a in range(len(idxs)):
+            comps.setdefault(find(a), []).append(a)
+        for members in comps.values():
+            if len(members) < 2:
+                continue
+            if len({mat_of_loop[idxs[a]] for a in members}) < 2:
+                continue
+            acc = Vector((0.0, 0.0, 0.0))
+            for a in members:
+                acc += current[idxs[a]]
+            if acc.length < 1e-6:
+                continue
+            acc.normalize()
+            for a in members:
+                current[idxs[a]] = acc.copy()
+                changed += 1
+    if changed:
+        mesh.normals_split_custom_set([tuple(n) for n in current])
+    return changed
+
+
+unified_n = unify_paint_normals(me)
+stage_done("normals")
+
 for name in MATERIALS:
     me.materials.append(bpy.data.materials[name])
 body = bpy.data.objects.new("Car", me)
@@ -11930,9 +12002,9 @@ if "FINISHED" not in (result or ()) or not os.path.isfile(glb_out) or os.path.ge
     raise SystemExit("%s: glTF export wrote nothing to %s (%s)" % (spec_path, glb_out, result))
 stage_done("export")
 print("built %s (%s/%s, %s) -> %s (%d faces, %d verts, zero-area %d, boundary %d, non-manifold %d, welded %d, "
-      "fit %.4f %.4f)" % (
+      "unified %d, fit %.4f %.4f)" % (
           spec_path, kind, style, spec.get("name", ""), glb_out, faces_n, verts_n, zero_area, boundary, non_manifold,
-          welded_n, fit_sx, fit_sy))
+          welded_n, unified_n, fit_sx, fit_sy))
 if _BUILD_STATS is not None:
     print("stats %s: %s (total %.2f s)" % (
         spec.get("name", ""), ", ".join("%s %.3f" % (name, secs) for name, secs in _BUILD_STATS),

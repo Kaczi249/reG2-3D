@@ -2821,3 +2821,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   0.680→0.709), luka SUPPORT wpn_6 1.95 → 1.39 mm; zdrowie: 0 otwartych / 0 odwróconych / 0 zdegenerowanych,
   kontaktowe krawędzie 21 (wpn_5, gładkie żebra) i 12 (wpn_9, kołnierz/puszka); w grze 139 modeli / 0 błędów;
   pickupy przebudowane (zielone, te same rozmiary), arkusz `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`.
+- 833: recenzja §4 → `weld_body` na `bmesh.ops.remove_doubles` per materiał + `unify_paint_normals` (normalne
+  lakieru i drzwi lakierowanych liczone razem, union-find po kącie 40°, `normals_split_custom_set`; na car_001
+  szew 23 pary identyczne + 8 załamań, „pomiędzy" 0); R1 (pierścienie domykające) wypróbowane i cofnięte
+  (801 chrome/paint itd. — detale na płaszczyźnie końca), R6 zmierzone (przód 3,30 cm / tył 2,19 cm przekroczenia
+  stopy; lamp 79, lamp_rear 74, bumper 73, trim 60), R10 (car_040) otwarte. Flota 553 710 trójkątów / 458 855
+  wierzchołków; bramka bez zmian (carcheck 83/0, intersect 58, overlaps 357). Pełny wpis w `docs-3d/CARS-PLAN.md`.

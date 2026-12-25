@@ -29470,3 +29470,15 @@ same geometry, the green paint and cell sizes of t745 untouched (`obj_200..210`,
 pickup row — weapons in hand not green, pickups green. Evidence sheet `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`
 (t808 | t832 per weapon) and `tools/models/weapon_sheet.py` renders; Gemini pack refreshed
 (`04_build_weapon.py`, `00_README.md`).
+
+## Turn 833 — R5 from the review: a real weld and one normal across the paint/door seam
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `weld_body` now uses `bmesh.ops.remove_doubles` per material (the hash
+grid missed pairs on cell boundaries); new `unify_paint_normals(me)` clusters the paint-family loops at one point
+(union-find, 40°) and writes the shared normal through `normals_split_custom_set` (car_001 seam: 23 identical
+pairs + 8 genuine creases, 0 in between; 16 951 loops over the fleet). R1 (rounded cap rings) tried and reverted
+with numbers (801 chrome/paint, 245 lamp/paint, 188 bumper/paint — the end-plane details are in the way); R6
+measured (end overshoot front 3.30 cm / rear 2.19 cm mean; lamp 79, lamp_rear 74, bumper 73, trim 60 cars); R10
+(car_040, 6 glass/paint pairs) still open. All 83 rebuilt: 553 710 tris / 458 855 verts; carcheck 83/0 (plan
+0.9572), --doors clean, overhang 0/83, --doubles 0, --overlaps 357, --intersect 58 pairs on 4 cars, --slivers
+20 629, test_build_car 39 ok + the pre-existing non-manifold FAILED.

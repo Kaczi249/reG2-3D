@@ -134,30 +134,51 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
   Cop Car: **bez płetw** (`fins=False` dla `style=="police"`), **bez chromowanych sztab na masce** (dwie
   `add_deck_plate` — refleksy sztuki). Medicar: `bonnet_top` 0.55 → **0.61** (vehicle_types.py + spec 034).
 
-### Po recenzji zewnętrznej (t831) — co zostało z recenzji
+### Po recenzji zewnętrznej — co zostało (stan po t833)
 
 Zrobione w t831: §1.2 „daszek" (kopuła pokryw), §2 i §3 przód lat 40./50. (anatomia, zwężenie maski, brak fade na
 nosie), §2.5 Cop Car (płetwy, chromowane sztaby), §3C Medicar `bonnet_top`, detalika na kopule (pady dachu,
 wipery, włazy APC).
+Zrobione w t833: **R5** (patrz niżej).
 
 Zostało (kolejność wg wartości):
 - **R1 — kopułowe zamknięcie końców loftu** (§1.1, §3B rounded_cap): zamiast płaskiego wachlarza `cap=True`
-  2–3 pierścienie domykające `smooth=True` (z zapasem na zderzak, żeby `fit_sprite_bounds` mógł przestać ściskać
-  oś Z). Dziś przód/tył to nadal płaska ściana na `stations_z[0]`/`[-1]`.
+  2–3 pierścienie domykające `smooth=True`. **Próba w t833 — cofnięta, z pomiarem**: pierścienie *wpuszczone*
+  (`CAP_RIM` 0.98/0.955, 4 mm) dały **801 `car_chrome/car_paint` + 245 `car_lamp/car_paint` + 188
+  `car_bumper/car_paint`** (car_001: 151 par vs 0; car_012: 766 par) — detale na płaszczyźnie końca (zderzaki,
+  tarcze, grille, lampy) stoją na obrysie sekcji końcowej i pierścienie kurczące obrys wchodzą w nie. Najpierw
+  trzeba przesadzić te detale na powierzchnię kopuły (jak pady dachu w t831), dopiero potem pierścienie.
+  Wersja „na zewnątrz" (§3B, Δz −0,008/−0,013) dodatkowo wychodzi poza stopę i wpada w `fit_sprite_bounds`.
 - **R2 — tub + greenhouse w jeden loft wielostrefowy** (§1.3): wspólna pętla pasa/podszybia zamiast dwóch
   przecinających się lofty (T-junctions na słupkach A/C).
 - **R3 — szyby i szwy drzwi wpuszczone** (§1.4): szyby inset 1,5 mm zamiast +2,2 mm, `add_door_seams` jako rowek
   V −1,5 mm zamiast paska +3,0 mm; `box()` z bevelem 2 mm (zderzaki, klamki, grille), płetwy jako wybrzuszenie
   przekroju zamiast `tri/quad`.
 - **R4 — profile bez RDP i bez kwantyzacji piksela** (§1.5, §4 cars.py): `simplify_profile` → adaptacyjne
-  próbkowanie krzywizną po splajnie, `row_half_widths` z interpolacją sub-pikselową alfy.
-- **R5 — `weld_body` na `remove_doubles` + normalne przez `car_paint`/`car_paint_door_*`** (§4); **R6 —
-  `fit_sprite_bounds` bez post-deformacji** (cofnąć stacje nosa/ogona o zderzak); **R7 — `hood_catwalk` dla
-  dwukolorowych masek** (gradient RGB zamiast ciemnego rowka — 12 pontoonów); **R8 — `nose_warp_z`** (cofnięcie
-  błotników w Z: `loft(warp_z=…)` wyłącza cięcie łuków, trzeba to rozdzielić); **R9 — `parts.details` filtr
-  refleksów** (odrzucać rozmyte plamy niskiego gradientu).
-- **R10 — car_040**: 6 par `car_glass/car_paint` — dolny wiersz szyby pod kopułą kanału (jedyny nowy `--intersect`
-  po t831).
+  próbkowanie krzywizną po splajnie, `row_half_widths` z interpolacją sub-pikselową alfy (wymaga zrzutu atlasów —
+  `car_body.json` nie ma na dysku).
+- **R5 — zrobione w t833**: `weld_body` przez `bmesh.ops.remove_doubles` per materiał (znika siatka haszująca
+  `round(v.co * 1/dist)`, która gubiła pary na granicy komórek); nowa `unify_paint_normals(me)` — normalne lakieru
+  i drzwi lakierowanych (`car_paint` + `car_paint_door_N` + tylne liście) liczone razem w grupie pętli w tym
+  samym punkcie (union-find po kącie 40°) i zapisane przez `normals_split_custom_set` w NORMAL. Na car_001 szew:
+  23 pary z normalną identyczną + 8 prawdziwych załamań (kąt > 40°), „pomiędzy" 0 (przed: 18 + 6).
+  Flota: 16 951 pętli ustawionych na 83 autach. **Zostaje** z §4: pełne liczenie normalnych z kopii powłoki
+  lakieru `normals_split_custom_set_from_vertices` (dziś tylko klastrowanie po kącie na styku).
+- **R6 — `fit_sprite_bounds` bez post-deformacji** (cofnąć stacje nosa/ogona o zderzak). **Pomiar w t833**
+  (sonda bez `fit`, 83 auta): przekroczenie stopy w osi Z — przód **3,30 cm** średnio (mediana 3,13), tył
+  **2,19 cm**; w X tylko 0,51 cm. Kto wychodzi (liczba aut, > 1 cm): `car_lamp` 79, `car_lamp_rear` 74,
+  `car_bumper` 73, `car_trim` 60 (z czego pociągi 5,5 cm — sprzęgi), `car_chrome` 38. Skutek dzisiejszy: strefa
+  8 % (4 cm) ściskana ~2× (`fit_sy` 0.48–0.56 na wszystkich autach). Krok: przesadzić te cztery klasy detali
+  o ich własne wysunięcie (liczony per detal, nie per auto) i dopiero włączyć `keep_z = 1.0`; wtedy `fit` znika.
+- **R7 — `hood_catwalk` dla dwukolorowych masek** (gradient RGB zamiast ciemnego rowka — 12 pontoonów;
+  pomiar wymaga atlasów).
+- **R8 — `nose_warp_z`** (cofnięcie błotników w Z: `loft(warp_z=…)` wyłącza cięcie łuków, trzeba to rozdzielić).
+- **R9 — `parts.details` filtr refleksów** (odrzucać rozmyte plamy niskiego gradientu).
+- **R10 — car_040 (Maurice)**: 6 par `car_glass/car_paint` — dolny wiersz szyby pod kopułą kadłuba przy podszybiu
+  (jedyny nowy `--intersect` po t831). Próby w t833: `floor` w `add_screen_glass_panel` (podnoszenie dolnych
+  wierszy szyby do `tub_mesh_lid_y`) — **odrzucone**: dało 28/43/76/68/24 par na 031/039/042/070/082; głębsza
+  podstawa kabiny (`-0,022`) — 040 6 → 8 par plus 7/9 par `car_paint/car_trim` na 049/062. Do zrobienia od
+  właściwej strony: dolny wiersz szyby na podszybiu w `screen_panel` (albo `allow_at` przy krawędzi podszybia).
 
 **Nie ruszać bez nowego pomiaru** (sprawdzone w t827): dalsze bloby `parts.details` ponad obecne 1–2/auto — to
 refleksy sztuki (chrom tnący lakier: 24/10/10 par na 060/067/068); lusterka z `parts.mirrors` 1:1 (szerokości do
@@ -12301,5 +12322,47 @@ overhang 0/83; `--doubles` 0; `--overlaps` 357 (same); `--intersect` **58 pairs 
 cowl — the one new pair set, left as R10); `--slivers` 20 248 → 20 630. `test_build_car.py`: its one `FAILED`
 (non-manifold 12 on car 001) is identical on the pre-turn builder (verified with the HEAD copy of build_car.py).
 Car 012: 6240 → 7640 tris; 34: 6847 → 7945 tris.
+
+
+
+### Turn 833 — R5 from the review: a real weld and one normal across the paint/door seam
+
+This turn took the review's §4 point (`weld_body` hash grid + normals through the door materials) and measured the
+two other review items that need numbers before they can be done (R1 rounded caps, R6 footprint fit).
+
+**`weld_body` → `bmesh.ops.remove_doubles` per material.** The old hash grid keyed on
+`round(v.co * 1/dist)`; two vertices 1e-9 apart either side of a cell boundary landed in different cells and stayed
+apart. Now the vertices whose faces are all one material go through `remove_doubles(dist=1e-5)` per material (a
+vertex shared by two materials is still left alone). Fleet: 94 228 welded vertices (unchanged count — the grid was
+mostly right, the boundary pairs are what it missed); 83 models rebuilt.
+
+**`unify_paint_normals(me)`.** glTF splits the mesh per material, so a closed door (`car_paint_door_N`) has its own
+vertices along the very edge the body's paint has, and each side averaged only its own faces — a shading crease ran
+along every door seam. After `set_sharp_from_angle(40°)` the builder now groups the paint-family loops
+(`car_paint`, the four `car_paint_door_N`, the rear door leaves) that sit at one point, clusters them by angle
+(union-find, 40°) and gives every loop of a cluster the cluster's average normal, written through
+`normals_split_custom_set` into NORMAL. Measured on car_001: the seam now has 23 pairs with an identical normal and
+8 genuine creases (angle > 40°, the belt shoulder and the door's bottom edge), 0 pairs "in between" (before: 18
+identical, 6 in between, 8 creases). 16 951 loops set over the 83 cars.
+
+**R1 tried and reverted (with numbers).** A recessed rim (`CAP_RIM` 0.98/0.955, 4 mm deep) on the loft's end caps
+turned the nose/tail walls in — and cut into every detail that stands on the end plane: 801 `car_chrome/car_paint`,
+245 `car_lamp/car_paint`, 188 `car_bumper/car_paint` pairs (car_001 went 0 → 151, car_012 → 766). Those details
+would have to be re-seated onto the dome first (as the roof pads were in t831). Documented in the plan under R1.
+
+**R6 measured (probe without the fit, 83 cars).** The end overshoot beyond the sprite footprint: front mean
+**3.30 cm** (median 3.13), rear mean **2.19 cm**, x only 0.51 cm. Who overshoots (> 1 cm, cars): `car_lamp` 79,
+`car_lamp_rear` 74, `car_bumper` 73, `car_trim` 60 (trains 5.5 cm, the couplings), `car_chrome` 38. That is why
+`fit_sprite_bounds` squeezes the outer 8 % (4 cm) of every car by ~2× (`fit_sy` 0.48–0.56): re-seating those four
+detail classes by their own protrusion is the step that lets the fit be switched off (plan R6).
+
+**R10 (car_040, 6 `car_glass/car_paint` pairs).** Tried lifting the screen's bottom rows to the body lid
+(`floor=` in `add_screen_glass_panel`) — rejected: 28/43/76/68/24 pairs on 031/039/042/070/082; a deeper cabin
+base (-0.022) made 040 6 → 8 plus paint/trim on 049/062. Reverted; stays open in the plan.
+
+**Numbers (all 83 rebuilt).** 553 710 triangles, 458 855 vertices (was 553 711 / 458 902 — the weld pass removed 47
+vertices), `carcheck.py` **83 / 0** (plan mean 0.9572), `--doors` clean, overhang 0/83, `--doubles` 0, `--overlaps`
+357, `--intersect` 58 pairs on 4 cars (17: 16, 22: 16, 30: 16, 40: 10 — unchanged from t831), `--slivers` 20 629,
+`test_build_car.py` 39 ok + the one pre-existing non-manifold `FAILED` (12, identical on HEAD).
 
 
