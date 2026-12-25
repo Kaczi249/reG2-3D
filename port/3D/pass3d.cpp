@@ -1,5 +1,6 @@
 #include "pass3d.hpp"
 
+#include "cull3d.hpp"
 #include "reg2_shaders_text.hpp"
 // Turn 831: the world's environment cube map (PortScene::EnvCubeMap) and the shared water map.
 #include "scene_shader.hpp"
@@ -1423,6 +1424,8 @@ const GLFuncs& Funcs()
 void SetCamera(const Camera& camera)
 {
     sCamera = camera;
+    // Turn 871: every pass culls by this view — the frustum and occlusion tests read it (cull3d.hpp).
+    PortCull3D::SetView(camera);
 }
 
 const Camera& GetCamera()

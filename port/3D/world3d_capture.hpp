@@ -80,6 +80,10 @@ void MarkGeometryCells(unsigned char* pBits, size_t size);
 // blocks the player without being drawn can be pointed at.
 void SetHoleBits(const unsigned char* pBits, size_t size);
 
+// Turn 871: the occluder cells for the occlusion grid — a flat solid block with every storey below it solid and
+// drawn (the bake's solid bits without the holes, and without ramps, diagonals or partial blocks). Same grid layout.
+void SetMassBits(const unsigned char* pBits, size_t size);
+
 // The cells the fallback floor may cover: a solid cell whose lid the map actually paints. An invisible collision
 // cell (a lid with no tile) is not a hole to fill, and painting one put a grey slab on the street.
 void SetFloorBits(const unsigned char* pBits, size_t size);

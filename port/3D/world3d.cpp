@@ -1,6 +1,8 @@
 #include "world3d.hpp"
 #include "worldmap3d.hpp"
 
+#include "cull3d.hpp"
+
 #include "reg2_shaders_text.hpp"
 // reG2-3D: the shader core both views share (lighting, water, fog)
 #include "scene_shader.hpp"
@@ -451,6 +453,51 @@ int sDebugBuilt;  // 0 not yet, 1 done: the cells only change on a re-bake
 int sDebugMode;   // 0 cells with no geometry, 1 every batch by its state
 // Each batch's last frame: 0 unknown, 1 drawn, 2 dropped by the view, 3 no texture.
 std::vector<unsigned char> sBatchState;
+
+// Turn 871: the culling hierarchy. The level's batches grouped by the 32-cell cell their centres fall in (the grid
+// the bake clustered by): a cluster's box is the union of its batches' boxes, so a pass tests a few dozen cluster
+// boxes first and only the batches of the clusters it could see. sClusterBatches holds the batch indices grouped by
+// cluster (sClusters[c].mFirst .. mFirst + mCount).
+struct Cluster
+{
+    float mMin[3];
+    float mMax[3];
+    float mCentre[3];
+    float mRadius; // half the box's diagonal
+    int mFirst;
+    int mCount;
+};
+std::vector<Cluster> sClusters;
+std::vector<int> sClusterBatches;
+std::vector<unsigned short> sBatchCluster;
+int sClusterGridShift = 5;
+
+// Turn 871: the occluders of the screen-space occlusion test: the map's solid mass (the bake's mass bits: a flat
+// block with every storey below it solid — a building body, not a deck over open air), greedy-meshed into boxes once
+// per bake. A box's side is capped at 8 cells so its far depth stays local to its silhouette.
+struct Occluder
+{
+    float mMin[3];
+    float mMax[3];
+    float mCentre[3];
+    float mRadius;
+};
+std::vector<Occluder> sOccluders;
+bool sOccludersBuilt;
+// A bit per cell per level (256x256x8), from the bake (SetMassBits).
+std::vector<unsigned char> sMassBits;
+
+// The per-view cull state: the view it was built for, the cluster visibility and the occlusion grid (PortCull3D).
+// Built by EnsureViewCull once per view (the camera changes: a new frame, the reflection's mirror camera).
+PortCull3D::View sCullView;
+bool sCullViewValid;
+std::vector<unsigned char> sClusterView;   // 1 = the cluster's box is in the view
+std::vector<unsigned char> sClusterShadow; // 1 = the cluster's box is in the shadow pass's reach (one pass)
+// Last view cull's numbers (REG2_3D_STATS line, REG2_3D_CULLDBG).
+int sCullClustersVisible;
+int sCullOccluders;
+double sCullMs;
+int sOccludedBatches;
 
 PortShader::Program sProgram;
 PortPass3D::LightUniforms sLight;
@@ -1107,6 +1154,12 @@ void SetHoleBits(const unsigned char* pBits, size_t size)
 int Holes()
 {
     return sHoleCount;
+}
+
+void SetMassBits(const unsigned char* pBits, size_t size)
+{
+    sMassBits.assign(pBits, pBits + size);
+    sOccludersBuilt = false;
 }
 
 int HoleCells(int* pXYZ, int max)
@@ -1776,6 +1829,13 @@ void Reset(bool sameLevel)
     sByTexture.clear();
     sBatches.clear();
     sBatchState.clear();
+    // Turn 871: the culling hierarchy belongs to the batches: rebuilt with them.
+    sClusters.clear();
+    sClusterBatches.clear();
+    sBatchCluster.clear();
+    sClusterView.clear();
+    sClusterShadow.clear();
+    sCullViewValid = false;
     sDebugBuilt = 0;
     for (int i = 0; i < 3; i++)
     {
@@ -2385,6 +2445,10 @@ void BuildTileRelief(TileLoader loader)
         }
     }
 }
+
+// Turn 871: defined below, next to the view cull they serve.
+void BuildClusters();
+void BuildOccluders();
 
 bool Build(const GLFuncs& gl, TileLoader loader)
 {
@@ -3018,6 +3082,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         vertices += sBatches[i].mVertexCount;
     }
     sBatchState.assign(sBatches.size(), 0);
+    // Turn 871: the view cull's cluster grid matches the bake's, and the batches' cluster index and boxes are built
+    // here, once, for every pass that culls them.
+    sClusterGridShift = kClusterShift;
+    BuildClusters();
     fprintf(stderr, "[render3d] world: %d triangles, %d batches from %d tiles (%d skipped), %d vertices\n",
             sTriangleCount, static_cast<int>(sBatches.size()), TilesUploaded, skipped, vertices);
     if (const char* pBatch = getenv("REG2_3D_BATCHDBG"))
@@ -3848,6 +3916,342 @@ bool WaterVisible()
     return false;
 }
 
+// REG2_3D_NOCLUSTER=1: comparison switch — the cluster gates off, the per-batch tests alone (what the draws did
+// before the hierarchy), so the gate's saving can be measured against the same frame.
+bool ClusterGatesOff()
+{
+    static const bool sOff = getenv("REG2_3D_NOCLUSTER") != nullptr;
+    return sOff;
+}
+
+// Turn 871: the culling hierarchy, built once with the batches: the level's batches grouped by the cell their
+// centres fall in (the grid the bake clustered by — a 32-cell cell holds a tile, 12-40 batches). Cluster boxes are
+// the union of their batches' boxes, so a pass tests a few hundred cluster boxes instead of ten thousand batch boxes.
+void BuildClusters()
+{
+    sClusters.clear();
+    sClusterBatches.clear();
+    sBatchCluster.assign(sBatches.size(), 0);
+    if (sBatches.empty())
+    {
+        return;
+    }
+    struct Group
+    {
+        float mMin[3];
+        float mMax[3];
+        std::vector<int> mBatches;
+    };
+    std::map<int, Group> groups;
+    for (size_t i = 0; i < sBatches.size(); i++)
+    {
+        const Batch& b = sBatches[i];
+        const int cx = static_cast<int>(floorf(b.mCentre[0])) >> sClusterGridShift;
+        const int cy = static_cast<int>(floorf(b.mCentre[1])) >> sClusterGridShift;
+        const int key = ((cy & 0xFFF) << 12) | (cx & 0xFFF);
+        std::map<int, Group>::iterator it = groups.find(key);
+        if (it == groups.end())
+        {
+            Group g;
+            for (int a = 0; a < 3; a++)
+            {
+                g.mMin[a] = b.mMin[a];
+                g.mMax[a] = b.mMax[a];
+            }
+            g.mBatches.push_back(static_cast<int>(i));
+            groups.insert(std::make_pair(key, g));
+        }
+        else
+        {
+            Group& g = it->second;
+            for (int a = 0; a < 3; a++)
+            {
+                g.mMin[a] = b.mMin[a] < g.mMin[a] ? b.mMin[a] : g.mMin[a];
+                g.mMax[a] = b.mMax[a] > g.mMax[a] ? b.mMax[a] : g.mMax[a];
+            }
+            g.mBatches.push_back(static_cast<int>(i));
+        }
+    }
+    sClusters.reserve(groups.size());
+    for (std::map<int, Group>::const_iterator it = groups.begin(); it != groups.end(); ++it)
+    {
+        const Group& g = it->second;
+        Cluster c;
+        for (int a = 0; a < 3; a++)
+        {
+            c.mMin[a] = g.mMin[a];
+            c.mMax[a] = g.mMax[a];
+            c.mCentre[a] = (g.mMin[a] + g.mMax[a]) * 0.5f;
+        }
+        const float dx = c.mMax[0] - c.mMin[0], dy = c.mMax[1] - c.mMin[1], dz = c.mMax[2] - c.mMin[2];
+        c.mRadius = 0.5f * sqrtf(dx * dx + dy * dy + dz * dz);
+        c.mFirst = static_cast<int>(sClusterBatches.size());
+        c.mCount = static_cast<int>(g.mBatches.size());
+        const unsigned short index = static_cast<unsigned short>(sClusters.size());
+        for (size_t k = 0; k < g.mBatches.size(); k++)
+        {
+            sClusterBatches.push_back(g.mBatches[k]);
+            sBatchCluster[static_cast<size_t>(g.mBatches[k])] = index;
+        }
+        sClusters.push_back(c);
+    }
+    sCullViewValid = false;
+    sClusterShadow.clear();
+    if (getenv("REG2_3D_CULLDBG"))
+    {
+        fprintf(stderr, "[cull] %d batches in %d clusters\n", static_cast<int>(sBatches.size()),
+                static_cast<int>(sClusters.size()));
+    }
+}
+
+// Turn 871: the occluders — the map's solid mass (the bake's mass bits: a flat block sitting on solid ground, so a
+// block's body and not its roof, a bridge deck or a ramp), greedy-meshed into boxes once per bake. A box's side is
+// capped at 8 cells: a wall run of 40 cells would give one box whose far corner depth is 40 cells away, and the
+// occlusion grid stores one depth per screen tile — a box has to be local for its depth to mean anything.
+void BuildOccluders()
+{
+    sOccludersBuilt = true;
+    sOccluders.clear();
+    if (sMassBits.size() * 8u != 8u * 256u * 256u)
+    {
+        return;
+    }
+    std::vector<unsigned char> used(8u * 256u * 256u, 0);
+    const auto mass = [&](int x, int y, int z) {
+        const size_t index = (static_cast<size_t>(z) * 256u + static_cast<size_t>(y)) * 256u + static_cast<size_t>(x);
+        return (sMassBits[index >> 3] & (1u << (index & 7))) != 0 && !used[index];
+    };
+    const int kMaxSide = 8;
+    for (int z = 0; z < 8; z++)
+    {
+        for (int y = 0; y < 256; y++)
+        {
+            for (int x = 0; x < 256; x++)
+            {
+                if (!mass(x, y, z))
+                {
+                    continue;
+                }
+                int x1 = x;
+                while (x1 + 1 < 256 && x1 + 1 - x < kMaxSide && mass(x1 + 1, y, z))
+                {
+                    x1++;
+                }
+                int y1 = y;
+                for (;;)
+                {
+                    if (y1 + 1 >= 256 || y1 + 1 - y >= kMaxSide)
+                    {
+                        break;
+                    }
+                    bool full = true;
+                    for (int xx = x; xx <= x1 && full; xx++)
+                    {
+                        full = mass(xx, y1 + 1, z);
+                    }
+                    if (!full)
+                    {
+                        break;
+                    }
+                    y1++;
+                }
+                int z1 = z;
+                for (;;)
+                {
+                    if (z1 + 1 >= 8 || z1 + 1 - z >= kMaxSide)
+                    {
+                        break;
+                    }
+                    bool full = true;
+                    for (int yy = y; yy <= y1 && full; yy++)
+                    {
+                        for (int xx = x; xx <= x1 && full; xx++)
+                        {
+                            full = mass(xx, yy, z1 + 1);
+                        }
+                    }
+                    if (!full)
+                    {
+                        break;
+                    }
+                    z1++;
+                }
+                for (int zz = z; zz <= z1; zz++)
+                {
+                    for (int yy = y; yy <= y1; yy++)
+                    {
+                        for (int xx = x; xx <= x1; xx++)
+                        {
+                            used[(static_cast<size_t>(zz) * 256u + static_cast<size_t>(yy)) * 256u + static_cast<size_t>(xx)] = 1;
+                        }
+                    }
+                }
+                Occluder oc;
+                oc.mMin[0] = static_cast<float>(x);
+                oc.mMin[1] = static_cast<float>(y);
+                oc.mMin[2] = static_cast<float>(z);
+                oc.mMax[0] = static_cast<float>(x1 + 1);
+                oc.mMax[1] = static_cast<float>(y1 + 1);
+                oc.mMax[2] = static_cast<float>(z1 + 1);
+                for (int a = 0; a < 3; a++)
+                {
+                    oc.mCentre[a] = (oc.mMin[a] + oc.mMax[a]) * 0.5f;
+                }
+                const float dx = oc.mMax[0] - oc.mMin[0], dy = oc.mMax[1] - oc.mMin[1], dz = oc.mMax[2] - oc.mMin[2];
+                oc.mRadius = 0.5f * sqrtf(dx * dx + dy * dy + dz * dz);
+                sOccluders.push_back(oc);
+            }
+        }
+    }
+    if (getenv("REG2_3D_CULLDBG"))
+    {
+        fprintf(stderr, "[cull] occluders: %d boxes of solid mass\n", static_cast<int>(sOccluders.size()));
+    }
+}
+
+// Turn 871: the per-view cull state, built once for a view: which clusters the view can see, and the occlusion grid
+// (PortCull3D) the solid mass fills. A pass then asks the cluster gate per batch and the grid for what the mass
+// covers. The view changes every frame the camera moves, so the grid is rebuilt with it; the cost is the cluster
+// box tests and the occluders the view holds (REG2_3D_CULLDBG prints the numbers).
+void EnsureViewCullForView(const PortCull3D::View& view)
+{
+    if (sCullViewValid && PortCull3D::SameView(view, sCullView))
+    {
+        return;
+    }
+    sCullView = view;
+    sCullViewValid = true;
+    sClusterView.clear();
+    sCullClustersVisible = 0;
+    sCullOccluders = 0;
+    sCullMs = 0.0;
+    PortCull3D::OcclusionReset(view);
+    if (!view.mValid)
+    {
+        return;
+    }
+    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    sClusterView.assign(sClusters.size(), 0);
+    for (size_t c = 0; c < sClusters.size(); c++)
+    {
+        const Cluster& cl = sClusters[c];
+        if (PortCull3D::BoxInView(view, cl.mMin, cl.mMax, cl.mRadius))
+        {
+            sClusterView[c] = 1;
+            sCullClustersVisible++;
+        }
+    }
+    if (PortCull3D::OcclusionEnabled())
+    {
+        if (!sOccludersBuilt)
+        {
+            BuildOccluders();
+        }
+        for (size_t i = 0; i < sOccluders.size(); i++)
+        {
+            const Occluder& oc = sOccluders[i];
+            if (!PortCull3D::SphereInView(view, oc.mCentre, oc.mRadius))
+            {
+                continue;
+            }
+            PortCull3D::OcclusionAddOccluder(oc.mMin, oc.mMax);
+        }
+        sCullOccluders = PortCull3D::OccludersAdded();
+    }
+    sCullMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+void EnsureViewCull()
+{
+    EnsureViewCullForView(PortCull3D::CurrentView());
+}
+
+void EnsureViewCullFor(const float eye[3], const float right[3], const float up[3], const float fwd[3], float tanX,
+                       float tanY)
+{
+    // The Vulkan shot carries its own copy of the frame's camera rows; its view is built here, and the cull state
+    // is the same one the GL passes read (the view is the frame's own, so it is rebuilt only when it changes).
+    const PortCull3D::View& current = PortCull3D::CurrentView();
+    PortCull3D::View view = current;
+    for (int i = 0; i < 3; i++)
+    {
+        view.mEye[i] = eye[i];
+        view.mRight[i] = right[i];
+        view.mUp[i] = up[i];
+        view.mFwd[i] = fwd[i];
+    }
+    view.mTanX = tanX > 1e-4f ? tanX : 1e-4f;
+    view.mTanY = tanY > 1e-4f ? tanY : 1e-4f;
+    view.mValid = true;
+    if (PortCull3D::SameView(view, current))
+    {
+        EnsureViewCull();
+        return;
+    }
+    EnsureViewCullForView(view);
+}
+
+// The GL shadow passes' cluster gate: a cluster whose box is entirely outside the light's reach cannot cast into the
+// map (the shadow map is a box around the light's centre, the sun's pass a 96-cell one, a lamp's its own pool).
+void PrepareShadowClustersBox(const float centre[3], float reach)
+{
+    sClusterShadow.assign(sClusters.size(), 0);
+    if (!(reach > 0.0f))
+    {
+        std::fill(sClusterShadow.begin(), sClusterShadow.end(), static_cast<unsigned char>(1));
+        return;
+    }
+    const float reach2 = reach * reach;
+    for (size_t c = 0; c < sClusters.size(); c++)
+    {
+        const Cluster& cl = sClusters[c];
+        float distance2 = 0.0f;
+        for (int a = 0; a < 3; a++)
+        {
+            const float clamped = centre[a] < cl.mMin[a] ? cl.mMin[a]
+                                                         : (centre[a] > cl.mMax[a] ? cl.mMax[a] : centre[a]);
+            const float d = clamped - centre[a];
+            distance2 += d * d;
+        }
+        sClusterShadow[c] = distance2 > reach2 ? 0 : 1;
+    }
+}
+
+// The Vulkan shadow passes' gate: that pass tests a batch by its centre against reach + the batch's radius, so the
+// cluster gate has to keep every cluster whose centre is within reach + the widest radius the cluster can hold (its
+// diagonal), or it would drop a batch the pass itself kept.
+void PrepareShadowClustersSphere(const float centre[3], float reach)
+{
+    sClusterShadow.assign(sClusters.size(), 0);
+    for (size_t c = 0; c < sClusters.size(); c++)
+    {
+        const Cluster& cl = sClusters[c];
+        const float dx = cl.mCentre[0] - centre[0];
+        const float dy = cl.mCentre[1] - centre[1];
+        const float dz = cl.mCentre[2] - centre[2];
+        const float limit = reach + 2.0f * cl.mRadius;
+        sClusterShadow[c] = dx * dx + dy * dy + dz * dz > limit * limit ? 0 : 1;
+    }
+}
+
+bool BatchInViewCluster(int index)
+{
+    if (sClusterView.empty() || index < 0 || static_cast<size_t>(index) >= sBatchCluster.size())
+    {
+        return true;
+    }
+    return sClusterView[sBatchCluster[static_cast<size_t>(index)]] != 0;
+}
+
+bool BatchInShadowCluster(int index)
+{
+    if (sClusterShadow.empty() || index < 0 || static_cast<size_t>(index) >= sBatchCluster.size())
+    {
+        return true;
+    }
+    return sClusterShadow[sBatchCluster[static_cast<size_t>(index)]] != 0;
+}
+
 void Draw(const GLFuncs& gl)
 {
     if (sBatches.empty() || !sProgram.mOk)
@@ -3886,6 +4290,17 @@ void Draw(const GLFuncs& gl)
         const bool shadowCull = camera.mValid && !sNoCullDepth;
         const PortPass3D::Vec3 shadowCentre = lampPass ? PortPass3D::LampShadowCentre() : PortPass3D::ShadowCentre();
         const float shadowReach = lampPass ? PortPass3D::LampShadowReach() : PortPass3D::ShadowExtent() + 8.0f;
+        // Turn 871: the cluster gate first: one test drops the whole cluster of a batch that is out of the light's
+        // reach. This path tests a batch by its centre against the reach plus its own radius, so the gate uses the
+        // same rule (a cluster is kept when its centre is within the reach plus twice its own diagonal — the batch
+        // rule with the widest radius a cluster can hold).
+        const float shadowCentreArray[3] = {shadowCentre.mX, shadowCentre.mY, shadowCentre.mZ};
+        if (shadowCull)
+        {
+            PrepareShadowClustersSphere(shadowCentreArray, shadowReach);
+        }
+        const bool clusterShadowOn =
+            sClusterBatches.size() == sBatches.size() && !sClusterShadow.empty() && !ClusterGatesOff();
         // Turn 612: the top-down 3D frame is the game's own 2D picture — the faces the bake added (collision
         // walls, road slabs, undersides) do not exist there, not even as shadow casters.
         // Turn 629: REG2_3D_NOBAKE=1 hides every face the bake added in the 3D view too (read every frame, so the
@@ -3903,6 +4318,11 @@ void Draw(const GLFuncs& gl)
             }
             if (shadowCull)
             {
+                if (clusterShadowOn && !sClusterShadow[sBatchCluster[i]])
+                {
+                    culled++;
+                    continue;
+                }
                 const Batch& batch = sBatches[i];
                 const float dx = batch.mCentre[0] - shadowCentre.mX;
                 const float dy = batch.mCentre[1] - shadowCentre.mY;
@@ -4105,8 +4525,24 @@ void Draw(const GLFuncs& gl)
     const PortPass3D::Vec3 shadowCentre = lampPass ? PortPass3D::LampShadowCentre() : PortPass3D::ShadowCentre();
     const float shadowReach = lampPass ? PortPass3D::LampShadowReach() : PortPass3D::ShadowExtent() + 8.0f;
     const float lightEye[3] = {shadowCentre.mX, shadowCentre.mY, shadowCentre.mZ};
-    const float tanX = camera.mTanHalfFov * camera.mAspect;
-    const float tanY = camera.mTanHalfFov;
+    // Turn 871: the view's cluster visibility and its occlusion grid, and the shadow passes' own cluster gate. The
+    // reflection pass keeps its reach test (the mirror holds only what the water shows) and no occlusion grid.
+    const bool viewPass = cull && !reflectionPass;
+    if (viewPass)
+    {
+        EnsureViewCull();
+    }
+    if (shadowCull)
+    {
+        PrepareShadowClustersBox(lightEye, shadowReach);
+    }
+    const bool clusterOn = sClusterBatches.size() == sBatches.size() && !ClusterGatesOff();
+    const bool clusterViewOn = viewPass && clusterOn && !sClusterView.empty();
+    const bool clusterShadowOn = shadowCull && clusterOn && !sClusterShadow.empty();
+    // The top-down 3D frame is the game's own 2D picture: its camera is an isometric projection, not a perspective
+    // one, so a screen depth order between cells does not exist there and the grid is kept out of it.
+    const bool occludeOn = viewPass && PortCull3D::OcclusionActive() && !PortPass3D::TopDownFrame();
+    int occluded = 0;
     int drawn = 0;
     int culled = 0;
     static const bool sStats = getenv("REG2_3D_STATS") != nullptr;
@@ -4213,6 +4649,11 @@ void Draw(const GLFuncs& gl)
         }
         if (shadowCull)
         {
+            if (clusterShadowOn && !sClusterShadow[sBatchCluster[i]])
+            {
+                culled++;
+                continue;
+            }
             const Batch& batch = sBatches[i];
             float nearest[3];
             for (int a = 0; a < 3; a++)
@@ -4234,6 +4675,11 @@ void Draw(const GLFuncs& gl)
         }
         else if (cull)
         {
+            if (clusterViewOn && !sClusterView[sBatchCluster[i]])
+            {
+                culled++;
+                continue;
+            }
             const Batch& batch = sBatches[i];
             // Turn 773: the far cut (WorldFarCut, REG2_3D_WORLDFAR): a box whose nearest point is past the reach is
             // dropped. SceneFog fades into the sky's own colour just before it, so nothing goes visibly missing.
@@ -4259,28 +4705,18 @@ void Draw(const GLFuncs& gl)
             // outside ONE of the view's planes. A wall running along the edge of the screen, a floor the camera stands
             // on, or a box that contains the eye all keep their corners spread over several planes, so they stay;
             // testing the centre alone threw exactly those away, which is what left holes where walls should be.
-            float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
-            for (int corner = 0; corner < 8; corner++)
+            // Turn 871: the test now lives in PortCull3D with a sphere pre-test in front of the corners.
+            if (!PortCull3D::BoxInView(PortCull3D::CurrentView(), batch.mMin, batch.mMax, batch.mRadius))
             {
-                const float px = (corner & 1) ? batch.mMax[0] : batch.mMin[0];
-                const float py = (corner & 2) ? batch.mMax[1] : batch.mMin[1];
-                const float pz = (corner & 4) ? batch.mMax[2] : batch.mMin[2];
-                const float rx = px - eye[0];
-                const float ry = py - eye[1];
-                const float rz = pz - eye[2];
-                const float forward = rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ;
-                const float side = rx * camera.mRight.mX + ry * camera.mRight.mY + rz * camera.mRight.mZ;
-                const float above = rx * camera.mUp.mX + ry * camera.mUp.mY + rz * camera.mUp.mZ;
-                nearest = forward > nearest ? forward : nearest;
-                rightmost = forward * tanX - side > rightmost ? forward * tanX - side : rightmost;
-                leftmost = forward * tanX + side > leftmost ? forward * tanX + side : leftmost;
-                topmost = forward * tanY - above > topmost ? forward * tanY - above : topmost;
-                bottommost = forward * tanY + above > bottommost ? forward * tanY + above : bottommost;
+                culled++;
+                continue;
             }
-            const float kMargin = 0.05f;
-            if (nearest < -batch.mRadius || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
-                bottommost < -kMargin)
+            // Turn 871: the occlusion grid: the solid mass between the eye and the batch's box. The grid holds, per
+            // screen tile, the nearest depth any occluder covers, and a box is dropped only when EVERY tile its
+            // projection touches holds something nearer — a wall a pixel wide at the box's edge keeps the box.
+            if (occludeOn && PortCull3D::BoxOccluded(batch.mMin, batch.mMax, batch.mRadius))
             {
+                occluded++;
                 culled++;
                 continue;
             }
@@ -4480,16 +4916,32 @@ void Draw(const GLFuncs& gl)
         static double sTotalMs;
         static int sFrames;
         static int sBatchTotal;
+        static int sOccludedTotal;
+        static int sClustersTotal;
+        static double sCullTotal;
+        static int sOccludersTotal;
         const double ms =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - statsStart).count();
         sTotalMs += ms;
         sBatchTotal += drawn;
+        sOccludedTotal += occluded;
+        sClustersTotal += sCullClustersVisible;
+        sOccludersTotal += sCullOccluders;
+        sCullTotal += sCullMs;
         if (++sFrames >= 60)
         {
-            fprintf(stderr, "[render3d] stats: world draw %.2f ms/frame, %.0f batches/frame\n",
-                    sTotalMs / sFrames, static_cast<double>(sBatchTotal) / sFrames);
+            fprintf(stderr,
+                    "[render3d] stats: world draw %.2f ms/frame, %.0f batches/frame, %.0f occluded by mass, "
+                    "cull %.3f ms/frame (%d of %d clusters in view, %d occluder boxes)\n",
+                    sTotalMs / sFrames, static_cast<double>(sBatchTotal) / sFrames,
+                    static_cast<double>(sOccludedTotal) / sFrames, sCullTotal / sFrames, sClustersTotal / sFrames,
+                    static_cast<int>(sClusters.size()), sOccludersTotal / sFrames);
             sTotalMs = 0.0;
             sBatchTotal = 0;
+            sOccludedTotal = 0;
+            sClustersTotal = 0;
+            sOccludersTotal = 0;
+            sCullTotal = 0.0;
             sFrames = 0;
         }
     }

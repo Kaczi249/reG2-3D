@@ -545,6 +545,11 @@ bool Bake()
     // The cells that block the player but have nothing drawn in them; the debug view draws them as boxes.
     static unsigned char sHoleBits[256 * 256 * 8 / 8];
     memset(sHoleBits, 0, sizeof(sHoleBits));
+    // Turn 871: the occluder cells of the occlusion grid (World3D::SetMassBits), and the cells the capture drew
+    // geometry in (the hole pass below needs them too).
+    static unsigned char sMassBits[256 * 256 * 8 / 8];
+    memset(sMassBits, 0, sizeof(sMassBits));
+    static unsigned char sGeometryBits[256 * 256 * 8 / 8];
     int lidded = 0;
     int liddedWithoutGeometry = 0;
     int blanksWithoutGeometry = 0;
@@ -1219,7 +1224,6 @@ bool Bake()
     }
     // Which solid cells have nothing drawn in them: telemetry and the debug view's hole boxes, never geometry.
     {
-        static unsigned char sGeometryBits[256 * 256 * 8 / 8];
         PortWorld3D::MarkGeometryCells(sGeometryBits, sizeof(sGeometryBits));
         int holes = 0;
         int paintable = 0;
@@ -1244,6 +1248,270 @@ bool Bake()
         }
         fprintf(stderr, "[render3d] solid cells with no geometry at all: %d, of which %d have a lid the map paints\n",
                 holes, paintable);
+        // Turn 871: the occluder cells of the screen-space occlusion grid (world3d.cpp BuildOccluders meshes them
+        // into boxes). The grid stores, per screen tile, the depth of an occluder box whose projected silhouette
+        // covers the whole tile, so a cell may only be an occluder when its cube is the geometry the map draws
+        // there. The map's block data does not give that per cell (a building's lower storeys are wall blocks with
+        // no lid; a bridge deck is a lidded block over open air), so it is built as a closure over the block grid:
+        //   flat:   a flat block (a ramp, a diagonal or a partial block leaves part of its cell empty), with the
+        //           capture's geometry in the cell, at a level from 2 (the first storey over the street) up — the
+        //           street plane at level 1 is the floor the eye is always above and never occludes anything, and its
+        //           cells are one huge open sheet the side rule would strip anyway;
+        //   up:     the cell's top face is a lid the renderer paints, or the cell above is up — a wall-only storey
+        //           of a building stands under the storey that carries the roof;
+        //   down:   up, and (above level 2) the cell below is down — so a roof on pillars or a block over a map
+        //           hole is not mass. Level 2 is the ground storey: the map leaves the street block under a building
+        //           empty, the building's block sits at z=2 on the ground plane and the eye is never below it;
+        //   closed: the cell's cube is not open to the air on any side — every side whose neighbour at the same
+        //           level is not mass carries a wall face tile in the block itself (the renderer draws a block's own
+        //           faces). One pass against the snapshot the down pass left: iterating would strip a whole building
+        //           behind a single missing wall face (a ramp beside a roof), and the measured set without it culled
+        //           a visible batch at the far view.
+        // The result is a set of cubes whose every outward face (all but the buried bottom) is drawn geometry, so
+        // the hull of any of them lies on the picture. Measured on this level: 6 203 cells of the 72 743 solid ones,
+        // 1 086 boxes after the greedy mesh; 84 of 5 787 batches drawn in a wide street view drop behind them.
+        const auto bitGet = [](const unsigned char* bits, size_t cell) {
+            return (bits[cell >> 3] & (1u << (cell & 7))) != 0;
+        };
+        const auto bitSet = [](unsigned char* bits, size_t cell) {
+            bits[cell >> 3] |= static_cast<unsigned char>(1u << (cell & 7));
+        };
+        const auto bitClear = [](unsigned char* bits, size_t cell) {
+            bits[cell >> 3] &= static_cast<unsigned char>(~(1u << (cell & 7)));
+        };
+        const auto cellOf = [](int x, int y, int level) {
+            return (static_cast<size_t>(level) * 256u + static_cast<size_t>(y)) * 256u + static_cast<size_t>(x);
+        };
+        static unsigned char sUpBits[256 * 256 * 8 / 8];
+        static unsigned char sMassBitsWork[256 * 256 * 8 / 8];
+        memset(sUpBits, 0, sizeof(sUpBits));
+        memset(sMassBitsWork, 0, sizeof(sMassBitsWork));
+        // flat + up, from the top down
+        for (int klevel = 7; klevel >= 2; klevel--)
+        {
+            for (int ky = 0; ky < 256; ky++)
+            {
+                for (int kx = 0; kx < 256; kx++)
+                {
+                    const size_t cell = cellOf(kx, ky, klevel);
+                    if (!bitGet(sGeometryBits, cell))
+                    {
+                        continue;
+                    }
+                    const gmp_block_info* pBlock = gMap_0x370->GetBlockOrNull(static_cast<u8>(kx), static_cast<u8>(ky),
+                                                                              static_cast<u8>(klevel));
+                    if (!pBlock)
+                    {
+                        continue;
+                    }
+                    const u8 shape = GET_SLOPE_BITS(pBlock->mSlopeType);
+                    if (shape != 0 && shape != 0xFC)
+                    {
+                        continue;
+                    }
+                    const bool lid = bitGet(sSolidBits, cell) && !bitGet(sHoleBits, cell);
+                    const bool above = klevel < 7 && bitGet(sUpBits, cellOf(kx, ky, klevel + 1));
+                    if (lid || above)
+                    {
+                        bitSet(sUpBits, cell);
+                    }
+                }
+            }
+        }
+        // down: the storeys under a roof become mass only when every storey from the ground storey up is there
+        for (int klevel = 2; klevel <= 7; klevel++)
+        {
+            for (int ky = 0; ky < 256; ky++)
+            {
+                for (int kx = 0; kx < 256; kx++)
+                {
+                    const size_t cell = cellOf(kx, ky, klevel);
+                    if (!bitGet(sUpBits, cell))
+                    {
+                        continue;
+                    }
+                    if (klevel == 2 || bitGet(sMassBitsWork, cellOf(kx, ky, klevel - 1)))
+                    {
+                        bitSet(sMassBitsWork, cell);
+                    }
+                }
+            }
+        }
+        static const int kSideDx[4] = {-1, 1, 0, 0};
+        static const int kSideDy[4] = {0, 0, 1, -1};
+        if (getenv("REG2_3D_CULLDBG"))
+        {
+            int byNeighbours[5] = {0, 0, 0, 0, 0};
+            int openSides = 0, openWithFace = 0, openNoFace = 0;
+            for (int ky = 0; ky < 256; ky++)
+            {
+                for (int kx = 0; kx < 256; kx++)
+                {
+                    const size_t cell = cellOf(kx, ky, 2);
+                    if (!bitGet(sMassBitsWork, cell))
+                    {
+                        continue;
+                    }
+                    int n = 0;
+                    for (int side = 0; side < 4; side++)
+                    {
+                        const int nx = kx + kSideDx[side], ny = ky + kSideDy[side];
+                        const bool nb = nx >= 0 && ny >= 0 && nx < 256 && ny < 256 &&
+                                        bitGet(sMassBitsWork, cellOf(nx, ny, 2));
+                        if (nb)
+                        {
+                            n++;
+                            continue;
+                        }
+                        openSides++;
+                        const gmp_block_info* pB = gMap_0x370->GetBlockOrNull(static_cast<u8>(kx), static_cast<u8>(ky), 2);
+                        const u16 face = !pB ? 0
+                                             : (side == 0 ? pB->mLeft
+                                                          : (side == 1 ? pB->mRight
+                                                                       : (side == 2 ? pB->mBottom : pB->mTop)));
+                        if ((face & block_face::tile_idx_mask) != 0)
+                        {
+                            openWithFace++;
+                        }
+                        else
+                        {
+                            openNoFace++;
+                        }
+                    }
+                    byNeighbours[n]++;
+                }
+            }
+            fprintf(stderr, "[cull] lvl2 up cells by mass-neighbours: %d %d %d %d %d; open %d (face %d, none %d)\n",
+                    byNeighbours[0], byNeighbours[1], byNeighbours[2], byNeighbours[3], byNeighbours[4], openSides,
+                    openWithFace, openNoFace);
+            if (getenv("REG2_3D_CULLDBG")[0] == '2')
+            {
+                for (int ky = 92; ky < 116; ky++)
+                {
+                    char row[64];
+                    for (int kx = 34; kx < 58; kx++)
+                    {
+                        const size_t cell = cellOf(kx, ky, 2);
+                        const gmp_block_info* pB = gMap_0x370->GetBlockOrNull(static_cast<u8>(kx), static_cast<u8>(ky), 2);
+                        char c = '.';
+                        if (bitGet(sMassBitsWork, cell))
+                        {
+                            c = '#';
+                        }
+                        else if (bitGet(sUpBits, cell))
+                        {
+                            c = '?';
+                        }
+                        else if (pB)
+                        {
+                            const u8 sh = GET_SLOPE_BITS(pB->mSlopeType);
+                            c = (sh == 0 || sh == 0xFC) ? 'f' : 's';
+                            if (!bitGet(sGeometryBits, cell))
+                            {
+                                c = (c == 'f') ? 'F' : 'S';
+                            }
+                        }
+                        row[kx - 34] = c;
+                    }
+                    row[24] = 0;
+                    fprintf(stderr, "[cullmap] y=%d %s\n", ky, row);
+                }
+            }
+        }
+        // closed: every side whose neighbour at the same level is not mass (as the down pass left it) has to carry a
+        // wall face tile in the block itself. One pass against a snapshot: iterating to a fixed point would strip
+        // the whole building behind a single missing wall face.
+        static unsigned char sMassSnapshot[256 * 256 * 8 / 8];
+        memcpy(sMassSnapshot, sMassBitsWork, sizeof(sMassSnapshot));
+        for (int klevel = 2; klevel <= 7; klevel++)
+        {
+            for (int ky = 0; ky < 256; ky++)
+            {
+                for (int kx = 0; kx < 256; kx++)
+                {
+                    const size_t cell = cellOf(kx, ky, klevel);
+                    if (!bitGet(sMassBitsWork, cell))
+                    {
+                        continue;
+                    }
+                    const gmp_block_info* pBlock =
+                        gMap_0x370->GetBlockOrNull(static_cast<u8>(kx), static_cast<u8>(ky), static_cast<u8>(klevel));
+                    if (!pBlock)
+                    {
+                        bitClear(sMassBitsWork, cell);
+                        continue;
+                    }
+                    for (int side = 0; side < 4; side++)
+                    {
+                        const int nx = kx + kSideDx[side];
+                        const int ny = ky + kSideDy[side];
+                        if (nx >= 0 && ny >= 0 && nx < 256 && ny < 256 &&
+                            bitGet(sMassSnapshot, cellOf(nx, ny, klevel)))
+                        {
+                            continue;
+                        }
+                        // MapRenderer: mLeft is the -x side drawn at gXCoord, mRight the +x side at gXCoord+1,
+                        // mBottom the +y side at gYCoord+1, mTop the -y side.
+                        const u16 face = side == 0 ? pBlock->mLeft
+                                                   : (side == 1 ? pBlock->mRight
+                                                                : (side == 2 ? pBlock->mBottom : pBlock->mTop));
+                        if ((face & block_face::tile_idx_mask) == 0)
+                        {
+                            bitClear(sMassBitsWork, cell);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        int mass = 0;
+        for (size_t cell = 0; cell < 8u * 256u * 256u; cell++)
+        {
+            if (bitGet(sMassBitsWork, cell))
+            {
+                bitSet(sMassBits, cell);
+                mass++;
+            }
+        }
+        fprintf(stderr, "[render3d] occlusion mass cells: %d of %d solid cells\n", mass, lidded);
+        if (getenv("REG2_3D_CULLDBG"))
+        {
+            int solidPerLevel[8] = {0};
+            int flatPerLevel[8] = {0};
+            int massPerLevel[8] = {0};
+            for (int klevel = 0; klevel < 8; klevel++)
+            {
+                for (int ky = 0; ky < 256; ky++)
+                {
+                    for (int kx = 0; kx < 256; kx++)
+                    {
+                        const size_t cell =
+                            (static_cast<size_t>(klevel) * 256u + static_cast<size_t>(ky)) * 256u + static_cast<size_t>(kx);
+                        if ((sSolidBits[cell >> 3] & (1u << (cell & 7))) == 0)
+                        {
+                            continue;
+                        }
+                        solidPerLevel[klevel]++;
+                        const gmp_block_info* pBlock = gMap_0x370->GetBlockOrNull(static_cast<u8>(kx), static_cast<u8>(ky),
+                                                                                  static_cast<u8>(klevel));
+                        const u8 shape = pBlock ? GET_SLOPE_BITS(pBlock->mSlopeType) : 0;
+                        if (shape == 0 || shape == 0xFC)
+                        {
+                            flatPerLevel[klevel]++;
+                        }
+                        if ((sMassBits[cell >> 3] & (1u << (cell & 7))) != 0)
+                        {
+                            massPerLevel[klevel]++;
+                        }
+                    }
+                }
+            }
+            for (int klevel = 0; klevel < 8; klevel++)
+            {
+                fprintf(stderr, "[cull] level %d: %d solid, %d flat, %d mass\n", klevel, solidPerLevel[klevel],
+                        flatPerLevel[klevel], massPerLevel[klevel]);
+            }
+        }
     }
     // Turn 662: the map editor's fill data (tools/editor3d) — a plain English CSV read at runtime, so a fix is an
     // edit to the data file and needs no rebuild. One row per face to paint, columns by name, any order:
@@ -1776,6 +2044,7 @@ bool Bake()
     }
     PortWorld3D::SetSolidBits(sSolidBits, sizeof(sSolidBits));
     PortWorld3D::SetHoleBits(sHoleBits, sizeof(sHoleBits));
+    PortWorld3D::SetMassBits(sMassBits, sizeof(sMassBits));
     gZCoord = savedZ;
     fprintf(stderr,
             "[render3d] geometry check: %d lidded blocks, %d without geometry; %d faces without geometry, %d empty "

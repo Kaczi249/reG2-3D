@@ -1,5 +1,8 @@
 #include "models3d_draw.hpp"
 
+#include "cull3d.hpp"
+#include "world3d.hpp"
+
 #include "reg2_shaders_text.hpp"
 #include "scene_shader.hpp"
 #if defined(REG2_VK3D)
@@ -9594,6 +9597,17 @@ void Draw(const GLFuncs& gl)
                     gl.glUniform1f(sSpritePlain, 1.0f);
                 }
             }
+            // Turn 871: the colour pass's cards get the view's frustum test (a card off the screen was drawn for
+            // nothing — the game's own sprites are culled by its 2D range, the 3D cards were not) and, in the 3D
+            // view, the occlusion grid: a card wholly behind solid mass. The top-down cards are the game's 2D
+            // picture and keep the game's own visibility. The depth passes keep their light-based cull below.
+            const PortCull3D::View& spriteView = PortCull3D::CurrentView();
+            if (!depthPass)
+            {
+                PortWorld3D::EnsureViewCull();
+            }
+            const bool occludeCards = !depthPass && !topDownCards && !PortPass3D::TopDownFrame() &&
+                                      !PortPass3D::ReflectionClipOn() && PortCull3D::OcclusionActive();
             // A sprite stand-in that is dissolving out during the 2D <-> 3D view change (Instance::mFade < 1) is
             // blended and writes no depth, so the model fading in over it is not cut by the card.
             bool fadeBlend = false;
@@ -9634,6 +9648,23 @@ void Draw(const GLFuncs& gl)
                                                       instance.mSpriteHeight * instance.mSpriteHeight) +
                                         0.25f;
                     if (dx * dx + dy * dy + dz * dz < reach * reach)
+                    {
+                        continue;
+                    }
+                }
+                // The top-down frame is the game's own 2D picture: its projection is isometric, not the perspective
+                // view the camera holds, so the cards keep the game's own visibility there.
+                if (!depthPass && !PortPass3D::TopDownFrame() && spriteView.mValid)
+                {
+                    // The card's quad box (its half diagonal) against the view, then the solid mass in front of it.
+                    const float halfSize = 0.5f * sqrtf(instance.mSpriteWidth * instance.mSpriteWidth +
+                                                        instance.mSpriteHeight * instance.mSpriteHeight);
+                    const float cardCentre[3] = {instance.mX, instance.mY, instance.mZ};
+                    if (!PortCull3D::SphereInView(spriteView, cardCentre, halfSize))
+                    {
+                        continue;
+                    }
+                    if (occludeCards && PortCull3D::SphereOccluded(cardCentre, halfSize))
                     {
                         continue;
                     }
@@ -9787,6 +9818,14 @@ void Draw(const GLFuncs& gl)
     gl.glGetIntegerv(GL_VIEWPORT, viewport);
     const int viewportH = viewport[3] > 0 ? viewport[3] : 0;
     const bool colorPass = !shadowPass && !lampPass;
+    // Turn 871: the view cull's occlusion grid, built for this view if the world draw has not made it yet (in the
+    // Vulkan-only frame the GL world pass does not run).
+    if (colorPass)
+    {
+        PortWorld3D::EnsureViewCull();
+    }
+    const bool sOccludeModels = colorPass && !PortPass3D::TopDownFrame() && !PortPass3D::ReflectionClipOn() &&
+                                PortCull3D::OcclusionActive();
     static const bool sSpriteTexture = getenv("REG2_3D_SPRITETEX") != NULL;
     static const bool sPlanTexture = getenv("REG2_3D_NOPLANTEX") == NULL;
     const PortPass3D::Camera& viewCam = PortPass3D::GetCamera();
@@ -10031,6 +10070,16 @@ void Draw(const GLFuncs& gl)
                     const float tanY = viewCam.mTanHalfFov;
                     const float tanX = tanY * viewCam.mAspect;
                     if (fabsf(xr) > zmax * tanX + rad || fabsf(yu) > zmax * tanY + rad)
+                    {
+                        visible = false;
+                    }
+                }
+                // Turn 871: the occlusion grid — the body wholly behind the solid mass in front of it (a car or a
+                // body in the street behind a building's corner, a model on the far side of a wall).
+                if (visible && sOccludeModels)
+                {
+                    const float bodyCentre[3] = {wx, wy, wz};
+                    if (PortCull3D::SphereOccluded(bodyCentre, rad))
                     {
                         visible = false;
                     }

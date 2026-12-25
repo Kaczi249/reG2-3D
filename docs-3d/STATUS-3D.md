@@ -9198,6 +9198,16 @@ session plan).** Items 31–37 below are older and still open.
     Phase B = issues with no PR (#200, #178, #171, #172, #140, #168, #228 on the 3D layer), Phase C = the other
     24 feature PRs (take/defer/decline). Nothing merged yet.
 
+42. **OPEN (turn 875) — occlusion culling is cost neutral at the current batch granularity.** The screen-space grid
+    (`port/3D/cull3d.cpp`) and the cluster gate drop 84 of 5 787 batches (1.5 %) in a wide street view, against
+    0.045 ms of grid rebuild a frame while the camera moves; in Vulkan the drops break the contiguous-tile merges
+    (1 917 -> 1 945 draws). A batch is a tile's faces over a 32-cell cluster, so its box rarely fits inside a hidden
+    region. To make occlusion pay: split the batches finer (per tile, or per face group inside a tile) — a bake change
+    that has to be weighed against the GL draw call count (a draw is ~1 us) — or occlude in the vertex/index range
+    of a batch (the Vulkan path merges draws anyway). The mass cells are computed in `world3d_bake.cpp` (6 203 of
+    72 743 solid cells, 1 086 boxes); a level whose roofs are closed differently may want that revisited
+    (`REG2_3D_CULLDBG=1` prints the per-level counts).
+
 ### Notes carried over (turn 259 and later)
 
 - **Top-down water still needs a real verification**: the water flag now comes from the tile number
@@ -30699,3 +30709,60 @@ picture. Bar details (rubber strip to 0.81, guards 0.46, indicators 0.80) all st
 stretch. Gate: carcheck **83 / 0**, plan 0.9574, `--intersect` **30**, `--overlaps` **373**, `--slivers` **20 502**,
 `--doubles` 0, `test_build_car` 39 ok; 75 models, fleet 552 440 -> **559 496 tri** (+7 056), 458 300 ->
 **464 128 vert**.
+
+## Turn 875 — frustum + occlusion culling in one place (PortCull3D), cluster gate, screen-space occlusion grid
+
+What was wrong: the frustum test lived inline in the world draw (8 corners, ~5 800 batches a frame at a wide view)
+and the models pass had its own copy; the sprite cards of the 3D view had **no** frustum test at all; and nothing
+tested occlusion — everything in the view was drawn, including the streets and buildings behind a block.
+
+New `port/3D/cull3d.hpp/.cpp` (`PortCull3D`, added to `port/cmake3d.cmake`): the view (eye + basis + tanX/tanY,
+stored by `PortPass3D::SetCamera`), `SphereInView` (3 dot products, rejects only what the box test rejects) and
+`BoxInView` (sphere pre-test + the exact 8-corner test, the same margin 0.05 as before), and the occlusion grid:
+96 x 54 screen tiles; an occluder box marks only the tiles its projected **convex hull** covers *entirely*, with the
+depth of its farthest corner; an occludee box is dropped only when **every** tile of its projected rect holds an
+occluder whose far corner is nearer than the box's nearest corner (margin 0.05). Occluder boxes are shrunk by
+0.03 cells (the bake lifts an edited face by 0.02) — the hull can then only be smaller than the solid body.
+
+`port/3D/world3d.cpp`: the batches are grouped by the bake's own 32-cell cluster (`BuildClusters`: 9 866 batches in
+64 clusters, cluster box = union of its batches' boxes); `EnsureViewCull()` builds once per view the cluster
+visibility (`BoxInView` per cluster: 44 of 64 in view at a wide street view) and the occlusion grid.
+`BuildOccluders()` greedy-meshes the mass cells (max 8 cells a side) once per bake: measured 6 203 cells of the
+72 743 solid ones → **1 086 boxes**. `world3d_bake.cpp` computes the mass cells as a closure over the block grid
+(flat block, captured geometry, level >= 2; **up** = lid drawn or the cell above is up; **down** = up and the cell
+below is down, the ground storey excepted; **closed** = every side whose neighbour is not mass carries a wall face
+tile in the block itself). Two measured corrections on the way: the mass must start at level 2 (level 1 is the
+street plane, one open sheet that the side rule strips to nothing, and the map leaves the block under a building
+empty), and the side rule is **one pass against a snapshot** — iterating to a fixed point strips a whole building
+behind one missing wall face and culled a visible batch at the far view (A/B: 10 505 px > 64 before, 0 px after).
+
+Where the tests now run: the world's view pass (cluster gate, `BoxInView`, `BoxOccluded`), the GL and Vulkan
+shadow/lamp passes (cluster gates: nearest point of the cluster box within the reach for GL's nearest-point rule,
+centre within reach + 2 x the cluster's diagonal for the centre + radius rule of the depth path and the Vulkan
+pass — the wrong one of the two dropped shadow casters at yaw 90/180: a global ~940 000 px, <= 32 diff; 0 px with
+the right rule), the Vulkan colour pass (cluster gate + `BoxOccluded`, not in the reflection shot), the models
+(instances: `SphereOccluded` after the frustum test) and the sprite cards (a new `SphereInView` + `SphereOccluded`
+in the colour pass). The occlusion grid is **off in the top-down frame** (`TopDownFrame()`): that picture is the
+game's own isometric projection, so a perspective screen depth does not exist there (it changed 48 % of the 2D
+picture before the switch was added; the cards also keep no frustum test there, 0 px after). `REG2_3D_OCCLUSION=0`
+turns the grid off, `REG2_3D_NOCLUSTER=1` the cluster gates (both read at runtime / at start for A/B).
+
+Measured (hidden run, 2560 x 1440, tp 44.5 102, hour 12, wide view pitch -0.45 dist 9, 5 787 batches drawn):
+
+| | batches/frame | world draw | cull (grid build) | CPU ms/frame |
+|---|---|---|---|---|
+| `REG2_3D_NOCLUSTER=1`, occlusion off | 5 787 | 0.44-0.48 ms | 0.001 ms | 14.1 / 14.8 / 17.3 |
+| cluster gate, occlusion off | 5 787 | 0.44-0.45 ms | 0.002 ms | 14.5 / 15.5 / 17.5 |
+| cluster gate + occlusion | 5 703 (84 dropped) | 0.40-0.46 ms | 0.045-0.059 ms (598 occluder boxes) | 13.1 / 14.5 / 17.4 |
+
+Vulkan (`[vk3d] world:`): occlusion off 1 917 draws (5 787 batches in view of 9 866); on **5 703 batches (84
+occluded) -> 1 945 draws** — the drops break the contiguous-tile merges, so the draw count goes up a little; CPU
+6.56 / 6.56 / 7.58 vs 6.40 / 6.98 / 7.67 ms/frame (noise). The occlusion grid therefore comes out **cost neutral**
+at this batch granularity (a batch is a whole tile's faces over a 32-cell cluster, so its box rarely fits inside a
+hidden region): 84 of 5 787 = 1.5 % of the draws, against 0.045 ms of grid rebuild a frame while the camera moves.
+It is left on (correct and neutral); the win would need a finer batch granularity, which is a bake change.
+
+Correctness A/B with `REG2_3D_OCCLUSION` toggled in one process at one game time (`glworld` / `vkworld` pictures,
+16 views: 4 yaws, looking down/up, far, a second location, night, top-down): on/off difference equals the off/off
+frame-to-frame noise on every view (e.g. yaw 0: 0 px; far: 0 px; down: 0 px; Vulkan yaw 0: 46 550 vs 47 285 px
+noise). Top-down 2D: 0 px. No crash in GL or Vulkan through tpp -> 2d -> tpp and a teleport.

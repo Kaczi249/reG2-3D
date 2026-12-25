@@ -3037,3 +3037,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   **tylko wysokości** belki na ostatnich 12 % (`end_scale = 1 − 0.48 t²`). Wersja zwężająca też głębokość spadła
   w planie (0,9574 -> 0,9570, 14 Eddy 0.9887 -> 0.9862); tylko-wysokość trzyma plan co do 1e-6. 75 modeli, +7 056 tri;
   carcheck 83/0, plan 0,9574, `--intersect` 30, `--overlaps` 373, `--slivers` 20 502, `--doubles` 0.
+- 875 (3D silnik): frustum i occlusion culling w jednym miejscu (`port/3D/cull3d.*`, `PortCull3D`): widok +
+  test sfery/pudełka 8 narożników, siatka okluzji 96 x 54 (maski = wypukłe powłoki rzutów brył masy, głębokość
+  najdalszego narożnika; chowa tylko pudełko w całości za bliższą masą), bramka klastrów 32-komórkowych
+  (44 z 64 w widoku) i moc (6 203 z 72 743 komórek, 1 086 pudełek). Siatka off w widoku top-down (izometryczny
+  rzut 2D). A/B on/off = szum klatek na 16 widokach (GL i Vulkan). Bilans: 84 z 5 787 batchy mniej (1,5 %),
+  koszt siatki 0.045 ms/klatkę — neutralnie; zysk wymaga drobniejszych batchy (bake). Przełączniki:
+  `REG2_3D_OCCLUSION=0`, `REG2_3D_NOCLUSTER=1`.

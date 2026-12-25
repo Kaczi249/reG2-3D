@@ -49,6 +49,28 @@ bool WaterInView();
 // Turn 597: whether that water is actually unoccluded (WaterInView only tests the view volume).
 bool WaterVisible();
 
+// Turn 871: the view cull (cluster visibility + the occlusion grid of PortCull3D) built once per view; the world
+// draw, the model draw and the Vulkan shot call this before they read the cluster gates below.
+void EnsureViewCull();
+// The same for a view that is not PortCull3D::CurrentView(): the Vulkan shot builds the view from its own frame
+// rows (the camera it renders with), so the cluster gate and the occlusion grid match that camera.
+void EnsureViewCullFor(const float eye[3], const float right[3], const float up[3], const float fwd[3], float tanX,
+                       float tanY);
+// The cluster gate: false when the batch's 32-cell cluster is wholly outside the view. Still true when the gates are
+// not built (before the first Build, or with the culling off), so a caller never drops everything by asking early.
+bool BatchInViewCluster(int index);
+// REG2_3D_NOCLUSTER=1: the cluster gates off (comparison switch), the per-batch tests alone.
+bool ClusterGatesOff();
+// The shadow passes' own cluster gate: prepared per pass from the light's centre and its reach.
+// PrepareShadowClustersBox: the GL passes' rule (nearest point of the cluster's box within the reach).
+// PrepareShadowClustersSphere: the Vulkan pass's rule (the pass tests a batch centre against reach + its radius).
+void PrepareShadowClustersBox(const float centre[3], float reach);
+void PrepareShadowClustersSphere(const float centre[3], float reach);
+bool BatchInShadowCluster(int index);
+// The occluder cells: a bit per cell per level, as SetSolidBits takes: a flat solid block sitting on solid ground
+// (a building body, not a roof or a bridge deck). The occlusion grid is built from them.
+void SetMassBits(const unsigned char* pBits, size_t size);
+
 int Triangles();
 int TileCount();
 // Drops the baked world; with `sameLevel` its uploaded tiles stay, for a level of which only some blocks changed.

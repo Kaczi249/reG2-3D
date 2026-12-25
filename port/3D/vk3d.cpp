@@ -6,6 +6,7 @@
 // against the GL one before the world and the models move over.
 #include "pass3d.hpp"
 #include "world3d.hpp"
+#include "cull3d.hpp"
 #include "scene_shader.hpp"
 // V2 (docs-3d/VULKAN-3D.md): the captured model draws and the retained model meshes they name.
 #include "models3d.hpp"
@@ -4764,10 +4765,25 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const bool bakeHiddenVk = pNoBakeVk != nullptr && *pNoBakeVk != '\0' && atoi(pNoBakeVk) != 0;
     const bool topDownBatches =
         (PortPass3D::TopDownFrame() && getenv("REG2_3D_TOPDOWNBAKE") == nullptr) || bakeHiddenVk;
+    // Turn 871: the view's cluster visibility and occlusion grid, built for the shot's own camera rows (the shot
+    // carries its own copy of the frame's camera). The reflection shot keeps its reach test: its camera is the
+    // mirror of the frame's, which is not the view the grid and the clusters were tested against.
+    const bool viewCullOn = !params.mReflectionMode && !PortWorld3D::ClusterGatesOff();
+    if (viewCullOn)
+    {
+        PortWorld3D::EnsureViewCullFor(eye, right, up, fwd, tanX, tanY);
+    }
+    // The top-down 3D frame is the game's own 2D picture (an isometric projection): no screen depth order there.
+    const bool occludeOn = viewCullOn && PortCull3D::OcclusionActive() && !PortPass3D::TopDownFrame();
+    int occludedBatches = 0;
     for (int i = 0; i < batchCount; i++)
     {
         const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
         if (topDownBatches && batch.mBake)
+        {
+            continue;
+        }
+        if (viewCullOn && !PortWorld3D::BatchInViewCluster(i))
         {
             continue;
         }
@@ -4835,6 +4851,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         if (!sNoCull && (nearest < -batch.mRadius || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
                          bottommost < -kMargin))
         {
+            continue;
+        }
+        // Turn 871: the occlusion grid: the batch's box wholly behind the solid mass between it and the eye.
+        if (occludeOn && PortCull3D::BoxOccluded(batch.mMin, batch.mMax, batch.mRadius))
+        {
+            occludedBatches++;
             continue;
         }
         // Turn 797: mVertices may be null once the CPU copies were dropped after the upload; the vertex count and the
@@ -6070,6 +6092,14 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             const bool bakeHiddenVkS = pNoBakeVkS != nullptr && *pNoBakeVkS != '\0' && atoi(pNoBakeVkS) != 0;
             const bool topDownShadow =
                 (PortPass3D::TopDownFrame() && getenv("REG2_3D_TOPDOWNBAKE") == nullptr) || bakeHiddenVkS;
+            // Turn 871: the cluster gate first: a cluster whose whole box is out of the pass's reach drops its
+            // batches in one test (the rule keeps every batch this pass's own centre test would keep: reach + the
+            // cluster's diagonal covers reach + the batch's radius).
+            const bool clusterShadow = cull && !PortWorld3D::ClusterGatesOff();
+            if (clusterShadow)
+            {
+                PortWorld3D::PrepareShadowClustersSphere(pCentre, reach);
+            }
             for (int i = 0; i < batchCount; i++)
             {
                 const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
@@ -6079,6 +6109,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 }
                 if (cull)
                 {
+                    if (clusterShadow && !PortWorld3D::BatchInShadowCluster(i))
+                    {
+                        continue;
+                    }
                     // The GL path's own cull (world3d.cpp Draw): the batch's centre must lie inside the map's box
                     // plus the 8-cell margin plus the batch's own radius. Turn 343: it was the nearest point of the
                     // box against the reach alone, which dropped whole batches at the edge of the top-down view's
@@ -6996,9 +7030,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     (void)freshModelTextures;
     if (PerShotLog())
     {
-        fprintf(stderr, "[vk3d] %s: %d draws (%d batches in view of %d), %d tiles\n",
+        fprintf(stderr, "[vk3d] %s: %d draws (%d batches in view of %d, %d occluded by mass), %d tiles\n",
                 params.mReflectionMode ? "reflection" : "world", static_cast<int>(draws.size()), visibleBatches,
-                batchCount, tileCount);
+                batchCount, occludedBatches, tileCount);
     }
     bool ok = true;
     const auto readbackStart = std::chrono::steady_clock::now();
