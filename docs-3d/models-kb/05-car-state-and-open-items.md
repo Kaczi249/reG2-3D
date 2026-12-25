@@ -50,10 +50,10 @@ checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 | `--doors` | clean |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **4 pairs** (19 before t900, 45 at t888, 131 before that, 373 at t884) |
-| `--slivers` | **20 055** (20 426 at t889, 20 516 at t888; −371 from the t900 screen arc) |
+| `--slivers` | **20 207** (20 055 at t900, 20 426 at t889, 20 516 at t888; +152 from the t902 full-rake screens) |
 | `--doubles` | **0** |
 | `test_build_car.py` | 39 ok + pre-existing non-manifold 12 on car_001 |
-| fleet triangles / vertices | **564 918 / 468 885** (t900) |
+| fleet triangles / vertices | **573 066 / 473 188** (t902; 564 918 / 468 885 at t900) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
@@ -79,11 +79,13 @@ ramp 1 (3), hatch 2 (54), none 2 (42 d2/d3 — no art).
 
 Ordered by value; the detailed text (with the numbers) is in the plan.
 
-1. **P6 — the windscreen arc — done in t900.** The plan band is measured for a table-placed band too (share ≥ 0.18
-   + `coherent`), the pane's `arc` profile (six shares, cumulative max) reshapes the three-box cabin's front rings
-   and the pane itself: 33 cars carry an arc (32 built — the train cab is excluded), the Panto, Sports Limousine and
-   Taxi from a synthetic band. Still open: the same arc for the *rear* screen (`rear_band` has no profile), and the
-   onebox/cabbox screens (vans/trucks) use `windscreen_arc` only through `glass_band_params`.
+1. **P6 — the windscreen arc — done in t900, the screen fills the rake in t902.** The plan band is measured for a
+   table-placed band too (share ≥ 0.18 + `coherent`), the pane's `arc` profile (six shares, cumulative max) reshapes
+   the three-box cabin's front rings and the pane itself: 33 cars carry an arc (32 built — the train cab is
+   excluded), the Panto, Sports Limousine and Taxi from a synthetic band. In t902 the pane runs the **whole rake**
+   (`ws_glass_end = roof_front`, was 80 %), so the band's widest rows are glass (46 models). Still open: the same
+   arc for the *rear* screen (`rear_band` has no profile; `rw_glass_start` stays 0.82) and the onebox/cabbox screens
+   (`ws_t1 = 0.74` of the rake in build_onebox; the bubble keeps 0.80).
 2. **P7 — the rest of the coplanar overlaps** (4 pairs listed above): 072 1, 073 1, 074 2 (the wrecks).
 3. **P8 — Open items in STATUS-3D.md that touch cars**:
    - **item 6** — per-car details: bonnet vents/ornaments, the trains' inset side rails, the Box Car's two wagon

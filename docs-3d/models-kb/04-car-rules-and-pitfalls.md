@@ -43,6 +43,11 @@ really lofted is the chord between the two rings. Prefer the ring readers (`loft
 - **Coplanar overlaps** (`audit_car_models.py --overlaps`): two triangles of one material, facing the same way,
   within **0.3 mm**, overlapping by ≥ 2e-7 m² without sharing a vertex, normals within cos 0.995. Baseline **4 pairs**
   (t900: 072 1, 073 1, 074 2 — the wrecks; 19 at t897, 45 at t888, 373 at t884).
+- **The screen pane runs the whole rake to the roof row** (t902): `ws_glass_end = roof_front`; a pane stopped at
+  80 % left a painted brow at exactly the screen's widest rows (the band's last row), so the arch read as a
+  truncated trapezoid. Two exceptions measured: the bubble canopy (046 Stinger — the pane met the cockpit side
+  glass, 35 pairs) and the rear screen (`rw_glass_start = 0.82` — a wedge tail pane to the roof folded at its top,
+  035 Benson).
 - **A glass band is a pane only when its plan widths are coherent** (t900): `_glass_band` reports `coherent`
   (one row's width cannot jump by 45 % of the pane's own width to the next) and the synthetic-band gate needs it
   besides `_band_glass_share >= 0.18`. A screen painted as a bright reflection (the Bank Van, the Bulwark) leaves

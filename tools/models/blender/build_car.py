@@ -7451,9 +7451,13 @@ def build_threebox():
             return False
         return True
 
-    # The screens stop short of the roof: the rake's top quarter is a painted brow, not glass — the old glass ran
-    # over the rounded into the roof and the windscreen read as half the roof.
-    ws_glass_end = lerp(windscreen_base, roof_front, 0.80)
+    # The windscreen runs the whole rake, up to the roof's own edge: the sprite draws the glass right up to the
+    # roof row (its widest row is the last one), and a pane stopped at 80 % of the rake left a painted brow at
+    # exactly the screen's widest part — the arch read as a truncated trapezoid (turn 901). The bubble canopy keeps
+    # the old brow: its windscreen pane met the cockpit's side glass there (Stinger 046, 35 car_glass/car_glass_door
+    # pairs), and the rear screen keeps its own 0.82 (a wedge rear pane extended to the roof folded at its top,
+    # Benson 035).
+    ws_glass_end = lerp(windscreen_base, roof_front, 0.80 if bubble else 1.0)
     rw_glass_start = lerp(rear_window_base, roof_back, 0.82)
     # How far round the shoulder the screens run before the paint starts. A saloon keeps the glass to the middle of
     # its rounded cabin (the shoulders beside a screen are the A pillar and the roof rail); a bubble canopy's arch is

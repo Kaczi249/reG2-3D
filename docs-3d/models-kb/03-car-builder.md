@@ -147,7 +147,9 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
   `apex`), `windscreen_bow` (the measured bow, now also for table-placed bands — t868), `windscreen_split` /
   `rear_window_split`, `windscreen_post` / `rear_post`; `windscreen_arc` shapes the three-box cabin's front rings
   (t818): the measured six-share `arc` profile when the sprite has one (t900, 33 cars), else the quarter-ellipse
-  from `ws_tip = half_front/half`; `ws_arched` picks the nine windscreen stations.
+  from `ws_tip = half_front/half`; `ws_arched` picks the nine windscreen stations. The windscreen pane runs
+  `windscreen_base .. ws_glass_end` with `ws_glass_end = roof_front` (t902; `0.80` on the bubble canopy only, and
+  the rear screen keeps `rw_glass_start = 0.82`).
 
 ## 7. Doors
 

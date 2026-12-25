@@ -53,7 +53,9 @@ What `SpriteParts` reads off the sprite (row 0 = front — the art is flipped on
     glass — `_band_glass_share >= 0.18` and `coherent` (turns 889/900: the Pickup 0.46, the Dementia Limousine
     0.90, the Karma Bus 0.29; the Bank Van and the Bulwark are rejected — their screens are painted as a bright
     reflection and the mask only caught dither). `windscreen_measured` stays false; the arc is read from `arc` when
-    the profile passed, so the Panto, the Sports Limousine and the Taxi get it too (t900).
+    the profile passed, so the Panto, the Sports Limousine and the Taxi get it too (t900). The pane itself covers
+    the **whole rake up to the roof's row** (`ws_glass_end = roof_front`, t902 — the sprite draws its glass to the
+    roof row: the band's widest row is its last).
 - **relief** — `relief_rows()` (turn 853): a high-pass brightness grid (not the old dome `height_field`), **25 rows
   × 5 shares** across the half width, stored in the spec as `relief: {values, shares}`; the builder lifts the lid
   and roof along it (`LID_RELIEF = 0.006`, `lid_relief_sampler`). Only the three-box and one-box bodies/roofs use

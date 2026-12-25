@@ -148,11 +148,14 @@ log). The numbering is the original one: other entries refer to these numbers.
 43. **OPEN — the car-model plan's legacy list (folded from CARS-PLAN.md, which is no longer maintained).** The
     measured state is in [models-kb/05-car-state-and-open-items.md](models-kb/05-car-state-and-open-items.md), the
     per-turn numbers in `status/INDEX.md` (Area = cars). Left, in the plan's order:
-    - **P6 — the arc in the cabin — done in t900.** The pane's plan profile (`glass.windscreen_band.arc`, six width
-      shares from the cowl to the roof, cumulative max) now shapes the three-box cabin's front rings and the pane:
-      33 cars carry one (32 built; the train cab is excluded), the Panto, Sports Limousine and Taxi from a synthetic
-      band. What is still open: the same arc for the *rear* screen (`rear_band` has no profile yet) and the
-      one-box/cab-box screens, which read the band only through `glass_band_params`.
+    - **P6 — the arc in the cabin — done in t900, the screen filled the rake in t902.** The pane's plan profile
+      (`glass.windscreen_band.arc`, six width shares from the cowl to the roof, cumulative max) shapes the
+      three-box cabin's front rings and the pane: 33 cars carry one (32 built; the train cab is excluded), the Panto,
+      Sports Limousine and Taxi from a synthetic band. In t902 the pane runs the **whole rake** up to the roof's own
+      edge (`ws_glass_end = roof_front`, was 80 %: a painted brow sat at the screen's widest rows); 46 models
+      changed. What is still open: the same arc + full rake for the *rear* screen (`rear_band` has no profile, and
+      `rw_glass_start` keeps 82 %: a wedge rear pane to the roof folded at its top on 035) and for the one-box /
+      cab-box screens (`ws_t1 = 0.74` of the rake in build_onebox; the bubble's 0.80 stays).
     - **P7 — the last 4 coplanar `--overlaps` pairs**: 072 1, 073 1, 074 2 (`car_paint`, the wrecks). Closed in t900:
       047 13 and 040 2 (`car_glass` — the arc's new rings stopped the pane's corner cells folding). Closed in t897:
       017 17 (the arch lip clamped to `base_x + ARCH_LIP_MIN_PROUD`, 0.6 mm before `fit` compresses it to 0.25 mm),
@@ -1492,3 +1495,45 @@ is byte-identical to pre-turn-896 again), and shrank the Vulkan `PostFrame` from
 **Measured.** Night street (50,95, day_start 22) both yaw directions: no halos or ghost discs on any light; the midday
 sun shot keeps the sky's disc/glow and the god rays, no ghost row; the post shader lost two per-pixel loops (6 lights ×
 halo/ghosts, 5 sun ghosts); `vk3d.hpp` `PostParams::mRows` back to 16 rows; the Vulkan frame renders.
+
+## Turn 902 — the windscreen fills the whole rake (the painted brow above the glass is gone)
+
+- **Date:** 2026-12-25
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, 46 models rebuilt (000 001 002 005 010 012 013 014 016 018 019 022 028 029 030 031 032 033 035 037 039 040 042 044 045 047 048 049 050 051 053 056 057 062 070 071 072 073 074 075 077 078 081 082 083 084), `docs-3d/models-kb/02`, `04`, `05`, `12`
+- **Verified:** `carcheck.py` 83 cars, 0 flagged, plan mean 0.9574 (min 0.9048 SWAT Van, max 0.9887 Eddy); `--intersect` 0 pairs; `--overlaps` 4 (072 1, 073 1, 074 2); `--slivers` 20 055 → **20 207**; `--doubles` 0; `--doors` clean; `test_build_car.py` 39 ok; fleet 564 918 → **573 066 tri / 473 188 vert**
+
+**Problem.** The windscreen geometry stopped short of the roof: `ws_glass_end = lerp(windscreen_base, roof_front,
+0.80)` — the top 20 % of the rake was a painted brow. That is exactly where the sprite draws the screen at its
+widest (`_glass_band`'s `widths` peak at the band's last row: the Meteor 0.633 at row 44, the T-Rex 0.688 at row
+56), so the pane read as a truncated arch with a red strip above it, and the measured plan arc from t900 only
+reached 80 % of its own profile. Measured on the model, the 047 pane ended at z −0.160 while the sprite's glass
+runs to row 44 (z −0.145), the T-Rex at −0.082 against row 56 (−0.059): 2.5–3 cm of glass missing per car.
+
+**Fix.** `tools/models/blender/build_car.py` — `build_threebox`:
+
+- `ws_glass_end = lerp(windscreen_base, roof_front, 0.80 if bubble else 1.0)` — the pane runs to `roof_front`, the
+  roof's own edge, which is the sprite's last band row (rows 29..44 → z −0.266..−0.145 on the Meteor; the sprite's
+  glass covers rows up to the roof row). The 0.80 stays for the **bubble** canopy: the Stinger's windscreen pane
+  met its cockpit side glass when it reached the roof (046: 35 `car_glass/car_glass_door` + `car_glass/car_paint_door`
+  pairs). The rear screen keeps `rw_glass_start = 0.82` — extending it folded the wedge tail pane at its top
+  (035 Benson: 2 coplanar `car_glass` pairs).
+- the `screen_panel`/`ws_taper` pane path is unchanged, so the t900 arc now spans the full rake: the widest rows of
+  the sprite band are covered.
+
+**Measured.** Row-by-row glass span, model max |x| against the sprite band's own columns (sprite: glass mask cell
+coordinates; model: pane vertices within ±0.75 art row):
+
+| car | art row | sprite | model before | model after |
+| --- | --- | --- | --- | --- |
+| 047 Meteor | 43 | −0.129..0.121 | – (no pane) | ±0.140 |
+| 047 Meteor | 44 | ±0.145 | – (no pane) | ±0.139 |
+| 057 T-Rex | 54 | ±0.121 | – (no pane) | ±0.159 |
+| 057 T-Rex | 56 | ±0.157 | – (no pane) | ±0.147 |
+
+The 057 pane has glass in 11 of the band's rows (was 9), mean half width 0.1468 → 0.1496. `car_glass` area over the
+46 rebuilt cars 2.449 → 2.691 m² (+0.0053 m² per car, +10 %). Whole fleet: `--slivers` 20 055 → 20 207 (+152 tiny
+triangles in the new pane rows), `--intersect` 0, `--overlaps` 4 (unchanged), carcheck 83/0 and plan 0.9574 (the
+tub sets the silhouette), fleet 564 918 → 573 066 triangles / 473 188 vertices (+8 148 / +4 303, top: 039 +576,
+014 +564, 071 +496). 3/4 renders of 057, 005, 044, 083, 014, 031: the windscreen meets the roof's leading edge,
+no painted brow.
