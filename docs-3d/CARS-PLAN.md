@@ -170,10 +170,18 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    18 0,50, 75 0,38, 17 1,31); 3 auta three-box dostały też łuk kabiny w loftcie (`warp_z=windscreen_warp`),
    cabbox/onebox tylko szyba (panelem z `follow=True` na niezwichrowanej ścianie). Bramka bez zmian: carcheck 83/0,
    plan 0.9574, `--intersect` 30, `--overlaps` 373, `--slivers` 20 493 → 20 514, `--doubles` 0, tri bez zmian.
-   **Zostaje** łuk *w planie* (`windscreen_arc`, zwężenie ku podszybiu): band `windscreen_band` jest zerowy na
-   wszystkich 21 onebox / 8 cabbox / 2 ciągnikach — u vany szyba jest prawie pionowa i sztuka nie rysuje jej jako
-   pasa (piksele glass-maski w wierszach szyby: 67/68 42 px, 52 19, 7 59, 86 147 px — dla 86 widać zwężenie
-   0,33 → 0,62 półszerokości, ale to jeden czysty przypadek z 31). Lub łuk z samych wierszy sylwetki.
+   **Pomiar pasa w planie dla pasów z tabeli — ZROBIONE w t889.** `SpriteParts._find_glass` mierzy
+   `glass_band.windscreen` (`_glass_band`) także dla pasa syntetycznego, gdy pas naprawdę leży na szkle: ta sama
+   bramka **`_band_glass_share >= 0.18`**, której używa słupek podziału szyby (Pickup 0.46, Dementia Limousine 0.90,
+   Karma Bus 0.29, Bank Van 0.28, Taxi 0.56, Truck Cab SX 0.54 — wobec Stretch Limousine 0.05 na masce). Wyszło
+   **11 aut**: 4 (0.500), 10 (0.441, hf 0.441 → hr 0.287), 11 (0.675), 16 (0.625), 27 (0.650, hf 0.600 → hr 0.425),
+   28 (0.538), 33 (0.600, hf 0.375 → hr 0.600), 41 (0.676), 56 (0.656), 64 (0.690), 86 (0.632). Szyba w modelu
+   dostaje teraz plan pasa (zamiast domyślnych 0.82 / 0.74), a **wycieraczki** idą za szerokością szyby
+   (`_wiper_half = min(stare, band·body_half·1.25)` w `build_threebox` i `build_onebox` — przy starym `width*0.30`
+   i `cabin_width*0.80` stały poza zwężoną szybą: Bank Van 004, Aniston 010). Bramka: carcheck 83/0, plan 0.9574,
+   `--intersect` 0, `--overlaps` 45, `--slivers` 20 514 → **20 426**, `--doubles` 0, flota 563 737 → 564 877 tri.
+   **Zostaje** łuk *w kabinie* (`windscreen_arc` / `ws_tip`): wymaga `windscreen_measured`, więc dla tych 11 aut
+   pierścienie kabiny dalej są prostokątem — zwęża się tylko szyba (pas), nie dach nad nią.
 6. **P5 — Stretch Limousine 32 — ZROBIONE w t845.** Przyczyna nie była w `door_window_bounds`, a w samym pasie
    kabiny: był *syntetyczny* (tabela gry: wiersze 53..175), a sztuka rysuje kabinę na 66..193 — pas stał 9,4 cm
    (przód) i 14 cm (tył) przed drzwiami, a okno tylnych drzwi obcinało się do złego pasa. `SpriteParts._band_from_profile`

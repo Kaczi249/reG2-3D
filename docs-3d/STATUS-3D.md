@@ -1116,3 +1116,31 @@ The open items list kept 28 closed entries next to the 15 open ones.
 **Measured.** docs-3d markdown 50 files / 71 575 lines -> 55 files / 53717 lines; `STATUS-3D.md` 2 846 277 ->
 98 921 B; `CARS-PLAN.md` 1.2 MB -> 104 KB; 129 `.diff` (1.2 MB) removed; index 856 turns in 866 lines;
 9 archive shards 593–4 189 lines each.
+
+## Turn 889 — the windscreen's plan band for the table-placed screens (11 cars) and the wipers follow the pane
+
+- **Date:** 2026-12-25
+- **Area:** cars
+- **Files:** `tools/cars/spritescan.py`, `tools/models/blender/build_car.py`, `assets/specs/cars/car_spec_{004,010,011,016,027,028,033,041,056,064,086}.json`, 11 `assets/models/cars/*.glb`, `docs-3d/CARS-PLAN.md`
+- **Verified:** `carcheck.py` 83 / 0 (plan mean 0.9574, min 0.9048 SWAT 52, max 0.9887 Eddy 14), `--intersect` 0, `--overlaps` 45, `--slivers` 20 514 → **20 426**, `--doubles` 0, `test_build_car.py` 39 ok + the known `non-manifold 12` on car_001, fleet 563 737 → **564 877 tri / 468 479 → 469 056 vert**
+
+**Problem.** P6's leftover: for the cars whose cabin band the game's table placed (`synthetic` windscreen —
+the art's brightness profile did not yield the band), `SpriteParts._find_glass` wrote a zero `glass_band`, so
+the builder fell back on the generic screen width (0.82 / 0.74 of the body's half width) — the Aniston's screen
+was built 0.82 half wide where the sprite draws 0.44 (glass columns 12..50 of 68).
+
+**Fix.** `_find_glass` measures `glass_band.windscreen` (`_glass_band`) for a synthetic band too when the band
+really is on glass — the same gate the split post uses: `_band_glass_share(ws, x0, x1) >= 0.18`. 11 cars pass:
+4 (0.500), 10 (0.441, hf 0.441 → hr 0.287), 11 (0.675), 16 (0.625), 27 (0.650, hf 0.600 → hr 0.425), 28 (0.538),
+33 (0.600, hf 0.375 → hr 0.600), 41 (0.676), 56 (0.656), 64 (0.690), 86 (0.632). The builder already reads
+`band_half_at(half_frac, half_front, half_rear, t)` on every body, so the pane tapers in plan at once; the
+**wipers** had to follow it: `_wiper_half = min(old, band(0.18)·body_half·1.25)` in `build_threebox`
+(`cabin_width * 0.80` before) and `build_onebox` (`width * 0.30` before) — otherwise the blades stood out over
+the pillars (Bank Van 004, Aniston 010).
+
+**Measured.** carcheck 83 / 0 (unchanged mean 0.9574), `--intersect` 0, `--overlaps` 45 (unchanged),
+`--slivers` 20 514 → 20 426 (−88), `--doubles` 0, `test_build_car` 39 ok. Tri deltas: 010 +780, 027 +480, 028 +204,
+033 +128, 016 +96, 004 +52, 041 −88, 011 −160, 064 −296, 086 −56, 049 0 (wiper vertices moved only). Zoom renders
+010 / 004 / 033 / 028 / 027 / 086: the screens narrow to the art's glass band and the wipers sit on the glass.
+**Left:** the arc in the cabin itself (`windscreen_arc` / `ws_tip` needs `windscreen_measured`), so those 11 cars
+still have rectangular cabin rings — only the pane narrows.

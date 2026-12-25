@@ -47,7 +47,10 @@ What `SpriteParts` reads off the sprite (row 0 = front — the art is flipped on
     of glass. `_band_from_profile` (turn 845) reads the band from the art's brightness profile anchored on the
     measured door openings; `cars.shared_cabin_bands` (turn 848) makes all cars on one sprite use the band of the
     largest art on that sprite (fixes the hot dog dummies: 26/85 had the cab band across the hot dog, doors on the
-    bonnet).
+    bonnet). A synthetic band still gets its **plan band measured** (`_glass_band`) when the band really is on
+    glass — `_band_glass_share >= 0.18`, the same gate the split post uses (turn 889: 11 cars, e.g. the Pickup
+    0.46, the Dementia Limousine 0.90, the Karma Bus 0.29); `windscreen_measured` stays false, so the arc
+    `windscreen_arc` (`ws_tip`) is still 1.0 for those cars.
 - **relief** — `relief_rows()` (turn 853): a high-pass brightness grid (not the old dome `height_field`), **25 rows
   × 5 shares** across the half width, stored in the spec as `relief: {values, shares}`; the builder lifts the lid
   and roof along it (`LID_RELIEF = 0.006`, `lid_relief_sampler`). Only the three-box and one-box bodies/roofs use

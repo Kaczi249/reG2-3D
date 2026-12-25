@@ -41,7 +41,7 @@ really lofted is the chord between the two rings. Prefer the ring readers (`loft
 ## 3. Details stand on the surface; two faces never share a plane
 
 - **Coplanar overlaps** (`audit_car_models.py --overlaps`): two triangles of one material, facing the same way,
-  within **0.3 mm**, overlapping by ≥ 2e-7 m² without sharing a vertex, normals within cos 0.995. Baseline 131 pairs
+  within **0.3 mm**, overlapping by ≥ 2e-7 m² without sharing a vertex, normals within cos 0.995. Baseline 45 pairs (t888)
   (t884, was 373).
 - Give every stacked piece its own step off the common plane — small enough to be invisible, large enough to stay
   > 0.3 mm after `fit`:
@@ -62,7 +62,7 @@ really lofted is the chord between the two rings. Prefer the ring readers (`loft
 
 ## 4. Slivers ("needle triangles")
 
-`audit_car_models.py --slivers`: a triangle counts when `area / longest² < 0.02`. Fleet **20 516** (t884). They come
+`audit_car_models.py --slivers`: a triangle counts when `area / longest² < 0.02`. Fleet **20 426** (t889). They come
 from a rounded section landing almost on a straight one, from an n-gon cap fanned from a single point, from clipping
 a quad against an arch polygon, from horizontal slats squeezed by `fit`. Rules that came out of measured turns:
 

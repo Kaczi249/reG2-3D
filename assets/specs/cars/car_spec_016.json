@@ -365,11 +365,16 @@
    "w": 0.0
   },
   "windscreen_band": {
-   "half": 0.0,
-   "corner_front": 0.0,
+   "half": 0.625,
+   "corner_front": 0.75,
    "corner_rear": 0.0,
-   "half_front": 0.0,
-   "half_rear": 0.0
+   "half_front": 0.625,
+   "half_rear": 0.625,
+   "apex": 0.0,
+   "glass_rows": [
+    26,
+    29
+   ]
   },
   "rear_band": {
    "half": 0.438,

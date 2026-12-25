@@ -8881,8 +8881,16 @@ def build_threebox():
                    top=tub_wall_top, bottom=tub_wall_bottom, offset=0.0055 if pontoon_body else 0.0030)
     add_flank_details(tub_flank, belt - (belt - base) * 0.30)
     if not (bubble or teardrop):
+        # The blades lie on the pane's own plan width: a measured screen narrower than the 0.82 default (the
+        # Aniston's 0.44, the Dementia's 0.54, the Sports Limousine's 0.375 at the cowl — turn 889) left them
+        # standing out over the paint on both sides of the glass.
+        _ws_fr = ws_half_frac if ws_half_frac > 0.0 else 0.82
+        _ws_row = 0.18
+        _wiper_half = min(cabin_width * 0.80,
+                          band_half_at(_ws_fr, ws_half_f, ws_half_r, _ws_row)
+                          * body_half_at(lerp(windscreen_base, roof_front, _ws_row)) * 1.25)
         add_wipers([(0.0, belt + (cabin_top - belt) * rake(0.06), windscreen_base),
-                    (cabin_width * 0.80, belt + (cabin_top - belt) * rake(0.86), roof_front)],
+                    (_wiper_half, belt + (cabin_top - belt) * rake(0.86), roof_front)],
                    surface=lambda z, x: cabin_wall_y(z, x),
                    warp=lambda x, z: loft_sheet_warp(greenhouse, cabin_section_of, windscreen_warp, x, z))
     # A whip aerial on the rear corner of the roof on the long-roofed bodies (the art draws it as a hair line).
@@ -9838,8 +9846,17 @@ def build_onebox(bus_style=True):
         # read as a vehicle and not as a box.
         add_flank_details(door_flank, belt - (belt - base) * 0.30)
         if window_mode != "none" and cab_rake > 0.0:
+            # The blades lie on the pane's own plan width (as on the saloons): a measured screen narrower than the
+            # 0.5-the-body default (the Bank Van's 0.50, the Karma Bus's 0.63 — turn 889) left them out over the
+            # pillars.
+            _ws_fr = ws_half_frac if ws_half_frac > 0.0 else 0.82
+            _ws_row = 0.18
+            _ws_z = stations_z[0] + length * (ws_t0 + _ws_row * (ws_t1 - ws_t0))
+            _wiper_half = min(width * 0.30,
+                              band_half_at(_ws_fr, ws_half_f, ws_half_r, _ws_row) * 0.90 * body_half_at(_ws_z) * 1.25)
             add_wipers([(0.0, body_top(stations_z[0] + length * ws_t0), stations_z[0] + length * ws_t0),
-                        (width * 0.30, body_top(stations_z[0] + length * ws_t1), stations_z[0] + length * ws_t1)],
+                        (_wiper_half, body_top(stations_z[0] + length * ws_t1),
+                         stations_z[0] + length * ws_t1)],
                        surface=lambda z, x: wall_y_at(wall_polyline(box_used, box_section_of, z), x))
         if arches and kind in ("van", "bus", "trailer", "wreck"):
             add_mud_flaps(flank, z_rear_wheel, wheel_radius, flank_plain=flank_plain)

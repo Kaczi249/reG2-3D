@@ -1243,8 +1243,14 @@ class SpriteParts:
         self.cabin["rear_post"] = (self._rear_split(rw, x0, x1) if rw and "rear_window" not in synth
                                    else {"present": False, "x": 0.0, "w": 0.0})
         self.cabin["rear_window_split"] = bool(self.cabin["rear_post"].get("present"))
+        # A band the art did not yield (the game's table placed it) is still measured when the band really is on
+        # glass: the same 0.18 share the split-post reading trusts (the Bus 0.34, the Karma Bus 0.29, the Pickup
+        # 0.46, the Dementia Limousine 0.90 — against the Stretch Limousine's 0.05 on its bonnet). The builder
+        # then gets the screen's own plan taper instead of the generic width (plan P6, turn 889).
+        ws_drawn = "windscreen" not in synth
+        ws_real = ws_drawn or (ws is not None and self._band_glass_share(ws, x0, x1) >= 0.18)
         self.cabin["glass_band"] = {
-            "windscreen": self._glass_band(ws, x0, x1) if "windscreen" not in synth
+            "windscreen": self._glass_band(ws, x0, x1) if ws_real
             else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0},
             "rear_window": self._glass_band(rw, x0, x1) if "rear_window" not in synth
             else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0}}
