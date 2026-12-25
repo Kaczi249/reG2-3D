@@ -8000,3 +8000,17 @@ front bar its two upright chrome overriders.
 span takes the fenders' full width — the Sports Limousine's 4-art-px waist per side over the middle third of the
 sprite is gone and the flanks are straight and parallel. (Plan IoU on that car 0.966 → 0.940, the sprite's outline
 being the narrower one.)
+
+## Turn 808 — the weapon models against their HUD icons (rebuilt `wpn_0..10.glb` and pickups, no new switch)
+
+`tools/models/blender/build_weapon.py` (the builder only — the renderer, the DIM table and the pickup paint are
+untouched): wpn_0 `FRAME0`/`GRIP0`/sights and the magazine plate; wpn_1 barrel nut Ø 26 mm + rear sight; wpn_2 tube
+Ø 31 mm (`DIM2["width"]` 0.0310, `muzzle` −0.1195), shorter Venturi, slimmer rims; wpn_3 fat emitter, `BODY3`
+profile, longer `GRIP3`, rear sight block; wpn_6 receiver top −0.0300 with the `HUMP6` profile, re-centred and
+lengthened magazine tube with a brass cap; wpn_7 handle / ribs / guard-disc diameters, the coil from the collar to
+the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `FOREGRIP8` cone; wpn_9 knurled collar
++ longer can, shortened receiver, long `GRIP9`, `weapon_frame(z_bottom 0.0132, y_back −0.0194)`. `PED_LIFT` 0.0196
+(export only) unchanged. Rebuilt files: `assets/models/weapons/wpn_{0,1,2,3,6,7,8,9}.glb` and the pickups
+`assets/models/objects/obj_{200,201,202,203,206,207,208,209,218}.glb`. Side-silhouette IoU against the HUD icons
+`user_085..095` (builder mm/px, SCALE 0.72, 16 px pad): 0.829/0.803/0.861/0.780/0.641/0.680/0.818/0.853/0.872/0.720 →
+0.923/0.837/0.884/0.863/0.641/0.680/0.857/0.937/0.889/0.908. Sheet: `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`.

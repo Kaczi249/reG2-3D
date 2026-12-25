@@ -28481,3 +28481,45 @@ tools that produce them (`spritescan.py doors`, `REG2_3D_DUMPATLAS`).
 measurements for 32 d1-3, 33 d1-3, 42 d2/3 and the 5 rear doors, and no `kind`): refresh with `cars.py --dump-spec`
 when the 3D door pass starts — that will take the measured spans on those models. The renderer swings every door about
 one vertical hinge; slide / lift / ramp / hatch / rear-swing need their own motion (lift is the `uDoorLift` branch).
+
+## Turn 808 — weapon models: the silhouettes closed against the HUD icons (wpn_0/1/2/3/6/7/8/9; mean IoU 0.817 → 0.890)
+
+This is the implementation of the turn-766 audit: every item ranked there that can be fixed without moving the hands.
+Method unchanged (`/tmp/wa780/fit.py`: the model's side silhouette at the builder's own mm/px and SCALE 0.72, 16 px
+padded canvas, best translation ±14 px against the full icon mask `user_085..095`); each edit was measured on the
+scratch build, then the eleven weapons and their pickups were rebuilt into `assets/models/`.
+
+| wpn | tris | IoU before → after | extra / missed px after | what changed |
+| --- | --- | --- | --- | --- |
+| 0 pistol | 496 → 528 | 0.829 → **0.923** | 28 / 29 | `FRAME0` rear HY+0.0110 → +0.0010 (hammer spur 3 px past the icon's rear face), hammer spur + beavertail wedges pulled in, `sights` HY−0.0045, new `GRIP0` (butt corner), magazine base plate HY−0.0060..+0.0012 |
+| 1 smg | 560 | 0.803 → **0.837** | 41 / 135 | muzzle collar → fat **barrel nut** Ø 26 mm (HY−0.0824..−0.1024, 5 stations); rear sight HY+0.0000 → −0.0045, 2.4 mm taller |
+| 2 rocket | 892 | 0.861 → **0.884** | 78 / 132 | tube Ø 33.6 → **31.0 mm** (`DIM2["width"]` 0.0310, matches the icon's 11 rows), Venturi 10 mm shorter (HY+0.1280), collar 2 mm back (HY−0.1205); collar / Venturi / clamp rims slimmed to stay inside the icon's rows (2.6 / 4.6 / 1.4 → 0.8 / 3.4 / 0.6 mm proud); `DIM2["muzzle"]` −0.1215 → −0.1195 |
+| 3 shocker | 520 → 548 | 0.780 → **0.863** | 31 / 112 | fat emitter (shroud −0.0479/0.0094→0.0085, coil core 0.0077→0.0040 taper, 4 rings), body → `profile_x(BODY3)` with the rear-top notch, `GRIP3` to z 0.0290 (rear HY+0.0185), rear sight block, top knob −0.0372 → −0.0356 |
+| 6 shotgun | 452 → 480 | 0.818 → **0.857** | 105 / 80 | receiver top −0.0370 → −0.0300 with the `HUMP6` profile; magazine tube centre −0.0049 → −0.0074, r 0.0065 → 0.0060, extended to HY−0.1350 + brass cap to −0.1380; front bead → HY−0.1264..−0.1192; loading port lowered |
+| 7 baton | 780 → 816 | 0.853 → **0.937** | 8 / 35 | handle Ø 14.4 mm, ribs 15.6 (was 16.8 — they added a row above and below the icon's handle); guard disc 18 mm (was 23.2); the coil now runs from the collar to the icon's front (HY−0.0384..−0.0650, 4 bumps) and is slimmer (core 0.0080 / peak 0.0088, was 0.0044 / 0.0094); tip 6.5 mm shorter (dome HY−0.0747) |
+| 8 flame | 816 → 856 | 0.872 → **0.889** | 121 / 49 | top rail over the shroud (plain box HY−0.0460..−0.0245, z −0.0425..−0.0403 — the icon's row 3 starts at col 33); gas pipe shortened to HY−0.0250..HY+0.0087; receiver split at HY+0.0090, the rear 8 mm block 2.2 mm lower (the icon's row 3 ends at col 65); `FOREGRIP8` cone widened to the icon's rows 22..25 (cols 22..36 at the tank's underside) |
+| 9 silenced | 584 → 752 | 0.720 → **0.908** | 37 / 73 | can length HY−0.1500 → −0.1555, knurled **collar** r 0.0148 (HY−0.0758..−0.1005) replacing the 6 mm joint ring, can taper + end ring + bore; receiver shortened (HY−0.0938 → −0.0758, HY+0.0273 → +0.0178) with the raised rear top and rear sight; `GRIP9` restored long (max z 0.0385, rear HY+0.0164 — the 742 edit had cut it to 0.0220); `weapon_frame(... z_bottom 0.0132, y_back −0.0194)`; magazine HY−0.0675..−0.0480 |
+
+Mean IoU over the eight tuned weapons 0.817 → **0.890**; the four smallest gaps (wpn_0, 7, 9 and 3) are now within
+30–40 px of a 39–71 px wide icon.
+
+**Deliberate, not changed** (measured again, same numbers as the audit): wpn_4 molotov 0.641 and wpn_5 grenade 0.680
+— their bodies are 13 mm across in the palm's grip channel (the icons draw 27 mm and 20 mm bottles; the best uniform
+scale ×1.09 still only reaches 0.751 because the width is the whole gap); wpn_8's rear grip slants back in the icon
+and its butt reaches 7 rows under the icon — the fist sits at HY, the icon's grip is drawn 5–8 mm behind HY and the
+grip has to pass through the mitten; the fore-grip stub under the icon's row 25 carries SUPPORT (z +8 mm); wpn_6's
+straight stock and pump position; wpn_10's two-pistol icon; the 2D art's filled trigger guards.
+
+**Health after the rebuild.** `modelsheet.analyse` on all eleven: degenerate 0, inverted winding 0, edges used once
+0; edges used more than twice 1 on 0/1/2/3/6/8/10 and 11 on wpn_9 — the same count as HEAD (the new wpn_8 rail is
+sunk 0.5 mm into the shroud and the receiver's rear block overlaps 0.5 mm, so the new shells touch exactly nowhere);
+budget max 892 / 900 (wpn_2), no `!!` line; left-palm SUPPORT gaps unchanged: 0.06 / 0.29 / 0.29 / 0.47 / 1.95 mm
+(wpn_8 / 1 / 9 / 2 / 6). Triangles 6 436 → 6 768 for the eleven.
+
+**In game.** Hidden run of the release build (139 models, 632 998 triangles, 0 failed) with `REG2_3D_TESTMODEL=0`,
+`TESTPEDMODEL=0`, `TESTWEAPON=1`, `TESTATTACK=1`, `TESTDIST=1.1` and `TESTWEAPONMODEL` 9 / 7 / 8 / 3 / 1: the silenced
+smg shows its collar and can, the baton its coil and handle, the flamethrower its rail, the shocker its ribbed
+emitter, the smg its barrel nut — all not green. Pickups: the same builder run rewrote `obj_200..203`, `206..209`,
+`218` (the pickups of the weapons that changed) with the green paint and the smaller cell size of turn 745 untouched.
+Evidence sheet `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png` (per weapon: icon, HEAD overlay, NEW overlay; green
+= both, blue = icon only, red = model only); the Gemini pack's `04_build_weapon.py` and `00_README.md` refreshed.

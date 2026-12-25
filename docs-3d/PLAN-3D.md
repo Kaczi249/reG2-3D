@@ -2610,3 +2610,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `frames_detail`), `tools/cars/door_report.py` → `docs-3d/DOORS-2D.md`: 83 auta, 172 drzwi (170 z 4 ramkami,
   2 bez grafiki — 42 d2/d3), rodzaje: swing 138 (136 przód / 2 tył), lift 10 (1/35/36/83), slide 15
   (3/11/59/60/67/68), rear-swing 4 (4/7/34/52), ramp 1 (3), hatch 2 (54); nowe `assets/specs/cars/doors.json`.
+- 808: modele broni — domknięcie sylwetek do ikon HUD (audyt z t766 w kodzie): wpn_9 0.720 → 0.908 (kolnierz
+  r 0.0148 + dłuższa puszka, skrócony zamek, długa `GRIP9`, `weapon_frame(z_bottom 0.0132, y_back −0.0194)`),
+  wpn_7 0.853 → 0.937 (rękojeść Ø 14.4 / żebra 15.6 mm, tarcza 18 mm, cewka od kołnierza 4 zwoje, czub 6.5 mm
+  krótszy), wpn_0 0.829 → 0.923, wpn_3 0.780 → 0.863, wpn_6 0.818 → 0.857, wpn_8 0.872 → 0.889 (szyna nad
+  osłoną, rozdzielony zamek, stożek chwytu przedniego), wpn_1 0.803 → 0.837 (nakrętka lufy Ø 26 mm), wpn_2
+  0.861 → 0.884 (rura Ø 31 mm, Venturi 10 mm krótszy); średnia ośmiu 0.817 → 0.890. Bez zmian (świadome):
+  wpn_4/5 (13 mm w kanale dłoni), wpn_10, skos chwytu wpn_8. Zdrowie jak w HEAD (0 otwartych / 0 odwróconych /
+  0 zdegenerowanych, max 892/900 trójkątów, luki SUPPORT 0.06–1.95 mm), w grze 139 modeli / 0 błędów;
+  `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png` (HEAD | NEW).
