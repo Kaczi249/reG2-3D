@@ -1364,3 +1364,29 @@ Everything else held: carcheck 83/0 and plan mean 0.9574 exactly as at t892 (the
 the minimum stand-off moved), `--intersect` 0 (the roof change first produced 034 236 + 052 130 crossings until the
 extras followed the skin), `--slivers` 20 426, `--doubles` 0, `--doors` clean, `test_build_car.py` 39 ok + the
 known `non-manifold 12` on car_001, fleet triangles identical (564 877 / 469 056).
+
+## Turn 898 — a gang's badge is the roof decal again: the badge model (287..293) is not stood up over the car
+
+- **Date:** 2026-12-25
+- **Area:** props
+- **Files:** `port/3D/frame3d.cpp`, `docs-3d/README-3D.md`
+- **Verified:** hidden run `REG2_3D_TESTNEWCAR=45.5,101,90,1 REG2_3D_TESTGANG=1` (the new switch attaches gang icon 1 = loonies to the spawned car): with the bypass build the 3D badge model stands on the car, with the fix only the roof decal is drawn; `REG2_3D_TESTOBJ=287,288` (badges placed on the map, no car) still render as models; `[models3d] 149 models, 769914 triangles, 0 failed`
+
+**Problem.** Turn 893 gave the seven gang badges (objects 287..293) their own models through `IsModelledPickup`, and
+`AddStaticObjectModels` walks the whole object pool — which holds the icon object the game attaches to a gang car's
+sprite for the car's whole life (`Car::AttachGangIcon`: `gObject_5C->NewPhysicsObj(arrow_colour + 286, …)` then
+`mCarSprite->AttachSprite(pIcon->mSprite, …)`). So beside the roof decal `HideSprite` has drawn since turn 179
+(`AddRoofSprite`, the badge flat on the roof at the game's own top-down size and angle), the pool pass also stood
+the badge's model up at the attached sprite's position in the middle of the car — a spinning image floating over
+the car the user did not want.
+
+**Fix.** `AddStaticObjectModels`: an object whose id is a gang icon (287..293) and whose sprite a car holds
+(`CarryingCar(object.mSprite)`, forward-declared at the top of `PortFrame3D`) is skipped — the sprite hook already
+draws it as the roof decal, the icon is not a pickup lying in the street. A badge placed on the map on its own
+(no car holding its sprite) keeps its model. New test switch `REG2_3D_TESTGANG=<1..7>`: on the `REG2_3D_TESTNEWCAR`
+car, calls `Car::AttachGangIcon(arrow)` so the roof decal can be checked in a hidden run.
+
+**Measured.** A/B on the same spawned car (car info 1 at 45.5,101, facing 90°): bypass build = the loonies badge
+model visible on the car (`before_sheet`/`gang_close` pair); fixed build = the badge only as the roof decal from
+above and from a low view, no model; the map-placed badges (`REG2_3D_TESTOBJ=287,288`) unchanged. Evidence:
+`/mnt/Storage/Games/GTA 2/tmp/gang_icon_roof_before_after.png`.

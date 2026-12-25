@@ -3210,6 +3210,7 @@ and the slanted quad).
 | `REG2_3D_TESTOBJ=<idx>[,<idx>…]` | creates those game objects in a row in front of the camera (up to 8) — checking a prop model where its own level does not have it in the pool, e.g. `REG2_3D_TESTOBJ=142,150,21` |
 | `REG2_3D_TESTNEWCAR=<x>,<y>[,<degrees>[,<carInfo>]]` | turn 615: spawns a game car at that cell (`CarManager::SpawnCarAtCorrectZ`) once the camera is within 25 cells of it, and sets the player's enter-car objective on it — a car put on a chosen spot (a ramp) and driven in a hidden run: `tp 192.5 54.5`, `key 0x1C`, `key 0xC8`; facing in degrees (0 south, 90 east), car model 1 by default |
 | `REG2_3D_TESTCARFIRE=<frame>` | turn 754: sets the player's own car alight at that frame — a `car_fire_4` explosion attached to the car as `Car::SpawnFire` makes (without the fire brigade's dispatch) — so a hidden run can watch a burning car on a ramp |
+| `REG2_3D_TESTGANG=<1..7>` | turn 898: hangs that gang's badge over the car `REG2_3D_TESTNEWCAR` spawns (`Car::AttachGangIcon`, objects 287..293), as a gang mission's target car carries it — the badge shows on the roof as a decal only, no model is placed over the car |
 | `REG2_3D_FIREDBG=1` | turn 754: every 30 frames logs a burning car's fire height against the car — each attached fire explosion's sprite z over the car sprite's, and its fire particles' own z range over the car's |
 | `REG2_3D_DUPDBG=1` | turn 615: duplicate/despawn diagnostics — the first time a sprite is handed to `HideSprite` twice in one frame, and in `UpdateModelFades` each model key going missing (`gone at …`, a ghost copy starts here) and coming back after a gap |
 | `REG2_3D_PHONEDBG=1` | prints once per unique combination (object, sprite, palette, remap) the booth colours sampled from the sprite (`frame`, `handset`) and the `ringing`/`glow` state |
@@ -9056,3 +9057,12 @@ Z's corners, the blue X, the chevron point) are staggered 0.4–0.6 mm in depth 
 - The sign rule (as in `JointPose`): an upright chain (spine, neck) leans **forward with a negative X angle**; a
   hanging limb (thigh, upper arm) swings forward with a positive one. The Python mirror had these reversed for the
   torso before this turn (it drew a backward-leaning jump the game never showed) — the two are in step now.
+
+## Turn 898 — the gang badge on a car is the roof decal only (no badge model over the car)
+
+`AddStaticObjectModels` (`port/3D/frame3d.cpp`) now skips a gang icon (objects 287..293) whose sprite a car holds
+(`CarryingCar(object.mSprite)`): `Car::AttachGangIcon` keeps the icon as an object attached to the car's sprite for
+the car's life, and `HideSprite` already draws that as the flat roof decal (`AddRoofSprite`, turn 179) — the pool
+pass no longer stands the badge's model (turn 893) up on the car as well. Badges placed on the map on their own
+still take their model. New switch `REG2_3D_TESTGANG=<1..7>` (see the switch table) hangs a gang's badge over the
+`REG2_3D_TESTNEWCAR` car for a hidden-run check of the decal.

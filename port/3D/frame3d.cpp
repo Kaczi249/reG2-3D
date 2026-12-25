@@ -113,6 +113,9 @@ namespace PortFrame3D
 // follows it after a short gap (ViewTransitionSpriteFade / ViewTransitionModelBlend).
 float ViewTransitionModelBlend();
 float ViewTransitionSpriteFade();
+// Which car holds this attached sprite (defined with the sprite hook below): the static props placed from the object
+// pool ask it before a gang badge the game hung on a car is drawn as a model.
+Car* CarryingCar(const Sprite* pSprite);
 
 // Opened on first use, so a run that never touches the 3D view leaves no file behind.
 FILE* port_3dLogFile()
@@ -4784,6 +4787,16 @@ void AddStaticObjectModels()
             continue;
         }
         const int objectIdx = object.mDefinition->mObjectIdx;
+        // Turn 898: a gang's badge is an icon object the game attaches to the car sprite for the car's whole life
+        // (Car::AttachGangIcon, objects 287..293). The sprite hook already draws it as the roof decal it is in the
+        // game's top-down picture (HideSprite -> AddRoofSprite), so the pool pass must not stand the badge's model up
+        // in the middle of the car as well — the icon is not a pickup lying in the street. A badge placed on the map
+        // on its own (no car holding its sprite) still gets the model.
+        if (objectIdx >= objects::loonies_icon_287 && objectIdx <= objects::russian_mafia_icon_293 &&
+            CarryingCar(object.mSprite))
+        {
+            continue;
+        }
         int kind = kPropNone;
         const int model = StaticPropModel(objectIdx, &kind);
         if (model < 0)
@@ -10994,6 +11007,13 @@ void PresentTpp()
                 {
                     LogLine("[newcar] it sits at %.2f %.2f z %.2f\n", ToF(pNew->mCarSprite->mXy.x),
                             ToF(pNew->mCarSprite->mXy.y), ToF(pNew->mCarSprite->mZpos));
+                    // REG2_3D_TESTGANG=<arrow colour 1..7>: hangs that gang's badge over the spawned car, as a gang
+                    // mission's target car has it (Car::AttachGangIcon, objects 287..293).
+                    if (const char* pGangIcon = getenv("REG2_3D_TESTGANG"))
+                    {
+                        pNew->AttachGangIcon(static_cast<u8>(atoi(pGangIcon)));
+                        LogLine("[newcar] gang icon %s attached\n", pGangIcon);
+                    }
                 }
                 // Ask the player's own enter-car objective to board it (the same objective the Enter key sets in
                 // Player::HandleControls), so the state machine walks him in and drives it.
