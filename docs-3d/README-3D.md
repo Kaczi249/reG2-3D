@@ -8126,3 +8126,10 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   **0.36** (was 0.50): a bright paint's sheen washes out towards white (the Taxi's yellow turning pale) and still
   folds into the lacquer. The saturation floor 0.15 keeps neutral colours — chrome, white stripes, roundels, panels —
   out, so the metal ornaments stay details.
+- **Hood wings** (`build_car.py: add_bonnet_fenders`, turn 816): the Medicar (34, `build_onebox`, `style ==
+  "medicar"`) and the Cop Car (12, `build_threebox`, `style == "police"`) carry a wing along each side of the
+  bonnet — a loft whose inner wall stands at `width * 0.292` (the sprite's own bonnet columns 13..50), whose crest
+  rises `rise_peak` (0.030 / 0.024) above the lid over the axle and sinks into the panel at both ends, and whose outer
+  face rides 0.6..13 mm proud of the body's own flank so it merges into it. PAINT under `forced_plan_uv`, so the
+  sprite's flank colour (red on 29, dark blue on 11) paints the wings and the bonnet stays its own colour between
+  them. `REG2_BUILD_SKIP=fenders` leaves them out.

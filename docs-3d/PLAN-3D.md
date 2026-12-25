@@ -2685,3 +2685,16 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   Zmierzone pod następny krok: drzwi poza pasem kabiny (> 3 cm) tylko 26 (0.140) i 85 (0.139) — wozy „dummy”
   ze sprite’a 20 mierzone własną skalą; wnętrza za drzwiami brakuje w ciągnikach (63, 64) i w czołgu (54);
   `windscreen_bow` do 5.75 px (83, 47, 48, 49, 40, 53, 62) — obecnie łuk to czwarta potęga + liniowy trapez.
+- 816: błotniki maski — Medicar (34) i Cop Car (12): nowy `add_bonnet_fenders(deck_y, flank_x, lid_y, z0, z1, x_inner,
+  axle_z, rise_base, rise_peak, proud_min=0.0006, proud_max=0.013, rows=9, sink=0.050, wall=4)` — po każdej stronie loft
+  z 9 stacji o własnym przekroju: ściana wewnętrzna pionowa na `x_inner`, grzbiet `rise_peak` nad pokrywą nad osią (i
+  `rise_base` 2 mm pod nią na końcach, żeby błotnik wtapiał się w panel bez czoła), a ściana zewnętrzna jedzie `proud`
+  po własnym boku karoserii (`flank_x(z, y)`, `y` przycięte do krawędzi pokrywy przez `lid_y(z)`) — bez progu; górny
+  róg zewnętrzny to łuk `r_out`; PAINT pod `forced_plan_uv`, więc pas boku ze sprite'a (czerwony na 29, granatowy na 11)
+  maluje błotnik, a kremowa/biała maska zostaje między nimi (kolumny 13..50 z 64 → `x_inner = width * 0.292`).
+  Medicar: `build_onebox`, blok `style == "medicar"`, z od nos + 1 % do cowl (`bonnet * length`) − 1.2 %, `rise_peak`
+  0.030 (grzbiet 0.2958 przy pokrywie 0.2686, +27 mm); Cop Car: `build_threebox`, blok `if not pontoon_body:` po
+  `add_arch_lips`, `style == "police"`, z od nos + 1 % do `windscreen_base` − 1.2 %, `rise_peak` 0.024. Pomiar: 12
+  4 263 → 4 551 ścian, 34 4 321 → 4 613; `--intersect` 0, `--doubles` 0, `--overlaps` 339, slivers bez zmian (pierwsza
+  wersja: 81 igieł z łuków 3-stopniowych), carcheck 83/0 (plan 12 0.9843, 34 0.9776 bez zmian, średnia 0.975), build
+  floty: tylko `car_012.glb` i `car_034.glb`, ukryty bieg 139 modeli / 635 576 trójkątów / 0 błędów.

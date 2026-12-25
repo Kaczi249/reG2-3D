@@ -28883,3 +28883,37 @@ view with vertex normals.
   `screen_bow_warp` bends the front edge with a quartic and `cabin_top_scale_at` tapers the lid linearly, so from
   above the screen reads as a V/wedge instead of the sprite's arc — the arc plan for the windscreen rows is the
   next step.
+
+## Turn 816 — Hood wings: the Medicar (34) and the Cop Car (12) get front fenders either side of the bonnet (the sprite's red / blue fragments in the plan)
+
+The user (turn 813, the code landed in the shared worktree's t815 rebuild): the bonnet was a flat sheet all the way to
+the body's shoulder, while the sprite draws its flank colour in the plan on either side of the bonnet — the tops of the
+front wings seen from above. Both cars now carry those wings as geometry.
+
+- New helper `add_bonnet_fenders(deck_y, flank_x, lid_y, z0, z1, x_inner, axle_z, rise_base, rise_peak, proud_min=0.0006,
+  proud_max=0.013, rows=9, sink=0.050, wall=4)` (module level, before `add_flank_badge`): per side a loft of nine
+  stations of a custom cross-section — the inner wall vertical at `x_inner` (from just under the bonnet's lid), the
+  crest `rise_peak` above the lid over the axle easing to `rise_base` below it at both ends (so the wing sinks into
+  the panel with no end face), and the outer face riding `proud` over the body's own flank (`flank_x(z, y)`, the
+  caller clamping `y` at the lid edge via `lid_y(z)`), so it merges into the flank with no step; the outer top corner
+  is a quarter arc of `r_out` and the bottom of the section is buried inside the body. PAINT under `forced_plan_uv`:
+  the plan atlas is a top-down projection, so the sprite's own flank band (the red on the Medicar 29, the dark blue on
+  the Cop Car 11) paints the wing, and the cream / white bonnet stays between the two wings (art columns 13..50 of the
+  64-wide art → `x_inner = width * 0.292`).
+- **Medicar (34)** — `build_onebox`, in the `if style == "medicar":` block after the chrome side trim: z from the nose
+  + 1 % of the length to the cowl (`bonnet * length`) − 1.2 %, axle `z_front_wheel`, `rise_peak` 0.030 (the crest
+  0.2958 against the bonnet's 0.2686, i.e. 27 mm proud); `flank_x` = `flank(z, min(y, wall_polyline(...)[-2][1]))`.
+- **Cop Car (12)** — `build_threebox`, in the `if not pontoon_body:` block right after `add_arch_lips`, guarded
+  `style == "police"`: z from the nose + 1 % to `windscreen_base` − 1.2 %, `rise_peak` 0.024, `flank_x` =
+  `tub_flank(z, min(y, tub_wall_top(z)))`; the twin chrome bonnet ribs sit inside ±0.125, clear of the wings.
+- The cross-section at the axle (z −0.469 on 34, −0.2656 on 12): the outer face is a near-vertical wall flush with the
+  body's widest point (0.2503 / 0.2488 at the bottom → 0.2506 → 0.238 at the crest on 34) instead of a separate tube —
+  the first attempts put the wing inside the body's shoulder (it read as a pipe on the bonnet) or let its bottom shelf
+  hang outside the flank; the wing's own widest point now sits where the body's does.
+- **Measured.** Faces: Cop Car 4 263 → 4 551 (+288), Medicar 4 321 → 4 613 (+292); vertices 3 876 → 4 042 and
+  4 108 → 4 274. Audits identical to the pre-wing models: `--intersect` 0, `--doubles` 0, `--overlaps` 339 (15 on 34,
+  0 on 12), `--slivers` unchanged (the first version's 0.004 m inner corner arc and 3-step arcs made 81 needles —
+  dropped to a sharp inner corner and a 2-step outer arc). `carcheck.py`: 83/0, plan 12 0.9843 and 34 0.9776 both
+  unchanged, fleet mean 0.975. Whole-fleet rebuild with the wing code: only `car_012.glb` and `car_034.glb` differ.
+  Hidden run 139 models / 635 576 triangles / 0 failed; test stand (34 sprite 29, 12 sprite 11): the wings read as the
+  sprite's own red / blue shoulders beside the bonnet.
