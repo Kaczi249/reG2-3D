@@ -8466,8 +8466,38 @@ def build_threebox():
             # The generic nose slab stays between the chrome overriders: at width*0.30 it was wider than the guard
             # pair (the guards stand at half*0.46) and their upright legs ran through it (car_chrome/car_trim on the
             # Spritzer and every chrome-bar three-box car without a measured grille, turn 442).
-            box((0.0, base + (belt - base) * 0.52, -(length * 0.5 + 0.006)),
-                (slab_half * 2.0, (belt - base) * 0.16, 0.012), TRIM)
+            gy = base + (belt - base) * 0.52
+            gh = (belt - base) * 0.16
+            y0, y1 = gy - gh * 0.5, gy + gh * 0.5
+            nose_z = -(length * 0.5)
+            # the rim's front face is a strip `fr` wide and the grille's full length: a strip thinner than 4 % of
+            # that length is an audit sliver, so the rim grows with the grille's width
+            fr = max(clamp(gh * 0.20, 0.004, 0.010), 0.085 * slab_half)
+            # ... and the corner radius keeps an inner arc of at least 4 mm: the backing sheet is a fan from
+            # the centre, and a chamfer shorter than 4 % of the radius reads as a sliver
+            radius = max(clamp(gh * 0.30, 0.006, 0.020), fr + 0.004)
+            add_front_ring(slab_half, y0, y1, radius, fr, nose_z, 0.010, CHROME, steps=1)
+            in_hw = max(0.006, slab_half - fr)
+            in_y0, in_y1 = y0 + fr, y1 - fr
+            in_r = max(0.0006, radius - fr)
+            rrect_face_fan(in_hw - 0.0003, in_y0 + 0.0003, in_y1 - 0.0003, in_r, nose_z - 0.0040, TRIM,
+                           outward=-1.0, steps=1)
+            # Upright slats: a horizontal slat is 60 x 2 mm once the fit has compressed the nose, an audit sliver
+            # (the same needle the Cop Car's ring faces measure), an upright one is tall against its width.
+            nb = max(3, min(5, int(round(2.0 * in_hw / 0.014))))
+            pitch = 2.0 * in_hw / float(nb)
+            bar_t = pitch * 0.48
+            for k in range(nb):
+                bx = -in_hw + pitch * (k + 0.5)
+                inset = 0.0
+                for xx in (bx - bar_t * 0.5, bx + bar_t * 0.5):
+                    dx = in_hw - abs(xx)
+                    if dx < in_r:
+                        inset = max(inset, in_r - math.sqrt(max(0.0, in_r * in_r - (in_r - dx) ** 2)))
+                half_b = (in_y1 - in_y0) * 0.5 - inset - 0.0006
+                if half_b < 0.004:
+                    continue
+                box((bx, gy, nose_z - 0.0064), (bar_t, 2.0 * half_b, 0.0044), CHROME)
     if shape == "hypercar":
         # What the reference render leads with: a front splitter under the nose, a rear diffuser with strakes between
         # twin exhausts, and two fins standing on the tail. All of it at the game's scale — the sprite paints the

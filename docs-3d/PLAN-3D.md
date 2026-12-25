@@ -3029,3 +3029,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (prostokąt + 4 trójkąty narożne + 4 pasy); czapka-8-kąt dawała +2 slivery na tablicę (igła 97 x 5 mm) i 20 590
   sliverów, ręczna wraca do 20 502. 72 modele, +1 548 tri / +1 720 vert; carcheck 83/0, plan 0,9574, `--intersect` 30,
   `--overlaps` 373, `--doubles` 0. Odłożone: zaokrąglenie końców zderzaków (~+4 000 tri).
+- 873: P2 grille trójbryłowe — generyczny nos z ciemnego `box()` na chromowaną ramkę (`add_front_ring`) + ciemną
+  płaszczyznę (`rrect_face_fan`) + 3–5 pionowych listew; 19 aut. Trzy poprawki od sliverów: listwy pionowe (poziome
+  60 x 2,2 mm po `fit` = igła), ramka >= 8,5 % półszerokości grilla (5 mm na 131 mm = 0,0197), promień narożnika >=
+  ramka + 4 mm. carcheck 83/0, plan 0,9574, `--intersect` 30, `--overlaps` 373, `--slivers` 20 502, flota +2 268 tri.

@@ -116,7 +116,18 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    pasy krawędziowe), zamiast `box()`. Wersja z jednym 8-kątem jako czapką dała **+2 slivery na tablicę** (eksporter
    trianguluje 8-kąt wachlarzem → igła 97 × 5 mm, `car_lamp` 2–4/auto), a pasy przy cięciu 0,35 siedziały pod
    progiem `--slivers` (0,0197); cięcie 0,5 i ręczna czapka wracają do **bazy** (20 514 → **20 502 sliverów**, −12).
-   Koszt +1 548 tri / +1 720 vert na flocie. Odłożone z P2 (zmierzone, nie robione): **końce zderzaków** —
+   Koszt +1 548 tri / +1 720 vert na flocie.
+   **Grille trójbryłowe (generyczny nos) — ZROBIONE w t873** (19 aut: 002 013 016 019 022 030 033 037 040 044 045 046
+   047 048 049 053 057 071 083): zamiast ciemnego prostopadłościanu `box()` 12 mm — **chromowana ramka** obwodu
+   (`add_front_ring`, cięcie narożnika `steps=1`), **ciemna płaszczyzna** (`rrect_face_fan` 3,5 mm za ramką) i
+   **3–5 pionowych listew** (CHROME) przyciętych do zaokrąglonych narożników otworu — ta sama recepta, co nos vana
+   (`add_van_nose`). Zmierzone przy okazji progi: (a) poziome listwy 60 × 2,2 mm po ściśnięciu nosa przez `fit` są
+   igłą (`area/longest²` 0,016), pionowe są 16 mm wysokie → 0,06–0,2; (b) ramka `fr` musi być ≥ 8,5 % półszerokości
+   grilla (ściana czołowa ramki to pas `fr` na całą długość — przy 5 mm na 131 mm grilla 0,0197 < 0,02 → 8 sliverów
+   na 083), a promień narożnika ≥ `fr` + 4 mm (płaszczyzna to wachlarz z środka: cięcie krótsze niż 4 % promienia to
+   sliver na 4 narożnikach). Po obu poprawkach **20 502 slivery** — tyle, co w t872; koszt +2 268 tri / +3 795 vert
+   na 19 autach.
+   Odłożone z P2 (zmierzone, nie robione): **końce zderzaków** —
    `curved_bumper` kończy się płaskim wachlarzem; zaokrąglenie końca (pierścienie na |s| 0,72 / 0,86 / 0,94 / 1,0,
    k 1,0 / 0,93 / 0,80 / 0,55) kosztuje +48 tri na belkę (5 wywołań × 2 = ~166 belek → ~+4 000 tri, +0,7 % floty)
    za zmianę widoczną tylko z bliska.
@@ -13025,3 +13036,32 @@ nietóre auta mają po dwie tablice, przednie i tylne).. Trzecia wersja — czap
 **72 modele** (te, które mają tablicę; 11 bez tablicy bez zmian). Flota 548 624 → **550 172 tri** (+1 548),
 452 785 → **454 505 vert** (+1 720). Zoom-render 012 (2 200 px/m): tablica z fazowanymi narożnikami i 8 mm
 grubości zamiast płaskiego kafelka.
+
+### Turn 873 — P2: generyczny grill trójbryłowych aut to chromowana ramka z pionowymi listwami (19 aut)
+
+**Co było.** Na 19 trójbryłowych autach bez zmierzonego grilla (002 013 016 019 022 030 033 037 040 044 045 046 047
+048 049 053 057 071 083; `build_threebox`, gałąź `elif not fastback and not pontoon_body and fin_grille_half <= 0.0`)
+nos nosił ciemny prostopadłościan `box()` `slab_half·2 × (belt−base)·0.16 × 12 mm` (TRIM) — bez krawędzi, bez
+listew, w zbliżeniu płaski kafelek.
+
+**Co jest.** Ta sama recepta, co nos vana (`add_van_nose`): **chromowana ramka** obwodu (`add_front_ring(slab_half,
+y0, y1, radius, fr, nose_z, 0.010, CHROME, steps=1)`), **ciemna płaszczyzna** 3,5 mm za nią (`rrect_face_fan`,
+`outward=-1.0`, `steps=1`) i **3–5 pionowych listew** (CHROME, `box` 4,4 mm głębiej) przyciętych do zaokrąglonych
+narożników otworu. Wymiary z tych samych, co stary kafel: wysokość `(belt−base)·0.16`, środek `base + (belt−base)·0.52`,
+półszerokość `slab_half` (ta sama, co między nadkolami — `_guard0[0] − _guard0[1] − 0.006`).
+
+**Trzy poprawki zmierzone po drodze** (`--slivers` na 045/031/047/083):
+1. **Listwy poziome → pionowe.** Pozioma listwa to po ściśnięciu nosa przez `fit` pas 60 × 2,2 mm (z 4,4 mm głębokości
+   zostaje ~1,9 mm): `area/longest²` 0,016 → igła, 8 sliverów na 045. Pionowa ma 16 mm wysokości: 0,06–0,2.
+2. **Ramka rośnie z szerokością grilla.** Ściana czołowa ramki to pas `fr` na całą długość obwodu: przy `fr` 5 mm i
+   grillu 131 mm (083) stosunek 0,0197 < 0,02 → 8 sliverów. Teraz `fr = max(clamp(gh·0.20, 0.004, 0.010),
+   0.085·slab_half)`.
+3. **Promień narożnika z zapasem na ramkę.** Płaszczyzna to wachlarz z środka: przy `in_r` 0,6 mm (ramka zjadała cały
+   promień) cięcie narożnika 2,1 mm dawało 4 slivery na 083. Teraz `radius = max(clamp(gh·0.30, 0.006, 0.020),
+   fr + 0.004)`.
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0,9574 — bez zmian), `--intersect` **30 par na 3 autach** (17: 8,
+22: 14, 30: 8 — bez zmian), `--overlaps` **373**, `--slivers` **20 502** (tyle, co w t872 — wszystkie trzy poprawki
+wymagane, żeby zejść z 21 086), `--doubles` **0**. 19 modeli zmienionych, flota 550 172 → **552 440 tri** (+2 268),
+454 505 → **458 300 vert** (+3 795). Zoom-render 045 i 083 (2 200–2 600 px/m): ciemny kafel → chromowana ramka z
+listwami.

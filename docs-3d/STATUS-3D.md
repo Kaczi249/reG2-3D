@@ -30675,3 +30675,15 @@ explicit cap it comes to **20 502** (-12). Gate: carcheck **83 / 0**, plan 0.957
 `--overlaps` **373**, `--doubles` 0; 72 models changed, fleet 548 624 -> **550 172 tri** (+1 548), 452 785 ->
 **454 505 vert**. Deferred (measured): rounding the bumper bars' ends (`curved_bumper`) costs ~+48 tris a bar
 (~+4 000 over the fleet) for a close-up-only gain.
+
+## Turn 873 — P2: the generic three-box nose grille is a chrome frame with upright slats (19 cars)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The 19 three-box cars without a measured grille carried a plain dark
+`box()` (slab_half·2 x (belt-base)·0.16 x 12 mm). Now the van-nose recipe (`add_van_nose`): `add_front_ring` chrome
+surround (`steps=1`), `rrect_face_fan` dark backing 3.5 mm behind it and 3-5 upright CHROME slats clipped to the
+opening's rounded corners. Three measured fixes on the way: horizontal slats become 60 x 2.2 mm needles after the
+fit compresses the nose (ratio 0.016, 8 slivers on 045) → upright slats (16 mm tall); the rim must be >= 8.5 % of
+the grille's half width (a 5 mm rim on a 131 mm grille measured 0.0197 → 8 slivers on 083) and the corner radius
+>= rim + 4 mm (the backing fan's chamfer was 2.1 mm → 4 slivers). Gate: carcheck **83 / 0**, plan 0.9574,
+`--intersect` **30**, `--overlaps` **373**, `--slivers` **20 502** (same as t872; 21 086 without the three fixes),
+`--doubles` 0; fleet 550 172 -> **552 440 tri** (+2 268), 454 505 -> **458 300 vert**.
