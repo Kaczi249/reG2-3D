@@ -140,6 +140,17 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    `end_scale = 1 − 0.48·t²`, 3 pierścienie na każdy koniec). Głębokość belki (bulge w Z) zostaje pełna — wersja
    zwężająca też głębokość spadła w planie (14 Eddy 0.9887 → 0.9862, średnio −0.0004), wersja tylko-wysokościowa
    trzyma plan co do 1e-6 na wszystkich autach. Koszt +7 056 tri / +5 828 vert (94 tri na belkę).
+   **Przecięcia `--intersect` (30 par na 3 autach) — ZROBIONE w t882:** dwie różne przyczyny, obie „cudza ściana
+   stoi w mojej". (a) **Land Roamery 022/030** (14 + 8 par `car_paint/car_paint_door_0/1`): ściana kabiny
+   (`cabin_base_half`) brała `tub_half(z)` — zmierzoną krzywą, a kadłub loftu jest **cięciwą** między swoimi
+   pierścieniami; gdzie cięciwa była węższa, ściana kabiny stała o parę mm poza nią i przecinała górną krawędź
+   drzwi. Nowa `tub_edge_half(z)` czyta szerokość kadłuba z pierścieni `tub_used` liniowo, a `cabin_base_half` bierze
+   `min(tub_half, tub_edge_half)`. (b) **Fire Truck 017** (8 par `car_paint/car_trim`): pasek archu
+   (`add_arch_lips` w `build_cabbox`) miał 12 równych kątów, a kabina ma pierścienie co ~9 mm — łuk paska cięcił
+   skręcony czworokąt kadłuba (flank czytany z krzywej, nie z cięciwy). Teraz `zs` dostaje stacje kabiny/ładunku
+   **przed osią** koła (`r[0] < z_front_wheel`) — dodanie ich też za osią dało 17 → 28 par `--overlaps` (flara
+   paska dociśnięta do planu jest płaszczyzną, sąsiednie kolumny się nakładają). Bramka: carcheck 83/0, plan 0.9574,
+   `--intersect` **0**, `--overlaps` 373, `--slivers` 20 502 → 20 516 (+14), `--doubles` 0, `--doors` czysto.
 3. **P3 — pusty środek — ZROBIONE w t836.** `door_interior` w `build_tractor` (63, 64: ciemny shell za oboma
    drzwiami kabiny, od `cab_bottom` do `belt` minus 2 cm, podłoga na `loft_bottom_at(cab_used)`, przerwy na
    pierścieniach `cab_ring_z`) i w `build_tank` (54: shell za oboma włazami `hatch`, od `door_y0` do `0.88 *
@@ -13120,3 +13131,35 @@ baldachimie; 2,8 mm na barku pontonu).
 48 modeli (wszystkie three-box; jedenboxy bez zmian — ich głowa dostała tylko gęstsze próbkowanie podstawy),
 flota 559 496 → **563 092 tri** (+3 596 = +75 na auto), 464 128 → **467 896 vert**. Zoom 012: kwadracik →
 zaokrąglona obudowa 18 × 10 mm; widok 3/4 — lusterko jest.
+
+### Turn 882 — koniec z przecięciami `--intersect`: 30 par na 3 autach → 0 (kabina na cięciwie kadłuba, pasek archu na stacjach kabiny)
+
+Bramka od t860 trzymała ostatnie 30 par przecięć na trzech autach: 17 (8 `car_paint/car_trim`), 22 (14
+`car_paint/car_paint_door_0/1`), 30 (8 `car_paint/car_paint_door_0/1`). Pomiar co do pozycji (`/tmp/cross.py`,
+`audit_car_models.crossings`): to dwie różne przyczyny, w obu przypadkach „cudza ściana stoi w mojej".
+
+**1. Land Roamery 022/030 — ściana kabiny na krzywej zamiast na cięciwie kadłuba.** Przecięcia leżą na górnej
+krawędzi drzwi (`(±0.180, 0.222, 0.012..0.033)`), `car_paint` (kabina) × `car_paint_door_0/1` (drzwi kadłuba).
+Ściana kabiny liczyła podstawę z `tub_half(z)` — zmierzonej krzywej — a kadłub loftu jest **cięciwą** między swoimi
+pierścieniami (`tub_used`). Gdzie krzywa występuje nad cięciwą (nos Land Roamera), ściana kabiny stanęła do
+kilku mm poza kadłubem: jej dolny pas biegł przez czworokąt kadłuba i przecinał drzwi. Nowa `tub_edge_half(z)` w
+`build_threebox` czyta szerokość kadłuba z pierścieni `tub_used` liniowo, `cabin_base_half(z, plan)` bierze
+`min(tub_half(z), tub_edge_half(z))` (ściana staje na krawędzi dachu, którą loft naprawdę zbudował). Próg
+„tylko gdy różnica > 2 mm" nie działa: 022 wraca do 6, a przy 4 mm — 14 par (czyli bez zmian); przy 0,8 mm jest 0,
+więc clamp jest bezprogowy.
+
+**2. Fire Truck 017 — pasek archu cięcił skręcony czworokąt kabiny.** 8 par `car_paint/car_trim` na
+`(±0.307, 0.19, -0.738)`. Pasek archu (`add_arch_lips` w `build_cabbox`) ma 12 równych kątów; kabina
+(`build_cabbox`) ma pierścienie co ~9 mm („bonnet, screen, cab's back and nine even steps"), więc łuk paska
+przeskakiwał wierzchołki kadłuba, a jego wewnętrzna krawędź czytała `flank(pz, py)` (krzywa) o 5,6 mm węziej niż
+cięciwa ściany — pasek wchodził w lakier. `zs` paska dostaje teraz stacje kabiny i ładunku **przed osią** koła
+(`r[0] < z_front_wheel`) — kolumny łuku stoją na pierścieniach kadłuba i każdy czworokąt paska pokrywa jeden
+czworokąt ściany. Wariant „wszystkie stacje" (także za osią) niósł koszt: w strefie flary dociśniętej do planu
+(`ARCH_LIP_PLAN_SCALE`, płaszczyzna `x = const`) sąsiednie kolumny zaczęły się nakładać — `--overlaps` 17 → 28 na
+017; wariant z `segments=24` — 36. Ograniczenie do stacji przed osią: **17 par `--overlaps` na 017, 0 przecięć**.
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0,9574 — bez zmian), `--intersect` **30 → 0 par** (17: 8 → 0,
+22: 14 → 0, 30: 8 → 0), `--overlaps` **373** (bez zmian), `--slivers` 20 502 → **20 516** (+14: 013 +35 i 035 +8 — igły
+`car_glass` przesuniętej szyby, 078 +6, 074 +4, 018 +2, 051 +1 wobec 056 −10, 048 −9, 070 −5, 042 −4, 047 −3),
+`--doubles` **0**, `--doors` czysto, `test_build_car` 39 ok (znany `non-manifold 12` na car_001). **51 modeli** przebudowanych (48 three-box + 017, 007, 021 — cabbox z paskiem archu), flota 563 092 →
+**563 737 tri** (+645), 467 896 → **468 479 vert** (+583). Arkusze 017/022/030/013: bez artefaktów.

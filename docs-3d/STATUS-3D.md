@@ -30944,3 +30944,27 @@ Beamer 5 −100, Minx 12 −228, Morton 34 −224, Maurice 35 −263, Arachnid 3
 shares unchanged (T-Rex roof 59,57,67 share 0.16; Beamer 56,55,65 share 0.19). Sheets of cars 5 and 57 re-dumped and
 looked at in the model viewer (`tools/models/modelviewer.py --livery`): the roof is one flat dark blue-grey band, the
 body lacquer runs right up to it, the pale blobs and dark speckles round the cabin are gone.
+
+## Turn 882 — the last `--intersect` pairs (30 on 3 cars) are gone: the cabin wall stands on the hull's chord, the arch lip on the cab's stations
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The 30 crossing pairs that the gate carried since t860 came from two
+causes, both "somebody else's wall stands in mine":
+
+1. **Land Roamers 022/030** (14 + 8 `car_paint/car_paint_door_0/1`, at the door's top edge): the cabin wall's base
+   (`cabin_base_half` in `build_threebox`) used `tub_half(z)` — the measured curve — while the hull loft is a
+   **chord** between its rings; where the curve bulged outside the chord the cabin wall ran through the tub's door
+   quad. New `tub_edge_half(z)` reads the hull's width from `tub_used`'s rings (linear), `cabin_base_half` takes
+   `min(tub_half(z), tub_edge_half(z))`. Thresholds measured: 2 mm → 022 back to 6 pairs, 4 mm → 14 (unchanged),
+   0.8 mm → 0, so the clamp is unconditional.
+2. **Fire Truck 017** (8 `car_paint/car_trim`, at `(±0.307, 0.19, -0.738)`): the arch lip (`add_arch_lips` in
+   `build_cabbox`) has 12 even angles while the cab's rings are ~9 mm apart, so the lip's arc stepped over the
+   hull's vertices and its inner edge read `flank(pz, py)` (the curve) 5.6 mm inside the wall's chord. `zs` now
+   gets the cab/cargo stations **ahead of the axle** (`r[0] < z_front_wheel`): all stations gave `--overlaps` 17
+   → 28 on 017 (the plan-clamped flare is a flat `x = const` plane, extra columns overlap), `segments=24` gave 36;
+   ahead-of-axle only: 17 pairs and 0 crossings.
+
+**Gate**: `carcheck` **83 / 0** (plan 0.9574, unchanged — min 0.9048 SWAT Van 52, max 0.9887 Eddy 14),
+`--intersect` **30 → 0**, `--overlaps` **373**, `--slivers` 20 502 → **20 516** (+14: 013 +35 and 035 +8 glass
+needles, 078 +6, 074 +4, 018 +2, 051 +1 against 056 −10, 048 −9, 070 −5, 042 −4, 047 −3), `--doubles` 0,
+`--doors` clean, `test_build_car` 39 ok (pre-existing `non-manifold 12` on car_001). **51 models** (48 three-box
++ 017, 007, 021 cabbox), fleet 563 092 → **563 737 tri** (+645), 467 896 → **468 479 vert** (+583).

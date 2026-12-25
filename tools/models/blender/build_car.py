@@ -7127,8 +7127,26 @@ def build_threebox():
     # The glasshouse stands on the body's own top edge: the tub's lid ends at `tub_top_scale` of its half width, and
     # a cabin narrower than that leaves a shelf of bare bonnet running round it — which read as a second block
     # bolted on top of the body. Its section (`greenhouse_section`) then tumbles in from that edge to the roof.
+    def tub_edge_half(z):
+        """The tub's own top edge (the lid's edge line) at z, as the loft built it: a chord between the two rings
+        the tub really has. `tub_half(z)` is the measured curve, which bulges between two stations; the cabin's wall
+        is built from that curve, so where the chord sat inside it the cabin's wall stood outside the tub's and the
+        two crossed at the door's top edge (Land Roamers 022/030, turn 882)."""
+        rings = tub_used or ()
+        if not rings:
+            return tub_half(z)
+        if z <= rings[0][0]:
+            return rings[0][1]
+        if z >= rings[-1][0]:
+            return rings[-1][1]
+        for i in range(len(rings) - 1):
+            a, b = rings[i], rings[i + 1]
+            if a[0] <= z <= b[0]:
+                return lerp(a[1], b[1], (z - a[0]) / max(1e-9, b[0] - a[0]))
+        return tub_half(z)
+
     def cabin_base_half(z, plan=1.0):
-        return max(0.02, tub_half(z) * tub_top_scale * plan)
+        return max(0.02, min(tub_half(z), tub_edge_half(z)) * tub_top_scale * plan)
 
     cabin_width = max(0.02, max(cabin_base_half(z) for i, z in enumerate(stations_z)
                                 if cabin_front <= z <= cabin_rear))
@@ -10735,7 +10753,10 @@ def build_cabbox():
     add_rocker_strip(flank, rocker_z0, rocker_z1, base + (cab_top - base) * 0.07,
                      max(0.012, (cab_top - base) * 0.045), bottom=body_wall_bottom,
                      zs=[r[0] for r in (cab_used or ())] + [r[0] for r in (cargo_used or ())])
-    add_arch_lips(flank, arches if cargo_arches else arches[:1], width, zs=bed_zs, flank_plain=flank_plain)
+    add_arch_lips(flank, arches if cargo_arches else arches[:1], width,
+                  zs=(list(bed_zs) + [r[0] for r in (cab_used or ()) if r[0] < z_front_wheel]
+                      + [r[0] for r in (cargo_used or ()) if r[0] < z_front_wheel]),
+                  flank_plain=flank_plain)
     if style == "fire":
         # The body's side (the user's reference sheet, turn 793: SIDE EQUIPMENT LOCKERS & GROUND LADDERS): the
         # cargo flank carries a row of equipment lockers between the cab and the rear arch — vertical gaps, a belt

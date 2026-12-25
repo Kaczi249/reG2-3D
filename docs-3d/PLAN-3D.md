@@ -3072,3 +3072,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
 - 881: ramka wokół miękkiego dachu (6 kroków w głąb pikseli detalu od taśmy) też znika — piksele dostają lakier
   karoserii (mLabel = mFillLabel, mPaint 255, mDetail 0); detal 52 372 -> 51 129 (-1 243) na tych samych sześciu
   autach: Beamer 5 -100, Minx 12 -228, Morton 34 -224, Maurice 35 -263, Arachnid 38 -217, T-Rex 51 -211.
+- 882: ostatnie przecięcia `--intersect` 30 par (17: 8, 22: 14, 30: 8) → **0**: `tub_edge_half(z)` (ściana kabiny na
+  cięciwie kadłuba, `cabin_base_half = min(tub_half, tub_edge_half)` — Land Roamery 022/030) i stacje kabiny przed
+  osią w `zs` paska archu `build_cabbox` (Fire Truck 017; wariant „wszystkie stacje" dawał 17 → 28 `--overlaps`);
+  51 modeli, +645 tri / +583 vert, plan 0,9574, `--overlaps` 373, `--slivers` 20 516 (+14), `--doubles` 0, `--doors`
+  czysto.
