@@ -8133,3 +8133,29 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   face rides 0.6..13 mm proud of the body's own flank so it merges into it. PAINT under `forced_plan_uv`, so the
   sprite's flank colour (red on 29, dark blue on 11) paints the wings and the bonnet stays its own colour between
   them. `REG2_BUILD_SKIP=fenders` leaves them out.
+
+### Turn 817 — the ped model welded, the uv per vertex, and the jacket's neckline
+
+- `build_ped.py` **`vert()` welds**: a `_vert_cache` keyed on the point (6 decimals) plus the sorted (bone, weight
+  5 decimals) list, so a point that two pieces share is one vertex (`vert_weights` is a dict keyed by the BMVert
+  now, `weights_of = [vert_weights[v] for v in bm.verts]`). `face()` falls back to copies of the vertices when
+  `bm.faces.new` raises `ValueError` — the moustache is built three times on the same points (beard 1, 2 and 3, each
+  in its own material) and the weld would have collapsed them into one face. Ped vertices 43 059 → 31 216, open
+  boundary edges 32 243 → 9 327, file 2.64 → 2.00 MB.
+- **The uv is per vertex** (the uv pass): the renderer only reads the uv as the coordinate into the tiling detail
+  tiles (`UV_DENSITY = 16`, `ped_{skin,cloth,hair,leather}.rgba`), so `_uv_of[v]` is computed from the vertex normal
+  alone (hair: `u` across the surface, `v` = z — the tile's strands run down the crown and the fringe; everything
+  else the old dominant-axis projections) and every loop of a face takes its vertex's uv. That is what lets the
+  exporter keep one vertex per (material, position, normal) instead of splitting it again per uv seam.
+  `seam_normals()` sums the BMVert normals once per vertex and writes `out[v.index]`.
+- **`jacket_shell(rows, sides=18, neck_rows=())`**: `neck_rows` are plain `(y, half width, half depth)` rings that
+  carry the shoulder top (`0.0314 girth`, `torso[1] + 0.0745`) in to `0.0250 girth` at `torso[1] + 0.0782` — just
+  outside the shirt's crew neck (`ped_collar_crew`, `0.0244 girth`) — and take no front rim. The shell's quads are
+  oriented by their own slope (`radial · d.y − up · (d · radial)`) so a strip that climbs inward faces up. The blue
+  ring of shirt shoulder round the throat seen from above is gone (blue pixels in the neck crop −36 / −50 / −55 % at
+  −40 / −55 / −70°); what shows is the T-shirt's own crew band.
+- **Cargo pocket flap and the zip** (the two z-fights the audit found): the flap box sits at `_pk_y + 0.0185`,
+  0.0150 high — top 2 mm above the pocket's top cap (both were at `_pk_y + 0.024`, 84 coplanar pairs), bottom buried
+  in the pocket; the zip's third station is `waist + 0.001` instead of `torso[1] − 0.010`, which on build 1 fell
+  below the station before it and made the loft run back through itself (5 pairs). Coplanar-overlap sweep across the
+  13 outfit looks: 89 pairs / 363 mm² → 0.

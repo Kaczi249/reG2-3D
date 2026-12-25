@@ -2698,3 +2698,18 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   4 263 → 4 551 ścian, 34 4 321 → 4 613; `--intersect` 0, `--doubles` 0, `--overlaps` 339, slivers bez zmian (pierwsza
   wersja: 81 igieł z łuków 3-stopniowych), carcheck 83/0 (plan 12 0.9843, 34 0.9776 bez zmian, średnia 0.975), build
   floty: tylko `car_012.glb` i `car_034.glb`, ukryty bieg 139 modeli / 635 576 trójkątów / 0 błędów.
+- 817: pedy — audyt geometrii, spawanie, z-fighty, dekolt kurtki. `vert()` w `build_ped.py` skleja wierzchołki
+  (`_vert_cache`: pozycja do 6 miejsc + posortowane pary kość/waga do 5; `vert_weights` to teraz słownik po BMVert),
+  `face()` robi kopie wierzchołków, gdy `bm.faces.new` rzuci `ValueError` (wąs budowany trzy razy na tych samych
+  punktach, za każdym razem w innym materiale). UV liczone **na wierzchołek** (`_uv_of[v]` z normalnej wierzchołka;
+  włosy: `u` w poprzek, `v` = z), więc eksporter nie dzieli już wierzchołka na szwach UV; `seam_normals()` sumuje
+  normalne BMVertów raz na wierzchołek. `jacket_shell(rows, sides=18, neck_rows=())` — `neck_rows` to zwykłe pierścienie
+  `(y, pół szerokości, pół głębokości)` prowadzące linię ramion (`0.0314 girth` na `torso[1] + 0.0745`) do
+  `0.0250 girth` na `torso[1] + 0.0782`, tuż nad kolorówką koszulki (`ped_collar_crew`, `0.0244 girth`), bez rantu;
+  czworokąty plandeki orientowane własnym spadkiem (`radial · d.y − up · (d · radial)`). Dwa z-fighty z audytu:
+  klapka kieszeni cargo na `_pk_y + 0.0185` o wys. 0.0150 (góra 2 mm nad kieszeń — obie były na `_pk_y + 0.024`,
+  84 par), trzecia stacja zamka `waist + 0.001` zamiast `torso[1] − 0.010` (na buildzie 1 wypadała poniżej poprzedniej
+  i loft biegł sam przez siebie, 5 par). Pomiar: wierzchołki 43 059 → 31 216 (−27.5 %), trójkąty 50 009 → 50 081,
+  plik 2.64 → 2.00 MB, otwarte krawędzie 32 243 → 9 327 (−71 %), z-fighty 89 par / 363 mm² → 0, niebieski pierścień
+  koszulki w dekolcie z góry −36 / −50 / −55 % (kąty −40 / −55 / −70°), buildy 0/1/2 bez ostrzeżeń, ukryty bieg
+  139 modeli / 635 070 trójkątów / 0 błędów.

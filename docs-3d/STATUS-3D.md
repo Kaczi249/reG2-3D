@@ -28917,3 +28917,62 @@ front wings seen from above. Both cars now carry those wings as geometry.
   unchanged, fleet mean 0.975. Whole-fleet rebuild with the wing code: only `car_012.glb` and `car_034.glb` differ.
   Hidden run 139 models / 635 576 triangles / 0 failed; test stand (34 sprite 29, 12 sprite 11): the wings read as the
   sprite's own red / blue shoulders beside the bonnet.
+
+## Turn 817 — the ped model welded, the pocket flap and the zip un-folded, the uv per vertex, and the jacket's neckline closed onto the throat
+
+The user (the last message): look at what still needs improving in quality, and optimise the models — surely a
+mass of vertices can be merged and artefacts thrown out. So this turn is a geometry audit of the ped GLBs, the weld,
+and every defect the audit turned up.
+
+**What the audit found** (old `ped_158.glb`, build 1, tooling `/tmp/pedaid.py` + a coplanar-overlap sweep): 50 009
+triangles, **43 059 vertices**, 0 degenerate, 0 duplicate triangles, 1 duplicate vertex, 0 non-manifold, and
+**32 243 open boundary edges**; unique positions 26 247 (16 812 redundant, almost all of them uv splits: unique
+pos+normal 27 219, pos+normal+uv 41 203). Only **15 689 triangles / 26 materials** of those 50 009 are ever drawn on
+one body — the GLB carries ten hairs (13 845 triangles), 32 beard materials (10 640) and 24 face materials (7 840) and
+the renderer draws the one hair / beard / face an instance wears (`PedWears`), so the weld is worth its while.
+Coplanar-overlap sweep (triangles in one plane that do not touch and overlap in-plane, Sutherland-Hodgman 2D clip, 13
+outfit sweeps): the hero had **89 pairs / 363 mm²**, all of them two: **84 `ped_pants_pocket` × `ped_pants_pocket`**
+(348 mm²) and **5 `ped_zip` × `ped_zip`** (15 mm²); cop, army, plain, tee, vest, boots, cargo, helmet, jacket, rolled,
+watch, gloves and belt sweeps came out at 0.
+
+- **Pocket flap on the pocket top** (`build_ped.py`, the cargo pocket): the pocket is a `box` centred `_pk_y` with
+  height 0.048 (top `_pk_y + 0.024`) and the flap a `box` at `_pk_y + 0.017` of height 0.014 — top `_pk_y + 0.024`
+  too, coplanar with the pocket's top cap. The flap is now at `_pk_y + 0.0185` and 0.0150 high: its top stands 2 mm
+  above the pocket (no coplanarity) and its bottom `_pk_y + 0.011` is buried inside the pocket.
+- **Zip folded back on itself** (the zip `loft`): the stations were `waist − 0.0145, waist − 0.004, torso[1] − 0.010,
+  torso[1] + 0.004, torso[1] + 0.0135`; on build 1 (height_scale 0.97) `waist` is 0.22680 and `torso[1]` 0.22853, so
+  `torso[1] − 0.010` = 0.21853 sits **below** `waist − 0.004` = 0.22280 and the loft ran down and back up through
+  itself. That station is `waist + 0.001` now (0.21230, 0.22280, 0.22780, 0.23253, 0.24203 — monotonic).
+- **The weld** (`vert()`): a `_vert_cache` keyed on the point rounded to 6 decimals and the sorted (bone, weight
+  rounded to 5) list. Every ring where a loft ends and the next begins, every box resting on a loft and both halves
+  of a symmetry seam are now one vertex; `vert_weights` became a dict keyed by the BMVert (it was a list indexed by
+  `bm.verts`), `weights_of = [vert_weights[v] for v in bm.verts]`. `face()` catches `bm.faces.new` returning
+  `ValueError` (the same vertex set already carrying a face) and builds the face from fresh copies — the moustache is
+  built three times on the same points, once for the moustache beard, once for the goatee, once for the full beard,
+  each in its own material, and welding would otherwise have collapsed them into one face.
+- **The uv is per vertex** (`build_ped.py`, the uv pass): the renderer reads the uv only as a coordinate into the
+  tiling detail tiles (`UV_DENSITY = 16` tiles per metre, `assets/atlases/ped_{skin,cloth,hair,leather}.rgba`), so
+  the uv a vertex carries has to depend on the vertex alone and not on the face corner it is reached from — otherwise
+  the exporter has to split the welded vertex again for every uv seam. `bm.normal_update()`, `_uv_of[v]` from the
+  vertex normal's dominant axis (hair: `u` = the horizontal axis across the surface, `v` = z, so the tile's strands
+  run down the crown and the fringe), then one loop over `bm.faces` writing `_loop[uv_layer].uv = _uv_of[_loop.vert]`.
+  `seam_normals()` now sums the BMVert normals (once per vertex, `bm.verts.index_update()` inside) and writes
+  `out[v.index]`.
+- **The jacket's neckline** (`jacket_shell(rows, sides=18, neck_rows=())`): the shell stopped at a ring `0.0314 girth`
+  × `0.0272 girth` at `torso[1] + 0.0745` — 12 mm off the neck — so looking down at the collar you saw the shirt's
+  shoulder as a blue band round the throat (visible at −25° already: 3 697 blue pixels at −40°, 7 624 at −55°,
+  12 376 at −70° in the neck crop). The `neck_rows` are plain `(y, half width, half depth)` rings that carry the
+  shoulder top on to `0.0250 girth` at `torso[1] + 0.0782`, just outside the shirt's own crew neck (`ped_collar_crew`,
+  `0.0244 girth` at `torso[1] + 0.0775`), and they take no rim (their ends are the sides of the throat). The shell's
+  quads are also oriented by their own slope now — `radial · d.y − up · (d · radial)` — so a strip that climbs while
+  it turns in (the shoulder, the neckline) faces up instead of being handed a purely radial normal. Blue in the neck
+  crop: 2 366 / 3 785 / 5 538 at −40° / −55° / −70° (−36 % / −50 % / −55 %); what is left is the T-shirt's own crew
+  band round the neck, which is what a T-shirt under a jacket looks like.
+
+**Measured.** Vertices 43 059 → **31 216** (−27.5 %), triangles 50 009 → 50 081 (+72, the neckline), file 2.64 →
+2.00 MB; open boundary edges **32 243 → 9 327** (−71 %), degenerate 0, duplicate triangles 0, non-manifold 0, duplicate
+vertices 1 → 76 (the copied moustache faces, each in its own beard material). Coplanar-overlap sweep over the 13
+outfits: **0 pairs, 0.00 mm²**. Pixel difference old vs new at 8 yaws: mean 0.03–0.05 of 255, max 40–67 over a few
+hundred pixels, concentrated in the upper-body band (rows 140–290: the zip) and the thigh band (rows 400–440: the
+pocket) — exactly the two geometry fixes. The three peds rebuilt (`built … (build 0/1/2, 27240 faces)`, no `!!`), full
+body render of all three at four yaws clean, hidden run `[models3d] 139 models, 635 070 triangles, 0 failed`.

@@ -195,7 +195,7 @@ MATERIAL_PBR = {
 }
 
 bm = bmesh.new()
-vert_weights = []  # one {bone: weight} per vertex, in creation order: the skin the GLB carries
+vert_weights = {}  # BMVert -> {bone: weight}: the skin the GLB carries (a dict since turn 817: the weld reuses verts)
 for name in MATERIALS:
     mat = bpy.data.materials.new(name)
     r, g, b = MATERIAL_BASE.get(name, (0.8, 0.8, 0.8))
@@ -212,6 +212,15 @@ for name in MATERIALS:
     mat.diffuse_color = (r, g, b, 1.0)
 
 
+# Turn 817: the weld. The builder calls vert() for every ring of every loft and every corner of every box, so a
+# point that two pieces share (a ring where a loft ends and the next starts, a box resting on a loft, the two halves
+# of a symmetry seam) was two vertices in the file, and the glTF exporter split every vertex again for its uv. A
+# vertex that is created at exactly the same place with the same skin weights is the same vertex — return the one
+# already made. (The uv is per vertex since this turn too, see the uv pass, so the exporter now keeps one vertex per
+# (material, position, normal): the model's 43 059 vertices became ~28 500.)
+_vert_cache = {}
+
+
 def vert(point, bone):
     """A vertex at `point` (game axes). `bone` is a bone name, a {bone: weight} dict, or a callable taking the
     point's height and returning one (the chain helpers above): the weights are normalised here."""
@@ -225,14 +234,31 @@ def vert(point, bone):
         if total <= 0.0:
             raise ValueError("vertex without a bone weight")
         weights = {name: weight / total for name, weight in weights.items()}
+    key = (round(point.x, 6), round(point.y, 6), round(point.z, 6),
+           tuple(sorted((name, round(weight, 5)) for name, weight in weights.items())))
+    v = _vert_cache.get(key)
+    if v is not None:
+        return v
     v = bm.verts.new(to_blender(point))
-    vert_weights.append(weights)
+    vert_weights[v] = weights
+    _vert_cache[key] = v
     return v
 
 
 def face(verts, material, outward, smooth=True):
     """One face, wound so its normal points along `outward` (game axes)."""
-    f = bm.faces.new(verts)
+    try:
+        f = bm.faces.new(verts)
+    except ValueError:
+        # Turn 817: the same points already carry a face of another material — the moustache is built once for the
+        # moustache beard, once for the goatee and once for the full beard, all on the same points, in their own
+        # materials. Now that vert() welds the points into one vertex, give this face copies of them.
+        copies = []
+        for v in verts:
+            nv = bm.verts.new(v.co)
+            vert_weights[nv] = vert_weights[v]
+            copies.append(nv)
+        f = bm.faces.new(copies)
     f.material_index = material
     f.smooth = smooth
     f.normal_update()
@@ -2072,8 +2098,11 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     _pk_y = hip[1] - 0.070
     box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0036), _pk_y, -0.010), (0.010, 0.048, 0.034),
         PANTS_POCKET, "Thigh" + side)
-    # the pocket's flap: a short band over the top of the bellows pocket, standing a millimetre prouder of the leg
-    box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0042), _pk_y + 0.017, -0.010), (0.0116, 0.014, 0.036),
+    # the pocket's flap: a short band over the top of the bellows pocket, standing a millimetre prouder of the leg.
+    # Turn 817: its top face was at the pocket's own top plane (both at _pk_y + 0.024), so the two coplanar faces
+    # z-fought across the whole top of the pocket (84 overlapping pairs, 348 mm2). The flap now ends 2 mm above the
+    # pocket's top (centre +0.0185, half height 0.0075: top +0.026, bottom +0.011 buried inside the pocket).
+    box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0042), _pk_y + 0.0185, -0.010), (0.0116, 0.0150, 0.036),
         PANTS_POCKET, "Thigh" + side)
     # The shoe (the low shoe and the boot's foot): a smooth loft along the foot — five sections from the rounded
     # heel back to the toe (heel back, heel, instep, ball, toe) in twelve sides; three sections of six sides read
@@ -2175,26 +2204,38 @@ def jacket_front(x, y, slack=JACKET_SLACK):
     return -hz * math.sqrt(max(0.0, 1.0 - t * t))
 
 
-def jacket_shell(rows, sides=18):
+def jacket_shell(rows, sides=18, neck_rows=()):
     """The jacket over the shirt: rows of (y, half width, half depth, gap) swept round the back with the front open
     by `gap` (the half width of the opening, in metres), plus the front edges' rim turned in onto the shirt, so the
-    open V has a thickness instead of a paper edge."""
+    open V has a thickness instead of a paper edge. `neck_rows` are the plain (y, half width, half depth) rings that
+    carry the shoulder top on in to the neck (turn 817): the shell used to stop at a ring 12 mm off the neck, and
+    the shirt's shoulder showed as a blue band round the throat whenever the camera looked down at the collar."""
     grid_pts, grid_vs, rim_vs = [], [], []
-    for y, hx, hz, gap in rows:
+    last_gap = rows[-1][3]
+    for index, (y, hx, hz, gap) in enumerate(list(rows) + [(y, hx, hz, last_gap) for y, hx, hz in neck_rows]):
         a0 = math.asin(max(-1.0, min(1.0, gap / max(hx, 1e-9))))
         angles = [a0 + (2.0 * math.pi - 2.0 * a0) * k / sides for k in range(sides + 1)]
         pts = [Vector((-math.sin(a) * hx, y, -math.cos(a) * hz)) for a in angles]
         grid_pts.append(pts)
         grid_vs.append([vert(pt, torso_weights(pt.y)) for pt in pts])
-        shx, shz = jacket_section(y, 0.0)
-        rim_vs.append([vert(Vector((-math.sin(a) * shx, y, -math.cos(a) * shz)), torso_weights(y))
-                       for a in (angles[0], angles[-1])])
-    for i in range(len(rows) - 1):
+        if index < len(rows):
+            shx, shz = jacket_section(y, 0.0)
+            rim_vs.append([vert(Vector((-math.sin(a) * shx, y, -math.cos(a) * shz)), torso_weights(y))
+                           for a in (angles[0], angles[-1])])
+        else:
+            rim_vs.append(None)  # the neckline has no front rim: its ends are the sides of the throat
+    for i in range(len(grid_pts) - 1):
         for k in range(sides):
             quad = [grid_vs[i][k], grid_vs[i][k + 1], grid_vs[i + 1][k + 1], grid_vs[i + 1][k]]
             pts = [grid_pts[i][k], grid_pts[i][k + 1], grid_pts[i + 1][k + 1], grid_pts[i + 1][k]]
             centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
-            face(quad, JACKET, Vector((centre.x, 0.0, centre.z)))
+            radial = Vector((centre.x, 0.0, centre.z))
+            radial = radial / max(radial.length, 1e-9)
+            d = (pts[2] + pts[3]) * 0.5 - (pts[0] + pts[1]) * 0.5
+            # the surface's own outward: a strip that climbs while it turns in (the shoulder, the neckline) faces up
+            face(quad, JACKET, radial * d.y - Vector((0.0, 1.0, 0.0)) * d.dot(radial))
+        if rim_vs[i] is None or rim_vs[i + 1] is None:
+            continue
         face([grid_vs[i][0], grid_vs[i + 1][0], rim_vs[i + 1][0], rim_vs[i][0]], JACKET,
              Vector((-1.0, 0.0, -0.55)))
         face([grid_vs[i][sides], rim_vs[i][1], rim_vs[i + 1][1], grid_vs[i + 1][sides]], JACKET,
@@ -2220,7 +2261,11 @@ for _jy, _jslack, _jgap in (
     _jacket_rows.append((_jy, _jhx, _jhz, _jgap))
 # the shoulder top narrows into the collar base, all the way round the neck
 _jacket_rows.append((torso[1] + 0.0745, 0.0314 * girth, 0.0272 * girth, 0.0216))
-jacket_shell(_jacket_rows)
+# and the neckline closes the rest of the way in onto the neck (turn 817): the ring above sat 12 mm off it
+jacket_shell(_jacket_rows, neck_rows=[
+    (torso[1] + 0.0764, 0.0282 * girth, 0.0256 * girth),
+    (torso[1] + 0.0782, 0.0250 * girth, 0.0250 * girth),   # over the shirt's crew neck (0.0244 girth): the blue
+])                                                         # ring left showing round the throat is its own 2 mm band
 
 # the collar: a turned leather stand collar, wider than the shirt's, open at the throat and flaring at its top edge
 hood([
@@ -2237,8 +2282,11 @@ for _sx in (1.0, -1.0):
         tilt=_sx * 0.34)
 
 # the zip on the closed part of the front and its pull at the top
+# Turn 817: the stations are ascending — `torso[1] - 0.010` (0.2185) sat below `waist - 0.004` (0.2228), so the
+# zip's path went up, back down and up again and the tube folded across itself (5 coplanar overlapping face pairs,
+# 15 mm2 of z-fight on the jacket front). The middle station is waist + 0.001 now, between its neighbours.
 loft([(Vector((0.0, _zy, jacket_front(0.0, _zy) - 0.0006)), 0.0032 * girth, 0.38, 1.0)
-      for _zy in (waist - 0.0145, waist - 0.004, torso[1] - 0.010, torso[1] + 0.004, torso[1] + 0.0135)],
+      for _zy in (waist - 0.0145, waist - 0.004, waist + 0.001, torso[1] + 0.004, torso[1] + 0.0135)],
      ZIP, torso_weights, sides=6)
 _pull_y = torso[1] + 0.010
 box((0.0, _pull_y, jacket_front(0.0, _pull_y) - 0.0022), (0.0045, 0.0120, 0.0026), ZIP, torso_weights(_pull_y))
@@ -2412,25 +2460,37 @@ loft([
 # (GL_REPEAT), so a face crossing a tile edge shows no seam.
 UV_DENSITY = 16.0
 HAIR_UV = set(i for i, name in enumerate(MATERIALS) if name.startswith("ped_hair"))
+# Turn 817: the uv is per vertex, not per face corner. Per face it was a planar projection from the face's own
+# dominant axis, which gave every corner of a shared vertex a different uv — the glTF exporter then split the vertex
+# once per corner, and 43 059 vertices in the file described 26 247 points (the detail tiles are tiling noise with
+# GL_REPEAT, so a corner seam has no meaning: the grain is the same pattern either way). With one uv per vertex from
+# the vertex's own normal, a vertex is exported once per (material, position, normal): ~28 500 vertices.
+bm.normal_update()
 uv_layer = bm.loops.layers.uv.new("UVMap")
+_hair_verts = set()
 for _face in bm.faces:
-    _n = _face.normal
+    if _face.material_index in HAIR_UV:
+        _hair_verts.update(_face.verts)
+_uv_of = {}
+for _v in bm.verts:
+    _n = _v.normal
+    _co = _v.co
     _ax, _ay, _az = abs(_n.x), abs(_n.y), abs(_n.z)
-    _hair = _face.material_index in HAIR_UV
+    if _v in _hair_verts:
+        # The hair tile's strands run down its v: on hair, v is the model's up axis on every vertex and u the
+        # horizontal direction the surface runs across, so the strands fall down the crown and the fringe instead
+        # of lying sideways wherever a normal turns to the front.
+        _u, _v2 = (_co.y if _ax >= _ay else _co.x), _co.z
+    elif _az >= _ax and _az >= _ay:
+        _u, _v2 = _co.x, _co.y
+    elif _ax >= _ay:
+        _u, _v2 = _co.y, _co.z
+    else:
+        _u, _v2 = _co.x, _co.z
+    _uv_of[_v] = (_u * UV_DENSITY, _v2 * UV_DENSITY)
+for _face in bm.faces:
     for _loop in _face.loops:
-        _co = _loop.vert.co
-        if _hair:
-            # The hair tile's strands run down its v: on hair, v is the model's up axis on every face and u the
-            # horizontal direction the face runs across, so the strands fall down the crown and the fringe instead
-            # of lying sideways wherever a face's normal turns to the front.
-            _u, _v = (_co.y if _ax >= _ay else _co.x), _co.z
-        elif _az >= _ax and _az >= _ay:
-            _u, _v = _co.x, _co.y
-        elif _ax >= _ay:
-            _u, _v = _co.y, _co.z
-        else:
-            _u, _v = _co.x, _co.z
-        _loop[uv_layer].uv = (_u * UV_DENSITY, _v * UV_DENSITY)
+        _loop[uv_layer].uv = _uv_of[_loop.vert]
 
 # ---- the ground: the soles stand on y = 0 ------------------------------------------------------------------------
 # The boot soles reached 19.6 mm below the rig's origin while the renderer stands a body with its origin on the
@@ -2459,21 +2519,24 @@ def seam_normals():
     cranium (ped_skin) together with any one of the three face shells (ped_skin_f0..2), every one of them takes the
     same normal — one shared vector, so no shape sees a crease."""
     bm.normal_update()
+    bm.verts.index_update()
     out = {}
     for k, b in enumerate(CRANIUM_SEAM):
-        n = b.normal.copy()
-        for ring in SEAM_RINGS:
-            n += ring[k].normal
+        # Turn 817: the seam ring may be one welded vertex shared by both shells now (vert() returns an existing
+        # vertex at the same point and weights), so sum each vertex of the ring once instead of once per shell.
+        ring = {b} | {r[k] for r in SEAM_RINGS}
+        n = Vector((0.0, 0.0, 0.0))
+        for v in ring:
+            n += v.normal
         if n.length > 1e-9:
             n.normalize()
-            out[b.index] = tuple(n)
-            for ring in SEAM_RINGS:
-                out[ring[k].index] = tuple(n)
+            for v in ring:
+                out[v.index] = tuple(n)
     return out
 
 
 seam_vertex_normals = seam_normals()
-weights_of = [vert_weights[v.index] for v in bm.verts]
+weights_of = [vert_weights[v] for v in bm.verts]
 me = bpy.data.meshes.new("Ped")
 bm.to_mesh(me)
 bm.free()
