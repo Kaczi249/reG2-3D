@@ -8256,3 +8256,14 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   band round the ankle (trouser pixels in the ankle crop 6 911 / 4 854 / 9 041 / 6 905 → 4 / 2 / 0 / 4). The shaft's
   foot now sinks into the shoe's upper; the low-shoe look is unaffected (the shaft is the `ped_shoes_boot` material).
   +24 triangles (27 228 faces a build), audit unchanged.
+
+### Turn 826 — lit-sheen acceptance, the washed-out fringe, and the ridge pass over a fold
+
+- `car_livery.cpp`, `Analyze` gloss pass: a patch whose rim is not soft (the Romero's boot band, half paint and half
+  glass) still folds when it is **thick** (≥ 5 % interior pixels) and the paint within ±2 px is **lit** (median
+  luminance ≥ 1.30× the segment's raw luminance) — the Hot Dog Van's mustard (lit-paint ratio 1.10) stays an object.
+- Every fold then absorbs the **washed-out fringe**: adjacent detail pixels on the segment→white line (t 0.20..0.99,
+  residual ≤ 0.15) become lacquer, but only where at least two of the four orthogonal neighbours were plain paint at
+  labelling time (`glossFlat`), so a stripe keeps its body.
+- The ridge pass skips folded pixels (`glossFold`) and the fringe absorption is re-run after it (`refill`), so a pale
+  pixel the ridge promoted beside a fold is lacquered again instead of staying as a speck.

@@ -29222,3 +29222,40 @@ angles). Under each boot shaft a light band of trouser fabric showed all the way
   (27 228 faces each, no `!!`), boots and boots-vs-low-shoes rendered at four angles before and after (the low shoe
   look identical), hidden run `[models3d] 139 models, 635 615 triangles, 0 failed`, the player's legs in the running
   game show a continuous boot.
+
+## Turn 826 — runtime car livery: the Romero's white boot band is lacquer, the washed-out fringe absorbed, stripes kept
+
+**The lead** (the user: "sprawdz romero, bagażnik daje białe pixele, oran na tyle kabiny między szybami też jest jakiś
+biały pixel, sprawdz malowanie i dostrój algorytm, żeby wyrzucić takie artefakty"). The Romero (car 0, sprite 0, 62x64,
+one segment, raw (0.443, 0.302, 0.235)) in the in-game top-down shot showed a warm orange band across the boot and a
+near-white line on it — the artist's sheen, still read as detail and therefore sharpened onto the 3D body.
+
+- **Why the sheen survived.** The gloss pass of turns 812/813 only folds a patch with a *soft rim* (≥36 % of the opaque
+  pixels around it are mid-tones). The Romero's boot band sits on the line where paint, glass and outline meet, so its
+  rim reads half paint and half glass: `f45` = 0.33 against the 0.36 threshold, although the patch is thick (it has an
+  interior) and sits on clearly lit paint. The near-white line beside it (250,251,238 / 244,240,255 at y3, and 215,204,197
+  at its ends) is neutral (saturation 0.05..0.08), so the gloss candidate rule (saturation ≥ 0.15) never sees it at all.
+- **Fix — lit-paint acceptance** (`car_livery.cpp`, gloss pass): when the soft rim fails, the patch still folds if it is
+  thick (≥5 % of its pixels have all 8 neighbours in the candidate patch) **and** the paint around it is lit — the median
+  luminance of the paint pixels within ±2 px is ≥ 1.30× the segment's raw luminance. The Hot Dog Van's mustard squiggle
+  is thick too (0.53) but sits on the plain bun (ratio 1.10), so it stays an object.
+- **Fix — the washed-out fringe** (`foldWashOut`, a lambda used by the pass): after a patch is folded, detail pixels
+  touching it that lie on the line from the segment colour to white (t in 0.20..0.99, residual ≤ 0.15 of that line) are
+  absorbed as lacquer; pure white (t = 1) is excluded so a roundel or a checker square is never swallowed. Only the
+  *fringe* is taken: at least two of the pixel's four orthogonal neighbours must be plain paint in the labelling map
+  before any folding started (`glossFlat`, a frozen snapshot — reading the live map let the BFS peel a 4-px stripe row
+  by row). Before that guard the 56x64 brown car (sprite 64) lost both lavender roof stripes (36.2 % → 29.0 %); with it
+  the stripes are back to 36.2 % and the Romero keeps every fold (0 px difference).
+- **Fix — the ridge pass** no longer promotes a folded pixel (`isRidgePaint` skips `glossFold`): the folded sheen's own
+  bright neighbour was acting as a seam wall and sending 33 px straight back to detail. The ridge pass can still promote
+  the last pale fringe pixel beside a fold, so the absorption runs once more after it (`refill`) — that is what removed
+  the Romero's (21,3)/(40,3) (215,204,197).
+- **Measured** (fleet sweep, 71 runs, 132 unique sprites): 42 sprites changed, **segment counts unchanged**, detail share
+  median 34.4 % → 34.3 %. Romero 22.6 % → **18.9 %** (paint 68.8 → 72.5 %, 77 px folded: 63 candidates + 14 fringe),
+  Minx 41.5 → 37.2, U-Jerk 42.5 → 38.4, Cop Car 40.2 → 36.0, Taxi Xpress 38.6 → 36.6, Taxi 45.2 → 44.5, Hot Dog Van
+  29.9 → 28.7, GT-A1 41.1 → 40.9, Ice-Cream Van 30.7 (unchanged, the cone and scoop), Medicar 25.0 (unchanged, the cross).
+- **Kept intact**: Taxi checker, Hot Dog Van's mustard and buns, Ice-Cream cone and scoop, Medicar cross, GT-A1 roundel
+  and its two white stripes, Cop Car white panels, Fire Truck ladder, Container corrugation, Tanker rings.
+- **In game** (hidden run, test stand, `REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=0 REG2_3D_TESTSKIN=0`, top-down camera): the
+  orange/tan patch on the Romero's boot is gone and the boot is one even brown; the plan sheet dump
+  (`REG2_3D_CARSHEETDBG`) differs from the previous build only at the boot band and in the rear end strip.

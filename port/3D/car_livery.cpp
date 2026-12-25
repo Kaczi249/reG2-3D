@@ -1045,7 +1045,128 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
     // around it are mid-tones between the paint and the patch). Neutral colours — the chrome trim, the white
     // stripes, roundels and panels (saturation under 0.15), which is what the metal ornaments are — never enter;
     // an object of its own colour (the Ice-Cream Van's cone, saturation 1.7x) fails too, and the ridge pass below
-    // still promotes any seam inside a folded patch.
+    // still promotes any seam inside a folded patch. Turn 822: a patch whose rim is half paint and half glass or
+    // outline (the Romero's boot band, the strip between its rear panes) is taken when it is thick and sits on
+    // lit paint, and every accepted fold then absorbs the washed-out detail pixels beside it.
+    std::vector<unsigned char> glossFold(count, 0);
+    std::vector<unsigned char> glossInPatch(count, 0);
+    // What was plain paint before any folding started: the wash-out guard below reads this, not the live map, so
+    // folding one row does not make the next row look like an edge.
+    std::vector<unsigned char> glossFlat(count, 0);
+    for (size_t at = 0; at < count; at++)
+    {
+        glossFlat[at] = (IsOpaque(pixels[at]) && out.mDetail[at] == 0) ? 1 : 0;
+    }
+    // A fold absorbs the washed-out continuation of the same highlight: detail pixels next to it that lie on the
+    // line from the segment's colour to white (the Romero's boot band is a near-white line right beside its warm
+    // sheen). `grow` holds the pixels already folded (the seeds, then the absorbed ones); every pixel the BFS
+    // takes is written back as lacquer at once so a second call after the ridge pass sees them. Pure white sits
+    // at the end of that line (t = 1) and is excluded, so a white stripe or a checker square is not swallowed.
+    // `forcedSeg` names the segment for seeds that carry no label yet (a fresh patch); below zero means each
+    // seed keeps its own label.
+    const auto foldWashOut = [&](std::vector<size_t>& grow, int forcedSeg) -> void
+    {
+        for (size_t m = 0; m < grow.size(); m++)
+        {
+            const size_t at = grow[m];
+            const int seg = forcedSeg >= 0 ? forcedSeg : static_cast<int>(out.mLabel[at]);
+            glossInPatch[at] = 1;
+            if (glossFold[at] || seg >= segmentCount)
+            {
+                continue;
+            }
+            out.mLabel[at] = static_cast<unsigned char>(seg);
+            out.mPaint[at] = 255;
+            out.mDetail[at] = 0;
+            glossFold[at] = 1;
+            labelCounts[seg]++;
+        }
+        for (size_t head = 0; head < grow.size(); head++)
+        {
+            const size_t at = grow[head];
+            const int seg = static_cast<int>(out.mLabel[at]);
+            if (seg >= segmentCount)
+            {
+                continue;
+            }
+            const Sample& segSample = segSamples[static_cast<size_t>(seg)];
+            const float d[3] = {1.0f - segSample.mR, 1.0f - segSample.mG, 1.0f - segSample.mB};
+            const float dn = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if (dn <= 0.02f)
+            {
+                continue;
+            }
+            const int x = static_cast<int>(at % static_cast<size_t>(w));
+            const int y = static_cast<int>(at / static_cast<size_t>(w));
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    const int nx2 = x + dx, ny2 = y + dy;
+                    if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h)
+                    {
+                        continue;
+                    }
+                    const size_t nb = static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
+                    if (glossInPatch[nb] || out.mLabel[nb] < segmentCount || out.mDetail[nb] == 0 ||
+                        !IsOpaque(pixels[nb]))
+                    {
+                        continue;
+                    }
+                    // The wash-out is the fringe the sheen fades through, not a band of its own: a pixel a stripe
+                    // wide has its two sideways neighbours in the stripe too. Take the edge only — at least two of
+                    // the four orthogonal neighbours are already paint (or the fold) — so a white stripe beside a
+                    // folded sheen keeps its body (the brown car with lavender stripes, 56x64, lost both roof
+                    // stripes before this test).
+                    {
+                        int flat = 0;
+                        const int ox[4] = {1, -1, 0, 0};
+                        const int oy[4] = {0, 0, 1, -1};
+                        for (int k = 0; k < 4; k++)
+                        {
+                            const int tx = nx2 + ox[k], ty = ny2 + oy[k];
+                            if (tx < 0 || tx >= w || ty < 0 || ty >= h)
+                            {
+                                continue;
+                            }
+                            const size_t tn = static_cast<size_t>(ty) * static_cast<size_t>(w) +
+                                              static_cast<size_t>(tx);
+                            if (glossFlat[tn])
+                            {
+                                flat++;
+                            }
+                        }
+                        if (flat < 2)
+                        {
+                            continue;
+                        }
+                    }
+                    const float pr = Channel01(pixels[nb], 0), pg = Channel01(pixels[nb], 1),
+                                pb = Channel01(pixels[nb], 2);
+                    const float v[3] = {pr - segSample.mR, pg - segSample.mG, pb - segSample.mB};
+                    const float t = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dn;
+                    if (t < 0.20f || t > 0.99f)
+                    {
+                        continue;
+                    }
+                    const float res2 = (v[0] - t * d[0]) * (v[0] - t * d[0]) +
+                                       (v[1] - t * d[1]) * (v[1] - t * d[1]) +
+                                       (v[2] - t * d[2]) * (v[2] - t * d[2]);
+                    if (res2 > 0.15f * 0.15f)
+                    {
+                        continue;
+                    }
+                    glossInPatch[nb] = 1;
+                    out.mLabel[nb] = static_cast<unsigned char>(seg);
+                    out.mPaint[nb] = 255;
+                    out.mDetail[nb] = 0;
+                    glossFold[nb] = 1;
+                    labelCounts[seg]++;
+                    grow.push_back(nb);
+                }
+            }
+        }
+    };
     {
         std::vector<unsigned char> gloss(count, 0);
         std::vector<unsigned char> glossSeg(count, 0);
@@ -1183,19 +1304,92 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                 }
             }
-            if (rimCount <= 0 || static_cast<float>(rimMid) / static_cast<float>(rimCount) < kGlossMinMidRim)
+            const bool softRim =
+                rimCount > 0 && static_cast<float>(rimMid) / static_cast<float>(rimCount) >= kGlossMinMidRim;
+            // Black-and-white edge highlights (the Romero's boot band and the strip between its rear panes) are a
+            // solid patch painted over already-lit paint: their rim is half paint and half glass or outline, so the
+            // soft-rim share falls under the threshold, yet the patch is thick (has interior) and the paint around
+            // it is clearly lit — the artist put the sheen on a lit panel. The Hot Dog's mustard squiggle is thick
+            // too, but it sits on the plain (dark) bun, so the lit-paint test keeps it an object.
+            bool solidOnLitPaint = false;
+            if (!softRim)
+            {
+                int thick = 0;
+                for (size_t m = 0; m < members.size(); m++)
+                {
+                    const size_t at = members[m];
+                    const int x = static_cast<int>(at % static_cast<size_t>(w));
+                    const int y = static_cast<int>(at / static_cast<size_t>(w));
+                    bool interior = true;
+                    for (int dy = -1; dy <= 1 && interior; dy++)
+                    {
+                        for (int dx = -1; dx <= 1 && interior; dx++)
+                        {
+                            if (dx == 0 && dy == 0)
+                            {
+                                continue;
+                            }
+                            const int nx2 = x + dx, ny2 = y + dy;
+                            const size_t nb = static_cast<size_t>(ny2 < 0 ? 0 : (ny2 >= h ? h - 1 : ny2)) *
+                                                  static_cast<size_t>(w) +
+                                              static_cast<size_t>(nx2 < 0 ? 0 : (nx2 >= w ? w - 1 : nx2));
+                            if (!gloss[nb] || glossSeg[nb] != glossSeg[at])
+                            {
+                                interior = false;
+                            }
+                        }
+                    }
+                    if (interior)
+                    {
+                        thick++;
+                    }
+                }
+                const float thickFrac = static_cast<float>(thick) / static_cast<float>(members.size());
+                if (thickFrac >= 0.05f)
+                {
+                    std::vector<float> near;
+                    near.reserve(members.size() * 8);
+                    for (size_t m = 0; m < members.size(); m++)
+                    {
+                        const size_t at = members[m];
+                        const int x = static_cast<int>(at % static_cast<size_t>(w));
+                        const int y = static_cast<int>(at / static_cast<size_t>(w));
+                        for (int dy = -2; dy <= 2; dy++)
+                        {
+                            for (int dx = -2; dx <= 2; dx++)
+                            {
+                                const int nx2 = x + dx, ny2 = y + dy;
+                                if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h)
+                                {
+                                    continue;
+                                }
+                                const size_t nb =
+                                    static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
+                                if (gloss[nb] || out.mLabel[nb] >= segmentCount || !IsOpaque(pixels[nb]))
+                                {
+                                    continue;
+                                }
+                                near.push_back(Luma(Channel01(pixels[nb], 0), Channel01(pixels[nb], 1),
+                                                    Channel01(pixels[nb], 2)));
+                            }
+                        }
+                    }
+                    if (!near.empty())
+                    {
+                        std::sort(near.begin(), near.end());
+                        const float localPaint = near[near.size() / 2];
+                        if (localPaint >= 1.30f * static_cast<float>(baseLum))
+                        {
+                            solidOnLitPaint = true;
+                        }
+                    }
+                }
+            }
+            if (!softRim && !solidOnLitPaint)
             {
                 continue;
             }
-            for (size_t m = 0; m < members.size(); m++)
-            {
-                const size_t at = members[m];
-                const int seg = glossSeg[at];
-                out.mLabel[at] = static_cast<unsigned char>(seg);
-                out.mPaint[at] = 255;
-                out.mDetail[at] = 0;
-                labelCounts[seg]++;
-            }
+            foldWashOut(members, glossSeg[members[0]]);
         }
     }
     // Structural detail: the thin lines the artist drew inside a lacquered panel — the Van's roof ribs, the
@@ -1206,12 +1400,17 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
     // (shorter runs are the palette's dither, which stays paint so the panel remains even). Only interior paint
     // pixels take part, so the border against glass, trim and the outline does not read as a seam. A second,
     // stricter pass at reach 2 grows the marked lines into bands two or three pixels wide (the Tanker's hatch
-    // ring, a thick seam) without turning the whole dithered art of a Container into detail.
+    // ring, a thick seam) without turning the whole dithered art of a Container into detail. A pixel the gloss
+    // pass just folded is not paint for this test — its bright sheen would otherwise read as a seam ridge and be
+    // promoted straight back to detail (the Romero's folded boot band).
     {
         std::vector<unsigned char> ridge(count, 0);
+        const auto isRidgePaint = [&](size_t at) -> bool {
+            return out.mLabel[at] < segmentCount && !glossFold[at];
+        };
         const auto interiorPaint = [&](int x, int y) -> bool {
             const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-            if (out.mLabel[at] >= segmentCount)
+            if (!isRidgePaint(at))
             {
                 return false;
             }
@@ -1226,7 +1425,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                     const size_t nb =
                         static_cast<size_t>(y + dy) * static_cast<size_t>(w) + static_cast<size_t>(x + dx);
-                    if (out.mLabel[nb] < segmentCount)
+                    if (isRidgePaint(nb))
                     {
                         paintNeighbours++;
                     }
@@ -1248,7 +1447,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                                    static_cast<size_t>(x - dx * reach);
                 const size_t atB = static_cast<size_t>(y + dy * reach) * static_cast<size_t>(w) +
                                    static_cast<size_t>(x + dx * reach);
-                if (out.mLabel[atA] >= segmentCount || out.mLabel[atB] >= segmentCount)
+                if (!isRidgePaint(atA) || !isRidgePaint(atB))
                 {
                     continue;
                 }
@@ -1356,6 +1555,23 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 out.mPaint[at] = 0;
                 out.mDetail[at] = 255;
             }
+        }
+    }
+    // The ridge pass can promote the last pale wash-out pixel beside a folded patch (its bright folded neighbour
+    // now reads as a seam wall — the Romero's boot band left two such pixels). Absorb those once more, from the
+    // folded patches outwards, so no light speck stays on the lacquer.
+    {
+        std::vector<size_t> refill;
+        for (size_t at = 0; at < count; at++)
+        {
+            if (glossFold[at])
+            {
+                refill.push_back(at);
+            }
+        }
+        if (!refill.empty())
+        {
+            foldWashOut(refill, -1);
         }
     }
     for (int s = 0; s < segmentCount; s++)

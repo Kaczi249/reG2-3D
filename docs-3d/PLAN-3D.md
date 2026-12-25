@@ -2778,3 +2778,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   każdej wysokości; niski but bez zmian. Pomiar: piksele spodni w przycięciu kostki 6 911 / 4 854 / 9 041 / 6 905 →
   4 / 2 / 0 / 4; ściany 27 204 → 27 228 (+24), trójkąty 50 081 → 50 129, z-fighty 0 na pięciu zestawach ubrań,
   buildy 0/1/2 bez ostrzeżeń, ukryty bieg 139 modeli / 635 615 trójkątów / 0 błędów.
+- 826: Romero (0) — biały pas i pomarańczowy połysk na bagażniku w lakierze. Test „gruby + na oświetlonym lakierze"
+  (połysk o twardej krawędzi, 1.30× jasności lakieru w ±2 px) plus wchłanianie **wypłowiałego rantu** (t 0.20..0.99,
+  odchyłka ≤ 0.15 od linii lakier→biel), tylko brzeg — co najmniej 2 z 4 sąsiadów to lakier z etykietowania
+  (`glossFlat`), więc biały/pastelowy pas obok złożonego połysku zostaje (auto 56x64, sprite 64: 36.2 % → 29.0 % → 36.2 %).
+  Pas grzbietu pomija złożone piksele, a wchłanianie idzie jeszcze raz po nim (`refill`). Romero 22.6 % → 18.9 %
+  (lakier 68.8 → 72.5 %, 77 px), flota 132 sprite'y: 42 zmienione, segmenty bez zmian, mediana detali 34.4 → 34.3 %;
+  Taxi 45.2 → 44.5, Hot Dog 29.9 → 28.7, Cop Car 40.2 → 36.0, Ice-Cream 30.7 i Medicar 25.0 bez zmian.
