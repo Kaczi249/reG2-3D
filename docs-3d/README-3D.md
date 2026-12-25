@@ -8128,12 +8128,24 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   (`port_aim_lead`, OFF/ON, ON) — the lead of the lock point. **AIM VIEW** (`port_aim_view`, OFF/ON, ON) — the shoulder
   aim camera (`PollAimCam`). **3D SHOTS** (`port_shot_3d`, OFF/ON, ON). Requirements: the first, AIM VIEW and 3D SHOTS
   need 3D VIEW; RANGE and LEAD need AIM ASSIST.
-- **MODE** (GAME page, top row; `kPreset`, key `gl_preset`): CLASSIC / MODERN / CUSTOM (computed). `kModeValues[]`:
-  TRUE COLOUR, BLOOM, MODERN LIGHTING, TEXTURE FILTER, ANTI-ALIASING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS, AMBIENT
-  OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL), MOTION BLUR, AIM ASSIST, AIM ASSIST RANGE, AIM LEAD, AIM
-  VIEW, 3D SHOTS, CONTROLS (CLASSIC/HYBRID). `Change(kPreset)` writes the keys straight and re-applies the renderer
-  options once; the GRAPHICS page no longer has PRESET. The first-run style page applies the same table; its label is
-  MODERN.
+- **MODE** (GAME page, top row; `kPreset`, key `gl_preset`, turn 830): CLASSIC / RE-G2 / MODERN / CUSTOM (computed),
+  one table `kModeValues[]` with three columns a row (`PresetValue::mValue[3]` = CLASSIC, RE-G2, MODERN): TRUE COLOUR,
+  BLOOM, MODERN LIGHTING, TEXTURE FILTER, ANTI-ALIASING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS, AMBIENT OCCLUSION, FIRE
+  EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL/FULL), MOTION BLUR, LIGHTING (DUSK/CYCLE/CYCLE), CLOCK, WEATHER (0/0/1),
+  3D VIEW, CHASE CAMERA, DISTANCE AT SPEED, LOOK AHEAD, HUD STYLE, FONTS, MINIMAP (0/0/1), SPEEDOMETER, DAMAGE FLASH,
+  CROSSHAIR, RETICLE, AIM CAMERA, STRAFE ANIMATION, AIM ASSIST, AIM ASSIST RANGE (0/1/2), AIM LEAD, AIM VIEW, 3D SHOTS,
+  CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVE ANYWHERE,
+  AUTOSAVE, RETRY, FRENZY RESPAWN, KEEP BODIES (0/0/1), BIG POOLS (0/0/100), LONGER BLOOD (0/0/1), FOOTPRINTS (0/3/3),
+  SCORCH MARKS, DEBRIS (0/1/2), BLAST CLOUD (0/2/4 RANDOM), RADIO DIAL. **RE-G2 is the port's own set** — what a fresh
+  profile and the welcome page get — and **MODERN everything at its most** (BLOOM `kMaxBloom` 5, AA 8, SHARP BILINEAR,
+  FAR, weather, minimap, punch, jump assist, gore at 100 %, RANDOM); **CLASSIC** is the original game (every switch 0,
+  BLOOD ORIGINAL, DUSK, CLASSIC controls and HUD, ORIGINAL fonts, the classic reticle). `SetMode()` writes the whole column
+  and re-reads the lighting; `Change(kPreset)` cycles the three (from CUSTOM left is CLASSIC, right MODERN);
+  `ScreenDefault` takes the rows from the last mode (`PresetDefault`) — the guessed one (`LastPreset`) when `gl_preset` is
+  absent: MODERN where the settings are MODERN's, RE-G2 where they are the port's own, CLASSIC otherwise (`blood` and
+  `lighting` are left out of the guess: the original's own start-up stores 1 for them), and the guessed mode is then
+  written whole. The GRAPHICS page has no PRESET; the first-run style page writes the same table, its right half RE-G2
+  (`PortSettings::kReG2Style`). Values: r2_567 / r2_568 / r2_573 (helps), r2_572 "RE-G2".
 - **Pages**: CONTROLS — CONTROLS / AIMING / PAD groups, CHASE CAMERA only on CAMERA now; CAMERA — 3D VIEW then 2D
   CAMERA; DISPLAY — SCREEN / HUD / MINIMAP; `kMaxItems` 32.
 - **Garbage Truck (21)** (`build_cabbox`, `if garbage_hopper:`; turn 811): the refuse body is the sprite's own drawing —

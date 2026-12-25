@@ -383,13 +383,13 @@ s32 MaxFps();
 // The renderer's options from the registry, at start-up.
 void ApplyRenderOptions();
 
-// The first start's styles (welcome.hpp), both drawing a frame per screen refresh. CLASSIC: its preset, original
-// lighting and controls, church saves only; ENHANCED: its preset, day-night cycle, twin stick, AUTOSAVE, RETRY JOBS,
-// FRENZY RESPAWN. INFINITE LIVES off in both.
+// The first start's styles (welcome.hpp), both drawing a frame per screen refresh. Each is the MODE table's column
+// (port/src/settings.cpp): CLASSIC, the original game, or RE-G2, the port's own defaults — its HUD, hybrid controls,
+// the day-night cycle, AUTOSAVE, RETRY JOBS, FRENZY RESPAWN. INFINITE LIVES off in both.
 enum Style
 {
     kClassicStyle,
-    kEnhancedStyle,
+    kReG2Style,
 };
 void ApplyStyle(Style style);
 } // namespace PortSettings

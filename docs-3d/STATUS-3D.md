@@ -29340,3 +29340,51 @@ odzielnym pliku."
 **Measured for the plan** (same fleet state, re-run): 450 790 triangles, 401 317 vertices; `carcheck.py` 83/0 with
 plan IoU mean 0.9572 (min 0.9047 SWAT Van 52, max 0.9886 Train 59); `--intersect` 56 pairs on 4 cars (17: 16
 `car_paint/car_trim`; 22: 18, 30: 16, 40: 6 doors); `--overlaps` 357. No model or code changed this turn.
+
+## Turn 830 — MODE gets three values: CLASSIC, RE-G2 and MODERN
+
+**The ask** (the user): "podziel to na classic z klasycznym sterowaniem, hudem, bez pogody i bez shaderów, reG2 gdzie są
+domyślne ustawienia reG2 i modern gdzie wszystko jest na maxa, i włączone rzeczy które dodaliśmy."
+
+**What was wrong.** MODE had two values (CLASSIC, MODERN) over a 12-row graphics preset plus 7 rows of aim and controls
+(`kPresetValues` + `kModeValues`), so "the port's own defaults" and "everything on" were the same value — the port's own
+set (new HUD, day-night cycle, hybrid controls, aim assist, autosave…) could only be had by picking MODERN or CUSTOM. The
+first-run style page called its right-hand half MODERN as well.
+
+**The fix** (`port/src/settings.cpp`, `port/src/settings.hpp`, `port/src/welcome.cpp`).
+- `enum Preset { kClassic, kReG2, kModern, kCustom }`, values `CLASSIC / RE-G2 / MODERN / CUSTOM`; the three columns are one
+  table `kModeValues[]` (52 rows, `struct PresetValue { Id mId; s32 mValue[3]; }`); `kPresetValues` and
+  `OtherPresetValuesEnhanced` are gone. `kEnhancedMsaa` → `kReG2Msaa` (4 desktop, 0 Android/web).
+- RE-G2's column is the port's current defaults (the old MODERN column + LIGHTING 2, HUD STYLE 1, CONTROLS HYBRID,
+  AUTOSAVE / RETRY / FRENZY RESPAWN 1, AIM ASSIST / LEAD / AIM VIEW / 3D SHOTS 1, FOOTPRINTS 3, SCORCH MARKS 1, DEBRIS 1,
+  BLAST CLOUD 2, RADIO DIAL 1); MODERN is everything at its most — BLOOM `kMaxBloom` 5, ANTI-ALIASING 8, TEXTURE FILTER 4
+  (SHARP BILINEAR), AIM ASSIST RANGE FAR (2), WEATHER 1, MINIMAP 1, PUNCH 1, JUMP ASSIST 1, KEEP BODIES 1, BIG POOLS 100 %,
+  LONGER BLOOD 1, DEBRIS 2 (MANY), BLAST CLOUD 4 (RANDOM); CLASSIC is the original — the added switches 0, BLOOD ORIGINAL
+  (1), LIGHTING DUSK (1), CONTROLS CLASSIC, HUD STYLE CLASSIC, FONTS ORIGINAL, the classic RETICLE.
+- `PresetSetting` reads the level and list rows as the menu shows them (lighting, big pools, footprints, debris, blast
+  cloud); `ModeMatches` replaces the inline loop in `CurrentPreset`; the new `SetMode(preset)` writes the whole column
+  (Change and the guess share it), resets the cached CONTROLS and re-reads the lighting
+  (`Init_FrameRateLightingAndExplodingScores`); `Change(kPreset)` cycles CLASSIC → RE-G2 → MODERN, and from CUSTOM left
+  gives CLASSIC, right MODERN.
+- `ScreenDefault` no longer spells out the table's rows: `PresetDefault` answers them from the last mode (the table's
+  RE-G2 column while the mode is being guessed), so RE-G2's column is the default of every row it holds.
+- **The guess** (`LastPreset`, no `gl_preset` saved): MODERN where the settings are MODERN's, RE-G2 where they are RE-G2's,
+  CLASSIC otherwise. The original game's own start-up reads store `blood` 1 and `lighting` 1 (`Source/winmain.cpp`), so
+  those two rows are left out while guessing; the guessed mode is then written whole (`SetMode`), so an old setup comes out
+  one mode instead of a little of each. A fresh profile (no key at all) now starts RE-G2 (gl_preset 1, the day-night cycle,
+  the new HUD, the 3D view).
+- `ScreenName(kPreset)` → `gl_preset` (it fell through to `car_headlights`); `MigrateDefaults` compares `kReG2`;
+  `ApplyStyle` writes RE-G2's or CLASSIC's column and drops the rows the table now covers; the first-run style page's right
+  half is RE-G2 (`PortSettings::kReG2Style`).
+- Text keys: r2_567 (CLASSIC), r2_568 (RE-G2), r2_573 (MODERN), r2_572 = "RE-G2" — the 4 built-in languages and the 7
+  `_ui.txt` files updated; `port/tools/ui_translations.py check` 0 problems.
+
+**Measured** (hidden run, the test registry, 2560×1440): MODE reads CUSTOM there (its extras match no column); the right
+arrow → MODERN writes `gl_preset` 2, `gl_bloom` 5, `gl_msaa` 8, `gl_texture_filter` 4, `port_aim_range` 2, `port_weather`
+1, `port_minimap` 1, `port_punch` 1, `port_jump_assist` 1, `port_keep_bodies` 1, `port_big_pools` 100, `port_long_blood` 1,
+`port_debris` 2, `port_blast_cloud` 4; right → CLASSIC writes `gl_preset` 0 with every switch 0, `blood` 1, `lighting` 1,
+`port_controls` 0, `port_hud_style` 0 (the game view turns 2D in the same frame); right → RE-G2 writes `gl_preset` 1 and
+the port's set (`blood` 2, `lighting` 2, `port_hud_style` 1, `port_controls` 2, `port_aim_range` 1, `port_footprints` 3,
+`gl_bloom` 2, `gl_msaa` 4). Left arrow: CUSTOM → CLASSIC, CLASSIC → MODERN (the wrap), MODERN → RE-G2. AUTOSAVE alone
+flipped turns RE-G2 into CUSTOM. A registry stripped of every table key guesses RE-G2 (`gl_preset` 1, the day-night cycle
+and the new HUD in game); the same registry with `gl_preset` removed but the classic values kept guesses CLASSIC.

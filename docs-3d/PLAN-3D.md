@@ -2801,3 +2801,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (286 obrotów / 328 sekcji / 11 084 linii skopiowane dosłownie z STATUS-3D.md, t43–t828; w tym `### Turn 82–145,
   162` jako osobne pozycje i 14 obrotów tylko-dokumentacyjnych o autach). Od t829: obrót o modelach aut dopisuje
   pełną sekcję `### Turn <N>` w CARS-PLAN.md, w STATUS-3D.md/PLAN-3D.md tylko jedną linię.
+- 830: MODE ma trzy wartości — CLASSIC (klasyczne sterowanie i HUD, bez shaderów i pogody), RE-G2 (domyślne ustawienia
+  portu: nowy HUD, cykl dzień-noc, hybrydowe sterowanie, celowanie 3D, autosave) i MODERN (wszystko na maksimum: bloom 5,
+  AA 8, FAR, pogoda, minimap, gore 100 %, RANDOM); jedna tabela `kModeValues[]` z trzema kolumnami, `SetMode()` pisze
+  całą kolumnę, `ScreenDefault` bierze kolumnę RE-G2, a świeży profil (bez żadnego klucza) startuje w RE-G2; strona
+  pierwszego startu z prawej to RE-G2.

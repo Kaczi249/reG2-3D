@@ -183,7 +183,7 @@ void DrawBackground()
     const f32 top = sWidth / 2 + slant;
     const f32 bottom = sWidth / 2 - slant;
     const u32 classic = Rgba(sSelected == PortSettings::kClassicStyle ? 255 : 158, 255);
-    const u32 enhanced = Rgba(sSelected == PortSettings::kEnhancedStyle ? 255 : 158, 255);
+    const u32 enhanced = Rgba(sSelected == PortSettings::kReG2Style ? 255 : 158, 255);
 
     const Placement right = Place(kEnhancedSlot, X(512), bottom - fade / 2, sWidth);
     const f32 rightCorners[8] = {bottom - fade / 2, 0, sWidth, 0, sWidth, kHeight, bottom - fade / 2, kHeight};
@@ -267,7 +267,7 @@ void DrawTexts()
 
     // Each style's name, underlined when selected, then what it is; each within its half.
     const f32 half = box * 0.45f;
-    const PortSettings::Style styles[2] = {PortSettings::kClassicStyle, PortSettings::kEnhancedStyle};
+    const PortSettings::Style styles[2] = {PortSettings::kClassicStyle, PortSettings::kReG2Style};
     const wchar_t* const kLines[2][4] = {
         {L"THE GAME AS IT WAS IN 1999", NULL, NULL, NULL},
         {L"REFINED LIGHTS AND SHADOWS", L"DAY AND NIGHT CYCLE", L"TWIN STICK CONTROLS", L"AUTOSAVE AND JOB RETRY"}};
@@ -276,8 +276,8 @@ void DrawTexts()
         const bool selected = sSelected == styles[i];
         const f32 x = i ? X(kDesignWidth - 43) : X(43);
         const s32 align = i ? 1 : -1;
-        // reG2-3D (turn 810): the right-hand style is MODERN now (it is the MODE switch's value)
-        const f32 width = Text(Translate(i ? L"MODERN" : L"CLASSIC"), x, 311, selected ? gFrontendSelectedFont : gFrontendNormalFont,
+        // reG2-3D (turn 828): the right-hand style is RE-G2, the MODE switch's own default (its middle value)
+        const f32 width = Text(Translate(i ? L"RE-G2" : L"CLASSIC"), x, 311, selected ? gFrontendSelectedFont : gFrontendNormalFont,
                                scale, align, half);
         if (selected)
         {
@@ -354,7 +354,7 @@ void DrawTexts()
 PortSettings::Style StyleAt(f32 x, f32 y)
 {
     const f32 slant = 85 * Scale();
-    return x < sWidth / 2 + slant - 2 * slant * y / kHeight ? PortSettings::kClassicStyle : PortSettings::kEnhancedStyle;
+    return x < sWidth / 2 + slant - 2 * slant * y / kHeight ? PortSettings::kClassicStyle : PortSettings::kReG2Style;
 }
 
 bool ShouldShow()
@@ -391,7 +391,7 @@ bool Update(Frontend* pFrontend)
             Load(kLogoPng, sizeof(kLogoPng), 0.5f, &sPictures[kLogoSlot]))
         {
             RoundCorners(&sPictures[kLogoSlot]);
-            sSelected = PortSettings::kEnhancedStyle;
+            sSelected = PortSettings::kReG2Style;
             sState = kShown;
             // Clicks made during the intro movie (on the web, the one that focuses the game) wait here: not a choice.
             f32 x;
@@ -434,7 +434,7 @@ bool Update(Frontend* pFrontend)
     }
     if (pFrontend->mLeftPressed || pFrontend->mRightPressed || pages[0] || pages[1])
     {
-        sSelected = pFrontend->mLeftPressed || pages[0] ? PortSettings::kClassicStyle : PortSettings::kEnhancedStyle;
+        sSelected = pFrontend->mLeftPressed || pages[0] ? PortSettings::kClassicStyle : PortSettings::kReG2Style;
     }
     else if (pointed || left)
     {

@@ -1111,17 +1111,22 @@ const Translation kTranslations[] = {
     {L"YOUR SHOTS FLY ON YOUR OWN LEVEL", NULL, "r2_566",
      {L"VOS TIRS VOLENT A VOTRE NIVEAU", L"DEINE SCHUESSE FLIEGEN AUF DEINER EBENE",
       L"I TUOI COLPI VOLANO AL TUO LIVELLO", L"TUS DISPAROS VUELAN A TU NIVEL"}},
-    {L"THE ORIGINAL GAME: ITS LOOK, ITS CONTROLS, NO EXTRAS", NULL, "r2_567",
-     {L"LE JEU D'ORIGINE: SON ASPECT, SES COMMANDES, SANS EXTRAS", L"DAS ORIGINALSPIEL: SEIN AUSSEHEN, SEINE STEUERUNG, OHNE EXTRAS",
-      L"IL GIOCO ORIGINALE: IL SUO ASPETTO, I SUOI COMANDI, SENZA EXTRA", L"EL JUEGO ORIGINAL: SU ASPECTO, SUS CONTROLES, SIN EXTRAS"}},
-    {L"NEW LIGHTS, SOFT SHADOWS, FULL COLOURS, THE 3D VIEW'S AIM ASSIST AND 3D SHOTS, HYBRID CONTROLS", NULL, "r2_568",
-     {L"NOUVELLES LUMIERES, OMBRES DOUCES, COULEURS PLEINES, L'AIDE A LA VISEE ET LES TIRS 3D, COMMANDES HYBRIDES", L"NEUE LICHTER, WEICHE SCHATTEN, VOLLE FARBEN, ZIELHILFE UND 3D-SCHUESSE, HYBRID-STEUERUNG",
-      L"NUOVE LUCI, OMBRE MORBIDE, COLORI PIENI, ASSISTENZA MIRA E COLPI 3D, COMANDI IBRIDI", L"NUEVAS LUCES, SOMBRAS SUAVES, COLORES PLENOS, AYUDA DE PUNTERIA Y DISPAROS 3D, CONTROLES HIBRIDOS"}},
+    {L"THE ORIGINAL GAME: CLASSIC CONTROLS AND HUD, NO SHADERS, NO WEATHER, NO EXTRAS", NULL, "r2_567",
+     {L"LE JEU D'ORIGINE: COMMANDES ET AFFICHAGE CLASSIQUES, SANS SHADERS, SANS METEO, SANS EXTRAS", L"DAS ORIGINALSPIEL: KLASSISCHE STEUERUNG UND ANZEIGE, OHNE SHADER, OHNE WETTER, OHNE EXTRAS",
+      L"IL GIOCO ORIGINALE: COMANDI E SCHERMO CLASSICI, SENZA SHADER, SENZA METEO, SENZA EXTRA", L"EL JUEGO ORIGINAL: CONTROLES Y PANTALLA CLASICOS, SIN SHADERS, SIN CLIMA, SIN EXTRAS"}},
+    {L"THE PORT'S OWN DEFAULTS: NEW HUD, DAY-NIGHT CYCLE, HYBRID CONTROLS, THE 3D VIEW'S AIM ASSIST AND 3D SHOTS", NULL, "r2_568",
+     {L"LES REGLAGES DU PORT: NOUVEL AFFICHAGE, CYCLE JOUR-NUIT, COMMANDES HYBRIDES, L'AIDE A LA VISEE ET LES TIRS 3D", L"DIE EINSTELLUNGEN DES PORTS: NEUE ANZEIGE, TAG-NACHT-ZYKLUS, HYBRID-STEUERUNG, ZIELHILFE UND 3D-SCHUESSE",
+      L"LE IMPOSTAZIONI DELLA PORT: NUOVO SCHERMO, CICLO GIORNO-NOTTE, COMANDI IBRIDI, ASSISTENZA MIRA E COLPI 3D", L"LOS AJUSTES DEL PORT: NUEVA PANTALLA, CICLO DIA-NOCHE, CONTROLES HIBRIDOS, AYUDA DE PUNTERIA Y DISPAROS 3D"}},
+    {L"EVERYTHING ON AND AT ITS MOST: THE BRIGHTEST LIGHTS, ANTI-ALIASING, FULL BLOOD AND GORE, WEATHER, FAR AIM ASSIST", NULL, "r2_573",
+     {L"TOUT ACTIVE AU MAXIMUM: LUMIERES AU PLUS FORT, ANTICRENELAGE, SANG ET GORE COMPLETS, METEO, AIDE A LA VISEE LOINTAINE", L"ALLES AN UND AUFS HOECHSTE: HELLSTE LICHTER, KANTENGLAETTUNG, VOLLES BLUT UND GORE, WETTER, WEITE ZIELHILFE",
+      L"TUTTO ATTIVO AL MASSIMO: LUCI PIU FORTI, ANTIALIASING, SANGUE E GORE COMPLETI, METEO, ASSISTENZA MIRA LONTANA", L"TODO ACTIVADO AL MAXIMO: LUCES MAS FUERTES, ANTIALIASING, SANGRE Y GORE COMPLETOS, CLIMA, AYUDA DE PUNTERIA LEJANA"}},
     {L"YOUR OWN MIX OF THE OPTIONS", NULL, "r2_569", {L"VOTRE PROPRE MELANGE D'OPTIONS", L"DEINE EIGENE MISCHUNG DER OPTIONEN",
       L"LA TUA MISCELA DI OPZIONI", L"TU PROPIA MEZCLA DE OPCIONES"}},
     // reG2-3D (turn 819): the CONTROLS value HYBRID (t741) and the AIM ASSIST RANGE value CLOSE, which had no translation
     {L"HYBRID", NULL, "r2_570", {L"HYBRIDE", L"HYBRID", L"IBRIDO", L"HÍBRIDO"}},
     {L"CLOSE", NULL, "r2_571", {L"PROCHE", L"NAH", L"VICINO", L"CERCA"}},
+    // reG2-3D (turn 828): MODE's middle value, the port's own defaults
+    {L"RE-G2", NULL, "r2_572", {L"RE-G2", L"RE-G2", L"RE-G2", L"RE-G2"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1411,6 +1416,9 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp reads it)
         case kPadPicture:
             return "port_pad_picture";
+        // reG2-3D (turn 828): MODE keeps no screen value of its own (see Change)
+        case kPreset:
+            return "gl_preset";
         default:
             return "car_headlights";
     }
@@ -1424,7 +1432,8 @@ s32 PresetDefault(Id id);
 s32 DefaultHudScale();
 #endif
 
-// The game's own settings are on by default; the port's graphics additions off.
+// The game's own settings are on by default; the port's graphics additions off. The MODE table's rows are RE-G2's
+// where nothing was saved (or the last mode's, see PresetDefault).
 s32 ScreenDefault(Id id)
 {
 #if defined(GTA2_PORT_SDL)
@@ -1464,41 +1473,23 @@ s32 ScreenDefault(Id id)
     {
         return 1;
     }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE: no big pools and no kept bodies by default, FOOTPRINTS for all
-    if (id == kBigPools)
-    {
-        return 0;
-    }
-    if (id == kFootprints)
-    {
-        return 3;
-    }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE at the view's own boom (100 %)
     if (id == kCamDistance)
     {
         return 100;
-    }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS: scorch marks on, FEW pieces, the MUSHROOM cloud
-    if (id == kScorchMarks || id == kDebris)
-    {
-        return 1;
-    }
-    if (id == kBlastCloud)
-    {
-        return 2;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: OPENGL (the restored classic back-end)
     if (id == kRenderer3D)
     {
         return PortOptions3D::DefaultRenderer();
     }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (KNOB) and TURN RADIO OFF are on, MIXTAPE plays every
-    // album in folder order, REMEMBER RADIO STATION off
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): TURN RADIO OFF is on, MIXTAPE plays every album in folder order,
+    // REMEMBER RADIO STATION off (the RADIO DIAL itself is in the MODE table)
     if (id == kMixtapeSource)
     {
         return -1;
     }
-    if (id == kRadioDial || id == kRadioOff)
+    if (id == kRadioOff)
     {
         return 1;
     }
@@ -1516,46 +1507,13 @@ s32 ScreenDefault(Id id)
     {
         return kPedalCurves[0];
     }
-    // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS: NEW (the rebuilt faces) unless ORIGINAL was picked
-    if (id == kFontStyle)
+    // reG2-3D: MINIMAP SIZE and MINIMAP ZOOM at the game's own (100 %)
+    if (id == kMinimapScale || id == kMinimapZoom)
     {
-        return 1;
+        return 100;
     }
-    // reG2-3D (turn 742): HUD STYLE NEW (the GTA San Andreas style box) and HYBRID controls are the defaults.
-    if (id == kHudStyle)
-    {
-        return 1;
-    }
-    // reG2-3D (turn 779): the RETICLE defaults to the new GTA III-style crosshair.
-    if (id == kReticle)
-    {
-        return 1;
-    }
-    // reG2-3D (turn 806): the 3D view's aim assist (range NORMAL), the lead, the shoulder aim view and the shots'
-    // 3D flight are on by default.
-    if (id == kAimAssist || id == kAimAssistRange || id == kAimLead || id == kAimView || id == kShot3D)
-    {
-        return 1;
-    }
-    if (id == kControls)
-    {
-        return kControlsHybrid;
-    }
-    // reG2-3D: MINIMAP SIZE and MINIMAP ZOOM at the game's own (100 %); SPEEDOMETER and DAMAGE FLASH on
-    if (id == kMinimapScale || id == kMinimapZoom || id == kSpeedometer || id == kDamageFeedback)
-    {
-        return id == kMinimapScale || id == kMinimapZoom ? 100 : 1;
-    }
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and SPRINT are on by default too (JUMP ASSIST off)
-    return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation ||
-        id == kCrosshair || id == kBlood || id == kUpdateCheck || id == kFollowCamera || id == kShaders3D || id == kView3D ||
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED, LOOK AHEAD and the WEAPON WHEEL
-        // (with its slow motion) are on by default too
-        id == kSaveAnywhere || id == kSprint || id == kSpeedDistance || id == kLookAhead || id == kWeaponWheel ||
-                id == kWheelSlow
-            ? 1
-            : 0;
+    // reG2-3D: the game's own EXPLODING SCORES and VSYNC, and the update check, are on by default
+    return id == kExplodingScores || id == kVsync || id == kUpdateCheck ? 1 : 0;
 }
 
 s32 Screen(Id id)
@@ -1764,50 +1722,65 @@ s32 MsaaIndex()
     return MsaaIndex(Screen(kAntiAliasing));
 }
 
-// reG2-3D (turn 810): MODE (the GAME page's first row; the old GRAPHICS PRESET): the port's setup in one switch —
-// CLASSIC, the original game, or MODERN, everything the port adds. It shows CUSTOM when the settings match neither.
+// reG2-3D (turn 810, turn 828): MODE (the GAME page's first row; the old GRAPHICS PRESET): the port's setup in one
+// switch — CLASSIC, the original game, RE-G2, the port's own defaults, or MODERN, everything the port adds at its
+// most. It shows CUSTOM when the settings match none of them.
 enum Preset
 {
     kClassic,
-    kEnhanced,
+    kReG2,
+    kModern,
     kCustom,
 };
-// reG2-3D (turn 810): MODE's values — MODERN where the old preset said ENHANCED
-const wchar_t* const kPresetNames[] = {L"CLASSIC", L"MODERN", L"CUSTOM"};
+// reG2-3D (turn 828): MODE's values — RE-G2 is the port's own set, the one a fresh setup and the welcome page get
+const wchar_t* const kPresetNames[] = {L"CLASSIC", L"RE-G2", L"MODERN", L"CUSTOM"};
 
 struct PresetValue
 {
     Id mId;
-    s32 mValue[2];
+    s32 mValue[3]; // CLASSIC, RE-G2, MODERN
 };
-// Phones and the web: ENHANCED without anti-aliasing, 4x cost 2 ms a frame on an Adreno 630.
+// Phones and the web: RE-G2 without anti-aliasing, 4x cost 2 ms a frame on an Adreno 630.
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-const s32 kEnhancedMsaa = 0;
+const s32 kReG2Msaa = 0;
 #else
-const s32 kEnhancedMsaa = 4;
+const s32 kReG2Msaa = 4;
 #endif
-// reG2-3D: MODERN LIGHTING (with PIXEL LIGHTING merged into it) takes the place of the old PIXEL LIGHTING entry, and
-// BLOOD is the merged option: CLASSIC leaves ORIGINAL blood, ENHANCED turns on FULL blood with BLOOD EFFECTS.
-const PresetValue kPresetValues[] = {{kTrueColour, {0, 1}},   {kBloom, {0, 2}},        {kShaders3D, {0, 1}},
-                                     {kTextureFilter, {0, 2}}, {kAntiAliasing, {0, kEnhancedMsaa}}, {kShadows, {0, 1}},
-                                     {kHeadlights, {0, 1}},    {kLightEffects, {0, 1}}, {kAmbientOcclusion, {0, 1}},
-                                     // reG2-3D: BLOOD merged (CLASSIC ORIGINAL, ENHANCED FULL)
-                                     // reG2-3D: MOTION BLUR off in CLASSIC (the original had none), on in ENHANCED
-                                     {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBlood, {1, 2}}, {kMotionBlur, {0, 1}}};
-const s32 kNumPresetValues = sizeof(kPresetValues) / sizeof(kPresetValues[0]);
-// reG2-3D (turn 806): the MODE table — the preset's rows plus the 3D view's aim settings (AIM ASSIST, its RANGE, the
-// lead, the shoulder aim view and 3D SHOTS) and CONTROLS. A preference (language, volumes, HUD scale, camera zoom,
-// analogue feel, key bindings) is never part of a mode. kPresetValues stays as the preset for the screen defaults.
-const PresetValue kModeValues[] = {{kTrueColour, {0, 1}},     {kBloom, {0, 2}},        {kShaders3D, {0, 1}},
-                                   {kTextureFilter, {0, 2}},  {kAntiAliasing, {0, kEnhancedMsaa}}, {kShadows, {0, 1}},
-                                   {kHeadlights, {0, 1}},     {kLightEffects, {0, 1}}, {kAmbientOcclusion, {0, 1}},
-                                   {kFireEffects, {0, 1}},    {kGunEffects, {0, 1}},   {kBlood, {1, 2}},
-                                   {kMotionBlur, {0, 1}},
-                                   // reG2-3D (turn 806): the 3D view's aiming
-                                   {kAimAssist, {0, 1}},      {kAimAssistRange, {1, 1}}, {kAimLead, {0, 1}},
-                                   {kAimView, {0, 1}},        {kShot3D, {0, 1}},
-                                   // reG2-3D (turn 806): CLASSIC tank controls, MODERN the keyboard-and-mouse / pad hybrid
-                                   {kControls, {kControlsClassic, kControlsHybrid}}};
+// reG2-3D (turn 828): the MODE table. RE-G2 is the port's own set and the default of every row it holds
+// (ScreenDefault); MODERN is everything the port adds, at its most. A preference (language, volumes, HUD scale,
+// camera zoom, analogue feel, key bindings) is never part of a mode. A row that is a level or a list (BLOOD, the
+// lighting, the gore, the explosions) is stored as the menu counts it, not as a switch.
+const PresetValue kModeValues[] = {
+    // reG2-3D: MODERN LIGHTING (with PIXEL LIGHTING merged into it), BLOOD merged to a level and MOTION BLUR
+    {kTrueColour, {0, 1, 1}},          {kBloom, {0, 2, kMaxBloom}},  {kShaders3D, {0, 1, 1}},
+    {kTextureFilter, {0, 2, 4}},       {kAntiAliasing, {0, kReG2Msaa, 8}}, {kShadows, {0, 1, 1}},
+    {kHeadlights, {0, 1, 1}},          {kLightEffects, {0, 1, 1}},   {kAmbientOcclusion, {0, 1, 1}},
+    {kFireEffects, {0, 1, 1}},         {kGunEffects, {0, 1, 1}},     {kBlood, {1, 2, 2}},
+    {kMotionBlur, {0, 1, 1}},
+    // reG2-3D: the world and its time of day
+    {kLighting, {1, 2, 2}},            {kClock, {0, 1, 1}},          {kWeather, {0, 0, 1}},
+    // reG2-3D: the 3D view and its camera extras
+    {kView3D, {0, 1, 1}},              {kFollowCamera, {0, 1, 1}},   {kSpeedDistance, {0, 1, 1}},
+    {kLookAhead, {0, 1, 1}},
+    // reG2-3D: the HUD, the reticle and the aiming camera
+    {kHudStyle, {0, 1, 1}},            {kFontStyle, {0, 1, 1}},      {kMinimap, {0, 0, 1}},
+    {kSpeedometer, {0, 1, 1}},         {kDamageFeedback, {0, 1, 1}}, {kCrosshair, {0, 1, 1}},
+    {kReticle, {0, 1, 1}},             {kAimCamera, {0, 1, 1}},      {kStrafeAnimation, {0, 1, 1}},
+    // reG2-3D (turn 806): the 3D view's aiming; MODERN reaches farthest with the assist
+    {kAimAssist, {0, 1, 1}},           {kAimAssistRange, {0, 1, 2}}, {kAimLead, {0, 1, 1}},
+    {kAimView, {0, 1, 1}},             {kShot3D, {0, 1, 1}},
+    // reG2-3D (turn 806): CLASSIC tank controls, RE-G2 and MODERN the keyboard-and-mouse / pad hybrid
+    {kControls, {kControlsClassic, kControlsHybrid, kControlsHybrid}},
+    // reG2-3D: play, the saves and the gore
+    {kSprint, {0, 1, 1}},              {kJumpAssist, {0, 0, 1}},     {kPunch, {0, 0, 1}},
+    {kWeaponWheel, {0, 1, 1}},         {kWheelSlow, {0, 1, 1}},      {kSaveAnywhere, {0, 1, 1}},
+    {kAutosave, {0, 1, 1}},            {kRetry, {0, 1, 1}},          {kKfRespawn, {0, 1, 1}},
+    {kKeepBodies, {0, 0, 1}},          {kBigPools, {0, 0, 100}},     {kLongBlood, {0, 0, 1}},
+    {kFootprints, {0, 3, 3}},          {kScorchMarks, {0, 1, 1}},    {kDebris, {0, 1, 2}},
+    {kBlastCloud, {0, 2, 4}},
+    // reG2-3D: the RADIO DIAL
+    {kRadioDial, {0, 1, 1}},
+};
 const s32 kNumModeValues = sizeof(kModeValues) / sizeof(kModeValues[0]);
 
 // As the menu shows them: anti-aliasing at what the renderer can do, the others as their lines read them.
@@ -1829,6 +1802,17 @@ s32 PresetSetting(Id id)
             return AimAssistRange();
         case kControls:
             return ControlsMode();
+        // reG2-3D (turn 828): the other rows that are a level or a list rather than a switch
+        case kLighting:
+            return Clamp(Screen(id), 0, kNumLightings - 1);
+        case kBigPools:
+            return BigPools();
+        case kFootprints:
+            return Footprints();
+        case kDebris:
+            return Debris();
+        case kBlastCloud:
+            return BlastCloud();
         default:
             return Screen(id) != 0;
     }
@@ -1839,14 +1823,36 @@ s32 PresetTarget(const PresetValue& value, s32 preset)
     return value.mId == kAntiAliasing ? kMsaaValues[MsaaIndex(value.mValue[preset])] : value.mValue[preset];
 }
 
-// Leaves out the settings added to ENHANCED, or changed in it, since setups were first made.
-bool OtherPresetValuesEnhanced()
+// The MODE table's row of a setting, or none.
+const PresetValue* ModeRow(Id id)
 {
-    for (s32 i = 0; i < kNumPresetValues; i++)
+    for (s32 i = 0; i < kNumModeValues; i++)
     {
-        // reG2-3D: BLOOD (merged) and MODERN LIGHTING (merged with PIXEL LIGHTING) are left out like the other
-        // additions; MOTION BLUR too (never saved in older setups, so it says nothing about the preset)
-        if (kPresetValues[i].mId != kAmbientOcclusion && kPresetValues[i].mId != kFireEffects && kPresetValues[i].mId != kGunEffects && kPresetValues[i].mId != kBlood && kPresetValues[i].mId != kBloom && kPresetValues[i].mId != kAntiAliasing && kPresetValues[i].mId != kShaders3D && kPresetValues[i].mId != kMotionBlur && PresetSetting(kPresetValues[i].mId) != PresetTarget(kPresetValues[i], kEnhanced))
+        if (kModeValues[i].mId == id)
+        {
+            return &kModeValues[i];
+        }
+    }
+    return NULL;
+}
+
+// True while LastPreset asks the settings what they are: a row then reads the table's RE-G2 column, not a mode.
+bool sModeGuessing;
+
+// Whether the settings are the mode's, as the menu reads them. BLOOD OFF goes with any of them, as Change leaves it.
+bool ModeMatches(s32 preset)
+{
+    for (s32 i = 0; i < kNumModeValues; i++)
+    {
+        const Id id = kModeValues[i].mId;
+        // reG2-3D (turn 828): the original game reads its own BLOOD and LIGHTING at start-up (Source/winmain.cpp) and
+        // stores 1 for a key that was not there yet, so the two say nothing about the player's choice while the mode
+        // is guessed.
+        if (sModeGuessing && (id == kBlood || id == kLighting))
+        {
+            continue;
+        }
+        if (PresetSetting(id) != PresetTarget(kModeValues[i], preset) && !(id == kBlood && BloodLevel() == 0))
         {
             return false;
         }
@@ -1854,48 +1860,68 @@ bool OtherPresetValuesEnhanced()
     return true;
 }
 
-// The preset last chosen; a setup from before it was saved is ENHANCED where its GRAPHICS settings are.
+// Writes the mode's whole column. The keys go straight in, so no row's own Change runs half way through and sees a
+// half applied mode (Change and the guess both write it this way).
+void SetMode(s32 preset)
+{
+    for (s32 i = 0; i < kNumModeValues; i++)
+    {
+        // reG2-3D: the merged BLOOD option writes both of its keys and the game's own blood flag; switched OFF on
+        // another page, it stays off.
+        if (kModeValues[i].mId == kBlood)
+        {
+            if (BloodLevel() != 0)
+            {
+                SetBloodLevel(PresetTarget(kModeValues[i], preset));
+                Init_FrameRateLightingAndExplodingScores();
+            }
+        }
+        else
+        {
+            gRegistry.Set_Screen_Setting(ScreenName(kModeValues[i].mId), PresetTarget(kModeValues[i], preset));
+        }
+    }
+    sTwinStick = -1; // CONTROLS is in the MODE table, read it again
+    gRegistry.Set_Screen_Setting("gl_preset", preset);
+    Init_FrameRateLightingAndExplodingScores(); // LIGHTING is in the table too
+}
+
+// The mode last chosen; a setup from before it was saved is RE-G2 where its settings are the port's own, MODERN where
+// they are the port's at their most, CLASSIC otherwise.
 s32 LastPreset()
 {
-    static bool sGuessing;
     s32 preset = gRegistry.Get_Screen_Setting("gl_preset", -1);
-    if (preset < 0 && !sGuessing)
+    if (preset < 0 && !sModeGuessing)
     {
-        sGuessing = true;
-        preset = OtherPresetValuesEnhanced() ? kEnhanced : kClassic;
-        sGuessing = false;
+        sModeGuessing = true;
+        preset = ModeMatches(kModern) ? kModern : (ModeMatches(kReG2) ? kReG2 : kClassic);
         gRegistry.Set_Screen_Setting("gl_preset", preset);
+        sModeGuessing = false;
+        // The rows the guess had to fall back on are the setup's now: write the whole mode, as Change does, or the
+        // setup would be left a little of each.
+        SetMode(preset);
     }
     return preset;
 }
 
-// A setting of the presets never saved takes the last preset's value; -1 for the others.
+// A setting of the MODE table never saved takes the last mode's value; -1 for the others.
 s32 PresetDefault(Id id)
 {
-    for (s32 i = 0; i < kNumPresetValues; i++)
+    const PresetValue* pRow = ModeRow(id);
+    if (pRow == NULL)
     {
-        if (kPresetValues[i].mId == id)
-        {
-            const s32 preset = LastPreset();
-            return preset < 0 ? -1 : PresetTarget(kPresetValues[i], preset);
-        }
+        return -1;
     }
-    return -1;
+    // While the mode is being guessed there is none to take: the table's RE-G2 column answers.
+    const s32 preset = sModeGuessing ? kReG2 : LastPreset();
+    return preset < 0 ? -1 : PresetTarget(*pRow, preset);
 }
 
 Preset CurrentPreset()
 {
-    for (s32 preset = kClassic; preset <= kEnhanced; preset++)
+    for (s32 preset = kClassic; preset < kCustom; preset++)
     {
-        s32 i = 0;
-        // reG2-3D: BLOOD OFF goes with either, as Change leaves it.
-        while (i < kNumModeValues && (PresetSetting(kModeValues[i].mId) == PresetTarget(kModeValues[i], preset) ||
-                                      (kModeValues[i].mId == kBlood && BloodLevel() == 0)))
-        {
-            i++;
-        }
-        // reG2-3D (turn 810): the whole MODE table has to match, not just the preset's graphics rows
-        if (i == kNumModeValues)
+        if (ModeMatches(preset))
         {
             return static_cast<Preset>(preset);
         }
@@ -2840,10 +2866,11 @@ const wchar_t* Help(Id id)
 #if defined(GTA2_PORT_SDL)
         case kPreset:
         {
-            // reG2-3D (turn 806): MODE: CLASSIC (the original game), MODERN (the port's graphics, the 3D view's aim
-            // assist, the lead, the shoulder view and 3D shots, HYBRID controls) or CUSTOM (your own mix)
-            static const wchar_t* const kHelp[] = {L"THE ORIGINAL GAME: ITS LOOK, ITS CONTROLS, NO EXTRAS",
-                                                   L"NEW LIGHTS, SOFT SHADOWS, FULL COLOURS, THE 3D VIEW'S AIM ASSIST AND 3D SHOTS, HYBRID CONTROLS",
+            // reG2-3D (turn 828): MODE: CLASSIC (the original game, its controls and HUD, no shaders, no weather), RE-G2
+            // (the port's own defaults) or MODERN (everything the port adds, at its most), else CUSTOM (your own mix)
+            static const wchar_t* const kHelp[] = {L"THE ORIGINAL GAME: CLASSIC CONTROLS AND HUD, NO SHADERS, NO WEATHER, NO EXTRAS",
+                                                   L"THE PORT'S OWN DEFAULTS: NEW HUD, DAY-NIGHT CYCLE, HYBRID CONTROLS, THE 3D VIEW'S AIM ASSIST AND 3D SHOTS",
+                                                   L"EVERYTHING ON AND AT ITS MOST: THE BRIGHTEST LIGHTS, ANTI-ALIASING, FULL BLOOD AND GORE, WEATHER, FAR AIM ASSIST",
                                                    L"YOUR OWN MIX OF THE OPTIONS"};
             return kHelp[CurrentPreset()];
         }
@@ -3083,7 +3110,7 @@ void MigrateDefaults()
         return;
     }
     gRegistry.Set_Screen_Setting("port_defaults_742", 1);
-    if (Screen(kControls) == kControlsTwinStick && gRegistry.Get_Screen_Setting("gl_preset", kClassic) == kEnhanced)
+    if (Screen(kControls) == kControlsTwinStick && gRegistry.Get_Screen_Setting("gl_preset", kClassic) == kReG2)
     {
         gRegistry.Set_Screen_Setting(ScreenName(kControls), kControlsHybrid);
     }
@@ -3106,7 +3133,7 @@ void ApplyRenderOptions()
 
 void ApplyStyle(Style style)
 {
-    const bool enhanced = style == kEnhancedStyle;
+    const bool reG2 = style == kReG2Style;
 #if defined(GTA2_PORT_SDL)
     // Only the settings still at the game's default: one already changed (in RecompLauncher's settings) stays.
     const auto SetStyleSetting = [](Id id, s32 value)
@@ -3126,26 +3153,18 @@ void ApplyStyle(Style style)
             gRegistry.Set_Screen_Setting(ScreenName(id), value);
         }
     };
-    // reG2-3D (turn 806): the first start's style is the MODE table, the same rows the MODE row writes
+    // reG2-3D (turn 806, turn 828): the first start's style is the MODE table, the same rows the MODE row writes —
+    // CLASSIC's column or RE-G2's, the port's own (its HUD, its hybrid controls, the day-night cycle, autosave)
     for (s32 i = 0; i < kNumModeValues; i++)
     {
-        SetStyleSetting(kModeValues[i].mId, PresetTarget(kModeValues[i], enhanced ? kEnhanced : kClassic));
+        SetStyleSetting(kModeValues[i].mId, PresetTarget(kModeValues[i], reG2 ? kReG2 : kClassic));
     }
-    gRegistry.Set_Screen_Setting("gl_preset", enhanced ? kEnhanced : kClassic);
+    gRegistry.Set_Screen_Setting("gl_preset", reG2 ? kReG2 : kClassic);
     ApplyRenderOptions();
-    // The original's dusk, or the day-night cycle as its settings are.
-    SetStyleSetting(kLighting, enhanced ? 2 : 1);
-    // reG2-3D (turn 742): the ENHANCED style takes the NEW HUD and the HYBRID controls (keyboard and mouse: mouse aim;
-    // pad: twin stick), the CLASSIC style the original HUD and tank controls.
-    SetStyleSetting(kHudStyle, enhanced ? 1 : 0);
-    SetStyleSetting(kControls, enhanced ? kControlsHybrid : kControlsClassic);
-    sTwinStick = -1;
-    SetStyleSetting(kAutosave, enhanced);
-    SetStyleSetting(kRetry, enhanced);
-    SetStyleSetting(kKfRespawn, enhanced);
+    sTwinStick = -1; // CONTROLS is in the MODE table, read it again
     SetStyleSetting(kInfiniteLives, 0);
-    // ENHANCED: a frame each refresh of the screen.
-    if (enhanced)
+    // RE-G2: a frame each refresh of the screen.
+    if (reG2)
     {
         SetStyleSetting(kFrameLimit, 0);
     }
@@ -3153,7 +3172,7 @@ void ApplyStyle(Style style)
     port_ApplyVsync();
     PortFrameLoop::ApplySettings();
 #else
-    (void)enhanced;
+    (void)reG2;
 #endif
 }
 
@@ -3579,30 +3598,11 @@ void Change(Id id, s32 delta)
             break;
         case kPreset:
         {
-            // reG2-3D (turn 810): CLASSIC and MODERN in turn; from CUSTOM, left gives CLASSIC and right MODERN.
+            // reG2-3D (turn 828): CLASSIC, RE-G2 and MODERN in turn; from CUSTOM, left gives CLASSIC and right MODERN.
             const Preset current = CurrentPreset();
-            const s32 preset = current == kCustom ? (delta < 0 ? kClassic : kEnhanced) : (current == kClassic ? kEnhanced : kClassic);
-            // reG2-3D (turn 806): the whole MODE table (the preset plus the 3D view's aim settings and CONTROLS); the
-            // keys are written straight, so no row's own Change runs half way through and sees a half applied mode.
-            for (s32 i = 0; i < kNumModeValues; i++)
-            {
-                // reG2-3D: the merged BLOOD option writes both of its keys and the game's own blood flag
-                if (kModeValues[i].mId == kBlood)
-                {
-                    // Switched OFF on another page, it stays off.
-                    if (BloodLevel() != 0)
-                    {
-                        SetBloodLevel(PresetTarget(kModeValues[i], preset));
-                        Init_FrameRateLightingAndExplodingScores();
-                    }
-                }
-                else
-                {
-                    gRegistry.Set_Screen_Setting(ScreenName(kModeValues[i].mId), PresetTarget(kModeValues[i], preset));
-                }
-            }
-            sTwinStick = -1; // reG2-3D (turn 810): CONTROLS is in the MODE table, read it again
-            gRegistry.Set_Screen_Setting("gl_preset", preset);
+            const s32 preset =
+                current == kCustom ? (delta < 0 ? kClassic : kModern) : Wrap(static_cast<s32>(current) + (delta < 0 ? -1 : 1), kCustom);
+            SetMode(preset);
             ApplyRenderOptions();
             break;
         }
