@@ -30059,3 +30059,34 @@ HEAD t846 vs this build, both no shader errors):
 0.40 → 36.1/39.0/44.9 (+25 %). Vulkan (`REG2_3D_VULKAN=1`): night 30.78/32.00/35.65 against GL 30.76/31.78/35.65.
 Classic 2D frame (`REG2_3D_TD2D=1`) with the face shade cut: day +11 %, dusk +3 %, night +4 % (walls unlit by
 the baked colours). `REG2_3D_OWNLIGHT=0` restores the level ambient.
+
+## Turn 852 — "jasniejsze plamy": a bright patch that is a shade of the paint is lacquer, not detail
+
+**What the user pointed at** (the Aniston BD4 front crop): "co to za jasniejsze plamy? to też jest do likwidacji."
+Read off the sprite 2 analysis (62x64, one segment, raw paint 113,76,60 → lacquer at the 0.80 shade = 90,61,48):
+- the white bar across row 1 = a 14 px strip rgb(238,230,254), **2.76×** the paint luminance;
+- the two pale diamonds at (20,1) and (41,1) = 1 px each, rgb(240,212,208), 2.58× (the t849 pass kept them because
+  they lean on the outline);
+- the orange/tan blobs on the right = a 50 px component (x35..43, y3..24) whose **mean is the paint itself**
+  rgb(111,74,57) = 0.97×, its bright pixels 2.1×;
+- the brownish blobs = a 13 px component (x19..25, y6..10, 1.09×) and a 30 px one (x34..42, y46..60, 1.36×), both
+  the same hue/saturation as the panel.
+The lacquer is the paint at the 0.80 shade, so a detail pixel that is the raw paint (or lighter) reads as a bright
+stain on it even when it is not an artist's highlight at all — that is why these are "jasniejsze plamy".
+
+**The change** (`car_livery.cpp`, `Analyze`: the t849 glint pass widened). Besides the ≤ 3 px closed island rule,
+a detail component is folded into the panel's segment (the majority paint label around it) when it is at most 64 px
+and either
+- its mean colour is a shade of the panel's own paint: hue within 0.15 rad (hue ignored when both saturations are
+  under 0.08), saturation 0.80..1.20× the panel's, luminance 0.95..1.60× the panel's; or
+- every pixel is near-white: saturation ≤ 0.18 and luminance ≥ 1.25× the panel's.
+Glass (different hue), lamps (more saturated), chrome and stripes of another colour, and anything larger than 64 px
+keep their detail.
+
+**Measured** (71 dumped sprites, the t849 build against this one, harness on the sprite sources): detail
+56 701 → 53 750 px (−2 951 px, 5.2 %), 58 of 71 sprites touched; largest: Box Truck 7 −174, T-Rex 51 −147,
+Aniston 2 −131, Dementia 30 −123, Beamer 5 −121, Train Cab 54 −112, Hot Dog Van 20 −104, Romero 0 −97, Bus 10 −88,
+Rumbler 64 −88, Morton 39 −84, Medicar 29 −79, Fire Truck 15 −74, Tow Truck 52 −74, Box Car 6 −73.
+Sheets re-dumped at 16x: the Aniston front crop is now flat lacquer (white bumper strip, both dots, both shade blobs
+and the 50 px component gone; the dark mirror blob stays); the Medicar front lost the white heart-shaped blob and
+the white streaks beside the bonnet.

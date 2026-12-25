@@ -1675,13 +1675,11 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             foldWashOut(refill, -1);
         }
     }
-    // A glint is not a detail. A tiny island of detail pixels that sits wholly inside one paint panel, is at least
-    // a fifth brighter than that paint and is no more saturated than it, is the artist's highlight on the bodywork
-    // — the G4 Bank Van's 2 px white speck on its pale blue roof, the Cop Car's pale-blue pixels on its dark sides.
-    // On the 16x sheet a single such pixel magnifies into a 16-texel bright blob alone on the lacquer ("pojedyncze
-    // jasne pixele"). Fold islands of up to 3 px into the panel's segment: a real detail (glass, a lamp, chrome, a
-    // stripe, an emblem) is bigger than that, touches another detail or the outline, or is a colour of its own
-    // (more saturated than the paint) and stays.
+    // A glint is not a detail. The artist's light on the bodywork — a tiny bright island closed inside a panel
+    // ("pojedyncze jasne pixele", below) or a larger bright patch that is still a shade of the panel's own paint
+    // ("jasniejsze plamy", (b) below: the Aniston's lit bonnet contour and bumper strip, the G4 Bank Van's white
+    // roof patch) — makes a bright blob on the flat lacquer on the 16x sheet. Such islands are folded into the
+    // panel's segment; glass, lamps, chrome, stripes of another colour and anything bigger keep their detail.
     {
         std::vector<unsigned char> seen(count, 0);
         std::vector<size_t> stack;
@@ -1721,17 +1719,15 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                 }
             }
-            if (members.size() > 3)
-            {
-                continue;
-            }
+            // Count the paint panels the island borders (the silhouette outline, still unlabelled, is not paint) and
+            // whether it is closed inside one panel.
             int labCount[kMaxSegments] = {0, 0, 0, 0};
             bool closed = true;
-            for (size_t m = 0; m < members.size() && closed; m++)
+            for (size_t m = 0; m < members.size(); m++)
             {
                 const int x = static_cast<int>(members[m] % static_cast<size_t>(w));
                 const int y = static_cast<int>(members[m] / static_cast<size_t>(w));
-                for (int dy = -1; dy <= 1 && closed; dy++)
+                for (int dy = -1; dy <= 1; dy++)
                 {
                     for (int dx = -1; dx <= 1; dx++)
                     {
@@ -1739,30 +1735,27 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                         if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h)
                         {
                             closed = false;
-                            break;
+                            continue;
                         }
                         const size_t nb = static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
                         if (!IsOpaque(pixels[nb]))
                         {
                             closed = false;
-                            break;
+                            continue;
                         }
-                        if (out.mDetail[nb] == 0)
+                        if (out.mDetail[nb] != 0)
                         {
-                            const int lab = out.mLabel[nb];
-                            if (lab >= segmentCount)
-                            {
-                                closed = false;
-                                break;
-                            }
-                            labCount[lab]++;
+                            continue;
                         }
+                        const int lab = out.mLabel[nb];
+                        if (lab >= segmentCount)
+                        {
+                            closed = false;
+                            continue;
+                        }
+                        labCount[lab]++;
                     }
                 }
-            }
-            if (!closed)
-            {
-                continue;
             }
             int plab = -1;
             for (int s = 0; s < segmentCount; s++)
@@ -1779,7 +1772,8 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             const Sample seg = segSamples[static_cast<size_t>(plab)];
             const float segLum = Luma(seg.mR, seg.mG, seg.mB);
             const float segSat = seg.mSat;
-            bool glint = true;
+            // (a) Turn 849: a tiny island closed inside one panel, >= 20 % brighter and no more saturated than it.
+            bool glint = members.size() <= 3 && closed;
             for (size_t m = 0; m < members.size() && glint; m++)
             {
                 const unsigned int p = pixels[members[m]];
@@ -1793,7 +1787,52 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     glint = false;
                 }
             }
-            if (!glint)
+            // (b) Turn 850: a larger bright island that is still a shade of the panel's own paint — the artist's
+            // lit bodywork (the Aniston's light bonnet contour, the white bumper strip across its front, the
+            // G4 Bank Van's white roof patch). "Jasniejsze plamy": the lacquer is the paint at the 0.80 shade, so
+            // a detail pixel that is the paint itself (or lighter, or near-white) reads as a bright stain on it.
+            // Mean colour of the island: same hue as the panel (within 0.15 rad, hue ignored on near-neutrals),
+            // saturation 0.80..1.20x the panel's, luminance 0.95..1.60x the panel's — or every pixel near-white
+            // (saturation <= 0.18 and at least 25 % brighter). Up to 64 px; glass, lamps, chrome, stripes of
+            // another colour and anything larger keep their detail.
+            bool lightPatch = false;
+            if (!glint && members.size() <= 64)
+            {
+                float mr = 0.0f, mg = 0.0f, mb = 0.0f;
+                bool everyWhite = true;
+                for (size_t m = 0; m < members.size(); m++)
+                {
+                    const unsigned int p = pixels[members[m]];
+                    const float r = Channel01(p, 0), g = Channel01(p, 1), b = Channel01(p, 2);
+                    mr += r;
+                    mg += g;
+                    mb += b;
+                    const float hi = std::max(r, std::max(g, b));
+                    const float lo = std::min(r, std::min(g, b));
+                    const float sat = hi > 1e-4f ? (hi - lo) / hi : 0.0f;
+                    if (sat > 0.18f || Luma(r, g, b) < segLum * 1.25f)
+                    {
+                        everyWhite = false;
+                    }
+                }
+                const float inv = 1.0f / static_cast<float>(members.size());
+                mr *= inv;
+                mg *= inv;
+                mb *= inv;
+                const Sample mean = MakeSample(mr, mg, mb);
+                float dh = std::fabs(mean.mHue - seg.mHue);
+                if (dh > 3.14159265f)
+                {
+                    dh = 6.283185307f - dh;
+                }
+                const float satRatio = mean.mSat / std::max(0.05f, segSat);
+                const float lumRatio = Luma(mr, mg, mb) / std::max(0.05f, segLum);
+                const bool hueOk = std::min(mean.mSat, segSat) < 0.08f || dh <= 0.15f;
+                const bool shade = hueOk && satRatio >= 0.80f && satRatio <= 1.20f && lumRatio >= 0.95f &&
+                                   lumRatio <= 1.60f;
+                lightPatch = shade || everyWhite;
+            }
+            if (!glint && !lightPatch)
             {
                 continue;
             }

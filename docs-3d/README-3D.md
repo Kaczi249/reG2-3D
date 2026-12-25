@@ -8506,3 +8506,11 @@ sessions; the ledger entry keeps its own number.
   in the registry: no trigger reports while driving, rumble still sent.
 - **Measured**: pavement at 33.2 km/h RT 80 → 72 → 64 (LT 88 → 80 → 72) in the 10 Hz cycle; grass 55.5 km/h shake
   0.202/0.067 → RT 96 / LT 128 (road 56.0 km/h: 112 / 112); `port_dualsense = 0`: 0 trigger / 54 rumble reports.
+
+### Turn 852 — light-patch fold (car_livery.cpp, Analyze)
+
+- Widens the t849 glint pass: a detail component of up to 64 px is folded into the panel's segment when its mean
+  colour is a shade of the panel's own paint (hue ±0.15 rad, saturation 0.80..1.20×, luminance 0.95..1.60×) or every
+  pixel is near-white (saturation ≤ 0.18, ≥ 1.25× the panel's luminance) — the "jasniejsze plamy" (the lacquer is
+  the paint at the 0.80 shade, so raw-paint details look like bright stains). Glass, lamps, chrome, other-coloured
+  stripes and anything > 64 px stay. Measured over 71 sprites: detail 56 701 → 53 750 px (−5.2 %), 58 sprites.
