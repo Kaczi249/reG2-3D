@@ -2422,11 +2422,38 @@ for px_ in (-0.026, 0.026):
     _vy = waist + 0.040
     box((px_ * girth, _vy, -((torso_section(_vy)[1] + VEST_SLACK) * girth + 0.0036)), (0.024, 0.022, 0.010),
         VEST_POUCH, torso_weights(_vy))
+def vest_band(wy, half_w, half_h, out, inn, stations=9):
+    """A webbing band across the vest's back, curved to the vest's own ellipse (turn 821). It was a straight box:
+    0.4 mm proud of the vest at the middle of the back and 3.3 mm behind its surface at both ends (the vest curves
+    away from a straight line), where the two ends read from the side as tabs floating off the back."""
+    hx = (torso_section(wy)[0] + VEST_SLACK) * girth
+    hz = (torso_section(wy)[1] + VEST_SLACK) * girth
+    half_ang = math.asin(max(-1.0, min(1.0, half_w / hx)))
+    cols = []
+    for i in range(stations):
+        a = math.pi - half_ang + 2.0 * half_ang * i / (stations - 1.0)
+        px_, pz_ = math.sin(a) * hx, -math.cos(a) * hz
+        n = Vector((math.sin(a) / hx, 0.0, -math.cos(a) / hz)).normalized()
+        ring = [vert(Vector((px_ + n.x * off, wy + dy, pz_ + n.z * off)), torso_weights(wy))
+                for dy, off in ((half_h, out), (half_h, inn), (-half_h, inn), (-half_h, out))]
+        cols.append((ring, n))
+    for i in range(stations - 1):
+        c0, n0 = cols[i]
+        c1, n1 = cols[i + 1]
+        n = (n0 + n1) * 0.5
+        face([c0[0], c0[3], c1[3], c1[0]], VEST_STRAP, n)
+        face([c0[0], c0[1], c1[1], c1[0]], VEST_STRAP, Vector((0.0, 1.0, 0.0)))
+        face([c0[3], c1[3], c1[2], c0[2]], VEST_STRAP, Vector((0.0, -1.0, 0.0)))
+        face([c0[1], c0[2], c1[2], c1[1]], VEST_STRAP, -n)
+    # the sweep starts on the +x side (a = pi - half_ang has sin a > 0) and ends on -x: the end faces point outwards
+    for ring, n, sign in ((cols[0][0], cols[0][1], 1.0), (cols[-1][0], cols[-1][1], -1.0)):
+        face([ring[0], ring[1], ring[2], ring[3]], VEST_STRAP, Vector((n.z, 0.0, -n.x)) * sign)
+
+
 # The webbing on the back: three horizontal bands the straps cross, each on the vest bone at its own height, the
 # highest just under the vest's chest edge.
 for wy in (0.242 * height_scale, 0.258 * height_scale, 0.274 * height_scale):
-    box((0.0, wy, (torso_section(wy)[1] + VEST_SLACK) * girth + 0.0004), (0.044 * girth, 0.009, 0.004),
-        VEST_STRAP, torso_weights(wy))
+    vest_band(wy, 0.022 * girth, 0.0045, 0.0024, -0.0016)
 
 # ---- the duty belt, its pouches and the holster ------------------------------------------------------------------
 _belt_hx, _belt_hz = pants_section(pelvis[1] + 0.017)

@@ -2734,3 +2734,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   Pomiar: piksele spodni w 12 wierszach nad paskiem 96 / 117 (marynarka idle / bieg) i 167 / 214 (koszulka) → 0;
   pasek 40 → 50 wierszy (13 → 17.6 mm), ściany 27 240 → 27 282, trójkąty 50 081 → 50 165, wierzchołki 31 216 → 31 254,
   z-fighty 0, 8 zestawów ubrań × idle/bieg czyste, ukryty bieg 139 modeli / 635 649 trójkątów / 0 błędów.
+- 821: pasy na plecach kamizelki. Trzy poziome pasy `ped_vest_strap` były prostymi `box()`-ami rozpiętymi na plecach,
+  które są elipsą — 0.4 mm przed kamizelką przy kręgosłupie i **do 6.1 mm od jej powierzchni na końcach** (z boku
+  wyglądały jak luźne klapki). Nowy `vest_band(wy, half_w, half_h, out, inn, stations=9)` prowadzi pas po własnej
+  elipsie kamizelki (`hx, hz = (torso_section(wy) + VEST_SLACK)·girth`, `half_ang = asin(half_w / hx)`, 9 stacji,
+  przekrój 4 wierzchołki na `wy ± half_h` w odległości `out` 2.4 mm / `inn` −1.6 mm po lokalnej normalnej, oba końce
+  zamknięte; pierwsza wersja miała końce odwrócone — zamiatając od `a = π − half_ang` zaczyna się od strony +x — co
+  rozdzielało też ich wierzchołki w eksporcie: +48 otwartych krawędzi w indeksie, po poprawie znaku wraca 72 jak w
+  siatce źródłowej). Pomiar: końce +6.1 mm → −1.8..+2.7 mm, trójkąty 50 165 → 50 081, wierzchołki 31 254 → 31 212,
+  z-fighty 0, otwarte krawędzie 9 327 bez zmian, buildy 0/1/2, ukryty bieg 139 modeli / 635 397 trójkątów / 0 błędów.

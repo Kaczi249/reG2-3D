@@ -8207,3 +8207,13 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   waistband is already behind the shirt, so the belt's edge lies on the shirt. Belt 13 → 17.6 mm tall; trouser
   pixels above the belt in the back view 96 / 117 (jacket idle / run) and 167 / 214 (tee) → 0; +42 faces,
   27 282 per build.
+
+### Turn 821 — the vest's back webbing curves with the vest
+
+- `build_ped.py` `vest_band(wy, half_w, half_h, out, inn, stations=9)`: replaces the three straight `box()` webbing
+  bands on the tactical vest's back. A band is swept along the vest's own ellipse
+  (`hx, hz = (torso_section(wy) + VEST_SLACK)·girth`, `half_ang = asin(half_w / hx)`), nine stations, each a
+  4-vertex section at `wy ± half_h` and `out` (2.4 mm proud) / `inn` (−1.6 mm, buried), all wound to their own
+  outward (the sweep starts on the +x side: `a = π − half_ang` has `sin a > 0`; wrong signs on the two end caps also
+  split their corner vertices in the export). Ends were **+6.1 mm off the vest's surface** as straight boxes and are
+  now −1.8..+2.7 mm; triangles 50 165 → 50 081, vertices 31 254 → 31 212, audit and coplanar sweep unchanged (0).

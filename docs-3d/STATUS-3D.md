@@ -29067,3 +29067,29 @@ it is the player's own back view.
   coplanar-overlap sweep hero / cop / tee: 0 pairs; eight outfit looks (jacket, tee, vest, cop, army, worker, bum,
   bare) × idle / run from behind clean; hidden run `[models3d] 139 models, 635 649 triangles, 0 failed`; the player's
   back view in the running game shows the belt dark up to the jacket's hem.
+
+## Turn 821 — the vest's webbing bands curve with the back (they were straight boxes whose ends floated off the vest)
+
+Continuing the pose audits: the cop look rendered from the side showed two dark tabs poking out behind the waist, and
+the back of the tactical vest carried three webbing bands that vanished into the vest at the middle and hung off it at
+both ends.
+
+- **Why.** The three back webbing bands were `box((0, wy, (torso_section(wy)[1] + VEST_SLACK)·girth + 0.0004),
+  (0.044·girth, 0.009, 0.004), VEST_STRAP, …)` — straight boxes across a back that is an ellipse: 0.4 mm proud of the
+  vest at the spine and **6.1 mm off its surface at the ends** (measured: `ped_vest_strap` vertices beyond the vest's
+  own ellipse: ends +0.9..+6.1 mm, middle −1.6..+2.4 mm), so from the side the two ends read as loose tabs.
+- **The fix** (`build_ped.py`, `vest_band(wy, half_w, half_h, out, inn, stations=9)`): the band is swept along the
+  vest's own ellipse — `hx, hz = (torso_section(wy) + VEST_SLACK)·girth`, `half_ang = asin(half_w / hx)`, nine stations
+  across the back, each a four-vertex section at `wy ± half_h` and `out` / `inn` along the local radial normal (`out`
+  2.4 mm proud, `inn` 1.6 mm buried in the vest, so nothing floats and nothing is a paper edge), with the two end faces
+  capped and every face wound to its own computed outward. (The first attempt had the two end faces wound the wrong
+  way — the sweep starts on the +x side because `a = π − half_ang` has `sin a > 0` — which also split their corner
+  vertices in the export: 48 extra index-space boundary edges; after flipping the sign the export is back to the mesh's
+  own 72 for the material.)
+- **Measured.** The band ends: **+6.1 mm off the vest → −1.8..+2.7 mm** (buried at the inner face, 2.4 mm proud at the
+  outer), middle unchanged. Triangles **50 165 → 50 081** (−84: 3 × 102 quads of curved band against 3 × 96-triangle
+  boxes), vertices 31 254 → 31 212; degenerate 0, duplicate triangles 0, non-manifold 0, open boundary edges 9 327
+  (unchanged), coplanar-overlap sweep hero / cop / tee / jacket-vest: 0 pairs. Source-mesh boundary edges for
+  `ped_vest_strap` 72 (the shoulder straps' own ends, unchanged). Three peds rebuilt (build 0/1/2, 27 204 faces), cop
+  and vest looks rendered from 130° / 180° / 235°: the bands wrap the back and their ends merge into the sides. Hidden
+  run `[models3d] 139 models, 635 397 triangles, 0 failed`, TPP screenshot clean.
