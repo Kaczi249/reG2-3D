@@ -468,64 +468,132 @@
    "side": "right",
    "rx": 13,
    "ry": 15,
+   "kind": "swing",
+   "hinge_end": "front",
+   "lift": false,
    "row0": 46,
    "row1": 58,
+   "col0": 33,
+   "col1": 36,
    "hinge_row": 58,
+   "hinge_col": 36,
    "art_h": 78,
    "art_w": 48,
-   "lift": false,
    "length_px": 13,
    "z0": -0.3125,
    "z1": -0.1094,
-   "hinge_z": -0.3047
+   "hinge_z": -0.3047,
+   "open_frac": [
+    0.735,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "leaf_deg": [
+    3.0,
+    35.9,
+    66.5,
+    78.6
+   ]
   },
   {
    "door": 1,
    "side": "left",
    "rx": -13,
    "ry": 15,
+   "kind": "swing",
+   "hinge_end": "front",
+   "lift": false,
    "row0": 46,
    "row1": 58,
+   "col0": 11,
+   "col1": 14,
    "hinge_row": 58,
+   "hinge_col": 11,
    "art_h": 78,
    "art_w": 48,
-   "lift": false,
    "length_px": 13,
    "z0": -0.3125,
    "z1": -0.1094,
-   "hinge_z": -0.3047
+   "hinge_z": -0.3047,
+   "open_frac": [
+    0.744,
+    0.949,
+    1.0,
+    1.0
+   ],
+   "leaf_deg": [
+    3.0,
+    35.9,
+    66.5,
+    78.6
+   ]
   },
   {
    "door": 2,
    "side": "right",
    "rx": 13,
    "ry": -19,
+   "kind": "swing",
+   "hinge_end": "front",
+   "lift": false,
    "row0": 15,
    "row1": 27,
+   "col0": 33,
+   "col1": 36,
    "hinge_row": 27,
+   "hinge_col": 36,
    "art_h": 78,
    "art_w": 48,
-   "lift": false,
    "length_px": 13,
    "z0": 0.1719,
    "z1": 0.375,
-   "hinge_z": 0.1797
+   "hinge_z": 0.1797,
+   "open_frac": [
+    0.698,
+    0.837,
+    0.953,
+    1.0
+   ],
+   "leaf_deg": [
+    2.5,
+    27.7,
+    61.6,
+    76.2
+   ]
   },
   {
    "door": 3,
    "side": "left",
    "rx": -13,
    "ry": -19,
+   "kind": "swing",
+   "hinge_end": "front",
+   "lift": false,
    "row0": 15,
    "row1": 27,
+   "col0": 11,
+   "col1": 14,
    "hinge_row": 27,
+   "hinge_col": 11,
    "art_h": 78,
    "art_w": 48,
-   "lift": false,
    "length_px": 13,
    "z0": 0.1719,
    "z1": 0.375,
-   "hinge_z": 0.1797
+   "hinge_z": 0.1797,
+   "open_frac": [
+    0.667,
+    0.857,
+    0.976,
+    1.0
+   ],
+   "leaf_deg": [
+    2.5,
+    27.7,
+    61.6,
+    76.2
+   ]
   }
  ],
  "sections": {

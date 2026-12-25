@@ -662,6 +662,10 @@ bool Load(const char* path, Model* pModel)
             mat.mAtlasCell = -1;
             mat.mHinge = 0;
             mat.mLift = 0;
+            mat.mSlide = 0;
+            mat.mSlideCells = 0.0f;
+            mat.mRamp = 0;
+            mat.mSwing = 0.0f;
             if (const JVal* pExtras = m.Get("extras"))
             {
                 if (const JVal* pHinge = pExtras->Get("hinge"))
@@ -676,6 +680,31 @@ bool Load(const char* path, Model* pModel)
                     if (pSwing->mType == JVal::STR && pSwing->mStr == "up")
                     {
                         mat.mLift = 1;
+                    }
+                }
+                if (const JVal* pMotion = pExtras->Get("motion"))
+                {
+                    if (pMotion->mType == JVal::STR && pMotion->mStr == "slide")
+                    {
+                        mat.mSlide = 1;
+                    }
+                    else if (pMotion->mType == JVal::STR && pMotion->mStr == "ramp")
+                    {
+                        mat.mRamp = 1;
+                    }
+                }
+                if (const JVal* pSlide = pExtras->Get("slide"))
+                {
+                    if (pSlide->mType == JVal::NUM)
+                    {
+                        mat.mSlideCells = static_cast<float>(pSlide->mNum);
+                    }
+                }
+                if (const JVal* pAngle = pExtras->Get("angle"))
+                {
+                    if (pAngle->mType == JVal::NUM)
+                    {
+                        mat.mSwing = static_cast<float>(pAngle->mNum * 3.14159265358979 / 180.0);
                     }
                 }
             }

@@ -77,6 +77,11 @@ uniform vec2 uDoorHinge;
 #ifndef REG2_VK_UNIFORMS
 uniform float uDoorLift;
 #endif
+// A sliding door's travel along the body in cells (+ towards the rear); zero for every other mesh. With it set,
+// uDoorAngle is the bare open fraction and the panel translates instead of turning.
+#ifndef REG2_VK_UNIFORMS
+uniform float uDoorSlide;
+#endif
 // A turret (tank cannon, water cannon, machine gun): turned about its own pivot in model space by the game's
 // attached-sprite angle; zero on every mesh that is not part of a turret.
 #ifndef REG2_VK_UNIFORMS
@@ -182,10 +187,28 @@ void main()
 // A door panel swings about its hinge: the game keeps each car door's own state (Car_Door::mState and its
 // animation frame), the instance carries the open fraction and this turns the panel in the model's own space.
   vPaintLocal = local;
-  if (uDoorAngle != 0.0 && (uDoorAngle > 0.0005 || uDoorAngle < -0.0005))
+  if (uDoorSlide != 0.0)
+  {
+    // A sliding door (the bus, the trains, the vans' side door, the APC's side doors): the panel and its glass
+    // travel along the body by the travel the sprite's own frames measured, times the open fraction (uDoorAngle),
+    // and lift a centimetre off the flank as they start so they clear the skin they slide over.
+    float side = local.x < 0.0 ? -1.0 : 1.0;
+    local.z += uDoorSlide * uDoorAngle;
+    local.x += side * 0.010 * smoothstep(0.0, 0.25, uDoorAngle);
+  }
+  else if (uDoorAngle != 0.0 && (uDoorAngle > 0.0005 || uDoorAngle < -0.0005))
   {
     float dc = cos(uDoorAngle), ds = sin(uDoorAngle);
-    if (uDoorLift > 0.5)
+    if (uDoorLift > 1.5)
+    {
+      // A ramp (the APC's back plate): it folds down about the bottom of the leaf at the tail, turning in the
+      // y/z plane — the hinge is (y, z) here.
+      vec2 rel = vec2(local.y - uDoorHinge.x, local.z - uDoorHinge.y);
+      local.y = uDoorHinge.x + rel.x * dc - rel.y * ds;
+      local.z = uDoorHinge.y + rel.x * ds + rel.y * dc;
+      localNrm = vec3(localNrm.x, localNrm.y * dc - localNrm.z * ds, localNrm.y * ds + localNrm.z * dc);
+    }
+    else if (uDoorLift > 0.5)
     {
       // A door that lifts: it turns about the roof line, along the car (the z axis), so its underside comes up
       // towards the sky and the panel stands out of the flank the way the sprite's own opening frames draw it.

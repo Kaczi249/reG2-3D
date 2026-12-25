@@ -59,6 +59,14 @@ struct GpuMesh
     // 1 for a door that lifts about the roof line (the model's `swing = "up"`): mDoorHinge is then (x, y) — the outer
     // face and the top of the door — instead of (x, z).
     int mLift;
+    // A sliding door (material extras `motion = "slide"`): the panel and its glass travel along the body by
+    // mSlideCells cells (+ towards the rear) instead of swinging; mSwing is a swing door's own final angle in
+    // radians (extras `angle`), 0 = the 1.30 rad default. mRamp: the APC's rear plate folding down about its
+    // bottom edge (mDoorHinge is then (y, z)).
+    int mSlide;
+    float mSlideCells;
+    int mRamp;
+    float mSwing;
     // A turret mesh (its material names a turret): turned about mTurretPivot (model-space x/z) by the instance's
     // turret angle. The pivot is the turret base's own centre (the car_paint_turret mesh), shared by the whole
     // assembly so the barrel swings about the dome instead of its own middle.
@@ -325,6 +333,8 @@ GLint uOffset, uScale, uAngle, uColour, uHasTexture, uSpecStrength, uShininess, 
 // The car's lean on a slope (pitch, roll in radians): set by AddCarTilt, zero for everything else.
 GLint uTilt;
 GLint uDamage, uLampBroken, uGlass, uDent, uSelfLit, uFade, uMetal, uGlow, uGlowColour, uDoorAngle, uDoorHinge, uDoorLift;
+// A sliding door's travel along the body (cells, + towards the rear); zero for every other mesh.
+GLint uDoorSlide;
 GLint uSeed;
 // Car material micro-detail kind (0 none, 1 tyre, 2 headlamp lens, 3 tail lens, 4 plastic trim): procedural patterns
 // in models.frag.glsl (no extra textures or uv: the car parts carry none).
@@ -668,6 +678,10 @@ void BuildModel(const GLFuncs& gl, int model)
         range.mDoorHinge[1] = 0.0f;
         range.mDoorSide = 1.0f;
         range.mLift = 0;
+        range.mSlide = 0;
+        range.mSlideCells = 0.0f;
+        range.mRamp = 0;
+        range.mSwing = 0.0f;
         range.mTurret = 0;
         range.mTurretPivot[0] = 0.0f;
         range.mTurretPivot[1] = 0.0f;
@@ -713,6 +727,26 @@ void BuildModel(const GLFuncs& gl, int model)
                     range.mDoorHinge[1] = mesh.mMax[1];
                     range.mDoorSide = 1.0f;
                 }
+                // A sliding door (extras `motion = "slide"`): no hinge — the panel translates along the body by the
+                // travel the sprite's frames measured (extras `slide`, cells, + towards the rear).
+                if (material.mSlide)
+                {
+                    range.mSlide = 1;
+                    range.mSlideCells = material.mSlideCells;
+                }
+                // A ramp (extras `motion = "ramp"`): one leaf folding down about its bottom edge — the hinge is the
+                // bottom of the leaf at the tail plane, (y, z) instead of (x, z).
+                if (material.mRamp)
+                {
+                    range.mRamp = 1;
+                    range.mDoorHinge[0] = mesh.mMin[1];
+                    range.mDoorHinge[1] = mesh.mMax[2];
+                    range.mDoorSide = 1.0f;
+                }
+                if (material.mSwing > 0.0f)
+                {
+                    range.mSwing = material.mSwing;
+                }
             }
         }
         range.mLook = ComputeGpuLook(
@@ -752,8 +786,9 @@ void BuildModel(const GLFuncs& gl, int model)
         for (size_t m = 0; m < gpu.mMeshes.size(); m++)
         {
             const GpuMesh& mesh = gpu.mMeshes[m];
-            if (mesh.mDoor < 0)
+            if (mesh.mDoor < 0 || mesh.mRamp || mesh.mSlide)
             {
+                // A ramp's hinge is its bottom edge and a sliding door has none: neither joins the shared hinge.
                 continue;
             }
             const int slot = (mesh.mDoor & 3) * 2 + (mesh.mDoorHinge[0] < 0.0f ? 0 : 1);
@@ -776,7 +811,7 @@ void BuildModel(const GLFuncs& gl, int model)
             for (size_t m = 0; m < gpu.mMeshes.size(); m++)
             {
                 GpuMesh& mesh = gpu.mMeshes[m];
-                if (mesh.mDoor < 0)
+                if (mesh.mDoor < 0 || mesh.mRamp || mesh.mSlide)
                 {
                     continue;
                 }
@@ -2801,6 +2836,7 @@ bool Ensure(const GLFuncs& gl)
     uDoorAngle = PortShader::Uniform(gl, sProgram, "uDoorAngle");
     uDoorHinge = PortShader::Uniform(gl, sProgram, "uDoorHinge");
     uDoorLift = PortShader::Uniform(gl, sProgram, "uDoorLift");
+    uDoorSlide = PortShader::Uniform(gl, sProgram, "uDoorSlide");
     uTurretAngle = PortShader::Uniform(gl, sProgram, "uTurretAngle");
     uTurretPivot = PortShader::Uniform(gl, sProgram, "uTurretPivot");
     uPlanTex = PortShader::Uniform(gl, sProgram, "uPlanTex");
@@ -9099,6 +9135,7 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     read(uPlanPaint, 1, pRows + 5 * 4 + 3);
     read(uDoorHinge, 2, pRows + 6 * 4 + 0);
     read(uTurretPivot, 2, pRows + 6 * 4 + 2);
+    read(uDoorSlide, 1, pRows + 11 * 4 + 3);
     read(uColour, 3, pRows + 7 * 4 + 0);
     read(uCrack, 1, pRows + 7 * 4 + 3);
     read(uHasTexture, 1, pRows + 8 * 4 + 0);
@@ -10530,19 +10567,37 @@ void Draw(const GLFuncs& gl)
                 static const bool sNoMetal = getenv("REG2_3D_NOMETAL") != nullptr;
                 ModelUniform1f(gl, uMetal, sNoMetal ? 0.0f : look.mMetal);
             }
-            // A door panel: swung out by the open fraction the game's own Car_Door keeps. The hinge and the side are
-            // the mesh's own (BuildModel), so the same code opens every door of every model.
+            // A door panel: swung / slid / folded by the open fraction the game's own Car_Door keeps. The hinge,
+            // the side and the motion are the mesh's own (BuildModel), so the same code opens every door of every
+            // model: uDoorLift 0 = swing about a vertical hinge (uDoorAngle in radians, the door's own final angle
+            // from the sprite's frames), 1 = lift about the roof line, 2 = ramp folding down about its bottom
+            // edge (uDoorHinge is (y, z)); uDoorSlide != 0 = the panel slides along the body by that many cells
+            // times the open fraction (uDoorAngle is the bare open fraction).
             if (range.mDoor >= 0)
             {
-                ModelUniform1f(gl, uDoorAngle, instance.mDoors[range.mDoor & 3] * range.mDoorSide * 1.30f);
-                ModelUniform2f(gl, uDoorHinge, range.mDoorHinge[0], range.mDoorHinge[1]);
-                ModelUniform1f(gl, uDoorLift, range.mLift ? 1.0f : 0.0f);
+                const float open = instance.mDoors[range.mDoor & 3];
+                if (range.mSlide)
+                {
+                    ModelUniform1f(gl, uDoorAngle, open);
+                    ModelUniform2f(gl, uDoorHinge, 0.0f, 0.0f);
+                    ModelUniform1f(gl, uDoorLift, 0.0f);
+                    ModelUniform1f(gl, uDoorSlide, range.mSlideCells);
+                }
+                else
+                {
+                    const float swing = range.mSwing > 0.0f ? range.mSwing : 1.30f;
+                    ModelUniform1f(gl, uDoorAngle, range.mRamp ? open * 1.5708f : open * range.mDoorSide * swing);
+                    ModelUniform2f(gl, uDoorHinge, range.mDoorHinge[0], range.mDoorHinge[1]);
+                    ModelUniform1f(gl, uDoorLift, range.mRamp ? 2.0f : (range.mLift ? 1.0f : 0.0f));
+                    ModelUniform1f(gl, uDoorSlide, 0.0f);
+                }
             }
             else
             {
                 ModelUniform1f(gl, uDoorAngle, 0.0f);
                 ModelUniform2f(gl, uDoorHinge, 0.0f, 0.0f);
                 ModelUniform1f(gl, uDoorLift, 0.0f);
+                ModelUniform1f(gl, uDoorSlide, 0.0f);
             }
             if (range.mTurret)
             {
@@ -10631,6 +10686,7 @@ void Draw(const GLFuncs& gl)
                         ModelUniform1f(gl, uDoorAngle, 0.0f);
                         ModelUniform2f(gl, uDoorHinge, 0.0f, 0.0f);
                         ModelUniform1f(gl, uDoorLift, 0.0f);
+                        ModelUniform1f(gl, uDoorSlide, 0.0f);
                         ModelUniform1f(gl, uTurretAngle, 0.0f);
                         ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
                         for (size_t m = 0; m < weaponGpu.mMeshes.size(); m++)

@@ -2199,7 +2199,19 @@ def measure_door_detail(base, frames, table_side):
     if kind == "slide":
         centroids = [item["out_centroid"] for item in frames_out if "out_centroid" in item]
         if len(centroids) >= 2:
+            # A panel that leaves the flank travels along the car: the row shift of its outside pixels' centroid,
+            # + = toward the FRONT (higher row index), - = toward the rear.
             record["slide_px"] = int(round(centroids[-1][0] - centroids[0][0]))
+        elif inside[0].any():
+            # No pixels leave the silhouette: the panel slides flush over the body, so only the opening shows (the
+            # vans' sliding door). The end of the doorway that the first frame reveals is the end the panel has
+            # vacated — the panel moves away from it by its own length (the doorway is fully open at the last frame).
+            first_box = _bbox(inside[0])
+            row0, row1 = record["row0"], record["row1"]
+            if abs(first_box[0] - row0) <= abs(first_box[1] - row1):
+                record["slide_px"] = record["length_px"]
+            else:
+                record["slide_px"] = -record["length_px"]
     return record
 
 
@@ -2242,13 +2254,16 @@ def door_model_span(record, table_h):
     """Adds the model-space span to a measured door record: z0/z1 = the doorway's front/rear edge and hinge_z =
     the hinge row, in cells on the model's length axis (front at -z, rear at +z because sprite row 0 is the rear).
     The model spans the table's `h` cells over the sprite's solid silhouette rows `y0..y1` — the same formula as
-    turn 145, so the numbers the 3D specs already carry do not move."""
+    turn 145, so the numbers the 3D specs already carry do not move. A sliding door's travel (`slide_px`, sprite
+    rows) is converted the same way into `slide_cells` (signed, + = toward the rear)."""
     length = table_h / PIXELS_PER_CELL
     height = record["y1"] - record["y0"] + 1
     y0 = record["y0"]
     record["z0"] = round(length * 0.5 - (record["row1"] - y0 + 1) / height * length, 4)
     record["z1"] = round(length * 0.5 - (record["row0"] - y0) / height * length, 4)
     record["hinge_z"] = round(length * 0.5 - (record["hinge_row"] - y0 + 0.5) / height * length, 4)
+    if "slide_px" in record:
+        record["slide_cells"] = round(-record["slide_px"] * length / float(height), 4)
     return record
 
 

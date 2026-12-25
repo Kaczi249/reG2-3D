@@ -28776,3 +28776,62 @@ Taxi 285 → 208, Taxi Xpress 235 → 104, U-Jerk 282 → 22, GT-A1 114 → 33, 
 Xpress the same, the U-Jerk's cream bonnet folded into the brown body, the Hot Dog Van still reads as a hot dog (the
 mustard squiggle and the sausage are kept, the bun's lit top is now the body lacquer). The Cop Car, SWAT Van, G4
 Bank Van, Bus, Ice-Cream Van, Medicar and Tanker sheets are unchanged.
+
+## Turn 814 — car doors in 3D: the measured doorways, and every door opens the way its sprite does (slide / ramp / lift / rear hinge / the sprite's own angle)
+
+**The ask** (the user, after turn 807's 2D diagnostic): "zacznij poprawianie modeli 3D, żeby drzwi były w
+faktycznych miejscach wraz z szybą i otwierały się identycznie jak na spriteach. jeżeli są w jakimś aucie wstawione w
+niewłaściwym miejscu, to trzeba je usunąć/przenieść."
+
+**What was wrong.**
+- The committed `car_spec_NNN.json` still carried the pre-turn-807 `door_art`: 12 cars had spans guessed from the
+  table (`door_px`), so 32 Stretch Limousine door 1 sat on top of door 0 and its doors 2/3 overlapped each other,
+  33 Sports Limousine had the same three doors misplaced, the lift cars 1 / 35 / 36 / 83 took the table spacing
+  instead of the art's own rows, and 42 A-Type carried **two phantom doors** (doors 2/3: the sprite has no frames)
+  as thin slivers.
+- Every door in the fleet swung about one vertical hinge at a fixed 74.5°: the sprite's 15 sliding doors (bus 11,
+  trains 59 ×6, vans 67/68 ×2, APC 3 ×3), the APC's ramp, the Karma Bus's rear-hinged pair and the small-angle
+  doors (86: 10.7° / 29.5°) and each car's own measured final angle were ignored.
+- `ReadCarDoors` refused to open a train's doors at all (`IsTrainModel` → `nullptr`), though the sprite slides them.
+
+**The fix** (files and functions).
+- `tools/cars/spritescan.py`: `slide_px` for the inside-only slide doors (vans 67/68 — the revealed edge travels
+  the doorway's own length) and `slide_cells` in `door_model_span` (signed: + rearward);
+  `assets/specs/cars/doors.json` regenerated; `tools/cars/cars.py` gains `DOOR_ART_FIELDS`, `door_art_records()`
+  and `--refresh-doors <folder>` — ran on `assets/specs/cars`, 68 specs take the measured `door_art`.
+- `tools/models/blender/build_car.py` — `door_spans()`: `kind = "none"` skipped (42's phantom doors gone), lift
+  doors take the measured span, `hinge_rear` from `hinge_end`, spans carry `kind` / `swing_deg` (new
+  `_measured_swing_deg`) / `slide_cells`; `rear_door_material` builds a ramp rear door as one full-width leaf
+  (`car_paint_door_<n>L`); the material-extras loop writes `hinge="rear"`, `swing="up"`, `motion="slide"` +
+  `slide=<cells>`, `motion="ramp"` and `angle=<deg>`; `door_window_bounds` lets the rear window zone follow a
+  doorway that reaches past the cabin band (Stretch Limousine 32 doors 2/3 glass now follows the doorway);
+  `build_threebox`'s hypercar interior box (36 Schmidt) is trimmed to the stretch of the tub that holds it — the
+  newly measured rear lift doorway reaches into the 2 cm-thick teardrop tail and the box's 2 cm minimum pushed its
+  rear out through the tail (car_paint/car_trim, 40 pairs, now 0).
+- Renderer: `Material`/`GpuMesh` gain `mSlide`, `mSlideCells`, `mRamp`, `mSwing` (`port/3D/models3d.hpp`,
+  `models3d.cpp` extras parsing, `models3d_draw.cpp` + the new `uDoorSlide` uniform, Vulkan capture at row 11
+  column 3 = `port/3D/vulkan3d/model_frame.glsl` `mf.mRows[11].w`); `port/3D/shader/models.vert.glsl` translates a
+  slide panel along the flank (`local.z += uDoorSlide·uDoorAngle`, 10 mm outwards), folds a ramp about its bottom/rear
+  edge (`uDoorLift > 1.5`) and swings a swing/lift door by its own `mSwing` when present (else 1.30 rad); slide and
+  ramp panels skip the shared-hinge grouping pass; `ReadCarDoors` (`port/3D/frame3d.cpp`) opens train doors now.
+- `tools/models/modelsheet.py`: the `--doors` sheets apply the same slide / ramp / per-door angle.
+
+**Measured.**
+- 67 of 83 models rebuilt (the 16 unchanged: the 15 doorless cars and the Tank 54, whose 2 hatches keep the old
+  swing). Spans now measured, e.g. 32 d0 −0.238..−0.027, d2/d3 0.324..0.558; 33 d0 −0.363..−0.106, d2/d3
+  −0.082..0.137; 36 d0 −0.214..0.034, d2/d3 0.057..0.320; 1 0.067..0.277; 35 −0.074..0.168; 83 −0.051..0.223.
+- Kinds now in the model files (extras): slide 11 d0/d1 +0.2015, d2 −0.217 · 59 d0/d1 +0.2344, d2/d3 −0.25 ·
+  60 −0.1562 · 67/68 d2/d3 −0.2344 · 3 d0/d1 +0.125 · ramp 3 (one plate) · lift 1, 35, 36, 83 (10 doors) ·
+  `hinge=rear` 86 d2/d3 · own angle: 32 74.5/77.8, 33 86.1/82.4, 42 70.3, 67/68 83.4, 4 80.2 + rear leaves 90.0,
+  34 77.1/90.0, 52 87.8/89.5, 86 10.7/29.5 — an `angle` extra lands on 59 models, `swing=up` on 4, `motion=slide`
+  on 6, `motion=ramp` on 1, `hinge=rear` on 1 (the Karma Bus 86).
+- Audits on the copied fleet: `carcheck.py` 83 cars / **0 flagged**; `audit_car_models.py --doors` clean;
+  overhangs **0/83**; `--doubles` **0**; `--intersect` **0** pairs fleet-wide; `--overlaps` **339** (unchanged);
+  `--slivers` **20 248** (was 20 318 at HEAD). `test_build_car.py` all checks pass. Game builds (`tools/build3d.sh`,
+  gta2 + reg2_assets) and a hidden run of `reG23D` starts, renders and quits cleanly (API 4622, smoke shot).
+
+**Open.** (a) The Tank's 2 hatches (54): the sprite draws only an inside-only opening, the hull loft has no interior
+behind the doorway, so they still swing as a flank door — a hatch-lid motion needs an interior shell first.
+(b) Stretch Limousine 32's rear-door glass still stops short of the doorway (its cabin band comes from the table's
+window offsets and ends at z ≈ 0.44 while the measured doorway runs to 0.558). (c) The Karma Bus's small angles
+(10.7° / 29.5°) come from the sprite's last frame; in game they read as a crack, as drawn.

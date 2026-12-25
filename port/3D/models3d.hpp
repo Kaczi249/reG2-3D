@@ -38,6 +38,16 @@ struct Material
     // A door that lifts instead of swinging out on a vertical hinge (material extras `swing = "up"`): the renderer
     // turns the panel about the roof line, so its underside comes up towards the sky (the Schmidt).
     int mLift;
+    // A sliding door (extras `motion = "slide"`): the panel and its glass travel along the body by `mSlideCells`
+    // cells (+ towards the rear, from the sprite's own opening frames) instead of swinging — the bus, the trains,
+    // the vans' side door, the APC's side doors.
+    int mSlide;
+    float mSlideCells;
+    // A ramp (extras `motion = "ramp"`): one leaf folding down about its bottom edge (the APC's back).
+    int mRamp;
+    // The final swing angle in radians (extras `angle`, the degrees the sprite's last frame draws the leaf at);
+    // 0 = the 1.30 rad default.
+    float mSwing;
 };
 
 // One bone of a skinned model: its name, its parent in the hierarchy, the matrix that takes a vertex from the

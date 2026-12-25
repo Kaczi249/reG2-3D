@@ -51,6 +51,7 @@ layout(set = 0, binding = 15, std140) uniform ModelBones
 #define uShininess (mf.mRows[11].x)
 #define uBumper (mf.mRows[11].y)
 #define uRimOn (mf.mRows[11].z)
+#define uDoorSlide (mf.mRows[11].w)
 #define uGlowColour (mf.mRows[12].xyz)
 #define uPaint (mf.mRows[13].xyz)
 // Per-instance damage seed (Draw: a hash of the car's sprite key) packed into the free w slot of the paint row.

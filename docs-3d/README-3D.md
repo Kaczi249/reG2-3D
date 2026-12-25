@@ -3310,7 +3310,8 @@ door spans from the game's opening frames | `scan` (default), `sections`, `rim`,
 | `sprite_study.py` | the section study, the anatomy document and the atlas contact sheets | `study` (default),
 `anatomy`, `sheet` |
 | `cars.py` | the generator: `--dump-spec` writes `car_spec_NNN.json`, `--check` measures the simple
-silhouette against the sprite | — |
+silhouette against the sprite, `--refresh-doors <folder>` patches only `door_art` in every spec from that folder's
+`doors.json` (turn 814: no atlases needed, the models take the measured doorways) | — |
 
 ### Car sprite analysis (`tools/cars/spritescan.py`)
 
@@ -3697,7 +3698,8 @@ Three sources, none guessed:
 * **measurement** — `python3 tools/cars/spritescan.py doors --dump <folder atlasu> --out assets/specs/cars/doors.json`: pixels changed
   inside the silhouette = the door opening (row range → `z0`/`z1` in cells), changed outside the silhouette = the leaf,
   so the end of the opening nearest the leaf is the **hinge** (`hinge_z`). `cars.py --dump-spec` puts this into the spec as
-  `door_art`.
+  `door_art` (already written into the committed specs; `cars.py --refresh-doors assets/specs/cars` patches just that
+  block from an updated `doors.json`, turn 814).
 
 Model: `door_spans()` in `tools/models/blender/build_car.py` takes `z0/z1/hinge_z` from the measurement (without a measurement — the old estimate from
 `door_px`); `REAR_DOORS` (doors in the rear wall) get two leaves via `add_rear_doors()`.
@@ -3745,6 +3747,39 @@ and a handle hung on each of them. The only such case is Schmidt (`doors 4`, `se
 `extras.hinge = "rear"` on the door materials → `models3d.cpp` reads `Material::mHinge`, and `models3d_draw.cpp` takes
 `mMax[2]` instead of `mMin[2]` and groups the panel with glass by the sign of the hinge x (the two leaves of the rear doors open
 separately, outwards).
+
+### Doors in 3D: the measured doorway and the door's own motion (turn 814)
+
+The 2D diagnostic (`docs-3d/DOORS-2D.md`, turn 807) measured every door of the fleet: the doorway's rows (`z0`/`z1`),
+the hinge end, the final leaf angle and the motion kind. Since turn 814 that measurement is what the models are built
+from and what the renderer plays:
+
+* **spec** — `python3 tools/cars/cars.py --refresh-doors assets/specs/cars` patches every `car_spec_NNN.json`'s
+  `door_art` from `assets/specs/cars/doors.json` (`DOOR_ART_FIELDS` / `door_art_records()` in `tools/cars/cars.py`:
+  `door`, `side`, `rx`, `ry`, `kind`, `hinge_end`, `lift`, the rows/cols of the art, `length_px`, `z0`/`z1`/`hinge_z`,
+  `slide_px`, `slide_cells`, `open_frac`, `leaf_deg`) — no rebuild of the atlases needed. 68 specs take it.
+* **doorway** — `door_spans()` (`tools/models/blender/build_car.py`) now uses the measured span for **lift** doors too
+  (they used to take the table spacing) and **skips** a door whose `kind` is `none` (the A-Type 42 doors 2/3: the
+  sprite has no frames for them, the model had two phantom slivers); the span carries `kind`, `swing_deg`
+  (`_measured_swing_deg`: the last non-null `leaf_deg`) and `slide_cells`; a rear door is `hinge_rear` when its
+  `hinge_end` says so (the Karma Bus's rear pair), a `ramp` rear door is one full-width leaf
+  (`rear_door_material`: `car_paint_door_<n>L` only).
+* **material extras** (read by `models3d.cpp`, one per door material; set in the loop at the end of
+  `build_car.py`): `hinge = "rear"` (`Material::mHinge`), `swing = "up"` (lift, `mLift`), **`motion = "slide"` +
+  `slide = <cells>`** (a sliding panel: the bus 11, the trains 59/60, the vans 67/68, the APC 3's side doors —
+  `+` towards the rear of the car), **`motion = "ramp"`** (the APC 3's rear plate: folds down about its bottom
+  edge), **`angle = <degrees>`** (the swing door's own final angle from the sprite's last frame, `Material::mSwing`);
+  without `angle` the renderer's 1.30 rad stands.
+* **renderer** — `GpuMesh` carries `mSlide`/`mSlideCells`/`mRamp`/`mSwing`; the door branch of the model shader sets
+  `uDoorAngle = open` and `uDoorSlide = <cells>` for a slide (hinge 0, lift 0), `uDoorAngle = open·π/2`,
+  `uDoorLift = 2` and the hinge at the panel's bottom/rear edge for a ramp, and `uDoorAngle = open·side·swing` with
+  `swing = mSwing` (else 1.30) for a swing/lift. `port/3D/shader/models.vert.glsl` has the new `uDoorSlide` branch
+  (`local.z += uDoorSlide·uDoorAngle`, plus 10 mm outwards) and the ramp branch (`uDoorLift > 1.5`); the Vulkan
+  capture is `mf.mRows[11].w` (`port/3D/vulkan3d/model_frame.glsl`). Slide and ramp panels are left out of the
+  shared-hinge grouping pass.
+* **train doors now open** — `ReadCarDoors` (`port/3D/frame3d.cpp`) no longer forces `nullptr` for `IsTrainModel`:
+  the train's panels are slide panels and travel along the flank instead of swinging into the platform.
+* `tools/models/modelsheet.py` applies the same three motions in its `--doors` sheets.
 
 ### The sprite edge as the car side ("rim", turn 121)
 

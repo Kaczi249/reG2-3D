@@ -410,64 +410,134 @@
    "side": "right",
    "rx": 20,
    "ry": 17,
+   "kind": "swing",
+   "hinge_end": "front",
+   "lift": false,
    "row0": 45,
    "row1": 56,
+   "col0": 44,
+   "col1": 48,
    "hinge_row": 56,
+   "hinge_col": 48,
    "art_h": 74,
    "art_w": 58,
-   "lift": false,
    "length_px": 12,
    "z0": -0.3281,
    "z1": -0.1406,
-   "hinge_z": -0.3203
+   "hinge_z": -0.3203,
+   "open_frac": [
+    0.66,
+    0.92,
+    0.94,
+    1.0
+   ],
+   "leaf_deg": [
+    6.5,
+    31.7,
+    65.1,
+    83.4
+   ]
   },
   {
    "door": 1,
    "side": "left",
    "rx": -20,
    "ry": 17,
+   "kind": "swing",
+   "hinge_end": "front",
+   "lift": false,
    "row0": 45,
    "row1": 56,
+   "col0": 9,
+   "col1": 13,
    "hinge_row": 56,
+   "hinge_col": 9,
    "art_h": 74,
    "art_w": 58,
-   "lift": false,
    "length_px": 12,
    "z0": -0.3281,
    "z1": -0.1406,
-   "hinge_z": -0.3203
+   "hinge_z": -0.3203,
+   "open_frac": [
+    0.702,
+    0.915,
+    0.936,
+    1.0
+   ],
+   "leaf_deg": [
+    6.5,
+    31.7,
+    65.1,
+    83.4
+   ]
   },
   {
    "door": 2,
    "side": "right",
    "rx": 19,
    "ry": -11,
+   "kind": "slide",
+   "hinge_end": null,
+   "lift": false,
    "row0": 16,
    "row1": 30,
+   "col0": 41,
+   "col1": 46,
    "hinge_row": 30,
    "art_h": 74,
    "art_w": 58,
-   "lift": false,
    "length_px": 15,
    "z0": 0.0781,
    "z1": 0.3125,
-   "hinge_z": 0.0859
+   "hinge_z": 0.0859,
+   "slide_px": 15,
+   "slide_cells": -0.2344,
+   "open_frac": [
+    0.313,
+    0.59,
+    0.843,
+    1.0
+   ],
+   "leaf_deg": [
+    null,
+    null,
+    null,
+    null
+   ]
   },
   {
    "door": 3,
    "side": "left",
    "rx": -19,
    "ry": -11,
+   "kind": "slide",
+   "hinge_end": null,
+   "lift": false,
    "row0": 16,
    "row1": 30,
+   "col0": 11,
+   "col1": 16,
    "hinge_row": 30,
    "art_h": 74,
    "art_w": 58,
-   "lift": false,
    "length_px": 15,
    "z0": 0.0781,
    "z1": 0.3125,
-   "hinge_z": 0.0859
+   "hinge_z": 0.0859,
+   "slide_px": 15,
+   "slide_cells": -0.2344,
+   "open_frac": [
+    0.256,
+    0.585,
+    0.841,
+    1.0
+   ],
+   "leaf_deg": [
+    null,
+    null,
+    null,
+    null
+   ]
   }
  ],
  "sections": {

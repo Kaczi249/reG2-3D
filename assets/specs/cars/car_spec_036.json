@@ -405,64 +405,128 @@
    "side": "right",
    "rx": 10,
    "ry": 7,
+   "kind": "lift",
+   "hinge_end": null,
+   "lift": true,
    "row0": 25,
    "row1": 41,
+   "col0": 19,
+   "col1": 30,
    "hinge_row": 41,
    "art_h": 56,
    "art_w": 38,
-   "lift": true,
    "length_px": 17,
    "z0": -0.2183,
    "z1": 0.0376,
-   "hinge_z": -0.2108
+   "hinge_z": -0.2108,
+   "open_frac": [
+    0.735,
+    0.894,
+    0.934,
+    1.0
+   ],
+   "leaf_deg": [
+    1.4,
+    5.1,
+    5.9,
+    6.2
+   ]
   },
   {
    "door": 1,
    "side": "left",
    "rx": -10,
    "ry": 7,
+   "kind": "lift",
+   "hinge_end": null,
+   "lift": true,
    "row0": 25,
    "row1": 41,
+   "col0": 7,
+   "col1": 18,
    "hinge_row": 41,
    "art_h": 56,
    "art_w": 38,
-   "lift": true,
    "length_px": 17,
    "z0": -0.2183,
    "z1": 0.0376,
-   "hinge_z": -0.2108
+   "hinge_z": -0.2108,
+   "open_frac": [
+    0.722,
+    0.887,
+    0.934,
+    1.0
+   ],
+   "leaf_deg": [
+    1.4,
+    5.1,
+    5.9,
+    6.2
+   ]
   },
   {
    "door": 2,
    "side": "right",
    "rx": 10,
    "ry": -8,
+   "kind": "lift",
+   "hinge_end": null,
+   "lift": true,
    "row0": 6,
    "row1": 23,
+   "col0": 18,
+   "col1": 29,
    "hinge_row": 23,
    "art_h": 56,
    "art_w": 38,
-   "lift": true,
    "length_px": 18,
    "z0": 0.0527,
    "z1": 0.3237,
-   "hinge_z": 0.0602
+   "hinge_z": 0.0602,
+   "open_frac": [
+    0.677,
+    0.839,
+    0.865,
+    1.0
+   ],
+   "leaf_deg": [
+    0.0,
+    4.8,
+    6.4,
+    4.9
+   ]
   },
   {
    "door": 3,
    "side": "left",
    "rx": -10,
    "ry": -8,
+   "kind": "lift",
+   "hinge_end": null,
+   "lift": true,
    "row0": 6,
    "row1": 23,
+   "col0": 8,
+   "col1": 19,
    "hinge_row": 23,
    "art_h": 56,
    "art_w": 38,
-   "lift": true,
    "length_px": 18,
    "z0": 0.0527,
    "z1": 0.3237,
-   "hinge_z": 0.0602
+   "hinge_z": 0.0602,
+   "open_frac": [
+    0.679,
+    0.824,
+    0.865,
+    1.0
+   ],
+   "leaf_deg": [
+    0.0,
+    4.8,
+    6.4,
+    4.9
+   ]
   }
  ],
  "sections": {

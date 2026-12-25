@@ -21,6 +21,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _toolpaths  # noqa: F401  (tools/atlas, tools/cars, tools/models, tools/audit on sys.path)
 import argparse
+import glob
 import json
 import os
 
@@ -31,6 +32,17 @@ import vehicle_types
 
 # The game's sprites are 64 pixels to a cell; the car table's sizes, offsets and the atlas rects are in those.
 PIXELS_PER_CELL = atlas.PIXELS_PER_CELL
+# What one door record in the spec's `door_art` keeps from the measurement (assets/specs/cars/doors.json, written by
+# `spritescan.py doors`): the doorway's span and hinge, the kind of opening and how it moves — the rest of the
+# measurement (per-frame boxes, counts, centroids) stays in doors.json / docs-3d/DOORS-2D.md.
+DOOR_ART_FIELDS = ("door", "side", "rx", "ry", "kind", "hinge_end", "lift", "row0", "row1", "col0", "col1",
+                   "hinge_row", "hinge_col", "art_h", "art_w", "length_px", "z0", "z1", "hinge_z", "slide_px",
+                   "slide_cells", "open_frac", "leaf_deg")
+
+
+def door_art_records(entries):
+    """The measured door records trimmed to the fields the spec carries (DOOR_ART_FIELDS)."""
+    return [{key: entry[key] for key in DOOR_ART_FIELDS if key in entry} for entry in entries]
 # How many stations the sprite's own outline is measured at: 25 puts one every four to six art rows, fine enough for
 # the ends of the body (the sprite tapers over its last two rows) without copying the dither.
 STATION_COUNT = 25
@@ -82,14 +94,44 @@ def row_half_widths(mask, width_px, height_px, cell_x):
     return [round(hw if hw else fallback, 6) for hw in rows]
 
 
+def refresh_doors(folder):
+    """Replaces `door_art` in every car_spec_NNN.json of `folder` with the records measured into `folder`/doors.json
+    (trimmed to DOOR_ART_FIELDS), leaving the rest of each spec untouched."""
+    with open(os.path.join(folder, "doors.json"), "r", encoding="utf-8") as handle:
+        measured = {int(k): v for k, v in json.load(handle)["doors"].items()}
+    changed = 0
+    for path in sorted(glob.glob(os.path.join(folder, "car_spec_*.json"))):
+        number = int(os.path.basename(path)[9:12])
+        if number not in measured:
+            continue
+        with open(path, "r", encoding="utf-8") as handle:
+            spec = json.load(handle)
+        art = door_art_records(measured[number])
+        if spec.get("door_art") == art:
+            continue
+        spec["door_art"] = art
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(spec, handle, indent=1)
+        changed += 1
+    print("%d car specs refreshed from %s" % (changed, os.path.join(folder, "doors.json")))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--atlases", required=True, help="addons/atlases with car_body.json and its pages")
-    parser.add_argument("--cars", required=True, help="the JSON REG2_3D_CARDBG wrote")
+    parser.add_argument("--atlases", default="", help="addons/atlases with car_body.json and its pages")
+    parser.add_argument("--cars", default="", help="the JSON REG2_3D_CARDBG wrote")
     parser.add_argument("--only", default="", help="comma separated car numbers, all by default")
     parser.add_argument("--dump-spec", default="", help="write one car_spec_NNN.json per car into this folder, for the "
                                                        "Blender builder (tools/models/blender/build_car.py) to model from")
+    parser.add_argument("--refresh-doors", default="", help="only replace the `door_art` of every existing "
+                                                           "car_spec_NNN.json in this folder with the measurement in "
+                                                           "its doors.json (no sprite re-measurement)")
     args = parser.parse_args()
+    if args.refresh_doors:
+        return refresh_doors(args.refresh_doors)
+    if not args.atlases or not args.cars:
+        parser.error("--atlases and --cars are required")
     if not args.dump_spec:
         parser.error("--dump-spec is required: the models are built by the Blender builder from the specs")
 
@@ -233,7 +275,7 @@ def main():
             # The doors as the sprite's own opening frames show them (tools/cars/spritescan.py doors --out doors.json beside the
             # specs): the doorway's span along the body and the end the open door stays attached to. Absent for a
             # door the game has no delta art for — the builder then falls back to the table's door positions.
-            "door_art": doors_measured.get(number, []),
+            "door_art": door_art_records(doors_measured.get(number, [])),
             "sections": cut,
             # Per-pixel part segmentation (tools/cars/carparts.py): bonnet, roof, boot, glass, doors, bumpers,
             # grille, mirrors, lamps, vents and ornaments, with row-span contour profiles as fractions of the

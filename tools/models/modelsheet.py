@@ -145,7 +145,7 @@ def read_accessor(gltf, binary, index):
 def load_model(path):
     gltf, binary = read_glb(path)
     tris, normals, materials, mesh_ids, mat_ids = [], [], [], [], []
-    mats, hinge, lift = [], [], []
+    mats, hinge, lift, slide, ramp, swing = [], [], [], [], [], []
     for material in gltf.get("materials", []):
         name = material.get("name", "unamed")
         colour = material_colour(name)
@@ -156,6 +156,9 @@ def load_model(path):
         extras = material.get("extras", {}) or {}
         hinge.append(1 if extras.get("hinge") == "rear" else 0)
         lift.append(1 if extras.get("swing") == "up" else 0)
+        slide.append(float(extras.get("slide", 0.0)) if extras.get("motion") == "slide" else 0.0)
+        ramp.append(1 if extras.get("motion") == "ramp" else 0)
+        swing.append(float(extras.get("angle", 0.0)) if "angle" in extras else 0.0)
     prim_index = 0  # the loader splits a model by primitive, so that is the renderer's mesh range too
     for mesh in gltf.get("meshes", []):
         for prim in mesh.get("primitives", []):
@@ -187,6 +190,9 @@ def load_model(path):
         "mat_ids": np.array(mat_ids, dtype=np.int64),
         "hinge": hinge,
         "lift": lift,
+        "slide": slide,
+        "ramp": ramp,
+        "swing": swing,
         "material_names": [entry[0] for entry in mats],
         "uv_spread": has_spread_uv(gltf, binary),
     }
@@ -314,6 +320,9 @@ def open_doors(model, fraction=0.72):
         return model
     hinges = model.get("hinge") or [0] * len(names)
     lifts = model.get("lift") or [0] * len(names)
+    slides = model.get("slide") or [0.0] * len(names)
+    ramps = model.get("ramp") or [0] * len(names)
+    swings = model.get("swing") or [0.0] * len(names)
     mat_ids, mesh_ids = model.get("mat_ids"), model.get("mesh_ids")
     if mat_ids is None or mesh_ids is None:
         return model
@@ -326,12 +335,43 @@ def open_doors(model, fraction=0.72):
         tail = name.split("door_", 1)[1]
         if not tail[:1].isdigit():
             continue
-        entry = panels.setdefault(int(mesh_ids[t]), {"door": int(tail[0]),
-                                                     "hinge": int(hinges[int(mat_ids[t])]),
-                                                     "lift": int(lifts[int(mat_ids[t])]), "rows": []})
+        mat = int(mat_ids[t])
+        entry = panels.setdefault(int(mesh_ids[t]), {"door": int(tail[0]), "hinge": int(hinges[mat]),
+                                                     "lift": int(lifts[mat]), "slide": float(slides[mat]),
+                                                     "ramp": int(ramps[mat]), "swing": float(swings[mat]),
+                                                     "rows": []})
         entry["rows"].append(t)
     if not panels:
         return model
+    # A sliding door translates along the body (the renderer's uDoorSlide branch: travel x open fraction, lifted a
+    # centimetre off the flank) and a ramp folds down about its bottom edge; neither joins the hinge slots below.
+    for entry in panels.values():
+        if entry["slide"]:
+            part = tris[entry["rows"]]
+            side = np.where(part[:, :, 0] < 0.0, -1.0, 1.0)
+            part[:, :, 2] += entry["slide"] * fraction
+            part[:, :, 0] += side * 0.010 * min(1.0, max(0.0, fraction / 0.25))
+            tris[entry["rows"]] = part
+            entry["kind"] = "slide"
+        elif entry["ramp"]:
+            part = tris[entry["rows"]]
+            hinge_y, hinge_z = float(part[:, :, 1].min()), float(part[:, :, 2].max())
+            angle = fraction * 1.5708
+            ca, sa = math.cos(angle), math.sin(angle)
+            rel_y, rel_z = part[:, :, 1] - hinge_y, part[:, :, 2] - hinge_z
+            part[:, :, 1] = hinge_y + rel_y * ca - rel_z * sa
+            part[:, :, 2] = hinge_z + rel_y * sa + rel_z * ca
+            tris[entry["rows"]] = part
+            entry["kind"] = "ramp"
+        else:
+            entry["kind"] = "lift" if entry["lift"] else "swing"
+    panels = {k: v for k, v in panels.items() if v["kind"] in ("swing", "lift")}
+    if not panels:
+        out = dict(model)
+        out["triangles"] = tris
+        out["normals"] = None
+        out["doors"] = []
+        return out
     # The renderer's own hinge rule: the outer face of the painted panel, shared by every mesh of that door (the
     # paint and its window) and split into slots by the side of the car so a van's two back leaves stay apart.
     slots = {}
@@ -364,7 +404,8 @@ def open_doors(model, fraction=0.72):
         entry["slot"] = slots[key]
     for entry in panels.values():
         hinge_x, hinge_z = entry["slot"]
-        cos_a, sin_a = math.cos(fraction * 1.30), math.sin(fraction * 1.30)
+        swing = entry["swing"] if entry["swing"] > 0.0 else 1.30
+        cos_a, sin_a = math.cos(fraction * swing), math.sin(fraction * swing)
         rows = entry["rows"]
         part = tris[rows]
         if entry["lift"]:
@@ -375,7 +416,7 @@ def open_doors(model, fraction=0.72):
             part[:, :, 1] = hinge_z + rel_y * cos_a + side * rel_x * sin_a
             tris[rows] = part
             continue
-        angle = -fraction * 1.30 if hinge_x < 0.0 else fraction * 1.30
+        angle = -fraction * swing if hinge_x < 0.0 else fraction * swing
         ca, sa = math.cos(angle), math.sin(angle)
         rel_x, rel_z = part[:, :, 0] - hinge_x, part[:, :, 2] - hinge_z
         part[:, :, 0] = hinge_x + rel_x * ca + rel_z * sa

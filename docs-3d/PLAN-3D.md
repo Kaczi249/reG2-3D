@@ -2667,3 +2667,13 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   0.36; chrom/biel (neutralne, sat < 0.15) nadal nietknięte. Skrajne przypadki: Taxi 49→45.2% (jasne żółte plamy na
   masce), Taxi Xpress 44.9→38.6%, U-Jerk 58.2→42.5%, Bulwark 24.9→21.9%, GT-A1 45.8→41.1%, Hot Dog 35.6→29.9%
   (musztarda i parówka zostają); mediana detalu 30.7 → 30.1%, segmenty bez zmian.
+- 814: drzwi w modelach 3D — specy dostały zmierzone `door_art` (`cars.py --refresh-doors`: kind, hinge_end, span,
+  `slide_cells`, kąt liścia), `door_spans()` bierze zmierzony otwór także dla drzwi podnoszonych i pomija drzwi
+  `none` (42 — zniknęły dwa fantomowe paski), materiał drzwi niesie `motion=slide` + `slide=<komórki>`,
+  `motion=ramp`, `hinge=rear`, `angle=<stopnie>`, `swing=up`; renderer: `uDoorSlide` (panel jedzie wzdłuż burty),
+  rampa składa się o dolną/krawędź (nowy branch `uDoorLift > 1.5`), skrzydło otwiera się własnym kątem ze sprite'a,
+  drzwi pociągów otwierają się w końcu (`ReadCarDoors`, dawniej `IsTrainModel` → pusty wskaźnik); wnętrze
+  hypercara (36 Schmidt) przycięte do grubości wanny pod nowy, dłuższy tylny otwór (car_paint/car_trim 40 → 0).
+  67 z 83 modeli przebudowanych; audyty: `carcheck` 0 flag, `--doors` czysto, `--intersect` 0, `--overlaps` 339,
+  slivers 20 318 → 20 248; build + ukryty bieg OK. Otwarte: 54 (2 włazy — sprite rysuje tylko otwarcie w środku
+  sylwetki), szyba tylnych drzwi 32 (kabina z tabeli kończy się na 0.44).

@@ -540,6 +540,14 @@ def passenger_car_height(width_, profile_height):
 door_swing = (spec.get("shape") or {}).get("doors") or ""
 
 
+def _measured_swing_deg(measured):
+    """The final swing angle (degrees from the closed panel) the sprite's last opening frame draws: the long axis
+    of the leaf pixels outside the closed silhouette. None when the art has no leaf (slide, lift, hatch)."""
+    leaf = measured.get("leaf_deg") or []
+    values = [float(v) for v in leaf if v is not None]
+    return values[-1] if values else None
+
+
 def door_spans():
     """Where this car's doors are: the game's own door table (`door_px` = `door_info {rx, ry}` in sprite pixels from
     the car's centre) says how many there are and where a pedestrian stands to enter; the sprite's own opening
@@ -571,9 +579,14 @@ def door_spans():
         if wrapped == 0.0:
             # A door in the rear face: its hinge is on the body's rear cross-member and the panel swings out of the
             # back. The art measures how tall the opening is along z only as far as the art reaches, so the panel is
-            # taken from the sill to the roof line here (the builders put it there).
+            # taken from the sill to the roof line here (the builders put it there). The sprite's frame says which
+            # kind: two leaves (`rear-swing`) or one full-width plate folding down (`ramp` — the APC's back).
+            rear_measured = art.get(index, {})
+            rear_kind = rear_measured.get("kind") or "rear-swing"
             spans.append({"index": index, "side": 0.0, "z0": 0.0, "z1": 0.0, "rear": True,
-                          "ry": ry, "measured": art.get(index, {})})
+                          "ry": ry, "measured": rear_measured, "kind": rear_kind,
+                          "ramp": rear_kind == "ramp",
+                          "swing_deg": _measured_swing_deg(rear_measured)})
             continue
         per_side[1.0 if wrapped > 0.0 else -1.0].append((ry, index))
     for side, items in per_side.items():
@@ -585,17 +598,28 @@ def door_spans():
         for k, (ry, index) in enumerate(items):
             measured = art.get(index, {})
             hinge = None
-            # A lifting door's frames draw the panel lying flat, so the rows the art marks there are the panel's
-            # landing place and not the doorway: the table's entry points are the better span for those. The list of
-            # lift cars is the reviewed table (tools/cars/vehicle_types.py DOOR_SWINGS), not the art's rough flag:
-            # the panel's shadow / diagonal sweep tricked the first heuristic both ways (Beamer flagged, Benson
-            # missed), turn 500.
-            lifting = door_swing == "up"
-            art_span = "z0" in measured and "z1" in measured and not lifting
+            # The measured `kind` (tools/cars/spritescan.py doors) says how the door opens: `swing`, `lift` (the panel
+            # rises about the roof line), `slide` (the panel travels along the flank), `hatch` (the Tank's
+            # inside-only opening), `none` (in the table, no delta art). A door without a kind (an older spec) falls
+            # back on the reviewed DOOR_SWINGS table (vehicle_types.py).
+            door_kind = measured.get("kind") or ""
+            if door_kind == "none":
+                # In the game's door table but the sprite has no opening frames for it (the A-Type's door 2/3: a
+                # two-door coupe's table splits one door per side into two entry points, and the art only draws
+                # the front pair). The game sets its mask bits and the 2D art shows nothing, so the model keeps
+                # no separate panel for it (turn 808) — the sliver it used to cut sat behind door 0.
+                continue
+            lifting = door_kind == "lift" or (not door_kind and door_swing == "up")
+            art_span = "z0" in measured and "z1" in measured
+            hinge_rear = None
             if art_span:
-                # The sprite measured the doorway itself: the span is the art's own rows, not a spacing guess.
+                # The sprite measured the doorway itself: the span is the art's own rows, not a spacing guess. The
+                # lift door's inside-changed rows are the doorway it uncovers, the same measurement as a swing
+                # door's (turn 807: the landing place is the outside part).
                 z0, z1 = float(measured["z0"]), float(measured["z1"])
                 hinge = float(measured.get("hinge_z", z0))
+                if measured.get("hinge_end"):
+                    hinge_rear = measured["hinge_end"] == "rear"
             else:
                 z = -ry / PIXELS_PER_CELL
                 front = items[k - 1][0] if k > 0 else None
@@ -609,12 +633,19 @@ def door_spans():
             # A hair inside the doorway: the cut has to sit inside the faces the art measured, not past them.
             z0, z1 = z0 + 0.004, z1 - 0.004
             if z1 - z0 >= 0.04:
-                spans.append({"index": index, "side": side, "z0": z0, "z1": z1, "hinge_z": hinge,
-                              "hinge_rear": abs(hinge - z1) < abs(hinge - z0), "measured": bool(measured),
-                              "art_span": art_span,
-                              # A door the game's own frames draw lying flat (tools/cars/spritescan.py doors) lifts about the roof
-                              # line — where the car's shape says its doors lift (vehicle_types.DOOR_SWINGS).
-                              "lift": lifting})
+                if hinge_rear is None:
+                    hinge_rear = abs(hinge - z1) < abs(hinge - z0)
+                span = {"index": index, "side": side, "z0": z0, "z1": z1, "hinge_z": hinge,
+                        "hinge_rear": hinge_rear, "measured": bool(measured),
+                        "art_span": art_span, "lift": lifting,
+                        "kind": door_kind or ("lift" if lifting else "swing"),
+                        "swing_deg": _measured_swing_deg(measured), "slide_cells": 0.0}
+                if door_kind == "slide":
+                    # How far the panel travels along the body, in cells (+ towards the rear) from the sprite's
+                    # frames: the centroid shift of the outside leaf art, or the full doorway length when the panel
+                    # slides flush (the vans' sliding door, turn 807).
+                    span["slide_cells"] = float(measured.get("slide_cells") or 0.0)
+                spans.append(span)
     # The game's own door frames overlap by a few centimetres on some bodies (the delta art of one door bleeds
     # across the shared pillar into the next). `door_at` takes the first span that covers a face, which gave the
     # whole overlap to the door earlier in the table: a doorway the art measured keeps its own span against one
@@ -663,7 +694,10 @@ REAR_DOORS = [span for span in DOORS if span.get("rear")]
 
 
 def rear_door_material(x, index):
-    """The material of the rear-facing leaf on this side of the centre line."""
+    """The material of the rear-facing leaf on this side of the centre line. A rear door the sprite draws as one
+    full-width plate (kind `ramp`, the APC's back) is a single piece across the whole width."""
+    if REAR_DOORS and REAR_DOORS[0].get("ramp"):
+        return REAR_DOOR_L + (index & 3)
     return (REAR_DOOR_R if x > 0.0 else REAR_DOOR_L) + (index & 3)
 
 
@@ -6382,15 +6416,28 @@ def build_threebox():
             # The hypercar's tail sinks away under the cabin, so an interior box cut to the belt height stood out
             # above the tail as a grey slab around the cockpit. Follow the tub's own width and its crowned lid (a
             # hair inside both) instead, so the dark inside is only ever seen through an open door.
-            samples = [lerp(door_z0, door_z1, i / 8.0) for i in range(9)]
-            top_lim = min(tub_h(z) - TUB_CROWN * (tub_h(z) - base) for z in samples) - 0.006
-            half_lim = interior_half(min(tub_half(z) for z in samples) * 0.74, door_z0, door_z1)
-            # The cockpit's floor rises towards the nose, so a box taken down to base + 12 mm stood through the
-            # tub's own floor and side faces at the front of the opening (car_paint/car_trim, turn 457).
-            bottom = max(base + 0.012, max(tub_wall_bottom(z) for z in samples) + 0.002)
-            box_top = max(bottom + 0.02, top_lim)
-            box((0.0, (bottom + box_top) * 0.5, (door_z0 + door_z1) * 0.5),
-                (max(0.04, half_lim * 2.0), box_top - bottom, max(0.05, door_z1 - door_z0)), TRIM)
+            # The teardrop tail is only a couple of centimetres thick where the measured rear lift door reaches into
+            # it: the box's own 2 cm minimum then pushed its rear out through the tail (car_paint/car_trim on the
+            # Schmidt, turn 808). Trim the opening back one sample at a time, from the end where the tub is thinner,
+            # until the stretch holds the box under the lid and over the underside.
+            fit_z0, fit_z1 = door_z0, door_z1
+            while True:
+                samples = [lerp(fit_z0, fit_z1, i / 8.0) for i in range(9)]
+                tops = [tub_h(z) - TUB_CROWN * (tub_h(z) - base) - 0.006 for z in samples]
+                # The cockpit's floor rises towards the nose, so a box taken down to base + 12 mm stood through the
+                # tub's own floor and side faces at the front of the opening (car_paint/car_trim, turn 457).
+                unders = [max(base + 0.012, tub_wall_bottom(z) + 0.002) for z in samples]
+                top_lim, bottom = min(tops), max(unders)
+                if top_lim - bottom >= 0.02 or fit_z1 - fit_z0 < 0.10:
+                    break
+                if tops[0] - unders[0] < tops[-1] - unders[-1]:
+                    fit_z0 = lerp(fit_z0, fit_z1, 0.125)
+                else:
+                    fit_z1 = lerp(fit_z0, fit_z1, 0.875)
+            half_lim = interior_half(min(tub_half(z) for z in samples) * 0.74, fit_z0, fit_z1)
+            if top_lim - bottom >= 0.006:
+                box((0.0, (bottom + top_lim) * 0.5, (fit_z0 + fit_z1) * 0.5),
+                    (max(0.04, half_lim * 2.0), top_lim - bottom, max(0.05, fit_z1 - fit_z0)), TRIM)
         else:
             def interior_piece(z_a, z_b):
                 inner_half = interior_half(
@@ -6930,9 +6977,16 @@ def build_threebox():
             # and the long front stretch of the door stayed paint (the Beamer's pane was 32 mm of a 212 mm door,
             # the Land Roamer's 12 mm). The pane's rows follow the wall's top line (add_side_glass_panel), so a
             # column under the rake comes out shorter — the window's front corner follows the A pillar.
+            rear_zone = (rear_window_base if fastback else roof_back) - flank_pillar
+            if _sp["z1"] > rear_zone + 2.0 * length / max(1.0, float(spec["size_px"][1])):
+                # The doorway the sprite's own frames measured runs past the cabin band's rear edge by more than
+                # two sprite pixels: the cabin band stops short of the doorway (the Stretch Limousine's cabin is
+                # the car table's window outputs, which end behind the rear door; the art's frame opens the door
+                # right up to its far edge). The measured doorway is the ground truth, so the door's window
+                # follows it to the edge, a pillar's margin short.
+                rear_zone = _sp["z1"] - flank_pillar
             door_window_bounds[_sp["index"]] = [max(_sp["z0"], windscreen_base + flank_pillar),
-                                                min(_sp["z1"], (rear_window_base if fastback else roof_back)
-                                                    - flank_pillar)]
+                                                min(_sp["z1"], rear_zone)]
         for _a, _b in zip(_spans, _spans[1:]):
             if _b["z0"] < _a["z1"]:
                 _edge = (_b["z0"] + min(_a["z1"], _b["z1"])) * 0.5
@@ -11042,24 +11096,45 @@ def flank_panel(z0, z1, side, y0, y1, material, inner, outer, half=None):
 # Every door is cut directly out of the body's own loft faces: the side doors in build_threebox, build_beetle,
 # build_onebox, build_cabbox, build_tractor and build_tank carry `car_paint_door_<n>` / `car_glass_door_<n>`, and
 # the rear-face leaves are the rear cap faces themselves (`rear_cap_material`, one material per leaf); nothing is
-# hung on the body. What is left to set here is the two material extras the renderer reads:
-# A door whose art hangs on the rear edge of its panel (a bus's front door, a van's back doors): the renderer reads
-# the hinge end from the material's `extras`, so the model says which end the panel swings about (tools/cars/spritescan.py doors
-# measured it from the sprite's own opening frames).
+# hung on the body. What is left to set here is the material extras the renderer reads — all from the sprite's own
+# opening frames (tools/cars/spritescan.py doors -> door_art in the spec):
+# * `hinge = "rear"`: the panel swings about its rear edge (a swing door measured `hinge_end: rear`, the Karma Bus's
+#   rear pair); without it the front edge;
+# * `swing = "up"`: a lifting door (kind `lift`) — the panel turns about the roof line, its underside up;
+# * `motion = "slide"` + `slide = <cells>`: a sliding door (kind `slide` — the bus, the trains, the vans' side door,
+#   the APC's side doors); the panel travels along the body by that many cells (+ towards the rear) instead of
+#   swinging;
+# * `motion = "ramp"`: the APC's rear plate (kind `ramp`), one full-width leaf folding down about its bottom edge;
+# * `angle = <degrees>`: the swing door's own final angle from the closed panel, as the last sprite frame draws it
+#   (the renderer's default 1.30 rad when absent).
 for span in DOORS:
-    if not span.get("hinge_rear"):
+    index = span["index"]
+    if span.get("rear"):
+        names = ("car_paint_door_%dL" % index, "car_paint_door_%dR" % index,
+                 "car_glass_door_%dL" % index, "car_glass_door_%dR" % index)
+    else:
+        names = ("car_paint_door_%d" % index, "car_glass_door_%d" % index)
+    names = [name for name in names if name in bpy.data.materials]
+    if not names:
         continue
-    for name in ("car_paint_door_%d" % span["index"], "car_glass_door_%d" % span["index"]):
-        if name in bpy.data.materials:
+    door_kind = span.get("kind") or "swing"
+    if span.get("hinge_rear") and door_kind in ("swing", "rear-swing"):
+        for name in names:
             bpy.data.materials[name]["hinge"] = "rear"
-# A door that lifts: the renderer turns the panel about the roof line (the shader's own lift branch) instead of
-# about a vertical hinge, so the door's underside comes up towards the sky the way the sprite's frames draw it.
-for span in DOORS:
-    if not span.get("lift"):
-        continue
-    for name in ("car_paint_door_%d" % span["index"], "car_glass_door_%d" % span["index"]):
-        if name in bpy.data.materials:
+    if span.get("lift"):
+        for name in names:
             bpy.data.materials[name]["swing"] = "up"
+    if door_kind == "slide":
+        for name in names:
+            bpy.data.materials[name]["motion"] = "slide"
+            bpy.data.materials[name]["slide"] = float(span.get("slide_cells") or 0.0)
+    if span.get("ramp"):
+        for name in names:
+            bpy.data.materials[name]["motion"] = "ramp"
+    deg = span.get("swing_deg")
+    if deg is not None and door_kind in ("swing", "rear-swing"):
+        for name in names:
+            bpy.data.materials[name]["angle"] = float(deg)
 
 roof_top = 0.0
 if kind == "tank":

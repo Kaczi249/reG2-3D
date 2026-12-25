@@ -6820,8 +6820,9 @@ void ReadCarDoors(Car* pCar, float doors[4])
     float target[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     for (int d = 0; d < 4; d++)
     {
-        // A train's doors slide; swung out like a car's, the model's long side panels would cross the platform.
-        const Car_Door* pDoor = pCar->IsTrainModel() ? nullptr : pCar->GetDoor(static_cast<u8>(d));
+        // A train's doors slide along the flank (the model's door panels carry `motion = slide` with the travel the
+        // sprite's frames measured, turn 808), so they open like any other door now — no swing guard needed.
+        const Car_Door* pDoor = pCar->GetDoor(static_cast<u8>(d));
         target[d] = pDoor ? CarDoorTarget(pDoor) : 0.0f;
     }
     CarDoorSlot* pSlot = &KeptState(sCarDoor, pCar);
