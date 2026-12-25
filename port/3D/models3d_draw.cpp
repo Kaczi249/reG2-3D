@@ -8755,40 +8755,52 @@ static void AirFallAnim(const char* pName, float t, float out[16])
 }
 
 // The jump, and the vault over a vehicle: `t` runs 0..1 through the frames of the game's own jump (Char::DoJump
-// sets Char_Anim_state::Jumping_5 and plays five of them). Both legs fold under the body in a jump; in a vault the
-// legs sweep to one side and the leading arm reaches down onto the bonnet. The pose fades in and out with
-// sin(pi*t), so the frame the jump starts and the frame it lands are the standing body again.
+// sets Char_Anim_state::Jumping_5 and plays five of them, the z rising 0.05 a frame to +0.25 and the landing
+// frames dropping it back). The pose fades in and out with sin(pi*t), so the frame the jump starts and the frame it
+// lands are the standing body again.
+//
+// Turn 895: the body is lifted and tucked. The game's z arc puts the body 0.25 above the road at the hang, and a car
+// is 0.31-0.37 tall in the street models: a body standing at its origin went through the car (the legs and the
+// boots under the roof, the old vault leaning back over them). The pose now raises the pelvis (0.16 of the 0.42
+// body on a vault, 0.06 on a plain jump) and tucks the knees, so the lowest point of the body is 0.18 above its
+// origin at the vault's hang — 0.43 over the road, clear of a 0.37 car. The vault leans the torso forward over the
+// bonnet (0.60 rad at the pelvis and 1.02 rad through the spine), the head counter-rotates to look ahead, and the
+// left arm reaches down while the right swings out for balance; the plain jump is a smaller tuck with both arms
+// forward.
+//
+// The signs: the torso points up (+Y) and the model's front is -Z, so a positive X rotation tilts an upright chain
+// backwards and a hanging limb forwards — the spine leans forward with a negative angle, the thighs and arms swing
+// forward with a positive one (the same convention as JointPose's walk).
 static void JumpAnim(const char* pName, float t, bool vault, float out[16])
 {
     MatIdentity(out);
     const bool left = strstr(pName, ".L") != NULL;
     const float clamped = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
     const float rise = sinf(3.14159265f * clamped);
+    // The vault's numbers and the plain jump's, side by side.
+    const float hipFwd = vault ? (left ? 2.10f : 1.60f) : 1.30f;
+    const float hipRoll = vault ? (left ? -0.60f : -0.32f) : (left ? -0.07f : 0.07f);
     if (strstr(pName, "Hip"))
     {
-        // The legs fold at the hip and the knee as they do in the walk: the hip takes the larger part of the swing.
-        const float lead = left == vault ? 1.0f : (vault ? 0.55f : 0.72f);
-        const float roll = (vault ? (left ? -0.30f : -0.12f) : (left ? -0.06f : 0.06f)) * rise;
-        MatTwistAndRoll(0.0f, roll * 0.7f, 0.66f * rise * lead, out);
+        // The legs fold at the hip and the knee: the hip bone takes the larger part of the swing (the walk's split).
+        MatTwistAndRoll(0.0f, hipRoll * 0.7f * rise, hipFwd * 0.66f * rise, out);
         return;
     }
     if (strstr(pName, "Thigh"))
     {
-        const float lead = left == vault ? 1.0f : (vault ? 0.55f : 0.72f);
-        const float roll = (vault ? (left ? -0.30f : -0.12f) : (left ? -0.06f : 0.06f)) * rise;
-        MatTwistAndRoll(0.0f, roll * 0.3f, 0.29f * rise * lead, out);
+        MatTwistAndRoll(0.0f, hipRoll * 0.3f * rise, hipFwd * 0.34f * rise, out);
         return;
     }
     if (strstr(pName, "Calf"))
     {
-        const float fold = left == vault ? 0.95f : 0.70f;
-        MatRotationX(-(0.20f + fold * rise) * (0.35f + 0.65f * rise), out);
+        const float fold = vault ? (left ? 2.00f : 1.70f) : 1.50f;
+        MatRotationX(-(0.15f + fold * rise) * (0.35f + 0.65f * rise), out);
         return;
     }
     if (strstr(pName, "Foot"))
     {
         // Toes pointed down in the air.
-        MatRotationX(-0.30f * rise, out);
+        MatRotationX(-(vault ? 0.45f : 0.35f) * rise, out);
         return;
     }
     if (strstr(pName, "Toe"))
@@ -8798,14 +8810,9 @@ static void JumpAnim(const char* pName, float t, bool vault, float out[16])
     }
     if (strstr(pName, "UpperArm"))
     {
-        float pitch = 0.60f * rise;
-        float roll = (left ? 0.40f : -0.40f) * rise;
-        if (vault)
-        {
-            pitch = (left ? 1.15f : 0.30f) * rise;
-            roll = (left ? -0.30f : -0.60f) * rise;
-        }
-        MatTwistAndRoll(0.0f, roll, pitch, out);
+        float lean = vault ? (left ? 1.35f : 0.20f) : 0.75f;
+        float roll = vault ? (left ? -0.50f : -0.90f) : (left ? 0.40f : -0.40f);
+        MatTwistAndRoll(0.0f, roll * rise, lean * rise, out);
         return;
     }
     if (strstr(pName, "Shoulder"))
@@ -8830,56 +8837,56 @@ static void JumpAnim(const char* pName, float t, bool vault, float out[16])
     }
     if (strstr(pName, "ForeArm"))
     {
-        MatRotationX(vault && left ? 0.20f * rise : (0.35f + 0.60f * rise) * rise, out);
+        MatRotationX((vault ? (left ? 0.15f : 0.85f) : 0.55f) * rise, out);
         return;
     }
     if (strstr(pName, "Hand"))
     {
-        MatRotationX(0.12f * rise, out);
+        MatRotationX((vault ? (left ? 0.55f : -0.20f) : 0.15f) * rise, out);
         return;
     }
     if (strstr(pName, "Pelvis"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.20f : 0.10f) * rise, out);
-        out[13] -= 0.012f * rise;
+        // The lift is what keeps the body off the car: the translation is in the model's own units (0.422 tall).
+        MatTwistAndRoll(0.0f, (vault ? -0.16f : 0.0f) * rise, (vault ? -0.60f : -0.12f) * rise, out);
+        out[13] += (vault ? 0.160f : 0.060f) * rise;
         return;
     }
     if (strstr(pName, "Spine2"))
     {
-        // Half the bend of the joint below it: the back curls through two joints, as it does in the walk, instead of
-        // bending the same angle twice at the waist.
-        MatTwistAndRoll(0.0f, 0.0f, -0.06f * rise, out);
+        // The back curls through two joints, as it does in the walk, instead of bending twice at the waist.
+        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.08f : 0.03f) * rise, out);
         return;
     }
     if (strstr(pName, "Spine3"))
     {
-        // The third spine joint takes part of the back's curl in the air, as it does in the walk.
-        MatTwistAndRoll(0.0f, 0.0f, -0.06f * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.08f : 0.03f) * rise, out);
         return;
     }
     if (strstr(pName, "Spine"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -0.10f * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.10f : 0.04f) * rise, out);
         return;
     }
     if (strstr(pName, "Chest"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.18f : 0.08f) * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.16f : 0.07f) * rise, out);
         return;
     }
     if (strstr(pName, "Neck2"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, 0.05f * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, (vault ? 0.18f : 0.05f) * rise, out);
         return;
     }
     if (strstr(pName, "Neck"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, 0.10f * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, (vault ? 0.20f : 0.06f) * rise, out);
         return;
     }
     if (strstr(pName, "Head"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, 0.12f * rise, out);
+        // The head comes back up so he looks where he is going, not at the road over the bonnet.
+        MatTwistAndRoll(0.0f, 0.0f, (vault ? 0.35f : 0.12f) * rise, out);
         return;
     }
     return;

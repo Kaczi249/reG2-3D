@@ -8984,3 +8984,22 @@ copies a relief to the back as a half turn (x and z flipped) rather than a mirro
 "GTA 2" and not "2ATG"; the plaque's pixel columns are mirrored (`_lx`) because the sprite is seen from the card's
 front and the model from its other side. Relief elements that overlap (letter strokes, a glyph's stem and bars, the
 Z's corners, the blue X, the chevron point) are staggered 0.4–0.6 mm in depth against same-plane z-fighting.
+
+### Turn 895 — the jump and the vault over a car: the body is lifted and tucked
+
+- `JumpAnim` (`models3d_draw.cpp`) and its mirror `joint_anim_jump` (`tools/models/pedpose.py`), same numbers.
+  The game's jump z arc (`Source/char.cpp`, `Jumping_5`): +0.05 a frame for frames 0..4 → +0.25 at the hang, frame 5
+  no change, frames 6/7 halve the fall, frame 8 lands; a vault over a car holds frame 5 and sets `mForceTopLayer` +
+  `ResolveZOrder` (which only writes the draw layer `mZCol`, not the position), so the body is 0.25 above the road
+  while a car's roof is 0.31–0.37 (83 models, median 0.375).
+- **Lift**: `out[13] += (vault ? 0.160 : 0.060) × rise` on the Pelvis — the lowest vertex sits 0.179 of the 0.422
+  body above its origin at the vault's hang (0.429 over the road, clear of 47 of 83 cars; before 0.233, one car).
+- **Tuck**: hip swing 2.10/1.60 rad (split 0.66/0.34 over Hip and Thigh), knee fold 2.00/1.70, leg roll −0.60/−0.32,
+  foot −0.45. **Lean**: pelvis −0.60 rad forward, Spine −0.10 / Spine2 −0.08 / Spine3 −0.08 / Chest −0.16 (1.02 rad
+  in all), Neck +0.20 / Neck2 +0.18 / Head +0.35 to look ahead. **Arms**: left down onto the bonnet (1.35, roll
+  −0.50, elbow 0.15, hand 0.55), right out for balance (0.20, roll −0.90, elbow 0.85, hand −0.20).
+- Plain jump: lift 0.060, thighs 1.30, knees 1.50, torso 0.29 rad, arms 0.75 — lowest point 0.349 at the top (was
+  0.242).
+- The sign rule (as in `JointPose`): an upright chain (spine, neck) leans **forward with a negative X angle**; a
+  hanging limb (thigh, upper arm) swings forward with a positive one. The Python mirror had these reversed for the
+  torso before this turn (it drew a backward-leaning jump the game never showed) — the two are in step now.

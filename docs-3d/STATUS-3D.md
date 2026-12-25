@@ -1195,3 +1195,52 @@ one), the smiley and the Z badge render as models and turn. Evidence:
 **Left:** in the `bil` test level object 266 cannot be spawned with `REG2_3D_TESTOBJ` — the level has exhausted
 `mUncollectedTokens` (index 50; `Object_5C::CreateObject` refuses a token past the array), so the plaque was
 checked with a temporary `mUncollectedTokens[0] = true` reset that is not in the tree.
+
+## Turn 895 — the jump and the vault over a car: the body is lifted and tucked, so it clears the car instead of going through it
+
+- **Date:** 2026-12-25
+- **Area:** peds
+- **Files:** `port/3D/models3d_draw.cpp` (`JumpAnim`), `tools/models/pedpose.py` (`joint_anim_jump`)
+- **Verified:** `pedpose` + `modelsheet` over `car_005` (roof 0.320): the lowest point at the vault's hang 0.25 + 0.179 = **0.429** above the road (was 0.233, under the roof); plain jump 0.349 (was 0.242); hidden run `REG2_3D_TESTPEDMODEL=158 REG2_3D_TESTPED=25 REG2_3D_TESTJUMP=0.667 REG2_3D_TESTVAULT=1` — the body in the tucked vault pose, 0 failed
+
+**Problem.** Vaulting a car the body went *through* it. The game's jump is a z arc of its own (`Source/char.cpp`
+`Char::DoJump` → `Jumping_5`: frames 0..4 each add 0.05 to the character's z, so +0.25 at the hang; frame 5 no change;
+frames 6/7 halve the fall; frame 8 lands) and a vault over a car only *holds* frame 5 and raises the draw layer —
+`Char::HandleSpriteCollision` sets `mForceTopLayer` and calls `Sprite::ResolveZOrder`, which writes `mZCol` (the
+sprite's z order), never `mZpos`. So the body is 0.25 above the road while the car's roof is 0.31–0.37 tall (83 car
+models: min 0.225, median 0.375, p75 0.642, max 0.910). `JumpAnim` kept the body standing at its origin (its lowest
+vertex −0.017 on a vault — the pelvis was even lowered 0.012·rise): the legs and the boots went through the roof and
+into the cabin (lowest point over the road 0.233, clear of 1 of 83 cars). The torso leaned only 0.60 rad and the
+head brought back 0.27 rad, so the vault read as a crouch facing forward.
+- **A mirror bug came out of the audit:** the Python `joint_anim_jump` had the torso signs of the C++ `JumpAnim`
+  *reversed* (pelvis +0.20 vs −0.20, chest +0.18 vs −0.18, neck/head −0.10/−0.12 vs +0.10/+0.12), so every offline
+  render of the jump (and the old docs) showed a backward-leaning "limbo" pose the game never drew. Both are
+  rewritten from one set of numbers now.
+
+**Fix.** `JumpAnim` (both the renderer's and the Python mirror, same numbers):
+- **lift** — `out[13] += (vault ? 0.160 : 0.060) * rise` on the Pelvis (the translation is in model units; the body
+  is 0.422 tall). The lowest vertex is 0.179 of the body above its origin at the vault's hang (`t` 0.667, `rise`
+  0.866), i.e. 0.429 over the road — clear of a 0.43 car, **47 of 83 models** (the old 0.233 cleared 1).
+- **tuck** — hip swing 2.10/1.60 rad (lead/trailing leg, was 0.95) split 0.66/0.34 over the Hip and Thigh bones
+  (the walk's split), knee fold 2.00/1.70 (was 0.95/0.70), leg roll −0.60/−0.32 (was −0.30/−0.12), foot −0.45.
+- **lean** — pelvis −0.60 rad forward (was −0.20) and the back through the chain: Spine −0.10 (was −0.06),
+  Spine2 −0.08 (−0.06), Spine3 −0.08 (−0.06), Chest −0.16 (−0.18) → 1.02 rad (58°) forward over the bonnet;
+  Neck +0.20, Neck2 +0.18, Head +0.35 bring the head back up to look ahead (was 0.10 / 0.05 / 0.12).
+- **arms** — the left reaches down onto the bonnet (upper arm 1.35 rad, roll −0.50, elbow 0.15, hand 0.55), the
+  right swings out for balance (0.20, roll −0.90, elbow 0.85, hand −0.20) — was 1.15 / 0.30 forward.
+- **plain jump** — a smaller tuck: lift 0.060, thighs 1.30, knees 1.50, torso forward 0.29 rad, arms 0.75,
+  elbows 0.55: the lowest point 0.349 over the road at the top (was 0.242).
+
+**Measured.** Lowest point over the road, per jump frame 0..5 (z arc 0.05, 0.10, 0.15, 0.20, 0.25, 0.25):
+
+| frame | 0 | 1 | 2 | 3 | 4 | 5 (hang) |
+| --- | --- | --- | --- | --- | --- | --- |
+| vault, before | 0.040 | 0.084 | 0.133 | 0.185 | 0.235 | 0.233 |
+| vault, after | 0.109 | 0.220 | 0.329 | 0.419 | 0.469 | **0.429** |
+| plain, before | 0.042 | 0.087 | 0.138 | 0.192 | 0.242 | 0.238 |
+| plain, after | 0.074 | 0.153 | 0.230 | 0.299 | 0.349 | **0.330** |
+
+Offline renders over `car_005` (roof 0.320) before/after: the boot inside the cabin → the body above the roof with
+11 cm of air; the vault sequence (9 frames, side and back) reads as a leap with the knees tucked and the head up.
+`[models3d] 149 models, 769 914 triangles, 0 failed`; in the game the test ped at `TESTJUMP=0.667 TESTVAULT=1`
+shows the tucked vault pose.

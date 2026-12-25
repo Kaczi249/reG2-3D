@@ -700,32 +700,33 @@ def airfall_anim(name, t):
 
 def joint_anim_jump(name, t, vault):
     """models3d_draw.cpp JumpAnim(): t 0..1 through the game's jump frames (0 the feet leave the road, 1 they land).
-    A plain jump folds both legs under the body; a vault over a vehicle sweeps them to one side and plants the
-    leading arm on the bonnet."""
+    A plain jump tucks both legs under the body; a vault over a vehicle leans the torso forward over the bonnet, lifts
+    the pelvis and sweeps the tucked legs to one side with the left arm reaching down.
+
+    Turn 895: the body is lifted and tucked — the game's z arc puts the body 0.25 above the road at the hang, and a
+    car is 0.31-0.37 tall, so a body standing at its origin went through the car. The pelvis rises 0.16 of the 0.42
+    body on a vault (0.06 on a plain jump) with the knees tucked: the lowest point is 0.18 above the origin at the
+    vault's hang (0.43 over the road). The signs match the walk: an upright chain (the spine) leans forward with a
+    negative X angle and a hanging limb (thigh, arm) swings forward with a positive one."""
     left = ".L" in name
     rise = math.sin(math.pi * max(0.0, min(1.0, t)))
+    hip_fwd = (2.10 if left else 1.60) if vault else 1.30
+    hip_roll = ((-0.60 if left else -0.32) if vault else (-0.07 if left else 0.07))
+    if "Hip" in name:
+        return twist_roll_lean(0.0, hip_roll * 0.7 * rise, hip_fwd * 0.66 * rise)
     if "Thigh" in name:
-        lead = 1.0 if (left == vault) else (0.55 if vault else 0.72)
-        forward = 0.95 * rise * lead
-        if vault:
-            roll = (-0.30 if left else -0.12) * rise
-        else:
-            roll = (-0.06 if left else 0.06) * rise
-        return twist_roll_lean(0.0, roll, forward)
+        return twist_roll_lean(0.0, hip_roll * 0.3 * rise, hip_fwd * 0.34 * rise)
     if "Calf" in name:
-        return rot_x(-(0.20 + (0.95 if (left == vault) else 0.70) * rise) * (0.35 + 0.65 * rise))
+        fold = (2.00 if left else 1.70) if vault else 1.50
+        return rot_x(-(0.15 + fold * rise) * (0.35 + 0.65 * rise))
     if "Foot" in name:
-        return rot_x(-0.30 * rise)
+        return rot_x(-(0.45 if vault else 0.35) * rise)
     if "Toe" in name:
         return rot_x(0.10 * rise)
     if "UpperArm" in name:
-        if vault:
-            pitch = (1.15 if left else 0.30) * rise
-            roll = (-0.30 if left else -0.60) * rise
-        else:
-            pitch = 0.60 * rise
-            roll = (0.40 if left else -0.40) * rise
-        return twist_roll_lean(0.0, roll, pitch)
+        lean = (1.35 if left else 0.20) if vault else 0.75
+        roll = ((-0.50 if left else -0.90) if vault else (0.40 if left else -0.40))
+        return twist_roll_lean(0.0, roll * rise, lean * rise)
     if "Shoulder" in name:
         return twist_roll_lean(0.0, 0.0, 0.10 * rise)
     if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
@@ -734,25 +735,27 @@ def joint_anim_jump(name, t, vault):
     if "Thumb" in name:
         return rot_x(0.5 * (THUMB_OPEN_DIST if "2." in name else THUMB_OPEN_PROX))
     if "ForeArm" in name:
-        if vault and left:
-            bend = 0.20 * rise
-        else:
-            bend = (0.35 + 0.60 * rise) * rise
-        return rot_x(bend)
+        return rot_x(((0.15 if left else 0.85) if vault else 0.55) * rise)
     if "Hand" in name:
-        return rot_x(0.12 * rise)
+        return rot_x(((0.55 if left else -0.20) if vault else 0.15) * rise)
     if "Pelvis" in name:
-        m = twist_roll_lean(0.0, 0.0, (0.20 if vault else 0.10) * rise)
-        m[1, 3] -= 0.012 * rise
+        m = twist_roll_lean(0.0, (-0.16 if vault else 0.0) * rise, (-0.60 if vault else -0.12) * rise)
+        m[1, 3] += (0.160 if vault else 0.060) * rise
         return m
+    if "Spine2" in name:
+        return twist_roll_lean(0.0, 0.0, -(0.08 if vault else 0.03) * rise)
+    if "Spine3" in name:
+        return twist_roll_lean(0.0, 0.0, -(0.08 if vault else 0.03) * rise)
     if "Spine" in name:
-        return twist_roll_lean(0.0, 0.0, 0.10 * rise)
+        return twist_roll_lean(0.0, 0.0, -(0.10 if vault else 0.04) * rise)
     if "Chest" in name:
-        return twist_roll_lean(0.0, 0.0, (0.18 if vault else 0.08) * rise)
+        return twist_roll_lean(0.0, 0.0, -(0.16 if vault else 0.07) * rise)
+    if "Neck2" in name:
+        return twist_roll_lean(0.0, 0.0, (0.18 if vault else 0.05) * rise)
     if "Neck" in name:
-        return twist_roll_lean(0.0, 0.0, -0.10 * rise)
+        return twist_roll_lean(0.0, 0.0, (0.20 if vault else 0.06) * rise)
     if "Head" in name:
-        return twist_roll_lean(0.0, 0.0, -0.12 * rise)
+        return twist_roll_lean(0.0, 0.0, (0.35 if vault else 0.12) * rise)
     return np.eye(4)
 
 
