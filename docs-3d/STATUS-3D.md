@@ -30779,3 +30779,51 @@ where it stands on paint (`mirror_ground < 0.0015` — over the door glass it cu
 (081 Wreck 9 wall bend between samples: 8 `car_paint/car_trim` pairs). Gate: carcheck **83 / 0**, plan 0.9574,
 `--intersect` **30**, `--overlaps` **373**, `--slivers` **20 502**, `--doubles` 0, `test_build_car` 39 ok;
 48 models, fleet 559 496 -> **563 092 tri** (+3 596), 464 128 -> **467 896 vert**.
+
+## Turn 877 — the lights get the same cull: frustum and occlusion test on the dynamic light list
+
+The geometry got frustum + occlusion culling in turn 875; the frame's lights did not: `GatherFrameLights`
+(frame3d.cpp) scored every light the map grid, the renderer's submitted lamps and the neon signs handed it inside a
+160-cell square around the character by reach x brightness / distance — never by the view — and the 256 best went to
+the shaders and to the lamp shadow slot picker. Lights behind the camera and lights behind a wall took slots of the
+256 the shader loops over and of the 16 lamp shadow slots.
+
+The fix (`GatherFrameLights`, after the lights are collected, before the ranking):
+- `PortWorld3D::EnsureViewCull()` for this frame's view (cheap when the world draw has already built it; the camera
+  set in `PresentTpp` is the one tested), then **every point light** is tested with `PortCull3D::SphereInView(view,
+  pos, reach)` — reach `mRadius * 1.1 + 1.5` (the pool plus a margin for the halo a lamp throws past it): a light
+  whose sphere does not touch the view lights no pixel on screen — and with `PortCull3D::SphereOccluded(pos,
+  mRadius + 0.25)`: a light whose sphere lies wholly behind the solid mass of the occlusion grid lights nothing
+  the eye can see. Dropped lights lose their colour and fall out of the ranking, so the shader list and the lamp
+  slot candidates hold visible lights only.
+- Beams (a car headlight, `mBeam > 0.5`) pass **unculled**: a beam's lit cone runs far past its own 1.2-cell range,
+  and there are only a few of them. The top-down frame is the game's own isometric picture with no perspective
+  view to test against, so nothing is culled there (`!TopDownFrame()`).
+- `REG2_3D_LIGHTCULL=0` turns it off (read every frame, so the API `env` command A/Bs it in one process);
+  `REG2_3D_LIGHTCULLDBG=1` prints once a second `[lightcull] gathered N: K out of view, J behind mass, B beams, M
+  kept`. `PortPass3D::ActiveDynLightCount()` (pass3d.cpp) is the count the frame actually sent; the `[lampdbg]` line
+  now prints it.
+
+Measured (hidden run, night hour 23, tp 44.5 102, 2560 x 1440, GL):
+- gathered **1 753** lights -> **1 092** out of view, **0** behind mass, 0 beams, **661** kept; the shader list is
+  still 256 (256 frame lights, 256 in the shader) — there are more than 256 visible lamps in reach, so the count
+  does not drop, only the set changes (all of it now visible).
+- lamp shadow slots: 4 drawn, 12 skipped both ways (the walk's own view test already skipped lamps behind the
+  camera; the slot picker now hands them to visible lamps).
+- CPU ms/frame with the camera spinning (yaw +0.15 every 0.1 s, night): **16.08 -> 15.42** (-4 %); the profiler's
+  lamp shadows 0.79-0.82 -> 0.72-0.78 ms, world 0.19, models 0.56.
+- Vulkan night: `[vk3d] world: 1198 draws (3278 batches in view, 45 occluded by mass)` both ways, CPU 8.36 -> 8.31
+  ms/frame; `[vk3d] shadow passes drew 1713 world batches in 18 slices (far 0, near 1, lamp passes 4)` — the lamp
+  passes follow the GL walk's capture mask.
+- Night A/B of the light cull (`glworld`, 6 frames averaged a side, yaw 0 and yaw 180): mean difference 1.2 and 0.8
+  of 255, **no pixel above 64** — the night world pass changes slightly every frame on its own (the lamps' flicker
+  and the light smoothing: consecutive identical frames differ by a mean of 7), and the cull is inside that noise.
+- `REG2_3D_DYNLIGHTS` 256 / 128 / 64 / 16 at night: frame period 6.88-6.95 ms and CPU 17.3-17.7 ms on all of them —
+  the night frame is vsync-capped at 144 fps, so the light count is not what the frame waits for.
+
+Honest note: the frustum cull removes 62 % of the gathered lights from the shader's set and the lamp slot picker,
+which is a real relevance win (and 4 % of process CPU with the camera spinning), but the shader list stays full
+(256) and the occlusion test finds nothing to drop at this camera (a street lamp's 5-8 cell pool almost never has
+its whole sphere covered by the level's 1-2 cell walls). A lamp hidden inside a closed courtyard would be dropped;
+this street has none.
+

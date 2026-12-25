@@ -3048,3 +3048,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   0,60) z `ground = mirror_ground`; stopka tylko na lakierze (nad szybą drzwi cięła: 005/013/035/036/037), podstawa
   z siatki 7 x 5 (081 zagięcie ściany); 48 modeli, +3 596 tri. carcheck 83/0, plan 0,9574, `--intersect` 30,
   `--overlaps` 373, `--slivers` 20 502, `--doubles` 0.
+- 877 (światła): ta sama obróbka dla świateł — `GatherFrameLights` (frame3d.cpp) testuje każdą latarnię listy
+  `PortCull3D::SphereInView` (zasięg + 1,5 komórki na halę) i `SphereOccluded` przed rankingiem; snopy (reflektory)
+  bez testu, widok top-down bez testu. Noc: zebrane 1 753 -> 1 092 poza widokiem, 0 za masą, 661 zostaje; lista
+  shadera nadal 256 (widocznych latarni jest więcej), sloty cieni lamp 4/16 jak wcześniej; CPU 16,08 -> 15,42 ms
+  z kręcącą się kamerą; Vulkan bez zmian; A/B nocy (6 klatek uśrednione) w szumie migotania lamp. Przełączniki:
+  `REG2_3D_LIGHTCULL=0`, `REG2_3D_LIGHTCULLDBG=1`; `PortPass3D::ActiveDynLightCount()`.

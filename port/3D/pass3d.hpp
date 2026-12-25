@@ -45,6 +45,8 @@ constexpr int kDynGroups = kMaxDynLights / kDynLightGroup;
 // world and model programs did not link on the phone at all. REG2_3D_DYNLIGHTS overrides the count; an Android build
 // asks for fewer than a desktop because the per-pixel loop over the lights is the night frame's own cost there.
 int DynLightCount();
+// Turn 876: how many dynamic lights the current frame's table holds (at most DynLightCount()).
+int ActiveDynLightCount();
 // How many lamp shadow slots a frame fills: the block holds kLampShadowSlots, and a phone fills fewer, since every
 // active slot is a depth pass over the world and the models. REG2_3D_LAMPSLOTS overrides it.
 int LampSlotCount();

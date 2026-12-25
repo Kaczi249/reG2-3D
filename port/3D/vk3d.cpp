@@ -6337,6 +6337,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             recordCasters(1, nearSlice);
             sVk.vkCmdEndRenderPass(o.mCommands);
         }
+        int dbgLampPasses = 0;
         if (anyLamp)
         {
             // The tiles that are not due keep the shadows of an earlier frame.
@@ -6349,6 +6350,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 {
                     continue;
                 }
+                dbgLampPasses++;
                 beginShadowPass(o.mLampShadowFramebuffer, (slot % 4) * lampSize, (slot / 4) * lampSize, lampSize,
                                 lampSize);
                 // Turn 332: cull the lamp's casters by its own reach, the GL lamp pass's test (nearest point of the
@@ -6363,8 +6365,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         if (getenv("REG2_3D_VULKANFRAMEDBG"))
         {
-            fprintf(stderr, "[vk3d] shadow passes drew %d world batches in %d passes (far %d, near %d, lamp %d)\n",
-                    shadowBatches, shadowPassCount, drawFar ? 1 : 0, drawNear ? 1 : 0, anyLamp ? 1 : 0);
+            fprintf(stderr,
+                    "[vk3d] shadow passes drew %d world batches in %d slices (far %d, near %d, lamp passes %d)\n",
+                    shadowBatches, shadowPassCount, drawFar ? 1 : 0, drawNear ? 1 : 0, dbgLampPasses);
         }
         // Only the maps rendered now are transitioned back to the sampled layout; a cached map is already there.
         if (drawFar && o.mFarImage)

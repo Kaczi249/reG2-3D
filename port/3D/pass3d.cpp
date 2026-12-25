@@ -1281,6 +1281,12 @@ bool WriteDepthMap(const GLFuncs& gl, GLuint fbo, int size, const char* pPath, b
 }
 } // namespace
 
+// Turn 876: how many lights this frame actually sent to the shaders (at most DynLightCount()).
+int ActiveDynLightCount()
+{
+    return sDynamicCount;
+}
+
 int DynLightCount()
 {
     if (sDynLightCount < 0 && sGl)

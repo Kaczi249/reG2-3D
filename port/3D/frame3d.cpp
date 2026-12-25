@@ -28,6 +28,7 @@
 #include "models3d.hpp"
 #include "pass3d.hpp"
 #include "world3d.hpp"
+#include "cull3d.hpp"
 #include "world3d_capture.hpp"
 #include "tdsprites_api.hpp"
 
@@ -8762,6 +8763,64 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
             static float sPrevY[kFrameLights];
             static int sPrevCount;
             int n = 0;
+            // Turn 877: the lights get the same cull as the geometry. A point light is a sphere (its own reach, plus
+            // a margin for the halo a lamp still throws past its pool): one that does not touch the view lights no
+            // pixel on screen, and one whose sphere lies wholly behind the solid mass (the occlusion grid of
+            // PortCull3D, built for this frame's view by the world draw) lights nothing the eye can see either.
+            // Neither test looks at a beam: a headlight's lit cone reaches far past its own 1.2-cell range, so the
+            // beams pass through unculled (there are only a few near the camera). The top-down frame is the game's
+            // own isometric picture with no perspective view to test against, so nothing is culled there.
+            // Read every frame, so the API's `env` command flips it while the game runs (one-process A/B at night).
+            const char* pLightCull = getenv("REG2_3D_LIGHTCULL");
+            const bool lightCullOff = pLightCull != nullptr && *pLightCull != '\0' && atoi(pLightCull) == 0;
+            int viewCulled = 0;
+            int occludedCulled = 0;
+            int beams = 0;
+            if (!lightCullOff && !PortPass3D::TopDownFrame() && PortPass3D::GetCamera().mValid)
+            {
+                PortWorld3D::EnsureViewCull();
+                const PortCull3D::View& lightView = PortCull3D::CurrentView();
+                const bool occlude = PortCull3D::OcclusionActive();
+                for (int i = 0; i < frameCount; i++)
+                {
+                    const PortFrameLight& l = frameLights[i];
+                    if (l.mBeam > 0.5f)
+                    {
+                        beams++;
+                        continue;
+                    }
+                    const float pos[3] = {l.mX, l.mY, l.mZ};
+                    const float reach = l.mRadius * 1.1f + 1.5f;
+                    bool drop = false;
+                    if (!PortCull3D::SphereInView(lightView, pos, reach))
+                    {
+                        viewCulled++;
+                        drop = true;
+                    }
+                    else if (occlude && PortCull3D::SphereOccluded(pos, l.mRadius + 0.25f))
+                    {
+                        occludedCulled++;
+                        drop = true;
+                    }
+                    if (drop)
+                    {
+                        frameLights[i].mR = 0.0f;
+                        frameLights[i].mG = 0.0f;
+                        frameLights[i].mB = 0.0f;
+                    }
+                }
+            }
+            static const bool sLightCullDbg = getenv("REG2_3D_LIGHTCULLDBG") != nullptr;
+            if (sLightCullDbg)
+            {
+                static int sDbgFrame;
+                if ((sDbgFrame++ % 60) == 0)
+                {
+                    fprintf(stderr,
+                            "[lightcull] gathered %d: %d out of view, %d behind mass, %d beams, %d kept\n", frameCount,
+                            viewCulled, occludedCulled, beams, frameCount - viewCulled - occludedCulled);
+                }
+            }
             for (int i = 0; i < frameCount; i++)
             {
                 const PortFrameLight& l = frameLights[i];
@@ -8832,7 +8891,8 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
             static int sLampDbgFrame;
             if ((sLampDbgFrame++ % 30) == 20)
             {
-                fprintf(stderr, "[lampdbg] lights share %.2f, %d lights\n", levelLight.mLights, count);
+                fprintf(stderr, "[lampdbg] lights share %.2f, %d frame lights, %d in the shader\n",
+                        levelLight.mLights, count, PortPass3D::ActiveDynLightCount());
                 for (int i = 0; i < count; i++)
                 {
                     fprintf(stderr,

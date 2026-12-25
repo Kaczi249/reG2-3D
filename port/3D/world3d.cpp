@@ -4350,6 +4350,23 @@ void Draw(const GLFuncs& gl)
             gl.glDrawArrays(GL_TRIANGLES, sBatches[i].mFirst, sBatches[i].mVertexCount);
         }
         gl.glBindVertexArray(0);
+        if (getenv("REG2_3D_CULLDBG"))
+        {
+            static int sDepthPasses;
+            static int sDepthDrawn[2];
+            static int sDepthCulled[2];
+            const int kind = lampPass ? 1 : 0;
+            sDepthDrawn[kind] += drawn;
+            sDepthCulled[kind] += culled;
+            if (++sDepthPasses >= 120)
+            {
+                fprintf(stderr, "[cull] depth passes: sun %d drawn / %d culled, lamp %d drawn / %d culled\n",
+                        sDepthDrawn[0], sDepthCulled[0], sDepthDrawn[1], sDepthCulled[1]);
+                sDepthPasses = 0;
+                sDepthDrawn[0] = sDepthDrawn[1] = 0;
+                sDepthCulled[0] = sDepthCulled[1] = 0;
+            }
+        }
         if (PortPass3D::ShadowPass())
         {
             sShadowDrawn = drawn;

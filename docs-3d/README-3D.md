@@ -3158,6 +3158,8 @@ and the slanted quad).
 | `REG2_3D_TOPDOWN3D=1` | **test build**: camera **locked** above the character (pitch −1.42, 7.5 cells, mouse does not work) + sprites instead of models; `V` toggles between this and the game image |
 | `REG2_3D_NOCULL=1` | without batch rejection (frustum + line of sight) — for performance comparison |
 | `REG2_3D_OCCLUSION=0` | turn 875: the screen-space occlusion grid off (the frustum tests and the cluster gates stay) — for A/B; default on |
+| `REG2_3D_LIGHTCULL=0` | turn 877: the dynamic light list's frustum + occlusion cull off (every gathered light is ranked, as before) — for A/B at night; read every frame |
+| `REG2_3D_LIGHTCULLDBG=1` | turn 877: once a second `[lightcull] gathered N: K out of view, J behind mass, B beams, M kept`; `[lampdbg]` now also prints the count the frame sent (`PortPass3D::ActiveDynLightCount()`) |
 | `REG2_3D_NOCLUSTER=1` | turn 875: the 32-cell cluster gates off (the per-batch frustum tests alone) — for A/B |
 | `REG2_3D_OCCLUDE=1` | enables line-of-sight clipping (off by default: a wall panel lies in a "solid" cell, so the ray ended in its own cell and the wall culled itself) |
 | `REG2_3D_NOKEY=1` | the `V` key is ignored (scripted runs that press other keys) |
