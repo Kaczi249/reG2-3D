@@ -2769,3 +2769,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (0.7143/0.5197, 0.4062/0.5491); `--intersect` 0, `--doubles` 0, `--overlaps` 0/15; igły 12 162/68/28 (baza 158/68/20),
   34 49/40/70 (baza 35/40/60); carcheck 83/0 (plan 12 0.9611 → 0.9608, 34 0.9241 → 0.9234, średnia 0.9572 bez zmian);
   build floty: tylko `car_012.glb` i `car_034.glb`; ukryty bieg 139 modeli / 635 471 trójkątów / 0 błędów.
+- 825: cholewka buta wchodzi w but. Audyt butów (przycięcie y 0..0.09, 4 kąty) pokazał jasny pas tkaniny spodni
+  wokół kostki: nogawka to jedna rura, której dół zawija się na `ankle[1] − 0.0002` (pierścień 0.0132, półszer. 0.0125)
+  po pełnym promieniu 0.0150 na `ankle[1] + 0.0013` — to dobrze wygląda nad niskim butem (`ped_shoes_low`), ale
+  cholewka buta zaczynała się dopiero na `ankle[1] + 0.006`, 3–5 mm nad górną powierzchnią buta (0.0148 w podbiciu,
+  0.0163 na pięcie), więc rąbek wisiał w szparze. Nowa dolna stacja cholewki na `ankle[1] − 0.0012` (0.0156·girth)
+  i `+0.006` (0.0158·girth) — dół cholewki wchodzi w but (czapka ukryta w środku), rąbek jest w środku cholewki na
+  każdej wysokości; niski but bez zmian. Pomiar: piksele spodni w przycięciu kostki 6 911 / 4 854 / 9 041 / 6 905 →
+  4 / 2 / 0 / 4; ściany 27 204 → 27 228 (+24), trójkąty 50 081 → 50 129, z-fighty 0 na pięciu zestawach ubrań,
+  buildy 0/1/2 bez ostrzeżeń, ukryty bieg 139 modeli / 635 615 trójkątów / 0 błędów.

@@ -2140,9 +2140,13 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
            BOOT_RY * 0.67 / (BOOT_RX * 0.87), "Toe" + side)],
          SHOES_BOOT, "Foot" + side, sides=12, cap=(False, True))
     # The shaft of the boot: ankle to mid-shin, with a turned cuff at its top (a rolled band 0.9 mm wider, the same
-    # construction as the sleeves' cuffs).
+    # construction as the sleeves' cuffs). Turn 825: the shaft's foot now starts 1.2 mm below the ankle joint and
+    # sinks into the shoe's upper — it used to start at ankle + 6 mm, 3-5 mm above the shoe's own top surface, and
+    # the trousers' hem (full radius 0.0150 at ankle + 1.3 mm, turning in at ankle − 0.2 mm) hung in that gap as a
+    # light band round the ankle under the boot shaft.
     loft([
-        (Vector((ankle[0], ankle[1] + 0.006, 0.0)), 0.0156 * girth),
+        (Vector((ankle[0], ankle[1] - 0.0012, 0.0)), 0.0156 * girth),
+        (Vector((ankle[0], ankle[1] + 0.006, 0.0)), 0.0158 * girth),
         (Vector((ankle[0], ankle[1] + 0.030, 0.0)), 0.0164 * girth),
         (Vector((ankle[0], ankle[1] + 0.052, 0.0)), 0.0172 * girth),
     ], SHOES_BOOT, leg_w, sides=12, depth=0.94)

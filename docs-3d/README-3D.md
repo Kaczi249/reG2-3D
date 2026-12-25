@@ -8246,3 +8246,13 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   uses the face file's glyph when it has it, so `InvalidateEngineFace` (and the engine rewriting the whole face on the
   first diacritic of a language) happens only where a face file lacks the letter. The `digits_*` faces are still
   written by the engine (HUD strip art).
+
+### Turn 825 — the boot shaft sinks into the shoe (the trouser hem is covered)
+
+- `build_ped.py`, the boot's shaft loft (`SHOES_BOOT`): a new bottom station at `ankle[1] − 0.0012`, half width
+  0.0156·girth, and `ankle[1] + 0.006` at 0.0158·girth (the old 0.0164 / 0.0172 at +0.030 / +0.052 and the turned cuff
+  are unchanged). The shaft used to start at `ankle[1] + 0.006`, 3–5 mm above the shoe's own top surface, and the
+  trouser hem (full radius 0.0150 at `ankle[1] + 0.0013`, turning in at `ankle[1] − 0.0002`) hung in the gap as a
+  band round the ankle (trouser pixels in the ankle crop 6 911 / 4 854 / 9 041 / 6 905 → 4 / 2 / 0 / 4). The shaft's
+  foot now sinks into the shoe's upper; the low-shoe look is unaffected (the shaft is the `ped_shoes_boot` material).
+  +24 triangles (27 228 faces a build), audit unchanged.

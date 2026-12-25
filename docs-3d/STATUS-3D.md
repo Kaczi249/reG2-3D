@@ -29195,3 +29195,30 @@ bonnet; they read as two bars bolted to a flat lid.
   0.9572 unchanged). Whole-fleet rebuild with the patched builder: only `car_012.glb` and `car_034.glb` differ from
   HEAD. Hidden run 139 models / 635 471 triangles / 0 failed; test stand (34 sprite 29, 12 sprite 11): the sprite's
   red / blue wing colour lands on the wing crests and the cream / white bonnet stays between them.
+
+## Turn 825 — the boot shaft reaches down into the shoe: the trouser hem no longer shows as a band round the ankle
+
+Continuing the audits of the parts the previous turns had not looked at in close-up: the boots (crop y 0..0.09, four
+angles). Under each boot shaft a light band of trouser fabric showed all the way round the ankle — a 6 mm ring of
+`ped_pants` between the shoe's top and the bottom of the boot's shaft.
+
+- **Why.** The trouser leg is one tube whose hem turns in at `ankle[1] − 0.0002` (ring 0.0132, half width 0.0125) after
+  hanging at its full radius 0.0150 at `ankle[1] + 0.0013` (0.0147) — the trouser drapes over a low shoe, which is
+  right for the `ped_shoes_low` look. The boot's shaft, though, started at `ankle[1] + 0.006` (0.0192) — 3 to 5 mm
+  above the shoe's own top surface (0.0148 at the instep, 0.0163 at the heel) — and the hem's rings sit between
+  them, so the fabric hung in the gap. Measured: trouser pixels (materials tagged red, boots green, sole blue) in the
+  ankle crop at four yaws — old **6 911 / 4 854 / 9 041 / 6 905**; with the trouser removed from the prims the band
+  vanished, which is what identified it.
+- **The fix** (`build_ped.py`, the boot's shaft loft): the shaft now starts at `ankle[1] − 0.0012` with half width
+  0.0156·girth (0.0164) and runs up through `ankle[1] + 0.006` (0.0158·girth), keeping the old 0.0164 / 0.0172
+  stations at +0.030 / +0.052 and the turned cuff on top. Its bottom ring (x ±0.0164, z ±0.0154 at depth 0.94) is
+  1.4 mm clear of the hem's 0.0150 / 0.0148 and sits 2 mm below the shoe's own surface at that height, so the shaft's
+  foot sinks into the shoe's upper (and its fan cap is buried there) — the hem is inside the shaft at every height.
+  The low-shoe look is untouched (the shaft is the `ped_shoes_boot` material and is not drawn there).
+- **Measured.** Trouser pixels in the same ankle crop: **6 911 / 4 854 / 9 041 / 6 905 → 4 / 2 / 0 / 4**. Faces
+  27 204 → 27 228 (+24: one 12-sided ring), triangles 50 081 → 50 129, vertices 31 212 → 31 236; the three builds:
+  31 233 / 31 236 / 31 187 vertices, 0 degenerate, 0 duplicate triangles, 0 non-manifold, open boundary edges 9 317 /
+  9 327 / 9 257; coplanar-overlap sweep hero / cop / tee / jacket-vest / no-outfit-bits: 0 pairs. Rebuilt build 0/1/2
+  (27 228 faces each, no `!!`), boots and boots-vs-low-shoes rendered at four angles before and after (the low shoe
+  look identical), hidden run `[models3d] 139 models, 635 615 triangles, 0 failed`, the player's legs in the running
+  game show a continuous boot.
