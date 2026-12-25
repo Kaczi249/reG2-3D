@@ -29726,3 +29726,42 @@ Full entry in [CARS-PLAN.md](CARS-PLAN.md). The station-smoothing block of t819 
 (`for _pass in range(2)`): the flank dither halves again. All 83 rebuilt: plan mean 0.9572 -> 0.9570 (carcheck
 83/0), `--intersect` 52 -> 44 pairs on 3 cars (17: 16, 22: 14, 30: 14; car_040 4 -> 0), `--slivers` 20 754 ->
 20 551, `--overlaps` 367, `--doubles` 0, overhang 0/83; fleet 553 078 triangles / 458 612 vertices (-852 / -469).
+
+## Turn 842 — the model viewer wears the runtime livery, the details sharpen at a source-pixel radius
+
+**The ask** (the user: "kontynuuj dalsze prace i dostrajaj efekt, zastosuj modelviewer do oglądania efektów i
+szukania miejsca na poprawy"). The viewer could show a car's mesh with one flat red paint and the game sprite beside
+it — never the thing the runtime livery library actually produces: the sheet `BuildCarSheet` builds per sprite. So
+the tuning loop had only the in-game top-down screenshot to go on.
+
+**The model viewer now shows the livery** (`tools/models/modelviewer.py`, `tools/audit/car_sheet_dump.py`):
+- `car_sheet_dump.py --out <folder>` starts the game on the model test stand once per car (83 runs, ~2 s each) with
+  `REG2_3D_CARSHEETDBG=1` and copies the sheet it writes into `livery_<sprite>.rgba`. Every sprite is built twice —
+  first at the 4x fallback, then at the tier — and the city's own cars build theirs too, so the tool reads the
+  `[carsheet]` lines of the log, takes the key pointer of the first sheet (the test car) and copies its largest
+  build. `REG2_3D_CARTEXSCALE=16` is set so all 77 sheets come out at 16x (a long bus came out at 4x when the tier
+  was left to the camera: Box Car 331x684, now 1322x2736; 77 sprites, 88.4 M texels, 431 MB on disk).
+- `modelviewer.py --livery <folder>` (or `$REG2_3D_LIVERY`, the per-user reG2 `livery` folder, `release/*/livery`,
+  `assets/livery`, `/tmp/reg2-livery`): the GLB's `TEXCOORD_0` is parsed and passed through, the car's paint faces
+  (`car_paint*`) sample the sprite's sheet texture (`texture2D(uSheet, vUv).rgb`), every other material keeps its
+  palette colour. The folder is re-scanned per `/api/models` request, so a dump finishing while the viewer is open
+  shows on reload. A **Livery** button (key `L`) toggles the sheet, the info panel prints the sheet size, the grid
+  view wears each car's own sheet. Verified in the integrated browser: the Taxi's roof shows the checker band, the
+  roof sign and the seam details on the flat gold body; 83 cars in the grid in 1.6 s.
+
+**What the viewer showed, and what it led to**:
+- The lacquer is even and the details land where the sprite has them — Taxi (checker, sign), Medicar (cream body,
+  red nose, white rack rails, four lamps), Hot Dog Van (mustard squiggle on the plain brown van), Romero, Van (flat
+  roof), Fire Truck (ladder), GT-A1 (white band), Hachura (white centre stripe), Pacifier (olive with hatches).
+  The Container's speckle and the Tanker's broken ring arcs are the sprites' own dithered art (measured: 1851 of the
+  Container's 2098 detail pixels come from the ridge pass reading the corrugation dither), not a lacquer error;
+  Bus and Van roofs are the builder's flat-colour roof region by design.
+- **Detail sharpening** (`car_livery.cpp`, `SharpenDetail`): the unsharp sampled its neighbours at `scale/2` — half a
+  source pixel — so at 16x it compared texels inside the same source pixel and barely bit. The radius is now one
+  source pixel (`reach = scale`): measured on the Taxi 16x sheet, 18.2 % of the texels move by more than 12 (RGB
+  sum), the checker's edge ramp narrows 17 → 15 texels, near-white texels 7 760 → 11 718; the flat lacquer is
+  untouched (SharpenDetail runs only on `detail` texels — 222 lacquer-coloured detail texels changed, no lacquer
+  texel did).
+
+**Found while looking** (kept for the next turn, nothing changed here): the Tanker's hatch rings break into arcs
+(the ridge pass promotes runs of ≥ 5 px only); the Container reads as speckle rather than ribs on the box top.

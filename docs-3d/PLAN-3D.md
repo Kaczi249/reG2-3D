@@ -2865,3 +2865,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   0.9570 (carcheck 83/0), `--intersect` 52 → 44 par na 3 autach (car_040 4 → 0), `--slivers` 20 754 → 20 551
   (−203), flota 553 930 → 553 078 trójkątów / 459 081 → 458 612 wierzchołków. Pełny wpis w
   `docs-3d/CARS-PLAN.md`.
+- 842: modelviewer pokazuje lakier z runtime'u (nowy `tools/audit/car_sheet_dump.py` zrzuca 77 arkuszy 16x —
+  `livery_<sprite>.rgba`; viewer czyta `TEXCOORD_0`, próbkuje arkusz na ścianach `car_paint*`, przycisk **Livery** / `L`,
+  siatka 83 aut z własnymi arkuszami w 1.6 s). Oglądnięte 24 auta: lakier równy, detale na miejscu (Taxi, Medicar,
+  Hot Dog, Fire Truck, GT-A1, Hachura, Pacifier, Romero, Van); Container/Tanker — to dither sztuki (1851 z 2098
+  pikseli detalu Containera pochodzi z przebiegu grzbietu). Dostrojenie: `SharpenDetail` próbkuje sąsiadów o jeden
+  piksel źródła (`reach = scale`, było `scale/2`): arkusz Taxi 16x — 18.2 % texeli zmienionych o > 12, ramp krawędzi
+  szachownicy 17 → 15 texeli, jasnych 7 760 → 11 718; lakier nietknięty.

@@ -1839,7 +1839,11 @@ void SharpenDetail(std::vector<unsigned int>& pixels, int w, int h, const Analys
         return;
     }
     const std::vector<unsigned int> src = pixels;
-    const int reach = scale >= 4 ? scale / 2 : 1;
+    // Turn 842: the unsharp probes one source pixel away (reach = scale, was scale/2). At 16x a half-pixel reach
+    // compared texels of the same source pixel, so the sharpening barely bit; measured on the Taxi sheet the
+    // checker's edge ramp narrows 17 -> 15 texels and 18 % of the texels move — the lacquer texels are untouched
+    // (the pass runs on detail texels only).
+    const int reach = scale >= 2 ? scale : 1;
     for (int y = 0; y < h; y++)
     {
         const int sy = ClampI(y / scale, 0, analysis.mHeight - 1);

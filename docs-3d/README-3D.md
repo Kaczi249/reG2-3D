@@ -8367,3 +8367,15 @@ sessions; the ledger entry keeps its own number.
   normalised) before blending the segment colours, so a lacquer segment boundary is a ~2-texel anti-aliased curve
   instead of a 1-source-texel (≈ 20 sheet texels at 16x) fade. A 3-label corner with no weight above 0.45 falls
   back to the plain bilinear blend.
+
+### Turn 842 — the model viewer shows the runtime livery; the detail unsharp at one source-pixel radius
+
+- `tools/audit/car_sheet_dump.py --out <folder> [--cars 0,56] [--skip-existing] [--scale 16]`: one game run per car
+  on the model test stand (`REG2_3D_CARSHEETDBG`, `REG2_3D_CARTEXSCALE`), stores the test car's largest sheet build
+  as `<folder>/livery_<sprite>.rgba` (the `[carsheet]` log line of the first sheet gives the test car's key pointer;
+  every sprite is built first at 4x, then at the tier).
+- `tools/models/modelviewer.py --livery <folder>` (auto-found in `$REG2_3D_LIVERY`, the per-user reG2 `livery`,
+  `release/*/livery`, `assets/livery`, `/tmp/reg2-livery`): parses `TEXCOORD_0`, samples the sheet on the
+  `car_paint*` faces, **Livery** button / `L` toggles, sheet size in the info panel, the folder re-scanned per
+  `/api/models`.
+- `car_livery.cpp`, `SharpenDetail`: the unsharp reach is one source pixel (`reach = scale`, was `scale / 2`).

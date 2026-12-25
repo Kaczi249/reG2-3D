@@ -232,6 +232,62 @@ def group_folders(models_root):
     return found
 
 
+def livery_roots():
+    """Folders that may hold the runtime livery sheets (tools/audit/car_sheet_dump.py writes `livery_<sprite>.rgba`):
+    `$REG2_3D_LIVERY`, the per-user reG2 folder's `livery`, the release folders, assets/livery and /tmp/reg2-livery."""
+    roots = []
+    value = os.environ.get("REG2_3D_LIVERY")
+    if value:
+        roots.append(value)
+    for base in _gamedata.per_user_game_dirs():
+        roots.append(os.path.join(base, "livery"))
+    roots += [os.path.join(ROOT, "release", "release-linux", "livery"),
+              os.path.join(ROOT, "release", "release-windows", "livery"),
+              os.path.join(ROOT, "assets", "livery"), "/tmp/reg2-livery"]
+    out, seen = [], set()
+    for root in roots:
+        path = os.path.abspath(root)
+        if path not in seen:
+            seen.add(path)
+            out.append(path)
+    return out
+
+
+def find_livery(folder=None):
+    """The folder of the dumped runtime livery sheets: the one asked for, or the first of livery_roots() holding
+    `livery_<sprite>.rgba` files. None where none was dumped."""
+    candidates = [os.path.abspath(folder)] if folder else livery_roots()
+    for path in candidates:
+        if os.path.isdir(path) and any(name.startswith("livery_") and name.endswith(".rgba")
+                                       for name in os.listdir(path)):
+            return path
+    return os.path.abspath(folder) if folder else None
+
+
+def load_livery(folder):
+    """sprite index -> the sheet's file name in `folder` (`livery_<sprite>.rgba`, or a `livery.json` manifest
+    {"<sprite>": "<file>"} beside them)."""
+    sheets = {}
+    if not folder or not os.path.isdir(folder):
+        return sheets
+    manifest = os.path.join(folder, "livery.json")
+    if os.path.isfile(manifest):
+        try:
+            with open(manifest, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            for key, name in data.items():
+                if str(key).isdigit() and os.path.isfile(os.path.join(folder, str(name))):
+                    sheets[int(key)] = str(name)
+        except (OSError, ValueError):
+            pass
+    for name in os.listdir(folder):
+        if name.startswith("livery_") and name.endswith(".rgba"):
+            stem = name[len("livery_"):-len(".rgba")].split("_")[0]
+            if stem.isdigit():
+                sheets.setdefault(int(stem), name)
+    return sheets
+
+
 def build_catalog(models_root, specs_root, sprite_indices=None):
     car_specs = load_car_specs(specs_root)
     sprite_indices = sprite_indices or set()
@@ -379,11 +435,12 @@ HTML_PAGE = r'''<!doctype html>
       <button class="btn" id="btnWire" title="Wireframe (W)">Wire</button>
       <button class="btn" id="btnNpc" title="NPC figure beside the model (N)">NPC</button>
       <button class="btn" id="btnSprite" title="Sprite plan outline (S)">Sprite</button>
+      <button class="btn" id="btnLivery" title="Livery sheet dumped from the running game (L)">Livery</button>
       <button class="btn" id="btnDoors" title="Open the doors (D)">Doors</button>
       <button class="btn" id="btnReset" title="Reset the camera (R)">Reset</button>
     </div>
     <div id="paint"><span class="label">Paint</span></div>
-    <div id="hint">LMB rotate · RMB / Shift pan · wheel zoom · double click reset · ←/→ previous/next · D doors</div>
+    <div id="hint">LMB rotate · RMB / Shift pan · wheel zoom · double click reset · ←/→ previous/next · D doors · L livery</div>
     <div id="loading">Loading…</div>
     <div id="error"></div>
   </main>
@@ -505,7 +562,7 @@ async function parseGlb(url) {
   }
   if (!gltf || !binStart) throw new Error('Missing glTF/BIN chunk: ' + url);
 
-  const pos = [], nrm = [], col = [], paint = [], idx = [];
+  const pos = [], nrm = [], col = [], paint = [], uv = [], idx = [];
   let vertBase = 0;
   const materials = gltf.materials || [];
   // The door primitives: the renderer swings a mesh named `...door_<n>...` about its own hinge (models3d_draw.cpp),
@@ -519,6 +576,9 @@ async function parseGlb(url) {
       const vbase = vertBase;
       const n = attrs.NORMAL !== undefined ? readAccessor(gltf, dv, binStart, attrs.NORMAL)
                                            : new Float32Array((p.length / 3) * 3).fill(1);
+      // The car's paint faces carry the atlas uv (build_car.py PLAN_UV_REGIONS) the runtime livery sheet answers;
+      // the rest of the models' uv addresses ped detail tiles or nothing, and is only passed through.
+      const tu = attrs.TEXCOORD_0 !== undefined ? readAccessor(gltf, dv, binStart, attrs.TEXCOORD_0) : null;
       const mat = prim.material !== undefined ? materials[prim.material] : null;
       const matName = mat && mat.name ? mat.name : '';
       const factor = mat && mat.pbrMetallicRoughness && mat.pbrMetallicRoughness.baseColorFactor
@@ -531,6 +591,7 @@ async function parseGlb(url) {
         nrm.push(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]);
         col.push(c[0], c[1], c[2]);
         paint.push(isPaint);
+        uv.push(tu ? tu[i * 2] : 0, tu ? tu[i * 2 + 1] : 0);
       }
       if (prim.indices !== undefined) {
         const ia = readAccessor(gltf, dv, binStart, prim.indices);
@@ -603,7 +664,8 @@ async function parseGlb(url) {
   const use32 = vertBase > 65535;
   return {
     positions: new Float32Array(pos), normals: new Float32Array(nrm), colors: new Float32Array(col),
-    paint: new Float32Array(paint), indices: use32 ? new Uint32Array(idx) : new Uint16Array(idx),
+    paint: new Float32Array(paint), uv: new Float32Array(uv),
+    indices: use32 ? new Uint32Array(idx) : new Uint16Array(idx),
     edges: use32 ? new Uint32Array(edges) : new Uint16Array(edges),
     doorIdx, doorHinge, doorAxes, doorCount: doorPrims.length,
     index32: use32, min: mn, max: mx, tris: idx.length / 3,
@@ -620,6 +682,8 @@ function uploadModel(gl) {
     gl.bufferData(gl.ARRAY_BUFFER, parsed.colors, gl.STATIC_DRAW);
     const paint = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, paint);
     gl.bufferData(gl.ARRAY_BUFFER, parsed.paint, gl.STATIC_DRAW);
+    const uv = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, uv);
+    gl.bufferData(gl.ARRAY_BUFFER, parsed.uv, gl.STATIC_DRAW);
     const doorIdx = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, doorIdx);
     gl.bufferData(gl.ARRAY_BUFFER, parsed.doorIdx, gl.STATIC_DRAW);
     const doorHinge = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, doorHinge);
@@ -630,7 +694,7 @@ function uploadModel(gl) {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, parsed.indices, gl.STATIC_DRAW);
     const edges = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, edges);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, parsed.edges, gl.STATIC_DRAW);
-    return { parsed, pos, nrm, col, paint, doorIdx, doorHinge, doorAxes, idx, edges,
+    return { parsed, pos, nrm, col, paint, uv, doorIdx, doorHinge, doorAxes, idx, edges,
              doorCount: parsed.doorCount,
              count: parsed.indices.length, edgeCount: parsed.edges.length, index32: parsed.index32 };
   };
@@ -649,6 +713,8 @@ const state = {
   doorOpen: 0.0,        // how far the doors are swung open, 0 shut .. 1 wide (animated towards doorTarget)
   doorTarget: 0.0,
   paint: [0.72, 0.16, 0.14],
+  liveryOn: true,       // the car paint faces wear the runtime livery sheet (when one was dumped for the sprite)
+  sheets: new Map(),    // url -> {tex, w, h} | null (the sheet texture of a sprite, built by the game)
   gpu: new Map(),       // id -> GPU mesh
   parsed: new Map(),    // id -> parsed CPU mesh
   ped: null,            // GPU mesh of the NPC reference
@@ -680,6 +746,7 @@ function initWebGL() {
     attribute float aDoorIdx;
     attribute vec2 aDoorHinge;
     attribute vec3 aDoorAxes;
+    attribute vec2 aUv;
     uniform mat4 uViewProj;
     uniform mat4 uModel;
     uniform float uDoorOpen;
@@ -687,6 +754,7 @@ function initWebGL() {
     varying vec3 vColor;
     varying float vPaint;
     varying vec3 vWorld;
+    varying vec2 vUv;
     void main() {
       vec3 local = aPos;
       vec3 localNrm = aNormal;
@@ -715,19 +783,28 @@ function initWebGL() {
       vNormal = normalize(mat3(uModel) * localNrm);
       vColor = aColor;
       vPaint = aPaint;
+      vUv = aUv;
       gl_Position = uViewProj * world;
     }`;
   const fs = `
     precision mediump float;
     uniform vec3 uPaintColor;
     uniform vec3 uCamPos;
+    uniform sampler2D uSheet;
+    uniform float uHasSheet;
     varying vec3 vNormal;
     varying vec3 vColor;
     varying float vPaint;
     varying vec3 vWorld;
+    varying vec2 vUv;
     void main() {
       vec3 n = normalize(vNormal);
       vec3 base = mix(vColor, uPaintColor, vPaint);
+      // The car's paint faces address the runtime sheet through their uv (the atlas the game builds per sprite:
+      // plan, flank panels, ends, roof); everything else (glass, trim, lamps) keeps its palette colour.
+      if (uHasSheet > 0.5 && vPaint > 0.5) {
+        base = texture2D(uSheet, vUv).rgb;
+      }
       vec3 l1 = normalize(vec3(0.40, 0.85, 0.55));
       vec3 l2 = normalize(vec3(-0.55, 0.45, -0.45));
       float d1 = max(dot(n, l1), 0.0);
@@ -748,11 +825,14 @@ function initWebGL() {
     aDoorIdx: gl.getAttribLocation(modelProgram, 'aDoorIdx'),
     aDoorHinge: gl.getAttribLocation(modelProgram, 'aDoorHinge'),
     aDoorAxes: gl.getAttribLocation(modelProgram, 'aDoorAxes'),
+    aUv: gl.getAttribLocation(modelProgram, 'aUv'),
     uViewProj: gl.getUniformLocation(modelProgram, 'uViewProj'),
     uModel: gl.getUniformLocation(modelProgram, 'uModel'),
     uDoorOpen: gl.getUniformLocation(modelProgram, 'uDoorOpen'),
     uPaintColor: gl.getUniformLocation(modelProgram, 'uPaintColor'),
     uCamPos: gl.getUniformLocation(modelProgram, 'uCamPos'),
+    uSheet: gl.getUniformLocation(modelProgram, 'uSheet'),
+    uHasSheet: gl.getUniformLocation(modelProgram, 'uHasSheet'),
   };
 
   const lvs = `
@@ -829,7 +909,7 @@ function bindAttrib(loc, buffer, size) {
   gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
 }
 
-function drawGpuModel(mesh, modelMat, viewProj, eye) {
+function drawGpuModel(mesh, modelMat, viewProj, eye, sheet) {
   if (!mesh) return;
   gl.useProgram(modelProgram);
   gl.uniformMatrix4fv(modelUniforms.uViewProj, false, viewProj);
@@ -837,10 +917,19 @@ function drawGpuModel(mesh, modelMat, viewProj, eye) {
   gl.uniform3fv(modelUniforms.uPaintColor, state.paint);
   gl.uniform3fv(modelUniforms.uCamPos, eye);
   gl.uniform1f(modelUniforms.uDoorOpen, mesh.doorCount ? state.doorOpen : 0.0);
+  if (sheet && state.liveryOn) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sheet.tex);
+    gl.uniform1i(modelUniforms.uSheet, 0);
+    gl.uniform1f(modelUniforms.uHasSheet, 1.0);
+  } else {
+    gl.uniform1f(modelUniforms.uHasSheet, 0.0);
+  }
   bindAttrib(modelUniforms.aPos, mesh.pos, 3);
   bindAttrib(modelUniforms.aNormal, mesh.nrm, 3);
   bindAttrib(modelUniforms.aColor, mesh.col, 3);
   bindAttrib(modelUniforms.aPaint, mesh.paint, 1);
+  bindAttrib(modelUniforms.aUv, mesh.uv, 2);
   bindAttrib(modelUniforms.aDoorIdx, mesh.doorIdx, 1);
   bindAttrib(modelUniforms.aDoorHinge, mesh.doorHinge, 2);
   bindAttrib(modelUniforms.aDoorAxes, mesh.doorAxes, 3);
@@ -923,6 +1012,43 @@ async function ensureGpu(id) {
   return gpu;
 }
 
+// The livery sheet of one car: the texture the game builds for the sprite (tools/audit/car_sheet_dump.py wrote it
+// from `REG2_3D_CARSHEETDBG`). Decoded here into a plain RGBA texture — the file is "RGBA", width, height as uint32
+// LE, then uint32 pixels 0xAABBGGRR, i.e. the game's own sheet bytes.
+async function ensureSheet(model) {
+  if (!model || !model.livery) return null;
+  if (state.sheets.has(model.livery)) return state.sheets.get(model.livery);
+  let entry = null;
+  try {
+    const res = await fetch(model.livery);
+    const buf = res.ok ? await res.arrayBuffer() : null;
+    if (buf && buf.byteLength > 12) {
+      const dv = new DataView(buf);
+      const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+      const w = dv.getUint32(4, true), h = dv.getUint32(8, true);
+      if (magic === 'RGBA' && w > 0 && h > 0 && buf.byteLength >= 12 + w * h * 4) {
+        const px = new Uint8Array(w * h * 4);
+        for (let i = 0; i < w * h; i++) {
+          const v = dv.getUint32(12 + i * 4, true);
+          px[i * 4] = v & 255; px[i * 4 + 1] = (v >> 8) & 255;
+          px[i * 4 + 2] = (v >> 16) & 255; px[i * 4 + 3] = (v >> 24) & 255;
+        }
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        entry = { tex, w, h };
+      }
+    }
+  } catch (err) { entry = null; }
+  state.sheets.set(model.livery, entry);
+  return entry;
+}
+
 async function ensurePed() {
   if (state.ped) return state.ped;
   const pedEntry = state.catalog.models.find((m) => m.id === 'peds/ped_000') ||
@@ -950,6 +1076,9 @@ function selectModel(id, keepMode) {
     ensureGpu(id).then(() => {
       if (state.selectedId === id && state.mode === 'single') fitSingle(model);
       else updateInfo();
+      return ensureSheet(model);
+    }).then(() => {
+      if (state.selectedId === id) updateInfo();
     }).catch(showError);
   } else {
     updateInfo();
@@ -973,6 +1102,7 @@ async function enterGrid() {
       if (request !== gridRequest) return;
       const batch = models.slice(i, i + chunk);
       await Promise.all(batch.map((m) => ensureGpu(m.id)));
+      await Promise.all(batch.map((m) => ensureSheet(m)));
       done += batch.length;
       loading.textContent = 'Loading grid… ' + done + '/' + models.length;
     }
@@ -1077,7 +1207,7 @@ function render() {
       const mesh = state.gpu.get(model.id);
       if (mesh) {
         const modelMat = M4.identity();
-        drawGpuModel(mesh, modelMat, viewProj, eye);
+        drawGpuModel(mesh, modelMat, viewProj, eye, model.livery ? state.sheets.get(model.livery) : null);
         if (state.wireframe) {
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1100,14 +1230,14 @@ function render() {
       const mesh = state.gpu.get(p.id);
       if (!mesh) continue;
       const modelMat = M4.translate(p.x, 0, p.z);
-      drawGpuModel(mesh, modelMat, viewProj, eye);
+      const entry = state.catalog.models.find((m) => m.id === p.id);
+      drawGpuModel(mesh, modelMat, viewProj, eye, entry && entry.livery ? state.sheets.get(entry.livery) : null);
       if (state.wireframe) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         drawGpuWire(mesh, modelMat, viewProj);
         gl.disable(gl.BLEND);
       }
-      const entry = state.catalog.models.find((m) => m.id === p.id);
       if (state.showSprite && entry && entry.sprite) drawFootprint(entry, viewProj, [p.x, 0, p.z]);
     }
   }
@@ -1185,6 +1315,7 @@ function setActiveButton() {
   document.getElementById('btnWire').classList.toggle('on', state.wireframe);
   document.getElementById('btnNpc').classList.toggle('on', state.showNpc);
   document.getElementById('btnSprite').classList.toggle('on', state.showSprite);
+  document.getElementById('btnLivery').classList.toggle('on', state.liveryOn);
   document.getElementById('btnDoors').classList.toggle('on', state.doorTarget > 0.5);
 }
 
@@ -1227,7 +1358,12 @@ function updateInfo() {
     '<b>' + w.toFixed(2) + '</b> w × <b>' + h.toFixed(2) + '</b> h × <b>' + l.toFixed(2) + '</b> l' +
     ' &nbsp;·&nbsp; <b>' + m.tris + '</b> triangles<br>' +
     'Height = <b>' + ratio + '%</b> of the NPC height (' + (state.catalog.npcHeight || 0.359).toFixed(2) + ')' +
-    (m.sprite ? '<br>Sprite plan: <b>' + m.sprite[0].toFixed(2) + ' × ' + m.sprite[1].toFixed(2) + '</b>' : '');
+    (m.sprite ? '<br>Sprite plan: <b>' + m.sprite[0].toFixed(2) + ' × ' + m.sprite[1].toFixed(2) + '</b>' : '') +
+    (m.livery ? (() => {
+      const sheet = state.sheets.get(m.livery);
+      if (!sheet) return '<br>Livery sheet: ' + (state.sheets.has(m.livery) ? 'not readable' : 'loading…');
+      return '<br>Livery sheet: <b>' + sheet.w + ' × ' + sheet.h + '</b>' + (state.liveryOn ? '' : ' (off)');
+    })() : '<br>Livery sheet: <i>none — run tools/audit/car_sheet_dump.py</i>');
 }
 
 function updateHash() {
@@ -1316,6 +1452,9 @@ function wireEvents() {
     state.showNpc = !state.showNpc; setActiveButton();
   };
   document.getElementById('btnSprite').onclick = () => { state.showSprite = !state.showSprite; setActiveButton(); };
+  document.getElementById('btnLivery').onclick = () => {
+    state.liveryOn = !state.liveryOn; setActiveButton(); updateInfo();
+  };
   document.getElementById('btnDoors').onclick = () => {
     state.doorTarget = state.doorTarget > 0.5 ? 0.0 : 1.0;
     setActiveButton();
@@ -1332,6 +1471,7 @@ function wireEvents() {
     else if (key === 'w') document.getElementById('btnWire').click();
     else if (key === 'n') document.getElementById('btnNpc').click();
     else if (key === 's') document.getElementById('btnSprite').click();
+    else if (key === 'l') document.getElementById('btnLivery').click();
     else if (key === 'd') document.getElementById('btnDoors').click();
     else if (key === 'r') document.getElementById('btnReset').click();
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -1417,6 +1557,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self.send_bytes(200, HTML_PAGE.encode("utf-8"), "text/html; charset=utf-8")
             return
         if path == "/api/models":
+            # Re-scan the livery folder per request: a dump that finishes while the viewer is open shows up on the
+            # next reload instead of needing a restart.
+            if getattr(self.server, "refreshLivery", None):
+                self.server.refreshLivery()
             body = json.dumps(self.server.catalog, ensure_ascii=False).encode("utf-8")
             self.send_bytes(200, body, "application/json; charset=utf-8")
             return
@@ -1427,6 +1571,21 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self.send_bytes(404, b"not found", "text/plain")
                 return
             self.send_bytes(200, body, "image/png")
+            return
+        if path.startswith("/livery/") and path.endswith(".rgba"):
+            root = self.server.livery_root
+            name = urllib.parse.unquote(path[len("/livery/"):])
+            if not root or os.path.basename(name) != name:
+                self.send_bytes(404, b"not found", "text/plain")
+                return
+            full = os.path.join(root, name)
+            try:
+                with open(full, "rb") as handle:
+                    body = handle.read()
+            except OSError:
+                self.send_bytes(404, b"not found", "text/plain")
+                return
+            self.send_bytes(200, body, "application/octet-stream")
             return
         if path.startswith("/models/"):
             relative = urllib.parse.unquote(path[len("/models/"):])
@@ -1466,6 +1625,10 @@ def main():
                         help="folder of the sprite atlas packed from the game's dump (car_body.json + pages); "
                              "found automatically in $GTA2_DIR/$RECOMPLAUNCHER_DATA or the per-user reG2 folder "
                              "(addons/atlases, ...), assets/atlases or /tmp/atlases")
+    parser.add_argument("--livery", default="",
+                        help="folder of the runtime livery sheets dumped by tools/audit/car_sheet_dump.py "
+                             "(livery_<sprite>.rgba); found automatically in $REG2_3D_LIVERY, the per-user reG2 "
+                             "folder's livery, release/*/livery, assets/livery or /tmp/reg2-livery")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
@@ -1482,6 +1645,21 @@ def main():
     catalog = build_catalog(models_root, specs_root, set(sprites))
     if not catalog["models"]:
         raise SystemExit("No .glb models found under " + models_root)
+    livery_root = find_livery(args.livery or None)
+    if args.livery and not livery_root:
+        raise SystemExit("No livery sheets in: " + os.path.abspath(args.livery))
+    def refresh_livery():
+        """Attach (or clear) each car's livery sheet url from the folder as it is now."""
+        sheets = load_livery(livery_root)
+        for entry in catalog["models"]:
+            index = entry.get("spriteIndex")
+            if index is not None and index in sheets:
+                entry["livery"] = "/livery/" + urllib.parse.quote(sheets[index])
+            else:
+                entry.pop("livery", None)
+        return len(sheets)
+
+    livery_count = refresh_livery()
 
     sprite_pngs = {}
 
@@ -1496,6 +1674,8 @@ def main():
     httpd.models_root = models_root
     httpd.catalog = catalog
     httpd.spritePng = sprite_for
+    httpd.livery_root = livery_root
+    httpd.refreshLivery = refresh_livery
     url = "http://%s:%d/" % (args.host, port)
     total = len(catalog["models"])
     print("reG2-3D model viewer: %d models in %d groups" % (total, len(catalog["groups"])))
@@ -1504,6 +1684,11 @@ def main():
         print("Sprites: %s (%d sprites from the game data)" % (atlas_root, len(sprites)))
     else:
         print("Sprites: no atlas found (pass --atlases <folder with car_body.json> to show the game's sprites)")
+    if livery_root:
+        print("Livery sheets: %s (%d sprites; press L in the viewer to toggle)" % (livery_root, livery_count))
+    else:
+        print("Livery sheets: none (run tools/audit/car_sheet_dump.py --out <folder>, then pass --livery <folder> "
+              "or set REG2_3D_LIVERY to it)")
     print("Open: %s   (Ctrl+C stops)" % url)
     sys.stdout.flush()
 
