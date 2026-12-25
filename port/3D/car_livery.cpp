@@ -205,17 +205,6 @@ void AddToCluster(Cluster* pCluster, const Sample& s, int count)
     pCluster->mCount += count;
 }
 
-float MedianOf(std::vector<float>& values)
-{
-    if (values.empty())
-    {
-        return 0.0f;
-    }
-    const size_t mid = values.size() / 2;
-    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid), values.end());
-    return values[mid];
-}
-
 float BilinearWeight(const std::vector<unsigned char>& map, int w, int h, float x, float y)
 {
     if (map.empty() || w <= 0 || h <= 0)
@@ -2132,7 +2121,6 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 // roof's, never the lacquer's.
                 int rowMin = h, rowMax = -1;
                 float lumSum = 0.0f, segLumSum = 0.0f;
-                float canopyRgb[3] = {0.0f, 0.0f, 0.0f};
                 for (size_t m = 0; m < members.size(); m++)
                 {
                     const size_t at = static_cast<size_t>(members[m]);
@@ -2140,21 +2128,87 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     rowMin = std::min(rowMin, row);
                     rowMax = std::max(rowMax, row);
                     lumSum += Luma(Channel01(pixels[at], 0), Channel01(pixels[at], 1), Channel01(pixels[at], 2));
-                    canopyRgb[0] += Channel01(pixels[at], 0);
-                    canopyRgb[1] += Channel01(pixels[at], 1);
-                    canopyRgb[2] += Channel01(pixels[at], 2);
                     const int fill = out.mFillLabel[at] < segmentCount ? out.mFillLabel[at] : 0;
                     segLumSum += Luma(out.mSegments[fill].mRaw[0], out.mSegments[fill].mRaw[1],
                                       out.mSegments[fill].mRaw[2]);
                 }
                 if ((rowMax - rowMin + 1) * 4 >= (by1 - by0 + 1) && lumSum >= 0.70f * segLumSum)
                 {
-                    // The canopy is the roof: the sheet's roof tile wears the canopy band's own colour (shaded
-                    // like a lacquer segment), so the dome's flat top and the glass panes read as one glass roof.
-                    const float inv = options.mShade / static_cast<float>(members.size());
-                    out.mRoof[0] = std::min(1.0f, canopyRgb[0] * inv);
-                    out.mRoof[1] = std::min(1.0f, canopyRgb[1] * inv);
-                    out.mRoof[2] = std::min(1.0f, canopyRgb[2] * inv);
+                    // Turn 880: the band is the car's roof, not glass — the six cars draw their whole cabin as one
+                    // folding roof (soft top), so the livery treats it as the roof it is: a livery segment of its
+                    // own, lacquered flat in the colour averaged from the band's own pixels (never mixed with the
+                    // body colour), and the sheet's roof tile wears the same colour. The band stops being glass
+                    // detail: its pixels become that segment's lacquer.
+                    std::vector<float> lums;
+                    lums.reserve(members.size());
+                    for (size_t m = 0; m < members.size(); m++)
+                    {
+                        const unsigned int p = pixels[static_cast<size_t>(members[m])];
+                        lums.push_back(Luma(Channel01(p, 0), Channel01(p, 1), Channel01(p, 2)));
+                    }
+                    std::sort(lums.begin(), lums.end());
+                    const float trimLo = lums[lums.size() * 25 / 100];
+                    const float trimHi = lums[lums.size() * 85 / 100];
+                    float hueX = 0.0f, hueY = 0.0f, satSum = 0.0f, valSum = 0.0f, wSum = 0.0f;
+                    for (int pass = 0; pass < 2 && wSum <= 0.0f; pass++)
+                    {
+                        for (size_t m = 0; m < members.size(); m++)
+                        {
+                            const unsigned int p = pixels[static_cast<size_t>(members[m])];
+                            const float lum = Luma(Channel01(p, 0), Channel01(p, 1), Channel01(p, 2));
+                            if (pass == 0 && (lum < trimLo || lum > trimHi))
+                            {
+                                continue;
+                            }
+                            const Sample sm = MakeSample(Channel01(p, 0), Channel01(p, 1), Channel01(p, 2));
+                            const float wgt = sm.mSat * sm.mSat + 0.01f;
+                            hueX += std::cos(sm.mHue) * wgt;
+                            hueY += std::sin(sm.mHue) * wgt;
+                            satSum += sm.mSat * wgt;
+                            valSum += sm.mVal * wgt;
+                            wSum += wgt;
+                        }
+                    }
+                    float raw[3] = {0.0f, 0.0f, 0.0f};
+                    if (wSum > 0.0f)
+                    {
+                        float hue = std::atan2(hueY, hueX);
+                        if (hue < 0.0f)
+                        {
+                            hue += 6.283185307f;
+                        }
+                        HsvToRgb(hue, satSum / wSum, valSum / wSum, raw);
+                    }
+                    if (out.mCount < kMaxSegments)
+                    {
+                        Segment& roof = out.mSegments[out.mCount];
+                        roof.mRaw[0] = raw[0];
+                        roof.mRaw[1] = raw[1];
+                        roof.mRaw[2] = raw[2];
+                        roof.mColour[0] = std::min(1.0f, raw[0] * options.mShade);
+                        roof.mColour[1] = std::min(1.0f, raw[1] * options.mShade);
+                        roof.mColour[2] = std::min(1.0f, raw[2] * options.mShade);
+                        roof.mShare = static_cast<float>(members.size()) /
+                                      static_cast<float>(std::max(1, opaqueCount));
+                        for (size_t m = 0; m < members.size(); m++)
+                        {
+                            const size_t at = static_cast<size_t>(members[m]);
+                            out.mLabel[at] = static_cast<unsigned char>(out.mCount);
+                            out.mFillLabel[at] = static_cast<unsigned char>(out.mCount);
+                            out.mPaint[at] = 255;
+                            out.mDetail[at] = 0;
+                        }
+                        out.mRoof[0] = roof.mColour[0];
+                        out.mRoof[1] = roof.mColour[1];
+                        out.mRoof[2] = roof.mColour[2];
+                        out.mCount++;
+                    }
+                    else
+                    {
+                        out.mRoof[0] = std::min(1.0f, raw[0] * options.mShade);
+                        out.mRoof[1] = std::min(1.0f, raw[1] * options.mShade);
+                        out.mRoof[2] = std::min(1.0f, raw[2] * options.mShade);
+                    }
                     continue;
                 }
                 for (size_t m = 0; m < members.size(); m++)

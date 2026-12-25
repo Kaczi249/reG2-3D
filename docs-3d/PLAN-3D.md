@@ -3065,3 +3065,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (ukryty bieg, bil, wirtualny pad bez `GTA2_TEST_PAD` = typ STANDARD): upadek z `tp 44.5 102 9` →
   `[haptics] event 0.285 0.228 for 120 ms` → `GTA2_INPUT: rumble 18431 15359 at 3308` → `rumble 0 0 at 3318`,
   zero raportów `triggers`.
+- 880: sześć aut z miękkim dachem (Beamer 5, Minx 12, Morton 34, Maurice 35, Arachnid 38, T-Rex 51) — taśma
+  nie jest szybą: staje się własnym **segmentem lakieru** (kolor = średnia własnych pikseli taśmy: kołowa średnia
+  odcienia, średnie nasycenie i jasność, okno 25..85 percentyla jasności) i płaskim lakierem na planie; `mRoof`
+  = ten sam kolor. Detal 54 384 -> 52 372 (-2 012), paint +2 012 — tylko te sześć; `MedianOf` usunięte.

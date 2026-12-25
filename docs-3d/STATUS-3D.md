@@ -30889,3 +30889,30 @@ rollback.
 `tp 44.5 102 9` hurt the ped and fired the hit shake — `[haptics] event 0.285 0.228 for 120 ms` and the pad's own
 rumble callback logged `GTA2_INPUT: rumble 18431 15359 at 3308` (0.281 low / 0.234 high of 65535 on the two motors),
 then `GTA2_INPUT: rumble 0 0 at 3318` (stop). No `triggers …` report was sent to this pad.
+
+## Turn 880 — the six soft-top cars: the band is a folding roof (a livery segment), not glass
+
+**The user's correction.** "To nie jest szklana kopuła, tylko pewnie składany dach, w każdym razie nie traktuj
+tego jako szyby." Turn 878 kept the canopy band as sharpened glass art (the sprite's glass blob stayed as detail
+on the plan) with the roof tile taking its mean colour — the roof still read as a glass dome and the livery still
+classified those pixels as glass (`isClassGlass`).
+
+**The change** (`car_livery.cpp`, `Analyze`, the canopy branch of the window pass): the band on those six sprites
+is treated as the roof it is — a **folding roof (soft top)** — so it becomes a livery segment of its own:
+- the colour is the average of the band's own pixels (circular mean hue, mean saturation, mean value, weighted
+  by `sat² + 0.01`, over the 25..85 luminance percentile window — the sheen trimmed off, the same averaging the
+  segments take since turn 868), never mixed with the body colour;
+- the band's pixels become that segment's lacquer (`mLabel` = the new segment, `mPaint` = 255, `mDetail` = 0) —
+  a flat painted roof instead of glass art; its share is `count / opaque`;
+- `mRoof` (the sheet's roof tile) wears the same colour; `HsvToRgb` is reused from turn 868;
+- the unused `MedianOf` helper left over from turn 868 is removed (compiled clean with -Wall -Wextra).
+
+**Measured** (77 sprites, the t879 build against this one, harness on the sprite sources + class maps): detail
+**54 384 → 52 372** (−2 012), paint 143 184 → 145 196 (+2 012) — exactly the six bands, nothing else:
+Beamer 5 −386 / +386, Maurice 35 −372, Arachnid 38 −372, Morton 34 −356, T-Rex 51 −323, Minx 12 −203. Each car
+gets a second segment (the roof): Beamer roof 56,55,65 (share 0.19), Minx 51,50,58 (0.13), Morton 62,60,72 (0.21),
+Maurice 62,59,70 (0.23), Arachnid 55,52,61 (0.20), T-Rex 59,57,67 (0.16), against the body brown 92,60,47 /
+87,57,44 / 96,65,50. Sheets of cars 5, 13, 39, 40, 44, 57 re-dumped: the plan tile shows the roof as one flat
+colour (the earlier glass blob and its sheen are gone), the roof tile pixel equals the roof segment colour, and in
+the model viewer the Beamer and T-Rex wear a solid dark blue-grey soft top on the brown bodywork (the models' own
+windscreen / rear-window panes are the only glass left on them).

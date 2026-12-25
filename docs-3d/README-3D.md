@@ -8778,3 +8778,13 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   the non-PS5 path an Xbox pad takes; `tp 44.5 102 9` for a fall that hurts): `[haptics] event 0.285 0.228 for 120 ms`
   → the pad's rumble callback logged `GTA2_INPUT: rumble 18431 15359 at 3308` (0.281 low / 0.234 high of 65535 on the
   two motors) → `GTA2_INPUT: rumble 0 0 at 3318` on release; no `triggers …` report for this pad, as intended.
+
+### Turn 880 — the folding roof is a livery segment, not glass (car_livery.cpp Analyze)
+
+- the canopy branch of the window pass (turn 878) now turns the band into a livery segment of its own instead of
+  keeping it as glass detail: colour = averaged band colour (circular mean hue / mean sat / mean value, `sat²`-
+  weighted over the 25..85 luminance percentile), flat lacquer on the plan (`mLabel`, `mPaint` 255, `mDetail` 0),
+  same colour in `mRoof` (the roof tile). Measured (77 sprites): detail 54 384 → 52 372 (−2 012), paint +2 012 —
+  only the six soft-top cars: Beamer 5, Minx 12, Morton 34, Maurice 35, Arachnid 38, T-Rex 51. Roof colours:
+  Beamer 56,55,65; Minx 51,50,58; Morton 62,60,72; Maurice 62,59,70; Arachnid 55,52,61; T-Rex 59,57,67.
+- `MedianOf` (unused since turn 868) removed; `-Wall -Wextra` clean.

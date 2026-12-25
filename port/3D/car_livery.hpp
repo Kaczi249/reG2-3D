@@ -53,8 +53,9 @@ struct Analysis
     int mFrontId = -1;
     int mRearId = -1;
     // The sheet's flat roof tile (models3d_draw.cpp: BuildCarSheet, the roof faces of the model address it): the
-    // top region's colour, except on a canopy sprite — the six cars whose cabin the art paints as one glass
-    // canopy — where the roof is glass and wears the canopy band's own colour (turn 878).
+    // top region's colour, except on a sprite whose cabin the art paints as one folding roof (soft top) — the
+    // six cars Beamer, Minx, Morton, Maurice, Arachnid, T-Rex — where the band is a livery segment of its own
+    // and the roof tile wears that roof colour (turn 878, 880).
     float mRoof[3] = {0.0f, 0.0f, 0.0f};
 };
 
