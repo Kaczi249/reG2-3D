@@ -2986,3 +2986,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   wielkość stożka z wysokości lampy (`wide = 2·lampAbove·mist`, 0.70 → 0.29–0.49), a światła samochodów znów
   rzucają cienie (2 najbliższe snopy w promieniu 14, `tan` 1.8; `REG2_3D_BEAMSHADOW=0`); koszt cieni lamp
   0.70 → 0.95–1.02 ms, fps bez zmian (144), brak `ring gfx timeout`.
+- 865: skrzydła maski (`wing_top_section`) — profil na stałych punktach `u = (j+1)/(n+1)` zamiast próbkowania po
+  długości łuku (wierzchołki nie wędrują już przez grzbiet i dolinę), `lid_edge` = wierzchołek najbliżej `x_edge`;
+  nowe `wing_fade_rows()` daje stacje co 2,2 cm tam, gdzie skrzydło wraca do zwykłego przekroju (Medicar
+  `MEDICAR_WING_FADE = 0.36`, Cop Car `WING_FADE = 0.22`) zamiast 11 rzędów z t824. Medicar 34 5 645 -> 5 442
+  twarzy, Cop Car 12 6 098 -> 6 040; carcheck 83/0, plan 0.924 / 0.961, `--slivers` 166 -> 161 i 340 -> 353.

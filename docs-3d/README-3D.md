@@ -1101,6 +1101,14 @@ irradiance weighted by the baked sky visibility — see the level-ambient row of
   so `pts[-2]` is the lid edge every `add_screen_glass_panel()` caller reads; a bonneted van (Medicar) measures its
   windscreen span from the cowl, `lerp(bonnet, cab_rake, 0.10/0.74)`, instead of `cab_rake * 0.74` which fell in
   front of the bonnet and inverted the pane.
+* **Bonnet wings** (`wing_top_section`, Medicar 34 and Cop Car 12) — the top of the section over the bonnet is
+  sculpted into a domed bonnet with a catwalk valley either side and the fender crests *below* the bonnet's centre
+  line. The profile is a fixed waypoint list over u ∈ [0, 1] and every ring's j-th point above the shoulder takes
+  u = (j + 1) / (n + 1), so the same feature sits on the same vertex index ring to ring (turn 865; the arc-length
+  resampling of turns 821-823 slid the points across the crest and the valley and wrinkled the bonnet). The wing
+  fades back into the plain section at the cowl over `WING_FADE = 0.22` of the bonnet (`MEDICAR_WING_FADE = 0.36`
+  for the van), with station rows every `WING_FADE_PITCH = 0.022` from `wing_fade_rows()` — a folded profile
+  cannot spring open in one quad.
 * **Model self-shadowing** — sun/moon shadow passes draw models with `glCullFace(GL_FRONT)` (the map keeps the
   far side), like the lamp passes: a model no longer casts a shadow on itself (at night the wide PCF turned that
   into blotches).

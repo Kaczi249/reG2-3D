@@ -30424,3 +30424,38 @@ roof −0.044, train 60 roof 259 px, Truck Cab 63 tyre −0.216, Meteor 48 lamp 
   `[shaftdbg] beam at …` lines under `REG2_3D_LIGHTSHAFTDBG=1`.
 - **Docs**: README-3D (env rows `REG2_3D_BEAMSHADOW`, `REG2_3D_HEADLAMPDBG`, `REG2_3D_LIGHTSHAFT` extended,
   `### Turn 864`), PLAN-3D.
+
+## Turn 865 — bonnet wings (`wing_top_section`): the profile anchored to the ring, fade rows — Medicar 34 clean, Cop Car 12 too
+
+**What was wrong.** `wing_top_section` (turn 831) laid the fender crest and the catwalk valley on the section's
+`up` points by arc-length resampling (`on_path`) of a polyline whose shape changes with z: the wing's valley runs
+from 0.42 to 0.62 of the half width over the Medicar's bonnet and the crest height varies with it, so the same
+vertex index sat on a different feature from ring to ring and slid across the crest and the valley. The loft's rows
+zig-zagged, the ring beside the cowl folded over itself, and where the wing blended back into the box (`k` → 0 over
+0.22 of the bonnet) the folded profile sprang open in a single quad — a fan of long triangles into the shoulder.
+The user: "maska jest strasznie pofałdowana i lakier się krzywo rozchodzi, trzeba ją wygładzić i zoptymalizować".
+
+**The change** (`tools/models/blender/build_car.py`):
+
+* `wing_top_section`: the profile is a fixed list of waypoints over u ∈ [0, 1] (shoulder → bonnet centre: outer
+  fender wall, crest, inner wall, valley, cheek, dome) and the ring's j-th point above the shoulder takes
+  u = (j + 1) / (n + 1) — the same feature on every ring, so the mesh lines run straight along the bonnet.
+  `on_path` is gone; `lid_edge` is the vertex the profile put nearest `x_edge` (the valley) instead of the fixed
+  index 3 of the `up` run.
+* `wing_fade_rows(stations, wing_z0, wing_z1, fade, pitch=WING_FADE_PITCH, clear=0.010)` (new, beside
+  `with_stations`): the station rows where the wing fades back into the plain section — every 2.2 cm and at least
+  1 cm from the stations the body already has (a row a hair beside one of them is a needle triangle). It replaces
+  the 11 evenly spaced bonnet rows both builders got in turn 824 (`build_onebox` Medicar, `build_threebox` Cop
+  Car): those were spread over the whole bonnet and its wheel-arch band filter dropped them exactly in the fade
+  stretch, which is why the fan survived them.
+* `WING_FADE = 0.22` (the wing's fade share, both cars) and `MEDICAR_WING_FADE = 0.36` — the Medicar's box ring
+  has further to unroll than the Cop Car's tub; at 0.22 the van's cowl corner still showed a small tuft.
+
+**Measured.** Fleet rebuilt (83 / 83, only 34 and 12 differ from the committed models): Medicar 34
+5 645 → **5 442 faces** (−203, the fade rows are fewer than the 11 bonnet rows they replace), Cop Car 12
+6 098 → **6 040** (−58). `carcheck --all` **83 / 0**, plan 34 0.9234 → **0.924**, 12 0.9608 → **0.961**;
+`audit --intersect` 0 / 0, `--doubles` 0, `--overlaps` 15 / 0 (unchanged), `--slivers` 34 166 → **161**,
+12 340 → 353 (needles under 0.002 of the longest edge: 34 14 → 17, 12 23 → 23). Hidden run: `[models3d] 139
+models, 748 581 triangles, 0 failed`. Offline renders with the Medicar's own sprite sheet (sprite 29): the cream
+bonnet / red wing boundary is a straight line and the bonnet shades as a dome with the two valleys — the committed
+build showed the lumpy patches and the wavy boundary.

@@ -152,6 +152,13 @@ TUB_NARROW = 1.00
 # How much the tub's lid sags towards its edges: the body loft is crowned with this, and the cabin's own base
 # has to start from the lid edge that crown leaves, not from the station's flat top.
 TUB_CROWN = 0.10
+# The wing's own profile (`wing_top_section`) fades back into the plain body section over this share of the bonnet's
+# length at the cowl end, with a station row every WING_FADE_PITCH (turn 861).
+WING_FADE = 0.22
+WING_FADE_PITCH = 0.022
+# The Medicar's box section has further to unroll than the Cop Car's tub (its ring carries the wing's own points),
+# so its profile fades over a longer share of the bonnet.
+MEDICAR_WING_FADE = 0.36
 # Turn 850 (plan P1): how far the art's own high-pass shading lifts or sinks the lid — the spec's `relief` grid
 # (tools/cars/spritescan.py relief_rows: ±1.0 = a full highlight or a full groove against the paint's contrast) read
 # as millimetres of geometry. 6 mm at 1.0: the median detail (0.1) moves the lid by half a millimetre, the hot dog
@@ -948,6 +955,16 @@ def with_stations(stations, extra_z):
         out.append((z, lerp(lo[1], hi[1], t), lerp(lo[2], hi[2], t), lerp(lo[3], hi[3], t)))
     out.sort(key=lambda s: s[0])
     return out
+def wing_fade_rows(stations, wing_z0, wing_z1, fade=WING_FADE, pitch=WING_FADE_PITCH, clear=0.010):
+    """The station z's where a `wing_top_section` wing fades back into the plain body section (the cowl end of the
+    bonnet): the profile unrolls ring by ring over that stretch, so the rows there have to be short — with a single
+    row the folded profile springs open in one quad, a fan of long triangles into the shoulder (turn 861). The rows
+    sit `pitch` apart and `clear` away from the stations the body already has: a row a hair beside one of them is a
+    needle triangle (`audit --slivers`)."""
+    z_first = wing_z1 - (wing_z1 - wing_z0) * fade
+    count = max(1, int(math.ceil((wing_z1 - z_first) / pitch)))
+    return [z for z in (lerp(z_first, wing_z1, i / float(count)) for i in range(count + 1))
+            if all(abs(z - s[0]) > clear for s in stations)]
 class BodyState(object):
     """What the builder of a body records about it for the stages that come after it — the measured details, the
     doors, the lamps and the uv bake all read it. Every field is set by the kind's own builder and reset by
@@ -4093,7 +4110,13 @@ def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=
     fraction or a callable of z — the bonnet narrows towards the nose), then the hood's own cheek and dome back to
     the centre (`y_top`) with a level tangent there. Point count and order are the base's, so the loft stitches the
     rings together; `lid_edge` becomes the valley point (the bonnet's own edge); the normals are rebuilt from the
-    ring's own neighbours."""
+    ring's own neighbours.
+
+    The profile is a fixed list of waypoints over `u` in [0, 1] (shoulder to bonnet centre) and every ring's j-th
+    point above the shoulder takes `u = (j + 1) / (n + 1)` — the same feature on every ring, so the mesh lines run
+    straight along the bonnet. Resampling the path by arc length (the first cut, turn 821-823) slid the points
+    across the crest and the valley as the profile's proportions changed with z, which read as wrinkles and teeth
+    along the bonnet (user, turn 860: "maska jest strasznie pofałdowana")."""
     if k <= 1e-6 or base is None:
         return base
     ci = next((i for i, p in enumerate(base) if abs(p[0][0]) < 1e-9), None)
@@ -4111,36 +4134,28 @@ def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=
     y_valley = y_fender - h * 0.075
     y_hood = y_top - h * 0.07
 
-    def on_path(path, s_at):
-        segs, total = [], 0.0
-        for a, b in zip(path, path[1:]):
-            d = math.hypot(b[0] - a[0], b[1] - a[1])
-            segs.append((a, b, d))
-            total += d
-        target = clamp(s_at, 0.0, 1.0) * total
-        acc = 0.0
-        for a, b, d in segs:
-            if acc + d >= target - 1e-12:
-                tpos = 0.0 if d < 1e-9 else clamp((target - acc) / d, 0.0, 1.0)
-                return (a[0] + (b[0] - a[0]) * tpos, a[1] + (b[1] - a[1]) * tpos)
-            acc += d
-        return path[-1]
+    # (u, (x, y)): outer fender wall, fender crest, inner fender wall, catwalk valley, bonnet cheek, bonnet dome.
+    # u = the valley is where the bonnet's own edge (lid_edge) is; blended profiles ignore `crown` (the crown is
+    # the plain lid's own sag, and the dome here replaces it).
+    way = [(0.00, (half * 0.985, lerp(shoulder_y, y_fender, 0.28))),
+           (0.15, (half * 0.950, lerp(shoulder_y, y_fender, 0.84))),
+           (0.31, (x_crest, y_fender)),
+           (0.45, (lerp(x_edge, x_crest, 0.42), lerp(y_valley, y_fender, 0.58))),
+           (0.57, (x_edge, y_valley)),
+           (0.67, (x_edge * 0.92, y_hood)),
+           (0.78, (x_edge * 0.68, y_top - (y_top - y_hood) * 0.34)),
+           (0.89, (x_edge * 0.40, y_top - (y_top - y_hood) * 0.10)),
+           (1.00, (0.0, y_top))]
 
-    # The profile in perimeter order, the shoulder outwards in: fender wall, fender crest, inner fender slope,
-    # catwalk valley, bonnet cheek, two dome points.
-    named = [(half * 0.955, lerp(shoulder_y, y_fender, 0.66)),
-             (x_crest, y_fender),
-             (lerp(x_edge, x_crest, 0.45), lerp(y_valley, y_fender, 0.55)),
-             (x_edge, y_valley),
-             (x_edge * 0.90, y_hood),
-             (x_edge * 0.62, y_top - (y_top - y_hood) * 0.36),
-             (x_edge * 0.30, y_top - (y_top - y_hood) * 0.10)]
-    if len(up) == len(named):
-        targets = named
-    else:
-        path = [(half * 0.955, shoulder_y)] + named + [(0.0, y_top)]
-        targets = [on_path(path, (j + 1.0) / (len(up) + 1.0)) for j in range(len(up))]
+    def at(u):
+        for (ua, pa), (ub, pb) in zip(way, way[1:]):
+            if u <= ub + 1e-12:
+                t = 0.0 if ub - ua < 1e-9 else clamp((u - ua) / (ub - ua), 0.0, 1.0)
+                return (pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t)
+        return way[-1][1]
 
+    n_up = len(up)
+    targets = [at((j + 1.0) / (n_up + 1.0)) for j in range(n_up)]
     raw = [[p[0][0], p[0][1], p[2]] for p in base]
     n_right = len(right)
     for i, tgt in zip(up, targets):
@@ -4155,8 +4170,10 @@ def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=
         tx, ty = xn - xp, yn - yp
         ln = math.hypot(tx, ty) or 1.0
         out.append(((raw[i][0], raw[i][1]), (ty / ln, -tx / ln, 0.0), raw[i][2]))
-    # The bonnet's own edge is the valley (the hood's half width), not the old lid edge the profile replaced.
-    out.lid_edge = up[min(3, len(up) - 1)] if k > 0.5 else getattr(base, "lid_edge", None)
+    # The bonnet's own edge is the valley (the hood's half width), not the old lid edge the profile replaced: the
+    # vertex the profile put nearest `x_edge`.
+    valley_j = min(range(n_up), key=lambda j: abs(targets[j][0] - x_edge))
+    out.lid_edge = up[valley_j] if k > 0.5 else getattr(base, "lid_edge", None)
     return out
 
 
@@ -6584,7 +6601,7 @@ def build_threebox():
         if not police_wings or z >= wing_z1:
             return 0.0
         t = clamp((z - wing_z0) / max(1e-5, wing_z1 - wing_z0), 0.0, 1.0)
-        k = min(1.0, (1.0 - t) / 0.22)
+        k = min(1.0, (1.0 - t) / WING_FADE)
         return k * k * (3.0 - 2.0 * k)
 
     def wing_x_at(z):
@@ -6705,12 +6722,9 @@ def build_threebox():
     # door then takes its own piece of the flank with it and leaves an opening — no slab hung on top of the body.
     door_edges = [edge for span in DOORS for edge in (span["z0"], span["z1"])]
     if police_wings:
-        # The wings change the section's shape ring by ring: stations along the bonnet keep the loft's rows short
-        # enough for the wing to grow out of the nose and melt into the cowl instead of twisting between two far
-        # rings. The arch circle already brings its own ring of stations, and a row a millimetre beside one of them
-        # is a needle triangle (`audit --slivers`): the extra rows keep clear of the arch's band.
-        door_edges = door_edges + [z for z in (lerp(wing_z0, wing_z1, i / 10.0) for i in range(11))
-                                   if abs(z - z_front_wheel) > arch_radius + 0.016]
+        # The wing unrolls ring by ring where it melts into the cowl: station rows over that stretch keep the folded
+        # profile from springing open in one quad (`wing_fade_rows`).
+        door_edges = door_edges + wing_fade_rows(tub, wing_z0, wing_z1)
     tub = with_stations(tub, door_edges)
 
     def tub_material(z, y, n, band, x=0.0):
@@ -9219,7 +9233,7 @@ def build_onebox(bus_style=True):
         if not medicar_wings or z >= wing_z1:
             return 0.0
         t = clamp((z - wing_z0) / max(1e-5, wing_z1 - wing_z0), 0.0, 1.0)
-        k = min(1.0, (1.0 - t) / 0.22)
+        k = min(1.0, (1.0 - t) / MEDICAR_WING_FADE)
         return k * k * (3.0 - 2.0 * k)
 
     def wing_x_at(z):
@@ -9252,11 +9266,11 @@ def build_onebox(bus_style=True):
         # rake down towards the bonnet) from stepping across the whole pane.
         window_edges.append(cab_rake)
     if medicar_wings:
-        # A station row every ~4 cm of the bonnet (clear of the arch's own ring of stations: a row beside one of
-        # them is a needle triangle): the wing section grows ring by ring along the bonnet.
-        window_edges = [clamp(t, 0.0, 1.0) for t in window_edges + [
-            (z + length * 0.5) / length for z in (lerp(wing_z0, wing_z1, i / 10.0) for i in range(11))
-            if abs(z - z_front_wheel) > arch_radius + 0.016]]
+        # The wing unrolls ring by ring where it melts into the cowl: station rows over that stretch keep the folded
+        # profile from springing open in one quad (`wing_fade_rows`).
+        window_edges = [clamp(t, 0.0, 1.0) for t in window_edges
+                        + [(z + length * 0.5) / length
+                           for z in wing_fade_rows(stations, wing_z0, wing_z1, MEDICAR_WING_FADE)]]
     stations = with_stations(stations, door_edges + [-length * 0.5 + t * length for t in window_edges])
     if train_join is not None:
         # A station on each side of the gap and at each outer end, so the wagon shells end where the art's outline
