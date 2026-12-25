@@ -28739,3 +28739,40 @@ Truck Cab SX 50.4 → 44.9 %.
 gone), the Shark a brown roof instead of a cream oval, the Aniston and the Bug clean bonnets, the Taxi Xpress keeps
 its checker, the Medicar its cream roof with the cross, the Pickup its bed, the Truck Cab a brown bonnet with the two
 headlights.
+
+## Turn 813 — runtime car livery: the sheen at the bright end (a bright paint washing out towards white) folded too, with the neutral chrome / white ornaments kept
+
+**The lead** (the user: "zbierz jeszcze skrajne przypadki, gdzie lakier przechodzi w biel lub bardzo jasny kolor, tylko
+nie można tego mylić z metalowymi wstawkami/ozdobami"). After turn 812 the bulk of the sheen was gone, but the
+patches on **bright paints** stayed as details — the artist's highlight on a bright paint does not stay the same
+saturation, it washes out towards white. The turn-812 gloss window (saturation 0.75..1.25× the segment's) cut
+through those pixels, and the rim test (≥ 50 % mid-tones around the patch) rejected them as hard-edged.
+
+**Collected edge cases** (fleet dumps, 77 spec sprites):
+- **Taxi 50** — the golden body's sheen turns pale yellow ((255, 238, 89): saturation 0.65 against the paint's 0.87,
+  a 0.75× ratio, right on the old boundary → a scatter of pale detail pixels stayed around the checker and on the
+  bonnet: the "stains" in the top-down shot).
+- **Taxi Xpress 45** — same, 235 → 104 very-bright coloured detail px.
+- **U-Jerk Truck 62** — the big cream bonnet sheen: soft rim only 0.42-0.46 of mid-tones (just under 0.50).
+- **Bulwark 9** — pale tan body whose sheen is only 1.19× brighter (the paint itself is at value 0.66).
+- **GT-A1 17** — the cream ring around the white roundel.
+- **Hot Dog Van 20** — the lit top of the bun (same brown, brighter); the mustard (own hue) and the sausage stay.
+- Also: Schmidt 31, Dementia Limousine 22, Fire Truck 15, Cop Car 11, Minx 12 (small).
+- **Kept as metal / white ornaments** (neutral, saturation below 0.15, never candidates): Cop Car's white panels,
+  SWAT Van's white panels, G4 Bank Van's silver, Bus's white stripe, the Ice-Cream Van's scoop, the GT-A1's roundel
+  and stripes, the Tanker's rings, the Medicar's cross and the Fire Truck's chrome.
+
+**Change** (`port/3D/car_livery.cpp`, the gloss pass of turn 812): the saturation window 0.75..1.25× → **0.62..1.30×**
+and the soft-rim threshold 0.50 → **0.36**. The saturation floor stays 0.15 (a coloured pixel only), so chrome,
+white paint and grey metal never enter.
+
+**Measured** (fleet sweep, 77 spec sprites): segment counts unchanged; detail share median 30.7 % → **30.1 %**,
+26 sprites changed, 51 unchanged. U-Jerk 58.2 → 42.5 %, Taxi Xpress 44.9 → 38.6 %, Hot Dog Van 35.6 → 29.9 %,
+GT-A1 45.8 → 41.1 %, Taxi 49.0 → 45.2 %, Bulwark 24.9 → 21.9 %, Schmidt 36.9 → 34.2 %, Dementia Limousine 16.2 →
+13.6 %, Fire Truck 49.1 → 47.7 %, Cop Car 41.3 → 40.2 %, Minx 42.6 → 41.5 %. Very-bright coloured detail pixels:
+Taxi 285 → 208, Taxi Xpress 235 → 104, U-Jerk 282 → 22, GT-A1 114 → 33, Bulwark 184 → 121.
+
+**In game** (top-down camera): the Taxi's bonnet is golden with the checker (pale blotches much reduced), the Taxi
+Xpress the same, the U-Jerk's cream bonnet folded into the brown body, the Hot Dog Van still reads as a hot dog (the
+mustard squiggle and the sausage are kept, the bun's lit top is now the body lacquer). The Cop Car, SWAT Van, G4
+Bank Van, Bus, Ice-Cream Van, Medicar and Tanker sheets are unchanged.

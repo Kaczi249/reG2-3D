@@ -1039,11 +1039,13 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
     // and saturation as the paint, only brighter, with a soft ramp around their rim. The class map reads them as
     // lamps or glass and vetoes them into details (material 6), so the lacquer never covers them and they show on
     // the model as pale blotches. Fold such a patch back into the lacquer: a connected run of detail pixels that
-    // is clearly brighter than its segment, keeps its hue (within 0.62 rad) and its saturation (0.75..1.25x), is a
-    // patch (at least 24 pixels) and has a soft rim (at least half of the opaque pixels around it are mid-tones
-    // between the paint and the patch). A bright line (the Hot Dog Van's mustard) or an object of its own colour
-    // (the Ice-Cream Van's cone, saturation 1.7x) fails those tests and stays a detail; the ridge pass below still
-    // promotes any seam inside a folded patch.
+    // is clearly brighter than its segment, keeps its hue (within 0.62 rad) and its saturation (0.62..1.30x — a
+    // bright paint's sheen washes out towards white, the Taxi's yellow turning pale, so the paint stays the same
+    // colour only lighter), is a patch (at least 24 pixels) and has a soft rim (at least 36 % of the opaque pixels
+    // around it are mid-tones between the paint and the patch). Neutral colours — the chrome trim, the white
+    // stripes, roundels and panels (saturation under 0.15), which is what the metal ornaments are — never enter;
+    // an object of its own colour (the Ice-Cream Van's cone, saturation 1.7x) fails too, and the ridge pass below
+    // still promotes any seam inside a folded patch.
     {
         std::vector<unsigned char> gloss(count, 0);
         std::vector<unsigned char> glossSeg(count, 0);
@@ -1073,7 +1075,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                         dh = 6.283185307f - dh;
                     }
                     const float satRatio = s.mSat / std::max(0.05f, segSample.mSat);
-                    if (dh >= 0.62f || satRatio < 0.75f || satRatio > 1.25f || s.mVal <= segSample.mVal * 1.08f)
+                    if (dh >= 0.62f || satRatio < 0.62f || satRatio > 1.30f || s.mVal <= segSample.mVal * 1.08f)
                     {
                         continue;
                     }
@@ -1092,7 +1094,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             }
         }
         constexpr int kGlossMinPixels = 24;
-        constexpr float kGlossMinMidRim = 0.5f;
+        constexpr float kGlossMinMidRim = 0.36f;
         std::vector<unsigned char> seen(count, 0);
         std::vector<int> stack;
         for (size_t start = 0; start < count; start++)

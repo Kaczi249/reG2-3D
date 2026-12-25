@@ -8072,3 +8072,10 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   lines and objects of their own colour (the Hot Dog Van's mustard, the Ice-Cream Van's cone) fail those tests.
 - `models3d_draw.cpp`, `BuildCarSheet`: in livery mode the roof's flat colour is always `mLivery.mTop` (the old
   centre-of-roof-band sample `mRoofColour` was the sheen).
+
+### Turn 813 — the gloss window reaches the bright end
+
+- The gloss pass's saturation window is **0.62..1.30×** the segment's (was 0.75..1.25×) and the soft-rim threshold
+  **0.36** (was 0.50): a bright paint's sheen washes out towards white (the Taxi's yellow turning pale) and still
+  folds into the lacquer. The saturation floor 0.15 keeps neutral colours — chrome, white stripes, roundels, panels —
+  out, so the metal ornaments stay details.

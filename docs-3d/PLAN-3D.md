@@ -2663,3 +2663,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `BuildCarSheet` dach w trybie livery zawsze z segmentu `mTop` (stara próbka `mRoofColour` to był refleks).
   Segmentacja bez zmian; detal mediana 35.6 → 30.7 % (Shark 38→17, Eddy 43→22, Dementia Limo 36→16, B-Type 35→20,
   Taxi Xpress 56→45); kompromis: jasny panel Truck Caba (pokrywa z reflektorami) wchodzi w kolor nadwozia.
+- 813: lakier — jasny koniec połysku: okno nasycenia gloss 0.75..1.25× → 0.62..1.30×, próg miękkiego rantu 0.50 →
+  0.36; chrom/biel (neutralne, sat < 0.15) nadal nietknięte. Skrajne przypadki: Taxi 49→45.2% (jasne żółte plamy na
+  masce), Taxi Xpress 44.9→38.6%, U-Jerk 58.2→42.5%, Bulwark 24.9→21.9%, GT-A1 45.8→41.1%, Hot Dog 35.6→29.9%
+  (musztarda i parówka zostają); mediana detalu 30.7 → 30.1%, segmenty bez zmian.
