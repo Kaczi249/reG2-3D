@@ -30916,3 +30916,31 @@ Maurice 62,59,70 (0.23), Arachnid 55,52,61 (0.20), T-Rex 59,57,67 (0.16), agains
 colour (the earlier glass blob and its sheen are gone), the roof tile pixel equals the roof segment colour, and in
 the model viewer the Beamer and T-Rex wear a solid dark blue-grey soft top on the brown bodywork (the models' own
 windscreen / rear-window panes are the only glass left on them).
+
+## Turn 881 — the frame round the folding roof: no more blobs round the cabin
+
+**The user's complaint.** T-Rex in the model viewer after turn 880: "nie no, to trzeba poprawić, nie może być takich
+artefaktów-pixeli przy kabinie jak na tym zdjęciu" — a chain of pale grey-green blobs along the top edge of the
+flat roof and dark blobs round its sides and rear.
+
+**What they were.** Turn 880 lacquered the canopy band itself (the `isClassGlass` component), but the sprite draws
+the soft top as that glass blob wrapped in a 2-5 px ring that is not glass-class and so stayed detail art: the dark
+surround round the glass, the pale sheen along its top edge, the glint line across the rear deck. Sharpened, those
+pixels landed on the plan round the flat roof and the top-down mapping put them on the dome shoulders as a chain of
+blobs. On the T-Rex the ring is one 200-px detail component (rows 16..41, cols 16..42, mean luminance 0.17); on the
+other five it is a strip fused to the body outline component (281 / 321 / 382 / 271 px).
+
+**The fix** (`car_livery.cpp`, `Analyze`, the canopy branch — right after the roof segment is created): walk out
+from the band's own pixels through **detail pixels only**, up to `kFrameReach = 6` steps (8-connected), and take
+every one of them off the detail map — `mLabel = mFillLabel` (the body segment beneath), `mPaint = 255`,
+`mDetail = 0`. Walking only through detail pixels stops the growth at the ring: the body's own art beyond it
+(bonnet scoop, deck stripes, the Tanker's hatch ring) is untouched. The ring wears the **body** lacquer rather than
+the roof colour on purpose — tried roof-coloured first: the ring's own wiggly outline then gave the roof a ragged
+blue-grey fringe spilling over the shoulders, while body lacquer leaves the roof a clean rounded band.
+
+**Measured** (77 sprites, the t880 build against this one, harness on the sprite sources + class maps): detail
+**52 372 → 51 129** (−1 243), paint 145 196 → 146 439 (+1 243); exactly the six soft-top sprites, nothing else:
+Beamer 5 −100, Minx 12 −228, Morton 34 −224, Maurice 35 −263, Arachnid 38 −217, T-Rex 51 −211. Segment colours and
+shares unchanged (T-Rex roof 59,57,67 share 0.16; Beamer 56,55,65 share 0.19). Sheets of cars 5 and 57 re-dumped and
+looked at in the model viewer (`tools/models/modelviewer.py --livery`): the roof is one flat dark blue-grey band, the
+body lacquer runs right up to it, the pale blobs and dark speckles round the cabin are gone.

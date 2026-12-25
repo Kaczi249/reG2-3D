@@ -3069,3 +3069,6 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   nie jest szybą: staje się własnym **segmentem lakieru** (kolor = średnia własnych pikseli taśmy: kołowa średnia
   odcienia, średnie nasycenie i jasność, okno 25..85 percentyla jasności) i płaskim lakierem na planie; `mRoof`
   = ten sam kolor. Detal 54 384 -> 52 372 (-2 012), paint +2 012 — tylko te sześć; `MedianOf` usunięte.
+- 881: ramka wokół miękkiego dachu (6 kroków w głąb pikseli detalu od taśmy) też znika — piksele dostają lakier
+  karoserii (mLabel = mFillLabel, mPaint 255, mDetail 0); detal 52 372 -> 51 129 (-1 243) na tych samych sześciu
+  autach: Beamer 5 -100, Minx 12 -228, Morton 34 -224, Maurice 35 -263, Arachnid 38 -217, T-Rex 51 -211.

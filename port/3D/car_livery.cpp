@@ -2202,6 +2202,49 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                         out.mRoof[1] = roof.mColour[1];
                         out.mRoof[2] = roof.mColour[2];
                         out.mCount++;
+                        // Turn 881: the frame round the canopy is not art either. The sprite draws the soft top as
+                        // a glass blob wrapped in a 2-5 px ring — the dark surround, the pale sheen along its top
+                        // edge, the glint line across the rear deck — and every one of those pixels stayed detail
+                        // art: sharpened, they landed round the flat roof as a chain of pale blobs (the T-Rex
+                        // screenshot). Take the ring too, walking out from the band through detail pixels only, so
+                        // the body's own art beyond the ring is untouched; the ring wears the body's lacquer (its
+                        // fill label), which keeps the roof a clean band instead of a ragged fringe.
+                        constexpr int kFrameReach = 6;
+                        std::vector<int> frontier(members.begin(), members.end());
+                        for (int step = 0; step < kFrameReach && !frontier.empty(); step++)
+                        {
+                            std::vector<int> next;
+                            next.reserve(frontier.size() * 2);
+                            for (size_t f = 0; f < frontier.size(); f++)
+                            {
+                                const int ax = frontier[f] % w;
+                                const int ay = frontier[f] / w;
+                                for (int dy = -1; dy <= 1; dy++)
+                                {
+                                    for (int dx = -1; dx <= 1; dx++)
+                                    {
+                                        const int nx = ax + dx;
+                                        const int ny = ay + dy;
+                                        if (nx < 0 || nx >= w || ny < 0 || ny >= h)
+                                        {
+                                            continue;
+                                        }
+                                        const size_t nb = static_cast<size_t>(ny) * static_cast<size_t>(w) +
+                                                          static_cast<size_t>(nx);
+                                        if (out.mDetail[nb] == 0 || out.mLabel[nb] < segmentCount ||
+                                            out.mFillLabel[nb] >= segmentCount)
+                                        {
+                                            continue;
+                                        }
+                                        out.mLabel[nb] = out.mFillLabel[nb];
+                                        out.mPaint[nb] = 255;
+                                        out.mDetail[nb] = 0;
+                                        next.push_back(static_cast<int>(nb));
+                                    }
+                                }
+                            }
+                            frontier.swap(next);
+                        }
                     }
                     else
                     {

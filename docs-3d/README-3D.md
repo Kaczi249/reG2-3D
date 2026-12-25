@@ -8788,3 +8788,11 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   only the six soft-top cars: Beamer 5, Minx 12, Morton 34, Maurice 35, Arachnid 38, T-Rex 51. Roof colours:
   Beamer 56,55,65; Minx 51,50,58; Morton 62,60,72; Maurice 62,59,70; Arachnid 55,52,61; T-Rex 59,57,67.
 - `MedianOf` (unused since turn 868) removed; `-Wall -Wextra` clean.
+
+### Turn 881 — the ring round the soft-top roof goes with it (car_livery.cpp Analyze)
+
+- on the six canopy sprites the canopy branch of the window pass now also takes the 2-5 px frame ring round the
+  band: a bounded walk (6 steps, 8-connected) outward from the band's pixels through **detail pixels only**, each
+  taken pixel becoming body lacquer (`mLabel = mFillLabel`, `mPaint` 255, `mDetail` 0). The growth stops at the
+  ring, so the body's own art beyond it keeps its detail. Measured (77 sprites): detail 52 372 → 51 129 (−1 243),
+  paint +1 243 — Beamer 5 −100, Minx 12 −228, Morton 34 −224, Maurice 35 −263, Arachnid 38 −217, T-Rex 51 −211.
