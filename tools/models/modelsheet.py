@@ -869,9 +869,14 @@ def main():
         if not args.no_sheets:
             views = []
             scale = model_scale(model["triangles"], args.size)
+            # Turn 823: the views shade with the file's own NORMAL attribute, the way the game draws the model
+            # (models3d.cpp reads it). Per-triangle flat normals made every smooth surface (the loft, the welded
+            # strips, the glass panes) look like a patchwork of flat plates — the sheets showed "blocks" the game
+            # never draws.
             for name, yaw, pitch in VIEWS:
                 image, _scale, _extent = render_view(model["triangles"], [c for _n, c in model["materials"]],
-                                                     yaw, pitch, args.size, scale)
+                                                     yaw, pitch, args.size, scale,
+                                                     vertex_normals=model.get("normals"))
                 views.append((name, Image.fromarray(np.clip(image * 255, 0, 255).astype(np.uint8))))
             front_views.append((stem, views[0][1]))
             summary = "%d tri, %d mat, size %.2f x %.2f x %.2f" % (
@@ -888,7 +893,7 @@ def main():
                 for name, yaw, pitch in VIEWS:
                     image, _scale, _extent = render_view(model["triangles"], [c for _n, c in model["materials"]],
                                                          yaw, pitch, args.size, scale, paint=painter,
-                                                         normals=model["normals"])
+                                                         normals=model["normals"], vertex_normals=model.get("normals"))
                     painted.append((name, Image.fromarray(np.clip(image * 255, 0, 255).astype(np.uint8))))
                 model_sheet(painted, stem + " (sprite)", summary, args.size).save(
                     os.path.join(args.out, "views_%s_tex.png" % stem))

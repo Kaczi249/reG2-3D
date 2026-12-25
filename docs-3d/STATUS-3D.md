@@ -29130,3 +29130,36 @@ the engine wrote the whole font's face again with them (`bil_f1` 5×, `fstyle_f4
 the three `digits_*` engine faces** (before: `bil_f1` 5×, `fstyle_f4` 8×, … in the Polish run alone); the pause menu's
 STEROWANIE / УПРАВЛЕНИЕ / KONTROLLER pages draw every diacritic — Ę, Ł, Ć, Ż, Ś, ą, ę, ł, ż, İ, ı, ğ, ş, ç, ё, ї, є —
 from the face's outline, with the same look as the engine-written faces had (same `PortFontFace::Build`).
+
+## Turn 823 — the "blocks" in the model sheets were the sheet's own flat shading: modelsheet shades with the file's normals now
+
+**The ask** (the user): optimize all models, smooth the bodies, use joined triangles instead of blocks ("korzystaj
+z łączonych trójkątów zamiast wszędzie wpierać kloce ... korzystaj z meshów a nie z brushy"), and the hybrid
+sprite-analysis + procedural-geometry approach (auto reconstruction, no hand templates).
+
+**What was found.**
+- The exported GLB **already** carries smooth normals: the glTF exporter ignores the per-face smooth flag that
+  `quad()`/`box()` set to `False` (a build with every face set smooth writes a byte-identical file — same md5 on the
+  Meteor 047), and the shading comes from `set_sharp_from_angle(40°)` of turn 815: hard edges only where the surface
+  creases by more than 40°, so boxes stay crisp while the loft, the welded strips and the glass panes shade as one
+  surface. `models3d.cpp` reads the file's `NORMAL` attribute, so the game draws these normals.
+- `tools/models/modelsheet.py` rendered its views with **per-triangle flat normals** (`render_view` without
+  `vertex_normals`), so every smooth surface read as a patchwork of flat plates on `views_<model>.png` and
+  `views_<model>_tex.png` — the "blocks" seen in the sheets were the tool's shading, not the geometry.
+
+**The fix.** `modelsheet.py`: both view families pass `vertex_normals=model["normals"]` (the doors sheet stays flat:
+`open_doors` rotates triangles and drops the stitched normals). Meteor 047's sheet now reads as one smooth body.
+
+**Checked and rejected.** Coarser canopy-glass grids (Schmidt 036 / Stinger 046): sharing 0.05 → 0.09 and rows 14 → 10
+save 1 128 triangles on 036 but the glass chords dip under the dome — 60 `car_glass/car_paint` crossings and 108 per
+`car_glass_door_N/car_paint_door_N` — so the grids stay as they are.
+
+**The hybrid pipeline, measured (answer to the user's methodological note).** Everything in the plan is per-car
+measured, nothing hand-drawn: stations + row half widths, sections, glass bands (rows, width, taper, corner rounding,
+split posts, bow), the roof panel width (→ cabin top scale), wheels, lamps, per-panel measured details, door spans +
+kind + hinge + leaf angle, the rim band, the art rect; the builder places cabin/screens exactly on the art's rows
+(`z_of_row`) and the finished mesh is fitted inside the sprite footprint (turn 818). What remains a **table** is the
+side elevation only (`tools/cars/vehicle_types.py` `PROFILES` per vehicle kind: height, sill, belt, win_top, window
+mode; `STYLE_OVERRIDES`; the few `BODY_SHAPES`) — a top-down sprite carries **no height information**, so those
+numbers are class proportions scaled by the car's own measured width/length; every measured extra (roof width,
+screen bands, bonnet length) overrides them where the sprite shows it.

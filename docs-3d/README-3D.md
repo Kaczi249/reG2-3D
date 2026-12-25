@@ -3781,6 +3781,20 @@ from and what the renderer plays:
   the train's panels are slide panels and travel along the flank instead of swinging into the platform.
 * `tools/models/modelsheet.py` applies the same three motions in its `--doors` sheets.
 
+### The shading of the model files: what the game draws vs. what the sheets showed (turn 823)
+
+* The glTF files carry smooth normals computed from the welded mesh (turn 815: `weld_body()` + `set_sharp_from_angle(40°)`
+  — a hard edge only where the surface creases by more than 40°: box corners stay crisp, the loft's arcs and the
+  strips along the body shade as one surface). The per-face `smooth` flag that `quad()`/`box()` set to False does not
+  reach the file: a build with every face marked smooth writes a **byte-identical** GLB (verified on the Meteor 047,
+  same md5), so the sharp-by-angle attribute is the only shading control. `models3d.cpp` reads the file's `NORMAL`
+  attribute (line ~756) — the game has always drawn these normals.
+* **`tools/models/modelsheet.py` now shades its views with the file's own normals** (`render_view(...,
+  vertex_normals=model["normals"])`, both the plain `views_<model>.png` and the sprite-painted `views_<model>_tex.png`).
+  Before it drew per-triangle flat normals, so every smooth surface — the loft, the welded strips, the glass panes —
+  read as a patchwork of flat plates: the "blocks" visible in the sheets were the tool's shading, not the geometry
+  (the doors sheet `views_<model>_doors.png` stays flat: the stitched normals of the turned panels are not kept).
+
 ### Models inside their sprite (turn 818) and the arched windscreen
 
 * **`fit_sprite_bounds(keep_x=0.95, keep_z=0.92)` in `tools/models/blender/build_car.py`** (before `bake_plan_uv`,

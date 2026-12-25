@@ -2750,3 +2750,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `port_FontFaceHasGlyph` w gbh_api.cpp i sprawdzenie w `glyphs.cpp` `GetTexture` — silnik przepisuje twarz tylko, gdy
   plik jej nie ma. Pomiar: biegi pl/ru/uk/tr — w logu już tylko 3 twarze `digits_*` (wcześniej `bil_f1` ×5, `fstyle_f4`
   ×8 w samym PL), wszystkie diakrytyki rysowane z konturu twarzy.
+- 823: cieniowanie — arkusze `modelsheet.py` cieniują teraz normalnymi z pliku (`NORMAL`, tak jak gra); wcześniej
+  płasko na trójkąt, więc gładkie powierzchnie wyglądały na „klocki". Ustalone: eksporter glTF ignoruje flagę
+  `smooth` na ściance (build z wszystkimi ściankami smooth daje identyczny md5), twarde krawędzie ustawia wyłącznie
+  `set_sharp_from_angle(40°)` z t815 — gra od dawna rysuje gładko. Sprawdzone: arkusz 047 wygląda teraz gładko;
+  grubsze siatki szkła canopy (036) odrzucone (szkło wpada w kopułę: 60 + 108 par przecięć).
