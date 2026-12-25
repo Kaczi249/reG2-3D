@@ -1744,10 +1744,14 @@ def helmet(material, sides=24):
     edge = hairline(0.0128, 0.0052, -0.0030, -0.0110, front_a=0.50, temple_a=0.95, side_a=1.45)
     top = 0.0392
     # (t along the dome, section scale, metres off the skull): t < 0 is the rim lip below the edge. A pot helmet is
-    # widest at the rim and rolls in over the crown; the lip stands out further still and the peak (below) only at
-    # the front.
-    rows = ((-0.22, 1.190, 0.0046), (-0.06, 1.230, 0.0056), (0.08, 1.196, 0.0030),
-            (0.28, 1.190, 0.0022), (0.52, 1.206, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018))
+    # widest at the rim and rolls in over the crown.
+    # Turn 889: the flare was a sun hat's. The rim row stood 11 mm proud of the skull at the sides (1.230) and the
+    # peak added 14 mm in front, with its 4.2 mm y-drop pulling the front rim down to 7.0 mm above the head joint —
+    # below the brow (8.8) — so the brows vanished and the profile read as a duckbill. The flare is now 1.18-1.20
+    # (8.5 mm proud at the sides), the peak is 3.6 mm with no drop, and the front rim sits at 11.15 mm (2.4 mm
+    # above the brow strip's top).
+    rows = ((-0.22, 1.180, 0.0032), (-0.06, 1.200, 0.0040), (0.08, 1.185, 0.0028),
+            (0.28, 1.180, 0.0022), (0.52, 1.200, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018))
     ring_vs, ring_pts = [], []
     for t, kk, out in rows:
         pts = []
@@ -1755,8 +1759,8 @@ def helmet(material, sides=24):
             a = 2.0 * math.pi * sidx / sides
             y = edge(a) + (top - edge(a)) * max(t, 0.0) + (t * 0.0075 if t < 0.0 else 0.0)
             hx, hz, zc = skull_at_widest(y)
-            peak = 0.0090 * max(0.0, math.cos(a)) ** 5 * max(0.0, 1.0 - t * 2.5)
-            pts.append(Vector((math.sin(a) * (hx * kk + out), h0 + y - peak * 0.30,
+            peak = 0.0036 * max(0.0, math.cos(a)) ** 5 * max(0.0, 1.0 - t * 2.5)
+            pts.append(Vector((math.sin(a) * (hx * kk + out), h0 + y,
                                zc - math.cos(a) * (hz * kk + out) - peak)))
         ring_pts.append(pts)
         ring_vs.append([vert(gp, "Head") for gp in pts])

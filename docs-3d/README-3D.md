@@ -8841,3 +8841,13 @@ objectIdx + 136 (65 → `obj_201`, 97 → `obj_233`, 102 → `obj_238`), used by
 `code_obj1` 10..14 frames, 16x16 px): a 148-triangle briefcase 0.25 cells across — `pck_brief` / `pck_brief_light`
 leather, `pck_brass` latches, `pck_dark` handle. No new switch; nothing else in the pickup path changed
 (`PICKUP_PX`, `pickup_cells`, the green paint, the spin/hover of `kPropPickup` are as before).
+
+### Turn 889 — the helmet: the flare and the peak
+
+- `build_ped.py` `helmet()`: rows `(-0.22, 1.180, 0.0032), (-0.06, 1.200, 0.0040), (0.08, 1.185, 0.0028),
+  (0.28, 1.180, 0.0022), (0.52, 1.200, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018)` and
+  `peak = 0.0036·cos⁵(a)·(1 − 2.5t)` with no y-drop (was `1.230` / `0.0056` at the rim roll, peak `0.0090` with
+  `−peak·0.30`). The helmet was a mushroom with a duckbill: 11 mm proud of the skull at the sides, 14 mm of peak in
+  front whose 4.2 mm drop put the front rim at 6.97 mm above the head joint — below the brow strip's top (8.8 mm),
+  so the eyebrows were hidden. Now 8.5 mm proud at the sides, a 3.6 mm visor, the front rim at 11.15 mm (2.4 mm
+  above the brow) and the rim's front reach 53.75 → 43.7 mm. Triangles unchanged, coplanar sweep 0 pairs.

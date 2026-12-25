@@ -3115,3 +3115,12 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   podłużnicami), Tank 054 (nieparzyste koło jezdne 0,6 mm głębiej), podłoga wnętrza drzwi 0,6 → 1,2 mm nad podłogą
   kadłuba (067/068/059 vs pasek archu); 17 modeli, tri bez zmian, carcheck 83/0, plan 0,9574, `--intersect` 0,
   `--slivers` 20 514, `--doubles` 0.
+- 889: kask (policyjny/wojskowy, 5 looków na ciele 316). Audyt warstw ubrań w zbliżeniu: rondo kasku było muszlą —
+  pierścień rantu `1.230·skull + 5.6 mm` u boków (35.5 mm przy 24.3 mm czaszki, 11 mm przed nią) i daszek
+  `0.0090·cos⁵(a)·(1−2.5t)` (14 mm na rincie) z obniżeniem `−peak·0.30` (4.2 mm): przedni rant spadał do 6.97 mm nad
+  stawem głowy, **poniżej górnej krawędzi brwi (8.8 mm)** — brwi były schowane pod rantem, oczy ucięte u góry, profil
+  czytał się jak daszek czapki. Teraz pierścienie `(-0.22, 1.180, 0.0032), (-0.06, 1.200, 0.0040), (0.08, 1.185, 0.0028),
+  (0.28, 1.180, 0.0022), (0.52, 1.200, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018)`, daszek `0.0036`, bez
+  obniżenia y: 8.5 mm przed czaszką u boków, rant z przodu na 11.15 mm (2.4 mm nad brwią), zasięg przodu rantu
+  53.75 → 43.7 mm. Trójkąty bez zmian (50 129), z-fighty 0 na pięciu zestawach, buildy 0/1/2, ukryty bieg z testem
+  `TESTPEDMODEL=316 TESTPED=0` — twarz i brwi widoczne pod rantem, kask od tyłu to gładka kopuła.

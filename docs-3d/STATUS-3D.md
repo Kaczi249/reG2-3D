@@ -31222,3 +31222,29 @@ on one plane":
 39 ok (pre-existing `non-manifold 12` on car_001). **17 models** (017 023 024 025 026 027 041 054 058 059 060 066
 067 068 069 085 086), fleet 563 737 tri / 468 479 vert (unchanged — planes moved). 45 pairs left: 017 17, 047 13,
 041/052/069 3, 040 2, 072/073/074 1–2.
+
+## Turn 889 — the steel-pot helmet: the mushroom flare and the duckbill peak off it — the brows and the face are visible under the rim
+
+The close-up sweep took the garment layers the previous turns had not looked at: gloves, watch, helmet, cigarette,
+cargo pockets, duty belt, rolled and short sleeves. Helmets are worn by five looks (blue / green / red / yellow police
+and army — all on the cop body, `ped_looks.hpp`), so the helmet is the one that matters most, and it was wrong:
+
+- **Why.** (1) The rim was a sun hat's: the rim row stood `1.230·skull + 5.6 mm` at the sides — 35.5 mm against the
+  skull's 24.3, 11 mm proud — and `1.190` below it, a bell that flared into the dome. (2) The front peak was
+  `0.0090·cos⁵(a)·(1 − 2.5t)` — 14 mm at the rim row — *and* its `−peak·0.30` y-drop pulled the front rim down
+  4.2 mm: the rim sat at **6.97 mm above the head joint, below the brow strip's top (8.8 mm)**, so the eyebrows were
+  hidden under the rim and the eyes were cut at their upper lid; in profile the peak read as a cap's duckbill (the
+  top view's outline was a teardrop). (3) The underside ring is at `edge − 1.2 mm` (11.6 mm at the front) — above
+  the dipped rim row, so the lip folded down and back.
+- **The fix** (`build_ped.py` `helmet()`): rows `(-0.22, 1.180, 0.0032), (-0.06, 1.200, 0.0040), (0.08, 1.185, 0.0028),
+  (0.28, 1.180, 0.0022), (0.52, 1.200, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018)` — the flare is 1.18–1.20
+  (half width 33.2 mm at the roll against 24.3 of the skull, 8.5 mm proud, was 35.5 / 11.2), the peak `0.0036` (3.6 mm
+  at the rim row, 5.6 with its 1.55 factor) and the y-drop gone. The front rim now sits at **11.15 mm** — 2.4 mm above
+  the brow strip — and the front reach of the rim is 43.7 mm against the old 53.75 (the face is at 29.6).
+- **Measured.** Front reach at the rim 53.75 → 43.7 mm; side half width 35.5 → 33.2 mm; front rim height 6.97 → 11.15 mm
+  above the head joint (brow top 8.8). Triangles unchanged (50 129), vertices 31 259 (build 1); 0 degenerate,
+  0 duplicate, 0 non-manifold; open edges 9 375; coplanar-overlap sweep on the cop, army, hero, tee and mop looks:
+  0 pairs; three builds rebuilt (27 228 faces, no `!!`). Rendered helmet-only in flat grey and the cop look in its
+  colours at six angles before/after (brows visible, the dome a round pot, the peak a small visor); hidden run
+  `REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=0` — `[testped] remap 0 blue police: outfit 0xb4`, the face and brows
+  read under the rim, the dome from behind is a smooth pot.
