@@ -3913,70 +3913,72 @@ def add_roof_lobe(cx, half, height, z0, z1, y_base, material, rows=13, top_scale
         loft_dome(st, lambda *_: material, section_of=sec, offset_x=cx, cap_material=material)
 
 
-def add_bonnet_fenders(deck_y, flank_x, lid_y, z0, z1, x_inner, axle_z, rise_base, rise_peak, proud_min=0.0006,
-                       proud_max=0.013, rows=9, sink=0.050, wall=4):
-    """The two wings beside a bonnet (the Medicar's and the Cop Car's, turn 813): the sprite draws its flank colour
-    in the plan on either side of the bonnet — the tops of the front wings seen from above — so the model swells
-    the body's shoulder there into a pair of wings: each rises out of the bonnet at `x_inner`, crests above the
-    bonnet's own lid (`rise_base` at the ends, `rise_peak` over the axle) and falls away down the body's own flank.
-    `flank_x(z, y)` is that flank's half width and `deck_y(x, z)` the bonnet's lid: the wing's outer face rides
-    `proud` over the flank, so it merges into it with no step, and its top is PAINT under `forced_plan_uv` — the
-    sprite's own drawing of the wing paints it."""
-    if skipped("fenders"):
-        return
-    span = max(abs(z0 - axle_z), abs(z1 - axle_z), 1e-3)
+def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=TUB_CROWN):
+    """`rounded_section`'s ring with its top sculpted into a front wing beside a narrow bonnet (turn 821, the user:
+    the bonnet and the wings of the Medicar and the Cop Car are modelled again in the body's own section instead of
+    standing beams on a flat lid). `base` is the plain section; the points of its upper run (those above the barrel's
+    shoulder) are re-spaced over the wing profile and blended in by `k` (0 leaves the ring untouched): from the
+    shoulder a steep outer wall up to the crest `crest` above the bonnet's lid edge, the inner wall down to the
+    crease at `x_edge_frac` of the half width, and the bonnet's own lid back to the centre (`y_top`). Point count and
+    order are the base's, so the loft stitches the rings together; the normals are rebuilt from the ring's own
+    neighbours."""
+    if k <= 1e-6 or base is None:
+        return base
+    ci = next((i for i, p in enumerate(base) if abs(p[0][0]) < 1e-9), None)
+    if ci is None or ci < 4:
+        return base
+    right = [p[0] for p in base[:ci]]
+    h = max(1e-5, y_top - y_bot)
+    shoulder_y = y_bot + h * 0.46
+    up = [i for i, p in enumerate(right) if p[1] > shoulder_y + 1e-6]
+    if len(up) < 2:
+        return base
+    top_w = max(1e-4, half * ts)
+    x_edge = clamp(half * x_edge_frac, 0.12 * half, 0.86 * half)
+    drop = crown * h
+    y_lid = y_top - drop * (x_edge / top_w)
+    crest_y = max(y_lid + 0.002, y_lid + crest)
 
-    def station_fit(z):
-        bump = max(0.0, math.cos(min(abs(z - axle_z) / span, 1.0) * math.pi * 0.5)) ** 0.6
-        deck = deck_y(x_inner, z)
-        y_top = deck + rise_peak * bump - rise_base * (1.0 - bump)
-        y_low = deck - sink
-        p = proud_min + (proud_max - proud_min) * bump
+    def on_path(path, s_at):
+        segs, total = [], 0.0
+        for a, b in zip(path, path[1:]):
+            d = math.hypot(b[0] - a[0], b[1] - a[1])
+            segs.append((a, b, d))
+            total += d
+        target = clamp(s_at, 0.0, 1.0) * total
+        acc = 0.0
+        for a, b, d in segs:
+            if acc + d >= target - 1e-12:
+                tpos = 0.0 if d < 1e-9 else clamp((target - acc) / d, 0.0, 1.0)
+                return (a[0] + (b[0] - a[0]) * tpos, a[1] + (b[1] - a[1]) * tpos)
+            acc += d
+        return path[-1]
 
-        edge = lid_y(z)
+    targets = [(half * 0.95, lerp(shoulder_y, crest_y, 0.66)), (half * 0.86, crest_y)]
+    rest = len(up) - len(targets)
+    if rest > 0:
+        inner = [(half * 0.86, crest_y), (x_edge, y_lid)]
+        lid = [(x_edge, y_lid), (0.0, y_top)]
+        ni = max(1, rest // 2) if rest > 1 else rest
+        nl = rest - ni
+        targets += [on_path(inner, (j + 1.0) / ni) for j in range(ni)]
+        targets += [on_path(lid, (j + 1.0) / (nl + 1)) for j in range(nl)]
 
-        def x_out(y):
-            fade = clamp((y - y_low) / max(edge - y_low, 1e-5), 0.0, 1.0)
-            return max(0.03, flank_x(z, y) + proud_min + (p - proud_min) * fade ** 1.5)
-
-        return y_low, y_top, x_out
-
-    def ring(z, side, cx):
-        y_low, y_top, x_out = station_fit(z)
-        r_out = min(0.012, max(0.005, (x_out(y_top) - x_inner) * 0.30))
-        pts = []
-        xc = x_out(y_top - r_out)
-        for i in range(wall + 1):
-            y = lerp(y_low, y_top - r_out, i / float(wall))
-            pts.append((x_out(y), y))
-        for k in (1, 2):
-            a = math.pi * 0.5 * k / 3.0
-            pts.append((xc - r_out + r_out * math.cos(a), y_top - r_out + r_out * math.sin(a)))
-        pts.append((x_inner, y_top))
-        pts.append((x_inner, y_low))
-        out = []
-        n = len(pts)
-        for i, (x, y) in enumerate(pts):
-            xp, yp = pts[(i - 1) % n]
-            xn, yn = pts[(i + 1) % n]
-            tx, ty = xn - xp, yn - yp
-            ln = math.hypot(tx, ty) or 1.0
-            out.append(((side * x - cx, y), (side * ty / ln, -side * tx / ln, 0.0), -1))
-        return out
-
-    for side in (-1.0, 1.0):
-        st = []
-        for i in range(rows):
-            z = lerp(z0, z1, i / float(rows - 1))
-            y_low, y_top, x_out = station_fit(z)
-            cx = side * (x_inner + x_out(y_top)) * 0.5
-            st.append((z, (x_out(y_top) - x_inner) * 0.5, y_low, y_top, 0.86))
-        rings = iter([ring(z, side, side * (x_inner + station_fit(z)[2](station_fit(z)[1])) * 0.5)
-                      for z, _h, _yb, _yt, _ts in st])
-        with forced_plan_uv():
-            loft_dome(st, lambda *_: PAINT, cap_material=PAINT,
-                      section_of=lambda half, yb, yt, ts: next(rings),
-                      centre_of=lambda z, _s=side: _s * (x_inner + station_fit(z)[2](station_fit(z)[1])) * 0.5)
+    raw = [[p[0][0], p[0][1], p[2]] for p in base]
+    n_right = len(right)
+    for i, tgt in zip(up, targets):
+        for idx, sign in ((i, 1.0), (ci + 1 + (n_right - 1 - i), -1.0)):
+            raw[idx][0] = lerp(raw[idx][0], sign * tgt[0], k)
+            raw[idx][1] = lerp(raw[idx][1], tgt[1], k)
+    n = len(raw)
+    out = []
+    for i in range(n):
+        xp, yp = raw[(i - 1) % n][0], raw[(i - 1) % n][1]
+        xn, yn = raw[(i + 1) % n][0], raw[(i + 1) % n][1]
+        tx, ty = xn - xp, yn - yp
+        ln = math.hypot(tx, ty) or 1.0
+        out.append(((raw[i][0], raw[i][1]), (ty / ln, -tx / ln, 0.0), raw[i][2]))
+    return out
 
 
 def add_flank_badge(flank, side, z, z_len, y, y_len, material, proud=0.0035, thick=0.008):
@@ -6342,6 +6344,31 @@ def build_threebox():
         _fz = _bonnet[3]
         tub_zs = sorted(set(tub_zs) | {round(lerp(_fz, pontoon_cowl_z, k / 3.0), 5) for k in range(4)})
     tub = [(z, tub_half(z), base, tub_h(z)) for z in tub_zs]
+    # Turn 821 (the user): the Cop Car's bonnet and front wings are modelled in the body's own section. The sprite
+    # (64 x 126 art) draws the bonnet as the white strip down the middle (columns 13..50, 0.58 of the full width)
+    # with the dark-blue wing tops either side, so over the bonnet's rows the tub's top carries a wing each side of
+    # the narrow bonnet lid (`wing_top_section`): the hull keeps its plan, its wheel arches and its flank, and only
+    # the top over the bonnet changes shape.
+    police_wings = style == "police" and shape == "finned_50s"
+    wing_x = 0.58
+    wing_crest = 0.026
+    wing_z0 = stations_z[0] + length * 0.010
+    _ws_rows = (spec.get("glass") or {}).get("windscreen")
+    wing_z1 = ((-length * 0.5 + float(_ws_rows[0]) / float(art_h) * length) if _ws_rows
+               else stations_z[0] + length * 0.32) - length * 0.010
+
+    def wing_k(z):
+        if not police_wings or z <= wing_z0 or z >= wing_z1:
+            return 0.0
+        t = (z - wing_z0) / max(1e-5, wing_z1 - wing_z0)
+        k = min(1.0, t / 0.22, (1.0 - t) / 0.22)
+        return k * k * (3.0 - 2.0 * k)
+
+    def wing_crest_at(z):
+        span = (wing_z1 - z_front_wheel) if z > z_front_wheel else (z_front_wheel - wing_z0)
+        peak = max(0.0, math.cos(clamp((z - z_front_wheel) / max(1e-4, span), -1.0, 1.0) * math.pi * 0.5)) ** 0.55
+        return wing_crest * (0.50 + 0.50 * peak)
+
     def tub_lid_y(x, z):
         """Height of the tub's lid at (x, z) as the loft actually builds it. Over the sinking tail the loft's band
         levels clamp to the tail's top (they are not crowned), so the mesh lid there is flat at the top height; on
@@ -6433,6 +6460,13 @@ def build_threebox():
     # car_paint_door_<n>), and the loft gets a station on every door edge so no face straddles the seam. Turning the
     # door then takes its own piece of the flank with it and leaves an opening — no slab hung on top of the body.
     door_edges = [edge for span in DOORS for edge in (span["z0"], span["z1"])]
+    if police_wings:
+        # The wings change the section's shape ring by ring: stations along the bonnet keep the loft's rows short
+        # enough for the wing to grow out of the nose and melt into the cowl instead of twisting between two far
+        # rings. The arch circle already brings its own ring of stations, and a row a millimetre beside one of them
+        # is a needle triangle (`audit --slivers`): the extra rows keep clear of the arch's band.
+        door_edges = door_edges + [z for z in (lerp(wing_z0, wing_z1, i / 10.0) for i in range(11))
+                                   if abs(z - z_front_wheel) > arch_radius + 0.016]
     tub = with_stations(tub, door_edges)
 
     def tub_material(z, y, n, band, x=0.0):
@@ -6447,13 +6481,20 @@ def build_threebox():
     # A little crown over the bonnet and the boot (and the roof, below): the sprite draws the paint bright down the
     # middle of the panel and darker towards its edges, and a lid that is a sheet of plywood can only pick up a flat
     # colour from the light.
-    tub_used = loft(tub, tub_material, tub_top_scale, arches, extra_levels=flank_levels, crown=TUB_CROWN)
+    def tub_section_of(half, y_bot, y_top, z):
+        radius = min(half * 0.45, (y_top - y_bot) * 0.45)
+        base = rounded_section(half, y_bot, y_top, radius, tub_top_scale, arc=TUB_ARC, extra_levels=flank_levels,
+                               barrel=True, crown=TUB_CROWN)
+        k = wing_k(z)
+        if k <= 1e-6:
+            return base
+        return wing_top_section(base, half, y_bot, y_top, tub_top_scale, k, wing_x, wing_crest_at(z))
+
+    tub_used = loft(tub, tub_material, tub_top_scale, arches, extra_levels=flank_levels, crown=TUB_CROWN,
+                    section_of=tub_section_of)
 
     def tub_ring_section(ring):
-        _rz, half, y_bot, y_top = ring
-        radius = min(half * 0.45, (y_top - y_bot) * 0.45)
-        return rounded_section(half, y_bot, y_top, radius, tub_top_scale, arc=TUB_ARC, extra_levels=flank_levels,
-                               barrel=True, crown=TUB_CROWN)
+        return tub_section_of(ring[1], ring[2], ring[3], ring[0])
     tub_sections = [tub_ring_section(r) for r in (tub_used or [])]
 
     def tub_flank(z, y, outer=False):
@@ -8409,12 +8450,6 @@ def build_threebox():
                 sys.stderr.write("LIP z %.4f half %.4f wall_top %.4f tub_h %.4f\n" % (
                     _z, half_width_at(_z), tub_wall_top(_z), tub_h(_z)))
         add_arch_lips(tub_flank, arches, width, flank_plain=tub_flank_plain)
-        if style == "police":
-            # Turn 813 (the user): the Cop Car's bonnet gets the same wings the Medicar's has — the sprite draws the
-            # dark blue flank colour in the plan on either side of the white bonnet, the tops of the front wings.
-            add_bonnet_fenders(tub_mesh_lid_y, lambda z, y: tub_flank(z, min(y, tub_wall_top(z))), tub_wall_top,
-                               stations_z[0] + length * 0.010, windscreen_base - length * 0.012,
-                               width * 0.292, z_front_wheel, 0.002, 0.024)
     if not pontoon_body:
         add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top,
                          skip_front=fendered_front)
@@ -8922,6 +8957,28 @@ def build_onebox(bus_style=True):
             return lerp(_deck_w[_i], _deck_w[min(stations_count - 1, _i + 1)], _t - _i)
     else:
         half_at_deck = half_width_at
+    # Turn 821 (the user): the Medicar's bonnet and front wings are modelled in the body's own section. The sprite
+    # (64 x 190 art) draws the cream bonnet as a strip down the middle (columns 12..51, 0.60 of the full width) with
+    # the red wing tops either side, so over the bonnet's rows the box's top carries a wing each side of the narrow
+    # bonnet lid (`wing_top_section`) — the front arch, the flank and the plan stay as they were.
+    medicar_wings = style == "medicar"
+    wing_x = 0.60
+    wing_crest = max(0.024, (car_height - base) * 0.090)
+    wing_z0 = stations_z[0] + length * 0.010
+    wing_z1 = (-length * 0.5 + max(0.05, bonnet) * length) - length * 0.014
+
+    def wing_k(z):
+        if not medicar_wings or z <= wing_z0 or z >= wing_z1:
+            return 0.0
+        t = (z - wing_z0) / max(1e-5, wing_z1 - wing_z0)
+        k = min(1.0, t / 0.22, (1.0 - t) / 0.22)
+        return k * k * (3.0 - 2.0 * k)
+
+    def wing_crest_at(z):
+        span = (wing_z1 - z_front_wheel) if z > z_front_wheel else (z_front_wheel - wing_z0)
+        peak = max(0.0, math.cos(clamp((z - z_front_wheel) / max(1e-4, span), -1.0, 1.0) * math.pi * 0.5)) ** 0.55
+        return wing_crest * (0.50 + 0.50 * peak)
+
     stations = [(z, max(0.02, half_at_deck(z) * TUB_NARROW * (1.0 if flatbed else rear_taper(z))),
                  body_bottom, body_top(z))
                 for z in dense_z(top_of=body_top, reach_scale=wheel_scale)]
@@ -8942,6 +8999,12 @@ def build_onebox(bus_style=True):
         # The cab's rake ends at cab_rake: a station line there keeps the side window's top edge (which follows the
         # rake down towards the bonnet) from stepping across the whole pane.
         window_edges.append(cab_rake)
+    if medicar_wings:
+        # A station row every ~4 cm of the bonnet (clear of the arch's own ring of stations: a row beside one of
+        # them is a needle triangle): the wing section grows ring by ring along the bonnet.
+        window_edges = [clamp(t, 0.0, 1.0) for t in window_edges + [
+            (z + length * 0.5) / length for z in (lerp(wing_z0, wing_z1, i / 10.0) for i in range(11))
+            if abs(z - z_front_wheel) > arch_radius + 0.016]]
     stations = with_stations(stations, door_edges + [-length * 0.5 + t * length for t in window_edges])
     if train_join is not None:
         # A station on each side of the gap and at each outer end, so the wagon shells end where the art's outline
@@ -8966,6 +9029,17 @@ def build_onebox(bus_style=True):
     # Rear doors are the loft's own rear cap faces (rear_cap_material), not panels hung behind the body: opening them
     # leaves a real opening in the wall. The dark box inside is the cargo bay seen through that opening.
     have_rear_doors = rear_door_span() is not None
+    def onebox_section_of(half, y_bottom, y_top, z):
+        """The box's own section, with the Medicar's front wings sculpted into the top over the bonnet."""
+        radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
+        base = rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=(TUB_ARC if barrel else 6),
+                               extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
+        k = wing_k(z)
+        if k <= 1e-6:
+            return base
+        return wing_top_section(base, half, y_bottom, y_top, params["top_scale"], k, wing_x, wing_crest_at(z),
+                                crown=0.05)
+
     # A box body gets the same treatment, gentler: the roof and the bonnet crowned by a few percent of the height
     # and the flank swollen a couple of percent at mid height, so the paint catches a gradient along the panel.
     if flatbed:
@@ -9047,7 +9121,8 @@ def build_onebox(bus_style=True):
                                                        crown=0.05, bulge=0.020) or []), key=lambda r: r[0])
     else:
         box_used = loft(stations, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
-                        cap_rear=not have_rear_doors, crown=0.05, bulge=0.020)
+                        cap_rear=not have_rear_doors, crown=0.05, bulge=0.020,
+                        section_of=(onebox_section_of if medicar_wings else None))
 
     def box_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]
@@ -9056,6 +9131,8 @@ def build_onebox(bus_style=True):
             # way up, so the details placed on it (`flank(z, y)`) sit on the slab's own face (turn 658).
             return [((half, y_bottom), (1.0, 0.0), -1), ((half, y_top), (1.0, 0.0), -1),
                     ((-half, y_top), (-1.0, 0.0), -1), ((-half, y_bottom), (-1.0, 0.0), -1)]
+        if medicar_wings:
+            return onebox_section_of(half, y_bottom, y_top, station[0])
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         return rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=8 if barrel else 6,
                                extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
@@ -9319,12 +9396,6 @@ def build_onebox(bus_style=True):
             add_rocker_strip(flank, stations_z[0] + length * 0.05, stations_z[-1] - length * 0.02,
                              base + (car_height - base) * 0.38, 0.014, material=CHROME, offset=0.0026,
                              steps=24, zs=[r[0] for r in (box_used or ())])
-            add_bonnet_fenders(
-                lambda x, z: wall_y_at(wall_polyline(box_used or stations, box_section_of, z), x),
-                lambda z, y: flank(z, min(y, wall_polyline(box_used or stations, box_section_of, z)[-2][1])),
-                lambda z: wall_polyline(box_used or stations, box_section_of, z)[-2][1],
-                stations_z[0] + length * 0.010, -length * 0.5 + bonnet * length - length * 0.012,
-                width * 0.292, z_front_wheel, 0.002, 0.030)
         door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
         add_door_handles(door_flank, belt - (belt - base) * 0.16, door_offset=0.013)
         # The gap at each door's ends, on the body's own flank: a van or a bus carried handles with no line saying

@@ -8158,13 +8158,15 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   **0.36** (was 0.50): a bright paint's sheen washes out towards white (the Taxi's yellow turning pale) and still
   folds into the lacquer. The saturation floor 0.15 keeps neutral colours — chrome, white stripes, roundels, panels —
   out, so the metal ornaments stay details.
-- **Hood wings** (`build_car.py: add_bonnet_fenders`, turn 816): the Medicar (34, `build_onebox`, `style ==
-  "medicar"`) and the Cop Car (12, `build_threebox`, `style == "police"`) carry a wing along each side of the
-  bonnet — a loft whose inner wall stands at `width * 0.292` (the sprite's own bonnet columns 13..50), whose crest
-  rises `rise_peak` (0.030 / 0.024) above the lid over the axle and sinks into the panel at both ends, and whose outer
-  face rides 0.6..13 mm proud of the body's own flank so it merges into it. PAINT under `forced_plan_uv`, so the
-  sprite's flank colour (red on 29, dark blue on 11) paints the wings and the bonnet stays its own colour between
-  them. `REG2_BUILD_SKIP=fenders` leaves them out.
+- **Hood wings** (`build_car.py: wing_top_section`, turn 824 — replaces the turn 816 `add_bonnet_fenders` beams): the
+  Medicar (34, `build_onebox`, `style == "medicar"`) and the Cop Car (12, `build_threebox`, `style == "police"`)
+  sculpt the front wings into the body's own section over the bonnet rows instead of standing a part on the lid:
+  `wing_top_section` re-spaces the section's upper run into a wing profile (steep outer wall, crest `wing_crest`
+  above the bonnet's lid edge, crease at `wing_x` — 0.60 / 0.58 of the half width, the sprite's own bonnet columns —
+  and the bonnet's lid back to the centre), blended in by `wing_k(z)` which fades the wing into the lid at the nose
+  and the cowl. The rings keep the base's point count and order, the loft gets extra stations along the bonnet
+  (clear of the arch's band), and PAINT under the plan uv paints each wing with the sprite's flank colour. The body's
+  plan, wheel arches and flank are untouched (`fit_sprite_bounds` factors unchanged).
 
 ### Turn 817 — the ped model welded, the uv per vertex, and the jacket's neckline
 

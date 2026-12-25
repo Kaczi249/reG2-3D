@@ -29163,3 +29163,35 @@ side elevation only (`tools/cars/vehicle_types.py` `PROFILES` per vehicle kind: 
 mode; `STYLE_OVERRIDES`; the few `BODY_SHAPES`) — a top-down sprite carries **no height information**, so those
 numbers are class proportions scaled by the car's own measured width/length; every measured extra (roof width,
 screen bands, bonnet length) overrides them where the sprite shows it.
+
+## Turn 824 — Medicar (34) and Cop Car (12): the bonnet and front wings modelled again in the body's own section (the turn 816 beams removed)
+
+The user: "wymodeluj maskę i błotniki w medicar i cop car od nowa, dołożyłeś po prostu belki na maskę i wygląda to
+beznadziejnie". The `add_bonnet_fenders` parts from turn 816 stood a separate rounded beam on each shoulder of the
+bonnet; they read as two bars bolted to a flat lid.
+
+- New module helper `wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=TUB_CROWN)`
+  (replaces `add_bonnet_fenders`): takes the plain `rounded_section` ring and re-spaces its upper run (the points above
+  the barrel's shoulder) along the wing profile — a steep outer wall from the shoulder up to the crest `crest` above
+  the bonnet's lid edge (at `0.86` and `0.95` of the half width), the inner wall down to the crease at
+  `x_edge_frac` of the half width, then the bonnet's own crowned lid back to the centre — blended in by `k`.
+  Point count and order are the base's (the loft stitches the rings), and the normals are rebuilt from the ring.
+- **Cop Car (12)** — `build_threebox`: `police_wings = style == "police" and shape == "finned_50s"`, wing over
+  `z` from the nose + 1 % to the windscreen row 0 − 1 %, crease at `wing_x = 0.58` of the half width (the sprite's
+  white bonnet columns 13..50), `wing_crest = 0.026`, fading in/out over 22 % of the wing's length; `tub_section_of`
+  is passed to the tub loft (`section_of=tub_section_of`) and `tub_ring_section` goes through it, `tub_wall_top`
+  stays as it was; extra loft stations along the bonnet (11 rows) keep clear of the arch's own ring of stations.
+- **Medicar (34)** — `build_onebox`: `medicar_wings = style == "medicar"`, crease at `wing_x = 0.60` (the sprite's
+  cream bonnet columns 12..51), `wing_crest = max(0.024, (car_height − base) * 0.090)`, wing from the nose + 1 % to
+  the cowl (`bonnet * length`) − 1.4 %; `onebox_section_of` is the loft's `section_of` and `box_section_of` follows it
+  for the flank details; the same extra stations along the bonnet.
+- The loft rows along the bonnet exist only outside the wheel arch's band (`|z − z_front_wheel| > arch_radius +
+  0.016`): a row a millimetre beside one of the arch circle's own stations is a needle triangle and the first cut
+  doubled the sliver count (cop car `car_paint` 179 vs 158, `car_chrome` 84 vs 68).
+- **Measured.** Faces: Cop Car 4 617 → 4 518, Medicar 4 613 → 4 755; `fit_sprite_bounds` factors unchanged
+  (0.7143 / 0.5197 and 0.4062 / 0.5491); audits on 12 and 34: `--intersect` 0, `--doubles` 0, `--overlaps` 0 / 15
+  (unchanged), slivers 12 `car_paint` 162 `car_chrome` 68 `car_trim` 28 against the base model's 158 / 68 / 20,
+  34 49 / 40 / 70 against 35 / 40 / 60. `carcheck.py` 83/0; plan 12 0.9611 → 0.9608, 34 0.9241 → 0.9234 (fleet mean
+  0.9572 unchanged). Whole-fleet rebuild with the patched builder: only `car_012.glb` and `car_034.glb` differ from
+  HEAD. Hidden run 139 models / 635 471 triangles / 0 failed; test stand (34 sprite 29, 12 sprite 11): the sprite's
+  red / blue wing colour lands on the wing crests and the cream / white bonnet stays between them.

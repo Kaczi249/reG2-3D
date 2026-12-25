@@ -2755,3 +2755,17 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `smooth` na ściance (build z wszystkimi ściankami smooth daje identyczny md5), twarde krawędzie ustawia wyłącznie
   `set_sharp_from_angle(40°)` z t815 — gra od dawna rysuje gładko. Sprawdzone: arkusz 047 wygląda teraz gładko;
   grubsze siatki szkła canopy (036) odrzucone (szkło wpada w kopułę: 60 + 108 par przecięć).
+- 824: Medicar (34) i Cop Car (12) — maska i błotniki wymodelowane od nowa w przekroju nadwozia (belki z t816
+  usunięte): nowy `wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=TUB_CROWN)` —
+  przerabia górny ciąg punktów `rounded_section` na profil błotnika (stroma ściana zewnętrzna od barku do grzbietu
+  `crest` nad krawędzią maski na 0.86 i 0.95 półszerokości, ściana wewnętrzna do zgięcia na `x_edge_frac` półszerokości,
+  potem własna koronowana maska do środka), mieszane przez `k`; liczba i kolejność punktów jak w bazie. Cop Car:
+  `police_wings` (`style == "police" and shape == "finned_50s"`), `wing_x = 0.58`, `wing_crest = 0.026`,
+  `tub_section_of` jako `section_of` loftu tub, `tub_ring_section` przez nią; Medicar: `medicar_wings`,
+  `wing_x = 0.60`, `wing_crest = max(0.024, (car_height − base) * 0.090)`, `onebox_section_of` jako `section_of`
+  loftu i w `box_section_of`. Wygaśnięcie `wing_k` 22 % z każdej strony; dodatkowe stacje na maskę tylko poza pasem
+  arch (`|z − z_front_wheel| > arch_radius + 0.016`) — pierwsza wersja zdwoiła igły (12 `car_paint` 179 vs 158,
+  `car_chrome` 84 vs 68). Pomiar: 12 4 617 → 4 518 ścian, 34 4 613 → 4 755; `fit_sprite_bounds` bez zmian
+  (0.7143/0.5197, 0.4062/0.5491); `--intersect` 0, `--doubles` 0, `--overlaps` 0/15; igły 12 162/68/28 (baza 158/68/20),
+  34 49/40/70 (baza 35/40/60); carcheck 83/0 (plan 12 0.9611 → 0.9608, 34 0.9241 → 0.9234, średnia 0.9572 bez zmian);
+  build floty: tylko `car_012.glb` i `car_034.glb`; ukryty bieg 139 modeli / 635 471 trójkątów / 0 błędów.
