@@ -30664,3 +30664,14 @@ u 0.19–0.77 (cars with a measured catwalk: 0.26–0.56), colour edge strength 
 their 0.36–0.51 → the fallback taper stays. Gate: carcheck **83 / 0**, plan 0.9574, `--intersect` **30**,
 `--overlaps` **373**, `--slivers` **20 514**, `--doubles` 0; fleet 546 356 → **548 624 tri** (+2 268), 450 434 →
 **452 785 vert**.
+
+## Turn 872 — P2: number plates with rounded corners instead of a box (72 cars)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `add_plate` built a `box()` up to 11 x 3 cm with four square corners.
+Now an 8-point rounded rectangle (corner cut 0.5 of the short side) with the cap built by hand (inner rectangle +
+4 corner triangles + 4 edge strips), so the exporter no longer fans an 8-gon: that fan put **2 slivers a plate**
+(`car_lamp` 2-4 a car, a 97 x 5 mm needle, area/longest² 0.018) and pushed `--slivers` 20 514 -> 20 590; with the
+explicit cap it comes to **20 502** (-12). Gate: carcheck **83 / 0**, plan 0.9574, `--intersect` **30**,
+`--overlaps` **373**, `--doubles` 0; 72 models changed, fleet 548 624 -> **550 172 tri** (+1 548), 452 785 ->
+**454 505 vert**. Deferred (measured): rounding the bumper bars' ends (`curved_bumper`) costs ~+48 tris a bar
+(~+4 000 over the fleet) for a close-up-only gain.

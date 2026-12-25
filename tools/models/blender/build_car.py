@@ -5407,7 +5407,31 @@ def add_plate(z, y, material=LAMP, face=1.0, clear_above=None, standoff=0.0):
     plate_h = min(0.030, max(0.018, width * 0.050))
     if clear_above is not None and y - plate_h * 0.5 < clear_above:
         y = clear_above + plate_h * 0.5 + 0.003
-    box((0.0, y, z + face * (0.009 + standoff)), (plate_w, plate_h, 0.008), material)
+    # Turn 872 (plan P2): a plate with rounded corners instead of a box — its outline is an 8-point rounded
+    # rectangle (corner cut 0.5 of the short side) and the cap is built as a rectangle with four corner triangles
+    # and four edge strips: one 8-gon face let the exporter's fan put a 97 x 5 mm needle on it (audit --slivers,
+    # 2 a plate), and the corner strips of a 0.35 cut sat at the very threshold.
+    z0 = z + face * (0.005 + standoff)
+    hw, hh = plate_w * 0.5, plate_h * 0.5
+    cut = min(hw, hh) * 0.5
+    shape = ((-hw + cut, -hh), (hw - cut, -hh), (hw, -hh + cut), (hw, hh - cut),
+             (hw - cut, hh), (-hw + cut, hh), (-hw, hh - cut), (-hw, -hh + cut))
+    inner = ((-hw + cut, -hh + cut), (hw - cut, -hh + cut), (hw - cut, hh - cut), (-hw + cut, hh - cut))
+    back = [V((px, y + py, z0)) for px, py in shape]
+    front = [V((px, y + py, z0 + face * 0.008)) for px, py in shape]
+    mid = [V((px, y + py, z0 + face * 0.008)) for px, py in inner]
+    for i in range(8):
+        j = (i + 1) % 8
+        out = Vector(((back[i].co.x + back[j].co.x) * 0.5, ((back[i].co.y + back[j].co.y) * 0.5) - y, face * 0.5))
+        add_face([back[i], back[j], front[j], front[i]], material, out, smooth=False)
+    cap = Vector((0.0, 0.0, face))
+    for a, b, c, d in ((front[0], front[1], mid[1], mid[0]), (front[2], front[3], mid[2], mid[1]),
+                       (front[4], front[5], mid[3], mid[2]), (front[6], front[7], mid[0], mid[3])):
+        add_face([a, b, c, d], material, cap, smooth=False)
+    for a, b, m in ((front[1], front[2], mid[1]), (front[3], front[4], mid[2]),
+                    (front[5], front[6], mid[3]), (front[7], front[0], mid[0])):
+        add_face([a, b, m], material, cap, smooth=False)
+    add_face([mid[0], mid[1], mid[2], mid[3]], material, cap, smooth=False)
 
 
 def add_front_grille(flank, nose_z, y, material=TRIM, clear_above=None, top=None):

@@ -111,6 +111,15 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    (`add_flank_plate(mirror_wall, …)` w `build_threebox`) — nie ruszane. Koszt: +84 tri na auto × 27 = +2 268 tri.
    Bramka: carcheck 83/0, plan 0.9574, `--intersect` 30 (bez zmian), `--overlaps` 373, `--slivers` 20 514,
    `--doubles` 0.
+   **Tablice rejestracyjne — ZROBIONE w t872** (`add_plate`, 72 modele): płyta 8-punktowego zaokrąglonego
+   prostokąta (cięcie narożnika 0,5 krótszego boku) z czapką zbudowaną ręcznie (prostokąt + 4 trójkąty narożne + 4
+   pasy krawędziowe), zamiast `box()`. Wersja z jednym 8-kątem jako czapką dała **+2 slivery na tablicę** (eksporter
+   trianguluje 8-kąt wachlarzem → igła 97 × 5 mm, `car_lamp` 2–4/auto), a pasy przy cięciu 0,35 siedziały pod
+   progiem `--slivers` (0,0197); cięcie 0,5 i ręczna czapka wracają do **bazy** (20 514 → **20 502 sliverów**, −12).
+   Koszt +1 548 tri / +1 720 vert na flocie. Odłożone z P2 (zmierzone, nie robione): **końce zderzaków** —
+   `curved_bumper` kończy się płaskim wachlarzem; zaokrąglenie końca (pierścienie na |s| 0,72 / 0,86 / 0,94 / 1,0,
+   k 1,0 / 0,93 / 0,80 / 0,55) kosztuje +48 tri na belkę (5 wywołań × 2 = ~166 belek → ~+4 000 tri, +0,7 % floty)
+   za zmianę widoczną tylko z bliska.
 3. **P3 — pusty środek — ZROBIONE w t836.** `door_interior` w `build_tractor` (63, 64: ciemny shell za oboma
    drzwiami kabiny, od `cab_bottom` do `belt` minus 2 cm, podłoga na `loft_bottom_at(cab_used)`, przerwy na
    pierścieniach `cab_ring_z`) i w `build_tank` (54: shell za oboma włazami `hatch`, od `door_y0` do `0.88 *
@@ -12996,3 +13005,23 @@ domyślny `hull_scale` 0,38 → 0,84; R7 zamknięte.
 `--intersect` **30 par na 3 autach** (17: 8, 22: 14, 30: 8 — bez zmian), `--overlaps` **373**, `--slivers`
 **20 514**, `--doubles` **0**, `--doors` czysto. Flota 546 356 → **548 624 tri** (+2 268 = +84 na auto × 27:
 głowa 4 pierścienie × 8 punktów = 24 ściany + czapka 6 trójkątów vs pudełko 12), 450 434 → **452 785 vert**.
+
+### Turn 872 — P2: tablice rejestracyjne z zaokrąglonymi narożnikami zamiast pudełka (72 auta)
+
+Kolejny klocek z P2: `add_plate` stawiał `box()` `plate_w × plate_h × 8 mm` (do 11 × 3 cm) o czterech prostych
+kątach — w zbliżeniu tablica czytała się jak kafelek. Teraz obrys to **8-punktowy zaokrąglony prostokąt** (cięcie
+narożnika `0,5 · min(hw, hh)`) z czapką zbudowaną explicite: prostokąt wewnętrzny + 4 trójkąty narożne + 4 pasy
+krawędziowe, a czapka stoi na `z0 + face·0,008` (płyta 8 mm gruba, jak przedtem).
+
+**Dlaczego czapka jest ręczna (pomiar).** Pierwsza wersja zostawiała 8-kąt jako jedną ścianę (`add_face(list)`) —
+eksporter trianguluje ją wachlarzem z narożnika: **+2 slivery na tablicę** (`car_lamp` 2–4/auto, igła 97 × 5 mm,
+`area / longest²` 0,018 przy progu 0,02; `--slivers` 20 514 → 20 590). Ręczna czapka z cięciem 0,5 daje pasy
+krawędziowe o stosunku 0,5·h/L = 0,03–0,04 (nad progiem) i wraca na bazę: **20 502 slivery** (−12 wobec t871 —
+nietóre auta mają po dwie tablice, przednie i tylne).. Trzecia wersja — czapka 8-kątowa z węższym cięciem 0,35 — też stała pod progiem
+(pasy 0,0197).
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0,9574 — bez zmian), `--intersect` **30 par na 3 autach** (17: 8,
+22: 14, 30: 8 — bez zmian), `--overlaps` **373**, `--slivers` 20 514 → **20 502**, `--doubles` **0**. Zmienione
+**72 modele** (te, które mają tablicę; 11 bez tablicy bez zmian). Flota 548 624 → **550 172 tri** (+1 548),
+452 785 → **454 505 vert** (+1 720). Zoom-render 012 (2 200 px/m): tablica z fazowanymi narożnikami i 8 mm
+grubości zamiast płaskiego kafelka.

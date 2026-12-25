@@ -3025,3 +3025,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   catwalku (dołek 0,10–0,49 przy u 0,19–0,77, krawędź koloru 0,01–0,34; ten sam detektor myli się na autach ze
   zmierzonym catwalkiem). carcheck 83/0, plan 0,9574, `--intersect` 30, `--overlaps` 373, `--slivers` 20 514,
   flota 548 624 tri (+2 268).
+- 872: P2 tablice — `add_plate`: 8-punktowy zaokrąglony prostokąt (cięcie 0,5 krótszego boku) z ręczną czapką
+  (prostokąt + 4 trójkąty narożne + 4 pasy); czapka-8-kąt dawała +2 slivery na tablicę (igła 97 x 5 mm) i 20 590
+  sliverów, ręczna wraca do 20 502. 72 modele, +1 548 tri / +1 720 vert; carcheck 83/0, plan 0,9574, `--intersect` 30,
+  `--overlaps` 373, `--doubles` 0. Odłożone: zaokrąglenie końców zderzaków (~+4 000 tri).
