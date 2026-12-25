@@ -1,6 +1,8 @@
 #include "pass3d.hpp"
 
 #include "reg2_shaders_text.hpp"
+// Turn 831: the world's environment cube map (PortScene::EnvCubeMap) and the shared water map.
+#include "scene_shader.hpp"
 
 #if defined(REG2_VK3D)
 #include "vk3d.hpp"
@@ -1508,6 +1510,28 @@ SkyGradient WeatherSky()
 Sun EffectiveSun()
 {
     Sun sun = sSun;
+    // Turn 831: with the shaders on (MODERN lighting) the 3D view's ambient is ours, not the original's flat
+    // tinted grey: the same brightness the level's own ambient has at this hour (so the picture keeps the level
+    // designer's darkness — and the lamps keep the level's own colours and brightness), coloured by our own light
+    // model: white daylight, the low sun's warm half-light, a cool moonlit night. The GI hemisphere below then
+    // redistributes it (sky above, ground bounce below). The top-down 2D view keeps the original's ambient
+    // (port/src/day_night.cpp). REG2_3D_OWNLIGHT=0 restores the original 3D ambient for an A/B.
+    const char* pOwnLight = getenv("REG2_3D_OWNLIGHT");
+    if (PortLighting::Modern() && !(pOwnLight && *pOwnLight == '0'))
+    {
+        const float day = 1.0f - sNight;
+        const float warm = 4.0f * day * sNight;
+        const float base = (sun.mAmbient.mX + sun.mAmbient.mY + sun.mAmbient.mZ) / 3.0f;
+        const Vec3 nightOwn = {0.90f, 0.99f, 1.18f};
+        const Vec3 dayOwn = {1.00f, 1.00f, 1.00f};
+        const Vec3 duskOwn = {1.12f, 0.99f, 0.84f};
+        const float duskMix = (warm > 1.0f ? 1.0f : warm) * 0.55f;
+        const float r0 = nightOwn.mX + (dayOwn.mX - nightOwn.mX) * day;
+        const float g0 = nightOwn.mY + (dayOwn.mY - nightOwn.mY) * day;
+        const float b0 = nightOwn.mZ + (dayOwn.mZ - nightOwn.mZ) * day;
+        sun.mAmbient = {base * (r0 + (duskOwn.mX - r0) * duskMix), base * (g0 + (duskOwn.mY - g0) * duskMix),
+                        base * (b0 + (duskOwn.mZ - b0) * duskMix)};
+    }
     // The weather darkens the sun's shape (a cloudy noon has no crisp sun on a wall) and the level's own ambient,
     // and never touches the top-down view's: those are the 3D view's own reading of the same level.
     sun.mShadeLo = 1.0f - (1.0f - sun.mShadeLo) * sCurrent.mSunScale;
@@ -1535,6 +1559,34 @@ Sun EffectiveSun()
         sun.mSky = {sun.mSky.mX + 0.16f * flash, sun.mSky.mY + 0.19f * flash, sun.mSky.mZ + 0.26f * flash};
     }
     return sun;
+}
+
+// Turn 831: the environment cube map the world pass reflects through (the water's sky reflection and the tile
+// specular map's sky sheen): the sky gradient the sky pass draws, the sun/moon disc and its glow, and the street's
+// own bounce below the horizon. Rebuilt by PortScene::EnvCubeMap only when the values moved visibly.
+GLuint EnvCubeTexture(const GLFuncs& gl)
+{
+    const Sun sun = EffectiveSun();
+    const SkyGradient sky = WeatherSky();
+    PortScene::EnvCubeParams p;
+    p.mHorizon[0] = sun.mSky.mX;
+    p.mHorizon[1] = sun.mSky.mY;
+    p.mHorizon[2] = sun.mSky.mZ;
+    p.mTop[0] = sky.mTop.mX;
+    p.mTop[1] = sky.mTop.mY;
+    p.mTop[2] = sky.mTop.mZ;
+    // The lower hemisphere: the ground bounce the GI gives a wall, scaled to a dark street and warm by the sun.
+    p.mGround[0] = sun.mAmbient.mX * (sun.mAmbientGround.mX * 0.55f + 0.10f);
+    p.mGround[1] = sun.mAmbient.mY * (sun.mAmbientGround.mY * 0.55f + 0.10f);
+    p.mGround[2] = sun.mAmbient.mZ * (sun.mAmbientGround.mZ * 0.55f + 0.10f);
+    p.mSunDir[0] = sun.mToSun.mX;
+    p.mSunDir[1] = sun.mToSun.mY;
+    p.mSunDir[2] = sun.mToSun.mZ;
+    p.mSunColour[0] = sun.mColour.mX * sun.mStrength * 1.6f;
+    p.mSunColour[1] = sun.mColour.mY * sun.mStrength * 1.6f;
+    p.mSunColour[2] = sun.mColour.mZ * sun.mStrength * 1.6f;
+    p.mCloudCover = sCurrent.mCloudCover;
+    return PortScene::EnvCubeMap(gl, p);
 }
 
 // The weather fog's multiplier: the port's own weather (port/src/weather.cpp) has a density of its own (0 off,

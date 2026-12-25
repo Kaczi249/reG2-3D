@@ -10782,6 +10782,18 @@ def build_tractor():
     cab_sections = [tractor_section_of(r) for r in (cab_used or [])]
     cab_ring_z = [r[0] for r in (cab_used or [])]
 
+    # The cab's dark inside behind the cut-out doors (turn 834, plan P3): the three-box, one-box, cab-box and beetle
+    # bodies all carry this shell — the tractor had none, so through an open door the hull showed straight through
+    # its own closed backfaces. Its top stops under the belt (the doors are cut up to the belt line, and a shell
+    # cut higher would stand in the cab's window band).
+    if side_doors:
+        _t_z0 = min(span["z0"] for span in side_doors)
+        _t_z1 = max(span["z1"] for span in side_doors)
+        _t_top = min(belt, min(cab_top_at(lerp(_t_z0, _t_z1, k / 6.0)) for k in range(7)) - 0.020)
+        door_interior(_t_z0, _t_z1, max(0.02, width * max(cab_factor(0.0), cab_factor(1.0), cab_factor(0.5)) * 0.84),
+                      cab_bottom + (belt - cab_bottom) * 0.06, _t_top, half_at=cab_half_at,
+                      bottom_at=lambda z: loft_bottom_at(cab_used, z), breaks=cab_ring_z)
+
     # The cab's side windows: a layer of its own on the cab flank — each door carries its pane, and the cab's
     # window band outside a door gets the cab's own glass.
     side_y0 = belt + (win_top - belt) * 0.06
@@ -11256,6 +11268,7 @@ def build_tank():
         return PAINT if y > hull_bottom + (car_height - hull_bottom) * 0.18 else TRIM
 
     hull_used = loft(stations, hull_material, 0.86, barrel=False, section_of=hull_section)
+    hull_sections = [hull_section(*r[1:]) for r in (hull_used or ())]
 
     # The pods' ends: two blocks per side per step (the low flank inside the keel's width, the deck out to the pod's
     # outer edge), from the hull's cut to the end plane.
@@ -11298,6 +11311,18 @@ def build_tank():
 
     def hull_half_at_z(z):
         return max(0.02, min(measured_half_at(z), hull_half_cap))
+    # The hull's dark inside behind the two hatches (turn 834, plan P3): the sprite draws the Tank's hatches as an
+    # opening in the hull's own flank, so with the panel open the closed hull showed straight through its culled
+    # backfaces. The shell sits inside the flank between the hatch's bottom and top, on the hull's own floor.
+    _hatch_spans = [span for span in DOORS if span.get("side") and not span.get("rear")]
+    if _hatch_spans:
+        _h_z0 = min(span["z0"] for span in _hatch_spans)
+        _h_z1 = max(span["z1"] for span in _hatch_spans)
+        door_interior(_h_z0, _h_z1, max(0.02, hull_half_cap * 0.84), door_y0, min(door_y1, car_height * 0.88),
+                      half_at=lambda z: hull_half_at_z(z) * 0.96,
+                      width_at=lambda z, y: loft_surface_half(hull_used, hull_sections, z, y),
+                      bottom_at=lambda z: loft_bottom_at(hull_used, z), breaks=[r[0] for r in (hull_used or ())])
+
     # The turret turns: the game keeps its angle on the attached cannon sprite (Car::HandleRoofTurretRotation) and
     # the renderer spins the meshes named as a turret about the dome's own centre (car_paint_turret is the pivot).
     # Its frustum stands on the hull's own top (a cone's bottom ring 12 mm inside it cut the deck, turn 409) and

@@ -555,6 +555,8 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kSetting, PortSettings::kAimAssist, false});
             Add(pItems, n, Item{kSetting, PortSettings::kAimAssistRange, false});
             Add(pItems, n, Item{kSetting, PortSettings::kAimLead, false});
+            // reG2-3D (turn 831): BULLET MAGNET, the shots following the locked body
+            Add(pItems, n, Item{kSetting, PortSettings::kBulletMagnet, false});
             Add(pItems, n, Item{kSetting, PortSettings::kAimView, false});
             Add(pItems, n, Item{kSetting, PortSettings::kShot3D, false});
             Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});

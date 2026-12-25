@@ -135,6 +135,11 @@ struct VulkanTile
     const unsigned int* mBumpPixels;
     int mBumpWidth;
     int mBumpHeight;
+    // Turn 831: the tile's specular map (kPaddedSize x kPaddedSize RGBA8: R specular strength, G gloss, B sky
+    // reflection weight), null when the tile has no art of its own and the Vulkan world pass binds its flat spec.
+    const unsigned int* mSpecPixels;
+    int mSpecWidth;
+    int mSpecHeight;
 };
 // Bumped by every bake that retained the Vulkan data: the Vulkan pass caches its GPU copy against this number.
 unsigned int VulkanGeneration();

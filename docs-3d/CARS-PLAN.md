@@ -87,10 +87,13 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    `arch_lip_faces`): w 047 to 606 quadów (~28 % ścianek: chrom 320, próg 142, usta łuku 96, szczeliny drzwi 48) i
    96 ścian `box()`. Docelowo: pasy wycięte z własnej ściany loftu (albo zadane w sekcji), zderzaki/lampy jako
    wyprofilowane powierzchnie zamiast prostopadłościanów; pełniejsze łączenie w jedną siatkę per materiał.
-3. **P3 — pusty środek.** Wnętrze za drzwiami: jest w `build_threebox`/`build_onebox`/`build_cabbox`/`build_beetle`;
-   **brak** w ciągnikach 63/64 (brak `door_interior` w `build_tractor` — przez otwarte drzwi widać na wylot) i w
-   czołgu 54 (2 włazy `hatch`; sprite rysuje tylko otwarcie w środku sylwetki, a kadłub nie ma wnętrza — włazy
-   nadal skrzydłowe). Użytkownik chce „pusty środek".
+3. **P3 — pusty środek — ZROBIONE w t836.** `door_interior` w `build_tractor` (63, 64: ciemny shell za oboma
+   drzwiami kabiny, od `cab_bottom` do `belt` minus 2 cm, podłoga na `loft_bottom_at(cab_used)`, przerwy na
+   pierścieniach `cab_ring_z`) i w `build_tank` (54: shell za oboma włazami `hatch`, od `door_y0` do `0.88 *
+   car_height`, ściany po `loft_surface_half(hull_used, hull_sections)`, podłoga na kadłubie). Widać w arkuszu
+   `--doors` ciągników (wcześniej przez otwarte drzwi widać na wylot); 0 par `--intersect`; koszt: +220 trójkątów,
+   +256 wierzchołków na flocie, +108 sliverów (car_trim — szerokie cienkie czworokąty podłogi/sufitu shellu, tak
+   samo liczone u innych nadwozi).
 4. **P4 — drzwi na masce/bagażniku.** 24 drzwi wychodzą poza zmierzony pas kabiny; więcej niż 3 cm tylko
    **26 Hot Dog Dummy 3 (0.140)** i **85 Hot Dog Dummy 4 (0.139)** — losują sprite 20 przeskalowany własną tabelą,
    a pas kabiny zmierzono na ich przeskalowanej sztuce (windscreen na 0.34 długości, gdy sprite ma 0.16) → drzwi
@@ -12364,5 +12367,29 @@ base (-0.022) made 040 6 → 8 plus paint/trim on 049/062. Reverted; stays open 
 vertices), `carcheck.py` **83 / 0** (plan mean 0.9572), `--doors` clean, overhang 0/83, `--doubles` 0, `--overlaps`
 357, `--intersect` 58 pairs on 4 cars (17: 16, 22: 16, 30: 16, 40: 10 — unchanged from t831), `--slivers` 20 629,
 `test_build_car.py` 39 ok + the one pre-existing non-manifold `FAILED` (12, identical on HEAD).
+
+
+
+### Turn 836 — P3: the dark inside behind the tractors' doors and the Tank's hatches
+
+The plan's P3 ("pusty środek"): the three-box, one-box, cab-box and beetle bodies all carried a `door_interior`
+shell; `build_tractor` (63 Truck Cab, 64 Truck Cab SX) and `build_tank` (54) did not — through an open door the
+closed hull's culled backfaces let the view go straight through the truck.
+
+**build_tractor.** After the cab loft: `door_interior` over the side doors' spans, from `cab_bottom + 6 %` of the
+belt rise up to `min(belt, cab top - 0.020)`, `half_at=cab_half_at`, floor on `loft_bottom_at(cab_used, z)`, with
+the cab's own ring z's as `breaks`. The sheet's `--doors` view of 63 now shows the dark inside where it showed
+through before (4 360 changed pixels in the 12-view sheet; the chrome fuel tank still covers the lower half of the
+doorway). 63: 11 663 → 11 739 triangles, 64: 11 779 → 11 855.
+
+**build_tank.** The Tank's two `hatch` doorways are cut in the hull's own flank; the hull got `hull_sections` and a
+`door_interior` shell from `door_y0` to `0.88 * car_height`, walls following `loft_surface_half(hull_used,
+hull_sections, z, y)` (a plain vertical wall cut the rounded hull: 78 `car_paint/car_trim` pairs without it), floor
+on the hull's own bottom, breaks on the hull's rings. 54: 5 258 → 5 326 triangles.
+
+**Numbers.** All 83 rebuilt. Fleet 553 710 → **553 930 triangles**, 458 855 → **459 111 vertices**. `carcheck.py`
+83 / 0 (plan mean 0.9572), `--doors` clean, overhang 0/83, `--doubles` 0, `--overlaps` 357, `--intersect` 58 pairs
+on 4 cars (unchanged: 17, 22, 30, 40), `--slivers` 20 629 → **20 737** (+108, all `car_trim`: the shell's wide thin
+floor/ceiling quads — the same kind of quad the other bodies' interiors already contribute).
 
 

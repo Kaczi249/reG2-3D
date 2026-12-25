@@ -247,6 +247,9 @@ bool ReflectionPass();
 bool ReflectionAvailable();
 void SetReflectionAvailable(bool on);
 GLuint ReflectionTexture();
+// Turn 831: the environment cube map the world pass binds on unit 14 (PortScene::EnvCubeMap): the sky around the
+// map, the sun/moon disc and the ground's bounce, refreshed from this frame's sun and weather values.
+GLuint EnvCubeTexture(const GLFuncs& gl);
 // Clip plane for the reflection pass: `on` with the world height under which a fragment is dropped (the water
 // surface itself must not reflect itself into the mirror target).
 void SetReflectionClip(bool on, float z);

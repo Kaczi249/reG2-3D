@@ -130,6 +130,8 @@ enum Id
     kAimLead,
     kAimView,
     kShot3D,
+    // reG2-3D (turn 831): BULLET MAGNET — the player's shots on a locked body steer onto it in flight (shot3d.cpp)
+    kBulletMagnet,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -288,6 +290,9 @@ bool AimView();
 // reG2-3D (turn 806): 3D SHOTS: the player's shots on foot in the TPP view climb to the target's level
 // (port/src/shot3d.cpp).
 bool Shot3D();
+// reG2-3D (turn 831): BULLET MAGNET: a shot at the aim assist's locked body steers onto it in flight and reaches it
+// (port/src/shot3d.cpp).
+bool BulletMagnet();
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM: with CLASSIC controls the player on foot in the 2D view faces
 // the mouse pointer (twin_stick.cpp).
 bool MouseAim();

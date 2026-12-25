@@ -199,7 +199,8 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (turn 779): the reticle's own look
                                        L"RETICLE",
                                        // reG2-3D (turn 806): the 3D view's aiming
-                                       L"AIM ASSIST", L"AIM ASSIST RANGE", L"AIM LEAD", L"AIM VIEW", L"3D SHOTS"};
+                                       // reG2-3D (turn 831): BULLET MAGNET (port/src/shot3d.cpp)
+                                       L"AIM ASSIST", L"AIM ASSIST RANGE", L"AIM LEAD", L"AIM VIEW", L"3D SHOTS", L"BULLET MAGNET"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1127,6 +1128,16 @@ const Translation kTranslations[] = {
     {L"CLOSE", NULL, "r2_571", {L"PROCHE", L"NAH", L"VICINO", L"CERCA"}},
     // reG2-3D (turn 828): MODE's middle value, the port's own defaults
     {L"RE-G2", NULL, "r2_572", {L"RE-G2", L"RE-G2", L"RE-G2", L"RE-G2"}},
+    // reG2-3D (turn 831): BULLET MAGNET, the aim assist's new switch and its two helps
+    {L"BULLET MAGNET", NULL, "r2_574", {L"AIMANT A BALLES", L"KUGELMAGNET", L"MAGNETE PROIETTILI", L"IMAN DE BALAS"}},
+    {L"YOUR SHOTS FOLLOW THE LOCKED BODY THROUGH THE AIR AND REACH IT, EVEN WHEN IT TURNS", NULL, "r2_575",
+     {L"VOS TIRS SUIVENT LE CORPS VERROUILLE DANS LES AIRS ET L'ATTEIGNENT, MEME S'IL TOURNE",
+      L"DEINE SCHUESSE FOLGEN DEM GESPERRTEN KÖRPER DURCH DIE LUFT UND ERREICHEN IHN, AUCH WENN ER SICH DREHT",
+      L"I TUOI COLPI SEGUONO IN ARIA IL CORPO AGGANCIATO E LO COLPISCONO, ANCHE SE CAMBIA DIREZIONE",
+      L"TUS DISPAROS SIGUEN POR EL AIRE AL CUERPO FIJADO Y LO ALCANZAN, AUNQUE GIRE"}},
+    {L"YOUR SHOTS FLY STRAIGHT FROM THE GUN", NULL, "r2_576",
+     {L"VOS TIRS PARTENT DROIT DEVANT LE CANON", L"DEINE SCHUESSE FLIEGEN GERADE AUS DER WAFFE",
+      L"I TUOI COLPI VOLANO DRITTI DALLA PISTOLA", L"TUS DISPAROS VUELAN RECTOS DESDE EL ARMA"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1291,6 +1302,9 @@ const char* ScreenName(Id id)
             return "port_aim_view";
         case kShot3D:
             return "port_shot_3d";
+        // reG2-3D (turn 831): the aim assist's BULLET MAGNET
+        case kBulletMagnet:
+            return "port_bullet_magnet";
         case kVibration:
             return "port_vibration";
         case kBlood:
@@ -1769,7 +1783,7 @@ const PresetValue kModeValues[] = {
     {kReticle, {0, 1, 1}},             {kAimCamera, {0, 1, 1}},      {kStrafeAnimation, {0, 1, 1}},
     // reG2-3D (turn 806): the 3D view's aiming; MODERN reaches farthest with the assist
     {kAimAssist, {0, 1, 1}},           {kAimAssistRange, {0, 1, 2}}, {kAimLead, {0, 1, 1}},
-    {kAimView, {0, 1, 1}},             {kShot3D, {0, 1, 1}},
+    {kAimView, {0, 1, 1}},             {kShot3D, {0, 1, 1}},         {kBulletMagnet, {0, 1, 1}},
     // reG2-3D (turn 806): CLASSIC tank controls, RE-G2 and MODERN the keyboard-and-mouse / pad hybrid
     {kControls, {kControlsClassic, kControlsHybrid, kControlsHybrid}},
     // reG2-3D: play, the saves and the gore
@@ -2285,7 +2299,8 @@ Id Requirement(Id id)
     {
         return kView3D;
     }
-    if (id == kAimAssistRange || id == kAimLead)
+    // reG2-3D (turn 831): BULLET MAGNET needs the assist's lock (it steers the shots onto the locked body)
+    if (id == kAimAssistRange || id == kAimLead || id == kBulletMagnet)
     {
         return kAimAssist;
     }
@@ -2419,6 +2434,12 @@ bool AimView()
 bool Shot3D()
 {
     return Screen(kShot3D) != 0;
+}
+
+// reG2-3D (turn 831): the aim assist's BULLET MAGNET (port/src/shot3d.cpp): a shot at a locked body steers onto it
+bool BulletMagnet()
+{
+    return Screen(kBulletMagnet) != 0;
 }
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM (HYBRID uses it whenever the keyboard and mouse are the device)
 bool MouseAim()
@@ -2815,6 +2836,10 @@ const wchar_t* Help(Id id)
         case kShot3D:
             return Screen(id) ? L"YOUR SHOTS CLIMB AND DROP WITH THE AIM, ONTO A ROOF, A RAMP OR A BRIDGE"
                               : L"YOUR SHOTS FLY ON YOUR OWN LEVEL";
+        // reG2-3D (turn 831): the aim assist's BULLET MAGNET
+        case kBulletMagnet:
+            return Screen(id) ? L"YOUR SHOTS FOLLOW THE LOCKED BODY THROUGH THE AIR AND REACH IT, EVEN WHEN IT TURNS"
+                              : L"YOUR SHOTS FLY STRAIGHT FROM THE GUN";
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, its help and the why of its needing CLASSIC controls
         case kMouseAim:
             return Hybrid() ? L"HYBRID USES MOUSE AIM WITH THE KEYBOARD AND MOUSE"
@@ -3565,6 +3590,7 @@ void Change(Id id, s32 delta)
         case kAimLead:
         case kAimView:
         case kShot3D:
+        case kBulletMagnet: // reG2-3D (turn 831)
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
             break;
         case kAimAssistRange:

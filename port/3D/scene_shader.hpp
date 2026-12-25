@@ -31,6 +31,29 @@ GLuint WaterSpecularMap(const GLFuncs& gl);
 // pass, port/3D/vk3d.cpp): generated once, the same noise and the same encoding the GL texture holds.
 void WaterSpecularPixels(int* pSize, std::vector<unsigned char>* pPixels);
 
+// Turn 831: the world's environment cube map — the sky around the map (horizon/zenith gradient, sun or moon glow,
+// the ground's own bounce below the horizon), generated on the CPU from the frame's sun and weather values and
+// uploaded as a GL cube map with a mip chain (the mip level is the roughness blur). The water's sky reflection and
+// the world's glossy surfaces (the tile specular map) sample it. kEnvCubeUnit is the unit the world pass binds it to.
+const int kEnvCubeUnit = 14;
+
+struct EnvCubeParams
+{
+    float mHorizon[3];
+    float mTop[3];
+    float mGround[3];     // the lower hemisphere's colour (the street's own bounce), already in colour units
+    float mSunDir[3];
+    float mSunColour[3];  // the sun/moon disc's colour, pre-scaled by its strength
+    float mCloudCover;
+};
+
+// The cube faces' pixels (six RGBA8 faces, size x size, +X -X +Y -Y +Z -Z, GL cube map layout) for one parameter set.
+void EnvCubePixels(const EnvCubeParams& params, int size, std::vector<unsigned char>* pPixels);
+
+// Uploads (or refreshes, when the frame's values moved) the cube map and leaves it bound on the current unit.
+// `pChanged` reports whether the texture was regenerated; 0 when GL refused the texture.
+GLuint EnvCubeMap(const GLFuncs& gl, const EnvCubeParams& params, bool* pChanged = nullptr);
+
 // `body` with the SCENE_CORE marker replaced by the core (unchanged when the marker is absent).
 std::string WithCore(const std::string& body);
 } // namespace PortScene

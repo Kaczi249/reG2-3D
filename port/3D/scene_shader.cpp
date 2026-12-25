@@ -32,7 +32,9 @@ const char* CoreGlsl()
 // The tileable water specular map's pixels: R/G a ripple normal, B the specular intensity, A a crest mask.
 void WaterSpecularPixels(int* pSize, std::vector<unsigned char>* pPixels)
 {
-    const int size = 128;
+    // Turn 831: 256 texels and a fifth octave (73 waves a page) — the 128 map's finest wavelets went soft at the
+    // water's own sampling scales, which is what left the surface looking like smooth plastic under the glint.
+    const int size = 256;
     // A tileable height field built from isotropic value noise (periodic over the page), not from directional sine
     // trains: sine harmonics lay parallel crest lines across the whole surface and read as diagonal stripes, while
     // layered noise gives closed, disordered wavelets that look like a choppy sheet instead. The derivative is the
@@ -61,9 +63,9 @@ void WaterSpecularPixels(int* pSize, std::vector<unsigned char>* pPixels)
         const double b = rand01(x0, y1, seed) * (1.0 - fx) + rand01(x1, y1, seed) * fx;
         return (a * (1.0 - fy) + b * fy) - 0.5;
     };
-    const double freqs[4] = {5.0, 11.0, 23.0, 41.0};
-    const double amps[4] = {1.00, 0.55, 0.30, 0.16};
-    const double ampSum = 2.01;
+    const double freqs[5] = {5.0, 11.0, 23.0, 41.0, 73.0};
+    const double amps[5] = {1.00, 0.56, 0.32, 0.18, 0.10};
+    const double ampSum = 2.16;
     std::vector<float> height(static_cast<size_t>(size) * size);
     for (int y = 0; y < size; y++)
     {
@@ -72,7 +74,7 @@ void WaterSpecularPixels(int* pSize, std::vector<unsigned char>* pPixels)
             const double u = (x + 0.5) / size;
             const double v = (y + 0.5) / size;
             double h = 0.0;
-            for (int o = 0; o < 4; o++)
+            for (int o = 0; o < 5; o++)
             {
                 h += amps[o] * noiseAt(u, v, static_cast<int>(freqs[o]), 101u + static_cast<unsigned int>(o) * 37u);
             }
@@ -140,6 +142,144 @@ GLuint WaterSpecularMap(const GLFuncs& gl)
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     gl.glGenerateMipmap(GL_TEXTURE_2D);
+    return sTexture;
+}
+
+namespace
+{
+float EnvClamp(float v)
+{
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
+float EnvSmooth(float a, float b, float x)
+{
+    const float t = EnvClamp((x - a) / (b - a));
+    return t * t * (3.0f - 2.0f * t);
+}
+} // namespace
+
+void EnvCubePixels(const EnvCubeParams& params, int size, std::vector<unsigned char>* pPixels)
+{
+    if (size < 4)
+    {
+        size = 4;
+    }
+    pPixels->resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 6u * 4u);
+    const float cloudDim = 1.0f - 0.22f * EnvClamp(params.mCloudCover);
+    for (int face = 0; face < 6; face++)
+    {
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                // GL cube map conventions: +X (1,-t,-s), -X (-1,-t,s), +Y (s,1,t), -Y (s,-1,-t), +Z (s,-t,1),
+                // -Z (-s,-t,-1), s/t the face texel in [-1,1] (row 0 is v = 0, the bottom of the face).
+                const float s = 2.0f * (x + 0.5f) / static_cast<float>(size) - 1.0f;
+                const float t = 2.0f * (y + 0.5f) / static_cast<float>(size) - 1.0f;
+                float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+                switch (face)
+                {
+                case 0: dx = 1.0f, dy = -t, dz = -s; break;
+                case 1: dx = -1.0f, dy = -t, dz = s; break;
+                case 2: dx = s, dy = 1.0f, dz = t; break;
+                case 3: dx = s, dy = -1.0f, dz = -t; break;
+                case 4: dx = s, dy = -t, dz = 1.0f; break;
+                default: dx = -s, dy = -t, dz = -1.0f; break;
+                }
+                const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+                dx /= len;
+                dy /= len;
+                dz /= len;
+                // The sky dome's gradient: horizon at the horizon, zenith at the top, on the sky view's own curve.
+                const float up = dz > 0.0f ? dz : 0.0f;
+                const float k = powf(up, 0.60f);
+                float r = params.mHorizon[0] + (params.mTop[0] - params.mHorizon[0]) * k;
+                float g = params.mHorizon[1] + (params.mTop[1] - params.mHorizon[1]) * k;
+                float b = params.mHorizon[2] + (params.mTop[2] - params.mHorizon[2]) * k;
+                // The sun or moon: a tight disc, its halo and the broad forward glow around it (the sky program's
+                // own lobes), so the reflection carries a bright patch towards the light and a soft sheen elsewhere.
+                const float sd = dx * params.mSunDir[0] + dy * params.mSunDir[1] + dz * params.mSunDir[2];
+                if (sd > 0.0f)
+                {
+                    const float disc = powf(sd, 220.0f) * 0.85f + powf(sd, 18.0f) * 0.14f + powf(sd, 4.0f) * 0.030f;
+                    r += params.mSunColour[0] * disc;
+                    g += params.mSunColour[1] * disc;
+                    b += params.mSunColour[2] * disc;
+                }
+                r *= cloudDim;
+                g *= cloudDim;
+                b *= cloudDim;
+                // Below the horizon the street's own bounce stands in for the city: a darkening toward the ground
+                // colour just under the horizon, so a grazing reflection at the water's edge reads as the quay.
+                if (dz < 0.0f)
+                {
+                    const float w = EnvSmooth(0.0f, -0.22f, dz);
+                    r += (params.mGround[0] - r) * w;
+                    g += (params.mGround[1] - g) * w;
+                    b += (params.mGround[2] - b) * w;
+                }
+                unsigned char* p = &(*pPixels)[((static_cast<size_t>(face) * size + y) * size + x) * 4u];
+                p[0] = static_cast<unsigned char>(EnvClamp(r) * 255.0f + 0.5f);
+                p[1] = static_cast<unsigned char>(EnvClamp(g) * 255.0f + 0.5f);
+                p[2] = static_cast<unsigned char>(EnvClamp(b) * 255.0f + 0.5f);
+                p[3] = 255;
+            }
+        }
+    }
+}
+
+GLuint EnvCubeMap(const GLFuncs& gl, const EnvCubeParams& params, bool* pChanged)
+{
+    static GLuint sTexture;
+    // Regenerated only when the frame's light values moved by a visible amount: the sun and the clock are eased
+    // every frame, so an exact compare would rebuild the cube every frame. Quantised to 1/64 the sky changes a
+    // handful of times through a whole day.
+    static int sQuantised[16];
+    static bool sHasLast;
+    const int size = 64;
+    if (pChanged)
+    {
+        *pChanged = false;
+    }
+    const float values[16] = {params.mHorizon[0], params.mHorizon[1], params.mHorizon[2],
+                              params.mTop[0],     params.mTop[1],     params.mTop[2],
+                              params.mGround[0],  params.mGround[1],  params.mGround[2],
+                              params.mSunDir[0],  params.mSunDir[1],  params.mSunDir[2],
+                              params.mSunColour[0], params.mSunColour[1], params.mSunColour[2], params.mCloudCover};
+    int quantised[16];
+    for (int i = 0; i < 16; i++)
+    {
+        quantised[i] = static_cast<int>(floorf(values[i] * 64.0f + 0.5f));
+    }
+    if (sTexture && sHasLast && memcmp(sQuantised, quantised, sizeof(quantised)) == 0)
+    {
+        return sTexture;
+    }
+    std::vector<unsigned char> pixels;
+    EnvCubePixels(params, size, &pixels);
+    if (!sTexture)
+    {
+        gl.glGenTextures(1, &sTexture);
+    }
+    gl.glBindTexture(GL_TEXTURE_CUBE_MAP, sTexture);
+    const size_t faceBytes = static_cast<size_t>(size) * static_cast<size_t>(size) * 4u;
+    for (int face = 0; face < 6; face++)
+    {
+        gl.glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                        &pixels[faceBytes * static_cast<size_t>(face)]);
+    }
+    gl.glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    gl.glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    memcpy(sQuantised, quantised, sizeof(quantised));
+    sHasLast = true;
+    if (pChanged)
+    {
+        *pChanged = true;
+    }
     return sTexture;
 }
 

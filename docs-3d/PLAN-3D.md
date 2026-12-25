@@ -2833,3 +2833,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (24 elementy / 815 px w 9 sprite'ach; Taxi 44.5 → 35.1 %, Hot Dog 28.7 → 21.5 %, Taxi Xpress 36.9 → 35.0 %; emblemat
   czaszki 30x24, wysięgnik 58x80 i musztarda Hot Doga zostają), arkusz 16x (881x1341 na Taxi), bez rozmycia lakieru w
   ścieżce livery → budowa 146 → 66 ms; nowy przełącznik `REG2_3D_CARGLOSSDBG`.
+- 835: water more realistic (256² 5-octave ripple map, 4 warp layers + 3 swells, facet-grid sun glitter, crest foam, backlit scatter, sharper fresnel), the map's own specular map (`PortTileRelief::mSpec`, GL+Vulkan) and environment cube map (`PortScene::EnvCubeMap`, GL world unit 14; water + glossy tiles + puddles), and our own 3D lighting under the shaders (`SceneFaceShade` unshaded in modern, `EffectiveSun` own ambient at the level's brightness with our tint; `REG2_3D_OWNLIGHT=0` A/B) — lamps keep the level's colours/brightness, 2D unchanged; measured baseline t833: water day |diff| 18.4, street day +28 %, night +17 %.
+- 836: P3 „pusty środek" — `door_interior` w `build_tractor` (63/64: shell za drzwiami kabiny, widać w arkuszu
+  `--doors`) i w `build_tank` (54: shell za włazami `hatch`, ściany po `loft_surface_half(hull_used,
+  hull_sections)`); flota 553 930 trójkątów / 459 111 wierzchołków (+220 / +256), slivery 20 629 → 20 737 (+108
+  w car_trim — cienkie czworokąty podłogi/sufitu shellu); bramka bez zmian (carcheck 83/0, intersect 58,
+  overlaps 357). Pełny wpis w `docs-3d/CARS-PLAN.md`.

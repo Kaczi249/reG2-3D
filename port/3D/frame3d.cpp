@@ -5597,16 +5597,15 @@ const int kAimPeds = 64;
 const float kAimLockAngle = 0.20f;
 const float kAimLockRange = 10.0f;
 // reG2-3D (turn 782): once a body is locked it stays locked through a wider keep cone and a little more reach, so the
-// aim does not flick between two bodies at the edge of the cone; the lock point glides onto the body over
-// kAimLockEaseTau seconds instead of jumping there, which is what made the assist feel stiff.
+// aim does not flick between two bodies at the edge of the cone.
 const float kAimKeepAngle = 0.34f;
 const float kAimKeepRange = 13.0f;
-const float kAimLockEaseTau = 0.08f;
 // reG2-3D (turn 806): the most a crosshair-aimed shot climbs or drops for each cell it travels (1.2, about 50 degrees)
 const float kAimShotsMaxSlope = 1.2f;
-// The lead is capped at this many cells ahead of a running body (a slow bullet over a long shot must not ask for the
-// moon).
-const float kAimLeadMax = 2.5f;
+// reG2-3D (turn 831): the lead is capped at this many cells ahead of a running body (was 2.5: a body at full pelt at the
+// far end of the assist is 4 cells ahead by the time the bullet gets there, so the cap clipped the lead — but a slow
+// bullet over a long shot must not ask for the moon either).
+const float kAimLeadMax = 4.5f;
 AimPed sAimPeds[kAimPeds];
 int sAimPedCount;
 float sAimLockX, sAimLockY, sAimLockZ;
@@ -5618,9 +5617,6 @@ Ped* sAimLockPed; // reG2-3D (turn 775): the locked body itself, for the shot's 
 bool sAimLockScreenValid;
 bool sAimLocked;
 int sAimLockClass = -1;
-// reG2-3D (turn 782): the eased lock point (sAimLockX/Y/Z follow it), so the body and the reticle glide onto a body.
-float sAimLockEaseX, sAimLockEaseY, sAimLockEaseZ;
-bool sAimLockEaseValid;
 } // namespace
 
 // reG2-3D (turn 775): the class of a body for the aim assist (see AimPed): 0 an aggressor, 1 armed, 2 the rest.
@@ -5769,7 +5765,6 @@ static void ResetAimedCar()
     sAimLockScreenValid = false;
     sAimLockClass = -1;
     sAimLockPed = nullptr;
-    sAimLockEaseValid = false;
     sAimSlope = 0.0f;
     sSpritesSeen.clear();
     sRiders.clear();
@@ -5883,7 +5878,6 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         !PortSettings::AimAssist() || getenv("REG2_3D_NOAIMASSIST"))
     {
         sAimPedCount = 0;
-        sAimLockEaseValid = false;
         return;
     }
     // reG2-3D (turn 806): AIM ASSIST RANGE: CLOSE (0.7), NORMAL (1.0) or FAR (1.4) of the lock and keep reach and cone
@@ -5959,8 +5953,10 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     {
         const AimPed& per = sAimPeds[best];
         const float chest = per.mZ + per.mHeight * 0.55f;
-        // reG2-3D (turn 779): the lead — the game's bullets are slow, so a body on the move is aimed where it will be
-        // when the bullet gets there (its velocity times the flight time), never more than kAimLeadMax cells ahead.
+        // reG2-3D (turn 779, turn 831): the lead — the game's bullets are slow (0.2 of a cell a step), so a body on
+        // the move is aimed where it will be when the bullet gets there: the flight time solved over the distance to
+        // that point (a body running away or closing in is farther or nearer by then), never more than kAimLeadMax
+        // cells ahead.
         float leadX = 0.0f, leadY = 0.0f;
         if (haveShooter && per.mPed && per.mPed->mGameObject)
         {
@@ -5970,8 +5966,14 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
             const float speed = PortSettings::AimLead() ? AimLeadSpeed() : 0.0f;
             if (speed > 1e-4f && (vx != 0.0f || vy != 0.0f))
             {
-                const float sx = per.mX - shooter[0], sy = per.mY - shooter[1], sz = chest - shooter[2];
-                const float flight = sqrtf(sx * sx + sy * sy + sz * sz) / speed;
+                const float sx = per.mX - shooter[0], sy = per.mY - shooter[1];
+                float flight = sqrtf(sx * sx + sy * sy) / speed;
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    const float ix = per.mX + vx * flight - shooter[0];
+                    const float iy = per.mY + vy * flight - shooter[1];
+                    flight = sqrtf(ix * ix + iy * iy) / speed;
+                }
                 leadX = vx * flight;
                 leadY = vy * flight;
                 const float lead = sqrtf(leadX * leadX + leadY * leadY);
@@ -5985,32 +5987,28 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         sAimLocked = true;
         sAimLockClass = per.mClass;
         sAimLockPed = per.mPed; // reG2-3D (turn 775): the shot's vertical half reads it
-        // reG2-3D (turn 782): the lock point glides onto the body (a new lock starts on it), so the body turn and the
-        // reticle follow the target instead of snapping there in one frame.
-        const float targetX = per.mX + leadX, targetY = per.mY + leadY, targetZ = chest;
-        if (!sAimLockEaseValid || per.mPed != prevPed)
+        // reG2-3D (turn 782, turn 831): the lock point sits on the body (with the lead). The ease that was here moved
+        // the point towards the body a fraction of a frame at a time, which left a body on the move the lock point
+        // behind it by its own speed times the ease's 0.08 s (a running body 0.15 cells): the aim and the reticle now
+        // follow it exactly.
+        sAimLockX = per.mX + leadX;
+        sAimLockY = per.mY + leadY;
+        sAimLockZ = chest;
+        if (getenv("REG2_3D_AIMDBG"))
         {
-            sAimLockEaseX = targetX;
-            sAimLockEaseY = targetY;
-            sAimLockEaseZ = targetZ;
-            sAimLockEaseValid = true;
+            static Uint64 sNext;
+            const Uint64 nowMs = SDL_GetTicks();
+            if (nowMs >= sNext)
+            {
+                sNext = nowMs + 250;
+                LogLine("[aimdbg] ped %.2f %.2f z %.2f vel %.4f %.4f lead %.2f %.2f lock %.2f %.2f shooter %.2f %.2f speed %.3f health %d\n",
+                        per.mX, per.mY, per.mZ, per.mPed && per.mPed->mGameObject ? ToF(per.mPed->mGameObject->mVelocityVector.x) : 0.0f,
+                        per.mPed && per.mPed->mGameObject ? ToF(per.mPed->mGameObject->mVelocityVector.y) : 0.0f, leadX, leadY,
+                        sAimLockX, sAimLockY, shooter[0], shooter[1], AimLeadSpeed(), per.mPed ? per.mPed->get_health() : -1);
+            }
         }
-        else
-        {
-            const float k = 1.0f - expf(-sWalkDt / kAimLockEaseTau);
-            sAimLockEaseX += (targetX - sAimLockEaseX) * k;
-            sAimLockEaseY += (targetY - sAimLockEaseY) * k;
-            sAimLockEaseZ += (targetZ - sAimLockEaseZ) * k;
-        }
-        sAimLockX = sAimLockEaseX;
-        sAimLockY = sAimLockEaseY;
-        sAimLockZ = sAimLockEaseZ;
         const float world[3] = {sAimLockX, sAimLockY, sAimLockZ};
         sAimLockScreenValid = ProjectToHud(camera, world, &sAimLockScreenX, &sAimLockScreenY);
-    }
-    else
-    {
-        sAimLockEaseValid = false;
     }
     if (const char* pDbg = getenv("REG2_3D_AIMDBG"))
     {
@@ -9050,6 +9048,8 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   topdown <on|off> [dist]              the audit camera: straight above the character, north up
 //   hour <h>                             the hour of the day/night cycle the world is lit at
 //   key <scancode> <0|1>                 a key held down or let go, for the game's own controls
+//   weapon <kind> [<ammo>]               the weapon in the player's hands on foot (0 the pistol, 100 the weapon's own
+//                                        default count), for the aiming tests
 //   mouse <x> <y> <move|down|up|click|right|wheel> [n]  a mouse event at a point of the game's frame, for the menus
 //   pick <u> <v>                         what the 3D view has under that point of the frame (u across, v down, 0..1)
 //   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
@@ -9228,6 +9228,22 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         {
             port_PushKey(static_cast<unsigned>(scanCode), down != 0);
             snprintf(pReply, static_cast<size_t>(replySize), "ok key %d %d", scanCode, down);
+            return;
+        }
+    }
+    {
+        // reG2-3D (turn 831): the weapon in the player's hands, for the aiming tests (0 the pistol); ammo 100 is the
+        // weapon's own default count
+        int kind = 0, ammo = 100;
+        if (sscanf(pCommand, "weapon %i %i", &kind, &ammo) >= 1)
+        {
+            if (!pPlayer || !pPed || pPed->get_car())
+            {
+                snprintf(pReply, static_cast<size_t>(replySize), "err no player on foot");
+                return;
+            }
+            const bool given = pPed->AddWeaponWithAmmo(kind, static_cast<char_type>(ammo));
+            snprintf(pReply, static_cast<size_t>(replySize), "ok weapon %d %d", kind, given ? 1 : 0);
             return;
         }
     }

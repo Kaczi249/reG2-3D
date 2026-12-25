@@ -44,7 +44,11 @@ layout(set = 0, binding = 9) uniform sampler3D uAoSides;
 layout(set = 0, binding = 10) uniform sampler3D uAoUp;
 // Turn 543: the tile's relief map (RGB = tangent normal * 0.5 + 0.5, A = height).
 layout(set = 0, binding = 11) uniform sampler2D uTileNrm;
+layout(set = 0, binding = 12) uniform sampler2D uTileSpec;
 #define REG2_VK_AO 1
+// Turn 831: the tile specular map (port/3D/world3d.cpp, PortTileRelief's mSpec) at binding 12; the Vulkan world
+// pass has no environment cube map yet, so its water keeps the analytic sky reflection (REG2_ENV_CUBE is GL-only).
+#define REG2_VK_TILE_SPEC 1
 
 layout(push_constant) uniform WorldBatch
 {

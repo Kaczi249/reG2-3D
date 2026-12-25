@@ -1020,7 +1020,10 @@ struct ShotWorldCache
     std::vector<WorldTexture> mTiles;
     // Turn 543: one relief map per tile (only the tiles that have one; the rest bind mFlatNormal), sampled clamped.
     std::vector<WorldTexture> mTileNormals;
+    // Turn 831: one specular map per tile (only the tiles that have one; the rest bind mFlatSpec).
+    std::vector<WorldTexture> mTileSpecs;
     WorldTexture mFlatNormal;
+    WorldTexture mFlatSpec;
     WorldTexture mWaterSpec;
     WorldTexture mDummy;
     bool mFreshTiles = false;
@@ -1129,6 +1132,7 @@ void DestroyWorldCache()
     DestroyWorldTexture(&sWorldCache.mDummy);
     DestroyWorldTexture(&sWorldCache.mWaterSpec);
     DestroyWorldTexture(&sWorldCache.mFlatNormal);
+    DestroyWorldTexture(&sWorldCache.mFlatSpec);
     for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
     {
         DestroyWorldTexture(&sWorldCache.mTiles[i]);
@@ -1139,6 +1143,11 @@ void DestroyWorldCache()
         DestroyWorldTexture(&sWorldCache.mTileNormals[i]);
     }
     sWorldCache.mTileNormals.clear();
+    for (size_t i = 0; i < sWorldCache.mTileSpecs.size(); i++)
+    {
+        DestroyWorldTexture(&sWorldCache.mTileSpecs[i]);
+    }
+    sWorldCache.mTileSpecs.clear();
     if (sWorldCache.mVertexBuffer)
     {
         sVk.vkDestroyBuffer(sDevice, sWorldCache.mVertexBuffer, nullptr);
@@ -1158,7 +1167,8 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
     const unsigned int generation = PortWorld3D::VulkanTileGeneration();
     if (sWorldCache.mValid && sWorldCache.mGeneration == generation &&
         static_cast<int>(sWorldCache.mTiles.size()) == tileCount && !sWorldCache.mTiles.empty() &&
-        static_cast<int>(sWorldCache.mTileNormals.size()) == tileCount)
+        static_cast<int>(sWorldCache.mTileNormals.size()) == tileCount &&
+        static_cast<int>(sWorldCache.mTileSpecs.size()) == tileCount)
     {
         *pFresh = false;
         return true;
@@ -1166,6 +1176,7 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
     DestroyWorldCache();
     sWorldCache.mTiles.resize(static_cast<size_t>(tileCount));
     sWorldCache.mTileNormals.resize(static_cast<size_t>(tileCount));
+    sWorldCache.mTileSpecs.resize(static_cast<size_t>(tileCount));
     for (int i = 0; i < tileCount; i++)
     {
         PortWorld3D::VulkanTile tile = {};
@@ -1194,6 +1205,16 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
                 return false;
             }
         }
+        if (tile.mSpecPixels && tile.mSpecWidth > 0 && tile.mSpecHeight > 0)
+        {
+            if (!CreateWorldTexture(reinterpret_cast<const unsigned char*>(tile.mSpecPixels), tile.mSpecWidth,
+                                    tile.mSpecHeight, &sWorldCache.mTileSpecs[static_cast<size_t>(i)], true))
+            {
+                Log("world tile specular texture failed");
+                DestroyWorldCache();
+                return false;
+            }
+        }
     }
     const unsigned char dummyPixel[4] = {255, 255, 255, 255};
     if (!CreateWorldTexture(dummyPixel, 1, 1, &sWorldCache.mDummy, true))
@@ -1208,6 +1229,14 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
     if (!CreateWorldTexture(flatNormalPixel, 1, 1, &sWorldCache.mFlatNormal, false))
     {
         Log("flat normal texture failed");
+        DestroyWorldCache();
+        return false;
+    }
+    // Turn 831: the matte specular map (no strength, low gloss) for every tile without one of its own.
+    const unsigned char flatSpecPixel[4] = {0, 40, 0, 255};
+    if (!CreateWorldTexture(flatSpecPixel, 1, 1, &sWorldCache.mFlatSpec, false))
+    {
+        Log("flat specular texture failed");
         DestroyWorldCache();
         return false;
     }
@@ -2357,7 +2386,9 @@ struct WorldObjects
     WorldTexture mDummy;
     std::vector<WorldTexture> mTiles;
     std::vector<WorldTexture> mTileNormals;
+    std::vector<WorldTexture> mTileSpecs;
     WorldTexture mFlatNormal;
+    WorldTexture mFlatSpec;
     // V3: the shadow maps (sun far/near maps and the 4x4 lamp atlas), the depth-only render pass they share and the
     // shadow pass's own descriptor sets (binding 0 is a dynamic uniform buffer over the pass slices).
     VkImage mFarImage = VK_NULL_HANDLE, mNearImage = VK_NULL_HANDLE, mLampShadowImage = VK_NULL_HANDLE;
@@ -2469,6 +2500,7 @@ struct WorldObjects
             DestroyWorldTexture(&mWaterSpec);
             DestroyWorldTexture(&mDummy);
             DestroyWorldTexture(&mFlatNormal);
+            DestroyWorldTexture(&mFlatSpec);
             for (size_t i = 0; i < mTiles.size(); i++)
             {
                 DestroyWorldTexture(&mTiles[i]);
@@ -2476,6 +2508,10 @@ struct WorldObjects
             for (size_t i = 0; i < mTileNormals.size(); i++)
             {
                 DestroyWorldTexture(&mTileNormals[i]);
+            }
+            for (size_t i = 0; i < mTileSpecs.size(); i++)
+            {
+                DestroyWorldTexture(&mTileSpecs[i]);
             }
         }
         for (int i = 0; i < 5; i++)
@@ -3257,7 +3293,12 @@ void ReleaseUploadStaging()
         {
             FreeWorldTextureStaging(&sWorldCache.mTileNormals[i]);
         }
+        for (size_t i = 0; i < sWorldCache.mTileSpecs.size(); i++)
+        {
+            FreeWorldTextureStaging(&sWorldCache.mTileSpecs[i]);
+        }
         FreeWorldTextureStaging(&sWorldCache.mFlatNormal);
+        FreeWorldTextureStaging(&sWorldCache.mFlatSpec);
         FreeWorldTextureStaging(&sWorldCache.mDummy);
         FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
         sWorldCache.mFreshTiles = false;
@@ -3634,7 +3675,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // their handles (a second Ensure call would clear mFreshTiles and the tiles would never be uploaded).
     o.mTiles = sWorldCache.mTiles;
     o.mTileNormals = sWorldCache.mTileNormals;
+    o.mTileSpecs = sWorldCache.mTileSpecs;
     o.mFlatNormal = sWorldCache.mFlatNormal;
+    o.mFlatSpec = sWorldCache.mFlatSpec;
     o.mDummy = sWorldCache.mDummy;
     o.mWaterSpec = sWorldCache.mWaterSpec;
     o.mWorldCacheBorrowed = true;
@@ -4100,7 +4143,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // and (turn 292) the two ambient occlusion volumes at 9 and 10.
     if (!reuse)
     {
-        VkDescriptorSetLayoutBinding bindings[12] = {};
+        VkDescriptorSetLayoutBinding bindings[13] = {};
         bindings[0].binding = 0;
         bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         bindings[0].descriptorCount = 1;
@@ -4120,7 +4163,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         bindings[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         bindings[8].descriptorCount = 1;
         bindings[8].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        for (int i = 9; i <= 11; i++)
+        for (int i = 9; i <= 12; i++)
         {
             bindings[i].binding = static_cast<unsigned int>(i);
             bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -4129,7 +4172,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         VkDescriptorSetLayoutCreateInfo setLayoutInfo = {};
         setLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        setLayoutInfo.bindingCount = 12;
+        setLayoutInfo.bindingCount = 13;
         setLayoutInfo.pBindings = bindings;
         if (sVk.vkCreateDescriptorSetLayout(sDevice, &setLayoutInfo, nullptr, &o.mSetLayout) != VK_SUCCESS)
         {
@@ -4138,7 +4181,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         // The shadow pass uses the same bindings, except the frame block is a dynamic uniform buffer so one buffer holds
         // a slice per pass and the dynamic offset picks the drawn light's projection.
-        VkDescriptorSetLayoutBinding shadowBindings[12];
+        VkDescriptorSetLayoutBinding shadowBindings[13];
         memcpy(shadowBindings, bindings, sizeof(shadowBindings));
         shadowBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
         VkDescriptorSetLayoutCreateInfo shadowSetLayoutInfo = setLayoutInfo;
@@ -5401,6 +5444,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkDescriptorImageInfo shadowNormalInfo = {o.mBumpSampler, o.mFlatNormal.mView,
                                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const VkImageView tileSpecView =
+                s < tileCount && static_cast<size_t>(s) < o.mTileSpecs.size() &&
+                        o.mTileSpecs[static_cast<size_t>(s)].mView
+                    ? o.mTileSpecs[static_cast<size_t>(s)].mView
+                    : o.mFlatSpec.mView;
+            VkDescriptorImageInfo tileSpecInfo = {o.mBumpSampler, tileSpecView,
+                                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkDescriptorImageInfo dummyInfo = {o.mTileSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkDescriptorImageInfo waterInfo = {o.mWaterSampler, o.mWaterSpec.mView,
                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -5426,7 +5476,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             VkDescriptorImageInfo aoUpInfo = {sAoCache.mSampler,
                                               sAoCache.mHasVolumes ? sAoCache.mUp.mView : sAoCache.mDummy.mView,
                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            VkWriteDescriptorSet writes[12] = {};
+            VkWriteDescriptorSet writes[13] = {};
             writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[0].dstSet = o.mWorldSets[static_cast<size_t>(s)];
             writes[0].dstBinding = 0;
@@ -5479,23 +5529,24 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             writes[8].descriptorCount = 1;
             writes[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             writes[8].pBufferInfo = &lampInfo;
-            for (int b = 9; b <= 11; b++)
+            for (int b = 9; b <= 12; b++)
             {
                 writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 writes[b].dstSet = o.mWorldSets[static_cast<size_t>(s)];
                 writes[b].dstBinding = static_cast<unsigned int>(b);
                 writes[b].descriptorCount = 1;
                 writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                writes[b].pImageInfo = b == 9 ? &aoSidesInfo : (b == 10 ? &aoUpInfo : &tileNormalInfo);
+                writes[b].pImageInfo =
+                    b == 9 ? &aoSidesInfo : (b == 10 ? &aoUpInfo : (b == 11 ? &tileNormalInfo : &tileSpecInfo));
             }
-            sVk.vkUpdateDescriptorSets(sDevice, 12, writes, 0, nullptr);
+            sVk.vkUpdateDescriptorSets(sDevice, 13, writes, 0, nullptr);
             if (!o.mShadowSets[static_cast<size_t>(s)])
             {
                 continue;
             }
             // The shadow pass reads the frame block through the dynamic descriptor and only samples the tile (alpha
             // test); the maps and the reflection are never read in a depth pass, so they bind the dummy.
-            VkWriteDescriptorSet shadowWrites[12] = {};
+            VkWriteDescriptorSet shadowWrites[13] = {};
             shadowWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             shadowWrites[0].dstSet = o.mShadowSets[static_cast<size_t>(s)];
             shadowWrites[0].dstBinding = 0;
@@ -5523,16 +5574,17 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             shadowWrites[8].descriptorCount = 1;
             shadowWrites[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             shadowWrites[8].pBufferInfo = &lampInfo;
-            for (int b = 9; b <= 11; b++)
+            for (int b = 9; b <= 12; b++)
             {
                 shadowWrites[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 shadowWrites[b].dstSet = o.mShadowSets[static_cast<size_t>(s)];
                 shadowWrites[b].dstBinding = static_cast<unsigned int>(b);
                 shadowWrites[b].descriptorCount = 1;
                 shadowWrites[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                shadowWrites[b].pImageInfo = b == 9 ? &aoSidesInfo : (b == 10 ? &aoUpInfo : &shadowNormalInfo);
+                shadowWrites[b].pImageInfo =
+                    b == 9 ? &aoSidesInfo : (b == 10 ? &aoUpInfo : (b == 11 ? &shadowNormalInfo : &shadowDummyInfo));
             }
-            sVk.vkUpdateDescriptorSets(sDevice, 12, shadowWrites, 0, nullptr);
+            sVk.vkUpdateDescriptorSets(sDevice, 13, shadowWrites, 0, nullptr);
         }
     }
     for (int s = 0; s < modelSetCount; s++)
@@ -5944,8 +5996,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 RecordWorldTextureUpload(o.mCommands, &o.mTileNormals[static_cast<size_t>(i)]);
             }
+            if (static_cast<size_t>(i) < o.mTileSpecs.size() && o.mTileSpecs[static_cast<size_t>(i)].mView)
+            {
+                RecordWorldTextureUpload(o.mCommands, &o.mTileSpecs[static_cast<size_t>(i)]);
+            }
         }
         RecordWorldTextureUpload(o.mCommands, &o.mFlatNormal);
+        RecordWorldTextureUpload(o.mCommands, &o.mFlatSpec);
         RecordWorldTextureUpload(o.mCommands, &o.mDummy);
         RecordWorldTextureUpload(o.mCommands, &o.mWaterSpec);
     }
@@ -6407,7 +6464,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 FreeWorldTextureStaging(&sWorldCache.mTileNormals[i]);
             }
+            for (size_t i = 0; i < sWorldCache.mTileSpecs.size(); i++)
+            {
+                FreeWorldTextureStaging(&sWorldCache.mTileSpecs[i]);
+            }
             FreeWorldTextureStaging(&sWorldCache.mFlatNormal);
+            FreeWorldTextureStaging(&sWorldCache.mFlatSpec);
             FreeWorldTextureStaging(&sWorldCache.mDummy);
             FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
             sWorldCache.mFreshTiles = false;

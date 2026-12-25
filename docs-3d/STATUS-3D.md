@@ -29543,3 +29543,73 @@ the new thresholds were tuned with.
 **In game** (hidden run, test stand, top-down at 1.2–1.7): the Taxi's body is one flat gold with the checker, the roof
 sign and the seam details sharpened on it (no yellow glows, no ring of pale specks); the Romero is one even brown; the
 Minx one even brown with its windscreen, lamps and seams; the Van's roof is perfectly flat.
+
+## Turn 835 — the water (finer ripples, foam, glitter, scatter, the env cube), the map's specular + cube map, and our own lighting under the shaders
+
+**The ask** (the user): make the water surface more realistic; add specular and cube maps to the map; with the shaders on
+replace the whole lighting on the map — especially at night — with our own sources (turn the original's off), keeping the
+same colours and brightness for the lights.
+
+**Water** (`port/3D/shader/core.glsl` `SceneWater`, `port/3D/scene_shader.cpp` `WaterSpecularPixels`):
+- the ripple map is 256² with a fifth octave (73 waves a page) instead of 128² × 4;
+- four drifting warp layers and three crossing swells, a moving world-space grid of tiny facet tilts (sun glitter), crest
+  foam (whitecaps + specks that kill the mirror under them), a backlit-turquoise scatter term on crests, the sharper
+  Schlick fresnel (`0.02 + 0.98·(1−N·V)^5`, reflection mix ≤ 0.90) and `shininess` up to 140;
+- the sky reflection is the environment cube map where the pass has one (the GL world pass), mip-blurred by crest height
+  and foam; the top-down view (no mirror) keeps the analytic horizon lift that makes the ripples read from above.
+
+**The map's specular map** (`port/3D/tile_relief.cpp` `PortTileRelief::Result::mSpec`, padded 80×80, built from the padded
+albedo): R specular strength (luma 0.32..0.86), G gloss (bright and smooth — high luma, low local step), B sky-reflection
+weight (neutral bright), A 255. Uploaded per tile in GL (`sSpecTextures`, unit 13, `uTileSpec`, `world3d.cpp`) and in
+Vulkan (`mTileSpecs`, binding 12, `vk3d.cpp`); a tile without one (water, skipped art) binds a matte 1×1
+(`sFlatSpecTex` / `mFlatSpec`). `world_frag_main.glsl` takes `specTint = 0.012 + 0.050·R` and
+`shininess = mix(10, 96, G)` from it instead of the luminance formula (water keeps `SceneWater`'s own values).
+
+**The environment cube map** (`port/3D/scene_shader.cpp` `EnvCubePixels` / `EnvCubeMap`, `port/3D/pass3d.cpp`
+`EnvCubeTexture`): 64² × 6 with a mip chain, generated on the CPU from the frame's sun and weather (horizon/zenith of
+`WeatherSky`, the sun/moon disc and its glow, the ground bounce below the horizon, the cloud cover dimming), rebuilt only
+when the values move 1/64. Bound on unit 14 (`PortScene::kEnvCubeUnit`) in the GL world pass (`REG2_GL_ENV` in
+`world3d.cpp` `kFS`, `uEnvCube`). Sampled by `SceneWater` (sky reflection) and by `Shade` in `lighting.glsl` for glossy
+tile surfaces (fresnel × gloss × spec-map strength × mip roughness; `gSkyLit = 0` water stays with `SceneWater`); puddles
+use it when the frame has no planar mirror. Models, sprites, the top-down view and the Vulkan world pass keep the
+analytic sky reflection (open item: the Vulkan cube).
+
+**Our own lighting under the shaders** (`port/3D/pass3d.cpp` `EffectiveSun`, `port/3D/shader/lighting.glsl`
+`SceneFaceShade`; `REG2_3D_OWNLIGHT=0` reverts the ambient only for an A/B, `REG2_3D_LIGHTING=classic` keeps the whole
+original look): with MODERN lighting the 3D view no longer applies the original's baked tile lighting — every face is
+unshaded (the map's lid light levels and the `set_shading_lev` wall shading are gone), and the flat ambient is ours: the
+same brightness as the level's own ambient at that hour (so a map's darkness is kept — `REG2_3D_LIGHTDBG` at hour 22:
+levels 0.285/0.294/0.318 in that map, others 0.095) tinted by our model — white day, warm half-light, cool moonlit night
+(0.90/0.99/1.18) — then redistributed by the GI hemisphere (sky above, ground bounce below). The lamps keep the level's
+own colours and brightness (`LightGrid` + `levelLight.mLights`, unchanged); the top-down 2D view keeps the original's
+lighting.
+
+**Measured** (hidden GL, `REG2_3D_WEATHER=clear`, 2560×1440, crop 300..1300 × 150..1150; baseline built from a clean
+worktree at t833 vs this build; both no shader errors):
+| shot | baseline mean RGB | new mean RGB | mean abs diff |
+|---|---|---|---|
+| water, TPP day (`cam 56 8 2`, yaw 0.8, pitch −0.25, dist 10) | 94.5 / 109.9 / 107.6 | 87.5 / 105.9 / 103.0 | 18.4 |
+| water, top-down 3D camera | 59.8 / 70.4 / 67.2 | 57.6 / 68.1 / 63.8 | 7.3 |
+| street day (`cam 84 243 2`) | 67.5 / 66.8 / 51.0 | 86.3 / 84.8 / 67.5 | 18.0 |
+| street night (hour 22) | 26.3 / 27.9 / 30.5 | 30.8 / 31.7 / 35.7 | 4.9 |
+| water night (hour 22) | 22.3 / 28.4 / 33.2 | 20.3 / 26.8 / 31.7 | 7.7 |
+| same street in 2D night | 15.4 / 17.9 / 24.8 | 14.8 / 18.2 / 27.4 | 1.1 (traffic noise — 2D unchanged) |
+
+The day street is brighter (+28 %) because the baked wall shading is gone; the night is +17 % (same ambient brightness,
+moonlit tint, open faces). Vulkan (`REG2_3D_VULKAN=1`) loads the rebuilt shaders from `shaders/` and renders street and
+water day/night without errors (tile spec map wired at binding 12; analytic sky reflection there). Frame rate in the
+water view during the measurement was 22–29 fps in both builds — the machine was shared with several other test runs,
+not a regression.
+
+**Open items**: the environment cube map in the Vulkan world pass (3D texture/image plumbing for binding 12/13 there);
+env reflection on the models (cars) once the cube is a world-wide uniform; cubemap capture of the city itself (the cube
+currently holds sky + sun/moon + ground bounce, the planar mirror still carries buildings on water).
+
+## Turn 836 — P3: the dark inside behind the tractors' doors and the Tank's hatches
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `door_interior` added to `build_tractor` (63, 64: from `cab_bottom` to
+`belt - 0.020`, floor on `loft_bottom_at(cab_used)`, breaks on the cab rings) and to `build_tank` (54: behind the
+two `hatch` spans, walls on `loft_surface_half(hull_used, hull_sections)`, floor on the hull). All 83 rebuilt:
+553 930 tris / 459 111 verts (+220 / +256); carcheck 83/0 (plan 0.9572), --doors clean, overhang 0/83, --doubles
+0, --overlaps 357, --intersect 58 pairs on 4 cars, --slivers 20 629 → 20 737 (car_trim: the shell's thin wide
+floor/ceiling quads).

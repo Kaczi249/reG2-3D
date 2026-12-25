@@ -70,7 +70,11 @@ uniform vec4 uFaceShadeB;
 // brick wall its tile came from), and drawing it unshaded hung a full-brightness slab over dark walls.
 float SceneFaceShade(float code, vec3 normal)
 {
-  if (uModern > 0.5 && normal.z > 0.2) { return 1.0; }
+  // Turn 831: with the shaders on (MODERN lighting) the 3D view uses none of the original's baked tile lighting —
+  // not the map's lid light levels and not the per-face wall shading `set_shading_lev` gave the walls — so every
+  // face is unshaded and the sun, the moon, our own ambient and the lamps (with the level's own colours and
+  // brightness) shape it. Classic lighting keeps every baked face colour, as the original draws it.
+  if (uModern > 0.5) { return 1.0; }
   if (code >= 0.0) { return code; }
   int idx = int(-code + 0.5) - 1;
   if (idx < 0 || idx > 7) { return 1.0; }
@@ -344,6 +348,24 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // gives a glint on wet tarmac and on chrome that the flat diffuse sum never shows; a matte tile's
 // specular is near zero, so the street stays as the original paints it.
   colour += specular * lampSpec * (shininess + 8.0) / 25.0 * 0.5;
+#if defined(REG2_ENV_CUBE)
+// Turn 831: the environment's reflection on a glossy surface (the world's tile specular map: R strength, G gloss).
+// The cube holds the sky, the sun/moon disc and the street below the horizon; the fresnel term makes a wall catch
+// the sky at a grazing view and a roof stay matte, the mip level is the roughness blur. Water and the sky's own
+// light are left to SceneWater (gSkyLit 0), and the classic mode has no environment reflection.
+  if (plain < 0.5 && uModern > 0.5 && gSkyLit > 0.5)
+  {
+    float strength = clamp((dot(specular, vec3(0.3333)) - 0.012) / 0.050, 0.0, 1.0);
+    if (strength > 0.001)
+    {
+      float gloss = clamp((shininess - 8.0) / 88.0, 0.0, 1.0);
+      float ndvEnv = clamp(dot(n, viewDir), 0.0, 1.0);
+      float fresEnv = 0.04 + 0.96 * pow(1.0 - ndvEnv, 5.0);
+      vec3 env = textureLod(uEnvCube, reflect(-viewDir, n), (1.0 - gloss) * 4.5).rgb;
+      colour += env * (fresEnv * (0.25 + 0.75 * gloss) * strength * 0.75);
+    }
+  }
+#endif
 #endif
 #if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
 // Turn 657: the user's "światło jest zbyt ostre i prześwietlone" — a shoulder above 0.80 instead of a hard clip.

@@ -262,6 +262,10 @@ std::vector<int> sVulkanTileHeight;
 std::vector<std::vector<unsigned int> > sVulkanTileBumpPixels;
 std::vector<int> sVulkanTileBumpWidth;
 std::vector<int> sVulkanTileBumpHeight;
+// Turn 831: the tiles' specular maps, beside the relief maps (same dimensions, kPaddedSize).
+std::vector<std::vector<unsigned int> > sVulkanTileSpecPixels;
+std::vector<int> sVulkanTileSpecWidth;
+std::vector<int> sVulkanTileSpecHeight;
 std::vector<VulkanVertex> sVulkanGround;
 std::vector<VulkanVertex> sVulkanOcean;
 // Bumped at the end of every bake: the Vulkan world pass caches its GPU copy of the batches against it.
@@ -279,6 +283,7 @@ struct TileArt
 {
     GLuint mGl;
     GLuint mBump;  // its relief map, 0 when it has none
+    GLuint mSpec;  // turn 831: its specular map, 0 when it has none
     int mVulkan;   // its index in the Vulkan tile list, -1 when that is not kept
 };
 std::map<const void*, TileArt> sArt;                     // every tile of the set, by its own texture
@@ -289,7 +294,9 @@ unsigned int sTileArtVersion;                            // goes up when a face 
 unsigned int sShadowVersion;
 std::map<const void*, GLuint> sTextures;                 // a batch's texture -> the GL texture it shows now
 std::map<const void*, GLuint> sBumpTextures;             // a batch's texture -> the relief map of that one
+std::map<const void*, GLuint> sSpecTextures;             // turn 831: a batch's texture -> its specular map
 GLuint sFlatBumpTex;                                     // 1x1 flat normal bound when a tile has no relief
+GLuint sFlatSpecTex;                                     // 1x1 matte specular map (no spec, low gloss) for the same
 GLuint sBumpSampler;
 std::map<const void*, PortTileRelief::Result> sTileRelief;  // padded albedo + relief, until Build uploads them
 std::map<const void*, TileSource> sTileSize;             // texture index -> its pixels' size
@@ -350,19 +357,32 @@ void EnsureTileSampler(const GLFuncs& gl)
 
 void EnsureFlatBumpTexture(const GLFuncs& gl)
 {
-    if (sFlatBumpTex)
+    if (!sFlatBumpTex)
     {
-        return;
+        const unsigned int flat = 128u | (128u << 8) | (255u << 16) | (128u << 24);
+        gl.glGenTextures(1, &sFlatBumpTex);
+        gl.glBindTexture(GL_TEXTURE_2D, sFlatBumpTex);
+        gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &flat);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
-    const unsigned int flat = 128u | (128u << 8) | (255u << 16) | (128u << 24);
-    gl.glGenTextures(1, &sFlatBumpTex);
-    gl.glBindTexture(GL_TEXTURE_2D, sFlatBumpTex);
-    gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &flat);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    if (!sFlatSpecTex)
+    {
+        // Turn 831: the matte specular map (no specular strength, low gloss, no sky reflection) for every tile
+        // without one of its own — a water tile (SceneWater sets its own highlight) or art the relief builder skipped.
+        const unsigned int spec = 0u | (40u << 8) | (0u << 16) | (255u << 24);
+        gl.glGenTextures(1, &sFlatSpecTex);
+        gl.glBindTexture(GL_TEXTURE_2D, sFlatSpecTex);
+        gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &spec);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
 }
 
 // The same for grass: the tile set's own `grass_dirt_floor` tiles, which get the grass shader.
@@ -416,6 +436,9 @@ const GLFuncs* sGl; // the last function table seen, so Reset can free the GPU o
 GLint uFlat, uFlatColour, uShadowPass, uAlphaTest, uShadowView, uLampShadowView, uWater, uCutView, uPosView, uTime;
 GLint uWaterSpecMap;
 GLint uTileNrm;
+// Turn 831: the tile specular map (unit 13) and the environment cube map (unit 14) — GL world pass only.
+GLint uTileSpec;
+GLint uEnvCube;
 GLint uBumpStrength;
 GLint uBumpView;
 GLint uParallax;
@@ -503,6 +526,10 @@ const std::string kFS = std::string(
     // so the ambient GI's sky visibility reads `uAoUp.g` here as the Vulkan world program does (REG2_VK_AO there);
     // the models and sprites keep the 0.85 fallback, like the Vulkan model program.
     "#define REG2_GL_WORLD 1\n"
+    // Turn 831: the world program is the one that samples the tile specular map and the environment cube map (the
+    // shared water in the core uses the cube too when this is defined); models, sprites and the top-down view do
+    // not, so they keep the analytic sky reflection.
+    "#define REG2_GL_ENV 1\n"
     "in vec3 vNrm;\n"
     "in vec3 vWorld;\n"
     "in vec2 vUv;\n"
@@ -511,6 +538,8 @@ const std::string kFS = std::string(
     "uniform float uReflectionClipZ;\n"
     "uniform sampler2D uTile;\n"
     "uniform sampler2D uTileNrm;\n"
+    "uniform sampler2D uTileSpec;\n"
+    "uniform samplerCube uEnvCube;\n"
     "uniform float uBumpStrength;\n"
     "uniform float uBumpView;\n"
     "uniform float uParallax;\n"
@@ -616,6 +645,8 @@ bool EnsureProgram(const GLFuncs& gl)
     uFaceShadeA = PortShader::Uniform(gl, sProgram, "uFaceShadeA");
     uFaceShadeB = PortShader::Uniform(gl, sProgram, "uFaceShadeB");
     uTileNrm = PortShader::Uniform(gl, sProgram, "uTileNrm");
+    uTileSpec = PortShader::Uniform(gl, sProgram, "uTileSpec");
+    uEnvCube = PortShader::Uniform(gl, sProgram, "uEnvCube");
     uBumpStrength = PortShader::Uniform(gl, sProgram, "uBumpStrength");
     uBumpView = PortShader::Uniform(gl, sProgram, "uBumpView");
     uParallax = PortShader::Uniform(gl, sProgram, "uParallax");
@@ -1439,6 +1470,7 @@ bool ShowTile(const void* pKey, const void* pTexture)
     {
         sTextures[pKey] = art->second.mGl;
         sBumpTextures[pKey] = art->second.mBump;
+        sSpecTextures[pKey] = art->second.mSpec;
         sVulkanTileIndex[pKey] = art->second.mVulkan;
         sTileArtVersion++;
     }
@@ -1733,19 +1765,25 @@ void Reset(bool sameLevel)
         }
         for (const auto& [pTexture, art] : sArt)
         {
-            const GLuint names[2] = {art.mGl, art.mBump};
-            sGl->glDeleteTextures(2, names);
+            const GLuint names[3] = {art.mGl, art.mBump, art.mSpec};
+            sGl->glDeleteTextures(3, names);
         }
         if (sFlatBumpTex)
         {
             sGl->glDeleteTextures(1, &sFlatBumpTex);
             sFlatBumpTex = 0;
         }
+        if (sFlatSpecTex)
+        {
+            sGl->glDeleteTextures(1, &sFlatSpecTex);
+            sFlatSpecTex = 0;
+        }
     }
     sArt.clear();
     sShown.clear();
     sTextures.clear();
     sBumpTextures.clear();
+    sSpecTextures.clear();
     sTileRelief.clear();
     sTileSize.clear();
     sVulkanTileIndex.clear();
@@ -1755,6 +1793,9 @@ void Reset(bool sameLevel)
     sVulkanTileBumpPixels.clear();
     sVulkanTileBumpWidth.clear();
     sVulkanTileBumpHeight.clear();
+    sVulkanTileSpecPixels.clear();
+    sVulkanTileSpecWidth.clear();
+    sVulkanTileSpecHeight.clear();
     sVulkanTileGeneration++;
     sVulkanGround.clear();
     sVulkanOcean.clear();
@@ -2791,7 +2832,23 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         }
-        sArt[pTileKey] = {id, bumpId, sVulkanData ? static_cast<int>(sVulkanTilePixels.size()) : -1};
+        // Turn 831: the tile's specular map, beside the art and the relief (padded the same way: the shader samples
+        // it with TileTextureUv). A tile the relief builder skipped (water, non-64x64 art) binds the flat matte map.
+        GLuint specId = 0;
+        if (haveRelief && reliefIt->second.mSpec.size() == static_cast<size_t>(padSize) * padSize)
+        {
+            gl.glGenTextures(1, &specId);
+            gl.glBindTexture(GL_TEXTURE_2D, specId);
+            gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, padSize, padSize, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                            &reliefIt->second.mSpec[0]);
+            gl.glGenerateMipmap(GL_TEXTURE_2D);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        sArt[pTileKey] = {id, bumpId, specId, sVulkanData ? static_cast<int>(sVulkanTilePixels.size()) : -1};
         if (sVulkanData)
         {
             sVulkanTilePixels.push_back(std::vector<unsigned int>(pUpload, pUpload + uploadCount));
@@ -2809,6 +2866,18 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 sVulkanTileBumpWidth.push_back(0);
                 sVulkanTileBumpHeight.push_back(0);
             }
+            if (haveRelief && reliefIt->second.mSpec.size() == static_cast<size_t>(padSize) * padSize)
+            {
+                sVulkanTileSpecPixels.push_back(reliefIt->second.mSpec);
+                sVulkanTileSpecWidth.push_back(padSize);
+                sVulkanTileSpecHeight.push_back(padSize);
+            }
+            else
+            {
+                sVulkanTileSpecPixels.push_back(std::vector<unsigned int>());
+                sVulkanTileSpecWidth.push_back(0);
+                sVulkanTileSpecHeight.push_back(0);
+            }
         }
         uploaded++;
     }
@@ -2825,6 +2894,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         }
         sTextures[pTileKey] = art->second.mGl;
         sBumpTextures[pTileKey] = art->second.mBump;
+        sSpecTextures[pTileKey] = art->second.mSpec;
         sVulkanTileIndex[pTileKey] = art->second.mVulkan;
         // Split the tile's triangles by 16-cell area, so each batch's box is local to the piece of the city it
         // covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
@@ -3933,6 +4003,16 @@ void Draw(const GLFuncs& gl)
     gl.glBindSampler(12, sBumpSampler);
     gl.glActiveTexture(GL_TEXTURE12);
     gl.glBindTexture(GL_TEXTURE_2D, sFlatBumpTex);
+    // Turn 831: the tile specular map on unit 13 (the flat matte map until a batch binds its own) and the
+    // environment cube map on unit 14 (PortPass3D::EnvCubeTexture, rebuilt only when the sun or weather moved).
+    gl.glBindSampler(13, sBumpSampler);
+    gl.glActiveTexture(GL_TEXTURE13);
+    gl.glBindTexture(GL_TEXTURE_2D, sFlatSpecTex);
+    gl.glUniform1i(uTileSpec, 13);
+    gl.glBindSampler(PortScene::kEnvCubeUnit, 0);
+    gl.glActiveTexture(GL_TEXTURE0 + PortScene::kEnvCubeUnit);
+    gl.glBindTexture(GL_TEXTURE_CUBE_MAP, PortPass3D::EnvCubeTexture(gl));
+    gl.glUniform1i(uEnvCube, PortScene::kEnvCubeUnit);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glUniform1i(uTileNrm, 12);
     {
@@ -4005,6 +4085,7 @@ void Draw(const GLFuncs& gl)
     // changed four percent of the picture until it was measured against a same-binary run.
     GLuint boundTexture = static_cast<GLuint>(~0u);
     GLuint boundBumpTexture = sFlatBumpTex;
+    GLuint boundSpecTexture = sFlatSpecTex;
     float alphaTestState = -1.0f;
     float waterState = -1.0f;
     bool offsetState = false;
@@ -4260,6 +4341,16 @@ void Draw(const GLFuncs& gl)
             gl.glBindTexture(GL_TEXTURE_2D, bumpTexture);
             gl.glActiveTexture(GL_TEXTURE0);
             boundBumpTexture = bumpTexture;
+        }
+        // Turn 831: the tile's specular map on unit 13 (the flat matte map when it has none).
+        const std::map<const void*, GLuint>::const_iterator specIt = sSpecTextures.find(sBatchTexture[i]);
+        const GLuint specTexture = specIt != sSpecTextures.end() && specIt->second ? specIt->second : sFlatSpecTex;
+        if (specTexture != boundSpecTexture)
+        {
+            gl.glActiveTexture(GL_TEXTURE13);
+            gl.glBindTexture(GL_TEXTURE_2D, specTexture);
+            gl.glActiveTexture(GL_TEXTURE0);
+            boundSpecTexture = specTexture;
         }
         // REG2_3D_NOCUTSHADOW: the old behaviour in the sun's pass (a cut-out tile shadowing as a full block), so the
         // change can be compared against what it replaced.
@@ -4567,6 +4658,19 @@ bool VulkanTileAt(int index, VulkanTile* pOut)
         pOut->mBumpPixels = nullptr;
         pOut->mBumpWidth = 0;
         pOut->mBumpHeight = 0;
+    }
+    if (static_cast<size_t>(index) < sVulkanTileSpecPixels.size() &&
+        !sVulkanTileSpecPixels[static_cast<size_t>(index)].empty())
+    {
+        pOut->mSpecPixels = &sVulkanTileSpecPixels[static_cast<size_t>(index)][0];
+        pOut->mSpecWidth = sVulkanTileSpecWidth[static_cast<size_t>(index)];
+        pOut->mSpecHeight = sVulkanTileSpecHeight[static_cast<size_t>(index)];
+    }
+    else
+    {
+        pOut->mSpecPixels = nullptr;
+        pOut->mSpecWidth = 0;
+        pOut->mSpecHeight = 0;
     }
     return true;
 }

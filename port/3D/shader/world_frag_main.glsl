@@ -140,9 +140,20 @@ void main()
   }
 #endif
 // Specular mapping: the tile's own bright pixels (chrome, a lamp, painted metal, wet stone) glint, the dark ones
-// stay matte, through the shared SceneSpecularMap instead of one constant for every wall and roof.
+// stay matte. Turn 831: the tile's own specular map (PortTileRelief::Result::mSpec — R strength, G gloss, B sky
+// reflection weight, derived from the art's pixels and its local contrast), sampled with the same padded UV as
+// the art; a tile without one (water, art the relief builder skipped) keeps the luminance fallback, and the water
+// surface gets its own values from SceneWater below.
   float specTint = SceneSpecularMap(art, 0.035);
   float shininess = 24.0;
+#if defined(REG2_TILE_SPEC)
+  if (uWater < 0.5)
+  {
+    vec4 specTex = texture(uTileSpec, TileTextureUv(vUv));
+    specTint = 0.012 + 0.050 * specTex.r;
+    shininess = mix(10.0, 96.0, specTex.g);
+  }
+#endif
 // Wet streets (uWet 0..1: the weather's rain with a slow drying tail): the tile's art darkens and its specular map
 // strengthens, and an up-facing surface takes a film of standing water — broken into puddles by a slow world-space
 // pattern — that reflects the sky at grazing angles. Classic mode (uModern 0) keeps the original flat look and the
@@ -182,12 +193,20 @@ void main()
     // the plane this frame's mirror was taken across samples it (uMirrorZ: the water surface when water is on
     // screen, the wet street when the mirror was drawn for the puddles); anything else keeps the analytic sky.
     vec3 refl = uSkyColour;
+#if defined(REG2_ENV_CUBE)
+    // Turn 831: the environment cube map is the puddle's own reflection when the frame has no planar mirror.
+    refl = textureLod(uEnvCube, reflect(-vd, eyeN), 1.2).rgb;
+#endif
     if (uReflectionOn > 0.5 && abs(vWorld.z - uMirrorZ) < 0.05)
     {
       vec4 pw = texture(uWaterSpecMap, vWorld.xy * 0.19 + uTime * vec2(0.011, 0.007));
+#if defined(REG2_ENV_CUBE)
+      vec3 skyRefl = textureLod(uEnvCube, reflect(-vd, eyeN), 1.2).rgb;
+#else
       vec3 horizon = mix(uSkyColour, vec3(1.0, 0.99, 0.96), 0.60);
       vec3 zenith = mix(uSkyColour, vec3(0.50, 0.66, 0.92), 0.55);
       vec3 skyRefl = mix(horizon, zenith, clamp(reflect(-vd, eyeN).z * 0.90, 0.0, 1.0));
+#endif
       refl = SceneMirrorReflection(skyRefl, (pw.rg - 0.5) * 0.045);
     }
     lit += refl * (puddle * fres * wetUp * 0.75) + uSkyColour * (wetUp * 0.035);

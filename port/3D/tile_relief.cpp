@@ -649,6 +649,43 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
             }
         }
 
+        // Turn 831: the specular map from the padded albedo (the same layout, so the shader samples both with
+        // TileTextureUv). A texel's luminance is its specular strength (the game's art is drawn already shaded: a
+        // chrome strip, a lamp lens, a window or white paint are pale, rubber and matte paint are dark); the local
+        // luminance step says how busy the surface is — a smooth bright face is glossy, a noisy one matte — and a
+        // neutral (unsaturated) bright texel reflects the sky, a saturated paint does not.
+        result.mSpec.assign(static_cast<size_t>(kPadSize) * kPadSize, PackRgba(0.0f, 0.0f, 0.0f, 1.0f));
+        const auto specLuma = [&result](int px, int py) -> float {
+            const unsigned int p = result.mArt[static_cast<size_t>(py) * kPadSize + px];
+            return (0.299f * static_cast<float>(p & 0xFFu) + 0.587f * static_cast<float>((p >> 8) & 0xFFu) +
+                    0.114f * static_cast<float>((p >> 16) & 0xFFu)) / 255.0f;
+        };
+        for (int y = 0; y < kPadSize; y++)
+        {
+            for (int x = 0; x < kPadSize; x++)
+            {
+                const unsigned int p = result.mArt[static_cast<size_t>(y) * kPadSize + x];
+                const float r = static_cast<float>(p & 0xFFu) / 255.0f;
+                const float g = static_cast<float>((p >> 8) & 0xFFu) / 255.0f;
+                const float b = static_cast<float>((p >> 16) & 0xFFu) / 255.0f;
+                const float luma = 0.299f * r + 0.587f * g + 0.114f * b;
+                const float cmax = r > g ? (r > b ? r : b) : (g > b ? g : b);
+                const float cmin = r < g ? (r < b ? r : b) : (g < b ? g : b);
+                const float sat = cmax > 1e-4f ? (cmax - cmin) / cmax : 0.0f;
+                const int xl = x > 0 ? x - 1 : x, xr = x + 1 < kPadSize ? x + 1 : x;
+                const int yu = y > 0 ? y - 1 : y, yd = y + 1 < kPadSize ? y + 1 : y;
+                float step = fabsf(specLuma(xr, y) - specLuma(xl, y)) + fabsf(specLuma(x, yd) - specLuma(x, yu));
+                step = step > 1.0f ? 1.0f : step;
+                const float brightRaw = (luma - 0.32f) / (0.86f - 0.32f);
+                const float bright = brightRaw < 0.0f ? 0.0f : (brightRaw > 1.0f ? 1.0f : brightRaw);
+                float gloss = 0.20f + 0.78f * bright - 0.85f * step;
+                gloss = gloss < 0.0f ? 0.0f : (gloss > 1.0f ? 1.0f : gloss);
+                float env = bright * (1.0f - 0.65f * sat);
+                env = env < 0.0f ? 0.0f : (env > 1.0f ? 1.0f : env);
+                result.mSpec[static_cast<size_t>(y) * kPadSize + x] = PackRgba(bright, gloss, env, 1.0f);
+            }
+        }
+
         if (!reliefValid[static_cast<size_t>(i)] || roadFlat[static_cast<size_t>(i)])
         {
             continue;  // cut-out art, or a road tile with its relief off: padded albedo only, the flat normal stands in
