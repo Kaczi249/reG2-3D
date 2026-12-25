@@ -101,9 +101,15 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    Do wyrównania (skala pasów do wspólnego sprite'a) + test w `carcheck` „drzwi nie na masce/bagażniku".
 5. **P6 — łuk szyby dla reszty nadwozi.** `windscreen_arc` (t818) objął tylko three-box; onebox (vany/bus/APC),
    `build_cabbox`, `build_tractor` i pociągi zostały na płaskiej szybie (pasy niezmierzone lub proste).
-6. **P5 — Stretch Limousine 32**: szyba tylnych drzwi 2/3 kończy się na 0.44, a zmierzony otwór sięga 0.558 — pas
-   kabiny 32 jest syntetyczny (z przesunięć okien w tabeli), ograniczony przez `door_window_bounds` (t814 podciągnął
-   granicę okna, ale nie pas kabiny).
+6. **P5 — Stretch Limousine 32 — ZROBIONE w t845.** Przyczyna nie była w `door_window_bounds`, a w samym pasie
+   kabiny: był *syntetyczny* (tabela gry: wiersze 53..175), a sztuka rysuje kabinę na 66..193 — pas stał 9,4 cm
+   (przód) i 14 cm (tył) przed drzwiami, a okno tylnych drzwi obcinało się do złego pasa. `SpriteParts._band_from_profile`
+   (bramki `_band_off_doors`) czyta pas z profilu jasności sztuki, kotwicząc się na zmierzonych otworach drzwi
+   (`door_rows` z `doors.json`); na 83 autach przechodzi tylko 32 (vany, ciężarówki, pickupy i pociągi odrzuca test
+   marginesów). Pas 53..59/60..167/168..175 → **66..76 / 77..189 / 190..192**; szyby w glb: podstawa przedniej
+   −0.453 → **−0.351**, tylnej 0.500 → **0.634**; `SPLIT_SCREENS[32] = False` (jasny środek to odblask szkła, nie
+   słupek); clamp z t842 z `build_car.py` usunięty. Zostaje ta sama klasa na innych autach (tabela poza drzwiami,
+   inny typ nadwozia): 4, 34, 26, 85, 59, 36, 22/30, 21, 41, 63, 69, 28 — lista w dzienniku t845.
 7. **P7 — drobne**: (a) `fit_sprite_bounds` ściska w poprzek zewnętrzne 5 % i to dodaje ~14 par coplanar
    (`--overlaps` 339 → 357) — właściwa poprawka to pomiar szerokości stacji (mediana o 1–2 px szerzej niż
    sylwetka na kilku autach); (b) szum stacji 1–2 px na osobówkach — **ZROBIONE w t841**: drugi przebieg 1-2-1
@@ -12456,4 +12462,65 @@ drop from 8+8 to 7+7 and **car_040 loses its last 4 door pairs: 0**), `--overlap
 20 754 -> **20 551** (-203), `--doubles` 0, overhang 0/83. Fleet 553 930 -> **553 078 triangles**, 459 081 ->
 **458 612 vertices** (the smoother width profile lets `simplify_profile`/`dense_z` keep fewer rings: -852 / -469).
 
+
+### Turn 845 — the cabin band re-read off the sprite where the game's table puts it off the doorways (Stretch Limousine 32)
+
+After t842 (P5) the user looked at the rebuilt Stretch Limousine and wrote that **everything is shifted** along the
+length, the doors do not match the sprite. P5 was a clamp in the builder (the band's rear edge pushed out to the
+rear door's z1); it moved the rear window but left the whole band where the game's car table put it. The measurement
+is where the bug is: the band was **not measured from the art at all**.
+
+**What was wrong (measured on the sprite, `car_027_p2_r0`, 60×112 raw / 64×222 art).** The scheduler's chroma test
+(`_measured_windows`) fails on this sprite — roof, bonnet and boot are the same cream, the glass is neutral dark —
+so `_reconcile_cabin` fell back on the game's car table: `front_window` 29 / `rear_window` −32 → rows 53..175. The
+art draws the cabin at **66..193**: the windscreen's dark dip with its bluish highlight 66..76 (centre-line
+brightness dips 0.52 → 0.23 at rows 69..70), the bright roof 77..189, the rear window's dip 190..192 and the boot
+from 193. Twelve art rows = **9.4 cm** at the front, 18 rows = **14 cm** at the rear, the roof band 60..167
+(0.46 m of length… 1.08 m) sitting 15.6 cm ahead of the art's roof 77..189. The doors were right (they come from
+the opening frames, `door_art` rows 57..70 / 19..34 → z −0.242..−0.023 and 0.320..0.555, the art's painted side
+windows), which is exactly why the car read as "doors in the wrong place": the *cabin* (roof, both screens) was
+north of them by 10-14 cm and `door_window_bounds` clipped the rear pane to the wrong band (0.352..0.494 instead of
+the pane inside the leaf).
+
+**The fix — a measurement, not a clamp.** `spritescan.SpriteParts._band_from_profile` (with `_band_off_doors`):
+- `cars.py` now hands `SpriteParts` the measured **side doorways** in art rows (`door_rows`, from `doors.json`:
+  the front-most and rear-most doorway edge, `(h - 1 - row) * art_h / h`).
+- `_band_off_doors` gates it: only a band whose **both** screens are synthetic (the art gave none of the rows) and
+  that **contradicts the doorways** — a front doorway ahead of the band's windscreen by more than 3.5 % of the body,
+  or a rear doorway behind the band's rear window (the measured fleet's own worst cases: the Beamer −3.5 %, the
+  Dementia Limousine +5.1 %; the rear window of every measured car ends at least 7 % behind its rear doorway).
+- `_band_from_profile` then reads the art's centre-line profile (`_centre_profile`): the windscreen is the darkest
+  row just ahead of the front doorway (window 14 % before to 3 % behind it, and it has to be a dip against the roof's
+  own brightness, < 0.72 of it), its front edge the highlight peak before the dip, its rear edge where the profile
+  reaches the roof; the rear window the first stretch behind the roof under the same threshold, its rear edge where
+  the profile climbs back to the tail's own brightness. Accepted only when the band it read still holds the doorways
+  (rake margins −4..16 % at the front, 0..30 % at the rear) and the roof is at least 10 % of the body long.
+- On the 83 only **car 32** passes both gates (the vans, trucks, pickups, the train and the Hot Dog dummies that also
+  contradict their doorways are rejected by the margin checks — their cabinets are not a saloon's roof band).
+- `vehicle_types.SPLIT_SCREENS[32] = False`: on the new rows the row-by-row post test read the
+  glass's own bluish centre highlight (0.38/0.39/0.50) as a centre post; the bonnet's chrome stripe is warm
+  (0.60/0.56/0.49) and does not reach the band.
+- `build_car.py` is back at its pre-t842 state (the P5 clamp removed — the band comes right from the spec).
+
+**Result (car 032 rebuilt, the other 82 specs are byte-identical and were not rebuilt).** Spec: windscreen
+53..59 → **66..76**, roof 60..167 → **77..189**, rear window 168..175 → **190..192**; `windscreen_bow` now measured
+(3.5 px over a 10.25 px half width — the art's arched screen), `hood_shape` present (inert on a `finned_50s` body:
+the pontoon hull only reads it on `pontoon_40s`/`fastback`/`tapered`), `parts.panels.roof` 0.271..0.756 → 0.348..0.855.
+Model glass z (glb, material `car_glass`): windscreen base **−0.351** (was −0.453), rear window base **+0.634** (was
+0.500): the two screens now sit on the sprite's rows 66 and 192, and the roof over 77..189. Rear door pane is no
+longer clipped: 0.352..0.531 inside the leaf 0.320..0.555. Top view of the plain sheet: the cabin band at 30 %..86 %
+of the length, the sprite's roof rows 77..189 = 35 %..85 %.
+`carcheck.py` **83 / 0** (plan mean 0.9570, min 0.9047, max 0.9886 — all unchanged; car 032 plan 0.9693,
+door_span 0.0118), `--doors` clean, overhang 0/83, `--intersect` **44 pairs on 3 cars** (unchanged: 17: 16,
+22: 14, 30: 14), `--overlaps` 367 (unchanged), `--doubles` 0, `--slivers` **20 553** (car 032 278 → 268; the tree's
+other 82 models were not rebuilt, so the whole fleet delta is car 032's −10). Car 032: 6 332 → **6 366
+triangles**, 5 458 → 5 442 vertices; fleet 553 078 → **553 112** / 458 612 → **458 596**.
+
+**Still open (the same class, not touched):** the cars whose **table** band is off their measured doorways but whose
+kind/shape the profile reading refuses (the list to work through, `mf`/`mr` = door-to-band margins as % of the art
+height): **4** G4 Bank Van mf −10.8, **34** Medicar mf −6.8, **26** Hot Dog Dummy 3 mf −56.7 (P4), **85** Hot Dog
+Dummy 4 mf −17.9 (P4), **59** Train −10.2/−10.2, **36** Schmidt mr −8.6 (hypercar), **22/30** Land Roamer mf
+−3.2, and the thin rear margins **21** Garbage Truck mr 3.5, **41** Pickup 4.7, **63** Truck Cab 5.6, **69** U-Jerk
+Truck 3.6, **28** Dementia Limousine 5.1. Each needs its own body model of the band (a van's cab is the front
+door's own band, a pickup's tail is a bed), not the saloon rule.
 

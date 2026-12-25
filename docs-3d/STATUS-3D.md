@@ -29845,3 +29845,18 @@ driving was silent and the DualSense's triggers did nothing.
   0.205 low / 0.069 high (rumble 13311/4095); the pavement lot at 23 km/h — 0.021/0.066. 25 trigger reports over the
   road run (about one per step before the force quantisation). On foot in TPP: `R 02 64 8c 40 L 02 5a 82 a0`, with
   the pistol `R … a0`, Escape (pause) cleared both to `05 …`, unpausing re-sent them and `view 2d` cleared them.
+
+## Turn 845 — the cabin band re-read off the sprite where the game's table put it off the doorways (Stretch Limousine 32)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The user rejected the t842 rebuild of car 32 ("drzwi w nie tych
+miejscach, wszystko przesunięte"): the band was not measured at all — the chroma classifier fails on this cream
+limo, `_reconcile_cabin` fell back on the game table's window offsets (rows 53..175) while the art draws the cabin
+at 66..193 (9,4 cm / 14 cm ahead of the doorways, which themselves were right). New `spritescan.SpriteParts.
+_band_from_profile` + `_band_off_doors`: `cars.py` passes the measured side doorways (`door_rows`, doors.json);
+a band that is wholly table-placed and clearly contradicts a doorway is re-read off the art's centre-line profile
+(windscreen dip ahead of the front doorway, roof, rear dip, its edge where the profile returns to the tail's
+brightness), accepted only if it still holds the doorways. Passes on 1 of 83 (car 32); `vehicle_types.
+SPLIT_SCREENS[32] = False`; the t842 `build_car.py` clamp removed. Car 32 spec: 53..59 / 60..167 / 168..175 ->
+**66..76 / 77..189 / 190..192**; model glass z: windscreen base −0.453 -> **−0.351**, rear window base 0.500 ->
+**0.634**. `carcheck` 83/0 (0.9570, car 032 0.9693), `--intersect` 44 pairs on 3 cars, `--overlaps` 367,
+`--slivers` 20 553 (car 032 278 -> 268), `--doubles` 0; car 032 6 332 -> 6 366 tris; fleet 553 112 tris.

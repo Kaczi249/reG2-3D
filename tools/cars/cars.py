@@ -157,11 +157,23 @@ def main():
         # The spec the Blender builder reads: everything measured from the sprite, with no geometry at all. The
         # art itself is not copied — the builder samples the atlas with the same `sprite` index.
         art, width_px, height_px = art_box(sprite)
+        # The measured side doorways in art rows (doors.json, `spritescan.py doors`): the front-most and rear-most
+        # doorway edge. The scanner re-reads the cabin band off the art's own profile where the game's table put
+        # it off the doorways (`spritescan.SpriteParts._band_from_profile`). The door rows are in the sprite's own
+        # (raw) frame with row 0 at the rear, the art is the same picture at `height_px / info["h"]` the size and
+        # turned over (row 0 the front), so a doorway row lands at `(h - 1 - row) * scale`.
+        side_doors = [d for d in doors_measured.get(number, [])
+                      if d.get("side") in ("left", "right") and d.get("row0") is not None]
+        door_rows = None
+        if side_doors:
+            scale = height_px / float(info["h"])
+            door_rows = (min((info["h"] - 1 - d["row1"]) * scale for d in side_doors),
+                         max((info["h"] - 1 - d["row0"]) * scale for d in side_doors))
         # A declared body shape (tools/cars/vehicle_types.py: BODY_SHAPES) is measured with the art trusted over
         # the table's window offsets, which do not always agree with what the sprite draws.
         parts = spritescan.SpriteParts(art, info, 1.0, trust_art=vehicle_types.shape_trusts_art(number),
                                        kind=vehicle_types.vehicle(number)[1], shape=vehicle_types.body_shape(number),
-                                       style=vehicle_types.vehicle(number)[2])
+                                       style=vehicle_types.vehicle(number)[2], door_rows=door_rows)
         # The sprite's own canvas and the rectangle its art sits in: the plan uv maps the model's top surfaces
         # to those pixels, and the renderer binds the sprite itself as the texture there.
         art_rect = sprite.split()[3].getbbox() or (0, 0, sprite.width, sprite.height)

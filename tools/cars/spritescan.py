@@ -213,7 +213,7 @@ class SpriteParts:
     """One sprite, taken apart. Everything is in the sprite's pixel grid (the returned arrays are portrait: the car's
     length runs down the image)."""
 
-    def __init__(self, art, info=None, scale=1.0, trust_art=False, kind="", shape="", style=""):
+    def __init__(self, art, info=None, scale=1.0, trust_art=False, kind="", shape="", style="", door_rows=None):
         # How much bigger the art is than the 64-pixel sprite: the constants that count pixels (how close to the
         # edge a tyre has to be, how big an enclosed hole is) grow with it. The upscaled art is 4x.
         self.scale = float(scale)
@@ -247,6 +247,11 @@ class SpriteParts:
         # For a car whose body shape is declared (tools/cars/vehicle_types.py: BODY_SHAPES): the art is the shape, and the
         # table's window offsets only fill in what the sprite does not show (see _reconcile_cabin).
         self.trust_art = bool(trust_art)
+        # The side doorways as the opening art measures them (`spritescan.py doors`, doors.json): the front-most and
+        # rear-most doorway edge in art rows. A doorway is physical — the sprite's own open-door frames — so where
+        # the game's car table puts the cabin band off the doorways the band is re-read off the art's own profile
+        # (see `_band_from_profile`).
+        self.door_rows = door_rows
         self._segment()
 
     def _segment(self):
@@ -1105,6 +1110,94 @@ class SpriteParts:
                 "canopy": False, "synthetic": ([] if ws_measured else ["windscreen"]) +
                 ([] if rw_measured else ["rear_window"])}
 
+    def _band_from_profile(self, band):
+        """The cabin rows read off the sprite's own centre-line brightness where the game's car table put the band
+        somewhere else than the doorways sit: the windscreen is the dark dip just ahead of the front doorway, the
+        roof the bright stretch behind it, the rear window the next dip behind the roof with its rear edge where
+        the profile climbs back to the tail's own brightness. The doorways are the only part of that chain that is
+        not eyeballed: they come from the sprite's own opening frames (`self.door_rows`), so the measurement only
+        runs where a table-placed band clearly stands off them (`_band_off_doors`) and is rejected unless the band
+        it reads still holds the doorways — a re-reading of the art, not a licence to move the cabin anywhere."""
+        if not self._band_off_doors(band):
+            return None
+        profile = self._centre_profile()
+        if profile is None:
+            return None
+        py0, py1, L, C = profile
+        n = py1 - py0 + 1
+        S = smooth_rows(L, py0, py1, 1)
+        front, rear = self.door_rows
+        # The windscreen's dip: the darkest row just ahead of the front doorway (the fold of the glass between the
+        # bonnet and the roof). A car whose table band is right never gets here; the window is kept narrow so a
+        # bonnet's own shading further up cannot be picked instead.
+        lo = int(max(py0, front - 0.14 * n))
+        hi = int(min(py1, front + 0.03 * n))
+        if hi - lo < 3:
+            return None
+        seg = S[lo:hi + 1]
+        if not np.isfinite(seg).any():
+            return None
+        dip = lo + int(np.nanargmin(seg))
+        behind = S[int(min(py1, dip + 0.06 * n)):int(min(py1, dip + 0.35 * n)) + 1]
+        plateau = float(np.nanpercentile(behind, 80)) if np.isfinite(behind).any() else 0.0
+        if plateau <= 0.05 or not np.isfinite(S[dip]) or S[dip] > 0.72 * plateau:
+            return None
+        # The dark-glass threshold against the roof's own brightness, and the roof it is measured against: the
+        # windscreen's rear edge, the first row behind the dip that reaches the roof.
+        dark = 0.72 * plateau
+        ws_front = dip
+        while ws_front - 1 >= py0 and np.isfinite(S[ws_front - 1]) and S[ws_front - 1] >= S[ws_front] - 0.02:
+            ws_front -= 1
+        ws_rear = dip
+        while ws_rear + 1 <= py1 and np.isfinite(S[ws_rear + 1]) and S[ws_rear + 1] < dark:
+            ws_rear += 1
+        # The rear window: the first stretch behind the roof that falls under the same threshold, and its rear
+        # edge where the profile comes back up to the tail's own brightness (the panel behind the screen).
+        y = ws_rear + max(2, int(0.08 * n))
+        while y <= py1 and not (np.isfinite(S[y]) and S[y] < dark):
+            y += 1
+        if y > py1:
+            return None
+        rw_front = rw_back = y
+        while rw_back + 1 <= py1 and np.isfinite(S[rw_back + 1]) and S[rw_back + 1] < dark:
+            rw_back += 1
+        tail = S[rw_back:int(min(py1, rw_back + 0.08 * n)) + 1]
+        lit = 0.75 * float(np.nanmax(tail)) if np.isfinite(tail).any() else 0.0
+        rw_end = rw_back
+        while rw_end + 1 <= py1 and np.isfinite(S[rw_end + 1]) and S[rw_end + 1] < lit:
+            rw_end += 1
+        if rw_front - ws_rear - 1 < 0.10 * n:
+            return None
+        # The doorway has to sit inside the band it read, with the rake margins the measured bands run
+        # (tools/spritescan: the measured windscreen base runs 0..16 % of the body ahead of the front doorway, the
+        # rear window base 0..30 % behind the rear doorway); otherwise the reading is not this car's cabin.
+        art_h = float(self.height)
+        if not (-0.04 * art_h <= front - ws_front <= 0.16 * art_h):
+            return None
+        if not (0.0 <= rw_end - rear <= 0.30 * art_h):
+            return None
+        return {"windscreen": (int(ws_front), int(ws_rear)), "roof": (int(ws_rear + 1), int(rw_front - 1)),
+                "rear_window": (int(rw_front), int(rw_end))}
+
+    def _band_off_doors(self, band):
+        """Whether the band the game's table placed stands clearly off the measured doorways: both screens are
+        synthetic (the art gave none of the rows) and a doorway is missing from the band — its front edge ahead of
+        the band's windscreen, or its rear edge behind the band's rear window. The thresholds are the measured
+        fleet's own: the windscreen base sits at worst 3.5 % of the body behind a front doorway (the Beamer), and
+        the rear window base at least 7 % behind a rear one (tools/spritescan: the measured bands of the 83)."""
+        if not self.door_rows:
+            return False
+        synthetic = set(band.get("synthetic") or [])
+        if not {"windscreen", "rear_window"} <= synthetic:
+            return False
+        ws = band.get("windscreen")
+        rw = band.get("rear_window")
+        if not ws or not rw:
+            return False
+        front, rear = self.door_rows
+        n = float(max(1, self.height))
+        return (front - ws[0]) < -0.035 * n or (rw[1] - rear) < 0.05 * n
+
     def _find_glass(self):
         """The windows of the sprite, plus the two measurements taken on the glass that was found: the split
         windscreen's post (`windscreen_post`) and the width / corner rounding of each screen band (`glass_band`)."""
@@ -1213,6 +1306,12 @@ class SpriteParts:
                 and self.kind in ("car", "sports", "compact", "limo") and self.shape != "hypercar" \
                 and self.style != "wreck":
             measured = self._rear_band_from_glass(measured, glass_like, band_body, y0, y1)
+        if measured is not None and measured.get("roof") and self.door_rows \
+                and self.kind in ("car", "sports", "compact", "limo") and self.style != "wreck":
+            band = self._band_from_profile(measured)
+            if band:
+                measured = dict(measured)
+                measured.update(band)
         if measured is not None:
             # A measured windscreen the classifier finds no glass in is not a screen (the dark-band fallback in
             # _measured_windows can land on a bonnet's shadow): put the game table's band back for it. The rest of

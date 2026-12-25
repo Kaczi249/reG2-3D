@@ -2887,3 +2887,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   kołach/hamulcu ręcznym; na piechotę w 3D: próg LT dla AIM i „spust" RT; `GTA2_TEST_PAD=54c:ce6` loguje efekty
   wirtualnego pada jako `GTA2_INPUT: triggers`; `REG2_3D_HAPTICSDBG=1`). Pomiar: droga 56,9 km/h → 0/0 i R 0x70;
   chodnik 58,2 → bump 0,161/0,081 i R 0x60; trawa 58,2 → bump 0,231/0,115 i shake 0,205/0,069; 25 raportów triggerów.
+- 845: pas kabiny Stretch Limousine (32) zmierzony ze sztuki zamiast z tabeli gry (`spritescan.SpriteParts.
+  _band_from_profile` + `_band_off_doors`, `door_rows` z doors.json w cars.py): Windscreen/roof/rear window
+  53..59/60..167/168..175 -> 66..76/77..189/190..192, szyby w glb −0.453->−0.351 i 0.500->0.634, `SPLIT_SCREENS[32]
+  = False`, clamp z t842 usunięty. carcheck 83/0, `--intersect` 44, `--slivers` 20 553, car 032 +34 tri.

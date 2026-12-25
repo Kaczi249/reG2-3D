@@ -221,6 +221,11 @@ SPLIT_SCREENS = {
     66: False,   # Transporter: the band is the car deck, not a cab screen
     69: False,   # U-Jerk Truck: the band is the hood front (grille and badge)
     85: False,   # Hot Dog Dummy 4: the band is the hot dog on the roof
+    # Turn 845: the Stretch Limousine (32) came off the synthetic band — `SpriteParts._band_from_profile` re-read its
+    # cabin rows off the art (66..192) because the game's table band sat ~13 rows ahead of the doorways. On those
+    # rows the art's bright centre column is the glass's own highlight (bluish, 0.38/0.39/0.50 against the warm
+    # bonnet chrome 0.60/0.56/0.49), not a pillar: the row-by-row post test read it as a split screen.
+    32: False,
     # Turn 787: the vans' windscreens are two panes either side of a painted centre post (the 1950s delivery van the
     # user asked for). The band is table-placed on every one of them (`synthetic`), so the row-by-row post test has
     # no glass to read; the art draws the post and the builder splits the screen at `windscreen_post`.
