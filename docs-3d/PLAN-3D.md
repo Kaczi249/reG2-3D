@@ -3033,3 +3033,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   płaszczyznę (`rrect_face_fan`) + 3–5 pionowych listew; 19 aut. Trzy poprawki od sliverów: listwy pionowe (poziome
   60 x 2,2 mm po `fit` = igła), ramka >= 8,5 % półszerokości grilla (5 mm na 131 mm = 0,0197), promień narożnika >=
   ramka + 4 mm. carcheck 83/0, plan 0,9574, `--intersect` 30, `--overlaps` 373, `--slivers` 20 502, flota +2 268 tri.
+- 874: P2 końce zderzaków — `curved_bumper`: 3 dodatkowe pierścienie na koniec (|s| 0.934/0.97/1.0) i zwężenie
+  **tylko wysokości** belki na ostatnich 12 % (`end_scale = 1 − 0.48 t²`). Wersja zwężająca też głębokość spadła
+  w planie (0,9574 -> 0,9570, 14 Eddy 0.9887 -> 0.9862); tylko-wysokość trzyma plan co do 1e-6. 75 modeli, +7 056 tri;
+  carcheck 83/0, plan 0,9574, `--intersect` 30, `--overlaps` 373, `--slivers` 20 502, `--doubles` 0.

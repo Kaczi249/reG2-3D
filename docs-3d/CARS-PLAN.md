@@ -127,10 +127,11 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    na 083), a promień narożnika ≥ `fr` + 4 mm (płaszczyzna to wachlarz z środka: cięcie krótsze niż 4 % promienia to
    sliver na 4 narożnikach). Po obu poprawkach **20 502 slivery** — tyle, co w t872; koszt +2 268 tri / +3 795 vert
    na 19 autach.
-   Odłożone z P2 (zmierzone, nie robione): **końce zderzaków** —
-   `curved_bumper` kończy się płaskim wachlarzem; zaokrąglenie końca (pierścienie na |s| 0,72 / 0,86 / 0,94 / 1,0,
-   k 1,0 / 0,93 / 0,80 / 0,55) kosztuje +48 tri na belkę (5 wywołań × 2 = ~166 belek → ~+4 000 tri, +0,7 % floty)
-   za zmianę widoczną tylko z bliska.
+   **Końce zderzaków — ZROBIONE w t874** (`curved_bumper`, 75 modeli): belka kończyła się płaskim pionowym cięciem
+   (wachlarz `stations=7`); teraz ostatnie 12 % długości belki zwęża **tylko wysokość** (`BUMPER_END_SHARE = 0.12`,
+   `end_scale = 1 − 0.48·t²`, 3 pierścienie na każdy koniec). Głębokość belki (bulge w Z) zostaje pełna — wersja
+   zwężająca też głębokość spadła w planie (14 Eddy 0.9887 → 0.9862, średnio −0.0004), wersja tylko-wysokościowa
+   trzyma plan co do 1e-6 na wszystkich autach. Koszt +7 056 tri / +5 828 vert (94 tri na belkę).
 3. **P3 — pusty środek — ZROBIONE w t836.** `door_interior` w `build_tractor` (63, 64: ciemny shell za oboma
    drzwiami kabiny, od `cab_bottom` do `belt` minus 2 cm, podłoga na `loft_bottom_at(cab_used)`, przerwy na
    pierścieniach `cab_ring_z`) i w `build_tank` (54: shell za oboma włazami `hatch`, od `door_y0` do `0.88 *
@@ -13065,3 +13066,25 @@ półszerokość `slab_half` (ta sama, co między nadkolami — `_guard0[0] − 
 wymagane, żeby zejść z 21 086), `--doubles` **0**. 19 modeli zmienionych, flota 550 172 → **552 440 tri** (+2 268),
 454 505 → **458 300 vert** (+3 795). Zoom-render 045 i 083 (2 200–2 600 px/m): ciemny kafel → chromowana ramka z
 listwami.
+
+### Turn 874 — P2: końce belek zderzaków są zaokrąglone (75 modeli)
+
+`curved_bumper` (`tools/models/blender/build_car.py`) kończył belkę płaskim pionowym cięciem: pierścienie tylko na
+7 stacjach `s = −1..1` i wachlarz czapki na |s| = 1 — w zbliżeniu 3/4 róg zderzaka był widziany jako prostokątna
+płytka. Teraz belka ma dodatkowe pierścienie na |s| = 1−0.55·0.12, 1−0.25·0.12, 1 (3 na każdy koniec) i jej
+**przekrój w wysokości** maleje ku końcowi: `end_scale(s) = 1 − 0.48·t²`, `t = clamp((|s| − 0.88)/0.12)`.
+
+**Dlaczego tylko wysokość (pomiar).** Pierwsza wersja zwężała cały przekrój (y i z — wysokość i głębokość):
+`carcheck` plan 0.9574 → **0.9570** (14 Eddy 0.9887 → 0.9862, 31 Jefferson −0.0025, 10 Bulwark −0.0024, 29
+Dementia −0.0024, 70 Z-Type −0.0023; 19 aut). Plan mierzy maksymalne |x| na płaszczyznach stacji — przy zwężonej
+głębokości najszersze punkty belki na stacjach przy końcu znikają. Zwężenie **tylko w y** (głębokość w Z bez zmian,
+`bulge` pełny) trzyma plan **co do 1e−6 na wszystkich 83 autach** i daje ten sam obrazek na zoomie (2 600–3 000
+px/m, 012): zaokrąglony koniec belki.
+
+Detale na belce (gumowy pas do 0.81 półdługości, overridery na 0.46, kierunkowskazy na 0.80) stoją całe wewnątrz
+zwężanego odcinka 0.88..1.0 — żadnych przecięć.
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0.9574 — bez zmian), `--intersect` **30 par na 3 autach** (17: 8,
+22: 14, 30: 8 — bez zmian), `--overlaps` **373**, `--slivers` **20 502** (bez zmian), `--doubles` **0**,
+`test_build_car` 39 ok + znany `non-manifold 12`. 75 modeli (te z belką), flota 552 440 → **559 496 tri** (+7 056:
+94 tri na belkę), 458 300 → **464 128 vert**.

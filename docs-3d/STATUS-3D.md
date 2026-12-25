@@ -30687,3 +30687,15 @@ the grille's half width (a 5 mm rim on a 131 mm grille measured 0.0197 → 8 sli
 >= rim + 4 mm (the backing fan's chamfer was 2.1 mm → 4 slivers). Gate: carcheck **83 / 0**, plan 0.9574,
 `--intersect` **30**, `--overlaps` **373**, `--slivers` **20 502** (same as t872; 21 086 without the three fixes),
 `--doubles` 0; fleet 550 172 -> **552 440 tri** (+2 268), 454 505 -> **458 300 vert**.
+
+## Turn 874 — P2: the bumper bars' ends are rounded (75 cars)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `curved_bumper` ended the bar on a flat vertical cut (7 stations + a
+cap fan). Now three extra rings a side (|s| = 0.934, 0.97, 1.0) and the bar's **height** section shrinks over the
+last 12 % (`BUMPER_END_SHARE = 0.12`, `end_scale = 1 - 0.48 t²`). First version shrank the whole section (y and
+z): plan 0.9574 → 0.9570 (14 Eddy 0.9887 → 0.9862, 19 cars — the widest points at the end stations vanish when
+the bar's depth shrinks); shrinking only y (depth kept) holds the plan to 1e-6 on all 83 and gives the same zoom
+picture. Bar details (rubber strip to 0.81, guards 0.46, indicators 0.80) all stand inside the rounded 0.88..1.0
+stretch. Gate: carcheck **83 / 0**, plan 0.9574, `--intersect` **30**, `--overlaps` **373**, `--slivers` **20 502**,
+`--doubles` 0, `test_build_car` 39 ok; 75 models, fleet 552 440 -> **559 496 tri** (+7 056), 458 300 ->
+**464 128 vert**.

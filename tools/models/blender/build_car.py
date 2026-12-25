@@ -3262,6 +3262,10 @@ def bumper_geometry(z_sign, half, y, bar_h, depth, sweep):
     return span, sweep
 
 
+# How much of a bumper bar's length its rounded end takes (turn 874): the last 12 % shrinks its section to 52 %.
+BUMPER_END_SHARE = 0.12
+
+
 def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=7, sides=6):
     """A bumper bar wrapped around the body's corner: a rounded cross-section lofted along x, with the ends swept
     back towards the flank. Replaces the rectangular boxes that read as bricks bolted to the nose."""
@@ -3277,18 +3281,31 @@ def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=
     span, sweep = bumper_geometry(z_sign, span, y, bar_h, depth, sweep)
     z_end = z_sign * (length * 0.5)
     bulge = depth * 0.62
+    # Turn 874 (plan P2): the bar's two ends round off over the last BUMPER_END_SHARE of its length instead of
+    # ending on a flat vertical cut (the end rings shrink in section; the details on the bar — the rubber strip to
+    # 0.81 of the half length, the guards at 0.46, the indicators at 0.80 — all stand inside that share).
+    s_list = [-1.0 + 2.0 * i / float(stations - 1) for i in range(stations)]
+    for edge in (-1.0, 1.0):
+        for frac in (1.0 - BUMPER_END_SHARE * 0.55, 1.0 - BUMPER_END_SHARE * 0.25, 1.0):
+            s_list.append(edge * frac)
+    s_list = sorted(set(round(v, 6) for v in s_list))
+
+    def end_scale(s):
+        t = clamp((abs(s) - (1.0 - BUMPER_END_SHARE)) / BUMPER_END_SHARE, 0.0, 1.0)
+        return 1.0 - 0.48 * t * t
+
     rings = []
-    for i in range(stations):
-        s = -1.0 + 2.0 * i / float(stations - 1)
+    for s in s_list:
+        k_s = end_scale(s)
         x = s * span
         z = z_end - z_sign * sweep * (abs(s) ** 2.2)
         ring = []
         for k in range(sides):
             ang = 2.0 * math.pi * k / sides
             out = max(0.0, math.sin(ang))
-            ring.append(V((x, y + math.cos(ang) * bar_h * 0.5, z + z_sign * out * bulge)))
+            ring.append(V((x, y + math.cos(ang) * bar_h * 0.5 * k_s, z + z_sign * out * bulge)))
         rings.append((x, z, ring))
-    for i in range(stations - 1):
+    for i in range(len(rings) - 1):
         _x0, _z0, r0 = rings[i]
         _x1, _z1, r1 = rings[i + 1]
         for k in range(sides):
@@ -3296,7 +3313,7 @@ def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=
             mid = 2.0 * math.pi * (k + 0.5) / sides
             outward = Vector((0.0, math.cos(mid), math.sin(mid)))
             add_face([r0[k], r0[k2], r1[k2], r1[k]], material, outward)
-    for end, normal in ((0, Vector((-1.0, 0.0, 0.0))), (stations - 1, Vector((1.0, 0.0, 0.0)))):
+    for end, normal in ((0, Vector((-1.0, 0.0, 0.0))), (len(rings) - 1, Vector((1.0, 0.0, 0.0)))):
         x, z, ring = rings[end]
         centre = V((x, y, z))
         for k in range(sides):
