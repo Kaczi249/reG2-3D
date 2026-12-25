@@ -111,6 +111,9 @@ struct GpuModel
     std::vector<GpuMesh> mMeshes;
     bool mBuilt;
     bool mFailed;
+    // Turn 883: the biggest mesh's index count (the body shell of a car, the torso of a body) — the measure the
+    // far mesh LOD compares the small material meshes (lamps, badges, trim) against.
+    int mMaxIndexCount;
     // Bounding sphere of the whole model, in the level's local axes (y up, matching the vertex shader's base):
     // the color pass culls instances behind or outside the view with it instead of drawing every mesh of every
     // body the game hands over.
@@ -379,6 +382,7 @@ unsigned int sUniformDraw = 1;
 unsigned int sStatUniforms;
 unsigned int sStatDraws;
 unsigned int sStatInstances;
+unsigned int sStatLodSkipped;
 // Turn 717: bumped whenever the model program's bone array takes a new value. The Vulkan capture keeps one copy of
 // a body's bone matrices per change instead of one per mesh: a pedestrian's dozen meshes are all drawn with one
 // pose, and each of them used to copy the 3 KB out of the tracked uniforms and again into the bone list.
@@ -881,6 +885,29 @@ void BuildModel(const GLFuncs& gl, int model)
         gpu.mCenter[0] = gpu.mCenter[1] = gpu.mCenter[2] = 0.0f;
         gpu.mRadius = 0.0f;
         gpu.mHalf[0] = gpu.mHalf[1] = gpu.mHalf[2] = 0.0f;
+    }
+    gpu.mMaxIndexCount = 0;
+    for (size_t m = 0; m < gpu.mMeshes.size(); m++)
+    {
+        if (gpu.mMeshes[m].mIndexCount > gpu.mMaxIndexCount)
+        {
+            gpu.mMaxIndexCount = gpu.mMeshes[m].mIndexCount;
+        }
+    }
+    if (getenv("REG2_3D_MESHDBG"))
+    {
+        fprintf(stderr, "[meshes] model %d kind %d (%d meshes, max %d tri):", model, pModel->mKind,
+                static_cast<int>(gpu.mMeshes.size()), gpu.mMaxIndexCount / 3);
+        for (size_t m = 0; m < gpu.mMeshes.size(); m++)
+        {
+            const int mat = gpu.mMeshes[m].mMaterial;
+            const char* pName = mat >= 0 && static_cast<size_t>(mat) < pModel->mMaterials.size()
+                                    ? pModel->mMaterials[static_cast<size_t>(mat)].mName
+                                    : nullptr;
+            fprintf(stderr, " %d%s%s", gpu.mMeshes[m].mIndexCount / 3,
+                    pName && *pName ? ":" : "", pName && *pName ? pName : "");
+        }
+        fprintf(stderr, "\n");
     }
     gpu.mBuilt = true;
 }
@@ -9927,6 +9954,25 @@ void Draw(const GLFuncs& gl)
         sDbgPlanMs += NowMs() - planT0;
     }
     static const bool sFadeDbg = getenv("REG2_3D_FADEDBG") != nullptr;
+    // Turn 883: the phone's far mesh LOD. A car or a body is a handful of material meshes — the shell, the glass,
+    // the wheels, the lamps, the badges, the trim — and every one is a draw call with its own colour and door
+    // uniforms. Past REG2_3D_MESHLOD cells (Android 20, desktop 0 = off) only the meshes holding at least an eighth
+    // of the model's largest mesh are drawn: at that distance at the phone's 0.4 render scale a lamp or a badge is a
+    // pixel, while the shell, the glass and the wheels stay. The colour pass only. Read once a pass (one getenv) so
+    // the API's `env` command can A/B the LOD while the game runs. Measured on the test street at the Android
+    // profile: 25 cells skips 20 meshes of ~1 700 draws (nothing), 20 cells skips 290 (17 %), 15 cells 1 704 (half);
+    // the 20-cell A/B picture is inside the frame-to-frame noise.
+    static const float sMeshLodDefault = [] {
+#if defined(__ANDROID__)
+        return 20.0f;
+#else
+        return 0.0f;
+#endif
+    }();
+    const float meshLod = colorPass ? [&] {
+        const char* pMeshLod = getenv("REG2_3D_MESHLOD");
+        return pMeshLod && *pMeshLod ? static_cast<float>(atof(pMeshLod)) : sMeshLodDefault;
+    }() : 0.0f;
     // A fading body comes after the solid ones, which its depth would hide. It is drawn twice: first at alpha 0, which
     // leaves only its depth, so that its near side then hides its far side (the collar showed through the head).
     std::vector<size_t> order(sInstances.size());
@@ -10316,12 +10362,19 @@ void Draw(const GLFuncs& gl)
                 sCount = 0;
             }
         }
+        const bool meshLodSkip = colorPass && meshLod > 0.0f && viewDist > meshLod + gpu.mRadius * instance.mScale;
+        const int meshLodMin = gpu.mMaxIndexCount >> 3;
         for (size_t m = 0; m < gpu.mMeshes.size(); m++)
         {
             const GpuMesh& range = gpu.mMeshes[m];
             // The ped model carries every hair style, beard, face and garment; a body only wears its own.
             if (!PedWears(instance, range.mPed))
             {
+                continue;
+            }
+            if (meshLodSkip && range.mIndexCount < meshLodMin)
+            {
+                sStatLodSkipped++;
                 continue;
             }
             // Turn 740: the mesh's look (specular, flags, material kind) is the model's own — computed once when the
@@ -11057,20 +11110,24 @@ void Draw(const GLFuncs& gl)
         if (sStats)
         {
             static int sFrames;
-            static unsigned int sUniformTotal, sDrawTotal, sInstanceTotal;
+            static unsigned int sUniformTotal, sDrawTotal, sInstanceTotal, sLodTotal;
             sUniformTotal += sStatUniforms;
             sDrawTotal += sStatDraws;
             sInstanceTotal += sStatInstances;
+            sLodTotal += sStatLodSkipped;
             if (++sFrames >= 60)
             {
-                fprintf(stderr, "[render3d] model stats: %.0f instances, %.0f draws, %.0f uniforms set per frame\n",
+                fprintf(stderr,
+                        "[render3d] model stats: %.0f instances, %.0f draws, %.0f uniforms set per frame, %d fx "
+                        "quads, %.0f meshes skipped by the far LOD\n",
                         static_cast<double>(sInstanceTotal) / sFrames, static_cast<double>(sDrawTotal) / sFrames,
-                        static_cast<double>(sUniformTotal) / sFrames);
+                        static_cast<double>(sUniformTotal) / sFrames, static_cast<int>(sEffects.size()),
+                        static_cast<double>(sLodTotal) / sFrames);
                 sFrames = 0;
-                sUniformTotal = sDrawTotal = sInstanceTotal = 0;
+                sUniformTotal = sDrawTotal = sInstanceTotal = sLodTotal = 0;
             }
         }
-        sStatUniforms = sStatDraws = sStatInstances = 0;
+        sStatUniforms = sStatDraws = sStatInstances = sStatLodSkipped = 0;
     }
     if (!sModelSkipGl)
     {
@@ -11147,6 +11204,31 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
             gl.glEnable(GL_BLEND);
         }
         static const bool sNoEffects = getenv("REG2_3D_NOFX") != NULL;
+        // Turn 883: the phone's effect budget. Every effect quad is a draw call with its own five uniforms and a
+        // blended, over-drawn fragment; a fire, an explosion or a rain burst is hundreds of them. On Android the
+        // quads further than REG2_3D_FXREACH cells from the eye (60) are skipped and at most REG2_3D_FXCOUNT (900)
+        // are drawn a frame; a desktop draws them all (reach 0, count 4096 = the buffer's own limit).
+        static const float sFxReachDefault = [] {
+#if defined(__ANDROID__)
+            return 60.0f;
+#else
+            return 0.0f;
+#endif
+        }();
+        static const int sFxCountDefault = [] {
+#if defined(__ANDROID__)
+            return 900;
+#else
+            return 4096;
+#endif
+        }();
+        const char* pFxReach = getenv("REG2_3D_FXREACH");
+        const float sFxReach = pFxReach && *pFxReach ? static_cast<float>(atof(pFxReach)) : sFxReachDefault;
+        const char* pFxCount = getenv("REG2_3D_FXCOUNT");
+        const int sFxCount = pFxCount && *pFxCount ? atoi(pFxCount) : sFxCountDefault;
+        const PortPass3D::Vec3 fxEye = PortPass3D::GetCamera().mEye;
+        const float fxReach2 = sFxReach * sFxReach;
+        int fxDrawn = 0;
         for (int pass = 0; pass < 2 && !sNoEffects; pass++)
         {
             const bool additive = pass == 1;
@@ -11170,13 +11252,22 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
                         gl.glDisable(GL_DEPTH_TEST);
                     }
                 }
-                for (size_t i = 0; i < sEffects.size(); i++)
+                for (size_t i = 0; i < sEffects.size() && fxDrawn < sFxCount; i++)
                 {
                     const EffectQuad& e = sEffects[i];
                     if (e.mAdditive != additive || e.mNoDepth != (over == 1) || (e.mFlat && !e.mAdditive) != marks)
                     {
                         continue;
                     }
+                    if (fxReach2 > 0.0f)
+                    {
+                        const float fx = e.mX - fxEye.mX, fy = e.mY - fxEye.mY, fz = e.mZ - fxEye.mZ;
+                        if (fx * fx + fy * fy + fz * fz > fxReach2)
+                        {
+                            continue;
+                        }
+                    }
+                    fxDrawn++;
                     const GLuint texture = sEffectTex[e.mSlot];
                     if (!texture)
                     {

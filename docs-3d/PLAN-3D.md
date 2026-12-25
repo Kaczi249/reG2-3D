@@ -3077,3 +3077,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   osią w `zs` paska archu `build_cabbox` (Fire Truck 017; wariant „wszystkie stacje" dawał 17 → 28 `--overlaps`);
   51 modeli, +645 tri / +583 vert, plan 0,9574, `--overlaps` 373, `--slivers` 20 516 (+14), `--doubles` 0, `--doors`
   czysto.
+- 883 (Android): bez miękkich cząstek na telefonie (`SoftFxDistance` 0 na Androidzie — znika blit głębi 3D
+  targetu; models 1,04–1,08 -> 0,76–0,95 ms), daleki LOD siatek (`REG2_3D_MESHLOD` Android 20, desktop 0;
+  siatki < 1/8 największej siatki modelu pomijane w kolorze: 747 instancji / 1 710 drawów -> 1 435, -17 %,
+  A/B w szumie klatek), budżet quadów efektów (`REG2_3D_FXREACH` 60 / `REG2_3D_FXCOUNT` 900 na Androidzie),
+  `REG2_3D_MESHDBG=1`.

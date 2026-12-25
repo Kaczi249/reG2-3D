@@ -30968,3 +30968,34 @@ causes, both "somebody else's wall stands in mine":
 needles, 078 +6, 074 +4, 018 +2, 051 +1 against 056 −10, 048 −9, 070 −5, 042 −4, 047 −3), `--doubles` 0,
 `--doors` clean, `test_build_car` 39 ok (pre-existing `non-manifold 12` on car_001). **51 models** (48 three-box
 + 017, 007, 021 cabbox), fleet 563 092 → **563 737 tri** (+645), 467 896 → **468 479 vert** (+583).
+
+## Turn 883 — Android: no soft particles, a far mesh LOD, an effect-quad budget, mesh dump switch
+
+Continuing the phone profile: what the phone frame still pays beyond the turn-694/773 profile, measured on this
+host with the Android switches set by hand (`REG2_3D_LOW=1 CLUSTER=64 WORLDFAR=120 MODELREACH=100 TREEREACH=90
+DYNLIGHTS=16 LAMPSLOTS=2 3DSHADOWS=0 PCF=1 CLOUDSHADOW=0 SKYSTEPS=2 SKYOCT=2 POST=0 WATERREFLECT=0 RENDERSCALE=0.4
+SHADOWSIZE=1024 NEARSHADOWSIZE=512 LAMPSHADOWSIZE=256 SHADOWSNAP=16`, 2560 x 1440, tp 44.5 102 yaw 0 dist 4 day):
+world draw 0.10-0.17 ms (1 434 batches), **models 0.8-1.1 ms (1 100-1 900 draw calls)**, present 1.0-1.3 ms,
+process CPU 6.2-8.9 ms/frame (the frame is vsync-capped at 6.95 ms).
+
+- **Soft particles off on Android** (`port/3D/pass3d.cpp` `SoftFxDistance`): the fade is a depth-buffer copy of the
+  whole 3D target every frame (`CaptureSoftFxDepth` -> `glBlitFramebuffer`), a depth sample and two view-depth
+  linearisations for every effect fragment. On Android the distance is **0** (desktop 0.35); `REG2_3D_SOFTFX=0.35`
+  brings the fade back. Measured (Android profile): the models pass 1.04-1.08 -> **0.76-0.95 ms** with the blit gone.
+- **Far mesh LOD on Android** (`port/3D/models3d_draw.cpp`, `GpuModel::mMaxIndexCount`, `REG2_3D_MESHLOD=<cells>`,
+  Android **20**, desktop 0 = off): a car or a body is a handful of material meshes and every mesh is a draw call
+  with its own colour/door uniforms. Past the reach only the meshes holding at least 1/8 of the model's largest mesh
+  are drawn in the colour pass (the depth passes keep their own culling). Measured at the test street (747
+  instances, 1 710 draws): 25 cells skips 20 meshes (nothing), **20 cells skips 290 (17 % fewer draws, 1 435)**,
+  15 cells 1 704 (half). The `shot` A/B at 20 cells (one process, `env REG2_3D_MESHLOD`, 4 views) is within the
+  frame-to-frame noise on 3 of 4 views (yaw 0: 60 337 px > 16 against a 60 779 px noise baseline; yaw 1: 60 647 vs
+  60 621; far: 8 464 vs 8 230; yaw 2: 96 353 vs 87 093, mean 3.76 vs 3.61) — 25 cells was cleanly inside the noise.
+- **Effect-quad budget on Android** (`DrawEffects`, `REG2_3D_FXREACH=<cells>` Android **60** / desktop 0,
+  `REG2_3D_FXCOUNT=<n>` Android **900** / desktop 4 096 = the buffer's own cap): every effect quad is a draw call
+  with five uniforms and a blended, over-drawn fragment; a fire or an explosion is hundreds. Quads beyond the reach
+  from the eye are skipped and at most the first N a frame are drawn. Measured at the test spot the ordinary
+  frame holds 0-39 quads, so the cap is a guard for the bursts (not exercised by a script — no spawn command).
+- **`REG2_3D_MESHDBG=1`** (`BuildModel`): one `[meshes] model <i> kind <k> (N meshes, max T tri): <tris>:<material>
+  ...` line per model, which is how the LOD thresholds were chosen (e.g. model 84: 144 460 416 48 196 12 with the
+  largest at 1 380 -> the 144-tri mesh is dropped past the reach).
+

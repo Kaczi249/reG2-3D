@@ -2696,7 +2696,15 @@ float SoftFxDistance()
         const float d = static_cast<float>(atof(pSwitch));
         return d > 0.0f ? d : 0.0f;
     }
+#if defined(__ANDROID__)
+    // Turn 883: the phone's low profile runs without soft particles. The fade is a depth-buffer copy of the 3D target
+    // every frame (CaptureSoftFxDepth) plus a depth sample and two view-depth linearisations for every effect
+    // fragment — the phone's effect quads are small and additive, where the hard edge reads anyway. SOFTFX=0.35
+    // brings the desktop look back.
+    return 0.0f;
+#else
     return 0.35f;
+#endif
 }
 
 GLuint CaptureSoftFxDepth(const GLFuncs& gl)
