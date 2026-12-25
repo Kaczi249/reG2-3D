@@ -3204,7 +3204,7 @@ and the slanted quad).
 | `REG2_3D_TRIDBG=x,y,z,r[,filter]` | triangles captured within radius `r` of a point; `filter=1` walls only, `2` downward-facing covers only; each row with the **tile number** (`tile N`) and the cut-out flag |
 | `REG2_3D_TRIDUMP=<file.csv>` | all bake triangles per corner (`vax..vcz,ua..vc,nx,ny,nz,tile,alpha,bake`) — `bake=1` is a surface built by the bake (the game did not draw it), `bake=0` is a triangle from the game itself; for **bake diffs** and UV rule verification |
 
-| `REG2_3D_AIMDBG=1` | log the aim/camera numbers (`[aimdbg]`) for aiming tests |
+| `REG2_3D_AIMDBG=1` | log the aim/camera numbers (`[aimdbg]`) for aiming tests; turn 837 adds the lock's own line 4× a second (`[aimdbg] ped x y z vel vx vy lead lx ly lock lx ly shooter x y speed s health h`) and the magnet's (`[aimdbg] magnet: model m timer t ...`) |
 | `REG2_3D_CARBLUR=<f>` | blur sigma in source texels on the car paint texture (default 0.55 × scale; `0` turns it off) — the 3D models' car sheet (`UploadCarSheet`); the billboard sprite texture is unblurred since turn 514 |
 | `REG2_3D_CRANEDBG=1` | log the crane's parts/objects after `REG2_3D_TESTCRANE` spawns them |
 | `REG2_3D_DEFDBG=<id>[,<id>…]` | dump the game's object table (sprite type/base, frames, size in cells) for those object ids |
@@ -8128,8 +8128,9 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   pad's lock in `ResolveAimedPed`; `REG2_3D_NOAIMASSIST` still forces it off. **AIM ASSIST RANGE**
   (`port_aim_range`, CLOSE/NORMAL/FAR, NORMAL) — the lock/keep cone and reach × 0.7 / 1.0 / 1.4. **AIM LEAD**
   (`port_aim_lead`, OFF/ON, ON) — the lead of the lock point. **AIM VIEW** (`port_aim_view`, OFF/ON, ON) — the shoulder
-  aim camera (`PollAimCam`). **3D SHOTS** (`port_shot_3d`, OFF/ON, ON). Requirements: the first, AIM VIEW and 3D SHOTS
-  need 3D VIEW; RANGE and LEAD need AIM ASSIST.
+  aim camera (`PollAimCam`). **3D SHOTS** (`port_shot_3d`, OFF/ON, ON). **BULLET MAGNET** (`port_bullet_magnet`, OFF/ON,
+  ON; turn 837, after AIM LEAD) — a shot at the locked body turns onto it in flight and lives long enough to reach it.
+  Requirements: the first, AIM VIEW and 3D SHOTS need 3D VIEW; RANGE, LEAD and BULLET MAGNET need AIM ASSIST.
 - **MODE** (GAME page, top row; `kPreset`, key `gl_preset`, turn 830): CLASSIC / RE-G2 / MODERN / CUSTOM (computed),
   one table `kModeValues[]` with three columns a row (`PresetValue::mValue[3]` = CLASSIC, RE-G2, MODERN): TRUE COLOUR,
   BLOOM, MODERN LIGHTING, TEXTURE FILTER, ANTI-ALIASING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS, AMBIENT OCCLUSION, FIRE
@@ -8317,3 +8318,29 @@ table, DIM8 `DESIGN_Z`, `PED_LIFT`, pickup export (`PICKUP_PX`, `pickup_green`, 
 - The livery path skips the lacquer blur (`BlurPaintTextureMasked`): the lacquer is flat, the details stay sharp, and
   the 16x sheet builds in 66 ms instead of 146 ms. `REG2_3D_CARSHEETDBG` also prints the build time.
 - **`REG2_3D_CARGLOSSDBG`**: one `[cargloss]` line per gloss candidate component with its metrics and verdict.
+
+## Turn 837 — BULLET MAGNET, the lead solved as an intercept, the lock point without the ease
+
+The code of this turn landed in commit `4b97059d6` (t835, the water pass) through the shared staging of the concurrent
+sessions; the ledger entry keeps its own number.
+
+- **The problem measured**: a bullet flies 0.2 of a cell a logic step and its definition's `mNextDefinitionTimer` 25
+  removes it after 25 steps — **5 cells** — while the aim assist locks a body up to 10 cells away (13 keep), so a shot
+  at a body 6 to 9 cells away faded before it arrived; and the lock point was eased to the body over 0.08 s, a steady
+  lag of the body's speed × 0.08 s.
+- **BULLET MAGNET** (`settings.cpp` `kBulletMagnet` / `port_bullet_magnet`, CONTROLS → AIMING after AIM LEAD, ON in
+  RE-G2 and MODERN, OFF in CLASSIC, needs AIM ASSIST; `port/src/shot3d.cpp` `Steer`, `InterceptFlight`, `Register`,
+  `AfterStep`): a shot fired while a body is locked (the player's own bullets on foot, models 265 and 254) turns its
+  heading each step towards the intercept point of that body — solved over the distance to it, twice over — by at
+  most `kMagnetTurn` 14 (3.5°), only while the body is ahead of the shot (`kMagnetAhead` 360 of the 1440-turn circle);
+  its `mNextDefinitionTimer` is raised at the shot to the steps the body needs (+ `kMagnetMargin` 8, at most
+  `kMagnetMaxSteps` 90) and topped up each step; a body that is dead (`get_health() <= 0`), gone or another body
+  stops the pull. The game's own collision decides the hit. With 3D SHOTS off the shot is still recorded and
+  `Register` answers false (`VerticalAssist`'s instant hit stays). `kMaxAge` 40 → 100 for the longer flights.
+- **The lead** (`frame3d.cpp` `ResolveAimedPed`): the flight time is iterated over the distance to the intercept point
+  (3 passes) instead of one distance/speed pass; `kAimLeadMax` 2.5 → 4.5 cells.
+- **The lock point** (`frame3d.cpp`): the 0.08 s ease (`kAimLockEaseTau`, `sAimLockEaseX/Y/Z`, `sAimLockEaseValid`) is
+  gone — it only delayed a moving body's lock point (never the jump onto a new one); `sAimLockX/Y` is body + lead.
+- **Texts**: r2_574 "BULLET MAGNET", r2_575 / r2_576 its ON/OFF helps (4 built-in languages + the 7 `_ui.txt`).
+- **Test API**: `weapon <kind> [<ammo>]` (`frame3d.cpp` `ApiCommand`) — the player on foot gets that weapon (100 = the
+  weapon's default ammo), for aiming tests; the first level starts unarmed.

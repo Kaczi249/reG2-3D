@@ -2839,3 +2839,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   hull_sections)`); flota 553 930 trójkątów / 459 111 wierzchołków (+220 / +256), slivery 20 629 → 20 737 (+108
   w car_trim — cienkie czworokąty podłogi/sufitu shellu); bramka bez zmian (carcheck 83/0, intersect 58,
   overlaps 357). Pełny wpis w `docs-3d/CARS-PLAN.md`.
+- 837: BULLET MAGNET (nowe ustawienie `port_bullet_magnet`, w MODE RE-G2/MODERN 1, CLASSIC 0) — strzał oddany z
+  namierzeniem kieruje się w locie na ciało (3,5°/krok, tylko gdy cel jest z przodu) i żyje tyle kroków, ile trzeba
+  (timer 25 → do 90); wcześniej pocisk 0,2 komórki/krok ginął po 25 krokach = 5 komórek, choć namierzanie sięga 10.
+  Prowadzenie (`ResolveAimedPed`) liczone iteracyjnie (3 przebiegi), limit `kAimLeadMax` 2,5 → 4,5 komórki, zniesione
+  wygładzanie punktu blokady (0,08 s opóźnienia w ruchu = 0,15 komórki dla biegacza). Teksty r2_574..576; komenda API
+  `weapon <rodzaj> [<ammo>]` do testów celowania. Pomiar: pokonany cel (zdrowie 50 → 0) tam, gdzie wcześniej 20
+  strzałów nie trafiło. Kod wszedł w commicie `4b97059d6` (t835, woda) przez wspólny staging sesji.

@@ -29613,3 +29613,51 @@ two `hatch` spans, walls on `loft_surface_half(hull_used, hull_sections)`, floor
 553 930 tris / 459 111 verts (+220 / +256); carcheck 83/0 (plan 0.9572), --doors clean, overhang 0/83, --doubles
 0, --overlaps 357, --intersect 58 pairs on 4 cars, --slivers 20 629 → 20 737 (car_trim: the shell's thin wide
 floor/ceiling quads).
+
+## Turn 837 — BULLET MAGNET: a shot at the locked body turns onto it and lives long enough to reach it
+
+The code landed in commit `4b97059d6` (t835, the water pass) through the shared staging of the concurrent sessions;
+this entry keeps its own number (t836 was the tractors'/Tank's interior note).
+
+**The ask** (the user): "poprawisz mi aim-asist? kule lecą dość wolno, wiec chce albo celowanie z wyprzedzeniem aby
+zdążyły dolecieć do celu, albo moze lepszą opcją byłby bullet magnet."
+
+**What was wrong** (measured in hidden runs): the game's bullets fly 0.2 of a cell a logic step (6 cells/s at the 33 ms
+step) and the bullet definition's `mNextDefinitionTimer` 25 removes them after 25 steps — **5 cells** — while the aim
+assist locks a body up to 10 cells away (13 keep): a shot at a body 6 to 9 cells away faded before it got there (a
+trace: alive to age 24, gone at 4.69 cells). The lead already offset the lock point, but the lock point was eased
+towards body + lead over 0.08 s — a steady lag of the body's own speed × 0.08 s (0.15 cells for a runner) — and the
+flight was solved once over the distance to where the body is now, capped at 2.5 cells.
+
+**The fix**
+- **BULLET MAGNET** (`kBulletMagnet`, key `port_bullet_magnet`; CONTROLS page's AIMING group after AIM LEAD, OFF/ON;
+  ON in RE-G2 and MODERN, OFF in CLASSIC; needs AIM ASSIST): `port/src/shot3d.cpp` `Steer` — every logic step, for a
+  shot fired at the locked body (the player's own bullets on foot: the pistol's 265 and the machine gun's 254), the
+  heading turns towards the point the body will be at — the flight solved over the distance to that point, twice over
+  (`InterceptFlight`) — by up to `kMagnetTurn` 14 (3.5°) a step and only while the body is ahead of the shot (±90°).
+  The flight's `mNextDefinitionTimer` is raised at the shot to the steps the body needs (+ 8, at most
+  `kMagnetMaxSteps` 90) and topped up each step, so the shot reaches a body the lock holds 10 cells away; a body that
+  dies (`get_health() <= 0`), leaves its sprite or is not the same body stops the pull and the shot flies on. The
+  game's own collision still decides the hit. With 3D SHOTS off the magnet's shot is recorded too and `Register`
+  answers false, so `VerticalAssist`'s instant hit for off-level bodies stays as it was.
+- The lead (`frame3d.cpp`, `ResolveAimedPed`): the flight is solved iteratively over the distance to the intercept
+  point (3 passes) and `kAimLeadMax` 2.5 → 4.5 cells (a running body at the far end of the assist is 4 cells ahead by
+  the time the bullet gets there).
+- The lock point no longer lags: the 0.08 s ease (`sAimLockEaseX/Y/Z`, `kAimLockEaseTau`) went — it was a steady lag on
+  every moving body; the lock point now sits on body + lead (`ped 54.55 110.85 lead -0.13 0.39 → lock 54.42 111.24`).
+- Texts r2_574 (BULLET MAGNET), r2_575 / r2_576 (its two helps) in the 4 built-in languages and the 7 `_ui.txt` files;
+  `port/tools/ui_translations.py check` 0 problems.
+- Test API: `weapon <kind> [<ammo>]` (`frame3d.cpp` ApiCommand) gives the player on foot a weapon — an aiming test
+  can fire (the first level starts with the player unarmed).
+
+**Measured** (hidden run at the street corner 53.5 116.5, LT held through `GTA2_INPUT`'s virtual pad, `weapon 0 100`,
+the camera tracked onto a walking body with `yaw`, the body's health read through REG2_3D_AIMDBG):
+- before: 20 shots, bullets alive 24 steps (4.69 cells) and gone; the walking body 6 to 7 cells away never hit
+  (health 50 throughout).
+- with BULLET MAGNET on: the shots' `mNextDefinitionTimer` 25 → 37..57, the heading turns step by step (861 → 863 →
+  866 → 870 → 887), the target's health goes 50 → 0 mid-flight (a kill) — then `aim ped lock 0` and the next shot
+  magnetises onto the next body. Note: `AimLineClear` (`CameraBlocked`) tests the map's blocks only — a parked car
+  between the shooter and the body does not stop the lock but stops the bullet (one run at that corner).
+- the settings: CONTROLS → AIMING shows BULLET MAGNET (ON) between AIM LEAD and AIM VIEW; its help reads "YOUR SHOTS
+  FOLLOW THE LOCKED BODY THROUGH THE AIR AND REACH IT, EVEN WHEN IT TURNS" (off: "YOUR SHOTS FLY STRAIGHT FROM THE
+  GUN"); MODE stays RE-G2 with the row on (the MODE table's RE-G2 column is 1).
