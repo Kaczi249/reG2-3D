@@ -7959,3 +7959,22 @@ tables are synced with the renderer's (they were the pre-turn-753 solve).
   lacquer colours and shares, region picks, lacquer vs detail share) and draws the contact sheet of the sprite
   beside the lacquered plan the car sheet builds from it. A sweep over the sprite indices is one game start per index
   with `REG2_3D_TESTSKIN=<index>`.
+
+## Turn 806 — the Cop Car's nose and lightbar from the official render; the limousines' flanks straight
+
+**Cop Car (12, `style == "police"`)**: the two trunk ornaments the part map read on the boot (bright reflections on
+the sprite's boot corners) are no longer built (`add_measured_details` skips `panel == "trunk"` for the police
+car). Its nose is `add_fire_nose` again — now with `lamp_frac`/`lamp_cap`/`vertical_bars` parameters: a chrome ring
+grille with upright slats between two big round headlamps in chrome sockets, standing from the bumper's top to the
+bonnet's lip, instead of the flat trim panel and the two oval domes; the bonnet carries the art's two chrome ribs
+(columns 16..26 and 38..46, rows 15..41, laid with `add_deck_plate` on the lid's mesh height). `add_roof_pod` is a
+module-level helper now (the fire engine's cab pods use it too): the lightbar is two rows of rounded lens pods (blue
+left, red right — the sprite's own sides) around a dark siren block on a TRIM pad. `add_roof_pad` takes `z_rows`
+(the roof's own station z values, `BODY.roof_zs`): a long pad sampled at its two ends alone spans the roof's arc as
+one chord and the paint comes through its underside. Both bumpers are CHROME (`bumper_finish`), which also gives the
+front bar its two upright chrome overriders.
+
+**Limousines (28, 32, 33)**: `straight_side` no longer caps its lift for `kind == "limo"`, so the measured cabin
+span takes the fenders' full width — the Sports Limousine's 4-art-px waist per side over the middle third of the
+sprite is gone and the flanks are straight and parallel. (Plan IoU on that car 0.966 → 0.940, the sprite's outline
+being the narrower one.)

@@ -28366,3 +28366,60 @@ use (0–76) and the 34 special ones (77+):
 the hatch rings on the tank roof, Pacifier 3/3 the turret ring and the plate seams, the SWAT Van 52/46 keeps its
 pale roof with the stripe details (one-box bodies still take the roof's flat colour for their roof plate, so the plan
 details appear on the bonnet and deck, not the roof), Van door lines and lamps unchanged, Taxi checker intact.
+
+## Turn 806 — Cop Car: no boot wings, the official render's nose (chrome-barred grille, round headlamps), twin bonnet ribs, a four-pod lightbar — and the limousines' flanks straightened
+
+**What was wrong** (the user: "popraw Cop Car, usuń te skrzydełka na bagażniku, popraw też jakość modelu, tu jest
+oficjalny render" and "popraw limuzyny, wygładź i wyprostuj boki, obecnie wyglądają na zbyt wgniecione").
+
+*Cop Car (12, `style == "police"`, shape `finned_50s`)*:
+- the boot carried two chrome **wings**: the measured details `kind == "ornament"`, `panel == "trunk"` (x 0.431 and
+  −0.492, 7 and 9 profile rows) — the sprite's bright reflections on the boot's corner bulges, built by
+  `add_measured_details` as raised chrome plates over the tail;
+- the nose was a flat trim panel with three chrome ribs and two small oval LAMP domes (`lamp_dome`) stuck on the
+  bonnet's front, where the render shows a tall chrome-barred grille between two big round headlamps in chrome
+  sockets;
+- the bonnet was bare (the art draws two long strips on the hood and the render shows them);
+- the lightbar was two flat boxes across a dark slab, mirrored (red on the sprite's blue side);
+- the bumpers were rubber (`bumper_finish` reads the sprite's `trim` band) where the render draws heavy chrome bars
+  with two upright overriders (which only a chrome bar gets: `bumper_guard_at`).
+
+*Limousines (28, 32, 33)*: `straight_side` capped the flatten's lift at `STRAIGHT_SIDE_MAX_LIFT = 0.5` art px, so a
+real waist the art draws stayed — the Sports Limousine's sprite narrows 4 art px per side over rows 64..133 and
+178..191 of its 218-row art (stations 7..19: 0.234/0.219 against the 0.250 of the fenders) and the lofted body read
+as pinched in the middle (top view: an hourglass; side view: a dent between the wheels).
+
+**Fix** (`tools/models/blender/build_car.py`, gated on `style == "police"` / `kind == "limo"`; the other 81 cars
+rebuild byte for byte):
+- `add_measured_details`: `panel == "trunk" and style == "police"` skipped (the two trunk ornaments are reflections);
+- `add_fire_nose(..., lamp_frac=0.28, lamp_cap=0.030, vertical_bars=False)`: the fire engine's chrome-ring grille
+  nose is parameterised — bigger lamps for the police car (`lamp_frac=0.38`, `lamp_cap=0.034`) and upright slats
+  (`vertical_bars=True`, 5-9 bars clipped to the opening's rounded corners) instead of horizontal ones;
+- `build_threebox`: `police_nose` flag (finned_50s + police): `fin_grille_half = 0` (no trim panel), `nose_obstacle
+  = 0`, `add_lamps(front_hook=lambda: None)` (no generic dome pair), and after the bumpers a block that calls
+  `add_fire_nose(stations_z[0], bar_top + 0.006, tub_h(nose + 1.5 mm) - 0.006, flank, ...)` plus the **twin bonnet
+  ribs** laid with `add_deck_plate(rows, tub_mesh_lid_y, CHROME, raise_top=0.010)` at the art's own columns
+  (16..26 and 38..46 → x ±0.082, half 0.035) from row 41 (the cowl) to row 15 (z −0.17 … −0.375);
+- `add_roof_pod(cx, cz, half_x, half_z, y_base, height, material)`: the pod loft moved out of
+  `add_fire_cab_roof` (its local `pod_lens`) so the police branch can reuse it;
+- `add_roof_extras`, police branch: the lightbar as the sprite draws it — two rows of lens pods (art rows 30..40
+  and 42..52) either side of a dark siren unit, blue left (cols 16..26), red right (38..46), on a TRIM pad built with
+  `add_roof_pad(..., z_rows=BODY.roof_zs)`. `add_roof_pad` gained `z_rows` (the roof's own station z values): a pad
+  sampled at its two ends alone spanned the roof's arc as one chord and the paint came up through its underside
+  (21 `car_paint/car_trim` crossing pairs before the fix, 0 after); `build_threebox` records `BODY.roof_zs`;
+- `bumper_finish`: `style == "police"` → CHROME (the render's chrome bars, and the chrome overriders they unlock);
+- `straight_side`: `kind == "limo"` uses the uncapped lift (the named 1940s bodies' rule), so the limousine's
+  measured cabin span takes the fenders' full width; car 33's 25 stations 7..19 go 0.234/0.219 → 0.250.
+
+**Measured.** Cop Car: **5 252 → 5 988 triangles** (7 182 vertices), 19 materials, box 0.510 × 0.514 × 1.041 (was
+1.036 — the pods stand a little taller); `carcheck` plan **0.9843** (unchanged), post yes, door span 0.023, 0
+flagged. Sports Limousine: **6 756 → 6 388 triangles**, 17 materials, box 0.510 × 0.506 × 1.755 (unchanged), plan
+**0.966 → 0.9402** (still above `PLAN_IOU_MIN` 0.90; the sprite's waist is 12 % narrower than the straight flank the
+user asked for), door span 0.004, 0 flagged; Dementia (0.9722) and Stretch (0.9862) unchanged. Fleet mean plan
+**0.9754 → 0.9751**, `carcheck` 83 cars **0 flagged**. Fleet build (83 specs, 8 threads) against HEAD changes **only
+`car_012.glb` and `car_033.glb`**. `audit_car_models.py`: overhangs 0/83, `--doubles` **0**, `--intersect` **0**,
+`--overlaps` **339** (unchanged), `--doors` clean; slivers on 12 `car_paint` 130 / `car_chrome` 32 / `car_trim`
+24 → 20, on 33 `car_paint` 184 → 176 / `car_chrome` 112 → 64 / `car_trim` 30 → 24 (the new glass door panes' 2 + 2
+beside the widened flank). `test_build_car.py` passes. Hidden run `[models3d] 139 models, 632 334 triangles, 0
+failed` (+368, the two cars). Test stand: Cop Car (skin 11) shows the grille, round lamps, bonnet ribs, four-pod
+lightbar and a plain boot; Sports Limousine (skin 28) shows straight, parallel flanks.

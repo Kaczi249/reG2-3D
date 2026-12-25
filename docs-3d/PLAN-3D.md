@@ -2591,3 +2591,16 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   Pacifiera zostają na modelu. Skan floty 111 sprite'ów (77 z specs + 34 specjalne): segmenty bez zmian (67/9/1),
   detal mediana 23.6 → 31.4 %, średnia 26.1 → 31.6 %; taxi bez zmian. Nowy zrzut `REG2_3D_CARLIVDUMP=<dir>` i
   narzędzie `tools/audit/car_livery_fleet.py` (tabela + arkusz porównawczy sprite vs lakierowany plan).
+- 806: Cop Car (12) — bez „skrzydełek" na bagażniku (`add_measured_details`: `panel == "trunk" and style ==
+  "police"` pomijane — to odbicia na narożnikach klapy), nos z oficjalnego renderu (`add_fire_nose` z nowymi
+  parametrami `lamp_frac=0.38`, `lamp_cap=0.034`, `vertical_bars=True`: chromowany pierścień z pionowymi listwami
+  i dwie duże okrągłe lampy w chromowanych gniazdach zamiast płaskiego panela i owalnych diod), dwa chromowane żebra
+  na masce (`add_deck_plate` na `tub_mesh_lid_y`, kolumny 16..26 i 38..46 sprite'a), belka świetlna jak w spricie
+  (`add_roof_pod`: 4 zaokrąglone klosze, niebieskie z lewej, czerwone z prawej, ciemny sygnał w środku, na płycie
+  `add_roof_pad(..., z_rows=BODY.roof_zs)` — nowy parametr, bo płyta próbkowana tylko na końcach przecinała łuk
+  dachu: 21 par `car_paint/car_trim` → 0), zderzaki CHROME (`bumper_finish`), z nimi chromowane odbojniki.
+  Limuzyny (28/32/33): `straight_side` bez limitu podniesienia dla `kind == "limo"` — Sports Limousine (33) stacje
+  7..19 0.234/0.219 → 0.250, boki proste (izba sprite'a zwęża 4 px na bok na środku długości). Pomiar: 12 5 252 → 5 988 trójkątów, 33 6 756 → 6 388
+  trójkątów, carcheck 83/0 (plan 12 0.9843, 33 0.966 → 0.9402, 28 0.9722, 32 0.9862, średnia floty 0.9754 →
+  0.9751), `--intersect` 0, `--doubles` 0, `--overlaps` 339, build floty: tylko `car_012.glb` i `car_033.glb`;
+  ukryty bieg 139 modeli / 632 334 trójkąty / 0 błędów.

@@ -329,7 +329,12 @@ def straight_side(widths, lo=None, hi=None, outline=None):
         return out
     flat = max(widths[lo:hi + 1])
     named_body = ((spec.get("shape") or {}).get("body") or "") in ("pontoon_40s", "fastback", "tapered")
-    lift = None if named_body else STRAIGHT_SIDE_MAX_LIFT * cell_x
+    # Turn 803: the limousines' flanks are straight (the user: "popraw limuzyny, wygładź i wyprostuj boki, obecnie
+    # wyglądają na zbyt wgniecione"). The Sports Limousine's sprite narrows 4 art px per side over the middle third
+    # of its length (rows 64..133 and 178..191 of 218), which the `STRAIGHT_SIDE_MAX_LIFT` cap kept as a real waist:
+    # lofted, it read as a body pinched in the middle. A limousine's cabin runs the length of the body, so the
+    # measured cabin span takes the full width (the named 1940s bodies' own rule).
+    lift = None if (named_body or kind == "limo") else STRAIGHT_SIDE_MAX_LIFT * cell_x
     for i in range(lo, hi + 1):
         out[i] = flat if lift is None else min(flat, widths[i] + lift)
     for i in (lo - 1, hi + 1):
@@ -945,6 +950,9 @@ class BodyState(object):
         self.liner_flank = None
         self.deck_half_at = None
         self.deck_zs = None
+        # The cabin's own station z values (build_threebox stores them): a wide pad on the crowned roof has to be
+        # sampled at those rings, or its flat underside cuts the roof's own arc between them (turn 803).
+        self.roof_zs = None
         # The roof's own surface as (x, z) -> y on a body whose cabin is crowned (build_threebox stores its
         # cabin wall): a measured roof ornament laid on it follows the crown instead of a flat slab at the roof's
         # top height, which hovered over the crown's edges (the Rumbler's two roof strips, turn 704).
@@ -2968,6 +2976,10 @@ def bumper_finish(rec):
         # The fire engine's bars are the reference sheet's heavy chrome step bumpers too (turn 793); its sprite
         # draws the front one in the same pale band the analyser calls trim.
         return CHROME
+    if style == "police":
+        # Turn 803: the Cop Car's official render carries heavy chrome bars with two upright chrome overriders
+        # (which only a chrome bar gets); its sprite draws the pale band the analyser reads as trim.
+        return CHROME
     return CHROME if rec.get("material") == "chrome" else BUMPER
 
 
@@ -3792,24 +3804,51 @@ def add_deck_plate(rows, top_at, material, raise_top=0.016, columns=4):
                  (line[k][0], line[k][1] + top, line[k][2]), material, (0.0, 0.0, outward))
 
 
-def add_roof_pad(cx, cz, half_x, half_z, height, material, roof_y, columns=2):
+def add_roof_pad(cx, cz, half_x, half_z, height, material, roof_y, columns=2, z_rows=None):
     """A small plinth standing flush on a crowned roof (the medicar's beacons, siren and rail feet): the underside
     is sampled across its own width on the roof's height, so a flat bottom neither dips into the paint at the
     inboard edge nor hangs over it at the outboard one (the crown folds at the centre line, so a pad over it needs
     a column there). The top is level — the highest point under the pad plus `height` — so a lamp set on it keeps a
-    level foot; returns the top's height."""
+    level foot; returns the top's height.
+
+    `z_rows` are the roof's own station z values: a pad long enough to span a station (the Cop Car's lightbar) is
+    sampled at them too, because a pad sampled at its two ends alone spans the roof's arc as one chord and the
+    paint came up through its underside (car_paint/car_trim, turn 803)."""
     xs = [cx - half_x + 2.0 * half_x * k / float(columns) for k in range(columns + 1)]
     z0, z1 = cz - half_z, cz + half_z
-    under = [[(x, roof_y(x, z), z) for x in xs] for z in (z0, z1)]
+    zs = [z0] + sorted(z for z in (z_rows or ()) if z0 + 1e-4 < z < z1 - 1e-4) + [z1]
+    under = [[(x, roof_y(x, z), z) for x in xs] for z in zs]
     ytop = max(p[1] for row in under for p in row) + height
     quad((xs[0], ytop, z0), (xs[-1], ytop, z0), (xs[-1], ytop, z1), (xs[0], ytop, z1), material, (0.0, 1.0, 0.0))
-    for k in range(columns):
-        quad(under[0][k], under[0][k + 1], under[1][k + 1], under[1][k], material, (0.0, -1.0, 0.0))
-        quad(under[0][k], under[0][k + 1], (xs[k + 1], ytop, z0), (xs[k], ytop, z0), material, (0.0, 0.0, -1.0))
-        quad(under[1][k], under[1][k + 1], (xs[k + 1], ytop, z1), (xs[k], ytop, z1), material, (0.0, 0.0, 1.0))
-    quad(under[0][0], under[1][0], (xs[0], ytop, z1), (xs[0], ytop, z0), material, (-1.0, 0.0, 0.0))
-    quad(under[0][-1], under[1][-1], (xs[-1], ytop, z1), (xs[-1], ytop, z0), material, (1.0, 0.0, 0.0))
+    for i in range(len(zs) - 1):
+        a, b = under[i], under[i + 1]
+        for k in range(columns):
+            quad(a[k], a[k + 1], b[k + 1], b[k], material, (0.0, -1.0, 0.0))
+            if i == 0:
+                quad(a[k], a[k + 1], (xs[k + 1], ytop, zs[0]), (xs[k], ytop, zs[0]), material, (0.0, 0.0, -1.0))
+            if i == len(zs) - 2:
+                quad(b[k], b[k + 1], (xs[k + 1], ytop, zs[-1]), (xs[k], ytop, zs[-1]), material, (0.0, 0.0, 1.0))
+    for i in range(len(zs) - 1):
+        a, b = under[i], under[i + 1]
+        quad(a[0], b[0], (xs[0], ytop, zs[i + 1]), (xs[0], ytop, zs[i]), material, (-1.0, 0.0, 0.0))
+        quad(a[-1], b[-1], (xs[-1], ytop, zs[i + 1]), (xs[-1], ytop, zs[i]), material, (1.0, 0.0, 0.0))
     return ytop
+
+
+def add_roof_pod(cx, cz, half_x, half_z, y_base, height, material):
+    """An emergency lamp pod: four rings shrinking towards the top and a flat cap (the fire engine's cab pods, the
+    Cop Car's lightbar lenses). A box with vertical sides read as a brick standing on the roof."""
+    rings = []
+    for t, k in ((0.0, 1.0), (0.46, 0.95), (0.78, 0.82), (1.0, 0.56)):
+        y = y_base + height * t
+        rings.append([(cx + sx * half_x * k, y, cz + sz * half_z * k)
+                      for sx, sz in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))])
+    for a, b in zip(rings, rings[1:]):
+        for i in range(4):
+            j = (i + 1) % 4
+            out = ((a[i][0] + a[j][0]) * 0.5 - cx, 0.6, (a[i][2] + a[j][2]) * 0.5 - cz)
+            quad(a[i], a[j], b[j], b[i], material, out)
+    quad(rings[-1][0], rings[-1][1], rings[-1][2], rings[-1][3], material, (0.0, 1.0, 0.0))
 
 
 def add_flank_badge(flank, side, z, z_len, y, y_len, material, proud=0.0035, thick=0.008):
@@ -4007,6 +4046,11 @@ def add_measured_details(roof_height):
             continue
         profile_override = None
         if panel == "roof" and decorated_roof:
+            continue
+        if panel == "trunk" and style == "police":
+            # Turn 803: the Cop Car's boot is plain in the official render, and the two bright blobs the part map
+            # reads on it are the sprite's reflections on the boot's corner bulges — built as chrome plates they
+            # stood up as two wings over the tail (the user: "usuń te skrzydełka na bagażniku").
             continue
         if rec.get("kind") == "ornament":
             if panel in ("hood", "trunk") and len(rec.get("profile") or []) >= 2:
@@ -4393,6 +4437,34 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
             measured = (spec.get("beacon") or {}).get("share")
             if measured is not None:
                 beacon_share = clamp(float(measured), 0.06, 0.92)
+        if style == "police":
+            # Turn 803: the Cop Car's lightbar as its sprite draws it (and as the official render shows it) — two
+            # rows of rounded lens pods either side of a dark siren unit: the art puts the blue pair at columns
+            # 16..26 and the red pair at 38..46, in rows 30..40 and 42..52 of its 64 x 126 sprite. The old bar was
+            # two flat boxes across a dark slab, mirrored (red on the sprite's blue side).
+            def roof_y(z, x):
+                return roof_at(z, x) if roof_at is not None else roof_top
+
+            def col_x(col):
+                return (float(col) - art_w * 0.5) * cell_x
+
+            pod_x = abs(col_x(21.5))
+            pod_hx = 5.0 * cell_x
+            pod_hz = 5.5 * cell_z
+            pod_zs = (art_z_of_row(35.0), art_z_of_row(47.0))
+            bar_z = (pod_zs[0] + pod_zs[1]) * 0.5
+            bar_hx = pod_x + pod_hx + 0.010
+            bar_hz = abs(pod_zs[0] - pod_zs[1]) * 0.5 + pod_hz + 0.008
+            yb = add_roof_pad(0.0, bar_z, bar_hx, bar_hz, 0.012, TRIM, lambda x, z: roof_y(z, x),
+                              z_rows=BODY.roof_zs)
+            pod_h = max(0.022, width * 0.046)
+            for side, material in ((-1.0, BEACON_BLUE), (1.0, BEACON_RED)):
+                for pz in pod_zs:
+                    add_roof_pod(side * pod_x, pz, pod_hx, pod_hz, yb + 0.0004, pod_h, material)
+            # The siren housing between the pairs: a dark block with a chrome throat towards the windscreen.
+            ys = add_roof_pad(0.0, bar_z, 0.022, bar_hz * 0.60, 0.020, TRIM, lambda x, z: yb)
+            tube((0.0, ys + 0.008, bar_z - 0.012), (0.0, ys + 0.011, bar_z + 0.014), 0.008, CHROME, sides=8)
+            return
         bar_z = roof_z0 + (roof_z1 - roof_z0) * beacon_share
         bar_half = max(0.03, roof_half * 0.92)
         bar_len = max(0.045, length * 0.055)
@@ -4453,20 +4525,6 @@ def add_fire_cab_roof(roof_top, roof_z0, roof_z1):
     def art_z_of_row(row):
         return length * 0.5 - float(row) / float(art_h) * length
 
-    def pod_lens(cx, cz, hx, hz, y0, h):
-        # A rounded pod: four rings shrinking towards the top (the sheet's pod is a lozenge, not a brick).
-        rings = []
-        for t, k in ((0.0, 1.0), (0.46, 0.95), (0.78, 0.82), (1.0, 0.56)):
-            y = y0 + h * t
-            rings.append([(cx + sx * hx * k, y, cz + sz * hz * k)
-                          for sx, sz in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))])
-        for a, b in zip(rings, rings[1:]):
-            for i in range(4):
-                j = (i + 1) % 4
-                out = ((a[i][0] + a[j][0]) * 0.5 - cx, 0.6, (a[i][2] + a[j][2]) * 0.5 - cz)
-                quad(a[i], a[j], b[j], b[i], BEACON_AMBER, out)
-        quad(rings[-1][0], rings[-1][1], rings[-1][2], rings[-1][3], BEACON_AMBER, (0.0, 1.0, 0.0))
-
     flat = lambda x, z: roof_top
     pod_z0, pod_z1 = art_z_of_row(201), art_z_of_row(189)
     pod_z = clamp((pod_z0 + pod_z1) * 0.5, roof_z0 + length * 0.03, roof_z1 - length * 0.02)
@@ -4475,7 +4533,7 @@ def add_fire_cab_roof(roof_top, roof_z0, roof_z1):
     pod_hz = (pod_z1 - pod_z0) * 0.5
     for side in (-1.0, 1.0):
         y_base = add_roof_pad(side * pod_x, pod_z, pod_hx + 0.007, pod_hz + 0.006, 0.010, TRIM, flat)
-        pod_lens(side * pod_x, pod_z, pod_hx, pod_hz, y_base + 0.0006, max(0.024, width * 0.042))
+        add_roof_pod(side * pod_x, pod_z, pod_hx, pod_hz, y_base + 0.0006, max(0.024, width * 0.042), BEACON_AMBER)
     # The siren between the pods: a chrome trumpet on a low pad, its mouth towards the windscreen.
     y_sir = add_roof_pad(0.0, pod_z, 0.022, 0.024, 0.010, CHROME, flat)
     tube((0.0, y_sir + 0.012, pod_z + 0.020), (0.0, y_sir + 0.016, pod_z - 0.030), 0.010, CHROME, sides=10,
@@ -5136,12 +5194,13 @@ def add_van_nose(flank, nose_z, nose_top, bar_top_y, lamp_x=None, twin_lamp=Fals
             lamp_dome((x_ind, iy, nose_z - 0.0045), ir * 2.0, ir * 2.0, ir * 0.8, LAMP, face=-1.0, sides=10)
 
 
-def add_fire_nose(nose_z, y0, y1, half_at):
+def add_fire_nose(nose_z, y0, y1, half_at, lamp_frac=0.28, lamp_cap=0.030, vertical_bars=False):
     """The fire engine's nose (the user's reference sheet, turn 793): a tall chrome-barred grille between two big
     round headlamps, above the chrome bumper. Built like the bonneted van's nose (add_front_ring + a dark backing
     sheet + chrome bars clipped to the opening's rounded corners, `lamp_dome` in a chrome socket) but sized from the
     room beside the grille: the truck's bonnet face is short and wide, so the lamps take the flanks and the grille
-    the middle."""
+    the middle. The Cop Car (turn 803) uses the same nose with bigger lamps (`lamp_frac`/`lamp_cap`): its render
+    draws two round headlamps that read as the car's face."""
     if skipped("grille"):
         return
     gh = y1 - y0
@@ -5149,7 +5208,7 @@ def add_fire_nose(nose_z, y0, y1, half_at):
         return
     gy = (y0 + y1) * 0.5
     half_nose = max(0.02, half_at(gy))
-    lamp_r = clamp(gh * 0.28, 0.016, 0.030)
+    lamp_r = clamp(gh * lamp_frac, 0.016, lamp_cap)
     lx = clamp(half_nose * 0.70, 0.03, max(0.03, half_nose - lamp_r * 1.30 - 0.004))
     gw = clamp(lx - lamp_r * 1.65 - 0.008, 0.05, half_nose * 0.55)
     fr = clamp(gh * 0.11, 0.007, 0.012)
@@ -5159,21 +5218,38 @@ def add_fire_nose(nose_z, y0, y1, half_at):
     in_y0, in_y1 = y0 + fr, y1 - fr
     in_r = max(0.0008, radius - fr)
     rrect_face_fan(in_hw - 0.0003, in_y0 + 0.0003, in_y1 - 0.0003, in_r, nose_z - 0.0040, TRIM, outward=-1.0)
-    bars = max(3, min(5, int(round((in_y1 - in_y0) / 0.020))))
-    pitch = (in_y1 - in_y0) / float(bars)
-    bar_t = pitch * 0.44
-    for k in range(bars):
-        by = in_y0 + pitch * (k + 0.5)
-        lo, hi = by - bar_t * 0.5, by + bar_t * 0.5
-        inset = 0.0
-        for yy in (lo, hi):
-            dy = min(yy - in_y0, in_y1 - yy)
-            if dy < in_r:
-                inset = max(inset, in_r - math.sqrt(max(0.0, in_r * in_r - (in_r - dy) ** 2)))
-        half_b = in_hw - inset - 0.0006
-        if half_b < 0.006:
-            continue
-        box((0.0, by, nose_z - 0.0064), (2.0 * half_b, bar_t, 0.0044), CHROME)
+    if vertical_bars:
+        # Upright slats (the Cop Car's render): each one clipped to the opening's rounded corners top and bottom.
+        nb = max(5, min(9, int(round(2.0 * in_hw / 0.018))))
+        pitch = 2.0 * in_hw / float(nb)
+        bar_t = pitch * 0.50
+        for k in range(nb):
+            bx = -in_hw + pitch * (k + 0.5)
+            inset = 0.0
+            for xx in (bx - bar_t * 0.5, bx + bar_t * 0.5):
+                dx = in_hw - abs(xx)
+                if dx < in_r:
+                    inset = max(inset, in_r - math.sqrt(max(0.0, in_r * in_r - (in_r - dx) ** 2)))
+            half_b = (in_y1 - in_y0) * 0.5 - inset - 0.0006
+            if half_b < 0.006:
+                continue
+            box((bx, gy, nose_z - 0.0064), (bar_t, 2.0 * half_b, 0.0044), CHROME)
+    else:
+        bars = max(3, min(5, int(round((in_y1 - in_y0) / 0.020))))
+        pitch = (in_y1 - in_y0) / float(bars)
+        bar_t = pitch * 0.44
+        for k in range(bars):
+            by = in_y0 + pitch * (k + 0.5)
+            lo, hi = by - bar_t * 0.5, by + bar_t * 0.5
+            inset = 0.0
+            for yy in (lo, hi):
+                dy = min(yy - in_y0, in_y1 - yy)
+                if dy < in_r:
+                    inset = max(inset, in_r - math.sqrt(max(0.0, in_r * in_r - (in_r - dy) ** 2)))
+            half_b = in_hw - inset - 0.0006
+            if half_b < 0.006:
+                continue
+            box((0.0, by, nose_z - 0.0064), (2.0 * half_b, bar_t, 0.0044), CHROME)
     for side in (-1.0, 1.0):
         x = side * lx
         tube((x, gy, nose_z - 0.0015), (x, gy, nose_z - 0.0065), lamp_r * 1.20, CHROME, sides=14, cap=True)
@@ -6757,6 +6833,8 @@ def build_threebox():
         for t in (0.28, 0.55, 0.80, 1.0):
             greenhouse.append(cabin_station(lerp(rear_window_base, tail_z, t),
                                             lerp(rear_base_top, deck_end, t ** 0.85)))
+    # The cabin's own station rings: a wide pad on the crowned roof samples them (add_roof_pad, turn 803).
+    BODY.roof_zs = [st[0] for st in greenhouse]
 
     # The pillars: the A pillar is the flank beside the windscreen, the C pillar the one beside the rear screen, and a
     # four-door car has a B pillar between its two side windows. The game's car table marks the side windows' own
@@ -7743,12 +7821,16 @@ def build_threebox():
     # frame on the end plane, as wide as the art's band (never narrower than width*0.32) and clipped clear of the
     # lamp pair beside it. Turn 583.
     fin_grille_half = 0.0
-    if shape == "finned_50s" and not pontoon_body and not fastback:
+    # Turn 803: the Cop Car's nose from the official render — a tall chrome-ringed grille with vertical bars
+    # between two big round headlamps (`add_fire_nose`, the fire engine's own nose), built at the fin grille's own
+    # site below instead of the flat trim panel and the two small oval domes.
+    police_nose = style == "police" and shape == "finned_50s" and not pontoon_body and not fastback
+    if shape == "finned_50s" and not pontoon_body and not fastback and not police_nose:
         _fin_w = max(0.03, min(end_half_front * 0.40, width * 0.16))
         _fin_room = max(0.02, end_half_front * 0.86 - _fin_w - 0.004)
         fin_grille_half = clamp(max(width * 0.16, float((PART_INFO.get("grille") or {}).get("width") or 0.0)
                                     * width * 0.5), 0.02, _fin_room)
-    if shape == "hypercar":
+    if shape == "hypercar" or police_nose:
         nose_obstacle = 0.0
     elif fin_grille_half > 0.0:
         nose_obstacle = fin_grille_half
@@ -7773,7 +7855,7 @@ def build_threebox():
                 slab_half = min(slab_half, _guard0[0] - _guard0[1] - 0.006)
             slab_half = max(0.02, slab_half)
             nose_obstacle = max(slab_half, (_guard0[0] + _guard0[1]) if _guard0 is not None else 0.0)
-    add_lamps(lamp_y, rear_hook=tail_lamp, front_hook=front_lamp,
+    add_lamps(lamp_y, rear_hook=tail_lamp, front_hook=(lambda: None) if police_nose else front_lamp,
               front_lamp_y=front_lamp_y, rear_lamp_y=rear_lamp_y, grille_half=nose_obstacle)
 
     # Bumpers, plates and grille. The bumper's width, height and finish come from the sprite's own bumper mask
@@ -7913,6 +7995,26 @@ def build_threebox():
             box((side * width * 0.23, base + (belt - base) * 0.34, -(length * 0.5 + 0.028 * 0.62 + 0.011)),
                 (0.016, (belt - base) * 0.62, 0.014), CHROME)
 
+    if police_nose:
+        # Turn 803 (the official render): the Cop Car's tall chrome-ringed grille with upright bars between two big
+        # round headlamps in chrome sockets, standing on the nose plane over the chrome bumper — and the twin
+        # bonnet ribs the art draws down the hood (columns 16..26 and 38..46, rows 15..41 of its 64 x 126 sprite),
+        # raised chrome strips following the lid's own mesh height.
+        fbar = bumper_bars.get(-1.0)
+        fbar_top = (fbar[0] + fbar[1] * 0.5) if fbar else (base + (belt - base) * 0.34)
+        zface = stations_z[0]
+        add_fire_nose(zface, fbar_top + 0.006, tub_h(zface + length * 0.0015) - 0.006,
+                      lambda y: tub_flank(zface + 0.006, y), lamp_frac=0.38, lamp_cap=0.034,
+                      vertical_bars=True)
+        rib_x = 10.5 * cell_x
+        rib_half = 4.5 * cell_x
+        rib_hi = min(z_of_row(41), windscreen_base - 0.004)
+        rib_lo = z_of_row(15)
+        if rib_hi - rib_lo > length * 0.05:
+            for side in (-1.0, 1.0):
+                rows = [(lerp(rib_lo, rib_hi, k / 8.0), side * rib_x - rib_half, side * rib_x + rib_half)
+                        for k in range(9)]
+                add_deck_plate(rows, tub_mesh_lid_y, CHROME, raise_top=0.010, columns=2)
     if fin_grille_half > 0.0:
         # The 1970s grille (see fin_grille_half): a wide trim panel in a frame on the nose plane, from the bumper
         # bar's top to the bonnet's front lip, with upright chrome ribs. Stacked in front of the end cap with thin
