@@ -28694,3 +28694,48 @@ left and right wheels of ONE axle — they sit at columns 65.5 and 6.5 — so th
 unchanged); `--intersect` 0, `--doubles` 0, `--overlaps` 339 (fleet baseline); full-fleet rebuild: only
 `car_021.glb` differs out of 83; builder invariant test passes; hidden run 139 models / 634 908 triangles / 0 failed;
 test stand (21, skin 18) shows the open bin, the ribbed floor and the three lobes.
+
+## Turn 812 — runtime car livery: the artist's sheen is folded into the lacquer, and the roof takes the segment colour
+
+**The lead** (the user: "trzeba się pozbyć plam z lakieru, ignorować coraz jaśniejsze punkty a akceptować tylko jeśli
+kolor się zmieni na inny… czy to jest wykonalne i czy nie rozwali nam lakierowania"). Verified on the fleet dumps:
+
+- The pale blotches on the 3D bodies are the artist's reflected light: the paint itself lightened, same hue and
+  saturation, brighter, with a soft ramp around its rim — the big cream ovals of the Shark, the Sports Limousine,
+  the Dementia Limousine, the B-Type, the Meteors, the Spritzer, the Aniston, the Bug, the Eddy (yellow-green on
+  green). The old class map reads a bright patch as **material 6 (lamp)**, the labelling's veto keeps it a detail,
+  so the lacquer never covers it. Fleet-wide 15 021 detail pixels (21.6 % of all details, 7.6 % of the opaque area)
+  are "brighter, same hue" paint.
+- A second source: the roof region's flat colour came from the old analyser's roof-band patch — one sample from the
+  middle of the band, which is exactly where the artist drew the sheen. Measured in the sheet dump: the Eddy's roof
+  region was (138, 132, 12) on a green body, the Shark's (cream) on brown.
+
+**Fix — a gloss pass in `car_livery.cpp` (`Analyze`, before the ridge pass)**: a detail pixel is a gloss candidate
+when it is saturated (≥ 0.15), clearly brighter than its segment (value > 1.08× the segment's raw value), keeps the
+segment's hue (within 0.62 rad) and its saturation (0.75..1.25×). Candidates group into 8-connected components; a
+component of ≥ 24 px is folded into the segment's paint (label, paint 255, detail 0, share counted) only when its rim
+is soft — at least half of the opaque pixels around it are mid-tones between the paint and the patch
+(`base + 0.45·(blob − base)`). The ridge pass then still promotes any seam inside a folded patch.
+
+**Fix — the roof (`models3d_draw.cpp`, `BuildCarSheet`)**: in livery mode the roof's flat colour is always the
+livery's top segment (`e.mLivery.mTop`), not the old analyser's patch sample (which was the sheen).
+
+**Does it break the lacquering?** No segmentation change on any of the 77 spec sprites (still 67 one-segment, 9 two,
+1 three), and the details that must stay are untouched: the Taxi's checker, the Hot Dog Van's mustard squiggle and
+buns, the Ice-Cream Van's orange cone (its saturation runs 1.69× the body's — rejected before components), the
+GT-A1's white roundel and stripes (neutral), the Container's corrugation, the Tanker's rings, the Medicar's cross.
+**One visible trade-off**: the Truck Cab's cream panel (the bonnet with its two headlights) is a bright same-hue
+patch with a soft rim, so it now folds into the body colour with the headlights left as dots — if that is unwanted
+a further guard ("a patch that encloses other art is a painted panel, not gloss") can be added.
+
+**Measured** (fleet sweep, 77 spec sprites): detail share median 35.6 % → **30.7 %**, mean 35.6 % → 32.1 %; 37 sprites
+changed, 40 unchanged. Largest drops: Shark 38.1 → 16.6 %, Eddy 43.2 → 21.9 %, Dementia Limousine 35.8 → 16.2 %,
+B-Type 35.1 → 20.0 %, Meteor 47.0 → 32.3 %, Spritzer 33.8 → 21.1 %, Meteor 49.3 → 37.1 %, Truck Cab 54.1 → 42.7 %,
+Taxi Xpress 55.7 → 44.9 %, Big Bug 36.3 → 26.2 %, Dementia 28.8 → 18.8 %, Wellard 27.7 → 17.8 %, Pickup 49.2 →
+39.6 %, Aniston BD4 30.4 → 21.8 %, Tow Truck 30.4 → 23.4 %, Bug 24.5 → 18.6 %, Stretch Limousine 26.3 → 20.6 %,
+Truck Cab SX 50.4 → 44.9 %.
+
+**In game** (top-down camera): the Eddy is an even green with its windscreen and lamps (the yellow-green roof is
+gone), the Shark a brown roof instead of a cream oval, the Aniston and the Bug clean bonnets, the Taxi Xpress keeps
+its checker, the Medicar its cream roof with the cross, the Pickup its bed, the Truck Cab a brown bonnet with the two
+headlights.

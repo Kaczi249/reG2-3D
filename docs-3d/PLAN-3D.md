@@ -2658,3 +2658,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   JEDNEJ osi (kolumny 65.5 / 6.5), a dwa koła r 0.129 w odstępie 0.086 się przecinają. Pomiar: 21 3 673 → 5 323 ściany,
   plan 0.978 → 0.9779, flota 83/0 (średnia plan 0.9751), `--intersect` 0, `--doubles` 0, `--overlaps` 339, build floty:
   tylko `car_021.glb`, ukryty bieg 139 modeli / 634 908 trójkątów / 0 błędów.
+- 812: lakier — plamy z odbić światła: w `Analyze` pass "gloss" (jasne punkty w odcieniu i nasyceniu lakieru,
+  komponent ≥ 24 px z miękkim rantem → lakier segmentu; linie i obiekty o własnym kolorze odpadają), a w
+  `BuildCarSheet` dach w trybie livery zawsze z segmentu `mTop` (stara próbka `mRoofColour` to był refleks).
+  Segmentacja bez zmian; detal mediana 35.6 → 30.7 % (Shark 38→17, Eddy 43→22, Dementia Limo 36→16, B-Type 35→20,
+  Taxi Xpress 56→45); kompromis: jasny panel Truck Caba (pokrywa z reflektorami) wchodzi w kolor nadwozia.

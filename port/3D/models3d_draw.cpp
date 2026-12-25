@@ -7150,10 +7150,13 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
         float roofRgb[3] = {SheetClamp(e.mRoofColour[0], 0.0f, 1.0f) * 255.0f,
                             SheetClamp(e.mRoofColour[1], 0.0f, 1.0f) * 255.0f,
                             SheetClamp(e.mRoofColour[2], 0.0f, 1.0f) * 255.0f};
-        if (!haveRoof && useLivery)
+        if (useLivery)
         {
-            // Turn 793: no roof band found — the flat roof wears the livery's own top segment (the Medicar's cream
-            // roof and bonnet, not the red of its flanks or whatever single colour the old analyser picked).
+            // Turn 793: the flat roof wears the livery's own top segment (the Medicar's cream roof and bonnet, not
+            // the red of its flanks). Turn 812: always, not only when the roof band was missing — the old
+            // analyser's roof patch is a single sample from the middle of the band, which is where the artist put
+            // the sheen, so the Eddy's roof came out yellow-green and the Shark's cream on a green / brown body.
+            // The segment colour is the lacquer; the level's light is the sheen.
             liveryToRgb(e.mLivery.mTop, roofRgb);
         }
         const unsigned int roofColour = (haveRoof || useLivery) ? SheetPack(roofRgb) : paint;

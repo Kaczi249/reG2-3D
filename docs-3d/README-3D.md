@@ -8062,3 +8062,13 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   `add_deck_plate` inset 2 mm that wears the art's ribbed interior, and the lid carries three PAINT lobes
   (`add_roof_lobe`, the sprite's rows 67..91). The part map's boot ornaments are skipped for this style (they lie
   inside the bin).
+
+### Turn 812 — gloss folding and the roof colour
+
+- `car_livery.cpp`, `Analyze` (before the ridge pass): a **gloss pass** folds the artist's reflected light into the
+  lacquer — detail pixels that are the paint lightened (saturated ≥ 0.15, value > 1.08× the segment's raw value,
+  hue within 0.62 rad, saturation 0.75..1.25× of the segment) form 8-connected patches; a patch of ≥ 24 px with a
+  soft rim (≥ half of the opaque ring pixels above `base + 0.45·(blob − base)`) becomes the segment's paint. Bright
+  lines and objects of their own colour (the Hot Dog Van's mustard, the Ice-Cream Van's cone) fail those tests.
+- `models3d_draw.cpp`, `BuildCarSheet`: in livery mode the roof's flat colour is always `mLivery.mTop` (the old
+  centre-of-roof-band sample `mRoofColour` was the sheen).

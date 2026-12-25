@@ -1034,6 +1034,168 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             }
         }
     }
+    // Gloss folding (turn 812): the artist's reflected light on a panel is the paint itself lightened — the big
+    // pale sheen ovals on the Shark's, the Sports Limousine's and the Aniston's roof and bonnet are the same hue
+    // and saturation as the paint, only brighter, with a soft ramp around their rim. The class map reads them as
+    // lamps or glass and vetoes them into details (material 6), so the lacquer never covers them and they show on
+    // the model as pale blotches. Fold such a patch back into the lacquer: a connected run of detail pixels that
+    // is clearly brighter than its segment, keeps its hue (within 0.62 rad) and its saturation (0.75..1.25x), is a
+    // patch (at least 24 pixels) and has a soft rim (at least half of the opaque pixels around it are mid-tones
+    // between the paint and the patch). A bright line (the Hot Dog Van's mustard) or an object of its own colour
+    // (the Ice-Cream Van's cone, saturation 1.7x) fails those tests and stays a detail; the ridge pass below still
+    // promotes any seam inside a folded patch.
+    {
+        std::vector<unsigned char> gloss(count, 0);
+        std::vector<unsigned char> glossSeg(count, 0);
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                if (out.mLabel[at] < segmentCount || out.mDetail[at] == 0 || !IsOpaque(pixels[at]) || edge[at])
+                {
+                    continue;
+                }
+                const Sample s = MakeSample(Channel01(pixels[at], 0), Channel01(pixels[at], 1),
+                                            Channel01(pixels[at], 2));
+                if (s.mSat < 0.15f)
+                {
+                    continue;
+                }
+                int bestSeg = -1;
+                float bestDistance = 0.0f;
+                for (int seg = 0; seg < segmentCount; seg++)
+                {
+                    const Sample& segSample = segSamples[static_cast<size_t>(seg)];
+                    float dh = std::fabs(s.mHue - segSample.mHue);
+                    if (dh > 3.14159265f)
+                    {
+                        dh = 6.283185307f - dh;
+                    }
+                    const float satRatio = s.mSat / std::max(0.05f, segSample.mSat);
+                    if (dh >= 0.62f || satRatio < 0.75f || satRatio > 1.25f || s.mVal <= segSample.mVal * 1.08f)
+                    {
+                        continue;
+                    }
+                    const float d = LiveryDistance(s, segSample);
+                    if (bestSeg < 0 || d < bestDistance)
+                    {
+                        bestSeg = seg;
+                        bestDistance = d;
+                    }
+                }
+                if (bestSeg >= 0)
+                {
+                    gloss[at] = 1;
+                    glossSeg[at] = static_cast<unsigned char>(bestSeg);
+                }
+            }
+        }
+        constexpr int kGlossMinPixels = 24;
+        constexpr float kGlossMinMidRim = 0.5f;
+        std::vector<unsigned char> seen(count, 0);
+        std::vector<int> stack;
+        for (size_t start = 0; start < count; start++)
+        {
+            if (!gloss[start] || seen[start])
+            {
+                continue;
+            }
+            stack.clear();
+            stack.push_back(static_cast<int>(start));
+            seen[start] = 1;
+            std::vector<size_t> members;
+            while (!stack.empty())
+            {
+                const size_t at = static_cast<size_t>(stack.back());
+                stack.pop_back();
+                members.push_back(at);
+                const int x = static_cast<int>(at % static_cast<size_t>(w));
+                const int y = static_cast<int>(at / static_cast<size_t>(w));
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx2 = x + dx, ny2 = y + dy;
+                        if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h)
+                        {
+                            continue;
+                        }
+                        const size_t nb =
+                            static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
+                        if (gloss[nb] && !seen[nb])
+                        {
+                            seen[nb] = 1;
+                            stack.push_back(static_cast<int>(nb));
+                        }
+                    }
+                }
+            }
+            if (static_cast<int>(members.size()) < kGlossMinPixels)
+            {
+                continue;
+            }
+            // Soft rim: the opaque pixels just outside the patch are the paint's own brighter ramp, not the dark
+            // paint or an outline.
+            double blobLum = 0.0, baseLum = 0.0;
+            int baseCount = 0;
+            for (size_t m = 0; m < members.size(); m++)
+            {
+                const size_t at = members[m];
+                blobLum += Luma(Channel01(pixels[at], 0), Channel01(pixels[at], 1), Channel01(pixels[at], 2));
+                const Sample& segSample = segSamples[glossSeg[at]];
+                baseLum += Luma(segSample.mR, segSample.mG, segSample.mB);
+                baseCount++;
+            }
+            blobLum /= static_cast<double>(members.size());
+            baseLum /= static_cast<double>(baseCount > 0 ? baseCount : 1);
+            const double midLum = baseLum + 0.45 * (blobLum - baseLum);
+            int rimCount = 0, rimMid = 0;
+            for (size_t m = 0; m < members.size(); m++)
+            {
+                const size_t at = members[m];
+                const int x = static_cast<int>(at % static_cast<size_t>(w));
+                const int y = static_cast<int>(at / static_cast<size_t>(w));
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx2 = x + dx, ny2 = y + dy;
+                        if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h)
+                        {
+                            continue;
+                        }
+                        const size_t nb =
+                            static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
+                        if (gloss[nb] || !IsOpaque(pixels[nb]))
+                        {
+                            continue;
+                        }
+                        rimCount++;
+                        const float lum =
+                            Luma(Channel01(pixels[nb], 0), Channel01(pixels[nb], 1), Channel01(pixels[nb], 2));
+                        if (static_cast<double>(lum) > midLum)
+                        {
+                            rimMid++;
+                        }
+                    }
+                }
+            }
+            if (rimCount <= 0 || static_cast<float>(rimMid) / static_cast<float>(rimCount) < kGlossMinMidRim)
+            {
+                continue;
+            }
+            for (size_t m = 0; m < members.size(); m++)
+            {
+                const size_t at = members[m];
+                const int seg = glossSeg[at];
+                out.mLabel[at] = static_cast<unsigned char>(seg);
+                out.mPaint[at] = 255;
+                out.mDetail[at] = 0;
+                labelCounts[seg]++;
+            }
+        }
+    }
     // Structural detail: the thin lines the artist drew inside a lacquered panel — the Van's roof ribs, the
     // Tanker's hatch rings and the box panel seam, the Container's corrugation, the armoured plates of the
     // Pacifier — are shade steps of the paint itself, so the labelling above reads them as paint and the sheet
