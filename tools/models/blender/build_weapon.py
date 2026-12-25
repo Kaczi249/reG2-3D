@@ -50,7 +50,10 @@ os.makedirs(out_dir, exist_ok=True)
 # The triangle budget of one weapon model (the NPC stands 1-3 cells away, a weapon is 4-10 cm on screen).
 # Turn 738: 700 -> 900 — every tube is a closed solid with crease-split rings, the profile plates are closed slabs
 # and the models gained the detail the review asked for (a profiled fore grip, the launcher's nozzle and clamps).
-BUDGET = 900
+# Turn 831: 900 -> 2400 — the boxy brushes give way to rounded sections and bevels (a slide with a rounded crown,
+# a receiver with a 2-step fillet, pins, serrations, ports): 11 weapon models, ~20 k triangles for the whole arsenal
+# against 633 k the game already draws (the peds, cars and the map).
+BUDGET = 2400
 
 # The right fist in the ped rest pose (Hand.R is at x -0.062, y 0.1799): the grip of every weapon is centred here.
 HX = -0.062
@@ -184,14 +187,56 @@ def plain_box(x0, x1, y0, y1, z0, z1, material, smooth=False):
         add_face([v[a], v[b], v[c], v[d]], material, Vector(outward), smooth)
 
 
+def _rrect(hx, hz, r, segs):
+    """A rounded rectangle section in the x/z plane around (0, 0): four corner arcs of radius r sampled with `segs`
+    steps, counter-clockwise from the bottom-right corner. segs=1 is a plain octagon (the old chamfer)."""
+    r = max(0.0, min(r, hx * 0.98, hz * 0.98))
+    pts = []
+    for sx, sz, a0 in ((1.0, -1.0, -90.0), (1.0, 1.0, 0.0), (-1.0, 1.0, 90.0), (-1.0, -1.0, 180.0)):
+        ox, oz = sx * (hx - r), sz * (hz - r)
+        for i in range(segs + 1):
+            a = math.radians(a0 + 90.0 * i / segs)
+            pts.append((ox + r * math.cos(a), oz + r * math.sin(a)))
+    return pts
+
+
 @part("slab")
-def slab(x0, x1, y0, y1, z0, z1, material, chamfer=0.0, smooth=False):
+def slab(x0, x1, y0, y1, z0, z1, material, chamfer=0.0, smooth=False, round_r=0.0, segs=2, end=0.0):
     """An axis-aligned block along the barrel (y). With `chamfer` its four long edges are cut and the cross-section is
     an octagon (28 tris, the bevel that catches the light along a slide or a receiver); without, a plain box (12).
     The old full chamfer rounded all twelve edges and spent 56 tris — 28 of them in sub-millimetre corner triangles
-    nobody can see on a body 200 px tall."""
+    nobody can see on a body 200 px tall.
+
+    Turn 831: `round_r` builds the section as a rounded rectangle with `segs` steps per corner (the corner arcs
+    shade smooth, the flats stay crisp — the fillet of a machined slide instead of a cut octagon) and `end` bevels
+    the two end faces by `end` (the cap is pulled in and the block tapers into it)."""
     cx, cy, cz = (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5
     hx, hy, hz = (x1 - x0) * 0.5, (y1 - y0) * 0.5, (z1 - z0) * 0.5
+    if round_r > 0.0:
+        # the corner radius and the end bevel both stay under a third of the section: a thin detail (a 0.6 mm flank
+        # plate) gets small chamfers, never a collapsed or inverted section (the ear-clip caps of a collapsed
+        # section are zero-area slivers)
+        r = min(round_r, hx * 0.35, hz * 0.35)
+        q = min(end, hy * 0.6, hx * 0.35, hz * 0.35)
+        if q > 1e-6:
+            ys, ins = [y0, y0 + q, y1 - q, y1], [q, 0.0, 0.0, q]
+        else:
+            ys, ins = [y0, y1], [0.0, 0.0]
+        secs = [_rrect(hx - k, hz - k, r, segs) for k in ins]
+        rings = [[bm.verts.new(to_blender((cx + dx, yy, cz + dz))) for dx, dz in sec] for yy, sec in zip(ys, secs)]
+        n = len(secs[0])
+        for k in range(len(rings) - 1):
+            a, sa = rings[k], secs[k]
+            b, sb = rings[k + 1], secs[k + 1]
+            for i in range(n):
+                j = (i + 1) % n
+                out = Vector((sa[i][0] + sa[j][0] + sb[i][0] + sb[j][0], 0.0, sa[i][1] + sa[j][1] + sb[i][1] + sb[j][1]))
+                out.y = 4.0 * (0.5 * (ys[k] + ys[k + 1]) - cy)
+                arc = smooth or (i % (segs + 1)) != segs
+                add_face([a[i], a[j], b[j], b[i]], material, out, arc)
+        add_face(list(reversed(rings[0])), material, Vector((0.0, -1.0, 0.0)), False)
+        add_face(list(rings[-1]), material, Vector((0.0, 1.0, 0.0)), False)
+        return
     r = min(chamfer, hx * 0.7, hz * 0.7)
     if r <= 1e-5:
         plain_box(x0, x1, y0, y1, z0, z1, material, smooth)
@@ -214,6 +259,15 @@ def slab(x0, x1, y0, y1, z0, z1, material, chamfer=0.0, smooth=False):
                  smooth)
     add_face(list(reversed(a)), material, Vector((0.0, -1.0, 0.0)), False)
     add_face(list(b), material, Vector((0.0, 1.0, 0.0)), False)
+
+
+@part("bevel_box")
+def bevel_box(x0, x1, y0, y1, z0, z1, material, c=0.0008, smooth=False):
+    """A block with every edge cut by `c`: the 4 long edges are chamfered and both end faces pulled in (four
+    octagonal rings, 60 tris) — the small solid (a sight block, a clamp, a plate) that reads as a machined part
+    instead of a brick."""
+    slab(x0, x1, y0, y1, z0, z1, material, smooth=smooth, round_r=c, segs=1, end=c)
+
 
 
 @part("tube")
@@ -319,6 +373,33 @@ def wedge_z(z0, z1, r0, r1, material, smooth=False):
     add_face([a[1], a[2], b[2], b[1]], material, Vector((1.0, 0.0, 0.0)), smooth)
 
 
+@part("prism_z")
+def prism_z(levels, material, segs=2, smooth=False):
+    """A loft along z of rounded-rectangle sections in the x/y plane: levels = [(z, cx, cy, hx, hy, r), ...].
+    The rounded bar of a magazine (tapering towards its base plate) instead of two wedge_z / plain_box bricks."""
+    rings, secs = [], []
+    for z, cx, cy, hx, hy, r in levels:
+        pts = _rrect(hx, hy, r, segs)
+        secs.append([(cx + dx, cy + dy) for dx, dy in pts])
+        rings.append([bm.verts.new(to_blender((cx + dx, cy + dy, z))) for dx, dy in pts])
+    n = len(secs[0])
+    cx_mid = 0.5 * (levels[0][1] + levels[-1][1])
+    cy_mid = 0.5 * (levels[0][2] + levels[-1][2])
+    cz_mid = 0.5 * (levels[0][0] + levels[-1][0])
+    for k in range(len(rings) - 1):
+        a, sa = rings[k], secs[k]
+        b, sb = rings[k + 1], secs[k + 1]
+        zm = 0.5 * (levels[k][0] + levels[k + 1][0])
+        for i in range(n):
+            j = (i + 1) % n
+            out = Vector((sa[i][0] + sa[j][0] + sb[i][0] + sb[j][0] - 4.0 * cx_mid,
+                          sa[i][1] + sa[j][1] + sb[i][1] + sb[j][1] - 4.0 * cy_mid, 4.0 * (zm - cz_mid)))
+            arc = smooth or (i % (segs + 1)) != segs
+            add_face([a[i], a[j], b[j], b[i]], material, out, arc)
+    add_face(list(reversed(rings[0])), material, Vector((0.0, 0.0, -1.0 if levels[-1][0] > levels[0][0] else 1.0)), False)
+    add_face(list(rings[-1]), material, Vector((0.0, 0.0, 1.0 if levels[-1][0] > levels[0][0] else -1.0)), False)
+
+
 def _outline_offset(profile, d):
     """The outline moved `d` inward along the mitre of each corner (for a counter-clockwise outline in the (y, z)
     plane, the inward normal of an edge (dy, dz) is (-dz, dy)). Works for a concave outline — a receiver with a
@@ -379,8 +460,8 @@ def _outline_min_thickness(pts):
 
 
 @part("profile")
-def profile_x(profile, material, half_x=0.0045, chamfer=0.0012, inset=0.0012, panel=None, panel_scale=0.80,
-              panel_out=0.00035, x=HX, smooth=False):
+def profile_x(profile, material, half_x=0.0045, chamfer=0.0018, inset=0.0014, panel=None, panel_scale=0.80,
+              panel_out=0.00035, x=HX, smooth=False, edge_steps=2):
     """A solid whose side silhouette is `profile` — a polygon of (y, z) points in order, read off the game's icon —
     extruded across x: a grip, the wrist of a stock, a slide with its rear step, a frame with its dust cover.
     The outline may be concave. Four rings: the two long edges are bevelled (the outer faces are the outline moved
@@ -402,9 +483,20 @@ def profile_x(profile, material, half_x=0.0045, chamfer=0.0012, inset=0.0012, pa
     min_thick = _outline_min_thickness(pts)
     if min_thick < 1e8:
         inset = min(inset, 0.30 * min_thick)
-    shrunk = _outline_offset(pts, inset)
-    rings = [ring(shrunk, x - half_x), ring(pts, x - half_x + chamfer), ring(pts, x + half_x - chamfer),
-             ring(shrunk, x + half_x)]
+    # The edge of the solid is a quarter ellipse from the flank (|x| = half_x, the outline moved `inset` in) to the
+    # side wall (|x| = half_x - chamfer, the full outline): `edge_steps` samples along it. One step is the straight
+    # chamfer of the old builds; two or three give the fillet that shades round (turn 831).
+    steps = max(1, int(edge_steps))
+    rings, ths, sgns = [], [], []
+    for sgn in (-1.0, 1.0):
+        order = range(steps, -1, -1) if sgn < 0.0 else range(0, steps + 1)
+        for i in order:
+            th = 0.5 * math.pi * i / steps
+            d = inset * (1.0 - math.cos(th))
+            xo = half_x - chamfer * (1.0 - math.sin(th))
+            rings.append(ring(_outline_offset(pts, d) if d > 1e-9 else pts, x + sgn * xo))
+            ths.append(th)
+            sgns.append(sgn)
     # the outward side of each outline edge (a counter-clockwise outline in (y, z): the outward normal of (dy, dz)
     # is (dz, -dy)); the bevel bands lean outwards in x as well as along that normal
     outwards = []
@@ -413,13 +505,19 @@ def profile_x(profile, material, half_x=0.0045, chamfer=0.0012, inset=0.0012, pa
         y1, z1 = pts[(i + 1) % len(pts)]
         length = math.hypot(y1 - y0, z1 - z0) or 1.0
         outwards.append(((z1 - z0) / length, -(y1 - y0) / length))
-    band_x = (-1.0, 0.0, 1.0)
-    for k in range(3):
+    iu, ic = max(inset, 1e-6), max(chamfer, 1e-6)
+    for k in range(len(rings) - 1):
         a, b = rings[k], rings[k + 1]
+        mid = 0.5 * (ths[k] + ths[k + 1])
+        xw = sgns[k] * math.sin(mid) / ic
+        uw = math.cos(mid) / iu
+        # the rounded edge bands shade smooth (a fillet), the equal angle rim band between the two sides is the
+        # flat face and stays crisp unless the caller asks for a fully smooth solid
+        arc = smooth or ths[k] > 1e-9 or ths[k + 1] > 1e-9
         for i in range(len(pts)):
             j = (i + 1) % len(pts)
             oy, oz = outwards[i]
-            add_face([a[i], a[j], b[j], b[i]], material, Vector((band_x[k], oy, oz)), smooth)
+            add_face([a[i], a[j], b[j], b[i]], material, Vector((xw, oy * uw, oz * uw)), arc)
     caps = [add_face(list(reversed(rings[0])), material, Vector((-1.0, 0.0, 0.0)), False),
             add_face(list(rings[-1]), material, Vector((1.0, 0.0, 0.0)), False)]
     if panel is not None:
@@ -458,14 +556,34 @@ def profile_x(profile, material, half_x=0.0045, chamfer=0.0012, inset=0.0012, pa
 @part("guard")
 def trigger_guard(material, y_front, y_back, z_top, z_bottom, half_x=0.0025, thick=0.0020):
     """The trigger guard: a strap in front of the trigger at `y_front` and the bow under it running back to the
-    grip at `y_back`, from the frame's underside `z_top` down to `z_bottom`. Two plain boxes."""
-    plain_box(HX - half_x, HX + half_x, y_front, y_front + thick, z_top, z_bottom, material)
-    plain_box(HX - half_x, HX + half_x, y_front, y_back, z_bottom - thick, z_bottom, material)
+    grip at `y_back`, from the frame's underside `z_top` down to `z_bottom`. Turn 831: one rounded L-shaped
+    extrusion (profile_x) with the outer corner and the inner corner rolled instead of two butt-jointed boxes —
+    no seam across the bow and a fillet the highlight runs round."""
+    t = thick
+    ro = min(0.55 * t, 0.30 * (z_bottom - z_top), 0.30 * (y_back - y_front))     # outer corner roll
+    ri = min(0.45 * t, 0.30 * (z_bottom - z_top), 0.30 * (y_back - y_front))     # inner corner roll
+    outline = [(y_front, z_top),
+               (y_front + t, z_top),
+               (y_front + t, z_bottom - t - ri),
+               (y_front + t + 0.29 * ri, z_bottom - t - 0.29 * ri),
+               (y_front + t + ri, z_bottom - t),
+               (y_back, z_bottom - t),
+               (y_back, z_bottom),
+               (y_front + ro, z_bottom),
+               (y_front + 0.29 * ro, z_bottom - 0.29 * ro),
+               (y_front, z_bottom - ro)]
+    profile_x(outline, material, half_x=half_x, chamfer=min(0.0007, half_x * 0.35),
+              inset=min(0.0005, half_x * 0.25), edge_steps=2)
 
 
 @part("trigger")
 def trigger(material, y, z_top, length=0.0060, half_x=0.0014):
-    plain_box(HX - half_x, HX + half_x, y - 0.0017, y + 0.0017, z_top, z_top + length, material)
+    """The trigger blade: a curved finger piece (convex towards the guard's front) in the same place the box had."""
+    outline = [(y - 0.0016, z_top), (y + 0.0016, z_top), (y + 0.0022, z_top + 0.42 * length),
+               (y + 0.0016, z_top + 0.78 * length), (y + 0.0006, z_top + length), (y - 0.0002, z_top + length),
+               (y - 0.0011, z_top + 0.70 * length), (y - 0.0018, z_top + 0.32 * length)]
+    profile_x(outline, material, half_x=half_x, chamfer=min(0.0004, half_x * 0.35),
+              inset=min(0.0003, half_x * 0.25), edge_steps=2)
 
 
 def weapon_frame(guard_material, trigger_material, grip_material, z_top, z_bottom, y_guard, y_back, y_trigger,
@@ -483,33 +601,64 @@ def weapon_frame(guard_material, trigger_material, grip_material, z_top, z_botto
 @part("magazine")
 def magazine_hanging(material, body_material, top_z, bottom_z, y0, y1, lean=0.0020, half_x=0.0036, base=0.0032,
                      base_chamfer=0.0005):
-    """A box magazine under the gun at the support point: a tapered block leaning a little forward towards its base
-    plate, which is a flat box on the end. `lean` is how far the base is pulled forward (-y)."""
-    wedge_z(top_z, bottom_z - base, (HX - half_x, HX + half_x, y0, y1),
-            (HX - half_x, HX + half_x, y0 - lean, y1 - lean), material)
-    plain_box(HX - half_x - 0.0004, HX + half_x + 0.0004, y0 - lean - 0.0010, y1 - lean + 0.0010, bottom_z - base,
-              bottom_z, body_material)
+    """A box magazine under the gun at the support point: a rounded bar leaning a little forward towards its base
+    plate (`lean` is how far the base is pulled forward, -y), the plate a wider rounded step on its end — one
+    lofted solid each (turn 831), instead of a flat-sided wedge and a box."""
+    cy, hy = 0.5 * (y0 + y1), 0.5 * (y1 - y0)
+    r = min(half_x * 0.45, 0.0010)
+    prism_z([(top_z, HX, cy, half_x, hy, r),
+             (bottom_z - base, HX, cy - lean, half_x, hy, r)], material, segs=2)
+    prism_z([(bottom_z - base, HX, cy - lean, half_x + 0.0008, hy + 0.0012, min(r + 0.0003, 0.0012)),
+             (bottom_z, HX, cy - lean, half_x + 0.0008, hy + 0.0012, min(r + 0.0003, 0.0012))],
+            body_material, segs=2)
 
 
 @part("sights")
 def sights(material, y_rear, y_front, z_rear, z_front=None, rear_half=0.0040, mid=0.0018, rear_len=0.0040,
            front_len=0.0030):
     """A rear notch and a front post, each standing on the surface it sits on (`z_rear` the slide's or receiver's
-    top, `z_front` the barrel's or suppressor's where that is the higher one): three plain boxes."""
+    top, `z_front` the barrel's or suppressor's where that is the higher one). Turn 831: beveled blocks (every
+    edge cut by 0.35 mm) instead of raw boxes."""
     if z_front is None:
         z_front = z_rear
-    plain_box(HX - rear_half, HX - mid, y_rear, y_rear + rear_len, z_rear - 0.0022, z_rear, material)
-    plain_box(HX + mid, HX + rear_half, y_rear, y_rear + rear_len, z_rear - 0.0022, z_rear, material)
-    plain_box(HX - 0.0011, HX + 0.0011, y_front, y_front + front_len, z_front - 0.0020, z_front, material)
+    bevel_box(HX - rear_half, HX - mid, y_rear, y_rear + rear_len, z_rear - 0.0022, z_rear, material, 0.00035)
+    bevel_box(HX + mid, HX + rear_half, y_rear, y_rear + rear_len, z_rear - 0.0022, z_rear, material, 0.00035)
+    bevel_box(HX - 0.0011, HX + 0.0011, y_front, y_front + front_len, z_front - 0.0020, z_front, material, 0.00030)
 
 
 @part("flank")
-def flank(x_hi, x_lo, y0, y1, z0, z1, material):
+def flank(x_hi, x_lo, y0, y1, z0, z1, material, c=0.0):
     """The same detail on both flanks of a gun: the game looks down on a walking body from every side, so a slide
     stop or an ejection port on one flank only is half the time a blank plate (a port sits on the top instead:
-    `plain_box` across the slide)."""
-    plain_box(HX + x_lo, HX + x_hi, y0, y1, z0, z1, material)
-    plain_box(HX - x_hi, HX - x_lo, y0, y1, z0, z1, material)
+    `plain_box` across the slide). `c` bevels the detail (bevel_box) where it is a lever or a boss, not a groove."""
+    if c > 0.0:
+        for sgn in (-1.0, 1.0):
+            a, b = HX + sgn * x_lo, HX + sgn * x_hi
+            bevel_box(min(a, b), max(a, b), y0, y1, z0, z1, material, c)
+    else:
+        plain_box(HX + x_lo, HX + x_hi, y0, y1, z0, z1, material)
+        plain_box(HX - x_hi, HX - x_lo, y0, y1, z0, z1, material)
+
+
+@part("pin")
+def pin(y, z, r, material, x=0.0060, h=0.0007, sides=6, both=True, x0=HX, head=0.72):
+    """A round pin head / rivet / screw on a flank: a short stud standing `h` proud of the surface at |x| = x, its
+    top a smaller disc so the rim bevels (x - 0.8 mm inside the body for the closed shell). `both` puts the same
+    stud on the other flank."""
+    ang = [2.0 * math.pi * i / sides for i in range(sides)]
+    for sgn in ((1.0, -1.0) if both else (1.0,)):
+        base = x0 + sgn * (x - 0.0008)
+        top = x0 + sgn * (x + h)
+        a = [bm.verts.new(to_blender((base, y + r * math.cos(t), z + r * math.sin(t)))) for t in ang]
+        b = [bm.verts.new(to_blender((top - sgn * 0.00015, y + r * head * math.cos(t),
+                                      z + r * head * math.sin(t)))) for t in ang]
+        for i in range(sides):
+            j = (i + 1) % sides
+            am = 0.5 * (ang[i] + ang[j])
+            add_face([a[i], a[j], b[j], b[i]], material,
+                     Vector((sgn, math.cos(am) * 0.6, math.sin(am) * 0.6)), True)
+        add_face(list(b) if sgn > 0.0 else list(reversed(b)), material, Vector((sgn, 0.0, 0.0)), False)
+        add_face(list(reversed(a)) if sgn > 0.0 else list(a), material, Vector((-sgn, 0.0, 0.0)), False)
 
 
 @part("bore")
@@ -825,10 +974,13 @@ FRAME0 = [(HY - 0.0380, -0.0092), (HY + 0.0010, -0.0092), (HY + 0.0010, -0.0032)
 # bottom front corner cut back as the nose bevel.
 SLIDE0 = [(HY - 0.0501, -0.0240), (HY - 0.0290, -0.0240), (HY - 0.0290, -0.0255), (HY + 0.0089, -0.0255),
           (HY + 0.0089, -0.0089), (HY - 0.0472, -0.0089), (HY - 0.0501, -0.0108)]
-profile_x(FRAME0, BLUED, half_x=0.0054, chamfer=0.0007, inset=0.0007)
-profile_x(SLIDE0, BLUED, half_x=DIM0["width"] * 0.5, chamfer=0.0008, inset=0.0008)
+profile_x(FRAME0, BLUED, half_x=0.0054, chamfer=0.0013, inset=0.0012, edge_steps=2)
+profile_x(SLIDE0, BLUED, half_x=DIM0["width"] * 0.5, chamfer=0.0022, inset=0.0016, edge_steps=3)
 bore(DIM0["muzzle"], -0.0165, 0.0021, DARK)
 sights(DARK, HY - 0.0045, HY - 0.0460, -0.0255, -0.0240, rear_half=0.0030, rear_len=0.0034)
+pin(HY - 0.0252, -0.0058, 0.0015, METAL, x=0.0054, h=0.0005)      # the take-down pin on the frame
+pin(HY - 0.0102, 0.0022, 0.0013, METAL, x=0.0046, h=0.0005)      # the magazine release behind the trigger guard
+pin(HY - 0.0022, 0.0118, 0.0016, DARK, x=0.0046, h=0.0004)       # the grip screw
 # the hammer spur and the beavertail stay inside the icon's rear face (col 38 = the slide's own back, HY+8.9 mm):
 # the t742 wedges ran 5 and 8 mm behind it and were the pistol silhouette's 3-4 px overhang
 wedge(HY + 0.0010, HY + 0.0070, (HX - 0.0016, HX + 0.0016, -0.0232, -0.0178),
@@ -838,11 +990,11 @@ wedge(HY - 0.0040, HY + 0.0010, (HX - 0.0036, HX + 0.0036, -0.0096, -0.0050),
 # The ejection port is a bright plate on the slide's TOP face (the icon's bright row): the old box lay at
 # z -0.0244..-0.0236, below the top surface at -0.0255 and inside its half width 0.0059 — all of it buried in the
 # slide. It now sits 0.3 mm proud of the top (-0.0258..-0.0253), across the flat (|x| <= 0.0051).
-plain_box(HX - 0.0034, HX + 0.0034, HY - 0.0270, HY - 0.0180, -0.0258, -0.0253, METAL)  # ejection port (bright)
-for k in range(3):  # the serrations behind the port: on the flanks, where the slide is seen from the side
-    flank(0.0064, 0.0058, HY - 0.0100 + k * 0.0028, HY - 0.0092 + k * 0.0028, -0.0226, -0.0126, DARK)
+bevel_box(HX - 0.0034, HX + 0.0034, HY - 0.0270, HY - 0.0180, -0.0258, -0.0253, METAL, 0.0003)  # ejection port
+for k in range(5):  # the serrations behind the port: on the flanks, where the slide is seen from the side
+    flank(0.0064, 0.0058, HY - 0.0100 + k * 0.0021, HY - 0.0092 + k * 0.0021, -0.0226, -0.0126, DARK)
 flank(0.0066, 0.0058, HY - 0.0244, HY - 0.0093, -0.0186, -0.0160, METAL)                 # slide stop
-plain_box(HX - 0.0049, HX + 0.0049, HY - 0.0060, HY + 0.0012, 0.0170, 0.0196, DARK)      # the magazine base plate
+bevel_box(HX - 0.0049, HX + 0.0049, HY - 0.0060, HY + 0.0012, 0.0170, 0.0196, DARK, 0.0005)   # magazine base plate
 # the recoil spring guide rod under the dust cover
 tube([(HY - 0.0366, 0.0015, 0.0015, HX, -0.0072), (HY - 0.0270, 0.0015, 0.0015, HX, -0.0072)], METAL, sides=6)
 # the muzzle crown ring: a steel lip 0.4 mm proud of the slide's face around the recessed bore
@@ -860,34 +1012,44 @@ GRIP1 = [(HY - 0.0220, -0.0060), (HY + 0.0060, -0.0060), (HY + 0.0150, 0.0120), 
          (HY + 0.0100, 0.0360), (HY - 0.0030, 0.0390), (HY - 0.0104, 0.0240), (HY - 0.0170, 0.0080)]
 weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0080, HY - 0.0419, HY - 0.0170, HY - 0.0350, trigger_len=0.0065,
              grip_profile=GRIP1, grip_panel=DARK, grip_thick=0.0044)
-# the receiver: 21.6 mm tall from the muzzle step back to the rear
-slab(HX - DIM1["width"] * 0.5, HX + DIM1["width"] * 0.5, HY - 0.0745, HY + 0.0161, -0.0276, -0.0060, BLUED, 0.0010)
+# the receiver: 21.6 mm tall from the muzzle step back to the rear — a rounded section (turn 831: filleted
+# corners, the ends eased) instead of the chamfered block
+slab(HX - DIM1["width"] * 0.5, HX + DIM1["width"] * 0.5, HY - 0.0745, HY + 0.0161, -0.0276, -0.0060, BLUED,
+     round_r=0.0032, segs=2, end=0.0012)
 # the raised rear top (the icon's hump): 10.8 mm over the receiver; the solid block the old model used reached to
 # HY - 0.0809, 6.4 mm in front of the receiver's face as a bare cube. The icon's forward part is the folded wire
 # stock over the top, so the cover now ends over the receiver and a wire frame carries on to the butt plate.
-slab(HX - 0.0060, HX + 0.0060, HY - 0.0700, HY + 0.0161, -0.0384, -0.0276, BLUED, 0.0008)
-plain_box(HX - 0.0030, HX + 0.0030, HY - 0.0057, HY + 0.0024, -0.0435, -0.0384, DARK)      # rear sight
-for sx in (-1.0, 1.0):  # the two folded stock rails over the top
+slab(HX - 0.0060, HX + 0.0060, HY - 0.0700, HY + 0.0161, -0.0384, -0.0276, BLUED, round_r=0.0019, segs=2,
+     end=0.0008)
+bevel_box(HX - 0.0030, HX + 0.0030, HY - 0.0057, HY + 0.0024, -0.0435, -0.0384, DARK, 0.0005)  # rear sight
+for sx in (-1.0, 1.0):  # the two folded stock rails over the top — round wire rods now
     slab(HX + sx * 0.0050 - 0.0007, HX + sx * 0.0050 + 0.0007, HY - 0.0809, HY + 0.0161, -0.0402, -0.0372, METAL,
-         0.0003)
-plain_box(HX - 0.0058, HX + 0.0058, HY - 0.0834, HY - 0.0809, -0.0408, -0.0250, METAL)      # the stock's butt plate
-plain_box(HX - 0.0011, HX + 0.0011, HY - 0.0670, HY - 0.0640, -0.0416, -0.0384, DARK)      # front sight post
-flank(0.0078, 0.0066, HY - 0.0290, HY - 0.0180, -0.0360, -0.0320, METAL)                   # cocking knob
-# the barrel: a 13.4 mm tube out of the receiver's front, 39 mm of it showing
-tube([(HY - 0.0700, 0.0072, 0.0072, HX, -0.0222), (HY - 0.1132, 0.0072, 0.0072, HX, -0.0222)], BLUED, sides=10)
+         round_r=0.0007, segs=2)
+bevel_box(HX - 0.0058, HX + 0.0058, HY - 0.0834, HY - 0.0809, -0.0408, -0.0250, METAL, 0.0008)  # stock butt plate
+bevel_box(HX - 0.0011, HX + 0.0011, HY - 0.0670, HY - 0.0640, -0.0416, -0.0384, DARK, 0.0004)  # front sight post
+flank(0.0078, 0.0066, HY - 0.0290, HY - 0.0180, -0.0360, -0.0320, METAL, c=0.0006)          # cocking knob
+pin(HY - 0.0560, -0.0138, 0.0018, METAL, x=0.0070, h=0.0006)       # the receiver's two rivets (both flanks)
+pin(HY - 0.0120, -0.0130, 0.0018, METAL, x=0.0070, h=0.0006)
+# the barrel: a 13.4 mm tube out of the receiver's front, 39 mm of it showing (12-sided)
+tube([(HY - 0.0700, 0.0072, 0.0072, HX, -0.0222), (HY - 0.1132, 0.0072, 0.0072, HX, -0.0222)], BLUED, sides=12)
 # the barrel nut: the icon's fat 26 mm collar sits 5 px behind the muzzle (cols 5..12 of the icon, rows 2..12) — the
-# t742 tube had a slim 17.6 mm ring at the very muzzle instead, so the front read as a plain tube with a bump
+# t742 tube had a slim 17.6 mm ring at the very muzzle instead, so the front read as a plain tube with a bump.
+# Turn 831: two knurl grooves turned into its skirt, 12 sides
 tube([(HY - 0.0824, 0.0073, 0.0073, HX, -0.0235), (HY - 0.0836, 0.0130, 0.0130, HX, -0.0235),
+      (HY - 0.0866, 0.0130, 0.0130, HX, -0.0235), (HY - 0.0872, 0.0123, 0.0123, HX, -0.0235),
+      (HY - 0.0890, 0.0123, 0.0123, HX, -0.0235), (HY - 0.0896, 0.0130, 0.0130, HX, -0.0235),
+      (HY - 0.0930, 0.0130, 0.0130, HX, -0.0235), (HY - 0.0936, 0.0123, 0.0123, HX, -0.0235),
+      (HY - 0.0954, 0.0123, 0.0123, HX, -0.0235), (HY - 0.0960, 0.0130, 0.0130, HX, -0.0235),
       (HY - 0.1000, 0.0130, 0.0130, HX, -0.0235), (HY - 0.1024, 0.0104, 0.0104, HX, -0.0235),
-      (HY - 0.1036, 0.0073, 0.0073, HX, -0.0235)], METAL, sides=10)
-bore(DIM1["muzzle"], -0.0222, 0.0036, DARK)
+      (HY - 0.1036, 0.0073, 0.0073, HX, -0.0235)], METAL, sides=12)
+bore(DIM1["muzzle"], -0.0222, 0.0036, DARK, sides=12)
 # the magazine: the icon's long straight box in front of the trigger, and the tapered well it leaves (the front
 # wall of the well leans back 3 mm towards the bottom, so the transition from the receiver to the magazine is a
 # chamfer instead of a step)
 magazine_hanging(BLUED, DARK, -0.0060, 0.0660, HY - 0.0674, HY - 0.0486, lean=0.0020, half_x=0.0044, base=0.0032)
 WELL1 = [(HY - 0.0760, -0.0060), (HY - 0.0430, -0.0060), (HY - 0.0460, 0.0120), (HY - 0.0725, 0.0120)]
 profile_x(WELL1, BLUED, half_x=0.0064, chamfer=0.0008, inset=0.0008)
-flank(0.0074, 0.0068, HY - 0.0300, HY - 0.0140, -0.0262, -0.0222, METAL)                   # ejection port
+flank(0.0074, 0.0068, HY - 0.0300, HY - 0.0140, -0.0262, -0.0222, METAL, c=0.0005)        # ejection port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponSmg", os.path.join(out_dir, "wpn_1.glb"),
        dim=DIM1)
 
@@ -899,37 +1061,45 @@ TUBE_Z = -0.0270
 R = DIM2["width"] * 0.5
 # Turn 767: the icon's tube is 11 rows (31 mm, was 33.6) and spans cols 0..88 — the collar face 2 mm forward and the
 # Venturi 10 mm past the icon's rear rim
-tube([(DIM2["muzzle"], R, R, HX, TUBE_Z), (HY + 0.1200, R, R, HX, TUBE_Z)], TANK, sides=12)
+tube([(DIM2["muzzle"], R, R, HX, TUBE_Z), (HY + 0.1200, R, R, HX, TUBE_Z)], TANK, sides=16)
 # the muzzle collar: a rim 2.6 mm proud of the tube and 1 mm past its face, its mouth a dark disc on the collar's face
 tube([(HY - 0.1205, R + 0.0008, R + 0.0008, HX, TUBE_Z), (HY - 0.1110, R + 0.0008, R + 0.0008, HX, TUBE_Z)],
-     BLUED, sides=12)
-tube([(HY - 0.1210, R * 0.78, R * 0.78, HX, TUBE_Z), (HY - 0.1203, R * 0.78, R * 0.78, HX, TUBE_Z)], DARK, sides=12)
+     BLUED, sides=16)
+tube([(HY - 0.1210, R * 0.78, R * 0.78, HX, TUBE_Z), (HY - 0.1203, R * 0.78, R * 0.78, HX, TUBE_Z)], DARK, sides=16)
 # the rear: a flared Venturi nozzle over the tube's end (the old 2 mm collar ended in a flat cap), with two clamp
 # bands and a shoulder pad on top — the icon's thick rear rim and the pad the launcher rests on
 tube([(HY + 0.1280, R + 0.0034, R + 0.0034, HX, TUBE_Z), (HY + 0.1220, R + 0.0034, R + 0.0034, HX, TUBE_Z),
       (HY + 0.1150, R + 0.0022, R + 0.0022, HX, TUBE_Z), (HY + 0.1050, R + 0.0022, R + 0.0022, HX, TUBE_Z)], BLUED,
-     sides=12)
-tube([(HY + 0.1274, R * 0.80, R * 0.80, HX, TUBE_Z), (HY + 0.1284, R * 0.80, R * 0.80, HX, TUBE_Z)], DARK, sides=12)
+     sides=16)
+tube([(HY + 0.1274, R * 0.80, R * 0.80, HX, TUBE_Z), (HY + 0.1284, R * 0.80, R * 0.80, HX, TUBE_Z)], DARK, sides=16)
 for y in (HY + 0.0800, HY + 0.1010):  # the two clamp bands
     tube([(y + 0.0035, R + 0.0006, R + 0.0006, HX, TUBE_Z), (y - 0.0035, R + 0.0006, R + 0.0006, HX, TUBE_Z)], METAL,
-         sides=12)
-slab(HX - 0.0074, HX + 0.0074, HY + 0.0900, HY + 0.1120, TUBE_Z - R - 0.0042, TUBE_Z - R + 0.0010, DARK, 0.0008)
+         sides=16)
+slab(HX - 0.0074, HX + 0.0074, HY + 0.0900, HY + 0.1120, TUBE_Z - R - 0.0042, TUBE_Z - R + 0.0010, DARK,
+     round_r=0.0014, segs=2, end=0.0008)
 # the scope: a 20.4 mm tube 86 mm long on top of the launcher; its ends sit inside the two bells, which taper
 # into it (the old bells were plain cylinders open around the tube at one end, and the rear one's cap lay on the
 # same plane as the inner tube's cap). Front lens a dark disc 0.4 mm proud of the hood, the eyepiece 0.4 mm proud
 # of the rear rim.
 SCOPE_Z = TUBE_Z - R - 0.0102
-tube([(HY - 0.0580, 0.0102, 0.0102, HX, SCOPE_Z), (HY + 0.0260, 0.0102, 0.0102, HX, SCOPE_Z)], DARK, sides=8)
+tube([(HY - 0.0580, 0.0102, 0.0102, HX, SCOPE_Z), (HY + 0.0260, 0.0102, 0.0102, HX, SCOPE_Z)], DARK, sides=12)
 tube([(HY - 0.0600, 0.0146, 0.0146, HX, SCOPE_Z), (HY - 0.0480, 0.0146, 0.0146, HX, SCOPE_Z),
-      (HY - 0.0440, 0.0104, 0.0104, HX, SCOPE_Z)], METAL, sides=8)
-bore(HY - 0.0604, SCOPE_Z, 0.0108, DARK, sides=8, depth=0.0012)
+      (HY - 0.0440, 0.0104, 0.0104, HX, SCOPE_Z)], METAL, sides=12)
+bore(HY - 0.0604, SCOPE_Z, 0.0108, DARK, sides=12, depth=0.0012)
 tube([(HY + 0.0120, 0.0104, 0.0104, HX, SCOPE_Z), (HY + 0.0160, 0.0146, 0.0146, HX, SCOPE_Z),
-      (HY + 0.0280, 0.0146, 0.0146, HX, SCOPE_Z)], METAL, sides=8)
-tube([(HY + 0.0274, 0.0108, 0.0108, HX, SCOPE_Z), (HY + 0.0284, 0.0108, 0.0108, HX, SCOPE_Z)], DARK, sides=8)
+      (HY + 0.0280, 0.0146, 0.0146, HX, SCOPE_Z)], METAL, sides=12)
+tube([(HY + 0.0274, 0.0108, 0.0108, HX, SCOPE_Z), (HY + 0.0284, 0.0108, 0.0108, HX, SCOPE_Z)], DARK, sides=12)
 for y in (HY - 0.0330, HY - 0.0100):
-    plain_box(HX - 0.0045, HX + 0.0045, y, y + 0.0090, SCOPE_Z, TUBE_Z - R + 0.0008, BLUED)  # the two mounts
-# the housing under the tube, its trigger guard, and the two hands
-slab(HX - 0.0052, HX + 0.0052, HY - 0.0763, HY + 0.0055, -0.0104, 0.0078, BLUED, 0.0010)
+    bevel_box(HX - 0.0045, HX + 0.0045, y, y + 0.0090, SCOPE_Z, TUBE_Z - R + 0.0008, BLUED, 0.0007)  # the two mounts
+# the housing under the tube, its trigger guard, and the two hands — rounded section, bolts on its flanks
+slab(HX - 0.0052, HX + 0.0052, HY - 0.0763, HY + 0.0055, -0.0104, 0.0078, BLUED, round_r=0.0014, segs=2,
+     end=0.0008)
+for y in (HY - 0.0700, HY - 0.0300, HY - 0.0060):
+    pin(y, -0.0013, 0.0018, METAL, x=0.0052, h=0.0005)
+for y in (HY + 0.0800, HY + 0.1010):  # the clamp bands' bolts, on the tube's flank where the band is
+    pin(y, TUBE_Z, 0.0014, METAL, x=R + 0.0006, h=0.0004)
+pin(HY - 0.1180, TUBE_Z, 0.0016, METAL, x=R + 0.0008, h=0.0004)
+pin(HY - 0.1100, TUBE_Z, 0.0016, METAL, x=R + 0.0008, h=0.0004)
 trigger_guard(BLUED, HY - 0.0411, HY - 0.0180, 0.0078, 0.0128, half_x=0.0024, thick=0.0018)
 trigger(METAL, HY - 0.0320, 0.0078, length=0.0042)
 # the rear grip: the icon's slanted handle 36 mm down from the housing, the fist round its top
@@ -958,7 +1128,7 @@ weapon_frame(BLUED, METAL, GRIP, -0.0054, 0.0060, HY - 0.0230, HY - 0.0080, HY -
 # the body: the icon's rear top corner is stepped in — the top 9 mm of the body ends at HY+10 mm, the rest at HY+20
 BODY3 = [(HY - 0.0479, -0.0330), (HY + 0.0100, -0.0330), (HY + 0.0100, -0.0243), (HY + 0.0203, -0.0243),
          (HY + 0.0203, -0.0054), (HY - 0.0479, -0.0054)]
-profile_x(BODY3, BLUED, half_x=DIM3["width"] * 0.5, chamfer=0.0009, inset=0.0009)              # body
+profile_x(BODY3, BLUED, half_x=DIM3["width"] * 0.5, chamfer=0.0022, inset=0.0018, edge_steps=3)   # body
 # The body was 9.2 mm wide with a 4.6 x 11 mm emitter: from the GTA2 camera that read as a thin plate, while the
 # icon and the pickup frames show a fat, round generator tapering to a point. The body is now 19.6 mm across and
 # the emitter keeps the same elliptical ratio as the body's flank (rx = 0.85 * rz), ending in a ball electrode.
@@ -968,19 +1138,23 @@ profile_x(BODY3, BLUED, half_x=DIM3["width"] * 0.5, chamfer=0.0009, inset=0.0009
 # 6.6 mm at HY-0.051 and 3 mm at HY-0.061, 1/3 under the icon's silhouette.
 EMIT_Z = -0.0151
 tube([(HY - 0.0479, 0.0094, 0.0110, HX, EMIT_Z), (HY - 0.0498, 0.0091, 0.0106, HX, EMIT_Z),
-      (HY - 0.0512, 0.0085, 0.0100, HX, EMIT_Z)], METAL, sides=8)            # the shroud
+      (HY - 0.0512, 0.0085, 0.0100, HX, EMIT_Z)], METAL, sides=12)           # the shroud
 tube([(HY - 0.0479, 0.0077, 0.0090, HX, EMIT_Z), (HY - 0.0620, 0.0078, 0.0092, HX, EMIT_Z),
       (HY - 0.0670, 0.0062, 0.0074, HX, EMIT_Z), (HY - 0.0710, 0.0040, 0.0047, HX, EMIT_Z)],
-     COIL, sides=8)
+     COIL, sides=12)
 for y, rx, rz in ((HY - 0.0536, 0.0086, 0.0102), (HY - 0.0582, 0.0085, 0.0100),
                   (HY - 0.0628, 0.0080, 0.0094), (HY - 0.0674, 0.0064, 0.0076)):
-    tube([(y + 0.0013, rx, rz, HX, EMIT_Z), (y - 0.0013, rx, rz, HX, EMIT_Z)], METAL, sides=8)
-ball(HY - 0.0722, EMIT_Z, 0.0038, 0.0040, COIL, sides=8)
-plain_box(HX - 0.0022, HX + 0.0022, HY - 0.0369, HY - 0.0314, -0.0354, -0.0330, DARK)        # front sight
-plain_box(HX - 0.0020, HX + 0.0020, HY - 0.0110, HY - 0.0048, -0.0356, -0.0330, DARK)        # the rear sight block
+    tube([(y + 0.0013, rx, rz, HX, EMIT_Z), (y - 0.0013, rx, rz, HX, EMIT_Z)], METAL, sides=12)
+ball(HY - 0.0722, EMIT_Z, 0.0038, 0.0040, COIL, sides=12)
+bevel_box(HX - 0.0022, HX + 0.0022, HY - 0.0369, HY - 0.0314, -0.0354, -0.0330, DARK, 0.0005)   # front sight
+bevel_box(HX - 0.0020, HX + 0.0020, HY - 0.0110, HY - 0.0048, -0.0356, -0.0330, DARK, 0.0005)   # the rear sight block
 for y in (HY - 0.0443, HY - 0.0369):  # the live bands the body shows behind the emitter (proud all round the body)
-    plain_box(HX - 0.0102, HX + 0.0102, y, y + 0.0038, -0.0334, -0.0058, COIL)
-plain_box(HX - 0.0026, HX + 0.0026, HY + 0.0000, HY + 0.0111, -0.0356, -0.0330, METAL)      # the top knob
+    bevel_box(HX - 0.0102, HX + 0.0102, y, y + 0.0038, -0.0334, -0.0058, COIL, 0.0010)
+bevel_box(HX - 0.0026, HX + 0.0026, HY + 0.0000, HY + 0.0111, -0.0356, -0.0330, METAL, 0.0006)  # the top knob
+pin(HY - 0.0120, -0.0150, 0.0020, METAL, x=DIM3["width"] * 0.5, h=0.0006)     # the body's two side screws
+pin(HY - 0.0260, -0.0150, 0.0020, METAL, x=DIM3["width"] * 0.5, h=0.0006)
+for k in range(3):   # three cooling slots on each flank of the body behind the bands
+    flank(0.0100, 0.0090, HY - 0.0324, HY - 0.0280, -0.0300 + k * 0.0046, -0.0274 + k * 0.0046, DARK)
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip", "wpn_coil"], "WeaponShocker",
        os.path.join(out_dir, "wpn_3.glb"), dim=DIM3)
 
@@ -996,21 +1170,24 @@ tube([(HY - 0.0300, 0.0092, 0.0092, HX, Z4), (HY + 0.0176, 0.0092, 0.0092, HX, Z
       (HY + 0.0204, 0.0086, 0.0086, HX, Z4), (HY + 0.0232, 0.0066, 0.0066, HX, Z4),
       (HY + 0.0258, 0.0050, 0.0050, HX, Z4), (HY + 0.0286, 0.0046, 0.0046, HX, Z4),
       (HY + 0.0404, 0.0046, 0.0046, HX, Z4), (HY + 0.0420, 0.0058, 0.0058, HX, Z4),
-      (HY + 0.0436, 0.0046, 0.0046, HX, Z4)], GLASS, sides=10)
+      (HY + 0.0436, 0.0046, 0.0046, HX, Z4)], GLASS, sides=14)
+# the moulded foot ring of the glass (a rolled base the bottle stands on, 0.35 mm proud)
+tube([(HY - 0.0300, 0.00955, 0.00955, HX, Z4), (HY - 0.0280, 0.00955, 0.00955, HX, Z4),
+      (HY - 0.0272, 0.0092, 0.0092, HX, Z4)], GLASS, sides=14)
 # the label: a light paper band 0.6 mm proud of the glass (a capped ring, not a paper tube with both ends open);
 # wpn_dark read as an almost black stripe and the label was invisible in the pickup
-tube([(HY - 0.0120, 0.0098, 0.0098, HX, Z4), (HY + 0.0020, 0.0098, 0.0098, HX, Z4)], LABEL, sides=10)
+tube([(HY - 0.0120, 0.0098, 0.0098, HX, Z4), (HY + 0.0020, 0.0098, 0.0098, HX, Z4)], LABEL, sides=14)
 # the rag: knotted round the neck, a swollen bead with a tail
 tube([(HY + 0.0416, 0.0050, 0.0050, HX, Z4), (HY + 0.0440, 0.0062, 0.0062, HX, Z4),
-      (HY + 0.0468, 0.0058, 0.0058, HX, Z4), (HY + 0.0492, 0.0038, 0.0038, HX, Z4)], RAG, sides=8)
+      (HY + 0.0468, 0.0058, 0.0058, HX, Z4), (HY + 0.0492, 0.0038, 0.0038, HX, Z4)], RAG, sides=10)
 # the flame: two tongues that start at the rag and curve over to one side (the icon's flame leans), built from
 # stations whose centres walk sideways as the radius falls, so it is an arc and not a straight cone
 tube([(HY + 0.0476, 0.0052, 0.0052, HX, Z4 + 0.0002), (HY + 0.0530, 0.0046, 0.0046, HX + 0.0012, Z4 + 0.0006),
       (HY + 0.0586, 0.0036, 0.0036, HX + 0.0030, Z4 + 0.0010), (HY + 0.0640, 0.0022, 0.0022, HX + 0.0050, Z4 + 0.0012),
-      (HY + 0.0686, 0.0008, 0.0008, HX + 0.0068, Z4 + 0.0010)], FLAME, sides=6)
+      (HY + 0.0686, 0.0008, 0.0008, HX + 0.0068, Z4 + 0.0010)], FLAME, sides=8)
 tube([(HY + 0.0476, 0.0036, 0.0036, HX + 0.0006, Z4 - 0.0004), (HY + 0.0520, 0.0030, 0.0030, HX + 0.0016, Z4 - 0.0006),
       (HY + 0.0564, 0.0020, 0.0020, HX + 0.0028, Z4 - 0.0006), (HY + 0.0600, 0.0007, 0.0007, HX + 0.0040, Z4 - 0.0004)],
-     FLAME, sides=6)
+     FLAME, sides=8)
 finish(bm, ["wpn_bottle", "wpn_rag", "wpn_flame", "wpn_label"], "WeaponMolotov", os.path.join(out_dir, "wpn_4.glb"))
 
 # ---- wpn_5: grenade (icon 090: the ribbed body with a wide cap, the spoon and the pin ring; 2.0 mm/px) ------------
@@ -1026,12 +1203,14 @@ tube([(HY - 0.0260, 0.0040, 0.0040, HX, Z5), (HY - 0.0246, 0.0076, 0.0076, HX, Z
       (HY - 0.0162, 0.0094, 0.0094, HX, Z5), (HY - 0.0144, 0.0084, 0.0084, HX, Z5),
       (HY - 0.0102, 0.0094, 0.0094, HX, Z5), (HY - 0.0084, 0.0084, 0.0084, HX, Z5),
       (HY - 0.0042, 0.0092, 0.0092, HX, Z5), (HY - 0.0024, 0.0082, 0.0082, HX, Z5),
-      (HY + 0.0010, 0.0070, 0.0070, HX, Z5)], BODY, sides=10, smooth=False)   # faceted: the icon's ribbed pineapple
+      (HY + 0.0010, 0.0070, 0.0070, HX, Z5)], BODY, sides=12)   # the ribbed pineapple, round lobes (turn 831)
 # the cap: a wide flat collar with the fuse stem on it
 tube([(HY + 0.0010, 0.0068, 0.0068, HX, Z5), (HY + 0.0022, 0.0074, 0.0074, HX, Z5),
-      (HY + 0.0052, 0.0074, 0.0074, HX, Z5), (HY + 0.0060, 0.0042, 0.0042, HX, Z5)], BLUED, sides=10)
-tube([(HY + 0.0034, 0.0034, 0.0034, HX, Z5), (HY + 0.0080, 0.0028, 0.0028, HX, Z5)], METAL, sides=10)
-flank(0.0030, 0.0020, HY + 0.0058, HY + 0.0084, Z5 - 0.0022, Z5 + 0.0022, METAL)             # the hinge block
+      (HY + 0.0052, 0.0074, 0.0074, HX, Z5), (HY + 0.0060, 0.0042, 0.0042, HX, Z5)], BLUED, sides=12)
+tube([(HY + 0.0034, 0.0034, 0.0034, HX, Z5), (HY + 0.0080, 0.0028, 0.0028, HX, Z5)], METAL, sides=12)
+flank(0.0030, 0.0020, HY + 0.0058, HY + 0.0084, Z5 - 0.0022, Z5 + 0.0022, METAL, c=0.0005)   # the hinge block
+tube([(HY - 0.0260, 0.0040, 0.0040, HX, Z5), (HY - 0.0270, 0.0026, 0.0026, HX, Z5),
+      (HY - 0.0278, 0.0022, 0.0022, HX, Z5)], DARK, sides=12)                                # the base plug
 # the spoon: the icon's lever is a strap that leaves the hinge, bends over the cap's rim and runs down the flank of
 # the pineapple — one outline (in the y/z side view) extruded 5.2 mm across, so it shows from the side instead of
 # sinking into the body as the old 1.4 mm plate did
@@ -1039,8 +1218,8 @@ SPOON5 = [(HY + 0.0080, Z5 - 0.0022), (HY + 0.0072, Z5 - 0.0080), (HY - 0.0120, 
           (HY - 0.0132, Z5 - 0.0076), (HY + 0.0040, Z5 - 0.0064), (HY + 0.0072, Z5 - 0.0014)]
 profile_x(SPOON5, METAL, half_x=0.0026, chamfer=0.0005, inset=0.0005)
 # the pin ring: a closed octagonal torus beside the fuse (four plain blocks before)
-torus(HY + 0.0053, Z5 - 0.0012, 0.0034, 0.0008, METAL, x=HX - 0.0046, seg=8, sides=4)
-torus(HY + 0.0053, Z5 - 0.0012, 0.0012, 0.0010, DARK, x=HX - 0.0046, seg=8, sides=4)   # the pin eye on the hinge
+torus(HY + 0.0053, Z5 - 0.0012, 0.0034, 0.0008, METAL, x=HX - 0.0046, seg=10, sides=5)
+torus(HY + 0.0053, Z5 - 0.0012, 0.0012, 0.0010, DARK, x=HX - 0.0046, seg=10, sides=5)   # the pin eye on the hinge
 finish(bm, ["wpn_grenade", "wpn_blued", "wpn_metal", "wpn_dark"], "WeaponGrenade", os.path.join(out_dir, "wpn_5.glb"))
 
 # ---- wpn_6: shotgun (icon 091: barrel and magazine tube, a ribbed pump, the stock dropping; 2.39 mm/px) -----------
@@ -1066,28 +1245,33 @@ weapon_frame(BLUED, METAL, WOOD, -0.0030, 0.0095, HY - 0.0274, HY - 0.0070, HY -
 # the receiver's top — the t742 slab was flat at the crown height across the whole length, 1 px high at the front
 # and 3 px at the rear)
 slab(HX - DIM6["width"] * 0.5, HX + DIM6["width"] * 0.5, HY - 0.0583, HY + 0.0300, -0.0300, -0.0024,
-     BLUED, 0.0010)                                                                             # receiver
+     BLUED, round_r=0.0030, segs=2, end=0.0012)                                                 # receiver
 HUMP6 = [(HY - 0.0630, -0.0300), (HY - 0.0476, -0.0370), (HY + 0.0098, -0.0370), (HY + 0.0225, -0.0300)]
-profile_x(HUMP6, BLUED, half_x=0.0056, chamfer=0.0008, inset=0.0008)                          # the top rib / hump
+profile_x(HUMP6, BLUED, half_x=0.0056, chamfer=0.0018, inset=0.0014, edge_steps=3)            # the top rib / hump
 BAR6_Z = -0.0186 + REC6_Z
-tube([(HY - 0.0250, 0.0072, 0.0072, HX, BAR6_Z), (HY - 0.1324, 0.0072, 0.0072, HX, BAR6_Z)], BLUED, sides=8)
-bore(DIM6["muzzle"], BAR6_Z, 0.0040, DARK)
+tube([(HY - 0.0250, 0.0072, 0.0072, HX, BAR6_Z), (HY - 0.1324, 0.0072, 0.0072, HX, BAR6_Z)], BLUED, sides=12)
+bore(DIM6["muzzle"], BAR6_Z, 0.0040, DARK, sides=12)
+# the recoil pad line and the ejection port on the receiver, two pins beside the trigger
+flank(0.0078, 0.0070, HY - 0.0260, HY - 0.0040, -0.0262, -0.0218, DARK, c=0.0005)
+pin(HY + 0.0060, -0.0080, 0.0018, METAL, x=DIM6["width"] * 0.5, h=0.0006)
+pin(HY + 0.0180, -0.0080, 0.0018, METAL, x=DIM6["width"] * 0.5, h=0.0006)
 # the magazine tube: the icon's runs 2 px (6 mm) past the muzzle and 4 mm higher than the t742 tube, which left
 # the barrel-to-tube gap 1 px wider than the icon's
-tube([(HY - 0.0250, 0.0060, 0.0060, HX, -0.0074), (HY - 0.1350, 0.0060, 0.0060, HX, -0.0074)], BLUED, sides=8)
-for y in (HY - 0.0745, HY - 0.1080):  # the two clamps: a chamfered block spanning barrel and magazine tube
-    slab(HX - 0.0060, HX + 0.0060, y, y + 0.0048, -0.0304, 0.0020, BLUED, 0.0010)
-tube([(HY - 0.1350, 0.0064, 0.0064, HX, -0.0074), (HY - 0.1380, 0.0064, 0.0064, HX, -0.0074)], BRASS, sides=8)
+tube([(HY - 0.0250, 0.0060, 0.0060, HX, -0.0074), (HY - 0.1350, 0.0060, 0.0060, HX, -0.0074)], BLUED, sides=12)
+for y in (HY - 0.0745, HY - 0.1080):  # the two clamps: a rounded block spanning barrel and magazine tube
+    slab(HX - 0.0060, HX + 0.0060, y, y + 0.0048, -0.0304, 0.0020, BLUED, round_r=0.0012, segs=2, end=0.0006)
+    pin(y + 0.0024, -0.0140, 0.0014, METAL, x=0.0060, h=0.0005)      # its cross bolt
+tube([(HY - 0.1350, 0.0064, 0.0064, HX, -0.0074), (HY - 0.1380, 0.0064, 0.0064, HX, -0.0074)], BRASS, sides=12)
 # the pump fore-end at the support point: three ribs, thickened downward (+z) so the left palm's SUPPORT point lies
 # on it instead of 4.3 mm under it
 PUMP6_Z = -0.0049
 tube([(HY - 0.0274, 0.0088, 0.0096, HX, PUMP6_Z), (HY - 0.0330, 0.0108, 0.0140, HX, PUMP6_Z),
       (HY - 0.0400, 0.0092, 0.0112, HX, PUMP6_Z), (HY - 0.0470, 0.0108, 0.0140, HX, PUMP6_Z),
       (HY - 0.0540, 0.0092, 0.0112, HX, PUMP6_Z), (HY - 0.0610, 0.0108, 0.0140, HX, PUMP6_Z),
-      (HY - 0.0679, 0.0088, 0.0096, HX, PUMP6_Z)], WOOD, sides=8)
-slab(HX - 0.0060, HX + 0.0060, HY + 0.0300, HY + 0.0327, 0.0050, 0.0245, DARK, 0.0008)    # the butt plate
-plain_box(HX - 0.0012, HX + 0.0012, HY - 0.1264, HY - 0.1192, -0.0320, -0.0298, BRASS)      # front bead
-plain_box(HX - 0.0022, HX + 0.0022, HY - 0.0100, HY + 0.0020, -0.0373, -0.0365, DARK)       # loading port
+      (HY - 0.0679, 0.0088, 0.0096, HX, PUMP6_Z)], WOOD, sides=12)
+bevel_box(HX - 0.0060, HX + 0.0060, HY + 0.0300, HY + 0.0327, 0.0050, 0.0245, DARK, 0.0008)   # the butt plate
+bevel_box(HX - 0.0012, HX + 0.0012, HY - 0.1264, HY - 0.1192, -0.0320, -0.0298, BRASS, 0.0004)  # front bead
+bevel_box(HX - 0.0022, HX + 0.0022, HY - 0.0100, HY + 0.0020, -0.0373, -0.0365, DARK, 0.0003)   # loading port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"], "WeaponShotgun",
        os.path.join(out_dir, "wpn_6.glb"), dim=DIM6)
 
@@ -1101,8 +1285,8 @@ CZ7 = HZ + 0.0055
 # added a row above and below the handle's silhouette), the guard disc 18 mm across (the icon's collar is 11 rows,
 # the old 23.2 mm disc was 3 rows taller than anything in the icon) and the tip 6.5 mm shorter (the icon's shaft
 # ends at col 0, the dome reached 4 px past it)
-tube([(HY + 0.0335, 0.0070, 0.0070, HX, CZ7), (HY + 0.0355, 0.0074, 0.0074, HX, CZ7),
-      (HY + 0.0372, 0.0068, 0.0068, HX, CZ7)], BRASS, sides=10)                                # the pommel
+tube([(HY + 0.0335, 0.0070, 0.00666, HX, CZ7), (HY + 0.0355, 0.0074, 0.00704, HX, CZ7),
+      (HY + 0.0372, 0.0068, 0.00647, HX, CZ7)], BRASS, sides=12)                               # the pommel
 # The handle carries three ribbed bands (the icon's ribbed handle; the old handle was a smooth cylinder): the ribs
 # swell the tube at three points so the shading breaks at every edge (the tube's 35-degree crease split).
 tube([(HY + 0.0335, 0.0070, 0.0070, HX, CZ7), (HY + 0.0298, 0.0070, 0.0070, HX, CZ7),
@@ -1112,18 +1296,20 @@ tube([(HY + 0.0335, 0.0070, 0.0070, HX, CZ7), (HY + 0.0298, 0.0070, 0.0070, HX, 
       (HY + 0.0112, 0.0070, 0.0070, HX, CZ7), (HY + 0.0010, 0.0070, 0.0070, HX, CZ7),
       (HY - 0.0004, 0.0074, 0.0074, HX, CZ7), (HY - 0.0024, 0.0074, 0.0074, HX, CZ7),
       (HY - 0.0038, 0.0070, 0.0070, HX, CZ7), (HY - 0.0150, 0.0070, 0.0070, HX, CZ7),
-      (HY - 0.0260, 0.0068, 0.0068, HX, CZ7), (HY - 0.0335, 0.0068, 0.0068, HX, CZ7)], DARK, sides=8)
+      (HY - 0.0260, 0.0068, 0.0068, HX, CZ7), (HY - 0.0335, 0.0068, 0.0068, HX, CZ7)], DARK, sides=12)
+for y in (HY + 0.0205, HY + 0.0060):   # two steel ferrule rings between the ribs
+    tube([(y + 0.0004, 0.0075, 0.0075, HX, CZ7), (y - 0.0004, 0.0075, 0.0075, HX, CZ7)], METAL, sides=12)
 # the guard: a steel disc between the handle and the shaft (the old collar was 9 mm across, a narrow ring)
-tube([(HY - 0.0325, 0.0074, 0.0074, HX, CZ7), (HY - 0.0340, 0.0090, 0.0090, HX, CZ7),
-      (HY - 0.0368, 0.0090, 0.0090, HX, CZ7), (HY - 0.0384, 0.0070, 0.0070, HX, CZ7)], METAL, sides=10)
+tube([(HY - 0.0325, 0.0074, 0.00704, HX, CZ7), (HY - 0.0340, 0.0090, 0.00856, HX, CZ7),
+      (HY - 0.0368, 0.0090, 0.00856, HX, CZ7), (HY - 0.0384, 0.0070, 0.00666, HX, CZ7)], METAL, sides=12)
 tube([(HY - 0.0384, 0.0048, 0.0048, HX, CZ7), (HY - 0.0655, 0.0046, 0.0046, HX, CZ7),
-      (HY - 0.0705, 0.0040, 0.0040, HX, CZ7), (HY - 0.0725, 0.0030, 0.0030, HX, CZ7)], BLUED, sides=8)  # shaft
-ball(HY - 0.0747, CZ7, 0.0038, 0.0042, COIL, sides=8)                          # the rounded glowing electrode dome
+      (HY - 0.0705, 0.0040, 0.0040, HX, CZ7), (HY - 0.0725, 0.0030, 0.0030, HX, CZ7)], BLUED, sides=12)  # shaft
+ball(HY - 0.0747, CZ7, 0.0038, 0.0042, COIL, sides=12)                         # the rounded glowing electrode dome
 # the discharge zone: three compact turns at the end of the shaft, framed by a steel ring at each end so the
 # glowing coil does not run the whole shaft from the collar
-coil(HY - 0.0384, HY - 0.0650, 0.0080, 0.0088, COIL, bumps=4, sides=8, cz=CZ7)
+coil(HY - 0.0384, HY - 0.0650, 0.0080, 0.0088, COIL, bumps=4, sides=12, cz=CZ7)
 for y in (HY - 0.0654,):
-    tube([(y + 0.0012, 0.0068, 0.0068, HX, CZ7), (y - 0.0012, 0.0068, 0.0068, HX, CZ7)], METAL, sides=8,
+    tube([(y + 0.0012, 0.0068, 0.0068, HX, CZ7), (y - 0.0012, 0.0068, 0.0068, HX, CZ7)], METAL, sides=12,
          cap=(True, True))
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_coil", "wpn_brass"], "WeaponBaton",
        os.path.join(out_dir, "wpn_7.glb"))
@@ -1146,12 +1332,12 @@ DESIGN_Z = 0.021   # the icon-row lift, part of the coordinates now (was a verte
 DIM8 = dict(muzzle=HY - 0.1030, width=0.0172, support=0.058)
 # the shroud: the icon's long front tube (rows 4..15), 21 mm tall and 16 mm across in x, its nose bevelled
 SHROUD_Z = -0.0316
-tube([(HY - 0.1013, 0.0074, 0.0078, HX, SHROUD_Z), (HY - 0.0985, 0.0100, 0.0104, HX, SHROUD_Z),
-      (HY - 0.0180, 0.0100, 0.0104, HX, SHROUD_Z)], BLUED, sides=10)
+tube([(HY - 0.1013, 0.0074, 0.00742, HX, SHROUD_Z), (HY - 0.0985, 0.0100, 0.00989, HX, SHROUD_Z),
+      (HY - 0.0180, 0.0100, 0.00989, HX, SHROUD_Z)], BLUED, sides=16)
 # the nozzle: a short tube under the shroud's nose (rows 11..13, col 0), its bore the dark mouth
 NOZZLE_Z = -0.0263
-tube([(DIM8["muzzle"], 0.0026, 0.0026, HX, NOZZLE_Z), (HY - 0.0990, 0.0028, 0.0028, HX, NOZZLE_Z)], METAL, sides=8)
-bore(DIM8["muzzle"], NOZZLE_Z, 0.0019, DARK)
+tube([(DIM8["muzzle"], 0.0026, 0.0026, HX, NOZZLE_Z), (HY - 0.0990, 0.0028, 0.0028, HX, NOZZLE_Z)], METAL, sides=12)
+bore(DIM8["muzzle"], NOZZLE_Z, 0.0019, DARK, sides=12)
 for k in range(4):   # the vent slots along the shroud's flanks (rows 7..9, cols 4..30)
     y = HY - 0.0880 + k * 0.0080
     flank(0.0102, 0.0092, y, y + 0.0026, -0.0352, -0.0320, DARK)
@@ -1159,9 +1345,9 @@ for k in range(4):   # the vent slots along the shroud's flanks (rows 7..9, cols
 # wedge that hugs the shroud's underside forward to col 5 (rows 16..17 at cols 5..10 of the icon)
 TANK_Z = -0.0159
 RZ8 = 0.0053
-tube([(HY - 0.0943, 0.0030, 0.0016, HX, -0.0205), (HY - 0.0891, 0.0052, 0.0030, HX, -0.0198),
-      (HY - 0.0838, 0.0066, 0.0044, HX, -0.0180), (HY - 0.0786, 0.0074, RZ8, HX, TANK_Z),
-      (HY - 0.0180, 0.0074, RZ8, HX, TANK_Z)], TANK, sides=10)
+tube([(HY - 0.0943, 0.0030, 0.0015, HX, -0.0205), (HY - 0.0891, 0.0052, 0.0029, HX, -0.0198),
+      (HY - 0.0838, 0.0066, 0.0042, HX, -0.0180), (HY - 0.0786, 0.0074, RZ8 * 0.951, HX, TANK_Z),
+      (HY - 0.0180, 0.0074, RZ8 * 0.951, HX, TANK_Z)], TANK, sides=12)
 # the fore grip: the dome under the tank (rows 22..25, cols 22..36) narrowing to a compact grip the left palm
 # closes on. After the +0.021 lift (DESIGN_Z) these are design z -0.0205..+0.0020, i.e. the grip runs from inside
 # the belly tank (0.0005) down to +0.023 — short, with the SUPPORT point (z +0.0080) on it. The old outline ran
@@ -1172,21 +1358,25 @@ profile_x(FOREGRIP8, GRIP, half_x=0.0050, panel=DARK)
 # the receiver: the rear block (rows 4..15, cols 45..69) and the lighter band on its flank (rows 7..9, cols 47..64).
 # Turn 767: the icon's row 3 ends at col 65 (the block's rear top corner only reaches row 4), so the block's rear
 # 8 mm (cols 65..69) sits 2 mm lower than the nose that carries the top rail
-slab(HX - DIM8["width"] * 0.5, HX + DIM8["width"] * 0.5, HY - 0.0246, HY + 0.0090, -0.0425, -0.0211, BLUED, 0.0010)
-slab(HX - DIM8["width"] * 0.5, HX + DIM8["width"] * 0.5, HY + 0.0085, HY + 0.0173, -0.0403, -0.0211, BLUED, 0.0010)
-flank(0.0068, 0.0060, HY - 0.0190, HY + 0.0080, -0.0352, -0.0316, TANK)
+slab(HX - DIM8["width"] * 0.5, HX + DIM8["width"] * 0.5, HY - 0.0246, HY + 0.0090, -0.0425, -0.0211, BLUED,
+     round_r=0.0032, segs=2, end=0.0012)
+slab(HX - DIM8["width"] * 0.5, HX + DIM8["width"] * 0.5, HY + 0.0085, HY + 0.0173, -0.0403, -0.0211, BLUED,
+     round_r=0.0032, segs=2, end=0.0012)
+flank(0.0068, 0.0060, HY - 0.0190, HY + 0.0080, -0.0352, -0.0316, TANK, c=0.0005)
+pin(HY - 0.0070, -0.0292, 0.0018, METAL, x=DIM8["width"] * 0.5, h=0.0006)   # the receiver's two side screws
+pin(HY + 0.0030, -0.0292, 0.0018, METAL, x=DIM8["width"] * 0.5, h=0.0006)
 # the top rail over the shroud (row 3, cols 33..45) and the gas pipe on it (rows 1..3, cols 45..64)
-plain_box(HX - 0.0030, HX + 0.0030, HY - 0.0460, HY - 0.0245, -0.0425, -0.0403, BLUED)
+bevel_box(HX - 0.0030, HX + 0.0030, HY - 0.0460, HY - 0.0245, -0.0425, -0.0403, BLUED, 0.0006)
 PIPE_Z = -0.0438
 tube([(HY - 0.0250, 0.0016, 0.0016, HX, PIPE_Z), (HY - 0.0215, 0.0019, 0.0019, HX, PIPE_Z),
-      (HY + 0.0060, 0.0019, 0.0019, HX, PIPE_Z), (HY + 0.0087, 0.0016, 0.0016, HX, PIPE_Z)], TANK, sides=8)
-plain_box(HX - 0.0018, HX + 0.0018, HY - 0.0089, HY + 0.0033, -0.0475, -0.0445, METAL)
+      (HY + 0.0060, 0.0019, 0.0019, HX, PIPE_Z), (HY + 0.0087, 0.0016, 0.0016, HX, PIPE_Z)], TANK, sides=12)
+bevel_box(HX - 0.0018, HX + 0.0018, HY - 0.0089, HY + 0.0033, -0.0475, -0.0445, METAL, 0.0004)
 # the hose: the icon's diagonal (col 46, row 5 -> col 31, row 24) from the receiver's nose down across the belly tank
 # to the fore grip's neck — on BOTH flanks (x = HX -/+ 7.8 mm): the icon draws it on one side only, and the pickup
 # seen from the other flank looked bare
 for hx in (HX - 0.0078, HX + 0.0078):
     tube([(HY - 0.0230, 0.0016, 0.0016, hx, -0.0400), (HY - 0.0315, 0.0016, 0.0016, hx, -0.0270),
-          (HY - 0.0400, 0.0016, 0.0016, hx, -0.0140), (HY - 0.0470, 0.0016, 0.0016, hx, -0.0040)], HOSE, sides=6)
+          (HY - 0.0400, 0.0016, 0.0016, hx, -0.0140), (HY - 0.0470, 0.0016, 0.0016, hx, -0.0040)], HOSE, sides=8)
 # the rear grip: the icon's slanted handle (rows 23..33, cols 55..69) — front strap sloping back, the rear edge
 # nearly upright, the butt rounded — carried down to z +22.5 mm (14 mm of it shows under the fist), with the guard
 # and the trigger ahead of it
@@ -1217,10 +1407,13 @@ weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0132, HY - 0.0450, HY - 0.0194, HY -
 # the receiver: the icon's body runs from the collar (col 29) to the rear face (col 63) — 93 mm, not the 121 mm the
 # t742 pass had (which pushed the rear 3 px past the icon and left the collar as a 6 mm ring)
 slab(HX - DIM9["width"] * 0.5, HX + DIM9["width"] * 0.5, HY - 0.0758, HY + 0.0178, -0.0308, -0.0060, BLUED,
-     0.0010)                                                                                    # receiver
-slab(HX - 0.0060, HX + 0.0060, HY - 0.0813, HY + 0.0178, -0.0418, -0.0308, BLUED, 0.0008)   # the raised rear top
-plain_box(HX - 0.0030, HX + 0.0030, HY - 0.0045, HY + 0.0038, -0.0445, -0.0418, DARK)       # rear sight
-flank(0.0078, 0.0066, HY - 0.0260, HY - 0.0150, -0.0395, -0.0355, METAL)                    # cocking knob
+     round_r=0.0032, segs=2, end=0.0012)                                                        # receiver
+slab(HX - 0.0060, HX + 0.0060, HY - 0.0813, HY + 0.0178, -0.0418, -0.0308, BLUED, round_r=0.0019, segs=2,
+     end=0.0008)                                                                              # the raised rear top
+bevel_box(HX - 0.0030, HX + 0.0030, HY - 0.0045, HY + 0.0038, -0.0445, -0.0418, DARK, 0.0005)  # rear sight
+flank(0.0078, 0.0066, HY - 0.0260, HY - 0.0150, -0.0395, -0.0355, METAL, c=0.0006)          # cocking knob
+pin(HY - 0.0640, -0.0112, 0.0018, METAL, x=DIM9["width"] * 0.5, h=0.0006)   # the receiver's two rivets
+pin(HY - 0.0100, -0.0112, 0.0018, METAL, x=DIM9["width"] * 0.5, h=0.0006)
 # the suppressor: the icon's knurled collar (10 px long, 28 mm across — rows 2..12, the tallest thing in front of
 # the receiver) sits between the receiver's face and the 18.4 mm can, and the whole axis rides on z -0.0253, level
 # with the icon's can (the t742 job had it 2 px low and joined by a 6 mm ring)
@@ -1230,18 +1423,18 @@ tube([(HY - 0.0758, 0.0132, 0.0132, HX, SUPP9_Z), (HY - 0.0770, 0.0148, 0.0148, 
       (HY - 0.0832, 0.0148, 0.0148, HX, SUPP9_Z), (HY - 0.0840, 0.0134, 0.0134, HX, SUPP9_Z),
       (HY - 0.0864, 0.0148, 0.0148, HX, SUPP9_Z), (HY - 0.0880, 0.0148, 0.0148, HX, SUPP9_Z),
       (HY - 0.0985, 0.0148, 0.0148, HX, SUPP9_Z), (HY - 0.1000, 0.0112, 0.0112, HX, SUPP9_Z),
-      (HY - 0.1005, 0.0092, 0.0092, HX, SUPP9_Z)], METAL, sides=10)
+      (HY - 0.1005, 0.0092, 0.0092, HX, SUPP9_Z)], METAL, sides=12)
 tube([(HY - 0.1005, 0.0092, 0.0092, HX, SUPP9_Z), (HY - 0.1455, 0.0092, 0.0092, HX, SUPP9_Z),
-      (HY - 0.1495, 0.0088, 0.0088, HX, SUPP9_Z), (HY - 0.1523, 0.0084, 0.0084, HX, SUPP9_Z)], BLUED, sides=10)
+      (HY - 0.1495, 0.0088, 0.0088, HX, SUPP9_Z), (HY - 0.1523, 0.0084, 0.0084, HX, SUPP9_Z)], BLUED, sides=12)
 # the end ring: a steel lip at the mouth, the same 18 mm across as the can (a slimmer ring left the can's last
 # 3 mm and the two silhouette rows above and below it empty)
 tube([(HY - 0.1523, 0.0085, 0.0085, HX, SUPP9_Z), (HY - 0.1535, 0.0090, 0.0090, HX, SUPP9_Z),
-      (HY - 0.1555, 0.0090, 0.0090, HX, SUPP9_Z)], METAL, sides=10)
-bore(DIM9["muzzle"], SUPP9_Z, 0.0046, DARK, sides=10)
+      (HY - 0.1555, 0.0090, 0.0090, HX, SUPP9_Z)], METAL, sides=12)
+bore(DIM9["muzzle"], SUPP9_Z, 0.0046, DARK, sides=12)
 magazine_hanging(BLUED, DARK, -0.0060, 0.0650, HY - 0.0675, HY - 0.0480, lean=0.0008, half_x=0.0044, base=0.0032)
 WELL9 = [(HY - 0.0778, -0.0060), (HY - 0.0432, -0.0060), (HY - 0.0462, 0.0120), (HY - 0.0744, 0.0120)]
 profile_x(WELL9, BLUED, half_x=0.0064, chamfer=0.0008, inset=0.0008)
-flank(0.0074, 0.0068, HY - 0.0350, HY - 0.0180, -0.0292, -0.0252, METAL)                    # ejection port
+flank(0.0074, 0.0068, HY - 0.0350, HY - 0.0180, -0.0292, -0.0252, METAL, c=0.0005)        # ejection port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponSilencedSmg",
        os.path.join(out_dir, "wpn_9.glb"), dim=DIM9)
 
@@ -1260,29 +1453,34 @@ GRIP10 = [(HY - 0.0210, -0.0062), (HY + 0.0070, -0.0062), (HY + 0.0152, 0.0140),
           (HY + 0.0164, 0.0430), (HY - 0.0030, 0.0452), (HY - 0.0126, 0.0280), (HY - 0.0180, 0.0080)]
 weapon_frame(BLUED, METAL, GRIP, -0.0062, 0.0080, HY - 0.0300, HY - 0.0180, HY - 0.0240, trigger_len=0.0052,
              grip_profile=GRIP10, grip_panel=DARK, grip_thick=0.0044)
-slab(HX - 0.0054, HX + 0.0054, HY - 0.0500, HY + 0.0246, -0.0062, -0.0024, BLUED, 0.0007)   # frame
+slab(HX - 0.0054, HX + 0.0054, HY - 0.0500, HY + 0.0246, -0.0062, -0.0024, BLUED, round_r=0.0015, segs=2,
+     end=0.0008)                                                                               # frame
 slab(HX - DIM10["width"] * 0.5, HX + DIM10["width"] * 0.5, HY - 0.0605, HY + 0.0227, -0.0270, -0.0062, BLUED,
-     0.0009)                                                                                    # long slide
-slab(HX - 0.0048, HX + 0.0048, HY - 0.0300, HY + 0.0220, -0.0310, -0.0270, BLUED, 0.0006)   # top rib
+     round_r=0.0030, segs=2, end=0.0010)                                                        # long slide
+slab(HX - 0.0048, HX + 0.0048, HY - 0.0300, HY + 0.0220, -0.0310, -0.0270, BLUED, round_r=0.0012, segs=2,
+     end=0.0008)                                                                               # top rib
 # the compensator: 12 mm ahead of the slide, 1.7 mm proud of it, its nose bevelled and two dark ports on top —
 # the mark that tells the paired pistols apart from the service pistol at a glance
 COMP10 = [(HY - 0.0605, -0.0304), (HY - 0.0700, -0.0282), (HY - 0.0724, -0.0256), (HY - 0.0724, -0.0108),
           (HY - 0.0700, -0.0094), (HY - 0.0605, -0.0094)]
-profile_x(COMP10, METAL, half_x=0.0059, chamfer=0.0007, inset=0.0007)
+profile_x(COMP10, METAL, half_x=0.0059, chamfer=0.0018, inset=0.0014, edge_steps=3)
 # the two gas ports sit IN the compensator's top slope (the old DARK blocks lay flat at z -0.0312..-0.0302 on a
 # DARK compensator — the first floated 2 mm over the nose and the pair was invisible)
 for k in range(2):
     y0 = HY - 0.0682 + k * 0.0032
     zs = -0.0304 + 0.0022 * ((HY - 0.0605 - y0) / 0.0095)   # the slope's height at the port's rear edge
-    plain_box(HX - 0.0026, HX + 0.0026, y0, y0 + 0.0018, zs - 0.0001, zs + 0.0009, DARK)
+    bevel_box(HX - 0.0026, HX + 0.0026, y0, y0 + 0.0018, zs - 0.0001, zs + 0.0009, DARK, 0.0003)
 bore(DIM10["muzzle"], -0.0172, 0.0026, DARK)
 sights(DARK, HY + 0.0120, HY - 0.0560, -0.0310, -0.0270, rear_half=0.0032)
 wedge(HY + 0.0227, HY + 0.0280, (HX - 0.0016, HX + 0.0016, -0.0232, -0.0178),
       (HX - 0.0012, HX + 0.0012, -0.0218, -0.0186), BLUED)                                  # the hammer spur
 wedge(HY + 0.0200, HY + 0.0300, (HX - 0.0036, HX + 0.0036, -0.0096, -0.0050),
       (HX - 0.0022, HX + 0.0022, -0.0086, -0.0058), BLUED)                                  # the beavertail
-flank(0.0064, 0.0058, HY - 0.0330, HY - 0.0240, -0.0250, -0.0202, METAL)                   # ejection port
-flank(0.0066, 0.0058, HY - 0.0280, HY - 0.0140, -0.0210, -0.0182, METAL)                    # slide stop
+flank(0.0064, 0.0058, HY - 0.0330, HY - 0.0240, -0.0250, -0.0202, METAL, c=0.0004)        # ejection port
+flank(0.0066, 0.0058, HY - 0.0280, HY - 0.0140, -0.0210, -0.0182, METAL, c=0.0004)         # slide stop
+pin(HY - 0.0400, -0.0043, 0.0010, METAL, x=0.0054, h=0.0005)      # the take-down pin on the frame
+pin(HY - 0.0165, 0.0022, 0.0013, METAL, x=0.0044, h=0.0005)      # the magazine release
+pin(HY - 0.0080, 0.0140, 0.0016, DARK, x=0.0044, h=0.0004)       # the grip screw
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponDualPistol",
        os.path.join(out_dir, "wpn_10.glb"), dim=DIM10)
 

@@ -29399,3 +29399,74 @@ cheek + dome, hood taper 0.40→0.60 / 0.42→0.62, full strength from the nose)
 ribs; Medicar: `bonnet_top` 0.61. All 83 rebuilt: 553 711 tris / 458 902 verts (was 450 790 / 401 317); carcheck
 83/0 (plan 0.9572), --doors clean, overhang 0/83, --doubles 0, --overlaps 357, --intersect 58 pairs (new: 6
 car_glass/car_paint on 40), --slivers 20 630.
+
+## Turn 832 — weapon meshes instead of boxy brushes: rounded sections, fillets, bevels, pins and serrations (14 920 tris, 2.2 ×)
+
+The user asked to optimise the geometry, move from "brushes" (blocks, slabs, boxes) to real meshes, add detail and
+make the weapons less blocky. Only `tools/models/blender/build_weapon.py` changed (plus the rebuilt assets); no
+renderer code, no DIM value, no silhouette lost — the side-silhouette IoU against the HUD icons stayed within
+±0.005 of turn 808 (the two that grew are the molotov and the grenade, see below).
+
+**Builder — the new mesh helpers (all in `build_weapon.py`).**
+- `_rrect(hx, hz, r, segs)` — a rounded-rectangle section (four corner arcs, `segs` steps each); `segs=1` is the old
+  octagonal chamfer.
+- `slab(..., round_r, segs, end)` — the rounded-section bar along the barrel: the corner arcs shade smooth, the flats
+  stay crisp, and `end` bevels both end faces (the cap pulled in, the block tapering into it). Radius and end bevel
+  are capped at 35 % of the section so a thin detail (a 0.6 mm flank plate) never collapses (the first build had 80
+  zero-area sliver triangles from ear-clipped collapsed caps — fixed by the cap, `degenerate` 0 again).
+- `bevel_box(x0,x1,y0,y1,z0,z1, material, c)` — a block with all twelve edges cut (4 octagonal rings, 60 tris):
+  sights, butt plates, ports, clamps, the top rail.
+- `prism_z(levels, material, segs)` — a loft of rounded-rectangle sections along z; `magazine_hanging()` now builds
+  the magazine as one rounded tapered bar plus a rounded base-plate step (was a wedge and a box).
+- `profile_x(..., edge_steps=2)` (new default): the edge of every profiled solid is a quarter ellipse from the flank
+  to the side wall sampled `edge_steps` times, the rounded bands shade smooth, the outline is unchanged. `edge_steps=3`
+  on the pistol slides and the compensator.
+- `pin(y, z, r, material, x, h, sides=6, both=True)` — a round pin / rivet / screw head on both flanks (hex stud with
+  a beveled head, 20 tris per side).
+- `flank(..., c=0)` — beveled flank detail where it is a lever or a boss, flat where it is a groove.
+- `trigger_guard()` — one rounded L-shaped `profile_x` extrusion (rolled outer and inner corner) instead of two
+  butted boxes: no seam across the bow, a fillet the highlight runs round. `trigger()` — a curved finger blade.
+- `sights()` — the three blocks are `bevel_box` now.
+- Budget 900 → **2400** triangles per weapon (`BUDGET`): the whole arsenal is 14 920 triangles against the 633 k the
+  game already draws.
+
+**Per weapon (tris t808 → t832, IoU before → after, work).**
+- **wpn_0 pistol 528 → 1224, 0.923 → 0.924**: slide shoulders rounded 2.2 mm (3 steps) and frame 1.3 mm; 5 slide
+  serrations (were 3); ejection port and magazine plate beveled; take-down pin, magazine release and grip screw.
+- **wpn_1 smg 560 → 1656, 0.837 → 0.840**: receiver rounded 3.2 mm section with eased ends, raised top 1.9 mm; stock
+  rails are round wire rods; butt plate, rear sight and front post beveled; cocking knob beveled; two knurl grooves in
+  the barrel nut (12 sides), barrel/bore 12 sides; two receiver rivets.
+- **wpn_2 rocket launcher 892 → 1860, 0.884 → 0.883**: every tube 16 sides (the main tube, collar, Venturi) or 12
+  (scope, bells, clamps); rounded shoulder pad, beveled scope mounts; 3 housing bolts, 2 clamp-band bolts and 2
+  collar bolts.
+- **wpn_3 shocker 548 → 1352, 0.863 → 0.862**: body shoulders rounded 2.2 mm (3 steps); emitter shroud, coil core,
+  rings and tip ball 12 sides; beveled sights, live bands and top knob; 2 side screws; 3 cooling slots per flank.
+- **wpn_4 molotov 372 → 592, 0.641 → 0.649**: bottle and label 14 sides, a moulded foot ring, rag 10 sides, flame
+  tongues 8 sides.
+- **wpn_5 grenade 524 → 852, 0.680 → 0.709**: the pineapple is a smooth 12-sided tube with round lobes (was a
+  faceted 10-sided prism); cap and fuse 12 sides; beveled hinge block; a dark base plug; the pin ring a 10×5 torus.
+- **wpn_6 shotgun 480 → 1436, 0.857 → 0.858**: receiver rounded 3.0 mm with eased ends, hump 1.8 mm (3 steps);
+  barrel 12 sides, magazine tube and pump 12 sides, brass cap 12; barrel/mag clamps rounded with a cross bolt;
+  beveled butt plate, front bead and loading port; an ejection port on the receiver, 2 pins.
+  **SUPPORT gap 1.95 → 1.39 mm** (the 12-sided pump is closer to the palm point).
+- **wpn_7 electro baton 816 → 1284, 0.937 → 0.936**: every tube 12 sides (handle, guard, shaft, coil, ring, ball,
+  pommel — the two that were 10-sided keep their measured z extent: `rz × 0.9511`); two steel ferrule rings between
+  the handle ribs.
+- **wpn_8 flamethrower 856 → 1652, 0.889 → 0.884**: shroud 16 sides, belly tank, nozzle, pipe 12 sides, hose 8; both
+  receiver blocks rounded 3.2 mm with eased ends; the top rail and the valve block beveled; 2 receiver side screws.
+- **wpn_9 silenced smg 752 → 1576, 0.908 → 0.908**: receiver rounded 3.2 mm, raised top 1.9 mm; collar, can, end ring
+  and bore 12 sides; beveled rear sight, cocking knob and ejection port; 2 receiver rivets.
+- **wpn_10 dual pistol 440 → 1436, 0.578 → 0.579**: slide rounded 3.0 mm, frame 1.5 mm, top rib 1.2 mm; compensator
+  shoulders 1.8 mm (3 steps); beveled gas ports, ejection port and slide stop; take-down pin, magazine release,
+  grip screw.
+
+**Checks.** `modelsheet.analyse` on all eleven: degenerate 0, inverted winding 0, open edges (`edges_used_once`) 0;
+edges used more than twice 21 on wpn_5 and 12 on wpn_9 — the crease-split ring of the smooth pineapple and the
+collar/can seam: two closed solids touching on a circle, the same contact-edge class as before (wpn_9 had 11 in
+t808), no hole and no z-fighting. Max 1860 / 2400 tris, no `!!`; SUPPORT gaps 0.29 / 0.47 / 1.39 / 0.06 / 0.29 mm
+(wpn_1 / 2 / 6 / 8 / 9). Bounding boxes unchanged (±0.4 mm on the grenade and the bottle). Pickups rebuilt with the
+same geometry, the green paint and cell sizes of t745 untouched (`obj_200..210`, `obj_218`). Hidden game run:
+139 models, 0 failed; TPP shots of the test ped holding wpn_0 / 9 / 6 / 3 and a `REG2_3D_TESTOBJ=200,201,206,209`
+pickup row — weapons in hand not green, pickups green. Evidence sheet `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`
+(t808 | t832 per weapon) and `tools/models/weapon_sheet.py` renders; Gemini pack refreshed
+(`04_build_weapon.py`, `00_README.md`).

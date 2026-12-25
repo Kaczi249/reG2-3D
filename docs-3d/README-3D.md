@@ -8280,3 +8280,22 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   labelling time (`glossFlat`), so a stripe keeps its body.
 - The ridge pass skips folded pixels (`glossFold`) and the fringe absorption is re-run after it (`refill`), so a pale
   pixel the ridge promoted beside a fold is lacquered again instead of staying as a speck.
+
+## Turn 832 — the weapon models as rounded meshes (builder only; rebuilt `wpn_0..10.glb` and pickups)
+
+`tools/models/blender/build_weapon.py` — the triangle budget of one weapon is **2400** (was 900; the whole set is
+14 920 triangles). New helpers: `_rrect(hx, hz, r, segs)` (rounded-rectangle section); `slab(..., round_r, segs,
+end)` — rounded section with eased ends (`end` bevel, radius and bevel capped at 35 % of the section);
+`bevel_box(x0,x1,y0,y1,z0,z1, material, c)` — all twelve edges cut (60 tris); `prism_z(levels, material, segs)` —
+loft of rounded sections along z (the magazine and its base plate are one rounded bar + step); `profile_x(...,
+edge_steps)` — the flank-to-wall edge is a quarter ellipse sampled `edge_steps` times (default 2, 3 on the slides
+and the compensator), the rounded bands shade smooth, the outline unchanged; `pin(y, z, r, material, x, h, sides=6,
+both=True)` — a round stud on both flanks (20 tris per side); `flank(..., c)` — beveled flank detail. `trigger_guard`
+builds one rounded L-shaped `profile_x` extrusion (rolled corners, no seam), `trigger` a curved blade, `sights` three
+`bevel_box` blocks. Main bodies rounded: wpn_1/8/9 receiver 3.2 mm, wpn_6 3.0 mm, wpn_10 slide 3.0 mm, wpn_0 slide
+2.2 mm (3 steps), wpn_3 body 2.2 mm (3 steps); tubes raised to 12/14/16 sides (multiples of four keep both section
+extents; the two wpn_7 tubes that were 10-sided keep their measured z extent with `rz × 0.9511`). Added detail:
+knurl grooves in wpn_1's barrel nut, ferrule rings on wpn_7's handle, cooling slots and screws on wpn_3, a base plug
+on wpn_5, an ejection port and pins on wpn_6, bolts on wpn_2, rivets/screws on wpn_0/1/8/9/10, 5 serrations on
+wpn_0, a moulded foot ring on wpn_4, the grenade's pineapple now a smooth 12-sided ribbed tube. Unchanged: DIM
+table, DIM8 `DESIGN_Z`, `PED_LIFT`, pickup export (`PICKUP_PX`, `pickup_green`, `pickup_cells`), SCALE and SUPPORT.

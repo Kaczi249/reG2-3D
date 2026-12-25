@@ -2813,3 +2813,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `bonnet_top` 0,61. Flota 553 711 trójkątów (było 450 790); bramka: carcheck 83/0 (plan 0.9572), doors czysto,
   overhang 0, doubles 0, overlaps 357, intersect 58 (nowe 6 glass/paint na 40), slivers 20 630. Pełny wpis:
   `docs-3d/CARS-PLAN.md` (plan: „Stan po t831" + „Po recenzji zewnętrznej" R1–R10).
+- 832: modele broni — z bloków („brushes") na siatki: nowe helpery `_rrect`, `slab(round_r, segs, end)`,
+  `bevel_box`, `prism_z` (magazynek jako jeden loft), `profile_x(edge_steps=2/3)` (zaokrąglony bok, gładkie pasy),
+  `pin` (nity/śruby na obu bokach), `flank(c)`, trigger guard jako jeden zaokrąglony profil, wygięty spust,
+  `sights` jako `bevel_box`; budżet 900 → 2400 trójkątów. Trójkąty 6 768 → 14 920 (2.2×), IoU bok vs ikona HUD bez
+  regresji (0.923/0.840/0.883/0.862/0.649/0.709/0.858/0.936/0.884/0.908/0.579; molotov 0.641→0.649, granat
+  0.680→0.709), luka SUPPORT wpn_6 1.95 → 1.39 mm; zdrowie: 0 otwartych / 0 odwróconych / 0 zdegenerowanych,
+  kontaktowe krawędzie 21 (wpn_5, gładkie żebra) i 12 (wpn_9, kołnierz/puszka); w grze 139 modeli / 0 błędów;
+  pickupy przebudowane (zielone, te same rozmiary), arkusz `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`.
