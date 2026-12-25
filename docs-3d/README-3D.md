@@ -8478,3 +8478,12 @@ sessions; the ledger entry keeps its own number.
   0.105 (pavement) and 0.300 / 0.150 (grass) at 106.9 km/h; triggers at each car's top on the road: Romero 120/112,
   Bus 128/128, Bug 112/96, GT-A1 120/104 — the GT-A1 at 52.6 km/h only 64/56; wheel-lock effect Romero
   `06 32 eb 80 00 50 80 1f`, Bus `06 32 eb 90 00 58 90 1b`.
+
+### Turn 849 — glint islands folded into the lacquer (car_livery.cpp, Analyze)
+
+- After the ridge pass, a detail island of ≤ 3 px lying wholly inside paint (all 8 neighbours opaque paint; the
+  silhouette outline, unlabelled at that stage, blocks the fold) that is ≥ 20 % brighter and no more saturated than
+  the panel's segment is folded into that segment — the artist's highlight on the bodywork ("pojedyncze jasne
+  pixele", reflections are not details). Real details are larger, touch another detail or the outline, or are a
+  colour of their own. Measured: detail 51 050 → 50 905 px over 63 sprites (26 sprites, up to −20 px), G4 Bank Van
+  roof speck and Truck Cab pale flakes gone, Aniston's lamp dots kept (they lean on the outline).

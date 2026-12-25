@@ -1675,6 +1675,139 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             foldWashOut(refill, -1);
         }
     }
+    // A glint is not a detail. A tiny island of detail pixels that sits wholly inside one paint panel, is at least
+    // a fifth brighter than that paint and is no more saturated than it, is the artist's highlight on the bodywork
+    // — the G4 Bank Van's 2 px white speck on its pale blue roof, the Cop Car's pale-blue pixels on its dark sides.
+    // On the 16x sheet a single such pixel magnifies into a 16-texel bright blob alone on the lacquer ("pojedyncze
+    // jasne pixele"). Fold islands of up to 3 px into the panel's segment: a real detail (glass, a lamp, chrome, a
+    // stripe, an emblem) is bigger than that, touches another detail or the outline, or is a colour of its own
+    // (more saturated than the paint) and stays.
+    {
+        std::vector<unsigned char> seen(count, 0);
+        std::vector<size_t> stack;
+        std::vector<size_t> members;
+        for (size_t start = 0; start < count; start++)
+        {
+            if (out.mDetail[start] == 0 || seen[start] || !IsOpaque(pixels[start]))
+            {
+                continue;
+            }
+            stack.clear();
+            stack.push_back(start);
+            seen[start] = 1;
+            members.clear();
+            while (!stack.empty())
+            {
+                const size_t at = stack.back();
+                stack.pop_back();
+                members.push_back(at);
+                const int x = static_cast<int>(at % static_cast<size_t>(w));
+                const int y = static_cast<int>(at / static_cast<size_t>(w));
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx2 = x + dx, ny2 = y + dy;
+                        if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h)
+                        {
+                            continue;
+                        }
+                        const size_t nb = static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
+                        if (out.mDetail[nb] != 0 && IsOpaque(pixels[nb]) && !seen[nb])
+                        {
+                            seen[nb] = 1;
+                            stack.push_back(nb);
+                        }
+                    }
+                }
+            }
+            if (members.size() > 3)
+            {
+                continue;
+            }
+            int labCount[kMaxSegments] = {0, 0, 0, 0};
+            bool closed = true;
+            for (size_t m = 0; m < members.size() && closed; m++)
+            {
+                const int x = static_cast<int>(members[m] % static_cast<size_t>(w));
+                const int y = static_cast<int>(members[m] / static_cast<size_t>(w));
+                for (int dy = -1; dy <= 1 && closed; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx2 = x + dx, ny2 = y + dy;
+                        if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h)
+                        {
+                            closed = false;
+                            break;
+                        }
+                        const size_t nb = static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
+                        if (!IsOpaque(pixels[nb]))
+                        {
+                            closed = false;
+                            break;
+                        }
+                        if (out.mDetail[nb] == 0)
+                        {
+                            const int lab = out.mLabel[nb];
+                            if (lab >= segmentCount)
+                            {
+                                closed = false;
+                                break;
+                            }
+                            labCount[lab]++;
+                        }
+                    }
+                }
+            }
+            if (!closed)
+            {
+                continue;
+            }
+            int plab = -1;
+            for (int s = 0; s < segmentCount; s++)
+            {
+                if (labCount[s] > 0 && (plab < 0 || labCount[s] > labCount[plab]))
+                {
+                    plab = s;
+                }
+            }
+            if (plab < 0)
+            {
+                continue;
+            }
+            const Sample seg = segSamples[static_cast<size_t>(plab)];
+            const float segLum = Luma(seg.mR, seg.mG, seg.mB);
+            const float segSat = seg.mSat;
+            bool glint = true;
+            for (size_t m = 0; m < members.size() && glint; m++)
+            {
+                const unsigned int p = pixels[members[m]];
+                const float r = Channel01(p, 0), g = Channel01(p, 1), b = Channel01(p, 2);
+                const float lum = Luma(r, g, b);
+                const float hi = std::max(r, std::max(g, b));
+                const float lo = std::min(r, std::min(g, b));
+                const float sat = hi > 1e-4f ? (hi - lo) / hi : 0.0f;
+                if (lum < segLum * 1.20f || sat > std::max(segSat, 0.05f) * 1.05f + 0.05f)
+                {
+                    glint = false;
+                }
+            }
+            if (!glint)
+            {
+                continue;
+            }
+            for (size_t m = 0; m < members.size(); m++)
+            {
+                const size_t at = members[m];
+                out.mLabel[at] = static_cast<unsigned char>(plab);
+                out.mPaint[at] = 255;
+                out.mDetail[at] = 0;
+                glossFold[at] = 1;
+                labelCounts[plab]++;
+            }
+        }
+    }
     for (int s = 0; s < segmentCount; s++)
     {
         out.mSegments[s].mShare =

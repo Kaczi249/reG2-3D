@@ -29951,3 +29951,36 @@ opening frames' canvas, not `size_px`): now `z0/z1` → art rows directly. New `
 (`door off band`, DOOR_BAND_FRONT 0.05 / DOOR_BAND_REAR 0.025): fires on 26 (0.169), 85 (0.128) and the pre-t845
 Stretch Limousine (0.041), today 83 / 0. `--intersect` 44 pairs on 3 cars, `--overlaps` 367, `--doubles` 0,
 `--slivers` 20 553 → 20 649; fleet 553 082 tri / 458 591 vert.
+
+## Turn 849 — the bright specks on the lacquer folded away (a glint is not a detail)
+
+**What the user saw.** "Dalej są jakieś pojedyncze jasne pixele, lakier musi być jednolity na aucie, a w oddzielnej
+warstwie detal, odbłyski światła od karoserii to nie są detale których oczekuję na lakierze." On the 16x sheet of
+the G4 Bank Van 4 the pale-blue roof carried a 2 px near-white speck ((29,24) rgb 232,245,253 on a 0.74-luma roof)
+magnified into a 16-texel white blob alone on the lacquer, plus two pale-blue dots at the cab end; the Truck Cab 57
+had small pale flakes around its lamps.
+
+**The rule (`car_livery.cpp`, `Analyze`, after the ridge pass and its refill, before the segment shares).** A detail
+island that
+- is at most 3 px (8-connected over `mDetail`, opaque only),
+- has every 8-neighbour opaque and **paint** (`mLabel` < segmentCount — the silhouette outline is still unlabelled
+  at that point, so a speck that leans on the outline is not folded),
+- is at least 20 % brighter than the panel's segment (`Luma` vs the segment's `mRaw`, the majority label among its
+  neighbours),
+- is no more saturated than the panel (`sat <= max(segSat, 0.05) * 1.05 + 0.05`),
+is the artist's highlight on the bodywork, not a detail: it is folded into that nearest segment (label = seg,
+paint = 255, detail = 0, `glossFold` = 1, segment share counted). Real details — glass, lamps, chrome, stripes,
+emblems — are bigger than 3 px, touch another detail or the outline, or are a colour of their own (more saturated).
+
+**Measured** (offline harness on the 63 dumped sprites, against the game's own analysis dump): detail pixels
+51 050 → 50 905 (−145 px, 0.28 % of the detail), 26 sprites touched: Garbage Truck 18 −20, G4 Bank Van 4 −16,
+Tank 48 −14, Truck Cab 57 −14, Bus 10 −9, Cop Car 11 −9, Medicar 29 −8, U-Jerk Truck 62 −7, Bug 8 −6, Eddy 13 −4,
+Fire Truck 15 −4, Dementia Limousine 22 −4, Sports Limousine 28 −4, Schmidt 31 −4, Wreck 4 69 −4, Z-Type 63 −3,
+Wreck 9 74 −3, Stretch Limousine 27 −2, SWAT Van 46 −2, Truck Cab SX 58 −2, Dementia 23 −1, T-Rex 51 −1,
+Tow Truck 52 −1, Train 53 −1, Train FB 55 −1, Rumbler 64 −1. Sheets re-dumped at 16x: the G4 Bank Van's roof speck and cab dots are gone
+(the 21 px white roof patch and the sprite's own big details stay), the Truck Cab's pale flakes around the two lamps
+are gone (lamps stay), the Cop Car lost 9 px of pale-blue specks on its dark sides.
+**One case left alone on purpose**: the Aniston BD4's 4 lamp dots (20,1) (41,1) (19,62) (42,62) rgb 240,212,208 sit
+against the silhouette outline; the pass sees the still-unlabelled outline among their neighbours and keeps them
+(the same rule on the finished maps would have taken them — 4 px), which is the right call: they are the car's
+lamps.

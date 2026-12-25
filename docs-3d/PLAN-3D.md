@@ -2909,3 +2909,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `SpriteParts(cabin_rows=...)`, 59..62/63..120/121..125 -> 28..35/36..161/162..170 (26), 52..56/... -> to samo (85);
   poprawione mapowanie wierszy drzwi z t845 (`z0/z1` -> wiersze sztuki); nowy test `carcheck.py` `door_band_off`
   (26 0.169, 85 0.128, 32 sprzed t845 0.041 → dziś 83/0); flota 553 082 tri, `--slivers` 20 649.
+- 849: glinty na lakierze zwijane w lakier (Analyze, po ridge): wyspa detalu ≤3 px w całości w lakierze, ≥1,20x
+  jaśniejsza i nie bardziej nasycona niż segment panelu -> lakier; 63 sprite'y: detal 51 050 -> 50 905 px (26 aut,
+  max -20 px); G4 Bank Van 4 -16 (biała kropka na dachu, dwie niebieskie), Truck Cab 57 -14 (jasne okruchy przy
+  lampach), Cop Car 11 -9; kropki lamp Anistona 2 zostają (przylegają do obrysu).
