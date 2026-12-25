@@ -43,6 +43,10 @@ bool Build(const GLFuncs& gl, TileLoader loader);
 bool HasGeometry();
 void Draw(const GLFuncs& gl);
 
+// Turn 884: compiles the world and depth programs ahead of the first 3D frame (PortStream3D::Prewarm): the program
+// binary cache turns the compile into a load on every launch after the first.
+bool PrewarmPrograms(const GLFuncs& gl);
+
 // Whether any water cell is inside the view: the reflection pass is a whole second scene, and with no water on the
 // screen it was drawn for nothing (measured at a third of the frame). Its data comes from world3d_capture.hpp.
 bool WaterInView();

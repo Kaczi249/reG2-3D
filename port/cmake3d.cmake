@@ -35,6 +35,7 @@ set(RE_G2_3D_RENDER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/3D/shader_common.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/vk_models.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/cull3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/stream3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/tdsprites.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/tex_rgba.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/tile_relief.cpp

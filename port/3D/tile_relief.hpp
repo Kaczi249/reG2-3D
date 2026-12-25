@@ -87,6 +87,10 @@ struct Config
     // painted markings become raised ridges with a dark side under the sun (and slide in the parallax), which is
     // not what painted paint does. `REG2_3D_BUMPROAD=1` turns it back on for an A/B.
     bool mRoadRelief = false;
+    // Turn 884: build the tile specular map (Result::mSpec). Only the full shaders read it — the Android low
+    // profile (REG2_LOW) drops every specular term from Shade, so a phone would generate and upload ~20 MB of
+    // textures nothing samples. world3d.cpp sets this from the shader profile; `REG2_3D_TILESPEC=1` forces it on.
+    bool mSpec = true;
 };
 
 // Output for one tile: mNormal is kPaddedSize x kPaddedSize RGBA8, R/G/B = tangent-space normal * 0.5 + 0.5

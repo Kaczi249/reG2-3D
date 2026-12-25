@@ -5367,11 +5367,18 @@ void BakeWorld()
         PortWorld3D::Reset(true);
         sWorldBaked = false;
     }
+    // Turn 884: the level load's wall time per phase — the bake (the capture walk over the map), the world build
+    // (shader, tile textures, vertices; its own phase line comes from PortWorld3D::Build) and the pause menu's map.
+    // A level load is the longest thing the 3D view ever does in one frame; these numbers say what can be streamed
+    // and what can only be moved.
+    const Uint64 streamT0 = SDL_GetTicksNS();
     if (!PortWorldBake::Bake())
     {
         return;
     }
+    const Uint64 streamT1 = SDL_GetTicksNS();
     sWorldBaked = PortWorld3D::Build(PortPass3D::Funcs(), LoadTilePixels);
+    const Uint64 streamT2 = SDL_GetTicksNS();
     sWorldFailed = !sWorldBaked;
     sBakedEdits = edits;
     InvalidateWorldShadows();
@@ -5381,6 +5388,10 @@ void BakeWorld()
     {
         PortMinimap::BuildWorldMap();
     }
+    const Uint64 streamT3 = SDL_GetTicksNS();
+    LogLine("[stream] level: bake %.1f ms, world build %.1f ms, minimap %.1f ms (total %.1f ms)\n",
+            static_cast<double>(streamT1 - streamT0) * 1e-6, static_cast<double>(streamT2 - streamT1) * 1e-6,
+            static_cast<double>(streamT3 - streamT2) * 1e-6, static_cast<double>(streamT3 - streamT0) * 1e-6);
 }
 } // namespace
 

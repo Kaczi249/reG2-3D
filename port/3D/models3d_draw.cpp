@@ -383,6 +383,24 @@ unsigned int sStatUniforms;
 unsigned int sStatDraws;
 unsigned int sStatInstances;
 unsigned int sStatLodSkipped;
+// Turn 884: the car-sheet rebuilds of the frame: how long they took and how many there were (a rebuild is a Lanczos
+// resample on the CPU, a texel upload and a mipmap pass — 1-7 ms at 2x/4x, tens of ms at 8x/16x). The budget keeps
+// a frame's rebuilds under REG2_3D_SHEETBUDGET ms; the rest wait for the next frame.
+double sStatSheetMs;
+unsigned int sStatSheets;
+
+double SheetBudgetMs()
+{
+    static const double sBudget = [] {
+        const char* pSwitch = getenv("REG2_3D_SHEETBUDGET");
+        if (pSwitch && *pSwitch)
+        {
+            return atof(pSwitch);
+        }
+        return 3.0;
+    }();
+    return sBudget;
+}
 // Turn 717: bumped whenever the model program's bone array takes a new value. The Vulkan capture keeps one copy of
 // a body's bone matrices per change instead of one per mesh: a pedestrian's dozen meshes are all drawn with one
 // pose, and each of them used to copy the 3 KB out of the tracked uniforms and again into the bone list.
@@ -7459,6 +7477,8 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
 #endif
     pEntry->mSheetScale = scale < 1 ? 1 : scale;
     pEntry->mSheetStale = false;
+    sStatSheetMs += NowMs() - sheetT0;
+    sStatSheets++;
     if (getenv("REG2_3D_CARSHEETDBG"))
     {
         static int sDump;
@@ -7498,7 +7518,19 @@ static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, 
         pEntry->mSheetTop = modelTop;
     }
     const int scale = pEntry->mScale > 0 ? pEntry->mScale : SpriteUpscale();
-    if (pEntry->mSheetId == 0 || pEntry->mSheetScale != scale || pEntry->mSheetStale)
+    const bool wanted = pEntry->mSheetId == 0 || pEntry->mSheetScale != scale || pEntry->mSheetStale;
+    // Turn 884: the sheet rebuild budget. Building a sheet is a Lanczos resample on the CPU, a texel upload and a
+    // mipmap pass — 1-7 ms at 2x/4x, tens of ms at 8x/16x — and several sprites can cross a tier in one frame (the
+    // camera moves towards a row of parked cars). The rebuilds of a frame are kept under REG2_3D_SHEETBUDGET ms
+    // (default 3, 0 = no budget); a rebuild past the budget waits for the next frame, the sheet keeps the texture it
+    // has for that frame (one tier step of softness) and the tier is retried next frame. The very first sheet of a
+    // sprite is always built, whatever the budget: the car would have nothing to draw.
+    const double sheetBudget = SheetBudgetMs();
+    if (wanted && pEntry->mSheetId != 0 && sheetBudget > 0.0 && sStatSheetMs >= sheetBudget)
+    {
+        return pEntry->mSheetId;
+    }
+    if (wanted)
     {
         UploadCarSheet(gl, pEntry, scale);
     }
@@ -11110,24 +11142,31 @@ void Draw(const GLFuncs& gl)
         if (sStats)
         {
             static int sFrames;
-            static unsigned int sUniformTotal, sDrawTotal, sInstanceTotal, sLodTotal;
+            static unsigned int sUniformTotal, sDrawTotal, sInstanceTotal, sLodTotal, sSheetsTotal;
+            static double sSheetMsTotal;
             sUniformTotal += sStatUniforms;
             sDrawTotal += sStatDraws;
             sInstanceTotal += sStatInstances;
             sLodTotal += sStatLodSkipped;
+            sSheetsTotal += sStatSheets;
+            sSheetMsTotal += sStatSheetMs;
             if (++sFrames >= 60)
             {
                 fprintf(stderr,
                         "[render3d] model stats: %.0f instances, %.0f draws, %.0f uniforms set per frame, %d fx "
-                        "quads, %.0f meshes skipped by the far LOD\n",
+                        "quads, %.0f meshes skipped by the far LOD, %.2f car sheets rebuilt (%.2f ms)\n",
                         static_cast<double>(sInstanceTotal) / sFrames, static_cast<double>(sDrawTotal) / sFrames,
                         static_cast<double>(sUniformTotal) / sFrames, static_cast<int>(sEffects.size()),
-                        static_cast<double>(sLodTotal) / sFrames);
+                        static_cast<double>(sLodTotal) / sFrames,
+                        static_cast<double>(sSheetsTotal) / sFrames, sSheetMsTotal / sFrames);
                 sFrames = 0;
-                sUniformTotal = sDrawTotal = sInstanceTotal = sLodTotal = 0;
+                sUniformTotal = sDrawTotal = sInstanceTotal = sLodTotal = sSheetsTotal = 0;
+                sSheetMsTotal = 0.0;
             }
         }
         sStatUniforms = sStatDraws = sStatInstances = sStatLodSkipped = 0;
+        sStatSheetMs = 0.0;
+        sStatSheets = 0;
     }
     if (!sModelSkipGl)
     {

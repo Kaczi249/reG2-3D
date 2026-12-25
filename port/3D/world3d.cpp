@@ -12,6 +12,7 @@
 
 #include "options3d.hpp"
 #include "tile_relief.hpp"
+#include "shader_common.hpp"
 
 #include "pass3d.hpp"
 
@@ -2021,7 +2022,31 @@ void DumpTrianglesNear()
 bool BumpEnabled()
 {
     const char* p = getenv("REG2_3D_BUMP");
-    return !(p && p[0] == '0');
+    if (p && p[0])
+    {
+        return p[0] != '0';
+    }
+    // Turn 884: the low profile's shader has no relief block (REG2_LOW), so on Android the maps are not built at all
+    // — the bake used to generate, upload and keep the normal maps of ~600 tiles the shader never sampled (326 ms of
+    // the level load, measured on this host). The draw (below) already defaulted the bump strength to 0 on Android;
+    // this makes the bake agree with the shader profile, so REG2_3D_LOW=1 on a desktop measures the phone's bake.
+    // REG2_3D_BUMP=1 asks for the relief back.
+    return !PortShader::LowProfile();
+}
+
+// Turn 884: the tile specular map (PortTileRelief::Result::mSpec) is only sampled where the shaders use specular
+// light: the low profile (REG2_LOW, Android) drops every specular term from Shade, so the map would be built and
+// uploaded for a sample whose result nothing reads. REG2_3D_TILESPEC=0/1 overrides the profile.
+bool SpecMapEnabled()
+{
+    if (const char* p = getenv("REG2_3D_TILESPEC"))
+    {
+        if (p[0])
+        {
+            return atoi(p) != 0;
+        }
+    }
+    return !PortShader::LowProfile();
 }
 
 struct ReliefEdgeKey
@@ -2410,6 +2435,7 @@ void BuildTileRelief(TileLoader loader)
             }
         }
     }
+    config.mSpec = SpecMapEnabled();
     std::vector<PortTileRelief::Result> results;
     PortTileRelief::Stats stats = {};
     PortTileRelief::Build(inputs, seams, config, &results, &stats);
@@ -2450,9 +2476,26 @@ void BuildTileRelief(TileLoader loader)
 void BuildClusters();
 void BuildOccluders();
 
+// Turn 884: the shader prewarm (PortStream3D::Prewarm) compiles the world programs before the first 3D frame.
+bool PrewarmPrograms(const GLFuncs& gl)
+{
+    return EnsureProgram(gl);
+}
+
+// Turn 884: where the bake's wall time goes — the frame that bakes a level (the first 3D frame, a level change, an
+// edited map) is the longest frame the 3D view ever draws, and this line says which phase it is spent in:
+// the shader compile, the tile pixels read out of the game, the relief build, the batch build, the GPU uploads.
 bool Build(const GLFuncs& gl, TileLoader loader)
 {
     DumpTrianglesNear();
+    const Uint64 buildT0 = SDL_GetTicksNS();
+    double phaseMs[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}; // scan, shaders, collect, relief, batches, upload, clusters
+    Uint64 phaseT = buildT0;
+    const auto mark = [&phaseT, &phaseMs](int slot) {
+        const Uint64 now = SDL_GetTicksNS();
+        phaseMs[slot] = static_cast<double>(now - phaseT) * 1e-6;
+        phaseT = now;
+    };
     sGl = &gl;
     // VulkanRetainOn (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
     sVulkanData = sVulkanData || VulkanRetainOn();
@@ -2476,10 +2519,12 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         sTileHasHoles[key.first] = holes;
     }
 
+    mark(0); // the tile scan above
     if (sCaptured.empty() || !EnsureProgram(gl))
     {
         return false;
     }
+    mark(1); // the 3D programs (a binary cache load, or a compile on the first launch)
     BuildGround(gl);
     sTriangleCount = static_cast<int>(sCaptured.size());
     // Here and not at the first draw: from the second level on Vulkan draws alone, and Draw never runs.
@@ -2505,10 +2550,12 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 hi[1], hi[2]);
     }
     CollectTiles(loader);
+    mark(2);
     if (sArt.empty())
     {
         BuildTileRelief(loader);
     }
+    mark(3);
     // REG2_3D_TRIDUMP=<csv>: every triangle the bake captured, one line each, for a diff between two bakes. The bake
     // runs through the game's own renderer, whose per-face tests read the camera, so two runs with the camera in
     // different places can capture different faces; only a diff of the two lists shows which faces those are.
@@ -3047,6 +3094,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             fprintf(stderr, "[tiledbg] %p split into %d areas\n", pTileKey, static_cast<int>(clusters.size()));
         }
     }
+    mark(4);
     // The CPU copy is only needed until the GPU has it.
     sByTexture.clear();
     sTriBake.clear();
@@ -3065,6 +3113,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                         GL_STATIC_DRAW);
         SetupBatchVao(gl);
     }
+    mark(5);
     sTileUploaded = uploaded;
     sTileUnresolved = skipped;
     sTileFlat = flatTiles;
@@ -3086,6 +3135,12 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     // here, once, for every pass that culls them.
     sClusterGridShift = kClusterShift;
     BuildClusters();
+    mark(6);
+    fprintf(stderr,
+            "[render3d] build %.1f ms: tile scan %.1f, shaders %.1f, tile load %.1f, relief %.1f, batches %.1f, "
+            "upload %.1f, clusters %.1f\n",
+            static_cast<double>(SDL_GetTicksNS() - buildT0) * 1e-6, phaseMs[0], phaseMs[1], phaseMs[2], phaseMs[3],
+            phaseMs[4], phaseMs[5], phaseMs[6]);
     fprintf(stderr, "[render3d] world: %d triangles, %d batches from %d tiles (%d skipped), %d vertices\n",
             sTriangleCount, static_cast<int>(sBatches.size()), TilesUploaded, skipped, vertices);
     if (const char* pBatch = getenv("REG2_3D_BATCHDBG"))

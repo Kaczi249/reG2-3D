@@ -112,4 +112,11 @@ struct GLFuncs
     typedef void* (*Loader)(const char* name);
     // Returns the name of the first missing function, or NULL when all were found.
     const char* Load(Loader loader);
+
+    // reG2-3D (turn 884): the shader program-binary cache's entry points. glGetProgramBinary is core in GLES 3.0 and
+    // desktop GL 4.1 and an extension (GL_ARB_get_program_binary) on a 3.3 context, so they are not part of the
+    // mandatory list: Load() looks them up on their own and leaves them null when the driver has no such function.
+    PFNGLGETPROGRAMBINARYPROC glGetProgramBinary;
+    PFNGLPROGRAMBINARYPROC glProgramBinary;
+    PFNGLPROGRAMPARAMETERIPROC glProgramParameteri;
 };

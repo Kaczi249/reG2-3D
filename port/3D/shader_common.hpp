@@ -19,6 +19,10 @@ struct Program
 // the port created; a compile or link failure logs under `tag` and returns a program with mOk false.
 Program Build(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag);
 
+// Turn 884: whether the low-profile shaders are being compiled (REG2_LOW: Android, or REG2_3D_LOW=1 on a desktop) —
+// the world builder skips the tile relief and specular maps the low-profile shaders never sample.
+bool LowProfile();
+
 // Attribute locations are bound before linking so the VAO layout never changes.
 Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag,
                             const char* const* pNames, int attributeCount);

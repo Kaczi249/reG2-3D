@@ -2,6 +2,10 @@
 
 #include "reg2_shaders_text.hpp"
 
+#include <SDL3/SDL.h>
+
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -15,7 +19,7 @@ namespace
 // relief/parallax, the ambient occlusion lookups, the water wave layers, the lamp specular and the model shader's
 // procedural detail — the fragment work that keeps a phone at a frame a second. A desktop compiles the full shaders
 // unless REG2_3D_LOW=1 asks for the same cut, for an A/B measurement.
-bool LowProfile()
+bool LowProfileOn()
 {
     static const bool sLow = [] {
         if (const char* pSwitch = getenv("REG2_3D_LOW"))
@@ -45,7 +49,7 @@ std::string VersionHeader(bool es)
     std::string header = es ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
                               "precision highp sampler3D;\n"
                             : "#version 330 core\n";
-    if (LowProfile())
+    if (LowProfileOn())
     {
         header += "#define REG2_LOW 1\n";
     }
@@ -57,6 +61,212 @@ std::string VersionHeader(bool es)
     header += "#define REG2_GL_VKLOOK 1\n";
     return header;
 }
+
+// Turn 884: the shader program-binary cache.
+//
+// Every launch compiled every 3D program from source again: the lighting core is ~2 000 lines of GLSL and a phone's
+// GLES driver takes hundreds of milliseconds per program — seconds of frozen picture when the 3D view is entered the
+// first time after a launch, every launch. The driver already compiles to its own GPU code: glGetProgramBinary hands
+// that out and glProgramBinary loads it back (core in GLES 3.0, desktop GL 4.1, an extension on a 3.3 context), so
+// the compiled program is stored once in the per-user folder and loaded on the next launch. The key is a hash of
+// everything the program depends on — the version header (REG2_LOW, REG2_GL_VKLOOK), both shader bodies, the
+// attribute bindings — plus the driver's own identity strings, so a source change, a switch or a driver update
+// misses the cache and compiles again. REG2_3D_SHADERCACHE=0 turns it off, REG2_3D_SHADERCACHE_DIR=<dir> picks the
+// folder, REG2_3D_SHADERDBG=1 logs every program's compile or load time.
+namespace
+{
+bool ShaderDebug()
+{
+    static const bool sOn = getenv("REG2_3D_SHADERDBG") != nullptr;
+    return sOn;
+}
+
+void HashBytes(std::uint64_t* pHash, const void* pData, size_t size)
+{
+    const unsigned char* pBytes = static_cast<const unsigned char*>(pData);
+    for (size_t i = 0; i < size; i++)
+    {
+        *pHash ^= pBytes[i];
+        *pHash *= 1099511628211ull;
+    }
+}
+
+std::string CacheDir()
+{
+    static const std::string sDir = [] {
+        const char* pSwitch = getenv("REG2_3D_SHADERCACHE");
+        if (pSwitch && *pSwitch && atoi(pSwitch) == 0)
+        {
+            return std::string();
+        }
+        if (const char* pEnv = getenv("REG2_3D_SHADERCACHE_DIR"))
+        {
+            if (*pEnv)
+            {
+                std::string dir(pEnv);
+                if (dir[dir.size() - 1] != '/' && dir[dir.size() - 1] != '\\')
+                {
+                    dir += '/';
+                }
+                return dir;
+            }
+        }
+        char* pPath = SDL_GetPrefPath("reG2-3D", "shadercache");
+        if (!pPath)
+        {
+            return std::string();
+        }
+        std::string dir(pPath);
+        SDL_free(pPath);
+        return dir;
+    }();
+    return sDir;
+}
+
+// The driver can hand out program binaries at all: the three entry points exist and the driver reports a format.
+bool CacheUsable(const GLFuncs& gl)
+{
+    if (!gl.glGetProgramBinary || !gl.glProgramBinary || !gl.glProgramParameteri)
+    {
+        return false;
+    }
+    static const bool sFormats = [&gl] {
+        GLint formats = 0;
+        gl.glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+        return formats > 0;
+    }();
+    return sFormats;
+}
+
+const std::uint64_t kShaderCacheMagic = 0x5245325348434143ull; // "RE2SHCAC"
+
+std::string CachePath(const char* tag, std::uint64_t key)
+{
+    std::string name(tag ? tag : "program");
+    for (size_t i = 0; i < name.size(); i++)
+    {
+        const char c = name[i];
+        if (c == '/' || c == '\\' || c == ' ' || c == ':')
+        {
+            name[i] = '_';
+        }
+    }
+    char suffix[40];
+    snprintf(suffix, sizeof(suffix), "_%016llx.bin", static_cast<unsigned long long>(key));
+    return CacheDir() + name + suffix;
+}
+
+std::uint64_t ProgramKey(const GLFuncs& gl, bool es, const std::string& vs, const std::string& fs, const char* tag,
+                         const char* const* pNames, int attributeCount)
+{
+    std::uint64_t hash = 1469598103934665603ull;
+    HashBytes(&hash, "reG2-3D shader cache 1", 22);
+    const unsigned char esByte = es ? 1 : 0;
+    HashBytes(&hash, &esByte, 1);
+    const std::string header = VersionHeader(es);
+    HashBytes(&hash, header.data(), header.size());
+    HashBytes(&hash, vs.data(), vs.size());
+    HashBytes(&hash, fs.data(), fs.size());
+    HashBytes(&hash, tag ? tag : "", tag ? strlen(tag) : 0);
+    for (int i = 0; i < attributeCount; i++)
+    {
+        HashBytes(&hash, pNames[i], strlen(pNames[i]));
+        const unsigned char index = static_cast<unsigned char>(i);
+        HashBytes(&hash, &index, 1);
+    }
+    // The driver's identity: a binary made by another driver build or another GLSL compiler is not loaded.
+    const GLenum names[3] = {GL_VERSION, GL_VENDOR, GL_RENDERER};
+    for (int i = 0; i < 3; i++)
+    {
+        const char* pText = reinterpret_cast<const char*>(gl.glGetString(names[i]));
+        if (pText)
+        {
+            HashBytes(&hash, pText, strlen(pText));
+        }
+    }
+    return hash;
+}
+
+// Loads a cached binary into a fresh program; false when the file is missing or the driver rejects the binary.
+bool LoadBinary(const GLFuncs& gl, const std::string& path, std::uint64_t key, Program* pProgram)
+{
+    FILE* pFile = fopen(path.c_str(), "rb");
+    if (!pFile)
+    {
+        return false;
+    }
+    std::uint64_t magic = 0, fileKey = 0;
+    std::uint32_t format = 0, length = 0;
+    const bool headerOk = fread(&magic, sizeof(magic), 1, pFile) == 1 && fread(&fileKey, sizeof(fileKey), 1, pFile) == 1 &&
+                          fread(&format, sizeof(format), 1, pFile) == 1 && fread(&length, sizeof(length), 1, pFile) == 1;
+    if (!headerOk || magic != kShaderCacheMagic || fileKey != key || length == 0 || length > (64u << 20))
+    {
+        fclose(pFile);
+        return false;
+    }
+    std::vector<unsigned char> bytes(length);
+    const bool readOk = fread(&bytes[0], 1, length, pFile) == length;
+    fclose(pFile);
+    if (!readOk)
+    {
+        return false;
+    }
+    const GLuint id = gl.glCreateProgram();
+    gl.glProgramBinary(id, static_cast<GLenum>(format), &bytes[0], static_cast<GLsizei>(length));
+    GLint ok = 0;
+    gl.glGetProgramiv(id, GL_LINK_STATUS, &ok);
+    if (!ok)
+    {
+        // A stale or foreign binary: drop the program and the file, the caller compiles from source.
+        gl.glDeleteProgram(id);
+        remove(path.c_str());
+        return false;
+    }
+    pProgram->mId = id;
+    pProgram->mOk = true;
+    return true;
+}
+
+void SaveBinary(const GLFuncs& gl, const std::string& path, std::uint64_t key, GLuint program)
+{
+    GLint length = 0;
+    gl.glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &length);
+    if (length <= 0 || length > (64 << 20))
+    {
+        return;
+    }
+    std::vector<unsigned char> bytes(static_cast<size_t>(length));
+    GLenum format = 0;
+    GLsizei written = 0;
+    gl.glGetProgramBinary(program, length, &written, &format, &bytes[0]);
+    if (written <= 0 || gl.glGetError() != GL_NO_ERROR)
+    {
+        return;
+    }
+    const std::string temp = path + ".tmp";
+    FILE* pFile = fopen(temp.c_str(), "wb");
+    if (!pFile)
+    {
+        return;
+    }
+    const std::uint64_t magic = kShaderCacheMagic;
+    const std::uint32_t fmt = static_cast<std::uint32_t>(format);
+    const std::uint32_t len = static_cast<std::uint32_t>(written);
+    bool ok = fwrite(&magic, sizeof(magic), 1, pFile) == 1 && fwrite(&key, sizeof(key), 1, pFile) == 1 &&
+              fwrite(&fmt, sizeof(fmt), 1, pFile) == 1 && fwrite(&len, sizeof(len), 1, pFile) == 1 &&
+              fwrite(&bytes[0], 1, written, pFile) == static_cast<size_t>(written);
+    ok = fclose(pFile) == 0 && ok;
+    if (ok)
+    {
+        remove(path.c_str());
+        rename(temp.c_str(), path.c_str());
+    }
+    else
+    {
+        remove(temp.c_str());
+    }
+}
+} // namespace
 
 GLuint Compile(const GLFuncs& gl, GLenum type, const char* body, bool es, const char* tag)
 {
@@ -80,6 +290,13 @@ GLuint Compile(const GLFuncs& gl, GLenum type, const char* body, bool es, const 
 }
 } // namespace
 
+// Turn 884: the shader profile the world builder asks about (a tile relief or specular map the low-profile shaders
+// never sample is not built).
+bool LowProfile()
+{
+    return LowProfileOn();
+}
+
 Program Build(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag)
 {
     return BuildWithAttributes(gl, es, vs, fs, tag, nullptr, 0);
@@ -89,6 +306,20 @@ Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const ch
                             const char* const* pNames, int attributeCount)
 {
     Program program = {0, false};
+    const auto start = std::chrono::steady_clock::now();
+    // Turn 884: the program-binary cache first: a hit is one glProgramBinary instead of two compiles and a link.
+    const bool cache = !CacheDir().empty() && CacheUsable(gl);
+    const std::uint64_t key = cache ? ProgramKey(gl, es, vs, fs, tag, pNames, attributeCount) : 0;
+    const std::string path = cache ? CachePath(tag, key) : std::string();
+    if (cache && LoadBinary(gl, path, key, &program))
+    {
+        if (ShaderDebug())
+        {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            fprintf(stderr, "[shader] %s: binary cache hit, loaded in %.1f ms\n", tag, ms);
+        }
+        return program;
+    }
     GLuint vert = Compile(gl, GL_VERTEX_SHADER, vs, es, tag);
     GLuint frag = Compile(gl, GL_FRAGMENT_SHADER, fs, es, tag);
     if (!vert || !frag)
@@ -110,6 +341,11 @@ Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const ch
     {
         gl.glBindAttribLocation(program.mId, static_cast<GLuint>(i), pNames[i]);
     }
+    if (cache)
+    {
+        // The binary is asked for after the link: a driver only keeps it when the program said so beforehand.
+        gl.glProgramParameteri(program.mId, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+    }
     gl.glLinkProgram(program.mId);
     gl.glDeleteShader(vert);
     gl.glDeleteShader(frag);
@@ -123,6 +359,15 @@ Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const ch
         return program;
     }
     program.mOk = true;
+    if (cache)
+    {
+        SaveBinary(gl, path, key, program.mId);
+    }
+    if (ShaderDebug())
+    {
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        fprintf(stderr, "[shader] %s: compiled in %.1f ms%s\n", tag, ms, cache ? " (binary cached)" : "");
+    }
     return program;
 }
 

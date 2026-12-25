@@ -3099,3 +3099,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   Pomiar: trójkąty bez zmian (50 129), wierzchołki 31 236 → 31 259, 0 zdegenerowanych / duplikatów / non-manifold,
   krawędzie brzegowe 9 327 → 9 375 (hair 8 +50, hair 9 −2), z-fighty 0 na pięciu zestawach, buildy 0/1/2, ukryty
   bieg 139 modeli / 765 962 trójkątów / 0 błędów.
+- 884 (streaming): audyt `REG2_3D_FRAMELOG` (mediana 6.94 ms; reszta to przeskoki vsync) — jedyny pewny zator to
+  ładowanie poziomu: 770–780 ms ([stream] level). Cache binarny programów shaderów (`glGetProgramBinary`, klucz =
+  źródła + nagłówek + atrybuty + stringi sterownika, `~/.local/share/reG2-3D/shadercache`): 213 ms kompilacji -> 5.4 ms
+  (bez cache Mesa, jak na telefonie); prewarm w `GLRenderer::BeginScene` (`stream3d.*`, 4–13 ms na pierwszej klatce);
+  Android low profile: bez reliefu (`BumpEnabled` = `!PortShader::LowProfile()`) i bez mapy specular (`Config::mSpec`)
+  — relief 334 -> 25 ms, ładowanie 780 -> 445 ms (−43 %), obraz ten sam (A/B: 0 px na znaku, reszta szumu);
+  budżet przebudów arkuszy aut `REG2_3D_SHEETBUDGET` (3 ms).

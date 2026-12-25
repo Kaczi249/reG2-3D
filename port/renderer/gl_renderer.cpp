@@ -3,6 +3,7 @@
 #include "../3D/pass3d.hpp"
 #include "../3D/scene_shader.hpp"
 #include "../3D/frame3d.hpp"
+#include "../3D/stream3d.hpp"
 #include <algorithm>
 #include <math.h>
 #include <stdlib.h>
@@ -1841,6 +1842,15 @@ void GLRenderer::BeginScene()
     // reG2-3D: the 3D pass needs the renderer's function table and target, and this side owns them. Without this
     // the pass never gets a renderer and the behind-the-back view draws nothing at all.
     PortPass3D::SetRenderer(this);
+    // reG2-3D (turn 884): the 3D programs are compiled once here, on the game's first frame, instead of inside the
+    // frame that first enters the 3D view (where the level bake already runs): the shader compile of a phone's GLES
+    // driver is the longer half of that frame. The call leaves the 3D target bound, so the state is put back below.
+    if (PortStream3D::Prewarm(this))
+    {
+        gl.glDisable(GL_DEPTH_TEST);
+        gl.glDisable(GL_CULL_FACE);
+        BindTarget();
+    }
     // reG2-3D: the top-down view's own lighting pass — the sun's shape, its shadow map (the level's blocks, the
     // sprites and the car models as casters) and the lamp atlas — has to be ready before the game draws its first
     // tile of the frame. It leaves the shadow map's framebuffer, viewport, depth test and culling behind, so the

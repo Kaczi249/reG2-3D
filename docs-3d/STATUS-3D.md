@@ -31062,3 +31062,53 @@ shortened fringe's normals, hair 9 −2); coplanar-overlap sweep on five looks (
 long h1): 0 pairs. Three builds rebuilt (27 228 faces, no `!!`); all ten cuts rendered at three views and all ten
 from above after the change; hidden run `[models3d] 139 models, 765 962 triangles, 0 failed`, TPP shot of the hero's
 back clean.
+
+## Turn 884 — stutters, and the level load's streaming work (shader binary cache, prewarm, relief/spec off on the low profile, sheet budget)
+
+**Audit.** `REG2_3D_FRAMELOG` (one line a frame: period, present, every pass, instances, uploads) over a 5 506-frame
+hidden tour (TPP at 44.5,102 — a yaw spin, a 20-cell walk, a teleport to 84.5,243.4, a night walk, tpp -> 2d -> tpp):
+median **6.94 ms** (144 fps), p99 12.5, 46 frames over 2x median. Of those: the cold first frame (the far shadow
+pass 32.7 ms), a visit to the car-sheet path when a new car class appeared (models 40-127 ms on frames 1739-1758:
+`BuildCarSheet` + upload + mipmaps of a 2x-8x sheet), and ~30 frames of 15-20 ms whose *passes* are under 2 ms —
+those are vsync misses (the next frame is 1.4 ms), not a stall inside the 3D frame. `[gameprof]` (Game.cpp) shows the
+whole game draw at 0.9 ms.
+The one real, deterministic stall the 3D view has is the **level load**: `[stream] level:` on this host, 2560x1440:
+**bake 185-198 ms** (the capture walk through the game's MapRenderer), **world build 425-440 ms**, **minimap
+146-152 ms** — 770-780 ms in one frame. `PortWorld3D::Build`'s own phases (`[render3d] build ...`): tile scan 2.5,
+shaders 0.0-2.4, tile load 8.3, **relief 300-334**, batches 88-95, GPU upload 6-20, clusters 0.2.
+
+**What changed.**
+- **Shader binary cache** (`port/3D/shader_common.cpp`, `gl_funcs.hpp/.cpp`): every launch compiled the 3D programs
+  from source. `BuildWithAttributes` now hashes the version header (REG2_LOW, REG2_GL_VKLOOK), both shader bodies,
+  the attribute bindings and the driver's `GL_VERSION`/`GL_VENDOR`/`GL_RENDERER` strings, and stores the compiled
+  program with `glGetProgramBinary` under `SDL_GetPrefPath("reG2-3D","shadercache")`; the next launch loads it with
+  `glProgramBinary` (a stale or foreign binary fails `GL_LINK_STATUS`, is deleted and compiled from source). The
+  entry points are **optional** in `GLFuncs` (core in GLES 3.0 / desktop GL 4.1, an extension on a 3.3 context):
+  `Load()` looks them up apart from the mandatory list, and the cache is off when `GL_NUM_PROGRAM_BINARY_FORMATS`
+  is 0. Switches: `REG2_3D_SHADERCACHE=0`, `REG2_3D_SHADERCACHE_DIR=<dir>`, `REG2_3D_SHADERDBG=1` (a `[shader]`
+  line per program: compiled or cache hit, with the ms).
+  Measured with Mesa's own shader cache **disabled** (the phone's situation — a GLES driver keeps no disk cache):
+  7 programs compile in **213 ms** (world 73.0, sprites 64.7, models 45.7, sky 18.4, post 9.1, depth 1.2, present
+  1.1) and load from the cache in **5.4 ms**. On this desktop with Mesa's cache the compile is 0.1-3.3 ms and the
+  load 0.1-1.9 ms — the win is on drivers without their own cache.
+- **Prewarm** (`port/3D/stream3d.cpp/hpp`, called from `GLRenderer::BeginScene`, `PortWorld3D::PrewarmPrograms`): all
+  3D programs (world, depth, models, sprites; present, post, sky and the 3D target via `PortPass3D::Ensure`) are
+  built once on the game's **first frame** instead of inside the frame that first enters the 3D view (where the
+  level bake already runs). Measured: `[stream] prewarm 6.2 ms` on the desktop (Mesa cache on), 4.3 ms at the
+  Android profile, 12.7 ms in Vulkan mode. `REG2_3D_PREWARM=0` turns it off.
+- **Android low profile: no tile relief and no specular map** (`world3d.cpp` `BumpEnabled` follows
+  `PortShader::LowProfile()` — the REG2_LOW shader has no relief block; `SpecMapEnabled()` -> `Config::mSpec`,
+  `tile_relief.cpp`): the bake was building, uploading and keeping the normal and specular maps of ~600 tiles that
+  the low-profile shader never samples (the shader drops every specular term in `Shade`). Measured at the Android
+  profile (REG2_3D_LOW=1 etc., this host): relief **334.4 -> 25.0 ms** (padded albedo only), level load
+  **780.5 -> 445.5 ms (-43 %)**; the world build's rest (batches ~69-77, upload 5) unchanged. Same shader profile:
+  A/B shot with `REG2_3D_BUMP=1 REG2_3D_TILESPEC=1` vs the new default, 8 shots each: the only differing region is
+  the animated neon sign (it flickers between two frames; the best-matching pair differs by **0 px of 70 400**), the
+  street 0.18/255 mean, the upper-left 0.00. `REG2_3D_BUMP=1` / `REG2_3D_TILESPEC=1` restore the old bake.
+- **Car-sheet rebuild budget** (`models3d_draw.cpp`, `REG2_3D_SHEETBUDGET=<ms>`, default 3): a sheet rebuild is a
+  Lanczos resample + `glTexImage2D` + mipmaps (1-7 ms measured at 2x/4x); rebuilds past the frame's budget wait for
+  the next frame (the sheet keeps its old texture for a frame; the first sheet of a sprite is always built). The
+  model stats line now carries `N car sheets rebuilt (X ms)`. In the audit tour the sheets rebuilt 0.05 a frame.
+- **Level-load timing** (`frame3d.cpp` BakeWorld `[stream] level: ...`, `world3d.cpp` Build `[render3d] build ...`):
+  the phase line the numbers above come from.
+

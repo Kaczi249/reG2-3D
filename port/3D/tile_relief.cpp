@@ -654,6 +654,8 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
         // chrome strip, a lamp lens, a window or white paint are pale, rubber and matte paint are dark); the local
         // luminance step says how busy the surface is — a smooth bright face is glossy, a noisy one matte — and a
         // neutral (unsaturated) bright texel reflects the sky, a saturated paint does not.
+        if (config.mSpec)
+        {
         result.mSpec.assign(static_cast<size_t>(kPadSize) * kPadSize, PackRgba(0.0f, 0.0f, 0.0f, 1.0f));
         const auto specLuma = [&result](int px, int py) -> float {
             const unsigned int p = result.mArt[static_cast<size_t>(py) * kPadSize + px];
@@ -684,6 +686,7 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
                 env = env < 0.0f ? 0.0f : (env > 1.0f ? 1.0f : env);
                 result.mSpec[static_cast<size_t>(y) * kPadSize + x] = PackRgba(bright, gloss, env, 1.0f);
             }
+        }
         }
 
         if (!reliefValid[static_cast<size_t>(i)] || roadFlat[static_cast<size_t>(i)])
