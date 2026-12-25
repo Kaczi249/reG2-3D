@@ -1,5 +1,5 @@
 // The post pass's frame block (V4 of docs-3d/VULKAN-3D.md): the values the GL post program is handed as uniforms
-// (pass3d.cpp GetPostFrameValues), in fourteen std140 rows. The colour and depth images are bindings 0 and 1 of the
+// (pass3d.cpp GetPostFrameValues), in std140 rows. The colour and depth images are bindings 0 and 1 of the
 // post set; the names are macros over the block so shader/post.frag.glsl compiles unchanged.
 layout(set = 0, binding = 2, std140) uniform PostFrame
 {
@@ -18,6 +18,9 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
     vec4 mPrevFwd;         // xyz previous forward
     vec4 mPrevTan;         // xy previous tanX, tanY
     vec4 mBloomFxaa;       // x bloom strength (GL) / global illumination strength (Vulkan, turn 682; 0 off), y FXAA on (turn 586), z night weight (turn 682), w highlight roll-off (turn 753)
+    vec4 mCloudSunFlare;   // turn 896: x cloud cover, y cloud clock, z how much of the sun the deck leaves (uSunCloud), w light-source lens flare strength
+    vec4 mLightA[6];       // turn 896: the flare lights — xy screen uv, z view depth (cells), w strength
+    vec4 mLightB[6];       // turn 896: the flare lights — rgb colour, a halo radius (screen heights)
 } pf;
 
 #define uTexel (pf.mTexelNearFar.xy)
@@ -49,3 +52,11 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
 #define uGiNight (pf.mBloomFxaa.z)
 // Turn 760: the highlight roll-off over the finished picture (post.frag.glsl).
 #define uTone (pf.mBloomFxaa.w)
+// Turn 896: the cloud deck (the sun's glare and god rays go behind a cloud), the lens flare of the frame's lights.
+#define uClouds (pf.mCloudSunFlare.x)
+#define uCloudTime (pf.mCloudSunFlare.y)
+#define uSunCloud (pf.mCloudSunFlare.z)
+#define uLightFlare (pf.mCloudSunFlare.w)
+#define REG2_POST_LIGHTS 6
+#define uLightA (pf.mLightA)
+#define uLightB (pf.mLightB)

@@ -476,6 +476,10 @@ GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qFlare, qSunUv, 
 GLint qEye, qRight, qUp, qFwd, qTan, qPrevEye, qPrevRight, qPrevUp, qPrevFwd, qPrevTan, qBlur;
 // Turn 586: the post pass's two image effects (bloom strength, FXAA on).
 GLint qBloom, qFxaa, qTone;
+// Turn 896: the cloud deck over the sun and the lens flare of the frame's lights (kPostLights pairs, one uniform
+// location per element — the port's GL function table has glUniform4f, not the array form).
+GLint qClouds, qCloudTime, qSunCloud, qLightFlare;
+GLint qLightA[kPostLights], qLightB[kPostLights];
 
 const char* kPostFS = PortShaderText::kPostFrag;
 
@@ -1905,6 +1909,18 @@ bool Ensure(GLRenderer* pRenderer)
     qBloom = PortShader::Uniform(gl, sPostProgram, "uBloom");
     qFxaa = PortShader::Uniform(gl, sPostProgram, "uFxaa");
     qTone = PortShader::Uniform(gl, sPostProgram, "uTone");
+    qClouds = PortShader::Uniform(gl, sPostProgram, "uClouds");
+    qCloudTime = PortShader::Uniform(gl, sPostProgram, "uCloudTime");
+    qSunCloud = PortShader::Uniform(gl, sPostProgram, "uSunCloud");
+    qLightFlare = PortShader::Uniform(gl, sPostProgram, "uLightFlare");
+    for (int i = 0; i < kPostLights; i++)
+    {
+        char name[40];
+        snprintf(name, sizeof(name), "uLightA[%d]", i);
+        qLightA[i] = PortShader::Uniform(gl, sPostProgram, name);
+        snprintf(name, sizeof(name), "uLightB[%d]", i);
+        qLightB[i] = PortShader::Uniform(gl, sPostProgram, name);
+    }
     const std::string skyFs = SkySource();
     sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, skyFs.c_str(), "render3d/sky");
     if (!sSkyProgram.mOk)
@@ -2892,13 +2908,249 @@ struct PostValues
     // Turn 760: the highlight roll-off over the finished picture (post.frag.glsl, both renderers; row 14.w):
     // REG2_3D_TONEMAP=0 leaves the picture clamped per channel as it was.
     float mTone;
+    // Turn 896: the cloud deck (cover, clock) and how much of the sun/moon disc it leaves visible (1 clear air, 0 a
+    // thick cloud — SunCloudVisible below), so the sun's glare and god rays go behind a cloud with the disc.
+    float mClouds, mCloudTime, mSunCloud;
+    // Turn 896: the lens flare of the frame's lights — mLightFlare is the strength (0 off; the LENS FLARE option)
+    // and the two arrays hold the brightest few that face the camera: A = uv.xy, view depth, strength, B = rgb, a
+    // halo radius in screen heights (post.frag.glsl draws them; rows 16..27 of the Vulkan block).
+    float mLightFlare;
+    float mLightA[kPostLights][4];
+    float mLightB[kPostLights][4];
 };
+
+// Turn 896: the cloud deck's noise on the CPU — the exact copy of sky.frag.glsl's Hash / Noise / CloudBaseField /
+// CloudCoverRange / CloudSample (the same floats in the same order, float32 throughout), because the post pass
+// needs one number from it: how much of the sun's (or moon's) disc the deck leaves visible. Computing it here once
+// a frame costs a few microseconds; running the 16-step cloud march again in the post shader would cost every pixel.
+float CldFract(float x)
+{
+    return x - floorf(x);
+}
+float CldHash(float x, float y)
+{
+    float p3x = CldFract(x * 0.1031f);
+    float p3y = CldFract(y * 0.1031f);
+    float p3z = CldFract(x * 0.1031f);
+    const float d = p3x * (p3y + 33.33f) + p3y * (p3z + 33.33f) + p3z * (p3x + 33.33f);
+    p3x += d;
+    p3y += d;
+    p3z += d;
+    return CldFract((p3x + p3y) * p3z);
+}
+float CldNoise(float px, float py)
+{
+    const float ix = floorf(px), iy = floorf(py);
+    const float fx = px - ix, fy = py - iy;
+    const float ux = fx * fx * fx * (fx * (fx * 6.0f - 15.0f) + 10.0f);
+    const float uy = fy * fy * fy * (fy * (fy * 6.0f - 15.0f) + 10.0f);
+    const float a = CldHash(ix, iy) * (1.0f - ux) + CldHash(ix + 1.0f, iy) * ux;
+    const float b = CldHash(ix, iy + 1.0f) * (1.0f - ux) + CldHash(ix + 1.0f, iy + 1.0f) * ux;
+    return a * (1.0f - uy) + b * uy;
+}
+float CldField(float px, float py, float time, int octaves)
+{
+    float qx = (px + 2.8f * time) * (1.0f / 150.0f);
+    float qy = (py + 0.92f * time) * (1.0f / 150.0f);
+    {
+        const float wx = qx + sinf(time * 0.22f + qy * 1.7f) * 0.20f;
+        const float wy = qy + cosf(time * 0.19f + qx * 1.6f) * 0.20f;
+        qx = wx;
+        qy = wy;
+        const float wx2 = qx + sinf(time * 0.45f + qy * 3.1f + 2.0f) * 0.06f;
+        const float wy2 = qy + cosf(time * 0.39f + qx * 2.9f + 1.0f) * 0.06f;
+        qx = wx2;
+        qy = wy2;
+    }
+    float v = 0.0f, a = 1.0f, norm = 0.0f;
+    for (int i = 0; i < 5; i++)
+    {
+        if (i >= octaves)
+        {
+            break;
+        }
+        const float o = static_cast<float>(i + 1);
+        v += a * CldNoise(qx + time * 0.045f * o, qy + time * 0.032f * o);
+        norm += a;
+        const float rx = (0.8f * qx - 0.6f * qy) * 2.03f + 17.3f;
+        const float ry = (0.6f * qx + 0.8f * qy) * 2.03f + 9.1f;
+        qx = rx;
+        qy = ry;
+        a *= 0.5f;
+    }
+    return norm > 0.0f ? v / norm : 0.5f;
+}
+float CldSmooth(float a, float b, float x)
+{
+    const float t = x <= a ? 0.0f : (x >= b ? 1.0f : (x - a) / (b - a));
+    return t * t * (3.0f - 2.0f * t);
+}
+// CloudBaseDensity: the deck's footprint (the sky's sun-occlusion probe reads this one).
+float CldDensity(float px, float py, float time, float cover, int octaves)
+{
+    const float lo = 0.74f + (0.20f - 0.74f) * cover;
+    const float hi = lo + (0.14f + (0.12f - 0.14f) * cover);
+    return CldSmooth(lo, hi, CldField(px, py, time, octaves));
+}
+float CldSample(float px, float py, float time, float h, float cover, int octaves)
+{
+    const float lo = 0.74f + (0.20f - 0.74f) * cover;
+    const float hi = lo + (0.14f + (0.12f - 0.14f) * cover);
+    float f = CldField(px, py, time, octaves);
+    if (octaves >= 4)
+    {
+        float ex = (px + time * 4.2f) * (1.0f / 30.0f);
+        float ey = (py + time * 1.5f) * (1.0f / 30.0f);
+        const float sx = ex + sinf(time * 0.35f + ey * 2.1f) * 0.45f;
+        const float sy = ey + cosf(time * 0.31f + ex * 1.9f) * 0.45f;
+        ex = sx + h * 1.25f;
+        ey = sy - h * 1.05f;
+        f += (CldNoise(ex, ey) - 0.5f) * 0.32f;
+    }
+    const float c = CldSmooth(lo, hi, f);
+    const float top = 0.58f + 0.42f * CldSmooth(0.18f, 0.62f, f);
+    return c * CldSmooth(0.0f, 0.15f, h) * (1.0f - CldSmooth(top - 0.42f, top, h));
+}
+// How much of the sun's disc the deck leaves visible, 0..1 — the sky shader's sunClear times the transmittance of
+// its own cloud march along the view ray through the slab (sky.frag.glsl: a = 1 - exp(-d * 0.075 * dt)).
+float SunCloudVisible(const Vec3& eye, const Vec3& dir, float cover, float time, int steps, int octaves)
+{
+    cover = cover < 0.0f ? 0.0f : (cover > 1.0f ? 1.0f : cover);
+    if (cover <= 0.01f || dir.mZ <= 0.015f)
+    {
+        return 1.0f;
+    }
+    // The cloud at the sun's own spot on the deck takes up to 92 % of the disc, and a closed deck (overcast, rain,
+    // storm, fog: cover above 0.5..0.8) takes 95 % of what is left — the sky's sunClear.
+    const float sunSpotX = eye.mX + dir.mX * (120.0f / dir.mZ);
+    const float sunSpotY = eye.mY + dir.mY * (120.0f / dir.mZ);
+    const float sunCloud = CldDensity(sunSpotX, sunSpotY, time, cover, octaves > 1 ? octaves - 1 : 1);
+    float trans = (1.0f - 0.92f * sunCloud) * (1.0f - 0.95f * CldSmooth(0.50f, 0.80f, cover));
+    const float t0 = (120.0f - eye.mZ) / dir.mZ;
+    const float t1 = (175.0f - eye.mZ) / dir.mZ;
+    const float dt = (t1 - t0) / static_cast<float>(steps);
+    for (int i = 0; i < steps && trans > 0.01f; i++)
+    {
+        const float t = t0 + dt * (static_cast<float>(i) + 0.5f);
+        const float h = (eye.mZ + t * dir.mZ - 120.0f) / 55.0f;
+        const float hc = h < 0.0f ? 0.0f : (h > 1.0f ? 1.0f : h);
+        const float d = CldSample(eye.mX + dir.mX * t, eye.mY + dir.mY * t, time, hc, cover, octaves);
+        if (d > 0.01f)
+        {
+            trans *= 1.0f - (1.0f - expf(-d * 0.075f * dt));
+        }
+    }
+    return trans;
+}
+
+// Turn 896: the frame's lights the post pass draws lens flares from — the brightest few that face the camera, with
+// their screen position, view depth (the occlusion test), strength and a halo radius the light's own reach gives
+// it. A street lamp across the road beats a headlight far down the street: brightness over distance.
+void FillFlareLights(PostValues* p, const Camera& cam)
+{
+    for (int i = 0; i < kPostLights; i++)
+    {
+        for (int c = 0; c < 4; c++)
+        {
+            p->mLightA[i][c] = 0.0f;
+            p->mLightB[i][c] = 0.0f;
+        }
+    }
+    if (!cam.mValid || sDynamicCount <= 0)
+    {
+        return;
+    }
+    const float tanY = cam.mTanHalfFov, tanX = tanY * cam.mAspect;
+    struct Pick
+    {
+        float mScore;
+        int mIndex;
+    };
+    Pick picks[kPostLights];
+    int count = 0;
+    for (int i = 0; i < sDynamicCount; i++)
+    {
+        const DynamicLight& l = sDynamicLights[i];
+        const float luma = 0.299f * l.mColour.mX + 0.587f * l.mColour.mY + 0.114f * l.mColour.mZ;
+        if (luma < 0.35f)
+        {
+            continue;
+        }
+        const float rx = l.mPos.mX - cam.mEye.mX;
+        const float ry = l.mPos.mY - cam.mEye.mY;
+        const float rz = l.mPos.mZ - cam.mEye.mZ;
+        const float z = rx * cam.mFwd.mX + ry * cam.mFwd.mY + rz * cam.mFwd.mZ;
+        if (z < 0.6f)
+        {
+            continue;
+        }
+        const float nx = (rx * cam.mRight.mX + ry * cam.mRight.mY + rz * cam.mRight.mZ) / (z * tanX);
+        const float ny = (rx * cam.mUp.mX + ry * cam.mUp.mY + rz * cam.mUp.mZ) / (z * tanY);
+        if (nx < -1.15f || nx > 1.15f || ny < -1.15f || ny > 1.15f)
+        {
+            continue;
+        }
+        const float score = luma * (1.0f + 0.6f * l.mRange) / (1.0f + 0.25f * z);
+        if (count < kPostLights)
+        {
+            picks[count].mScore = score;
+            picks[count].mIndex = i;
+            count++;
+            continue;
+        }
+        int worst = 0;
+        for (int k = 1; k < kPostLights; k++)
+        {
+            if (picks[k].mScore < picks[worst].mScore)
+            {
+                worst = k;
+            }
+        }
+        if (score > picks[worst].mScore)
+        {
+            picks[worst].mScore = score;
+            picks[worst].mIndex = i;
+        }
+    }
+    std::sort(picks, picks + count, [](const Pick& a, const Pick& b) { return a.mScore > b.mScore; });
+    for (int k = 0; k < count; k++)
+    {
+        const DynamicLight& l = sDynamicLights[picks[k].mIndex];
+        const float rx = l.mPos.mX - cam.mEye.mX;
+        const float ry = l.mPos.mY - cam.mEye.mY;
+        const float rz = l.mPos.mZ - cam.mEye.mZ;
+        const float z = rx * cam.mFwd.mX + ry * cam.mFwd.mY + rz * cam.mFwd.mZ;
+        const float nx = (rx * cam.mRight.mX + ry * cam.mRight.mY + rz * cam.mRight.mZ) / (z * tanX);
+        const float ny = (rx * cam.mUp.mX + ry * cam.mUp.mY + rz * cam.mUp.mZ) / (z * tanY);
+        const float luma = 0.299f * l.mColour.mX + 0.587f * l.mColour.mY + 0.114f * l.mColour.mZ;
+        const float strength = luma * 0.55f > 1.6f ? 1.6f : luma * 0.55f;
+        float size = 0.055f + 0.075f * (l.mRange / (z + 0.6f));
+        size = size < 0.05f ? 0.05f : (size > 0.20f ? 0.20f : size);
+        p->mLightA[k][0] = nx * 0.5f + 0.5f;
+        p->mLightA[k][1] = ny * 0.5f + 0.5f;
+        p->mLightA[k][2] = z;
+        p->mLightA[k][3] = strength;
+        p->mLightB[k][0] = l.mColour.mX;
+        p->mLightB[k][1] = l.mColour.mY;
+        p->mLightB[k][2] = l.mColour.mZ;
+        p->mLightB[k][3] = size;
+    }
+}
 
 void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
 {
     static const float sDof = getenv("REG2_3D_DOF") ? static_cast<float>(atof(getenv("REG2_3D_DOF"))) : 0.75f;
-    static const float sRays = getenv("REG2_3D_GODRAYS") ? static_cast<float>(atof(getenv("REG2_3D_GODRAYS"))) : 0.55f;
-    static const float sFlare = getenv("REG2_3D_FLARE") ? static_cast<float>(atof(getenv("REG2_3D_FLARE"))) : 0.50f;
+    // Turn 896: read every frame (not a static), so the API's `env` command A/Bs the god rays in one process.
+    const char* pRaysEnv = getenv("REG2_3D_GODRAYS");
+    const float rays = (pRaysEnv && *pRaysEnv) ? static_cast<float>(atof(pRaysEnv)) : 0.55f;
+    // Turn 896: the lens flare — the sun's own and the frame's lights' — is the LENS FLARE option; REG2_3D_FLARE and
+    // REG2_3D_LIGHTFLARE override the two strengths for an A/B (read every frame, so the API's `env` flips them).
+    const char* pFlareEnv = getenv("REG2_3D_FLARE");
+    const char* pLightFlareEnv = getenv("REG2_3D_LIGHTFLARE");
+    const bool lensFlareOn = PortSettings::LensFlare();
+    const float flare = (pFlareEnv && *pFlareEnv) ? static_cast<float>(atof(pFlareEnv)) : (lensFlareOn ? 0.50f : 0.0f);
+    const float lightFlare = (pLightFlareEnv && *pLightFlareEnv) ? static_cast<float>(atof(pLightFlareEnv))
+                                                                 : (lensFlareOn ? 1.0f : 0.0f);
     const Sun sun = EffectiveSun();
     const Camera& cam = sCamera;
     // A pixel centre (0.5, 0.5) of the sun is tested against the depth target to know whether a building hides it.
@@ -2922,8 +3174,9 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     p->mFar = 220.0f;
     p->mFocus = focusDistance > 0.2f ? focusDistance : 0.2f;
     p->mDof = sDof;
-    p->mRays = sRays;
-    p->mFlare = sFlare;
+    p->mRays = rays;
+    p->mFlare = flare;
+    p->mLightFlare = lightFlare;
     p->mSunU[0] = sunU;
     p->mSunU[1] = sunV;
     p->mSunFront = sunFront;
@@ -3001,6 +3254,45 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     const char* pFxaaEnv = getenv("REG2_3D_FXAA");
     p->mFxaa = (pFxaaEnv && *pFxaaEnv) ? (atoi(pFxaaEnv) ? 1.0f : 0.0f)
                                         : (PortSettings::AntiAliasing() ? 1.0f : 0.0f);
+    // Turn 896: the cloud deck over the sun — the flare and the god rays are the disc's own light, and the sky hides
+    // the disc with these very numbers (SunCloudVisible runs the sky's cloud field here, once a frame).
+    p->mClouds = sCurrent.mCloudCover;
+    p->mCloudTime = sSkyTimeValue;
+    p->mSunCloud = cam.mValid ? SunCloudVisible(cam.mEye, sun.mToSun, sCurrent.mCloudCover, sSkyTimeValue, SkySteps(),
+                                                SkyOctaves())
+                              : 1.0f;
+    FillFlareLights(p, cam);
+    // Turn 896: REG2_3D_FLAREDBG=1 — what the post pass got for the flare and the rays, twice a second.
+    if (getenv("REG2_3D_FLAREDBG"))
+    {
+        static int sDbg;
+        if ((sDbg++ % 30) == 0)
+        {
+            int lights = 0;
+            for (int i = 0; i < kPostLights; i++)
+            {
+                if (p->mLightA[i][3] > 0.001f)
+                {
+                    lights++;
+                }
+            }
+            fprintf(stderr,
+                    "[flaredbg] sun uv %.3f %.3f front %.2f | cover %.2f clock %.1f sunCloud %.3f | rays %.2f flare "
+                    "%.2f | lightflare %.2f lights %d (of %d)\n",
+                    p->mSunU[0], p->mSunU[1], p->mSunFront, p->mClouds, p->mCloudTime, p->mSunCloud, p->mRays,
+                    p->mFlare, p->mLightFlare, lights, sDynamicCount);
+            for (int i = 0; i < kPostLights && getenv("REG2_3D_FLAREDBG")[0] == '2'; i++)
+            {
+                if (p->mLightA[i][3] > 0.001f)
+                {
+                    fprintf(stderr, "[flaredbg]   %d: uv %.3f %.3f depth %.1f strength %.2f colour %.2f %.2f %.2f "
+                                    "size %.3f\n",
+                            i, p->mLightA[i][0], p->mLightA[i][1], p->mLightA[i][2], p->mLightA[i][3],
+                            p->mLightB[i][0], p->mLightB[i][1], p->mLightB[i][2], p->mLightB[i][3]);
+                }
+            }
+        }
+    }
     if (pAdvancePrev && cam.mValid)
     {
         sPrevCamera = cam;
@@ -3023,7 +3315,7 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     FillPostValues(sPostFocus, &pv, false);
     if (sTopDownFrame)
     {
-        pv.mDof = pv.mRays = pv.mFlare = pv.mBlur = pv.mBloom = pv.mGi = 0.0f;
+        pv.mDof = pv.mRays = pv.mFlare = pv.mBlur = pv.mBloom = pv.mGi = pv.mLightFlare = 0.0f;
     }
     // The rows of the PostFrame block in port/3D/vulkan3d/post_frame.glsl, in order.
     pRows[0][0] = pv.mTexelX;
@@ -3065,6 +3357,17 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     pRows[14][1] = pv.mFxaa;
     pRows[14][2] = pv.mNight;
     pRows[14][3] = pv.mTone;
+    // Turn 896: row 15 is the cloud deck, the sun through it and the light-flare strength; rows 16..21 and 22..27
+    // are the kPostLights flare lights (A = uv.xy, view depth, strength; B = rgb, halo radius).
+    pRows[15][0] = pv.mClouds;
+    pRows[15][1] = pv.mCloudTime;
+    pRows[15][2] = pv.mSunCloud;
+    pRows[15][3] = pv.mLightFlare;
+    for (int i = 0; i < kPostLights; i++)
+    {
+        memcpy(pRows[16 + i], pv.mLightA[i], sizeof(float) * 4);
+        memcpy(pRows[16 + kPostLights + i], pv.mLightB[i], sizeof(float) * 4);
+    }
 }
 
 void PostProcess(GLRenderer* pRenderer, float focusDistance)
@@ -3148,6 +3451,15 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUniform1f(qBloom, pv.mBloom);
     gl.glUniform1f(qFxaa, pv.mFxaa);
     gl.glUniform1f(qTone, pv.mTone);
+    gl.glUniform1f(qClouds, pv.mClouds);
+    gl.glUniform1f(qCloudTime, pv.mCloudTime);
+    gl.glUniform1f(qSunCloud, pv.mSunCloud);
+    gl.glUniform1f(qLightFlare, pv.mLightFlare);
+    for (int i = 0; i < kPostLights; i++)
+    {
+        gl.glUniform4f(qLightA[i], pv.mLightA[i][0], pv.mLightA[i][1], pv.mLightA[i][2], pv.mLightA[i][3]);
+        gl.glUniform4f(qLightB[i], pv.mLightB[i][0], pv.mLightB[i][1], pv.mLightB[i][2], pv.mLightB[i][3]);
+    }
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     // glpost <png>: the GL post-processed picture (the reference the Vulkan post shot `vkpost` is compared

@@ -3239,9 +3239,12 @@ and the slanted quad).
 | `REG2_3D_CARBLUR=<f>` | blur sigma in source texels on the car paint texture (default 0.55 × scale; `0` turns it off) — the 3D models' car sheet (`UploadCarSheet`); the billboard sprite texture is unblurred since turn 514 |
 | `REG2_3D_CRANEDBG=1` | log the crane's parts/objects after `REG2_3D_TESTCRANE` spawns them |
 | `REG2_3D_DEFDBG=<id>[,<id>…]` | dump the game's object table (sprite type/base, frames, size in cells) for those object ids |
-| `REG2_3D_FLARE=<f>` | lens flare strength in the post pass (default 0.50) |
+| `REG2_3D_FLARE=<f>` | lens flare strength of the sun/moon in the post pass (default 0.50; read every frame since turn 896; the LENS FLARE option off = 0). The flare and the god rays are scaled by `uSunCloud` — how much of the sun the cloud deck leaves visible — so a cloud takes them away with the disc |
+| `REG2_3D_LIGHTFLARE=<f>` | turn 896: the lens flare of the frame's own lights (street lamps, headlights, brake lights, fires): strength multiplier on the kPostLights=6 brightest lights that face the camera (default 1.0, 0 off; the LENS FLARE option off = 0). Each draws a hot core, a halo and two ghosts mirrored through the screen centre, occluded by the depth at the light's own pixel (`dz < z·0.82 − 0.5` — a light sits on its source, so the nearest surface is routinely a cell or two in front of it) |
+| `REG2_3D_FLAREDBG=1` | turn 896: twice a second `[flaredbg] sun uv u v front f | cover c clock t sunCloud s | rays r flare f | lightflare l lights n (of N)`; `=2` also lists each flare light (`uv x y depth z strength s colour r g b size k`) |
+| `REG2_3D_FOGSTEPS=<n>` | turn 896: how many layers `SceneFog` walks the ray in (1..8; default 4, 1 on the low profile; `REG2_FOG_STEPS` in `core.glsl`, substituted by `PortScene::WithCore`) — the A/B of the fog's bank detail against the frame time |
 | `REG2_3D_FRAMELOG=<file>` | one line per 3D frame with that frame's own pass timings |
-| `REG2_3D_GODRAYS=<f>` | god-ray strength in the post pass (default 0.55) |
+| `REG2_3D_GODRAYS=<f>` | god-ray strength in the post pass (default 0.55; read every frame since turn 896): a 20-tap (10 on the low profile) radial march from the pixel toward the sun through the bright sky only (the depth mask is the far plane, so a roof, wall or car between sun and pixel leaves its own shaft), interleaved-gradient jitter per pixel, a weight falling toward the pixel end, the knee at Luma 0.74, gain 1.35; scaled by `uSunCloud` so the rays go behind a cloud with the sun's disc |
 | `REG2_3D_HOLEDBG=1` | per-cell hole/floor fill diagnostics during the bake |
 | `REG2_3D_HOLEVIEW=1` | paint the hole view in the sky shader (debug) |
 | `REG2_3D_LIGHTCOUNT=<n>` | cap the dynamic lights handed to the shader (`1..kFrameLights`; default and ceiling `kFrameLights`) |
@@ -6790,7 +6793,8 @@ tab's root):
   ORIGINAL / FULL, replacing BLOOD and BLOOD EFFECTS.
 - **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; **LIGHTING** MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT
   EFFECTS; **IMAGE** BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING; subpage **EFFECTS**.
-- **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
+- **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, MOTION BLUR, LENS FLARE (turn 896:
+  `kLensFlare`, key `port_lens_flare`), FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
   SCORCH MARKS, DEBRIS, BLAST CLOUD (the old ADVANCED and EXPLOSIONS pages are gone).
 - **WORLD** (`kWorldSettings`, from GAME — turn 485, was under GRAPHICS for a turn): **TIME** TIME OF DAY, CYCLE
   LENGTH, START TIME, CLOCK; **WEATHER** WEATHER only (turn 515: one ON/OFF row; the simulation is fully automatic). Time of day and
@@ -8326,7 +8330,7 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
 - **MODE** (GAME page, top row; `kPreset`, key `gl_preset`, turn 830): CLASSIC / RE-G2 / MODERN / CUSTOM (computed),
   one table `kModeValues[]` with three columns a row (`PresetValue::mValue[3]` = CLASSIC, RE-G2, MODERN): TRUE COLOUR,
   BLOOM, MODERN LIGHTING, TEXTURE FILTER, ANTI-ALIASING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS, AMBIENT OCCLUSION, FIRE
-  EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL/FULL), MOTION BLUR, LIGHTING (DUSK/CYCLE/CYCLE), CLOCK, WEATHER (0/0/1),
+  EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL/FULL), MOTION BLUR, LENS FLARE, LIGHTING (DUSK/CYCLE/CYCLE), CLOCK, WEATHER (0/0/1),
   3D VIEW, CHASE CAMERA, DISTANCE AT SPEED, LOOK AHEAD, HUD STYLE, FONTS, MINIMAP (0/0/1), SPEEDOMETER, DAMAGE FLASH,
   CROSSHAIR, RETICLE, AIM CAMERA, STRAFE ANIMATION, AIM ASSIST, AIM ASSIST RANGE (0/1/2), AIM LEAD (0/0/1), AIM VIEW, 3D SHOTS,
   CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVE ANYWHERE,
@@ -8850,6 +8854,55 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   back with `HsvToRgb` (was: weighted median of one histogram peak step; `WeightedMedianOf` removed). Examples:
   Bug raw 88,51,42 → 129,86,66; Cop Car 182,197,220/34,59,93 → 170,185,203/61,91,137; Tank 49,64,21 → 66,79,34.
   Together with the fold: total detail 54 033 → 52 372 (−1 661).
+
+### Turn 896 — fog in layers, cloud-shape shadows, the sun behind the clouds, sun god rays, the lights' lens flare
+
+- **Volumetric fog** (`core.glsl` `SceneFog`, desktop path): the single midpoint bank sample is gone — the segment is
+  walked in `REG2_FOG_STEPS` layers (4 desktop, 1 low profile), each taking its own density from the height profile
+  at its own point and from the drifting 3D bank noise there, and the in-scattered light is accumulated per layer
+  (`colour·exp(−tau) + Σ dtau·lit`, single scattering) instead of a single cover/tint mix. `lit` is the sky horizon
+  carried 40 % of the surface colour plus the sun's forward lobes; the 6-cell near cut and the far cut (GL only —
+  `uFogFar` is under `#ifndef REG2_VK_UNIFORMS`, the Vulkan frame block has no such cut) are kept. No layer coefficient
+  changed: clear night 0.0024, rain ~0.01, thick fog 0.02, `thick = clamp(uFogDensity·50)` still gates the banks.
+- **Cloud shadows from the cloud's column** (`core.glsl` `SceneCloudField` / `SceneCloudShadow`): the field is split
+  out raw and the shadow marches three layers through the 120..175-cell slab along the sun's ray, each sampling the
+  field where the ray crosses that height and weighing it by the column's top profile the sky's `CloudSample` uses
+  (`top = 0.58 + 0.42·f`), then Beer's law `exp(−0.52·Σ d·prof)` — calibrated so a closed dense column gives the 0.30
+  the old flat `1 − 0.70·d` gave. A dense tall core now darkens deeply, a fringe a little, and a low sun runs through
+  more cloud further from the point (the shadow lengthens and shifts with the cloud's height, not a base footprint).
+  Cost: 3 probes (9 octaves) vs 1 (3 octaves) per sunlit pixel. A/B `REG2_3D_CLOUDSHADOW=0/1` at hour 12, aerial:
+  6.7 % of pixels darker by > 5/255, p95 6.3/255, mean 0.11/255.
+- **The sun and moon behind the clouds** (`pass3d.cpp` `SunCloudVisible`, `CldField`/`CldSample`): a CPU copy of the
+  sky's cloud field (Hash/Noise/CloudBaseField/CloudCoverRange/CloudSample, float32) runs once a frame along the view
+  ray to the sun/moon — the sky's own `sunClear` (92 % from the cloud at the sun's spot, 95 % for a closed deck) times
+  the transmittance of a cloud march through the slab with the sky's own `0.075·dt` coefficient, `SkySteps()` taps.
+  `mSunCloud` goes to the post pass as `uSunCloud` (row 15.z) and scales the sun's god rays and lens flare, so they
+  go behind a cloud with the disc the sky already hides. Measured `[flaredbg]` sunCloud across the day: 0.004 (thick
+  cloud) .. 0.518 .. 1.000 (clear). The moon is the same `uSunDir` at night. Docs note: the shadows on the ground and
+  the disc in the sky were already cloud-gated in the sky shader — the leak was the post pass, which saw only depth.
+- **God rays** (`post.frag.glsl`): 20 taps (10 low profile) with an interleaved-gradient jitter (the 12 fixed taps
+  banded a smooth sky), a weight `1 − 0.55·(i+0.5)/taps` so taps near the sun weigh more, the bright-sky knee lowered
+  from 0.86 to 0.74, gain 0.55 → 1.35; `REG2_3D_GODRAYS` now read every frame (it was a `static const`, so the API's
+  `env` could not A/B it). A/B `REG2_3D_GODRAYS` 0 vs 1.0 at hour 12 (sun clear, cover 0.22): +20/255 at 200 px from
+  the disc, +14..16 at 320..480 px, 0 at the disc itself (already clipped white).
+- **Lens flare from the frame's lights** (`pass3d.cpp` `FillFlareLights` + the `uLightA`/`uLightB` block in
+  `post.frag.glsl`): the kPostLights = 6 brightest of the frame's dynamic lights that face the camera (colour luma >
+  0.35, z > 0.6, inside the screen ±15 %), scored luma·(1+0.6·range)/(1+0.25·z); each gives uv, view depth, strength
+  (luma·0.55) and a halo radius (0.055 + 0.075·range/(z+0.6), 0.05..0.20 screen heights). The shader draws a hot core
+  `exp(−16·dh)·0.9` + halo `exp(−5·dh)·0.55 + exp(−1.8·dh)·0.12` and two ghosts mirrored through the screen centre
+  (`0.62×` warm, `1.18×` cool), occluded by the depth at the light's pixel with a relative tolerance (`dz < z·0.82 −
+  0.5`). A/B `REG2_3D_LIGHTFLARE` 0/1/2 at the night street: the halo appears on a lamp and the ghost of a light at uv
+  (0.93, 0.58) lands at (0.23, 0.45), scaling with the multiplier. `[flaredbg]` prints the picked lights (6 of 256).
+- **The option**: `kLensFlare` — **LENS FLARE** in the GRAPHICS → EFFECTS subpage, right after MOTION BLUR (key
+  `port_lens_flare`, CLASSIC 0 / RE-G2 1 / MODERN 1, translations r2_580..r2_582); off = `uFlare` and `uLightFlare` 0,
+  the god rays stay on their own switch. `port/tools/ui_translations.py check` → 0 problems.
+- **Vulkan**: the `PostFrame` block grew from 15 to 28 rows (`kPostFrameRows`: row 15 clouds/clock/sunCloud/lightflare,
+  rows 16..21 `uLightA[6]`, rows 22..27 `uLightB[6]`), `vk3d.hpp`'s `PostParams::mRows` follows `kPostFrameRows`; the
+  Vulkan frame renders with the new block (renderer=vulkan shot at the night street), the Vulkan sky keeps its own
+  cloud gate.
+- **Cost** (night street 50,95 vsync off, three other sessions' games loaded on the same GPU at the time): `[prof]`
+  passes 3.83–4.20 ms (unchanged — the fog and the post effects are GPU work), fps 58 with `REG2_3D_FOGSTEPS=1` vs 54
+  with 4 under that contention. The 2D top-down view renders unchanged (`uFogDensity` 0 there).
 
 ### Turn 869 — a car's lamp source in front of the nose, closer/lower camera, per-batch GL texture cache
 

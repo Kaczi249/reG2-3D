@@ -308,6 +308,25 @@ int PcfRadius()
     return sRadius;
 }
 
+// Turn 896: how many layers SceneFog walks the ray in (REG2_FOG_STEPS in core.glsl): 4 on a desktop, 1 on the low
+// profile, REG2_3D_FOGSTEPS overrides it for an A/B of the fog's bank detail against the frame time.
+int FogSteps()
+{
+    static const int sSteps = [] {
+        int steps = 4;
+#if defined(__ANDROID__)
+        steps = 1;
+#endif
+        const char* pSwitch = getenv("REG2_3D_FOGSTEPS");
+        if (pSwitch && *pSwitch)
+        {
+            steps = atoi(pSwitch);
+        }
+        return steps < 1 ? 1 : (steps > 8 ? 8 : steps);
+    }();
+    return sSteps;
+}
+
 int CloudShadowOn()
 {
     static const int sOn = [] {
@@ -348,7 +367,9 @@ std::string WithCore(const std::string& body)
         std::string core(kCoreGlsl);
         ReplaceAll(core, "REG2_PCF_RADIUS", std::to_string(PcfRadius()));
         ReplaceAll(core, "REG2_CLOUD_SHADOW", std::to_string(CloudShadowOn()));
-        return core;
+        // The fog's layer count is a #define the core already carries a fallback for (4, the Vulkan value), so the
+        // device's own count is put in front of it instead of being replaced into the #ifndef.
+        return "#define REG2_FOG_STEPS " + std::to_string(FogSteps()) + "\n" + core;
     }();
     std::string out(body);
     out.replace(at, strlen("SCENE_CORE"), sCore);

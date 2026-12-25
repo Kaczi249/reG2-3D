@@ -434,10 +434,12 @@ bool ModelCaptureArmed();
 void CaptureReflectionFrame();
 void PumpModelShots();
 
-// V4: the post pass's inputs — 15 vec4 rows in the order of the PostFrame block (vulkan3d/post_frame.glsl), the same
-// numbers the GL post program is handed. The focus distance is the value the frame passes to PostProcess. Row 14
-// (turn 586) carries the bloom strength and the FXAA switch.
-constexpr int kPostFrameRows = 15;
+// V4: the post pass's inputs — the vec4 rows in the order of the PostFrame block (vulkan3d/post_frame.glsl), the
+// same numbers the GL post program is handed. The focus distance is the value the frame passes to PostProcess. Row
+// 14 (turn 586) carries the bloom strength and the FXAA switch; turn 896 added row 15 (cloud state, the sun through
+// the clouds and the light-flare strength) and rows 16..27 (the kPostLights lens-flare lights, A then B).
+constexpr int kPostFrameRows = 28;
+constexpr int kPostLights = 6;
 void SetPostFocus(float focusDistance);
 void GetPostFrameValues(float pRows[kPostFrameRows][4]);
 

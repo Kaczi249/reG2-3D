@@ -357,12 +357,21 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
 
 // The fog is a volume the ray walks through, not a distance ramp: the same in every pass, so a model and the
 // tiles behind it disappear into the same air. uFogDensity is the whole of it: a uniform haze plus a ground layer
-// whose density falls off with height, exp(-k (y - base)), so its optical depth along the segment is the closed-form
-// integral of that curve (the mean density the ray crosses); drifting banks (value noise on the segment, on the
-// cloud clock's wind) thicken and thin the layer; and the sun scatters into it — a forward lobe in the view-sun
-// angle — so the haze glows towards the sun and the far end of a street fades into lit air.
+// whose density falls off with height, exp(-k (y - base)); drifting banks (3D value noise on the cloud clock's
+// wind) thicken and thin the layer; and the sun scatters into it — a forward lobe in the view-sun angle — so the
+// haze glows towards the sun and the far end of a street fades into lit air.
+// Turn 896: the segment is walked in four layers and each one takes its own density (the height profile there and
+// the bank noise at that point, which also moves in the height coordinate), so the near bank is thick and the
+// same bank far down the street is thin, the layers parallax as the camera moves, and the ground layer hugs the
+// street instead of being one mean over the whole ray. The in-scattered light of each layer is accumulated with
+// its own optical depth (single scattering: colour * exp(-tau) + sum(dtau * lit)).
 // Every term is proportional to uFogDensity: the top-down view passes 0 (its own haze is the game's cloud sprites,
 // port/src/weather.cpp), so it reads the very colours it did, and the 3D pass's weather sets it (pass3d.cpp).
+// The layers the ray is walked in: four on a desktop, one on the low profile; REG2_3D_FOGSTEPS overrides it for
+// an A/B of the bank detail against the frame time (scene_shader.cpp WithCore substitutes the count).
+#ifndef REG2_FOG_STEPS
+#define REG2_FOG_STEPS 4
+#endif
 float SceneFogHash(vec3 p)
 {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -399,26 +408,49 @@ vec3 SceneFog(vec3 colour, vec3 world)
   const float kFogBase = 2.0;   // the street: a block's ground tile
   const float kFogFall = 0.55;  // the ground layer halves about every 1.3 cells up
   const float kFogShare = 0.55; // the density's share in that layer; the rest is uniform haze
-  float e0 = exp(-kFogFall * max(uEye.z - kFogBase, 0.0));
-  float dy = ray.z;
-  float mean = abs(kFogFall * dy) < 1e-3 ? e0 : e0 * (1.0 - exp(-kFogFall * dy)) / (kFogFall * dy);
-  mean = clamp(mean, 0.0, 1.5);
   // The banks read only once there is fog: the clear sky's haze stays smooth.
   float thick = clamp(uFogDensity * 50.0, 0.0, 1.0);
-  float bank = 1.0;
-  if (thick > 0.01)
-  {
-    vec3 p = (uEye + ray * 0.55) * vec3(0.30, 0.60, 0.30) + vec3(uCloudTime * 0.42, uCloudTime * 0.15, 0.0);
-    float n = SceneFogNoise(p) * 0.62 + SceneFogNoise(p * 2.3 + vec3(11.0, 3.0, 7.0)) * 0.38;
-    bank = mix(1.0, 0.30 + 1.70 * n, thick);
-  }
-  float tau = max(uFogDensity * ((1.0 - kFogShare) * max(dist - 6.0, 0.0) + kFogShare * mean * bank * dist), 0.0);
-  float cover = 1.0 - exp(-tau);
-  vec3 tint = mix(uSkyColour, colour, 0.45);
+  // The light the air scatters: the sky's horizon carried a little of the surface's own colour, and the sun's
+  // forward lobes (the haze glows towards the sun and the far end of a street fades into lit air). One colour for
+  // the whole ray — the phase depends on the view direction, which a straight ray keeps.
   float cosSun = max(dot(dir, uSunDir), 0.0);
   float glow = (0.55 * pow(cosSun, 6.0) + 1.05 * pow(cosSun, 40.0)) * thick;
-  tint += uSunColour * (glow * max(uSunStrength, 0.0) * uModern);
-  return mix(colour, tint, clamp(cover, 0.0, 1.0));
+  vec3 lit = mix(uSkyColour, colour, 0.40) + uSunColour * (glow * max(uSunStrength, 0.0) * uModern);
+  // Nothing fogs within six cells of the eye: the character, the weapon and the wall next to the lens stay clear.
+  const float kFogStart = 6.0;
+  float span = max(dist - kFogStart, 0.0);
+  float tau = 0.0;
+  vec3 acc = vec3(0.0);
+  if (span > 0.0)
+  {
+    const int kFogSteps = REG2_FOG_STEPS;
+    float stepLen = span / float(kFogSteps);
+    for (int i = 0; i < kFogSteps; i++)
+    {
+      float t = kFogStart + stepLen * (float(i) + 0.5);
+      vec3 p = uEye + dir * t;
+      float dens = (1.0 - kFogShare) + kFogShare * min(exp(-kFogFall * max(p.z - kFogBase, 0.0)), 1.5);
+      if (thick > 0.01)
+      {
+        vec3 q = p * vec3(0.30, 0.60, 0.30) + vec3(uCloudTime * 0.42, uCloudTime * 0.15, 0.0);
+        float n = SceneFogNoise(q) * 0.62 + SceneFogNoise(q * 2.3 + vec3(11.0, 3.0, 7.0)) * 0.38;
+        dens *= mix(1.0, 0.30 + 1.70 * n, thick);
+      }
+      float dtau = uFogDensity * dens * stepLen;
+      tau += dtau;
+      acc += lit * dtau;
+    }
+  }
+  vec3 outColour = colour * exp(-tau) + acc;
+#ifndef REG2_VK_UNIFORMS
+  // The GL far cut (WorldFarCut, a phone's reach): the Vulkan frame block has no such uniform and draws no cut.
+  if (uFogFar > 0.0)
+  {
+    float cut = smoothstep(uFogFar * 0.80, uFogFar, dist);
+    outColour = mix(outColour, uSkyColour, cut);
+  }
+#endif
+  return outColour;
 #endif
 }
 
@@ -626,7 +658,9 @@ float SceneCloudNoise(vec2 p)
   return mix(mix(SceneCloudHash(i), SceneCloudHash(i + vec2(1.0, 0.0)), u.x),
              mix(SceneCloudHash(i + vec2(0.0, 1.0)), SceneCloudHash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
-float SceneCloudDensity(vec2 p, float time, int octaves)
+// The raw field (0..1, before the cover mapping): the sky's CloudBaseField and this must stay in step. The shadow
+// below reads it too — the field's own value is what gives a cloud its height (a dense core stands taller).
+float SceneCloudField(vec2 p, float time, int octaves)
 {
   vec2 q = (p + vec2(2.8, 0.92) * time) * (1.0 / 150.0);
   q += vec2(sin(time * 0.22 + q.y * 1.7), cos(time * 0.19 + q.x * 1.6)) * 0.20;
@@ -640,24 +674,50 @@ float SceneCloudDensity(vec2 p, float time, int octaves)
     q = mat2(0.8, 0.6, -0.6, 0.8) * q * 2.03 + vec2(17.3, 9.1);
     a *= 0.5;
   }
-  float f = norm > 0.0 ? v / norm : 0.5;
+  return norm > 0.0 ? v / norm : 0.5;
+}
+float SceneCloudDensity(vec2 p, float time, int octaves)
+{
+  float f = SceneCloudField(p, time, octaves);
   float cover = clamp(uCloudCover, 0.0, 1.0);
   float lo = mix(0.74, 0.20, cover);
   float hi = lo + mix(0.14, 0.12, cover);
   return smoothstep(lo, hi, f);
 }
 // How much of the sun a cloud takes away at a world point: 1 = full sun. The point is carried along the sun's
-// own direction up to the cloud plane (120 cells up), and the density there is the shadow.
-// The cloud's own shadow on the ground costs three octaves of noise (twelve sin/fract pairs) for every pixel the
-// sun reaches; a phone skips it (WithCore substitutes REG2_CLOUD_SHADOW 0) and the cloud stays in the sky.
+// own direction up through the cloud slab (120..175 cells up, the sky's kCloudBase / kCloudThick) and the cloud
+// there is integrated in three layers: each layer samples the field where the ray crosses that height and weighs
+// it by the column's own shape — the top the sky's CloudSample gives a cloud (0.58 + 0.42 f), so a dense core
+// stands taller than the fringe beside it. Beer's law over the column: thick cores darken the ground deeply, thin
+// edges only a little, and a low sun runs through much more cloud, so the shadow lengthens and shifts with the
+// cloud's height instead of a single flat footprint at the base.
+// It costs three field probes (nine octaves) for every pixel the sun reaches; a phone skips it (WithCore
+// substitutes REG2_CLOUD_SHADOW 0) and the cloud stays in the sky.
 #if REG2_CLOUD_SHADOW
 float SceneCloudShadow(vec3 world, vec3 sunDir, float time)
 {
   if (sunDir.z < 0.06 || uCloudCover < 0.03) { return 1.0; }
-  float t = (120.0 - world.z) / sunDir.z;
-  if (t < 0.0) { return 1.0; }
-  float d = SceneCloudDensity(world.xy + sunDir.xy * t, time, 3);
-  return 1.0 - 0.70 * d;
+  const float kCloudBase = 120.0;
+  const float kCloudThick = 55.0;
+  float tBase = (kCloudBase - world.z) / sunDir.z;
+  if (tBase < 0.0) { return 1.0; }
+  float cover = clamp(uCloudCover, 0.0, 1.0);
+  float lo = mix(0.74, 0.20, cover);
+  float hi = lo + mix(0.14, 0.12, cover);
+  float od = 0.0;
+  for (int i = 0; i < 3; i++)
+  {
+    float h = (float(i) + 0.5) / 3.0;
+    vec2 p = world.xy + sunDir.xy * (tBase + h * kCloudThick / sunDir.z);
+    float f = SceneCloudField(p, time, 3);
+    float d = smoothstep(lo, hi, f);
+    float top = 0.58 + 0.42 * smoothstep(0.18, 0.62, f);
+    float prof = smoothstep(0.0, 0.15, h) * (1.0 - smoothstep(top - 0.42, top, h));
+    od += d * prof;
+  }
+  // A closed dense column's three layers add up to ~2.35; exp(-0.52 * 2.35) = 0.30 is the 70 % the old flat
+  // footprint took away at full density.
+  return exp(-0.52 * od);
 }
 #else
 float SceneCloudShadow(vec3 world, vec3 sunDir, float time) { return 1.0; }

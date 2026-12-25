@@ -1196,6 +1196,48 @@ one), the smiley and the Z badge render as models and turn. Evidence:
 `mUncollectedTokens` (index 50; `Object_5C::CreateObject` refuses a token past the array), so the plaque was
 checked with a temporary `mUncollectedTokens[0] = true` reset that is not in the tree.
 
+## Turn 896 — fog walked in layers, cloud shadows from the cloud's column, the sun behind the clouds, sun god rays and the lights' lens flare
+
+- **Date:** 2026-12-25
+- **Area:** renderer
+- **Files:** `port/3D/shader/core.glsl`, `port/3D/shader/post.frag.glsl`, `port/3D/pass3d.cpp`, `port/3D/pass3d.hpp`,
+  `port/3D/scene_shader.cpp`, `port/3D/vulkan3d/post_frame.glsl`, `port/3D/vk3d.hpp`, `port/src/settings.cpp`,
+  `port/src/settings.hpp`
+- **Verified:** `sh tools/build3d.sh` green (GL text header + all Vulkan SPIR-V); GL and Vulkan 3D frames and the 2D view render;
+  `python3 port/tools/ui_translations.py check` 0 problems; `[flaredbg]` numbers below.
+
+**Problem.** The fog was one midpoint bank sample over a closed-form height integral (it read as a flat veil); the cloud
+shadows were one footprint sample at the cloud base (`1 − 0.70·d`) with no relation to a cloud's height or density; the
+post pass's god rays were a faint 12-tap march (and their strength was a `static const`, so it could not be A/B'd), and
+the sun's lens flare and rays ignored the clouds entirely — only the sky shader hid the disc. There was no lens flare from
+the frame's own lights and no option for one.
+
+**Fix.**
+- `core.glsl` `SceneFog`: the segment is walked in `REG2_FOG_STEPS` layers (4 desktop, 1 low profile, `REG2_3D_FOGSTEPS`
+  overrides; `PortScene::WithCore` prepends the device's `#define`), each layer taking the height profile and the 3D
+  bank noise at its own point, with single-scattered light accumulated per layer (`colour·exp(−τ) + Σ dτ·lit`); the far
+  cut is under `#ifndef REG2_VK_UNIFORMS` (the Vulkan block has no cut).
+- `core.glsl` `SceneCloudField` (raw field) + `SceneCloudShadow`: three layers through the 120..175-cell slab along the
+  sun's ray, each weighted by the column's own top profile (`0.58 + 0.42·f`, the sky's `CloudSample` curve), Beer's law
+  `exp(−0.52·Σ d·prof)` calibrated to the old 0.30 at full density.
+- `pass3d.cpp` `SunCloudVisible` + `CldField/CldSample/CldDensity` (CPU float copy of the sky's cloud field): the sky's
+  `sunClear` × the transmittance of a `SkySteps()` march through the slab at the sun's own ray; `mSunCloud` → `uSunCloud`
+  (Vulkan row 15.z) scales the post pass's sun flare and god rays.
+- `post.frag.glsl`: god rays 20 taps (10 low), interleaved-gradient jitter, sun-side weighting, knee 0.86 → 0.74, gain
+  0.55 → 1.35, `REG2_3D_GODRAYS` read every frame; new light-source flare (`uLightA/uLightB`, 6 lights from
+  `FillFlareLights`): core + halo + two ghosts mirrored through the screen centre, occluded by the depth at the light's
+  own pixel (`dz < z·0.82 − 0.5`).
+- `settings`: **LENS FLARE** (`kLensFlare`, `port_lens_flare`, EFFECTS subpage after MOTION BLUR, CLASSIC 0 / RE-G2 1 /
+  MODERN 1, `r2_580..r2_582`), `PortSettings::LensFlare()` → `uFlare` and `uLightFlare`.
+- Vulkan `PostFrame` 15 → 28 rows (`kPostFrameRows`, `PostParams::mRows[kPostFrameRows][4]`).
+
+**Measured.** Cloud shadow A/B `REG2_3D_CLOUDSHADOW` 0/1 at hour 12 aerial: 6.7 % of pixels darker by > 5/255, p95
+6.3/255. `[flaredbg] sunCloud` 0.004 (thick cloud) .. 0.518 .. 1.000 (clear). God rays A/B `REG2_3D_GODRAYS` 0 vs 1.0 at
+hour 12: +20/255 at 200 px from the disc, +14..16 at 320..480 px. Light flare A/B `REG2_3D_LIGHTFLARE` 0/1/2: the ghost
+of a light at uv (0.93, 0.58) lands at (0.23, 0.45), scaling with the multiplier; 6 of 256 lights picked. Night street
+(50,95 vsync off, three other games on the shared GPU): `[prof]` passes 3.83–4.20 ms unchanged; fps 54 (4 fog layers)
+vs 58 (1 layer).
+
 ## Turn 895 — the jump and the vault over a car: the body is lifted and tucked, so it clears the car instead of going through it
 
 - **Date:** 2026-12-25
