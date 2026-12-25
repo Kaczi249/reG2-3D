@@ -4714,11 +4714,15 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
                      roof_half * 0.36)
             sign_z = roof_z0 + (roof_z1 - roof_z0) * clamp(float(share), 0.06, 0.94)
             sign_len = clamp(float(sign.get("len") or 0.0) * length, length * 0.03, length * 0.10)
-            rows = [(sign_z - sign_len * 0.5, -hw, hw), (sign_z + sign_len * 0.5, -hw, hw)]
-            add_deck_plate(rows, lambda x, z: roof_at(z, x), ROOFSIGN, raise_top=0.020, columns=6)
+            # Turn 858 (P2): the sign is a lit roof light standing on a thin dark foot that follows the roof's own
+            # curve (`add_roof_pad`), not a flat 20 mm plate laid on it — a plate read as a slab of wood on the roof
+            # in the 3/4 views, where a taxi's roof light is a rounded lens.
+            foot = add_roof_pad(0.0, sign_z, hw + 0.004, sign_len * 0.5 + 0.004, 0.0030, TRIM,
+                                lambda x, z: roof_at(z, x), columns=6, z_rows=BODY.roof_zs)
+            add_roof_pod(0.0, sign_z, hw, sign_len * 0.5, foot, 0.017 if hw < 0.07 else 0.021, ROOFSIGN)
         else:
             # A low roof light, not a crate: the old 6 cm box put the taxi above pedestrian height on its own.
-            box((0.0, roof_top + 0.018, centre_z), (width * 0.20, 0.032, length * 0.05), ROOFSIGN)
+            box((0.0, roof_top + 0.014, centre_z), (width * 0.20, 0.024, length * 0.05), ROOFSIGN)
         return
     if style == "medicar":
         # The coachbuilt ambulance's roof furniture (the user's reference sheet, turn 789): a pair of red beacons on
@@ -4786,14 +4790,19 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
         bar_z = roof_z0 + (roof_z1 - roof_z0) * beacon_share
         bar_half = max(0.03, roof_half * 0.92)
         bar_len = max(0.045, length * 0.055)
-        box((0.0, roof_top + 0.011, bar_z), (bar_half * 2.0, 0.022, bar_len), TRIM)
+        # Turn 858 (P2): a rounded lightbar — the mounting bar is a pad following the roof's own crown, the two
+        # lenses are rounded pods (`add_roof_pod`, the same lens the Cop Car and the fire engine wear) and the
+        # divider a slim tube, instead of four boxes stacked on each other (the Medicar and the SWAT Van).
+        flat = lambda x, z: roof_at(z, x) if roof_at is not None else roof_top
+        yb = add_roof_pad(0.0, bar_z, bar_half, bar_len * 0.5, 0.010, TRIM, flat, columns=8)
         lens_half = max(0.012, bar_half * 0.46)
         lens_h = 0.028
-        lens_y = roof_top + 0.022 + lens_h * 0.5
         lens_len = bar_len * 0.84
-        box((-(lens_half + 0.004), lens_y, bar_z), (lens_half, lens_h, lens_len), BEACON_RED)
-        box((lens_half + 0.004, lens_y, bar_z), (lens_half, lens_h, lens_len), BEACON_BLUE)
-        box((0.0, lens_y - 0.001, bar_z), (0.008, lens_h * 0.86, lens_len), CHROME)
+        for side, material in ((-1.0, BEACON_RED), (1.0, BEACON_BLUE)):
+            add_roof_pod(side * (lens_half + 0.004), bar_z, lens_half, lens_len * 0.5, yb + 0.0004, lens_h,
+                         material)
+        tube((0.0, yb + 0.006, bar_z - lens_len * 0.42), (0.0, yb + 0.006, bar_z + lens_len * 0.42), 0.006,
+             CHROME, sides=6)
         return
     if style == "fire":
         # The hose bed (the user's reference sheet, turn 793): the sprite's own top-down drawing of the deck is a
@@ -5692,7 +5701,11 @@ def side_door_seams():
 def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0030, steps=6, top=None, bottom=None):
     """The panel gaps at each side door's two ends: a slim dark line down the flank from the sill to the belt.
     The doors are faces of the body itself (there is no separate door panel to see), so the seam is what says where
-    the door is — the art draws the same line."""
+    the door is — the art draws the same line.
+
+    The offset is the clearance a detail needs from the wall's own surface, and on a twisted loft quad the wall's
+    kink runs diagonally through the seam's 3.6 mm width: read at 0.6 mm the seam cut the paint on 13 of the 83 cars
+    (240 pairs), at 1.8 mm on 2 (car_017 25, car_041 8) — so the 3 mm of turn 858 stands (measured, R3 rejected)."""
     if skipped("seams"):
         return
     for side, z, seam_w in side_door_seams():

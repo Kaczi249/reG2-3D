@@ -2954,3 +2954,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `ceil(tracked/period)`; `deferred 9 z 13`, `drawn 4`), anty-alias specular z przechyłu reliefu
   (`bumpDev` skaluje gloss), przełączniki `REG2_3D_TILESPEC=0` / `REG2_3D_ENVCUBE=0`; zmierzone: brak migotania w
   statycznej klatce (0.4/255), fps 54/52 bez `shot`, GPU 100 % zajęte przez inne sesje.
+- 858: P2 pierwszy kawałek — znak taksówek (51, 56) i belka SWAT Vana (52) jako zaokrąglone światła
+  (`add_roof_pad` + `add_roof_pod` + rurka); bevel `box()` odrzucony (+49 752 tri / +16 212 sliverów), szwy drzwi
+  na 0,6 mm odrzucone (13 aut, 240 par). 3/83 modeli zmienione; carcheck 83/0, `--intersect` 44, `--overlaps` 376,
+  `--slivers` 20 608, flota 553 359 tri.

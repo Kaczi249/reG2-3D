@@ -97,6 +97,12 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    `arch_lip_faces`): w 047 to 606 quadów (~28 % ścianek: chrom 320, próg 142, usta łuku 96, szczeliny drzwi 48) i
    96 ścian `box()`. Docelowo: pasy wycięte z własnej ściany loftu (albo zadane w sekcji), zderzaki/lampy jako
    wyprofilowane powierzchnie zamiast prostopadłościanów; pełniejsze łączenie w jedną siatkę per materiał.
+   **Stan po t858:** największe kloce dachowe przerobione na zaokrąglone światła — taksówki (51, 56:
+   `add_roof_pad` + `add_roof_pod` zamiast 20 mm płyty) i SWAT Van (52: zaokrąglony pałąk + 2 pody + chromowana
+   rurka zamiast 4 pudełek). Bevel `box()` zmierzony i **odrzucony** (+49 752 tri, +16 212 sliverów floty za
+   niewidoczne 1,6 mm); szwy drzwi na równo (0,6 mm) też odrzucone (13 aut / 240 par — skos skręconego czworokąta
+   loftu). Zostaje: zderzaki/lampy jako wyprofilowane powierzchnie (już D-sekcja), lusterka, tablice, grille,
+   pływające pasy (chrom, próg).
 3. **P3 — pusty środek — ZROBIONE w t836.** `door_interior` w `build_tractor` (63, 64: ciemny shell za oboma
    drzwiami kabiny, od `cab_bottom` do `belt` minus 2 cm, podłoga na `loft_bottom_at(cab_used)`, przerwy na
    pierścieniach `cab_ring_z`) i w `build_tank` (54: shell za oboma włazami `hatch`, od `door_y0` do `0.88 *
@@ -12687,4 +12693,42 @@ smooth roofs, the lightbar, the taxi sign and the ribs sit on them.
   ±crown_half and centre), so it cannot sculpt a relief anyway, and the grid's centre column carries the art's broad
   bonnet highlight (Bug rows 1..6: +0.77..+0.99) which a 4-px high pass does not remove on a narrow dome → left as
   they are.
+
+### Turn 858 — P2 (first slice): the taxis' roof sign and the SWAT Van's lightbar are rounded lights, not boxes; the box chamfer measured and refused
+
+The plan's P2 (the review's "the models read as Quake brushes"): the parts built as `box()` — a plate, a lens, a
+bar — read as raw cubes wherever they are big enough to see. This turn reshaped the two biggest of them on the
+roof and measured the rest.
+
+**The taxis' roof sign (51 Taxi Xpress, 56 Taxi).** It was `add_deck_plate(..., raise_top=0.020)` — a flat 20 mm
+slab laid on the crown — and in the 3/4 views read as a plank. Now it stands like the roof light it is: a thin dark
+foot that follows the roof's own curve (`add_roof_pad`, 3 mm, `z_rows=BODY.roof_zs`) and a rounded lens on it
+(`add_roof_pod`: four shrinking rings, the same pod the Cop Car's lenses and the fire engine's beacons use). The
+fallback (no measured sign) box also went from 32 mm to a 24 mm low light. 51: 6 974 → 6 986 tris, 56: 5 414 →
+5 458.
+
+**The SWAT Van's lightbar (52).** Four stacked boxes (mounting bar, two lens boxes, a chrome divider) became a
+rounded bar: `add_roof_pad` mount on the roof crown (8 columns → lens pods before), a red and a blue
+`add_roof_pod` lens, and a slim chrome `tube` between them. 52: 5 482 → 5 564 tris. (The Medicar has its own roof
+furniture — beacons on chrome bases and a siren — and was already rounded, turn 789.)
+
+**`box()` chamfer — measured and refused.** A 45° chamfer on every `box()` face (`BOX_BEVEL` 1.6 mm capped at 30 %
+of the smallest half extent; 6 faces → 26: 24 shared points, six inset faces, 12 edge bevels, 8 corner tris) built
+clean on 4 test cars and the fleet `--intersect` stayed 44 on 3 cars, and `--overlaps` even fell 376 → 331 (−45:
+the coplanar faces of neighbouring plates) — but the cost is out of proportion: **+49 752 triangles** on the fleet
+(553 221 → 602 973, +9 %) and `--slivers` 20 608 → **36 820** (+16 212: a bevel strip on a 6 mm plate is a
+100 mm × 2 mm needle by the audit's own definition). Restricting the chamfer to blocks ≥ 14 mm thick left one box a
+car chamfered (car_000 +32 tris, +24 slivers) — no visible gain. So the chamfer is **not** kept; the general "box →
+mesh" work is per-part modelling (the two roof fittings above), not a blanket bevel.
+
+**`add_door_seams` flush — also measured and refused (R3).** The seam ribbon ran 3.0 mm proud of the flank; sunk to
+0.6 mm it cut the paint on **13 of the 83 cars** (240 pairs) and at 1.8 mm on 2 (car_017 25, car_041 8) — a
+twisted loft quad's diagonal kink runs through the seam's 3.6 mm width faster than the ribbon's own chord. Left at
+3.0 mm (the reasoning is in the function's docstring now).
+
+**Numbers (3 of the 83 models changed — every other glb is byte-identical to t857).** `carcheck.py` **83 / 0**
+(plan mean 0.9571, min 0.9047, max 0.9886 — unchanged); `--intersect` **44 pairs on 3 cars** (17: 16, 22/30: the
+door pairs); `--overlaps` **376** (unchanged); `--slivers` **20 608** (unchanged); `--doubles` **0**. Fleet
+553 221 → **553 359 triangles**, 458 857 → **458 969 vertices**. Sheets 51 / 56 / 52: the sign and the lightbar
+read as lenses on mounts, the bodies otherwise unchanged.
 

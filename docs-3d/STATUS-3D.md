@@ -30234,3 +30234,15 @@ sat inside the walls — and the V key could not get out of it for the ride.
 - **Left alone**: the map's own flashing lamps (`mOnTime`/`mOffTime`, turn 390 — original game behaviour) and the far
   cascade's model shadows (redrawn when the 4-cell box steps; the near cascade covers ±25.6 cells fully and the 3D
   view draws models only ~18 cells past its view box).
+
+## Turn 858 — P2 first slice: the taxi roof sign and the SWAT Van lightbar are rounded lights; box chamfer and flush seams measured and refused
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The taxis' roof sign (51, 56) was a flat 20 mm `add_deck_plate` slab;
+now a 3 mm dark foot following the roof (`add_roof_pad`) with a rounded `add_roof_pod` lens on it (the fallback box
+went 32 → 24 mm). The SWAT Van's lightbar (52) was four stacked boxes; now an `add_roof_pad` mount, two
+`add_roof_pod` lenses and a slim chrome tube. Measured and refused: a 45° chamfer on every `box()` — clean
+intersections and `--overlaps` 376 → 331, but +49 752 triangles and `--slivers` 20 608 → 36 820 (a 6 mm plate's
+bevel is a 100 × 2 mm needle), and at a ≥ 14 mm gate only one box a car; and the door seams sunk from 3.0 to 0.6 mm
+(13 cars, 240 paint/trim pairs; 1.8 mm: 2 cars) — left at 3.0 mm. 3 of 83 models changed: carcheck 83 / 0 (plan
+0.9571), `--intersect` 44 on 3 cars, `--overlaps` 376, `--slivers` 20 608, `--doubles` 0; fleet 553 359 tri /
+458 969 vert.
