@@ -28189,3 +28189,139 @@ Linux runs (API 4770–4772, `TESTMODEL=1 TESTPEDMODEL=158 TESTPED=25 TESTDIST=0
 (`TESTWEAPON=2 TESTWEAPONMODEL=1 TESTREST=1`) hangs at the thigh, the same body with `TESTATTACK=1` raises it level in
 both hands, the shotgun with `TESTWEAPONMODEL=6 TESTWALK=0.9` walks with it low and pointing at the road;
 `[models3d] 139 models, 631 966 triangles, 0 failed`.
+
+## Turn 804 — plan: 3D shots, settings review, MODE (CLASSIC / MODERN)
+
+Plan only, nothing coded yet (the user asked for the plan first). Three parts: why the shots fly on one plane and the
+design for 3D shots in the TPP view; the audit of the settings and the ones missing; the pages' grouping and the MODE
+switch.
+
+### 1. Why the shots fly on one plane
+
+- `Weapon::spawn_bullet` (`Source/Weapon.cpp:231`) starts the bullet at `mpPed->get_cam_z()` — the ped sprite's z, i.e.
+  its feet — and gives it `SetMovementVector(speed)`, a horizontal polar vector (mSpeed, mAngle). There is no vertical
+  component anywhere in a shot: every caller passes `get_cam_z()` (`pistol`, `smg`, the five shotgun pellets,
+  `dual_pistol`, the ped weapons).
+- The bullet templates are flat: `CodeObjectTemplate(254, …)` in `Source/ObjectDefinitions.cpp:52` (the shots 254
+  machine_gun_bullet, 265 pistol_bullet, 192/193 shotgun, 154 invisible) have `uses_3d_movement = 0`, width/height/depth = 0
+  and `uses_bullet_walls = 1`. With `mUses3dMovement == 0` `Object::UpdatePhysicsAndMovement` (`Source/Object_5C.cpp:1747`)
+  takes `IntegrateHorizontalMovementAndCollisions` (:1264), which moves x/y only and never reads `mZSpeed`. The 3D
+  integrator that would use it exists already (`IntegrateMovementAndCollisions`, :1059, with
+  `HandleSpriteGroundAndCollision`/`Simple`/`ZCollision` at :788/:856/:910).
+- The hit test is z-slabbed: the bullet's probe is `AllocCollisionShape(mWidth, kFP16Quarter_706CF4 = 0.25, mDepth)` with
+  width and depth 0, and a ped's box is `gDummyZ = 0.25` deep (`Source/Ped.cpp:148`) → z ∈ [pedZ − 0.125, pedZ + 0.125].
+  A shot only ever touches a body on the shooter's own floor: two bodies on different levels of a ramp, a bridge or a
+  roof can never hit each other, whatever the reticle says.
+- The engine's wall test is already 3D — `Sprite::CheckSpriteMovementRegion` → `IsMovementRegionBlocked(x, y, z, …)`
+  takes z and the bullets carry `uses_bullet_walls = 1` (region 2048). Only the vertical motion is missing.
+- What turn 775 added is a workaround, not flight: `PortTwinStick::VerticalAssist` (`port/src/twin_stick.cpp:1138`) — a
+  locked body ≥ 0.30 cells off the shooter's level within 16 cells takes the shot as an instant hit
+  (`HandlePedObjectHit`) and the bullet is removed. It covers only the aim assist's lock point: no free aim, no car, no
+  pellet spread, nothing for a body walking off.
+
+### 2. 3D shots in the TPP view — the design
+
+New module `port/src/shot3d.cpp/.hpp`, hooked from `spawn_bullet` in place of `VerticalAssist`:
+
+- `PortShot3D::Register(Ped* pShooter, Object* pBullet)` right after `SetMovementVector`: the player on foot only
+  (`pShooter == OnFootPed()`), the 3D view in TPP only (`PortFrame3D::TppActive()`), the new 3D SHOTS setting on. The
+  registered types are the gun shots (254, 265, 192, 193, 154 and the ped `weapon_bullet_model` ones); the flame segment
+  195 and the debug 198 are left alone. A fixed array of 16 records (bullet + sprite pointer, start x/y/z, horizontal
+  speed from `mDefinition->mSpeed`, vz, age) — the bullet pool is far smaller.
+- Vertical speed: the target is the aim assist's eased lock point with its lead (`TppAimTarget`, `TppAimYaw`) when a
+  body is locked, else the camera's own ray through the reticle at the shot's range — free aim in TPP then climbs and
+  descends with the aim pitch instead of only turning. `vz = (targetZ − zStart) · speed / horizontalDistance`, clamped
+  to ±`kShotMaxSlope` (1.2, ~50°) so a shot never dives straight down.
+- Each logic step (an `AfterStep` hook in the existing `PortFrameLoop::AfterStep`/`PortRunGameFrame` chain): every live
+  record writes the sprite's z with `set_xyz_lazy(x, y, z + vz · dt)`, and the engine's own collision does the rest — the
+  ped/car box z slab, `HandlePedObjectHit`, the ground and z-collision of the 3D integrator, `CheckSpriteMovementRegion`
+  for a wall (the shot still dies on a wall, now also on a slope or a raised kerb). Lifetime: the record is dropped when
+  the bullet is gone (`RequestRemoval`, a null game object, a reused pool slot — the sprite pointer is compared) or
+  after 2 s.
+- The instant hit of `VerticalAssist` goes away with 3D SHOTS on; with it off the old behaviour stays (the game's flat
+  bullets + the instant hit), so no setup regresses.
+- Kills and checks: `REG2_3D_SHOT3D=0` for the A/B, `state` gains `shot3d=1`, the `aim` reply prints the record's
+  `shotz=`/`shotvz=`. Hidden run (`REG2_3D_GIVEWEAPON=1`, a warp to a ramp or a bridge on foot, a lock on an off-level
+  ped): before the flight stays in the shooter's slab, after the z climbs and the hit lands at the body's own height,
+  and a wall in the way still eats the shot.
+
+### 3. Settings review — what is missing
+
+The audit (93 ids, 6 pages, 5 subpages) found these gaps:
+
+| new id | key | values | default | gates |
+|---|---|---|---|---|
+| `kAimAssist` | `port_aimassist` | OFF / ON | ON | `ResolveAimedPed`'s lock in `port/3D/frame3d.cpp` (replaces `REG2_3D_NOAIMASSIST`); pad-only + aiming stays as it is |
+| `kAimAssistRange` | `port_aimassist_range` | CLOSE / NORMAL / FAR | NORMAL | scales `kAimKeepRange` 13 cells and `kAimKeepAngle` 0.34 rad (×0.7 / ×1.0 / ×1.4) |
+| `kAimLead` | `port_aimlead` | OFF / ON | ON | `AimLeadSpeed`/`ShotLead` — the lead of the shot at a moving body |
+| `kAimView` | `port_aimview` | OFF / ON | ON | the shoulder aim camera (turn 779's `sAimCam`: boom −22 %, lens −16 %, right shoulder 0.13, 18 ms look); OFF keeps the plain chase camera while aiming |
+| `kShot3D` | `port_shot3d` | OFF / ON | ON | the 3D shot flight of section 2 |
+
+Each one needs the six places every setting has: the id in `port/src/settings.hpp`; a `kNames` entry and the
+`ScreenName`/`ScreenDefault`/`Requirement`/`Value`/`Help`/`Change`/`Range` cases in `port/src/settings.cpp`; and a
+translation key (`r2_NNN`) in `kTranslations` plus `port/resources/translations/<lang>_ui.txt` (PL and EN at the
+least). `Requirement`: AIM ASSIST RANGE, AIM LEAD and AIM VIEW under `kAimAssist`; 3D SHOTS under the 3D view
+(`kView3D`).
+
+Left as they are on purpose: the merged ones (`kPerPixelLighting`, `kBloodEffects`), the platform-only ones
+(`kRenderer3D` on the headless desk page, `kTouchControls/Size/Opacity` on Android only) and the ones the old pages
+reach (`k3dSound`, `kFullScreen`, `kDisplayMode`, `kVsync` — they have their rows on DISPLAY/SCREEN).
+
+A duplicate: `kFollowCamera` (CHASE CAMERA) sits on both the CAMERA page and the CONTROLS page — keep it on CAMERA
+only and drop the CONTROLS row.
+
+### 4. Grouping
+
+- **CONTROLS** — 14 rows flat today, 19 + 3 = 22 with the new ones (`kMaxItems` is 25). Give it group titles (a title
+  costs no row — it hangs on the next row): CONTROLS (CONTROLS, PUNCH), MOUSE (MOUSE AIM), AIMING (CROSSHAIR, RETICLE,
+  AIM ASSIST, AIM ASSIST RANGE, AIM LEAD, AIM VIEW, 3D SHOTS), PAD (VIBRATION, ANALOGUE FEEL, STEER DEAD ZONE, STEER
+  CURVE, PEDAL CURVE), then GAMEPAD LAYOUT / KEYBINDINGS / BACK. Two new title ids (`kAimGroup`, `kPadGroup`) join
+  `kGroupNames`. `kMaxItems` 25 → 32 for headroom (the KEYBINDINGS `static_assert` still fits).
+- **CAMERA** — the CAMERA group becomes **2D CAMERA** (CAMERA ZOOM, CAR ZOOM, CAR CAMERA) and the 3D group becomes
+  **3D VIEW** (3D VIEW, CHASE CAMERA, CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD); AIM CAMERA stays on CONTROLS
+  under AIMING.
+- **DISPLAY** — the HUD group is 16 rows: split into **HUD** (HUD SCALE, HUD STYLE, FONTS, SAFE AREA, SPEEDOMETER,
+  DAMAGE FLASH) and **MINIMAP** (MINIMAP, MINIMAP SIZE, MINIMAP ZOOM, MINIMAP STYLE, MINIMAP ONLY); SCREEN stays and
+  the Android TOUCH group stays.
+- **GAME / GRAPHICS / SOUND** keep their groups; GAME gets the MODE row at the top.
+
+### 5. MODE switch — CLASSIC / MODERN / CUSTOM
+
+One switch on top of the GAME page with three values: **CLASSIC** (the original game), **MODERN** (everything the port
+adds, as the first-run ENHANCED style sets it up today), **CUSTOM** (computed, not selectable).
+
+- Generalise the preset table: `kPresetValues` (`port/src/settings.cpp:1702`, the 12 graphics rows) becomes
+  `kModeValues[]` of the same `{Id, {classic, modern}}` shape — the 12 kept and every other *feature* setting added.
+  `PresetSetting`/`PresetTarget`/`CurrentPreset`/`LastPreset`/`OtherPresetValuesEnhanced` keep working on it; `kPreset`
+  (GRAPHICS → PRESET) becomes `kMode` (GAME → MODE), with `gl_preset` still written for compatibility next to the new
+  `port_mode`.
+- What MODE writes (everything else — language, text speed, volumes, radio and mixtape preferences, HUD scale, safe
+  area, minimap size/zoom/style, camera zoom, camera distance, analogue feel and curves, vibration, vsync, frame limit,
+  fps, aspect ratio, full screen, display mode, brightness, day length, start time, touch, pad picture, bindings, save
+  keys — is a preference and MODE never touches it):
+  - **Part A (turn 805, with the new aim settings):** TRUE COLOUR 0/1, BLOOM 0/2, SHADERS 0/1, TEXTURE FILTER 0/2
+    (BILINEAR/ANISOTROPIC), ANTI-ALIASING 0/`kEnhancedMsaa` (0 on Android/web), SHADOWS 0/1, HEADLIGHTS 0/1,
+    LIGHT EFFECTS 0/1, AMBIENT OCCLUSION 0/1, FIRE EFFECTS 0/1, GUN EFFECTS 0/1, BLOOD ORIGINAL/FULL (1/2), MOTION
+    BLUR 0/1, **AIM ASSIST 0/1, AIM ASSIST RANGE 1/1, AIM LEAD 0/1, AIM VIEW 0/1, 3D SHOTS 0/1**, CONTROLS
+    CLASSIC/HYBRID (0/2).
+  - **Part B (turn 806):** LIGHTING DUSK/DAY-NIGHT CYCLE (1/2), CLOCK 0/1, WEATHER 0/1, 3D VIEW 0/1, CHASE CAMERA 0/1,
+    DISTANCE AT SPEED 0/1, LOOK AHEAD 0/1, HUD STYLE CLASSIC/NEW (0/1), FONTS PIXEL/OUTLINE (0/1), MINIMAP 0/1,
+    SPEEDOMETER 0/1, DAMAGE FLASH 0/1, CROSSHAIR 0/1, RETICLE CLASSIC/GTA III (0/1), AIM CAMERA 0/1, STRAFE
+    ANIMATION 0/1, SPRINT 0/1, WEAPON WHEEL 0/1, WHEEL SLOW 0/1, PUNCH 0/1, KEEP BODIES 0/1, BIG POOLS 0/1,
+    LONG BLOOD 0/1, FOOTPRINTS OFF/ALL (0/3), SCORCH MARKS 0/1, DEBRIS 0/1, BLAST CLOUD OFF/MUSHROOM (0/2),
+    RADIO DIAL 0/1, AUTOSAVE 0/1, RETRY 0/1, KF RESPAWN 0/1.
+- `Change(kMode)` writes the keys straight (`gRegistry.Set_Screen_Setting(ScreenName(id), target)`) with the special
+  cases `Change(kPreset)` has today (`kBlood` through `SetBloodLevel` + `Init_FrameRateLightingAndExplodingScores`,
+  `kTextureFilter` through `kTextureFilterValues`, `kBloom` clamped, `kAntiAliasing` through `kEnhancedMsaa`), then one
+  pass of `ApplyRenderOptions()`, `sTwinStick = -1`, `port_ApplyVsync()`, `PortFrameLoop::ApplySettings()` — not 50
+  `Change()` calls, so no requirement-driven side effect fires half way through.
+- `CUSTOM` is computed like `CurrentPreset()` computes `kCustom`: one mismatch in the table and it reads CUSTOM.
+- The first-run welcome style page (`welcome.cpp`, `ApplyStyle`) becomes `ApplyMode(CLASSIC|MODERN)` over the same
+  table, still writing only the settings that sit at their default so a profile with a choice already made keeps it;
+  the PNG pair stays.
+- Migration: no `port_mode` → derived from `gl_preset` (0 → CLASSIC, 1 → MODERN), and for a profile that never had
+  either, from the same guess `LastPreset()` makes today; a setting never saved takes its mode's value through
+  `PresetDefault` as today. A hand-tuned profile reads CUSTOM because the table compares values, not a flag.
+- Checking: a scripted hidden run with the registry dumped before and after — the dump after MODERN and after CLASSIC
+  against the table, one row flipped (BLOOM) and the row reading CUSTOM, a restart and it staying; then the same for
+  part B. `REG2_3D_MODE=0` for the first A/B.

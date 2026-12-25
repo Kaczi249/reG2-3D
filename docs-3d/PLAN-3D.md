@@ -2552,3 +2552,36 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      podniesienie łokcia w biegu 0.20–0.36 z odkręceniem nadgarstka (broń dalej celuje w drogę), aimSway — 0.016–0.030
      rad dawania celowanej broni z krokiem); klasa rzucana dostaje restStep i tuck; lustro w `pedpose.py`
      (`WEAPON_MOTION`, `TWO_HAND_REST`, `weapon_type=`), tam też zsynchronizowane `TWO_HAND_CARRY/AIM` z C++ (t753).
+804. Plan (nic nie kodowane — najpierw plan): (1) **dlaczego strzały lecą w jednej płaszczyźnie** — `Weapon::spawn_bullet`
+     (Source/Weapon.cpp:231) startuje pocisk na `mpPed->get_cam_z()` (stopy) i daje mu `SetMovementVector(speed)` (wektor
+     biegunowy tylko w x/y), szablony pocisków (254/265/192/193/154, ObjectDefinitions.cpp:52) mają
+     `uses_3d_movement = 0` i zerowe width/height/depth → `UpdatePhysicsAndMovement` (Object_5C.cpp:1747) idzie
+     `IntegrateHorizontalMovementAndCollisions` (:1264), które nie czyta `mZSpeed`; sonda pocisku
+     `AllocCollisionShape(w, 0.25, d)` przy zerowych wymiarach i pudełko pieszego `gDummyZ = 0.25` (Ped.cpp:148) → z ∈
+     [pedZ−0.125, pedZ+0.125], więc trafienie tylko na własnym poziomie; test ścian jest już 3D
+     (`CheckSpriteMovementRegion` → `IsMovementRegionBlocked(x,y,z,…)`, `uses_bullet_walls = 1`), brakuje tylko ruchu w z;
+     `VerticalAssist` (t775, twin_stick.cpp:1138) to obejście (natychmiastowe trafienie w zablokowany cel). Plan: nowy
+     moduł `port/src/shot3d.cpp` rejestrowany z `spawn_bullet` (gracz pieszo, TPP, 3D SHOTS on), vz do celu (punkt
+     blokady z leadem albo promień kamery), co krok logiki `set_xyz_lazy(x, y, z + vz·dt)` w haku `AfterStep` — kolizje
+     robi silnik (płyta z pudełka pieszego/auta, `HandlePedObjectHit`, grunt, ściana), rekord ginie z pociskiem; przy
+     wyłączonym 3D SHOTS stare zachowanie zostaje; `REG2_3D_SHOT3D=0` do A/B, `state` → `shot3d=`, `aim` → `shotz=/shotvz=`.
+     (2) **Przegląd ustawień** — nowe: AIM ASSIST (`port_aimassist`, OFF/ON, domyślnie ON, zastępuje
+     `REG2_3D_NOAIMASSIST`), AIM ASSIST RANGE (CLOSE/NORMAL/FAR — skaluje `kAimKeepRange` 13 kafli i `kAimKeepAngle`
+     0.34 rad), AIM LEAD (`AimLeadSpeed`/`ShotLead`), AIM VIEW (`sAimCam` z t779), 3D SHOTS; każde z wpisem w
+     settings.hpp, `kNames`/`ScreenName`/`ScreenDefault`/`Requirement`/`Value`/`Help`/`Change`/`Range` i kluczem `r2_NNN`
+     w tłumaczeniach (PL+EN); duplikat `kFollowCamera` (CHASE CAMERA na CAMERA i CONTROLS) → zostaje tylko na CAMERA.
+     (3) **Grupowanie**: CONTROLS z tytułami grup CONTROLS / MOUSE / AIMING (CROSSHAIR, RETICLE, AIM ASSIST, AIM ASSIST
+     RANGE, AIM LEAD, AIM VIEW, 3D SHOTS) / PAD (VIBRATION, ANALOGUE FEEL, STEER DEAD ZONE, STEER CURVE, PEDAL CURVE),
+     nowe `kAimGroup`/`kPadGroup`, `kMaxItems` 25 → 32; CAMERA → **2D CAMERA** i **3D VIEW**; DISPLAY → **HUD** i
+     **MINIMAP**; GAME z rzędem MODE na górze. (4) **MODE CLASSIC / MODERN / CUSTOM**: `kPresetValues` → `kModeValues[]`
+     (12 pozycji grafiki + wszystkie inne cechy: część A t805 z nowymi opcjami celowania i CONTROLS, część B t806 —
+     LIGHTING, CLOCK, WEATHER, 3D VIEW, kamera 3D, HUD STYLE, FONTS, MINIMAP, SPEEDOMETER, DAMAGE FLASH, CROSSHAIR,
+     RETICLE, AIM CAMERA, STRAFE ANIMATION, SPRINT, WEAPON WHEEL, WHEEL SLOW, PUNCH, gore, FOOTPRINTS, SCORCH, DEBRIS,
+     BLAST CLOUD, RADIO DIAL, AUTOSAVE, RETRY, KF RESPAWN); preferencje (język, głośności, HUD SCALE, SAFE AREA, rozmiar
+     minimapy, zoom kamery, czułości, VSYNC, FRAME LIMIT, FPS, proporcje, jasność, długość dnia, touch, pada obraz,
+     bindy, klucze zapisu) MODE nie rusza; `Change(kMode)` pisze klucze wprost + specjalne przypadki (BLOOD przez
+     `SetBloodLevel`, TEXTURE FILTER, BLOOM, AA przez `kEnhancedMsaa`) i jeden `ApplyRenderOptions()` + `sTwinStick = -1`
+     + `port_ApplyVsync()` + `PortFrameLoop::ApplySettings()`; `CUSTOM` liczone jak `CurrentPreset()`; welcome
+     `ApplyStyle` → `ApplyMode(CLASSIC|MODERN)`; migracja `gl_preset` → `port_mode`, `PresetDefault` bez zmian;
+     sprawdzenie: zrzut rejestru przed/po MODERN i CLASSIC, przewrócenie jednej pozycji → CUSTOM, restart trzyma;
+     `REG2_3D_MODE=0` do pierwszego A/B. Szczegóły: `docs-3d/STATUS-3D.md`, Turn 804.
