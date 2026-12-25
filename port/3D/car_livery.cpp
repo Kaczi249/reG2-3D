@@ -75,6 +75,27 @@ Sample MakeSample(float r, float g, float b)
     return s;
 }
 
+// HSV back to RGB (the inverse of MakeSample): the lacquer colour is built from the averaged hue, saturation
+// and value of the paint pixels (turn 868).
+void HsvToRgb(float h, float s, float v, float out[3])
+{
+    const float hh = h * 0.9549296586f;  // 3 / pi: radians to six sectors
+    const float sector = std::floor(hh);
+    const float f = hh - sector;
+    const float p = v * (1.0f - s);
+    const float q = v * (1.0f - s * f);
+    const float t = v * (1.0f - s * (1.0f - f));
+    switch (static_cast<int>(sector) % 6)
+    {
+    case 0: out[0] = v; out[1] = t; out[2] = p; break;
+    case 1: out[0] = q; out[1] = v; out[2] = p; break;
+    case 2: out[0] = p; out[1] = v; out[2] = t; break;
+    case 3: out[0] = p; out[1] = q; out[2] = v; break;
+    case 4: out[0] = t; out[1] = p; out[2] = v; break;
+    default: out[0] = v; out[1] = p; out[2] = q; break;
+    }
+}
+
 // Squared distance in the livery space. Hue is weighted by saturation (a grey has no hue), saturation is compared
 // as a ratio (same paint shading keeps it, a white highlight or a pale two-tone partner does not), and the value
 // only carries a small weight so the palette's shade ramp stays inside one segment.
@@ -193,34 +214,6 @@ float MedianOf(std::vector<float>& values)
     const size_t mid = values.size() / 2;
     std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid), values.end());
     return values[mid];
-}
-
-// Weighted median: the value where the accumulated weight passes half of the total. Weights are the members'
-// squared saturation, so the paint's own steps (the more saturated ones) decide the colour and a desaturated
-// highlight or shadow step (which also carries little weight) cannot pull it.
-float WeightedMedianOf(std::vector<std::pair<float, float>>& entries)
-{
-    if (entries.empty())
-    {
-        return 0.0f;
-    }
-    std::sort(entries.begin(), entries.end(),
-              [](const std::pair<float, float>& a, const std::pair<float, float>& b) { return a.first < b.first; });
-    float total = 0.0f;
-    for (const std::pair<float, float>& e : entries)
-    {
-        total += e.second;
-    }
-    float acc = 0.0f;
-    for (const std::pair<float, float>& e : entries)
-    {
-        acc += e.second;
-        if (acc >= total * 0.5f)
-        {
-            return e.first;
-        }
-    }
-    return entries.back().first;
 }
 
 float BilinearWeight(const std::vector<unsigned char>& map, int w, int h, float x, float y)
@@ -836,6 +829,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         for (size_t i = 0; i < kept.size(); i++)
         {
             std::vector<Member>& mem = members[i];
+            float out3[3] = {0.0f, 0.0f, 0.0f};
             std::vector<float> sorted;
             sorted.reserve(mem.size());
             for (const Member& m : mem)
@@ -849,61 +843,46 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 trimLo = sorted[sorted.size() * 25 / 100];
                 trimHi = sorted[sorted.size() * 85 / 100];
             }
-            const int kBins = 20;
-            float hist[kBins] = {};
-            for (const Member& m : mem)
+            // Turn 868 (the user's direction: "zbierz dane dominującej barwy, uśredniaj ich odcienie i jasność i
+            // na tej podstawie twórz lakier"): the cluster's representative colour is the average of its own
+            // pixels — the circular mean of the hue (so a hue straddling the 0/2pi seam does not average to cyan),
+            // the mean saturation and the mean value, weighted by squared saturation like the medians before — and
+            // the lacquer is built from that hue/saturation/value. The single histogram peak step the old median
+            // read could sit on one palette step of the ramp (the lacquer then came out darker or lighter than
+            // the paint the sprite actually shows); the average sits in the middle of the paint's own ramp. The
+            // extremes stay out as before: the deepest shadow (below the 25th luminance percentile) and the
+            // brightest gloss (above the 85th) are the artist's light and shadow, not the paint.
+            float hueX = 0.0f, hueY = 0.0f, satSum = 0.0f, valSum = 0.0f, wSum = 0.0f;
+            for (int pass = 0; pass < 2 && wSum <= 0.0f; pass++)
             {
-                if (m.mLum < trimLo || m.mLum > trimHi)
-                {
-                    continue;
-                }
-                const int b = ClampI(static_cast<int>(m.mLum * static_cast<float>(kBins)), 0, kBins - 1);
-                hist[b] += m.mSat * m.mSat + 0.01f;
-            }
-            int peak = 0;
-            for (int b = 1; b < kBins; b++)
-            {
-                if (hist[b] > hist[peak])
-                {
-                    peak = b;
-                }
-            }
-            std::vector<std::pair<float, float>> rr, gg, bb;
-            rr.reserve(mem.size());
-            gg.reserve(mem.size());
-            bb.reserve(mem.size());
-            for (const Member& m : mem)
-            {
-                if (m.mLum < trimLo || m.mLum > trimHi)
-                {
-                    continue;
-                }
-                const int b = ClampI(static_cast<int>(m.mLum * static_cast<float>(kBins)), 0, kBins - 1);
-                if (b != peak)
-                {
-                    continue;
-                }
-                const float wgt = m.mSat * m.mSat + 0.01f;
-                rr.emplace_back(m.mR * 255.0f, wgt);
-                gg.emplace_back(m.mG * 255.0f, wgt);
-                bb.emplace_back(m.mB * 255.0f, wgt);
-            }
-            if (rr.size() < 6)
-            {
-                rr.clear();
-                gg.clear();
-                bb.clear();
                 for (const Member& m : mem)
                 {
+                    if (pass == 0 && (m.mLum < trimLo || m.mLum > trimHi))
+                    {
+                        continue;
+                    }
+                    const Sample sm = MakeSample(m.mR, m.mG, m.mB);
                     const float wgt = m.mSat * m.mSat + 0.01f;
-                    rr.emplace_back(m.mR * 255.0f, wgt);
-                    gg.emplace_back(m.mG * 255.0f, wgt);
-                    bb.emplace_back(m.mB * 255.0f, wgt);
+                    hueX += std::cos(sm.mHue) * wgt;
+                    hueY += std::sin(sm.mHue) * wgt;
+                    satSum += sm.mSat * wgt;
+                    valSum += sm.mVal * wgt;
+                    wSum += wgt;
                 }
             }
-            const float r = WeightedMedianOf(rr) / 255.0f;
-            const float g = WeightedMedianOf(gg) / 255.0f;
-            const float b = WeightedMedianOf(bb) / 255.0f;
+            float r = 0.0f, g = 0.0f, b = 0.0f;
+            if (wSum > 0.0f)
+            {
+                float hue = std::atan2(hueY, hueX);
+                if (hue < 0.0f)
+                {
+                    hue += 6.283185307f;
+                }
+                HsvToRgb(hue, satSum / wSum, valSum / wSum, out3);
+                r = out3[0];
+                g = out3[1];
+                b = out3[2];
+            }
             const float vhi = std::max(r, std::max(g, b));
             const float vlo = std::min(r, std::min(g, b));
             kept[i].mRaw[0] = r;
@@ -1373,7 +1352,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             blobLum /= static_cast<double>(members.size());
             baseLum /= static_cast<double>(baseCount > 0 ? baseCount : 1);
             const double midLum = baseLum + 0.45 * (blobLum - baseLum);
-            int rimCount = 0, rimMid = 0;
+            int rimCount = 0, rimMid = 0, rimPaint = 0;
             for (size_t m = 0; m < members.size(); m++)
             {
                 const size_t at = members[m];
@@ -1401,6 +1380,10 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                         {
                             rimMid++;
                         }
+                        if (out.mLabel[nb] < segmentCount)
+                        {
+                            rimPaint++;
+                        }
                     }
                 }
             }
@@ -1417,6 +1400,15 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             // the small sheen specks a sprite's corners keep (the Taxi's 22/19/15/11 px).
             const bool modest =
                 blobLum <= kGlossModestLight * baseLum && rimShare <= kGlossModestMaxRim;
+            // Turn 868: a bright patch the paint surrounds on every side is the artist's sheen drawn inside a
+            // panel, not an object sitting on it — the Pickup's bonnet chevrons, the Meteor's bonnet oval, the
+            // Beamer's nose marks (14–22 px patches 2.4–2.7× brighter than their paint, rim 100 % paint: no
+            // outline, no glass, no other material round them). Those were rejected by the rim tests because
+            // the paint around them is the dark side of the shading, and they showed on the flat lacquer as
+            // gold blobs ("piksele z dupy na masce"). A lamp, a grille, an emblem sits on its own dark outline
+            // or against glass / the silhouette, so its rim is not all paint.
+            const bool closedPaint = members.size() <= 32 && rimCount >= 6 && rimPaint >= 0.80 * rimCount &&
+                                     blobLum >= 1.45 * baseLum;
             // Black-and-white edge highlights (the Romero's boot band and the strip between its rear panes) are a
             // solid patch painted over already-lit paint: their rim is half paint and half glass or outline, so the
             // soft-rim share falls under the threshold, yet the patch is thick (has interior) and the paint around
@@ -1526,7 +1518,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                         static_cast<double>(rimShare), static_cast<double>(dbgThick), static_cast<double>(dbgLit),
                         blobLum / std::max(1e-4, baseLum), pVerdict);
             }
-            if (!softRim && !fadeRim && !solidOnLitPaint && !modest)
+            if (!softRim && !fadeRim && !solidOnLitPaint && !modest && !closedPaint)
             {
                 continue;
             }

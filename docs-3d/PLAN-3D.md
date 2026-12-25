@@ -3004,3 +3004,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   0,0125 m, 7 2,95 -> 0,0079, 33 1,00, 86 1,00, 56 0,62, 34/41/18 0,50, 75 0,38, 17 1,31); three-box w loftcie
   kabiny, cabbox/onebox szyba `follow=True`. carcheck 83/0, plan 0.9574, `--intersect` 30, `--overlaps` 373,
   `--slivers` 20 493 -> 20 514, tri bez zmian.
+- 868: (1) `closedPaint` — połysk zamknięty w farbie (≤ 32 px, brzeg ≥ 80 % lakier, ≥ 1,45× jaśniejszy) zwijany do
+  segmentu: detal 54 033 -> 52 875 (Pickup 36 -29 = jego dwa złote chevrony na masce, Spritzer -111, Bus -88);
+  (2) kolor lakieru = średnia własnych pikseli klastra w HSV (kołowa średnia odcienia, średnie nasycenie i
+  jasność, waga sat^2+0,01, okno 25..85 percentyla jasności), `HsvToRgb` zamiast mediany kroku histogramu: Bug
+  88,51,42 -> 129,86,66, Cop Car 34,59,93 -> 61,91,137. Razem detal 54 033 -> 52 372 (-1 661).

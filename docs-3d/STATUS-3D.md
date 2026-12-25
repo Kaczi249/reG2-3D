@@ -30519,3 +30519,48 @@ dropped. Model bow (carcheck): 32 0.0001 → 0.0125 m, 7 0.0000 → 0.0079, 33 �
 **83 / 0**, plan 0.9574 (unchanged), `--intersect` **30**, `--overlaps` **373**, `--slivers` 20 493 → **20 514**,
 `--doubles` 0, tris unchanged (450 403 → 450 406 verts). Left for P6: the plan arc (taper to the cowl) — needs a new
 measurement (the `windscreen_band` is zero on all 21 onebox / 8 cabbox / 2 tractors).
+
+## Turn 868 — a sheen closed inside the paint folds away; the lacquer colour is the averaged paint
+
+**The user's direction.** First: "dalej jakieś piksele z dupy na masce itd." (the Pickup's bonnet still showed gold
+blobs after turn 864), then: "może inaczej, zbierz dane dominującej barwy, uśredniaj ich odcienie i jasność i na
+tej podstawie twórz lakier."
+
+**What the gold blobs were.** Ran the gloss-folding pass with `REG2_3D_CARGLOSSDBG=1` over the 77 dumped sprites:
+221 gloss-candidate patches, 124 rejected. The Pickup's two bonnet chevrons (14 px at (23,55), 15 px at (32,55))
+are gloss candidates (same hue/sat family as the brown paint, 2.66–2.72× brighter) rejected by the rim tests: rim
+share 0.30 / 0.14 (the paint around them is the dark side of the shading, below the mid-luminance) and 15 px < 24
+so not "big". Their rim is **100 % paint** — no outline, no glass, no other material around them (the class map
+reads them as a lamp, mat 6, but that is the classifier fooled by the bright warm pixels). Same pattern on the
+Meteor's bonnet oval (19 px), the Beamer's nose marks, the Spritzer's nose, the GT-A1, the Bus, the Stretch
+Limousine.
+
+**Change 1 (`car_livery.cpp`, `Analyze`, the gloss-folding patch loop): `closedPaint`** — a gloss patch that is
+`<= 32 px`, sits on `>= 6` opaque non-gloss neighbours with `>= 80 %` of them labelled paint, and is `>= 1.45×`
+brighter than its paint is the artist's sheen drawn inside a panel: fold it (`foldWashOut`, like the other
+accepted gloss patches). A real lamp, grille or emblem sits on its own dark outline or against glass / the
+silhouette, so its rim is not all paint. Measured (77 sprites, harness on the class maps): **detail 54 033 →
+52 875 (−1 158 over 38 sprites)**; the biggest: Spritzer 39 −111, Bus 10 −88, Arachnid 38 −84, Stretch Limousine
+27 −84, Train FB 55 −66, Shark 16 −65, Garbage Truck 18 −61, A-Type 37 −60, Dementia 23 −59, GT-A1 17 −58,
+Beamer 5 −42, Benson 30 −41, Truck Cab SX 58 −36, Tank 48 −33, Medicar 29 −31, Pickup 36 −29 (exactly its two
+chevrons), Furore GT 76 −28. Three sprites gained a few pixels (+40 Aniston, +11 T-Rex, +3) — folding changes the
+neighbourhood the ridge pass reads.
+
+**Change 2 (the same block of `Analyze`): the lacquer colour is the averaged paint.** The cluster's representative
+colour was the weighted median of one histogram peak step (a single palette step; many cars came out darker than
+the paint the sprite shows: 88/51/42 where the paint's own pixels average 128/92/71). Now it is the average of the
+cluster's own pixels — circular mean of the hue (a hue straddling the 0/2π seam does not average to cyan), mean
+saturation, mean value, weighted by `sat² + 0.01` as the medians were — converted back with a new `HsvToRgb`, and
+the extremes still stay out (25th–85th luminance percentiles: the deepest shadow and the brightest gloss are the
+artist's light, not the paint). `WeightedMedianOf` is now unused and removed. Fleet: every sprite's segment raw
+colour changes, e.g. Bug 8 raw 88,51,42 → 129,86,66 (lacquer 70,41,34 → 103,68,53), Cop Car pale 182,197,220 →
+170,185,203 and dark 34,59,93 → 61,91,137 (lacquer 27,47,74 → 48,73,110), Pickup 98,60,48 → 99,63,50,
+Tank 49,64,21 → 66,79,34, Fire Truck 96,23,16 → 91,25,16, Bus 191,168,157/113,77,60 → 175,154,144/112,79,61.
+
+**Measured together** (t864 HEAD → this build, 77 sprites): **detail 54 033 → 52 372 (−1 661)**; the averaging alone
+is −503 net with shifts both ways (less detail: Train FB 55 −151, Transporter 60 −418, Wreck 0 65 −189,
+Van 68 −111, Tank 48 −106, Hot Dog Dummy 3 24 −97, Transporter 66 −84, Rumbler 71 −80, A-Type 37 −71, Train 59 −71;
+more detail: Hot Dog Dummy 4 20 +504 — its two yellow bun bands are no longer a shade of the averaged brown and
+stay art, Wreck 9 74 +183, Tanker 49 +116, Garbage Truck 18 +89, Meteor 41 +83, SWAT Van 52 +71, T-Rex 57 +63).
+Game rebuilt, all 83 sheets redumped to `/tmp/reg2-livery`; in the viewer the Bug is an even medium brown, the
+Cop Car a slate-blue flank under its pale roof, the Pickup's bonnet clean of the gold chevrons.

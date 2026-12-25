@@ -8697,3 +8697,15 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   Eddy 13 −175, Truck Cab 57 −105, Taxi 50 −127, Taxi Xpress 56 −83, GT-A1 17 −135, Pacifier 3 −269).
 - not ignored on purpose: small glass-class fittings (the Fire Truck's hose reel 104 px / 29 % of the body width,
   the vans' grilles) stay art — ignoring every glass-class pixel speckled the reel's lacquer.
+
+### Turn 868 — sheen closed inside paint; averaged lacquer colour (car_livery.cpp, Analyze)
+
+- gloss folding: `closedPaint` — a gloss patch `<= 32 px` whose opaque rim is `>= 80 %` labelled paint (≥ 6 rim
+  pixels) and which is `>= 1.45×` brighter than its paint folds into the segment (`foldWashOut`). Measured: detail
+  54 033 → 52 875 (−1 158 over 38 sprites; Pickup's bonnet chevrons −29, Spritzer −111, Bus −88, Arachnid −84).
+  A lamp / grille / emblem sits on an outline or against glass, so its rim is not all paint.
+- the segment's representative colour (`mRaw`) is now the average of its own pixels in HSV — circular mean of the
+  hue, mean saturation, mean value, weighted by `sat² + 0.01`, over the 25th–85th luminance percentiles — turned
+  back with `HsvToRgb` (was: weighted median of one histogram peak step; `WeightedMedianOf` removed). Examples:
+  Bug raw 88,51,42 → 129,86,66; Cop Car 182,197,220/34,59,93 → 170,185,203/61,91,137; Tank 49,64,21 → 66,79,34.
+  Together with the fold: total detail 54 033 → 52 372 (−1 661).
