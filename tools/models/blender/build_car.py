@@ -5125,7 +5125,7 @@ def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=ARCH
 # (t697): scale 0.98 -> 0.9692 but 4 crossing models (007, 041, 058, 069), 1.0 -> 0.9693 (20 gains, 14 losses),
 # 1.01 -> 0.9693 and a 021 crossing, 1.02 -> 0.9692 (23 gains, 5 losses, clean), 1.03 -> 0.9691, 1.05 -> 0.9690.
 ARCH_LIP_PLAN_SCALE = 1.02
-ARCH_LIP_MIN_PROUD = 0.0006
+ARCH_LIP_MIN_PROUD = 0.0012
 
 
 def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, flank_plain=None):
@@ -9984,6 +9984,14 @@ def build_onebox(bus_style=True):
             yt = body_top(z)
             return yt - 0.05 * (yt - base) * (min(abs(x), top_w) / top_w)
 
+        # The skin stands 8 mm over the crown: the 5 mm plate was flush with the loft's own roof at the outer
+        # columns (SWAT Van, 3 coplanar pairs, turn 893). Everything that stands on the roof reads this one height.
+        ROOF_SKIN_RAISE = 0.008
+
+        def roof_skin_y(x, z):
+            """The skin's own top: the crown plus the plate's raise, 2 mm clear so nothing lays on the panel."""
+            return roof_mesh_y(x, z) + ROOF_SKIN_RAISE + 0.002
+
         _z0 = stations_z[0] + length * max(cab_rake, 0.26) + 0.012
         _z1 = stations_z[-1] - length * 0.135
         if _z1 - _z0 > length * 0.20:
@@ -9997,15 +10005,15 @@ def build_onebox(bus_style=True):
                 edge = min(i, _n - i) / 2.0
                 hw *= 0.72 + 0.28 * min(1.0, edge)
                 _rows.append((z, -hw, hw))
-            add_deck_plate(_rows, roof_mesh_y, PAINT, raise_top=0.005, columns=4)
-            roof_panel_raise = 0.007
+            add_deck_plate(_rows, roof_mesh_y, PAINT, raise_top=ROOF_SKIN_RAISE, columns=4)
+            roof_panel_raise = ROOF_SKIN_RAISE + 0.002
 
     # The roof extras (the beacon bar of an emergency van) sit at the front of the roof: over the bonnet on a
     # bonneted van they would hang in the air in front of the windscreen, so that body starts them at its roof.
     add_roof_extras(car_height + roof_panel_raise, stations_z[0] + length * (cab_rake if bonnet > 0.0 else 0.15),
                     stations_z[-1] - length * 0.10, roof_half_local,
                     beacon_share=0.06 if bonnet > 0.0 else 0.20,
-                    roof_at=(lambda z, x: roof_mesh_y(x, z) + 0.007)
+                    roof_at=(lambda z, x: roof_skin_y(x, z))
                     if (kind == "van" and not flatbed) else None,
                     roof_half_at=(lambda z: max(0.02, half_at_deck(z) * TUB_NARROW * rear_taper(z))
                                   * params["top_scale"]) if (kind == "van" and not flatbed) else None)
@@ -10020,7 +10028,7 @@ def build_onebox(bus_style=True):
 
         def _rail_y(x, z):
             if kind == "van" and not flatbed:
-                return roof_mesh_y(x, z) + 0.007
+                return roof_skin_y(x, z)
             return car_height
 
         def _rail_x(z):
@@ -10643,7 +10651,7 @@ def build_cabbox():
         # gate's own face (paint/trim + chrome/paint, turn 408).
         lip_z0, lip_z1 = bed_z1 + 0.002, outer_z + 0.005
         box((0.0, cargo_top + 0.002, (lip_z0 + lip_z1) * 0.5),
-            (gate_half * 2.0 + 0.012, 0.014, lip_z1 - lip_z0), PAINT)
+            (gate_half * 2.0 + 0.012, 0.012, lip_z1 - lip_z0), PAINT)
         for side in (-1.0, 1.0):
             box((side * (gate_half - 0.022), gate_y0 + 0.016, outer_z + 0.0005 + 0.007),
                 (0.022, 0.034, 0.014), CHROME)

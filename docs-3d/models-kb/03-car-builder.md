@@ -171,7 +171,7 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
   `_clip_quad_to_arches` (Sutherland–Hodgman clip of loft quads against the arch polygon, fan-triangulated),
   `arch_liner` (the well drum, `well_layer`), `arch_stations(stations, arches, steps=8)`, `in_arch`,
   `arch_low_at`, `arch_section`, `add_arch_lips` (`ARCH_LIP_OFFSET = 0.004`, `ARCH_LIP_END_TAPER = 0.45`,
-  `ARCH_LIP_PLAN_SCALE = 1.02`, `ARCH_LIP_MIN_PROUD = 0.0006`, `arch_lip_ring`, `arch_lip_width`,
+  `ARCH_LIP_PLAN_SCALE = 1.02`, `ARCH_LIP_MIN_PROUD = 0.0012`, `arch_lip_ring`, `arch_lip_width`,
   `arch_lip_faces`), `add_floor_pan(half, length_frac=0.84, width_frac=0.76, …)`, `add_mud_flaps`.
 - `ARCH_RADIUS = 1.10`, `ARCH_STATION_GAP = 0.004`; `arch_circles` and `last_arch_cuts` on `BODY` tell doors, floor
   pan, arch lips and interiors where the cuts really are.

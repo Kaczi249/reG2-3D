@@ -41,13 +41,19 @@ really lofted is the chord between the two rings. Prefer the ring readers (`loft
 ## 3. Details stand on the surface; two faces never share a plane
 
 - **Coplanar overlaps** (`audit_car_models.py --overlaps`): two triangles of one material, facing the same way,
-  within **0.3 mm**, overlapping by ≥ 2e-7 m² without sharing a vertex, normals within cos 0.995. Baseline 45 pairs (t888)
-  (t884, was 373).
+  within **0.3 mm**, overlapping by ≥ 2e-7 m² without sharing a vertex, normals within cos 0.995. Baseline **19 pairs**
+  (t897; 45 at t888, 131 before that, 373 at t884).
 - Give every stacked piece its own step off the common plane — small enough to be invisible, large enough to stay
   > 0.3 mm after `fit`:
   - van tail (t884): door seam `+0.0005`, belt strip `+0.0015`, handles `+0.0025` (faces 0.0005/0.0105,
     0.0015/0.0115, 0.0025/0.0145; after fit ×~0.7 still above 0.3 mm);
   - ice-cream roof (t884): cone at `roof_top + 0.0004`, scoops lifted `0.0010 / 0.0016 / 0.0022`;
+  - the arch lip's minimum stand-off is **`ARCH_LIP_MIN_PROUD = 0.0012`** (t897): at 0.0006 the `fit` x compression
+    turned it into 0.25 mm on the Fire Truck (017, 17 pairs) — the tolerance has to be met *after* the fit;
+  - the van roof skin stands `ROOF_SKIN_RAISE = 0.008` over the crown and **everything on the roof reads
+    `roof_skin_y`** (skin plate, `roof_panel_raise`, `add_roof_extras(roof_at=…)`, the Medicar `_rail_y`):
+    the 5 mm plate was flush with the loft roof at the panel's outer columns (052, 3 pairs), and raising the plate
+    alone buried the siren and beacons (034 236, 052 130 crossings, t897);
   - roof pads on the crown (`add_roof_pad` 0.8 mm over the roof, `columns=10`; the Cop Car light-bar pad
     `columns=24`, t857);
   - mirror base on `max(flank)` over the head's own footprint + 0.6 mm (read on a **7 × 5** grid, not 3 × 3 — a

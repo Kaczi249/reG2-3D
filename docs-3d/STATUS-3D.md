@@ -145,6 +145,31 @@ log). The numbering is the original one: other entries refer to these numbers.
     72 743 solid cells, 1 086 boxes); a level whose roofs are closed differently may want that revisited
     (`REG2_3D_CULLDBG=1` prints the per-level counts).
 
+43. **OPEN — the car-model plan's legacy list (folded from CARS-PLAN.md, which is no longer maintained).** The
+    measured state is in [models-kb/05-car-state-and-open-items.md](models-kb/05-car-state-and-open-items.md), the
+    per-turn numbers in `status/INDEX.md` (Area = cars). Left, in the plan's order:
+    - **P6 — the arc in the cabin** for the 11 synthetic-band cars whose plan band is measured (t892): `ws_tip`
+      (`build_threebox`) still requires `windscreen_measured`, so their cabin's front rings stay rectangles — only 33
+      has a tapering band (`half_front` 0.375 → `half` 0.600, tip 0.625; 10, 16, 28, 56 read `half_front == half`).
+    - **P7 — the last 19 coplanar `--overlaps` pairs** (45 after t888, 19 after t897): 047 13 (`car_glass`, the pane's
+      own outer cells fold at the front corner — the `windscreen_bow` warp under a steep `half_front` taper), 040 2
+      (`car_glass`), 072/073/074 1–2 (`car_paint`, the wrecks). Closed in t897: 017 17 (the arch lip clamped to
+      `base_x + ARCH_LIP_MIN_PROUD`, 0.6 mm before `fit` compresses it to 0.25 mm), 041/069 3+3 (pickup tailgate lip
+      1 mm into the gate's top band), 052 3 (van roof skin flush with the loft roof at the outer columns).
+    - **P2 — the floating strips**: `flank_strip` (chrome spear), `add_rocker_strip`, `add_door_seams` are quads laid
+      on the flank; target is a strip cut from the loft's own wall (or a section level).
+    - **R1 — rounded loft end caps** (a flat fan `cap=True` → 2–3 rings); the end details have to be seated on the
+      dome first (t833 measured and rolled back: 801 `car_chrome/car_paint` pairs).
+    - **R2 — tub + greenhouse as one multi-zone loft** (two lofts with T-junctions at the A/C pillars today).
+    - **R3 — glass and door seams inset** (1.5 mm inward instead of +2.2 / +3.0 mm outward), `box()` bevels (measured
+      and refused t858), fins as a section swelling instead of `tri/quad`.
+    - **R4 (second half) — adaptive sampling by curvature** instead of RDP (`simplify_profile`).
+    - **R6 — `fit_sprite_bounds` without the post-deformation** (end details seated on the sprite's width at their
+      rows, then `keep_z = 1.0`; t833 / t840 / t867 measured and rolled back).
+    - **R8 — `nose_warp_z`** (fenders set back in z): `loft(warp_z=…)` must stop disabling the arch cuts first.
+    - **P5 remnant** — the table band off the doorways on 12 more cars (t845 list: 4, 34, 26, 85, 59, 36, 22/30, 21,
+      41, 63, 69, 28) where `_band_from_profile` refuses.
+
 ### Closed (dropped from this list in t889; details in the turn log)
 
 1–5, 7–10, 12–14, 16–17, 19–20, 23–24, 27–30, 32–34, 39, 41.
@@ -1286,3 +1311,56 @@ Offline renders over `car_005` (roof 0.320) before/after: the boot inside the ca
 11 cm of air; the vault sequence (9 frames, side and back) reads as a leap with the knees tucked and the head up.
 `[models3d] 149 models, 769 914 triangles, 0 failed`; in the game the test ped at `TESTJUMP=0.667 TESTVAULT=1`
 shows the tucked vault pose.
+
+## Turn 897 — the last coplanar overlaps that had a clean cause (45 → 19 pairs)
+
+- **Date:** 2026-12-25
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, 22 models rebuilt (004 005 007 017 019 021 023 024 025 026 027 034 036 041 052 067 068 069 076 079 080 085), `docs-3d/models-kb/05-car-state-and-open-items.md`, `docs-3d/models-kb/04-car-rules-and-pitfalls.md`, `docs-3d/models-kb/12-glossary-and-history.md`
+- **Verified:** `carcheck.py` 83 cars, 0 flagged, plan mean 0.9574 (min 0.9048 SWAT Van, max 0.9887 Eddy); `--intersect` 0 pairs; `--overlaps` 45 → **19**; `--slivers` 20 426; `--doubles` 0; `--doors` clean; `test_build_car.py` 39 ok; fleet **564 877 tri / 469 056 vert** (unchanged — only vertex positions moved)
+
+**Problem.** Three of the five remaining overlap groups were small geometric bugs, each traceable with the
+`add_face` stack-trace hook (`dbg` face layer, printed after `fit_sprite_bounds` and `weld_body`):
+
+- **017, 17 pairs `car_paint`** — the fender lip, not the cab loft: `arch_lip_faces` clamps its stand-off to
+  `min(base_x + off, max(base_x + ARCH_LIP_MIN_PROUD, half_width_at(pz) * ARCH_LIP_PLAN_SCALE))`. On the Fire Truck
+  the plan term (`half_width * 1.02`) is *inside* the cab's own flank, so only `ARCH_LIP_MIN_PROUD` (0.6 mm) was
+  left — and `fit_sprite_bounds` compresses x by 0.4114 there, so the lip ended **0.25 mm** proud of the paint,
+  under the 0.3 mm audit tolerance: the lip's outer band and the loft's flank read as coplanar. The 15 "cab loft"
+  faces in the trace were the paint under it.
+- **041 and 069, 3 pairs each `car_paint`** — the pickup tailgate: the lip box (centre `cargo_top + 0.002`, height
+  0.014) reached down to `cargo_top - 0.005` while the gate's own top is `gate_y1 = cargo_top - 0.004`, and both the
+  gate's front face and the lip's front face stand on `bed_z1 + 0.002`. The two faces overlapped in that 1 mm band.
+- **052, 3 pairs `car_paint`** — the SWAT Van's roof skin (`add_deck_plate(..., raise_top=0.005)`): the crown model
+  `roof_mesh_y` drops 5 % of the roof's height linearly in x, the loft's rounded section stays above it near the
+  panel's outer columns, so the plate's top met the loft roof within 0.12 mm and ran through it.
+
+**Fix.** `tools/models/blender/build_car.py`:
+
+- `ARCH_LIP_MIN_PROUD` 0.0006 → **0.0012** (0.6 → 1.2 mm before the fit; 0.49 mm after the Fire Truck's 0.4114 x
+  compression — clear of the 0.3 mm tolerance). 8 cars move (005 007 017 019 021 036 076 079): the ones where the
+  plan clamp is not the binding term.
+- pickup tailgate lip box height 0.014 → **0.012**: its bottom lands exactly on `gate_y1` (041, 069).
+- the van roof skin gets one named constant: `ROOF_SKIN_RAISE = 0.008`, `roof_skin_y(x, z) = roof_mesh_y(x, z) +
+  ROOF_SKIN_RAISE + 0.002`, and everything that stands on the roof reads it — `add_deck_plate(..., raise_top=…)`,
+  `roof_panel_raise`, `add_roof_extras(roof_at=…)` and the Medicar's `_rail_y`. 12 vans move (004 023 024 025 026
+  027 034 052 067 068 080 085). Raising only the plate was measured first: the Medicar's siren trumpet then sat
+  inside the new panel (034: 236 `car_chrome/car_paint` crossings) and the SWAT van's beacons the same (052: 130
+  crossings, `car_paint/car_trim` 100, `car_beacon_red/car_paint` 7) — the extras have to rise with the skin.
+
+**Measured.** `--overlaps` per car, before → after:
+
+| car | before | after | cause |
+| --- | --- | --- | --- |
+| 017 | 17 | 0 | arch lip 0.25 mm proud after fit |
+| 041 / 069 | 3 / 3 | 0 / 0 | tailgate lip 1 mm into the gate's top band |
+| 052 | 3 | 0 | roof skin flush with the loft roof |
+| 047 | 13 | 13 | `car_glass`: the windscreen pane's outer cells fold at the front corner |
+| 040 | 2 | 2 | `car_glass` (windscreen corner, two layers) |
+| 072 / 073 / 074 | 1 / 1 / 2 | 1 / 1 / 2 | `car_paint`, the wrecks |
+| **fleet** | **45** | **19** | |
+
+Everything else held: carcheck 83/0 and plan mean 0.9574 exactly as at t892 (the lip's plan clamp is unchanged; only
+the minimum stand-off moved), `--intersect` 0 (the roof change first produced 034 236 + 052 130 crossings until the
+extras followed the skin), `--slivers` 20 426, `--doubles` 0, `--doors` clean, `test_build_car.py` 39 ok + the
+known `non-manifold 12` on car_001, fleet triangles identical (564 877 / 469 056).
