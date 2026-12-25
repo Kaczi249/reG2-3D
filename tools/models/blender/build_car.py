@@ -4717,6 +4717,9 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
         cone_rows = ((78, 24.5), (74, 21.5), (66, 16.5), (56, 14.5), (46, 10.5), (34, 8.5), (22, 6.5), (8, 4.5))
         cone_squash = 0.42
         st = []
+        # The cone and the three scoops overlap one another on the roof; their flat undersides all stood at the
+        # same height over the roof and z-fought wherever two of the pieces cross (52 coplanar pairs, turn 884).
+        # Each piece gets its own step off the roof (the last one 2.2 mm up — invisible under the rope of cream).
         for _row, _half_px in cone_rows:
             half = max(0.010, _half_px * cell_x)
             st.append((art_z_of_row(_row), half, roof_top + 0.0004, roof_top + 0.0004 + half * cone_squash, 0.86))
@@ -4727,7 +4730,8 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
         with forced_plan_uv():
             loft_dome(st, lambda *_: PAINT, section_of=cone_sec, cap_material=PAINT)
         # The scoops and the drip: squashed balls centred on the art's rows, radii from its columns.
-        for (row, rad_px, squash) in ((86, 27.5, 0.34), (107, 18.5, 0.34), (123, 10.5, 0.40)):
+        for (row, rad_px, squash, lift) in ((86, 27.5, 0.34, 0.0010), (107, 18.5, 0.34, 0.0016),
+                                            (123, 10.5, 0.40, 0.0022)):
             zc = art_z_of_row(row)
             rad = max(0.012, rad_px * cell_x)
             ring_h = rad * squash
@@ -4739,7 +4743,7 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
                 half = rad * k
                 hh = ring_h * (0.45 + 0.55 * k)
                 z = zc + (tq - 0.5) * rad * 1.0
-                st.append((z, half, roof_top + 0.0004, roof_top + 0.0004 + hh, 0.80))
+                st.append((z, half, roof_top + lift, roof_top + lift + hh, 0.80))
 
             def scoop_sec(h, y0, y1, ts):
                 return rounded_section(h, y0, y1, min(h * 0.49, (y1 - y0) * 0.49), 0.80, arc=6, barrel=False)
@@ -9688,12 +9692,16 @@ def build_onebox(bus_style=True):
                 if b > hi:
                     cut.append((hi, b))
             seam_pieces = [(a, b) for a, b in cut if b - a > 0.003]
+        # The seam, the handles and the belt strip cross one another on the tail (the seam runs through the belt
+        # strip, the handles sit on it), and all three used to stand on the same planes — their faces z-fought at
+        # every crossing (16 coplanar pairs a van, turn 884). Each piece takes its own 1 mm step off the tail
+        # plane, the farthest face of each still inside the 14 mm the handles reach.
         for a, b in seam_pieces:
             box((0.0, (a + b) * 0.5, z_r + 0.0005 + 0.005), (seam_x, b - a, 0.010), TRIM)
         for side in (-1.0, 1.0):
-            box((side * hw_r * 0.34, handle_y, z_r + 0.0005 + 0.006),
+            box((side * hw_r * 0.34, handle_y, z_r + 0.0025 + 0.006),
                 (max(0.028, width * 0.11), handle_h, 0.012), TRIM)
-        box((0.0, belt, z_r + 0.0005 + 0.005), (hw_r * 1.86, belt_h, 0.010), TRIM)
+        box((0.0, belt, z_r + 0.0015 + 0.005), (hw_r * 1.86, belt_h, 0.010), TRIM)
         if not have_rear_doors:
             box((0.0, (win_lo + win_hi) * 0.5, z_r + 0.0005 + 0.005),
                 (hw_r * 1.12, max(0.04, win_hi - win_lo), 0.010), GLASS)

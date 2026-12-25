@@ -3082,3 +3082,6 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   siatki < 1/8 największej siatki modelu pomijane w kolorze: 747 instancji / 1 710 drawów -> 1 435, -17 %,
   A/B w szumie klatek), budżet quadów efektów (`REG2_3D_FXREACH` 60 / `REG2_3D_FXCOUNT` 900 na Androidzie),
   `REG2_3D_MESHDBG=1`.
+- 884: `--overlaps` 373 → **131** (−242): tył vana — szew/klamki/listwa pasa (12 aut, 190 par, każdy detal 1 mm
+  dalej od tyłu) i dach lodziarni 027 (52 pary, gałki +1/1,6/2,2 mm); 12 modeli, tri bez zmian, carcheck 83/0,
+  plan 0,9574, `--intersect` 0, `--slivers` 20 516, `--doubles` 0.

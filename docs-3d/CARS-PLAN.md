@@ -191,7 +191,14 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    inny typ nadwozia): 4, 34, 26, 85, 59, 36, 22/30, 21, 41, 63, 69, 28 — lista w dzienniku t845.
 7. **P7 — drobne**: (a) `fit_sprite_bounds` ściska w poprzek zewnętrzne 5 % i to dodaje ~14 par coplanar
    (`--overlaps` 339 → 357) — właściwa poprawka to pomiar szerokości stacji (mediana o 1–2 px szerzej niż
-   sylwetka na kilku autach); (b) szum stacji 1–2 px na osobówkach — **ZROBIONE w t841**: drugi przebieg 1-2-1
+   sylwetka na kilku autach); **Coplanar `--overlaps` na tyle vanów i dachu lodziarni — ZROBIONE w t884**
+   (373 → **131 par**, tekst w dzienniku): **tył vana** — szew drzwi, klamki i listwa pasa (`build_onebox`)
+   stały na tej samej płaszczyźnie i z-fightowały na każdym skrzyżowaniu (16 par/auto × 12 vanów = 190):
+   teraz każdy stoi 1 mm dalej od tyłu; **dach lodziarni 027** — stożek i 3 gałki (`add_roof_extras`, styl
+   `icecream`) miały płaskie spody na `roof_top + 0,4 mm` (52 pary): każda część wzniesiona o 1 / 1,6 / 2,2 mm.
+   Zostaje 131 par: 017 17, 066 36, 054 28, 047 13, 059 8, 067/068 7 (płyta podłogi pod przednim łukiem),
+   052/041/069 3, 040 2, 072/073/074 1–2.
+   (b) szum stacji 1–2 px na osobówkach — **ZROBIONE w t841**: drugi przebieg 1-2-1
    (`for _pass in range(2)` w bloku t819): plan średnio 0.9572 → **0.9570** (83/0, min 0.9047), `--intersect`
    52 → **44 par na 3 autach** (17: 16, 22: 14, 30: 14; car_040 z 4 na **0**), `--slivers` 20 754 → **20 551**
    (−203), flota 553 930 → 553 078 tri / 459 081 → 458 612 vert; (c) 12 pontoon cars z szeroką maską (sprite nie
@@ -13163,3 +13170,27 @@ czworokąt ściany. Wariant „wszystkie stacje" (także za osią) niósł koszt
 `car_glass` przesuniętej szyby, 078 +6, 074 +4, 018 +2, 051 +1 wobec 056 −10, 048 −9, 070 −5, 042 −4, 047 −3),
 `--doubles` **0**, `--doors` czysto, `test_build_car` 39 ok (znany `non-manifold 12` na car_001). **51 modeli** przebudowanych (48 three-box + 017, 007, 021 — cabbox z paskiem archu), flota 563 092 →
 **563 737 tri** (+645), 467 896 → **468 479 vert** (+583). Arkusze 017/022/030/013: bez artefaktów.
+
+### Turn 884 — pokrywające się płaszczyzny `--overlaps` 373 → 131: tył vana (190 par) i dach lodziarni (52 pary)
+
+Audyt `audit_car_models.py --overlaps` (trójkąty tego samego materiału w jednej płaszczyźnie, które się
+nakładają — z-fighting) miał 373 pary na 24 autach. Grupowanie par po pozycji (`ovl2.py`) pokazało dwie duże
+rodziny, obie „dwa detale na jednej płaszczyźnie".
+
+**1. Tył vana — szew drzwi, klamki i listwa pasa (190 par, 12 aut).** `build_onebox`, blok „tył jako para drzwi":
+wszystkie trzy detale to `box()` 10–12 mm grubości z **tyłem na `z_r + 0.0005`** — płaszczyzny im się pokrywały,
+a geometria się przecina (szew biegnie przez listwę pasa, klamki stoją na listwie): 004 16, 023 16, 024 16,
+025 16, 026 16, 027 16, 034 15, 052 16, 067 16, 068 16, 080 15, 085 16. Poprawka: każdy detal dostaje własny krok
+od tyłu — szew `+0.0005`, listwa `+0.0015`, klamki `+0.0025` (płaszczyzny 0.0005/0.0105, 0.0015/0.0115,
+0.0025/0.0145; po `fit_sprite_bounds` w strefie końca ×~0,7 nadal > progu 0,3 mm audytu). Krok ≤ 2 mm jest
+niewidoczny (zoom 068 tył: identyczny obraz).
+
+**2. Dach lodziarni 027 — stożek i trzy gałki (52 par).** `add_roof_extras` (styl `icecream`): stożek i gałki to
+`loft_dome` z płaskim spodem na `roof_top + 0.0004` — każda część w tej samej płaszczyźnie (y = 0,7 m), a ich
+obrysy się przecinają: 21 + 16 + 4 + 4 + 4 + 3 par. Gałki dostają `lift` 0.0010 / 0.0016 / 0.0022 m (stożek
+zostaje na 0.0004) — 0 par, dach bez widocznej zmiany (`zoom 027`, 45°/-25°).
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0,9574 — bez zmian, min 0,9048 SWAT 52, max 0,9887 Eddy 14),
+`--intersect` **0** (bez zmian), `--overlaps` **373 → 131** (−242), `--slivers` **20 516** (bez zmian),
+`--doubles` 0, `test_build_car` 39 ok (znany `non-manifold 12` na car_001). **12 modeli** przebudowanych,
+flota 563 737 tri / 468 479 vert (bez zmian — przesunięcia płaszczyzn, nie nowa geometria).

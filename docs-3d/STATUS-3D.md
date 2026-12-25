@@ -30999,3 +30999,25 @@ process CPU 6.2-8.9 ms/frame (the frame is vsync-capped at 6.95 ms).
   ...` line per model, which is how the LOD thresholds were chosen (e.g. model 84: 144 460 416 48 196 12 with the
   largest at 1 380 -> the 144-tri mesh is dropped past the reach).
 
+
+## Turn 884 — coplanar `--overlaps` 373 → 131: the van tail (190 pairs) and the ice-cream roof (52 pairs)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `audit_car_models.py --overlaps` reported 373 coplanar overlapping
+triangle pairs on 24 cars. Grouping the pairs by position showed two big families, both "two details on one plane":
+
+1. **Van tail** (12 cars, 190 pairs: 004 023 024 025 026 027 034 052 067 068 080 085; 15–16 each): in
+   `build_onebox`'s rear-door block the door seam, the two handles and the belt strip are `box()`es 10–12 mm thick
+   whose backs all stood on `z_r + 0.0005` — the planes coincided and the pieces cross each other (the seam runs
+   through the belt strip, the handles stand on it). Now each piece takes its own step: seam `+0.0005`, belt strip
+   `+0.0015`, handles `+0.0025` (faces 0.0005/0.0105, 0.0015/0.0115, 0.0025/0.0145; after `fit_sprite_bounds`
+   in the end band ×~0.7 still above the audit's 0.3 mm). Step ≤ 2 mm is invisible (zoom 068 tail: identical).
+2. **Ice-Cream Van 027 roof** (52 pairs): `add_roof_extras` (style `icecream`) — the cone and the three scoops are
+   `loft_dome` pieces with flat undersides all at `roof_top + 0.0004` (y = 0.7 m) while their outlines cross
+   (21 + 16 + 4 + 4 + 4 + 3). The scoops get `lift` 0.0010 / 0.0016 / 0.0022 m (cone stays at 0.0004): 0 pairs,
+   roof unchanged (zoom 027, 45°/-25°).
+
+**Gate**: `carcheck` **83 / 0** (plan 0.9574, unchanged — min 0.9048 SWAT 52, max 0.9887 Eddy 14),
+`--intersect` **0**, `--overlaps` **373 → 131** (−242), `--slivers` **20 516** (unchanged), `--doubles` 0,
+`test_build_car` 39 ok (pre-existing `non-manifold 12` on car_001). **12 models** rebuilt, fleet 563 737 tri /
+468 479 vert (unchanged — planes moved, no new geometry). Remaining 131 pairs: 017 17, 066 36, 054 28, 047 13,
+059 8, 067/068 7 (floor pan under the front arch), 052/041/069 3, 040 2, 072/073/074 1–2.
