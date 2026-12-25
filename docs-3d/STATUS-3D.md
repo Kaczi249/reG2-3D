@@ -28423,3 +28423,61 @@ user asked for), door span 0.004, 0 flagged; Dementia (0.9722) and Stretch (0.98
 beside the widened flank). `test_build_car.py` passes. Hidden run `[models3d] 139 models, 632 334 triangles, 0
 failed` (+368, the two cars). Test stand: Cop Car (skin 11) shows the grille, round lamps, bonnet ribs, four-pod
 lightbar and a plain boot; Sports Limousine (skin 28) shows straight, parallel flanks.
+
+## Turn 807 — car doors in the 2D sprites: the full fleet diagnostic (172 doors on 83 cars, from the game's own opening frames)
+
+The user asked for a complete, precisely counted report of the doors in the 2D car sprites, to drive the next 3D door
+pass. Deliverables: `docs-3d/DOORS-2D.md` (written by the new `tools/cars/door_report.py`), the rebuilt
+`assets/specs/cars/doors.json` (every measured field plus `frames_detail` and the delta-slot `inventory`), and the two
+tools that produce them (`spritescan.py doors`, `REG2_3D_DUMPATLAS`).
+
+**What was wrong.**
+- `REG2_3D_DUMPATLAS`'s door-frame dump (`port/3D/frame3d.cpp`, `DumpAtlases`) looped `door < pInfo->num_doors` — the
+  struct offset of `num_doors`, which is the real field only when `num_remaps == 1` (the field sits at
+  `num_remaps + 0xE`, as the style loader and `DumpCarInfo` read it). 12 of 83 cars got the wrong door sets: 32
+  Stretch Limousine, 33 Sports Limousine and 42 A-Type (4 doors in the table) lost 8 doors' frames (32/33 only door 0;
+  42 only doors 0 and 1), and 9 cars got extra sets read out of their remap bytes (car 6, 0 doors, got all four).
+- `spritescan.py doors` measured only `side in (left, right)` — the 5 rear-face doors (3 APC, 4 G4 Bank Van, 7 Box
+  Truck, 34 Medicar, 52 SWAT Van) were never measured — and told a door's motion only by the `lift` flag, so a sliding
+  bus/train door, a van's sliding door, the APC's ramp, the Tank's hatches and the Karma Bus's rear-hinged doors all
+  read as "swing".
+- No inventory of the other 2D car animation slots existed (which damage / light / door / roof-light art a sprite
+  carries).
+
+**The fix.**
+- `frame3d.cpp` `DumpAtlases`: `doorCount = *(const u8*)pInfo + pInfo->num_remaps + 0xE`; and a new
+  `atlas_car_deltas.json` (per model: sprite, true index, `count`, byte `len` of every delta slot 0..21 — the full 2D
+  car animation inventory).
+- `spritescan.py`: `measure_door_detail` (all four frames: kind, `side_px`, per-frame boxes and centroid, `leaf_deg`
+  = long axis of the outside pixels from the car axis — 0 along, 90 straight out, folded 0..90 — `open_frac`, slide
+  travel `slide_px`, `hinge_end`, `hinge_col`) plus `_leaf_degrees`, `_bbox`, `_component_sizes`, `door_delta_bits`,
+  `door_model_span`, `CAR_DELTA_BITS`. The record keeps every old field — `z0`/`z1`/`hinge_z` and the rest are
+  identical on all 159 previously measured doors (0 diffs over 11 fields) — and adds the new ones; the JSON top level
+  gains `inventory`.
+- `tools/cars/door_report.py` (new) writes `docs-3d/DOORS-2D.md` from doors.json + cars.json + vehicle_types: totals,
+  how the game's 2D door works (bits, mirrored slots, timing, coordinates), the kind catalogue, the per-car summary
+  (83), every door (172 rows), the delta-slot inventory (73 cars) and an appendix of all 680 opening frames.
+
+**Measured.**
+- 83 cars: 15 with 0 doors, 47 with 2, 6 with 3, 15 with 4 → **172 doors** (83 right, 84 left, 5 rear face).
+- **170 doors have the four opening frames** (680 frame pictures); 2 have no art: car 42 A-Type doors 2 and 3 (its
+  delta table holds 11 slots, 0..10 only).
+- Kinds: **138 swing** (136 front-hinged, 2 rear-hinged: Karma Bus 86 doors 2/3), **10 lift** (1 Wellard, 35 Benson,
+  36 Schmidt ×4 doors, 83 Furore GT — the `vehicle_types.DOOR_SWINGS` list), **15 slide** (APC 3 side doors, Bus 11
+  ×3, Train 59 ×4, Train Cab 60 ×2 — the panel travels outside the flank, -8..-15 px rearward / +10..+16 forward;
+  TV Van 67 / Van 68 ×2 — inside-only opening), **4 rear-swing** (4, 7, 34, 52 — two leaves), **1 ramp** (3 APC),
+  **2 hatch** (54 Tank), 2 none (42).
+- Swing sweep frame 1 0..14° → frame 4 11..90° (median 80°); mirrored left/right spans differ by at most 0.0157 cells
+  (1 px); shared sprites: 13 (14/84), 20 (23/24/25/26/85), 61 (67/68).
+- Timing from `Car_10.cpp`: `Open()` sets `mFrameDelay = 4` → frame 1 on tick 5, frames 2/3/4 on ticks 8/11/14 (3
+  ticks each) → `open_1` at tick 14; `Close()` 2 transition ticks then frames 3/2/1 one per tick, closed at tick 6;
+  `mStayOpenTimer` 50 ticks.
+- Anomalies reported: car 6 (Box Car, `num_doors` 0) has door-slot art (slots 7..14) the game never opens; slots
+  11..14 carry art on 2-door cars 14, 19, 46, 60, 84 where they are not rear doors (46 is the one `popup_headlights`
+  car; 19 the GT-A1's `SetCarGraphic` random graphics); cars 26 (30x58) and 85 (46x81) share sprite 20 (44x86) and
+  scale their z span by their own table `h`.
+
+**Open.** The committed `car_spec_NNN.json` `door_art` still carries the pre-fix doors.json (records without
+measurements for 32 d1-3, 33 d1-3, 42 d2/3 and the 5 rear doors, and no `kind`): refresh with `cars.py --dump-spec`
+when the 3D door pass starts — that will take the measured spans on those models. The renderer swings every door about
+one vertical hinge; slide / lift / ramp / hatch / rear-swing need their own motion (lift is the `uDoorLift` branch).

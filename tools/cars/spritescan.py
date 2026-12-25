@@ -1933,6 +1933,24 @@ def strip_image(parts, measured, scale=4):
 
 # ---- Door spans from the game's own opening frames ----
 PIXELS_PER_CELL = 64.0
+# Car_10.cpp kDoorFirstDeltaIdx_61A808: the CarDeltaBitsEnum bit that holds frame 1 of each door; frame f is
+# bit + f - 1. Door 0 = front-right, 1 = front-left, 2 = rear-right, 3 = rear-left.
+DOOR_FIRST_DELTA = (7, 24, 11, 28)
+# Car_Door::AnimateOpening: mAnimationFrame runs 1..4 (0 = closed, no bit set).
+DOOR_FRAME_COUNT = 4
+# DamageAreaFlags::ApplyDamageDeltas: a mask bit >= 22 applies delta slot (bit - 17) mirrored horizontally.
+DOOR_MIRROR_FROM = 22
+DOOR_MIRROR_OFFSET = 17
+# CarDeltaBitsEnum (Source/enums.hpp): what each of the 32 mask bits of a car sprite patches. Bits 22..31 reuse a
+# slot of bits 5..14 mirrored, so the delta table itself carries slots 0..21.
+CAR_DELTA_BITS = ("TopLeftDamage_0", "TopRightDamage_1", "BottomRightDamage_2", "BottomLeftDamage_3",
+                  "WindshieldDamage_4", "BackRightBrakeLight_5", "FrontRightHeadlight_6",
+                  "BottomRightDoor1_7", "BottomRightDoor2_8", "BottomRightDoor3_9", "BottomRightDoor4_10",
+                  "TopRightDoor1_11", "TopRightDoor2_12", "TopRightDoor3_13", "TopRightDoor4_14",
+                  "BottomLeftRoofLight_15", "BottomRightRoofLight_16", "TopLeftRoofLight_17", "TopRightRoofLight_18",
+                  "Bit19_19", "Bit20_20", "Bit21_21", "BackLeftBrakeLight_22", "FrontLeftHeadlight_23",
+                  "BottomLeftDoor1_24", "BottomLeftDoor2_25", "BottomLeftDoor3_26", "BottomLeftDoor4_27",
+                  "TopLeftDoor1_28", "TopLeftDoor2_29", "TopLeftDoor3_30", "TopLeftDoor4_31")
 
 
 def read_page(path):
@@ -1973,6 +1991,49 @@ def _mask_angle(mask):
 def _angle_diff(a, b):
     d = abs(a - b) % 180.0
     return min(d, 180.0 - d)
+
+
+def _leaf_degrees(mask):
+    """The long axis of a leaf measured from the car's length axis: 0 = along the body, 90 = straight across it
+    (an open door standing square out of the flank), folded to 0..90 so the left and the right side read alike."""
+    a = _mask_angle(mask)
+    if a is None:
+        return None
+    d = (90.0 - a) % 180.0
+    return min(d, 180.0 - d)
+
+
+def _bbox(mask):
+    """[row0, row1, col0, col1] of a mask, or None when it is empty."""
+    ys, xs = np.where(mask)
+    if not len(ys):
+        return None
+    return [int(ys.min()), int(ys.max()), int(xs.min()), int(xs.max())]
+
+
+def _component_sizes(mask):
+    """Pixel counts of the 8-connected blobs of a mask, largest first (a rear door pair draws two leaves)."""
+    height, width = mask.shape
+    seen = np.zeros_like(mask, dtype=bool)
+    sizes = []
+    for y in range(height):
+        for x in range(width):
+            if not mask[y, x] or seen[y, x]:
+                continue
+            stack = [(y, x)]
+            seen[y, x] = True
+            count = 0
+            while stack:
+                cy, cx = stack.pop()
+                count += 1
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        ny, nx = cy + dy, cx + dx
+                        if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not seen[ny, nx]:
+                            seen[ny, nx] = True
+                            stack.append((ny, nx))
+            sizes.append(count)
+    return sorted(sizes, reverse=True)
 
 
 def measure_door_lift(base, first, opened):
@@ -2019,32 +2080,142 @@ def measure_door_lift(base, first, opened):
     return False
 
 
+def measure_door_detail(base, frames, table_side):
+    """The whole of one door, read from its closed body and its four opening frames (`frames` = crops f1..f4 of
+    the same sprite; the game's `open_<model>_d<door>_f<frame>`, the closed body with one delta bit applied).
+
+    Raw sprite pixels throughout: row 0 is the car's REAR, the bottom row its FRONT (the art's front is at the
+    bottom, docs-3d/README-3D.md "Car sprite orientation"), column 0 the left edge. A pixel is "changed" when the
+    frame differs from the closed body by more than 30 in RGB sum; changed pixels inside the closed silhouette are
+    the opening (its row span gives the doorway), changed pixels outside it are the leaf/panel.
+
+    `kind` is one of:
+    - `swing`      the leaf turns out of the flank about a hinge at one end of the doorway (`hinge_end`), `leaf_deg`
+                   running from ~0 (folded along the body) to 60..90 (square out);
+    - `lift`       the panel lifts about the roof line as a plate (measure_door_lift: Wellard, Benson, Schmidt,
+                   Furore GT);
+    - `slide`      the opening is only inside the silhouette, or the panel travels along the flank staying parallel
+                   to the car (`leaf_deg` < 45 at the last frame): the vans' sliding door, the bus and train doors;
+    - `hatch`      a small sparse inside-only opening (the Tank's hatches);
+    - `rear-swing` a door in the rear face drawn as two leaves hinged at the rear corners (two outside blobs);
+    - `ramp`       a door in the rear face drawn as one full-width plate (the APC's ramp).
+    Returns None when the frames are missing or nothing changes."""
+    frames = list(frames) + [None] * max(0, DOOR_FRAME_COUNT - len(frames))
+    frames = frames[:DOOR_FRAME_COUNT]
+    if base is None or any(frame is None or frame.shape != base.shape for frame in frames):
+        return None
+    height, width = base.shape[:2]
+    body = base[:, :, 3] > 0
+    body_rows = np.where(body.any(axis=1))[0]
+    if not len(body_rows):
+        return None
+    body_y0, body_y1 = int(body_rows.min()), int(body_rows.max())
+    changes = []
+    for frame in frames:
+        changed = np.abs(frame - base).sum(2) > 30
+        changes.append((changed, changed & body, changed & ~body))
+    inside = [c[1] for c in changes]
+    outside = [c[2] for c in changes]
+    ins_last, out_last = inside[-1], outside[-1]
+    changed_px = int(changes[-1][0].sum())
+    if not ins_last.any() and not out_last.any():
+        return None
+    outside_any = max(int(o.sum()) for o in outside)
+    lift = measure_door_lift(base, frames[0], frames[3])
+
+    # Which side of the sprite the art opens: the door table's side is the authority (`rx` wrapped by a cell);
+    # the art's own columns are recorded beside it so a mismatch would show.
+    anchor = ins_last if ins_last.any() else out_last
+    ys, xs = np.where(anchor)
+    side_px = "right" if xs.mean() > (width - 1) * 0.5 else "left"
+
+    if table_side == "rear":
+        big = [size for size in _component_sizes(out_last) if size >= 10]
+        kind = "rear-swing" if len(big) >= 2 else ("ramp" if big else "slide")
+    elif lift:
+        kind = "lift"
+    elif outside_any == 0:
+        box = _bbox(ins_last)
+        h = box[1] - box[0] + 1
+        w = box[3] - box[2] + 1
+        fill = ins_last.sum() / float(h * w)
+        kind = "slide" if fill >= 0.7 and h > w else "hatch"
+    else:
+        ob = _bbox(out_last)
+        oh = ob[1] - ob[0] + 1
+        ow = ob[3] - ob[2] + 1
+        deg = _leaf_degrees(out_last)
+        sliding = deg is not None and deg < 45.0 and oh >= 2 * ow
+        kind = "slide" if sliding else "swing"
+
+    # `lift` is the legacy flag build_car and the report read; it now means the classified kind is `lift` (the raw
+    # measure_door_lift also fires on the two-leaf rear doors, where the panel is not a lifting door).
+    record = {"side": table_side, "side_px": side_px, "kind": kind, "lift": kind == "lift"}
+    if out_last.any():
+        ob = _bbox(out_last)
+        swing_row = (ob[0] + ob[1]) * 0.5
+    else:
+        swing_row = None
+
+    if ins_last.any():
+        row0, row1, col0, col1 = _bbox(ins_last)
+        if swing_row is not None:
+            hinge_row = row1 if abs(swing_row - row1) < abs(swing_row - row0) else row0
+        else:
+            hinge_row = row1
+        record.update({"row0": row0, "row1": row1, "col0": col0, "col1": col1})
+        record["art_h"], record["art_w"] = height, width
+        record["y0"], record["y1"] = body_y0, body_y1
+        record["length_px"] = row1 - row0 + 1
+        record["hinge_row"] = hinge_row
+        if kind == "swing":
+            record["hinge_end"] = "front" if abs(hinge_row - row1) <= abs(hinge_row - row0) else "rear"
+            body_cols = np.where(body[hinge_row])[0]
+            if len(body_cols):
+                record["hinge_col"] = int(body_cols.max()) if table_side == "right" else int(body_cols.min())
+        else:
+            record["hinge_end"] = None
+
+    open_last = int(ins_last.sum())
+    record["open_frac"] = [round(int((inside[i] & ins_last).sum()) / float(open_last), 3) if open_last else 0.0
+                           for i in range(DOOR_FRAME_COUNT)]
+    frames_out = []
+    for index in range(DOOR_FRAME_COUNT):
+        changed, ins, out = changes[index]
+        item = {"f": index + 1, "changed": int(changed.sum()), "inside": int(ins.sum()), "outside": int(out.sum()),
+                "leaf_deg": round(_leaf_degrees(out), 1) if int(out.sum()) >= 4 else None}
+        box = _bbox(ins)
+        if box:
+            item["in_rows"] = [box[0], box[1]]
+            item["in_cols"] = [box[2], box[3]]
+        box = _bbox(out)
+        if box:
+            item["out_rows"] = [box[0], box[1]]
+            item["out_cols"] = [box[2], box[3]]
+            item["out_centroid"] = [round(float(np.where(out)[0].mean()), 1), round(float(np.where(out)[1].mean()), 1)]
+        frames_out.append(item)
+    record["frames_detail"] = frames_out
+    record["leaf_deg"] = [item["leaf_deg"] for item in frames_out]
+    if kind == "slide":
+        centroids = [item["out_centroid"] for item in frames_out if "out_centroid" in item]
+        if len(centroids) >= 2:
+            record["slide_px"] = int(round(centroids[-1][0] - centroids[0][0]))
+    return record
+
+
 def measure_door(base, opened, first=None):
-    """(rows, hinge_row, side) of one door from the closed and the fully open picture of the same body. `first` is
-    the first opening frame: with it `lift` comes from the panel's own motion (measure_door_lift)."""
+    """(rows, hinge_row, side) of one door from the closed and the fully open picture of the same body — the
+    turn-145 measurement kept for callers that have only the last frame (measure_door_detail reads all four)."""
     if base is None or opened is None or base.shape != opened.shape:
         return None
-    changed = np.abs(opened - base).sum(2) > 30
-    if not changed.any():
+    frames = [first, opened, opened, opened]
+    frames = [frame if frame is not None else opened for frame in frames]
+    detail = measure_door_detail(base, frames, "right")
+    if detail is None or "row0" not in detail:
         return None
-    height, width = changed.shape
-    opaque = base[:, :, 3] > 0
-    inside = changed & opaque
-    outside = changed & ~opaque
-    if not inside.any():
-        return None
-    rows = np.where(inside.any(axis=1))[0]
-    cols = np.where(inside.any(axis=0))[0]
-    side = "right" if cols.mean() > width * 0.5 else "left"
-    lift = measure_door_lift(base, first, opened) if first is not None else False
-    if outside.any():
-        swing_rows = np.where(outside.any(axis=1))[0]
-        swing = (swing_rows.min() + swing_rows.max()) * 0.5
-        hinge = int(rows.max()) if abs(swing - rows.max()) < abs(swing - rows.min()) else int(rows.min())
-    else:
-        hinge = int(rows.max())
-    return {"row0": int(rows.min()), "row1": int(rows.max()), "hinge_row": hinge, "side": side,
-            "art_h": int(height), "art_w": int(width), "lift": lift}
+    return {"row0": detail["row0"], "row1": detail["row1"], "hinge_row": detail["hinge_row"],
+            "side": detail["side_px"], "art_h": detail["art_h"], "art_w": detail["art_w"],
+            "lift": measure_door_lift(base, first, opened) if first is not None else False}
 
 
 def door_side_from_table(entry, sprite_width_px):
@@ -2057,6 +2228,29 @@ def door_side_from_table(entry, sprite_width_px):
     if rx == 0:
         return "rear", rx, ry
     return ("right" if rx > 0 else "left"), rx, ry
+
+
+def door_delta_bits(door):
+    """The four CarDeltaBitsEnum mask bits (frames 1..4) and the delta-table slot they read for one door."""
+    bits = [DOOR_FIRST_DELTA[door] + frame for frame in range(DOOR_FRAME_COUNT)]
+    mirrored = bits[0] >= DOOR_MIRROR_FROM
+    slots = [bit - DOOR_MIRROR_OFFSET if mirrored else bit for bit in bits]
+    return bits, slots, mirrored
+
+
+def door_model_span(record, table_h):
+    """Adds the model-space span to a measured door record: z0/z1 = the doorway's front/rear edge and hinge_z =
+    the hinge row, in cells on the model's length axis (front at -z, rear at +z because sprite row 0 is the rear).
+    The model spans the table's `h` cells over the sprite's solid silhouette rows `y0..y1` — the same formula as
+    turn 145, so the numbers the 3D specs already carry do not move."""
+    length = table_h / PIXELS_PER_CELL
+    height = record["y1"] - record["y0"] + 1
+    y0 = record["y0"]
+    record["z0"] = round(length * 0.5 - (record["row1"] - y0 + 1) / height * length, 4)
+    record["z1"] = round(length * 0.5 - (record["row0"] - y0) / height * length, 4)
+    record["hinge_z"] = round(length * 0.5 - (record["hinge_row"] - y0 + 0.5) / height * length, 4)
+    return record
+
 
 def main_scan(argv=None):
     parser = argparse.ArgumentParser(prog="spritescan.py", description="Splits a top-down car sprite into its parts.")
@@ -2167,8 +2361,10 @@ def main_rim(argv=None):
 
 
 def main_doors(argv=None):
-    parser = argparse.ArgumentParser(prog="spritescan.py doors", description="Door spans measured from the opening frames.")
-    parser.add_argument("--dump", default="", help="folder with atlas_car.* and atlas_car_open.* (the game's dump)")
+    parser = argparse.ArgumentParser(prog="spritescan.py doors",
+                                     description="Every car door measured from the game's own opening frames.")
+    parser.add_argument("--dump", default="", help="folder with atlas_car.* and atlas_car_open.* (and "
+                                                   "atlas_car_deltas.json) written by REG2_3D_DUMPATLAS")
     parser.add_argument("--cars", default="assets/specs/cars/cars.json", help="cars.json from REG2_3D_CARDBG")
     parser.add_argument("--spec", default="", help="folder of car_spec_NNN.json (prints the table, no dump needed)")
     parser.add_argument("--out", default="", help="write the measurements to this JSON")
@@ -2179,62 +2375,66 @@ def main_doors(argv=None):
         with open(args.cars, "r", encoding="utf-8") as handle:
             table = {int(car["car"]): car for car in json.load(handle)["cars"]}
 
+    base_atlas = open_atlas = None
+    inventory = {}
     if args.dump:
         base_atlas = Atlas(args.dump, "car")
         open_atlas = Atlas(args.dump, "car_open")
-    else:
-        base_atlas = open_atlas = None
+        delta_path = os.path.join(args.dump, "atlas_car_deltas.json")
+        if os.path.exists(delta_path):
+            with open(delta_path, "r", encoding="utf-8") as handle:
+                for entry in json.load(handle)["deltas"]:
+                    inventory[entry["model"]] = {"sprite": entry["sprite"], "true_index": entry["true"],
+                                                 "slots": entry["len"]}
 
     out = {}
     for number in sorted(table):
         car = table[number]
-        doors = car.get("doors", 0)
+        doors = car.get("doors", 0) or 0
         entries = car.get("door_px") or []
         rows = []
         for index in range(min(doors, 4)):
             entry = entries[index] if index < len(entries) else (0, 0)
             side, rx, ry = door_side_from_table(entry, car["w"])
-            record = {"door": index, "side": side, "rx": rx, "ry": ry}
-            if base_atlas is not None and side in ("left", "right"):
+            bits, slots, mirrored = door_delta_bits(index)
+            record = {"door": index, "side": side, "rx": rx, "ry": ry, "delta_bits": bits,
+                      "delta_slot": slots[0], "mirrored": mirrored}
+            if base_atlas is not None:
                 base = base_atlas.crop("car_%03d_p2_r0" % car["sprite"])
-                opened = open_atlas.crop("open_%03d_d%d_f4" % (number, index))
-                first = open_atlas.crop("open_%03d_d%d_f1" % (number, index))
-                measured = measure_door(base, opened, first)
+                frames = [open_atlas.crop("open_%03d_d%d_f%d" % (number, index, frame))
+                          for frame in range(1, DOOR_FRAME_COUNT + 1)]
+                present = sum(1 for frame in frames if frame is not None)
+                measured = measure_door_detail(base, frames, side) if present == DOOR_FRAME_COUNT else None
+                record["frames"] = present
                 if measured:
                     record.update(measured)
-                    # Sprite row 0 is the car's rear (Draw::DrawFigure puts uv (0,0) at the left-rear corner), and the
-                    # model's length runs along z with the front at -z: z = +length/2 at row 0.
-                    # The model's length spans the sprite's *solid* silhouette (tools/atlas/atlas.py art_box: a texel below
-                    # alpha 0x80 is transparent to the renderer, so the faint halo of the sprite's own drop shadow is
-                    # not part of the car). Rows are therefore measured from the top of that box, not of the canvas.
-                    base_rows = np.where((base[:, :, 3] >= 128).any(axis=1))[0]
-                    box_y0 = int(base_rows.min()) if len(base_rows) else 0
-                    height = int(base_rows.max() - box_y0 + 1) if len(base_rows) else measured["art_h"]
-                    length = car["h"] / PIXELS_PER_CELL
-                    span_rows = measured["row1"] - measured["row0"] + 1
-                    record["length_px"] = span_rows
-                    record["z0"] = round(length * 0.5 - (measured["row1"] - box_y0 + 1) / height * length, 4)
-                    record["z1"] = round(length * 0.5 - (measured["row0"] - box_y0) / height * length, 4)
-                    record["hinge_z"] = round(length * 0.5 - (measured["hinge_row"] - box_y0 + 0.5) / height * length, 4)
+                    door_model_span(record, car["h"])
+                else:
+                    record["kind"] = "none"
             rows.append(record)
         out[number] = rows
 
-    if args.spec or not args.dump:
-        print("%-4s %-18s %-4s %-6s %-9s %-9s %s" % ("car", "name", "door", "side", "rows", "hinge", "length"))
+    if args.spec or not args.out:
+        print("%-4s %-10s %-4s %-5s %-5s %-10s %-6s %-10s %-10s %-6s %s" % (
+            "car", "kind", "door", "side", "rx,ry", "frames", "rows", "hinge", "end", "z0..z1", "delta"))
         for number in sorted(out):
             for record in out[number]:
-                print("%-4d %-18s %-4d %-6s %-9s %-9s %s" % (
-                    number, "", record["door"], record["side"],
+                print("%-4d %-10s %-4d %-5s %-10s %-6s %-10s %-10s %-6s %s %s" % (
+                    number, record.get("kind", "-"), record["door"], record["side"],
+                    "%d,%d" % (record["rx"], record["ry"]), record.get("frames", "-"),
                     "%d..%d" % (record["row0"], record["row1"]) if "row0" in record else "-",
-                    record.get("hinge_row", "-"),
-                    ("%d px / %.2f cells" % (record["length_px"], record["length_px"] * (out and 1 or 1)))
-                    if "length_px" in record else "-"))
+                    record.get("hinge_row", "-"), record.get("hinge_end") or "-",
+                    "%.3f..%.3f" % (record["z0"], record["z1"]) if "z0" in record else "-",
+                    "%d-%d%s" % (record["delta_bits"][0], record["delta_bits"][-1],
+                                 "M" if record.get("mirrored") else "")))
 
     if args.out:
         os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+        payload = {"doors": {str(k): v for k, v in sorted(out.items())},
+                   "inventory": {str(k): v for k, v in sorted(inventory.items())}}
         with open(args.out, "w", encoding="utf-8") as handle:
-            json.dump({"doors": {str(k): v for k, v in sorted(out.items())}}, handle, indent=1)
-        print("%d cars measured -> %s" % (len(out), args.out))
+            json.dump(payload, handle, indent=1)
+        print("%d cars, %d doors -> %s" % (len(out), sum(len(v) for v in out.values()), args.out))
     return 0
 
 

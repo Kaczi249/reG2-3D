@@ -3260,6 +3260,14 @@ atlas_<typ>.json   {"page","width","height","sprites":[{"name":"ped_003_p0","x",
 On top of that, a separate page **`atlas_damage`** — car damage textures (`GetCarDamageTexture`, 64 entries), from which
 the damage model will be built.
 
+Plus **`atlas_car_deltas.json`** (turn 807) — every car sprite's own delta table:
+`{"deltas":[{"model","sprite","true","count","len":[...]}]}` with the byte length of each delta slot 0..21 (0 =
+absent): the complete inventory of what a car's sprite can animate (`CarDeltaBitsEnum`: 0..4 damage, 5/6 brake and
+headlight, 7..10 front-right door frames, 11..14 rear-right door frames, 15..18 roof lights, 19..21 car graphics;
+mask bits 22..31 apply slot `bit - 17` mirrored). The door-frame section reads `num_doors` at `num_remaps + 0xE`
+(the struct field's offset is right only for a one-entry `remap[]`; the old read gave 12 of 83 cars the wrong door
+frame sets).
+
 The entry name is `typ_indeks_p<prawdziwa paleta>_r<remap>`: `p` is the palette number returned by
 `Gtx::GetTruePalette` (for peds 3118–3170, for cars 3081–3117), `r` is the remap variant. It is exactly these variants that give
 **NPC clothes and car paint** — verified: `atlas_ped` 25 634 entries (24 648 with remap), `atlas_car` 3 361
@@ -3693,6 +3701,20 @@ Three sources, none guessed:
 
 Model: `door_spans()` in `tools/models/blender/build_car.py` takes `z0/z1/hinge_z` from the measurement (without a measurement — the old estimate from
 `door_px`); `REAR_DOORS` (doors in the rear wall) get two leaves via `add_rear_doors()`.
+
+**The full fleet diagnostic (turn 807) — `docs-3d/DOORS-2D.md`.** `tools/cars/door_report.py` writes the complete
+report from `assets/specs/cars/doors.json` (regenerated with the fixed dump): 83 cars, 172 doors in the game table
+(15/47/6/15 cars with 0/2/3/4 doors; 83 right, 84 left, 5 rear face), **170 doors with the four opening frames**
+(680 frame pictures) and 2 without art (42 A-Type doors 2/3 — its delta table ends at slot 10). Each door record
+carries `kind` (`swing` 138, `lift` 10, `slide` 15, `rear-swing` 4, `ramp` 1, `hatch` 2, `none` 2), `hinge_end`
+(front 136 / rear 2 — the Karma Bus's rear pair), `hinge_col`, `delta_bits`/`delta_slot`/`mirrored`, `open_frac` per
+frame, `leaf_deg` per frame (0 = along the car, 90 = straight out; swing sweeps 0..14° → 11..90°, median 80°),
+`slide_px` (a sliding panel's travel along the car) and `frames_detail` (changed/inside/outside counts, boxes and
+centroid per frame); the file's top level also holds `inventory` (the per-car delta slots from
+`atlas_car_deltas.json`). The report gives the game's own timing (`Car_10.cpp`: frame 1 on tick 5, frames 2/3/4 on
+ticks 8/11/14, closed 6 ticks after `Close()`, stay-open timer 50 ticks) and the anomalies (car 6's door art on a
+0-door car, bits 11..14 carrying pop-up headlights / `SetCarGraphic` graphics on 2-door cars, the shared sprites
+13/20/61). `z0`/`z1`/`hinge_z` keep the turn-145 formula: 159 previously measured doors compare byte-identical.
 
 **How the door swings in 3D (turn 448).** `ReadCarDoors` in `port/3D/frame3d.cpp` reads the game's own
 `Car_Door::mState`/`mAnimationFrame` and turns it into the open fraction the model shader uses (`uDoorAngle =

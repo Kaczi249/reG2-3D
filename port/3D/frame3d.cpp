@@ -3349,7 +3349,11 @@ void DumpAtlases(const char* pFolder)
                 continue;
             }
             const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::car_2, pInfo->sprite);
-            for (int door = 0; door < pInfo->num_doors && door < 4; door++)
+            // num_doors sits after the variable-length remap[] list (the style loader reads it at num_remaps + 0xE).
+            // pInfo->num_doors is that offset only when num_remaps == 1; on the other cars it read a remap byte as the
+            // door count (12 of 83 cars got too few or too many door frame sets, turn 807).
+            const int doorCount = *(reinterpret_cast<const u8*>(pInfo) + pInfo->num_remaps + 0xE);
+            for (int door = 0; door < doorCount && door < 4; door++)
             {
                 for (int frame = 1; frame <= 4; frame++)
                 {
@@ -3410,6 +3414,47 @@ void DumpAtlases(const char* pFolder)
             }
             written++;
             LogLine("[render3d] car door frames: %d entries (atlas_car_open)\n", (int)rects.size());
+        }
+    }
+    // Car sprite delta slots: every 2D animation the game can patch over a car sprite (CarDeltaBitsEnum: slots 0..4
+    // damage, 5 back-right brake light, 6 front-right headlight, 7..10 front-right door frames, 11..14 rear-right
+    // door frames; mask bits 22..31 apply slot bit-17 mirrored - the left brake/headlight and the two left door
+    // frame sets). Each slot's byte length is the art it holds, 0 = no art, so this is the complete inventory of
+    // what a car's sprite can animate.
+    {
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/atlas_car_deltas.json", pFolder);
+        if (FILE* pFile = fopen(path, "wb"))
+        {
+            fprintf(pFile, "{\"deltas\":[\n");
+            bool first = true;
+            delta_container* pDel = gGtx_0x106C ? gGtx_0x106C->mDel : NULL;
+            for (int model = 0; model < 256 && pDel; model++)
+            {
+                const car_info* pInfo = gGtx_0x106C->get_car_info_5AA3B0(static_cast<u8>(model));
+                if (!pInfo)
+                {
+                    continue;
+                }
+                const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::car_2, pInfo->sprite);
+                if (trueIdx >= pDel->mCount || !pDel->mEntries[trueIdx])
+                {
+                    continue;
+                }
+                const sprite_deltas* pEntry = pDel->mEntries[trueIdx];
+                fprintf(pFile, "%s {\"model\": %d, \"sprite\": %d, \"true\": %d, \"count\": %d, \"len\": [",
+                        first ? "" : ",\n", model, static_cast<int>(pInfo->sprite), static_cast<int>(trueIdx),
+                        static_cast<int>(pEntry->mCount));
+                for (int d = 0; d < pEntry->mCount; d++)
+                {
+                    fprintf(pFile, "%s%d", d ? ", " : "", static_cast<int>(pEntry->mDeltas[d].mLen));
+                }
+                fprintf(pFile, "]}");
+                first = false;
+            }
+            fprintf(pFile, "\n]}\n");
+            fclose(pFile);
+            LogLine("[render3d] car delta slots: %s\n", path);
         }
     }
     LogLine("[render3d] atlases: %d pages written to %s\n", written, pFolder);

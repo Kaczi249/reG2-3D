@@ -2604,3 +2604,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   trójkątów, carcheck 83/0 (plan 12 0.9843, 33 0.966 → 0.9402, 28 0.9722, 32 0.9862, średnia floty 0.9754 →
   0.9751), `--intersect` 0, `--doubles` 0, `--overlaps` 339, build floty: tylko `car_012.glb` i `car_033.glb`;
   ukryty bieg 139 modeli / 632 334 trójkąty / 0 błędów.
+- 807: drzwi w sprite'ach aut — pełna diagnostyka floty: poprawiony zrzut ramek drzwi (`num_doors` czytane pod
+  `num_remaps + 0xE`, 12 aut miało złe zestawy ramek), `atlas_car_deltas.json` (inwentarz slotów animacji),
+  `spritescan.py doors` z `measure_door_detail` (rodzaj otwierania, zawias, kąt skrzydła i `open_frac` na ramkę,
+  `frames_detail`), `tools/cars/door_report.py` → `docs-3d/DOORS-2D.md`: 83 auta, 172 drzwi (170 z 4 ramkami,
+  2 bez grafiki — 42 d2/d3), rodzaje: swing 138 (136 przód / 2 tył), lift 10 (1/35/36/83), slide 15
+  (3/11/59/60/67/68), rear-swing 4 (4/7/34/52), ramp 1 (3), hatch 2 (54); nowe `assets/specs/cars/doors.json`.
