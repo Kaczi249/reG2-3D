@@ -1487,7 +1487,7 @@
   "rake": 0.35,
   "rear_rake": 0.0,
   "bonnet": 0.31,
-  "bonnet_top": 0.55,
+  "bonnet_top": 0.61,
   "kind": "van",
   "style": "medicar"
  }

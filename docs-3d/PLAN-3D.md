@@ -2806,3 +2806,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   AA 8, FAR, pogoda, minimap, gore 100 %, RANDOM); jedna tabela `kModeValues[]` z trzema kolumnami, `SetMode()` pisze
   całą kolumnę, `ScreenDefault` bierze kolumnę RE-G2, a świeży profil (bez żadnego klucza) startuje w RE-G2; strona
   pierwszego startu z prawej to RE-G2.
+- 831: recenzja zewnętrzna → kopuła pokryw (`LID_STEP_FRACTIONS` 3 punkty na bok w `rounded_section`/
+  `greenhouse_section`, `Section.lid_edge`, `loft_lid_y`/`tub_dome_y`, pady dachu/wipery/włazy APC na kopule),
+  przód lat 40./50. w `wing_top_section` (grzbiet błotnika pod środkiem maski, catwalk, policzek + kopuła maski,
+  zwężenie 0,40→0,60 / 0,42→0,62, pełny profil od zderzaka), Cop Car bez płetw i bez chromowanych sztab, Medicar
+  `bonnet_top` 0,61. Flota 553 711 trójkątów (było 450 790); bramka: carcheck 83/0 (plan 0.9572), doors czysto,
+  overhang 0, doubles 0, overlaps 357, intersect 58 (nowe 6 glass/paint na 40), slivers 20 630. Pełny wpis:
+  `docs-3d/CARS-PLAN.md` (plan: „Stan po t831" + „Po recenzji zewnętrznej" R1–R10).

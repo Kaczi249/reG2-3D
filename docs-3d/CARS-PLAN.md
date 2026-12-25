@@ -111,6 +111,54 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    globali, tylko `REG2_BUILD_STATS` i test robią z tego część); item **26/27** (zostało: wyciąć stary plan path
    `REG2_3D_CARSHEET=0` po akceptacji arkusza); item **37** — **domknięty w t814** (`door_art` w specach + drzwi w 3D).
 
+### Stan po t831 (odpowiedź na recenzję zewnętrzną)
+
+- **83 auta**: flota **553 711 trójkątów** / **458 902 wierzchołków** (po t828: 450 790 / 401 317 — kopuła pokryw
+  dodaje 3 punkty na bok pierścienia: +22,8 % trójkątów, +14,4 % wierzchołków).
+- **Bramka**: `carcheck` **83 / 0 flagged** (plan średnia **0.9572**, min 0.9047 SWAT Van 52, max 0.9886 Train 59 —
+  bez zmian); `--doors` **czysto**; overhangi **0/83**; `--doubles` **0**; `--intersect` **58 par na 4 autach**
+  (17: 16 `car_paint/car_trim`; 22: 16; 30: 16; 40: 10 = 6 `car_glass/car_paint` nowe + 4 drzwi); `--overlaps`
+  **357**; `--slivers` **20 630** (było 20 248); `test_build_car` — jedno `FAILED` **sprzed t831**: non-manifold 12
+  na car_001 (identyczne na HEAD).
+- **Kopuła pokryw (t831)**: `rounded_section` i `greenhouse_section` mają 3 punkty pośrednie na pokrywie
+  (`LID_STEP_FRACTIONS` 0.75/0.50/0.25) po paraboli korony — dach/maska/bagażnik to kopuła, nie dwa płaskie
+  trójkąty z grzbietem na osi. `Section.lid_edge` niesie indeks krawędzi pokrywy przez `wall_polyline`.
+- **Detale na kopule**: `loft_lid_y` / `lid_y_from_section` (pokrywa czytana z własnych pierścieni loftu),
+  `tub_dome_y(x, z)`, podstawa kabiny i kanałów (teardrop, bubble, tapered) liczona z kopuły na własnej
+  półszerokości, `add_roof_pad` (10 kolumn + 0,8 mm nad dachem), wipery z pionowym minimum podniesienia, włazy
+  APC jako `add_roof_pad` na pokrywie.
+- **Przód lat 40./50. (t831)**: `wing_top_section` ma anatomię z recenzji — grzbiet błotnika **poniżej** środka
+  maski (na Cop Car: maska 0,233 vs błotnik 0,208 przy z=-0,34; przed t831 było odwrotnie: 0,237 vs 0,257),
+  wcięcie catwalk, policzek i kopuła maski z poziomą styczną na osi, maska zwęża się ku przodowi (0,40→0,60
+  three-box, 0,42→0,62 Medicar), profil pełny już od zderzaka (fade tylko przy podszybiu).
+  Cop Car: **bez płetw** (`fins=False` dla `style=="police"`), **bez chromowanych sztab na masce** (dwie
+  `add_deck_plate` — refleksy sztuki). Medicar: `bonnet_top` 0.55 → **0.61** (vehicle_types.py + spec 034).
+
+### Po recenzji zewnętrznej (t831) — co zostało z recenzji
+
+Zrobione w t831: §1.2 „daszek" (kopuła pokryw), §2 i §3 przód lat 40./50. (anatomia, zwężenie maski, brak fade na
+nosie), §2.5 Cop Car (płetwy, chromowane sztaby), §3C Medicar `bonnet_top`, detalika na kopule (pady dachu,
+wipery, włazy APC).
+
+Zostało (kolejność wg wartości):
+- **R1 — kopułowe zamknięcie końców loftu** (§1.1, §3B rounded_cap): zamiast płaskiego wachlarza `cap=True`
+  2–3 pierścienie domykające `smooth=True` (z zapasem na zderzak, żeby `fit_sprite_bounds` mógł przestać ściskać
+  oś Z). Dziś przód/tył to nadal płaska ściana na `stations_z[0]`/`[-1]`.
+- **R2 — tub + greenhouse w jeden loft wielostrefowy** (§1.3): wspólna pętla pasa/podszybia zamiast dwóch
+  przecinających się lofty (T-junctions na słupkach A/C).
+- **R3 — szyby i szwy drzwi wpuszczone** (§1.4): szyby inset 1,5 mm zamiast +2,2 mm, `add_door_seams` jako rowek
+  V −1,5 mm zamiast paska +3,0 mm; `box()` z bevelem 2 mm (zderzaki, klamki, grille), płetwy jako wybrzuszenie
+  przekroju zamiast `tri/quad`.
+- **R4 — profile bez RDP i bez kwantyzacji piksela** (§1.5, §4 cars.py): `simplify_profile` → adaptacyjne
+  próbkowanie krzywizną po splajnie, `row_half_widths` z interpolacją sub-pikselową alfy.
+- **R5 — `weld_body` na `remove_doubles` + normalne przez `car_paint`/`car_paint_door_*`** (§4); **R6 —
+  `fit_sprite_bounds` bez post-deformacji** (cofnąć stacje nosa/ogona o zderzak); **R7 — `hood_catwalk` dla
+  dwukolorowych masek** (gradient RGB zamiast ciemnego rowka — 12 pontoonów); **R8 — `nose_warp_z`** (cofnięcie
+  błotników w Z: `loft(warp_z=…)` wyłącza cięcie łuków, trzeba to rozdzielić); **R9 — `parts.details` filtr
+  refleksów** (odrzucać rozmyte plamy niskiego gradientu).
+- **R10 — car_040**: 6 par `car_glass/car_paint` — dolny wiersz szyby pod kopułą kanału (jedyny nowy `--intersect`
+  po t831).
+
 **Nie ruszać bez nowego pomiaru** (sprawdzone w t827): dalsze bloby `parts.details` ponad obecne 1–2/auto — to
 refleksy sztuki (chrom tnący lakier: 24/10/10 par na 060/067/068); lusterka z `parts.mirrors` 1:1 (szerokości do
 1.0 to pas, a `z` wpada w klin szyby).
@@ -12208,4 +12256,50 @@ current committed sources with `# FILE:` separator headers (verified: every sour
   `render_model.py`; `10_audit.py` — `carcheck.py` + `audit_car_models.py` + `test_build_car.py`.
 - 10 files, 22 002 lines total. Not included: the runtime C++ renderer (`port/3D/models3d*.cpp`), the atlas page
   builder (`tools/atlas/build_atlases.py`) and the prop/ped builders (not vehicles).
+
+
+### Turn 831 — the external review acted on: lid domes, the 1940s/50s front, Cop Car and Medicar
+
+The external code review (the 10-file dump of t828) named five things that make the models read as Quake brushes:
+flat lid chords with a ridge along the axis, an inverted 40s/50s front (fenders above the bonnet), Cop Car fins and
+chrome bonnet bars, details/glass/seams built as proud stickers, and the RDP/fit deformations. This turn did the
+first two and the Cop Car/Medicar front; the rest is listed in the plan as R1–R10.
+
+**Lid dome.** `rounded_section` and `greenhouse_section` now place `LID_STEP_FRACTIONS` = (0.75, 0.50, 0.25) points
+across the lid between its edge and the centre line, on the crown's own parabola (three chords a side instead of
+one, so the roof, bonnet and boot are domes, not two flat planes with a ridge). New `Section(list)` carries
+`lid_edge` — the index of the point where the wall turns into the lid — through the section and through
+`wall_polyline`; `add_screen_glass_panel`'s `edge_of` reads it instead of `pts[-2]` (which is now an intermediate
+lid point).
+
+**Everything that rests on the lid follows the dome.** `lid_y_from_section` / `loft_lid_y` read the lid off the
+loft's own rings (the built chords, not a crown formula); `tub_mesh_lid_y` uses them. `tub_dome_y(x, z)` in
+build_threebox gives the dome height at x; the cabin stations (`cabin_station`) and the canopy tail stations
+(teardrop `canopy_station`, bubble and tapered `tail_station`) take their bottom from the dome at their own half
+width — the dome had risen through the cabin base behind the arched windscreen (Hachura 49, Trance-Am 62), the
+Maurice 40's screen and the Stinger 46's bubble tail. `add_roof_pad` samples 10 columns and stands 0,8 mm above the
+roof (straight pad chords over a domed roof let the paint through — the Cop Car lightbar), `add_wipers` keeps a
+vertical floor under the blade lift (glass/trim on 49 and 62), the APC's two deck hatches became `add_roof_pad`
+pads following the lid (`loft_lid_y`, sampled at the loft's own stations).
+
+**The 1940s/50s front (Cop Car 12, Medicar 34).** `wing_top_section` is rewritten to the review's anatomy: the
+fender crest sits `crest` **below** the bonnet's centre line (measured on the Cop Car at z = −0.34: bonnet 0.233,
+fender crest 0.208 — before the change the crest was 0.257 against the bonnet's 0.237, the trough the review
+described), then the inner wall down to the catwalk valley at `x_edge_frac`, the bonnet cheek and a two-point dome
+back to the centre with a level tangent. The bonnet narrows towards the grille: `wing_x_at(z)` 0.40 → 0.60 of the
+half width on the Cop Car, 0.42 → 0.62 on the Medicar, and the wing profile is full strength from the bumper back
+(`wing_k` fades only at the cowl) — the old fade zeroed the wings exactly at the nose. Cop Car: no tail fins
+(`params["fins"] = False` for `style == "police"`; the flat tri/quad fins read as blades on the rounded boot) and
+the two chrome bonnet ribs (`add_deck_plate`) are gone — they were the art's highlights, and as 10 mm plates they
+cut the dome. Medicar: `bonnet_top` 0.55 → 0.61 (vehicle_types.py + the spec's own profile) so the cream bonnet
+stands above the red fenders.
+
+**Numbers.** All 83 rebuilt. Fleet 450 790 → **553 711 triangles**, 401 317 → **458 902 vertices** (+22,8 % /
++14,4 %). `carcheck.py` **83 / 0** (plan mean 0.9572 unchanged, min 0.9047, max 0.9886); `--doors` clean;
+overhang 0/83; `--doubles` 0; `--overlaps` 357 (same); `--intersect` **58 pairs on 4 cars** (17: 16 paint/trim,
+22: 16, 30: 16 — the baseline ones; 40: 10 = the 4 door pairs + 6 new `car_glass/car_paint` at the Maurice's
+cowl — the one new pair set, left as R10); `--slivers` 20 248 → 20 630. `test_build_car.py`: its one `FAILED`
+(non-manifold 12 on car 001) is identical on the pre-turn builder (verified with the HEAD copy of build_car.py).
+Car 012: 6240 → 7640 tris; 34: 6847 → 7945 tris.
+
 

@@ -29388,3 +29388,14 @@ the port's set (`blood` 2, `lighting` 2, `port_hud_style` 1, `port_controls` 2, 
 `gl_bloom` 2, `gl_msaa` 4). Left arrow: CUSTOM → CLASSIC, CLASSIC → MODERN (the wrap), MODERN → RE-G2. AUTOSAVE alone
 flipped turns RE-G2 into CUSTOM. A registry stripped of every table key guesses RE-G2 (`gl_preset` 1, the day-night cycle
 and the new HUD in game); the same registry with `gl_preset` removed but the classic values kept guesses CLASSIC.
+
+## Turn 831 — the external review acted on: lid domes, the 1940s/50s front, Cop Car and Medicar
+
+Full entry (with numbers and the review's remaining points R1–R10) in [CARS-PLAN.md](CARS-PLAN.md): `rounded_section`
+/ `greenhouse_section` carry three lid points a side (domed roofs, bonnets, boots) with `Section.lid_edge` +
+`loft_lid_y` / `tub_dome_y` for everything resting on the lid (cabin bases, roof pads, wipers, APC hatches);
+`wing_top_section` rewritten to the review's anatomy (fender crest below the bonnet centre, catwalk valley, bonnet
+cheek + dome, hood taper 0.40→0.60 / 0.42→0.62, full strength from the nose); Cop Car: no fins, no chrome bonnet
+ribs; Medicar: `bonnet_top` 0.61. All 83 rebuilt: 553 711 tris / 458 902 verts (was 450 790 / 401 317); carcheck
+83/0 (plan 0.9572), --doors clean, overhang 0/83, --doubles 0, --overlaps 357, --intersect 58 pairs (new: 6
+car_glass/car_paint on 40), --slivers 20 630.

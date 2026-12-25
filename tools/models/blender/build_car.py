@@ -1520,6 +1520,19 @@ def band_half_at(half, half_front, half_rear, t):
     return clamp(lerp(half_front, half_rear, clamp(t, 0.0, 1.0)), 0.0, half if half > 0.0 else 1.0)
 
 
+# Intermediate points across the lid between its edge and the centre line (turn 831). With only the centre vertex
+# the lid was two flat planes meeting at a ridge along the axis — the "tent" the review saw on every bonnet, roof
+# and boot. Three points on the crown's parabola either side of the axis give the lid a dome instead.
+LID_STEP_FRACTIONS = (0.75, 0.50, 0.25)
+
+
+class Section(list):
+    """A ring's section: ((x, y), (nx, ny), band tag) points in perimeter order, plus `lid_edge` — the index of the
+    point where the flank's wall turns over into the lid (the point the screens clamp their width to). Carried so a
+    polyline re-sampled from the section (`wall_polyline`) still knows which point is the lid's own edge."""
+    lid_edge = None
+
+
 def clamp_band_levels(y_bottom, y_top, extra_levels):
     """The flank's extra band levels clamped inside the section, and kept apart: at a station a wheel arch lifted the
     sill over the lower levels they all clamped to the same floor (y_bottom + 2 % of the height), stacking coincident
@@ -1627,12 +1640,18 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
 
         right = [(x, crown_y(x, y), tag) for x, y, tag in right]
     right.sort(key=lambda p: p[1])
+    # The lid's own points: the edge the wall turns over at, then LID_STEP_FRACTIONS of it on the crown's own
+    # parabola (turn 831) — without them the lid was one chord to the centre vertex and read as a tent.
+    edge_i = len(right) - 1
+    ex, ey = right[edge_i][0], right[edge_i][1]
+    for f in LID_STEP_FRACTIONS:
+        right.append((ex * f, y_top - (y_top - ey) * f * f, -1))
     # The floor is three faces across the car, not one slab: the outer pair are the faces that have to be cut
     # where the wheel arch is (the tub's underside ran straight through the tyres), and a single bottom quad could
     # only be kept or dropped whole.
     raw = (right + [(0.0, y_top, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)] +
            [(-bottom_w * 0.55, y_bottom, -1), (bottom_w * 0.55, y_bottom, -1)])
-    out = []
+    out = Section()
     n = len(raw)
     for i, (x, y, tag) in enumerate(raw):
         xp, yp, _ = raw[(i - 1) % n]
@@ -1640,6 +1659,7 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
         tx, ty = xn - xp, yn - yp
         ln = math.hypot(tx, ty) or 1.0
         out.append(((x, y), (ty / ln, -tx / ln, 0.0), tag))
+    out.lid_edge = edge_i
     return out
 
 
@@ -1717,8 +1737,14 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
 
         right = [(x, crown_y(x, y), tag) for x, y, tag in right]
     right.sort(key=lambda p: p[1])
+    # The roof's own points across the lid, on the crown's parabola (turn 831, as in rounded_section): the rail's
+    # top edge, then LID_STEP_FRACTIONS of it in to the centre line.
+    edge_i = len(right) - 1
+    ex, ey = right[edge_i][0], right[edge_i][1]
+    for f in LID_STEP_FRACTIONS:
+        right.append((ex * f, y_top - (y_top - ey) * f * f, -1))
     raw = right + [(0.0, y_top, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)]
-    out = []
+    out = Section()
     n = len(raw)
     for i, (x, y, tag) in enumerate(raw):
         xp, yp, _ = raw[(i - 1) % n]
@@ -1726,6 +1752,7 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
         tx, ty = xn - xp, yn - yp
         ln = math.hypot(tx, ty) or 1.0
         out.append(((x, y), (ty / ln, -tx / ln, 0.0), tag))
+    out.lid_edge = edge_i
     return out
 
 
@@ -1751,12 +1778,17 @@ def wall_polyline(stations, section_of, z):
            for (p, _na, _ta), (q, _nb, _tb) in zip(a, b)]
     # The ring closes across the floor with a spare positive-x point after the lid centre: stop at the centre, or
     # `pts[-2]` (the lid edge every screen caller reads) lands on the centre line and collapses the pane to a sliver.
-    out = []
+    out = Section()
     for q in pts:
         if q[0] >= -1e-9:
             out.append(q)
             if q[0] <= 1e-9 and len(out) > 1:
                 break
+    # The section's own lid edge (index into the ring) survives the prefix: the crowned sections carry
+    # LID_STEP_FRACTIONS points across the lid between it and the centre line (turn 831).
+    li = getattr(a, "lid_edge", None)
+    if li is not None and 0 <= li < len(out) - 1:
+        out.lid_edge = li
     return out
 
 
@@ -2007,7 +2039,14 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     zs = thin_z_rows(zs, 0.0012, [st[0] for st in stations])
 
     def edge_of(pts):
-        return max(q[0] for q in pts) if wide else pts[-2][0]
+        if wide:
+            return max(q[0] for q in pts)
+        # The section's own lid edge when the polyline carries one (the crowned sections have intermediate points
+        # across the lid since turn 831, so `pts[-2]` is no longer the edge); `pts[-2]` for the hand-made rings.
+        li = getattr(pts, "lid_edge", None)
+        if li is not None and 0 <= li < len(pts):
+            return pts[li][0]
+        return pts[-2][0]
 
     def split_inner(allow):
         # Where the corner rounding has narrowed the pane below the pillar's own half width (the pane's very ends)
@@ -2612,6 +2651,55 @@ def loft_wall_top(used, sections, top_scale, z):
         return max(cand) if cand else 0.0
 
     return lerp(hi_of(sections[i0]), hi_of(sections[i1]), u)
+
+
+def lid_y_from_section(section, x):
+    """Height of one ring's lid at half width x: the ring's own lid polyline — from its `lid_edge` point to the
+    centre point — read linearly between the very vertices the loft's lid faces are built from. None when the
+    section carries no lid edge (a hand-made ring)."""
+    i0 = getattr(section, "lid_edge", None)
+    if i0 is None or i0 >= len(section) - 1:
+        return None
+    pts = [section[i0][0]]
+    i = i0 + 1
+    while i < len(section):
+        p = section[i][0]
+        pts.append(p)
+        if abs(p[0]) < 1e-9:
+            break
+        i += 1
+    ax = abs(x)
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        a0, a1 = abs(x0), abs(x1)
+        if (a0 - ax) * (a1 - ax) <= 0.0 and abs(a1 - a0) > 1e-12:
+            return lerp(y0, y1, (ax - a0) / (a1 - a0))
+    return pts[-1][1] if ax <= abs(pts[-1][0]) else pts[0][1]
+
+
+def loft_lid_y(used, sections, z, x):
+    """The lid face the loft actually built at (x, z): the rings' own lid polylines interpolated along z the way the
+    lid quads are. The crowned lid is a dome since turn 831 (three points across it besides the edge and the
+    centre), so the old chord the crown formula gave (`y_top - crown * h * x / top_w`) sits under the mesh and any
+    detail laid on it cuts into the paint. None when the rings carry no lid edge."""
+    if not used or not sections:
+        return None
+    if z <= used[0][0]:
+        i0 = i1 = 0
+        u = 0.0
+    elif z >= used[-1][0]:
+        i0 = i1 = len(used) - 1
+        u = 0.0
+    else:
+        i0 = 0
+        while i0 + 1 < len(used) and used[i0 + 1][0] < z:
+            i0 += 1
+        i1 = min(i0 + 1, len(used) - 1)
+        u = (z - used[i0][0]) / max(1e-9, used[i1][0] - used[i0][0])
+    y0 = lid_y_from_section(sections[i0], x)
+    y1 = lid_y_from_section(sections[i1], x)
+    if y0 is None or y1 is None:
+        return None
+    return lerp(y0, y1, u)
 
 
 def wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True):
@@ -3847,7 +3935,7 @@ def add_deck_plate(rows, top_at, material, raise_top=0.016, columns=4):
                  (line[k][0], line[k][1] + top, line[k][2]), material, (0.0, 0.0, outward))
 
 
-def add_roof_pad(cx, cz, half_x, half_z, height, material, roof_y, columns=2, z_rows=None):
+def add_roof_pad(cx, cz, half_x, half_z, height, material, roof_y, columns=10, z_rows=None):
     """A small plinth standing flush on a crowned roof (the medicar's beacons, siren and rail feet): the underside
     is sampled across its own width on the roof's height, so a flat bottom neither dips into the paint at the
     inboard edge nor hangs over it at the outboard one (the crown folds at the centre line, so a pad over it needs
@@ -3860,7 +3948,14 @@ def add_roof_pad(cx, cz, half_x, half_z, height, material, roof_y, columns=2, z_
     xs = [cx - half_x + 2.0 * half_x * k / float(columns) for k in range(columns + 1)]
     z0, z1 = cz - half_z, cz + half_z
     zs = [z0] + sorted(z for z in (z_rows or ()) if z0 + 1e-4 < z < z1 - 1e-4) + [z1]
-    under = [[(x, roof_y(x, z), z) for x in xs] for z in zs]
+    # The underside stands a hair under the roof as well as on it: a crowned roof is a dome of several chords
+    # (turn 831) and the pad's own chords between the sampled columns are straight, so the roof rose through the
+    # pad's underside between them (the Cop Car's lightbar: car_paint/car_trim).
+    # The underside stands a hair *above* the roof: the crowned roof is a dome of several chords (turn 831) and the
+    # pad's own chords between its sampled columns are straight, so a pad resting exactly on the sample heights let
+    # the dome rise through its underside between them (and, sunk under the roof, let its side faces cut it) — the
+    # Cop Car's lightbar and the APC's hatches were the first two.
+    under = [[(x, roof_y(x, z) + 0.0008, z) for x in xs] for z in zs]
     ytop = max(p[1] for row in under for p in row) + height
     quad((xs[0], ytop, z0), (xs[-1], ytop, z0), (xs[-1], ytop, z1), (xs[0], ytop, z1), material, (0.0, 1.0, 0.0))
     for i in range(len(zs) - 1):
@@ -3914,14 +4009,18 @@ def add_roof_lobe(cx, half, height, z0, z1, y_base, material, rows=13, top_scale
 
 
 def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=TUB_CROWN):
-    """`rounded_section`'s ring with its top sculpted into a front wing beside a narrow bonnet (turn 821, the user:
-    the bonnet and the wings of the Medicar and the Cop Car are modelled again in the body's own section instead of
-    standing beams on a flat lid). `base` is the plain section; the points of its upper run (those above the barrel's
-    shoulder) are re-spaced over the wing profile and blended in by `k` (0 leaves the ring untouched): from the
-    shoulder a steep outer wall up to the crest `crest` above the bonnet's lid edge, the inner wall down to the
-    crease at `x_edge_frac` of the half width, and the bonnet's own lid back to the centre (`y_top`). Point count and
-    order are the base's, so the loft stitches the rings together; the normals are rebuilt from the ring's own
-    neighbours."""
+    """`rounded_section`'s ring with its top sculpted into a 1940s/50s front: a domed bonnet, a catwalk valley either
+    side and the front fenders' rounded crest *below* the bonnet (turn 821 made the wing, turn 831 turned the anatomy
+    the right way up — the old profile put the crest `crest` above the bonnet's lid edge, so the bonnet read as a
+    trough between two ridges instead of the tall alligator hood between lower fenders).
+
+    `base` is the plain section; the points of its upper run (those above the barrel's shoulder) are re-spaced over
+    the profile and blended in by `k` (0 leaves the ring untouched): the outer fender wall, the fender crest `crest`
+    *below* the bonnet's centre line, the inner wall down to the valley at `x_edge_frac` of the half width (a
+    fraction or a callable of z — the bonnet narrows towards the nose), then the hood's own cheek and dome back to
+    the centre (`y_top`) with a level tangent there. Point count and order are the base's, so the loft stitches the
+    rings together; `lid_edge` becomes the valley point (the bonnet's own edge); the normals are rebuilt from the
+    ring's own neighbours."""
     if k <= 1e-6 or base is None:
         return base
     ci = next((i for i, p in enumerate(base) if abs(p[0][0]) < 1e-9), None)
@@ -3933,11 +4032,11 @@ def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=
     up = [i for i, p in enumerate(right) if p[1] > shoulder_y + 1e-6]
     if len(up) < 2:
         return base
-    top_w = max(1e-4, half * ts)
-    x_edge = clamp(half * x_edge_frac, 0.12 * half, 0.86 * half)
-    drop = crown * h
-    y_lid = y_top - drop * (x_edge / top_w)
-    crest_y = max(y_lid + 0.002, y_lid + crest)
+    x_edge = clamp(half * float(x_edge_frac), 0.16 * half, 0.80 * half)
+    x_crest = lerp(x_edge, half * 0.96, 0.62)
+    y_fender = y_top - max(0.004, crest)
+    y_valley = y_fender - h * 0.075
+    y_hood = y_top - h * 0.07
 
     def on_path(path, s_at):
         segs, total = [], 0.0
@@ -3954,15 +4053,20 @@ def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=
             acc += d
         return path[-1]
 
-    targets = [(half * 0.95, lerp(shoulder_y, crest_y, 0.66)), (half * 0.86, crest_y)]
-    rest = len(up) - len(targets)
-    if rest > 0:
-        inner = [(half * 0.86, crest_y), (x_edge, y_lid)]
-        lid = [(x_edge, y_lid), (0.0, y_top)]
-        ni = max(1, rest // 2) if rest > 1 else rest
-        nl = rest - ni
-        targets += [on_path(inner, (j + 1.0) / ni) for j in range(ni)]
-        targets += [on_path(lid, (j + 1.0) / (nl + 1)) for j in range(nl)]
+    # The profile in perimeter order, the shoulder outwards in: fender wall, fender crest, inner fender slope,
+    # catwalk valley, bonnet cheek, two dome points.
+    named = [(half * 0.955, lerp(shoulder_y, y_fender, 0.66)),
+             (x_crest, y_fender),
+             (lerp(x_edge, x_crest, 0.45), lerp(y_valley, y_fender, 0.55)),
+             (x_edge, y_valley),
+             (x_edge * 0.90, y_hood),
+             (x_edge * 0.62, y_top - (y_top - y_hood) * 0.36),
+             (x_edge * 0.30, y_top - (y_top - y_hood) * 0.10)]
+    if len(up) == len(named):
+        targets = named
+    else:
+        path = [(half * 0.955, shoulder_y)] + named + [(0.0, y_top)]
+        targets = [on_path(path, (j + 1.0) / (len(up) + 1.0)) for j in range(len(up))]
 
     raw = [[p[0][0], p[0][1], p[2]] for p in base]
     n_right = len(right)
@@ -3971,13 +4075,15 @@ def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=
             raw[idx][0] = lerp(raw[idx][0], sign * tgt[0], k)
             raw[idx][1] = lerp(raw[idx][1], tgt[1], k)
     n = len(raw)
-    out = []
+    out = Section()
     for i in range(n):
         xp, yp = raw[(i - 1) % n][0], raw[(i - 1) % n][1]
         xn, yn = raw[(i + 1) % n][0], raw[(i + 1) % n][1]
         tx, ty = xn - xp, yn - yp
         ln = math.hypot(tx, ty) or 1.0
         out.append(((raw[i][0], raw[i][1]), (ty / ln, -tx / ln, 0.0), raw[i][2]))
+    # The bonnet's own edge is the valley (the hood's half width), not the old lid edge the profile replaced.
+    out.lid_edge = up[min(3, len(up) - 1)] if k > 0.5 else getattr(base, "lid_edge", None)
     return out
 
 
@@ -5464,7 +5570,12 @@ def add_wipers(points, material=TRIM, surface=None, warp=None):
             n.normalize()
             if n.y < 0.0:
                 n = -n
-            axis.append(screen_pt(x, z) + n * (0.0022 + r + 0.0006))
+            lift = n * (0.0022 + r + 0.0006)
+            if lift.y < 0.0022 + r + 0.0008:
+                # The pane is lifted along its own normal, which over the crowned rail leans far from the vertical
+                # (turn 831): a blade lifted along a tilted normal dipped into the glass (Hachura 49, Trance-Am 62).
+                lift = Vector((lift.x, 0.0022 + r + 0.0008, lift.z))
+            axis.append(screen_pt(x, z) + lift)
         # One tube through the chain, not a chain of capped tubes: every joint of two capped tubes put two caps face
         # to face in the same plane (duplicated triangles, turn 521).
         poly_tube(axis, r, material, sides=4, cap=True)
@@ -6169,6 +6280,11 @@ def build_threebox():
     pontoon_body = shape in ("pontoon_40s", "fastback", "tapered")
     if pontoon_body:
         params = dict(params, fins=False, spear=False)
+    if style == "police":
+        # Turn 831 (the review): the Cop Car is a 1950s cruiser, not a 1959 Cadillac — the three-box "car" kind
+        # carries the big finned tail (fins=True) and the flat tri/quad fins read as blades on its rounded boot.
+        # No fins on the police cruiser; the rounded tail stays the body's own.
+        params = dict(params, fins=False)
 
     height_frac = prof.get("height", params["height"])
     belt_frac = 0.60 if shape == "hypercar" else prof.get("belt", params["belt"])
@@ -6358,11 +6474,20 @@ def build_threebox():
                else stations_z[0] + length * 0.32) - length * 0.010
 
     def wing_k(z):
-        if not police_wings or z <= wing_z0 or z >= wing_z1:
+        # Full strength from the nose back (turn 831): the old fade at the bumper zeroed the wings exactly where the
+        # 40s/50s front's separation of the narrow bonnet and the lower fenders has to be at its widest. Only the
+        # cowl end blends the profile back into the plain body section.
+        if not police_wings or z >= wing_z1:
             return 0.0
-        t = (z - wing_z0) / max(1e-5, wing_z1 - wing_z0)
-        k = min(1.0, t / 0.22, (1.0 - t) / 0.22)
+        t = clamp((z - wing_z0) / max(1e-5, wing_z1 - wing_z0), 0.0, 1.0)
+        k = min(1.0, (1.0 - t) / 0.22)
         return k * k * (3.0 - 2.0 * k)
+
+    def wing_x_at(z):
+        # The bonnet narrows towards the grille (trapezoid in plan): 0.40 of the half width at the nose, 0.60 at the
+        # cowl — the 1950s hood is widest where it meets the screen.
+        t = clamp((z - wing_z0) / max(1e-5, wing_z1 - wing_z0), 0.0, 1.0)
+        return lerp(0.40, 0.60, t ** 0.85)
 
     def wing_crest_at(z):
         span = (wing_z1 - z_front_wheel) if z > z_front_wheel else (z_front_wheel - wing_z0)
@@ -6381,11 +6506,26 @@ def build_threebox():
         ax = min(abs(x), top_w)
         return tub_h(z) - TUB_CROWN * max(1e-5, tub_h(z) - base) * (ax / top_w) ** 2
 
+    def tub_dome_y(x, z):
+        """Height of the tub's lid at x on its crowned dome (turn 831: the lid is three chords a side, not one chord
+        from the edge to the centre): the lid's *edge* height is only its outer rim, and a part standing on the lid at
+        its own half width has to read the dome at that x or the dome rises through it (the first cases: the cabin's
+        base behind the arched windscreen of Hachura 49 and Trance-Am 62, the Maurice 40's screen, the bubble's tail on
+        the Stinger 46)."""
+        top = tub_h(z)
+        top_w = max(1e-4, tub_half(z) * tub_top_scale)
+        f = min(abs(x) / top_w, 1.0)
+        return top - TUB_CROWN * max(1e-5, top - base) * f * f
+
     def tub_mesh_lid_y(x, z):
-        """The lid face the loft actually built at (x, z): the crowned section has a vertex only on the centre line
-        (`y_top`) and at the lid edge (`top_w`, dropped TUB_CROWN of the section height), so the mesh is one straight
-        chord across the crown — `tub_lid_y`'s x² curve sits above it by up to ~0.5 mm, enough for a lens skirt to
-        cut the lid (car_lamp_rear/car_paint on the Schmidt, turn 431)."""
+        """The lid face the loft actually built at (x, z): the rings' own lid points, read the way the loft's lid
+        faces are (`loft_lid_y`). Since turn 831 the crowned lid is a dome of three chords a side, not the single
+        chord the crown formula assumed — a lens skirt laid on that chord cut straight into the dome (the first
+        case was car_lamp_rear/car_paint on the Schmidt, turn 431). Falls back to the chord where the rings carry
+        no lid edge."""
+        built = loft_lid_y(tub_used or (), tub_sections, z, x)
+        if built is not None:
+            return built
         rings = tub_used or ()
         if not rings:
             return tub_lid_y(x, z)
@@ -6488,7 +6628,7 @@ def build_threebox():
         k = wing_k(z)
         if k <= 1e-6:
             return base
-        return wing_top_section(base, half, y_bot, y_top, tub_top_scale, k, wing_x, wing_crest_at(z))
+        return wing_top_section(base, half, y_bot, y_top, tub_top_scale, k, wing_x_at(z), wing_crest_at(z))
 
     tub_used = loft(tub, tub_material, tub_top_scale, arches, extra_levels=flank_levels, crown=TUB_CROWN,
                     section_of=tub_section_of)
@@ -6825,12 +6965,14 @@ def build_threebox():
     windscreen_warp = screen_bow_warp(windscreen_base, roof_front)
 
     def cabin_station(z, top, plan=1.0):
-        # The station's bottom sits under the tub's lid edge, so the cabin's wall crosses the body's top surface
-        # instead of floating on it — and, on a fastback whose deck falls below the belt at the tail, the station
-        # never turns upside down (the loft would then build inward-facing faces, which the winding audit flags).
-        lid = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
-        bottom = min(cabin_bottom, lid - 0.012, max(base + 0.002, top - 0.004))
-        return (z, min(cabin_width, cabin_base_half(z, plan)), bottom, max(top, bottom + 0.004))
+        # The station's bottom sits under the tub's lid at the station's own half width, so the cabin's wall crosses the
+        # body's top surface instead of floating on it — and, on a fastback whose deck falls below the belt at the
+        # tail, the station never turns upside down (the loft would then build inward-facing faces, which the winding
+        # audit flags). The lid is a dome now (turn 831), so the height read is the dome at the wall's own x, not the
+        # lid's edge: the edge is the dome's lowest line and the dome rose through the cabin's base.
+        half = min(cabin_width, cabin_base_half(z, plan))
+        bottom = min(cabin_bottom, tub_dome_y(half, z) - 0.014, max(base + 0.002, top - 0.004))
+        return (z, half, bottom, max(top, bottom + 0.004))
 
     def rake(t):
         # The glass leaves the bonnet and turns over into the roof as a curve: zero slope at both ends, so the
@@ -6888,10 +7030,10 @@ def build_threebox():
             # tip stays a solid wedge instead of a 4 mm sliver (which the winding audit flagged as inverted faces).
             # It goes down to the lid's edge height (the crown drops the lid towards its sides), so the canopy wall
             # is embedded along its whole footprint instead of ending above the lid at the outer edges.
-            bottom = min(bottom, max(base + 0.002, min(top - 0.006, tub_h(z) - TUB_CROWN * (tub_h(z) - base) - 0.004)))
+            half_c = min(cabin_width, max(0.008, tail_plan_base(z) * frac * tail_sink(z)[0]))
+            bottom = min(bottom, max(base + 0.002, min(top - 0.006, tub_dome_y(half_c, z) - 0.004)))
             # The plan of the greenhouse follows the sunk tail as well, so the cone stays inside the body it stands on.
-            return (z, min(cabin_width, max(0.008, tail_plan_base(z) * frac * tail_sink(z)[0])), bottom,
-                    max(top, bottom + 0.004))
+            return (z, half_c, bottom, max(top, bottom + 0.004))
 
         # Quarter of a sphere: the roof line rises as a quarter circle (vertical at the bonnet, flat at the crown)
         # and the plan opens the same way — from a narrow nose at row 15 out to the full canopy width at row 34.
@@ -6948,16 +7090,19 @@ def build_threebox():
                 return lerp(kFull, rear_band_frac, t / max(1e-4, tail_glass))
             return lerp(rear_band_frac, kFull * 0.30, rake((t - tail_glass) / max(1e-4, 1.0 - tail_glass)))
 
-        def tail_station(z, top, frac):
-            deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
+        def tail_half(z, frac):
             nearest = min(range(stations_count), key=lambda i: abs(stations_z[i] - z))
+            return min(cabin_width, max(0.02, station_half_width(nearest, z) * frac))
+
+        def tail_station(z, top, frac):
+            half_s = tail_half(z, frac)
+            deck = tub_dome_y(half_s, z)
             bottom = min(cabin_bottom, deck - 0.016, top - 0.006)
-            return (z, min(cabin_width, max(0.02, station_half_width(nearest, z) * frac)), bottom,
-                    max(top, bottom + 0.004))
+            return (z, half_s, bottom, max(top, bottom + 0.004))
 
         for t in (0.0, 0.12, 0.26, 0.42, 0.58, 0.72, 0.84, 0.93, 1.0):
             z = lerp(barrel_end, cockpit_rear, t)
-            deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
+            deck = tub_dome_y(tail_half(z, tail_frac(t)), z)
             greenhouse.append(tail_station(z, lerp(cabin_top, deck - 0.006, rake(t)), tail_frac(t)))
     else:
         # Seven stations per screen (the smoothstep rise read as three visible facets at five, turn 360), a five
@@ -7019,14 +7164,15 @@ def build_threebox():
                 # section rounds off with it (cabin_section_at: round_frac, and the lid closes from the roof's
                 # slab to a 16 % ridge), the two things that make the tail a cone instead of a pyramid.
                 def tail_station(z, top, half):
-                    deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
+                    half_t = min(cabin_width, max(0.008, half))
+                    deck = tub_dome_y(half_t, z)
                     bottom = min(cabin_bottom, deck - 0.016, top - 0.006)
-                    return (z, min(cabin_width, max(0.008, half)), bottom, max(top, bottom + 0.004))
+                    return (z, half_t, bottom, max(top, bottom + 0.004))
 
                 for i in range(25):
                     t = 0.5 * (1.0 - math.cos(math.pi * i / 24.0))
                     z = lerp(roof_back, cone_tail_end, t)
-                    deck = tub_h(z) - TUB_CROWN * (tub_h(z) - base)
+                    deck = tub_dome_y(min(cabin_width, max(0.008, cone_half(z))), z)
                     greenhouse.append(tail_station(z, lerp(cabin_top, deck - 0.006, rake(t)), cone_half(z)))
             else:
                 for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
@@ -8235,15 +8381,10 @@ def build_threebox():
         add_fire_nose(zface, fbar_top + 0.006, tub_h(zface + length * 0.0015) - 0.006,
                       lambda y: tub_flank(zface + 0.006, y), lamp_frac=0.38, lamp_cap=0.034,
                       vertical_bars=True)
-        rib_x = 10.5 * cell_x
-        rib_half = 4.5 * cell_x
-        rib_hi = min(z_of_row(41), windscreen_base - 0.004)
-        rib_lo = z_of_row(15)
-        if rib_hi - rib_lo > length * 0.05:
-            for side in (-1.0, 1.0):
-                rows = [(lerp(rib_lo, rib_hi, k / 8.0), side * rib_x - rib_half, side * rib_x + rib_half)
-                        for k in range(9)]
-                add_deck_plate(rows, tub_mesh_lid_y, CHROME, raise_top=0.010, columns=2)
+        # Turn 831 (the review): the twin chrome "bonnet ribs" the old code read off columns 16..26 and 38..46 of the
+        # sprite are the art's highlights along the domed bonnet's shoulders, not two plated bars: as 10 mm chrome
+        # blocks they cut the dome and read as rails bolted to the hood. The dome itself is the bonnet now
+        # (wing_top_section), so the ribs are not built.
     if fin_grille_half > 0.0:
         # The 1970s grille (see fin_grille_half): a wide trim panel in a frame on the nose plane, from the bumper
         # bar's top to the bonnet's front lip, with upright chrome ribs. Stacked in front of the end cap with thin
@@ -8968,11 +9109,16 @@ def build_onebox(bus_style=True):
     wing_z1 = (-length * 0.5 + max(0.05, bonnet) * length) - length * 0.014
 
     def wing_k(z):
-        if not medicar_wings or z <= wing_z0 or z >= wing_z1:
+        # Full strength from the nose back (turn 831, as on the Cop Car): only the cowl end blends back into the box.
+        if not medicar_wings or z >= wing_z1:
             return 0.0
-        t = (z - wing_z0) / max(1e-5, wing_z1 - wing_z0)
-        k = min(1.0, t / 0.22, (1.0 - t) / 0.22)
+        t = clamp((z - wing_z0) / max(1e-5, wing_z1 - wing_z0), 0.0, 1.0)
+        k = min(1.0, (1.0 - t) / 0.22)
         return k * k * (3.0 - 2.0 * k)
+
+    def wing_x_at(z):
+        t = clamp((z - wing_z0) / max(1e-5, wing_z1 - wing_z0), 0.0, 1.0)
+        return lerp(0.42, 0.62, t ** 0.85)
 
     def wing_crest_at(z):
         span = (wing_z1 - z_front_wheel) if z > z_front_wheel else (z_front_wheel - wing_z0)
@@ -9037,7 +9183,7 @@ def build_onebox(bus_style=True):
         k = wing_k(z)
         if k <= 1e-6:
             return base
-        return wing_top_section(base, half, y_bottom, y_top, params["top_scale"], k, wing_x, wing_crest_at(z),
+        return wing_top_section(base, half, y_bottom, y_top, params["top_scale"], k, wing_x_at(z), wing_crest_at(z),
                                 crown=0.05)
 
     # A box body gets the same treatment, gentler: the roof and the bonnet crowned by a few percent of the height
@@ -9652,8 +9798,10 @@ def build_onebox(bus_style=True):
             tube((sx * roof_half_local * 0.55, car_height - 0.006, length * 0.035),
                  (sx * roof_half_local * 0.55, car_height + 0.014, length * 0.035),
                  min(roof_half_local * 0.34, width * 0.09), PAINT, sides=10)
-            box((sx * roof_half_local * 0.46, car_height + 0.004, length * 0.19),
-                (roof_half_local * 0.62, 0.010, length * 0.085), TRIM)
+            add_roof_pad(sx * roof_half_local * 0.46, length * 0.19, roof_half_local * 0.31,
+                         length * 0.0425, 0.010, TRIM,
+                         lambda x, z: (loft_lid_y(box_used, box_sections, z, x) or body_top(z)),
+                         z_rows=[r[0] for r in (box_used or ())])
         # A vision slit and the lifting eyes on the front plate (the sprite's two dark lamps sit either side).
         box((0.0, base + (car_height - base) * 0.62, -length * 0.5 - 0.004), (width * 0.30, 0.022, 0.012), TRIM)
     return car_height
