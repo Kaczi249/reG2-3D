@@ -8177,3 +8177,20 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   in the pocket; the zip's third station is `waist + 0.001` instead of `torso[1] − 0.010`, which on build 1 fell
   below the station before it and made the loft run back through itself (5 pairs). Coplanar-overlap sweep across the
   13 outfit looks: 89 pairs / 363 mm² → 0.
+
+## Turn 819 — the port's languages: the new options' texts, HYBRID and CLOSE, the built diacritic letters
+
+- **The texts** (`port/resources/translations/<code>_ui.txt`, `port/src/settings.cpp` `kTranslations`): `r2_545`..
+  `r2_569` (AIM ASSIST, AIM ASSIST RANGE, AIM LEAD, AIM VIEW, 3D SHOTS, RETICLE, AIMING, PAD, 2D CAMERA, MODE, MODERN,
+  FAR, the aim help lines, the MODE helps) now exist in all seven port languages; `r2_570` HYBRID and `r2_571` CLOSE
+  added to `kTranslations` (the CONTROLS value HYBRID and the AIM ASSIST RANGE value CLOSE had no translation in any
+  language). `python3 port/tools/ui_translations.py check` = 0 problems, 490 keys a file.
+- **The diacritics** (`PortGlyphs::FromUnicode`, `port/src/glyph_compose.cpp` `kTable`/`kLetters`,
+  `port/src/glyphs.cpp` `BuildEngineFace`): a letter the game's western map (160..255, 49 letters) lacks gets the
+  glyph code U+E000 + its code point and is built from the font's own art — Latin: Ą Ć Ę Ł Ń Ś Ź Ż (both cases),
+  Ã Õ; Cyrillic: А..Я, Ё, Є, І, Ї, Ґ and lower case; Turkish: İ ı Ğ ğ Ş ş. Built letters go into the engine-written
+  face, so FONTS = NEW draws them from the same outline as the rest. **Every character** of the seven `_ui.txt` files
+  and the game-text `*_txt` files is built or native (checked); the six languages' pause menus verified by screenshot.
+- **Noted**: the shipped `assets/fonts/*.ttf` carry only the game's own slots, so the first diacritic of a font
+  makes the engine write that font's face again (the log shows `[font] <key>: written by the engine`); the letters
+  are right, the rewrite is the cost.
