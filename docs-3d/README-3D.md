@@ -8056,3 +8056,9 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   MODERN.
 - **Pages**: CONTROLS — CONTROLS / AIMING / PAD groups, CHASE CAMERA only on CAMERA now; CAMERA — 3D VIEW then 2D
   CAMERA; DISPLAY — SCREEN / HUD / MINIMAP; `kMaxItems` 32.
+- **Garbage Truck (21)** (`build_cabbox`, `if garbage_hopper:`; turn 811): the refuse body is the sprite's own drawing —
+  the trough is 38 % of the length (`hopper_len = length * 0.38`), its walls' inner faces stand at `rail_in =
+  width * 0.270` so the deck over them wears the art's bright rim rail and paint, its floor is bare TRIM with a PAINT
+  `add_deck_plate` inset 2 mm that wears the art's ribbed interior, and the lid carries three PAINT lobes
+  (`add_roof_lobe`, the sprite's rows 67..91). The part map's boot ornaments are skipped for this style (they lie
+  inside the bin).

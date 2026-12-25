@@ -2643,3 +2643,18 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   gl_bloom, gl_msaa, gl_texture_filter, car_headlights, port_3d_shaders, port_motion_blur, port_blood_effects, blood,
   port_controls, port_aim_*), strzały: poziom 0.004/kom., pitch +0.30 → 0.35, pitch −0.50 → −0.01; z 2.30 przy age 5,
   2.90 przy age 15; tracer widoczny w zrzucie.
+- 811: Garbage Truck (21) — model zbudowany pod sprite, nie pod arkusz referencyjny: `hopper_len = length * 0.38`
+  dla `style == "garbage"` (było 0.115) — koryto to wiersze 13..66 z 172 (38 % długości), a wieko z trzema płatami to
+  przód (wiersze 67..91); ściany koryta z wewnętrzną płaszczyzną na `rail_in = width * 0.270` (0.152) — pokład nad
+  ścianą do boku karoserii jest PAINT i czyta plan sprite'a (jasna szyna na kolumnach 11..16 i farba dalej), `trough_t`
+  znika; dno koryta: własna pokrywa loftu zostaje TRIM, a płyta `add_deck_plate` (wcięta 2 mm, `raise_top=0.004`) jest
+  PAINT — plan uv to rzut z góry, więc dno nosi wiersze 13..66 (żebrowane ciemne wnętrze); górna płyta tylnej klapy
+  też PAINT (`cargo_material`: TRIM w korycie tylko dla ściany stopnia `n.z < -0.45` i dla płaszczyzn na
+  `hopper_floor`); nowy helper modułowy `add_roof_lobe(cx, half, height, z0, z1, y_base, material, rows=13,
+  top_scale=0.72, floor=0.20)` (uogólniony `roof_capsule` z `add_roof_extras` o `y_base`) — trzy płaty na wieku
+  x −14/0/+14 komórek (±0.109), pół 5 komórek, wys. 0.031, od `art_z(91)` (−0.039) do `art_z(67)` (0.148);
+  `add_measured_details`: `panel == "trunk"` pomijane dla `style == "garbage"` (ozdoby bagażnika leżą na linii pasa,
+  pod dnem koryta — 40 ścian). Osie tandem odrzucone: dwa bloby kół w `wheels` (wiersze 130 i 141) to lewe i prawe koło
+  JEDNEJ osi (kolumny 65.5 / 6.5), a dwa koła r 0.129 w odstępie 0.086 się przecinają. Pomiar: 21 3 673 → 5 323 ściany,
+  plan 0.978 → 0.9779, flota 83/0 (średnia plan 0.9751), `--intersect` 0, `--doubles` 0, `--overlaps` 339, build floty:
+  tylko `car_021.glb`, ukryty bieg 139 modeli / 634 908 trójkątów / 0 błędów.

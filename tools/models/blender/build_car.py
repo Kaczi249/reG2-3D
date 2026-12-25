@@ -3851,6 +3851,25 @@ def add_roof_pod(cx, cz, half_x, half_z, y_base, height, material):
     quad(rings[-1][0], rings[-1][1], rings[-1][2], rings[-1][3], material, (0.0, 1.0, 0.0))
 
 
+def add_roof_lobe(cx, half, height, z0, z1, y_base, material, rows=13, top_scale=0.72, floor=0.20):
+    """A rounded ridge running along a flat lid (the refuse body's three lobes, turn 811): a loft of rounded
+    sections standing on the lid at `y_base` — its bottom a hair inside the lid so no gap shows — whose ends round
+    off in plan and in height (an ellipse: k = sqrt(1 - (2t-1)^2)), painted with the sprite's own plan art so the
+    drawing's bright lane lands on the lobe."""
+    st = []
+    for i in range(rows):
+        tq = i / float(rows - 1)
+        k = math.sqrt(max(0.0, 1.0 - (2.0 * tq - 1.0) ** 2))
+        k = max(floor, k)
+        st.append((lerp(z0, z1, tq), half * k, y_base - 0.004, y_base + height * k, top_scale))
+
+    def sec(h, y0, y1, ts):
+        return rounded_section(h, y0, y1, min(h * 0.49, (y1 - y0) * 0.49), ts, arc=6, barrel=False)
+
+    with forced_plan_uv():
+        loft_dome(st, lambda *_: material, section_of=sec, offset_x=cx, cap_material=material)
+
+
 def add_flank_badge(flank, side, z, z_len, y, y_len, material, proud=0.0035, thick=0.008):
     """A slim plate standing a hair proud of the flank and following it: the flank narrows towards the nose, the tail
     and the roof line, so a straight box touches the paint at its centre and hangs in the air at both ends."""
@@ -4051,6 +4070,11 @@ def add_measured_details(roof_height):
             # Turn 803: the Cop Car's boot is plain in the official render, and the two bright blobs the part map
             # reads on it are the sprite's reflections on the boot's corner bulges — built as chrome plates they
             # stood up as two wings over the tail (the user: "usuń te skrzydełka na bagażniku").
+            continue
+        if panel == "trunk" and style == "garbage":
+            # Turn 811: the refuse truck's tail is its trough (the container's lid stops a hopper's length short of
+            # the tail), so the part map's boot ornaments and vent rest on the belt line inside the bin walls —
+            # buried under the floor the trough was lowered to, and never seen.
             continue
         if rec.get("kind") == "ornament":
             if panel in ("hood", "trunk") and len(rec.get("profile") or []) >= 2:
@@ -9658,7 +9682,10 @@ def build_cabbox():
     # The rear loader: the container's lid stops a hopper's length short of the tail and the deck there drops to the
     # trough's floor (`hopper_floor`); the trough's side walls and the tailgate stand over that lowered deck, so the
     # back of the truck is a bin rather than a van's flat tail (turn 762). The lowered deck is the trough's floor.
-    hopper_len = length * 0.115 if garbage_hopper else 0.0
+    # Turn 811 (the sprite): the trough of the refuse body is not a lid's step a hand's width long — the art draws
+    # its dark ribbed interior over rows 13..66 of its 172 rows, from the tail to the three lobes (which start at
+    # row 67), so the hopper is 38 % of the truck's length and the lid is what the lobes sit on.
+    hopper_len = length * 0.38 if garbage_hopper else 0.0
     hopper_z = cargo_end - hopper_len
     hopper_floor = cargo_bottom + (cargo_top - cargo_bottom) * 0.52
 
@@ -9667,9 +9694,13 @@ def build_cabbox():
             return TRIM if n.y > 0.55 and y > pickup_bed_floor - 0.02 else PAINT
         if kind == "tow":
             return PAINT
-        if garbage_hopper and z > hopper_z - 1e-6 and (n.y > 0.45 or n.z < -0.45):
-            # The trough: its lowered deck and the step wall facing the tail are bare metal.
-            return TRIM
+        if garbage_hopper and z > hopper_z - 1e-6:
+            # The trough is bare metal: its lowered deck and the step wall facing the tail. The tailgate's top (the
+            # strip at the container's own height) stays PAINT, so it wears the sprite's dotted rib band.
+            if n.y > 0.45 and y <= hopper_floor + 0.02:
+                return TRIM
+            if n.z < -0.45:
+                return TRIM
         if y <= cargo_bottom + (cargo_top - cargo_bottom) * 0.10:
             return TRIM
         return PAINT
@@ -9950,7 +9981,12 @@ def build_cabbox():
     if garbage_hopper:
         # The trough's sides and its tailgate. The lowered deck the container loft built between them is the floor,
         # so the truck's back is an open bin: a long truck with a rear-loader body instead of a van's flat tail.
-        trough_t = max(0.020, width * 0.045)
+        # The sprite (turn 811): the bin's interior is not the body's full width. Its dark ribbed trough spans
+        # columns 17..55 of the 72-wide art (in columns 11..16 a bright rim rail runs along each side of it, the
+        # body's paint outboard), so the walls' inner faces stand at the rail's inner edge — x 0.152 — and the flat
+        # deck over them out to the body's own side is the art's rail and paint. The floor at hopper_floor reads the
+        # same plan art, so the top-down view shows the drawing's ribbed interior.
+        rail_in = max(0.02, width * 0.270)
         gate_t = max(0.028, width * 0.060)
         gate_z0 = cargo_end - gate_t
 
@@ -9965,14 +10001,14 @@ def build_cabbox():
                 ha, hb = hopper_half(za), hopper_half(zb)
                 quad((side * ha, wall_y0, za), (side * hb, wall_y0, zb),
                      (side * hb, cargo_top, zb), (side * ha, cargo_top, za), PAINT, (side, 0.0, 0.0))
-                quad((side * (ha - trough_t), wall_y0, za), (side * (hb - trough_t), wall_y0, zb),
-                     (side * (hb - trough_t), cargo_top, zb), (side * (ha - trough_t), cargo_top, za), TRIM,
+                quad((side * rail_in, wall_y0, za), (side * rail_in, wall_y0, zb),
+                     (side * rail_in, cargo_top, zb), (side * rail_in, cargo_top, za), TRIM,
                      (-side, 0.0, 0.0))
-                quad((side * (ha - trough_t), cargo_top, za), (side * (hb - trough_t), cargo_top, zb),
+                quad((side * rail_in, cargo_top, za), (side * rail_in, cargo_top, zb),
                      (side * hb, cargo_top, zb), (side * ha, cargo_top, za), PAINT, (0.0, 1.0, 0.0))
             hw_f = hopper_half(hopper_z + 0.0015)
-            quad((side * hw_f, wall_y0, hopper_z + 0.0015), (side * (hw_f - trough_t), wall_y0, hopper_z + 0.0015),
-                 (side * (hw_f - trough_t), cargo_top, hopper_z + 0.0015), (side * hw_f, cargo_top, hopper_z + 0.0015),
+            quad((side * hw_f, wall_y0, hopper_z + 0.0015), (side * rail_in, wall_y0, hopper_z + 0.0015),
+                 (side * rail_in, cargo_top, hopper_z + 0.0015), (side * hw_f, cargo_top, hopper_z + 0.0015),
                  TRIM, (0.0, 0.0, -1.0))
         # The tailgate: the container's own section (rounded top corner) over the last few centimetres.
         gate_cw = hopper_half(cargo_end)
@@ -9980,6 +10016,22 @@ def build_cabbox():
               (lerp(gate_z0, cargo_end, 0.5), gate_cw, hopper_floor, cargo_top),
               (cargo_end, gate_cw, hopper_floor, cargo_top)],
              cargo_material, cargo_scale, (), barrel=False)
+        # The trough's floor is bare metal, so a plate inset inside the walls wears the sprite's own drawing of the
+        # bin (rows 13..66: the ribbed dark interior): the plan art is a top-down projection, and the floor shows
+        # exactly the drawing.
+        _fl = [z for z in wall_zs if hopper_z + 0.002 - 1e-6 <= z <= gate_z0 + 1e-6]
+        if len(_fl) >= 2:
+            add_deck_plate([(z, -(rail_in - 0.002), rail_in - 0.002) for z in _fl],
+                           lambda x, z: hopper_floor, PAINT, raise_top=0.004, columns=2)
+        # The three lobes on the container's lid: the sprite draws them over rows 67..91 (columns 16..26, 30..40
+        # and 44..54), i.e. the whole front half of the lid behind the cab — three rounded ridges along its length,
+        # PAINT so the plan art gives each the drawing's own highlight.
+        lobe_z0 = length * 0.5 - 91.0 / float(art_h) * length
+        lobe_z1 = length * 0.5 - 67.0 / float(art_h) * length
+        lobe_half = 5.0 * cell_x
+        if lobe_z0 > cargo_start + 0.004 and lobe_z1 < hopper_z - 0.004:
+            for lobe_x in (-14.0 * cell_x, 0.0, 14.0 * cell_x):
+                add_roof_lobe(lobe_x, lobe_half, max(0.020, width * 0.055), lobe_z0, lobe_z1, cargo_top, PAINT)
     if kind == "tow":
         # The boom: a wedge rising from the bed towards the rear.
         z_front = cargo_start + length * 0.10

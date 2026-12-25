@@ -28658,3 +28658,39 @@ DISPLAY shows HUD with SPEEDOMETER and DAMAGE FLASH above the MINIMAP group; GRA
 original's), pitch +0.30 climbs 0.35, pitch −0.50 −0.01 (the ray meets the player's own floor); the climbing shot's z
 is 2.30 at age 5 and 2.90 at age 15. The tracer is visible as a thin warm streak from the muzzle with a small head
 (2560×1440 capture), gone with GUN EFFECTS off.
+
+## Turn 811 — Garbage Truck (21) rebuilt from the sprite: the trough is the sprite's bin (38 % of the body, narrow with rim rails and the drawing's ribbed floor), three lobes on the lid
+
+The truck was modelled after the reference sheet with a short trough (11.5 % of the length) in a flat tail. The
+sprite (72 x 172 art, row 0 the tail) draws the bin over rows 13..66 — 38 % of the truck — with the dark ribbed
+interior only across columns 17..55 (x ±0.148), a bright rim rail along each side (columns 11..16) and paint out to
+the body's own edge; behind it the lid (rows 67..91) carries three rounded lobes (columns 16..26, 30..40, 44..54).
+The 3/4 view of the sprite is linear in z (`table`: 1 row = `cell_z` 0.0078125, the plan uv's own `along = .5 - z/length`),
+so the drawing was read straight onto the model.
+
+- `hopper_len = length * 0.38` for `style == "garbage"` (was 0.115): the container's lid stops at `hopper_z` 0.161 and
+  the trough runs from there to the tail.
+- The trough walls (`build_cabbox`, `if garbage_hopper:`) now stand with their inner faces at
+  `rail_in = width * 0.270` (0.152) instead of the body's half width minus `trough_t`: the deck over the wall, from
+  `rail_in` out to the body's own side at `cargo_top`, is PAINT and reads the plan art — the art's bright rail band
+  lands on the inner 4 cm of the deck and its paint on the rest (the `trough_t` term is gone).
+- The trough floor: the loft's lowered deck stays TRIM (bare metal) and a `add_deck_plate` plate, inset 2 mm inside the
+  walls and `raise_top=0.004`, is PAINT: the plan uv is a top-down projection, so the floor wears the drawing's rows
+  13..66 — the ribbed dark interior — instead of a flat colour. The tailgate's own top (at `cargo_top`) stays PAINT as
+  well (`cargo_material` returns TRIM in the trough only for the step wall's `n.z < -0.45` and for up-facing faces at
+  `hopper_floor`): it wears the art's dotted rib band.
+- New module helper `add_roof_lobe(cx, half, height, z0, z1, y_base, material, rows=13, top_scale=0.72, floor=0.20)`
+  (the nested `roof_capsule` of `add_roof_extras` generalised with a `y_base`, so a lobe can stand on the cargo lid):
+  a loft of rounded sections whose ends round off in plan and height, PAINT under `forced_plan_uv`. Three on the lid at
+  x −14 / 0 / +14 art cells (±0.109), half 5 cells (0.039), 0.031 high, from `art_z(91)` (−0.039) to `art_z(67)` (0.148).
+- `add_measured_details`: `panel == "trunk"` skipped for `style == "garbage"` — the part map's two boot ornaments and
+  its vent rest on the belt line, which is inside the bin walls and under the lowered floor (never seen; 40 faces).
+
+**Tandem axles were tried and dropped.** The sprite's two rear wheel blobs (spec `wheels`, at rows 130 and 141) are the
+left and right wheels of ONE axle — they sit at columns 65.5 and 6.5 — so the second axle is not in the art, and two
+0.129 m tyres 0.086 m apart intersect (204 coplanar tyre face pairs plus 180 `car_trim/car_tyre` crossings).
+
+**Measured.** Car 21: 3 673 → 5 323 faces, carcheck plan 0.978 → 0.9779, no flags (fleet 83/0, mean plan 0.9751
+unchanged); `--intersect` 0, `--doubles` 0, `--overlaps` 339 (fleet baseline); full-fleet rebuild: only
+`car_021.glb` differs out of 83; builder invariant test passes; hidden run 139 models / 634 908 triangles / 0 failed;
+test stand (21, skin 18) shows the open bin, the ribbed floor and the three lobes.
