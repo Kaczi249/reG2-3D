@@ -267,8 +267,8 @@ The complete list with descriptions is in [README-3D.md](../README-3D.md) (the s
 4. Change the smallest place: `vehicle_types.py` + re-dump the spec; or `cars.py`/`spritescan.py`/`carparts.py` +
    re-dump; or `build_car.py`.
 5. Rebuild **that** car; re-run the gate whole; compare to the baseline; look again.
-6. Journal (CARS-PLAN.md — `### Turn NNN — …` with what was wrong, the fix, the measured numbers, what was rejected;
-   a short section in STATUS-3D.md), commit `tNNN: …`, push.
+6. Journal (STATUS-3D.md — `## Turn NNN — …` with what was wrong, the fix, the measured numbers, what was rejected),
+   `status_log.py --index`, commit `tNNN: …`, push.
 
 ### Add a detail that the sprite draws
 

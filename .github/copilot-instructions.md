@@ -20,12 +20,19 @@ never `git push`.
 
 ## Docs per turn
 
-- `docs-3d/STATUS-3D.md` — append a `## Turn <N> — <title>` section: what was wrong, the fix with file/function
-  names, the measured numbers. The standing task list is the "Open items" section at the end of that file (the old
-  `docs-3d/NEXT-PLAN.md` was merged there and deleted in turn 264 — do not recreate a separate notebook).
+- `docs-3d/STATUS-3D.md` — append one `## Turn <N> — <title>` section at the very end of the file, opened by the
+  compact block from the file's header: `- **Date:**`, `- **Area:**` (cars | renderer | peds | weapons | props |
+  textures | frontend | input | audio | build | docs), `- **Files:**`, `- **Verified:**` (the numbers a check
+  printed), then `**Problem.**` / `**Fix.**` / `**Measured.**`. Then run
+  `python3 tools/repo/status_log.py --index` (refreshes `docs-3d/status/INDEX.md`, one row per turn); when
+  STATUS-3D.md passes ~4 000 lines run `python3 tools/repo/status_log.py --rotate` — it moves the oldest turns into
+  `docs-3d/status/tNNNN-MMMM.md`. The standing task list is the `## Open items` section at the top of
+  STATUS-3D.md (open items only; edit it in the same turn when something closes or opens). The full journal is in
+  STATUS-3D.md + `docs-3d/status/` — grep `status/INDEX.md` to find a turn.
 - `docs-3d/README-3D.md` — the switch/behaviour reference; add a line for every new `REG2_3D_*` switch or changed
   behaviour.
-- `docs-3d/PLAN-3D.md` — the short turn-by-turn outline.
+- `docs-3d/CARS-PLAN.md` — the car workstream's plan (no turn copies: the journal is STATUS-3D.md + `status/`).
+- There is no `PLAN-3D.md` any more — the turn-by-turn outline is the generated `docs-3d/status/INDEX.md`.
 
 ## Running the game while working
 

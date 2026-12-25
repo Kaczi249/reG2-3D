@@ -76,7 +76,7 @@ switch until V4/V5.
 * `port/3D/vulkan3d/sky.vert.glsl`, `sky.frag.glsl`: the GL sky (pass3d.cpp `kSkyVS`/`kSkyFS`) with the camera and
   sky values in a push-constant block (`float k[30]` + `steps` + `octs`; the fragment body is unchanged, the
   `#define uTop …` aliases name the block members as the GLSL did).
-* `pass3d.cpp`: the API command **`vksky <file.png>`** (also in TEST-API.md) renders the next 3D sky with the same
+* `pass3d.cpp`: the API command **`vksky <file.png>`** (also in README-3D.md, Test API) renders the next 3D sky with the same
   camera and the same values the GL sky draw is handed — the two pictures are meant to be compared.
 * Build: `port/cmake3d.cmake` finds the headers and the shader compiler, adds `vk3d.cpp`, compiles the shaders and
   generates the embed header. Windows (`llvm-mingw`) and both Android APKs build with it.
@@ -279,7 +279,7 @@ already has at each `glDrawElements` and re-renders the same meshes with the sam
   five-texture tuple (pool shared with the world/shadow sets). The model draws are recorded after the world draws in
   the colour render pass, in the captured order.
 * **Commands.** `vkmodels <png>` (world + models) and `glmodels <png>` (the GL target after the model draw), both in
-  TEST-API.md; `REG2_3D_MODELSHOTDBG=1` logs the capture size.
+  README-3D.md (Test API); `REG2_3D_MODELSHOTDBG=1` logs the capture size.
 * **Not yet in V2:** the sprite program's billboards (the game's own sprites, the plan sprite stand-ins, flames and
   effect quads — the `sSpriteProgram` draws at the end of `PortModels3DDraw::Draw`), the reflection/plan textures in
   the water mirror, and the models as shadow casters (V3 follow-up).

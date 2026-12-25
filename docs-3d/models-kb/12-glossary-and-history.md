@@ -58,8 +58,9 @@
 
 ## 2. The history of the model thread (key turns)
 
-The full entries are in [CARS-PLAN.md](../CARS-PLAN.md) (car journal, t43–t885) and [STATUS-3D.md](../STATUS-3D.md)
-(every turn); [README-3D.md](../README-3D.md) has the switch/behaviour reference.
+The full entries are in [STATUS-3D.md](../STATUS-3D.md) (the newest turns; [status/INDEX.md](../status/INDEX.md)
+lists every turn) and [CARS-PLAN.md](../CARS-PLAN.md) (the car plan + the full car entries from t831);
+[README-3D.md](../README-3D.md) has the switch/behaviour reference.
 
 ### Starting point (t43–t192)
 
@@ -149,6 +150,8 @@ The full entries are in [CARS-PLAN.md](../CARS-PLAN.md) (car journal, t43–t885
 | t882 | the last `--intersect` pairs gone (cabin wall on the hull's chord; arch lip stations ahead of the axle) — **0** |
 | t884 | coplanar `--overlaps` 373 → 131 (van tail steps, ice-cream roof lifts) |
 | t885 | ped hair pass (crown hole closed, receded corner, mop fringe, ponytail) |
+| t888 | coplanar `--overlaps` 131 → 45 (Transporter rail on the deck, Tank road wheels, door interior floor +1.2 mm) |
+| t889 | the windscreen plan band for synthetic (table-placed) bands with glass share ≥ 0.18 (11 cars) + wipers follow the pane's width; `--slivers` 20 516 → 20 426 |
 
 ## 3. Where to go next
 

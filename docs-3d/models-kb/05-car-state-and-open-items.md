@@ -40,7 +40,7 @@ What each check is looking at (thresholds in [04](04-car-rules-and-pitfalls.md) 
 **pre-existing `non-manifold 12`** (since before t831) — that one check fails and the process exits 1; the other 39
 checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 
-## 2. The baseline (turn 884; cars unchanged in 885)
+## 2. The baseline (turn 889)
 
 | metric | value |
 | --- | --- |
@@ -49,11 +49,12 @@ checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 | `audit_car_models.py` overhangs | **0/83** |
 | `--doors` | clean |
 | `--intersect` | **0 pairs** |
-| `--overlaps` | **131 pairs** (was 373 before t884) |
-| `--slivers` | **20 516** |
+| `--overlaps` | **45 pairs** (373 before t884, 131 before t888) |
+| `--slivers` | **20 426** (20 516 at t888; −90 from the t889 screen band) |
 | `--doubles` | **0** |
 | `test_build_car.py` | 39 ok + pre-existing non-manifold 12 on car_001 |
-| fleet triangles / vertices | **563 737 / 468 479** |
+| fleet triangles / vertices | **564 877 / 469 056** |
+| windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
 | doors in 3D | `door_art` in 68 specs; 67 of 83 models rebuilt for the measured doorways (t814) |
@@ -61,8 +62,9 @@ checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 | 1940s front | `wing_top_section` anatomy on the pontoon/finned cars + Medicar (t831), Cop Car without fins (t831) |
 | interior shells | tractor 63/64, tank 54 (t836) |
 
-Remaining 131 overlaps (t884): 017 17, 066 36, 054 28, 047 13, 059 8, 067/068 7 (floor pan under the front arch),
-052/041/069 3, 040 2, 072/073/074 1–2.
+Remaining 45 overlaps (t888): 017 17 (the cab loft's own arch-clipped faces), 047 13 (two glass layers of
+`add_screen_glass_panel`), 041/052/069 3, 040 2, 072/073/074 1–2. Closed in t888: 066 (Transporter rail on the deck,
+hitch-frame foot), 054 (Tank road wheels), 067/068/059 (the door interior's floor vs the arch lip).
 
 Door statistics (from `docs-3d/DOORS-2D.md`, t807): 172 doors — 83 right, 84 left, 5 on the rear face; 170 with
 opening frames; 15 cars with 0 doors, 47 with 2, 6 with 3, 15 with 4; kinds: swing 138 (front 136, rear 2 <n>
@@ -73,13 +75,13 @@ ramp 1 (3), hatch 2 (54), none 2 (42 d2/d3 — no art).
 
 Ordered by value; the detailed text (with the numbers) is in the plan.
 
-1. **P6 — the windscreen arc for the rest of the bodies.** `windscreen_arc` (t818) covers the three-box only; the
-   *bow* (`windscreen_bow`) reached 10 table-band cars in t868 (onebox/cabbox screens are a panel with
-   `follow=True`), but the arc **in plan** (tapering towards the cowl, `windscreen_band`) is zero on all 21 one-box,
-   8 cab-box and 2 tractor models. Either measure the plan band from the art rows or take the arc from the outline
-   rows themselves.
-2. **P7 — the rest of the coplanar overlaps** (131 pairs listed above) — the floor pan under the front arch on
-   067/068, 066, 054, 047, 059, 017.
+1. **P6 — the windscreen arc for the rest of the bodies — first slice done in t889.** The plan band
+   (`glass.windscreen_band`) is now measured for a table-placed (synthetic) band too when the band really is on
+   glass (`_band_glass_share >= 0.18`, the same gate as the split post): 11 cars (4 10 11 16 27 28 33 41 56 64 86),
+   and the wipers follow the pane's width (`_wiper_half`). Still open: the *arc* `windscreen_arc` itself
+   (`ws_tip` requires `windscreen_measured`) stays 1.0 on the synthetic cars, so their screen rings are still
+   rectangles in plan — only the pane narrows.
+2. **P7 — the rest of the coplanar overlaps** (45 pairs listed above): 017, 047, 041/052/069, 040, 072–074.
 3. **P8 — Open items in STATUS-3D.md that touch cars**:
    - **item 6** — per-car details: bonnet vents/ornaments, the trains' inset side rails, the Box Car's two wagon
      bodies with the coupling gap, the 12 pontoon cars' wing shell (a shell on the flank instead of a shaping of
@@ -119,8 +121,8 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
    with the baseline: no new flag, `--intersect` must stay 0, `--overlaps` / `--slivers` / plan IoU may not get worse
    without a stated reason.
 4. The fleet numbers (triangles, vertices) are recorded.
-5. The turn is written to the journal ([CARS-PLAN.md](../CARS-PLAN.md) for car work, plus the summary in
-   [STATUS-3D.md](../STATUS-3D.md)) with the measured before/after numbers, the rejected alternatives, and what is
-   left; the change is committed and pushed.
+5. The turn is written to the journal ([STATUS-3D.md](../STATUS-3D.md), the compact header block) with the measured
+   before/after numbers, the rejected alternatives, and what is left; the car plan in [CARS-PLAN.md](../CARS-PLAN.md)
+   is updated when it changes; the change is committed and pushed.
 6. A fresh look at the model(s): `modelsheet.py --plan --doors` (+ tex views), optionally a hidden run on the test
    stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=NN REG2_3D_TESTSKIN=…`, see [10](10-running-debugging.md)).

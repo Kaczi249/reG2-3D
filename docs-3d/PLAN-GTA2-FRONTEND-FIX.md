@@ -9,7 +9,7 @@ Source reviewed: https://github.com/gennariarmando/gta2-frontend-fix, default br
 addresses (`plugin::patch::Nop/Set`, `plugin::Events::*`, `injector::MakeCALL`, `RedirectJump`) and talks D3D8/9
 render states and DirectInput8 directly.
 
-This plan is **separate from [PLAN-3D.md](PLAN-3D.md) and [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md)**: it
+This plan is **separate from the main task list** ([STATUS-3D.md](STATUS-3D.md), `Open items`) **and [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md)**: it
 lists what of that plugin is worth re-implementing in reG2-3D, in what order, and where it would land. It does not
 change the task queue.
 

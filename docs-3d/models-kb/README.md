@@ -8,7 +8,8 @@ Built from three sources:
 
 1. **the code** — `tools/cars/`, `tools/models/`, `tools/audit/`, `tools/atlas/` and the runtime in `port/3D/`
    (`models3d_draw.*`, `frame3d.cpp`, `ped_looks.hpp`, `car_livery.*`, the model shaders);
-2. **the work log** — [STATUS-3D.md](../STATUS-3D.md), [CARS-PLAN.md](../CARS-PLAN.md) (the car journal, t43–t885),
+2. **the work log** — [STATUS-3D.md](../STATUS-3D.md) (open items + the newest turns), [status/INDEX.md](../status/INDEX.md)
+   (every turn), [CARS-PLAN.md](../CARS-PLAN.md) (the car plan + the full car entries from t831),
    [README-3D.md](../README-3D.md), [CARS-3D.md](../CARS-3D.md) (car anatomy), [DOORS-2D.md](../DOORS-2D.md);
 3. **ten external review documents** (Gemini sessions) in `/mnt/Storage/Downloads/model-docs/1.pdf … 10.pdf`,
    distilled in [11-external-reviews.md](11-external-reviews.md). The PDFs review **older snapshots** of the scripts:
@@ -76,7 +77,7 @@ from the journal with its turn.
 
 | folder | models | triangles | notes |
 | --- | ---: | ---: | --- |
-| `cars/` | 83 | 563 737 | `car_NNN.glb`, one per car model id (0..86 minus the unused slots 9, 15, 20, 43) |
+| `cars/` | 83 | 564 877 | `car_NNN.glb`, one per car model id (0..86 minus the unused slots 9, 15, 20, 43) |
 | `peds/` | 3 | 150 387 | `ped_000/158/316.glb`, 50 129 tris each (all face/hair/beard/outfit layers at once) |
 | `weapons/` | 11 | 14 920 | `wpn_0..10.glb`, one per `weapon_type` in the hand |
 | `objects/` | 37 | 27 312 | static props (`obj_0`, `obj_2`, `obj_21`, `obj_137`, `obj_142`, `obj_150`, `obj_170`, `obj_255`), weapon pickups `obj_200..210` + `obj_218`, car weapons `obj_215..217`, powerup medals `obj_228..240`, briefcase `obj_175` |

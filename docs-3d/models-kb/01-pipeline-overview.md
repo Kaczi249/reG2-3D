@@ -47,7 +47,7 @@ the code of `build_ped.py` (peds — the rig's rest pose is the spec).
 | `tools/atlas/` | `atlas.py` (shared reader), `build_atlases.py` (authoring pages from a dump), `detail_textures.py`, `veg_atlas.py`, `player_atlas.py`, `ped_atlas.py`, `weapon_atlas.py` |
 | `tools/audit/` | `carcheck.py`, `audit_car_models.py` (the car gate), `car_sheet_dump.py`, `car_livery_fleet.py`, `gameapi.py` (drives a hidden game), `rgba_to_png.py` |
 | `port/3D/` | runtime: `models3d_draw.{hpp,cpp}`, `frame3d.cpp`, `ped_looks.hpp`, `car_livery.{hpp,cpp}`, `shader/` |
-| `docs-3d/` | the log: `STATUS-3D.md` (every turn), `CARS-PLAN.md` (car plan + full car journal), `README-3D.md` (reference), `DOORS-2D.md`, `CARS-3D.md`, `car-texturing-fragment.md` |
+| `docs-3d/` | the log: `STATUS-3D.md` (open items + newest turns), `status/INDEX.md` + `status/tNNNN-MMMM.md` (every turn), `CARS-PLAN.md` (car plan + full car entries from t831), `README-3D.md` (reference), `DOORS-2D.md`, `CARS-3D.md`, `models-kb/` (this folder) |
 
 ## 3. The five pipelines
 

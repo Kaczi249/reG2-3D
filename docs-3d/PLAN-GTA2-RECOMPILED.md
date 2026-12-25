@@ -7,7 +7,7 @@ and the radio-noise sample are CC0, the fonts SIL OFL. Their `docs/re/*.md` (17 
 reverse engineering of the 2004 freeware `gta2.exe`; their features live in `src/*.c` (~35 modules, ~29k lines of
 own code plus ~54k lines of generated asset tables).
 
-This plan is **separate from [PLAN-3D.md](PLAN-3D.md)**: it lists what of that version is worth porting into
+This plan is **separate from the main task list** ([STATUS-3D.md](STATUS-3D.md), `Open items`): it lists what of that version is worth porting into
 reG2-3D, in what order, and where it would land in our tree. It does not change the 3D task queue.
 
 ## 0. Status and the next session (turn 493)
@@ -58,7 +58,7 @@ P1.6 bits listed in the table.
 
 **Per-turn checks:** the hidden run in a game folder with its own registry (`REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1
 REG2_3D_API=<port>`, driven with `tools/audit/gameapi.py`), `python3 tools/repo/upstream_report.py --check`,
-`python3 tools/repo/rat_watch.py --check`, and the docs (`docs-3d/STATUS-3D.md`, `PLAN-3D.md`, `README-3D.md`).
+`python3 tools/repo/rat_watch.py --check`, and the docs (`docs-3d/STATUS-3D.md`, `README-3D.md`).
 
 ## 1. Why code cannot be copied as it stands
 
