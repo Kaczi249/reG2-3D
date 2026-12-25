@@ -8760,3 +8760,21 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   mean colour × `mShade` (Beamer 55,53,61; T-Rex 61,59,69) — the roof tile used to wear the body's `mTop`
   (92,60,47). `BuildCarSheet` roof tile now calls `liveryToRgb(e.mLivery.mRoof, roofRgb)`.
 - measured (77 sprites): detail 52 372 → 54 384 (+2 012, the six canopies only); all other sprites unchanged.
+
+## Turn 879 — VIBRATION works on any pad (Xbox / XInput too); only the adaptive triggers are DualSense-only
+
+- **The whole rumble path is pad-agnostic**: the event shakes (`port_Rumble`: a hit, an explosion, a crash, the kerb's
+  bump) and the continuous surface rumble (`port_SurfaceRumble`) are mixed in `compat/src/pad.cpp`
+  (`MixedRumble`/`ApplyRumble`) and sent with `SDL_RumbleGamepad(pPad, low, high, ms)` to the active pad
+  (`sActivePad`, the last one that gave input). There is no pad-type test on it, so an Xbox 360 / Xbox One / Series
+  pad gets it: on Windows SDL's XInput driver is `XInputSetState` (`SDL_xinputjoystick.c`
+  `SDL_XINPUT_JoystickRumble` — low → `wLeftMotorSpeed`, high → `wRightMotorSpeed`), on Linux the same call goes to
+  the evdev force-feedback.
+- **Only these are DualSense-only** (PS5 hardware): the adaptive trigger effects (`port_SetAdaptiveTriggers` returns
+  unless `SDL_GetGamepadType(pPad) == SDL_GAMEPAD_TYPE_PS5`) and the trigger break the shot waits on (`GunTriggerDown`:
+  with no DS5 section effect armed it falls back to the plain `kThreshold / 2`). The DUALSENSE option therefore does
+  nothing on an Xbox pad; VIBRATION (default ON in every MODE preset) gates all the rumble.
+- **Measured** (hidden run, bil, virtual pad without `GTA2_TEST_PAD` — vendor/product 0 → `SDL_GAMEPAD_TYPE_STANDARD`,
+  the non-PS5 path an Xbox pad takes; `tp 44.5 102 9` for a fall that hurts): `[haptics] event 0.285 0.228 for 120 ms`
+  → the pad's rumble callback logged `GTA2_INPUT: rumble 18431 15359 at 3308` (0.281 low / 0.234 high of 65535 on the
+  two motors) → `GTA2_INPUT: rumble 0 0 at 3318` on release; no `triggers …` report for this pad, as intended.

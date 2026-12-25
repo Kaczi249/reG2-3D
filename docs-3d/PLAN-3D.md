@@ -3058,3 +3058,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   t864 „szyba to nie dekoracja" przepuszcza teraz **kanopię** (komponent klasy szkła ≥ 25 % długości nadwozia
   w wierszach i ≥ 0,70 jasności farby), zostaje detalem; nowe `Analysis::mRoof` = kolor kafla dachu = średni kolor
   taśmy kanopy × mShade (było mTop = brąz karoserii); detal 52 372 -> 54 384 (+2 012, tylko te sześć).
+- 879: wibracje działają na każdym padzie (Xbox/XInput też) — cały tor drgań (zdarzenia `port_Rumble` i ciągły
+  `port_SurfaceRumble`) idzie przez `SDL_RumbleGamepad` bez testu typu pada (SDL na Windows: XInput `XInputSetState`,
+  low→`wLeftMotorSpeed`, high→`wRightMotorSpeed`); tylko efekty adaptacyjnych triggerów (`port_SetAdaptiveTriggers`
+  wymaga `SDL_GAMEPAD_TYPE_PS5`) i próg strzału z blokady triggera (`GunTriggerDown`) są DualSense-only. Zmierzone
+  (ukryty bieg, bil, wirtualny pad bez `GTA2_TEST_PAD` = typ STANDARD): upadek z `tp 44.5 102 9` →
+  `[haptics] event 0.285 0.228 for 120 ms` → `GTA2_INPUT: rumble 18431 15359 at 3308` → `rumble 0 0 at 3318`,
+  zero raportów `triggers`.

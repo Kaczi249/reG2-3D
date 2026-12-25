@@ -30866,3 +30866,26 @@ the canopy band colour, against body brown (92,60,47) before; every other sprite
 (Cop Car 136,148,163, Bug 103,68,53). Game rebuilt, the six sheets redumped, checked in the model viewer:
 Beamer and T-Rex show a grey-blue glass dome with dark panes on a brown body, the canopy band's sheen kept as
 sharpened detail on the dome shoulders.
+
+## Turn 879 — do the vibrations work on an Xbox / XInput pad? yes — only the trigger effects are DualSense-only
+
+**Question.** "czy wibracje będą też działać z padami xbox/xinput?"
+
+**Answer (code).** No pad-type gate anywhere on the rumble: the event shakes (`port_Rumble`: hit, explosion, crash,
+kerb bump) and the continuous surface rumble (`port_SurfaceRumble`, `haptics.cpp`) are mixed in
+`compat/src/pad.cpp` (`MixedRumble`/`ApplyRumble`) and sent with `SDL_RumbleGamepad(pPad, low, high, ms)` to the
+active pad. In SDL 3.4.22 (the tree's `build/tools/dl/SDL3-3.4.22.tar.gz`) the Windows XInput driver implements that
+as `XInputSetState` (`src/joystick/windows/SDL_xinputjoystick.c` `SDL_XINPUT_JoystickRumble`: low →
+`wLeftMotorSpeed`, high → `wRightMotorSpeed`); on Linux it is the evdev force-feedback. The DualSense-only parts are
+the adaptive trigger effects (`pad.cpp` `port_SetAdaptiveTriggers`, early return unless
+`SDL_GetGamepadType(pPad) == SDL_GAMEPAD_TYPE_PS5`) and the gun's trigger break (`GunTriggerDown`: with no DS5
+section effect armed it uses the plain `kThreshold / 2`). DUALSENSE does nothing on an Xbox pad; VIBRATION (default
+ON in all three MODE presets) gates the rumble. The shake goes to the active pad only (`sActivePad`), and
+`port_RumbleAllowed()` keeps it quiet in a pause, a menu, the frontend, with VIBRATION off and during a network
+rollback.
+
+**Measured** (hidden run, bil, virtual pad without `GTA2_TEST_PAD` — vendor/product 0, SDL's
+`SDL_GAMEPAD_TYPE_STANDARD`, the same non-PS5 path an Xbox pad takes; `REG2_3D_HAPTICSDBG=1`): a fall from
+`tp 44.5 102 9` hurt the ped and fired the hit shake — `[haptics] event 0.285 0.228 for 120 ms` and the pad's own
+rumble callback logged `GTA2_INPUT: rumble 18431 15359 at 3308` (0.281 low / 0.234 high of 65535 on the two motors),
+then `GTA2_INPUT: rumble 0 0 at 3318` (stop). No `triggers …` report was sent to this pad.
