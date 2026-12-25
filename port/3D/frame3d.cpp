@@ -200,6 +200,14 @@ const float kMousePitch = 0.0026f;
 const float kPadYaw = 0.045f;
 const float kPadPitch = 0.030f;
 const float kPadDead = 0.16f;
+// reG2-3D (turn 859): on foot the pad's movement stick steers the character — while he walks and the look input is at
+// rest the camera trails round behind his own facing (an exponential follow, seconds), so pushing the stick left
+// turns him left with the view coming after him, the way the console third-person games of the era did it, instead
+// of side-stepping in front of a camera that never moves. The keyboard keeps its own frame: A and D strafe.
+const float kFootFollowTau = 0.85f;
+// How long the look input (the mouse, the right stick) has to rest before the view follows him: a hand on the stick
+// or the mouse owns the view, and the follow does not fight it.
+const float kFootFollowIdle = 0.35f;
 // The tank's camera: its hull and turret fill the frame at the on-foot aim, hiding the crosshair. The eye is raised
 // by the tank lift and looks a little further down over the vehicle.
 const float kTankFocusLift = 0.85f;
@@ -275,6 +283,9 @@ float sApiYaw, sApiPitch, sApiDistance;
 // own heading, and it drifts back to zero while driving (the camera settles behind the car as in San Andreas).
 float sOrbit;
 bool sChasing;
+// reG2-3D (turn 859): seconds since the mouse or the right stick last turned the view (PollMouse), read by the
+// on-foot follow camera.
+float sLookAgo;
 float sChaseTop = 0.50f; // the player's car roof above the road, for the bonnet view (turn 625)
 float sBonnetTop = 0.24f; // the car's own body at the bonnet point, the bonnet eye sits just above it (turn 625)
 float sBonnet;            // 0 the chase boom .. 1 the bonnet view (turn 625)
@@ -2874,6 +2885,9 @@ static void PollAimCam()
 void PollMouse(SDL_Window* pWindow)
 {
     PollAimCam();
+    // reG2-3D (turn 859): how long the view has been left alone, for the on-foot follow camera (cleared below
+    // wherever the mouse or the right stick actually turns it).
+    sLookAgo += sWalkDt;
     // The pause menu owns the pointer while it is open: relative mode is left, so the cursor shows and moves over the
     // menu as it does in the frontend (in relative mode SDL locks it to the window and keeps it hidden, so only the
     // keyboard worked in the pause). The view behind no longer turns either (nor from the pad's right stick, which
@@ -2932,6 +2946,7 @@ void PollMouse(SDL_Window* pWindow)
         const float my = fabsf(ay) > kPadDead ? ay : 0.0f;
         if (mx != 0.0f || my != 0.0f)
         {
+            sLookAgo = 0.0f; // reG2-3D (turn 859): the right stick is turning the view, the follow camera holds off
             const float frames = sWalkDt * 60.0f;
             if (sChasing)
             {
@@ -2958,6 +2973,7 @@ void PollMouse(SDL_Window* pWindow)
         sPitch = sPitch < kMinPitch ? kMinPitch : (sPitch > kMaxPitch ? kMaxPitch : sPitch);
         return;
     }
+    sLookAgo = 0.0f; // reG2-3D (turn 859): the mouse is turning the view, the follow camera holds off
     if (sChasing)
     {
         // Orbiting around the car: the same sign as a free look, so dragging right swings the view to the right.
@@ -10281,7 +10297,26 @@ void PresentTpp()
         sOrbit = 0.0f;
         // On foot the view belongs to the mouse and the body turns to face it (twin_stick.cpp), so the view no
         // longer swings after the character's heading: that follow is what turned A and D into camera rotation
-        // instead of strafing.
+        // instead of strafing — with the keyboard. The pad's movement stick is another matter (turn 859): it has to
+        // steer him, so while he walks on it and the look input is at rest the view trails round behind his own
+        // facing. The stick's frame is the camera's (twin_stick.cpp), so holding it left keeps him turned off it —
+        // he turns left, the view comes after him and he keeps curving, the way the console games of the era ran.
+        // While he aims the view stays on the crosshair, and standing he can still be looked at from the front.
+        if (!topDown3D && !getenv("REG2_3D_NOFOLLOWPAD") && pSprite && port_MoveStickDeflected() &&
+            sLookAgo > kFootFollowIdle && pPed->mGameObject && pPed->mGameObject->mVelocity.mValue > 0 && !TppAiming() &&
+            !(pPed->mPlayer && pPed->mPlayer->mNowAttackPressed))
+        {
+            float diff = ToF(pSprite->mRotation.rValue) * kAng16ToRadians - sYaw;
+            while (diff > 3.14159265f)
+            {
+                diff -= 6.28318531f;
+            }
+            while (diff < -3.14159265f)
+            {
+                diff += 6.28318531f;
+            }
+            sYaw += diff * (1.0f - expf(-sWalkDt / kFootFollowTau));
+        }
     }
     // REG2_3D_WALKTEST=1: hold the forward key and log, every ten frames, the camera's yaw against the body's own
     // facing — the two numbers the follow camera is supposed to bring together while he walks.

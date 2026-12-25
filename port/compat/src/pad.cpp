@@ -581,6 +581,21 @@ bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAim
     return sMouseAims;
 }
 
+// reG2-3D (turn 859): the pad's own movement stick (or its d-pad) is held off centre. The 3D view's on-foot follow
+// camera reads it: only the stick steers the view — the keyboard's W, A, S and D (the AltDown above) keep their own
+// frame, where A and D strafe and the camera holds still.
+bool port_MoveStickDeflected()
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    Stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, &x, &y);
+    x += Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ? 1.0f : 0.0f;
+    x -= Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) ? 1.0f : 0.0f;
+    y += Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN) ? 1.0f : 0.0f;
+    y -= Button(SDL_GAMEPAD_BUTTON_DPAD_UP) ? 1.0f : 0.0f;
+    return x * x + y * y > 0.01f;
+}
+
 void port_PadVehicleInput(float* pForward, float* pBackward, float* pSteer)
 {
     *pForward = sCarForward;

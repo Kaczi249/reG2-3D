@@ -3096,6 +3096,7 @@ and the slanted quad).
 | `REG2_3D_TPP=1` (or the `V` key) | third-person view: map from meshes + models, player sprite hidden |
 | `REG2_3D_TRAINTPP=1` | turn 858: keeps the behind-the-back camera in a train ride (the ride's top-down is the default: `RideInTrain` in `frame3d.cpp`); A/B switch |
 | `REG2_3D_RIDEDBG=1` | turn 858: once a second `[ridedbg] objective/status/state/car/ride/topdown` of the camera-mode ped, for the ride camera's tests |
+| `REG2_3D_NOFOLLOWPAD=1` | turn 859: the pad's movement stick no longer trails the camera round behind the character on foot (the old pad strafe); A/B switch |
 | `REG2_3D_WARP=1` | instead of meshes: perspective projection of the finished game frame (**does not work** — the frame copy comes out black) |
 | `REG2_3D_WATERDBG=1` | `[waterdbg]` log in the bake: first water cells, bbox, water cell count per 32×32 block (≥48) |
 | `REG2_3D_LIGHTING=classic|modern` | lighting mode of **both** views (default `modern`: sun, shadows, highlight, water; `classic` = original flat lighting) |
@@ -4911,6 +4912,18 @@ The framing is as in GTA III: **0,63 cells** behind the back, pitch −0,06 rad,
 
 The in-vehicle camera follows the car (`kChaseFollow`): the game drives the car and the view catches up with its heading, so
 driving is no longer blind. You can look around with the mouse, and the view returns behind the car by itself.
+
+**On foot the pad's movement stick steers him (turn 859).** While the left stick (or the d-pad) is held, he is walking,
+the look input is at rest (no mouse motion, the right stick centred — 0,35 s, `kFootFollowIdle`) and he is not aiming,
+the view trails round behind his own facing: `sYaw += diff * (1 - exp(-dt / kFootFollowTau))`, `kFootFollowTau` 0,85 s,
+in the on-foot branch of `PresentTpp`'s camera. The stick's frame is the camera's (`twin_stick.cpp`), so holding it left
+keeps him turned off the view: he turns left, the camera comes after him and he keeps curving — the PS2-era feel, a
+circle of ~1,25 cells every 3,6 s (`yaw` −1,7 rad/s) at full deflection, a wider arc at less. Standing still the right
+stick still turns the view round him; aiming (AIM/LT or attack) holds the view on the crosshair; the mouse or the right
+stick in use cancels the follow for as long as it moves (the turn keeps its own `kPadYaw` rate, −2,7 rad/s). **The
+keyboard is untouched**: `port_MoveStickDeflected()` (`compat/src/pad.cpp`) counts only the pad's own stick and d-pad,
+not W/A/S/D, so A/D stay a strafe (`REG2_3D_STRAFETEST` / `REG2_3D_WALKTEST` still hold `yaw 0.000`).
+`REG2_3D_NOFOLLOWPAD=1` is the A/B (old pad strafe).
 
 **A train ride is top-down and locked (turn 858).** `RideInTrain` (`frame3d.cpp`) is the camera-mode ped's car being a
 train model (`Car::IsTrainModel`: the Train, the Train Cab, the flat wagon, the boxcar) — the ride the player does not
@@ -8593,3 +8606,28 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   `view=tpp ride=0`, `port_view_3d` still 1. The ride's frame is the game's own high train camera (`[camdbg] eye …
   17.000 focus …`, the game's `ApplyCarVelocityCameraOffset` +8 in z) centred on the carriage, 0.6 cells of follow
   lag at 48 km/h.
+
+## Turn 859 — the pad's movement stick steers the on-foot character
+
+- **`frame3d.cpp`, the on-foot branch of `PresentTpp`'s camera** (the `else` of the car's chase follow): when the
+  pad's movement stick is held, he is walking and the look input is at rest, `sYaw` eases toward the body's own
+  facing (`pSprite->mRotation`): `sYaw += diff * (1 - expf(-sWalkDt / kFootFollowTau))`, `kFootFollowTau = 0.85 s`,
+  the angle wrapped the way the car's chase follow does it. The gates: `!topDown3D`, `pSprite`,
+  `port_MoveStickDeflected()`, `sLookAgo > kFootFollowIdle` (0.35 s), `pPed->mGameObject->mVelocity > 0`,
+  `!TppAiming()`, no `mNowAttackPressed`, and `REG2_3D_NOFOLLOWPAD` unset.
+- **`sLookAgo`** (a new global next to `sChasing`): `PollMouse` adds `sWalkDt` to it and clears it on the frames the
+  right stick is deflected or the mouse actually moved, so a hand on the look input owns the view and the follow
+  does not fight it.
+- **`port_MoveStickDeflected()`** (`compat/src/pad.cpp`, declared in `port_platform.hpp`): the pad's left stick or
+  d-pad is out of its dead zone. The keyboard's W/A/S/D (the `AltDown` in `port_TwinStickInput`) is **not** counted,
+  so the keys keep their own frame: A and D strafe, and `REG2_3D_STRAFETEST` / `REG2_3D_WALKTEST` still hold
+  `yaw 0.000`.
+- **Why it feels like the console games**: the stick's frame is the camera's (`twin_stick.cpp`), so holding it left
+  keeps the body turned off the view — he turns left, the view comes after him and he keeps curving. Standing the
+  right stick still turns the view round him; aiming holds it on the crosshair.
+- **`REG2_3D_NOFOLLOWPAD=1`**: the A/B (the old pad strafe, the view stays where it was).
+- **Measured** (hidden run, 2560×1440, OPENGL, HYBRID + 3D VIEW, bil, virtual pad through `GTA2_INPUT`):
+  `pad.leftx = 1` → `yaw` −1.7 rad/s, a circle of ~1.25 cells every 3.6 s (`rot` ≈ 90° off the view throughout);
+  left stick + `pad.rightx = 1` → `yaw` −2.7 rad/s, the right stick's own rate, follow off; left stick +
+  `pad.lefttrigger = 1` → `aim = 1.00`, `yaw`/`rot` frozen; `REG2_3D_NOFOLLOWPAD=1` → `yaw 0.000`, the old strafe
+  (`pos.x` 44.50 → 42.19).

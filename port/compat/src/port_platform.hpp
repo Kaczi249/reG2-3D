@@ -139,6 +139,8 @@ void port_UpdatePad();
 // TWIN STICK on foot: the left stick, d-pad and movement second keys as a move, the right stick as an aim,
 // both screen-relative, y down, 0 within the dead zones. True if the mouse aims (it was used after the pad).
 bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAimY);
+// reG2-3D (turn 859): the pad's own movement stick or d-pad is held off centre (the keyboard's keys are not counted).
+bool port_MoveStickDeflected();
 // reG2-3D (docs-3d/UPSTREAM-3D.md): input helpers the 3D view reads
 
 // The frame the mouse last moved on (0 before it ever did): the keyboard aim only takes over while it is still.

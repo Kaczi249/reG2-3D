@@ -2958,3 +2958,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (`add_roof_pad` + `add_roof_pod` + rurka); bevel `box()` odrzucony (+49 752 tri / +16 212 sliverów), szwy drzwi
   na 0,6 mm odrzucone (13 aut, 240 par). 3/83 modeli zmienione; carcheck 83/0, `--intersect` 44, `--overlaps` 376,
   `--slivers` 20 608, flota 553 359 tri.
+- 859: gałka ruchu na padzie skręca postacią na piechotę w widoku 3D — kamera podąża za jego własnym zwrotem
+  (`frame3d.cpp`, gałąź kamery bez auta: `sYaw += diff * (1 - exp(-dt / kFootFollowTau))`, `kFootFollowTau` 0,85 s,
+  bramki `port_MoveStickDeflected()` (nowe w `pad.cpp`: drążek/d-pad pada, nie W/A/S/D), `sLookAgo > kFootFollowIdle`
+  0,35 s (zerowane w `PollMouse` przez prawy drążek i mysz), `mVelocity > 0`, `!TppAiming()`), `REG2_3D_NOFOLLOWPAD=1`
+  (A/B). Zmierzone: `pad.leftx = 1` → `yaw` −1,7 rad/s, koło ~1,25 komórki co 3,6 s; + prawy drążek → −2,7 rad/s
+  (podążanie wyłączone); + LT → `aim=1.00`, `yaw`/`rot` stoją; klawiatura i `REG2_3D_STRAFETEST`/`WALKTEST` bez
+  zmian (`yaw 0.000`); `REG2_3D_NOFOLLOWPAD=1` → stary strafe.

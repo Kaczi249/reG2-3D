@@ -30246,3 +30246,39 @@ bevel is a 100 × 2 mm needle), and at a ≥ 14 mm gate only one box a car; and 
 (13 cars, 240 paint/trim pairs; 1.8 mm: 2 cars) — left at 3.0 mm. 3 of 83 models changed: carcheck 83 / 0 (plan
 0.9571), `--intersect` 44 on 3 cars, `--overlaps` 376, `--slivers` 20 608, `--doubles` 0; fleet 553 359 tri /
 458 969 vert.
+
+## Turn 859 — the pad's movement stick steers the on-foot character: the view trails round behind his facing
+
+**What was wrong.** With a gamepad in the 3D view the left stick only picked a *direction* in the camera's frame: the
+body turned that way (`twin_stick.cpp` `PedControls`: the body faces `move`, the legs follow it), the character
+side-stepped across the screen and the camera never moved. On the console third-person games of the era the same
+stick turns the character and the view comes after him — holding it left you run a curve, not a strafe.
+
+**The fix** (`frame3d.cpp`, the on-foot `else` branch of the camera, right after the car's chase follow):
+
+- While the pad's **movement stick** is out of its dead zone (`port_MoveStickDeflected()`, new in
+  `compat/src/pad.cpp` + `port_platform.hpp`: the left stick or the d-pad, *not* the keyboard's W/A/S/D), the
+  character is moving (`pPed->mGameObject->mVelocity > 0`), the look input is at rest (`sLookAgo >
+  kFootFollowIdle`, 0.35 s; `sLookAgo` is reset in `PollMouse` whenever the right stick is deflected or the mouse
+  actually moved), he is not aiming (`!TppAiming()`, no `mNowAttackPressed`) and the level is not the audit top-down
+  view — `sYaw` is eased toward the **body's own facing** (`pSprite->mRotation`):
+  `sYaw += diff * (1 - expf(-sWalkDt / kFootFollowTau))`, `kFootFollowTau = 0.85 s`, angles wrapped the way the
+  car's chase does it.
+- Because the stick's frame is the camera's (`twin_stick.cpp`), holding it left keeps him turned off the view: he
+  turns left, the camera comes after him, the world direction of "left" moves with it and he keeps curving — the
+  PS2-era feel. Stand still and the right stick still orbits the camera round him; aim (LT / attack) and the view
+  holds on the crosshair; the keyboard is untouched: `port_MoveStickDeflected()` is false with the keys, so A/D
+  stay a strafe and `REG2_3D_STRAFETEST` / `REG2_3D_WALKTEST` still hold `yaw 0.000`.
+- `REG2_3D_NOFOLLOWPAD=1`: the A/B switch (the old strafe behaviour with the pad).
+
+**Measured** (hidden Linux run, 2560×1440, OPENGL, `port_controls = 2` HYBRID, `port_view_3d = 1`, bil, virtual pad
+through `GTA2_INPUT`):
+
+| input | what the camera did |
+|---|---|
+| `pad.leftx = 1` (step 1500–2100) | `yaw` −1.7 rad/s (a full circle every 3.6 s), radius ≈ 1.25 cells, `rot` held ≈ 90° off the view the whole way — a curve, not a strafe |
+| left stick + `pad.rightx = 1` | `yaw` −2.7 rad/s = the right stick's own `kPadYaw`, the follow off (`sLookAgo`) — the stick owns the view |
+| left stick + `pad.lefttrigger = 1` | `aim = 1.00`, `yaw` and `rot` frozen, the view on the crosshair; the follow resumes on release |
+| keys only (`REG2_3D_STRAFETEST=1`, a `pad.a` press first so the pad is the last device) | `yaw 0.000` throughout, the body turns to the side-step (1.571) — unchanged |
+| keys only (`REG2_3D_WALKTEST=1`) | `yaw 0.000`, body 0.785 with W+A — unchanged |
+| `REG2_3D_NOFOLLOWPAD=1` + `pad.leftx = 1` | `yaw 0.000`, `pos.x` 44.50 → 42.19 — the A/B baseline (old strafe) |
