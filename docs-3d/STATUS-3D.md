@@ -28976,3 +28976,39 @@ outfits: **0 pairs, 0.00 mm²**. Pixel difference old vs new at 8 yaws: mean 0.0
 hundred pixels, concentrated in the upper-body band (rows 140–290: the zip) and the thigh band (rows 400–440: the
 pocket) — exactly the two geometry fixes. The three peds rebuilt (`built … (build 0/1/2, 27240 faces)`, no `!!`), full
 body render of all three at four yaws clean, hidden run `[models3d] 139 models, 635 070 triangles, 0 failed`.
+
+## Turn 818 — every model inside its sprite (0/83 out, was 82/83) and the cabin front arched like the sprite draws it
+
+**The ask** (the user): "każdy model auta ma się zmieścić w granicach sprite'a, żeby nie dodawać więcej poza ten
+obszar" — plus the curved windscreen front ("przód kabiny jest strasznie płaski... zakrzywiony do łuku").
+
+**What was wrong.**
+- The plan uv maps the sprite's solid art box onto the footprint `width` × `length` (car_info w/h, `uPlanSize`), and
+  the body's stations are placed on the art's rows — but the parts hung on the body stood past the art's first and
+  last rows: **82 of 83 models** had geometry outside the footprint (0.015–0.19 cells; worst 34 Medicar −0.179/+0.166,
+  7 Box Truck −0.146/+0.177, the trains 0.111; the body paint itself was inside, the bumpers / lamps / chrome were
+  not), and 74 were wider than the sprite (lamps + the stations' median, 1–2 art px).
+- The cabin's front was a rectangle: all 7 windscreen stations had the same half width and the same top scale, so the
+  screen read as a flat wedge (a V in the top view) while the sprite draws an arch (`windscreen_bow` up to 5.75 px,
+  band narrowing to the cowl 0.34–0.53 of its widest).
+
+**The fix** ([build_car.py](/mnt/Storage/Games/GTA%202/reG2-3D/tools/models/blender/build_car.py)).
+- `fit_sprite_bounds(keep_x=0.95, keep_z=0.92)` before `bake_plan_uv` (so the plan uv follows): centre on the
+  footprint and compress only the outer band of an axis that overshoots (across 5 % of the half width, along the
+  last 8 % of each end where the bumpers stand). An injective map — no flattening, so no new coplanar faces.
+- `windscreen_arc(t)` in `build_threebox`: the windscreen stations take a plan factor on an elliptical arc from the
+  measured cowl-tip width (`half_front`/`half`, before the "inverted trapezoid" guard) to 1 at the roof front, over
+  9 stations (7 twisted the narrowed rings and the loft's diagonal cut the pane); `ws_taper` + `add_screen_glass_panel`
+  `offset` parameter make the pane follow the arc, clamped to 0.97 of the lid edge. Trains keep the flat screen.
+
+**Measured.**
+- **0/83 models with any vertex outside the footprint** (was 82/83). `carcheck.py` 83 cars / **0 flagged** (plan,
+  door span, bow, posts, tyres); `audit_car_models.py --doors` clean; overhangs 0/83; `--doubles` 0; `--intersect`
+  **0**; `--overlaps` 339 → **353** (the 5 % flank band the fit squeezed on a few cars); `test_build_car.py` passes.
+- All 83 models rebuilt. Top view of the Meteor 047 / Hachura 049 / Furore 083: the screen is now the sprite's arch
+  (wide at the roof, curving to the cowl) instead of a V.
+
+**Open.** The fit's x band squeeze costs a few coplanar face pairs (+14 overlaps); the proper fix is the stations'
+width measurement (the builder reads the widest row 1–2 art px wider than the silhouette on 4–7 cars). The curved
+windscreen is the three-box cabin only (vans, buses, trucks' cabs and the trains keep their flat screens — their
+bands are unmeasured or straight).

@@ -3781,6 +3781,24 @@ from and what the renderer plays:
   the train's panels are slide panels and travel along the flank instead of swinging into the platform.
 * `tools/models/modelsheet.py` applies the same three motions in its `--doors` sheets.
 
+### Models inside their sprite (turn 818) and the arched windscreen
+
+* **`fit_sprite_bounds(keep_x=0.95, keep_z=0.92)` in `tools/models/blender/build_car.py`** (before `bake_plan_uv`,
+  so the plan uv follows it): the plan uv maps the sprite's solid art box onto the footprint `width` × `length`
+  (car_info w/h in cells, `uPlanSize`), and the body's rows ARE the art's rows — but the parts hung on the body
+  reached past the art's first/last rows (bumpers, lamps, exhausts, the trains' coupling horns): 82 of 83 models
+  were 0.01–0.19 cells too long, 74 wider than the sprite. The finished mesh is centred on the footprint and each
+  axis that overshoots is compressed only in its outer band (across: the outermost 5 % of the half width; along:
+  the last 8 % of each end, where the bumpers stand), so the body the art measured keeps its rows. Result: **0/83
+  models with a vertex outside the footprint** (it was 82/83 before); the build log prints `fit <kx> <ky>`.
+* **Arched cabin front** (`windscreen_arc` in `build_threebox`): the sprite draws the screen bowed — `windscreen_bow`
+  and a band that narrows to the cowl (`half_front` < `half_rear`, which `glass_band_params` drops as an "inverted
+  trapezoid") — so the windscreen stations now take a plan factor that runs on an elliptical arc from the cowl tip
+  (the band's own first-row width, 0.34–0.53 of the band on the 39 measured screens) out to the roof, over 9
+  stations instead of 7 (the narrower rings twisted, the loft's diagonal stood through the pane: `car_glass/car_paint`
+  on the Meteors). The windscreen pane follows the same arc (`ws_taper`, clamped to 0.97 of the lid edge). Trains
+  keep the flat screen. Top view of the Meteor 047: the V-shaped wedge is now the sprite's arch.
+
 ### The body welded and smoothed (turn 815)
 
 `V()` in `tools/models/blender/build_car.py` gives every piece its own vertices, so pieces of the same material that

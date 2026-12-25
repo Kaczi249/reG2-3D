@@ -2713,3 +2713,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   plik 2.64 → 2.00 MB, otwarte krawędzie 32 243 → 9 327 (−71 %), z-fighty 89 par / 363 mm² → 0, niebieski pierścień
   koszulki w dekolcie z góry −36 / −50 / −55 % (kąty −40 / −55 / −70°), buildy 0/1/2 bez ostrzeżeń, ukryty bieg
   139 modeli / 635 070 trójkątów / 0 błędów.
+- 818: modele w granicach sprite'a + łuk szyby — `fit_sprite_bounds()` (pośrodkowanie na stopie z tabeli i
+  ściśnięcie tylko zewnętrznego pasa osi, która wystaje: w poprzek 5 %, wzdłuż ostatnie 8 % każdego końca) → 0/83
+  modeli z wierzchołkiem poza stopą (było 82/83, 0.01–0.19 komórki); `windscreen_arc()` w `build_threebox` — stacje
+  szyby idą po eliptycznym łuku od czubka (zmierzone `half_front`) do dachu, 9 stacji, szyba (`ws_taper`) za tym
+  samym łukiem; pociągi bez łuku. Audyty: carcheck 83/0, `--doors` czysto, `--intersect` 0, overhangi 0, `--doubles`
+  0, `--overlaps` 339 → 353 (ściśnięty pas burty). Wszystkie 83 modele przebudowane.

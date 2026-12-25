@@ -1971,7 +1971,7 @@ def loft_sheet_warp(stations, section_of, warp, x, z):
 
 
 def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
-                           plan_art=False, wall_columns=False, split=0.0, col_step=0.2):
+                           plan_art=False, wall_columns=False, split=0.0, col_step=0.2, offset=0.0022):
     """A windscreen or a rear screen: its plan outline (`allow_at(z)` is the half width the glass reaches at z) laid on
     the body's own raked top. The columns are the wall's own vertices across the lid, so no column misses a corner.
     `wide` reads the pane's edge as the section's widest point (an arch: the bubble canopy) instead of the lid edge
@@ -2077,10 +2077,10 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
         return grid
 
     if split > 0.0:
-        add_glass_panel(pane_grid(1.0), material, (0.0, 1.0, 0.0), plan_art=plan_art)
-        add_glass_panel(pane_grid(-1.0), material, (0.0, 1.0, 0.0), plan_art=plan_art)
+        add_glass_panel(pane_grid(1.0), material, (0.0, 1.0, 0.0), offset=offset, plan_art=plan_art)
+        add_glass_panel(pane_grid(-1.0), material, (0.0, 1.0, 0.0), offset=offset, plan_art=plan_art)
     else:
-        add_glass_panel(pane_grid(0.0), material, (0.0, 1.0, 0.0), plan_art=plan_art)
+        add_glass_panel(pane_grid(0.0), material, (0.0, 1.0, 0.0), offset=offset, plan_art=plan_art)
 
 
 # How far the glass panes of the domed canopies (the Schmidt's teardrop, the Stinger's bubble) stand off the dome.
@@ -6913,10 +6913,31 @@ def build_threebox():
         # Seven stations per screen (the smoothstep rise read as three visible facets at five, turn 360), a five
         # station roof arc and four along the rear screen: the roof arc and the rear screen are gentle curves, and
         # at six windscreen stations the Furore GT's trim strip crossed the screen's base (turn 578).
-        for t in (0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0):
+        # The windscreen's front is an arch (turn 818): the sprite draws the screen bowed — its cowl edge set back at
+        # the corners (windscreen_bow) and the band narrowing towards the cowl (`half_front` < `half_rear`, which
+        # `glass_band_params` reads as an inverted trapezoid and drops) — so the cabin's front stations follow an
+        # elliptical arc from the cowl tip (the band's own first-row width) out to the roof instead of standing as a
+        # rectangle with a sheared edge. 39 measured screens: tip 0.34–0.53 of the band's width, bow up to 5.75 px.
+        ws_band_raw = glass.get("windscreen_band") or {}
+        ws_half_raw = float(ws_band_raw.get("half") or 0.0)
+        ws_tip = (clamp(float(ws_band_raw.get("half_front") or 0.0) / ws_half_raw, 0.30, 1.0)
+                  if ws_half_raw > 0.0 and glass.get("windscreen_measured") and kind != "train" else 1.0)
+
+        def windscreen_arc(t):
+            if ws_tip >= 0.995:
+                return 1.0
+            u = clamp(t, 0.0, 1.0)
+            return ws_tip + (1.0 - ws_tip) * math.sqrt(max(0.0, 1.0 - (1.0 - u) * (1.0 - u)))
+
+        # An arched screen narrows its rings from station to station; with the seven the flat screen needed the cells
+        # between them twisted enough that the loft's diagonal stood through the pane (car_glass/car_paint on the
+        # Meteors, turn 818), so an arch takes nine stations over the same span.
+        ws_steps = (0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0) if ws_tip >= 0.995 else tuple(
+            i / 8.0 for i in range(9))
+        for t in ws_steps:
             z = lerp(windscreen_base, roof_front, t)
             top = belt + rise * rake(t)
-            station = cabin_station(z, top)
+            station = cabin_station(z, top, windscreen_arc(t))
             greenhouse.append(station)
         for t in ((0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90) if cone_tail_end > 0.0
                   else (0.10, 0.30, 0.50, 0.70, 0.90)):
@@ -7127,7 +7148,7 @@ def build_threebox():
 
         def screen_panel(z0, z1, half_frac, corner_f, corner_r, material, half_front=0.0, half_rear=0.0,
                          band_z=None, taper_fn=None, split=0.0, wide=False, wall_columns=False, col_step=0.2,
-                         min_half=1e-4):
+                         min_half=1e-4, offset=0.0022):
             span = max(1e-4, z1 - z0)
             b0, b1 = band_z if band_z else (z0, z1)
 
@@ -7155,15 +7176,29 @@ def build_threebox():
                 return max(min_half, allow)
 
             add_screen_glass_panel(greenhouse, section_of, z0, z1, allow_at, material, windscreen_warp,
-                                   split=split, wide=wide, wall_columns=wall_columns, col_step=col_step)
+                                   split=split, wide=wide, wall_columns=wall_columns, col_step=col_step,
+                                   offset=offset)
 
         def side_panel(z0, z1, side, material):
             margin, radius = pane_frame(z0, z1)
             add_side_glass_panel(greenhouse, section_of, z0, z1, glass_lo_y, glass_hi_y, margin, radius, side,
                                  material)
 
+        # The pane follows the arch the cabin's front stations took (windscreen_arc): a pane laid to the band's full
+        # width on the narrowed front rings stood out of the wall and crossed its paint (car_glass/car_paint on the
+        # two Meteors, turn 818).
+        ws_span = max(1e-4, roof_front - windscreen_base)
+        ws_b0, ws_b1 = ws_band_z if ws_band_z else (windscreen_base, roof_front)
+
+        def ws_taper(z):
+            frac = windscreen_arc((z - windscreen_base) / ws_span)
+            band = band_half_at(ws_half_frac, ws_half_f, ws_half_r, (z - ws_b0) / max(1e-4, ws_b1 - ws_b0))
+            lid = cabin_top_scale_at(z) * cabin_base_half(z, frac) * 0.97
+            return min(band * frac, lid) / max(body_half_at(z), 1e-6)
+
         screen_panel(windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r, GLASS,
-                     ws_half_f, ws_half_r, ws_band_z, split=ws_split)
+                     ws_half_f, ws_half_r, ws_band_z,
+                     taper_fn=(ws_taper if ws_tip < 0.995 else None), split=ws_split)
         if rear_wedge:
             # The sprite's panes run on to the apex as thin tips (the classifier still sees them past the band), so
             # the pane is laid to the apex with the band's own taper and the line of the tips after it.
@@ -11546,6 +11581,43 @@ def bake_plan_uv():
                 loop[uv_layer].uv = plan_uv(role, fx, t)
 
 
+def fit_sprite_bounds(keep_x=0.95, keep_z=0.92):
+    """Każdy model w granicach sprite'a (turn 818). The plan uv maps the sprite's solid art box onto the car
+    footprint `width` × `length` (car_info w/h in cells: uPlanSize), and the body's own stations are placed by the
+    art's rows (row 0 → +length/2), so the body spans the footprint exactly — but the parts hung on it (bumpers,
+    lamps, exhausts, the trains' coupling horns, mirrors) reach past the art's first and last rows: 82 of 83 models
+    were 0.01–0.19 cells longer than the sprite they are painted from. Fit the finished mesh to the footprint:
+    centre it, then where an axis overshoots compress only the outer `1 − keep` of each half: across (keep 0) the
+    whole width scales — the overshoot there is the flank and the lamps, 1–2 art pixels of the stations' median —
+    and along the car (keep 0.80) only the end zones where the bumpers and lamps stand are pressed onto the
+    sprite's own first and last rows, so the body the art measured keeps its exact rows. Returns the two
+    compression factors (1.0 = the axis already fitted)."""
+    def axis(get, set_, extent, keep):
+        # No shift: the body's rows are the art's rows, and the art box is centred on the model's origin — the plan uv
+        # (0.5 - z / length) reads it that way. Only the side that overshoots is pressed onto the footprint edge.
+        half = extent * 0.5
+        lo = min(get(v) for v in bm.verts)
+        hi = max(get(v) for v in bm.verts)
+        k = 1.0
+        for sign, amax in ((1.0, hi), (-1.0, -lo)):
+            if amax <= half + 1e-6:
+                continue
+            lim = half * keep
+            kk = ((half - lim) / (amax - lim)) if amax - lim > 1e-6 else 0.0
+            k = min(k, kk)
+            for v in bm.verts:
+                a = get(v) * sign
+                if a > lim:
+                    set_(v, sign * (lim + (a - lim) * kk))
+        return k
+
+    kx = axis(lambda v: v.co.x, lambda v, x: setattr(v.co, "x", x), width, keep_x)
+    ky = axis(lambda v: v.co.y, lambda v, y: setattr(v.co, "y", y), length, keep_z)
+    return kx, ky
+
+
+fit_sx, fit_sy = fit_sprite_bounds()
+stage_done("fit")
 bake_plan_uv()
 stage_done("uv")
 
@@ -11629,9 +11701,10 @@ except Exception as error:
 if "FINISHED" not in (result or ()) or not os.path.isfile(glb_out) or os.path.getsize(glb_out) == 0:
     raise SystemExit("%s: glTF export wrote nothing to %s (%s)" % (spec_path, glb_out, result))
 stage_done("export")
-print("built %s (%s/%s, %s) -> %s (%d faces, %d verts, zero-area %d, boundary %d, non-manifold %d, welded %d)" % (
-    spec_path, kind, style, spec.get("name", ""), glb_out, faces_n, verts_n, zero_area, boundary, non_manifold,
-    welded_n))
+print("built %s (%s/%s, %s) -> %s (%d faces, %d verts, zero-area %d, boundary %d, non-manifold %d, welded %d, "
+      "fit %.4f %.4f)" % (
+          spec_path, kind, style, spec.get("name", ""), glb_out, faces_n, verts_n, zero_area, boundary, non_manifold,
+          welded_n, fit_sx, fit_sy))
 if _BUILD_STATS is not None:
     print("stats %s: %s (total %.2f s)" % (
         spec.get("name", ""), ", ".join("%s %.3f" % (name, secs) for name, secs in _BUILD_STATS),
