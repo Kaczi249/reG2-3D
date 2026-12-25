@@ -2968,3 +2968,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
 - 860: R4 — półszerokość sylwetki z pokrycia alfą (sub-piksel): `row_half` w cars.py + `SpriteParts.alpha`;
   zygzak floty 0.00384 → 0.00290, 83 specy i modeli; carcheck 83/0 (plan 0.9574), `--intersect` 44 → 30,
   `--overlaps` 373, `--slivers` 20 501, flota 546 640 tri (−6 719).
+- 861: lakier nigdy na szybie — `isClassGlass` (klasa szkła ORAZ nasycenie ≤ 0,40; ciepłe plamy czytane jako
+  szkło zostają lakierem), wyjątek połysku nie omija już klasy szkła, przebiegi gloss/foldWashOut/glint/light-patch
+  pomijają szkło. 77 sprite'ów: szkło w lakierze 1 628 -> 798 px, detal 57 480 -> 58 226; Tank 156 -> 0,
+  Truck Cab 122 -> 12, Garbage 49 -> 2, 54 33 -> 0, 38 32 -> 0.

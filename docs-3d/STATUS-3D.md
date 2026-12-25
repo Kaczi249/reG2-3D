@@ -30295,3 +30295,38 @@ Only `station_half_widths_px` and `row_half_widths_px` changed in the specs. car
 `--slivers` 20 608 → **20 501**, `--doubles` 0, overhang 0/83; fleet 553 359 → **546 640 tri** (−6 719), 458 969 →
 **450 747 vert**. `modelsheet.plan_iou` (raster vs the sprite's alpha ≥ 128 mask) 0.9712 → 0.9704 (−0.0008: the
 mask is the 50 % crossing, the coverage sum the area edge — explained in the plan).
+
+## Turn 861 — the lacquer never lands on a window (the gloss step and the folds stop at glass)
+
+**What the user saw.** "Algorytm nie może nakładać lakieru na powierzchnię szyb samochodów." The per-pixel labelling
+and the fold passes treated glass as paint.
+
+**Why.** Two places took the sprite's glass into the lacquer:
+- the per-pixel labelling accepted any pixel on the paint→white line as a "gloss step" of the paint (`highlight`),
+  and that exemption bypassed the class map's glass veto (`!highlight` in the hard veto, `strong` in the soft one).
+  Over the 77 dumped sprites **853 glass pixels** (class glass weight ≥ 128) were labelled paint by that route alone
+  — every one of them material class 1 (glass), paint weight 0.00 at the median (p75 0.00, max 0.45): windscreen
+  glare and bright window reflections. Largest: Tank 156, Truck Cab 111, Garbage Truck 66, SWAT Van 47, 44: 40,
+  54: 36, 38: 32, Hot Dog Van 29, 19: 28, Medicar 28, Bug 25, 41: 18, 25: 16, 31: 15, 36: 12;
+- the gloss folding (the sheen patches), its wash-out growth, and the t849/t852 glint / light-patch folds then folded
+  remaining glass detail into the segment (no pass looked at the class map at all).
+
+**The change** (`car_livery.cpp`, `Analyze`):
+- `isClassGlass(at)`: the class map reads glass (`MaterialIdOf == 1` or glass weight > 50 %) **and** the pixel's
+  colour is glass-like (saturation ≤ 0.40). The saturation test is needed because the material model also reads
+  bright warm patches as glass: the Dementia Limousine's cream roof (sat 0.45, 147 px), the SWAT Van's lightbar
+  (sat 0.87), the Eddy's yellow patch (sat 0.91), Wellard's cream patch — those are paint highlights and stay
+  lacquer;
+- per-pixel labelling: `highlightPaint = highlight && !isClassGlass(at)` — a glass pixel is paint only when its
+  colour is practically the segment's own (`dist < 0.40`) or the model itself reads ≥ 0.80 paint weight;
+- gloss candidate loop, `foldWashOut` growth and the t849/t852 fold block (glint ≤ 3 px, light patch ≤ 64 px) all
+  skip `isClassGlass` pixels / majority-glass components.
+
+**Measured** (77 sprites, the t852 build against this one, harness on the sprite sources + class maps): glass-class
+pixels that end as lacquer **1 628 → 798**, glass-class detail 6 164 → 6 994; total detail 57 480 → **58 226**
+(+746). Per sprite, glass-lacquered pixels: Tank 48 156 → 0, Truck Cab 57 122 → 12, Garbage Truck 18 49 → 2,
+44 41 → 5, 54 33 → 0, 38 32 → 0, 19 28 → 0, Medicar 29 → 1, Bug 29 → 4, 41 18 → 0, 31 15 → 1, 25 13 → 0,
+30 10 → 0, 40 10 → 0, 64 10 → 0; what remains is the warm false-glass (Dementia Limousine roof 127, SWAT Van 175)
+and the 1-px silhouette ring (lacquered by design). Side effect of the passes no longer seeing those glass pixels:
+500 non-glass pixels moved (292 to lacquer — shade pixels in the same components, 208 back to detail).
+Sheets re-dumped at 16x for Tank, T-Rex, Truck Cab, SWAT Van, Container, Romero, Taxi (`tools/audit/car_sheet_dump.py`).

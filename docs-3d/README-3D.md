@@ -8631,3 +8631,14 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   left stick + `pad.rightx = 1` → `yaw` −2.7 rad/s, the right stick's own rate, follow off; left stick +
   `pad.lefttrigger = 1` → `aim = 1.00`, `yaw`/`rot` frozen; `REG2_3D_NOFOLLOWPAD=1` → `yaw 0.000`, the old strafe
   (`pos.x` 44.50 → 42.19).
+
+### Turn 861 — no lacquer on a window (car_livery.cpp, Analyze)
+
+- `isClassGlass(at)` = the class map reads glass (material 1 or glass weight > 50 %) **and** saturation ≤ 0.40
+  (the model also reads bright warm patches as glass — the Dementia Limousine's cream roof, the SWAT Van's
+  lightbar, the Eddy's yellow patch — those stay paint highlights).
+- The per-pixel gloss-step exemption (`IsHighlightOf` → paint) no longer applies to glass: a glass pixel is paint
+  only when its colour is practically the segment's own (dist < 0.40) or the model reads ≥ 0.80 paint weight. The
+  gloss candidate loop, `foldWashOut` growth and the t849/t852 glint/light-patch fold skip `isClassGlass`.
+- Measured over 77 sprites: glass-class pixels ending as lacquer 1 628 → 798, detail 57 480 → 58 226 (+746);
+  Tank 156 → 0, Truck Cab 122 → 12, Garbage Truck 49 → 2, 54 33 → 0, 38 32 → 0.

@@ -488,6 +488,27 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
     out.mPaint.assign(count, 0);
     out.mDetail.assign(count, 0);
     out.mFillLabel.assign(count, 255);
+    // Whether the sprite pixel is a window: the material model reads glass (R = glass weight, B = material
+    // class * 36, 1 = glass) and the colour is glass-like (a low saturation — grey, blue-grey, a dark tint). The
+    // model also reads bright warm patches as glass (the Dementia Limousine's cream roof, the SWAT Van's lightbar,
+    // the Eddy's yellow patch); those are paint highlights and stay lacquer. Turn 861: the lacquer must never land
+    // on a window, so every pass that would turn a detail into paint asks this first.
+    const auto isClassGlass = [&](size_t at) -> bool {
+        if (!options.mClassMap)
+        {
+            return false;
+        }
+        const unsigned int cls = options.mClassMap[at];
+        if (!(MaterialIdOf(cls) == 1 || ByteOf(cls, 0) > 127u))
+        {
+            return false;
+        }
+        const float r = Channel01(pixels[at], 0), g = Channel01(pixels[at], 1), b = Channel01(pixels[at], 2);
+        const float hi = std::max(r, std::max(g, b));
+        const float lo = std::min(r, std::min(g, b));
+        const float sat = hi > 1e-4f ? (hi - lo) / hi : 0.0f;
+        return sat <= 0.40f;
+    };
 
     // Silhouette ring: the sprite's outline is a dark art line, not livery paint. Mark it so neither the segment
     // clustering nor the per-pixel labelling swallows it into the body colour.
@@ -1041,20 +1062,30 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 // model reads as glass reflections).
                 const bool highlight = IsHighlightOf(s, segSample);
                 bool accept = dist < 1.15f || highlight;
-                if (accept && options.mClassMap)
+                // Turn 861: the gloss step is not paint on a pixel the material model reads as glass. The glare
+                // and the bright reflections on a windscreen lie on the paint->white line too, so `highlight` took
+                // them into the lacquer and the windows came out body-coloured (853 glass pixels over the fleet,
+                // every one of them material 1 glass, paint weight 0). A glass pixel is still paint when its colour
+                // is practically the segment's own (the material model leaning to glass on a painted flank) or the
+                // model itself reads plenty of paint there.
+                bool highlightPaint = highlight;
+                if (options.mClassMap)
                 {
                     const unsigned int cls = options.mClassMap[at];
                     const float paintProb = static_cast<float>(ByteOf(cls, 1)) * (1.0f / 255.0f);
                     const float glassProb = static_cast<float>(ByteOf(cls, 0)) * (1.0f / 255.0f);
                     const int material = MaterialIdOf(cls);
+                    const bool glassClass = isClassGlass(at);
+                    highlightPaint = highlight && !glassClass;
+                    accept = dist < 1.15f || highlightPaint;
                     // A colour that matches a segment very closely (or a clear gloss step of its hue) is livery
                     // paint even when the material model leaned towards glass/trim (the Cop Car's dark blue flanks
                     // were read as glass reflections and left the pale roof colour as the side); lamps and chrome
                     // stay details unless the model itself calls them paint.
-                    const bool strong = dist < 0.40f || highlight;
+                    const bool strong = dist < 0.40f || highlightPaint;
                     const bool hardVeto = material == 2 || material >= 5 || glassProb > 0.72f;
-                    const bool softVeto = material == 1 || material == 3 || glassProb > 0.5f;
-                    if (hardVeto && paintProb < 0.80f && !highlight)
+                    const bool softVeto = glassClass || material == 1 || material == 3 || glassProb > 0.5f;
+                    if (hardVeto && paintProb < 0.80f && !highlightPaint)
                     {
                         accept = false;
                     }
@@ -1067,7 +1098,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 {
                     continue;
                 }
-                const float rank = highlight && dist >= 1.15f ? 1.15f : dist;
+                const float rank = highlightPaint && dist >= 1.15f ? 1.15f : dist;
                 if (best < 0 || rank < bestDist)
                 {
                     best = seg;
@@ -1161,7 +1192,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                     const size_t nb = static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
                     if (glossInPatch[nb] || out.mLabel[nb] < segmentCount || out.mDetail[nb] == 0 ||
-                        !IsOpaque(pixels[nb]))
+                        !IsOpaque(pixels[nb]) || isClassGlass(nb))
                     {
                         continue;
                     }
@@ -1233,7 +1264,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 }
                 const Sample s = MakeSample(Channel01(pixels[at], 0), Channel01(pixels[at], 1),
                                             Channel01(pixels[at], 2));
-                if (s.mSat < 0.15f)
+                if (s.mSat < 0.15f || isClassGlass(at))
                 {
                     continue;
                 }
@@ -1717,6 +1748,22 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                             stack.push_back(nb);
                         }
                     }
+                }
+            }
+            // Turn 861: an island the material model reads as glass is a window glint, not a paint highlight.
+            if (members.size() <= 64)
+            {
+                size_t glassMembers = 0;
+                for (size_t m = 0; m < members.size(); m++)
+                {
+                    if (isClassGlass(members[m]))
+                    {
+                        glassMembers++;
+                    }
+                }
+                if (glassMembers * 2 > members.size())
+                {
+                    continue;
                 }
             }
             // Count the paint panels the island borders (the silhouette outline, still unlabelled, is not paint) and
