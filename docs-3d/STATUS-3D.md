@@ -28325,3 +28325,44 @@ adds, as the first-run ENHANCED style sets it up today), **CUSTOM** (computed, n
 - Checking: a scripted hidden run with the registry dumped before and after — the dump after MODERN and after CLASSIC
   against the table, one row flipped (BLOOM) and the row reading CUSTOM, a restart and it staying; then the same for
   part B. `REG2_3D_MODE=0` for the first A/B.
+
+## Turn 805 — runtime car livery: the art's structure stays on the car (roof ribs, hatch rings, seams, armour plates) and the whole fleet scanned again
+
+**What was wrong** (the user: "kontynuuj dalsze strojenie, porównaj też w sesji wszystkie sprite aut jeszcze raz,
+chcę wyciągnąć wszystkie detale i niuanse"). After turn 799 the lacquer was even, but the per-pixel labelling took
+*any* shade step of the paint's hue and saturation as paint (`LiveryDistance` value weight 2.6 log2 plus the gloss
+test), so everything the artist drew **inside** a panel in a shade of that paint was lacquered flat: the Van's roof
+ribs and shut lines, the Tanker's hatch rings and box seam, the Container's corrugation, the Pacifier's turret ring,
+the Train Cab's boiler plates. The fleet review measured detail shares of 5–18 % on those sprites — the sheet's
+plan was a nearly plain rectangle.
+
+**Fix** (`port/3D/car_livery.cpp`, `Analyze`, a pass right after the per-pixel labelling and before the fill-label
+BFS): a **ridge test** over the interior paint pixels. A paint pixel with at least 7 paint neighbours is a ridge when,
+along one of the four axes (1,0) (0,1) (1,1) (1,-1), the two pixels on either side of it are paint, agree with each
+other (|a−b| ≤ 0.7×dev) and both sit on the same side of the pixel's own luminance — `dev = |L(p) − (L(a)+L(b))/2|
+> max(0.05, 0.12×mean)`. Candidates are grouped into 8-connected components and only runs of at least 5 pixels are
+promoted to detail (mLabel 255, mPaint 0, mDetail 255) and taken out of the segment shares; 1–2 px specks are the
+palette's dither and stay paint so the panel stays even. Because the promotion runs before the fill-label BFS, the
+lacquer beside and under a seam still comes from the panel's own segment, and the sheet keeps the seam as art (the
+run also sharpens it: `SharpenDetail` works on `mDetail`).
+
+**The whole fleet, scanned again.** New debug switch `REG2_3D_CARLIVDUMP=<folder>` (models3d_draw.cpp,
+`BuildLiveryAnalysis`) writes one binary dump per analysed car sprite — segments, region ids, class map, label / paint
+/ detail / fill maps and the source pixels — and the new tool `tools/audit/car_livery_fleet.py` reads them into a
+table plus a contact sheet (sprite beside the lacquered plan the sheet builds). A sweep of the 111 car sprite indices
+(one game start per index through `REG2_3D_TESTSKIN`, the base palette `p2_r0`) covers the 77 sprites the car specs
+use (0–76) and the 34 special ones (77+):
+
+- **Segmentation unchanged**: 67 sprites one segment, 9 two (G4 Bank Van 4, Box Car 6, Bus 10, Cop Car 11, Armed
+  Land Roamer 19, Medicar 29, Train 53, Train Cab 54, Train FB 55), 1 three (SWAT Van 46).
+- **Detail share**: median 23.6 % → **31.4 %**, mean 26.1 % → **31.6 %**; lacquer 67.7 % → 61.7 % median.
+- **Largest gains**: Container 59 6 % → 32 %, Van 61 6 % → 26 %, Box Truck 7 13 % → 28 %, Train Cab 54 5 % → 19 %,
+  Karma Bus 26 18 % → 31 %, Sports Limousine 28 13 % → 26 %, Train 53 10 % → 23 %, Jefferson 25 13 % → 25 %,
+  Tanker 49 7 % → 18 %, Pacifier 3 26 % → 36 %, Transporter 60 42 % → 51 %, Box Car 6 6 % → 14 %.
+- **Unchanged where it should be**: Taxi 50 (the checker is already detail — 9 ridge pixels), Eddy 13 and the ten
+  Wrecks 65–74 (their art is dark rust, no clean ridge).
+
+**In game** (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR/TESTSKIN`, top-down camera): Tanker 55/49 shows the box seam and
+the hatch rings on the tank roof, Pacifier 3/3 the turret ring and the plate seams, the SWAT Van 52/46 keeps its
+pale roof with the stripe details (one-box bodies still take the roof's flat colour for their roof plate, so the plan
+details appear on the bonnet and deck, not the roof), Van door lines and lamps unchanged, Taxi checker intact.

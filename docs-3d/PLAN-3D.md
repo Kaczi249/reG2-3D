@@ -2585,3 +2585,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
      `ApplyStyle` → `ApplyMode(CLASSIC|MODERN)`; migracja `gl_preset` → `port_mode`, `PresetDefault` bez zmian;
      sprawdzenie: zrzut rejestru przed/po MODERN i CLASSIC, przewrócenie jednej pozycji → CUSTOM, restart trzyma;
      `REG2_3D_MODE=0` do pierwszego A/B. Szczegóły: `docs-3d/STATUS-3D.md`, Turn 804.
+- 805: biblioteka lakieru — detal strukturalny: pass grzbietów w `PortCarLivery::Analyze` (piksel farby różny od
+  symetrycznej pary sąsiadów wzdłuż jednej z 4 osi; składowa ≥ 5 px → detal, 1–2 px to dither i zostaje lakierem;
+  przed BFS etykiet wypełnienia) — żebra vana, pierścienie włazów tankera, korrugacja kontenera, pierścień wieży
+  Pacifiera zostają na modelu. Skan floty 111 sprite'ów (77 z specs + 34 specjalne): segmenty bez zmian (67/9/1),
+  detal mediana 23.6 → 31.4 %, średnia 26.1 → 31.6 %; taxi bez zmian. Nowy zrzut `REG2_3D_CARLIVDUMP=<dir>` i
+  narzędzie `tools/audit/car_livery_fleet.py` (tabela + arkusz porównawczy sprite vs lakierowany plan).

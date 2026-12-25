@@ -1034,6 +1034,142 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             }
         }
     }
+    // Structural detail: the thin lines the artist drew inside a lacquered panel — the Van's roof ribs, the
+    // Tanker's hatch rings and the box panel seam, the Container's corrugation, the armoured plates of the
+    // Pacifier — are shade steps of the paint itself, so the labelling above reads them as paint and the sheet
+    // would lacquer them flat. A ridge test marks them: the pixel differs from the symmetric pair of its
+    // neighbours while that pair agrees with itself, and the run of such pixels is at least a few pixels long
+    // (shorter runs are the palette's dither, which stays paint so the panel remains even). Only interior paint
+    // pixels take part, so the border against glass, trim and the outline does not read as a seam.
+    {
+        std::vector<unsigned char> ridge(count, 0);
+        for (int y = 1; y < h - 1; y++)
+        {
+            for (int x = 1; x < w - 1; x++)
+            {
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                const int own = out.mLabel[at];
+                if (own >= segmentCount)
+                {
+                    continue;
+                }
+                int paintNeighbours = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if (dx == 0 && dy == 0)
+                        {
+                            continue;
+                        }
+                        const size_t nb = static_cast<size_t>(y + dy) * static_cast<size_t>(w) +
+                                          static_cast<size_t>(x + dx);
+                        if (out.mLabel[nb] < segmentCount)
+                        {
+                            paintNeighbours++;
+                        }
+                    }
+                }
+                if (paintNeighbours < 7)
+                {
+                    continue;
+                }
+                const float probe = Luma(Channel01(pixels[at], 0), Channel01(pixels[at], 1),
+                                         Channel01(pixels[at], 2));
+                static const int kAxis[4][2] = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
+                bool isRidge = false;
+                for (int a = 0; a < 4 && !isRidge; a++)
+                {
+                    const int dx = kAxis[a][0], dy = kAxis[a][1];
+                    const size_t atA = static_cast<size_t>(y - dy) * static_cast<size_t>(w) +
+                                       static_cast<size_t>(x - dx);
+                    const size_t atB = static_cast<size_t>(y + dy) * static_cast<size_t>(w) +
+                                       static_cast<size_t>(x + dx);
+                    if (out.mLabel[atA] >= segmentCount || out.mLabel[atB] >= segmentCount)
+                    {
+                        continue;
+                    }
+                    const float la = Luma(Channel01(pixels[atA], 0), Channel01(pixels[atA], 1),
+                                          Channel01(pixels[atA], 2));
+                    const float lb = Luma(Channel01(pixels[atB], 0), Channel01(pixels[atB], 1),
+                                          Channel01(pixels[atB], 2));
+                    const float mean = 0.5f * (la + lb);
+                    const float dev = std::fabs(probe - mean);
+                    const float threshold = std::max(0.05f, 0.12f * mean);
+                    if (dev <= threshold || std::fabs(la - lb) > 0.7f * dev)
+                    {
+                        continue;
+                    }
+                    if ((la - probe) * (lb - probe) <= 0.0f)
+                    {
+                        continue;
+                    }
+                    isRidge = true;
+                }
+                if (isRidge)
+                {
+                    ridge[at] = 1;
+                }
+            }
+        }
+        // Connected components over the candidate pixels: a seam is a run, a dither speck is one or two pixels.
+        constexpr int kRidgeMinPixels = 5;
+        std::vector<int> stack;
+        std::vector<unsigned char> seen(count, 0);
+        for (size_t start = 0; start < count; start++)
+        {
+            if (!ridge[start] || seen[start])
+            {
+                continue;
+            }
+            stack.clear();
+            stack.push_back(static_cast<int>(start));
+            seen[start] = 1;
+            std::vector<size_t> members;
+            while (!stack.empty())
+            {
+                const size_t at = static_cast<size_t>(stack.back());
+                stack.pop_back();
+                members.push_back(at);
+                const int x = static_cast<int>(at % static_cast<size_t>(w));
+                const int y = static_cast<int>(at / static_cast<size_t>(w));
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx2 = x + dx, ny2 = y + dy;
+                        if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h)
+                        {
+                            continue;
+                        }
+                        const size_t nb = static_cast<size_t>(ny2) * static_cast<size_t>(w) +
+                                          static_cast<size_t>(nx2);
+                        if (ridge[nb] && !seen[nb])
+                        {
+                            seen[nb] = 1;
+                            stack.push_back(static_cast<int>(nb));
+                        }
+                    }
+                }
+            }
+            if (static_cast<int>(members.size()) < kRidgeMinPixels)
+            {
+                continue;
+            }
+            for (size_t m = 0; m < members.size(); m++)
+            {
+                const size_t at = members[m];
+                const int label = out.mLabel[at];
+                if (label < segmentCount)
+                {
+                    labelCounts[label]--;
+                }
+                out.mLabel[at] = 255;
+                out.mPaint[at] = 0;
+                out.mDetail[at] = 255;
+            }
+        }
+    }
     for (int s = 0; s < segmentCount; s++)
     {
         out.mSegments[s].mShare =

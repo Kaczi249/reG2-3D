@@ -7943,3 +7943,19 @@ through the solved carry into the aim as `attack` comes on (`twoHand(arm, k) = c
 - `aimSway` — the give of the aimed gun with the step (0.016 launcher … 0.030 pistol).
 `tools/models/pedpose.py` mirrors all of it (`TWO_HAND_REST`, `WEAPON_MOTION`, `weapon_type=`), and its two-hand
 tables are synced with the renderer's (they were the pre-turn-753 solve).
+
+### Turn 805 — the livery scan keeps the art's structure; the fleet dump and report tool
+
+- The per-pixel labelling now ends with a **ridge pass** (`car_livery.cpp`, `Analyze`): a livery-paint pixel that
+  differs from the symmetric pair of its neighbours along one of four axes while that pair agrees with itself, and
+  whose run is at least 5 pixels long, is promoted to **detail** (kept as sharpened art) instead of lacquer — the
+  Van's roof ribs, the Tanker's hatch rings and box seam, the Container's corrugation, the Pacifier's turret ring.
+  Runs of 1–2 px (the palette's dither) stay lacquer, so panels stay even; the promotion runs before the fill-label
+  BFS, so the lacquer under a seam is still the panel's own segment.
+- `REG2_3D_CARLIVDUMP=<folder>` (models3d_draw.cpp, `BuildLiveryAnalysis`): writes one `liv_NNN_WxH.bin` per scanned
+  car sprite — "LIV1", w, h, segment count; per segment colour / raw / share; 5 region ids; 15 region floats; the
+  class map (w·h uint32); label, paint, detail and fill maps (w·h uint8 each); the source pixels (uint32 0xAABBGGRR).
+- `tools/audit/car_livery_fleet.py <dump-folder> [--sheet fleet.png]`: prints the table of every dump (segments with
+  lacquer colours and shares, region picks, lacquer vs detail share) and draws the contact sheet of the sprite
+  beside the lacquered plan the car sheet builds from it. A sweep over the sprite indices is one game start per index
+  with `REG2_3D_TESTSKIN=<index>`.

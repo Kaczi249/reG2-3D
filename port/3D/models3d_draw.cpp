@@ -5890,6 +5890,62 @@ static void BuildLiveryAnalysis(SpriteTex* pEntry)
     {
         fprintf(stderr, "[carpaint] %p livery segments %d\n", pEntry->mKey, pEntry->mLivery.mCount);
     }
+    if (const char* pDir = getenv("REG2_3D_CARLIVDUMP"))
+    {
+        static int sLiveryDump;
+        const int dw = pEntry->mSourceW, dh = pEntry->mSourceH;
+        char path[512];
+        snprintf(path, sizeof(path), "%s/liv_%03d_%dx%d.bin", pDir, sLiveryDump++, dw, dh);
+        if (FILE* pFile = fopen(path, "wb"))
+        {
+            const PortCarLivery::Analysis& a = pEntry->mLivery;
+            const unsigned int head[4] = {0x3156494Cu, static_cast<unsigned int>(dw),
+                                          static_cast<unsigned int>(dh), static_cast<unsigned int>(a.mCount)};
+            fwrite(head, sizeof(head), 1, pFile);
+            for (int i = 0; i < a.mCount; i++)
+            {
+                const float seg[7] = {a.mSegments[i].mColour[0], a.mSegments[i].mColour[1],
+                                      a.mSegments[i].mColour[2], a.mSegments[i].mRaw[0], a.mSegments[i].mRaw[1],
+                                      a.mSegments[i].mRaw[2], a.mSegments[i].mShare};
+                fwrite(seg, sizeof(seg), 1, pFile);
+            }
+            const int ids[5] = {a.mDominantId, a.mTopId, a.mSideId, a.mFrontId, a.mRearId};
+            fwrite(ids, sizeof(ids), 1, pFile);
+            const float reg[15] = {a.mDominant[0], a.mDominant[1], a.mDominant[2], a.mTop[0], a.mTop[1],
+                                   a.mTop[2], a.mSide[0], a.mSide[1], a.mSide[2], a.mFront[0], a.mFront[1],
+                                   a.mFront[2], a.mRear[0], a.mRear[1], a.mRear[2]};
+            fwrite(reg, sizeof(reg), 1, pFile);
+            const size_t n = static_cast<size_t>(dw) * static_cast<size_t>(dh);
+            if (pEntry->mClassSource.size() == n)
+            {
+                fwrite(&pEntry->mClassSource[0], sizeof(unsigned int), n, pFile);
+            }
+            else
+            {
+                const std::vector<unsigned int> zero(n, 0u);
+                fwrite(&zero[0], sizeof(unsigned int), n, pFile);
+            }
+            if (a.mLabel.size() == n)
+            {
+                fwrite(&a.mLabel[0], 1, n, pFile);
+                fwrite(&a.mPaint[0], 1, n, pFile);
+                fwrite(&a.mDetail[0], 1, n, pFile);
+                fwrite(&a.mFillLabel[0], 1, n, pFile);
+            }
+            else
+            {
+                const std::vector<unsigned char> blank(n, 255);
+                for (int i = 0; i < 3; i++)
+                {
+                    fwrite(&blank[0], 1, n, pFile);
+                }
+                const std::vector<unsigned char> zero(n, 0);
+                fwrite(&zero[0], 1, n, pFile);
+            }
+            fwrite(&pEntry->mSource[0], sizeof(unsigned int), n, pFile);
+            fclose(pFile);
+        }
+    }
 }
 
 // The sprite cache entry for a key, created (source pixels, opaque rectangle, rim/end strips) but NOT uploaded:
