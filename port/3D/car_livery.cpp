@@ -333,8 +333,12 @@ bool ColourAt(const Analysis& analysis, float x, float y, const float fallback[3
         return false;
     }
     // Bilinear over the filled segment labels: a lacquer boundary between two livery colours (the Medicar's red
-    // cross on cream, a red side meeting a cream bonnet) fades across one source texel instead of stepping in
-    // upscaled blocks.
+    // cross on cream, a red side meeting a cream bonnet) is a contour of the label grid, not a step in upscaled
+    // blocks. Turn 839: the bilinear weights are sharpened (smoothstep 0.45..0.55, the same window as the paint
+    // mask) before the colours are blended — the plain linear blend faded the boundary across a whole source texel,
+    // which at 16x is a 20-texel blurry band round every segment edge (the Medicar's red/cream edge measured 30
+    // texels wide). The 0.5 iso-line of a bilinear field cuts the corners of the pixel grid (a diagonal, smooth
+    // contour), so the sharpened edge is an anti-aliased curve about 2 texels wide, at any sheet resolution.
     const float gx = x - 0.5f;
     const float gy = y - 0.5f;
     const int ix = static_cast<int>(std::floor(gx));
@@ -344,6 +348,7 @@ bool ColourAt(const Analysis& analysis, float x, float y, const float fallback[3
     const int xs[2] = {ClampI(ix, 0, analysis.mWidth - 1), ClampI(ix + 1, 0, analysis.mWidth - 1)};
     const int ys[2] = {ClampI(iy, 0, analysis.mHeight - 1), ClampI(iy + 1, 0, analysis.mHeight - 1)};
     const float ws[4] = {(1.0f - tx) * (1.0f - ty), tx * (1.0f - ty), (1.0f - tx) * ty, tx * ty};
+    int labelOf[4] = {-1, -1, -1, -1};
     float acc[3] = {0.0f, 0.0f, 0.0f};
     float total = 0.0f;
     for (int k = 0; k < 4; k++)
@@ -359,6 +364,7 @@ bool ColourAt(const Analysis& analysis, float x, float y, const float fallback[3
         {
             continue;
         }
+        labelOf[k] = static_cast<int>(label);
         acc[0] += analysis.mSegments[label].mColour[0] * ws[k];
         acc[1] += analysis.mSegments[label].mColour[1] * ws[k];
         acc[2] += analysis.mSegments[label].mColour[2] * ws[k];
@@ -366,6 +372,52 @@ bool ColourAt(const Analysis& analysis, float x, float y, const float fallback[3
     }
     if (total > 1e-4f)
     {
+        // Sharpen the weights per label: the same label from two samples adds up (a region's interior stays
+        // weight 1), a boundary pixel fades over 0.45..0.55 of its bilinear weight — two or three texels.
+        float sharpAcc[3] = {0.0f, 0.0f, 0.0f};
+        float sharpTotal = 0.0f;
+        for (int k = 0; k < 4; k++)
+        {
+            const int label = labelOf[k];
+            if (label < 0)
+            {
+                continue;
+            }
+            bool seen = false;
+            for (int m = 0; m < k; m++)
+            {
+                if (labelOf[m] == label)
+                {
+                    seen = true;
+                }
+            }
+            if (seen)
+            {
+                continue;
+            }
+            float w = 0.0f;
+            for (int m = 0; m < 4; m++)
+            {
+                if (labelOf[m] == label)
+                {
+                    w += ws[m];
+                }
+            }
+            w /= total;
+            const float t = std::min(1.0f, std::max(0.0f, (w - 0.45f) / 0.10f));
+            const float s = t * t * (3.0f - 2.0f * t);
+            sharpAcc[0] += analysis.mSegments[label].mColour[0] * s;
+            sharpAcc[1] += analysis.mSegments[label].mColour[1] * s;
+            sharpAcc[2] += analysis.mSegments[label].mColour[2] * s;
+            sharpTotal += s;
+        }
+        if (sharpTotal > 1e-4f)
+        {
+            out[0] = sharpAcc[0] / sharpTotal;
+            out[1] = sharpAcc[1] / sharpTotal;
+            out[2] = sharpAcc[2] / sharpTotal;
+            return true;
+        }
         out[0] = acc[0] / total;
         out[1] = acc[1] / total;
         out[2] = acc[2] / total;

@@ -8357,3 +8357,13 @@ sessions; the ledger entry keeps its own number.
 - The guess (`ModeMatches`, `sModeGuessing`) also skips `kAimLead` besides `blood`/`lighting`.
 - Measured (hidden runs, registry read after 22 s): fresh profile → `gl_preset` 1 (RE-G2), `port_aim_lead` 0; the old
   RE-G2 profile (gl_preset 1, port_aim_lead 1) → 0 and the mode kept; MODERN (gl_preset 2, port_aim_lead 1) → 1.
+
+### Turn 839 — the 16x Lanczos table, sharpenable segment contours
+
+- `models3d_draw.cpp`, `LanczosWeights`: the weight table holds **16** phases (`mW[16][6]`, `sTables[17]`). Before
+  this the 16x tier (turn 834) indexed phases 8..15 of an 8-phase table, read garbage weights and, through the
+  anti-ringing clamp, produced the block mosaic on the model. 8x and below are bit-identical to before.
+- `car_livery.cpp`, `ColourAt`: the per-label bilinear weights are sharpened (`smoothstep(0.45, 0.55)`, then
+  normalised) before blending the segment colours, so a lacquer segment boundary is a ~2-texel anti-aliased curve
+  instead of a 1-source-texel (≈ 20 sheet texels at 16x) fade. A 3-label corner with no weight above 0.45 falls
+  back to the plain bilinear blend.

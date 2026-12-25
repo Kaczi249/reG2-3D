@@ -29680,3 +29680,33 @@ gl_preset 0, CLASSIC). `ModeMatches` also leaves `kAimLead` out of the guess whi
 - MODERN (gl_preset 2, port_aim_lead 1) → stays 1;
 - a pre-t830 profile with no `gl_preset` and some of the user's own picks → CLASSIC (the guess needs an exact column;
   the same profile already fell to CLASSIC before this turn).
+
+## Turn 839 — runtime car livery: the 16x upscale's weight table fixed (the big mosaic pixels), segment contours at texel resolution
+
+**The lead** (the user: "pixele na lakierze są za duże, trzeba na etapie generowania lakieru tworzyć go w wysokiej
+rozdzielczości"). The 16x sheet of turn 834 showed the art as a mosaic of hard square blocks — the very thing the
+16x tier was meant to remove.
+
+- **Why (a real bug).** `UpscaleLanczos` (models3d_draw.cpp) indexes `LanczosWeights::mW[phase]` with `phase =
+  ox % scale`, but the table was built for 8 phases (`mW[8][6]`, `sTables[9]`, `if (scale > 8) scale = 8`). At the
+  16x tier `phase` runs 0..15: rows 8..15 read past the weight array (into `mShift` and the neighbour statics) and
+  fed the upscale garbage weights; the anti-ringing clamp then pinned every output to the four source texels'
+  range, so the art came out as flat blocks again — a 16-texel mosaic on the car. The Taxi's 16x sheet differs in
+  218 224 of its 1.18 M texels (18 %) once the table is right; measured on one row through the checker, the colour
+  step went from `145 158 241 233 233 233 233 255` (a plateau at 233 = a block edge, then 255) to `145 159 255`
+  (a clean one-texel ramp) — the art is a smooth Lanczos upscale with the unsharp inside it, as at 8x.
+- **Fix 1**: `LanczosWeights::mW[16][6]`, `mShift[16]`, `sTables[17]`/`sBuilt[17]`, clamp 16. `UpscaleLanczos`
+  itself unchanged.
+- **Fix 2 — segment contours at texel resolution** (`car_livery.cpp`, `ColourAt`): the bilinear blend of segment
+  colours faded a lacquer boundary across a whole source texel — at 16x a ~20-texel blurry band round every segment
+  edge (the Medicar's red/cream boundary). The per-label bilinear weights are now sharpened with the same 0.45..0.55
+  smoothstep the paint mask uses (a straight boundary blends over 0.10 of a source texel ≈ 2 sheet texels, the 0.5
+  iso-line of the bilinear field cuts the pixel-grid corners so the contour is a smooth anti-aliased curve).
+  Measured on the Medicar 16x sheet: plan texels on the red↔cream blend band **159 457 → 20 268** (−87 %), of
+  997 920 plan texels; single-segment sprites (weight 1 → smoothstep 1) are unchanged.
+- **Measured** (16x sheets, build time in the same range after the fix — the blur skip of turn 834 holds): Taxi
+  881x1341 55..67 ms, Medicar 881x2017 88..96 ms, Romero 734x1341 57 ms, Hot Dog Van 905x1821 91 ms, Van 1175x1515
+  86 ms. Taxi plan tile: flat 145,92,19 still 63.1 % of the tile, the checker tiles' edges now a one-texel ramp.
+- **In game** (hidden run, test stand, top-down): the Taxi's roof shows the checker band, the roof sign and the
+  seam details as a smooth image on the flat gold body — no mosaic, no grid; the 8x and 16x views now look the
+  same up close (the 16x edges are the crisper of the two).

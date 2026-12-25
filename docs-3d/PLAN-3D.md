@@ -2850,3 +2850,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   starych profili RE-G2 (zapisane 1 → 0 raz, MODERN zostaje 1), `gl_preset` czytany z -1 (odczyt brakującego klucza
   zapisuje domyślną wartość — kClassic przypinał świeży profil do CLASSIC przed zgadywaniem), `kAimLead` pomijany
   w zgadywaniu trybu. Pomiar: świeży RE-G2 → aim lead 0, stary RE-G2 → 0, MODERN → 1.
+- 839: 16x arkusz — naprawiona tabela wag Lanczosa (16 faz zamiast 8; fazy 8..15 czytane poza tablicą → śmieciowe
+  wagi i klamp przeciw-ringingowy dawały z powrotem bloki — mozaika „za dużych pikseli" na lakierze; arkusz Taxi
+  różni się w 218 224 z 1.18 M texeli, krok koloru na szachownicy `145 158 241 233 233 233 233 255` → `145 159 255`).
+  Krawędzie segmentów lakieru w `ColourAt`: wagi bilinearne wzmocnione smoothstepem 0.45..0.55 → kontur ~2 texele
+  zamiast ~20 (Medicar: taśma mieszania czerwony↔kremowy 159 457 → 20 268 texeli, −87 %).

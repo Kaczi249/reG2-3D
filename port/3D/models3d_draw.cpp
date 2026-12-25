@@ -3450,21 +3450,23 @@ static double Lanczos3(double x)
 // tier). Build the tables once; the filtering is then plain multiply-adds with the same weights and the same look.
 struct LanczosWeights
 {
-    float mW[8][6];   // normalised weights for taps centre-2 .. centre+3, one row per output phase
-    int mShift[8];    // floor of the sub-texel offset: -1 or 0 added to the integer source texel
+    // 16 phases: the sheet tiers reach 16x (turn 834), and a table built for 8 was indexed with `phase` up to 15
+    // from UpscaleLanczos — a read past mW[8] that fed the 16x upscale garbage weights (turn 839).
+    float mW[16][6];  // normalised weights for taps centre-2 .. centre+3, one row per output phase
+    int mShift[16];   // floor of the sub-texel offset: -1 or 0 added to the integer source texel
 };
 
 static const LanczosWeights& LanczosTable(int scale)
 {
-    static LanczosWeights sTables[9];
-    static bool sBuilt[9];
+    static LanczosWeights sTables[17];
+    static bool sBuilt[17];
     if (scale < 1)
     {
         scale = 1;
     }
-    if (scale > 8)
+    if (scale > 16)
     {
-        scale = 8;
+        scale = 16;
     }
     if (!sBuilt[scale])
     {
