@@ -4535,10 +4535,29 @@ enum StaticPropKind
 // HandlePickupCollision: model - 200 is the weapon, model - 228 the powerup). The remaining pickup definitions
 // (211..214, 219..227, 241..244 — weapon types the game never places, and the placeholder letter tiles of the
 // code_obj1 atlas) stay their sprite card.
+//
+// Turn 887: the base pickup definitions the script generators spawn. ObjectDefinitions.cpp clones the pickups
+// 200..244 from definitions 64..108 (`CloneDefinition(def_idx - 0x88, def_idx)`), so those carry the very same
+// code_obj1 art — and they are what a GTA2 generator creates: the crusher's reward conveyor calls DECIDE_POWERUP,
+// which sets the generator type from kDecidePowerupGenTypes (65..73 = weapon_type 1..9, 94..103 = power_up_indices
+// 2..11) and 65 as the fallback. Those objects were drawn as their flat sprite card; they now take the clone's model
+// (objectIdx + 136: 65 -> obj_201, 97 -> obj_233, ...). Object 175 is the briefcase (code_obj1 10..14, five turning
+// frames, an animated_2 object — a mission item, not a pickup by behaviour): its own model, obj_175.glb.
 bool IsModelledPickup(int objectIdx)
 {
+    if (objectIdx >= 64 && objectIdx <= 108)
+    {
+        return IsModelledPickup(objectIdx + 136);
+    }
     return (objectIdx >= 200 && objectIdx <= 210) || (objectIdx >= 215 && objectIdx <= 218) ||
-           (objectIdx >= 228 && objectIdx <= 240);
+           (objectIdx >= 228 && objectIdx <= 240) || objectIdx == 175;
+}
+
+// The model an object definition is drawn with when it is a modelled pickup: the pickup definitions share the
+// clones' models (64..108 -> 200..244), the briefcase and the pickups keep their own number.
+int PickupModelIndex(int objectIdx)
+{
+    return (objectIdx >= 64 && objectIdx <= 108) ? objectIdx + 136 : objectIdx;
 }
 
 // A static map object's 3D model, from its definition index. A bush the player can be pushed through (`bush_11`) and
@@ -4599,7 +4618,7 @@ int StaticPropModel(int objectIdx, int* pKind)
     }
     else if (IsModelledPickup(objectIdx))
     {
-        model = PortModels3D::FindObject(objectIdx);
+        model = PortModels3D::FindObject(PickupModelIndex(objectIdx));
         kind = kPropPickup;
     }
     if (pKind)

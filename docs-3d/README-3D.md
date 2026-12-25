@@ -8828,3 +8828,16 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   1.3 mm above the brow at the centre instead of over the eyebrows and the eye's corner.
 - **Hair 5 (ponytail)**: the two side locks hug the main one (x 0.0056 / 0.0100 / 0.0114 / 0.0092, radii 0.0026 /
   0.0036 / 0.0028 / 0.0009; the main lock 0.0066 / 0.0062 / 0.0048) — the tail is one clump, not three prongs.
+
+## Turn 887 — the pickups a script generator spawns (the crusher's reward conveyor) and the briefcase get models
+
+`port/3D/frame3d.cpp`: `IsModelledPickup` also accepts the base pickup definitions 64..108 — the definitions
+`ObjectDefinitions.cpp` clones 200..244 from (`CloneDefinition(def_idx - 0x88, def_idx)`), the ones
+`Handle_DECIDE_POWERUP` hands a generator via `kDecidePowerupGenTypes` (65..73 = weapon_type 1..9, 94..103 =
+power_up_indices 2..11, fallback 65) — and object 175 (the briefcase). New `PickupModelIndex(objectIdx)`: 64..108 →
+objectIdx + 136 (65 → `obj_201`, 97 → `obj_233`, 102 → `obj_238`), used by `StaticPropModel` before
+`PortModels3D::FindObject`. New model `assets/models/objects/obj_175.glb` from
+`tools/models/blender/build_pickup.py` (object 175 = `CodeObjectTemplate(175, 5, 2, ...)`, `animated_2`, five
+`code_obj1` 10..14 frames, 16x16 px): a 148-triangle briefcase 0.25 cells across — `pck_brief` / `pck_brief_light`
+leather, `pck_brass` latches, `pck_dark` handle. No new switch; nothing else in the pickup path changed
+(`PICKUP_PX`, `pickup_cells`, the green paint, the spin/hover of `kPropPickup` are as before).

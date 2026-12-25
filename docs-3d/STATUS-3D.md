@@ -31157,3 +31157,42 @@ to `README-3D.md` / `PLAN-3D.md` (the user's choice).
 (`mesh: non-manifold edges 12`, pre-existing on car_001); `blender --version` 5.3.1; `ped_000.glb` 50 129 tri / 101
 materials / 101 primitives; internal links: none broken. PDF text extracted with `pdftotext -layout` and read in
 full.
+
+## Turn 887 — the pickups the crusher's generator spawns now get their models, and the briefcase gets one of its own
+
+The user crushed a police car in the crane/crusher and saw two pickups still drawn as their flat `code_obj1` sprite
+cards: the dollar (the cop bribe) and the briefcase. Both are now 3D models.
+
+**What was wrong.** `IsModelledPickup` (`port/3D/frame3d.cpp`) listed only the clone pickup definitions 200..210,
+215..218 and 228..240. But the pickups a *script generator* creates are the base definitions: the crusher's reward
+conveyor calls `DECIDE_POWERUP` (`ScriptThread.cpp: Handle_DECIDE_POWERUP`), which sets the generator's type from
+`kDecidePowerupGenTypes` — 0x41..0x49 (65..73 = `weapon_type` 1..9: smg, rocket, shocker, molotov, grenade,
+shotgun, baton, flamethrower, silenced smg) and 0x5E..0x67 (94..103 = `power_up_indices` 2..11: health, armor,
+jailcard, cop bribe, invulnerability, double damage, fast reload, electrofingers, respect, invisibility), with 65 as
+the fallback. `ObjectDefinitions.cpp` clones 200..244 from definitions 64..108
+(`CloneDefinition(def_idx - 0x88, def_idx)`), so those base objects carry the very same sprite art (verified with
+`REG2_3D_DEFDBG`: object 64's sprite `code_obj1` base 18 is object 200's, object 97's base 191 is object 233's, ...) —
+they just had no `obj_<n>.glb`, so `StaticPropModel` returned -1 and `HideSprite` left a sprite card.
+
+**The fix.**
+- `port/3D/frame3d.cpp`: `IsModelledPickup` covers 64..108 (delegating to the clone, `objectIdx + 136`) and object
+  175; new `PickupModelIndex(objectIdx)` maps 64..108 → 200..244 (65 → `obj_201`, 97 → `obj_233`, 102 → `obj_238`),
+  which `StaticPropModel` now hands to `PortModels3D::FindObject`. All 19 crusher rewards (`kDecidePowerupGenTypes`)
+  are modelled ones.
+- `tools/models/blender/build_pickup.py`: object **175** is the briefcase — `CodeObjectTemplate(175, 5, 2, ...)`
+  (`animated_2`, five turning frames, `code_obj1` 10..14, 16x16 px, a red case on the teal disc the art paints round
+  it), a mission item (not one of the `HandlePickupCollision` pickups). New model `assets/models/objects/obj_175.glb`:
+  148 tris — octagonal red-leather case (materials `pck_brief` / `pck_brief_light`), a lighter panel proud of both
+  faces, a strap round the middle, two brass latches (`pck_brass`) on the top edge and a dark handle (`pck_dark`),
+  0.25 cells across (the sprite's own 16 px).
+
+**Measured.** Rebuild: 17 pickup models in `assets/models/objects` (`obj_175.glb` 148 tris, 0.25 x 0.101 x 0.237
+cells), the other sixteen byte-identical. Hidden game (test level `bil`, Industrial): `[models3d] 140 models,
+766 110 triangles, 0 failed` (139 → 140 with the briefcase); `REG2_3D_TESTOBJ=97,175` and `=65,70,102` spawn the
+crusher reward objects on the roof ahead of the spawn point — screenshots show the green "$" cop-bribe medal
+(`obj_233`), the briefcase (`obj_175`), the green smg (`obj_201`) and the shotgun (`obj_206`) as 3D models, the
+briefcase spinning through its five frames like the sprites do.
+
+**Left as sprites (deliberate).** `objects::secret_token_266` (the GTA2 logo sprite, 0.58 x 0.27 cells, one frame)
+and the mission/marker icons 286..293 (kill frenzy / gang icons) are not pickups of this class; the placeholder
+letter pickups (211..214, 219..227, 241..244) stay `code_obj1` letters.

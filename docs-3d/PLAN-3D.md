@@ -3106,3 +3106,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   Android low profile: bez reliefu (`BumpEnabled` = `!PortShader::LowProfile()`) i bez mapy specular (`Config::mSpec`)
   — relief 334 -> 25 ms, ładowanie 780 -> 445 ms (−43 %), obraz ten sam (A/B: 0 px na znaku, reszta szumu);
   budżet przebudów arkuszy aut `REG2_3D_SHEETBUDGET` (3 ms).
+- 887: pickupy z generatora skryptu (dźwig/kruszarka) — `IsModelledPickup` obejmuje także definicje bazowe
+  64..108 (klony 200..244: `PickupModelIndex` = +136; `kDecidePowerupGenTypes` = 65..73 bronie 1..9 i 94..103
+  powerupy 2..11 to wszystkie nagrody kruszarki) i obiekt 175; nowy model `obj_175.glb` (walizka, `animated_2`,
+  `code_obj1` 10..14, 148 trójkątów, 0.25 komórki) w `build_pickup.py`; w grze 140 modeli / 0 błędów,
+  `REG2_3D_TESTOBJ=97,175` i `65,70,102` → moneta $, walizka, smg i strzelba jako modele 3D.

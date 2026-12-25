@@ -6,6 +6,7 @@
 #   obj_216.glb   oil_stain      (weapon_type 16)   the oil canister
 #   obj_217.glb   car_mines      (weapon_type 17)   the anti-tank mine
 #   obj_228..240  power_up_indices 0..12            the 13 powerup medals (Multiplier .. InstantGang)
+#   obj_175       the briefcase (code_obj1 10..14)   the mission briefcase object (animated_2, five turning frames)
 #
 # obj_218.glb (car_smg, weapon_type 18) and the eleven weapon pickups obj_200..210 are exported by build_weapon.py
 # from the very geometry of wpn_0..wpn_10 (the smg recoloured to the car-weapon brass). The object numbers are the
@@ -49,6 +50,8 @@ BASE_COLOUR = {
     "pck_olive": (0.420, 0.360, 0.120), "pck_olive_light": (0.620, 0.540, 0.260),
     "pck_brass": (0.780, 0.620, 0.120), "pck_wire_red": (0.700, 0.120, 0.080),
     "pck_wire_green": (0.150, 0.500, 0.150),
+    # the briefcase (object 175): the case's red leather, its lighter panel and brass latches (pck_brass / pck_dark)
+    "pck_brief": (0.430, 0.110, 0.080), "pck_brief_light": (0.560, 0.175, 0.120),
 }
 ROUGHNESS = {"pwr_gold": 0.35, "pwr_steel": 0.38, "pck_steel": 0.38, "pck_brass": 0.30}
 METALLIC = {"pwr_gold": 0.65, "pwr_gold_dark": 0.6, "pwr_orange": 0.45, "pwr_red": 0.4, "pwr_cyan": 0.45,
@@ -617,6 +620,26 @@ for bx in (-0.125, 0.125):
     for by in (-0.125, 0.125):
         cyl((bx, by, -0.066), (bx, by, 0.066), 0.016, STEEL, sides=6)      # the four bolts through the rim
 finish(["pck_olive", "pck_brass", "pck_steel"], "PickupCarMines", os.path.join(OUT, "obj_217.glb"), 0.35)
+
+# ---- 175 briefcase (code_obj1 10..14, 16 x 16 px, five turning frames): the mission briefcase ---------------------
+# An animated_2 object (CodeObjectTemplate(175, 5, 2, ...) in Source/ObjectDefinitions.cpp), not one of the
+# HandlePickupCollision pickups: a mission item. Its sprite is a red leather case on the teal disc the art paints
+# round it; the model is the case itself — the octagonal body, a lighter panel proud of both faces, a strap round
+# the middle, two brass latches on the top edge and the dark handle behind them.
+N = start(["pck_brief", "pck_brief_light", "pck_brass", "pck_dark"])
+BRIEF, BRIEF_L, BRASS, DARK = N["pck_brief"], N["pck_brief_light"], N["pck_brass"], N["pck_dark"]
+slab(-0.092, 0.092, 0.000, 0.132, -0.030, 0.030, BRIEF, chamfer=0.010)                    # the case (octagon in x/y)
+for s in (-1.0, 1.0):                                                                      # the lighter panels
+    box(-0.070, 0.070, 0.020, 0.112, s * 0.030, s * 0.035, BRIEF_L)
+box(-0.094, 0.094, 0.060, 0.074, -0.034, 0.034, BRIEF_L)                                   # the strap round the case
+for sx in (-0.046, 0.046):
+    for s in (-1.0, 1.0):
+        box(sx - 0.011, sx + 0.011, 0.106, 0.132, s * 0.030, s * 0.038, BRASS)             # the two brass latches
+box(-0.040, -0.026, 0.132, 0.166, -0.010, 0.010, DARK)                                     # the handle: posts and bar
+box(0.026, 0.040, 0.132, 0.166, -0.010, 0.010, DARK)
+box(-0.042, 0.042, 0.162, 0.178, -0.010, 0.010, DARK)
+finish(["pck_brief", "pck_brief_light", "pck_brass", "pck_dark"], "PickupBriefcase",
+       os.path.join(OUT, "obj_175.glb"), 0.25)
 
 print("@@SUMMARY@@" + json.dumps({"total_tris": sum(t[1] for t in TOTALS), "max_tris": max(t[1] for t in TOTALS),
                                    "models": [{"file": f, "tris": t, "materials": m, "used": u}
