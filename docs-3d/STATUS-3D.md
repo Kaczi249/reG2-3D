@@ -30506,3 +30506,16 @@ Z o nachyleniu ≥ 0.5, wszystko za płaszczyzną końca przesuwane sztywno): de
 wobec 173 mm sylwetki), plan 0.9574 → 0.9564. Wariant B (klamrowanie osi koła): koło Spritzer 45 okrąglejsze 0.598
 → 0.823, ale plan 45: 0.9723 → 0.9580, 7: 0.9694 → 0.9509. Kod wrócił do HEAD; zostaje zadanie: detale końca
 budowane do szerokości sylwetki na swoich wierszach albo kadłub kończony otwarty.
+
+## Turn 868 — P6 first slice: the measured `windscreen_bow` now bows the screen on table-placed bands too (10 cars)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `screen_bow_warp` (build_car.py) required `windscreen_measured`, so the
+10 cars whose band came from the game's table (32, 7, 17, 33, 86, 56, 34, 41, 18, 75) stayed flat even though the
+art's own glass in those very rows bows (3.50 px on the Stretch Limousine, 2.95 on the Box Truck). The bow is
+measured in the rows the builders place the screen from (`windscreen_base = z_of_row(ws_rows[0])`), so the gate is
+dropped. Model bow (carcheck): 32 0.0001 → 0.0125 m, 7 0.0000 → 0.0079, 33 → 0.0060, 86 → 0.0038, 34 → 0.0069,
+56 → 0.0018, 18 → 0.0033, 75 → 0.0057 (41 −0.0021 → −0.0004; 17 not sampled). Three-box lofts the cabin itself
+(`warp_z=windscreen_warp`); cabbox/onebox bow the screen pane with `follow=True` on the unwarped wall. Gate: carcheck
+**83 / 0**, plan 0.9574 (unchanged), `--intersect` **30**, `--overlaps` **373**, `--slivers` 20 493 → **20 514**,
+`--doubles` 0, tris unchanged (450 403 → 450 406 verts). Left for P6: the plan arc (taper to the cowl) — needs a new
+measurement (the `windscreen_band` is zero on all 21 onebox / 8 cabbox / 2 tractors).

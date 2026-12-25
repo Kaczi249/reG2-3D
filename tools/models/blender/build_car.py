@@ -2309,13 +2309,15 @@ def screen_bow_warp(z0, z1):
     glass back near its corners: the art draws a screen that sweeps round into the pillars, its corners further
     back than its middle. Measured on a top-down sprite it is 0.2-0.3 of the bow at 0.7 of the glass's half width
     and 0.6-0.9 at 0.9, which is a quartic rather than an arc; it fades out towards z1 so the roof stays square to
-    the body. `None` when the art draws a flat screen (or the screen was placed from the game's table, not measured)."""
+    the body. `None` when the art draws a flat screen. The bow is measured in the spec's own windscreen rows — the
+    rows the builders place the screen from — so it is used whether those rows came from the art's own band or from
+    the game's table (turn 868)."""
     glass = spec.get("glass") or {}
     bow = glass.get("windscreen_bow") or {}
     bow_px = float(bow.get("px") or 0.0)
     bow_half_px = float(bow.get("half_px") or 0.0)
     span = max(z1 - z0, 1e-4)
-    if not (bow_px > 0.3 and bow_half_px > 1.0 and glass.get("windscreen_measured")):
+    if not (bow_px > 0.3 and bow_half_px > 1.0):
         return None
     edge_x = bow_half_px / spec["size_px"][0] * width
     edge_dz = min(bow_px / spec["size_px"][1] * length, span * 0.5)

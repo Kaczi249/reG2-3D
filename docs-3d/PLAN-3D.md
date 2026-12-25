@@ -2999,3 +2999,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   głębokość (grill 12.9 -> 24.8 mm, `--slivers` 20 220) ale zwęża nos na 45/83 autach (pierwsza stacja: 78
   174 -> 125 mm wobec 173 sztuki), plan 0.9574 -> 0.9564; klamrowanie osi koła (45: 0.9723 -> 0.9580,
   7: 0.9694 -> 0.9509). Kod bez zmian.
+- 868: P6 krok 1 — `screen_bow_warp` bez wymogu `windscreen_measured` (bow jest mierzony w tych samych wierszach, z
+  których budowniczy stawia szybę): łuk szyby dostało 10 aut z pasem z tabeli (32 bow z artu 3,50 px -> model
+  0,0125 m, 7 2,95 -> 0,0079, 33 1,00, 86 1,00, 56 0,62, 34/41/18 0,50, 75 0,38, 17 1,31); three-box w loftcie
+  kabiny, cabbox/onebox szyba `follow=True`. carcheck 83/0, plan 0.9574, `--intersect` 30, `--overlaps` 373,
+  `--slivers` 20 493 -> 20 514, tri bez zmian.

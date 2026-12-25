@@ -122,6 +122,16 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    podnoszone — panele dachu) i 59 (drzwi przesuwne pociągu = cała kabina).
 5. **P6 — łuk szyby dla reszty nadwozi.** `windscreen_arc` (t818) objął tylko three-box; onebox (vany/bus/APC),
    `build_cabbox`, `build_tractor` i pociągi zostały na płaskiej szybie (pasy niezmierzone lub proste).
+   **Pierwszy krok w t868:** `windscreen_bow` (zmierzony w tych samych wierszach, z których budowniczy stawia szybę)
+   nie jest już blokowany `windscreen_measured` — łuk dostało **10 aut** z pasem z tabeli (32 Stretch Limousine
+   bow 3,50 px → model 0,0125 m, 7 Box Truck 2,95 px → 0,0079 m, 33 1,00, 86 1,00, 56 0,62, 34 0,50, 41 0,50,
+   18 0,50, 75 0,38, 17 1,31); 3 auta three-box dostały też łuk kabiny w loftcie (`warp_z=windscreen_warp`),
+   cabbox/onebox tylko szyba (panelem z `follow=True` na niezwichrowanej ścianie). Bramka bez zmian: carcheck 83/0,
+   plan 0.9574, `--intersect` 30, `--overlaps` 373, `--slivers` 20 493 → 20 514, `--doubles` 0, tri bez zmian.
+   **Zostaje** łuk *w planie* (`windscreen_arc`, zwężenie ku podszybiu): band `windscreen_band` jest zerowy na
+   wszystkich 21 onebox / 8 cabbox / 2 ciągnikach — u vany szyba jest prawie pionowa i sztuka nie rysuje jej jako
+   pasa (piksele glass-maski w wierszach szyby: 67/68 42 px, 52 19, 7 59, 86 147 px — dla 86 widać zwężenie
+   0,33 → 0,62 półszerokości, ale to jeden czysty przypadek z 31). Lub łuk z samych wierszy sylwetki.
 6. **P5 — Stretch Limousine 32 — ZROBIONE w t845.** Przyczyna nie była w `door_window_bounds`, a w samym pasie
    kabiny: był *syntetyczny* (tabela gry: wiersze 53..175), a sztuka rysuje kabinę na 66..193 — pas stał 9,4 cm
    (przód) i 14 cm (tył) przed drzwiami, a okno tylnych drzwi obcinało się do złego pasa. `SpriteParts._band_from_profile`
@@ -12891,3 +12901,44 @@ niej. Albo (a) detale końca budowane do **szerokości sylwetki** na swoich wier
 szerokości ciała wobec 0.92 sylwetki na wierszu 3.7), albo (b) kadłub kończy się otwarty, a twarz końca zamykają
 same detale (płyta grilla, zderzak, domki lamp) — dopiero wtedy `keep_z = 1.0` ma sens i koła przestają być
 ściskane.
+
+### Turn 868 — P6 (pierwszy krok): łuk szyby z mierzonego `windscreen_bow` także dla pasów z tabeli (10 aut)
+
+P6 z planu: `windscreen_arc` (t818) objął tylko three-box, a onebox (vany/bus/APC), `build_cabbox`,
+`build_tractor` i pociągi zostały na płaskiej szybie. Zmierzyłem, czego brakuje: pas `windscreen_band` jest **zerowy**
+we wszystkich 21 onebox, 8 cabbox i 2 ciągnikach (`glass.windscreen_band.half = 0`, bo `_glass_band` nie widzi pasa
+— u vany szyba jest prawie pionowa, więc sztuka rysuje jej z top-down 0-3 piksele: glass-maska w wierszach szyby
+67/68 42 px, 52 19, 7 59, 86 147, 34 76, 41 93 — i tylko 86 ma czyste zwężenie 0,33 → 0,62 półszerokości).
+Łuk *w planie* (`ws_tip`) nie ma więc z czego wyjść na tych nadwoziach.
+
+Jest natomiast **`windscreen_bow`** dla 10 aut z pasem z tabeli (nie z artu) — a ten bow jest mierzony w tych samych
+wierszach `glass.windscreen`, z których budowniczy stawia szybę (`windscreen_base = z_of_row(ws_rows[0])`), więc
+jego `windscreen_measured` — gniazdo, że pas jest tabeli — nie ma tu nic do rzeczy. `screen_bow_warp`
+(`tools/models/blender/build_car.py`, t818) wymagało `windscreen_measured`; bez tego warunku łuk dostaje 10 aut:
+
+| auto | bow z artu | model przed → po (m, w `carcheck`) | nadwozie |
+|---|---|---|---|
+| 32 Stretch Limousine | 3,50 px | 0,0001 → **0,0125** | three-box, kabina w loftcie |
+| 7 Box Truck | 2,95 px | 0,0000 → **0,0079** | cabbox (szyba) |
+| 17 Fire Truck | 1,31 px | — (carcheck nie próbkuje) | cabbox (szyba) |
+| 33 Sports Limousine | 1,00 px | −0,0017 → **0,0060** | three-box, kabina w loftcie |
+| 86 Karma Bus | 1,00 px | −0,0006 → **0,0038** | onebox (szyba) |
+| 56 Taxi | 0,62 px | 0,0000 → **0,0018** | three-box, kabina w loftcie |
+| 34 Medicar | 0,50 px | 0,0000 → **0,0069** | onebox (szyba) |
+| 41 Pickup | 0,50 px | −0,0021 → −0,0004 | cabbox (szyba) |
+| 18 Shark | 0,50 px | 0,0000 → **0,0033** | three-box, kabina w loftcie |
+| 75 Wreck 3 | 0,38 px | 0,0000 → **0,0057** | three-box, kabina w loftcie |
+
+Na three-boxie (32, 33, 56, 18, 75) łuk odkształca **loft kabiny** (`warp_z=windscreen_warp`, jak przy pasach
+mierzonymi) i szybę razem z nią; na cabbox/onebox (7, 17, 41, 86, 34, 64-nie) szyba to panel z `follow=True` na
+niezwichrowanej ścianie — kołysze się na ścianie o z+warp, więc obręcze wierszy są zgodne z bryłą i nic nie pływa.
+Wierzchołki: flota 450 403 → **450 406**, trójkąty **bez zmian** (to przesunięcie wierzchołków, nie nowe ściany).
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0.9574 — bez zmian, żaden wiersz planu ani drzwi się nie ruszył),
+`--intersect` **30 par na 3 autach** (17: 8, 22: 14, 30: 8 — bez zmian), `--overlaps` **373** (bez zmian),
+`--slivers` 20 493 → **20 514** (+21), `--doubles` **0**, `--doors` czysto, `test_build_car` 39 ok + znany
+`non-manifold 12` (car_001). Top view arkuszy: 32, 7, 56, 34 — szyba z prostokąta na łuk.
+
+**Zostaje z P6:** łuk w planie (zwężenie ku podszybiu) dla 31 aut onebox/cabbox/ciągnik — potrzebny pomiar
+(z `windscreen_band` = 0 nic nie wychodzi; jedyne czyste zwężenie w sztuce to 86). Kandydat: czytać zwężenie z
+wierszy glass-maski w obrębie wierszy szyby, z progiem na szum (67/68, 52, 17 mają 1-2 piksele na wiersz).
