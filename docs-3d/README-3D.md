@@ -8642,3 +8642,12 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   gloss candidate loop, `foldWashOut` growth and the t849/t852 glint/light-patch fold skip `isClassGlass`.
 - Measured over 77 sprites: glass-class pixels ending as lacquer 1 628 → 798, detail 57 480 → 58 226 (+746);
   Tank 156 → 0, Truck Cab 122 → 12, Garbage Truck 49 → 2, 54 33 → 0, 38 32 → 0.
+
+### Turn 862 — the beacon never lacquers (car_livery.cpp, Analyze)
+
+- `isBeacon(at)`: material 7 (the emergency bar's lens, `MaterialIdOf == 7`) with paint weight < 0.5 — blocks the
+  gloss-step exemption, the gloss candidate loop, `foldWashOut` growth and the glint / light-patch folds.
+  Measured: emergency-bar pixels lacquered 151 → 0, detail 58 226 → 58 442; Cop Car +163, G4 Bank Van +38,
+  SWAT Van +23.
+- Not done on purpose: a veto over every non-paint class (chrome/trim/lens) turns 8 488 px into detail and brings
+  the artist's sheen back (the class map reads bright washes as chrome/lens); a small-object rule is the next step.

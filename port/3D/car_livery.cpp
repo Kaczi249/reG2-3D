@@ -493,6 +493,15 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
     // model also reads bright warm patches as glass (the Dementia Limousine's cream roof, the SWAT Van's lightbar,
     // the Eddy's yellow patch); those are paint highlights and stay lacquer. Turn 861: the lacquer must never land
     // on a window, so every pass that would turn a detail into paint asks this first.
+    // Turn 862: the emergency bar's lens (material 7) is a beacon ("kogut"), not paint — never lacquer it.
+    const auto isBeacon = [&](size_t at) -> bool {
+        if (!options.mClassMap)
+        {
+            return false;
+        }
+        const unsigned int cls = options.mClassMap[at];
+        return MaterialIdOf(cls) == 7 && static_cast<float>(ByteOf(cls, 1)) * (1.0f / 255.0f) < 0.5f;
+    };
     const auto isClassGlass = [&](size_t at) -> bool {
         if (!options.mClassMap)
         {
@@ -1076,7 +1085,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     const float glassProb = static_cast<float>(ByteOf(cls, 0)) * (1.0f / 255.0f);
                     const int material = MaterialIdOf(cls);
                     const bool glassClass = isClassGlass(at);
-                    highlightPaint = highlight && !glassClass;
+                    highlightPaint = highlight && !glassClass && !isBeacon(at);
                     accept = dist < 1.15f || highlightPaint;
                     // A colour that matches a segment very closely (or a clear gloss step of its hue) is livery
                     // paint even when the material model leaned towards glass/trim (the Cop Car's dark blue flanks
@@ -1192,7 +1201,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                     const size_t nb = static_cast<size_t>(ny2) * static_cast<size_t>(w) + static_cast<size_t>(nx2);
                     if (glossInPatch[nb] || out.mLabel[nb] < segmentCount || out.mDetail[nb] == 0 ||
-                        !IsOpaque(pixels[nb]) || isClassGlass(nb))
+                        !IsOpaque(pixels[nb]) || isClassGlass(nb) || isBeacon(nb))
                     {
                         continue;
                     }
@@ -1264,7 +1273,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 }
                 const Sample s = MakeSample(Channel01(pixels[at], 0), Channel01(pixels[at], 1),
                                             Channel01(pixels[at], 2));
-                if (s.mSat < 0.15f || isClassGlass(at))
+                if (s.mSat < 0.15f || isClassGlass(at) || isBeacon(at))
                 {
                     continue;
                 }
@@ -1756,7 +1765,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 size_t glassMembers = 0;
                 for (size_t m = 0; m < members.size(); m++)
                 {
-                    if (isClassGlass(members[m]))
+                    if (isClassGlass(members[m]) || isBeacon(members[m]))
                     {
                         glassMembers++;
                     }

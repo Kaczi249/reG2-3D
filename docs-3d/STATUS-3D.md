@@ -30330,3 +30330,36 @@ pixels that end as lacquer **1 628 → 798**, glass-class detail 6 164 → 6 994
 and the 1-px silhouette ring (lacquered by design). Side effect of the passes no longer seeing those glass pixels:
 500 non-glass pixels moved (292 to lacquer — shade pixels in the same components, 208 back to detail).
 Sheets re-dumped at 16x for Tank, T-Rex, Truck Cab, SWAT Van, Container, Romero, Taxi (`tools/audit/car_sheet_dump.py`).
+
+## Turn 862 — a beacon is not paint: the emergency bar's lens (material 7) never lacquers
+
+**The user's direction.** "Lakier ma pokrywać tylko karoserię, detale, grille, koguty, klamki itd należy teksturować
+oddzielnie." Read the livery plan tiles against their sprites in the model viewer (side by side): the Cop Car's
+blue light-bar lenses were gone from the plan, lacquered into the pale body; the red ones stayed.
+
+**Measured first** (77 dumped sprites + class map, `AnalyzeCarSpritePaint` classes 0 paint, 1 glass, 2 chrome,
+3 trim, 4 dark/tyre, 5 tail lens, 6 headlamp lens, 7 emergency bar lens; pixels that end lacquered / all pixels):
+glass 603 / 7 148, chrome 3 143 / 4 975, trim 3 730 / 6 926, dark 5 392 / 9 980, tail lens 689 / 1 338,
+headlamp lens 6 369 / 7 737, emergency bar 151 / 256. How the non-paint pixels get into the lacquer in the
+per-pixel labelling: chrome 4 784 px via the gloss-step exemption (`IsHighlightOf`), trim 911, tail lens 822,
+dark 5 460 via colour distance (`dist < 1.15`). But the class map also reads the artist's **sheen** as chrome /
+lens (the Box Car's box top 265 px, the Tank's hull 1 071 px, the Dementia Limousine's cream roof), which the gloss
+fold is meant to take: a blanket veto over every non-paint class turned 8 488 px into detail (Box Car 970,
+Tank 1 254, Truck Cab 1 049, Container 376, Van 356) and brought the bright patches back — rejected.
+
+**The change** (`car_livery.cpp`, `Analyze`): `isBeacon(at)` = the class map reads material 7 (the emergency bar's
+lens, `MaterialIdOf == 7`) and the paint weight is below 0.5. It blocks the gloss-step exemption in the per-pixel
+labelling (`highlightPaint`), the gloss candidate loop, the `foldWashOut` growth and the glint / light-patch fold
+block (the component it counts as glass-majority). The emergency bar is never lacquer.
+
+**Measured** (77 sprites, the t861 build against this one): emergency-bar pixels lacquered **151 → 0**, total detail
+58 226 → **58 442** (+216), three sprites touched: Cop Car 11 +163, G4 Bank Van 4 +38, SWAT Van 46 +23 (the rest
+of the change: 30 dark and 38 paint px of the same components became detail, 4 paint px lacquer). Cop Car sheet
+re-dumped at 16x: the blue bar squares (rows 3-5 and 16-27) are on the plan beside the red ones — checked in the
+model viewer.
+
+**Left for the next turn** (measured, not changed): the small lacquered objects the class map reads as
+non-paint but not a shade of the panel paint — 814 components of 3..40 px (e.g. the Romero's chrome trim strip
+x25..36 y16, 5+3 px; its rear chrome bits x27..33 y62 that the t852 light-patch fold takes), and the 2 622 paint
+px that the same classes' sheen carries. A small-compact-object rule (component ≤ 24 px, class chrome/trim, colour
+away from the paint's shade) is the candidate; the size cut is what keeps the sheen out.

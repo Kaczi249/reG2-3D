@@ -2972,3 +2972,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   szkło zostają lakierem), wyjątek połysku nie omija już klasy szkła, przebiegi gloss/foldWashOut/glint/light-patch
   pomijają szkło. 77 sprite'ów: szkło w lakierze 1 628 -> 798 px, detal 57 480 -> 58 226; Tank 156 -> 0,
   Truck Cab 122 -> 12, Garbage 49 -> 2, 54 33 -> 0, 38 32 -> 0.
+- 862: kogut nigdy lakierem — `isBeacon` (materiał 7, waga farby < 0,5) blokuje wyjątek połysku, pętlę kandydatów
+  połysku, foldWashOut i przebiegi glint/light-patch; 77 sprite'ów: piksele lampy alarmowej w lakierze 151 -> 0,
+  detal 58 226 -> 58 442 (Cop Car +163, G4 Bank Van +38, SWAT Van +23). Pełny veto na klasy nie-farb (chrom/trim/
+  soczewki) odrzucony: 8 488 px wraca jako detal = powrót jasnych plam (mapa klas czyta połysk jako chrom/soczewki).
