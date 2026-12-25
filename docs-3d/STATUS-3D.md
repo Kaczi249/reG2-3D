@@ -29309,3 +29309,34 @@ current committed sources with `# FILE:` separator headers (verified: every sour
   `render_model.py`; `10_audit.py` — `carcheck.py` + `audit_car_models.py` + `test_build_car.py`.
 - 10 files, 22 002 lines total. Not included: the runtime C++ renderer (`port/3D/models3d*.cpp`), the atlas page
   builder (`tools/atlas/build_atlases.py`) and the prop/ped builders (not vehicles).
+
+## Turn 829 — a separate plan and the whole journal for the car models: `docs-3d/CARS-PLAN.md`
+
+**The ask** (the user): "wydziel i przygotuj odzielny plik planu na poprawę modeli aut, chce mieć cały dziennik w
+odzielnym pliku."
+
+**What was done.** New `docs-3d/CARS-PLAN.md` (12 212 lines, 328 sections) — the car-model workstream on its own:
+- **`## Plan`** — the goal; the pipeline map (sprite measurement → spec → Blender builder → runtime → offline
+  sheets/audits); the measured state after t828 (83 cars; 172 doors, 170 with frames, kinds swing 138 / lift 10 /
+  slide 15 / rear-swing 4 / ramp 1 / hatch 2 / none 2; 0/83 models out of the sprite footprint; the gate:
+  `carcheck.py` 83/0, `--doors` clean, overhangs 0/83, `--doubles` 0, `--intersect` 56 pairs on 4 cars,
+  `--overlaps` 357); the open points in priority order —
+  **P1** relief from the art's shading (`height_field`) as the upper-surface geometry (the t827 choice),
+  **P2** blocks → one welded mesh (`box()`, `flank_strip`, rocker, seams, arch lips), **P3** the interior behind
+  the doors (tractors 63/64, Tank 54 hatches), **P4** doors over the bonnet (26/85), **P6** the arched windscreen
+  for the one-box/cab/tractor bodies, **P5** Stretch Limousine 32 rear-door glass, **P7** the small ones
+  (fit's 5 % band, station jitter, 12 pontoon cars), **P8** the Open items 6 / 25 / 26 (37 closed in t814);
+  the gate commands and the order (P1 → P2 → P3 → P4 → P6 → P5/P7 → P8).
+- **`## Dziennik`** — the whole journal: **286 turns / 328 sections / 11 084 lines** copied verbatim from
+  STATUS-3D.md (headings demoted to `###`), with a table of contents. Selection: every turn whose commits changed
+  the car-model files (`build_car.py`, `tools/cars/*`, `assets/specs/cars`, `assets/models/cars`, modelsheet /
+  modelviewer / render_model / build_models, carcheck / audit_car_models, `car_livery.cpp`, DOORS-2D / CARS-3D),
+  the doc-only car turns (273, 301, 313, 384, 585, 588, 594, 598, 680, 684, 696, 816, 827, 828) and the pre-259
+  history picked by hand (t43–258; the `###`-level turns 82–145 and 162 are separate entries here). Seven
+  selected turns have commits but no STATUS section (508, 509, 511, 512, 667, 668, 670) — noted in the header.
+- **Rule from t829:** a car-model turn appends its full `### Turn <N> — …` section to CARS-PLAN.md; STATUS-3D.md
+  and PLAN-3D.md carry a one-line pointer. The README documentation table lists the new file.
+
+**Measured for the plan** (same fleet state, re-run): 450 790 triangles, 401 317 vertices; `carcheck.py` 83/0 with
+plan IoU mean 0.9572 (min 0.9047 SWAT Van 52, max 0.9886 Train 59); `--intersect` 56 pairs on 4 cars (17: 16
+`car_paint/car_trim`; 22: 18, 30: 16, 40: 6 doors); `--overlaps` 357. No model or code changed this turn.

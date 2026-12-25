@@ -2796,3 +2796,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   spritescan, carparts+atlas, cars+vehicle_types+build_models, sprite_study+spriteanalysis+door_report,
   modelsheet+modelviewer+render_model, carcheck+audit_car_models+test_build_car), 22 002 linii, nagłówki `# FILE:`
   (oryginalne pliki nietknięte, zrzut poza repo).
+- 829: osobny plik planu i całego dziennika modeli aut — `docs-3d/CARS-PLAN.md` (12 212 linii, 328 sekcji): `## Plan`
+  (cel, mapa pipeline'u, stan po t828 z liczbami bramki, otwarte P1–P8 w kolejności, komendy bramki) + `## Dziennik`
+  (286 obrotów / 328 sekcji / 11 084 linii skopiowane dosłownie z STATUS-3D.md, t43–t828; w tym `### Turn 82–145,
+  162` jako osobne pozycje i 14 obrotów tylko-dokumentacyjnych o autach). Od t829: obrót o modelach aut dopisuje
+  pełną sekcję `### Turn <N>` w CARS-PLAN.md, w STATUS-3D.md/PLAN-3D.md tylko jedną linię.
