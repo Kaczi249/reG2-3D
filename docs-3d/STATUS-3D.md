@@ -30282,3 +30282,16 @@ through `GTA2_INPUT`):
 | keys only (`REG2_3D_STRAFETEST=1`, a `pad.a` press first so the pad is the last device) | `yaw 0.000` throughout, the body turns to the side-step (1.571) — unchanged |
 | keys only (`REG2_3D_WALKTEST=1`) | `yaw 0.000`, body 0.785 with W+A — unchanged |
 | `REG2_3D_NOFOLLOWPAD=1` + `pad.leftx = 1` | `yaw 0.000`, `pos.x` 44.50 → 42.19 — the A/B baseline (old strafe) |
+
+## Turn 860 — R4: the silhouette half width read off the sprite's alpha coverage (sub-pixel), all 83 rebuilt
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The outline the builder lofts from was quantized to whole art pixels
+(`(x_last - x_first + 1) * 0.5 * cell_x`). New `row_half(mask_row, alpha_row, width_px, cell_x)` adds the alpha
+coverage of the up-to-3 columns outside the solid span on each side (the antialiased ramp is the only sub-pixel the
+64-px sprite carries); `sample_rows`, `row_half_widths` and `SpriteParts.alpha` feed it. Zigzag (mean |2nd
+difference| of row widths) drops on every one of the 83 sprites: 0.00384 → 0.00290 (−24 %), width moves ≤ 6.8 mm.
+Only `station_half_widths_px` and `row_half_widths_px` changed in the specs. carcheck **83 / 0**, plan (stations)
+0.9571 → **0.9574**, `--intersect` 44 → **30** pairs on 3 cars (17: 8, 22: 14, 30: 8), `--overlaps` **373**,
+`--slivers` 20 608 → **20 501**, `--doubles` 0, overhang 0/83; fleet 553 359 → **546 640 tri** (−6 719), 458 969 →
+**450 747 vert**. `modelsheet.plan_iou` (raster vs the sprite's alpha ≥ 128 mask) 0.9712 → 0.9704 (−0.0008: the
+mask is the 50 % crossing, the coverage sum the area edge — explained in the plan).

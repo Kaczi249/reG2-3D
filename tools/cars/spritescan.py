@@ -230,19 +230,25 @@ class SpriteParts:
         rgb, mask = rgb_of(art)
         if not mask.any():
             raise ValueError("empty sprite")
+        # The sprite's own antialiased coverage (turn 860, R4): the silhouette's half width read off the edge ramp
+        # instead of the binary mask, which can only step a whole art pixel (4 mm of the half width) at a time.
+        alpha = np.asarray(art.convert("RGBA"), dtype=np.float32)[..., 3] / 255.0
         if mask.shape[1] > mask.shape[0]:
             # Portrait on purpose: row 0 is the front of the car, so the rest of the code has one orientation. (No
             # car sprite is landscape — all 83 are drawn upright — this is only a guard for an odd sheet.)
             rgb = np.rot90(rgb, 3)
             mask = np.rot90(mask, 3)
+            alpha = np.rot90(alpha, 3)
         # The game draws a sprite quad with uv (0, 0) at the car's left-rear corner (Draw::DrawFigure: vertex 0 is
         # (-half_w, -half_h) with u = v = 0), so the art's first row is the *rear* of the car and its last row the
         # front — the front lamps' pixels sit in the lower rows, the tail lights in the upper ones. The art is turned
         # over once here, so that row 0 is the front everywhere below and in the spec the model is built from.
         rgb = rgb[::-1]
         mask = mask[::-1]
+        alpha = alpha[::-1]
         self.rgb = np.ascontiguousarray(rgb)
         self.mask = np.ascontiguousarray(mask)
+        self.alpha = np.ascontiguousarray(alpha)
         self.height, self.width = self.mask.shape
         self.info = info
         # For a car whose body shape is declared (tools/cars/vehicle_types.py: BODY_SHAPES): the art is the shape, and the

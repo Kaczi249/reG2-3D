@@ -51,11 +51,29 @@ art_box = atlas.art_box
 load_atlas = atlas.load_atlas
 
 
-def sample_rows(mask, width_px, height_px, count, cell_x):
+def row_half(mask_row, alpha_row, width_px, cell_x):
+    """One art row's half width in cells (turn 860, R4). With the row's own alpha coverage (`alpha_row`) the outer
+    edge of the silhouette is where the paint stops covering the pixel: the columns just outside the solid part add
+    their share of a pixel to the span, so the width steps by a fraction of an art pixel instead of a whole one —
+    the antialiased edge is the only sub-pixel the 64-pixel sprite carries. 0 when the row is empty.
+    """
+    xs = [x for x in range(width_px) if mask_row[x]]
+    if not xs:
+        return 0.0
+    x0, x1 = xs[0], xs[-1]
+    if alpha_row is None:
+        return (x1 - x0 + 1) * 0.5 * cell_x
+    cov_l = float(sum(alpha_row[x] for x in range(max(0, x0 - 3), x0)))
+    cov_r = float(sum(alpha_row[x] for x in range(x1 + 1, min(width_px, x1 + 4))))
+    return (x1 + 1 + cov_r - (x0 - cov_l)) * 0.5 * cell_x
+
+
+def sample_rows(mask, width_px, height_px, count, cell_x, alpha=None):
     """The silhouette's half width at `count` stations along the car, in cells. The mask is the art's alpha, top row
     first, so row 0 is the car's front. A station is the median of the rows between its two neighbours rather than a
     single row: one row can land on a notch (a wheel arch, a door handle) and the body would dent there, while a
-    median keeps a real waist of the sprite and drops a one-row dither."""
+    median keeps a real waist of the sprite and drops a one-row dither. Each row's width is read with its alpha
+    coverage (`row_half`) when the alpha plane is given."""
     centres = [i * (height_px - 1) / float(count - 1) for i in range(count)]
     rows = []
     for i in range(count):
@@ -63,9 +81,9 @@ def sample_rows(mask, width_px, height_px, count, cell_x):
         hi = height_px - 1 if i == count - 1 else int(round((centres[i] + centres[i + 1]) * 0.5))
         widths = []
         for y in range(lo, hi + 1):
-            xs = [x for x in range(width_px) if mask[y][x]]
-            if xs:
-                widths.append((max(xs) - min(xs) + 1) * 0.5 * cell_x)
+            hw = row_half(mask[y], None if alpha is None else alpha[y], width_px, cell_x)
+            if hw > 0.0:
+                widths.append(hw)
         if not widths:
             rows.append((i, None))
             continue
@@ -77,16 +95,18 @@ def sample_rows(mask, width_px, height_px, count, cell_x):
 
 
 
-def row_half_widths(mask, width_px, height_px, cell_x):
+def row_half_widths(mask, width_px, height_px, cell_x, alpha=None):
     """The silhouette's half width at every art row, in cells: the same measurement `sample_rows` takes, but one
     row at a time instead of a median over a band of six, and off the alpha mask rather than the smoothed body
     mask. The 25 stations are a smooth curve and cannot describe a profile that steps between rows (a tractor's
     nose is a wavy outline — the bumper, the waist, the fender — and its end rows step from 10 to 24 px in two
-    rows), so the builder gets the rows themselves and lofts the outline from them where it can follow one."""
+    rows), so the builder gets the rows themselves and lofts the outline from them where it can follow one. With
+    the alpha plane each row's width is read with its edge coverage (`row_half`, turn 860): sub-pixel, so the flank
+    does not stair-step a whole art pixel a row."""
     rows = []
     for y in range(height_px):
-        xs = [x for x in range(width_px) if mask[y][x]]
-        rows.append((max(xs) - min(xs) + 1) * 0.5 * cell_x if xs else None)
+        hw = row_half(mask[y], None if alpha is None else alpha[y], width_px, cell_x)
+        rows.append(hw if hw > 0.0 else None)
     known = [hw for hw in rows if hw]
     fallback = max(known) if known else width_px * 0.5 * cell_x
     # A flat list, one entry per art row from row 0 (the front): a [row, half] pair per row is four lines of JSON
@@ -259,11 +279,11 @@ def main():
             "table": {k: info[k] for k in ("front_window", "rear_window", "front_wheel", "rear_wheel")
                       if k in info},
             "station_half_widths_px": sample_rows(parts.body_mask, parts.width, parts.height, STATION_COUNT,
-                                                  info["w"] / PIXELS_PER_CELL / parts.width),
+                                                  info["w"] / PIXELS_PER_CELL / parts.width, alpha=parts.alpha),
             # The same outline at every art row (see `row_half_widths`): the sprite's own alpha, not the smoothed
             # body mask the stations come from, because that is the silhouette the plan is compared against.
             "row_half_widths_px": row_half_widths(parts.mask, parts.width, parts.height,
-                                                  info["w"] / PIXELS_PER_CELL / parts.width),
+                                                  info["w"] / PIXELS_PER_CELL / parts.width, alpha=parts.alpha),
             "wheels": [dict(w) for w in parts.wheels],
             "lamp_front": [dict(v) for v in parts.lamp_front],
             "lamp_rear": [dict(v) for v in parts.lamp_rear],

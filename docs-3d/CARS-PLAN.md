@@ -186,9 +186,13 @@ Zostało (kolejność wg wartości):
 - **R3 — szyby i szwy drzwi wpuszczone** (§1.4): szyby inset 1,5 mm zamiast +2,2 mm, `add_door_seams` jako rowek
   V −1,5 mm zamiast paska +3,0 mm; `box()` z bevelem 2 mm (zderzaki, klamki, grille), płetwy jako wybrzuszenie
   przekroju zamiast `tri/quad`.
-- **R4 — profile bez RDP i bez kwantyzacji piksela** (§1.5, §4 cars.py): `simplify_profile` → adaptacyjne
-  próbkowanie krzywizną po splajnie, `row_half_widths` z interpolacją sub-pikselową alfy (wymaga zrzutu atlasów —
-  `car_body.json` nie ma na dysku).
+- **R4 — profil bez kwantyzacji piksela — ZROBIONE w t860** (część „adaptacyjne próbkowanie" zostaje otwarta):
+  `row_half_widths` i `sample_rows` czytają szerokość z **pokrycia alfą** kolumn tuż pod sylwetką (`row_half`,
+  `SpriteParts.alpha`) — zygzak (średnia |druga różnica|) floty **0.00384 → 0.00290 (−24 %)**, max przesunięcie
+  6,8 mm; specy: tylko `station_half_widths_px` + `row_half_widths_px`; 83 modele: carcheck 83/0 (plan 0.9571 →
+  0.9574), `--intersect` 44 → **30** (17: 16→8, 30: 14→8), `--overlaps` 373, `--slivers` 20 501, flota **546 640**
+  tri (−6 719). `modelsheet.plan_iou` (raster vs maska alpha≥128) 0.9712 → 0.9704 — objaśnione w dzienniku (maska
+  to przecięcie 50 %, a suma pokrycia to krawędź pola). Zostaje: adaptacyjne próbkowanie krzywizną zamiast RDP.
 - **R5 — zrobione w t833**: `weld_body` przez `bmesh.ops.remove_doubles` per materiał (znika siatka haszująca
   `round(v.co * 1/dist)`, która gubiła pary na granicy komórek); nowa `unify_paint_normals(me)` — normalne lakieru
   i drzwi lakierowanych (`car_paint` + `car_paint_door_N` + tylne liście) liczone razem w grupie pętli w tym
@@ -12731,4 +12735,41 @@ twisted loft quad's diagonal kink runs through the seam's 3.6 mm width faster th
 door pairs); `--overlaps` **376** (unchanged); `--slivers` **20 608** (unchanged); `--doubles` **0**. Fleet
 553 221 → **553 359 triangles**, 458 857 → **458 969 vertices**. Sheets 51 / 56 / 52: the sign and the lightbar
 read as lenses on mounts, the bodies otherwise unchanged.
+
+### Turn 860 — R4: the silhouette's half width read off the sprite's own alpha coverage (sub-pixel), all 83 rebuilt
+
+R4 of the external review: the outline the builder lofts from is quantized to whole art pixels. `row_half_widths`
+used `(x_last − x_first + 1) × 0.5 × cell_x` — the outer *pixel edges* of the row's solid columns — so the half
+width could only step 4 mm at a time and every angled flank came out as a 1-pixel staircase (the 1-2-1 station
+passes of t819/t841 smoothed the noise but not the quantization).
+
+**The measurement (`tools/cars/cars.py`).** New `row_half(mask_row, alpha_row, width_px, cell_x)`: the span is the
+solid columns' width **plus the alpha coverage of the up-to-3 columns just outside them on each side** — the
+antialiased ramp is the only sub-pixel the 64-px sprite carries (edge rows read e.g. …35, 196, 255 of 255), and the
+sum of that coverage is the distance from the pixel grid edge to where the paint really stops. `sample_rows` (the 25
+stations) and `row_half_widths` (every art row) both use it; `SpriteParts` now keeps the sprite's `alpha` plane
+(next to `rgb`/`mask`, turned the same way) so `cars.py` can pass it.
+
+**Measured on the 83 sprites before any rebuild:** zigzag (mean |second difference| of the row widths) drops on
+**every** car — fleet mean **0.00384 → 0.00290 (−24 %)**, the worst rows up to −33 % (Box Car 6: 0.00861 → 0.00687,
+Train 59: 0.00726 → 0.00373) — and the width never moves more than **6.8 mm** (0.87 art px; mean shift +1 mm, the
+coverage adds back the partial edge columns the old rule dropped). Two other candidates were measured and dropped: the
+mean-absolute-deviation estimator (noisy on the Tank and the Cop Car — internal gaps and asymmetric shading) and the
+50 %-crossing interpolation (zigzag *worse* than the old rule: the game's antialiasing is a filter ramp, not a box
+coverage, so the 50 % point sits ~0.15 px inside the true edge).
+
+**Specs.** Only `station_half_widths_px` and `row_half_widths_px` changed in the 83 specs (checked field by field:
+nothing else moved). **All 83 models rebuilt.**
+
+**Numbers.** `carcheck.py` **83 / 0**, plan mean (against the station table) 0.9571 → **0.9574**, min 0.9047 →
+0.9048 (SWAT Van), max 0.9886 → **0.9887** (Eddy); `--intersect` 44 → **30 pairs on 3 cars** (17: 16 → 8,
+30: 14 → 8, 22: 14 unchanged), `--overlaps` 376 → **373**, `--slivers` 20 608 → **20 501**, `--doubles` **0**,
+overhang 0/83, `test_build_car` 39 ok + the pre-existing `non-manifold 12`. Fleet 553 359 → **546 640 triangles**
+(−6 719: the smoother profile lets `simplify_profile`/`dense_z` keep fewer rings), 458 969 → **450 747 vertices**.
+
+**One metric goes the other way and why it is expected.** `modelsheet.plan_iou` (the model's top-view silhouette
+rasterized against the sprite's alpha ≥ 128 mask, 83 cars) 0.9712 → **0.9704** (−0.0008; worst car 37 −0.0047).
+The mask boundary is the sprite's 50 % alpha crossing, which the game's ramp puts ~0.15 art px *inside* the area
+edge the coverage sum reconstructs; the model now stands on the area edge. The station-based plan (0.9574) and the
+two intersection/sliver counts are what improved, and the flank is what the user sees.
 

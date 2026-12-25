@@ -2965,3 +2965,6 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (A/B). Zmierzone: `pad.leftx = 1` → `yaw` −1,7 rad/s, koło ~1,25 komórki co 3,6 s; + prawy drążek → −2,7 rad/s
   (podążanie wyłączone); + LT → `aim=1.00`, `yaw`/`rot` stoją; klawiatura i `REG2_3D_STRAFETEST`/`WALKTEST` bez
   zmian (`yaw 0.000`); `REG2_3D_NOFOLLOWPAD=1` → stary strafe.
+- 860: R4 — półszerokość sylwetki z pokrycia alfą (sub-piksel): `row_half` w cars.py + `SpriteParts.alpha`;
+  zygzak floty 0.00384 → 0.00290, 83 specy i modeli; carcheck 83/0 (plan 0.9574), `--intersect` 44 → 30,
+  `--overlaps` 373, `--slivers` 20 501, flota 546 640 tri (−6 719).
