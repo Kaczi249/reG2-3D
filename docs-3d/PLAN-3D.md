@@ -2940,3 +2940,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   21/83 aut z przesuniętym dachem (max 5,1 mm), pad lightbara Cop Cara `columns=24`; carcheck 83/0,
   `--intersect` 44, `--overlaps` 376, `--slivers` 20 608, flota 553 221 tri. Zmierzone i odrzucone: cab-box/
   traktor/czołg (sprzęt na pokrywie: 695 par), pociąg (alias żeber), beetle/przyczepa (kopuła 3-punktowa).
+- 858: przejazd pociągiem = kamera top-down i zablokowana (`RideInTrain` w frame3d.cpp: ped kamery w aucie z
+  `IsTrainModel`), bo tory biegną na poziomie 2 (tunele) i na estakadzie; `sRide`/`sRideTopDown` w `PollToggle`
+  (`sTppOn = sView3DOn == 1 && !sRideTopDown`), wjazd z widoku 3D = nurkowanie V w dół (lądowanie w `PresentTpp`
+  ustawia `sRideTopDown` zamiast wyłączać 3D VIEW), w trakcie jazdy V i przycisk kamery nic nie robią, przełącznik
+  3D VIEW w menu tylko zapisuje wybór, wyjście wraca do wybranego widoku nurkowaniem; karty rekwizytów widoku 3D pod
+  `sTppOn`; `REG2_3D_TRAINTPP=1` (A/B), `REG2_3D_RIDEDBG=1`; API `trains [board]` + `state` `view/ride`. Pomiar:
+  22 wagony w bil, wejście Enterem i `trains board` → `view=2d ride=1`, V×3 bez zmiany, `port_view_3d` nadal 1,
+  wyjście → `view=tpp ride=0`.

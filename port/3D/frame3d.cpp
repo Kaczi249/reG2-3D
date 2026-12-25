@@ -44,6 +44,8 @@
 // reG2-3D (turn 843): the brief's HUD and the text table, for the API's `brief` test command
 #include "Hud.hpp"
 #include "TextTable.hpp"
+// reG2-3D (turn 858): the level's trains, for the API's `trains` test command and the ride camera
+#include "PublicTransport.hpp"
 #include "Player.hpp"
 #include "TextureCache.hpp"
 #include "block_face.hpp"
@@ -391,6 +393,13 @@ bool sSnapYaw;
 // Last view choice: the menu option, the V key, or REG2_3D_TPP for a scripted run. -1 before the first poll.
 int sView3DOn = -1;
 bool sToggleInit;
+// reG2-3D (turn 858): a ride in a train (a Train, a Train Cab, a flat wagon, a boxcar) is a top-down view — the trains
+// run on rails, mostly underground or overhead — so the camera keeps the game's own top-down view while the player is
+// in one and the V key does nothing: sRide is the camera-mode ped in a train this frame, sRideTopDown that the ride
+// holds the top-down (the dive back from the 3D view has landed). sView3DOn stays the view the player chose, which
+// comes back when he gets off. REG2_3D_TRAINTPP=1 keeps the behind-the-back ride for an A/B.
+bool sRide;
+bool sRideTopDown;
 // The point the camera looks at (the player's position, or the cell REG2_3D_CAMAT named), kept so the
 // debug overlay can show where a screenshot was taken.
 float sFocus[3];
@@ -860,6 +869,20 @@ void ProfReport()
 // Set by the touch controls' CAMERA button (RequestViewToggle): a press of V without a keyboard.
 bool sViewToggleRequested;
 
+// reG2-3D (turn 858): the ped the camera follows is in a train (Car::IsTrainModel: the Train, the Train Cab, the flat
+// wagon, the boxcar) — a ride the player does not steer, on rails and mostly underground.
+bool RideInTrain()
+{
+    if (getenv("REG2_3D_TRAINTPP"))
+    {
+        return false;
+    }
+    Player* pPlayer = gGame_0x40 ? gGame_0x40->mDrawPlayer : nullptr;
+    Ped* pPed = ViewedPed(pPlayer);
+    Car* pCar = pPed ? pPed->get_car() : nullptr;
+    return pCar && pCar->IsTrainModel();
+}
+
 // V switches the view. Read here rather than through the game's controls: it belongs to the port, and the game's key
 // state is the frontend's only.
 bool PollToggle()
@@ -925,8 +948,9 @@ bool PollToggle()
     const bool requested = sViewToggleRequested;
     sViewToggleRequested = false;
     const bool down = scripted || requested || (!getenv("REG2_3D_NOKEY") && pKeys && pKeys[SDL_SCANCODE_V]);
-    // Not behind the pause menu, nor for a "v" typed in a network game's chat.
-    if (down && !sWasDown && sSwoopDir == 0 && !PortPauseMenu::IsOpen() && !port_ChatTyping())
+    // Not behind the pause menu, nor for a "v" typed in a network game's chat; and not in a train ride, whose camera
+    // is locked to the top-down view (turn 858).
+    if (down && !sWasDown && sSwoopDir == 0 && !PortPauseMenu::IsOpen() && !port_ChatTyping() && !sRide)
     {
         if (sView3DOn)
         {
@@ -948,7 +972,62 @@ bool PollToggle()
         }
     }
     sWasDown = down;
-    sTppOn = sView3DOn == 1;
+    // reG2-3D (turn 858): a train ride is top-down and locked; the 3D VIEW setting is left alone, so the view the
+    // player chose comes back when he gets off.
+    const bool ride = RideInTrain();
+    if (ride && !sRide)
+    {
+        // Getting in: from the 3D view the camera dives back to the top-down pose (the V key's dive the other way);
+        // the dive's landing (PresentTpp) then holds the top-down. Any other state is locked at once.
+        if (sView3DOn == 1 && !sRideTopDown && sSwoopDir == 0 && sSwoop > 0.0f)
+        {
+            sSwoopDir = -1;
+        }
+        else
+        {
+            sRideTopDown = true;
+        }
+        LogLine("[render3d] view: in a train — top-down, the view locked for the ride (chosen view %s)\n",
+                sView3DOn == 1 ? "3D" : "top-down");
+    }
+    else if (ride)
+    {
+        // A ride already on: the dive back from the 3D view lands in PresentTpp; anything else is already locked.
+        if (sSwoopDir != -1)
+        {
+            sRideTopDown = true;
+        }
+    }
+    else if (sRide)
+    {
+        // Getting out: the ride's top-down ends; the 3D view the player chose comes back, with the dive into it.
+        sRideTopDown = false;
+        if (sView3DOn == 1)
+        {
+            sSwoop = getenv("REG2_3D_NOSWOOP") ? 1.0f : 0.0f;
+            sSwoopDir = sSwoop < 1.0f ? 1 : 0;
+            sSnapYaw = true;
+            sVeilAfter = 1.0f;
+        }
+        LogLine("[render3d] view: out of the train — %s again\n", sView3DOn == 1 ? "behind the back (3D)" : "top-down");
+    }
+    sRide = ride;
+    // REG2_3D_RIDEDBG=1: the camera-mode ped's objective and states, the ride flags, once a second — what a script
+    // sees while it walks a hidden run onto a train (trains board fails when the train has left: the objective then
+    // fails 4 cells away).
+    if (getenv("REG2_3D_RIDEDBG"))
+    {
+        static int sDbg;
+        Player* pDbgPlayer = gGame_0x40 ? gGame_0x40->mDrawPlayer : nullptr;
+        Ped* pDbgPed = ViewedPed(pDbgPlayer);
+        if ((sDbg++ % 30) == 0 && pDbgPed)
+        {
+            LogLine("[ridedbg] objective %d status %d state %d/%d car %d ride %d topdown %d\n", pDbgPed->get_objective(),
+                    pDbgPed->GetObjectiveStatus(), pDbgPed->GetPedState(), pDbgPed->GetPedState2(),
+                    pDbgPed->get_car() ? 1 : 0, sRide ? 1 : 0, sRideTopDown ? 1 : 0);
+        }
+    }
+    sTppOn = sView3DOn == 1 && !sRideTopDown;
     // Turn 486: the top-down view is drawn through the same 3D pipeline as the 3D view (RENDERER = OPENGL through the
     // GL passes, RENDERER = VULKAN through the Vulkan frame, turn 355), with the game's sprites in place of the
     // models; the game's own 2D frame is skipped then (SkipsWorld2D, HideSprite). REG2_3D_TD2D=1 restores the classic
@@ -5428,7 +5507,15 @@ void SetView3D(bool on)
         sViewReady = false;
     }
     sView3DOn = on ? 1 : 0;
-    sTppOn = on;
+    // reG2-3D (turn 858): a train ride holds the top-down view whatever the setting says; the setting takes effect
+    // when the player gets off (PollToggle).
+    if (sRide)
+    {
+        sSwoop = 0.0f;
+        sSwoopDir = 0;
+        sRideTopDown = true;
+    }
+    sTppOn = sView3DOn == 1 && !sRideTopDown;
 }
 
 float ViewTransitionVeil()
@@ -9055,6 +9142,8 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //                                        default count), for the aiming tests
 //   brief <key>                          a brief (the dialog in the HUD's bottom band) from the text table, for the
 //                                        HUD layout tests (e.g. brief 2962)
+//   trains [board]                       the level's train carriages (model@cell) and `trains board` boards the
+//                                        nearest one as the Enter key does, for the ride camera's tests
 //   mouse <x> <y> <move|down|up|click|right|wheel> [n]  a mouse event at a point of the game's frame, for the menus
 //   pick <u> <v>                         what the 3D view has under that point of the frame (u across, v down, 0..1)
 //   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
@@ -9083,13 +9172,16 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         const float py = pSprite ? ToF(pSprite->mXy.y) : 0.0f;
         const float pz = pSprite ? ToF(pSprite->mZpos) : 0.0f;
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): rot is the player's own facing, for the mouse aim's checks
+        // reG2-3D (turn 858): view is the view the frame is drawn in (sTppOn: a train ride's top-down says 2d though the
+        // 3D VIEW setting is on), ride 1 while the camera-mode ped is in a train
         snprintf(pReply, static_cast<size_t>(replySize),
-                 "ok frame=%d view=%s renderer=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u rot=%d aim=%.2f",
-                 sFrameCounter, sView3DOn ? "tpp" : "2d",
+                 "ok frame=%d view=%s renderer=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u rot=%d aim=%.2f ride=%d",
+                 sFrameCounter, sTppOn ? "tpp" : "2d",
                  PortOptions3D::VulkanRenderer() ? "vulkan" : "opengl", px, py, pz, sYaw, sPitch, sDistance,
                  getenv("REG2_3D_NOCAMCOLLIDE") != nullptr ? 1 : 0,
                  getenv("REG2_3D_TOPDOWN3D") != nullptr ? 1 : 0, static_cast<unsigned>(PortFrameLoop::Fps()),
-                 static_cast<unsigned>(PortFrameLoop::StepCount()), pSprite ? pSprite->mRotation.rValue : -1, sAimCam);
+                 static_cast<unsigned>(PortFrameLoop::StepCount()), pSprite ? pSprite->mRotation.rValue : -1, sAimCam,
+                 sRide ? 1 : 0);
         return;
     }
     if (sscanf(pCommand, "tp %f %f %f", &a, &b, &c) >= 2)
@@ -9129,11 +9221,13 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         sSwoopDir = 0;
         sView3DOn = tpp ? 1 : 0;
         PortOptions3D::SetView3DEnabled(tpp);
+        // reG2-3D (turn 858): a train ride keeps the top-down view: the setting is written, the frame stays top-down
+        sTppOn = sView3DOn == 1 && !sRideTopDown && !sRide;
         if (tpp)
         {
             sSnapYaw = true;
         }
-        snprintf(pReply, static_cast<size_t>(replySize), "ok view %s", tpp ? "tpp" : "2d");
+        snprintf(pReply, static_cast<size_t>(replySize), "ok view %s", sTppOn ? "tpp" : "2d");
         return;
     }
     if (sscanf(pCommand, "cam %f %f %f", &a, &b, &c) == 3)
@@ -9264,6 +9358,69 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
             }
             gHud_2B00->mBrief.SetHudBrief(1, key);
             snprintf(pReply, static_cast<size_t>(replySize), "ok brief %s", key);
+            return;
+        }
+    }
+    {
+        // reG2-3D (turn 858): the level's train carriages (model@cell), and `trains board` boards the nearest one with
+        // the objective the Enter key sets (the ped has to stand within four cells of it), for the ride camera's tests
+        if (strcmp(pCommand, "trains") == 0 || strncmp(pCommand, "trains ", 7) == 0)
+        {
+            const bool board = strncmp(pCommand, "trains ", 7) == 0 && strncmp(pCommand + 7, "board", 5) == 0;
+            Car* pNearest = nullptr;
+            f32 nearest = 1.0e9f;
+            s32 count = 0;
+            char list[384] = "";
+            s32 len = 0;
+            if (gPublicTransport_181C && pSprite)
+            {
+                const f32 px = ToF(pSprite->mXy.x), py = ToF(pSprite->mXy.y);
+                for (s32 i = 0; i < 10; i++)
+                {
+                    const Train& train = gPublicTransport_181C->mTrainArray[i];
+                    for (s32 j = 0; j <= train.mWagonCount && j < 11; j++)
+                    {
+                        Car* pCar = train.mCarriages[j];
+                        if (!pCar || !pCar->mCarSprite)
+                        {
+                            continue;
+                        }
+                        const f32 cx = ToF(pCar->mCarSprite->mXy.x), cy = ToF(pCar->mCarSprite->mXy.y);
+                        const f32 d = fabsf(cx - px) + fabsf(cy - py);
+                        count++;
+                        if (len < static_cast<s32>(sizeof(list)) - 24)
+                        {
+                            len += snprintf(list + len, sizeof(list) - static_cast<size_t>(len), " %d@%.1f,%.1f",
+                                            pCar->mCarInfoIdx, cx, cy);
+                        }
+                        if (d < nearest)
+                        {
+                            nearest = d;
+                            pNearest = pCar;
+                        }
+                    }
+                }
+            }
+            if (board)
+            {
+                if (!pPed || pPed->get_car() || !pNearest)
+                {
+                    snprintf(pReply, static_cast<size_t>(replySize), "err trains board: %s%s", pPed && pPed->get_car()
+                                 ? "already in a car" : "none",
+                             pPed && pPed->get_car() ? "" : " (a train)");
+                    return;
+                }
+                pPed->SetObjective2(objectives_enum::no_obj_0);
+                pPed->SetObjective(objectives_enum::enter_train_37);
+                pPed->SetTargetObjectiveCar(pNearest);
+                pPed->set_enter_car_as_passenger(0);
+                pPed->set_target_car_door(0);
+                LogLine("[trains] board: objective %d status %d state %d/%d car %d\n", pPed->get_objective(),
+                        pPed->GetObjectiveStatus(), pPed->GetPedState(), pPed->GetPedState2(),
+                        pPed->get_target_objective_car() == pNearest ? 1 : 0);
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), "ok trains %d near %.1f%s%s", count, nearest < 1.0e8f ? nearest : -1.0f,
+                     board ? " board" : "", list);
             return;
         }
     }
@@ -9684,11 +9841,20 @@ void PresentTpp()
         {
             sSwoop = 0.0f;
             sSwoopDir = 0;
-            sView3DOn = 0;
+            // reG2-3D (turn 858): in a train ride the dive only lands the camera in the top-down view — the view the
+            // player chose (3D VIEW) stays as it is and comes back when he gets off (PollToggle).
+            if (sRide)
+            {
+                sRideTopDown = true;
+            }
+            else
+            {
+                sView3DOn = 0;
+                PortOptions3D::SetView3DEnabled(false);
+            }
             // The 3D picture gives way next frame to the top-down frame — the same 3D pipeline with the game's
             // sprites (turn 486), or the classic 2D frame with REG2_3D_TD2D: the veil fades out over it.
             sVeilAfter = 1.0f;
-            PortOptions3D::SetView3DEnabled(false);
             const bool topDownSprites = getenv("REG2_3D_TD2D") == nullptr || getenv("REG2_3D_SPRITES") != nullptr;
             LogLine("[render3d] view: top-down (sprites); models %d, sprite stand-ins %d, world %d, pass %d\n",
                     PortModels3D::Count(), topDownSprites ? 1 : 0, PortWorld3D::HasGeometry() ? 1 : 0,
@@ -10322,7 +10488,9 @@ void PresentTpp()
     // has already shaped are drawn here within reach, by HideSprite like the near ones: a skid mark lies flat. Nothing
     // is allocated for them: the shape comes from the game's own pool, which is finite and belongs to it.
     // Not in the frame that ends the way back up: HideSprite would switch to the top-down view in the middle of it.
-    if (sView3DOn == 1 && gObject_2C_Pool && gTextureCache_15D8)
+    // reG2-3D (turn 858): sTppOn, not the 3D VIEW setting: a train ride's top-down keeps the setting at 3D but draws
+    // the top-down frame, which must not have the 3D view's own prop cards in it.
+    if (sTppOn && gObject_2C_Pool && gTextureCache_15D8)
     {
         const float reach = 46.0f;
         for (Object* pObject = gObject_2C_Pool->GetFirstUsed(); pObject; pObject = pObject->mpNext)

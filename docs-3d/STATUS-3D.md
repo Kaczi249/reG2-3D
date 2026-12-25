@@ -30148,3 +30148,46 @@ Meteor 047): `carcheck` 83 / 0 (plan 0.9571), `--intersect` 44 on 3 cars, `--ove
 cab-box/tractor/tank — the lids carry modelled equipment at fixed heights (Fire Truck 389 pairs, Tow 118, Tank 97,
 Garbage 32, Pickup 15; `--intersect` 44 → 695); train — the art's ribs alias into the 25-row grid (corrugated
 roof); beetle/trailer — 3-point dome lid, the centre column carries the bonnet highlight.
+
+## Turn 858 — a train ride is top-down and locked (the camera no longer dives into the tunnel behind the train)
+
+**The ask** (the user): "popraw pracę kamery przy przejazdach itd, po wejściu w train kamera powinna być w top-down i
+zablokowana podczas jazdy, bo bez sensu żeby była w tpp skoro pociąg jeździ większość pod ziemią."
+
+**What was wrong**: in the 3D view the behind-the-back camera followed the carriage wherever it went: the trains run
+on rails at level 2 (the subway tubes) or on the elevated track, so the boom collided with the tunnel and the view
+sat inside the walls — and the V key could not get out of it for the ride.
+
+**The fix** (`port/3D/frame3d.cpp`)
+- `RideInTrain()`: the camera-mode ped (`ViewedPed`) in a car whose `IsTrainModel()` is true (Train, Train Cab,
+  flat wagon, boxcar). `REG2_3D_TRAINTPP=1` turns the rule off for an A/B.
+- `PollToggle`: `sRide` (in a train this frame), `sRideTopDown` (the ride holds the top-down);
+  `sTppOn = sView3DOn == 1 && !sRideTopDown` and `sTopDown3D = !sTppOn && !sClassic2D`; `sView3DOn` stays the view
+  the player chose. **Getting in** from the 3D view runs the V key's dive back (`sSwoopDir = -1`) and its landing
+  (`PresentTpp`) sets `sRideTopDown` instead of `sView3DOn = 0` + `SetView3DEnabled(false)`; from the top-down view
+  the ride is locked at once. **In the ride** the V key / touch CAMERA block is skipped (`!sRide`), the GAME menu's
+  3D VIEW switch (`SetView3D`) stores its choice but keeps the top-down (`sRideTopDown = true`), and the API's
+  `view tpp` writes the setting only. **Getting out** clears `sRideTopDown` and, when the chosen view is the 3D one,
+  dives back into it (`sSwoop = 0`, `sSwoopDir = 1`, `sSnapYaw`, the veil).
+- `PresentTpp`: the 3D view's own prop cards (`HideSprite` over `gObject_2C_Pool`) are gated on `sTppOn` instead of
+  `sView3DOn == 1` — the ride's top-down keeps the setting at 3D but draws the top-down frame, which must not get
+  them.
+- Logs: `[render3d] view: in a train — top-down, the view locked for the ride (chosen view 3D)` /
+  `out of the train — behind the back (3D) again`; `REG2_3D_RIDEDBG=1` prints the ped's objective/state/ride flags
+  once a second.
+- Test API: `state` now reports the view the frame is drawn in and `ride=0|1`; new `trains [board]` (the level's
+  carriages as `model@x,y`, and `trains board` sets the Enter key's objective `enter_train_37` on the nearest).
+- Docs: README-3D (the in-vehicle camera paragraph, the env table, `## Turn 855`), TEST-API.md (`state` row,
+  `trains [board]` row).
+
+**Measured** (hidden runs, `skip_frontend` bil profile, 2560x1440):
+- `trains` lists 22 carriages in bil; Enter next to a stopped carriage at station trak21 boarded it →
+  `in a train — top-down` → `top-down (sprites)` inside the 0.6 s dive, `state` `view=2d ride=1`; the same through
+  `trains board` from the platform (`near 1.0`); the board fails (objective fails, ped walks on) when the carriage
+  has left further than the game's 4 cells — timing, not the command.
+- V pressed three times on the ride: `view=2d ride=1` throughout, `port_view_3d` stayed 1; the same `key 47` toggle
+  on foot switched tpp→2d→tpp (so the lock is the ride's).
+- Enter at the next station: `out of the train — behind the back (3D) again`, `view=tpp ride=0`, `port_view_3d` 1.
+- The ride's frame is the game's own high train camera (`[camdbg] eye … 17.000 focus …`: the game's
+  `ApplyCarVelocityCameraOffset` adds 8 to the camera's height for a train) centred on the carriage — 0.6 cells of
+  the game's own follow lag at 48 km/h (`eye 117.069 focus 116.469`).

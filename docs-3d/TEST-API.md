@@ -52,7 +52,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 
 | Command | What it does |
 |---|---|
-| `state` | `frame`, `view`, `renderer` (`vulkan` or `opengl` — the effective RENDERER option, Turn 353), character position, `yaw`/`pitch`/`dist`, `camfree`, `topdown`, `rot` (the character's own facing, Ang16: 0 south, 360 east, 720 north, 1080 west — the MOUSE AIM checks) |
+| `state` | `frame`, `view`, `renderer` (`vulkan` or `opengl` — the effective RENDERER option, Turn 353), character position, `yaw`/`pitch`/`dist`, `camfree`, `topdown`, `rot` (the character's own facing, Ang16: 0 south, 360 east, 720 north, 1080 west — the MOUSE AIM checks); `view` is the view the frame is drawn in (turn 858: `2d` in a train ride though 3D VIEW is on) and `ride=1` while the camera-mode ped is in a train |
 | `tp <x> <y> [z]` | places the character on the cell (the game camera follows it); `z` defaults to 2.0 |
 | `view <2d\|tpp>` | classic top-down or view from behind the back — immediately, without camera diving |
 | `cam <x> <y> <z>` / `cam off` | the camera looks at the cell instead of the character / returns to the character |
@@ -65,6 +65,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `mouse <x> <y> <move\|down\|up\|click\|right\|wheel> [n]` | a mouse event at a point of the game's frame (its pixels: 2560x1440 at that resolution, as the menus take them): `move` points, `click` is a left click, `right` a right one, `wheel n` notches (turn 317) |
 | `weapon <kind> [<ammo>]` | the weapon in the player's hands on foot (turn 835: `0` the pistol, `100` the weapon's own default count), for the aiming tests |
 | `brief <key>` | a brief — the dialog in the HUD's bottom band — from the text table (turn 843: `brief 2962`), for the HUD layout tests |
+| `trains [board]` | the level's train carriages as `model@x,y` (turn 858); `trains board` sets the Enter key's own objective (`enter_train_37`) on the nearest one (it has to be within the game's 4 cells, the reply says `near X`) — for the ride camera's tests |
 | `pick <u> <v>` | what is under a frame point (`u` horizontal, `v` down, 0..1): point, cell, level, normal, tile, cut-out |
 | `shot <file.png>` | the next composed frame; the reply comes after the file is written |
 | `vksky <file.png>` | the next 3D sky rendered by the Vulkan backend with the same camera and sky values (turn 278, [VULKAN-3D.md](./VULKAN-3D.md)) — the GL sky in the frame stays as it is, so both can be compared |
