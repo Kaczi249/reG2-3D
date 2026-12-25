@@ -2846,3 +2846,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   wygładzanie punktu blokady (0,08 s opóźnienia w ruchu = 0,15 komórki dla biegacza). Teksty r2_574..576; komenda API
   `weapon <rodzaj> [<ammo>]` do testów celowania. Pomiar: pokonany cel (zdrowie 50 → 0) tam, gdzie wcześniej 20
   strzałów nie trafiło. Kod wszedł w commicie `4b97059d6` (t835, woda) przez wspólny staging sesji.
+- 838: AIM LEAD tylko dla MODERN (`kAimLead` w tabeli MODE 0/0/1 zamiast 0/1/1); migracja `port_aimlead_838` dla
+  starych profili RE-G2 (zapisane 1 → 0 raz, MODERN zostaje 1), `gl_preset` czytany z -1 (odczyt brakującego klucza
+  zapisuje domyślną wartość — kClassic przypinał świeży profil do CLASSIC przed zgadywaniem), `kAimLead` pomijany
+  w zgadywaniu trybu. Pomiar: świeży RE-G2 → aim lead 0, stary RE-G2 → 0, MODERN → 1.

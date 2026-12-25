@@ -29661,3 +29661,22 @@ the camera tracked onto a walking body with `yaw`, the body's health read throug
 - the settings: CONTROLS → AIMING shows BULLET MAGNET (ON) between AIM LEAD and AIM VIEW; its help reads "YOUR SHOTS
   FOLLOW THE LOCKED BODY THROUGH THE AIR AND REACH IT, EVEN WHEN IT TURNS" (off: "YOUR SHOTS FLY STRAIGHT FROM THE
   GUN"); MODE stays RE-G2 with the row on (the MODE table's RE-G2 column is 1).
+
+## Turn 838 — AIM LEAD off in RE-G2
+
+**The ask**: "aim lead daj na off też w reG2, to nie jest część reG2".
+
+**The fix**: `settings.cpp` `kModeValues[]` — `kAimLead` `{0, 0, 1}` (CLASSIC and RE-G2 off, MODERN on; was
+`{0, 1, 1}`). `MigrateDefaults` — one-time marker `port_aimlead_838`: an old RE-G2 profile (stored `gl_preset` RE-G2,
+stored `port_aim_lead` other than 0) drops it to 0 once; MODERN keeps 1 and a later pick of ON stays. `gl_preset` is
+read with -1 there, not kClassic: `Registry::Get_Screen_Setting` stores its default for a missing key, and a kClassic
+default wrote `gl_preset` 0 into a fresh profile before `LastPreset` could guess (caught in the fresh-registry run:
+gl_preset 0, CLASSIC). `ModeMatches` also leaves `kAimLead` out of the guess while `sModeGuessing`, as it does for
+`blood` and `lighting`.
+
+**Measured** (hidden runs in a scratch folder, registry read 22 s after start):
+- fresh registry → `gl_preset` 1 (RE-G2), `port_aim_lead` 0, `port_aimlead_838` 1;
+- old RE-G2 profile (gl_preset 1, port_aim_lead 1, no marker) → `port_aim_lead` 0, mode stays RE-G2;
+- MODERN (gl_preset 2, port_aim_lead 1) → stays 1;
+- a pre-t830 profile with no `gl_preset` and some of the user's own picks → CLASSIC (the guess needs an exact column;
+  the same profile already fell to CLASSIC before this turn).

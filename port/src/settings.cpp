@@ -1782,7 +1782,7 @@ const PresetValue kModeValues[] = {
     {kSpeedometer, {0, 1, 1}},         {kDamageFeedback, {0, 1, 1}}, {kCrosshair, {0, 1, 1}},
     {kReticle, {0, 1, 1}},             {kAimCamera, {0, 1, 1}},      {kStrafeAnimation, {0, 1, 1}},
     // reG2-3D (turn 806): the 3D view's aiming; MODERN reaches farthest with the assist
-    {kAimAssist, {0, 1, 1}},           {kAimAssistRange, {0, 1, 2}}, {kAimLead, {0, 1, 1}},
+    {kAimAssist, {0, 1, 1}},           {kAimAssistRange, {0, 1, 2}}, {kAimLead, {0, 0, 1}}, // reG2-3D (turn 838): AIM LEAD is MODERN's — the original has no lead, so RE-G2 leaves it off
     {kAimView, {0, 1, 1}},             {kShot3D, {0, 1, 1}},         {kBulletMagnet, {0, 1, 1}},
     // reG2-3D (turn 806): CLASSIC tank controls, RE-G2 and MODERN the keyboard-and-mouse / pad hybrid
     {kControls, {kControlsClassic, kControlsHybrid, kControlsHybrid}},
@@ -1863,7 +1863,7 @@ bool ModeMatches(s32 preset)
         // reG2-3D (turn 828): the original game reads its own BLOOD and LIGHTING at start-up (Source/winmain.cpp) and
         // stores 1 for a key that was not there yet, so the two say nothing about the player's choice while the mode
         // is guessed.
-        if (sModeGuessing && (id == kBlood || id == kLighting))
+        if (sModeGuessing && (id == kBlood || id == kLighting || id == kAimLead)) // reG2-3D (turn 838): AIM LEAD — an old profile's ON came from the old RE-G2 default
         {
             continue;
         }
@@ -3135,6 +3135,19 @@ void MigrateDefaults()
         return;
     }
     sDone = true;
+    // reG2-3D (turn 838): AIM LEAD is MODERN's alone now (the original game has no lead), so an old RE-G2 profile
+    // still carrying the old ON default loses it once; MODERN keeps it, and a later pick of ON stays.
+    if (gRegistry.Get_Screen_Setting("port_aimlead_838", 0) == 0)
+    {
+        gRegistry.Set_Screen_Setting("port_aimlead_838", 1);
+        // reG2-3D (turn 838): -1, not kClassic — a read of a missing key stores its default, which would pin a fresh
+        // profile to CLASSIC before the mode is guessed
+        if (gRegistry.Get_Screen_Setting("gl_preset", -1) == kReG2 &&
+            gRegistry.Get_Screen_Setting("port_aim_lead", 0) != 0)
+        {
+            gRegistry.Set_Screen_Setting("port_aim_lead", 0);
+        }
+    }
     if (gRegistry.Get_Screen_Setting("port_defaults_742", 0) != 0)
     {
         return;

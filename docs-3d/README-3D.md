@@ -8127,7 +8127,8 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
 - **Settings** (`settings.hpp/.cpp`, registry key in brackets): **AIM ASSIST** (`port_aim_assist`, OFF/ON, ON) — the
   pad's lock in `ResolveAimedPed`; `REG2_3D_NOAIMASSIST` still forces it off. **AIM ASSIST RANGE**
   (`port_aim_range`, CLOSE/NORMAL/FAR, NORMAL) — the lock/keep cone and reach × 0.7 / 1.0 / 1.4. **AIM LEAD**
-  (`port_aim_lead`, OFF/ON, ON) — the lead of the lock point. **AIM VIEW** (`port_aim_view`, OFF/ON, ON) — the shoulder
+  (`port_aim_lead`, OFF/ON, MODERN only — OFF in CLASSIC and RE-G2, turn 838: the original game has no lead) — the lead
+  of the lock point. **AIM VIEW** (`port_aim_view`, OFF/ON, ON) — the shoulder
   aim camera (`PollAimCam`). **3D SHOTS** (`port_shot_3d`, OFF/ON, ON). **BULLET MAGNET** (`port_bullet_magnet`, OFF/ON,
   ON; turn 837, after AIM LEAD) — a shot at the locked body turns onto it in flight and lives long enough to reach it.
   Requirements: the first, AIM VIEW and 3D SHOTS need 3D VIEW; RANGE, LEAD and BULLET MAGNET need AIM ASSIST.
@@ -8136,7 +8137,7 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   BLOOM, MODERN LIGHTING, TEXTURE FILTER, ANTI-ALIASING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS, AMBIENT OCCLUSION, FIRE
   EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL/FULL), MOTION BLUR, LIGHTING (DUSK/CYCLE/CYCLE), CLOCK, WEATHER (0/0/1),
   3D VIEW, CHASE CAMERA, DISTANCE AT SPEED, LOOK AHEAD, HUD STYLE, FONTS, MINIMAP (0/0/1), SPEEDOMETER, DAMAGE FLASH,
-  CROSSHAIR, RETICLE, AIM CAMERA, STRAFE ANIMATION, AIM ASSIST, AIM ASSIST RANGE (0/1/2), AIM LEAD, AIM VIEW, 3D SHOTS,
+  CROSSHAIR, RETICLE, AIM CAMERA, STRAFE ANIMATION, AIM ASSIST, AIM ASSIST RANGE (0/1/2), AIM LEAD (0/0/1), AIM VIEW, 3D SHOTS,
   CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVE ANYWHERE,
   AUTOSAVE, RETRY, FRENZY RESPAWN, KEEP BODIES (0/0/1), BIG POOLS (0/0/100), LONGER BLOOD (0/0/1), FOOTPRINTS (0/3/3),
   SCORCH MARKS, DEBRIS (0/1/2), BLAST CLOUD (0/2/4 RANDOM), RADIO DIAL. **RE-G2 is the port's own set** — what a fresh
@@ -8145,8 +8146,8 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   BLOOD ORIGINAL, DUSK, CLASSIC controls and HUD, ORIGINAL fonts, the classic reticle). `SetMode()` writes the whole column
   and re-reads the lighting; `Change(kPreset)` cycles the three (from CUSTOM left is CLASSIC, right MODERN);
   `ScreenDefault` takes the rows from the last mode (`PresetDefault`) — the guessed one (`LastPreset`) when `gl_preset` is
-  absent: MODERN where the settings are MODERN's, RE-G2 where they are the port's own, CLASSIC otherwise (`blood` and
-  `lighting` are left out of the guess: the original's own start-up stores 1 for them), and the guessed mode is then
+  absent: MODERN where the settings are MODERN's, RE-G2 where they are the port's own, CLASSIC otherwise (`blood`,
+  `lighting` and since turn 838 `aim lead` — an old RE-G2 default — are left out of the guess), and the guessed mode is then
   written whole. The GRAPHICS page has no PRESET; the first-run style page writes the same table, its right half RE-G2
   (`PortSettings::kReG2Style`). Values: r2_567 / r2_568 / r2_573 (helps), r2_572 "RE-G2".
 - **Pages**: CONTROLS — CONTROLS / AIMING / PAD groups, CHASE CAMERA only on CAMERA now; CAMERA — 3D VIEW then 2D
@@ -8344,3 +8345,15 @@ sessions; the ledger entry keeps its own number.
 - **Texts**: r2_574 "BULLET MAGNET", r2_575 / r2_576 its ON/OFF helps (4 built-in languages + the 7 `_ui.txt`).
 - **Test API**: `weapon <kind> [<ammo>]` (`frame3d.cpp` `ApiCommand`) — the player on foot gets that weapon (100 = the
   weapon's default ammo), for aiming tests; the first level starts unarmed.
+
+## Turn 838 — AIM LEAD is MODERN's alone
+
+- The user: "aim lead daj na off też w reG2, to nie jest część reG2". `kModeValues[]` row `kAimLead` 0/**0**/1 (was
+  0/1/1): CLASSIC and RE-G2 off, MODERN on; `port_bullet_magnet` stays 0/1/1.
+- A profile from the old default: `MigrateDefaults` marker `port_aimlead_838` (one write) — a stored `port_aim_lead`
+  other than 0 goes to 0 once when `gl_preset` reads RE-G2 (raw registry value; the read of a missing key stores its
+  default, so it is read with -1 — a kClassic default there pinned a fresh profile to CLASSIC before the guess);
+  MODERN's 1 stays, a later pick of ON stays.
+- The guess (`ModeMatches`, `sModeGuessing`) also skips `kAimLead` besides `blood`/`lighting`.
+- Measured (hidden runs, registry read after 22 s): fresh profile → `gl_preset` 1 (RE-G2), `port_aim_lead` 0; the old
+  RE-G2 profile (gl_preset 1, port_aim_lead 1) → 0 and the mode kept; MODERN (gl_preset 2, port_aim_lead 1) → 1.
