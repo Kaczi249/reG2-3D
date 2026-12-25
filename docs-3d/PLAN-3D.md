@@ -2855,3 +2855,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   różni się w 218 224 z 1.18 M texeli, krok koloru na szachownicy `145 158 241 233 233 233 233 255` → `145 159 255`).
   Krawędzie segmentów lakieru w `ColourAt`: wagi bilinearne wzmocnione smoothstepem 0.45..0.55 → kontur ~2 texele
   zamiast ~20 (Medicar: taśma mieszania czerwony↔kremowy 159 457 → 20 268 texeli, −87 %).
+- 840: R10 domknięte — szyba three-box czyta ścianę pod zwichrowanym z (`follow=True` w `screen_panel`) i wipery
+  tak samo (`add_wipers.screen_pt`); `--intersect` 58 → 52 par (car_040 10 → 4, tylko drzwi), `--overlaps` 357 →
+  367, `--slivers` 20 737 → 20 754 (nowe: koplanarne dolne wiersze szyby `car_glass`), carcheck 83/0 plan 0.9572
+  bez zmian; 24 modele (te z `windscreen_bow`). R6 zmierzone i odrzucone w wersji post-process (lampy +18 % głębi
+  ale plan 0.9557 i Medicar flagowany; sama strefa dla detali → tysiące par przecięć). Pełny wpis w
+  `docs-3d/CARS-PLAN.md`.

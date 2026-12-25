@@ -5554,8 +5554,12 @@ def add_wipers(points, material=TRIM, surface=None, warp=None):
         # vertex stands at z + warp(x, z) and its height is the wall's at the *unwarped* row, so a bowed screen's
         # blade lands on the pane and not on the wall behind it.
         def screen_pt(xx, zz):
-            yy = surface(zz, abs(xx))
-            return Vector((xx, yy, zz + (warp(xx, zz) if warp is not None else 0.0)))
+            # The blade reads the wall where the warped screen really is (the bow moves a corner's z, and the wall's
+            # y at that z is the higher rake of the ring that lands there) — the same reading its glass pane takes
+            # with `follow` (turn 838: without it the pane rose off the blades and the glass/trim audit caught them).
+            zz_w = zz + (warp(xx, zz) if warp is not None else 0.0)
+            yy = surface(zz_w, abs(xx))
+            return Vector((xx, yy, zz_w))
 
         axis = []
         for k in range(5):
@@ -7373,7 +7377,7 @@ def build_threebox():
 
             add_screen_glass_panel(greenhouse, section_of, z0, z1, allow_at, material, windscreen_warp,
                                    split=split, wide=wide, wall_columns=wall_columns, col_step=col_step,
-                                   offset=offset)
+                                   offset=offset, follow=True)
 
         def side_panel(z0, z1, side, material):
             margin, radius = pane_frame(z0, z1)

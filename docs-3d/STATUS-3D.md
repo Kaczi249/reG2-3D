@@ -29710,3 +29710,12 @@ rozdzielczości"). The 16x sheet of turn 834 showed the art as a mosaic of hard 
 - **In game** (hidden run, test stand, top-down): the Taxi's roof shows the checker band, the roof sign and the
   seam details as a smooth image on the flat gold body — no mosaic, no grid; the 8x and 16x views now look the
   same up close (the 16x edges are the crisper of the two).
+
+## Turn 840 — R10 fixed: the three-box windscreen reads the warped wall (and the wipers follow)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The three-box screen panel now passes `follow=True` (the pane takes
+its height at the warped z, where the cabin's ring really is) and `add_wipers` reads its surface at `zz + warp`
+too; car_040's 6 `car_glass/car_paint` pairs are gone. 24 models (measured `windscreen_bow`) rebuilt: `--intersect`
+58 → 52 pairs on 4 cars (40: 4 left, its doors), carcheck 83/0 (plan 0.9572), `--overlaps` 357 → 367 and
+`--slivers` 20 737 → 20 754 (new: coplanar glass bottom rows on 047/040/053). R6 measured and rejected in its
+post-process form (lamps +18 % deeper but plan 0.9557 / Medicar flagged; a details-only band broke intersections).

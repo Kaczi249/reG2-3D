@@ -173,15 +173,28 @@ Zostało (kolejność wg wartości):
   `car_bumper` 73, `car_trim` 60 (z czego pociągi 5,5 cm — sprzęgi), `car_chrome` 38. Skutek dzisiejszy: strefa
   8 % (4 cm) ściskana ~2× (`fit_sy` 0.48–0.56 na wszystkich autach). Krok: przesadzić te cztery klasy detali
   o ich własne wysunięcie (liczony per detal, nie per auto) i dopiero włączyć `keep_z = 1.0`; wtedy `fit` znika.
+  **Próba w t840 (post-process, cofnięta)**: (a) cała strefa `keep_z` poszerzona z `kmin=0.75` (lim dobierany tak,
+  by ściskać najwyżej 25 %) — lampy **głębsze o 18 %** (z-depth/height 0,396 → 0,468, 430 wysp), ale plan średnio
+  0.9572 → 0.9557, Medicar 34 **0.9233 → 0.8980 (flagowany)** — przesuwa się sylwetka kadłuba; (b) strefa miękka
+  **tylko dla detali** (`car_lamp/lamp_rear/bumper/chrome`) a kadłub po staremu — plan wraca do 0.9572, ale detale
+  ściskane inaczej niż kadłub **cięły lakier**: `--intersect` 58 → **kilka tysięcy** par (car_000 363, 004 677,
+  023 836). Wniosek: R6 to nie zmiana `fit`, tylko przesadzenie detali na styk stopy przy budowie (i wtedy
+  `keep_z = 1.0`).
 - **R7 — `hood_catwalk` dla dwukolorowych masek** (gradient RGB zamiast ciemnego rowka — 12 pontoonów;
   pomiar wymaga atlasów).
 - **R8 — `nose_warp_z`** (cofnięcie błotników w Z: `loft(warp_z=…)` wyłącza cięcie łuków, trzeba to rozdzielić).
 - **R9 — `parts.details` filtr refleksów** (odrzucać rozmyte plamy niskiego gradientu).
-- **R10 — car_040 (Maurice)**: 6 par `car_glass/car_paint` — dolny wiersz szyby pod kopułą kadłuba przy podszybiu
-  (jedyny nowy `--intersect` po t831). Próby w t833: `floor` w `add_screen_glass_panel` (podnoszenie dolnych
-  wierszy szyby do `tub_mesh_lid_y`) — **odrzucone**: dało 28/43/76/68/24 par na 031/039/042/070/082; głębsza
-  podstawa kabiny (`-0,022`) — 040 6 → 8 par plus 7/9 par `car_paint/car_trim` na 049/062. Do zrobienia od
-  właściwej strony: dolny wiersz szyby na podszybiu w `screen_panel` (albo `allow_at` przy krawędzi podszybia).
+- **R10 — ZROBIONE w t840** (car_040, 6 par `car_glass/car_paint`): przyczyna — ekran trzyboxowy czytał ścianę
+  kabiny na *niezwichrowanym* z wiersza (`follow=False`), a wiersz szyby ląduje po `windscreen_warp` o 2–3 cm
+  dalej, gdzie pierścień kabiny ma już wyższą wysokość (rake) — dolne narożniki szyby siedziały 3 mm pod kopułą
+  podszybia. Fix: `follow=True` w `screen_panel` (three-box) **plus** ten sam odczyt w `add_wipers`
+  (`screen_pt` czyta ścianę pod `zz + warp`). Efekt: 040 `--intersect` 10 → **4** (tylko pary drzwi — bazowe),
+  049/062/046 czysto. Koszt (zmierzone): `--overlaps` 357 → **367** (047 +7, 040 +2, 053 +1 — wszystkie
+  `car_glass`, dolne wiersze szyby pokrywają się koplanarnie), `--slivers` 20 737 → **20 754** (+17).
+  Zmieniło się 24 modele (te z mierzonym `windscreen_bow`).
+  Próby w t833 (odrzucone): `floor` w `add_screen_glass_panel` (podnoszenie dolnych wierszy szyby do
+  `tub_mesh_lid_y`) dało 28/43/76/68/24 par na 031/039/042/070/082; głębsza podstawa kabiny (`-0,022`) —
+  040 6 → 8 par plus 7/9 par `car_paint/car_trim` na 049/062.
 
 **Nie ruszać bez nowego pomiaru** (sprawdzone w t827): dalsze bloby `parts.details` ponad obecne 1–2/auto — to
 refleksy sztuki (chrom tnący lakier: 24/10/10 par na 060/067/068); lusterka z `parts.mirrors` 1:1 (szerokości do
@@ -12395,5 +12408,35 @@ keep the history clean and the t835 commit already carries the work (this file a
 83 / 0 (plan mean 0.9572), `--doors` clean, overhang 0/83, `--doubles` 0, `--overlaps` 357, `--intersect` 58 pairs
 on 4 cars (unchanged: 17, 22, 30, 40), `--slivers` 20 629 → **20 737** (+108, all `car_trim`: the shell's wide thin
 floor/ceiling quads — the same kind of quad the other bodies' interiors already contribute).
+
+
+
+### Turn 840 — R10 fixed: the three-box windscreen reads the warped wall (and the wipers follow)
+
+The last open intersection of the review list (R10, car_040 Maurice: 6 `car_glass/car_paint` pairs).
+
+**Cause.** The three-box screen panel (`screen_panel` in build_threebox) called `add_screen_glass_panel` with
+`follow=False`: its vertices took the wall height at the row's *unwarped* z and then were shifted in z by
+`windscreen_warp` (the measured bow). In world space those rows land a couple of centimetres further back, where the
+cabin's rings already stand higher on the rake — so the glass's bottom corners sat ~3 mm *under* the cowl dome.
+Measured on 040: the paint triangle (0.127..0.143, y 0.2503..0.2516, z -0.081..-0.064) against the pane's lifted
+vertex (0.1116, 0.2523, -0.0903) sitting on the loft's own surface point.
+
+**Fix.** `follow=True` for the three-box screen panel (the pane reads `wall_polyline` at the warped z, as the
+cab-box and tractor screens already did) **and** the same reading in `add_wipers`: `screen_pt` now evaluates the
+blade's surface at `zz + warp(xx, zz)` - without that the blades stayed on the old wall and cut the raised pane
+(48/50/60 `car_glass/car_trim` pairs on 040/049/062 measured in between).
+
+**Measured, 24 models rebuilt (the ones with a measured `windscreen_bow`).** `--intersect` 58 -> **52 pairs on 4
+cars** (17: 16, 22: 16, 30: 16, 40: **4** = only its door pairs); 046/049/062 clean; `carcheck.py` 83 / 0 (plan mean
+0.9572, min 0.9047, max 0.9886 - unchanged); `--doors` clean; overhang 0/83; footprint 0/83; `--doubles` 0;
+`--overlaps` 357 -> **367** (047 +7, 040 +2, 053 +1, all `car_glass` - the pane's bottom rows lie coplanar with each
+other) and `--slivers` 20 737 -> **20 754** (+17; 047 +14, 040 +7). Fleet 553 930 triangles / 459 081 vertices.
+
+**R6 also measured, not kept** (see the plan): widening the fit band to cap the press at 25 % made the lamps 18 %
+deeper in z (0.396 -> 0.468) but dropped the plan mean to 0.9557 and flagged the Medicar (0.9233 -> 0.8980);
+applying that band to the end-detail materials only kept the plan but broke intersections (thousands of pairs:
+car_000 363, 004 677, 023 836). The fit cannot be fixed in the post-process - the end details must be placed flush
+at build time.
 
 
