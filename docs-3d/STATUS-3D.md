@@ -28835,3 +28835,51 @@ behind the doorway, so they still swing as a flank door — a hatch-lid motion n
 (b) Stretch Limousine 32's rear-door glass still stops short of the doorway (its cabin band comes from the table's
 window offsets and ends at z ≈ 0.44 while the measured doorway runs to 0.558). (c) The Karma Bus's small angles
 (10.7° / 29.5°) come from the sprite's last frame; in game they read as a crack, as drawn.
+
+## Turn 815 — the bodies welded and smoothed (one mesh per material, hard edges by angle), and the measurements for the rest of the car overhaul
+
+**The ask** (the user): rebuild all models so the body matches the door positions (no door on the bonnet or boot),
+overhaul the bodies (merge and smooth them), make the inside hollow, continue the remaining car-quality plan items,
+and curve the front of the cabin (the windscreen) into the arc the sprites draw, from the measured screen curvature
+and rake. This turn does the merge/smooth pass over the whole fleet and measures the other four.
+
+**What was wrong.** `V()` in `tools/models/blender/build_car.py` makes a fresh vertex on every call, so the pieces
+of one material that meet at the same point (the loft's rings, wings against the hull, the bonnet against the nose
+band) stood on two vertices and shaded as two surfaces: car 47 (Meteor) had 2 163 `car_paint` vertices for 1 387
+positions and 1 108 positions carrying more than one normal — a hard shading step on every seam, visible in a 3/4
+view with vertex normals.
+
+**The fix.**
+- `weld_body()` in `build_car.py` (after `bake_plan_uv`, before `check_mesh`): welds the vertices that share a
+  position and a material (`bmesh.ops.weld_verts`); a vertex whose faces are of two materials stays (the glTF export
+  splits primitives by material anyway).
+- `me.set_sharp_from_angle(angle=math.radians(40.0))` after `bm.to_mesh(me)`: an edge between two smooth faces is
+  hard only where the surface really creases (a shoulder step, an arch lip); the loft's arcs turn a few degrees a
+  ring, so they shade smooth, and panels built flat (`quad`, `box`) keep their flat faces. The build log prints the
+  welded count.
+
+**Measured.**
+- Car 47: vertices 6 084 → 4 798, `car_paint` 2 163 → 1 865, positions with more than one normal 1 108 → **785**
+  (paint 302 → 209, trim 354 → 312); non-manifold-vertex edges unchanged (1 299 → 1 297). Rendered with the file's
+  own vertex normals the bonnet and the flank are one continuous surface where before the seams showed.
+- All 83 models rebuilt (welded 76..3 257 vertices each); fleet vertices 450 476 → **404 362** (−10.2 %).
+- Audits unchanged and clean: `carcheck.py` 83/0, `audit_car_models.py --doors` clean, overhangs 0/83,
+  `--doubles` 0, `--intersect` 0, `--overlaps` 339.
+
+**Measured for the rest of the overhaul** (the next turns' numbers, taken this turn):
+- **Doors against the cabin band.** Door span vs the measured cabin band (`measured_cabin_z`): 24 side doors reach
+  past the band; by more than 3 cm only **26 Hot Dog Dummy 3** (0.140 of the length past the cowl) and **85 Hot Dog
+  Dummy 4** (0.139) — both draw sprite 20 (the Hot Dog Van's) scaled to their own table size, but their cabin band
+  was measured on their own rescaled art (windscreen at 0.34 of the length where the shared sprite has it at 0.16),
+  so the doors landed over the bonnet. Everything else is ≤ 0.031 (Wellard, Beamer, Land Roamer: the A-pillar foot);
+  the trains (59) and the rear-face doors are not on the flank band by design; the Schmidt's 4 lift doors are the
+  canopy quadrants (the tail cone past them is the canopy, not the boot).
+- **Interior behind the doors.** Present in `build_threebox` (`interior_piece`/`door_interior`), `build_onebox`,
+  `build_cabbox` and `build_beetle`; missing in the tractors 63 / 64 (no `door_interior` call in `build_tractor` —
+  an open door looks through the cab) and the Tank 54 (its two hatches).
+- **Windscreen curvature.** `glass.windscreen_bow` is loud on 83 Furore GT 5.75 px, 47 Meteor 5.5, 48 Meteor 5.0,
+  49 Hachura 4.75, 40 Maurice 4.38, 53 Michelli 3.75, 62 Trance-Am 3.5, 37 Miara 2.62, 46 Stinger 2.38; the band's
+  own taper `half_front` → `half_rear` narrows the screen toward the cowl (83: 0.238 → 0.704, 47: 0.336 → 0.633).
+  `screen_bow_warp` bends the front edge with a quartic and `cabin_top_scale_at` tapers the lid linearly, so from
+  above the screen reads as a V/wedge instead of the sprite's arc — the arc plan for the windscreen rows is the
+  next step.

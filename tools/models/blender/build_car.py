@@ -3904,6 +3904,72 @@ def add_roof_lobe(cx, half, height, z0, z1, y_base, material, rows=13, top_scale
         loft_dome(st, lambda *_: material, section_of=sec, offset_x=cx, cap_material=material)
 
 
+def add_bonnet_fenders(deck_y, flank_x, lid_y, z0, z1, x_inner, axle_z, rise_base, rise_peak, proud_min=0.0006,
+                       proud_max=0.013, rows=9, sink=0.050, wall=4):
+    """The two wings beside a bonnet (the Medicar's and the Cop Car's, turn 813): the sprite draws its flank colour
+    in the plan on either side of the bonnet — the tops of the front wings seen from above — so the model swells
+    the body's shoulder there into a pair of wings: each rises out of the bonnet at `x_inner`, crests above the
+    bonnet's own lid (`rise_base` at the ends, `rise_peak` over the axle) and falls away down the body's own flank.
+    `flank_x(z, y)` is that flank's half width and `deck_y(x, z)` the bonnet's lid: the wing's outer face rides
+    `proud` over the flank, so it merges into it with no step, and its top is PAINT under `forced_plan_uv` — the
+    sprite's own drawing of the wing paints it."""
+    if skipped("fenders"):
+        return
+    span = max(abs(z0 - axle_z), abs(z1 - axle_z), 1e-3)
+
+    def station_fit(z):
+        bump = max(0.0, math.cos(min(abs(z - axle_z) / span, 1.0) * math.pi * 0.5)) ** 0.6
+        deck = deck_y(x_inner, z)
+        y_top = deck + rise_peak * bump - rise_base * (1.0 - bump)
+        y_low = deck - sink
+        p = proud_min + (proud_max - proud_min) * bump
+
+        edge = lid_y(z)
+
+        def x_out(y):
+            fade = clamp((y - y_low) / max(edge - y_low, 1e-5), 0.0, 1.0)
+            return max(0.03, flank_x(z, y) + proud_min + (p - proud_min) * fade ** 1.5)
+
+        return y_low, y_top, x_out
+
+    def ring(z, side, cx):
+        y_low, y_top, x_out = station_fit(z)
+        r_out = min(0.012, max(0.005, (x_out(y_top) - x_inner) * 0.30))
+        pts = []
+        xc = x_out(y_top - r_out)
+        for i in range(wall + 1):
+            y = lerp(y_low, y_top - r_out, i / float(wall))
+            pts.append((x_out(y), y))
+        for k in (1, 2):
+            a = math.pi * 0.5 * k / 3.0
+            pts.append((xc - r_out + r_out * math.cos(a), y_top - r_out + r_out * math.sin(a)))
+        pts.append((x_inner, y_top))
+        pts.append((x_inner, y_low))
+        out = []
+        n = len(pts)
+        for i, (x, y) in enumerate(pts):
+            xp, yp = pts[(i - 1) % n]
+            xn, yn = pts[(i + 1) % n]
+            tx, ty = xn - xp, yn - yp
+            ln = math.hypot(tx, ty) or 1.0
+            out.append(((side * x - cx, y), (side * ty / ln, -side * tx / ln, 0.0), -1))
+        return out
+
+    for side in (-1.0, 1.0):
+        st = []
+        for i in range(rows):
+            z = lerp(z0, z1, i / float(rows - 1))
+            y_low, y_top, x_out = station_fit(z)
+            cx = side * (x_inner + x_out(y_top)) * 0.5
+            st.append((z, (x_out(y_top) - x_inner) * 0.5, y_low, y_top, 0.86))
+        rings = iter([ring(z, side, side * (x_inner + station_fit(z)[2](station_fit(z)[1])) * 0.5)
+                      for z, _h, _yb, _yt, _ts in st])
+        with forced_plan_uv():
+            loft_dome(st, lambda *_: PAINT, cap_material=PAINT,
+                      section_of=lambda half, yb, yt, ts: next(rings),
+                      centre_of=lambda z, _s=side: _s * (x_inner + station_fit(z)[2](station_fit(z)[1])) * 0.5)
+
+
 def add_flank_badge(flank, side, z, z_len, y, y_len, material, proud=0.0035, thick=0.008):
     """A slim plate standing a hair proud of the flank and following it: the flank narrows towards the nose, the tail
     and the roof line, so a straight box touches the paint at its centre and hangs in the air at both ends."""
@@ -8299,6 +8365,12 @@ def build_threebox():
                 sys.stderr.write("LIP z %.4f half %.4f wall_top %.4f tub_h %.4f\n" % (
                     _z, half_width_at(_z), tub_wall_top(_z), tub_h(_z)))
         add_arch_lips(tub_flank, arches, width, flank_plain=tub_flank_plain)
+        if style == "police":
+            # Turn 813 (the user): the Cop Car's bonnet gets the same wings the Medicar's has — the sprite draws the
+            # dark blue flank colour in the plan on either side of the white bonnet, the tops of the front wings.
+            add_bonnet_fenders(tub_mesh_lid_y, lambda z, y: tub_flank(z, min(y, tub_wall_top(z))), tub_wall_top,
+                               stations_z[0] + length * 0.010, windscreen_base - length * 0.012,
+                               width * 0.292, z_front_wheel, 0.002, 0.024)
     if not pontoon_body:
         add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top,
                          skip_front=fendered_front)
@@ -9203,6 +9275,12 @@ def build_onebox(bus_style=True):
             add_rocker_strip(flank, stations_z[0] + length * 0.05, stations_z[-1] - length * 0.02,
                              base + (car_height - base) * 0.38, 0.014, material=CHROME, offset=0.0026,
                              steps=24, zs=[r[0] for r in (box_used or ())])
+            add_bonnet_fenders(
+                lambda x, z: wall_y_at(wall_polyline(box_used or stations, box_section_of, z), x),
+                lambda z, y: flank(z, min(y, wall_polyline(box_used or stations, box_section_of, z)[-2][1])),
+                lambda z: wall_polyline(box_used or stations, box_section_of, z)[-2][1],
+                stations_z[0] + length * 0.010, -length * 0.5 + bonnet * length - length * 0.012,
+                width * 0.292, z_front_wheel, 0.002, 0.030)
         door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
         add_door_handles(door_flank, belt - (belt - base) * 0.16, door_offset=0.013)
         # The gap at each door's ends, on the body's own flank: a van or a bus carried handles with no line saying
@@ -11471,6 +11549,40 @@ def bake_plan_uv():
 bake_plan_uv()
 stage_done("uv")
 
+
+def weld_body(dist=1e-5):
+    """Scala karoserię w jedną siatkę (turn 815): `V()` daje każdemu kawałkowi własne wierzchołki, więc stykające się
+    kawałki jednego materiału (pasy nadwozia, błotniki, pokrywa, pas przedni) stoją na dwóch wierzchołkach w tym
+    samym punkcie i cieniują się jak dwie osobne powierzchnie — na łączeniu widać próg. Zespawanie wierzchołków o
+    tym samym położeniu i tym samym materiale (wierzchołek na styku dwóch materiałów zostaje: eksporter i tak
+    rozdziela prymitywy po materiale) scala je w jeden ciągły płat, a jego normalne są uśredniane. Zwraca liczbę
+    zespawnych wierzchołków."""
+    cell = 1.0 / dist
+    groups = {}
+    for v in bm.verts:
+        mats = {f.material_index for f in v.link_faces}
+        if len(mats) != 1:
+            continue
+        key = (next(iter(mats)), round(v.co.x * cell), round(v.co.y * cell), round(v.co.z * cell))
+        groups.setdefault(key, []).append(v)
+    welded = 0
+    for vs in groups.values():
+        if len(vs) < 2:
+            continue
+        target = vs[0]
+        bmesh.ops.weld_verts(bm, targetmap={v: target for v in vs[1:]})
+        welded += len(vs) - 1
+    if welded:
+        bm.verts.ensure_lookup_table()
+        bm.edges.ensure_lookup_table()
+        bm.faces.ensure_lookup_table()
+    return welded
+
+
+welded_n = weld_body()
+stage_done("weld")
+
+
 def check_mesh():
     """The finished mesh against the invariants the exporter and the renderer rely on. Raises on what would corrupt
     the file or the draw ranges (an empty mesh, non-finite coordinates, a face on a material slot that does not
@@ -11493,6 +11605,10 @@ stage_done("check")
 me = bpy.data.meshes.new("Car")
 bm.to_mesh(me)
 bm.free()
+# The other half of the weld pass: a smooth face shades by its vertex normals, so an edge between two smooth faces is
+# hard only where the surface really creases (a shoulder step, a wheel-arch lip); panels built flat (`quad`/`box`)
+# keep their own flat faces. 40 degrees: the loft's arcs turn a few degrees a ring, its creases far more.
+me.set_sharp_from_angle(angle=math.radians(40.0))
 
 for name in MATERIALS:
     me.materials.append(bpy.data.materials[name])
@@ -11513,8 +11629,9 @@ except Exception as error:
 if "FINISHED" not in (result or ()) or not os.path.isfile(glb_out) or os.path.getsize(glb_out) == 0:
     raise SystemExit("%s: glTF export wrote nothing to %s (%s)" % (spec_path, glb_out, result))
 stage_done("export")
-print("built %s (%s/%s, %s) -> %s (%d faces, %d verts, zero-area %d, boundary %d, non-manifold %d)" % (
-    spec_path, kind, style, spec.get("name", ""), glb_out, faces_n, verts_n, zero_area, boundary, non_manifold))
+print("built %s (%s/%s, %s) -> %s (%d faces, %d verts, zero-area %d, boundary %d, non-manifold %d, welded %d)" % (
+    spec_path, kind, style, spec.get("name", ""), glb_out, faces_n, verts_n, zero_area, boundary, non_manifold,
+    welded_n))
 if _BUILD_STATS is not None:
     print("stats %s: %s (total %.2f s)" % (
         spec.get("name", ""), ", ".join("%s %.3f" % (name, secs) for name, secs in _BUILD_STATS),

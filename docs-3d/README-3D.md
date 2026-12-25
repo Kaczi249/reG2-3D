@@ -3781,6 +3781,18 @@ from and what the renderer plays:
   the train's panels are slide panels and travel along the flank instead of swinging into the platform.
 * `tools/models/modelsheet.py` applies the same three motions in its `--doors` sheets.
 
+### The body welded and smoothed (turn 815)
+
+`V()` in `tools/models/blender/build_car.py` gives every piece its own vertices, so pieces of the same material that
+meet at the same point (the loft's rings, the wings and the hull, the bonnet and the nose band) stood on two vertices
+and shaded as two surfaces — a hard step along every seam (car 47: 2 163 paint vertices for 1 387 positions, 1 108
+positions carrying more than one normal). `weld_body()` (before `check_mesh()`) welds vertices at the same position
+in the same material (a vertex shared by two materials stays: the glTF export splits primitives by material anyway)
+and `me.set_sharp_from_angle(40°)` makes an edge between two smooth faces hard only where the surface really creases
+(a shoulder step, an arch lip); panels built flat (`quad`/`box`) keep their own flat faces. Car 47: 6 084 → 4 798
+vertices, 1 108 → 785 hard-seam positions; fleet 450 476 → 404 362 vertices (−10.2 %). The audit counts are
+unchanged (carcheck 83/0, `--doors` clean, overhangs 0, `--intersect` 0, `--overlaps` 339, `--doubles` 0).
+
 ### The sprite edge as the car side ("rim", turn 121)
 
 The car sprite is not a flat plan: the artist drew the body seen almost from above, so **the last few

@@ -2677,3 +2677,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   67 z 83 modeli przebudowanych; audyty: `carcheck` 0 flag, `--doors` czysto, `--intersect` 0, `--overlaps` 339,
   slivers 20 318 → 20 248; build + ukryty bieg OK. Otwarte: 54 (2 włazy — sprite rysuje tylko otwarcie w środku
   sylwetki), szyba tylnych drzwi 32 (kabina z tabeli kończy się na 0.44).
+- 815: karoserie — `weld_body()` w `build_car.py` (zespawanie wierzchołków o tym samym położeniu i materiale przed
+  eksportem) + `me.set_sharp_from_angle(40°)` (gładka powierzchnia gładka po całości, krawędź twarda tylko tam, gdzie
+  geometria naprawdę się łamie; panele z `quad`/`box` zostają płaskie). 47 Meteor: wierzchołki 6084 → 4798
+  (paint 2163 → 1865), pozycje z twardym szwem 1108 → 785; krawędzie nie-wielokrotne 1299 → 1297. Wszystkie 83 modele
+  przebudowane; audyty bez zmian (carcheck 83/0, `--doors` czysto, overhang 0, `--intersect` 0, `--overlaps` 339).
+  Zmierzone pod następny krok: drzwi poza pasem kabiny (> 3 cm) tylko 26 (0.140) i 85 (0.139) — wozy „dummy”
+  ze sprite’a 20 mierzone własną skalą; wnętrza za drzwiami brakuje w ciągnikach (63, 64) i w czołgu (54);
+  `windscreen_bow` do 5.75 px (83, 47, 48, 49, 40, 53, 62) — obecnie łuk to czwarta potęga + liniowy trapez.
