@@ -1761,14 +1761,15 @@ s32 MsaaIndex()
     return MsaaIndex(Screen(kAntiAliasing));
 }
 
-// MODE (the GAME page's first row, turn 806; the old GRAPHICS PRESET): the port's setup in one switch — CLASSIC, the
-// original game, or MODERN, everything the port adds. It shows CUSTOM when the settings match neither.
+// reG2-3D (turn 810): MODE (the GAME page's first row; the old GRAPHICS PRESET): the port's setup in one switch —
+// CLASSIC, the original game, or MODERN, everything the port adds. It shows CUSTOM when the settings match neither.
 enum Preset
 {
     kClassic,
     kEnhanced,
     kCustom,
 };
+// reG2-3D (turn 810): MODE's values — MODERN where the old preset said ENHANCED
 const wchar_t* const kPresetNames[] = {L"CLASSIC", L"MODERN", L"CUSTOM"};
 
 struct PresetValue
@@ -1890,6 +1891,7 @@ Preset CurrentPreset()
         {
             i++;
         }
+        // reG2-3D (turn 810): the whole MODE table has to match, not just the preset's graphics rows
         if (i == kNumModeValues)
         {
             return static_cast<Preset>(preset);
@@ -3574,7 +3576,7 @@ void Change(Id id, s32 delta)
             break;
         case kPreset:
         {
-            // CLASSIC and MODERN in turn; from CUSTOM, left gives CLASSIC and right MODERN.
+            // reG2-3D (turn 810): CLASSIC and MODERN in turn; from CUSTOM, left gives CLASSIC and right MODERN.
             const Preset current = CurrentPreset();
             const s32 preset = current == kCustom ? (delta < 0 ? kClassic : kEnhanced) : (current == kClassic ? kEnhanced : kClassic);
             // reG2-3D (turn 806): the whole MODE table (the preset plus the 3D view's aim settings and CONTROLS); the
@@ -3596,7 +3598,7 @@ void Change(Id id, s32 delta)
                     gRegistry.Set_Screen_Setting(ScreenName(kModeValues[i].mId), PresetTarget(kModeValues[i], preset));
                 }
             }
-            sTwinStick = -1; // CONTROLS is in the table: read it again
+            sTwinStick = -1; // reG2-3D (turn 810): CONTROLS is in the MODE table, read it again
             gRegistry.Set_Screen_Setting("gl_preset", preset);
             ApplyRenderOptions();
             break;
@@ -3753,6 +3755,7 @@ void Change(Id id, s32 delta)
             Init_FrameRateLightingAndExplodingScores();
             break;
         case kDayLength:
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the cycle's hour is kept across a length change
             PortDayNight::KeepHour();
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(DayLength() + delta, kMinDayLength, kMaxDayLength));
             break;
