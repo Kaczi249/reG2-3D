@@ -8686,3 +8686,14 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   street: 2 beam slots active, lamp shadows 0.70 → 0.95–1.02 ms of CPU command time (+0.27 ms a frame), fps 144
   with and without, no `amdgpu ring gfx timeout` in the runs.
 - `REG2_3D_HEADLAMPDBG=1`: `[headlampdbg]` per 60th beam light — matched / no lamp, nearest lamp distance, z.
+
+### Turn 864 — a window is never a decoration (car_livery.cpp, Analyze)
+
+- a window = the `isClassGlass` detail component that runs across the body (4-connected, ≥ 40 px, a row ≥ 35 % of
+  the body's width); its pixels lose the detail bit and take the panel's lacquer (`mFillLabel`), so the sprite's
+  window art no longer lands on the bonnet/roof/cockpit paint faces (the model's own glass faces keep their tint).
+  Measured: detail 58 442 → 54 033 (−4 409, 21 sprites; Pickup 36 −389, Beamer 5 −386, Arachnid 38 −372, Maurice 35
+  −372, Morton 34 −356, T-Rex 51 −323, Miara 32 −308, Meteor 41 −263, Michelli 47 −240, Tank 48 −215, Minx 12 −203,
+  Eddy 13 −175, Truck Cab 57 −105, Taxi 50 −127, Minx… B-Taxi Xpress 56 −83, GT-A1 17 −135, Pacifier 3 −269).
+- not ignored on purpose: small glass-class fittings (the Fire Truck's hose reel 104 px / 29 % of the body width,
+  the vans' grilles) stay art — ignoring every glass-class pixel speckled the reel's lacquer.

@@ -2991,3 +2991,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   nowe `wing_fade_rows()` daje stacje co 2,2 cm tam, gdzie skrzydło wraca do zwykłego przekroju (Medicar
   `MEDICAR_WING_FADE = 0.36`, Cop Car `WING_FADE = 0.22`) zamiast 11 rzędów z t824. Medicar 34 5 645 -> 5 442
   twarzy, Cop Car 12 6 098 -> 6 040; carcheck 83/0, plan 0.924 / 0.961, `--slivers` 166 -> 161 i 340 -> 353.
+- 864: szyba nigdy nie jest dekoracją — komponent klasy szkła biegnący przez karoserię (4-spójny, ≥ 40 px, wiersz
+  ≥ 35 % szerokości nadwozia) traci bit detalu i dostaje lakier panelu; detal 58 442 -> 54 033 (-4 409, 21 aut).
+  Odrzucone: ignorowanie każdego piksela klasy szkła (7 146 px) — model czyta szare elementy (kołowrót Fire Trucka
+  104 px / 29 %, kratki vanów) jako szkło i lakier wychodził w kropki.

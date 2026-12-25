@@ -30459,3 +30459,36 @@ The user: "maska jest strasznie pofałdowana i lakier się krzywo rozchodzi, trz
 models, 748 581 triangles, 0 failed`. Offline renders with the Medicar's own sprite sheet (sprite 29): the cream
 bonnet / red wing boundary is a straight line and the bonnet shades as a dome with the two valleys — the committed
 build showed the lumpy patches and the wavy boundary.
+
+## Turn 864 — a window is not a decoration: the sprite's glass bands are ignored, the model's own panes show
+
+**The user's direction.** "Dalej jakieś artefakty, szyb nie nakładaj jako lakieru, ignoruj je jako dekorację,
+samochody mają własne panele szyb."
+
+**What the shader already does** (`port/3D/shader/models.frag.glsl`, the `glassFace` block): a car's own glass faces
+keep the glass material's smoked tint and never read the sheet — only a canopy's dome (`glassArt`) wears the plan's
+glass band. So the sprite's window pixels reached the bodywork only as plan detail on the **paint** faces beside and
+beyond the pane: sharpened window art on the bonnet, the roof and the cockpit (the Pickup's cab, the Tank's, the
+Beamer's cockpit, the Minx's cab, 7 159 glass-class detail pixels over the fleet, all material class 1).
+
+**The change** (`car_livery.cpp`, `Analyze`, a final pass after the shares and the region picks): a window is the
+glass-class detail component (`isClassGlass`) that runs across the body — 4-connected, at least 40 pixels and a row
+at least 35 % of the body's width (`bx1 - bx0 + 1`). Its pixels lose the detail bit and take the panel's own lacquer
+(`mLabel = mFillLabel`, `mPaint = 255`), the same fill the silhouette ring uses. The lavatory… the lacquer of the
+panel continues under the pane; the model's glass handles the window.
+
+**Measured** (77 sprites, the standalone harness over the class maps, verified equal to the rebuilt game dump on
+sprite 36: 423 detail / 1 634 paint pixels): detail **58 442 → 54 033** (−4 409 over 21 sprites): Beamer 5 −386,
+Pickup 36 −389, Arachnid 38 −372, Maurice 35 −372, Morton 34 −356, T-Rex 51 −323, Miara 32 −308, Hachura 43 −128,
+Minx 12 −203, Tank 48 −215, Furore GT 76 −63, Michelli Roadster 47 −240, Meteor 41 −263, Taxi 50 −127,
+Taxi Xpress 56 −83, Truck Cab 57 −105, Eddy 13 −175, Bug 8 −47, GT-A1 17 −135, Pacifier 3 −269, Benson 40 −51,
+Armed Land Roamer 19 −68.
+
+**Rejected (measured)**: ignoring every `isClassGlass` pixel — 7 146 px, but the material model reads small grey
+fittings as glass too: the Fire Truck's hose reel (104 px, its widest row 29 % of the body's width) and the vans'
+grilles. Without the size/span gate the Fire Truck's reel came out as speckled lacquer with a dotted ring of the
+pixels the mask missed. The gate leaves them as art.
+
+**Open**: the ignored area carries the panel's lacquer; under a canopy's dome pane that reads as darkened body
+paint. If the user wants the flat glass tint (the sprite's glass colour) there instead, it is a reserved label in
+`mLabel` plus a `ColourAt` branch — measured next to the current result.

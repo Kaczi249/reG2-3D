@@ -2056,6 +2056,92 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             out.mPaint[at] = 255;
         }
     }
+    // Turn 864: a window is not a decoration. The models wear their own glass panels (models.frag.glsl: only a
+    // canopy's dome samples the plan, every other glass face keeps the material's tint), so the sprite's window
+    // pixels were sharpened art landing on the bonnet and roof faces beside and beyond the pane — the Pickup's
+    // cab, the Tank's, the Beamer's cockpit, the Minx's. Ignore the window: no detail, the panel's own lacquer
+    // under the pane (the same fill label the silhouette ring uses). A window is the glass-class connected
+    // component that runs across the body (at least 40 pixels, a row at least 35 % of the body's width): the
+    // class map also reads small grey fittings as glass (the Fire Truck's hose reel, the vans' grilles), which are
+    // art and stay. After the region picks and shares, which must still read the real labels.
+    {
+        const int bodyW = bx1 - bx0 + 1;
+        std::vector<unsigned char> seen(count, 0);
+        std::vector<int> members;
+        members.reserve(256);
+        std::vector<int> span(count, 0);
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                const size_t seed = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                if (seen[seed] || out.mDetail[seed] == 0 || out.mLabel[seed] < segmentCount ||
+                    !isClassGlass(seed))
+                {
+                    continue;
+                }
+                members.clear();
+                members.push_back(static_cast<int>(seed));
+                seen[seed] = 1;
+                for (size_t head = 0; head < members.size(); head++)
+                {
+                    const int at = members[head];
+                    const int ax = at % w;
+                    const int ay = at / w;
+                    const int nx[4] = {ax - 1, ax + 1, ax, ax};
+                    const int ny[4] = {ay, ay, ay - 1, ay + 1};
+                    for (int k = 0; k < 4; k++)
+                    {
+                        if (nx[k] < 0 || nx[k] >= w || ny[k] < 0 || ny[k] >= h)
+                        {
+                            continue;
+                        }
+                        const size_t nb =
+                            static_cast<size_t>(ny[k]) * static_cast<size_t>(w) + static_cast<size_t>(nx[k]);
+                        if (seen[nb] || out.mDetail[nb] == 0 || out.mLabel[nb] < segmentCount ||
+                            !isClassGlass(nb))
+                        {
+                            continue;
+                        }
+                        seen[nb] = 1;
+                        members.push_back(static_cast<int>(nb));
+                    }
+                }
+                if (members.size() < 40)
+                {
+                    continue;
+                }
+                int widest = 0;
+                for (size_t m = 0; m < members.size(); m++)
+                {
+                    const int row = members[m] / w;
+                    const int run = ++span[static_cast<size_t>(row)];
+                    if (run > widest)
+                    {
+                        widest = run;
+                    }
+                }
+                for (size_t m = 0; m < members.size(); m++)
+                {
+                    span[static_cast<size_t>(members[m] / w)] = 0;
+                }
+                if (widest * 100 < 35 * bodyW)
+                {
+                    continue;
+                }
+                for (size_t m = 0; m < members.size(); m++)
+                {
+                    const size_t at = static_cast<size_t>(members[m]);
+                    if (out.mFillLabel[at] < segmentCount)
+                    {
+                        out.mDetail[at] = 0;
+                        out.mLabel[at] = out.mFillLabel[at];
+                        out.mPaint[at] = 255;
+                    }
+                }
+            }
+        }
+    }
     return true;
 }
 
