@@ -3085,3 +3085,17 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
 - 884: `--overlaps` 373 → **131** (−242): tył vana — szew/klamki/listwa pasa (12 aut, 190 par, każdy detal 1 mm
   dalej od tyłu) i dach lodziarni 027 (52 pary, gałki +1/1,6/2,2 mm); 12 modeli, tri bez zmian, carcheck 83/0,
   plan 0,9574, `--intersect` 0, `--slivers` 20 516, `--doubles` 0.
+- 885: włosy. (1) `hair_cap()` — wysokości rzędów z easem `ty = 1 − (1 − t)^1.25`: sekcje czerepu maleją szybko
+  (0.433·s przy 0.0302 → 0.14·s przy 0.0337), a równo rozłożone rzędy zostawiały jeden czworokąt na całą kopułę,
+  którego cięciwa wcinała się do 1 mm w skórę z tyłu — na długiej fryzurze (hair 1) skóra prześwitywała w koronie
+  (+0.79 mm na 21 komórkach siatki 1 mm → −0.40 mm, 0 komórek; wszystkie fryzury mają teraz ≥ 0.4 mm zapasu).
+  (2) nowy `hairline_curve(points)` — monotoniczny spline Hermite'a (Fritsch-Carlson) przez punkty kontrolne;
+  `_RECEDE_EDGE` (bohater, hair 9) na 11 punktach: 13.0 płasko do 24°, szczyt 19.6 przy 56°, 3.0 przy 82°, kark −17.0
+  — zaokrąglony zakole zamiast cięcia V (stara linia: 20.7 przy 52°, 8.8 przy 68°, 1.6 przy 75°).
+  (3) hair 8 (mop): linia włosów 0.0156 / 0.0086 / −0.0040 / −0.0250 (było 0.0138 / 0.0042 / −0.0080 / −0.0275),
+  grzywka 0.0062 → 0.0042 (z taperem 0.0024), zamek przy skroni 12 → 7 mm: grzywka kończy się 1.3 mm nad brwią,
+  brwi znów widać. (4) hair 5 (kucyk): boczne pasma przy głównym (x 0.0056 / 0.0100 / 0.0114 / 0.0092, promienie
+  0.0026 / 0.0036 / 0.0028 / 0.0009), główne 0.0066 / 0.0062 / 0.0048 — kucyk to jedna kępa, nie trzy zęby.
+  Pomiar: trójkąty bez zmian (50 129), wierzchołki 31 236 → 31 259, 0 zdegenerowanych / duplikatów / non-manifold,
+  krawędzie brzegowe 9 327 → 9 375 (hair 8 +50, hair 9 −2), z-fighty 0 na pięciu zestawach, buildy 0/1/2, ukryty
+  bieg 139 modeli / 765 962 trójkątów / 0 błędów.

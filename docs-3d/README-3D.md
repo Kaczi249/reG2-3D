@@ -8802,3 +8802,19 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   taken pixel becoming body lacquer (`mLabel = mFillLabel`, `mPaint` 255, `mDetail` 0). The growth stops at the
   ring, so the body's own art beyond it keeps its detail. Measured (77 sprites): detail 52 372 → 51 129 (−1 243),
   paint +1 243 — Beamer 5 −100, Minx 12 −228, Morton 34 −224, Maurice 35 −263, Arachnid 38 −217, T-Rex 51 −211.
+
+### Turn 885 — hair: the crown rows, the receded corner, the mop's fringe, the ponytail
+
+- **`hair_cap()` row heights** take an ease `ty = 1 − (1 − t)^1.25` (`kk` keeps its `t^1.4`): the cranium's last
+  sections shrink fast (0.433·s at 0.0302 → 0.14·s at 0.0337) and rows evenly spaced in height left one chord
+  spanning the dome — the skull showed through hair 1's crown (+0.79 mm on 21 cells of a 1 mm ray-cast grid → −0.40 mm,
+  none). Every cap now clears the dome by ≥ 0.4 mm.
+- **`hairline_curve(points)`** — a new helper: a hairline through (angle, height) stations with a monotone cubic
+  Hermite (Fritsch-Carlson), zero slope at each station, no overshoot. The hero's cut `_RECEDE_EDGE` uses it
+  (11 stations: 13.0 flat to 24°, peak 19.6 at 56°, 3.0 at 82°, nape −17.0): the temple corner is rounded where the
+  four-point `hairline()` climbed 13 → 20.8 and back to 2 mm in two smoothsteps.
+- **Hair 8 (mop)**: `_MOP_EDGE = hairline(0.0156, 0.0086, −0.0040, −0.0250)` (was 0.0138 / 0.0042 / −0.0080 /
+  −0.0275), the fringe lock drop 0.0062 → 0.0042 (taper 0.0024), the temple lock 12.0 → 7.0 mm: the fringe ends
+  1.3 mm above the brow at the centre instead of over the eyebrows and the eye's corner.
+- **Hair 5 (ponytail)**: the two side locks hug the main one (x 0.0056 / 0.0100 / 0.0114 / 0.0092, radii 0.0026 /
+  0.0036 / 0.0028 / 0.0009; the main lock 0.0066 / 0.0062 / 0.0048) — the tail is one clump, not three prongs.

@@ -1140,6 +1140,42 @@ def hairline(front, temple, side, nape, front_a=0.55, temple_a=1.00, side_a=1.50
     return edge
 
 
+def hairline_curve(points):
+    """A hairline as a function of the angle around the head, through (angle, height) control points metres above
+    the head joint, with a monotone cubic Hermite (Fritsch-Carlson) through them (turn 885). The four-point
+    `hairline()` leaves a corner wherever the rise meets the drop: the receding cut's temple went from 13 to 21 mm
+    and back to 2 mm in two smoothsteps, which read as a scissor-cut V instead of the rounded sweep a hairline draws.
+    Zero slope at each end (the front is flat, the nape meets its mirror), no overshoot between stations."""
+    xs = [float(p[0]) for p in points]
+    ys = [float(p[1]) for p in points]
+    n = len(points)
+    h = [xs[i + 1] - xs[i] for i in range(n - 1)]
+    d = [(ys[i + 1] - ys[i]) / h[i] for i in range(n - 1)]
+    m = [0.0] * n
+    for i in range(1, n - 1):
+        if d[i - 1] * d[i] > 0.0:
+            w1 = 2.0 * h[i] + h[i - 1]
+            w2 = h[i] + 2.0 * h[i - 1]
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+
+    def edge(a):
+        aa = abs(((a + math.pi) % (2.0 * math.pi)) - math.pi)
+        if aa <= xs[0]:
+            return ys[0]
+        if aa >= xs[-1]:
+            return ys[-1]
+        for i in range(n - 1):
+            if aa <= xs[i + 1]:
+                t = (aa - xs[i]) / h[i]
+                return ((2.0 * t ** 3 - 3.0 * t ** 2 + 1.0) * ys[i]
+                        + (t ** 3 - 2.0 * t ** 2 + t) * h[i] * m[i]
+                        + (-2.0 * t ** 3 + 3.0 * t ** 2) * ys[i + 1]
+                        + (t ** 3 - t ** 2) * h[i] * m[i + 1])
+        return ys[-1]
+
+    return edge
+
+
 def skull_pt(a, y, k=1.0, out=0.0, z_off=0.0):
     """The point on the (widest) skull at angle a and height y above the head joint, k times over and `out` metres
     off the skin; angle 0 is the front of the face and pi the back of the head."""
@@ -1180,10 +1216,16 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
             t = r / (rows - 1.0)
             kk = k + (k_top - k) * (t ** 1.4)
             roff, tail = out, False
+        # Turn 885: the rows stand denser towards the crown (ty, an ease from the same t) — the cranium's last
+        # sections shrink fast (0.433s at 0.0302 -> 0.14s at 0.0337) and rows evenly spaced in height left one
+        # quad spanning that whole dome, whose chord cut up to 1 mm inside it at the back of the head: the skin
+        # showed through the hair over the crown on the long cut. With the ease the worst chord is 0.5 mm clear
+        # for every cap (measured with a ray cast, see the turn's notes).
+        ty = 1.0 - (1.0 - t) ** 1.25
         pts = []
         for sidx in range(sides):
             a = 2.0 * math.pi * sidx / sides
-            y = edge(a) + rip * (1.0 - t) * ripple(a) + (top - edge(a)) * t
+            y = edge(a) + rip * (1.0 - t) * ripple(a) + (top - edge(a)) * ty
             hx, hz, zc = skull_at_widest(y)
             rr = kk if tail else kk * ridge(a)
             pts.append(Vector((math.sin(a) * (hx * rr + roff), h0 + y, zc - math.cos(a) * (hz * rr + roff))))
@@ -1419,14 +1461,16 @@ tail_root = Vector((0.0, h0 + 0.0085, 0.93 * s))
 loft([(tail_root + Vector((0.0, 0.0045, 0.0)), 0.0062, 1.0, 1.0),
       (tail_root + Vector((0.0, -0.0025, 0.004)), 0.0070, 1.0, 1.0),
       (tail_root + Vector((0.0, -0.0095, 0.008)), 0.0058, 1.0, 1.0)], HAIR_TAIL, "Head", sides=10)
+# Turn 885: the two side locks hug the main one (they started +-8 mm off the tail's axis and splayed to +-16.5 mm
+# by its end, so from behind the tail read as three separate fat prongs with gaps between them).
 hair_lock([tail_root + Vector((0.0, -0.0050, 0.004)), Vector((0.0, h0 - 0.0060, 1.045 * s)),
            Vector((0.0, h0 - 0.0210, 1.085 * s)), Vector((0.0, h0 - 0.0350, 1.055 * s)),
            Vector((0.0, h0 - 0.0430, 0.980 * s))],
-          [0.0040, 0.0072, 0.0066, 0.0050, 0.0016], HAIR_TAIL, sides=8, width=1.0, depth=1.0)
+          [0.0038, 0.0066, 0.0062, 0.0048, 0.0014], HAIR_TAIL, sides=8, width=1.0, depth=1.0)
 for sx in (1.0, -1.0):
-    hair_lock([Vector((sx * 0.0080, h0 - 0.0040, 1.010 * s)), Vector((sx * 0.0150, h0 - 0.0170, 1.045 * s)),
-               Vector((sx * 0.0180, h0 - 0.0300, 1.010 * s)), Vector((sx * 0.0165, h0 - 0.0370, 0.950 * s))],
-              [0.0030, 0.0044, 0.0034, 0.0011], HAIR_TAIL, sides=6)
+    hair_lock([Vector((sx * 0.0056, h0 - 0.0045, 1.008 * s)), Vector((sx * 0.0100, h0 - 0.0170, 1.048 * s)),
+               Vector((sx * 0.0114, h0 - 0.0300, 1.020 * s)), Vector((sx * 0.0092, h0 - 0.0365, 0.965 * s))],
+              [0.0026, 0.0036, 0.0028, 0.0009], HAIR_TAIL, sides=6)
 
 # 6 — a mohawk: the sides stay skin (the skull shell), a crest of separate spikes runs from the forehead over the
 # crown to the back.
@@ -1471,7 +1515,11 @@ for sidx in range(cuff_cols):
 sphere((0.0, h0 + 0.0392, 0.0016 * s), 0.0034, HAIR_BEANIE, "Head", rings=4, sides=8)  # the top knob
 
 # 8 — a mop: a heavy cap with a row of separate hanging locks across the forehead and down the temples.
-_MOP_EDGE = hairline(0.0138, 0.0042, -0.0080, -0.0275)
+# Turn 885: the fringe and the temple lock were shortened and the hairline raised (0.0138 -> 0.0156 at the front,
+# 0.0042 -> 0.0086 at the temple, -0.0080 -> -0.0040 beside the ear): the centre lock hung to 7.6 mm above the head
+# joint, over the eyebrows (their arch is at 9.0 mm) and into the eye's upper lid, and the temple locks hung to the
+# outer corner of the eye. The locks now end 1.3 mm above the brow at the centre, and the outer ones taper shorter.
+_MOP_EDGE = hairline(0.0156, 0.0086, -0.0040, -0.0250)
 hair_cap(_MOP_EDGE, HAIR_MOP, k=1.075, k_top=1.160, sides=28, rows=7,
          comb=0.030, comb_n=7, rip=0.0012, rip_n=6)
 hair_flow(_MOP_EDGE, HAIR_MOP, count=26, k=1.075, k_top=1.160, out=0.0022, seed=23, t_end=-0.046,
@@ -1479,15 +1527,15 @@ hair_flow(_MOP_EDGE, HAIR_MOP, count=26, k=1.075, k_top=1.160, out=0.0022, seed=
 for i in range(9):
     a = (i - 4) * 0.34
     edge_y = _MOP_EDGE(a)
-    drop = 0.0062 - 0.0020 * abs(i - 4) / 4.0
-    pts = [skull_pt(a, edge_y + 0.0042, 1.075, 0.0006), skull_pt(a, edge_y - 0.0022, 1.085, 0.0014),
+    drop = 0.0042 - 0.0024 * abs(i - 4) / 4.0
+    pts = [skull_pt(a, edge_y + 0.0042, 1.075, 0.0006), skull_pt(a, edge_y - 0.0014, 1.085, 0.0014),
            skull_pt(a, edge_y - drop * 0.65, 1.080, 0.0020), skull_pt(a, edge_y - drop, 1.060, 0.0016)]
     hair_lock(pts, [0.0042, 0.0046, 0.0034, 0.0011], HAIR_MOP, sides=6, width=1.0, depth=0.62)
 for sx in (1.0, -1.0):
     a = sx * 1.30
     edge_y = _MOP_EDGE(a)
-    hair_lock([skull_pt(a, edge_y + 0.0030, 1.075, 0.0006), skull_pt(a, edge_y - 0.0040, 1.085, 0.0014),
-               skull_pt(a, edge_y - 0.0120, 1.070, 0.0014)], [0.0040, 0.0038, 0.0012], HAIR_MOP, sides=6,
+    hair_lock([skull_pt(a, edge_y + 0.0030, 1.075, 0.0006), skull_pt(a, edge_y - 0.0030, 1.085, 0.0014),
+               skull_pt(a, edge_y - 0.0070, 1.070, 0.0014)], [0.0040, 0.0038, 0.0012], HAIR_MOP, sides=6,
               width=1.0, depth=0.60)
 
 # 9 — the hero's cut (turn 764): a buzz cut with the temples receded — the hairline climbs from the forehead to a
@@ -1496,7 +1544,12 @@ for sx in (1.0, -1.0):
 # skull, so this is the buzz cut's own shell with the front of `hairline` narrowed (`front_a` 0.55 -> 0.40) and its
 # temple raised from 0.0072 to 0.0230 (the forehead front stays at 0.0135, just above the buzz cut's 0.0142 is the
 # highest the cap can sit before the skin shows above the brows).
-_RECEDE_EDGE = hairline(0.0130, 0.0208, -0.0010, -0.0170, front_a=0.42, temple_a=0.90, side_a=1.42)
+_RECEDE_EDGE = hairline_curve([(0.00, 0.0130), (0.42, 0.0130), (0.70, 0.0174), (0.98, 0.0196), (1.22, 0.0140),
+                               (1.44, 0.0030), (1.62, -0.0010), (1.95, -0.0048), (2.35, -0.0098),
+                               (2.75, -0.0140), (math.pi, -0.0170)])
+# Turn 885: the corners are rounded (hairline_curve, monotone cubic through the stations): the four-point hairline
+# climbed 13 -> 21 mm and back to 2 mm in two smoothsteps — a scissor-cut V over the temple. The peak stays just as
+# high (19.6 mm over the temple at 56 deg), and the line is away from the brow's tail by 82 deg instead of 75 deg.
 hair_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.036, k_top=1.082, out=0.0006, sides=28, rows=10, comb=0.020, comb_n=14,
          rip=0.0007, rip_n=12)
 # The one strand that never recedes: a low tuft left on the forehead's centre (the widow's peak), so the middle of

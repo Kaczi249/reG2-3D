@@ -31021,3 +31021,44 @@ triangle pairs on 24 cars. Grouping the pairs by position showed two big familie
 `test_build_car` 39 ok (pre-existing `non-manifold 12` on car_001). **12 models** rebuilt, fleet 563 737 tri /
 468 479 vert (unchanged — planes moved, no new geometry). Remaining 131 pairs: 017 17, 066 36, 054 28, 047 13,
 059 8, 067/068 7 (floor pan under the front arch), 052/041/069 3, 040 2, 072/073/074 1–2.
+
+## Turn 885 — the hair pass: a crown hole on the long cut closed, the receded corner rounded, the mop's fringe off the brows, the ponytail's tail tightened
+
+The hair was the one part of the ped the earlier geometry turns had not touched. Rendered from above and close up, all
+ten cuts × three views, four things stood out.
+
+- **The long cut (hair 1) let the skull show through the crown.** A ray cast straight down over the head (a 1 mm grid,
+  `ped_skin`'s top field against `ped_hair_1`'s) found 21 cells where the skin stood above the hair — worst
+  **+0.79 mm** at angle 117..180°, 28.4 mm above the head joint, the patch the top view showed as a bald spot. Cause:
+  the cranium's last sections shrink fast (0.433·s at 0.0302 → 0.14·s at 0.0337) and `hair_cap()` spaced its seven
+  rows evenly in height, so one quad spanned that whole dome and its **chord** cut up to 1 mm inside it at the back
+  (where the hairline sits low, the step is 11.5 mm). Fix: the row heights take an ease, `ty = 1 − (1 − t)^1.25`
+  (rows denser towards the crown), `kk` keeps its own `t^1.4`; measured: hair 1 **+0.79 → −0.40 mm, 21 → 0 cells**,
+  and every other cap clears too (hair 8 −0.46, hair 9 +0.05, hair 5 −0.26, hair 3 +0.05, hair 2 −0.43, hair 7 +0.05,
+  hair 4 −4.57). (hair 0 still shows +2.25 mm on 2 cells at the sideburn's hairline, under the `rip` notch — not a
+  hole in the render.)
+- **The hero's cut (hair 9) had a scissor-cut corner** at the temple: the four-point `hairline()` climbed 13 → 20.8 mm
+  and back to 2 mm in two smoothsteps (16.6 mm at 60°, 8.8 at 68°, 1.6 at 75°), a straight diagonal in the front and
+  profile views. New helper **`hairline_curve(points)`** (monotone cubic Hermite, Fritsch-Carlson, zero slope at
+  each station, no overshoot): the receded line now runs through eleven stations — 13.0 flat to 24°, 17.4 at 40°,
+  peak **19.6 at 56°**, 14.0 at 70°, 3.0 at 82°, −1.0 at 93°, −4.8 at 112°, −17.0 at the nape. The corner is
+  rounded, the peak is the same height, the line leaves the brow's tail 7° later, and the sideburn reaches the ear
+  top instead of cutting across mid-ear in a vertical line.
+- **The mop (hair 8) wore its fringe over the eyes.** The centre lock hung to 7.6 mm above the head joint — the brow
+  arch is at 9.0 mm and the eye's top at 5.8 — and the outer locks (|a| 1.02) hung to the outer corner of the eye
+  (their hairline is the temple's). The hairline is raised (0.0138 → 0.0156 at the front, 0.0042 → 0.0086 at the
+  temple, −0.0080 → −0.0040 beside the ear, −0.0275 → −0.0250 at the nape), the lock drop cut from 0.0062 to
+  0.0042 with a bigger taper to the sides (0.0020 → 0.0024) and the temple lock from 12.0 to 7.0 mm: the fringe now
+  ends **1.3 mm above the brow** at the centre and the outer locks stop at the hairline; the eyebrows are visible
+  again and the profile no longer has a strand across the eye.
+- **The ponytail (hair 5) splayed into three prongs.** The two side locks started ±8 mm off the tail's axis and ended
+  at ±16.5 mm, with the main lock 7.2 mm thick: from behind it read as a claw. The side locks now hug the main one
+  (x 0.0056 / 0.0100 / 0.0114 / 0.0092, radii 0.0026 / 0.0036 / 0.0028 / 0.0009) and the main lock is slimmer
+  (0.0072 / 0.0066 / 0.0050 → 0.0066 / 0.0062 / 0.0048): the tail reads as one clump with two thin strands.
+
+**Measured.** Triangles unchanged (50 129: none of this adds or removes a face), vertices 31 236 → 31 259 on build 1;
+0 degenerate, 0 duplicate triangles, 0 non-manifold; index-space boundary edges 9 327 → 9 375 (hair 8 +50 from the
+shortened fringe's normals, hair 9 −2); coplanar-overlap sweep on five looks (hero h9, cop h0, mop h8, tail h5,
+long h1): 0 pairs. Three builds rebuilt (27 228 faces, no `!!`); all ten cuts rendered at three views and all ten
+from above after the change; hidden run `[models3d] 139 models, 765 962 triangles, 0 failed`, TPP shot of the hero's
+back clean.
