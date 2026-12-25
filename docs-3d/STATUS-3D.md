@@ -31112,3 +31112,48 @@ shaders 0.0-2.4, tile load 8.3, **relief 300-334**, batches 88-95, GPU upload 6-
 - **Level-load timing** (`frame3d.cpp` BakeWorld `[stream] level: ...`, `world3d.cpp` Build `[render3d] build ...`):
   the phase line the numbers above come from.
 
+
+## Turn 886 — the models knowledge base: one folder for how models are made, measured, built and checked
+
+**What was asked.** One place, based on the scripts, the session history and the ten external review PDFs
+(`/mnt/Storage/Downloads/model-docs/1..10.pdf`), to come back to when working on models (all families: cars, peds,
+weapons, pickups, props, vegetation, textures/livery, workflow). English, like the rest of `docs-3d/`; no links added
+to `README-3D.md` / `PLAN-3D.md` (the user's choice).
+
+**What was done.** `docs-3d/models-kb/` — 13 files, 2 444 lines:
+
+- `README.md` — index ("I want to…" → file), the six ground rules, the inventory of `assets/models/` counted from the
+  GLB index buffers (**139 models, 760 854 triangles**: 83 cars 563 737, 3 peds 150 387, 11 weapons 14 920, 37 objects
+  27 312, 5 vegetation 4 498), the conventions (cell = 64 px, axes, art rows, material names as the API);
+- `01-pipeline-overview.md` — the five pipelines, the folder map, the data contracts the renderer relies on, how the
+  runtime finds models, the whole rebuild and what to edit for what;
+- `02-cars-pipeline-and-spec.md` — `spritescan` / `carparts` / `spriteanalysis` / `vehicle_types` / `cars.py`, every
+  top-level field of `car_spec_NNN.json`, `door_art`, the anatomy and door documents, how to re-measure;
+- `03-car-builder.md` — `build_car.py` from the spec load to the export: body kinds, sections/lofts, glass, doors,
+  wheels/arches, bumpers/lamps/grilles/plates/mirrors/details, UV bake, fit, weld, normals, switches;
+- `04-car-rules-and-pitfalls.md` — the measured rules with their numbers (dense outline, chords vs curves, coplanar
+  steps, slivers, bumper ends, glass, doors, wheels, 1940s front, normals, UV) and the audit thresholds table, plus
+  the rejected experiments;
+- `05-car-state-and-open-items.md` — the gate commands, the baseline (t884: carcheck 83/0, plan 0.9574, `--intersect`
+  0, `--overlaps` 131, `--slivers` 20 516, `--doubles` 0, 563 737 tri), the open items (P6, P7, P8, R1–R8) and the
+  "do not touch without a new measurement" list;
+- `06-peds.md` — the rig (47 bones), the builds, `ground_lift`, the layers/materials, the rules of t717–t885, tools,
+  numbers, open points;
+- `07-weapons-and-pickups.md` — the rest-pose frame and `SUPPORT`, the budget, `export_pickup()`, `build_pickup.py`,
+  runtime support, sheets and lessons;
+- `08-props-and-vegetation.md` — the object numbering, orientation contract, the phone booth / traffic light / crane
+  mast / crusher / road block / bollard and the five vegetation models with their materials and triangle counts;
+- `09-textures-materials-livery.md` — material names, plan UV regions, the runtime car sheet and the livery library,
+  the detail textures and the authoring atlas pages;
+- `10-running-debugging.md` — every command (builds, measuring, audits, sheets, viewer, `pedpose`, hidden game and
+  `gameapi.py`, the model test-stand switches), recipes and troubleshooting;
+- `11-external-reviews.md` — the ten PDFs distilled: what each reviewed, its top findings and their status in today's
+  code (what landed, what was rejected, what is still open) plus the never-adopted list;
+- `12-glossary-and-history.md` — the terms and the turn-by-turn history of the model thread (t43–t885).
+
+**Checked against the code, not only quoted.** Re-measured for this turn: the GLB triangle/material inventory above;
+`carcheck.py` → **83 cars, 0 flagged**; `audit_car_models.py` → `--overlaps` **131**, `--slivers` **20 516**,
+`--intersect` **0**, `--doubles` none, `--doors` clean; `test_build_car.py` on the default Wellard → **39 ok, 1 failed**
+(`mesh: non-manifold edges 12`, pre-existing on car_001); `blender --version` 5.3.1; `ped_000.glb` 50 129 tri / 101
+materials / 101 primitives; internal links: none broken. PDF text extracted with `pdftotext -layout` and read in
+full.

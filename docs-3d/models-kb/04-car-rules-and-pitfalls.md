@@ -1,0 +1,229 @@
+# 04 — Cars: measured rules, thresholds and traps
+
+Every rule here was paid for by a measured turn. If you are about to change car geometry, read this first — and add
+your own measured rule to it when you learn one.
+
+## 1. The outline is the sprite's own silhouette
+
+- **Per-row profile**: `row_half_widths_px` (one measure per art row, since t735) is the truth for the wavy bodies.
+  `DENSE_OUTLINE`/`dense_outline_allowed()` makes the `wreck` style and the one-box/box kinds loft through it; the
+  tractors' mudguards/fuel tank use `outline_rail()` (turn 735: 063 0.9492 → 0.9802, 064 0.9378 → 0.9806).
+- **The 25 stations stay the audit measure**: a station is the median of the rows between its neighbours
+  (`sample_rows`), so a one-row notch is dropped; `carcheck.plan_iou` samples the model at the same stations. Do not
+  replace the stations with the raw rows in the audit.
+- **Sub-pixel edge** (t860, R4): a row's half width is read from the alpha **coverage** of the columns just outside
+  the solid part (`row_half`), not a binary alpha ≥ 128 cut. Zigzag of the row widths −24 %, plan 0.9571 → 0.9574.
+- **`straight_side()`** lifts the middle of the body to its widest point for the classic three-boxes (72 % of the
+  length); `MEASURED_SHAPES` (`hypercar`, `bubble`) skip it; the train keeps its coupling dip. Do not "fix" the
+  outline by post-deforming the ends — see §14 (R6).
+- **`fit_sprite_bounds(keep_x=0.95, keep_z=0.92)`** stays: 0/83 models outside their sprite footprint (t818). It
+  compresses the outer 8 % of the length by up to ~2×; any step between stacked details must survive that
+  compression (×0.7 in the end band — see §3).
+
+## 2. Between two loft rings the hull is a chord, not the curve
+
+The most frequent "somebody else's wall stands in mine" (turn 882):
+
+- `cabin_base_half = min(tub_half(z), tub_edge_half(z))` — `tub_half(z)` is the measured **curve**,
+  `tub_edge_half(z)` reads the **rings** of `tub_used` linearly. The cabin wall was standing outside the chord and
+  cutting the door quad (Land Roamers 022/030: 14 + 8 pairs → 0). Thresholds measured: 2 mm → 6 pairs, 4 mm → 14,
+  0.8 mm → 0, so the clamp is unconditional.
+- Arch lips take the cab/cargo stations **ahead of the axle** (`r[0] < z_front_wheel`): the 12 even angles stepped
+  over the hull's ~9 mm rings (Fire Truck 017: 8 pairs → 0; all stations gave `--overlaps` 17 → 28, `segments=24`
+  gave 36).
+- `loft_quad()` splits a twisted ring-to-ring quad along the **inner** diagonal (the exporter's outer diagonal stood
+  2.5 mm proud of the bilinear surface the glass sits 2.2 mm off — through the pane at its rounded corners).
+
+Rule of thumb: any helper that computes a side wall from `half_width_at(z)` is reading the curve; the wall that was
+really lofted is the chord between the two rings. Prefer the ring readers (`loft_wall_points`, `tub_edge_half`,
+`loft_lid_y`, `loft_bottom_at`).
+
+## 3. Details stand on the surface; two faces never share a plane
+
+- **Coplanar overlaps** (`audit_car_models.py --overlaps`): two triangles of one material, facing the same way,
+  within **0.3 mm**, overlapping by ≥ 2e-7 m² without sharing a vertex, normals within cos 0.995. Baseline 131 pairs
+  (t884, was 373).
+- Give every stacked piece its own step off the common plane — small enough to be invisible, large enough to stay
+  > 0.3 mm after `fit`:
+  - van tail (t884): door seam `+0.0005`, belt strip `+0.0015`, handles `+0.0025` (faces 0.0005/0.0105,
+    0.0015/0.0115, 0.0025/0.0145; after fit ×~0.7 still above 0.3 mm);
+  - ice-cream roof (t884): cone at `roof_top + 0.0004`, scoops lifted `0.0010 / 0.0016 / 0.0022`;
+  - roof pads on the crown (`add_roof_pad` 0.8 mm over the roof, `columns=10`; the Cop Car light-bar pad
+    `columns=24`, t857);
+  - mirror base on `max(flank)` over the head's own footprint + 0.6 mm (read on a **7 × 5** grid, not 3 × 3 — a
+    Wreck 9 bend between 3 × 3 samples put the wall in front of the base, t876).
+- **A dome, not a ridge**: `LID_STEP_FRACTIONS = (0.75, 0.50, 0.25)` — three intermediate points on the crown
+  parabola (t831); before that the lid was two flat triangles meeting in a sharp ridge on x = 0.
+- **The lid relief**: `LID_RELIEF = 0.006` m (`lid_relief_sampler`) lifts the lid along the sprite's own high-pass
+  relief (`spec["relief"]`, 25 × 5). Applied to: the three-box tub lid, the one-box box, the three-box cabin roof
+  (t853/t857). **Measured and rejected** for cabbox/tractor/tank/train/beetle/trailer (equipment still stands on
+  fixed heights: Fire Truck 389 pairs, Tow 118, Tank 97, Garbage 32, Pickup 15; the train's rows alias; the beetle's
+  dome has a 3-point lid). Return when the equipment is seated on `deck_surface` / `loft_lid_y`.
+
+## 4. Slivers ("needle triangles")
+
+`audit_car_models.py --slivers`: a triangle counts when `area / longest² < 0.02`. Fleet **20 516** (t884). They come
+from a rounded section landing almost on a straight one, from an n-gon cap fanned from a single point, from clipping
+a quad against an arch polygon, from horizontal slats squeezed by `fit`. Rules that came out of measured turns:
+
+- grille slats: **upright** (a horizontal slat 60 × 2.2 mm after the nose squeeze is a 0.016 needle; upright ones are
+  16 mm tall → 0.06–0.2 — t873);
+- the grille frame `fr` ≥ **8.5 %** of the grille's half width (5 mm on a 131 mm grille = 0.0197 → 8 slivers on 083);
+  corner radius ≥ `fr` + 4 mm (the fan's 2.1 mm chamfer is shorter than 4 % of its radius → 4 slivers);
+- number plates: 8-point rounded rectangle with a **hand-made cap** (inner rectangle + 4 corner triangles + 4 edge
+  strips); an 8-gon cap made the exporter fan two slivers a plate (97 × 5 mm; `--slivers` 20 514 → 20 590, back to
+  20 502 with the explicit cap — t872);
+- glass corners: the pane's rows crowd at the ends (17 shares) so the corner arc is a curve, not a step;
+- `thin_shares`, `thin_z_rows`, `loft_quad` help avoid degenerate quads.
+
+## 5. Bumper ends
+
+`curved_bumper` rounds the last 12 % of each end (`BUMPER_END_SHARE = 0.12`, three rings a side,
+`end_scale = 1 − 0.48 t²`) and shrinks **only the height**:
+- shrinking height **and** depth cost plan IoU (0.9574 → 0.9570; 14 Eddy 0.9887 → 0.9862);
+- shrinking only height holds the plan to 1e-6 on all 83.
+Bar details (rubber strip to 0.81, guards 0.46, indicators 0.80) all stand inside the rounded stretch.
+Cost +94 tris a bar (t874).
+
+## 6. Glass
+
+- A pane is a separate sheet, `offset = 0.0022` (canopy `0.0030`) off the wall, born with rounded corners from
+  `glass_round_allow` (never by moving vertices after the fact on a curved wall).
+- `follow=True` when the screen stands on a warped cabin (`windscreen_warp`) — the row lies 2–3 cm further back
+  after the warp where the cabin ring is higher; `add_wipers` reads the wall the same way (t840: 040 `--intersect`
+  10 → 4). `follow=True` only when the loft did **not** get `warp_z`.
+- `windscreen_bow` (the measured bow) applies also to table-placed bands (t868: 10 cars); the three-box cabin loft
+  takes `warp_z=windscreen_warp`.
+- Canopy glass (`add_glass_panel(plan_art=True)`, `CANOPY_GLASS_OFFSET = 0.0030`) gets `uv_role` 2 and reads the
+  sprite's own glass band from the plan region (Schmidt, Stinger canopy) — the door and side glass keep `(-1,-1)`.
+- A split screen's centre pillar is **the gap in the glass** (turn 527) — not a geometry of its own.
+- A lifting door's measured art rows are its landing place on the bonnet, not a doorway — the builder takes the
+  table's span for it, and `carcheck.door_span_off` skips it.
+- `carparts.isClassGlass` (t861): class-map glass with saturation ≤ 0.40 is never painted as lacquer (a bright warm
+  patch on a window is not paint) — glass-class px ending as lacquer 1 628 → 798.
+
+## 7. Doors
+
+- A door is **cut out of the loft** (paint and glass faces); never hung on the body.
+- The doorway comes from the measured art (`door_art`: `z0`, `z1`, `hinge_end`, `kind`, `slide_cells`, `leaf_deg`),
+  the fallback is the game's table. `carcheck` checks the panel ends against the measured doorway (`DOOR_SPAN_TOL =
+  0.030` cells) and the doorway against the cabin band (`DOOR_BAND_FRONT = 0.050`, `DOOR_BAND_REAR = 0.025` of the
+  length).
+- Cars on one sprite share one cabin band (`shared_cabin_bands`, t848) — 26/85 were reading the hot dog as their cab.
+- The door glass is a material of its own (`car_glass_door_N`) strapped on the same door; the rear leaves use the
+  `L`/`R` names; the extras (`hinge`, `swing`, `motion`, `slide`, `angle`) carry the measured motion.
+- `add_door_seams` default `steps=6`, `offset=0.0030`; handles, seams and glass appear only where a door is.
+
+## 8. Wheels and arches
+
+- `check_wheels()` (in the builder): no body face inside a tyre's volume by more than 3 mm (tyre, rim and `well_layer`
+  skipped); it aborts the build. `carcheck` also flags a tyre proud of the flank by more than `TYRE_PROUD_MAX = 0.020`
+  cells.
+- `wheel_seat()` seats the tyre against the body's flank (`BODY.wheel_flank`), not the plan's widest point.
+- `car_wheel_radius()` stays between 0.85× and 1.55× the sprite-trim formula.
+- Arch surfaces: hole cut by clipping quads against the 18-gon (`_clip_quad_to_arches`), well drum `arch_liner`,
+  lips `add_arch_lips` (`ARCH_LIP_OFFSET = 0.004`, end taper 0.45).
+- Wheel counts/sides: `WHEEL_SIDES = 10`, `HEAVY_WHEEL_SIDES = 12` (`truck, tow, pickup`), `ARCH_HOLE_SIDES = 18`.
+
+## 9. The 1940s/50s front (Medicar 34, Cop Car 12, pontoon_40s cars)
+
+- `wing_top_section()` (t831) builds the bonnet as the high crowned dome with its cheek and a horizontal tangent on
+  x = 0; the fender crest sits **below** the bonnet centre (Cop Car: bonnet 0.233 vs fender 0.208 at z = −0.34;
+  before t831 it was the other way round 0.237 vs 0.257); the catwalk valley between them; the bonnet narrows towards
+  the nose (0.40 → 0.60 three-box; 0.42 → 0.62 Medicar) with the full profile from the bumper (fade only at the
+  cowl).
+- Cop Car: `fins=False` (`style == "police"`), the two `add_deck_plate` chrome bars on the bonnet removed (they are
+  reflections in the sprite), `finned_50s` is the flank/spear family only.
+- Medicar: `bonnet_top` 0.55 → 0.61 (`STYLE_OVERRIDES[("van", "medicar")]` + spec 034).
+- `wing_zone` makes `bake_plan_uv` paint the fender (outboard of the valley) in the side's lacquer and the bonnet
+  with its valley wall in the roof's colour (t870).
+- `hood_catwalk()` cannot tell a two-colour bonnet edge from a valley: measured on the 12 remaining pontoon cars, the
+  best dip is 0.10–0.49 and jumps around u 0.19–0.77; the same detector on 9 cars with a measured catwalk lands
+  0.21–0.71 where the truth is 0.36–0.51 (t871). **The fallback taper (`hull_scale` 0.38 → 0.84) stays** until a new
+  signal exists (e.g. an RGB edge instead of luminance).
+
+## 10. Normals, welding, mesh checks
+
+- `weld_body(1e-5)` welds duplicates **inside one material** — never across a door/body boundary (the door has to
+  swing).
+- `me.set_sharp_from_angle(40°)` — crease vs smooth; `unify_paint_normals(me, 40°)` unifies paint + door paint loops
+  at one point within 40° (a smooth shut line, hard edges stay hard).
+- `check_mesh()` refuses non-finite vertices or a bad material slot; boundary edges are reported, not raised.
+- Known: the Wellard `car_spec_001` build reports **non-manifold 12** — pre-existing before t831, `test_build_car`
+  on the default spec fails that one check (39 ok / 1 failed), pass a clean spec (e.g. `car_spec_013.json`) to see
+  all green.
+
+## 11. Texturing rules that bite geometry
+
+- `bake_plan_uv` reads position + normal; a steep shoulder goes to the flank so the sprite's top-down windows never
+  appear on a painted shoulder; faces within the rim band of the widest x are sent to the flank too.
+- A roof is one flat colour sampled from the sprite's roof band, **except** `PLAN_ROOF_STYLES = ("fire", "taxi")`
+  (the art's hose bed / checker stripe).
+- Do **not** map the bonnet/tail to the roof colour for `medicar`/`police` — that erased the two-colour paint
+  (t831/PDF 8).
+- `PLAN_UV_PAD = 0.008` keeps bilinear taps inside their region.
+- Details are read from the art only after the reflection filter (`DETAIL_DIFFUSE_GRADIENT 0.25`,
+  `DETAIL_ORNAMENT_PEAK 0.0`, t863): a soft blob or a patch that does not outshine the paint around it is a
+  reflection, not chrome.
+
+## 12. Audit thresholds — one table
+
+| audit | rule | threshold |
+| --- | --- | --- |
+| `carcheck.py` | required materials `car_paint`, `car_trim`, `car_tyre`; optional `car_chrome`, `car_lamp`, `car_lamp_rear`; glass required for `car, sports, compact, van, truck, pickup, limo, bus, tractor` | — |
+| | tyre proud of the flank | `TYRE_PROUD_MAX = 0.020` cells |
+| | windscreen reads flat (model bow) | `BOW_FLAT = 0.004` cells |
+| | plan IoU model half widths vs the sprite's stations | `PLAN_IOU_MIN = 0.90` |
+| | door panel end vs measured doorway | `DOOR_SPAN_TOL = 0.030` cells |
+| | doorway ahead of the windscreen band / behind the rear band | `DOOR_BAND_FRONT = 0.050`, `DOOR_BAND_REAR = 0.025` of the length |
+| | split screen gap at the centre line | `POST_GAP_MIN = 0.008` m |
+| `audit_car_models.py` | overhang outside the painted shell (done by the shell's own box) | side 0.030, end 0.060, top 0.230, bottom 0.120 m; `car_tyre`, `car_rim`, `car_underbody` exempt |
+| | sliver | `area / longest² < 0.02` |
+| | double | same 3 corners within `0.0001` m |
+| | overlap (coplanar) | same plane within `0.0003` m, area ≥ `2e-7` m², normals cos ≥ `0.995` |
+| | `--doors`: door glass vs panel | overhang > 0.001 m or body > `DOOR_BODY_GLASS_TOL` |
+| `test_build_car.py` | geometry helpers + one built model | 40 checks; 39 ok + the pre-existing non-manifold 12 on car_001 |
+
+## 13. Where the numbers to change live
+
+| number | where |
+| --- | --- |
+| heights, belt, sill, roof tumblehome, rake, bonnet | `tools/cars/vehicle_types.py` `PROFILES` / `STYLE_OVERRIDES` |
+| body shape family, split screen override, door swing override | `vehicle_types.py` `BODY_SHAPES`, `SPLIT_SCREENS`, `DOOR_SWINGS` |
+| measured car data (outline, glass, doors, relief, parts) | `tools/cars/*` → `assets/specs/cars/car_spec_NNN.json` |
+| glass corner radius, offsets, corner shares | `build_car.py` (`kGlassCorner = 0.34`, `GLASS_CORNER_DEFAULT = 0.22`, `offset = 0.0022`, `CANOPY_GLASS_OFFSET = 0.0030`) |
+| crown / lid / relief / arcs | `TUB_CROWN = 0.10`, `LID_RELIEF = 0.006`, `LID_STEP_FRACTIONS`, `TUB_ARC = 4`, `CABIN_ARC = 8` |
+| wheels, arches, lips | `WHEEL_SIDES`, `HEAVY_WHEEL_SIDES`, `ARCH_HOLE_SIDES = 18`, `ARCH_RADIUS = 1.10`, `ARCH_LIP_OFFSET = 0.004` |
+| outline densification | `PROFILE_TOLERANCE`, `DENSE_PROFILE_TOLERANCE`, `DENSE_OUTLINE`, `OUTLINE_FRAC = 1.0`, `STRAIGHT_SIDE_MAX_LIFT = 0.5`, `END_TIP_ROUND = 1.0` |
+| bumper ends | `BUMPER_END_SHARE = 0.12` |
+| fit | `fit_sprite_bounds(keep_x=0.95, keep_z=0.92)` |
+
+## 14. Tried and rejected (do not retry without a new measurement)
+
+- **R1 rounded loft end caps** (2–3 shrinking rings with `smooth=True`): shrinking rings cut the details standing on
+  the end section — 801 `car_chrome/car_paint` + 245 `car_lamp/car_paint` + 188 `car_bumper/car_paint` pairs. First
+  seat the end details on the dome, then the rings.
+- **R6 end shift / axle clamp**: "rigid end shift" restored detail depth (grille 12.9 → 24.8 mm) and slivers
+  20 493 → 20 220, but the hull cap landed on the first station (45/83 cars lose > 5 mm half width; plan 0.9574 →
+  0.9564); the axle clamp (45's front tyre rounder 0.598 → 0.823) cost plan 0.9723 → 0.9580 (45) and 0.9694 → 0.9509
+  (7). **What remains:** build end details to the sprite's width at their rows (or end the hull open with the end
+  face made of the details) before `keep_z = 1.0`.
+- **R7** `hood_catwalk` thresholds on the 12 two-colour bonnets — the art has no valley there (see §9).
+- **R8 `nose_warp_z`** (pull the fenders back in z): `loft(warp_z=…)` also disables the arch cuts — needs splitting
+  first.
+- **bevelled `box()`** (2 mm bevel on bumpers, handles, grilles): +49 752 triangles, +16 212 slivers fleet-wide for
+  1.6 mm invisible in game.
+- **door seams flush at 0.6 mm**: 13 cars / 240 pairs (a skewed loft quad rolls the seam into the flank).
+- **more `parts.details` blobs** (beyond 1–2 a car): they are reflections — chrome cutting the paint (24/10/10 pairs
+  on 060/067/068).
+- **mirrors straight from `parts.mirrors` 1:1**: widths up to 1.0 are bands, and `z` lands in the screen wedge.
+- **lid relief** on cabbox/tractor/tank/train/beetle/trailer (see §3).
+- **`bake_plan_uv` role `roof` on the bonnet** of medicar/police — erased the two-colour paint.
+- **bumper end shrinking depth** (plan loss, §5).
+- **soft `fit` zones for details only** (t840): plan came back, but details compressed differently from the hull cut
+  the paint — `--intersect` 58 → thousands of pairs (car_000 363, 004 677, 023 836).
+- **raising the screen's lower rows (`floor`)** in `add_screen_glass_panel` (t833): 28/43/76/68/24 pairs on
+  031/039/042/070/082.
+
+The full measurements of every rejected experiment are in [CARS-PLAN.md](../CARS-PLAN.md) (search the turn numbers
+listed in [12-glossary-and-history.md](12-glossary-and-history.md)).

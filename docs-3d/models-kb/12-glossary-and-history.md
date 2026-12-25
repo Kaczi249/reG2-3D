@@ -1,0 +1,160 @@
+# 12 — Glossary and the history of the model thread
+
+## 1. Glossary
+
+| term | meaning |
+| --- | --- |
+| **cell** | the game's world unit; 1 model unit = 1 cell = **64 sprite pixels** |
+| **px** | one sprite pixel; `*_px` measurements are in it; conversions through `cells_per_px` (`[cell_x, cell_z]`) |
+| **art row** | one row of the sprite's opaque art; **row 0 = the front** of the car; `row_half_widths_px` holds one half width per row |
+| **station** | one of the 25 sampled points of the silhouette (`station_half_widths_px`): `[row, half_width]` — the median of the rows between its neighbours; the measure `carcheck.plan_iou` uses |
+| **plan IoU** | overlap of the model's half width and the sprite's stations: `sum(min) / sum(max)`; fleet mean 0.9574, flag below 0.90 |
+| **tub / hull** | the lower body loft (from the rocker to the belt line) |
+| **greenhouse / cabin** | the loft above the belt line (windows, roof, pillars) |
+| **belt line** | the bottom of the side glass / top of the cabin wall (`PROFILES.belt`) |
+| **sill** | the top of the dark rocker band at the very bottom (`PROFILES.sill`) |
+| **win_top** | top of the side glass = roof line (`PROFILES.win_top`) |
+| **top_scale / tumblehome** | how wide the roof is against the belt (`PROFILES.top_scale`) |
+| **rake / rear_rake** | where the cab's roof / the rear glass starts, as a fraction of the length (`PROFILES`) |
+| **deck / lid** | the top surface of the hull (bonnet, boot); `BODY.deck_surface`, `deck_top_at`, `deck_surface_x`, `loft_lid_y` |
+| **relief** | the high-pass brightness grid of the art (25 rows × 5 shares, `spec["relief"]`); lifts the lid/roof by `LID_RELIEF = 0.006` m |
+| **canopy** | the glass bubble / teardrop roof of the Schmidt (36) and Stinger (46); `canopy_glass`, `CANOPY_GLASS_OFFSET = 0.0030`, `uv_role` 2 |
+| **bow** | how far the windscreen's front edge bows back at its outer columns; measured (`windscreen_bow.px`), modelled as `screen_bow_warp` |
+| **split screen / post** | two panes either side of a painted centre pillar; the pillar is **the gap** in the glass (t527) |
+| **cabin band** | the glass rows of a car: `glass.windscreen`, `glass.roof`, `glass.rear_window`; a band not drawn in the art is **synthetic** (`…_measured: false`) |
+| **door_art** | the measured doorways from the game's opening frames (fields in [02](02-cars-pipeline-and-spec.md) §5), trimmed into the spec |
+| **hinge_rear / kind / slide_cells / swing_deg** | door motion read from the frames (`swing`, `lift`, `slide`, `rear-swing`, `ramp`, `hatch`) |
+| **well_layer** | the face layer flag marking the wheel-well drum (`arch_liner`) — skipped by `check_wheels` |
+| **arch lip** | the ring round the wheel arch on the flank (`add_arch_lips`) |
+| **proud** | how far a detail stands outside the body's surface (e.g. "proud of the flank") |
+| **standoff** | the distance a part is held off the plane behind it (e.g. a number plate) |
+| **ground / skirt** | the mirror head's base height over the flank (`mirror_ground`); a skirt connects the head to the flank only where it stands on paint |
+| **catwalk** | the valley between a narrow bonnet and the fenders on a 1940s/50s front; `hood_shape` in the spec, `hood_catwalk()` detector |
+| **alligator hood / bullnose** | the high, rounded bonnet dome of the 1940s front; `wing_top_section()` |
+| **wing_zone** | `BODY` record `(z0, z1, x_edge)` of the bonnet wings — `bake_plan_uv` paints the fender vs the bonnet |
+| **forced_panel_uv / forced_plan_uv** | context managers that override the UV region for the faces built inside them |
+| **uv_role** | per-face role written by `add_face` (2 = canopy glass takes the plan UV of its x/z; 0 = paint rules) |
+| **plan / lacquer / livery** | the sprite's own pixels as texture; the flat averaged paint; the runtime segmentation into up to 4 paint segments + detail pixels (`car_livery.cpp`) |
+| **car sheet** | the per-sprite atlas the renderer builds (`BuildCarSheet`): plan + flanks + ends + roof, regions `PLAN_UV_REGIONS` |
+| **pickup spin / hover** | the game's own 8-frame pickup phase drives the spin; hover `0.025 + 0.03` cells on a sine |
+| **SUPPORT / SUPPORT_POSED** | where the left palm holds a two-handed weapon (design space / after `SCALE` + `PED_LIFT`) |
+| **rest pose** | the ped rig's pose (the spec frame); weapons are authored in it |
+| **grip channel** | the hollow of the closed fist where the weapon grip sits (`|x| 0.0584..0.0656`, `y 0.154..0.170`, `z -0.002..0.014`) |
+| **look / remap / block** | a ped's palette (`ped_remap_enum`, 0..52), and the sprite block 0/158/316 (civilian / character / cop) |
+| **outfit bits** | `PedOutfitBits` (short sleeves, bare arms, vest, gloves, duty belt, boots, cargo pants, helmet, jacket, rolled sleeves, watch) — which garment layers the renderer draws |
+| **slot** | a colour slot of the game's palette (car: paint, glass, trim, chrome …; ped: shirt, pants, skin, hair, shoes, sleeve, outerwear, gear) |
+| **static prop / kPropPickup** | a map object drawn as a model instead of a sprite card; pickups spin and hover |
+| **overhang** | a part reaching outside the painted body's box (`audit_car_models.py`) |
+| **intersect / overlap / sliver / double** | crossing triangle pairs / coplanar overlapping pairs (0.3 mm) / needle triangles (area/longest² < 0.02) / coincident triangle sets |
+| **non-manifold / boundary** | an edge shared by > 2 faces / by 1 face (glass panes are open sheets → boundary edges are normal) |
+| **fit** | `fit_sprite_bounds(keep_x=0.95, keep_z=0.92)`: compresses the outer bands so the model stays inside the sprite footprint |
+| **weld / sharp angle / unify normals** | `weld_body` (remove doubles per material) / `set_sharp_from_angle(40°)` / `unify_paint_normals(40°)` (one shading surface across paint + door paint) |
+| **BodyState (BODY)** | the per-build record every builder sets and `reset()` clears (`build_car.py`) |
+| **DENSE_OUTLINE** | wrecks + one-box/box kinds loft through `row_half_widths_px` (every art row) |
+| **RDP** | Ramer–Douglas–Peucker simplification of a profile (`simplify_profile`, `PROFILE_TOLERANCE`) |
+| **trace / delta slot** | a game sprite frame in the opening/damage deltas the doors are measured from |
+| **`.rgba`** | the port's raw image format: `b"RGBA"`, u32 w, u32 h, rows top first |
+| **`REG2_*` switches** | environment switches: `REG2_3D_*` runtime/debug, `REG2_BUILD_*` builder (`README-3D.md` has the tables) |
+
+## 2. The history of the model thread (key turns)
+
+The full entries are in [CARS-PLAN.md](../CARS-PLAN.md) (car journal, t43–t885) and [STATUS-3D.md](../STATUS-3D.md)
+(every turn); [README-3D.md](../README-3D.md) has the switch/behaviour reference.
+
+### Starting point (t43–t192)
+
+| turn | what landed |
+| --- | --- |
+| t43 | the first car model generator from the game's data |
+| t45 | sprite analysis and a model for every car (orientation: row 0 = front; k-means roles; wheels; windows from the car table; lamps; relief) |
+| t81–t93 | body cross-section in period proportions, wheel arches cut in the hull, side-profile table, `--dump-spec` spec without geometry, the first Blender builder `build_car.py` |
+| t120–t122 | side profile as one guessed table per kind; the art orientation fixed (front at the bottom) |
+| t145 | doors measured from the game's own code and opening frames (`doors.py`) |
+| t171–t172 | phone booth scale and orientation from its sprite |
+| t183 | per-pixel car window/paint classification |
+| t189–t192 | straight sides of vans/trucks, doors cut from the solid, door verification against the atlas |
+
+### The measured pipeline (t247–t599)
+
+| turn | what landed |
+| --- | --- |
+| t247 | traffic light without the road post |
+| t249 | car damage and wreck on the model; ped car poses, electrocuted body |
+| t268 | the props from sprites (crusher, barrier) |
+| t305 | the car sprite as a baked **car sheet** and the model's own plan UVs (`PLAN_UV_REGIONS`, `bake_plan_uv`) |
+| t308–t318 | wheels/arches/fender lips, split rear windows, screen taper, V apex, end panels |
+| t419 | `cars.py` no longer writes `.glb` (spec only) |
+| t425 | `REG2_BUILD_STATS=1` stage timings |
+| t426 | ped cloth detail textures; t451 muzzle/aim fixes |
+| t512 | `BodyState` (`BODY`) per-build record |
+| t527 | split screen pillar = the gap in the glass |
+| t568 | the 1940s/50s split: `pontoon_40s`, `finned_50s` in `vehicle_types.py` |
+| t578 | phone booth 6 materials, traffic light 10-segment lenses, roadblock A-frame legs, crusher sill inset |
+| t599 | car detail textures (`car_paint`, `car_tyre`, `car_trim`) |
+
+### The parallel threads (t717–t832)
+
+| turn | what landed |
+| --- | --- |
+| t717 | ped model welded (43 059 → 31 216 vertices) |
+| t735 | dense row profile for the tractors (`outline_rail`) — 063 0.9492→0.9802, 064 0.9378→0.9806; the air-fall flail and the buckling collapse |
+| t737 | dense outline for wrecks and the box bodies |
+| t738 | weapons as closed solids (`BUDGET 900`), `wpn_6` grip seated |
+| t740 | ped hair/face/hands/boots rework; eased frame poses |
+| t742 | 3D pickups on the street (obj 200..210, 215..217, 228..240), pickup glow table |
+| t743 | ped shoulder cap as a quarter turn |
+| t745 | pickups green and smaller (`pickup_cells`) |
+| t747 | `loft()` ring frame carried station to station |
+| t753 | ped faces (brow, chin, nose), head up in a run, two-handed hold re-solved |
+| t762 | ped soles on the pavement (`ground_lift`), lash line, ear fold |
+| t764 | eight face shapes, the hero's receding hairline (hair 9) |
+| t784 | hands: thumb, four fingers, knuckles; `ground_lift` in `ped_spec.json` |
+| t793 | runtime **car livery** library (`car_livery.cpp`), `REG2_3D_CARLIVERY` |
+| t796 | beards built per face (32 beard materials) |
+| t803 | two-handed weapon lowered at rest, per-weapon walk/run motion |
+| t805 | structural detail stays on the model in the livery pass |
+| t808 | weapon models closed against the HUD icons (`wpn_0..10` + pickups) |
+| t814 | car doors in 3D: measured `door_art` in 68 specs, 67 models rebuilt |
+| t815 | `weld_body` + `set_sharp_from_angle(40°)` — one smooth mesh per material |
+| t818 | `fit_sprite_bounds` (0/83 out) and `windscreen_arc` |
+| t819 | flanks smoothed (1-2-1 over the width stations; t841 a second pass) |
+| t823 | `modelsheet` shades with the model's own normals |
+| t824 | Medicar (34) and Cop Car (12) bonnets/wings rebuilt in the body's own section |
+| t831 | response to the external reviews: lid dome (`LID_STEP_FRACTIONS`), 1940s/50s front anatomy (`wing_top_section`), Cop Car without fins/chrome bars, Medicar `bonnet_top` 0.61, details on the dome |
+| t832 | weapons as rounded meshes — `BUDGET 2400` |
+| t833 | `unify_paint_normals`; rounded loft caps tried and reverted |
+
+### The finishing passes (t836–t885)
+
+| turn | what landed |
+| --- | --- |
+| t836 | empty interior shells (tractor 63/64, tank 54) |
+| t840 | screen follows the warped cabin (`follow=True`), wipers on the same wall |
+| t845 | Stretch Limousine 32: the cabin band read from the profile (`_band_from_profile`) |
+| t848 | shared cabin bands for cars on one sprite (`shared_cabin_bands`) — hot dog dummies |
+| t853 | relief from the art as geometry: `relief` 25×5 high-pass grid, `LID_RELIEF = 0.006` |
+| t857 | relief on the three-box cabin roof; roof pad columns |
+| t860 | sub-pixel silhouette from alpha coverage (R4 first half) |
+| t861 | glass class veto (`isClassGlass`) — lacquer never on a window |
+| t863 | details reflection filter (`DETAIL_DIFFUSE_GRADIENT`, `DETAIL_ORNAMENT_PEAK`) |
+| t864 | headlights/shadows follow the lamp lens |
+| t870 | bonnet wings' paint follows the sprite (`wing_zone`) |
+| t868 | windscreen bow on table-placed bands (10 cars) |
+| t869 | headlamp lens as a band at the nose; beams from the lens |
+| t871 | rounded mirror heads (27 models); `hood_catwalk` measured & rejected on 12 cars |
+| t872 | rounded number plates with a hand-made cap |
+| t873 | three-box grille: chrome frame + upright slats (19 cars) |
+| t874 | rounded bumper ends (75 models) |
+| t876 | rounded mirror heads on the three-box cars (48 models) |
+| t882 | the last `--intersect` pairs gone (cabin wall on the hull's chord; arch lip stations ahead of the axle) — **0** |
+| t884 | coplanar `--overlaps` 373 → 131 (van tail steps, ice-cream roof lifts) |
+| t885 | ped hair pass (crown hole closed, receded corner, mop fringe, ponytail) |
+
+## 3. Where to go next
+
+- the standing plan for cars: [CARS-PLAN.md](../CARS-PLAN.md) §Plan ("Co zostało (otwarte)") — summarised in
+  [05](05-car-state-and-open-items.md) §3;
+- the open items of the whole port: [STATUS-3D.md](../STATUS-3D.md) "Open items";
+- the behaviour/switch reference: [README-3D.md](../README-3D.md);
+- the policies of the session: commit `t<N>: <what changed>` + push every turn, journal entries in
+  `docs-3d/STATUS-3D.md` and the car journal, `docs-3d/README-3D.md` for every new switch or behaviour.
