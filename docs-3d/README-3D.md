@@ -8963,3 +8963,24 @@ leather, `pck_brass` latches, `pck_dark` handle. No new switch; nothing else in 
   front whose 4.2 mm drop put the front rim at 6.97 mm above the head joint — below the brow strip's top (8.8 mm),
   so the eyebrows were hidden. Now 8.5 mm proud at the sides, a 3.6 mm visor, the front rim at 11.15 mm (2.4 mm
   above the brow) and the rim's front reach 53.75 → 43.7 mm. Triangles unchanged, coplanar sweep 0 pairs.
+
+## Turn 893 — the GTA2 logo plaque (266), the kill-frenzy coin (286) and the seven gang badges (287..293)
+
+`port/3D/frame3d.cpp`: `IsModelledPickup` also accepts object 266 (the secret token — the GTA2 logo plaque,
+`CodeObjectTemplate(266, 1, 1, 0, 0, 0, 9, 0, 3, …)`, `touch_behavior` 9, its own branch in
+`Ped::HandlePickupCollision`, a static object placed in the map) and 286..293 (286 the kill-frenzy skull coin,
+8 turning frames, also hung over a target car by `Car::AttachGangIcon`; 287..293 the loonies / yakuza / zaibatsu /
+redneck / scientists / krishna / russian badges, one frame each). Both ranges are their own model numbers, so
+`PickupModelIndex` is untouched. In `AddStaticPropModel`'s `kPropPickup` branch a pickup the game holds on **one
+frame** now turns on the clock — `fmodf(hoverClock * 0.55f, 2π)` with the per-object-offset `hoverClock` the hover
+already uses — instead of standing still (a flat plaque or badge is edge-on from half the street); the multi-frame
+pickups keep the game's own frame phase. Models `assets/models/objects/obj_{266,286..293}.glb` from
+`tools/models/blender/build_pickup.py`, **authored in the sprite box's own cells** — `finish(..., anchor=True)`:
+no recentring or scaling, x centred on the sprite's column, y counted up from the box's bottom edge — because the
+art sits inside a box larger than the picture (the badges' 12..22 px of art inside 0.41..0.59 × 0.72..1.56 cells).
+New materials `pck_ico_{grey,grey_light,dark,red,red_light,blue,blue_pale,white,yellow,green,green_light,amber,
+amber_light,slate,cyan}` (plain pickup look: none of the renderer's shiny/glow keywords). `emblem(fn, turn=True)`
+copies a relief to the back as a half turn (x and z flipped) rather than a mirror, so the plaque's back reads
+"GTA 2" and not "2ATG"; the plaque's pixel columns are mirrored (`_lx`) because the sprite is seen from the card's
+front and the model from its other side. Relief elements that overlap (letter strokes, a glyph's stem and bars, the
+Z's corners, the blue X, the chevron point) are staggered 0.4–0.6 mm in depth against same-plane z-fighting.

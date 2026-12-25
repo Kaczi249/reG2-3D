@@ -7,6 +7,8 @@
 #   obj_217.glb   car_mines      (weapon_type 17)   the anti-tank mine
 #   obj_228..240  power_up_indices 0..12            the 13 powerup medals (Multiplier .. InstantGang)
 #   obj_175       the briefcase (code_obj1 10..14)   the mission briefcase object (animated_2, five turning frames)
+#   obj_266       secret_token_266 (code_obj1 9)     the GTA2 logo plaque (the collectible secret token)
+#   obj_286..293  the kill frenzy / gang icons       the spinning skull coin and the seven gang badges
 #
 # obj_218.glb (car_smg, weapon_type 18) and the eleven weapon pickups obj_200..210 are exported by build_weapon.py
 # from the very geometry of wpn_0..wpn_10 (the smg recoloured to the car-weapon brass). The object numbers are the
@@ -52,6 +54,16 @@ BASE_COLOUR = {
     "pck_wire_green": (0.150, 0.500, 0.150),
     # the briefcase (object 175): the case's red leather, its lighter panel and brass latches (pck_brass / pck_dark)
     "pck_brief": (0.430, 0.110, 0.080), "pck_brief_light": (0.560, 0.175, 0.120),
+    # the secret token, the kill frenzy coin and the seven gang badges (objects 266, 286..293): the icon colours
+    # sampled from the code_obj1 sprites themselves
+    "pck_ico_grey": (0.300, 0.290, 0.280), "pck_ico_grey_light": (0.620, 0.620, 0.620),
+    "pck_ico_dark": (0.040, 0.040, 0.045), "pck_ico_red": (0.780, 0.110, 0.080),
+    "pck_ico_red_light": (0.960, 0.320, 0.240), "pck_ico_blue": (0.290, 0.470, 0.740),
+    "pck_ico_blue_pale": (0.700, 0.815, 0.930), "pck_ico_white": (0.940, 0.950, 0.950),
+    "pck_ico_yellow": (0.950, 0.840, 0.100), "pck_ico_green": (0.540, 0.800, 0.210),
+    "pck_ico_green_light": (0.985, 0.995, 0.640), "pck_ico_amber": (0.930, 0.620, 0.140),
+    "pck_ico_amber_light": (1.000, 0.870, 0.320), "pck_ico_slate": (0.240, 0.270, 0.210),
+    "pck_ico_cyan": (0.560, 0.920, 0.950),
 }
 ROUGHNESS = {"pwr_gold": 0.35, "pwr_steel": 0.38, "pck_steel": 0.38, "pck_brass": 0.30}
 METALLIC = {"pwr_gold": 0.65, "pwr_gold_dark": 0.6, "pwr_orange": 0.45, "pwr_red": 0.4, "pwr_cyan": 0.45,
@@ -286,8 +298,10 @@ def torus_xy(radius, wire, material, cx=0.0, cy=0.0, z=0.0, seg=12, sides=4):
             add_face([a[i], a[j], b[j], b[i]], material, outward, True)
 
 
-def mirror_z(faces):
-    """Copies `faces` mirrored across the z = 0 plane (the emblem on the back face of a medal)."""
+def mirror_z(faces, turn=False):
+    """Copies `faces` mirrored across the z = 0 plane (the emblem on the back face of a medal). With `turn` the copy
+    is mirrored in x as well — a half turn about the vertical axis — so a lettered or lopsided emblem (the GTA2
+    plaque, the Z of a badge, the flag's diagonal) reads the right way round from behind instead of reversed."""
     vmap = {}
     new = []
     for f in faces:
@@ -295,7 +309,7 @@ def mirror_z(faces):
         for v in f.verts:
             if id(v) not in vmap:
                 c = v.co
-                vmap[id(v)] = bm.verts.new(Vector((c.x, -c.y, c.z)))   # Blender -y is the game's z
+                vmap[id(v)] = bm.verts.new(Vector((-c.x if turn else c.x, -c.y, c.z)))   # Blender -y is the game's z
             vs.append(vmap[id(v)])
         nf = bm.faces.new(list(reversed(vs)))
         nf.material_index = f.material_index
@@ -304,12 +318,13 @@ def mirror_z(faces):
     return new
 
 
-def emblem(fn):
-    """Runs `fn` (which adds the relief on the +z face) and mirrors every face it made onto the -z face."""
+def emblem(fn, turn=False):
+    """Runs `fn` (which adds the relief on the +z face) and copies every face it made onto the -z face, mirrored —
+    or turned half round when `turn`."""
     mark = len(bm.faces)
     fn()
     bm.faces.ensure_lookup_table()
-    mirror_z(bm.faces[mark:])
+    mirror_z(bm.faces[mark:], turn)
 
 
 def make_materials(names):
@@ -333,27 +348,31 @@ def start(names):
     return {n: i for i, n in enumerate(names)}
 
 
-def finish(names, name, path, size_cells):
+def finish(names, name, path, size_cells, anchor=False):
     """Exports the model: centred in x/z with the lowest point on y = 0 (the game hovers it over the road and turns
-    it about the vertical axis), scaled so its longest side is `size_cells`."""
+    it about the vertical axis), scaled so its longest side is `size_cells`. With `anchor` the geometry is kept as
+    authored — already in cells, x centred on 0, y measured up from the sprite box's bottom edge, z its depth: the
+    icon badges sit at their own height inside the sprite's cell (a gang badge floats 0.5..0.7 up its 1-cell box,
+    the GTA2 plaque fills its 17 px), so they must not be recentred."""
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     ngons = [f for f in bm.faces if len(f.verts) > 4]
     if ngons:
         bmesh.ops.triangulate(bm, faces=ngons, quad_method='BEAUTY', ngon_method='EAR_CLIP')
         for f in bm.faces:
             f.normal_update()
-    lo = [min(v.co[i] for v in bm.verts) for i in range(3)]
-    hi = [max(v.co[i] for v in bm.verts) for i in range(3)]
-    extent = max(hi[i] - lo[i] for i in range(3))
-    k = size_cells / extent
-    cx = (lo[0] + hi[0]) * 0.5
-    cz = (lo[1] + hi[1]) * 0.5      # Blender y is -game z
-    for v in bm.verts:
-        # Blender: x = game x, y = -game z, z = game y. Centre x/z, put the bottom on y = 0, scale to size.
-        gx = (v.co.x - cx) * k
-        gz = -(v.co.y - cz) * k
-        gy = (v.co.z - lo[2]) * k
-        v.co = to_blender((gx, gy, gz))
+    if not anchor:
+        lo = [min(v.co[i] for v in bm.verts) for i in range(3)]
+        hi = [max(v.co[i] for v in bm.verts) for i in range(3)]
+        extent = max(hi[i] - lo[i] for i in range(3))
+        k = size_cells / extent
+        cx = (lo[0] + hi[0]) * 0.5
+        cz = (lo[1] + hi[1]) * 0.5      # Blender y is -game z
+        for v in bm.verts:
+            # Blender: x = game x, y = -game z, z = game y. Centre x/z, put the bottom on y = 0, scale to size.
+            gx = (v.co.x - cx) * k
+            gz = -(v.co.y - cz) * k
+            gy = (v.co.z - lo[2]) * k
+            v.co = to_blender((gx, gy, gz))
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -640,6 +659,216 @@ box(0.026, 0.040, 0.132, 0.166, -0.010, 0.010, DARK)
 box(-0.042, 0.042, 0.162, 0.178, -0.010, 0.010, DARK)
 finish(["pck_brief", "pck_brief_light", "pck_brass", "pck_dark"], "PickupBriefcase",
        os.path.join(OUT, "obj_175.glb"), 0.25)
+
+# ---- 266 secret_token_266 (code_obj1 9, 37 x 17 px, one frame): the GTA2 logo plaque -----------------------------
+# HandlePickupCollision's secret token (Ped.cpp: model == objects::secret_token_266): a static object placed in the
+# map, its sprite the GTA2 logo (37 x 17 px = 0.578 x 0.266 cells, the art fills the box). Authored in the sprite
+# box's own cells (anchor = True): a dark-bevelled silver plaque with "GTA" in black and the red "2", the relief on
+# both faces. Letters are pixel ranges of the sprite (stroke(c0, r0, c1, r1)).
+N = start(["pck_ico_grey", "pck_ico_grey_light", "pck_ico_dark", "pck_ico_red"])
+GREY, GREY_L, DARK, RED = N["pck_ico_grey"], N["pck_ico_grey_light"], N["pck_ico_dark"], N["pck_ico_red"]
+
+
+def _lx(c):
+    # A pixel column of the 37 px logo -> cell x (centred). Mirrored: the sprite is seen from its front, the model
+    # from the other side of the card (an in-game shot of the authored way round read GTA2 backwards), so column 0
+    # of the art sits at +x.
+    return (18.5 - c) / 64.0
+
+
+def _ly(r):
+    return (17.0 - r) / 64.0        # a pixel row from the top -> cell y above the box's bottom edge
+
+
+slab(_lx(36.5), _lx(0.5), _ly(16.4), _ly(0.6), -0.030, 0.030, GREY, chamfer=0.062)       # the beveled plaque
+
+
+_STROKE_K = [0]
+
+
+def _logo():
+    slab(_lx(34.0), _lx(3.0), _ly(13.6), _ly(1.6), 0.018, 0.036, GREY_L, chamfer=0.050)   # the silver face
+
+    def stroke(c0, r0, c1, r1, material):
+        # Each stroke sits a hair lower than the last: overlapping strokes of a letter (G's bowl, the 2's bend)
+        # would otherwise share their drawn face's plane and z-fight.
+        box(_lx(c0), _lx(c1), _ly(r1), _ly(r0), 0.030, 0.044 - _STROKE_K[0] * 0.0004, material)
+        _STROKE_K[0] += 1
+
+    stroke(4.6, 5.0, 10.4, 6.4, DARK)      # G: top, left, bottom, lower right, middle
+    stroke(4.6, 5.0, 6.1, 11.0, DARK)
+    stroke(4.6, 9.6, 10.4, 11.0, DARK)
+    stroke(8.8, 7.4, 10.4, 11.0, DARK)
+    stroke(7.2, 7.4, 10.4, 8.8, DARK)
+    stroke(11.8, 5.0, 17.2, 6.4, DARK)     # T: top bar, stem
+    stroke(13.8, 5.0, 15.3, 11.0, DARK)
+    stroke(17.8, 5.0, 23.4, 6.4, DARK)     # A: top, two legs, the bar
+    stroke(17.8, 5.0, 19.3, 11.0, DARK)
+    stroke(21.9, 5.0, 23.4, 11.0, DARK)
+    stroke(18.2, 7.6, 23.0, 9.0, DARK)
+    stroke(25.6, 5.0, 31.0,6.4, RED)       # the red 2: top, upper right, the bend, lower left, foot
+    stroke(29.4, 5.0, 31.0, 9.0, RED)
+    stroke(27.0, 7.7, 31.0, 9.1, RED)
+    stroke(25.6, 7.6, 27.2, 11.0, RED)
+    stroke(25.6, 9.6, 31.0, 11.0, RED)
+
+
+emblem(_logo, turn=True)
+finish(["pck_ico_grey", "pck_ico_grey_light", "pck_ico_dark", "pck_ico_red"], "PickupSecretToken",
+       os.path.join(OUT, "obj_266.glb"), 0.58, anchor=True)
+
+# ---- 286 kill_frenzy_icon: the lime skull coin (code_obj1 286..293, 30 x 30 px, eight turning frames) -------------
+# A medal-shaped coin like the powerup pickups (0.47 across, 8 frames = the same spin): a light green skull on a
+# lime coin (the sprite's skull cream #ffffa3, the coin #8dcb35).
+N = start(["pck_ico_green", "pck_ico_green_light", "pck_ico_dark"])
+GREEN, GREEN_L, DARK = N["pck_ico_green"], N["pck_ico_green_light"], N["pck_ico_dark"]
+medal_base(GREEN)
+
+
+def _emb():
+    prism_xy([(0.0, 0.128), (0.062, 0.112), (0.100, 0.060), (0.104, 0.000), (0.082, -0.030), (0.066, -0.040),
+              (0.060, -0.068), (0.044, -0.098), (-0.044, -0.098), (-0.060, -0.068), (-0.066, -0.040),
+              (-0.082, -0.030), (-0.104, 0.000), (-0.100, 0.060), (-0.062, 0.112)],
+             EMB_Z0, EMB_Z1, GREEN_L)                                                # the skull silhouette
+    for sx in (-1.0, 1.0):
+        box(sx * 0.046 - 0.026, sx * 0.046 + 0.026, 0.000, 0.040, EMB_Z1 - 0.010, EMB_Z1 + 0.005, DARK)  # eyes
+    prism_xy([(0.0, -0.056), (0.022, -0.024), (-0.022, -0.024)], EMB_Z1 - 0.010, EMB_Z1 + 0.004, DARK)   # nose
+    for tx in (-0.032, 0.0, 0.032):                                                  # the tooth gaps
+        box(tx - 0.007, tx + 0.007, -0.096, -0.060, EMB_Z1 - 0.010, EMB_Z1 + 0.004, DARK)
+
+
+emblem(_emb, turn=True)
+finish(["pck_ico_green", "pck_ico_green_light", "pck_ico_dark"], "PickupKillFrenzy",
+       os.path.join(OUT, "obj_286.glb"), 0.47)
+
+# ---- 287..293 the gang badges (one frame each, 12..22 px of art inside their box) ---------------------------------
+# Attached above a gang mission's target car (Car::AttachGangIcon, objects 287..293) or placed on the map: each is
+# a small badge. The art sits at its own height inside the 1-cell sprite box (a 64 px tall box, the art 15..18 px),
+# so the models are authored in the box's cells (anchor = True) to land where the 2D sprite drew them.
+# 287 loonies: yellow smiley disc, green rim, dark eyes, cyan grin.
+N = start(["pck_ico_yellow", "pck_ico_green", "pck_ico_dark", "pck_ico_cyan", "pck_ico_white"])
+YELLOW, GREEN, DARK, CYAN, WHITE = (N["pck_ico_yellow"], N["pck_ico_green"], N["pck_ico_dark"], N["pck_ico_cyan"],
+                                   N["pck_ico_white"])
+LON_CY, LON_R = 0.3438, 0.140
+lathe([(0.0, -0.016), (0.55 * LON_R, -0.014), (0.86 * LON_R, -0.010), (LON_R, 0.0), (0.86 * LON_R, 0.010),
+       (0.55 * LON_R, 0.014), (0.0, 0.016)], YELLOW, sides=14, cx=0.0, cy=LON_CY)
+for zc in (0.010, -0.010):
+    torus_xy(LON_R - 0.014, 0.010, GREEN, cx=0.0, cy=LON_CY, z=zc, seg=14, sides=5)
+
+
+def _emb():
+    for sx in (-1.0, 1.0):
+        box(sx * 0.050 - 0.022, sx * 0.050 + 0.022, LON_CY + 0.018, LON_CY + 0.042, 0.010, 0.022, DARK)
+    box(-0.080, 0.080, LON_CY - 0.080, LON_CY - 0.032, 0.008, 0.020, CYAN)
+    box(-0.070, 0.070, LON_CY - 0.031, LON_CY - 0.018, 0.010, 0.026, WHITE)
+
+
+emblem(_emb, turn=True)
+finish(["pck_ico_yellow", "pck_ico_green", "pck_ico_dark", "pck_ico_cyan", "pck_ico_white"], "PickupGangLoonies",
+       os.path.join(OUT, "obj_287.glb"), 0.28, anchor=True)
+
+# 288 yakuza: blue plate, pale frame, the white glyph (a stem with four cross bars).
+N = start(["pck_ico_blue", "pck_ico_blue_pale", "pck_ico_white"])
+BLUE, PALE, WHITE = N["pck_ico_blue"], N["pck_ico_blue_pale"], N["pck_ico_white"]
+slab(-0.125, 0.141, 0.484, 0.734, -0.018, 0.018, BLUE, chamfer=0.022)
+
+
+def _emb():
+    slab(-0.111, 0.127, 0.498, 0.720, 0.010, 0.022, PALE, chamfer=0.018)
+    bar(0.008, 0.516, 0.008, 0.706, 0.026, 0.018, 0.032, WHITE)
+    for k, yy in enumerate((0.690, 0.644, 0.598, 0.552)):
+        bar(-0.064, yy, 0.064, yy, 0.026, 0.018, 0.0315 - k * 0.0005, WHITE)      # each a hair under the last
+
+
+emblem(_emb, turn=True)
+finish(["pck_ico_blue", "pck_ico_blue_pale", "pck_ico_white"], "PickupGangYakuza",
+       os.path.join(OUT, "obj_288.glb"), 0.27, anchor=True)
+
+# 289 zaibatsu: slate plate, the big yellow Z.
+N = start(["pck_ico_slate", "pck_ico_yellow"])
+SLATE, YELLOW = N["pck_ico_slate"], N["pck_ico_yellow"]
+slab(-0.125, 0.125, 0.484, 0.750, -0.018, 0.018, SLATE, chamfer=0.020)
+
+
+def _emb():
+    bar(-0.086, 0.708, 0.086, 0.708, 0.034, 0.012, 0.0300, YELLOW)
+    bar(-0.086, 0.526, 0.086, 0.526, 0.034, 0.012, 0.0294, YELLOW)
+    bar(0.072, 0.696, -0.072, 0.538, 0.044, 0.012, 0.0288, YELLOW)
+
+
+emblem(_emb, turn=True)
+finish(["pck_ico_slate", "pck_ico_yellow"], "PickupGangZaibatsu", os.path.join(OUT, "obj_289.glb"), 0.27,
+       anchor=True)
+
+# 290 redneck: the battle flag — dark frame, red field, the blue cross with pale stars.
+N = start(["pck_ico_dark", "pck_ico_red", "pck_ico_blue", "pck_ico_white"])
+DARK, RED, BLUE, WHITE = N["pck_ico_dark"], N["pck_ico_red"], N["pck_ico_blue"], N["pck_ico_white"]
+slab(-0.172, 0.172, 0.266, 0.500, -0.016, 0.016, DARK, chamfer=0.014)
+
+
+def _emb():
+    slab(-0.153, 0.153, 0.283, 0.483, 0.008, 0.020, RED, chamfer=0.010)
+    bar(-0.140, 0.292, 0.140, 0.474, 0.032, 0.014, 0.0260, BLUE)
+    bar(-0.140, 0.474, 0.140, 0.292, 0.032, 0.014, 0.0254, BLUE)
+    for sx, sy in ((-0.068, 0.430), (0.0, 0.383), (0.068, 0.336)):
+        box(sx - 0.007, sx + 0.007, sy - 0.007, sy + 0.007, 0.022, 0.030, WHITE)
+
+
+emblem(_emb, turn=True)
+finish(["pck_ico_dark", "pck_ico_red", "pck_ico_blue", "pck_ico_white"], "PickupGangRedneck",
+       os.path.join(OUT, "obj_290.glb"), 0.34, anchor=True)
+
+# 291 scientists: the yellow shield, three dark bars and the chevron.
+N = start(["pck_ico_yellow", "pck_ico_dark"])
+YELLOW, DARK = N["pck_ico_yellow"], N["pck_ico_dark"]
+prism_xy([(-0.105, 0.618), (-0.060, 0.625), (0.060, 0.625), (0.105, 0.618), (0.105, 0.462), (0.0, 0.362),
+          (-0.105, 0.462)], -0.016, 0.016, YELLOW)
+
+
+def _emb():
+    for k, yy in enumerate((0.586, 0.553, 0.520)):
+        bar(-0.088, yy, 0.088, yy, 0.016, 0.012, 0.0240 - k * 0.0005, DARK)
+    bar(-0.082, 0.480, 0.0, 0.408, 0.016, 0.012, 0.0222, DARK)
+    bar(0.082, 0.480, 0.0, 0.408, 0.016, 0.012, 0.0216, DARK)
+
+
+emblem(_emb, turn=True)
+finish(["pck_ico_yellow", "pck_ico_dark"], "PickupGangScientists", os.path.join(OUT, "obj_291.glb"), 0.27,
+       anchor=True)
+
+# 292 krishna: the tall amber column — light rails at the sides, five light lozenges down the middle.
+N = start(["pck_ico_amber", "pck_ico_amber_light"])
+AMBER, AMBER_L = N["pck_ico_amber"], N["pck_ico_amber_light"]
+slab(-0.141, 0.141, 0.531, 1.359, -0.016, 0.016, AMBER, chamfer=0.032)
+
+
+def _emb():
+    for sx in (-1.0, 1.0):
+        bar(sx * 0.106, 0.556, sx * 0.106, 1.334, 0.020, 0.010, 0.022, AMBER_L)
+    for k in range(5):
+        yy = 0.630 + k * 0.155
+        prism_xy([(0.0, yy + 0.056), (0.062, yy), (0.0, yy - 0.056), (-0.062, yy)], 0.010, 0.024, AMBER_L)
+        box(-0.030, 0.030, yy + 0.068, yy + 0.082, 0.010, 0.022, AMBER_L)
+
+
+emblem(_emb, turn=True)
+finish(["pck_ico_amber", "pck_ico_amber_light"], "PickupGangKrishna", os.path.join(OUT, "obj_292.glb"), 0.83,
+       anchor=True)
+
+# 293 russian mafia: the red star on a dark backing star.
+N = start(["pck_ico_red", "pck_ico_red_light", "pck_ico_dark"])
+RED, RED_L, DARK = N["pck_ico_red"], N["pck_ico_red_light"], N["pck_ico_dark"]
+STAR = []
+for _i in range(10):
+    _a = math.pi * 0.5 + _i * math.pi / 5.0
+    _r = 0.164 if (_i % 2) == 0 else 0.068
+    STAR.append((_r * math.cos(_a) * 0.90, 0.430 + _r * math.sin(_a)))
+prism_xy([(x * 1.05, 0.430 + (y - 0.430) * 1.05) for x, y in STAR], -0.012, 0.012, DARK)
+prism_xy(STAR, -0.021, 0.021, RED)
+prism_xy([(x * 0.52, 0.430 + (y - 0.430) * 0.52) for x, y in STAR], 0.018, 0.028, RED_L)
+prism_xy([(x * 0.52, 0.430 + (y - 0.430) * 0.52) for x, y in STAR], -0.028, -0.018, RED_L)
+finish(["pck_ico_red", "pck_ico_red_light", "pck_ico_dark"], "PickupGangRussian", os.path.join(OUT, "obj_293.glb"),
+       0.28, anchor=True)
 
 print("@@SUMMARY@@" + json.dumps({"total_tris": sum(t[1] for t in TOTALS), "max_tris": max(t[1] for t in TOTALS),
                                    "models": [{"file": f, "tris": t, "materials": m, "used": u}

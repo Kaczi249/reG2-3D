@@ -4543,6 +4543,12 @@ enum StaticPropKind
 // 2..11) and 65 as the fallback. Those objects were drawn as their flat sprite card; they now take the clone's model
 // (objectIdx + 136: 65 -> obj_201, 97 -> obj_233, ...). Object 175 is the briefcase (code_obj1 10..14, five turning
 // frames, an animated_2 object — a mission item, not a pickup by behaviour): its own model, obj_175.glb.
+//
+// Turn 893: the last icons the game really puts in the world — object 266 (the secret token, a GTA2 logo plaque,
+// touch_behavior 9, handled apart in Ped::HandlePickupCollision) and objects 286..293 (286 the kill-frenzy skull
+// coin, 8 turning frames; 287..293 the seven gang badges, one frame each, hung over a target car by
+// Car::AttachGangIcon). They are the sprite art of code_obj1 laid out in a box larger than the picture, so the models
+// are authored in the sprite box's own coordinates (build_pickup.py, anchor=True) and sat exactly where the card was.
 bool IsModelledPickup(int objectIdx)
 {
     if (objectIdx >= 64 && objectIdx <= 108)
@@ -4550,7 +4556,8 @@ bool IsModelledPickup(int objectIdx)
         return IsModelledPickup(objectIdx + 136);
     }
     return (objectIdx >= 200 && objectIdx <= 210) || (objectIdx >= 215 && objectIdx <= 218) ||
-           (objectIdx >= 228 && objectIdx <= 240) || objectIdx == 175;
+           (objectIdx >= 228 && objectIdx <= 240) || objectIdx == 175 || objectIdx == 266 ||
+           (objectIdx >= 286 && objectIdx <= 293);
 }
 
 // The model an object definition is drawn with when it is a modelled pickup: the pickup definitions share the
@@ -4718,11 +4725,14 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
     {
         // The pickup turns about the vertical axis through the eight code_obj1 frames: Object::UpdateAnimation
         // advances mFrameIdx / mFrameCounter on the game's own tick, and that phase is the picture the top-down
-        // view would be showing, so the model steps in time with it (the game's 8 frames are one turn). A pickup
-        // the game holds on one frame stays still, as its sprite does. It also floats: the icon hovers off the
-        // pavement, each one a little out of step with its neighbour.
+        // view would be showing, so the model steps in time with it (the game's 8 frames are one turn). Turn 893: an
+        // icon the game holds on one frame (the GTA2 logo plaque, the gang badges) has no turning art of its own, so
+        // it turns slowly on the clock instead — a flat plaque is edge-on from half the street otherwise. It also
+        // floats: the icon hovers off the pavement, each one a little out of step with its neighbour.
         const ObjectDefinition* pDef = pObject->mDefinition;
         const Object_8* pO8 = pObject->mpAny.o8;
+        const float hoverClock = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f +
+                                 static_cast<float>(reinterpret_cast<uintptr_t>(pObject) % 628) * 0.01f;
         float spin = 0.0f;
         if (pO8 && pDef->mNumFrames > 1)
         {
@@ -4731,8 +4741,10 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
                 (static_cast<float>(pO8->mFrameIdx) + static_cast<float>(pO8->mFrameCounter) / step) / pDef->mNumFrames;
             spin = phase * 6.2831853f;
         }
-        const float hoverClock = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f +
-                                 static_cast<float>(reinterpret_cast<uintptr_t>(pObject) % 628) * 0.01f;
+        else
+        {
+            spin = fmodf(hoverClock * 0.55f, 6.2831853f);
+        }
         const float hover = 0.025f + 0.03f * (0.5f + 0.5f * sinf(hoverClock * 1.8f));
         PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p) + hover, 1.0f, spin);
     }

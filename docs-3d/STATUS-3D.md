@@ -1144,3 +1144,54 @@ the pillars (Bank Van 004, Aniston 010).
 010 / 004 / 033 / 028 / 027 / 086: the screens narrow to the art's glass band and the wipers sit on the glass.
 **Left:** the arc in the cabin itself (`windscreen_arc` / `ws_tip` needs `windscreen_measured`), so those 11 cars
 still have rectangular cabin rings — only the pane narrows.
+
+## Turn 893 — the last sprite-only in-world icons get models: the GTA2 secret-token plaque (266), the kill-frenzy coin (286) and the seven gang badges (287..293)
+
+- **Date:** 2026-12-25
+- **Area:** props
+- **Files:** `tools/models/blender/build_pickup.py`, `assets/models/objects/obj_{266,286..293}.glb`, `port/3D/frame3d.cpp`
+- **Verified:** `blender -b --factory-startup --python tools/models/blender/build_pickup.py` → 26 models, 10 544 tris, 0 `!!`; `modelsheet.analyse` on the nine new GLBs: degenerate 0, inverted 0, edges_used_once 0, edges_used_more_than_twice 0; `[models3d] 149 models, 769914 triangles, 0 failed` (140 → 149); hidden run `REG2_3D_TESTOBJ=287..292` + `REG2_3D_POOLDBG` (the map's own 15 × 286) → all render as 3D models, spinning
+
+**Problem.** After t887 (the generator-spawned pickups) and t808/t832 (the weapons) the last objects the game draws
+as a flat `code_obj1` card were the icons that are not in `HandlePickupCollision`'s weapon/powerup ranges: the
+secret token **266** (the GTA2 logo plaque, `touch_behavior 9`, its own branch in `Ped::HandlePickupCollision`,
+`CodeObjectTemplate(266, 1, 1, 0, 0, 0, 9, 0, 3, …)`, one frame, 37 × 17 px = 0.58 × 0.27 cells, the art fills its
+box), the **kill-frenzy icon 286** (8 turning frames, 30 × 30 px, the lime coin with the cream skull — 15 of them
+in the `bil` pool, and the one `Car::AttachGangIcon` hangs over a target car) and the **seven gang badges
+287..293** (one frame each: 287 loonies, 288 yakuza, 289 zaibatsu, 290 redneck, 291 scientists, 292 krishna,
+293 russian — 12..22 px of art sitting at its own height inside a 0.41..0.59 × 0.72..1.56-cell sprite box).
+
+**Fix.**
+- `build_pickup.py`: 9 new models, 2 664 tris (266: 468, 286: 568, 287: 516, 288: 204, 289: 100, 290: 204,
+  291: 144, 292: 316, 293: 144), 15 new `pck_ico_*` materials (grey/red/blue/white/yellow/green/amber/slate/cyan —
+  none matching the renderer's shiny/glow keywords, so they take the plain pickup look). `finish(..., anchor=True)`
+  exports geometry as authored — already in cells, x centred, y up from the sprite box's **bottom edge** — so the
+  icons land exactly where the card drew them (a gang badge floats 0.5..0.7 up its 1-cell box).
+  The plaque: beveled grey `slab` + silver face + the letters as stroke boxes on pixel columns/rows of the art,
+  relief on both faces. The coin: `medal_base(GREEN)` + skull silhouette/eyes/nose/tooth gaps. The badges: yellow
+  smiley disc with a green `torus_xy` rim; blue plate + pale frame + the white glyph; slate plate + yellow Z; dark
+  frame + red field + blue cross + 3 pale stars; yellow shield + 3 bars + chevron; amber column + rails and 5
+  lozenges; red star on a dark backing star.
+- `emblem(fn, turn=False)`: the −z copy of a relief is now a **half turn** about the vertical axis (x and z
+  flipped) instead of a plain mirror, so a lopsided emblem reads the right way round from behind (a plain mirror
+  read the plaque's back as "2ATG"). `_lx(c)` of the logo mirrors the art's pixel columns: an in-game shot of the
+  authored way round showed `GTA2` backwards (the sprite is seen from the front of the card, the model from the
+  other side).
+- Overlapping relief elements (a letter's bowl, the glyph's stem and cross bars, the Z's corners, the blue X, the
+  chevron's point) are staggered 0.4–0.6 mm in depth — before that they shared their drawn face's plane on the
+  same normal (obj_266 250 same-normal coplanar overlaps, 288 52, 289 12, 290 16, 291 8, 287 3); now 0 on the
+  exposed faces.
+- `frame3d.cpp`: `IsModelledPickup` accepts `objectIdx == 266 || (objectIdx >= 286 && objectIdx <= 293)` (both
+  are their own model numbers, `PickupModelIndex` unchanged), and the `kPropPickup` branch of `AddStaticPropModel`
+  gives a one-frame icon a **slow spin on the clock** (`fmodf(hoverClock * 0.55f, 2π)`, `hoverClock` is the
+  per-object-offset clock the hover already used) — the 8-frame coin keeps the game's own frame phase. Without it a
+  flat plaque/badge model is edge-on from half the street.
+
+**Measured.** 149 models, 0 failed; tris 769 914. Models 0.562 × 0.247 (266), 0.47 across (286), 0.28 × 0.273
+(287), 0.266 × 0.25 (288), 0.25 × 0.266 (289), 0.344 × 0.234 (290), 0.21 × 0.263 (291), 0.282 × 0.828 (292),
+0.295 × 0.312 (293) cells — the sprite art's own sizes. In game the plaque, the coin (both the map's and the test
+one), the smiley and the Z badge render as models and turn. Evidence:
+`/mnt/Storage/Games/GTA 2/tmp/pickup_icons.png` (9 model renders + 3 in-game crops).
+**Left:** in the `bil` test level object 266 cannot be spawned with `REG2_3D_TESTOBJ` — the level has exhausted
+`mUncollectedTokens` (index 50; `Object_5C::CreateObject` refuses a token past the array), so the plaque was
+checked with a temporary `mUncollectedTokens[0] = true` reset that is not in the tree.
