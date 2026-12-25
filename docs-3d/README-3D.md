@@ -4810,6 +4810,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_LAMPSHADOWSHOT=<plik.pgm>` | saves the depth map of lamp slot 0 |
 | `REG2_3D_NOLAMPVIEWCULL=1` | A/B: without skipping lamp slots outside the camera view |
 | `REG2_3D_NOLAMPSHADOWCACHE=1` | A/B: without the lamp shadow tile cache (every active slot drawn every frame) |
+| `REG2_3D_BEAMSHADOW=<0\|1>` | turn 864: a car's beam light (headlight, brake light) gets a lamp shadow tile again — the perspective cone from the lamp along the beam (`BeginLampShadows` in `pass3d.cpp`; turn 186 had taken the beams out of the atlas as the suspected source of the amdgpu ring timeout, whose real cause was the non-uniform derivative fixed in turn 185). Capped at **2** nearest beams within **14** cells of the character (`kBeamShadowSlots`, `kBeamShadowReach`), `tan` 1.8 instead of 2.4, seats behind the point lamps (the 16-slot atlas holds 14 street lamps beside the beams). `0` = beams never take a slot, for an A/B. Measured at the night traffic street (bil, 50,95): lamp shadows 0.70 → 0.95–1.02 ms of CPU command time (+0.27 ms a frame), fps 144 with and without |
+| `REG2_3D_HEADLAMPDBG=1` | turn 864: every 60th beam light asks `PortModels3DDraw::HeadlampNear` — logs `[headlampdbg] beam at X Y: matched/no lamp (nearest D cells, instances N, z Z)`, i.e. whether the beam's height was lifted to the car model's lamp lens and how far the nearest lit lamp is |
 | `REG2_3D_LAMPVIEWDBG=1` | `[lampview] slots drawn N skipped M` log every 60 frames: how many lamp slots were drawn in the frame |
 | `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.4** since turn 694): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size. Since turn 694 Android adapts the scale at run time between 0.2 (`REG2_3D_RENDERSCALE_MIN`) and 0.5 from the frame period, dropping straight to the minimum on a very slow device; setting `REG2_3D_RENDERSCALE` pins the scale and turns the adaptation off (`REG2_3D_ADAPT=0/1` forces it off/on) |
 | `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **1024**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it). Turn 343: the size follows the shadow box `SetShadowExtent` asked for — the top-down view's 32-cell box gets 1024 (same texel density as 8192 across the 3D view's 280 cells) |
@@ -4833,7 +4835,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
 | `REG2_3D_SOFTFX=<f>` | turn 593: soft particles — the fade distance in cells of the port's effect quads (smoke, fire, sparks, water) against the scene depth (default **0.35**, `0` = the fade off). Read every frame; off in the mirror pass either way |
 | `REG2_3D_PUDDLEREFLECT=<0\|1>` | turn 597: overrides the puddle case of the mirror pass (default: on, a wet frame with no water on screen renders the mirror across the street plane for the puddles). Read every frame |
-| `REG2_3D_LIGHTSHAFT=<f>` | turn 605: the night air's light — a soft additive quad per kept frame light: a cone along a beam (turn 654: sized to the pool the shader lights, 0.75 × 0.30 of the light's range, and turned in the camera plane by its angle — the vertex stage only rotated effect quads when looking straight down before, so a headlight's cone lay along the screen's x axis) and, only with `REG2_3D_LIGHTHALO=1`, a halo at every lamp/neon (a headlight's bulb). 0 off, a number scales the strength (default 1); modern lighting, third-person view only; read every frame. `REG2_3D_LIGHTSHAFTDBG=1` logs the counts |
+| `REG2_3D_LIGHTSHAFT=<f>` | turn 605: the night air's light — a soft additive quad per kept frame light: a cone along a beam (turn 654: sized to the pool the shader lights, 0.75 × 0.30 of the light's range, and turned in the camera plane by its angle — the vertex stage only rotated effect quads when looking straight down before, so a headlight's cone lay along the screen's x axis) and, only with `REG2_3D_LIGHTHALO=1`, a halo at every lamp/neon (a headlight's bulb). 0 off, a number scales the strength (default 1); modern lighting, third-person view only; read every frame. `REG2_3D_LIGHTSHAFTDBG=1` logs the counts. Turn 864: the cone's centre z is the light's own z plus 0.02 (a beam light sits at the car's lamp lens — `GatherFrameLights` lifts it from the ground z to `Model::mLampFront`/`mLampRear`, see `HeadlampNear`), and the quad's height follows the lamp: `wide = 2·lampAbove·mist` (lampAbove = light z − `LampGroundZ`), so the glow spans from the road to twice the lamp height instead of the flat 0.30·range + 0.30 cells that was taller than a low car's whole body — the cone no longer hangs above the bonnet; `REG2_3D_LIGHTSHAFTDBG=1` also logs the first two cones' z, height over the road, length and width |
 | `REG2_3D_LIGHTHALO=<0\|1>` | turn 654: the round halo quad at a lamp's head (`EmitLightShafts`, effect slot 11). **0** (default) — the halos read as blobs hanging over every lamp; 1 puts them back (the beam cones stay either way) |
 | `REG2_3D_SUBMIT3D=<0\|1>` | turn 609: whether the 3D view submits the port's own lights itself (headlights, brake lights, fires, explosions, muzzle flashes) — they were submitted only from the skipped 2D draw. Default on; `0` = the level's grid lights and neon only (the old picture). Read every frame |
 | `REG2_3D_PARTICLES=<0\|1>` | turn 619: the shared effect particle layer's top-down picture (`PortParticles`, `port/src/particles.cpp`) — a particle emitted as one world-space quad is an effect quad in the 3D views and a screen quad of the same shared texture (`port_DrawParticles`, slots 6..17) in the classic top-down view; since turn 637 the modules migrated onto it (`fire_smoke`, `gun_fx`, `blastextras`, `weather`'s rain and fog wisps) draw nothing in the classic top-down frame when this is 0. Default on; `0` = the classic view's own paths only (A/B). Read every frame |
@@ -8651,3 +8653,28 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   SWAT Van +23.
 - Not done on purpose: a veto over every non-paint class (chrome/trim/lens) turns 8 488 px into detail and brings
   the artist's sheen back (the class map reads bright washes as chrome/lens); a small-object rule is the next step.
+
+### Turn 864 — the car's light cone sits at its lamp, and a headlight casts a shadow
+
+- **The cone was placed from the road plane.** A car's beam light is submitted at the car's sprite z
+  (`CarLights` in `port/src/lights.cpp`), so the light shaft `EmitLightShafts` draws along it sat at
+  `light z + 0.22` with a flat quad of `0.30·range + 0.30` = 0.70 cells — taller than a low car's whole body
+  (a 0.37-cell roof), so the cone hung over the bonnet on short cars and under it on tall ones.
+- **`Model::mLampFront` / `mLampRear`** (`models3d.hpp`, filled by `Load` in `models3d.cpp`): the centroid of the
+  front lamp ("lamp" material, not `lamp_rear`/`roofsign`) and of the tail lamp vertices in the model's space.
+  `PortModels3DDraw::HeadlampNear(x, y, maxDist, &z)` (`models3d_draw.cpp`) places them with the instance's
+  transform (scale, slope tilt, facing, offset — the vertex shader's own order) and returns the z of the nearest
+  lit lamp of this frame's cars; `GatherFrameLights` uses it for every submitted beam (`mBeam > 0.5`), setting the
+  light's z and its ceiling (`z + 0.5`, as `port_LampLight` set from the old z). Measured on bil traffic: z 2.00 →
+  2.12–2.21 (a 0.12–0.24-cell lamp over the road), 3.14 for the cars on the level-2 ramp.
+- **The shaft** (`EmitLightShafts`): centre z = light z + 0.02, and its height follows the lamp —
+  `wide = 2·lampAbove·mist` (lampAbove = light z − `LampGroundZ`), so the quad spans from the road to twice the
+  lamp height (0.29–0.49 cells instead of 0.70). `REG2_3D_LIGHTSHAFTDBG=1` also prints the first two cones'
+  z, height over the road, length and width.
+- **Headlight shadows** (`BeginLampShadows` in `pass3d.cpp`): beams get shadow tiles again (turn 186 had removed
+  them as the suspected source of the amdgpu ring timeout; its real cause was the non-uniform derivative fixed in
+  turn 185). Capped at 2 nearest beams within 14 cells (`kBeamShadowSlots`, `kBeamShadowReach`), `tan` 1.8
+  instead of 2.4, seated behind the point lamps; `REG2_3D_BEAMSHADOW=0` for an A/B. Measured at the night traffic
+  street: 2 beam slots active, lamp shadows 0.70 → 0.95–1.02 ms of CPU command time (+0.27 ms a frame), fps 144
+  with and without, no `amdgpu ring gfx timeout` in the runs.
+- `REG2_3D_HEADLAMPDBG=1`: `[headlampdbg]` per 60th beam light — matched / no lamp, nearest lamp distance, z.

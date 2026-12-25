@@ -2159,6 +2159,17 @@ int BeginLampShadows(const Vec3& centre)
     };
     Candidate candidates[kMaxDynamicLights];
     int count = 0;
+    // Turn 864: a car's headlight beam gets a shadow tile of its own again — the cone from the lamp along the beam,
+    // so what stands in front of a car at night (a body, a bollard, a fence) throws its shadow ahead of the car.
+    // Turn 186 took the beams out of the atlas as the suspected source of the amdgpu ring timeout; the timeout's real
+    // cause was the derivatives in non-uniform control flow fixed in turn 185 (gFacetNormal, uDynShadowSlot), and the
+    // beams are back with what turn 186 lacked: a hard cap on how many of them may hold a slot (two — the nearest
+    // cars), a distance cut (a beam further than kBeamShadowReach cells from the character is a few pixels) and a
+    // narrower cone (tan 1.8 instead of 2.4, which still covers the beam's 0.06 + 0.58·ahead gaussian and the road
+    // under it). The point lamps keep the rest of the atlas; 16 slots hold 14 street lamps beside the two beams.
+    // REG2_3D_BEAMSHADOW=0 leaves the beams out for an A/B.
+    constexpr int kBeamShadowSlots = 2;
+    constexpr float kBeamShadowReach = 14.0f;
     for (int i = 0; i < sDynamicCount; i++)
     {
         const DynamicLight& light = sDynamicLights[i];
@@ -2167,10 +2178,7 @@ int BeginLampShadows(const Vec3& centre)
         // never threw the shadows of what stood in front of them. Brake lights (0.45) stay out: their pool is
         // smaller than a shadow texel.
         const bool beam = light.mBeam > 0.5f;
-        // Headlight cones stay in the lighting pass (where their pools light the road) but do not get their own
-        // shadow tile: a 2.4-tan cone per beam filled six of the twelve slots and the AMD driver hung the whole
-        // lamp-shadow pass (ring gfx timeout) while projecting them. Point lights keep the shadow atlas.
-        if (beam || light.mRange < 1.1f)
+        if (light.mRange < 1.1f)
         {
             continue;
         }
@@ -2179,6 +2187,10 @@ int BeginLampShadows(const Vec3& centre)
         const float dz = light.mPos.mZ - centre.mZ;
         const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
         if (distance > light.mRange + (beam ? 9.0f : 18.0f))
+        {
+            continue;
+        }
+        if (beam && distance > kBeamShadowReach)
         {
             continue;
         }
@@ -2220,11 +2232,17 @@ int BeginLampShadows(const Vec3& centre)
     // The table holds kLampShadowSlots, and a frame fills LampSlotCount() of them (fewer on a phone: every active
     // slot is a depth pass over the world and the models).
     const int slotsGiven = LampSlotCount();
-    const int active = count < slotsGiven ? count : slotsGiven;
     bool slotTaken[kLampShadowSlots] = {};
-    for (int k = 0; k < active; k++)
+    const int beamBudget = getenv("REG2_3D_BEAMSHADOW") && atoi(getenv("REG2_3D_BEAMSHADOW")) == 0 ? 0 : kBeamShadowSlots;
+    int beamsGiven = 0;
+    int assigned = 0;
+    for (int k = 0; k < count && assigned < slotsGiven; k++)
     {
         const DynamicLight& light = sDynamicLights[candidates[k].mIndex];
+        if (light.mBeam > 0.5f && beamsGiven >= beamBudget)
+        {
+            continue; // the point lamps take the slot instead (a beam beyond the cap never displaces a street lamp)
+        }
         int slot = -1;
         for (int s = 0; s < slotsGiven; s++)
         {
@@ -2252,6 +2270,11 @@ int BeginLampShadows(const Vec3& centre)
             continue;
         }
         slotTaken[slot] = true;
+        assigned++;
+        if (light.mBeam > 0.5f)
+        {
+            beamsGiven++;
+        }
         LampSlot& out = sLampSlots[slot];
         out.mActive = true;
         out.mIndex = candidates[k].mIndex;
@@ -2304,7 +2327,10 @@ int BeginLampShadows(const Vec3& centre)
         }
         if (light.mBeam > 0.5f)
         {
-            out.mTan = 2.4f;
+            // Turn 864: `tan` 1.8 instead of the 2.4 of turn 185 — the beam's own half-width is 0.06 + 0.58·ahead
+            // (1.2 cells at its reach) and the road below it, and the shadow camera sits at the lamp (the light's
+            // z, lifted to the model's headlamp in frame3d.cpp) looking along the beam tilted 0.35 down.
+            out.mTan = 1.8f;
             out.mNear = 0.08f;
             // Cover the light's own reach and no more: the old 6-cell floor on a 1.2-cell headlight spread 1024
             // texels over five times the distance the beam lights, wasting four fifths of the map. A small floor

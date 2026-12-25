@@ -30378,3 +30378,49 @@ spear 0.29, the ice cream's swirl 0.36). 17 ornaments and 18 vents gone (e.g. Ta
 roof −0.044, train 60 roof 259 px, Truck Cab 63 tyre −0.216, Meteor 48 lamp cluster −0.148); 19 specs, **3 models**
 (006, 055, 078). carcheck **83 / 0**, plan 0.9574 (unchanged), `--intersect` **30**, `--overlaps` **373**,
 `--slivers` 20 501 → **20 493**, `--doubles` 0; fleet 546 640 → **546 584 tri**.
+
+## Turn 864 — the car's light cone sits at its lamp (dynamic), and the headlights cast dynamic shadows
+
+- **User report**: the light cones added as effects on cars are sometimes placed above the car's bonnet; they should
+  follow the car's lamps dynamically. And: can the car lights also cast dynamic shadows? (Plus: keep improving the
+  lighting and its cost.)
+- **What was measured first** (hidden run, bil, `day_start = 22` in the profile so the *game's own* clock is at
+  night — with the `hour 22` override the game's `gLightScale` stays 0 and `port_FrameLights` drops every submitted
+  car light, `[framelights] … bright 0.000`, which is why the 3D view showed `[shaftdbg] 0 beams` in the test
+  profiles): at night the traffic submits 40 lights, 6–14 beams reach the 256-light set
+  (`[shaftdbg] 256 lights -> 0 halos, 14 beams`), all at z 2.00 (the car's sprite z = road plane).
+- **The cone was placed from the road plane** (`EmitLightShafts`, `frame3d.cpp`): the beam light is submitted at
+  the car's ground z (`CarLights`, `port/src/lights.cpp`), so the shaft sat at `z + 0.22` with a flat quad
+  `0.30·range + 0.30` = 0.70 cells wide — taller than a low car's whole body (roof 0.37, headlamp 0.12), so the
+  glow hovered over the bonnet on short cars and sat inside a tall van.
+- **Fixed — the lamp anchor is dynamic from the model**:
+  - `Model::mLampFront` / `mLampRear` (`models3d.hpp`, computed in `Load`, `models3d.cpp`): the centroid of the
+    front-lamp meshes ("lamp" material, not `lamp_rear`/`roofsign` — the `CarSlot` rule) and of the tail-lamp
+    meshes, in the model's space. Measured over the 83 cars: headlamp 0.119–0.236 cells over the road.
+  - `PortModels3DDraw::HeadlampNear(x, y, maxDist, &z)` (`models3d_draw.cpp`): places both lamp centroids with the
+    car instance's transform — scale, slope tilt (`mTilt`), facing, offset, the vertex shader's own order
+    (`CarLampWorld`) — and returns the z of the nearest lit lamp of the frame's cars.
+  - `GatherFrameLights` (`frame3d.cpp`): for every submitted beam (`mBeam > 0.5`) within 1.2 cells of a car's lamp
+    the light's z becomes the lamp z and its ceiling `lamp z + 0.5` (what `port_LampLight` had set from the old
+    z). Measured (`[headlampdbg]`): `beam at 50.69 96.17: matched (nearest 0.21 cells, z 2.213)`; lamp lights
+    `[lampshadow] slot 0: … 3.14 beam 1` on the level-2 ramp (was 2.00/3.00).
+  - `EmitLightShafts`: centre `z = light z + 0.02`; the quad's height follows the lamp —
+    `wide = 2·lampAbove·mist` with `lampAbove = light z − LampGroundZ(x, y)` — so the glow spans from the road up
+    to twice the lamp height (0.29–0.49 cells instead of 0.70; `[shaftdbg] beam at 54.15 95.27 3.23 (0.21 over
+    the road), len 0.90 wide 0.45`). A beam with no model lamp nearby (a car behind the camera) keeps the old
+    height and size.
+- **Headlight shadows** (`BeginLampShadows`, `pass3d.cpp`): beams take lamp shadow slots again — turn 186 had
+  removed them as the suspected source of the amdgpu ring timeout, whose real cause was the non-uniform derivative
+  fixed in turn 185 (`gFacetNormal`, `uDynShadowSlot`). What the return adds: a cap of 2 beams
+  (`kBeamShadowSlots`), a 14-cell reach cut (`kBeamShadowReach`), a narrower cone (`tan` 1.8 instead of 2.4 — the
+  beam's half width is `0.06 + 0.58·ahead` and the shadow camera sits at the lamp looking along the beam, tilted
+  0.35 down), and the beams sit behind the point lamps (a beam beyond the cap never displaces a street lamp).
+  `REG2_3D_BEAMSHADOW=0` is the A/B switch. Measured: `[lampshadow] 16 slots active` with 2 beam slots
+  (`slot 0: light 142 at 48.36 95.36 3.14 beam 1 range 1.5`); `REG2_3D_PROF` at the night traffic street — lamp
+  shadows **0.70 → 0.95–1.02 ms** of CPU command time (+0.27 ms a frame on 16 slots), frame 6.8–7.1 ms, fps 144.6
+  with beams vs 144.0 with `BEAMSHADOW=0`; no `amdgpu ring gfx timeout` / mesa error in any of the runs (RX 9070
+  XT, 2560×1440, GL).
+- **Switches / logs**: `REG2_3D_BEAMSHADOW=0`, `REG2_3D_HEADLAMPDBG=1` (`[headlampdbg]`), the new
+  `[shaftdbg] beam at …` lines under `REG2_3D_LIGHTSHAFTDBG=1`.
+- **Docs**: README-3D (env rows `REG2_3D_BEAMSHADOW`, `REG2_3D_HEADLAMPDBG`, `REG2_3D_LIGHTSHAFT` extended,
+  `### Turn 864`), PLAN-3D.

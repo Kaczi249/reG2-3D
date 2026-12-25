@@ -2981,3 +2981,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   i 18 wlotów (Box Car 6 dach/skrzynia 231/197 px, Tanker 55 dach, hot dogi, pociąg 60, Truck Cab 63 opona, Meteor 48
   lampy), 19 specy, 3 modele (006, 055, 078). carcheck 83/0, plan 0.9574, `--intersect` 30, `--overlaps` 373,
   `--slivers` 20 493, flota 546 584 tri.
+- 864: stożek światła auta na wysokości reflektora z modelu (`Model::mLampFront`/`mLampRear`,
+  `PortModels3DDraw::HeadlampNear`, `GatherFrameLights` podnosi beam z ziemi na lampę: 2.00 → 2.12–2.21),
+  wielkość stożka z wysokości lampy (`wide = 2·lampAbove·mist`, 0.70 → 0.29–0.49), a światła samochodów znów
+  rzucają cienie (2 najbliższe snopy w promieniu 14, `tan` 1.8; `REG2_3D_BEAMSHADOW=0`); koszt cieni lamp
+  0.70 → 0.95–1.02 ms, fps bez zmian (144), brak `ring gfx timeout`.

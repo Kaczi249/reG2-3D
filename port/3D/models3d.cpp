@@ -586,6 +586,10 @@ bool Load(const char* path, Model* pModel)
     pModel->mMeshes.clear();
     pModel->mMaterials.clear();
     pModel->mError.clear();
+    pModel->mHasLampFront = false;
+    pModel->mLampFront[0] = pModel->mLampFront[1] = pModel->mLampFront[2] = 0.0f;
+    pModel->mHasLampRear = false;
+    pModel->mLampRear[0] = pModel->mLampRear[1] = pModel->mLampRear[2] = 0.0f;
 
     std::vector<unsigned char> file;
     const char* pReadError = "cannot open";
@@ -802,6 +806,57 @@ bool Load(const char* path, Model* pModel)
         return false;
     }
     ReadSkin(&gltf, pModel);
+    // Turn 864: the lamp lenses the 3D view anchors a car's light and its light shaft at. The material names are the
+    // builder's (`car_lamp`, `car_lamp_rear`, `car_roofsign`): the front lamp is the one named "lamp" that is
+    // neither the tail lamp nor a roof sign (the same rule CarSlot in models3d_draw.cpp paints by), the tail lamp
+    // the one named "lamp_rear".
+    {
+        float front[3] = {0.0f, 0.0f, 0.0f};
+        float rear[3] = {0.0f, 0.0f, 0.0f};
+        size_t frontCount = 0, rearCount = 0;
+        for (const Mesh& mesh : pModel->mMeshes)
+        {
+            if (mesh.mMaterial < 0 || static_cast<size_t>(mesh.mMaterial) >= pModel->mMaterials.size())
+            {
+                continue;
+            }
+            const char* pName = pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName;
+            if (!pName || !strstr(pName, "lamp"))
+            {
+                continue;
+            }
+            const bool isRear = strstr(pName, "lamp_rear") != nullptr;
+            if (!isRear && strstr(pName, "roofsign"))
+            {
+                continue;
+            }
+            float* pSum = isRear ? rear : front;
+            size_t& count = isRear ? rearCount : frontCount;
+            for (size_t v = 0; v + 2 < mesh.mPos.size(); v += 3)
+            {
+                pSum[0] += mesh.mPos[v];
+                pSum[1] += mesh.mPos[v + 1];
+                pSum[2] += mesh.mPos[v + 2];
+                count++;
+            }
+        }
+        if (frontCount > 0)
+        {
+            pModel->mHasLampFront = true;
+            for (int c = 0; c < 3; c++)
+            {
+                pModel->mLampFront[c] = front[c] / static_cast<float>(frontCount);
+            }
+        }
+        if (rearCount > 0)
+        {
+            pModel->mHasLampRear = true;
+            for (int c = 0; c < 3; c++)
+            {
+                pModel->mLampRear[c] = rear[c] / static_cast<float>(rearCount);
+            }
+        }
+    }
     return true;
 }
 

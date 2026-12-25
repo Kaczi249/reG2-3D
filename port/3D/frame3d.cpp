@@ -8659,6 +8659,23 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     {
                         const int index = frameCount;
                         frameLights[frameCount++] = s;
+                        PortFrameLight& added = frameLights[index];
+                        // Turn 864: a car's beam light (headlight or brake light) is submitted at the car's ground z
+                        // (CarLights in port/src/lights.cpp: the game's sprite z), so its light, the shaft drawn along
+                        // it and its own shadow all sat at the road plane — the shaft's quad then hung above the
+                        // bonnet of a low car. The light belongs at the lamp lens the model wears: take that height
+                        // (and its ceiling, which port_LampLight had set from the old z) from the car's own lamp
+                        // meshes (front for a headlight's beam, rear for a brake light's), but only from a car near
+                        // enough to matter (a beam behind the houses keeps its submitted height).
+                        if (added.mBeam > 0.5f)
+                        {
+                            float lampZ = 0.0f;
+                            if (PortModels3DDraw::HeadlampNear(added.mX, added.mY, 1.2f, &lampZ))
+                            {
+                                added.mZ = lampZ;
+                                added.mCeiling = lampZ + 0.5f;
+                            }
+                        }
                         if (s.mBeam <= 0.0f)
                         {
                             insert(cell(s.mX), cell(s.mY), cell(s.mZ), index);
@@ -8919,17 +8936,33 @@ static void EmitLightShafts(const PortPass3D::DynamicLight* pLights, int count)
             // (its gaussian half width is 0.06 + 0.58·ahead) — instead of the 2.6·range long, 0.85·range wide quad
             // that hung in the air well past the light on the road.
             const float len = (L.mRange > 0.4f ? L.mRange * 0.75f : 1.2f) * (0.85f + 0.15f * mist);
-            const float wide = (L.mRange * 0.30f + 0.30f) * mist;
+            // Turn 864: the shaft sits at the light's own height, and the light is at the lamp lens the car model
+            // wears (GatherFrameLights lifts a beam from the ground z the game submits it at to Model::mLampFront /
+            // mLampRear). The fixed +0.22 above the road plane that used to be here hung the cone over the bonnet of
+            // a low car (the lamp is 0.12..0.24 cells over the road) and below it on a tall van; the quad's own
+            // height follows the lamp now — a flat 0.30·range + 0.30 cells wide quad was taller than a low car's
+            // whole body, so its top edge floated above the bonnet whatever the centre did.
+            float wide = (L.mRange * 0.30f + 0.30f) * mist;
+            const float lampAbove = L.mPos.mZ - LampGroundZ(L.mPos.mX, L.mPos.mY);
+            if (lampAbove > 0.03f)
+            {
+                wide = 2.0f * (lampAbove < 0.60f ? lampAbove : 0.60f) * mist;
+            }
             const float length = len * foreshorten;
             const float mx = L.mPos.mX + ndx * (len * 0.5f);
             const float my = L.mPos.mY + ndy * (len * 0.5f);
-            const float mz = L.mPos.mZ + 0.22f;
+            const float mz = L.mPos.mZ + 0.02f;
             if (foreshorten > 0.30f && SphereInCameraView(camera, {mx, my, mz}, 0.5f * length + wide))
             {
                 const float col[4] = {L.mColour.mX, L.mColour.mY, L.mColour.mZ, 0.50f * haze * fade};
                 PortModels3DDraw::AddEffect(10, mx, my, mz, length, wide, atan2f(vy, vx), col, true);
                 emittedBeam++;
                 emittedAlpha += col[3];
+                if (sShaftDbg && (sShaftDbgFrame % 60) == 0 && emittedBeam <= 2)
+                {
+                    fprintf(stderr, "[shaftdbg]   beam at %.2f %.2f %.2f (%.2f over the road), len %.2f wide %.2f\n",
+                            mx, my, mz, lampAbove, length, wide);
+                }
             }
         }
     }

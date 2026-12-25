@@ -73,6 +73,14 @@ struct Model
     // False when every UV in the file is the same point: the model was authored with flat material colours and a
     // sheet would paint it a single texel's worth of colour (or discard it entirely when that texel is transparent).
     bool mHasUv;
+    // Turn 864: the lamp lenses (the "lamp" material for the headlamps, "lamp_rear" for the tail lamps): the
+    // centroid of each set's vertices in the model's own space (x lateral, y up, z along the body). A car's light
+    // light and its light shaft are placed at the lamp the model wears instead of the ground plane the game's light
+    // is submitted at. False when the model carries no such faces (a train carriage, a prop, a pedestrian).
+    bool mHasLampFront;
+    float mLampFront[3];
+    bool mHasLampRear;
+    float mLampRear[3];
 };
 
 // Loads one .glb. False leaves *pModel empty and its mError set.

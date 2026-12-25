@@ -2740,6 +2740,95 @@ bool CarAt(int index, float* pX, float* pY, float* pZ, float* pAngle)
     return false;
 }
 
+// Turn 864: the world position of the front lamp a car model wears, as the vertex shader places it (the same
+// transform models.vert.glsl runs: model x lateral, y up, z along the body -> the slope tilt -> the facing -> the
+// instance's offset, the body's scale multiplied in between). False when the model carries no lamp mesh.
+static bool CarLampWorld(const Instance& instance, const float lamp[3], float out[3])
+{
+    const float bx0 = lamp[0], by0 = -lamp[2], bz0 = lamp[1];
+    const float ct = cosf(instance.mTilt[0]), st = sinf(instance.mTilt[0]);
+    const float cr = cosf(instance.mTilt[1]), sr = sinf(instance.mTilt[1]);
+    float bx = bx0, by = by0 * ct - bz0 * st, bz = by0 * st + bz0 * ct;
+    const float rx = bx * cr + bz * sr;
+    bz = -bx * sr + bz * cr;
+    bx = rx;
+    const float s = instance.mScale;
+    bx *= s;
+    by *= s;
+    bz *= s;
+    const float c = cosf(instance.mAngle), sn = sinf(instance.mAngle);
+    out[0] = bx * c + by * sn + instance.mX;
+    out[1] = -bx * sn + by * c + instance.mY;
+    out[2] = bz + instance.mZ;
+    return true;
+}
+
+// The nearest car headlamp (a model instance whose headlights the game has lit this frame) within `maxDist` cells
+// of (x, y) in the ground plane: the beam light the game submits for that lamp sits at the car's ground z, and the
+// light shaft and the light's own shadow belong at the lamp the body actually wears (its height differs by body and
+// follows the slope tilt). Returns false when no lit lamp is that close.
+bool HeadlampNear(float x, float y, float maxDist, float* pOutZ)
+{
+    float best = maxDist * maxDist;
+    bool found = false;
+    float nearest = 1e9f;
+    for (size_t i = 0; i < sInstances.size(); i++)
+    {
+        const Instance& instance = sInstances[i];
+        if (!instance.mHasCarColours || instance.mSpriteKey ||
+            (instance.mLampFront <= 0.5f && instance.mLampRear <= 0.5f))
+        {
+            continue;
+        }
+        const PortModels3D::Model* pModel = PortModels3D::Get(instance.mModel);
+        if (!pModel)
+        {
+            continue;
+        }
+        // A lit headlamp or a lit tail lamp: whichever of the body's two lens centroids is nearer the light (a
+        // brake light's beam points backwards from the tail, a headlight's forwards from the nose).
+        for (int kind = 0; kind < 2; kind++)
+        {
+            if (kind == 0 ? (instance.mLampFront <= 0.5f || !pModel->mHasLampFront)
+                          : (instance.mLampRear <= 0.5f || !pModel->mHasLampRear))
+            {
+                continue;
+            }
+            float world[3];
+            CarLampWorld(instance, kind == 0 ? pModel->mLampFront : pModel->mLampRear, world);
+            const float dx = world[0] - x;
+            const float dy = world[1] - y;
+            const float d2 = dx * dx + dy * dy;
+            if (d2 < nearest)
+            {
+                nearest = d2;
+            }
+            if (d2 < best)
+            {
+                best = d2;
+                if (pOutZ)
+                {
+                    *pOutZ = world[2];
+                }
+                found = true;
+            }
+        }
+    }
+    if (getenv("REG2_3D_HEADLAMPDBG"))
+    {
+        // REG2_3D_HEADLAMPDBG=1: every 60th beam light asked about — the lamp it matched (the height it is placed at)
+        // and how far the nearest lit lamp of this frame's cars is, for the light/shaft anchor.
+        static int sDbg;
+        if ((sDbg++ % 60) == 0)
+        {
+            fprintf(stderr, "[headlampdbg] beam at %.2f %.2f: %s (nearest %.2f cells, instances %d, z %.3f)\n", x, y,
+                    found ? "matched" : "no lamp", nearest < 1e8f ? sqrtf(nearest) : -1.0f,
+                    static_cast<int>(sInstances.size()), found && pOutZ ? *pOutZ : 0.0f);
+        }
+    }
+    return found;
+}
+
 bool Ready()
 {
     return sReady;
