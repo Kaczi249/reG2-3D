@@ -170,8 +170,18 @@ const float kAng16ToRadians = 6.28318530718f / 1440.0f;
 // the street who was a head shorter than the NPCs next to him. kPlayerScale stays as the one place that would make
 // the player a different size, and it is 1.0.
 const float kPlayerScale = 1.0f;
-const float kCameraDistance = 0.78f;
+// Turn 869: the boom is shorter (0.78 → 0.74, ~5 % closer; the vehicle boom = this × its own 2.2 / 2.7 scale, so a
+// car comes ~5 % closer too) and the on-foot view sits lower (kFootPitchRaise on top of the player's pitch:
+// −0.06 → −0.02, the eye 3 cm lower, at head height instead of 7 cm over it).
+const float kCameraDistance = 0.74f;
+// Turn 869: a car's beam light stands this far in front of the body's nose (or behind its tail) along the beam, so
+// the car never shadows its own pool with its bumper: the lamp lens is on the nose's surface, and the light at the
+// lens sat inside the model.
+const float kHeadlampClear = 0.10f;
 const float kDefaultPitch = -0.06f;
+// Turn 869: radians the on-foot camera's own pitch is raised (the view looks less down: the eye sits lower), applied
+// in BuildCamera on foot only — the vehicle chase view keeps its own pitch.
+const float kFootPitchRaise = 0.04f;
 const float kMinPitch = -0.95f;
 const float kMaxPitch = 0.85f;
 // Where the camera aims on the body: its head. It was 0.5 — ten centimetres above the head of a 0.40-tall body — and
@@ -213,6 +223,9 @@ const float kFootFollowIdle = 0.35f;
 const float kTankFocusLift = 0.85f;
 const float kTankPitch = -0.20f;
 bool sInTank;
+// Turn 869: the ped the camera follows is in a vehicle this frame (the chase boom's own scale rides on it), read by
+// BuildCamera's on-foot camera offset.
+bool sInVehicle;
 float sFocusLift; // how far PresentTpp has raised the focus over a tall vehicle
 // The height of the road under the focus.
 float RoadUnder(const PortPass3D::Vec3& focus)
@@ -2628,7 +2641,10 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
         sViewPitch += (sPitch - sViewPitch) * k;
     }
     const float viewYaw = sViewYaw;
-    float pitch = sViewPitch + (sInTank ? kTankPitch : 0.0f);
+    // Turn 869: on foot the camera sits a little lower — the pitch is raised by kFootPitchRaise (the eye closer to
+    // the focus height instead of above the head); the chase view in a car keeps the player's own pitch.
+    const bool footView = sTppOn && !sInVehicle && !sInTank && !sTopDownAudit && !sApiCamera && !sTopDownGamePose;
+    float pitch = sViewPitch + (sInTank ? kTankPitch : 0.0f) + (footView ? kFootPitchRaise : 0.0f);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE and, in a car, DISTANCE AT SPEED lengthen the boom
     // reG2-3D (turn 779): the aim camera (sAimCam): the boom shortens and the lens narrows with it, so the character
     // keeps its size on the screen while the street comes closer. Top-down views and the audit camera keep their own
@@ -8667,11 +8683,41 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                         // (and its ceiling, which port_LampLight had set from the old z) from the car's own lamp
                         // meshes (front for a headlight's beam, rear for a brake light's), but only from a car near
                         // enough to matter (a beam behind the houses keeps its submitted height).
+                        // Turn 869: the source is pulled out to just beyond the body's nose (or tail) along the beam,
+                        // keeping the lamp's own lateral offset — placed at the lens, which sits on the surface of
+                        // the nose, the light was inside the model's bumper and the car passed its own shadow over
+                        // the road ahead. The lamp anchor follows the model's actual geometry (the front-most vertex
+                        // plus kHeadlampClear), so no body size can put the source back inside.
                         if (added.mBeam > 0.5f)
                         {
-                            float lampZ = 0.0f;
-                            if (PortModels3DDraw::HeadlampNear(added.mX, added.mY, 1.2f, &lampZ))
+                            float lampZ = 0.0f, lampX = 0.0f, lampY = 0.0f, bodyAhead = 0.0f;
+                            if (PortModels3DDraw::HeadlampNear(added.mX, added.mY, 1.5f, &lampZ, &lampX, &lampY,
+                                                               &bodyAhead))
                             {
+                                const float dl = sqrtf(added.mDirX * added.mDirX + added.mDirY * added.mDirY);
+                                if (dl > 1e-4f)
+                                {
+                                    const float fx = added.mDirX / dl;
+                                    const float fy = added.mDirY / dl;
+                                    // How far the light already stands ahead of the lens along the beam.
+                                    const float already = (added.mX - lampX) * fx + (added.mY - lampY) * fy;
+                                    const float need = bodyAhead + kHeadlampClear - already;
+                                    const float pushed = need > 0.0f ? need : 0.0f;
+                                    added.mX += fx * pushed;
+                                    added.mY += fy * pushed;
+                                    if (getenv("REG2_3D_HEADLAMPDBG"))
+                                    {
+                                        static int sPushDbg;
+                                        if ((sPushDbg++ % 60) == 0)
+                                        {
+                                            fprintf(stderr,
+                                                    "[headlampdbg]   light %.2f %.2f -> %.2f %.2f (lamp %.2f %.2f, nose "
+                                                    "%.2f ahead, pushed %.3f, z %.3f)\n",
+                                                    added.mX - fx * pushed, added.mY - fy * pushed, added.mX, added.mY,
+                                                    lampX, lampY, bodyAhead, pushed, lampZ);
+                                        }
+                                    }
+                                }
                                 added.mZ = lampZ;
                                 added.mCeiling = lampZ + 0.5f;
                             }
@@ -10261,9 +10307,10 @@ void PresentTpp()
     // behind the car's nose whatever it is doing — reversing included.
     sChasing = false;
     sInTank = pPed && pPed->get_car() && pPed->get_car()->IsTank();
+    sInVehicle = pPed && pPed->get_car() != nullptr;
     // Turn 664: a closer vehicle boom — 2.2 (was 2.5) in a car and 2.7 (was 3.0) in a tank, so the car fills more of
     // the frame in normal driving.
-    sDistanceScale = sInTank ? 2.7f : (pPed && pPed->get_car() ? 2.2f : 1.0f);
+    sDistanceScale = sInTank ? 2.7f : (sInVehicle ? 2.2f : 1.0f);
     // REG2_3D_DISTSCALE: a scripted run picks the boom length straight away, so the vehicle-length boom can be
     // swept against walls without getting into a car first.
     if (const char* pDistScale = getenv("REG2_3D_DISTSCALE"))

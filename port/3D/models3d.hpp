@@ -74,13 +74,22 @@ struct Model
     // sheet would paint it a single texel's worth of colour (or discard it entirely when that texel is transparent).
     bool mHasUv;
     // Turn 864: the lamp lenses (the "lamp" material for the headlamps, "lamp_rear" for the tail lamps): the
-    // centroid of each set's vertices in the model's own space (x lateral, y up, z along the body). A car's light
-    // light and its light shaft are placed at the lamp the model wears instead of the ground plane the game's light
-    // is submitted at. False when the model carries no such faces (a train carriage, a prop, a pedestrian).
+    // centroid of each set's vertices in the model's own space (x lateral, y up, z along the body, forward = -z).
+    // A car's light and its light shaft are placed at the lamp the model wears instead of the ground plane the
+    // game's light is submitted at. False when the model carries no such faces (a train carriage, a prop, a
+    // pedestrian). Turn 869: the lens is the band of vertices within kLampBand of the front-most / rear-most one —
+    // the same material also carries the roof light bar (a police car's 0.7-high bar) and the rear marker lamps,
+    // and averaging those in put the anchor inside the bodywork (a long car's front lamp was 0.44 cells behind the
+    // bumper, so the light source sat inside the model and the car shadowed its own headlights).
     bool mHasLampFront;
     float mLampFront[3];
     bool mHasLampRear;
     float mLampRear[3];
+    // Turn 869: how far the body reaches past the lens — mFrontZ is the front-most vertex of the whole model
+    // (model space, negative z forward), mBackZ the rear-most. `PortModels3DDraw::HeadlampNear` pushes a car's beam
+    // light out to beyond this point so the nose/bumper never shades the light's own pool.
+    float mFrontZ;
+    float mBackZ;
 };
 
 // Loads one .glb. False leaves *pModel empty and its mError set.

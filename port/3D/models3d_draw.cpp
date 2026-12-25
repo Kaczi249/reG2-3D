@@ -2767,11 +2767,16 @@ static bool CarLampWorld(const Instance& instance, const float lamp[3], float ou
 // of (x, y) in the ground plane: the beam light the game submits for that lamp sits at the car's ground z, and the
 // light shaft and the light's own shadow belong at the lamp the body actually wears (its height differs by body and
 // follows the slope tilt). Returns false when no lit lamp is that close.
-bool HeadlampNear(float x, float y, float maxDist, float* pOutZ)
+// Turn 869: `pOutX`/`pOutY` get the lamp lens's world position, `pOutAhead` how far the body reaches past the lens
+// along that lamp's own direction (the front-most vertex for a headlamp, the rear-most for a tail lamp, in cells): a
+// light placed at the lens itself sits inside the nose/bumper, and the car then shadows its own pool — the caller
+// pushes the light out to beyond `pOutAhead`.
+bool HeadlampNear(float x, float y, float maxDist, float* pOutZ, float* pOutX, float* pOutY, float* pOutAhead)
 {
     float best = maxDist * maxDist;
     bool found = false;
     float nearest = 1e9f;
+    float hitX = 0.0f, hitY = 0.0f, hitZ = 0.0f, hitAhead = 0.0f;
     for (size_t i = 0; i < sInstances.size(); i++)
     {
         const Instance& instance = sInstances[i];
@@ -2794,8 +2799,9 @@ bool HeadlampNear(float x, float y, float maxDist, float* pOutZ)
             {
                 continue;
             }
+            const float* pLamp = kind == 0 ? pModel->mLampFront : pModel->mLampRear;
             float world[3];
-            CarLampWorld(instance, kind == 0 ? pModel->mLampFront : pModel->mLampRear, world);
+            CarLampWorld(instance, pLamp, world);
             const float dx = world[0] - x;
             const float dy = world[1] - y;
             const float d2 = dx * dx + dy * dy;
@@ -2806,12 +2812,33 @@ bool HeadlampNear(float x, float y, float maxDist, float* pOutZ)
             if (d2 < best)
             {
                 best = d2;
-                if (pOutZ)
-                {
-                    *pOutZ = world[2];
-                }
+                // The nose (or tail) beyond the lens, in model space along -z (front) / +z (rear), in world cells.
+                const float reach = kind == 0 ? (pLamp[2] - pModel->mFrontZ) : (pModel->mBackZ - pLamp[2]);
+                hitX = world[0];
+                hitY = world[1];
+                hitZ = world[2];
+                hitAhead = reach > 0.0f ? reach * instance.mScale : 0.0f;
                 found = true;
             }
+        }
+    }
+    if (found)
+    {
+        if (pOutZ)
+        {
+            *pOutZ = hitZ;
+        }
+        if (pOutX)
+        {
+            *pOutX = hitX;
+        }
+        if (pOutY)
+        {
+            *pOutY = hitY;
+        }
+        if (pOutAhead)
+        {
+            *pOutAhead = hitAhead;
         }
     }
     if (getenv("REG2_3D_HEADLAMPDBG"))
@@ -2821,9 +2848,12 @@ bool HeadlampNear(float x, float y, float maxDist, float* pOutZ)
         static int sDbg;
         if ((sDbg++ % 60) == 0)
         {
-            fprintf(stderr, "[headlampdbg] beam at %.2f %.2f: %s (nearest %.2f cells, instances %d, z %.3f)\n", x, y,
-                    found ? "matched" : "no lamp", nearest < 1e8f ? sqrtf(nearest) : -1.0f,
-                    static_cast<int>(sInstances.size()), found && pOutZ ? *pOutZ : 0.0f);
+            fprintf(stderr,
+                    "[headlampdbg] beam at %.2f %.2f: %s (nearest %.2f cells, instances %d, z %.3f, lamp %.2f %.2f, "
+                    "body %.2f)\n",
+                    x, y, found ? "matched" : "no lamp", nearest < 1e8f ? sqrtf(nearest) : -1.0f,
+                    static_cast<int>(sInstances.size()), found ? hitZ : 0.0f, found ? hitX : 0.0f,
+                    found ? hitY : 0.0f, found ? hitAhead : 0.0f);
         }
     }
     return found;

@@ -3009,3 +3009,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (2) kolor lakieru = średnia własnych pikseli klastra w HSV (kołowa średnia odcienia, średnie nasycenie i
   jasność, waga sat^2+0,01, okno 25..85 percentyla jasności), `HsvToRgb` zamiast mediany kroku histogramu: Bug
   88,51,42 -> 129,86,66, Cop Car 34,59,93 -> 61,91,137. Razem detal 54 033 -> 52 372 (-1 661).
+- 869: światła aut — soczewka = pas wierzchołków przy przodzie/typie (`kLampBand`, `mFrontZ`/`mBackZ`), źródło
+  promienia wysunięte przed maskę (`bodyAhead + kHeadlampClear` 0.10) żeby auto nie cieniowało własnego światła;
+  kamera: `kCameraDistance` 0.78 -> 0.74, na piechotę `kFootPitchRaise` +0.04 (oko 0.507 -> 0.475), w aucie boom
+  1.72 -> 1.63; świat: tekstury batchy w tablicach zamiast `std::map` na batch w każdym przebiegu (world 0.36–0.43
+  -> 0.26–0.29 ms, 0.19 ms/3690 batchy; fps 140 -> 218 przy vsync off).

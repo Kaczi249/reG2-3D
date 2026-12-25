@@ -306,6 +306,13 @@ GLuint sPackedVbo;                               // the level's vertices in one 
 std::vector<const void*> sBatchTexture;
 std::vector<bool> sBatchAlpha;
 std::vector<bool> sBatchBake;  // the batch is bake-added geometry only (turn 612)
+// Turn 869: each batch's GL textures, resolved once per map change instead of a std::map lookup per batch per pass.
+// The colour pass did three lookups a batch (albedo, relief, specular) and each of the two shadow passes one — a few
+// thousand pointer-chasing tree walks a frame over a map of a thousand tiles.
+std::vector<GLuint> sBatchGl;
+std::vector<GLuint> sBatchBump;
+std::vector<GLuint> sBatchSpec;
+bool sBatchGlDirty = true;
 // Textures the bake flagged as water, and the per-batch answer to "is this one of them".
 std::vector<const void*> sWaterTextures;
 // Turn 299: the sampler the world pass draws its tiles with — the top-down view's own filter choice
@@ -316,6 +323,38 @@ std::vector<const void*> sWaterTextures;
 // filter the 2D uses). REPEAT wrapping because the sea ring's UVs run past one tile; a tile's own UVs stay inside it.
 GLuint sTileSampler;
 int sTileSamplerFilter = -1;
+
+void ResolveBatchTextures()
+{
+    if (!sBatchGlDirty)
+    {
+        return;
+    }
+    sBatchGlDirty = false;
+    const size_t n = sBatches.size();
+    sBatchGl.assign(n, 0);
+    sBatchBump.assign(n, 0);
+    sBatchSpec.assign(n, 0);
+    for (size_t i = 0; i < n && i < sBatchTexture.size(); i++)
+    {
+        const void* pKey = sBatchTexture[i];
+        const std::map<const void*, GLuint>::const_iterator tile = sTextures.find(pKey);
+        if (tile != sTextures.end())
+        {
+            sBatchGl[i] = tile->second;
+        }
+        const std::map<const void*, GLuint>::const_iterator bump = sBumpTextures.find(pKey);
+        if (bump != sBumpTextures.end())
+        {
+            sBatchBump[i] = bump->second;
+        }
+        const std::map<const void*, GLuint>::const_iterator spec = sSpecTextures.find(pKey);
+        if (spec != sSpecTextures.end())
+        {
+            sBatchSpec[i] = spec->second;
+        }
+    }
+}
 
 void EnsureTileSampler(const GLFuncs& gl)
 {
@@ -1475,6 +1514,7 @@ bool ShowTile(const void* pKey, const void* pTexture)
         sTextures[pKey] = art->second.mGl;
         sBumpTextures[pKey] = art->second.mBump;
         sSpecTextures[pKey] = art->second.mSpec;
+        sBatchGlDirty = true;
         sVulkanTileIndex[pKey] = art->second.mVulkan;
         sTileArtVersion++;
     }
@@ -1788,6 +1828,7 @@ void Reset(bool sameLevel)
     sTextures.clear();
     sBumpTextures.clear();
     sSpecTextures.clear();
+    sBatchGlDirty = true;
     sTileRelief.clear();
     sTileSize.clear();
     sVulkanTileIndex.clear();
@@ -2899,6 +2940,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         sTextures[pTileKey] = art->second.mGl;
         sBumpTextures[pTileKey] = art->second.mBump;
         sSpecTextures[pTileKey] = art->second.mSpec;
+        sBatchGlDirty = true;
         sVulkanTileIndex[pTileKey] = art->second.mVulkan;
         // Split the tile's triangles by 16-cell area, so each batch's box is local to the piece of the city it
         // covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
@@ -3812,6 +3854,7 @@ void Draw(const GLFuncs& gl)
     {
         return;
     }
+    ResolveBatchTextures();
     // A depth pass (the sun's/moon's box, a lamp's tile) draws with the tiny depth-only pair when it built: no
     // shading, no derivative work and none of the full program's uniforms. The full shader's own early return stays
     // as the fallback.
@@ -3872,7 +3915,7 @@ void Draw(const GLFuncs& gl)
                 }
             }
             drawn++;
-            const GLuint texture = sTextures[sBatchTexture[i]];
+            const GLuint texture = sBatchGl[i];
             if (texture != boundTexture)
             {
                 gl.glBindTexture(GL_TEXTURE_2D, texture);
@@ -4330,15 +4373,14 @@ void Draw(const GLFuncs& gl)
         {
             sBatchState[i] = 1;
         }
-        const GLuint texture = sTextures[sBatchTexture[i]];
+        const GLuint texture = sBatchGl[i];
         if (texture != boundTexture)
         {
             gl.glBindTexture(GL_TEXTURE_2D, texture);
             boundTexture = texture;
         }
         // Turn 543: the tile's relief map on unit 12 (the flat normal when the tile has none, or bump is off).
-        const std::map<const void*, GLuint>::const_iterator bumpIt = sBumpTextures.find(sBatchTexture[i]);
-        const GLuint bumpTexture = bumpIt != sBumpTextures.end() && bumpIt->second ? bumpIt->second : sFlatBumpTex;
+        const GLuint bumpTexture = sBatchBump[i] ? sBatchBump[i] : sFlatBumpTex;
         if (bumpTexture != boundBumpTexture)
         {
             gl.glActiveTexture(GL_TEXTURE12);
@@ -4347,8 +4389,7 @@ void Draw(const GLFuncs& gl)
             boundBumpTexture = bumpTexture;
         }
         // Turn 831: the tile's specular map on unit 13 (the flat matte map when it has none).
-        const std::map<const void*, GLuint>::const_iterator specIt = sSpecTextures.find(sBatchTexture[i]);
-        const GLuint specTexture = specIt != sSpecTextures.end() && specIt->second ? specIt->second : sFlatSpecTex;
+        const GLuint specTexture = sBatchSpec[i] ? sBatchSpec[i] : sFlatSpecTex;
         if (specTexture != boundSpecTexture)
         {
             gl.glActiveTexture(GL_TEXTURE13);

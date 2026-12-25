@@ -4819,7 +4819,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NOLAMPVIEWCULL=1` | A/B: without skipping lamp slots outside the camera view |
 | `REG2_3D_NOLAMPSHADOWCACHE=1` | A/B: without the lamp shadow tile cache (every active slot drawn every frame) |
 | `REG2_3D_BEAMSHADOW=<0\|1>` | turn 864: a car's beam light (headlight, brake light) gets a lamp shadow tile again — the perspective cone from the lamp along the beam (`BeginLampShadows` in `pass3d.cpp`; turn 186 had taken the beams out of the atlas as the suspected source of the amdgpu ring timeout, whose real cause was the non-uniform derivative fixed in turn 185). Capped at **2** nearest beams within **14** cells of the character (`kBeamShadowSlots`, `kBeamShadowReach`), `tan` 1.8 instead of 2.4, seats behind the point lamps (the 16-slot atlas holds 14 street lamps beside the beams). `0` = beams never take a slot, for an A/B. Measured at the night traffic street (bil, 50,95): lamp shadows 0.70 → 0.95–1.02 ms of CPU command time (+0.27 ms a frame), fps 144 with and without |
-| `REG2_3D_HEADLAMPDBG=1` | turn 864: every 60th beam light asks `PortModels3DDraw::HeadlampNear` — logs `[headlampdbg] beam at X Y: matched/no lamp (nearest D cells, instances N, z Z)`, i.e. whether the beam's height was lifted to the car model's lamp lens and how far the nearest lit lamp is |
+| `REG2_3D_HEADLAMPDBG=1` | turn 864: every 60th beam light asks `PortModels3DDraw::HeadlampNear` — logs `[headlampdbg] beam at X Y: matched/no lamp (nearest D cells, instances N, z Z)`, i.e. whether the beam's height was lifted to the car model's lamp lens and how far the nearest lit lamp is. Turn 869: `HeadlampNear(x, y, maxDist, &z, &lampX, &lampY, &bodyAhead)` also returns the lens's own ground position and how far the body reaches past it, and the line reads `light X Y -> X Y (lamp X Y, nose N ahead, pushed D, z Z)` — the light's source moved out in front of the nose by `kHeadlampClear` (0.10 cells) so the body cannot shadow its own beam |
 | `REG2_3D_LAMPVIEWDBG=1` | `[lampview] slots drawn N skipped M` log every 60 frames: how many lamp slots were drawn in the frame |
 | `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.4** since turn 694): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size. Since turn 694 Android adapts the scale at run time between 0.2 (`REG2_3D_RENDERSCALE_MIN`) and 0.5 from the frame period, dropping straight to the minimum on a very slow device; setting `REG2_3D_RENDERSCALE` pins the scale and turns the adaptation off (`REG2_3D_ADAPT=0/1` forces it off/on) |
 | `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **1024**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it). Turn 343: the size follows the shadow box `SetShadowExtent` asked for — the top-down view's 32-cell box gets 1024 (same texel density as 8192 across the 3D view's 280 cells) |
@@ -5307,8 +5307,9 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   `REG2_3D_NOSTAIRS=1` disables the effect for comparisons. Numbered `wil` tile atlas (996 tiles, 2×, with numbers):
   `dumped/tile-atlas/tiles.png` + `manifest.json`, generator: `tools/atlas/tile_atlas.py --tiles <dir z tile_NNN.ppm> --out <dir>`.
 - **Character scale**: `PedBodyLength()` in `port/3D/frame3d.cpp` — body length from the sprite table frames (lying frames
-  are unshaped, ~28 px = 0,44 cells); `mScale = length / 0,422` (~1,04). TPP camera: `kCameraDistance 0.78`,
-  `kFocusHeight 0.46`.
+  are unshaped, ~28 px = 0,44 cells); `mScale = length / 0,422` (~1,04). TPP camera: `kCameraDistance 0.74`
+  (turn 869; was 0.78), `kFocusHeight 0.46`, and on foot `kFootPitchRaise 0.04` added to the view pitch (turn 869:
+  eye 0.507 → 0.475 over the focus, the character a touch bigger and the camera lower).
 - **Turret in TPP**: `PortTwinStick::AimTurret` (`port/src/twin_stick.cpp`) aims in the camera direction (`CameraYaw`), like
   a character on foot; the shot goes from the turret's rotation (`mOffsetRot`). In the 3D view the offset is set
   straight to the aim every frame (turn 269): a round leaves along the turret's own rotation, so a gun turning at the
@@ -6545,8 +6546,11 @@ view on and off in network games and replays:
   percent of its own (on foot and in a car) — `BuildCamera` multiplies `wanted` by `PortCameraExtras::BoomScale`;
   the wall/ramp/clearance handling runs on the lengthened boom. In a vehicle the on-foot boom is multiplied by
   `sDistanceScale`: **2.2** in a car and **2.7** in a tank (turn 664; was 2.5 / 3.0 — the car sat a little too far
-  away in normal driving: the resting boom is 1.72 cells, 1.95 before, at top speed 1.94 vs 2.20 with DISTANCE AT
-  SPEED on).
+  away in normal driving: the resting boom is 1.63 cells since turn 869 (0.74 × 2.2; 1.72 before), at top speed
+  1.84 vs 2.15 with DISTANCE AT SPEED on). Which scale applies comes from `sInVehicle` (`pPed->get_car() != nullptr`,
+  set in `PresentTpp`), so the shorter boom also tells `BuildCamera` this is a vehicle view — the on-foot pitch
+  raise (`kFootPitchRaise`, `footView` in `BuildCamera`) is for a character on foot only (not in a tank, not in
+  top-down, not with the API's own `yaw`/`pitch`/`dist` camera).
 - **DISTANCE AT SPEED** (`port_cam_speed_distance`, default ON): in a car the boom grows by up to +25 % as the car
   reaches its top speed.
 - **LOOK AHEAD** (`port_cam_lookahead`, default ON): in a car the view's **aim point** moves up to 1.2 blocks ahead
@@ -8709,3 +8713,29 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   back with `HsvToRgb` (was: weighted median of one histogram peak step; `WeightedMedianOf` removed). Examples:
   Bug raw 88,51,42 → 129,86,66; Cop Car 182,197,220/34,59,93 → 170,185,203/61,91,137; Tank 49,64,21 → 66,79,34.
   Together with the fold: total detail 54 033 → 52 372 (−1 661).
+
+### Turn 869 — a car's lamp source in front of the nose, closer/lower camera, per-batch GL texture cache
+
+- **Lamp lens = a band, not the material's centroid** (`Model::Load` in `models3d.cpp`). The `car_lamp` material
+  carries more than the headlamps (a police car's roof light bar, marker lamps on the wings), so averaging the
+  whole material put the "lamp" up to 0.44 cells behind the bumper, inside the body. The front lamp is now the
+  centroid of the `car_lamp` vertices within `kLampBand` (0.12) of the model's front-most lamp vertex, the rear
+  one the same at the rear-most `lamp_rear` vertex; `Model::mFrontZ` / `mBackZ` keep the front-most / rear-most
+  vertex of the whole model. Fleet: lens 0.002–0.043 cells behind the nose, height 0.092–0.236.
+- **The beam's source sits in front of the body** (`GatherFrameLights` in `frame3d.cpp`). A light inside the mesh
+  is shadowed by its own car in the lamp shadow map. `HeadlampNear` now also returns the lens's ground position
+  and `bodyAhead` (how far the body reaches past the lens along the beam); the light is pushed along the beam to
+  `lens + bodyAhead + kHeadlampClear` (0.10 cells), only as far as needed. Measured: `[headlampdbg] light 51.67
+  96.89 -> 51.67 97.09 (lamp 51.50 96.96, nose 0.03 ahead, pushed 0.194, z 2.145)`; lamp z 2.118–2.181.
+- **Camera** (`frame3d.cpp`): `kCameraDistance` 0.78 → 0.74; on foot `kFootPitchRaise 0.04` is added to the view
+  pitch (the eye drops 0.507 → 0.475 over the focus, the character a little larger and the camera lower —
+  `footView` = TPP, not in a vehicle or tank, not top-down or the API's camera); in a vehicle the boom is
+  0.74 × 2.2 = 1.63 (was 1.72), the chase pitch unchanged. `[camdbg] pitch -0.0200 view -0.0600 distance 0.740 eye
+  50.000 94.260 2.475`.
+- **World draw: each batch's GL textures resolved once per map change** (`world3d.cpp`). `sTextures[...]`,
+  `sBumpTextures.find(...)` and `sSpecTextures.find(...)` per batch per pass became `sBatchGl/sBatchBump/sBatchSpec`
+  arrays, rebuilt lazily (`ResolveBatchTextures`, `sBatchGlDirty` set by `ShowTile`, the batch build and `Reset`).
+  `[prof]` world pass 0.36–0.43 → 0.26–0.29 ms, `[render3d] stats: world draw 0.19 ms/frame, 3690 batches/frame`
+  (~51 ns a batch); near shadow 1.19–1.36 → 1.15–1.20, lamp shadows 0.72–0.99 → 0.68–0.78, models 1.12–1.47 →
+  1.10–1.32 ms; night fps median 140 → 218 (part of that is the machine's parallel load at the baseline, the
+  per-pass numbers are the isolated effect).

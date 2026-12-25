@@ -590,6 +590,8 @@ bool Load(const char* path, Model* pModel)
     pModel->mLampFront[0] = pModel->mLampFront[1] = pModel->mLampFront[2] = 0.0f;
     pModel->mHasLampRear = false;
     pModel->mLampRear[0] = pModel->mLampRear[1] = pModel->mLampRear[2] = 0.0f;
+    pModel->mFrontZ = 0.0f;
+    pModel->mBackZ = 0.0f;
 
     std::vector<unsigned char> file;
     const char* pReadError = "cannot open";
@@ -809,13 +811,36 @@ bool Load(const char* path, Model* pModel)
     // Turn 864: the lamp lenses the 3D view anchors a car's light and its light shaft at. The material names are the
     // builder's (`car_lamp`, `car_lamp_rear`, `car_roofsign`): the front lamp is the one named "lamp" that is
     // neither the tail lamp nor a roof sign (the same rule CarSlot in models3d_draw.cpp paints by), the tail lamp
-    // the one named "lamp_rear".
+    // the one named "lamp_rear". Turn 869: the `car_lamp` material carries more than the headlamps (a police car's
+    // roof light bar, the rear marker lamps), so the lens is the band within kLampBand cells of the front-most /
+    // rear-most lamp vertex — averaging the whole mesh put the anchor inside the body (a long car's front lamp came
+    // out 0.44 cells behind its bumper), and the light placed there shaded the road with the car's own nose.
     {
-        float front[3] = {0.0f, 0.0f, 0.0f};
-        float rear[3] = {0.0f, 0.0f, 0.0f};
-        size_t frontCount = 0, rearCount = 0;
+        constexpr float kLampBand = 0.12f;
+        struct LampSet
+        {
+            std::vector<float> mPts; // x, y, z triples
+            float mExtreme = 0.0f;   // min z for the front set, max z for the rear
+            bool mHasExtreme = false;
+        };
+        LampSet front, rear;
+        float minZ = 0.0f, maxZ = 0.0f;
+        bool any = false;
         for (const Mesh& mesh : pModel->mMeshes)
         {
+            for (size_t v = 0; v + 2 < mesh.mPos.size(); v += 3)
+            {
+                const float z = mesh.mPos[v + 2];
+                if (!any || z < minZ)
+                {
+                    minZ = z;
+                }
+                if (!any || z > maxZ)
+                {
+                    maxZ = z;
+                }
+                any = true;
+            }
             if (mesh.mMaterial < 0 || static_cast<size_t>(mesh.mMaterial) >= pModel->mMaterials.size())
             {
                 continue;
@@ -830,32 +855,50 @@ bool Load(const char* path, Model* pModel)
             {
                 continue;
             }
-            float* pSum = isRear ? rear : front;
-            size_t& count = isRear ? rearCount : frontCount;
+            LampSet& set = isRear ? rear : front;
             for (size_t v = 0; v + 2 < mesh.mPos.size(); v += 3)
             {
-                pSum[0] += mesh.mPos[v];
-                pSum[1] += mesh.mPos[v + 1];
-                pSum[2] += mesh.mPos[v + 2];
+                const float z = mesh.mPos[v + 2];
+                set.mPts.push_back(mesh.mPos[v]);
+                set.mPts.push_back(mesh.mPos[v + 1]);
+                set.mPts.push_back(z);
+                if (!set.mHasExtreme || (isRear ? z > set.mExtreme : z < set.mExtreme))
+                {
+                    set.mExtreme = z;
+                    set.mHasExtreme = true;
+                }
+            }
+        }
+        const auto centroid = [](const LampSet& set, float out[3]) {
+            float sum[3] = {0.0f, 0.0f, 0.0f};
+            size_t count = 0;
+            for (size_t v = 0; v + 2 < set.mPts.size(); v += 3)
+            {
+                const float z = set.mPts[v + 2];
+                const float d = z - set.mExtreme;
+                if (d > kLampBand || d < -kLampBand)
+                {
+                    continue;
+                }
+                sum[0] += set.mPts[v];
+                sum[1] += set.mPts[v + 1];
+                sum[2] += z;
                 count++;
             }
-        }
-        if (frontCount > 0)
-        {
-            pModel->mHasLampFront = true;
+            if (count == 0)
+            {
+                return false;
+            }
             for (int c = 0; c < 3; c++)
             {
-                pModel->mLampFront[c] = front[c] / static_cast<float>(frontCount);
+                out[c] = sum[c] / static_cast<float>(count);
             }
-        }
-        if (rearCount > 0)
-        {
-            pModel->mHasLampRear = true;
-            for (int c = 0; c < 3; c++)
-            {
-                pModel->mLampRear[c] = rear[c] / static_cast<float>(rearCount);
-            }
-        }
+            return true;
+        };
+        pModel->mHasLampFront = centroid(front, pModel->mLampFront);
+        pModel->mHasLampRear = centroid(rear, pModel->mLampRear);
+        pModel->mFrontZ = minZ;
+        pModel->mBackZ = maxZ;
     }
     return true;
 }

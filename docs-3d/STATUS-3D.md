@@ -30564,3 +30564,52 @@ more detail: Hot Dog Dummy 4 20 +504 — its two yellow bun bands are no longer 
 stay art, Wreck 9 74 +183, Tanker 49 +116, Garbage Truck 18 +89, Meteor 41 +83, SWAT Van 52 +71, T-Rex 57 +63).
 Game rebuilt, all 83 sheets redumped to `/tmp/reg2-livery`; in the viewer the Bug is an even medium brown, the
 Cop Car a slate-blue flank under its pale roof, the Pickup's bonnet clean of the gold chevrons.
+
+## Turn 869 — car lamp source in front of the nose, closer/lower camera, per-batch GL texture cache
+
+**The user's direction.** "światła z aut, źródła nie mogą się wbijać w model, bo potem jest rzucany przez sam
+model, trzeba je dać troszkę przed reflektorami. popraw kamere, odrobine bliżej w pojeżdzie, dla postaci trochę ją
+obniż i przybliż" — and, before that, "kontynuuj dalszą optymalizacje i usprawnienia, render musi być jak
+najbardziej wydajny nie tracąc na jakości".
+
+**What was wrong with the lamp anchor** (`models3d.cpp`). `Model::mLampFront` was the centroid of the whole
+`car_lamp` material, and that material is not only the headlamps: a police car's roof light bar is in it, and so
+are marker lamps on the wings. The centroid landed up to 0.44 cells behind the bumper, i.e. inside the body — the
+beam's light was then shadowed by its own car in the lamp tile. `Load` now picks a **band**: the `car_lamp`
+vertices within `kLampBand = 0.12` of the model's front-most lamp vertex (rear: `lamp_rear` at the rear-most),
+and stores `Model::mFrontZ` / `mBackZ` (the whole model's extreme vertices). Fleet measurement: the lens sits
+0.002–0.043 cells behind the nose, 0.092–0.236 high.
+
+**The light is pushed out in front of the body** (`GatherFrameLights` in `frame3d.cpp`,
+`PortModels3DDraw::HeadlampNear` in `models3d_draw.cpp`). `HeadlampNear(x, y, maxDist, &z, &lampX, &lampY,
+&bodyAhead)` now returns the lens's ground position and how far the body reaches past it along the beam
+(`(lampZ − mFrontZ)·scale` front, `(mBackZ − lampZ)·scale` rear). A beam light (`mBeam > 0.5`) is moved along its
+own direction to `lens + bodyAhead + kHeadlampClear`, `kHeadlampClear = 0.10` cells, only as far as it needs
+(`need = bodyAhead + kHeadlampClear − already`). A light inside the nose was occluded by the car in its own shadow
+tile; now it starts in front of the bumper. Measured: `[headlampdbg] light 51.67 96.89 -> 51.67 97.09 (lamp 51.50
+96.96, nose 0.03 ahead, pushed 0.194, z 2.145)`; the lamp z's are 2.118–2.181 (turn 864's band fix brought them
+there, this turn keeps them while moving the source 0.19–0.20 cells forward).
+
+**Camera** (`frame3d.cpp`). `kCameraDistance` 0.78 → **0.74** (the headlamp/ped framing tightens by ~5 %) and a new
+`kFootPitchRaise = 0.04f` added to the view pitch when the view is on foot (`footView`: TPP, not in a vehicle or a
+tank, not the top-down views, not the API's own camera — so `gameapi.py yaw/pitch/dist` still sets an exact
+camera). Measured on foot at (50,95): `[camdbg] pitch -0.0200 view -0.0600 distance 0.740 eye 50.000 94.260 2.475
+focus 50.000 95.000 2.460` (eye was 0.507 above the focus, now 0.475; the character is bigger and its feet sit at
+the bottom edge instead of the middle of the lower half). In a car (`sInVehicle` from `pPed->get_car()`, set in
+`PresentTpp` beside `sDistanceScale`): `[camdbg] distance 1.628 wanted 1.63` (0.74 × 2.2; was 0.78 × 2.2 = 1.716).
+
+**Render: each batch's GL texture resolved once per map change** (`world3d.cpp`). The world draw looked the batch's
+albedo up in `sTextures`, its relief in `sBumpTextures` and its specular in `sSpecTextures` with a `std::map`
+lookup **per batch per pass** — three tree walks a batch in the colour pass over ~3 700 batches, one in each
+shadow pass. New `sBatchGl/sBatchBump/sBatchSpec` arrays, filled by `ResolveBatchTextures()` when `sBatchGlDirty`
+is set (by `ShowTile` for animated tiles, the batch build, and `Reset`); the loops read the arrays, the flat
+normal/matte maps stay the fallback for a missing map. Measured at the night traffic street (50,95, day_start 22,
+vsync off): `[prof]` world pass **0.36–0.43 → 0.26–0.29 ms**, near shadow 1.19–1.36 → 1.15–1.20, lamp shadows
+0.72–0.99 → 0.68–0.78, models 1.12–1.47 → 1.10–1.32 ms; `[render3d] stats: world draw 0.19 ms/frame, 3690
+batches/frame` (≈ 51 ns a batch — the `glDrawArrays` itself). Night fps median 140 → 218, though the baseline was
+taken while other sessions loaded the same GPU, so the per-pass numbers are the isolated effect. Day and night
+screenshots at (50,95) check out: tiles, relief and specular as before.
+
+**Not a regression, left alone**: at (90,96) and (90.06,94.06) the player's own ped model is not in the 3D instance
+list at all (no ped instance within 3 cells of the eye, even with the API boom at 3.0) — the game's own sprite
+culling decides that, and the same build draws the ped at 88,96, 89.25, 98.08, 90,100, 95,96 and 50,95.

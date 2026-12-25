@@ -426,10 +426,13 @@ void SpriteMemoryStats(SpriteMemory* pOut);
 // the headlights the 3D view casts at night read them from here.
 int CarCount();
 bool CarAt(int index, float* pX, float* pY, float* pZ, float* pAngle);
-// Turn 864: the height of the nearest lit car headlamp within `maxDist` cells of (x, y) in the ground plane — the
-// lamp the car's model wears (Model::mLampFront, placed with the instance's tilt and facing). False when no lit
-// headlamp of this frame's cars is that close (the caller then keeps the light's own height).
-bool HeadlampNear(float x, float y, float maxDist, float* pOutZ);
+// Turn 864: the height of the nearest lit car lamp within `maxDist` cells of (x, y) in the ground plane — the lamp
+// the car's model wears (Model::mLampFront / mLampRear, placed with the instance's tilt and facing). False when no
+// lit lamp of this frame's cars is that close (the caller then keeps the light's own height). Turn 869: `pOutX` /
+// `pOutY` (may be null) get the lens's world position and `pOutAhead` how far the body's nose (or tail) reaches past
+// the lens along that lamp's own direction, in cells — a beam light is placed past it so the car does not shadow
+// its own headlights.
+bool HeadlampNear(float x, float y, float maxDist, float* pOutZ, float* pOutX, float* pOutY, float* pOutAhead);
 
 // Builds the program and loads the sprite sheets; false when the addons carry no models.
 bool Ensure(const GLFuncs& gl);
