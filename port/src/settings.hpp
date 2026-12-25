@@ -383,13 +383,13 @@ s32 MaxFps();
 // The renderer's options from the registry, at start-up.
 void ApplyRenderOptions();
 
-// The first start's styles (welcome.hpp), both drawing a frame per screen refresh. Each is the MODE table's column
-// (port/src/settings.cpp): CLASSIC, the original game, or RE-G2, the port's own defaults — its HUD, hybrid controls,
-// the day-night cycle, AUTOSAVE, RETRY JOBS, FRENZY RESPAWN. INFINITE LIVES off in both.
+// reG2-3D (turn 830): the first start's styles (welcome.hpp), both drawing a frame per screen refresh. Each is the MODE
+// table's column (port/src/settings.cpp): CLASSIC, the original game, or RE-G2, the port's own defaults — its HUD,
+// hybrid controls, the day-night cycle, AUTOSAVE, RETRY JOBS, FRENZY RESPAWN. INFINITE LIVES off in both.
 enum Style
 {
     kClassicStyle,
-    kReG2Style,
+    kReG2Style, // reG2-3D (turn 830): RE-G2, the port's own set (the old ENHANCED)
 };
 void ApplyStyle(Style style);
 } // namespace PortSettings

@@ -1432,8 +1432,8 @@ s32 PresetDefault(Id id);
 s32 DefaultHudScale();
 #endif
 
-// The game's own settings are on by default; the port's graphics additions off. The MODE table's rows are RE-G2's
-// where nothing was saved (or the last mode's, see PresetDefault).
+// reG2-3D (turn 830): the game's own settings are on by default; the port's graphics additions off. The MODE table's
+// rows are RE-G2's where nothing was saved (or the last mode's, see PresetDefault).
 s32 ScreenDefault(Id id)
 {
 #if defined(GTA2_PORT_SDL)
@@ -1728,6 +1728,7 @@ s32 MsaaIndex()
 enum Preset
 {
     kClassic,
+    // reG2-3D (turn 830): RE-G2, the port's own set, between the original game and the port at its most
     kReG2,
     kModern,
     kCustom,
@@ -1738,13 +1739,13 @@ const wchar_t* const kPresetNames[] = {L"CLASSIC", L"RE-G2", L"MODERN", L"CUSTOM
 struct PresetValue
 {
     Id mId;
-    s32 mValue[3]; // CLASSIC, RE-G2, MODERN
+    s32 mValue[3]; // reG2-3D (turn 830): CLASSIC, RE-G2, MODERN
 };
-// Phones and the web: RE-G2 without anti-aliasing, 4x cost 2 ms a frame on an Adreno 630.
+// reG2-3D (turn 830): phones and the web: RE-G2 without anti-aliasing, 4x cost 2 ms a frame on an Adreno 630.
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-const s32 kReG2Msaa = 0;
+const s32 kReG2Msaa = 0; // reG2-3D
 #else
-const s32 kReG2Msaa = 4;
+const s32 kReG2Msaa = 4; // reG2-3D
 #endif
 // reG2-3D (turn 828): the MODE table. RE-G2 is the port's own set and the default of every row it holds
 // (ScreenDefault); MODERN is everything the port adds, at its most. A preference (language, volumes, HUD scale,
@@ -1823,7 +1824,7 @@ s32 PresetTarget(const PresetValue& value, s32 preset)
     return value.mId == kAntiAliasing ? kMsaaValues[MsaaIndex(value.mValue[preset])] : value.mValue[preset];
 }
 
-// The MODE table's row of a setting, or none.
+// reG2-3D (turn 830): the MODE table's row of a setting, or none.
 const PresetValue* ModeRow(Id id)
 {
     for (s32 i = 0; i < kNumModeValues; i++)
@@ -1886,39 +1887,43 @@ void SetMode(s32 preset)
     Init_FrameRateLightingAndExplodingScores(); // LIGHTING is in the table too
 }
 
-// The mode last chosen; a setup from before it was saved is RE-G2 where its settings are the port's own, MODERN where
-// they are the port's at their most, CLASSIC otherwise.
+// reG2-3D (turn 830): the mode last chosen; a setup from before it was saved is RE-G2 where its settings are the
+// port's own, MODERN where they are the port's at their most, CLASSIC otherwise.
 s32 LastPreset()
 {
     s32 preset = gRegistry.Get_Screen_Setting("gl_preset", -1);
+    // reG2-3D (turn 830): no mode saved yet — ask the settings; the table's RE-G2 column answers the rows read
     if (preset < 0 && !sModeGuessing)
     {
         sModeGuessing = true;
+        // reG2-3D (turn 830): the port at its most, else the port's own, else the original game
         preset = ModeMatches(kModern) ? kModern : (ModeMatches(kReG2) ? kReG2 : kClassic);
         gRegistry.Set_Screen_Setting("gl_preset", preset);
         sModeGuessing = false;
-        // The rows the guess had to fall back on are the setup's now: write the whole mode, as Change does, or the
-        // setup would be left a little of each.
+        // reG2-3D (turn 830): the rows the guess had to fall back on are the setup's now: write the whole mode, as
+        // Change does, or the setup would be left a little of each.
         SetMode(preset);
     }
     return preset;
 }
 
-// A setting of the MODE table never saved takes the last mode's value; -1 for the others.
+// reG2-3D (turn 830): a setting of the MODE table never saved takes the last mode's value; -1 for the others.
 s32 PresetDefault(Id id)
 {
     const PresetValue* pRow = ModeRow(id);
     if (pRow == NULL)
     {
+        // reG2-3D (turn 830): not a row of the table
         return -1;
     }
-    // While the mode is being guessed there is none to take: the table's RE-G2 column answers.
+    // reG2-3D (turn 830): while the mode is being guessed there is none to take: the table's RE-G2 column answers.
     const s32 preset = sModeGuessing ? kReG2 : LastPreset();
     return preset < 0 ? -1 : PresetTarget(*pRow, preset);
 }
 
 Preset CurrentPreset()
 {
+    // reG2-3D (turn 830): the first mode whose column the settings are
     for (s32 preset = kClassic; preset < kCustom; preset++)
     {
         if (ModeMatches(preset))
@@ -3133,7 +3138,7 @@ void ApplyRenderOptions()
 
 void ApplyStyle(Style style)
 {
-    const bool reG2 = style == kReG2Style;
+    const bool reG2 = style == kReG2Style; // reG2-3D (turn 830): the RE-G2 style
 #if defined(GTA2_PORT_SDL)
     // Only the settings still at the game's default: one already changed (in RecompLauncher's settings) stays.
     const auto SetStyleSetting = [](Id id, s32 value)
@@ -3154,16 +3159,17 @@ void ApplyStyle(Style style)
         }
     };
     // reG2-3D (turn 806, turn 828): the first start's style is the MODE table, the same rows the MODE row writes —
-    // CLASSIC's column or RE-G2's, the port's own (its HUD, its hybrid controls, the day-night cycle, autosave)
+    // reG2-3D (turn 830): CLASSIC's column or RE-G2's, the port's own (its HUD, its hybrid controls, the cycle, autosave)
     for (s32 i = 0; i < kNumModeValues; i++)
     {
         SetStyleSetting(kModeValues[i].mId, PresetTarget(kModeValues[i], reG2 ? kReG2 : kClassic));
     }
+    // reG2-3D (turn 830): the mode itself, its rows written now; CONTROLS is one of them, read it again
     gRegistry.Set_Screen_Setting("gl_preset", reG2 ? kReG2 : kClassic);
     ApplyRenderOptions();
-    sTwinStick = -1; // CONTROLS is in the MODE table, read it again
+    sTwinStick = -1;
     SetStyleSetting(kInfiniteLives, 0);
-    // RE-G2: a frame each refresh of the screen.
+    // reG2-3D (turn 830): RE-G2 draws a frame each refresh of the screen
     if (reG2)
     {
         SetStyleSetting(kFrameLimit, 0);
@@ -3172,7 +3178,7 @@ void ApplyStyle(Style style)
     port_ApplyVsync();
     PortFrameLoop::ApplySettings();
 #else
-    (void)reG2;
+    (void)reG2; // reG2-3D
 #endif
 }
 
