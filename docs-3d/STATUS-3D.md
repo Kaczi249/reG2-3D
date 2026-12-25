@@ -31196,3 +31196,29 @@ briefcase spinning through its five frames like the sprites do.
 **Left as sprites (deliberate).** `objects::secret_token_266` (the GTA2 logo sprite, 0.58 x 0.27 cells, one frame)
 and the mission/marker icons 286..293 (kill frenzy / gang icons) are not pickups of this class; the placeholder
 letter pickups (211..214, 219..227, 241..244) stay `code_obj1` letters.
+
+## Turn 888 — coplanar `--overlaps` 131 → 45: the Transporter (36), the Tank (28) and the door interior's floor vs the arch lip (22)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). Three families of the 131 remaining coplanar pairs, each "two pieces
+on one plane":
+
+1. **Transporter 066** (36 pairs: 30 `car_paint`, 6 `car_trim`). (a) The rack rail's bar (`build_trailer`,
+   `rail_x = half_w·0.90`, `rail_w = half_w·0.10`) had its underside at `deck_top − 0.5 mm`, so its inner face
+   (x = 0.85 of the half width — where the art's slot columns 6..7 start) lay in the deck's own slot walls' plane:
+   30 pairs along every slot row. The bar now stands on the deck (`deck_top + rail_h/2 + 0.2 mm`). (b) The hitch
+   frame's foot top was `bottom − 1 mm`, the chassis rails' top `bottom − 0.8 mm` — 0.2 mm apart, under the audit's
+   0.3 mm tolerance: `leg_top = bottom − 2.2 mm`.
+2. **Tank 054** (28 `car_tyre` pairs). The road wheels on the short pod (two discs 0.13 m apart at a 0.152 m
+   diameter) overlap in z: their outer and inner cap planes coincide at x = ±0.36. Shifting only the outer cap gave
+   28 → 14 (inner caps left); the odd wheel (`i % 2`, `shift` 0.6 mm) now sits 0.6 mm deeper as a whole, hub
+   included: 0 pairs (0.51 mm apart after `fit_sprite_bounds`, still over 0.3 mm).
+3. **Door interior floor vs arch lip** (067/068 7 pairs each, 059 8). `door_interior` lays the floor strip at
+   `bottom_at(z) + 0.6 mm`; on the van and the locomotive that strip runs along the body's floor ramp in the same
+   plane as `arch_lip_faces`' inner band at the arch's trailing edge. Raising the interior floor from 0.6 to 1.2 mm
+   (`yb_list`, `bottom_at + 0.0018`) clears all three (0 crossings; 004 and 027 unchanged).
+
+**Gate**: `carcheck` **83 / 0** (plan 0.9574 unchanged — min 0.9048 SWAT 52, max 0.9887 Eddy 14), `--intersect`
+**0**, `--overlaps` **131 → 45** (−86), `--slivers` **20 516 → 20 514** (059 −2), `--doubles` 0, `test_build_car`
+39 ok (pre-existing `non-manifold 12` on car_001). **17 models** (017 023 024 025 026 027 041 054 058 059 060 066
+067 068 069 085 086), fleet 563 737 tri / 468 479 vert (unchanged — planes moved). 45 pairs left: 017 17, 047 13,
+041/052/069 3, 040 2, 072/073/074 1–2.

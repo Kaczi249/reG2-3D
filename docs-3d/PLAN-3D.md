@@ -3111,3 +3111,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   powerupy 2..11 to wszystkie nagrody kruszarki) i obiekt 175; nowy model `obj_175.glb` (walizka, `animated_2`,
   `code_obj1` 10..14, 148 trójkątów, 0.25 komórki) w `build_pickup.py`; w grze 140 modeli / 0 błędów,
   `REG2_3D_TESTOBJ=97,175` i `65,70,102` → moneta $, walizka, smg i strzelba jako modele 3D.
+- 888: `--overlaps` 131 → **45** (−86): Transporter 066 (reling stoi na decku, stopa ramy haka 1,4 mm pod
+  podłużnicami), Tank 054 (nieparzyste koło jezdne 0,6 mm głębiej), podłoga wnętrza drzwi 0,6 → 1,2 mm nad podłogą
+  kadłuba (067/068/059 vs pasek archu); 17 modeli, tri bez zmian, carcheck 83/0, plan 0,9574, `--intersect` 0,
+  `--slivers` 20 514, `--doubles` 0.

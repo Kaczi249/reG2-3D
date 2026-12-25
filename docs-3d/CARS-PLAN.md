@@ -196,8 +196,14 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    stały na tej samej płaszczyźnie i z-fightowały na każdym skrzyżowaniu (16 par/auto × 12 vanów = 190):
    teraz każdy stoi 1 mm dalej od tyłu; **dach lodziarni 027** — stożek i 3 gałki (`add_roof_extras`, styl
    `icecream`) miały płaskie spody na `roof_top + 0,4 mm` (52 pary): każda część wzniesiona o 1 / 1,6 / 2,2 mm.
-   Zostaje 131 par: 017 17, 066 36, 054 28, 047 13, 059 8, 067/068 7 (płyta podłogi pod przednim łukiem),
-   052/041/069 3, 040 2, 072/073/074 1–2.
+   **Ciąg dalszy w t888** (131 → **45 par**): (1) Transporter 066 (36 par) — belka relingu stała 0,5 mm w decku i jej
+   wewnętrzna ścianka leżała w płaszczyźnie ścianek slotów decku (x = 0,85 półszerokości); teraz stoi NA decku
+   (`deck_top + rail_h/2 + 0,2 mm`), a stopa ramy haka zeszła spod górnej płaszczyzny podłużnic (było 0,2 → jest
+   1,4 mm pod nią); (2) Tank 054 (28 par) — sąsiednie koła jezdne na krótkim podzie nachodzą na siebie w z (2 koła
+   0,13 m przy średnicy 0,152 m) i ich zewnętrzne i wewnętrzne pokrywy leżały w jednej płaszczyźnie; nieparzyste
+   koło siedzi teraz 0,6 mm głębiej (`shift`); (3) podłoga wnętrza drzwi (`door_interior`, `bottom_at + 0,6 mm` →
+   1,2 mm) — jej pas był współpłaszczyznowy z wewnętrzną wstęgą paska archu na przednim łuku vana (067/068 7 par,
+   pociąg 059 8 par). Zostaje 45 par: 017 17, 047 13, 041/052/069 3, 040 2, 072/073/074 1–2.
    (b) szum stacji 1–2 px na osobówkach — **ZROBIONE w t841**: drugi przebieg 1-2-1
    (`for _pass in range(2)` w bloku t819): plan średnio 0.9572 → **0.9570** (83/0, min 0.9047), `--intersect`
    52 → **44 par na 3 autach** (17: 16, 22: 14, 30: 14; car_040 z 4 na **0**), `--slivers` 20 754 → **20 551**
@@ -13194,3 +13200,32 @@ zostaje na 0.0004) — 0 par, dach bez widocznej zmiany (`zoom 027`, 45°/-25°)
 `--intersect` **0** (bez zmian), `--overlaps` **373 → 131** (−242), `--slivers` **20 516** (bez zmian),
 `--doubles` 0, `test_build_car` 39 ok (znany `non-manifold 12` na car_001). **12 modeli** przebudowanych,
 flota 563 737 tri / 468 479 vert (bez zmian — przesunięcia płaszczyzn, nie nowa geometria).
+
+### Turn 888 — coplanar `--overlaps` 131 → 45: Transporter (36), Tank (28) i podłoga wnętrza drzwi vs pasek archu (22)
+
+Trzy rodziny z pozostałych 131 par (`audit_car_models.py --overlaps`), każda „dwa kawałki w jednej płaszczyźnie":
+
+**1. Transporter 066 (36 par: 30 `car_paint` + 6 `car_trim`).** (a) Belka relingu (`build_trailer`, `rail_x =
+half_w·0.90`, `rail_w = half_w·0.10`) miała spód na `deck_top − 0,5 mm`: jej wewnętrzna ścianka (x = 0,85
+półszerokości) leżała w płaszczyźnie ścianek slotów decku (art. kolumny 6..7 zaczynają się dokładnie na 0,85
+półszerokości) → 30 par wzdłuż każdego rzędu slotu. Belka stoi teraz na decku (`deck_top + rail_h/2 + 0,2 mm`).
+(b) Stopa ramy haka: czubek stołu najazdowego był na `bottom − 1 mm`, a górna płaszczyzna podłużnic chassis na
+`bottom − 0,8 mm` → 0,2 mm pod progiem 0,3 mm audytu → 6 par. `leg_top = bottom − 2,2 mm`.
+
+**2. Tank 054 (28 par `car_tyre`).** Koła jezdne na krótkim podzie (2 koła, środek co 0,13 m, średnica 0,152 m)
+nachodzą na siebie w z: ich zewnętrzne *i* wewnętrzne pokrywy dysków są w jednej płaszczyźnie (x = ±0,36). Wariant
+przesuwający tylko zewnętrzną pokrywę dał 28 → 14 (zostały wewnętrzne); nieparzyste koło (`i % 2`, `shift` 0,6 mm)
+siedzi teraz całościowo 0,6 mm głębiej razem z piastą → 0 par. Głębokość po `fit` nadal 0,51 mm > 0,3 mm.
+
+**3. Podłoga wnętrza drzwi vs pasek archu (067/068 7 par, 059 8 par).** `door_interior` stawia pas podłogi na
+`bottom_at(z) + 0,6 mm`; na vanie (067/068) i lokomotywie (059) ten pas biegnie po rampie podłogi w jednej
+płaszczyźnie z wewnętrzną wstęgą `arch_lip_faces` przy tylnym skraju łuku → 7 par × 2 + 8. Podniesienie podłogi
+wnętrza z 0,6 do 1,2 mm (`yb_list`, `bottom_at + 0,0018`) usuwa wszystkie trzy przypadki (0 przecięć; na 004, 027
+bez zmian).
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0,9574 — bez zmian, min 0,9048 SWAT 52, max 0,9887 Eddy 14),
+`--intersect` **0**, `--overlaps` **131 → 45** (−86), `--slivers` **20 516 → 20 514** (059 −2), `--doubles` 0,
+`test_build_car` 39 ok (znany `non-manifold 12` na car_001). **17 modeli** (017 023 024 025 026 027 041 054 058
+059 060 066 067 068 069 085 086), flota 563 737 tri / 468 479 vert (bez zmian — przesunięcia płaszczyzn).
+Zostaje 45 par: 017 17, 047 13, 041/052/069 3, 040 2, 072/073/074 1–2 (pary loftu kabiny Fire Trucka,
+dwóch szyb `add_screen_glass_panel`, drobiazgi tailgate'u i wraków).

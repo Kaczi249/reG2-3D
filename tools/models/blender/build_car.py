@@ -906,7 +906,9 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=No
     # turn 452).
     # The interior's floor stands 0.6 mm over the body's own floor: on it, the two faces were coplanar and their
     # triangles cut each other (car_paint/car_trim, turn 457).
-    yb_list = [max(y0, bottom_at(z) + 0.0006) for z in zs] if bottom_at is not None else [y0] * len(zs)
+    # The interior's floor stands 1.2 mm over the body's own floor (0.6 mm until turn 886: at 0.6 the floor strip
+    # was coplanar with the arch lip's own end band across the van's front arch — 7 pairs each on 067/068).
+    yb_list = [max(y0, bottom_at(z) + 0.0018) for z in zs] if bottom_at is not None else [y0] * len(zs)
     if width_at is not None:
         hb_list = [max(0.02, min(half, width_at(z, yb_list[k]) * 0.97)) for k, z in enumerate(zs)]
         ht_list = [max(0.02, min(half, width_at(z, y1) * 0.97)) for z in zs]
@@ -11342,7 +11344,10 @@ def build_trailer():
         rail_h = max(0.020, wheel_radius * 0.34)
         for side in (-1.0, 1.0):
             # The rack rail along each side of the deck: a low wall standing on the deck's own top.
-            box((side * rail_x, deck_top + rail_h * 0.5 - 0.0005, (rail_lo + rail_hi) * 0.5),
+            # The rail stands ON the deck's top: sunk 0.5 mm into it, its inner face lay in the same plane as the
+            # deck's own slot walls (x = 0.85 of the half width — the art's slot columns start right where the rail
+            # ends) and the two z-fought along every slot row (30 coplanar pairs, turn 886).
+            box((side * rail_x, deck_top + rail_h * 0.5 + 0.0002, (rail_lo + rail_hi) * 0.5),
                 (rail_w, rail_h, rail_hi - rail_lo), PAINT)
             # The chrome runners: two tubes per side at the rear and two at the front, lying on the deck (the
             # art draws them as long bright bars inside the rails). They stand inside the plan's outline.
@@ -11398,7 +11403,9 @@ def build_trailer():
         # V) and reaches up to the deck's underside — at the deck's tail row and 80 mm short of it before, it hung
         # in the air under the deck and stood in the middle of the art's V gap (turn 656).
         leg_z = length * 0.5 - (218 / float(art_h)) * length
-        leg_top = bottom - 0.001
+        # 1.4 mm under the chassis rails' top: at bottom - 0.001 the leg's top face stood 0.2 mm under theirs and
+        # the two read as one coplanar pair over the leg's footprint (6 pairs on the Transporter, turn 886).
+        leg_top = bottom - 0.0022
     if tank_bottom_fn is not None:
         # The tank's own lower surface over the leg box's whole footprint: the belly rises towards the front, and
         # taken at the box centre alone the top face stood through the barrel at its rear half (car_paint/car_trim
@@ -11669,10 +11676,15 @@ def build_tank():
                 wz = lerp(pod_z0, pod_z1, (i + 0.5) / count)
                 # TYRE like the band they sit in (a TRIM wheel cut both the TYRE band and the hull's paint flank),
                 # and the RIM hub stands on the wheel's outer face instead of straddling it.
-                tube((side * (width * 0.5 - 0.006), base + track_h * 0.50, wz),
-                     (side * (width * 0.5 + 0.0012), base + track_h * 0.50, wz), track_h * 0.36, TYRE, sides=10)
-                tube((side * (width * 0.5 + 0.0014), base + track_h * 0.50, wz),
-                     (side * (width * 0.5 + 0.0032), base + track_h * 0.50, wz), track_h * 0.14, RIM, sides=8)
+                # Adjacent road wheels overlap in z on the short pod (two discs 0.13 apart at a 0.152 diameter):
+                # their outer faces used to stand on one plane and z-fought wherever the discs cross (28 coplanar
+                # pairs, turn 886). The odd wheel sits 0.6 mm inboard — under the hub, invisible.
+                shift = 0.0 if i % 2 == 0 else 0.0006
+                face_x = width * 0.5 + 0.0012 - shift
+                tube((side * (width * 0.5 - 0.006 - shift), base + track_h * 0.50, wz),
+                     (side * face_x, base + track_h * 0.50, wz), track_h * 0.36, TYRE, sides=10)
+                tube((side * (face_x + 0.0002), base + track_h * 0.50, wz),
+                     (side * (face_x + 0.0020), base + track_h * 0.50, wz), track_h * 0.14, RIM, sides=8)
     # Side skirts: armour blocks over the upper track of each pod, the gap between them the panel seams the
     # render draws (they sit INSIDE the track's own width — the sprite's outline is the track).
     for side in (-1.0, 1.0):
