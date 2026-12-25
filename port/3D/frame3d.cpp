@@ -421,6 +421,9 @@ struct LampShadowTileCache
     float mX, mY, mZ;
     unsigned int mHash;
     bool mValid;
+    // Turn 859: the frame the tile was last walked, for the staggered scheduler — a tile that has waited longest
+    // outranks one that was walked a frame ago, so nothing starves however close the lamps in the view are.
+    int mFrame;
 };
 LampShadowTileCache sLampTileCache[PortPass3D::kLampShadowSlots];
 
@@ -11403,6 +11406,35 @@ void PresentTpp()
         static const bool sNoLampViewCull = getenv("REG2_3D_NOLAMPVIEWCULL") != NULL;
         int lampsDrawn = 0;
         int lampsSkipped = 0;
+        int lampsDeferred = 0;
+        // Same light at the same spot with the same casters around it: the tile still holds this frame's
+        // shadows and the pass (world + every model, one per slot) can be skipped.
+        static const bool sNoLampTileCache = getenv("REG2_3D_NOLAMPSHADOWCACHE") != NULL;
+        const char* pPeriod = getenv("REG2_3D_VKLAMPPERIOD");
+        const int period = pPeriod && *pPeriod ? atoi(pPeriod) : 4;
+        // Turn 734/786: a tile whose light moved (a slot given to another lamp, a headlight driving, a lamp
+        // flickering) is walked at once — its old depth map belongs to the old light's projection. One whose casters
+        // alone moved waits its turn: the tile holds an older frame's depth map for a few frames. Each slot was
+        // walked once every `period` frames in slot order, which on a slow frame (a machine shared with other
+        // sessions: 17–20 fps) left the pool shadow of a moving car up to 3 frames — nearly 200 ms — behind and then
+        // jumped it forward in steps. Turn 859: the due tiles are now ranked, the ones nearest the character walked
+        // first every frame and the rest sharing what the same `period`-th budget leaves, weighted by the frames
+        // they have already waited (a skipped tile's weight grows, so nothing starves). The cost is the same
+        // `period`-th of the changed tiles a frame. REG2_3D_VKLAMPPERIOD=1 walks every due tile every frame. A slot
+        // left out stays out of the frame's capture mask (PortPass3D::LampCaptureMask), so the Vulkan backend keeps
+        // its tile; the GL path simply leaves its depth tile as it was.
+        struct LampTilePlan
+        {
+            int mSlot;
+            float mPriority;
+            unsigned int mHash;
+            PortPass3D::Vec3 mCentre;
+            float mReach;
+            bool mMoved;
+        };
+        static LampTilePlan plan[PortPass3D::kLampShadowSlots];
+        int planned = 0;
+        int tracked = 0;
         for (int slot = 0; slot < PortPass3D::kLampShadowSlots; slot++)
         {
             if (!PortPass3D::LampShadowSlotActive(slot))
@@ -11421,10 +11453,9 @@ void PresentTpp()
                 lampsSkipped++;
                 continue;
             }
-            // Same light at the same spot with the same casters around it: the tile still holds this frame's
-            // shadows and the pass (world + every model, one per slot) can be skipped.
-            static const bool sNoLampTileCache = getenv("REG2_3D_NOLAMPSHADOWCACHE") != NULL;
             unsigned int casterHash = 0;
+            bool moved = true;
+            int waited = period;
             if (!sNoLampTileCache)
             {
                 casterHash = PortModels3DDraw::ShadowCasterHash(lampCentre.mX, lampCentre.mY, lampCentre.mZ,
@@ -11438,31 +11469,58 @@ void PresentTpp()
                     lampsSkipped++;
                     continue;
                 }
-                // Turn 734/786: a tile whose light moved (a slot given to another lamp, a headlight driving, a lamp
-                // flickering) is always walked at once — its old depth map belongs to the old light's projection.
-                // One whose casters alone moved waits its turn: the tile holds an older frame's depth map for a few
-                // frames (a body walks a few centimetres in 4 frames — ~36 ms at the night frame's rate — and the
-                // lamp's shadow is a soft pool the eye reads from its edge). Each slot is walked once every `period`
-                // frames (slot-staggered, so the due tiles spread evenly): with 4 a quarter of the tiles a frame
-                // instead of all 15, and the lamps' shadow stage — the 1024² tiles, ~170 world batches and the
-                // models of every pass each — dropped from 2.67 to 2.04 ms of GPU time (measured with
-                // REG2_3D_VKGPU=1, REG2_3D_VKNODEFER=1, night view). Turn 786: the stagger runs on the GL path too
-                // (it used to be gated on ModelCaptureArmed, the Vulkan capture walk only), where the lamps' passes
-                // were 3.6–6.0 ms of CPU a night frame. REG2_3D_VKLAMPPERIOD=1 walks every due tile every frame as
-                // before. A slot left out stays out of the frame's capture mask (PortPass3D::LampCaptureMask), so
-                // the Vulkan backend keeps its tile; the GL path simply leaves its depth tile as it was.
-                if (sameSpot)
+                moved = !sameSpot;
+                if (!moved)
                 {
-                    const char* pPeriod = getenv("REG2_3D_VKLAMPPERIOD");
-                    const int period = pPeriod && *pPeriod ? atoi(pPeriod) : 4;
-                    if (period > 1 && ((sFrameCounter + slot) % period) != 0)
-                    {
-                        lampsSkipped++;
-                        continue;
-                    }
+                    tracked++;
+                    waited = tile.mFrame > 0 ? sFrameCounter - tile.mFrame : period;
                 }
             }
-            if (!PortPass3D::BeginLampShadowPass(slot))
+            const float dx = lampCentre.mX - focus.mX;
+            const float dy = lampCentre.mY - focus.mY;
+            const float dz = lampCentre.mZ - focus.mZ;
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            LampTilePlan& entry = plan[planned++];
+            entry.mSlot = slot;
+            entry.mHash = casterHash;
+            entry.mCentre = lampCentre;
+            entry.mReach = lampReach;
+            entry.mMoved = moved;
+            // A moved tile always goes (a huge priority); the others by how long they have waited over how far
+            // they are from the character — the pool in front of him is the one whose shadow the eye follows.
+            entry.mPriority = moved ? 1.0e9f
+                                    : static_cast<float>(waited + 1) / (1.0f + d2 * 0.02f);
+        }
+        // The budget: one `period`-th of the tiles whose casters changed, at least one; the moved ones are all
+        // walked on top of that.
+        int budget = period > 1 ? (tracked + period - 1) / period : tracked;
+        // Rank by priority (at most kLampShadowSlots entries: an insertion sort keeps it simple and stable).
+        for (int i = 1; i < planned; i++)
+        {
+            const LampTilePlan entry = plan[i];
+            int j = i - 1;
+            while (j >= 0 && plan[j].mPriority < entry.mPriority)
+            {
+                plan[j + 1] = plan[j];
+                j--;
+            }
+            plan[j + 1] = entry;
+        }
+        int changedWalked = 0;
+        for (int i = 0; i < planned; i++)
+        {
+            const LampTilePlan& entry = plan[i];
+            if (!entry.mMoved)
+            {
+                if (changedWalked >= budget)
+                {
+                    lampsDeferred++;
+                    lampsSkipped++;
+                    continue;
+                }
+                changedWalked++;
+            }
+            if (!PortPass3D::BeginLampShadowPass(entry.mSlot))
             {
                 continue;
             }
@@ -11481,17 +11539,19 @@ void PresentTpp()
             lampsDrawn++;
             if (!sNoLampTileCache)
             {
-                LampShadowTileCache& tile = sLampTileCache[slot];
-                tile.mX = lampCentre.mX;
-                tile.mY = lampCentre.mY;
-                tile.mZ = lampCentre.mZ;
-                tile.mHash = casterHash;
+                LampShadowTileCache& tile = sLampTileCache[entry.mSlot];
+                tile.mX = entry.mCentre.mX;
+                tile.mY = entry.mCentre.mY;
+                tile.mZ = entry.mCentre.mZ;
+                tile.mHash = entry.mHash;
                 tile.mValid = true;
+                tile.mFrame = sFrameCounter;
             }
         }
         if (getenv("REG2_3D_LAMPVIEWDBG") && (sFrameCounter % 60) == 0)
         {
-            LogLine("[lampview] slots drawn %d skipped %d\n", lampsDrawn, lampsSkipped);
+            LogLine("[lampview] slots drawn %d skipped %d deferred %d budget %d tracked %d\n", lampsDrawn,
+                    lampsSkipped, lampsDeferred, budget, tracked);
         }
     }
 
@@ -11516,13 +11576,16 @@ void PresentTpp()
         {
             puddleSeen = atoi(pPuddle) != 0;
         }
-        const bool mirrorSeen = waterSeen || puddleSeen;
         // The plane of the mirror: the water surface while water is actually on screen (the water shader samples the
         // mirror across that plane). A wet street with no water showing is mirrored across the street plane instead
         // — in a level whose streets sit a level above the canals a mirror taken across the water shows the street
         // its own underside, not the city above it. The street's plane is the ground under the camera's focus,
         // rounded to the level's plane (levels are drawn on z = level + 1).
         const bool waterShowing = waterSeen && PortWorld3D::WaterVisible();
+        // Turn 859: the mirror is worth a whole scene only when a water pixel is really on screen — WaterInView tests
+        // the view volume alone, so a canal behind a row of houses (water in view 1, showing 0 at the night street
+        // 90,96) paid for a second world+models+sprites pass every frame and nothing sampled it.
+        const bool mirrorSeen = waterShowing || puddleSeen;
         float mirrorZ = waterZ;
         if (!waterShowing && puddleSeen)
         {

@@ -525,11 +525,15 @@ const std::string kFS = std::string(
     // Turn 767: the GL world program is the one GL 3D program that binds the baked AO volumes (units 10/11 in Draw),
     // so the ambient GI's sky visibility reads `uAoUp.g` here as the Vulkan world program does (REG2_VK_AO there);
     // the models and sprites keep the 0.85 fallback, like the Vulkan model program.
-    "#define REG2_GL_WORLD 1\n"
+    std::string("#define REG2_GL_WORLD 1\n")
     // Turn 831: the world program is the one that samples the tile specular map and the environment cube map (the
     // shared water in the core uses the cube too when this is defined); models, sprites and the top-down view do
-    // not, so they keep the analytic sky reflection.
-    "#define REG2_GL_ENV 1\n"
+    // not, so they keep the analytic sky reflection. Turn 859: the two are separate switches —
+    // REG2_3D_ENVCUBE=0 drops the cube reflection (the water falls back to the analytic sky) and REG2_3D_TILESPEC=0
+    // drops the per-tile specular map (the luminance fallback, fixed shininess 24), for an A/B of either.
+    + (getenv("REG2_3D_ENVCUBE") && !atoi(getenv("REG2_3D_ENVCUBE")) ? "" : "#define REG2_GL_ENV_CUBE 1\n")
+    + (getenv("REG2_3D_TILESPEC") && !atoi(getenv("REG2_3D_TILESPEC")) ? "" : "#define REG2_GL_TILE_SPEC 1\n")
+    + std::string(
     "in vec3 vNrm;\n"
     "in vec3 vWorld;\n"
     "in vec2 vUv;\n"
@@ -555,7 +559,7 @@ const std::string kFS = std::string(
     "uniform float uShadowView;\n"
     "uniform float uLampShadowView;\n"
     "out vec4 oColour;\n"
-    "LIGHTING_GLSL") + PortShaderText::kWorldFragMain;
+    "LIGHTING_GLSL")) + PortShaderText::kWorldFragMain;
 
 std::string WithIncludes(const std::string& body)
 {

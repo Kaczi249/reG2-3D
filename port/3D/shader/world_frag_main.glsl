@@ -72,6 +72,11 @@ void main()
 // view's AO (SceneOcclusion in the shared lighting), so a wall reads as dark in both views.
   float ao = SceneOcclusion(n, vWorld);
   vec3 geoN = dot(n, uEye - vWorld) < 0.0 ? -n : n;
+// Turn 859: how far the relief turns the face's normal (0 on a flat tile, up to ~0.3 on a bumpy one). The specular
+// map's gloss is scaled down by it below — specular anti-aliasing: a shininess-96 glint on normals that wander
+// per texel is sub-pixel sparkle that flickers as the camera moves, while the same tile's broad, widened sheen
+// keeps its brightness.
+  float bumpDev = 0.0;
 // Turn 543: relief from the tile's normal map (uTileNrm; the map's border heights were made equal to those of the
 // tiles the map puts next to it, so the bumps of neighbours line up) and an optional parallax slide of the art and
 // the relief along the view. The tangent frame comes from the world and UV derivatives, which follows the tile's
@@ -119,6 +124,7 @@ void main()
         {
           pn = normalize(mix(geoN, pn, 0.6));
         }
+        bumpDev = clamp(1.0 - dot(pn, geoN), 0.0, 1.0);
         if (uBumpView > 1.5)
         {
           REG2_OUT_COLOUR(vec4(vec3(relief.a), 1.0));
@@ -151,7 +157,10 @@ void main()
   {
     vec4 specTex = texture(uTileSpec, TileTextureUv(vUv));
     specTint = 0.012 + 0.050 * specTex.r;
-    shininess = mix(10.0, 96.0, specTex.g);
+    // Turn 859: the relief's own tilt narrows the gloss the tile can carry (bumpDev above) — specular anti-aliasing.
+    // A bumpy tile's per-pixel normals turned a shininess-96 lobe into sub-pixel glints that sparkled and flickered
+    // as the camera moved; the widened lobe keeps the sheen and drops the sparkle. Flat glossy tiles stay sharp.
+    shininess = mix(10.0, 96.0, specTex.g * (1.0 - clamp(bumpDev * 6.0, 0.0, 0.88)));
   }
 #endif
 // Wet streets (uWet 0..1: the weather's rain with a slow drying tail): the tile's art darkens and its specular map

@@ -2948,3 +2948,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `sTppOn`; `REG2_3D_TRAINTPP=1` (A/B), `REG2_3D_RIDEDBG=1`; API `trains [board]` + `state` `view/ride`. Pomiar:
   22 wagony w bil, wejście Enterem i `trains board` → `view=2d ride=1`, V×3 bez zmiany, `port_view_3d` nadal 1,
   wyjście → `view=tpp ride=0`.
+- 859: koszt klatki nocnej, cienie lamp i iskrzenie specular (zgłoszenie: "światła migoczą, cienie aut przeskakują,
+  wydajność słaba") — lustro wody tylko gdy woda jest na ekranie (`waterShowing = WaterInView() && WaterVisible()`,
+  `reflection` 0.8–5.0 → 0.02–0.03 ms), kafelki cieni lamp rankowane (najbliższe co klatkę, ten sam budżet
+  `ceil(tracked/period)`; `deferred 9 z 13`, `drawn 4`), anty-alias specular z przechyłu reliefu
+  (`bumpDev` skaluje gloss), przełączniki `REG2_3D_TILESPEC=0` / `REG2_3D_ENVCUBE=0`; zmierzone: brak migotania w
+  statycznej klatce (0.4/255), fps 54/52 bez `shot`, GPU 100 % zajęte przez inne sesje.

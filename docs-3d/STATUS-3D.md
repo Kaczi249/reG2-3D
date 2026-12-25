@@ -30191,3 +30191,46 @@ sat inside the walls — and the V key could not get out of it for the ride.
 - The ride's frame is the game's own high train camera (`[camdbg] eye … 17.000 focus …`: the game's
   `ApplyCarVelocityCameraOffset` adds 8 to the camera's height for a train) centred on the carriage — 0.6 cells of
   the game's own follow lag at 48 km/h (`eye 117.069 focus 116.469`).
+
+## Turn 859 — night frame cost, lamp pool shadows and specular sparkle (user: lights flicker, car shadows jump, poor performance)
+
+- **Reported**: after the water, tile-specular and own-lighting turns (831, 851) the user saw the lights flickering
+  badly, car shadows jumping, an unsmooth picture and very poor performance — possibly other sessions running.
+- **Measured first** (hidden runs, bil, 2560x1440, OPENGL, TPP, hour 22, `REG2_3D_PROF=1`; six other `reG23D`
+  instances of the parallel sessions were running and `gpu_busy_percent` was 100 %):
+  - `state` `fps` sampled with no screenshots in the loop: idle 54, walking 52. The 17–19 fps seen earlier was the
+    synchronous `shot` command distorting the meter (a shot adds its own frame to the average).
+  - `REG2_3D_PROF` on a walking night frame **before** this turn: `near shadow 1.45, lamp shadows 0.8–1.0,
+    reflection 0.8–5.0, world 0.9–2.1, models 2.4–6.2` ms of CPU command time, passes ≈ 10 ms, and
+    `[gameprof-swap] swap 10–13 ms` — the GPU is shared with the other sessions, so the swap wait is the frame.
+  - **No flicker in the picture itself**: 14 static night frames at 90,96 (`yaw` held) differ by mean |Δ| 0.4/255 and
+    the diff image is the traffic car and the walking peds only; the lamp pool's brightness varies 8 % only while the
+    car crosses it; the tile specular map changes 0.034 % of night pixels (>8/255) and 2.4 % at noon
+    (`REG2_3D_TILESPEC=0` A/B) — so neither the tile specular map nor the env cube is the night flicker's source.
+  - Toggles over the walking frame (`fps` mean, same spot): base 22.0, `NOSHADOWS` 26.3, `NOLAMPSHADOW` 24.1,
+    `LIGHTCOUNT=64` 20.1, `BUMP=0` 20.7 — shadows ≈ 20 % of a walking frame, lamp shadows ≈ 10 %, the light count and
+    the relief within the noise of the shared GPU.
+- **Fixed**:
+  1. **The planar mirror ran with no water on screen** (`frame3d.cpp` `PresentTpp`): `mirrorSeen` was
+     `WaterInView() || puddleSeen` and `WaterInView` tests the frustum alone — at 90,96 the log read
+     `[waterdbg] water in view 1 showing 0` (a canal behind the houses) and the whole second scene (world + models +
+     sprites, lit and shadowed) was drawn every frame with nothing sampling it. Now
+     `mirrorSeen = waterShowing || puddleSeen` (`waterShowing = waterSeen && PortWorld3D::WaterVisible()`). **After**:
+     `reflection 0.02–0.03 ms`, passes 4–5 ms, `present` 4–5 ms.
+  2. **Lamp pool shadows lagged 3 frames** (`frame3d.cpp` `PresentTpp`, `LampShadowTileCache::mFrame`): the staggered
+     lamp tile walk took the slots in fixed order (`(sFrameCounter + slot) % period == 0`), so at the frame rate of a
+     shared machine the pool shadow of a moving car stayed up to `period-1` frames behind and then jumped forward.
+     The due tiles are now ranked — nearest the character first every frame, the rest by the frames waited over the
+     distance — and only the same `ceil(tracked / period)` tiles are walked (`[lampview] slots drawn 4 skipped 12
+     deferred 9 budget 4 tracked 13`); a moved light's tile still goes at once.
+  3. **Specular anti-aliasing** (`world_frag_main.glsl`): `bumpDev = clamp(1 - dot(pn, geoN), 0, 1)` — how far the
+     tile's relief turns its normal, 0 flat — scales the gloss before the shininess: `mix(10, 96, g * (1 - clamp(bumpDev
+     * 6, 0, 0.88)))`; bumpy tiles get a broad sheen instead of sub-pixel glints, flat glossy tiles stay sharp, and the
+     env cube's mip follows through `gloss` in `Shade`.
+  4. **A/B switches** `REG2_3D_TILESPEC=0` / `REG2_3D_ENVCUBE=0`: `world3d.cpp` kFS defines `REG2_GL_TILE_SPEC` /
+     `REG2_GL_ENV_CUBE`, split from `REG2_GL_ENV` in `core.glsl`.
+- **Where the performance went**: the machine, not the code — GPU 100 % busy with the parallel sessions, our frame is
+  the swap wait. On an idle GPU keep the turn 831 numbers; the skip in (1) gives back a whole scene per frame here.
+- **Left alone**: the map's own flashing lamps (`mOnTime`/`mOffTime`, turn 390 — original game behaviour) and the far
+  cascade's model shadows (redrawn when the 4-cell box steps; the near cascade covers ±25.6 cells fully and the 3D
+  view draws models only ~18 cells past its view box).

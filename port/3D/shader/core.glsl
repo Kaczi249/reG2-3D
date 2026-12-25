@@ -76,11 +76,13 @@ uniform float uVkLook;
 // own fragment source (world3d.cpp kFS / vulkan3d/world.frag.glsl) before this file is inserted. The water uses
 // it for the sky reflection (SceneWater), the world's glossy surfaces for their sheen (Shade in lighting.glsl);
 // the models, the sprites and the top-down view keep the analytic sky reflection.
-#if defined(REG2_GL_ENV) || defined(REG2_VK_ENV)
+#if defined(REG2_GL_ENV) || defined(REG2_GL_ENV_CUBE) || defined(REG2_VK_ENV)
 #define REG2_ENV_CUBE 1
 #endif
 // The per-tile specular map (uTileSpec, R strength, G gloss, B sky reflection weight): the world program's own.
-#if defined(REG2_GL_ENV) || defined(REG2_VK_TILE_SPEC)
+// Turn 859: the GL world program takes the two through REG2_GL_ENV_CUBE / REG2_GL_TILE_SPEC, so REG2_3D_ENVCUBE=0
+// and REG2_3D_TILESPEC=0 can switch either off for an A/B without dropping the other.
+#if defined(REG2_GL_ENV) || defined(REG2_GL_TILE_SPEC) || defined(REG2_VK_TILE_SPEC)
 #define REG2_TILE_SPEC 1
 #endif
 // One lamp: the falloff, the height it stops at (a headlight does not light a bridge over it), and — for a lamp
