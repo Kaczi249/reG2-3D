@@ -32,6 +32,9 @@
 #include <vector>
 #endif
 
+// reG2-3D (turn 843): the brief's font, for the height of its text lines (Hud.cpp's gBriefFont)
+EXTERN_GLOBAL(u16, gBriefFont);
+
 namespace PortMinimap
 {
 #if defined(GTA2_PORT_SDL)
@@ -630,6 +633,48 @@ f32 sMinimapRect[4];
 bool sMinimapDrawn;
 } // namespace
 
+// reG2-3D (turn 843): the brief's band and its slide, in the 640x480 layout — the brief's face spans y 412..474 (its
+// face is drawn at y 443, Hud_Brief::DrawBrief, and pause_menu's transcript note measures the same box) and its text
+// lines climb from y 480 by the brief font's line spacing.
+const f32 kBriefBandHeight = 68.0f;
+const f32 kBriefSlideSeconds = 0.15f;
+
+f32 BriefBandTop()
+{
+#if defined(GTA2_PORT_SDL)
+    f32 target = 480.0f;
+    if (gHud_2B00 && gHud_2B00->mBrief.mCurrBriefs)
+    {
+        const f32 lines =
+            static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(gBriefFont)) * gHud_2B00->mBrief.mNumLines;
+        target = 480.0f - (lines > kBriefBandHeight ? lines : kBriefBandHeight);
+        if (target < 0.0f)
+        {
+            target = 0.0f;
+        }
+    }
+    static f32 sFrom = 480.0f;
+    static f32 sTo = 480.0f;
+    static DWORD sAt;
+    const DWORD now = timeGetTime();
+    const auto eased = [&](f32 from, f32 to)
+    {
+        const f32 t = static_cast<f32>(now - sAt) / 1000.0f / kBriefSlideSeconds;
+        const f32 k = t <= 0.0f ? 0.0f : (t >= 1.0f ? 1.0f : t);
+        return from + (to - from) * (k * k * (3.0f - 2.0f * k));
+    };
+    if (target != sTo)
+    {
+        sFrom = eased(sFrom, sTo); // a new target: slide from where it stands now
+        sTo = target;
+        sAt = now;
+    }
+    return eased(sFrom, sTo);
+#else
+    return 480.0f;
+#endif
+}
+
 bool MinimapRect(f32* pRect)
 {
     memcpy(pRect, sMinimapRect, sizeof(sMinimapRect));
@@ -684,7 +729,10 @@ void Draw()
     if (!placed)
     {
         frameLeft = ToF(UI_X(Fix16(0))) + kMargin * v.mUi;
-        frameTop = top ? ToF(UI_Y(Fix16(0))) + 92 * hud + kMargin * v.mUi : ToF(UI_Y(Fix16(480))) - (kMargin + skin.mH) * v.mUi;
+        // reG2-3D (turn 843): the bottom keeps its margin above the brief's band (480 — the layout's bottom edge —
+        // while no brief shows), so the radar slides up over a dialog instead of being covered by it.
+        frameTop = top ? ToF(UI_Y(Fix16(0))) + 92 * hud + kMargin * v.mUi
+                       : ToF(UI_Y(Fix16(BriefBandTop()))) - (kMargin + skin.mH) * v.mUi;
     }
     sMinimapRect[0] = frameLeft, sMinimapRect[1] = frameTop;
     sMinimapRect[2] = frameLeft + width * v.mUi, sMinimapRect[3] = frameTop + skin.mH * v.mUi;
@@ -698,14 +746,7 @@ void Draw()
     v.mPlayerX = ToF(pSprite->mXy.x);
     v.mPlayerY = ToF(pSprite->mXy.y);
     v.mPixelsPerBlock = fminf(v.mHole[2] - v.mHole[0], v.mHole[3] - v.mHole[1]) / BlocksAcross(pSprite);
-    // A brief's face (from x 8 of the layout, which is centred) and text reach this corner on narrower screens: faded
-    // while one shows there.
-    f32 briefLeft;
-    {
-        PortUiCentred centred;
-        briefLeft = ToF(UI_X(Fix16(8)));
-    }
-    v.mAlpha = !top && !placed && gHud_2B00->mBrief.mCurrBriefs && frameLeft + width * v.mUi > briefLeft ? 0.3f : 1.0f;
+    // reG2-3D (turn 843): no fading under a brief any more — the radar stands above it (BriefBandTop) at full alpha.
 
     v.mLens = ScreenLens();
     // reG2-3D: the 3D view turns the radar with the character's heading (radar3d.cpp)

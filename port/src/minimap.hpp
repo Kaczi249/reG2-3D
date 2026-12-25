@@ -21,6 +21,11 @@ bool BuildWorldMap();
 
 // With the HUD, under the briefs and the pause menu.
 void Draw();
+// reG2-3D (turn 843): the brief (the dialog at the bottom of the HUD) takes the layout's bottom band — its face spans
+// y 412..474 and its text lines climb from y 480 by the brief font's line spacing. Eased in and out over a fraction of
+// a second, 480 while no brief shows (the layout's bottom edge): the radar and the sprint bar keep their bottom just
+// above it, so the dialog no longer covers them.
+f32 BriefBandTop();
 // The minimap drawn this frame with MINIMAP ONLY: the game's arrows are not.
 bool HidesArrows();
 // Each logic step after the game's arrows: the places explored, the waypoint reached, the pins, and the arrow by the

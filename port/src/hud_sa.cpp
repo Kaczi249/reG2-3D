@@ -125,6 +125,18 @@ Canvas MakeCanvas()
     return c;
 }
 
+// reG2-3D (turn 843): the top right group — weapon and ammo, clock, armor and health bars, cash, wanted heads, the
+// lives and multiplier counters and the power-ups — a tenth larger again (turn 411 grew it about 17 %), anchored at
+// the corner; the bottom names and the speedometer keep the canvas of their own.
+const f32 kGroupScale = 1.10f;
+
+Canvas MakeGroupCanvas()
+{
+    Canvas c = MakeCanvas();
+    c.mUi *= kGroupScale;
+    return c;
+}
+
 // A canvas anchored to the screen's top left corner (the safe area's left and top, where the classic gang respect
 // bars sit), so its layout x and y count from there instead of from the top right group's right edge.
 Canvas MakeCornerCanvas()
@@ -1158,7 +1170,8 @@ void Draw(s16 textFont, s16 zoneFont, s16 carFont)
     {
         return;
     }
-    const Canvas c = MakeCanvas();
+    // reG2-3D (turn 843): the top right group at the group's own scale, the bottom names at the HUD's
+    const Canvas c = MakeGroupCanvas();
 #if defined(GTA2_PORT_SDL)
     DrawWeaponSa(c, pPlayer, textFont);
     DrawClockSa(c);
@@ -1171,7 +1184,7 @@ void Draw(s16 textFont, s16 zoneFont, s16 carFont)
 #else
     DrawFallback(c, pPlayer, textFont);
 #endif
-    DrawBottomNames(c, zoneFont, carFont);
+    DrawBottomNames(MakeCanvas(), zoneFont, carFont);
 }
 
 // reG2-3D: the port's own HUD overlays in both HUD styles (GitHub #218 SPEEDOMETER, #161 DAMAGE FLASH).

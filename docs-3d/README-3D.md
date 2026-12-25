@@ -6210,7 +6210,13 @@ sprites and digit art (`port/src/hud_sa.cpp`, `hud_sa.hpp`):
 - bottom right: the area name and the car name in the game's zone and car name fonts, fading as in the classic HUD;
 - top left: the gang respect bars, redrawn in NEW as smooth bars (see below);
 - **the radar is not touched**: MINIMAP, MINIMAP ONLY and MINIMAP STYLE (the scanner or round radar) work exactly as in
-  the classic HUD and keep their own switches and rotation; the new HUD only draws over the same frame.
+  the classic HUD and keep their own switches and rotation; the new HUD only draws over the same frame. While a brief
+  shows the radar stands above it (turn 843, `PortMinimap::BriefBandTop`), in both HUD styles;
+- **the top right group is a tenth larger again since turn 843** (`kGroupScale` 1.10, `MakeGroupCanvas` in
+  `hud_sa.cpp`): the weapon frame with its ammo, the clock, the armor and health bars, the cash, the wanted heads, the
+  lives and multiplier counters and the power-up icons all scale about the corner; the bottom names and the
+  speedometer keep the HUD's own scale, the gang bars their corner canvas, and the CLASSIC HUD (the original game's
+  layout) is untouched.
 
 **Gang respect bars (NEW only)** — `DrawGangRespectSa` in `port/src/hud_sa.cpp`, the same logic as
 `Hud_GangRespectBars::DrawGangRespectBars` in `Hud.cpp` redrawn as smooth shapes (the classic bars are skipped under
@@ -6262,8 +6268,10 @@ ground type, flat or diagonal — not a ramp, not at the block's floor).
 New module `port/src/playextras.{hpp,cpp}`. **SPRINT** (GAME page, group `port_sprint`, default on): hold the SPRINT
 control (keyboard **Left Shift**, pad **L3**; control 15 in the CONTROLS page) on foot to run at 1.4× for 2.5 s of
 sustained movement; the stamina refills after a 2.5 s delay in 8 s standing (half the speed while walking) and locks
-out until released and full. A top-centre 80×6 stamina bar appears while it is not full (green, orange under 25 %,
-red while locked out) and stays 1.5 s after sprinting stops. **JUMP ASSIST** (`port_jump_assist`, default off)
+out until released and full. A 80×6 stamina bar appears while it is not full (green, orange under 25 %,
+red while locked out) and stays 1.5 s after sprinting stops — bottom centre since turn 843 (it was at the top centre,
+where it met the pickup text), standing above the brief's band while a brief shows, the same in the classic and the
+new HUD (`PortMinimap::BriefBandTop`). **JUMP ASSIST** (`port_jump_assist`, default off)
 multiplies the player's jump velocity in `Char::DoJump` by 1.15. Both off in network games and replays; Left Shift
 stops acting as "look further" while sprinting on foot.
 
@@ -8379,3 +8387,28 @@ sessions; the ledger entry keeps its own number.
   `car_paint*` faces, **Livery** button / `L` toggles, sheet size in the info panel, the folder re-scanned per
   `/api/models`.
 - `car_livery.cpp`, `SharpenDetail`: the unsharp reach is one source pixel (`reach = scale`, was `scale / 2`).
+
+## Turn 843 — the radar and the stamina bar above the dialog (brief), the new HUD's group a tenth bigger
+
+- **The brief's band** (`PortMinimap::BriefBandTop`, `minimap.cpp`): the brief (the dialog at the HUD's bottom left)
+  owns the layout's bottom band — its face spans y 412..474 (drawn at y 443, `Hud_Brief::DrawBrief`; the pause menu's
+  transcript measures the same box) and its text lines climb from y 480 by `gBriefFont`'s line spacing (measured 25
+  layout units: a 4-line brief reaches y 380). The function returns the band's top eased over 0.15 s
+  (`kBriefSlideSeconds`, smoothstep on `timeGetTime`), 480 (the layout's bottom edge) with no brief.
+- **The radar** (`minimap.cpp` `Draw`): its bottom keeps `kMargin` 6 above `BriefBandTop` — the corner position when
+  no brief shows, slid up over a dialog while one does; the 0.3 alpha fade under a brief is gone (it is at full alpha
+  above it). Measured at 2560×1440 (HUD scale 3.3): round radar top 1130 → 800 px with a 4-line brief (lift 100 layout
+  = 330 px), 1-line brief → 68 layout (224 px). The aimed-car sprite above the radar (`tpphud.cpp`) follows the rect.
+  Android's top placement and a HUD screen's own place are unchanged.
+- **The stamina bar** (`playextras.cpp` `Draw`): moved from the top centre (it met the pickup text there) to the
+  bottom centre — 80×6 layout units, its bottom `kMargin` 6 above `BriefBandTop` (6 above the bottom edge, the radar's
+  own margin, with no brief), so it fits the classic and the new HUD alike. Measured: green fill y 1404..1416 px with
+  no brief (bar 1400..1420, 20 px margin), fill 1151..1201 px wide at the centre.
+- **The new HUD's top right group +10 %** (`hud_sa.cpp` `kGroupScale` 1.10, `MakeGroupCanvas`): weapon frame with its
+  ammo, clock, armor and health bars, cash, wanted heads, lives and multiplier counters and the power-up icons scale
+  about the corner (turn 411 grew the same group ~17 %); the bottom names and the speedometer keep the HUD's own
+  scale, the gang bars their corner canvas; the CLASSIC HUD (the original layout) is untouched. Measured at
+  2560×1440: health bar 135 → 148 px (41 layout × 3.3 × 1.10), clock digits 9×16.4 → 9.9×18 layout, weapon frame
+  35 → 38.5 layout, the group's depth from the top 108.5 → 119.4 layout.
+- **Test API** (`frame3d.cpp` `ApiCommand`): `brief <key>` shows a brief from the text table (e.g. `brief 2962`, the
+  4-line Cop Station brief) for the HUD layout tests; also listed in `TEST-API.md` with `weapon`.

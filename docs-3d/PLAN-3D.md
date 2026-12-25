@@ -2872,3 +2872,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   pikseli detalu Containera pochodzi z przebiegu grzbietu). Dostrojenie: `SharpenDetail` próbkuje sąsiadów o jeden
   piksel źródła (`reach = scale`, było `scale/2`): arkusz Taxi 16x — 18.2 % texeli zmienionych o > 12, ramp krawędzi
   szachownicy 17 → 15 texeli, jasnych 7 760 → 11 718; lakier nietknięty.
+- 843: radar i pasek sprintu nad dialogiem (brief) — `PortMinimap::BriefBandTop()` (pas briefu w layoucie 640x480:
+  twarz 412..474, linie tekstu od 480 w górę o interlinię 25; powrót/ześlizg 0,15 s), radar trzyma 6 j. marginesu nad
+  pasem, zniesione przyciemnianie do 0,3 alfa; pasek sprintu przeniesiony z góry na dół na środek (80x6, ten sam
+  margines 6, nad pasem briefu — pasuje do klasycznego i nowego HUD); nowy HUD: grupa w prawym górnym rogu +10 %
+  (`kGroupScale` 1,10, `MakeGroupCanvas` w hud_sa.cpp), klasyczny HUD nietknięty; API `brief <key>` do testów układu.
+  Pomiar 2560x1440: radar 1130 -> 800 px przy 4-liniowym briefie, pasek 1400..1420 px bez briefu, pasek zdrowia
+  135 -> 148 px.

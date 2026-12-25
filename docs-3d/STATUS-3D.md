@@ -29765,3 +29765,42 @@ the tuning loop had only the in-game top-down screenshot to go on.
 
 **Found while looking** (kept for the next turn, nothing changed here): the Tanker's hatch rings break into arcs
 (the ridge pass promotes runs of ≥ 5 px only); the Container reads as speckle rather than ribs on the box top.
+
+## Turn 843 — the radar and the stamina bar above the dialog (brief), the new HUD's group a tenth bigger
+
+**The ask** (the user): "zauważyłem, że tekst z dialogów nachodzi na radar, czy możesz coś z tym zrobić? np przesuwać
+radar trochę do góry, żeby nie był zasłaniany przez dialog? przenieś też gdzieś indziej pasek sprintu, pamiętaj, żeby
+pasował do nowego jak i klasycznego hud, powiększ hud o kolejne 10% tam gdzie jest kasa amunicja i życie, cały ten
+zespół".
+
+**What was wrong**: the brief (the dialog with the face at the layout's bottom left) spans the layout's bottom band —
+the face y 412..474 and its text lines from y 480 up by `gBriefFont`'s line spacing (25 layout units: a 4-line brief
+reaches y 380) — right over the radar's corner; the minimap only faded to alpha 0.3 while a brief showed. The stamina
+bar sat at the top centre (280..360, y 44) where it met the pickup text (Hud.cpp, y 32).
+
+**The fix**
+- `minimap.cpp` `BriefBandTop()` (declared in `minimap.hpp`): the brief band's top in the 640x480 layout, eased over
+  0.15 s with `timeGetTime` (`kBriefSlideSeconds`), 480 with no brief. `Draw()` keeps the radar's bottom `kMargin` 6
+  above it (`UI_Y(Fix16(BriefBandTop())) - (kMargin + skin.mH) * ui`) — the corner position with no brief, slid up over
+  a dialog while one shows; the alpha fade is gone. Android's top placement and a HUD screen's `place` are unchanged;
+  the aimed-car sprite (`tpphud.cpp`) reads `MinimapRect` and follows.
+- `playextras.cpp` `Draw()`: the stamina bar moved to the bottom centre (x 280..360, 80x6 layout units, its bottom
+  `kMargin` 6 above `BriefBandTop` — 6 above the bottom edge with no brief, the radar's own margin), so it fits the
+  classic and the new HUD (it is the port's own bar, drawn over the same layout).
+- `hud_sa.cpp`: `kGroupScale` 1.10 / `MakeGroupCanvas()` — the new HUD's top right group (weapon frame with ammo,
+  clock, armor and health bars, cash, wanted heads, lives and multiplier counters, power-up icons) is scaled about the
+  corner by a tenth again (turn 411 grew it ~17 %); the bottom names and the speedometer keep `MakeCanvas()`, the gang
+  bars their own canvas; the CLASSIC HUD is the original layout and stays as it was.
+- Test API: `brief <key>` (`frame3d.cpp` `ApiCommand`, `gHud_2B00->mBrief.SetHudBrief(1, key)`, `TKeyExists` guard) —
+  a brief from the text table for the HUD layout tests; `TEST-API.md` also gained the `weapon` row turn 835 forgot.
+
+**Measured** (hidden runs at 2560x1440, HUD scale 3.3 = 3.0 x the 1.10 extra, `skip_frontend` test profile, the
+`brief 2962` Cop Station brief = 4 lines, `key 200 1` + `key 42 1` held for the sprint bar):
+- NEW HUD, no brief: radar in the corner (top 1130 px), stamina bar 80x6 at 1400..1420 px (20 px = 6 layout margin),
+  green fill 1151..1201 px.
+- NEW HUD, brief 2962: brief band top 380 layout (4 x 25) → radar top 800 px (lift 100 layout = 330 px, bottom 1090),
+  sprint bar lifted to 1070..1090 px (fill y 1074..1086) — both above the brief text (first line at 1110 px).
+- CLASSIC HUD, brief 1001 (1 line): band top 412 (the face) → radar and stamina bar 68 layout (224 px) higher; the
+  classic HUD's own top right layout is unchanged (the original game's).
+- New HUD group: health bar 135 -> 148 px (41 layout x 3.3 x 1.10), clock digits 9x16.4 -> 9.9x18 layout, weapon frame
+  35 -> 38.5 layout; the group reads right with the weapon box and its ammo, the clock, the bars, x5/x1 and the cash.

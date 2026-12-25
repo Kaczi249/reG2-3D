@@ -6,6 +6,7 @@
 #include "Player.hpp"
 #include "char.hpp"
 #include "enums.hpp"
+#include "minimap.hpp" // reG2-3D (turn 843): the brief's band, which the stamina bar stands above
 #include "settings.hpp"
 #include "saves.hpp"
 #include "winmain.hpp"
@@ -191,14 +192,17 @@ void Draw()
     {
         return;
     }
-    // Top centre, in the layout's units as the HUD's own texts: 80 x 6 units, scaled by the HUD scale.
+    // reG2-3D (turn 843): bottom centre, in the layout's units as the HUD's own texts — 80 x 6 units, scaled by the
+    // HUD scale, the same margin from the bottom edge as the radar; it stands above the brief's band (the dialog)
+    // while one shows, as the radar does, so it fits the classic and the new HUD alike.
     const f32 scale = gViewCamera->mUiScale.ToFloat();
-    const f32 x0 = PortUiX(Fix16(280)).ToFloat();
-    const f32 y0 = PortUiY(Fix16(44)).ToFloat();
-    Fill(x0, y0, 80 * scale, 6 * scale, 0xFF000000 | 0x1A1A1A);
+    const f32 kWidth = 80.0f, kHeight = 6.0f, kMargin = 6.0f;
+    const f32 x0 = PortUiX(Fix16(320.0f - kWidth * 0.5f)).ToFloat();
+    const f32 y0 = PortUiY(Fix16(PortMinimap::BriefBandTop() - kMargin - kHeight)).ToFloat();
+    Fill(x0, y0, kWidth * scale, kHeight * scale, 0xFF000000 | 0x1A1A1A);
     const f32 stamina = sStamina < 0.0f ? 0.0f : (sStamina > 1.0f ? 1.0f : sStamina);
     const s32 colour = 0xFF000000 | (sLocked ? 0xB03030 : (stamina < 0.25f ? 0xD08020 : 0x40C040));
-    Fill(x0 + scale, y0 + scale, 78 * scale * stamina, 4 * scale, colour);
+    Fill(x0 + scale, y0 + scale, (kWidth - 2.0f) * scale * stamina, (kHeight - 2.0f) * scale, colour);
     (void)sSprinting;
 }
 

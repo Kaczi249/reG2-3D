@@ -41,6 +41,9 @@
 #include "../src/loading.hpp"
 #include "Camera.hpp"
 #include "Game.hpp"
+// reG2-3D (turn 843): the brief's HUD and the text table, for the API's `brief` test command
+#include "Hud.hpp"
+#include "TextTable.hpp"
 #include "Player.hpp"
 #include "TextureCache.hpp"
 #include "block_face.hpp"
@@ -9050,6 +9053,8 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   key <scancode> <0|1>                 a key held down or let go, for the game's own controls
 //   weapon <kind> [<ammo>]               the weapon in the player's hands on foot (0 the pistol, 100 the weapon's own
 //                                        default count), for the aiming tests
+//   brief <key>                          a brief (the dialog in the HUD's bottom band) from the text table, for the
+//                                        HUD layout tests (e.g. brief 2962)
 //   mouse <x> <y> <move|down|up|click|right|wheel> [n]  a mouse event at a point of the game's frame, for the menus
 //   pick <u> <v>                         what the 3D view has under that point of the frame (u across, v down, 0..1)
 //   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
@@ -9244,6 +9249,21 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
             }
             const bool given = pPed->AddWeaponWithAmmo(kind, static_cast<char_type>(ammo));
             snprintf(pReply, static_cast<size_t>(replySize), "ok weapon %d %d", kind, given ? 1 : 0);
+            return;
+        }
+    }
+    {
+        // reG2-3D (turn 843): a brief (the dialog in the HUD's bottom band) from the text table, for the layout tests
+        char key[16] = "";
+        if (sscanf(pCommand, "brief %15s", key) == 1)
+        {
+            if (!gHud_2B00 || !gText_0x14 || !gText_0x14->TKeyExists(key))
+            {
+                snprintf(pReply, static_cast<size_t>(replySize), "err no such brief: %s", key);
+                return;
+            }
+            gHud_2B00->mBrief.SetHudBrief(1, key);
+            snprintf(pReply, static_cast<size_t>(replySize), "ok brief %s", key);
             return;
         }
     }
