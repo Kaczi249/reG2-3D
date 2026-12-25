@@ -11,6 +11,9 @@
 void port_MarkFontTexture(STexture* pTexture, const char* pFaceKey, s32 unicode);
 void port_UnmarkFontTexture(STexture* pTexture);
 void port_SetFontFace(const char* pKey, const void* pData, s32 size);
+// reG2-3D (turn 820): the face loaded under the key maps that character — the shipped faces carry the letters built
+// for the port's languages (port/tools/font_face_build.cpp), so no face has to be written by the engine for them.
+bool port_FontFaceHasGlyph(const char* pKey, s32 unicode);
 #include "gtx_0x106C.hpp"
 #include "crt_stubs.hpp"
 #include "memory.hpp"
@@ -218,6 +221,13 @@ void Forget(const gtx_0x106C* pStyle)
 
 // reG2-3D (turn 520): declared here for the growth loop below (it marks each new letter's textures).
 void MarkStyleFontGlyph(STexture* pTexture, s32 font_index, u32 unicode);
+// reG2-3D (turn 820): the style font's face (the file or the engine's) and its key, for the growth loop below —
+// the same unnamed namespace the definitions sit in further down the file.
+namespace
+{
+std::string FaceKey(s32 font_index);
+bool EnsureFace(s32 font_index);
+} // namespace
 
 STexture* GetTexture(TextureCache* pCache, u16 font_type, u16 glyph_code, s32 palette_type, s16 remap)
 {
@@ -241,9 +251,22 @@ STexture* GetTexture(TextureCache* pCache, u16 font_type, u16 glyph_code, s32 pa
             ppTextures[i] = set.mpTextures[i];
         }
         // reG2-3D (turn 520): an engine-built face of these fonts gets the new letters too.
+        // reG2-3D (turn 820): a face file that already carries the built letter (its glyph code U+E000 + the code
+        // point, port/tools/font_face_build.cpp) stays: the engine writes the face only where the file lacks it.
         for (s32 i = have; i <= index; i++)
         {
-            InvalidateEngineFace(style.mBuilt[i].mFont);
+            const s32 fontIndex = style.mBuilt[i].mFont;
+            const u16 code = style.mBuilt[i].mCode;
+            bool inFile = false;
+            if (EnsureFace(fontIndex))
+            {
+                const std::string key = FaceKey(fontIndex);
+                inFile = !key.empty() && port_FontFaceHasGlyph(key.c_str(), static_cast<s32>(code));
+            }
+            if (!inFile)
+            {
+                InvalidateEngineFace(fontIndex);
+            }
         }
         for (s32 i = have; i <= index; i++)
         {

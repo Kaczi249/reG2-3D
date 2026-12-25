@@ -2440,6 +2440,26 @@ void port_SetFontFace(const char* pKey, const void* pData, s32 size)
     gFontFaces.push_back(std::move(face));
 }
 
+// reG2-3D (turn 820): whether the face loaded under pKey maps the Unicode character: the shipped faces carry the
+// letters built for the port's languages, so a built letter needs no face written by the engine any more when the
+// file has it (port/src/glyphs.cpp).
+bool port_FontFaceHasGlyph(const char* pKey, s32 unicode)
+{
+    if (!pKey || !*pKey || unicode <= 0)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < gFontFaces.size(); i++)
+    {
+        const FontFace& face = *gFontFaces[i];
+        if (face.mValid && face.mKey == pKey)
+        {
+            return stbtt_FindGlyphIndex(&face.mInfo, unicode) > 0;
+        }
+    }
+    return false;
+}
+
 // Quads of a particle texture uploaded from pRgba (RGBA8, top row first) the first time and again when its version
 // changes: per quad, four corners of
 // x, y (screen), u, v and the world position x, y, z in blocks; a colour (ARGB) each. Alpha blended in that colour,

@@ -8217,3 +8217,16 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   outward (the sweep starts on the +x side: `a = π − half_ang` has `sin a > 0`; wrong signs on the two end caps also
   split their corner vertices in the export). Ends were **+6.1 mm off the vest's surface** as straight boxes and are
   now −1.8..+2.7 mm; triangles 50 165 → 50 081, vertices 31 254 → 31 212, audit and coplanar sweep unchanged (0).
+
+## Turn 822 — the shipped font faces carry the port's built (diacritic) letters
+
+- **`port/tools/font_face_build.cpp`**: writes `<style>_f<N>.ttf` with the game's slots **and** the letters
+  `PortGlyphCompose` builds (glyph codes U+E000 + the code point: Polish Ą Ć Ę Ł Ń Ś Ź Ż, Ã Õ, Turkish İ ı Ğ ğ Ş ş,
+  Cyrillic), using `port/src/font_face.cpp` — the face the engine itself writes. Usage in the file's header:
+  `font_face_build data/<style>.sty assets/fonts [font ...]`.
+- **`assets/fonts/*.ttf`** (27 faces, bil/fstyle/wil/ste) regenerated: the same glyph slots plus 100 built letters
+  where the font has lower case, 50–51 where it has capitals only; base glyph outlines unchanged; 289 KB → 615 KB.
+- **`port/renderer/gbh_api.cpp` `port_FontFaceHasGlyph`** + **`port/src/glyphs.cpp` `GetTexture`**: a built letter now
+  uses the face file's glyph when it has it, so `InvalidateEngineFace` (and the engine rewriting the whole face on the
+  first diacritic of a language) happens only where a face file lacks the letter. The `digits_*` faces are still
+  written by the engine (HUD strip art).

@@ -2743,3 +2743,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   rozdzielało też ich wierzchołki w eksporcie: +48 otwartych krawędzi w indeksie, po poprawie znaku wraca 72 jak w
   siatce źródłowej). Pomiar: końce +6.1 mm → −1.8..+2.7 mm, trójkąty 50 165 → 50 081, wierzchołki 31 254 → 31 212,
   z-fighty 0, otwarte krawędzie 9 327 bez zmian, buildy 0/1/2, ukryty bieg 139 modeli / 635 397 trójkątów / 0 błędów.
+- 822: twarze czcionek w `assets/fonts` z literami diakrytycznymi — nowe narzędzie `port/tools/font_face_build.cpp`
+  (sloty gry + 120 złożonych liter `PortGlyphCompose`/`PortGlyphPaint` pod kodami U+E000+cp, przez
+  `PortFontFace::Build`, ten sam kod co silnik), 27 twarzy bil/fstyle/wil/ste przebudowane (100 liter w fontach z małymi
+  literami, 50–51 w samych wielkich; kontury bazowych liter identyczne, nic nie zginęło; 289 → 615 KB);
+  `port_FontFaceHasGlyph` w gbh_api.cpp i sprawdzenie w `glyphs.cpp` `GetTexture` — silnik przepisuje twarz tylko, gdy
+  plik jej nie ma. Pomiar: biegi pl/ru/uk/tr — w logu już tylko 3 twarze `digits_*` (wcześniej `bil_f1` ×5, `fstyle_f4`
+  ×8 w samym PL), wszystkie diakrytyki rysowane z konturu twarzy.

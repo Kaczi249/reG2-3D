@@ -29093,3 +29093,40 @@ both ends.
   `ped_vest_strap` 72 (the shoulder straps' own ends, unchanged). Three peds rebuilt (build 0/1/2, 27 204 faces), cop
   and vest looks rendered from 130° / 180° / 235°: the bands wrap the back and their ends merge into the sides. Hidden
   run `[models3d] 139 models, 635 397 triangles, 0 failed`, TPP screenshot clean.
+
+## Turn 822 — the shipped font faces carry the diacritic letters (the engine no longer rewrites them in game)
+
+**What was wrong.** The 27 faces in `assets/fonts/*.ttf` (written by `tools/fonts/sty_to_ttf.py`, turn 550) carry only
+the game's own glyph slots: ASCII and the 49 western accented letters of `kExtendedWesternCharMap`. The letters
+`PortGlyphCompose` builds for the port's languages (Polish Ą Ć Ę Ł Ń Ś Ź Ż, Portuguese Ã Õ, Turkish İ ı Ğ ğ Ş ş,
+Cyrillic А..Я, Ё, Є, І, Ї, Ґ and lower case) are known to the engine as glyph codes U+E000 + the code point, so a face
+read from a file has none of them: the first built letter of a language made `glyphs.cpp` `InvalidateEngineFace` and
+the engine wrote the whole font's face again with them (`bil_f1` 5×, `fstyle_f4` 8× in a Polish run, `BuildEngineFace`
+→ `port_SetFontFace`). Until then those letters drew from the `.sty` art (the turn 478 note), not from an outline.
+
+**The fix.**
+
+- **`port/tools/font_face_build.cpp`** (new standalone tool, like `glyph_sheet.cpp`): reads a `.sty` and writes
+  `<style>_f<N>.ttf` with the face the engine writes (`port/src/font_face.cpp` `PortFontFace::Build`, the same trace
+  and corner rounding as `sty_to_ttf.py`): the font's slots (capitals standing in for lower case where the font has
+  none, as `sty_to_ttf.py` does) **plus** the 100 letters `PortGlyphCompose::kLetters` and the 20 of its `kTable`
+  through `PortGlyphPaint::Paint` / `PortGlyphCompose::Compose` — the very code the game builds them with — under
+  their glyph codes U+E000 + code point. `clang++ -std=c++20 -Wno-c23-extensions -I Source port/tools/font_face_build.cpp
+  port/src/glyph_compose.cpp port/src/glyph_paint.cpp port/src/font_face.cpp -o build/fb/font_face_build`, then
+  `font_face_build data/<style>.sty assets/fonts [font ...]`.
+- **`assets/fonts/*.ttf` regenerated** from the four styles (27 faces: bil 5, fstyle 12, wil 5, ste 5): the same cmap
+  as before **plus** the built letters (100 in the fonts with lower case: `bil_f1`, `fstyle_f3`, `ste_f1`, `wil_f1`;
+  50–51 in the capitals-only fonts), base glyph outlines byte-for-byte identical (checked with fontTools on `A`, `a`,
+  `é` of `bil_f1` and `fstyle_f4`), no character lost. 289 KB → 615 KB in the repo.
+- **`port/renderer/gbh_api.cpp`**: `port_FontFaceHasGlyph(pKey, unicode)` — the loaded face maps that character
+  (`stbtt_FindGlyphIndex`).
+- **`port/src/glyphs.cpp`** (`GetTexture`'s growth loop): a new built letter now asks the font's face first
+  (`EnsureFace` + `port_FontFaceHasGlyph(key, code)`); the engine writes the face only where the file lacks the letter
+  (`InvalidateEngineFace`), so with the shipped faces no face is rewritten at all. The digit strips (`digits_1351`,
+  `digits_1308`, `digits_1309`) still come from the engine — they are built from the HUD's own strip art, not from a
+  style file.
+
+**Measured.** Hidden runs (API screenshots, 2560×1440) in pl, ru, uk and tr with the new build: the log holds **only
+the three `digits_*` engine faces** (before: `bil_f1` 5×, `fstyle_f4` 8×, … in the Polish run alone); the pause menu's
+STEROWANIE / УПРАВЛЕНИЕ / KONTROLLER pages draw every diacritic — Ę, Ł, Ć, Ż, Ś, ą, ę, ł, ż, İ, ı, ğ, ş, ç, ё, ї, є —
+from the face's outline, with the same look as the engine-written faces had (same `PortFontFace::Build`).
