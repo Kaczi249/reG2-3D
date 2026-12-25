@@ -94,11 +94,16 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    `--doors` ciągników (wcześniej przez otwarte drzwi widać na wylot); 0 par `--intersect`; koszt: +220 trójkątów,
    +256 wierzchołków na flocie, +108 sliverów (car_trim — szerokie cienkie czworokąty podłogi/sufitu shellu, tak
    samo liczone u innych nadwozi).
-4. **P4 — drzwi na masce/bagażniku.** 24 drzwi wychodzą poza zmierzony pas kabiny; więcej niż 3 cm tylko
-   **26 Hot Dog Dummy 3 (0.140)** i **85 Hot Dog Dummy 4 (0.139)** — losują sprite 20 przeskalowany własną tabelą,
-   a pas kabiny zmierzono na ich przeskalowanej sztuce (windscreen na 0.34 długości, gdy sprite ma 0.16) → drzwi
-   siadły nad maską. Reszta ≤ 0.031 (stopa słupka A); pociągi i drzwi tylnej ściany z definicji poza pasem.
-   Do wyrównania (skala pasów do wspólnego sprite'a) + test w `carcheck` „drzwi nie na masce/bagażniku".
+4. **P4 — drzwi na masce/bagażniku — ZROBIONE w t848.** Przyczyna: 26 (30×58) i 85 (46×81) rysują **sprite 20**
+   (Hot Dog Van 44×86) przeskalowany własną tabelą, a pas kabiny był z tabeli (`front_window`/`rear_window`),
+   której przesunięcia nie są proporcjonalne do rysunku: 26 czytał 59..62/63..120/121..125 — w poprzek hot doga —
+   a zmierzone otwory drzwi (art 30..54 = 17..31 % długości) to kabina z przodu → drzwi nad maską. Naprawione:
+   `cars.shared_cabin_bands` — jeden rysunek = jeden pas; największe auto na sprite (Hot Dog Van) czyta pas, reszta
+   dostaje te same wiersze (`SpriteParts(cabin_rows=...)`): 26 → **28..35 / 36..161 / 162..170**. Przy okazji:
+   mapowanie wierszy drzwi z t845 było w złej ramce (canvas klatek otwierania, nie `size_px`) — teraz `z0/z1`
+   prosto w wiersze sztuki. Test w `carcheck.py`: `door_band_off` (`door off band`, progi 0.05 / 0.025); łapie
+   26 (0.169), 85 (0.128) i przed-t845 Stretch (0.041); dziś **83 / 0**. Poza pasem zostały tylko 36 (drzwi
+   podnoszone — panele dachu) i 59 (drzwi przesuwne pociągu = cała kabina).
 5. **P6 — łuk szyby dla reszty nadwozi.** `windscreen_arc` (t818) objął tylko three-box; onebox (vany/bus/APC),
    `build_cabbox`, `build_tractor` i pociągi zostały na płaskiej szybie (pasy niezmierzone lub proste).
 6. **P5 — Stretch Limousine 32 — ZROBIONE w t845.** Przyczyna nie była w `door_window_bounds`, a w samym pasie
@@ -12523,4 +12528,49 @@ Dummy 4 mf −17.9 (P4), **59** Train −10.2/−10.2, **36** Schmidt mr −8.6 
 −3.2, and the thin rear margins **21** Garbage Truck mr 3.5, **41** Pickup 4.7, **63** Truck Cab 5.6, **69** U-Jerk
 Truck 3.6, **28** Dementia Limousine 5.1. Each needs its own body model of the band (a van's cab is the front
 door's own band, a pickup's tail is a bed), not the saloon rule.
+
+### Turn 848 — P4: the hot dog dummies' cabin band is the sprite's band (one picture, one band), and carcheck flags a doorway outside the band
+
+The plan's P4: 24 doors leave the measured cabin band and only two cars do it by more than 3 cm — **26 Hot Dog
+Dummy 3** and **85 Hot Dog Dummy 4**, whose doors sit **over the bonnet**.
+
+**P4 — the cause.** Both draw **sprite 20** — the Hot Dog Van (23/24/25) picture at 44×86 — scaled by their own table
+entry (26: 30×58, 85: 46×81). The band was **table-placed** (`_reconcile_cabin` fell back on `front_window` /
+`rear_window`, the art's hue test sees no glass on a hot dog) and those offsets are **not proportional** to the
+drawing: 26 read windscreen 59..62, roof 63..120, rear window 121..125 — right across the hot dog — and 85
+52..56 / 57..135 / 136..141. The doorways are measured from the sprite's own opening frames and are physical: art
+rows 30..54 (17..31 % of the length), i.e. the cab at the front. So the doors landed **ahead of the band**, on the
+bonnet.
+
+**The fix — a sprite is one drawing.** `cars.shared_cabin_bands(table, sprites)`: for every sprite index more than
+one car draws, the **largest car** on it (the full-size drawing — 23 Hot Dog Van at 44×86) reads the band as usual
+and every other car on that sprite gets the same rows (`SpriteParts(cabin_rows=...)`, which replaces `measured`
+right after `_reconcile_cabin` and lets posts, glass bands and everything downstream follow). Of the 83 specs
+**only 26 and 85 changed** (all others byte-identical): 26 → windscreen **28..35**, roof **36..161**, rear window
+**162..170** (the van's own band), 85 the same. The segmentation follows: 26 `parts.classes` roof 2 208 → 4 869,
+hood 1 692 → 331, trunk 1 793 → **None**, glass 19 → **302**, door_left 1 380 → 2 860 — i.e. exactly the Hot Dog
+Van's own reading of the same picture (roof 4 865, glass 302, door_left 2 863).
+
+**The t845 door-row mapping was in the wrong frame** (found while re-reading the list). t845 converted the door
+records' `row0/row1` with the car table's `size_px` height, but the records live in the **opening frames' canvas**
+(`art_h` 114 against `size_px` 95 for car 34, 128 against 111 for the train). The doorway's own model-space z is
+what `door_model_span` already wrote (`z0` front edge .. `z1` rear edge, the same `z = L/2 - t L` the builder's
+`z_of_row` inverts), so `cars.py` now converts `z0/z1` straight into art rows:
+`art_row = (z / L + 0.5) * art_h`. For car 32 both mappings agree (its door canvas is the sprite's own), so the
+specs did not change; the fleet margins were re-tabulated with the right frame: **every swing doorway** sits 0..3.2 %
+of the body behind the windscreen band's front (worst: the Land Roamers 0.032) and ends **inside** the rear window
+band (worst 69 U-Jerk Truck at −1.8 %). With that, the only doorways outside a band left in the fleet are **36
+Schmidt** (lift doors — roof plates, not side doorways) and **59 Train** (sliding cab doors spanning the cab).
+
+**New guard in `carcheck.py`** (P4's "+ test w carcheck"): `door_band_off(spec)` — the worst `swing` side doorway as
+a share of the body's length, `front` ahead of the windscreen band's front, `rear` behind the rear window band's
+rear; flagged above **DOOR_BAND_FRONT 0.05** / **DOOR_BAND_REAR 0.025** as `door off band`. It fires on the specs
+this turn fixes: 26 **0.169**, 85 **0.128**, and on the pre-t845 Stretch Limousine (rear **0.041**); today **83 / 0**.
+
+**Numbers.** 26: 5 338 → **5 346** triangles, 4 833 → 4 894 verts; 85: 5 510 → **5 472**, 5 012 → 4 946; fleet
+553 112 → **553 082 triangles**, 458 596 → **458 591 vertices**. `carcheck.py` **83 / 0** (mean 0.9570 → **0.9571**;
+26 0.9338, 85 0.9325, 32 0.9693), `--intersect` **44 pairs on 3 cars** (unchanged), `--overlaps` **367**
+(unchanged), `--doubles` **0**, `--slivers` 20 553 → **20 649** (26: 109 → 177, 85: 204 → 232 — the doors now sit on
+the cab flank). Sheets: 26/85 show the van's split windscreen, the cab doors and a clean rear instead of the band
+cutting across the hot dog.
 

@@ -28,6 +28,10 @@ The numbers:
           frames measured (spec `door_art` z0/z1), in cells; flagged above DOOR_SPAN_TOL. A lifting door
           (shape `doors = "up"`) is skipped: its frames draw the panel lying over the bonnet, so the builder
           takes the table's span for it.
+    band  how far the worst side doorway falls outside the cabin band (spec `glass` windscreen / rear_window), as a
+          share of the body's length: flagged when the doorway starts more than DOOR_BAND_FRONT ahead of the
+          windscreen band or ends more than DOOR_BAND_REAR behind the rear window band (a door on the bonnet/boot, or
+          a band the game's car table placed off the doorway). Only `swing` doorways take part.
 """
 
 import os
@@ -54,6 +58,9 @@ TYRE_PROUD_MAX = 0.020     # a tyre may sit this far (cells) outside the flank t
 BOW_FLAT = 0.004           # below this the screen reads as flat (cells)
 PLAN_IOU_MIN = 0.90        # the model's half width against the sprite's own stations, per car (fleet: 0.909-0.990)
 DOOR_SPAN_TOL = 0.030      # a door panel's end against the doorway its opening frames measured (cells)
+DOOR_BAND_FRONT = 0.050    # a side doorway's front edge may stand this share of the length ahead of the
+DOOR_BAND_REAR = 0.025     # windscreen band (worst today: the Land Roamers 0.032); the rear edge this far
+                           # behind the rear window band (today every swing doorway ends inside the band)
 POST_GAP_MIN = 0.008       # a split screen's gap at the centre line: no glass within this of x = 0 (metres)
 
 
@@ -165,6 +172,42 @@ def door_span_off(model, spec):
     return None if worst is None else round(worst, 4)
 
 
+def door_band_off(spec):
+    """How far, as a share of the body's length, the worst side doorway falls outside the cabin band the spec
+    carries: `front` is the doorway's front edge ahead of the windscreen band's front, `rear` its rear edge behind
+    the rear window band's rear (negative = the doorway sits inside the band). A doorway outside the band is a door
+    drawn over the bonnet or the boot (turn 848: the hot dog dummies' band sat across the hot dog and their cab
+    doors landed on the front), or a cabin band whose screens the game's car table placed off the doorway (turn 845:
+    the Stretch Limousine's band was 4 % of the body ahead of its rear doorway). A lifting door, a hatch, a ramp and
+    a rear-facing door are not side doorways — their art rows are the panel's landing place, not a doorway — and a
+    train's sliding doorway is its whole cab, so only a `swing` doorway is compared."""
+    g = spec.get("glass") or {}
+    ws = g.get("windscreen")
+    rw = g.get("rear_window")
+    if not ws or not rw:
+        return None
+    rows = float((spec.get("art_px") or spec["size_px"])[1])
+    length = float(spec["size_px"][1]) / 64.0
+    if rows <= 0.0 or length <= 0.0:
+        return None
+    ws_base = -length * 0.5 + (float(ws[0]) / rows) * length
+    rw_base = -length * 0.5 + (float(rw[1]) / rows) * length
+    front_worst = None
+    rear_worst = None
+    for entry in spec.get("door_art") or []:
+        if entry.get("side") not in ("left", "right") or entry.get("kind") != "swing":
+            continue
+        if entry.get("z0") is None or entry.get("z1") is None:
+            continue
+        front = (ws_base - float(entry["z0"])) / length
+        rear = (float(entry["z1"]) - rw_base) / length
+        front_worst = front if front_worst is None else max(front_worst, front)
+        rear_worst = rear if rear_worst is None else max(rear_worst, rear)
+    if front_worst is None:
+        return None
+    return {"front": round(front_worst, 4), "rear": round(rear_worst, 4)}
+
+
 def measure(model, spec):
     """The numbers this audit is about, from one built model and its spec."""
     parts = {}
@@ -191,6 +234,7 @@ def measure(model, spec):
     native_rows = float(spec["size_px"][1])
     out = {"bow": None, "bow_sprite": None, "post": None, "post_sprite": bool(g.get("windscreen_split")),
            "tyre_proud": None, "plan": plan_iou(model, spec), "door_span": door_span_off(model, spec),
+           "door_band": door_band_off(spec),
            "materials": sorted(parts), "length": round(length, 4)}
     if len(glass_pos):
         # The front screen: the front part of the model's own glass. Its front edge half way out to the side against
@@ -286,6 +330,9 @@ def main():
             flags.append("plan %.3f" % m["plan"])
         if m["door_span"] is not None and m["door_span"] > DOOR_SPAN_TOL:
             flags.append("door span %.3f" % m["door_span"])
+        if m["door_band"] is not None and (m["door_band"]["front"] > DOOR_BAND_FRONT
+                                           or m["door_band"]["rear"] > DOOR_BAND_REAR):
+            flags.append("door off band %.3f/%.3f" % (m["door_band"]["front"], m["door_band"]["rear"]))
         rows.append({"car": car, "name": spec.get("name"), "type": spec.get("type"), **m, "flags": flags})
         if flags:
             flagged.append(rows[-1])

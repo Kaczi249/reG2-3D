@@ -29937,3 +29937,17 @@ też triggery, żeby lepiej działąło w zależnosći od pojazdu i prędkości"
     Bug (55.8) 112 / 96; GT-A1 (106.9) 120 / 104 — and the GT-A1 at 52.6 km/h (half of its top) only 64 / 56, where the
     Romero at the same speed already gives ~104 / 104. Wheel-lock vibration: Romero `L 06 32 eb 80 00 50 80 1f`
     (force 128, 31 Hz), Bus `L 06 32 eb 90 00 58 90 1b` (144, 27 Hz).
+
+## Turn 848 — P4: the hot dog dummies' cabin band is the sprite's band, and carcheck flags a doorway outside the band
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). 26 (30×58) and 85 (46×81) draw sprite 20 (the Hot Dog Van's 44×86
+picture) scaled by their own table entry; their band was table-placed and those window offsets are not proportional
+to the drawing (26 read 59..62 / 63..120 / 121..125 — across the hot dog), so the measured cab doorways (art rows
+30..54) landed over the bonnet. New `cars.shared_cabin_bands`: one sprite = one band — the largest car on the sprite
+reads it (Hot Dog Van 28..35 / 36..161 / 162..170) and the others take the same rows through
+`SpriteParts(cabin_rows=...)`; only 26 and 85 changed of the 83 specs (26's parts now match the van's: roof
+2 208 → 4 869, glass 19 → 302, trunk 1 793 → None). Also fixed the t845 door-row mapping (door records live in the
+opening frames' canvas, not `size_px`): now `z0/z1` → art rows directly. New `carcheck` check `door_band_off`
+(`door off band`, DOOR_BAND_FRONT 0.05 / DOOR_BAND_REAR 0.025): fires on 26 (0.169), 85 (0.128) and the pre-t845
+Stretch Limousine (0.041), today 83 / 0. `--intersect` 44 pairs on 3 cars, `--overlaps` 367, `--doubles` 0,
+`--slivers` 20 553 → 20 649; fleet 553 082 tri / 458 591 vert.

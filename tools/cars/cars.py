@@ -94,6 +94,48 @@ def row_half_widths(mask, width_px, height_px, cell_x):
     return [round(hw if hw else fallback, 6) for hw in rows]
 
 
+def shared_cabin_bands(table, sprites):
+    """The cabin band of every car that draws a sprite another car draws too, taken from the full-size car on that
+    sprite.
+
+    A sprite is one drawing: the rows of the windscreen, the roof and the rear window are in the picture and cannot
+    differ between the cars that show it. The game's table window offsets do differ — the hot dog dummies (26 at
+    30x58, 85 at 46x81) draw sprite 20 scaled down and their own offsets put the band 59..125 / 52..141 right across
+    the hot dog, where the full-size Hot Dog Van (44x86) reads the cab at 28..170 — so the rows the largest car on
+    the sprite reads are the ones every car on it uses. Returns {car number: band dict} for the scaled cars only (the
+    full-size car is measured as usual)."""
+    groups = {}
+    for number, info in table.items():
+        groups.setdefault(info.get("sprite"), []).append(number)
+    out = {}
+    for sprite_index, cars in groups.items():
+        if len(cars) < 2:
+            continue
+        reference = max(cars, key=lambda n: (table[n].get("h", 0), -n))
+        sprite = sprites.get(sprite_index)
+        if sprite is None:
+            continue
+        info = table[reference]
+        art, _w, _h = art_box(sprite)
+        try:
+            parts = spritescan.SpriteParts(art, info, 1.0, trust_art=vehicle_types.shape_trusts_art(reference),
+                                           kind=vehicle_types.vehicle(reference)[1],
+                                           shape=vehicle_types.body_shape(reference),
+                                           style=vehicle_types.vehicle(reference)[2])
+        except Exception:
+            continue
+        cabin = parts.cabin
+        if not cabin or not cabin.get("roof") or not cabin.get("windscreen") or not cabin.get("rear_window"):
+            continue
+        band = {"roof": tuple(cabin["roof"]), "windscreen": tuple(cabin["windscreen"]),
+                "rear_window": tuple(cabin["rear_window"]), "canopy": bool(cabin.get("canopy")),
+                "synthetic": list(cabin.get("synthetic") or [])}
+        for number in cars:
+            if number != reference:
+                out[number] = band
+    return out
+
+
 def refresh_doors(folder):
     """Replaces `door_art` in every car_spec_NNN.json of `folder` with the records measured into `folder`/doors.json
     (trimmed to DOOR_ART_FIELDS), leaving the rest of each spec untouched."""
@@ -144,6 +186,7 @@ def main():
             doors_measured = {int(k): v for k, v in json.load(handle)["doors"].items()}
     sprites = load_atlas(args.atlases)
     wanted = {int(v) for v in args.only.split(",") if v.strip()} if args.only else None
+    shared_bands = shared_cabin_bands(table, sprites)
 
     skipped = []
     for number in sorted(table):
@@ -159,21 +202,24 @@ def main():
         art, width_px, height_px = art_box(sprite)
         # The measured side doorways in art rows (doors.json, `spritescan.py doors`): the front-most and rear-most
         # doorway edge. The scanner re-reads the cabin band off the art's own profile where the game's table put
-        # it off the doorways (`spritescan.SpriteParts._band_from_profile`). The door rows are in the sprite's own
-        # (raw) frame with row 0 at the rear, the art is the same picture at `height_px / info["h"]` the size and
-        # turned over (row 0 the front), so a doorway row lands at `(h - 1 - row) * scale`.
+        # it off the doorways (`spritescan.SpriteParts._band_from_profile`). The doorway's model-space z is what
+        # the door recorder wrote (`z0` front edge .. `z1` rear edge, `door_model_span`: z = L/2 - t L with t the
+        # row's share of the silhouette) and the art row is `z_of_row` inverted — z = -L/2 + row/art_h L — so the
+        # two agree without a pixel round trip (the door records live in the opening frames' own canvas, which is
+        # not the car sprite's).
         side_doors = [d for d in doors_measured.get(number, [])
-                      if d.get("side") in ("left", "right") and d.get("row0") is not None]
+                      if d.get("side") in ("left", "right") and "z0" in d]
         door_rows = None
         if side_doors:
-            scale = height_px / float(info["h"])
-            door_rows = (min((info["h"] - 1 - d["row1"]) * scale for d in side_doors),
-                         max((info["h"] - 1 - d["row0"]) * scale for d in side_doors))
+            length_cells = info["h"] / float(PIXELS_PER_CELL)
+            door_rows = (min((d["z0"] / length_cells + 0.5) * height_px for d in side_doors),
+                         max((d["z1"] / length_cells + 0.5) * height_px for d in side_doors))
         # A declared body shape (tools/cars/vehicle_types.py: BODY_SHAPES) is measured with the art trusted over
         # the table's window offsets, which do not always agree with what the sprite draws.
         parts = spritescan.SpriteParts(art, info, 1.0, trust_art=vehicle_types.shape_trusts_art(number),
                                        kind=vehicle_types.vehicle(number)[1], shape=vehicle_types.body_shape(number),
-                                       style=vehicle_types.vehicle(number)[2], door_rows=door_rows)
+                                       style=vehicle_types.vehicle(number)[2], door_rows=door_rows,
+                                       cabin_rows=shared_bands.get(number))
         # The sprite's own canvas and the rectangle its art sits in: the plan uv maps the model's top surfaces
         # to those pixels, and the renderer binds the sprite itself as the texture there.
         art_rect = sprite.split()[3].getbbox() or (0, 0, sprite.width, sprite.height)

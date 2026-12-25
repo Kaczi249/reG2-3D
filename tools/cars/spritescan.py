@@ -213,7 +213,8 @@ class SpriteParts:
     """One sprite, taken apart. Everything is in the sprite's pixel grid (the returned arrays are portrait: the car's
     length runs down the image)."""
 
-    def __init__(self, art, info=None, scale=1.0, trust_art=False, kind="", shape="", style="", door_rows=None):
+    def __init__(self, art, info=None, scale=1.0, trust_art=False, kind="", shape="", style="", door_rows=None,
+                 cabin_rows=None):
         # How much bigger the art is than the 64-pixel sprite: the constants that count pixels (how close to the
         # edge a tyre has to be, how big an enclosed hole is) grow with it. The upscaled art is 4x.
         self.scale = float(scale)
@@ -252,6 +253,11 @@ class SpriteParts:
         # the game's car table puts the cabin band off the doorways the band is re-read off the art's own profile
         # (see `_band_from_profile`).
         self.door_rows = door_rows
+        # The cabin band rows of this sprite as another car on the same sprite read them (cars.py): a sprite is one
+        # drawing, so the rows of the windscreen, the roof and the rear window cannot differ between the cars that
+        # draw it — only the table's window offsets do, and on a car drawn at another scale (the hot dog dummies) they
+        # land the band on the middle of the picture instead of the cab.
+        self.cabin_rows = cabin_rows
         self._segment()
 
     def _segment(self):
@@ -1295,6 +1301,8 @@ class SpriteParts:
         band_body = (np.abs(columns - centre_x) <= width * 0.34) & body
         measured = self._measured_windows()
         measured = self._reconcile_cabin(measured, self._table_cabin_rows(), y0, y1)
+        if self.cabin_rows:
+            measured = dict(self.cabin_rows)
         # The pixel classifier shared with the renderer: paint keeps the paint's saturation, so dark neutral glass
         # is not mistaken for paint and the glass bands below stop being rectangles filled across the whole body.
         layers = paint_layers(self.rgb, self.mask & self.body_mask, distance_inside(self.mask) <= 1.01)

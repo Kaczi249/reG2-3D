@@ -2905,3 +2905,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `12 + (18 + 78·load)·grip + 52·weight·(0.35+0,65·speed)`, hamulec `10 + (85+65·weight)·speed`, wibracja przy
   blokadzie `120+45·weight` / Hz `34−10·weight`. Pomiar: Romero na szczycie 120/112, Bus 128/128, Bug 112/96,
   GT-A1 na szczycie 120/104 a przy 52,6 km/h tylko 64/56.
+- 848: P4 — pas kabiny Hot Dog Dummy 3/4 (26, 85) = pas sztuki (sprite 20): `cars.shared_cabin_bands` +
+  `SpriteParts(cabin_rows=...)`, 59..62/63..120/121..125 -> 28..35/36..161/162..170 (26), 52..56/... -> to samo (85);
+  poprawione mapowanie wierszy drzwi z t845 (`z0/z1` -> wiersze sztuki); nowy test `carcheck.py` `door_band_off`
+  (26 0.169, 85 0.128, 32 sprzed t845 0.041 → dziś 83/0); flota 553 082 tri, `--slivers` 20 649.
