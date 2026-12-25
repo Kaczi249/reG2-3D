@@ -29903,3 +29903,37 @@ Two weaker variants were measured and rejected: clamping to the five sampled ups
 square 40 → 80, the edge can no longer be recovered) and clamping to the unsharpened upscale's centre texels (dark
 square 150 — the centre of a 1 px line is already low-passed by the Lanczos reconstruction, so the range itself is
 wrong; the sprite's own pixels hold the painted value).
+
+## Turn 847 — haptics tuned: the sidewalk in impulses, the triggers by car and speed
+
+**The ask** (the user: "kontynuuj dalszą implementacje, po chodniku chce żeby wibracje były bardziej impulsowe, podapuj
+też triggery, żeby lepiej działąło w zależnosći od pojazdu i prędkości").
+
+- **Impulse surfaces** (`port/src/haptics.cpp`, `SurfaceFeel` / `Feel` / `AfterStep`): a surface's shake is now a
+  continuous part plus an impulsive part. Grass and dirt stay a continuous heavy rumble (0.30·s low / 0.10·s high),
+  field 0.20/0.15; the sidewalk's slabs are impulses at their joints (about 1.25 m apart, `mPulseRate` 1/4.5 per km/h,
+  capped at 10 Hz, `mPulseLow` 0.30 / `mPulseHigh` 0.20, a thin continuous roll 0.04/0.06 under them), the metal floor's
+  plates clatter quicker (1/3.2 per km/h, 15 Hz cap, 0.10/0.26, decaying `(1 − phase)^2.5`) and wooden planks knock
+  lower and slower (1/5.5, 8 Hz cap, 0.24/0.10). A cycle is a whole number of logic steps (30 / k Hz, k ≥ 30/maxHz), so
+  each joint's thump lands the same way instead of a phase-beaten pattern; the impulse's amplitude eases with the
+  surface change (kSurfaceEase), its envelope `(1 − phase)^sharp` does not, and the phase rests on a smooth surface
+  so the first slab after the kerb lands at once. The kerb bumps and grass stay as in turn 844.
+- **Triggers by vehicle and speed** (`haptics.cpp`, `MassShare` / `MaxSpeedKmh` / `UpdateTriggers`): the speed share is
+  the car's share of **its own** top speed (`Car::GetMaxSpeed()`, which falls as the car is smashed up), not a fixed
+  85 km/h — the Tank's 24 km/h tops out its curve, the GT-A1's 107 km/h spreads it. The weight share is `Car::GetMass()`
+  (the gci mass ×1.1, ×1.05 with the driver: Bug 7.3 t = 0, Romero 19 t = 0.25, Bus 35 t = 0.61, Tank 52 t = 1).
+  Throttle (RT): `12 + (18 + 78·load)·grip + 52·weight·(0.35 + 0.65·speed)`, `load = 0.5·speed + 0.5·speed³` (gentle up
+  with the speed, steep near the car's own top); grip as before (1.0 road … 0.55 grass). Brake (LT):
+  `10 + (85 + 65·weight)·speed`; wheels locked or handbrake on → section + vibration `120 + 45·weight` force,
+  `70 + 25·weight` middle, `120 + 40·weight` pressed, `34 − 10·weight` Hz (a heavier car slower and firmer). On foot the
+  aim and attack break points are unchanged; the forces are still in steps of 8 (one trigger report per change).
+- **Measured** (hidden runs on the test map, virtual DualSense `GTA2_TEST_PAD=54c:ce6`, `REG2_3D_HAPTICSDBG=1`):
+  - Pavement, Romero: the impulses beat in a clean cycle — at 35.7 km/h 4 steps = 7.5 Hz (rumble 7167/6143 → 3071/3071
+    → 2047/2047 → 1023/2047 of 65535, peak 0.109/0.094 against the trough 0.016/0.031), at 41–48 km/h 3 steps = 10 Hz
+    (8191/6143 → 4095/3071 → 2047/2047 → 1023/2047); the previous turn's constant pavement buzz was 0.02..0.05.
+  - Road / grass transitions (GT-A1, 106.9 km/h): the 70 ms kerb bumps 0.210/0.105 and 0.300/0.150, grass 0.300/0.100
+    steady (env 0.00).
+  - Triggers at each car's own top on the road: Romero (58.2 km/h) RT 120 / LT 112; Bus (46.9 of 51.1 km/h) 128 / 128;
+    Bug (55.8) 112 / 96; GT-A1 (106.9) 120 / 104 — and the GT-A1 at 52.6 km/h (half of its top) only 64 / 56, where the
+    Romero at the same speed already gives ~104 / 104. Wheel-lock vibration: Romero `L 06 32 eb 80 00 50 80 1f`
+    (force 128, 31 Hz), Bus `L 06 32 eb 90 00 58 90 1b` (144, 27 Hz).

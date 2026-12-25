@@ -13,6 +13,7 @@
 #include "map_0x370.hpp"
 #include "rumble.hpp"
 #include "../3D/frame3d.hpp"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,9 @@ namespace
 // speed the surface's shake reaches its full strength at.
 const f32 kCellsPerKmh = 1.0f / (30.0f * 2.2f * 3.6f);
 const f32 kFullSpeedKmh = 85.0f;
+// reG2-3D (turn 846): the game's logic steps a second — the surface's impulses are counted in whole steps so a cycle is
+// a clean rhythm rather than a phase-beaten one.
+const f32 kStepsPerSec = 30.0f;
 // The surface's own shake eases in and out over a few steps (a time constant of about 0.1 s at 30 steps a second).
 const f32 kSurfaceEase = 0.35f;
 // A crossing onto or off a rough surface is a short bump above this speed (km/h).
@@ -89,31 +93,43 @@ Surface Classify(const CarPhysics* pPhysics)
     return type == PAVEMENT ? kPavement : (type == FIELD ? kField : (type == ROAD ? kRoad : kNone));
 }
 
-// The surface's shake at full speed: grass and dirt are the heavy, slow rumble; the sidewalk's slabs and the metal
-// floor the fine, fast one; wood and plain field a mix. The carriageway and water stay quiet (the boat's wake is the
-// game's own).
-void Feel(Surface surface, f32* pLow, f32* pHigh)
+// reG2-3D (turn 846): a surface's shake at full speed (the speed share multiplies it). mLow/mHigh are the continuous
+// part; a surface with mPulseRate beats its mPulseLow/mPulseHigh part in impulses instead, one per slab or plate joint,
+// whose rate rises with the speed and whose level decays over the joint (mSharp): the sidewalk is felt as repeated
+// thumps rather than a constant buzz. mPulseRate is impulses a second for each km/h (a slab every 1.25..1.5 m),
+// mMaxPulseHz the fastest the 30 steps a second carry cleanly.
+struct SurfaceFeel
+{
+    f32 mLow;
+    f32 mHigh;
+    f32 mPulseLow;
+    f32 mPulseHigh;
+    f32 mPulseRate;
+    f32 mMaxPulseHz;
+    f32 mSharp;
+};
+
+SurfaceFeel Feel(Surface surface)
 {
     switch (surface)
     {
         case kGrass:
-            *pLow = 0.30f, *pHigh = 0.10f;
-            break;
+            // Grass and dirt: one slow, heavy rumble.
+            return {0.30f, 0.10f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
         case kField:
-            *pLow = 0.20f, *pHigh = 0.15f;
-            break;
+            return {0.20f, 0.15f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
         case kPavement:
-            *pLow = 0.08f, *pHigh = 0.25f;
-            break;
+            // The sidewalk's slabs: a thump at each joint (about 1.25 m apart) with a thin roll of the wheels between.
+            return {0.04f, 0.06f, 0.30f, 0.20f, 1.0f / 4.5f, 10.0f, 3.0f};
         case kMetal:
-            *pLow = 0.06f, *pHigh = 0.21f;
-            break;
+            // The metal floor's plates clatter quicker and harsher.
+            return {0.03f, 0.05f, 0.10f, 0.26f, 1.0f / 3.2f, 15.0f, 2.5f};
         case kWood:
-            *pLow = 0.16f, *pHigh = 0.12f;
-            break;
+            // Wooden planks: a lower, slower knock.
+            return {0.0f, 0.02f, 0.24f, 0.10f, 1.0f / 5.5f, 8.0f, 2.5f};
         default:
-            *pLow = 0.0f, *pHigh = 0.0f;
-            break;
+            // The carriageway and water stay quiet (the boat's wake is the game's own).
+            return {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     }
 }
 
@@ -173,18 +189,32 @@ void SectionVibrationEffect(unsigned char* pEffect, int start, int end, int forc
     pEffect[7] = static_cast<unsigned char>(Byte(hz));
 }
 
-// The adaptive triggers' effects for this step. Driving: RT (the throttle) pulls back harder the faster the car goes
-// and the more grip the surface has (softer on grass and dirt), LT (the brake) with the speed alone, and with the
-// wheels locked or the handbrake on LT vibrates through its upper half (the tyres' own feedback). On foot: in the 3D
-// view LT has a break point where the aim engages, and RT (twin stick's attack) has a gun's trigger break, firmer with
-// a weapon in hand. Everywhere else both are cleared.
+// reG2-3D (turn 846): the car's own weight as a share (0 a 7 t compact such as the Bug, 1 the 52 t Tank: the game's
+// mass is the gci table's, x1.1, and x1.05 with the driver, Car::GetMass()) and its own top speed in km/h
+// (Car::GetMaxSpeed() falls as the car is smashed up), so the pedals feel like this car at this speed, not a fixed curve.
+f32 MassShare(const Car* pCar)
+{
+    return Clamp01((pCar->GetMass().ToFloat() - 8.0f) / 44.0f);
+}
+
+f32 MaxSpeedKmh(const Car* pCar)
+{
+    const f32 max = pCar->GetMaxSpeed().ToFloat() / kCellsPerKmh;
+    return max > 15.0f ? max : 15.0f;
+}
+
+// The adaptive triggers' effects for this step. Driving: RT (the throttle) pulls back harder with the car's weight and
+// as the speed nears its own top (the effort climbs slowly, then steeply near the limit) and softer on loose surfaces
+// (grip), LT (the brake) with the speed, heavier cars firmer, and with the wheels locked or the handbrake on LT
+// vibrates through its upper half (the tyres' own feedback, heavier cars slower and firmer). On foot: in the 3D view LT
+// has a break point where the aim engages, and RT (twin stick's attack) has a gun's trigger break, firmer with a weapon
+// in hand. Everywhere else both are cleared.
 void UpdateTriggers(const Ped* pPed, const Car* pCar, const CarPhysics* pPhysics, Surface surface, f32 speedKmh)
 {
     unsigned char right[11];
     unsigned char left[11];
     ClearEffect(right);
     ClearEffect(left);
-    const f32 speed = Clamp01(speedKmh / kFullSpeedKmh);
     if (pCar && pPhysics && pCar->mDriver == pPed)
     {
         if (pPhysics->mSurfaceType != car_surface_type::air_surface_6)
@@ -210,14 +240,21 @@ void UpdateTriggers(const Ped* pPed, const Car* pCar, const CarPhysics* pPhysics
                 default:
                     break;
             }
-            RigidEffect(right, 0, 20 + static_cast<int>((25.0f + 95.0f * speed) * grip));
+            const f32 speed = Clamp01(speedKmh / MaxSpeedKmh(pCar));
+            const f32 weight = MassShare(pCar);
+            // The throttle's effort: gently up with the speed, then steeply near the car's own top (the limiter).
+            const f32 load = 0.5f * speed + 0.5f * speed * speed * speed;
+            RigidEffect(right, 0,
+                        12 + static_cast<int>((18.0f + 78.0f * load) * grip + 52.0f * weight * (0.35f + 0.65f * speed)));
             if (pPhysics->mDriveWheelsLockedQ > 0 || pPhysics->mIsHandBrakeOn)
             {
-                SectionVibrationEffect(left, 60, 230, 140, 0, 80, 140, 30);
+                SectionVibrationEffect(left, 50, 235, static_cast<int>(120.0f + 45.0f * weight), 0,
+                                       static_cast<int>(70.0f + 25.0f * weight), static_cast<int>(120.0f + 40.0f * weight),
+                                       static_cast<int>(34.0f - 10.0f * weight));
             }
             else
             {
-                RigidEffect(left, 0, 20 + static_cast<int>(130.0f * speed));
+                RigidEffect(left, 0, 10 + static_cast<int>((85.0f + 65.0f * weight) * speed));
             }
         }
     }
@@ -237,7 +274,9 @@ void UpdateTriggers(const Ped* pPed, const Car* pCar, const CarPhysics* pPhysics
     port_SetAdaptiveTriggers(right, left);
 }
 
-f32 sLow, sHigh; // last published surface shake
+f32 sLow, sHigh;           // the surface's continuous shake (eased)
+f32 sPulseLow, sPulseHigh; // its impulse amplitudes (eased)
+f32 sPhase;                // the impulse's phase, 0..1 (one joint per cycle)
 Surface sLastSurface = kNone;
 bool sWasInCar;
 } // namespace
@@ -254,28 +293,74 @@ void AfterStep()
         surface = Classify(pPhysics);
         speedKmh = pCar->GetVelocity().ToFloat() / kCellsPerKmh;
     }
+    f32 low = 0.0f;
+    f32 high = 0.0f;
     if (!pPhysics)
     {
-        sLow = sHigh = 0.0f;
+        sLow = sHigh = sPulseLow = sPulseHigh = 0.0f;
+        sPhase = 0.0f;
         sLastSurface = kNone;
         sWasInCar = false;
     }
     else
     {
         const f32 speed = Clamp01(speedKmh / kFullSpeedKmh);
-        f32 low, high;
-        Feel(surface, &low, &high);
-        low *= speed;
-        high *= speed;
+        const SurfaceFeel feel = Feel(surface);
+        const f32 targetLow = feel.mLow * speed;
+        const f32 targetHigh = feel.mHigh * speed;
+        const f32 targetPulseLow = feel.mPulseLow * speed;
+        const f32 targetPulseHigh = feel.mPulseHigh * speed;
         if (!sWasInCar)
         {
             // Getting in: start at the surface's own level, no ease from the last car's surface.
-            sLow = low;
-            sHigh = high;
+            sLow = targetLow;
+            sHigh = targetHigh;
+            sPulseLow = targetPulseLow;
+            sPulseHigh = targetPulseHigh;
             sWasInCar = true;
         }
-        sLow += (low - sLow) * kSurfaceEase;
-        sHigh += (high - sHigh) * kSurfaceEase;
+        sLow += (targetLow - sLow) * kSurfaceEase;
+        sHigh += (targetHigh - sHigh) * kSurfaceEase;
+        sPulseLow += (targetPulseLow - sPulseLow) * kSurfaceEase;
+        sPulseHigh += (targetPulseHigh - sPulseHigh) * kSurfaceEase;
+        // reG2-3D (turn 846): the impulses advance one joint per cycle, in whole logic steps (30 / k Hz), so each joint's
+        // thump lands the same way: a short decay from its start (1 - phase)^sharp. Still or on a smooth surface the
+        // phase rests, so the first joint after the kerb lands at once.
+        f32 hz = feel.mPulseRate * speedKmh;
+        if (hz > feel.mMaxPulseHz)
+        {
+            hz = feel.mMaxPulseHz;
+        }
+        f32 env = 0.0f;
+        if (hz > 0.2f)
+        {
+            int steps = static_cast<int>(kStepsPerSec / hz + 0.5f);
+            const int fastest = static_cast<int>(kStepsPerSec / feel.mMaxPulseHz + 0.999f);
+            if (steps < fastest)
+            {
+                steps = fastest;
+            }
+            if (steps < 2)
+            {
+                steps = 2;
+            }
+            if (steps > 24)
+            {
+                steps = 24;
+            }
+            sPhase += 1.0f / static_cast<f32>(steps);
+            if (sPhase >= 1.0f)
+            {
+                sPhase -= floorf(sPhase);
+            }
+            env = powf(1.0f - sPhase, feel.mSharp);
+        }
+        else
+        {
+            sPhase = 0.0f;
+        }
+        low = sLow + sPulseLow * env;
+        high = sHigh + sPulseHigh * env;
         // The kerb's thump as the car crosses onto or off a rough surface at speed: a short event shake on top (the
         // mixer keeps it over the surface's share).
         if (surface != sLastSurface)
@@ -287,6 +372,7 @@ void AfterStep()
                 port_Rumble(bump, bump * 0.5f, 70);
             }
             sLastSurface = surface;
+            sPhase = 0.0f;
             if (sDbg)
             {
                 fprintf(stderr, "[haptics] surface %s at %.1f km/h\n", kSurfaceNames[surface], speedKmh);
@@ -295,14 +381,14 @@ void AfterStep()
         if (sDbg)
         {
             static int sLines;
-            if ((sLines++ % 30) == 0)
+            if ((sLines++ % 15) == 0)
             {
-                fprintf(stderr, "[haptics] surface %s speed %.1f km/h rumble %.3f %.3f\n", kSurfaceNames[surface],
-                        speedKmh, sLow, sHigh);
+                fprintf(stderr, "[haptics] surface %s speed %.1f km/h rumble %.3f %.3f (env %.2f)\n",
+                        kSurfaceNames[surface], speedKmh, low, high, env);
             }
         }
     }
-    port_SurfaceRumble(sLow, sHigh);
+    port_SurfaceRumble(low, high);
     UpdateTriggers(pPed, pCar, pPhysics, surface, speedKmh);
 }
 } // namespace PortHaptics

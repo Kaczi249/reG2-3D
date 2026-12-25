@@ -2897,3 +2897,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (63/83 aut, 122 760 nieprzezroczystych px): detal 35 846 (29,2 %), z czego ridge 14 109 (39 %) — Container 1 841 z
   2 098; dither Containera i pierścień Tankera nie do rozdzielenia progiem/kontrastem/sąsiedztwem (zmierzone, opis
   w STATUS-3D) — otwarte.
+- 847: haptyka dostrojona — chodnik (i blacha/drewno) w impulsach: `SurfaceFeel` z częścią ciągłą i impulsową
+  (jedno uderzenie na płytę ~1,25 m, rytm od prędkości, cykl w całych krokach 30/k Hz: 7,5 Hz przy 35,7 km/h, 10 Hz
+  przy 41–48 km/h; obwiednia `(1−phase)^sharp` bez wygładzania, faza odpoczywa na gładkiej nawierzchni); triggery
+  zależne od pojazdu i jego prędkości: `MaxSpeedKmh` = udział we własnej prędkości maksymalnej (`GetMaxSpeed`,
+  spada z uszkodzeniami), `MassShare` z `GetMass` (Bug 0 … Bus 0,61 … Tank 1); gaz
+  `12 + (18 + 78·load)·grip + 52·weight·(0.35+0,65·speed)`, hamulec `10 + (85+65·weight)·speed`, wibracja przy
+  blokadzie `120+45·weight` / Hz `34−10·weight`. Pomiar: Romero na szczycie 120/112, Bus 128/128, Bug 112/96,
+  GT-A1 na szczycie 120/104 a przy 52,6 km/h tylko 64/56.

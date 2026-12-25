@@ -8457,3 +8457,24 @@ sessions; the ledger entry keeps its own number.
   supplies 39 % of the whole fleet's detail (14 109 of 35 846 px over 63 dumped sprites); per sprite the Container
   takes the most (1 841 of 2 098 detail px from the ridge pass, the corrugation dither). Documented in STATUS-3D
   turn 846 together with the four failed ways to tell that dither from drawn seams.
+
+## Turn 847 — haptics tuned: the sidewalk in impulses, the triggers by car and speed
+
+- **Impulse surfaces** (`port/src/haptics.cpp` `SurfaceFeel`/`Feel`/`AfterStep`): each surface has a continuous part
+  and an impulsive one. Grass 0.30·s low / 0.10·s high and field 0.20/0.15 stay continuous; the sidewalk beats its
+  slabs (one joint per ~1.25 m: `mPulseRate` 1/4.5 per km/h, 10 Hz cap, `mPulseLow` 0.30 / `mPulseHigh` 0.20 plus a
+  thin roll 0.04/0.06), the metal floor clatters quicker (1/3.2 per km/h, 15 Hz, 0.10/0.26) and wood knocks lower
+  (1/5.5, 8 Hz, 0.24/0.10). Cycles are whole logic steps (30 / k Hz, k ≥ 30/maxHz); the envelope `(1 − phase)^sharp`
+  is not eased, only the surface change is, and the phase rests on a smooth surface so the first slab after the kerb
+  lands at once. Kerb bumps and grass as in turn 844.
+- **Triggers by vehicle and speed** (`haptics.cpp` `MassShare`/`MaxSpeedKmh`/`UpdateTriggers`): speed is the share of
+  the car's **own** top speed (`Car::GetMaxSpeed()`, reduced as it is damaged), weight the share of `Car::GetMass()`
+  (gci mass ×1.1, ×1.05 with the driver: Bug 7.3 t = 0, Romero 19 t = 0.25, Bus 35 t = 0.61, Tank 52 t = 1). Throttle:
+  `12 + (18 + 78·load)·grip + 52·weight·(0.35 + 0.65·speed)`, `load = 0.5·speed + 0.5·speed³`; brake:
+  `10 + (85 + 65·weight)·speed`; wheels locked / handbrake → section+vibration `120 + 45·weight` force,
+  `70 + 25·weight` middle, `120 + 40·weight` pressed, `34 − 10·weight` Hz. On foot unchanged.
+- **Measured** (hidden test-map runs, virtual DualSense): pavement impulses 4-step 7.5 Hz at 35.7 km/h
+  (7167/6143 → 3071/3071 → 2047/2047 → 1023/2047) and 3-step 10 Hz at 41–48 km/h (8191/6143 → …); kerb bumps 0.210 /
+  0.105 (pavement) and 0.300 / 0.150 (grass) at 106.9 km/h; triggers at each car's top on the road: Romero 120/112,
+  Bus 128/128, Bug 112/96, GT-A1 120/104 — the GT-A1 at 52.6 km/h only 64/56; wheel-lock effect Romero
+  `06 32 eb 80 00 50 80 1f`, Bus `06 32 eb 90 00 58 90 1b`.
