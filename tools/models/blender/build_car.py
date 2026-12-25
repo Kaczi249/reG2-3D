@@ -1722,7 +1722,8 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
     return out
 
 
-def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_levels=(), crown=0.0, round_frac=0.0):
+def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_levels=(), crown=0.0, round_frac=0.0,
+                       lid_relief=None):
     """A cabin's cross-section: no flank of its own, only a glasshouse standing on the body — widest where it meets
     the body's shoulder, its wall tumbling in a few degrees to a rounded roof rail and a flat roof over
     `±top_w`. `rounded_section` builds a box with rounded top corners whose bottom is `0.84` of its half width:
@@ -1800,9 +1801,22 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
     # top edge, then LID_STEP_FRACTIONS of it in to the centre line.
     edge_i = len(right) - 1
     ex, ey = right[edge_i][0], right[edge_i][1]
-    for f in LID_STEP_FRACTIONS:
-        right.append((ex * f, y_top - (y_top - ey) * f * f, -1))
-    raw = right + [(0.0, y_top, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)]
+    if lid_relief is None:
+        for f in LID_STEP_FRACTIONS:
+            right.append((ex * f, y_top - (y_top - ey) * f * f, -1))
+        top_y = y_top
+    else:
+        # Plan P1 (turn 855): the art's high-pass shading lifts the roof's lid points (a rib, a roof seam) by
+        # `lid_relief(x)`; kept monotone so a dip cannot fold the ring over itself.
+        prev_y = ey
+        for f in LID_STEP_FRACTIONS:
+            x = ex * f
+            y = y_top - (y_top - ey) * f * f + lid_relief(x)
+            y = max(y, prev_y + 0.0004)
+            prev_y = y
+            right.append((x, y, -1))
+        top_y = max(y_top + lid_relief(0.0), prev_y + 0.0004)
+    raw = right + [(0.0, top_y, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)]
     out = Section()
     n = len(raw)
     for i, (x, y, tag) in enumerate(raw):
@@ -4760,7 +4774,7 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20, ro
             bar_hx = pod_x + pod_hx + 0.010
             bar_hz = abs(pod_zs[0] - pod_zs[1]) * 0.5 + pod_hz + 0.008
             yb = add_roof_pad(0.0, bar_z, bar_hx, bar_hz, 0.012, TRIM, lambda x, z: roof_y(z, x),
-                              z_rows=BODY.roof_zs)
+                              columns=24, z_rows=BODY.roof_zs)
             pod_h = max(0.022, width * 0.046)
             for side, material in ((-1.0, BEACON_BLUE), (1.0, BEACON_RED)):
                 for pz in pod_zs:
@@ -6990,7 +7004,8 @@ def build_threebox():
         ct = cone_t(station[0])
         return greenhouse_section(station[1], station[2], station[3], cabin_top_scale_at(station[0]),
                                   arc=(CONE_ARC if cone_tail_end > 0.0 else CABIN_ARC),
-                                  extra_levels=cabin_levels, crown=cabin_crown * (1.0 - ct), round_frac=ct)
+                                  extra_levels=cabin_levels, crown=cabin_crown * (1.0 - ct), round_frac=ct,
+                                  lid_relief=lid_relief_at(station[0], station[1]) if lid_relief_at else None)
     # The glasshouse stands on the body's own top edge: the tub's lid ends at `tub_top_scale` of its half width, and
     # a cabin narrower than that leaves a shelf of bare bonnet running round it — which read as a second block
     # bolted on top of the body. Its section (`greenhouse_section`) then tumbles in from that edge to the roof.

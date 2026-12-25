@@ -85,8 +85,13 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    **Stan po t853:** `relief_rows()` mierzy *high-pass* jasności sztuki (nie `height_field` z kopułą) — siatka
    25 wierszy × 5 udziałów w `spec["relief"]`; `build_car.py` `LID_RELIEF = 0.006` m i `lid_relief_sampler` podnoszą
    pokrywę trójbryłowego tupu i jednobryłowego pudła (`rounded_section(..., lid_relief=…)`), z fade na 5 %/14 %
-   końców; `BODY.deck_surface` i ozdoby (`surface_x = deck_top_at`) podążają. Zostaje: kabina (dach), cab-box,
-   traktor, czołg, przyczepa, beetle i pociąg (0 przesuniętych wierzchołków — ten sam hook).
+   końców; `BODY.deck_surface` i ozdoby (`surface_x = deck_top_at`) podążają. **t857: dach kabiny three-box też**
+   (`greenhouse_section(lid_relief=)`, `cabin_section_at`; `roof_surface` przez `wall_polyline` podąża sam; pad
+   lightbara Cop Cara `columns=24` — 10 par `paint/trim` znika). Zmierzone i **odrzucone** (hook ten sam, kodu nie
+   ma): cab-box/traktor/czołg — sprzęt na pokrywie stoi na stałych wysokościach (Fire Truck 389 par, Tow 118, Tank
+   97, Garbage 32, Pickup 15; `--intersect` 44 → 695); pociąg — żebra sztuki aliasują w siatce 25 wierszy (|Δ| do
+   1.36, prążkowany dach); beetle/przyczepa — `dome_section` ma 3-punktową pokrywę, a w kolumnie środkowej siedzi
+   szeroki refleks maski. Wrócić do nich, gdy sprzęt będzie sadzany na `deck_surface`/`loft_lid_y`.
 2. **P2 — klocki → siatka.** Karoseria jest składana z `box()` (zderzaki, lampy, lusterka, tablice, wydechy) i
    pływających pasów-`quad` (`flank_strip` chromowana listwa, `add_rocker_strip`, `add_door_seams`,
    `arch_lip_faces`): w 047 to 606 quadów (~28 % ścianek: chrom 320, próg 142, usta łuku 96, szczeliny drzwi 48) i
@@ -12639,4 +12644,47 @@ raw `REG2_3D_DUMPATLAS` dump: `atlas_car*.rgba/json`, `atlas_car_deltas.json`, �
 `tools/atlas/build_atlases.py` output: `car_body.json` + pages, `car_door.json`, …). Every measuring tool takes
 `--atlases build/atlases` from now on (`tools/cars/cars.py`, `spritescan.py`, `modelsheet.py --atlases …`), and
 `git status` stays clean. Documented in `docs-3d/README-3D.md` (the commands to re-dump and rebuild them).
+
+### Turn 857 — P1 continued: the cabin roof takes the relief too, and which other bodies were measured and refused
+
+**The roof (the last part of the three-box that was still flat).** t853 lifted the tub's lid (bonnet, boot) and
+the one-box body; the **cabin roof** — the greenhouse, the largest top surface a saloon has — stayed on
+`greenhouse_section` without the relief. Now `greenhouse_section(..., lid_relief=None)` lifts its three
+`LID_STEP_FRACTIONS` points and the centre vertex the same way `rounded_section` does (kept monotone: each point
+at least 0.4 mm above the one outboard of it; with `lid_relief=None` the section is byte-for-byte the old one), and
+`cabin_section_at` passes `lid_relief_at(station[0], station[1])`. Everything that rests on the roof follows by
+itself: `BODY.roof_surface` is `cabin_wall_y` → `wall_polyline(greenhouse, cabin_section_of, z)`, which reads the
+very sections the loft builds, so the roof ornaments (the Rumbler's two strips), the taxi sign and the roof pads
+ride on the lifted roof.
+
+**One detail had to be resampled.** First build: 10 `car_paint/car_trim` pairs on the **Cop Car (12)**, all at the
+lightbar pad's outer columns (x ±0.11..0.13, y 0.355, z 0.166 / 0.225). `add_roof_pad` samples the pad's underside
+at `columns=10` on `roof_y`; the roof's lid is a few chords (centre, 3 steps, rail) and the relief makes the lid
+swing more in x, so between the pad's columns the roof rose through its underside. `columns=24` on the police pad
+→ **0 pairs** (car 012's pad is 25 × 11 samples).
+
+**Measured (all 83 rebuilt).** Roof vertices moved on **21 of 83** cars (the rest draw a flat, evenly shaded roof —
+relief 0 there), 2 024 paint vertices moved, worst |Δy| **5.1 mm** (Meteor 047; Rumbler 057 2.7 mm — its roof
+ribs). `carcheck.py` **83 / 0** (plan mean 0.9571, min 0.9047, max 0.9886 — unchanged: the relief moves no x/z);
+`--intersect` **44 pairs on 3 cars** (17: 16, 22/30: the door pairs — the t853 baseline), `--overlaps` 371 →
+**376** (+5), `--slivers` 20 642 → **20 608** (−34), `--doubles` **0**. Fleet 553 082 → **553 221 triangles**,
+458 619 → **458 857 vertices** (the extra faces are the Cop Car pad's denser underside). Sheets 0 / 12 / 56 / 71:
+smooth roofs, the lightbar, the taxi sign and the ribs sit on them.
+
+**The other bodies measured and refused (same `lid_relief=` hook, no code kept).**
+- **cab-box (7, 17, 21, 41, 58, 64), tractor (63, 64), tank (54)**: hooked (vertices moved 0.5..5.2 mm, 92..341 a
+  car), gate `--intersect` 44 → **695 pairs**: Fire Truck **389** (218 `car_paint/car_trim` + 171
+  `car_chrome/car_paint`, at the cab roof z −0.59 / y 0.55 and the cargo top), Tow Truck **118** (the boom),
+  Tank **97** (57 `car_paint/car_paint_turret` + 40 `paint/trim`), Garbage Truck **32**, Pickup **15** (the bed
+  ribs). Cause: those lids carry **modelled equipment at fixed heights** (ladder, turret, boom, hopper, bed ribs)
+  that does not read the lid — the ornament path in t853 is the only detail path that follows `deck_top_at`. The
+  relief can come back to those bodies once each equipment placement is seated on `BODY.deck_surface`/`loft_lid_y`.
+  (Box Truck 007 and Truck Cab SX 064 alone were clean — no per-car switch was added.)
+- **train shell loft (6, 59, 60)** via `section_of=onebox_section_of`: **0** intersections, 156..275 vertices moved
+  ≤ 4 mm — but the art's transverse rib pattern aliases into the 25-row grid (row-to-row |Δ| up to **1.36** of the
+  grid's centre column) and the sheet shows a visibly corrugated roof → refused.
+- **beetle (8, 38) and trailer (55, 65, 66)**: those lofts use `dome_section` (an egg whose lid is 3 points:
+  ±crown_half and centre), so it cannot sculpt a relief anyway, and the grid's centre column carries the art's broad
+  bonnet highlight (Bug rows 1..6: +0.77..+0.99) which a 4-px high pass does not remove on a narrow dome → left as
+  they are.
 

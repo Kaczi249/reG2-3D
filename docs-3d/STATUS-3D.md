@@ -30135,3 +30135,16 @@ the relief yet.
   - fists (no weapon, no break sent): RT 0.45 → `attack 1` at f86 (the punch as before);
   - `port_dualsense = 0`: RT 0.45 → `attack 1` at f94 (the old threshold);
   - keyboard DIK_LCONTROL (API `key 29`): `attack 1` from f102, `attack 0` at f206.
+
+## Turn 857 — P1 continued: the cabin roof takes the relief; the other bodies measured and refused
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `greenhouse_section(..., lid_relief=None)` lifts the cabin roof's lid
+points like `rounded_section` (kept monotone), `cabin_section_at` passes `lid_relief_at(station[0], station[1])`;
+`BODY.roof_surface` = `cabin_wall_y` → `wall_polyline` reads the same sections, so the roof ornaments, the taxi
+sign and the roof pads follow. The Cop Car's lightbar pad needed `columns=24` (`add_roof_pad` at 10 columns cut the
+lifted roof: 10 `car_paint/car_trim` pairs → 0). Roof vertices moved on 21 of 83 cars (2 024 verts, max 5.1 mm,
+Meteor 047): `carcheck` 83 / 0 (plan 0.9571), `--intersect` 44 on 3 cars, `--overlaps` 376 (+5), `--slivers`
+20 608 (−34), `--doubles` 0; fleet 553 221 tri / 458 857 vert. Also measured and refused (same hook, no code kept):
+cab-box/tractor/tank — the lids carry modelled equipment at fixed heights (Fire Truck 389 pairs, Tow 118, Tank 97,
+Garbage 32, Pickup 15; `--intersect` 44 → 695); train — the art's ribs alias into the 25-row grid (corrugated
+roof); beetle/trailer — 3-point dome lid, the centre column carries the bonnet highlight.

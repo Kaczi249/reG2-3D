@@ -2936,3 +2936,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   ukrytym oknie bez fokusa SDL gubił wychył triggera/pręta wirtualnego pada. Zmierzone: RT 0,45 (14745, w blokadzie)
   → attack 0; RT 0,60 (19660) → `gun trigger down at 19660`, strzał `attack 1 reload 20` w następnym kroku; puszczenie
   → `attack 0`; pięści 0,45 → `attack 1`; `port_dualsense = 0` 0,45 → `attack 1`; klawiatura DIK_LCONTROL działa.
+- 857: P1 dalej — dach kabiny three-box bierze relief (`greenhouse_section(lid_relief=)`, `cabin_section_at`),
+  21/83 aut z przesuniętym dachem (max 5,1 mm), pad lightbara Cop Cara `columns=24`; carcheck 83/0,
+  `--intersect` 44, `--overlaps` 376, `--slivers` 20 608, flota 553 221 tri. Zmierzone i odrzucone: cab-box/
+  traktor/czołg (sprzęt na pokrywie: 695 par), pociąg (alias żeber), beetle/przyczepa (kopuła 3-punktowa).
