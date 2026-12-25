@@ -12387,6 +12387,10 @@ doorway). 63: 11 663 → 11 739 triangles, 64: 11 779 → 11 855.
 hull_sections, z, y)` (a plain vertical wall cut the rounded hull: 78 `car_paint/car_trim` pairs without it), floor
 on the hull's own bottom, breaks on the hull's rings. 54: 5 258 → 5 326 triangles.
 
+**Landed in:** commit `4b97059d6` (t835, the concurrent water commit) — the other session's `git add` took the car
+models, `build_car.py` and these docs into its commit at the same moment; the separate t836 commit was dropped to
+keep the history clean and the t835 commit already carries the work (this file and STATUS-3D.md name it Turn 836).
+
 **Numbers.** All 83 rebuilt. Fleet 553 710 → **553 930 triangles**, 458 855 → **459 111 vertices**. `carcheck.py`
 83 / 0 (plan mean 0.9572), `--doors` clean, overhang 0/83, `--doubles` 0, `--overlaps` 357, `--intersect` 58 pairs
 on 4 cars (unchanged: 17, 22, 30, 40), `--slivers` 20 629 → **20 737** (+108, all `car_trim`: the shell's wide thin
