@@ -2723,3 +2723,14 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   szerokości (3..n-4; dziób i tył zostają zmierzone); średni skok stacji 0.00655 → 0.00632 komórki (−3.6 %),
   wszystkie 83 modele przebudowane, carcheck 83/0. Następny krok: scalanie klocków (zderzaki, lampy, listwy) w
   jedną spawaną siatkę zamiast osobnych brył + cięcie trójkątów.
+- 820: pasek na węzłach pasa spodni. Audyt póz bohatera (10 póz × 3 widoki) pokazał pas tkaniny spodni nad paskiem:
+  `PANTS_PROFILE` stoi 2.4 mm przed koszulką do `pelvis[1] + 0.022` i zwija się na `+ 0.024`, a pasek kończył się na
+  `+ 0.019` — 3 mm pasa było nad paskiem (w biegu szerzej; marynarka tego nie zasłania, bo przy pełnym luzie 0.0042
+  wychodzi przed pas spodni dopiero powyżej `+ 0.0205`, a jej dół na `+ 0.0224` miał promień 0.0414 wobec 0.0421
+  pasa). Pasek ma teraz pierścienie na tych samych węzłach co pas spodni: `+ 0.006, + 0.008, + 0.020, + 0.022,
+  + 0.0236` (`belt_ring(y) = (hip_ellipse(y) + 0.0022) · girth`, czyli 2.3 mm przed spodniami na każdym węźle;
+  pierwsza wersja z dwoma pierścieniami `+ 0.006, + 0.0225` była stożkiem i spodnie przechodziły przez pasek
+  niebieskimi klinami; górny pierścień `+ 0.0236` leży tam, gdzie pas spodni jest już schowany za koszulką).
+  Pomiar: piksele spodni w 12 wierszach nad paskiem 96 / 117 (marynarka idle / bieg) i 167 / 214 (koszulka) → 0;
+  pasek 40 → 50 wierszy (13 → 17.6 mm), ściany 27 240 → 27 282, trójkąty 50 081 → 50 165, wierzchołki 31 216 → 31 254,
+  z-fighty 0, 8 zestawów ubrań × idle/bieg czyste, ukryty bieg 139 modeli / 635 649 trójkątów / 0 błędów.

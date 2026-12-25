@@ -1747,7 +1747,15 @@ def belt_ring(y, slack=0.0022):
     return (hx + slack, y, hz + slack)
 
 
-body([belt_ring(pelvis[1] + 0.006), belt_ring(pelvis[1] + 0.019)], BELT, torso_weights, cap=False)
+# Turn 820: the belt's top edge sits at the waistband's own top edge (+0.0225, was +0.019). The waistband stood
+# 2.4 mm proud of the shirt and its top edge rolled in 3 mm ABOVE the belt, so a band of trouser fabric showed
+# between the belt and the jacket's hem (the jacket's hem is 4.2 mm off the shirt: it clears the waistband only
+# above +0.0205) — visible from behind as a light line at the waist, widening as the jacket lifts in a run.
+# its rings sit on the waistband's own knots (+0.008, +0.020, +0.022): a single span from +0.006 to the top was a
+# straight cone while the waistband profile bulges between its knots, and the waistband came through the belt in
+# blue wedges (the belt is exactly 2.2 mm outside the trousers ring for ring)
+body([belt_ring(pelvis[1] + 0.006), belt_ring(pelvis[1] + 0.008), belt_ring(pelvis[1] + 0.020),
+      belt_ring(pelvis[1] + 0.022), belt_ring(pelvis[1] + 0.0236)], BELT, torso_weights, cap=False)
 _belt_z = pants_section(pelvis[1] + 0.017)[1] + 0.0022
 box((0.0, pelvis[1] + 0.017, -(_belt_z * girth + 0.0010)), (0.0150, 0.0120, 0.0036), BUCKLE,
     torso_weights(pelvis[1] + 0.017))

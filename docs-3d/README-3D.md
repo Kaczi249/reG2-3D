@@ -8194,3 +8194,16 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
 - **Noted**: the shipped `assets/fonts/*.ttf` carry only the game's own slots, so the first diacritic of a font
   makes the engine write that font's face again (the log shows `[font] <key>: written by the engine`); the letters
   are right, the rewrite is the cost.
+
+### Turn 820 — the belt sits on the waistband's knots
+
+- `build_ped.py` belt (`BELT`, `belt_ring(y)` = `(hip_ellipse(y) + 0.0022) · girth`): rings at
+  `pelvis[1] + 0.006, + 0.008, + 0.020, + 0.022, + 0.0236` instead of `+ 0.006, + 0.019`. The waistband stands
+  2.4 mm proud of the shirt up to `+ 0.022` and rolls in at `+ 0.024`, so the old belt stopped 3 mm below its top
+  edge and a band of trouser fabric showed above the belt — a hairline in the idle and a clear band in a run, from
+  behind (the jacket's hem cannot cover it: the full-slack shell clears the waistband only above `+ 0.0205`).
+  One ring per waistband knot keeps the belt 2.3 mm outside the trousers between knots (a single cone from
+  `+ 0.006` to the top let the waistband come through in blue wedges); the top ring at `+ 0.0236` is where the
+  waistband is already behind the shirt, so the belt's edge lies on the shirt. Belt 13 → 17.6 mm tall; trouser
+  pixels above the belt in the back view 96 / 117 (jacket idle / run) and 167 / 214 (tee) → 0; +42 faces,
+  27 282 per build.

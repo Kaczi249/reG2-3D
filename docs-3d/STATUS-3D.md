@@ -29038,3 +29038,32 @@ tyres); the fit of turn 818 keeps every model inside its footprint.
 the trim, the lamps): merging those into the body's own welded mesh (one continuous surface per part instead of
 blocks) and cutting the fleet's triangle count are the next pass — the weld of t815 already joined the
 same-material vertices, the blocks themselves still stand as separate shells.
+
+## Turn 820 — the belt reaches the waistband's top edge: the band of trouser fabric above the belt is gone
+
+The user: continue. A pose audit of the hero (ten poses — idle, walk, run, aim, rest hold, a hard head look, punch,
+smoke — at three views each, upper body, `pedpose` + `modelsheet`) found one thing the still renders never showed: a
+band of trouser fabric above the belt. From behind it is a hairline in the idle and a clear light band in a run, and
+it is the player's own back view.
+
+- **Why.** The belt spanned `pelvis[1] + 0.006` .. `+ 0.019`, while the trousers' waistband (`PANTS_PROFILE`) stands
+  2.4 mm proud of the shirt all the way up to `pelvis[1] + 0.022` and rolls in at `+ 0.024` — 3 mm of waistband above
+  the belt's top edge. The jacket could not cover it either: the hem row (slack 0.0008) sits at `waist − 0.017` =
+  `pelvis[1] + 0.0224`, and the full-slack shell (0.0042 off the shirt) only clears the waistband above
+  `pelvis[1] + 0.0205` — at `+ 0.020` the shirt is 0.0390·girth and the waistband 0.0430·girth, i.e. the same as the
+  jacket's 4.2 mm slack. Measured in the GLB: belt top 0.2064, waistband top edge 0.2094, jacket hem 0.2098 — with
+  the hem's radius (0.0414) inside the waistband's (0.0421), so the jacket's hem was buried in the trousers.
+- **The fix** (`build_ped.py`, the belt): the belt's rings now sit on the waistband's own knots —
+  `pelvis[1] + 0.006, + 0.008, + 0.020, + 0.022, + 0.0236` (was two rings, `+ 0.006` and `+ 0.019`). `belt_ring(y)`
+  is `(hip_ellipse(y) + 0.0022) · girth`, so a ring at each knot is exactly 2.3 mm outside the trousers ring for ring.
+  The first attempt (two rings, `+ 0.006` and `+ 0.0225`) was one straight cone over the convex waistband and the
+  trousers came through the belt in blue wedges at both sides; the top ring at `+ 0.0236` is where the waistband has
+  already passed behind the shirt (trousers 0.0383 against the shirt's 0.0391 there), so the belt's top edge lies on
+  the shirt with no sliver between them.
+- **Measured.** Trouser pixels in the twelve render rows above the belt's top edge (700 px back view, materials
+  tagged): jacket idle 96, jacket run 117, tee idle 167, tee run 214 → **0 in all four**; the belt itself 40 → 50
+  rows (+25 %, 13 → 17.6 mm tall). Faces 27 240 → 27 282 (+42: three more strips of 14 quads), triangles 50 081 →
+  50 165, vertices 31 216 → 31 254. Audit: 0 degenerate, 0 duplicate triangles, 9 327 open edges, 0 non-manifold;
+  coplanar-overlap sweep hero / cop / tee: 0 pairs; eight outfit looks (jacket, tee, vest, cop, army, worker, bum,
+  bare) × idle / run from behind clean; hidden run `[models3d] 139 models, 635 649 triangles, 0 failed`; the player's
+  back view in the running game shows the belt dark up to the jacket's hem.
