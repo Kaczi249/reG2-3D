@@ -30474,8 +30474,8 @@ Beamer's cockpit, the Minx's cab, 7 159 glass-class detail pixels over the fleet
 **The change** (`car_livery.cpp`, `Analyze`, a final pass after the shares and the region picks): a window is the
 glass-class detail component (`isClassGlass`) that runs across the body — 4-connected, at least 40 pixels and a row
 at least 35 % of the body's width (`bx1 - bx0 + 1`). Its pixels lose the detail bit and take the panel's own lacquer
-(`mLabel = mFillLabel`, `mPaint = 255`), the same fill the silhouette ring uses. The lavatory… the lacquer of the
-panel continues under the pane; the model's glass handles the window.
+(`mLabel = mFillLabel`, `mPaint = 255`), the same fill the silhouette ring uses: the panel's lacquer carries on
+under the pane and the model's own glass handles the window.
 
 **Measured** (77 sprites, the standalone harness over the class maps, verified equal to the rebuilt game dump on
 sprite 36: 423 detail / 1 634 paint pixels): detail **58 442 → 54 033** (−4 409 over 21 sprites): Beamer 5 −386,
