@@ -2791,3 +2791,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   ornamenty → cofnięte). Lusterek (`parts.mirrors`, 30 aut) nie da się użyć 1:1: szerokości do 1.0 to pas, a zmierzone
   z often wpada w szybę. Następny krok (wybrany): relief z cieniowania sprite'a (`height_field` w spritescan) jako
   geometria górnych powierzchni — potrzebny zrzut atlasów (REG2_3D_DUMPATLAS).
+- 828: zrzut kodu modelowania pojazdów do recenzji zewnętrznej — `/mnt/Storage/Games/GTA 2/tmp/reG2-3D-modelowanie-aut/`
+  10 plików `.py` (build_car.py w 4 częściach po granicach funkcji: 1–2908, 2909–5716, 5717–8502, 8503–11792; dalej
+  spritescan, carparts+atlas, cars+vehicle_types+build_models, sprite_study+spriteanalysis+door_report,
+  modelsheet+modelviewer+render_model, carcheck+audit_car_models+test_build_car), 22 002 linii, nagłówki `# FILE:`
+  (oryginalne pliki nietknięte, zrzut poza repo).

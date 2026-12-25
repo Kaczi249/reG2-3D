@@ -29292,3 +29292,20 @@ panes are laid on the same section polyline, so they follow automatically.
 audits stay where t824/t825 left them: carcheck 83/0, `--doors` clean, overhangs 0/83, `--doubles` 0, `--overlaps`
 357, `--intersect` 34 pairs on 4 cars (12 Cop Car, 22/30 Land Roamer, 40 Maurice — the other session's t824 wings,
 not this turn's).
+
+## Turn 828 — vehicle modeling code dump for external review (10 files, `/mnt/Storage/Games/GTA 2/tmp/reG2-3D-modelowanie-aut/`)
+
+The user asked for the complete vehicle-modeling code collected into at most 10 readable source files, code only
+(no READMEs), split at clean function boundaries. Nothing in the repo changed: the dump is a concatenation of the
+current committed sources with `# FILE:` separator headers (verified: every source file appears verbatim).
+- `01_build_car_1_geometry.py` … `04_build_car_4_kinds.py` — `tools/models/blender/build_car.py` (11 792 lines) split
+  at top-level `def` boundaries: 1–2908 (spec/config constants, door spans, loft/sections/glass panels, arch helpers),
+  2909–5716 (arches/floor pan, bumpers, lamps, wheels, handles/seams, measured details, mirrors), 5717–8502
+  (`build_beetle`, `build_threebox`), 8503–end (`build_onebox`, `build_cabbox`, `build_tractor`, `build_trailer`,
+  `build_tank`, material extras, `fit_sprite_bounds`, `weld_body`, `check_mesh`, export).
+- `05_spritescan.py` — `tools/cars/spritescan.py`; `06_carparts.py` — `tools/cars/carparts.py` + `tools/atlas/atlas.py`;
+  `07_specs.py` — `tools/cars/cars.py` + `vehicle_types.py` + `tools/models/build_models.py`; `08_study.py` —
+  `sprite_study.py` + `spriteanalysis.py` + `door_report.py`; `09_render.py` — `modelsheet.py` + `modelviewer.py` +
+  `render_model.py`; `10_audit.py` — `carcheck.py` + `audit_car_models.py` + `test_build_car.py`.
+- 10 files, 22 002 lines total. Not included: the runtime C++ renderer (`port/3D/models3d*.cpp`), the atlas page
+  builder (`tools/atlas/build_atlases.py`) and the prop/ped builders (not vehicles).
