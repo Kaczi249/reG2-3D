@@ -1108,7 +1108,12 @@ irradiance weighted by the baked sky visibility — see the level-ambient row of
   resampling of turns 821-823 slid the points across the crest and the valley and wrinkled the bonnet). The wing
   fades back into the plain section at the cowl over `WING_FADE = 0.22` of the bonnet (`MEDICAR_WING_FADE = 0.36`
   for the van), with station rows every `WING_FADE_PITCH = 0.022` from `wing_fade_rows()` — a folded profile
-  cannot spring open in one quad.
+  cannot spring open in one quad. **The paint follows the sprite** (turn 870): the sprites draw the bonnet's outer
+  band in the body's second colour (the Medicar's red wings either side of the cream bonnet, the Cop Car's navy
+  either side of the pale one), so `bake_plan_uv()` gives a top face outboard of the valley (the lid edge the
+  valley sets) the **flank** role — the side's lacquer — and keeps **roof** for the bonnet's lid and the valley
+  wall beside it (the wall is the bonnet's paint, not the flank). The zone comes from `BodyState.wing_zone`,
+  recorded by `build_onebox` (Medicar) and `build_threebox` (police), and the two x landmarks from `wing_edges()`.
 * **Model self-shadowing** — sun/moon shadow passes draw models with `glCullFace(GL_FRONT)` (the map keeps the
   far side), like the lamp passes: a model no longer casts a shadow on itself (at night the wide PCF turned that
   into blotches).

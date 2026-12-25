@@ -1071,6 +1071,11 @@ class BodyState(object):
         # so a top face there wears the roof colour instead of sampling the sprite's end-wall rows (below, and
         # item 26b).
         self.body_layout = "threebox"
+        # The bonnet wings' zone as (wing_z0, wing_z1, x_edge fraction of the half width at z): the Medicar and the
+        # 1950s Cop Car record it where they build their `wing_top_section` rings. bake_plan_uv paints the fender
+        # (outboard of the valley) in the side's lacquer and the bonnet with its valley wall in the roof's —
+        # the sprites draw the bonnet's outer band in the body's second colour (turn 866).
+        self.wing_zone = None
 
 
 # The one body being built by this run of the script.
@@ -4100,6 +4105,15 @@ def add_roof_lobe(cx, half, height, z0, z1, y_base, material, rows=13, top_scale
         loft_dome(st, lambda *_: material, section_of=sec, offset_x=cx, cap_material=material)
 
 
+def wing_edges(half, x_edge_frac):
+    """A bonnet wing's two x landmarks of one ring: the catwalk valley (`x_edge` — the bonnet's own edge, the
+    lid_edge `wing_top_section` sets) and the fender crest `x_crest`, both in the section's own x. The geometry
+    (`wing_top_section`) and the paint (`bake_plan_uv`: outboard of the valley the section's top is the fender and
+    wears the side's lacquer, inboard the bonnet and its valley wall the roof's) read them from here."""
+    x_edge = clamp(half * float(x_edge_frac), 0.16 * half, 0.80 * half)
+    return x_edge, lerp(x_edge, half * 0.96, 0.62)
+
+
 def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=TUB_CROWN):
     """`rounded_section`'s ring with its top sculpted into a 1940s/50s front: a domed bonnet, a catwalk valley either
     side and the front fenders' rounded crest *below* the bonnet (turn 821 made the wing, turn 831 turned the anatomy
@@ -4130,8 +4144,7 @@ def wing_top_section(base, half, y_bot, y_top, ts, k, x_edge_frac, crest, crown=
     up = [i for i, p in enumerate(right) if p[1] > shoulder_y + 1e-6]
     if len(up) < 2:
         return base
-    x_edge = clamp(half * float(x_edge_frac), 0.16 * half, 0.80 * half)
-    x_crest = lerp(x_edge, half * 0.96, 0.62)
+    x_edge, x_crest = wing_edges(half, x_edge_frac)
     y_fender = y_top - max(0.004, crest)
     y_valley = y_fender - h * 0.075
     y_hood = y_top - h * 0.07
@@ -6616,6 +6629,9 @@ def build_threebox():
         span = (wing_z1 - z_front_wheel) if z > z_front_wheel else (z_front_wheel - wing_z0)
         peak = max(0.0, math.cos(clamp((z - z_front_wheel) / max(1e-4, span), -1.0, 1.0) * math.pi * 0.5)) ** 0.55
         return wing_crest * (0.50 + 0.50 * peak)
+
+    if police_wings:
+        BODY.wing_zone = (wing_z0, wing_z1, wing_x_at)
 
     def tub_lid_y(x, z):
         """Height of the tub's lid at (x, z) as the loft actually builds it. Over the sinking tail the loft's band
@@ -9246,6 +9262,9 @@ def build_onebox(bus_style=True):
         span = (wing_z1 - z_front_wheel) if z > z_front_wheel else (z_front_wheel - wing_z0)
         peak = max(0.0, math.cos(clamp((z - z_front_wheel) / max(1e-4, span), -1.0, 1.0) * math.pi * 0.5)) ** 0.55
         return wing_crest * (0.50 + 0.50 * peak)
+
+    if medicar_wings:
+        BODY.wing_zone = (wing_z0, wing_z1, wing_x_at)
 
     stations = [(z, max(0.02, half_at_deck(z) * TUB_NARROW * (1.0 if flatbed else rear_taper(z))),
                  body_bottom, body_top(z))
@@ -11894,6 +11913,13 @@ def bake_plan_uv():
                 if roof_z0 - 1e-3 <= cz <= roof_z1 + 1e-3 and cy >= roof_y - max(0.02, (roof_y - base) * 0.30):
                     on_roof = True
                     break
+        # The bonnet wings (turn 866): outboard of the catwalk valley the section's top is the fender, which the
+        # sprite paints in the body's second colour (the Medicar's red wings either side of the cream bonnet, the
+        # Cop Car's navy ones either side of the pale bonnet); the bonnet's lid and the steep valley wall between
+        # the two are the bonnet's own paint. None of it is the flat roof lacquer the rest of the body wears.
+        wing_valley = wing_crest = None
+        if BODY.wing_zone is not None and BODY.wing_zone[0] <= cz <= BODY.wing_zone[1]:
+            wing_valley, wing_crest = wing_edges(local_half, BODY.wing_zone[2](cz))
         if face[uv_role_layer] == 3:
             role = "plan"
         elif face[uv_role_layer] == 1:
@@ -11908,7 +11934,10 @@ def bake_plan_uv():
                 # Turn 564: the Cop Car too — its sprite's bonnet art (the painted ribs and the windscreen line) read
                 # as a blurred texture smeared over the hood ("czy nie jest oteksturowany"); the police livery stays
                 # the pale top against the dark flank band, and the light bar is the model's own 3D piece.
-                role = "roof"
+                # Turn 866: the fender's top (outboard of the valley) takes the flank's lacquer instead — the
+                # sprite's bonnet rows paint that band the side colour, and with the whole top one lacquer the
+                # wings came out cream and only the valley wall red, the opposite of the art.
+                role = "flank" if (wing_valley is not None and abs(cx) > wing_valley) else "roof"
             elif not flat_roof:
                 # The roof is the sprite's own art (PLAN_ROOF_STYLES): one continuous plan mapping right out to the
                 # edge. The rim band a top face near the edge would otherwise take met the plan at |x| ≈ 0.58 of the
@@ -11929,7 +11958,12 @@ def bake_plan_uv():
                 # of the plan and the flank fades to the same paint, so the plan edge blends instead.
                 role = "plan"
         elif abs(nx) >= abs(nz) and abs(nx) > 0.15:
-            if near_edge:
+            if wing_crest is not None and abs(cx) < wing_crest:
+                # The valley wall: the steep face from the bonnet's edge down to the catwalk beside the fenders.
+                # It is the bonnet's paint (the sprite's cream runs up to the valley), not the flank — the flank
+                # starts at the fender's crest and its outer wall.
+                role = "roof"
+            elif near_edge:
                 role = "flank"
             else:
                 # A sideways face well inside the outline: the sprite has no side to give it there, so it takes the

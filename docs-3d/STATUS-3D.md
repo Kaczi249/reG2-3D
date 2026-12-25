@@ -30613,3 +30613,38 @@ screenshots at (50,95) check out: tiles, relief and specular as before.
 **Not a regression, left alone**: at (90,96) and (90.06,94.06) the player's own ped model is not in the 3D instance
 list at all (no ped instance within 3 cells of the eye, even with the API boom at 3.0) — the game's own sprite
 culling decides that, and the same build draws the ped at 88,96, 89.25, 98.08, 90,100, 95,96 and 50,95.
+
+## Turn 870 — the bonnet wings' paint follows the sprite: fender tops in the flank lacquer, valley wall with the bonnet
+
+**What was wrong.** The Medicar's bonnet read all cream: the fender tops either side of the bonnet (which the
+sprite paints the body's second colour — red on the Medicar, navy on the Cop Car) were the flat roof lacquer, and
+the only red on the bonnet was the steep valley wall *beside* the bonnet — the opposite of the art. The user:
+"te boki błotnika od góry powinny być lakierowane na czerwono, a boki po bokach głównej maski już na kremowo, nie
+wiem czy to kwestia modelu czy naszej biblioteki" — the sprite was right, the model's uv roles were the problem.
+
+Where the split comes from (checked against the sprite, not guessed): the Medicar's art (64 x 190, sprite 29) paints
+the bonnet rows as a cream strip down the middle — columns 10..53, 0.62–0.69 of the half width — with a red band
+outside it on both sides (columns 0..9 and 54..63, solid 'R' in every bonnet row 134..186); the Cop Car's sprite
+(64 x 126, sprite 11) draws the same layout in navy outside and pale blue inside. The valley of the 3D wing
+(`x_edge`, the lid edge) sits on that boundary: 0.58 of the half width at the cowl, 0.42 at the nose.
+
+**The change** (`tools/models/blender/build_car.py`):
+
+* `wing_edges(half, x_edge_frac)` (new, beside `wing_top_section`): the wing's two x landmarks of one ring — the
+  catwalk valley `x_edge` and the fender crest `x_crest` — read by both the geometry and the paint.
+* `BodyState.wing_zone` (reset with the rest of the build state): `(wing_z0, wing_z1, wing_x_at)` recorded by the
+  Medicar's `build_onebox` and the 1950s Cop Car's `build_threebox` where they build their wing rings.
+* `bake_plan_uv()`: inside that zone a top face (ny > 0.7) outboard of the valley takes role **flank** (the sheet's
+  side-segment lacquer — the sprite's red / navy band) instead of **roof** (the flat top colour); inboard stays
+  roof. A sideways face (|nx| ≥ |nz|) in the zone inboard of the crest is the **valley wall** — the bonnet's own
+  paint, not the flank — and takes roof: it was the red strip beside the bonnet that should have been cream.
+
+**Measured.** Geometry untouched: the triangle soup of car_034 (7 749 triangles) and car_012 (7 856) is identical
+to the committed models — only the uv of the paint faces changed (Medicar 34: the shelf faces from |x| 0.55–0.60 of
+the half width out to the crest now read the flank panel, the valley wall face at 0.51–0.55 the roof panel; Cop Car
+12 likewise). Fleet rebuild 83/83, only 34 and 12 differ from HEAD. `carcheck --all` **83 / 0**, plan 34 0.9236,
+12 0.9609 (unchanged); `audit --intersect` 30, `--overlaps` 373, `--doubles` 0 (unchanged); slivers 34 174 / 12 353
+(unchanged — the mesh is the same). Hidden run: `[models3d] 139 models, 748 581 triangles, 0 failed`; in-game test
+stand (`REG2_3D_TESTCAR=34 REG2_3D_TESTSKIN=29`, and 12 with skin 11) from a three-quarter view and the audit
+`topdown` camera: cream bonnet with red wings either side, valley wall cream, the Cop Car's bonnet pale with navy
+wings — the sprite's own bonnet layout.

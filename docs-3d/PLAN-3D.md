@@ -3014,3 +3014,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   kamera: `kCameraDistance` 0.78 -> 0.74, na piechotę `kFootPitchRaise` +0.04 (oko 0.507 -> 0.475), w aucie boom
   1.72 -> 1.63; świat: tekstury batchy w tablicach zamiast `std::map` na batch w każdym przebiegu (world 0.36–0.43
   -> 0.26–0.29 ms, 0.19 ms/3690 batchy; fps 140 -> 218 przy vsync off).
+- 870: lakier skrzydeł maski wg sprite'a — `wing_edges()` (dolina `x_edge` + grzbiet `x_crest`) i
+  `BodyState.wing_zone` zapisywane przez Medicara (34) i Cop Cara (12); `bake_plan_uv()` daje górnym twarzom na
+  zewnątrz doliny rolę `flank` (lakiier boku — czerwony/navy pas sprite'a), a ścianie doliny przy masce rolę `roof`
+  (kremowe). Geometria bez zmian (ta sama liczba trójkątów), carcheck 83/0, plan 0.9236 / 0.9609, audyty bez zmian.
