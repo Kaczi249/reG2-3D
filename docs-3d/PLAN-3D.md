@@ -2995,3 +2995,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   ≥ 35 % szerokości nadwozia) traci bit detalu i dostaje lakier panelu; detal 58 442 -> 54 033 (-4 409, 21 aut).
   Odrzucone: ignorowanie każdego piksela klasy szkła (7 146 px) — model czyta szare elementy (kołowrót Fire Trucka
   104 px / 29 %, kratki vanów) jako szkło i lakier wychodził w kropki.
+- 867: R6 zmierzone i odrzucone (wpis w CARS-PLAN): „sztywny koniec" w `fit_sprite_bounds` daje detalom pełną
+  głębokość (grill 12.9 -> 24.8 mm, `--slivers` 20 220) ale zwęża nos na 45/83 autach (pierwsza stacja: 78
+  174 -> 125 mm wobec 173 sztuki), plan 0.9574 -> 0.9564; klamrowanie osi koła (45: 0.9723 -> 0.9580,
+  7: 0.9694 -> 0.9509). Kod bez zmian.

@@ -213,6 +213,14 @@ Zostało (kolejność wg wartości):
   ściskane inaczej niż kadłub **cięły lakier**: `--intersect` 58 → **kilka tysięcy** par (car_000 363, 004 677,
   023 836). Wniosek: R6 to nie zmiana `fit`, tylko przesadzenie detali na styk stopy przy budowie (i wtedy
   `keep_z = 1.0`).
+  **Próby w t867 (obie odrzucone, wpis w dzienniku)**: (A) „sztywny koniec" — rampa Z o nachyleniu ≥ 0.5, a
+  wszystko za płaszczyzną końca przesuwane sztywno o `p`: detale odzyskują głębokość (grill 12.9 → 24.8 mm, domek
+  lampy 8.1 → 15.7 mm), `--slivers` 20 493 → 20 220, ale czapka kadłuba (wiersz 0 sztuki) wjeżdża na pierwszą
+  stację: **45/83 aut traci > 5 mm półszerokości** tam (78: 174 → 125 wobec 173 sztuki), plan 0.9574 → 0.9564;
+  (B) klamrowanie osi koła (`|z_axle| ≤ half − WHEEL_RADIUS`): koło 45 okrąglejsze 0.598 → 0.823, ale plan
+  45: 0.9723 → 0.9580, 7: 0.9694 → 0.9509. **Zostaje:** detale końca budowane do szerokości sylwetki na swoich
+  wierszach (zderzak 78: 0.667 szerokości ciała wobec 0.92 sylwetki na wierszu 3.7) albo kadłub kończony otwarty
+  z twarzą końca z samych detali — wtedy dopiero `keep_z = 1.0`.
 - **R7 — `hood_catwalk` dla dwukolorowych masek** (gradient RGB zamiast ciemnego rowka — 12 pontoonów;
   pomiar wymaga atlasów).
 - **R8 — `nose_warp_z`** (cofnięcie błotników w Z: `loft(warp_z=…)` wyłącza cięcie łuków, trzeba to rozdzielić).
@@ -12828,3 +12836,58 @@ odpadają na progach `add_measured_details` (profil < 2 wiersze, lampa w tle, li
 `--overlaps` **373** (bez zmian), `--slivers` 20 501 → **20 493**, `--doubles` **0**, `test_build_car` 39 ok +
 `non-manifold 12` (car_001, sprzed zmiany). Flota 546 640 → **546 584 tri** (−56), 450 747 → **450 647 vert**
 (−100). Arkusz 006: dach i skrzynia gładkie, bez chromowanych płyt.
+
+### Turn 867 — R6: koniec karoserii w stopie — trzy warianty zmierzone, wszystkie odrzucone
+
+**Co miało być (R6).** `fit_sprite_bounds` (t818) trzyma model w stopie sprite'a, ściskając zewnętrzne 8 % każdej
+połowy długości (`keep_z = 0.92`, pas ~4 cm): dziś `k = 0.52` na większości aut (car 12: `lim` 0.4528, cap 0.4922,
+amax 0.5286 → 0.52) — i tym samym **ściska też detale końca**: płyta grilla i pręty traciły połowę głębokości,
+soczewka lampy domku połowę wypukłości. Pomiar przed `fit` (sonda `_fitdump_probe` w worktree, 83 auta, wszystkie
+materiały; klasy w mm):
+
+| klasa | aut | przód średnio | przód max (auto) | tył średnio | tył max (auto) |
+|---|---|---|---|---|---|
+| `car_trim` | 74 | 15.6 | 55.5 (6, pociągi 59/60/61/65) | 6.6 | 55.5 (6) |
+| `car_chrome` | 58 | 17.1 | 48.8 (34) | 7.7 | 52.0 (17) |
+| `car_lamp` | 79 | 30.6 | 35.4 (55) | 13.5 | 31.7 (41) |
+| `car_lamp_rear` | 76 | — | — | 17.7 | 34.7 (41) |
+| `car_bumper` | 73 | 29.8 | 31.3 (0) | 16.4 | 22.4 (40) |
+| `car_tyre` | 2 (7, 45) | 41.9 / 44.9 | | — | — |
+| `car_paint` | 2 (41) | — | — | 26.0 | 26.2 |
+| `car_glass` | 13 | 1.0 | 6.5 (59) | 8.6 | 10.5 (23) |
+
+Na auto (max po klasach): przód średnio **33.0 mm** (mediana 31.3, p90 41.9, max 55.5), tył **21.9 mm** (mediana
+20.2, p90 33.7, max 55.5). To jest ten pas, który dziś `fit` ściska.
+
+**Wariant A — „sztywny koniec" (odrzucony).** W `fit_sprite_bounds` oś Z dostaje rampę, której nachylenie nie
+spada poniżej `FIT_BAND_SLOPE = 0.5` (pas `band = min(half, max(half·(1−keep), p/(1−slope)))`), a wszystko, co stoi
+**za płaszczyzną końca** (`|y| > half`), jest przesuwane **sztywno** o `p` — nie ściskane. Efekt jest zamierzony:
+detal odzyskuje głębokość (car 12: płyta grilla z prętami `car_chrome` 12.9 → **24.8 mm** głębokości, wyspa lampy
+8.1 → **15.7 mm**, wskaźnik 3.5 → **6.7 mm**), `--slivers` **20 493 → 20 220** (−273), `--intersect` bez zmian
+(30 par, 17: 8, 22: 14, 30: 8), `--overlaps` 373 → 374, `--doubles` **0**, tris bez zmian (przesunięcie, nie
+geometria). **Ale** `p` (3.1–5.6 cm) to ~jeden skok stacji (25 stacji na długość → 2.9–5.6 cm), więc czapka
+kadłuba — której szerokość to wiersz 0 sztuki, 0.131 m na Wreck 6 — wjeżdża na pierwszą stację za nosem. Na
+pierwszej stacji stoi wtedy **tylko detal końca**, a ten jest węższy od sylwetki sztuki (przedni zderzak 78: pół
+szerokości 0.125 m wobec 0.173 m sylwetki na tym wierszu):
+
+- `carcheck` 83 / 0, plan średnio 0.9574 → **0.9564** (−0.0010), min 52: 0.9048 → 0.9043, max 14: 0.9887 bez zmian;
+  najgorsze: 78 Wreck 6 **−0.0108**, 45 −0.0086, 36 −0.0078, 5 −0.0076, 60 −0.0052; poprawiły się 83 (+0.0044),
+  13 (+0.0029), 6 (+0.0017);
+- **45 z 83 aut traci > 5 mm półszerokości na pierwszej stacji** (średnio najgorszy spadek −12.8 mm): 78 174 → 125
+  (sztuka 173), 6 309 → 234 (272), 5 221 → 175 (222), 47/48 209 → 165 (188), 45 197 → 158 (208).
+
+To nie jest błąd metryki — sylwetka nosa naprawdę się zwęża. **Odrzucone.**
+
+**Wariant B — klamrowanie osi koła (odrzucony).** Przy okazji wyszło, że `fit` ściska **koła** aut, których oś
+z tabeli stoi przy samym końcu: Spritzer 45 ma przednie koło spłaszczone w Z do **0.598** promienia (obrys koła
+0.0381 przy promieniu 0.0636), Box Truck 7 do 0.813. `z_front_wheel = max(z_front_wheel, −(half − WHEEL_RADIUS))`
+(i symetrycznie tył) daje okrągłość 0.823 / 0.904, ale oś cofa się o 4.8 / 4.2 cm i zjada sylwetkę w planie:
+**45: 0.9723 → 0.9580 (−0.0143)**, **7: 0.9694 → 0.9509 (−0.0185)**; reszta aut bez zmian, `--doors` czysto.
+Źródło jest wyżej: tabela gry dla 45 stawia oś 1.6 cm za nosem, a własny blob sztuki leży na wierszu 5.5
+(z −0.394), przy `WHEEL_RADIUS` 0.0636 dwa razy większym niż widoczny blob sztuki (0.032). **Odrzucone.**
+
+**Wniosek dla następnej próby.** Różdżką nie da się: czapka kadłuba *jest* wierszem 0 sztuki, a detale stoją na
+niej. Albo (a) detale końca budowane do **szerokości sylwetki** na swoich wierszach (zderzak 78 to 0.667
+szerokości ciała wobec 0.92 sylwetki na wierszu 3.7), albo (b) kadłub kończy się otwarty, a twarz końca zamykają
+same detale (płyta grilla, zderzak, domki lamp) — dopiero wtedy `keep_z = 1.0` ma sens i koła przestają być
+ściskane.

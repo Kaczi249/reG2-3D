@@ -30492,3 +30492,17 @@ pixels the mask missed. The gate leaves them as art.
 **Open**: the ignored area carries the panel's lacquer; under a canopy's dome pane that reads as darkened body
 paint. If the user wants the flat glass tint (the sprite's glass colour) there instead, it is a reserved label in
 `mLabel` plus a `ColourAt` branch — measured next to the current result.
+
+## Turn 867 — R6 (koniec karoserii w stopie) zmierzone i odrzucone: trzy warianty, żaden nie przechodzi bez zwężenia nosa
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `fit_sprite_bounds` trzyma model w stopie, ściskając zewnętrzne 8 %
+każdej połowy długości (`k = 0.52` na car 12) — i razem z kadłubem ściska detale końca. Sonda przed `fit` na 83
+autach: przód średnio **33.0 mm** ponad stopę (mediana 31.3, max 55.5 — pociągi), tył **21.9 mm**; kto wychodzi:
+`car_lamp` 79 aut (3.1 cm), `car_lamp_rear` 76 (1.8 cm), `car_bumper` 73 (3.0 cm), `car_trim` 74 (do 5.6 cm),
+`car_chrome` 58 (do 5.2 cm), `car_tyre` 2 (4.2/4.5 cm), `car_glass` 13 (1.0 cm). Wariant A „sztywny koniec" (rampa
+Z o nachyleniu ≥ 0.5, wszystko za płaszczyzną końca przesuwane sztywno): detale odzyskują głębokość (grill 12.9 →
+24.8 mm, domek lampy 8.1 → 15.7 mm), `--slivers` 20 493 → 20 220, `--intersect` 30 bez zmian, ale czapka kadłuba
+(wiersz 0 sztuki) wjeżdża na pierwszą stację: **45/83 aut traci > 5 mm półszerokości** tam (Wreck 6: 174 → 125 mm
+wobec 173 mm sylwetki), plan 0.9574 → 0.9564. Wariant B (klamrowanie osi koła): koło Spritzer 45 okrąglejsze 0.598
+→ 0.823, ale plan 45: 0.9723 → 0.9580, 7: 0.9694 → 0.9509. Kod wrócił do HEAD; zostaje zadanie: detale końca
+budowane do szerokości sylwetki na swoich wierszach albo kadłub kończony otwarty.
