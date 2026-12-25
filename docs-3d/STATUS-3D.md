@@ -28523,3 +28523,43 @@ emitter, the smg its barrel nut — all not green. Pickups: the same builder run
 `218` (the pickups of the weapons that changed) with the green paint and the smaller cell size of turn 745 untouched.
 Evidence sheet `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png` (per weapon: icon, HEAD overlay, NEW overlay; green
 = both, blue = icon only, red = model only); the Gemini pack's `04_build_weapon.py` and `00_README.md` refreshed.
+
+## Turn 809 — runtime car livery: the detail pixels are no longer smeared (the blur follows the scan's paint map, thick bands are completed, the lacquer stops at the detail's texel)
+
+**What was wrong** (the user: "gdzie niegdzie jeszcze pozostają jakieś rozmazane piksele które psują efekt"). Three
+things in the sheet's art pipeline softened the details turn 805 had just found:
+
+1. `BuildCarSheet` ran `BlurPaintTextureMasked` with the **old class map** (`mClassSource`, green = paint) even in
+   livery mode. The class map is colour-based and calls the art's seams, ribs and hatch rings *paint* (they are
+   shades of the paint), so every detail pixel got a Gaussian blur of `PaintBlurSigma × scale` before
+   `SharpenDetail` — an unsharp mask cannot restore a blurred line, it only sharpens the smear.
+2. The ridge test only looked at the pair one pixel away (`reach 1`), so a band two or three pixels wide — the
+   Tanker's hatch rings — passed only on its rim: half the ring was detail and half was lacquered, which read as
+   broken smudges on the tank.
+3. The lacquer/detail transition blended the bilinear paint weight over a whole source pixel
+   (`SheetSmooth(0.35, 0.65, paintW)`), so every detail edge carried a half-lacquer halo about one sprite pixel
+   wide (8 sheet texels at scale 8).
+
+**Fix**:
+- `port/3D/models3d_draw.cpp`, `BuildCarSheet`: in livery mode the blur mask is the scan's own paint map
+  (`e.mLivery.mPaint`), so lacquer-covered texels still blur (they are replaced by the flat colour anyway) and
+  every detail texel keeps its crisp Lanczos pixels; the old class map stays for the non-livery path.
+- `port/3D/car_livery.cpp`, `Analyze`: the ridge test is two passes — reach 1 with pair agreement 0.7 and
+  threshold `max(0.05, 0.12·mean)` as before, then a **reach-2 pass** (pair agreement 0.35, threshold
+  `max(0.05, 0.16·mean)`) that marks bands 2–3 px wide. The stricter second pass completes the Tanker's rings
+  without turning a corrugated Container's dither into detail (that was the trial with unconditional reach 2:
+  the Container came out as noise — 42 % with the stricter thresholds, 60 %+ unconditional).
+- `BuildCarSheet` plan lacquer: with the livery library the blend is `SheetSmooth(0.45, 0.55)` — the lacquer stops
+  at the detail's own texel edge; the old path keeps 0.35..0.65. `tools/audit/car_livery_fleet.py`'s preview
+  mirrors it.
+
+**Measured.** Fleet sweep of the 111 car sprite indices with the new build: **segment counts unchanged** (67 one
+segment, 9 two, 1 three); detail share median **31.4 % → 35.6 %**, lacquer 61.7 % → 57.5 % median. Biggest gains:
+Van 61 26 % → 39 %, Train 53 22.8 % → 33 %, Box Truck 7 28 % → 37.8 %, Container 59 32.1 % → 41.6 %, Jefferson 25
+24.6 % → 33.7 %, Train Cab 54 19.4 % → 27.6 %, Arachnid 38 35 % → 43.1 %, Jagular XK 75 17.2 % → 25.3 %, Z-Type 63
+18.8 % → 26.8 %, SWAT Van 46 26.6 % → 34.1 %, B-Type 44 27.6 % → 35.1 %, Benson 30 18 % → 25.3 %.
+
+**In game** (`REG2_3D_TESTMODEL=1`, top-down camera, hour 12): Tanker 55/49 shows both hatch rings complete and the
+box seam crisp on the tank; Container 65/59 its corrugation; Taxi 56/50 the checker; Fire Truck 17/15 the deck;
+the plan sheet of the Tanker (`REG2_3D_CARSHEETDBG`) shows the rings as closed circles with no halo around the seams.
+A plain hidden run (no test model, 4169 frames) starts and quits clean.

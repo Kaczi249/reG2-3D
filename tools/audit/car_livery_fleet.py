@@ -85,7 +85,7 @@ def lacquer_preview(d):
     lum = 0.299 * img[..., 0] + 0.587 * img[..., 1] + 0.114 * img[..., 2]
     seg_lum = np.maximum(1.0, 0.299 * seg[..., 0] + 0.587 * seg[..., 1] + 0.114 * seg[..., 2])
     scale = np.clip(lum / seg_lum, 0.84, 1.16)[..., None]
-    k = smoothstep(0.35, 0.65, d['paint'].astype(np.float32) / 255.0)[..., None]
+    k = smoothstep(0.45, 0.55, d['paint'].astype(np.float32) / 255.0)[..., None]
     out = img.copy()
     out[..., :3] = img[..., :3] * (1.0 - k) + np.clip(seg * scale, 0.0, 255.0) * k
     return out

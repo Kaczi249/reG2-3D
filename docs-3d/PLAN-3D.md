@@ -2619,3 +2619,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   wpn_4/5 (13 mm w kanale dłoni), wpn_10, skos chwytu wpn_8. Zdrowie jak w HEAD (0 otwartych / 0 odwróconych /
   0 zdegenerowanych, max 892/900 trójkątów, luki SUPPORT 0.06–1.95 mm), w grze 139 modeli / 0 błędów;
   `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png` (HEAD | NEW).
+- 809: lakier pojazdów — koniec rozmazanych pikseli: blur w `BuildCarSheet` maskowany mapą farby skanera (nie
+  starą mapą klas, która nazywa szwy farbą), pass grzbietów w dwóch krokach (reach 1, potem stricter reach 2 na
+  pasma 2–3 px — pierścienie tankera domknięte, kontener bez szumu), przejście lakier/detal w trybie livery
+  zawężone do `SheetSmooth(0.45, 0.55)`. Skan floty: segmenty bez zmian (67/9/1), detal mediana 31.4 → 35.6%;
+  van 26→39%, pociąg 22.8→33%, kontener 32.1→41.6%.

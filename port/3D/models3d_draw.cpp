@@ -6660,11 +6660,26 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     const bool haveClass = e.mClassSource.size() == e.mSource.size();
     std::vector<unsigned int> scaled;
     UpscaleLanczos(cleanArt.data(), e.mSourceW, e.mSourceH, scaleUsed, &scaled);
-    // The lacquer blur belongs to the paint only: masked by the analyser's paint weight (G), the dark outline,
-    // windows, stripes and lamps keep their sharp Lanczos edges instead of smearing into the panel.
-    if (haveClass)
+    // The lacquer blur belongs to the lacquer only: masked by the paint weight, the dark outline, windows, stripes
+    // and lamps keep their sharp Lanczos edges instead of smearing into the panel. With the livery library the mask
+    // is the scan's own paint map, not the old class map: the class map calls the art's seams and ribs paint (they
+    // are shades of the paint), so masking with it blurred every detail line the scan had just marked — the sheet's
+    // rings and seams came out smeared (turn 806). Lacquer-covered texels still blur (they are replaced by the flat
+    // colour anyway); every detail texel now keeps its crisp upscaled pixels and is sharpened on top.
+    std::vector<unsigned int> liveryBlurMask;
+    const std::vector<unsigned int>* pBlurMask = haveClass ? &e.mClassSource : nullptr;
+    if (useLivery && e.mLivery.mPaint.size() == e.mSource.size())
     {
-        BlurPaintTextureMasked(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed, e.mClassSource, e.mSourceW,
+        liveryBlurMask.assign(e.mSource.size(), 0u);
+        for (size_t at = 0; at < liveryBlurMask.size(); at++)
+        {
+            liveryBlurMask[at] = (static_cast<unsigned int>(e.mLivery.mPaint[at]) << 8) | 0xFF000000u;
+        }
+        pBlurMask = &liveryBlurMask;
+    }
+    if (pBlurMask)
+    {
+        BlurPaintTextureMasked(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed, *pBlurMask, e.mSourceW,
                                e.mSourceH, scaleUsed, PaintBlurSigma() * static_cast<float>(scaleUsed));
     }
     else
@@ -6765,7 +6780,11 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
                     const float ratio = lum / (useLivery ? segLum : paintLum);
                     if (sPlanLacquer)
                     {
-                        const float k = SheetSmooth(0.35f, 0.65f, paintW / 255.0f);
+                        // Turn 807: with the livery library the lacquer stops at the detail's own texel edge
+                        // (0.45..0.55) instead of fading over a whole source pixel (0.35..0.65): that fade put a
+                        // half-lacquer halo around every seam, rib and lamp, which magnified into soft edges.
+                        const float k = useLivery ? SheetSmooth(0.45f, 0.55f, paintW / 255.0f)
+                                                  : SheetSmooth(0.35f, 0.65f, paintW / 255.0f);
                         const float s = SheetClamp(ratio, 0.84f, 1.16f);
                         const float lac[3] = {segRgb[0] * s, segRgb[1] * s, segRgb[2] * s};
                         texel = SheetMix(texel, SheetPack(lac), k);

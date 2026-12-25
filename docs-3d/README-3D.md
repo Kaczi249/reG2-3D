@@ -8014,3 +8014,14 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
 `assets/models/objects/obj_{200,201,202,203,206,207,208,209,218}.glb`. Side-silhouette IoU against the HUD icons
 `user_085..095` (builder mm/px, SCALE 0.72, 16 px pad): 0.829/0.803/0.861/0.780/0.641/0.680/0.818/0.853/0.872/0.720 →
 0.923/0.837/0.884/0.863/0.641/0.680/0.857/0.937/0.889/0.908. Sheet: `/mnt/Storage/Games/GTA 2/tmp/weapon_icon_fit.png`.
+
+### Turn 809 — crisp details: the blur mask, thick band ridges, the lacquer/detail edge
+
+- In livery mode the sheet's paint blur is masked by the **livery scan's paint map** (`mLivery.mPaint`), not the old
+  class map: seams, ribs and rings (which the class map calls paint, being shades of the paint) are no longer
+  blurred before `SharpenDetail`.
+- The ridge pass in `car_livery.cpp` is two-stage: reach 1 (pair agreement 0.7, threshold `max(0.05, 0.12·mean)`)
+  then reach 2 (pair agreement 0.35, threshold `max(0.05, 0.16·mean)`) for bands 2–3 px wide (hatch rings, thick
+  seams).
+- The plan lacquer's paint weight blend is `SheetSmooth(0.45, 0.55)` with the livery library (the lacquer stops at
+  the detail's texel edge) — the old path keeps 0.35..0.65. The fleet tool's preview matches.

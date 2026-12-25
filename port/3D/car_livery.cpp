@@ -1040,78 +1040,102 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
     // would lacquer them flat. A ridge test marks them: the pixel differs from the symmetric pair of its
     // neighbours while that pair agrees with itself, and the run of such pixels is at least a few pixels long
     // (shorter runs are the palette's dither, which stays paint so the panel remains even). Only interior paint
-    // pixels take part, so the border against glass, trim and the outline does not read as a seam.
+    // pixels take part, so the border against glass, trim and the outline does not read as a seam. A second,
+    // stricter pass at reach 2 grows the marked lines into bands two or three pixels wide (the Tanker's hatch
+    // ring, a thick seam) without turning the whole dithered art of a Container into detail.
     {
         std::vector<unsigned char> ridge(count, 0);
+        const auto interiorPaint = [&](int x, int y) -> bool {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if (out.mLabel[at] >= segmentCount)
+            {
+                return false;
+            }
+            int paintNeighbours = 0;
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dy == 0)
+                    {
+                        continue;
+                    }
+                    const size_t nb =
+                        static_cast<size_t>(y + dy) * static_cast<size_t>(w) + static_cast<size_t>(x + dx);
+                    if (out.mLabel[nb] < segmentCount)
+                    {
+                        paintNeighbours++;
+                    }
+                }
+            }
+            return paintNeighbours >= 7;
+        };
+        // Whether the pixel at (x, y) is a ridge across the given reach: a pair of paint pixels `reach` steps away
+        // on both sides, agreeing with each other (pairAgree of their difference) and both brighter or both darker
+        // than the pixel itself.
+        const auto ridgeAcross = [&](int x, int y, int reach, float pairAgree, float relThreshold) -> bool {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            const float probe = Luma(Channel01(pixels[at], 0), Channel01(pixels[at], 1), Channel01(pixels[at], 2));
+            static const int kAxis[4][2] = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
+            for (int a = 0; a < 4; a++)
+            {
+                const int dx = kAxis[a][0], dy = kAxis[a][1];
+                const size_t atA = static_cast<size_t>(y - dy * reach) * static_cast<size_t>(w) +
+                                   static_cast<size_t>(x - dx * reach);
+                const size_t atB = static_cast<size_t>(y + dy * reach) * static_cast<size_t>(w) +
+                                   static_cast<size_t>(x + dx * reach);
+                if (out.mLabel[atA] >= segmentCount || out.mLabel[atB] >= segmentCount)
+                {
+                    continue;
+                }
+                const float la =
+                    Luma(Channel01(pixels[atA], 0), Channel01(pixels[atA], 1), Channel01(pixels[atA], 2));
+                const float lb =
+                    Luma(Channel01(pixels[atB], 0), Channel01(pixels[atB], 1), Channel01(pixels[atB], 2));
+                const float mean = 0.5f * (la + lb);
+                const float dev = std::fabs(probe - mean);
+                if (dev <= std::max(0.05f, relThreshold * mean) || std::fabs(la - lb) > pairAgree * dev)
+                {
+                    continue;
+                }
+                if ((la - probe) * (lb - probe) <= 0.0f)
+                {
+                    continue;
+                }
+                return true;
+            }
+            return false;
+        };
         for (int y = 1; y < h - 1; y++)
         {
             for (int x = 1; x < w - 1; x++)
             {
-                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-                const int own = out.mLabel[at];
-                if (own >= segmentCount)
+                if (interiorPaint(x, y) && ridgeAcross(x, y, 1, 0.7f, 0.12f))
                 {
-                    continue;
-                }
-                int paintNeighbours = 0;
-                for (int dy = -1; dy <= 1; dy++)
-                {
-                    for (int dx = -1; dx <= 1; dx++)
-                    {
-                        if (dx == 0 && dy == 0)
-                        {
-                            continue;
-                        }
-                        const size_t nb = static_cast<size_t>(y + dy) * static_cast<size_t>(w) +
-                                          static_cast<size_t>(x + dx);
-                        if (out.mLabel[nb] < segmentCount)
-                        {
-                            paintNeighbours++;
-                        }
-                    }
-                }
-                if (paintNeighbours < 7)
-                {
-                    continue;
-                }
-                const float probe = Luma(Channel01(pixels[at], 0), Channel01(pixels[at], 1),
-                                         Channel01(pixels[at], 2));
-                static const int kAxis[4][2] = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
-                bool isRidge = false;
-                for (int a = 0; a < 4 && !isRidge; a++)
-                {
-                    const int dx = kAxis[a][0], dy = kAxis[a][1];
-                    const size_t atA = static_cast<size_t>(y - dy) * static_cast<size_t>(w) +
-                                       static_cast<size_t>(x - dx);
-                    const size_t atB = static_cast<size_t>(y + dy) * static_cast<size_t>(w) +
-                                       static_cast<size_t>(x + dx);
-                    if (out.mLabel[atA] >= segmentCount || out.mLabel[atB] >= segmentCount)
-                    {
-                        continue;
-                    }
-                    const float la = Luma(Channel01(pixels[atA], 0), Channel01(pixels[atA], 1),
-                                          Channel01(pixels[atA], 2));
-                    const float lb = Luma(Channel01(pixels[atB], 0), Channel01(pixels[atB], 1),
-                                          Channel01(pixels[atB], 2));
-                    const float mean = 0.5f * (la + lb);
-                    const float dev = std::fabs(probe - mean);
-                    const float threshold = std::max(0.05f, 0.12f * mean);
-                    if (dev <= threshold || std::fabs(la - lb) > 0.7f * dev)
-                    {
-                        continue;
-                    }
-                    if ((la - probe) * (lb - probe) <= 0.0f)
-                    {
-                        continue;
-                    }
-                    isRidge = true;
-                }
-                if (isRidge)
-                {
-                    ridge[at] = 1;
+                    ridge[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = 1;
                 }
             }
         }
+        // Second pass: a band two or three pixels wide (the Tanker's hatch ring, a thick seam). Its two walls agree
+        // closely and the band stands out of the panel more strongly than the dither noise of a corrugated
+        // Container does, so the threshold is higher here.
+        std::vector<unsigned char> thick = ridge;
+        for (int y = 2; y < h - 2; y++)
+        {
+            for (int x = 2; x < w - 2; x++)
+            {
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                if (ridge[at])
+                {
+                    continue;
+                }
+                if (interiorPaint(x, y) && ridgeAcross(x, y, 2, 0.35f, 0.16f))
+                {
+                    thick[at] = 1;
+                }
+            }
+        }
+        ridge.swap(thick);
         // Connected components over the candidate pixels: a seam is a run, a dither speck is one or two pixels.
         constexpr int kRidgeMinPixels = 5;
         std::vector<int> stack;
