@@ -185,7 +185,13 @@ const float kHeadlampClear = 0.10f;
 const float kDefaultPitch = -0.06f;
 // Turn 869: radians the on-foot camera's own pitch is raised (the view looks less down: the eye sits lower), applied
 // in BuildCamera on foot only — the vehicle chase view keeps its own pitch.
-const float kFootPitchRaise = 0.04f;
+// turn 899: closer and lower again on foot (user: "przybliżyć i obniżyć kamerę dla gracza"): the on-foot boom is
+// kFootBoomScale × the boom (0.74 → 0.62, ~16 % closer — the vehicle boom keeps its own 2.2 / 2.7 scale, untouched)
+// and the pitch raise goes 0.04 → 0.13 (the foot view pitch −0.02 → +0.07, the eye 0.475 → ~0.415 cells over the
+// ground: at his shoulder instead of over his head). A slight look up from a low eye — the console third-person
+// framing of the era.
+const float kFootPitchRaise = 0.13f;
+const float kFootBoomScale = 0.84f;
 const float kMinPitch = -0.95f;
 const float kMaxPitch = 0.85f;
 // Where the camera aims on the body: its head. It was 0.5 — ten centimetres above the head of a 0.40-tall body — and
@@ -2608,6 +2614,13 @@ static float YawDelta(float to, float from)
     return d;
 }
 
+// turn 899: the views the on-foot camera framing belongs to — the 3D view walking, not in a vehicle or a tank, not
+// the top-down ones and not a script's own camera (the API's yaw/pitch/dist stay exact).
+bool FootView()
+{
+    return sTppOn && !sInVehicle && !sInTank && !sTopDownAudit && !sApiCamera && !sTopDownGamePose;
+}
+
 void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspect)
 {
     // The pitch offset the boom's fit works with (see BestBoomPitch): kept across frames so the camera eases out of
@@ -2646,16 +2659,17 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
     }
     const float viewYaw = sViewYaw;
     // Turn 869: on foot the camera sits a little lower — the pitch is raised by kFootPitchRaise (the eye closer to
-    // the focus height instead of above the head); the chase view in a car keeps the player's own pitch.
-    const bool footView = sTppOn && !sInVehicle && !sInTank && !sTopDownAudit && !sApiCamera && !sTopDownGamePose;
+    // the focus height instead of above the head); the chase view in a car keeps the player's own pitch. turn 899:
+    // the on-foot boom is kFootBoomScale × the boom (see the constants).
+    const bool footView = FootView();
     float pitch = sViewPitch + (sInTank ? kTankPitch : 0.0f) + (footView ? kFootPitchRaise : 0.0f);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE and, in a car, DISTANCE AT SPEED lengthen the boom
     // reG2-3D (turn 779): the aim camera (sAimCam): the boom shortens and the lens narrows with it, so the character
     // keeps its size on the screen while the street comes closer. Top-down views and the audit camera keep their own
     // lens and boom.
     const float aimK = sTppOn && !sTopDownAudit ? sAimCam : 0.0f;
-    const float wanted =
-        sDistance * sDistanceScale * PortCameraExtras::BoomScale(sChaseSpeed) * (1.0f - kAimBoomDolly * aimK);
+    const float wanted = sDistance * sDistanceScale * (footView ? kFootBoomScale : 1.0f) *
+        PortCameraExtras::BoomScale(sChaseSpeed) * (1.0f - kAimBoomDolly * aimK);
     float distance = wanted;
     float cameraLift = 0.0f;
     float yawUsed = viewYaw;
@@ -10792,8 +10806,8 @@ void PresentTpp()
                 LogLine("[camdbg] f %d yaw %.4f pitch %.4f view %.4f yawfit %.4f distance %.3f wanted %.2f eye "
                         "%.3f %.3f %.3f focus %.3f %.3f %.3f bonnet %.2f headroom %.2f\n",
                         sFrameCounter, sViewYaw, asinf(fz), sViewPitch, sYawFit, sCameraDistanceNow,
-                        sDistance * sDistanceScale, camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ, focus.mX,
-                        focus.mY, focus.mZ, sBonnet, CeilingHeadroom(focus));
+                        sDistance * sDistanceScale * (FootView() ? kFootBoomScale : 1.0f), camera.mEye.mX, camera.mEye.mY,
+                        camera.mEye.mZ, focus.mX, focus.mY, focus.mZ, sBonnet, CeilingHeadroom(focus));
             }
         }
     }

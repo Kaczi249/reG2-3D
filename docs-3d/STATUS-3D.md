@@ -1390,3 +1390,26 @@ car, calls `Car::AttachGangIcon(arrow)` so the roof decal can be checked in a hi
 model visible on the car (`before_sheet`/`gang_close` pair); fixed build = the badge only as the roof decal from
 above and from a low view, no model; the map-placed badges (`REG2_3D_TESTOBJ=287,288`) unchanged. Evidence:
 `/mnt/Storage/Games/GTA 2/tmp/gang_icon_roof_before_after.png`.
+
+## Turn 899 — closer and lower on-foot camera (boom 0.74 → 0.62, eye 0.475 → 0.417 above the ground)
+
+- **Date:** 2026-12-25
+- **Area:** renderer
+- **Files:** `port/3D/frame3d.cpp`, `docs-3d/README-3D.md`
+- **Verified:** hidden run (bil, 2560×1440, OPENGL, `REG2_3D_CAMDBG=1`) at (50, 95): `[camdbg] pitch 0.0700 view -0.0600 distance 0.622 wanted 0.62 eye 50.000 94.380 2.417 focus 50.000 95.000 2.460` (was `pitch -0.0200 … distance 0.740 wanted 0.74 eye 50.000 94.260 2.475`); on-foot aim view `distance 0.485 wanted 0.62 eye 49.870 94.516 2.426`; `view 2d` / `view tpp` toggle unchanged
+
+**Problem.** The user asked a second time for the player's camera to be closer and lower (turn 869 had done only 0.78 → 0.74 and a 0.04 pitch raise: the character still stood small and the eye still sat over his head).
+
+**Fix.** `frame3d.cpp`: `kFootPitchRaise` 0.04 → **0.13** (on-foot view pitch −0.02 → +0.07) and a new `kFootBoomScale = 0.84` multiplying the boom on foot only, read through a new `FootView()` helper (TPP, not in a vehicle or a tank, not the top-down views, not a script's own camera) — `wanted = sDistance * sDistanceScale * (footView ? kFootBoomScale : 1) * BoomScale * (1 - kAimBoomDolly * aimK)`. The vehicle boom (× 2.2, tank × 2.7), the aim boom dolly, the top-down views and the API's exact camera are untouched; `[camdbg]`'s `wanted` now prints the on-foot boom too. CAMERA DISTANCE still scales it (60..200 %), so the old framing is ~120 %.
+
+**Measured** (hidden run, `before` = t897 binary, `after` = this build, same spots):
+
+| | before | after |
+|---|---|---|
+| boom (on foot) | 0.740 | 0.622 (−16 %) |
+| view pitch | −0.02 | +0.07 |
+| eye over the ground | 0.475 cells | 0.417 cells |
+| head / feet on screen (projection) | 0.544 / 1.03 | 0.553 / 1.17 |
+| aim view boom | 0.577 | 0.485 |
+
+The character is ~27 % bigger on screen and his head keeps its place just under the crosshair; his feet now leave the bottom of the frame. Evidence: `/mnt/Storage/Games/GTA 2/tmp/footcam_899_before_after.png` (before/after at (53.5, 116.5) and (50, 95)).

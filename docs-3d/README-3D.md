@@ -5052,6 +5052,16 @@ The framing is as in GTA III: **0,63 cells** behind the back, pitch −0,06 rad,
 (chest). The earlier 11 and 6 cells were a bird's-eye view, not TPP — at the map scale (1 cell ≈ 5 m)
 6 cells is ~33 m behind the character.
 
+**Since turn 869, and closer again in turn 899**, the on-foot boom is `kCameraDistance` (0.74) × `kFootBoomScale`
+(0.84) = **0.62 cells**, and the on-foot view pitch is `sPitch` + `kFootPitchRaise` (0.13), so the eye sits 0.417
+cells over the ground (0.475 before turn 869, 0.507 before turn 869's raise) while the head stays just under the
+crosshair (`[camdbg] pitch 0.0700 view -0.0600 distance 0.622 wanted 0.62 eye … 2.417 focus … 2.460`). The vehicle
+boom (`sDistanceScale` 2.2, the tank 2.7) is untouched — the foot factors apply only in `FootView()`: walking in
+the 3D view, not in a vehicle or a tank, not the top-down views and not a script's own camera. With the character
+~27 % bigger on screen his feet leave the bottom of the frame (head at 0.55, feet at 1.17 of the screen height):
+the crosshair owns the centre, so a closer camera can only grow the body downward. CAMERA DISTANCE in the menu still
+scales the boom (`60..200 %`), so the old framing is reachable by setting it to ~120 %.
+
 The in-vehicle camera follows the car (`kChaseFollow`): the game drives the car and the view catches up with its heading, so
 driving is no longer blind. You can look around with the mouse, and the view returns behind the car by itself.
 
@@ -9066,3 +9076,20 @@ the car's life, and `HideSprite` already draws that as the flat roof decal (`Add
 pass no longer stands the badge's model (turn 893) up on the car as well. Badges placed on the map on their own
 still take their model. New switch `REG2_3D_TESTGANG=<1..7>` (see the switch table) hangs a gang's badge over the
 `REG2_3D_TESTNEWCAR` car for a hidden-run check of the decal.
+
+## Turn 899 — the on-foot camera is closer and lower
+
+- **`frame3d.cpp` `kFootPitchRaise` 0.04 → 0.13** (on-foot view pitch −0.02 → +0.07) and a new
+  **`kFootBoomScale = 0.84`**: `wanted = sDistance * sDistanceScale * (footView ? kFootBoomScale : 1) *
+  PortCameraExtras::BoomScale(sChaseSpeed) * (1 - kAimBoomDolly * aimK)`, the helper `FootView()` = `sTppOn` and
+  not in a vehicle or a tank, not the top-down views, not a script's own camera. So the walking boom is
+  0.74 × 0.84 = **0.62 cells** and the eye 0.417 cells over the ground (the focus stays at 0.46 above the feet, so the
+  head keeps its place just under the crosshair). The vehicle boom (0.74 × 2.2, the tank × 2.7), the aim dolly,
+  the top-down views and the API's `yaw/pitch/dist` are unchanged; `[camdbg]`'s `wanted` prints the foot boom too.
+  CAMERA DISTANCE still scales it: ~120 % brings back the previous framing.
+- **Measured** (hidden run, bil, 2560×1440, OPENGL, `REG2_3D_CAMDBG=1`): at (50, 95) `[camdbg] pitch 0.0700 view
+  -0.0600 distance 0.622 wanted 0.62 eye 50.000 94.380 2.417 focus 50.000 95.000 2.460` against
+  `pitch -0.0200 … distance 0.740 wanted 0.74 eye 50.000 94.260 2.475` on the t897 binary; the aim view 0.577 →
+  0.485 (`eye 49.870 94.516 2.426`); on screen the head 0.544 → 0.553 and the feet 1.03 → 1.17 (the character ~27 %
+  bigger, his feet now below the frame — the crosshair holds the centre). Evidence:
+  `/mnt/Storage/Games/GTA 2/tmp/footcam_899_before_after.png`.
