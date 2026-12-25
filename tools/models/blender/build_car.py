@@ -5365,7 +5365,7 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None, skip_
             box((side * (x + 0.003), my, z), (0.006, m_h, m_len), mat)
 
 
-def add_mirror_head(flank, z, y, side, head_w, head_h, material, depth=0.009):
+def add_mirror_head(flank, z, y, side, head_w, head_h, material, depth=0.009, ground=0.0006, skirt=False):
     """A rounded door-mirror housing resting on the flank (turn 871, plan P2). Four rounded-rectangle rings in the
     (z, y) plane stepping out along x, every ring point read off the flank's own width so the head follows the wall
     and its base sits a hair off it — the old head was a box whose inner face floated 1.5 mm off the body, a gap
@@ -5373,8 +5373,11 @@ def add_mirror_head(flank, z, y, side, head_w, head_h, material, depth=0.009):
     outline is what the eye reads, not the facets."""
     # the base plane stands clear of the widest the flank gets over the head's own footprint (a ring point read
     # against the wall point by point cut the paint wherever the wall's chord runs outside the sampled width)
-    base = max(flank(z + dz, y + dy) for dz in (-head_w * 0.5, 0.0, head_w * 0.5)
-               for dy in (-head_h * 0.5, 0.0, head_h * 0.5)) + 0.0006
+    # the widest the flank gets over the head's own footprint, read on a 7 x 5 grid: a 3 x 3 read left the wall's
+    # bend between the samples standing outside the base plane (car_paint/car_trim on the Wreck 9, turn 875)
+    base = max(flank(z + dz, y + dy)
+               for dz in [head_w * (k / 6.0 - 0.5) for k in range(7)]
+               for dy in [head_h * (k / 4.0 - 0.5) for k in range(5)]) + ground
 
     def ring(k, out):
         hw, hh = head_w * 0.5 * k, head_h * 0.5 * k
@@ -5384,6 +5387,10 @@ def add_mirror_head(flank, z, y, side, head_w, head_h, material, depth=0.009):
         return [V((side * (base + out), y + py, z + pz)) for pz, py in shape]
 
     rings = [ring(k, out) for k, out in ((0.86, 0.0), (1.0, depth * 0.42), (0.93, depth * 0.80), (0.60, depth))]
+    if skirt:
+        # a wall foot from the widest point of the flank up to the head's rim: closes the gap under the rim where
+        # the head stands `ground` off the body (over a glass pane, on the pontoon shoulder)
+        rings.insert(0, ring(0.86, -ground + 0.0002))
     for a, b in zip(rings, rings[1:]):
         for i in range(len(a)):
             j = (i + 1) % len(a)
@@ -8803,11 +8810,18 @@ def build_threebox():
         # The narrow hull's cabin wall stands on a tighter rounded shoulder: 2.8 mm clear of it keeps the plaque's
         # skirt off the shoulder faces (car_paint/car_trim on the Taxi Xpress, turn 568).
         mirror_ground = max(mirror_ground, 0.0028)
+    # Turn 875 (plan P2): a rounded mirror head on the cabin's wall instead of the 8 x 7 mm flank tile — the tile
+    # was a hair of trim a top-down sprite draws, and in a three-quarter view the car had no mirror at all.
+    head_w = clamp(length * 0.020, 0.013, 0.022)
+    head_h = max(0.010, width * 0.018)
     mirror_proud = max(0.006, mirror_ground + 0.0025)
+    # The foot down to the wall only where the head stands directly on the paint: over a door glass pane (2.2 mm off
+    # the wall), on the canopy glass (3.0 mm) or on the pontoon shoulder (2.8 mm clear) it would cut it.
+    mirror_skirt = mirror_ground < 0.0015 and style != "wreck"
     for side in (-1.0, 1.0):
-        # A plaque on the cabin's own wall (a box pushed into it cut the wall faces, turn 405).
-        add_flank_plate(mirror_wall, side, mirror_z, 0.008, mirror_y, 0.007, TRIM, proud=mirror_proud,
-                        ground=mirror_ground)
+        add_mirror_head(mirror_wall, mirror_z, mirror_y, side, head_w, head_h, TRIM,
+                        depth=max(0.007, min(0.011, mirror_proud + 0.002)), ground=mirror_ground,
+                        skirt=mirror_skirt)
 
     # Details on the body's surface: rocker trim between the arches, arch lips, side markers and an exhaust.
     rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)

@@ -3044,3 +3044,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   rzut 2D). A/B on/off = szum klatek na 16 widokach (GL i Vulkan). Bilans: 84 z 5 787 batchy mniej (1,5 %),
   koszt siatki 0.045 ms/klatkę — neutralnie; zysk wymaga drobniejszych batchy (bake). Przełączniki:
   `REG2_3D_OCCLUSION=0`, `REG2_3D_NOCLUSTER=1`.
+- 876: P2 lusterka three-box — `add_flank_plate` 8 x 7 mm → `add_mirror_head` (18 x 10 mm, 4 pierścienie, czapka
+  0,60) z `ground = mirror_ground`; stopka tylko na lakierze (nad szybą drzwi cięła: 005/013/035/036/037), podstawa
+  z siatki 7 x 5 (081 zagięcie ściany); 48 modeli, +3 596 tri. carcheck 83/0, plan 0,9574, `--intersect` 30,
+  `--overlaps` 373, `--slivers` 20 502, `--doubles` 0.

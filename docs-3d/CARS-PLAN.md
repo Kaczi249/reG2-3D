@@ -111,6 +111,14 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    (`add_flank_plate(mirror_wall, …)` w `build_threebox`) — nie ruszane. Koszt: +84 tri na auto × 27 = +2 268 tri.
    Bramka: carcheck 83/0, plan 0.9574, `--intersect` 30 (bez zmian), `--overlaps` 373, `--slivers` 20 514,
    `--doubles` 0.
+   **Lusterka three-box — ZROBIONE w t876** (48 aut): `build_threebox` stawiało na ścianie kabiny płytkę
+   `add_flank_plate(…, 0.008, …, 0.007, …)` — 8 × 7 mm, w widoku 3/4 prawie niewidoczna. Teraz ta sama głowa co w
+   jedenboxach (`add_mirror_head`, `head_w = clamp(L·0.020, 0.013, 0.022)`, `head_h = max(0.010, W·0.018)`,
+   `depth = max(0.007, min(0.011, mirror_proud + 0.002))`), z `ground = mirror_ground` (0,2 mm na lakierze,
+   3,6 mm nad szybą drzwi, 4,4 mm na baldachimie) i **stopką do ściany tylko na lakierze** (`mirror_ground < 0.0015`):
+   stopka na szkle cięła szybę (005/013/035/036/037 `car_glass_door/car_trim` 3–6 par), na barku pontonu też
+   (t568). Podstawa czytana na siatce **7 × 5** zamiast 3 × 3: na Wreck 9 (081) zagięcie ściany między próbkami
+   stało przed płaszczyzną podstawy (8 par `car_paint/car_trim`). Koszt +75 tri na auto × 48 = +3 596 tri.
    **Tablice rejestracyjne — ZROBIONE w t872** (`add_plate`, 72 modele): płyta 8-punktowego zaokrąglonego
    prostokąta (cięcie narożnika 0,5 krótszego boku) z czapką zbudowaną ręcznie (prostokąt + 4 trójkąty narożne + 4
    pasy krawędziowe), zamiast `box()`. Wersja z jednym 8-kątem jako czapką dała **+2 slivery na tablicę** (eksporter
@@ -13088,3 +13096,27 @@ zwężanego odcinka 0.88..1.0 — żadnych przecięć.
 22: 14, 30: 8 — bez zmian), `--overlaps` **373**, `--slivers` **20 502** (bez zmian), `--doubles` **0**,
 `test_build_car` 39 ok + znany `non-manifold 12`. 75 modeli (te z belką), flota 552 440 → **559 496 tri** (+7 056:
 94 tri na belkę), 458 300 → **464 128 vert**.
+
+### Turn 876 — P2: trójbryłowe auta dostają okrągłą głowę lusterka zamiast 8 × 7 mm płytki (48 modeli)
+
+`build_threebox` stawiało lusterko jako `add_flank_plate(mirror_wall, side, mirror_z, 0.008, mirror_y, 0.007, TRIM,
+proud=mirror_proud, ground=mirror_ground)` — płytkę 8 × 7 mm. W widoku 3/4 auto nie miało lusterka wcale (zoom 012,
+4 200 px/m: kwadracik 9 × 7 mm). Teraz ta sama głowa, co w jedenboxach z t871 (`add_mirror_head`): zaokrąglony
+prostokąt 8 punktów, 4 pierścienie, czapka 0,60 — `head_w = clamp(length·0.020, 0.013, 0.022)` (18–22 mm),
+`head_h = max(0.010, width·0.018)` (~10 mm), `depth = max(0.007, min(0.011, mirror_proud + 0.002))`,
+`ground = mirror_ground` (0,2 mm na lakierze; 3,6 mm nad szybą drzwi; `CANOPY_GLASS_OFFSET + 1,4 mm` na
+baldachimie; 2,8 mm na barku pontonu).
+
+**Trzy poprawki wymuszone bramką:**
+1. **Stopka (skirt) tylko na lakierze** (`mirror_ground < 0.0015`): pierścień stopy zchodzi do ściany
+   (`base − ground + 0,2 mm`); nad szybą drzwi (2,2 mm od ściany) ciął ją — 005/013/035/036/037 dostały
+   `car_glass_door_0/1 / car_trim` po 3–6 par; na barku pontonu stopka też cięła (t568);
+2. **podstawa z 7 × 5 próbek zamiast 3 × 3**: na Wreck 9 (081) załamanie ściany kabiny między próbkami stało
+   przed płaszczyzną podstawy → 8 par `car_paint/car_trim`; gęstsza siatka wraca do 0;
+3. `mirror_proud` zostaje do głębokości (`depth`), a nie do `ground` — lustro nie sterczy ponad inne detale.
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0.9574 — bez zmian), `--intersect` **30 par na 3 autach** (17: 8,
+22: 14, 30: 8 — bez zmian), `--overlaps` **373**, `--slivers` **20 502**, `--doubles` **0**, `test_build_car` 39 ok.
+48 modeli (wszystkie three-box; jedenboxy bez zmian — ich głowa dostała tylko gęstsze próbkowanie podstawy),
+flota 559 496 → **563 092 tri** (+3 596 = +75 na auto), 464 128 → **467 896 vert**. Zoom 012: kwadracik →
+zaokrąglona obudowa 18 × 10 mm; widok 3/4 — lusterko jest.

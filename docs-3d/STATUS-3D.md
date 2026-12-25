@@ -30766,3 +30766,16 @@ Correctness A/B with `REG2_3D_OCCLUSION` toggled in one process at one game time
 16 views: 4 yaws, looking down/up, far, a second location, night, top-down): on/off difference equals the off/off
 frame-to-frame noise on every view (e.g. yaw 0: 0 px; far: 0 px; down: 0 px; Vulkan yaw 0: 46 550 vs 47 285 px
 noise). Top-down 2D: 0 px. No crash in GL or Vulkan through tpp -> 2d -> tpp and a teleport.
+
+## Turn 876 — P2: the three-box cars get a rounded mirror head instead of the 8 x 7 mm flank tile (48 models)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `build_threebox` hung an `add_flank_plate` tile 8 x 7 mm on the cabin
+wall — invisible in a three-quarter view (zoom 012: a 9 x 7 mm square). Now the t871 `add_mirror_head`: 8-point
+rounded rectangle, 4 rings, cap 0.60, head_w = clamp(L·0.020, 0.013, 0.022), head_h = max(0.010, W·0.018),
+depth = max(0.007, min(0.011, mirror_proud + 0.002)), ground = mirror_ground (0.2 mm on paint, 3.6 over the door
+glass, 4.4 on the canopy, 2.8 on the pontoon shoulder). Three gate-driven fixes: the skirt (foot to the wall) only
+where it stands on paint (`mirror_ground < 0.0015` — over the door glass it cut the pane: 005/013/035/036/037
+`car_glass_door/car_trim` 3-6 pairs; on the pontoon shoulder too), the base read on a 7 x 5 grid instead of 3 x 3
+(081 Wreck 9 wall bend between samples: 8 `car_paint/car_trim` pairs). Gate: carcheck **83 / 0**, plan 0.9574,
+`--intersect` **30**, `--overlaps` **373**, `--slivers` **20 502**, `--doubles` 0, `test_build_car` 39 ok;
+48 models, fleet 559 496 -> **563 092 tri** (+3 596), 464 128 -> **467 896 vert**.
