@@ -30363,3 +30363,18 @@ non-paint but not a shade of the panel paint — 814 components of 3..40 px (e.g
 x25..36 y16, 5+3 px; its rear chrome bits x27..33 y62 that the t852 light-patch fold takes), and the 2 622 paint
 px that the same classes' sheen carries. A small-compact-object rule (component ≤ 24 px, class chrome/trim, colour
 away from the paint's shade) is the candidate; the size cut is what keeps the sheen out.
+
+## Turn 863 — R9: `parts.details` stops reading paint reflections and dark patches as ornaments
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The detail list of `carparts.analyse` accepted every small non-paint
+blob (`DETAIL`), soft shading on a roof or a boot included, and `add_measured_details` turned an "ornament" into a
+chrome plate — the Box Car 6 carried two on its roof (231 px) and its wagon bed (197 px). Two filters in the details
+block (`tools/cars/carparts.py`, constants `DETAIL_DIFFUSE_GRADIENT = 0.25`, `DETAIL_ORNAMENT_PEAK = 0.0`, helper
+`_dilate`): a blob whose 1-px outline gradient is under 25 % of the panel's paint contrast (p92 − median) is a
+reflection, and an "ornament" whose brightest pixel does not beat the paint 2-3 px around it is a shadow or a dark
+fitting. Measured on the 83 sprites (605 accepted details): `gr/span` median 1.02 on ornaments, 0.67 on vents; the
+cut is deliberately conservative — at 0.5 real pieces dropped out (SWAT lightbar pods 0.27-0.34, the hot rod's
+spear 0.29, the ice cream's swirl 0.36). 17 ornaments and 18 vents gone (e.g. Tanker 55 roof 16 px, hot dog vans
+roof −0.044, train 60 roof 259 px, Truck Cab 63 tyre −0.216, Meteor 48 lamp cluster −0.148); 19 specs, **3 models**
+(006, 055, 078). carcheck **83 / 0**, plan 0.9574 (unchanged), `--intersect` **30**, `--overlaps` **373**,
+`--slivers` 20 501 → **20 493**, `--doubles` 0; fleet 546 640 → **546 584 tri**.

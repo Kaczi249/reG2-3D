@@ -101,6 +101,25 @@ COLOURS = {
 }
 
 
+# A detail candidate whose outline gradient is under this share of the panel's own paint contrast is a soft
+# reflection of the paint, not an object drawn on it; an "ornament" whose brightest pixel does not beat the paint
+# 2-3 px around it by this much is a shadow or a dark fitting, not a badge (turn 863).
+DETAIL_DIFFUSE_GRADIENT = 0.25
+DETAIL_ORNAMENT_PEAK = 0.0
+
+
+def _dilate(values, times=1):
+    out = values.copy()
+    for _ in range(times):
+        step = out.copy()
+        step[1:] |= out[:-1]
+        step[:-1] |= out[1:]
+        step[:, 1:] |= out[:, :-1]
+        step[:, :-1] |= out[:, 1:]
+        out = step
+    return out
+
+
 def _components(mask):
     return spritescan.components(mask)
 
@@ -557,6 +576,16 @@ def analyse(parts, with_labels=False, with_regions=False):
             return "trunk"
         return "body"
 
+    # the art is lit paint: a soft highlight on a bonnet/roof/boot is the panel, not a plate stuck on it. The
+    # luminance gradient on a blob's outline is compared against the panel's own paint contrast (p92 - median),
+    # and an "ornament" whose brightest pixel is not brighter than the paint 2-3 px out is a shadow or a dark
+    # fitting, not a badge.
+    detail_lum = spritescan.luminance(rgb)
+    grad_y, grad_x = np.gradient(detail_lum)
+    detail_grad = np.hypot(grad_x, grad_y)
+    paint_lum = detail_lum[parts.paint_mask] if parts.paint_mask.any() else detail_lum[mask]
+    paint_span = max(0.04, float(np.percentile(paint_lum, 92)) - float(np.median(paint_lum)))
+
     detail_candidates = []
     for i in range(1, detail_count + 1):
         comp = detail_labels == i
@@ -581,6 +610,14 @@ def analyse(parts, with_labels=False, with_regions=False):
         if kind == "vent" and cw < ch * 1.25:
             continue
         if kind == "ornament" and cw > ch * 6.0 and ch <= 2:
+            continue
+        outline = _dilate(comp) & ~comp
+        outline_grad = float(detail_grad[outline].mean()) if outline.any() else 0.0
+        if outline_grad < DETAIL_DIFFUSE_GRADIENT * paint_span:
+            continue
+        surround = _dilate(comp, 3) & ~_dilate(comp)
+        if kind == "ornament" and surround.any() and \
+                float(detail_lum[comp].max()) <= float(np.median(detail_lum[surround])) + DETAIL_ORNAMENT_PEAK:
             continue
         detail_candidates.append((area, comp, kind, material, {
             "kind": kind, "panel": panel_of(cyy), "x": round(x_norm(cxx, cyy), 3), "z": round(z_frac(cyy), 3),

@@ -216,7 +216,25 @@ Zostało (kolejność wg wartości):
 - **R7 — `hood_catwalk` dla dwukolorowych masek** (gradient RGB zamiast ciemnego rowka — 12 pontoonów;
   pomiar wymaga atlasów).
 - **R8 — `nose_warp_z`** (cofnięcie błotników w Z: `loft(warp_z=…)` wyłącza cięcie łuków, trzeba to rozdzielić).
-- **R9 — `parts.details` filtr refleksów** (odrzucać rozmyte plamy niskiego gradientu).
+- **R9 — `parts.details` filtr refleksów — ZROBIONE w t863.** Pomiar na 83 sprite'ach (605 przyjętych detali):
+  dla każdej plamy `gr` = średni gradient jasności na 1-px obwodzie, `peak` = najjaśniejszy piksel plamy minus
+  mediana pierścienia 2–3 px, `span` = kontrast lakieru (p92 − mediana jasności `paint_mask`, min 0.04).
+  Rozkład `gr/span`: ozdoby p50 1.02 (p10 0.46), wloty p50 0.67. Dwa filtry w `carparts.py`:
+  `DETAIL_DIFFUSE_GRADIENT = 0.25` (obwód miększy niż 25 % kontrastu lakieru = odblask, nie detal) i
+  `DETAIL_ORNAMENT_PEAK = 0.0` (ozdoba, której najjaśniejszy piksel nie przebija lakieru 2–3 px dookoła =
+  cień/osprzęt, nie chrom). Zniknęło 17 ozdób i 18 wlotów z 278/330: Box Car 6 dach 231 px i bagażnik 197 px
+  (panele wozu — stały na nich chromowane płyty), Tanker 55 dach 16 px (0.05), hot dogi 23/24/25/85/26 dach
+  (peak −0.044), Ice Cream 27 dach 13 px (0.34), pociąg 60 dach 259 px, Truck Cab 63 bagażnik 26 px (opona,
+  peak −0.216), Meteor 48 lampy 14 px (peak −0.148), 67/68 maska 6 px (peak −0.276), 2/8/33/56/66 drobne.
+  **Próg 0.25 jest celowo konserwatywny:** przy 0.5 wypadały prawdziwe rzeczy — pody lightbara SWAT 52
+  (`gr/span` 0.27–0.34), grot hot-rodu 50 (0.29), rzeźba lodów 27 (0.36); Tanker 55 środek 444 px (0.26) i
+  pociąg 60 dach (0.29) też zostają. Specy: 19 plików (17 z innymi `details`, 2 z podmianą równej powierzchni),
+  `parts.classes`/`parts.panels` ruszają się tylko na odrzuconych pikselach. Modele: **3** (006, 055, 078 —
+  pozostałe 16 ma tylko wloty, a te nie budują geometrii; 078 przez `panels.glass` 0.455 → 0.453).
+  Bramka: carcheck **83 / 0**, plan średnio **0.9574** (bez zmian — IoU sylwetki nie widzi płyt), `--intersect`
+  **30** (3 auta, bez zmian), `--overlaps` **373**, `--slivers` 20 501 → **20 493**, `--doubles` **0**,
+  `test_build_car` 39 ok + `non-manifold 12` (car_001, sprzed t863). Flota 546 640 → **546 584 tri** (−56),
+  450 747 → **450 647 vert**; arkusz 006 bez chromowanych płyt na dachu i skrzyni.
 - **R10 — ZROBIONE w t840** (car_040, 6 par `car_glass/car_paint`): przyczyna — ekran trzyboxowy czytał ścianę
   kabiny na *niezwichrowanym* z wiersza (`follow=False`), a wiersz szyby ląduje po `windscreen_warp` o 2–3 cm
   dalej, gdzie pierścień kabiny ma już wyższą wysokość (rake) — dolne narożniki szyby siedziały 3 mm pod kopułą
@@ -12773,3 +12791,40 @@ The mask boundary is the sprite's 50 % alpha crossing, which the game's ramp put
 edge the coverage sum reconstructs; the model now stands on the area edge. The station-based plan (0.9574) and the
 two intersection/sliver counts are what improved, and the flank is what the user sees.
 
+
+### Turn 863 — R9: `parts.details` nie bierze już odblasków lakieru ani ciemnych plam za ozdoby
+
+Recenzja (R9): lista detali `carparts.analyse` przyjmuje każdą małą plamę nie-lakieru (`DETAIL`), także miękkie
+przejście światła na dachu czy skrzyni — a `add_measured_details` robi z ozdoby chromowaną płytę. Box Car 6 miał
+tak dwie płyty: na dachu (plama 231 px) i na skrzyni (197 px), czyli panele wozu; Tanker 55 plamę 16 px
+(`gr/span` 0.05), hot dogi 23/24/25/85/26 plamę na dachu (peak −0.044), pociąg 60 dach 259 px, Truck Cab 63
+„ozdobę" na oponie (peak −0.216), Meteor 48 na klaster lamp (peak −0.148).
+
+**Pomiar (83 sprite'y, 605 przyjętych detali: 278 ozdób, 330 wlotów).** Dla każdej plamy: `gr` = średni gradient
+jasności na 1-px obwodzie (`np.gradient`), `peak` = najjaśniejszy piksel plamy minus mediana pierścienia 2–3 px,
+`span` = kontrast lakieru (`p92 − mediana` jasności `parts.paint_mask`, podłoga 0.04). `gr/span`: ozdoby
+p10 0.46 / p50 1.02 / p90 2.4; wloty p10 0.32 / p50 0.67. Rozkład jest dwumodalny dopiero na samym dole:
+`< 0.25` to 3 ozdoby (wszystkie z listy „rozmytych"), `< 0.35` już 18, ale tam siedzą prawdziwe rzeczy — pody
+lightbara SWAT 52 (0.27–0.34), grot hot-rodu 50 (0.29), rzeźba lodów 27 (0.36). Dlatego dwa wąskie filtry, nie
+jeden szeroki:
+
+- `DETAIL_DIFFUSE_GRADIENT = 0.25` — obwód plamy miększy niż 25 % kontrastu lakieru to odblask, nie przedmiot;
+- `DETAIL_ORNAMENT_PEAK = 0.0` — ozdoba, której najjaśniejszy piksel nie przebija lakieru 2–3 px dookoła, to cień
+  lub ciemny osprzęt, nie chrom (14 z 278 ozdób; ozdoby z listy „ciemnych" mają `peak` od −0.276 do −0.035).
+
+Oba w bloku detali `analyse` (`tools/cars/carparts.py`, stałe przy `COLOURS`, nowy helper `_dilate`), liczone na
+`spritescan.luminance(rgb)` — ten sam sygnał, którego używa `analyze()` do warstwy detali.
+
+**Efekt na 83 autach:** zniknęło 17 ozdób i 18 wlotów (278 → 261, 330 → 312). Poza wymienionymi: 8 maska 2 px,
+33 maska 3 px, 56 dach 8 px, 66 bagażnik 23 px (peak −0.042), 67/68 maska 6 px (peak −0.276), 2 bagażnik 3 px;
+po odrzuceniu plamy na jej miejsce wchodzi w `pool[:5]` następna z listy (6 → 2 małe ozdoby dachu 7 px, 55 → 15 px,
+26/85 → trójka z bagażnika i dachu), więc listy detali różnią się na 17 autach, a `parts.classes`/`parts.panels`
+na 19 (odrzucone piksele wracają do panelu, na którym leżą — to zmienia `panels.glass.width` o 2 tysięczne na 78).
+Specy: 19 plików. **Modele: 3** (006, 055, 078) — wloty nie budują geometrii, a mniejsze ozdoby z podmiany
+odpadają na progach `add_measured_details` (profil < 2 wiersze, lampa w tle, limit 6).
+
+**Bramka.** `carcheck.py` **83 / 0**, plan średnio **0.9574** bez zmian (IoU sylwetki nie widzi płyt na dachu;
+006 0.9286, 055 0.9628, 078 0.9641 — identyczne przed i po), `--intersect` **30 par na 3 autach** (bez zmian),
+`--overlaps` **373** (bez zmian), `--slivers` 20 501 → **20 493**, `--doubles` **0**, `test_build_car` 39 ok +
+`non-manifold 12` (car_001, sprzed zmiany). Flota 546 640 → **546 584 tri** (−56), 450 747 → **450 647 vert**
+(−100). Arkusz 006: dach i skrzynia gładkie, bez chromowanych płyt.

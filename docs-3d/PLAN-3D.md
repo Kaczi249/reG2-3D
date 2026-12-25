@@ -2976,3 +2976,8 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   połysku, foldWashOut i przebiegi glint/light-patch; 77 sprite'ów: piksele lampy alarmowej w lakierze 151 -> 0,
   detal 58 226 -> 58 442 (Cop Car +163, G4 Bank Van +38, SWAT Van +23). Pełny veto na klasy nie-farb (chrom/trim/
   soczewki) odrzucony: 8 488 px wraca jako detal = powrót jasnych plam (mapa klas czyta połysk jako chrom/soczewki).
+- 863: R9 — filtr odblasków w `parts.details`: `DETAIL_DIFFUSE_GRADIENT = 0.25` (gradient obwodu plamy vs kontrast
+  lakieru) i `DETAIL_ORNAMENT_PEAK = 0.0` (ozdoba musi być jaśniejsza od lakieru 2–3 px dookoła); zniknęło 17 ozdób
+  i 18 wlotów (Box Car 6 dach/skrzynia 231/197 px, Tanker 55 dach, hot dogi, pociąg 60, Truck Cab 63 opona, Meteor 48
+  lampy), 19 specy, 3 modele (006, 055, 078). carcheck 83/0, plan 0.9574, `--intersect` 30, `--overlaps` 373,
+  `--slivers` 20 493, flota 546 584 tri.
