@@ -840,23 +840,27 @@ void port_Rumble(float low, float high, int ms)
 {
     const Uint64 now = SDL_GetTicks();
     const float strength = low > high ? low : high;
-    // The event shake playing goes on unless this one is clearly stronger, or it has less than half this one's time left.
+    // reG2-3D (turn 844): the event shake playing goes on unless this one is clearly stronger, or it has less than half
+    // this one's time left.
     if (!sActivePad || (sActivePad == sRumblePad && now < sEventEnd && strength < sEventStrength * 1.2f &&
                         sEventEnd - now > static_cast<Uint64>(ms / 2)))
     {
         return;
     }
+    // reG2-3D (turn 844): the event channel's level and end; the surface channel is mixed in ApplyRumble.
     sEventLow = Clamp01(low);
     sEventHigh = Clamp01(high);
     sEventStrength = strength;
     sEventEnd = now + static_cast<Uint64>(ms);
     ApplyRumble(now);
+    // reG2-3D (turn 844): REG2_3D_HAPTICSDBG prints the event shakes (the haptics module prints the surface).
     if (getenv("REG2_3D_HAPTICSDBG"))
     {
         fprintf(stderr, "[haptics] event %.3f %.3f for %d ms\n", sEventLow, sEventHigh, ms);
     }
 }
 
+// reG2-3D (turn 844): the continuous surface rumble, refreshed every logic step (port/src/haptics.cpp).
 void port_SurfaceRumble(float low, float high)
 {
     const Uint64 now = SDL_GetTicks();
@@ -866,6 +870,8 @@ void port_SurfaceRumble(float low, float high)
     ApplyRumble(now);
 }
 
+// reG2-3D (turn 844): the DualSense adaptive trigger effects (haptics.cpp's UpdateTriggers), through SDL's PS5 HIDAPI
+// driver (SDL_SendGamepadEffect).
 void port_SetAdaptiveTriggers(const unsigned char* pRight, const unsigned char* pLeft)
 {
     memcpy(sTriggerRight, pRight ? pRight : kTriggerEffectOff, kTriggerEffectBytes);
@@ -908,6 +914,7 @@ void port_SetAdaptiveTriggers(const unsigned char* pRight, const unsigned char* 
 
 void port_StopRumble()
 {
+    // reG2-3D (turn 844): the mixer's both channels and the triggers' effects, sent to no pad once the game pauses.
     if (sRumblePad)
     {
         SDL_RumbleGamepad(sRumblePad, 0, 0, 0);
@@ -1135,7 +1142,7 @@ void port_PadEvent(const SDL_Event& e)
                     memcpy(sAxisLast[i], sAxisLast[sNumGamepads], sizeof(sAxisLast[i]));
                     sActivePad = sActivePad == pPad ? (sNumGamepads ? sGamepads[0] : NULL) : sActivePad;
                     sRumblePad = sRumblePad == pPad ? NULL : sRumblePad;
-                    sTriggerPad = sTriggerPad == pPad ? NULL : sTriggerPad;
+                    sTriggerPad = sTriggerPad == pPad ? NULL : sTriggerPad; // reG2-3D (turn 844)
                     SDL_CloseGamepad(pPad);
                     break;
                 }
@@ -1221,6 +1228,7 @@ void port_UpdatePad()
         }
         ~PadCache() { sPadCache = false; }
     } cache;
+    // reG2-3D (turn 844): the surface rumble holds its own channel, and the trigger effects clear with the events.
     if ((sRumblePad || sTriggerPad) && !port_RumbleAllowed())
     {
         port_StopRumble();

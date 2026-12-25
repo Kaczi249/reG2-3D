@@ -90,6 +90,7 @@ void Crash(const Car* pCar, Fix16 damage)
         Play((0.3f + 0.7f * strength) * scale, (0.2f + 0.6f * strength) * scale, static_cast<s32>(100 + 150 * strength));
     }
 }
+// reG2-3D (turn 844): the same gate for the haptics module (port/src/haptics.cpp reads the local player's car).
 const Ped* ActivePed()
 {
     return LocalPed();
