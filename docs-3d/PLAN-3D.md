@@ -3018,3 +3018,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `BodyState.wing_zone` zapisywane przez Medicara (34) i Cop Cara (12); `bake_plan_uv()` daje górnym twarzom na
   zewnątrz doliny rolę `flank` (lakiier boku — czerwony/navy pas sprite'a), a ścianie doliny przy masce rolę `roof`
   (kremowe). Geometria bez zmian (ta sama liczba trójkątów), carcheck 83/0, plan 0.9236 / 0.9609, audyty bez zmian.
+- 871: P2 lusterka — `add_mirror_head` (4 pierścienie zaokrąglonego prostokąta, podstawa `max(flank)+0,6 mm`,
+  czapka 0,60) zamiast pudełka wiszącego 1,5 mm od burty; 27 aut (onebox/cabbox/ciągnik/beetle), three-box ma
+  własną płytkę. Pierwsza wersja czytała burtę punkt po punkcie i cięła lakier (8/21/38/41/58/63: 8/121/36/32/16/8
+  par) → płaszczyzna `max(flank)` wróciła do 0. R7 zmierzone i zamknięte: 12 pontoonów bez `hood_shape` nie ma
+  catwalku (dołek 0,10–0,49 przy u 0,19–0,77, krawędź koloru 0,01–0,34; ten sam detektor myli się na autach ze
+  zmierzonym catwalkiem). carcheck 83/0, plan 0,9574, `--intersect` 30, `--overlaps` 373, `--slivers` 20 514,
+  flota 548 624 tri (+2 268).

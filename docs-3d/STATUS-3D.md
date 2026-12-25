@@ -30648,3 +30648,19 @@ the half width out to the crest now read the flank panel, the valley wall face a
 stand (`REG2_3D_TESTCAR=34 REG2_3D_TESTSKIN=29`, and 12 with skin 11) from a three-quarter view and the audit
 `topdown` camera: cream bonnet with red wings either side, valley wall cream, the Cop Car's bonnet pale with navy
 wings — the sprite's own bonnet layout.
+
+## Turn 871 — P2: rounded mirror heads on the vans, trucks, tractors and bugs (27 cars); R7 measured (no catwalk on the 12 pontoon bonnets)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). `add_mirrors` built a `box()` 8 x 10 x 20 mm whose inner face floated
+1.5 mm off the flank (a gap in a three-quarter view). New `add_mirror_head`: four rounded-rectangle rings in the
+(z, y) plane (8-point outline, `cut = 0.55 min(hw, hh)`), base plane `max(flank)` over the head's own footprint +
+0.6 mm, outer ring pulled in to a flat cap. First version read the flank point by point and **cut the paint**
+(8/21/38/41/58/63: `car_paint/car_trim` 8/121/36/32/16/8 — the twisted loft quad's diagonal runs outside `flank()`
+there, the same effect as `arch_lip_width` in turn 640); the conservative base plane brought it back to 0 pairs.
+27 models (onebox, cabbox, tractor 63/64, beetle 8/38); the three-box mirror is its own flank plaque, untouched.
+R7: the 12 pontoon/finned cars without `hood_shape` show no catwalk — binned luminance dip depth 0.10–0.49 at
+u 0.19–0.77 (cars with a measured catwalk: 0.26–0.56), colour edge strength 0.01–0.34 and front/cowl inconsistent
+(14: 0.667/0.833, 28: 0.500/0.667); the same detector on 9 cars with a measured catwalk lands 0.21–0.71 against
+their 0.36–0.51 → the fallback taper stays. Gate: carcheck **83 / 0**, plan 0.9574, `--intersect` **30**,
+`--overlaps` **373**, `--slivers` **20 514**, `--doubles` 0; fleet 546 356 → **548 624 tri** (+2 268), 450 434 →
+**452 785 vert**.

@@ -101,8 +101,16 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    `add_roof_pad` + `add_roof_pod` zamiast 20 mm płyty) i SWAT Van (52: zaokrąglony pałąk + 2 pody + chromowana
    rurka zamiast 4 pudełek). Bevel `box()` zmierzony i **odrzucony** (+49 752 tri, +16 212 sliverów floty za
    niewidoczne 1,6 mm); szwy drzwi na równo (0,6 mm) też odrzucone (13 aut / 240 par — skos skręconego czworokąta
-   loftu). Zostaje: zderzaki/lampy jako wyprofilowane powierzchnie (już D-sekcja), lusterka, tablice, grille,
+   loftu). Zostaje: zderzaki/lampy jako wyprofilowane powierzchnie (już D-sekcja), tablice, grille,
    pływające pasy (chrom, próg).
+   **Lusterka — ZROBIONE w t871** (onebox/cabbox/traktor/beetle, 27 modeli): `add_mirrors` stawiał pudełko
+   8 × 10 × 20 mm, którego ścianka wewnętrzna wisiała 1,5 mm od burty (szczelina w widoku 3/4). Nowy
+   `add_mirror_head` — 4 pierścienie zaokrąglonego prostokąta w płaszczyźnie (z, y) (kąt `cut = 0.55·min(hw, hh)`),
+   płaszczyzna podstawy 0,6 mm nad najszerszym miejscem burty pod własną stopą, zewnętrzny pierścień ściągnięty
+   do płaskiej czapki (0,60); 8-punktowy obrys widać na 2 cm. Three-box ma własne lusterko-płytkę
+   (`add_flank_plate(mirror_wall, …)` w `build_threebox`) — nie ruszane. Koszt: +84 tri na auto × 27 = +2 268 tri.
+   Bramka: carcheck 83/0, plan 0.9574, `--intersect` 30 (bez zmian), `--overlaps` 373, `--slivers` 20 514,
+   `--doubles` 0.
 3. **P3 — pusty środek — ZROBIONE w t836.** `door_interior` w `build_tractor` (63, 64: ciemny shell za oboma
    drzwiami kabiny, od `cab_bottom` do `belt` minus 2 cm, podłoga na `loft_bottom_at(cab_used)`, przerwy na
    pierścieniach `cab_ring_z`) i w `build_tank` (54: shell za oboma włazami `hatch`, od `door_y0` do `0.88 *
@@ -231,8 +239,15 @@ Zostało (kolejność wg wartości):
   45: 0.9723 → 0.9580, 7: 0.9694 → 0.9509. **Zostaje:** detale końca budowane do szerokości sylwetki na swoich
   wierszach (zderzak 78: 0.667 szerokości ciała wobec 0.92 sylwetki na wierszu 3.7) albo kadłub kończony otwarty
   z twarzą końca z samych detali — wtedy dopiero `keep_z = 1.0`.
-- **R7 — `hood_catwalk` dla dwukolorowych masek** (gradient RGB zamiast ciemnego rowka — 12 pontoonów;
-  pomiar wymaga atlasów).
+- **R7 — `hood_catwalk` dla dwukolorowych masek — ZMIERZONE w t871, bez zmian (sztuka nie rysuje catwalku na
+  tych 12 autach).** Pomiar (atlas, 12 pontoonów/finned bez `hood_shape`: 12, 14, 28, 29, 35, 39, 56, 62, 74,
+  75, 77, 84): profil jasności (24 koszyki po |u|, wiersze 6 %..30 %) nie ma ani rowka, ani stopnia — najlepszy
+  lokalny dołek ma głębokość **0,10–0,49** (mediana ~0,22; auta z catwalkiem mają 0,26–0,56) i skacze po
+  pozycji **u 0,19–0,77**; krawędź koloru (|Δlum| + 0,08·|Δ(R/G)|, 24 koszyki) daje siłę **0,01–0,34** i
+  rozjazd przód/skrzydło (14: 0,667/0,833, 28: 0,500/0,667, 29: 0,583/0,542). Ten sam detektor na 9 autach
+  z **zmierzonym** catwalkiem trafia 0,21–0,71 przy zmierzonym 0,36–0,51 — nie da się mu ufać. Zostaje
+  dotychczasowy spadek (`hull_scale` 0,38 → 0,84). Warunek powrotu: nowy sygnał z atlasu (np. krawędź z
+  pełnego RGB zamiast jasności), nie strojenie progów.
 - **R8 — `nose_warp_z`** (cofnięcie błotników w Z: `loft(warp_z=…)` wyłącza cięcie łuków, trzeba to rozdzielić).
 - **R9 — `parts.details` filtr refleksów — ZROBIONE w t863.** Pomiar na 83 sprite'ach (605 przyjętych detali):
   dla każdej plamy `gr` = średni gradient jasności na 1-px obwodzie, `peak` = najjaśniejszy piksel plamy minus
@@ -12942,3 +12957,42 @@ Wierzchołki: flota 450 403 → **450 406**, trójkąty **bez zmian** (to przesu
 **Zostaje z P6:** łuk w planie (zwężenie ku podszybiu) dla 31 aut onebox/cabbox/ciągnik — potrzebny pomiar
 (z `windscreen_band` = 0 nic nie wychodzi; jedyne czyste zwężenie w sztuce to 86). Kandydat: czytać zwężenie z
 wierszy glass-maski w obrębie wierszy szyby, z progiem na szum (67/68, 52, 17 mają 1-2 piksele na wiersz).
+
+### Turn 871 — P2: lusterka w jedenboxach, ciężarówkach, ciągnikach i beetle są zaokrąglonymi obudowami (27 aut) + R7 zmierzone i odrzucone
+
+**P2 (lusterka).** `add_mirrors` (`tools/models/blender/build_car.py`) stawiał na burcie pudełko `box()` 8 × 10 ×
+20 mm, a jego ścianka wewnętrzna stała `max(flank) + 1,5 mm` od burty — w widoku 3/4 widać było 1,5-milimetrową
+szczelinę pod lusterkiem i ostre krawędzie prostopadłościanu. Nowy `add_mirror_head` układa **cztery pierścienie
+zaokrąglonego prostokąta** w płaszczyźnie (z, y) (oś wychodzi w x): kąt `cut = 0,55·min(half_w, half_h)` daje
+8-punktowy obrys (na 2 cm głowy to, co widać), pierścienie `k = 0,86 → 1,0 → 0,93 → 0,60` przy `out = 0 → 0,42 →
+0,80 → 1,0·depth` (depth 9 mm), ostatni ściągnięty do płaskiej czapki; płaszczyzna podstawy stoi 0,6 mm nad
+najszerszym miejscem burty pod własną stopą.
+
+**Pierwsza wersja czytała burtę punkt po punkcie** (`flank(z+pz, y+py) + 0,4 mm`, potem `+1,1 mm`) — i **cięła
+lakier**: 8/21/38/41/58/63 dostały `car_paint/car_trim 8/121/36/32/16/8` — bo na skręconym czworokącie ściany
+loftu jego diagonala wychodzi poza `flank()` w tym punkcie (ten sam efekt, co w `arch_lip_width`, turn 640).
+Płaszczyzna podstawy `max(flank)` po stopie głowy (3 × 3 próbek) + 0,6 mm wróciła do **0 par** na tych autach.
+
+**Kto ma lusterka z `add_mirrors`:** `build_onebox` (vany, busy, część pociągów), `build_cabbox` (ciężarówki,
+pickupy, tow), `build_tractor` (63, 64), `build_beetle` (8, 38) — **27 modeli**: 003 004 007 008 011 017 021 023
+024 025 026 027 034 038 041 052 058 063 064 067 068 069 076 079 080 085 086. Three-box (kierunki `car`, `sports`,
+`compact`, `limo`, `wreck`) ma własne lusterko-płytkę (`add_flank_plate(mirror_wall, …)` w `build_threebox`) —
+mechanizm inny, nie ruszany. Sprawdzian: zoom-render 067, 041, 008 (skrypt `zoom2.py`, 3 000 px/m) — pudełko z
+prostymi kątami → okrągły pod.
+
+**R7 (dwukolorowe maski — 12 pontoonów).** Zamiar: znaleźć catwalk (linię styku wąskiej maski i błotnika) po
+kolorze, skoro po ciemnym rowku sztuka go nie rysuje. Pomiar (atlas `build/atlases`, 12 aut bez `hood_shape`:
+12, 14, 28, 29, 35, 39, 56, 62, 74, 75, 77, 84): profil jasności w 24 koszykach po `|u| = |x| / półszerokość`
+(wiersze 6 %..30 %, do szyby): najlepszy lokalny dołek (referencja = max w oknie ±5 koszyków) ma głębokość
+**0,10–0,49** (mediana ~0,22; u aut z catwalkiem 0,26–0,56) i pozycję **u 0,19–0,77** bez zgodności z kolorem;
+krawędź koloru (`|Δlum| + 0,08·|Δ(R/G)|`, 24 koszyki, przód/skrzydło osobno) daje siłę **0,01–0,34** i rozjazd
+przód/skrzydło (14: 0,667/0,833; 28: 0,500/0,667; 29: 0,583/0,542; 35: 0,250/0,750). Ten sam detektor na 9 autach
+ze **zmierzonym** `hood_shape` (1, 18, 50, 51, 31, 10, 47, 32, 33) trafia 0,21–0,71, gdy pomiar ma 0,36–0,51 —
+trafia przypadkiem. **Wniosek: sztuka na tych 12 autach nie rysuje catwalku w żadnym z dwóch sygnałów** (to
+gładkie cieniowanie maski i błotnika — patrz profil 14/84: monotoniczny spadek 0,40 → 0,20). Zostaje spadek
+domyślny `hull_scale` 0,38 → 0,84; R7 zamknięte.
+
+**Bramka.** `carcheck` **83 / 0** (plan średnio 0,9574 — bez zmian; 27 aut bez ruchu w planie/drzwiach),
+`--intersect` **30 par na 3 autach** (17: 8, 22: 14, 30: 8 — bez zmian), `--overlaps` **373**, `--slivers`
+**20 514**, `--doubles` **0**, `--doors` czysto. Flota 546 356 → **548 624 tri** (+2 268 = +84 na auto × 27:
+głowa 4 pierścienie × 8 punktów = 24 ściany + czapka 6 trójkątów vs pudełko 12), 450 434 → **452 785 vert**.

@@ -5348,6 +5348,33 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None, skip_
             box((side * (x + 0.003), my, z), (0.006, m_h, m_len), mat)
 
 
+def add_mirror_head(flank, z, y, side, head_w, head_h, material, depth=0.009):
+    """A rounded door-mirror housing resting on the flank (turn 871, plan P2). Four rounded-rectangle rings in the
+    (z, y) plane stepping out along x, every ring point read off the flank's own width so the head follows the wall
+    and its base sits a hair off it — the old head was a box whose inner face floated 1.5 mm off the body, a gap
+    visible in a three-quarter view. The outer ring is pulled in to a flat cap: at this size (2 cm) the rounded
+    outline is what the eye reads, not the facets."""
+    # the base plane stands clear of the widest the flank gets over the head's own footprint (a ring point read
+    # against the wall point by point cut the paint wherever the wall's chord runs outside the sampled width)
+    base = max(flank(z + dz, y + dy) for dz in (-head_w * 0.5, 0.0, head_w * 0.5)
+               for dy in (-head_h * 0.5, 0.0, head_h * 0.5)) + 0.0006
+
+    def ring(k, out):
+        hw, hh = head_w * 0.5 * k, head_h * 0.5 * k
+        cut = min(hw, hh) * 0.55
+        shape = ((-hw + cut, -hh), (hw - cut, -hh), (hw, -hh + cut), (hw, hh - cut),
+                 (hw - cut, hh), (-hw + cut, hh), (-hw, hh - cut), (-hw, -hh + cut))
+        return [V((side * (base + out), y + py, z + pz)) for pz, py in shape]
+
+    rings = [ring(k, out) for k, out in ((0.86, 0.0), (1.0, depth * 0.42), (0.93, depth * 0.80), (0.60, depth))]
+    for a, b in zip(rings, rings[1:]):
+        for i in range(len(a)):
+            j = (i + 1) % len(a)
+            out = Vector((side * 0.6, ((a[i].co.y + a[j].co.y) * 0.5) - y, ((a[i].co.z + a[j].co.z) * 0.5) - z))
+            add_face([a[i], a[j], b[j], b[i]], material, out, smooth=False)
+    add_face(list(rings[-1]), material, Vector((side, 0.0, 0.0)), smooth=False)
+
+
 def add_mirrors(flank, z, y, material=TRIM):
     """A small door mirror head on each side, kept inside the silhouette the body's own width allows."""
     if skipped("mirrors"):
@@ -5355,9 +5382,7 @@ def add_mirrors(flank, z, y, material=TRIM):
     head_w = clamp(length * 0.020, 0.013, 0.022)
     head_h = max(0.010, width * 0.018)
     for side in (-1.0, 1.0):
-        x = max(flank(z + dz, y + dy) for dz in (-head_w * 0.5, 0.0, head_w * 0.5)
-                for dy in (-head_h * 0.5, 0.0, head_h * 0.5)) + 0.0015
-        box((side * (x + 0.004), y, z), (0.008, head_h, head_w), material)
+        add_mirror_head(flank, z, y, side, head_w, head_h, material)
 
 
 def mirror_base(flank, z, y):
