@@ -2850,7 +2850,10 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   - **near cascade cache** ([frame3d.cpp](../port/3D/frame3d.cpp) `PresentTpp`): the near map is the static
     world plus the frame's instances, so the pass is skipped when the box, the sun and the casters
     (`PortModels3DDraw::ShadowCasterHash` over `PortPass3D::NearShadowExtent() * 1.42 + 8`) are the ones the map
-    already holds. `REG2_3D_NONEARCACHE=1` forces the redraw (A/B);
+    already holds. `REG2_3D_NONEARCACHE=1` forces the redraw (A/B); **turn 890**: a *caster-only* change now waits for
+    the next tick — `REG2_3D_NEARSHADOWHZ` (default 160/s, `0` = every frame) — the map's own frame (box, sun, world)
+    still redraws at once. With the vsync off at 1440p the near pass was 0.73 ms of the 2.4 ms frame (28 %); the cap
+    took the frame 2.71 → 2.41 ms (370 → 414-422 fps), picture unchanged;
 - **frame pacing with a swap that does not wait (turn 247)**: the loop gives a vsync-paced frame `refreshNs / 2` of
   headroom (`sLastPresent + refreshNs / 2`) so it still reaches the next vblank. A hidden or minimised window
   swaps at once, and there that half refresh became the pacing itself: two frames per refresh — 288 fps at a
@@ -3123,6 +3126,7 @@ and the slanted quad).
 | `REG2_3D_TDNOCARMODELS=1` | top-down without car models in the shadow map (sprite cards remain for everything else; cars then cast no shadow) |
 | `REG2_3D_NONEARSHADOW=1` | 3D without the near shadow cascade (only the far map ±280 cells remains — sharpness comparison) |
 | `REG2_3D_NONEARCACHE=1` | 3D near cascade redrawn every frame (turns off the turn 386 cache that skips the pass when box, sun and casters are unchanged) |
+| `REG2_3D_NEARSHADOWHZ=<hz>` | turn 890: the highest rate at which the 3D near shadow cascade is redrawn when only the *casters* moved (a box, sun or world change still redraws at once). Default **160** — at 1440p with the vsync off the 8192² near pass is 0.73 ms of a 2.4 ms frame and the frame goes 370 → 415 fps; at 30 fps the tick never bites, so a slow device redraws every frame. `0` = every frame (the old behaviour) |
 | `REG2_3D_NOSPRITECASTERS=1` | 3D without sprite cards in the depth pass (only the world and models cast shadows) |
 | `REG2_3D_NEARSHADOWSHOT=<file.pgm>` | screenshot of the sun's near-cascade depth map (desktop GL only — depth readback does not work on OpenGL ES) |
 | `REG2_3D_VKSHADOWDUMP=<dir>` | the Vulkan backend's own shadow maps read back to the CPU once per run — `vkfar.pgm`, `vknear.pgm`, `vklamp.pgm` (depth × 255, Vulkan image row order; `1 - x` matches the GL dumps above) |

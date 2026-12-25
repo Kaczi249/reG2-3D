@@ -9207,6 +9207,14 @@ session plan).** Items 31–37 below are older and still open.
     of a batch (the Vulkan path merges draws anyway). The mass cells are computed in `world3d_bake.cpp` (6 203 of
     72 743 solid cells, 1 086 boxes); a level whose roofs are closed differently may want that revisited
     (`REG2_3D_CULLDBG=1` prints the per-level counts).
+43. **OPEN (turn 890) — what is left of the 2.4 ms GPU frame at 1440p, now that the near cascade's redraw is capped.**
+    With the vsync off (`port_vsync = 0`, `GTA2_PRESENT_LOG`) the desktop day frame is 2.41 ms (414-422 fps) and the
+    CPU alone feeds ~700 fps (`REG2_3D_RENDERSCALE=0.4`), night 3.01 ms / 333 fps. The passes left in it: the models
+    pass ~0.7 ms (1 700-2 800 GL draws for ~740 instances, the fragment shader has a `discard` so the driver cannot
+    early-z the hidden ones), the far shadow map's redraw when the snapped box steps while driving (cached otherwise,
+    but ~0.9 ms CPU + the 8192² fill on the step — a hitch every 4 cells of travel, worth a strip-scroll or an 8-cell
+    snap), the world + sky + post fill, and the shader's shadow taps (25-tap far / Vogel near disk, one cascade per
+    pixel since turn 382). The near cascade itself is now <= 1/160 s of frames.
 
 ### Notes carried over (turn 259 and later)
 
@@ -31248,3 +31256,38 @@ and army — all on the cop body, `ped_looks.hpp`), so the helmet is the one tha
   colours at six angles before/after (brows visible, the dome a round pot, the peak a small visor); hidden run
   `REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=0` — `[testped] remap 0 blue police: outfit 0xb4`, the face and brows
   read under the rim, the dome from behind is a smooth pot.
+
+## Turn 890 — the vsync-off baseline (415 fps at 1440p, CPU ceiling ~700) and the near cascade's redraw rate: 370 → 415 fps
+
+**The uncapped test.** The user asked to see what the game can really push with the vsync off. In the test registry
+`port_vsync = 0` (`port_max_fps` 0; restored to 1 after the measuring), `GTA2_PRESENT_LOG=<file>` gives each frame's
+GPU timestamps (`gpu_begin_ns`/`gpu_end_ns`) and the swap times — `[gameprof-swap] swap 0.03 ms`, so nothing waits —
+2560x1440, TPP at 44.5,102, hidden run, idle machine:
+
+| configuration | frame p50 | GPU p50 | fps |
+| --- | --- | --- | --- |
+| desktop, day (default) | 2.41 ms | 2.49 | **414-422** |
+| desktop, night (23:00) | 3.01 | 3.08 | 333 |
+| desktop, `REG2_3D_RENDERSCALE=0.4` (GPU cheap) | 1.44 | 1.31 | **697** — the CPU ceiling |
+| Android profile (LOW, 0.4 scale, 1024/512 maps, 16 lights, 3x3 PCF, no post) | 1.10 | 0.90 | 909 |
+
+So at 1440p the frame is GPU-bound: 2.4 ms of GPU in a 2.4 ms frame, and the CPU alone could feed ~700 fps. The 144 Hz
+vsync hides ~4.5 ms of that headroom (144 fps = 6.94 ms). Night costs 0.6 ms (lamp shadows and lights).
+**Where the 2.4 ms goes** (interleaved A/B in one process with the API's `env`, clean windows): the near cascade's
+8192² depth pass alone is **0.73 ms, 28 % of the frame** — GPU 2.49 ms with it against 1.76 ms with
+`REG2_3D_NONEARSHADOW=1` — because some ped on the street always moves and the turn 382 cache compares
+`PortModels3DDraw::ShadowCasterHash`. The far map is cached (0.00 ms), the models pass ~0.7 ms.
+
+**What changed** ([frame3d.cpp](../port/3D/frame3d.cpp) `PresentTpp`, near cascade): the redraw is now capped by
+**rate** instead of being skipped only when nothing moved — `REG2_3D_NEARSHADOWHZ` (default **160**, `0` = every
+frame, the old behaviour). `nearStale` is split into the map's own frame (`nearFrameStale`: the snapped box, the sun's
+0.002 drift, a re-baked world, the Vulkan capture) which still redraws at once, and a caster-only change, which waits
+for the next tick (`nearRateWait`). A body's shadow one frame late is 7 ms of a walk at 144 fps and invisible; at
+30 fps the tick (6.25 ms) never arrives late, so a slow device keeps redrawing every frame. Vulkan-only mode is
+untouched: there the walk is the backend's caster capture and its own per-map keys decide (`vk3d.cpp`).
+**Measured** (vsync off, 1440p, day, clean machine): frame p50 **2.71 → 2.41/2.37 ms = 370 → 414/422 fps (+12-14 %)**;
+contended pair: GPU p50 3.96-4.41 → 3.02-3.16 ms (**−29 %**), the near pass' CPU 1.1-2.2 → 0.64-0.68 ms. The picture is
+the same pass with the same content — only a moving caster's shadow may be a frame older.
+**Tried and rejected**: shrinking the near map to 4096 (`REG2_3D_NEARSHADOWSIZE=4096`) halves the fill the same way
+but changed 8.0 % of the noon pixels (>8/255) and 45 % by >2 — the PCF disk is measured in texels, so the penumbra
+doubles; the rate cap keeps the 8192 look.

@@ -11571,13 +11571,33 @@ void PresentTpp()
                                                          PortPass3D::NearShadowExtent() * 1.42f + 8.0f);
     }
     static const bool sNoNearCache = getenv("REG2_3D_NONEARCACHE") != nullptr;
-    const bool nearStale = sNoNearCache || !sNearValid || farBox.mX != sNearBox.mX || farBox.mY != sNearBox.mY ||
-                           farBox.mZ != sNearBox.mZ ||
-                           fabsf(farSun.mToSun.mX - sNearSun.mX) + fabsf(farSun.mToSun.mY - sNearSun.mY) +
-                                   fabsf(farSun.mToSun.mZ - sNearSun.mZ) >
-                               0.002f ||
-                           nearCasters != sNearCasters || farWorld != sNearWorld ||
-                           PortPass3D::ModelCaptureArmed();
+    // Turn 890: the near cascade is the frame's largest GPU pass — the level's blocks and every body into 8192²,
+    // 0.7 ms of the 2.5 ms frame at 1440p with the vsync off (28 %), redrawn every frame because some ped on the
+    // street always moved. A body's shadow one frame late is 7 ms of movement at 150 fps and nothing the eye can
+    // hold; at 30 fps it is a third of a second of a walk, so the redraw rate is capped instead of the frames
+    // counted: REG2_3D_NEARSHADOWHZ (default 160, 0 = every frame, the old behaviour). The map's own frame — its
+    // box, the sun, a re-baked world — still redraws at once; only the moving casters wait for the next tick. In
+    // Vulkan-only mode the walk is the backend's caster capture and its own keys decide, so that path is untouched.
+    static const int sNearHz = [] {
+        int hz = 160;
+        const char* pSwitch = getenv("REG2_3D_NEARSHADOWHZ");
+        if (pSwitch && *pSwitch)
+        {
+            hz = atoi(pSwitch);
+        }
+        return hz < 0 ? 0 : (hz > 1000 ? 1000 : hz);
+    }();
+    static Uint64 sNearDrawNs;
+    const Uint64 nearNowNs = SDL_GetTicksNS();
+    const bool nearFrameStale = !sNearValid || farBox.mX != sNearBox.mX || farBox.mY != sNearBox.mY ||
+                                farBox.mZ != sNearBox.mZ ||
+                                fabsf(farSun.mToSun.mX - sNearSun.mX) + fabsf(farSun.mToSun.mY - sNearSun.mY) +
+                                        fabsf(farSun.mToSun.mZ - sNearSun.mZ) >
+                                    0.002f ||
+                                farWorld != sNearWorld || PortPass3D::ModelCaptureArmed();
+    const bool nearRateWait = sNearHz > 0 && !vkOnly && !sNoNearCache && sNearDrawNs != 0 &&
+                              nearNowNs - sNearDrawNs < 1000000000ULL / static_cast<Uint64>(sNearHz);
+    const bool nearStale = sNoNearCache || nearFrameStale || (nearCasters != sNearCasters && !nearRateWait);
     if (nearOn && nearStale && PortPass3D::BeginShadowNear(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfNearShadow : -1);
@@ -11595,6 +11615,7 @@ void PresentTpp()
         sNearCasters = nearCasters;
         sNearWorld = farWorld;
         sNearValid = true;
+        sNearDrawNs = nearNowNs;
     }
     // The frame's nearby lamps (street lamps at night, car headlights) each get a perspective depth tile, drawn from
     // the same blocks and bodies: up to kLampShadowSlots lights, so a lamp's pool keeps its shadows before the lamp
