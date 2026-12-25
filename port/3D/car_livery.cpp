@@ -2023,6 +2023,9 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
     regionColour(out.mTopId, out.mTop);
     regionColour(out.mFrontId, out.mFront);
     regionColour(out.mRearId, out.mRear);
+    out.mRoof[0] = out.mTop[0];
+    out.mRoof[1] = out.mTop[1];
+    out.mRoof[2] = out.mTop[2];
     if (getenv("REG2_3D_CARSEGDBG"))
     {
         fprintf(stderr,
@@ -2119,6 +2122,39 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 }
                 if (widest * 100 < 35 * bodyW)
                 {
+                    continue;
+                }
+                // Turn 878: a canopy is the whole greenhouse, not a window to ignore. Six sprites draw the cabin
+                // as one glass blob (Beamer, Minx, Morton, Maurice, Arachnid, T-Rex) and their models wear that
+                // band as their own roof texture: the glass component runs at least a quarter of the body's
+                // length and is glass-bright — the Pickup's cargo bed reads as glass too (0.34 of the body long)
+                // but it is dark, 0.60 of the paint's own luminance. A canopy stays detail: its colours are the
+                // roof's, never the lacquer's.
+                int rowMin = h, rowMax = -1;
+                float lumSum = 0.0f, segLumSum = 0.0f;
+                float canopyRgb[3] = {0.0f, 0.0f, 0.0f};
+                for (size_t m = 0; m < members.size(); m++)
+                {
+                    const size_t at = static_cast<size_t>(members[m]);
+                    const int row = static_cast<int>(at / static_cast<size_t>(w));
+                    rowMin = std::min(rowMin, row);
+                    rowMax = std::max(rowMax, row);
+                    lumSum += Luma(Channel01(pixels[at], 0), Channel01(pixels[at], 1), Channel01(pixels[at], 2));
+                    canopyRgb[0] += Channel01(pixels[at], 0);
+                    canopyRgb[1] += Channel01(pixels[at], 1);
+                    canopyRgb[2] += Channel01(pixels[at], 2);
+                    const int fill = out.mFillLabel[at] < segmentCount ? out.mFillLabel[at] : 0;
+                    segLumSum += Luma(out.mSegments[fill].mRaw[0], out.mSegments[fill].mRaw[1],
+                                      out.mSegments[fill].mRaw[2]);
+                }
+                if ((rowMax - rowMin + 1) * 4 >= (by1 - by0 + 1) && lumSum >= 0.70f * segLumSum)
+                {
+                    // The canopy is the roof: the sheet's roof tile wears the canopy band's own colour (shaded
+                    // like a lacquer segment), so the dome's flat top and the glass panes read as one glass roof.
+                    const float inv = options.mShade / static_cast<float>(members.size());
+                    out.mRoof[0] = std::min(1.0f, canopyRgb[0] * inv);
+                    out.mRoof[1] = std::min(1.0f, canopyRgb[1] * inv);
+                    out.mRoof[2] = std::min(1.0f, canopyRgb[2] * inv);
                     continue;
                 }
                 for (size_t m = 0; m < members.size(); m++)

@@ -8748,3 +8748,15 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   (~51 ns a batch); near shadow 1.19–1.36 → 1.15–1.20, lamp shadows 0.72–0.99 → 0.68–0.78, models 1.12–1.47 →
   1.10–1.32 ms; night fps median 140 → 218 (part of that is the machine's parallel load at the baseline, the
   per-pass numbers are the isolated effect).
+
+### Turn 878 — the glass canopy is the roof, not lacquer (car_livery.cpp Analyze, models3d_draw.cpp BuildCarSheet)
+
+- the t864 window pass now skips a canopy: the glass-class component that spans ≥ 25 % of the body's length in rows
+  and reaches ≥ 0.70 × the paint's raw luminance is the greenhouse the art paints as glass (Beamer 5, Minx 12,
+  Morton 34, Maurice 35, Arachnid 38, T-Rex 51; 0.28–0.44 of the body long, 0.76–0.97 of the paint luminance).
+  It stays detail — its colours are never lacquered or averaged into the body. The Pickup's cargo bed (0.34 long,
+  0.60 luminance) is still ignored as before; the Tank (0.21) far under the quarter.
+- new `Analysis::mRoof` = the sheet's roof tile colour: `mTop` normally, and on a canopy sprite the canopy band's
+  mean colour × `mShade` (Beamer 55,53,61; T-Rex 61,59,69) — the roof tile used to wear the body's `mTop`
+  (92,60,47). `BuildCarSheet` roof tile now calls `liveryToRgb(e.mLivery.mRoof, roofRgb)`.
+- measured (77 sprites): detail 52 372 → 54 384 (+2 012, the six canopies only); all other sprites unchanged.

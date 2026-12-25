@@ -7338,8 +7338,10 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             // the red of its flanks). Turn 812: always, not only when the roof band was missing — the old
             // analyser's roof patch is a single sample from the middle of the band, which is where the artist put
             // the sheen, so the Eddy's roof came out yellow-green and the Shark's cream on a green / brown body.
-            // The segment colour is the lacquer; the level's light is the sheen.
-            liveryToRgb(e.mLivery.mTop, roofRgb);
+            // The segment colour is the lacquer; the level's light is the sheen. Turn 878: the roof tile wears
+            // mRoof — the top segment, except on a canopy sprite (Beamer, Minx, Morton, Maurice, Arachnid, T-Rex)
+            // whose cabin the art paints as one glass canopy: its roof is glass and keeps the canopy's own colour.
+            liveryToRgb(e.mLivery.mRoof, roofRgb);
         }
         const unsigned int roofColour = (haveRoof || useLivery) ? SheetPack(roofRgb) : paint;
         SheetFullTile(0.90f, kSheetPlan, 1.0f, 1.0f, w, h, &x0, &y0, &x1, &y1);

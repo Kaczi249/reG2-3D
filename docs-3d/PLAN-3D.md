@@ -3054,3 +3054,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   shadera nadal 256 (widocznych latarni jest więcej), sloty cieni lamp 4/16 jak wcześniej; CPU 16,08 -> 15,42 ms
   z kręcącą się kamerą; Vulkan bez zmian; A/B nocy (6 klatek uśrednione) w szumie migotania lamp. Przełączniki:
   `REG2_3D_LIGHTCULL=0`, `REG2_3D_LIGHTCULLDBG=1`; `PortPass3D::ActiveDynLightCount()`.
+- 878: sześć aut z szklaną kopułą (Beamer 5, Minx 12, Morton 34, Maurice 35, Arachnid 38, T-Rex 51) — przejście
+  t864 „szyba to nie dekoracja" przepuszcza teraz **kanopię** (komponent klasy szkła ≥ 25 % długości nadwozia
+  w wierszach i ≥ 0,70 jasności farby), zostaje detalem; nowe `Analysis::mRoof` = kolor kafla dachu = średni kolor
+  taśmy kanopy × mShade (było mTop = brąz karoserii); detal 52 372 -> 54 384 (+2 012, tylko te sześć).

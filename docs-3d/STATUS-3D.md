@@ -30827,3 +30827,42 @@ which is a real relevance win (and 4 % of process CPU with the camera spinning),
 its whole sphere covered by the level's 1-2 cell walls). A lamp hidden inside a closed courtyard would be dropped;
 this street has none.
 
+
+## Turn 878 — the six glass-canopy cars: the canopy is the roof, never the lacquer
+
+**The user's direction.** "Arachnid, Beamer, Maurice, Minx, Morton i T-rex mają własną odzielną teksturę dachu
+i nie powinny te kolory być mieszane. dopracuj alkofrytm, sprawdz te modele i ustaw dla nich stałą teksturę
+dachu."
+
+**What was wrong.** Turn 864's "window is not a decoration" pass took *any* glass-class component ≥ 40 px with a
+row ≥ 35 % of the body width and turned it into lacquer. For the six cars whose sprite paints the whole cabin as
+one glass canopy (spec `glass.canopy: true`: Beamer 5, Minx 13, Morton 39, Maurice 40, Arachnid 44, T-Rex 57 —
+their sprites are 12, 34, 35, 38, 51, 5) that component **is the roof**: the pass lacquered 203–386 px of canopy
+per car into body brown, so the plan tile and the dome (the model's paint faces read the plan; the canopy band is
+their roof) came out brown lacquer with two glass panes, i.e. body colour mixed with glass. Separately, the dome's
+flat top (the builder's roof plate, `bake_plan_uv` role "roof") wears the sheet's roof tile, which took the
+livery's `mTop` = the dominant body segment — the same brown. The models checked (`car_005.glb` etc.): their
+`car_glass` is a dome of 2 278–2 412 triangles over the rear half with uv (−1, 2) (no plan art: the glass slot
+tint), the painted dome underneath reads the plan, its flat top reads the roof tile — so the roof is glass in the
+art and must be glass in the sheet.
+
+**The change** (`car_livery.cpp`, `Analyze`):
+- the window pass now recognises a **canopy**: the glass component runs at least a quarter of the body's length in
+  rows and is glass-bright (mean luminance ≥ 0.70 × the fill segment's raw luminance). Measured on the class maps:
+  the six canopies 0.28–0.44 of the body long and 0.76–0.97 of the paint's luminance; the Pickup's cargo bed —
+  the only other glass-class component near that size (0.34 of the body long) — is 0.60 and stays a "window" to
+  ignore, and the Tank's 0.21 is far under the quarter. A canopy is left as detail, its colours are never folded
+  into lacquer.
+- new `Analysis::mRoof` (`car_livery.hpp`): the sheet's roof tile colour. Normally `mTop`; on a canopy sprite the
+  canopy band's own mean colour × `mShade` (the same shade the lacquer segments take), so the dome's flat top and
+  the glass panes read as one glass roof.
+- `models3d_draw.cpp` (`BuildCarSheet`, the roof tile): `liveryToRgb(e.mLivery.mRoof, roofRgb)`.
+
+**Measured** (77 sprites, the t876 build against this one, harness on the sprite sources + class maps): detail
+52 372 → **54 384** (+2 012), exactly the six canopies and nothing else: Beamer 5 +386, Maurice 35 +372,
+Arachnid 38 +372, Morton 34 +356, T-Rex 51 +323, Minx 12 +203. Roof tile colour per sheet (u 0.95, v 0.85):
+Beamer (55,53,61), Minx (52,50,59), Morton (62,60,70), Maurice (63,60,70), Arachnid (57,54,60), T-Rex (61,59,69) —
+the canopy band colour, against body brown (92,60,47) before; every other sprite's roof tile is unchanged
+(Cop Car 136,148,163, Bug 103,68,53). Game rebuilt, the six sheets redumped, checked in the model viewer:
+Beamer and T-Rex show a grey-blue glass dome with dark panes on a brown body, the canopy band's sheen kept as
+sharpened detail on the dome shoulders.
