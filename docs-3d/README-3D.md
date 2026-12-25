@@ -8025,3 +8025,34 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   seams).
 - The plan lacquer's paint weight blend is `SheetSmooth(0.45, 0.55)` with the livery library (the lacquer stops at
   the detail's texel edge) — the old path keeps 0.35..0.65. The fleet tool's preview matches.
+
+## Turn 810 — 3D SHOTS, the tracer, the 3D view's aiming settings, MODE
+
+- **3D SHOTS** (`port/src/shot3d.cpp/.hpp`, `Weapon::spawn_bullet` → `PortShot3D::Register`, `PortShot3D::AfterStep` in
+  `PortRunGameFrame`, `PortFrame3D::TppAimSlope`): the player's own shots on foot in the behind-the-back view climb or
+  drop in z. The target is the locked body's **feet** (the collision's z slab is `gDummyZ` 0.25 at the feet) or the
+  point under the crosshair — the camera's ray marched with `CameraBlocked` to the geometry it meets, to the player's
+  own floor plane when it looks down and meets nothing (a level shot), else its far point — as a slope per cell, capped
+  at `kAimShotsMaxSlope` 1.2. Each step `z = z0 + dz·age` through `Sprite::set_z_lazy`; the game's own collision
+  (body/car z slab, wall region, ground) does the rest; the bullet's horizontal flight is untouched, and a shot at the
+  player's own level keeps `dz` 0 (bit for bit the original's). 32 records, dropped with the bullet, `ResetLevel`
+  clears. With 3D SHOTS off the aim assist's instant hit (`twin_stick.cpp: VerticalAssist`) still lands the shot on an
+  off-level locked body. `REG2_3D_SHOTDBG=1` logs each shot's climb, `REG2_3D_SHOTDBG2=1` its z at age 5 and 15.
+- **Tracer** (`frame3d.cpp: EmitTracer`, from `HideSprite`'s shot branch): an additive streak (effect texture slot 8,
+  warm tint) plus a spark core (slot 2) along the flight, its screen angle and foreshortened length from the flight
+  direction against the camera's right/up axes, at the bullet's z + 0.30. GUN EFFECTS off leaves the game's own card
+  alone. `REG2_3D_NOTRACER=1` off, `REG2_3D_TRACERLEN=<cells>`, `REG2_3D_TRACERDBG=1`.
+- **Settings** (`settings.hpp/.cpp`, registry key in brackets): **AIM ASSIST** (`port_aim_assist`, OFF/ON, ON) — the
+  pad's lock in `ResolveAimedPed`; `REG2_3D_NOAIMASSIST` still forces it off. **AIM ASSIST RANGE**
+  (`port_aim_range`, CLOSE/NORMAL/FAR, NORMAL) — the lock/keep cone and reach × 0.7 / 1.0 / 1.4. **AIM LEAD**
+  (`port_aim_lead`, OFF/ON, ON) — the lead of the lock point. **AIM VIEW** (`port_aim_view`, OFF/ON, ON) — the shoulder
+  aim camera (`PollAimCam`). **3D SHOTS** (`port_shot_3d`, OFF/ON, ON). Requirements: the first, AIM VIEW and 3D SHOTS
+  need 3D VIEW; RANGE and LEAD need AIM ASSIST.
+- **MODE** (GAME page, top row; `kPreset`, key `gl_preset`): CLASSIC / MODERN / CUSTOM (computed). `kModeValues[]`:
+  TRUE COLOUR, BLOOM, MODERN LIGHTING, TEXTURE FILTER, ANTI-ALIASING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS, AMBIENT
+  OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL), MOTION BLUR, AIM ASSIST, AIM ASSIST RANGE, AIM LEAD, AIM
+  VIEW, 3D SHOTS, CONTROLS (CLASSIC/HYBRID). `Change(kPreset)` writes the keys straight and re-applies the renderer
+  options once; the GRAPHICS page no longer has PRESET. The first-run style page applies the same table; its label is
+  MODERN.
+- **Pages**: CONTROLS — CONTROLS / AIMING / PAD groups, CHASE CAMERA only on CAMERA now; CAMERA — 3D VIEW then 2D
+  CAMERA; DISPLAY — SCREEN / HUD / MINIMAP; `kMaxItems` 32.

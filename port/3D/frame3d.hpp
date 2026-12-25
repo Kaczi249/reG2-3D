@@ -84,9 +84,14 @@ bool TppAimTarget(float* pX, float* pY, float* pZ, float* pScreenX, float* pScre
 // shot, the character's facing while attacking and the reticle read it, so the crosshair can be on a body above or
 // below the shooter (a ramp, a roof, a bridge) and not only on the level plane.
 float TppAimYaw();
-// The body the aim assist locked (a Ped*), nullptr when there is none: the vertical half of the aim assist
-// (twin_stick.cpp's VerticalAssist) takes the shot to it when it stands off the shooter's level.
+// The body the aim assist locked (a Ped*), nullptr when there is none: the 3D shots' flight (port/src/shot3d.cpp)
+// aims at its feet, and the aim assist's instant hit (twin_stick.cpp's VerticalAssist) takes a shot to it when the
+// flight is off and it stands off the shooter's level.
 void* TppAimTargetPed();
+// reG2-3D (turn 806): how much a 3D SHOTS shot climbs for each cell it travels to the point under the crosshair (the
+// camera's ray marched to the level's geometry): the flight's own climb when nothing is locked. 0 with no camera, or a
+// look at the player's own level.
+float TppAimSlope();
 
 // What the camera looks at (the player's position, or the cell REG2_3D_CAMAT pointed it at): the coordinates the
 // debug overlay shows so a place on a screenshot can be reported and found again.

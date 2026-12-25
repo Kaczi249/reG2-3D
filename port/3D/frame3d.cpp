@@ -9,6 +9,8 @@
 #include "../compat/src/port_platform.hpp"
 #include "debug3d.hpp"
 #include "settings.hpp"
+// reG2-3D (turn 806): 3D SHOTS — the shot's z and climb, for the tracer
+#include "../src/shot3d.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (port/src/gore.cpp)
 #include "../src/gore.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE, DISTANCE AT SPEED and LOOK AHEAD (port/src/cameraextras.cpp)
@@ -2773,7 +2775,8 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
 // else 0; stiff both ways (kAimCamIn / kAimCamOut), so the view snaps to the shoulder without swimming.
 static void PollAimCam()
 {
-    const float target = TppAiming() ? 1.0f : 0.0f;
+    // reG2-3D (turn 806): AIM VIEW off leaves the chase camera where it is while aiming
+    const float target = TppAiming() && PortSettings::AimView() ? 1.0f : 0.0f;
     const float tau = target > sAimCam ? kAimCamIn : kAimCamOut;
     const float k = 1.0f - expf(-sWalkDt / tau);
     sAimCam += (target - sAimCam) * k;
@@ -3418,7 +3421,7 @@ void DumpAtlases(const char* pFolder)
     }
     // Car sprite delta slots: every 2D animation the game can patch over a car sprite (CarDeltaBitsEnum: slots 0..4
     // damage, 5 back-right brake light, 6 front-right headlight, 7..10 front-right door frames, 11..14 rear-right
-    // door frames; mask bits 22..31 apply slot bit-17 mirrored - the left brake/headlight and the two left door
+    // door frames; mask bits 22..31 apply slot bit-17 mirrored — the left brake/headlight and the two left door
     // frame sets). Each slot's byte length is the art it holds, 0 = no art, so this is the complete inventory of
     // what a car's sprite can animate.
     {
@@ -5599,6 +5602,8 @@ const float kAimLockRange = 10.0f;
 const float kAimKeepAngle = 0.34f;
 const float kAimKeepRange = 13.0f;
 const float kAimLockEaseTau = 0.08f;
+// reG2-3D (turn 806): the most a crosshair-aimed shot climbs or drops for each cell it travels (1.2, about 50 degrees)
+const float kAimShotsMaxSlope = 1.2f;
 // The lead is capped at this many cells ahead of a running body (a slow bullet over a long shot must not ask for the
 // moon).
 const float kAimLeadMax = 2.5f;
@@ -5606,6 +5611,9 @@ AimPed sAimPeds[kAimPeds];
 int sAimPedCount;
 float sAimLockX, sAimLockY, sAimLockZ;
 float sAimLockScreenX, sAimLockScreenY;
+// reG2-3D (turn 806): how much the view climbs per cell ahead (the camera forward's z over its horizontal length):
+// the 3D shots' free-aim climb when the aim assist locks nothing (TppAimSlope)
+float sAimSlope;
 Ped* sAimLockPed; // reG2-3D (turn 775): the locked body itself, for the shot's vertical half (TppAimTargetPed)
 bool sAimLockScreenValid;
 bool sAimLocked;
@@ -5762,6 +5770,7 @@ static void ResetAimedCar()
     sAimLockClass = -1;
     sAimLockPed = nullptr;
     sAimLockEaseValid = false;
+    sAimSlope = 0.0f;
     sSpritesSeen.clear();
     sRiders.clear();
 }
@@ -5819,13 +5828,69 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     sAimLockScreenValid = false;
     sAimLockClass = -1;
     sAimLockPed = nullptr;
+    // reG2-3D (turn 806): where the crosshair meets the world for the shots fired at nothing locked (TppAimSlope): the
+    // camera's ray marched until the level's own geometry stops it (CameraBlocked, the aim assist's line of sight test),
+    // and the climb from the player's feet to that point for each cell the shot travels. The eye sits above the feet,
+    // so the ray's own pitch is not the shot's: a look down at the street is met at the player's own floor level (a
+    // level shot, as the original's), the ramp or roof the crosshair rests on is a climb, the street under a bridge a
+    // drop. A level look is a level shot too, and a ray that meets nothing while climbing goes to its far point.
+    sAimSlope = 0.0f;
+    {
+        const Sprite* pViewSprite = pViewPed ? pViewPed->GetSprite() : nullptr;
+        if (camera.mValid && pViewSprite)
+        {
+            const float feetZ = ToF(pViewSprite->mZpos);
+            const float kStep = 0.25f, kMaxRange = 30.0f, kRadius = 0.03f;
+            float d = 0.0f;
+            bool hit = false;
+            while (d < kMaxRange)
+            {
+                d += kStep;
+                const PortPass3D::Vec3 p = {camera.mEye.mX + camera.mFwd.mX * d, camera.mEye.mY + camera.mFwd.mY * d,
+                                            camera.mEye.mZ + camera.mFwd.mZ * d};
+                if (CameraBlocked(p, kRadius, kRadius))
+                {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit)
+            {
+                if (camera.mFwd.mZ < -1e-4f)
+                {
+                    // Down at the street: the point where the ray comes down to the player's own floor (the shot is level)
+                    d = ClampTo((feetZ - camera.mEye.mZ) / camera.mFwd.mZ, 1.0f, 400.0f);
+                }
+                else if (camera.mFwd.mZ <= 1e-4f)
+                {
+                    d = 0.0f; // level look: a level shot
+                }
+            }
+            if (d > 0.0f)
+            {
+                const float hitZ = camera.mEye.mZ + camera.mFwd.mZ * d;
+                const float hx = camera.mEye.mX + camera.mFwd.mX * d - ToF(pViewSprite->mXy.x);
+                const float hy = camera.mEye.mY + camera.mFwd.mY * d - ToF(pViewSprite->mXy.y);
+                const float h = sqrtf(hx * hx + hy * hy);
+                if (h > 0.5f)
+                {
+                    sAimSlope = ClampTo((hitZ - feetZ) / h, -kAimShotsMaxSlope, kAimShotsMaxSlope);
+                }
+            }
+        }
+    }
     if (!camera.mValid || !sTppOn || sTopDown3D || !pViewPed || pViewPed->get_car() || !port_AimPadHeld() ||
-        getenv("REG2_3D_NOAIMASSIST"))
+        !PortSettings::AimAssist() || getenv("REG2_3D_NOAIMASSIST"))
     {
         sAimPedCount = 0;
         sAimLockEaseValid = false;
         return;
     }
+    // reG2-3D (turn 806): AIM ASSIST RANGE: CLOSE (0.7), NORMAL (1.0) or FAR (1.4) of the lock and keep reach and cone
+    static const float kRangeScale[3] = {0.7f, 1.0f, 1.4f};
+    const float rangeScale = kRangeScale[PortSettings::AimAssistRange()];
+    const float lockAngle = kAimLockAngle * rangeScale, keepAngle = kAimKeepAngle * rangeScale;
+    const float lockRange = kAimLockRange * rangeScale, keepRange = kAimKeepRange * rangeScale;
     const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
     const bool haveShooter = sFocusValid;
     const float shooter[3] = {sFocus[0], sFocus[1], sFocus[2] + 0.10f};
@@ -5851,7 +5916,7 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         }
         const float angle = acosf(dot > 1.0f ? 1.0f : dot);
         const bool isPrev = prevPed != nullptr && per.mPed == prevPed;
-        if (angle > (isPrev ? kAimKeepAngle : kAimLockAngle))
+        if (angle > (isPrev ? keepAngle : lockAngle))
         {
             continue;
         }
@@ -5859,7 +5924,7 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         {
             // Out of reach, or behind a wall: not a target (turn 779). The body already locked gets the keep reach.
             const float sx = per.mX - shooter[0], sy = per.mY - shooter[1], sz = chest - shooter[2];
-            const float reach = isPrev ? kAimKeepRange : kAimLockRange;
+            const float reach = isPrev ? keepRange : lockRange;
             if (sx * sx + sy * sy + sz * sz > reach * reach)
             {
                 continue;
@@ -5874,11 +5939,11 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         {
             keep = i;
         }
-        if (angle > kAimLockAngle)
+        if (angle > lockAngle)
         {
             continue; // inside the keep cone only: it holds the lock it has, it cannot take a new one
         }
-        const float score = static_cast<float>(per.mClass) * 2.0f * kAimLockAngle + angle;
+        const float score = static_cast<float>(per.mClass) * 2.0f * lockAngle + angle;
         if (best < 0 || score < bestScore)
         {
             best = i;
@@ -5901,7 +5966,8 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
         {
             const float vx = ToF(per.mPed->mGameObject->mVelocityVector.x);
             const float vy = ToF(per.mPed->mGameObject->mVelocityVector.y);
-            const float speed = AimLeadSpeed();
+            // reG2-3D (turn 806): AIM LEAD off aims where the body is now
+            const float speed = PortSettings::AimLead() ? AimLeadSpeed() : 0.0f;
             if (speed > 1e-4f && (vx != 0.0f || vy != 0.0f))
             {
                 const float sx = per.mX - shooter[0], sy = per.mY - shooter[1], sz = chest - shooter[2];
@@ -5982,6 +6048,13 @@ bool TppAimTarget(float* pX, float* pY, float* pZ, float* pScreenX, float* pScre
 void* TppAimTargetPed()
 {
     return sAimLocked ? static_cast<void*>(sAimLockPed) : nullptr;
+}
+
+// reG2-3D (turn 806): how much a 3D SHOTS shot climbs for each cell it travels to the point under the crosshair, when
+// the aim assist locks nothing (ResolveAimedPed above): 0 with no camera, or a look at the player's own level.
+float TppAimSlope()
+{
+    return sAimSlope;
 }
 
 float TppAimYaw()
@@ -6302,6 +6375,75 @@ bool IsShot(Sprite* pSprite)
     int frame = -1;
     EffectSlotForParticleSprite(pSprite, &frame);
     return (frame >= 104 && frame <= 110) || (frame >= 164 && frame <= 168) || (frame >= 175 && frame <= 190);
+}
+
+// reG2-3D (turn 806): a bullet's tracer — a thin additive streak along its way with a hot core at the head. The
+// game's own bullet picture is a flat card a few texels wide, nearly invisible from behind the player, and it lies on
+// the map plane: a flight that climbs or drops with the aim (3D SHOTS) is none of the card's business. The streak is
+// the shared effect textures' rain slot (8, a soft line tapering at both tips), warm tinted, its screen angle and
+// foreshortened length from the flight direction and the camera's right/up axes, as the headlights' beam quads are
+// (EmitLightShafts); the core is the spark slot (2). GUN EFFECTS off keeps just the card, like the casings and the
+// gun smoke; a rocket keeps its own trail frames. REG2_3D_NOTRACER=1 for the A/B.
+void EmitTracer(const Sprite* pSprite)
+{
+    static const bool sOff = getenv("REG2_3D_NOTRACER") != nullptr;
+    if (sOff || !PortSettings::GunEffects())
+    {
+        return;
+    }
+    const Object* pObject = pSprite->AsObject2C();
+    if (!pObject || !pObject->mObj3c)
+    {
+        return;
+    }
+    const PortPass3D::Camera camera = PortPass3D::GetCamera();
+    if (!camera.mValid)
+    {
+        return;
+    }
+    f32 z = 0.0f, dz = 0.0f;
+    const bool flown = PortShot3D::Flight(pSprite, &z, &dz);
+    if (!flown)
+    {
+        z = SpriteZ(pSprite);
+        dz = 0.0f;
+    }
+    const f32 x = ToF(pSprite->mXy.x);
+    const f32 y = ToF(pSprite->mXy.y);
+    z += 0.30f; // the card's own lift: at the barrel's height, not on the road
+    const f32 yaw = ToF(pObject->mObj3c->mAngle.rValue) * kAng16ToRadians;
+    f32 dx = sinf(yaw), dy = cosf(yaw), climb = dz;
+    const f32 len = sqrtf(dx * dx + dy * dy + climb * climb);
+    if (len < 1e-4f)
+    {
+        return;
+    }
+    dx /= len;
+    dy /= len;
+    climb /= len;
+    const f32 vx = dx * camera.mRight.mX + dy * camera.mRight.mY + climb * camera.mRight.mZ;
+    const f32 vy = dx * camera.mUp.mX + dy * camera.mUp.mY + climb * camera.mUp.mZ;
+    const f32 foreshorten = sqrtf(vx * vx + vy * vy);
+    // A shot straight along the view is a dot: the floor under the length keeps its head readable. Kept thin and
+    // dim: the first cell out of the muzzle is a cell from the camera, where a wide bright quad read as a fireball.
+    static const f32 kTracerLength = [] {
+        const char* p = getenv("REG2_3D_TRACERLEN");
+        return p && *p ? static_cast<f32>(atof(p)) : 0.95f;
+    }();
+    static const f32 kTracerWidth = 0.045f;
+    static const f32 kTracerHead = 0.08f;
+    const f32 length = kTracerLength * (0.40f + 0.60f * foreshorten);
+    static const bool sTrDbg = getenv("REG2_3D_TRACERDBG") != nullptr;
+    if (sTrDbg)
+    {
+        LogLine("[tracerdbg] bullet at %.2f %.2f z %.2f flown %d dz %.3f fore %.3f len %.2f angle %.2f eye %.1f %.1f %.1f\n",
+                x, y, z, flown ? 1 : 0, dz, foreshorten, length, atan2f(vy, vx), camera.mEye.mX, camera.mEye.mY,
+                camera.mEye.mZ);
+    }
+    const f32 streak[4] = {1.0f, 0.80f, 0.42f, 0.50f};
+    PortModels3DDraw::AddEffect(8, x, y, z, length, kTracerWidth, atan2f(vy, vx), streak, true);
+    const f32 head[4] = {1.0f, 0.92f, 0.70f, 0.55f};
+    PortModels3DDraw::AddEffect(2, x, y, z, kTracerHead, kTracerHead, 0.0f, head, true);
 }
 
 // One quad of the shared particle layer for a game particle sprite the port replaces (turn 626): the explosion
@@ -7139,6 +7281,8 @@ bool HideSprite(void* pSprite)
             PortModels3DDraw::AddFlatSprite(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle);
             PortModels3DDraw::SetLastFade(fade);
             PortModels3DDraw::SetLastUnlitCard((p->mFlags & 4) != 0);
+            // reG2-3D (turn 806): the bullet's tracer along its flight (EmitTracer above)
+            EmitTracer(p);
             sInstances++;
             return true;
         }
@@ -11663,5 +11807,6 @@ void ResetLevel()
     PortModels3DDraw::ResetLevel();
     PortPass3D::ResetWeather();
     ResetAimedCar();
+    PortShot3D::Reset(); // reG2-3D (turn 806): the old level's 3D SHOTS are gone
 }
 } // namespace PortFrame3D

@@ -57,7 +57,12 @@ namespace PortSettings
 // with the PLAYER, EFFECTS, WORLD and KEYBINDINGS subpages. The GAME page holds the general rules, saves and
 // difficulty; the subpage rows are added by the menu.
 // reG2-3D: no DAY-NIGHT CYCLE without SDL: its settings would stay greyed.
-const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores,
+const Id kGameSettings[] = {
+#if defined(GTA2_PORT_SDL)
+                            // reG2-3D (turn 806): MODE at the top of the GAME page (the GRAPHICS page's PRESET moved here)
+                            kPreset,
+#endif
+                            kLanguage, kTextSpeed, kExplodingScores,
 #if defined(GTA2_UPDATE_CHECK)
                             kUpdateCheck,
 #endif
@@ -75,11 +80,12 @@ const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[
 // and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
 // reG2-3D (turn 695): Android renders the 3D view with OPENGL only, so the page has no RENDERER row there.
 #if defined(__ANDROID__)
-const Id kGraphicsSettings[] = {kPreset,
-                                kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
+// reG2-3D (turn 806): PRESET is MODE on the GAME page now
+const Id kGraphicsSettings[] = {kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 #else
-const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
+// reG2-3D (turn 806): PRESET is MODE on the GAME page now
+const Id kGraphicsSettings[] = {kRenderer3D,
                                 kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 #endif
@@ -89,21 +95,24 @@ const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
 // reG2-3D: the DISPLAY page's SCREEN and HUD groups, also on the web
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps,
                                // reG2-3D (docs-3d/STATUS-3D.md, turn 541): FONTS in the HUD group, after HUD STYLE
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea,
-                               kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly, kSpeedometer, kDamageFeedback};
+                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group, the MINIMAP group of its own
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
+                               kMinimapGroup, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly,
-                               kSpeedometer, kDamageFeedback,
+                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group, the MINIMAP group of its own
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
+                               kMinimapGroup, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
 // reG2-3D: no separate VIEW group here: the camera options are on the CAMERA page, BRIGHTNESS in GRAPHICS
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly,
-                               kSpeedometer, kDamageFeedback};
+                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group, the MINIMAP group of its own
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
+                               kMinimapGroup, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
 // reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
@@ -128,11 +137,11 @@ const Id kWorldSettings[] = {kTimeOfDayGroup, kLighting,
 #endif
                              kWeatherGroup, kWeather};
 const s32 kNumWorldSettings = sizeof(kWorldSettings) / sizeof(kWorldSettings[0]);
-// reG2-3D: the CAMERA page: VIEW (3D VIEW, CHASE CAMERA), CAMERA (CAMERA ZOOM, CAR ZOOM, CAR CAMERA) and 3D CAMERA
-// (CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD)
-const Id kCameraSettings[] = {kViewGroup, kView3D, kFollowCamera,
-                              kCameraGroup, kZoom, kCarZoom, kCarCamera,
-                              kCamera3DGroup, kCamDistance, kSpeedDistance, kLookAhead};
+// reG2-3D: the CAMERA page: 3D VIEW (3D VIEW, CHASE CAMERA, CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD) and
+// 2D CAMERA (CAMERA ZOOM, CAR ZOOM, CAR CAMERA)
+// reG2-3D (turn 806): the page's two groups say which view they move; 3D VIEW moved ahead of the 2D camera
+const Id kCameraSettings[] = {kCamera3DGroup, kView3D, kFollowCamera, kCamDistance, kSpeedDistance, kLookAhead,
+                              kCameraGroup, kZoom, kCarZoom, kCarCamera};
 const s32 kNumCameraSettings = sizeof(kCameraSettings) / sizeof(kCameraSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
@@ -153,7 +162,7 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"FULL SCREEN", L"BRIGHTNESS", L"TIME OF DAY", L"EXPLODING SCORES", L"FRAME LIMIT",
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
-                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"FONTS", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE",
+                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"FONTS", L"ANTI-ALIASING", L"SHADOWS", L"MODE", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
                                        L"SAVE ANYWHERE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): MODERN LIGHTING (SHADERS), RENDERER and 3D VIEW
@@ -188,11 +197,17 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D: GitHub #134, #218, #161
                                        L"MINIMAP SIZE", L"MINIMAP ZOOM", L"SPEEDOMETER", L"DAMAGE FLASH",
                                        // reG2-3D (turn 779): the reticle's own look
-                                       L"RETICLE"};
+                                       L"RETICLE",
+                                       // reG2-3D (turn 806): the 3D view's aiming
+                                       L"AIM ASSIST", L"AIM ASSIST RANGE", L"AIM LEAD", L"AIM VIEW", L"3D SHOTS"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
-const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"BLOOD AND GORE", L"EXPLOSIONS", L"CAMERA", L"3D CAMERA", L"WEATHER", L"RADIO"};
+const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"BLOOD AND GORE", L"EXPLOSIONS",
+                                                             // reG2-3D (turn 806): the CAMERA page's two groups name the views they move
+                                                             L"2D CAMERA", L"3D VIEW", L"WEATHER", L"RADIO",
+                                                             // reG2-3D (turn 806): the CONTROLS page's AIMING and PAD groups, the DISPLAY page's MINIMAP group
+                                                             L"AIMING", L"PAD", L"MINIMAP"};
 
 struct Language
 {
@@ -225,6 +240,8 @@ enum Controls
     kNumControls
 };
 const wchar_t* const kControlModes[] = {L"CLASSIC", L"TWIN STICK", L"HYBRID"};
+// reG2-3D (turn 806): AIM ASSIST RANGE: how far the assist reaches and how wide its cone is
+const wchar_t* const kAimAssistRanges[] = {L"CLOSE", L"NORMAL", L"FAR"};
 const s32 kNumHudStyles = sizeof(kHudStyles) / sizeof(kHudStyles[0]);
 // In the order of PortCarCameraMode.
 const wchar_t* const kCarCameras[] = {L"ORIGINAL", L"CENTRED", L"LOCKED"};
@@ -1050,7 +1067,58 @@ const Translation kTranslations[] = {
     // reG2-3D: BLOOM under the Vulkan renderer
     {L"IN THE 3D VIEW BRIGHT SURFACES LIGHT WHAT IS BESIDE THEM", NULL, "r2_544",
      {L"EN VUE 3D, LES SURFACES CLAIRES ECLAIRENT CE QUI LES ENTOURE", L"IN DER 3D-ANSICHT BELEUCHTEN HELLE FLÄCHEN IHRE UMGEBUNG",
-      L"NELLA VISTA 3D LE SUPERFICI CHIARE ILLUMINANO I DINTORNI", L"EN LA VISTA 3D LAS SUPERFICIES CLARAS ILUMINAN SU ENTORNO"}},
+      L"NELLA VISTA 3D LE SUPERFICI CHIARE ILLUMINANO I DINTORNI", L"EN LA VISTA 3D LAS SUPERFICIES CLARAS ILUMINAN SU ENTORNO"}},    // reG2-3D (turn 806): the 3D view's aiming settings, the CONTROLS page's AIMING and PAD groups, the DISPLAY page's
+    // MINIMAP group, the CAMERA page's 2D CAMERA group and MODE
+    {L"AIM ASSIST", NULL, "r2_545", {L"AIDE A LA VISEE", L"ZIELHILFE", L"ASSISTENZA MIRA", L"AYUDA DE PUNTERIA"}},
+    {L"AIM ASSIST RANGE", NULL, "r2_546", {L"PORTEE DE L'AIDE", L"ZIELHILFE-REICHWEITE", L"PORTATA MIRA", L"ALCANCE DE AYUDA"}},
+    {L"AIM LEAD", NULL, "r2_547", {L"AVANCE DE VISEE", L"ZIELVORHALT", L"ANTICIPO MIRA", L"ADELANTO DE PUNTERIA"}},
+    {L"AIM VIEW", NULL, "r2_548", {L"VUE DE VISEE", L"ZIELANSICHT", L"VISTA DI MIRA", L"VISTA DE PUNTERIA"}},
+    {L"3D SHOTS", NULL, "r2_549", {L"TIRS EN 3D", L"3D-SCHUESSE", L"COLPI 3D", L"DISPAROS 3D"}},
+    {L"RETICLE", NULL, "r2_550", {L"RETICULE", L"VISIER", L"RETICOLO", L"RETICULA"}},
+    {L"AIMING", NULL, "r2_551", {L"VISEE", L"ZIELEN", L"MIRA", L"PUNTERIA"}},
+    {L"PAD", NULL, "r2_552", {L"MANETTE", L"GAMEPAD", L"PAD", L"MANDO"}},
+    {L"2D CAMERA", NULL, "r2_553", {L"CAMERA 2D", L"2D-KAMERA", L"CAMERA 2D", L"CAMARA 2D"}},
+    {L"MODE", NULL, "r2_554", {L"MODE", L"MODUS", L"MODALITA", L"MODO"}},
+    {L"MODERN", NULL, "r2_555", {L"MODERNE", L"MODERN", L"MODERNO", L"MODERNO"}},
+    {L"FAR", NULL, "r2_556", {L"LOIN", L"WEIT", L"LONTANO", L"LEJOS"}},
+    {L"ON THE PAD IN THE 3D VIEW: THE CROSSHAIR TAKES A BODY NEAR IT, AN AGGRESSOR FIRST", NULL, "r2_557",
+     {L"SUR MANETTE EN VUE 3D: LE VISEUR PREND UN CORPS PROCHE, UN AGRESSEUR D'ABORD", L"AUF DEM GAMEPAD IN DER 3D-ANSICHT: DAS VISIER NIMMT EINEN KÖRPER IN DER NÄHE, ZUERST EINEN ANGREIFER",
+      L"SUL PAD NELLA VISTA 3D: IL MIRINO PRENDE UN CORPO VICINO, PRIMA UN AGGRESSORE", L"EN EL MANDO EN LA VISTA 3D: LA MIRA TOMA UN CUERPO CERCANO, PRIMERO UN AGRESOR"}},
+    {L"HOW FAR THE AIM ASSIST LOCKS: CLOSE IN ONLY", NULL, "r2_558",
+     {L"JUSQU'OU L'AIDE VERROUILLE: TOUT PRES", L"WIE WEIT DIE ZIELHILFE FESST: NUR GANZ NAH",
+      L"QUANTO LONTANO AGGANCIA LA MIRA: SOLO DA VICINO", L"HASTA DONDE FIJA LA AYUDA: SOLO MUY CERCA"}},
+    {L"HOW FAR THE AIM ASSIST LOCKS: A FEW CARS AHEAD", NULL, "r2_559",
+     {L"JUSQU'OU L'AIDE VERROUILLE: QUELQUES VOITURES DEVANT", L"WIE WEIT DIE ZIELHILFE FESST: EIN PAAR AUTOS WEITER",
+      L"QUANTO LONTANO AGGANCIA LA MIRA: QUALCHE AUTO AVANTI", L"HASTA DONDE FIJA LA AYUDA: UNOS COCHES MAS ALLA"}},
+    {L"HOW FAR THE AIM ASSIST LOCKS: ACROSS THE STREET", NULL, "r2_560",
+     {L"JUSQU'OU L'AIDE VERROUILLE: DE L'AUTRE COTE DE LA RUE", L"WIE WEIT DIE ZIELHILFE FESST: ÜBER DIE STRASSE",
+      L"QUANTO LONTANO AGGANCIA LA MIRA: DALL'ALTRA PARTE DELLA STRADA", L"HASTA DONDE FIJA LA AYUDA: AL OTRO LADO DE LA CALLE"}},
+    {L"THE SHOT GOES WHERE A RUNNING BODY WILL BE WHEN IT GETS THERE", NULL, "r2_561",
+     {L"LE TIR VA OU LE CORPS QUI COURT SERA QUAND IL ARRIVERA", L"DER SCHUSS GEHT DORTHIN, WO DER LAUFENDE KÖRPER DANN IST",
+      L"IL COLPO VA DOVE SARA IL CORPO CHE CORRE QUANDO ARRIVA", L"EL DISPARO VA DONDE ESTARA EL CUERPO QUE CORRE AL LLEGAR"}},
+    {L"THE SHOT GOES WHERE THE BODY IS", NULL, "r2_562",
+     {L"LE TIR VA OU LE CORPS EST", L"DER SCHUSS GEHT DORTHIN, WO DER KÖRPER IST",
+      L"IL COLPO VA DOVE IL CORPO E", L"EL DISPARO VA DONDE ESTA EL CUERPO"}},
+    {L"WHILE AIMING THE VIEW COMES IN OVER THE RIGHT SHOULDER", NULL, "r2_563",
+     {L"EN VISANT, LA VUE SE RAPPROCHE AU-DESSUS DE L'EPAULE DROITE", L"BEIM ZIELEN KOMMT DIE ANSICHT ÜBER DIE RECHTE SCHULTER",
+      L"MENTRE MIRI, LA VISTA SI AVVICINA SOPRA LA SPALLA DESTRA", L"AL APUNTAR, LA VISTA SE ACERCA SOBRE EL HOMBRO DERECHO"}},
+    {L"THE CAMERA STAYS BEHIND THE CHARACTER WHILE AIMING", NULL, "r2_564",
+     {L"LA CAMERA RESTE DERRIERE LE PERSONNAGE EN VISANT", L"DIE KAMERA BLEIBT BEIM ZIELEN HINTER DER FIGUR",
+      L"LA CAMERA RESTA DIETRO IL PERSONAGGIO MENTRE MIRI", L"LA CAMARA SE QUEDA DETRAS DEL PERSONAJE AL APUNTAR"}},
+    {L"YOUR SHOTS CLIMB AND DROP WITH THE AIM, ONTO A ROOF, A RAMP OR A BRIDGE", NULL, "r2_565",
+     {L"VOS TIRS MONTENT ET DESCENDENT AVEC LA VISEE, SUR UN TOIT, UNE RAMPE OU UN PONT", L"DEINE SCHUESSE STEIGEN UND FALLEN MIT DEM ZIEL, AUF EIN DACH, EINE RAMPE ODER EINE BRÜCKE",
+      L"I TUOI COLPI SALGONO E SCENDONO CON LA MIRA, SU UN TETTO, UNA RAMPA O UN PONTE", L"TUS DISPAROS SUBEN Y BAJAN CON LA PUNTERIA, A UN TEJADO, UNA RAMPA O UN PUENTE"}},
+    {L"YOUR SHOTS FLY ON YOUR OWN LEVEL", NULL, "r2_566",
+     {L"VOS TIRS VOLENT A VOTRE NIVEAU", L"DEINE SCHUESSE FLIEGEN AUF DEINER EBENE",
+      L"I TUOI COLPI VOLANO AL TUO LIVELLO", L"TUS DISPAROS VUELAN A TU NIVEL"}},
+    {L"THE ORIGINAL GAME: ITS LOOK, ITS CONTROLS, NO EXTRAS", NULL, "r2_567",
+     {L"LE JEU D'ORIGINE: SON ASPECT, SES COMMANDES, SANS EXTRAS", L"DAS ORIGINALSPIEL: SEIN AUSSEHEN, SEINE STEUERUNG, OHNE EXTRAS",
+      L"IL GIOCO ORIGINALE: IL SUO ASPETTO, I SUOI COMANDI, SENZA EXTRA", L"EL JUEGO ORIGINAL: SU ASPECTO, SUS CONTROLES, SIN EXTRAS"}},
+    {L"NEW LIGHTS, SOFT SHADOWS, FULL COLOURS, THE 3D VIEW'S AIM ASSIST AND 3D SHOTS, HYBRID CONTROLS", NULL, "r2_568",
+     {L"NOUVELLES LUMIERES, OMBRES DOUCES, COULEURS PLEINES, L'AIDE A LA VISEE ET LES TIRS 3D, COMMANDES HYBRIDES", L"NEUE LICHTER, WEICHE SCHATTEN, VOLLE FARBEN, ZIELHILFE UND 3D-SCHUESSE, HYBRID-STEUERUNG",
+      L"NUOVE LUCI, OMBRE MORBIDE, COLORI PIENI, ASSISTENZA MIRA E COLPI 3D, COMANDI IBRIDI", L"NUEVAS LUCES, SOMBRAS SUAVES, COLORES PLENOS, AYUDA DE PUNTERIA Y DISPAROS 3D, CONTROLES HIBRIDOS"}},
+    {L"YOUR OWN MIX OF THE OPTIONS", NULL, "r2_569", {L"VOTRE PROPRE MELANGE D'OPTIONS", L"DEINE EIGENE MISCHUNG DER OPTIONEN",
+      L"LA TUA MISCELA DI OPZIONI", L"TU PROPIA MEZCLA DE OPCIONES"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1204,6 +1272,17 @@ const char* ScreenName(Id id)
         // reG2-3D (turn 779): RETICLE (the classic ring or the GTA III-style crosshair)
         case kReticle:
             return "port_reticle";
+        // reG2-3D (turn 806): the 3D view's aiming
+        case kAimAssist:
+            return "port_aim_assist";
+        case kAimAssistRange:
+            return "port_aim_range";
+        case kAimLead:
+            return "port_aim_lead";
+        case kAimView:
+            return "port_aim_view";
+        case kShot3D:
+            return "port_shot_3d";
         case kVibration:
             return "port_vibration";
         case kBlood:
@@ -1449,6 +1528,12 @@ s32 ScreenDefault(Id id)
     {
         return 1;
     }
+    // reG2-3D (turn 806): the 3D view's aim assist (range NORMAL), the lead, the shoulder aim view and the shots'
+    // 3D flight are on by default.
+    if (id == kAimAssist || id == kAimAssistRange || id == kAimLead || id == kAimView || id == kShot3D)
+    {
+        return 1;
+    }
     if (id == kControls)
     {
         return kControlsHybrid;
@@ -1676,15 +1761,15 @@ s32 MsaaIndex()
     return MsaaIndex(Screen(kAntiAliasing));
 }
 
-// PRESET: the GRAPHICS settings' values for CLASSIC, the original's look, and ENHANCED. It shows
-// CUSTOM when the settings match neither.
+// MODE (the GAME page's first row, turn 806; the old GRAPHICS PRESET): the port's setup in one switch — CLASSIC, the
+// original game, or MODERN, everything the port adds. It shows CUSTOM when the settings match neither.
 enum Preset
 {
     kClassic,
     kEnhanced,
     kCustom,
 };
-const wchar_t* const kPresetNames[] = {L"CLASSIC", L"ENHANCED", L"CUSTOM"};
+const wchar_t* const kPresetNames[] = {L"CLASSIC", L"MODERN", L"CUSTOM"};
 
 struct PresetValue
 {
@@ -1706,6 +1791,20 @@ const PresetValue kPresetValues[] = {{kTrueColour, {0, 1}},   {kBloom, {0, 2}}, 
                                      // reG2-3D: MOTION BLUR off in CLASSIC (the original had none), on in ENHANCED
                                      {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBlood, {1, 2}}, {kMotionBlur, {0, 1}}};
 const s32 kNumPresetValues = sizeof(kPresetValues) / sizeof(kPresetValues[0]);
+// reG2-3D (turn 806): the MODE table — the preset's rows plus the 3D view's aim settings (AIM ASSIST, its RANGE, the
+// lead, the shoulder aim view and 3D SHOTS) and CONTROLS. A preference (language, volumes, HUD scale, camera zoom,
+// analogue feel, key bindings) is never part of a mode. kPresetValues stays as the preset for the screen defaults.
+const PresetValue kModeValues[] = {{kTrueColour, {0, 1}},     {kBloom, {0, 2}},        {kShaders3D, {0, 1}},
+                                   {kTextureFilter, {0, 2}},  {kAntiAliasing, {0, kEnhancedMsaa}}, {kShadows, {0, 1}},
+                                   {kHeadlights, {0, 1}},     {kLightEffects, {0, 1}}, {kAmbientOcclusion, {0, 1}},
+                                   {kFireEffects, {0, 1}},    {kGunEffects, {0, 1}},   {kBlood, {1, 2}},
+                                   {kMotionBlur, {0, 1}},
+                                   // reG2-3D (turn 806): the 3D view's aiming
+                                   {kAimAssist, {0, 1}},      {kAimAssistRange, {1, 1}}, {kAimLead, {0, 1}},
+                                   {kAimView, {0, 1}},        {kShot3D, {0, 1}},
+                                   // reG2-3D (turn 806): CLASSIC tank controls, MODERN the keyboard-and-mouse / pad hybrid
+                                   {kControls, {kControlsClassic, kControlsHybrid}}};
+const s32 kNumModeValues = sizeof(kModeValues) / sizeof(kModeValues[0]);
 
 // As the menu shows them: anti-aliasing at what the renderer can do, the others as their lines read them.
 s32 PresetSetting(Id id)
@@ -1721,6 +1820,11 @@ s32 PresetSetting(Id id)
         // reG2-3D: the merged BLOOD option is a level (OFF, ORIGINAL, FULL), not an on/off switch
         case kBlood:
             return BloodLevel();
+        // reG2-3D (turn 806): the mode's own lists (the aim assist's range, the three control modes), not on/off switches
+        case kAimAssistRange:
+            return AimAssistRange();
+        case kControls:
+            return ControlsMode();
         default:
             return Screen(id) != 0;
     }
@@ -1781,12 +1885,12 @@ Preset CurrentPreset()
     {
         s32 i = 0;
         // reG2-3D: BLOOD OFF goes with either, as Change leaves it.
-        while (i < kNumPresetValues && (PresetSetting(kPresetValues[i].mId) == PresetTarget(kPresetValues[i], preset) ||
-                                        (kPresetValues[i].mId == kBlood && BloodLevel() == 0)))
+        while (i < kNumModeValues && (PresetSetting(kModeValues[i].mId) == PresetTarget(kModeValues[i], preset) ||
+                                      (kModeValues[i].mId == kBlood && BloodLevel() == 0)))
         {
             i++;
         }
-        if (i == kNumPresetValues)
+        if (i == kNumModeValues)
         {
             return static_cast<Preset>(preset);
         }
@@ -2140,6 +2244,15 @@ Id Requirement(Id id)
     {
         return kView3D;
     }
+    // reG2-3D (turn 806): the 3D view's aim assist settings need the 3D view; its range and lead need the assist itself
+    if (id == kAimAssist || id == kAimView || id == kShot3D)
+    {
+        return kView3D;
+    }
+    if (id == kAimAssistRange || id == kAimLead)
+    {
+        return kAimAssist;
+    }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tuning style needs the dial itself
     if (id == kRadioStyle)
     {
@@ -2244,6 +2357,32 @@ bool Crosshair()
 bool ReticleGta3()
 {
     return Screen(kReticle) != 0;
+}
+
+// reG2-3D (turn 806): AIM ASSIST, its RANGE (0 CLOSE, 1 NORMAL, 2 FAR), AIM LEAD, AIM VIEW and 3D SHOTS.
+bool AimAssist()
+{
+    return Screen(kAimAssist) != 0;
+}
+
+s32 AimAssistRange()
+{
+    return Clamp(Screen(kAimAssistRange), 0, 2);
+}
+
+bool AimLead()
+{
+    return Screen(kAimLead) != 0;
+}
+
+bool AimView()
+{
+    return Screen(kAimView) != 0;
+}
+
+bool Shot3D()
+{
+    return Screen(kShot3D) != 0;
 }
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM (HYBRID uses it whenever the keyboard and mouse are the device)
 bool MouseAim()
@@ -2621,6 +2760,25 @@ const wchar_t* Help(Id id)
         case kReticle:
             return ReticleGta3() ? L"THE GTA III CROSSHAIR"
                                  : L"THE CLASSIC RING WITH A DOT IN THE MIDDLE";
+        // reG2-3D (turn 806): the 3D view's aiming
+        case kAimAssist:
+            return L"ON THE PAD IN THE 3D VIEW: THE CROSSHAIR TAKES A BODY NEAR IT, AN AGGRESSOR FIRST";
+        case kAimAssistRange:
+        {
+            static const wchar_t* const kHelp[] = {L"HOW FAR THE AIM ASSIST LOCKS: CLOSE IN ONLY",
+                                                   L"HOW FAR THE AIM ASSIST LOCKS: A FEW CARS AHEAD",
+                                                   L"HOW FAR THE AIM ASSIST LOCKS: ACROSS THE STREET"};
+            return kHelp[AimAssistRange()];
+        }
+        case kAimLead:
+            return Screen(id) ? L"THE SHOT GOES WHERE A RUNNING BODY WILL BE WHEN IT GETS THERE"
+                              : L"THE SHOT GOES WHERE THE BODY IS";
+        case kAimView:
+            return Screen(id) ? L"WHILE AIMING THE VIEW COMES IN OVER THE RIGHT SHOULDER"
+                              : L"THE CAMERA STAYS BEHIND THE CHARACTER WHILE AIMING";
+        case kShot3D:
+            return Screen(id) ? L"YOUR SHOTS CLIMB AND DROP WITH THE AIM, ONTO A ROOF, A RAMP OR A BRIDGE"
+                              : L"YOUR SHOTS FLY ON YOUR OWN LEVEL";
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, its help and the why of its needing CLASSIC controls
         case kMouseAim:
             return Hybrid() ? L"HYBRID USES MOUSE AIM WITH THE KEYBOARD AND MOUSE"
@@ -2677,9 +2835,11 @@ const wchar_t* Help(Id id)
 #if defined(GTA2_PORT_SDL)
         case kPreset:
         {
-            static const wchar_t* const kHelp[] = {L"THE ORIGINAL'S LOOK: EVERY OPTION BELOW OFF",
-                                                   L"NEW LIGHTS, SOFT SHADOWS, FULL COLOURS, SMOOTHER EDGES",
-                                                   L"YOUR OWN MIX OF THE OPTIONS BELOW"};
+            // reG2-3D (turn 806): MODE: CLASSIC (the original game), MODERN (the port's graphics, the 3D view's aim
+            // assist, the lead, the shoulder view and 3D shots, HYBRID controls) or CUSTOM (your own mix)
+            static const wchar_t* const kHelp[] = {L"THE ORIGINAL GAME: ITS LOOK, ITS CONTROLS, NO EXTRAS",
+                                                   L"NEW LIGHTS, SOFT SHADOWS, FULL COLOURS, THE 3D VIEW'S AIM ASSIST AND 3D SHOTS, HYBRID CONTROLS",
+                                                   L"YOUR OWN MIX OF THE OPTIONS"};
             return kHelp[CurrentPreset()];
         }
         case kPerPixelLighting:
@@ -2961,9 +3121,10 @@ void ApplyStyle(Style style)
             gRegistry.Set_Screen_Setting(ScreenName(id), value);
         }
     };
-    for (s32 i = 0; i < kNumPresetValues; i++)
+    // reG2-3D (turn 806): the first start's style is the MODE table, the same rows the MODE row writes
+    for (s32 i = 0; i < kNumModeValues; i++)
     {
-        SetStyleSetting(kPresetValues[i].mId, PresetTarget(kPresetValues[i], enhanced ? kEnhanced : kClassic));
+        SetStyleSetting(kModeValues[i].mId, PresetTarget(kModeValues[i], enhanced ? kEnhanced : kClassic));
     }
     gRegistry.Set_Screen_Setting("gl_preset", enhanced ? kEnhanced : kClassic);
     ApplyRenderOptions();
@@ -3070,6 +3231,10 @@ void Value(Id id, wchar_t* pOut)
         // reG2-3D (turn 779): RETICLE
         case kReticle:
             Format(pOut, kValueLength, L"%ls", Translate(ReticleGta3() ? L"GTA III" : L"CLASSIC"));
+            break;
+        // reG2-3D (turn 806): the 3D view's aim assist range
+        case kAimAssistRange:
+            Format(pOut, kValueLength, L"%ls", Translate(kAimAssistRanges[AimAssistRange()]));
             break;
         // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS
         case kFontStyle:
@@ -3365,6 +3530,16 @@ void Change(Id id, s32 delta)
         case kDamageFeedback:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
             break;
+        // reG2-3D (turn 806): the 3D view's aim assist, the lead, the shoulder aim view and 3D shots on/off
+        case kAimAssist:
+        case kAimLead:
+        case kAimView:
+        case kShot3D:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
+            break;
+        case kAimAssistRange:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(AimAssistRange() + delta, 3));
+            break;
         // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS on/off (port/renderer/gbh_api.cpp reads it every draw)
         case kFontStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
@@ -3399,26 +3574,29 @@ void Change(Id id, s32 delta)
             break;
         case kPreset:
         {
-            // CLASSIC and ENHANCED in turn; from CUSTOM, left gives CLASSIC and right ENHANCED.
+            // CLASSIC and MODERN in turn; from CUSTOM, left gives CLASSIC and right MODERN.
             const Preset current = CurrentPreset();
             const s32 preset = current == kCustom ? (delta < 0 ? kClassic : kEnhanced) : (current == kClassic ? kEnhanced : kClassic);
-            for (s32 i = 0; i < kNumPresetValues; i++)
+            // reG2-3D (turn 806): the whole MODE table (the preset plus the 3D view's aim settings and CONTROLS); the
+            // keys are written straight, so no row's own Change runs half way through and sees a half applied mode.
+            for (s32 i = 0; i < kNumModeValues; i++)
             {
                 // reG2-3D: the merged BLOOD option writes both of its keys and the game's own blood flag
-                if (kPresetValues[i].mId == kBlood)
+                if (kModeValues[i].mId == kBlood)
                 {
                     // Switched OFF on another page, it stays off.
                     if (BloodLevel() != 0)
                     {
-                        SetBloodLevel(PresetTarget(kPresetValues[i], preset));
+                        SetBloodLevel(PresetTarget(kModeValues[i], preset));
                         Init_FrameRateLightingAndExplodingScores();
                     }
                 }
                 else
                 {
-                    gRegistry.Set_Screen_Setting(ScreenName(kPresetValues[i].mId), PresetTarget(kPresetValues[i], preset));
+                    gRegistry.Set_Screen_Setting(ScreenName(kModeValues[i].mId), PresetTarget(kModeValues[i], preset));
                 }
             }
+            sTwinStick = -1; // CONTROLS is in the table: read it again
             gRegistry.Set_Screen_Setting("gl_preset", preset);
             ApplyRenderOptions();
             break;

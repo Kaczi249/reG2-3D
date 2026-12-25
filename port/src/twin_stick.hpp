@@ -56,8 +56,11 @@ void LeadAim(Ped* pShooter);
 // reG2-3D (turn 775): the 3D view's vertical aim assist: a shot the player on foot fires while the aim assist has
 // locked a body that does not stand on his own level (a ramp, a roof, a bridge) goes to that body — the game's bullets
 // only travel on their shooter's level. Returns the body's sprite when the shot hit it (the caller takes the bullet out
-// of the pool; the body's own hit handling is the damage).
+// of the pool; the body's own hit handling is the damage). Used only when 3D SHOTS is off (port/src/shot3d.cpp).
 Sprite* VerticalAssist(Ped* pShooter, Object* pBullet);
+// reG2-3D (turn 806): the player on foot the port's controls move, nullptr otherwise (a recording, a network game,
+// a car): the shooter 3D SHOTS flies the shot for.
+Ped* OnFootPlayer();
 // With the HUD.
 void DrawReticle();
 // AIM CAMERA: after Camera::ApplyPanOffset in Camera::UpdateFollowPedCamera, the target moved along the aim.

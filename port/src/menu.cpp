@@ -126,7 +126,8 @@ struct Item
 // A page's items: KEYBINDINGS is the longest (the shown bindings, DEFAULT KEYS and BACK), and a page that outgrew the
 // array wrote past it (the pause menu's item list is on the stack, so the count came out as float bits and Draw read
 // garbage labels).
-const s32 kMaxItems = 25;
+// reG2-3D (turn 806): 32 — the CONTROLS page is 19 settings plus GAMEPAD LAYOUT, KEYBINDINGS and BACK
+const s32 kMaxItems = 32;
 
 // One item into the page's array, never past its end: a page that grew past kMaxItems loses its last lines instead of
 // overwriting the layout that follows it.
@@ -538,25 +539,32 @@ s32 Items(Page page, Item* pItems)
         // reG2-3D: CONTROLS keeps the control options and opens KEYBINDINGS for the key and pad bindings
         case kControlsPage:
 #if defined(GTA2_PORT_SDL)
-            Add(pItems, n, Item{kSetting, PortSettings::kControls, false});
+            // reG2-3D (turn 806): the page in three groups — CONTROLS (the scheme, the mouse and the punch), AIMING (the
+            // crosshair, the reticle, the 3D view's aim assist and its settings, the aim camera) and PAD (the rumble and
+            // the stick's feel). CHASE CAMERA stays on the CAMERA page only.
+            Add(pItems, n, Item{kSetting, PortSettings::kControls, false, L"CONTROLS"});
             // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading with CLASSIC controls (P1.1)
             Add(pItems, n, Item{kSetting, PortSettings::kMouseAim, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});
-            // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option in the menu
-            Add(pItems, n, Item{kSetting, PortSettings::kFollowCamera, false});
             Add(pItems, n, Item{kSetting, PortSettings::kStrafeAnimation, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kCrosshair, false});
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
+            Add(pItems, n, Item{kSetting, PortSettings::kPunch, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kCrosshair, false, L"AIMING"});
             // reG2-3D (turn 779): RETICLE, the ring or the GTA III-style crosshair
             Add(pItems, n, Item{kSetting, PortSettings::kReticle, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kVibration, false});
+            // reG2-3D (turn 806): the 3D view's aim assist, its range, the lead, the shoulder aim view and 3D shots
+            Add(pItems, n, Item{kSetting, PortSettings::kAimAssist, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kAimAssistRange, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kAimLead, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kAimView, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kShot3D, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kVibration, false, L"PAD"});
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the
             // pedals' curve (compat/src/pad.cpp)
             Add(pItems, n, Item{kSetting, PortSettings::kAnalogFeel, false});
             Add(pItems, n, Item{kSetting, PortSettings::kSteerDead, false});
             Add(pItems, n, Item{kSetting, PortSettings::kSteerCurve, false});
             Add(pItems, n, Item{kSetting, PortSettings::kPedalCurve, false});
-            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
-            Add(pItems, n, Item{kSetting, PortSettings::kPunch, false});
 #endif
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT, the pad's picture and its labels
             Add(pItems, n, Item{kGoTo, kPadLayoutPage, true});

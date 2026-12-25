@@ -1094,6 +1094,12 @@ bool FreeAim(const Ped* pPed)
     return pPed == OnFootPed() || pPed == ClassicPed();
 }
 
+// reG2-3D (turn 806): the player on foot the port's controls move, nullptr otherwise (port/src/shot3d.cpp's shooter).
+Ped* OnFootPlayer()
+{
+    return OnFootPed();
+}
+
 void LeadAim(Ped* pShooter)
 {
     Ped* pTarget = OnFootPed();

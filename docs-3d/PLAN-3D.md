@@ -2624,3 +2624,22 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   pasma 2–3 px — pierścienie tankera domknięte, kontener bez szumu), przejście lakier/detal w trybie livery
   zawężone do `SheetSmooth(0.45, 0.55)`. Skan floty: segmenty bez zmian (67/9/1), detal mediana 31.4 → 35.6%;
   van 26→39%, pociąg 22.8→33%, kontener 32.1→41.6%.
+- 810: 3D SHOTS w widoku TPP (`port/src/shot3d.cpp/.hpp`, `Weapon::spawn_bullet` → `PortShot3D::Register`,
+  `PortShot3D::AfterStep` w `PortRunGameFrame`, `PortFrame3D::TppAimSlope`) — pocisk gracza pieszo w TPP dostaje pion:
+  cel = stopy zablokowanego ciała (płyta z pudełka = `gDummyZ`, nie pierś) albo punkt pod celownikiem (promień kamery
+  marszowany `CameraBlocked`, przy patrzeniu w dół do płaszczyzny własnej podłogi — strzał poziomy jak w oryginale);
+  `z = z0 + dz·age` przez `set_z_lazy`, kolizje silnika (płyta z ciała/auta, region ściany, grunt) działają jak zawsze;
+  clamp 1.2, 32 rekordy, `ResetLevel` czyści; 3D SHOTS off → stary `VerticalAssist`. Tracer (`EmitTracer` w frame3d,
+  slot 8 + rdzeń 2, kąt ekranowy i długość z widoku jak belki reflektorów; 0.95×(0.40+0.60·fore) × 0.045, alfa 0.50/0.55
+  — pierwsza wersja 1.15×0.09 alfa 0.80/0.90 to była kula ognia) pod GUN EFFECTS; `REG2_3D_NOTRACER`,
+  `REG2_3D_TRACERLEN`, `REG2_3D_TRACERDBG`, `REG2_3D_SHOTDBG`, `REG2_3D_SHOTDBG2`. Nowe ustawienia: AIM ASSIST
+  (`port_aim_assist`), AIM ASSIST RANGE (`port_aim_range`, CLOSE/NORMAL/FAR × 0.7/1.0/1.4), AIM LEAD (`port_aim_lead`),
+  AIM VIEW (`port_aim_view`), 3D SHOTS (`port_shot_3d`); tłumaczenia r2_545..r2_569 (+RETICLE r2_550), PL w
+  `pl_ui.txt`, `ui_translations.py check` 0. MODE na górze GAME (dawny PRESET z GRAPHICS): CLASSIC / MODERN / CUSTOM,
+  `kModeValues[]` = 12 wierszy presetu + 5 opcji celowania + CONTROLS, `Change(kPreset)` pisze klucze wprost, `ApplyStyle`
+  po `kModeValues`, welcome ENHANCED → MODERN; część B (reszta cech w tabeli) w 811. Grupy: CONTROLS → CONTROLS /
+  AIMING / PAD (CHASE CAMERA zdjęty z CONTROLS), CAMERA → 3D VIEW + 2D CAMERA, DISPLAY → SCREEN / HUD / MINIMAP,
+  GRAPHICS bez PRESET, `kMaxItems` 25 → 32. Pomiar: MODERN→CLASSIC→MODERN w rejestrze (gl_preset, gl_true_colour,
+  gl_bloom, gl_msaa, gl_texture_filter, car_headlights, port_3d_shaders, port_motion_blur, port_blood_effects, blood,
+  port_controls, port_aim_*), strzały: poziom 0.004/kom., pitch +0.30 → 0.35, pitch −0.50 → −0.01; z 2.30 przy age 5,
+  2.90 przy age 15; tracer widoczny w zrzucie.

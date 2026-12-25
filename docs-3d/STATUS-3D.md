@@ -28563,3 +28563,98 @@ Van 61 26 % → 39 %, Train 53 22.8 % → 33 %, Box Truck 7 28 % → 37.8 %, Con
 box seam crisp on the tank; Container 65/59 its corrugation; Taxi 56/50 the checker; Fire Truck 17/15 the deck;
 the plan sheet of the Tanker (`REG2_3D_CARSHEETDBG`) shows the rings as closed circles with no halo around the seams.
 A plain hidden run (no test model, 4169 frames) starts and quits clean.
+
+## Turn 810 — 3D SHOTS in the TPP view, the tracer, and the options (AIM ASSIST / RANGE / LEAD / VIEW / 3D SHOTS, MODE, the CONTROLS / CAMERA / DISPLAY groups)
+
+Plan of turn 804 carried out, part A of the MODE switch included.
+
+**Why the game's shots were flat** (the measurements of turn 804 held): `Weapon::spawn_bullet`
+(`Source/Weapon.cpp:231`) starts a bullet at `mpPed->get_cam_z()` (the player's feet z) and `SetMovementVector` gives
+it a horizontal polar vector only; the bullet definitions (254, 265, 192, 193, 154) have `uses_3d_movement = 0`, so
+`Object::UpdatePhysicsAndMovement` takes `IntegrateHorizontalMovementAndCollisions`, which never reads `mZSpeed`. The
+bullet's collision shape has zero depth and a ped's box is `gDummyZ` 0.25 tall at its feet, so a shot could only touch
+a body on the shooter's own floor. The wall test is already 3D (`CheckSpriteMovementRegion` →
+`IsMovementRegionBlocked(x, y, z, …)`), only the vertical motion was missing. `VerticalAssist` (turn 775) was a
+workaround: an instant hit on the aim assist's locked body.
+
+**3D SHOTS** — new module `port/src/shot3d.cpp` / `.hpp` (in `port/CMakeLists.txt`), hooked from `spawn_bullet` in
+place of `VerticalAssist`:
+
+- `PortShot3D::Register(mpPed, pNewBullet)` (right after `SetMovementVector`): the player on foot
+  (`PortTwinStick::OnFootPlayer()`, new export of twin_stick), the behind-the-back view (`PortFrame3D::TppActive()`),
+  the 3D SHOTS setting on; the flamethrower's flame (model 195) stays flat. A record is `{Object*, Sprite*, model, z0,
+  dz, age}` (32 records; `Alive` compares the object's sprite pointer and model).
+- The climb (`dz` = `speed · slope`): the locked body's **feet** z over the horizontal reach when the aim assist locks one
+  (the collision reads the body's z slab, not its chest), else `PortFrame3D::TppAimSlope()` — the crosshair's own
+  world point: the camera's ray marched with `CameraBlocked` (the aim assist's line of sight test) to the geometry it
+  meets, or to the player's own floor plane when the look is down and meets nothing (a level shot, as the original's),
+  else the ray's far point; the climb from the feet to that point over its horizontal distance. Clamped to
+  `kAimShotsMaxSlope` 1.2 (~50°).
+- `PortShot3D::AfterStep()` (called from `PortRunGameFrame` after `PortSaveAny::AfterStep`): `z = z0 + dz·age` through
+  `Sprite::set_z_lazy` — from the start and the age, no drift; a record dies with its bullet (a gone object, another
+  sprite, `mAge > 40`). The game's own next step reads the sprite's z into its probe, so the z slab of a body's or
+  car's box, the wall region test and the ground all work as they always did — the bullet is the game's own, lifted.
+- With 3D SHOTS off the old path stays: `PortTwinStick::VerticalAssist` instant hit on the locked off-level body.
+- `PortFrame3D::ResetLevel` calls `PortShot3D::Reset()`; `REG2_3D_SHOTDBG=1` logs each shot's climb at the spawn,
+  `REG2_3D_SHOTDBG2=1` its z at age 5 and 15.
+
+**Tracer** (`frame3d.cpp: EmitTracer`, called from `HideSprite`'s shot branch): the game's bullet picture is a flat
+card a few texels wide lying on the map plane, invisible from behind the player and blind to a flight that climbs. The
+tracer is the shared effect textures' streak (slot 8, a soft line tapering at both tips) tinted warm plus a spark core
+(slot 2), its screen angle `atan2f(vy, vx)` and its length foreshortened by the camera's right/up axes, as the
+headlights' beam quads are (`EmitLightShafts`); at a bullet's z + 0.30 (the card's lift). 0.95 cells × (0.40 + 0.60
+foreshorten) long, 0.045 wide, core 0.08, alpha 0.50 / 0.55. The first pass (1.15 × 0.09, alpha 0.80 / 0.90) read as a
+fireball a cell from the camera. GUN EFFECTS gates it (off: the card alone); `REG2_3D_NOTRACER=1`,
+`REG2_3D_TRACERLEN=<cells>`, `REG2_3D_TRACERDBG=1`.
+
+**The options** (`settings.hpp` / `settings.cpp` / `menu.cpp`, `pl_ui.txt`):
+
+| id | key | values | default | gates |
+|---|---|---|---|---|
+| `kAimAssist` | `port_aim_assist` | OFF / ON | ON | `ResolveAimedPed`'s lock (replaces the old `REG2_3D_NOAIMASSIST`, which still forces it off) |
+| `kAimAssistRange` | `port_aim_range` | CLOSE / NORMAL / FAR | NORMAL | the lock and keep cone and reach × 0.7 / 1.0 / 1.4 (`kRangeScale`) |
+| `kAimLead` | `port_aim_lead` | OFF / ON | ON | the lead in `ResolveAimedPed` (`AimLeadSpeed` → 0 when off) |
+| `kAimView` | `port_aim_view` | OFF / ON | ON | the shoulder aim camera (`PollAimCam`: `TppAiming() && AimView()`) |
+| `kShot3D` | `port_shot_3d` | OFF / ON | ON | `PortShot3D::Register` |
+
+`Requirement`: AIM ASSIST, AIM VIEW and 3D SHOTS need 3D VIEW (`kView3D`); AIM ASSIST RANGE and AIM LEAD need AIM
+ASSIST. Translations: `kTranslations` r2_545..r2_569 (names, values, helps, the MODE helps, RETICLE r2_550 which t779
+had left out) and the Polish texts in `pl_ui.txt`; `port/tools/ui_translations.py check` = 0 problems.
+
+**MODE** — the GRAPHICS page's PRESET is now **MODE** at the top of the GAME page (`kPreset`, key `gl_preset`):
+CLASSIC (the original game) / MODERN (the port's setup) / CUSTOM (computed, not selectable). `kModeValues[]` is the
+preset's 12 graphics rows plus AIM ASSIST, AIM ASSIST RANGE, AIM LEAD, AIM VIEW, 3D SHOTS and CONTROLS (CLASSIC tank
+controls / HYBRID); `PresetSetting`, `CurrentPreset` and `Change(kPreset)` work on it (`PresetSetting` returns the
+raw lists for AIM ASSIST RANGE and CONTROLS), writing the registry keys straight (BLOOD through `SetBloodLevel` +
+`Init_FrameRateLightingAndExplodingScores`, as before) with one `ApplyRenderOptions()` and `sTwinStick = -1` after;
+`kPresetValues` stays the screen defaults' table (`PresetDefault`, `OtherPresetValuesEnhanced` unchanged);
+`ApplyStyle` (the first-run style page) walks `kModeValues` too. `kPresetNames` reads CLASSIC / MODERN / CUSTOM and the
+welcome page's right-hand label is MODERN. Part B (the rest of the features in the table — LIGHTING, CLOCK, WEATHER,
+3D VIEW, the 3D camera extras, HUD STYLE, FONTS, MINIMAP, SPEEDOMETER, DAMAGE FLASH, CROSSHAIR, RETICLE, AIM CAMERA,
+STRAFE ANIMATION, SPRINT, WEAPON WHEEL, WHEEL SLOW, PUNCH, the gore, FOOTPRINTS, SCORCH MARKS, DEBRIS, BLAST CLOUD,
+RADIO DIAL, AUTOSAVE, RETRY, KF RESPAWN) is turn 811.
+
+**Grouping** (`kGroupNames`, `kAimGroup`, `kPadGroup`, `kMinimapGroup`, `menu.cpp` `kMaxItems` 25 → 32):
+
+- CONTROLS: CONTROLS (CONTROLS, MOUSE AIM, STRAFE ANIMATION, PUNCH), AIMING (CROSSHAIR, RETICLE, AIM ASSIST, AIM
+  ASSIST RANGE, AIM LEAD, AIM VIEW, 3D SHOTS, AIM CAMERA), PAD (VIBRATION, ANALOGUE FEEL, STEER DEAD ZONE, STEER CURVE,
+  PEDAL CURVE); CHASE CAMERA removed from this page (it was on CAMERA too) — 19 settings + GAMEPAD LAYOUT, KEYBINDINGS,
+  BACK = 22 rows.
+- CAMERA: 3D VIEW (3D VIEW, CHASE CAMERA, CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD) then 2D CAMERA (CAMERA ZOOM,
+  CAR ZOOM, CAR CAMERA); the old VIEW title is gone from the page.
+- DISPLAY: SCREEN, HUD (HUD SCALE, HUD STYLE, FONTS, SAFE AREA, SPEEDOMETER, DAMAGE FLASH), MINIMAP (MINIMAP, MINIMAP
+  SIZE, MINIMAP ZOOM, MINIMAP STYLE, MINIMAP ONLY) — all three platform variants.
+- GRAPHICS: no PRESET row any more (starts at RENDERER).
+
+**Measured.** Hidden runs on 2560×1440 (`REG2_3D_API`, screenshots of the pause menu): the GAME page shows MODE = MODERN
+with its help line; one click on the left arrow switched to CLASSIC and, after leaving the pause menu, the registry
+held `gl_preset` 1 → 0, `gl_true_colour` 1 → 0, `gl_bloom` 2 → 0, `gl_msaa` 4 → 0, `gl_texture_filter` 2 → 0,
+`car_headlights` 1 → 0, `port_3d_shaders` 1 → 0, `port_motion_blur` 1 → 0, `port_blood_effects` 1 → 0, `blood` 2 → 1,
+`port_controls` 2 → 0 and `port_aim_assist` / `port_aim_lead` / `port_aim_view` / `port_shot_3d` 1 → 0; the right
+arrow back to MODERN restored every one of them (blood 2, controls 2, the aim keys 1). The CONTROLS page shows the
+three groups and AIM ASSIST RANGE / AIM LEAD greyed under AIM ASSIST = OFF; CAMERA shows 3D VIEW then 2D CAMERA;
+DISPLAY shows HUD with SPEEDOMETER and DAMAGE FLASH above the MINIMAP group; GRAPHICS starts at RENDERER. Shots
+(`REG2_3D_SHOTDBG=1`, pistol 254 from z 2.00): a level look (pitch −0.06) climbs 0.004 a cell (a level shot, as the
+original's), pitch +0.30 climbs 0.35, pitch −0.50 −0.01 (the ray meets the player's own floor); the climbing shot's z
+is 2.30 at age 5 and 2.90 at age 15. The tracer is visible as a thin warm streak from the muzzle with a small head
+(2560×1440 capture), gone with GUN EFFECTS off.

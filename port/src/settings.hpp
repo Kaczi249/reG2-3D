@@ -123,6 +123,13 @@ enum Id
     kDamageFeedback,
     // reG2-3D (turn 779): RETICLE: the classic GTA2 ring or the GTA III-style crosshair (port/renderer/gbh_api.cpp)
     kReticle,
+    // reG2-3D (turn 806): the 3D view's aiming: AIM ASSIST, its RANGE, LEAD, the shoulder AIM VIEW and 3D SHOTS
+    // (port/3D/frame3d.cpp, port/src/shot3d.cpp)
+    kAimAssist,
+    kAimAssistRange,
+    kAimLead,
+    kAimView,
+    kShot3D,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -147,6 +154,10 @@ enum Id
     kWeatherGroup,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the SOUND page's RADIO group (the RADIO DIAL and MIXTAPE)
     kRadioGroup,
+    // reG2-3D (turn 806): the CONTROLS page's AIMING and PAD groups, the DISPLAY page's MINIMAP group
+    kAimGroup,
+    kPadGroup,
+    kMinimapGroup,
     kGroupsEnd,
 };
 
@@ -267,6 +278,16 @@ bool StrafeAnimation();
 bool Crosshair();
 // reG2-3D (turn 779): RETICLE: the GTA III-style crosshair (true) or the classic ring (false).
 bool ReticleGta3();
+// reG2-3D (turn 806): AIM ASSIST (the pad's lock on a body in the 3D view), AIM ASSIST RANGE (0 CLOSE, 1 NORMAL,
+// 2 FAR: the lock and keep cone and reach scaled 0.7 / 1.0 / 1.4) and AIM LEAD (the shot led at a moving body).
+bool AimAssist();
+s32 AimAssistRange();
+bool AimLead();
+// reG2-3D (turn 806): AIM VIEW: the shoulder camera while aiming in the 3D view (frame3d.cpp's sAimCam).
+bool AimView();
+// reG2-3D (turn 806): 3D SHOTS: the player's shots on foot in the TPP view climb to the target's level
+// (port/src/shot3d.cpp).
+bool Shot3D();
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM: with CLASSIC controls the player on foot in the 2D view faces
 // the mouse pointer (twin_stick.cpp).
 bool MouseAim();

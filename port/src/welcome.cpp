@@ -276,7 +276,7 @@ void DrawTexts()
         const bool selected = sSelected == styles[i];
         const f32 x = i ? X(kDesignWidth - 43) : X(43);
         const s32 align = i ? 1 : -1;
-        const f32 width = Text(Translate(i ? L"ENHANCED" : L"CLASSIC"), x, 311, selected ? gFrontendSelectedFont : gFrontendNormalFont,
+        const f32 width = Text(Translate(i ? L"MODERN" : L"CLASSIC"), x, 311, selected ? gFrontendSelectedFont : gFrontendNormalFont,
                                scale, align, half);
         if (selected)
         {

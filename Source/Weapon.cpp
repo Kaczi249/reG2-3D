@@ -36,6 +36,8 @@ EXTERN_GLOBAL(Fix16, kFpOneEighth_706CC8);
 #if defined(GTA2_PORT)
 // Port: TWIN STICK shot leads.
 #include "../port/src/twin_stick.hpp"
+// reG2-3D (turn 806): 3D SHOTS, the flight's z (port/src/shot3d.cpp)
+#include "../port/src/shot3d.hpp"
 #endif
 
 DEFINE_GLOBAL_INIT(Fix16, kFP16Quarter_706CF4, Fix16(0x1000, 0), 0x706CF4);
@@ -273,10 +275,12 @@ Object* Weapon::spawn_bullet(s32 bullet_type, Fix16 xpos, Fix16 ypos, Fix16 zpos
         sbAllowFlameSegment = true;
         pNewBullet->SetMovementVector(speed);
 #if defined(GTA2_PORT)
-        // reG2-3D (turn 775): the 3D view's vertical aim assist — a shot at the locked body standing off the shooter's
-        // own level (a ramp, a roof, a bridge) hits it; the game's bullets only fly on the level they left from. The
-        // body's own hit handling is the damage (HandlePedHitByObject), so the bullet is only taken out of the pool.
-        if (PortTwinStick::VerticalAssist(mpPed, pNewBullet))
+        // reG2-3D (turn 775, turn 806): in the 3D view's TPP camera the player's own shot climbs to its target — the
+        // locked body's feet, or the camera's pitch when nothing is locked (port/src/shot3d.cpp). The bullet keeps the
+        // game's own horizontal flight and collision, which reads its z. With 3D SHOTS off, or in the other views, the
+        // aim assist's instant hit still takes a shot at a body standing off the shooter's own level to it; the body's
+        // own hit handling is the damage (HandlePedHitByObject), so the bullet is only taken out of the pool.
+        if (!PortShot3D::Register(mpPed, pNewBullet) && PortTwinStick::VerticalAssist(mpPed, pNewBullet))
         {
             pNewBullet->RequestRemoval();
         }
