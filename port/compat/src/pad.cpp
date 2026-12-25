@@ -287,6 +287,45 @@ bool CodeDown(int code)
     }
 }
 
+// reG2-3D (turn 854): on foot in TWIN STICK the attack is RT, and while a weapon is in hand haptics.cpp puts the gun's
+// trigger break on a DualSense's right trigger as a section effect (mode 0x02: start, end, force). The shot waits for
+// the trigger pulled through the block — past the section's end — so the weapon does not fire before it. The right
+// trigger rides a section effect only as the gun's break, and only a PS5 pad carries the triggers' effects at all;
+// without one the game's own threshold holds (fists and every other pad as before).
+bool GunTriggerDown()
+{
+    static bool sLatched; // through the break: set past its end, cleared under it
+    static bool sLogged;  // the state the debug log last printed
+    const Sint16 value = Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+    bool down;
+    if (!sTriggerPad || sTriggerRight[0] != 0x02)
+    {
+        sLatched = false;
+        down = value > kThreshold / 2;
+    }
+    else
+    {
+        // The section's end in the axis's own units (its 8-bit trigger position across the travel), and 1.5 % of the
+        // travel either side of it so a finger resting on the edge does not chatter the trigger.
+        const float end = sTriggerRight[2] * (32767.0f / 255.0f);
+        if (value >= end + 480.0f)
+        {
+            sLatched = true;
+        }
+        else if (value < end - 480.0f)
+        {
+            sLatched = false;
+        }
+        down = sLatched;
+    }
+    if (down != sLogged && getenv("REG2_3D_HAPTICSDBG"))
+    {
+        fprintf(stderr, "[haptics] gun trigger %s at %d\n", down ? "down" : "up", value);
+    }
+    sLogged = down;
+    return down;
+}
+
 bool OpenControlKey(HKEY* phKey)
 {
     return RegCreateKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\DMA Design Ltd\\GTA2\\Control", 0, NULL, 0, KEY_ALL_ACCESS,
@@ -1317,6 +1356,8 @@ void port_UpdatePad()
     const bool lt = LtLooks();
     // TWIN STICK in a vehicle with a roof gun: RB fires, so the thumb stays on the aiming stick.
     const bool rbFires = twin == 2 && port_TwinStickAims() && port_GetPadBinding(8) == 5;
+    // reG2-3D (turn 854): the attack (RT) on foot in TWIN STICK waits for the gun's trigger break (GunTriggerDown).
+    const bool gunDown = twin == 1 && GunTriggerDown();
     const auto key = [](int control) { return sKeyDown[KeyFor(control)] || AltDown(control); };
     const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
     const bool steerFull = key(2) || key(3) || Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
@@ -1368,7 +1409,8 @@ void port_UpdatePad()
         {
             pad = false;
         }
-        const bool down = !move && (pad || (AltDown(i) && !chatting && !radioNext) || (twin == 1 && i == 4 && CodeDown(11) && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)));
+        // reG2-3D (turn 854): on foot in TWIN STICK the attack (RT) is gunDown, past the gun's trigger break.
+        const bool down = !move && (pad || (AltDown(i) && !chatting && !radioNext) || (gunDown && i == 4 && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)));
         // A press begun in a menu, as the A that closes it, is the menu's: its control waits for the next one.
         static bool sMenuPress[kNumBindings];
         sMenuPress[i] = down && (!gameListens || sMenuPress[i]);

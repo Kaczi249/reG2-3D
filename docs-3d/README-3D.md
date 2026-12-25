@@ -8528,7 +8528,7 @@ python3 tools/cars/cars.py --atlases build/atlases --cars assets/specs/cars/cars
 Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `modelsheet.py --atlases …`) takes
 `--atlases build/atlases`. `git status` stays clean — nothing under `build/` is tracked.
 
-## Turn 853 — the gun fires after the DualSense trigger's break
+## Turn 854 — the gun fires after the DualSense trigger's break
 
 - **`pad.cpp` `GunTriggerDown()`**: on foot in TWIN STICK the RT attack waits for the gun's trigger break. While the
   right trigger's effect on the active PS5 pad is the section (mode 0x02, haptics' gun break, section 100..140 = axis

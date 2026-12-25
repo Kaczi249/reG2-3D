@@ -30106,7 +30106,7 @@ car_chrome/car_paint). 83 rebuilt: carcheck **83 / 0** (plan 0.9571, unchanged),
 fleet 553 082 tri / 458 619 vert. Scope: cab-box, tractor, tank, trailer, beetle and the train join loft do not take
 the relief yet.
 
-## Turn 853 — the weapon fires past the DualSense trigger's break, not before it
+## Turn 854 — the weapon fires past the DualSense trigger's break, not before it
 
 **The ask** (the user: "kontynuuj, chce bo broń strzela jeszcze przed blokadą spustu, a musi działąć po").
 

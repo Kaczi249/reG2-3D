@@ -119,6 +119,10 @@ void Load()
     {
         return;
     }
+    // reG2-3D (turn 854): a hidden run's window has no keyboard focus, and SDL drops a pad axis moving away from its rest
+    // while unfocused (SDL_PrivateJoystickShouldIgnoreEvent), so a script's trigger or stick pull would never arrive: the
+    // virtual pads update in the background while GTA2_INPUT drives them.
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     std::string s(spec);
     size_t pos = 0;
     while (pos < s.size())

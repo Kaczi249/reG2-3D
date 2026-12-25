@@ -2929,7 +2929,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   `build_car.py` `LID_RELIEF` 0.006 m + `rounded_section(lid_relief=…)` (three-box tub i one-box), fade końców 5/14 %,
   `deck_surface`/`surface_x` podążają; 83 przebudowane, carcheck 83/0, `--intersect` 44, `--overlaps` 371,
   `--slivers` 20 642, flota 553 082 tri. Atlasy robocze w `build/atlas-dump` + `build/atlases` (poza gitem).
-- 853: broń strzela dopiero po przejściu blokady spustu (DualSense): `pad.cpp` `GunTriggerDown()` czyta efekt prawego
+- 854: broń strzela dopiero po przejściu blokady spustu (DualSense): `pad.cpp` `GunTriggerDown()` czyta efekt prawego
   triggera (sekcja 0x02 = blokada pistoletu, 100..140 = oś 12849..17987) i w twin sticku na piechotę atak wciska się
   dopiero powyżej końca sekcji + 1,5 % skoku (18467), puszcza poniżej końca - 1,5 %; pięści, `port_dualsense = 0`,
   inny pad i klawiatura po staremu (próg 12000). `GTA2_INPUT` włącza `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS`, bo w
