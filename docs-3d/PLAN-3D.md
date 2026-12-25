@@ -2925,3 +2925,14 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   ±0,15 rad, nasycenie 0,80..1,20x, luminancja 0,95..1,60x) albo wszystkie piksele są białawe (sat ≤0,18, ≥1,25x)
   -> lakier; 71 sprite'ów: detal 56 701 -> 53 750 px (-5,2 %), 58 aut (Box Truck 7 -174, T-Rex 51 -147, Aniston 2
   -131, Medicar 29 -79). Przód Anistona czysty, zniknął biały pasek i kropki.
+- 853: P1 — relief z cieniowania sztuki jako geometria: `spritescan.relief_rows()` (25×5 high-pass) → `spec["relief"]`,
+  `build_car.py` `LID_RELIEF` 0.006 m + `rounded_section(lid_relief=…)` (three-box tub i one-box), fade końców 5/14 %,
+  `deck_surface`/`surface_x` podążają; 83 przebudowane, carcheck 83/0, `--intersect` 44, `--overlaps` 371,
+  `--slivers` 20 642, flota 553 082 tri. Atlasy robocze w `build/atlas-dump` + `build/atlases` (poza gitem).
+- 853: broń strzela dopiero po przejściu blokady spustu (DualSense): `pad.cpp` `GunTriggerDown()` czyta efekt prawego
+  triggera (sekcja 0x02 = blokada pistoletu, 100..140 = oś 12849..17987) i w twin sticku na piechotę atak wciska się
+  dopiero powyżej końca sekcji + 1,5 % skoku (18467), puszcza poniżej końca - 1,5 %; pięści, `port_dualsense = 0`,
+  inny pad i klawiatura po staremu (próg 12000). `GTA2_INPUT` włącza `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS`, bo w
+  ukrytym oknie bez fokusa SDL gubił wychył triggera/pręta wirtualnego pada. Zmierzone: RT 0,45 (14745, w blokadzie)
+  → attack 0; RT 0,60 (19660) → `gun trigger down at 19660`, strzał `attack 1 reload 20` w następnym kroku; puszczenie
+  → `attack 0`; pięści 0,45 → `attack 1`; `port_dualsense = 0` 0,45 → `attack 1`; klawiatura DIK_LCONTROL działa.

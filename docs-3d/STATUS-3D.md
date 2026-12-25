@@ -30090,3 +30090,48 @@ Rumbler 64 −88, Morton 39 −84, Medicar 29 −79, Fire Truck 15 −74, Tow Tr
 Sheets re-dumped at 16x: the Aniston front crop is now flat lacquer (white bumper strip, both dots, both shade blobs
 and the 50 px component gone; the dark mirror blob stays); the Medicar front lost the white heart-shaped blob and
 the white streaks beside the bonnet.
+
+## Turn 853 — P1: the art's own shading as geometry on the lid; the authoring atlases kept in `build/` (outside git)
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The user asked to store the whole atlas in the project but out of the
+public repo: `build/` is git-ignored, so the working copy lives in **`build/atlas-dump`** (222 MB, `REG2_3D_DUMPATLAS`)
+and **`build/atlases`** (139 MB, `build_atlases.py`; `--atlases build/atlases` for the measuring tools) — README-3D.md
+has the commands. Plan item **P1**: new `spritescan.SpriteParts.relief_rows()` — a 25 × 5 grid of the art's high-pass
+shading (`lum − box_blur(lum, 4)`, over the paint's contrast, ±1, faded at the silhouette edge) written into every
+spec as `relief`; `build_car.py` `LID_RELIEF = 0.006` m + `lid_relief_sampler` + `rounded_section(..., lid_relief=…)`
+lift the lid (three-box tub and one-box body), faded in the first/last 5 % (full 14..86 %). Detail placement follows
+(`BODY.deck_surface` + ornament `surface_x = deck_top_at`; first pass gave 301 intersect pairs, 220
+car_chrome/car_paint). 83 rebuilt: carcheck **83 / 0** (plan 0.9571, unchanged), `--intersect` **44** (same 3 cars),
+`--overlaps` 371 (+4), `--slivers` 20 642 (−7), `--doubles` 0, test_build_car 39 ok + the pre-existing non-manifold 12;
+fleet 553 082 tri / 458 619 vert. Scope: cab-box, tractor, tank, trailer, beetle and the train join loft do not take
+the relief yet.
+
+## Turn 853 — the weapon fires past the DualSense trigger's break, not before it
+
+**The ask** (the user: "kontynuuj, chce bo broń strzela jeszcze przed blokadą spustu, a musi działąć po").
+
+- **What was wrong**: on foot in TWIN STICK the attack is RT and `port_UpdatePad` pressed the attack control at
+  `CodeDown(11)` — the pad's own axis threshold `kThreshold / 2` = 12000 of 32767, about **36.6 %** of the travel. The
+  gun's trigger break (turn 850) is the DualSense section effect 100..140 of 255, **39.2–54.9 %** (axis 12849..17987),
+  so the shot was taken before the trigger reached the block at all.
+- **The gate** (`port/compat/src/pad.cpp` `GunTriggerDown()`, the twin-stick on-foot attack `down` expression in
+  `port_UpdatePad` now uses `gunDown` instead of `CodeDown(11)`): the right trigger's effect block (`sTriggerRight`, the
+  last pair `port_SetAdaptiveTriggers` gave the active PS5 pad) is read — when it is a section (mode 0x02, put on the
+  trigger only as the gun's break, only with a weapon in hand) the attack waits for the trigger pulled past the
+  section's own end (`end` byte × 32767/255) plus 1.5 % of the travel (480) and releases below the end − 480, the
+  hysteresis keeping a finger resting on the edge from chattering the trigger. Without a break (fists, `port_dualsense
+  = 0`, another pad, keyboard) the game's own `kThreshold / 2` threshold stays. A `REG2_3D_HAPTICSDBG` line prints
+  `[haptics] gun trigger down/up at <axis>` on every change.
+- **Test harness** (`compat/src/test_input.cpp` `Load`): `GTA2_INPUT` sets `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`.
+  A hidden run's window has no keyboard focus and SDL drops a pad axis moving away from its rest while unfocused
+  (`SDL_PrivateJoystickShouldIgnoreEvent`), so a script's trigger or stick pull never arrived (the first pull stuck at
+  14745 for the rest of the run); the virtual pad's pulls now land at their frames.
+- **Measured** (hidden test-map run, virtual DualSense, pistol `weapon 0`, `REG2_3D_WPNTEST=1`,
+  `REG2_3D_HAPTICSDBG=1`):
+  - RT 0.45 (axis 14745, inside the break 12849..17987), steps 60..180: `[wpntest] attack 0` throughout — no shot;
+  - RT 0.60 (axis 19660) at step 200: `[haptics] gun trigger down at 19660`, `[wpntest] f348 weapon 0 attack 1 reload
+    20` — the shot on the next step;
+  - release at step 320 (axis 0): `[haptics] gun trigger up at 0`, `attack 0` at f560;
+  - fists (no weapon, no break sent): RT 0.45 → `attack 1` at f86 (the punch as before);
+  - `port_dualsense = 0`: RT 0.45 → `attack 1` at f94 (the old threshold);
+  - keyboard DIK_LCONTROL (API `key 29`): `attack 1` from f102, `attack 0` at f206.

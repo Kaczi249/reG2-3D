@@ -75,13 +75,18 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
 
 ### Co zostało (otwarte) — kolejność wg wartości
 
-1. **P1 — relief z cieniowania sztuki jako geometria górnych powierzchni** (wybrany następny krok, t827).
+1. **P1 — relief z cieniowania sztuki jako geometria górnych powierzchni — ZROBIONE w t853.**
    `spritescan.SpriteParts.height_field` (domek z odległości do krawędzi + jasność sztuki, wygładzone) jest liczone
    przy skanie i tylko rysowane w podglądzie — nie jest zapisane ani użyte. To jedyny sygnał per-pikselowy, który
    obejmuje **każdy** narysowany detal naraz (wgniecenia maski, żebra, wloty, koryto śmieciarki, pokład czołgu).
    Krok: zapisać kompaktową siatkę reliefu (25 stacji × 9 udziałów w poprzek półszerokości) w specu i kazać koronie
    (`crown` sekcji) nadwozia iść za nią — szyby siedzą na tej samej polilinii, więc podążą same. Potrzebny zrzut
    atlasów: `REG2_3D_DUMPATLAS` (do `spritescan` na atlasy).
+   **Stan po t853:** `relief_rows()` mierzy *high-pass* jasności sztuki (nie `height_field` z kopułą) — siatka
+   25 wierszy × 5 udziałów w `spec["relief"]`; `build_car.py` `LID_RELIEF = 0.006` m i `lid_relief_sampler` podnoszą
+   pokrywę trójbryłowego tupu i jednobryłowego pudła (`rounded_section(..., lid_relief=…)`), z fade na 5 %/14 %
+   końców; `BODY.deck_surface` i ozdoby (`surface_x = deck_top_at`) podążają. Zostaje: kabina (dach), cab-box,
+   traktor, czołg, przyczepa, beetle i pociąg (0 przesuniętych wierzchołków — ten sam hook).
 2. **P2 — klocki → siatka.** Karoseria jest składana z `box()` (zderzaki, lampy, lusterka, tablice, wydechy) i
    pływających pasów-`quad` (`flank_strip` chromowana listwa, `add_rocker_strip`, `add_door_seams`,
    `arch_lip_faces`): w 047 to 606 quadów (~28 % ścianek: chrom 320, próg 142, usta łuku 96, szczeliny drzwi 48) i
@@ -12573,4 +12578,65 @@ this turn fixes: 26 **0.169**, 85 **0.128**, and on the pre-t845 Stretch Limousi
 (unchanged), `--doubles` **0**, `--slivers` 20 553 → **20 649** (26: 109 → 177, 85: 204 → 232 — the doors now sit on
 the cab flank). Sheets: 26/85 show the van's split windscreen, the cab doors and a clean rear instead of the band
 cutting across the hot dog.
+
+### Turn 853 — P1: the art's own shading as geometry on the lid (a relief grid in the spec, the loft lifts by it)
+
+The plan's P1 (chosen next in t827): the only per-pixel signal that covers **every** drawn feature at once is the
+sprite's own shading, and until now the model only *painted* it (the plan UV) — nothing was geometry. This turn
+reads it into a compact grid, writes it into the spec and has the body's lid follow it.
+
+**The measurement — `spritescan.SpriteParts.relief_rows()`.** A 25 × 5 grid: the same rows
+`station_half_widths_px` samples (evenly along the body, row 0 the front), 5 shares of the row's half width across
+the lid (0, 0.25, 0.5, 0.75, 1). What it stores is the art's **high pass**: `lum − box_blur(lum, 4)` (radius 4 art
+pixels, so the broad panel shading — which the builder's own crown already makes — cancels out and only what is
+brighter or darker than its surroundings stays: a bonnet scoop, a rib, the shut lines, a trough, the hot dog on the
+van's roof), divided by the paint's own contrast (median → p92), clipped to ±1, faded to 0 at the silhouette's edge
+(the flank has to stay even), box-blurred once and averaged left/right. Measured: mean |value| 0.11–0.27 on the
+sampled cars (Romero 0.12, Meteor 0.11, Cop Car 0.19, Hot Dog Van 0.27 — the hot dog saturates), p90 |value| 0.3–0.7.
+`cars.py` writes it to every spec as `relief: {shares, values}`; the other 83 spec fields are byte-identical to
+t848 (checked field by field on the whole fleet).
+
+**The geometry — `LID_RELIEF = 0.006`** (build_car.py; metres of lift at a value of 1.0, so the median 0.1 is
+0.6 mm and a hot dog rib ~5 mm), `lid_relief_sampler(spec, z_first, z_last)`: bilinear in z and across
+(`share = |x| / half`); **faded to 0 in the first/last 5 % of the length** and full from 14 % / to 86 % (the nose's
+grille, lamps and bumper stand on the body's own level, and the art's shading there is their own colour).
+`rounded_section(..., lid_relief=None)` lifts the lid's three `LID_STEP_FRACTIONS` points and the centre vertex by
+it, keeping each point at least 0.4 mm above the one outboard of it (a dipping relief may not fold the ring; with
+`lid_relief=None` the section is byte-for-byte the old one). Wired to **build_threebox** (`tub_section_of`) and
+**build_onebox** (`onebox_section_of`; the one-box body loft now always passes its own section builder, which is the
+same `rounded_section` call the default one makes).
+
+**Everything that rests on the lid had to follow it (three iterations, measured).** First pass: 301 intersection
+pairs — **220 `car_chrome/car_paint`** (the lid rose through the measured ornaments) and 53 `car_paint/car_trim`
+(16 → 53). Two fixes:
+- `BODY.deck_surface` (the centre-line deck height an ornament's *bottom* is placed on) adds the centre-line lift
+  (`lid_relief_centre(z)` = the sampler at x = 0) — both in the three-box default and in the pontoon branch;
+- `add_measured_details`' ornament path now passes `surface_x = BODY.deck_surface_x or BODY.deck_top_at`: a measured
+  ornament rests on the lid's **own mesh at its own x** row by row (`loft_lid_y`) instead of on the centre-line
+  surface across its whole width (a 4 cm badge under the lid's relief off the centre line was cut by it).
+That left 21 `car_paint/car_trim` on the Beamer (the grille at the very nose) and 4 on the Jagular XK — the end
+taper above (5 %..14 % instead of 2 %..8 %) took both to 0.
+
+**Numbers (all 83 rebuilt).** `carcheck.py` **83 / 0** (plan mean 0.9571, min 0.9047 SWAT Van, max 0.9886 Train —
+all unchanged: the relief moves no vertex in x or z); `--intersect` **44 pairs on 3 cars** (17: 16 paint/trim, 22/30:
+the door pairs — identical to t848); `--overlaps` 367 → **371** (+4); `--slivers` 20 649 → **20 642** (−7);
+`--doubles` **0**; overhang 0/83; `test_build_car.py` 39 ok + the one pre-existing `non-manifold 12` on car_001.
+Fleet 553 082 triangles / 458 619 vertices (tris unchanged — the relief only moves lid vertices; +28 verts from the
+monotone clamp merging slightly differently). Car 023 hot dog: the roof now carries the sausage and the mustard
+squiggle as geometry (dz ≤ 4 mm); car 011 Bus 170 lid verts moved; car 012 Cop Car 93 verts ≤ 4.2 mm; 047 Meteor
+112 verts ≤ 2.0 mm.
+
+**Scope — what does not take the relief yet.** Only the three-box tub and the one-box body lid are wired.
+Measured 0 moved vertices on the cab-box (21 Garbage Truck), tractor, tank, trailer, beetle and the train's
+join-shell loft (59) — they build their lids with their own sections/lofts; the same `lid_relief=` hook is what
+they need next (the spec already carries the grid for them).
+
+### Turn 853 — the authoring atlases are kept in `build/` (outside git)
+
+The user: store the whole atlas in the project folder but not in the public repo. `build/` is already ignored
+(`/build/` in `.gitignore`), so this checkout now keeps the working copy there: **`build/atlas-dump`** (222 MB, the
+raw `REG2_3D_DUMPATLAS` dump: `atlas_car*.rgba/json`, `atlas_car_deltas.json`, …) and **`build/atlases`** (139 MB,
+`tools/atlas/build_atlases.py` output: `car_body.json` + pages, `car_door.json`, …). Every measuring tool takes
+`--atlases build/atlases` from now on (`tools/cars/cars.py`, `spritescan.py`, `modelsheet.py --atlases …`), and
+`git status` stays clean. Documented in `docs-3d/README-3D.md` (the commands to re-dump and rebuild them).
 

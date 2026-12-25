@@ -152,6 +152,50 @@ TUB_NARROW = 1.00
 # How much the tub's lid sags towards its edges: the body loft is crowned with this, and the cabin's own base
 # has to start from the lid edge that crown leaves, not from the station's flat top.
 TUB_CROWN = 0.10
+# Turn 850 (plan P1): how far the art's own high-pass shading lifts or sinks the lid — the spec's `relief` grid
+# (tools/cars/spritescan.py relief_rows: ±1.0 = a full highlight or a full groove against the paint's contrast) read
+# as millimetres of geometry. 6 mm at 1.0: the median detail (0.1) moves the lid by half a millimetre, the hot dog
+# on the van's roof or a bonnet scoop by several.
+LID_RELIEF = 0.006
+
+
+def lid_relief_sampler(spec, z_first, z_last):
+    """Plan P1: the spec's `relief` grid (the art's high-pass shading, tools/cars/spritescan.py relief_rows) read as
+    a function of the station's z and half width -> callable x -> the lift in metres, or None when the spec carries
+    no grid. The grid's rows are evenly along the body (row 0 the front, the same rows `station_half_widths_px`
+    samples), its columns are shares of the half width; both interpolated bilinearly."""
+    rows = (spec.get("relief") or {}).get("values") or None
+    if not rows or len(rows) < 2 or len(rows[0]) < 2:
+        return None
+    nr = len(rows)
+    nc = len(rows[0])
+
+    def at(z, half):
+        t = clamp((z - z_first) / max(1e-5, z_last - z_first), 0.0, 1.0)
+        # The relief fades out at both ends of the body: the nose (grille, lamps, bumper) and the very tip of the
+        # boot are where the measured ornaments and grilles stand on the body's own level, and the art's shading
+        # there is the lamps' and the bumper's own colour, not a feature of the panel (turn 850: the Beamer's
+        # grille was cut by the relief at the nose, 21 car_paint/car_trim pairs).
+        taper = clamp((t - 0.05) / 0.09, 0.0, 1.0) * clamp((0.95 - t) / 0.09, 0.0, 1.0)
+        if taper <= 0.0:
+            return lambda x: 0.0
+        u = t * (nr - 1)
+        i0 = min(nr - 2, int(u))
+        fu = u - i0
+
+        def sample(x):
+            share = clamp(abs(x) / max(1e-5, half), 0.0, 1.0) * (nc - 1)
+            j0 = min(nc - 2, int(share))
+            fs = share - j0
+            row_a = rows[i0]
+            row_b = rows[i0 + 1]
+            lo = row_a[j0] + (row_a[j0 + 1] - row_a[j0]) * fs
+            hi = row_b[j0] + (row_b[j0 + 1] - row_b[j0]) * fs
+            return LID_RELIEF * taper * (lo + (hi - lo) * fu)
+
+        return sample
+
+    return at
 # Arc steps of the body's own cross-section on each side (the lower wall and the shoulder above it): eight each
 # gave a 45-point ring and the barrel reads just as round at six (37 points, a ninth off every ring of the loft).
 # The cabin keeps eight: at six the GT-A1's cabin wall crossed its trim strip (10 paint/trim pairs, turn 576).
@@ -1553,7 +1597,7 @@ def clamp_band_levels(y_bottom, y_top, extra_levels):
 
 
 def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra_levels=(), barrel=True, crown=0.0,
-                    bulge=0.0):
+                    bulge=0.0, lid_relief=None):
     """A closed cross-section in the x/y plane. Passenger cars use `barrel=True`: a rocker fillet out of the floor,
     the widest point at mid-height (the shoulder) and tumblehome into the crown. Boxy bodies (vans, trucks, buses,
     containers) pass `barrel=False`: the flank stays a straight vertical plane from a short rocker fillet to the
@@ -1645,12 +1689,26 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
     # parabola (turn 831) — without them the lid was one chord to the centre vertex and read as a tent.
     edge_i = len(right) - 1
     ex, ey = right[edge_i][0], right[edge_i][1]
-    for f in LID_STEP_FRACTIONS:
-        right.append((ex * f, y_top - (y_top - ey) * f * f, -1))
+    # Turn 850 (plan P1): `lid_relief(x)` lifts the lid's own points by the art's high-pass shading (a bonnet scoop,
+    # a rib, a shut line) — a few millimetres, kept monotone (a dipped point may not fall below the one outboard of
+    # it, or the ring would fold over itself and the loft's normals turn inside out).
+    top_y = y_top
+    if lid_relief is None:
+        for f in LID_STEP_FRACTIONS:
+            right.append((ex * f, y_top - (y_top - ey) * f * f, -1))
+    else:
+        prev_y = ey
+        for f in LID_STEP_FRACTIONS:
+            x = ex * f
+            y = y_top - (y_top - ey) * f * f + lid_relief(x)
+            y = max(y, prev_y + 0.0004)
+            prev_y = y
+            right.append((x, y, -1))
+        top_y = max(y_top + lid_relief(0.0), prev_y + 0.0004)
     # The floor is three faces across the car, not one slab: the outer pair are the faces that have to be cut
     # where the wheel arch is (the tub's underside ran straight through the tyres), and a single bottom quad could
     # only be kept or dropped whole.
-    raw = (right + [(0.0, y_top, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)] +
+    raw = (right + [(0.0, top_y, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)] +
            [(-bottom_w * 0.55, y_bottom, -1), (bottom_w * 0.55, y_bottom, -1)])
     out = Section()
     n = len(raw)
@@ -4452,9 +4510,13 @@ def add_measured_details(roof_height):
             # A roof ornament rests on the roof's own top height: without a surface it sank a quarter of its height
             # into the roof and its sides cut the roof faces (car_chrome/car_paint on the truck, turn 407).
             surface = panel_surface if panel != "roof" else (lambda z, _t=roof_height: _t)
+            # Turn 850 (plan P1): row by row the ornament rests on the lid's own mesh at its own x (`deck_top_at`,
+            # which carries the relief) rather than on the centre-line deck surface across its whole width — the
+            # relief lifts the lid a few millimetres beside the centre line and the flat bottom cut through it.
+            _surface_x = (BODY.deck_surface_x or BODY.deck_top_at) if panel != "roof" else None
             add_contour_part_sym(profile, y + height * 0.25, height, material, half_scale=scale, surface=surface,
                                  half_at_y=panel_half if panel != "roof" else None,
-                                 surface_x=BODY.deck_surface_x if panel != "roof" else None,
+                                 surface_x=_surface_x,
                                  half_fn=_deck_half)
             added += 1
         # A "vent" of the part map is a dark patch the top-down art draws on the bonnet or the roof. As geometry it
@@ -6394,8 +6456,18 @@ def build_threebox():
     def tub_height(z):
         return tub_top((z - z_first) / (z_last - z_first))
 
+    # Plan P1: the art's high-pass shading as geometry on the lid (`lid_relief_sampler`: the spec's `relief` grid
+    # read at the station's z and half width).
+    lid_relief_at = lid_relief_sampler(spec, z_first, z_last)
 
-    BODY.deck_surface = tub_height
+    def lid_relief_centre(z):
+        # The lift the lid's centre line takes from the relief: the deck surface a measured ornament (a bonnet badge,
+        # a boot handle — `BODY.deck_surface`) rests on is the lid's own centre height, so it has to take the same
+        # lift or the lid rises through the ornament (turn 850: 220 car_chrome/car_paint pairs).
+        g = lid_relief_at(z, max(0.02, tub_half(z))) if lid_relief_at else None
+        return g(0.0) if g else 0.0
+
+    BODY.deck_surface = lambda z: tub_height(z) + lid_relief_centre(z)
     BODY.deck_glass_edge = None
     BODY.windscreen_post_z = None
 
@@ -6629,7 +6701,8 @@ def build_threebox():
     def tub_section_of(half, y_bot, y_top, z):
         radius = min(half * 0.45, (y_top - y_bot) * 0.45)
         base = rounded_section(half, y_bot, y_top, radius, tub_top_scale, arc=TUB_ARC, extra_levels=flank_levels,
-                               barrel=True, crown=TUB_CROWN)
+                               barrel=True, crown=TUB_CROWN,
+                               lid_relief=lid_relief_at(z, half) if lid_relief_at else None)
         k = wing_k(z)
         if k <= 1e-6:
             return base
@@ -7888,7 +7961,7 @@ def build_threebox():
         # The 1940s pontoon body (turn 568): the hull above is narrowed, and the fenders are welded open shells
         # reaching the sprite's full outline over both axles — lower than the bonnet ridge (0.72-0.78 of belt),
         # with the arch lip as the outer skirt's own bottom line — joined under the doors by running boards.
-        BODY.deck_surface = tub_h
+        BODY.deck_surface = lambda z: tub_h(z) + lid_relief_centre(z)
         BODY.deck_top_at = tub_mesh_lid_y
         BODY.deck_surface_x = (lambda x, z: tub_mesh_lid_y(x, z))
         BODY.deck_half_at = (lambda z: tub_half(z) * 0.86)
@@ -9180,11 +9253,14 @@ def build_onebox(bus_style=True):
     # Rear doors are the loft's own rear cap faces (rear_cap_material), not panels hung behind the body: opening them
     # leaves a real opening in the wall. The dark box inside is the cargo bay seen through that opening.
     have_rear_doors = rear_door_span() is not None
+    lid_relief_at = lid_relief_sampler(spec, -length * 0.5, length * 0.5)
+
     def onebox_section_of(half, y_bottom, y_top, z):
         """The box's own section, with the Medicar's front wings sculpted into the top over the bonnet."""
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         base = rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=(TUB_ARC if barrel else 6),
-                               extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
+                               extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020,
+                               lid_relief=lid_relief_at(z, half) if lid_relief_at else None)
         k = wing_k(z)
         if k <= 1e-6:
             return base
@@ -9271,9 +9347,11 @@ def build_onebox(bus_style=True):
                                                        extra_levels=levels, barrel=barrel,
                                                        crown=0.05, bulge=0.020) or []), key=lambda r: r[0])
     else:
+        # `onebox_section_of` is the box's own loft section in every case (wings or not): it is the default
+        # `rounded_section` call with the P1 lid relief on top.
         box_used = loft(stations, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
                         cap_rear=not have_rear_doors, crown=0.05, bulge=0.020,
-                        section_of=(onebox_section_of if medicar_wings else None))
+                        section_of=onebox_section_of)
 
     def box_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]
@@ -9286,7 +9364,8 @@ def build_onebox(bus_style=True):
             return onebox_section_of(half, y_bottom, y_top, station[0])
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         return rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=8 if barrel else 6,
-                               extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
+                               extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020,
+                               lid_relief=lid_relief_at(station[0], half) if lid_relief_at else None)
 
     # The body's own rings, so every detail on the flank sits on the mesh: the old rounded_half_at re-sampled the
     # section without the crown and the bulge the loft builds it with (turn 406).

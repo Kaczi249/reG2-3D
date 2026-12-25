@@ -8514,3 +8514,28 @@ sessions; the ledger entry keeps its own number.
   pixel is near-white (saturation ≤ 0.18, ≥ 1.25× the panel's luminance) — the "jasniejsze plamy" (the lacquer is
   the paint at the 0.80 shade, so raw-paint details look like bright stains). Glass, lamps, chrome, other-coloured
   stripes and anything > 64 px stay. Measured over 71 sprites: detail 56 701 → 53 750 px (−5.2 %), 58 sprites.
+
+**Turn 850 note — the working copy of the authoring atlases lives in `build/` (ignored by git).** The sprite
+textures must not go into the public repository, and `build/` is already ignored (`/build/` in `.gitignore`), so
+this checkout keeps them there:
+
+```sh
+REG2_3D_DUMPATLAS="$PWD/build/atlas-dump" ./reG23D      # raw dump (~222 MB: atlas_car*.rgba/json, atlas_car_deltas.json …)
+python3 tools/atlas/build_atlases.py --dump build/atlas-dump --out build/atlases   # pages + manifests (~139 MB)
+python3 tools/cars/cars.py --atlases build/atlases --cars assets/specs/cars/cars.json --dump-spec assets/specs/cars
+```
+
+Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `modelsheet.py --atlases …`) takes
+`--atlases build/atlases`. `git status` stays clean — nothing under `build/` is tracked.
+
+## Turn 853 — the gun fires after the DualSense trigger's break
+
+- **`pad.cpp` `GunTriggerDown()`**: on foot in TWIN STICK the RT attack waits for the gun's trigger break. While the
+  right trigger's effect on the active PS5 pad is the section (mode 0x02, haptics' gun break, section 100..140 = axis
+  12849..17987), the attack control presses only once the trigger is pulled past the section's end + 1.5 % of the
+  travel (axis 18467) and releases below the end − 1.5 %; the shot therefore comes after the block, not before it (the
+  plain `CodeDown(11)` threshold of 12000 = 36.6 % fired inside the break). Fists, `port_dualsense = 0`, other pads and
+  the keyboard keep the game's own threshold.
+- **`REG2_3D_HAPTICSDBG=1`**: `[haptics] gun trigger down/up at <axis>` on every change of that state.
+- **Test harness**: `GTA2_INPUT` sets `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`, so a virtual pad's trigger/stick
+  pulls arrive in a hidden (unfocused) run too.

@@ -1459,6 +1459,49 @@ class SpriteParts:
         height = box_blur(np.where(self.mask, height, 0.0).astype(np.float32), 2)
         self.height_field = np.nan_to_num(np.maximum(height, 0.42), nan=0.42)
         self.peak_height = float(self.height_field.max())
+    def relief_rows(self, stations=25, shares=(0.0, 0.25, 0.5, 0.75, 1.0), radius=4):
+        """The art's own shading as a grid the builder can lift the lid by (plan P1): `stations` rows along the body
+        (the rows `station_half_widths_px` samples, so the builder's own stations line up with it) by `shares` of
+        the row's half width across the lid.
+
+        What it measures is the **high pass** of the art's luminance against the same luminance blurred over `radius`
+        art rows: the broad shading of a panel (a bonnet bright down the middle) is the builder's own crown to make,
+        and the paint's own median is its colour, so only what is brighter or darker than its surroundings is a
+        drawn feature — a bonnet scoop, a rib, the shut lines, a trough, the hot dog on the van's roof. Divided by
+        the paint's own contrast (median to p92) and clipped to ±1 (1.0 = a full highlight or a full groove), faded
+        to 0 at the silhouette's edge (the flank has to stay even) and averaged left/right so the grid carries no
+        cut-out sidewall shadow."""
+        lum = luminance(self.rgb)
+        residual = lum - box_blur(lum, radius)
+        paint = lum[self.paint_mask]
+        if len(paint):
+            median = float(np.median(paint))
+            high = float(np.percentile(paint, 92))
+            span = max(0.04, high - median)
+        else:
+            span = 0.12
+        detail = np.clip(residual / span, -1.0, 1.0)
+        detail = detail * np.clip(distance_inside(self.mask) / 3.0, 0.0, 1.0)
+        detail = box_blur(np.where(self.mask, detail, 0.0).astype(np.float32), 1)
+        rows = []
+        for i in range(stations):
+            r = int(round(i * (self.height - 1) / float(max(1, stations - 1))))
+            cols = np.nonzero(self.mask[r] & ~self.tyre_mask[r])[0]
+            if len(cols) < 4:
+                rows.append([0.0] * len(shares))
+                continue
+            centre = (cols.min() + cols.max()) * 0.5
+            half = max(1.0, (cols.max() - cols.min()) * 0.5)
+            values = []
+            for share in shares:
+                num = 0.0
+                for sign in (-1.0, 1.0):
+                    c = int(round(centre + sign * share * half))
+                    c = max(int(cols.min()), min(int(cols.max()), c))
+                    num += float(detail[r, c])
+                values.append(round(num * 0.5, 3))
+            rows.append(values)
+        return rows
 
     def debug_image(self, scale=4):
         """The sprite next to its parts: paint, dark, bright, glass, roof, tyres and lamps, each in its own colour."""

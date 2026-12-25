@@ -339,6 +339,10 @@ def main():
             # grille, mirrors, lamps, vents and ornaments, with row-span contour profiles as fractions of the
             # body. The builder places its details from these measurements instead of guessing rectangles.
             "parts": carparts.analyse(parts),
+            # The art's own high-pass shading as a relief grid (spritescan.SpriteParts.relief_rows, plan P1): 25 rows
+            # along the body by 5 shares of the half width, ±1.0 = a full highlight or groove. The builder lifts the
+            # lid by it (build_car.py LID_RELIEF); the cells interpolation happens there, on the model's z.
+            "relief": {"shares": [0.0, 0.25, 0.5, 0.75, 1.0], "values": parts.relief_rows()},
             "rim": {"depth_px": rim["depth_px"], "half_px": rim["half_px"], "ratio": rim["ratio"],
                     "band_px": rim["band_px"], "end_rear_px": rim["end_rear_px"],
                     "end_front_px": rim["end_front_px"]} if rim else None,
