@@ -6748,7 +6748,8 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     const int sh = e.mSourceH * scaleUsed;
     if (useLivery)
     {
-        PortCarLivery::SharpenDetail(scaled, sw, sh, e.mLivery, scaleUsed, CarSharpAmount());
+        PortCarLivery::SharpenDetail(scaled, sw, sh, e.mLivery, scaleUsed, CarSharpAmount(), art.data(), e.mSourceW,
+                                    e.mSourceH);
     }
     // The rim strip the flank is painted from. With the livery library it is cut from the untouched source (the
     // lacquer copy's paint pixels were already flattened to the one global paint colour, which would hide a second

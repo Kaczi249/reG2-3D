@@ -2891,3 +2891,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   _band_from_profile` + `_band_off_doors`, `door_rows` z doors.json w cars.py): Windscreen/roof/rear window
   53..59/60..167/168..175 -> 66..76/77..189/190..192, szyby w glb −0.453->−0.351 i 0.500->0.634, `SPLIT_SCREENS[32]
   = False`, clamp z t842 usunięty. carcheck 83/0, `--intersect` 44, `--slivers` 20 553, car 032 +34 tri.
+- 846: `SharpenDetail` limitowany własnymi pikselami sprite'a (pSource; 3x3 zakres ŹRÓDŁOWYCH pikseli, nie
+  upscale'u): bez czarnych obwódek wokół cienkich detali i ciemnych rimów wokół jasnych; Taxi 18,0 % tekseli
+  zmienionych (p1 4->24), Tanker 15,7 % (p1 45->48), Container 23,5 % (p1 17->39, p99 184->159). Pomiar taboru
+  (63/83 aut, 122 760 nieprzezroczystych px): detal 35 846 (29,2 %), z czego ridge 14 109 (39 %) — Container 1 841 z
+  2 098; dither Containera i pierścień Tankera nie do rozdzielenia progiem/kontrastem/sąsiedztwem (zmierzone, opis
+  w STATUS-3D) — otwarte.

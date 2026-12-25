@@ -8443,3 +8443,17 @@ sessions; the ledger entry keeps its own number.
   0.231/0.115, R 0x48, shake 0.205/0.069 (rumble 13311/4095); pavement lot at 23 km/h → 0.021/0.066; 25 trigger
   reports across the road run. On foot TPP: `R 02 64 8c 40 L 02 5a 82 a0` (pistol: R `… a0`), pause cleared both to
   `05 …`, unpause re-sent them, `view 2d` cleared them.
+
+### Turn 846 — the detail unsharp no longer invents shades (`SharpenDetail`, car_livery)
+
+- `SharpenDetail` (car_livery.cpp) takes the sprite's own pixels (`pSource`, `sourceW`, `sourceH`; `BuildCarSheet`
+  passes `art.data()`, `e.mSourceW`, `e.mSourceH`) and caps the 5-tap unsharp at the min/max of the 3x3 **source
+  pixels** around each texel's own source pixel (opaque ones only; a source pixel with no opaque neighbour is not
+  capped). A texel can be pulled back to the darkest/brightest pixel the artist painted around it, never past it —
+  the black rims under thin dark details and the dark rims around pale detail are gone. Passing no source keeps the
+  plain 0..255 clamp. Measured on the 16x sheets: Taxi 18.0 % of texels moved (p1 4 → 24, p99.5 255 → 254), Tanker
+  15.7 % (p1 45 → 48), Container 23.5 % (p1 17 → 39, p99 184 → 159).
+- Livery analysis measurement (no switch of its own — `REG2_3D_CARLIVDUMP` already writes the maps): the ridge pass
+  supplies 39 % of the whole fleet's detail (14 109 of 35 846 px over 63 dumped sprites); per sprite the Container
+  takes the most (1 841 of 2 098 detail px from the ridge pass, the corrugation dither). Documented in STATUS-3D
+  turn 846 together with the four failed ways to tell that dither from drawn seams.

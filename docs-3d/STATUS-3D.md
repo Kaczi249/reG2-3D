@@ -29860,3 +29860,46 @@ SPLIT_SCREENS[32] = False`; the t842 `build_car.py` clamp removed. Car 32 spec: 
 **66..76 / 77..189 / 190..192**; model glass z: windscreen base −0.453 -> **−0.351**, rear window base 0.500 ->
 **0.634**. `carcheck` 83/0 (0.9570, car 032 0.9693), `--intersect` 44 pairs on 3 cars, `--overlaps` 367,
 `--slivers` 20 553 (car 032 278 -> 268), `--doubles` 0; car 032 6 332 -> 6 366 tris; fleet 553 112 tris.
+
+## Turn 846 — the detail unsharp capped at the art's own colours; what the Container dither and the Tanker ring are made of (measured, not fixed)
+
+**The problem.** Following the t842 note the two worst spots in the viewer were measured. Dumped the whole fleet's
+runtime analysis (`REG2_3D_CARLIVDUMP` on the test stand, one run per car, the sprite's own pixels + label / paint /
+detail / fill maps): 63 of 83 cars dumped (16 specs gave no sheet in 30 s: e.g. Land Roamer 30 — a separate problem),
+122 760 opaque sprite pixels, **35 846 detail (29.2 %)**, of which the base labelling produced 21 737 and the **ridge
+pass 14 109 (39 % of all detail)**. Ridge-heavy sprites: Container 59 2 098 detail of 5 189 (40.4 %, 1 841 from the
+ridge pass — 88 %), Box Truck 7 1 415 / 3 741 (37.8 %, 931), Train Cab 54 1 332 / 4 830 (27.6 %, 1 081), Tanker 49
+1 094 / 4 977 (22.0 %, 745), Box Car 6 936 / 4 724 (19.8 %, 651). Well-behaved for comparison: Taxi 50 719 / 2 051
+(35.1 %, only 43 from the ridge pass — its checker is colour-far detail), Romero 0 398 / 2 106 (18.9 %, 227).
+
+**Why the Container's cargo is all detail (the dither is not separable by a threshold).** Scores on the two sprites
+themselves, all measured, all negative:
+- ridge contrast (`dev/mean`) of the promoted pixels: Container median 0.35-0.39, Tanker ring 0.26-0.33 — the two
+  overlap, and raising the pass (`relThreshold` 0.12 → 0.25, absolute floor 0.05 → 0.09) takes the Container only
+  2 098 → 1 802 (−14 %) while costing the fleet 10 % of its ridges (49 230 → 44 120): the corrugation dither steps
+  drop the same 0.08-0.12 luminance as the drawn seams do.
+- reach-1 vs reach-2 share: Tanker 623 / 833 (75 % from reach 1), Container 1 418 / 1 886 (75 %) — identical.
+- component topology: the Tanker's hatch-ring component (n = 175) has mean 8-neighbour degree 4.50, 46.9 % of pixels
+  with ≥ 5 neighbours; the Container's four field components (n = 415..467) 4.44-4.82 and 46.7-59.7 % — a ring
+  detail cluster is as "mesh-like" as the dither.
+- local roughness (mean |ΔL| over the 3x3): ridge pixels median 0.055 (Tanker) vs 0.081 (Container), but the
+  quartiles overlap (0.039-0.073 vs 0.057-0.107).
+- a coherent-run filter along the ridge's own axis (same axis, luminance within 0.10, run ≥ 2): Container 1 886 →
+  467 candidates, Tanker 833 → 307 — it cuts three quarters of the dither but also breaks the Tanker's ring (its arc
+  changes axis and shade pixel to pixel) → rejected.
+So the Container stays an open item: it needs a region/shape model of the cargo (the X-lattice and the vertical rails
+are 0.05-0.10 luminance steps on a dithered field), not another threshold.
+
+**What changed: `SharpenDetail` capped at the art's own colours.** The 5-tap unsharp had no ceiling: its negative lobe
+drove a 1 px detail line far past what was painted there — on the Taxi sheet the checker's dark square (the darkest
+source pixel around it is 92) came out at 40 with a black rim, and the Tanker's pale ring detail grew dark purple rims. `SharpenDetail`
+now takes the sprite's own pixels (`car_livery.hpp`; `BuildCarSheet` passes `art.data()`, `mSourceW`, `mSourceH`)
+and clamps each channel to the min/max of the 3x3 **source pixels** around the texel's own source pixel (opaque
+only). The steepening stays — the Lanczos centre texel of a 1 px line lands at 150 and comes back to its painted
+value — but no texel can take a shade the sprite does not have. Measured on the 16x sheets (before → after): Taxi 50
+18.0 % of texels changed, luminance p0.5 1 → 18, p1 4 → 24, p99.5 255 → 254, mean step 18 levels; Tanker 49 15.7 %
+changed, p1 45 → 48, p99 222 → 215; Container 59 23.5 % changed, p1 17 → 39, p99 184 → 159, mean step 16 levels.
+Two weaker variants were measured and rejected: clamping to the five sampled upscaled texels (Taxi checker dark
+square 40 → 80, the edge can no longer be recovered) and clamping to the unsharpened upscale's centre texels (dark
+square 150 — the centre of a 1 px line is already low-passed by the Lanczos reconstruction, so the range itself is
+wrong; the sprite's own pixels hold the painted value).

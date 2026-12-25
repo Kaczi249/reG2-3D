@@ -81,6 +81,9 @@ bool IsLiveryColour(const Analysis& analysis, float r, float g, float b);
 float PaintWeightAt(const Analysis& analysis, float x, float y);
 float DetailWeightAt(const Analysis& analysis, float x, float y);
 // Sharpens the detail pixels of a Lanczos-upscaled sprite with a 5-tap unsharp mask masked by mDetail, so glass
-// edges, stripes, emblems, lamps and shut lines come out crisp while the lacquer panels stay smooth.
-void SharpenDetail(std::vector<unsigned int>& pixels, int w, int h, const Analysis& analysis, int scale, float amount);
+// edges, stripes, emblems, lamps and shut lines come out crisp while the lacquer panels stay smooth. `pSource`,
+// `sourceW` and `sourceH` (the sprite's own pixels, the same canvas the analysis scanned) cap the mask at the
+// art's own colours: a texel may be pulled back to the darkest or brightest source pixel around it, never past.
+void SharpenDetail(std::vector<unsigned int>& pixels, int w, int h, const Analysis& analysis, int scale, float amount,
+                   const unsigned int* pSource, int sourceW, int sourceH);
 } // namespace PortCarLivery

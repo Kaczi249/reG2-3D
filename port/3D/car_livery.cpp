@@ -1831,7 +1831,8 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
     return true;
 }
 
-void SharpenDetail(std::vector<unsigned int>& pixels, int w, int h, const Analysis& analysis, int scale, float amount)
+void SharpenDetail(std::vector<unsigned int>& pixels, int w, int h, const Analysis& analysis, int scale, float amount,
+                   const unsigned int* pSource, int sourceW, int sourceH)
 {
     if (amount <= 0.01f || !Usable(analysis) || scale < 1 || w != analysis.mWidth * scale ||
         h != analysis.mHeight * scale || pixels.size() != static_cast<size_t>(w) * static_cast<size_t>(h))
@@ -1843,7 +1844,58 @@ void SharpenDetail(std::vector<unsigned int>& pixels, int w, int h, const Analys
     // compared texels of the same source pixel, so the sharpening barely bit; measured on the Taxi sheet the
     // checker's edge ramp narrows 17 -> 15 texels and 18 % of the texels move — the lacquer texels are untouched
     // (the pass runs on detail texels only).
+    // Turn 843: the boosted value is capped at the art's own range — the 3x3 source pixels around the texel's own
+    // source pixel (opaque ones only, read from `pSource`). Uncapped, the mask's negative lobe drove a 1 px detail
+    // line far past the colour that was painted there (measured on the Taxi sheet: the checker's dark square is 129
+    // in the sprite, the sheet took it to 92) and left dark rims beside pale detail (the Tanker's hatch ring). The
+    // centre texel the Lanczos low-pass leaves at 150 comes back to 129, so the whole steepening stays, but no texel
+    // can take a shade the sprite does not have. Without the source (pSource null or another canvas) it falls back
+    // to the plain 0..255 clamp.
     const int reach = scale >= 2 ? scale : 1;
+    const bool haveSource = pSource != nullptr && sourceW == analysis.mWidth && sourceH == analysis.mHeight;
+    std::vector<unsigned char> srcLo, srcHi;
+    if (haveSource)
+    {
+        const size_t sourceCount = static_cast<size_t>(sourceW) * static_cast<size_t>(sourceH);
+        srcLo.assign(sourceCount * 3u, 255);
+        srcHi.assign(sourceCount * 3u, 0);
+        for (int sy2 = 0; sy2 < sourceH; sy2++)
+        {
+            for (int sx2 = 0; sx2 < sourceW; sx2++)
+            {
+                unsigned char lo[3] = {255, 255, 255};
+                unsigned char hi[3] = {0, 0, 0};
+                bool any = false;
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    const int ny = ClampI(sy2 + dy, 0, sourceH - 1);
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx = ClampI(sx2 + dx, 0, sourceW - 1);
+                        const unsigned int p =
+                            pSource[static_cast<size_t>(ny) * static_cast<size_t>(sourceW) + static_cast<size_t>(nx)];
+                        if (!IsOpaque(p))
+                        {
+                            continue;
+                        }
+                        any = true;
+                        for (int c = 0; c < 3; c++)
+                        {
+                            const unsigned int v = ByteOf(p, c);
+                            if (v < lo[c]) lo[c] = static_cast<unsigned char>(v);
+                            if (v > hi[c]) hi[c] = static_cast<unsigned char>(v);
+                        }
+                    }
+                }
+                const size_t at3 = (static_cast<size_t>(sy2) * static_cast<size_t>(sourceW) + static_cast<size_t>(sx2)) * 3u;
+                for (int c = 0; c < 3; c++)
+                {
+                    srcLo[at3 + static_cast<size_t>(c)] = any ? lo[c] : 0;
+                    srcHi[at3 + static_cast<size_t>(c)] = any ? hi[c] : 255;
+                }
+            }
+        }
+    }
     for (int y = 0; y < h; y++)
     {
         const int sy = ClampI(y / scale, 0, analysis.mHeight - 1);
@@ -1874,13 +1926,22 @@ void SharpenDetail(std::vector<unsigned int>& pixels, int w, int h, const Analys
                 src[static_cast<size_t>(yd) * static_cast<size_t>(w) + static_cast<size_t>(x)],
             };
             const float weight = amount * (static_cast<float>(detail) * (1.0f / 255.0f)) * 1.15f;
+            const size_t rangeAt =
+                (static_cast<size_t>(sy) * static_cast<size_t>(analysis.mWidth) + static_cast<size_t>(sx)) * 3u;
             float rgb[3];
             for (int c = 0; c < 3; c++)
             {
                 const float own = static_cast<float>(ByteOf(centre, c));
                 const float avg = 0.25f * (static_cast<float>(ByteOf(n[0], c)) + static_cast<float>(ByteOf(n[1], c)) +
                                            static_cast<float>(ByteOf(n[2], c)) + static_cast<float>(ByteOf(n[3], c)));
-                rgb[c] = std::min(255.0f, std::max(0.0f, own + weight * (own - avg)));
+                float v = own + weight * (own - avg);
+                if (haveSource)
+                {
+                    const float lo = static_cast<float>(srcLo[rangeAt + static_cast<size_t>(c)]);
+                    const float hi = static_cast<float>(srcHi[rangeAt + static_cast<size_t>(c)]);
+                    v = std::min(hi, std::max(lo, v));
+                }
+                rgb[c] = std::min(255.0f, std::max(0.0f, v));
             }
             pixels[at] = (centre & 0xFF000000u) | (static_cast<unsigned int>(rgb[2] + 0.5f) << 16) |
                          (static_cast<unsigned int>(rgb[1] + 0.5f) << 8) | static_cast<unsigned int>(rgb[0] + 0.5f);
