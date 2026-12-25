@@ -508,11 +508,25 @@
    "w": 0.0
   },
   "windscreen_band": {
-   "half": 0.0,
+   "half": 0.688,
    "corner_front": 0.0,
    "corner_rear": 0.0,
-   "half_front": 0.0,
-   "half_rear": 0.0
+   "half_front": 0.312,
+   "half_rear": 0.688,
+   "apex": 0.0,
+   "glass_rows": [
+    66,
+    76
+   ],
+   "coherent": true,
+   "arc": [
+    0.438,
+    0.531,
+    0.766,
+    0.891,
+    0.984,
+    1.0
+   ]
   },
   "rear_band": {
    "half": 0.0,

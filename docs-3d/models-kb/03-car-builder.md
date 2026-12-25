@@ -145,7 +145,9 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
   flat glass tint).
 - Sources of the band: `glass.windscreen_band` / `rear_band` (`half`, `half_front`, `half_rear`, `corner_front/rear`,
   `apex`), `windscreen_bow` (the measured bow, now also for table-placed bands — t868), `windscreen_split` /
-  `rear_window_split`, `windscreen_post` / `rear_post`; `windscreen_arc` warps the three-box cabin loft (t818).
+  `rear_window_split`, `windscreen_post` / `rear_post`; `windscreen_arc` shapes the three-box cabin's front rings
+  (t818): the measured six-share `arc` profile when the sprite has one (t900, 33 cars), else the quarter-ellipse
+  from `ws_tip = half_front/half`; `ws_arched` picks the nine windscreen stations.
 
 ## 7. Doors
 

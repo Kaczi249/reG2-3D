@@ -429,7 +429,9 @@
    "glass_rows": [
     20,
     26
-   ]
+   ],
+   "coherent": true,
+   "arc": []
   },
   "rear_band": {
    "half": 0.0,

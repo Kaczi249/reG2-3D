@@ -38,7 +38,9 @@ What `SpriteParts` reads off the sprite (row 0 = front — the art is flipped on
   `bake_plan_uv` and the runtime sheet.
 - **glass bands** — `glass`: `windscreen`, `rear_window`, `roof` row pairs (in art rows, row 0 = front), the band
   width/taper (`windscreen_band`, `rear_band`: `half`, `corner_front/rear`, `half_front`, `half_rear`, `apex`,
-  `glass_rows`), `windscreen_split`, `windscreen_post{x,w}`, `rear_window_split`, `rear_post`, `windscreen_bow{px,
+  `glass_rows`, and on the windscreen `coherent` + `arc` — turn 900: `arc` is the pane's plan profile, six width
+  shares from the cowl to the roof, cumulative-max so a screen only widens; `coherent` says the band's widths do not
+  jump row to row, which gates the synthetic-band reading), `windscreen_split`, `windscreen_post{x,w}`, `rear_window_split`, `rear_post`, `windscreen_bow{px,
   half_px}`, `canopy`, and the flags `windscreen_measured` / `rear_window_measured`.
   - **Cabin reconciliation**: the art decides *where the glass was drawn*; the game's car table
     (`table.front_window`/`rear_window`) decides *where the cab is*. `spritescan._reconcile_cabin` places the cab on
@@ -48,9 +50,10 @@ What `SpriteParts` reads off the sprite (row 0 = front — the art is flipped on
     measured door openings; `cars.shared_cabin_bands` (turn 848) makes all cars on one sprite use the band of the
     largest art on that sprite (fixes the hot dog dummies: 26/85 had the cab band across the hot dog, doors on the
     bonnet). A synthetic band still gets its **plan band measured** (`_glass_band`) when the band really is on
-    glass — `_band_glass_share >= 0.18`, the same gate the split post uses (turn 889: 11 cars, e.g. the Pickup
-    0.46, the Dementia Limousine 0.90, the Karma Bus 0.29); `windscreen_measured` stays false, so the arc
-    `windscreen_arc` (`ws_tip`) is still 1.0 for those cars.
+    glass — `_band_glass_share >= 0.18` and `coherent` (turns 889/900: the Pickup 0.46, the Dementia Limousine
+    0.90, the Karma Bus 0.29; the Bank Van and the Bulwark are rejected — their screens are painted as a bright
+    reflection and the mask only caught dither). `windscreen_measured` stays false; the arc is read from `arc` when
+    the profile passed, so the Panto, the Sports Limousine and the Taxi get it too (t900).
 - **relief** — `relief_rows()` (turn 853): a high-pass brightness grid (not the old dome `height_field`), **25 rows
   × 5 shares** across the half width, stored in the spec as `relief: {values, shares}`; the builder lifts the lid
   and roof along it (`LID_RELIEF = 0.006`, `lid_relief_sampler`). Only the three-box and one-box bodies/roofs use

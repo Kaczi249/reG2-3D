@@ -379,6 +379,15 @@
    "glass_rows": [
     50,
     55
+   ],
+   "coherent": true,
+   "arc": [
+    0.773,
+    0.833,
+    0.909,
+    0.955,
+    0.985,
+    1.0
    ]
   },
   "rear_band": {
@@ -391,7 +400,9 @@
    "glass_rows": [
     95,
     103
-   ]
+   ],
+   "coherent": true,
+   "arc": []
   },
   "windscreen_bow": {
    "px": 1.62,

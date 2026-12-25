@@ -769,7 +769,7 @@ class SpriteParts:
         where that narrowing reaches zero past the band (a V-shaped rear window closing on the tail), 0 when the
         screen does not close inside the sprite."""
         out = {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0,
-               "apex": 0.0, "glass_rows": [0, 0]}
+               "apex": 0.0, "glass_rows": [0, 0], "arc": [], "coherent": False}
         if not rows or self.glass_mask is None or self.glass_mask.size == 0:
             return out
         r0, r1 = int(rows[0]), int(rows[1])
@@ -819,7 +819,31 @@ class SpriteParts:
                # The rows the glass itself covers in the band: the band can start rows before the pane (a truck cab's
                # band opens on the cowl and the glass is only its rear half), so the builder places the rake on the
                # pane's own rows.
-               "glass_rows": [int(r0 + valid[0][0]), int(r0 + valid[-1][0])]}
+               "glass_rows": [int(r0 + valid[0][0]), int(r0 + valid[-1][0])],
+               # Is the band a pane at all: one row's width cannot jump by half the pane's own width to the next
+               # (the Bank Van's screen is painted as a white reflection, so the mask caught only scattered dither
+               # and reported a 0.5 half width against the art's ~0.7 — turn 898).
+               "coherent": bool(len(valid) < 2 or max(abs(b - a) for (_i, a), (_j, b) in zip(valid, valid[1:]))
+                                <= 0.45 * wide),
+               # The pane's plan as the sprite draws it (turn 898): the widths along the band as shares of the pane's
+               # own last row, six samples from the cowl to the roof. The builder's windscreen arc reads this
+               # instead of a straight taper — most screens are a dome, wide at the roof and narrowing fast at the
+               # cowl, and a line through the rows cannot tell that from a trapezoid (the T-Rex read 0.98 flat
+               # where the sprite draws 0.47 -> 0.69).
+               "arc": []}
+        if n >= 4 and len(valid) >= max(3, 0.7 * n):
+            prof = np.interp(np.arange(n), [i for i, _ in valid], [min(wide, w) for _i, w in valid])
+            if n >= 5:
+                padded = np.concatenate(([prof[0]], prof, [prof[-1]]))
+                prof = (padded[:-2] + padded[1:-1] + padded[2:]) / 3.0
+            # A screen only widens towards the roof: the mask's own dips inside the band (a glint, the wiper line)
+            # are dither, and a ring that narrowed again halfway up read as a notch in the pillars (the T-Rex's
+            # arc 1.0 -> 0.87 -> 1.0 cut the door glass, turn 898).
+            prof = np.maximum.accumulate(prof)
+            if (prof[-1] > 0.05 and prof[0] <= 0.92 * prof[-1]
+                    and float(np.abs(np.diff(prof)).max()) <= 0.30 * wide):
+                arc = np.interp(np.linspace(0.0, n - 1.0, 6), np.arange(n), prof) / float(prof[-1])
+                out["arc"] = [round(float(min(1.0, max(0.05, v))), 3) for v in arc]
         # The taper is fitted only where the band is mostly glass: a band whose glass covers half its rows is a
         # mis-detected band (a train coach's speckled screen), and a line through it is a triangle out of nothing.
         if n >= 5 and len(valid) >= 4 and len(valid) >= 0.6 * n:
@@ -1248,10 +1272,16 @@ class SpriteParts:
         # 0.46, the Dementia Limousine 0.90 — against the Stretch Limousine's 0.05 on its bonnet). The builder
         # then gets the screen's own plan taper instead of the generic width (plan P6, turn 889).
         ws_drawn = "windscreen" not in synth
-        ws_real = ws_drawn or (ws is not None and self._band_glass_share(ws, x0, x1) >= 0.18)
+        ws_band = self._glass_band(ws, x0, x1) if ws is not None else None
+        # A table-placed band is read only when the classifier saw a pane in it: the 0.18 share (the split-post
+        # gate) and a plan width that does not jump row to row (`coherent`, turn 898 — the Bank Van's bright
+        # reflection screen was read at 0.5 where the art draws ~0.7).
+        ws_real = ws_drawn or (ws_band is not None and self._band_glass_share(ws, x0, x1) >= 0.18
+                               and bool(ws_band.get("coherent")))
         self.cabin["glass_band"] = {
-            "windscreen": self._glass_band(ws, x0, x1) if ws_real
-            else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0},
+            "windscreen": ws_band if ws_real else
+            {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0,
+             "arc": [], "coherent": False},
             "rear_window": self._glass_band(rw, x0, x1) if "rear_window" not in synth
             else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0}}
 

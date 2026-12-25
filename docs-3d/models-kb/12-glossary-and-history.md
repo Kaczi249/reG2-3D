@@ -152,6 +152,7 @@ lists every turn) and [CARS-PLAN.md](../CARS-PLAN.md) (the car plan + the full c
 | t885 | ped hair pass (crown hole closed, receded corner, mop fringe, ponytail) |
 | t888 | coplanar `--overlaps` 131 → 45 (Transporter rail on the deck, Tank road wheels, door interior floor +1.2 mm) |
 | t889 | the windscreen plan band for synthetic (table-placed) bands with glass share ≥ 0.18 (11 cars) + wipers follow the pane's width; `--slivers` 20 516 → 20 426 |
+| t900 | the windscreen arch from the sprite's own measured pane profile (`arc`, 33 cars) and the `coherent` band gate (the Bank Van and Bulwark screens fall back to the 0.82 default); `--overlaps` 19 → 4, `--slivers` 20 426 → 20 055 |
 | t897 | coplanar `--overlaps` 45 → 19 (arch lip `MIN_PROUD` 1.2 mm after the fit, pickup tailgate lip height, one `ROOF_SKIN_RAISE` for the van roof skin and everything standing on it) |
 
 ## 3. Where to go next

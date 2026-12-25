@@ -391,7 +391,9 @@
    "glass_rows": [
     0,
     0
-   ]
+   ],
+   "arc": [],
+   "coherent": false
   },
   "windscreen_bow": null,
   "windscreen_measured": true,

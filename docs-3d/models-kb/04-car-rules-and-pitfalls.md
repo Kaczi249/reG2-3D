@@ -41,8 +41,14 @@ really lofted is the chord between the two rings. Prefer the ring readers (`loft
 ## 3. Details stand on the surface; two faces never share a plane
 
 - **Coplanar overlaps** (`audit_car_models.py --overlaps`): two triangles of one material, facing the same way,
-  within **0.3 mm**, overlapping by ≥ 2e-7 m² without sharing a vertex, normals within cos 0.995. Baseline **19 pairs**
-  (t897; 45 at t888, 131 before that, 373 at t884).
+  within **0.3 mm**, overlapping by ≥ 2e-7 m² without sharing a vertex, normals within cos 0.995. Baseline **4 pairs**
+  (t900: 072 1, 073 1, 074 2 — the wrecks; 19 at t897, 45 at t888, 373 at t884).
+- **A glass band is a pane only when its plan widths are coherent** (t900): `_glass_band` reports `coherent`
+  (one row's width cannot jump by 45 % of the pane's own width to the next) and the synthetic-band gate needs it
+  besides `_band_glass_share >= 0.18`. A screen painted as a bright reflection (the Bank Van, the Bulwark) leaves
+  scattered dither in the dark-glass mask and read 0.5 where the art draws ~0.7 — those cars now fall back to the
+  0.82 default width. The pane's `arc` profile (six shares, cumulative max) is the measured arch; it is read only
+  from the spec, never invented.
 - Give every stacked piece its own step off the common plane — small enough to be invisible, large enough to stay
   > 0.3 mm after `fit`:
   - van tail (t884): door seam `+0.0005`, belt strip `+0.0015`, handles `+0.0025` (faces 0.0005/0.0105,

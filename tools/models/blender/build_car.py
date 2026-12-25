@@ -7350,19 +7350,31 @@ def build_threebox():
         # rectangle with a sheared edge. 39 measured screens: tip 0.34–0.53 of the band's width, bow up to 5.75 px.
         ws_band_raw = glass.get("windscreen_band") or {}
         ws_half_raw = float(ws_band_raw.get("half") or 0.0)
-        ws_tip = (clamp(float(ws_band_raw.get("half_front") or 0.0) / ws_half_raw, 0.30, 1.0)
-                  if ws_half_raw > 0.0 and glass.get("windscreen_measured") and kind != "train" else 1.0)
+        ws_ok = ws_half_raw > 0.0 and bool(glass.get("windscreen_measured")) and kind != "train"
+        ws_tip = clamp(float(ws_band_raw.get("half_front") or 0.0) / ws_half_raw, 0.30, 1.0) if ws_ok else 1.0
+        # The pane's own plan as the sprite draws it (spritescan._glass_band `arc`, turn 898): six width shares
+        # from the cowl to the roof. The arch is that shape when the art gave one — most screens are a dome (wide at
+        # the roof, narrowing fast at the cowl) and a straight taper reads them as a trapezoid (the T-Rex measured
+        # 0.98 flat where the sprite draws 0.47 -> 0.69).
+        # The profile is only in the spec when the band was read as a pane (the synthetic bands pass the same
+        # glass-share and coherence gates in spritescan), so it does not need `windscreen_measured`.
+        ws_arc = [float(q) for q in (ws_band_raw.get("arc") or [])] if ws_half_raw > 0.0 and kind != "train" else []
+        ws_arched = (len(ws_arc) >= 3 and ws_arc[0] < 0.97) or ws_tip < 0.995
 
         def windscreen_arc(t):
+            u = clamp(t, 0.0, 1.0)
+            if len(ws_arc) >= 3:
+                x = u * (len(ws_arc) - 1)
+                i = min(int(x), len(ws_arc) - 2)
+                return ws_arc[i] + (ws_arc[i + 1] - ws_arc[i]) * (x - i)
             if ws_tip >= 0.995:
                 return 1.0
-            u = clamp(t, 0.0, 1.0)
             return ws_tip + (1.0 - ws_tip) * math.sqrt(max(0.0, 1.0 - (1.0 - u) * (1.0 - u)))
 
         # An arched screen narrows its rings from station to station; with the seven the flat screen needed the cells
         # between them twisted enough that the loft's diagonal stood through the pane (car_glass/car_paint on the
         # Meteors, turn 818), so an arch takes nine stations over the same span.
-        ws_steps = (0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0) if ws_tip >= 0.995 else tuple(
+        ws_steps = (0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0) if not ws_arched else tuple(
             i / 8.0 for i in range(9))
         for t in ws_steps:
             z = lerp(windscreen_base, roof_front, t)
@@ -7629,7 +7641,7 @@ def build_threebox():
 
         screen_panel(windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r, GLASS,
                      ws_half_f, ws_half_r, ws_band_z,
-                     taper_fn=(ws_taper if ws_tip < 0.995 else None), split=ws_split)
+                     taper_fn=(ws_taper if ws_arched else None), split=ws_split)
         if rear_wedge:
             # The sprite's panes run on to the apex as thin tips (the classifier still sees them past the band), so
             # the pane is laid to the apex with the band's own taper and the line of the tips after it.

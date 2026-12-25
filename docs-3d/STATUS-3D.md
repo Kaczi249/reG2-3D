@@ -148,14 +148,16 @@ log). The numbering is the original one: other entries refer to these numbers.
 43. **OPEN — the car-model plan's legacy list (folded from CARS-PLAN.md, which is no longer maintained).** The
     measured state is in [models-kb/05-car-state-and-open-items.md](models-kb/05-car-state-and-open-items.md), the
     per-turn numbers in `status/INDEX.md` (Area = cars). Left, in the plan's order:
-    - **P6 — the arc in the cabin** for the 11 synthetic-band cars whose plan band is measured (t892): `ws_tip`
-      (`build_threebox`) still requires `windscreen_measured`, so their cabin's front rings stay rectangles — only 33
-      has a tapering band (`half_front` 0.375 → `half` 0.600, tip 0.625; 10, 16, 28, 56 read `half_front == half`).
-    - **P7 — the last 19 coplanar `--overlaps` pairs** (45 after t888, 19 after t897): 047 13 (`car_glass`, the pane's
-      own outer cells fold at the front corner — the `windscreen_bow` warp under a steep `half_front` taper), 040 2
-      (`car_glass`), 072/073/074 1–2 (`car_paint`, the wrecks). Closed in t897: 017 17 (the arch lip clamped to
-      `base_x + ARCH_LIP_MIN_PROUD`, 0.6 mm before `fit` compresses it to 0.25 mm), 041/069 3+3 (pickup tailgate lip
-      1 mm into the gate's top band), 052 3 (van roof skin flush with the loft roof at the outer columns).
+    - **P6 — the arc in the cabin — done in t900.** The pane's plan profile (`glass.windscreen_band.arc`, six width
+      shares from the cowl to the roof, cumulative max) now shapes the three-box cabin's front rings and the pane:
+      33 cars carry one (32 built; the train cab is excluded), the Panto, Sports Limousine and Taxi from a synthetic
+      band. What is still open: the same arc for the *rear* screen (`rear_band` has no profile yet) and the
+      one-box/cab-box screens, which read the band only through `glass_band_params`.
+    - **P7 — the last 4 coplanar `--overlaps` pairs**: 072 1, 073 1, 074 2 (`car_paint`, the wrecks). Closed in t900:
+      047 13 and 040 2 (`car_glass` — the arc's new rings stopped the pane's corner cells folding). Closed in t897:
+      017 17 (the arch lip clamped to `base_x + ARCH_LIP_MIN_PROUD`, 0.6 mm before `fit` compresses it to 0.25 mm),
+      041/069 3+3 (pickup tailgate lip 1 mm into the gate's top band), 052 3 (van roof skin flush with the loft roof
+      at the outer columns).
     - **P2 — the floating strips**: `flank_strip` (chrome spear), `add_rocker_strip`, `add_door_seams` are quads laid
       on the flank; target is a strip cut from the loft's own wall (or a section level).
     - **R1 — rounded loft end caps** (a flat fan `cap=True` → 2–3 rings); the end details have to be seated on the
@@ -1413,3 +1415,55 @@ above and from a low view, no model; the map-placed badges (`REG2_3D_TESTOBJ=287
 | aim view boom | 0.577 | 0.485 |
 
 The character is ~27 % bigger on screen and his head keeps its place just under the crosshair; his feet now leave the bottom of the frame. Evidence: `/mnt/Storage/Games/GTA 2/tmp/footcam_899_before_after.png` (before/after at (53.5, 116.5) and (50, 95)).
+
+## Turn 900 — the windscreen arch from the sprite's own pane profile; the Bank Van's screen back to full width
+
+- **Date:** 2026-12-25
+- **Area:** cars
+- **Files:** `tools/cars/spritescan.py`, `tools/models/blender/build_car.py`, 83 specs regenerated (the `arc`/`coherent` fields; 004 and 010 lose a bogus band), 31 models rebuilt (004 005 010 012 013 014 016 019 029 032 033 035 037 039 040 042 044 045 047 048 049 050 051 053 056 057 062 070 077 083 084), `docs-3d/models-kb/02/03/04/05/12`
+- **Verified:** `carcheck.py` 83 cars, 0 flagged, plan mean 0.9574 (min 0.9048 SWAT Van, max 0.9887 Eddy); `--intersect` 0 pairs; `--overlaps` 19 → **4**; `--slivers` 20 426 → **20 055**; `--doubles` 0; `--doors` clean; `test_build_car.py` 39 ok; fleet 564 877 → **564 918 tri / 469 056 → 468 885 vert**
+
+**Problem.** Two things the user asked for, and they share one root:
+
+1. **The G4 Bank Van (004) had a screen half the width the sprite draws** (`half` 0.5 against the art's ~0.7, and
+   the Bulwark 0.44). The sprite paints those screens as a *bright reflection*, not dark glass: the classifier's
+   `glass_like` only sees the scattered dark dither round the cowl, and `_glass_band`'s row widths jumped
+   `0.4 → 0.5 → 0.125 → 0.2 → 0.4` (a jump of 0.75 of the pane's width between two rows). t892 accepted such a band
+   on the 0.18 glass share alone, so the builder narrowed the screen.
+2. **Most passenger cars still had rectangular screens.** The cabin's frontal arch (`windscreen_arc`, t818) came
+   from a single number — `ws_tip = half_front / half`, a Theil-Sen line through the band's rows — so a screen the
+   sprite draws as a dome read as flat: the T-Rex measured 0.98 (the sprite draws 0.47 → 0.69 with a fast rise),
+   Eddy/Aniston/Jefferson 1.00. Only the cars whose *linear* taper happened to be steep got an arch.
+
+**Fix.**
+
+- **`SpriteParts._glass_band`** now returns two fields per band: `coherent` (one row's width cannot jump by 45 % of
+  the widest row to the next) and `arc` — the pane's plan profile as **six width shares** from the cowl to the roof
+  (linear-interpolated over the rows that carry glass, 3-row smoothed, **cumulative max**: a screen only widens
+  towards the roof, so a glint or the wiper line cannot cut a notch in the pillars — the T-Rex's non-monotone
+  profile 1.0 → 0.87 → 1.0 cut the door glass, 20 `car_glass_door/car_paint` crossings). The profile is kept only
+  when it is a dome at all: `prof[0] <= 0.92 · prof[-1]` and no step over 0.30 of the pane's width.
+- **The synthetic-band gate** in `_find_glass` needs `coherent` besides `_band_glass_share >= 0.18`. The Bank Van
+  (0.28) and the Bulwark fail it, so their band is dropped and the builder falls back to the generic `0.82`
+  screen width — the Bank Van's windscreen and its cab door glass both read full width again (pre-t892 behaviour).
+- **`build_threebox`**: `windscreen_arc(t)` interpolates the measured `arc` when the spec has one (else the old
+  quarter-ellipse from `ws_tip`); `ws_arched` (arc with a tip under 0.97, or `ws_tip < 0.995`) picks the nine
+  windscreen stations and the `ws_taper` pane. The arc is read without `windscreen_measured`, since a synthetic
+  band only carries a profile after passing both gates — so the Panto, the Sports Limousine and the Taxi get the
+  arch too.
+
+**Measured.** 33 cars carry an `arc` (05 08 12 13 14 16 19 29 32 33 35 37 39 40 42 44 45 46 47 48 49 50 51 53 56 57 60
+62 70 76 77 83 84; one is the train cab, excluded), 31 models changed:
+
+| check | before (t897) | after |
+| --- | --- | --- |
+| `carcheck.py` | 83 / 0, plan 0.9574 | 83 / 0, plan **0.9574** (unchanged — the tub sets the silhouette) |
+| `--intersect` | 0 | **0** (the non-monotone arc first gave 057 20 `car_glass_door/car_paint`) |
+| `--overlaps` | 19 | **4** (072 1, 073 1, 074 2) — 047's 13 and 040's 2 `car_glass` pairs gone with the new rings |
+| `--slivers` | 20 426 | **20 055** |
+| `--doubles` / `--doors` | 0 / clean | 0 / clean |
+| `test_build_car.py` | 39 ok | 39 ok (+ the known `non-manifold 12` on car_001) |
+| fleet | 564 877 tri / 469 056 vert | **564 918 / 468 885** |
+
+The Bank Van's front view: two 0.5-wide panes → panes spanning the cab; its door window follows. The T-Rex,
+Meteor, Maurice, Beamer and the other 27 reshaped cars now carry the dome the sprite draws instead of a trapezoid.

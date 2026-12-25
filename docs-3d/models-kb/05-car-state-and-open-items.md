@@ -49,11 +49,11 @@ checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 | `audit_car_models.py` overhangs | **0/83** |
 | `--doors` | clean |
 | `--intersect` | **0 pairs** |
-| `--overlaps` | **19 pairs** (45 before t897, 131 before t888, 373 before t884) |
-| `--slivers` | **20 426** (20 516 at t888; −90 from the t889 screen band) |
+| `--overlaps` | **4 pairs** (19 before t900, 45 at t888, 131 before that, 373 at t884) |
+| `--slivers` | **20 055** (20 426 at t889, 20 516 at t888; −371 from the t900 screen arc) |
 | `--doubles` | **0** |
 | `test_build_car.py` | 39 ok + pre-existing non-manifold 12 on car_001 |
-| fleet triangles / vertices | **564 877 / 469 056** |
+| fleet triangles / vertices | **564 918 / 468 885** (t900) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
@@ -62,9 +62,9 @@ checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 | 1940s front | `wing_top_section` anatomy on the pontoon/finned cars + Medicar (t831), Cop Car without fins (t831) |
 | interior shells | tractor 63/64, tank 54 (t836) |
 
-Remaining 19 overlaps (t897): 047 13 (`car_glass` — the windscreen pane's own outer cells fold at the front corner:
-the `windscreen_bow` warp under a steep `half_front` taper), 040 2 (`car_glass`), 072/073/074 1–2 (`car_paint`, the
-wrecks). Closed in t897: 017 17 (the arch lip clamped to `ARCH_LIP_MIN_PROUD` 0.6 mm before `fit` compresses x by
+Remaining 4 overlaps (t900): 072 1, 073 1, 074 2 (`car_paint`, the wrecks). Closed in t900: 047 13 and 040 2
+(`car_glass`) — the measured screen arc reshaped the cabin's front rings and the pane's own corner cells no longer
+fold. Closed in t897: 017 17 (the arch lip clamped to `ARCH_LIP_MIN_PROUD` 0.6 mm before `fit` compresses x by
 0.41 → 0.25 mm proud of the paint; now 1.2 mm → 0.49 mm), 041/069 3+3 (the pickup tailgate lip 1 mm into the gate's
 top band), 052 3 (the van roof skin flush with the loft roof at the panel's outer columns). Closed in t888: 066
 (Transporter rail on the deck, hitch-frame foot), 054 (Tank road wheels), 067/068/059 (the door interior's floor vs
@@ -79,14 +79,12 @@ ramp 1 (3), hatch 2 (54), none 2 (42 d2/d3 — no art).
 
 Ordered by value; the detailed text (with the numbers) is in the plan.
 
-1. **P6 — the windscreen arc for the rest of the bodies — first slice done in t889.** The plan band
-   (`glass.windscreen_band`) is now measured for a table-placed (synthetic) band too when the band really is on
-   glass (`_band_glass_share >= 0.18`, the same gate as the split post): 11 cars (4 10 11 16 27 28 33 41 56 64 86),
-   and the wipers follow the pane's width (`_wiper_half`). Still open: the *arc* `windscreen_arc` itself
-   (`ws_tip` requires `windscreen_measured`) stays 1.0 on the synthetic cars, so their screen rings are still
-   rectangles in plan — only the pane narrows.
-2. **P7 — the rest of the coplanar overlaps** (19 pairs listed above): 047 (13, the pane's folded corner cells),
-   040 (2), 072–074 (4, the wrecks). 017, 041, 052 and 069 closed in t897.
+1. **P6 — the windscreen arc — done in t900.** The plan band is measured for a table-placed band too (share ≥ 0.18
+   + `coherent`), the pane's `arc` profile (six shares, cumulative max) reshapes the three-box cabin's front rings
+   and the pane itself: 33 cars carry an arc (32 built — the train cab is excluded), the Panto, Sports Limousine and
+   Taxi from a synthetic band. Still open: the same arc for the *rear* screen (`rear_band` has no profile), and the
+   onebox/cabbox screens (vans/trucks) use `windscreen_arc` only through `glass_band_params`.
+2. **P7 — the rest of the coplanar overlaps** (4 pairs listed above): 072 1, 073 1, 074 2 (the wrecks).
 3. **P8 — Open items in STATUS-3D.md that touch cars**:
    - **item 6** — per-car details: bonnet vents/ornaments, the trains' inset side rails, the Box Car's two wagon
      bodies with the coupling gap, the 12 pontoon cars' wing shell (a shell on the flank instead of a shaping of
