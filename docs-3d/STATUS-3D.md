@@ -29259,3 +29259,36 @@ near-white line on it — the artist's sheen, still read as detail and therefore
 - **In game** (hidden run, test stand, `REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=0 REG2_3D_TESTSKIN=0`, top-down camera): the
   orange/tan patch on the Romero's boot is gone and the boot is one even brown; the plan sheet dump
   (`REG2_3D_CARSHEETDBG`) differs from the previous build only at the boot band and in the rear end strip.
+
+## Turn 827 — what the sprites still have to give: the measured detail blobs are exhausted as plates; the next step is relief from the art's shading
+
+**The ask** (the user): pick the best way to pull the most detail out of the vehicles and get the best models.
+
+**Measured this turn (so the choice is evidence-based).**
+- The spec's measured details (`parts.details`: 608 records over 83 cars — 330 vents, 276 ornaments, 2 body) reach
+  geometry only 1–2 per car: Romero 1 of 10 built, Meteor 1 of 6, Cop Car 0 of 10, Fire Truck 1 of 10, tractor
+  2 of 10. The 6-detail cap is not the limiter (`capped 0` on every sampled car) — the guards that stop the rest
+  are right (lamp bands, symmetric twins, decorated roofs, the art's bright streaks being reflections).
+- Lifting the cap to 10 and halving the area floor added +504 triangles over 13 cars — **all of them chrome
+  ornaments**, and they cut the paint: `car_chrome/car_paint` 24 pairs on the Train Cab 060, 10 on each Van 067 /
+  068 (the same kind of blob turn 439 already had to stop building). With the extension limited to dark vents the
+  fleet comes out byte-identical to HEAD: the vents beyond what is built do not exist in the art. **Reverted**; no
+  model changed this turn.
+- `parts.mirrors` is measured on 30 cars but is not usable 1:1: the record's `width` runs up to 1.0 on the Fire
+  Truck / Schmidt / Beetle (a whole bright band, not a mirror head), and where it is plausible the measured z
+  often sits on the windscreen's wedge (car 45 and 62 at the cabin front) where the wall is too low for the mirror
+  plaque (the turn-429 Beamer case). The builder's own placement (`roof_front`, the front of the side glass) matches
+  the measured one where the record is clean (car 2: −0.125 formula vs −0.126 measured).
+
+**The decision — where the remaining detail really is.** The sprite's last unused per-pixel source is its
+**shading**: `spritescan.SpriteParts.height_field` (dome + luminance detail, blurred) is computed at scan time and
+only drawn in the debug sheet, never stored nor used. It is the one signal that covers every drawn feature at once
+(bonnet scoops, ribs, vents, the flat-bed trough, the tank deck) rather than a handful of blobs. Next turn: store a
+compact relief grid (25 stations × 9 shares across the half width) in the spec (needs an atlas dump:
+`REG2_3D_DUMPATLAS`) and let the body's lid crown follow it — the sections already carry `crown`, and the glass
+panes are laid on the same section polyline, so they follow automatically.
+
+**State.** Working tree clean for the car models (`assets/models/cars` unchanged, `build_car.py` unchanged); the
+audits stay where t824/t825 left them: carcheck 83/0, `--doors` clean, overhangs 0/83, `--doubles` 0, `--overlaps`
+357, `--intersect` 34 pairs on 4 cars (12 Cop Car, 22/30 Land Roamer, 40 Maurice — the other session's t824 wings,
+not this turn's).

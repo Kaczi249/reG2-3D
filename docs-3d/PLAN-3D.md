@@ -2785,3 +2785,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   Pas grzbietu pomija złożone piksele, a wchłanianie idzie jeszcze raz po nim (`refill`). Romero 22.6 % → 18.9 %
   (lakier 68.8 → 72.5 %, 77 px), flota 132 sprite'y: 42 zmienione, segmenty bez zmian, mediana detali 34.4 → 34.3 %;
   Taxi 45.2 → 44.5, Hot Dog 29.9 → 28.7, Cop Car 40.2 → 36.0, Ice-Cream 30.7 i Medicar 25.0 bez zmian.
+- 827: decyzja — maks. detal ze sprite'a: zmierzone bloby (parts.details, 608 rekordów w 83 autach) budują tylko
+  1–2 na auto, a limit 6 nigdy nie jest trafiany (060/067/068: dodatkowe ornamenty po 6 = chrom cięty w lakier,
+  24/10/10 par `car_chrome/car_paint`; limit podniesiony i próg pola obniżony → +504 trójkąty w 13 autach, same
+  ornamenty → cofnięte). Lusterek (`parts.mirrors`, 30 aut) nie da się użyć 1:1: szerokości do 1.0 to pas, a zmierzone
+  z often wpada w szybę. Następny krok (wybrany): relief z cieniowania sprite'a (`height_field` w spritescan) jako
+  geometria górnych powierzchni — potrzebny zrzut atlasów (REG2_3D_DUMPATLAS).
