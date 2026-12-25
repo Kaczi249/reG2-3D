@@ -173,12 +173,32 @@ void SetAmbient(f32 ambient)
         // top-down pass matches the 3D view's flat ambient. DUSK keeps its lights at full strength.
         SetDay(0.0f);
         sLights = gLighting ? 1.0f : 0.0f; // reG2-3D (turn 371): NOON is day (0), DUSK full lights (1)
-        port_SetAmbient(ambient, ambient, ambient, sLights);
+        // reG2-3D (turn 851): under MODERN LIGHTING the ambient is our own (OwnAmbient, day_night3d.cpp) — the
+        // level's own ambient is the original renderer's light and is not read while the shader is on.
+        if (OwnAmbientOn() && gLighting)
+        {
+            f32 r, g, b;
+            OwnAmbient(0.0f, &r, &g, &b);
+            port_SetAmbient(r, g, b, sLights);
+        }
+        else
+        {
+            port_SetAmbient(ambient, ambient, ambient, sLights);
+        }
         return;
     }
     SetDay(Daylight());
     const f32 night = 1.0f - sDay;
     sLights = night;
+    // reG2-3D (turn 851): our own ambient under MODERN LIGHTING (OwnAmbient, day_night3d.cpp); the level's own
+    // ambient (the original renderer's light) only with the shader off or REG2_3D_OWNLIGHT=0.
+    if (OwnAmbientOn())
+    {
+        f32 r, g, b;
+        OwnAmbient(sDay, &r, &g, &b);
+        port_SetAmbient(r, g, b, night);
+        return;
+    }
     const f32 warm = 4.0f * sDay * night;
     const f32 level = ambient * night + sDay;
     port_SetAmbient(level * (1.0f + 0.10f * warm - 0.05f * night), level * (1.0f - 0.01f * warm - 0.02f * night),

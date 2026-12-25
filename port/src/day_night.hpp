@@ -51,4 +51,12 @@ f32 AmbientLevel();
 f32 DaylightAt(f32 hour);
 // The same for an hour of the cycle, whatever the clock says now (the 3D sun's debug dump reads this).
 LevelLighting LightingAtHour(f32 hour);
+
+// Turn 851 — our own lighting under MODERN LIGHTING (the shader on, day_night3d.cpp): the map's own ambient
+// (MapRenderer::mAmbient, a script's SET_AMBIENT) is the original renderer's light and is not read. `day` is the
+// cycle's weight (1 noon, 0 night): full white by day, the low sun's warm half-light, a cool moonlit night at our
+// own level (REG2_3D_NIGHTAMBIENT, 0.30 by default). Both the 3D frame's uAmbientLight and the top-down scene's
+// uAmbient take these numbers. OwnAmbientOn is false with the shader off or REG2_3D_OWNLIGHT=0 (A/B).
+bool OwnAmbientOn();
+void OwnAmbient(f32 day, f32* pR, f32* pG, f32* pB);
 } // namespace PortDayNight

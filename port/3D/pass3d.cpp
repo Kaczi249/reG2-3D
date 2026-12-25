@@ -1510,28 +1510,11 @@ SkyGradient WeatherSky()
 Sun EffectiveSun()
 {
     Sun sun = sSun;
-    // Turn 831: with the shaders on (MODERN lighting) the 3D view's ambient is ours, not the original's flat
-    // tinted grey: the same brightness the level's own ambient has at this hour (so the picture keeps the level
-    // designer's darkness — and the lamps keep the level's own colours and brightness), coloured by our own light
-    // model: white daylight, the low sun's warm half-light, a cool moonlit night. The GI hemisphere below then
-    // redistributes it (sky above, ground bounce below). The top-down 2D view keeps the original's ambient
-    // (port/src/day_night.cpp). REG2_3D_OWNLIGHT=0 restores the original 3D ambient for an A/B.
-    const char* pOwnLight = getenv("REG2_3D_OWNLIGHT");
-    if (PortLighting::Modern() && !(pOwnLight && *pOwnLight == '0'))
-    {
-        const float day = 1.0f - sNight;
-        const float warm = 4.0f * day * sNight;
-        const float base = (sun.mAmbient.mX + sun.mAmbient.mY + sun.mAmbient.mZ) / 3.0f;
-        const Vec3 nightOwn = {0.90f, 0.99f, 1.18f};
-        const Vec3 dayOwn = {1.00f, 1.00f, 1.00f};
-        const Vec3 duskOwn = {1.12f, 0.99f, 0.84f};
-        const float duskMix = (warm > 1.0f ? 1.0f : warm) * 0.55f;
-        const float r0 = nightOwn.mX + (dayOwn.mX - nightOwn.mX) * day;
-        const float g0 = nightOwn.mY + (dayOwn.mY - nightOwn.mY) * day;
-        const float b0 = nightOwn.mZ + (dayOwn.mZ - nightOwn.mZ) * day;
-        sun.mAmbient = {base * (r0 + (duskOwn.mX - r0) * duskMix), base * (g0 + (duskOwn.mY - g0) * duskMix),
-                        base * (b0 + (duskOwn.mZ - b0) * duskMix)};
-    }
+    // Turn 851: the ambient in `sSun` is already the one the frame's clock gave (SunForState <- LightingAtHour):
+    // with the shaders on it is our own ambient (PortDayNight::OwnAmbient, day_night3d.cpp) — white noon, the low
+    // sun's warm half-light, a cool moonlit night — and the level's own ambient is not read; with the shader off it
+    // is the level's (the original renderer's light). The GI hemisphere below redistributes it (sky above, ground
+    // bounce below), and the weather scales it next.
     // The weather darkens the sun's shape (a cloudy noon has no crisp sun on a wall) and the level's own ambient,
     // and never touches the top-down view's: those are the 3D view's own reading of the same level.
     sun.mShadeLo = 1.0f - (1.0f - sun.mShadeLo) * sCurrent.mSunScale;

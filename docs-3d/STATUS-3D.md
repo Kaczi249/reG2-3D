@@ -30016,3 +30016,46 @@ funkcji dualsense").
     the gun's break on RT, LT cleared).
   - `port_dualsense = 0` in the profile's registry: 0 trigger reports while driving the pavement lot, 54 rumble
     reports (VIBRATION still on); default (key absent or 1): the trigger reports above.
+
+## Turn 851 — the original renderer's lighting is cut completely under MODERN LIGHTING (own ambient from the map, 2D face shade off)
+
+**The ask** (the user): "czy shader wyłącza całe światło z oryginalnego renderera? chciałbym aby wycinało wypalone
+światła i kolory i cienie? wszystko ma robić kompleksowo nasz shader, jeśli jest włączony."
+
+**What was still the original's, and what changed.**
+- **The ambient** was still anchored to the level's own ambient (`MapRenderer::mAmbient`, a script's `SET_AMBIENT`,
+  read through `PortDayNight::LightingAtHour`): t831 only tinted it. Now `PortDayNight::OwnAmbient(day, r, g, b)`
+  (`port/3D/day_night3d.cpp`, declared in `port/src/day_night.hpp`) builds the ambient from our own model and the
+  clock's daylight weight alone — full white day, the low sun's warm half-light (tint 1.12/0.99/0.84), a cool
+  moonlit night (0.90/0.99/1.18) at our own night level (`REG2_3D_NIGHTAMBIENT`, default **0.30**). `LightingAtHour`
+  uses it for both DUSK/network and the cycle when `OwnAmbientOn()` (MODERN lighting on and `REG2_3D_OWNLIGHT` not
+  0), so the 3D `uAmbientLight` (through `SunForState`/`EffectiveSun`; the t831 block there is gone) and the 2D
+  scene's `uAmbient` (`day_night.cpp` `SetAmbient`) are one picture and the map's ambient is no longer read.
+  `REG2_3D_OWNLIGHT=0` returns the level's ambient (A/B): `lighting: hour 22 … ambient 0.285 0.294 0.318` with 0,
+  `0.270 0.297 0.354` with the default 0.30.
+- **The 2D top-down scene shader** still multiplied walls by the original's baked face colours (`set_shading_lev`;
+  turn 651 cut only up-facing faces). `gbh_api.cpp` `RenderVerts` now sets `shade = 255` on every non-`FLAG_VERTEX_DIFFUSE`
+  tile draw under MODERN lighting — the walls' face colours and the lid light levels are gone from the 2D frame as
+  `SceneFaceShade` already removed them from 3D in t831; the scene shader's sun shape, per-lamp shadows and AO
+  shape every face. Classic lighting keeps everything.
+- **Already ours since t831** (unchanged): the 3D per-face shade (`SceneFaceShade` returns 1.0 in modern), the
+  sun/moon, shadows (sun near/far + lamp atlas), GI hemisphere, AO volumes, specular, water + env cube, the lamps
+  (the map's `Light` grid with their own colours/radius/intensity — kept by request), `port_FrameLights`.
+- **Still the game's own art, deliberately** (not a light computation): the tile/sprite pixels themselves, the car
+  lamps in the top-down 3D cards (the sprite's emissive night-light delta, as our models' lamp glow in TPP), the
+  2D soft-shadow blobs of sprites only in the classic 2D fallback (`REG2_3D_TD2D=1`), because the 2D shadow pass
+  holds the world, not the models.
+
+**Measured** (hidden GL, `REG2_3D_WEATHER=clear`, 2560×1440, crop 300..1300 × 150..1150; clean worktree build of
+HEAD t846 vs this build, both no shader errors):
+| shot (TPP) | clean HEAD | this build | mean abs diff |
+|---|---|---|---|
+| street day (hour 12) | 86.5 / 84.7 / 66.7 | 86.5 / 84.7 / 66.7 | 0.1 |
+| street dusk (hour 19) | 98.0 / 63.9 / 31.9 | 98.9 / 64.5 / 32.2 | 0.7 |
+| street night (hour 22) | 30.8 / 31.8 / 35.7 | 30.8 / 31.9 / 35.7 | 0.1 |
+| water night (hour 22) | 18.0 / 24.5 / 29.3 | 18.0 / 24.6 / 29.3 | 0.7 |
+
+`REG2_3D_NIGHTAMBIENT` sweep at the street night: 0.26 → 28.7/29.1/32.1 (−7 %), 0.30 → equal to the clean build,
+0.40 → 36.1/39.0/44.9 (+25 %). Vulkan (`REG2_3D_VULKAN=1`): night 30.78/32.00/35.65 against GL 30.76/31.78/35.65.
+Classic 2D frame (`REG2_3D_TD2D=1`) with the face shade cut: day +11 %, dusk +3 %, night +4 % (walls unlit by
+the baked colours). `REG2_3D_OWNLIGHT=0` restores the level ambient.
