@@ -172,9 +172,26 @@ bool sPadRead;
 float sWheelTurn; // a touchpad or a fine wheel sends a notch in parts: they add up, as in the menus (mouse.cpp)
 int sWheelCode; // a wheel notch holds its control down for two steps
 unsigned sWheelUntil;
-SDL_Gamepad* sRumblePad; // shaking (port_Rumble) until sRumbleEnd, in SDL ticks
-float sRumbleStrength;
-Uint64 sRumbleEnd;
+// reG2-3D (turn 844): the rumble mixer — an event shake (port_Rumble: a hit, a crash, an explosion, the kerb's bump)
+// over the continuous surface rumble while driving (port_SurfaceRumble, port/src/haptics.cpp). Each motor takes the
+// stronger of the two; the pad gets the mixed values.
+SDL_Gamepad* sRumblePad; // the pad the mixed shake was last sent to, NULL when silent
+float sEventLow, sEventHigh, sEventStrength;
+Uint64 sEventEnd; // the event shake's end, in SDL ticks
+float sSurfaceLow, sSurfaceHigh;
+Uint64 sSurfaceUntil; // the surface rumble's hold, refreshed every logic step
+// The surface rumble's hold with no refresh (about four logic steps): a paused or stalled game stops by itself.
+const Uint64 kSurfaceHoldMs = 150;
+// reG2-3D (turn 844): the DualSense adaptive trigger effects (11 bytes each, a DS5 trigger effect block) last wanted
+// and last sent, and the pad they went to; SDL_SendGamepadEffect carries the 47-byte DS5 effects report in its HIDAPI
+// PS5 driver.
+const int kTriggerEffectBytes = 11;
+const Uint8 kTriggerEffectOff[kTriggerEffectBytes] = {0x05}; // mode 1 + mode 4 with zeroes: clears the effect
+Uint8 sTriggerRight[kTriggerEffectBytes];
+Uint8 sTriggerLeft[kTriggerEffectBytes];
+Uint8 sTriggerSentRight[kTriggerEffectBytes];
+Uint8 sTriggerSentLeft[kTriggerEffectBytes];
+SDL_Gamepad* sTriggerPad; // the pad the trigger effects were last sent to, NULL before the first send
 
 const SDL_GamepadButton kButtons[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST,
                                       SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
@@ -751,33 +768,158 @@ int port_PadKind()
     }
 }
 
+namespace
+{
+float Clamp01(float v)
+{
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
+
+// Steps of 1/64 so a slowly changing amplitude does not write a rumble report every logic step.
+float Quantize(float v)
+{
+    const float q = static_cast<float>(static_cast<int>(v * 64.0f + 0.5f)) / 64.0f;
+    return q > 1.0f ? 1.0f : q;
+}
+
+// The mixed shake of this instant: the event's on each motor till sEventEnd, the surface's till sSurfaceUntil, the
+// stronger one wins. Zero when silent.
+void MixedRumble(Uint64 now, float* pLow, float* pHigh, Uint32* pMs)
+{
+    const float eventLow = now < sEventEnd ? sEventLow : 0.0f;
+    const float eventHigh = now < sEventEnd ? sEventHigh : 0.0f;
+    const float surfaceLow = now < sSurfaceUntil ? sSurfaceLow : 0.0f;
+    const float surfaceHigh = now < sSurfaceUntil ? sSurfaceHigh : 0.0f;
+    *pLow = Quantize(eventLow > surfaceLow ? eventLow : surfaceLow);
+    *pHigh = Quantize(eventHigh > surfaceHigh ? eventHigh : surfaceHigh);
+    const Uint64 until = sEventEnd > sSurfaceUntil ? sEventEnd : sSurfaceUntil;
+    *pMs = until > now ? static_cast<Uint32>(until - now) : 0;
+}
+
+// Sends the mixed shake to the active pad. SDL only writes the pad when the motors' values differ from the last ones,
+// so calling this every logic step is cheap.
+void ApplyRumble(Uint64 now)
+{
+    float low, high;
+    Uint32 ms;
+    MixedRumble(now, &low, &high, &ms);
+    SDL_Gamepad* pPad = sActivePad;
+    if (!pPad || (low <= 0.0f && high <= 0.0f))
+    {
+        if (sRumblePad)
+        {
+            SDL_RumbleGamepad(sRumblePad, 0, 0, 0);
+            sRumblePad = NULL;
+            if (getenv("REG2_3D_HAPTICSDBG"))
+            {
+                fprintf(stderr, "[haptics] rumble 0 0 (stop)\n");
+            }
+        }
+        return;
+    }
+    if (sRumblePad && sRumblePad != pPad)
+    {
+        SDL_RumbleGamepad(sRumblePad, 0, 0, 0);
+    }
+    if (ms == 0)
+    {
+        ms = 100; // its hold ran out but the mixed value is still wanted (the next step refreshes it)
+    }
+    SDL_RumbleGamepad(pPad, static_cast<Uint16>(low * 0xFFFF), static_cast<Uint16>(high * 0xFFFF), ms);
+    sRumblePad = pPad;
+}
+
+bool TriggerOff(const Uint8* pEffect)
+{
+    return pEffect[0] == kTriggerEffectOff[0] && pEffect[1] == 0 && pEffect[2] == 0 && pEffect[3] == 0 && pEffect[4] == 0 &&
+           pEffect[5] == 0 && pEffect[6] == 0 && pEffect[7] == 0 && pEffect[8] == 0 && pEffect[9] == 0 && pEffect[10] == 0;
+}
+} // namespace
+
 void port_Rumble(float low, float high, int ms)
 {
     const Uint64 now = SDL_GetTicks();
     const float strength = low > high ? low : high;
-    // The shake playing goes on unless this one is clearly stronger, or it has less than half this one's time left.
-    if (!sActivePad || (sActivePad == sRumblePad && now < sRumbleEnd && strength < sRumbleStrength * 1.2f &&
-                        sRumbleEnd - now > static_cast<Uint64>(ms / 2)))
+    // The event shake playing goes on unless this one is clearly stronger, or it has less than half this one's time left.
+    if (!sActivePad || (sActivePad == sRumblePad && now < sEventEnd && strength < sEventStrength * 1.2f &&
+                        sEventEnd - now > static_cast<Uint64>(ms / 2)))
     {
         return;
     }
-    if (sRumblePad != sActivePad)
+    sEventLow = Clamp01(low);
+    sEventHigh = Clamp01(high);
+    sEventStrength = strength;
+    sEventEnd = now + static_cast<Uint64>(ms);
+    ApplyRumble(now);
+    if (getenv("REG2_3D_HAPTICSDBG"))
     {
-        port_StopRumble();
+        fprintf(stderr, "[haptics] event %.3f %.3f for %d ms\n", sEventLow, sEventHigh, ms);
     }
-    SDL_RumbleGamepad(sActivePad, static_cast<Uint16>(low * 0xFFFF), static_cast<Uint16>(high * 0xFFFF), static_cast<Uint32>(ms));
-    sRumblePad = sActivePad;
-    sRumbleStrength = strength;
-    sRumbleEnd = now + ms;
+}
+
+void port_SurfaceRumble(float low, float high)
+{
+    const Uint64 now = SDL_GetTicks();
+    sSurfaceLow = Clamp01(low);
+    sSurfaceHigh = Clamp01(high);
+    sSurfaceUntil = (sSurfaceLow > 0.0f || sSurfaceHigh > 0.0f) ? now + kSurfaceHoldMs : 0;
+    ApplyRumble(now);
+}
+
+void port_SetAdaptiveTriggers(const unsigned char* pRight, const unsigned char* pLeft)
+{
+    memcpy(sTriggerRight, pRight ? pRight : kTriggerEffectOff, kTriggerEffectBytes);
+    memcpy(sTriggerLeft, pLeft ? pLeft : kTriggerEffectOff, kTriggerEffectBytes);
+    SDL_Gamepad* pPad = sActivePad;
+    if (!pPad || SDL_GetGamepadType(pPad) != SDL_GAMEPAD_TYPE_PS5)
+    {
+        sTriggerPad = NULL; // a DualSense connected (or made active) later gets the effects again
+        return;
+    }
+    if (pPad == sTriggerPad && memcmp(sTriggerRight, sTriggerSentRight, kTriggerEffectBytes) == 0 &&
+        memcmp(sTriggerLeft, sTriggerSentLeft, kTriggerEffectBytes) == 0)
+    {
+        return;
+    }
+    if (!sTriggerPad && TriggerOff(sTriggerRight) && TriggerOff(sTriggerLeft))
+    {
+        memcpy(sTriggerSentRight, sTriggerRight, kTriggerEffectBytes);
+        memcpy(sTriggerSentLeft, sTriggerLeft, kTriggerEffectBytes);
+        return; // nothing was ever sent: nothing to clear
+    }
+    // The DualSense output report 0x02's payload, as SDL's PS5 HIDAPI driver takes it (DS5EffectsState_t, 47 bytes):
+    // the enable bits, then the right trigger's effect block at 10 and the left's at 21.
+    Uint8 effects[47];
+    memset(effects, 0, sizeof(effects));
+    effects[0] = 0x04 | 0x08; // modify the right and the left trigger effect
+    memcpy(effects + 10, sTriggerRight, kTriggerEffectBytes);
+    memcpy(effects + 21, sTriggerLeft, kTriggerEffectBytes);
+    const bool sent = SDL_SendGamepadEffect(pPad, effects, sizeof(effects));
+    memcpy(sTriggerSentRight, sTriggerRight, kTriggerEffectBytes);
+    memcpy(sTriggerSentLeft, sTriggerLeft, kTriggerEffectBytes);
+    sTriggerPad = pPad;
+    if (getenv("REG2_3D_HAPTICSDBG"))
+    {
+        fprintf(stderr, "[haptics] triggers R %02x %02x %02x %02x L %02x %02x %02x %02x (%s)\n", sTriggerRight[0],
+                sTriggerRight[1], sTriggerRight[2], sTriggerRight[3], sTriggerLeft[0], sTriggerLeft[1],
+                sTriggerLeft[2], sTriggerLeft[3], sent ? "sent" : SDL_GetError());
+    }
 }
 
 void port_StopRumble()
 {
-    if (sRumblePad && SDL_GetTicks() < sRumbleEnd)
+    if (sRumblePad)
     {
         SDL_RumbleGamepad(sRumblePad, 0, 0, 0);
     }
     sRumblePad = NULL;
+    sEventLow = sEventHigh = 0.0f;
+    sEventStrength = 0.0f;
+    sEventEnd = 0;
+    sSurfaceLow = sSurfaceHigh = 0.0f;
+    sSurfaceUntil = 0;
+    // reG2-3D (turn 844): a paused game, the frontend or VIBRATION off leaves no trigger resistance behind either.
+    port_SetAdaptiveTriggers(NULL, NULL);
 }
 
 bool port_MouseMode()
@@ -993,6 +1135,7 @@ void port_PadEvent(const SDL_Event& e)
                     memcpy(sAxisLast[i], sAxisLast[sNumGamepads], sizeof(sAxisLast[i]));
                     sActivePad = sActivePad == pPad ? (sNumGamepads ? sGamepads[0] : NULL) : sActivePad;
                     sRumblePad = sRumblePad == pPad ? NULL : sRumblePad;
+                    sTriggerPad = sTriggerPad == pPad ? NULL : sTriggerPad;
                     SDL_CloseGamepad(pPad);
                     break;
                 }
@@ -1078,7 +1221,7 @@ void port_UpdatePad()
         }
         ~PadCache() { sPadCache = false; }
     } cache;
-    if (sRumblePad && !port_RumbleAllowed())
+    if ((sRumblePad || sTriggerPad) && !port_RumbleAllowed())
     {
         port_StopRumble();
     }

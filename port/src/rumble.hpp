@@ -15,4 +15,7 @@ void Hit(const Ped* pPed, s32 damage);
 void Explosion(Fix16 x, Fix16 y);
 // In Car::ApplyImpactDamage, with the collision's damage.
 void Crash(const Car* pCar, Fix16 damage);
+// reG2-3D (turn 844): the ped the local player controls while the pad may shake (in a game, not paused or replaying,
+// VIBRATION on, not a network rollback), NULL when it must stay quiet; port/src/haptics.cpp reads his car every step.
+const Ped* ActivePed();
 } // namespace PortRumble

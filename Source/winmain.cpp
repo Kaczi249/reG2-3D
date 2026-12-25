@@ -75,6 +75,8 @@
 #include "../port/src/saveany.hpp"
 // reG2-3D (turn 806): 3D SHOTS, the shots' z each logic step (port/src/shot3d.cpp)
 #include "../port/src/shot3d.hpp"
+// reG2-3D (turn 844): the pad's surface rumble and DualSense adaptive trigger effects (haptics.cpp)
+#include "../port/src/haptics.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
 #include "../port/src/playextras.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog (port/src/weather.cpp)
@@ -1640,6 +1642,8 @@ static bool PortRunGameFrame()
                 PortSaveAny::AfterStep();
                 // reG2-3D (turn 806): 3D SHOTS — the shots' z after the game has moved them on their level
                 PortShot3D::AfterStep();
+                // reG2-3D (turn 844): HAPTICS — the surface under the player's car, the pad's rumble and the triggers
+                PortHaptics::AfterStep();
             }
             sbForceGameUpdate = false;
             sbInputsPending = true;

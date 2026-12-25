@@ -104,6 +104,13 @@ int port_PadKind();
 // Shakes the active pad, low and high its two motors from 0 to 1, unless a stronger shake plays; port_UpdatePad stops
 // it once port_RumbleAllowed is false (rumble.cpp: a pause, a menu, VIBRATION off).
 void port_Rumble(float low, float high, int ms);
+// reG2-3D (turn 844): the continuous channel under the event shakes (haptics.cpp): the surface rumble while driving,
+// held for a few steps unless refreshed, mixed with the event's shake on each motor (the stronger one wins).
+void port_SurfaceRumble(float low, float high);
+// reG2-3D (turn 844): DualSense adaptive trigger effects for the active pad (haptics.cpp): two 11-byte trigger effect
+// blocks (the DS5 output report 0x02's; NULL clears the trigger), sent through SDL_SendGamepadEffect; a pad that is
+// not a DualSense gets nothing, and an identical pair is not sent again.
+void port_SetAdaptiveTriggers(const unsigned char* pRight, const unsigned char* pLeft);
 void port_StopRumble();
 bool port_RumbleAllowed();
 bool port_MouseMode(); // the mouse gave the last input

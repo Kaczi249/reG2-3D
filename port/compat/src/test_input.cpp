@@ -15,6 +15,9 @@
 //   GTA2_TEST_PAD=<vendor>:<product>                the virtual gamepads' USB ids in hex, for a make's
 //                                                   type and button labels ("54c:ce6" a DualSense)
 // The virtual gamepads log the rumble they get: "GTA2_INPUT: rumble <low> <high> at <frame>", 0 to 65535.
+// reG2-3D (turn 844): a virtual pad with DualSense ids (GTA2_TEST_PAD=54c:ce6) is a PS5 pad to SDL, so its adaptive
+// trigger effects arrive through SendEffect; they are logged as "GTA2_INPUT: triggers R <right mode + params> L <left>
+// at <frame>", hex, from the 47-byte effects report's trigger blocks (bytes 10.. and 21..).
 // Frames count Vid_FlipBuffers calls, but logic steps while the game runs (port_FrameCount), so the same
 // script presses the same keys on the same game step at any frame rate.
 #include "port_platform.hpp"
@@ -49,6 +52,24 @@ bool SDLCALL LogRumble(void*, Uint16 low, Uint16 high)
     return true;
 }
 
+// reG2-3D (turn 844): the DualSense effects report SDL_SendGamepadEffect carries (compat/src/pad.cpp's
+// port_SetAdaptiveTriggers): byte 0 the enable bits, the right trigger's effect block at 10 and the left's at 21.
+bool SDLCALL LogEffect(void*, const void* pData, int size)
+{
+    const unsigned char* p = static_cast<const unsigned char*>(pData);
+    if (p && size >= 32)
+    {
+        SDL_Log("GTA2_INPUT: triggers R %02x%02x%02x%02x%02x%02x%02x%02x L %02x%02x%02x%02x%02x%02x%02x%02x at %u",
+                p[10], p[11], p[12], p[13], p[14], p[15], p[16], p[17], p[21], p[22], p[23], p[24], p[25], p[26], p[27],
+                p[28], port_FrameCount());
+    }
+    else
+    {
+        SDL_Log("GTA2_INPUT: effect %d bytes at %u", size, port_FrameCount());
+    }
+    return true;
+}
+
 // The virtual gamepads exist before the game enumerates its DirectInput devices.
 void AttachPad(int pad)
 {
@@ -59,6 +80,7 @@ void AttachPad(int pad)
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     desc.name = pad ? "GTA2 test pad 2" : "GTA2 test pad";
     desc.Rumble = LogRumble;
+    desc.SendEffect = LogEffect; // reG2-3D (turn 844): the DualSense effects report, when the pad has DualSense ids
     unsigned vendor = 0;
     unsigned product = 0;
     if (const char* pIds = getenv("GTA2_TEST_PAD"))

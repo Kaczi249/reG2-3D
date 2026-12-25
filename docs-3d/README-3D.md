@@ -3128,6 +3128,7 @@ and the slanted quad).
 | `REG2_3D_RADIOTEST=<step>:<cmd>[,<cmd>...]` | test: the RADIO DIAL harness — a hidden run boards no car, so the dial is taken as usable and the harness plays the radio tick's in-car change for it; every 12 steps from `<step>` on one command: `open`, `next`, `prev`, `release`, `knob`, `list`, `state` |
 | `REG2_3D_PUNCHDBG=1` | log of PUNCH: when the control holds the fists and when it lets go (`held: the fists, the weapon stays drawn` / `released`) |
 | `REG2_3D_PADLAYOUTDBG=1` | the GAMEPAD LAYOUT page, every frame it is drawn: the pad picture's size and place and the two label columns' widths |
+| `REG2_3D_HAPTICSDBG=1` | turn 844: the surface under the player's car (name, speed, shake), the kerb bumps and events, and every DualSense trigger effect report sent |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_NOBONNET=1`, `REG2_3D_BONNET=1` | turn 625: the vehicle's bonnet view under a low deck / a squeezed boom — off for an A/B / forced on (also through the test API `env`) |
@@ -8412,3 +8413,33 @@ sessions; the ledger entry keeps its own number.
   35 → 38.5 layout, the group's depth from the top 108.5 → 119.4 layout.
 - **Test API** (`frame3d.cpp` `ApiCommand`): `brief <key>` shows a brief from the text table (e.g. `brief 2962`, the
   4-line Cop Station brief) for the HUD layout tests; also listed in `TEST-API.md` with `weapon`.
+
+## Turn 844 — pad haptics: the surface rumble while driving and DualSense adaptive triggers
+
+- **Surface rumble** (`port/src/haptics.cpp`, `PortHaptics::AfterStep`; `Source/winmain.cpp` `PortRunGameFrame`): the
+  local player's car is classified every logic step by the tile's `CarPhysics::mBlockSpec` (`tile_spec::grass_dirt_floor`
+  / `_wall` → grass and dirt, `water`, `wood_floor`, `metal_floor`) then the block type (`mSlopeType`: `PAVEMENT` =
+  sidewalk and plazas, `FIELD` = open ground, `ROAD` = carriageway, silent). Speed comes from `Car::GetVelocity()` in
+  km/h as the speedometer reads it, full at 85 km/h; the shake eases over ~0.1 s (`kSurfaceEase` 0.35 a step): grass
+  0.30·s low / 0.10·s high, sidewalk 0.08·s / 0.25·s, field 0.20/0.15, metal 0.06/0.21, wood 0.16/0.12; water and air
+  quiet. Crossing onto or off a rough surface above 8 km/h fires a 70 ms kerb bump (`port_Rumble`, 0.08..0.30).
+  `PortRumble::ActivePed()` (`rumble.hpp`) is the VIBRATION / pause / replay / rollback gate the event shakes use.
+- **Rumble mixer** (`port/compat/src/pad.cpp`): `port_SurfaceRumble` is the continuous channel under `port_Rumble`'s
+  events (held 150 ms per refresh, mixed per motor with the stronger one winning, quantised to 1/64); `port_StopRumble`
+  clears both channels and the trigger effects and `port_UpdatePad` calls it whenever `port_RumbleAllowed()` is false.
+- **DualSense adaptive triggers** (`haptics.cpp` `UpdateTriggers`, `pad.cpp` `port_SetAdaptiveTriggers`): 11-byte
+  trigger effect blocks (DualSense output report 0x02: 0x01 rigid, 0x02 section, 0x06 section + vibration, 0x05 zeroes
+  off) in the 47-byte payload SDL's PS5 HIDAPI driver takes via `SDL_SendGamepadEffect` (enable bits 0x04|0x08, right
+  block at 10, left at 21). Only a `SDL_GAMEPAD_TYPE_PS5` active pad gets them, only when the pair changes, forces in
+  steps of 8. Driving: RT rigid `20 + (25 + 95·speed)·grip` (grip 1.0 road, 0.80 pavement/wood, 0.75 metal, 0.65
+  field, 0.55 grass/dirt), LT rigid `20 + 130·speed`; wheels locked or handbrake on → LT section+vibration (60..230,
+  30 Hz). On foot: LT aim break point in the 3D view (section 90..130, force 160), RT attack trigger break (section
+  100..140, 160 armed / 64 bare-handed); everything else off.
+- **Test harness** (`compat/src/test_input.cpp`): `GTA2_TEST_PAD=54c:ce6` (plus any `pad.` item in `GTA2_INPUT` to
+  attach the virtual pad) makes SDL treat it as a PS5 pad; its `SendEffect` logs `GTA2_INPUT: triggers R <hex> L <hex>
+  at <frame>`. `REG2_3D_HAPTICSDBG=1` prints the surface, speed, shake, event bumps and every trigger report.
+- **Measured** (hidden test-map runs, virtual DualSense): road at 56.9 km/h → shake 0/0, R 0x70, L 0x70; onto the
+  pavement ring at 58.2 → bump 0.161/0.081 (70 ms), R 0x60, pavement buzz 3071/9215 …; onto grass at 58.2 → bump
+  0.231/0.115, R 0x48, shake 0.205/0.069 (rumble 13311/4095); pavement lot at 23 km/h → 0.021/0.066; 25 trigger
+  reports across the road run. On foot TPP: `R 02 64 8c 40 L 02 5a 82 a0` (pistol: R `… a0`), pause cleared both to
+  `05 …`, unpause re-sent them, `view 2d` cleared them.

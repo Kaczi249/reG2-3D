@@ -90,6 +90,10 @@ void Crash(const Car* pCar, Fix16 damage)
         Play((0.3f + 0.7f * strength) * scale, (0.2f + 0.6f * strength) * scale, static_cast<s32>(100 + 150 * strength));
     }
 }
+const Ped* ActivePed()
+{
+    return LocalPed();
+}
 } // namespace PortRumble
 
 #if defined(GTA2_PORT_SDL)

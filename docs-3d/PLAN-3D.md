@@ -2879,3 +2879,11 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (`kGroupScale` 1,10, `MakeGroupCanvas` w hud_sa.cpp), klasyczny HUD nietknięty; API `brief <key>` do testów układu.
   Pomiar 2560x1440: radar 1130 -> 800 px przy 4-liniowym briefie, pasek 1400..1420 px bez briefu, pasek zdrowia
   135 -> 148 px.
+- 844: haptyka pada — rumble powierzchni podczas jazdy (`port/src/haptics.cpp`: `mBlockSpec` + typ bloku: chodnik /
+  trawa / ziemia / metal / drewno, droga cicho; skala od prędkości, pełna przy 85 km/h; 70 ms „kerb" przy zmianie
+  powierzchni; miks z drganiami zdarzeń w `pad.cpp`: `port_SurfaceRumble` + `port_Rumble`) i adaptacyjne triggery
+  DualSense (`pad.cpp` `port_SetAdaptiveTriggers` — bloki efektów 11 B w raporcie 0x02 przez `SDL_SendGamepadEffect`,
+  tylko pad PS5: RT hamulec ciągły wg prędkości i przyczepności, LT wg prędkości + wibracja przy zablokowanych
+  kołach/hamulcu ręcznym; na piechotę w 3D: próg LT dla AIM i „spust" RT; `GTA2_TEST_PAD=54c:ce6` loguje efekty
+  wirtualnego pada jako `GTA2_INPUT: triggers`; `REG2_3D_HAPTICSDBG=1`). Pomiar: droga 56,9 km/h → 0/0 i R 0x70;
+  chodnik 58,2 → bump 0,161/0,081 i R 0x60; trawa 58,2 → bump 0,231/0,115 i shake 0,205/0,069; 25 raportów triggerów.

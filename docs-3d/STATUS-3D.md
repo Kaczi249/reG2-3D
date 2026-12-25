@@ -29804,3 +29804,44 @@ bar sat at the top centre (280..360, y 44) where it met the pickup text (Hud.cpp
   classic HUD's own top right layout is unchanged (the original game's).
 - New HUD group: health bar 135 -> 148 px (41 layout x 3.3 x 1.10), clock digits 9x16.4 -> 9.9x18 layout, weapon frame
   35 -> 38.5 layout; the group reads right with the weapon box and its ammo, the clock, the bars, x5/x1 and the cash.
+
+## Turn 844 — pad haptics: the surface rumble while driving and DualSense adaptive triggers
+
+**The ask** (the user: "mozesz mi dodać po pada obługę wibracji, np podczas jazdy po chodniku albo trawie? zaimplementuj
+haptyczne wibracje i adaptacyjne triggery dla dialsense"). The port had event rumble only (hit, explosion, crash);
+driving was silent and the DualSense's triggers did nothing.
+
+- **Surface rumble** (`port/src/haptics.cpp`, `PortHaptics::AfterStep`, called from `Source/winmain.cpp`
+  `PortRunGameFrame` after `PortShot3D::AfterStep`): every logic step the local player's car (`PortRumble::ActivePed`
+  → `Ped::mCar`, on the ground, `Car::mDriver == ped`) is classified by the tile's `CarPhysics::mBlockSpec` first
+  (`tile_spec::grass_dirt_floor`/`_wall` = grass and dirt, `water`, `wood_floor`, `metal_floor`) and then the block's
+  type (`mSlopeType` low bits: `PAVEMENT` = the sidewalk and the plazas, `FIELD` = open ground, `ROAD` = the
+  carriageway, silent). The shake scales with the car's speed (`Car::GetVelocity()` → km/h as the speedometer reads
+  it, full at 85 km/h) and eases over ~0.1 s (`kSurfaceEase` 0.35 a step): grass 0.30·s low / 0.10·s high (slow, heavy),
+  sidewalk 0.08·s / 0.25·s (fine buzz on the slabs), field 0.20/0.15, metal 0.06/0.21, wood 0.16/0.12; water and air
+  are quiet. Crossing onto or off a rough surface above 8 km/h adds a 70 ms kerb bump through `port_Rumble` (0.08..0.30).
+- **Rumble mixer** (`port/compat/src/pad.cpp`): `port_Rumble` keeps the event shakes (same "stronger wins" rule) and
+  `port_SurfaceRumble` is the continuous channel, held 150 ms per refresh so a stalled game stops by itself. Each motor
+  takes the stronger of the two; values are quantised to 1/64 so a slow speed change does not write a report per step.
+  `port_StopRumble` clears both channels and the trigger effects; `port_UpdatePad` stops everything while
+  `port_RumbleAllowed()` is false (pause, menu, frontend, VIBRATION off, network rollback).
+- **DualSense adaptive triggers** (`port/src/haptics.cpp` `UpdateTriggers`, `pad.cpp` `port_SetAdaptiveTriggers`): two
+  11-byte trigger effect blocks in the DualSense output report 0x02's payload (the 47-byte `DS5EffectsState_t` SDL's
+  PS5 HIDAPI driver takes through `SDL_SendGamepadEffect`, enable bits 0x04|0x08, the blocks at 10 and 21). Sent only
+  to a `SDL_GAMEPAD_TYPE_PS5` active pad, only when the pair changes, forces in steps of 8. Driving: RT (throttle)
+  rigid `20 + (25 + 95·speed)·grip` (grip 1.0 road, 0.80 pavement/wood, 0.75 metal, 0.65 field, 0.55 grass/dirt), LT
+  (brake) rigid `20 + 130·speed`; with the drive wheels locked or the handbrake on LT becomes a section+vibration
+  effect (mode 0x06, 60..230, 30 Hz). On foot: LT a break point where AIM engages in the 3D view (section 90..130,
+  force 160) and RT (twin stick's attack) a gun's trigger break (section 100..140, force 160 armed / 64 bare-handed);
+  everywhere else both reset to the off block (0x05 with zeroes).
+- **Test harness** (`compat/src/test_input.cpp`): a virtual pad with DualSense ids (`GTA2_TEST_PAD=54c:ce6`, with any
+  `pad.` item in `GTA2_INPUT` so it is attached) is a PS5 pad to SDL; its `SendEffect` logs
+  `GTA2_INPUT: triggers R <hex> L <hex> at <frame>`. `REG2_3D_HAPTICSDBG=1` logs the surface, speed, shake and every
+  trigger report.
+- **Measured** (hidden runs on the test map, virtual DualSense; the plaza road / pavement ring / grass, and the
+  pavement car lot): driving the plaza road at 56.9 km/h — surface shake 0/0, R force 0x70 (112), L 0x70; onto the
+  pavement ring at 58.2 km/h — 70 ms kerb bump 0.161/0.081, R 0x60 (grip 0.8), L 0x70, pavement buzz easing in
+  (rumble 3071/9215 … 10239/6143 of 65535); onto grass at 58.2 km/h — bump 0.231/0.115, R 0x48 (grip 0.55), shake
+  0.205 low / 0.069 high (rumble 13311/4095); the pavement lot at 23 km/h — 0.021/0.066. 25 trigger reports over the
+  road run (about one per step before the force quantisation). On foot in TPP: `R 02 64 8c 40 L 02 5a 82 a0`, with
+  the pistol `R … a0`, Escape (pause) cleared both to `05 …`, unpausing re-sent them and `view 2d` cleared them.
