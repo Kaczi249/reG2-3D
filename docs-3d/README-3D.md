@@ -2168,7 +2168,7 @@ passes** (the casters are captured from the GL shadow passes on the capture fram
 `REG2_3D_REFLECTIONSHOT=<png>`; since turn 287 the `vkmodels` shot renders that mirror target first and its colour
 pass samples it at binding 6, so compare with `REG2_3D_WATERREFLECT=1` and no `REG2_3D_NOWATERREFLECT`;
 `vkpost <png>` / `glpost <png>` (turn 288) compare the Vulkan post-processed picture — depth of field, motion blur,
-god rays, lens flare — with the GL post draw, so run those without `REG2_3D_NOPOST`; since turn 340 the Vulkan post
+god rays — with the GL post draw, so run those without `REG2_3D_NOPOST`; since turn 340 the Vulkan post
 pass reads the scene depth from a second colour attachment (`R32_SFLOAT`, the world/model/sprite shaders write
 `gl_FragCoord.z` there through the `REG2_OUT_COLOUR` macro), never from the `D32_SFLOAT` depth image, and the world
 colour image carries `VK_IMAGE_USAGE_SAMPLED_BIT` — that pair is what fixed the Windows `vkpost` noise;
@@ -3240,9 +3240,7 @@ and the slanted quad).
 | `REG2_3D_CARBLUR=<f>` | blur sigma in source texels on the car paint texture (default 0.55 × scale; `0` turns it off) — the 3D models' car sheet (`UploadCarSheet`); the billboard sprite texture is unblurred since turn 514 |
 | `REG2_3D_CRANEDBG=1` | log the crane's parts/objects after `REG2_3D_TESTCRANE` spawns them |
 | `REG2_3D_DEFDBG=<id>[,<id>…]` | dump the game's object table (sprite type/base, frames, size in cells) for those object ids |
-| `REG2_3D_FLARE=<f>` | lens flare strength of the sun/moon in the post pass (default 0.50; read every frame since turn 896; the LENS FLARE option off = 0). The flare and the god rays are scaled by `uSunCloud` — how much of the sun the cloud deck leaves visible — so a cloud takes them away with the disc |
-| `REG2_3D_LIGHTFLARE=<f>` | turn 896: the lens flare of the frame's own lights (street lamps, headlights, brake lights, fires): strength multiplier on the kPostLights=6 brightest lights that face the camera (default 1.0, 0 off; the LENS FLARE option off = 0). Each draws a hot core, a halo and two ghosts mirrored through the screen centre, occluded by the depth at the light's own pixel (`dz < z·0.82 − 0.5` — a light sits on its source, so the nearest surface is routinely a cell or two in front of it) |
-| `REG2_3D_FLAREDBG=1` | turn 896: twice a second `[flaredbg] sun uv u v front f | cover c clock t sunCloud s | rays r flare f | lightflare l lights n (of N)`; `=2` also lists each flare light (`uv x y depth z strength s colour r g b size k`) |
+| `REG2_3D_SUNCLOUDDBG=1` | turn 901 (was `REG2_3D_FLAREDBG`, turn 896): twice a second `[sunclouddbg] sun uv u v front f | cover c sunCloud s | rays r` — how much of the sun/moon disc the cloud deck leaves visible (`uSunCloud`, the god rays' gate) |
 | `REG2_3D_FOGSTEPS=<n>` | turn 896: how many layers `SceneFog` walks the ray in (1..8; default 4, 1 on the low profile; `REG2_FOG_STEPS` in `core.glsl`, substituted by `PortScene::WithCore`) — the A/B of the fog's bank detail against the frame time |
 | `REG2_3D_FRAMELOG=<file>` | one line per 3D frame with that frame's own pass timings |
 | `REG2_3D_GODRAYS=<f>` | god-ray strength in the post pass (default 0.55; read every frame since turn 896): a 20-tap (10 on the low profile) radial march from the pixel toward the sun through the bright sky only (the depth mask is the far plane, so a roof, wall or car between sun and pixel leaves its own shaft), interleaved-gradient jitter per pixel, a weight falling toward the pixel end, the knee at Luma 0.74, gain 1.35; scaled by `uSunCloud` so the rays go behind a cloud with the sun's disc |
@@ -4854,7 +4852,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_MODELREACH=<cells>` | turn 773: every model (not only foliage) drawn only within this many cells in the colour pass; Android **100**, desktop 0 (no limit). Sits just past the fog cut 0.8 x 120 = 96 |
 | `REG2_3D_ADAPT_HI=<ms>`, `REG2_3D_ADAPT_LO=<ms>` | turn 773: the adaptive render scale's water marks — above HI the target shrinks, below LO it grows after two calm windows, aiming between them. Desktop 22/16, Android **32/24** (aim 26 ms, a 30 fps window; was 22/16) |
 | `REG2_3D_SHARPEN=<0..1>` | turn 773: the unsharp mask of the upscale in `present.frag.glsl` (4 neighbour taps); default `(1 - render scale) * 1.5` capped at 1 on Android when the target is smaller than the frame, 0 on a desktop (0 = plain bilinear blit, also on the Vulkan capture path) |
-| `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays, lens flare): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
+| `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
 | `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
 | `REG2_3D_TONEMAP=<0\|1>` | turn 760: the highlight roll-off over the finished picture of both renderers (`PostHighlightRolloff` in `post.frag.glsl`: a hue-preserving shoulder above 0.86, 1.0 → 0.95). Default **1**, `0` leaves the old per-channel clamp. Read every frame, so the API `env` flips it in one process |
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
@@ -5007,7 +5005,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `vkmodels <file.png>` | the next 3D world + model pass rendered by the Vulkan backend (V2, turns 283–284: the model meshes and the sprite program's quads captured from the GL draw loops; turn 285: the models and sprite cards of the GL shadow passes as casters) — compare with `glmodels` without `REG2_3D_NOMODELSHADOW` |
 | `glmodels <file.png>` | the GL 3D target right after the model draw (before the post pass and the HUD) — the reference picture `vkmodels` is compared against |
 | `vkreflect <file.png>` | the water reflection target (`sWidth/2 × sHeight/2`) rendered by the Vulkan backend (turn 286: `WorldShot` in reflection mode with the GL reflection world cull and the reflection pass's model/sprite draws) — compare with the GL `REG2_3D_REFLECTIONSHOT` picture |
-| `vkpost <file.png>` | the Vulkan world + models + post pass (V4, turn 288: depth of field, motion blur, god rays, lens flare over the colour and depth images) — compare with `glpost` (run without `REG2_3D_NOPOST`) |
+| `vkpost <file.png>` | the Vulkan world + models + post pass (V4, turn 288: depth of field, motion blur, god rays over the colour and depth images) — compare with `glpost` (run without `REG2_3D_NOPOST`) |
 | `glpost <file.png>` | the GL post-processed picture (the post draw repeated into a single-sample target) — the reference picture `vkpost` is compared against |
 | `quit` | ends the process |
 
@@ -6804,8 +6802,7 @@ tab's root):
   ORIGINAL / FULL, replacing BLOOD and BLOOD EFFECTS.
 - **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; **LIGHTING** MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT
   EFFECTS; **IMAGE** BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING; subpage **EFFECTS**.
-- **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, MOTION BLUR, LENS FLARE (turn 896:
-  `kLensFlare`, key `port_lens_flare`), FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
+- **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
   SCORCH MARKS, DEBRIS, BLAST CLOUD (the old ADVANCED and EXPLOSIONS pages are gone).
 - **WORLD** (`kWorldSettings`, from GAME — turn 485, was under GRAPHICS for a turn): **TIME** TIME OF DAY, CYCLE
   LENGTH, START TIME, CLOCK; **WEATHER** WEATHER only (turn 515: one ON/OFF row; the simulation is fully automatic). Time of day and
@@ -8341,7 +8338,7 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
 - **MODE** (GAME page, top row; `kPreset`, key `gl_preset`, turn 830): CLASSIC / RE-G2 / MODERN / CUSTOM (computed),
   one table `kModeValues[]` with three columns a row (`PresetValue::mValue[3]` = CLASSIC, RE-G2, MODERN): TRUE COLOUR,
   BLOOM, MODERN LIGHTING, TEXTURE FILTER, ANTI-ALIASING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS, AMBIENT OCCLUSION, FIRE
-  EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL/FULL), MOTION BLUR, LENS FLARE, LIGHTING (DUSK/CYCLE/CYCLE), CLOCK, WEATHER (0/0/1),
+  EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL/FULL), MOTION BLUR, LIGHTING (DUSK/CYCLE/CYCLE), CLOCK, WEATHER (0/0/1),
   3D VIEW, CHASE CAMERA, DISTANCE AT SPEED, LOOK AHEAD, HUD STYLE, FONTS, MINIMAP (0/0/1), SPEEDOMETER, DAMAGE FLASH,
   CROSSHAIR, RETICLE, AIM CAMERA, STRAFE ANIMATION, AIM ASSIST, AIM ASSIST RANGE (0/1/2), AIM LEAD (0/0/1), AIM VIEW, 3D SHOTS,
   CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVE ANYWHERE,
@@ -8866,7 +8863,7 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   Bug raw 88,51,42 → 129,86,66; Cop Car 182,197,220/34,59,93 → 170,185,203/61,91,137; Tank 49,64,21 → 66,79,34.
   Together with the fold: total detail 54 033 → 52 372 (−1 661).
 
-### Turn 896 — fog in layers, cloud-shape shadows, the sun behind the clouds, sun god rays, the lights' lens flare
+### Turn 896 — fog in layers, cloud-shape shadows, the sun behind the clouds, sun god rays
 
 - **Volumetric fog** (`core.glsl` `SceneFog`, desktop path): the single midpoint bank sample is gone — the segment is
   walked in `REG2_FOG_STEPS` layers (4 desktop, 1 low profile), each taking its own density from the height profile
@@ -8887,30 +8884,22 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   sky's cloud field (Hash/Noise/CloudBaseField/CloudCoverRange/CloudSample, float32) runs once a frame along the view
   ray to the sun/moon — the sky's own `sunClear` (92 % from the cloud at the sun's spot, 95 % for a closed deck) times
   the transmittance of a cloud march through the slab with the sky's own `0.075·dt` coefficient, `SkySteps()` taps.
-  `mSunCloud` goes to the post pass as `uSunCloud` (row 15.z) and scales the sun's god rays and lens flare, so they
-  go behind a cloud with the disc the sky already hides. Measured `[flaredbg]` sunCloud across the day: 0.004 (thick
-  cloud) .. 0.518 .. 1.000 (clear). The moon is the same `uSunDir` at night. Docs note: the shadows on the ground and
-  the disc in the sky were already cloud-gated in the sky shader — the leak was the post pass, which saw only depth.
+  `mSunCloud` goes to the post pass as `uSunCloud` (row 15.x since turn 901, 15.z in turn 896) and scales the sun's
+  god rays, so they go behind a cloud with the disc the sky already hides. Measured sunCloud across the day: 0.004
+  (thick cloud) .. 0.518 .. 1.000 (clear). The moon is the same `uSunDir` at night. Docs note: the shadows on the
+  ground and the disc in the sky were already cloud-gated in the sky shader — the leak was the post pass, which saw
+  only depth.
 - **God rays** (`post.frag.glsl`): 20 taps (10 low profile) with an interleaved-gradient jitter (the 12 fixed taps
   banded a smooth sky), a weight `1 − 0.55·(i+0.5)/taps` so taps near the sun weigh more, the bright-sky knee lowered
   from 0.86 to 0.74, gain 0.55 → 1.35; `REG2_3D_GODRAYS` now read every frame (it was a `static const`, so the API's
   `env` could not A/B it). A/B `REG2_3D_GODRAYS` 0 vs 1.0 at hour 12 (sun clear, cover 0.22): +20/255 at 200 px from
   the disc, +14..16 at 320..480 px, 0 at the disc itself (already clipped white).
-- **Lens flare from the frame's lights** (`pass3d.cpp` `FillFlareLights` + the `uLightA`/`uLightB` block in
-  `post.frag.glsl`): the kPostLights = 6 brightest of the frame's dynamic lights that face the camera (colour luma >
-  0.35, z > 0.6, inside the screen ±15 %), scored luma·(1+0.6·range)/(1+0.25·z); each gives uv, view depth, strength
-  (luma·0.55) and a halo radius (0.055 + 0.075·range/(z+0.6), 0.05..0.20 screen heights). The shader draws a hot core
-  `exp(−16·dh)·0.9` + halo `exp(−5·dh)·0.55 + exp(−1.8·dh)·0.12` and two ghosts mirrored through the screen centre
-  (`0.62×` warm, `1.18×` cool), occluded by the depth at the light's pixel with a relative tolerance (`dz < z·0.82 −
-  0.5`). A/B `REG2_3D_LIGHTFLARE` 0/1/2 at the night street: the halo appears on a lamp and the ghost of a light at uv
-  (0.93, 0.58) lands at (0.23, 0.45), scaling with the multiplier. `[flaredbg]` prints the picked lights (6 of 256).
-- **The option**: `kLensFlare` — **LENS FLARE** in the GRAPHICS → EFFECTS subpage, right after MOTION BLUR (key
-  `port_lens_flare`, CLASSIC 0 / RE-G2 1 / MODERN 1, translations r2_580..r2_582); off = `uFlare` and `uLightFlare` 0,
-  the god rays stay on their own switch. `port/tools/ui_translations.py check` → 0 problems.
-- **Vulkan**: the `PostFrame` block grew from 15 to 28 rows (`kPostFrameRows`: row 15 clouds/clock/sunCloud/lightflare,
-  rows 16..21 `uLightA[6]`, rows 22..27 `uLightB[6]`), `vk3d.hpp`'s `PostParams::mRows` follows `kPostFrameRows`; the
-  Vulkan frame renders with the new block (renderer=vulkan shot at the night street), the Vulkan sky keeps its own
-  cloud gate.
+- **Lens flare from the frame's lights and from the sun** — added in turn 896, **removed in turn 901** (the user's
+  "latające bloby": the halos floated on lamps' screen positions and read as blobs; the whole flare is gone — see the
+  turn 901 section).
+- **Vulkan**: the `PostFrame` block grew (28 rows in turn 896 with the flare lights; 16 rows since turn 901 —
+  `kPostFrameRows`, row 15.x `uSunCloud`), `vk3d.hpp`'s `PostParams::mRows` follows `kPostFrameRows`; the Vulkan frame
+  renders with the block (renderer=vulkan shot at the night street), the Vulkan sky keeps its own cloud gate.
 - **Cost** (night street 50,95 vsync off, three other sessions' games loaded on the same GPU at the time): `[prof]`
   passes 3.83–4.20 ms (unchanged — the fog and the post effects are GPU work), fps 58 with `REG2_3D_FOGSTEPS=1` vs 54
   with 4 under that contention. The 2D top-down view renders unchanged (`uFogDensity` 0 there).
@@ -9093,3 +9082,29 @@ still take their model. New switch `REG2_3D_TESTGANG=<1..7>` (see the switch tab
   0.485 (`eye 49.870 94.516 2.426`); on screen the head 0.544 → 0.553 and the feet 1.03 → 1.17 (the character ~27 %
   bigger, his feet now below the frame — the crosshair holds the centre). Evidence:
   `/mnt/Storage/Games/GTA 2/tmp/footcam_899_before_after.png`.
+
+### Turn 901 — the lens flare is removed entirely
+
+The user's call: "usuń mi całkowicie te lens flare to jakieś latające bloby, nie dość że wygląda okropnie to jeszcze
+nie działa" — the light-source flare (turn 896) drew halos at lamps' screen positions that read as floating blobs, and
+the sun's own ghosts added nothing; all of it is gone and the frame pays for none of it.
+
+- `post.frag.glsl`: the sun's lens flare block (halo + 5 tinted ghosts around `uSunUv`) and the frame-lights' flare
+  block (`uLightA`/`uLightB` loop: core, halo, two ghosts, depth occlusion) are deleted, with `uFlare`, `uLightFlare`,
+  `uClouds`, `uCloudTime`, `uLightA`, `uLightB` and `REG2_POST_LIGHTS`. **God rays stay** — still gated by `uSunCloud`
+  (the cloud deck over the sun) and still `REG2_3D_GODRAYS`.
+- `pass3d.cpp`: `FillFlareLights` and the `mLightA/mLightB/mLightFlare/mFlare/mClouds/mCloudTime` `PostValues` fields
+  are removed, with the `qFlare`/`qClouds`/`qCloudTime`/`qLightFlare`/`qLightA`/`qLightB` uniform locations and their
+  per-frame uploads; only `qSunCloud` stays (row 15.x). The debug log is `REG2_3D_SUNCLOUDDBG=1`
+  (`[sunclouddbg] sun uv u v front f | cover c sunCloud s | rays r`). `REG2_3D_FLARE` and `REG2_3D_LIGHTFLARE` no
+  longer exist.
+- `settings.cpp` / `settings.hpp`: the **LENS FLARE** option is gone again — `kLensFlare`, `port_lens_flare`,
+  `PortSettings::LensFlare()`, its `kEffectsSettings`/`kNames`/`kModeValues`/`Help`/`Change`/`nofx` wiring and the
+  `r2_580..r2_582` translations (settings.cpp is back to its pre-turn-896 text). A profile that stored
+  `port_lens_flare` keeps a dead key — harmless.
+- `vk3d.hpp` / `vulkan3d/post_frame.glsl`: the Vulkan `PostFrame` block is back from 28 rows to **16**
+  (`kPostFrameRows`): row 15 is `mCloudSun` with x = `uSunCloud`; `mFocusDofRays.w` (the old flare) is unused.
+- Verified: `sh tools/build3d.sh` green (the GL text header and the Vulkan SPIR-V recompiled; the binary holds no
+  `uFlare`/`uLightA` string), night street (50,95) and (50,95) facing the other way — no blobs on any light, the 2D
+  view and the Vulkan frame (`REG2_3D_VULKAN=1`, renderer=vulkan) render; midday shot toward the sun: the sky's own
+  disc/glow and the god rays remain, no ghost discs. `[sunclouddbg] … cover 0.22 sunCloud 1.000 | rays 0.55`.

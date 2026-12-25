@@ -115,8 +115,8 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
                                kMinimapGroup, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
-// reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture), LENS FLARE after it (turn 896)
-const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kMotionBlur, kLensFlare, kFireEffects, kGunEffects,
+// reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
+const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kMotionBlur, kFireEffects, kGunEffects,
                                kExplosionGroup, kScorchMarks, kDebris, kBlastCloud};
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
@@ -192,8 +192,6 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"PUNCH",
                                        // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp)
                                        L"MOTION BLUR",
-                                       // reG2-3D (turn 896): LENS FLARE (port/3D/shader/post.frag.glsl)
-                                       L"LENS FLARE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp)
                                        L"PAD PICTURE",
                                        // reG2-3D: GitHub #134, #218, #161
@@ -1152,16 +1150,6 @@ const Translation kTranslations[] = {
       L"KEINE ADAPTIVEN TRIGGER-EFFEKTE: DIE TRIGGER SIND EINFACHE TASTEN",
       L"NESSUN EFFETTO ADATTIVO: I GRILETTI SONO SEMPLICI TASTI",
       L"SIN EFECTOS ADAPTATIVOS: LOS GATILLOS SON SIMPLES BOTONES"}},
-    // reG2-3D (turn 896): LENS FLARE, the sun's and the frame's lights' (post.frag.glsl)
-    {L"LENS FLARE", NULL, "r2_580", {L"REFLETS D'OBJECTIF", L"LINSENREFLEX", L"RIFLESSI OBBIETTIVO", L"DESTELLOS"}},
-    {L"THE SUN AND THE LAMPS THROW HALOS AND GHOSTS ACROSS THE LENS", NULL, "r2_581",
-     {L"LE SOLEIL ET LES LAMPES PROJETTENT DES HALOS ET DES FANTOMES SUR L'OBJECTIF",
-      L"SONNE UND LAMPEN WERFEN HOEFE UND GEISTER UEBER DAS OBJEKTIV",
-      L"IL SOLE E LE LAMPADE PROIETTANO ALONI E FANTASMI SULL'OBIETTIVO",
-      L"EL SOL Y LAS LUCES PROYECTAN HALOS Y FANTASMAS SOBRE EL OBJETIVO"}},
-    {L"NO LENS FLARE: THE LIGHTS STAY CLEAN POINTS", NULL, "r2_582",
-     {L"AUCUN REFLET: LES LUMIERES RESTENT DES POINTS NETS", L"KEIN LINSENREFLEX: DIE LICHTER BLEIBEN KLARE PUNKTE",
-      L"NESSUN RIFLESSO: LE LUCI RESTANO PUNTI NETTI", L"SIN DESTELLOS: LAS LUCES QUEDAN COMO PUNTOS LIMPIOS"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1454,9 +1442,6 @@ const char* ScreenName(Id id)
         // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp reads the switch too)
         case kMotionBlur:
             return "port_motion_blur";
-        // reG2-3D (turn 896): LENS FLARE (port/3D/pass3d.cpp reads the switch too)
-        case kLensFlare:
-            return "port_lens_flare";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp reads it)
         case kPadPicture:
             return "port_pad_picture";
@@ -1572,7 +1557,7 @@ s32 Screen(Id id)
     static const bool sNoFx = getenv("GTA2_NOFX") != NULL;
     // reG2-3D: MOTION BLUR off with ?nofx too
     if (sNoFx && (id == kPerPixelLighting || id == kShadows || id == kAmbientOcclusion || id == kFireEffects || id == kGunEffects ||
-                  id == kBloom || id == kAntiAliasing || id == kMotionBlur || id == kLensFlare))
+                  id == kBloom || id == kAntiAliasing || id == kMotionBlur))
     {
         return 0;
     }
@@ -1806,7 +1791,7 @@ const PresetValue kModeValues[] = {
     {kTextureFilter, {0, 2, 4}},       {kAntiAliasing, {0, kReG2Msaa, 8}}, {kShadows, {0, 1, 1}},
     {kHeadlights, {0, 1, 1}},          {kLightEffects, {0, 1, 1}},   {kAmbientOcclusion, {0, 1, 1}},
     {kFireEffects, {0, 1, 1}},         {kGunEffects, {0, 1, 1}},     {kBlood, {1, 2, 2}},
-    {kMotionBlur, {0, 1, 1}},         {kLensFlare, {0, 1, 1}},
+    {kMotionBlur, {0, 1, 1}},
     // reG2-3D: the world and its time of day
     {kLighting, {1, 2, 2}},            {kClock, {0, 1, 1}},          {kWeather, {0, 0, 1}},
     // reG2-3D: the 3D view and its camera extras
@@ -2989,10 +2974,6 @@ const wchar_t* Help(Id id)
         // reG2-3D: MOTION BLUR
         case kMotionBlur:
             return L"THE 3D VIEW STREAKS WHEN THE CAMERA MOVES";
-        // reG2-3D (turn 896): LENS FLARE
-        case kLensFlare:
-            return Screen(id) ? L"THE SUN AND THE LAMPS THROW HALOS AND GHOSTS ACROSS THE LENS"
-                              : L"NO LENS FLARE: THE LIGHTS STAY CLEAN POINTS";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE
         case kPadPicture:
             return L"AUTO DRAWS THE PAD YOU PLAY WITH; THE BUTTON SYMBOLS IN THE MENUS FOLLOW IT TOO";
@@ -3051,12 +3032,6 @@ bool GunEffects()
 bool MotionBlur()
 {
     return Screen(kMotionBlur) != 0;
-}
-
-// reG2-3D (turn 896): LENS FLARE (port/3D/pass3d.cpp, shader/post.frag.glsl)
-bool LensFlare()
-{
-    return Screen(kLensFlare) != 0;
 }
 
 // reG2-3D (turn 586): the 3D post pass's two image effects read the game's own graphics options — BLOOM as its level
@@ -3645,7 +3620,6 @@ void Change(Id id, s32 delta)
         case kAmbientOcclusion:
         // reG2-3D: MOTION BLUR on/off (port/3D/pass3d.cpp reads it every frame)
         case kMotionBlur:
-        case kLensFlare: // reG2-3D (turn 896)
         case kFireEffects:
         case kGunEffects:
         case kBloodEffects:

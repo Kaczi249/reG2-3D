@@ -1,4 +1,4 @@
-// The post pass (depth of field, motion blur, god rays, lens flare). The GL path declares the inputs as plain
+// The post pass (depth of field, motion blur, god rays). The GL path declares the inputs as plain
 // uniforms; the Vulkan path (vulkan3d/post.frag.glsl) declares them in the PostFrame block (vulkan3d/post_frame.glsl)
 // and binds the colour and depth images as samplers, so the body below is compiled by both.
 #ifndef REG2_VK_UNIFORMS
@@ -11,7 +11,6 @@ uniform float uFar;
 uniform float uFocus;
 uniform float uDof;
 uniform float uRays;
-uniform float uFlare;
 uniform vec2 uSunUv;
 uniform float uSunFront;
 uniform vec3 uSunColour;
@@ -36,20 +35,9 @@ uniform float uBloom;
 uniform float uFxaa;
 // Turn 760: the highlight roll-off (0 off, 1 on): the camera's soft shoulder over the finished 3D picture.
 uniform float uTone;
-// Turn 896: the cloud deck's state and how much of the sun or moon it leaves visible (0..1, from the same cloud
-// field the sky marches), so the glare and the god rays go behind a cloud with the disc they come from.
-uniform float uClouds;
-uniform float uCloudTime;
+// Turn 896: how much of the sun or moon's disc the cloud deck leaves visible (0..1, from the same cloud field the
+// sky marches), so the god rays go behind a cloud with the disc they come from.
 uniform float uSunCloud;
-// Turn 896: the lens flare of the frame's own lights — street lamps, headlights, brake lights, fires, explosions:
-// the brightest few, projected by the CPU (pass3d.cpp FillPostValues) with their depth for the occlusion test and
-// a halo size. uLightFlare is the strength (0 = off, the LENS FLARE option).
-uniform float uLightFlare;
-#ifndef REG2_POST_LIGHTS
-#define REG2_POST_LIGHTS 6
-#endif
-uniform vec4 uLightA[REG2_POST_LIGHTS]; // xy screen uv, z view depth (cells), w strength
-uniform vec4 uLightB[REG2_POST_LIGHTS]; // rgb colour, a halo radius (screen heights)
 out vec4 oColour;
 #endif
 float Lin(float d)
@@ -217,14 +205,14 @@ void main()
     float inside = (uSunUv.x > -0.3 && uSunUv.x < 1.3 && uSunUv.y > -0.3 && uSunUv.y < 1.3) ? 1.0 : 0.0;
     float occ = texture(uDepth, clamp(uSunUv, vec2(0.0), vec2(1.0))).r;
     // Turn 896: the sun or moon sits behind the cloud deck: uSunCloud is how much of its disc the deck leaves
-    // visible (the same cloud field the sky marches), so a cloud takes the glare and the rays away with the disc.
+    // visible (the same cloud field the sky marches), so a cloud takes the rays away with the disc.
     float vis = step(0.9995, occ) * inside * clamp(uSunFront, 0.0, 1.0) * clamp(uSunCloud, 0.0, 1.0);
     if (vis > 0.001)
     {
 // God rays: a radial march from the pixel toward the sun through the bright sky near it (the depth mask keeps
 // buildings, cars and the ground out of it, so a roof or a wall between sun and pixel leaves its own shaft).
 // Turn 896: 20 taps with an interleaved-gradient jitter per pixel (the 12 fixed taps stepped the banding on a
-// smooth sky), a weighted decay toward the sun, and the knee lowered from 0.86 to 0.78 so the bright air around
+// smooth sky), a weighted decay toward the sun, and the knee lowered from 0.86 to 0.74 so the bright air around
 // the disc feeds the rays too. Low and mid sun the air is thicker: uSunCloud and the sun's own colour scale it.
 #if defined(REG2_LOW)
       const int kRayTaps = 10;
@@ -250,68 +238,6 @@ void main()
         }
         col += acc / float(kRayTaps) * uSunColour * (uRays * vis * 1.35);
       }
-// Lens flare: a warm halo around the sun and a row of tinted ghosts mirrored through the screen centre, the
-// classic lens signature; the same visibility as the rays (a sun behind a building or a cloud has none).
-      if (uFlare > 0.001)
-      {
-        vec2 s = clamp(uSunUv, vec2(0.0), vec2(1.0));
-        float d = length(vUv - s);
-        float halo = exp(-d * 12.0) * 0.12 + exp(-d * 4.0) * 0.025;
-        col += uSunColour * halo * (uFlare * vis);
-        vec2 v = s - 0.5;
-        for (int i = 0; i < 5; i++)
-        {
-          float k = 0.35 + 0.42 * float(i);
-          vec2 g = 0.5 - v * k;
-          float gd = length(vUv - g);
-          float disc = smoothstep(0.045 + 0.018 * float(i), 0.0, gd);
-          vec3 tint = (i == 1 || i == 3) ? vec3(0.45, 0.72, 1.0) : vec3(1.0, 0.74, 0.42);
-          col += tint * disc * (uFlare * vis * 0.045 * (1.0 - 0.12 * float(i)));
-        }
-      }
-    }
-  }
-// Turn 896: the lens flare of the frame's own lights. Each of the few the CPU picked (the brightest that face the
-// camera) draws a soft halo on its own screen position and two tinted ghosts mirrored through the screen centre,
-// along the line its light takes through the lens. The occlusion is the depth at the light's own pixel: a lamp
-// behind a wall, a car or the ground peeking over a roof edge leaves no flare. Aspect-corrected distances keep the
-// halos round and the same size at any aspect ratio, in screen heights.
-  if (uLightFlare > 0.001)
-  {
-    vec2 aspectFix = vec2(uTexel.y / max(uTexel.x, 1e-6), 1.0);
-    vec2 centre = vec2(0.5);
-    for (int i = 0; i < REG2_POST_LIGHTS; i++)
-    {
-      vec4 a = uLightA[i];
-      float strength = a.w * uLightFlare;
-      if (strength <= 0.002) { continue; }
-      vec2 luv = a.xy;
-      if (luv.x < -0.25 || luv.x > 1.25 || luv.y < -0.25 || luv.y > 1.25) { continue; }
-      vec4 b = uLightB[i];
-      float size = max(b.a, 0.01);
-      float dh = length((vUv - luv) * aspectFix) / size;
-      // The source's own bloom: a hot core and the soft halo the air around it carries.
-      float core = exp(-dh * 16.0) * 0.90;
-      float halo = exp(-dh * 5.0) * 0.55 + exp(-dh * 1.8) * 0.12;
-      // The ghosts: the same light mirrored through the screen centre, a warm disc near the lens' axis and a
-      // cooler, larger one further along the line — the classic signature of a real lens.
-      vec2 g1 = centre - (luv - centre) * 0.62;
-      vec2 g2 = centre - (luv - centre) * 1.18;
-      float d1 = clamp(1.0 - length((vUv - g1) * aspectFix) / (size * 1.25), 0.0, 1.0);
-      float d2 = clamp(1.0 - length((vUv - g2) * aspectFix) / (size * 1.95), 0.0, 1.0);
-      float r1 = d1 * d1 * 0.30;
-      float r2 = d2 * d2 * 0.16;
-      if (core + halo + r1 + r2 <= 0.002) { continue; }
-      // Occlusion: the surface at the light's own pixel. The tolerance is relative (and a little wide) because a
-      // light lives on its source — a headlight's lens on the car's bodywork, a lamp on its post — so the nearest
-      // surface is routinely a cell or two in front of the light's own centre; what it still catches is a wall,
-      // a floor or a whole building between the eye and the light.
-      float dz = Lin(texture(uDepth, clamp(luv, vec2(0.0), vec2(1.0))).r);
-      if (dz < a.z * 0.82 - 0.5) { continue; }
-      vec3 tint = b.rgb * (core + halo);
-      tint += mix(b.rgb, vec3(1.0, 0.80, 0.55), 0.35) * r1;
-      tint += mix(b.rgb, vec3(0.50, 0.66, 1.0), 0.70) * r2;
-      col += tint * strength;
     }
   }
 #ifdef REG2_VK_UNIFORMS

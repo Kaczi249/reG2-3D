@@ -275,7 +275,7 @@ void DrawSky();
 
 // Draws the finished target into the game's own frame with the renderer's own pipeline state dropped, so the HUD
 // the game draws next lands on top of it.
-// The 3D frame's post pass (depth of field, god rays, lens flare) from the completed colour+depth target into its
+// The 3D frame's post pass (depth of field, god rays) from the completed colour+depth target into its
 // own target, which Compose then copies. `focusDistance` is the eye-to-look-at distance in cells.
 void PostProcess(GLRenderer* pRenderer, float focusDistance);
 // Turn 306: advances the motion blur's previous camera without drawing the GL post pass (Vulkan-only mode).
@@ -436,10 +436,9 @@ void PumpModelShots();
 
 // V4: the post pass's inputs — the vec4 rows in the order of the PostFrame block (vulkan3d/post_frame.glsl), the
 // same numbers the GL post program is handed. The focus distance is the value the frame passes to PostProcess. Row
-// 14 (turn 586) carries the bloom strength and the FXAA switch; turn 896 added row 15 (cloud state, the sun through
-// the clouds and the light-flare strength) and rows 16..27 (the kPostLights lens-flare lights, A then B).
-constexpr int kPostFrameRows = 28;
-constexpr int kPostLights = 6;
+// 14 (turn 586) carries the bloom strength and the FXAA switch; turn 896 added row 15 (x: how much of the sun the
+// cloud deck leaves visible, the god rays' gate).
+constexpr int kPostFrameRows = 16;
 void SetPostFocus(float focusDistance);
 void GetPostFrameValues(float pRows[kPostFrameRows][4]);
 

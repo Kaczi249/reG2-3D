@@ -1467,3 +1467,28 @@ The character is ~27 % bigger on screen and his head keeps its place just under 
 
 The Bank Van's front view: two 0.5-wide panes → panes spanning the cab; its door window follows. The T-Rex,
 Meteor, Maurice, Beamer and the other 27 reshaped cars now carry the dome the sprite draws instead of a trapezoid.
+
+## Turn 901 — the lens flare is removed entirely (light-source halos + sun ghosts + the LENS FLARE option)
+
+- **Date:** 2026-12-25
+- **Area:** renderer
+- **Files:** `port/3D/shader/post.frag.glsl`, `port/3D/pass3d.cpp`, `port/3D/pass3d.hpp`, `port/3D/vulkan3d/post_frame.glsl`,
+  `port/3D/vk3d.hpp`, `port/src/settings.cpp`, `port/src/settings.hpp`
+- **Verified:** `sh tools/build3d.sh` green (GL text header + Vulkan SPIR-V); binary has no `uFlare`/`uLightA` string; night
+  street no blobs, day sun keeps sky glow + god rays, Vulkan frame and 2D view render; `[sunclouddbg] … sunCloud 1.000`.
+
+**Problem.** The turn-896 lens flare (halos and ghosts at the dynamic lights' screen positions, plus the sun's halo and
+ghost row) read as floating blobs on lights and was not wanted: "usuń mi całkowicie te lens flare to jakieś latające
+bloby, nie dość że wygląda okropnie to jeszcze nie działa".
+
+**Fix.** Deleted the sun lens flare and the light-source flare blocks from `post.frag.glsl` (`uFlare`, `uLightFlare`,
+`uLightA`, `uLightB`, `REG2_POST_LIGHTS`), `FillFlareLights` and the flare `PostValues` fields in `pass3d.cpp` with
+their uniform locations/uploads, the `LENS FLARE` option (`kLensFlare`, `port_lens_flare`, `LensFlare()`, the
+`kEffectsSettings`/`kNames`/`kModeValues`/`Help`/`Change`/`nofx` wiring, translations `r2_580..r2_582` — settings.cpp
+is byte-identical to pre-turn-896 again), and shrank the Vulkan `PostFrame` from 28 back to 16 rows (`mCloudSun.x` =
+`uSunCloud`). God rays stay, still gated by `uSunCloud`; the debug switch is `REG2_3D_SUNCLOUDDBG=1` (was
+`REG2_3D_FLAREDBG`); `REG2_3D_FLARE` and `REG2_3D_LIGHTFLARE` are gone.
+
+**Measured.** Night street (50,95, day_start 22) both yaw directions: no halos or ghost discs on any light; the midday
+sun shot keeps the sky's disc/glow and the god rays, no ghost row; the post shader lost two per-pixel loops (6 lights ×
+halo/ghosts, 5 sun ghosts); `vk3d.hpp` `PostParams::mRows` back to 16 rows; the Vulkan frame renders.

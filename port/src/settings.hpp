@@ -116,8 +116,6 @@ enum Id
     kPunch,
     // reG2-3D: MOTION BLUR in the 3D view (port/3D/pass3d.cpp: PostValues::mBlur)
     kMotionBlur,
-    // reG2-3D (turn 896): LENS FLARE — the sun's and the frame's lights' (port/3D/shader/post.frag.glsl)
-    kLensFlare,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE: the GAMEPAD LAYOUT page's pad (port/src/pad_layout.cpp)
     kPadPicture,
     // reG2-3D: GitHub #134 (MINIMAP's own size and zoom) and #218/#161 (SPEEDOMETER, DAMAGE FLASH), HUD group
@@ -229,9 +227,6 @@ bool FireEffects();
 bool GunEffects();
 // reG2-3D: MOTION BLUR in the 3D view (REG2_3D_NOMOTIONBLUR / REG2_3D_MOTIONBLUR still win over it).
 bool MotionBlur();
-// reG2-3D (turn 896): LENS FLARE in the 3D view — the sun's and the frame's lights' (REG2_3D_FLARE /
-// REG2_3D_LIGHTFLARE still scale them).
-bool LensFlare();
 // reG2-3D (port/3D/shader/post.frag.glsl, turn 586): the 3D view's post bloom level (the BLOOM option, 0..5) and
 // FXAA (the ANTI-ALIASING option: any sample count means the 3D post anti-aliases its picture).
 s32 Bloom();
