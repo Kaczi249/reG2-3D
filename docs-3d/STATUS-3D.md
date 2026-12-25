@@ -29482,3 +29482,64 @@ measured (end overshoot front 3.30 cm / rear 2.19 cm mean; lamp 79, lamp_rear 74
 (car_040, 6 glass/paint pairs) still open. All 83 rebuilt: 553 710 tris / 458 855 verts; carcheck 83/0 (plan
 0.9572), --doors clean, overhang 0/83, --doubles 0, --overlaps 357, --intersect 58 pairs on 4 cars, --slivers
 20 629, test_build_car 39 ok + the pre-existing non-manifold FAILED.
+
+## Turn 834 — runtime car livery: one flat lacquer per segment, the silhouette ring lacquered, the leftover sheen folded, a 16x sheet
+
+**The ask** (the user: "proszę o dalsze strojenie i poprawne lakieru, kolory aut muszą być jednolite, bez artefaktów,
+jedyne detale mają być wyostrzone i nakładane, lakier powinien być w bardzo wysokiej rozdzielczości"). Three things
+were still wrong on the rendered cars: the lacquer was mottled, the silhouette carried a ring of pale specks, and a
+few sheen patches survived the gloss pass (the Taxi's bonnet/boot glows). The sheet also never went above 8x.
+
+**1. One flat lacquer per segment** (`models3d_draw.cpp`, `BuildCarSheet`). The plan tile wore the segment colour
+**scaled by the art's own luminance ratio, clamped to 0.84..1.16**, "to keep the broad tone of the art"; measured in
+the Taxi sheet that made the flat lacquer three colours — 168,107,22 (23.5 % of the plan tile), 122,77,16 (11.0 %),
+and the true segment colour 145,92,19 only 2.6 %. The ratio is gone for the livery path (the old path keeps it): the
+plan and the nose/tail band now paint exactly the segment colour and the level's light shapes the body. Taxi plan
+tile: 145,92,19 covers 447 287 of 663 300 texels (67.4 %), no modulated tone left.
+
+**2. The silhouette ring is lacquer** (`car_livery.cpp`, end of `Analyze`). The 1-px outline the art wraps the body in
+is neither a colour nor a detail — the labelling leaves it with no label and no detail bit — so the sheet kept its
+*averaged art pixel* (`SpriteWithoutOutline`) and, now that the lacquer is one flat colour, the ring read round the
+whole body as a chain of pale grey specks (178 of the Taxi's 2 051 opaque pixels). The ring takes the lacquer of the
+segment beside it (`mFillLabel`) as the last step of the analysis (after the shares and the region picks, which must
+read the real labels).
+
+**3. The leftover sheen** (`car_livery.cpp`, gloss pass) — two more acceptance paths beside the soft rim (>= 0.36) and
+the lit-paint test of turn 826:
+- **fade rim**: a patch of at least 24 px that fades into the paint over a fifth of its rim (rim share >= 0.20) folds.
+  That is the tighter-drawn sheen — the Taxi's 49 px bonnet glow (0.29), its 39 + 36 px boot glows (0.26), the pale bar
+  along a bonnet's top edge (0.02 fails, but its 38 px neighbour at 0.23 folds), the Taxi Xpress 37 px (0.31), the
+  60x64 glows at (27,53) (0.31) and (24,5) (0.31), the 52x86 roof-shoulder strips 32 + 31 px (0.21 / 0.23).
+- **modest lightening**: a patch of any size from 4 px whose mean luminance is at most 1.50x its segment's and whose
+  rim is not a dark outline (rim share <= 0.50) is shading, not a colour — it absorbs the small specks a sprite's
+  corners keep (the Taxi's 22/19/15/11 px).
+Kept as drawn objects: the 30x24 **skull emblem** (69 px, rim 0.00 — and its 14 px inner part at 0.88, protected by the
+24 px floor the soft-rim path still keeps), the 58x80 **crane boom line** (50 px, rim 0.04), the Hot Dog's **mustard
+squiggle** (171 px, rim 0.14). The Hot Dog's two **buns** now fold together (the left one already folded on the soft
+rim; the right one at 0.34 folds with the fade rim), so the van is symmetric again: flat brown with the sausage outline
+and the mustard squiggle sharpened on it.
+
+**Measured** (offline replay of the new rule over the full fleet dumps: 24 components, 815 px, in 9 sprites; each one
+then run through the game): Taxi 44.5 % → **35.1 %** detail, sprite 9 (64x64 gold) 21.9 → 17.5, sprite 14 22.6 → 19.0,
+sprite 18 (52x86 blue) 35.1 → 32.8, sprite 47 23.5 → 23.0, Taxi Xpress 36.9 → 35.0, sprite 61 37.6 → 36.5, the
+Hot Dog (58x88) 28.7 → 21.5, a 56x64 gold car 36.6 → 33.5; Romero unchanged at 18.9 % (the earlier 22.6 % was turn
+826's), segment counts unchanged everywhere.
+
+**4. A 16x sheet** (`models3d_draw.cpp`). `CarTextureTier` gained a 16x rung (up at exact > 9.6, back to 8 below 6.2;
+from scratch: 16 at exact >= 6.8) and `REG2_3D_CARTEXSCALE` may now ask for 16. The old cap (2048 / longest source
+edge) is replaced by one computed from the sheet itself — the plan tile fills 75 % of the sheet height with the art's
+own rect, the flank band 11 % of its width — so a 60-px car caps at 24x, a 128-px one at 12x. Taxi sheet: 881x1341
+texels (1.18 M) instead of 441x671.
+- The **livery path no longer runs the lacquer blur** (`BlurPaintTextureMasked`): the lacquer is flat and overwritten
+  anyway, and at 16x the masked blur (radius 30 texels) was 80 of the 146 ms the sheet took to build. A/B on the Taxi
+  sheet: the blur changed only a 1-texel band at each lacquer/detail edge, where the unblurred texel is the sharper
+  one. Build time 146 → **66 ms** at 16x (27 ms at 8x).
+- The `[carsheet] build WxH scale S took T ms` line is printed under `REG2_3D_CARSHEETDBG` (the existing switch).
+
+**Debug**: `REG2_3D_CARGLOSSDBG` prints every gloss candidate component — size, position, segment, rim share, thickness,
+lit-paint ratio, light ratio and the verdict (`soft rim` / `fade rim` / `lit paint` / `modest` / `rejected`), the hook
+the new thresholds were tuned with.
+
+**In game** (hidden run, test stand, top-down at 1.2–1.7): the Taxi's body is one flat gold with the checker, the roof
+sign and the seam details sharpened on it (no yellow glows, no ring of pale specks); the Romero is one even brown; the
+Minx one even brown with its windscreen, lamps and seams; the Van's roof is perfectly flat.

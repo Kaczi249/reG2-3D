@@ -5824,9 +5824,9 @@ static int CartexScaleOverride()
         {
             scale = 1;
         }
-        if (scale > 8)
+        if (scale > 16)
         {
-            scale = 8;
+            scale = 16;
         }
         return scale;
     }();
@@ -5863,9 +5863,12 @@ static int CarTextureTier(const SpriteTex& entry, float exact)
     // let a texture stay one tier below the demand until the car was visibly magnifying its pixels: a 4x upload of
     // a 56-pixel car covered a car 300 screen pixels tall, which is the soft look the models kept. Switching one
     // half-step earlier keeps the upload just above 1:1, with the hysteresis still wide enough not to thrash.
-    if (entry.mScale <= 0 || (entry.mScale != 2 && entry.mScale != 4 && entry.mScale != 8))
+    // Turn 832: the ladder reaches 16x — a car close to the camera (the play camera in a garage, the audit
+    // top-down at a short distance) asked for 8-12 screen pixels per source texel and the 8x sheet magnified its
+    // flat lacquer and sharpened detail into soft blocks.
+    if (entry.mScale <= 0 || (entry.mScale != 2 && entry.mScale != 4 && entry.mScale != 8 && entry.mScale != 16))
     {
-        tier = exact >= 3.4f ? 8 : (exact >= 1.7f ? 4 : 2);
+        tier = exact >= 6.8f ? 16 : (exact >= 3.4f ? 8 : (exact >= 1.7f ? 4 : 2));
     }
     else
     {
@@ -5886,10 +5889,32 @@ static int CarTextureTier(const SpriteTex& entry, float exact)
         {
             tier = 4;
         }
+        else if (tier == 8 && exact > 9.6f)
+        {
+            tier = 16;
+        }
+        else if (tier == 16 && exact < 6.2f)
+        {
+            tier = 8;
+        }
     }
-    // Do not let the longest edge grow past 2048 texels: a wide bus canvas at 8x still fits, while the cap keeps a
-    // huge mod sprite from allocating an outsized target.
-    int maxScale = 2048 / (entry.mSourceW > entry.mSourceH ? entry.mSourceW : entry.mSourceH);
+    // Keep the sheet inside 2048 texels on either edge: the plan tile fills 75 % of the sheet height with the art's
+    // own rect (BuildCarSheet), the flank band 11 % of its width, so a 60-pixel car caps at 24x and a 128-pixel one
+    // at 12x. The rim-band term covers a very narrow car whose flank columns alone would be too wide.
+    const float fill = 0.75f - 2.0f * 0.008f;
+    const float flankShare = 0.125f - 2.0f * 0.008f;
+    const float aw = static_cast<float>(entry.mSourceW) * (entry.mRect[2] > 0.0f ? entry.mRect[2] : 1.0f);
+    const float ah = static_cast<float>(entry.mSourceH) * (entry.mRect[3] > 0.0f ? entry.mRect[3] : 1.0f);
+    float cap = 2048.0f * fill / (aw > ah ? aw : ah);
+    if (entry.mRimColumns > 0)
+    {
+        const float flankCap = 2048.0f * flankShare / static_cast<float>(entry.mRimColumns);
+        if (flankCap < cap)
+        {
+            cap = flankCap;
+        }
+    }
+    int maxScale = static_cast<int>(cap);
     if (maxScale < 1)
     {
         maxScale = 1;
@@ -6696,32 +6721,26 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     const bool haveClass = e.mClassSource.size() == e.mSource.size();
     std::vector<unsigned int> scaled;
     UpscaleLanczos(cleanArt.data(), e.mSourceW, e.mSourceH, scaleUsed, &scaled);
-    // The lacquer blur belongs to the lacquer only: masked by the paint weight, the dark outline, windows, stripes
-    // and lamps keep their sharp Lanczos edges instead of smearing into the panel. With the livery library the mask
-    // is the scan's own paint map, not the old class map: the class map calls the art's seams and ribs paint (they
-    // are shades of the paint), so masking with it blurred every detail line the scan had just marked — the sheet's
-    // rings and seams came out smeared (turn 806). Lacquer-covered texels still blur (they are replaced by the flat
-    // colour anyway); every detail texel now keeps its crisp upscaled pixels and is sharpened on top.
-    std::vector<unsigned int> liveryBlurMask;
-    const std::vector<unsigned int>* pBlurMask = haveClass ? &e.mClassSource : nullptr;
-    if (useLivery && e.mLivery.mPaint.size() == e.mSource.size())
+    // The old path's lacquer blur, masked by the class map's paint weight so the dark outline, windows, stripes and
+    // lamps keep their sharp Lanczos edges (turn 806 dropped the unmasked blur there: it smeared every seam).
+    // Turn 832: the livery path skips the blur altogether. Its lacquer is one flat colour per segment now, so
+    // blurring paint texels only to overwrite them again is wasted work — and at the new 16x tier the masked blur
+    // (radius 30 texels) was 80 of the 146 ms the sheet took to build. On the Taxi sheet dropping it changes
+    // nothing but a 1-texel band at each lacquer/detail edge, and there the unblurred texel is the sharper of the
+    // two — the detail stays as sharpened as the sprite allows.
+    if (!useLivery)
     {
-        liveryBlurMask.assign(e.mSource.size(), 0u);
-        for (size_t at = 0; at < liveryBlurMask.size(); at++)
+        if (haveClass)
         {
-            liveryBlurMask[at] = (static_cast<unsigned int>(e.mLivery.mPaint[at]) << 8) | 0xFF000000u;
+            BlurPaintTextureMasked(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed, e.mClassSource,
+                                   e.mSourceW, e.mSourceH, scaleUsed,
+                                   PaintBlurSigma() * static_cast<float>(scaleUsed));
         }
-        pBlurMask = &liveryBlurMask;
-    }
-    if (pBlurMask)
-    {
-        BlurPaintTextureMasked(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed, *pBlurMask, e.mSourceW,
-                               e.mSourceH, scaleUsed, PaintBlurSigma() * static_cast<float>(scaleUsed));
-    }
-    else
-    {
-        BlurPaintTexture(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed,
-                         PaintBlurSigma() * static_cast<float>(scaleUsed));
+        else
+        {
+            BlurPaintTexture(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed,
+                             PaintBlurSigma() * static_cast<float>(scaleUsed));
+        }
     }
     const int sw = e.mSourceW * scaleUsed;
     const int sh = e.mSourceH * scaleUsed;
@@ -6821,8 +6840,18 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
                         // half-lacquer halo around every seam, rib and lamp, which magnified into soft edges.
                         const float k = useLivery ? SheetSmooth(0.45f, 0.55f, paintW / 255.0f)
                                                   : SheetSmooth(0.35f, 0.65f, paintW / 255.0f);
-                        const float s = SheetClamp(ratio, 0.84f, 1.16f);
-                        const float lac[3] = {segRgb[0] * s, segRgb[1] * s, segRgb[2] * s};
+                        // Turn 832: the lacquer is one even colour per segment. The art's own shading (the ±16 %
+                        // ratio the old path keeps) read on the 3D panel as patches of lighter and darker paint —
+                        // the "kolory aut muszą być jednolite" the user called out; the level's light shapes the
+                        // body now. The old path keeps its ratio.
+                        float lac[3] = {segRgb[0], segRgb[1], segRgb[2]};
+                        if (!useLivery)
+                        {
+                            const float s = SheetClamp(ratio, 0.84f, 1.16f);
+                            lac[0] *= s;
+                            lac[1] *= s;
+                            lac[2] *= s;
+                        }
                         texel = SheetMix(texel, SheetPack(lac), k);
                     }
                     else if (paintW > 127.0f)
@@ -7153,21 +7182,13 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
                         const unsigned char label = e.mLivery.mLabel[artAt];
                         if (label < e.mLivery.mCount)
                         {
-                            // A livery-paint pixel on the nose/tail band: flat segment lacquer with the art's broad
-                            // shading kept in a narrow band; a grille, lamp, plate or trim pixel (detail) stays sharp.
+                            // A livery-paint pixel on the nose/tail band: the segment's flat lacquer (turn 832 —
+                            // the art's shading ratio the band used to keep was what made the panels blotchy); a
+                            // grille, lamp, plate or trim pixel (detail) stays sharp.
                             float rgb[3];
                             if (PortCarLivery::SegmentColour(e.mLivery, label, rgb))
                             {
                                 float packed[3] = {rgb[0] * 255.0f, rgb[1] * 255.0f, rgb[2] * 255.0f};
-                                const float segLum = std::max(1.0f, 0.299f * packed[0] + 0.587f * packed[1] +
-                                                                        0.114f * packed[2]);
-                                const float lum = 0.299f * static_cast<float>(SheetChannel(texel, 0)) +
-                                                  0.587f * static_cast<float>(SheetChannel(texel, 1)) +
-                                                  0.114f * static_cast<float>(SheetChannel(texel, 2));
-                                const float s = SheetClamp(lum / segLum, 0.84f, 1.16f);
-                                packed[0] *= s;
-                                packed[1] *= s;
-                                packed[2] *= s;
                                 outTexel = SheetPack(packed);
                             }
                         }
@@ -7263,8 +7284,13 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
         pEntry->mSheetId = 0;
     }
     int w = 0, h = 0;
+    const double sheetT0 = NowMs();
     std::vector<unsigned int> pixels = BuildCarSheet(*pEntry, pEntry->mSheetPlanW, pEntry->mSheetPlanH,
                                                      pEntry->mSheetTop, scale, &w, &h);
+    if (getenv("REG2_3D_CARSHEETDBG"))
+    {
+        fprintf(stderr, "[carsheet] build %dx%d scale %d took %.2f ms\n", w, h, scale, NowMs() - sheetT0);
+    }
     if (pixels.empty() || w <= 0 || h <= 0)
     {
         return;

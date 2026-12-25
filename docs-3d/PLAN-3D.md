@@ -2827,3 +2827,9 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   (801 chrome/paint itd. — detale na płaszczyźnie końca), R6 zmierzone (przód 3,30 cm / tył 2,19 cm przekroczenia
   stopy; lamp 79, lamp_rear 74, bumper 73, trim 60), R10 (car_040) otwarte. Flota 553 710 trójkątów / 458 855
   wierzchołków; bramka bez zmian (carcheck 83/0, intersect 58, overlaps 357). Pełny wpis w `docs-3d/CARS-PLAN.md`.
+- 834: lakier jednym płaskim kolorem na segment (bez modulacji 0.84..1.16 — w arkuszu Taxi 145,92,19 to teraz 67.4 %
+  kafla planu zamiast 2.6 %), pierścień sylwetki lakierowany z `mFillLabel` (178 px na Taxi — koniec jasnych kropek
+  wokół sylwetki), przebieg połysku: „fade rim" ≥ 0.20 dla ≥ 24 px i „modest" ≤ 1.50× jasności z rampą ≤ 0.50 od 4 px
+  (24 elementy / 815 px w 9 sprite'ach; Taxi 44.5 → 35.1 %, Hot Dog 28.7 → 21.5 %, Taxi Xpress 36.9 → 35.0 %; emblemat
+  czaszki 30x24, wysięgnik 58x80 i musztarda Hot Doga zostają), arkusz 16x (881x1341 na Taxi), bez rozmycia lakieru w
+  ścieżce livery → budowa 146 → 66 ms; nowy przełącznik `REG2_3D_CARGLOSSDBG`.

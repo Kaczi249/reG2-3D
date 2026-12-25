@@ -1216,6 +1216,14 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         }
         constexpr int kGlossMinPixels = 24;
         constexpr float kGlossMinMidRim = 0.36f;
+        // Turn 832: two more ways a patch is the artist's sheen rather than an object — a patch of at least 24 px
+        // that fades into the paint over a fifth of its rim (kGlossMinFadeRim), and a patch of any size from 4 px
+        // that is only a modest lightening of the paint (kGlossModestLight) beside a rim that is not a dark outline.
+        // Both are spelled out where they are applied, below.
+        constexpr float kGlossMinFadeRim = 0.20f;
+        constexpr int kGlossMinModest = 4;
+        constexpr double kGlossModestLight = 1.50;
+        constexpr float kGlossModestMaxRim = 0.50f;
         std::vector<unsigned char> seen(count, 0);
         std::vector<int> stack;
         for (size_t start = 0; start < count; start++)
@@ -1254,7 +1262,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                 }
             }
-            if (static_cast<int>(members.size()) < kGlossMinPixels)
+            if (static_cast<int>(members.size()) < kGlossMinModest)
             {
                 continue;
             }
@@ -1304,15 +1312,28 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                 }
             }
-            const bool softRim =
-                rimCount > 0 && static_cast<float>(rimMid) / static_cast<float>(rimCount) >= kGlossMinMidRim;
+            const float rimShare =
+                rimCount > 0 ? static_cast<float>(rimMid) / static_cast<float>(rimCount) : 0.0f;
+            const bool big = static_cast<int>(members.size()) >= kGlossMinPixels;
+            const bool softRim = big && rimShare >= kGlossMinMidRim;
+            // Turn 832: a patch that fades into the paint over a fifth of its rim is the same sheen drawn tighter
+            // (the Taxi's bonnet and boot glows, the pale bar along a bonnet's top edge); a drawn object sits on a
+            // dark outline instead — the skull emblem 0.00, the crane boom line 0.04, the Hot Dog's mustard 0.14.
+            const bool fadeRim = big && rimShare >= kGlossMinFadeRim;
+            // Turn 832: a patch that is only a modest lightening of the paint (mean luminance within 1.5x of the
+            // segment's, and a rim that is not a dark outline) is shading rather than a colour, whatever its size —
+            // the small sheen specks a sprite's corners keep (the Taxi's 22/19/15/11 px).
+            const bool modest =
+                blobLum <= kGlossModestLight * baseLum && rimShare <= kGlossModestMaxRim;
             // Black-and-white edge highlights (the Romero's boot band and the strip between its rear panes) are a
             // solid patch painted over already-lit paint: their rim is half paint and half glass or outline, so the
             // soft-rim share falls under the threshold, yet the patch is thick (has interior) and the paint around
             // it is clearly lit — the artist put the sheen on a lit panel. The Hot Dog's mustard squiggle is thick
             // too, but it sits on the plain (dark) bun, so the lit-paint test keeps it an object.
             bool solidOnLitPaint = false;
-            if (!softRim)
+            float dbgThick = 0.0f;
+            float dbgLit = 0.0f;
+            if (!softRim && big)
             {
                 int thick = 0;
                 for (size_t m = 0; m < members.size(); m++)
@@ -1345,6 +1366,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                 }
                 const float thickFrac = static_cast<float>(thick) / static_cast<float>(members.size());
+                dbgThick = thickFrac;
                 if (thickFrac >= 0.05f)
                 {
                     std::vector<float> near;
@@ -1378,6 +1400,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     {
                         std::sort(near.begin(), near.end());
                         const float localPaint = near[near.size() / 2];
+                        dbgLit = localPaint / std::max(1e-4f, static_cast<float>(baseLum));
                         if (localPaint >= 1.30f * static_cast<float>(baseLum))
                         {
                             solidOnLitPaint = true;
@@ -1385,7 +1408,33 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                 }
             }
-            if (!softRim && !solidOnLitPaint)
+            if (getenv("REG2_3D_CARGLOSSDBG"))
+            {
+                const size_t at0 = members[0];
+                const char* pVerdict = "rejected";
+                if (softRim)
+                {
+                    pVerdict = "soft rim";
+                }
+                else if (fadeRim)
+                {
+                    pVerdict = "fade rim";
+                }
+                else if (solidOnLitPaint)
+                {
+                    pVerdict = "lit paint";
+                }
+                else if (modest)
+                {
+                    pVerdict = "modest";
+                }
+                fprintf(stderr, "[cargloss] %dx%d %zu px at (%d,%d) seg %d rim %.2f thick %.2f lit %.2f light %.2f -> %s\n",
+                        w, h, members.size(), static_cast<int>(at0 % static_cast<size_t>(w)),
+                        static_cast<int>(at0 / static_cast<size_t>(w)), static_cast<int>(glossSeg[at0]),
+                        static_cast<double>(rimShare), static_cast<double>(dbgThick), static_cast<double>(dbgLit),
+                        blobLum / std::max(1e-4, baseLum), pVerdict);
+            }
+            if (!softRim && !fadeRim && !solidOnLitPaint && !modest)
             {
                 continue;
             }
@@ -1713,6 +1762,19 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             fprintf(stderr, " %.0f%%", out.mSegments[s].mShare * 100.0f);
         }
         fprintf(stderr, "\n");
+    }
+    // The silhouette ring — the dark 1-px outline the art wraps the body in — is neither a colour nor a detail: the
+    // labelling leaves it with no label and no detail bit, so the car sheet kept its averaged art pixel and, once
+    // the lacquer became one flat colour (turn 832), the ring read round the whole silhouette as a chain of pale
+    // specks. Give it the lacquer of the segment beside it (the fill label, resolved above) for the sheet to paint.
+    // Last step on purpose: the region picks and the shares above must read the real labels.
+    for (size_t at = 0; at < count; at++)
+    {
+        if (out.mDetail[at] == 0 && out.mLabel[at] >= segmentCount && out.mFillLabel[at] < segmentCount)
+        {
+            out.mLabel[at] = out.mFillLabel[at];
+            out.mPaint[at] = 255;
+        }
     }
     return true;
 }

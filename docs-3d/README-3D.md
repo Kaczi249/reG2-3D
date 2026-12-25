@@ -8299,3 +8299,19 @@ knurl grooves in wpn_1's barrel nut, ferrule rings on wpn_7's handle, cooling sl
 on wpn_5, an ejection port and pins on wpn_6, bolts on wpn_2, rivets/screws on wpn_0/1/8/9/10, 5 serrations on
 wpn_0, a moulded foot ring on wpn_4, the grenade's pineapple now a smooth 12-sided ribbed tube. Unchanged: DIM
 table, DIM8 `DESIGN_Z`, `PED_LIFT`, pickup export (`PICKUP_PX`, `pickup_green`, `pickup_cells`), SCALE and SUPPORT.
+
+### Turn 834 — flat lacquer, the lacquered silhouette ring, the last sheen, a 16x sheet
+
+- `models3d_draw.cpp`, `BuildCarSheet`: in the livery path the plan and the nose/tail band paint the **segment colour
+  exactly** — the ±16 % luminance ratio of the art's shading (0.84..1.16) is gone, so the lacquer is one colour and
+  the level's light shades the body (the old, non-livery path keeps the ratio).
+- `car_livery.cpp`, end of `Analyze`: the silhouette ring (opaque, no detail bit, no label) takes the lacquer of the
+  segment beside it (`mFillLabel`) — `mLabel`/`mPaint` set — instead of showing its averaged art pixel.
+- Gloss pass: **fade rim** (>= 24 px, rim share >= 0.20) and **modest lightening** (>= 4 px, mean luminance <= 1.50x
+  the segment's, rim share <= 0.50) fold too; the 24 px floor stays on the soft-rim (>= 0.36) path, which is what
+  keeps the 30x24 skull emblem (its 14 px inner part has rim 0.88). The Hot Dog's two buns now fold together.
+- `CarTextureTier`: a **16x** rung (up at exact > 9.6, down below 6.2); the sheet cap is computed from the sheet's own
+  size (2048 texels per edge → 24x for a 60-px car, 12x for a 128-px one); `REG2_3D_CARTEXSCALE` accepts up to 16.
+- The livery path skips the lacquer blur (`BlurPaintTextureMasked`): the lacquer is flat, the details stay sharp, and
+  the 16x sheet builds in 66 ms instead of 146 ms. `REG2_3D_CARSHEETDBG` also prints the build time.
+- **`REG2_3D_CARGLOSSDBG`**: one `[cargloss]` line per gloss candidate component with its metrics and verdict.
