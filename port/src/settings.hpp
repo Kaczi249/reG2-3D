@@ -45,6 +45,8 @@ enum Id
     kFollowCamera,
     kStrafeAnimation,
     kVibration,
+    // reG2-3D (turn 848): DUALSENSE: the DualSense adaptive trigger effects (haptics.cpp), a preference beside VIBRATION
+    kDualSense,
     kBlood,
     kUpdateCheck,
     kShowFps,
@@ -296,8 +298,10 @@ bool BulletMagnet();
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM: with CLASSIC controls the player on foot in the 2D view faces
 // the mouse pointer (twin_stick.cpp).
 bool MouseAim();
-// VIBRATION: the gamepad shakes as the player is hit, in explosions and in crashes (rumble.hpp).
+// reG2-3D (turn 844, turn 848): VIBRATION: the gamepad shakes as the player is hit, in explosions and in crashes
+// (rumble.hpp) and on rough ground while driving (haptics.hpp); DUALSENSE: the adaptive trigger effects (haptics.hpp).
 bool Vibration();
+bool DualSense();
 
 // CHECK FOR UPDATES: the start menu shows a newer release (options_menu.hpp).
 bool UpdateCheck();

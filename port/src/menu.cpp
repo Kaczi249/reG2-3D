@@ -561,6 +561,8 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kSetting, PortSettings::kShot3D, false});
             Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});
             Add(pItems, n, Item{kSetting, PortSettings::kVibration, false, L"PAD"});
+            // reG2-3D (turn 848): DUALSENSE, the adaptive trigger effects beside the rumble's VIBRATION switch
+            Add(pItems, n, Item{kSetting, PortSettings::kDualSense, false});
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the
             // pedals' curve (compat/src/pad.cpp)
             Add(pItems, n, Item{kSetting, PortSettings::kAnalogFeel, false});

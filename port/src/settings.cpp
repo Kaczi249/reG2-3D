@@ -162,7 +162,7 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"FULL SCREEN", L"BRIGHTNESS", L"TIME OF DAY", L"EXPLODING SCORES", L"FRAME LIMIT",
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
-                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"FONTS", L"ANTI-ALIASING", L"SHADOWS", L"MODE", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE",
+                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"FONTS", L"ANTI-ALIASING", L"SHADOWS", L"MODE", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"DUALSENSE", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", // reG2-3D (turn 848): DUALSENSE follows VIBRATION
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
                                        L"SAVE ANYWHERE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): MODERN LIGHTING (SHADERS), RENDERER and 3D VIEW
@@ -1138,6 +1138,18 @@ const Translation kTranslations[] = {
     {L"YOUR SHOTS FLY STRAIGHT FROM THE GUN", NULL, "r2_576",
      {L"VOS TIRS PARTENT DROIT DEVANT LE CANON", L"DEINE SCHUESSE FLIEGEN GERADE AUS DER WAFFE",
       L"I TUOI COLPI VOLANO DRITTI DALLA PISTOLA", L"TUS DISPAROS VUELAN RECTOS DESDE EL ARMA"}},
+    // reG2-3D (turn 848): DUALSENSE, the adaptive trigger effects' switch and its two helps
+    {L"DUALSENSE", NULL, "r2_577", {L"DUALSENSE", L"DUALSENSE", L"DUALSENSE", L"DUALSENSE"}},
+    {L"ON A DUALSENSE PAD: TRIGGER RESISTANCE AND KICKBACK BY CAR AND SPEED, AND ON ROUGH GROUND", NULL, "r2_578",
+     {L"SUR UNE MANETTE DUALSENSE: RESISTANCE ET REBOND DES GACHETTES SELON LA VOITURE ET LA VITESSE, ET SUR LES SOLS ACCIDENTES",
+      L"AM DUALSENSE-PAD: WIDERSTAND UND RUECKSTOSS DER TRIGGER NACH AUTO UND TEMPO, UND AUF RAUHEM BODEN",
+      L"SU UN PAD DUALSENSE: RESISTENZA E RIMBALZO DEI GRILETTI SECONDO AUTO E VELOCITA, E SUL TERRENO SGRETOLATO",
+      L"EN UN MANDO DUALSENSE: RESISTENCIA Y REBOTE DE LOS GATILLOS SEGUN COCHE Y VELOCIDAD, Y EN TERRENO IRREGULAR"}},
+    {L"NO ADAPTIVE TRIGGER EFFECTS: THE TRIGGERS WORK AS PLAIN BUTTONS", NULL, "r2_579",
+     {L"AUCUN EFFET ADAPTATIF: LES GACHETTES SONT DE SIMPLES BOUTONS",
+      L"KEINE ADAPTIVEN TRIGGER-EFFEKTE: DIE TRIGGER SIND EINFACHE TASTEN",
+      L"NESSUN EFFETTO ADATTIVO: I GRILETTI SONO SEMPLICI TASTI",
+      L"SIN EFECTOS ADAPTATIVOS: LOS GATILLOS SON SIMPLES BOTONES"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1307,6 +1319,9 @@ const char* ScreenName(Id id)
             return "port_bullet_magnet";
         case kVibration:
             return "port_vibration";
+        // reG2-3D (turn 848): DUALSENSE, the adaptive trigger effects (haptics.cpp)
+        case kDualSense:
+            return "port_dualsense";
         case kBlood:
             return "blood";
         case kUpdateCheck:
@@ -1484,6 +1499,11 @@ s32 ScreenDefault(Id id)
         return 18;
     }
     if (id == kVibration)
+    {
+        return 1;
+    }
+    // reG2-3D (turn 848): DUALSENSE on by default (a DualSense pad gets the trigger effects; other pads get none)
+    if (id == kDualSense)
     {
         return 1;
     }
@@ -2451,6 +2471,12 @@ bool Vibration()
     return Screen(kVibration) != 0;
 }
 
+// reG2-3D (turn 848): DUALSENSE: the adaptive trigger effects (haptics.cpp)
+bool DualSense()
+{
+    return Screen(kDualSense) != 0;
+}
+
 bool UpdateCheck()
 {
     return Screen(kUpdateCheck) != 0;
@@ -2848,6 +2874,10 @@ const wchar_t* Help(Id id)
                                                          : L"ON FOOT: ONLY THE TURN KEYS TURN THE PLAYER"));
         case kVibration:
             return L"THE PAD SHAKES WHEN YOU ARE HIT, IN EXPLOSIONS AND IN CRASHES";
+        // reG2-3D (turn 848): DUALSENSE, the adaptive trigger effects of a DualSense pad
+        case kDualSense:
+            return Screen(id) ? L"ON A DUALSENSE PAD: TRIGGER RESISTANCE AND KICKBACK BY CAR AND SPEED, AND ON ROUGH GROUND"
+                              : L"NO ADAPTIVE TRIGGER EFFECTS: THE TRIGGERS WORK AS PLAIN BUTTONS";
         case kHeadlights:
             return L"HEADLIGHT BEAMS AND BRAKE LIGHTS ON CARS AFTER DARK";
         case kLightEffects:
@@ -3567,6 +3597,8 @@ void Change(Id id, s32 delta)
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, read on foot every step (twin_stick.cpp)
         case kMouseAim:
         case kVibration:
+        // reG2-3D (turn 848): DUALSENSE, read by haptics.cpp every step
+        case kDualSense:
         case kShowFps:
         case kAutosave:
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE, SPRINT and JUMP ASSIST, KEEP BODIES and LONGER BLOOD

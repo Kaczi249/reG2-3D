@@ -12,7 +12,7 @@
 #include "gtx_0x106C.hpp"
 #include "map_0x370.hpp"
 #include "rumble.hpp"
-#include "../3D/frame3d.hpp"
+#include "settings.hpp"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -206,15 +206,24 @@ f32 MaxSpeedKmh(const Car* pCar)
 // The adaptive triggers' effects for this step. Driving: RT (the throttle) pulls back harder with the car's weight and
 // as the speed nears its own top (the effort climbs slowly, then steeply near the limit) and softer on loose surfaces
 // (grip), LT (the brake) with the speed, heavier cars firmer, and with the wheels locked or the handbrake on LT
-// vibrates through its upper half (the tyres' own feedback, heavier cars slower and firmer). On foot: in the 3D view LT
-// has a break point where the aim engages, and RT (twin stick's attack) has a gun's trigger break, firmer with a weapon
-// in hand. Everywhere else both are cleared.
-void UpdateTriggers(const Ped* pPed, const Car* pCar, const CarPhysics* pPhysics, Surface surface, f32 speedKmh)
+// vibrates through its upper half (the tyres' own feedback, heavier cars slower and firmer). reG2-3D (turn 848): the
+// ground's own shake (the surface rumble's level this step, impulses included) pushes back at both triggers too, so
+// the sidewalk's joints kick the throttle and brake in time with the motors and grass or dirt hold them firmer. On
+// foot: RT (twin stick's attack) has a gun's trigger break while a weapon is in hand, nothing for the fists; no
+// resistance while aiming. Everywhere else both are cleared, and the whole trigger side is off with the DUALSENSE
+// setting.
+void UpdateTriggers(const Ped* pPed, const Car* pCar, const CarPhysics* pPhysics, Surface surface, f32 speedKmh,
+                    f32 shake)
 {
     unsigned char right[11];
     unsigned char left[11];
     ClearEffect(right);
     ClearEffect(left);
+    if (!PortSettings::DualSense())
+    {
+        port_SetAdaptiveTriggers(right, left);
+        return;
+    }
     if (pCar && pPhysics && pCar->mDriver == pPed)
     {
         if (pPhysics->mSurfaceType != car_surface_type::air_surface_6)
@@ -242,33 +251,38 @@ void UpdateTriggers(const Ped* pPed, const Car* pCar, const CarPhysics* pPhysics
             }
             const f32 speed = Clamp01(speedKmh / MaxSpeedKmh(pCar));
             const f32 weight = MassShare(pCar);
+            // reG2-3D (turn 848): the ground's kick at the trigger, 90 force at full shake: on the sidewalk each joint's
+            // impulse bounces the trigger, on grass and dirt the steady rumble holds it firmer. The same values the
+            // rumble motors get this step, so trigger and vibration move together.
+            const f32 kick = 90.0f * Clamp01(shake);
             // The throttle's effort: gently up with the speed, then steeply near the car's own top (the limiter).
             const f32 load = 0.5f * speed + 0.5f * speed * speed * speed;
             RigidEffect(right, 0,
-                        12 + static_cast<int>((18.0f + 78.0f * load) * grip + 52.0f * weight * (0.35f + 0.65f * speed)));
+                        12 + static_cast<int>((18.0f + 78.0f * load) * grip + 52.0f * weight * (0.35f + 0.65f * speed) +
+                                              kick));
             if (pPhysics->mDriveWheelsLockedQ > 0 || pPhysics->mIsHandBrakeOn)
             {
-                SectionVibrationEffect(left, 50, 235, static_cast<int>(120.0f + 45.0f * weight), 0,
+                SectionVibrationEffect(left, 50, 235, static_cast<int>(120.0f + 45.0f * weight + kick * 0.5f), 0,
                                        static_cast<int>(70.0f + 25.0f * weight), static_cast<int>(120.0f + 40.0f * weight),
                                        static_cast<int>(34.0f - 10.0f * weight));
             }
             else
             {
-                RigidEffect(left, 0, 10 + static_cast<int>((85.0f + 65.0f * weight) * speed));
+                RigidEffect(left, 0, 10 + static_cast<int>((85.0f + 65.0f * weight) * speed + kick * 0.8f));
             }
         }
     }
     else if (pPed && !pPed->mCar)
     {
+        // reG2-3D (turn 848): the attack trigger's break only with a weapon in hand (the fists give nothing) and no
+        // resistance on the aim trigger.
         if (port_TwinStick() == 1)
         {
             Player* pPlayer = gGame_0x40 ? gGame_0x40->mLocalPlayer : NULL;
-            const bool armed = pPlayer && pPlayer->GetCurrPlayerWeapon() != NULL;
-            SectionEffect(right, 100, 140, armed ? 160 : 64);
-        }
-        if (PortFrame3D::TppActive())
-        {
-            SectionEffect(left, 90, 130, 160);
+            if (pPlayer && pPlayer->GetCurrPlayerWeapon() != NULL)
+            {
+                SectionEffect(right, 100, 140, 160);
+            }
         }
     }
     port_SetAdaptiveTriggers(right, left);
@@ -389,7 +403,7 @@ void AfterStep()
         }
     }
     port_SurfaceRumble(low, high);
-    UpdateTriggers(pPed, pCar, pPhysics, surface, speedKmh);
+    UpdateTriggers(pPed, pCar, pPhysics, surface, speedKmh, low + high);
 }
 } // namespace PortHaptics
 

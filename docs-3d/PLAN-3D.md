@@ -2913,3 +2913,10 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   jaśniejsza i nie bardziej nasycona niż segment panelu -> lakier; 63 sprite'y: detal 51 050 -> 50 905 px (26 aut,
   max -20 px); G4 Bank Van 4 -16 (biała kropka na dachu, dwie niebieskie), Truck Cab 57 -14 (jasne okruchy przy
   lampach), Cop Car 11 -9; kropki lamp Anistona 2 zostają (przylegają do obrysu).
+- 850: triggery spięte z wibracjami — `UpdateTriggers` dostaje `low + high` z kroku (`AfterStep`): RT `+ 90·shake`,
+  LT `+ 72·shake` (sztywny) / `+ 45·shake` (blokada kół); na chodniku opór „odbija” w rytm impulsów 7,5/10 Hz
+  (33,2 km/h: RT 80 → 72 → 64, LT 88 → 80 → 72), trawa 55,5 km/h: RT 96 / LT 128; na piechotę bez oporu przy
+  celowaniu (LT) i spust RT tylko z bronią (`GetCurrPlayerWeapon`, pięści nic). Nowa opcja DUALSENSE (`kDualSense`,
+  `port_dualsense`, domyślnie 1, CONTROLS → PAD obok VIBRATION; VIBRATION = rumble, DUALSENSE = triggery), teksty
+  r2_577..579 w `kTranslations` i 7 plikach `_ui.txt`, `ui_translations.py check` 0 problemów; `port_dualsense = 0`
+  → 0 raportów triggerów, 54 raporty rumble.

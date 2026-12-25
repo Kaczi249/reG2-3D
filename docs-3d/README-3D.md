@@ -8487,3 +8487,21 @@ sessions; the ledger entry keeps its own number.
   pixele", reflections are not details). Real details are larger, touch another detail or the outline, or are a
   colour of their own. Measured: detail 51 050 → 50 905 px over 63 sprites (26 sprites, up to −20 px), G4 Bank Van
   roof speck and Truck Cab pale flakes gone, Aniston's lamp dots kept (they lean on the outline).
+
+## Turn 850 — the triggers kick with the ground's shake, DUALSENSE in the settings, no aim resistance or fists
+
+- **Trigger kick coupled to the rumble** (`port/src/haptics.cpp` `UpdateTriggers`, passed the step's published surface
+  shake `low + high`): throttle RT `+ 90·shake`, brake LT `+ 72·shake` (rigid) or `+ 45·shake` (wheel-lock section).
+  The sidewalk's impulses bounce the trigger in the motors' 7.5/10 Hz rhythm (RT 80 → 72 → 64 at 33.2 km/h); grass and
+  dirt hold the triggers firmer (+24 force at 55.5 km/h: RT 96 / LT 128 against 74 / 107 without the shake); the road
+  (shake 0) keeps the turn 846 curve.
+- **On foot**: no resistance on the aim trigger (LT); the attack trigger's break point (RT, twin stick, section
+  100..140, force 160) only while `Player::GetCurrPlayerWeapon()` is non-NULL — fists cleared (`R 02 64 8c a0 L 05 …`
+  with the pistol, nothing at all unarmed).
+- **Settings — VIBRATION and DUALSENSE** (`settings.hpp` `kDualSense`; `settings.cpp` `port_dualsense`, default 1,
+  not a MODE row; `menu.cpp` CONTROLS → PAD after VIBRATION): VIBRATION gates all rumble (events and surface),
+  DUALSENSE gates the adaptive trigger effects. Text `DUALSENSE` and its two helps r2_577..579 in `kTranslations` and
+  the seven `port/resources/translations/*_ui.txt`; `ui_translations.py check` 0 problems. With `port_dualsense = 0`
+  in the registry: no trigger reports while driving, rumble still sent.
+- **Measured**: pavement at 33.2 km/h RT 80 → 72 → 64 (LT 88 → 80 → 72) in the 10 Hz cycle; grass 55.5 km/h shake
+  0.202/0.067 → RT 96 / LT 128 (road 56.0 km/h: 112 / 112); `port_dualsense = 0`: 0 trigger / 54 rumble reports.

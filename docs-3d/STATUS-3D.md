@@ -29984,3 +29984,35 @@ are gone (lamps stay), the Cop Car lost 9 px of pale-blue specks on its dark sid
 against the silhouette outline; the pass sees the still-unlabelled outline among their neighbours and keeps them
 (the same rule on the finished maps would have taken them — 4 px), which is the right call: they are the car's
 lamps.
+
+## Turn 850 — the triggers kick with the ground's shake, the settings gain DUALSENSE, the aim and fists give nothing
+
+**The ask** (the user: "dodaj orób i odbijanie triggera podczas jazdy po trawie/chodniku spiety z wibracjami. wyłącz
+opój podczas celowania, a spust tylko gla broni, dla pięsci wyłącz. dodaj w ustawieniach możliwosć włączenia wibracji i
+funkcji dualsense").
+
+- **Trigger resistance coupled to the rumble** (`port/src/haptics.cpp` `UpdateTriggers` now takes the step's published
+  surface shake, `low + high`, from `AfterStep`): the same envelope the motors get pushes back at the triggers —
+  throttle RT `+ 90·shake` force, brake LT (rigid) `+ 72·shake`, brake (wheel lock section) `+ 45·shake`. On the
+  sidewalk the impulses therefore bounce the trigger at the slabs' 7.5/10 Hz rhythm in time with the motors; on grass
+  and dirt the steady heavy rumble holds both triggers firmer by ~24..36 force at speed; on the road (shake 0) the
+  turn 846/847 curve is unchanged. Forces stay in steps of 8 and reports in one per changed pair.
+- **On foot** (`haptics.cpp` `UpdateTriggers`): the aim trigger (LT) has no resistance any more, and the attack trigger
+  (RT, twin stick's) gets its gun break point (section 100..140, force 160) only while a weapon is in the player's
+  hands (`Player::GetCurrPlayerWeapon()`) — the fists give nothing at all. `frame3d.hpp` is no longer included.
+- **DUALSENSE setting** (`port/src/settings.hpp` `kDualSense`, `settings.cpp` `ScreenName` `port_dualsense`,
+  `ScreenDefault` 1, `DualSense()`, `Help`, `Change`, `kNames`, `kTranslations` r2_577..579, `menu.cpp` CONTROLS →
+  PAD right after VIBRATION): a preference beside VIBRATION, not a MODE row. VIBRATION switches all rumble (events and
+  the surface), DUALSENSE the adaptive trigger effects (`UpdateTriggers` clears the pair when off; the rumble keeps
+  working). Translations of the label and its two helps in the base four languages and in the seven `_ui.txt` files;
+  `port/tools/ui_translations.py check` 0 problems.
+- **Measured** (hidden runs on the test map, virtual DualSense, `REG2_3D_HAPTICSDBG=1`, Romero on the pavement car
+  lot and the plaza road/pavement/grass):
+  - Pavement at 33.2 km/h: RT bounces in a 3-step (10 Hz) cycle 80 → 72 → 64 and LT 88 → 80 → 72, the same steps as
+    the rumble impulses; at 25.7 km/h the 7.5 Hz cycle 64/56 (RT), 64/72 (LT).
+  - Grass at 55.5 km/h (shake 0.202/0.067, +24 force): RT 96, LT 128 against the road's 112 / 112 at 56.0 km/h (the
+    bare curve at grass speed is 74 / 107) — the grass rumble pushes both triggers up.
+  - On foot in the 3D view: fists → no trigger report at all; after `weapon 0` → `R 02 64 8c a0 L 05 00 00 00` (only
+    the gun's break on RT, LT cleared).
+  - `port_dualsense = 0` in the profile's registry: 0 trigger reports while driving the pavement lot, 54 rumble
+    reports (VIBRATION still on); default (key absent or 1): the trigger reports above.
