@@ -477,6 +477,15 @@ if kind == "pickup" and style != "wreck":
     _flat = max(smoothed[3:len(smoothed) - 3])
     for _i in range(3, len(smoothed) - 3):
         smoothed[_i] = _flat
+# Turn 819: the same fold the box bodies and the pickups had is on every saloon's flank too — a station one art px
+# wider than its neighbour over the ~5 cm to the next ring is a 15-degree fold down the whole side (user: "wygładź
+# karoserie tam gdzie jest zbyt pofalowane"). Every other kind's interior stations take one gentle 1-2-1 pass (the
+# nose and tail keep their measured taper, the wrecks stay torn, the rail cars keep their measured flank); the
+# dither is halved and a real taper over twenty centimetres barely moves.
+if kind not in BOX_SMOOTH_KINDS and kind != "pickup" and kind not in ("train", "trailer", "tank") and style != "wreck":
+    _pass_raw = list(smoothed)
+    for _i in range(3, len(smoothed) - 3):
+        smoothed[_i] = (0.25 * _pass_raw[_i - 1] + 0.5 * _pass_raw[_i] + 0.25 * _pass_raw[_i + 1])
 # The sill sits at ~0.68 of the wheel radius: the tyres clearly carry the body and the floor pan no longer hangs
 # at their level. It scales with the car instead of being the old constant that swallowed small cars' wheels.
 BASE_CLEARANCE = max(0.026, min(WHEEL_RADIUS * 0.68, 0.060))

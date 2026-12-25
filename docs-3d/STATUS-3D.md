@@ -29013,51 +29013,28 @@ width measurement (the builder reads the widest row 1–2 art px wider than the 
 windscreen is the three-box cabin only (vans, buses, trucks' cabs and the trains keep their flat screens — their
 bands are unmeasured or straight).
 
-## Turn 819 — the new options in all seven port languages, HYBRID and CLOSE, and the diacritics the font builds
+## Turn 819 — flanks smoothed on the saloons too (1-2-1 pass over the interior stations)
 
-**What was wrong.** Turn 810 added 25 texts for the 3D view's aiming settings and MODE (`r2_545`..`r2_569`) to
-`settings.cpp` with the four built-in game languages (French, German, Italian, Spanish) and to `pl_ui.txt` only, so
-`pt_BR`, `pt_PT`, `nl`, `ru`, `uk` and `tr` fell back to English (each had 490 keys, 25 missing: `ui_translations.py`
-check computes the total, a script of the keys per file showed the gap). Two value names had no translation in any
-language at all: `HYBRID` (the CONTROLS value since turn 741, shown in English in every language) and `CLOSE` (the
-new AIM ASSIST RANGE's first value) — neither was in `kTranslations`, so `Translate` handed the English back.
+**The ask** (the user): "zoptymalizuj wszystkie modele, wygładź karoserie tam gdzie jest zbyt pofalowane, korzystaj
+z łączonych trójkątów zamiast wszędzie wpychać klocki". This turn is the flank smoothing; the block-to-mesh rebuild
+is the next step (see Open).
 
-**The fix.**
+**What was wrong.** Only the box kinds (`van`, `bus`, `apc`, a five-station average, turn 744) and the pickups (a
+flat wall, turn 772) had their dither smoothed. Every other saloon kept the raw 25 width stations the sprite scan
+measured, so a station 1 art px wider than its neighbour over the ~5 cm to the next ring was a 15° fold down the
+whole flank ("pofałkowane").
 
-- `r2_545`..`r2_569` translated into the six languages in `port/resources/translations/<code>_ui.txt`, with the words
-  each file already uses for the view, the aim and the pad: `VISÃO 3D` / `MIRA` / `CONTROLE` (pt_BR), `VISTA 3D` /
-  `MIRA` / `COMANDO` (pt_PT), `3D-BEELD` / `VIZIER` / `CONTROLLER` (nl), `3D-ВИД` / `ПРИЦЕЛ` / `ГЕЙМПАД` (ru),
-  `3D-ВИГЛЯД` / `ПРИЦІЛ` / `ГЕЙМПАД` (uk), `3D GÖRÜNÜM` / `NİŞANGAH` / `KOL` (tr). Examples: AIM ASSIST = `ПОМОЩЬ
-  ПРИЦЕЛИВАНИЮ` / `ДОПОМОГА ПРИЦІЛЮВАННЮ` / `NİŞAN YARDIMI` / `AJUDA DE MIRA` / `RICHTHULP`; AIM ASSIST RANGE =
-  `ДАЛЬНОСТЬ ПОМОЩИ`, `NİŞAN YARDIMI MENZİLİ`, `ALCANCE DA AJUDA DE MIRA`, `BEREIK RICHTHULP`; 3D SHOTS =
-  `3D-ВЫСТРЕЛЫ`, `3D-ПОСТРІЛИ`, `3D ATIŞLAR`, `TIROS 3D`, `3D-SCHOTEN`; the MODE helps and the four range help lines
-  likewise (the Turkish İ/ı, the Portuguese Ã/Õ/Ç, the Ukrainian Ї/Є all present).
-- `r2_570` HYBRID and `r2_571` CLOSE added to `kTranslations` (`HYBRIDE`/`HYBRID`/`IBRIDO`/`HÍBRIDO`;
-  `PROCHE`/`NAH`/`VICINO`/`CERCA`), and to all seven `_ui.txt` (`HYBRYDOWE`/`BLISKO`, `HÍBRIDO`/`PERTO`,
-  `HYBRIDE`/`DICHTBIJ`, `ГИБРИД`/`БЛИЗКО`, `ГІБРИД`/`БЛИЗЬКО`, `HİBRİT`/`YAKIN`).
-- `python3 port/tools/ui_translations.py check`: **0 problems**; every one of the seven files has all 490 keys.
+**The fix** (`tools/models/blender/build_car.py`, next to the box-kind smoothing): every kind that is not a box, a
+pickup, a rail car, a trailer, a tank or a wreck takes one gentle 1-2-1 pass over its interior stations
+(3..n-4: the nose and tail keep their measured taper):
+`smoothed[i] = 0.25·prev + 0.5·cur + 0.25·next`.
 
-**The font and the diacritics.** The check of the glyph set against every text in the seven `_ui.txt` files and in the
-game-text `*_txt` files: **0 characters the port cannot draw**. What the font does with them: a letter outside the
-game's own western map (160..255: `À..ÿ` minus `Ã Õ`, 49 letters) goes through `PortGlyphs::FromUnicode`
-(`port/src/glyphs.cpp`) to a glyph code U+E000 + the code point, and `PortGlyphCompose` builds it from the font's
-own art — the 20 Latin letters of `kTable` (Ą Ć Ę Ł Ń Ś Ź Ż in both cases, Ã Õ) plus the 100 of `kLetters`
-(Cyrillic А..Я, Ё, Є, І, Ї, Ґ and their lower case, Turkish İ ı Ğ ğ Ş ş). Those built letters are written into the
-engine face (`BuildEngineFace`: a face from the style's slots plus every built letter), so FONTS = NEW draws them
-from the same smooth outline as the rest.
+**Measured.** Mean station-to-station step over the 47 saloons: 0.00655 → 0.00632 cells (−3.6 % — the 25 stations
+carry the real taper as much as the dither, so the pass is small by design; the two-pixel folds are gone while the
+plant stays measured). All 83 models rebuilt; `carcheck.py` 83 cars / **0 flagged** (plan, door span, bow, posts,
+tyres); the fit of turn 818 keeps every model inside its footprint.
 
-Verified in a hidden run per language (`language = sz:<code>` in the registry, 2560x1440, API screenshots of the
-pause menu's GAME and CONTROLS pages): pt_BR — `CONTROLES` / `HÍBRIDO` / `MIRAR` / `RETÍCULO` / `AJUDA DE MIRA` /
-`ALCANCE DA AJUDA DE MIRA` / `ANTECIPAÇÃO DA MIRA` / `VISÃO DE MIRA` / `TIROS 3D`; pt_PT — `CÂMARA 2D` etc.;
-nl — `BESTURING` / `HYBRIDE` / `RICHTEN` / `RICHTMERK` / `RICHTHULP` / `BEREIK RICHTHULP` / `RICHTVOORSPRONG` /
-`RICHTBEELD` / `3D-SCHOTEN`; ru — `УПРАВЛЕНИЕ` / `ГИБРИД` / `ПРИЦЕЛИВАНИЕ` / `ПЕРЕКРЕСТИЕ` / `ПОМОЩЬ
-ПРИЦЕЛИВАНИЮ` / `ДАЛЬНОСТЬ ПОМОЩИ` / `УПРЕЖДЕНИЕ ПРИЦЕЛА` / `ВИД ПРИЦЕЛА` / `3D-ВЫСТРЕЛЫ`; uk — `КЕРУВАННЯ` /
-`ГІБРИД` / `ПРИЦІЛЮВАННЯ` / `ДОПОМОГА ПРИЦІЛЮВАННЮ` / `ДАЛЬНІСТЬ ДОПОМОГИ` / `3D-ПОСТРІЛИ`, the GAME page's `РЕЖИМ
-СУЧАСНИЙ` and `УКРАЇНСЬКА`; tr — `KONTROLLER` / `HİBRİT` / `NİŞAN ALMA` / `NİŞAN İŞARETİ` / `NİŞAN YARDIMI` /
-`NİŞAN YARDIMI MENZİLİ` / `NİŞAN ÖNLEMESİ` / `NİŞAN GÖRÜNÜMÜ` / `3D ATIŞLAR`, `MOD MODERN`, `TÜRKÇE`.
-
-Noted, not changed: the log of a run with diacritics shows the engine face written again for each newly built letter
-(`bil_f1` five times, `fstyle_f4` eight times in the Polish run) because the shipped `assets/fonts/*.ttf` carry only
-the game's own slots — a face read from a file has no built letters, so the first diacritic switches that font to the
-engine-written face. The letters draw correctly; pre-baking the built letters into the shipped faces (and skipping
-the rewrite) is the next step if the start-up cost matters.
+**Open (the rest of the ask).** The body is still assembled from many `box()` / `quad()` primitives (the bumpers,
+the trim, the lamps): merging those into the body's own welded mesh (one continuous surface per part instead of
+blocks) and cutting the fleet's triangle count are the next pass — the weld of t815 already joined the
+same-material vertices, the blocks themselves still stand as separate shells.

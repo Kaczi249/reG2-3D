@@ -2719,10 +2719,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   szyby idą po eliptycznym łuku od czubka (zmierzone `half_front`) do dachu, 9 stacji, szyba (`ws_taper`) za tym
   samym łukiem; pociągi bez łuku. Audyty: carcheck 83/0, `--doors` czysto, `--intersect` 0, overhangi 0, `--doubles`
   0, `--overlaps` 339 → 353 (ściśnięty pas burty). Wszystkie 83 modele przebudowane.
-- 819: tłumaczenia nowych opcji (r2_545..r2_569) dla 6 języków portu (pt_BR, pt_PT, nl, ru, uk, tr) — 0 braków w
-  `ui_translations.py check` (490 kluczy na plik); `HYBRID` (r2_570) i `CLOSE` (r2_571) dodane do `kTranslations`
-  i wszystkich 7 plików `_ui.txt` (wcześniej pokazywały się po angielsku w każdym języku). Sprawdzone w grze (po
-  zrzucie GAME i CONTROLS na język): ru/uk/tr/pt_BR/pt_PT/nl/pl — wszystkie znaki diakrytyczne (ą ć ę ł ń ś ź ż,
-  ã õ ç, İ ı ğ ş, Ї Є Ґ, ł w menu) renderują się z przebudowanej czcionki; skan znaków `_ui.txt` i `*_txt` wobec
-  zestawu glifów (mapa zachodnia + kTable + kLetters): 0 nieobsłużonych. Odnotowane: twarze w `assets/fonts` nie mają
-  złożonych liter, więc silnik przepisuje twarz przy pierwszym diakrytyku (bil_f1 ×5, fstyle_f4 ×8 w biegu PL).
+- 819: gładzenie burty — wszystkie osobówki (47) dostają jeden łagodny przebieg 1-2-1 na wewnętrznych stacjach
+  szerokości (3..n-4; dziób i tył zostają zmierzone); średni skok stacji 0.00655 → 0.00632 komórki (−3.6 %),
+  wszystkie 83 modele przebudowane, carcheck 83/0. Następny krok: scalanie klocków (zderzaki, lampy, listwy) w
+  jedną spawaną siatkę zamiast osobnych brył + cięcie trójkątów.
