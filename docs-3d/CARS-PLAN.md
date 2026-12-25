@@ -106,8 +106,10 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    granicę okna, ale nie pas kabiny).
 7. **P7 — drobne**: (a) `fit_sprite_bounds` ściska w poprzek zewnętrzne 5 % i to dodaje ~14 par coplanar
    (`--overlaps` 339 → 357) — właściwa poprawka to pomiar szerokości stacji (mediana o 1–2 px szerzej niż
-   sylwetka na kilku autach); (b) szum stacji 1–2 px na osobówkach (t819 dał jeden przebieg 1-2-1; średni krok
-   0.00655 → 0.00632) — dalsze wygładzanie zważone z plan IoU; (c) 12 pontoon cars z szeroką maską (sprite nie
+   sylwetka na kilku autach); (b) szum stacji 1–2 px na osobówkach — **ZROBIONE w t841**: drugi przebieg 1-2-1
+   (`for _pass in range(2)` w bloku t819): plan średnio 0.9572 → **0.9570** (83/0, min 0.9047), `--intersect`
+   52 → **44 par na 3 autach** (17: 16, 22: 14, 30: 14; car_040 z 4 na **0**), `--slivers` 20 754 → **20 551**
+   (−203), flota 553 930 → 553 078 tri / 459 081 → 458 612 vert; (c) 12 pontoon cars z szeroką maską (sprite nie
    przechodzi testu catwalk), skrzydło jako powłoka na burcie zamiast ukształtowania kadłuba.
 8. **P8 — z Open items w STATUS-3D.md (dotyczące aut)**: item **6** (detale/ozdoby per auto, maski, grille — dalej:
    wing shell, 12 pontoon, per-car bonnet vents/ornaments); item **25** (`CarBuilder` — refaktor modułowych
@@ -12438,5 +12440,20 @@ deeper in z (0.396 -> 0.468) but dropped the plan mean to 0.9557 and flagged the
 applying that band to the end-detail materials only kept the plan but broke intersections (thousands of pairs:
 car_000 363, 004 677, 023 836). The fit cannot be fixed in the post-process - the end details must be placed flush
 at build time.
+
+
+
+### Turn 841 — P7(b): a second 1-2-1 pass over the interior width stations
+
+The smallest open item of the plan list: the flank station dither (1-2 art pixels between neighbouring rings — a
+15-degree fold down the whole side). Turn 819 added one gentle 1-2-1 pass for every kind outside the box/pickup/
+rail/tank/wreck sets; this turn runs that pass twice (`for _pass in range(2)`), which halves the remaining Nyquist
+dither again (0.5 -> 0.25 of the raw amplitude).
+
+**Measured, all 83 rebuilt.** `carcheck.py` **83 / 0**, plan mean 0.9572 -> **0.9570** (min 0.9047 SWAT Van 52,
+max 0.9886 Train 59); `--intersect` 52 -> **44 pairs on 3 cars** (17: 16, 22: 14, 30: 14 — the door pairs of 22/30
+drop from 8+8 to 7+7 and **car_040 loses its last 4 door pairs: 0**), `--overlaps` 367 (unchanged), `--slivers`
+20 754 -> **20 551** (-203), `--doubles` 0, overhang 0/83. Fleet 553 930 -> **553 078 triangles**, 459 081 ->
+**458 612 vertices** (the smoother width profile lets `simplify_profile`/`dense_z` keep fewer rings: -852 / -469).
 
 

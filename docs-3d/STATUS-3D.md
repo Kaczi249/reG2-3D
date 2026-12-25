@@ -29719,3 +29719,10 @@ too; car_040's 6 `car_glass/car_paint` pairs are gone. 24 models (measured `wind
 58 → 52 pairs on 4 cars (40: 4 left, its doors), carcheck 83/0 (plan 0.9572), `--overlaps` 357 → 367 and
 `--slivers` 20 737 → 20 754 (new: coplanar glass bottom rows on 047/040/053). R6 measured and rejected in its
 post-process form (lamps +18 % deeper but plan 0.9557 / Medicar flagged; a details-only band broke intersections).
+
+## Turn 841 — P7(b): a second 1-2-1 pass over the interior width stations
+
+Full entry in [CARS-PLAN.md](CARS-PLAN.md). The station-smoothing block of t819 now runs two passes
+(`for _pass in range(2)`): the flank dither halves again. All 83 rebuilt: plan mean 0.9572 -> 0.9570 (carcheck
+83/0), `--intersect` 52 -> 44 pairs on 3 cars (17: 16, 22: 14, 30: 14; car_040 4 -> 0), `--slivers` 20 754 ->
+20 551, `--overlaps` 367, `--doubles` 0, overhang 0/83; fleet 553 078 triangles / 458 612 vertices (-852 / -469).

@@ -2861,3 +2861,7 @@ Sprawdzone w kodzie: TAK = prawda, CZĘŚCIOWO / NIE = uwaga. Kolejność = kole
   bez zmian; 24 modele (te z `windscreen_bow`). R6 zmierzone i odrzucone w wersji post-process (lampy +18 % głębi
   ale plan 0.9557 i Medicar flagowany; sama strefa dla detali → tysiące par przecięć). Pełny wpis w
   `docs-3d/CARS-PLAN.md`.
+- 841: P7(b) — drugi przebieg 1-2-1 na stacjach szerokości (`for _pass in range(2)`): plan średnio 0.9572 →
+  0.9570 (carcheck 83/0), `--intersect` 52 → 44 par na 3 autach (car_040 4 → 0), `--slivers` 20 754 → 20 551
+  (−203), flota 553 930 → 553 078 trójkątów / 459 081 → 458 612 wierzchołków. Pełny wpis w
+  `docs-3d/CARS-PLAN.md`.
