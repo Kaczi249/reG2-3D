@@ -168,7 +168,10 @@ log). The numbering is the original one: other entries refer to these numbers.
     - **R2 — tub + greenhouse as one multi-zone loft** (two lofts with T-junctions at the A/C pillars today).
     - **R3 — glass and door seams inset** (1.5 mm inward instead of +2.2 / +3.0 mm outward), `box()` bevels (measured
       and refused t858), fins as a section swelling instead of `tri/quad`.
-    - **R4 (second half) — adaptive sampling by curvature** instead of RDP (`simplify_profile`).
+    - **R4 (second half) — adaptive sampling by curvature** instead of RDP (`simplify_profile`). Measured in t907:
+      `DENSE_PROFILE_TOLERANCE` 0.006 → 0.008 costs plan IoU 0.9574 → 0.9569 (−0.0005) for −12 000 tris, 0.010 →
+      0.9566 for −17 100 — refused on the "plan may not get worse" rule; the triangle budget came from the pane
+      columns and `CABIN_ARC` instead (t907: 592 526 → 545 902 tri, `--slivers` 21 859 → 18 501, plan unchanged).
     - **R6 — `fit_sprite_bounds` without the post-deformation** (end details seated on the sprite's width at their
       rows, then `keep_z = 1.0`; t833 / t840 / t867 measured and rolled back).
     - **R8 — `nose_warp_z`** (fenders set back in z): `loft(warp_z=…)` must stop disabling the arch cuts first.
@@ -1714,3 +1717,70 @@ the tail plane and there is no flank doorway to sample (denominator 174 → 165 
 `--intersect` and `--overlaps` unchanged. The belt row of every three-box door stays body paint for now (open item
 P8a: the dark deck works, 0.81 → 0.98, but the cabin's skirt is warped while the deck is not, so the two lofts'
 rings zip at any material boundary — left for the next turn).
+
+## Turn 907 — geometry budget: screen panes keep only the lid's own columns, the cabin six chords
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_*.glb` (72 rebuilt)
+- **Verified:** carcheck 83 cars 0 flagged, plan mean 0.9574 (min 0.9048, max 0.9887 — unchanged), `--intersect` 0, `--overlaps` 7 (unchanged), `--doubles` 0, `--doors` clean, `--insides` 0.820 trim / 1 241 paint / 157 see-through, `--slivers` 21 859 → **18 501**, fleet 592 526 → **545 902 tri** / 490 876 → **465 446 vert**
+
+**Problem.** The user: "skup się na optymalizacji geometrii i nadaniu płynniejszego kształtu". The two windscreen / rear
+screen panes were the worst-meshed part of a model: `add_screen_glass_panel` took its columns from *every* wall
+vertex of *every* row — 14–20 columns per half (the flank's points sit below the lid and mapped onto it only added
+clusters a few millimetres apart; and reading each row's own width mapped the same lid point to a different share in
+every row), e.g. Minx 013: windscreen 22×14, rear screen 21×20 → 2 746 glass triangles on one car, 84 844 over the
+fleet (14 % of the whole budget). The three-box cabin's `CABIN_ARC` (8) also drew eight chords over a tumblehome of
+~8 cm of height.
+
+**Fix.** `build_car.py`:
+- `add_screen_glass_panel`: the column shares are taken from the **lid's own vertices** (the wall polyline's
+  `lid_edge` index onwards — the `LID_STEP_FRACTIONS` points and the edge) at the **widest row** of the pane and
+  reused as shares of every row's own width; `thin_shares` (0.020) then merges whatever stays closer than 2 % of the
+  half width. A ring without a lid edge (a hand-made section) keeps every point, the `wide` beetle path and the
+  split screens are untouched.
+- `CABIN_ARC` 8 → 6 (the cabin's rings are the densest part of a three-box body; six chords stay within a fraction
+  of a millimetre of the curve — the plan IoU is unchanged).
+
+**Measured.** `--glass` triangles 84 844 → 45 428 (Minx 2 874 → 1 109, Stinger 2 456 → 1 616, Romero 1 906 → 1 514);
+fleet **592 526 → 545 902 tri** (−46 624, −7.9 %) and **490 876 → 465 446 vert** (−25 430, −5.2 %); `--slivers`
+**21 859 → 18 501** (−3 358 needle triangles — they shaded as noise). Plan IoU 0.9574 unchanged, no new crossing,
+overlap or door flag; `--insides` paint cells 1 239 → 1 241 (+2, the thinner panes' edge rows). Sheets of the Minx,
+Romero and Schmidt checked in the model viewer: the panes still fill their frames, the split windscreen's pillar is
+intact.
+
+## Turn 907 — the bullet tracer in the top-down views too
+
+- **Date:** 2026-12-26
+- **Area:** renderer
+- **Files:** `port/3D/frame3d.cpp`, `port/src/particles.cpp`, `docs-3d/README-3D.md`
+- **Verified:** hidden runs (bil, 2560×1440, OPENGL, `REG2_3D_TRACERDBG=1`): top-down 3D view — `[tracerdbg] bullet at 46.25 102.00 z 2.06 flown 0 dz 0.000 fore 1.000 len 0.95 angle -0.00 eye 45.5 102.0 9.0`, streak visible in the frame (background-subtracted row profile x 1326..1470 px, centred on the card at 1398); classic 2D view (`REG2_3D_TD2D=1`) — `[tracerdbg] 2d bullet at 46.10 102.00 z 2.06 len 0.95 angle 0.00`; `port_gun_effects = 0` → 0 tracer lines; TPP unchanged (`flown 1 dz 0.025`, z 2.35 → 2.88); storm in the classic 2D `3582` particle quads drawn in 30 `Draw2DLayer` calls
+
+**Problem.** The tracer (turn 806) was drawn only in the behind-the-back view: in the top-down views a shot is the
+game's own bullet card, a few texels wide, and from above the flight reads barely at all. The user asked for the same
+tracer in the top-down view ("dodać trace kul też w top-down, który robiliśmy dla tpp").
+
+**Fix.** `frame3d.cpp`: `addBillboard` now computes `isShot` once and, in the top-down 3D view (`sTopDown3D`), calls
+`EmitTracer(p)` for the shot card — the same streak (texture 8) and spark head (texture 2) the 3D view draws. The
+camera there looks straight down, so the flight projects into the map plane whole (foreshorten 1, length 0.95 cells),
+and the two quads are passed **flat** (`AddEffect(..., flat = true)`): the flat plane is the camera plane in that
+view, and a flat quad is the one the soft-particle fade leaves alone (a billboard 0.06 cells over the road — the
+top-down card's own lift, `z += sTopDown3D ? 0.06 : 0.30` — faded to nothing against the street under it). New
+`EmitTracer2D` right after `EmitTracer`: the classic 2D frame's tracer (`REG2_3D_TD2D=1`, Android's default top-down)
+through the shared particle layer (`PortParticles`), the same two quads, sizes and tints at the bullet's z + 0.06,
+angle `atan2f(-dy, dx)` (the flight in the map plane); queued from `HideSprite`'s classic-2D branch. `TracerLength()`,
+`kTracerWidth`, `kTracerHead` hoisted beside `EmitTracer` so both views share the numbers. `particles.cpp`
+`ScreenCorners`: the quad is turned in the map plane before the scaling (the old code turned the unit corner and then
+scaled x by the width and y by the height separately — right for a square quad only, a thin streak at 45° collapsed
+into a diamond) and its angle is now the 3D flat quad's own, so one description turns the same way in both views.
+
+**Measured** (hidden runs, bil, 2560×1440, OPENGL, `REG2_3D_TRACERDBG=1`):
+
+| view | what the frame shows |
+|---|---|
+| top-down 3D (`view 2d`), pistol east | `[tracerdbg] bullet at 46.25 102.00 z 2.06 flown 0 dz 0.000 fore 1.000 len 0.95 angle -0.00 eye 45.5 102.0 9.0`; background-subtracted row profile x 1326..1470 px centred on the card at 1398 (±72 px) — the streak horizontal along the flight |
+| top-down 3D, pistol south | `angle -1.57` — the streak vertical (seen above the card, the forward half behind the wall) |
+| classic 2D (`REG2_3D_TD2D=1`), east | `[tracerdbg] 2d bullet at 46.10 102.00 z 2.06 len 0.95 angle 0.00`; brightness 101–131 against the 88–93 tile on both sides of the red card |
+| `port_gun_effects = 0` | 0 tracer lines — the card alone |
+| TPP (regression) | `flown 1 dz 0.025`, z 2.35 → 2.88 on a climbing shot — unchanged |
+| classic 2D storm (`REG2_3D_WEATHER=storm`) | rain streaks still draw: `3582` quads in 30 `Draw2DLayer` calls |

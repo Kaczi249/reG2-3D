@@ -207,7 +207,9 @@ def lid_relief_sampler(spec, z_first, z_last):
 # gave a 45-point ring and the barrel reads just as round at six (37 points, a ninth off every ring of the loft).
 # The cabin keeps eight: at six the GT-A1's cabin wall crossed its trim strip (10 paint/trim pairs, turn 576).
 TUB_ARC = 4
-CABIN_ARC = 8
+# 8 -> 6 (turn 907): the cabin's tumblehome over ~8 cm of height — six chords are within a fraction of a
+# millimetre of the curve, and the cabin's rings are the densest part of a three-box body.
+CABIN_ARC = 6
 # The Romero's cone tail (turn 802) is the one place where the cabin's own section IS the visible surface — a slab's
 # eight-step arc reads as a faceted dome there, so the tapered shape lofts its rings at twice the steps.
 CONE_ARC = 16
@@ -2199,19 +2201,29 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     else:
         col_shares = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0} if wide else ({0.0, 0.34, 0.67, 1.0} if split > 0.0
                                                                      else {0.34, 0.67, 1.0})
+        # The columns are the lid's own vertices (its `LID_STEP_FRACTIONS` points and the edge) at the pane's widest
+        # row, reused as shares of each row's own width: the wall's flank points sit below the lid and mapped onto
+        # it only added clusters a few millimetres apart, and reading every row's own width mapped the same lid
+        # point to a different share in every row — 14-20 columns per half where the lid has 4 (turn 907). Fewer
+        # columns on a sheet this thin is also fewer needle triangles: `--slivers` 21 859 -> 18 501 over the fleet.
+        # A ring without a lid edge (a hand-made section) keeps every point.
+        ref = None
         for z in zs:
-            pts = wall_polyline(stations, section_of, z)
-            # The pane can be no wider than the lid it lies on: a body whose nose or tail tapers (a van's, a bus's)
-            # is narrower there than the planned width says.
-            allow = max(1e-4, min(allow_at(z), edge_of(pts)))
-            if split > 0.0:
-                # A split screen's shares are fractions of the pane's own span, split..allow: the wall's vertices
-                # are read between the pillar's edge and the glass's outer edge.
-                inner = split_inner(allow)
-                col_shares.update((x - inner) / max(1e-4, allow - inner)
-                                  for x, _y in pts if inner + 1e-4 < x < allow - 1e-4)
-            else:
-                col_shares.update(x / allow for x, _y in pts if 1e-4 < x < allow - 1e-4)
+            pts_z = wall_polyline(stations, section_of, z)
+            allow_z = max(1e-4, min(allow_at(z), edge_of(pts_z)))
+            if ref is None or allow_z > ref[0]:
+                ref = (allow_z, pts_z)
+        allow, pts = ref
+        li = getattr(pts, "lid_edge", None)
+        lid_pts = pts[li:] if li is not None and 0 <= li < len(pts) - 1 else pts
+        if split > 0.0:
+            # A split screen's shares are fractions of the pane's own span, split..allow: the wall's vertices are
+            # read between the pillar's edge and the glass's outer edge.
+            inner = split_inner(allow)
+            col_shares.update((x - inner) / max(1e-4, allow - inner)
+                              for x, _y in lid_pts if inner + 1e-4 < x < allow - 1e-4)
+        else:
+            col_shares.update(x / allow for x, _y in lid_pts if 1e-4 < x < allow - 1e-4)
         shares = thin_shares(sorted(min(1.0, f) for f in col_shares), 0.020)
 
     def pane_grid(side):

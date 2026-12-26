@@ -106,6 +106,12 @@ Cost +94 tris a bar (t874).
 
 - A pane is a separate sheet, `offset = 0.0022` (canopy `0.0030`) off the wall, born with rounded corners from
   `glass_round_allow` (never by moving vertices after the fact on a curved wall).
+- **Pane columns (t907):** a screen's column shares are the **lid's own vertices** (`wall_polyline`'s `lid_edge`
+  index onwards — the `LID_STEP_FRACTIONS` points and the edge) read at the pane's **widest row** and reused as
+  shares of every row's own width; `thin_shares(0.020)` merges the rest. Taking every wall vertex of every row gave
+  14–20 columns per half where the lid has 4 (Minx 013: 22×14 + 21×20 = 2 746 glass triangles; the fleet's glass
+  84 844 → 45 428). A ring without `lid_edge` (hand-made section) keeps every point; the `wide` beetle path keeps
+  its fixed shares; the canopy (`wall_columns=True`) uses `col_step`.
 - `follow=True` when the screen stands on a warped cabin (`windscreen_warp`) — the row lies 2–3 cm further back
   after the warp where the cabin ring is higher; `add_wipers` reads the wall the same way (t840: 040 `--intersect`
   10 → 4). `follow=True` only when the loft did **not** get `warp_z`.
