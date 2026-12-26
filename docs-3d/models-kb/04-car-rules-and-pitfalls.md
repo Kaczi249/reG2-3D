@@ -163,6 +163,11 @@ Cost +94 tris a bar (t874).
   cabin shell's trim loops and guard use `SHELL_MIN_SPAN = 0.02`, never a share of the body length — a
   `length * 0.05` guard skipped the Land Roamers' whole cabin shell (their doorway is 6 cm long, 3.9 cm of it with
   the cabin's top clear of the belt).
+- **The cabin shell's ends are trimmed at `belt + 0.02` (t950):** the two `while` loops in `build_threebox` start
+  (and end) the cabin interior shell where the cabin's own top stands at least 2 cm over the belt — at 3 cm it
+  began 1-2 cm too late on a doorway whose measured span starts ahead of the cabin (over the cowl): 040 0.944 →
+  0.972. A doorway corner further forward than that stays uncovered: there the cabin's top is under the belt and
+  the body has no interior to back it.
 - **The belt band over a doorway is trim, and the cabin's foot is not warped (t948).** The tub's top skin inboard
   of the lid's edge inside a doorway is `TRIM` (the cabin floor), the cabin's skirt (band -1, `|n.x| > 0.2`) and its
   end caps below the belt are `TRIM` — but they only agree if their trim/paint boundaries fall on the *same* ring:

@@ -59,10 +59,10 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `carcheck.py` | **83 cars, 0 flagged** — plan mean **0.9574**, min 0.9048 (SWAT Van 52), max 0.9887 (Eddy 14) |
 | `audit_car_models.py` overhangs | **0/83** |
 | `--doors` | clean (since t904 the panel carries its window frame, so the check compares the pane with the panel's own top/bottom line) |
-| `--insides` | **0.9904 trim** average over 165 doors (the doorway is the panel's own outline since t933), **21** cells body paint, **45** see-through, **155/165** doors at >= 0.95 (t948; 0.9584 / 245 / 41 / 127 at t937; 0.848 / 1 077 / 99 / 29 by the old bounding-rectangle grid) |
+| `--insides` | **0.9907 trim** average over 165 doors (the doorway is the panel's own outline since t933), **21** cells body paint, **43** see-through, **157/165** doors with trim share >= 0.95 (**127/165** clean: no paint and no see-through cell) (t950; 0.9904 / 21 / 45 / 155 / 127 at t948; 0.9584 / 245 / 41 at t937) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
-| `--slivers` | **18 757** (18 851 at t937, 18 779 at t931, 18 549 at t927; the t907 pane columns and cabin arc cut 3 358 needles) |
+| `--slivers` | **18 773** fleet built from HEAD (18 757 at t948; 18 851 at t937; 18 549 at t927) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
 | fleet triangles / vertices | **549 632 / 470 495** (t944; 546 200 / 468 462 at t933; 546 080 / 468 334 at t932; 546 510 / 465 908 at t927) |

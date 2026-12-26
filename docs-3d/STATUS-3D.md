@@ -227,13 +227,22 @@ log). The numbering is the original one: other entries refer to these numbers.
       cabin's skirt (band -1) is trim, the cabin's end caps below the belt are trim, and the cabin's foot below the
       belt is no longer warped by the screen (`cabin_bow_warp`), so the two lofts' trim boundaries sit on the same
       ring; `with_stations` moves a station within 0.1 mm onto the door edge so the tub's and the cabin's door
-      rings agree. `--insides` 0.9584 → **0.9904** trim, paint 245 → **21**, doors at >= 0.95 127 → **155/165**,
+      rings agree. `--insides` 0.9584 → **0.9904** trim, paint 245 → **21**, doors with trim share >= 0.95
+      127 → **155/165** (clean doors, as `--insides` prints them: 95 → 127),
       `--intersect` 0. Open: 4 new see-through cells on 040 (the unwarped skirt no longer covers the doorway's
       front edge where the cabin shell's end was trimmed) and the canopy shapes (036/046) are excluded from the
       belt rule (their roadway already backs on the dome's own inside).
        (h) **from t948**: the **canopy** bodies (036 Schmidt, 046 Stinger) still have the belt band as paint/sliver
       — their doorways look onto the dome's dark inside but the belt row is untouched; the deck/skirt darkening
-      under a warped dome gave no trim cell back (4 pairs on the Stinger).
+      under a warped dome gave no trim cell back (4 pairs on the Stinger); on the hypercar the dark deck turned 3
+      paint cells into trim but cost 224 `car_paint/car_trim` pairs (the deck's trim edges against the paint
+      shoulder) — refused.
+       (i) **from t950**: the shell's trim threshold is `belt + 0.02` (was `belt + 0.03`), which recovered 2 of the
+      4 cells the t948 unwarping had opened on 040. What is left of the see-through list is one class: a doorway
+      whose measured `door_art` span starts ahead of the cabin (over the cowl) — 040 at z=-0.072 and 001 at z=0.083
+      / 0.109, where the cabin's own top is under the belt and no interior exists above the deck; the deck below
+      the belt there is still the tub shell's flat ceiling (`shell_top`) and the front bottom corner (001 at
+      z=0.261) is the wheel arch lip's paint. 001: 6 cells, 040: 2, 042/022/030/059/060/083/085: 1-2 each.
        (g) **closed in t937** — the Tank's and the Big Bug's shell ceilings reach the doorway's own top edge: the
       Tank's flat 0.88-of-hull cap → `top_at` on `hull_top_y(z)`, the beetle's belt-height ceiling → the first dome
       ring above it. 054 0.833 → 1.000 (16 → 0 see-through), 038 0.870 → 0.978 (10 → 0), fleet `--insides`
@@ -2737,7 +2746,8 @@ leather jacket in game.
 - **Date:** 2026-12-26
 - **Area:** cars
 - **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_*.glb` (42 rebuilt)
-- **Verified:** clean fleet (HEAD-built vs patched, same builder otherwise): `--insides` 0.9584 → **0.9904** trim, 245 → **21** paint cells, 41 → 45 see-through, doors at >= 0.95 127 → **155/165**; `--intersect` 0 (both), `--overlaps` 0, `--doubles` 0, `--doors` clean, `--slivers` 18 851 → **18 757**, triangles 549 632 (equal), vertices 470 495 → 472 494; carcheck 83 cars 0 flagged (plan 0.9574, min 0.9048); `test_build_car.py` 40 ok
+- **Verified:** clean fleet (HEAD-built vs patched, same builder otherwise): `--insides` 0.9584 → **0.9904** trim, 245 → **21** paint cells, 41 → 45 see-through, doors with trim share >= 0.95 127 → **155/165** (clean doors, the
+  `--insides` summary line: 95 → **127/165**); `--intersect` 0 (both), `--overlaps` 0, `--doubles` 0, `--doors` clean, `--slivers` 18 851 → **18 757**, triangles 549 632 (equal), vertices 470 495 → 472 494; carcheck 83 cars 0 flagged (plan 0.9574, min 0.9048); `test_build_car.py` 40 ok
 
 **Problem.** Open item 43 P8a — the last strip of the doorway: through an open door the last row above the tub's
 interior shell showed the **deck** (body paint) and the **cabin's skirt** (band -1, paint), not trim. 245 of the
@@ -2770,7 +2780,8 @@ and the tub is not, so their door rings and their trim/paint boundaries never li
 071 0.905 → 1.000, 005 0.943 → 1.000, 031 0.974 → 1.000, 035 0.907 → 1.000, 037 0.886 → 1.000, 083 0.841 → 0.977,
 032 0.877 → 0.959, 001 0.814 → 0.930 (its 6 see-through stay: the deck behind the belt). Regressions: 040 0.971 →
 0.944 — the unwarped skirt no longer covers the doorway's front edge at 4 sampled cells (was covered only by the
-warped skirt): 0 → 4 see-through. Fleet: **155/165** doors at >= 0.95 (was 127), paint cells **21** (was 245),
+warped skirt): 0 → 4 see-through. Fleet: **155/165** doors with trim share >= 0.95 (was 127; clean doors 127/165,
+was 95), paint cells **21** (was 245),
 see-through 41 → 45. Geometry is otherwise identical (42 models differ, the same triangle count on every one; the
 +2 000 vertices are the glTF splits where the dark faces meet paint). No crossing, overlap, double, sliver or door
 regression; `--slivers` fell 94. Plan IoU unchanged.
@@ -2811,3 +2822,31 @@ lipstick lips.
 (was floating 0.0196 in the first draft of the new shell until `FOOT_GROUND` was added); ankle seam gone (one welded
 ring), lace tubes on the shaft surface, knuckle beads gone, nose length 18.5 → 12.8 mm, mouth width 21.4 → 15.7 mm
 (shape 0, build 1).
+
+## Turn 950 — the cabin interior shell starts where the cabin's top is 2 cm over the belt (the last of the t948 see-through)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{001,005,039,040}.glb` (4 rebuilt)
+- **Verified:** fleet built from HEAD (`abfcdb860`) vs HEAD + this change: `--insides` 0.9904 → **0.9907** trim, 21 paint cells, 45 → **43** see-through, doors with trim share >= 0.95 155 → **157/165** (clean doors 127/165, unchanged); 040 0.944 → **0.972** (4 → 2 see-through); `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, `--slivers` 18 757 → 18 773, triangles 549 632 → 549 728 (+96, the 4 cars' extra row), vertices 472 494 → 472 574; carcheck 83 cars 0 flagged (plan 0.9574, min 0.9048); `test_build_car.py` 40 ok
+
+**Problem.** Open item 43 P8i: the t948 belt-strip change (the cabin's foot below the belt left unwarped so its trim
+boundary falls on the tub's ring) opened 4 see-through cells on 040 — the warped skirt had been covering the
+doorway's **front upper corner**, and the cabin's interior shell is trimmed where the cabin's own top is under
+`belt + 0.03`, so on a doorway whose measured span starts ahead of the cabin (040: door z -0.119, the windscreen
+base is ≈ -0.065 — the same on 001, door z 0.071 against the shell's 0.108) the shell began 1-2 cm too far back.
+Measured (040): `_shell_top` is belt + 0.007 at z=-0.101, belt + 0.027 at -0.083, belt + 0.044 at -0.064; the
+doorway's cells at z -0.072 and -0.046 were in front of the shell's own front row.
+
+**Fix.** `build_car.py` `build_threebox`: the two `while` loops that trim the cabin shell's ends use
+`belt + 0.02` instead of `belt + 0.03` (the shell may start where the cabin's top stands only 2 cm over the belt).
+
+**Measured.** 040: 0.944 → **0.972** (2 of its 4 cells recovered; the remaining two are at z=-0.072, where the
+cabin's top is still below belt + 2 cm — the doorway's corner there lies over the cowl and there is no cabin to
+back it). 001 / 005 / 039 get one more shell row (+16, +32, +16 triangles); their trim share is unchanged (001
+0.930: its 6 cells are the same front-corner class plus the arch lip at the rear bottom; 005/039 1.000). Fleet:
+trim 0.9904 → **0.9907**, see-through 45 → **43**, share >= 0.95 **157/165**, paint cells 21 (unchanged). No
+crossing, overlap, double or door flag; +96 triangles and +16 slivers from the longer shells; plan IoU unchanged.
+An honest correction to turn 948's log: the "155/165 doors at >= 0.95" there is the share >= 0.95 count (127 before
+t948); the `--insides` summary's **clean** door count (no paint and no see-through cell) went 95 → 127 in t948 and
+is 127 now.

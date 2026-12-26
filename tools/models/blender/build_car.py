@@ -8173,9 +8173,9 @@ def build_threebox():
                         t = min(t, cabin_wall_y(z, w) - 0.004)
                     return t
                 # Trim the ends off where the cabin's own top is barely over the belt (the foot of a screen).
-                while _iz0 < _iz1 - SHELL_MIN_SPAN and _shell_top(_iz0) < belt + 0.03:
+                while _iz0 < _iz1 - SHELL_MIN_SPAN and _shell_top(_iz0) < belt + 0.02:
                     _iz0 += 0.01
-                while _iz1 > _iz0 + SHELL_MIN_SPAN and _shell_top(_iz1) < belt + 0.03:
+                while _iz1 > _iz0 + SHELL_MIN_SPAN and _shell_top(_iz1) < belt + 0.02:
                     _iz1 -= 0.01
                 # The floor stands 6 mm over the belt: the tub's lid inside the cabin (its crown reaches ~3 mm over
                 # the belt on the Furore GT) cut a floor at the belt line. A flat floor keeps the shell's rows at
