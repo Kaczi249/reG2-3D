@@ -3443,3 +3443,34 @@ and open item 45 in this file:
 
 **Measured.** Docs only: 3 markdown files, no build, no model, no audit number moved (fleet stays t963's: 546 334
 tri, `--slivers` 17 665, plan 0.9574).
+
+## Turn 966 — one-pixel lines and the sheen step are not details: the thin-line fold and the pixel sheen fold (detail 47 394 → 38 620)
+
+- **Date:** 2026-12-27
+- **Area:** textures
+- **Files:** `port/3D/car_livery.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** 77 sprite dumps (new build): detail 47 394 → **38 620** (−8 774: thin lines 7 046, sheen 1 728), no pixel gained a detail bit, segment colours, ids and shares unchanged; sheets of 11 affected cars re-dumped and compared before/after (Z-Type 63, Taxi 50, Medicar 29, Pacifier 3, Stinger 40, Meteor 42, Tank 48, SWAT Van 46, Train 53, Train FB 55, Karma Bus 26)
+
+**Problem.** Turn 965's audit left the lacquer even but the plan tile still carried the sprite's own *line work*: the
+artist draws panel seams, creases and the pale rim of every screen as a single pixel, and draws the sheen as a 2-3 px
+patch a step lighter than the body. The plan is stretched 16× onto the body, so a 1 px line becomes a 16 px smear of
+another colour — the dark hairlines over the Z-Type's (070) flanks and the cream patches beside them, the Stinger's
+(046) arch, the Tanker's (055) deck lines: what the user called "artefakty". The turn-962 chroma fold needs the whole
+component to be the paint, and these lines sit inside a component that also holds the creases, so their share never
+reached 75 %; the speck fold is too small for them.
+
+**Fix.** Two folds in `Analyze`, after the chroma fold:
+- **thin line**: a detail pixel with at most two detail neighbours of eight — a line, not a shape — folds into the
+  lacquer of its fill label. Lamps (material 5/6/7) and glass (1) never fold at any size; chrome (2) folds only when
+  thin (a grille has an interior, a chrome strip along a flank does not); paint, trim and dark fold. 7 046 px.
+- **sheen**: a paint-class detail pixel whose chroma vector is the fill segment's own and that is at least 1.30× its
+  luminance is the artist's sheen of exactly that paint, whatever component it belongs to. 1 728 px, 62 sprites.
+  A decal is another chroma, a lamp is another class, and a segment with saturation under 0.10 is never compared, so
+  a white engine block on a grey body stays.
+
+**Measured.** Detail by class, before → after: paint 24 496 → 18 340, trim 5 075 → 4 335, dark 9 670 → 8 132, chrome
+2 454 → 2 114; glass 3 167, head lamps 1 390, tail lamps 886, beacons 256 unchanged (light never folds). Sheets: the
+Z-Type loses the flank hairlines and the brightest cream rows, the Taxi keeps every checker square (detail 550 → 458,
+the vertical bars beside the checker are gone), the Medicar keeps the cross. Still open from turn 965: the sprite's
+pale **window glare** is chrome-class in the class map and cannot be folded by colour without taking the chrome
+grilles with it (measured: 963 such pixels over 56 sprites, 221 of them the Rumbler's chrome finish).

@@ -2603,6 +2603,98 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             }
         }
     }
+    // Turn 966: a one-pixel line is not a detail either. The sprite draws its panel seams, creases and the pale rim
+    // of every screen as a single pixel of paint (a shade off the body, or the violet chrome the art uses for glass
+    // reflection); the plan is stretched 16x onto the body, so a 1 px line becomes a 16 px smear of another colour
+    // across the lacquer — the "artefakty" of the viewer review (the Z-Type's creases 070, the Stinger's arch 046,
+    // the Tanker's deck lines 055). A detail pixel with at most two detail neighbours (of eight) is such a line, not
+    // a shape: a grille, a lamp, a plate, a checker square, a camo box all have an interior. Fold it into the
+    // lacquer of the panel under it. Lamps (head, tail, the bar) and glass stay at any size, chrome only when thin
+    // — a chrome grille has an interior, a chrome line along a flank does not.
+    {
+        std::vector<unsigned char> thin(count, 0);
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                if (out.mDetail[at] == 0 || !IsOpaque(pixels[at]) || options.mClassMap == nullptr)
+                {
+                    continue;
+                }
+                const int material = MaterialIdOf(options.mClassMap[at]);
+                if (material == 1 || material >= 5)
+                {
+                    continue;
+                }
+                int neighbours = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx = x + dx, ny = y + dy;
+                        if ((dx == 0 && dy == 0) || nx < 0 || nx >= w || ny < 0 || ny >= h)
+                        {
+                            continue;
+                        }
+                        if (out.mDetail[static_cast<size_t>(ny) * static_cast<size_t>(w) +
+                                       static_cast<size_t>(nx)] != 0)
+                        {
+                            neighbours++;
+                        }
+                    }
+                }
+                if (neighbours <= 2)
+                {
+                    thin[at] = 1;
+                }
+            }
+        }
+        for (size_t at = 0; at < count; at++)
+        {
+            if (thin[at] == 0 || out.mFillLabel[at] >= segmentCount)
+            {
+                continue;
+            }
+            out.mLabel[at] = out.mFillLabel[at];
+            out.mPaint[at] = 255;
+            out.mDetail[at] = 0;
+        }
+    }
+    // Turn 966: the sheen step is the paint, pixel by pixel. The fold above (turn 962) needs the whole component to
+    // be the paint, and a sheen patch the art drew 2-3 px wide sits inside a component that also holds the dark
+    // creases, so its share stayed under the threshold and the pale patch stayed on the plan: the Z-Type's cream
+    // flanks (sprite 63), the Pacifier's (3), the Transporter's (60). A pixel whose chroma vector is the fill
+    // segment's own (a lighter shade of exactly that paint) and that is at least 1.3x its luminance is that sheen
+    // and nothing else — a decal is another chroma, a lamp is another class.
+    for (size_t at = 0; at < count; at++)
+    {
+        if (out.mDetail[at] == 0 || !IsOpaque(pixels[at]) || options.mClassMap == nullptr ||
+            out.mFillLabel[at] >= segmentCount)
+        {
+            continue;
+        }
+        if (MaterialIdOf(options.mClassMap[at]) != 0)
+        {
+            continue;
+        }
+        const Segment& seg = out.mSegments[out.mFillLabel[at]];
+        const Sample segSample = MakeSample(seg.mRaw[0], seg.mRaw[1], seg.mRaw[2]);
+        if (segSample.mSat < 0.10f)
+        {
+            continue;
+        }
+        const float r = Channel01(pixels[at], 0), g = Channel01(pixels[at], 1), b = Channel01(pixels[at], 2);
+        const Sample own = MakeSample(r, g, b);
+        if (ChromaVecDistance(own, segSample) >= 0.16f ||
+            Luma(r, g, b) < 1.30f * Luma(seg.mRaw[0], seg.mRaw[1], seg.mRaw[2]))
+        {
+            continue;
+        }
+        out.mLabel[at] = out.mFillLabel[at];
+        out.mPaint[at] = 255;
+        out.mDetail[at] = 0;
+    }
     return true;
 }
 

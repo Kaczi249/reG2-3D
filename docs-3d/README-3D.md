@@ -9405,6 +9405,19 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   and nothing else; segment colours unchanged. Soft-tops: Beamer 5 80 → 33, Minx 12 121 → 46, Morton 34 158 → 152,
   Maurice 35 132 → 121, Arachnid 38 88 → 47, T-Rex 51 43 → 24.
 
+### Turn 966 — one-pixel lines and the sheen step are not details (car_livery.cpp Analyze)
+
+- a detail pixel with **at most two detail neighbours of eight** is a 1-px line (a panel seam, a crease, the pale rim
+  round a screen), not a shape — it folds into the lacquer of its fill label. Lamps (5/6/7) and glass (1) never fold;
+  chrome (2) only when thin (a grille has an interior, a chrome line along a flank does not).
+- a paint-class detail pixel whose **chroma vector is the fill segment's own** and that is ≥ 1.30 × its luminance is
+  the artist's sheen of exactly that paint and folds too, whatever component it sits in (the turn-962 fold needs the
+  whole component to be paint, and a sheen patch 2-3 px wide shares one with the creases). A segment under 0.10
+  saturation is never compared.
+- Measured (77 sprites): detail 47 394 → **38 620** (−7 046 thin, −1 728 sheen), no pixel gained a detail bit,
+  segment colours / ids / shares unchanged; by class paint 24 496 → 18 340, trim 5 075 → 4 335, dark 9 670 → 8 132,
+  chrome 2 454 → 2 114, glass and lamps unchanged. The Taxi keeps every checker square; the Medicar its cross.
+
 ### Turn 965 — a chroma fold for the paint's own sheen, a rim fold round an ignored window (car_livery.cpp Analyze)
 
 - the final fold takes a detail component larger than the speck limit when every pixel carries the fill segment's own
