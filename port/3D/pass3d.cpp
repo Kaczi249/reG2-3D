@@ -315,14 +315,20 @@ int ShadowSnapCells()
 // near cascade (a fence, a railing or a kerb keeps a sharp shadow well down the street instead of the far box's
 // 6.8 cm blur); the top-down view draws the very same box as its only map (kTopDownShadowExtent in frame3d.cpp is
 // this number). Box and map size are what decide how sharp a shadow is, so the two views can only look alike if both
-// use the same pair: 64 cells over 8192 texels is 0.78 cm a texel in the top-down frame and in the 3D view. The
-// shader crossfades the 3D view to the far map between 0.80 and 0.96 of this box's edge (25.6 to 30.7 cells).
+// use the same pair: 64 cells over 8192 texels is 0.78 cm a texel in the top-down frame and in the 3D view, 4096
+// texels 1.56 cm. The shader crossfades the 3D view to the far map between 0.80 and 0.96 of this box's edge (25.6 to
+// 30.7 cells).
+// Turn 913: the map is redrawn every frame (it holds every body and car near the player), and at 2560x1440 / 144 Hz
+// the GPU pass of the Vulkan frame is the frame's largest single stage — 1.3 ms of a 3.3 ms GPU frame at 8192, the
+// whole frame 5.4 ms median against the 6.94 ms budget with 8.9 frames/s over it. At 4096 the pass halves and the
+// frames over the budget fall to 3.9/s (present p95 6.79 -> 6.12 ms) with the shadows of the two shots compared
+// side by side the same at 1:1; REG2_3D_NEARSHADOWSIZE=8192 restores the old map.
 const float kNearShadowExtent = 32.0f;
 
 int NearShadowSize()
 {
     static const int sSize = [] {
-        int size = 8192;
+        int size = 4096;
 #if defined(__ANDROID__)
         size = 512;
 #endif

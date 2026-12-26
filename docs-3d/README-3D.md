@@ -2108,7 +2108,7 @@ of device-sized knobs, all with the desktop value unchanged and every one overri
 | 3D target scale | 1.0 | 0.5 | 1440x1080 -> 720x540: a quarter of the world/model/post fragments |
 | sun far shadow map | 8192 | 2048 | 16.7M depth texels a redraw -> 4.2M; 67 MB -> 17 MB |
 | far box snap | 4 cells | 8 cells | half the redraws while running or driving |
-| near cascade map | 8192 | 1024 | drawn every frame |
+| near cascade map | 4096 | 1024 | drawn every frame (8192 before turn 913) |
 | lamp shadow tile | 1024 | 512 | 8 active slots: 8.4M depth texels -> 2.1M, atlas 67 MB -> 17 MB |
 | lamp slots | 16 | 8 | each active slot is a depth pass over the world and the models (turn 276) |
 | dynamic lights | 256 | 96 | the per-pixel light loop (turn 276) |
@@ -2876,6 +2876,17 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   even standing still. A sun-only change now waits at most 500 ms of lag (0.25°, a couple of the far map's 6.8 cm
   texels at a shadow's tip); a big jump (> 0.05) or any box/extent/world change still redraws at once. Both renderers
   key the same way (the Vulkan shot cache's `mFarDrawnNs` against the GL path's `sFarDrawnNs`);
+- **the Vulkan frame and the near shadow map (turn 913)** ([pass3d.cpp](../port/3D/pass3d.cpp) `NearShadowSize`): in
+  the Vulkan renderer (`port_3d_renderer = 1`, the default) the frame is CPU and GPU back to back — the Vulkan shot
+  is build 0.4-0.6 + record 0.3-0.5 + a **3.5-4.3 ms wait** on `vkQueueWaitIdle`, and the GL caster walks around it add
+  near shadow 0.5-0.65 + models 0.3 ms — so ~5.3-5.4 ms a frame against the 6.94 ms of a 144 Hz refresh, with
+  **8.9 frames/s over it** at 2560×1440 while walking. GPU stages: shadow 1.24-1.30 (the near cascade, redrawn every
+  frame: 38 % of the GPU frame), sky+world 1.47-1.84, models 0.24-0.30, post 0.25-0.32, copy 0.07 ms. The near
+  cascade's desktop map is now **4096** (1.56 cm a texel, was 8192 / 0.78 cm; `REG2_3D_NEARSHADOWSIZE=8192` restores
+  it, Android keeps 1024): over-budget frames 8.9 → 3.9-5.4 per second, present p95 6.79 → 6.44 ms. Throttling the
+  near redraw (a caster-only change waiting one frame) was tried and is **worse** — the uneven GPU work makes the
+  tail longer (walking 9.3 → 10.4 frames/s over the budget, idle 4.7 → 10.4) — so the near cascade stays a
+  per-frame draw;
 - **renderer pass optimisation (turn 386)**: the frame's CPU time is the GL driver's draw-issue cost (`[prof]`
   pass times), so the per-batch state is gone and redundant cascade work is skipped:
   - **one packed world VBO** ([world3d.cpp](../port/3D/world3d.cpp)): the level's vertices live in a single
