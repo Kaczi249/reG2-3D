@@ -2083,3 +2083,16 @@ below the belt; the 12 mm margin is the dome's bulge between two rows (6 mm stil
 **Measured.** 036: trim 0.50/0.50/0.21/0.21 → **0.83/0.83/0.58/0.58**, see-through 22/23/16/16 → **6/7/2/2**; fleet
 `--insides` 0.820 → 0.828, see-through 157 → 97, paint cells unchanged; `--intersect` 0, `--overlaps` 4; one model
 rebuilt (the branch is the hypercar's only), 9 096 → 11 200 tris, `--slivers` +52.
+
+## Turn 929 — the gang emblems line up with their respect bars in the NEW HUD
+
+- **Date:** 2026-12-26
+- **Area:** frontend
+- **Files:** `port/src/hud_sa.cpp`, `docs-3d/README-3D.md`
+- **Verified:** hidden bil run, NEW HUD (`port_hud_style = 1`), 2560×1440: emblem centre vs tube centre 9 px below → −1 / 0 / −1 px (rows 1/2/3), gap emblem → tube outline 7–12 px (classic HUD measured the same day: 12 px, icon centred on the tube at 42.5/42.5); `tools/build3d.sh --target gta2` green; classic HUD path untouched (`DrawGangRespectSa` is NEW-only)
+
+**Problem.** The user: "możesz lepiej wypozycjonować ikony gangów przy paskach respektu?" (NEW HUD) — the gang emblems hung below their bars: a screenshot measurement showed their centres 9 px under the tube's midline.
+
+**Fix.** `DrawGangRespectSa` (`port/src/hud_sa.cpp`): the emblem's y is `rowTop + kGangBarTop + kGangBarHeight * 0.5f` instead of `rowTop + kGangRow * 0.5f` — centred on the tube (as the classic HUD draws emblem and tube at the same y, `ypos + 2`), not on the row that also counts the dashes under the tube.
+
+**Measured.** Before: row 1 icon centre (59.0, 59.5) vs tube centre y 50.5, row 2 (60.5, 129.5) vs 120.0, row 3 (58.0, 197) vs 189.0 — 9 px low. After: (59.0, 49.5), (60.5, 120.0), (58.0, 188.0) — within 1 px; emblem-to-tube gap 7–12 px (the Z's art is widest); classic HUD unchanged. Evidence: `hud_gang_before_after.png`.

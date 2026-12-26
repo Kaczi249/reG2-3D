@@ -6587,7 +6587,9 @@ corner (`MakeCornerCanvas`: `UI_X(0)`/`UI_Y(0)` plus the layout), 21 px apart fr
 
 - the gang's own emblem (`user_6` sprite 64..70 by `mArrowColour`), then a 62x9 tube in the gang's colour (black
   outline, body, highlight and shadow bands; the colour is the brightest pixel of the gang's `user_6` block sprite
-  71..77);
+  71..77). The emblem (16 px, centred at x 18) is **centred on the tube's own midline** — `rowTop + kGangBarTop +
+  kGangBarHeight / 2`, turn 929 — as the classic HUD draws both at the same y (`ypos + 2`); before, it was centred
+  on the row, which includes the dashes under the tube, and hung 3 layout px below the bar;
 - the respect scale is the original's: respect runs -100..100 and a block is lit every **20** either side of the
   **always-lit centre block** — 4 blocks right (20, 40, 60, 80) for positive respect, 4 left for negative — at a
   4.4 px pitch (the classic 5 px at 62/71); unlit positions keep a rib;
@@ -9467,3 +9469,15 @@ the sun's own ghosts added nothing; all of it is gone and the frame pays for non
   `pedpose.py jump` / `vault` strips and the clearance table re-rendered (vault min_y 0.196 at t 0.65, 0.224 at 0.50;
   `+0.25` lift = 0.446 over the road at the hang); `tools/build3d.sh --target gta2` green. TPP stills over the car
   show the body above the roof through the crossing and landing past it.
+
+## Turn 929 — the gang emblems line up with their respect bars in the NEW HUD
+
+- `DrawGangRespectSa` (`port/src/hud_sa.cpp`): the emblem's y was `rowTop + kGangRow * 0.5f` (the row's middle,
+  which counts the mission dashes under the tube as part of the row), so it sat 3 layout px below the tube's
+  midline; it is now `rowTop + kGangBarTop + kGangBarHeight * 0.5f` — the tube's own centre, the same relation the
+  classic HUD has (`Hud_GangRespectBars::DrawGangRespectBars` draws the emblem and the tube at the same `ypos + 2`).
+  Nothing else moved: the 16 px glove, x 18, the 62x9 tube from x 29, the 21 px rows from y 8.
+- **Measured** (hidden bil run, NEW, 2560×1440, UI scale 3.3): before, the emblems' centres were 9 px below the
+  tubes' centres (row 1 icon (59.0, 59.5) against tube y 50.5; row 2 (60.5, 129.5) against 120.0; row 3 (58.0, 197)
+  against 189.0); after, −1 / 0 / −1 px. Gap from an emblem's right pixel to the tube's outline 7–12 px (the Z is
+  the widest emblem), the classic HUD's 12 px.

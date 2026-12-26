@@ -78,6 +78,9 @@ const f32 kPowerUpPitch = 11.5f;
 // The gang respect bars, pinned to the screen's top left corner like the classic ones: one row per gang with the
 // gang's emblem and a tube 62x9 in the gang's colour. The classic layout is 71 wide with the blocks every 5 px; here
 // the same proportions at 62/71: a block every 4.4 px (each block 20 respect), the sign badge 8.6 px in each end.
+// Turn 929: the emblem is centred on the tube's own midline (kGangBarTop + kGangBarHeight / 2), not on the row — the
+// classic HUD draws the emblem and the tube at the same y (DrawFigure ypos + 2 for both), and centring on the row
+// (which includes the dashes under the tube) left the emblem hanging three pixels below the bar.
 const f32 kGangLeft = 10.0f;
 const f32 kGangTop = 8.0f;
 const f32 kGangRow = 21.0f;
@@ -633,8 +636,8 @@ void DrawGangRespectSa()
         }
         const s32 respect = pGang->GetRespectForPlayer(playerIdx);
         const GangColours& gc = sGangColours[colourIdx];
-        DrawSprite(corner, static_cast<s16>(colourIdx + 64), kGangLeft + kGangIcon * 0.5f, rowTop + kGangRow * 0.5f, kGangIcon,
-                   palette_types_enum::sprites_2, 0);
+        DrawSprite(corner, static_cast<s16>(colourIdx + 64), kGangLeft + kGangIcon * 0.5f,
+                   rowTop + kGangBarTop + kGangBarHeight * 0.5f, kGangIcon, palette_types_enum::sprites_2, 0);
 
         const f32 left = kGangBarLeft, right = left + kGangBarWidth;
         const f32 top = rowTop + kGangBarTop, bottom = top + kGangBarHeight;
