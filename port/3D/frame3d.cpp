@@ -10214,6 +10214,9 @@ static void UpdateAdaptiveRenderScale()
 // Turn 910: the sprite prepare ahead of the draw — every car in the level's pool, with the sprite texture the draw
 // will look up for it (HideSprite's GetSpriteTexture), queued for the prepare thread. A car is in the pool from its
 // spawn, usually off screen, so its entry is ready before it enters the view.
+// Turn 912: with the car's sheet layout too — the plan size of its car table entry and its model's top, the same
+// numbers the models pass hands CarSheetTexture — so the worker resamples the car's sheet as well and the frame that
+// first draws the car (4-6.5 ms of Lanczos at 4x, half a frame) only uploads it.
 void PrepareCarSprites()
 {
     if (!gTextureCache_15D8 || !gCar_BC_Pool)
@@ -10230,10 +10233,28 @@ void PrepareCarSprites()
         const STexture* pTexture = gTextureCache_15D8->GetSpriteTexture(pCarSprite->mSpriteTypeEnum,
                                                                        pCarSprite->mTypeSpriteIdx,
                                                                        pCarSprite->mPaletteType, pCarSprite->mRemap);
-        if (pTexture)
+        if (!pTexture)
         {
-            PortModels3DDraw::RequestPrepare(pTexture, true);
+            continue;
         }
+        float planW = 0.0f, planH = 0.0f;
+        ReadCarPlan(pCar, &planW, &planH);
+        float modelTop = 0.0f;
+        if (const int model = PortModels3D::FindCar(pCar->mCarInfoIdx); model >= 0)
+        {
+            if (const PortModels3D::Model* pModel = PortModels3D::Get(model))
+            {
+                for (size_t m = 0; m < pModel->mMeshes.size(); m++)
+                {
+                    if (pModel->mMeshes[m].mMax[1] > modelTop)
+                    {
+                        modelTop = pModel->mMeshes[m].mMax[1];
+                    }
+                }
+            }
+        }
+        const float sheetTop = planW > 0.0f && modelTop > planW ? planW : modelTop;
+        PortModels3DDraw::RequestPrepare(pTexture, true, planW, planH, sheetTop);
     }
 }
 
@@ -11770,9 +11791,16 @@ void PresentTpp()
                                      floorf(focus.mY / snap) * snap + snap * 0.5f,
                                      floorf(focus.mZ / snap) * snap + snap * 0.5f};
     const PortPass3D::Sun farSun = PortPass3D::EffectiveSun();
-    const bool farSunMoved = fabsf(farSun.mToSun.mX - sFarSun.mX) + fabsf(farSun.mToSun.mY - sFarSun.mY) +
-                                 fabsf(farSun.mToSun.mZ - sFarSun.mZ) >
-                             0.002f;
+    const float farSunDrift = fabsf(farSun.mToSun.mX - sFarSun.mX) + fabsf(farSun.mToSun.mY - sFarSun.mY) +
+                              fabsf(farSun.mToSun.mZ - sFarSun.mZ);
+    // Turn 912: the day clock moves the sun 0.5 deg/s, so the 0.002 drift came up about five times a second and
+    // redrew the whole far map each time (2.4 ms of the frame, with the sun's mesh walk) with nothing else changed.
+    // A sun-only change now waits for the lag; a big jump or any other change goes at once. The Vulkan far map
+    // throttles the same way (vk3d.cpp kFarSunLagNs).
+    static Uint64 sFarDrawnNs;
+    const Uint64 farNowNs = SDL_GetTicksNS();
+    const bool farSunMoved = farSunDrift > 0.002f &&
+                             (farSunDrift > 0.05f || farNowNs - sFarDrawnNs >= 500000000ull);
     const bool shadowsOn = !getenv("REG2_3D_NOSHADOWS") && PortPass3D::SunShadowsEnabled();
     const float farExtent = PortPass3D::ShadowExtent();
     const unsigned int farWorld = PortWorld3D::ShadowVersion();
@@ -11813,6 +11841,7 @@ void PresentTpp()
         sFarExtent = farExtent;
         sFarWorld = farWorld;
         sFarValid = true;
+        sFarDrawnNs = farNowNs;
     }
     // The near cascade: the same sun into a 32-cell box around the character, on a map of its own — the far box
     // leaves each shadow texel 6.8 cm wide, which is why 3D shadows read soft next to the top-down view's 1 cm.

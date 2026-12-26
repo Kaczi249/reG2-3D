@@ -1559,7 +1559,12 @@ struct ShotShadowCache
     // way, so the far key checks the same drift against this stored basis.
     bool mFarBasisValid = false;
     float mFarBasis[3] = {};
+    // Turn 912: when the far map was last drawn, for the sun-drift throttle (the day clock moves the sun every frame).
+    unsigned long long mFarDrawnNs = 0;
 };
+// Turn 912: how long the far map may lag a sun-only move behind the day clock (the sun moves 0.5 deg/s on the
+// 12-minute day: 0.25 deg over this lag, a couple of the far map's 6.8 cm texels at a shadow's tip).
+const unsigned long long kFarSunLagNs = 500000000ull;
 ShotShadowCache sShadowCache;
 
 void DestroyShadowCache()
@@ -3953,7 +3958,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 drift += fabsf(pFarRows[11 * 4 + c] - sShadowCache.mFarBasis[c]);
             }
-            farSunDrifted = drift > 0.002f;
+            // Turn 912: the day clock moves the sun 0.5 deg/s, so the 0.002 drift came up about five times a second
+            // and redrew the whole far map each time — compose 4.4 -> 7.5 ms at 1440p, a missed refresh with
+            // nothing else changed. A sun-only change now waits for the lag (a big jump still goes at once).
+            const unsigned long long farNowNs = static_cast<unsigned long long>(SDL_GetTicksNS());
+            const bool sunDue = drift > 0.05f || farNowNs - sShadowCache.mFarDrawnNs >= kFarSunLagNs;
+            farSunDrifted = drift > 0.002f && sunDue;
         }
         if (params.mShadowOnly)
         {
@@ -6381,6 +6391,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 sShadowCache.mFarBasis[c] = params.mFrame[11][c];
             }
             sShadowCache.mFarBasisValid = true;
+            sShadowCache.mFarDrawnNs = static_cast<unsigned long long>(SDL_GetTicksNS());
         }
         if (drawNear && o.mNearImage)
         {

@@ -450,7 +450,10 @@ void ResetLevel();
 
 // Turn 910: queues a sprite the draw has not seen yet for the prepare thread (its paint analysis, strips and livery),
 // so the first frame that draws it pays no analysis. Main thread only; a key already in the cache is ignored.
-void RequestPrepare(const void* pKey, bool carPaint);
+// Turn 912: when the car's sheet layout is known (plan size in cells and the model's top, as the models pass gives
+// CarSheetTexture), the worker also resamples the car's sheet at the 2x and 4x tiers, so the frame that meets a new
+// car only uploads it. Zero leaves the sheet build to the draw, as before.
+void RequestPrepare(const void* pKey, bool carPaint, float planW = 0.0f, float planH = 0.0f, float sheetTop = 0.0f);
 
 void Shutdown();
 } // namespace PortModels3DDraw

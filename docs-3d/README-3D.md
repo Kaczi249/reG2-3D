@@ -2859,6 +2859,23 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   the body first — so `LogLine` now queues the formatted line for a writer thread (same thread joined at exit); stderr
   still gets it at once. (The queue, mutex and condition variable are heap-allocated so an exit cannot destroy a signal
   a thread still waits on.)
+- **the car's sheet is resampled off the frame too (turn 912)** ([models3d_draw.cpp](../port/3D/models3d_draw.cpp)
+  `PreparedSheet` / `TakePreparedSheet`, [frame3d.cpp](../port/3D/frame3d.cpp) `PrepareCarSprites`): the sprite entry
+  was prepared off the frame since turn 910, but the sheet `CarSheetTexture` builds from it (`BuildCarSheet`: a Lanczos
+  resample of the whole sprite, 0.8-2.3 ms at 2x, 3-6.5 ms at 4x) still ran in the models pass on the first frame that
+  drew the car close — half a 144 Hz frame, a dropped refresh for every new colour the traffic brought. The worker now
+  builds the sheet's pixels at the 2x and 4x tiers right after the entry, from the car's plan size (`ReadCarPlan`) and
+  its model's top — the two numbers `CarSheetTexture` is given; `UploadCarSheet` takes the finished pixels and only
+  uploads them (glTexImage2D + mipmap, 0.2-0.3 ms). The prepared sheets live in a map keyed by the sprite beside the
+  prepared entry (bounded to 48 keys, oldest dropped), so a pool car the view never draws cannot push the sheets out of
+  the keys that are drawn; `REG2_3D_CARSHEETDBG=1` prints `[carsheet] build … (prepared)` for a taken sheet;
+- **the far shadow map waits for the sun (turn 912)** ([frame3d.cpp](../port/3D/frame3d.cpp) `farSunMoved`,
+  [vk3d.cpp](../port/3D/vk3d.cpp) `kFarSunLagNs`): the day clock moves the sun 0.5°/s (the 12-minute day), so the
+  0.002 drift the far cascade is keyed by came up **about five times a second** — the whole 8192² far map (world plus
+  every model, 2.4 ms; Vulkan compose 4.4 → 7.5 ms) redrawn with nothing else changing, a dropped frame every 0.2 s
+  even standing still. A sun-only change now waits at most 500 ms of lag (0.25°, a couple of the far map's 6.8 cm
+  texels at a shadow's tip); a big jump (> 0.05) or any box/extent/world change still redraws at once. Both renderers
+  key the same way (the Vulkan shot cache's `mFarDrawnNs` against the GL path's `sFarDrawnNs`);
 - **renderer pass optimisation (turn 386)**: the frame's CPU time is the GL driver's draw-issue cost (`[prof]`
   pass times), so the per-batch state is gone and redundant cascade work is skipped:
   - **one packed world VBO** ([world3d.cpp](../port/3D/world3d.cpp)): the level's vertices live in a single
