@@ -1741,9 +1741,25 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
 
     // The sky behind the fog: its own day/night curve, kept close to neutral so it belongs to the same picture as
     // an ambient-lit street.
+    // Turn 968: the night sky carries the city glow of the concept art. The Anywhere City street's night sky
+    // (Artwork-AnywhereCity-GTA2, the same street on the Sketch-Sheet) is a warm violet #291F27 — linear
+    // 0.022 / 0.014 / 0.020: red and blue equal, green two thirds — and the dusk-race render's sky is magenta
+    // #55243D: both a city's light pollution (sodium lamps and lit windows on a dark sky), not the cold navy the
+    // curve had (0.030 0.038 0.060: green above red, blue twice the red, a night-sky colour from a dark place).
+    // The new colour keeps the old luminance (0.0427) so the weather palette's dayness scale, the fog's brightness
+    // and the moon's disc do not move — only the hue is the city's. REG2_3D_NIGHTSKY=0 returns the old navy for an
+    // A/B.
+    static const bool sNightGlow = [] {
+        const char* pSwitch = getenv("REG2_3D_NIGHTSKY");
+        return !(pSwitch && *pSwitch && *pSwitch == '0');
+    }();
     const PortPass3D::Vec3 daySky = {0.46f, 0.53f, 0.64f};
     const PortPass3D::Vec3 duskSky = {0.34f, 0.25f, 0.20f};
-    const PortPass3D::Vec3 nightSky = {0.030f, 0.038f, 0.060f};
+    PortPass3D::Vec3 nightSky = {0.050f, 0.031f, 0.046f};
+    if (!sNightGlow)
+    {
+        nightSky = {0.030f, 0.038f, 0.060f};
+    }
     sun.mSky = {nightSky.mX + (daySky.mX - nightSky.mX) * day,
                 nightSky.mY + (daySky.mY - nightSky.mY) * day,
                 nightSky.mZ + (daySky.mZ - nightSky.mZ) * day};

@@ -3491,3 +3491,34 @@ grilles with it (measured: 963 such pixels over 56 sprites, 221 of them the Rumb
 triangles each (whitewall 2 quads × 10 sides per wheel + the 10-quad cap fan and 10-quad cap edge on 4 wheels),
 fleet 546 334 → **549 934** tri, `--slivers` 17 665 unchanged, no new crossings/overlaps/doubles; 051 6 834 →
 7 034 tri (chrome 188 → 388). Plan, doors, `--insides` and `--intersect` unchanged.
+
+## Turn 968 — the night sky takes the concept art's city glow (violet, not navy) and the night clouds follow the sky's hue
+
+- **Date:** 2026-12-27
+- **Area:** renderer
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/shader/sky.frag.glsl`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** hidden runs (bil, `tp 192.5 54.5`, TPP, hour 22, `REG2_3D_WEATHER=clear` settled 4.5 s, sky band 60..300 × 300..1300, mean RGB): clear night `15.1/18.4/25.6` → **23.4/17.7/22.6**, median `#0E1118` → **`#131015`** (R/B 0.58 → 0.90, G/B 0.71 → 0.78); overcast night `15.5/16.5/19.2` → **18.7/14.5/16.0**; A/B with `REG2_3D_NIGHTSKY=0` at the same camera reproduces the old picture (median `#0E1118`, mean `15.1/18.4/25.6`); noon and dusk means unchanged (`104.3/112.3/102.5` and `112.7/91.2/67.6`); screenshots looked at (clear/overcast/fog night, dusk, noon); build clean (the sky SPIR-V regenerated)
+
+**Problem.** The 56 artwork files show a night city on three screens — the Anywhere City street (also on the lower
+strip of the Sketch-Sheet) and the dusk-race render. Their night is lit by a city: the sky is a warm violet
+(`#291F27` — linear 0.022/0.014/0.020, red and blue equal, green two thirds) or magenta (`#55243D`), the sky
+light-polluted by the sodium lamps and windows. The 3D view's night sky was the cold navy of a dark place:
+`SunForState`'s `nightSky` = `0.030 0.038 0.060` (green above red, blue twice the red), and `sky.frag.glsl`'s night
+cloud palette mixed the horizon with a fixed cold blue `(0.16, 0.20, 0.30)` so the clouds stayed navy whatever hue
+the sky had. Measured at the night street: the clear night sky median `#0E1118` (R/B 0.58), clouds a bluer grey.
+
+**Fix.**
+- `frame3d.cpp` `SunForState`: the clock's night sky `nightSky` `0.030 0.038 0.060` → **`0.050 0.031 0.046`** — the
+  art's violet at the old luminance (0.0427), so the weather palette's dayness scale, the fog's brightness and the
+  moon's disc do not move; the clock colour is what `WeatherSky()` tints the dome, the fog's `uSkyColour`, the
+  water's sky reflection and the moon's glow with, so the whole night sky picks the hue up. `REG2_3D_NIGHTSKY=0`
+  returns the old navy for an A/B (read once at startup).
+- `sky.frag.glsl`: `nightLit` = `mix(uHorizon * 1.10, nightHue * 0.199, 0.55)` with `nightHue = uHorizon / luma`
+  — the dark half of a night cloud now takes the horizon's own hue at the luminance of the old fixed blue
+  (0.199), so the clouds follow the city glow instead of staying navy.
+
+**Measured.** Clear night sky median `#0E1118` → **`#131015`** (mean `15.1/18.4/25.6` → `23.4/17.7/22.6`): the
+art's ratio is R/B 1.05, G/B 0.79 — now 0.90 / 0.78 (was 0.58 / 0.71). Overcast night `15.5/16.5/19.2` →
+`18.7/14.5/16.0`. Noon (`104.3/112.3/102.5`) and dusk (`112.7/91.2/67.6`) unchanged in brightness.
+Still open for the art's city: the wet-road mirror under sodium lamps is the weather's own wet state (already
+present after rain); the art's green-lit doorway has no neon of that hue in bil's map data.
