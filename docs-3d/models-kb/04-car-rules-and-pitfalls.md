@@ -163,6 +163,15 @@ Cost +94 tris a bar (t874).
   cabin shell's trim loops and guard use `SHELL_MIN_SPAN = 0.02`, never a share of the body length — a
   `length * 0.05` guard skipped the Land Roamers' whole cabin shell (their doorway is 6 cm long, 3.9 cm of it with
   the cabin's top clear of the belt).
+- **The belt band over a doorway is trim, and the cabin's foot is not warped (t948).** The tub's top skin inboard
+  of the lid's edge inside a doorway is `TRIM` (the cabin floor), the cabin's skirt (band -1, `|n.x| > 0.2`) and its
+  end caps below the belt are `TRIM` — but they only agree if their trim/paint boundaries fall on the *same* ring:
+  the cabin loft is warped by the windscreen bow and the tub is not, so the cabin's warp is made y-aware
+  (`cabin_bow_warp(x, y, z)`: 0 below the belt) and `loft()`/`loft_dome()` pass the vertex's y to a 3-argument
+  warp (and `loft_sheet_warp` the wall's y, so the panes agree). Also `with_stations` moves a station within
+  0.1 mm onto a requested door edge instead of skipping it — the tub skipping a ring the cabin inserted left the
+  two door rings 0.07 mm apart and the deck's paint quad and the skirt's trim quad crossed there. Canopy shapes
+  (hypercar, bubble) are excluded: under a warped dome the darkening gave nothing back and cut the dome's skirt.
 - **A shell's ceiling must reach the doorway's top edge (t937):** every body's shell ceiling follows the body's own
   top line per z (`top_at`), never one flat height under the doorway — the Tank's 0.88-of-the-hull cap and the
   beetle's belt-height ceiling each left the doorway's last row see-through. On the beetle the door is cut on face

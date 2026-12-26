@@ -223,10 +223,17 @@ log). The numbering is the original one: other entries refer to these numbers.
       doorway that starts on the cowl and across the belt gap where the cabin's skirt starts above the tub's door
       part). Fleet on the same models: **0.950 trim, 245 paint cells, 99 see-through, 93/165 doors >= 0.95** — the
       old rectangle read 0.848 / 1 077 / 99 / 29. With the Land Roamers' shell (t933) 0.955 / 67 see-through.
-      Still open: the **belt strip** — the 2 cm of body skin (the cabin's skirt band -1, `car_paint`) that stays
-      behind when the door swings (it is not part of the door's own outline, so `--insides` no longer counts it);
-      and the tub's deck seen inboard above the tub shell's ceiling; the t928 recipe (dark skirt + dark deck on the
-      *warped* z) gave 0.989 trim at 2-4 `--intersect` pairs per car.
+      **closed in t948** — the belt strip: over a doorway the tub's deck inboard of the lid's edge is trim, the
+      cabin's skirt (band -1) is trim, the cabin's end caps below the belt are trim, and the cabin's foot below the
+      belt is no longer warped by the screen (`cabin_bow_warp`), so the two lofts' trim boundaries sit on the same
+      ring; `with_stations` moves a station within 0.1 mm onto the door edge so the tub's and the cabin's door
+      rings agree. `--insides` 0.9584 → **0.9904** trim, paint 245 → **21**, doors at >= 0.95 127 → **155/165**,
+      `--intersect` 0. Open: 4 new see-through cells on 040 (the unwarped skirt no longer covers the doorway's
+      front edge where the cabin shell's end was trimmed) and the canopy shapes (036/046) are excluded from the
+      belt rule (their roadway already backs on the dome's own inside).
+       (h) **from t948**: the **canopy** bodies (036 Schmidt, 046 Stinger) still have the belt band as paint/sliver
+      — their doorways look onto the dome's dark inside but the belt row is untouched; the deck/skirt darkening
+      under a warped dome gave no trim cell back (4 pairs on the Stinger).
        (g) **closed in t937** — the Tank's and the Big Bug's shell ceilings reach the doorway's own top edge: the
       Tank's flat 0.88-of-hull cap → `top_at` on `hull_top_y(z)`, the beetle's belt-height ceiling → the first dome
       ring above it. 054 0.833 → 1.000 (16 → 0 see-through), 038 0.870 → 0.978 (10 → 0), fleet `--insides`
@@ -2724,3 +2731,46 @@ Copied the restored GLBs into `release/release-linux/assets/models/peds/`.
 
 **Measured.** Before (t942 scan GLBs): 50 618 tris, 9 mats, no jacket. After: 60 989 tris, 106 mats, player in the
 leather jacket in game.
+
+## Turn 948 — the belt strip: the deck and the cabin's skirt over a doorway are dark, and the cabin's foot is no longer warped
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_*.glb` (42 rebuilt)
+- **Verified:** clean fleet (HEAD-built vs patched, same builder otherwise): `--insides` 0.9584 → **0.9904** trim, 245 → **21** paint cells, 41 → 45 see-through, doors at >= 0.95 127 → **155/165**; `--intersect` 0 (both), `--overlaps` 0, `--doubles` 0, `--doors` clean, `--slivers` 18 851 → **18 757**, triangles 549 632 (equal), vertices 470 495 → 472 494; carcheck 83 cars 0 flagged (plan 0.9574, min 0.9048); `test_build_car.py` 40 ok
+
+**Problem.** Open item 43 P8a — the last strip of the doorway: through an open door the last row above the tub's
+interior shell showed the **deck** (body paint) and the **cabin's skirt** (band -1, paint), not trim. 245 of the
+fleet's 6 878 doorway cells were body paint (20 cars: 010/012/016/018/028/029/050/051/056 16 cells each, 032 18, 001
+10, 083 12, 037 10, 035/053/071 8, 005 4, 031/040 2). t903 refused the change because darkening the deck alone cut
+the cabin's skirt (which dives through the deck at the lid edge: 130 pairs on the A-Type) and t928's recipe (both
+dark, tested on the warped z) left 2-4 `--intersect` pairs per car: the cabin loft is warped by the windscreen bow
+and the tub is not, so their door rings and their trim/paint boundaries never lined up.
+
+**Fix.** `build_car.py`:
+- **the deck**: `tub_material` — the tub's top skin inboard of the lid's edge (`|x| <= tub_half * tub_top_scale`)
+  inside a doorway is `TRIM` (it is the cabin floor), the outboard shoulder stays the door as before;
+- **the skirt**: `cabin_material` (glass_panels) — band -1 with `|n.x| > 0.2` (the wall and its under-turn) inside a
+  doorway is `TRIM`;
+- **the cabin's end caps** (`cabin_cap_material`, the loft's `cap_material_of`): below the belt inside a doorway
+  `TRIM` (the caps are buried in the tub; at the doorway's front the opening looks onto one);
+- **the warp**: `cabin_bow_warp(x, y, z)` — the bow below the belt is 0 (the skirt follows the unwarped tub);
+  `loft()` and `loft_dome()` now pass the vertex's own y to a warp taking three arguments (`warp_z(x, z, y)`), and
+  `loft_sheet_warp` passes the wall's y at the sampled column so a pane laid on a y-aware-warped loft agrees with
+  it;
+- **`with_stations`**: a station already standing within 0.1 mm of a requested z is *moved* onto it instead of being
+  skipped — the tub skipped a door ring the cabin inserted on the T-Rex, leaving the two rings 0.07 mm apart and the
+  deck's paint quad and the skirt's trim quad cutting each other there (2 pairs);
+- the canopy shapes (`shape` hypercar / bubble) keep their old deck and skirt: under a warped dome the darkening
+  gave back no trim cell while cutting the dome's skirt with the deck's edge (4 pairs on the Stinger).
+- `audit_car_models.py` unchanged.
+
+**Measured.** Per car (`--insides`, before → after): 010 0.906 → 1.000, 012 0.875 → 1.000, 016 0.830 → 1.000, 018
+0.905 → 1.000, 028 0.897 → 1.000, 029 0.833 → 1.000, 050/051 0.902 → 1.000, 053 0.905 → 1.000, 056 0.900 → 1.000,
+071 0.905 → 1.000, 005 0.943 → 1.000, 031 0.974 → 1.000, 035 0.907 → 1.000, 037 0.886 → 1.000, 083 0.841 → 0.977,
+032 0.877 → 0.959, 001 0.814 → 0.930 (its 6 see-through stay: the deck behind the belt). Regressions: 040 0.971 →
+0.944 — the unwarped skirt no longer covers the doorway's front edge at 4 sampled cells (was covered only by the
+warped skirt): 0 → 4 see-through. Fleet: **155/165** doors at >= 0.95 (was 127), paint cells **21** (was 245),
+see-through 41 → 45. Geometry is otherwise identical (42 models differ, the same triangle count on every one; the
++2 000 vertices are the glTF splits where the dark faces meet paint). No crossing, overlap, double, sliver or door
+regression; `--slivers` fell 94. Plan IoU unchanged.

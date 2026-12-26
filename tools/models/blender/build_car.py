@@ -990,7 +990,13 @@ def with_stations(stations, extra_z):
     (half width, floor, top): a door has to be cut on the station lines or its faces would carry the body past it."""
     out = list(stations)
     for z in sorted(set(round(float(v), 6) for v in extra_z)):
-        if any(abs(z - s[0]) < 1e-4 for s in out):
+        near = next((i for i, s in enumerate(out) if abs(z - s[0]) < 1e-4), None)
+        if near is not None:
+            # A station already standing within 0.1 mm of the requested z is moved onto it: the tub and the cabin
+            # are both given the door edges, and one loft skipping a ring the other inserted left their door rings
+            # 0.07 mm apart — the deck's paint quad ended on the tub's ring and the skirt's trim quad began on the
+            # cabin's, cutting each other there (the T-Rex's front door, turn 947).
+            out[near] = (z, out[near][1], out[near][2], out[near][3])
             continue
         lo = max((s for s in out if s[0] < z), key=lambda s: s[0], default=None)
         hi = min((s for s in out if s[0] > z), key=lambda s: s[0], default=None)
@@ -2142,6 +2148,12 @@ def loft_sheet_warp(stations, section_of, warp, x, z):
     further back than the paint facet under them and the wider screens of turn 411 cut through their own lid."""
     if warp is None:
         return 0.0
+    code = getattr(warp, "__code__", None)
+    y_aware = code is not None and code.co_argcount >= 3
+
+    def at(xx, yy):
+        return warp(xx, z, yy) if y_aware else warp(xx, z)
+
     ax = abs(x)
     pts = wall_polyline(stations, section_of, z)
     prev = pts[-1]
@@ -2150,9 +2162,11 @@ def loft_sheet_warp(stations, section_of, warp, x, z):
         if lo - 1e-9 <= ax <= hi + 1e-9:
             span = hi - lo
             t = (ax - lo) / span if span > 1e-9 else 0.0
-            return lerp(warp(math.copysign(lo, x), z), warp(math.copysign(hi, x), z), t)
+            y_lo, y_hi = (prev[1], cur[1]) if cur[0] >= prev[0] else (cur[1], prev[1])
+            return lerp(at(math.copysign(lo, x), lerp(y_lo, y_hi, t)),
+                        at(math.copysign(hi, x), lerp(y_lo, y_hi, t)), t)
         prev = cur
-    return warp(x, z)
+    return at(x, wall_y_at(pts, x))
 
 
 def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
@@ -2553,6 +2567,10 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
         return -1
 
     stations = arch_stations(stations, arches)
+    # A warp that takes the vertex's own height (`warp_z(x, z, y)`) as well as the plain `warp_z(x, z)`: the cabin's
+    # skirt below the belt follows the unwarped tub instead of being bowed with the windscreen (turn 947).
+    _wcode = getattr(warp_z, "__code__", None) if warp_z else None
+    _w3 = _wcode is not None and _wcode.co_argcount >= 3
     rings = []
     used = []
 
@@ -2576,7 +2594,8 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
                                       arc=(TUB_ARC if barrel else 6),
                                       extra_levels=extra_levels, barrel=barrel, crown=crown, bulge=bulge)
         rings.append((z, y_top, section,
-                      [V((p[0], p[1], z + (warp_z(p[0], z) if warp_z else 0.0))) for p, _n, _t in section],
+                      [V((p[0], p[1], z + (warp_z(p[0], z, p[1]) if _w3 else warp_z(p[0], z) if warp_z else 0.0)))
+                       for p, _n, _t in section],
                       band_levels(y_bottom, y_top)))
     for i in range(len(rings) - 1):
         z0, _top0, sec0, vs0, lv0 = rings[i]
@@ -6013,6 +6032,8 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
         return -1
 
     stations = arch_stations(stations, arches)
+    _wcode = getattr(warp_z, "__code__", None) if warp_z else None
+    _w3 = _wcode is not None and _wcode.co_argcount >= 3
     rings = []
     for z, half, y_bottom, y_top, top_scale in stations:
         if arches:
@@ -6026,7 +6047,8 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
             section = rounded_section(half, y_bottom, y_top, radius, top_scale, arc=8)
         cx = offset_x if centre_of is None else centre_of(z)
         rings.append((z, section,
-                      [V((p[0] + cx, p[1], z + (warp_z(p[0] + cx, z) if warp_z else 0.0)))
+                      [V((p[0] + cx, p[1],
+                          z + (warp_z(p[0] + cx, z, p[1]) if _w3 else warp_z(p[0] + cx, z) if warp_z else 0.0)))
                        for p, _n, _t in section],
                       band_levels(y_bottom, y_top), cx))
     for i in range(len(rings) - 1):
@@ -6907,8 +6929,12 @@ def build_threebox():
     # the deck (`tub_material`), and that shoulder band was left as body paint — it stayed behind, painted, when
     # the door swung open (turn 903).
     _side_spans = [sp for sp in DOORS if sp.get("side") and not sp.get("rear")]
+    # A canopy body (the hypercar's teardrop, the Stinger's bubble) is one arch over a warped loft: its doorway
+    # already looks onto the canopy's own dark inside, and darkening the deck under a warped dome gave no trim
+    # cell back while cutting the dome's skirt with the deck's edge (4 pairs on the Stinger, turn 947).
+    _belt_dark = shape not in ("hypercar", "bubble")
     _deck_z = ((min(sp["z0"] for sp in _side_spans) - 0.004, max(sp["z1"] for sp in _side_spans) + 0.004)
-               if _side_spans else None)
+               if (_side_spans and _belt_dark) else None)
 
     def tub_material(z, y, n, band, x=0.0):
         if y <= base + (belt - base) * 0.10:
@@ -6920,13 +6946,16 @@ def build_threebox():
             return PAINT
         # The tub's top skin over a doorway: outboard of the lid's edge (where the cabin's wall starts) it is the
         # shoulder — the top of the door, which stayed behind as paint when the door opened (turn 903). Inboard of
-        # the lid's edge the deck stays paint: it is the floor the cabin stands on, and painting it dark crossed the
-        # cabin's own skirt (car_paint/car_trim on the deck's shoulder quads, 130 pairs on the A-Type).
-        if _deck_z is not None and n.y > 0.5 and _deck_z[0] < z < _deck_z[1] \
-                and abs(x) > tub_half(z) * tub_top_scale:
+        # the lid's edge it is the floor the cabin stands on: through the open door it is the cabin floor, so it is
+        # trim there (turn 947). Painting it dark alone crossed the cabin's skirt, which dives through the deck at
+        # the lid edge (130 pairs on the A-Type, turn 903) — the skirt is trim in a doorway too, and its foot below
+        # the belt is no longer warped by the screen, so the two lofts' trim boundaries sit on the same ring.
+        if _deck_z is not None and n.y > 0.5 and _deck_z[0] < z < _deck_z[1]:
             span = door_at(1.0 if x > 0.0 else -1.0, z)
             if span is not None:
-                return DOOR_FIRST + span["index"]
+                if abs(x) > tub_half(z) * tub_top_scale:
+                    return DOOR_FIRST + span["index"]
+                return TRIM
         return PAINT
 
     # A little crown over the bonnet and the boot (and the roof, below): the sprite draws the paint bright down the
@@ -7259,6 +7288,21 @@ def build_threebox():
     # quartic carried on past its measurement would eat the whole windscreen). It fades out towards the head of the
     # roof so the roof stays perpendicular to the body.
     windscreen_warp = screen_bow_warp(windscreen_base, roof_front)
+
+    def cabin_bow_warp(x, y, z):
+        # The screen's bow, but not below the belt: the cabin's skirt there is buried in the tub, and the tub is not
+        # warped — bowing it put the cabin's door ring up to a centimetre behind the tub's, and the trim/paint
+        # boundary of the cabin's skirt then cut the deck's at the door's edge (turn 947).
+        if windscreen_warp is None or y <= belt + 1e-6:
+            return 0.0
+        return windscreen_warp(x, z)
+
+    def cabin_cap_material(rear, z, x, y):
+        # The cabin's end caps are buried in the tub; inside a doorway the part below the belt is what the opening
+        # looks onto when the door is open, so it is trim there and not the body's paint.
+        if y < belt + 0.004 and door_at(1.0 if x > 0.0 else -1.0, z) is not None:
+            return TRIM
+        return PAINT
 
     def cabin_station(z, top, plan=1.0):
         # The station's bottom sits under the tub's lid at the station's own half width, so the cabin's wall crosses the
@@ -7801,13 +7845,16 @@ def build_threebox():
             # `cabin_levels` is (belt, roof_rail) here, so the wall between them is band 0 (`in_side_glass_band`
             # keeps the 1..1 index the loft's fuller level list uses — it is always false with only two levels).
             # Band -1 is the cabin's own skirt (the 1-2 cm the loft runs down below the deck so the cabin does not
-            # float on the tub). It is what one sees through an open door in the last rows above the deck's skin,
-            # and it stays paint: colouring it dark crossed the deck's own faces all along the cabin
-            # (car_paint/car_trim, 100-170 pairs per car) — open item, turn 903.
+            # float on the tub). It is what one sees through an open door in the last rows above the deck's skin:
+            # trim over a doorway, together with the deck's own top skin inboard of the lid's edge (turn 947).
             if band == 0 and abs(n.x) > 0.5:
                 span = door_at(n.x, z)
                 if span is not None:
                     return DOOR_FIRST + span["index"]
+            if band < 0 and abs(n.x) > 0.2:
+                span = door_at(n.x, z)
+                if span is not None:
+                    return TRIM
             return PAINT
         if canopy:
             # The canopy body is all paint (the sprite's texture goes on it); its glass is a layer of its own laid
@@ -8062,8 +8109,8 @@ def build_threebox():
                 add_side_glass_panel(greenhouse, bubble_section_of, z0, z1, side_y0, side_y1, margin, radius,
                                      side, DOOR_GLASS_FIRST + span["index"])
     else:
-        loft(greenhouse, cabin_material, cabin_top_scale, extra_levels=cabin_levels, warp_z=windscreen_warp,
-             crown=cabin_crown,
+        loft(greenhouse, cabin_material, cabin_top_scale, extra_levels=cabin_levels,
+             warp_z=cabin_bow_warp, crown=cabin_crown, cap_material_of=cabin_cap_material,
              section_of=lambda half, bottom, top, z: cabin_section_at((z, half, bottom, top)))
         if glass_panels:
             build_glass_panels(cabin_crown)
