@@ -117,6 +117,11 @@ struct Instance
     float mAttack;
     float mPunch;
     float mRecoil;
+    // A weapon being drawn, holstered or swapped between classes: the pose blends from the class the body carried
+    // (`mWeaponPrev`, 0 unarmed .. 4 paired) to `mWeapon` by `mWeaponBlend` (0..1, frame3d eases it over about a
+    // tenth of a second) instead of the arms snapping to the new hold in one frame.
+    float mWeaponPrev = 0.0f;
+    float mWeaponBlend = 1.0f;
     // Turn 790: how far the gun sits in the rest hold instead of the mid-height carry — the weapon lowered by the
     // thigh, the arm nearly straight, the wrist loose. 1 for the player in the 3D view: the AIM control (frame3d.cpp
     // TppAiming) raises it to the aim through mAttack and letting go drops it back to the rest. A body with no rest
@@ -310,7 +315,8 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
             unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
             int climb = 0, float climbT = 0.0f, float shock = 0.0f, float idle = 0.0f, float guard = 0.0f,
-            const void* pSource = nullptr, float airFall = 0.0f, float rest = 0.0f, float look = 0.0f);
+            const void* pSource = nullptr, float airFall = 0.0f, float rest = 0.0f, float look = 0.0f,
+            float weaponPrev = 0.0f, float weaponBlend = 1.0f);
 // The muzzle of the gun the body drawn for this game sprite holds, in world space (x, y, height): the weapon
 // model's own muzzle — its furthest point down the barrel — carried by the hand joint while the body was posed and
 // then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed

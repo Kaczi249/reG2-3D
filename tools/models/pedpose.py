@@ -278,14 +278,14 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     stride = skew_stride(leg)
     run = max(0.0, min(1.0, run))
     amp = max(0.0, min(1.0, amp))
-    swing = (0.56 + 0.16 * run) * amp * stride
-    knee = 0.07 + (0.92 + 0.30 * run) * amp * max(0.0, math.sin(leg + 1.42)) + \
+    swing = (0.56 + 0.28 * run) * amp * stride
+    knee = 0.07 + (0.92 + 0.34 * run) * amp * max(0.0, math.sin(leg + 1.42)) + \
         0.17 * amp * max(0.0, math.sin(leg + 0.62))
     # The arm swings against its own side's leg, but a shade late: a real arm follows the leg instead of being
     # welded to it, and that small lag is most of what separates a body that walks from a puppet that ticks.
     arm_stride = -skew_stride(leg - 0.16)
     armed = 1.0 if weapon > 0.0 else 0.0
-    arm_swing = 0.40 * amp * (1.0 + 0.40 * run) * arm_stride * (1.0 - 0.80 * armed)
+    arm_swing = 0.40 * amp * (1.0 + 0.55 * run) * arm_stride * (1.0 - 0.80 * armed)
     elbow = 0.42 * amp * (0.30 + 0.70 * max(0.0, math.sin(leg + math.pi + 1.15)))
     two_handed = 1.0 if 1.5 < weapon < 2.5 else 0.0
     throwable = 1.0 if 2.5 < weapon < 3.5 else 0.0
@@ -315,7 +315,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         return TWO_HAND_CARRY[arm][k] + (TWO_HAND_AIM[arm][k] - TWO_HAND_CARRY[arm][k]) * attack + \
             (TWO_HAND_REST[arm][k] - TWO_HAND_CARRY[arm][k]) * rest_hold
 
-    step_swing = 0.40 * amp * (1.0 + 0.40 * run) * arm_stride
+    step_swing = 0.40 * amp * (1.0 + 0.55 * run) * arm_stride
     rest_step = rest_hold * rest_swing * step_swing * (1.0 - 0.50 * run)
     aim_give = gun_aim * aim_sway * amp * math.sin(leg + math.pi)
     # Turn 803: the elbow lifts the lowered gun to the hip with the run and the step, and the wrist tips it back the
@@ -490,7 +490,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         # and the whole body drifts over the foot that is carrying it.
         m = twist_roll_lean(yaw, -0.055 * amp * math.cos(phase) + 0.014 * still * sway,
                             -0.05 * run + 0.015 * rc)
-        m[1, 3] -= 0.0075 * amp * (1.0 - math.cos(2.0 * phase)) + 0.005 * stance
+        m[1, 3] -= 0.0075 * amp * (1.0 - math.cos(2.0 * phase)) * (1.0 + 0.5 * run) + 0.005 * stance
         m[0, 3] += -0.0042 * amp * math.cos(phase) + 0.0016 * still * sway
         return m
     if "Spine3" in name:

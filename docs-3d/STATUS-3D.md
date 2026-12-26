@@ -2353,6 +2353,36 @@ back in under the shirt. With no belt or cloth to justify it the rim read as a b
 12 inverted-winding (unchanged), 268 → 240 open edges (the coincident rings). Game: `[models3d] 149 models,
 777 217 triangles, 0 failed`; the test-stand screenshot at hour 12 shows the smooth waist.
 
+## Turn 936 — NPC animation: the run gets a real stride, and a weapon drawn or swapped blends the arms instead of snapping
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `port/3D/models3d_draw.cpp` (`PrepareJointPose`, `JointPose`, `BuildBones`, `AddPed`, `Instance`), `port/3D/models3d_draw.hpp`, `port/3D/frame3d.cpp` (`PedAnimState`, `HideSprite`), `tools/models/pedpose.py` (`joint_pose`), `docs-3d/README-3D.md`
+- **Verified:** `pedpose` over 64 phases on `ped_158` — run foot travel per contact 0.107 → **0.119** cells, flight height 1.3 → 1.5 cm, slip against the run stride 54 → **46 %**, contact 0.23 → 0.22 of the cycle per foot (walk, run 0, unchanged); hidden run `REG2_3D_PEDSYNC=1`, API `weapon 0 100`: `weapon 1 (from 0, 0.06)` … `(from 0, 0.94)` over 15 rendered frames at 144 fps (was one frame); hidden street run (bil, 2560×1440, OPENGL): `149 models, 777 217 triangles, 0 failed`; `tools/build3d.sh --target gta2` green
+
+**Problem.** The user: "poprawiaj dalej modele i animacje npc". Two rough spots were left in the pedestrian pose code:
+(a) the **run** was a walk-sized shuffle at a run's speed — the leg swing grew only 0.72 rad at run 1 while the gait
+moves the body 1.0 cell per cycle; measured: the foot travelled 0.107 cells during its 23 % contact while the ground
+moved 0.23, a 54 % slide, and the whole body lifted just 1.3 cm off the road; (b) the **weapon class** (`Ped::
+mSelectedWeapon` and its type: 1 pistol / 2 two-handed / 3 thrown / 4 paired / 0 unarmed) is a stepping value the
+game changes in one tick, and `JointPose` read it directly — the free arms snapped to the gun hold (or between holds)
+in a single frame whenever a weapon was picked up, put away or swapped.
+
+**Fix.**
+- **Run stride** (`models3d_draw.cpp` `PrepareJointPose`/`JointPose`, `pedpose.py` `joint_pose`, same numbers): leg
+  swing `(0.56 + 0.16·run)` → `(0.56 + 0.28·run)` (0.84 rad at run 1), swing knee `0.92 + 0.30·run` →
+  `0.92 + 0.34·run`, arm swing and the weapon's step swing `(1.0 + 0.40·run)` → `(1.0 + 0.55·run)`, pelvis step dip
+  × `(1 + 0.5·run)`. Walk unchanged.
+- **Weapon hold blend** (`frame3d.cpp` `PedAnimState::mWeaponTgt/mWeaponPrev/mWeaponBlend`: a class change sets prev =
+  the old class and blend = 0, then blend += dt·9; `models3d_draw.hpp` `Instance::mWeaponPrev/mWeaponBlend` and
+  `AddPed(..., weaponPrev, weaponBlend)`; `models3d_draw.cpp` `BuildBones`): while blending, `JointPoseValues` for the
+  previous class is prepared too and each joint's pose is `MatBlend(prev, current, blend)` — the old class's pose is
+  built only for the ~0.1 s the blend runs. `REG2_3D_PEDSYNC=1` logs `weapon <class> (from <class>, <blend>)`.
+
+**Measured.** Run: travel 0.107 → 0.119, flight 1.3 → 1.5 cm, slip 54 → 46 %; strips `pedpose.py run` before/after
+show the longer stride and the trailing heel kicking up behind. Weapon: blend 0.06 → 0.94 in 15 rendered frames at
+144 fps (0→1, unarmed → pistol), previously an instant cut; the hidden street run is clean.
+
 ## Turn 937 — the Tank's and the Big Bug's interior shell ceilings reach the doorway's top edge
 
 - **Date:** 2026-12-26

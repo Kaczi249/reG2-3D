@@ -8061,6 +8061,9 @@ bool HideSprite(void* pSprite)
                     float mJump;       // the jump's pose progress (0 standing .. 0.5 the tuck's peak .. 1 landing)
                     float mJumpVault;  // how far the jump is the vault over a vehicle (0 plain jump .. 1 the vault)
                     float mJumpH;      // the jump's height over the road, eased over the game's 0.05 steps
+                    float mWeaponTgt;  // the weapon class held now (0 unarmed, 1 pistol, 2 two-handed, 3 thrown, 4 paired)
+                    float mWeaponPrev; // the class the pose is still blending out of
+                    float mWeaponBlend; // 0 the previous class's pose .. 1 the current one
                     Uint64 mTicks;
                 };
                 static PedAnimState sAnimStates[kKeptStates];
@@ -8069,6 +8072,7 @@ bool HideSprite(void* pSprite)
                 {
                     pAnim->mLastReload = -1;
                     pAnim->mPunch = 1.0f;
+                    pAnim->mWeaponBlend = 1.0f;
                     pAnim->mTicks = SDL_GetTicks();
                 }
                 pAnim->mLastFrame = sFrameCounter;
@@ -8343,12 +8347,14 @@ bool HideSprite(void* pSprite)
                         // The 3D body stands where the game's own sprite stands and faces where it faces: the numbers
                         // logged here are the ones the sprite itself carries, the same the top-down view draws with.
                         LogLine("[pedsync] sprite %p at %.2f %.2f z %.2f, facing %.1f deg (%.2f %.2f) = the sprite's "
-                                "own; 3D body scale %.2f gait phase %.2f swing %.2f jump %.2f vault %.2f\n",
+                                "own; 3D body scale %.2f gait phase %.2f swing %.2f jump %.2f vault %.2f weapon %.0f "
+                                "(from %.0f, %.2f)\n",
                                 (const void*)p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
                                 ToF(p->mRotation.rValue) * kAng16ToRadians * 57.2958f,
                                 sinf(ToF(p->mRotation.rValue) * kAng16ToRadians),
                                 cosf(ToF(p->mRotation.rValue) * kAng16ToRadians),
-                                look.mScale * (isPlayer ? kPlayerScale : 1.0f), phase, swing, jump, vault);
+                                look.mScale * (isPlayer ? kPlayerScale : 1.0f), phase, swing, jump, vault,
+                                pAnim->mWeaponTgt, pAnim->mWeaponPrev, pAnim->mWeaponBlend);
                     }
                     // A gun in his hand: the arms carry it in front instead of swinging with the steps, and the
                     // attack flag raises it to the aim. The weapon is the game's own (`mSelectedWeapon`); a
@@ -8446,6 +8452,25 @@ bool HideSprite(void* pSprite)
                     const float aimEase = pAnim->mAttack;
                     const float guardEase = pAnim->mGuard;
                     const float punchEase = pAnim->mPunch;
+                    // A weapon drawn, put away or swapped (the game's mSelectedWeapon and its type change in one
+                    // tick): the pose blends from the class the body carried to the new hold over about a tenth of
+                    // a second, so the arms do not snap from the free swing to the gun hold in one frame.
+                    if (weapon != pAnim->mWeaponTgt)
+                    {
+                        pAnim->mWeaponPrev = pAnim->mWeaponTgt;
+                        pAnim->mWeaponTgt = weapon;
+                        pAnim->mWeaponBlend = 0.0f;
+                    }
+                    if (pAnim->mWeaponBlend < 1.0f)
+                    {
+                        pAnim->mWeaponBlend += animDt * 9.0f;
+                        if (pAnim->mWeaponBlend > 1.0f)
+                        {
+                            pAnim->mWeaponBlend = 1.0f;
+                        }
+                    }
+                    const float weaponPrev = pAnim->mWeaponPrev;
+                    const float weaponBlend = pAnim->mWeaponBlend;
                     // Turn 790: the rest hold of the carried weapon — the player's, who has the AIM control to raise
                     // it from (a pedestrian's game AI only knows attacking or not, and the old carry is what a
                     // pedestrian with a gun should walk in). The pose lowers the gun and relaxes the arm in step with
@@ -8594,7 +8619,7 @@ bool HideSprite(void* pSprite)
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
                                              swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
                                              recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
-                                             idle, guardEase, p, airFall, restHold, lookYaw);
+                                             idle, guardEase, p, airFall, restHold, lookYaw, weaponPrev, weaponBlend);
                     if (!isPlayer)
                     {
                         PortModels3DDraw::SetLastFadeKey(p);

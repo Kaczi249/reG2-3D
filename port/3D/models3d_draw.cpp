@@ -2067,6 +2067,8 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mJump = 0.0f;
     instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
+    instance.mWeaponPrev = 0.0f;
+    instance.mWeaponBlend = 1.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
     instance.mRecoil = 0.0f;
@@ -2106,7 +2108,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
             float walkPhase, float walkSwing, float jump, float vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
             int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource,
-            float airFall, float rest, float look)
+            float airFall, float rest, float look, float weaponPrev, float weaponBlend)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
     sInstances.back().mSource = pSource;
@@ -2122,6 +2124,8 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mJump = jump > 0.0f ? jump : 0.0f;
     sInstances.back().mVault = vault < 0.0f ? 0.0f : (vault > 1.0f ? 1.0f : vault);
     sInstances.back().mWeapon = weapon;
+    sInstances.back().mWeaponPrev = weaponPrev < 0.0f ? 0.0f : (weaponPrev > 4.0f ? 4.0f : weaponPrev);
+    sInstances.back().mWeaponBlend = weaponBlend < 0.0f ? 0.0f : (weaponBlend > 1.0f ? 1.0f : weaponBlend);
     sInstances.back().mAttack = attack;
     sInstances.back().mRest = rest < 0.0f ? 0.0f : (rest > 1.0f ? 1.0f : rest);
     sInstances.back().mLook = look < -1.2f ? -1.2f : (look > 1.2f ? 1.2f : look);
@@ -2471,6 +2475,8 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
     instance.mJump = 0.0f;
     instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
+    instance.mWeaponPrev = 0.0f;
+    instance.mWeaponBlend = 1.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
     instance.mRecoil = 0.0f;
@@ -2518,6 +2524,8 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mJump = 0.0f;
     instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
+    instance.mWeaponPrev = 0.0f;
+    instance.mWeaponBlend = 1.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
     instance.mRecoil = 0.0f;
@@ -2608,6 +2616,8 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mJump = 0.0f;
     instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
+    instance.mWeaponPrev = 0.0f;
+    instance.mWeaponBlend = 1.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
     instance.mRecoil = 0.0f;
@@ -2658,6 +2668,8 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
     instance.mJump = 0.0f;
     instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
+    instance.mWeaponPrev = 0.0f;
+    instance.mWeaponBlend = 1.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
     instance.mRecoil = 0.0f;
@@ -8303,10 +8315,10 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     amp = amp < 0.0f ? 0.0f : (amp > 1.0f ? 1.0f : amp);
     v->amp = amp;
     v->run = run;
-    v->swing = (0.56f + 0.16f * run) * amp * v->stride;
+    v->swing = (0.56f + 0.28f * run) * amp * v->stride;
     // A knee is never locked: a standing body keeps a slight bend, and the walk folds it over that. Only folding
     // made the supporting leg a straight stick that snapped at the hip.
-    v->knee = 0.07f + (0.92f + 0.30f * run) * amp * fmaxf(0.0f, sinf(legPhase + 1.42f)) +
+    v->knee = 0.07f + (0.92f + 0.34f * run) * amp * fmaxf(0.0f, sinf(legPhase + 1.42f)) +
               0.17f * amp * fmaxf(0.0f, sinf(legPhase + 0.62f));
     // The arm swings against its own side's leg, but a shade late: a real arm follows the leg instead of being
     // welded to it, and that small lag is most of what separates a body that walks from a puppet that ticks.
@@ -8314,7 +8326,7 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     // With a gun in his hands a pedestrian does not swing his arms: they carry it in front of him and only give a
     // little with the steps.
     v->armed = weapon > 0.0f ? 1.0f : 0.0f;
-    v->armSwing = 0.40f * amp * (1.0f + 0.40f * run) * v->armStride * (1.0f - 0.80f * v->armed);
+    v->armSwing = 0.40f * amp * (1.0f + 0.55f * run) * v->armStride * (1.0f - 0.80f * v->armed);
     v->elbow = 0.42f * amp * (0.30f + 0.70f * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f)));
     // Weapon classes: 1 one-handed gun, 2 two-handed long gun, 3 thrown weapon (molotov, grenade) — which the game's
     // own Punching_4 frames animate as a throw — and 4 a pistol in each hand (weapon_type 10, the paired pistols),
@@ -8447,7 +8459,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     };
     // Turn 803: the walking arm's own swing (the one a free arm makes), and the weapon's share of it at rest; and the
     // give of an aimed gun with the step (small: the stride's bob is otherwise taken out of the aim).
-    const float stepSwing = 0.40f * amp * (1.0f + 0.40f * run) * armStride;
+    const float stepSwing = 0.40f * amp * (1.0f + 0.55f * run) * armStride;
     const float restStep = restHold * restSwing * stepSwing * (1.0f - 0.50f * run);
     const float aimGive = gunAim * aimSway * amp * sinf(legPhase + 3.14159265f);
     // Turn 803: the elbow lifts the lowered gun to the hip as the walk turns into a run and as the arm comes forward
@@ -8542,7 +8554,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                 // Turn 790: in the rest hold the free arm swings like an unarmed one (it kept only 55 % of its
                 // swing, which read as a second arm pinned to the body).
                 const float freeSwing =
-                    0.40f * amp * (1.0f + 0.40f * run) * armStride * (1.0f - (0.45f - 0.25f * rest) * armed);
+                    0.40f * amp * (1.0f + 0.55f * run) * armStride * (1.0f - (0.45f - 0.25f * rest) * armed);
                 MatTwistAndRoll(0.0f, away * (1.0f - 0.6f * attack),
                                 freeSwing * (1.0f - 0.7f * attack) + 0.10f * attack, out);
                 return;
@@ -8813,7 +8825,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         // the hip at the heel strike instead of letting it fall in the swing.
         MatTwistAndRoll(yaw, -0.055f * amp * cosf(phase) + 0.014f * still * sway,
                         -0.05f * run + 0.015f * recoilClamped, out);
-        out[13] -= 0.0075f * amp * (1.0f - cosf(2.0f * phase)) + 0.005f * stance;
+        out[13] -= 0.0075f * amp * (1.0f - cosf(2.0f * phase)) * (1.0f + 0.5f * run) + 0.005f * stance;
         out[12] += -0.0042f * amp * cosf(phase) + 0.0016f * still * sway;
         return;
     }
@@ -9604,7 +9616,8 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
 }
 
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, float vault,
-                      float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
+                      float weapon, float weaponPrev, float weaponBlend, float attack, float punch, float recoil,
+                      float prone, int pronePose, int proneDir,
                       float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
                       float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall, float rest,
                       float look, int weaponType)
@@ -9628,6 +9641,11 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     // JointPoseValues. The fighting set exists only while the body guards or punches.
     JointPoseValues resting[2];
     JointPoseValues fighting[2];
+    JointPoseValues previous[2];
+    // A weapon being drawn, holstered or swapped: the pose of the class the body carried is built beside the one
+    // it is changing to, and the joints blend between them by `weaponBlend` (0 the old class .. 1 the new).
+    const float blend = weaponBlend < 0.0f ? 0.0f : (weaponBlend > 1.0f ? 1.0f : weaponBlend);
+    const bool blending = blend < 0.999f && weaponPrev != weapon;
     if (airFall <= 0.0f)
     {
         for (int side = 0; side < 2; side++)
@@ -9638,6 +9656,11 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             {
                 PrepareJointPose(side == 1, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f,
                                  smoke, idle, rest, look, weaponType, &fighting[side]);
+            }
+            if (blending)
+            {
+                PrepareJointPose(side == 1, phase, amp, run, weaponPrev, attack, -1.0f, recoil, smoke, idle, rest,
+                                 look, weaponType, &previous[side]);
             }
         }
     }
@@ -9673,6 +9696,14 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                 const bool jointLeft = strstr(pModel->mJoints[static_cast<size_t>(j)].mName, ".L") != NULL;
                 JointAnim(pModel->mJoints[static_cast<size_t>(j)].mName, resting[jointLeft ? 1 : 0],
                           fighting[jointLeft ? 1 : 0], guard, anim);
+                if (blending)
+                {
+                    float prev[16];
+                    float mixed[16];
+                    JointPose(pModel->mJoints[static_cast<size_t>(j)].mName, previous[jointLeft ? 1 : 0], prev);
+                    MatBlend(prev, anim, blend, mixed);
+                    memcpy(anim, mixed, sizeof(anim));
+                }
                 if (climb > 0 || shock > 0.01f)
                 {
                     // `phase` is the clock the electrocuted body shakes on (the caller adds to it while the current
@@ -10832,7 +10863,8 @@ void Draw(const GLFuncs& gl)
             instance.mPose = static_cast<int>(sPoses.size());
             Pose& pose = sPoses.emplace_back();
             pose.mBoneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
-                                         instance.mJump, instance.mVault, instance.mWeapon, instance.mAttack,
+                                         instance.mJump, instance.mVault, instance.mWeapon, instance.mWeaponPrev,
+                                         instance.mWeaponBlend, instance.mAttack,
                                          instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
                                          instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
                                          instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,

@@ -704,9 +704,24 @@ the step runs in place, at the same cadence as the sprite frames (walk: 8 frames
 `swing` is 0.45 (walk) / 0.80 (run) — the body does not freeze half a step when the player holds a direction
 into a wall (turn 246). **Knees bend only one way** (`max(0, sin)`), elbows have a fixed bend + swing, the torso
 and head sway slightly; `run` adds a longer swing, higher knees, lean (pelvis + three spine joints = ~19°) and
-bent elbows. The `Hip` bone splits the leg swing (0.7 hip / 0.3 thigh), `Spine3` splits the torso twist and lean,
-`Neck2` stabilises the head. Each character has an offset phase, so NPCs do not walk in one rhythm. Pose test:
-`REG2_3D_TESTMODEL=<ped> REG2_3D_TESTWALK=<phase>[,<run>]`.
+bent elbows. **Turn 936, the run:** the run's leg swing grew from 0.72 to 0.84 rad (`swing = (0.56 + 0.28·run) ·
+amp · SkewStride`), the swing knee from 1.22 to 1.26 (`0.92 + 0.34·run`), the arm drive from 1.40 to 1.55× the walk's
+(`1.0 + 0.55·run`, also the weapon step swing) and the pelvis dips 1.5× deeper at the stride (`(1 + 0.5·run)`) —
+which turns the run from a fast shuffle into a real stride: the foot travels 0.107 → 0.119 cells per contact, flight
+height 1.3 → 1.5 cm, slip against the 1-cell run stride 54 → 46 % (measured on `pedpose` over 64 phases: contact
+fraction 0.23 → 0.22 of the cycle per foot). `pedpose.py` mirrors the same numbers. The `Hip` bone splits the leg
+swing (0.7 hip / 0.3 thigh), `Spine3` splits the torso twist and lean, `Neck2` stabilises the head. Each character
+has an offset phase, so NPCs do not walk in one rhythm. Pose test: `REG2_3D_TESTMODEL=<ped> REG2_3D_TESTWALK=<phase>[,<run>]`.
+
+**A weapon drawn or swapped eases in (turn 936).** The game's weapon class (`Ped::mSelectedWeapon` and its type: 1
+pistol, 2 two-handed, 3 thrown, 4 paired, 0 unarmed) changes in one tick, and the free arms snapped to the gun hold
+in one frame. `frame3d.cpp` (`PedAnimState::mWeaponTgt/mWeaponPrev/mWeaponBlend`) eases the class change over about a
+tenth of a second: `BuildBones` builds the pose of the class the body carried beside the one it is changing to
+(`weaponPrev`, `weaponBlend` on `AddPed`/`Instance`) and `MatBlend`s the joints between them (`JointPose` of the
+previous class's `JointPoseValues`); the previous-class work is only done while the blend runs. `REG2_3D_PEDSYNC=1`
+logs the weapon class, the one it came from and the blend (`weapon 1 (from 0, 0.06) ... 0.94`) — measured in a
+hidden run (API `weapon 0 100`): 15 frames from 0.06 to 0.94 at 144 fps. The gun model itself still changes the frame
+the game's weapon does.
 
 ### Flamethrower stream in TPP (turn 171)
 
@@ -9503,3 +9518,22 @@ aim is on. `TppAimedSprite` replaces `TppAimedCarSprite` in `frame3d.hpp`; `REG2
 `[aimdbg] aimed sprite <sprite> (type <type>, palette <palette>)` and `[aimdbg] <n> sprites noted` with the type in
 each dump row. Verified in a hidden bil run: the smg pickup (object 201) and the crusher piston (142) show their
 sprites above the radar, the test car its own, and the noted types are 2 (car) and 4 (code_obj1) only.
+
+## Turn 936 — NPC animation: the run gets a real stride, and a weapon drawn/swapped blends the arms instead of snapping
+
+- **Run gait** (`port/3D/models3d_draw.cpp` `PrepareJointPose`/`JointPose`, `tools/models/pedpose.py` `joint_pose`, same
+  numbers): leg swing `(0.56 + 0.16·run)` → `(0.56 + 0.28·run)` (0.84 rad at run 1), swing knee `0.92 + 0.30·run`
+  → `0.92 + 0.34·run`, arm swing and the weapon's step swing `(1.0 + 0.40·run)` → `(1.0 + 0.55·run)`, pelvis step
+  dip `0.0075·amp·(1 − cos 2φ)` × `(1 + 0.5·run)`. Walk (run 0) unchanged. Measured on `ped_158` over 64 phases:
+  foot travel per contact 0.107 → **0.119** cells, flight height 1.3 → 1.5 cm, slip against the 1.0-cell run stride
+  54 → **46 %**, contact 0.23 → 0.22 of the cycle per foot; strips `pedpose.py run` before/after show the longer
+  stride and the heel kicking up behind.
+- **Weapon-class blend** (`frame3d.cpp` `PedAnimState::mWeaponTgt/mWeaponPrev/mWeaponBlend` + `AddPed` call,
+  `models3d_draw.hpp` `Instance::mWeaponPrev/mWeaponBlend` + `AddPed`, `models3d_draw.cpp` `BuildBones`): a
+  `mSelectedWeapon` change (drawn, holstered, picked up, swapped) no longer snaps the arms — the pose blends from the
+  previous class to the new one at 9/s (~0.1 s), building `JointPoseValues` for the old class only while blending and
+  `MatBlend`ing the joints (`JointPose(previous)` → `JointPose(current)`). Hidden run, `REG2_3D_PEDSYNC=1`, API
+  `weapon 0 100`: `weapon 1 (from 0, 0.06)` … `(from 0, 0.94)` in 15 rendered frames at 144 fps (was: one frame).
+  `[pedsync]` now logs `weapon <class> (from <class>, <blend>)`.
+- `tools/build3d.sh --target gta2` green; hidden run in the street (bil, 2560×1440, OPENGL) clean: `149 models,
+  777 217 triangles, 0 failed`; TPP stills of the running player and the walking pedestrians unchanged otherwise.
