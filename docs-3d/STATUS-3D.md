@@ -183,13 +183,22 @@ log). The numbering is the original one: other entries refer to these numbers.
       0.50 → 0.83 (see-through 18 → 2), 036 0.17/0.00 → 0.50/0.21 (see-through 38/39/24/24 → 22/23/16/16); `--insides`
       no longer counts a rear leaf (`2L/2R`, 0 cells — a tail cap has no flank doorway).
       Left: (a) the belt band, the last 1–2 cm where the doorway still shows body paint — the tub's deck and the
-      cabin's skirt's top edge. The dark deck is implemented and measured clean (trim 0.81 → 0.98) but the cabin's
-      skirt is *warped* at its foot (`windscreen_warp`) while the deck is not, so their rings never line up: every
-      z boundary of a material window leaves a ~2 mm strip where one is trim and the other paint and they cross
-      (`--intersect` 2–14 pairs per car). Attempts logged: skirt TRIM + deck TRIM with a sliding window (zip at the
-      door edge), skipping the skirt in the doorway (a 6 mm horizontal slit at the belt: 22 see-through cells),
-      stations 8 mm inside the door edge (crossing at the first ring). Needs the two lofts to share one z grid under
-      the cabin, or the skirt to stop passing through the deck; (b) **closed in t927** — the 036 Schmidt's interior box (`shape == "hypercar"`) is a shell that follows the tub,
+      cabin's skirt's top edge. Measured in t928 (five cars 013/018/035/042/057, worktree only, all reverted):
+      - **dark deck (inboard of the lid's edge) + dark skirt, both tested on the *warped* z** (`zz = z +
+        windscreen_warp(x, z)`, the skirt's own `door_at(n.x, zz)` for band 0 too): `--insides` **0.989** trim
+        (4 paint cells, 2 see-through), **`--intersect` 2–4 pairs per car** (013 4, 035 2, 042 2, 057 2, 018 0) —
+        the pair is the trim skirt just inside a doorway's edge cutting the paint face just outside it (the tub's
+        rings are unwarped, so a ring pair straddling the door edge can never agree);
+      - dark deck + skirt painted (unwarped z): 8–12 pairs per car;
+      - **per-z tub-shell ceiling** (`tub_int_ceil` = `min(belt, tub_mesh_lid_y(w, z)) - 12 mm`, the hypercar's own
+        t927 rule) + skirt dropped in the doorway (`return None` from `cabin_material`, `loft` skips a `None`
+        material): trim only 0.82 — the shell's *end wall* at the doorway's ends then cuts the deck (8–14 pairs);
+        with the deck dark too: 0.947 trim, 50 pairs.
+      The blocking coupling: the cabin's skirt is warped at its foot (`windscreen_warp`) and the tub's deck is not,
+      so the two lofts' rings never line up and any material boundary inside the belt band leaves a strip where one
+      is trim and the other paint. `windscreen_warp` is computed *after* the tub loft (line ~7233; the tub's
+      `tub_material` is at ~6870), so the deck cannot be given the same warped test without moving the cabin-rows
+      block (glass/roof_rows … windscreen_warp) above the tub loft — the next attempt's first step; (b) **closed in t927** — the 036 Schmidt's interior box (`shape == "hypercar"`) is a shell that follows the tub,
       with its ceiling read off the deck the loft built at the shell's own width (the deck dives to 2 cm at the
       tail): trim 0.50/0.50/0.21/0.21 → 0.83/0.83/0.58/0.58, see-through 22/23/16/16 → 6/7/2/2, `--insides` fleet
       0.820 → 0.828, 157 → 97 see-through;
