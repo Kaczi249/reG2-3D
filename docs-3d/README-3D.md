@@ -376,11 +376,15 @@ as one simulation instead of the old separate fog / rain / preset switches: a si
 a graph of eight stages — `clear`, `partly cloudy`, `overcast`, `drizzle`, `light rain`, `rain`, `storm`, `fog` —
 giving one consistent picture at every moment (no sun shining through rain, rain only after the sky has clouded
 over, thunder only in a storm). `PickNext` only walks to neighbours, weighted by the clock (fog at night and dawn,
-storms in the afternoon and evening); `BeginChange` blends the whole vector with a smoothstep over 18–110 s (never
-under 20 s, longer the more changes at once) and every stage then holds 35–300 s (`kStages`, `StageVec`: the fog
-stage draws its own thickness 0.9–2.6 per visit, the rain stages their own rain intensity — see "Drizzle to
-storm" below). With the WEATHER setting off the sky simply fades back to clear over
-~16–80 s and no stage is chosen. The shared world fog also breathes slowly (`Current`: cloud cover ±0.04 and the
+storms in the afternoon and evening); `BeginChange` blends the whole vector over **10–48 s** (`8 + 24·distance +
+6·random`, turn 920; it was 18–110 s, never under 20 s) and every stage then holds **18–150 s** (`kStages`;
+turn 920 cut the holds to about a third — they were 35–300 s, so a player could sit through a whole visit
+without the sky changing: measured, a stage change now comes every 1–2 minutes of play). The blend weight is
+`0.30·u + 0.70·u²(3 − 2u)` since turn 920: a pure smoothstep barely leaves its start, so the first seconds of a
+change looked like nothing happening and then the sky moved at once. `StageVec` gives the fog stage its own
+thickness 0.9–2.6 per visit and the rain stages their own rain intensity — see "Drizzle to storm" below;
+`WetFatigue` (turn 920: 45 + 90 s of rain instead of 90 + 150) still closes a wet spell. With the WEATHER setting
+off the sky simply fades back to clear over ~10–40 s (was 16–80 s) and no stage is chosen. The shared world fog also breathes slowly (`Current`: cloud cover ±0.04 and the
 fog wisps ±16 % around the blended value).
 The simulation hands the 3D pass its state directly: `PortPass3D::SetWeatherState` (`pass3d.cpp`) makes
 `UpdateWeather` take the external state as-is (no preset blending and no 3-minute auto cycle) and
@@ -542,6 +546,23 @@ stays exact at the horizon), a tighter sun lobe, a warm band toward a low sun (`
 a ±0.5/255 dither. GL and Vulkan sky (`vksky`) agree in structure (per-channel correlation 0.99 / 0.99 / 0.97 at
 the same camera); the full-screen march costs ~2.5 ms more than 2 steps at 2560x1440 (47 fps against 52-55 fps in
 the hidden GL run).
+
+**Three decks on one field (turn 920).** The sky carries three cloud layers now, and they cannot drift apart:
+every one of them samples the same `CloudBaseField` at the same `uTime` on the same `kCloudWind` and reads the same
+`uClouds` cover, so a change in the cover moves all of them together and the same masses pass through all of them at
+once. Only height, thickness, detail scale and a fixed offset differ — and the scale *divides* the wind (a farther
+plane drifts slower), so the layers slide against each other the way a real sky stacks. `CloudDeck(...)` in
+`sky.frag.glsl` is one jittered march (6 steps, one sun probe, the cumulus palette / Beer's law + wide scatter /
+haze / lightning), returning `(scattered light, transmittance)` so the caller composites `colour · a + rgb`:
+an **altostratus sheet** 200..232 cells up (scale 1.75, offset 41.3/17.7, extinction 0.009, brightness 0.94,
+`min(Oct, 4)`, in from 0.24 cover) drawn **before** the cumulus, and a ragged **scud sheet** 78..94 cells up
+(scale 0.70, offset −23.5/55, extinction 0.030, brightness 0.80, `min(Oct, 3)`, in from 0.52 cover) drawn **after**
+it — the nearest layer, faster than the deck. `CirrusAlpha` rides `kCloudWind` × 1.55 since then (it had its own
+(5.0, 1.6) vector) and `fwd` is computed once, before every deck. Both extra decks are gated on `REG2_SKY_OCT >= 3`,
+so the Android path (2 octaves) is unchanged, and the ground shadow (`SceneCloudDensity`, `core.glsl`) still reads
+the cumulus slab only. Measured with the two extra decks gated off vs on at the same camera, preset and step: a
+partly cloudy sky is nearly unchanged (sky-band mean |diff| 0.89/255 — the sheets stay out of a thin sky by design)
+while a closed storm deck gains the structure it lacked (5.51/255 mean, 12 % of the sky band changed by more than 8).
 
 **Clock-tinted sky and smoother changes (turn 768).** The weather's palette is tinted by the clock now, not only
 scaled by it. `WeatherSky()` (port/3D/pass3d.cpp) reads the clock's own sky `sSun.mSky` (frame3d's `SunForState`
@@ -3253,6 +3274,7 @@ and the slanted quad).
 | `REG2_3D_TESTDECAL=1` | with `REG2_3D_TESTMODEL=<n>`: adds a flat decal (skid mark/puddle) in front of the camera — decal path preview |
 | `REG2_3D_CHASE=1` | same as the **CHASE CAMERA** option in the menu (CONTROLS); off by default |
 | `REG2_3D_INPUTDBG=1` | logs the input bits the game sees (`[input] forward/back/left/right`) |
+| `REG2_3D_PADDBG=1` | turn 920: every control the pad layer presses, with the pad code behind it and the key the game gets — `[paddbg] control 13 down (pad code 224, key 59)`; finds a stray press (the left stick turning into a station key was one) in a hidden run |
 | `REG2_3D_DEBUGMENU=1` | debug panel (agent): batches drawn/rejected, cost, tiles, **holes**, models, camera, fps |
 | `REG2_3D_DEBUGVIEW=holes` | draws semi-transparent magenta boxes on **solid cells without geometry** (`untextured` — batch frames without texture, `all` — both) |
 | `REG2_3D_DUMPHOLES=<file.csv>` | list of holes (`level,x,y`), once per bake — for offline analysis |
@@ -9301,3 +9323,34 @@ the sun's own ghosts added nothing; all of it is gone and the frame pays for non
   - GUN EFFECTS off (`port_gun_effects = 0`): 0 tracer lines, no streak; TPP unchanged (`flown 1 dz 0.025`, z
     2.35 → 2.88 on a climbing shot).
   - classic 2D storm (`REG2_3D_WEATHER=storm`): the rain streaks still draw (3582 quads in 30 `Draw2DLayer` calls).
+
+## Turn 920 — the pad's left stick stops changing the radio station; faster weather cycle, softer blends, three cloud decks, a smoother day curve
+
+- **Pad: steering and the d-pad's radio keys separated** (`port/compat/src/pad.cpp` `CarPadDown`). Since turn 911
+  the modern default map puts PREVIOUS / NEXT STATION on the d-pad (controls 13 and 14, `kPadLeft` / `kPadRight`),
+  and `CarPadDown` gave the left stick's x to *any* control that carried a d-pad code — so steering left in a car
+  pressed control 13, which pushes DIK_F1, which `PortPauseMenu::HandleKey` turns into `CycleRadioStation(0)`: the
+  station changed though the d-pad was never touched. The stick's x now belongs to the steering controls 2 and 3
+  only; every other control reads its own d-pad button. New `REG2_3D_PADDBG=1` logs every press this layer makes
+  (`[paddbg] control 13 down (pad code 224, key 59)`), which is how the stray press is found in a hidden run.
+- **Weather cycle** (`port/src/weather.cpp`): the stage holds in `kStages` are about a third of what they were
+  (clear 45–150 s, partly 30–100, overcast 30–100, drizzle 25–70, light rain 22–65, rain 22–75, storm 18–50, fog
+  35–110), `WetFatigue` follows them (45 + 90 s instead of 90 + 150), `BeginChange` blends over 10–48 s (was
+  20–110 s), the WEATHER-off fade 10–40 s (was 18–80 s), and the blend weight is `0.30·u + 0.70·u²(3 − 2u)` — a
+  pure smoothstep barely leaves its start, so a change now moves from its first second and still eases into the new
+  stage. Measured (`REG2_3D_WEATHERDBG=1`): clear held 96 s → blend 19 s → partly cloudy 73 s → blend 19 s →
+  overcast at 209 s (other run: holds 93 / 35 / 74 s, blends 21 / 17 / 17 s); a stage change every 1–2 minutes of
+  play instead of 3–7.
+- **Day curve** (`port/src/day_night.cpp` `DaylightAtHour`): a quintic smootherstep (zero slope and zero curvature
+  at both ends) over a half-hour wider window each side — dawn 4.5–7.5, dusk 17.5–20.5 (was a cubic smoothstep
+  5–7 / 18–20); the whole 3D lighting follows it through `Daylight()` / `LightingAtHour`. Measured
+  (`REG2_3D_SUNDBG=1`): the steepest daylight step per half hour 0.344 → 0.290, the steepest slope 0.0125 → 0.0104
+  per game minute; day 0.035 at 5:00, 0.210 at 5:30, 0.500 at 6:00, 0.790 at 6:30, 0.965 at 7:00, 1.000 at 7:30,
+  the street lights 1.000 → 0.035 over the same window and the evening symmetric from 17:30.
+- **Three cloud decks** (`port/3D/shader/sky.frag.glsl`): see "Three decks on one field (turn 920)" in the sky
+  section — an altostratus sheet above and a scud sheet below the cumulus, both on the cumulus's own field, wind and
+  cover; the cirrus now drifts on `kCloudWind`; the extra decks are gated on `REG2_SKY_OCT >= 3` (Android 2 octaves
+  unchanged).
+- **Measured sky A/B** (hidden run, bil, 2560×1440, OPENGL, same camera / preset / step, the two extra decks gated
+  off vs on): partly cloudy sky band mean |diff| 0.89/255 (they stay out of a thin sky), storm 5.51/255 with
+  126 800 of 1 024 000 sky-band pixels changed by more than 8 — a closed deck gains the structure it lacked.

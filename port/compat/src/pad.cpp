@@ -483,6 +483,13 @@ void Press(int control, bool down)
     {
         port_PushPadKey(sHeldKey[control], down); // reG2-3D: the event alone, the key is not held on the keyboard
     }
+    // reG2-3D (turn 920): REG2_3D_PADDBG=1 — every control the pad layer presses, the pad code behind it and the key
+    // the game gets, so a stray press (the left stick turning into a station key) can be found in a hidden run.
+    if (getenv("REG2_3D_PADDBG"))
+    {
+        fprintf(stderr, "[paddbg] control %d %s (pad code %d, key %u)\n", control, down ? "down" : "up",
+                port_GetPadBinding(control), static_cast<unsigned long>(sHeldKey[control]));
+    }
 }
 
 void Tap(DWORD dik)
@@ -547,8 +554,11 @@ bool CarPadDown(int control, int code, bool l3Free)
         }
         return own || Axis(control ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerDeadZone;
     }
-    // reG2-3D (turn 911): the steering takes the stick's x (or a rebound d-pad direction)
-    if (code == kPadLeft || code == kPadRight || code == kStickLeft || code == kStickRight)
+    // reG2-3D (turn 920): the stick's x is the STEERING — the LEFT and RIGHT controls (2 and 3) only. A control that
+    // merely carries a d-pad direction is its own button, as CodeDown reads it: since turn 911 the d-pad is the
+    // radio's PREVIOUS / NEXT STATION in a car (13, 14), and letting the stick's x count for them pressed PREVIOUS
+    // STATION every time the car steered left — the station changed though the d-pad was never touched.
+    if ((control == 2 || control == 3) && (code == kPadLeft || code == kPadRight || code == kStickLeft || code == kStickRight))
     {
         const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
         const bool left = code == kPadLeft || code == kStickLeft;

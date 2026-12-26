@@ -98,15 +98,19 @@ struct StageDef
 // (0.9..2.6) and its 3D haze follows that thickness, so one fog is a thin mist and the next a thick bank; the rain
 // stages draw their own mRain per visit too (StageVec), so the wet stages cover the whole scale from drizzle to a
 // storm. The mRain column here is the stage's midpoint (what REG2_3D_WET=<stage> shows).
+// turn 920: the holds are about a third of what they were (they were 90..300 s for a clear sky and 35..240 s for the
+// others with a 20..110 s blend on top, so a player could sit through a whole visit without the sky ever changing).
+// Now a stage lasts some 20..110 s and the blend into the next one at most 48 s: a clear sky clouds over, rains and
+// clears again inside a few minutes of play.
 const StageDef kStages[kStageCount] = {
-    {{1.00f, 1.00f, 0.0024f, 0.0f, 0.18f, 0.00f, 0.00f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}}, 90.0f, 300.0f},
-    {{0.85f, 0.94f, 0.0030f, 0.0f, 0.45f, 0.00f, 0.00f, {0.44f, 0.53f, 0.68f}, {0.74f, 0.79f, 0.85f}}, 60.0f, 240.0f},
-    {{0.45f, 0.80f, 0.0060f, 0.0f, 0.88f, 0.00f, 0.00f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}}, 60.0f, 240.0f},
-    {{0.36f, 0.76f, 0.0066f, 0.0f, 0.93f, 0.15f, 0.00f, {0.45f, 0.48f, 0.53f}, {0.57f, 0.60f, 0.65f}}, 60.0f, 180.0f},
-    {{0.30f, 0.72f, 0.0072f, 0.0f, 0.97f, 0.35f, 0.00f, {0.40f, 0.43f, 0.48f}, {0.52f, 0.55f, 0.60f}}, 40.0f, 120.0f},
-    {{0.20f, 0.60f, 0.0100f, 0.0f, 1.00f, 0.72f, 0.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}}, 40.0f, 150.0f},
-    {{0.12f, 0.52f, 0.0140f, 0.0f, 1.00f, 1.00f, 1.00f, {0.20f, 0.23f, 0.29f}, {0.30f, 0.33f, 0.38f}}, 35.0f, 100.0f},
-    {{0.30f, 0.70f, 0.0200f, 1.8f, 0.80f, 0.00f, 0.00f, {0.68f, 0.69f, 0.70f}, {0.78f, 0.79f, 0.79f}}, 60.0f, 240.0f},
+    {{1.00f, 1.00f, 0.0024f, 0.0f, 0.18f, 0.00f, 0.00f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}}, 45.0f, 150.0f},
+    {{0.85f, 0.94f, 0.0030f, 0.0f, 0.45f, 0.00f, 0.00f, {0.44f, 0.53f, 0.68f}, {0.74f, 0.79f, 0.85f}}, 30.0f, 100.0f},
+    {{0.45f, 0.80f, 0.0060f, 0.0f, 0.88f, 0.00f, 0.00f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}}, 30.0f, 100.0f},
+    {{0.36f, 0.76f, 0.0066f, 0.0f, 0.93f, 0.15f, 0.00f, {0.45f, 0.48f, 0.53f}, {0.57f, 0.60f, 0.65f}}, 25.0f, 70.0f},
+    {{0.30f, 0.72f, 0.0072f, 0.0f, 0.97f, 0.35f, 0.00f, {0.40f, 0.43f, 0.48f}, {0.52f, 0.55f, 0.60f}}, 22.0f, 65.0f},
+    {{0.20f, 0.60f, 0.0100f, 0.0f, 1.00f, 0.72f, 0.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}}, 22.0f, 75.0f},
+    {{0.12f, 0.52f, 0.0140f, 0.0f, 1.00f, 1.00f, 1.00f, {0.20f, 0.23f, 0.29f}, {0.30f, 0.33f, 0.38f}}, 18.0f, 50.0f},
+    {{0.30f, 0.70f, 0.0200f, 1.8f, 0.80f, 0.00f, 0.00f, {0.68f, 0.69f, 0.70f}, {0.78f, 0.79f, 0.79f}}, 35.0f, 110.0f},
 };
 
 u32 sRng = 0x2545F491u;
@@ -218,12 +222,13 @@ f32 VecDistance(const WeatherVec& a, const WeatherVec& b)
     return d;
 }
 
-// How tired the weather is of its own wet spell, 0..1: after a minute and a half of rain the front moves on and
-// the sky dries out instead of bouncing between rain and storm forever. A wet spell therefore has an arc — it
-// builds, rains (with a storm or two), and then clears.
+// How tired the weather is of its own wet spell, 0..1: after a while in the rain the front moves on and the sky
+// dries out instead of bouncing between rain and storm forever. A wet spell therefore has an arc — it builds, rains
+// (with a storm or two), and then clears. turn 920: the clock follows the shorter holds (the wet stages now run
+// 22..75 s each), so the arc is spent in about a minute and a half of rain instead of four.
 f32 WetFatigue()
 {
-    return ClampF((sWetClock - 90.0f) / 150.0f, 0.0f, 1.0f);
+    return ClampF((sWetClock - 45.0f) / 90.0f, 0.0f, 1.0f);
 }
 
 // The next stage from `from`: only logical neighbours, weighted by the time of day (fog at night, storms in the
@@ -376,7 +381,9 @@ void BeginChange(s32 to)
     sToStage = to;
     sTo = StageVec(to);
     sBlendT = 0.0f;
-    sBlendDur = ClampF(18.0f + 55.0f * VecDistance(sFrom, sTo) + 12.0f * Rnd(), 20.0f, 110.0f);
+    // turn 920: the blend was 20..110 s (18 + 55·distance + 12·random) — with the holds shortened the fronts have to
+    // come in at a speed a player can watch: 10..48 s, still longer for a bigger change of sky.
+    sBlendDur = ClampF(8.0f + 24.0f * VecDistance(sFrom, sTo) + 6.0f * Rnd(), 10.0f, 48.0f);
     sBlending = true;
     if (Debug())
     {
@@ -421,7 +428,7 @@ void TickWeather(f32 dt, bool on)
             sToStage = kClear;
             sTo = kStages[kClear].mVec;
             sBlendT = 0.0f;
-            sBlendDur = ClampF(16.0f + 45.0f * VecDistance(sFrom, sTo), 18.0f, 80.0f);
+            sBlendDur = ClampF(8.0f + 22.0f * VecDistance(sFrom, sTo), 10.0f, 40.0f);
             sBlending = true;
             if (Debug())
             {
@@ -447,7 +454,10 @@ void TickWeather(f32 dt, bool on)
     {
         sBlendT += dt;
         const f32 u = sBlendT >= sBlendDur ? 1.0f : sBlendT / sBlendDur;
-        const f32 w = u * u * (3.0f - 2.0f * u);
+        // turn 920: a little of the plain ramp under the smoothstep (0.30·u + 0.70·u²(3−2u)): a pure smoothstep
+        // barely leaves its start, so the first few seconds of a change looked like nothing happening and then the
+        // sky moved at once. Still eases out softly into the new stage, and still ends at exactly 1.
+        const f32 w = 0.30f * u + 0.70f * u * u * (3.0f - 2.0f * u);
         sNow = LerpVec(sFrom, sTo, w);
         if (u >= 1.0f)
         {

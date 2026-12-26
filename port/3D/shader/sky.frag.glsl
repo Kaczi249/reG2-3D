@@ -146,7 +146,9 @@ float CirrusAlpha(vec3 ray, float time, float cover)
 {
   if (ray.z < 0.02) { return 0.0; }
   vec2 p = uEye.xy + ray.xy * (max(235.0 - uEye.z, 1.0) / ray.z);
-  vec2 q = vec2(dot(p, vec2(0.9, 0.45)), dot(p, vec2(-0.45, 0.9))) + vec2(5.0, 1.6) * time;
+  // turn 920: the veil drifts on the one wind of the deck (kCloudWind, a little faster here because it is
+  // stretched across a farther plane), so the cirrus never runs across the cumulus below it.
+  vec2 q = vec2(dot(p, vec2(0.9, 0.45)), dot(p, vec2(-0.45, 0.9))) + kCloudWind * time * 1.55;
   q = vec2(q.x / 260.0, q.y / 125.0);
   q += vec2(sin(time * 0.42 + q.y * 2.0 + 1.0) * 0.55, cos(time * 0.34 + q.x * 1.3) * 0.30);
   float v = 0.0, a = 1.0, norm = 0.0;
@@ -167,6 +169,54 @@ float CirrusAlpha(vec3 ray, float time, float cover)
 float SkyJitter()
 {
   return fract(52.9829189 * fract(dot(REG2_SKY_FRAGCOORD, vec2(0.06711056, 0.00583715))));
+}
+// turn 920: the stacked decks. The cumulus slab (kCloudBase, kCloudThick) is the deck the shadows on the ground
+// read; the sky now also carries an altostratus sheet above it and a ragged scud sheet below it. All three sample
+// the one CloudBaseField on the one kCloudWind at the one uTime and read the one uClouds cover, so they move as one
+// weather system: a change in the cover moves every layer, the same masses pass through all of them at once, and
+// only the height, the thickness, the detail scale (which divides the wind — a farther plane drifts slower, so the
+// layers slide against each other the way a real sky stacks) and a fixed offset that keeps the masses from lining
+// up dead vertically differ. Returns (light scattered, transmittance): the caller mixes colour * a + rgb.
+const int kDeckSteps = 6;
+vec4 CloudDeck(vec3 ray, float time, float base, float thick, float scale, vec2 shift, float coverLo,
+               float coverHi, float densityK, float bright, int octaves, vec3 shade, vec3 sunLit, float day,
+               float dusk, float fwd)
+{
+  float gate = smoothstep(coverLo, coverHi, uClouds);
+  if (gate <= 0.002 || ray.z <= 0.015) { return vec4(0.0, 0.0, 0.0, 1.0); }
+  float t0 = max(base - uEye.z, 0.0) / ray.z;
+  float t1 = (base + thick - uEye.z) / ray.z;
+  float dt = (t1 - t0) / float(kDeckSteps);
+  float jitter = SkyJitter();
+  vec3 accum = vec3(0.0);
+  float trans = 1.0;
+  for (int i = 0; i < kDeckSteps; i++)
+  {
+    float t = t0 + dt * (float(i) + jitter);
+    float h = clamp((uEye.z + t * ray.z - base) / thick, 0.0, 1.0);
+    vec2 p = (uEye.xy + ray.xy * t) * scale + shift;
+    float d = CloudSample(p, time, h, octaves) * gate;
+    if (d > 0.01)
+    {
+      // One probe toward the sun (the body is a sheet, not a tower): Beer's law plus the wide scatter term, as in
+      // the cumulus deck, so a sheet lights the same way its neighbour below does.
+      float od = CloudSample(p + uSunDir.xy * 9.0, time, clamp(h + uSunDir.z * 9.0 / thick, 0.0, 1.0),
+                             octaves) * 1.6;
+      float lit = exp(-od * 2.3) * 0.62 + exp(-od * 0.45) * 0.38;
+      float hShade = 0.66 + 0.34 * smoothstep(0.05, 0.70, h);
+      vec3 c = (shade * (hShade * (1.0 - lit)) + sunLit * lit) * bright;
+      c += mix(uSunColour, vec3(1.0, 0.70, 0.42), dusk) *
+           (pow(fwd, 6.0) * (1.0 - lit) * 0.20 * (0.05 + 0.95 * day) * (1.0 + 0.8 * dusk));
+      float hz = pow(clamp((t - 250.0) / 1400.0, 0.0, 1.0), 1.5);
+      c = mix(c, uHorizon, hz);
+      c += vec3(0.52, 0.60, 0.82) * (uFlash * (0.12 + 0.22 * lit));
+      float a = 1.0 - exp(-d * densityK * dt);
+      accum += trans * a * c;
+      trans *= 1.0 - a;
+      if (trans < 0.01) { break; }
+    }
+  }
+  return vec4(accum, trans);
 }
 // A lightning bolt on the sky dome: a jagged stroke climbing from near the horizon into the cloud deck at the
 // azimuth the seed picks (seed 0 = no bolt). Measured in an equal-angle sky plane so the stroke keeps about the
@@ -253,6 +303,8 @@ void main()
   dayLit *= mix(0.58, 1.0, smoothstep(0.25, 0.85, skyLuma)) * day + (1.0 - day);
   vec3 nightLit = mix(uHorizon * 1.10, vec3(0.16, 0.20, 0.30), 0.55);
   vec3 sunLit = mix(nightLit, dayLit, smoothstep(0.0, 1.0, day));
+  // How far the view ray points at the sun: the forward lobe of every deck (warm rims toward a low sun).
+  float fwd = max(dot(ray, uSunDir), 0.0);
   // The low sun of dawn and dusk turns the deck with the sky: the face toward the sun catches warm gold, the far
   // side is left a cool violet, and the unlit underside deepens — the clouds no longer stay white through a sunset.
   vec3 duskLit = mix(vec3(0.64, 0.68, 0.98), vec3(1.28, 0.86, 0.50), pow(toward, 1.4));
@@ -288,6 +340,16 @@ void main()
     float cirrus = CirrusAlpha(ray, uTime, uClouds);
     colour = mix(colour, sunLit * 1.05, cirrus);
   }
+  // The altostratus sheet above the cumulus deck (turn 920): 200..232 cells up, a third of the wind (scale 1.75),
+  // thin — it comes in with the first broken cloud and closes over as the cover thickens, and it stays behind the
+  // cumulus, so the deck below is seen against it instead of against the bare gradient. Phones (2 octaves) skip
+  // the extra decks: the field has no detail at that budget and the cost is the phone's.
+  if (REG2_SKY_OCT >= 3 && uClouds > 0.01 && ray.z > 0.02)
+  {
+    vec4 hi = CloudDeck(ray, uTime, 200.0, 32.0, 1.75, vec2(41.3, 17.7), 0.24, 0.60, 0.009, 0.94,
+                        min(REG2_SKY_OCT, 4), shade, sunLit, day, dusk, fwd);
+    colour = colour * hi.a + hi.rgb;
+  }
   // The cumulus deck: a slab of cloud 120..175 cells above the ground, marched in jittered steps. The field is the
   // one the ground's cloud shadows sample (SceneCloudDensity), so a shadow lies under its own cloud. Every sample
   // looks toward the sun for how much cloud stands between it and the light (two probes: the crisp edge and the
@@ -303,7 +365,6 @@ void main()
     int octLight = max(REG2_SKY_OCT - 2, 1);
     vec3 accum = vec3(0.0);
     float trans = 1.0;
-    float fwd = max(dot(ray, uSunDir), 0.0);
     for (int i = 0; i < REG2_SKY_STEPS; i++)
     {
       float t = t0 + dt * (float(i) + jitter);
@@ -339,6 +400,15 @@ void main()
     }
     // The slab thins into the horizon haze instead of ending on a hard band just above it.
     colour = mix(colour, colour * trans + accum, smoothstep(0.02, 0.18, ray.z));
+  }
+  // The ragged scud under the deck (turn 920): 78..94 cells up, the wind faster than the cumulus below it in the
+  // stack (scale 0.70 — it is the nearest layer), and only in a closed sky (it needs half cover to start). It is
+  // the dark breaking cloud a front drags along its base, and the last thing before the lightning.
+  if (REG2_SKY_OCT >= 3 && uClouds > 0.01 && ray.z > 0.02)
+  {
+    vec4 lo = CloudDeck(ray, uTime, 78.0, 16.0, 0.70, vec2(-23.5, 55.0), 0.52, 0.92, 0.030, 0.80,
+                        min(REG2_SKY_OCT, 3), shade, sunLit, day, dusk, fwd);
+    colour = colour * lo.a + lo.rgb;
   }
 // Lightning: the flash lifts the whole dome — clouds and all — and a seeded bolt stands on the sky for the first
 // quarter second of the strike (`uFlash` is the strike's envelope, 0 between strikes).
