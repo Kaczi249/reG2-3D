@@ -2925,3 +2925,44 @@ re-dumped. `build_ped.py`:
 
 **Measured.** Ped GLB 60 549 → **62 996 tris** (106 materials, 47 joints); finger length ~72 % of before; game
 `782497 → 789838` triangles over the 149 models, 0 failed.
+
+## Turn 953 — the vehicle atlases from the style file, plus two new ones: door-opening frames and damage frames
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/atlas/car_atlas.py`, `tools/README.md`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** `atlas_pojazdy_drzwi.png` **3182×13446** (68 models, 172 table doors / 170 with art, 852 rects =
+  170 × (f0 + f1..f4)); `atlas_pojazdy_uszkodzenia.png` **2820×7870** (72 models × 7 cells = 504 rects); all 852
+  door cells and all 77 base + 637 paint cells pixel-identical to the game dump (`atlas_car`, `atlas_car_open`);
+  354 damage bit cells in their expected quadrant + 6 no-art windscreen cells = base; 72 cars with damage art, 11
+  without (10 wrecks + Tank); `ste`/`wil`/`bil.sty` `SPRG`/`SPRX`/`DELX`/`DELS`/`CARI` identical (only `PPAL`/
+  `PALX` differ); 0 truncated text lines
+
+**Problem.** The user: "okej, wykonaj jeszcze 2 atlasy, jeden z klatkami animacji dzwi dla każdego modelu oraz drugi
+z uszkodzeniami." The t940/t941 atlases read their art from the `REG2_3D_DUMPATLAS` dump (`atlas_car`), which has
+no delta art for the damage frames — its `atlas_damage` page is the 48 blank mask-cache slots plus out-of-bounds
+garbage (11×220 / 9×163 strips) — and nothing laid the door frames out per model.
+
+**Fix.** `tools/atlas/car_atlas.py` now reads all its art from the style file: `StyleArt` (`SPRG`/`SPRX` index rows,
+`PPAL`/`PALX`/`SPRB`/`PALB` palettes, `DELX`/`DELS` deltas with `sprite_delta::ApplyToPixels` /
+`ApplyMirroredToPixels` re-implemented in numpy, `CARI` with `doors {rx, ry}`) and `CarPage` (the
+`car_<sprite>_p<pal>_r<remap>` names the first two atlases use, now drawn from the style — their 83 and 637 art
+rects stay pixel-identical). New:
+- `atlas_pojazdy_drzwi.png` — a row per model (68 with doors), columns = doors d0..d3 × 5 frames (f0 = closed body,
+  f1..f4): `Car_Door::AnimateOpening`'s bits `kDoorFirstDeltaIdx[d] + f - 1` (`{7, 24, 11, 28}`, Source/Car_10.cpp);
+  doors 1 and 3 are the mirrored art of doors 0 and 2 (bits 22..31 → slot bit − 17). Per-door header `dN ·
+  prawa/lewa/tył · kind · zawias …` from `assets/specs/cars/doors.json` (swing/slide/lift/rear-swing/ramp/hatch);
+  under each cell `fN` and the tick it shows on (5, 8, 11, 14, `Car_Door::Service`). #42 A-Type d2/d3 (delta slots
+  11..14 empty) show "brak artu"; the 15 doorless models are in the footer and the `.md`.
+- `atlas_pojazdy_uszkodzenia.png` — the 72 models whose sprite carries damage deltas, two per row, 7 cells each:
+  base, `CarDeltaBitsEnum` 0..4 (= delta slots 0..4: 0 rear-right `TopLeftDamage_0`, 1 rear-left `TopRightDamage_1`,
+  2 front-left `BottomRightDamage_2`, 3 front-right `BottomLeftDamage_3`, 4 windscreen `WindshieldDamage_4`; the
+  sprite's front is at the bottom), then all five at once (mask `0x1F`, ascending order as `ApplyDamageDeltas`).
+  The 6 cars without windscreen art (#6, #55, #59, #61, #65, #66) repeat the base with "brak artu"; the 11 cars
+  without damage deltas (10 wrecks + Tank) are listed in the `.md`.
+- CLI: `--sty ste.sty --out <dir> [--scale N] [--which cars|variants|doors|damage] [--doors doors.json]` — `--dump`
+  removed (the style has the deltas, the dump did not).
+
+**Measured.** Per the Verified block: the style reader is the game's own art (852 door cells and 77 + 637 paint
+cells equal to the dump); the two new PNGs are 3182×13446 and 2820×7870, both with `.md` (tables + code
+references) and `.json` (rects + mappings), generated into `/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/`.

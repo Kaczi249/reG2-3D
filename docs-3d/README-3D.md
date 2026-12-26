@@ -1646,24 +1646,42 @@ they appear only when a script or debug reaches those slots (`Unused_13..16` = o
 them by default; `--placeholders` draws them (1432×4172) and the description has the note "Litery-placeholdery —
 ciekawostka".
 
-**Vehicles: `tools/atlas/car_atlas.py --dump <dir> --sty ste.sty --out <dir>`** (turn 940). Two atlases from the
-`atlas_car` dump (sprite type `car_2`) and the style's `CARI` car table (read as
-`gtx_0x106C::BuildCarInfoContainer`, `Source/gtx_0x106C.cpp:355`; the table is identical in `ste`/`wil`/`bil.sty`),
-names from `tools/cars/vehicle_types.py`:
+**Vehicles: `tools/atlas/car_atlas.py --sty ste.sty --out <dir>`** (turns 940, 953). Four atlases read straight
+from the style file: `SPRG`/`SPRX` (pixel indices), `PPAL`/`PALX`/`SPRB`/`PALB` (palettes and the `sprites_2` /
+`car_remaps_3` bases), `DELX`/`DELS` (the sprite deltas) and `CARI` (the car table, read as
+`gtx_0x106C::BuildCarInfoContainer`, `Source/gtx_0x106C.cpp:355`; `ste`/`wil`/`bil.sty` share the sprite pages and
+differ only in the district palettes); names from `tools/cars/vehicle_types.py`; the door labels take the measured
+kinds from `assets/specs/cars/doors.json`:
 - `atlas_pojazdy.png` (1412×2580) — **all 83 car models in their default paint**: the sprite in its own palette
-  (`sprites_2`, the dump's `car_<sprite>_p2_r0`), i.e. the look after `Sprite::SetPaletteSprites()`
-  (`Source/sprite.hpp:346`); the 3 shared sprites (13: Eddy / Special Agent Car, 20: Hot Dog Van + 3 dummies +
-  Hot Dog Dummy 4, 61: TV Van / Van) appear once per model.
+  (`sprites_2`, `car_<sprite>_p2_r0`), i.e. the look after `Sprite::SetPaletteSprites()` (`Source/sprite.hpp:346`);
+  the 3 shared sprites (13: Eddy / Special Agent Car, 20: Hot Dog Van + Hot Dog Dummy 1..4, 61: TV Van / Van) appear
+  once per model.
 - `atlas_pojazdy_lakiery.png` (3318×9594) — the **52 cars that have paint variants** (`car_info::num_remaps > 0`):
   the default cell first, then every `car_info::remap[]` entry in list order; `rN` = palette N of the global
-  `car_remaps_3` set (`PALB` set 2: 37 palettes, `GetTruePalette(car_remaps_3, r)` = 3081 + r, the dump's
-  `car_<sprite>_p3081..3117_r<r>`; 585 variants + 52 default cells). That list order is what
-  `Car::AssignRandomRemap` (`Source/Car.cpp:2228`) rolls: `rng % (num_remaps + 1)`, the last value =
-  `SetPaletteSprites()` (default). The other 31 cars (`num_remaps = 0`: trains, tank, Fire Truck, wrecks, ...) have
-  only the default paint and are listed in the `.md`.
+  `car_remaps_3` set (`PALB` set 2: 37 palettes, `GetTruePalette(car_remaps_3, r)` = 3081 + r, `p3081..p3117` in the
+  dump's names; 585 variants + 52 default cells). That list order is what `Car::AssignRandomRemap`
+  (`Source/Car.cpp:2228`) rolls: `rng % (num_remaps + 1)`, the last value = `SetPaletteSprites()` (default). The other
+  31 cars (`num_remaps = 0`: trains, tank, Fire Truck, wrecks, ...) have only the default paint and are listed in the
+  `.md`.
+- `atlas_pojazdy_drzwi.png` (3182×13446) — **door-opening frames of the 68 cars that have doors** (172 doors in the
+  table, 170 with art): a row per model, columns = doors d0..d3 × 5 frames — f0 = the closed body, f1..f4 =
+  `Car_Door::AnimateOpening`'s frames, bit `kDoorFirstDeltaIdx[d] + f - 1` (`{7, 24, 11, 28}` for doors 0..3,
+  `Source/Car_10.cpp`); doors 1 and 3 are the mirrored art of doors 0 and 2 (bits 22..31 → slot bit − 17,
+  `ApplyMirroredToPixels`). Labels give the side, the kind of opening (swing / slide / lift / rear-swing / ramp /
+  hatch from `doors.json`) and the tick each frame shows on (5, 8, 11, 14, `Car_Door::Service`). Model 42's d2/d3
+  have no delta art ("brak artu"); the 15 doorless models are listed in the `.md`.
+- `atlas_pojazdy_uszkodzenia.png` (2820×7870) — **the 72 cars whose sprite carries damage deltas**: per model the
+  base, the five damage bits and all five at once (mask `0x1F`, ascending order as `ApplyDamageDeltas` walks it).
+  `CarDeltaBitsEnum` 0..4 = delta slots 0..4: bit 0 rear-right (`TopLeftDamage_0`), 1 rear-left (`TopRightDamage_1`),
+  2 front-left (`BottomRightDamage_2`), 3 front-right (`BottomLeftDamage_3`), 4 windscreen (`WindshieldDamage_4`) —
+  the sprite's front is at the bottom. The deltas patch palette indices, so every paint has the same damage. Six
+  models have no windscreen art (the cell repeats the base, "brak artu"); the 11 cars without damage deltas (the 10
+  wrecks + Tank) are listed in the `.md`.
 
-Each run writes `.png` + `.md` (tables and code references: random paint, gang car remap, respray shop) + `.json`
-(every placed rectangle and the mapping tables).
+Each run writes `.png` + `.md` (tables and code references) + `.json` (every placed rectangle and the mapping
+tables). Checked against the running game's own dump (`REG2_3D_DUMPATLAS`: `atlas_car.*`, `atlas_car_open.*`): all 77
+base sprites, all 637 paint cells and all 852 door cells (170 doors × 5 frames) are pixel-identical; turns 940–941
+read the dump for the first two atlases, turn 953 put the whole tool on the style file (the deltas are only there).
 
 ## Model textures: game sprites through plan UVs
 
