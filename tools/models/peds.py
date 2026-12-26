@@ -50,9 +50,9 @@ def _finger_bones(side, sx):
     out = []
     for name, fz in (("Index", -0.0017), ("Middle", 0.0025), ("Ring", 0.0067), ("Little", 0.0109)):
         out.append((name + "1." + side, "Hand." + side, (sx * 0.0054, -0.0225, fz)))
-        out.append((name + "2." + side, name + "1." + side, (-sx * 0.0096, -0.0026, 0.0)))
+        out.append((name + "2." + side, name + "1." + side, (-sx * 0.0075, -0.0020, 0.0)))
     out.append(("Thumb1." + side, "Hand." + side, (-sx * 0.0040, -0.0045, -0.0040)))
-    out.append(("Thumb2." + side, "Thumb1." + side, (sx * 0.0045, -0.0055, -0.0010)))
+    out.append(("Thumb2." + side, "Thumb1." + side, (sx * 0.0034, -0.0041, -0.0008)))
     return out
 
 

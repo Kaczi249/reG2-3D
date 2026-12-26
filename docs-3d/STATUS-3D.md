@@ -2883,3 +2883,45 @@ see-through 43, fleet triangles/vertices 549 728 / 472 624. Its 17 see-through c
 deck's crown is the only surface (2 cells per door) and 4 cells per front door with nothing between the tub shell's
 flat ceiling (0.194 — capped 12 mm under the deck at the shell's own narrow 5 cm width) and the dome's inner floor
 (belt + 4 mm); a ceiling crowned like the deck needs a per-x `top_at` that `door_interior` does not have.
+
+## Turn 952 — ped fingers shortened with their bones; face, hair and boot polish
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/peds.py`, `assets/specs/peds/ped_spec.json`, `tools/models/blender/build_ped.py`,
+  `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`,
+  `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** `peds.py --dump-spec`: 47 bones, only the 10 distal finger joints moved; builds 0/1/2 with
+  `build_ped.py`: **62 996 tris**, 106 materials, 47 joints, lowest vertex 0.0000, build 158 height 0.4080;
+  finger length Index 30.2 → 21.5 mm, Middle 30.6 → 22.0, Ring 29.7 → 21.3, Little 27.9 → 20.1 (72 %); hidden game
+  (`bil`, `tp 44.5 102`, TPP): `149 models, 789838 triangles, 0 failed`, hero rendered with the new face, hand and
+  boots; closeups rendered: head x4 views (3 faces, 8 face shapes, 4 beards, 9 hair styles), hand rest/walk, boots
+
+**Problem.** The user: "popraw modele postaci, popraw twarz i dłonie, skróć palce wraz z kościmi" — the fingers
+were 29–31 mm past a 20 mm palm (the hand read as a rake — the little finger as long as the middle one), the fist
+had no knuckles or nails, the nose was still a flat blade with two lip-coloured nostril beads, the ear rims ended
+in beads, the hair comb ridges and locks were too coarse and the boot's toe box and heel were plain.
+
+**Fix.** `tools/models/peds.py` `_finger_bones`: the distal bone offsets shortened (`<Name>2` (−0.0096, −0.0026) →
+(−0.0075, −0.0020), 9.95 → 7.76 mm; `Thumb2` (0.0045, −0.0055, −0.0010) → (0.0034, −0.0041, −0.0008)); spec
+re-dumped. `build_ped.py`:
+- **Fingers**: `PHALANX = 0.78` scales every station past the knuckle (station 2, the `<Name>1` bone) toward it; the
+  distal stations are re-spaced along their own curl by `length_scale` and scaled by `PHALANX` from the shortened
+  PIP, so station 8 lands on the new `<Name>2` bone; FINGERS length scales 0.97 / 1.00 / 0.93 / 0.80 → 0.78 / 0.82 /
+  0.76 / 0.64. The tips still sit inside the grip channel (Index tip x 0.0591, y 0.1634 vs |x| 0.0584..0.0656,
+  y 0.154..0.170), the weapon strips show the grip intact. Nail plates on the dorsal side of every distal phalanx
+  (flattened sphere 0.6 r off the axis, weighted to the distal bone) and a thumbnail placed from `THUMB[7]`/`[8]`
+  (0.7 r in front — the first fixed coordinate sat at the old tip and floated 4 mm off the hand); thumb 10 stations
+  to dy 0.0119.
+- **Face**: nose tip rolled under (two extra sections per shape), `nose_shell` 16 sides, fuller lower alae,
+  nostrils as dark `ped_seam_fN` openings tucked under the tip, `ped_lip_f0..7` given their stand-in colour, lips
+  0.034 / 0.040 s wide 0.42, ear rim/antihelix tubes tapered at their ends.
+- **Hair**: comb ridges and ragged hairline at ~60 % (short 0.038 → 0.0228, rip 0.0011 → 0.0006; long/tail 0.034 →
+  0.0204; beanie 0.042 → 0.0252; mop 0.030 → 0.0180; buzz/recede comb 0.004, rip 0), `hair_flow` locks 0.0046 →
+  0.0031, receding hairline re-cut, one flat widow's-peak lock.
+- **Boots**: longer/fuller toe box (F 0.0508 → 0.0536), rubber heel block under the heel, sole 5.8 mm (was 7.8),
+  shaft to 0.0790 with its first ring equal to the boot's top section (0.0183 at 0.0380 — the 0.0178 first run left
+  a 0.5 mm step all round the ankle).
+
+**Measured.** Ped GLB 60 549 → **62 996 tris** (106 materials, 47 joints); finger length ~72 % of before; game
+`782497 → 789838` triangles over the 149 models, 0 failed.

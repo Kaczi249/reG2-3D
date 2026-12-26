@@ -118,6 +118,7 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(8)},
                  **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(8)},
+                 **{"ped_lip_f%d" % i: (0.42, 0.22, 0.20) for i in range(8)},
                  **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(8)}}
 
 rest = spec["rest_pose"]
@@ -746,7 +747,9 @@ FACE_SHAPES = [
       (-0.0022, -0.960, 0.068),
       (-0.0048, -0.984, 0.084),
       (-0.0070, -0.998, 0.100),
-      (-0.0088, -0.986, 0.108)], 1.25, (0.062, -0.0088, -0.990), 0.25),
+      (-0.0088, -0.986, 0.108),
+      (-0.0102, -0.966, 0.082),
+      (-0.0108, -0.948, 0.036)], 1.25, (0.062, -0.0088, -0.990), 0.25),
     # 1 — a square face: a wide flat jaw and chin, a wider and shorter nose, a wider mouth
     ([(-0.0295, 0.37, 0.34, -0.44),
       (-0.0250, 0.56, 0.55, -0.375),
@@ -759,7 +762,9 @@ FACE_SHAPES = [
       (-0.0024, -0.957, 0.073),
       (-0.0050, -0.980, 0.090),
       (-0.0072, -0.993, 0.105),
-      (-0.0090, -0.982, 0.112)], 1.38, (0.070, -0.0090, -0.984), 0.29),
+      (-0.0090, -0.982, 0.112),
+      (-0.0104, -0.962, 0.086),
+      (-0.0110, -0.944, 0.038)], 1.38, (0.070, -0.0090, -0.984), 0.29),
     # 2 — a long narrow face: a longer chin, a narrower jaw, a long narrow nose, a small mouth
     ([(-0.0325, 0.21, 0.285, -0.53),
       (-0.0272, 0.38, 0.49, -0.46),
@@ -772,7 +777,9 @@ FACE_SHAPES = [
       (-0.0022, -0.966, 0.062),
       (-0.0052, -0.992, 0.078),
       (-0.0076, -1.006, 0.090),
-      (-0.0096, -0.994, 0.098)], 1.18, (0.055, -0.0096, -0.998), 0.21),
+      (-0.0096, -0.994, 0.098),
+      (-0.0110, -0.974, 0.074),
+      (-0.0116, -0.956, 0.032)], 1.18, (0.055, -0.0096, -0.998), 0.21),
 ]
 def blend_face(a, b, t, nose_len=1.0, nose_w_mul=1.0, mouth_mul=1.0):
     """A face shape mixed between two of the authored ones: every ring, nose section, nose width, nostril and mouth
@@ -927,7 +934,7 @@ def head_shell(rings, material, bone, sides=24, caps=(True, True)):
 SEAM_RINGS = []
 
 
-def nose_shell(profiles, material, bone, nose_w, sides=12, depth=0.82):
+def nose_shell(profiles, material, bone, nose_w, sides=16, depth=0.82):
     """The nose: a stack of horizontal elliptical sections (height above the head joint, z centre and radius in
     skull radii), built the way the skull is. A loft along the sloped bridge tilted its rings and folded the tip
     (three inverted faces per shape); horizontal sections keep every ring square to the face and let the ridge run
@@ -986,10 +993,12 @@ def build_face(shape, index):
     # the nostrils; the wing spheres give it alae, so it is a nose and not a stick on a flat cheek.
     nose_shell(nose, skin, "Head", nose_w * 1.04, depth=0.78)
     for side in (1.0, -1.0):
-        sphere((side * (nostril[0] + 0.045) * s, h0 + nostril[1] - 0.0002, nostril[2] * s + 0.022 * s),
-               0.050 * s, skin, "Head", rings=4, sides=8, scale=(0.92, 0.78, 0.95))
-        sphere((side * nostril[0] * 0.95 * s, h0 + nostril[1] - 0.0006, nostril[2] * s - 0.024 * s), 0.030 * s,
-               lip, "Head", rings=3, sides=8, scale=(1.0, 0.50, 0.80))
+        # Turn 950: with the tip rolled under, the nostrils are dark openings tucked beneath it instead of two
+        # lip-coloured beads hanging off a flat base, and the wings sit a little fuller beside the tip.
+        sphere((side * (nostril[0] + 0.045) * s, h0 + nostril[1] - 0.0006, nostril[2] * s + 0.020 * s),
+               0.056 * s, skin, "Head", rings=4, sides=8, scale=(0.92, 0.78, 0.95))
+        sphere((side * nostril[0] * 0.95 * s, h0 + nostril[1] - 0.0022, nostril[2] * s - 0.020 * s), 0.032 * s,
+               seam, "Head", rings=3, sides=8, scale=(1.0, 0.50, 0.80))
 
     # The mouth: two lips that meet at the corners over a dark seam. A loft's `depth` squashes the cross-section
     # across the path and `width` front to back, so the first version's `depth=0.34` made two 0.8 mm tall ridges
@@ -1011,10 +1020,10 @@ def build_face(shape, index):
             if bow:
                 y -= bow * (1.0 - min(1.0, t / 0.6))
             pts.append((at_face(x * mouth_w, y, 0.0002 + tuck * t * t), height * k * s))
-        loft(pts, lip, "Head", sides=10, width=0.36, depth=1.0, cap=False)
+        loft(pts, lip, "Head", sides=10, width=0.42, depth=1.0, cap=False)
 
-    lip_loft(+0.0010, 0.030, (0.26, 0.80, 1.00, 0.90, 1.00, 0.80, 0.26), bow=0.0003)   # the upper lip, cupid's bow
-    lip_loft(-0.0011, 0.035, (0.26, 0.80, 1.00, 1.06, 1.00, 0.80, 0.26))                 # the lower, fuller in front
+    lip_loft(+0.0010, 0.034, (0.26, 0.80, 1.00, 0.92, 1.00, 0.80, 0.26), bow=0.0004)   # the upper lip, cupid's bow
+    lip_loft(-0.0011, 0.040, (0.26, 0.80, 1.00, 1.08, 1.00, 0.80, 0.26))                 # the lower, fuller in front
     seam_xs = (-0.94, -0.72, -0.38, 0.0, 0.38, 0.72, 0.94)
     seam_f = (0.26, 0.80, 0.95, 1.0, 0.95, 0.80, 0.26)
     loft([(at_face(x * mouth_w, seam_y, 0.0004 + 0.016 * x * x), 0.012 * k * s) for x, k in zip(seam_xs, seam_f)],
@@ -1100,9 +1109,12 @@ for sx in (1.0, -1.0):
     rim_pts = []
     for k in range(11):
         ang = -1.15 + (k / 10.0) * 4.05       # from the front of the lobe, over the top, round the back
+        # Turn 950: the tube tapers to the lobe and the back so its ends roll into the plate instead of standing
+        # there as two beads.
         rim_pts.append((Vector((sx * (0.795 * s + 0.0010),
                                 _ey + math.cos(ang) * _ry,
-                                _ez + math.sin(ang) * _rz)), 0.00105))
+                                _ez + math.sin(ang) * _rz)),
+                        0.00045 + 0.00062 * math.sin(math.pi * k / 10.0) ** 0.5))
     loft(rim_pts, SKIN, "Head", sides=6, cap=(True, True))
     # Turn 756: an inner fold (the antihelix) and the lobe. The rim made the outline of an ear and the plate inside
     # was a bare oval: the antihelix is a second, shorter arc of the same tube a third of the way in from the rim
@@ -1113,7 +1125,8 @@ for sx in (1.0, -1.0):
         ang = 0.55 + (k / 6.0) * 2.30           # from above the canal, round the back, down to the lobe
         anti.append((Vector((sx * (0.795 * s + 0.0022),
                              _ey + math.cos(ang) * _ry * 0.58,
-                             _ez + math.sin(ang) * _rz * 0.60)), 0.00090))
+                             _ez + math.sin(ang) * _rz * 0.60)),
+                     0.00032 + 0.00058 * math.sin(math.pi * k / 6.0) ** 0.5))
     loft(anti, SKIN, "Head", sides=6, cap=(True, True))
     sphere((sx * (0.795 * s + 0.0012), _ey - _ry * 0.86, _ez - _rz * 0.10), 0.0031, SKIN, "Head", rings=3, sides=8,
            scale=(0.62, 1.05, 0.95))
@@ -1274,7 +1287,7 @@ def _jitter(i, seed):
 
 
 def hair_flow(edge, material, count=20, k=1.045, k_top=1.13, out=0.0016, top=0.0348, bone="Head", seed=0,
-              t_end=-0.045, radius=0.0046, width=1.30, depth=0.42, sweep=0.0, sides=5, flare=0.030):
+              t_end=-0.045, radius=0.0031, width=1.30, depth=0.42, sweep=0.0, sides=5, flare=0.030):
     """Combed clumps of hair lying over a hair_cap(): `count` flattened locks, each laid along a meridian of the
     skull from near the crown (`t` 0.92) down over the hairline (`t` 0, and past it to `t_end` — the uneven edge),
     each with its own length, thickness and sideways drift (`sweep`, radians of angle drift from the crown to the
@@ -1369,7 +1382,7 @@ def hair_lock(path, radii, material, sides=6, width=1.0, depth=1.0, bone="Head",
 # ridges round the head with a ragged cut edge and a sideburn each side. This is the cut the player wears.
 _SHORT_EDGE = hairline(0.0152, 0.0085, 0.0000, -0.0155)
 hair_cap(_SHORT_EDGE, HAIR_SHORT, k=1.036, k_top=1.095, sides=28, rows=7,
-         comb=0.038, comb_n=6, rip=0.0011, rip_n=6)
+         comb=0.0228, comb_n=6, rip=0.0006, rip_n=6)
 hair_flow(_SHORT_EDGE, HAIR_SHORT, count=26, k=1.036, k_top=1.095, out=0.0010, seed=3, t_end=0.001,
           radius=0.0034, sweep=0.20, flare=0.006)
 for sx in (1.0, -1.0):
@@ -1381,9 +1394,9 @@ for sx in (1.0, -1.0):
 # the middle locks longer than the ones at the sides.
 _LONG_EDGE = hairline(0.0150, 0.0072, -0.0040, -0.0340)
 hair_cap(_LONG_EDGE, HAIR_LONG, k=1.055, k_top=1.140, sides=28, rows=7,
-         comb=0.034, comb_n=7, rip=0.0010, rip_n=6)
+         comb=0.0204, comb_n=7, rip=0.0005, rip_n=6)
 hair_flow(_LONG_EDGE, HAIR_LONG, count=24, k=1.055, k_top=1.140, out=0.0018, seed=11, t_end=-0.024,
-          radius=0.0048, sweep=-0.10, flare=0.018)
+          radius=0.0033, sweep=-0.10, flare=0.018)
 # the curtain down the back: a wide row from ear to ear, the middle locks longest, each of its own length and
 # thickness, hanging 1-2 cm below the nape and curling out at the ends
 for k in range(13):
@@ -1422,7 +1435,7 @@ sphere((0.0, h0 + 0.0352, 0.0016), 0.0030, HAIR_CAP, "Head", rings=3, sides=8)  
 # other caps: at five rows and k 1.026 the crown's own curve sat outside the straight quads between two rows and
 # diamond patches of scalp came through the hair (the hero wears this cut).
 hair_cap(hairline(0.0142, 0.0072, -0.0020, -0.0170), HAIR_BUZZ, k=1.036, k_top=1.074, out=0.0006, sides=28,
-         rows=9, comb=0.018, comb_n=13, rip=0.0008, rip_n=11)
+         rows=9, comb=0.004, comb_n=13, rip=0.0, rip_n=11)
 
 # 4 — an afro: a full cap under a mass of overlapping rounded lobes (not one ball) so the outline is lumpy.
 hair_cap(hairline(0.0158, 0.0085, -0.0020, -0.0150), HAIR_AFRO, k=1.075, k_top=1.160, sides=28, rows=7)
@@ -1474,9 +1487,9 @@ hair_blob((0.0, h0 + 0.0318, 0.0055), 0.0235, HAIR_AFRO, scale=(1.02, 0.78, 0.96
 # 5 — a ponytail: the short cut, a tie band at the back of the crown and a tail of three locks falling to the nape.
 _TAIL_EDGE = hairline(0.0152, 0.0085, 0.0000, -0.0155)
 hair_cap(_TAIL_EDGE, HAIR_TAIL, k=1.040, k_top=1.125, sides=28, rows=7,
-         comb=0.034, comb_n=6, rip=0.0010, rip_n=6)
+         comb=0.0204, comb_n=6, rip=0.0005, rip_n=6)
 hair_flow(_TAIL_EDGE, HAIR_TAIL, count=24, k=1.040, k_top=1.125, out=0.0014, seed=17, t_end=-0.008,
-          radius=0.0042, sweep=0.0, flare=0.010)
+          radius=0.0029, sweep=0.0, flare=0.010)
 tail_root = Vector((0.0, h0 + 0.0085, 0.93 * s))
 loft([(tail_root + Vector((0.0, 0.0045, 0.0)), 0.0062, 1.0, 1.0),
       (tail_root + Vector((0.0, -0.0025, 0.004)), 0.0070, 1.0, 1.0),
@@ -1499,7 +1512,7 @@ hair_crest(HAIR_MOHAWK)
 # 7 — a knitted watch cap: the cap's band is the hairline, a turned-up ribbed cuff sits at the brim, the dome is
 # ribbed and a small knob tops it.
 hair_cap(hairline(0.0178, 0.0090, -0.0140, -0.0235), HAIR_BEANIE, k=1.090, k_top=1.185, top=0.0365, sides=28,
-         rows=7, comb=0.042, comb_n=7, comb_phase=0.0)
+         rows=7, comb=0.0252, comb_n=7, comb_phase=0.0)
 # the cuff: a band a touch wider than the cap, round the brim (the hairline curve at k=1.10)
 cuff_rows, cuff_cols = 3, 14
 band_pts = []
@@ -1541,9 +1554,9 @@ sphere((0.0, h0 + 0.0392, 0.0016 * s), 0.0034, HAIR_BEANIE, "Head", rings=4, sid
 # outer corner of the eye. The locks now end 1.3 mm above the brow at the centre, and the outer ones taper shorter.
 _MOP_EDGE = hairline(0.0156, 0.0086, -0.0040, -0.0250)
 hair_cap(_MOP_EDGE, HAIR_MOP, k=1.075, k_top=1.160, sides=28, rows=7,
-         comb=0.030, comb_n=7, rip=0.0012, rip_n=6)
+         comb=0.0180, comb_n=7, rip=0.0006, rip_n=6)
 hair_flow(_MOP_EDGE, HAIR_MOP, count=26, k=1.075, k_top=1.160, out=0.0022, seed=23, t_end=-0.046,
-          radius=0.0052, sweep=0.0, flare=0.034)
+          radius=0.0035, sweep=0.0, flare=0.034)
 for i in range(9):
     a = (i - 4) * 0.34
     edge_y = _MOP_EDGE(a)
@@ -1564,21 +1577,21 @@ for sx in (1.0, -1.0):
 # skull, so this is the buzz cut's own shell with the front of `hairline` narrowed (`front_a` 0.55 -> 0.40) and its
 # temple raised from 0.0072 to 0.0230 (the forehead front stays at 0.0135, just above the buzz cut's 0.0142 is the
 # highest the cap can sit before the skin shows above the brows).
-_RECEDE_EDGE = hairline_curve([(0.00, 0.0130), (0.42, 0.0130), (0.70, 0.0174), (0.98, 0.0196), (1.22, 0.0140),
-                               (1.44, 0.0030), (1.62, -0.0010), (1.95, -0.0048), (2.35, -0.0098),
-                               (2.75, -0.0140), (math.pi, -0.0170)])
+_RECEDE_EDGE = hairline_curve([(0.00, 0.0136), (0.38, 0.0138), (0.62, 0.0158), (0.84, 0.0174), (1.02, 0.0172),
+                               (1.18, 0.0146), (1.34, 0.0092), (1.50, 0.0038), (1.70, -0.0006), (2.00, -0.0048),
+                               (2.35, -0.0096), (2.75, -0.0138), (math.pi, -0.0168)])
 # Turn 885: the corners are rounded (hairline_curve, monotone cubic through the stations): the four-point hairline
 # climbed 13 -> 21 mm and back to 2 mm in two smoothsteps — a scissor-cut V over the temple. The peak stays just as
 # high (19.6 mm over the temple at 56 deg), and the line is away from the brow's tail by 82 deg instead of 75 deg.
-hair_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.036, k_top=1.082, out=0.0006, sides=28, rows=10, comb=0.020, comb_n=14,
-         rip=0.0007, rip_n=12)
+hair_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.036, k_top=1.082, out=0.0006, sides=44, rows=10, comb=0.004, comb_n=14,
+         rip=0.0, rip_n=12)
 # The one strand that never recedes: a low tuft left on the forehead's centre (the widow's peak), so the middle of
 # the hairline sits below the corners instead of the whole front rising in one arc.
-for i in range(3):
-    a = (i - 1) * 0.155
-    pts = [skull_pt(a, 0.0212, 1.036, 0.0004), skull_pt(a, 0.0182, 1.040, 0.0010),
-           skull_pt(a, 0.0156, 1.038, 0.0010), skull_pt(a, 0.0134, 1.030, 0.0006)]
-    hair_lock(pts, [0.0024, 0.0030, 0.0022, 0.0008], HAIR_RECEDE, sides=5, width=1.20, depth=0.50)
+# Turn 950: the three fat locks stood off the forehead as separate rolls. One flat, low lock lies on the skin
+# along the centre of the hairline: a widow's peak a fraction of a millimetre proud of the forehead.
+hair_lock([skull_pt(0.0, 0.0182, 1.036, 0.0002), skull_pt(0.0, 0.0160, 1.038, 0.0006),
+           skull_pt(0.0, 0.0138, 1.036, 0.0006), skull_pt(0.0, 0.0120, 1.030, 0.0003)],
+          [0.0010, 0.0014, 0.0012, 0.0004], HAIR_RECEDE, sides=8, width=3.4, depth=0.14)
 
 # ---- the beards ------------------------------------------------------------------------------------------------
 # Facial hair, one material per style — a moustache (1), a goatee (2), a full beard (3), a five o'clock shadow (4);
@@ -2096,11 +2109,22 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # the distal part (stations 9..15), which is re-spaced along its own curl from the PIP: the little finger ends
     # at 0.80 of the wrap, the ring at 0.93, the index at 0.96, and every radius carries its own thickness.
     def finger_profile(length_scale, thick_scale):
+        # Turn 953: back to the grip curl the bones are made for (the fingers wrap the grip the same way as before),
+        # only shorter: the distal part (stations 9..15) is re-spaced along its own curl from the PIP, so every
+        # finger is length_scale of its old length and the little finger stays the shortest.
         tail = FINGER[8:]
         cum = [0.0]
         for (a0, d0, _), (a1, d1, _) in zip(tail, tail[1:]):
             cum.append(cum[-1] + math.hypot(a1 - a0, d1 - d0))
-        out = [(ax, dy, r * thick_scale) for ax, dy, r in FINGER[:9]]
+        # Turn 954: the phalanges are shortened as well — the knuckle (station 2) stays on its bone, everything past
+        # it is pulled in by PHALANX, and the distal part is re-spaced along its own curl by length_scale, so the PIP
+        # ring stays on the shortened PIP bone.
+        kx, ky = FINGER[2][0], FINGER[2][1]
+        out = [(ax, dy, r * thick_scale) for ax, dy, r in FINGER[:2]]
+        out.append((kx, ky, FINGER[2][2] * thick_scale))
+        for ax, dy, r in FINGER[3:9]:
+            out.append((kx + (ax - kx) * PHALANX, ky + (dy - ky) * PHALANX, r * thick_scale))
+        px, py = out[-1][0], out[-1][1]
         for k in range(1, len(tail)):
             sp = cum[k] * length_scale
             j = 0
@@ -2110,11 +2134,15 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
             t = 0.0 if span <= 1e-9 else (sp - cum[j]) / span
             a0, d0, _ = tail[j]
             a1, d1, _ = tail[j + 1]
-            out.append((a0 + (a1 - a0) * t, d0 + (d1 - d0) * t, tail[k][2] * thick_scale))
+            ax = a0 + (a1 - a0) * t
+            dy = d0 + (d1 - d0) * t
+            out.append((px + (ax - FINGER[8][0]) * PHALANX, py + (dy - FINGER[8][1]) * PHALANX,
+                        tail[k][2] * thick_scale))
         return out
 
-    FINGERS = (("Index", 0.97, 0.98, 0.00185), ("Middle", 1.00, 1.00, 0.00190),
-               ("Ring", 0.93, 0.95, 0.00182), ("Little", 0.80, 0.88, 0.00156))
+    PHALANX = 0.78
+    FINGERS = (("Index", 0.78, 0.98, 0.00185), ("Middle", 0.82, 1.00, 0.00190),
+               ("Ring", 0.76, 0.95, 0.00182), ("Little", 0.64, 0.88, 0.00156))
     for k, (fname, len_s, thick_s, fw) in enumerate(FINGERS):
         fz = 0.0046 + (k - 1.5) * 0.0042
         hand_name, near, far = "Hand" + side, fname + "1" + side, fname + "2" + side
@@ -2122,6 +2150,20 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                {hand_name: FINGER_WEIGHTS[i][0], near: FINGER_WEIGHTS[i][1], far: FINGER_WEIGHTS[i][2]})
               for i, (ax, dy, r) in enumerate(finger_profile(len_s, thick_s))], SKIN, arm_w, sides=10,
              cap=(False, True))
+        # Turn 950: the back of the hand. The palm's rounded end had no knuckle on it, so a closed fist read as a
+        # board with tubes leaving it. One swell over each finger's own joint, weighted to the finger's proximal bone
+        # so it turns with the finger (the four beads Turn 948 dropped were on the Hand bone and floated when the
+        # fingers opened), and a nail plate on the dorsal side of every distal phalanx.
+        prof = finger_profile(len_s, thick_s)
+        ax0, dy0, r0 = prof[10]
+        ax1, dy1, r1 = prof[13]
+        mx, mdy = 0.5 * (ax0 + ax1), 0.5 * (dy0 + dy1)
+        ddx, ddy = mx - 0.0615, mdy - 0.0188          # out through the back of the curled tip, away from the grip
+        dl = math.hypot(ddx, ddy) or 1.0
+        ddx, ddy = ddx / dl, ddy / dl
+        rn = 0.5 * (r0 + r1)
+        sphere(hp(mx + ddx * rn * 0.60, wr[1] - (mdy + ddy * rn * 0.60), fz), rn * 0.98, SKIN, far, rings=4,
+               sides=8, scale=(0.36, 1.18, 0.80))
     # the thumb: down the palm's front-inner corner, from under the thenar pad past the Thumb1 joint (dy 4.5 mm,
     # station 1-2) and the Thumb2 joint (dy 10.0 mm, station 4) to the grip's front-top corner. Turn 784: it used
     # to run from |x| 0.0680 — the *outboard* face of the palm — to 0.0568 across the palm's thickness: a thin rod
@@ -2132,11 +2174,11 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # end cap is buried, a thumb is thicker than a finger (5.8 mm at the root, 3.6 mm at the tip), and its distal
     # half presses the grip's front face (z -0.002).
     # Turn 948: a shade slimmer down the shaft and a rounded tip (the old thumb was a fat tube with a flat end).
-    THUMB = [(0.0600, -0.0008, -0.0030, 0.00270), (0.0610, -0.0036, -0.0048, 0.00264),
-             (0.0618, -0.0060, -0.0058, 0.00252), (0.0630, -0.0082, -0.0066, 0.00240),
-             (0.0634, -0.0106, -0.0072, 0.00228), (0.0630, -0.0124, -0.0074, 0.00216),
-             (0.0622, -0.0138, -0.0072, 0.00204), (0.0614, -0.0148, -0.0068, 0.00186),
-             (0.0608, -0.0156, -0.0062, 0.00160), (0.0605, -0.0160, -0.0060, 0.00105)]
+    THUMB = [(0.0600, -0.0008, -0.0030, 0.00270), (0.0608, -0.0028, -0.0042, 0.00262),
+             (0.0614, -0.0046, -0.0049, 0.00250), (0.0622, -0.0064, -0.0053, 0.00236),
+             (0.0626, -0.0080, -0.0055, 0.00220), (0.0624, -0.0094, -0.0054, 0.00204),
+             (0.0618, -0.0104, -0.0051, 0.00186), (0.0612, -0.0111, -0.0047, 0.00166),
+             (0.0608, -0.0116, -0.0043, 0.00142), (0.0606, -0.0119, -0.0040, 0.00095)]
     # the thumb's own weights: the root belongs to the hand (0..2, the Hand -> Thumb1 blend at the Thumb1 joint),
     # the middle to Thumb1 (2..4), the distal to Thumb2 (4..8)
     thumb_w = [{"Hand" + side: 0.85, "Thumb1" + side: 0.15}, {"Hand" + side: 0.45, "Thumb1" + side: 0.55},
@@ -2146,6 +2188,14 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}]
     loft([(hp(ax, wr[1] + dy, z), r, 1.0, 0.90, thumb_w[i]) for i, (ax, dy, z, r) in enumerate(THUMB)], SKIN, arm_w,
          sides=10)
+    # Turn 951: the thumbnail, a flat plate on the forward face of the distal phalanx — placed from the thumb's own
+    # distal stations (station 7 -> 8, the middle of the last phalanx, 0.7 r in front of its axis) so it stays on
+    # the shortened thumb (the first version sat at the old tip's height and floated 4 mm off the hand).
+    _t7, _t8 = THUMB[7], THUMB[8]
+    _tr = 0.5 * (_t7[3] + _t8[3])
+    sphere(hp(0.5 * (_t7[0] + _t8[0]), wr[1] + 0.5 * (_t7[1] + _t8[1]),
+              0.5 * (_t7[2] + _t8[2]) - 0.70 * _tr),
+           _tr, SKIN, "Thumb2" + side, rings=4, sides=8, scale=(0.92, 1.18, 0.34))
     if side == ".R":
         # The cigarette: a slim paper tube between the fingers of the right hand, its lit end out past the knuckles
         # (visible from y = 0.156 down to 0.139, the rest buried in the fist). The renderer draws it only while the
@@ -2208,14 +2258,14 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 
     # The boot: the toe box, the instep, the heel counter into the shaft ellipse at 0.0380.
     BOOT_SECTIONS = (
-        (0.0042, 0.0508, 0.0188, 0.0158, 0.80, 2.40),   # the bottom, on the sole
-        (0.0080, 0.0500, 0.0188, 0.0160, 0.80, 2.40),
-        (0.0130, 0.0472, 0.0187, 0.0158, 0.82, 2.35),   # the toe box rounds down
-        (0.0170, 0.0420, 0.0186, 0.0158, 0.85, 2.30),
-        (0.0210, 0.0348, 0.0185, 0.0161, 0.88, 2.28),   # the instep
-        (0.0250, 0.0282, 0.0184, 0.0166, 0.92, 2.24),
-        (0.0290, 0.0232, 0.0182, 0.0172, 0.96, 2.18),
-        (0.0330, 0.0196, 0.0178, 0.0178, 1.00, 2.10),
+        (0.0042, 0.0536, 0.0190, 0.0158, 0.80, 2.40),   # the bottom, on the sole
+        (0.0080, 0.0530, 0.0190, 0.0160, 0.80, 2.40),
+        (0.0126, 0.0504, 0.0189, 0.0158, 0.82, 2.35),   # the toe box rounds down
+        (0.0164, 0.0452, 0.0188, 0.0158, 0.85, 2.30),
+        (0.0204, 0.0374, 0.0187, 0.0161, 0.88, 2.28),   # the instep
+        (0.0246, 0.0298, 0.0186, 0.0166, 0.92, 2.24),
+        (0.0288, 0.0240, 0.0184, 0.0172, 0.96, 2.18),
+        (0.0330, 0.0198, 0.0180, 0.0178, 1.00, 2.10),
         (0.0380, 0.0172, 0.0172, 0.0183, 1.00, 2.00),   # the shaft's own ellipse: x half r, z half 0.94 r
     )
     # The low shoe stays under the trouser hem (its bottom edge is 0.0347 above the ground): the ankle part is
@@ -2232,7 +2282,9 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (0.0344, 0.0240, 0.0150, 0.0110, 1.00, 2.00),   # rolled in onto the leg, hidden by the trousers
     )
     # The boot's shaft from the section loop up to the calf, and its turned cuff.
-    BOOT_SHAFT = ((0.0380, 0.0183), (0.0540, 0.0189), (0.0700, 0.0195), (0.0850, 0.0198))
+    # the first ring is the boot's own top section (0.0183 at 0.0380) so the shaft starts on the same vertices:
+    # the first version of this ring was 0.5 mm narrower and left a visible step all round the ankle.
+    BOOT_SHAFT = ((0.0380, 0.0183), (0.0500, 0.0180), (0.0640, 0.0188), (0.0790, 0.0191))
 
     def shoe_at(sections, y):
         """(F, B, W, taper, p) at height y above the ground, between the sections; held at the ends."""
@@ -2311,11 +2363,13 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         welt = tuple(v + 0.0009 for v in f0[:3]) + f0[3:]
         small = tuple(v - 0.0004 for v in welt[:3]) + welt[3:]
         tucked = tuple(v - 0.0002 for v in ft[:3]) + ft[3:]
-        return ((0.0002,) + small, (0.0012,) + welt, (0.0040,) + welt, (0.0064,) + welt, (0.0078,) + tucked)
+        return ((0.0002,) + small, (0.0010,) + welt, (0.0028,) + welt, (0.0044,) + welt, (0.0058,) + tucked)
 
     shoe_shell(LOW_SECTIONS, SHOES_LOW)
     shoe_shell(BOOT_SECTIONS, SHOES_BOOT, caps=(True, False))
     shoe_shell(sole_sections(BOOT_SECTIONS), SOLE)
+    # the heel block: its own rubber block under the back of the boot, so the profile has a step at the arch
+    box((ankle[0], 0.0034 + FOOT_GROUND, 0.0122), (0.0166 * girth, 0.0034, 0.0094), SOLE, "Foot" + side)
 
     loft([(Vector((ankle[0], y + FOOT_GROUND, 0.0)), r * girth) for y, r in BOOT_SHAFT], SHOES_BOOT, leg_w,
          sides=FOOT_SIDES, depth=0.94, cap=(False, True))

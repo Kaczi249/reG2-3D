@@ -6111,6 +6111,35 @@ bottom lines -0.0132 / -0.0126 / -0.0196), the brows thicker (0.016…0.026 s, d
 scowl, the alae lower with the nostrils in front of them, and the short crop (hair 0) tighter (k 1.036, k_top
 1.095, locks 3.4 mm ending above the hairline). Ped GLB 60 989 → 60 549 tris, 106 materials.
 
+**Fingers shortened with their bones, face and hair polish (turn 952).** The fingers were 29–31 mm long past a 20 mm
+palm (on a 0.42-unit body) — the hand read as a rake. `tools/models/peds.py` `_finger_bones`: every distal finger bone
+moves closer to its proximal one (`<Name>2` offset from `<Name>1` (−0.0096, −0.0026) → (−0.0075, −0.0020), 9.95 → 7.76
+mm; `Thumb2` (0.0045, −0.0055, −0.0010) → (0.0034, −0.0041, −0.0008), 7.17 → 5.39 mm) and `ped_spec.json` is
+re-dumped (`peds.py --dump-spec`: 47 bones, the three builds and `ground_lift` 0.0196 unchanged, only the ten distal
+joints moved). `build_ped.py` `finger_profile`: `PHALANX = 0.78` pulls every station past the knuckle (station 2,
+the `<Name>1` bone) in toward it, the distal stations are re-spaced along their own curl by `length_scale` and
+scaled by `PHALANX` from the shortened PIP — the PIP ring (station 8) lands on the new `<Name>2` bone exactly, so
+the bend stays on the joint — and the per-finger length scales drop from 0.97 / 1.00 / 0.93 / 0.80 to 0.78 / 0.82 /
+0.76 / 0.64: finger length (knuckle to tip) Index 30.2 → 21.5 mm, Middle 30.6 → 22.0, Ring 29.7 → 21.3, Little
+27.9 → 20.1 (about 72 % of before, the little still the shortest). The tips stay in the grip channel (Index tip
+x 0.0591, y 0.1634 against |x| 0.0584..0.0656, y 0.154..0.170), so the weapons still sit in the fist. A nail plate
+per finger (flattened sphere on the dorsal side of the distal phalanx, 0.6 r off the axis, weighted to the distal
+bone, placed from the profile's own stations 10 and 13), the thumb 10 stations to dy 0.0119 (r 0.00095) and its
+nail from `THUMB[7]`/`THUMB[8]` (0.7 r in front — a first fixed coordinate sat at the old tip and floated 4 mm off
+the hand). Face: the nose tip rolls under (two sections after the base, (−0.010, −0.96, 0.08) and (−0.011, −0.95,
+0.04) in skull radii), `nose_shell` 16 sides, the alae fuller and lower, and the nostrils are dark `ped_seam_fN`
+openings tucked under the tip (two lip-coloured beads hung on a flat base); `ped_lip_f0..7` now carry their own
+stand-in colour (`MATERIAL_BASE`, they were white in Blender); the lips a little fuller again (0.034 / 0.040 s,
+width 0.42, bow 0.0004); the ear rim and antihelix tubes taper to their ends (a sin^0.5 radius profile) so they no longer stand as
+beads on the ear plate. Hair: the comb ridges and the ragged hairline drop to about 60 % (short 0.038 → 0.0228, rip
+0.0011 → 0.0006; long/tail 0.034 → 0.0204; beanie 0.042 → 0.0252; mop 0.030 → 0.0180; buzz and recede comb
+0.018/0.020 → 0.004, rip 0, recede 44 sides), `hair_flow` locks 0.0046 → 0.0031 radius (long 0.0033, tail 0.0029,
+mop 0.0035) and the receding hairline re-cut (0.0136 at the centre to 0.0174 at 48°, back to 0.0038 at 86°; one
+flat widow's-peak lock instead of three). Boots: toe box a little longer and fuller (F 0.0508 → 0.0536), a rubber
+heel block under the heel (`box` 0.0166·girth × 0.0034 × 0.0094 at 0.0122 behind the ankle, bottom 0.0017), the
+sole 5.8 mm (was 7.8), the shaft to 0.0790 — its first ring is the boot's own top section (0.0183 at 0.0380; a first
+run at 0.0178 left a 0.5 mm step all round the ankle). Ped GLB 60 549 → **62 996 tris**, 106 materials, 47 joints.
+
 **Poses eased (renderer).** `frame3d.cpp`: the collapse of a body that went down eases towards the game's frames
 (`mFall += (target - mFall) · clamp(sWorldDt · 16)`), so a knock-down (8 frames) and a body that is simply lying
 (no frames at all — it used to cut from standing to flat in one frame) both go down as one motion; the fall
