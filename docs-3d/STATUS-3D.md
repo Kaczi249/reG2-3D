@@ -2479,3 +2479,44 @@ first-frame work (present 23 ms = the first full Vulkan frame, hud 41 ms = the f
 is bit-identical to the old one (same triangle counts per level, `358045 triangles, 932 tiles`), so the preload's
 camera state does not change the captured world. In the 3D view the remaining 206 ms is the first Vulkan frame with
 the models (shadow maps 8192/4096, model pipeline, the shared frame), left for a later turn.
+
+## Turn 940 — the two vehicle atlases: every car in its default paint, and the cars with all their paint variants
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/atlas/car_atlas.py`, `tools/README.md`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** `atlas_pojazdy.png` **1412×2580** (83 cars, 83 rects); `atlas_pojazdy_lakiery.png` **3318×9594**
+  (52 cars, 585 variants + 52 default = **637** rects); `CARI` parse vs `assets/specs/cars/cars.json`: 83 records,
+  0 mismatches (sprite / w / h / remaps); `ste`/`wil`/`bil.sty` `CARI` byte-identical; `PALB` car remaps
+  base **3081**, count **37** (`p3081..p3117` = `r0..r36`); 3 shared sprites (13: 14/84, 20: 23/24/25/26/85,
+  61: 67/68); 31 cars `num_remaps = 0`
+
+**Problem.** The user: "potrzebuje 2 atlasy pojazdów, jeden to wszystkie auta z domyślnym lakierowaniem a drugi to
+tylko auta ze wszystkimi wariantami lakieru." The `atlas_car` dump holds every car at its own palette (`p2_r0`) and
+at all 37 `car_remaps_3` palettes (`car_<sprite>_p3081..3117_r<r>`), but nothing linked a car to the palettes the
+game actually paints it with and laid the two sets out for viewing.
+
+**Fix.** `tools/atlas/car_atlas.py` (new): `parse_car_table` reads the style's `CARI` chunk the way
+`gtx_0x106C::BuildCarInfoContainer` (`Source/gtx_0x106C.cpp:355`) walks it — 14-byte header, `num_remaps` remap
+bytes, `num_doors` + two-byte door records, `sprite` byte is a "new sprite" flag turned into the running index — and
+returns per car the sprite, table `w`/`h`, `num_remaps` and the `remap[]` list; `PALB` (`virtual_offsets` set 2)
+gives the `car_remaps_3` base (3081) and count (37). Names come from `tools/cars/vehicle_types.py` (`VEHICLES`).
+- **`atlas_pojazdy.png`** — all 83 car models in the default paint: `car_<sprite>_p2_r0` (the sprite's own palette
+  `sprites_2`, what `Sprite::SetPaletteSprites()` restores, `Source/sprite.hpp:346`), grid of 10 columns in
+  `car_model_enum` order, each cell labelled `#model Name` + `sprite <n> · <w>×<h> px` (table size). The 3 shared
+  sprites appear once per model (the dump's sprite index is the car table's cumulative one, not the model id: sprite
+  12 = Minx, 11 = Cop Car, ...).
+- **`atlas_pojazdy_lakiery.png`** — only the 52 cars with `car_info::num_remaps > 0`: one row per car, the default
+  cell first (`domyślny p2_r0`, green), then every `car_info::remap[]` entry in list order (`rN` = palette N of
+  `car_remaps_3`, `p3081+N` under it) — the order `Car::AssignRandomRemap` (`Source/Car.cpp:2228`) rolls:
+  `rng % (num_remaps + 1)` → `SetRemap(remap[idx])`, or `SetPaletteSprites()` when it lands on `num_remaps`
+  (1/(n+1) each). Left of each row: model, name, sprite, table size, variant count and the `remap[]` list.
+- Each atlas is written with a `.md` (tables + the code references: `AssignRandomRemap`, gang car remap
+  `Car.cpp:7799`, respray `Car::ResprayOrCleanPlates` `Car.cpp:6470` with `has_remaps()` = `num_remaps > 1`) and a
+  `.json` (every placed rectangle + the mapping tables). `--scale` (default 2) and `--which all|cars|variants`.
+
+**Measured.** Default atlas 83 rects (77 distinct sprites, 3 shared groups), ×2 sprites in 10×9 grid; variants atlas
+52 rows × up to 21 cells (Romero, Shark: 20 variants + default), 637 rects; `remap[]` usage 3..25 cars per palette
+(`r36` = 3: G4 Bank Van, Cop Car, SWAT Van — one-entry lists, so `has_remaps()` = false and the respray shop cannot
+repaint them). Both PNGs + `.md` + `.json` generated from `build/atlas-dump` + `ste.sty` into
+`/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/` (6 files).

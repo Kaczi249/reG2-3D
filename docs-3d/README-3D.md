@@ -1646,6 +1646,25 @@ they appear only when a script or debug reaches those slots (`Unused_13..16` = o
 them by default; `--placeholders` draws them (1432×4172) and the description has the note "Litery-placeholdery —
 ciekawostka".
 
+**Vehicles: `tools/atlas/car_atlas.py --dump <dir> --sty ste.sty --out <dir>`** (turn 940). Two atlases from the
+`atlas_car` dump (sprite type `car_2`) and the style's `CARI` car table (read as
+`gtx_0x106C::BuildCarInfoContainer`, `Source/gtx_0x106C.cpp:355`; the table is identical in `ste`/`wil`/`bil.sty`),
+names from `tools/cars/vehicle_types.py`:
+- `atlas_pojazdy.png` (1412×2580) — **all 83 car models in their default paint**: the sprite in its own palette
+  (`sprites_2`, the dump's `car_<sprite>_p2_r0`), i.e. the look after `Sprite::SetPaletteSprites()`
+  (`Source/sprite.hpp:346`); the 3 shared sprites (13: Eddy / Special Agent Car, 20: Hot Dog Van + 3 dummies +
+  Hot Dog Dummy 4, 61: TV Van / Van) appear once per model.
+- `atlas_pojazdy_lakiery.png` (3318×9594) — the **52 cars that have paint variants** (`car_info::num_remaps > 0`):
+  the default cell first, then every `car_info::remap[]` entry in list order; `rN` = palette N of the global
+  `car_remaps_3` set (`PALB` set 2: 37 palettes, `GetTruePalette(car_remaps_3, r)` = 3081 + r, the dump's
+  `car_<sprite>_p3081..3117_r<r>`; 585 variants + 52 default cells). That list order is what
+  `Car::AssignRandomRemap` (`Source/Car.cpp:2228`) rolls: `rng % (num_remaps + 1)`, the last value =
+  `SetPaletteSprites()` (default). The other 31 cars (`num_remaps = 0`: trains, tank, Fire Truck, wrecks, ...) have
+  only the default paint and are listed in the `.md`.
+
+Each run writes `.png` + `.md` (tables and code references: random paint, gang car remap, respray shop) + `.json`
+(every placed rectangle and the mapping tables).
+
 ## Model textures: game sprites through plan UVs
 
 A model carries no textures or images in `.glb`: the top surfaces of cars and characters sample the original game
