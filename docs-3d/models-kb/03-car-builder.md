@@ -1,6 +1,8 @@
 # 03 — The car builder (`tools/models/blender/build_car.py`)
 
-12 337 lines of Python + `bmesh`, run inside Blender. It reads one spec `car_spec_NNN.json` at import time and writes
+> API reference form: [ai-car-manual/02-builder-api-and-bodystate.md](ai-car-manual/02-builder-api-and-bodystate.md).
+
+12 502 lines of Python + `bmesh`, run inside Blender. It reads one spec `car_spec_NNN.json` at import time and writes
 one `.glb`. This file is the map of what is inside.
 
 ```sh

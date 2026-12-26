@@ -43,7 +43,7 @@ the code of `build_ped.py` (peds — the rig's rest pose is the spec).
 | `assets/atlases/` | runtime sheets (`details.rgba`, `veg.rgba`, `ped_*.rgba`, `car_*.rgba`); the authoring atlas pages (car_body, user, code_obj…) are only needed to re-measure |
 | `tools/cars/` | the car measurements: `spritescan.py`, `spriteanalysis.py`, `carparts.py`, `vehicle_types.py`, `cars.py`, `sprite_study.py`, `door_report.py` |
 | `tools/models/` | `build_models.py` (whole pipeline), `peds.py`, `pedpose.py` (poses outside the game), `modelsheet.py`, `render_model.py`, `modelviewer.py`, `weapon_sheet.py` |
-| `tools/models/blender/` | the Blender builders: `build_car.py` (12 337 lines), `build_ped.py`, `build_weapon.py`, `build_pickup.py`, `build_tree.py`, `build_phone.py`, `build_traffic_light.py`, `build_crane_mast.py`, `build_props.py`, `test_build_car.py` |
+| `tools/models/blender/` | the Blender builders: `build_car.py` (12 502 lines), `build_ped.py`, `build_weapon.py`, `build_pickup.py`, `build_tree.py`, `build_phone.py`, `build_traffic_light.py`, `build_crane_mast.py`, `build_props.py`, `test_build_car.py` |
 | `tools/atlas/` | `atlas.py` (shared reader), `build_atlases.py` (authoring pages from a dump), `detail_textures.py`, `veg_atlas.py`, `player_atlas.py`, `ped_atlas.py`, `weapon_atlas.py` |
 | `tools/audit/` | `carcheck.py`, `audit_car_models.py` (the car gate), `car_sheet_dump.py`, `car_livery_fleet.py`, `gameapi.py` (drives a hidden game), `rgba_to_png.py` |
 | `port/3D/` | runtime: `models3d_draw.{hpp,cpp}`, `frame3d.cpp`, `ped_looks.hpp`, `car_livery.{hpp,cpp}`, `shader/` |

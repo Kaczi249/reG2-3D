@@ -1,5 +1,9 @@
 # 11 — The external reviews (10 PDF documents)
 
+> **Background only — not instructions.** These are external AI review documents of older snapshots of the
+> scripts. Read them for context on *why* a rule exists; the operative rules are in
+> [04-car-rules-and-pitfalls.md](04-car-rules-and-pitfalls.md) and [ai-car-manual/](ai-car-manual/00-contracts-and-axes.md).
+
 `/mnt/Storage/Downloads/model-docs/1.pdf … 10.pdf` are Firefox "print to PDF" exports of Gemini conversations from
 25 Dec 2026 (the user asked for reviews of the model scripts and pasted the answers into sessions). They are the
 "recenzje" mentioned in the turn journal. This file is the distilled index: what each document is, its top findings
@@ -71,7 +75,7 @@ sprite is the reference**; a visually "better" model that leaves the sprite's si
 | `cars.py` shadowed `name`; dead `return None`/`return radius`; `doors.py` length log bug; `spritesections` `measured is None` | long fixed / superseded (cars.py has `validate_spec`-style guards, the build validates the spec; `doors.py` became `spritescan.py doors`) |
 | `spritescan` dead `body_mask` double assignment; double k-means (random then deterministic) | superseded — body mask / palette logic was rewritten; the deterministic `_kmeans_quantile` is what is used |
 | `with open(...)` everywhere; duplicate helpers (`_kmeans_quantile`, `paint_base`) | still a general hygiene rule; some duplication remains |
-| split `build_car.py` (monolith) | four-way split was made **for the review only**; the committed builder is still one file (12 337 lines; item 25 `CarBuilder` refactor open) |
+| split `build_car.py` (monolith) | four-way split was made **for the review only**; the committed builder is still one file (12 502 lines as of t914; item 25 `CarBuilder` refactor open) |
 | variable shadowing (`rise`, `tail_z`, `width`, `cargo_arches` dead branch), `ZeroDivision` guards, ordering of `add_contour_part` before `_sym` | fixed / rebuilt many times since |
 | golden tests for `car_spec` / `manifest` / `plan_iou` | `test_build_car.py` is the committed test (helpers + one built model) |
 

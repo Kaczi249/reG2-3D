@@ -1,5 +1,7 @@
 # 04 — Cars: measured rules, thresholds and traps
 
+> Invariant form (rule → why → fix): [ai-car-manual/03-geometry-invariants.md](ai-car-manual/03-geometry-invariants.md).
+
 Every rule here was paid for by a measured turn. If you are about to change car geometry, read this first — and add
 your own measured rule to it when you learn one.
 
@@ -202,9 +204,10 @@ Cost +94 tris a bar (t874).
 - `me.set_sharp_from_angle(40°)` — crease vs smooth; `unify_paint_normals(me, 40°)` unifies paint + door paint loops
   at one point within 40° (a smooth shut line, hard edges stay hard).
 - `check_mesh()` refuses non-finite vertices or a bad material slot; boundary edges are reported, not raised.
-- Known: the Wellard `car_spec_001` build reports **non-manifold 12** — pre-existing before t831, `test_build_car`
-  on the default spec fails that one check (39 ok / 1 failed), pass a clean spec (e.g. `car_spec_013.json`) to see
-  all green.
+- Known: **every** build reports non-manifold edges — the Wellard `car_spec_001` and the Minx `car_spec_013` 12, the
+  Sports Limousine 033 20, the Box Car 006 32 (edges shared by more than two faces; pre-existing before t831 for the
+  Wellard). `check_mesh()` reports it without failing; `test_build_car.py` shows it as its one allowed FAILED line on
+  any spec — the verdict is **40 ok** (re-measured t914).
 
 ## 11. Texturing rules that bite geometry
 
@@ -236,7 +239,7 @@ Cost +94 tris a bar (t874).
 | | overlap (coplanar) | same plane within `0.0003` m, area ≥ `2e-7` m², normals cos ≥ `0.995` |
 | | `--doors`: door glass vs panel | overhang > 0.001 m, body > `DOOR_BODY_GLASS_TOL`, or the pane's bottom line > `DOOR_TOP_TOL` below the panel's bottom |
 | | `--insides`: the surface behind a door panel | trim share < `INSIDE_TRIM_MIN = 0.95`, any body paint or see-through cell (8x6 grid, backface-culled) |
-| `test_build_car.py` | geometry helpers + one built model | 40 checks; 39 ok + the pre-existing non-manifold 12 on car_001 |
+| `test_build_car.py` | geometry helpers + one built model | 41 checks; 40 ok + the one expected `mesh: non-manifold edges N` FAILED on any spec |
 
 ## 13. Where the numbers to change live
 
@@ -246,7 +249,7 @@ Cost +94 tris a bar (t874).
 | body shape family, split screen override, door swing override | `vehicle_types.py` `BODY_SHAPES`, `SPLIT_SCREENS`, `DOOR_SWINGS` |
 | measured car data (outline, glass, doors, relief, parts) | `tools/cars/*` → `assets/specs/cars/car_spec_NNN.json` |
 | glass corner radius, offsets, corner shares | `build_car.py` (`kGlassCorner = 0.34`, `GLASS_CORNER_DEFAULT = 0.22`, `offset = 0.0022`, `CANOPY_GLASS_OFFSET = 0.0030`) |
-| crown / lid / relief / arcs | `TUB_CROWN = 0.10`, `LID_RELIEF = 0.006`, `LID_STEP_FRACTIONS`, `TUB_ARC = 4`, `CABIN_ARC = 8` |
+| crown / lid / relief / arcs | `TUB_CROWN = 0.10`, `LID_RELIEF = 0.006`, `LID_STEP_FRACTIONS`, `TUB_ARC = 4`, `CABIN_ARC = 6` (t907) |
 | wheels, arches, lips | `WHEEL_SIDES`, `HEAVY_WHEEL_SIDES`, `ARCH_HOLE_SIDES = 18`, `ARCH_RADIUS = 1.10`, `ARCH_LIP_OFFSET = 0.004` |
 | outline densification | `PROFILE_TOLERANCE`, `DENSE_PROFILE_TOLERANCE`, `DENSE_OUTLINE`, `OUTLINE_FRAC = 1.0`, `STRAIGHT_SIDE_MAX_LIFT = 0.5`, `END_TIP_ROUND = 1.0` |
 | bumper ends | `BUMPER_END_SHARE = 0.12` |

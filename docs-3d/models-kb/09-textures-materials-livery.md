@@ -4,6 +4,25 @@ A `.glb` in this project carries **no images**. The art comes from the game's ow
 UVs, or from the small tiling detail textures the repo generates itself. The **material names are the API**: the
 renderer decides shader state, colour slot, door behaviour and glow from the name.
 
+**Car UV contract in one screen** (details in §2–§4; the builder side in
+[ai-car-manual/02-builder-api-and-bodystate.md](ai-car-manual/02-builder-api-and-bodystate.md) §5):
+
+- the **only** writer of the car UVs is `bake_plan_uv()` in `build_car.py`; each face carries an int layer `uv_role`:
+  0 = rule, 1 = panel (forced via `with forced_panel_uv():`), 2 = canopy glass reads the plan, 3 = plan (forced via
+  `with forced_plan_uv():`);
+- the UV square is split into six regions (`PLAN_UV_REGIONS`, inset `PLAN_UV_PAD = 0.008`): `plan` (0,0,.75,.75),
+  `flank_l` (.75,0,.875,.75), `flank_r` (.875,0,1,.75), `rear` (0,.75,.45,1), `front` (.45,.75,.90,1), `roof`
+  (.90,.75,1,1); the runtime draws each region from the car's own sprite sheet (the **car sheet**);
+- `plan` UV = `(x/width + 0.5, 0.5 − z/length)`, flank/panel = `(y/top, 0.5 − z/length)`, roof = `(0.5, 0.5)`,
+  front/rear = `(x/width + 0.5, y/top)`; `t = y/top` with `top = min(mesh top, width)`;
+- the **top-down** faces wear the plan art, the **flank** faces the flank strip, the **roof** a flat colour (except
+  `PLAN_ROOF_STYLES = ("fire", "taxi")` and the medicar/police rule), the **ends** the front/rear strips;
+- `(-1, -1)` UV = "no sheet, take the material colour" (glass tint, chrome, trim, lamps, tyres on weapons);
+- material names (`MATERIALS` order): `car_paint*`, `car_glass*`, `car_trim`, `car_chrome`, `car_lamp`,
+  `car_lamp_rear`, `car_underbody`, `car_tyre`, `car_rim`, `car_bumper`, `car_beacon_*`, `car_paint_door_<n>`,
+  `car_glass_door_<n>` …; the renderer keys shader state / colour slot / door behaviour off these names (this file
+  §2 and [ai-car-manual/00-contracts-and-axes.md](ai-car-manual/00-contracts-and-axes.md)).
+
 ## 1. Where a colour comes from
 
 | surface | colour source |

@@ -111,23 +111,28 @@ Other `spritescan.py` subcommands: `scan` (default; `--atlases --cars --out --on
 
 ```sh
 python3 tools/audit/carcheck.py                    # fleet, flags only; --all; --only 47,37; --json out.json
-python3 tools/audit/audit_car_models.py            # overhangs
-python3 tools/audit/audit_car_models.py --doors    # door glass vs panel (silent = clean)
+python3 tools/audit/audit_car_models.py            # overhangs [--min 0.05]
+python3 tools/audit/audit_car_models.py --doors    # door glass vs panel (silent = clean; DOOR_TOP_TOL 0.006)
+python3 tools/audit/audit_car_models.py --insides  # doorway probe: trim / paint / see-through cells (INSIDE_TRIM_MIN 0.95)
 python3 tools/audit/audit_car_models.py --intersect
 python3 tools/audit/audit_car_models.py --overlaps [--overlap-tol 0.001]
 python3 tools/audit/audit_car_models.py --slivers
 python3 tools/audit/audit_car_models.py --doubles
 python3 tools/audit/audit_car_models.py --symmetry
 python3 tools/audit/audit_car_models.py --seams
-python3 tools/audit/audit_car_models.py --only car_036 ...
+python3 tools/audit/audit_car_models.py --only car_036 ...              # comma-separated prefixes
+python3 tools/audit/audit_car_models.py --overlaps --where --only car_072   # + up to 12 hit positions per model
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
     assets/specs/cars/car_spec_013.json
 ```
 
-`--slivers` prints per car/material counts (no fleet total printed — the journal's number is their sum);
-`--intersect` prints the material pairs under `totals:` only when there are crossings. The gate and its baseline
-are in [05](05-car-state-and-open-items.md).
+`--slivers` prints per car/material counts (no fleet total printed — the journal's number is their sum, 18 497 at
+t914); `--intersect` prints the material pairs under `totals:` only when there are crossings. `--where` (t914) works
+with `--slivers`, `--doubles`, `--overlaps` and `--intersect`: after each model's line it prints up to 12 lines
+`    <material or pair>  (±x ±y ±z)` — the hit centroid in model axes (x lateral, y up, z along, front = −z); without
+`--where` the output is unchanged. The gate, its baseline and the diagnostic trees are in
+[05](05-car-state-and-open-items.md) and [ai-car-manual/04-build-audit-playbook.md](ai-car-manual/04-build-audit-playbook.md).
 
 ## 6. Look at a model (no game)
 
@@ -252,7 +257,7 @@ object number; `REG2_3D_TESTMODEL=83` shows `obj_0.glb`) 1.6 cells in front of t
 `REG2_3D_CARSHEETDBG`, `REG2_3D_CARSEGDBG=1`, `REG2_3D_CARLIVDUMP=<folder>`, `REG2_3D_NORIM=1`,
 `REG2_3D_SPRITEBANDS=1`, `REG2_3D_PEDSYNC=1`, `REG2_3D_STATICDBG`, `REG2_3D_PHONEDBG`, `REG2_3D_HEADLAMPDBG=1`,
 `REG2_3D_BEAMSHADOW=0`, `REG2_3D_MESHDBG`, `REG2_3D_LIGHTDBG`/`[lampdbg]` (lights), `REG2_3D_MEM=1`.
-Build-time switches: `REG2_BUILD_STATS=1`, `REG2_BUILD_SKIP=…`, `REG2_SKIP_WHEELCHECK=1`, `REG2_3D_WHEELDBG=1`.
+Build-time switches: `REG2_BUILD_STATS=1` (per-stage timings), `REG2_BUILD_SKIP=…` (drops a detail builder: `lamps, deck, badges, flank, measured, roof, split, rocker, archlips, handles, markers, mirrors, plate, grille, exhaust, wipers, seams, mudflaps, aerial, spear`), `REG2_SKIP_WHEELCHECK=1` (bypass `check_wheels`, do not commit a model that needed it), `REG2_3D_WHEELDBG=1` (prints the body points inside a tyre).
 The complete list with descriptions is in [README-3D.md](../README-3D.md) (the switch tables).
 
 ## 8. Recipes
@@ -303,7 +308,7 @@ unused material slots, the SUPPORT gap.
 | the game still shows the old model | the `.glb` was rebuilt in `assets/models` but not copied to `<runtime>/assets/models` (build `reg2_assets` or copy by hand); or the build failed silently — check `--python-exit-code 1` and the `built …` line |
 | `built …` line missing, Blender exit 0 | you forgot `--python-exit-code 1` (Blender exits 0 after a traceback) |
 | the model vanished from the 3D view | look at the startup line (`[models3d] … failed`); a `.glb` name without a known prefix is ignored; a missing `obj_N.glb` falls back to the sprite card |
-| `test_build_car.py` fails `mesh: non-manifold edges  12` | pre-existing on the default Wellard (car_001); run with `car_spec_013.json` |
+| `test_build_car.py` fails `mesh: non-manifold edges  N` | **expected on every car** (N = 12 saloons, 20 the limo, 32 the Box Car) — `check_mesh` reports it, the builder does not fail on it; the verdict is **40 ok** and only that one FAILED |
 | `wheel check failed (the body hangs over the tyre)` | `check_wheels()` found > 3 mm of body inside a tyre; `REG2_3D_WHEELDBG=1` prints the spots; `REG2_SKIP_WHEELCHECK=1` bypasses (do not commit a model that needed it) |
 | the gate's `--slivers`/`--overlaps` jumped | read the per-material lines it prints; usually an n-gon cap, a slat, a rim < 8.5 %, or a detail on a shared plane |
 | `carcheck` flags `plan` | the model's half width at the 25 stations against the sprite's: the outline changed (dense profile? `straight_side`? `fit_sprite_bounds`?) |

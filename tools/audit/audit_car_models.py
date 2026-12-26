@@ -14,6 +14,10 @@ Usage:
     python3 tools/audit/audit_car_models.py --doubles        # faces built twice (coincident triangles, z-fighting)
     python3 tools/audit/audit_car_models.py --overlaps       # faces lying on top of each other (coplanar overlap,
                                                               # 0.3 mm by default; --overlap-tol <m> widens it)
+    python3 tools/audit/audit_car_models.py --overlaps --where   # also print the centroid of each flagged pair (model
+                                                              # axes, cells: x lateral, y up, z along with the nose
+                                                              # at -z) — --where works with --slivers/--overlaps/
+                                                              # --doubles/--intersect, up to WHERE_LIMIT a model
 """
 
 import os
@@ -111,7 +115,13 @@ def seams(parts):
     return out
 
 
-def slivers(parts, ratio=0.02):
+def _note(samples, item, limit):
+    """Records one diagnostic location for `--where` (at most `limit` entries); `samples=None` records nothing."""
+    if samples is not None and len(samples) < limit:
+        samples.append(item)
+
+
+def slivers(parts, ratio=0.02, samples=None, limit=12):
     """Needle triangles: area tiny against the longest edge. They shade badly (their normal is noise) and they come
     from a rounded section landing almost on a straight one."""
     out = {}
@@ -124,12 +134,13 @@ def slivers(parts, ratio=0.02):
             longest = max(float(np.linalg.norm(ab)), float(np.linalg.norm(ac)), float(np.linalg.norm(bc)))
             if longest > 1e-6 and area / (longest * longest) < ratio:
                 count += 1
+                _note(samples, (name, (a + b + c) / 3.0), limit)
         if count:
             out[name] = count
     return out
 
 
-def doubles(parts, tol=0.0001):
+def doubles(parts, tol=0.0001, samples=None, limit=12):
     """Faces built twice: two triangles whose three corners coincide (within `tol`), the same plane, the same
     geometry — the mesh doubles itself up there and the two shade against each other (z-fighting). The turn 521
     fleet had 624 such triangle sets (tube chains that capped every joint face to face, a gap line drawn twice at a
@@ -140,7 +151,11 @@ def doubles(parts, tol=0.0001):
         for tri in idx:
             key = tuple(sorted(tuple(int(round(float(c) / tol)) for c in pos[int(i)]) for i in tri))
             seen[key] = seen.get(key, 0) + 1
-        count = sum(1 for n in seen.values() if n > 1)
+        count = 0
+        for key, n in seen.items():
+            if n > 1:
+                count += 1
+                _note(samples, (name, tuple(c * tol for c in key[0])), limit)
         if count:
             out[name] = count
     return out
@@ -188,7 +203,7 @@ def _ccw(poly):
     return poly if s > 0 else poly[::-1]
 
 
-def overlaps(parts, dmax=0.0003, amin=2e-7, cosmin=0.995):
+def overlaps(parts, dmax=0.0003, amin=2e-7, cosmin=0.995, samples=None, limit=12):
     """Faces lying almost on top of each other: two triangles of one material that face the same way, stand in the
     same plane (within `dmax`), and overlap in the plane by at least `amin` square metres without sharing a vertex.
     Unlike `doubles` (identical corners only) this finds a face laid 0.6 mm over another, or one segmente written
@@ -225,6 +240,7 @@ def overlaps(parts, dmax=0.0003, amin=2e-7, cosmin=0.995):
                     pb = [(float(p @ u), float(p @ v)) for p in T[j]]
                     if _poly_area(_clip_poly(_ccw(pa), _ccw(pb))) >= amin:
                         count += 1
+                        _note(samples, (name, (T[i].mean(0) + T[j].mean(0)) / 2.0), limit)
         if count:
             out[name] = count
     return out
@@ -347,6 +363,7 @@ DOOR_TOP_TOL = 0.006             # glass may start this far below the panel's to
 # paint (an upper wall or the tub's inside left behind), or nothing at all (straight through the vehicle).
 INSIDE_TRIM_MIN = 0.95           # share of the doorway's area that must be backed by trim
 INSIDE_GRID_Z, INSIDE_GRID_Y = 8, 6
+WHERE_LIMIT = 12          # `--where`: location lines printed per model (the first flagged items of that model)
 
 
 def doors_report(parts):
@@ -486,6 +503,12 @@ def insides_report(parts, nz=INSIDE_GRID_Z, ny=INSIDE_GRID_Y):
     return out
 
 
+def _print_where(samples):
+    """The `--where` lines: material (or material pair) and the centroid in model axes (x lateral, y up, z along)."""
+    for name, p in samples:
+        print("    %-18s (%+.3f %+.3f %+.3f)" % (name, p[0], p[1], p[2]))
+
+
 def main():
     args = sys.argv[1:]
     only = None
@@ -494,35 +517,46 @@ def main():
     margins = {"side": SIDE_MARGIN, "end": END_MARGIN, "top": TOP_MARGIN, "bottom": BOTTOM_MARGIN}
     if "--min" in args:
         margins["end"] = margins["side"] = float(args[args.index("--min") + 1])
+    where = "--where" in args
     files = sorted(glob.glob(os.path.join(CARS, "*.glb")))
     if only:
         files = [f for f in files if any(os.path.basename(f).startswith(o) for o in only)]
     if "--slivers" in args:
         for path in files:
-            report = slivers(load_parts(path))
+            samples = [] if where else None
+            report = slivers(load_parts(path), samples=samples, limit=WHERE_LIMIT)
             if report:
                 print("%-12s %s" % (os.path.basename(path),
                                     ", ".join("%s %d" % (k, v) for k, v in sorted(report.items(), key=lambda kv: -kv[1]))))
+                if where:
+                    _print_where(samples)
         return
     if "--doubles" in args:
         total = 0
         for path in files:
-            report = doubles(load_parts(path))
+            samples = [] if where else None
+            report = doubles(load_parts(path), samples=samples, limit=WHERE_LIMIT)
             total += sum(report.values())
             if report:
                 print("%-12s %s" % (os.path.basename(path),
                                     ", ".join("%s %d" % (k, v) for k, v in sorted(report.items(), key=lambda kv: -kv[1]))))
+                if where:
+                    _print_where(samples)
         print("fleet: %d duplicated triangle sets" % total)
         return
     if "--overlaps" in args:
         tol = float(args[args.index("--overlap-tol") + 1]) if "--overlap-tol" in args else None
         total = 0
         for path in files:
-            report = overlaps(load_parts(path), **({"dmax": tol} if tol is not None else {}))
+            samples = [] if where else None
+            report = overlaps(load_parts(path), **({"dmax": tol} if tol is not None else {}),
+                              samples=samples, limit=WHERE_LIMIT)
             total += sum(report.values())
             if report:
                 print("%-12s %s" % (os.path.basename(path),
                                     ", ".join("%s %d" % (k, v) for k, v in sorted(report.items(), key=lambda kv: -kv[1]))))
+                if where:
+                    _print_where(samples)
         print("fleet: %d overlapping coplanar face pairs" % total)
         return
     if "--seams" in args:
@@ -605,10 +639,13 @@ def main():
     if "--intersect" in args:
         total = {}
         for path in files:
-            report = crossings(load_parts(path))
+            samples = [] if where else None
+            report = crossings(load_parts(path), samples=samples, limit=WHERE_LIMIT)
             top = sorted(report.items(), key=lambda kv: -kv[1])[:3]
             print("%-12s %6d pairs: %s" % (os.path.basename(path), sum(report.values()),
                                           ", ".join("%s/%s %d" % (k[0], k[1], v) for k, v in top)))
+            if where and samples:
+                _print_where(samples)
             for (a, b), n in report.items():
                 key = "%s/%s" % tuple(sorted((a, b)))
                 total[key] = total.get(key, 0) + n
@@ -680,7 +717,7 @@ def _tri_tri_cross(a, b):
     return hit
 
 
-def crossings(parts, cell=0.08):
+def crossings(parts, cell=0.08, samples=None, limit=12):
     """Per material pair: number of triangle pairs that cut through each other (not touching)."""
     tris, mats, owner = [], [], []
     for name, (pos, idx) in parts.items():
@@ -736,6 +773,7 @@ def crossings(parts, cell=0.08):
         a, b = mats[P[i, 0]], mats[P[i, 1]]
         key = tuple(sorted((a, b)))
         out[key] = out.get(key, 0) + 1
+        _note(samples, ("%s/%s" % key, (T[P[i, 0]].mean(0) + T[P[i, 1]].mean(0)) / 2.0), limit)
     return out
 
 

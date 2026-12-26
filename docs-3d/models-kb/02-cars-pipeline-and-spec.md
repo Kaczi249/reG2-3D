@@ -1,5 +1,7 @@
 # 02 — Cars: measurement and the spec
 
+> Car work as a deterministic spec: [ai-car-manual/01-spec-and-profiles.md](ai-car-manual/01-spec-and-profiles.md) (typed schema + real excerpt).
+
 What the car pipeline measures from the game's own data, and every field of `car_spec_NNN.json` the Blender builder
 reads.
 
@@ -144,14 +146,14 @@ Top-level keys present in all 83 specs (2026-12-25):
 | `sprite` | index | the car sprite index in the atlas |
 | `size_px`, `art_px`, `canvas_px`, `art_rect` | px | sprite sizes: the sprite's own box, the art canvas, the opaque art rectangle |
 | `cells_per_px` | cells/px | `[cell_x, cell_z]` scale of one sprite pixel |
-| `table` | cells? | `{front_window, rear_window, front_wheel, rear_wheel}` — the game's car table offsets (used for the cab and the axles) |
+| `table` | **px** | `{front_window, rear_window, front_wheel, rear_wheel}` — the game's car table offsets in sprite px from the car's centre, **positive towards the front**; the builder divides by `PIXELS_PER_CELL` and negates them to model z (`z_front_wheel = -front_wheel / 64`) |
 | `station_half_widths_px` | `[row, half_cells]` × 25 | the silhouette stations (median profile; `carcheck.plan_iou` reads these) |
 | `row_half_widths_px` | cells × ~128 | the silhouette at **every art row** (turn 735); dense outline for wrecks/boxes/tractors |
 | `wheels` | cells | the measured wheels: centre, radius, width, per side |
 | `lamp_front`, `lamp_rear`, `lamp_px` | px / cells | lamp blobs + the game's lamp pixel positions |
-| `glass` | — | see above: `roof`, `windscreen`, `rear_window`, `canopy`, `windscreen_split`, `windscreen_post`, `rear_window_split`, `rear_post`, `windscreen_band`, `rear_band`, `windscreen_bow`, `windscreen_measured`, `rear_window_measured` |
+| `glass` | — | see above: `roof`, `windscreen`, `rear_window`, `canopy`, `windscreen_split`, `windscreen_post`, `rear_window_split`, `rear_post`, `windscreen_band`, `rear_band`, `windscreen_bow`, `windscreen_measured`, `rear_window_measured`. A band is `{half, half_front, half_rear, corner_front, corner_rear, apex, glass_rows, coherent, arc}`: `arc` = six cumulative width shares along the band's rows (present on 33 cars), `coherent` = no row jumps 45 % of the pane (the gate that rejects a painted reflection as a band) |
 | `beacon`, `roof_sign` | — | measured roof beacon / taxi sign (or `null`) |
-| `doors`, `door_px` | count / px | doors in the game table; their pixel boxes |
+| `doors`, `door_px` | count / `[rx, ry]` px | doors in the game table; `door_px` entries are sprite px from the car's centre — `ry` positive towards the front, `rx` positive = the car's right, `rx` wrapped by ±64 = a door in the rear face (read by `door_spans()`) |
 | `door_art` | — | the measured doorways (`DOOR_ART_FIELDS`; 68 cars have it) |
 | `sections` | — | the anatomy: `layout` (e.g. `canopy`), `sections` (5: nose, windscreen, roof, rear_window, tail), `y_first`, `y_last`, `length_px`, `half_max`, `corner` |
 | `parts` | — | the pixel parts (see §2) |

@@ -1,5 +1,7 @@
 # 05 — Cars: the gate, the state, the open items
 
+> Command sequence + diagnostics: [ai-car-manual/04-build-audit-playbook.md](ai-car-manual/04-build-audit-playbook.md).
+
 ## 1. The gate
 
 Run after **every** change to a car's spec or to `build_car.py`; all of it must stay at least as good as the
@@ -11,21 +13,26 @@ blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/
     assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb
 
 # the model checks
-python3 tools/audit/carcheck.py                      # whole fleet, one line per car, only flags; --all = all columns; --only 47,37; --json out.json
+python3 tools/audit/carcheck.py --all                # whole fleet, all columns; 83 cars 0 flagged, plan mean 0.9574
 python3 tools/audit/audit_car_models.py              # overhangs outside the painted shell
-python3 tools/audit/audit_car_models.py --doors      # door glass against its panel
+python3 tools/audit/audit_car_models.py --doors      # door glass against its panel (DOOR_TOP_TOL 0.006)
+python3 tools/audit/audit_car_models.py --insides    # doorway probe: trim / paint / see-through cells (INSIDE_TRIM_MIN 0.95)
 python3 tools/audit/audit_car_models.py --intersect  # crossing triangle pairs (must be 0)
 python3 tools/audit/audit_car_models.py --overlaps   # coplanar overlapping pairs (count must not grow)
 python3 tools/audit/audit_car_models.py --slivers    # needle triangles (count must not grow)
 python3 tools/audit/audit_car_models.py --doubles    # coincident triangle sets (must be 0)
+python3 tools/audit/audit_car_models.py --overlaps --where --only car_072   # + up to 12 hit positions per model
 
-# the builder's own checks (one car, inside Blender)
+# the builder's own checks (one car, inside Blender; 40 ok + the one expected FAIL mesh: non-manifold N)
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
-    assets/specs/cars/car_spec_013.json
+    assets/specs/cars/car_spec_013.json /tmp/t013.glb
+
+# determinism: after a rebuilt-for-rebuilt fleet, git must show exactly the .glb files the change touched
+git status --short assets/models/cars assets/specs/cars
 
 # a look at the result (no game needed)
-python3 tools/models/modelsheet.py --models assets/models --out /tmp/modelsheet --only car_057 --plan --doors --size 420
+python3 tools/models/modelsheet.py --models assets/models/cars --out /tmp/modelsheet --only 57 --plan --doors --size 420
 ```
 
 What each check is looking at (thresholds in [04](04-car-rules-and-pitfalls.md) §12):
@@ -33,14 +40,18 @@ What each check is looking at (thresholds in [04](04-car-rules-and-pitfalls.md) 
 | check | "what the model *is*" |
 | --- | --- |
 | `carcheck.py` | the materials the model carries (paint/trim/tyre, glass where a kind needs it), the windscreen the sprite drew (bow, split post), the plan silhouette against the sprite's own 25 stations (`plan`), the tyres against the flank (`tyre`), the door panel against the measured doorway (`door`) and the doorway against the cabin band (`door off band`) |
-| `audit_car_models.py` | overhangs: parts reaching outside the painted body's own box; `--doors`: door glass outside its panel / body-glass faces in the doorway; `--intersect`: triangle pairs that cross; `--overlaps`: coplanar overlapping faces; `--slivers`: needle triangles; `--doubles`: triangles built twice; `--symmetry`: mirror symmetry; `--seams`: open/overlapped edges per material |
+| `audit_car_models.py` | overhangs: parts reaching outside the painted body's own box; `--doors`: door glass outside its panel / body-glass faces in the doorway; `--insides`: rays through each open doorway (back-face culled) must hit trim; `--intersect`: triangle pairs that cross; `--overlaps`: coplanar overlapping faces; `--slivers`: needle triangles; `--doubles`: triangles built twice; `--symmetry`: mirror symmetry; `--seams`: open/overlapped edges per material; `--where`: the centroid of up to 12 hits per model |
 | `test_build_car.py` | the pure helpers (`lerp`, contour mirroring, every `PLAN_UV_REGIONS` rect, sections, glass corner, band, wheel radius), the built mesh (faces, zero-area, non-manifold) and the model's mirror symmetry |
 
-**Expected noise on the default `test_build_car.py` run**: it builds the Wellard (`car_spec_001.json`), which has a
-**pre-existing `non-manifold 12`** (since before t831) — that one check fails and the process exits 1; the other 39
-checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
+**Expected noise on `test_build_car.py`**: the `mesh: non-manifold edges N` check fails on **every** car (N = 12 on
+the Wellard 001 and the Minx 013, 20 on the Sports Limousine 033, 32 on the Box Car 006 — edges shared by more than
+two faces; `check_mesh` reports it without failing the build). It is the only allowed FAILED line: the verdict is
+**40 ok** (the script gained `straight_side: a plain car's lift is capped` in t914, when the spec-dependent helper
+checks were isolated from the loaded spec — they used to fail on any spec without the uncapped 1940s/limo rule).
+The gate command, the `--where` diagnostics and the per-failure trees are in
+[ai-car-manual/04-build-audit-playbook.md](ai-car-manual/04-build-audit-playbook.md).
 
-## 2. The baseline (turn 909)
+## 2. The baseline (turn 909; all numbers re-verified unchanged at t914)
 
 | metric | value |
 | --- | --- |
@@ -53,7 +64,7 @@ checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 | `--overlaps` | **4 pairs** (072 1, 073 1, 074 2 — the wrecks; 7 at t904-907 with 026 3, closed in t909) |
 | `--slivers` | **18 497** (18 501 at t907, 21 859 at t906, 21 821 at t904; the t907 pane columns and cabin arc cut 3 358 needles) |
 | `--doubles` | **0** |
-| `test_build_car.py` | 39 ok + pre-existing non-manifold 12 on car_001 |
+| `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
 | fleet triangles / vertices | **545 902 / 465 446** (t907; 592 526 / 490 876 at t906; 573 066 / 473 188 at t902) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |

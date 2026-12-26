@@ -15,13 +15,14 @@ Built from three sources:
    distilled in [11-external-reviews.md](11-external-reviews.md). The PDFs review **older snapshots** of the scripts:
    the table there says what was adopted, what was rejected and what is still open.
 
-State: **turn 885** (2026-12-25). Every number in this folder was either re-measured for this document or quoted
+State: **turn 914** (2026-12-26). Every number in this folder was either re-measured for this document or quoted
 from the journal with its turn.
 
 ## Where to look first
 
 | I want to… | read |
 | --- | --- |
+| **change a car model, deterministically, as an AI agent** | **[ai-car-manual/00-contracts-and-axes.md](ai-car-manual/00-contracts-and-axes.md)** (the 5-file spec-style manual: contracts → spec → builder API → invariants → playbook) |
 | know how the model pipeline works end to end and where everything lives | [01-pipeline-overview.md](01-pipeline-overview.md) |
 | understand what a car spec holds and how the sprite is measured | [02-cars-pipeline-and-spec.md](02-cars-pipeline-and-spec.md) |
 | change the car builder (`build_car.py`) | [03-car-builder.md](03-car-builder.md) |
@@ -39,6 +40,7 @@ from the journal with its turn.
 
 | file | what is inside |
 | --- | --- |
+| [ai-car-manual/00-contracts-and-axes.md](ai-car-manual/00-contracts-and-axes.md) | **the operating manual for car work** (t914), 5 files: `00` hard rules + coordinate cheat-sheet + UV roles, `01` the typed spec schema + a real JSON excerpt, `02` the builder API / line map / `BODY` contract / `fit_sprite_bounds` algebra, `03` the geometry invariants as rule → why → fix, `04` the build/audit playbook with diagnostics. Self-contained; the files below are the background |
 | [01-pipeline-overview.md](01-pipeline-overview.md) | the philosophy, folder map, the five pipelines (cars, peds, weapons+pickups, props, vegetation), data contracts (units, axes, names), the whole rebuild |
 | [02-cars-pipeline-and-spec.md](02-cars-pipeline-and-spec.md) | `spritescan.py`, `carparts.py`, `spriteanalysis.py`, `vehicle_types.py`, `cars.py`; every field of `car_spec_NNN.json`; doors and anatomy documents |
 | [03-car-builder.md](03-car-builder.md) | `build_car.py`: body kinds, sections and lofts, glass, doors, wheels/arches, bumpers, lamps, grilles, plates, mirrors, details, UV bake, fit, weld, normals, export; switches |
@@ -77,12 +79,12 @@ from the journal with its turn.
 
 | folder | models | triangles | notes |
 | --- | ---: | ---: | --- |
-| `cars/` | 83 | 564 877 | `car_NNN.glb`, one per car model id (0..86 minus the unused slots 9, 15, 20, 43) |
+| `cars/` | 83 | 545 902 | `car_NNN.glb`, one per car model id (0..86 minus the unused slots 9, 15, 20, 43); t907 cut 46 624 tri off the panes |
 | `peds/` | 3 | 150 387 | `ped_000/158/316.glb`, 50 129 tris each (all face/hair/beard/outfit layers at once) |
 | `weapons/` | 11 | 14 920 | `wpn_0..10.glb`, one per `weapon_type` in the hand |
-| `objects/` | 37 | 27 312 | static props (`obj_0`, `obj_2`, `obj_21`, `obj_137`, `obj_142`, `obj_150`, `obj_170`, `obj_255`), weapon pickups `obj_200..210` + `obj_218`, car weapons `obj_215..217`, powerup medals `obj_228..240`, briefcase `obj_175` |
+| `objects/` | 46 | 29 976 | static props (`obj_0`, `obj_2`, `obj_21`, `obj_137`, `obj_142`, `obj_150`, `obj_170`, `obj_255`), weapon pickups `obj_200..210` + `obj_218`, car weapons `obj_215..217`, powerup medals `obj_228..240`, briefcase `obj_175`, secret token plaque `obj_266`, kill-frenzy coin `obj_286`, 7 gang badges `obj_287..293` (the last nine, t893) |
 | `vegetation/` | 5 | 4 498 | `tree_0..2`, `bush_0..1` |
-| **total** | **139** | **760 854** | the game's own `[models3d]` line at t885 printed 139 models, 765 962 triangles (it counts the loaded runtime set) |
+| **total** | **148** | **745 683** | the game's own `[models3d]` line at t893 printed `149 models, 769 914 triangles, 0 failed` (it counts the loaded runtime set) |
 
 ## Conventions used in every file
 

@@ -112,7 +112,15 @@ check("band_half_at: unmeasured band keeps its half", bc.band_half_at(0.30, 0.0,
 # sprite is its own outline (a train, a wreck) hands the raw stations in as `outline=` and keeps them as measured; a
 # train also keeps the coupling dip between its two wagons, which only the raw stations still show.
 flank = [0.30, 0.32, 0.28, 0.28, 0.28, 0.30, 0.30, 0.30]
+saved_spec, saved_kind = bc.spec, bc.kind  # the helper reads both — a named 1940s body or a limo is uncapped
+bc.spec, bc.kind = {"shape": {}}, "car"
+capped_side = bc.straight_side(flank, 2, 5)
+check("straight_side: a plain car's lift is capped",
+      all(abs(capped_side[i] - min(0.30, flank[i] + bc.STRAIGHT_SIDE_MAX_LIFT * bc.cell_x)) < 1e-12
+          for i in (2, 3, 4, 5)), str(capped_side))
+bc.spec, bc.kind = {"shape": {"body": "pontoon_40s"}}, "car"
 flat_side = bc.straight_side(flank, 2, 5)
+bc.spec, bc.kind = saved_spec, saved_kind
 check("straight_side: the cabin span is flattened", all(abs(flat_side[i] - 0.30) < 1e-12 for i in (2, 3, 4, 5)),
       str(flat_side))
 outline_side = bc.straight_side(flank, 2, 5, outline=flank)
