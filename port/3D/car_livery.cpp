@@ -2277,26 +2277,21 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
             }
         }
     }
-    // Turn 882: no specks — a uniform lacquer. After all the passes above a spider of tiny detail islands is left
-    // across the fleet: a sheen dot, the shadow under a handle, a rivet, a glass glint (1 399 of the 1 824 detail
-    // components are 1-16 pixels, 5 579 detail pixels). The sprite's plan is stretched 16x onto the body and the
+    // Turn 903: no specks on the lacquer — a uniform paint. After all the passes above a spider of tiny detail
+    // islands is left across the fleet: a sheen dot, the shadow under a handle, a rivet, a glass glint (1 399 of
+    // the 1 824 detail components are 1-16 pixels). The sprite's plan is stretched 16x onto the body and the
     // sharpened detail is drawn over the flat lacquer, so every one of them is a stray pixel on the paint ("pixele
-    // z dupy" — the user's T-Rex screenshot: the ring round the folding roof). Two rules, one traversal of the
-    // detail components:
-    //  (a) a detail component of at most kSpeckMax pixels is not a fitting but a speck: fold it into the lacquer of
-    //      the panel under it (its fill label);
-    //  (b) a larger component (up to kShadeMax) that is still the panel's own paint — same hue (or both near-neutral),
-    //      saturation 0.55..1.45x, luminance 0.55..1.65x the segment's — is the artist's shading (a shadow under a
-    //      wing, the dark under the rear deck, the pale sheen on a bonnet), not a decoration: fold it too, so the
-    //      panel lacquers one flat colour ("jednolity lakier"). A stripe of another colour, chrome, glass, trim
-    //      and any bigger structure keep their art.
-    // Lamps stay (head / tail lenses, the emergency bar — the car's own lights): a speck with a lamp pixel is never
-    // folded, and in a folded shading patch a lamp pixel survives when it sits beside another lamp pixel (a real
-    // lens is a small cluster); an isolated lamp-class pixel inside shading is the class map reading a highlight as
-    // a lens and goes with the patch.
+    // z dupy" — the user's T-Rex screenshot: the ring round the folding roof). A tiny detail island that the
+    // class map reads as **body paint** is not art at all — it is the paint's own noise: fold it into the lacquer
+    // of the panel under it (its fill label).
+    // Only paint-class islands: a trim / chrome / dark / glass island is a fitting (a handle, a rivet, a grille
+    // bit, a glint), a lamp (head / tail lens, the emergency bar) stays at any size, and anything over kSpeckMax
+    // pixels is real art. Turn 904: the wider shade fold this block started with (components up to 256 px whose
+    // mean colour was still the panel's paint — same hue, saturation 0.55..1.45x, luminance 0.55..1.65x) is
+    // reverted: it swallowed real art — the Tank's turret and camo boxes, the Taxi's dark roof, the limousine's
+    // stripes ("mieszasz wszystko").
     {
         constexpr int kSpeckMax = 16;
-        constexpr int kShadeMax = 256;
         std::vector<unsigned char> seen(count, 0);
         std::vector<size_t> stack;
         std::vector<size_t> members;
@@ -2335,102 +2330,32 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                     }
                 }
             }
-            if (members.size() > kShadeMax)
+            if (members.size() > kSpeckMax)
             {
                 continue;
             }
-            bool fold = members.size() <= kSpeckMax;
-            if (fold)
+            int paintCount = 0;
+            bool lamp = false;
+            for (size_t m = 0; m < members.size(); m++)
             {
-                for (size_t m = 0; m < members.size() && fold; m++)
+                const size_t at = members[m];
+                if (isLamp(at))
                 {
-                    if (isLamp(members[m]))
-                    {
-                        fold = false;
-                    }
+                    lamp = true;
+                    break;
+                }
+                if (options.mClassMap && MaterialIdOf(options.mClassMap[at]) == 0)
+                {
+                    paintCount++;
                 }
             }
-            else
-            {
-                int fillCount[kMaxSegments] = {0, 0, 0, 0};
-                float mr = 0.0f, mg = 0.0f, mb = 0.0f;
-                int bodyCount = 0;
-                for (size_t m = 0; m < members.size(); m++)
-                {
-                    const size_t at = members[m];
-                    if (isLamp(at))
-                    {
-                        continue;
-                    }
-                    bodyCount++;
-                    if (out.mFillLabel[at] < segmentCount)
-                    {
-                        fillCount[out.mFillLabel[at]]++;
-                    }
-                    const unsigned int p = pixels[at];
-                    mr += Channel01(p, 0);
-                    mg += Channel01(p, 1);
-                    mb += Channel01(p, 2);
-                }
-                int plab = -1;
-                for (int s = 0; s < segmentCount; s++)
-                {
-                    if (fillCount[s] > 0 && (plab < 0 || fillCount[s] > fillCount[plab]))
-                    {
-                        plab = s;
-                    }
-                }
-                if (plab >= 0 && bodyCount > 0)
-                {
-                    const float inv = 1.0f / static_cast<float>(bodyCount);
-                    const Sample mean = MakeSample(mr * inv, mg * inv, mb * inv);
-                    const Sample seg = segSamples[static_cast<size_t>(plab)];
-                    float dh = std::fabs(mean.mHue - seg.mHue);
-                    if (dh > 3.14159265f)
-                    {
-                        dh = 6.283185307f - dh;
-                    }
-                    const float satRatio = mean.mSat / std::max(0.05f, seg.mSat);
-                    const float segLum = Luma(seg.mR, seg.mG, seg.mB);
-                    const float lumRatio = Luma(mean.mR, mean.mG, mean.mB) / std::max(0.05f, segLum);
-                    const bool hueOk = std::min(mean.mSat, seg.mSat) < 0.08f || dh <= 0.20f;
-                    fold = hueOk && satRatio >= 0.55f && satRatio <= 1.45f && lumRatio >= 0.55f &&
-                           lumRatio <= 1.65f;
-                }
-            }
-            if (!fold)
+            if (lamp || (options.mClassMap && paintCount * 2 <= static_cast<int>(members.size())))
             {
                 continue;
             }
             for (size_t m = 0; m < members.size(); m++)
             {
                 const size_t at = members[m];
-                // A lamp pixel inside a folded shading patch is class-map noise (a bright highlight read as a
-                // lens) unless it sits beside another lamp pixel — a real lens is a small cluster, not one pixel.
-                if (members.size() > kSpeckMax && isLamp(at))
-                {
-                    const int lx = static_cast<int>(at % static_cast<size_t>(w));
-                    const int ly = static_cast<int>(at / static_cast<size_t>(w));
-                    bool paired = false;
-                    for (int dy = -1; dy <= 1 && !paired; dy++)
-                    {
-                        for (int dx = -1; dx <= 1 && !paired; dx++)
-                        {
-                            const int nx = lx + dx, ny = ly + dy;
-                            if (nx < 0 || nx >= w || ny < 0 || ny >= h || (dx == 0 && dy == 0))
-                            {
-                                continue;
-                            }
-                            const size_t nb = static_cast<size_t>(ny) * static_cast<size_t>(w) +
-                                              static_cast<size_t>(nx);
-                            paired = out.mDetail[nb] != 0 && isLamp(nb);
-                        }
-                    }
-                    if (paired)
-                    {
-                        continue;
-                    }
-                }
                 if (out.mFillLabel[at] < segmentCount)
                 {
                     out.mLabel[at] = out.mFillLabel[at];

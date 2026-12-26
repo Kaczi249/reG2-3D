@@ -8993,6 +8993,20 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   colours unchanged; the six soft-tops Beamer 5 80 → 2, Minx 12 121 → 45, Morton 34 158 → 18, Maurice 35 132 → 38,
   Arachnid 38 88 → 0, T-Rex 51 43 → 3.
 
+### Turn 904 — the shade fold reverted, only paint-class specks fold (car_livery.cpp Analyze)
+
+- the final pass folds a detail component of at most **16 px** into the body lacquer (`mLabel = mFillLabel`,
+  `mPaint` 255, `mDetail` 0) only when the class map reads it as **body paint** (paint-class majority); a component
+  with a lamp pixel (class 5 / 6 / 7) never folds, a trim / chrome / dark / glass island stays (a fitting / glint),
+  and anything over 16 px is art.
+- the wider shade fold turn 903 shipped (components up to 256 px whose mean colour was the panel's paint, saturation
+  0.55..1.45×, luminance 0.55..1.65×, folding them with their fill label) is gone: it swallowed the Tank's turret
+  and camo boxes, the Taxi Xpress' dark panels, the Dementia Limousine's stripes, the Box Car's chevrons — two-tone
+  bodies came out one flat colour.
+- Measured (77 sprites): detail 50 893 (t902) → 47 532, pixel diff vs t902 = 3 361 folded paint-class speck pixels
+  and nothing else; segment colours unchanged. Soft-tops: Beamer 5 80 → 33, Minx 12 121 → 46, Morton 34 158 → 152,
+  Maurice 35 132 → 121, Arachnid 38 88 → 47, T-Rex 51 43 → 24.
+
 ### Turn 885 — hair: the crown rows, the receded corner, the mop's fringe, the ponytail
 
 - **`hair_cap()` row heights** take an ease `ty = 1 − (1 − t)^1.25` (`kk` keeps its `t^1.4`): the cranium's last

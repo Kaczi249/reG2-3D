@@ -1610,3 +1610,35 @@ T-Rex 057 0.21 -> 0.81, Benson 035 0.42 -> 0.83, A-Type 042 0.28 -> 0.81, Minx 0
 body paint; colouring the skirt dark crossed the deck's faces, 100-170 pairs per car) and the `bubble`/`teardrop`
 cabins (046 Stinger 0.67 - they carry no cabin shell). New overlap: 026 `car_trim` 3 pairs, the van's interior shell
 now reaching the floor pan's rim at the arch (it stopped a third of the way along the doorway before).
+
+## Turn 904 — the t903 shade fold reverted: only paint-class specks fold, the art is back on the other cars
+
+- **Date:** 2026-12-26
+- **Area:** textures
+- **Files:** `port/3D/car_livery.cpp`
+- **Verified:** 77 sprites: detail **50 893 (t902) → 47 532** (t903 had cut it to 36 397), pixel diff t904 vs t902 =
+  3 361 folded paint-class specks and nothing else (0 pixels unfolded, 0 labels/paint changed off the folded pixels);
+  segment colours identical on all 77.
+
+**Problem.** The user after t903: "dalej inne wozy mają zjebane lakierowanie, jest chujowo, mieszasz wszystko i
+wychodzi gówno. nie sprawdzasz tego co robisz." The t903 rule (b) — fold any detail component up to 256 px whose
+mean colour was still the panel's paint — swallowed real art on the cars I did not look at: the Tank's turret ring
+and camo boxes (sprite 48, 788 → 351 detail), the Taxi Xpress' dark panels (52, 635 → 155), the Dementia
+Limousine's stripes (28, 697 → 86), the Box Car's chevrons (6, 906 → 65), the Tanker's tank shading (54, 1312 →
+920), the army jeep's camo (19). Each folded patch was painted with the neighbouring segment (its fill label), so a
+two-tone body came out one flat colour — "mieszasz wszystko".
+
+**Fix.** `car_livery.cpp`, `Analyze`, the final pass is now rule (a) only: a detail component of at most
+`kSpeckMax = 16` pixels is folded into the body lacquer (`mLabel = mFillLabel`, `mPaint` 255, `mDetail` 0) **only
+when the class map reads it as body paint** (paint-class majority; a component with a lamp pixel — class 5 / 6 / 7 —
+is never folded). A trim / chrome / dark / glass island is a fitting (handle, rivet, grille bit, glint) and stays,
+and anything over 16 px is art. The shade rule and its lamp-pairing case are gone.
+
+**Measured** (77 sprites, the t902 build against this one; t902 = t881's code, only the models moved on):
+detail 50 893 → 47 532 (−3 361); t903 had folded 14 757 px. Restored: Tank 48 351 → 685, Taxi Xpress 52 155 → 584,
+Dementia Limousine 28 86 → 697, Box Car 6 65 → 785, Tanker 54 920 → 1 274, Garbage Truck 21 750 → 1 004, Pickup 36
+4 → 358. The six soft-tops: Beamer 5 80 → 33, Minx 12 121 → 46, Morton 34 158 → 152, Maurice 35 132 → 121, Arachnid
+38 88 → 47, T-Rex 51 43 → 24 (trim strips + the 3 px headlamp). Checked in the model viewer with fresh 83-car sheets
+(`tools/audit/car_sheet_dump.py --out /tmp/reg2-livery`): Tank (turret ring and camo boxes back), Taxi (checker), T-Rex
+(flat body, flat roof, no blobs round the cabin), Morton; the preview of every sprite against its own sprite picture
+in the 77 dumps: the t902 look plus the paint specks gone.
