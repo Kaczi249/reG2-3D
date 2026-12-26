@@ -218,6 +218,15 @@ log). The numbering is the original one: other entries refer to these numbers.
       quads over a door are `car_chrome_door_N` (the door's own bright metal: `chrome` for the colour slot,
       `door_<n>` for the hinge and the door extras), so the tank swings with the panel; 063 0.67 → 1.00, 064 0.85
       → 1.00, fleet `--insides` 0.842 → **0.848**, 1 123 → **1 077** paint cells, 25 → 29/165 doors at >= 0.95.
+       (f) **the audit reads the doorway's own outline since t933** (`insides_report` counts a grid cell only where
+      the panel or its own glass covers it; the bounding rectangle reached past the panel at the top corner of a
+      doorway that starts on the cowl and across the belt gap where the cabin's skirt starts above the tub's door
+      part). Fleet on the same models: **0.950 trim, 245 paint cells, 99 see-through, 93/165 doors >= 0.95** — the
+      old rectangle read 0.848 / 1 077 / 99 / 29. With the Land Roamers' shell (t933) 0.955 / 67 see-through.
+      Still open: the **belt strip** — the 2 cm of body skin (the cabin's skirt band -1, `car_paint`) that stays
+      behind when the door swings (it is not part of the door's own outline, so `--insides` no longer counts it);
+      and the tub's deck seen inboard above the tub shell's ceiling; the t928 recipe (dark skirt + dark deck on the
+      *warped* z) gave 0.989 trim at 2-4 `--intersect` pairs per car.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -2206,3 +2215,35 @@ cells); fleet **0.848** trim, paint cells **1 123 → 1 077** (the 46 chrome cel
 panel's front edge, the outermost face's x), no new `--intersect`, `--overlaps` or `--doubles` pair, plan IoU
 0.9574 unchanged (063 0.9458, 064 0.9422), `--slivers` 18 771, fleet vert +86 (the split's seam). A right-view
 sheet of 063 with `--doors`: the open doorway is dark from sill to window top.
+
+## Turn 933 — `--insides` reads the door panel's own outline, and the Land Roamers get their cabin shell
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/audit/audit_car_models.py`, `tools/models/blender/build_car.py`, `assets/models/cars/car_{022,030}.glb`
+- **Verified:** `--insides` **0.955** trim (0.950 with the audit fix alone), 245 paint cells, 67 see-through, 93/165 doors at >= 0.95; 022/030 0.727 → **0.970**; `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, carcheck 83 cars 0 flagged (plan 0.9574), `--slivers` 18 779, fleet 546 200 tri / 468 462 vert, `test_build_car.py` 40 ok
+
+**Problem.** Two faults, both in how the door opening is measured and built on a short-door body:
+- `insides_report` (`--insides`) sampled the door panel's **bounding rectangle**. Where the panel's outline is
+  cut by the body (a doorway whose front runs onto the cowl, the belt gap where the cabin's skirt begins above the
+  tub's part of the door), the cells inside the rectangle are not part of the doorway at all — outside a car the
+  Land Roamer's top-front corner read as "see-through" (9 cells per door) and a strip of the *body* at the belt read
+  as body paint on nearly every car (1 077 cells in all).
+- The Land Roamers (022/030) had **no cabin interior shell**: `build_threebox` guards it with `length * 0.05`
+  (4.9 cm on a 98 cm car) and `door_interior` returns below 5 cm, while their doorway is 6 cm long and the cabin's
+  top clears the belt on only 3.9 cm of it — so the shell was skipped and the doorway showed through the car
+  (0.727 trim, 9 cells per door).
+
+**Fix.**
+- `audit_car_models.insides_report`: a grid cell belongs to the doorway only where a triangle of the panel or of
+  its own glass covers the (z, y) sample (`covers()` — the same 2-D point-in-triangle test the hits use).
+- `build_car.py`: `SHELL_MIN_SPAN = 0.02` (the shell's trim loops and the build guard no longer use `length *
+  0.05`), and `door_interior` returns only below 1 cm instead of 5 cm.
+
+**Measured.** Audit alone, same models: trim 0.848 → **0.950**, paint cells 1 077 → **245**, 29 → **93/165** doors
+at >= 0.95, see-through 99. With the Land Roamers' shells: 022 and 030 each 0.727 → **0.970** (see-through 18 → 2,
+the two cells at the very front where the cabin's top is still under the belt + 3 cm), fleet **0.955** trim, 67
+see-through. Nothing else moved: a full rebuild of all 83 models leaves 81 byte-identical (only 022/030 changed);
+`--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, carcheck 83/0 (plan 0.9574, min 0.9048), `--slivers`
+18 771 → 18 779 (+8: the two new shells), fleet 546 080 → 546 200 tri / 468 334 → 468 462 vert, `test_build_car.py`
+40 ok.

@@ -159,6 +159,15 @@ Cost +94 tris a bar (t874).
   passes. A single height 2 cm under the span's lowest station left the top rows of the doorway showing the roof's
   paint (14-16 cells on the Fire Truck / Tow Truck / pickups) — and a flat ceiling at the belt is what made the
   cab's window band look open.
+- **An interior shell has a minimum span of its own (t933):** `door_interior` only needs > 1 cm; the three-box
+  cabin shell's trim loops and guard use `SHELL_MIN_SPAN = 0.02`, never a share of the body length — a
+  `length * 0.05` guard skipped the Land Roamers' whole cabin shell (their doorway is 6 cm long, 3.9 cm of it with
+  the cabin's top clear of the belt).
+- **A doorway is the door panel's own outline, not its bounding rectangle (t933):** `--insides` counts a grid cell
+  only where the panel or its own glass covers it. The rectangle reached past the outline (a doorway starting on
+  the cowl, the belt gap under the cabin's skirt), so those cells read as outside-the-car see-through or as body
+  paint that is not part of the doorway. The **belt strip** (the cabin's skirt band -1) that stays on the body when
+  the door opens is therefore not measured by `--insides` any more — it is still open item 43 P8a.
 - **Anything a door carries must say `door_<n>` in its material name (t932).** The renderer finds door meshes by
   substring (`strstr(name, "door_")`) and takes the colour slot from the other words: `car_chrome_door_0` is bright
   metal that swings with door 0. The builder's door-extras loop (`hinge`, `swing`, `motion`, `angle`) lists those
@@ -189,7 +198,8 @@ Cost +94 tris a bar (t874).
   poked through the dome (442 pairs) or dropped to the belt (trim 0.29/0.08); a floor at the belt itself crossed the
   deck (57/23 pairs).
 - `--insides` skips a door panel with no grid cell — a rear door's leaves (`2L/2R`) are a cap on the tail plane and
-  there is no flank doorway to sample.
+  there is no flank doorway to sample. Since t933 a grid cell counts only where the panel (or its own glass) covers
+  the (z, y) sample, so the grid is the doorway's outline and not its bounding rectangle.
 
 ## 8. Wheels and arches
 
@@ -260,7 +270,7 @@ Cost +94 tris a bar (t874).
 | | double | same 3 corners within `0.0001` m |
 | | overlap (coplanar) | same plane within `0.0003` m, area ≥ `2e-7` m², normals cos ≥ `0.995` |
 | | `--doors`: door glass vs panel | overhang > 0.001 m, body > `DOOR_BODY_GLASS_TOL`, or the pane's bottom line > `DOOR_TOP_TOL` below the panel's bottom |
-| | `--insides`: the surface behind a door panel | trim share < `INSIDE_TRIM_MIN = 0.95`, any body paint or see-through cell (8x6 grid, backface-culled) |
+| | `--insides`: the surface behind a door panel | trim share < `INSIDE_TRIM_MIN = 0.95`, any body paint or see-through cell (8x6 grid over the panel's own outline, backface-culled) |
 | `test_build_car.py` | geometry helpers + one built model | 41 checks; 40 ok + the one expected `mesh: non-manifold edges N` FAILED on any spec |
 
 ## 13. Where the numbers to change live

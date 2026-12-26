@@ -154,6 +154,10 @@ MATERIALS = MATERIALS + ["car_paint_turret", "car_trim_turret", "car_chrome_turr
 ROOFSIGN = len(MATERIALS)
 MATERIALS = MATERIALS + ["car_roofsign"]
 
+# The shortest cabin interior shell worth lofting (m). A fixed share of the body length (0.05, ~5 cm on a car) is
+# longer than the whole doorway of a short-door body: the Land Roamers' door is 6 cm of which the cabin's top
+# clears the belt on 4 cm, so their shell was never built and the doorway showed through (turn 933).
+SHELL_MIN_SPAN = 0.02
 TUB_NARROW = 1.00
 # How much the tub's lid sags towards its edges: the body loft is crowned with this, and the cabin's own base
 # has to start from the lid edge that crown leaves, not from the station's flat top.
@@ -885,7 +889,7 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=No
     # (bumper/trim on the tram, turn 416).
     z0 = max(z0 + 0.002, stations_z[0] + 0.004)
     z1 = min(z1 - 0.002, stations_z[-1] - 0.004)
-    if z1 - z0 < 0.05:
+    if z1 - z0 < 0.01:
         return
     y_len = max(0.03, y1 - y0)
     half = interior_half(half, z0, z1)
@@ -8065,9 +8069,9 @@ def build_threebox():
                         t = min(t, cabin_wall_y(z, w) - 0.004)
                     return t
                 # Trim the ends off where the cabin's own top is barely over the belt (the foot of a screen).
-                while _iz0 < _iz1 - length * 0.05 and _shell_top(_iz0) < belt + 0.03:
+                while _iz0 < _iz1 - SHELL_MIN_SPAN and _shell_top(_iz0) < belt + 0.03:
                     _iz0 += 0.01
-                while _iz1 > _iz0 + length * 0.05 and _shell_top(_iz1) < belt + 0.03:
+                while _iz1 > _iz0 + SHELL_MIN_SPAN and _shell_top(_iz1) < belt + 0.03:
                     _iz1 -= 0.01
                 # The floor stands 6 mm over the belt: the tub's lid inside the cabin (its crown reaches ~3 mm over
                 # the belt on the Furore GT) cut a floor at the belt line. A flat floor keeps the shell's rows at
@@ -8079,7 +8083,7 @@ def build_threebox():
                 for _st in greenhouse:
                     if _iz0 + 0.004 < _st[0] < _iz1 - 0.004 and all(abs(_st[0] - _b) >= 0.012 for _b in _shell_breaks):
                         _shell_breaks.append(_st[0])
-                if _iz1 - _iz0 > length * 0.05:
+                if _iz1 - _iz0 > SHELL_MIN_SPAN:
                     door_interior(_iz0, _iz1, cabin_width, belt + 0.006, _itop, TRIM,
                                   half_at=lambda z: cabin_base_half(z, 1.0),
                                   # 4 % further in than the cabin's own wall: the loft's triangulated ring and the

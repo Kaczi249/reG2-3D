@@ -437,10 +437,14 @@ def doors_report(parts):
 def insides_report(parts, nz=INSIDE_GRID_Z, ny=INSIDE_GRID_Y):
     """{door name: {trim, none, paint, cells}} — what stands behind the door panel once it swings away.
 
-    The doorway's own area (the panel's outline above the belt, where the door carries its window) is sampled on a
-    grid; at every sample the surfaces covering that (z, y) are sorted from outside in and the first one whose
-    normal faces the viewer is the one seen through the opening (the renderer culls backfaces, so the far side's
-    skin is not visible from here)."""
+    The doorway's own area is sampled on a grid; at every sample the surfaces covering that (z, y) are sorted from
+    outside in and the first one whose normal faces the viewer is the one seen through the opening (the renderer
+    culls backfaces, so the far side's skin is not visible from here).
+
+    A cell is part of the doorway only where the panel (or its own glass) actually stands: the panel's bounding
+    rectangle reaches past its outline on a body whose doorway sits at the foot of a raked screen (the Land Roamers'
+    door starts on the cowl, where the body is already below the rectangle's top corner) and those cells are
+    outside the car — counting them made a correct shell read 0.59."""
     out = {}
     for name, (pos, idx) in sorted(parts.items()):
         m = re.match(r"^car_paint_door_(\d+)([LR]?)$", name)
@@ -470,11 +474,28 @@ def insides_report(parts, nz=INSIDE_GRID_Z, ny=INSIDE_GRID_Y):
             front = (n[:, 0] / ln) * side > 0.05
             if front.any():
                 near[pname] = T[front]
+
+        def covers(tris, zz, yy):
+            a, b, c = tris[:, 0][:, [2, 1]], tris[:, 1][:, [2, 1]], tris[:, 2][:, [2, 1]]
+            v0, v1 = b - a, c - a
+            den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+            ok = np.abs(den) > 1e-14
+            p = np.array([zz, yy]) - a
+            safe = np.where(ok, den, 1.0)
+            u = np.where(ok, (p[:, 0] * v1[:, 1] - v1[:, 0] * p[:, 1]) / safe, -1.0)
+            v = np.where(ok, (v0[:, 0] * p[:, 1] - p[:, 0] * v0[:, 1]) / safe, -1.0)
+            return bool((ok & (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1.0 + 1e-6)).any())
+
+        own = [pos[idx]]
+        if pane is not None and len(pane[1]):
+            own.append(pane[0][pane[1]])
         trim = none = paint = cells = 0
         for j in range(ny):
             yy = y0 + (y1 - y0) * (j + 0.5) / ny
             for i in range(nz):
                 zz = z0 + (z1 - z0) * (i + 0.5) / nz
+                if not any(covers(T, zz, yy) for T in own):
+                    continue
                 hits = []
                 for pname, T in near.items():
                     a, b, c = T[:, 0][:, [2, 1]], T[:, 1][:, [2, 1]], T[:, 2][:, [2, 1]]
