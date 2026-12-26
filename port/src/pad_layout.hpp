@@ -1,11 +1,11 @@
 // GAMEPAD LAYOUT: the CONTROLS page's pad picture — which pad (Xbox, PlayStation, Nintendo), and what each button,
 // stick and trigger does in this port, read from the player's own pad bindings and the port's settings
-// (docs-3d/PLAN-GTA2-RECOMPILED.md P2.3, the rat port's gta2_padview.c; the pictures are its CC0 drawings,
-// port/resources/CREDITS-pads.md).
+// (docs-3d/PLAN-GTA2-RECOMPILED.md P2.3; the pictures are generated modern drawings, port/resources/pad_pics.py).
 //
-// The page has two views, ON FOOT and IN A CAR, like the pad itself: the analog driving (RT gas, LT brake, the stick
-// steering) only in a car, the twin stick aim and SPRINT on foot, the shared buttons (WEAPON WHEEL on PREVIOUS
-// WEAPON's, PUNCH on HORN OR TAUNT's while it is on) and the radio's L3 in a car.
+// The page has two views, ON FOOT and IN A CAR, like the pad itself: the analog driving (RT gas, LT brake, the left
+// stick steering and its up / down the pedals) only in a car; the left stick moves, the right one aims or turns the
+// camera; the d-pad carries the WEAPON WHEEL, CAMERA VIEW, the weapons / the radio stations and the shared buttons
+// (PUNCH on HORN OR TAUNT's while it is on).
 #pragma once
 
 #include "types.hpp"

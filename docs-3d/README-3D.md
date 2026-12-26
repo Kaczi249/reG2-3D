@@ -5083,7 +5083,7 @@ scales the boom (`60..200 %`), so the old framing is reachable by setting it to 
 The in-vehicle camera follows the car (`kChaseFollow`): the game drives the car and the view catches up with its heading, so
 driving is no longer blind. You can look around with the mouse, and the view returns behind the car by itself.
 
-**On foot the pad's movement stick steers him (turn 859).** While the left stick (or the d-pad) is held, he is walking,
+**On foot the pad's movement stick steers him (turn 859).** While the left stick (or a d-pad direction the player gave back to the movement controls) is held, he is walking,
 the look input is at rest (no mouse motion, the right stick centred — 0,35 s, `kFootFollowIdle`) and he is not aiming,
 the view trails round behind his own facing: `sYaw += diff * (1 - exp(-dt / kFootFollowTau))`, `kFootFollowTau` 0,85 s,
 in the on-foot branch of `PresentTpp`'s camera. The stick's frame is the camera's (`twin_stick.cpp`), so holding it left
@@ -5091,7 +5091,7 @@ keeps him turned off the view: he turns left, the camera comes after him and he 
 circle of ~1,25 cells every 3,6 s (`yaw` −1,7 rad/s) at full deflection, a wider arc at less. Standing still the right
 stick still turns the view round him; aiming (AIM/LT or attack) holds the view on the crosshair; the mouse or the right
 stick in use cancels the follow for as long as it moves (the turn keeps its own `kPadYaw` rate, −2,7 rad/s). **The
-keyboard is untouched**: `port_MoveStickDeflected()` (`compat/src/pad.cpp`) counts only the pad's own stick and d-pad,
+keyboard is untouched**: `port_MoveStickDeflected()` (`compat/src/pad.cpp`) counts only the pad's own movement stick and any movement direction bound to the d-pad,
 not W/A/S/D, so A/D stay a strafe (`REG2_3D_STRAFETEST` / `REG2_3D_WALKTEST` still hold `yaw 0.000`).
 `REG2_3D_NOFOLLOWPAD=1` is the A/B (old pad strafe).
 
@@ -6488,7 +6488,7 @@ that manual slot (`DELETE SLOT n?`) and the line becomes `SLOT n  EMPTY` (`PortS
 ### SPRINT, JUMP ASSIST and the SPRINT control (turn 425, `PLAN-GTA2-RECOMPILED.md` P1.3)
 
 New module `port/src/playextras.{hpp,cpp}`. **SPRINT** (GAME page, group `port_sprint`, default on): hold the SPRINT
-control (keyboard **Left Shift**, pad **L3**; control 15 in the CONTROLS page) on foot to run at 1.4× for 2.5 s of
+control (keyboard **Left Shift**, pad **A** since turn 911; control 15 in the CONTROLS page) on foot to run at 1.4× for 2.5 s of
 sustained movement; the stamina refills after a 2.5 s delay in 8 s standing (half the speed while walking) and locks
 out until released and full. A 80×6 stamina bar appears while it is not full (green, orange under 25 %,
 red while locked out) and stays 1.5 s after sprinting stops — bottom centre since turn 843 (it was at the top centre,
@@ -6507,11 +6507,11 @@ weapons keeping their relative sizes — with the ammo under each picture (`K.F.
 truck's two), the pointed piece lighter and a little larger with a yellow edge. The hub names the pointed weapon.
 
 - **Control**: a new binding **WEAPON WHEEL** in the CONTROLS page's KEYBINDINGS table (control 16; keyboard **T**,
-  pad **LB** by default, which is also PREVIOUS WEAPON's button). While the wheel is **on** (WEAPON WHEEL,
-  `port_weapon_wheel`, default on) that shared pad button is a tap/hold: a hold past 250 ms opens the wheel, a
-  shorter tap is one PREVIOUS WEAPON press (the pad layer holds the control's key back and the wheel presses it for a
-  single logic step). Switched off, the button is plainly PREVIOUS WEAPON. Any other button the player binds to it
-  opens the wheel at once, next to the keyboard key and its alternate key.
+  pad **d-pad up** by default since turn 911). While the wheel is **on** (WEAPON WHEEL, `port_weapon_wheel`, default
+  on) the button opens it at once (held); the wheel also still works when the player binds it to the PREVIOUS WEAPON
+  button, the old default where a hold past 250 ms opened it and a shorter tap was one PREVIOUS WEAPON press (the
+  pad layer holds the control's key back and the wheel presses it for a single logic step). Switched off, a shared
+  button is plainly PREVIOUS WEAPON. Next to the keyboard key and its alternate key.
 - **Pointing**: the pad's right stick points at a piece (piece 0 at the top, clockwise); NEXT / PREVIOUS WEAPON
   step round the pie on their press edges; with the pad on foot in TWIN STICK the right stick leaves the aim alone
   while the wheel is up. Letting go takes the pointed piece.
@@ -6594,9 +6594,10 @@ game's translation unit is compiled as C++ through the prelude); the other three
 The rat port's PUNCH (its `gta2_punch_pressed`), on our own source:
 
 - **Setting**: `PUNCH` on the CONTROLS page (`port_punch`, default off).
-- **Binding**: a new control of the port alone, **PUNCH** (KEYBINDINGS row; keyboard **G**, pad **X** — shared with HORN
-  OR TAUNT: while PUNCH is on that button is the punch's, `PunchSharesSpecial()` in `compat/src/pad.cpp` holds HORN
-  OR TAUNT's key back, as the WEAPON WHEEL does with PREVIOUS WEAPON; switched off, X is HORN OR TAUNT again).
+- **Binding**: a new control of the port alone, **PUNCH** (KEYBINDINGS row; keyboard **G**, pad **B** since turn 911 —
+  shared with HORN OR TAUNT: while PUNCH is on that button is the punch's, `PunchSharesSpecial()` in
+  `compat/src/pad.cpp` holds HORN OR TAUNT's key back, as the WEAPON WHEEL does with PREVIOUS WEAPON; switched off, B
+  is HORN OR TAUNT again).
 - **What it does** on foot, while held (`port/src/punch.cpp`): the local game's input word gets the attack bit
   (`PortPunch::InputWord` in `Source/winmain.cpp`), `Player::GetCurrPlayerWeapon` returns NULL (the ped reads no weapon,
   no trigger is pulled) and `Player::HandleControls` calls `Ped::SetAttacking()` as with no weapon drawn — the player
@@ -6604,7 +6605,7 @@ The rat port's PUNCH (its `gta2_punch_pressed`), on our own source:
   player only.
 - **Test switch**: `REG2_3D_PUNCHDBG=1` logs `[punch] held: the fists, the weapon stays drawn` / `released`.
 
-### GAMEPAD LAYOUT: the pad's picture with what each control does (turn 527, `PLAN-GTA2-RECOMPILED.md` P2.3)
+### GAMEPAD LAYOUT: the pad's picture with what each control does (turn 527, redrawn turn 911)
 
 OPTIONS > CONTROLS > **GAMEPAD LAYOUT** (`port/src/pad_layout.{hpp,cpp}`, the page `kPadLayoutPage` in
 `port/src/menu.cpp`): the pad's drawing with a label at the end of a line to each control, read from the player's own
@@ -6616,25 +6617,36 @@ of its schemes.
   at hand from SDL's gamepad type, `port_PadKind()` in `compat/src/pad.cpp`, Xbox with no pad), then BACK. PAD PICTURE
   also chooses the button symbols: PLAYSTATION draws the PlayStation cells in the prompts (the KEYBINDINGS GAMEPAD
   column and the hints, `prompts.cpp`'s `PadCells`), XBOX and NINTENDO the Xbox letters.
-- **ON FOOT**: A ATTACK, B JUMP, X TAUNT (PUNCH while the option is on), Y ENTER OR EXIT, LB PREV / WHEEL (the WEAPON
-  WHEEL shares PREVIOUS WEAPON's button), RB NEXT WEAPON, BACK SCORES, START MENU, L3 SPRINT, R3 LOOK FURTHER, LT
-  LOOK FURTHER with TWIN STICK and LOOK AROUND otherwise, RT ATTACK with TWIN STICK, the left stick and the d-pad
-  MOVE, the right stick AIM with TWIN STICK and CAMERA otherwise.
-- **IN A CAR**: RT GAS, LT BRAKE, the left stick and the d-pad STEER (the analog driving, while FORWARD and BACKWARD
-  keep the d-pad's up and down), L3 RADIO DIAL (NEXT STATION with the dial option off), A ATTACK, B HANDBRAKE, X
-  HORN, Y ENTER OR EXIT, LB / RB the weapons and the wheel, BACK SCORES, START MENU, R3 LOOK FURTHER, the right stick
-  CAMERA; SPRINT and PUNCH are not in a car.
-- **A shared button** shows the two functions' short names (PREV / WHEEL, ATTACK / JUMP when a control was moved onto
-  it); a rebound control moves its label with it.
-- **The pictures**: the rat repo's CC0 drawings (`port/resources/pad_xbox.svg`, `pad_playstation.svg`,
-  `pad_nintendo.svg`, credits in `port/resources/CREDITS-pads.md`), rendered by `port/resources/pad_pics.py`
-  (rsvg-convert + Pillow) to trimmed 800-wide PNGs embedded with `#embed` (`port_DrawPicture` slots 13..15,
-  `kNumPictures` 16); the anchor table is its measured one.
+- **The modern default pad map (turn 911, `kDefaultPad` in `compat/src/pad.cpp`)**: the left stick moves (and in a
+  car it steers while the triggers are gas and brake); the d-pad carries no movement: up **WEAPON WHEEL** (hold),
+  down **CAMERA VIEW**, left / right **PREVIOUS / NEXT WEAPON** on foot and the radio's **PREVIOUS / NEXT STATION** in
+  a car (NEXT STATION held is the RADIO DIAL); **RT** ATTACK / GAS, **LT** AIM / BRAKE, **A** SPRINT, **B** HORN OR
+  TAUNT (PUNCH shares it on foot), **X** JUMP OR BRAKE, **Y** ENTER OR EXIT, **RB** LOOK AROUND, **BACK** SCORES,
+  **START** MENU, **R3** LOOK FURTHER, **L3** free. The pad's keyboard-side defaults are unchanged.
+- **ON FOOT**: LT AIM, RT ATTACK, LB —, RB LOOK AROUND, A SPRINT, B TAUNT (or PUNCH), X JUMP, Y ENTER OR EXIT, the
+  d-pad up WEAPON WHEEL / down CAMERA VIEW / left PREVIOUS WEAPON / right NEXT WEAPON, BACK SCORES, START MENU, R3
+  LOOK FURTHER, the left stick MOVE, the right stick AIM with TWIN STICK and CAMERA otherwise; L3 and LB carry no
+  default control.
+- **IN A CAR**: RT GAS, LT BRAKE, the left stick STEER (and its up / down the pedals; the analog driving, while
+  FORWARD and BACKWARD keep the stick's up and down), A HANDBRAKE, B HORN, Y EXIT, the d-pad up WEAPON WHEEL / down
+  CAMERA VIEW / left PREVIOUS STATION / right RADIO DIAL (NEXT STATION with the dial option off), the right stick
+  CAMERA, RB roof-gun fire while aiming, BACK SCORES, START MENU, R3 LOOK FURTHER; SPRINT, PUNCH, the weapons and
+  LOOK AROUND are not in a car.
+- **A shared button** shows the two functions' short names (e.g. the d-pad's left and right carry the weapons on foot
+  and the radio stations in a car, so the view shows only the set that applies); a rebound control moves its label
+  with it, and a d-pad direction the player gives back to movement shows MOVE / STEER.
+- **The pictures (turn 911)**: `port/resources/pad_pics.py` generates one modern vector drawing per pad style
+  (`port/resources/pad_xbox.svg`, `pad_playstation.svg`, `pad_nintendo.svg`): shaded bodies with rims and grips,
+  glossy face buttons in each pad's colours / PlayStation symbols, sticks with dished caps, d-pads, shoulders and
+  guide buttons, a soft drop shadow; `rsvg-convert` + Pillow render them to 1000-wide PNGs embedded with `#embed`
+  (`port_DrawPicture` slots 13..15); the 100×64 design box and its anchor table match the generator's geometry.
 - **PUNCH's button in a car**: PUNCH is an on-foot control, so in a vehicle HORN OR TAUNT's shared button stays the
   horn's even with the option on (`PunchSharesSpecial`).
 - **The layout**: the rows sit under the page's title, the pad's picture is centred in the middle of the screen
   (turn 530: centre y 227 of the 480-high canvas) and the help line (PAD PICTURE's) is drawn under the picture, so
-  selecting a row never moves it.
+  selecting a row never moves it. The labels are drawn at 0.78 of the menu text size so the wider set (four d-pad
+  directions and both sticks) leaves the picture 272×174 of the page's 640×480 canvas (the 300-wide box was clamped
+  to its 140 minimum with the old label size).
 - **Test switch**: `REG2_3D_PADLAYOUTDBG=1` logs the picture's rectangle and the label columns' widths every frame the
   page is drawn. Translations r2_477..r2_500.
 
@@ -6680,11 +6692,11 @@ MIXTAPE:
   RADIO OFF.
 - **REMEMBER RADIO STATION**: getting into a radio car tunes the station heard last (a station, MIXTAPE or RADIO OFF)
   instead of the car's own memory.
-- **Bindings** (CONTROLS page's KEYBINDINGS table): **NEXT STATION**'s pad default is **L3** (as the rat port's RADIO
-  NEXT: tap = next station, hold = the dial — in a radio car the dial takes that control, so neither the pad layer nor
-  the pause menu's station-key handler passes it on; L3 stays SPRINT on foot and LOOK AROUND in the cars without a
-  radio) and the two stations' second keys are **mouse 4 / mouse 5**. PREVIOUS STATION's pad default stays none (the
-  rat port's too).
+- **Bindings** (CONTROLS page's KEYBINDINGS table): since turn 911 **NEXT STATION**'s pad default is **d-pad right**
+  (tap = next station, hold = the dial — in a radio car the dial takes that control, so neither the pad layer nor the
+  pause menu's station-key handler passes it on) and **PREVIOUS STATION**'s is **d-pad left**; on foot the same two
+  directions are PREVIOUS / NEXT WEAPON (the pad layer leaves the weapons' key back in a car, and the stations' key back
+  on foot). The two stations' second keys are **mouse 4 / mouse 5**.
 - **Options** (SOUND page, **RADIO** group): `RADIO DIAL` (`port_radio_dial`, default on), `RADIO TUNING`
   (`port_radio_style`, KNOB / LIST; needs RADIO DIAL), `REMEMBER RADIO STATION` (`port_radio_remember`, off), `TURN
   RADIO OFF` (`port_radio_off`, on), `MIXTAPE SOURCE` (`port_mixtape_source`, EVERY ALBUM or one album by name),
@@ -7835,13 +7847,14 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   follows the last input device (`port_PadMode()`): keyboard and mouse use classic MOUSE AIM (the option is shown ON
   and greyed, the requirement line reads "AUTOMATIC IN HYBRID"), the pad uses twin stick; touch controls are a
   virtual pad, so a phone gets twin stick. `port/src/twin_stick.cpp: TwinStickActive()`.
-- **New binding 18 CAMERA VIEW (V on the keyboard, R3 on the pad, no second key).** Shown in KEYBINDINGS and on the
-  GAMEPAD LAYOUT labels; `port_UpdatePad` calls `PortFrame3D::RequestViewToggle()` on its press and edge (the NOKEY
-  rule leaves the keyboard's V to the frame's own check).
-- **GAMEPAD LAYOUT is drawn in code.** `port/src/pad_layout.cpp` no longer uses the embedded PNGs: one procedural
-  pad in a 100×64 design box driven by `PadSpec kPads[kPadKinds]` (Xbox, PlayStation, Nintendo — face labels and
-  colours/glyphs, shoulder names, stick/d-pad/face/Back/Start positions), shared `kShoulder` boxes and `AnchorAt()`
-  deriving the leader lines from the same geometry. Nintendo: left stick high, d-pad low, B/A/X/Y diamond.
+- **New binding 18 CAMERA VIEW (V on the keyboard, R3 on the pad at first, d-pad down since turn 911, no second
+  key).** Shown in KEYBINDINGS and on the GAMEPAD LAYOUT labels; `port_UpdatePad` calls
+  `PortFrame3D::RequestViewToggle()` on its press and edge (the NOKEY rule leaves the keyboard's V to the frame's own
+  check).
+- **GAMEPAD LAYOUT is drawn in code (turn 741; generated pictures again since turn 911).** `port/src/pad_layout.cpp`
+  draws the labels and leader lines from a 100×64 design box (`PadSpec kPads[kPadKinds]` — Xbox, PlayStation,
+  Nintendo); the generated PNGs (`pad_pics.py`, slots 13..15) fill the box. Nintendo: left stick high, d-pad low,
+  B/A/X/Y diamond.
 
 ## Turn 742 — the weapons as closed solids, and 3D pickups on the street (weapons, car weapons, powerup medals)
 

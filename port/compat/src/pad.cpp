@@ -38,6 +38,8 @@ const int kWheelControl = 16;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION, whose control the RADIO DIAL (port/src/radio_dial.cpp)
 // reads in a radio car: a tap is the next station, a hold the dial
 const int kNextStationControl = 14;
+// reG2-3D (turn 907): PREVIOUS STATION (13), the radio's other direction on the d-pad shared with PREVIOUS WEAPON
+const int kPrevStationControl = 13;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, a binding of the port alone (port/src/punch.cpp); its pad default
 // is the HORN OR TAUNT button, which it takes while the PUNCH setting is on (on foot)
 const int kPunchControl = 17;
@@ -56,19 +58,14 @@ const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT,
                                           DIK_V,
                                           // reG2-3D (turn 779): AIM has no keyboard key (its second key is the right mouse button)
                                           0};
-// Forward, backward, left, right, attack, enter/exit, jump/handbrake, previous and next weapon,
-// special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (NEXT STATION on L3, as in the
-// rat port: in a car a tap is the next station and a hold the RADIO DIAL; PREVIOUS STATION none).
-const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, -1, 11, 6, -1, 8,
-                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3, WEAPON WHEEL on LB (with
-                                       // PREVIOUS WEAPON: hold for the wheel, tap for previous), PUNCH on X (with HORN OR
-                                       // TAUNT: the punch's while the PUNCH setting is on, on foot)
-                                       8, 4, 2,
-                                       // reG2-3D (turn 741): CAMERA VIEW on R3 (the free button)
-                                       9,
-                                       // reG2-3D (turn 779): AIM on the left trigger (LOOK AROUND, the old LT, has no pad
-                                       // button by default now; see AimSharesLook)
-                                       10};
+// reG2-3D (turn 907): the modern default pad map. The left stick moves (on foot, and in a car it steers while the
+// triggers are gas and brake); the d-pad carries no movement: up WEAPON WHEEL (hold), down CAMERA VIEW, left/right
+// PREVIOUS and NEXT WEAPON on foot and the radio's PREVIOUS / NEXT STATION in a car (NEXT STATION held is the RADIO
+// DIAL). RT attack / gas, LT aim / brake, A sprint, B horn or taunt (PUNCH shares it on foot), X jump / handbrake,
+// Y enter or exit, RB look around, Back scores (fixed: the capture takes Back as cancel), Start pause, R3 look
+// further (no control uses it), L3 free.
+const int kDefaultPad[kNumBindings] = {kStickUp, kStickDown, kStickLeft, kStickRight, 11, 3, 2, kPadLeft, kPadRight, 1,
+                                       5, -1, 6, kPadLeft, kPadRight, 0, kPadUp, 1, kPadDown, 10};
 // W, S, A, D, F and E by position; the stations on the mouse's two side buttons.
 const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
                                        kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0,
@@ -262,6 +259,9 @@ bool PadInput(SDL_JoystickID id)
     return false;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): STEER DEAD ZONE (below): a stick direction's own threshold.
+Sint16 StickDeadZone();
+
 bool CodeDown(int code)
 {
     if (code >= 0 && code < 10)
@@ -274,16 +274,44 @@ bool CodeDown(int code)
             return Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kThreshold / 2;
         case 11:
             return Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kThreshold / 2;
+        // reG2-3D (turn 907): the d-pad's directions are the d-pad alone, and the left stick's are its axes alone, so
+        // the d-pad can carry other controls while the stick moves.
         case kPadLeft:
-            return Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || Axis(SDL_GAMEPAD_AXIS_LEFTX) < -kThreshold;
+            return Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
         case kPadRight:
-            return Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || Axis(SDL_GAMEPAD_AXIS_LEFTX) > kThreshold;
+            return Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        case kPadUp:
+            return Button(SDL_GAMEPAD_BUTTON_DPAD_UP);
+        case kPadDown:
+            return Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        case kStickLeft:
+            return Axis(SDL_GAMEPAD_AXIS_LEFTX) < -StickDeadZone();
+        case kStickRight:
+            return Axis(SDL_GAMEPAD_AXIS_LEFTX) > StickDeadZone();
+        case kStickUp:
+            return Axis(SDL_GAMEPAD_AXIS_LEFTY) < -StickDeadZone();
+        case kStickDown:
+            return Axis(SDL_GAMEPAD_AXIS_LEFTY) > StickDeadZone();
+        default:
+            return false;
+    }
+}
+
+// Menu navigation: the d-pad (always, whatever the bindings) or the left stick, at a firm push.
+bool MenuDir(int code)
+{
+    switch (code)
+    {
         case kPadUp:
             return Button(SDL_GAMEPAD_BUTTON_DPAD_UP) || Axis(SDL_GAMEPAD_AXIS_LEFTY) < -kThreshold;
         case kPadDown:
             return Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || Axis(SDL_GAMEPAD_AXIS_LEFTY) > kThreshold;
+        case kPadLeft:
+            return Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || Axis(SDL_GAMEPAD_AXIS_LEFTX) < -kThreshold;
+        case kPadRight:
+            return Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || Axis(SDL_GAMEPAD_AXIS_LEFTX) > kThreshold;
         default:
-            return false;
+            return CodeDown(code);
     }
 }
 
@@ -492,21 +520,40 @@ float Beyond(Sint16 value, Sint16 deadZone)
     return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
 }
 
-// In a vehicle: RT accelerates and LT brakes or reverses, as do the d-pad's up and down, and the stick only
-// steers. The triggers' own controls give them up, SPECIAL 2 (the camera pan) to L3 if no control uses it.
+// In a vehicle: RT accelerates and LT brakes or reverses, as do the movement controls' own directions (the left
+// stick's up and down, or the d-pad's if the player rebound them), and the left stick's x steers.
+// The triggers' own controls give them up (AIM, ATTACK), SPECIAL 2 (the camera pan) to L3 if no control uses it.
 bool CarPadDown(int control, int code, bool l3Free)
 {
     if (control < 2)
     {
-        return Button(control ? SDL_GAMEPAD_BUTTON_DPAD_DOWN : SDL_GAMEPAD_BUTTON_DPAD_UP) ||
-            Axis(control ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerDeadZone;
+        bool own = false;
+        if (code == kPadUp)
+        {
+            own = Button(SDL_GAMEPAD_BUTTON_DPAD_UP);
+        }
+        else if (code == kPadDown)
+        {
+            own = Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        }
+        else if (code == kStickUp)
+        {
+            own = Axis(SDL_GAMEPAD_AXIS_LEFTY) < -StickDeadZone();
+        }
+        else if (code == kStickDown)
+        {
+            own = Axis(SDL_GAMEPAD_AXIS_LEFTY) > StickDeadZone();
+        }
+        return own || Axis(control ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerDeadZone;
     }
-    if (code == kPadLeft || code == kPadRight)
+    if (code == kPadLeft || code == kPadRight || code == kStickLeft || code == kStickRight)
     {
         const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
+        const bool left = code == kPadLeft || code == kStickLeft;
+        const bool button = code == kPadLeft ? Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT)
+                                             : (code == kPadRight ? Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) : false);
         // reG2-3D: the setting's dead zone
-        return Button(code == kPadLeft ? SDL_GAMEPAD_BUTTON_DPAD_LEFT : SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ||
-            (code == kPadLeft ? x < -StickDeadZone() : x > StickDeadZone());
+        return button || (left ? x < -StickDeadZone() : x > StickDeadZone());
     }
     if (code == 10 || code == 11)
     {
@@ -567,6 +614,18 @@ unsigned long long port_MouseMovedFrame(void)
     return sMouseMovedFrame;
 }
 
+// A movement control's own pad binding when it is not a stick direction: a d-pad direction (or a button the player
+// chose). The stick's axes are read as a whole by Stick, so the stick directions are not counted here.
+bool MovePadDown(int control)
+{
+    const int code = port_GetPadBinding(control);
+    if (code >= kStickLeft && code <= kStickDown)
+    {
+        return false;
+    }
+    return code >= 0 && CodeDown(code);
+}
+
 bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAimY)
 {
     Stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, pMoveX, pMoveY);
@@ -576,24 +635,22 @@ bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAim
     {
         *pAimX = *pAimY = 0.0f;
     }
-    *pMoveX += (Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || AltDown(3)) - (Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || AltDown(2));
-    *pMoveY += (Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || AltDown(1)) - (Button(SDL_GAMEPAD_BUTTON_DPAD_UP) || AltDown(0));
+    // reG2-3D (turn 907): the d-pad is not movement by default; only a movement control bound to it (or to a button)
+    // moves the character there, the left stick and W, A, S and D as before.
+    *pMoveX += (MovePadDown(3) || AltDown(3)) - (MovePadDown(2) || AltDown(2));
+    *pMoveY += (MovePadDown(1) || AltDown(1)) - (MovePadDown(0) || AltDown(0));
     return sMouseAims;
 }
 
-// reG2-3D (turn 859): the pad's own movement stick (or its d-pad) is held off centre. The 3D view's on-foot follow
-// camera reads it: only the stick steers the view — the keyboard's W, A, S and D (the AltDown above) keep their own
-// frame, where A and D strafe and the camera holds still.
+// reG2-3D (turn 859): the pad's own movement stick (or a movement direction bound to the d-pad) is held off centre.
+// The 3D view's on-foot follow camera reads it: only the stick steers the view — the keyboard's W, A, S and D (the
+// AltDown above) keep their own frame, where A and D strafe and the camera holds still.
 bool port_MoveStickDeflected()
 {
     float x = 0.0f;
     float y = 0.0f;
     Stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, &x, &y);
-    x += Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ? 1.0f : 0.0f;
-    x -= Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) ? 1.0f : 0.0f;
-    y += Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN) ? 1.0f : 0.0f;
-    y -= Button(SDL_GAMEPAD_BUTTON_DPAD_UP) ? 1.0f : 0.0f;
-    return x * x + y * y > 0.01f;
+    return x * x + y * y > 0.01f || MovePadDown(0) || MovePadDown(1) || MovePadDown(2) || MovePadDown(3);
 }
 
 void port_PadVehicleInput(float* pForward, float* pBackward, float* pSteer)
@@ -1003,7 +1060,7 @@ int port_GetPadBinding(int control)
         }
         // reG2-3D: as the keys (KeyFor), NEXT STATION too, but for a button that two controls share by default.
         const DWORD kUnsaved = 0xFFFFFFFE; // -1 is a saved none
-        for (int i = kNextStationControl; i < kNumBindings; i++)
+        for (int i = kPrevStationControl; i < kNumBindings; i++)
         {
             const bool saved = ReadControl("pad_%d", i, kUnsaved) != kUnsaved;
             for (int j = 0; !saved && j < kNumBindings; j++)
@@ -1135,10 +1192,10 @@ void port_AddPadMenuKeys(BYTE* pKeys)
         bool mDown;
         DWORD mDik;
     } keys[] = {
-        {CodeDown(kPadUp), DIK_UP},
-        {CodeDown(kPadDown), DIK_DOWN},
-        {CodeDown(kPadLeft), DIK_LEFT},
-        {CodeDown(kPadRight), DIK_RIGHT},
+        {MenuDir(kPadUp), DIK_UP},
+        {MenuDir(kPadDown), DIK_DOWN},
+        {MenuDir(kPadLeft), DIK_LEFT},
+        {MenuDir(kPadRight), DIK_RIGHT},
         {Button(SDL_GAMEPAD_BUTTON_SOUTH) || Button(SDL_GAMEPAD_BUTTON_START), DIK_RETURN},
         {Button(SDL_GAMEPAD_BUTTON_EAST) || Button(SDL_GAMEPAD_BUTTON_BACK), DIK_ESCAPE},
         {Button(SDL_GAMEPAD_BUTTON_WEST), DIK_DELETE},
@@ -1289,13 +1346,17 @@ void port_UpdatePad()
     }
     // New presses: the pad is the last device used, as when its events come too late for the input they make (a
     // pad's first press as it connects); and for binding capture (Start stays the pause button).
-    int codes[kNumControls + 4];
+    int codes[kNumControls + 8];
     int n = 0;
     for (int c = 0; c < 12; c++)
     {
         codes[n++] = c;
     }
     for (int c = kPadLeft; c <= kPadDown; c++)
+    {
+        codes[n++] = c;
+    }
+    for (int c = kStickLeft; c <= kStickDown; c++)
     {
         codes[n++] = c;
     }
@@ -1358,7 +1419,11 @@ void port_UpdatePad()
     sAccelHeld = CodeDown(11) && (sAccelHeld || port_Driving() || port_EnteringCar());
     // The vehicle's triggers, unless FORWARD or BACKWARD has a pad input of the player's choice; how far they and the
     // stick press only in single player, as a network game's server gets the input bits alone.
-    const bool car = inGame && !quitShown && port_InVehicle() && port_GetPadBinding(0) == kPadUp && port_GetPadBinding(1) == kPadDown;
+    const int fwdCode = port_GetPadBinding(0), backCode = port_GetPadBinding(1);
+    const int leftCode = port_GetPadBinding(2), rightCode = port_GetPadBinding(3);
+    const bool padDrive = (fwdCode == kStickUp && backCode == kStickDown) || (fwdCode == kPadUp && backCode == kPadDown);
+    const bool inVehicle = inGame && !quitShown && port_InVehicle();
+    const bool car = inVehicle && padDrive;
     const bool analog = car && port_Driving();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION's default pad button is L3 too: in a car with a radio L3 is
     // the radio's, in the others the camera's, as in a network game, which has no radio
@@ -1370,23 +1435,29 @@ void port_UpdatePad()
     }
     const bool lt = LtLooks();
     // TWIN STICK in a vehicle with a roof gun: RB fires, so the thumb stays on the aiming stick.
-    const bool rbFires = twin == 2 && port_TwinStickAims() && port_GetPadBinding(8) == 5;
+    // reG2-3D (turn 907): RB fires for any control map (it is not tied to NEXT WEAPON's button any more).
+    const bool rbFires = twin == 2 && port_TwinStickAims();
     // reG2-3D (turn 854): the attack (RT) on foot in TWIN STICK waits for the gun's trigger break (GunTriggerDown).
     const bool gunDown = twin == 1 && GunTriggerDown();
     const auto key = [](int control) { return sKeyDown[KeyFor(control)] || AltDown(control); };
     const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
-    const bool steerFull = key(2) || key(3) || Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    const Sint16 y = Axis(SDL_GAMEPAD_AXIS_LEFTY);
+    // A direction bound to the d-pad (rebound movement) presses it full; the stick's own x stays analog. The d-pad's
+    // left and right are the radio stations otherwise, so they do not steer.
+    const bool steerFull = key(2) || key(3) ||
+        (leftCode == kPadLeft && Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT)) ||
+        (rightCode == kPadRight && Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (port/src/settings.cpp): the stick's dead zone and the
     // curves of the steering and the pedals; ORIGINAL is a 25 % dead zone and straight curves (as before)
     const float steerCurve = PortSettings::SteerCurve() / 10.0f;
     const float pedalCurve = PortSettings::PedalCurve() / 10.0f;
     const float steer = Curved(CarAnalog(steerFull, x < 0 ? static_cast<Sint16>(-(x + 1)) : x, StickDeadZone()), steerCurve);
-    sCarForward = Curved(
-        CarAnalog(!analog || key(0) || Button(SDL_GAMEPAD_BUTTON_DPAD_UP), Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTriggerDeadZone),
-        pedalCurve);
-    sCarBackward = Curved(
-        CarAnalog(!analog || key(1) || Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN), Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTriggerDeadZone),
-        pedalCurve);
+    const bool fullForward = key(0) || (fwdCode == kPadUp && Button(SDL_GAMEPAD_BUTTON_DPAD_UP)) ||
+                             (fwdCode == kStickUp && y < -StickDeadZone());
+    const bool fullBackward = key(1) || (backCode == kPadDown && Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) ||
+                              (backCode == kStickDown && y > StickDeadZone());
+    sCarForward = Curved(CarAnalog(!analog || fullForward, Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTriggerDeadZone), pedalCurve);
+    sCarBackward = Curved(CarAnalog(!analog || fullBackward, Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTriggerDeadZone), pedalCurve);
     // From three fifths of the wheels' turn: less, a car at town speeds slides sideways without turning. A thumb on the
     // touch controls has no spring to hold a stick part way: from two fifths.
     SDL_Gamepad* pActive = port_ActivePad();
@@ -1421,6 +1492,16 @@ void port_UpdatePad()
             pad = false;
         }
         if (radioNext)
+        {
+            pad = false;
+        }
+        // reG2-3D (turn 907): the d-pad's left and right are the weapons on foot and the radio stations in a car; the
+        // shared buttons do not press the other set's key, and the radio waits while the WEAPON WHEEL is up.
+        if (inVehicle && !port_WeaponWheelOpen() && (i == 7 || i == 8))
+        {
+            pad = false;
+        }
+        if ((!inVehicle || port_WeaponWheelOpen()) && (i == kPrevStationControl || i == kNextStationControl))
         {
             pad = false;
         }
@@ -1470,7 +1551,7 @@ void port_UpdatePad()
         const DWORD keys[6] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_PRIOR, DIK_NEXT};
         for (int d = 0; d < 6; d++)
         {
-            const bool down = CodeDown(dirs[d]);
+            const bool down = MenuDir(dirs[d]);
             if ((menuTaps || (roundMenu && d < 2)) && down && !sPrevDir[d])
             {
                 Tap(keys[d]);
