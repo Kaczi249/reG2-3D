@@ -2520,3 +2520,30 @@ gives the `car_remaps_3` base (3081) and count (37). Names come from `tools/cars
 (`r36` = 3: G4 Bank Van, Cop Car, SWAT Van — one-entry lists, so `has_remaps()` = false and the respray shop cannot
 repaint them). Both PNGs + `.md` + `.json` generated from `build/atlas-dump` + `ste.sty` into
 `/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/` (6 files).
+
+## Turn 941 — why the Hot Dog Van repeats 5 times: HOTDOG_D1..D4 are physics profiles, not paint variants
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/atlas/car_atlas.py`, `docs-3d/STATUS-3D.md`
+- **Verified:** `CARI` for #23 / #24 / #25 / #26 / #85: all `num_remaps = 0`, `sprite` flag 1 only on #23 (24, 25,
+  26, 85 point at sprite 20); `nyc.gci` handling differs per dummy (D1 mass 16, thrust 0.100, max_speed 0.238;
+  D2 turbo 1, mass 16.288, max_speed 0.482; D3 mass 8, value 50, thrust 0.080; D4 mass 45, thrust 0.617,
+  max_speed 0.639); atlases regenerated, same **1412×2580** / **3318×9594**
+
+**Problem.** The user: "dlaczego hot-dog van ma 5 wariantów?" — the default atlas shows 5 cars on the Hot Dog Van's
+sprite 20 (and the atlas header line named the group "Hot Dog Van + dummies + Karma Bus", which is wrong: the
+dummies are 1..4, Karma Bus has its own sprite 26). These are not paint variants of the van.
+
+**Fix.** `car_atlas.py`: the default atlas header line now reads "Hot Dog Van + Hot Dog Dummy 1..4"; the
+`atlas_pojazdy.md` shared-sprite section and the `atlas_pojazdy_lakiery.md` skipped list explain the group:
+`Hot Dog Dummy 1..4` (24, 25, 26, 85 = `car_model_enum::HOTDOG_D1..D4`, `Source/enums.hpp:91-93,152`) are **physics
+profiles** — `Car::GetCarModelForPhysics` (`Source/Car.cpp:2249`) returns them in place of the car's own model id to
+pick its `car_info` + `nyc.gci` handling (`CarPhysics::SetCurrentCarInfoAndModelPhysics`,
+`Source/CarPhysics.cpp:3671`): D1 = non-player-driven traffic and chase cars (`mFollowingRoute`), D2 = SWAT Van,
+Gun Jeep, Cop Car, Edsel FBI, Jeep, D3 = a car scaled below full size (`mScale < 1`), D4 = `IsTank()`. The dummy
+records set the `sprite` flag 0 (inherit the previous car's sprite = 20) and `num_remaps = 0`, and differ only in
+table size (44×86, 44×86, 30×58, 46×81) and handling — the game never draws their sprite.
+
+**Measured.** Both atlases regenerated into `/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/` (sizes unchanged; only the
+header line and the descriptions changed).

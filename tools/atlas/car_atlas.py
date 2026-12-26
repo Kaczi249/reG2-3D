@@ -191,7 +191,7 @@ def build_default_atlas(page, cars, out_png, scale):
         "Domyślny lakier = paleta własna sprite'a (sprites_2, p2_r0) — to, co gra pokazuje po Sprite::SetPaletteSprites() "
         "(Source/sprite.hpp:346); warianty lakieru każdego auta są w atlas_pojazdy_lakiery.png.",
         "Numer przy nazwie = indeks modelu w tabeli aut gry (car_model_enum; sloty 9, 15, 20, 43 nieużywane). "
-        "Auta dzielące sprite (%d grupy: Eddy / Special Agent Car, Hot Dog Van + dummies + Karma Bus, TV Van / Van) "
+        "Auta dzielące sprite (%d grupy: Eddy / Special Agent Car, Hot Dog Van + Hot Dog Dummy 1..4, TV Van / Van) "
         "mają ten sam obraz." % n_shared,
     ]
     section_title = ("1. WSZYSTKIE POJAZDY — %d MODELI, DOMYŚLNY LAKIER: paleta własna sprite'a (p2_r0)"
@@ -295,6 +295,15 @@ def write_default_description(md_path, page, cars):
         add("| --- | --- |")
         for sprite, models in shared.items():
             add("| %d | %s |" % (sprite, ", ".join("#%d %s" % (m, car_name(m)) for m in models)))
+        add("")
+        add("Grupa sprite'a 20 to **nie warianty Hot Dog Vana**: `Hot Dog Dummy 1..4` (24, 25, 26, 85 = "
+            "`car_model_enum::HOTDOG_D1..D4`) to wpisy fizyki. `Car::GetCarModelForPhysics` (`Source/Car.cpp:2249`) "
+            "podstawia je zamiast modelu auta, żeby wybrać profil `car_info` i `nyc.gci` "
+            "(`CarPhysics::SetCurrentCarInfoAndModelPhysics`, `Source/CarPhysics.cpp:3671`): D1 = auto AI w ruchu "
+            "i pościgu, D2 = SWAT Van / Gun Jeep / Cop Car / Edsel FBI / Jeep, D3 = auto przeskalowane w dół "
+            "(`mScale < 1`), D4 = tank (`IsTank()`). Dummy mają `sprite = 0` w `CARI` (dziedziczą sprite "
+            "poprzedniego auta = 20), `num_remaps = 0` (zero wariantów lakieru), własny rozmiar w tabeli "
+            "(44×86, 44×86, 30×58, 46×81) i własny handling — ich sprite'a gra nigdy nie rysuje.")
         add("")
     add("## Skąd się biorą nazwy")
     add("")
@@ -494,6 +503,10 @@ def write_variants_description(md_path, page, cars, remap_base, remap_count):
     add("")
     add("Te auta mają tylko domyślny lakier (paleta własna sprite'a) — ich obrazy są w `atlas_pojazdy.png`; "
         "w warsztacie nie da się ich przemalować (`has_remaps()` wymaga `num_remaps > 1`).")
+    add("")
+    add("`Hot Dog Dummy 1..4` (24, 25, 26, 85) to nie warianty Hot Dog Vana, tylko wpisy fizyki "
+        "(`car_model_enum::HOTDOG_D1..D4`, `Car::GetCarModelForPhysics`, `Source/Car.cpp:2249`) — dzielą jego "
+        "sprite 20, mają `num_remaps = 0` i nigdy nie są rysowane.")
     add("")
     with open(md_path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
