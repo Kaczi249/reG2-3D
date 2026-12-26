@@ -3317,3 +3317,48 @@ were left alone): on those 39 the slivers are 9 316 → 8 264 (−1 052) and the
 fleet 549 408 → 546 334 tri, `--slivers` 18 717 → 17 665. Largest drops: 059 720 → 644 (−76 tris), 085 271 → 195,
 080 213 → 139, 027 401 → 335, 039 197 → 135, 001 206 → 148, 071 219 → 165, 023 549 → 501, 036 425 → 377 (−484 tris),
 026 190 → 148. Nothing moved in plan, doors, `--insides`, `--overlaps`, `--doubles` or `--intersect`.
+
+## Turn 964 — the rest of the concept art into the pedestrian looks: the hi-vis shoulder pads, the SWAT chest star, and the gang, scientist, redneck, army and prison palettes
+
+- **Date:** 2026-12-27
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `tools/models/pedpose.py`, `tools/models/modelsheet.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** builds 0/1/2: **34 534 faces** (34 404; +130 = two pads of 60 faces — 4 quad bands × 10 sides + 10-tri cap fans — and the 10-tri star), `modelsheet --ped-outfit 4284` (police + gloves, no star): 16 038 tri (15 828, +210 = `ped_vest_pad` 200 + `ped_vest_badge` 10), 31 mats (29), 0 degenerate, inv 4 (unchanged), open 706 (696); hidden runs (test folder, API 4629, `TESTDIST=0.35`, `NOPOST=1`): `[testped] remap -1 swat: outfit 0x800030bc` (star + pads), `remap 0 blue police: outfit 0x800020bc` (pads, no star), `remap 4 army: outfit 0x800000bc shirt 0.30 0.35 0.21 …` (`kArmyColours`), `remap 1 green police: outfit 0xb4` (sampled, unchanged); civilian looks 5/6/7/8/9/10/11/13 `0x80000120`, 7 `0x80000128`, 22 `0x80000020` with their own palettes; 14/16/17/21 sampled as before; `[models3d] 149 models, 794 576 triangles, 0 failed`; sheets of all looks looked at
+
+**Problem.** Turn 959 finished the police/SWAT palette and details; the remaining 56 artwork files still carried unused
+looks: the Gangs sheet (`ConceptArts-GTA2-Gangs`) and the character sheets (Redneck, Scientist, HareKrishna,
+RussianMafia-Son, Military, Unknown7/9) agree with the wiki ("Zaibatsu: black or dark grey suits", "Yakuza: dark blue",
+"Hare Krishna: orange", "Rednecks: blue jeans", "Russian Mafia: red", "SRS: gold") and show garments the sprite
+palettes flatten to one dark colour — the redneck's green plaid shirt over an orange tee, the scientist's gold coverall,
+the red bomber jacket, the saffron coat, the orange prison jumpsuit, the olive army. And the hi-vis cops/SWAT in the
+Sketch-Sheet and SWAT2 carry **shoulder pads** over the upper arms plus the SWAT chest star, which the model lacked.
+
+**Fix.**
+- `build_ped.py`: `ped_vest_pad` — a short band round each upper arm in the arm loop (`loft` 5 rings, x1.16-1.19 of the
+  sleeve's 14.5 mm ring, 2.5 mm proud, ends rolled onto the sleeve, weighted with `arm_weights`), drawn with `kPedPads`;
+  `ped_vest_badge` — `vest_point()` (a point on the vest's own ellipse) and `vest_star()` (a ten-vertex five-point star
+  conformed to the vest, centre 1.1 mm proud), 7.5 mm radius at the left chest between the chest pouches, drawn with
+  `kPedVestBadge`; MATERIAL_BASE/MATERIAL_PBR and `modelsheet.py`/`pedpose.py` (`PADS = 1 << 13`, `VEST_BADGE = 1 << 12`)
+  follow the two names.
+- `models3d_draw.{hpp,cpp}`: `kPedVestBadge = 1u << 12` and `kPedPads = 1u << 13`; `PedPartOf` gives `ped_vest_badge`
+  and `ped_vest_pad` their own bits (checked before `ped_vest`); the star is slot 10 (`trim`) with the badge's metallic
+  highlight; the pad stays slot 6 (the vest's colour).
+- `ped_looks.hpp`: eleven new palettes sampled from the art — `kRedneckColours` / `kRedneckBlondColours` (green plaid
+  #5F8460 over the orange tee #B85A2C, denim #47656F, ginger / blond hair), `kScientistColours` (gold #C49A48 coverall,
+  black undersuit, red-brown hair #82472F), `kZaibatsuColours` (black suit, off-white shirt), `kKrishnaColours` (saffron
+  #C3721E coat, brown inner shirt), `kRussianColours` (red #9E3018 jacket, white shirt, brown trousers #5E4A3B),
+  `kLoonyColours` (green #1C851F hoodie, jeans), `kYakuzaColours` (dark blue #2E3F73 suit, white shirt),
+  `kPrisonColours` (orange #A8540D jumpsuit), `kArmyColours` (olive #4B5736 uniform and helmet, pale blue-white
+  lenses). `Of()`: redneck 5/6, scientist 7, zaibatsu 8, kristna 9, russian 10, loony 11, yakuza 13, prison 22 all take
+  authored palettes (the redneck and the scientist also the jacket layer so the open shirt / coverall shows the tee /
+  undersuit); fireman 14 and medic 16 stay sampled; army 4 takes `kArmyColours`; blue police and SWAT add `kPedPads`,
+  SWAT adds `kPedVestBadge`. The `ped_vest_badge` and `ped_vest_pad` materials only draw on the looks that set the bits.
+
+**Measured.** Faces per build 34 404 → **34 534** (+130: pads 80, star 50 in quads/tris); outfit 4284: 15 828 → 16 038
+tri, 29 → 31 materials, degenerate 0, inv 4 (unchanged), open 696 → 706. The look log: SWAT outfit 0x800010bc →
+**0x800030bc** (pads + star), blue police 0x800020bc (pads, no star), army 0xb4 sampled → **0x800000bc** with olive
+0.30 0.35 0.21, redneck outfit 0x20 → **0x80000120** `shirt 0.72 0.35 0.17 pants 0.28 0.40 0.44`, scientist 0x28 →
+**0x80000128** (gloves + jacket), zaibatsu/russian/yakuza/loony/kristna `0x80000120` with their own colours, prison
+`0x80000020` orange 0.66 0.31 0.05, green police 0xb4 unchanged. 149 models / 794 576 tris / 0 failed. Still open: the
+red "L" badge of the Loonie art, the scientist's mask, the SWAT balaclava, the special agents' blue coat (they share
+the cops' remap 0), and the Other/Unknown sheets (no canonical look to attach them to).

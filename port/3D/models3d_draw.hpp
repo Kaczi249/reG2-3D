@@ -30,6 +30,12 @@ enum PedOutfitBits
     // The NEKKID cheat's look (ped_looks.hpp: remap 26, the naked dummy): the store-dummy body alone (ped_mannequin,
     // build_ped.py) — it hides every other ped part, so the body is smooth and featureless, with no clothes or hair.
     kPedMannequin = 1u << 11,
+    // The SWAT chest star on the vest (turn 961): drawn only by the look that sets the bit (build_ped.py
+    // ped_vest_badge, the ConceptArts-GTA2-Sketch-SWAT2 star).
+    kPedVestBadge = 1u << 12,
+    // The shoulder pad of the hi-vis vest (the amber pad over each upper arm in the Sketch-Sheet cop and the SWAT2
+    // art, turn 961): drawn only by the looks that set the bit (build_ped.py ped_vest_pad).
+    kPedPads = 1u << 13,
     // The colours are the look's own (the player: the official render) and not the sprite's sample: the shader
     // keeps them as they are instead of pulling them towards grey the way a sprite's poster colours are.
     kPedAuthoredColours = 1u << 31,

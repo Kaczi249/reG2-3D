@@ -62,6 +62,8 @@ MATERIAL_COLOURS = {
     "ped_helmet_visor": (0.86, 0.66, 0.18),
     "ped_helmet_badge": (0.80, 0.78, 0.70),
     "ped_vest_stripe": (0.80, 0.82, 0.84),
+    "ped_vest_pad": (0.85, 0.63, 0.21),
+    "ped_vest_badge": (0.82, 0.84, 0.82),
     "ped_cig": (0.86, 0.85, 0.80),
     "ped_ember": (0.95, 0.42, 0.10),
     "ped_iris": (0.14, 0.10, 0.07),
@@ -246,6 +248,8 @@ PED_JACKET = 1 << 8
 PED_ROLLED_SLEEVES = 1 << 9
 PED_WATCH = 1 << 10
 PED_MANNEQUIN = 1 << 11     # the store dummy (the NEKKID cheat's look): hides every other ped part
+PED_VEST_BADGE = 1 << 12    # the SWAT chest star
+PED_PADS = 1 << 13          # the hi-vis vest's shoulder pads
 PED_TEE = PED_SHORT_SLEEVES | PED_BARE_ARMS | PED_JACKET
 
 
@@ -288,6 +292,10 @@ def ped_variant_visible(name, hair=0, beard=0, face=0, outfit=0):
         return (outfit & PED_TEE) == 0
     if "ped_watch" in name:
         return bool(outfit & PED_WATCH)
+    if "ped_vest_badge" in name:
+        return bool(outfit & PED_VEST_BADGE)
+    if "ped_vest_pad" in name:
+        return bool(outfit & PED_PADS)
     if "ped_vest" in name:
         return bool(outfit & PED_VEST)
     if "ped_gloves" in name:

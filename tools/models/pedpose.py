@@ -63,6 +63,8 @@ JACKET = 1 << 8
 ROLLED_SLEEVES = 1 << 9
 WATCH = 1 << 10
 MANNEQUIN = 1 << 11    # the store dummy (the NEKKID cheat's look): hides every other ped part
+VEST_BADGE = 1 << 12   # the SWAT chest star (the sketch-SWAT2 star on the vest)
+PADS = 1 << 13         # the hi-vis vest's shoulder pads
 TEE = SHORT_SLEEVES | BARE_ARMS | JACKET
 # Not an outfit bit in the game: the cigarette is drawn while Instance::mSmoke is on (models3d_draw.cpp PedWears),
 # and a strip of a smoking body passes it here the same way (a bit above the outfit's own).
@@ -108,6 +110,10 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         return (outfit & TEE) == 0
     if "ped_watch" in name:
         return (outfit & WATCH) != 0
+    if "ped_vest_badge" in name:
+        return (outfit & VEST_BADGE) != 0
+    if "ped_vest_pad" in name:
+        return (outfit & PADS) != 0
     if "ped_vest" in name:
         return (outfit & VEST) != 0
     if "ped_gloves" in name:

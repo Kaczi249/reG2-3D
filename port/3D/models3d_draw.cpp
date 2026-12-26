@@ -1094,7 +1094,8 @@ int PedSlot(const char* pName)
     {
         return 9;
     }
-    if (strstr(pName, "ped_helmet_badge") != nullptr || strstr(pName, "ped_vest_stripe") != nullptr)
+    if (strstr(pName, "ped_helmet_badge") != nullptr || strstr(pName, "ped_vest_stripe") != nullptr ||
+        strstr(pName, "ped_vest_badge") != nullptr)
     {
         return 10;
     }
@@ -1313,7 +1314,7 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
             look.mSpec = 0.40f;
             look.mShininess = 96.0f;
         }
-        else if (has("ped_helmet_badge"))
+        else if (has("ped_helmet_badge") || has("ped_vest_badge"))
         {
             look.mSpec = 0.45f;
             look.mShininess = 72.0f;
@@ -1538,6 +1539,16 @@ static PedPart PedPartOf(const char* pName)
     else if (has("ped_watch"))
     {
         part.mNeeds = kPedWatch;
+    }
+    else if (has("ped_vest_badge"))
+    {
+        // The SWAT chest star: its own bit, so the street police's vest carries none (turn 961).
+        part.mNeeds = kPedVestBadge;
+    }
+    else if (has("ped_vest_pad"))
+    {
+        // The hi-vis vest's shoulder pads: only the looks the artwork shows them on (police, SWAT).
+        part.mNeeds = kPedPads;
     }
     else if (has("ped_vest"))
     {

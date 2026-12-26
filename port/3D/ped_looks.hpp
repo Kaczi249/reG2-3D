@@ -76,6 +76,169 @@ const float kSwatColours[11][3] = {
     {0.80f, 0.82f, 0.80f},    // trim: badge and reflective stripes
 };
 
+// The gang and service looks from the concept artwork (the Gangs sheet ConceptArts-GTA2-Gangs and the character
+// sheets: Rednecks, Scientist, HareKrishna, RussianMafia-Son, Military, Unknown7/9). The sprite palettes paint every
+// gang one dark colour so the top-down figures read on a dark street (the sprite's redneck is a dark torso with an
+// orange centre, the scientist olive); the artwork gives them their own colours. Same 11 slots: shirt, pants, skin,
+// hair, shoes, sleeve, vest (the jacket), gear, helmet, goggles, trim.
+
+// The Rednecks (ConceptArts-GTA2-Redneck.jpg): the green plaid shirt (#5F8460), the orange T-shirt underneath
+// (#B85A2C), blue denim jeans (#47656F), leather boots, the ginger beard of the red-headed one.
+const float kRedneckColours[11][3] = {
+    {0.72f, 0.35f, 0.17f},  // shirt: the orange T-shirt under the open shirt (#B85A2C)
+    {0.28f, 0.40f, 0.44f},  // jeans (#47656F)
+    {0.91f, 0.59f, 0.40f},  // skin (the sprite's)
+    {0.52f, 0.32f, 0.16f},  // hair, ginger (#845229)
+    {0.22f, 0.15f, 0.09f},  // boots, brown leather
+    {0.37f, 0.52f, 0.38f},  // sleeve, the green plaid shirt
+    {0.37f, 0.52f, 0.38f},  // jacket, the open plaid shirt (#5F8460)
+    {0.13f, 0.10f, 0.07f},  // belt
+    {0.09f, 0.09f, 0.10f},  // helmet (not worn)
+    {0.14f, 0.10f, 0.07f},  // goggles (not worn)
+    {0.30f, 0.16f, 0.07f},  // trim (not worn)
+};
+const float kRedneckBlondColours[11][3] = {
+    {0.76f, 0.62f, 0.30f},  // shirt: the blond's yellow-orange tee
+    {0.28f, 0.40f, 0.44f},  // jeans
+    {0.91f, 0.59f, 0.40f},  // skin
+    {0.74f, 0.58f, 0.27f},  // hair, blond (#BD9445)
+    {0.22f, 0.15f, 0.09f},  // boots
+    {0.37f, 0.52f, 0.38f},  // sleeve, the green plaid shirt
+    {0.37f, 0.52f, 0.38f},  // jacket, the open plaid shirt
+    {0.13f, 0.10f, 0.07f},  // belt
+    {0.09f, 0.09f, 0.10f},  // helmet
+    {0.14f, 0.10f, 0.07f},  // goggles
+    {0.30f, 0.16f, 0.07f},  // trim
+};
+
+// The yellow scientist / SRS (ConceptArts-GTA2-Scientist.jpg): the gold hazmat suit (#C49A48), the red-brown hair
+// (#82472F), the black mask, gloves and rubber boots.
+const float kScientistColours[11][3] = {
+    {0.09f, 0.09f, 0.10f},  // shirt: the black mask / undersuit under the open suit
+    {0.77f, 0.60f, 0.28f},  // suit legs, gold (#C49A48)
+    {0.88f, 0.62f, 0.45f},  // skin
+    {0.51f, 0.28f, 0.18f},  // hair, red-brown (#82472F)
+    {0.06f, 0.06f, 0.06f},  // rubber boots, black
+    {0.77f, 0.60f, 0.28f},  // sleeve, gold
+    {0.77f, 0.60f, 0.28f},  // jacket: the gold coverall
+    {0.09f, 0.09f, 0.10f},  // gear: black gloves, belt
+    {0.09f, 0.09f, 0.10f},  // helmet
+    {0.09f, 0.09f, 0.10f},  // goggles
+    {0.25f, 0.25f, 0.24f},  // trim: the dark chest rig
+};
+
+// The Zaibatsu "Z-Men" (Unknown9's black suit; the wiki's black or dark grey suits): charcoal-black suit (#000), the
+// off-white shirt collar, black tie, black shoes, sunglasses-dark hair.
+const float kZaibatsuColours[11][3] = {
+    {0.85f, 0.83f, 0.77f},   // shirt, off-white collar
+    {0.075f, 0.08f, 0.095f}, // trousers, black
+    {0.80f, 0.52f, 0.33f},   // skin
+    {0.06f, 0.05f, 0.045f},  // hair, black
+    {0.045f, 0.045f, 0.05f}, // shoes, black
+    {0.075f, 0.08f, 0.095f}, // sleeve, the suit
+    {0.085f, 0.09f, 0.11f},  // jacket, charcoal-black suit (#16171C)
+    {0.04f, 0.04f, 0.045f},  // gear: tie and belt, black
+    {0.07f, 0.075f, 0.09f},  // helmet
+    {0.05f, 0.05f, 0.055f},  // goggles
+    {0.12f, 0.12f, 0.13f},   // trim
+};
+
+// The Hare Krishnas (ConceptArts-GTA2-HareKrishna.jpg, Sketch-HareKrishna): the saffron-orange coat (#C3721E) over a
+// brown inner shirt, saffron trousers, dark hair (shaved), sandals.
+const float kKrishnaColours[11][3] = {
+    {0.38f, 0.25f, 0.14f},  // shirt: the brown inner shirt
+    {0.72f, 0.42f, 0.12f},  // trousers, saffron
+    {0.68f, 0.47f, 0.32f},  // skin
+    {0.06f, 0.05f, 0.045f}, // hair (shaved)
+    {0.25f, 0.17f, 0.09f},  // sandals
+    {0.76f, 0.45f, 0.12f},  // sleeve, the coat
+    {0.76f, 0.45f, 0.12f},  // jacket, the saffron coat (#C3721E)
+    {0.25f, 0.17f, 0.10f},  // gear
+    {0.76f, 0.45f, 0.12f},  // helmet
+    {0.70f, 0.42f, 0.14f},  // goggles
+    {0.80f, 0.55f, 0.22f},  // trim
+};
+
+// The Russian Mafia (Sketch-RussianMafia-Son.jpg): the red bomber jacket (#9E3018) over a white shirt, brown
+// trousers (#5E4A3B), dark hair, black boots.
+const float kRussianColours[11][3] = {
+    {0.86f, 0.82f, 0.74f},   // shirt, white collar
+    {0.37f, 0.29f, 0.23f},   // trousers, brown (#5E4A3B)
+    {0.91f, 0.59f, 0.40f},   // skin
+    {0.10f, 0.08f, 0.06f},   // hair, dark
+    {0.05f, 0.045f, 0.045f}, // boots, black
+    {0.62f, 0.19f, 0.10f},   // sleeve, the red jacket
+    {0.62f, 0.19f, 0.10f},   // jacket, red (#9E3018)
+    {0.11f, 0.08f, 0.06f},   // gear
+    {0.60f, 0.19f, 0.10f},   // helmet
+    {0.50f, 0.15f, 0.08f},   // goggles
+    {0.75f, 0.70f, 0.62f},   // trim
+};
+
+// The Loonies (the green hooded man with the red "L" badge on the Gangs sheet; the wiki's light green): the bright
+// green hoodie (#089420..#1FA55E), blue jeans, dark shoes.
+const float kLoonyColours[11][3] = {
+    {0.15f, 0.60f, 0.26f},  // shirt, lighter green hood
+    {0.22f, 0.32f, 0.42f},  // jeans, blue
+    {0.91f, 0.59f, 0.40f},  // skin
+    {0.20f, 0.14f, 0.07f},  // hair, brown
+    {0.10f, 0.10f, 0.10f},  // shoes, dark
+    {0.11f, 0.52f, 0.21f},  // sleeve, the hoodie green
+    {0.11f, 0.52f, 0.21f},  // jacket, the hoodie (#1C851F)
+    {0.12f, 0.10f, 0.08f},  // gear
+    {0.11f, 0.52f, 0.21f},  // helmet
+    {0.10f, 0.45f, 0.20f},  // goggles
+    {0.65f, 0.10f, 0.10f},  // trim: the red "L" badge tone
+};
+
+// The Yakuza (Unknown7's navy suits; the wiki's dark blue): the dark blue suit (#2E3F73), white shirt, black tie
+// and shoes.
+const float kYakuzaColours[11][3] = {
+    {0.86f, 0.86f, 0.84f},  // shirt, white
+    {0.14f, 0.20f, 0.38f},  // trousers, navy
+    {0.86f, 0.60f, 0.42f},  // skin
+    {0.05f, 0.05f, 0.055f}, // hair, black
+    {0.04f, 0.04f, 0.045f}, // shoes, black
+    {0.18f, 0.25f, 0.45f},  // sleeve, the navy suit
+    {0.18f, 0.25f, 0.45f},  // jacket, dark blue (#2E3F73)
+    {0.05f, 0.05f, 0.06f},  // gear: tie, belt
+    {0.18f, 0.25f, 0.45f},  // helmet
+    {0.10f, 0.15f, 0.30f},  // goggles
+    {0.70f, 0.72f, 0.74f},  // trim
+};
+
+// The prison uniform (the orange jumpsuit of the Gangs sheet and Sketch-HareKrishna): orange (#A85004..#C75A0A),
+// black shoes.
+const float kPrisonColours[11][3] = {
+    {0.66f, 0.31f, 0.05f},  // jumpsuit, orange
+    {0.66f, 0.31f, 0.05f},  // jumpsuit legs
+    {0.91f, 0.59f, 0.40f},  // skin
+    {0.25f, 0.16f, 0.01f},  // hair
+    {0.10f, 0.09f, 0.08f},  // shoes
+    {0.66f, 0.31f, 0.05f},  // sleeve
+    {0.58f, 0.27f, 0.05f},  // vest slot (not worn)
+    {0.15f, 0.12f, 0.10f},  // gear
+    {0.60f, 0.28f, 0.05f},  // helmet
+    {0.45f, 0.21f, 0.04f},  // goggles
+    {0.80f, 0.42f, 0.12f},  // trim
+};
+
+// The army (ConceptArts-GTA2-Military.jpg): the olive-camo uniform and helmet (#4B5736), the pale blue-white goggle
+// lens, dark boots, a darker-skinned soldier.
+const float kArmyColours[11][3] = {
+    {0.30f, 0.35f, 0.21f},  // shirt, olive (#4B5736)
+    {0.26f, 0.31f, 0.19f},  // trousers
+    {0.62f, 0.40f, 0.26f},  // skin
+    {0.05f, 0.045f, 0.04f}, // hair
+    {0.12f, 0.09f, 0.06f},  // boots
+    {0.30f, 0.35f, 0.21f},  // sleeve
+    {0.27f, 0.31f, 0.19f},  // vest, the webbing in the same olive
+    {0.10f, 0.10f, 0.08f},  // gear: gloves, belt
+    {0.29f, 0.34f, 0.20f},  // helmet, olive
+    {0.66f, 0.78f, 0.86f},  // goggles, the pale blue-white lens
+    {0.55f, 0.52f, 0.36f},  // trim: khaki
+};
+
 inline Look Of(int blockBase, int remap)
 {
     // The NEKKID cheat (Source/Char_Pool.cpp: dummy peds spawn with remap 26, ped_remap_naked_dummy): in 3D they wear
@@ -107,10 +270,12 @@ inline Look Of(int blockBase, int remap)
         switch (remap)
         {
         case -1:
-            return {"swat", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves, kSwatColours};
+            return {"swat", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves | kPedVestBadge | kPedPads,
+                    kSwatColours};
         case 0:
             // The officers the game spawns (Police.cpp, Police_38.cpp: ped_remap_blue_police) wear the artwork's look.
-            return {"blue police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves, kPoliceColours};
+            return {"blue police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves | kPedPads,
+                    kPoliceColours};
         case 1:
             return {"green police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, nullptr};
         case 2:
@@ -118,7 +283,8 @@ inline Look Of(int blockBase, int remap)
         case 3:
             return {"yellow police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, nullptr};
         case 4:
-            return {"army", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, nullptr};
+            // The Military concept art: olive uniform and helmet, pale goggle lens (turn 961).
+            return {"army", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves, kArmyColours};
         default:
             return {"", 0u, nullptr};
         }
@@ -129,14 +295,27 @@ inline Look Of(int blockBase, int remap)
     switch (remap)
     {
     case 5:
+        // The open plaid shirt over the orange tee (the jacket layer is the plaid shirt, the shirt slot the tee).
+        return {"redneck", kPedJacket | kPedBoots, kRedneckColours};
     case 6:
-        return {"redneck", kPedBoots, nullptr};
+        return {"redneck", kPedJacket | kPedBoots, kRedneckBlondColours};
+    case 7:
+        // The yellow scientist of ConceptArts-GTA2-Scientist.jpg: the gold coverall over a black undersuit, black
+        // gloves and rubber boots.
+        return {"yellow scientist", kPedJacket | kPedBoots | kPedGloves, kScientistColours};
     case 8:
-        return {"zaibatsu", kPedJacket | kPedBoots, nullptr};
+        // The Zaibatsu Z-Men: the black suit.
+        return {"zaibatsu", kPedJacket | kPedBoots, kZaibatsuColours};
+    case 9:
+        // The Hare Krishnas: the saffron coat.
+        return {"kristna", kPedJacket | kPedBoots, kKrishnaColours};
     case 10:
-        return {"russian", kPedJacket | kPedBoots, nullptr};
+        return {"russian", kPedJacket | kPedBoots, kRussianColours};
+    case 11:
+        // The Loonies: the green hoodie.
+        return {"loony", kPedJacket | kPedBoots, kLoonyColours};
     case 13:
-        return {"yakuza", kPedJacket | kPedBoots, nullptr};
+        return {"yakuza", kPedJacket | kPedBoots, kYakuzaColours};
     case 14:
         return {"fireman", kPedDutyBelt | kPedBoots, nullptr};
     case 16:
@@ -148,7 +327,7 @@ inline Look Of(int blockBase, int remap)
     case 21:
         return {"short sleeve", kPedShortSleeves, nullptr};
     case 22:
-        return {"prison uniform", kPedBoots, nullptr};
+        return {"prison uniform", kPedBoots, kPrisonColours};
     default:
         return {"", 0u, nullptr};
     }

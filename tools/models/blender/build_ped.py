@@ -41,7 +41,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
              "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_helmet_visor", "ped_helmet_badge",
-             "ped_vest_stripe", "ped_cig", "ped_ember", "ped_pupil",
+             "ped_vest_stripe", "ped_vest_pad", "ped_vest_badge", "ped_cig", "ped_ember", "ped_pupil",
              "ped_jacket", "ped_sleeve_jacket", "ped_sleeve_rolled", "ped_zip", "ped_collar", "ped_collar_crew",
              "ped_placket", "ped_button", "ped_watch", "ped_watch_face", "ped_mannequin",
              "ped_mannequin_eye", "ped_mannequin_iris", "ped_mannequin_brow", "ped_mannequin_lip",
@@ -69,6 +69,8 @@ VEST = MATERIALS.index("ped_vest")
 VEST_POUCH = MATERIALS.index("ped_vest_pouch")
 VEST_STRAP = MATERIALS.index("ped_vest_strap")
 VEST_STRIPE = MATERIALS.index("ped_vest_stripe")
+VEST_PAD = MATERIALS.index("ped_vest_pad")
+VEST_BADGE = MATERIALS.index("ped_vest_badge")
 BELT = MATERIALS.index("ped_belt")
 POUCH = MATERIALS.index("ped_pouch")
 HOLSTER = MATERIALS.index("ped_holster")
@@ -106,6 +108,8 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_helmet_visor": (0.86, 0.66, 0.18),
                  "ped_helmet_badge": (0.80, 0.78, 0.70),
                  "ped_vest_stripe": (0.80, 0.82, 0.84),
+                 "ped_vest_pad": (0.85, 0.63, 0.21),
+                 "ped_vest_badge": (0.82, 0.84, 0.82),
                  "ped_cig": (0.86, 0.85, 0.80),
                  "ped_ember": (0.95, 0.42, 0.10),
                  "ped_jacket": (0.115, 0.120, 0.130),
@@ -203,7 +207,7 @@ MATERIAL_PBR = {
     "ped_jacket": (0.0, 0.38), "ped_holster": (0.0, 0.38),
     "ped_shoes": (0.0, 0.42), "ped_shoes_boot": (0.0, 0.42), "ped_shoes_low": (0.0, 0.42),
     "ped_buckle": (0.85, 0.24), "ped_zip": (0.82, 0.26), "ped_watch_face": (0.80, 0.20),
-    "ped_helmet_visor": (0.15, 0.14), "ped_helmet_badge": (0.80, 0.30),
+    "ped_helmet_visor": (0.15, 0.14), "ped_helmet_badge": (0.80, 0.30), "ped_vest_badge": (0.80, 0.30),
     "ped_watch": (0.0, 0.30), "ped_button": (0.55, 0.35),
     "ped_mannequin": (0.0, 0.42),
     "ped_mannequin_eye": (0.0, 0.14), "ped_mannequin_iris": (0.0, 0.14),
@@ -2133,6 +2137,18 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((roll_x, roll_y - 0.0085, 0.0)), 0.0130 * girth),
     ], SLEEVE_ROLLED, arm_w, sides=10, depth=0.92)
 
+    # The shoulder pad of the tactical/hi-vis vest (the coloured cop of ConceptArt-GTA2-Sketch-Sheet: a big amber
+    # pad over the upper arm; the SWAT2 art's tan one): a short band round the upper arm, 2.5-3 mm proud of the long
+    # sleeve, its ends rolled in onto the sleeve. Drawn with kPedVest (PedWears), in the vest's own colour.
+    _pad = 0.0145 * girth
+    loft([
+        (Vector((sh[0], sh[1] - 0.021, 0.0)), _pad * 0.93),
+        (Vector((sh[0], sh[1] - 0.024, 0.0)), _pad * 1.16),
+        (Vector((sh[0], sh[1] - 0.040, 0.0)), _pad * 1.19),
+        (Vector((sh[0], sh[1] - 0.054, 0.0)), _pad * 1.15),
+        (Vector((sh[0], sh[1] - 0.058, 0.0)), _pad * 0.82),
+    ], VEST_PAD, arm_w, sides=10, depth=0.92)
+
     if side == ".L":
         # The wristwatch (the hero's look, kPedWatch): a strap round the forearm above the wrist and a flat face on
         # the back of the wrist (the outer side in the rest pose, +x on the left hand).
@@ -2803,6 +2819,37 @@ def vest_front_stripe(wy, half_ang, half_h, out, inn, stations=15):
 # top, 1.4 mm of amber between them, the upper one 6 mm below the pouch bottoms.
 for wy in (waist - 0.0141, waist - 0.0103):
     vest_front_stripe(wy, 1.05, 0.0012, 0.0010, -0.0025)
+
+
+def vest_point(x, y, lift=0.0):
+    """A point `lift` off the front of the vest at (x, height y): the vest's own ellipse section there."""
+    hx = (torso_section(y)[0] + VEST_SLACK) * girth
+    hz = (torso_section(y)[1] + VEST_SLACK) * girth
+    t = max(-1.0, min(1.0, x / hx))
+    z = hz * math.sqrt(max(0.0, 1.0 - t * t))
+    n = Vector((x / (hx * hx), 0.0, z / (hz * hz))).normalized()
+    return Vector((x, y, -z)) + n * lift, n
+
+
+def vest_star(cx, cy, radius, material, points=5):
+    """The SWAT chest star of ConceptArts-GTA2-Sketch-SWAT2 (a five-point star on the right half of the vest chest):
+    a flat star conformed to the vest ellipse, its centre 1.1 mm proud and the points on the surface."""
+    centre, n0 = vest_point(cx, cy, 0.0011)
+    rim = []
+    for k in range(points * 2):
+        ang = math.pi * 0.5 + math.pi * k / points
+        r = radius if k % 2 == 0 else radius * 0.42
+        rim.append(vest_point(cx + math.cos(ang) * r, cy + math.sin(ang) * r, 0.0002))
+    cv = vert(centre, torso_weights(cy))
+    rv = [vert(p, torso_weights(cy)) for p, _n in rim]
+    for k in range(len(rim)):
+        j = (k + 1) % len(rim)
+        face([cv, rv[k], rv[j]], material, (n0 + rim[k][1] + rim[j][1]).normalized())
+
+
+# The SWAT star sits between the two chest pouches (their inner edges at +/-0.014*girth), its top under the vest's
+# chest edge. Only the SWAT look wears it (kPedVestBadge).
+vest_star(-0.005 * girth, waist + 0.044, 0.0075 * girth, VEST_BADGE)
 
 # ---- the duty belt, its pouches and the holster ------------------------------------------------------------------
 _belt_hx, _belt_hz = pants_section(pelvis[1] + 0.017)
