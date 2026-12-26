@@ -2353,6 +2353,59 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                         out.mPaint[at] = 255;
                     }
                 }
+                // Turn 962: the frame round the pane goes with it. Turn 881 took the ring off the canopy's glass
+                // band; the plain windows kept theirs — the pale rim the art draws round the pane landed beside
+                // the model's own glass as a white blob on the roof (the Z-Type 070, the Jagular 082, the Furore
+                // 083, the Meteor 048). Walk out from the pane through detail pixels only, up to kRimReach, and
+                // take a pixel only when its colour is the panel's own paint (LiveryDistance or the gloss step),
+                // so the engine block beside the Meteor's screen, a lamp, a chrome strip stay art.
+                {
+                    constexpr int kRimReach = 3;
+                    std::vector<int> frontier(members.begin(), members.end());
+                    for (int step = 0; step < kRimReach && !frontier.empty(); step++)
+                    {
+                        std::vector<int> next;
+                        next.reserve(frontier.size() * 3);
+                        for (size_t f = 0; f < frontier.size(); f++)
+                        {
+                            const int ax = frontier[f] % w;
+                            const int ay = frontier[f] / w;
+                            for (int dy = -1; dy <= 1; dy++)
+                            {
+                                for (int dx = -1; dx <= 1; dx++)
+                                {
+                                    const int nx = ax + dx;
+                                    const int ny = ay + dy;
+                                    if (nx < 0 || nx >= w || ny < 0 || ny >= h)
+                                    {
+                                        continue;
+                                    }
+                                    const size_t nb =
+                                        static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                                    if (out.mDetail[nb] == 0 || out.mLabel[nb] < segmentCount ||
+                                        out.mFillLabel[nb] >= segmentCount || isLamp(nb) || isBeacon(nb) ||
+                                        isClassGlass(nb))
+                                    {
+                                        continue;
+                                    }
+                                    const int fill = out.mFillLabel[nb];
+                                    const Sample& segSample = segSamples[static_cast<size_t>(fill)];
+                                    const Sample own = MakeSample(Channel01(pixels[nb], 0), Channel01(pixels[nb], 1),
+                                                                  Channel01(pixels[nb], 2));
+                                    if (LiveryDistance(own, segSample) >= 1.15f && !IsHighlightOf(own, segSample))
+                                    {
+                                        continue;
+                                    }
+                                    out.mLabel[nb] = out.mFillLabel[nb];
+                                    out.mPaint[nb] = 255;
+                                    out.mDetail[nb] = 0;
+                                    next.push_back(static_cast<int>(nb));
+                                }
+                            }
+                        }
+                        frontier.swap(next);
+                    }
+                }
             }
         }
     }
@@ -2429,6 +2482,112 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
                 }
             }
             if (lamp || (options.mClassMap && paintCount * 2 <= static_cast<int>(members.size())))
+            {
+                continue;
+            }
+            for (size_t m = 0; m < members.size(); m++)
+            {
+                const size_t at = members[m];
+                if (out.mFillLabel[at] < segmentCount)
+                {
+                    out.mLabel[at] = out.mFillLabel[at];
+                    out.mPaint[at] = 255;
+                    out.mDetail[at] = 0;
+                }
+            }
+        }
+    }
+    // Turn 962: the paint's own sheen is not a detail. Reviewed model by model in the viewer, the largest blotches
+    // left on the lacquer are the sprite's simulated reflection: a bonnet or roof panel drawn a step lighter (or
+    // darker) than the paint the analyser took as the segment — the Train's roof (832 px), the Tanker's hatch
+    // (185 px), the Z-Type's and the Jagular's bonnets. They are bigger than kSpeckMax so the speck fold leaves
+    // them, and IsHighlightOf rejects them because the palette's shade ramp drifts in hue (brown through orange
+    // to cream) and runs out towards white, which that test refuses in order to keep the Taxi's checker. Fold
+    // them by their chroma instead: a component whose pixels all carry the fill segment's own chroma vector
+    // (saturation times the hue unit vector, so a drift of hue along the ramp and a change of lightness do not
+    // count) and is no darker than that paint is the paint itself. A decal is another colour — the checker's
+    // white, the Tank's camo boxes, the limousine's stripe sit off the body's chroma — and a fitting is not
+    // paint-class. Only a chromatic segment is compared, so a white engine block on a grey body is never folded.
+    {
+        constexpr float kChromaMatch = 0.16f;
+        constexpr float kChromaShare = 0.75f;
+        std::vector<unsigned char> seen(count, 0);
+        std::vector<size_t> stack;
+        std::vector<size_t> members;
+        for (size_t start = 0; start < count; start++)
+        {
+            if (out.mDetail[start] == 0 || seen[start] || !IsOpaque(pixels[start]))
+            {
+                continue;
+            }
+            stack.clear();
+            stack.push_back(start);
+            seen[start] = 1;
+            members.clear();
+            while (!stack.empty())
+            {
+                const size_t at = stack.back();
+                stack.pop_back();
+                members.push_back(at);
+                const int x = static_cast<int>(at % static_cast<size_t>(w));
+                const int y = static_cast<int>(at / static_cast<size_t>(w));
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx = x + dx, ny = y + dy;
+                        if (nx < 0 || nx >= w || ny < 0 || ny >= h)
+                        {
+                            continue;
+                        }
+                        const size_t nb = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                        if (out.mDetail[nb] != 0 && IsOpaque(pixels[nb]) && !seen[nb])
+                        {
+                            seen[nb] = 1;
+                            stack.push_back(nb);
+                        }
+                    }
+                }
+            }
+            if (members.size() <= 16)
+            {
+                continue;
+            }
+            int paintCount = 0;
+            int matches = 0;
+            bool lamp = false;
+            for (size_t m = 0; m < members.size(); m++)
+            {
+                const size_t at = members[m];
+                if (isLamp(at))
+                {
+                    lamp = true;
+                    break;
+                }
+                if (options.mClassMap && MaterialIdOf(options.mClassMap[at]) == 0)
+                {
+                    paintCount++;
+                }
+                const int fill = out.mFillLabel[at] < segmentCount ? out.mFillLabel[at] : 0;
+                const Segment& seg = out.mSegments[fill];
+                const Sample segSample = MakeSample(seg.mRaw[0], seg.mRaw[1], seg.mRaw[2]);
+                if (segSample.mSat < 0.10f)
+                {
+                    continue;
+                }
+                const float r = Channel01(pixels[at], 0), g = Channel01(pixels[at], 1), b = Channel01(pixels[at], 2);
+                const Sample own = MakeSample(r, g, b);
+                if (ChromaVecDistance(own, segSample) < kChromaMatch &&
+                    Luma(r, g, b) >= 0.95f * Luma(seg.mRaw[0], seg.mRaw[1], seg.mRaw[2]))
+                {
+                    matches++;
+                }
+            }
+            if (lamp || (options.mClassMap && paintCount * 2 <= static_cast<int>(members.size())))
+            {
+                continue;
+            }
+            if (static_cast<float>(matches) < kChromaShare * static_cast<float>(members.size()))
             {
                 continue;
             }

@@ -3362,3 +3362,39 @@ tri, 29 → 31 materials, degenerate 0, inv 4 (unchanged), open 696 → 706. The
 `0x80000020` orange 0.66 0.31 0.05, green police 0xb4 unchanged. 149 models / 794 576 tris / 0 failed. Still open: the
 red "L" badge of the Loonie art, the scientist's mask, the SWAT balaclava, the special agents' blue coat (they share
 the cops' remap 0), and the Other/Unknown sheets (no canonical look to attach them to).
+
+## Turn 965 — the livery audit of all 83 cars in the viewer: a chroma fold for the paint's own sheen and a rim fold round the ignored windows
+
+- **Date:** 2026-12-27
+- **Area:** textures
+- **Files:** `port/3D/car_livery.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** 77 sprite dumps swept with the new build (`REG2_3D_CARLIVDUMP`): detail 47 640 → **47 394** (−246) on 9 sprites (61 79, 48 70, 21 28, 19 23, 41 22, 17 14, 47 5, 13 3, 50 2), no pixel gained a detail bit, segment colours and shares unchanged; 83 models at 2 angles in the viewer (166 shots) + 83 sheets re-dumped (`tools/audit/car_sheet_dump.py`)
+
+**Problem.** The user asked for every model to be looked at in the preview, one by one — no artefacts on the lacquer. The
+viewer pass over all 83 cars, 2 angles each, plus the sheet of every sprite: the body lacquer itself is one even colour
+per segment everywhere (the flank tile flat, the roof flat, the plan flat between details). What is left on the paint is
+the sharpened **detail** layer, and it has two kinds of pixel the fleet review could still classify as noise rather than
+art: a component that is nothing but the panel's own paint lightened by the artist's sheen, and the frame the art draws
+round a window pane the window pass (turn 864) already ignores — its pale rim stays detail right beside the model's own
+glass.
+
+**Fix.**
+- `Analyze`, after the speck fold: a detail component larger than `kSpeckMax` whose pixels all carry the **chroma vector**
+  of the panel's own paint (saturation × hue unit vector, so the palette's shade ramp and its drift in hue do not count)
+  and are no darker than that paint (0.95 × the segment's luminance) folds into the lacquer of its fill label — the same
+  fold the speck pass does, for the sheen that is too big for it. Requires a chromatic segment (saturation ≥ 0.10) and a
+  paint-class majority with no lamp pixel, so a white engine block on a grey body, a checker, a decal never folds.
+- `Analyze`, window pass: the non-canopy branch now takes the **rim** round the ignored pane the way turn 881 takes the
+  canopy's: a 3-px walk out through detail pixels only, and only a pixel whose colour is that panel's own paint
+  (`LiveryDistance < 1.15` or the gloss step of `IsHighlightOf`), so the Meteor's engine beside its screen, a lamp, the
+  beacon and a glass-class pixel stay art.
+
+**Measured.** The audit (83 models, 166 viewer shots, all 83 sheets): clean lacquer on every car; the visible marks are
+the sprite's own art — the Meteor's (048) exposed engine, the Rumbler's (071) white stripes (constant across all 12 remap
+variants), the Tank's camo and turret, the Taxi (056) and Taxi Xpress (051) checkers, the soft tops (Beamer, Minx,
+Morton, Maurice, Arachnid, T-Rex), the Container/Transporter/TV Van planks and the Train's corrugation. The folds:
+detail 47 640 → 47 394 (9 sprites, 246 px). Still open, measured but not changed this turn: the pale **window glare**
+pixels some sprites draw in the pane (sprite 63 the Z-Type's (180,155,176) / (236,204,237) lavender, 35 px read as chrome,
+44 as paint) — the class map reads them as paint/chrome, so `isClassGlass` fails and the window pass never sees them;
+their panes are also 7 px wide of a 34 px body, under the 35 % width gate. Folding them needs a glare rule in the window
+pass or a glass reading for that palette entry.

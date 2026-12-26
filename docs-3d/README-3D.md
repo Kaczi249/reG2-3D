@@ -9405,6 +9405,23 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   and nothing else; segment colours unchanged. Soft-tops: Beamer 5 80 → 33, Minx 12 121 → 46, Morton 34 158 → 152,
   Maurice 35 132 → 121, Arachnid 38 88 → 47, T-Rex 51 43 → 24.
 
+### Turn 965 — a chroma fold for the paint's own sheen, a rim fold round an ignored window (car_livery.cpp Analyze)
+
+- the final fold takes a detail component larger than the speck limit when every pixel carries the fill segment's own
+  **chroma vector** (saturation × hue unit vector — the palette's shade ramp and its drift in hue do not count) and is
+  no darker than that paint (0.95 × the segment luminance): the sheen the artist lightened a step, which the speck fold
+  is too small for and `IsHighlightOf` rejects (its ramp runs out towards white). Only a chromatic segment (saturation
+  ≥ 0.10) and a paint-class majority with no lamp pixel fold, so a white engine block on a grey body, a checker and a
+  decal stay.
+- the turn-864 window pass now takes the **frame** round the ignored pane on the plain-window branch the way turn 881
+  does for a canopy: a 3-px walk out through detail pixels only, a pixel taken only when its colour is that panel's own
+  paint (`LiveryDistance < 1.15` or `IsHighlightOf`), so the Meteor's engine beside its screen, lamps, beacon and glass
+  stay art.
+- Measured (77 sprites): detail 47 640 → 47 394 (−246) on 9 sprites; no pixel gained a detail bit; segment colours and
+  shares unchanged. The audit of all 83 cars in the viewer (2 angles each) is in STATUS-3D turn 965, including the one
+  open issue it measured: the pale window-glare pixels some sprites draw in the pane (the Z-Type's lavender, read as
+  chrome/paint) never reach the window pass.
+
 ### Turn 960 — the shared lacquer of a car (car_livery.cpp, models3d_draw.cpp, tools/cars/car_livery_fixed.py)
 
 - three cars' sprites have a part the livery never recolours: a palette entry holds the same colour in the sprite's
