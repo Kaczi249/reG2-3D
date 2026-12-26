@@ -571,6 +571,56 @@ def trouser_half_width(y):
     return width
 
 
+def trouser_section(a, y, grow=1.0):
+    """One point of the trouser shell at angle a and height y: the ellipse of the hips unioned with the two thigh
+    sections (see trouser_shell) grown by `grow` margins. Also used by the mannequin layer for its hips."""
+    sx, sz = math.sin(a), -math.cos(a)
+    hx0, hz0 = hip_ellipse(y)
+    hx, hz = hx0 * girth, hz0 * girth
+    t = 1.0 / math.sqrt((sx / hx) ** 2 + (sz / hz) ** 2)
+    if y <= THIGH_TOP_Y + 0.020:
+        r = max(0.0, thigh_radius(min(y, THIGH_TOP_Y)) * (1.0 - thigh_shrink(y)))
+        rx, rz = r * girth + TROUSER_MARGIN * grow, r * 0.94 * girth + TROUSER_MARGIN * grow
+        if rx > 1e-5:
+            for sign in (1.0, -1.0):
+                A = (sx / rx) ** 2 + (sz / rz) ** 2
+                B = -2.0 * sx * sign * THIGH_CX / (rx * rx)
+                C = (THIGH_CX / rx) ** 2 - 1.0
+                disc = B * B - 4.0 * A * C
+                if disc >= 0.0:
+                    t = max(t, (-B + math.sqrt(disc)) / (2.0 * A))
+    return Vector((sx * t, y, sz * t))
+
+
+def trouser_bone(point):
+    """The trouser shell's skin weights at a point: the legs blend into the torso over the 20 mm below the
+    waistband's top edge (the mannequin's hips take the same weights)."""
+    y = point.y
+    t = (y - THIGH_TOP_Y) / (WAISTBAND_Y - THIGH_TOP_Y)
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    t = t * t * (3.0 - 2.0 * t)
+    out = {}
+    if t > 0.0:
+        for name, weight in torso_weights(y).items():
+            out[name] = out.get(name, 0.0) + weight * t
+    if t < 1.0:
+        if abs(point.x) < 1e-4:
+            halves = ((leg_weights(".L")(y), 0.5), (leg_weights(".R")(y), 0.5))
+        else:
+            halves = ((leg_weights(".L" if point.x > 0.0 else ".R")(y), 1.0),)
+        for weights, share in halves:
+            for name, weight in weights.items():
+                out[name] = out.get(name, 0.0) + weight * share * (1.0 - t)
+    # glTF's JOINTS_0 carries four bones per vertex. On the symmetry seam of the crotch the torso blend, both
+    # legs' chains could add up to six; keep the four largest and renormalise, or the exporter drops the
+    # smallest and pinches one side of the crotch when the legs swing.
+    if len(out) > 4:
+        top = sorted(out.items(), key=lambda kv: -kv[1])[:4]
+        total = sum(w for _name, w in top)
+        out = {name: weight / total for name, weight in top}
+    return out
+
+
 def trouser_shell(material, sides=14):
     """The trousers from the crotch to the waistband. Every ring below the hip line is the union of the hip ellipse
     and the two thighs' own sections (hip +/- THIGH_CX, the thigh radius and the same 0.94 depth the leg lofts use)
@@ -582,73 +632,32 @@ def trouser_shell(material, sides=14):
 
     The weights blend from the legs to the torso over the 20 mm below the waistband's top edge: the low rows carry
     the same leg_weights(y) the thigh loft carries at that height, so a trouser leg and the thigh inside it move as
-    one, and the waistband (where the belt sits) is the torso's own."""
-    def section(a, y, grow):
-        sx, sz = math.sin(a), -math.cos(a)
-        hx0, hz0 = hip_ellipse(y)
-        hx, hz = hx0 * girth, hz0 * girth
-        t = 1.0 / math.sqrt((sx / hx) ** 2 + (sz / hz) ** 2)
-        if y <= THIGH_TOP_Y + 0.020:
-            r = max(0.0, thigh_radius(min(y, THIGH_TOP_Y)) * (1.0 - thigh_shrink(y)))
-            rx, rz = r * girth + TROUSER_MARGIN * grow, r * 0.94 * girth + TROUSER_MARGIN * grow
-            if rx > 1e-5:
-                for sign in (1.0, -1.0):
-                    A = (sx / rx) ** 2 + (sz / rz) ** 2
-                    B = -2.0 * sx * sign * THIGH_CX / (rx * rx)
-                    C = (THIGH_CX / rx) ** 2 - 1.0
-                    disc = B * B - 4.0 * A * C
-                    if disc >= 0.0:
-                        t = max(t, (-B + math.sqrt(disc)) / (2.0 * A))
-        return Vector((sx * t, y, sz * t))
-
-    def bone_of(point):
-        y = point.y
-        t = (y - THIGH_TOP_Y) / (WAISTBAND_Y - THIGH_TOP_Y)
-        t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-        t = t * t * (3.0 - 2.0 * t)
-        out = {}
-        if t > 0.0:
-            for name, weight in torso_weights(y).items():
-                out[name] = out.get(name, 0.0) + weight * t
-        if t < 1.0:
-            if abs(point.x) < 1e-4:
-                halves = ((leg_weights(".L")(y), 0.5), (leg_weights(".R")(y), 0.5))
-            else:
-                halves = ((leg_weights(".L" if point.x > 0.0 else ".R")(y), 1.0),)
-            for weights, share in halves:
-                for name, weight in weights.items():
-                    out[name] = out.get(name, 0.0) + weight * share * (1.0 - t)
-        # glTF's JOINTS_0 carries four bones per vertex. On the symmetry seam of the crotch the torso blend, both
-        # legs' chains could add up to six; keep the four largest and renormalise, or the exporter drops the
-        # smallest and pinches one side of the crotch when the legs swing.
-        if len(out) > 4:
-            top = sorted(out.items(), key=lambda kv: -kv[1])[:4]
-            total = sum(w for _name, w in top)
-            out = {name: weight / total for name, weight in top}
-        return out
-
+    one, and the waistband (where the belt sits) is the torso's own. Returns the faces it built (the mannequin
+    layer drops the waistband rows of its copy)."""
     rows = [(CROTCH_Y, 1.0), (pelvis[1] - 0.040, 1.0), (pelvis[1] - 0.034, 1.0), (pelvis[1] - 0.026, 1.0),
             (pelvis[1] - 0.016, 1.0), (pelvis[1] - 0.006, 1.0), (pelvis[1] + 0.004, 1.0),
             (pelvis[1] + 0.012, 1.0), (pelvis[1] + 0.017, 1.0), (pelvis[1] + 0.020, 1.0),
             (pelvis[1] + 0.022, 1.0), (pelvis[1] + 0.024, 1.0)]
     ring_pts, ring_vs = [], []
     for y, grow in rows:
-        pts = [section(2.0 * math.pi * i / sides, y, grow) for i in range(sides)]
+        pts = [trouser_section(2.0 * math.pi * i / sides, y, grow) for i in range(sides)]
         ring_pts.append(pts)
-        ring_vs.append([vert(gp, bone_of(gp)) for gp in pts])
+        ring_vs.append([vert(gp, trouser_bone(gp)) for gp in pts])
+    built = []
     for i in range(len(rows) - 1):
         for k in range(sides):
             j = (k + 1) % sides
             quad = [ring_vs[i][k], ring_vs[i][j], ring_vs[i + 1][j], ring_vs[i + 1][k]]
             pts = [ring_pts[i][k], ring_pts[i][j], ring_pts[i + 1][j], ring_pts[i + 1][k]]
             centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
-            face(quad, material, centre - Vector((0.0, centre.y, 0.0)))
+            built.append(face(quad, material, centre - Vector((0.0, centre.y, 0.0))))
     # The bottom: the crotch web between the legs, closed with a fan.
     bottom = ring_vs[0]
-    centre = vert(Vector((0.0, rows[0][0], 0.0)), bone_of(Vector((0.0, rows[0][0], 0.0))))
+    centre = vert(Vector((0.0, rows[0][0], 0.0)), trouser_bone(Vector((0.0, rows[0][0], 0.0))))
     for k in range(sides):
         j = (k + 1) % sides
-        face([centre, bottom[k], bottom[j]], material, Vector((0.0, -1.0, 0.0)))
+        built.append(face([centre, bottom[k], bottom[j]], material, Vector((0.0, -1.0, 0.0))))
+    return built
 
 
 def torso_section(y):
@@ -663,7 +672,7 @@ def torso_section(y):
 
 
 body([(x, y, z) for y, x, z in SHIRT_PROFILE], SHIRT, torso_weights, cap=(False, True))
-trouser_shell(PANTS)
+TROUSER_FACES = set(trouser_shell(PANTS))
 # The neck is thinner than the jaw it carries: at the old 0.021 radius it was wider than the chin, so the bottom of
 # the head stood inside the neck and the face read as a ball with no jaw at all. Its girth follows the body's only
 # partly — a heavy build has a thick neck, not a jaw swallowed by it — and the two lofts blend along the chain
@@ -2559,9 +2568,16 @@ loft([
 # draws it alone: kPedMannequin hides every other ped part.
 MANNEQUIN = MATERIALS.index("ped_mannequin")
 MANNEQUIN_PARTS = {SHIRT, PANTS, SKIN, SKIN_ARM, SHOES_LOW, SOLE, MATERIALS.index("ped_skin_f0")}
+# The mannequin has no waistband: its hips are the trouser shell only up to the shirt's hem ring (pelvis + 0.012).
+# Above that row the shell's waistband rim (the belt band, 2.4 mm proud of the shirt) is left out of the copy and
+# the shirt's own hem ring is moved out onto the hip ring the shell ended at, so the body tapers from the hips to
+# the waist in one smooth surface — no belt, no rim, no rolled edge.
+MANNEQUIN_WAIST_Y = pelvis[1] + 0.012
 _mannequin_copy = {}  # source BMVert -> the mannequin's own copy (seam_normals reads it for the head seam)
 bm.normal_update()
-for _f in [f for f in bm.faces if f.material_index in MANNEQUIN_PARTS]:
+for _f in [f for f in bm.faces
+           if f.material_index in MANNEQUIN_PARTS
+           and not (f in TROUSER_FACES and max(_v.co.z for _v in f.verts) > MANNEQUIN_WAIST_Y + 1e-5)]:
     _vs = []
     for _v in _f.verts:
         _nv = _mannequin_copy.get(_v)
@@ -2576,6 +2592,21 @@ for _f in [f for f in bm.faces if f.material_index in MANNEQUIN_PARTS]:
     _nf.normal_update()
     if _nf.normal.dot(_f.normal) < 0.0:
         _nf.normal_flip()
+# The shirt hem ring (the shirt loft's first row) onto the hips ring — the trouser shell's last kept row at the same
+# height, point for point: a shirt hem vertex at parameter angle a lands on the shell's vertex at -a, because the
+# shell samples its ellipse in parameter space (trouser_section) and the shirt loft samples its own in angle space.
+# The hem takes the hips' weights too, so it bends with the legs exactly as the shell row it meets does.
+_hem_hx, _hem_hz = SHIRT_PROFILE[0][1] * girth, SHIRT_PROFILE[0][2] * girth
+for _v, _nv in _mannequin_copy.items():
+    if abs(_v.co.z - MANNEQUIN_WAIST_Y) >= 1e-5:
+        continue
+    _mz = -_v.co.y  # game z of the source point (Blender y is the negated front-back axis)
+    if math.hypot(_v.co.x / _hem_hx, _mz / _hem_hz) >= 1.05:
+        continue  # the hips ring of the trouser shell copy, already on the hip ring
+    _a = math.atan2(-_v.co.x / _hem_hx, -_mz / _hem_hz)
+    _target = trouser_section(-_a, MANNEQUIN_WAIST_Y, 1.0)
+    _nv.co = to_blender(_target)
+    vert_weights[_nv] = trouser_bone(_target)
 
 # ---- the uv layer: the pedestrian detail textures ---------------------------------------------------------------
 # The skin pores, cloth weave, hair strands and leather grain are the renderer's own tiling tiles
@@ -2668,6 +2699,24 @@ def seam_normals():
         if n.length > 1e-9:
             n.normalize()
             for v in ring:
+                out[v.index] = tuple(n)
+    # The mannequin's waist ring: the hips copy's last row and the shirt hem copy that was moved onto it coincide
+    # point for point (two rings, two vertex sets), so each point takes the mean normal of both, as above. The
+    # vertices are already lifted to the ground plane here (ground_lift, below the build above), hence the offset.
+    waist_groups = {}
+    for f in bm.faces:
+        if f.material_index != MANNEQUIN:
+            continue
+        for v in f.verts:
+            if abs(v.co.z - (MANNEQUIN_WAIST_Y + ground_lift)) < 1e-5:
+                waist_groups.setdefault((round(v.co.x, 5), round(v.co.y, 5)), []).append(v)
+    for group in waist_groups.values():
+        n = Vector((0.0, 0.0, 0.0))
+        for v in group:
+            n += v.normal
+        if n.length > 1e-9:
+            n.normalize()
+            for v in group:
                 out[v.index] = tuple(n)
     return out
 

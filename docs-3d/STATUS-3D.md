@@ -2321,3 +2321,29 @@ material, 8 772 tris, 0 degenerate, 12 inverted-winding (the plain ped's 18 in 2
 hidden run draws it on the test stand (`outfit 0x802` = mannequin + bare arms sampled from the sprite), the game
 starts with 149 models / 777 553 tris / 0 failed; the player and ordinary peds are unchanged (kPedMannequin only
 hides when the look's bit is set).
+
+## Turn 935 — the mannequin's waist: no trouser waistband rim, the body tapers hips → torso in one surface
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_{000,158,316}.glb`, `docs-3d/README-3D.md`, `docs-3d/models-kb/06-peds.md`, `docs-3d/models-kb/README.md`
+- **Verified:** GLB 3 peds 58 901 → **58 789** tris (only `ped_mannequin` changed: 8 772 → **8 660**, −112 = the 56 dropped waistband faces; every other material identical), build 1 verts 35 855 → **35 799**; waist ring 14 unique points (both rings coincide, normals equal at each point, e.g. (−0.819, 0.478, −0.318) ×6 corners), `modelsheet` mannequin 1 material, 0 degenerate, 12 inverted-winding, open 268 → 240; `pedpose` walk strip clean; hidden bil run `REG2_3D_TESTPED=26`: `[testped] remap 26 mannequin: outfit 0x802`, `[models3d] 149 models, 777 217 triangles, 0 failed`, screenshot shows no belt band at the hips
+
+**Problem.** The user: "po co ten pas przy biodrach, zlikwiduj go" — the mannequin (turn 934) copied the whole trouser
+shell, whose top rows are the **waistband**: a rim 2.4 mm proud of the shirt (pelvis + 0.017 .. + 0.024) that rolls
+back in under the shirt. With no belt or cloth to justify it the rim read as a belt round the hips.
+
+**Fix.** `build_ped.py`:
+- `trouser_shell` returns the faces it built (`TROUSER_FACES`); `section` / `bone_of` lifted to module level as
+  `trouser_section(a, y, grow)` / `trouser_bone(point)` so the mannequin can quote them.
+- Mannequin copy drops the shell faces above the shirt's hem ring (`MANNEQUIN_WAIST_Y = pelvis + 0.012`) — the
+  waistband rows — and moves the shirt's hem ring onto the shell's last kept row (the hip ellipse at that height):
+  the shell samples its ellipse in parameter space and the shirt loft in angle space, so hem vertex `a` maps to
+  `trouser_section(-a, ...)`; the moved ring takes the hips' weights (`trouser_bone`) and both coincident rings
+  share one averaged normal in `seam_normals()` (with the `ground_lift` offset — the lift is applied before it).
+- Mannequin's 8 772 → 8 660 tris (−56 quads).
+
+**Measured.** The torso now flows from the hips (0.0416 half width at the waist ring) up to the shirt's next ring
+(0.0372 at pelvis + 0.022, then 0.0363 at the waist) with no ledge; only `ped_mannequin` changed. Sheet: 0 degenerate,
+12 inverted-winding (unchanged), 268 → 240 open edges (the coincident rings). Game: `[models3d] 149 models,
+777 217 triangles, 0 failed`; the test-stand screenshot at hour 12 shows the smooth waist.
