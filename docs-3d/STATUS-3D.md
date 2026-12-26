@@ -3474,3 +3474,20 @@ Z-Type loses the flank hairlines and the brightest cream rows, the Taxi keeps ev
 the vertical bars beside the checker are gone), the Medicar keeps the cross. Still open from turn 965: the sprite's
 pale **window glare** is chrome-class in the class map and cannot be folded by colour without taking the chrome
 grilles with it (measured: 963 such pixels over 56 sprites, 221 of them the Rumbler's chrome finish).
+
+## Turn 967 — 1940s pontoon wheels: whitewall ring and chrome hub cap (the reference's 1940s wheel, 18 cars)
+
+- **Date:** 2026-12-27
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{000,001,010,014,018,028,029,031,035,039,042,050,051,056,070,074,075,077}.glb`, `docs-3d/STATUS-3D.md`, `docs-3d/models-kb/{05,12,13}*.md`
+- **Verified:** `carcheck.py` 83 cars / 0 flagged, plan mean 0.9574 (min 0.9048) unchanged; `--insides` 0.993 trim / 18 paint / 30 see-through / 129 of 165 doors unchanged; `--doors` clean, `--overlaps` 0, `--doubles` 0; `--intersect` only the peer's uncommitted 086 (4 `car_glass/car_paint`); fleet 549 934 tri (was 546 334, +200 each on 18 cars), `--slivers` 17 665 unchanged; `test_build_car.py` 40 ok; a sheet of 051 looked at (the wheel reads as a whitewall ring with a bright hub cap)
+
+**Problem.** The user: "sama taksówka pozostała taka sama albo bardzo podobna, nic się praktycznie nie zmieniło" — after t961 / t963 the in-game Taxi Xpress (051) only changed its windscreen top rows and some needle triangles. Measured against the Gemini Taxi Xpress hero reference the 1940s wheel is the most visible missing detail: the reference draws a **whitewall ring and a chrome hub cap** on every 1940s car, and the in-game pontoon wheels were a plain black octagon with a flat grey rim disc (`wheel()`: rim fan at `radius * 0.50`, the whitewall band only for `style == "medicar"` since turn 289).
+
+**Fix.** `build_car.py`, `wheel()`: the whitewall band (radius 0.54..0.76, CHROME, 1.8 mm proud of the sidewall) now also applies to the 1940s pontoon bodies
+(`shape.body` in `pontoon_40s`, `fastback`, `tapered` — 18 cars); inside the grey rim a **chrome hub cap** disc (radius `radius * 0.30`, 2.4 mm proud of the rim fan, its rim edge a short cylinder from the rim plane). The medicar keeps its own band (its shape is not pontoon).
+
+**Measured.** 18 models changed (the other 65 are byte-identical; 069 / 086 are the peer's uncommitted models): +200
+triangles each (whitewall 2 quads × 10 sides per wheel + the 10-quad cap fan and 10-quad cap edge on 4 wheels),
+fleet 546 334 → **549 934** tri, `--slivers` 17 665 unchanged, no new crossings/overlaps/doubles; 051 6 834 →
+7 034 tri (chrome 188 → 388). Plan, doors, `--insides` and `--intersect` unchanged.

@@ -2929,9 +2929,11 @@ def wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True):
         for i in range(sides):
             j = (i + 1) % sides
             add_face([hub_cen, ring_outer[i], ring_outer[j]], RIM, Vector((sign, 0.0, 0.0)))
-        if style == "medicar":
-            # The whitewall band the concept sheet puts on the ambulance's tyres: a bright ring on the outer
-            # sidewall, between the rim's lip and the tread shoulder.
+        # The whitewall band the concept sheet puts on the ambulance's tyres, and the 1940s pontoon bodies get the same
+        # wheel a 1940s car is drawn with (the Gemini Taxi Xpress hero reference: a bright whitewall ring between the
+        # rim's lip and the tread shoulder, with a chrome hub cap inside the grey rim, turn 967).
+        _whitewall = style == "medicar" or (spec.get("shape") or {}).get("body") in ("pontoon_40s", "fastback", "tapered")
+        if _whitewall:
             ww_x = out_x + sign * 0.0018
             r_out, r_in = radius * 0.76, radius * 0.54
             ring_ww_o = [V((ww_x, radius + math.cos(a) * r_out, z + math.sin(a) * r_out)) for a in angles]
@@ -2939,6 +2941,23 @@ def wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True):
             for i in range(sides):
                 j = (i + 1) % sides
                 add_face([ring_ww_o[i], ring_ww_o[j], ring_ww_i[j], ring_ww_i[i]], CHROME, Vector((sign, 0.0, 0.0)))
+        if (spec.get("shape") or {}).get("body") in ("pontoon_40s", "fastback", "tapered"):
+            # The hub cap: a chrome disc standing 2.4 mm proud of the rim's own fan (the grey rim, radius * 0.50),
+            # its dome a third of the rim's radius — the bright centre the 1940s wheel is drawn with.
+            cap_x = out_x + sign * 0.0024
+            cap_radius = radius * 0.30
+            ring_cap = [V((cap_x, radius + math.cos(a) * cap_radius, z + math.sin(a) * cap_radius)) for a in angles]
+            cap_cen = V((cap_x + sign * radius * 0.03, radius, z))
+            for i in range(sides):
+                j = (i + 1) % sides
+                add_face([cap_cen, ring_cap[i], ring_cap[j]], CHROME, Vector((sign, 0.0, 0.0)))
+            ring_cap_lo = [V((hub_x, radius + math.cos(a) * cap_radius, z + math.sin(a) * cap_radius)) for a in angles]
+            ring_cap_hi = [V((cap_x, radius + math.cos(a) * cap_radius, z + math.sin(a) * cap_radius)) for a in angles]
+            for i in range(sides):
+                j = (i + 1) % sides
+                mid = 2.0 * math.pi * (i + 0.5) / sides
+                add_face([ring_cap_lo[i], ring_cap_hi[i], ring_cap_hi[j], ring_cap_lo[j]], CHROME,
+                         Vector((0.0, math.cos(mid), math.sin(mid))))
 
 
 # The wheel opening is cut to the liner drum's own circle: the body's hole outline and the drum's facets are the same

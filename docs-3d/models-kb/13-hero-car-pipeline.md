@@ -142,7 +142,7 @@ exists), a coupe (**035 Benson** — concept art exists), a van (**068 Van**), a
   EXACT solver and a solid (not a shell) cutter.
 - **Edge smoothing**: subsurf 2 + EdgeSplit 42° (the reference) reads softer than plain 40° sharp; keep sharp
   edges at panel gaps only.
-- **Details that read**: whitewall tyres with hub caps, chrome spear / rocker strip, the checker band on the
+- **Details that read**: whitewall tyres with hub caps (landed in the in-game pontoon wheels in t967: `wheel()` whitewall 0.54..0.76 + chrome cap `radius * 0.30`), chrome spear / rocker strip, the checker band on the
   body's own surface, bumper guards, indicator bullets, roof sign with a glowing face.
 
 ## 6. What is NOT in the reference (gaps to fill ourselves)
