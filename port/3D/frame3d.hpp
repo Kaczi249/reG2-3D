@@ -49,8 +49,9 @@ void SetView3D(bool on);
 void RequestViewToggle();
 
 // The screen veil of the 2D <-> 3D view change, 0 off .. 1 peak: the renderer's final present pass
-// (gl_renderer.cpp) blends a radial zoom blur and a warm light burst over the whole frame with it, so the cut
-// between the 2D picture and the 3D models lands behind the effect instead of in plain sight.
+// (gl_renderer.cpp) smears the whole frame towards its centre with a radial zoom blur of this strength, with no
+// colour change to the picture (the warm burst of turn 468 is gone since turn 916), so the cut between the 2D
+// picture and the 3D models lands behind the blur instead of in plain sight.
 float ViewTransitionVeil();
 
 // The view change's screen defocus, 0 off .. 1 peak: the renderer widens the screen blur to this (the veil's

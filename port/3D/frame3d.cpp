@@ -403,10 +403,10 @@ TopDownPose CurrentTopDownPose()
 const float kTopDownYaw = 3.1415927f;
 float sSwoop = 1.0f;
 int sSwoopDir;
-// The view change's screen veil (ViewTransitionVeil): a short light burst and radial blur over the final picture
-// that hides the swap between the 2D frame and the 3D models. It peaks on the frame the picture swaps and fades over
-// kVeilAfterSeconds; on the climb back to the top-down view it also builds up over the last kVeilBeforeSpan of the
-// dive, so the cut into the 2D frame lands under it as well.
+// The view change's screen veil (ViewTransitionVeil): a radial zoom blur over the final picture that hides the swap
+// between the 2D frame and the 3D models — pure blur, no colour (turn 916 dropped the warm light burst). It peaks on
+// the frame the picture swaps and fades over kVeilAfterSeconds; on the climb back to the top-down view it also
+// builds up over the last kVeilBeforeSpan of the dive, so the cut into the 2D frame lands under it as well.
 const float kVeilAfterSeconds = 0.45f;
 const float kVeilBeforeSpan = 0.30f;
 float sVeilAfter;

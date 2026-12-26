@@ -448,11 +448,12 @@ const char* kPresentVS =
 
 // reG2-3D: the 2D <-> 3D view change's screen veil (PortFrame3D::ViewTransitionVeil / ViewTransitionBlur),
 // prepended to both final present shaders so it covers the 2D picture and the 3D frame alike — the sprite -> model
-// swap happens under it. uVeil is the accent's strength (0 off .. 1 peak): a radial zoom blur pulled towards the
-// screen centre, a touch of chromatic fringe, a lens vignette and a warm light burst. uVeilBlur is the defocus
-// radius in fractions of the screen height (turn 513): a 12-tap golden-angle disc blur over the whole frame, at
-// its widest on the frame the sprites become the models (PortFrame3D::ViewTransitionBlur). uVeilAspect is the
-// target's width / height, so the disc stays round.
+// change happens under it. Both clocks are pure blur, no colour: uVeil is a radial zoom blur pulled towards the
+// screen centre (the veil, 0 off .. 1 peak) and uVeilBlur the defocus radius in fractions of the screen height
+// (turn 513: a 12-tap golden-angle disc blur over the whole frame, at its widest on the frames the sprite card has
+// gone and the model has not arrived yet — PortFrame3D::ViewTransitionBlur). uVeilAspect is the target's width /
+// height, so the disc stays round. Turn 916 took the warm light burst, the chromatic fringe and the vignette out:
+// the veil used to tint the whole picture yellow while it faded, and the blurs alone hide the change.
 const char* kVeilFS =
     "uniform float uVeil;\n"
     "uniform float uVeilBlur;\n"
@@ -488,13 +489,6 @@ const char* kVeilFS =
     "            wsum += w;\n"
     "        }\n"
     "        col = acc / wsum;\n"
-    "        float burst = uVeil * uVeil;\n"
-    "        float fringe = burst * 0.010;\n"
-    "        col.r = mix(col.r, texture(tex, 0.5 + c * (1.0 + fringe)).r, 0.65);\n"
-    "        col.b = mix(col.b, texture(tex, 0.5 + c * (1.0 - fringe)).b, 0.65);\n"
-    "        col *= 1.0 - smoothstep(0.10, 1.0, r) * (uVeil * 0.45);\n"
-    "        col += vec3(1.0, 0.93, 0.80) * (burst * 0.22 * exp(-r * 2.6));\n"
-    "        col = mix(col, vec3(1.0, 0.97, 0.90), burst * 0.26);\n"
     "    }\n"
     "    return col;\n"
     "}\n";

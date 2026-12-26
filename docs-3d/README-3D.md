@@ -1134,16 +1134,17 @@ irradiance weighted by the baked sky visibility — see the level-ambient row of
   Return: the 3D camera first moves up, and only then does the view switch to top-down. Switches:
   `REG2_3D_NOSWOOP=1` (no animation), `REG2_3D_VKEYAT=<frame>[,...]` (scripted V press),
   `REG2_3D_SWOOPDBG=1` (camera of every frame in the log).
-  **Screen veil (turn 468).** `ViewTransitionVeil()` in `frame3d.cpp` drives a full-screen effect drawn by the
-  renderer's final pass (`gl_renderer.cpp` `kVeilFS`, prepended to `kPresentFS` and `kComposeFS`): a radial zoom
-  blur toward the screen centre, a chromatic fringe, a lens vignette and a warm light burst (softened in turn 513 —
-  the warm mix is 0.26 of the veil², the defocus below does the hiding). It peaks on the frame the picture swaps —
-  a V press into 3D (`sVeilAfter = 1`, over the first 3D frame), the end of the climb back into 2D (the last 0.30
-  of the swoop builds it up, then the swap starts the fade) or the GAME menu's 3D VIEW switch — and fades over
-  `kVeilAfterSeconds` = 0.45 s, continuing on the 2D frames. Being in the final present pass it covers the 2D frame
-  and the 3D picture alike (GL or Vulkan, shadows/bloom on or off). Switches: `REG2_3D_VEIL=0` turns it off,
-  `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]` (frame, view,
-  swoop, veil, blur) every frame.
+  **Screen veil (turn 468, turn 916).** `ViewTransitionVeil()` in `frame3d.cpp` drives a full-screen blur drawn by
+  the renderer's final pass (`gl_renderer.cpp` `kVeilFS`, prepended to `kPresentFS` and `kComposeFS`): a radial zoom
+  blur toward the screen centre — pure blur, the picture's colour is left alone: the chromatic fringe, the lens
+  vignette and the warm light burst of turn 468 (softened in turn 513 to a 0.26 veil² mix) are gone since turn 916,
+  because the warm mix and glow tinted the whole picture yellow while the veil faded. It peaks on the frame the
+  picture swaps — a V press into 3D (`sVeilAfter = 1`, over the first 3D frame), the end of the climb back into 2D
+  (the last 0.30 of the swoop builds it up, then the swap starts the fade) or the GAME menu's 3D VIEW switch — and
+  fades over `kVeilAfterSeconds` = 0.45 s, continuing on the 2D frames. Being in the final present pass it covers
+  the 2D frame and the 3D picture alike (GL or Vulkan, shadows/bloom on or off). Switches: `REG2_3D_VEIL=0` turns
+  it off, `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]` (frame,
+  view, swoop, veil, blur) every frame.
   **Screen defocus (turn 513).** `ViewTransitionBlur()` in `frame3d.cpp` is a bell over the swoop centred on the
   gap between the sprite card leaving and the model arriving (`kSwapBlurCentre` = 0.335, `kBlurSpan` = 0.25,
   `1 − |sSwoop − kSwapBlurCentre| / kBlurSpan` smoothstepped): 0 → 1 → 0, at its widest on the frames neither body
