@@ -267,6 +267,16 @@ log). The numbering is the original one: other entries refer to these numbers.
     26) has no `ped_mannequin` part to show. Either port the layers onto the scan's geometry or keep
     `build_ped.py`/`peds.py --procedural` as the fallback for the layered looks.
 
+45. **OPEN (t966) — hero (render) car models: 2 of 83 started, the reference and the plan written down.** The user
+    wants the per-car hand-authored Blender models rendered like the Gemini `TaxiXpress.py` reference
+    (`/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/referencje/gemini/`, 44 068 tri, 4.8 m, subsurf, inset windows with
+    a recessed seal, separate fender solids with Boolean arches). Plan, technique map, materials, the diff against
+    `build_car.py` and the per-car checklist: [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md).
+    State: 051 Taxi Xpress (`narzedzia/build_taxi.py`), 070 Z-Type (`narzedzia/build_ztype.py`, in progress); the
+    other 81 to do — first one template per body type (001 Wellard saloon, 035 Benson coupe, 068 Van, 007 Box
+    Truck, then a bus/train/tank), then the variants. These are **hero/render** assets only (metres, `TX_*`
+    materials) — the in-game models stay `build_car.py` + `car_NNN.glb`.
+
 ### Closed (dropped from this list in t889; details in the turn log)
 
 1–5, 7–10, 12–14, 16–17, 19–20, 23–24, 27–30, 32–34, 39, 41.
@@ -3398,3 +3408,38 @@ pixels some sprites draw in the pane (sprite 63 the Z-Type's (180,155,176) / (23
 44 as paint) — the class map reads them as paint/chrome, so `isClassGlass` fails and the window pass never sees them;
 their panes are also 7 px wide of a 34 px body, under the 35 % width gate. Folding them needs a glare rule in the window
 pass or a glass reading for that palette entry.
+
+## Turn 966 — hero car models: the Gemini Taxi Xpress reference documented, the plan for all 83 cars written
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `docs-3d/models-kb/13-hero-car-pipeline.md`, `docs-3d/models-kb/README.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** the Gemini script run headless (`blender -b --factory-startup --python TaxiXpress.py`, Blender 5.3.1): 33 mesh objects, **44 068 triangles**, bbox 1.95 × 4.80 × 1.66 m, 10 `TX_*` materials; no car model, spec or builder changed (docs only — `git diff` of the turn touches 3 markdown files)
+
+**Problem.** The user pointed at the Gemini Taxi Xpress script (`…/referencje/gemini/TaxiXpress.py`, 1 406 lines,
+with its 7-view sheet) as the style/quality bar he expects, and wants it used to refine the hero geometry and to
+get the documentation done for all the remaining cars. Until now the only description of that reference was in the
+other session's working copy (`…/atlas-pojazdy/narzedzia/`) — nothing in the repo said what the script builds,
+what of it transfers, or which of the 83 cars is left.
+
+**Fix.** New KB chapter [13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md), linked from the KB README,
+and open item 45 in this file:
+- the reference's section map with line ranges and triangle counts per object (body 9 888, fenders 3 376 + 2 928,
+  flares 2 280 × 2, wheels 2 400 × 4, bumpers 2 016 × 2, checker band 2 264, grille 412 + 120 + 416, lamps 768,
+  roof sign 252 …) and its 10 materials with the PBR values;
+- the four techniques worth copying: body = 15 stations × 7 fixed profile levels + 4 cap quads on the centre plane
+  + Mirror + Subsurf 2; **3-step inset windows** (15 mm paint rim → 16 mm / −20 mm recessed rubber seal → 10 mm
+  glass rim, `split_at_center` for the V pillar); **fenders as closed solids** (8-point `make_fender_section`, 7
+  sections, Boolean EXACT wheel cutter of 24 steps, 5-point flare ring × 26 steps, dark liner); swept chrome
+  bumpers along a path;
+- the diff against the in-game pipeline (metres vs cells, sprite-measured vs hand-authored, insets vs +2.2 mm
+  panes, `TX_*` PBR vs `car_*` + plan UV, 44k vs 6-11k triangles) and why the hero techniques must not be copied
+  into `build_car.py`;
+- the plan for all 83 cars by `shape.body` family (`pontoon_40s` 15 — the family the reference fits, `finned_50s`
+  4, `fastback` 2, `tapered` 1, `hypercar` 1, `bubble` 1, the other 59 by type), the first four templates to
+  build (001 Wellard saloon, 035 Benson coupe — both with concept art in `referencje/`, 068 Van, 007 Box Truck),
+  the per-car acceptance checklist (proportions from the spec at 4.8 m per cell, part list, 6-view sheet +
+  wireframe, ≤ 60 000 tris) and the state table (051 and 070 started; 81 to do).
+
+**Measured.** Docs only: 3 markdown files, no build, no model, no audit number moved (fleet stays t963's: 546 334
+tri, `--slivers` 17 665, plan 0.9574).

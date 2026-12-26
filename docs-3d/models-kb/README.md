@@ -34,6 +34,7 @@ from the journal with its turn.
 | understand materials, plan UVs, the car sheet and the runtime livery | [09-textures-materials-livery.md](09-textures-materials-livery.md) |
 | find the exact command to build, audit, render or test | [10-running-debugging.md](10-running-debugging.md) |
 | know what an external review said and what came of it | [11-external-reviews.md](11-external-reviews.md) |
+| **build / review a hero (render) car model** — the Gemini Taxi Xpress reference and the plan for all 83 cars | [13-hero-car-pipeline.md](13-hero-car-pipeline.md) |
 | decode a term or find the turn a feature landed in | [12-glossary-and-history.md](12-glossary-and-history.md) |
 
 ## The files
@@ -52,6 +53,7 @@ from the journal with its turn.
 | [09-textures-materials-livery.md](09-textures-materials-livery.md) | material classes and names, plan UV regions (`bake_plan_uv`), the runtime car sheet and livery scanner, detail textures, vegetation atlas, ped colours and cloth |
 | [10-running-debugging.md](10-running-debugging.md) | every command: builds, measuring, audits, model sheets/viewer, hidden game test stand and `gameapi.py`, the `REG2_3D_*` model switches, recipes, Windows notes |
 | [11-external-reviews.md](11-external-reviews.md) | the 10 PDF reviews: what each one is, its top findings and the status of each finding in today's code |
+| [13-hero-car-pipeline.md](13-hero-car-pipeline.md) | the hero (render) car models: the Gemini `TaxiXpress.py` reference (44 068 tri, 4.8 m) with its technique map and materials, the diff against `build_car.py`, the family plan for all 83 cars and the per-car acceptance checklist |
 | [12-glossary-and-history.md](12-glossary-and-history.md) | terms, and the turn-by-turn history of the model work with pointers to the full entries |
 
 ## Ground rules (the most expensive lessons, one line each)
