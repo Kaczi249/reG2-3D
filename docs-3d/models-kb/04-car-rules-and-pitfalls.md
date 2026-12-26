@@ -163,6 +163,12 @@ Cost +94 tris a bar (t874).
   cabin shell's trim loops and guard use `SHELL_MIN_SPAN = 0.02`, never a share of the body length — a
   `length * 0.05` guard skipped the Land Roamers' whole cabin shell (their doorway is 6 cm long, 3.9 cm of it with
   the cabin's top clear of the belt).
+- **A shell's ceiling must reach the doorway's top edge (t937):** every body's shell ceiling follows the body's own
+  top line per z (`top_at`), never one flat height under the doorway — the Tank's 0.88-of-the-hull cap and the
+  beetle's belt-height ceiling each left the doorway's last row see-through. On the beetle the door is cut on face
+  midpoints (`y <= belt`), so the panel's top band reaches the dome's first ring above the belt: `int_y1` is raised
+  to that ring (computed once per ring, never by mutating the value inside the loop — that walked the ceiling up to
+  the roof and made 25 `car_paint/car_trim` pairs).
 - **A doorway is the door panel's own outline, not its bounding rectangle (t933):** `--insides` counts a grid cell
   only where the panel or its own glass covers it. The rectangle reached past the outline (a doorway starting on
   the cowl, the belt gap under the cabin's skirt), so those cells read as outside-the-car see-through or as body

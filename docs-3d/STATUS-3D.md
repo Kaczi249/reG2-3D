@@ -227,6 +227,11 @@ log). The numbering is the original one: other entries refer to these numbers.
       behind when the door swings (it is not part of the door's own outline, so `--insides` no longer counts it);
       and the tub's deck seen inboard above the tub shell's ceiling; the t928 recipe (dark skirt + dark deck on the
       *warped* z) gave 0.989 trim at 2-4 `--intersect` pairs per car.
+       (g) **closed in t937** — the Tank's and the Big Bug's shell ceilings reach the doorway's own top edge: the
+      Tank's flat 0.88-of-hull cap → `top_at` on `hull_top_y(z)`, the beetle's belt-height ceiling → the first dome
+      ring above it. 054 0.833 → 1.000 (16 → 0 see-through), 038 0.870 → 0.978 (10 → 0), fleet `--insides`
+      0.955 → **0.958**, 67 → **41** see-through, 95/165 doors at >= 0.95. What is left of the see-through list is
+      all the deck behind the doorway (P8a): 036 Schmidt 17, 001 Wellard 6, 046 Stinger 4, the rest 1-2 cells.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -2347,3 +2352,38 @@ back in under the shirt. With no belt or cloth to justify it the rim read as a b
 (0.0372 at pelvis + 0.022, then 0.0363 at the waist) with no ledge; only `ped_mannequin` changed. Sheet: 0 degenerate,
 12 inverted-winding (unchanged), 268 → 240 open edges (the coincident rings). Game: `[models3d] 149 models,
 777 217 triangles, 0 failed`; the test-stand screenshot at hour 12 shows the smooth waist.
+
+## Turn 937 — the Tank's and the Big Bug's interior shell ceilings reach the doorway's top edge
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{008,038,054}.glb`
+- **Verified:** `--insides` 0.955 → **0.958** trim, 245 paint cells, 67 → **41** see-through, 93 → **95/165** doors at >= 0.95; 054 Tank 0.833 → **1.000** (16 → 0 see-through), 038 Big Bug 0.870 → **0.978** (10 → 0); `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, carcheck 83 cars 0 flagged (plan 0.9574), `--slivers` 18 779, fleet 546 200 tri / 468 462 vert, `test_build_car.py` 40 ok
+
+**Problem.** Two interior shells ended a band below the doorway's own top edge, so the last row of the opening looked
+through the body (open item 43 P8, the smallest of the see-through list):
+- the **Tank** (054) shell's ceiling was one flat height at 0.88 of the hull (`min(door_y1, car_height * 0.88)`,
+  0.443) while the hatch's top edge (`door_y1 = car_height * 0.94`) runs 3 cm higher: 8 see-through cells per hatch
+  (16 in all, `--insides` 0.833);
+- the **Big Bug** (038, `build_beetle`) shell's ceiling stopped at `int_y1` (= the belt, 0.2463) while the door is cut
+  on face midpoints (`y <= belt`), so the panel's own top band reaches the dome's first ring above the belt — the
+  doorway's top row stands 8 mm over the ceiling: 5 see-through cells per door (10 in all, 0.870).
+
+**Fix.** `build_car.py`:
+- `build_tank`: the shell takes `top_at=_tank_ceil` = `min(door_y1 - 0.004, hull_top_y(z) - 0.012)` (the hull's own
+  top line per z, the t927/t931 shell-ceiling rule) instead of the flat `car_height * 0.88` cap;
+- `build_beetle`: `int_y1` is raised to the first dome-ring vertex above its old value over the doorway
+  (`min(y for y in ring if y > int_y1) + 0.001`, the largest over the rings inside the door span), so the shell's
+  wall backs the panel's top band. The ceiling is computed once per ring, not per update (mutating `int_y1` inside
+  the loop walked the ceiling up to the roof, 25 crossings).
+
+**Measured.** 054 Tank: 0.833 → **1.000** (16 → 0 see-through, 4 paint cells gone), 038 Big Bug: 0.870 → **0.978**
+(10 → 0 see-through; its 2 paint cells stay — the tub's deck behind the doorway, open item 43 P8a), 008 Bug: ceiling
+raised too, metrics unchanged (1.000, no crossings). Fleet: trim **0.955 → 0.958**, paint cells 245 (unchanged),
+see-through **67 → 41**, 93 → **95/165** doors at >= 0.95. No `--intersect` pair, `--overlaps` 0, `--doubles` 0,
+`--doors` clean, plan IoU 0.9574 unchanged, `--slivers` 18 779 and the fleet's triangle/vertex counts unchanged
+(only y positions of existing rows moved), `test_build_car.py` 40 ok.
+
+Left of the see-through list: 036 Schmidt 17 cells, 001 Wellard 6, 046 Stinger 4 — all the **deck behind the doorway**
+(the belt band, P8a): the tub's deck is body paint and below the belt at the flank, so the doorway looks onto it.
+The t928 recipe (dark deck + dark skirt on the *warped* z) needs `windscreen_warp` moved above the tub loft.

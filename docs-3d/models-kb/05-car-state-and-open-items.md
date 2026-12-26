@@ -59,7 +59,7 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `carcheck.py` | **83 cars, 0 flagged** — plan mean **0.9574**, min 0.9048 (SWAT Van 52), max 0.9887 (Eddy 14) |
 | `audit_car_models.py` overhangs | **0/83** |
 | `--doors` | clean (since t904 the panel carries its window frame, so the check compares the pane with the panel's own top/bottom line) |
-| `--insides` | **0.955 trim** average over 165 doors (rear leaves skipped; the doorway is the panel's own outline since t933), 245 cells body paint, 67 see-through, 93/165 doors at >= 0.95 (t933; 0.848 / 1 077 / 99 / 29 by the old bounding-rectangle grid) |
+| `--insides` | **0.958 trim** average over 165 doors (rear leaves skipped; the doorway is the panel's own outline since t933), 245 cells body paint, **41** see-through, 95/165 doors at >= 0.95 (t937; 0.955 / 67 at t933; 0.848 / 1 077 / 99 / 29 by the old bounding-rectangle grid) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
 | `--slivers` | **18 779** (18 771 at t931, 18 549 at t927, 18 497 at t909; the t907 pane columns and cabin arc cut 3 358 needles) |

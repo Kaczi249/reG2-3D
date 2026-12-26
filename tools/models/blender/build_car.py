@@ -6288,6 +6288,16 @@ def build_beetle():
         door_z1 = max(span["z1"] for span in DOORS)
         int_y0 = base + body_h * 0.34 - body_h * 0.28
         int_y1 = max(int_y0 + 0.03, base + body_h * 0.34 + body_h * 0.28)
+        # The door is cut on face midpoints (`body_material`: y <= belt), so the panel's own top band reaches one
+        # dome ring higher than the belt — the first ring vertex over it. A ceiling at the belt left the doorway's
+        # top row looking through the dome (the Big Bug, turn 936): the shell rises to that ring.
+        _int_cap = int_y1
+        for _r, _sec in zip(dome_rings, dome_sections):
+            if door_z0 - 1e-4 <= _r[0] <= door_z1 + 1e-4:
+                _above = [p[1] for p, _n, _t in _sec if p[1] > int_y1 + 1e-4]
+                if _above:
+                    _int_cap = max(_int_cap, min(_above) + 0.001)
+        int_y1 = _int_cap
 
         def beetle_int_half(z):
             # The egg dome is narrower at the sill than at the shoulder: the box's lower corner stood out of the
@@ -11850,8 +11860,14 @@ def build_tank():
     if _hatch_spans:
         _h_z0 = min(span["z0"] for span in _hatch_spans)
         _h_z1 = max(span["z1"] for span in _hatch_spans)
-        door_interior(_h_z0, _h_z1, max(0.02, hull_half_cap * 0.84), door_y0, min(door_y1, car_height * 0.88),
-                      half_at=lambda z: hull_half_at_z(z) * 0.96,
+        # The ceiling is the hull's own top line per z, not one height under it: a flat cap at 0.88 of the hull's
+        # height left the top row of the hatch showing through the hull (054, turn 936), and the lift cap sits a
+        # few centimetres under the deck while the hatch runs up to door_y1.
+        def _tank_ceil(z):
+            return max(door_y0 + 0.006, min(door_y1 - 0.004, hull_top_y(z) - 0.012))
+
+        door_interior(_h_z0, _h_z1, max(0.02, hull_half_cap * 0.84), door_y0, min(door_y1, car_height),
+                      top_at=_tank_ceil, half_at=lambda z: hull_half_at_z(z) * 0.96,
                       width_at=lambda z, y: loft_surface_half(hull_used, hull_sections, z, y),
                       bottom_at=lambda z: loft_bottom_at(hull_used, z), breaks=[r[0] for r in (hull_used or ())])
 
