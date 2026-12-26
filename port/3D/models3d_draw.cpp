@@ -6363,8 +6363,31 @@ struct PreparedSheet
 std::unordered_map<const void*, std::vector<PreparedSheet>> sPreparedSheets;
 const size_t kPreparedSheetKeys = 48; // sprite keys whose prepared sheets are kept; the oldest are dropped first
 std::deque<const void*> sPreparedSheetOrder;
+size_t sPreparedSheetBytes;
+// Turn 922: an 8x or 16x sheet is 4-8 texels wide per art pixel — 20 MB for a 60-pixel car at 16x — so the kept
+// pixels are bounded by size as well as by key count.
+const size_t kPreparedSheetBytes = 96u * 1024u * 1024u;
+// Turn 922: a sheet the draw asked for after it met the car (a tier above the 2x/4x the entry prepare builds): the
+// worker resamples it off the frame and the draw keeps the lower sheet it has until it arrives. Without this the
+// frame that first saw a car close paid 10-80 ms of Lanczos in the models pass (8x 10-26 ms, 16x 59-78 ms).
+struct SheetPrepareJob
+{
+    const void* mKey;
+    SpriteTex mEntry; // value copy of the sprite entry the sheet is built from
+    float mPlanW, mPlanH, mTop;
+    int mScale;
+    unsigned int mGeneration;
+};
+const size_t kSheetJobCap = 12; // waiting sheet jobs (a busy worker holds the newest requests at the tail)
+std::deque<SheetPrepareJob> sSheetJobs;
+std::unordered_set<unsigned long long> sSheetRequested; // (sprite, scale) in flight or queued
 static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, float planH, float modelTop,
                                                int scale, int* pW, int* pH);
+static unsigned long long SheetToken(const void* pKey, int scale)
+{
+    return (static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(pKey)) << 5) ^
+           static_cast<unsigned long long>(scale & 31);
+}
 
 // Turn 910: the worker is joined at a clean exit. A detached thread still using these statics while exit() tears them
 // down hung the process after the API's quit.
@@ -6389,20 +6412,79 @@ struct PrepareStop
 };
 PrepareStop sPrepareStop;
 
+// Turn 922: stores a sheet the worker built (the caller holds sPrepareMutex), evicting the oldest sprites' sheets
+// when the key count or the byte budget is over.
+static void StorePreparedSheet(const void* pKey, PreparedSheet&& sheet)
+{
+    sPreparedSheetBytes += sheet.mPixels.size() * sizeof(unsigned int);
+    const auto it = sPreparedSheets.find(pKey);
+    if (it == sPreparedSheets.end())
+    {
+        sPreparedSheetOrder.push_back(pKey);
+        sPreparedSheets.emplace(pKey, std::vector<PreparedSheet>());
+    }
+    sPreparedSheets[pKey].push_back(std::move(sheet));
+    while (!sPreparedSheetOrder.empty() && (sPreparedSheetOrder.size() > kPreparedSheetKeys ||
+                                            sPreparedSheetBytes > kPreparedSheetBytes))
+    {
+        const auto victim = sPreparedSheets.find(sPreparedSheetOrder.front());
+        if (victim != sPreparedSheets.end())
+        {
+            for (const PreparedSheet& s : victim->second)
+            {
+                sPreparedSheetBytes -= s.mPixels.size() * sizeof(unsigned int);
+            }
+            sPreparedSheets.erase(victim);
+        }
+        sPreparedSheetOrder.pop_front();
+    }
+}
+
 void PrepareWorkerMain()
 {
     for (;;)
     {
         SpritePrepareJob job;
+        SheetPrepareJob sheetJob;
+        bool haveSheetJob = false;
         {
             std::unique_lock<std::mutex> lock(sPrepareMutex);
-            sPrepareSignal.wait(lock, [] { return !sPrepareQueue.empty() || sPrepareStopping; });
+            sPrepareSignal.wait(lock,
+                                [] { return !sSheetJobs.empty() || !sPrepareQueue.empty() || sPrepareStopping; });
             if (sPrepareStopping)
             {
                 return;
             }
-            job = std::move(sPrepareQueue.front());
-            sPrepareQueue.pop_front();
+            // Turn 922: a sheet the draw has asked for (a car it is drawing now) goes before the entries of sprites
+            // nothing has drawn yet.
+            if (!sSheetJobs.empty())
+            {
+                sheetJob = std::move(sSheetJobs.front());
+                sSheetJobs.pop_front();
+                haveSheetJob = true;
+            }
+            else
+            {
+                job = std::move(sPrepareQueue.front());
+                sPrepareQueue.pop_front();
+            }
+        }
+        if (haveSheetJob)
+        {
+            PreparedSheet sheet;
+            sheet.mScale = sheetJob.mScale;
+            sheet.mPlanW = sheetJob.mPlanW;
+            sheet.mPlanH = sheetJob.mPlanH;
+            sheet.mTop = sheetJob.mTop;
+            sheet.mPixels = BuildCarSheet(sheetJob.mEntry, sheetJob.mPlanW, sheetJob.mPlanH, sheetJob.mTop,
+                                          sheetJob.mScale, &sheet.mW, &sheet.mH);
+            std::lock_guard<std::mutex> lock(sPrepareMutex);
+            sSheetRequested.erase(SheetToken(sheetJob.mKey, sheetJob.mScale));
+            if (sheetJob.mGeneration == sPrepareGeneration && !sheet.mPixels.empty() && sheet.mW > 0 && sheet.mH > 0)
+            {
+                StorePreparedSheet(sheetJob.mKey, std::move(sheet));
+            }
+            continue;
         }
         SpriteTex entry;
         BuildSpriteEntry(job.mKey, job.mCarPaint, job.mW, job.mH, std::move(job.mPixels), &entry);
@@ -6430,23 +6512,51 @@ void PrepareWorkerMain()
         std::lock_guard<std::mutex> lock(sPrepareMutex);
         if (job.mGeneration == sPrepareGeneration)
         {
-            if (!sheets.empty())
+            for (PreparedSheet& sheet : sheets)
             {
-                if (sPreparedSheets.find(job.mKey) == sPreparedSheets.end())
-                {
-                    sPreparedSheetOrder.push_back(job.mKey);
-                    while (sPreparedSheetOrder.size() > kPreparedSheetKeys)
-                    {
-                        sPreparedSheets.erase(sPreparedSheetOrder.front());
-                        sPreparedSheetOrder.pop_front();
-                    }
-                }
-                sPreparedSheets[job.mKey] = std::move(sheets);
+                StorePreparedSheet(job.mKey, std::move(sheet));
             }
             sPreparedEntries[job.mKey] = std::move(entry);
             sPreparedFlags[job.mKey] = job.mCarPaint;
         }
     }
+}
+
+// Turn 922: asks the prepare thread for the sheet the draw wants at this tier (entry: the sprite it is built from,
+// with its sheet layout). Deduped per sprite and tier; the draw keeps the sheet it has until this one arrives.
+void RequestSheet(const SpriteTex& entry, int scale)
+{
+    const void* pKey = entry.mKey;
+    if (!pKey || scale <= 0 || scale > 16 || entry.mSource.empty() || entry.mSheetTop <= 0.0f)
+    {
+        return;
+    }
+    SheetPrepareJob job;
+    job.mKey = pKey;
+    job.mScale = scale;
+    job.mPlanW = entry.mSheetPlanW;
+    job.mPlanH = entry.mSheetPlanH;
+    job.mTop = entry.mSheetTop;
+    {
+        std::lock_guard<std::mutex> lock(sPrepareMutex);
+        if (sSheetRequested.find(SheetToken(pKey, scale)) != sSheetRequested.end() || sSheetJobs.size() >= kSheetJobCap)
+        {
+            return;
+        }
+        sSheetRequested.insert(SheetToken(pKey, scale));
+    }
+    job.mEntry = entry;
+    {
+        std::lock_guard<std::mutex> lock(sPrepareMutex);
+        if (!sPrepareStarted)
+        {
+            sPrepareStarted = true;
+            sPrepareThread = std::thread(PrepareWorkerMain);
+        }
+        job.mGeneration = sPrepareGeneration;
+        sSheetJobs.push_back(std::move(job));
+    }
+    sPrepareSignal.notify_one();
 }
 
 // Turn 912: the sheet the worker resampled for this sprite and layout at this scale, if it has one ready.
@@ -6468,6 +6578,7 @@ static bool TakePreparedSheet(const void* pKey, float planW, float planH, float 
         {
             continue;
         }
+        sPreparedSheetBytes -= sheets[i].mPixels.size() * sizeof(unsigned int);
         *pPixels = std::move(sheets[i].mPixels);
         *pW = sheets[i].mW;
         *pH = sheets[i].mH;
@@ -6475,6 +6586,14 @@ static bool TakePreparedSheet(const void* pKey, float planW, float planH, float 
         if (sheets.empty())
         {
             sPreparedSheets.erase(it);
+            for (size_t k = 0; k < sPreparedSheetOrder.size(); k++)
+            {
+                if (sPreparedSheetOrder[k] == pKey)
+                {
+                    sPreparedSheetOrder.erase(sPreparedSheetOrder.begin() + static_cast<ptrdiff_t>(k));
+                    break;
+                }
+            }
         }
         return true;
     }
@@ -7752,9 +7871,21 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     return out;
 }
 
-static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
+// Turn 922: uploads a sheet whose pixels are already there (the prepare worker's or a synchronous build's) and
+// records the tier it stands for. sheetT0: when this frame's sheet work started (the profiling stat).
+static void UploadCarSheetPixels(const GLFuncs& gl, SpriteTex* pEntry, std::vector<unsigned int>& pixels, int w, int h,
+                                 int scale, double sheetT0, const char* pSource)
 {
     if (!pEntry)
+    {
+        return;
+    }
+    if (getenv("REG2_3D_CARSHEETDBG"))
+    {
+        fprintf(stderr, "[carsheet] build %dx%d scale %d took %.2f ms plan %.2f %.2f top %.3f (%s)\n", w, h, scale,
+                NowMs() - sheetT0, pEntry->mSheetPlanW, pEntry->mSheetPlanH, pEntry->mSheetTop, pSource);
+    }
+    if (pixels.empty() || w <= 0 || h <= 0)
     {
         return;
     }
@@ -7762,26 +7893,6 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
     {
         gl.glDeleteTextures(1, &pEntry->mSheetId);
         pEntry->mSheetId = 0;
-    }
-    int w = 0, h = 0;
-    const double sheetT0 = NowMs();
-    std::vector<unsigned int> pixels;
-    // Turn 912: a sheet the prepare thread already resampled for this sprite, layout and scale is only uploaded.
-    const bool prepared = TakePreparedSheet(pEntry->mKey, pEntry->mSheetPlanW, pEntry->mSheetPlanH, pEntry->mSheetTop,
-                                            scale, &pixels, &w, &h);
-    if (!prepared)
-    {
-        pixels = BuildCarSheet(*pEntry, pEntry->mSheetPlanW, pEntry->mSheetPlanH, pEntry->mSheetTop, scale, &w, &h);
-    }
-    if (getenv("REG2_3D_CARSHEETDBG"))
-    {
-        fprintf(stderr, "[carsheet] build %dx%d scale %d took %.2f ms plan %.2f %.2f top %.3f%s\n", w, h, scale,
-                NowMs() - sheetT0, pEntry->mSheetPlanW, pEntry->mSheetPlanH, pEntry->mSheetTop,
-                prepared ? " (prepared)" : "");
-    }
-    if (pixels.empty() || w <= 0 || h <= 0)
-    {
-        return;
     }
     gl.glGenTextures(1, &pEntry->mSheetId);
     UploadBindTexture(gl, pEntry->mSheetId);
@@ -7817,9 +7928,26 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
     }
 }
 
+// Turn 922: builds the sheet on this thread and uploads it (nothing was prepared for it: the sprite's entry came
+// in without sheets, or the worker has fallen behind on the first tier).
+static void BuildAndUploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
+{
+    const double sheetT0 = NowMs();
+    int w = 0, h = 0;
+    std::vector<unsigned int> pixels =
+        BuildCarSheet(*pEntry, pEntry->mSheetPlanW, pEntry->mSheetPlanH, pEntry->mSheetTop, scale, &w, &h);
+    UploadCarSheetPixels(gl, pEntry, pixels, w, h, scale, sheetT0, "built here");
+}
+
 // The car's sheet texture: built once per sprite (and rebuilt when the tier changes), at the size of the first car that
 // wears it. The burnt cars of one class share a sprite at different sizes: a sheet that followed them was built anew for
 // each of them in every frame. Null when the sprite cannot be read, and the caller falls back on the old plan path.
+//
+// Turn 922: the tier the camera asks for is not always the one the prepare worker built (it builds 2x and 4x with the
+// entry): the first time a car is seen close the demand jumps to 8x (10-26 ms of Lanczos) or 16x (59-78 ms), which
+// used to be built right here in the models pass — the stutter that stayed after turns 910/912. Now the wanted tier
+// is requested from the worker and the sprite keeps the sheet it has (one tier step softer) for the frames it takes
+// to build; only a sprite with no sheet at all is built here, and never above 4x.
 static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, float planH, float modelTop)
 {
     SpriteTex* pEntry = EnsureSpriteEntry(pKey, true);
@@ -7835,21 +7963,48 @@ static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, 
     }
     const int scale = pEntry->mScale > 0 ? pEntry->mScale : SpriteUpscale();
     const bool wanted = pEntry->mSheetId == 0 || pEntry->mSheetScale != scale || pEntry->mSheetStale;
-    // Turn 884: the sheet rebuild budget. Building a sheet is a Lanczos resample on the CPU, a texel upload and a
-    // mipmap pass — 1-7 ms at 2x/4x, tens of ms at 8x/16x — and several sprites can cross a tier in one frame (the
-    // camera moves towards a row of parked cars). The rebuilds of a frame are kept under REG2_3D_SHEETBUDGET ms
-    // (default 3, 0 = no budget); a rebuild past the budget waits for the next frame, the sheet keeps the texture it
-    // has for that frame (one tier step of softness) and the tier is retried next frame. The very first sheet of a
-    // sprite is always built, whatever the budget: the car would have nothing to draw.
-    const double sheetBudget = SheetBudgetMs();
-    if (wanted && pEntry->mSheetId != 0 && sheetBudget > 0.0 && sStatSheetMs >= sheetBudget)
+    if (!wanted)
     {
         return pEntry->mSheetId;
     }
-    if (wanted)
+    std::vector<unsigned int> pixels;
+    int w = 0, h = 0;
+    const double sheetT0 = NowMs();
+    // Turn 912: a sheet the prepare thread already resampled for this sprite, layout and scale is only uploaded.
+    if (TakePreparedSheet(pEntry->mKey, pEntry->mSheetPlanW, pEntry->mSheetPlanH, pEntry->mSheetTop, scale, &pixels, &w,
+                          &h))
     {
-        UploadCarSheet(gl, pEntry, scale);
+        UploadCarSheetPixels(gl, pEntry, pixels, w, h, scale, sheetT0, "prepared");
+        return pEntry->mSheetId;
     }
+    if (pEntry->mSheetId == 0)
+    {
+        // Nothing at the wanted tier yet. A lower tier the worker built (2x or 4x) goes up now and the wanted one is
+        // requested; with nothing prepared the sheet is built here, capped at 4x.
+        static const int kLowerTiers[2] = {4, 2};
+        for (int k = 0; k < 2; k++)
+        {
+            const int lower = kLowerTiers[k];
+            if (lower < scale &&
+                TakePreparedSheet(pEntry->mKey, pEntry->mSheetPlanW, pEntry->mSheetPlanH, pEntry->mSheetTop, lower,
+                                  &pixels, &w, &h))
+            {
+                UploadCarSheetPixels(gl, pEntry, pixels, w, h, lower, sheetT0, "prepared lower tier");
+                RequestSheet(*pEntry, scale);
+                return pEntry->mSheetId;
+            }
+        }
+        const int buildScale = scale > 4 ? 4 : scale;
+        BuildAndUploadCarSheet(gl, pEntry, buildScale);
+        if (scale > buildScale)
+        {
+            RequestSheet(*pEntry, scale);
+        }
+        return pEntry->mSheetId;
+    }
+    // A tier change (or a stale sheet) on a sprite that already has a sheet: the worker builds the wanted tier and
+    // the sprite keeps the texture it has until it arrives (the same picture one tier step softer for a few frames).
+    RequestSheet(*pEntry, scale);
     return pEntry->mSheetId;
 }
 
@@ -10338,6 +10493,7 @@ void Draw(const GLFuncs& gl)
         const bool depthDone = depthOnly;
         depthOnly = false;
         const Instance& instance = sInstances[order[n]];
+
         if (!shadowPass && !lampPass)
         {
             sStatInstances++;
@@ -11906,6 +12062,10 @@ void ResetLevel()
         sPreparedFlags.clear();
         sPreparedSheets.clear();
         sPreparedSheetOrder.clear();
+        sPreparedSheetBytes = 0;
+        // Turn 922: the sheet jobs and their dedupe tokens belong to the old level's entries too.
+        sSheetJobs.clear();
+        sSheetRequested.clear();
         sPrepareRequested.clear();
     }
     ClearCarShadows();

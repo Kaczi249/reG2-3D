@@ -2872,6 +2872,18 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   uploads them (glTexImage2D + mipmap, 0.2-0.3 ms). The prepared sheets live in a map keyed by the sprite beside the
   prepared entry (bounded to 48 keys, oldest dropped), so a pool car the view never draws cannot push the sheets out of
   the keys that are drawn; `REG2_3D_CARSHEETDBG=1` prints `[carsheet] build … (prepared)` for a taken sheet;
+- **the car sheet's higher tiers are built on the prepare thread too (turn 922)**
+  ([models3d_draw.cpp](../port/3D/models3d_draw.cpp) `RequestSheet` / `SheetPrepareJob`, `CarSheetTexture`): the entry
+  prepare only built 2x and 4x, so the **first time a car came close** the camera demand jumped to 8x or 16x and
+  `CarSheetTexture` built that sheet in the models pass — **8x 10-26 ms, 16x 59-78 ms of Lanczos in one frame** (the
+  stutter that stayed after turns 910/912, in the 3D view only, on both renderers: 3D is the only view that draws the
+  car models and their sheets). Now `CarSheetTexture` asks the worker for the wanted tier (`RequestSheet`, deduped per
+  sprite and tier, worker queue 12, served before un-seen entries) and the sprite keeps the sheet it already has — one
+  tier step softer — for the few frames the build takes. A sprite with no sheet at all takes a prepared lower tier
+  first, and only when nothing is prepared is it built in the frame, capped at 4x. `BuildAndUploadCarSheet` /
+  `UploadCarSheetPixels` split the old `UploadCarSheet`; the kept sheet pixels are bounded by bytes (96 MB) as well
+  as by keys (48). Measured (hidden walk, 2560×1440): models pass max 86 → 2.5 ms (OpenGL) and 1.6 ms (Vulkan); 8x and
+  16x sheets now log `(prepared)` at 0.00 ms in the frame;
 - **the far shadow map waits for the sun (turn 912)** ([frame3d.cpp](../port/3D/frame3d.cpp) `farSunMoved`,
   [vk3d.cpp](../port/3D/vk3d.cpp) `kFarSunLagNs`): the day clock moves the sun 0.5°/s (the 12-minute day), so the
   0.002 drift the far cascade is keyed by came up **about five times a second** — the whole 8192² far map (world plus
@@ -4958,7 +4970,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_SHADERCACHE=<0\|1>`, `REG2_3D_SHADERCACHE_DIR=<dir>` | turn 884: the compiled-shader binary cache (`glGetProgramBinary`/`glProgramBinary`, keyed on the sources + header + attribute bindings + driver strings); on by default, the folder is `SDL_GetPrefPath("reG2-3D","shadercache")`. `0` disables, the dir override moves it |
 | `REG2_3D_SHADERDBG=1` | turn 884: a `[shader] <tag>: compiled in X ms` / `binary cache hit, loaded in X ms` line per program, and the `[stream] prewarm` line |
 | `REG2_3D_PREWARM=<0\|1>` | turn 884: the shader prewarm (`PortStream3D::Prewarm` from `GLRenderer::BeginScene`: the 3D programs and the target are built on the game's first frame instead of the first 3D frame); default on, `0` disables |
-| `REG2_3D_SHEETBUDGET=<ms>` | turn 884: the per-frame budget of car-sheet rebuilds (Lanczos + upload + mipmaps, 1-7 ms each); a rebuild past the budget waits for the next frame, the sheet keeps its old texture (`0` = no budget; default 3) |
+| `REG2_3D_SHEETBUDGET=<ms>` | turn 884: the per-frame budget of car-sheet rebuilds (Lanczos + upload + mipmaps, 1-7 ms each); since turn 922 the rebuilds are requested from the prepare thread instead (the sheet keeps its old texture until the worker finishes), so this switch no longer gates anything |
 | `REG2_3D_ENVCUBE=<0\|1>` | turn 859: the environment cube map (`uEnvCube`, unit 14) in the GL world program (`REG2_GL_ENV_CUBE`) — the glossy tiles' sheen in `Shade` and the water's/puddles' sky reflection (`SceneWater`, `world_frag_main.glsl`). Default **1**; `0` returns the analytic sky reflection and drops the tile sheen. Read once, when the world program is built |
 | turn 859 — the mirror only when water is on screen, the lamp pool shadows ranked | **`PresentTpp`** (`frame3d.cpp`): (a) the water's planar mirror is rendered only while a water pixel is really on screen — `mirrorSeen = waterShowing || puddleSeen` with `waterShowing = WaterInView() && PortWorld3D::WaterVisible()`; `WaterInView` alone tests the frustum, so a canal behind a row of houses (`[waterdbg] water in view 1 showing 0` at the night street 90,96) used to cost a whole second scene (world + models + sprites) every frame with nothing sampling it (measured: `reflection` 0.8–5.0 → 0.02–0.03 ms of CPU, the frame's passes 10 → 4–5 ms, `present` 10–13 → 4–5 ms); (b) the strobe lamp shadow tiles (`REG2_3D_VKLAMPPERIOD`, default 4) are now **ranked** instead of walked in slot order — the due tiles nearest the character are walked every frame and the rest share the same `ceil(tracked / period)` budget by the frames they have already waited over the distance (`LampShadowTileCache::mFrame`, `[lampview] … drawn D skipped S deferred F budget B tracked T`), because on a slow frame (a shared machine: 17–20 fps) the old fixed order left a moving car's pool shadow up to 3 frames — ~200 ms — behind and then jumped it forward; a moved light's tile still goes at once |
 | `REG2_3D_SUNZ=<0..1>` | lowest sun height (sin of elevation), default **0,78** (turn 156; previously 0,35 — with a low sun the whole street lay in shadow and in top-down no shadow was visible); at 0,10 (old) at 18:00 the whole street lay in the buildings' shadow |
