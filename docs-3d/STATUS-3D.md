@@ -3179,3 +3179,46 @@ SWAT remap -1: outfit 0 → **0x800000bc** with `shirt 0.08 0.14 0.21 … vest 0
 0xb4 unchanged (sampled helmet, gear-dark goggles, vest-tone stripes). Hidden game 149 models / 794 174 tris / 0 failed.
 Still open: the chest star of the SWAT2 art, a `POLICE` text strip on the helmet, and gang palettes from the portraits
 (Zaibatsu, Russian, Yakuza, Redneck, Scientist, Hare Krishna).
+
+## Turn 960 — the shared lacquer of a car is lacquered on its own (the fixed part from the livery palettes)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `port/3D/car_livery.cpp`, `port/3D/car_livery.hpp`, `port/3D/models3d_draw.cpp`,
+  `tools/cars/car_livery_fixed.py`, `assets/atlases/car_livery_fixed.bin`
+- **Verified:** 77 sprites (one game start per sprite index, the dump matched to the style-file art by its pixel
+  hash): only sprites **4, 11, 46** changed — every other sprite's label / paint / detail map byte-identical;
+  detail 47 750 → 47 640; G4 Bank Van 4 590 → 560, Cop Car 11 838 → 699, SWAT Van 46 1 009 → 1 068; sheets of cars
+  4, 12, 52 re-dumped and looked at in the model viewer.
+
+**Problem.** "część aut ma wspólny lakier ... dopracuj cały algorytm, żeby samochód był pomalowany jednolicie a
+części wspólne lakieruj oddzielnie." The livery atlas shows that three cars have a part the livery never recolours:
+a palette entry holds the same colour in the sprite's own `sprites_2` palette and in the one `car_remaps_3` remap
+the game can paint that car with — the G4 Bank Van's grey panels (619 px), the Cop Car's white sheets (487), the SWAT
+Van's pale rails (1 203). Those are paint, not the livery's lacquer; the scan clustered them together with the
+livery paint (`Analyze` takes every paint-coloured pixel as a candidate), so they became part of the body's
+segments and the fixed part was painted in the livery's colour instead of its own.
+
+**Fix.**
+- `tools/cars/car_livery_fixed.py` → `assets/atlases/car_livery_fixed.bin` ("LVCM"): per sprite the fixed mask
+  (one byte a pixel, 255 = the pixel keeps its colour in every livery the car can get), straight from the style
+  file's sprite indices and palettes (`StyleArt.pixels` + `own_palette` / `remap_palette`): three sprites, 619 /
+  487 / 1 203 px. The index is matched by canvas size and the FNV-1a hash of the opaque mask, so the runtime needs
+  no sprite index. (The t943 `car_livery_common.*` mask derived from the atlas PNG also lists sprites 7, 18 and 60
+  with `commonPx > 0`; those are dark pockets the atlas backdrop's flood fill could not reach, not paint — the
+  palette comparison gives them 0.)
+- `models3d_draw.cpp`: `CarLiveryFixedTable` / `CarLiveryFixedMask` read the table once and hand the mask to
+  `PortCarLivery::Options::mFixedMask` in `BuildLiveryAnalysis`. **`REG2_3D_CARLIVFIXED=0`** turns it off (A/B);
+  `REG2_3D_CARLIVFIXEDDBG=1` logs the match.
+- `car_livery.cpp`, `Analyze`: a fixed pixel is never a body-paint candidate (`isFixed` in the candidate loop), so
+  the body's segments come from the livery pixels alone; the fixed paint pixels (class map material 0, opaque, not
+  the outline) then become a **lacquer segment of their own** — appended after the livery segments, colour = the
+  same HSV average the other segments take (circular mean hue, mean sat, mean val, `sat² + 0.01` weight over the
+  25..85 luminance percentile). With the segment a normal member of `mCount`, the labelling, the fills, the region
+  picks and the sheet's `ColourAt` all treat it like any other lacquer. A fixed pixel the class map calls glass,
+  chrome, a lamp or trim is a fitting and keeps its sprite art, like a stripe.
+- Segments: G4 Bank Van (120,145,169)(23,43,71) → (121,145,171)(22,42,71) + fixed (88,112,101); Cop Car
+  (136,148,163)(48,73,110) → (123,145,172)(22,43,78) + fixed (125,147,137); SWAT Van (121,138,160)(28,47,82)(64,86,73)
+  → (116,132,156)(24,42,82) + fixed (88,111,98). Model viewer: the SWAT Van's rails read green-grey on their own
+  lacquer over the pale body, the Cop Car's front panel takes the body's colour (the fixed white was winning the
+  front pick before), the G4 Bank Van's panels keep their grey.

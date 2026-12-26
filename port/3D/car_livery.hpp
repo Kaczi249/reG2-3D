@@ -65,6 +65,12 @@ struct Options
     int mRimColumns = 0;
     // AnalyzeCarSpritePaint's class map (R glass, G paint, B material class * 36, A opaque), or null.
     const unsigned int* mClassMap = nullptr;
+    // Turn 960: the sprite's fixed (shared) part — one byte per source pixel, 255 where the pixel keeps its
+    // colour in every livery variant of the car (the palette entry is the same in the sprite's own palette and in
+    // every remap palette the car can be painted with: tools/cars/car_livery_fixed.py). Those pixels are not the
+    // livery's paint: the body segments ignore them and they become a lacquer segment of their own. Null on a
+    // sprite without a fixed part.
+    const unsigned char* mFixedMask = nullptr;
     // The old single paint colour (0..1, already shaded) — kept as the caller's fallback when no segment is found.
     float mFallback[3] = {0.0f, 0.0f, 0.0f};
 };

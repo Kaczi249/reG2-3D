@@ -9382,6 +9382,20 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   and nothing else; segment colours unchanged. Soft-tops: Beamer 5 80 → 33, Minx 12 121 → 46, Morton 34 158 → 152,
   Maurice 35 132 → 121, Arachnid 38 88 → 47, T-Rex 51 43 → 24.
 
+### Turn 960 — the shared lacquer of a car (car_livery.cpp, models3d_draw.cpp, tools/cars/car_livery_fixed.py)
+
+- three cars' sprites have a part the livery never recolours: a palette entry holds the same colour in the sprite's
+  own `sprites_2` palette and in the one `car_remaps_3` remap the car can be painted with — the G4 Bank Van's grey
+  panels (sprite 4, 619 px), the Cop Car's white sheets (sprite 11, 487), the SWAT Van's pale rails (sprite 46,
+  1 203). `tools/cars/car_livery_fixed.py` writes them to **`assets/atlases/car_livery_fixed.bin`** ("LVCM": per
+  entry w, h, FNV-1a 64 of the opaque mask, offset, length; blob of 255 = fixed). `BuildLiveryAnalysis` matches the
+  sprite by size + that hash and passes `Options::mFixedMask`.
+- `Analyze`: a fixed pixel is no body-paint candidate (the body's segments come from the livery pixels alone) and
+  the fixed paint pixels become a lacquer segment of their own (HSV average like the other segments); a fixed pixel
+  the class map reads as glass / chrome / lamp / trim stays sprite art. Measured (77 sprites): only 4, 11, 46
+  change, detail 47 750 → 47 640.
+- switches: **`REG2_3D_CARLIVFIXED=0`** (A/B, no fixed segment), `REG2_3D_CARLIVFIXEDDBG=1` (logs the mask match).
+
 ### Turn 885 — hair: the crown rows, the receded corner, the mop's fringe, the ponytail
 
 - **`hair_cap()` row heights** take an ease `ty = 1 − (1 − t)^1.25` (`kk` keeps its `t^1.4`): the cranium's last

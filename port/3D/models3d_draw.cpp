@@ -6173,6 +6173,128 @@ static int CarTextureTier(const SpriteTex& entry, float exact)
     return tier;
 }
 
+// Turn 960: the car livery's fixed (shared) part — the sprite pixels whose colour is the same in the sprite's own
+// palette and in every remap palette the car can be painted with (tools/cars/car_livery_fixed.py ->
+// assets/atlases/car_livery_fixed.bin): the G4 Bank Van's grey panels, the Cop Car's white sheets, the SWAT
+// Van's pale bodywork. PortCarLivery::Analyze must not paint that part with the livery's lacquer; it gets a
+// lacquer segment of its own. The table is read once and matched by the canvas size and the hash of the opaque
+// mask (FNV-1a 64, one byte a pixel), so no sprite index is needed.
+struct CarLiveryFixedEntry
+{
+    int mW;
+    int mH;
+    unsigned long long mHash;
+    std::vector<unsigned char> mMask;
+};
+
+static unsigned long long CarLiveryOpaqueHash(const unsigned int* pPixels, int w, int h)
+{
+    unsigned long long hash = 14695981039346656037ULL;
+    for (int i = 0; i < w * h; i++)
+    {
+        hash ^= static_cast<unsigned long long>(((pPixels[i] >> 24) & 255u) >= 102u ? 1u : 0u);
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static const std::vector<CarLiveryFixedEntry>& CarLiveryFixedTable()
+{
+    static const std::vector<CarLiveryFixedEntry> sTable = [] {
+        std::vector<CarLiveryFixedEntry> table;
+        const char* pAddons = PortModels3D::AddonsDirectory();
+        char path[1024];
+        if (pAddons && pAddons[0])
+        {
+            snprintf(path, sizeof(path), "%s/atlases/car_livery_fixed.bin", pAddons);
+        }
+        else
+        {
+            snprintf(path, sizeof(path), "./addons/atlases/car_livery_fixed.bin");
+        }
+        std::vector<unsigned char> bytes;
+        if (FILE* pFile = fopen(path, "rb"))
+        {
+            fseek(pFile, 0, SEEK_END);
+            const long size = ftell(pFile);
+            fseek(pFile, 0, SEEK_SET);
+            if (size > 0)
+            {
+                bytes.resize(static_cast<size_t>(size));
+                if (fread(&bytes[0], 1, bytes.size(), pFile) != bytes.size())
+                {
+                    bytes.clear();
+                }
+            }
+            fclose(pFile);
+        }
+        if (bytes.size() < 8 || memcmp(&bytes[0], "LVCM", 4) != 0)
+        {
+            return table;
+        }
+        unsigned int count = 0;
+        memcpy(&count, &bytes[4], 4);
+        if (8 + static_cast<size_t>(count) * 24 > bytes.size())
+        {
+            return table;
+        }
+        for (unsigned int i = 0; i < count; i++)
+        {
+            const unsigned char* pRec = &bytes[8 + static_cast<size_t>(i) * 24];
+            CarLiveryFixedEntry entry;
+            unsigned int off = 0, len = 0;
+            memcpy(&entry.mW, pRec + 0, 4);
+            memcpy(&entry.mH, pRec + 4, 4);
+            memcpy(&entry.mHash, pRec + 8, 8);
+            memcpy(&off, pRec + 16, 4);
+            memcpy(&len, pRec + 20, 4);
+            if (entry.mW <= 0 || entry.mH <= 0 || static_cast<size_t>(entry.mW) * entry.mH != len ||
+                static_cast<size_t>(off) + len > bytes.size())
+            {
+                continue;
+            }
+            entry.mMask.assign(bytes.begin() + off, bytes.begin() + off + len);
+            table.push_back(std::move(entry));
+        }
+        return table;
+    }();
+    return sTable;
+}
+
+static bool CarLiveryFixedOn()
+{
+    static const bool sOn = [] {
+        const char* pText = getenv("REG2_3D_CARLIVFIXED");
+        return !(pText && pText[0] == '0');
+    }();
+    return sOn;
+}
+
+// The fixed mask of one sprite, or null when the sprite has no fixed part (or the table is not there).
+static const unsigned char* CarLiveryFixedMask(const unsigned int* pPixels, int w, int h)
+{
+    if (!CarLiveryFixedOn() || !pPixels)
+    {
+        return nullptr;
+    }
+    const unsigned long long hash = CarLiveryOpaqueHash(pPixels, w, h);
+    const std::vector<CarLiveryFixedEntry>& table = CarLiveryFixedTable();
+    for (size_t i = 0; i < table.size(); i++)
+    {
+        if (table[i].mW == w && table[i].mH == h && table[i].mHash == hash)
+        {
+            if (getenv("REG2_3D_CARLIVFIXEDDBG"))
+            {
+                fprintf(stderr, "[carliveryfixed] %dx%d sprite matches entry %zu (%d fixed px)\n", w, h, i,
+                        static_cast<int>(std::count_if(table[i].mMask.begin(), table[i].mMask.end(),
+                                                       [](unsigned char v) { return v != 0; })));
+            }
+            return &table[i].mMask[0];
+        }
+    }
+    return nullptr;
+}
+
 // The runtime livery scan (car_livery.hpp) beside the paint analysis: the sprite's livery segments and the
 // paint/detail map the car sheet lacquers from. Built once per car sprite, after the class map and the rim band
 // are measured; a sprite with no recoverable segment keeps the old single-colour sheet path.
@@ -6186,6 +6308,7 @@ static void BuildLiveryAnalysis(SpriteTex* pEntry)
     options.mShade = CarPaintShade();
     options.mRimColumns = pEntry->mRimColumns;
     options.mClassMap = pEntry->mClassSource.size() == pEntry->mSource.size() ? pEntry->mClassSource.data() : nullptr;
+    options.mFixedMask = CarLiveryFixedMask(pEntry->mSource.data(), pEntry->mSourceW, pEntry->mSourceH);
     for (int c = 0; c < 3; c++)
     {
         options.mFallback[c] = pEntry->mPaintColour[c];

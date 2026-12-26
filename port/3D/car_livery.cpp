@@ -494,6 +494,11 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         const unsigned int id = MaterialIdOf(options.mClassMap[at]);
         return id == 5 || id == 6 || id == 7;
     };
+    // Turn 960: the car's shared part — a pixel whose colour the livery never changes (the palettes of all its
+    // variants agree there; Options::mFixedMask). Such a pixel is not livery paint.
+    const auto isFixed = [&](size_t at) -> bool {
+        return options.mFixedMask != nullptr && options.mFixedMask[at] != 0;
+    };
     const auto isClassGlass = [&](size_t at) -> bool {
         if (!options.mClassMap)
         {
@@ -559,7 +564,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         {
             const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
             const unsigned int texel = pixels[at];
-            if (!IsOpaque(texel) || edge[at])
+            if (!IsOpaque(texel) || edge[at] || isFixed(at))
             {
                 continue;
             }
@@ -974,7 +979,7 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         return true;
     }
 
-    const int segmentCount = static_cast<int>(kept.size());
+    int segmentCount = static_cast<int>(kept.size());
     out.mCount = segmentCount;
     for (int s = 0; s < segmentCount; s++)
     {
@@ -989,6 +994,80 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         segment.mColour[1] = std::min(1.0f, g * options.mShade);
         segment.mColour[2] = std::min(1.0f, b * options.mShade);
         segment.mShare = 0.0f;
+    }
+    // Turn 960: the car's shared lacquer. Some sprites have a part the livery never recolours — the G4 Bank Van's
+    // grey panels, the Cop Car's white sheets, the SWAT Van's pale bodywork (Options::mFixedMask, measured from
+    // the style file's palettes: tools/cars/car_livery_fixed.py). Those pixels are not the livery's paint: they
+    // never entered the clustering above, so it is the livery pixels alone that set the body colours, and the
+    // fixed part becomes a lacquer segment of its own, flat, in the colour averaged from its own paint pixels —
+    // never mixed with the body's lacquer ("części wspólne lakieruj oddzielnie"). A fixed pixel the class map
+    // reads as glass, chrome, a lamp or trim is a fitting and stays detail art, like a stripe.
+    if (options.mFixedMask && segmentCount < kMaxSegments)
+    {
+        std::vector<size_t> fixedMembers;
+        std::vector<float> fixedLums;
+        fixedMembers.reserve(count / 8);
+        fixedLums.reserve(count / 8);
+        for (size_t at = 0; at < count; at++)
+        {
+            if (options.mFixedMask[at] == 0 || !IsOpaque(pixels[at]) || edge[at])
+            {
+                continue;
+            }
+            if (options.mClassMap && MaterialIdOf(options.mClassMap[at]) != 0)
+            {
+                continue;
+            }
+            fixedMembers.push_back(at);
+            fixedLums.push_back(
+                Luma(Channel01(pixels[at], 0), Channel01(pixels[at], 1), Channel01(pixels[at], 2)));
+        }
+        if (fixedMembers.size() >= 24)
+        {
+            std::sort(fixedLums.begin(), fixedLums.end());
+            const float trimLo = fixedLums[fixedLums.size() * 25 / 100];
+            const float trimHi = fixedLums[fixedLums.size() * 85 / 100];
+            float hueX = 0.0f, hueY = 0.0f, satSum = 0.0f, valSum = 0.0f, wSum = 0.0f;
+            for (int pass = 0; pass < 2 && wSum <= 0.0f; pass++)
+            {
+                for (size_t m = 0; m < fixedMembers.size(); m++)
+                {
+                    const unsigned int p = pixels[fixedMembers[m]];
+                    const float lum = Luma(Channel01(p, 0), Channel01(p, 1), Channel01(p, 2));
+                    if (pass == 0 && (lum < trimLo || lum > trimHi))
+                    {
+                        continue;
+                    }
+                    const Sample sm = MakeSample(Channel01(p, 0), Channel01(p, 1), Channel01(p, 2));
+                    const float wgt = sm.mSat * sm.mSat + 0.01f;
+                    hueX += std::cos(sm.mHue) * wgt;
+                    hueY += std::sin(sm.mHue) * wgt;
+                    satSum += sm.mSat * wgt;
+                    valSum += sm.mVal * wgt;
+                    wSum += wgt;
+                }
+            }
+            if (wSum > 0.0f)
+            {
+                float hue = std::atan2(hueY, hueX);
+                if (hue < 0.0f)
+                {
+                    hue += 6.283185307f;
+                }
+                float raw[3] = {0.0f, 0.0f, 0.0f};
+                HsvToRgb(hue, satSum / wSum, valSum / wSum, raw);
+                Segment& fixed = out.mSegments[segmentCount];
+                fixed.mRaw[0] = raw[0];
+                fixed.mRaw[1] = raw[1];
+                fixed.mRaw[2] = raw[2];
+                fixed.mColour[0] = std::min(1.0f, raw[0] * options.mShade);
+                fixed.mColour[1] = std::min(1.0f, raw[1] * options.mShade);
+                fixed.mColour[2] = std::min(1.0f, raw[2] * options.mShade);
+                fixed.mShare = 0.0f;
+                segmentCount++;
+                out.mCount = segmentCount;
+            }
+        }
     }
     if (getenv("REG2_3D_CARSEGDBG"))
     {
