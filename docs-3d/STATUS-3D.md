@@ -1805,3 +1805,39 @@ the liner drum; the floor is only seen through the doorway and nothing else in t
 **Measured.** `--overlaps` **7 → 4** (026 3 gone; 072 1, 073 1, 074 2 — the wrecks — left), `--intersect` stays 0,
 the 11 box-bodied models rebuilt (023/024/025/026/027/059/060/067/068/085/086) do not move a single other number
 (plan 0.9574, `--insides` 0.820, fleet 545 902 tri).
+
+## Turn 910 — micro-stutters: the first sight of a car sprite paid its whole entry in one frame (analysis, livery, sheet), and a flushed log line cost 6.3 ms
+
+- **Date:** 2026-12-26
+- **Area:** renderer
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/frame3d.cpp`, `port/src/frame_loop.cpp`, `Source/Game.cpp`, `docs-3d/README-3D.md`
+- **Verified:** hidden TPP tour (walk 10 s, turn, walk 6 s, teleport 84.5,243.4, walk 8 s; 2560×1440, OPENGL, 144 Hz): frames over 9 ms **41 → 3** in the walk-only run (2 225 frames, median 6.94 ms) and 7 in the 6 273-frame tour incl. the level load, the teleport and the screenshot; `[paintprof]` 2.4-5.2 → 1.4-3.2 ms (matmap 2.6-4.1 → 1.0-1.4); `[pedlook]` 6.3 ms → 0; clean exit after the API's `quit`
+
+**Problem.** The user reported micro-stutters in play (144 fps, vsync). `REG2_3D_FRAMELOG` + the new per-frame spike lines
+(under `REG2_3D_PROF`: `[loop-spike]` from `frame_loop.cpp`, `[gameprof-spike]` from `Game.cpp`) found two kinds of slow
+frame, both 10-24 ms against the 6.94 ms refresh: (a) the first time the 3D view **draws a car sprite variant** (a car
+model and its paint remap — traffic brings new ones all the time: 38 in a 14 s walk) — `EnsureSpriteEntry` runs
+`AnalyzeCarSpritePaint` (2.4-5.2 ms, `BuildCarMaterialMap` 2.6-4.1 of it: ~350k `expf` in its bilateral passes),
+`BuildLiveryAnalysis` (1.5-3.5 ms — and on pedestrian/prop sprites, which never read it, 1.5-3.5 ms of nothing) and the
+strips, in the 2D sprite draw (the `map` phase of `Game::Draw`); the same frame's models pass adds the sheet's first
+`BuildCarSheet` (1-2 ms at 2x, 4-6 ms at 4x); (b) `LogLine`'s `fputs` + `fflush` to `reG2-3d.log` on this checkout's NTFS
+disk: **6.3 ms** per flushed line, and the new-ped-look line lands in the frame that draws the body first (`[pedlook]`
+6.30 ms = `[pedlook3] logline 6.30 ms`, insert 0.00).
+
+**Fix.** `models3d_draw.cpp`: `BuildSpriteEntry` factored out of `EnsureSpriteEntry` (pure: pixels → rect, analysis,
+strips, livery); a prepare thread (`PrepareWorkerMain`, queue of pixel copies — the game's sprite loader stays on the
+main thread) builds the entry, `EnsureSpriteEntry` takes it (`TakePrepared`, including the billboard→car-plan upgrade
+path) or builds on the spot as before; the sweep `PrepareCarSprites` in `frame3d.cpp` (`PresentTpp`, before `BakeWorld`)
+queues the car pool's sprites; `ResetLevel` clears queued/prepared entries by generation; `BuildLiveryAnalysis` only for
+`carPaint`; `BuildCarMaterialMap`'s bilateral colour weight is `CarBilateralWeightLut()` (the same `expf` by the integer
+squared distance of two 8-bit colours). `frame3d.cpp`: `LogLine` queues the formatted line for a writer thread (stderr
+unchanged; thread and state joined/leaked at exit — a detached thread still touching destroyed statics hung `quit`).
+`frame_loop.cpp` / `Game.cpp`: the per-frame spike lines under `REG2_3D_PROF`.
+
+**Measured.** Walk-only 14 s (2 225 frames): frames > 9 ms 41 → **3** (level load + 2 first car-sheet builds); the full
+tour incl. teleport (6 273 frames): 7 (level load, 3 small, the teleport's new district 34+12 ms, the screenshot's
+249 ms). Paint analysis 2.4-5.2 → 1.4-3.2 ms (`kmeans 0.2-0.3, matmap 1.0-1.4, class+roof 0.15, parts 0.1-0.3, shade
+0.2-0.4`); the prepare thread does ~2.5 ms per car (87 entries in 14 s), the pool's cars finish during the level bake.
+Ped look line no longer in the frame. Not fixed in this turn: a car's **first sheet build at tier 4** (4-6 ms, e.g. a
+new colour appearing close, or a teleport) — prebuilding the sheets in the prepare thread was tried and reverted (14 ms
+of sheet builds per car stalled the worker: 47 → 52 spikes). A/B: screenshot at 2560×1440 renders the scene unchanged.

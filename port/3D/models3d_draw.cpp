@@ -17,15 +17,20 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <ctime>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <deque>
 #include <map>
+#include <mutex>
 #include <numeric>
 #include <string>
+#include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace PortModels3DDraw
@@ -4150,6 +4155,22 @@ struct CarMaterialMap
     bool mCanopy = false;
 };
 
+// The bilateral neighbour weight of two 8-bit colours, by their squared distance: the same expf the analysed
+// sprite used, one table for all sprites (3*255^2 entries, built on first use).
+static const float* CarBilateralWeightLut()
+{
+    static const std::vector<float> sLut = [] {
+        const float sigma2 = 2.0f * 0.16f * 0.16f;
+        std::vector<float> lut(3 * 255 * 255 + 1);
+        for (size_t d = 0; d < lut.size(); d++)
+        {
+            lut[d] = expf(-(static_cast<float>(d) / 65025.0f) / sigma2);
+        }
+        return lut;
+    }();
+    return sLut.data();
+}
+
 static float CarMatProb(const CarMaterialMap& map, int material, size_t at)
 {
     return map.mProb[at * kCarMatCount + static_cast<size_t>(material)];
@@ -4697,7 +4718,11 @@ static void BuildCarMaterialMap(const std::vector<unsigned int>& pixels, int w, 
     }
     std::vector<float> prob = data;
     std::vector<float> num(count * kCarMatCount, 0.0f), den(count, 0.0f);
-    const float sigma2 = 2.0f * 0.16f * 0.16f;
+    // Turn 910: the bilateral vote's colour weight is expf(-(dr^2+dg^2+db^2)/sigma2) over two 8-bit pixels — an
+    // exact integer squared distance of at most 3*255^2 — and it was most of the per-sprite analysis: a few hundred
+    // thousand expf calls, 2-4 ms for one car, a dropped frame the first time a car colour is drawn. One table of
+    // the same values, indexed by the distance, replaces every call.
+    const float* const colourLut = CarBilateralWeightLut();
     const float spatial2 = 2.0f * 1.15f * 1.15f;
     for (int iteration = 0; iteration < 4; iteration++)
     {
@@ -4736,10 +4761,12 @@ static void BuildCarMaterialMap(const std::vector<unsigned int>& pixels, int w, 
                         {
                             continue;
                         }
-                        const float dr = PixelR(pixels[at]) - PixelR(pixels[nat]);
-                        const float dg = PixelG(pixels[at]) - PixelG(pixels[nat]);
-                        const float db = PixelB(pixels[at]) - PixelB(pixels[nat]);
-                        const float wgt = spatial * expf(-(dr * dr + dg * dg + db * db) / sigma2);
+                        const int dr = static_cast<int>(pixels[at] & 0xFFu) - static_cast<int>(pixels[nat] & 0xFFu);
+                        const int dg = static_cast<int>((pixels[at] >> 8) & 0xFFu) -
+                                       static_cast<int>((pixels[nat] >> 8) & 0xFFu);
+                        const int db = static_cast<int>((pixels[at] >> 16) & 0xFFu) -
+                                       static_cast<int>((pixels[nat] >> 16) & 0xFFu);
+                        const float wgt = spatial * colourLut[static_cast<size_t>(dr * dr + dg * dg + db * db)];
                         den[at] += wgt;
                         for (int k = 0; k < kCarMatCount; k++)
                         {
@@ -6178,6 +6205,258 @@ static void BuildLiveryAnalysis(SpriteTex* pEntry)
     }
 }
 
+// Turn 910: builds one sprite's cache entry from the pixels the game's loader handed over — the opaque rectangle,
+// the paint analysis of a car (lacquer, class map, roof and part colours), the rim and end strips and the livery
+// scan. It makes no GL call and touches no main-thread state, so the prepare thread below runs it ahead of the
+// draw: the first frame a car colour is drawn then only uploads what is already there.
+static void BuildSpriteEntry(const void* pKey, bool carPaint, int width, int height,
+                             std::vector<unsigned int> pixels, SpriteTex* pOut)
+{
+    SpriteTex entry;
+    entry.mKey = pKey;
+    entry.mId = 0;
+    entry.mCrispId = 0;
+    entry.mRimId = 0;
+    entry.mEndId = 0;
+    entry.mClassId = 0;
+    entry.mScale = 0;
+    entry.mRimW = 0;
+    entry.mEndH = 0;
+    entry.mSourceW = width;
+    entry.mSourceH = height;
+    entry.mSource = std::move(pixels);
+    entry.mPaintDone = false;
+    entry.mNeedsUpload = false;
+    entry.mPaintColour[0] = entry.mPaintColour[1] = entry.mPaintColour[2] = 0.0f;
+    entry.mRoofColour[0] = entry.mRoofColour[1] = entry.mRoofColour[2] = 0.0f;
+    memset(entry.mPartColour, 0, sizeof(entry.mPartColour));
+    memset(entry.mPartHas, 0, sizeof(entry.mPartHas));
+    entry.mSheetId = 0;
+    entry.mSheetScale = 0;
+    entry.mSheetStale = false;
+    entry.mSheetPlanW = entry.mSheetPlanH = entry.mSheetTop = 0.0f;
+    if (carPaint)
+    {
+        entry.mPaintSource = entry.mSource;
+        float paint[3];
+        CarPartColours parts;
+        if (AnalyzeCarSpritePaint(entry.mPaintSource, entry.mSourceW, entry.mSourceH, paint, &entry.mClassSource,
+                                  entry.mRoofColour, &parts))
+        {
+            memcpy(entry.mPaintColour, paint, sizeof(paint));
+            memcpy(entry.mPartColour, parts.mColour, sizeof(entry.mPartColour));
+            memcpy(entry.mPartHas, parts.mHas, sizeof(entry.mPartHas));
+            entry.mPaintDone = true;
+        }
+        else
+        {
+            entry.mPaintSource.clear();
+        }
+    }
+    // The sprite's own opaque rectangle, from its pixels: the art sits inside the canvas with a margin, and the
+    // outer ring of a car sprite is the dark outline — inset it a little so it does not smear onto a flank.
+    int minX = width, minY = height, maxX = -1, maxY = -1;
+    for (int y = 0; y < height; y++)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            if ((entry.mSource[static_cast<size_t>(y) * static_cast<size_t>(width) + x] >> 24) == 0u)
+            {
+                continue;
+            }
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+    }
+    if (maxX < minX || maxY < minY)
+    {
+        minX = 0;
+        minY = 0;
+        maxX = width - 1;
+        maxY = height - 1;
+    }
+    // The sprite pages are authored at twice the game's sprite pixels; 0.75 of a game pixel is the same inset there
+    // as 1.5 in the authoring page the tools measured from.
+    const float inset = 0.75f;
+    const float spanX = static_cast<float>(maxX - minX) - inset * 2.0f;
+    const float spanY = static_cast<float>(maxY - minY) - inset * 2.0f;
+    entry.mRect[0] = (static_cast<float>(minX) + inset) / static_cast<float>(width);
+    entry.mRect[1] = (static_cast<float>(minY) + inset) / static_cast<float>(height);
+    entry.mRect[2] = spanX / static_cast<float>(width);
+    entry.mRect[3] = spanY / static_cast<float>(height);
+    entry.mTexel[0] = 1.0f / static_cast<float>(width);
+    entry.mTexel[1] = 1.0f / static_cast<float>(height);
+    // The band's size comes from the sprite's own pixels (BandSize): the strip is as wide as the band the
+    // measure is sure about, so no band is stretched over a fixed 16 columns.
+    entry.mRimColumns = 0;
+    entry.mEndRear = 0;
+    entry.mEndFront = 0;
+    const std::vector<unsigned int>& bandPixels =
+        entry.mPaintDone && !entry.mPaintSource.empty() ? entry.mPaintSource : entry.mSource;
+    {
+        int rimW = 0, rimColumns = 0;
+        entry.mRimSource = BuildRimStrip(bandPixels.data(), entry.mSourceW, entry.mSourceH, &rimW, &rimColumns);
+        entry.mRimW = rimW;
+        entry.mRimColumns = rimColumns;
+    }
+    {
+        int endH = 0, endRear = 0, endFront = 0;
+        entry.mEndSource = BuildEndStrip(bandPixels.data(), entry.mSourceW, entry.mSourceH, &endH, &endRear,
+                                        &endFront);
+        entry.mEndH = endH;
+        entry.mEndRear = endRear;
+        entry.mEndFront = endFront;
+    }
+    // Turn 910: the livery scan is the car sheet's (BuildCarSheet reads mLivery); a pedestrian's or a prop's sprite
+    // never reaches it, and on them it was 1.5-3.5 ms of a first sight spent on nothing.
+    if (carPaint)
+    {
+        BuildLiveryAnalysis(&entry);
+    }
+    *pOut = std::move(entry);
+}
+
+// ---- turn 910: the sprite prepare thread ---------------------------------------------------------------
+// The first time a car sprite variant (a model and its paint remap) is drawn, the frame used to pay the whole
+// entry: 2.4-5.2 ms of paint analysis, livery scan and strips — more than half a 144 Hz frame, so the frame missed
+// its refresh every time traffic brought a colour the session had not seen (measured: [sprite-spike] 3.4-9.7 ms,
+// a 10-24 ms frame). A worker thread now builds the entry instead, from a pixel copy the main thread hands it, and
+// EnsureSpriteEntry takes the finished entry without any analysis. The sweep in frame3d.cpp (PrepareCarSprites)
+// queues the cars of the level's pool — a car the traffic system spawns off screen is prepared before it enters
+// the view. A sprite nothing prepared is still built on the spot, exactly as before.
+struct SpritePrepareJob
+{
+    const void* mKey;
+    int mW, mH;
+    bool mCarPaint;
+    unsigned int mGeneration;
+    std::vector<unsigned int> mPixels;
+};
+const size_t kPrepareCap = 64; // waiting + finished entries kept ahead of the draw
+std::mutex sPrepareMutex;
+std::condition_variable sPrepareSignal;
+std::deque<SpritePrepareJob> sPrepareQueue;
+std::unordered_map<const void*, SpriteTex> sPreparedEntries;
+std::unordered_map<const void*, bool> sPreparedFlags; // the carPaint each prepared entry was built for
+std::unordered_set<const void*> sPrepareRequested;
+unsigned int sPrepareGeneration;
+bool sPrepareStarted;
+bool sPrepareStopping;
+std::thread sPrepareThread;
+
+// Turn 910: the worker is joined at a clean exit. A detached thread still using these statics while exit() tears them
+// down hung the process after the API's quit.
+struct PrepareStop
+{
+    ~PrepareStop()
+    {
+        {
+            std::lock_guard<std::mutex> lock(sPrepareMutex);
+            if (!sPrepareStarted)
+            {
+                return;
+            }
+            sPrepareStopping = true;
+        }
+        sPrepareSignal.notify_all();
+        if (sPrepareThread.joinable())
+        {
+            sPrepareThread.join();
+        }
+    }
+};
+PrepareStop sPrepareStop;
+
+void PrepareWorkerMain()
+{
+    for (;;)
+    {
+        SpritePrepareJob job;
+        {
+            std::unique_lock<std::mutex> lock(sPrepareMutex);
+            sPrepareSignal.wait(lock, [] { return !sPrepareQueue.empty() || sPrepareStopping; });
+            if (sPrepareStopping)
+            {
+                return;
+            }
+            job = std::move(sPrepareQueue.front());
+            sPrepareQueue.pop_front();
+        }
+        SpriteTex entry;
+        BuildSpriteEntry(job.mKey, job.mCarPaint, job.mW, job.mH, std::move(job.mPixels), &entry);
+        std::lock_guard<std::mutex> lock(sPrepareMutex);
+        if (job.mGeneration == sPrepareGeneration)
+        {
+            sPreparedEntries[job.mKey] = std::move(entry);
+            sPreparedFlags[job.mKey] = job.mCarPaint;
+        }
+    }
+}
+
+static bool TakePrepared(const void* pKey, bool carPaint, SpriteTex* pOut)
+{
+    std::lock_guard<std::mutex> lock(sPrepareMutex);
+    const auto it = sPreparedEntries.find(pKey);
+    if (it == sPreparedEntries.end())
+    {
+        return false;
+    }
+    if (sPreparedFlags[pKey] != carPaint)
+    {
+        // Built for the other kind of use (a billboard first, a car plan later): drop it and let the caller build.
+        sPreparedEntries.erase(it);
+        sPreparedFlags.erase(pKey);
+        return false;
+    }
+    *pOut = std::move(it->second);
+    sPreparedEntries.erase(it);
+    sPreparedFlags.erase(pKey);
+    return true;
+}
+
+void RequestPrepare(const void* pKey, bool carPaint)
+{
+    if (!pKey || !sSpriteLoader || sSpriteIndex.find(pKey) != sSpriteIndex.end())
+    {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(sPrepareMutex);
+        if (sPrepareRequested.find(pKey) != sPrepareRequested.end() ||
+            sPrepareQueue.size() + sPreparedEntries.size() >= kPrepareCap)
+        {
+            return;
+        }
+    }
+    // The game's sprite pixels are read here, on the main thread the loader belongs to; the worker gets its own copy.
+    SpriteSource source;
+    if (!sSpriteLoader(pKey, &source) || !source.mPixels || source.mWidth <= 0 || source.mHeight <= 0)
+    {
+        return;
+    }
+    SpritePrepareJob job;
+    job.mKey = pKey;
+    job.mW = source.mWidth;
+    job.mH = source.mHeight;
+    job.mCarPaint = carPaint;
+    job.mPixels.assign(source.mPixels,
+                       source.mPixels + static_cast<size_t>(source.mWidth) * static_cast<size_t>(source.mHeight));
+    {
+        std::lock_guard<std::mutex> lock(sPrepareMutex);
+        if (!sPrepareStarted)
+        {
+            sPrepareStarted = true;
+            sPrepareThread = std::thread(PrepareWorkerMain);
+        }
+        sPrepareRequested.insert(pKey);
+        job.mGeneration = sPrepareGeneration;
+        sPrepareQueue.push_back(std::move(job));
+    }
+    sPrepareSignal.notify_one();
+}
+
 // The sprite cache entry for a key, created (source pixels, opaque rectangle, rim/end strips) but NOT uploaded:
 // the draw loop chooses one texture tier per sprite per frame from all the cars wearing it, then uploads once.
 // Returns the entry even when the loader failed (mSource empty) so a bad key is not retried every frame.
@@ -6190,6 +6469,30 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         // stay one per sprite.
         if (carPaint && !pExisting->mPaintDone)
         {
+            SpriteTex prepared;
+            if (TakePrepared(pKey, true, &prepared) && prepared.mPaintDone)
+            {
+                // Turn 910: the prepare thread built the car's analysis while the sprite was still only a billboard
+                // (the view change's card): take it rather than analyse the sprite again on this frame.
+                pExisting->mPaintDone = true;
+                pExisting->mSheetStale = true;
+                pExisting->mPaintSource = std::move(prepared.mPaintSource);
+                pExisting->mClassSource = std::move(prepared.mClassSource);
+                memcpy(pExisting->mPaintColour, prepared.mPaintColour, sizeof(prepared.mPaintColour));
+                memcpy(pExisting->mRoofColour, prepared.mRoofColour, sizeof(prepared.mRoofColour));
+                memcpy(pExisting->mPartColour, prepared.mPartColour, sizeof(prepared.mPartColour));
+                memcpy(pExisting->mPartHas, prepared.mPartHas, sizeof(prepared.mPartHas));
+                pExisting->mRimSource = std::move(prepared.mRimSource);
+                pExisting->mRimW = prepared.mRimW;
+                pExisting->mRimColumns = prepared.mRimColumns;
+                pExisting->mEndSource = std::move(prepared.mEndSource);
+                pExisting->mEndH = prepared.mEndH;
+                pExisting->mEndRear = prepared.mEndRear;
+                pExisting->mEndFront = prepared.mEndFront;
+                pExisting->mLivery = std::move(prepared.mLivery);
+                pExisting->mNeedsUpload = true;
+                return pExisting;
+            }
             pExisting->mPaintDone = true;
             pExisting->mSheetStale = true;
             pExisting->mPaintSource = pExisting->mSource;
@@ -6221,6 +6524,14 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
             }
         }
         return pExisting;
+    }
+    if (SpriteTex prepared; TakePrepared(pKey, carPaint, &prepared))
+    {
+        // Turn 910: an entry the prepare thread built ahead of the draw is taken as it is — the frame that meets a
+        // new car colour pays no analysis.
+        sSpriteTextures.push_back(std::move(prepared));
+        sSpriteIndex[pKey] = static_cast<int>(sSpriteTextures.size()) - 1;
+        return &sSpriteTextures.back();
     }
     SpriteSource source;
     // The key that reaches the loader from the draw loop has to be the same kind of object the billboard path hands it
@@ -6263,107 +6574,14 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         return &sSpriteTextures.back();
     }
     SpriteTex entry;
-    entry.mKey = pKey;
-    entry.mId = 0;
-    entry.mCrispId = 0;
-    entry.mRimId = 0;
-    entry.mEndId = 0;
-    entry.mClassId = 0;
-    entry.mScale = 0;
-    entry.mRimW = 0;
-    entry.mEndH = 0;
-    entry.mSourceW = source.mWidth;
-    entry.mSourceH = source.mHeight;
-    entry.mSource.assign(source.mPixels,
-                         source.mPixels + static_cast<size_t>(source.mWidth) * static_cast<size_t>(source.mHeight));
-    entry.mPaintDone = false;
-    entry.mNeedsUpload = false;
-    entry.mPaintColour[0] = entry.mPaintColour[1] = entry.mPaintColour[2] = 0.0f;
-    entry.mRoofColour[0] = entry.mRoofColour[1] = entry.mRoofColour[2] = 0.0f;
-    memset(entry.mPartColour, 0, sizeof(entry.mPartColour));
-    memset(entry.mPartHas, 0, sizeof(entry.mPartHas));
-    entry.mSheetId = 0;
-    entry.mSheetScale = 0;
-    entry.mSheetStale = false;
-    entry.mSheetPlanW = entry.mSheetPlanH = entry.mSheetTop = 0.0f;
-    if (carPaint)
-    {
-        entry.mPaintSource = entry.mSource;
-        float paint[3];
-        CarPartColours parts;
-        if (AnalyzeCarSpritePaint(entry.mPaintSource, entry.mSourceW, entry.mSourceH, paint, &entry.mClassSource,
-                                  entry.mRoofColour, &parts))
-        {
-            memcpy(entry.mPaintColour, paint, sizeof(paint));
-            memcpy(entry.mPartColour, parts.mColour, sizeof(entry.mPartColour));
-            memcpy(entry.mPartHas, parts.mHas, sizeof(entry.mPartHas));
-            entry.mPaintDone = true;
-        }
-        else
-        {
-            entry.mPaintSource.clear();
-        }
-    }
-    // The sprite's own opaque rectangle, from its pixels: the art sits inside the canvas with a margin, and the
-    // outer ring of a car sprite is the dark outline — inset it a little so it does not smear onto a flank.
-    int minX = source.mWidth, minY = source.mHeight, maxX = -1, maxY = -1;
-    for (int y = 0; y < source.mHeight; y++)
-    {
-        for (int x = 0; x < source.mWidth; x++)
-        {
-            if ((source.mPixels[static_cast<size_t>(y) * static_cast<size_t>(source.mWidth) + x] >> 24) == 0u)
-            {
-                continue;
-            }
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-        }
-    }
-    if (maxX < minX || maxY < minY)
-    {
-        minX = 0;
-        minY = 0;
-        maxX = source.mWidth - 1;
-        maxY = source.mHeight - 1;
-    }
-    // The sprite pages are authored at twice the game's sprite pixels; 0.75 of a game pixel is the same inset there
-    // as 1.5 in the authoring page the tools measured from.
-    const float inset = 0.75f;
-    const float spanX = static_cast<float>(maxX - minX) - inset * 2.0f;
-    const float spanY = static_cast<float>(maxY - minY) - inset * 2.0f;
-    entry.mRect[0] = (static_cast<float>(minX) + inset) / static_cast<float>(source.mWidth);
-    entry.mRect[1] = (static_cast<float>(minY) + inset) / static_cast<float>(source.mHeight);
-    entry.mRect[2] = spanX / static_cast<float>(source.mWidth);
-    entry.mRect[3] = spanY / static_cast<float>(source.mHeight);
-    entry.mTexel[0] = 1.0f / static_cast<float>(source.mWidth);
-    entry.mTexel[1] = 1.0f / static_cast<float>(source.mHeight);
-    // The band's size comes from the sprite's own pixels (BandSize): the strip is as wide as the band the
-    // measure is sure about, so no band is stretched over a fixed 16 columns.
-    entry.mRimColumns = 0;
-    entry.mEndRear = 0;
-    entry.mEndFront = 0;
-    const std::vector<unsigned int>& bandPixels =
-        entry.mPaintDone && !entry.mPaintSource.empty() ? entry.mPaintSource : entry.mSource;
-    {
-        int rimW = 0, rimColumns = 0;
-        entry.mRimSource = BuildRimStrip(bandPixels.data(), entry.mSourceW, entry.mSourceH, &rimW, &rimColumns);
-        entry.mRimW = rimW;
-        entry.mRimColumns = rimColumns;
-    }
-    {
-        int endH = 0, endRear = 0, endFront = 0;
-        entry.mEndSource = BuildEndStrip(bandPixels.data(), entry.mSourceW, entry.mSourceH, &endH, &endRear,
-                                        &endFront);
-        entry.mEndH = endH;
-        entry.mEndRear = endRear;
-        entry.mEndFront = endFront;
-    }
-    sSpriteTextures.push_back(entry);
-    sSpriteIndex[entry.mKey] = static_cast<int>(sSpriteTextures.size()) - 1;
+    BuildSpriteEntry(pKey, carPaint, source.mWidth, source.mHeight,
+                     std::vector<unsigned int>(source.mPixels,
+                                               source.mPixels + static_cast<size_t>(source.mWidth) *
+                                                                    static_cast<size_t>(source.mHeight)),
+                     &entry);
+    sSpriteTextures.push_back(std::move(entry));
+    sSpriteIndex[pKey] = static_cast<int>(sSpriteTextures.size()) - 1;
     SpriteTex* pEntry = &sSpriteTextures.back();
-    BuildLiveryAnalysis(pEntry);
     if (getenv("REG2_3D_SPRITEBANDS"))
     {
         fprintf(stderr, "[spritebands] %dx%d rect %.3f %.3f %.3f %.3f texel %.4f %.4f rim %d cols, end rear %d front %d\n",
@@ -11580,6 +11798,16 @@ void ResetLevel()
     sSpriteTextures.clear();
     sSpriteIndex.clear();
     sSpriteUploaded.clear();
+    // Turn 910: the prepare thread's keys are the old level's STexture pointers as well; a job still running is
+    // dropped by its generation.
+    {
+        std::lock_guard<std::mutex> lock(sPrepareMutex);
+        sPrepareGeneration++;
+        sPrepareQueue.clear();
+        sPreparedEntries.clear();
+        sPreparedFlags.clear();
+        sPrepareRequested.clear();
+    }
     ClearCarShadows();
     ClearPedShadows();
     ResetModelFades();

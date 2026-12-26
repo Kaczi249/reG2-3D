@@ -151,6 +151,13 @@ unsigned long long sProfTotalNs;
 unsigned long long sProfStepStart;
 unsigned long long sProfDrawStart;
 int sProfFrames;
+// Turn 910: the same four numbers for the current frame alone (and the wait in the loop below), so a single slow
+// frame can be printed where it happened - the average over 120 frames hides a stutter.
+unsigned long long sProfCurPresentNs;
+unsigned long long sProfCurGameNs;
+unsigned long long sProfCurWaitNs;
+unsigned long long sProfCurStepNs;
+int sProfCurSteps;
 // SHOW FPS: the draws since sFpsStart, and sFps, their rate over the last half second.
 u32 sFpsDraws;
 unsigned long long sFpsStart;
@@ -472,7 +479,13 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     if (wake > now + kMinDelayNs)
     {
         const unsigned long long delay = wake - now - kMinDelayNs / 2;
+        // reG2-3D (turn 910): the loop's own pacing sleep, timed for the per-frame spike line in ProfFrame below.
+        const unsigned long long waitStart = sProfOn ? port_NowNs() : 0;
         port_DelayNs(gPortIdleHook && delay > kMaxIdleDelayNs ? kMaxIdleDelayNs : delay);
+        if (sProfOn)
+        {
+            sProfCurWaitNs += port_NowNs() - waitStart;
+        }
     }
     return kIdle;
 }
@@ -481,12 +494,35 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
 
 void ProfFrame()
 {
+    static int sProfFrameNo;
     const unsigned long long now = port_NowNs();
+    const unsigned long long frameNs = sProfFrameStart ? now - sProfFrameStart : 0;
+    sProfFrameNo++;
     if (sProfFrameStart)
     {
-        sProfTotalNs += now - sProfFrameStart;
+        sProfTotalNs += frameNs;
     }
     sProfFrameStart = now;
+    // Turn 910: a frame that ran past a 144 Hz refresh (6.94 ms) is a stutter to the player; print where its time
+    // went. The wait is the loop's own pacing sleep, the rest of the difference is the message pump and the swap.
+    if (sProfOn && frameNs > 9000000ull)
+    {
+        const double ms = static_cast<double>(frameNs) * 1e-6;
+        const double presentMs = static_cast<double>(sProfCurPresentNs) * 1e-6;
+        const double gameMs = static_cast<double>(sProfCurGameNs) * 1e-6;
+        const double stepsMs = static_cast<double>(sProfCurStepNs) * 1e-6;
+        const double waitMs = static_cast<double>(sProfCurWaitNs) * 1e-6;
+        fprintf(stderr,
+                "[loop-spike] frame %d period %.2f ms = draw %.2f (present %.2f + game %.2f) + steps %d %.2f + wait "
+                "%.2f + other %.2f\n",
+                sProfFrameNo, ms, presentMs + gameMs, presentMs, gameMs, sProfCurSteps, stepsMs, waitMs,
+                ms - (presentMs + gameMs) - stepsMs - waitMs);
+    }
+    sProfCurPresentNs = 0;
+    sProfCurGameNs = 0;
+    sProfCurWaitNs = 0;
+    sProfCurStepNs = 0;
+    sProfCurSteps = 0;
     if (++sProfFrames < 120)
     {
         return;
@@ -589,7 +625,10 @@ void AfterStep()
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn && sProfStepStart)
     {
-        sProfStepNs += port_NowNs() - sProfStepStart;
+        const unsigned long long stepNs = port_NowNs() - sProfStepStart;
+        sProfStepNs += stepNs;
+        sProfCurStepNs += stepNs;
+        sProfCurSteps++;
         sProfStepStart = 0;
     }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's headless test harness (port/src/mixtape.cpp)
@@ -697,7 +736,8 @@ void BeginDraw()
     if (sProfOn)
     {
         const unsigned long long now = port_NowNs();
-        sProfPresentNs += now - sProfDrawStart;
+        sProfCurPresentNs = now - sProfDrawStart;
+        sProfPresentNs += sProfCurPresentNs;
         sProfDrawStart = now;
     }
     PortView::BeginDraw();
@@ -710,7 +750,8 @@ void EndDraw()
     if (sProfOn)
     {
         const unsigned long long now = port_NowNs();
-        sProfGameNs += now - sProfDrawStart;
+        sProfCurGameNs = now - sProfDrawStart;
+        sProfGameNs += sProfCurGameNs;
         ProfFrame();
     }
     port_SetGameFlip(false);

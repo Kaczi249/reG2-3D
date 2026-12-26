@@ -2838,7 +2838,27 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
 - **frame timing (turn 229)**: `REG2_3D_PROF=1` → `[prof]` (3D passes from `frame3d.cpp`: period/present/far
   shadow/near shadow/lamp shadows/reflection/world/models/post/compose) and `[prof-loop]` (swap+wait, game draw,
   logic; `frame_loop.cpp`); `GTA2GL_STATS=<n>` prints `gpu wait`; `state` from the API has `fps=`; the API command
-  `env <name> [<value>]` sets/clears a switch while the game runs, so an A/B fits one process;
+  `env <name> [<value>]` sets/clears a switch while the game runs, so an A/B fits one process; **turn 910**: the 120-frame
+  averages hide a single stutter, so `REG2_3D_PROF=1` also prints every frame over 9 ms on its own — `[loop-spike]`
+  (`frame_loop.cpp`: period = draw + steps + the pacing wait + other) and `[gameprof-spike]` (`Game.cpp`: the draw's
+  grid/map/present/post/hud/end split);
+- **the first sight of a sprite is prepared off the frame (turn 910)** ([models3d_draw.cpp](../port/3D/models3d_draw.cpp)
+  `RequestPrepare` / `PrepareWorkerMain`, [frame3d.cpp](../port/3D/frame3d.cpp) `PrepareCarSprites`): the first frame
+  that draws a car colour (a car sprite and its paint remap) used to pay the whole cache entry — `AnalyzeCarSpritePaint`
+  and its `BuildCarMaterialMap` (2.4-5.2 ms), the livery scan (1.5-3.5 ms, and on a pedestrian or prop sprite 1.5-3.5 ms
+  wasted: only the car sheet reads it, so it now runs for `carPaint` entries only) — plus the car sheet's own first
+  `BuildCarSheet` (1-2 ms at 2x, 4-6 ms at 4x) in the models pass, more than a 144 Hz frame's headroom. A worker thread
+  now builds the entry from a pixel copy the main thread takes (the game's sprite loader stays on the main thread) and
+  `EnsureSpriteEntry` takes the finished entry; `PrepareCarSprites` sweeps the car pool each frame in `PresentTpp`
+  (before `BakeWorld`, so the level's own cars are prepared during the bake's ~700 ms) and queues the sprites the pool
+  holds. A sprite nothing prepared is still built synchronously, exactly as before; `ResetLevel` drops queued and
+  prepared entries (generation counter). The bilateral colour weight of the material map is a table (same `expf`, by the
+  integer squared distance of two 8-bit colours): `BuildCarMaterialMap` 2.6-4.1 → 1.0-1.4 ms;
+- **the log file is written off the frame (turn 910)** ([frame3d.cpp](../port/3D/frame3d.cpp) `LogLine`): one flushed
+  line to `reG2-3d.log` on the NTFS checkout measured **6.3 ms** — the new-ped-look line landed in the frame that draws
+  the body first — so `LogLine` now queues the formatted line for a writer thread (same thread joined at exit); stderr
+  still gets it at once. (The queue, mutex and condition variable are heap-allocated so an exit cannot destroy a signal
+  a thread still waits on.)
 - **renderer pass optimisation (turn 386)**: the frame's CPU time is the GL driver's draw-issue cost (`[prof]`
   pass times), so the per-batch state is gone and redundant cascade work is skipped:
   - **one packed world VBO** ([world3d.cpp](../port/3D/world3d.cpp)): the level's vertices live in a single

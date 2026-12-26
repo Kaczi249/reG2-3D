@@ -94,6 +94,9 @@ FILE* port_3dLogFile();
 #include <string.h>
 #include <map>
 #include <deque>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
@@ -587,7 +590,91 @@ void AddMapTreeModels()
     }
 }
 
-// stderr, and the port's log: the lines that explain whether the 3D view came up belong in both.
+// stderr, and the port's log: the lines that explain whether the 3D view came up belong in both. Turn 910: the log
+// file is written by a thread of its own. A flushed line to a file on a slow disk measured 6.3 ms on this machine
+// (NTFS; the new-ped-look line lands in the frame that draws the body first, and [pedlook] 6.3 ms was exactly that
+// line's fflush) — as long a stall as the sprite analysis the prepare thread took off the frame.
+//
+// The queue, the mutex and the signal live on the heap for the life of the process: an exit runs the static
+// destructors, and destroying the condition variable a waiting thread still sleeps on hung the process after the
+// API's quit.
+namespace
+{
+std::mutex& LogMutex()
+{
+    static std::mutex* sMutex = new std::mutex();
+    return *sMutex;
+}
+std::condition_variable& LogSignal()
+{
+    static std::condition_variable* sSignal = new std::condition_variable();
+    return *sSignal;
+}
+std::deque<std::string>& LogQueue()
+{
+    static std::deque<std::string>* sQueue = new std::deque<std::string>();
+    return *sQueue;
+}
+bool sLogStarted;
+bool sLogStopping;
+std::thread sLogThread;
+void LogWriterMain()
+{
+    for (;;)
+    {
+        std::string line;
+        {
+            std::unique_lock<std::mutex> lock(LogMutex());
+            LogSignal().wait(lock, [] { return !LogQueue().empty() || sLogStopping; });
+            if (LogQueue().empty())
+            {
+                return; // stopping, and everything queued has been written
+            }
+            line = std::move(LogQueue().front());
+            LogQueue().pop_front();
+        }
+        if (FILE* pFile = port_3dLogFile())
+        {
+            fputs(line.c_str(), pFile);
+            fflush(pFile);
+        }
+    }
+}
+// At a clean exit the queued lines are written on the exiting thread; the writer thread is left to die with the
+// process.
+struct LogWriterStop
+{
+    ~LogWriterStop()
+    {
+        std::deque<std::string> rest;
+        bool started = false;
+        {
+            std::lock_guard<std::mutex> lock(LogMutex());
+            sLogStopping = true;
+            started = sLogStarted;
+            rest.swap(LogQueue());
+            LogSignal().notify_all();
+        }
+        if (started && sLogThread.joinable())
+        {
+            sLogThread.join(); // the writer is between lines now: the thread returns on the stop
+        }
+        if (started)
+        {
+            if (FILE* pFile = port_3dLogFile())
+            {
+                for (size_t i = 0; i < rest.size(); i++)
+                {
+                    fputs(rest[i].c_str(), pFile);
+                }
+                fflush(pFile);
+            }
+        }
+    }
+};
+LogWriterStop sLogWriterStop;
+} // namespace
+
 void LogLine(const char* pFormat, ...)
 {
     char text[512];
@@ -596,12 +683,24 @@ void LogLine(const char* pFormat, ...)
     vsnprintf(text, sizeof(text), pFormat, args);
     va_end(args);
     fprintf(stderr, "%s", text);
-    FILE* pFile = port_3dLogFile();
-    if (pFile && text[0])
+    if (!text[0])
     {
-        fputs(text, pFile);
-        fflush(pFile);
+        return;
     }
+    {
+        std::lock_guard<std::mutex> lock(LogMutex());
+        if (sLogStopping)
+        {
+            return; // exiting: the stop already drained the queue, a late line goes to stderr only
+        }
+        if (!sLogStarted)
+        {
+            sLogStarted = true;
+            sLogThread = std::thread(LogWriterMain);
+        }
+        LogQueue().emplace_back(text);
+    }
+    LogSignal().notify_one();
 }
 
 // A game texture's palette: the 565 words the level stores, then the RGBA copy the game's own uploader makes next to
@@ -10112,6 +10211,32 @@ static void UpdateAdaptiveRenderScale()
     }
 }
 
+// Turn 910: the sprite prepare ahead of the draw — every car in the level's pool, with the sprite texture the draw
+// will look up for it (HideSprite's GetSpriteTexture), queued for the prepare thread. A car is in the pool from its
+// spawn, usually off screen, so its entry is ready before it enters the view.
+void PrepareCarSprites()
+{
+    if (!gTextureCache_15D8 || !gCar_BC_Pool)
+    {
+        return;
+    }
+    for (Car* pCar = gCar_BC_Pool->GetFirstCar_420E50(); pCar; pCar = pCar->mpNext)
+    {
+        const Sprite* pCarSprite = pCar->mCarSprite;
+        if (!pCarSprite)
+        {
+            continue;
+        }
+        const STexture* pTexture = gTextureCache_15D8->GetSpriteTexture(pCarSprite->mSpriteTypeEnum,
+                                                                       pCarSprite->mTypeSpriteIdx,
+                                                                       pCarSprite->mPaletteType, pCarSprite->mRemap);
+        if (pTexture)
+        {
+            PortModels3DDraw::RequestPrepare(pTexture, true);
+        }
+    }
+}
+
 void PresentTpp()
 {
     // REG2_3D_API: the command socket, once a frame and before anything else, so a command sent during a 2D frame
@@ -10515,6 +10640,10 @@ void PresentTpp()
     }
     const GLFuncs& gl = PortPass3D::Funcs();
 
+    // Turn 910: the car sprites of the pool go to the prepare thread before the next frame draws them, so a car the
+    // traffic system spawns off screen arrives with its paint analysis already done (models3d_draw.cpp's
+    // RequestPrepare). On the frame the level bakes this runs while the bake still has ~700 ms of work ahead of it.
+    PrepareCarSprites();
     BakeWorld();
     PortWorldBake::RefreshWaterTextures();
     if (!PortWorld3D::HasGeometry())

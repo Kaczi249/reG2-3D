@@ -15,10 +15,16 @@ struct GameDrawProf
 {
     bool mOn;
     double mMs[6];
+    double mCur[6];
     int mFrames;
-    GameDrawProf() : mOn(getenv("REG2_3D_PROF") != nullptr), mFrames(0)
+    int mFrameNo;
+    GameDrawProf() : mOn(getenv("REG2_3D_PROF") != nullptr), mFrames(0), mFrameNo(0)
     {
         for (double& v : mMs)
+        {
+            v = 0.0;
+        }
+        for (double& v : mCur)
         {
             v = 0.0;
         }
@@ -29,11 +35,35 @@ struct GameDrawProf
         const double ms = std::chrono::duration<double, std::milli>(now - t).count();
         t = now;
         mMs[slot] += ms;
+        mCur[slot] = ms;
         return ms;
     }
     void Report()
     {
-        if (!mOn || ++mFrames < 120)
+        if (!mOn)
+        {
+            return;
+        }
+        // Turn 910: a frame whose draw took clearly longer than a 144 Hz refresh (6.94 ms) is the one a player sees as
+        // a stutter; the 120-frame average cannot show it, so every such frame gets a line of its own.
+        double curTotal = 0.0;
+        for (double v : mCur)
+        {
+            curTotal += v;
+        }
+        if (curTotal > 8.0)
+        {
+            fprintf(stderr,
+                    "[gameprof-spike] frame %d draw %.2f ms: grids %.2f, map %.2f, present %.2f, post %.2f, hud %.2f, "
+                    "end %.2f\n",
+                    mFrameNo, curTotal, mCur[0], mCur[1], mCur[2], mCur[3], mCur[4], mCur[5]);
+        }
+        for (double& v : mCur)
+        {
+            v = 0.0;
+        }
+        mFrameNo++;
+        if (++mFrames < 120)
         {
             return;
         }

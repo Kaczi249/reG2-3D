@@ -448,5 +448,9 @@ void Draw(const GLFuncs& gl);
 // creates again, so the old entries (dangling keys, addresses the new sprites reuse) and their GL textures go.
 void ResetLevel();
 
+// Turn 910: queues a sprite the draw has not seen yet for the prepare thread (its paint analysis, strips and livery),
+// so the first frame that draws it pays no analysis. Main thread only; a key already in the cache is ignored.
+void RequestPrepare(const void* pKey, bool carPaint);
+
 void Shutdown();
 } // namespace PortModels3DDraw
