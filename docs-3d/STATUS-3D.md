@@ -2658,3 +2658,25 @@ preference.
 
 **Left.** Onebox / cabbox screens: `ws_t1 = 0.74` of the rake in `build_onebox` and the bubble's 0.80 stay as
 they are (P6's remaining half).
+
+## Turn 945 — build_car.py builds straight into the open Blender scene (build_car_inscene.py)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car_inscene.py` (new), `docs-3d/STATUS-3D.md`
+- **Verified:** in-scene build of car_011 (5512 tris, dims 0.625×1.984×0.788, 0.27 s) and car_027 (7804 tris, 0.30 s) into the `Cars` collection; rebuilding car_011 replaces its object; 45 shared `car_*` materials, no `.001` duplicates; no temp GLB left.
+
+**Problem.** The plugin's agent rebuilds cars with `blender -b … build_car.py spec out.glb` and only a GLB lands on
+disk; to work on the model in the user's Blender window the file had to be imported back. `build_car.py` runs top
+to bottom at import (argv, factory reset, geometry, export), so it can't simply be called from an open session.
+
+**Fix.** `tools/models/blender/build_car_inscene.py`: runs `build_car.py` on a temporary GLB path with three
+targeted text substitutions — `read_factory_settings` kept out (the open scene survives), the export call
+stubbed to a marker file (the generator's own export check still passes) and the export selection skipped.
+The built `Car` object is renamed `car_NNN <name>`, tagged `reg2_car`/`reg2_spec`, moved into the `Cars`
+collection, a rerun replaces the previous object of that car, and the mesh is re-pointed at the `car_*`
+materials already in the file so all in-scene cars share one palette. Use: `exec(open(...).read())` in the
+open session (through the plugin's `run_python`) or `blender -b --python … -- <spec.json> [collection]`.
+
+**Measured.** car_011: 5512 tris in 0.27 s; car_027: 7804 tris in 0.30 s; second build of 011 replaces its
+object (collection still 2 objects, material count unchanged at 45, no suffixed copies).
