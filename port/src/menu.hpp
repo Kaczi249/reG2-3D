@@ -112,9 +112,9 @@ bool OnLeaveQuestion();
 // The menu is gone: the settings changed in it are saved now rather than at each change.
 void Close();
 
-// The frontend's LOAD GAME page: the saves under a tab per city (unreached cities dim unless saved), on the newest
-// save. Left and right change the city; Back closes it; a save chosen gives kLoadSave. DELETE SAVE, or Delete on a
-// save (also on the pause menu's SAVE GAME row), asks to delete it and the page lists the saves again.
+// reG2-3D: the frontend's LOAD GAME page: the saves under a tab per city (unreached cities dim unless saved), on the
+// newest save. Left and right change the city; Back closes it; a save chosen gives kLoadSave. DELETE SAVE, or Delete
+// on a save (also on the pause menu's SAVE GAME row), asks to delete it and the page lists the saves again.
 void OpenSaves(const PortSaves::Entry* pEntries, s32 count, const bool* pCities);
 // After Open in game, with AUTOSAVE: QUIT GAME offers SAVE AND QUIT (kSaveAndQuitGame), greyed with that reason (English)
 // if not NULL, QUIT and CANCEL.

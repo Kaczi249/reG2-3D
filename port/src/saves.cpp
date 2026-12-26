@@ -368,7 +368,7 @@ long long FileTime(const char_type* pFileName)
     return stamp >= 0 ? stamp / 10000000ll : -1;
 }
 
-// Removes pFileName and its backup copy (a .bak name is taken as the backup); true if any file was there and is gone.
+// reG2-3D: removes pFileName and its backup copy (a .bak name is taken as the backup); true if any file was there and is gone.
 bool RemoveSaveFile(const char_type* pFileName)
 {
     char_type names[2][260];
@@ -965,6 +965,8 @@ s32 List(u8 slot, LevelCheck pCheck, Entry* pEntries)
     return count;
 }
 
+// reG2-3D: deletes a save from the LOAD GAME list or the pause menu: the file and its backup, a church save's city copy
+// and latest file, the retry checkpoint's state.
 bool Delete(u8 slot, const Entry& entry)
 {
     if (!entry.mFileName[0])

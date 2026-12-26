@@ -12,6 +12,7 @@
 #include "Frontend.hpp"
 #include "Function.hpp"
 #include "Globals.hpp"
+// reG2-3D: gGameSession (the profile the saves are deleted from)
 #include "GameSession.hpp"
 #include "InputRecorder_67F8B0.hpp"
 #include "KeyboardLayout.hpp"
@@ -282,7 +283,7 @@ s32 sTab;
 s32 sTabHover = -1;
 bool sTabEnabled[PortSaves::kNumCities];
 const wchar_t* const kCities[PortSaves::kNumCities] = {L"DOWNTOWN", L"RESIDENTIAL", L"INDUSTRIAL"};
-// The save row last highlighted in the current city: DELETE SAVE acts on it.
+// reG2-3D: the save row last highlighted in the current city: DELETE SAVE acts on it.
 s32 sSaveChoice = -1;
 // The save the confirmation page deletes, the page and row it came from, and its name in the question.
 PortSaves::Entry sDeleteEntry;
@@ -525,6 +526,7 @@ s32 Items(Page page, Item* pItems)
             break;
         case kSavesPage:
         {
+            // reG2-3D: the city's saves, DELETE SAVE under them and BACK
             bool any = false;
             for (s32 i = 0; i < sNumSaves; i++)
             {
@@ -1031,7 +1033,8 @@ void GoTo(Page page)
         sColumn = PadMode() ? kPadColumn : kKeyColumn;
     }
     sPage = page;
-    // LOAD GAME's question on CANCEL, as the frontend's; QUIT GAME's choices on CANCEL if SAVE AND QUIT is greyed.
+    // reG2-3D: LOAD GAME's and DELETE SAVE's question on CANCEL, as the frontend's; QUIT GAME's choices on CANCEL if
+    // SAVE AND QUIT is greyed.
     sSelected[page] = page == kLoadPage || page == kDeletePage ? 1 : (page == kQuitPage && sQuitBlocked ? 2 : 0);
 }
 
@@ -1948,6 +1951,7 @@ void GetLayout(Layout* pLayout)
         f32 y = ListTop() + (sPage == kStatsPage ? sStatRows * kStatStep + kGapStep - kLineStep : 0);
         y += sPage == kTranscriptPage ? Max(sTranscript, kLineStep) + kGapStep - kLineStep : 0;
         y += sPage == kLoadPage ? kLineStep + kGapStep : 0;
+        // reG2-3D: DELETE SAVE's two question lines above its choices
         y += sPage == kDeletePage ? 2 * kLineStep + kGapStep : 0;
         y += saves ? (count == 1 ? kTabsStep - kHeadingsStep + kGapStep : kTabsStep) : 0;
         for (s32 i = 0; i < count; i++)
@@ -2180,6 +2184,7 @@ void DrawHints(f32 y)
     const Hint kCapture[] = {{{cancel, kNoGlyph}, pad && padColumn ? L"BACK" : L"ESC", L"CANCEL"},
                              {{PortPrompts::kKeyDelete, kNoGlyph}, L"DEL", L"CLEAR"}};
     const bool capturing = sCapturing >= 0;
+    // reG2-3D: four hints with DELETE on the saves page
     const s32 count = capturing && sColumn == kKeyColumn
                           ? 1
                           : (!capturing && sPage == kSavesPage ? (touch ? 2 : 4) : 2);
@@ -2351,6 +2356,7 @@ void Open()
     sTranscript = -1;
     sMap = false;
     sNumSaves = 0;
+    // reG2-3D: the delete question's state
     sSaveChoice = -1;
     sDeleteEntry = PortSaves::Entry();
     sDeleteReturn = kSavesPage;
@@ -2563,6 +2569,7 @@ void OfferSaves(const PortSaves::Entry* pEntries, s32 count, const bool* pCities
         sTab = sTab < 0 && sTabEnabled[c] ? c : sTab;
     }
     sTab = sNumSaves ? sSaves[0].mMainStage : (sTab < 0 ? 0 : sTab);
+    // reG2-3D: the new list picks its own save row
     sSaveChoice = -1;
 }
 
