@@ -150,6 +150,11 @@ Cost +94 tris a bar (t874).
   0.96`, `wall_rows=3`, `warp = windscreen_warp`, `top_at` following the roof's crown — a flat ceiling poked
   through the rake). Measure it with `audit_car_models.py --insides` (the outermost front-facing surface behind
   each door panel: trim / body paint / nothing).
+- **The hypercar's interior (`shape == "hypercar"`, t927) is a shell too, not a box:** the Schmidt's box was cut
+  back by its fit loop until only 0.11..0.16 m of it stood above the floor (`--insides` 0.50/0.21). It runs
+  `door_interior` with `width_at = min(tub_flank, tub_half * tub_top_scale) * 0.92`, `bottom_at = loft_bottom_at
+  + 1.8 mm`, rows on the tub rings and a **per-z ceiling** `min(belt - 0.012, tub_mesh_lid_y(w, z) - 0.012)` (the
+  deck dives to 1.3 cm at the teardrop tail; 6 mm margin still crossed the dome between two rows, 218 pairs).
 - **`door_interior` traps (t904):** (a) the `breaks` rows are appended to `zs` but `steps` was computed before —
   every shell with `breaks` stopped a third of the way along its doorway; `steps = len(zs) - 1` after the sort;
   (b) `top_at` / `wall_rows` / `warp` exist since t904 (a wall cell is one chord of the section: up to 10 mm out of

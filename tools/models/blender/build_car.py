@@ -6945,31 +6945,31 @@ def build_threebox():
         door_z0 = min(span["z0"] for span in DOORS)
         door_z1 = max(span["z1"] for span in DOORS)
         if shape == "hypercar":
-            # The hypercar's tail sinks away under the cabin, so an interior box cut to the belt height stood out
-            # above the tail as a grey slab around the cockpit. Follow the tub's own width and its crowned lid (a
-            # hair inside both) instead, so the dark inside is only ever seen through an open door.
-            # The teardrop tail is only a couple of centimetres thick where the measured rear lift door reaches into
-            # it: the box's own 2 cm minimum then pushed its rear out through the tail (car_paint/car_trim on the
-            # Schmidt, turn 808). Trim the opening back one sample at a time, from the end where the tub is thinner,
-            # until the stretch holds the box under the lid and over the underside.
-            fit_z0, fit_z1 = door_z0, door_z1
-            while True:
-                samples = [lerp(fit_z0, fit_z1, i / 8.0) for i in range(9)]
-                tops = [tub_h(z) - TUB_CROWN * (tub_h(z) - base) - 0.006 for z in samples]
-                # The cockpit's floor rises towards the nose, so a box taken down to base + 12 mm stood through the
-                # tub's own floor and side faces at the front of the opening (car_paint/car_trim, turn 457).
-                unders = [max(base + 0.012, tub_wall_bottom(z) + 0.002) for z in samples]
-                top_lim, bottom = min(tops), max(unders)
-                if top_lim - bottom >= 0.02 or fit_z1 - fit_z0 < 0.10:
-                    break
-                if tops[0] - unders[0] < tops[-1] - unders[-1]:
-                    fit_z0 = lerp(fit_z0, fit_z1, 0.125)
-                else:
-                    fit_z1 = lerp(fit_z0, fit_z1, 0.875)
-            half_lim = interior_half(min(tub_half(z) for z in samples) * 0.74, fit_z0, fit_z1)
-            if top_lim - bottom >= 0.006:
-                box((0.0, (bottom + top_lim) * 0.5, (fit_z0 + fit_z1) * 0.5),
-                    (max(0.04, half_lim * 2.0), top_lim - bottom, max(0.05, fit_z1 - fit_z0)), TRIM)
+            # The hypercar's tail sinks away under the cabin, so a box cut to the belt height stood out above the
+            # tail as a grey slab around the cockpit, and the fit loop that trimmed it (turn 808) ended up carving
+            # away the whole lower half of the front doorway as well (see-through on every row below the belt on the
+            # Schmidt, turn 925). A shell that follows the tub's own flank, floor and deck like the saloons' does
+            # instead, its ceiling read off the deck the loft really built at the shell's own width — the deck dives
+            # to a couple of centimetres at the tail and the ceiling has to dive with it.
+            pan_top = base + max(0.012, base * 0.20) * 1.05 + 0.0006
+
+            def hc_int_half(z):
+                return max(0.02, max(half_width_at(z), half_width_at(0.0)) * TUB_NARROW * 0.80)
+
+            def hc_int_skin(z, y):
+                return min(tub_flank(z, y), tub_half(z) * tub_top_scale) * 0.92
+
+            def hc_int_ceil(z):
+                t = min(belt - 0.012, tub_mesh_lid_y(0.0, z) - 0.012)
+                for _ in range(2):
+                    w = max(0.02, min(hc_int_half(z), hc_int_skin(z, min(t, belt))))
+                    t = min(t, tub_mesh_lid_y(w, z) - 0.012)
+                return max(pan_top + 0.02, t)
+
+            door_interior(door_z0, door_z1, hc_int_half(0.0), pan_top, max(pan_top + 0.03, belt - 0.004), TRIM,
+                          half_at=hc_int_half, width_at=hc_int_skin,
+                          bottom_at=lambda z: loft_bottom_at(tub_used, z), top_at=hc_int_ceil,
+                          breaks=[r[0] for r in (tub_used or ())], wall_rows=3)
         else:
             # The dark inside below the belt: a shell that follows the body's own flank, floor and deck, instead of
             # the box it was until turn 903. The box's flat floor ran through the arch-clipped rings, so the box

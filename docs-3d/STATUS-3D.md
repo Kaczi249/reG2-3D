@@ -189,9 +189,11 @@ log). The numbering is the original one: other entries refer to these numbers.
       (`--intersect` 2–14 pairs per car). Attempts logged: skirt TRIM + deck TRIM with a sliding window (zip at the
       door edge), skipping the skirt in the doorway (a 6 mm horizontal slit at the belt: 22 see-through cells),
       stations 8 mm inside the door edge (crossing at the first ring). Needs the two lofts to share one z grid under
-      the cabin, or the skirt to stop passing through the deck; (b) 036 still has 80 see-through cells — the
-      teardrop's turquoise-box interior (`shape == "hypercar"`) is trimmed away over the doorway by the fit loop and
-      its floor sits at y 0.13 only; (c) **closed in t909** — the 3 `--overlaps` pairs on 026 `car_trim` (the one-box shell's floor
+      the cabin, or the skirt to stop passing through the deck; (b) **closed in t927** — the 036 Schmidt's interior box (`shape == "hypercar"`) is a shell that follows the tub,
+      with its ceiling read off the deck the loft built at the shell's own width (the deck dives to 2 cm at the
+      tail): trim 0.50/0.50/0.21/0.21 → 0.83/0.83/0.58/0.58, see-through 22/23/16/16 → 6/7/2/2, `--insides` fleet
+      0.820 → 0.828, 157 → 97 see-through;
+       (c) **closed in t909** — the 3 `--overlaps` pairs on 026 `car_trim` (the one-box shell's floor
       2 mm higher over the arch, `bottom_at=lambda z: box_wall_bottom(z) + 0.002`; `--overlaps` 7 → 4, only the
       wrecks left); (d) the one-box/cab-box shells' ceiling is still a flat height (they do not take `top_at` yet).
 
@@ -2048,3 +2050,27 @@ of sheet builds per car stalled the worker: 47 → 52 spikes). A/B: screenshot a
 **Fix.** No code. The inventory is now in `docs-3d/README-3D.md` ("Libraries and their versions"): the game logic is the reG2 decompilation of the original GTA 2 C++ (`Source/`), the port layer is `port/` — link-time deps SDL3 ≥ 3.4 (static), libarchive, unshield, zlib, Threads, and OpenAL Soft loaded at run time for 3D sound; vendored sources: ENet 1.3.18, naett, libbink, stb_vorbis 1.25, dr_libs, stb_truetype 1.26; packaged toolchains: llvm-mingw 20261215 + ANGLE 2026-12-20 + the AppImage runtime; Android: Gradle 9.9.4, AGP 9.5.3, NDK 30.0.16248370, compileSdk 37.2, targetSdk 36, minSdk 26. SDL3_image and bzip2, named in the item, are not linked at all.
 
 **Measured.** None to measure — every pinned source equals the newest upstream release/tag/commit on 2026-12-26, so the list of bumps is empty; the only newer upstream commit (naett) is already covered by the fork's local change.
+
+## Turn 927 — the Schmidt's interior is a shell that follows the tub (the hypercar box was cut away over the doorway)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_036.glb`
+- **Verified:** carcheck 83 cars 0 flagged (plan 0.9574), `--intersect` 0, `--overlaps` 4 (unchanged), `--doors` clean, `--insides` 0.820 → **0.828** trim / 157 → **97** see-through cells / 1 241 paint (unchanged), `--slivers` 18 497 → 18 549, fleet 545 902 → 546 510 tri / 465 446 → 465 908 vert
+
+**Problem.** Open item P8b: the Schmidt 036 (`shape == "hypercar"`) was the worst doorway in the fleet — `--insides`
+0.50/0.50 (front lift doors) and 0.21/0.21 (rear), 22/23/16/16 see-through cells per door. Its dark inside was
+still an interior **box** cut to the belt, and the fit loop of turn 808 (which trims a box that will not fit under
+the sinking teardrop tail) cut it back until it stood only 0.11..0.16 m above the floor at 0.11 m half width — the
+whole lower half of every doorway was open.
+
+**Fix.** `build_threebox`, the `shape == "hypercar"` branch of the `if DOORS:` interior block: the box and its fit
+loop are replaced by the same `door_interior` shell the saloons get — walls on `min(tub_flank, tub_half *
+tub_top_scale) * 0.92`, floor `loft_bottom_at + 1.8 mm`, rows on the tub's own rings — with a **ceiling that follows
+the deck** (`top_at = hc_int_ceil`): `min(belt - 0.012, tub_mesh_lid_y(w, z) - 0.012)` read at the shell's own
+width in two passes. The deck dives to ~1.3 cm at the tail, so a flat ceiling either poked through it or dropped
+below the belt; the 12 mm margin is the dome's bulge between two rows (6 mm still cut the deck, 218 pairs).
+
+**Measured.** 036: trim 0.50/0.50/0.21/0.21 → **0.83/0.83/0.58/0.58**, see-through 22/23/16/16 → **6/7/2/2**; fleet
+`--insides` 0.820 → 0.828, see-through 157 → 97, paint cells unchanged; `--intersect` 0, `--overlaps` 4; one model
+rebuilt (the branch is the hypercar's only), 9 096 → 11 200 tris, `--slivers` +52.
