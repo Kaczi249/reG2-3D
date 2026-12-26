@@ -50,10 +50,6 @@ log). The numbering is the original one: other entries refer to these numbers.
 11. **OPEN — weapon hold and walk animation — more bones.** The body is still stiff: add skeleton joints (spine,
     shoulder/upper-arm twist, wrists) in `BuildBones` / `JointAnim` (`port/3D/models3d_draw.cpp`, ~3900–4800).
 
-15. **OPEN — what is the top-down engine written in, which libraries can be upgraded?** Game logic is the original
-    GTA2 C++ (reG2 decompilation), the port layer is `port/` (SDL3, OpenGL, Enet, SDL3_image, bzip2, zlib,
-    libarchive, unshield); check `port/CMakeLists.txt` and `3rdParty/` for pinned versions and list the bumps.
-
 18. **OPEN — code review, propose further improvements** for the 3D layer.
 
 21. **OPEN — the 3D view to Vulkan.** Design and the stage log: [VULKAN-3D.md](VULKAN-3D.md). Done: V0–V5
@@ -2039,3 +2035,16 @@ of sheet builds per car stalled the worker: 47 → 52 spikes). A/B: screenshot a
 **Fix.** No code. Measured `vkmodels`/`glmodels` (the model pass, before post) and `vkpost`/`glpost` (the post pass) in one Vulkan run at three night spots, each pair one capture command after the other (so adjacent frames; the frame-to-frame noise of the neon is the game's own light cycle, item 31b), and A/B'd the lamp shadows in Vulkan.
 
 **Measured.** Vulkan vs GL at night after t387: models **0.195–0.286/255** mean (0.001–0.08 % > 8), post **0.220–0.317/255** (0.02–0.08 % > 8 away from a light flip), brightness within 0.2/255. Before t387 (t291) the same comparison read 0.44–1.4 (models) / 0.081 (post) — same order, and the t767 shared look closed the 5.18/255 gap t566 reported. Lamp shadows are active in Vulkan: `REG2_3D_NOLAMPSHADOW=1` changes 6.99 % of the frame > 8, the `REG2_3D_LAMPSHADOWVIEW=1` debug view shows the player's shadow at his feet.
+
+## Turn 926 — the libraries and what can be bumped: every pinned source is at its latest upstream release
+
+- **Date:** 2026-12-26
+- **Area:** docs
+- **Files:** `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md` (open item 15 closed; no code)
+- **Verified:** `port/packaging/versions.sh` and the two `deps.sh` scripts against the upstream release/tag/commit lists (`gh api`, 2026-12-26): SDL3 3.4.22 = latest, OpenAL Soft 1.25.2 = latest, unshield 1.6.2 = latest, libarchive 3.8.12 = latest, zlib 1.4 = latest, xz 5.8.5 = latest, llvm-mingw 20261215 = latest, ANGLE 2026-12-20 = latest, ENet 1.3.18 = latest tag, dr_libs `dfbebc36e7a1` = latest commit, libbink `73d884f45b0d` = latest commit, stb_vorbis 1.25 / stb_truetype 1.26; naett (PPSSPP `aa2a55c883d1`) has one newer upstream commit (864f4ba43560, Windows proxy) whose change the fork already carries as a local patch (`naett_win.c` `WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`)
+
+**Problem.** Open item 15 asked what the top-down engine is written in and which libraries are pinned and could be bumped (`port/CMakeLists.txt`, `port/3rdParty/`).
+
+**Fix.** No code. The inventory is now in `docs-3d/README-3D.md` ("Libraries and their versions"): the game logic is the reG2 decompilation of the original GTA 2 C++ (`Source/`), the port layer is `port/` — link-time deps SDL3 ≥ 3.4 (static), libarchive, unshield, zlib, Threads, and OpenAL Soft loaded at run time for 3D sound; vendored sources: ENet 1.3.18, naett, libbink, stb_vorbis 1.25, dr_libs, stb_truetype 1.26; packaged toolchains: llvm-mingw 20261215 + ANGLE 2026-12-20 + the AppImage runtime; Android: Gradle 9.9.4, AGP 9.5.3, NDK 30.0.16248370, compileSdk 37.2, targetSdk 36, minSdk 26. SDL3_image and bzip2, named in the item, are not linked at all.
+
+**Measured.** None to measure — every pinned source equals the newest upstream release/tag/commit on 2026-12-26, so the list of bumps is empty; the only newer upstream commit (naett) is already covered by the fork's local change.

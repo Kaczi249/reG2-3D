@@ -1415,6 +1415,35 @@ by 90°).
 **Dependencies:** SDL3 ≥ 3.4, libarchive, unshield, **zlib** (`pass3d.cpp` writes PNG: `compress2`; CMake does
 `find_package(ZLIB)` for `NOT WIN32` and links `ZLIB::ZLIB` into `gta2gl`), Mesa/GL driver.
 
+### Libraries and their versions (turn 926)
+
+The game logic is the reG2 decompilation of the original GTA 2 C++ (`Source/`); the port layer is `port/`. What is
+linked, vendored or pinned, and whether a bump exists (checked against upstream on 2026-12-26):
+
+| what | version / commit | where | newer upstream? |
+| --- | --- | --- | --- |
+| **SDL3** | 3.4.22 (static, `find_package(SDL3 REQUIRED CONFIG)`), pin in `port/packaging/versions.sh` + `deps.sh` | `port/CMakeLists.txt`, `port/packaging/versions.sh` | no (3.4.22 is the latest release) |
+| **OpenAL Soft** | 1.25.2 (loaded at run time for 3D sound, `miles3d.cpp`) | `port/packaging/versions.sh` | no |
+| **libarchive** | 3.8.12 (`find_package(LibArchive)`, Android: static) | `port/CMakeLists.txt`, `versions.sh` | no |
+| **unshield** | 1.6.2 (`find_library(UNSHIELD_LIBRARY)`) | `port/CMakeLists.txt`, `versions.sh` | no |
+| **zlib** | 1.4 (`find_package(ZLIB)` for `pass3d.cpp` PNG + `deps.sh`) | `port/CMakeLists.txt`, `versions.sh` | no |
+| **xz / liblzma** | 5.8.5 (packaging deps, libarchive input) | `port/packaging/versions.sh`, `deps.sh` | no |
+| **Threads** | system | `port/CMakeLists.txt` | — |
+| **ENet** | 1.3.18, vendored unmodified | `port/net/enet/` (`enet.h` `ENET_VERSION_*`) | no (v1.3.18 is the latest tag) |
+| **naett** (HTTP for the update check) | PPSSPP `ext/naett-lib` `aa2a55c883d1` (2026-10-16) + local patches | `port/3rdParty/naett/` | one newer PPSSPP commit (864f4ba43560, Windows system proxy) — already covered by the fork's local `WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY` change |
+| **libbink** (Bink 1 decoder) | `73d884f45b0d` (2026-11-16), unmodified | `port/3rdParty/libbink/` | no |
+| **stb_vorbis** | v1.25 (stb `21866938dc82`) | `port/include/3rdParty/media/` | no |
+| **dr_mp3 / dr_flac / dr_wav** | dr_libs `dfbebc36e7a1` (2026-11-26) | `port/include/3rdParty/media/` | no |
+| **stb_truetype** | v1.26 | `port/include/3rdParty/stb_truetype.h` | no |
+| **llvm-mingw** (cross toolchain) | 20261215 (Linux + Windows host archives) | `port/packaging/versions.sh`, `build/tools/llvm-mingw-*` | no |
+| **ANGLE** (GLES on Windows) | 2026-12-20 | `port/packaging/versions.sh` | no |
+| **AppImage runtime** | 20251108 | `port/packaging/versions.sh` | (prebuilt runtime, not versioned by upstream) |
+| **Android** | Gradle 9.9.4, AGP 9.5.3, NDK 30.0.16248370, compileSdk 37.2, targetSdk 36, minSdk 26 | `port/android/` (`gradle-wrapper.properties`, `build.gradle.kts`, `app/build.gradle.kts`) | — |
+
+SDL3_image and bzip2 are not linked (the PNG writer is zlib in `pass3d.cpp`; libarchive is built with
+`-DENABLE_BZip2=OFF`). The pinned sources are at their newest upstream release/tag/commit on 2026-12-26, so there is no bump to
+make (the download URLs and hashes are in `port/packaging/versions.sh`).
+
 **ASAN variant** (UAF, crashes on exit; turn 42 found the cause of the `exit()` crash there, turn 55 —
 `sLights` overflow). The directory is built **on demand** and is not kept on disk: in turn 57 all old builds were
 removed and only `build` remained (~24 MB). Commands to reproduce ASAN:
