@@ -12,6 +12,8 @@
 #include "sprite.hpp"
 #include "view.hpp"
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
@@ -38,7 +40,7 @@ struct Heat
     const void* mpKey;
     const Sprite* mpSprite;
     s32 mId;
-    f32 mZ;
+    f32 mX, mY, mZ; // turn 921: where the fire is, kept here so the 3D post pass never touches a freed sprite
     f32 mTarget, mLevel;
     f32 mRampIn, mRampOut;
     bool mSeen;
@@ -70,6 +72,8 @@ void AddHeat(const void* pKey, s32 id, const Sprite* pSprite, f32 strength, f32 
         pHeat->mLevel = 0.0f;
     }
     pHeat->mpSprite = pSprite;
+    pHeat->mX = pSprite->mXy.x.ToFloat();
+    pHeat->mY = pSprite->mXy.y.ToFloat();
     pHeat->mZ = pSprite->mZpos.ToFloat();
     pHeat->mTarget = strength > 1.0f ? 1.0f : strength;
     pHeat->mRampIn = rampIn;
@@ -297,6 +301,54 @@ void HeatSprite(const Sprite* pSprite)
 #else
     (void)pSprite;
 #endif
+}
+
+int Sources3D(f32* pOut, int max)
+{
+    const char* pSwitch = getenv("REG2_3D_HAZE3D");
+    if (!pOut || max <= 0 || !PortSettings::FireEffects() || (pSwitch && *pSwitch && atoi(pSwitch) == 0))
+    {
+        return 0;
+    }
+    // Strongest first, so a cap keeps the brightest fires of the frame rather than the first ones added.
+    bool used[kMaxHeat] = {};
+    int count = 0;
+    while (count < max)
+    {
+        s32 best = -1;
+        for (s32 i = 0; i < sNumHeat; i++)
+        {
+            if (!used[i] && sHeat[i].mLevel > 0.02f && (best < 0 || sHeat[i].mLevel > sHeat[best].mLevel))
+            {
+                best = i;
+            }
+        }
+        if (best < 0)
+        {
+            break;
+        }
+        used[best] = true;
+        f32* o = &pOut[count * 4];
+        o[0] = sHeat[best].mX;
+        o[1] = sHeat[best].mY;
+        o[2] = sHeat[best].mZ;
+        o[3] = sHeat[best].mLevel;
+        count++;
+    }
+    if (getenv("REG2_3D_HAZEDBG"))
+    {
+        static s32 sFrames;
+        if ((sFrames++ % 30) == 0)
+        {
+            fprintf(stderr, "[hazedbg] 3D heat sources: %d of %d\n", count, sNumHeat);
+            for (int i = 0; i < count; i++)
+            {
+                fprintf(stderr, "[hazedbg]   %.2f %.2f %.2f level %.2f\n", pOut[i * 4], pOut[i * 4 + 1],
+                        pOut[i * 4 + 2], pOut[i * 4 + 3]);
+            }
+        }
+    }
+    return count;
 }
 
 void Reset()

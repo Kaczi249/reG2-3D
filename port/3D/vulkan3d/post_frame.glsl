@@ -18,7 +18,8 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
     vec4 mPrevFwd;         // xyz previous forward
     vec4 mPrevTan;         // xy previous tanX, tanY
     vec4 mBloomFxaa;       // x bloom strength (GL) / global illumination strength (Vulkan, turn 682; 0 off), y FXAA on (turn 586), z night weight (turn 682), w highlight roll-off (turn 753)
-    vec4 mCloudSun;        // turn 896: x how much of the sun the cloud deck leaves visible (uSunCloud); yzw unused
+    vec4 mCloudSun;        // turn 896: x how much of the sun the cloud deck leaves visible (uSunCloud); turn 921: y how many heat sources follow (uHeatCount), z the heat shown as a ramp (uHeatDebug); w unused
+    vec4 mHeat[8];         // turn 921: the 3D views' heat shimmer sources (uHeat[]): xyz world cell, w level 0..1
 } pf;
 
 #define uTexel (pf.mTexelNearFar.xy)
@@ -52,3 +53,7 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
 #define uTone (pf.mBloomFxaa.w)
 // Turn 896: the cloud deck (the sun's god rays go behind a cloud with the disc).
 #define uSunCloud (pf.mCloudSun.x)
+// Turn 921: the 3D views' heat shimmer over the fires (post.frag.glsl PostHeatOffset).
+#define uHeatCount (int(pf.mCloudSun.y + 0.5))
+#define uHeat (pf.mHeat)
+#define uHeatDebug (pf.mCloudSun.z)

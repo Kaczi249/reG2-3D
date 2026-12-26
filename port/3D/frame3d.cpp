@@ -11286,6 +11286,26 @@ void PresentTpp()
             }
         }
     }
+    // REG2_3D_TESTFIRE=<frame>[,<cells>]: a fire (explosion_type::fire_3, the game's own burning-fire object) <cells>
+    // ahead of the camera focus on the ground at that frame, and again every 600 frames after, so a hidden run can
+    // watch a fire (and the 3D view's heat shimmer over it, turn 921) without a car to burn.
+    if (const char* pTestFire = getenv("REG2_3D_TESTFIRE"))
+    {
+        static int sFireFrames;
+        const int at = atoi(pTestFire);
+        const char* pComma = strchr(pTestFire, ',');
+        const float dist = pComma ? static_cast<float>(atof(pComma + 1)) : 2.5f;
+        sFireFrames++;
+        if (gObject_5C && gMap_0x370 && sFireFrames >= at && (sFireFrames - at) % 600 == 0)
+        {
+            const float x = focus.mX + camera.mFwd.mX * dist;
+            const float y = focus.mY + camera.mFwd.mY * dist;
+            const Fix16 fz = gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y));
+            Object* pFire = gObject_5C->CreateExplosion(Fix16(x), Fix16(y), fz, Ang16(0), explosion_type::fire_3, 0);
+            LogLine("[testfire] %s fire at %.2f %.2f z %.2f (frame %d)\n", pFire ? "spawned" : "refused", x, y,
+                    ToF(fz), sFrameCounter);
+        }
+    }
     // REG2_3D_TESTCARFIRE=<frame>: sets the player's own car alight at that frame - a car_fire_4 explosion attached
     // to the car, as Car::SpawnFire makes (without the fire brigade's dispatch) - so a hidden run can watch a burning
     // car on a ramp.

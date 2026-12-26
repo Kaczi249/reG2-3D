@@ -113,19 +113,20 @@ log). The numbering is the original one: other entries refer to these numbers.
     Fire Truck's trim to the measured door edges, turn `door_art` on and re-run `--intersect` / `--doors` / the
     overhangs on all 83.
 
-38. **OPEN — complete rebuild of the particle effects (user, t610).** One 3D system, the same picture in the
-    top-down view and in 3D. Started (t619–t646): the shared layer `PortParticles` (one quad per particle, shared
-    effect textures exported to the 2D renderer, `Flush2D`), the game's own particle sprites on it, `fire_smoke`,
-    `gun_fx`, `blastextras`, `weather` (rain streaks, splash rings, fog wisps, the classic 2D atlases gone), the 3D
-    ground-decal path (oil slick, mines).
-    **Still open:** `blood_effects` (hit/feet spatter, pools — 2D sprites only, no 3D path), `gore` (killed-ped
-    pools, 2D only), the game's own `ParticleManager` particles (fire brigade water cannon, oil, explosion smoke,
-    flames — the 3D view only replaces them by an animation-frame table in `frame3d.cpp`), the decals from one list
-    in both views, and a shot pair (2D + 3D, same moment) per effect.
-    Sketch: one emitter layer shared by the views produces particle state (x, y, z, size, age, colour, rotation,
-    texture slot); render it through the effect-quad path in 3D (GL + the Vulkan sprite capture) and through the
-    2D/GL path in the top-down view; move the `ParticleManager` frame table into the same table; decals on the flat
-    path in 3D and as sprites in 2D; measure the cost.
+38. **PARTLY DONE — complete rebuild of the particle effects (user, t610).** One 3D system, the same picture in
+    the top-down view and in 3D. Done: the shared layer `PortParticles` (t619; one quad per particle, the shared
+    effect textures exported to the 2D renderer, `Flush2D`), the game's own particle sprites on it (t626 —
+    `ParticleQuadForSprite` / `CigaretteQuadForSprite` in `frame3d.cpp`), `fire_smoke` (t631), `gun_fx` (t632),
+    `blastextras` (t634), `weather`'s rain (t637) and fog wisps (t643), the 3D ground-decal path for the oil slick,
+    the mines and the blood pools (`IsGroundDecal` + `AddFlatSprite`, t646), `blood_effects`' tyre tracks, footprints
+    and stains in the 3D view (upstream `fefb7054b`: `AddTopDownQuad` → `AddFlatQuad`), the tracer in both views
+    (`EmitTracer` / `EmitTracer2D`, t908) and the 3D views' heat haze (turn 921 —
+    `PortHeatHaze::Sources3D` into the post pass, `PostHeatOffset` in `shader/post.frag.glsl`, behind the back and
+    in the top-down 3D frame, GL and Vulkan).
+    **Still open:** the ground decals are not one list — the classic top-down frame draws the game's own sprites
+    (skids, oil, mines, blood pools) and `blood_effects` its quads through `pgbh_DrawQuad`, while the 3D views draw
+    `AddFlatQuad` / `AddFlatSprite` quads of the same art; no recorded shot pair (2D + 3D, same moment) per effect
+    yet (the checks were single screenshots).
 
 40. **OPEN — upstream GitHub triage.** `reG2-project/reG2` has (2026-12-25) 39 open issues and 62 open PRs. Merged
     in our `main`: the 26 clean jochenparm crash/regression PRs `#232`–`#262` (t652) plus the conflict resolutions
@@ -1954,3 +1955,16 @@ of sheet builds per car stalled the worker: 47 → 52 spikes). A/B: screenshot a
 **Fix.** `port/renderer/gl_renderer.cpp`: `kVeilBlurHeight` 0.016 → **0.030** (~43 px at 1440p); `kVeilFS` disc blur 12 → 24 taps (`sqrt(fi / 24.0)`, sum / 25), and each pixel turns the golden-angle pattern by its own rotation (`fract(sin(dot(gl_FragCoord.xy, …))) * 2π`): at the wider radius a fixed 12- or even 40-point pattern showed as a crosshatch on walls and lettering. Everything else (the bell `kSwapBlurCentre` 0.335 / `kBlurSpan` 0.25, the veil, the sprite/model stagger) is unchanged.
 
 **Measured.** Still at (52,100), `REG2_3D_BLUR=1` vs `REG2_3D_BLUR=0` on the same frame: high-pass texture energy 2.02 → 1.74 of the plain 5.00; the fixed 40-tap pattern at the wide radius still showed the lattice, the 24-tap rotated one does not; `REG2_3D_FRAMELOG` (no capture): present median during the blur window 0.37 ms vs 0.74 ms idle before; dive log unchanged (blur peak 0.9996 at f918, veil 0.557 on the gap frame).
+
+## Turn 921 — heat haze in the 3D views: the post pass reads the picture a little off over every fire
+
+- **Date:** 2026-12-26
+- **Area:** renderer
+- **Files:** `port/src/heat_haze.hpp`, `port/src/heat_haze.cpp`, `port/3D/pass3d.hpp`, `port/3D/pass3d.cpp`, `port/3D/shader/post.frag.glsl`, `port/3D/vulkan3d/post_frame.glsl`, `port/3D/frame3d.cpp`, `docs-3d/README-3D.md`
+- **Verified:** hidden GL run (`REG2_3D_TESTFIRE=1,3`, `REG2_3D_HAZEDBG=1`): `[testfire] spawned fire at 44.50 104.99 z 2.00`, `[hazedbg] 3D heat sources: 1 of 1` (level 0.90); TPP 2560×1440 stills `REG2_3D_HAZE3D` 1 vs 0: 3.3 % of the pixels change by > 8 (mean 1.11) in the column over the fire against 0.11 % (0.18) for the fire's own frame-to-frame animation, two haze frames of different noise phase 7.0 %, no fire 0.17 %; top-down 3D frame (`view 2d`) 0.8 % around the fire; `GTA2_HAZE3D_DEBUG=1` draws the column above the fire as a colour ramp; Vulkan (`port_3d_renderer=1`, RADV on the RX 9070 XT): ramp visible, on-off 1.9 %; `REG2_3D_PROF=1` post 0.01 ms on both, fps 66–69 with vs 66–67 without; `tools/build3d.sh` green, the GL shader text and `post.frag.spv` rebaked
+
+**Problem.** The last effect of item 38 with no 3D path: HEAT HAZE (`port/src/heat_haze.cpp`) filled the 2D renderer's heat mask from the flame sprite quads as the game drew them (`port/renderer/haze.cpp` `AddHeat` / `DrawHaze`). The 3D pipeline draws no game sprite quads (`SkipsWorld2D`), so on desktop — the top-down 3D frame and the behind-the-back view alike — fires had no shimmer at all; only the classic 2D frame (`REG2_3D_TD2D=1`, the Android default) had it (the turn-646 note).
+
+**Fix.** `PortHeatHaze::Sources3D` (`heat_haze.cpp`) hands the 3D post pass the frame's heat list — x, y, z in cells and the level, strongest first, up to 8 (`Heat` now keeps the sprite's x/y, so the pass never reads a freed sprite); `REG2_3D_HAZE3D=0` turns it off. `PostValues` carries the list to the GL uniforms (`uHeatCount`, `uHeat[8]`, `uHeatDebug`) and to the Vulkan PostFrame block (row 15.y the count, rows 16..23 the sources; `kPostFrameRows` 16 → 24, `post_frame.glsl` macros). `post.frag.glsl` `PostHeatOffset`: each fire is projected into the picture, the pixel is lifted to the fire's depth plane and measured against a column 1 cell wide that starts at the fire's base and fades out 2.4 cells above it (a pixel nearer than the fire gets nothing); the offset is a scrolling two-phase value-noise turbulence anchored in the world (flows upward, +z, does not swim with the camera), ±3 cm at the fire's depth, taken from the strongest source's column only (a flamethrower stream or stacked fires report many sources in one spot), and a pixel whose offset would read a nearer body (the player standing in front of the fire) keeps its own colour. In the top-down 3D frame `PostProcess` now runs when a fire is present with every other effect zeroed (DOF, rays, blur, bloom, GI, FXAA, tonemap), so the picture stays the one Compose would blit; Vulkan's `mWithPost` follows row 15.y too. `REG2_LOW` (Android low profile) skips the shimmer. New hidden-run hook `REG2_3D_TESTFIRE=<frame>[,<cells>]` (`frame3d.cpp`, `explosion_type::fire_3` ahead of the camera focus, `[testfire]` log line) — `REG2_3D_TESTBLAST`'s blasts die in a second.
+
+**Measured.** One fire 3 cells ahead at (44.5, 105), TPP at 2560×1440: haze on vs off 3.3 % of the pixels differ by > 8 (mean 1.11) against the fire's own animation 0.11 % (0.18); two haze frames of different noise phase 7.0 %; no fire 0.17 % (animation only); top-down 3D 0.8 %; the ramp debug shows the column from the fire base up to the sign; Vulkan 1.9 % with the ramp visible; post pass 0.01 ms (`REG2_3D_PROF=1`), fps 66–69 with vs 66–67 without; build green.

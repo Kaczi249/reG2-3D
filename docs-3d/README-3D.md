@@ -3270,6 +3270,7 @@ and the slanted quad).
 | `REG2_3D_TESTOBJ=<idx>[,<idx>…]` | creates those game objects in a row in front of the camera (up to 8) — checking a prop model where its own level does not have it in the pool, e.g. `REG2_3D_TESTOBJ=142,150,21` |
 | `REG2_3D_TESTNEWCAR=<x>,<y>[,<degrees>[,<carInfo>]]` | turn 615: spawns a game car at that cell (`CarManager::SpawnCarAtCorrectZ`) once the camera is within 25 cells of it, and sets the player's enter-car objective on it — a car put on a chosen spot (a ramp) and driven in a hidden run: `tp 192.5 54.5`, `key 0x1C`, `key 0xC8`; facing in degrees (0 south, 90 east), car model 1 by default |
 | `REG2_3D_TESTCARFIRE=<frame>` | turn 754: sets the player's own car alight at that frame — a `car_fire_4` explosion attached to the car as `Car::SpawnFire` makes (without the fire brigade's dispatch) — so a hidden run can watch a burning car on a ramp |
+| `REG2_3D_TESTFIRE=<frame>[,<cells>]` | turn 921: a burning fire (`explosion_type::fire_3`) `<cells>` ahead of the camera focus on the ground at that frame and every 600 after — a fire to watch the 3D views' heat shimmer over without a car to burn; logs `[testfire] spawned fire at x y z` |
 | `REG2_3D_TESTGANG=<1..7>` | turn 898: hangs that gang's badge over the car `REG2_3D_TESTNEWCAR` spawns (`Car::AttachGangIcon`, objects 287..293), as a gang mission's target car carries it — the badge shows on the roof as a decal only, no model is placed over the car |
 | `REG2_3D_FIREDBG=1` | turn 754: every 30 frames logs a burning car's fire height against the car — each attached fire explosion's sprite z over the car sprite's, and its fire particles' own z range over the car's |
 | `REG2_3D_DUPDBG=1` | turn 615: duplicate/despawn diagnostics — the first time a sprite is handed to `HideSprite` twice in one frame, and in `UpdateModelFades` each model key going missing (`gone at …`, a ghost copy starts here) and coming back after a gap |
@@ -4924,6 +4925,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_LIGHTHALO=<0\|1>` | turn 654: the round halo quad at a lamp's head (`EmitLightShafts`, effect slot 11). **0** (default) — the halos read as blobs hanging over every lamp; 1 puts them back (the beam cones stay either way) |
 | `REG2_3D_SUBMIT3D=<0\|1>` | turn 609: whether the 3D view submits the port's own lights itself (headlights, brake lights, fires, explosions, muzzle flashes) — they were submitted only from the skipped 2D draw. Default on; `0` = the level's grid lights and neon only (the old picture). Read every frame |
 | `REG2_3D_PARTICLES=<0\|1>` | turn 619: the shared effect particle layer's top-down picture (`PortParticles`, `port/src/particles.cpp`) — a particle emitted as one world-space quad is an effect quad in the 3D views and a screen quad of the same shared texture (`port_DrawParticles`, slots 6..17) in the classic top-down view; since turn 637 the modules migrated onto it (`fire_smoke`, `gun_fx`, `blastextras`, `weather`'s rain and fog wisps) draw nothing in the classic top-down frame when this is 0. Default on; `0` = the classic view's own paths only (A/B). Read every frame |
+| `REG2_3D_HAZE3D=<0\|1>` | turn 921: the 3D views' heat shimmer over fires, the post pass's `PostHeatOffset` (read from `PortHeatHaze::Sources3D` into the post program / the Vulkan PostFrame rows 16..23) — the 2D renderer's own haze (`port/renderer/haze.cpp`) is untouched. Default on; `0` = off (A/B). Read every frame; nothing when FIRE EFFECTS is off or under `REG2_LOW`. `GTA2_HAZE3D_DEBUG=1` draws the heat field as a colour ramp instead of the shimmer; `REG2_3D_HAZEDBG=1` logs the sources |
 | `REG2_3D_TESTPART=1` | turn 619: a row of one quad of every shared effect texture in front of the camera, in whichever view is on — the view-pair check of `PortParticles`; `REG2_3D_PARTDBG=1` prints the classic 2D side's quad counts every 30 layer calls and the 3D side's quads of the previous frame once a second |
 | `REG2_3D_VIEWBOX=<cells>` | turn 615: how many cells ahead the game's own 2D view box (`Camera::mViewBounds`) is stretched over the picture in the behind-the-back view, so traffic and pedestrians spawn and despawn at the edge of the 3D view instead of ~7 cells from the camera (each of those despawns left a fading 3D ghost copy — on a ramp a car doubling and rising). Default **18**, `0` = the game's own box (A/B) and its own number of people and cars; the 2D and top-down views and demos are unchanged. Read every frame. `REG2_3D_VIEWDBG=1` prints the box and the model count every 240 frames |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
@@ -5667,6 +5669,22 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   cells) and its two height passes (z below `ground + 1.8` first, above after); the wisps are emitted by
   `PortWeather::DrawTopDown` and drawn by `Flush2D` over the map. `REG2_3D_PARTICLES=0` takes the wisps out of the
   classic top-down frame too.
+- **Heat haze in the 3D views (turn 921).** `PortHeatHaze` (`port/src/heat_haze.cpp`) already collected the fires'
+  heat for the 2D view's mask (`AddHeat` / `DrawHaze` in `port/renderer/haze.cpp`, fed by the flame sprite quads);
+  the 3D pipeline draws no game sprite quads, so on desktop the haze was dead in both 3D views. `PortHeatHaze::Sources3D`
+  now hands the 3D post pass the frame's heat list (x, y, z in cells and the level, strongest first, up to 8;
+  `REG2_3D_HAZE3D=0` off). The post pass (`port/3D/shader/post.frag.glsl` `PostHeatOffset`, shared by Vulkan through
+  the PostFrame rows 16..23 of `vulkan3d/post_frame.glsl`) projects each fire into the picture, lifts the pixel to the
+  fire's depth plane and measures it against a column 1 cell wide that starts at the fire's base and fades out 2.4
+  cells above it (a pixel nearer than the fire gets nothing); for the pixels in it the 3D picture is read a little
+  off — a scrolling two-phase value-noise turbulence anchored in the world (flows upward, +z, does not swim with the
+  camera), ±3 cm at the fire's depth, no colour change, taken from the strongest source's column only (a flamethrower
+  stream or stacked fires report many sources in one spot). A pixel whose offset would read a nearer body (the player
+  standing in front of the fire) keeps its own colour. In the top-down 3D frame the post pass runs only when a fire
+  is in the picture, with every other effect zeroed, so the picture stays the one Compose would blit. Switches:
+  `REG2_3D_HAZE3D=0` (A/B, read every frame), `GTA2_HAZE3D_DEBUG=1` shows the heat field as a colour ramp (the 2D
+  view's `GTA2_HAZE_DEBUG` twin); the low profile (`REG2_LOW`, Android) skips the shimmer. `REG2_3D_HAZEDBG=1` logs
+  the sources (`[hazedbg] 3D heat sources: n of m`).
 - **Oil slicks and mines lie flat on the road (turn 646).** The 3D view's ground decals (`IsGroundDecal`,
   `port/3D/frame3d.cpp`, drawn through `AddFlatSprite` — a quad in the map plane, lifted 0.02 cells) now include
   the oil-stain weapon's objects: the growing slick (`objects::animating_oil_8`, five sprite frames, 0.12×0.22 to

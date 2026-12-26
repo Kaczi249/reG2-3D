@@ -11,6 +11,7 @@
 #endif
 
 #include "gl_renderer.hpp"
+#include "heat_haze.hpp"
 #include "lighting3d.hpp"
 #include "options3d.hpp"
 #include "settings.hpp"
@@ -486,6 +487,9 @@ GLint qEye, qRight, qUp, qFwd, qTan, qPrevEye, qPrevRight, qPrevUp, qPrevFwd, qP
 GLint qBloom, qFxaa, qTone;
 // Turn 896: how much of the sun the cloud deck leaves visible (the god rays' gate, uSunCloud).
 GLint qSunCloud;
+// Turn 921: the 3D views' heat shimmer — how many sources uHeat holds, the sources themselves (x, y, z, level), and
+// GTA2_HAZE3D_DEBUG's colour ramp (uHeatDebug).
+GLint qHeatCount, qHeat, qHeatDebug;
 
 const char* kPostFS = PortShaderText::kPostFrag;
 
@@ -1915,6 +1919,9 @@ bool Ensure(GLRenderer* pRenderer)
     qFxaa = PortShader::Uniform(gl, sPostProgram, "uFxaa");
     qTone = PortShader::Uniform(gl, sPostProgram, "uTone");
     qSunCloud = PortShader::Uniform(gl, sPostProgram, "uSunCloud");
+    qHeatCount = PortShader::Uniform(gl, sPostProgram, "uHeatCount");
+    qHeat = PortShader::Uniform(gl, sPostProgram, "uHeat[0]");
+    qHeatDebug = PortShader::Uniform(gl, sPostProgram, "uHeatDebug");
     const std::string skyFs = SkySource();
     sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, skyFs.c_str(), "render3d/sky");
     if (!sSkyProgram.mOk)
@@ -2905,6 +2912,12 @@ struct PostValues
     // Turn 896: how much of the sun/moon disc the cloud deck leaves visible (1 clear air, 0 a thick cloud —
     // SunCloudVisible below), so the god rays go behind a cloud with the disc they come from (row 15.x).
     float mSunCloud;
+    // Turn 921: the 3D views' heat shimmer (PortHeatHaze::Sources3D) — how many fires, and each one's cell and
+    // level (rows 15.y and 16..23; the GL post program's uHeatCount / uHeat[]).
+    int mHeatCount;
+    float mHeat[kPostHeatMax][4];
+    // GTA2_HAZE3D_DEBUG=1: show the heat as a colour ramp (row 15.z, the GL uHeatDebug).
+    float mHeatDebug;
 };
 
 // Turn 896: the cloud deck's noise on the CPU — the exact copy of sky.frag.glsl's Hash / Noise / CloudBaseField /
@@ -3143,6 +3156,11 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     p->mSunCloud = cam.mValid ? SunCloudVisible(cam.mEye, sun.mToSun, sCurrent.mCloudCover, sSkyTimeValue, SkySteps(),
                                                 SkyOctaves())
                               : 1.0f;
+    // Turn 921: the 3D views' heat shimmer — the fires of the heat haze module (the same list the 2D view's mask
+    // draws), as world positions the post shader projects into the picture.
+    p->mHeatCount = PortHeatHaze::Sources3D(&p->mHeat[0][0], kPostHeatMax);
+    const char* pHeatDbg = getenv("GTA2_HAZE3D_DEBUG");
+    p->mHeatDebug = (pHeatDbg && *pHeatDbg && atoi(pHeatDbg) != 0) ? 1.0f : 0.0f;
     // Turn 901: REG2_3D_SUNCLOUDDBG=1 — the god rays' cloud gate, twice a second.
     if (getenv("REG2_3D_SUNCLOUDDBG"))
     {
@@ -3218,6 +3236,16 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     pRows[14][3] = pv.mTone;
     // Turn 896: row 15.x is how much of the sun the cloud deck leaves visible (the god rays' gate, uSunCloud).
     pRows[15][0] = pv.mSunCloud;
+    // Turn 921: row 15.y is the heat source count and rows 16..23 the sources themselves (uHeatCount / uHeat[]).
+    pRows[15][1] = static_cast<float>(pv.mHeatCount);
+    pRows[15][2] = pv.mHeatDebug;
+    for (int i = 0; i < kPostHeatMax; i++)
+    {
+        for (int c = 0; c < 4; c++)
+        {
+            pRows[16 + i][c] = pv.mHeat[i][c];
+        }
+    }
 }
 
 void PostProcess(GLRenderer* pRenderer, float focusDistance)
@@ -3231,18 +3259,26 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     // frame there, so the motion blur smeared its sprite cards (cars, bodies) — the same picture the Vulkan top-down
     // frame already draws without a post pass (vk.mWithPost = !TopDownFrame()). The motion blur's previous camera
     // still advances, so the first frame back in the 3D view does not blur along the stale one.
-    if (TopDownFrame())
+    // Turn 921: from above the pass still runs when a fire is in the picture, for the heat shimmer alone (the 2D
+    // view's own heat haze does not exist here: it masks the flame sprites the 3D pipeline does not draw): every
+    // other effect is zeroed below so the top-down picture stays the one Compose would blit.
+    const bool topDown = TopDownFrame();
+    if (topDown)
     {
-        if (getenv("REG2_3D_POSTDBG"))
-        {
-            static int sN;
-            if ((sN++ % 60) == 0)
-            {
-                fprintf(stderr, "[postdbg] skipped in top-down (%d)\n", sN);
-            }
-        }
         AdvancePostCamera();
-        return;
+        float probe[kPostHeatMax * 4];
+        if (PortHeatHaze::Sources3D(probe, kPostHeatMax) <= 0)
+        {
+            if (getenv("REG2_3D_POSTDBG"))
+            {
+                static int sN;
+                if ((sN++ % 60) == 0)
+                {
+                    fprintf(stderr, "[postdbg] skipped in top-down (%d)\n", sN);
+                }
+            }
+            return;
+        }
     }
     if (getenv("REG2_3D_POSTDBG"))
     {
@@ -3259,6 +3295,11 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     pRenderer->BindSceneTarget();
     PostValues pv;
     FillPostValues(focusDistance, &pv, true);
+    if (topDown)
+    {
+        pv.mDof = pv.mRays = pv.mBlur = pv.mBloom = pv.mGi = 0.0f;
+        pv.mFxaa = pv.mTone = 0.0f;
+    }
     gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_BLEND);
@@ -3301,6 +3342,13 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUniform1f(qFxaa, pv.mFxaa);
     gl.glUniform1f(qTone, pv.mTone);
     gl.glUniform1f(qSunCloud, pv.mSunCloud);
+    gl.glUniform1i(qHeatCount, pv.mHeatCount);
+    gl.glUniform1f(qHeatDebug, pv.mHeatDebug);
+    // uHeat[] is one uniform array: its locations run on from uHeat[0].
+    for (int i = 0; i < kPostHeatMax; i++)
+    {
+        gl.glUniform4f(qHeat + i, pv.mHeat[i][0], pv.mHeat[i][1], pv.mHeat[i][2], pv.mHeat[i][3]);
+    }
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     // glpost <png>: the GL post-processed picture (the reference the Vulkan post shot `vkpost` is compared
@@ -4546,7 +4594,9 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     }
     const auto rfRefl = std::chrono::steady_clock::now();
     GetPostFrameValues(vk.mPost.mRows);
-    vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f; // from above the pass is there for FXAA alone
+    // From above the pass is there for FXAA alone, or (turn 921) for the heat shimmer over a fire: row 15.y is the
+    // heat source count.
+    vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f || vk.mPost.mRows[15][1] > 0.0f;
     const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
     // Turn 689: the frame render split — the world params, the mirror shot (which carries the frame's shadow passes)
     // and the colour shot — under the same switch as the shots' own lines (every 30th frame).

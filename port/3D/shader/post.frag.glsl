@@ -38,6 +38,13 @@ uniform float uTone;
 // Turn 896: how much of the sun or moon's disc the cloud deck leaves visible (0..1, from the same cloud field the
 // sky marches), so the god rays go behind a cloud with the disc they come from.
 uniform float uSunCloud;
+// Turn 921: the 3D views' heat shimmer — how many fires uHeat holds and, per fire, its cell (xyz) and level (w),
+// strongest first (the heat haze module's own list, PortHeatHaze::Sources3D).
+uniform int uHeatCount;
+uniform vec4 uHeat[8];
+// GTA2_HAZE3D_DEBUG=1: the heat of the pixel as a colour ramp instead of the shimmer (the 3D twin of the 2D view's
+// GTA2_HAZE_DEBUG).
+uniform float uHeatDebug;
 out vec4 oColour;
 #endif
 float Lin(float d)
@@ -46,6 +53,68 @@ float Lin(float d)
   return 2.0 * uNear * uFar / max(uFar + uNear - z * (uFar - uNear), 1e-4);
 }
 float Luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+// Turn 921: the heat shimmer over the fires in the 3D views (the 2D view's own haze is port/renderer/haze.cpp:
+// it masks the flame sprites, which the 3D pipeline does not draw, so the fires' world positions come from the same
+// heat haze module instead). A pixel is lifted to a fire's depth plane and its distance to a column that starts at
+// the fire's base, peaks half a cell above it and thins out by two and a half cells; a pixel nearer than the fire
+// (a wall in front of it) gets none. The shimmer is a scrolling two-phase turbulence in the world — it flows
+// upward (+z) and does not swim with the camera — and moves the picture by about 3 cm at the fire's depth.
+float HeatHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float HeatNoise(vec2 p)
+{
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = mix(HeatHash(i), HeatHash(i + vec2(1.0, 0.0)), f.x);
+  float b = mix(HeatHash(i + vec2(0.0, 1.0)), HeatHash(i + vec2(1.0, 1.0)), f.x);
+  return mix(a, b, f.y) * 2.0 - 1.0;
+}
+vec2 PostHeatOffset(vec2 uv, float z, out float heat)
+{
+  heat = 0.0;
+#ifndef REG2_LOW
+  int n = uHeatCount;
+  if (n <= 0) { return vec2(0.0); }
+  vec2 ndc = uv * 2.0 - 1.0;
+  // The strongest fire's column at this pixel (a flamethrower stream or a stack of fires reports many sources at
+  // one place: the heat of a pixel is one column, not their sum).
+  float best = 0.0;
+  vec3 bestP = vec3(0.0);
+  float bestFz = 1.0;
+  for (int i = 0; i < 8; i++)
+  {
+    if (i >= n) { break; }
+    vec4 s = uHeat[i];
+    vec3 rel = s.xyz - uEye;
+    float fz = dot(rel, uFwd);
+    if (fz <= 0.05 || z < fz - 0.4) { continue; }
+    vec3 p = uEye + uFwd * fz + uRight * (ndc.x * uTan.x * fz) + uUp * (ndc.y * uTan.y * fz);
+    vec3 d = p - s.xyz;
+    float horiz = 1.0 - smoothstep(0.30, 1.00, length(d.xy));
+    float vert = smoothstep(-0.30, 0.40, d.z) * (1.0 - smoothstep(0.9, 2.4, d.z));
+    float h = s.w * horiz * vert;
+    if (h > best)
+    {
+      best = h;
+      bestP = p;
+      bestFz = fz;
+    }
+  }
+  heat = best;
+  if (best < 0.01) { return vec2(0.0); }
+  float t = uTime * 0.5;
+  float pa = fract(t), pb = fract(t + 0.5);
+  float wa = 1.0 - abs(1.0 - 2.0 * pa);
+  vec2 q = vec2(dot(bestP, uRight), bestP.z) * 4.0;
+  vec2 na = vec2(HeatNoise(q + vec2(3.7, -pa * 1.8)), HeatNoise(q + vec2(31.7, 17.3 - pa * 1.8)));
+  vec2 nb = vec2(HeatNoise(q * 1.7 + vec2(11.3, -pb * 1.8)), HeatNoise(q * 1.7 + vec2(4.1, 27.9 - pb * 1.8)));
+  vec2 wobble = na * wa + nb * (1.0 - wa);
+  return wobble * (best * 0.03) * vec2(0.5 / (uTan.x * bestFz), 0.5 / (uTan.y * bestFz));
+#else
+  (void)uv;
+  (void)z;
+  return vec2(0.0);
+#endif
+}
 // Turn 760: the highlight roll-off — the soft shoulder a camera (or a film curve) gives the brightest tones. Every
 // pixel above 0.86 is compressed on its own brightness instead of being clamped per channel: the ratio of the
 // channels stays (the hue is kept — a clipped channel is what turned a lit yellow lamp lens into a white blob), the
@@ -134,6 +203,26 @@ void main()
                              PostWorldPos(clamp(vUv + vec2(0.0, uTexel.y), giLo, giHi), giDz) -
                              PostWorldPos(clamp(vUv - vec2(0.0, uTexel.y), giLo, giHi), giDz));
 #endif
+// Turn 921: the heat shimmer over the fires, ahead of the image effects: the picture is read a little off where a
+// fire's rising air is, so the flames' own outline and everything behind it wobble without any colour change.
+  {
+    float heat = 0.0;
+    vec2 heatOff = PostHeatOffset(vUv, z, heat);
+    if (uHeatDebug > 0.5 && heat > 0.01)
+    {
+      col = mix(col, vec3(heat, 0.3 * heat, 1.0 - heat), 0.6);
+    }
+    else if (heatOff.x != 0.0 || heatOff.y != 0.0)
+    {
+      vec2 hq = clamp(vUv + heatOff, vec2(0.001), vec2(0.999));
+// A nearer body (the player standing in front of the fire) is not part of the hot air: where the offset would read
+// one, the pixel keeps its own colour instead of taking a ghost outline of him.
+      if (Lin(texture(uDepth, hq).r) >= z - 0.5)
+      {
+        col = texture(uImage, hq).rgb;
+      }
+    }
+  }
   if (uFxaa > 0.5) { col = PostFxaa(col); }
 // Depth of field: the eye's focus is the character (uFocus, cells along the view); a surface off it is blurred
 // by its circle of confusion with a small golden-angle disc of the scene (depth-aware so an edge does not smear

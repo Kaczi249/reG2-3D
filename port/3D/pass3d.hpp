@@ -437,8 +437,10 @@ void PumpModelShots();
 // V4: the post pass's inputs — the vec4 rows in the order of the PostFrame block (vulkan3d/post_frame.glsl), the
 // same numbers the GL post program is handed. The focus distance is the value the frame passes to PostProcess. Row
 // 14 (turn 586) carries the bloom strength and the FXAA switch; turn 896 added row 15 (x: how much of the sun the
-// cloud deck leaves visible, the god rays' gate).
-constexpr int kPostFrameRows = 16;
+// cloud deck leaves visible, the god rays' gate; y: turn 921, how many heat sources follow); turn 921 added rows
+// 16..23: the heat sources of the 3D views' heat shimmer (x, y, z in cells, w the level 0..1).
+constexpr int kPostFrameRows = 24;
+constexpr int kPostHeatMax = 8;
 void SetPostFocus(float focusDistance);
 void GetPostFrameValues(float pRows[kPostFrameRows][4]);
 
