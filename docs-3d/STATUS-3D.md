@@ -3000,3 +3000,29 @@ sat below the ear's top (0.0056) and the temple drop happened in one 28-side col
 
 **Measured.** Ped GLB 62 996 tris, 106 materials (unchanged count); buzz crown hole cluster 2 000+ px → 0; hole
 scan totals above; hidden game 149 models / 789 838 tris / 0 failed.
+
+## Turn 955 — the hero's boots are ankle boots, not rubber wellingtons
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`,
+  `assets/models/peds/ped_316.glb`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** builds 0/1/2: **62 940 tris** (62 996), 106 materials, 47 joints, lowest vertex 0.0002, boot top
+  0.0508 above the ground (was 0.0892), collar 0.0161·girth at the top; hidden game (`test`, `tp 44.5 102`, TPP
+  dist 0.55/0.85): `149 models, 789670 triangles, 0 failed`, hero boots short and laced in the shot; walk/run
+  pose closeups and look 0xB4 (cop) rendered — no seam, no gap at the collar
+
+**Problem.** The user: "zrób głównej postaci normalne buty a nie takie kalosze" — the t949/t952 boot was a tall
+shaft to 0.0790 with a turned-over cuff at 0.0732–0.0892 (0.0210·girth wide), so the whole lower leg up to the
+mid-calf was a smooth flared rubber tube with four lace bars above the ankle: a wellington boot.
+
+**Fix.** `build_ped.py`, the boot block:
+- `BOOT_SECTIONS` last ring 0.0380 → 0.0372 and narrower (W 0.0183 → 0.0166, F = B 0.94·W = 0.0156): the shoe
+  upper tapers straight into the collar.
+- `BOOT_SHAFT` cut from four rings to 0.0508 (0.0166, 0.0162, 0.0161, 0.0161, 0.0159, then 0.0130 rolled in onto
+  the trouser leg so the cap hides inside it); the turned cuff loft is gone.
+- Laces moved onto the collar: five cords at 0.0390–0.0490 (was four at 0.0480–0.0720).
+
+**Measured.** Boot top 0.0892 → **0.0508** above the ground (0.0180 above the ankle joint instead of 0.0564);
+collar half width 0.0210·girth → 0.0161·girth; tris 62 996 → 62 940; the trouser hem cuff (0.0343–0.0428,
+0.0154·girth) now sits wholly inside the collar; hidden game 149 models / 789 670 tris / 0 failed.

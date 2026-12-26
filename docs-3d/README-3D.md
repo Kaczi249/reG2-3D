@@ -6158,6 +6158,14 @@ heel block under the heel (`box` 0.0166·girth × 0.0034 × 0.0094 at 0.0122 beh
 sole 5.8 mm (was 7.8), the shaft to 0.0790 — its first ring is the boot's own top section (0.0183 at 0.0380; a first
 run at 0.0178 left a 0.5 mm step all round the ankle). Ped GLB 60 549 → **62 996 tris**, 106 materials, 47 joints.
 
+**Boots are ankle boots (turn 955).** The shaft that climbed to 0.0790 with a turned-over cuff
+(0.0195→0.0210→0.0210→0.0194·girth at 0.0782–0.0892) read as a rubber wellington; the boot is now an ankle boot:
+the upper's top ring is 0.0372 (W 0.0166, F = B 0.0156), `BOOT_SHAFT` runs 0.0372 → 0.0508 and rolls in to
+0.0130 with the cap inside the trouser leg, the cuff loft is removed, and the five laces sit on the collar
+(0.0390, 0.0415, 0.0440, 0.0465, 0.0490). The trouser hem cuff (0.0343–0.0428, 0.0154·girth) is hidden inside the
+collar, so the trousers emerge from the boot top; boot top 0.0508 above the ground instead of 0.0892. Ped GLB
+62 940 tris, 106 materials, 47 joints.
+
 **Hair: the caps clear the skull, the hairline runs over the ear (turn 954).** Two see-throughs the turns before
 left: the cranium shrinks fast at the crown (0.37 s → 0.18 s over 1.2 mm) and the hair cap's rows are heights
 the ease picks, not the cranium's own rings, so a chord between two rows ran inside the skull — the buzz cut

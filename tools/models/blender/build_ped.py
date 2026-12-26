@@ -2313,7 +2313,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (0.0246, 0.0298, 0.0186, 0.0166, 0.92, 2.24),
         (0.0288, 0.0240, 0.0184, 0.0172, 0.96, 2.18),
         (0.0330, 0.0198, 0.0180, 0.0178, 1.00, 2.10),
-        (0.0380, 0.0172, 0.0172, 0.0183, 1.00, 2.00),   # the shaft's own ellipse: x half r, z half 0.94 r
+        (0.0372, 0.0156, 0.0156, 0.0166, 1.00, 2.00),   # the collar's own ellipse: x half r, z half 0.94 r
     )
     # The low shoe stays under the trouser hem (its bottom edge is 0.0347 above the ground): the ankle part is
     # cut low and only the toe box rises.
@@ -2328,10 +2328,13 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (0.0335, 0.0286, 0.0182, 0.0150, 0.92, 2.30),   # the top edge, under the hem's bottom
         (0.0344, 0.0240, 0.0150, 0.0110, 1.00, 2.00),   # rolled in onto the leg, hidden by the trousers
     )
-    # The boot's shaft from the section loop up to the calf, and its turned cuff.
-    # the first ring is the boot's own top section (0.0183 at 0.0380) so the shaft starts on the same vertices:
-    # the first version of this ring was 0.5 mm narrower and left a visible step all round the ankle.
-    BOOT_SHAFT = ((0.0380, 0.0183), (0.0500, 0.0180), (0.0640, 0.0188), (0.0790, 0.0191))
+    # The boot's collar: an ankle boot, not a tall rubber shaft. The shaft that climbed to 0.0790 with a turned-over
+    # cuff read as a wellington ("kalosz"); a combat boot ends just above the ankle and the trousers leave it there
+    # (the hem cuff sits inside the collar). The last ring rolls in onto the trouser leg, so the cap is hidden.
+    # the first ring is the boot's own top section (0.0166 at 0.0372) so the collar starts on the same vertices:
+    # an earlier version of this ring was narrower than the section below and left a visible step at the ankle.
+    BOOT_SHAFT = ((0.0372, 0.0166), (0.0410, 0.0162), (0.0450, 0.0161), (0.0492, 0.0161),
+                  (0.0502, 0.0159), (0.0508, 0.0130))
 
     def shoe_at(sections, y):
         """(F, B, W, taper, p) at height y above the ground, between the sections; held at the ends."""
@@ -2420,12 +2423,6 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 
     loft([(Vector((ankle[0], y + FOOT_GROUND, 0.0)), r * girth) for y, r in BOOT_SHAFT], SHOES_BOOT, leg_w,
          sides=FOOT_SIDES, depth=0.94, cap=(False, True))
-    loft([
-        (Vector((ankle[0], 0.0782 + FOOT_GROUND, 0.0)), 0.0195 * girth),
-        (Vector((ankle[0], 0.0806 + FOOT_GROUND, 0.0)), 0.0210 * girth),
-        (Vector((ankle[0], 0.0862 + FOOT_GROUND, 0.0)), 0.0210 * girth),
-        (Vector((ankle[0], 0.0892 + FOOT_GROUND, 0.0)), 0.0194 * girth),
-    ], SHOES_BOOT, leg_w, sides=FOOT_SIDES, depth=0.94)
 
     def shaft_radius(h):
         for (y0, r0), (y1, r1) in zip(BOOT_SHAFT, BOOT_SHAFT[1:]):
@@ -2433,9 +2430,9 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                 return (r0 + (r1 - r0) * (h - y0) / (y1 - y0)) * girth
         return BOOT_SHAFT[-1][1] * girth
 
-    # Laces: four cords across the front of the shaft, each following the shaft's own curve a shade proud of it
+    # Laces: five cords up the front of the collar, each following the collar's own curve a shade proud of it
     # (the old bars were flat boxes: they floated off the round shaft at their ends).
-    for _lh in (0.0480, 0.0560, 0.0640, 0.0720):
+    for _lh in (0.0390, 0.0415, 0.0440, 0.0465, 0.0490):
         _lr = shaft_radius(_lh)
         _rz = _lr * 0.94
         loft([(Vector((ankle[0] + _t * _lr * 0.62, _lh + FOOT_GROUND,
