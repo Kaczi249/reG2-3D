@@ -50,6 +50,8 @@ really lofted is the chord between the two rings. Prefer the ring readers (`loft
   truncated trapezoid. Two exceptions measured: the bubble canopy (046 Stinger — the pane met the cockpit side
   glass, 35 pairs) and the rear screen (`rw_glass_start = 0.82` — a wedge tail pane to the roof folded at its top,
   035 Benson).
+  The one-box and cab-box screens follow the same rule since t958 (`ws_t1 = cab_rake` in `build_onebox`, was 0.74 of
+  the rake: a painted brow over the top quarter).
 - **A glass band is a pane only when its plan widths are coherent** (t900): `_glass_band` reports `coherent`
   (one row's width cannot jump by 45 % of the pane's own width to the next) and the synthetic-band gate needs it
   besides `_band_glass_share >= 0.18`. A screen painted as a bright reflection (the Bank Van, the Bulwark) leaves

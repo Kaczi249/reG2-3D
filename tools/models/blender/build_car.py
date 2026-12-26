@@ -9480,7 +9480,9 @@ def build_onebox(bus_style=True):
     # Measured from the cowl, not the nose: a bonneted van's rake starts behind its bonnet (the Medicar's bonnet
     # reaches 0.31 and its rake 0.35, so `cab_rake * 0.74` fell in front of the cowl and the screen inverted).
     ws_t0 = lerp(bonnet, cab_rake, 0.10)
-    ws_t1 = lerp(bonnet, cab_rake, 0.74)
+    # The screen runs the whole rake up to the roof's own edge (turn 958, the three-box rule of t902): the 0.74
+    # strip left a painted brow over the top quarter of every one-box and cab-box screen.
+    ws_t1 = cab_rake
     rw_t0 = 1.0 - tail_rake * 0.80
     rw_t1 = 1.0 - 0.08
 

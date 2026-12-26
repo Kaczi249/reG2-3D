@@ -152,9 +152,10 @@ log). The numbering is the original one: other entries refer to these numbers.
       three-box cabin's front rings and the pane: 33 cars carry one (32 built; the train cab is excluded), the Panto,
       Sports Limousine and Taxi from a synthetic band. In t902 the pane runs the **whole rake** up to the roof's own
       edge (`ws_glass_end = roof_front`, was 80 %: a painted brow sat at the screen's widest rows); 46 models
-      changed. What is still open: the same arc + full rake for the *rear* screen (`rear_band` has no profile, and
-      `rw_glass_start` keeps 82 %: a wedge rear pane to the roof folded at its top on 035) and for the one-box /
-      cab-box screens (`ws_t1 = 0.74` of the rake in build_onebox; the bubble's 0.80 stays).
+      changed. **t958**: the one-box and cab-box screens run the whole rake too (`ws_t1 = cab_rake` in
+      `build_onebox`, was 0.74 of the rake — a painted brow over the top quarter), 12 models. What is still open:
+      the same arc + full rake for the *rear* screen (`rear_band` has no profile, and `rw_glass_start` keeps 82 %:
+      a wedge rear pane to the roof folded at its top on 035) and the bubble's 0.80.
     - **P7 — the last 4 coplanar `--overlaps` pairs — done in t930, the fleet is at 0.** 072 1, 073 1, 074 2
       (`car_paint`, the wrecks) came from the fan triangulation of an arch-clipped twisted loft quad (0.3 mm twist
       in the (z, y) patch): the quad is cut as the two triangles `loft_quad` would draw, each clipped on its own
@@ -3107,3 +3108,32 @@ vest could not be given without turning the helmet amber too.
 0.35 0.36 0.34 (grey), green/red/yellow police helmets unchanged. 149 models / 789 670 tris / 0 failed.
 Still open: the art's helmet goggles/visor band and the POLICE badge are geometry the model does not carry yet; SWAT
 peds (cop body, `set_remap(-1)` in `Police_38.cpp:263`) get no look at all in `Of(316, -1)`.
+
+## Turn 958 — the one-box and cab-box windscreens run the whole rake to the roof's own edge
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{003,004,023,024,025,026,034,052,067,068,080,085}.glb`, `docs-3d/STATUS-3D.md`, `docs-3d/models-kb/{04,05,12}*.md`
+- **Verified:** `carcheck.py` 83 cars / 0 flagged, plan mean 0.9574 (min 0.9048) unchanged; `--insides` 0.993 trim, 18 paint, 30 see-through, 129/165 doors; `--overlaps` 0, `--doubles` 0; fleet 549 636 tri, `--slivers` 18 785; `test_build_car.py` 40 ok (plus the pre-existing `mesh: non-manifold edges` 12 on car_spec_001, the same at HEAD); a sheet render of 067 / 052 / 034 shows the taller panes reaching the roof line
+
+**Problem.** Every one-box and cab-box windscreen stopped at 74 % of the rake (`ws_t1 = lerp(bonnet, cab_rake, 0.74)`
+in `build_onebox` — the cab-box shares the body-paint screen rule): the top quarter of the raked front stayed body
+paint, a brow over the pane, while the three-box screens have run the whole rake since t902 the same way. On the TV
+Van, the SWAT Van and the Wrecks the pane ended a third of the rake below the roof line and read as a small window
+in a big painted front.
+
+**Fix.** `build_onebox`: `ws_t1 = cab_rake` (the rake's own top, where `body_top` reaches `car_height` and the roof
+starts); `ws_t0` (the painted strip at the cowl) stays, the screen's width / corner rules (`ws_half_frac`,
+`ws_corner_f`, `ws_corner_r`, `n.y > 0.45`, `abs(n.x) < 0.30`) and the pane's own `screen_allow` span follow the
+new range, so the pane and the loft's glass faces grow together; the wipers already read `ws_t0 .. ws_t1`.
+
+**Measured.** Glass top (car_glass y max) against the body's own top: 067 / 068 TV Van 0.581 → **0.626** (roof
+0.644), 052 SWAT Van 0.543 → **0.599** (0.614), 004 / 080 0.545 / 0.560 → 0.603 (0.614), 085 0.618 → **0.694**
+(0.715), 003 0.632 → **0.694** (0.801), 023 0.597 → 0.664 (0.786), 024 / 025 0.597 → 0.664 (0.685), 026 0.405 →
+0.452 (0.473), 034 Medicar 0.406 → 0.420 (0.461) — in every case the pane reaches the roof's edge and stays under
+it. 12 models changed; the 12 cost +200 triangles (76 364 → 76 564) and +21 slivers; door trim, paint, see-through,
+`--intersect` (only the peer's uncommitted 086 keeps its 4 `car_glass/car_paint`) and the plan were untouched.
+Built on the peer's uncommitted `windscreen_band.glass_rows` rule (t945) the hunk only sets the fallback where the
+sprite measured no pane rows (011, 069, 086 are driven by their rows; 069 / 086 models in the tree are the peer's
+and were left alone). Still open: the rear screen on the one-box bodies (`rw_t0 = 1 - tail_rake * 0.80` — moving it
+to the roof edge changed no model: their rear panes come from the glass-panel builder, not this rule).
