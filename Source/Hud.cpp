@@ -3607,8 +3607,9 @@ void Hud::DrawGui()
         // reticle with the HUD.
         PortMinimap::Draw();
         PortMinimap::DrawWaypointArrow();
-        // reG2-3D: the sprite of the car the crosshair rests on, above the radar (nothing in the top-down view).
-        PortTppHud::DrawAimedCar();
+        // reG2-3D: the sprite of the model the crosshair rests on (a car, a pickup, a prop — not a body), above the
+        // radar (nothing in the top-down view).
+        PortTppHud::DrawAimedSprite();
         // reG2-3D: with HUD STYLE NEW the new HUD draws its own clock.
         if (!saHud)
         {

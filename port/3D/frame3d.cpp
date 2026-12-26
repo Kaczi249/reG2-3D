@@ -119,6 +119,9 @@ float ViewTransitionSpriteFade();
 // Which car holds this attached sprite (defined with the sprite hook below): the static props placed from the object
 // pool ask it before a gang badge the game hung on a car is drawn as a model.
 Car* CarryingCar(const Sprite* pSprite);
+// The HUD's card above the radar (turn 933): notes one model the 3D view draws this frame — the sprite the game drew
+// it from and the box its model fills — so the crosshair's ray can pick out what the player is looking at.
+static void NoteTppModel(const Sprite* pSprite, int model, float x, float y, float z, float scale, float angle);
 
 // Opened on first use, so a run that never touches the 3D view leaves no file behind.
 FILE* port_3dLogFile()
@@ -4499,6 +4502,7 @@ void AddCraneArt()
             if (mast >= 0)
             {
                 PortModels3DDraw::Add(mast, x, y, z + lift, 1.0f, angle, true);
+                NoteTppModel(pS, mast, x, y, z + lift, 1.0f, angle);
             }
             else
             {
@@ -4783,7 +4787,11 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
                     model, ToF(p->mXy.x), ToF(p->mXy.y));
         }
     }
+    const float px = ToF(p->mXy.x), py = ToF(p->mXy.y), pz = SpriteZ(p);
     const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+    // Where the model really lands this frame, for the HUD's card of the crosshair's model (turn 933): the lamp's
+    // lens is offset from its head and a pickup turns and hovers, so the card has to be given the drawn instance.
+    float noteX = px, noteY = py, noteZ = pz, noteAngle = angle;
     if (kind == kPropTrafficLamp)
     {
         const float(*colours)[3] = LookOf(pSpriteTexture, ReadTrafficLampLook).mColours;
@@ -4794,8 +4802,9 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
         const float day = sSunDayWeight < 0.0f ? 0.0f : (sSunDayWeight > 1.0f ? 1.0f : sSunDayWeight);
         // Always lit as the sprite is, and a full lamp after dark.
         const float glow = 0.45f + 0.55f * (1.0f - day);
-        PortModels3DDraw::AddObject(model, ToF(p->mXy.x) + lensX * cosf(angle),
-                                    ToF(p->mXy.y) - lensX * sinf(angle), SpriteZ(p), 1.0f, angle, colours, glow);
+        noteX = px + lensX * cosf(angle);
+        noteY = py - lensX * sinf(angle);
+        PortModels3DDraw::AddObject(model, noteX, noteY, pz, 1.0f, angle, colours, glow);
     }
     else if (kind == kPropPhone)
     {
@@ -4835,7 +4844,7 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
                         colours[3][2], ringing ? 1 : 0, glow);
             }
         }
-        PortModels3DDraw::AddObject(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle, colours, glow);
+        PortModels3DDraw::AddObject(model, px, py, pz, 1.0f, angle, colours, glow);
     }
     else if (kind == kPropPickup)
     {
@@ -4862,16 +4871,19 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
             spin = fmodf(hoverClock * 0.55f, 6.2831853f);
         }
         const float hover = 0.025f + 0.03f * (0.5f + 0.5f * sinf(hoverClock * 1.8f));
-        PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p) + hover, 1.0f, spin);
+        noteZ = pz + hover;
+        noteAngle = spin;
+        PortModels3DDraw::Add(model, px, py, noteZ, 1.0f, spin);
     }
     else
     {
-        PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle);
+        PortModels3DDraw::Add(model, px, py, pz, 1.0f, angle);
     }
     if (modelBlend < 0.999f)
     {
         PortModels3DDraw::SetLastFade(modelBlend);
     }
+    NoteTppModel(p, model, noteX, noteY, noteZ, 1.0f, noteAngle);
     sInstances++;
 }
 
@@ -5849,13 +5861,16 @@ bool ProjectToHud(const PortPass3D::Camera& camera, const float* pWorld, float* 
 }
 } // namespace
 
-// The car the crosshair rests on, for the HUD's little picture of it above the radar. Every car the 3D view
-// registers this frame is noted with the sprite the game drew it from and the box its model fills, so the ray
-// through the middle of the screen can be tested against the cars as the picture shows them, not against the
-// game's own top-down aim (which has no z and no notion of looking at a roof from behind).
+// The model the crosshair rests on, for the HUD's little picture of it above the radar. Every model the 3D view
+// draws this frame — a car, a static prop (the phone booth, a traffic light, a pickup, a shrub, the roadblock, the
+// crane's mast) — is noted with the sprite the game drew it from and the box its model fills, so the ray through the
+// middle of the screen can be tested against the models as the picture shows them, not against the game's own
+// top-down aim (which has no z and no notion of looking at a roof from behind). Bodies are not noted: their standing
+// or walking frame is a sliver of a picture, and the aim assist's reticle already marks the body the aim is on
+// (turn 933 — the list was the cars' alone before).
 namespace
 {
-struct AimCar
+struct AimSprite
 {
     s32 mType, mSprite, mPalette, mRemap;
     float mX, mY, mZ, mAngle;
@@ -5866,13 +5881,16 @@ struct AimCar
 std::vector<const void*> sSpritesSeen;
 // What rides on the cars drawn from above this frame (a turret, a gang's sign) and the lift of the car's own card.
 std::vector<std::pair<const Sprite*, float>> sRiders;
-const int kAimCars = 64;
-const float kAimCarPad = 0.06f;
-const float kAimCarRange = 28.0f;
-AimCar sAimCars[kAimCars];
-int sAimCarCount;
-AimCar sAimedCar;
-bool sAimedCarValid;
+// The cars of a busy street fit in the first list in the tens; the pool pass notes every modelled prop of the level
+// (the whole object pool, hulls and lamps and pickups in the hundreds), so the list is sized for a street's worth of
+// them — NoteTppModel also drops anything far outside the crosshair's reach.
+const int kAimSprites = 1024;
+const float kAimSpritePad = 0.06f;
+const float kAimSpriteRange = 28.0f;
+AimSprite sAimSprites[kAimSprites];
+int sAimSpriteCount;
+AimSprite sAimedSprite;
+bool sAimedSpriteValid;
 
 // reG2-3D (turn 775): the 3D view's aim assist. Every body the view draws this frame is noted here with its class —
 // 0 an aggressor (aiming at or attacking the player), 1 an armed ped (a weapon in hand or chosen), 2 anyone else — and
@@ -5953,11 +5971,22 @@ static void NoteTppPed(const Sprite* pSprite, Ped* pPed, float x, float y, float
     per.mClass = AimPedClass(pPed, pPlayerPed);
 }
 
-static void NoteTppCar(const Sprite* pSprite, int model, float x, float y, float z, float scale, float angle)
+static void NoteTppModel(const Sprite* pSprite, int model, float x, float y, float z, float scale, float angle)
 {
-    if (!pSprite || sAimCarCount >= kAimCars)
+    if (!pSprite || sAimSpriteCount >= kAimSprites)
     {
         return;
+    }
+    // The whole pool is walked every frame, most of it out of sight: nothing further from the view's focus than the
+    // crosshair's reach (plus the eye's own stand-off) can be the model the ray meets.
+    if (sFocusValid)
+    {
+        const float fdx = x - sFocus[0], fdy = y - sFocus[1];
+        const float reach = kAimSpriteRange + 6.0f;
+        if (fdx * fdx + fdy * fdy > reach * reach)
+        {
+            return;
+        }
     }
     const PortModels3D::Model* pModel = PortModels3D::Get(model);
     if (!pModel || pModel->mMeshes.empty())
@@ -5985,38 +6014,38 @@ static void NoteTppCar(const Sprite* pSprite, int model, float x, float y, float
     {
         return;
     }
-    AimCar& car = sAimCars[sAimCarCount++];
-    car.mType = pSprite->mSpriteTypeEnum;
-    car.mSprite = pSprite->mTypeSpriteIdx;
-    car.mPalette = pSprite->mPaletteType;
-    car.mRemap = pSprite->mRemap;
-    car.mX = x, car.mY = y, car.mZ = z;
-    car.mAngle = angle;
+    AimSprite& sprite = sAimSprites[sAimSpriteCount++];
+    sprite.mType = pSprite->mSpriteTypeEnum;
+    sprite.mSprite = pSprite->mTypeSpriteIdx;
+    sprite.mPalette = pSprite->mPaletteType;
+    sprite.mRemap = pSprite->mRemap;
+    sprite.mX = x, sprite.mY = y, sprite.mZ = z;
+    sprite.mAngle = angle;
     // glTF is Y up and the level Z up: the shader's (x, -z, y) turn, then the sprite's own scale.
-    car.mMin[0] = lo[0] * scale - kAimCarPad;
-    car.mMax[0] = hi[0] * scale + kAimCarPad;
-    car.mMin[1] = -hi[2] * scale - kAimCarPad;
-    car.mMax[1] = -lo[2] * scale + kAimCarPad;
-    car.mMin[2] = lo[1] * scale - kAimCarPad;
-    car.mMax[2] = hi[1] * scale + kAimCarPad;
+    sprite.mMin[0] = lo[0] * scale - kAimSpritePad;
+    sprite.mMax[0] = hi[0] * scale + kAimSpritePad;
+    sprite.mMin[1] = -hi[2] * scale - kAimSpritePad;
+    sprite.mMax[1] = -lo[2] * scale + kAimSpritePad;
+    sprite.mMin[2] = lo[1] * scale - kAimSpritePad;
+    sprite.mMax[2] = hi[1] * scale + kAimSpritePad;
 }
 
-// True when the ray from the eye along `pDir` (the middle of the screen) meets the car's box within `pOut` cells.
-static bool RayMeetsAimCar(const AimCar& car, const float* pEye, const float* pDir, float* pOut)
+// True when the ray from the eye along `pDir` (the middle of the screen) meets the model's box within `pOut` cells.
+static bool RayMeetsAimSprite(const AimSprite& sprite, const float* pEye, const float* pDir, float* pOut)
 {
-    // Into the car's own frame: the shader turns the box by its angle about the up axis.
-    const float c = cosf(car.mAngle), s = sinf(car.mAngle);
-    const float ex = pEye[0] - car.mX, ey = pEye[1] - car.mY;
-    const float ox = ex * c - ey * s, oy = ex * s + ey * c, oz = pEye[2] - car.mZ;
+    // Into the model's own frame: the shader turns the box by its angle about the up axis.
+    const float c = cosf(sprite.mAngle), s = sinf(sprite.mAngle);
+    const float ex = pEye[0] - sprite.mX, ey = pEye[1] - sprite.mY;
+    const float ox = ex * c - ey * s, oy = ex * s + ey * c, oz = pEye[2] - sprite.mZ;
     const float dx = pDir[0] * c - pDir[1] * s, dy = pDir[0] * s + pDir[1] * c, dz = pDir[2];
     const float o[3] = {ox, oy, oz};
     const float d[3] = {dx, dy, dz};
-    float t0 = 0.0f, t1 = kAimCarRange;
+    float t0 = 0.0f, t1 = kAimSpriteRange;
     for (int a = 0; a < 3; a++)
     {
         if (fabsf(d[a]) < 1e-6f)
         {
-            if (o[a] < car.mMin[a] || o[a] > car.mMax[a])
+            if (o[a] < sprite.mMin[a] || o[a] > sprite.mMax[a])
             {
                 return false;
             }
@@ -6024,8 +6053,8 @@ static bool RayMeetsAimCar(const AimCar& car, const float* pEye, const float* pD
         }
         // `near`/`far` are empty macros in MinGW's minwindef.h (reachable through the Win32 headers this file pulls
         // in on Windows), so the slab bounds are `tNear`/`tFar`.
-        float tNear = (car.mMin[a] - o[a]) / d[a];
-        float tFar = (car.mMax[a] - o[a]) / d[a];
+        float tNear = (sprite.mMin[a] - o[a]) / d[a];
+        float tFar = (sprite.mMax[a] - o[a]) / d[a];
         if (tNear > tFar)
         {
             const float swap = tNear;
@@ -6050,10 +6079,10 @@ static bool RayMeetsAimCar(const AimCar& car, const float* pEye, const float* pD
 }
 
 // A frame that does not get as far as the camera leaves no aim behind and no notes to pile up in the next one.
-static void ResetAimedCar()
+static void ResetAimedSprite()
 {
-    sAimCarCount = 0;
-    sAimedCarValid = false;
+    sAimSpriteCount = 0;
+    sAimedSpriteValid = false;
     sAimPedCount = 0;
     sAimLocked = false;
     sAimLockScreenValid = false;
@@ -6363,36 +6392,37 @@ float TppAimYaw()
     return CameraYaw();
 }
 
-// Which car the middle of the screen is on, once the game has drawn its sprites and the cars are all noted.
-static void ResolveAimedCar(const PortPass3D::Camera& camera)
+// Which model the middle of the screen is on, once the frame's models are all noted (the game's sprites are drawn
+// before PresentTpp, the props' models inside it, so the call comes after those).
+static void ResolveAimedSprite(const PortPass3D::Camera& camera)
 {
-    sAimedCarValid = false;
-    // The note list holds this frame's cars; the next frame starts empty (HideSprite fills it again).
-    if (camera.mValid && sAimCarCount > 0)
+    sAimedSpriteValid = false;
+    // The note list holds this frame's models; the next frame starts empty (the model passes fill it again).
+    if (camera.mValid && sAimSpriteCount > 0)
     {
         const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
         const float dir[3] = {camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ};
-        float best = kAimCarRange;
-        for (int i = 0; i < sAimCarCount; i++)
+        float best = kAimSpriteRange;
+        for (int i = 0; i < sAimSpriteCount; i++)
         {
             float t = 0.0f;
-            if (RayMeetsAimCar(sAimCars[i], eye, dir, &t) && t < best)
+            if (RayMeetsAimSprite(sAimSprites[i], eye, dir, &t) && t < best)
             {
                 best = t;
-                sAimedCar = sAimCars[i];
-                sAimedCarValid = true;
+                sAimedSprite = sAimSprites[i];
+                sAimedSpriteValid = true;
             }
         }
     }
     if (const char* pDbg = getenv("REG2_3D_AIMDBG"))
     {
         static int sLast = -1;
-        const int now = sAimedCarValid ? static_cast<int>(sAimedCar.mSprite) : -1;
+        const int now = sAimedSpriteValid ? static_cast<int>(sAimedSprite.mSprite) : -1;
         if (now != sLast)
         {
             sLast = now;
-            LogLine("[aimdbg] aimed car sprite %d (type %d, palette %d)\n", sAimedCarValid ? sAimedCar.mSprite : -1,
-                    sAimedCarValid ? sAimedCar.mType : -1, sAimedCarValid ? sAimedCar.mPalette : -1);
+            LogLine("[aimdbg] aimed sprite %d (type %d, palette %d)\n", sAimedSpriteValid ? sAimedSprite.mSprite : -1,
+                    sAimedSpriteValid ? sAimedSprite.mType : -1, sAimedSpriteValid ? sAimedSprite.mPalette : -1);
         }
         // The note list is worth reading before it is dropped: it says whether there was anything to aim at at all.
         static Uint64 sNextDump;
@@ -6400,39 +6430,40 @@ static void ResolveAimedCar(const PortPass3D::Camera& camera)
         if (nowMs >= sNextDump)
         {
             sNextDump = nowMs + 1000;
-            LogLine("[aimdbg] %d cars noted\n", sAimCarCount);
-            for (int i = 0; i < sAimCarCount; i++)
+            LogLine("[aimdbg] %d sprites noted\n", sAimSpriteCount);
+            for (int i = 0; i < sAimSpriteCount; i++)
             {
-                LogLine("[aimdbg]   car %d sprite %d at %.2f %.2f %.2f angle %.2f box y %.2f..%.2f z %.2f..%.2f\n", i,
-                        (int)sAimCars[i].mSprite, sAimCars[i].mX, sAimCars[i].mY, sAimCars[i].mZ, sAimCars[i].mAngle,
-                        sAimCars[i].mMin[1], sAimCars[i].mMax[1], sAimCars[i].mMin[2], sAimCars[i].mMax[2]);
+                LogLine("[aimdbg]   %d type %d sprite %d at %.2f %.2f %.2f angle %.2f box y %.2f..%.2f z %.2f..%.2f\n", i,
+                        (int)sAimSprites[i].mType, (int)sAimSprites[i].mSprite, sAimSprites[i].mX, sAimSprites[i].mY,
+                        sAimSprites[i].mZ, sAimSprites[i].mAngle, sAimSprites[i].mMin[1], sAimSprites[i].mMax[1],
+                        sAimSprites[i].mMin[2], sAimSprites[i].mMax[2]);
             }
         }
     }
-    sAimCarCount = 0;
+    sAimSpriteCount = 0;
 }
 
-bool TppAimedCarSprite(int* pType, short* pSprite, int* pPalette, short* pRemap)
+bool TppAimedSprite(int* pType, short* pSprite, int* pPalette, short* pRemap)
 {
-    if (!sAimedCarValid)
+    if (!sAimedSpriteValid)
     {
         return false;
     }
     if (pType)
     {
-        *pType = sAimedCar.mType;
+        *pType = sAimedSprite.mType;
     }
     if (pSprite)
     {
-        *pSprite = static_cast<s16>(sAimedCar.mSprite);
+        *pSprite = static_cast<s16>(sAimedSprite.mSprite);
     }
     if (pPalette)
     {
-        *pPalette = sAimedCar.mPalette;
+        *pPalette = sAimedSprite.mPalette;
     }
     if (pRemap)
     {
-        *pRemap = static_cast<s16>(sAimedCar.mRemap);
+        *pRemap = static_cast<s16>(sAimedSprite.mRemap);
     }
     return true;
 }
@@ -7963,8 +7994,8 @@ bool HideSprite(void* pSprite)
                                                                       : nullptr;
             if (!shadowModel && !(pPlayerPed && pPlayerPed->get_car() == pCar))
             {
-                NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), carZ, scale,
-                           ToF(p->mRotation.rValue) * kAng16ToRadians);
+                NoteTppModel(p, model, ToF(p->mXy.x), ToF(p->mXy.y), carZ, scale,
+                             ToF(p->mRotation.rValue) * kAng16ToRadians);
             }
             sInstances++;
             sSpritesHidden++;
@@ -10526,7 +10557,7 @@ void PresentTpp()
         // frame must not start with this one's instances. The spawn/despawn fades belong to the 3D view as well.
         PortModels3DDraw::Clear();
         PortModels3DDraw::ResetModelFades();
-        ResetAimedCar();
+        ResetAimedSprite();
         AdvanceScript(false);
         DriveTopDownAudit();
         // REG2_3D_CAMDBG=1: the game's own top-down camera, once a second — the numbers the 3D view's top-down pose
@@ -10555,7 +10586,7 @@ void PresentTpp()
         {
             PortModels3DDraw::Clear();
             PortModels3DDraw::ResetModelFades();
-            ResetAimedCar();
+            ResetAimedSprite();
             AdvanceScript(false);
             return;
         }
@@ -10567,7 +10598,7 @@ void PresentTpp()
     {
         PortModels3DDraw::Clear();
         PortModels3DDraw::ResetModelFades();
-        ResetAimedCar();
+        ResetAimedSprite();
         AdvanceScript(false);
         return;
     }
@@ -11097,7 +11128,9 @@ void PresentTpp()
                 camera.mEye.mZ, camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ, focus.mX, focus.mY, focus.mZ);
     }
     PortPass3D::SetCamera(camera);
-    ResolveAimedCar(camera);
+    // Turn 933: the HUD's card of what the crosshair rests on is resolved after the model passes below — HideSprite
+    // (before this function) notes the cars and bodies, AddCraneArt / AddStaticObjectModels note the props, and the
+    // ray has to choose among all of them at once (ResolveAimedSprite).
     ResolveAimedPed(camera, pPed); // reG2-3D (turn 775): the aim assist's lock for the next step's aim and the reticle
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog wisps around the view and the pass's fog from the weather
     PortWeather::Add3D(&camera.mEye.mX, &camera.mFwd.mX, &focus.mX, camera.mTanHalfFov, camera.mAspect);
@@ -11894,6 +11927,9 @@ void PresentTpp()
     AddMapTreeModels();
     AddCraneArt();
     AddStaticObjectModels();
+    // The models of this frame are all noted by now (the cars from HideSprite, the props and the crane's mast above):
+    // the crosshair's ray picks the nearest one for the HUD's card above the radar.
+    ResolveAimedSprite(camera);
     // Turn 556: cars and bodies dissolve in when the game hands them in and a fading ghost carries on for a moment
     // when it drops them, instead of popping. Only the 3D view's own models take part: the top-down 3D view draws the
     // sprites with shadow-only models, and during the view switch the swoop gates the models itself.
@@ -12748,7 +12784,7 @@ void ResetLevel()
     sVeilAfter = 0.0f;
     PortModels3DDraw::ResetLevel();
     PortPass3D::ResetWeather();
-    ResetAimedCar();
+    ResetAimedSprite();
     PortShot3D::Reset(); // reG2-3D (turn 806): the old level's 3D SHOTS are gone
 }
 } // namespace PortFrame3D

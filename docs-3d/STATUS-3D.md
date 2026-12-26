@@ -2247,3 +2247,39 @@ see-through. Nothing else moved: a full rebuild of all 83 models leaves 81 byte-
 `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, carcheck 83/0 (plan 0.9574, min 0.9048), `--slivers`
 18 771 → 18 779 (+8: the two new shells), fleet 546 080 → 546 200 tri / 468 334 → 468 462 vert, `test_build_car.py`
 40 ok.
+
+## Turn 933 — the HUD card above the radar shows the sprite of every model the crosshair rests on (cars, props, pickups, the crane's mast) — not only cars, and no bodies
+
+- **Date:** 2026-12-26
+- **Area:** props
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/3D/tpphud.cpp`, `port/3D/tpphud.hpp`, `Source/Hud.cpp`
+- **Verified:** hidden bil run `REG2_3D_AIMDBG=1 REG2_3D_TESTOBJ=201,228,142` + `REG2_3D_TESTNEWCAR` — `[aimdbg] aimed sprite 30 (type 4, palette 2)` on the smg pickup (card = the green gun sprite above the radar), `268 (type 4)` on the crusher piston, `20 (type 2)` on the hot dog van (unchanged); noted list types only 2 (cars) and 4 (objects), never 3 (peds); `[models3d] 149 models, 0 failed`
+
+**Problem.** The card above the radar (`PortTppHud::DrawAimedCar`, `tpphud.cpp`; `NoteTppCar` / `ResolveAimedCar` in
+`frame3d.cpp`) only knew the cars: `NoteTppCar` was called from `HideSprite`'s car branch alone. Every other model the
+3D view draws (the phone booth, a traffic light, a pickup, a gang badge lying on the map, the GTA2 plaque, the
+kill-frenzy coin, the bollard, the roadblock, the crusher piston/base, the shrub, the crane's mast) had no card:
+looking at a pickup from behind, or a phone booth, gave nothing above the radar.
+
+**Fix.**
+- `NoteTppCar` → `NoteTppModel` (forward-declared at the top of `PortFrame3D`, since the prop passes run before its
+  definition): one list of `AimSprite` notes (was `AimCar`), the same box test `RayMeetsAimSprite`. The list grew
+  64 → **1024** (was sized for cars) and a note further than `kAimSpriteRange + 6` cells (34) from `sFocus` is
+  dropped before the mesh bounds walk — the pool pass notifies every modelled prop of the level and most are out of
+  sight.
+- New call sites: the end of `AddStaticPropModel` — with the instance's **drawn** position and turn (the traffic
+  lamp's lens offset, the pickups' spin and hover, the rest at the object's own place) so the box lands where the
+  model is — and `AddCraneArt` for the crane's mast (`crane_base_137`, the one modelled crane part).
+- `ResolveAimedCar(camera)` moved from beside `ResolveAimedPed` (where only HideSprite's cars had been noted) to
+  right after `AddCraneArt / AddStaticObjectModels` in `PresentTpp`, so the ray chooses the nearest among all the
+  frame's models at once. Bodies (peds) are still not noted — the card would be a walking frame and the aim assist's
+  reticle already marks the body; the player's own car is excluded as before.
+- `TppAimedCarSprite` → `TppAimedSprite`, `PortTppHud::DrawAimedCar` → `DrawAimedSprite` (caller `Hud::DrawGui`),
+  `kTppCarGap/Height` → `kTppSpriteGap/Height`; `REG2_3D_AIMDBG` now logs `[aimdbg] aimed sprite N (type T, palette P)`
+  and `[aimdbg] N sprites noted` with `type` in each dump row.
+
+**Measured.** Hidden run, bil, TPP: aiming at the spawned smg pickup (201, at 45.30 104.19 z 5.03) logs aimed sprite
+26..33 type 4 and the HUD draws the green smg sprite above the radar; the crusher piston (142) logs 268 type 4 with its
+sprite card; the test car logs 20 type 2 with the car's own sprite (the hot dog van, car_020) as before. Noted list
+~40-56 entries a frame near a street (cars + props within 34 cells), types 2 and 4 only — peds never noted. Evidence:
+`/mnt/Storage/Games/GTA 2/tmp/aimed_sprite_preview.png`.

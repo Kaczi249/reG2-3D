@@ -9481,3 +9481,19 @@ the sun's own ghosts added nothing; all of it is gone and the frame pays for non
   tubes' centres (row 1 icon (59.0, 59.5) against tube y 50.5; row 2 (60.5, 129.5) against 120.0; row 3 (58.0, 197)
   against 189.0); after, −1 / 0 / −1 px. Gap from an emblem's right pixel to the tube's outline 7–12 px (the Z is
   the widest emblem), the classic HUD's 12 px.
+
+## Turn 933 — the card above the radar is the sprite of every model the crosshair is on
+
+`port/3D/tpphud.cpp` (`PortTppHud::DrawAimedSprite`, from `Hud::DrawGui` after the minimap) draws the game's own
+sprite of whatever 3D model the middle of the screen is on, above the radar — it was the cars' card only
+(`DrawAimedCar`). `port/3D/frame3d.cpp`: `NoteTppModel` (was `NoteTppCar`) notes every model the view draws this
+frame with the sprite it came from and the box its model fills (`AimSprite`, `kAimSprites = 1024`,
+`kAimSpriteRange = 28` cells, notes beyond 34 cells from `sFocus` dropped). Carried by the car branch of
+`HideSprite` (as before), the end of `AddStaticPropModel` — with the **drawn** instance (the traffic lamp's lens
+offset, a pickup's spin/hover) — and `AddCraneArt` for the crane's mast (`crane_base_137`). `ResolveAimedCar` was
+moved to after `AddCraneArt / AddStaticObjectModels` in `PresentTpp` so the ray picks the nearest of all of them.
+**Bodies are not noted**: a ped's walking frame is a sliver, and the aim assist's reticle already marks the body the
+aim is on. `TppAimedSprite` replaces `TppAimedCarSprite` in `frame3d.hpp`; `REG2_3D_AIMDBG=1` logs
+`[aimdbg] aimed sprite <sprite> (type <type>, palette <palette>)` and `[aimdbg] <n> sprites noted` with the type in
+each dump row. Verified in a hidden bil run: the smg pickup (object 201) and the crusher piston (142) show their
+sprites above the radar, the test car its own, and the noted types are 2 (car) and 4 (code_obj1) only.
