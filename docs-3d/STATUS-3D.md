@@ -233,6 +233,14 @@ log). The numbering is the original one: other entries refer to these numbers.
       0.955 → **0.958**, 67 → **41** see-through, 95/165 doors at >= 0.95. What is left of the see-through list is
       all the deck behind the doorway (P8a): 036 Schmidt 17, 001 Wellard 6, 046 Stinger 4, the rest 1-2 cells.
 
+44. **OPEN (t942) — the scan ped GLBs carry only the default outfit's 9 materials.** `build_ped_scan.py` builds the
+    three `ped_*.glb` files from `assets/models/peds/src/human_src.blend` with `ped_skin`, `ped_eye`, `ped_iris`,
+    `ped_pupil`, `ped_shirt`, `ped_pants`, `ped_shoes`, `ped_sole`, `ped_hair`; none of `build_ped.py`'s clothing
+    layers (`ped_jacket`, `ped_vest`, sleeves, `ped_belt`/`ped_gloves`, `ped_shoes_boot`, hair styles 0..8, beards,
+    faces) are in those files, so those outfit bits draw nothing and the NEKKID cheat's `kPedMannequin` look (remap
+    26) has no `ped_mannequin` part to show. Either port the layers onto the scan's geometry or keep
+    `build_ped.py`/`peds.py --procedural` as the fallback for the layered looks.
+
 ### Closed (dropped from this list in t889; details in the turn log)
 
 1–5, 7–10, 12–14, 16–17, 19–20, 23–24, 27–30, 32–34, 39, 41.
@@ -2547,3 +2555,35 @@ table size (44×86, 44×86, 30×58, 46×81) and handling — the game never draw
 
 **Measured.** Both atlases regenerated into `/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/` (sizes unchanged; only the
 header line and the descriptions changed).
+
+## Turn 942 — the pedestrian GLBs rebuilt from the scanned character
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped_scan.py`, `tools/models/blender/save_ped_src.py`,
+  `tools/models/peds.py`, `tools/models/build_models.py`, `assets/models/peds/ped_000.glb`,
+  `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`,
+  `assets/models/peds/src/human_src.blend`, `docs-3d/README-3D.md`
+- **Verified:** `peds.py --dump-spec` → `ped_spec.json` unchanged (47 bones); Blender 5.3.1 `build_ped_scan.py` on
+  builds 0/1/2: 25 449 verts, 50 618 tris, 9 materials (`ped_skin, ped_pants, ped_shoes, ped_sole, ped_shirt,
+  ped_hair, ped_eye, ped_iris, ped_pupil`), 47 joints, heights 0.425 / 0.412 / 0.438 units; hidden game
+  (`REG2_3D_HIDDEN=1`, `bil`) loaded 152 models and drew the player and a walking NPC with the new body (screenshots
+  via `tools/audit/gameapi.py`)
+
+**Problem.** The ped builder changed: `ped_000/158/316.glb` are now built by `tools/models/blender/build_ped_scan.py`
+from the scanned character in `assets/models/peds/src/human_src.blend` (saved by `save_ped_src.py`), while
+`peds.py` only dumps the spec; the previous `.glb`s were still the procedural body from `build_ped.py`.
+
+**Fix.** Re-ran the spec dump (`tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json`, byte-identical)
+and the three builders by hand (`blender -b --factory-startup --python-exit-code 1 --python
+tools/models/blender/build_ped_scan.py -- assets/specs/peds/ped_spec.json assets/models/peds/ped_<NNN>.glb <0|1|2>`),
+copied the files into `release/release-linux/assets` with the `reg2_assets` target, removed the stale
+`assets/models/peds/backup/` copies (old models stay in git history), and updated README-3D to name
+`build_ped_scan.py` in the build pipeline and the ped-layer section.
+The scan build carries only the default outfit's 9 materials — the clothing layers of `build_ped.py` (`ped_jacket`,
+`ped_vest`, sleeves, `ped_mannequin` …) are not in these GLBs yet, so the NEKKID cheat's mannequin look has no
+`ped_mannequin` part to draw.
+
+**Measured.** Old procedural GLBs: 60 989 tris, 106 materials each (182 967 tris total). New scan GLBs: 50 618 tris,
+9 materials each (151 854 tris total); in-game hidden run (`bil`, `tp 44.5 102`, TPP) — player and NPC rendered from
+the new files, no load errors.

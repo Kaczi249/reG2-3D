@@ -10,7 +10,11 @@ UpperArm/ForeArm/Hand .L/.R, Thigh/Calf/Foot .L/.R), so the walk cycle and the s
 What changes is the geometry: separate upper arm, forearm and hand, thigh, calf and foot, a head with a face, a nose,
 ears and a hair cap, and enough segments that elbows and knees actually bend somewhere.
 
-    python3 tools/models/peds.py <addons/models/peds folder>   # writes ped_000/158/316.glb
+    python3 tools/models/peds.py --dump-spec <ped_spec.json>   # the spec the Blender builders read
+
+The ped_000/158/316.glb files are no longer written here: tools/models/blender/build_ped_scan.py builds them from the
+scanned character in assets/models/peds/src/human_src.blend, using this file's spec for the rig and the three builds.
+`--procedural <folder>` still writes the old procedural body (for comparison / fallback).
 
 Materials carry the six names the renderer maps to the sprite's colours (ped_shirt, ped_pants, ped_skin, ped_hair,
 ped_shoes, ped_sleeve), so a body is painted from the very sprite it stands in for.
@@ -617,12 +621,20 @@ def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--dump-spec":
         dump_spec(sys.argv[2])
         return
-    folder = sys.argv[1] if len(sys.argv) > 1 else "."
-    for number, build in ((0, 0), (158, 1), (316, 2)):
-        mesh = build_ped(build)
-        path = os.path.join(folder, "ped_%03d.glb" % number)
-        write_glb(path, mesh)
-        print("%s: %d vertices, %d triangles" % (path, len(mesh.pos) // 3, len(mesh.idx) // 3))
+    # The ped models are built from the scanned character by tools/models/blender/build_ped_scan.py (the spec above
+    # is what it reads).  This file's procedural body is kept but must not overwrite those glbs, so writing them
+    # now needs an explicit --procedural.
+    if len(sys.argv) > 1 and sys.argv[1] == "--procedural":
+        folder = sys.argv[2] if len(sys.argv) > 2 else "."
+        for number, build in ((0, 0), (158, 1), (316, 2)):
+            mesh = build_ped(build)
+            path = os.path.join(folder, "ped_%03d.glb" % number)
+            write_glb(path, mesh)
+            print("%s: %d vertices, %d triangles" % (path, len(mesh.pos) // 3, len(mesh.idx) // 3))
+        return
+    print("peds.py: ped_000/158/316.glb are built by tools/models/blender/build_ped_scan.py from "
+          "assets/models/peds/src/human_src.blend; nothing written."
+          " Use --dump-spec <json> for the spec, or --procedural <folder> for the old procedural body.")
 
 
 if __name__ == "__main__":

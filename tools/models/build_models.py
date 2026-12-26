@@ -6,7 +6,7 @@ What it runs, in order:
 
   1. `tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json` — the rig's rest pose and the three builds;
   2. `tools/cars/cars.py --dump-spec assets/specs/cars` — one `car_spec_NNN.json` per car from the sprite measurements;
-  3. `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` — the models themselves, into
+  3. `tools/models/blender/build_ped_scan.py` (the scanned character), `build_car.py`, `build_tree.py` — the models themselves, into
      `assets/models/{cars,peds,vegetation}`, and the hand-authored street props of `assets/models/objects`
      (`build_phone.py`, `build_traffic_light.py`, `build_crane_mast.py`, `build_props.py` — no spec, the art is in
      the script). `make`-less parallelism: Blender runs several builds at once.
@@ -129,8 +129,10 @@ def main():
 
     jobs = []
     # The three builds are numbered 0, 1, 2 in ped_spec.json; the output file names carry the ped's ordinal.
+    # build_ped_scan.py builds the peds from the scanned character saved in assets/models/peds/src/human_src.blend
+    # with the same spec, rig and materials as build_ped.py (which still builds the old procedural body).
     for build_index, number in ((0, "000"), (1, "158"), (2, "316")):
-        jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(BLENDER, "build_ped.py"),
+        jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(BLENDER, "build_ped_scan.py"),
                      "--", ped_spec, os.path.join(models_peds, "ped_%s.glb" % number), str(build_index)])
     for spec in sorted(glob.glob(os.path.join(car_specs, "car_spec_*.json"))):
         name = os.path.basename(spec).replace("car_spec_", "car_").replace(".json", ".glb")
