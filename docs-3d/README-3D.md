@@ -2887,6 +2887,15 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   near redraw (a caster-only change waiting one frame) was tried and is **worse** — the uneven GPU work makes the
   tail longer (walking 9.3 → 10.4 frames/s over the budget, idle 4.7 → 10.4) — so the near cascade stays a
   per-frame draw;
+- **the Vulkan frame is pipelined (turn 914)** ([vk3d.cpp](../port/3D/vk3d.cpp) `WaitDeferredShot` /
+  `ReleaseAfterShotWait`, [pass3d.cpp](../port/3D/pass3d.cpp) `RenderFullFrame` / `CompositeVulkanFrame`,
+  [frame3d.cpp](../port/3D/frame3d.cpp) `PresentTpp`): the picture shot is submitted and **not** waited for — the
+  existing deferred-shot machinery — and `CompositeVulkanFrame`, now the first thing `PresentTpp` does (it covers the
+  whole scene target), waits for that submission and draws the previous frame's picture. The GPU renders while the
+  CPU finishes the frame and captures the next; a picture older than 200 ms (a view switch, a loading screen) is
+  dropped instead of flashed. Vulkan hidden run, 20 s walk, 2560×1440 / 144 Hz: present median 5.20 → 1.92 ms, p95
+  6.94 → 3.24, frames over the 6.94 ms budget **10.3 → 1.5 per second**, the wait free in 96 % of frames
+  (median 0.01 ms). `REG2_3D_VKPIPELINE=0` restores the same-frame wait (the A/B switch);
 - **renderer pass optimisation (turn 386)**: the frame's CPU time is the GL driver's draw-issue cost (`[prof]`
   pass times), so the per-batch state is gone and redundant cascade work is skipped:
   - **one packed world VBO** ([world3d.cpp](../port/3D/world3d.cpp)): the level's vertices live in a single

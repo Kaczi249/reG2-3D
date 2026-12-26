@@ -11735,6 +11735,15 @@ void PresentTpp()
         sProfPeriodMs += sProfFramePeriodMs;
     }
     sProfLastEntry = profEntry;
+    // Turn 914: the Vulkan picture composited here is the one the previous frame's shot rendered — the shot is
+    // submitted without waiting (vk3d.cpp WorldShotBody, pass3d.cpp RenderFullFrame's mDeferWait) and this call
+    // waits for it (pass3d.cpp CompositeVulkanFrame): the frame's GPU work runs while the CPU finishes that frame and
+    // captures the next one. The game draws the HUD over the picture after this function, as before; the composite
+    // covers the whole scene target, so it goes before the passes rather than after them.
+    {
+        const ProfScope prof(sProfTiming ? kProfPost : -1);
+        PortPass3D::CompositeVulkanFrame(pRenderer);
+    }
     AddMapTreeModels();
     AddCraneArt();
     AddStaticObjectModels();
@@ -12275,12 +12284,6 @@ void PresentTpp()
     {
         const ProfScope prof(sProfTiming ? kProfCompose : -1);
         PortPass3D::Compose(pRenderer);
-    }
-    // V4's per-frame composite (default since turn 341): the Vulkan picture of this frame replaces the GL 3D picture
-    // in the game's target, before the game draws the HUD over it.
-    {
-        const ProfScope prof(sProfTiming && vkOnly ? kProfPost : -1);
-        PortPass3D::CompositeVulkanFrame(pRenderer);
     }
     if (sProfTiming)
     {

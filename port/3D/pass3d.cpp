@@ -476,6 +476,8 @@ bool sVkFrameShared;
 bool sVkSharedBlocked;
 // Turn 306: the previous frame was a valid Vulkan picture, so this frame's GL 3D passes may skip rasterising.
 bool sVkFrameLastOk;
+// Turn 914: when the picture the composite will draw was submitted (SDL_GetTicksNS).
+Uint64 sVkFrameNs;
 unsigned int sVkFrameTex;
 int sVkFrameTexW, sVkFrameTexH;
 GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qSunUv, qSunFront, qSunColour, qTime, qFlip;
@@ -4518,6 +4520,15 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     // readback stays the OpenGL renderer's path and the Vulkan fallback); REG2_3D_VKSHARED=0 switches the attempt
     // off, =1 kept as an alias of the default.
     vk.mSharedFrame = !(pPngPath && *pPngPath) && !sVkSharedBlocked && SharedFrameWanted();
+    // Turn 914: the frame picture is pipelined — the shot is submitted and the CPU does not wait for the GPU; the
+    // next frame's composite waits before it samples the shared image (PortVk3D::WaitDeferredShot), so the GPU
+    // renders while the CPU finishes this frame and captures the next one. REG2_3D_VKPIPELINE=0 keeps the old
+    // same-frame wait (the A/B switch).
+    static const bool sPipeline = [] {
+        const char* pSwitch = getenv("REG2_3D_VKPIPELINE");
+        return !(pSwitch && *pSwitch && atoi(pSwitch) == 0);
+    }();
+    vk.mDeferWait = vk.mSharedFrame && sPipeline;
     if (vk.mWithReflection)
     {
         PortVk3D::WorldParams refl;
@@ -4683,6 +4694,8 @@ void PumpModelShots()
         sVkFrameShared = ok && PortVk3D::SharedFrameWritten();
         sVkFrameValid = ok && (sVkFrameShared ||
                                sVkFramePixels.size() == static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4);
+        // Turn 914: when the picture was submitted (the composite of the next frame's staleness guard).
+        sVkFrameNs = SDL_GetTicksNS();
         // A failed shot hands the next frame back to the GL 3D passes instead of leaving the picture without a 3D
         // view (VulkanOnly reads this frame's result on the next frame).
         sVkFrameLastOk = sVkFrameValid;
@@ -5079,8 +5092,18 @@ unsigned int SharedFrameTexture(int w, int h)
 void CompositeVulkanFrame(GLRenderer* pRenderer)
 {
 #if defined(REG2_VK3D)
+    // Turn 914: the picture is the one the previous frame's shot submitted, and its GPU work may still be running —
+    // wait for it here, before the shared image is sampled (and before the next shot re-records the command buffer).
+    PortVk3D::WaitDeferredShot();
     if (!sReady || !pRenderer || !sVkFrameValid)
     {
+        return;
+    }
+    // Turn 914: a picture that waited longer than a few frames (a view switch, a loading screen) is stale: drawing
+    // it would flash the old view for a frame. The next shot submits a fresh one.
+    if (sVkFrameNs && SDL_GetTicksNS() - sVkFrameNs > 200000000ull)
+    {
+        sVkFrameValid = false;
         return;
     }
     // Turn 334: REG2_3D_GLEXT=1 prints the GL's renderer and the cross-API extensions the Vulkan shared frame could

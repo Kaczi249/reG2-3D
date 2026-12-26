@@ -3329,6 +3329,24 @@ void ReleaseUploadStaging()
     sWorldCache.mFreshVertices = false;
 }
 
+// Turn 914: run after any wait that covers a shot's submission — its upload staging can be freed and the world's
+// CPU copies (the batch vertices, the tile pixels) have reached the GPU and can go. Whoever waited calls this: the
+// shot's own wait, or the next frame's wait for a deferred shot (FlushDeferredWait below).
+void ReleaseAfterShotWait()
+{
+    ReleaseUploadStaging();
+    if (sWorldCache.mValid)
+    {
+        // Turn 797: the GPU holds the level — the CPU copies the upload read (the batch vertices, the tile pixels)
+        // are dropped. The cached batch list's pointers go with them; the counts and offsets stay.
+        PortWorld3D::MarkVulkanUploaded();
+        for (size_t i = 0; i < sWorldBatches.mBatches.size(); i++)
+        {
+            sWorldBatches.mBatches[i].mVertices = nullptr;
+        }
+    }
+}
+
 // Turn 479: finishes a deferred shot's wait before the command buffer is recorded again or destroyed.
 void FlushDeferredWait()
 {
@@ -3341,7 +3359,7 @@ void FlushDeferredWait()
     {
         sVk.vkQueueWaitIdle(sQueue);
     }
-    ReleaseUploadStaging();
+    ReleaseAfterShotWait();
 }
 
 void DestroyModelTextureCache()
@@ -6989,7 +7007,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // barrier is a release for the queue's later commands, so the colour pass may sample the mirror; the staging
     // cleanup of both uploads runs after that wait). Only a shot with no picture to read back may defer.
     // REG2_3D_VKNODEFER=1 waits on every shot as before (the A/B switch; read every shot so the test API can flip it).
-    if (params.mDeferWait && !getenv("REG2_3D_VKNODEFER") && !pPngPath && !pPixels && !params.mSharedFrame)
+    // Turn 914: a shared-frame shot (the frame's picture) defers too — nothing comes back through the CPU, and the
+    // next frame's composite waits for it (PortVk3D::WaitDeferredShot) before it samples the shared image, so the
+    // GPU renders this frame while the CPU finishes it and captures the next. pass3d only sets mDeferWait for the
+    // frame shot when the pipeline switch is on (REG2_3D_VKPIPELINE).
+    if (params.mDeferWait && !getenv("REG2_3D_VKNODEFER") && !pPngPath && (!pPixels || wantShared))
     {
         sDeferredCmd = o.mCommands;
         if (getenv("REG2_3D_VULKANFRAMEDBG"))
@@ -7029,17 +7051,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     // The uploads were submitted: the cached textures no longer need their staging buffers (and a deferred shot's
     // too — this wait covered them, turn 477).
-    ReleaseUploadStaging();
-    if (sWorldCache.mValid)
-    {
-        // Turn 797: the GPU holds the level — the CPU copies the upload read (the batch vertices, the tile pixels)
-        // are dropped. The cached batch list's pointers go with them; the counts and offsets stay.
-        PortWorld3D::MarkVulkanUploaded();
-        for (size_t i = 0; i < sWorldBatches.mBatches.size(); i++)
-        {
-            sWorldBatches.mBatches[i].mVertices = nullptr;
-        }
-    }
+    ReleaseAfterShotWait();
     (void)freshTiles;
     (void)freshModelTextures;
     if (PerShotLog())
@@ -7195,6 +7207,19 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
     pEntry->mBuilt = true;
+    return true;
+}
+
+// Turn 914: waits for a deferred shot (WorldParams::mDeferWait) and frees its upload staging — the caller does this
+// just before reading the result of the deferred submission: the composite of the frame picture, one frame later.
+// True when a deferred submission was pending.
+bool WaitDeferredShot()
+{
+    if (sDeferredCmd == VK_NULL_HANDLE)
+    {
+        return false;
+    }
+    FlushDeferredWait();
     return true;
 }
 

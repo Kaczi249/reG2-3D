@@ -132,6 +132,10 @@ struct SharedFrame
 const SharedFrame* SharedFrameFor(int width, int height);
 // True when the last shot wrote its picture into the shared frame (WorldParams::mSharedFrame and no PNG asked for).
 bool SharedFrameWritten();
+// Turn 914: waits for a deferred submission (WorldParams::mDeferWait) and frees its upload staging; true when one
+// was pending. The frame path defers its picture shot so the next frame's composite waits here instead of the frame
+// stalling on the GPU.
+bool WaitDeferredShot();
 // Renders the shot and reads the colour image back: to a PNG when pPngPath names one, and/or as raw RGBA8 rows
 // (top-down, the Vulkan orientation) into pPixels — the per-frame path uploads those into a GL texture.
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath,
