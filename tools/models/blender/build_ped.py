@@ -43,6 +43,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember", "ped_pupil",
              "ped_jacket", "ped_sleeve_jacket", "ped_sleeve_rolled", "ped_zip", "ped_collar", "ped_collar_crew",
              "ped_placket", "ped_button", "ped_watch", "ped_watch_face", "ped_mannequin",
+             "ped_mannequin_eye", "ped_mannequin_iris", "ped_mannequin_brow", "ped_mannequin_lip",
              ]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
@@ -110,6 +111,10 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_watch": (0.085, 0.072, 0.062),
                  "ped_watch_face": (0.38, 0.39, 0.42),
                  "ped_mannequin": (0.80, 0.78, 0.74),
+                 "ped_mannequin_eye": (0.90, 0.89, 0.86),
+                 "ped_mannequin_iris": (0.26, 0.24, 0.22),
+                 "ped_mannequin_brow": (0.44, 0.39, 0.35),
+                 "ped_mannequin_lip": (0.69, 0.60, 0.56),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(8)},
                  **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(8)},
@@ -194,6 +199,8 @@ MATERIAL_PBR = {
     "ped_buckle": (0.85, 0.24), "ped_zip": (0.82, 0.26), "ped_watch_face": (0.80, 0.20),
     "ped_watch": (0.0, 0.30), "ped_button": (0.55, 0.35),
     "ped_mannequin": (0.0, 0.42),
+    "ped_mannequin_eye": (0.0, 0.14), "ped_mannequin_iris": (0.0, 0.14),
+    "ped_mannequin_brow": (0.0, 0.55), "ped_mannequin_lip": (0.0, 0.45),
 }
 
 bm = bmesh.new()
@@ -280,7 +287,7 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
     so there is no hidden disc inside the joint to cross the neighbouring rings when the limb bends."""
     count = len(profiles)
     if count < 2:
-        return
+        return []
     frames = []
     for i, profile in enumerate(profiles):
         point = profile[0]
@@ -317,6 +324,7 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
             pts.append(gp)
             vs.append(vert(gp, ring_bone))
         rings.append((pts, vs))
+    built = []
     for i in range(count - 1):
         mid = (Vector(profiles[i][0]) + Vector(profiles[i + 1][0])) * 0.5
         for s in range(sides):
@@ -324,7 +332,7 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
             quad = [rings[i][1][s], rings[i][1][j], rings[i + 1][1][j], rings[i + 1][1][s]]
             pts = [rings[i][0][s], rings[i][0][j], rings[i + 1][0][j], rings[i + 1][0][s]]
             centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
-            face(quad, material, centre - mid)
+            built.append(face(quad, material, centre - mid))
     if cap:
         cap_ends = cap if isinstance(cap, (tuple, list)) else (cap, cap)
         for end, sign, wanted in ((0, -1.0, cap_ends[0]), (count - 1, 1.0, cap_ends[1])):
@@ -336,7 +344,8 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
             vs = rings[end][1]
             for s in range(sides):
                 j = (s + 1) % sides
-                face([centre, vs[s], vs[j]], material, outward)
+                built.append(face([centre, vs[s], vs[j]], material, outward))
+    return built
 
 
 def hood(rings, material, bone, t0=0.9, t1=None, sides=20, crown=True):
@@ -1874,6 +1883,9 @@ for y in (0.2865 * height_scale, 0.2700 * height_scale, 0.2535 * height_scale, 0
     sphere((0.0, y, -((torso_section(y)[1] + 0.0010) * girth)), 0.0052, BUTTON, torso_weights(y), rings=3, sides=8,
            scale=(1.0, 1.0, 0.22))
 
+# The mannequin layer (further down) takes its arms from the long sleeve's own arm loft — the fuller deltoid and
+# forearm (the bare arm is the 0.84 copy the sleeves are cut to leave room for), and leaves the ankle hems out.
+SLEEVE_ARM_FACES = set()
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     sh = p("UpperArm" + side)
     shb = p("Shoulder" + side)
@@ -1938,12 +1950,12 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 
     # The long sleeve: the shoulder cap over the joint where the arm leaves the chest, the arm to the wrist and the
     # cuff turned back there.
-    loft(deltoid(1.0) + [
+    SLEEVE_ARM_FACES.update(loft(deltoid(1.0) + [
         (Vector((el[0], el[1] + 0.014, 0.0)), 0.0132 * girth),
         (Vector((el[0], el[1], 0.0)), 0.0118 * girth),
         (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0108 * girth),
         (Vector((wr[0], wr[1], 0.0)), 0.0088 * girth),
-    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=(True, False))
+    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=(True, False)))
     loft([
         (Vector((wr[0], wr[1] + 0.0090, 0.0)), 0.0126 * girth),
         (Vector((wr[0], wr[1] + 0.0015, 0.0)), 0.0121 * girth),
@@ -2146,6 +2158,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     loft([(hp(ax, wr[1] + dy, z), hx + 0.0009, 1.0, (hz + 0.0009) / (hx + 0.0009))
           for ax, dy, z, hx, hz in PALM[:6]], GLOVES, arm_w, sides=12)
 
+HEM_FACES = set()
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     hip = p("Thigh" + side)
     knee = p("Calf" + side)
@@ -2163,10 +2176,10 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((ankle[0], ankle[1], 0.0)), 0.0125 * girth),
     ], PANTS, leg_w, sides=10, depth=0.94, cap=(True, False))
     # The hem: the trouser leg ends turned up and a shade wider, over the top of the shoe.
-    loft([
+    HEM_FACES.update(loft([
         (Vector((ankle[0], ankle[1] + 0.0100, 0.0)), 0.0154 * girth),
         (Vector((ankle[0], ankle[1] + 0.0015, 0.0)), 0.0150 * girth),
-    ], PANTS, leg_w, sides=10, depth=0.94)
+    ], PANTS, leg_w, sides=10, depth=0.94))
     # The cargo pocket: a bellows pocket on the outside of each thigh, a little forward of the leg's centre line so
     # it clears the holster on the right thigh (the hero render's cargo trousers). It hangs below the trouser
     # shell's hem (pelvis - 0.055) and its back face sits 1.5 mm inside the shell's own surface there, so it stands
@@ -2558,36 +2571,83 @@ loft([
     (Vector((_hip[0], _strap_y - 0.0045, 0.0)), _strap_r),
 ], HOLSTER, leg_weights(".R"), sides=10, depth=0.94, cap=(False, False))
 
-# ---- the mannequin layer: the NEKKID cheat's store dummy ---------------------------------------------------------
-# The naked-dummy look (port/3D/ped_looks.hpp, remap 26 -> kPedMannequin) wears a smooth body in one neutral plastic:
-# the ped's own geometry copied into its own material — the torso (ped_shirt), the hips and legs with their ankle
-# hems (ped_pants), the arms (ped_skin_arm), the neck, cranium, ears and the whole hands (ped_skin), the low-shoe
-# foot form (ped_shoes_low) on its flat sole (ped_sole, so the mannequin stands on y = 0) and the smooth face
-# shape 0 with its nose (ped_skin_f0; its lips, eyes, brows, hair, beards and every garment layer stay out). The
-# copies keep the source points and skin weights, so the mannequin takes every pose the ped does, and PedWears
-# draws it alone: kPedMannequin hides every other ped part.
+# ---- the mannequin layer: the base character body (the NEKKID cheat's store dummy) -------------------------------
+# The naked-dummy look (port/3D/ped_looks.hpp, remap 26 -> kPedMannequin) is the base character body that the
+# clothes can be laid back over: the ped's own geometry copied into neutral plastic — the torso (ped_shirt), the
+# hips (the trouser shell only up to the shirt's hem ring), the legs (ped_pants, without the ankle hems), the arms
+# (the long sleeve's own arm loft — the fuller deltoid and forearm; the bare arm is the 0.84 copy the sleeves are
+# cut to leave room for), the neck, cranium, ears, hands and eyelids (ped_skin), the smooth face shape 0 with its
+# nose (ped_skin_f0) and the face's own detail — eyeballs, irises, pupils, brows, lashes, lips, nostrils and the
+# mouth seam in their own shades (ped_mannequin_eye/iris/brow/lip) — and bare feet built below (the low shoe and
+# the boot-sized sole slab read as footwear). The copies keep the source points and skin weights, so the mannequin
+# takes every pose the ped does, and PedWears draws it alone: kPedMannequin hides every other ped part.
 MANNEQUIN = MATERIALS.index("ped_mannequin")
-MANNEQUIN_PARTS = {SHIRT, PANTS, SKIN, SKIN_ARM, SHOES_LOW, SOLE, MATERIALS.index("ped_skin_f0")}
+MANNEQUIN_EYE = MATERIALS.index("ped_mannequin_eye")
+MANNEQUIN_IRIS = MATERIALS.index("ped_mannequin_iris")
+MANNEQUIN_BROW = MATERIALS.index("ped_mannequin_brow")
+MANNEQUIN_LIP = MATERIALS.index("ped_mannequin_lip")
+MANNEQUIN_FACE0 = MATERIALS.index("ped_skin_f0")
+MANNEQUIN_COLOURS = {EYE: MANNEQUIN_EYE, IRIS: MANNEQUIN_IRIS, PUPIL: MANNEQUIN_IRIS, HAIR: MANNEQUIN_BROW,
+                     MATERIALS.index("ped_lip_f0"): MANNEQUIN_LIP, MATERIALS.index("ped_seam_f0"): MANNEQUIN_LIP}
+MANNEQUIN_PARTS = {SHIRT, PANTS, SKIN, MANNEQUIN_FACE0, EYE, IRIS, PUPIL, HAIR,
+                   MATERIALS.index("ped_lip_f0"), MATERIALS.index("ped_seam_f0")}
 # The mannequin has no waistband: its hips are the trouser shell only up to the shirt's hem ring (pelvis + 0.012).
 # Above that row the shell's waistband rim (the belt band, 2.4 mm proud of the shirt) is left out of the copy and
 # the shirt's own hem ring is moved out onto the hip ring the shell ended at, so the body tapers from the hips to
 # the waist in one smooth surface — no belt, no rim, no rolled edge.
 MANNEQUIN_WAIST_Y = pelvis[1] + 0.012
+# Slimmer hips and legs than the clothes' shells: the trouser shell wraps the thighs with a 1.7 mm margin on a 0.94
+# depth, and the thigh tops carry it out to 0.051 half width against the 0.0475 chest. The mannequin scales its
+# lower body horizontally about the centre line — 1.0 at the waist ring, down to MANNEQUIN_SLIM a few millimetres
+# under it — so the hips sit inside the chest (0.042 half width against the 0.046 chest, 0.048 before).
+MANNEQUIN_SLIM = 0.86
+def _mannequin_slim(y):
+    t = (MANNEQUIN_WAIST_Y - y) / 0.006
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    t = t * t * (3.0 - 2.0 * t)
+    return 1.0 - (1.0 - MANNEQUIN_SLIM) * t
+
+
+def _mannequin_leg(y):
+    """The leg's own extra pull-in at its top: the thigh loft's top ring is the widest point of the trouser shell and
+    its tube pokes a fraction of a millimetre through the hip shell at the side (the shell samples 14 angles, the leg
+    10); the bare leg is drawn 4.5 % slimmer over its top 25 mm so the hip stays a clean surface."""
+    if y <= THIGH_TOP_Y - 0.025:
+        return 1.0
+    t = min(1.0, (y - (THIGH_TOP_Y - 0.025)) / 0.025)
+    t = t * t * (3.0 - 2.0 * t)
+    return 1.0 - 0.045 * t
+
+
 _mannequin_copy = {}  # source BMVert -> the mannequin's own copy (seam_normals reads it for the head seam)
 bm.normal_update()
-for _f in [f for f in bm.faces
-           if f.material_index in MANNEQUIN_PARTS
-           and not (f in TROUSER_FACES and max(_v.co.z for _v in f.verts) > MANNEQUIN_WAIST_Y + 1e-5)]:
+for _f in bm.faces:
+    if _f in SLEEVE_ARM_FACES:
+        _kfun = None
+    elif _f in HEM_FACES:
+        continue
+    elif _f in TROUSER_FACES:
+        if max(_v.co.z for _v in _f.verts) > MANNEQUIN_WAIST_Y + 1e-5:
+            continue  # the waistband rows
+        _kfun = _mannequin_slim
+    elif _f.material_index in MANNEQUIN_PARTS:
+        _kfun = (lambda _y: _mannequin_slim(_y) * _mannequin_leg(_y)) if _f.material_index == PANTS else None
+    else:
+        continue
     _vs = []
     for _v in _f.verts:
         _nv = _mannequin_copy.get(_v)
         if _nv is None:
             _nv = bm.verts.new(_v.co)
+            if _kfun is not None:
+                _k = _kfun(_v.co.z)
+                _nv.co.x *= _k
+                _nv.co.y *= _k  # Blender y is the negated front-back axis (z), scaled with x
             vert_weights[_nv] = vert_weights[_v]
             _mannequin_copy[_v] = _nv
         _vs.append(_nv)
     _nf = bm.faces.new(_vs)
-    _nf.material_index = MANNEQUIN
+    _nf.material_index = MANNEQUIN_COLOURS.get(_f.material_index, MANNEQUIN)
     _nf.smooth = _f.smooth
     _nf.normal_update()
     if _nf.normal.dot(_f.normal) < 0.0:
@@ -2607,6 +2667,115 @@ for _v, _nv in _mannequin_copy.items():
     _target = trouser_section(-_a, MANNEQUIN_WAIST_Y, 1.0)
     _nv.co = to_blender(_target)
     vert_weights[_nv] = trouser_bone(_target)
+
+# The mannequin's bare feet: a loft along the foot from the rounded heel to the toes with its underside on the
+# ground plane (the ground_lift below lifts the whole model onto y = 0), the instep high enough to swallow the
+# leg's open bottom ring, and five rounded tips across the front, the big toe inboard and longest.
+_MQ_GROUND = -float(spec.get("ground_lift", 0.0))
+for side, sign in ((".L", 1.0), (".R", -1.0)):
+    _fx = p("Foot" + side)[0] * MANNEQUIN_SLIM
+    _foot, _toe = "Foot" + side, "Toe" + side
+    _stations = (
+        (0.0130, 0.0080, 0.0070, _foot),
+        (0.0100, 0.0155, 0.0098, _foot),
+        (0.0040, 0.0172, 0.0108, _foot),
+        (-0.0030, 0.0172, 0.0112, _foot),
+        (-0.0100, 0.0145, 0.0114, _foot),
+        (-0.0200, 0.0100, 0.0112, {_foot: 0.75, _toe: 0.25}),
+        (-0.0300, 0.0070, 0.0124, {_foot: 0.35, _toe: 0.65}),
+        (-0.0405, 0.0040, 0.0118, {_foot: 0.10, _toe: 0.90}),
+        (-0.0470, 0.0010, 0.0095, _toe),
+    )
+    # A horizontal loft's ring plane is (x, y): `radius` is the ring's half height, `width` scales x (the half
+    # width / that height) — the same reading the shoe's own loft gave (there sy scaled only the tilt).
+    loft([(Vector((_fx, 0.5 * (top + _MQ_GROUND), z)), 0.5 * (top - _MQ_GROUND), hw / (0.5 * (top - _MQ_GROUND)),
+           1.0, bone) for z, top, hw, bone in _stations], MANNEQUIN, _foot, sides=14, cap=True)
+    for _d, _r, _tz in ((-0.0070, 0.0046, -0.0488), (-0.0016, 0.0037, -0.0508), (0.0026, 0.0034, -0.0502),
+                        (0.0064, 0.0031, -0.0482), (0.0096, 0.0027, -0.0446)):
+        sphere((_fx + sign * _d, _MQ_GROUND + _r, _tz), _r, MANNEQUIN, _toe, rings=5, sides=10,
+               scale=(1.0, 1.0, 1.45))
+
+
+def _mannequin_arm_ring(y, side, sign):
+    """(centre x, radius) of the mannequin arm's ring at height y: the long sleeve's arm loft — the deltoid arc
+    from the shoulder shelf down, then the straight arm — read between its rings (the armpit webbing below quotes
+    the arm it has to meet)."""
+    sh = p("UpperArm" + side)
+    el = p("ForeArm" + side)
+    wr = p("Hand" + side)
+    arc = (0.12, 0.23, 0.34, 0.45, 0.56, 0.67, 0.78, 0.89, 1.0)
+    drop = max(0.0, sh[1] - (SHIRT_PROFILE[-1][0] - 0.0006) + 0.0145 * arc[0] * 1.07 * girth)
+    rings = []
+    n = len(arc)
+    for i in range(n - 1):
+        th = math.radians(90.0 * (1.0 - i / (n - 1.0)))
+        rings.append((sh[1] - drop - 0.018 * (1.0 - math.sin(th)),
+                      sh[0] - sign * 0.018 * (1.0 - math.cos(th)), 0.0145 * arc[i] * girth))
+    rings.append((sh[1] - drop - 0.018, sh[0], 0.0145 * girth))
+    rings.append((el[1] + 0.014, el[0], 0.0132 * girth))
+    rings.append((el[1], el[0], 0.0118 * girth))
+    rings.append((0.5 * (el[1] + wr[1]), 0.5 * (el[0] + wr[0]), 0.0108 * girth))
+    rings.append((wr[1], wr[0], 0.0088 * girth))
+    if y >= rings[0][0]:
+        return rings[0][1], rings[0][2]
+    for (y0, x0, r0), (y1, x1, r1) in zip(rings, rings[1:]):
+        if y >= y1:
+            t = (y - y0) / (y1 - y0)
+            return x0 + (x1 - x0) * t, r0 + (r1 - r0) * t
+    return rings[-1][1], rings[-1][2]
+
+
+# The armpit webbing: the sleeve's arm takes off from the shoulder shelf over the shirt (the deltoid is the sleeve's
+# own shell, built to clear it), so between the arm's inner side and the shirt's flank there is an open slit from
+# just under the shoulder (2.3 mm at the deltoid's thin part) down the chest. A body has skin there: a vertical
+# fillet filling the gap from the shoulder down to the armpit fold, a hair narrower than the gap so its sides sink
+# into the shirts and the arm, weighted from the torso to the arm across its width. Its stations stop where the
+# gap grows past 3 mm (the arm hangs free from there down).
+for side, sign in ((".L", 1.0), (".R", -1.0)):
+    _mq_sides = 10
+    _mq_rings = []
+    # the arm's top ring (the same drop the deltoid above uses), the rows 0.7 mm .. 33.7 mm under it
+    _mq_top = p("UpperArm" + side)[1] - max(0.0, p("UpperArm" + side)[1] - (SHIRT_PROFILE[-1][0] - 0.0006) +
+                                             0.0145 * 0.12 * 1.07 * girth)
+    for _y in tuple(_mq_top - _d for _d in (0.0007, 0.0042, 0.0087, 0.0137, 0.0187, 0.0237, 0.0287, 0.0337)):
+        _arm_x, _arm_r = _mannequin_arm_ring(_y, side, sign)
+        _tx, _tz = torso_section(_y)[0] * girth, torso_section(_y)[1] * girth
+        _ax, _az = abs(_arm_x), 0.92 * _arm_r
+        _rz = 0.006
+        _pts, _vs = [], []
+        for _i in range(_mq_sides):
+            _a = 2.0 * math.pi * _i / _mq_sides
+            _pz = math.sin(_a) * _rz
+            # the torso's and the arm's own surfaces at this height and depth: the fillet follows both, so its
+            # front and back edges sink into the two surfaces instead of standing proud of the torso's curved side.
+            _x_t = _tx * math.sqrt(max(0.0, 1.0 - (_pz / _tz) ** 2))
+            _x_a = _ax - _arm_r * math.sqrt(max(0.0, 1.0 - (_pz / _az) ** 2))
+            _gap = _x_a - _x_t
+            _xl = 0.5 * (_x_t + _x_a) + math.cos(_a) * (0.5 * _gap + 0.0015)
+            _pt = Vector((sign * _xl, _y, _pz))
+            _pts.append(_pt)
+            _u = 0.0 if _gap <= 1e-5 else (_xl - _x_t) / _gap
+            _u = 0.0 if _u < 0.0 else (1.0 if _u > 1.0 else _u)
+            _w = {}
+            for _name, _wt in torso_weights(_y).items():
+                _w[_name] = _w.get(_name, 0.0) + _wt * (1.0 - _u)
+            for _name, _wt in arm_weights(side)(_y).items():
+                _w[_name] = _w.get(_name, 0.0) + _wt * _u
+            _vs.append(vert(_pt, _w))
+        _mq_rings.append((_pts, _vs, Vector((sign * 0.5 * (_tx + _ax), _y, 0.0))))
+    for _i in range(len(_mq_rings) - 1):
+        for _k in range(_mq_sides):
+            _j = (_k + 1) % _mq_sides
+            _q = [_mq_rings[_i][1][_k], _mq_rings[_i][1][_j], _mq_rings[_i + 1][1][_j], _mq_rings[_i + 1][1][_k]]
+            _c = (_mq_rings[_i][0][_k] + _mq_rings[_i][0][_j] + _mq_rings[_i + 1][0][_j] +
+                  _mq_rings[_i + 1][0][_k]) * 0.25
+            face(_q, MANNEQUIN, _c - Vector((_c.x, _c.y, 0.0)))
+    for _end, _sign in ((0, 1.0), (len(_mq_rings) - 1, -1.0)):
+        _pts, _vs, _mid = _mq_rings[_end]
+        _cv = vert(_mid, vert_weights[_vs[0]])
+        for _k in range(_mq_sides):
+            _j = (_k + 1) % _mq_sides
+            face([_cv, _vs[_k], _vs[_j]], MANNEQUIN, Vector((0.0, _sign, 0.0)))
 
 # ---- the uv layer: the pedestrian detail textures ---------------------------------------------------------------
 # The skin pores, cloth weave, hair strands and leather grain are the renderer's own tiling tiles

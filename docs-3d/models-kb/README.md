@@ -80,11 +80,11 @@ from the journal with its turn.
 | folder | models | triangles | notes |
 | --- | ---: | ---: | --- |
 | `cars/` | 83 | 545 902 | `car_NNN.glb`, one per car model id (0..86 minus the unused slots 9, 15, 20, 43); t907 cut 46 624 tri off the panes |
-| `peds/` | 3 | 176 367 | `ped_000/158/316.glb`, 58 789 tris each (all face/hair/beard/outfit layers at once, plus the `ped_mannequin` layer of turn 934, waist fixed in turn 935) |
+| `peds/` | 3 | 182 967 | `ped_000/158/316.glb`, 60 989 tris each (all face/hair/beard/outfit layers at once, plus the `ped_mannequin` base-body layer of turns 934-938) |
 | `weapons/` | 11 | 14 920 | `wpn_0..10.glb`, one per `weapon_type` in the hand |
 | `objects/` | 46 | 29 976 | static props (`obj_0`, `obj_2`, `obj_21`, `obj_137`, `obj_142`, `obj_150`, `obj_170`, `obj_255`), weapon pickups `obj_200..210` + `obj_218`, car weapons `obj_215..217`, powerup medals `obj_228..240`, briefcase `obj_175`, secret token plaque `obj_266`, kill-frenzy coin `obj_286`, 7 gang badges `obj_287..293` (the last nine, t893) |
 | `vegetation/` | 5 | 4 498 | `tree_0..2`, `bush_0..1` |
-| **total** | **148** | **771 663** | the game's own `[models3d]` line at t935 printed `149 models, 777 217 triangles, 0 failed` (it counts the loaded runtime set) |
+| **total** | **148** | **778 263** | the game's own `[models3d]` line at t938 printed `149 models, 783 817 triangles, 0 failed` (it counts the loaded runtime set) |
 
 ## Conventions used in every file
 

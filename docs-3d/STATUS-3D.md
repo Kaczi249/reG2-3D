@@ -2417,3 +2417,21 @@ see-through **67 → 41**, 93 → **95/165** doors at >= 0.95. No `--intersect` 
 Left of the see-through list: 036 Schmidt 17 cells, 001 Wellard 6, 046 Stinger 4 — all the **deck behind the doorway**
 (the belt band, P8a): the tub's deck is body paint and below the belt at the flank, so the doorway looks onto it.
 The t928 recipe (dark deck + dark skirt on the *warped* z) needs `windscreen_warp` moved above the tub loft.
+
+## Turn 938 — the mannequin as the base body: slimmer hips, armpit webbing, bare feet with toes, face detail
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_{000,158,316}.glb`, `tools/models/modelsheet.py`, `docs-3d/README-3D.md`, `docs-3d/models-kb/06-peds.md`, `docs-3d/models-kb/README.md`
+- **Verified:** 3 peds 58 789 → **60 989** tris / 102 → **106** materials (only the mannequin changed: `ped_mannequin` 9 772 + new `ped_mannequin_eye` 280, `_iris` 144, `_brow` 288, `_lip` 376 = **10 860** visible; every other material identical); mannequin width at the hip rows 0.048 → **0.042** (0.046 chest), min y 0.0, size 0.150 × 0.402 × 0.092; 0 degenerate, 12 inverted-winding, 292 open edges; hidden bil run `REG2_3D_TESTPED=26`: `[testped] remap 26 mannequin: outfit 0x802`, `[models3d] 149 models, 783 817 triangles, 0 failed` — screenshot shows eyes/brows/lips, slim waist/hips, armpit webs, bare feet with toes
+
+**Problem.** The user: "popraw bioda, żeby były bardziej smukłe, popraw pachy bo są dziury, popraw stopy, dodaj detale twarzy" and "przygotuj to jako bazowy model postaci, a ubrania będziemy nakładać osobno" — the mannequin (t934/t935) had: hips 0.048 half width (wider than the 0.046 chest, the trousers' 1.7 mm margin on a 0.94 thigh shell), a pair of dark slivers at the hip sides where the thigh loft's top poked through the 14-gon shell, an open slit between the arm (the 0.84 bare arm, cut to fit under sleeves) and the torso from under the shoulder down the chest, the low shoe on a boot-sized sole slab with trouser-hem cuffs, and a blank face (no eyes, brows or lips).
+
+**Fix.** `build_ped.py`:
+- `loft` returns its faces; the long-sleeve arm loft is captured (`SLEEVE_ARM_FACES`), the ankle hems (`HEM_FACES`).
+- Mannequin copy: arms from the sleeve's arm loft (fuller deltoid and forearm); hems, low shoe and sole dropped; face detail copied into `ped_mannequin_eye` (EYE), `_iris` (IRIS, PUPIL), `_brow` (HAIR — brows/lashes), `_lip` (`ped_lip_f0`, `ped_seam_f0`); four new materials in MATERIALS/MATERIAL_BASE/MATERIAL_PBR and in modelsheet's colours.
+- Slimmer hips: `_mannequin_slim(y)` scales the lower-body copies horizontally about the centre line (1.0 at the waist ring, 0.86 (`MANNEQUIN_SLIM`) 6 mm below), legs extra 4.5 % (`_mannequin_leg`) over their top 25 mm so the thigh top stays inside the hip shell (no sliver).
+- Armpit webbing: a vertical fillet (8 rows under the arm's top ring, 10 sides) whose ring quotes `torso_section` and `_mannequin_arm_ring` at each depth so it sinks into both surfaces, weights blend torso → arm across its width.
+- Bare feet: a loft per foot (9 stations heel → toe, 14 sides, underside on `-ground_lift`, ring half height `radius` with `width = hw/hy` — the horizontal loft's ring plane is (x, y)) whose instep swallows the leg's open bottom ring, plus five toe spheres (big toe inboard).
+
+**Measured.** 3 peds 58 789 → 60 989 tris, 102 → 106 materials; build 1 verts 35 799 → 37 053; only the mannequin materials changed (`ped_mannequin` 8 660 → 9 772, new eye 280 / iris 144 / brow 288 / lip 376); hip width 0.0483 → 0.0420, chest 0.0463; sheet: 0 degenerate, 12 inverted-winding, 292 open edges, min y 0.0, size 0.150 × 0.402 × 0.092; `modelsheet` face crop shows brows/eyes/lips, shoulder crop the filled armpit, side crop the bare foot; hidden run 149 models / 783 817 tris / 0 failed.

@@ -1682,7 +1682,8 @@ filter `PedWears`):
 | `ped_pants_pocket` | `kPedCargoPants` (bellows pocket + flap) | `pants` |
 | `ped_helmet` | `kPedHelmet` (and it hides `ped_hair_0..8`) | `vest` (the shirt in dark leather) |
 | `ped_cig`, `ped_ember` | `Instance::mSmoke > 0.01` (a smoking body, turn 451) | fixed: white paper, orange ember |
-| `ped_mannequin` | `kPedMannequin` (the NEKKID cheat's look, remap 26): the store dummy, drawn **alone** — the bit hides every other ped part | fixed: the neutral plastic of the file (no colour slot) |
+| `ped_mannequin` | `kPedMannequin` (the NEKKID cheat's look, remap 26): the base character body, drawn **alone** — the bit hides every other ped part | fixed: the neutral plastic of the file (no colour slot) |
+| `ped_mannequin_eye` / `_iris` / `_brow` / `_lip` | `kPedMannequin` (same `has("ped_mannequin")` match): the base body's own face detail — eyeballs, irises+pupils, brows+lashes, lips+nostrils+mouth seam | fixed: their own shades in the file (no colour slot) |
 
 Outfit and palette are chosen by `port/3D/ped_looks.hpp` (`PortPedLooks::Of(blockBase, remap)` — body block
 0/158/316 + look `ped_remap_enum`): player (block 158, look 25) = the leather-jacket look of the reference sheet and
@@ -1695,9 +1696,11 @@ sleeve (with the crew neck and without the placket/buttons), and the civilian ja
 (10), yakuza (13), mugger (17) = `kPedJacket | kPedBoots` (long jacket sleeves), redneck (5, 6), fireman (14, duty
 belt), medic (16) and prison uniform (22) = boots. The **NEKKID cheat** (`Source/Char_Pool.cpp`: dummy peds spawn with
 `ped_remap_naked_dummy` 26) is the mannequin look: `Of(block, 26)` = `kPedMannequin`, which draws `ped_mannequin` — the
-smooth featureless body copied from the ped's own geometry (torso, hips without the trouser waistband rim, legs, arms,
-hands, neck, cranium, ears, smooth face 0 with its nose, low-shoe feet on their sole; no clothes, hair or face
-features) — and hides every other ped part.
+**base character body** (clothes are laid back over it separately): a smooth neutral body copied from the ped's own
+geometry — torso, slimmed hips without the trouser waistband rim, legs without ankle hems, the fuller sleeve-scale arms
+with an armpit web joining them to the torso, hands, neck, cranium, ears, face shape 0 with its nose, eyeballs, irises,
+brows, lips (its own `ped_mannequin_eye/iris/brow/lip` shades) and built-in bare feet with toes — and hides every other
+ped part.
 `REG2_3D_TESTPED=26` previews it on the test stand. Colours of the other looks are sampled by `ReadPedLook` from frame
 0 of the sprite **of its own block** (not sprite 0 of the type); when the sleeve band is pure skin, the sleeve gets
 the skin colour (`kPedBareArms`). The helmet is the steel-pot dome the model carries (turn 422) — a helmet hides the

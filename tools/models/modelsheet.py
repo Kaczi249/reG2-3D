@@ -76,6 +76,10 @@ MATERIAL_COLOURS = {
     "ped_watch": (0.20, 0.16, 0.13),
     "ped_watch_face": (0.55, 0.56, 0.60),
     "ped_mannequin": (0.80, 0.78, 0.74),
+    "ped_mannequin_eye": (0.90, 0.89, 0.86),
+    "ped_mannequin_iris": (0.26, 0.24, 0.22),
+    "ped_mannequin_brow": (0.44, 0.39, 0.35),
+    "ped_mannequin_lip": (0.69, 0.60, 0.56),
 }
 VIEWS = [
     ("front", 0.0, 0.0),
