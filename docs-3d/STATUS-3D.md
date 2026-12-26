@@ -3250,3 +3250,44 @@ car (0.29–1.49 art rows of 10).
 a real 52° rake, its roof ring sits 0.3 mm past it). 13 models changed: −228 triangles (84 339 → 84 111), −68
 slivers; the rest of the fleet is byte-identical. 069 / 086 also differ in a HEAD+mine build but are the peer's
 uncommitted models and were left alone.
+
+## Turn 962 — the view change's veil blurs the picture, not the HUD, and holds full strength across the whole swap
+
+- **Date:** 2026-12-26
+- **Area:** renderer
+- **Files:** `port/3D/shader/veil.glsl` (new), `port/3D/shader/present.frag.glsl`, `port/3D/shader/post.frag.glsl`, `port/cmake3d.cmake`, `port/3D/pass3d.cpp`, `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/renderer/gl_renderer.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Verified:** stills at 52,100 (TPP, 2560x1440) with `REG2_3D_VEIL=1 REG2_3D_BLUR=1`: picture strong edges (|d|>60) 4465 → **331** (−93 %) while the timer's own glyph edges stay 191 max / 1254 → 1288; same in `REG2_3D_NOPOST=1` (compose path), the top-down 3D frame (compose path) and Vulkan (picture edge max 125 → 44, timer max 191 both); `VKEYAT=900,1500`: blur plateau 1.0 on f913..f937 (dive) and f1539..f1562 (climb), sprite fade f916..f923, gap f924..f925, model in f926..f933, model out f1543..f1550, card in f1553..f1560; fps 144-146 unchanged; classic 2D (`REG2_3D_TD2D=1`) still gets the veil from the final present
+
+**Problem.** The veil and defocus lived in the renderer's final present pass (`gl_renderer.cpp` `kVeilFS` prepended to
+`kPresentFS` / `kComposeFS`), which runs after the game has drawn the HUD into the same frame — so the radar, the bars,
+the timer and the subtitles were smeared along with the picture. And the defocus was still a triangular bell peaking
+in the gap between the sprite card leaving and the 3D model arriving, so both halves of the swap happened at half
+strength and the change showed through.
+
+**Fix.**
+- The veil GLSL moved to `port/3D/shader/veil.glsl` (`uVeil`, `uVeilBlur`, `uVeilAspect`, `Veil()`), embedded as
+  `PortShaderText::kVeilFrag` (`port/cmake3d.cmake` `REG2_SHADER_TEXT_ENTRIES`) and prepended by `pass3d.cpp` to both
+  shaders that draw the 3D picture into the game's frame: `shader/present.frag.glsl` (GL `Compose` and the Vulkan
+  `CompositeVulkanFrame`) and the GL branch of `shader/post.frag.glsl` (`PostProcess`, the default desktop path; the
+  Vulkan post wrapper compiles the same file with `REG2_VK_UNIFORMS`, where the `#ifndef` block leaves the veil to
+  the composite that follows it). New uniforms `qVeil/qVeilBlur/qVeilAspect` (post program) and
+  `pVeil/pVeilBlur/pVeilAspect` (present program), set by `SetViewVeil()` in `PostProcess`, `Compose` and
+  `CompositeVulkanFrame` from `PortFrame3D::ViewTransitionVeil()` / `ViewTransitionBlurRadius()`.
+- `frame3d.cpp`: the defocus radius moved next to the envelope as `ViewTransitionBlurRadius()` (`ViewTransitionBlur()
+  * kVeilBlurHeight`), `kVeilBlurHeight` = **0.050** (was 0.030) in the pass's own unit (picture height), and the disc
+  blur is 32 taps (was 24). `ViewTransitionBlur()` is a flat-topped envelope: 1.0 from `kSwapBlurFullStart` 0.18 to
+  `kSwapBlurFullEnd` 0.50, smoothstep ramps `kSwapBlurRampIn` 0.18 / `kSwapBlurRampOut` 0.24 (was the bell
+  `kSwapBlurCentre` 0.335 / `kBlurSpan` 0.25), so the card fade-out, the gap and the model fade-in all sit on the
+  plateau.
+- `sVeilInPicture` / `ViewTransitionInPicture()`: cleared at the top of `PresentTpp`, set once the picture is in the
+  game's frame. `gl_renderer.cpp` zeroes its own veil uniforms in `Compose`, `Present` and `ReadLogical` while it is
+  set (the veil is in the frame already, under the HUD); it still draws the veil for the classic 2D frame
+  (`REG2_3D_TD2D`, Android), which the 3D pass never composites.
+
+**Measured.** `REG2_3D_VEIL=1 REG2_3D_BLUR=1` against the plain frame (same run, `env` toggle, TPP at 52,100):
+picture strong edges 4465 → 331, HUD timer edges 1254 → 1288 (its glyphs' max step 191 in both), money 336 → 276,
+bars 1892 → 1789, radar ring 948 → 924 and 134 bright pixels in both; crops of the timer/money, the bars, the radar,
+the portrait and the subtitles are pixel-sharp under the blur. Vulkan (`port_3d_renderer = 1`): picture edge max
+125 → 44, timer 191 both. Dive log: blur 1.0000 on f913..f937, spr 1 → 0 on f916..f923, gap f924..f925, model 0 → 1
+on f926..f933; climb: blur 1.0000 on f1539..f1562, model 1 → 0 on f1543..f1550, card 0 → 1 on f1553..f1560, the veil's
+own tail still decaying over the top-down frame (`veil 0.9630` at f1577).

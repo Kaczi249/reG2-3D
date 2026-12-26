@@ -418,6 +418,13 @@ void main()
     col += glow * (uBloom * 0.85 / 16.0);
   }
 #endif
+#ifndef REG2_VK_UNIFORMS
+// Turn 962: the view change's veil and defocus (shader/veil.glsl, prepended to this source by pass3d.cpp). This pass
+// draws the 3D picture straight into the game's frame, under the HUD the game draws next, so the HUD stays sharp —
+// it used to run in the renderer's final present, over the HUD as well. The Vulkan frame takes the same veil in its
+// composite instead (pass3d.cpp CompositeVulkanFrame, through present.frag.glsl); the Vulkan post pass leaves it out.
+  col = Veil(col, uImage, vUv);
+#endif
   col = PostHighlightRolloff(col, uTone);
   oColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

@@ -413,20 +413,25 @@ int sSwoopDir;
 const float kVeilAfterSeconds = 0.45f;
 const float kVeilBeforeSpan = 0.30f;
 float sVeilAfter;
-// Where in the swoop the picture changes from the game's sprites to the 3D models, and how much of the swoop on
-// either side of it the screen's defocus (ViewTransitionBlur) takes to come in and go. Turn 513 cut the sprites to
-// the models on one frame under the blur; that frame still read as one picture gone and the next one there. Turn
-// 603 staggers the change over three steps of the swoop: the game-sprite card fades out first
-// (ViewTransitionSpriteFade) while it still lies flat in the map plane (models_sprite.vert.glsl's `lying` holds to
-// swoop 0.33), a short gap with neither body follows — the defocus peaks on it — and the 3D model fades in after
-// the gap (ViewTransitionModelBlend). The card and the model are never both on screen at once, so no body is
-// drawn twice; the stagger is a dissolve out and an arrival, not a cross-fade.
+// Where in the swoop the picture changes from the game's sprites to the 3D models, and how the screen's defocus
+// (ViewTransitionBlur) covers it. Turn 513 cut the sprites to the models on one frame under the blur; that frame
+// still read as one picture gone and the next one there. Turn 603 staggers the change over three steps of the
+// swoop: the game-sprite card fades out first (ViewTransitionSpriteFade) while it still lies flat in the map plane
+// (models_sprite.vert.glsl's `lying` holds to swoop 0.33), a short gap with neither body follows, and the 3D model
+// fades in after the gap (ViewTransitionModelBlend). The card and the model are never both on screen at once, so no
+// body is drawn twice; the stagger is a dissolve out and an arrival, not a cross-fade. Turn 962: the blur used to
+// be a single triangular bell peaking in the gap, so the card's fade-out and the model's arrival happened at about
+// half strength and the swap still showed. It is now a flat-topped envelope: full strength from before the card
+// starts to fade until after the model is fully in (kSwapBlurFullStart..kSwapBlurFullEnd), with a ramp on either
+// side, so the whole change lands under the widest blur and the last quarter of the dive is clean again.
 const float kSwapSpriteOutStart = 0.22f;
 const float kSwapSpriteOutEnd = 0.32f;
 const float kSwapModelInStart = 0.35f;
 const float kSwapModelInEnd = 0.45f;
-const float kSwapBlurCentre = 0.335f;
-const float kBlurSpan = 0.25f;
+const float kSwapBlurFullStart = 0.18f;
+const float kSwapBlurFullEnd = 0.50f;
+const float kSwapBlurRampIn = 0.18f;
+const float kSwapBlurRampOut = 0.24f;
 // Set by the V key, the 3D VIEW option and a respawn: the camera takes the player's own facing then, instead of the
 // angle it was left at by an earlier turn of the mouse or by the chase of a car he no longer drives.
 bool sSnapYaw;
@@ -5920,9 +5925,11 @@ float ViewTransitionSpriteFade()
     return k * k * (3.0f - 2.0f * k);
 }
 
-// The view change's screen defocus, 0 off .. 1 the radius the renderer draws (gl_renderer.cpp): a bell over the
-// swoop centred on the gap between the sprite card leaving and the model arriving, so the blur is at its widest on
-// the frames neither body is drawn and the camera's tilt keeps the eye busy. Both directions use the same bell.
+// The view change's screen defocus, 0 off .. 1 the radius the composite draws (shader/veil.glsl): a flat-topped
+// envelope over the swoop that holds full strength across the whole sprite -> model change (the card fading out,
+// the gap and the model fading in) and ramps in from the start of the dive and out again before the camera lands.
+// Both directions use the same envelope (on the climb the model leaves first, then the card returns, under the
+// same plateau).
 float ViewTransitionBlur()
 {
     // REG2_3D_BLUR=<0..1>: measurement override — holds the defocus at that strength for a still.
@@ -5931,9 +5938,35 @@ float ViewTransitionBlur()
         const float v = static_cast<float>(atof(pBlur));
         return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
     }
-    float k = 1.0f - fabsf(sSwoop - kSwapBlurCentre) / kBlurSpan;
-    k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
-    return k * k * (3.0f - 2.0f * k);
+    if (sSwoop >= kSwapBlurFullStart && sSwoop <= kSwapBlurFullEnd)
+    {
+        return 1.0f;
+    }
+    const float k = sSwoop < kSwapBlurFullStart ? (sSwoop - (kSwapBlurFullStart - kSwapBlurRampIn)) / kSwapBlurRampIn
+                                                 : ((kSwapBlurFullEnd + kSwapBlurRampOut) - sSwoop) / kSwapBlurRampOut;
+    const float c = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
+    return c * c * (3.0f - 2.0f * c);
+}
+
+// The defocus radius at peak (ViewTransitionBlur() == 1), a fraction of the picture's height, so the blur covers the
+// same part of the picture at any resolution (turn 513). Turn 919 nearly doubled it (0.016 -> 0.030, ~43 px at
+// 1440p) and turn 962 took it to 0.050 (~72 px at 1440p) together with the flat-topped envelope above, so the whole
+// sprite -> model change lands under a blur that leaves no outline of either.
+const float kVeilBlurHeight = 0.050f;
+
+float ViewTransitionBlurRadius()
+{
+    return ViewTransitionBlur() * kVeilBlurHeight;
+}
+
+// Turn 962: set by PresentTpp once the 3D picture is in the game's frame (the composite above applied the veil and
+// the defocus to it); see ViewTransitionInPicture in frame3d.hpp. Cleared at the top of every PresentTpp, so the
+// classic 2D frame — which returns there — keeps the renderer's own veil in the final present pass.
+bool sVeilInPicture;
+
+bool ViewTransitionInPicture()
+{
+    return sVeilInPicture;
 }
 
 bool Focus(float* pX, float* pY, float* pZ)
@@ -10566,6 +10599,8 @@ void PrepareCarSprites()
 
 void PresentTpp()
 {
+    // Turn 962: until the 3D picture is in the game's frame this frame has no veil of its own (ViewTransitionInPicture).
+    sVeilInPicture = false;
     // REG2_3D_API: the command socket, once a frame and before anything else, so a command sent during a 2D frame
     // is answered there too (the view switch has to work while the 3D view is off).
     if (getenv("REG2_3D_API"))
@@ -12590,6 +12625,10 @@ void PresentTpp()
         const ProfScope prof(sProfTiming ? kProfCompose : -1);
         PortPass3D::Compose(pRenderer);
     }
+    // Turn 962: the picture in the game's frame is the 3D one, and it carries the view change's veil and defocus
+    // already — the composite above (or CompositeVulkanFrame, in Vulkan-only mode) blurred the picture it drew, under
+    // the HUD the game draws next. The final present pass draws none of it, so the HUD stays sharp.
+    sVeilInPicture = true;
     if (sProfTiming)
     {
         sProfFramePresentMs = static_cast<double>(SDL_GetTicksNS() - profEntry) * 1e-6;

@@ -11,6 +11,8 @@
 #endif
 
 #include "gl_renderer.hpp"
+// Turn 962: the view change's veil and defocus, which the composite draws on the picture it puts into the game's frame.
+#include "frame3d.hpp"
 #include "heat_haze.hpp"
 #include "lighting3d.hpp"
 #include "options3d.hpp"
@@ -490,6 +492,10 @@ GLint qSunCloud;
 // Turn 921: the 3D views' heat shimmer — how many sources uHeat holds, the sources themselves (x, y, z, level), and
 // GTA2_HAZE3D_DEBUG's colour ramp (uHeatDebug).
 GLint qHeatCount, qHeat, qHeatDebug;
+// Turn 962: the view change's veil and defocus on both programs that put the 3D picture into the game's frame (the
+// GL post pass and the composite of present.frag.glsl — the latter also draws the Vulkan picture).
+GLint qVeil, qVeilBlur, qVeilAspect;
+GLint pVeil, pVeilBlur, pVeilAspect;
 
 const char* kPostFS = PortShaderText::kPostFrag;
 
@@ -1879,13 +1885,17 @@ bool Ensure(GLRenderer* pRenderer)
         return true;
     }
 
-    sPresentProgram = PortShader::Build(gl, sEs, kPresentVS, kPresentFS, "render3d/present");
+    // Turn 962: shader/veil.glsl (the view change's veil and defocus) is prepended to both shaders that put the 3D
+    // picture into the game's frame, so the blur lands on the picture under the HUD the game draws next.
+    const std::string presentFs = std::string(PortShaderText::kVeilFrag) + kPresentFS;
+    const std::string postFs = std::string(PortShaderText::kVeilFrag) + kPostFS;
+    sPresentProgram = PortShader::Build(gl, sEs, kPresentVS, presentFs.c_str(), "render3d/present");
     if (!sPresentProgram.mOk)
     {
         sFailed = true;
         return false;
     }
-    sPostProgram = PortShader::Build(gl, sEs, kPresentVS, kPostFS, "render3d/post");
+    sPostProgram = PortShader::Build(gl, sEs, kPresentVS, postFs.c_str(), "render3d/post");
     if (!sPostProgram.mOk)
     {
         sFailed = true;
@@ -1950,6 +1960,13 @@ bool Ensure(GLRenderer* pRenderer)
     pFlip = PortShader::Uniform(gl, sPresentProgram, "uFlipY");
     pTexel = PortShader::Uniform(gl, sPresentProgram, "uTexel");
     pSharpen = PortShader::Uniform(gl, sPresentProgram, "uSharpen");
+    // Turn 962: the view change's veil and defocus of the composite and of the GL post pass.
+    pVeil = PortShader::Uniform(gl, sPresentProgram, "uVeil");
+    pVeilBlur = PortShader::Uniform(gl, sPresentProgram, "uVeilBlur");
+    pVeilAspect = PortShader::Uniform(gl, sPresentProgram, "uVeilAspect");
+    qVeil = PortShader::Uniform(gl, sPostProgram, "uVeil");
+    qVeilBlur = PortShader::Uniform(gl, sPostProgram, "uVeilBlur");
+    qVeilAspect = PortShader::Uniform(gl, sPostProgram, "uVeilAspect");
     gl.glGenVertexArrays(1, &sVao);
     sReady = true;
     return true;
@@ -3248,6 +3265,18 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     }
 }
 
+// Turn 962: the view change's veil and defocus (PortFrame3D::ViewTransitionVeil / ViewTransitionBlurRadius) that the
+// picture shaders blur the 3D picture with. They run while the picture is drawn into the game's own frame, before
+// the game draws the HUD over it, so only the picture is blurred — the veil used to run in the renderer's final
+// present pass, which had the HUD in the same picture.
+void SetViewVeil(GLint veil, GLint blur, GLint aspect)
+{
+    const GLFuncs& gl = Funcs();
+    gl.glUniform1f(veil, PortFrame3D::ViewTransitionVeil());
+    gl.glUniform1f(blur, PortFrame3D::ViewTransitionBlurRadius());
+    gl.glUniform1f(aspect, sFrameHeight > 0 ? static_cast<float>(sFrameWidth) / static_cast<float>(sFrameHeight) : 1.0f);
+}
+
 void PostProcess(GLRenderer* pRenderer, float focusDistance)
 {
     sPostActive = false;
@@ -3349,6 +3378,7 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     {
         gl.glUniform4f(qHeat + i, pv.mHeat[i][0], pv.mHeat[i][1], pv.mHeat[i][2], pv.mHeat[i][3]);
     }
+    SetViewVeil(qVeil, qVeilBlur, qVeilAspect);
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     // glpost <png>: the GL post-processed picture (the reference the Vulkan post shot `vkpost` is compared
@@ -3458,6 +3488,7 @@ void Compose(GLRenderer* pRenderer)
                        sHeight > 0 ? 1.0f / static_cast<float>(sHeight) : 0.0f);
         gl.glUniform1f(pSharpen, sharpen);
     }
+    SetViewVeil(pVeil, pVeilBlur, pVeilAspect);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
@@ -5234,6 +5265,7 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     gl.glUniform1f(pFlip, 1.0f);
     gl.glUniform2f(pTexel, 0.0f, 0.0f);
     gl.glUniform1f(pSharpen, 0.0f);
+    SetViewVeil(pVeil, pVeilBlur, pVeilAspect);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, sharedTex ? sharedTex : sVkFrameTex);

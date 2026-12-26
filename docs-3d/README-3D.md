@@ -1183,28 +1183,37 @@ irradiance weighted by the baked sky visibility — see the level-ambient row of
   Return: the 3D camera first moves up, and only then does the view switch to top-down. Switches:
   `REG2_3D_NOSWOOP=1` (no animation), `REG2_3D_VKEYAT=<frame>[,...]` (scripted V press),
   `REG2_3D_SWOOPDBG=1` (camera of every frame in the log).
-  **Screen veil (turn 468, turn 916).** `ViewTransitionVeil()` in `frame3d.cpp` drives a full-screen blur drawn by
-  the renderer's final pass (`gl_renderer.cpp` `kVeilFS`, prepended to `kPresentFS` and `kComposeFS`): a radial zoom
-  blur toward the screen centre — pure blur, the picture's colour is left alone: the chromatic fringe, the lens
-  vignette and the warm light burst of turn 468 (softened in turn 513 to a 0.26 veil² mix) are gone since turn 916,
-  because the warm mix and glow tinted the whole picture yellow while the veil faded. It peaks on the frame the
-  picture swaps — a V press into 3D (`sVeilAfter = 1`, over the first 3D frame), the end of the climb back into 2D
-  (the last 0.30 of the swoop builds it up, then the swap starts the fade) or the GAME menu's 3D VIEW switch — and
-  fades over `kVeilAfterSeconds` = 0.45 s, continuing on the 2D frames. Being in the final present pass it covers
-  the 2D frame and the 3D picture alike (GL or Vulkan, shadows/bloom on or off). Switches: `REG2_3D_VEIL=0` turns
-  it off, `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]` (frame,
-  view, swoop, veil, blur) every frame.
-  **Screen defocus (turn 513, widened turn 919).** `ViewTransitionBlur()` in `frame3d.cpp` is a bell over the swoop
-  centred on the gap between the sprite card leaving and the model arriving (`kSwapBlurCentre` = 0.335, `kBlurSpan` =
-  0.25, `1 − |sSwoop − kSwapBlurCentre| / kBlurSpan` smoothstepped): 0 → 1 → 0, at its widest on the frames neither
-  body is drawn, in both directions. The renderer multiplies it by `kVeilBlurHeight` = **0.030** of the target's
-  height (~43 px at 1440p; 0.016 before turn 919) and feeds it to `kVeilFS` as `uVeilBlur` (`gl_renderer.cpp`): a
-  24-tap golden-angle disc blur over the whole frame ahead of the veil's zoom smear, the tap pattern turned by a
+  **Screen veil (turn 468, turn 916, turn 962).** `ViewTransitionVeil()` in `frame3d.cpp` drives a full-screen blur
+  of the 3D picture — `port/3D/shader/veil.glsl` (embedded as `PortShaderText::kVeilFrag`, prepended to the pass's
+  picture shaders): a radial zoom blur toward the screen centre, pure blur, the picture's colour left alone — the
+  chromatic fringe, the lens vignette and the warm light burst of turn 468 (softened in turn 513 to a 0.26 veil² mix)
+  are gone since turn 916, because the warm mix and glow tinted the whole picture yellow while the veil faded. It
+  peaks on the frame the picture swaps — a V press into 3D (`sVeilAfter = 1`, over the first 3D frame), the end of
+  the climb back into 2D (the last 0.30 of the swoop builds it up, then the swap starts the fade) or the GAME menu's
+  3D VIEW switch — and fades over `kVeilAfterSeconds` = 0.45 s, continuing on the 2D frames. **Turn 962: it runs on
+  the picture, not on the screen** — the veil shader is prepended to `shader/present.frag.glsl` (the GL `Compose` and
+  the Vulkan `CompositeVulkanFrame`) and to the GL branch of `shader/post.frag.glsl` (the default desktop path,
+  `PostProcess`), i.e. to the 3D picture the pass draws into the game's frame, and the game draws the HUD over that
+  frame afterwards: only the picture blurs, the HUD stays sharp (until turn 962 the veil was in the renderer's final
+  present pass, `gl_renderer.cpp` `kVeilFS`, and blurred the HUD along with it). The final present keeps the same
+  GLSL for the one frame the 3D pass never composites — the classic 2D frame of `REG2_3D_TD2D` / Android, where the
+  game draws its picture and its HUD into one target; `PortFrame3D::ViewTransitionInPicture()` (set at the end of
+  `PresentTpp` when the composite drew the frame) tells `Compose` / `Present` / `ReadLogical` which of the two has
+  the veil, so it is never drawn twice and never zeroed where it is needed. Switches: `REG2_3D_VEIL=0` turns it off,
+  `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]` (frame, view,
+  swoop, veil, blur) every frame.
+  **Screen defocus (turn 513, widened turn 919, widened again turn 962).** `ViewTransitionBlur()` in `frame3d.cpp` is
+  a flat-topped envelope over the swoop: 1.0 from `kSwapBlurFullStart` = 0.18 to `kSwapBlurFullEnd` = 0.50 — the
+  whole sprite-card fade-out (0.22..0.32), the gap and the model fade-in (0.35..0.45) — smoothstepped up over
+  `kSwapBlurRampIn` = 0.18 before it and down over `kSwapBlurRampOut` = 0.24 after it; both directions use the same
+  envelope. (Turn 513..962 it was a triangular bell `1 − |sSwoop − kSwapBlurCentre| / kBlurSpan` peaking in the gap:
+  the card leaving and the model arriving happened at about half strength and the swap still showed.) The renderer
+  multiplies it by `kVeilBlurHeight` = **0.050** of the picture's height (~72 px at 1440p; 0.030 before turn 962,
+  0.016 before 919) — `PortFrame3D::ViewTransitionBlurRadius()` — and feeds it to the same `Veil()` as `uVeilBlur`,
+  ahead of the veil's zoom smear: a 32-tap golden-angle disc blur over the picture, the tap pattern turned by a
   per-pixel rotation (hash of `gl_FragCoord`) so the wide disc averages to soft grain instead of a lattice, round
-  through `uVeilAspect`, so the same part of the picture is blurred at any resolution. Uniforms `mUniVeilBlur` /
-  `mUniComposeVeilBlur` set in `Present` / `Compose`, zeroed in `PresentImage` / `CompositeSurface`, composed by
-  `ReadLogical` when either clock is non-zero (`GTA2GL_CAPTURE` shows it). Switch: `REG2_3D_BLUR=<0..1>` holds the
-  defocus at a strength for a still.
+  through `uVeilAspect`, so the same part of the picture is blurred at any resolution. Switch: `REG2_3D_BLUR=<0..1>`
+  holds the defocus at a strength for a still.
   **Staggered sprite → model change (turn 483, turn 513, turn 603).** `ViewTransitionSpriteFade()` and
   `ViewTransitionModelBlend()` in `frame3d.cpp` pick the picture for a car, pedestrian or modelled prop. The card
   goes first: the game-sprite billboard's own alpha fades 1 → 0 over swoop 0.22..0.32 (`kSwapSpriteOutStart` /

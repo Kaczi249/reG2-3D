@@ -4,6 +4,8 @@
 #include "../3D/scene_shader.hpp"
 #include "../3D/frame3d.hpp"
 #include "../3D/stream3d.hpp"
+// reG2-3D (turn 962): the view change's veil and defocus GLSL, shared with the 3D pass's own picture shaders.
+#include "reg2_shaders_text.hpp"
 #include <algorithm>
 #include <math.h>
 #include <stdlib.h>
@@ -446,62 +448,12 @@ const char* kPresentVS =
     "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
     "}\n";
 
-// reG2-3D: the 2D <-> 3D view change's screen veil (PortFrame3D::ViewTransitionVeil / ViewTransitionBlur),
-// prepended to both final present shaders so it covers the 2D picture and the 3D frame alike — the sprite -> model
-// change happens under it. Both clocks are pure blur, no colour: uVeil is a radial zoom blur pulled towards the
-// screen centre (the veil, 0 off .. 1 peak) and uVeilBlur the defocus radius in fractions of the screen height
-// (turn 513: a golden-angle disc blur over the whole frame, at its widest on the frames the sprite card has gone
-// and the model has not arrived yet — PortFrame3D::ViewTransitionBlur). uVeilAspect is the target's width /
-// height, so the disc stays round. Turn 916 took the warm light burst, the chromatic fringe and the vignette out:
-// the veil used to tint the whole picture yellow while it faded, and the blurs alone hide the change. Turn 919 made
-// the disc twice as wide (kVeilBlurHeight) with 24 taps instead of 12, and turned the tap pattern by a per-pixel
-// rotation (hash of gl_FragCoord): at the bigger radius a fixed 12- or 40-point golden-angle pattern read as a
-// lattice over walls and lettering, while the rotated one averages to plain soft grain.
-const char* kVeilFS =
-    "uniform float uVeil;\n"
-    "uniform float uVeilBlur;\n"
-    "uniform float uVeilAspect;\n"
-    "vec3 Veil(vec3 col, sampler2D tex, vec2 uv)\n"
-    "{\n"
-    "    if (uVeil <= 0.001 && uVeilBlur <= 0.00001) return col;\n"
-    "    vec2 c = uv - 0.5;\n"
-    "    float r = clamp(length(c * vec2(uVeilAspect, 1.0)) / (0.5 * length(vec2(uVeilAspect, 1.0))), 0.0, 1.0);\n"
-    "    if (uVeilBlur > 0.00001)\n"
-    "    {\n"
-    "        vec2 radius = vec2(uVeilBlur / uVeilAspect, uVeilBlur);\n"
-    "        float rot = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;\n"
-    "        vec3 bacc = col;\n"
-    "        for (int i = 0; i < 24; i++)\n"
-    "        {\n"
-    "            float fi = float(i) + 0.5;\n"
-    "            float a = fi * 2.39996323 + rot;\n"
-    "            float rr = sqrt(fi / 24.0);\n"
-    "            bacc += texture(tex, uv + vec2(cos(a), sin(a)) * (rr * radius)).rgb;\n"
-    "        }\n"
-    "        col = bacc / 25.0;\n"
-    "    }\n"
-    "    if (uVeil > 0.001)\n"
-    "    {\n"
-    "        vec2 sweep = c * (uVeil * 0.20 * (0.30 + 0.70 * r));\n"
-    "        vec3 acc = col * 1.6;\n"
-    "        float wsum = 1.6;\n"
-    "        for (int i = 1; i <= 8; i++)\n"
-    "        {\n"
-    "            float f = float(i) / 8.0;\n"
-    "            float w = 1.0 - 0.78 * f;\n"
-    "            acc += texture(tex, uv - sweep * f).rgb * w;\n"
-    "            wsum += w;\n"
-    "        }\n"
-    "        col = acc / wsum;\n"
-    "    }\n"
-    "    return col;\n"
-    "}\n";
-
-// The defocus radius at peak (PortFrame3D::ViewTransitionBlur() == 1), a fraction of the target's height, so the
-// blur covers the same part of the picture at any resolution (turn 513). Turn 919 nearly doubled it (0.016 -> 0.030,
-// ~43 px at 1440p) so the sprite -> model swap lands under a blur that leaves no outline of either.
-const float kVeilBlurHeight = 0.030f;
-
+// reG2-3D: the 2D <-> 3D view change's screen veil and defocus live in port/3D/shader/veil.glsl (uVeil, uVeilBlur,
+// uVeilAspect, Veil()), embedded as PortShaderText::kVeilFrag and prepended to both final present shaders below.
+// Turn 962: the 3D pass prepends the same source to its own picture shaders and applies it to the 3D picture it puts
+// into the game's frame, which the game draws the HUD over afterwards — so the transition blurs the picture and not
+// the HUD. This final present pass only draws it while the 3D pass has not composited the frame: the classic 2D frame
+// (REG2_3D_TD2D, Android), whose picture and HUD the game draws into one target.
 const char* kPresentFS =
     "uniform sampler2D uTex;\n"
     "uniform vec3 uGamma;\n"
@@ -917,9 +869,9 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     {
         mScene[i].mId = mScene[0].mId;
     }
-    // reG2-3D: the view change's screen veil is prepended to both final present shaders (kVeilFS).
-    const std::string presentFS = std::string(kVeilFS) + kPresentFS;
-    const std::string composeFS = std::string(kVeilFS) + kComposeFS;
+    // reG2-3D: the view change's veil and defocus (shader/veil.glsl) are prepended to both final present shaders.
+    const std::string presentFS = std::string(PortShaderText::kVeilFrag) + kPresentFS;
+    const std::string composeFS = std::string(PortShaderText::kVeilFrag) + kComposeFS;
     mPresentProgram = mScene[0].mId ? CompileProgram(kPresentVS, presentFS.c_str(), ppError) : 0;
     mDownProgram = mPresentProgram ? CompileProgram(kPresentVS, kDownFS, ppError) : 0;
     mBlurProgram = mDownProgram ? CompileProgram(kPresentVS, kBlurFS, ppError) : 0;
@@ -2571,9 +2523,12 @@ void GLRenderer::Compose(bool flipY, const f32* pGamma, GLuint sampler)
     gl.glUniform1i(mUniComposeShadows, mComposeShadows ? 1 : 0);
     gl.glUniform3f(mUniComposeGamma, pGamma[0], pGamma[1], pGamma[2]);
     gl.glUniform1i(mUniComposeFlipY, flipY ? 1 : 0);
-    // reG2-3D: the 2D <-> 3D view change's screen veil over the composed frame (0 on an ordinary frame).
-    gl.glUniform1f(mUniComposeVeil, PortFrame3D::ViewTransitionVeil());
-    gl.glUniform1f(mUniComposeVeilBlur, PortFrame3D::ViewTransitionBlur() * kVeilBlurHeight);
+    // reG2-3D: the 2D <-> 3D view change's screen veil over the composed frame (0 on an ordinary frame). Turn 962:
+    // none while the 3D pass has already blurred the picture it put into the frame (ViewTransitionInPicture) — the
+    // veil then runs under the HUD, which this pass would blur along with it.
+    const bool veilHere = !PortFrame3D::ViewTransitionInPicture();
+    gl.glUniform1f(mUniComposeVeil, veilHere ? PortFrame3D::ViewTransitionVeil() : 0.0f);
+    gl.glUniform1f(mUniComposeVeilBlur, veilHere ? PortFrame3D::ViewTransitionBlurRadius() : 0.0f);
     gl.glUniform1f(mUniComposeVeilAspect, mTargetH > 0 ? static_cast<f32>(mTargetW) / static_cast<f32>(mTargetH) : 1.0f);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, mFboTex);
@@ -2630,9 +2585,11 @@ void GLRenderer::Present(s32 drawableW, s32 drawableH)
         gl.glUseProgram(mPresentProgram);
         gl.glUniform3f(mUniGamma, mGamma[0], mGamma[1], mGamma[2]);
         gl.glUniform1i(mUniFlipY, 1);
-        // reG2-3D: the 2D <-> 3D view change's screen veil, the same as Compose's (0 on an ordinary frame).
-        gl.glUniform1f(mUniVeil, PortFrame3D::ViewTransitionVeil());
-        gl.glUniform1f(mUniVeilBlur, PortFrame3D::ViewTransitionBlur() * kVeilBlurHeight);
+        // reG2-3D: the 2D <-> 3D view change's screen veil, the same as Compose's (0 on an ordinary frame, and 0
+        // when the 3D pass already blurred the picture itself — turn 962).
+        const bool veilHere = !PortFrame3D::ViewTransitionInPicture();
+        gl.glUniform1f(mUniVeil, veilHere ? PortFrame3D::ViewTransitionVeil() : 0.0f);
+        gl.glUniform1f(mUniVeilBlur, veilHere ? PortFrame3D::ViewTransitionBlurRadius() : 0.0f);
         gl.glUniform1f(mUniVeilAspect, mTargetH > 0 ? static_cast<f32>(mTargetW) / static_cast<f32>(mTargetH) : 1.0f);
         gl.glActiveTexture(GL_TEXTURE0);
         gl.glBindTexture(GL_TEXTURE_2D, mPostValid ? mPostTex : mFboTex);
@@ -2718,9 +2675,11 @@ void GLRenderer::ReadLogical(std::vector<u8>& out)
         return;
     }
     Flush();
-    // reG2-3D: a view change's veil is part of what the screen shows, so the readback composes it in too.
-    if (!mPostValid && (mComposeShadows || mComposeBloom || PortFrame3D::ViewTransitionVeil() > 0.0f ||
-                        PortFrame3D::ViewTransitionBlur() > 0.0f))
+    // reG2-3D: a view change's veil is part of what the screen shows, so the readback composes it in too — except
+    // where the 3D pass already blurred the picture in the frame itself (turn 962; Compose draws none there).
+    if (!mPostValid && (mComposeShadows || mComposeBloom ||
+                        (!PortFrame3D::ViewTransitionInPicture() &&
+                         (PortFrame3D::ViewTransitionVeil() > 0.0f || PortFrame3D::ViewTransitionBlur() > 0.0f))))
     {
         if (!mPostTexSized)
         {

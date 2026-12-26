@@ -112,6 +112,8 @@ set(REG2_SHADER_TEXT_ENTRIES
     SkyVert=${REG2_SHADER_TEXT_DIR}/sky.vert.glsl
     SkyFrag=${REG2_SHADER_TEXT_DIR}/sky.frag.glsl
     PostFrag=${REG2_SHADER_TEXT_DIR}/post.frag.glsl
+    # Turn 962: the view change's veil and defocus, prepended to the picture shaders of both renderers.
+    VeilFrag=${REG2_SHADER_TEXT_DIR}/veil.glsl
     PresentVert=${REG2_SHADER_TEXT_DIR}/present.vert.glsl
     PresentFrag=${REG2_SHADER_TEXT_DIR}/present.frag.glsl
     TdSpritesVert=${REG2_SHADER_TEXT_DIR}/tdsprites.vert.glsl

@@ -48,16 +48,27 @@ void SetView3D(bool on);
 // The same toggle as a press of V (with the dive/swoop): the touch controls' CAMERA button asks for it.
 void RequestViewToggle();
 
-// The screen veil of the 2D <-> 3D view change, 0 off .. 1 peak: the renderer's final present pass
-// (gl_renderer.cpp) smears the whole frame towards its centre with a radial zoom blur of this strength, with no
-// colour change to the picture (the warm burst of turn 468 is gone since turn 916), so the cut between the 2D
-// picture and the 3D models lands behind the blur instead of in plain sight.
+// The screen veil of the 2D <-> 3D view change, 0 off .. 1 peak: the 3D pass's composite smears the picture it puts
+// into the game's frame towards its centre with a radial zoom blur of this strength (shader/veil.glsl), with no
+// colour change (the warm burst of turn 468 is gone since turn 916), so the cut between the 2D picture and the 3D
+// models lands behind the blur instead of in plain sight. Turn 962: it runs under the HUD the game draws over the
+// picture — the HUD stays sharp (the renderer's final present pass keeps it for the classic 2D frame only).
 float ViewTransitionVeil();
 
-// The view change's screen defocus, 0 off .. 1 peak: the renderer widens the screen blur to this (the veil's
-// radius ties to it), centred on the gap between the sprite card fading out and the 3D model fading in, so the
+// The view change's screen defocus, 0 off .. 1 peak: the composite widens the picture's blur to this (the veil's
+// radius ties to it), a flat-topped envelope across the sprite card fading out and the 3D model fading in, so the
 // sprite -> model change lands under the blur.
 float ViewTransitionBlur();
+
+// The defocus radius of ViewTransitionBlur() == 1, a fraction of the picture's height (the renderer's own unit):
+// 0 off .. 0.050 at peak (turn 962), the same at any resolution.
+float ViewTransitionBlurRadius();
+
+// True when the frame the game is about to show has the 3D picture in it with the veil and defocus already applied
+// (the composite above draws the blurred picture into the game's frame, the game draws the HUD over it after). The
+// final present pass then draws none of it, so the HUD stays sharp. False on the classic 2D frame (REG2_3D_TD2D,
+// Android), which the 3D pass never composites: only there does the final present pass still blur the frame.
+bool ViewTransitionInPicture();
 
 // The view's yaw in radians: the direction the camera looks, which is the direction the character aims in TPP, and
 // the frame the movement keys are read in.
