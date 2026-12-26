@@ -2680,3 +2680,24 @@ open session (through the plugin's `run_python`) or `blender -b --python … -- 
 
 **Measured.** car_011: 5512 tris in 0.27 s; car_027: 7804 tris in 0.30 s; second build of 011 replaces its
 object (collection still 2 objects, material count unchanged at 45, no suffixed copies).
+
+## Turn 946 — car_vision.py + reg2-car-fix skill: a number for "how close is the car to its sprite"
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/audit/car_vision.py` (new), `.blender_ai/skills/reg2-car-fix/SKILL.md` (new), `docs-3d/STATUS-3D.md`
+- **Verified:** `car_vision.py --only car_011` renders the ortho side view (256 px RGBA) and prints the silhouette profile per station; JSON parses; missing sprite mode prints render/profile/aspect.
+
+**Problem.** The agent could only steer by sliver/overlap counts, which say nothing about whether a car
+looks like its sprite, so "improve the model" had no measurable success.
+
+**Fix.** `tools/audit/car_vision.py` renders the car's orthographic side view headless (workbench, transparent
+film) and extracts the silhouette's half width per station (share of the art width, 12 stations by default);
+with `--sprite <png>` it reports `profile_delta_pct`, `score = 100 - 2*delta` and both aspects — a number the
+agent can move. `.blender_ai/skills/reg2-car-fix/SKILL.md` (read by the plugin's project skills) writes the
+loop down: analyze_sprite → build_car_inscene in the open scene → car_vision with the sprite → capture_viewport
+/compare_view → fix one thing → carcheck + audit_car_models → report numbers. Note: `car_spec` half widths are
+plan (top view), so the side silhouette is compared with the sprite, not with the spec.
+
+**Measured.** car_011 side render 256 px, art profile computed, aspect printed; run time ~1 s (one Blender
+start per car).
