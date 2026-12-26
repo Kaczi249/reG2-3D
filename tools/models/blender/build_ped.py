@@ -741,12 +741,12 @@ FACE_SHAPES = [
       (-0.0190, 0.596, 0.660, -0.236),    # the hollow under the cheekbone (Y -0.51)
       (-0.0170, 0.64, 0.70, -0.20),   # jaw, at the mouth
       (-0.0145, 0.68, 0.77, -0.16)],  # cheek, under the hairline
-     [(+0.0080, -0.915, 0.040),
-      (+0.0025, -0.955, 0.055),
-      (-0.0025, -0.995, 0.070),
-      (-0.0060, -1.025, 0.088),
-      (-0.0085, -1.038, 0.100),
-      (-0.0105, -1.000, 0.108)], 1.58, (0.060, -0.0108, -1.030), 0.34),
+     [(+0.0042, -0.908, 0.048),
+      (+0.0010, -0.932, 0.052),
+      (-0.0022, -0.960, 0.068),
+      (-0.0048, -0.984, 0.084),
+      (-0.0070, -0.998, 0.100),
+      (-0.0088, -0.986, 0.108)], 1.25, (0.062, -0.0088, -0.990), 0.25),
     # 1 — a square face: a wide flat jaw and chin, a wider and shorter nose, a wider mouth
     ([(-0.0295, 0.37, 0.34, -0.44),
       (-0.0250, 0.56, 0.55, -0.375),
@@ -754,12 +754,12 @@ FACE_SHAPES = [
       (-0.0190, 0.676, 0.672, -0.213),
       (-0.0170, 0.69, 0.71, -0.18),
       (-0.0145, 0.69, 0.76, -0.15)],
-     [(+0.0078, -0.913, 0.043),
-      (+0.0022, -0.950, 0.058),
-      (-0.0022, -0.986, 0.074),
-      (-0.0052, -1.012, 0.092),
-      (-0.0075, -1.024, 0.104),
-      (-0.0098, -0.988, 0.112)], 1.75, (0.066, -0.0100, -1.018), 0.40),
+     [(+0.0040, -0.906, 0.050),
+      (+0.0008, -0.930, 0.056),
+      (-0.0024, -0.957, 0.073),
+      (-0.0050, -0.980, 0.090),
+      (-0.0072, -0.993, 0.105),
+      (-0.0090, -0.982, 0.112)], 1.38, (0.070, -0.0090, -0.984), 0.29),
     # 2 — a long narrow face: a longer chin, a narrower jaw, a long narrow nose, a small mouth
     ([(-0.0325, 0.21, 0.285, -0.53),
       (-0.0272, 0.38, 0.49, -0.46),
@@ -767,12 +767,12 @@ FACE_SHAPES = [
       (-0.0190, 0.545, 0.645, -0.248),
       (-0.0170, 0.58, 0.68, -0.22),
       (-0.0145, 0.63, 0.76, -0.18)],
-     [(+0.0082, -0.917, 0.038),
-      (+0.0028, -0.958, 0.052),
-      (-0.0028, -1.002, 0.066),
-      (-0.0068, -1.036, 0.082),
-      (-0.0098, -1.048, 0.092),
-      (-0.0118, -1.010, 0.100)], 1.38, (0.054, -0.0120, -1.040), 0.29),
+     [(+0.0044, -0.910, 0.043),
+      (+0.0012, -0.936, 0.048),
+      (-0.0022, -0.966, 0.062),
+      (-0.0052, -0.992, 0.078),
+      (-0.0076, -1.006, 0.090),
+      (-0.0096, -0.994, 0.098)], 1.18, (0.055, -0.0096, -0.998), 0.21),
 ]
 def blend_face(a, b, t, nose_len=1.0, nose_w_mul=1.0, mouth_mul=1.0):
     """A face shape mixed between two of the authored ones: every ring, nose section, nose width, nostril and mouth
@@ -984,12 +984,12 @@ def build_face(shape, index):
 
     # The nose: a tapered ridge from the root under the brow through the bridge to a rounded tip and a base between
     # the nostrils; the wing spheres give it alae, so it is a nose and not a stick on a flat cheek.
-    nose_shell(nose, skin, "Head", nose_w * 1.04, depth=0.70)
+    nose_shell(nose, skin, "Head", nose_w * 1.04, depth=0.78)
     for side in (1.0, -1.0):
-        sphere((side * (nostril[0] + 0.045) * s, h0 + nostril[1] + 0.0015, nostril[2] * s + 0.028 * s),
-               0.047 * s, skin, "Head", rings=4, sides=8, scale=(0.88, 0.80, 0.96))
-        sphere((side * nostril[0] * s, h0 + nostril[1], nostril[2] * s), 0.030 * s, lip, "Head", rings=3,
-               sides=8, scale=(1.0, 0.55, 0.85))
+        sphere((side * (nostril[0] + 0.045) * s, h0 + nostril[1] - 0.0002, nostril[2] * s + 0.022 * s),
+               0.050 * s, skin, "Head", rings=4, sides=8, scale=(0.92, 0.78, 0.95))
+        sphere((side * nostril[0] * 0.95 * s, h0 + nostril[1] - 0.0006, nostril[2] * s - 0.024 * s), 0.030 * s,
+               lip, "Head", rings=3, sides=8, scale=(1.0, 0.50, 0.80))
 
     # The mouth: two lips that meet at the corners over a dark seam. A loft's `depth` squashes the cross-section
     # across the path and `width` front to back, so the first version's `depth=0.34` made two 0.8 mm tall ridges
@@ -1001,7 +1001,7 @@ def build_face(shape, index):
     # now (0.42 of the tube's radius in front of the face, not 0.55), the corners roll back into the skin
     # (`tuck`, squared towards the corners), and the seam is a finer dark crease.
     lip_columns = (-1.0, -0.76, -0.42, 0.0, 0.42, 0.76, 1.0)
-    seam_y = -0.0182
+    seam_y = -0.0166
 
     def lip_loft(dy, height, factors, bow=0.0, tuck=0.014):
         pts = []
@@ -1011,13 +1011,13 @@ def build_face(shape, index):
             if bow:
                 y -= bow * (1.0 - min(1.0, t / 0.6))
             pts.append((at_face(x * mouth_w, y, 0.0002 + tuck * t * t), height * k * s))
-        loft(pts, lip, "Head", sides=10, width=0.42, depth=1.0, cap=False)
+        loft(pts, lip, "Head", sides=10, width=0.36, depth=1.0, cap=False)
 
-    lip_loft(+0.0013, 0.042, (0.26, 0.80, 1.00, 0.90, 1.00, 0.80, 0.26), bow=0.0003)   # the upper lip, cupid's bow
-    lip_loft(-0.0015, 0.050, (0.26, 0.80, 1.00, 1.06, 1.00, 0.80, 0.26))                 # the lower, fuller in front
+    lip_loft(+0.0010, 0.030, (0.26, 0.80, 1.00, 0.90, 1.00, 0.80, 0.26), bow=0.0003)   # the upper lip, cupid's bow
+    lip_loft(-0.0011, 0.035, (0.26, 0.80, 1.00, 1.06, 1.00, 0.80, 0.26))                 # the lower, fuller in front
     seam_xs = (-0.94, -0.72, -0.38, 0.0, 0.38, 0.72, 0.94)
     seam_f = (0.26, 0.80, 0.95, 1.0, 0.95, 0.80, 0.26)
-    loft([(at_face(x * mouth_w, seam_y, 0.0004 + 0.016 * x * x), 0.015 * k * s) for x, k in zip(seam_xs, seam_f)],
+    loft([(at_face(x * mouth_w, seam_y, 0.0004 + 0.016 * x * x), 0.012 * k * s) for x, k in zip(seam_xs, seam_f)],
          seam, "Head", sides=6, width=0.80, depth=1.0, cap=False)
 
 
@@ -1085,10 +1085,10 @@ for sx in (1.0, -1.0):
     # The brow: a thick low strip of hair on the brow ridge, its inner end sitting down on the bridge (the scowl of
     # the reference sheet's face), the arch above the pupil and the tail dropping towards the temple.
     loft([
-        (Vector((sx * x * s, h0 + y, skull_front(sx * x * s, y) - 0.0024 * s)), r * s)
-        for x, y, r in ((0.12, 0.0050, 0.012), (0.26, 0.0068, 0.018), (0.40, 0.0082, 0.020),
-                        (0.53, 0.0078, 0.016), (0.62, 0.0064, 0.009))
-    ], HAIR, "Head", sides=6, depth=0.60)
+        (Vector((sx * x * s, h0 + y, skull_front(sx * x * s, y) - 0.0022 * s)), r * s)
+        for x, y, r in ((0.12, 0.0052, 0.016), (0.26, 0.0074, 0.024), (0.40, 0.0088, 0.026),
+                        (0.53, 0.0082, 0.021), (0.62, 0.0066, 0.012))
+    ], HAIR, "Head", sides=6, depth=0.72)
 
 # The ears: flattened against the sides of the head and a couple of millimetres proud of it, tall enough to read
 # as an ear under the hair instead of a shard. Turn 737: an oval plate with a rolled helix rim around its top and
@@ -1368,10 +1368,10 @@ def hair_lock(path, radii, material, sides=6, width=1.0, depth=1.0, bone="Head",
 # 0 — a short crop: the hairline runs behind the ears and straight across the forehead above the brows. Combed
 # ridges round the head with a ragged cut edge and a sideburn each side. This is the cut the player wears.
 _SHORT_EDGE = hairline(0.0152, 0.0085, 0.0000, -0.0155)
-hair_cap(_SHORT_EDGE, HAIR_SHORT, k=1.040, k_top=1.125, sides=28, rows=7,
+hair_cap(_SHORT_EDGE, HAIR_SHORT, k=1.036, k_top=1.095, sides=28, rows=7,
          comb=0.038, comb_n=6, rip=0.0011, rip_n=6)
-hair_flow(_SHORT_EDGE, HAIR_SHORT, count=26, k=1.040, k_top=1.125, out=0.0014, seed=3, t_end=-0.006,
-          radius=0.0042, sweep=0.20, flare=0.010)
+hair_flow(_SHORT_EDGE, HAIR_SHORT, count=26, k=1.036, k_top=1.095, out=0.0010, seed=3, t_end=0.001,
+          radius=0.0034, sweep=0.20, flare=0.006)
 for sx in (1.0, -1.0):
     a = sx * 1.34
     loft([(skull_pt(a, 0.0110, 1.035, 0.0004), 0.0024, 1.0, 0.85), (skull_pt(a, 0.0062, 1.030, 0.0004), 0.0020, 1.0, 0.80),
@@ -1597,9 +1597,9 @@ for i in range(3):
 # (under the chin and in the hollow of the cheek the flat face stands outside the sculpted surface), so the shell
 # cut behind the skin there and showed a band of it across the chin.
 
-MOUTH_LIP_Y = -0.0142      # the moustache's own line, just above the upper lip: its underside meets the lip
-LIP_BOTTOM_Y = -0.0212     # the lowest point of the lower lip: the chin beard stops just under it
-BEARD_LINE_Y = -0.0142     # the end of the moustache: the cheek beard's front edge starts there, on the mouth corner
+MOUTH_LIP_Y = -0.0132      # the moustache's own line, just above the upper lip: its underside meets the lip
+LIP_BOTTOM_Y = -0.0196     # the lowest point of the lower lip: the chin beard stops just under it
+BEARD_LINE_Y = -0.0126     # the end of the moustache: the cheek beard's front edge starts there, on the mouth corner
 BEARD_TOP_Y = 0.0030       # the top of the cheek patch, under the hair at the temple
 BEARD_TOP_A = 1.30         # ... at this angle round the skull (the sideburn)
 BEARD_SIDE_A = 1.52        # the back edge of the cheek patch, in front of the ear
@@ -2063,9 +2063,9 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # and never seen at all; lifted out to 0.0700 it became a ragged frill across the back of the hand. Four round
     # knuckles instead, one over each finger root (z -0.0017 / 0.0025 / 0.0067 / 0.0109, 4.2 mm apart), 0.3..0.7 mm
     # proud of the back of the hand and overlapping in z into one row, all on the hand bone.
-    for k, (axk, rk) in enumerate(((0.0700, 0.0026), (0.0699, 0.0028), (0.0700, 0.0027), (0.0701, 0.0025))):
-        sphere(hp(axk, wr[1] - 0.0208, 0.0046 + (k - 1.5) * 0.0042), rk, SKIN, "Hand" + side, rings=6,
-               sides=12, scale=(0.42, 1.15, 1.05))
+    # Turn 948: the four knuckle spheres are gone — they were weighted to the Hand bone, so with the fingers open
+    # (the bare hand in the walk) they stood out as four loose beads on the back of the palm. The knuckles are the
+    # palm's own rounded end and the fingers' swelling at the knuckle ring, which turns with the finger.
     # The thenar pad under the thumb's root: the palm's inner face is |x| 0.0597 there, so the pad swells 3.6 mm
     # inboard of it and runs 10 mm down from the wrist, merging into the thumb's root (Turn 784: it sat on the old
     # outboard thumb root at |x| 0.0646 and read as a ball on the palm's side).
@@ -2074,12 +2074,14 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # the four fingers: roots inside the palm, a swelling at the knuckle, the PIP and the DIP joint (the bones' own
     # joints — <Name>1 at station 2, <Name>2 at station 8), round the grip's underside and up its inboard face, the
     # tips curling back onto the grip's top corner. (|x|, depth below the wrist, half radius)
-    FINGER = [(0.0678, 0.0177, 0.00190), (0.0677, 0.0199, 0.00194), (0.0674, 0.0225, 0.00212),
-              (0.0664, 0.0246, 0.00190), (0.0650, 0.0261, 0.00184), (0.0634, 0.0268, 0.00181),
-              (0.0616, 0.0268, 0.00182), (0.0596, 0.0263, 0.00186), (0.0578, 0.0251, 0.00208),
-              (0.0569, 0.0231, 0.00184), (0.0565, 0.0207, 0.00168), (0.0562, 0.0183, 0.00160),
-              (0.0562, 0.0161, 0.00163), (0.0571, 0.0142, 0.00142), (0.0580, 0.0129, 0.00110),
-              (0.0586, 0.0121, 0.00062)]
+    # Turn 948: the tip keeps its width almost to the end and only then rounds off (the old taper ran down to a
+    # 0.62 mm ring, so an opened hand showed four pointed claws).
+    FINGER = [(0.0678, 0.0177, 0.00190), (0.0677, 0.0199, 0.00194), (0.0674, 0.0225, 0.00208),
+              (0.0664, 0.0246, 0.00188), (0.0650, 0.0261, 0.00182), (0.0634, 0.0268, 0.00180),
+              (0.0616, 0.0268, 0.00181), (0.0596, 0.0263, 0.00185), (0.0578, 0.0251, 0.00202),
+              (0.0569, 0.0231, 0.00182), (0.0565, 0.0207, 0.00170), (0.0562, 0.0183, 0.00164),
+              (0.0562, 0.0161, 0.00166), (0.0569, 0.0144, 0.00158), (0.0578, 0.0131, 0.00136),
+              (0.0584, 0.0123, 0.00095)]
     # the skin weights per ring, graded over four rings each side of the knuckle (station 2) and the PIP joint
     # (station 8) — the joints tools/models/peds.py `_finger_bones` puts the bones on. A single 50/50 ring at the
     # joint pinches the finger into a diamond (the two rotations average to a ring cos(angle/2) wide); spreading the
@@ -2129,18 +2131,19 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # finger (its front face is z -0.0036). Its root starts inside the palm at the wrist (dy 0.8 mm) so the loft's
     # end cap is buried, a thumb is thicker than a finger (5.8 mm at the root, 3.6 mm at the tip), and its distal
     # half presses the grip's front face (z -0.002).
-    THUMB = [(0.0600, -0.0008, -0.0030, 0.00290), (0.0610, -0.0036, -0.0048, 0.00284),
-             (0.0618, -0.0060, -0.0058, 0.00272), (0.0630, -0.0082, -0.0066, 0.00260),
-             (0.0634, -0.0106, -0.0072, 0.00248), (0.0630, -0.0124, -0.0074, 0.00236),
-             (0.0622, -0.0138, -0.0072, 0.00224), (0.0614, -0.0148, -0.0068, 0.00206),
-             (0.0608, -0.0156, -0.0062, 0.00180)]
+    # Turn 948: a shade slimmer down the shaft and a rounded tip (the old thumb was a fat tube with a flat end).
+    THUMB = [(0.0600, -0.0008, -0.0030, 0.00270), (0.0610, -0.0036, -0.0048, 0.00264),
+             (0.0618, -0.0060, -0.0058, 0.00252), (0.0630, -0.0082, -0.0066, 0.00240),
+             (0.0634, -0.0106, -0.0072, 0.00228), (0.0630, -0.0124, -0.0074, 0.00216),
+             (0.0622, -0.0138, -0.0072, 0.00204), (0.0614, -0.0148, -0.0068, 0.00186),
+             (0.0608, -0.0156, -0.0062, 0.00160), (0.0605, -0.0160, -0.0060, 0.00105)]
     # the thumb's own weights: the root belongs to the hand (0..2, the Hand -> Thumb1 blend at the Thumb1 joint),
     # the middle to Thumb1 (2..4), the distal to Thumb2 (4..8)
     thumb_w = [{"Hand" + side: 0.85, "Thumb1" + side: 0.15}, {"Hand" + side: 0.45, "Thumb1" + side: 0.55},
                {"Thumb1" + side: 0.92, "Hand" + side: 0.08}, {"Thumb1" + side: 1.0},
                {"Thumb1" + side: 0.62, "Thumb2" + side: 0.38},
                {"Thumb1" + side: 0.22, "Thumb2" + side: 0.78},
-               {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}]
+               {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}]
     loft([(hp(ax, wr[1] + dy, z), r, 1.0, 0.90, thumb_w[i]) for i, (ax, dy, z, r) in enumerate(THUMB)], SKIN, arm_w,
          sides=10)
     if side == ".R":
@@ -2193,86 +2196,150 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # pocket's top (centre +0.0185, half height 0.0075: top +0.026, bottom +0.011 buried inside the pocket).
     box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0042), _pk_y + 0.0185, -0.010), (0.0116, 0.0150, 0.036),
         PANTS_POCKET, "Thigh" + side)
-    # The shoe (the low shoe and the boot's foot): a smooth loft along the foot — five sections from the rounded
-    # heel back to the toe (heel back, heel, instep, ball, toe) in twelve sides; three sections of six sides read
-    # as a hexagonal wedge from above, and the toe and heel had no shape at all.
-    def shoe_stations(rx, ry, heel_z, toe_z):
-        return (
-            (heel_z + 0.0048, -0.0046, rx * 0.74, ry * 0.60, "Foot" + side),
-            (heel_z, -0.0066, rx * 0.93, ry * 0.86, "Foot" + side),
-            (-0.0120, -0.0096, rx * 1.00, ry * 1.00, {"Foot" + side: 0.65, "Toe" + side: 0.35}),
-            (-0.0300, -0.0112, rx * 0.98, ry * 0.86, {"Foot" + side: 0.30, "Toe" + side: 0.70}),
-            (toe_z, -0.0120, rx * 0.83, ry * 0.63, "Toe" + side),
-        )
+    # ---- the shoes and the boots: one shell of horizontal sections, sole to shaft ---------------------------
+    # Each section is the shoe's plan at one height above the ground: an egg-shaped superellipse in the x-z plane,
+    # the toe reaching F ahead of the ankle joint (-z), the heel B behind it (+z), half width W at the ball and the
+    # heel narrowed by `taper`. At the sole it is the whole foot; climbing, the toe box closes (F falls) and the
+    # heel tapers into the boot's shaft, whose ellipse is the loop once F = B = r and W = 0.94 r — the shaft loft
+    # carries on from that ring with the same vertices, so there is no seam at the ankle (the old boot was a foot
+    # blob and a shaft cylinder: the two surfaces cut each other in a ragged ring).
+    FOOT_GROUND = -float(spec.get("ground_lift", 0.0))   # the mesh frame's ground plane (the lift below)
+    FOOT_SIDES = 22
 
-    def shoe(material, rx, ry, heel_z, toe_z, sides=12):
-        loft([(Vector((ankle[0], ankle[1] + dy, z)), sx, 1.0, sy / sx, bone)
-              for z, dy, sx, sy, bone in shoe_stations(rx, ry, heel_z, toe_z)],
-             material, "Foot" + side, sides=sides, cap=True)
+    # The boot: the toe box, the instep, the heel counter into the shaft ellipse at 0.0380.
+    BOOT_SECTIONS = (
+        (0.0042, 0.0508, 0.0188, 0.0158, 0.80, 2.40),   # the bottom, on the sole
+        (0.0080, 0.0500, 0.0188, 0.0160, 0.80, 2.40),
+        (0.0130, 0.0472, 0.0187, 0.0158, 0.82, 2.35),   # the toe box rounds down
+        (0.0170, 0.0420, 0.0186, 0.0158, 0.85, 2.30),
+        (0.0210, 0.0348, 0.0185, 0.0161, 0.88, 2.28),   # the instep
+        (0.0250, 0.0282, 0.0184, 0.0166, 0.92, 2.24),
+        (0.0290, 0.0232, 0.0182, 0.0172, 0.96, 2.18),
+        (0.0330, 0.0196, 0.0178, 0.0178, 1.00, 2.10),
+        (0.0380, 0.0172, 0.0172, 0.0183, 1.00, 2.00),   # the shaft's own ellipse: x half r, z half 0.94 r
+    )
+    # The low shoe stays under the trouser hem (its bottom edge is 0.0347 above the ground): the ankle part is
+    # cut low and only the toe box rises.
+    LOW_SECTIONS = (
+        (0.0042, 0.0500, 0.0185, 0.0150, 0.78, 2.40),
+        (0.0080, 0.0495, 0.0185, 0.0152, 0.78, 2.40),
+        (0.0130, 0.0468, 0.0182, 0.0150, 0.80, 2.35),
+        (0.0175, 0.0415, 0.0178, 0.0148, 0.82, 2.30),
+        (0.0220, 0.0360, 0.0176, 0.0146, 0.85, 2.30),
+        (0.0260, 0.0320, 0.0176, 0.0146, 0.88, 2.30),
+        (0.0300, 0.0296, 0.0178, 0.0148, 0.90, 2.30),
+        (0.0335, 0.0286, 0.0182, 0.0150, 0.92, 2.30),   # the top edge, under the hem's bottom
+        (0.0344, 0.0240, 0.0150, 0.0110, 1.00, 2.00),   # rolled in onto the leg, hidden by the trousers
+    )
+    # The boot's shaft from the section loop up to the calf, and its turned cuff.
+    BOOT_SHAFT = ((0.0380, 0.0183), (0.0540, 0.0189), (0.0700, 0.0195), (0.0850, 0.0198))
 
-    BOOT_RX, BOOT_RY, BOOT_HEEL_Z, BOOT_TOE_Z = 0.0122, 0.0110, 0.0060, -0.0480
-    shoe(SHOES_LOW, 0.0115, 0.0105, 0.0055, -0.0475)
-    shoe(SHOES_BOOT, BOOT_RX, BOOT_RY, BOOT_HEEL_Z, BOOT_TOE_Z)
-    # The boot's toe cap: a band of the same leather wrapped over the front of the foot, a shade proud of the
-    # upper (the upper's own toe stations, from the ball forward).
-    loft([(Vector((ankle[0], ankle[1] - 0.0112, -0.0340)), BOOT_RX * 0.985, 1.0,
-           BOOT_RY * 0.86 / (BOOT_RX * 0.985), {"Foot" + side: 0.30, "Toe" + side: 0.70}),
-          (Vector((ankle[0], ankle[1] - 0.0120, BOOT_TOE_Z + 0.0040)), BOOT_RX * 0.87, 1.0,
-           BOOT_RY * 0.67 / (BOOT_RX * 0.87), "Toe" + side)],
-         SHOES_BOOT, "Foot" + side, sides=12, cap=(False, True))
-    # The shaft of the boot: ankle to mid-shin, with a turned cuff at its top (a rolled band 0.9 mm wider, the same
-    # construction as the sleeves' cuffs). Turn 825: the shaft's foot now starts 1.2 mm below the ankle joint and
-    # sinks into the shoe's upper — it used to start at ankle + 6 mm, 3-5 mm above the shoe's own top surface, and
-    # the trousers' hem (full radius 0.0150 at ankle + 1.3 mm, turning in at ankle − 0.2 mm) hung in that gap as a
-    # light band round the ankle under the boot shaft.
+    def shoe_at(sections, y):
+        """(F, B, W, taper, p) at height y above the ground, between the sections; held at the ends."""
+        if y <= sections[0][0]:
+            return sections[0][1:]
+        for a, b in zip(sections, sections[1:]):
+            if y <= b[0]:
+                t = (y - a[0]) / (b[0] - a[0])
+                return tuple(a[k] + (b[k] - a[k]) * t for k in range(1, 6))
+        return sections[-1][1:]
+
+    def foot_bone(z):
+        """The Foot/Toe blend along the foot: the ball (z -0.030..-0.012) mixes the two bones."""
+        t = 0.0 if z >= -0.0120 else (1.0 if z <= -0.0300 else (-0.0120 - z) / 0.0180)
+        t = t * t * (3.0 - 2.0 * t)
+        if t <= 0.0:
+            return {"Foot" + side: 1.0}
+        if t >= 1.0:
+            return {"Toe" + side: 1.0}
+        return {"Foot" + side: 1.0 - t, "Toe" + side: t}
+
+    def foot_weights(pt):
+        """Foot/Toe along the foot, swinging into the leg chain (leg_weights by height) as the shell climbs from
+        the instep into the shaft."""
+        h = pt.y - FOOT_GROUND
+        shaft = 0.0 if h <= 0.0250 else (1.0 if h >= 0.0380 else (h - 0.0250) / 0.0130)
+        shaft = shaft * shaft * (3.0 - 2.0 * shaft)
+        w = {}
+        if shaft < 0.999:
+            for name, val in foot_bone(pt.z).items():
+                w[name] = w.get(name, 0.0) + val * (1.0 - shaft)
+        if shaft > 0.001:
+            for name, val in leg_w(pt.y).items():
+                w[name] = w.get(name, 0.0) + val * shaft
+        return w
+
+    def shoe_shell(sections, material, sides=FOOT_SIDES, caps=(True, True)):
+        """A shoe shell stacked in horizontal rings: sections as (height above the ground, F, B, W, taper, p)."""
+        ring_pts, ring_vs, ring_c = [], [], []
+        for y, F, B, W, taper, p in sections:
+            pts = []
+            for k in range(sides):
+                a = 2.0 * math.pi * k / sides
+                c, s = math.cos(a), math.sin(a)
+                w_k = W * (1.0 - (1.0 - taper) * max(0.0, -c) ** 2) * girth
+                px = math.copysign(abs(s) ** (2.0 / p), s) * w_k
+                pz = math.copysign(abs(c) ** (2.0 / p), c) * (F if c >= 0.0 else B) * girth
+                pts.append(Vector((ankle[0] + px, y + FOOT_GROUND, -pz)))
+            ring_pts.append(pts)
+            ring_vs.append([vert(pt, foot_weights(pt)) for pt in pts])
+            ring_c.append((sum(p.x for p in pts) / sides, sum(p.z for p in pts) / sides))
+        for i in range(len(sections) - 1):
+            for k in range(sides):
+                j = (k + 1) % sides
+                quad = [ring_vs[i][k], ring_vs[i][j], ring_vs[i + 1][j], ring_vs[i + 1][k]]
+                pts = [ring_pts[i][k], ring_pts[i][j], ring_pts[i + 1][j], ring_pts[i + 1][k]]
+                c = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
+                cx = 0.5 * (ring_c[i][0] + ring_c[i + 1][0])
+                cz = 0.5 * (ring_c[i][1] + ring_c[i + 1][1])
+                face(quad, material, Vector((c.x - cx, 0.0, c.z - cz)))
+        for end, sign, wanted in ((0, -1.0, caps[0]), (len(sections) - 1, 1.0, caps[1])):
+            if not wanted:
+                continue
+            y = sections[end][0] + FOOT_GROUND
+            cv = vert(Vector((ring_c[end][0], y, ring_c[end][1])), foot_weights(Vector((ankle[0], y, 0.0))))
+            vs = ring_vs[end]
+            for k in range(sides):
+                j = (k + 1) % sides
+                face([cv, vs[k], vs[j]], material, Vector((0.0, sign, 0.0)))
+
+    def sole_sections(upper):
+        """The sole: one rubber slab under the whole foot, a welt's width proud of the upper, the bottom rounded
+        and the top tucked into the upper."""
+        f0 = shoe_at(upper, 0.0042)
+        ft = shoe_at(upper, 0.0078)
+        welt = tuple(v + 0.0009 for v in f0[:3]) + f0[3:]
+        small = tuple(v - 0.0004 for v in welt[:3]) + welt[3:]
+        tucked = tuple(v - 0.0002 for v in ft[:3]) + ft[3:]
+        return ((0.0002,) + small, (0.0012,) + welt, (0.0040,) + welt, (0.0064,) + welt, (0.0078,) + tucked)
+
+    shoe_shell(LOW_SECTIONS, SHOES_LOW)
+    shoe_shell(BOOT_SECTIONS, SHOES_BOOT, caps=(True, False))
+    shoe_shell(sole_sections(BOOT_SECTIONS), SOLE)
+
+    loft([(Vector((ankle[0], y + FOOT_GROUND, 0.0)), r * girth) for y, r in BOOT_SHAFT], SHOES_BOOT, leg_w,
+         sides=FOOT_SIDES, depth=0.94, cap=(False, True))
     loft([
-        (Vector((ankle[0], ankle[1] - 0.0012, 0.0)), 0.0156 * girth),
-        (Vector((ankle[0], ankle[1] + 0.006, 0.0)), 0.0158 * girth),
-        (Vector((ankle[0], ankle[1] + 0.030, 0.0)), 0.0164 * girth),
-        (Vector((ankle[0], ankle[1] + 0.052, 0.0)), 0.0172 * girth),
-    ], SHOES_BOOT, leg_w, sides=12, depth=0.94)
-    loft([
-        (Vector((ankle[0], ankle[1] + 0.0445, 0.0)), 0.0174 * girth),
-        (Vector((ankle[0], ankle[1] + 0.0470, 0.0)), 0.0186 * girth),
-        (Vector((ankle[0], ankle[1] + 0.0525, 0.0)), 0.0186 * girth),
-        (Vector((ankle[0], ankle[1] + 0.0552, 0.0)), 0.0170 * girth),
-    ], SHOES_BOOT, leg_w, sides=12, depth=0.94)
-    # The laces: four short bars across the front of the boot shaft, stepped up the shaft (in the boot's own
-    # material, so a look in low shoes carries none of them); the top one sits on the cuff.
-    for _ly in (0.0120, 0.0225, 0.0330, 0.0435):
-        _lr = (0.0156 + (0.0164 - 0.0156) * min(1.0, (_ly - 0.006) / 0.024)) * girth
-        box((ankle[0], ankle[1] + _ly, -_lr * 0.94 - 0.0004), (0.0190 * girth, 0.0030, 0.0026), SHOES_BOOT, leg_w)
+        (Vector((ankle[0], 0.0782 + FOOT_GROUND, 0.0)), 0.0195 * girth),
+        (Vector((ankle[0], 0.0806 + FOOT_GROUND, 0.0)), 0.0210 * girth),
+        (Vector((ankle[0], 0.0862 + FOOT_GROUND, 0.0)), 0.0210 * girth),
+        (Vector((ankle[0], 0.0892 + FOOT_GROUND, 0.0)), 0.0194 * girth),
+    ], SHOES_BOOT, leg_w, sides=FOOT_SIDES, depth=0.94)
 
-    # The sole: a rubber slab under the whole of the shoe, a shade wider than the upper so it shows at the edge. A
-    # box was weighted rigidly to Foot while the upper blends a third of the ball into Toe, so the toe bent away
-    # from it and the slab poked out through the front; the sole is now a loft along the foot that follows the
-    # boot's own underside (heel, the dip under the arch, the dropped toe) and takes the same Foot/Toe weights.
-    _boot_under = sorted((z_, dy - sy) for z_, dy, _sx, sy, _b in
-                         shoe_stations(BOOT_RX, BOOT_RY, BOOT_HEEL_Z, BOOT_TOE_Z))
+    def shaft_radius(h):
+        for (y0, r0), (y1, r1) in zip(BOOT_SHAFT, BOOT_SHAFT[1:]):
+            if h <= y1:
+                return (r0 + (r1 - r0) * (h - y0) / (y1 - y0)) * girth
+        return BOOT_SHAFT[-1][1] * girth
 
-    def boot_bottom(z):
-        """The boot's underside height from the ankle joint along the foot: its five shoe() stations' own bottoms
-        (`dy - sy`), read between the stations."""
-        if z <= _boot_under[0][0]:
-            return _boot_under[0][1]
-        for (z0, b0), (z1, b1) in zip(_boot_under, _boot_under[1:]):
-            if z <= z1:
-                return b0 + (b1 - b0) * (z - z0) / (z1 - z0)
-        return _boot_under[-1][1]
-
-    sole_hh = 0.0015  # half the sole's thickness (3 mm: a boot welt, not a slab)
-    sole_profiles = []
-    for z, half_w, lift, sole_bone in (
-            (0.0102, 0.0078, 0.0012, "Foot" + side),          # rounded back of the heel, lifted a little
-            (0.0035, 0.0103, 0.0, "Foot" + side),
-            (-0.0120, 0.0116, 0.0, {"Foot" + side: 0.65, "Toe" + side: 0.35}),
-            (-0.0300, 0.0114, 0.0, {"Foot" + side: 0.30, "Toe" + side: 0.70}),
-            (-0.0450, 0.0103, 0.0, "Toe" + side),
-            (-0.0492, 0.0078, 0.0010, "Toe" + side)):          # the tip, turned up
-        # The top sits 0.4 mm inside the upper so the two never part at the edge.
-        cy = ankle[1] + boot_bottom(z) + lift + 0.0004 - sole_hh
-        sole_profiles.append((Vector((ankle[0], cy, z)), half_w, 1.0, sole_hh / half_w, sole_bone))
-    loft(sole_profiles, SOLE, "Foot" + side, sides=8, cap=True)
+    # Laces: four cords across the front of the shaft, each following the shaft's own curve a shade proud of it
+    # (the old bars were flat boxes: they floated off the round shaft at their ends).
+    for _lh in (0.0480, 0.0560, 0.0640, 0.0720):
+        _lr = shaft_radius(_lh)
+        _rz = _lr * 0.94
+        loft([(Vector((ankle[0] + _t * _lr * 0.62, _lh + FOOT_GROUND,
+                       -_rz * math.sqrt(1.0 - (_t * 0.62) ** 2) - 0.0005)), 0.00072, 1.0, 1.0)
+              for _t in (-1.0, -0.5, 0.0, 0.5, 1.0)], SHOES_BOOT, leg_w, sides=6, cap=(True, True))
 
 # ---- the leather jacket (the hero's look: the GTA 2 protagonist's reference sheet and render) ---------------------
 # A shell over the shirt from a hem just above the belt to the shoulder top and round the neck, open at the front in

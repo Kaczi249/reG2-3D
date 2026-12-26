@@ -6089,6 +6089,28 @@ of three stations of six sides; the boot gains a toe-cap band, a shaft in 12 sid
 (0.0186·girth) and four lace bars; the sole loft is 3 mm thick, narrower and its stations follow the shoe's own
 underside (`boot_bottom(z)` reads the stations' `dy - sy`), its tip at -0.0492.
 
+**Shoes, boots, hands and face (turn 949).** The boot's foot and shaft are now one shell of horizontal sections
+(`shoe_shell`; `BOOT_SECTIONS` / `LOW_SECTIONS`, `BOOT_SHAFT`, `sole_sections`): each section is the shoe's plan
+at one height above the ground (`FOOT_GROUND = -ground_lift`) — an egg-shaped superellipse (toe reach `F`, heel
+`B`, half width `W` at the ball, heel `taper`, power `p`) — and the boot's last section is the shaft's own ellipse
+(`F = B = 0.94 r`, `W = r`), so the shaft loft (r 0.0183 at 0.0380 → 0.0198 at 0.0850, turned cuff to 0.0892, 22
+sides) carries on from that ring with the same vertices: no seam at the ankle. The old foot blob + shaft cylinder
+cut each other in a ragged ring, the 12-sided shaft let the 10-sided trouser leg through its top as a crown of
+spikes and the four lace boxes floated off the round shaft at their ends — now the laces are four curved tubes
+following the shaft's ellipse, the heel counter is vertical, the sole is a welt slab (0.9 mm proud, bottom at
+0.0002, top tucked into the upper) and the low shoe stays low under the trouser hem (top 0.0335, the hem's
+bottom is 0.0347) with only the toe box rising ahead of the hem. Hands: the four Hand-weighted knuckle spheres
+are gone (with the fingers open they stood out as beads across the back of the palm; the knuckles are the palm's
+rounded end and the fingers' own knuckle ring, which turn with the finger), the fingertips keep their width to the
+last ring (0.00158 / 0.00136 / 0.00095 instead of a 0.62 mm point) and the thumb is slimmer with a rounded tip
+(10 stations). Face: the nose is shorter and lower (root +0.0042, bulb -0.0070, base -0.0088, depth 0.78; `nose_w`
+1.25 / 1.38 / 1.18 instead of 1.58 / 1.75 / 1.38 — the old one ran from the brow line to the mouth as a thin
+blade), the mouth half width 0.34 / 0.40 / 0.29 → 0.25 / 0.29 / 0.21 (it was half the face wide), the lips thinner
+and flatter (heights 0.030 / 0.035 s, width 0.36), the mouth seam raised to -0.0166 (moustache / beard / lip
+bottom lines -0.0132 / -0.0126 / -0.0196), the brows thicker (0.016…0.026 s, depth 0.72) with the same slight
+scowl, the alae lower with the nostrils in front of them, and the short crop (hair 0) tighter (k 1.036, k_top
+1.095, locks 3.4 mm ending above the hairline). Ped GLB 60 989 → 60 549 tris, 106 materials.
+
 **Poses eased (renderer).** `frame3d.cpp`: the collapse of a body that went down eases towards the game's frames
 (`mFall += (target - mFall) · clamp(sWorldDt · 16)`), so a knock-down (8 frames) and a body that is simply lying
 (no frames at all — it used to cut from standing to flat in one frame) both go down as one motion; the fall

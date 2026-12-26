@@ -2774,3 +2774,40 @@ warped skirt): 0 → 4 see-through. Fleet: **155/165** doors at >= 0.95 (was 127
 see-through 41 → 45. Geometry is otherwise identical (42 models differ, the same triangle count on every one; the
 +2 000 vertices are the glTF splits where the dark faces meet paint). No crossing, overlap, double, sliver or door
 regression; `--slivers` fell 94. Plan IoU unchanged.
+
+## Turn 949 — ped boots, hands, fingers and face: a shaped boot, a clean grip hand, a human face
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`,
+  `assets/models/peds/ped_316.glb`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** builds 0/1/2 with `build_ped.py`: **60 549 tris**, 106 materials, lowest vertex 0.0002 above the ground
+  (sole), boot top 0.0892; `peds.py --dump-spec` byte-identical to `assets/specs/peds/ped_spec.json`; hidden game
+  (`bil`, `tp 44.5 102`, TPP): `149 models, 782497 triangles, 0 failed`, the player in the jacket with the new boots
+  and face; closeups rendered for the head (3 faces), hand (walk/rest), boots (flat and walk) and the low shoe
+
+**Problem.** The user: "możesz poprawić te modele? popraw buty, ręce, palce i twarz" — the boot was a blob foot under
+a 12-sided cylinder (a ragged seam at the ankle, the trouser leg through the shaft as a crown of spikes, lace boxes
+floating off the round shaft), the open hand showed four knuckle beads on the back of the palm and four pointed
+finger tips, the nose ran from the brow to the mouth as a thin blade and the mouth was half the face wide with fat
+lipstick lips.
+
+**Fix.** `build_ped.py`:
+- **Shoes / boots**: one shell of horizontal sections (`shoe_shell`, `BOOT_SECTIONS` / `LOW_SECTIONS`): an egg-shaped
+  superellipse plan per height (toe reach `F`, heel `B`, half width `W`, heel `taper`, power `p`), the boot's last
+  section equal to the shaft's own ellipse so the shaft loft (`BOOT_SHAFT`, 22 sides, cuff to 0.0892) continues it
+  with the same vertices — no ankle seam; heel counter vertical, instep and toe box shaped; sole built from the upper's
+  plan as a welt slab (`sole_sections`); laces as four curved tubes hugging the shaft; the low shoe low under the hem.
+  All anchored to `FOOT_GROUND = -ground_lift` so the soles stand on y = 0.
+- **Hands / fingers**: the Hand-weighted knuckle spheres removed (the palm's rounded end and the fingers' own knuckle
+  ring follow the bones instead), fingertips keep their width to the last ring (rounded, not pointed), thumb 10
+  stations, slimmer, rounded tip.
+- **Face**: nose shorter/lower and wider at the root (`FACE_SHAPES`, `nose_shell` depth 0.78), alae lower and nostrils
+  in front; mouth half width 0.25 / 0.29 / 0.21 (was 0.34 / 0.40 / 0.29), lips thinner/flatter, seam at -0.0166
+  (beard constants moved with it), brows thicker with the same slight scowl; short crop (hair 0) tighter with locks
+  ending above the hairline.
+
+**Measured.** Ped GLB 60 989 → 60 549 tris (106 materials); boot sole bottom -0.0000 → 0.0002 above the ground
+(was floating 0.0196 in the first draft of the new shell until `FOOT_GROUND` was added); ankle seam gone (one welded
+ring), lace tubes on the shaft surface, knuckle beads gone, nose length 18.5 → 12.8 mm, mouth width 21.4 → 15.7 mm
+(shape 0, build 1).
