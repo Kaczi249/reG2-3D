@@ -1537,3 +1537,41 @@ triangles in the new pane rows), `--intersect` 0, `--overlaps` 4 (unchanged), ca
 tub sets the silhouette), fleet 564 918 → 573 066 triangles / 473 188 vertices (+8 148 / +4 303, top: 039 +576,
 014 +564, 071 +496). 3/4 renders of 057, 005, 044, 083, 014, 031: the windscreen meets the roof's leading edge,
 no painted brow.
+
+## Turn 903 — a uniform lacquer: every speck and every same-paint shading patch is folded into the panel
+
+- **Date:** 2026-12-25
+- **Area:** textures
+- **Files:** `port/3D/car_livery.cpp`
+- **Verified:** 77 sprites: detail **51 129 → 36 469** (−14 660), paint 146 439 → 161 099 (+14 660), detail components
+  1 824 → 371, segment colours identical on all 77; six soft-tops: Beamer 5 80 → 2, Minx 12 121 → 45, Morton 34
+  158 → 18, Maurice 35 132 → 38, Arachnid 38 88 → 0, T-Rex 51 43 → 3; sheets of 14 cars re-dumped and looked at in
+  the model viewer (T-Rex, Morton, Beamer, Cop Car, Trance-Am): flat body, flat roof, no stray pixels.
+
+**Problem.** The user, after turn 881: "chuj ralej są pixele z dupy, robimy jednolity lakier i tyle, jeśli nie
+potrafisz ogarnąć śmieciowych pixeli." After the window pass, the canopy frame walk and the glint folds the sprites
+still carried 1 824 detail islands — 1 399 of them 1–16 px (5 579 px): sheen dots, shadows under handles, rivets,
+glass glints, plus larger shading patches of the paint's own colour (the T-Rex's roof ring, the Beamer's side strip,
+Morton's rear patch, the Maurice corner blobs). Stretched 16× over the body they read as stray pixels on the paint.
+
+**Fix.** `car_livery.cpp`, `Analyze`, one traversal of the detail components at the very end (after the window pass,
+so it sees the canopy segments too), with a new `isLamp` helper (class 5 tail / 6 head / 7 beacon):
+- **(a) speck**: a component of at most `kSpeckMax = 16` pixels is folded into the body lacquer — its `mFillLabel`,
+  `mPaint` 255, `mDetail` 0. A speck with a lamp pixel is kept as is.
+- **(b) shading**: a component of up to `kShadeMax = 256` pixels whose mean colour (lamps excluded) is still the
+  panel's own paint — same hue within 0.20 rad (or both near-neutral), saturation 0.55..1.45×, luminance
+  0.55..1.65× the fill segment's — is the artist's shading, not a decoration, and is folded whole the same way.
+  A stripe of another colour, chrome, glass, trim and anything larger keep their art (checked across the fleet: the
+  foldable components ≤ 256 px are paint / dark / trim class only, no chrome, no glass).
+- a lamp-class pixel inside a folded shading patch survives when it sits beside another lamp pixel (a real lens is
+  a small cluster); an isolated one is the class map reading a highlight as a lens (e.g. Morton's (55,16) 198,150,102
+  "headlamp" inside a shadow) and goes with the patch.
+
+**Measured** (77 sprites, the t881 build against this one, dumps from the game with `REG2_3D_CARLIVDUMP`): detail
+51 129 → 36 469, paint +14 660, detail components 1 824 → 371, every segment colour unchanged. The six soft-tops:
+Beamer 5 80 → 2, Minx 12 121 → 45 (the dark seam under the roof stays — desaturated, sat ratio 0.39), Morton 34
+158 → 18, Maurice 35 132 → 38, Arachnid 38 88 → 0, T-Rex 51 43 → 3 (a 3 px headlamp). Rejected: a lower saturation
+floor (0.30) — it starts folding glass and chrome (Cop Car 206 px roof, 027 chrome 97 px). 14 sheets re-dumped
+(T-Rex, Morton, Beamer, Arachnid, Cop Car, Taxi, Medicar, Fire Truck, Tank, Tanker, Train, Truck Cab, Trance-Am,
+Romero) and checked in the model viewer: flat lacquer with the real art (the Taxi's checker, the Medicar's cross,
+the Cop Car's light bar, bumpers, grilles) intact.

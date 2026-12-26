@@ -8978,6 +8978,21 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   ring, so the body's own art beyond it keeps its detail. Measured (77 sprites): detail 52 372 → 51 129 (−1 243),
   paint +1 243 — Beamer 5 −100, Minx 12 −228, Morton 34 −224, Maurice 35 −263, Arachnid 38 −217, T-Rex 51 −211.
 
+### Turn 903 — a uniform lacquer: specks and same-paint shading folded (car_livery.cpp Analyze)
+
+- one traversal of the detail components at the end of `Analyze` (after the window pass), new helper `isLamp`
+  (class 5 tail / 6 head / 7 beacon):
+  - a component of at most **16 px** is a speck: folded into the body lacquer (`mLabel = mFillLabel`, `mPaint` 255,
+    `mDetail` 0); a speck with a lamp pixel is kept;
+  - a component of up to **256 px** whose mean colour is the panel's own paint (hue within 0.20 rad or both
+    near-neutral, saturation 0.55..1.45×, luminance 0.55..1.65× the fill segment, lamps excluded from the mean) is
+    shading and is folded whole as well. Another colour, chrome, glass, trim and anything bigger keep their art;
+  - inside a folded patch a lamp-class pixel stays only when it touches another lamp pixel (a real lens is a small
+    cluster); an isolated one is a misread highlight and goes with the patch.
+- Measured (77 sprites): detail 51 129 → 36 469 (−14 660), paint +14 660, detail components 1 824 → 371, segment
+  colours unchanged; the six soft-tops Beamer 5 80 → 2, Minx 12 121 → 45, Morton 34 158 → 18, Maurice 35 132 → 38,
+  Arachnid 38 88 → 0, T-Rex 51 43 → 3.
+
 ### Turn 885 — hair: the crown rows, the receded corner, the mop's fringe, the ponytail
 
 - **`hair_cap()` row heights** take an ease `ty = 1 − (1 − t)^1.25` (`kk` keeps its `t^1.4`): the cranium's last
