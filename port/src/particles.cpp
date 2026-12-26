@@ -69,16 +69,23 @@ bool ScreenCorners(const Quad& q, f32* pOut)
         return false;
     }
     const f32 c = cosf(q.mAngle), s = sinf(q.mAngle);
+    // reG2-3D (turn 908): the quad is turned in the map plane and only then scaled. Turning the unit corner and
+    // scaling the two axes of the turned corner separately (its x by the width, its y by the height) came out right
+    // for a square quad only: a streak or a casing 20 times longer than it is wide collapsed into a diamond at 45
+    // degrees. The angle is the 3D flat quad's own (models_sprite.vert.glsl: local +x runs along (cos, -sin) in the
+    // map's x and y, y southwards), so one quad description turns the same way in both views.
+    const f32 pxPerCell = halfPxW / halfW;
     for (s32 i = 0; i < 4; i++)
     {
-        const f32 rx = kx[i] * c - ky[i] * s, ry = kx[i] * s + ky[i] * c;
+        const f32 bx = kx[i] * halfW, by = ky[i] * halfH;
+        const f32 wx = bx * c - by * s, wy = -bx * s - by * c;
         f32* o = &pOut[i * 7];
-        o[0] = sx + rx * halfPxW;
-        o[1] = sy + ry * halfPxH;
+        o[0] = sx + wx * pxPerCell;
+        o[1] = sy + wy * pxPerCell;
         o[2] = ku[i];
         o[3] = kv[i];
-        o[4] = q.mX + rx * halfW;
-        o[5] = q.mY + ry * halfH;
+        o[4] = q.mX + wx;
+        o[5] = q.mY + wy;
         o[6] = q.mZ;
     }
     return true;

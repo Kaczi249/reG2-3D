@@ -6570,6 +6570,19 @@ bool IsShot(Sprite* pSprite)
     return (frame >= 104 && frame <= 110) || (frame >= 164 && frame <= 168) || (frame >= 175 && frame <= 190);
 }
 
+// reG2-3D (turn 806): the tracer's own sizes, one place for both views — a 0.95-cell streak (REG2_3D_TRACERLEN
+// overrides the length for the A/B), 0.045 wide, a 0.08 hot head at the bullet.
+f32 TracerLength()
+{
+    static const f32 kLength = [] {
+        const char* p = getenv("REG2_3D_TRACERLEN");
+        return p && *p ? static_cast<f32>(atof(p)) : 0.95f;
+    }();
+    return kLength;
+}
+const f32 kTracerWidth = 0.045f;
+const f32 kTracerHead = 0.08f;
+
 // reG2-3D (turn 806): a bullet's tracer — a thin additive streak along its way with a hot core at the head. The
 // game's own bullet picture is a flat card a few texels wide, nearly invisible from behind the player, and it lies on
 // the map plane: a flight that climbs or drops with the aim (3D SHOTS) is none of the card's business. The streak is
@@ -6577,6 +6590,9 @@ bool IsShot(Sprite* pSprite)
 // foreshortened length from the flight direction and the camera's right/up axes, as the headlights' beam quads are
 // (EmitLightShafts); the core is the spark slot (2). GUN EFFECTS off keeps just the card, like the casings and the
 // gun smoke; a rocket keeps its own trail frames. REG2_3D_NOTRACER=1 for the A/B.
+// reG2-3D (turn 908): the top-down views draw the same tracer. The 3D pipeline's top-down frame calls this function
+// (its camera looks straight down, so the streak lies in the map plane and nothing is foreshortened); the classic 2D
+// frame has EmitTracer2D below, the same two quads through the shared particle layer.
 void EmitTracer(const Sprite* pSprite)
 {
     static const bool sOff = getenv("REG2_3D_NOTRACER") != nullptr;
@@ -6603,7 +6619,10 @@ void EmitTracer(const Sprite* pSprite)
     }
     const f32 x = ToF(pSprite->mXy.x);
     const f32 y = ToF(pSprite->mXy.y);
-    z += 0.30f; // the card's own lift: at the barrel's height, not on the road
+    // reG2-3D (turn 908): the card's own lift in the 3D view (cardZ in HideSprite): at the barrel's height, not on
+    // the road. In the top-down views the card lies on the road itself (no lift), so the tracer only clears it by a
+    // hair — a 0.30 lift there would also slide the streak off the bullet in the straight-down perspective.
+    z += sTopDown3D ? 0.06f : 0.30f;
     const f32 yaw = ToF(pObject->mObj3c->mAngle.rValue) * kAng16ToRadians;
     f32 dx = sinf(yaw), dy = cosf(yaw), climb = dz;
     const f32 len = sqrtf(dx * dx + dy * dy + climb * climb);
@@ -6619,13 +6638,7 @@ void EmitTracer(const Sprite* pSprite)
     const f32 foreshorten = sqrtf(vx * vx + vy * vy);
     // A shot straight along the view is a dot: the floor under the length keeps its head readable. Kept thin and
     // dim: the first cell out of the muzzle is a cell from the camera, where a wide bright quad read as a fireball.
-    static const f32 kTracerLength = [] {
-        const char* p = getenv("REG2_3D_TRACERLEN");
-        return p && *p ? static_cast<f32>(atof(p)) : 0.95f;
-    }();
-    static const f32 kTracerWidth = 0.045f;
-    static const f32 kTracerHead = 0.08f;
-    const f32 length = kTracerLength * (0.40f + 0.60f * foreshorten);
+    const f32 length = TracerLength() * (0.40f + 0.60f * foreshorten);
     static const bool sTrDbg = getenv("REG2_3D_TRACERDBG") != nullptr;
     if (sTrDbg)
     {
@@ -6633,10 +6646,77 @@ void EmitTracer(const Sprite* pSprite)
                 x, y, z, flown ? 1 : 0, dz, foreshorten, length, atan2f(vy, vx), camera.mEye.mX, camera.mEye.mY,
                 camera.mEye.mZ);
     }
+    // reG2-3D (turn 908): in the top-down 3D view the two quads lie flat on the map plane (flat = true): the camera
+    // looks straight down, so the flat quad has the same plane and the same angle as the camera-plane one, and it is
+    // also the quad the soft-particle fade leaves alone — a billboard 0.06 cells over the road (the top-down card's
+    // own lift) faded away to nothing against the street under it.
+    const bool flat = sTopDown3D;
     const f32 streak[4] = {1.0f, 0.80f, 0.42f, 0.50f};
-    PortModels3DDraw::AddEffect(8, x, y, z, length, kTracerWidth, atan2f(vy, vx), streak, true);
+    PortModels3DDraw::AddEffect(8, x, y, z, length, kTracerWidth, atan2f(vy, vx), streak, true, flat);
     const f32 head[4] = {1.0f, 0.92f, 0.70f, 0.55f};
-    PortModels3DDraw::AddEffect(2, x, y, z, kTracerHead, kTracerHead, 0.0f, head, true);
+    PortModels3DDraw::AddEffect(2, x, y, z, kTracerHead, kTracerHead, 0.0f, head, true, flat);
+}
+
+// reG2-3D (turn 908): the shot's tracer in the classic 2D frame: the same two quads the 3D views' EmitTracer above
+// draws (the streak texture 8 and the spark core 2, the same lengths, tints and lift), through the shared particle
+// layer (PortParticles, drawn per layer by MapRenderer::Draw). This view's camera is the game's own top-down
+// projection, so the streak is the flight's own direction in the map plane — the 3D flat quad's angle convention
+// (models_sprite.vert.glsl: local +x runs along (cos, -sin) in the map), at the same length the straight-down 3D view
+// gets (nothing foreshortened). GUN EFFECTS off or REG2_3D_NOTRACER=1 keeps the game's bullet card alone.
+void EmitTracer2D(const Sprite* pSprite)
+{
+    static const bool sOff = getenv("REG2_3D_NOTRACER") != nullptr;
+    if (sOff || !PortSettings::GunEffects())
+    {
+        return;
+    }
+    const Object* pObject = pSprite->AsObject2C();
+    if (!pObject || !pObject->mObj3c)
+    {
+        return;
+    }
+    const f32 yaw = ToF(pObject->mObj3c->mAngle.rValue) * kAng16ToRadians;
+    const f32 dx = sinf(yaw);
+    const f32 dy = cosf(yaw);
+    if (dx * dx + dy * dy < 1e-8f)
+    {
+        return;
+    }
+    // + 0.06: the card lies on the road in the top-down views (HideSprite's cardZ), so the streak only clears it.
+    const f32 x = ToF(pSprite->mXy.x);
+    const f32 y = ToF(pSprite->mXy.y);
+    const f32 z = SpriteZ(pSprite) + 0.06f;
+    const f32 angle = atan2f(-dy, dx);
+    const f32 length = TracerLength();
+    PortParticles::Quad q;
+    q.mX = x;
+    q.mY = y;
+    q.mZ = z;
+    q.mWidth = length;
+    q.mHeight = kTracerWidth;
+    q.mAngle = angle;
+    q.mColour[0] = 1.0f;
+    q.mColour[1] = 0.80f;
+    q.mColour[2] = 0.42f;
+    q.mColour[3] = 0.50f;
+    q.mTexture = 8;
+    q.mAdditive = true;
+    q.mFlat = false;
+    q.mNoDepth = false;
+    PortParticles::Emit(q);
+    q.mWidth = kTracerHead;
+    q.mHeight = kTracerHead;
+    q.mAngle = 0.0f;
+    q.mColour[0] = 1.0f;
+    q.mColour[1] = 0.92f;
+    q.mColour[2] = 0.70f;
+    q.mColour[3] = 0.55f;
+    q.mTexture = 2;
+    PortParticles::Emit(q);
+    if (getenv("REG2_3D_TRACERDBG"))
+    {
+        LogLine("[tracerdbg] 2d bullet at %.2f %.2f z %.2f len %.2f angle %.2f\n", x, y, z, length, angle);
+    }
 }
 
 // One quad of the shared particle layer for a game particle sprite the port replaces (turn 626): the explosion
@@ -7264,6 +7344,12 @@ bool HideSprite(void* pSprite)
                 }
                 return true;
             }
+            // reG2-3D (turn 908): a shot's tracer in the classic 2D frame as well (EmitTracer2D above); the game's
+            // own bullet card is still drawn below.
+            if (pPart && pPart->mpVisualShape && IsShot(pPart))
+            {
+                EmitTracer2D(pPart);
+            }
         }
         // Top-down: the game's sprites are the picture. The ones that cast a shadow in its own layer are recorded
         // for the sun's shadow map (PortTdSprites), so buildings are not the only casters there. (Turn 486: the
@@ -7454,7 +7540,8 @@ bool HideSprite(void* pSprite)
             CarCardTextures(p, pSpriteTexture, &pBodyKey, &pLightsKey);
         }
         // Shots lie along their way at the height of a gun: they stood on the road like posts.
-        const bool shot = !sTopDown3D && IsShot(p);
+        const bool isShot = IsShot(p);
+        const bool shot = !sTopDown3D && isShot;
         const float cardX = ToF(p->mXy.x);
         const float cardY = ToF(p->mXy.y);
         const float cardZ = SpriteZ(p) + (shot ? 0.30f : 0.0f);
@@ -7479,6 +7566,13 @@ bool HideSprite(void* pSprite)
             EmitTracer(p);
             sInstances++;
             return true;
+        }
+        // reG2-3D (turn 908): the bullet's tracer in the top-down 3D view too — the same streak and head the 3D view
+        // draws (EmitTracer, whose camera looks straight down here, so the flight plots in the map plane). The card
+        // stays the game's own sprite.
+        if (sTopDown3D && isShot)
+        {
+            EmitTracer(p);
         }
         // Turn 633: the classic 2D renderer draws a sprite after the map blocks of its own layer and before the layer
         // above (Sprite::ComputeZLayer); the top-down card is depth-tested at that layer's top plane so the ramp

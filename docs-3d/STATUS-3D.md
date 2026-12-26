@@ -1749,7 +1749,7 @@ overlap or door flag; `--insides` paint cells 1 239 → 1 241 (+2, the thinner p
 Romero and Schmidt checked in the model viewer: the panes still fill their frames, the split windscreen's pillar is
 intact.
 
-## Turn 907 — the bullet tracer in the top-down views too
+## Turn 908 — the bullet tracer in the top-down views too
 
 - **Date:** 2026-12-26
 - **Area:** renderer

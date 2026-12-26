@@ -8336,7 +8336,11 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
 - **Tracer** (`frame3d.cpp: EmitTracer`, from `HideSprite`'s shot branch): an additive streak (effect texture slot 8,
   warm tint) plus a spark core (slot 2) along the flight, its screen angle and foreshortened length from the flight
   direction against the camera's right/up axes, at the bullet's z + 0.30. GUN EFFECTS off leaves the game's own card
-  alone. `REG2_3D_NOTRACER=1` off, `REG2_3D_TRACERLEN=<cells>`, `REG2_3D_TRACERDBG=1`.
+  alone. `REG2_3D_NOTRACER=1` off, `REG2_3D_TRACERLEN=<cells>`, `REG2_3D_TRACERDBG=1`. **Turn 908: both top-down
+  views draw the same tracer** — the 3D pipeline's top-down frame with the same `EmitTracer` (the camera looks
+  straight down, so the flight plots in the map plane at its full 0.95 cells, the quads flat on the road 0.06 over
+  the card), the classic 2D frame with `EmitTracer2D` through the shared particle layer (`PortParticles`, the same
+  textures, sizes and tints).
 - **Settings** (`settings.hpp/.cpp`, registry key in brackets): **AIM ASSIST** (`port_aim_assist`, OFF/ON, ON) — the
   pad's lock in `ResolveAimedPed`; `REG2_3D_NOAIMASSIST` still forces it off. **AIM ASSIST RANGE**
   (`port_aim_range`, CLOSE/NORMAL/FAR, NORMAL) — the lock/keep cone and reach × 0.7 / 1.0 / 1.4. **AIM LEAD**
@@ -9147,3 +9151,37 @@ the sun's own ghosts added nothing; all of it is gone and the frame pays for non
   `uFlare`/`uLightA` string), night street (50,95) and (50,95) facing the other way — no blobs on any light, the 2D
   view and the Vulkan frame (`REG2_3D_VULKAN=1`, renderer=vulkan) render; midday shot toward the sun: the sky's own
   disc/glow and the god rays remain, no ghost discs. `[sunclouddbg] … cover 0.22 sunCloud 1.000 | rays 0.55`.
+
+## Turn 908 — the bullet tracer in the top-down views too
+
+- **`frame3d.cpp` `EmitTracer`** (the 3D views' tracer, turn 806) is the top-down 3D frame's tracer as well: in the
+  top-down 3D view (`sTopDown3D`) `HideSprite`'s `addBillboard` now emits it for every `IsShot` card (`isShot` is
+  computed once, `shot = !sTopDown3D && isShot` keeps the 3D view's own branch as it was). The camera looks straight
+  down there (right +x, up −y), so the flight direction projects into the map plane whole — foreshortening 1, the
+  streak at its full `kTracerLength` (0.95 cells) — and the two quads go **flat** (`AddEffect(..., flat = true)`):
+  the flat plane is the camera plane in that view, and a flat quad is the one the soft-particle fade leaves alone — a
+  billboard 0.06 cells over the road (the top-down card's own lift, `z += sTopDown3D ? 0.06 : 0.30`) faded away to
+  nothing against the street under it. The card stays the game's own bullet sprite.
+- **`EmitTracer2D`** (same file, right after `EmitTracer`): the classic 2D frame's tracer (`REG2_3D_TD2D=1`, Android's
+  default top-down) — the same two quads through the shared particle layer (`PortParticles`, the streak texture 8 and
+  the spark texture 2, the same 0.95 × 0.045 cells, the same tints, at the bullet's z + 0.06), the angle the flight's
+  own in the map plane (`atan2f(-dy, dx)`, the 3D flat quad's convention). Queued for the bullet's layer by the
+  `HideSprite` classic-2D branch and drawn by `MapRenderer::Draw`'s `PortParticles::Draw2DLayer`. Gated like the 3D
+  view's: GUN EFFECTS off or `REG2_3D_NOTRACER=1` leaves the game's card alone.
+- **`particles.cpp` `ScreenCorners`** (the classic 2D projection of a quad): the quad is now turned **in the map
+  plane before the scaling** — the old code turned the unit corner and then scaled its x by the quad's width and its
+  y by the quad's height separately, which was right for a square quad only (a streak or a casing 20× longer than it
+  is wide collapsed into a diamond at 45°). The angle is now the 3D flat quad's own (`models_sprite.vert.glsl`:
+  local +x runs along (cos, −sin) in the map, y southwards), so one quad description turns the same way in both
+  views. Only non-square rotated quads change (weather's rain streaks now slant the same way in the classic 2D as in
+  the 3D views); square particles are unchanged.
+- **Measured** (hidden runs, bil, 2560×1440, OPENGL, `REG2_3D_TRACERDBG=1`):
+  - top-down 3D view, pistol shot east: `[tracerdbg] bullet at 46.25 102.00 z 2.06 flown 0 dz 0.000 fore 1.000
+    len 0.95 angle -0.00 eye 45.5 102.0 9.0`; the frame's background-subtracted row profile runs from x 1326 to 1470
+    px (centred on the bullet card at 1398, ±72 px), the streak horizontal along the flight; south shot:
+    `angle -1.57`, the streak vertical.
+  - classic 2D view (`REG2_3D_TD2D=1`): `[tracerdbg] 2d bullet at 46.10 102.00 z 2.06 len 0.95 angle 0.00` — the
+    streak horizontal, centred on the red card (brightness 101–131 against the 88–93 tile around it), both sides.
+  - GUN EFFECTS off (`port_gun_effects = 0`): 0 tracer lines, no streak; TPP unchanged (`flown 1 dz 0.025`, z
+    2.35 → 2.88 on a climbing shot).
+  - classic 2D storm (`REG2_3D_WEATHER=storm`): the rain streaks still draw (3582 quads in 30 `Draw2DLayer` calls).
