@@ -17,16 +17,16 @@ using namespace PortModels3DDraw;
 // The look a ped_remap_enum value and a body (its sprite block base) name, with what the model wears.
 struct Look
 {
-    const char* mName;    // for the log
-    unsigned int mOutfit; // PedOutfitBits
-    bool mOwnColours;     // true: mColours of PortPlayerColours replace the sprite's sample
+    const char* mName;          // for the log
+    unsigned int mOutfit;       // PedOutfitBits
+    const float (*mColours)[3]; // nullptr: the sprite's own six colours; otherwise this palette replaces them
 };
 
 // The player's own palette, read off the reference sheet and render (docs-3d/reference/hero-leather-jacket.png: black
 // leather jacket over a white T-shirt, dark cargo trousers, brown-black duty belt, black combat boots, dark buzzed
 // hair). The sprite has six colours and draws him in a black T-shirt with bare arms; the reference is the look the
 // model is meant to wear.
-const float kPlayerColours[8][3] = {
+const float kPlayerColours[9][3] = {
     {0.86f, 0.84f, 0.79f},    // shirt, the off-white T-shirt (#DBD6C9)
     {0.16f, 0.17f, 0.19f},    // cargo pants (#292B31)
     {0.78f, 0.62f, 0.48f},    // skin (#C69E7B)
@@ -35,6 +35,24 @@ const float kPlayerColours[8][3] = {
     {0.105f, 0.110f, 0.125f}, // sleeve (the jacket's rolled sleeves, leather #1B1C20)
     {0.115f, 0.120f, 0.135f}, // outerwear, the jacket's own leather (#1D1F22)
     {0.10f, 0.085f, 0.07f},   // gear: belt, pouches, holster, watch strap
+    {0.09f, 0.09f, 0.10f},    // helmet (the player wears none; the slot is the cop's and the army's)
+};
+
+// The blue police, from the concept art and the renders (ConceptArt-GTA2-Sketch-Cop1/2/3, the SWAT close-up, the
+// Police Chase and ElectroGun renders): the navy uniform and pot helmet, the golden amber high-visibility vest over
+// it (#D9A136), black boots, dark brown leather for the belt, pouches and holster. The sprite's own palette paints
+// the whole cop one flat teal (shirt, trousers, boots and helmet #24576B..#0F4D63, the vest the shirt darkened 0.45)
+// — colours the top-down art needs to read on a dark street, not the amber the artwork wears.
+const float kPoliceColours[9][3] = {
+    {0.106f, 0.235f, 0.325f}, // shirt, the navy uniform jacket (#1B3C53)
+    {0.145f, 0.220f, 0.300f}, // trousers, slate navy (#25384D)
+    {0.91f, 0.59f, 0.40f},    // skin (the cop sprite's own)
+    {0.08f, 0.16f, 0.22f},    // hair (under the helmet)
+    {0.055f, 0.060f, 0.075f}, // boots, black leather
+    {0.106f, 0.235f, 0.325f}, // sleeve, the uniform
+    {0.85f, 0.63f, 0.21f},    // vest, the amber high-visibility vest (#D9A136)
+    {0.20f, 0.135f, 0.085f},  // gear: belt, pouches, holster, brown leather (#332217)
+    {0.085f, 0.195f, 0.29f},  // helmet, the navy of the uniform a shade darker (#16324A)
 };
 
 inline Look Of(int blockBase, int remap)
@@ -44,7 +62,7 @@ inline Look Of(int blockBase, int remap)
     // ped part, build_ped.py's ped_mannequin), so the cheat reads as the featureless dummy the 2D picture draws.
     if (remap == 26)
     {
-        return {"mannequin", kPedMannequin, false};
+        return {"mannequin", kPedMannequin, nullptr};
     }
     if (blockBase == 158)
     {
@@ -57,9 +75,9 @@ inline Look Of(int blockBase, int remap)
             return {"player",
                     kPedJacket | kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch |
                         kPedAuthoredColours,
-                    true};
+                    kPlayerColours};
         }
-        return {"", 0u, false};
+        return {"", 0u, nullptr};
     }
     if (blockBase == 316)
     {
@@ -67,17 +85,18 @@ inline Look Of(int blockBase, int remap)
         switch (remap)
         {
         case 0:
-            return {"blue police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
+            // The officers the game spawns (Police.cpp, Police_38.cpp: ped_remap_blue_police) wear the artwork's look.
+            return {"blue police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, kPoliceColours};
         case 1:
-            return {"green police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
+            return {"green police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, nullptr};
         case 2:
-            return {"red police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
+            return {"red police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, nullptr};
         case 3:
-            return {"yellow police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
+            return {"yellow police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, nullptr};
         case 4:
-            return {"army", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
+            return {"army", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, nullptr};
         default:
-            return {"", 0u, false};
+            return {"", 0u, nullptr};
         }
     }
     // The civilian body: the looks the sprite art names outright (a T-shirt shows bare arms, so the sleeves are
@@ -87,27 +106,27 @@ inline Look Of(int blockBase, int remap)
     {
     case 5:
     case 6:
-        return {"redneck", kPedBoots, false};
+        return {"redneck", kPedBoots, nullptr};
     case 8:
-        return {"zaibatsu", kPedJacket | kPedBoots, false};
+        return {"zaibatsu", kPedJacket | kPedBoots, nullptr};
     case 10:
-        return {"russian", kPedJacket | kPedBoots, false};
+        return {"russian", kPedJacket | kPedBoots, nullptr};
     case 13:
-        return {"yakuza", kPedJacket | kPedBoots, false};
+        return {"yakuza", kPedJacket | kPedBoots, nullptr};
     case 14:
-        return {"fireman", kPedDutyBelt | kPedBoots, false};
+        return {"fireman", kPedDutyBelt | kPedBoots, nullptr};
     case 16:
-        return {"medic", kPedBoots, false};
+        return {"medic", kPedBoots, nullptr};
     case 17:
-        return {"mugger", kPedJacket | kPedBoots, false};
+        return {"mugger", kPedJacket | kPedBoots, nullptr};
     case 20:
-        return {"tshirt and shorts dummy", kPedShortSleeves, false};
+        return {"tshirt and shorts dummy", kPedShortSleeves, nullptr};
     case 21:
-        return {"short sleeve", kPedShortSleeves, false};
+        return {"short sleeve", kPedShortSleeves, nullptr};
     case 22:
-        return {"prison uniform", kPedBoots, false};
+        return {"prison uniform", kPedBoots, nullptr};
     default:
-        return {"", 0u, false};
+        return {"", 0u, nullptr};
     }
 }
 } // namespace PortPedLooks

@@ -3173,7 +3173,7 @@ bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float
 struct PedLook
 {
     float mScale;
-    float mColours[8][3];  // shirt, pants, skin, hair, shoes, sleeve, vest, gear
+    float mColours[9][3];  // shirt, pants, skin, hair, shoes, sleeve, vest, gear, helmet
     unsigned int mOutfit;  // PortModels3DDraw::PedOutfitBits: the garment layers the model wears
     bool mValid;
 };
@@ -4991,11 +4991,12 @@ float BandSkinShare(const STexture* pTexture, const SpriteBox& box, const float 
 }
 
 // A pedestrian's six material colours (shirt, pants, skin, hair, shoes, sleeve), read out of the art of the sprite
-// it is drawn with, plus the two the model derives from them (vest, gear: belt, pouches, holster, gloves). The ped's
+// it is drawn with, plus the three the model derives from them (vest, gear: belt, pouches, holster, gloves, helmet).
+// The ped's
 // clothes are its palette, but the frames are the same body turned and animated, so the caller has to hand this the
 // base frame of the variant (see ReadPedLook): a band of rows is the head on one frame and the legs on the next.
 // `pBareArms` is set when the arms are skin (the look is a T-shirt, no sleeves to draw).
-int SamplePedColours(const STexture* pTexture, float out[8][3], bool* pBareArms = nullptr)
+int SamplePedColours(const STexture* pTexture, float out[9][3], bool* pBareArms = nullptr)
 {
     // The parts, as rectangles of that frame's opaque box (the head above, the torso, the arms at the sides, the legs
     // and the shoes below). Each is read as a colour family — the lit shade of the family that covers most of the
@@ -5137,13 +5138,15 @@ int SamplePedColours(const STexture* pTexture, float out[8][3], bool* pBareArms 
             }
         }
     }
-    // The two colours the sprite's six slots do not carry: the vest is the shirt in dark leather, the gear (belt,
-    // pouches, holster, gloves) the shoes' dark. A look with a palette of its own (the player's render) overrides
+    // The three colours the sprite's six slots do not carry: the vest is the shirt in dark leather, the gear (belt,
+    // pouches, holster, gloves) the shoes' dark, the helmet the shirt's dark leather too (the uniform in its own
+    // navy/green). A look with a palette of its own (the player's render, the police of the concept art) overrides
     // them in ReadPedLook.
     for (int c = 0; c < 3; c++)
     {
         out[6][c] = out[0][c] * 0.45f;
         out[7][c] = out[4][c];
+        out[8][c] = out[6][c];
     }
     return found;
 }
@@ -5281,7 +5284,7 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
     // The fallback is a pedestrian-sized body, not a doubled one: a missing visual shape must not make the character
     // tower over the street.
     pLook->mScale = 0.6f;
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 9; i++)
     {
         pLook->mColours[i][0] = 0.72f;
         pLook->mColours[i][1] = 0.72f;
@@ -5385,15 +5388,15 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
     {
         pLook->mOutfit |= PortModels3DDraw::kPedBareArms;
     }
-    if (look.mOwnColours)
+    if (look.mColours)
     {
-        // The look's own palette (the player: the official render) rather than the sprite's six colours, which paint
-        // him in a black T-shirt and carry no vest, gloves or belt at all.
-        memcpy(pLook->mColours, PortPedLooks::kPlayerColours, sizeof(pLook->mColours));
+        // The look's own palette (the player's official render, the police of the concept art) rather than the
+        // sprite's six colours, which paint the player in a black T-shirt and the cop one flat teal.
+        memcpy(pLook->mColours, look.mColours, sizeof(pLook->mColours));
         pLook->mOutfit |= PortModels3DDraw::kPedAuthoredColours;
     }
 
-    pLook->mValid = found > 0 || look.mOwnColours;
+    pLook->mValid = found > 0 || look.mColours != nullptr;
     if (pLook->mValid)
     {
         sPedLooks[key] = *pLook;
@@ -5401,7 +5404,7 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
     LogLine(
             "[render3d] ped look: block %d remap %d %s, scale %.2f, %d/6 colours, outfit 0x%x, tex %dx%d; shirt %.2f "
             "%.2f %.2f pants %.2f %.2f %.2f skin %.2f %.2f %.2f hair %.2f %.2f %.2f shoes %.2f %.2f %.2f sleeve %.2f "
-            "%.2f %.2f vest %.2f %.2f %.2f gear %.2f %.2f %.2f\n",
+            "%.2f %.2f vest %.2f %.2f %.2f gear %.2f %.2f %.2f helmet %.2f %.2f %.2f\n",
             blockBase, static_cast<int>(pSprite->mRemap), look.mName[0] ? look.mName : "-", pLook->mScale, found,
             pLook->mOutfit, pTexture->field_E_width, pTexture->field_10_height, pLook->mColours[0][0],
             pLook->mColours[0][1], pLook->mColours[0][2], pLook->mColours[1][0], pLook->mColours[1][1],
@@ -5409,7 +5412,8 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
             pLook->mColours[3][0], pLook->mColours[3][1], pLook->mColours[3][2], pLook->mColours[4][0],
             pLook->mColours[4][1], pLook->mColours[4][2], pLook->mColours[5][0], pLook->mColours[5][1],
             pLook->mColours[5][2], pLook->mColours[6][0], pLook->mColours[6][1], pLook->mColours[6][2],
-            pLook->mColours[7][0], pLook->mColours[7][1], pLook->mColours[7][2]);
+            pLook->mColours[7][0], pLook->mColours[7][1], pLook->mColours[7][2], pLook->mColours[8][0],
+            pLook->mColours[8][1], pLook->mColours[8][2]);
 }
 
 // The level's blocks, through MapRenderer itself: every block and every level goes through RenderBlockAt, whose
@@ -8261,10 +8265,10 @@ bool HideSprite(void* pSprite)
                     pAnim->mJumpH = 0.0f;
                     // A charred corpse (Char_Anim_state::Charred_Corpse_21) is the blackened body the sprite draws
                     // burnt: the model's own colours go to soot, with just enough left to read as a body.
-                    float charred[8][3];
+                    float charred[9][3];
                     if (pChar->mAnimationState == Char_Anim_state::Charred_Corpse_21)
                     {
-                        for (int i = 0; i < 8; i++)
+                        for (int i = 0; i < 9; i++)
                         {
                             for (int c = 0; c < 3; c++)
                             {
@@ -11785,16 +11789,16 @@ void PresentTpp()
         }
         else
         {
-            static const float kTestPed[8][3] = {{0.15f, 0.25f, 0.60f}, {0.20f, 0.20f, 0.24f}, {0.66f, 0.46f, 0.34f},
+            static const float kTestPed[9][3] = {{0.15f, 0.25f, 0.60f}, {0.20f, 0.20f, 0.24f}, {0.66f, 0.46f, 0.34f},
                                                  {0.16f, 0.10f, 0.06f}, {0.10f, 0.10f, 0.10f}, {0.15f, 0.25f, 0.60f},
-                                                 {0.10f, 0.11f, 0.12f}, {0.09f, 0.09f, 0.10f}};
-            float pedColours[8][3];
+                                                 {0.10f, 0.11f, 0.12f}, {0.09f, 0.09f, 0.10f}, {0.08f, 0.09f, 0.10f}};
+            float pedColours[9][3];
             memcpy(pedColours, kTestPed, sizeof(pedColours));
             unsigned int testOutfit = 0u;
             // REG2_3D_TESTPED=<remap>: the body wears the colours and the garments of that pedestrian look on the
             // character body (the model's own block), sampled from its sprite the way the game's peds are — so a
-            // look can be judged with a real palette and outfit on it. The player's look (25) takes the render's own
-            // palette instead.
+            // look can be judged with a real palette and outfit on it. A look with a palette of its own (the player,
+            // 25, and the blue police, 0) takes that instead.
             if (const char* pRemap = getenv("REG2_3D_TESTPED"))
             {
                 const int remap = atoi(pRemap);
@@ -11804,9 +11808,10 @@ void PresentTpp()
                                      : (pTestModel && pTestModel->mNumber == 158 ? 158 : 0);
                 const PortPedLooks::Look lk = PortPedLooks::Of(pedBlock, remap);
                 testOutfit = lk.mOutfit;
-                if (lk.mOwnColours)
+                if (lk.mColours)
                 {
-                    memcpy(pedColours, PortPedLooks::kPlayerColours, sizeof(pedColours));
+                    memcpy(pedColours, lk.mColours, sizeof(pedColours));
+                    testOutfit |= PortModels3DDraw::kPedAuthoredColours;
                 }
                 else if (gTextureCache_15D8)
                 {

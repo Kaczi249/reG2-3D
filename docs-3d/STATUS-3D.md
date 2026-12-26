@@ -3070,3 +3070,40 @@ heights only), vertices −22. Fleet (HEAD-built): trim 0.9911 → **0.9930**, p
 fleet reads 0.993 trim / 18 paint / 30 see-through; the only `--intersect` pairs are the 4 `car_glass/car_paint` on
 086 that the peer's uncommitted model already had. No other model changed: a full rebuild from HEAD+patch leaves
 all 82 other cars byte-identical.
+
+## Turn 957 — the blue police wear the concept art's amber vest over a navy uniform (the helmet gets its own colour slot)
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `port/3D/ped_looks.hpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** `tools/build3d.sh --target gta2`; hidden run (test folder, API 4628, `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=0`) — `[testped] remap 0 blue police: outfit 0x800000b4 shirt 0.11 0.23 0.32 pants 0.14 0.22 0.30 sleeve 0.11 0.23 0.32`, a live spawned cop `[render3d] ped look: block 316 remap 0 blue police … outfit 0x800000b4 … vest 0.85 0.63 0.21 gear 0.20 0.14 0.09 helmet 0.09 0.19 0.29`; screenshots: amber vest with the pouches, navy uniform and helmet, brown belt + holster, black boots; army (4) `outfit 0xb4` helmet back to shirt × 0.45 (0.35 0.36 0.34 grey), green/red/yellow police (1..3) unchanged dark helmets, hero (158/25) and civilian (0/21) unchanged; `[models3d] 149 models, 789670 triangles, 0 failed`
+
+**Problem.** The concept art and renders of the GTA 2 police (ConceptArt-GTA2-Sketch-Cop1/2/3, the SWAT close-up, the
+Police Chase and ElectroGun renders — the 56 originals downloaded from the wiki this session to
+`/mnt/Storage/Games/GTA 2/tmp/gta2-artwork/`) show the officer in a golden amber high-visibility vest (#C89C44–#D3B160,
+highlight #EECA74) over a navy uniform and pot helmet, brown leather belt/holster, black boots. In the 3D mod the blue
+police (block 316, look 0 — the remap `Police.cpp`/`Police_38.cpp` set for every officer) wore the sprite's flat
+teal palette: shirt 0.14 0.34 0.42, pants/shoes/gear 0.06 0.30 0.39, and the vest — derived in `SamplePedColours` as
+the shirt × 0.45 — 0.06 0.15 0.19, barely apart from the uniform. The helmet shared the vest's slot 6, so the amber
+vest could not be given without turning the helmet amber too.
+
+**Fix.**
+- `ped_looks.hpp`: `Look` carries `const float (*mColours)[3]` (nullptr = sample the sprite) instead of `mOwnColours`;
+  the player's `kPlayerColours` and the new `kPoliceColours` (navy uniform #1B3C53, slate trousers #25384D, amber vest
+  #D9A136, navy helmet #16324A, black boots, brown leather gear #332217, the cop sprite's skin) are the two authored
+  palettes. `Of(316, 0)` ("blue police") returns `kPoliceColours`; looks 1..3 and army stay sprite-sampled.
+- `frame3d.cpp`: `ReadPedLook` and the `REG2_3D_TESTPED` stand copy `look.mColours` and set `kPedAuthoredColours`
+  (no mute, no 0.94 dim). Ped colours gain a ninth slot — `PedLook::mColours[9][3]`, `SamplePedColours` derives
+  `out[8] = out[6]` (the shirt in dark leather, the old helmet colour) so every sampled look keeps its helmet; the log
+  prints the helmet colour; the charred-corpse copy and `kTestPed`/`pedColours` are nine slots.
+- `models3d_draw.{hpp,cpp}`: `Instance`/`PedShadow::mColours[9][3]`, `AddPed`/`AddPedLying` signatures, `AddObject`
+  fills nine; `PedSlot("ped_helmet")` returns the new slot 8 (was 6 = vest), and the mute switch treats slot 8 like
+  slot 6 (0.75) — a sampled look's helmet is unchanged, the police palette's helmet is the uniform's navy.
+
+**Measured.** Blue police palette: shirt (0.14, 0.34, 0.42) → **(0.11, 0.23, 0.32)**, vest (0.06, 0.15, 0.19) →
+**(0.85, 0.63, 0.21)** (#D9A136, the art's amber), gear (0.06, 0.30, 0.39) → (0.20, 0.14, 0.09) brown, shoes
+(0.06, 0.30, 0.39) → (0.05, 0.06, 0.08) black, helmet (0.06, 0.15, 0.19) → (0.09, 0.19, 0.29) navy; outfit word
+0xb4 → 0x800000b4 (authored colours). Army helmet (shared slot 6 before, slot 8 now) = 0.79 0.81 0.75 × 0.45 =
+0.35 0.36 0.34 (grey), green/red/yellow police helmets unchanged. 149 models / 789 670 tris / 0 failed.
+Still open: the art's helmet goggles/visor band and the POLICE badge are geometry the model does not carry yet; SWAT
+peds (cop body, `set_remap(-1)` in `Police_38.cpp:263`) get no look at all in `Of(316, -1)`.

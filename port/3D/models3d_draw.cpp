@@ -1088,10 +1088,12 @@ int PedSlot(const char* pName)
     {
         return -1;
     }
-    // The helmet is the vest's dark leather in the shirt's hue (the sprite's own palette has no helmet slot).
+    // The helmet has its own slot (8): the sprite's palette has no helmet slot, so a sampled look derives it as the
+    // shirt in dark leather, while the authored palettes (the police of the concept art) give it the navy of the
+    // uniform — not the amber of the vest.
     if (strstr(pName, "ped_helmet") != nullptr)
     {
-        return 6;
+        return 8;
     }
     // The jacket and its sleeves are the outerwear slot too (slot 6: one leather colour and the leather detail tile).
     if (strstr(pName, "ped_jacket") != nullptr || strstr(pName, "ped_sleeve_jacket") != nullptr ||
@@ -2089,14 +2091,14 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     sInstances.push_back(instance);
 }
 
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3])
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3])
 {
     Add(model, x, y, z, scale, angle);
     sInstances.back().mHasColours = true;
     memcpy(sInstances.back().mColours, colours, sizeof(sInstances.back().mColours));
 }
 
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
             float walkPhase, float walkSwing)
 {
     AddPed(model, x, y, z, scale, angle, colours);
@@ -2104,7 +2106,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mWalkSwing = walkSwing;
 }
 
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
             float walkPhase, float walkSwing, float jump, float vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
             int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource,
@@ -2140,7 +2142,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mWeaponModel = weaponModel;
 }
 
-void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
                  float fall, unsigned int outfit, int dir, int pose)
 {
     AddPed(model, x, y, z, scale, angle, colours);
@@ -2157,7 +2159,7 @@ void AddObject(int model, float x, float y, float z, float scale, float angle, c
     Add(model, x, y, z, scale, angle);
     sInstances.back().mGlow = glow < 0.0f ? 0.0f : (glow > 1.0f ? 1.0f : glow);
     sInstances.back().mHasColours = true;
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 9; i++)
     {
         for (int c = 0; c < 3; c++)
         {
@@ -11005,6 +11007,7 @@ void Draw(const GLFuncs& gl)
                             lift = 1.00f;
                             break;
                         case 6: // vest, already a dark leather of the render's own palette
+                        case 8: // helmet: the shirt at 0.45 of a sampled look, the uniform's navy on the authored police
                             mute = 0.75f;
                             lift = 1.00f;
                             break;
