@@ -335,11 +335,18 @@ def symmetry(parts, tol=0.006):
 # ---- door panels against their own glass (audit --doors) ----
 # A door is a painted panel (`car_paint_door_<n>`) with its window hung on the same door (`car_glass_door_<n>`), and
 # the renderer swings both about one hinge read from the meshes' bounds. So the glass has to lie inside the panel's
-# own span along the car and start at the panel's top: a pane that reaches past the panel's front edge moves that
-# hinge forward (the panel then swings about a point ahead of its own edge and a gap opens at the front), and a
-# window that sits on the body over a doorway (body glass, not door glass) stays behind when the door opens.
+# own span along the car: a pane that reaches past the panel's front edge moves that hinge forward (the panel then
+# swings about a point ahead of its own edge and a gap opens at the front), and a window that sits on the body over a
+# doorway (body glass, not door glass) stays behind when the door opens. Since turn 903 the panel carries its window
+# frame too (the cabin's flank band over the doorway is the door's own paint), so the pane lies inside the panel's
+# outline in height as well — it may neither rise above the panel's top line nor hang below its bottom one.
 DOOR_BODY_GLASS_TOL = 3          # body-glass faces on the flank inside a doorway before it is reported
 DOOR_TOP_TOL = 0.006             # glass may start this far below the panel's top edge
+# Behind an open door: the hull is a closed shell with its backfaces culled, so what is seen through the opening is
+# the first surface of something else standing behind the door panel — the dark interior (`car_trim`), the body's own
+# paint (an upper wall or the tub's inside left behind), or nothing at all (straight through the vehicle).
+INSIDE_TRIM_MIN = 0.95           # share of the doorway's area that must be backed by trim
+INSIDE_GRID_Z, INSIDE_GRID_Y = 8, 6
 
 
 def doors_report(parts):
@@ -378,35 +385,104 @@ def doors_report(parts):
         # The panel's top edge is its own top line along z, not its highest vertex: a twisted loft quad at one end
         # pokes a corner up to a couple of centimetres above the belt (the Fire Truck's door carries one face to
         # 0.341 over a belt at 0.315) and the glass is laid on the belt, so the highest corner is not the edge.
-        ptop, _pbot = lines(P)
-        y1 = min(ptop.values()) if ptop else float(P[:, 1].max())
+        ptop, pbot = lines(P)
+        y_lo, y_hi = float(P[:, 1].min()), float(P[:, 1].max())
         half = max(abs(float(P[:, 0].min())), abs(float(P[:, 0].max())))
         side = 1.0 if abs(P[:, 0].max()) >= abs(P[:, 0].min()) else -1.0
-        rec = {"overhang": 0.0, "front": 0.0, "rear": 0.0, "top": 0.0, "body": 0}
+        rec = {"overhang": 0.0, "front": 0.0, "rear": 0.0, "top": float("inf"), "bot": float("inf"), "body": 0}
         G = glass.get(d)
         if G is not None:
             front = float(G[:, 2].min()) - z0
             rear = z1 - float(G[:, 2].max())
             rec["front"], rec["rear"] = front, rear
             rec["overhang"] = max(0.0, -front) + max(0.0, -rear)
-            # The pane starts at the panel's top edge (the window sill), bin against bin — except where it is a sheet
-            # laid over the paint and spans the panel's whole height in that bin (its own top line reaches the
-            # panel's): the Schmidt's teardrop canopy door is painted all the way up to the canopy roof while its
-            # glass sheet's bottom edge is the belt, and the old single number (the glass's lowest vertex against
-            # the panel's lowest top line) read that as a pane hanging 76 mm below the panel's top (turn 468).
+            # The pane's bottom line must reach the panel: it sits on the panel's top edge (the older geometry, the
+            # window carried by the body's wall above the door) or lies inside the panel's outline (since turn 903
+            # the panel includes the window frame, so the bottom line is below the panel's top and the top line
+            # under it). `top` is the gap between the pane's bottom line and the panel's top line (positive = the
+            # pane floats above the panel), `bot` the pane's bottom line against the panel's bottom one (negative =
+            # the pane hangs below the door).
             gtop, gbot = lines(G)
-            margins = [gbot[k] - ptop[k] for k in gbot
-                       if k in ptop and gtop[k] < ptop[k] - DOOR_TOP_TOL]
-            rec["top"] = min(margins) if margins else float("inf")
-        else:
-            rec["top"] = float("inf")
+            gap = [gbot[k] - ptop[k] for k in gbot if k in ptop]
+            low = [gbot[k] - pbot[k] for k in gbot if k in pbot]
+            rec["top"] = min(gap) if gap else float("inf")
+            rec["bot"] = min(low) if low else float("inf")
         if body:
             Gb, nb, Gm = body
             if G is None:
                 sel = ((nb[:, 0] * side) > 0.7) & (Gm[:, 2] > z0 + 0.01) & (Gm[:, 2] < z1 - 0.01) & \
-                      (Gm[:, 1] > y1 - 0.02) & (Gm[:, 1] < y1 + 0.30) & (Gm[:, 0] * side > 0.5 * half)
+                      (Gm[:, 1] > y_lo) & (Gm[:, 1] < y_hi) & (Gm[:, 0] * side > 0.5 * half)
                 rec["body"] = int(sel.sum())
         out[d] = rec
+    return out
+
+
+def insides_report(parts, nz=INSIDE_GRID_Z, ny=INSIDE_GRID_Y):
+    """{door name: {trim, none, paint, cells}} — what stands behind the door panel once it swings away.
+
+    The doorway's own area (the panel's outline above the belt, where the door carries its window) is sampled on a
+    grid; at every sample the surfaces covering that (z, y) are sorted from outside in and the first one whose
+    normal faces the viewer is the one seen through the opening (the renderer culls backfaces, so the far side's
+    skin is not visible from here)."""
+    out = {}
+    for name, (pos, idx) in sorted(parts.items()):
+        m = re.match(r"^car_paint_door_(\d+)([LR]?)$", name)
+        if not m or not len(idx):
+            continue
+        P = pos[np.unique(idx)]
+        side = 1.0 if abs(P[:, 0].max()) >= abs(P[:, 0].min()) else -1.0
+        z0, z1 = float(P[:, 2].min()) + 0.004, float(P[:, 2].max()) - 0.004
+        y0, y1 = float(P[:, 1].min()), float(P[:, 1].max())
+        pane = parts.get(name.replace("car_paint_door_", "car_glass_door_"))
+        if pane is not None and len(pane[1]):
+            y0 = min(y0, float(pane[0][np.unique(pane[1])][:, 1].min()) - 0.004)
+        # only the triangles that can reach the doorway's box, and only the ones facing the viewer on this side
+        near = {}
+        for pname, (pp, pi) in parts.items():
+            if not len(pi):
+                continue
+            T = pp[pi]
+            keep = (T[:, :, 2].max(1) > z0) & (T[:, :, 2].min(1) < z1) & \
+                   (T[:, :, 1].max(1) > y0) & (T[:, :, 1].min(1) < y1) & (T[:, :, 0].max(1) * side > 0.0)
+            if not keep.any():
+                continue
+            T = T[keep]
+            n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+            ln = np.linalg.norm(n, axis=1)
+            ln[ln == 0] = 1.0
+            front = (n[:, 0] / ln) * side > 0.05
+            if front.any():
+                near[pname] = T[front]
+        trim = none = paint = cells = 0
+        for j in range(ny):
+            yy = y0 + (y1 - y0) * (j + 0.5) / ny
+            for i in range(nz):
+                zz = z0 + (z1 - z0) * (i + 0.5) / nz
+                hits = []
+                for pname, T in near.items():
+                    a, b, c = T[:, 0][:, [2, 1]], T[:, 1][:, [2, 1]], T[:, 2][:, [2, 1]]
+                    v0, v1 = b - a, c - a
+                    den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+                    ok = np.abs(den) > 1e-14
+                    p = np.array([zz, yy]) - a
+                    safe = np.where(ok, den, 1.0)
+                    u = np.where(ok, (p[:, 0] * v1[:, 1] - v1[:, 0] * p[:, 1]) / safe, -1.0)
+                    v = np.where(ok, (v0[:, 0] * p[:, 1] - p[:, 0] * v0[:, 1]) / safe, -1.0)
+                    inside = ok & (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1.0 + 1e-6)
+                    if inside.any():
+                        hits.append((float(np.abs(T[inside][:, :, 0]).max()), pname))
+                if not hits:
+                    continue
+                hits.sort(reverse=True)
+                cells += 1
+                inner = next((n for _x, n in hits if "door" not in n), None)
+                if inner is None:
+                    none += 1
+                elif inner == "car_trim":
+                    trim += 1
+                else:
+                    paint += 1
+        out[name] = {"trim": trim, "none": none, "paint": paint, "cells": cells}
     return out
 
 
@@ -487,18 +563,40 @@ def main():
             if not rep:
                 continue
             bad = {d: r for d, r in rep.items() if r["overhang"] > 0.001 or r["body"] > DOOR_BODY_GLASS_TOL
-                   or r["top"] < -DOOR_TOP_TOL}
+                   or r.get("bot", float("inf")) < -DOOR_TOP_TOL}
             if not bad:
                 continue
             bits = []
             for d, r in sorted(bad.items()):
                 if r["overhang"] > 0.001:
                     bits.append("door%d glass overhang front %+.4f rear %+.4f" % (d, r["front"], r["rear"]))
-                if r["top"] < -DOOR_TOP_TOL:
-                    bits.append("door%d glass %.3f below panel top" % (d, -r["top"]))
+                if r.get("bot", float("inf")) < -DOOR_TOP_TOL:
+                    bits.append("door%d glass %.3f below panel bottom" % (d, -r["bot"]))
                 if r["body"] > DOOR_BODY_GLASS_TOL:
                     bits.append("door%d %d body-glass faces in the doorway" % (d, r["body"]))
             print("%-12s %s" % (os.path.basename(path), "; ".join(bits)))
+        return
+    if "--insides" in args:
+        short = doors = 0
+        cells = trim = none = paint = 0
+        for path in files:
+            rep = insides_report(load_parts(path))
+            bits = []
+            for name, r in sorted(rep.items()):
+                doors += 1
+                cells += r["cells"]
+                trim += r["trim"]
+                none += r["none"]
+                paint += r["paint"]
+                share = r["trim"] / float(max(1, r["cells"]))
+                if share < INSIDE_TRIM_MIN or r["paint"] or r["none"]:
+                    short += 1
+                    bits.append("%s trim %.2f paint %d see-through %d of %d"
+                                % (name.replace("car_paint_door_", "door"), share, r["paint"], r["none"], r["cells"]))
+            if bits:
+                print("%-12s %s" % (os.path.basename(path), "; ".join(bits)))
+        print("fleet: %d/%d doors backed by trim over %.2f of the doorway, %d cells paint, %d see-through (%.3f trim)"
+              % (doors - short, doors, INSIDE_TRIM_MIN, paint, none, trim / float(max(1, cells))))
         return
     if "--intersect" in args:
         total = {}

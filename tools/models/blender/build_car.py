@@ -867,7 +867,8 @@ def interior_half(half, z0, z1):
     return max(0.02, half)
 
 
-def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=None, bottom_at=None, breaks=()):
+def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=None, bottom_at=None, breaks=(),
+                  top_at=None, wall_rows=1, warp=None):
     """The dark cargo/cabin interior behind cut-out doors. The hull is closed and its backfaces are culled, so an
     open door would otherwise look straight through the vehicle; this shell sits inside the body and its outer walls
     are what is seen through the opening. `half_at(z)` is the body's own half width there (its plan with the
@@ -892,9 +893,14 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=No
     # The body's own ring lines: its floor is flat between them, so a floor that straddles one leaves the body's
     # floor line with its chord (car_paint/car_trim, turn 457).
     for zb in sorted(set(round(float(v), 6) for v in breaks)):
-        if z0 + 1e-4 < zb < z1 - 1e-4 and all(abs(zb - z) > 1e-4 for z in zs):
+        # A ring line 1 mm from a grid row adds a strip of needle cells across the shell's whole width (590 sliver
+        # triangles of car_trim on the Train) and moves the floor by a fraction of a millimetre, so it is dropped.
+        if z0 + 1e-4 < zb < z1 - 1e-4 and all(abs(zb - z) > 0.001 for z in zs):
             zs.append(zb)
     zs.sort()
+    # The breaks are rows too: the loop below walks `zs`, not the evenly spaced `steps` (which only counted the rows
+    # before the breaks — every shell with `breaks` stopped a third of the way along its doorway, turn 903).
+    steps = len(zs) - 1
     hs = [max(0.02, min(half, profile(z) * 0.97)) for z in zs]
     # `width_at(z, y)`: the body's own wall at that height (the loft's surface). A vertical shell wall stands out
     # of a rounded flank near the sill, where the section is narrower than its plan width — the Train's door
@@ -909,37 +915,62 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=No
     # The interior's floor stands 1.2 mm over the body's own floor (0.6 mm until turn 886: at 0.6 the floor strip
     # was coplanar with the arch lip's own end band across the van's front arch — 7 pairs each on 067/068).
     yb_list = [max(y0, bottom_at(z) + 0.0018) for z in zs] if bottom_at is not None else [y0] * len(zs)
+    # `top_at(z)`: a ceiling that follows the body's own top line instead of standing at one height. A flat ceiling
+    # high enough to reach the roof rail cut through the raked screens of the cabin (turn 903).
+    yt_list = [max(yb_list[k] + 0.006, top_at(z)) for k, z in enumerate(zs)] if top_at is not None else [y1] * len(zs)
     if width_at is not None:
         hb_list = [max(0.02, min(half, width_at(z, yb_list[k]) * 0.97)) for k, z in enumerate(zs)]
-        ht_list = [max(0.02, min(half, width_at(z, y1) * 0.97)) for z in zs]
+        ht_list = [max(0.02, min(half, width_at(z, yt_list[k]) * 0.97)) for k, z in enumerate(zs)]
     else:
         hb_list, ht_list = hs, hs
+    # `warp(x, z)`: the loft's own warp of the ring vertices (the bowed windscreen's front edge, `screen_bow_warp`).
+    # The cabin's surface at z is built from the station at z - warp, so a shell built at the unwarped z stood up to
+    # 15 mm outside the warped screen and cut its paint (turn 903).
+    def P(x, y, z):
+        return (x, y, z + warp(x, z)) if warp is not None else (x, y, z)
+
     for k in range(steps):
         za, zb = zs[k], zs[k + 1]
         ba, bb = hb_list[k], hb_list[k + 1]
         ta, tb = ht_list[k], ht_list[k + 1]
         ya, yb = yb_list[k], yb_list[k + 1]
+        yta, ytb = yt_list[k], yt_list[k + 1]
+        # `wall_rows`: a wall cell is one quad from the floor's width to the ceiling's, i.e. a straight chord of the
+        # body's own section — on a strongly twisted ring (the foot of the cabin's screen) that chord came out up to
+        # a centimetre outside the loft's own triangles and cut the paint (turn 903).
+        if width_at is not None and wall_rows > 1:
+            ya_r = [ya + (yta - ya) * r / float(wall_rows) for r in range(wall_rows + 1)]
+            yb_r = [yb + (ytb - yb) * r / float(wall_rows) for r in range(wall_rows + 1)]
+            wa = [max(0.02, min(half, width_at(za, yy) * 0.97)) for yy in ya_r]
+            wb = [max(0.02, min(half, width_at(zb, yy) * 0.97)) for yy in yb_r]
+            wa[0], wb[0] = ba, bb
+            wa[-1], wb[-1] = ta, tb
+        else:
+            ya_r, yb_r = [ya, yta], [yb, ytb]
+            wa, wb = [ba, ta], [bb, tb]
         for side in (-1.0, 1.0):
-            quad((side * ba, ya, za), (side * bb, yb, zb), (side * tb, y1, zb), (side * ta, y1, za),
-                 material, (side, 0.0, 0.0))
-        quad((-ta, y1, za), (ta, y1, za), (tb, y1, zb), (-tb, y1, zb), material, (0.0, 1.0, 0.0))
-        quad((-ba, ya, za), (ba, ya, za), (bb, yb, zb), (-bb, yb, zb), material, (0.0, -1.0, 0.0))
+            for r in range(len(wa) - 1):
+                quad(P(side * wa[r], ya_r[r], za), P(side * wb[r], yb_r[r], zb),
+                     P(side * wb[r + 1], yb_r[r + 1], zb), P(side * wa[r + 1], ya_r[r + 1], za),
+                     material, (side, 0.0, 0.0))
+        quad(P(-ta, yta, za), P(ta, yta, za), P(tb, ytb, zb), P(-tb, ytb, zb), material, (0.0, 1.0, 0.0))
+        quad(P(-ba, ya, za), P(ba, ya, za), P(bb, yb, zb), P(-bb, yb, zb), material, (0.0, -1.0, 0.0))
     def end_wall(z, y_lo, y_hi, outward):
         # With `width_at` the wall's edge follows the body's own section instead of a straight line from the floor's
         # width to the ceiling's: on a rounded nose it stood out of the paint between the two (car_paint/car_trim on
         # the vans, turn 457).
         if width_at is None:
             lo_h = max(0.02, min(half, profile(z) * 0.97))
-            quad((-lo_h, y_lo, z), (lo_h, y_lo, z), (lo_h, y_hi, z), (-lo_h, y_hi, z), material, outward)
+            quad(P(-lo_h, y_lo, z), P(lo_h, y_lo, z), P(lo_h, y_hi, z), P(-lo_h, y_hi, z), material, outward)
             return
         rows = [y_lo + (y_hi - y_lo) * k / 3.0 for k in range(4)]
         ws = [max(0.02, min(half, width_at(z, yy) * 0.97)) for yy in rows]
         for k in range(3):
-            quad((-ws[k], rows[k], z), (ws[k], rows[k], z), (ws[k + 1], rows[k + 1], z), (-ws[k + 1], rows[k + 1], z),
-                 material, outward)
+            quad(P(-ws[k], rows[k], z), P(ws[k], rows[k], z), P(ws[k + 1], rows[k + 1], z),
+                 P(-ws[k + 1], rows[k + 1], z), material, outward)
 
-    end_wall(z0, yb_list[0], y1, (0.0, 0.0, -1.0))
-    end_wall(z1, yb_list[-1], y1, (0.0, 0.0, 1.0))
+    end_wall(z0, yb_list[0], yt_list[0], (0.0, 0.0, -1.0))
+    end_wall(z1, yb_list[-1], yt_list[-1], (0.0, 0.0, 1.0))
 
 
 def with_stations(stations, extra_z):
@@ -6824,11 +6855,28 @@ def build_threebox():
         door_edges = door_edges + wing_fade_rows(tub, wing_z0, wing_z1)
     tub = with_stations(tub, door_edges)
 
+    # The z stretch the side doors stand in: a doorway's own top edge is where the tub's top skin turns over into
+    # the deck (`tub_material`), and that shoulder band was left as body paint — it stayed behind, painted, when
+    # the door swung open (turn 903).
+    _side_spans = [sp for sp in DOORS if sp.get("side") and not sp.get("rear")]
+    _deck_z = ((min(sp["z0"] for sp in _side_spans) - 0.004, max(sp["z1"] for sp in _side_spans) + 0.004)
+               if _side_spans else None)
+
     def tub_material(z, y, n, band, x=0.0):
         if y <= base + (belt - base) * 0.10:
             return TRIM
         if abs(n.x) > 0.42:
             span = door_at(n.x, z)
+            if span is not None:
+                return DOOR_FIRST + span["index"]
+            return PAINT
+        # The tub's top skin over a doorway: outboard of the lid's edge (where the cabin's wall starts) it is the
+        # shoulder — the top of the door, which stayed behind as paint when the door opened (turn 903). Inboard of
+        # the lid's edge the deck stays paint: it is the floor the cabin stands on, and painting it dark crossed the
+        # cabin's own skirt (car_paint/car_trim on the deck's shoulder quads, 130 pairs on the A-Type).
+        if _deck_z is not None and n.y > 0.5 and _deck_z[0] < z < _deck_z[1] \
+                and abs(x) > tub_half(z) * tub_top_scale:
+            span = door_at(1.0 if x > 0.0 else -1.0, z)
             if span is not None:
                 return DOOR_FIRST + span["index"]
         return PAINT
@@ -6911,67 +6959,32 @@ def build_threebox():
                 box((0.0, (bottom + top_lim) * 0.5, (fit_z0 + fit_z1) * 0.5),
                     (max(0.04, half_lim * 2.0), top_lim - bottom, max(0.05, fit_z1 - fit_z0)), TRIM)
         else:
-            def interior_piece(z_a, z_b):
-                inner_half = interior_half(
-                    max(0.02, max(half_width_at((z_a + z_b) * 0.5), half_width_at(0.0))) * TUB_NARROW * 0.80,
-                    z_a, z_b)
-                inner_h = max(0.03, (belt - base) * 0.86)
-                inner_y = base + (belt - base) * 0.50
-                # The box's top must stay under the body's lid and inside its shoulder: cut to the belt line the top
-                # face went straight through the bonnet/boot lid at the sides (the biggest paint/trim crossing class
-                # of the turn 391 audit), so the top is lowered to the lid's own lower edge and the half width
-                # clamped to the body there.
-                inner_bottom = inner_y - inner_h * 0.5
-                # The floor pan (`add_floor_pan`: pan_h = max(0.012, base * 0.20), centred at 0.55 of its height)
-                # closes the body from below: the interior's floor stands on the pan's top, not 2.4 mm under it —
-                # a box whose floor was inside the pan had its end wall in the pan's own end plane (car_trim face
-                # on face, turn 522).
-                pan_top = base + max(0.012, base * 0.20) * 1.05 + 0.0006
-                if inner_bottom < pan_top:
-                    inner_top_wanted = inner_y + inner_h * 0.5
-                    inner_bottom = pan_top
-                    inner_h = max(0.03, inner_top_wanted - inner_bottom)
-                    inner_y = inner_bottom + inner_h * 0.5
-                # 2 cm under the lid: at 8 mm the box's top edge still grazed the tub's lid faces (the flat top at
-                # the same height — the last paint/trim crossings of the clamped box, turn 394).
-                lid = min(tub_h(lerp(z_a, z_b, k / 8.0)) -
-                          TUB_CROWN * (tub_h(lerp(z_a, z_b, k / 8.0)) - base) for k in range(9)) - 0.020
-                if inner_y + inner_h * 0.5 > lid:
-                    inner_h = max(0.03, lid - inner_bottom)
-                    inner_y = inner_bottom + inner_h * 0.5
-                inner_top = inner_y + inner_h * 0.5
-                # The body narrows both at the rocker fillet (below) and at the shoulder (above): the half width is
-                # the smallest the flank gives over the box's whole height and z span, or the box's corners poke
-                # through the rocker (the remaining paint/trim crossings of the audit on the clamped box, turn 394).
-                for k in range(9):
-                    zz = lerp(z_a, z_b, k / 8.0)
-                    for yy in (inner_bottom, inner_y, inner_top):
-                        inner_half = min(inner_half, tub_flank(zz, yy) - 0.008)
-                inner_half = max(0.02, inner_half)
-                box((0.0, inner_y, (z_a + z_b) * 0.5),
-                    (inner_half * 2.0, inner_h, max(0.02, z_b - z_a)), TRIM)
+            # The dark inside below the belt: a shell that follows the body's own flank, floor and deck, instead of
+            # the box it was until turn 903. The box's flat floor ran through the arch-clipped rings, so the box
+            # was cut away whole wherever a doorway crossed a wheel arch and the lower half of those doors came out
+            # see-through (the Benson, Minx, Shark, Ice-Cream Van); `bottom_at` lifts the shell's floor with the
+            # arch instead.
+            pan_top = base + max(0.012, base * 0.20) * 1.05 + 0.0006
 
-            # Cut at the wheel arches: inside an arch the loft's ring is clipped from below (its sill lifted to the
-            # arch circle, 4 cm on the Stretch Limousine), so one box over the whole door span ran its flat bottom
-            # through the arch-clipped faces (car_paint/car_trim, turn 440). The well has its own dark liner drum.
-            spans = [(door_z0, door_z1)]
-            ring_z = sorted(r[0] for r in (tub_used or ()))
-            for az, _ay, ar in arches:
-                # cut at the first loft ring outside the arch circle: the cell between a clamped ring and its
-                # neighbour slants its faces down to the sill, so a box ending at the circle's edge still met them
-                below = [z for z in ring_z if z <= az - ar]
-                above = [z for z in ring_z if z >= az + ar]
-                cut0 = max(below) if below else az - ar
-                cut1 = min(above) if above else az + ar
-                nxt = []
-                for a, b in spans:
-                    if cut0 > a:
-                        nxt.append((a, min(b, cut0)))
-                    if cut1 < b:
-                        nxt.append((max(a, cut1), b))
-                spans = [(a, b) for a, b in nxt if b - a > 0.02]
-            for z_a, z_b in spans:
-                interior_piece(z_a, z_b)
+            def tub_int_half(z):
+                return max(0.02, max(half_width_at(z), half_width_at(0.0)) * TUB_NARROW * 0.80)
+
+            # The ceiling stands where the box's own top did: 2 cm under the lid's edge line (the dome's centre
+            # less the crown, turn 394) — a ceiling that followed the dome per row rose above the deck's faces
+            # between two loft rings (Shark's rear doors, 28 car_paint/car_trim pairs).
+            lid_min = min(tub_h(lerp(door_z0, door_z1, k / 8.0)) -
+                          TUB_CROWN * (tub_h(lerp(door_z0, door_z1, k / 8.0)) - base) for k in range(9)) - 0.020
+            shell_top = max(pan_top + 0.03, min(lid_min, belt - 0.004))
+
+            def tub_int_skin(z, y):
+                # Inside both surfaces a doorway shows: the tub's own flank below its shoulder, and above it the
+                # cabin's skirt, which starts at the lid's edge (`tub_half * tub_top_scale`) and leans in.
+                return min(tub_flank(z, y), tub_half(z) * tub_top_scale) * 0.92
+
+            door_interior(door_z0, door_z1, tub_int_half(0.0), pan_top, shell_top, TRIM,
+                          half_at=tub_int_half, width_at=tub_int_skin,
+                          bottom_at=lambda z: loft_bottom_at(tub_used, z),
+                          breaks=[r[0] for r in (tub_used or ())], wall_rows=3)
     # The floor pan sits inside the sill, above the wheels' level and narrower than the body.
     add_floor_pan(max(smoothed) * TUB_NARROW, 0.82, 0.76, arches, flank=tub_flank, arch_cuts=list(BODY.last_arch_cuts),
                   bottom_at=lambda z: loft_bottom_at(tub_used, z), breaks=[r[0] for r in tub_used])
@@ -7686,7 +7699,20 @@ def build_threebox():
                     return DOOR_FIRST + span["index"]
             return PAINT
         if glass_panels:
-            # Every pane is a panel of its own (build_glass_panels), so the cabin itself is all paint.
+            # Every pane is a panel of its own (build_glass_panels), so the cabin itself is all paint — except the
+            # flank band over a doorway: that is the door's own upper frame, and the window pane lies on it. Left as
+            # paint it stayed behind when the door opened (the pane swung away from its frame and the body's wall
+            # filled the opening, turn 903).
+            # `cabin_levels` is (belt, roof_rail) here, so the wall between them is band 0 (`in_side_glass_band`
+            # keeps the 1..1 index the loft's fuller level list uses — it is always false with only two levels).
+            # Band -1 is the cabin's own skirt (the 1-2 cm the loft runs down below the deck so the cabin does not
+            # float on the tub). It is what one sees through an open door in the last rows above the deck's skin,
+            # and it stays paint: colouring it dark crossed the deck's own faces all along the cabin
+            # (car_paint/car_trim, 100-170 pairs per car) — open item, turn 903.
+            if band == 0 and abs(n.x) > 0.5:
+                span = door_at(n.x, z)
+                if span is not None:
+                    return DOOR_FIRST + span["index"]
             return PAINT
         if canopy:
             # The canopy body is all paint (the sprite's texture goes on it); its glass is a layer of its own laid
@@ -7957,6 +7983,53 @@ def build_threebox():
 
         def cabin_wall_x(z, y):
             return wall_x_at(wall_polyline(greenhouse, cabin_section_of, z), y)
+
+        # The doors' upper frame swings away with the door (`cabin_material`), so the opening runs from the sill up
+        # to the roof rail: the dark inside has to reach it too. The tub's interior box (built before the cabin)
+        # stops just under the belt, so the cabin gets its own shell, inset from the cabin's own wall (turn 903).
+        if DOORS and glass_panels:
+            _side = [sp for sp in DOORS if sp.get("side") and not sp.get("rear")]
+            if _side:
+                # The shell spans the whole doorway and its ceiling follows the cabin's own top line: a flat
+                # ceiling at the roof rail poked out through the raked screens (120 car_paint/car_trim pairs on the
+                # T-Rex), and clipping the span to the flat roof left the rest of the opening see-through (only
+                # 21 % of the doorway backed on the Furore GT).
+                _iz0 = max(min(sp["z0"] for sp in _side), greenhouse[0][0] + 0.004)
+                _iz1 = min(max(sp["z1"] for sp in _side), greenhouse[-1][0] - 0.004)
+                _itop = roof_rail - 0.004
+                # ... and the cabin's roof is crowned, so a ceiling at the centre line is above the roof at the
+                # ceiling's own edge: the ceiling is lowered to the roof's height at the width the shell has there
+                # (the Bug's ceiling cut the crown's flank, turn 903). Two passes settle the width it converges on.
+                def _shell_top(z):
+                    t = min(_itop, cabin_wall_y(z, 0.0) - 0.004)
+                    for _ in range(2):
+                        w = max(0.02, min(cabin_width, cabin_wall_x(z, max(belt + 0.03, t - 0.02)) * 0.96 * 0.97))
+                        t = min(t, cabin_wall_y(z, w) - 0.004)
+                    return t
+                # Trim the ends off where the cabin's own top is barely over the belt (the foot of a screen).
+                while _iz0 < _iz1 - length * 0.05 and _shell_top(_iz0) < belt + 0.03:
+                    _iz0 += 0.01
+                while _iz1 > _iz0 + length * 0.05 and _shell_top(_iz1) < belt + 0.03:
+                    _iz1 -= 0.01
+                # The floor stands 6 mm over the belt: the tub's lid inside the cabin (its crown reaches ~3 mm over
+                # the belt on the Furore GT) cut a floor at the belt line. A flat floor keeps the shell's rows at
+                # door_interior's own 0.08 m steps — following the lid forced 0.025 m rows and made needle cells
+                # (the floor's quads are the full cabin width).
+                # The cabin's own ring lines inside the shell, thinned: a wall cell that chords across a station
+                # bend cut the door's own wall (T-Rex 16 pairs); two rows a few millimetres apart make needles.
+                _shell_breaks = []
+                for _st in greenhouse:
+                    if _iz0 + 0.004 < _st[0] < _iz1 - 0.004 and all(abs(_st[0] - _b) >= 0.012 for _b in _shell_breaks):
+                        _shell_breaks.append(_st[0])
+                if _iz1 - _iz0 > length * 0.05:
+                    door_interior(_iz0, _iz1, cabin_width, belt + 0.006, _itop, TRIM,
+                                  half_at=lambda z: cabin_base_half(z, 1.0),
+                                  # 4 % further in than the cabin's own wall: the loft's triangulated ring and the
+                                  # bilinear section differ where the ring twists at the foot of a screen (up to
+                                  # 10 mm on the Furore GT), and the shell has to stay inside it.
+                                  width_at=lambda z, y: cabin_wall_x(z, y) * 0.96,
+                                  breaks=_shell_breaks, top_at=_shell_top, wall_rows=3,
+                                  warp=windscreen_warp)
 
         # (x, z) -> y, the order add_deck_plate samples a lid in.
         BODY.roof_surface = lambda x, z: cabin_wall_y(z, x)
@@ -11864,6 +11937,7 @@ else:
     roof_top = build_threebox()
 stage_done("build")
 add_measured_details(roof_top)
+
 stage_done("details")
 
 

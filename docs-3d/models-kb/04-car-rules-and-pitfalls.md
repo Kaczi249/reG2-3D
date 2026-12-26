@@ -130,6 +130,27 @@ Cost +94 tris a bar (t874).
 - The door glass is a material of its own (`car_glass_door_N`) strapped on the same door; the rear leaves use the
   `L`/`R` names; the extras (`hinge`, `swing`, `motion`, `slide`, `angle`) carry the measured motion.
 - `add_door_seams` default `steps=6`, `offset=0.0030`; handles, seams and glass appear only where a door is.
+- **The door carries its own frame (t904).** In `cabin_material` the flank band over a doorway (`glass_panels`
+  path: `band == 0`, `|n.x| > 0.5`, `door_at(n.x, z)`) is `DOOR_FIRST + index`, so the window pane lies on the door
+  and swings with it; `tub_material` makes the tub's shoulder band over a doorway (its top skin outboard of the
+  lid's edge, `|x| > tub_half(z) * tub_top_scale`, `n.y > 0.5`) the door too. Left as paint, both stayed behind the
+  open door as a painted frame/ledge.
+- **What is behind the open door.** The hull is closed and backfaces are culled, so a doorway has to back onto
+  `car_trim`: the three-box `build_threebox` builds a **tub shell** (`door_interior` over the door span with
+  `bottom_at = loft_bottom_at`, `width_at = min(tub_flank, tub_half*tub_top_scale) * 0.92`, ceiling at the old
+  box's `lid_min - 0.02`) and a **cabin shell** above the belt (floor 6 mm over the belt, walls `cabin_wall_x *
+  0.96`, `wall_rows=3`, `warp = windscreen_warp`, `top_at` following the roof's crown — a flat ceiling poked
+  through the rake). Measure it with `audit_car_models.py --insides` (the outermost front-facing surface behind
+  each door panel: trim / body paint / nothing).
+- **`door_interior` traps (t904):** (a) the `breaks` rows are appended to `zs` but `steps` was computed before —
+  every shell with `breaks` stopped a third of the way along its doorway; `steps = len(zs) - 1` after the sort;
+  (b) `top_at` / `wall_rows` / `warp` exist since t904 (a wall cell is one chord of the section: up to 10 mm out of
+  the loft's triangles); (c) a break row within 1 mm of a grid row makes a needle strip across the full width
+  (590 slivers on the Train); (d) `width_at` past the wall's top (`tub_wall_top`) reads the lid's edge and comes
+  out too wide. `in_side_glass_band(band)` is always false with only the two `cabin_levels` — use `band == 0`.
+- The tub's **deck inboard of the lid's edge stays body paint** (it is what the doorway still shows in the last
+  1-2 cm above the door edge): colouring it (or the cabin's skirt, `band < 0`) dark crossed the deck's own faces
+  (100-170 `car_paint/car_trim` pairs per car). Open item P8.
 
 ## 8. Wheels and arches
 
@@ -198,7 +219,8 @@ Cost +94 tris a bar (t874).
 | | sliver | `area / longest² < 0.02` |
 | | double | same 3 corners within `0.0001` m |
 | | overlap (coplanar) | same plane within `0.0003` m, area ≥ `2e-7` m², normals cos ≥ `0.995` |
-| | `--doors`: door glass vs panel | overhang > 0.001 m or body > `DOOR_BODY_GLASS_TOL` |
+| | `--doors`: door glass vs panel | overhang > 0.001 m, body > `DOOR_BODY_GLASS_TOL`, or the pane's bottom line > `DOOR_TOP_TOL` below the panel's bottom |
+| | `--insides`: the surface behind a door panel | trim share < `INSIDE_TRIM_MIN = 0.95`, any body paint or see-through cell (8x6 grid, backface-culled) |
 | `test_build_car.py` | geometry helpers + one built model | 40 checks; 39 ok + the pre-existing non-manifold 12 on car_001 |
 
 ## 13. Where the numbers to change live

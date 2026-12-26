@@ -174,6 +174,14 @@ log). The numbering is the original one: other entries refer to these numbers.
     - **R8 — `nose_warp_z`** (fenders set back in z): `loft(warp_z=…)` must stop disabling the arch cuts first.
     - **P5 remnant** — the table band off the doorways on 12 more cars (t845 list: 4, 34, 26, 85, 59, 36, 22/30, 21,
       41, 63, 69, 28) where `_band_from_profile` refuses.
+    - **P8 — the doorway behind an open door (new, turn 904).** `--doors` is clean and the doorway is now backed by
+      dark trim (`--insides` 0.810 fleet trim). Left: (a) the belt band, the last 1–2 cm where the doorway still
+      shows body paint — the tub's deck and the cabin's skirt's top edge (colouring the skirt dark crossed the deck's
+      faces, 100–170 pairs per car); (b) the `bubble` (046 Stinger 0.67 trim) and `teardrop` (036 Schmidt) cabins,
+      which carry no cabin shell — they need the shell on their own `bubble_section_of`/canopy section; (c) the 3 new
+      `--overlaps` pairs on 026 `car_trim` (the van's interior shell meeting the floor pan's rim at the arch, now that
+      `door_interior` builds the whole doorway); (d) the one-box/cab-box shells' ceiling is still a flat height (they
+      do not take `top_at` yet) and the rear-door leaves (`2L/2R`) have no `--insides` sample of their own.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -1575,3 +1583,30 @@ floor (0.30) — it starts folding glass and chrome (Cop Car 206 px roof, 027 ch
 (T-Rex, Morton, Beamer, Arachnid, Cop Car, Taxi, Medicar, Fire Truck, Tank, Tanker, Train, Truck Cab, Trance-Am,
 Romero) and checked in the model viewer: flat lacquer with the real art (the Taxi's checker, the Medicar's cross,
 the Cop Car's light bar, bumpers, grilles) intact.
+
+## Turn 904 — the doors carry their own frame and the doorway looks into dark trim
+
+- **Date:** 2026-12-25
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `tools/audit/audit_car_models.py`, `assets/models/cars/car_*.glb` (66 rebuilt)
+- **Verified:** carcheck 83 cars 0 flagged (plan 0.9574), `--intersect` 0, `--overlaps` 7 (072 1, 073 1, 074 2, **026 3 new**), `--doubles` 0, `--doors` clean, `--slivers` 20 207 → 21 821, `--insides` 0.810 trim / 237 see-through cells, fleet 573 066 → 590 502 tri / 473 188 → 489 661 vert, `test_build_car.py` 39 ok
+
+**Problem.** The user: "w niektórych modelach dalej jest problem z drzwiami w autach, szyba drzwi nie jest spójna i odstaje, dodatkowo drzwi się nakładają na karoserię, przez co przy ich otwieraniu widać dalej karoserię a chcę żeby było wnętrze modelu." With the cabin's flank band over a doorway still body paint, opening a door left the window frame and the wall behind it standing (the pane swung off its frame). Under the belt the dark interior was a *box* that was cut away whole wherever a doorway crossed a wheel arch (its flat floor ran through the arch-clipped rings, turn 440) — the lower half of those doors was see-through (Benson 035, Minx 013, Shark 018, Ice-Cream Van 027). And the tub's shoulder band over a doorway (its top skin outboard of the lid's edge) was body paint too, so a painted ledge stayed behind the open door.
+
+**Fix.** `build_car.py`:
+- `cabin_material` (`glass_panels` branch): band 0 with |n.x| > 0.5 in a doorway is `DOOR_FIRST + index` — the door's upper frame, so the pane lies on the door and swings with it.
+- a new **cabin interior shell** (`door_interior` over the side doors' z span, clamped to the greenhouse, floor 6 mm over the belt, ceiling `min(roof_rail, cabin's roof at the shell's own width)`, walls following `cabin_wall_x * 0.96` with `wall_rows=3`, `warp=windscreen_warp` so the shell follows the bowed screen, `top_at` following the roof's crown instead of a flat ceiling that poked through the rake: 120 `car_paint/car_trim` pairs on the T-Rex).
+- the three-box tub's interior **box → shell**: `door_interior` over the whole door span with `bottom_at = loft_bottom_at` (the floor follows the arch instead of the box being cut away), `width_at = min(tub_flank, tub_half*tub_top_scale) * 0.92` (inside both the flank and the cabin's skirt), ceiling at the old box's own `lid_min - 0.02` (a per-row dome ceiling rose above the deck between two loft rings: 28 pairs on 018).
+- `tub_material`: the top skin over a doorway outboard of the lid's edge is the **door** (that shoulder band was the painted ledge left behind the open door).
+- `door_interior`: new `top_at`, `wall_rows` and `warp` arguments; `steps = len(zs) - 1` after the `breaks` rows are appended (**bug**: every shell with `breaks` stopped a third of the way along its doorway — the Train, the one-box and cab-box vans/cars were all half-backed); break rows within 1 mm of a grid row dropped (590 needle `car_trim` slivers on the Train).
+- `audit_car_models.py`: `--doors` measures the pane against the panel's own top/bottom line (the panel now carries the frame), and a new **`--insides`** audit samples the doorway on an 8×6 grid, backface-culls like the renderer and reports what stands behind the door (trim / body paint / nothing). `doors_report` also keeps a rear door's `2L/2R` leaves out of the per-door sweep.
+
+**Measured.** A doorway probe over all 174 door panels (the outermost surface behind each panel, 8x6 cells):
+t902 models **trim 0.15 / body paint 0.74 / nothing 0.11**, this turn **trim 0.81 / body paint 0.20 / nothing
+0.07**. The new `--insides` audit (same idea with the renderer's backface culling, 48 cells per door) reports 0.810
+trim, 1 239 cells body paint, 237 see-through, 25 of 174 doors at >= 0.95 trim. Per car, probe trim before -> after:
+T-Rex 057 0.21 -> 0.81, Benson 035 0.42 -> 0.83, A-Type 042 0.28 -> 0.81, Minx 013 0.85 -> 0.98, Shark 018 0.57 ->
+0.93. Still open in `--insides`: the belt band (1 row of 6 - the tub's deck and the cabin's skirt's top edge, both
+body paint; colouring the skirt dark crossed the deck's faces, 100-170 pairs per car) and the `bubble`/`teardrop`
+cabins (046 Stinger 0.67 - they carry no cabin shell). New overlap: 026 `car_trim` 3 pairs, the van's interior shell
+now reaching the floor pan's rim at the arch (it stopped a third of the way along the doorway before).

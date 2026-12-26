@@ -40,27 +40,28 @@ What each check is looking at (thresholds in [04](04-car-rules-and-pitfalls.md) 
 **pre-existing `non-manifold 12`** (since before t831) — that one check fails and the process exits 1; the other 39
 checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 
-## 2. The baseline (turn 889)
+## 2. The baseline (turn 904)
 
 | metric | value |
 | --- | --- |
 | models / specs | 83 / 83 (77 unique sprites) |
 | `carcheck.py` | **83 cars, 0 flagged** — plan mean **0.9574**, min 0.9048 (SWAT Van 52), max 0.9887 (Eddy 14) |
 | `audit_car_models.py` overhangs | **0/83** |
-| `--doors` | clean |
+| `--doors` | clean (since t904 the panel carries its window frame, so the check compares the pane with the panel's own top/bottom line) |
+| `--insides` | **0.810 trim** average over 174 doors, 1 239 cells body paint, 237 see-through, 25/174 doors at >= 0.95 trim (t904; new audit) |
 | `--intersect` | **0 pairs** |
-| `--overlaps` | **4 pairs** (19 before t900, 45 at t888, 131 before that, 373 at t884) |
-| `--slivers` | **20 207** (20 055 at t900, 20 426 at t889, 20 516 at t888; +152 from the t902 full-rake screens) |
+| `--overlaps` | **7 pairs** (072 1, 073 1, 074 2 + **026 3** from t904; 4 at t902, 19 at t900, 45 at t888) |
+| `--slivers` | **21 821** (20 207 at t902, 20 055 at t900, 20 426 at t889; +1 614 from the t904 interior shells) |
 | `--doubles` | **0** |
 | `test_build_car.py` | 39 ok + pre-existing non-manifold 12 on car_001 |
-| fleet triangles / vertices | **573 066 / 473 188** (t902; 564 918 / 468 885 at t900) |
+| fleet triangles / vertices | **590 502 / 489 661** (t904; 573 066 / 473 188 at t902; 564 918 / 468 885 at t900) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
 | doors in 3D | `door_art` in 68 specs; 67 of 83 models rebuilt for the measured doorways (t814) |
 | lid relief | three-box tub lid, one-box box, three-box roof (t853/t857) |
 | 1940s front | `wing_top_section` anatomy on the pontoon/finned cars + Medicar (t831), Cop Car without fins (t831) |
-| interior shells | tractor 63/64, tank 54 (t836) |
+| interior shells | tractor 63/64, tank 54 (t836); three-box cabin + tub shell behind every doorway (t904), every `door_interior` shell now spans its whole doorway (the `steps` bug fixed, t904) |
 
 Remaining 4 overlaps (t900): 072 1, 073 1, 074 2 (`car_paint`, the wrecks). Closed in t900: 047 13 and 040 2
 (`car_glass`) — the measured screen arc reshaped the cabin's front rings and the pane's own corner cells no longer
