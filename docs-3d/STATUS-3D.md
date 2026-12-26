@@ -3137,3 +3137,45 @@ Built on the peer's uncommitted `windscreen_band.glass_rows` rule (t945) the hun
 sprite measured no pane rows (011, 069, 086 are driven by their rows; 069 / 086 models in the tree are the peer's
 and were left alone). Still open: the rear screen on the one-box bodies (`rw_t0 = 1 - tail_rake * 0.80` — moving it
 to the roof edge changed no model: their rear panes come from the glass-panel builder, not this rule).
+
+## Turn 959 — the police helmet wears the artwork's amber goggles and badge, the vest its two reflective stripes, and SWAT gets its look
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `port/3D/ped_looks.hpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `tools/models/modelsheet.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** builds 0/1/2: **34 404 faces** (34 224; +180 = goggles 50 + badge 14 + 2 stripes 116), `modelsheet.py --ped-outfit 188`: **15 828 tri** (15 472), **29 mats** (26), 0 degenerate, inv 4 (unchanged), open 696 (632, the lens borders), `ped_helmet_visor` 98 tri, `ped_helmet_badge` 26, `ped_vest_stripe` 232; hidden run (test folder, API 4628, `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTDIST=0.35`, `REG2_3D_NOPOST=1` sharp shots): `[testped] remap 0 blue police: outfit 0x800000bc …`, `[testped] remap -1 swat: outfit 0x800000bc shirt 0.08 0.14 0.21 …`, `[testped] remap 4 army: outfit 0xb4`, `[models3d] 149 models, 794174 triangles, 0 failed`; screenshots: the amber goggle band wraps the front of the helmet (±74.5°), the pale shield badge sits above it, two silver stripes cross the vest belly below the pouches, gloves on the hands; army keeps dark sampled goggles and tone-on-tone stripes
+
+**Problem.** Turn 957 gave the blue police the concept art's palette, but the artwork's cop (ConceptArt-GTA2-Sketch-Cop1/2/3,
+the SWAT3 close-up, the Police Chase and ElectroGun renders) is as much **shape and detail**: the amber goggle band across
+the head, the shield badge on the helmet front, the two pale reflective bands on the hi-vis vest, gloves. The model's
+helmet was a plain pot and the vest plain amber. And the game's SWAT peds (`Police_38.cpp SpawnSWAT` sets
+`set_remap(-1)` on the cop body) fell through `PortPedLooks::Of(316, -1)` to an empty look — no vest, no helmet, a plain
+long-sleeved shirt.
+
+**Fix.**
+- `build_ped.py`: `helmet()` lifts its dome (`HELMET_EDGE`, `HELMET_TOP`, `HELMET_ROWS`, `helmet_section`,
+  `helmet_point_y`) to module level; new `helmet_lens()` lays a lens on that dome (edges on the surface, middle proud) —
+  `ped_helmet_visor`: ±1.30 rad around the front, y 0.0150–0.0215 above the head joint, 1.0 mm proud + 0.9 mm crown,
+  25 stations; `ped_helmet_badge`: ±0.15 rad, y 0.0250–0.0310, 0.5 + 0.8 mm, 7 stations. New `vest_front_stripe()`
+  (front sweep of the vest's own ellipse, like `vest_band` mirrored): two bands, ±1.05 rad, half height 1.2 mm,
+  1.0 mm proud, centres `waist − 0.0141` and `waist − 0.0103` — placed in the strip between the belt top and the
+  magazine pouches (the pouches stand 8.6 mm proud and hide the vest ~5 mm under them: the first placement at
+  `waist − 0.0125 / −0.0065` only showed the lower band).
+- `ped_looks.hpp` / `frame3d.cpp` / `models3d_draw.{hpp,cpp}`: ped colours go from 9 to **11** slots — slot 9 `goggles`
+  and slot 10 `trim` (badge + stripes), derived on a sampled look as gear (dark) and the vest tone (so the pale bands
+  show only on the authored palettes); `PedSlot` checks `ped_helmet_visor` / `ped_helmet_badge` / `ped_vest_stripe`
+  before the broad `ped_helmet` / `ped_vest` names; mute cases 9/10 (0.78) like the gear; the visor gets a glassy
+  highlight (spec 0.40, shininess 96) and the badge a metallic one (0.45 / 72). `kPoliceColours` gains amber goggles
+  (0.86 0.68 0.22) and pale silver trim (0.82 0.84 0.82).
+- `ped_looks.hpp`: new `kSwatColours` (navy-black uniform, tan-amber vest #A87A33, dark goggles, from SWAT2/SWAT3) and
+  `Of(316, -1)` = `{"swat", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves, kSwatColours}`; the blue
+  police look gains `kPedGloves` (outfit 0xb4 → 0xbc).
+- `modelsheet.py` MATERIAL_COLOURS stand-ins for the three new materials (previews pick them up via the existing
+  `ped_helmet` / `ped_vest` substring filters).
+
+**Measured.** Faces per build 34 224 → **34 404** (+180); with outfit 0xbc: 15 472 → 15 828 tri, 26 → 29 materials,
+degenerate 0, inv 4 (unchanged), open 632 → 696. Blue police outfit 0xb4 → **0x800000bc** (gloves + authored colours),
+SWAT remap -1: outfit 0 → **0x800000bc** with `shirt 0.08 0.14 0.21 … vest 0.66 0.48 0.20`; army remap 4 outfit
+0xb4 unchanged (sampled helmet, gear-dark goggles, vest-tone stripes). Hidden game 149 models / 794 174 tris / 0 failed.
+Still open: the chest star of the SWAT2 art, a `POLICE` text strip on the helmet, and gang palettes from the portraits
+(Zaibatsu, Russian, Yakuza, Redneck, Scientist, Hare Krishna).

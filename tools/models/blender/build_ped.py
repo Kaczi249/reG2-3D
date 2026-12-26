@@ -40,7 +40,8 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
             ["ped_seam_f%d" % i for i in range(8)] + \
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
-             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember", "ped_pupil",
+             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_helmet_visor", "ped_helmet_badge",
+             "ped_vest_stripe", "ped_cig", "ped_ember", "ped_pupil",
              "ped_jacket", "ped_sleeve_jacket", "ped_sleeve_rolled", "ped_zip", "ped_collar", "ped_collar_crew",
              "ped_placket", "ped_button", "ped_watch", "ped_watch_face", "ped_mannequin",
              "ped_mannequin_eye", "ped_mannequin_iris", "ped_mannequin_brow", "ped_mannequin_lip",
@@ -67,6 +68,7 @@ WATCH_FACE = MATERIALS.index("ped_watch_face")
 VEST = MATERIALS.index("ped_vest")
 VEST_POUCH = MATERIALS.index("ped_vest_pouch")
 VEST_STRAP = MATERIALS.index("ped_vest_strap")
+VEST_STRIPE = MATERIALS.index("ped_vest_stripe")
 BELT = MATERIALS.index("ped_belt")
 POUCH = MATERIALS.index("ped_pouch")
 HOLSTER = MATERIALS.index("ped_holster")
@@ -101,6 +103,9 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_shoes_boot": (0.09, 0.09, 0.10),
                  "ped_pants_pocket": (0.17, 0.18, 0.20),
                  "ped_helmet": (0.13, 0.15, 0.18),
+                 "ped_helmet_visor": (0.86, 0.66, 0.18),
+                 "ped_helmet_badge": (0.80, 0.78, 0.70),
+                 "ped_vest_stripe": (0.80, 0.82, 0.84),
                  "ped_cig": (0.86, 0.85, 0.80),
                  "ped_ember": (0.95, 0.42, 0.10),
                  "ped_jacket": (0.115, 0.120, 0.130),
@@ -198,6 +203,7 @@ MATERIAL_PBR = {
     "ped_jacket": (0.0, 0.38), "ped_holster": (0.0, 0.38),
     "ped_shoes": (0.0, 0.42), "ped_shoes_boot": (0.0, 0.42), "ped_shoes_low": (0.0, 0.42),
     "ped_buckle": (0.85, 0.24), "ped_zip": (0.82, 0.26), "ped_watch_face": (0.80, 0.20),
+    "ped_helmet_visor": (0.15, 0.14), "ped_helmet_badge": (0.80, 0.30),
     "ped_watch": (0.0, 0.30), "ped_button": (0.55, 0.35),
     "ped_mannequin": (0.0, 0.42),
     "ped_mannequin_eye": (0.0, 0.14), "ped_mannequin_iris": (0.0, 0.14),
@@ -1819,19 +1825,50 @@ for _fi, _shape in enumerate(FACE_SHAPES):
 # A steel-pot helmet: a dome from above the brows round the temples and the nape to the crown, standing further off
 # the head than any hair, with a turned rim flaring at its edge and a short peak over the brow. Its own material
 # (ped_helmet) is the look's layer — the renderer draws it only for the looks that wear one and then leaves the hair
-# styles out (models3d_draw.cpp, kPedHelmet) — and its colour is the vest's slot, the shirt in dark leather.
+# styles out (models3d_draw.cpp, kPedHelmet) — and its colour is the helmet slot (8: the shirt in dark leather on
+# a sampled look, the uniform's navy on the blue police).
+HELMET_EDGE = hairline(0.0128, 0.0052, -0.0030, -0.0110, front_a=0.50, temple_a=0.95, side_a=1.45)
+HELMET_TOP = 0.0392
+# (t along the dome, section scale, metres off the skull): t < 0 is the rim lip below the edge. A pot helmet is
+# widest at the rim and rolls in over the crown.
+# Turn 889: the flare was a sun hat's. The rim row stood 11 mm proud of the skull at the sides (1.230) and the
+# peak added 14 mm in front, with its 4.2 mm y-drop pulling the front rim down to 7.0 mm above the head joint —
+# below the brow (8.8) — so the brows vanished and the profile read as a duckbill. The flare is now 1.18-1.20
+# (8.5 mm proud at the sides), the peak is 3.6 mm with no drop, and the front rim sits at 11.15 mm (2.4 mm
+# above the brow strip's top).
+HELMET_ROWS = ((-0.22, 1.180, 0.0032), (-0.06, 1.200, 0.0040), (0.08, 1.185, 0.0028),
+               (0.28, 1.180, 0.0022), (0.52, 1.200, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018))
+
+
+def helmet_section(t):
+    """The dome's (section scale, metres off the skull) at dome parameter t, interpolated between HELMET_ROWS."""
+    rows = HELMET_ROWS
+    if t <= rows[0][0]:
+        return rows[0][1], rows[0][2]
+    for r0, r1 in zip(rows, rows[1:]):
+        if t <= r1[0]:
+            k = (t - r0[0]) / (r1[0] - r0[0])
+            return r0[1] + (r1[1] - r0[1]) * k, r0[2] + (r1[2] - r0[2]) * k
+    return rows[-1][1], rows[-1][2]
+
+
+def helmet_point_y(a, y, lift=0.0):
+    """A point `lift` off the dome at ring angle a (0 = front) and height y above the head joint: a horizontal ring,
+    unlike the dome's own rows which follow the rim line. A detail laid on the pot (the goggles, the badge) quotes
+    this so it follows the surface the helmet is built from."""
+    edge = HELMET_EDGE(a)
+    t = (y - edge) / (HELMET_TOP - edge)
+    kk, out = helmet_section(t)
+    hx, hz, zc = skull_at_widest(y)
+    peak = 0.0036 * max(0.0, math.cos(a)) ** 5 * max(0.0, 1.0 - t * 2.5)
+    return Vector((math.sin(a) * (hx * kk + out + lift), h0 + y,
+                   zc - math.cos(a) * (hz * kk + out + lift) - peak))
+
+
 def helmet(material, sides=24):
-    edge = hairline(0.0128, 0.0052, -0.0030, -0.0110, front_a=0.50, temple_a=0.95, side_a=1.45)
-    top = 0.0392
-    # (t along the dome, section scale, metres off the skull): t < 0 is the rim lip below the edge. A pot helmet is
-    # widest at the rim and rolls in over the crown.
-    # Turn 889: the flare was a sun hat's. The rim row stood 11 mm proud of the skull at the sides (1.230) and the
-    # peak added 14 mm in front, with its 4.2 mm y-drop pulling the front rim down to 7.0 mm above the head joint —
-    # below the brow (8.8) — so the brows vanished and the profile read as a duckbill. The flare is now 1.18-1.20
-    # (8.5 mm proud at the sides), the peak is 3.6 mm with no drop, and the front rim sits at 11.15 mm (2.4 mm
-    # above the brow strip's top).
-    rows = ((-0.22, 1.180, 0.0032), (-0.06, 1.200, 0.0040), (0.08, 1.185, 0.0028),
-            (0.28, 1.180, 0.0022), (0.52, 1.200, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018))
+    edge = HELMET_EDGE
+    top = HELMET_TOP
+    rows = HELMET_ROWS
     ring_vs, ring_pts = [], []
     for t, kk, out in rows:
         pts = []
@@ -1873,6 +1910,35 @@ def helmet(material, sides=24):
 
 
 helmet(MATERIALS.index("ped_helmet"))
+
+HELMET_VISOR = MATERIALS.index("ped_helmet_visor")
+HELMET_BADGE = MATERIALS.index("ped_helmet_badge")
+
+
+def helmet_lens(material, a0, a1, y0, y1, lift, bulge, stations):
+    """A lens laid across the front of the dome between angles a0..a1 and heights y0..y1: its top and bottom edges
+    sit on the surface and its middle stands `lift` proud with a crown `bulge` (the goggles band, the badge)."""
+    ym = (y0 + y1) * 0.5
+    rows = []
+    for i in range(stations):
+        a = a0 + (a1 - a0) * i / (stations - 1)
+        rows.append([vert(helmet_point_y(a, y0, 0.0002), "Head"),
+                     vert(helmet_point_y(a, ym, lift + bulge), "Head"),
+                     vert(helmet_point_y(a, y1, 0.0002), "Head")])
+    for i in range(stations - 1):
+        a_mid = a0 + (a1 - a0) * (i + 0.5) / (stations - 1)
+        n = Vector((math.sin(a_mid), 0.0, -math.cos(a_mid)))
+        face([rows[i][0], rows[i][1], rows[i + 1][1], rows[i + 1][0]], material, n)
+        face([rows[i][1], rows[i][2], rows[i + 1][2], rows[i + 1][1]], material, n)
+    for ring, a, sign in ((rows[0], a0, -1.0), (rows[-1], a1, 1.0)):
+        face([ring[0], ring[1], ring[2]], material, Vector((math.cos(a), 0.0, math.sin(a))) * sign)
+
+
+# The goggles band and the shield badge of the police helmet (ConceptArt-GTA2-Sketch-Cop1/2/3, the SWAT3 close-up,
+# the Police Chase and ElectroGun renders): a wide amber visor across the front of the dome just over the rim, and
+# the small badge on the forehead above it. The band wraps 74 degrees either side of the front, the badge spans 9 mm.
+helmet_lens(HELMET_VISOR, -1.30, 1.30, 0.0150, 0.0215, 0.0010, 0.0009, 25)
+helmet_lens(HELMET_BADGE, -0.15, 0.15, 0.0250, 0.0310, 0.0005, 0.0008, 7)
 
 # The belt: a band at the waistband, and only just proud of the shirt above it and the trousers below it. Its buckle
 # is the one piece of brass on the figure. The belt itself is the gear colour, not the hair's (the belt used to be
@@ -2704,6 +2770,39 @@ def vest_band(wy, half_w, half_h, out, inn, stations=9):
 # highest just under the vest's chest edge.
 for wy in (0.242 * height_scale, 0.258 * height_scale, 0.274 * height_scale):
     vest_band(wy, 0.022 * girth, 0.0045, 0.0024, -0.0016)
+
+
+def vest_front_stripe(wy, half_ang, half_h, out, inn, stations=15):
+    """A reflective stripe across the front of the vest, curved to the vest's own ellipse: two pale bands low on the
+    belly, below the magazine pouches, the hi-vis vest of the Police Chase and ElectroGun renders."""
+    hx = (torso_section(wy)[0] + VEST_SLACK) * girth
+    hz = (torso_section(wy)[1] + VEST_SLACK) * girth
+    cols = []
+    for i in range(stations):
+        a = -half_ang + 2.0 * half_ang * i / (stations - 1.0)
+        px_, pz_ = math.sin(a) * hx, -math.cos(a) * hz
+        n = Vector((math.sin(a) / hx, 0.0, -math.cos(a) / hz)).normalized()
+        ring = [vert(Vector((px_ + n.x * off, wy + dy, pz_ + n.z * off)), torso_weights(wy))
+                for dy, off in ((half_h, out), (half_h, inn), (-half_h, inn), (-half_h, out))]
+        cols.append((ring, n))
+    for i in range(stations - 1):
+        c0, n0 = cols[i]
+        c1, n1 = cols[i + 1]
+        n = (n0 + n1) * 0.5
+        face([c0[0], c0[3], c1[3], c1[0]], VEST_STRIPE, n)
+        face([c0[0], c0[1], c1[1], c1[0]], VEST_STRIPE, Vector((0.0, 1.0, 0.0)))
+        face([c0[3], c1[3], c1[2], c0[2]], VEST_STRIPE, Vector((0.0, -1.0, 0.0)))
+        face([c0[1], c0[2], c1[2], c1[1]], VEST_STRIPE, -n)
+    for ring, n, sign in ((cols[0][0], cols[0][1], 1.0), (cols[-1][0], cols[-1][1], -1.0)):
+        face([ring[0], ring[1], ring[2], ring[3]], VEST_STRIPE, Vector((n.z, 0.0, -n.x)) * sign)
+
+
+# The two pale reflective bands of the hi-vis vest (ConceptArts-GTA2-Render-PoliceChase, Render-ElectroGun): low on the
+# belly between the hem and the magazine pouches, 60 degrees either side of the front. The pouches stand 8.6 mm proud
+# and hide the vest ~5 mm under them, so both stripes sit in the strip the belt leaves open: 1.7 mm above the belt
+# top, 1.4 mm of amber between them, the upper one 6 mm below the pouch bottoms.
+for wy in (waist - 0.0141, waist - 0.0103):
+    vest_front_stripe(wy, 1.05, 0.0012, 0.0010, -0.0025)
 
 # ---- the duty belt, its pouches and the holster ------------------------------------------------------------------
 _belt_hx, _belt_hz = pants_section(pelvis[1] + 0.017)

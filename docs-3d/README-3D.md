@@ -1720,6 +1720,9 @@ deforming body) and is not shipped; the GLBs are `build_ped.py`'s layered body:
 | `ped_shoes_low` / `ped_shoes_boot` | no `kPedBoots` / `kPedBoots` (boot laces are in `ped_shoes_boot`) | `shoes` |
 | `ped_pants_pocket` | `kPedCargoPants` (bellows pocket + flap) | `pants` |
 | `ped_helmet` | `kPedHelmet` (and it hides `ped_hair_0..8`) | `helmet` (slot 8: a sampled look derives it as the shirt × 0.45; the police palette gives it the uniform's navy) |
+| `ped_helmet_visor` | `kPedHelmet` (the goggle band across the dome front, turn 959) | `goggles` (slot 9: the gear colour on a sampled look, the artwork's amber on the police/SWAT) |
+| `ped_helmet_badge` | `kPedHelmet` (the shield badge above the goggles, turn 959) | `trim` (slot 10) |
+| `ped_vest_stripe` | `kPedVest` (two reflective bands low on the vest front, turn 959) | `trim` (slot 10: the vest's own tone on a sampled look, pale silver on the police/SWAT) |
 | `ped_cig`, `ped_ember` | `Instance::mSmoke > 0.01` (a smoking body, turn 451) | fixed: white paper, orange ember |
 | `ped_mannequin` | `kPedMannequin` (the NEKKID cheat's look, remap 26): the base character body, drawn **alone** — the bit hides every other ped part | fixed: the neutral plastic of the file (no colour slot) |
 | `ped_mannequin_eye` / `_iris` / `_brow` / `_lip` | `kPedMannequin` (same `has("ped_mannequin")` match): the base body's own face detail — eyeballs, irises+pupils, brows+lashes, lips+nostrils+mouth seam | fixed: their own shades in the file (no colour slot) |
@@ -1730,11 +1733,14 @@ render (`docs-3d/reference/hero-leather-jacket.png`, `hero-leather-render.png`, 
 kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` (black leather
 jacket zipped to the chest and open in a V over the white T-shirt, sleeves rolled below the elbow, dark cargo
 trousers, duty belt with pouches and drop-leg holster, black boots, watch on the left wrist; palette
-`kPlayerColours`), blue police (block 316, look 0 — the one the game sets for every officer) = duty belt, boots, vest,
-helmet with the concept art's palette `kPoliceColours` (turn 957: navy uniform and helmet, golden amber
-high-visibility vest #D9A136, black boots, brown leather belt/pouches/holster; the artwork's cop — ConceptArt
-Sketch-Cop1/2/3, the Police Chase and ElectroGun renders), green/red/yellow police (looks 1..3) and army (4) = duty
-belt, boots, vest, helmet on the sampled sprite palette, "short sleeve" looks = short
+`kPlayerColours`), blue police (block 316, look 0 — the one the game sets for every officer) = duty belt, boots,
+vest, helmet, gloves with the concept art's palette `kPoliceColours` (turns 957-959: navy uniform and helmet, golden
+amber high-visibility vest #D9A136 with two pale reflective bands, amber goggles and a pale badge on the helmet, black
+boots, brown leather belt/pouches/holster/gloves; the artwork's cop — ConceptArt Sketch-Cop1/2/3, the Police Chase and
+ElectroGun renders), SWAT (block 316, look -1: `Police_38.cpp SpawnSWAT` sets remap -1 on every SWAT ped) = the same
+outfit with `kSwatColours` (navy-black uniform, tan-amber vest #A87A33, the SWAT2 / SWAT3 concept art), green/red/yellow
+police (looks 1..3) and army (4) = duty belt, boots, vest, helmet on the sampled sprite palette (their goggles come out
+the gear's dark and the vest stripes tone-on-tone), "short sleeve" looks = short
 sleeve (with the crew neck and without the placket/buttons), and the civilian jacket looks — zaibatsu (8), russian
 (10), yakuza (13), mugger (17) = `kPedJacket | kPedBoots` (long jacket sleeves), redneck (5, 6), fireman (14, duty
 belt), medic (16) and prison uniform (22) = boots. The **NEKKID cheat** (`Source/Char_Pool.cpp`: dummy peds spawn with
@@ -1746,8 +1752,12 @@ brows, lips (its own `ped_mannequin_eye/iris/brow/lip` shades) and built-in bare
 ped part.
 `REG2_3D_TESTPED=26` previews it on the test stand. Colours of the other looks are sampled by `ReadPedLook` from frame
 0 of the sprite **of its own block** (not sprite 0 of the type); when the sleeve band is pure skin, the sleeve gets
-the skin colour (`kPedBareArms`). The helmet is the steel-pot dome the model carries (turn 422) — a helmet hides the
-hair styles (their shells would come out through the dome), the brows stay. Preview of one solid without the game:
+the skin colour (`kPedBareArms`). The eleven colour slots are shirt, pants, skin, hair, shoes, sleeve, vest, gear,
+helmet, goggles, trim (`Instance::mColours[11][3]`); the last five are derived from the six sampled ones unless the
+look has a palette of its own. The helmet is the steel-pot dome the model carries (turn 422) — a helmet hides the
+hair styles (their shells would come out through the dome), the brows stay; turn 959 adds the goggle band across the
+front of the dome (`helmet_lens`) and the shield badge above it, and two reflective stripes across the vest front
+(`vest_front_stripe`). Preview of one solid without the game:
 `tools/models/render_model.py assets/models/peds/ped_158.glb`, and in the game
 `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=<remap>` (`TESTMODEL` picks by addons index, the index
 of `ped_316.glb` is 93; `TESTPEDMODEL` picks the ped model by its number; `REG2_3D_TESTHAIR/TESTBEARD/TESTFACE` pick

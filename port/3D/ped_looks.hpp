@@ -26,7 +26,7 @@ struct Look
 // leather jacket over a white T-shirt, dark cargo trousers, brown-black duty belt, black combat boots, dark buzzed
 // hair). The sprite has six colours and draws him in a black T-shirt with bare arms; the reference is the look the
 // model is meant to wear.
-const float kPlayerColours[9][3] = {
+const float kPlayerColours[11][3] = {
     {0.86f, 0.84f, 0.79f},    // shirt, the off-white T-shirt (#DBD6C9)
     {0.16f, 0.17f, 0.19f},    // cargo pants (#292B31)
     {0.78f, 0.62f, 0.48f},    // skin (#C69E7B)
@@ -36,6 +36,8 @@ const float kPlayerColours[9][3] = {
     {0.115f, 0.120f, 0.135f}, // outerwear, the jacket's own leather (#1D1F22)
     {0.10f, 0.085f, 0.07f},   // gear: belt, pouches, holster, watch strap
     {0.09f, 0.09f, 0.10f},    // helmet (the player wears none; the slot is the cop's and the army's)
+    {0.09f, 0.09f, 0.10f},    // goggles (the helmet's visor band)
+    {0.10f, 0.085f, 0.07f},   // trim: the badge and the vest's reflective stripes
 };
 
 // The blue police, from the concept art and the renders (ConceptArt-GTA2-Sketch-Cop1/2/3, the SWAT close-up, the
@@ -43,7 +45,7 @@ const float kPlayerColours[9][3] = {
 // it (#D9A136), black boots, dark brown leather for the belt, pouches and holster. The sprite's own palette paints
 // the whole cop one flat teal (shirt, trousers, boots and helmet #24576B..#0F4D63, the vest the shirt darkened 0.45)
 // — colours the top-down art needs to read on a dark street, not the amber the artwork wears.
-const float kPoliceColours[9][3] = {
+const float kPoliceColours[11][3] = {
     {0.106f, 0.235f, 0.325f}, // shirt, the navy uniform jacket (#1B3C53)
     {0.145f, 0.220f, 0.300f}, // trousers, slate navy (#25384D)
     {0.91f, 0.59f, 0.40f},    // skin (the cop sprite's own)
@@ -53,6 +55,25 @@ const float kPoliceColours[9][3] = {
     {0.85f, 0.63f, 0.21f},    // vest, the amber high-visibility vest (#D9A136)
     {0.20f, 0.135f, 0.085f},  // gear: belt, pouches, holster, brown leather (#332217)
     {0.085f, 0.195f, 0.29f},  // helmet, the navy of the uniform a shade darker (#16324A)
+    {0.86f, 0.68f, 0.22f},    // goggles, the amber lens of the concept art (#DBAE38)
+    {0.82f, 0.84f, 0.82f},    // trim: the badge and the vest's reflective stripes, pale silver (#D1D6D1)
+};
+
+// The SWAT of the artwork (ConceptArts-GTA2-Sketch-SWAT2, the SWAT3 close-up): the navy-black uniform and helmet, the
+// tan-amber vest (#A87A33 — darker and browner than the street cop's golden one), dark goggles, black boots, brown
+// gear. SWAT peds are the cop body with remap -1 (Police_38.cpp SpawnSWAT), which had no look at all before turn 959.
+const float kSwatColours[11][3] = {
+    {0.075f, 0.145f, 0.21f},  // shirt, the SWAT navy-black
+    {0.10f, 0.15f, 0.21f},    // trousers
+    {0.91f, 0.59f, 0.40f},    // skin
+    {0.06f, 0.10f, 0.15f},    // hair (under the helmet)
+    {0.04f, 0.045f, 0.055f},  // boots, black
+    {0.075f, 0.145f, 0.21f},  // sleeve
+    {0.66f, 0.48f, 0.20f},    // vest, the artwork's tan amber (#A87A33)
+    {0.16f, 0.11f, 0.07f},    // gear: belt, pouches, holster, gloves, brown leather
+    {0.06f, 0.12f, 0.18f},    // helmet
+    {0.86f, 0.66f, 0.20f},    // goggles
+    {0.80f, 0.82f, 0.80f},    // trim: badge and reflective stripes
 };
 
 inline Look Of(int blockBase, int remap)
@@ -81,12 +102,15 @@ inline Look Of(int blockBase, int remap)
     }
     if (blockBase == 316)
     {
-        // The cop body: 0..3 are the four police palettes and 4 the army.
+        // The cop body: 0..3 are the four police palettes, 4 the army, and -1 the SWAT (Police_38.cpp SpawnSWAT sets
+        // it on every SWAT ped and the pFBI/blue cops take 0).
         switch (remap)
         {
+        case -1:
+            return {"swat", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves, kSwatColours};
         case 0:
             // The officers the game spawns (Police.cpp, Police_38.cpp: ped_remap_blue_police) wear the artwork's look.
-            return {"blue police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, kPoliceColours};
+            return {"blue police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves, kPoliceColours};
         case 1:
             return {"green police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, nullptr};
         case 2:

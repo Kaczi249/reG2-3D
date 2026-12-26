@@ -1088,6 +1088,16 @@ int PedSlot(const char* pName)
     {
         return -1;
     }
+    // The helmet's goggles (slot 9) and its badge, and the vest's reflective stripes (slot 10, the trim): the
+    // artwork's amber lens and pale silver bands. Checked before the broad ped_helmet / ped_vest names below.
+    if (strstr(pName, "ped_helmet_visor") != nullptr)
+    {
+        return 9;
+    }
+    if (strstr(pName, "ped_helmet_badge") != nullptr || strstr(pName, "ped_vest_stripe") != nullptr)
+    {
+        return 10;
+    }
     // The helmet has its own slot (8): the sprite's palette has no helmet slot, so a sampled look derives it as the
     // shirt in dark leather, while the authored palettes (the police of the concept art) give it the navy of the
     // uniform — not the amber of the vest.
@@ -1294,6 +1304,18 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
         if (has("ped_mannequin"))
         {
             look.mSpec = 0.30f;
+            look.mShininess = 72.0f;
+        }
+        // The helmet's goggle lens is glassy and the badge is metal: a tighter, stronger highlight than the matte
+        // cloth default (turn 959).
+        if (has("ped_helmet_visor"))
+        {
+            look.mSpec = 0.40f;
+            look.mShininess = 96.0f;
+        }
+        else if (has("ped_helmet_badge"))
+        {
+            look.mSpec = 0.45f;
             look.mShininess = 72.0f;
         }
     }
@@ -2091,14 +2113,14 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     sInstances.push_back(instance);
 }
 
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3])
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3])
 {
     Add(model, x, y, z, scale, angle);
     sInstances.back().mHasColours = true;
     memcpy(sInstances.back().mColours, colours, sizeof(sInstances.back().mColours));
 }
 
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
             float walkPhase, float walkSwing)
 {
     AddPed(model, x, y, z, scale, angle, colours);
@@ -2106,7 +2128,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mWalkSwing = walkSwing;
 }
 
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
             float walkPhase, float walkSwing, float jump, float vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
             int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource,
@@ -2142,7 +2164,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mWeaponModel = weaponModel;
 }
 
-void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
+void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
                  float fall, unsigned int outfit, int dir, int pose)
 {
     AddPed(model, x, y, z, scale, angle, colours);
@@ -2159,7 +2181,7 @@ void AddObject(int model, float x, float y, float z, float scale, float angle, c
     Add(model, x, y, z, scale, angle);
     sInstances.back().mGlow = glow < 0.0f ? 0.0f : (glow > 1.0f ? 1.0f : glow);
     sInstances.back().mHasColours = true;
-    for (int i = 0; i < 9; i++)
+    for (int i = 0; i < 11; i++)
     {
         for (int c = 0; c < 3; c++)
         {
@@ -11009,6 +11031,11 @@ void Draw(const GLFuncs& gl)
                         case 6: // vest, already a dark leather of the render's own palette
                         case 8: // helmet: the shirt at 0.45 of a sampled look, the uniform's navy on the authored police
                             mute = 0.75f;
+                            lift = 1.00f;
+                            break;
+                        case 9:  // goggles: the gear colour on a sampled look, the artwork's amber on the police
+                        case 10: // trim: the badge and the vest's stripes
+                            mute = 0.78f;
                             lift = 1.00f;
                             break;
                         case 7: // gear: belt, pouches, holster, gloves

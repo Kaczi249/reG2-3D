@@ -36,16 +36,17 @@ enum PedOutfitBits
 };
 
 // One model placed in the level: a loaded model index, a position in cells, a scale and a facing angle in radians.
-// A pedestrian also carries the nine colours its materials take, in the order shirt, pants, skin, hair, shoes,
-// sleeve, vest, gear (belt, pouches, holster, gloves), helmet: the first six are read from the very sprite the game
-// would have drawn, the last three derived from them (or the look's own), and every body on screen keeps its own.
+// A pedestrian also carries the eleven colours its materials take, in the order shirt, pants, skin, hair, shoes,
+// sleeve, vest, gear (belt, pouches, holster, gloves), helmet, goggles, trim (badge, reflective stripes): the first
+// six are read from the very sprite the game would have drawn, the rest derived from them (or the look's own), and
+// every body on screen keeps its own.
 struct Instance
 {
     int mModel;
     float mX, mY, mZ;
     float mScale;
     float mAngle;
-    float mColours[9][3];
+    float mColours[11][3];
     bool mHasColours;
     // Which garment layers the body wears (PedOutfitBits): 0 is a plain long-sleeved body in low shoes and a belt.
     unsigned int mOutfit;
@@ -276,7 +277,7 @@ struct PedShadow
     float mX, mY, mZ;
     float mScale;
     float mAngle;
-    float mColours[9][3];
+    float mColours[11][3];
     float mPhase;
     float mSwing;
     float mRun;
@@ -303,14 +304,14 @@ void Clear();
 // `alwaysDrawn` keeps a static piece of the level (a map decor model placed from the pool, not from the game's own
 // drawing hook) outside the body-sprite drawing range: it stays drawn at any distance instead of fading at 10 cells.
 void Add(int model, float x, float y, float z, float scale, float angle, bool alwaysDrawn = false);
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3]);
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3]);
 // The same, with the walking cycle: `phase` in radians, `swing` 0 (standing) to 1 (a full stride), `walkRun` 0 (a
 // walk) to 1 (a run) — the caller takes both from the body's speed.
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
             float walkPhase, float walkSwing);
 // The same, in the air: `jump` 0 on the road, otherwise 0..1 through the game's own jump frames; `vault` is how far
 // that jump is the one over a vehicle (0 the plain jump .. 1 the vault).
-void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
             float walkPhase, float walkSwing, float jump, float vault, float weapon = 0.0f, float attack = 0.0f,
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
             unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
@@ -324,7 +325,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 bool PedMuzzle(const void* pSource, float out[3]);
 // The same body, lying on the ground: killed, knocked down or on its way down. `dir` 0 falls forward (on its face)
 // and 1 backwards (on its back); `pose` 0 is the symmetric sprawl and 1 the twisted lying pose of the sprite.
-void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
+void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
                  float fall = 1.0f, unsigned int outfit = 0u, int dir = 0, int pose = 0);
 // An authored object (the phone booth): four colours read from the sprite it stands in for — the frame takes the
 // phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.

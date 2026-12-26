@@ -59,6 +59,9 @@ MATERIAL_COLOURS = {
     "ped_beard_4": (0.47, 0.35, 0.26),   # the stubble's own mix (models3d_draw.cpp: 0.60 skin + 0.26 hair)
     "ped_seam": (0.16, 0.11, 0.08),
     "ped_helmet": (0.13, 0.15, 0.18),
+    "ped_helmet_visor": (0.86, 0.66, 0.18),
+    "ped_helmet_badge": (0.80, 0.78, 0.70),
+    "ped_vest_stripe": (0.80, 0.82, 0.84),
     "ped_cig": (0.86, 0.85, 0.80),
     "ped_ember": (0.95, 0.42, 0.10),
     "ped_iris": (0.14, 0.10, 0.07),
