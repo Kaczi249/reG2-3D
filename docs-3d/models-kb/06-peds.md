@@ -12,7 +12,7 @@ Files:
 | `assets/specs/peds/ped_spec.json` | rest pose, bones, parents, builds, `ground_lift` (written by `peds.py --dump-spec`) |
 | `tools/models/blender/build_ped.py` | the real model: body, head, hair, beard, hands, boots, clothes; run inside Blender |
 | `tools/models/pedpose.py` | poses the skinned model with the renderer's own joint maths to PNG strips (no game, no window) |
-| `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (50 129 triangles each, 101 materials) |
+| `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (58 901 triangles each, 102 materials) |
 | `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.cpp` | palette slots, outfit bits, `PedWears`, `PedSlot`, `JointPose`, `JointAnim`, `ProneAnim`, … |
 | `assets/atlases/ped_*.rgba` | the tiling detail textures (`tools/atlas/detail_textures.py`: skin, cloth, hair, leather) |
 
@@ -59,6 +59,13 @@ list placeholders), everything else is keyed on the name:
 - The player's default look (block 158, look 25) is the leather-jacket look: `kPedJacket | kPedRolledSleeves |
   kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` with `kPlayerColours`.
 - The helmet hides the hair cuts (their shells would come through the dome); the brows stay.
+- **Mannequin layer** (`ped_mannequin`, turn 934): the NEKKID cheat's look (remap 26, `kPedMannequin`). A copy of the
+  body geometry in one neutral plastic — torso (`ped_shirt`), hips and legs with their ankle hems (`ped_pants`), arms
+  (`ped_skin_arm`), neck, cranium, ears and hands (`ped_skin`), low-shoe feet on their sole (`ped_shoes_low` +
+  `ped_sole`) and smooth face shape 0 with its nose (`ped_skin_f0`; no lips, eyes, brows, hair or beards). Built at
+  the end of `build_ped.py` (before the UV pass) by copying the faces of those materials onto new verts that keep the
+  source points and weights (shared per source vert), with the cranium/face seam ring given the same averaged normal
+  in `seam_normals()`. `PedWears` draws it alone: `kPedMannequin` hides every other ped part.
 
 Key builders inside `build_ped.py`: `body`, `loft`, `hood`, `box`, `sphere`, `trouser_shell`, `thigh_radius`,
 `torso_section`, `CRANIUM`, `FACE_SHAPES`, `build_face`, `build_cranium`, `sculpt_offset`, `skull_at`, `skull_front`,
@@ -146,10 +153,13 @@ number>`, `REG2_3D_TESTPED=<remap>`, `REG2_3D_TESTHAIR`, `REG2_3D_TESTBEARD`, `R
 
 ## 5. Numbers and state (t885)
 
-- `ped_000/158/316.glb`: **50 129 triangles** each, **101 materials** (101 primitives, one per material); build 1 has 31 259 vertices
-  (t885); 0 degenerate, 0 duplicate triangles, 0 non-manifold; index-space boundary edges 9 375.
+- `ped_000/158/316.glb`: **58 901 triangles** each, **102 materials** (102 primitives, one per material; turn 934 added
+  the 8 772-tri `ped_mannequin` layer to the 50 129 / 101 of t885); build 1 has 35 855 vertices (t885: 31 259); 0
+  degenerate, 0 duplicate triangles, 0 non-manifold; index-space boundary edges 9 375.
 - Hair cuts are all in every file; one cut is drawn per instance (`PedWears`); hair is the largest single part of
   the mesh (≈13 000 tris of the 50 129 before the hair pass).
+- The mannequin layer (8 772 tris, one material): its feet stand on y = 0 (the `ped_sole` copy), min y 0.0, size
+  0.146 × 0.402 × 0.086 — the plain ped's own 0.150 × 0.404 × 0.086 minus hair and soles.
 - Coplanar-overlap sweep on five looks (hero h9, cop h0, mop h8, tail h5, long h1): 0 pairs (t885).
 - A hidden run at t885: `[models3d] 139 models, 765 962 triangles, 0 failed`.
 

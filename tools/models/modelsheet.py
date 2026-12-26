@@ -75,6 +75,7 @@ MATERIAL_COLOURS = {
     "ped_button": (0.30, 0.26, 0.18),
     "ped_watch": (0.20, 0.16, 0.13),
     "ped_watch_face": (0.55, 0.56, 0.60),
+    "ped_mannequin": (0.80, 0.78, 0.74),
 }
 VIEWS = [
     ("front", 0.0, 0.0),
@@ -237,10 +238,15 @@ PED_HELMET = 1 << 7
 PED_JACKET = 1 << 8
 PED_ROLLED_SLEEVES = 1 << 9
 PED_WATCH = 1 << 10
+PED_MANNEQUIN = 1 << 11     # the store dummy (the NEKKID cheat's look): hides every other ped part
 PED_TEE = PED_SHORT_SLEEVES | PED_BARE_ARMS | PED_JACKET
 
 
 def ped_variant_visible(name, hair=0, beard=0, face=0, outfit=0):
+    if "ped_mannequin" in name:
+        return bool(outfit & PED_MANNEQUIN)
+    if outfit & PED_MANNEQUIN:
+        return False
     if (outfit & PED_HELMET) and name.startswith("ped_hair_"):
         return False
     if "ped_helmet" in name:

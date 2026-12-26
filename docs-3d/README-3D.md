@@ -1667,6 +1667,7 @@ filter `PedWears`):
 | `ped_pants_pocket` | `kPedCargoPants` (bellows pocket + flap) | `pants` |
 | `ped_helmet` | `kPedHelmet` (and it hides `ped_hair_0..8`) | `vest` (the shirt in dark leather) |
 | `ped_cig`, `ped_ember` | `Instance::mSmoke > 0.01` (a smoking body, turn 451) | fixed: white paper, orange ember |
+| `ped_mannequin` | `kPedMannequin` (the NEKKID cheat's look, remap 26): the store dummy, drawn **alone** — the bit hides every other ped part | fixed: the neutral plastic of the file (no colour slot) |
 
 Outfit and palette are chosen by `port/3D/ped_looks.hpp` (`PortPedLooks::Of(blockBase, remap)` — body block
 0/158/316 + look `ped_remap_enum`): player (block 158, look 25) = the leather-jacket look of the reference sheet and
@@ -1677,7 +1678,11 @@ trousers, duty belt with pouches and drop-leg holster, black boots, watch on the
 `kPlayerColours`), police (looks 0..3) and army (4) = duty belt, boots, vest, helmet, "short sleeve" looks = short
 sleeve (with the crew neck and without the placket/buttons), and the civilian jacket looks — zaibatsu (8), russian
 (10), yakuza (13), mugger (17) = `kPedJacket | kPedBoots` (long jacket sleeves), redneck (5, 6), fireman (14, duty
-belt), medic (16) and prison uniform (22) = boots. Colours of the other looks are sampled by `ReadPedLook` from frame
+belt), medic (16) and prison uniform (22) = boots. The **NEKKID cheat** (`Source/Char_Pool.cpp`: dummy peds spawn with
+`ped_remap_naked_dummy` 26) is the mannequin look: `Of(block, 26)` = `kPedMannequin`, which draws `ped_mannequin` — the
+smooth featureless body copied from the ped's own geometry (torso, hips, legs, arms, hands, neck, cranium, ears, smooth
+face 0 with its nose, low-shoe feet on their sole; no clothes, hair or face features) — and hides every other ped part.
+`REG2_3D_TESTPED=26` previews it on the test stand. Colours of the other looks are sampled by `ReadPedLook` from frame
 0 of the sprite **of its own block** (not sprite 0 of the type); when the sleeve band is pure skin, the sleeve gets
 the skin colour (`kPedBareArms`). The helmet is the steel-pot dome the model carries (turn 422) — a helmet hides the
 hair styles (their shells would come out through the dome), the brows stay. Preview of one solid without the game:
@@ -4952,7 +4957,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_SPRITEBANDS=1` | prints the sprite size and the measured edge bands (`rim N cols, end rear/front`) — where the shader gets the band height on the side |
 | `REG2_3D_PEDSYNC=1` | logs the numbers the pedestrian model is drawn from (position, `mRotation` in degrees and as `sin/cos`, scale, walk phase and amplitude) — comparison with what top-down draws |
 | `REG2_3D_TESTWALK=<faza>` | with `REG2_3D_TESTMODEL=<ped>`: holds the model at the given walk phase (full amplitude) — cycle preview |
-| `REG2_3D_TESTPED=<remap>` | with `REG2_3D_TESTMODEL=<ped>`: dresses the model in the colours of the pedestrian with that remap (`ped_remaps_4`, frame 0) — sampled by the same code as pedestrians in the game |
+| `REG2_3D_TESTPED=<remap>` | with `REG2_3D_TESTMODEL=<ped>`: dresses the model in the colours of the pedestrian with that remap (`ped_remaps_4`, frame 0) — sampled by the same code as pedestrians in the game; `26` is the NEKKID cheat's mannequin look (`kPedMannequin`) |
 | `REG2_3D_TESTJUMP=<0..1>` | with `REG2_3D_TESTMODEL=<ped>`: holds the model in the jump pose (0 — feet on the ground, 1 — landing) |
 | `REG2_3D_TESTVAULT=1` | with `REG2_3D_TESTJUMP`: vault over a vehicle (legs to the side, hand on the bonnet) instead of the regular one |
 | `REG2_3D_TESTWEAPON=<0\|1\|2\|3>` | with `REG2_3D_TESTMODEL=<ped>`: armed pose — `1` one-handed gun (pistol, shocker, baton), `2` two-handed (smg, silenced smg, shotgun, rocket launcher, flamethrower, dual pistol), `3` thrown (molotov/grenade) |

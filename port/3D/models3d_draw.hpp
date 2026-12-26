@@ -27,6 +27,9 @@ enum PedOutfitBits
     kPedJacket = 1u << 8,         // the leather jacket: shell over the shirt, collar, zip, chest zip pocket, back yoke
     kPedRolledSleeves = 1u << 9,  // the jacket sleeves rolled below the elbow (bare forearms) instead of long ones
     kPedWatch = 1u << 10,         // the wristwatch on the left wrist
+    // The NEKKID cheat's look (ped_looks.hpp: remap 26, the naked dummy): the store-dummy body alone (ped_mannequin,
+    // build_ped.py) — it hides every other ped part, so the body is smooth and featureless, with no clothes or hair.
+    kPedMannequin = 1u << 11,
     // The colours are the look's own (the player: the official render) and not the sprite's sample: the shader
     // keeps them as they are instead of pulling them towards grey the way a sprite's poster colours are.
     kPedAuthoredColours = 1u << 31,

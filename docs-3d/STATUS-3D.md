@@ -2283,3 +2283,41 @@ looking at a pickup from behind, or a phone booth, gave nothing above the radar.
 sprite card; the test car logs 20 type 2 with the car's own sprite (the hot dog van, car_020) as before. Noted list
 ~40-56 entries a frame near a street (cars + props within 34 cells), types 2 and 4 only — peds never noted. Evidence:
 `/mnt/Storage/Games/GTA 2/tmp/aimed_sprite_preview.png`.
+
+## Turn 934 — the mannequin body: the NEKKID cheat's look is a neutral store dummy (ped_mannequin, kPedMannequin)
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_{000,158,316}.glb`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/ped_looks.hpp`, `tools/models/pedpose.py`, `tools/models/modelsheet.py`, `docs-3d/README-3D.md`, `docs-3d/models-kb/06-peds.md`, `docs-3d/models-kb/README.md`
+- **Verified:** 3 ped GLBs 50 129 → **58 901** tris / 101 → **102** materials (+8 772 `ped_mannequin`, every other material's triangle count identical), mannequin min y 0.0 / size 0.146 × 0.402 × 0.086, build 1 verts 31 259 → **35 855**; hidden bil run `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=0 REG2_3D_TESTPED=26`: `[testped] remap 26 mannequin: outfit 0x802`, `[models3d] 149 models, 777 553 triangles, 0 failed`, the screenshot shows the pale smooth dummy on the test stand; `pedpose.py --outfit 2048` walk / gun2 / prone strips render the smooth body with the weapon and in the collapse
+
+**Problem.** The NEKKID cheat (`Source/Char_Pool.cpp`: dummy peds spawn with `ped_remap_naked_dummy` 26) only
+recolours the 2D sprite; the 3D body carried clothes, hair and a detailed face for every outfit, so in the 3D view
+the cheat looked like an ordinary dressed pedestrian wearing skin-coloured clothes. There was no unclothed/neutral
+body in the model to draw — and the user asked for a mannequin body ("manekiny") rather than anatomically explicit
+models.
+
+**Fix.**
+- `build_ped.py`: new material `ped_mannequin` (neutral plastic, base (0.80, 0.78, 0.74), roughness 0.42). Before
+  the UV pass the mannequin layer copies the ped's own body faces into that material — torso (`ped_shirt`), hips and
+  legs with their ankle hems (`ped_pants`), arms (`ped_skin_arm`), neck, cranium, ears and hands (`ped_skin`),
+  low-shoe feet on their sole (`ped_shoes_low` + `ped_sole`) and smooth face shape 0 with its nose (`ped_skin_f0`;
+  lips, eyes, brows, hair, beards and every garment layer stay out). The copies get new verts (shared per source
+  vert) with the source points and skin weights, so the mannequin takes every pose; `seam_normals()` glues the
+  copied cranium/face seam ring with the same averaged normal.
+- `models3d_draw.hpp` / `.cpp`: `kPedMannequin = 1u << 11`. `PedPartOf` returns `needs = kPedMannequin` for
+  `ped_mannequin` and ORs `kPedMannequin` into every other ped part's `mHides`, so `PedWears` draws the mannequin
+  alone; `ComputeGpuLook` gives it a mild tight highlight (spec 0.30 / shininess 72); `PedSlot` stays -1, so the
+  material keeps the file's neutral colour rather than a sprite palette slot.
+- `ped_looks.hpp`: `Of(blockBase, remap)` returns `{"mannequin", kPedMannequin, false}` for remap 26 — the NEKKID
+  cheat's dummy peds and `REG2_3D_TESTPED=26`.
+- `pedpose.py` / `modelsheet.py`: `MANNEQUIN` / `PED_MANNEQUIN` (bit 11) mirror the renderer filter; `modelsheet`
+  carries the material's stand-in colour.
+
+**Measured.** Every other material's triangle count is unchanged (50 129 + 8 772 = 58 901; 102 primitives, +4 596
+verts on build 1); the mannequin's lowest vertex is y = 0.0 (its `ped_sole` copy stands on the pavement) and it is
+0.146 × 0.402 × 0.086, the plain ped's 0.150 × 0.404 × 0.086 minus hair and soles. `modelsheet` mannequin sheet: 1
+material, 8 772 tris, 0 degenerate, 12 inverted-winding (the plain ped's 18 in 20 materials), 268 open edges. The
+hidden run draws it on the test stand (`outfit 0x802` = mannequin + bare arms sampled from the sprite), the game
+starts with 149 models / 777 553 tris / 0 failed; the player and ordinary peds are unchanged (kPedMannequin only
+hides when the look's bit is set).

@@ -39,6 +39,13 @@ const float kPlayerColours[8][3] = {
 
 inline Look Of(int blockBase, int remap)
 {
+    // The NEKKID cheat (Source/Char_Pool.cpp: dummy peds spawn with remap 26, ped_remap_naked_dummy): in 3D they wear
+    // the mannequin body — a smooth store dummy with none of the clothing layers (kPedMannequin hides every other
+    // ped part, build_ped.py's ped_mannequin), so the cheat reads as the featureless dummy the 2D picture draws.
+    if (remap == 26)
+    {
+        return {"mannequin", kPedMannequin, false};
+    }
     if (blockBase == 158)
     {
         // The character body: the player's own look is 25.

@@ -62,6 +62,7 @@ HELMET = 1 << 7
 JACKET = 1 << 8
 ROLLED_SLEEVES = 1 << 9
 WATCH = 1 << 10
+MANNEQUIN = 1 << 11    # the store dummy (the NEKKID cheat's look): hides every other ped part
 TEE = SHORT_SLEEVES | BARE_ARMS | JACKET
 # Not an outfit bit in the game: the cigarette is drawn while Instance::mSmoke is on (models3d_draw.cpp PedWears),
 # and a strip of a smoking body passes it here the same way (a bit above the outfit's own).
@@ -70,6 +71,10 @@ SMOKING = 1 << 16
 
 def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
     """PedWears / the variant filter in models3d_draw.cpp: whether this material is drawn for the instance."""
+    if "ped_mannequin" in name:
+        return bool(outfit & MANNEQUIN)
+    if outfit & MANNEQUIN:
+        return False
     if (outfit & HELMET) and name.startswith("ped_hair_"):
         return False
     if "ped_helmet" in name:

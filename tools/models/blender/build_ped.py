@@ -42,7 +42,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
              "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember", "ped_pupil",
              "ped_jacket", "ped_sleeve_jacket", "ped_sleeve_rolled", "ped_zip", "ped_collar", "ped_collar_crew",
-             "ped_placket", "ped_button", "ped_watch", "ped_watch_face",
+             "ped_placket", "ped_button", "ped_watch", "ped_watch_face", "ped_mannequin",
              ]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
@@ -109,6 +109,7 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_button": (0.30, 0.26, 0.18),
                  "ped_watch": (0.085, 0.072, 0.062),
                  "ped_watch_face": (0.38, 0.39, 0.42),
+                 "ped_mannequin": (0.80, 0.78, 0.74),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(8)},
                  **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(8)},
@@ -192,6 +193,7 @@ MATERIAL_PBR = {
     "ped_shoes": (0.0, 0.42), "ped_shoes_boot": (0.0, 0.42), "ped_shoes_low": (0.0, 0.42),
     "ped_buckle": (0.85, 0.24), "ped_zip": (0.82, 0.26), "ped_watch_face": (0.80, 0.20),
     "ped_watch": (0.0, 0.30), "ped_button": (0.55, 0.35),
+    "ped_mannequin": (0.0, 0.42),
 }
 
 bm = bmesh.new()
@@ -2547,6 +2549,34 @@ loft([
     (Vector((_hip[0], _strap_y - 0.0045, 0.0)), _strap_r),
 ], HOLSTER, leg_weights(".R"), sides=10, depth=0.94, cap=(False, False))
 
+# ---- the mannequin layer: the NEKKID cheat's store dummy ---------------------------------------------------------
+# The naked-dummy look (port/3D/ped_looks.hpp, remap 26 -> kPedMannequin) wears a smooth body in one neutral plastic:
+# the ped's own geometry copied into its own material — the torso (ped_shirt), the hips and legs with their ankle
+# hems (ped_pants), the arms (ped_skin_arm), the neck, cranium, ears and the whole hands (ped_skin), the low-shoe
+# foot form (ped_shoes_low) on its flat sole (ped_sole, so the mannequin stands on y = 0) and the smooth face
+# shape 0 with its nose (ped_skin_f0; its lips, eyes, brows, hair, beards and every garment layer stay out). The
+# copies keep the source points and skin weights, so the mannequin takes every pose the ped does, and PedWears
+# draws it alone: kPedMannequin hides every other ped part.
+MANNEQUIN = MATERIALS.index("ped_mannequin")
+MANNEQUIN_PARTS = {SHIRT, PANTS, SKIN, SKIN_ARM, SHOES_LOW, SOLE, MATERIALS.index("ped_skin_f0")}
+_mannequin_copy = {}  # source BMVert -> the mannequin's own copy (seam_normals reads it for the head seam)
+bm.normal_update()
+for _f in [f for f in bm.faces if f.material_index in MANNEQUIN_PARTS]:
+    _vs = []
+    for _v in _f.verts:
+        _nv = _mannequin_copy.get(_v)
+        if _nv is None:
+            _nv = bm.verts.new(_v.co)
+            vert_weights[_nv] = vert_weights[_v]
+            _mannequin_copy[_v] = _nv
+        _vs.append(_nv)
+    _nf = bm.faces.new(_vs)
+    _nf.material_index = MANNEQUIN
+    _nf.smooth = _f.smooth
+    _nf.normal_update()
+    if _nf.normal.dot(_f.normal) < 0.0:
+        _nf.normal_flip()
+
 # ---- the uv layer: the pedestrian detail textures ---------------------------------------------------------------
 # The skin pores, cloth weave, hair strands and leather grain are the renderer's own tiling tiles
 # (tools/atlas/detail_textures.py -> assets/atlases/ped_skin.rgba, ped_cloth.rgba, ped_hair.rgba, ped_leather.rgba),
@@ -2621,6 +2651,17 @@ def seam_normals():
         # Turn 817: the seam ring may be one welded vertex shared by both shells now (vert() returns an existing
         # vertex at the same point and weights), so sum each vertex of the ring once instead of once per shell.
         ring = {b} | {r[k] for r in SEAM_RINGS}
+        n = Vector((0.0, 0.0, 0.0))
+        for v in ring:
+            n += v.normal
+        if n.length > 1e-9:
+            n.normalize()
+            for v in ring:
+                out[v.index] = tuple(n)
+    # The mannequin's head is the same cranium and face 0 copied into one material (the mannequin layer above): its
+    # seam ring gets the same shared normal, or the copies crease along it.
+    for k, b in enumerate(CRANIUM_SEAM):
+        ring = {c for c in (_mannequin_copy.get(b), _mannequin_copy.get(SEAM_RINGS[0][k])) if c is not None}
         n = Vector((0.0, 0.0, 0.0))
         for v in ring:
             n += v.normal

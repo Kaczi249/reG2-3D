@@ -1287,6 +1287,13 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
         // The order the draw loop's branches take: the lip first, the stubble before the plain beard/iris shades,
         // the rest by `beard ? 0.92 : (iris ? 0.85 : 0.45)`. A material with none of them has no shade of its own.
         look.mPedDetail = lip ? 1 : (sole ? 3 : (stubble ? 5 : (beard ? 4 : (iris ? 2 : 0))));
+        // The mannequin (the NEKKID cheat's look) is a smooth plastic/plaster surface: a mild, tight highlight instead
+        // of the matte default. Its material has no colour slot (PedSlot -1), so it keeps the GLB's own neutral tone.
+        if (has("ped_mannequin"))
+        {
+            look.mSpec = 0.30f;
+            look.mShininess = 72.0f;
+        }
     }
     if (kind == 2)
     {
@@ -1452,6 +1459,13 @@ static PedPart PedPartOf(const char* pName)
     }
     // The layers: without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
     const unsigned int tee = kPedShortSleeves | kPedBareArms | kPedJacket;
+    if (has("ped_mannequin"))
+    {
+        // The store dummy of the NEKKID cheat's look: its own smooth body, drawn alone (every other ped part hides
+        // under the same bit, at the end of this function).
+        part.mNeeds = kPedMannequin;
+        return part;
+    }
     if (has("ped_helmet"))
     {
         part.mNeeds = kPedHelmet;
@@ -1525,6 +1539,7 @@ static PedPart PedPartOf(const char* pName)
     {
         part.mHides = kPedBoots;
     }
+    part.mHides |= kPedMannequin;
     return part;
 }
 
