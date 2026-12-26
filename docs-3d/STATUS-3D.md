@@ -2701,3 +2701,26 @@ plan (top view), so the side silhouette is compared with the sprite, not with th
 
 **Measured.** car_011 side render 256 px, art profile computed, aspect printed; run time ~1 s (one Blender
 start per car).
+
+## Turn 947 — the scan ped models reverted: the procedural layered body is back
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`,
+  `tools/models/peds.py`, `tools/models/build_models.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** restored GLBs byte-identical to 6fa3b18ca (sha1 3a8013a8… for ped_158): **60 989 tris, 106 materials
+  (incl. `ped_jacket`, `ped_mannequin`), 47 joints** each; `peds.py`/`build_models.py` compile; hidden game
+  (`bil`, `tp 44.5 102`, TPP) shows the player in the black leather jacket, rolled sleeves, belt, boots and holster
+
+**Problem.** The user: "wpadły nowe modele npc, ale są okropne, popraw twarze i animacje, model się zniekształca
+przy animacjach. są dziury w ubraniach, gdzie jest kurtka na bohatera gry jaka była poprzednio?" — the turn 942
+scan GLBs carry only the plain T-shirt/jeans default outfit (9 materials), so the hero's leather jacket, every
+clothing layer and the mannequin disappeared, and the single scanned skin collapsed in the walk/run poses.
+
+**Fix.** Reverted the three `ped_*.glb` to the last procedural build (6fa3b18ca, turn 938), reverted `peds.py`
+(writes the GLBs again) and `build_models.py` (calls `build_ped.py` again) to the same commit; README-3D ped
+sections restored and noted that `build_ped_scan.py` / `human_src.blend` stay in the repo as an unused experiment.
+Copied the restored GLBs into `release/release-linux/assets/models/peds/`.
+
+**Measured.** Before (t942 scan GLBs): 50 618 tris, 9 mats, no jacket. After: 60 989 tris, 106 mats, player in the
+leather jacket in game.

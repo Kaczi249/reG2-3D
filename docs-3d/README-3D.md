@@ -1373,7 +1373,7 @@ python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars
 ```
 
 `assets/specs/cars/car_spec_NNN.json`, `assets/specs/peds/ped_spec.json` and `assets/specs/cars/cars.json` are in
-the repo, so a single model can be rebuilt directly with Blender (`build_car.py`/`build_ped_scan.py`/`build_tree.py`),
+the repo, so a single model can be rebuilt directly with Blender (`build_car.py`/`build_ped.py`/`build_tree.py`),
 while `build_models.py` is for recomputing specifications from sprites (requires previously generated atlas
 pages).
 
@@ -1417,8 +1417,7 @@ rebuilt `.glb` files are committed and are not rebuilt per host.
 The driver does, in order: `tools/models/peds.py --dump-spec` → `assets/specs/peds/ped_spec.json` (pose, builds),
 `tools/cars/cars.py --dump-spec assets/specs/cars` (a spec for each of the 83 cars from the sprite; the tool writes
 no `.glb` at all since turn 419 — the simple path is gone), then in parallel
-`tools/models/blender/build_ped_scan.py` (the scanned character; `build_ped.py` still builds the old procedural body),
-`build_car.py`, `build_tree.py` → `assets/models/{cars,peds,vegetation}/` (91
+`tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` → `assets/models/{cars,peds,vegetation}/` (91
 builds), plus the hand-authored street props of `assets/models/objects/` (`build_phone.py`, `build_traffic_light.py`,
 `build_crane_mast.py`, `build_props.py` — these take no spec, the art is in the script; `--only obj_142` or `--only
 props` picks one of them out). `tools/models/modelsheet.py` measures the IoU of a model's silhouette against its
@@ -1684,11 +1683,9 @@ python3 tools/atlas/build_atlases.py --dump /tmp/gta2-atlas --out "$GTA2_DIR/add
 
 The pedestrian model (`tools/models/blender/build_ped.py`) has **all clothing layers at once** — the renderer draws
 only those that the given look's outfit wears (`Instance::mOutfit`, `PedOutfitBits` bits in `models3d_draw.hpp`;
-filter `PedWears`). Since turn 942 the shipped `ped_*.glb` files are instead built by `build_ped_scan.py` from the
-scanned character (`assets/models/peds/src/human_src.blend`, saved by `save_ped_src.py`) and carry only the default
-outfit's 9 base materials (`ped_skin`, `ped_eye`, `ped_iris`, `ped_pupil`, `ped_shirt`, `ped_pants`, `ped_shoes`,
-`ped_sole`, `ped_hair`): a layer listed below that the file lacks is simply not drawn (`kPedMannequin` therefore has
-no body to show), while `peds.py --procedural` still writes the layered body:
+filter `PedWears`). The scanned-character builder (`build_ped_scan.py`, `assets/models/peds/src/human_src.blend`;
+turn 942) was tried and reverted in turn 947 — it carried the plain default outfit only (no jacket/layers, one
+deforming body) and is not shipped; the GLBs are `build_ped.py`'s layered body:
 
 | material (layer) | outfit bit | colour slot |
 | --- | --- | --- |
@@ -4782,12 +4779,9 @@ Measured: 79 cars with Blender, top-view silhouette IoU **min 0.871, average 0.9
 
 ### Ped, tree and bush models (Blender)
 
-- `tools/models/blender/build_ped_scan.py` — the shipped ped GLBs (turn 942): the scanned character in
-  `assets/models/peds/src/human_src.blend` (written by `save_ped_src.py` from the Blender session holding
-  `Human.Body`, `Human.Eyes`, `Clothes.TShirt.A`, `Clothes.Pants.Jeans`, `Clothes.Sneaker.A`, `Hair.03`), decimated
-  to ~50 600 tris, warped so the scan's joints land on the spec's 47-bone rig, skinned with the same chains
-  (`build_ped.py`) and given the 9 default-outfit `ped_*` materials. Same CLI, spec and export call as `build_ped.py`.
-- `tools/models/blender/build_ped.py` — the procedural body, 1:1 from `peds.py` (lofts of torso and limbs, head, hands, feet), an **armature**
+- `tools/models/blender/build_ped.py` — the shipped ped GLBs (all clothing layers + mannequin; `build_ped_scan.py`
+  builds an experimental scanned-character body from `human_src.blend` with the same CLI but is not used): the
+  procedural body, 1:1 from `peds.py` (lofts of torso and limbs, head, hands, feet), an **armature**
   with 22 bones (`ped_spec.json`: rest pose + parents) and skin in the GLB; vertical bones with roll 0, so the local X axis is
   the left-right axis that `JointAnim` expects. `modelsheet`: 2116 tri (was 2156, 40 degenerate
   triangles removed at the shoulder sphere poles), 0 degenerate, size identical, 6 materials (including `ped_eye`
