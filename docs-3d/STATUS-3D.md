@@ -232,11 +232,15 @@ log). The numbering is the original one: other entries refer to these numbers.
       `--intersect` 0. Open: 4 new see-through cells on 040 (the unwarped skirt no longer covers the doorway's
       front edge where the cabin shell's end was trimmed) and the canopy shapes (036/046) are excluded from the
       belt rule (their roadway already backs on the dome's own inside).
-       (h) **from t948**: the **canopy** bodies (036 Schmidt, 046 Stinger) still have the belt band as paint/sliver
-      — their doorways look onto the dome's dark inside but the belt row is untouched; the deck/skirt darkening
-      under a warped dome gave no trim cell back (4 pairs on the Stinger); on the hypercar the dark deck turned 3
-      paint cells into trim but cost 224 `car_paint/car_trim` pairs (the deck's trim edges against the paint
-      shoulder) — refused.
+       (h) **from t948, hypercar closed in t951**: the **canopy** bodies (036 Schmidt, 046 Stinger) keep their own
+      interior (the dome's inside); the hypercar's teardrop deck inside a doorway is trim and its dome skirt below
+      the belt too (036 paint cells 3 → 0, `--insides` 0.861 → 0.882, no crossing: the 224 pairs the dark deck
+      alone showed were the *paint* skirt crossing the deck, hidden while the deck was paint too). The **bubble**
+      (046 Stinger) keeps the deck paint — under its warped dome the darkening gave no trim cell back and cut the
+      dome's skirt (4 pairs). What stays on 036: its 17 see-through cells are the belt row where only the deck's
+      crown covers the sample (2 cells per door) and the rest has no surface at all between the tub shell's
+      ceiling (0.194, held 12 mm under the deck at the shell's own 5 cm width) and the dome's inner floor
+      (belt + 4 mm) — a crowned ceiling cannot be built with the flat `top_at` of `door_interior`.
        (i) **from t950**: the shell's trim threshold is `belt + 0.02` (was `belt + 0.03`), which recovered 2 of the
       4 cells the t948 unwarping had opened on 040. What is left of the see-through list is one class: a doorway
       whose measured `door_art` span starts ahead of the cabin (over the cowl) — 040 at z=-0.072 and 001 at z=0.083
@@ -2850,3 +2854,32 @@ crossing, overlap, double or door flag; +96 triangles and +16 slivers from the l
 An honest correction to turn 948's log: the "155/165 doors at >= 0.95" there is the share >= 0.95 count (127 before
 t948); the `--insides` summary's **clean** door count (no paint and no see-through cell) went 95 → 127 in t948 and
 is 127 now.
+
+## Turn 951 — the hypercar's deck and dome skirt over a doorway are trim (036 Schmidt)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_036.glb` (1 rebuilt)
+- **Verified:** fleet built from HEAD vs HEAD + this change: `--insides` 0.9907 → **0.9911** trim, 21 → **18** paint cells, 43 see-through (unchanged), 036 0.861 → **0.882** (paint 3 → 0); `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, `--slivers` 18 773, triangles 549 728, vertices 472 574 → 472 624, carcheck 83 cars 0 flagged (plan 0.9574, min 0.9048), `test_build_car.py` 40 ok
+
+**Problem.** Open item 43 P8h: the **hypercar** (036 Schmidt, the teardrop canopy) doorway still showed the tub's
+**deck as paint** at its belt row (3 cells in all). t948 had excluded the canopy shapes from the belt rule: the dark
+deck alone produced 224 `car_paint/car_trim` pairs on the Schmidt.
+
+**Fix.** Those pairs were the **paint skirt of the dome** (the arch section running down below the belt) crossing the
+deck — a pre-existing overlap the audit could not see while both faces were paint. `build_car.py`:
+- `_belt_dark` now excludes only the **bubble** (`shape not in ("bubble",)`), so the hypercar's deck inside a
+  doorway is `TRIM` as on every other three-box body (t948);
+- `cabin_material`, canopy branch: the dome's skirt below the belt (`y <= belt`, `|n.x| > 0.2`) inside a doorway is
+  `TRIM` (the same rule the glass-panel cabins got in t948), so both sides of the overlap are trim and the pairs
+  stop being a paint/trim crossing.
+The bubble (046 Stinger) is left as it was: with its warped dome the two rules gave no trim cell back and 4
+`car_paint/car_trim` pairs.
+
+**Measured.** 036: trim 0.861 → **0.882**, paint cells 3 → **0**, `--intersect` **0** (from 224 with the deck rule
+alone), overlaps 0, doubles 0, slivers unchanged (425), triangles unchanged (the faces only changed material),
+vertices +50 (the glTF splits at the new trim/paint boundary). Fleet: trim **0.9911**, paint **18** (was 21),
+see-through 43, fleet triangles/vertices 549 728 / 472 624. Its 17 see-through cells stay: the belt row where the
+deck's crown is the only surface (2 cells per door) and 4 cells per front door with nothing between the tub shell's
+flat ceiling (0.194 — capped 12 mm under the deck at the shell's own narrow 5 cm width) and the dome's inner floor
+(belt + 4 mm); a ceiling crowned like the deck needs a per-x `top_at` that `door_interior` does not have.

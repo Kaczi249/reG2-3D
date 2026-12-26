@@ -163,6 +163,12 @@ Cost +94 tris a bar (t874).
   cabin shell's trim loops and guard use `SHELL_MIN_SPAN = 0.02`, never a share of the body length — a
   `length * 0.05` guard skipped the Land Roamers' whole cabin shell (their doorway is 6 cm long, 3.9 cm of it with
   the cabin's top clear of the belt).
+- **The canopy bodies (t948, t951):** the **hypercar** teardrop takes the belt rule too — its deck inside a
+  doorway is `TRIM` and its dome's skirt below the belt (`cabin_material`, canopy branch, `y <= belt` and
+  `|n.x| > 0.2` in a doorway) as well; the skirt dives through the deck there, so darkening the deck alone shows
+  the (pre-existing) overlap as paint/trim pairs (224 on the Schmidt) until both are trim. The **bubble**
+  (046 Stinger) is left as paint — its dome is warped (`windscreen_warp`) and the darkening gives nothing back
+  (4 pairs).
 - **The cabin shell's ends are trimmed at `belt + 0.02` (t950):** the two `while` loops in `build_threebox` start
   (and end) the cabin interior shell where the cabin's own top stands at least 2 cm over the belt — at 3 cm it
   began 1-2 cm too late on a doorway whose measured span starts ahead of the cabin (over the cowl): 040 0.944 →

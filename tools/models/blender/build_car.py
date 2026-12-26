@@ -6929,10 +6929,12 @@ def build_threebox():
     # the deck (`tub_material`), and that shoulder band was left as body paint — it stayed behind, painted, when
     # the door swung open (turn 903).
     _side_spans = [sp for sp in DOORS if sp.get("side") and not sp.get("rear")]
-    # A canopy body (the hypercar's teardrop, the Stinger's bubble) is one arch over a warped loft: its doorway
-    # already looks onto the canopy's own dark inside, and darkening the deck under a warped dome gave no trim
-    # cell back while cutting the dome's skirt with the deck's edge (4 pairs on the Stinger, turn 947).
-    _belt_dark = shape not in ("hypercar", "bubble")
+    # The bubble canopy (the Stinger) keeps its deck paint: under its warped dome the darkening gave no trim cell
+    # back and cut the dome's skirt with the deck's edge (4 pairs, turn 947). The hypercar's teardrop is not warped
+    # and its deck inside a doorway is the cabin floor the doorway sees at the belt row — trim since turn 951,
+    # together with the dome's own skirt below the belt (`cabin_material`, canopy branch), so the two lofts' trim
+    # edges agree.
+    _belt_dark = shape not in ("bubble",)
     _deck_z = ((min(sp["z0"] for sp in _side_spans) - 0.004, max(sp["z1"] for sp in _side_spans) + 0.004)
                if (_side_spans and _belt_dark) else None)
 
@@ -7865,6 +7867,11 @@ def build_threebox():
                 span = door_at(side, z)
                 if span is not None:
                     return DOOR_FIRST + span["index"]
+            if y <= belt and abs(n.x) > 0.2:
+                side = 1.0 if x > 0.0 else -1.0
+                span = door_at(side, z)
+                if span is not None:
+                    return TRIM
             return PAINT
         if n.y > 0.30:
             # The top: the windscreen and the rear window are the raked stretches either side of the roof. Only the
