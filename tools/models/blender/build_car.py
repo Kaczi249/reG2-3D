@@ -9881,7 +9881,9 @@ def build_onebox(bus_style=True):
                       base + (car_height - base) * 0.06, cab_int_top,
                       half_at=lambda z: half_width_at(z) * TUB_NARROW * rear_taper(z),
                       width_at=(lambda z, y: loft_surface_half(box_used, box_sections, z, y)) if box_used else None,
-                      bottom_at=box_wall_bottom, breaks=[r[0] for r in (box_used or ())])
+                      # 2 mm over the body's own floor: at 1.8 mm the floor strip lay on the wheel arch's liner
+                      # drum (three coplanar trim pairs on 026, turn 909).
+                      bottom_at=lambda z: box_wall_bottom(z) + 0.002, breaks=[r[0] for r in (box_used or ())])
     rear_span = rear_door_span()
     if rear_span is not None:
         depth = max(0.05, length * 0.12)

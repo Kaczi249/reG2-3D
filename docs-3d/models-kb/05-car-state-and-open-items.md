@@ -40,7 +40,7 @@ What each check is looking at (thresholds in [04](04-car-rules-and-pitfalls.md) 
 **pre-existing `non-manifold 12`** (since before t831) — that one check fails and the process exits 1; the other 39
 checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 
-## 2. The baseline (turn 907)
+## 2. The baseline (turn 909)
 
 | metric | value |
 | --- | --- |
@@ -50,8 +50,8 @@ checks pass. Pass a clean spec (`car_spec_013.json`) for a green run.
 | `--doors` | clean (since t904 the panel carries its window frame, so the check compares the pane with the panel's own top/bottom line) |
 | `--insides` | **0.820 trim** average over 165 doors (rear leaves skipped), 1 241 cells body paint, 157 see-through, 25/165 doors at >= 0.95 trim (t907; 0.810 / 237 at t904) |
 | `--intersect` | **0 pairs** |
-| `--overlaps` | **7 pairs** (072 1, 073 1, 074 2 + **026 3** from t904; 4 at t902, 19 at t900, 45 at t888) |
-| `--slivers` | **18 501** (21 859 at t906, 21 821 at t904, 20 207 at t902; the t907 pane columns and cabin arc cut 3 358 needles) |
+| `--overlaps` | **4 pairs** (072 1, 073 1, 074 2 — the wrecks; 7 at t904-907 with 026 3, closed in t909) |
+| `--slivers` | **18 497** (18 501 at t907, 21 859 at t906, 21 821 at t904; the t907 pane columns and cabin arc cut 3 358 needles) |
 | `--doubles` | **0** |
 | `test_build_car.py` | 39 ok + pre-existing non-manifold 12 on car_001 |
 | fleet triangles / vertices | **545 902 / 465 446** (t907; 592 526 / 490 876 at t906; 573 066 / 473 188 at t902) |

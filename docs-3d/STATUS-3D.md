@@ -192,8 +192,9 @@ log). The numbering is the original one: other entries refer to these numbers.
       stations 8 mm inside the door edge (crossing at the first ring). Needs the two lofts to share one z grid under
       the cabin, or the skirt to stop passing through the deck; (b) 036 still has 80 see-through cells — the
       teardrop's turquoise-box interior (`shape == "hypercar"`) is trimmed away over the doorway by the fit loop and
-      its floor sits at y 0.13 only; (c) the 3 `--overlaps` pairs on 026 `car_trim`; (d) the one-box/cab-box shells'
-      ceiling is still a flat height (they do not take `top_at` yet).
+      its floor sits at y 0.13 only; (c) **closed in t909** — the 3 `--overlaps` pairs on 026 `car_trim` (the one-box shell's floor
+      2 mm higher over the arch, `bottom_at=lambda z: box_wall_bottom(z) + 0.002`; `--overlaps` 7 → 4, only the
+      wrecks left); (d) the one-box/cab-box shells' ceiling is still a flat height (they do not take `top_at` yet).
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -1784,3 +1785,23 @@ into a diamond) and its angle is now the 3D flat quad's own, so one description 
 | `port_gun_effects = 0` | 0 tracer lines — the card alone |
 | TPP (regression) | `flown 1 dz 0.025`, z 2.35 → 2.88 on a climbing shot — unchanged |
 | classic 2D storm (`REG2_3D_WEATHER=storm`) | rain streaks still draw: `3582` quads in 30 `Draw2DLayer` calls |
+
+## Turn 909 — the one-box interior shell's floor clear of the wheel arch's liner (the last `--overlaps` of the van family)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{023,024,025,026,027,059,060,067,068,085,086}.glb`
+- **Verified:** carcheck 83 cars 0 flagged, plan mean 0.9574 (min 0.9048), `--intersect` 0, `--overlaps` 7 → **4** (only the wrecks 072 1, 073 1, 074 2 left), `--doors` clean, `--insides` 0.820 trim / 1 241 paint / 157 see-through (unchanged), `--slivers` 18 501 → 18 497, fleet 545 902 tri / 465 446 vert (unchanged)
+
+**Problem.** `car_026` carried three coplanar `car_trim` pairs left over from the t904 interior shells: the one-box
+shell's floor cell (its `bottom_at = box_wall_bottom` lifted over the arch) lay on the arch liner's own drum — both
+surfaces `car_trim`, 0.3 mm apart over a 6 mm stretch at z −0.214..−0.208 (traced: the floor quad of the side shell
+at `build_onebox` line 9888 vs `add_wheels` → the liner drum).
+
+**Fix.** `build_onebox`, the side shell's `bottom_at=lambda z: box_wall_bottom(z) + 0.002` (was the bare
+`box_wall_bottom`, the floor then stood 1.8 mm over the body floor). Two millimetres more keeps the floor clear of
+the liner drum; the floor is only seen through the doorway and nothing else in the shell moves.
+
+**Measured.** `--overlaps` **7 → 4** (026 3 gone; 072 1, 073 1, 074 2 — the wrecks — left), `--intersect` stays 0,
+the 11 box-bodied models rebuilt (023/024/025/026/027/059/060/067/068/085/086) do not move a single other number
+(plan 0.9574, `--insides` 0.820, fleet 545 902 tri).
