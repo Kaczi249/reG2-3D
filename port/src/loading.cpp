@@ -1,5 +1,6 @@
 #include "loading.hpp"
 #include "Frontend.hpp"
+#include "frame3d.hpp"
 #include "Function.hpp"
 #include "Globals.hpp"
 #include "dma_video.hpp"
@@ -369,6 +370,11 @@ void Finish()
     sArt = -1; // the next boot picks again
     sPageLogged = false;
     sReleaseFlip = sHold;
+    // reG2-3D (turn 939): the level's 3D preparation — the addons' models, the bake of the map and the top-down
+    // view's sun map — runs here, with the finished loading picture still the last thing on the screen. It used to
+    // be the first frame of the level, which stalled for about a second once the loading picture was gone. Nothing
+    // is flipped here, so the picture stays up until the level's own first frame.
+    PortFrame3D::PreloadLevel();
 }
 
 // reG2-3D (turn 763): the first frame presented after Finish (Vid_FlipBuffers) is the game's, once its world is baked

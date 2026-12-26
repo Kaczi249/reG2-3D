@@ -2435,3 +2435,47 @@ The t928 recipe (dark deck + dark skirt on the *warped* z) needs `windscreen_war
 - Bare feet: a loft per foot (9 stations heel → toe, 14 sides, underside on `-ground_lift`, ring half height `radius` with `width = hw/hy` — the horizontal loft's ring plane is (x, y)) whose instep swallows the leg's open bottom ring, plus five toe spheres (big toe inboard).
 
 **Measured.** 3 peds 58 789 → 60 989 tris, 102 → 106 materials; build 1 verts 35 799 → 37 053; only the mannequin materials changed (`ped_mannequin` 8 660 → 9 772, new eye 280 / iris 144 / brow 288 / lip 376); hip width 0.0483 → 0.0420, chest 0.0463; sheet: 0 degenerate, 12 inverted-winding, 292 open edges, min y 0.0, size 0.150 × 0.402 × 0.092; `modelsheet` face crop shows brows/eyes/lips, shoulder crop the filled armpit, side crop the bare foot; hidden run 149 models / 783 817 tris / 0 failed.
+
+## Turn 939 — the level's 3D preparation (models, the map's bake, the top-down sun map) runs on the loading screen
+
+- **Date:** 2026-12-26
+- **Area:** renderer
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/src/loading.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** Vulkan, user's registry (2D top-down, MODERN lighting, 2560×1440), `REG2_3D_NOPRELOAD=1` A/B in one
+  build: `[gameprof-spike] frame 0` **1034.66 → 71.83 ms** (grids 929.66 → 0.04, map 7.99 → 7.03, present 55.61 →
+  23.00, hud 41.38 → 41.76); `[stream] preload 952.0 ms: models 29.2, bake 737.1, programs 3.4, sun map 182.2`;
+  3D view (`port_view_3d=1`): frame 0 **984.04 → 206.53 ms** (preload 808.2 ms: models 29.9, bake 774.9, programs 3.4,
+  sun map 0.0); bake numbers unchanged (`bake level 0..7` 5382 / 81236 / 78121 / 77901 / 53302 / 34348 / 18959 / 0,
+  `world baked: 358045 triangles, 932 tiles`); hold path (`REG2_3D_LOADINGHOLD=900`): `Loading: done, hold 900 ms` →
+  preload 982.4 ms → frame 0 71.25 ms; OpenGL renderer (`port_3d_renderer=0`): frame 0 **819.41 → 59.66 ms**
+  (preload 826.3 ms: models 30.5, bake 790.8, programs 3.5, sun map 1.5); day and 22:00 screenshots vs the no-preload
+  run: mean |diff| 1.86 / 1.94 of 255 (traffic timing only), same picture
+
+**Problem.** The user: "chciałbym aby shadery ładowały się na etapie ładowania gry, a nie już po załadowaniu, bo widać
+przeskok". After `Loading: done` the level's first frame carried all of the 3D layer's one-time work in one go:
+`BakeWorld` (`[stream] level: bake 178.6 ms, world build 424.3 ms, minimap 144.4 ms`), the addons' 149 models
+(29 ms) and the atlases, the model/sprite programs, and the top-down sun map — on the Vulkan path a shadow-only shot
+(`[vk3d] world shadows: far 1024` + `[vk3d] shaders loaded from …`). Measured on the user's registry: frame 0 drew
+in 1120–1366 ms with the loading picture already gone (and the video mode had just switched), frames 1+ in 13–15 ms.
+
+**Fix.** `PortFrame3D::PreloadLevel()` (`frame3d.cpp`, declared in `frame3d.hpp`) runs the level's preparation in the
+order the first frame used to: `EnsureModelsLoaded()` (the `!sTried` block of `PresentTpp` — `Load(".")`, the sprite
+stand-ins, the sprite loader, the build/drive-keys log lines — extracted so both callers share it), `BakeWorld()`,
+`PortModels3DDraw::Ensure(PortPass3D::Funcs())` (the model and sprite programs and the atlases; the model program is
+built only once the models are in, hence the order) and, when the level starts in the top-down view,
+`TopDownLighting()` — the same call the game's renderer makes at the start of its first scene, so the sun's map (and
+on Vulkan the `far 1024` shadow shot) is made for the box and sun the first frame will ask for and the frame finds it
+cached. `Finish()` (`port/src/loading.cpp`) calls it once `sActive = false`, right after `Loading: done`: nothing is
+flipped, so the finished loading picture stays on the screen while it runs. `PreloadLevel` sets `gViewCamera` to
+`gGame_0x40->mDrawPlayer->mViewCamera` first — `Game::Draw` sets it every frame and `MapRenderer::PortBeginLayer`
+reads the camera's height and screen scale off it (without it the bake dereferenced a null camera); it bails out
+without a map, a camera or a renderer target, and in the classic 2D lighting mode with the 3D view off. The 3D view
+skips `TopDownLighting` (it draws its own maps). `[stream] preload %.1f ms: models …, bake …, programs …, sun map …`
+prints the split; `REG2_3D_NOPRELOAD=1` keeps the old first-frame path for the A/B.
+
+**Measured.** Per the Verified block: ~0.96 s of the first frame's ~1.03 s moved into the loading screen (the loading
+screen is that much longer, the level starts 14× sooner on the first frame); what is left in frame 0 is the game's own
+first-frame work (present 23 ms = the first full Vulkan frame, hud 41 ms = the first HUD glyphs, map 7 ms). The bake
+is bit-identical to the old one (same triangle counts per level, `358045 triangles, 932 tiles`), so the preload's
+camera state does not change the captured world. In the 3D view the remaining 206 ms is the first Vulkan frame with
+the models (shadow maps 8192/4096, model pipeline, the shared frame), left for a later turn.

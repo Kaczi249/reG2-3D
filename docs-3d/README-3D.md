@@ -5073,6 +5073,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_SHADERCACHE=<0\|1>`, `REG2_3D_SHADERCACHE_DIR=<dir>` | turn 884: the compiled-shader binary cache (`glGetProgramBinary`/`glProgramBinary`, keyed on the sources + header + attribute bindings + driver strings); on by default, the folder is `SDL_GetPrefPath("reG2-3D","shadercache")`. `0` disables, the dir override moves it |
 | `REG2_3D_SHADERDBG=1` | turn 884: a `[shader] <tag>: compiled in X ms` / `binary cache hit, loaded in X ms` line per program, and the `[stream] prewarm` line |
 | `REG2_3D_PREWARM=<0\|1>` | turn 884: the shader prewarm (`PortStream3D::Prewarm` from `GLRenderer::BeginScene`: the 3D programs and the target are built on the game's first frame instead of the first 3D frame); default on, `0` disables |
+| `REG2_3D_NOPRELOAD=1` | turn 939: the A/B switch — the level's 3D preparation (`PortFrame3D::PreloadLevel` from `PortLoading::Finish`: the addons' models, the map's bake, the model/sprite programs and the top-down view's sun map) stays in the level's first frame instead of the loading screen. Bil start, Vulkan, 2560×1440: frame 0 **1034.66 ms** with it and **71.83 ms** without (the loading screen ~950 ms longer instead) |
 | `REG2_3D_SHEETBUDGET=<ms>` | turn 884: the per-frame budget of car-sheet rebuilds (Lanczos + upload + mipmaps, 1-7 ms each); since turn 922 the rebuilds are requested from the prepare thread instead (the sheet keeps its old texture until the worker finishes), so this switch no longer gates anything |
 | `REG2_3D_ENVCUBE=<0\|1>` | turn 859: the environment cube map (`uEnvCube`, unit 14) in the GL world program (`REG2_GL_ENV_CUBE`) — the glossy tiles' sheen in `Shade` and the water's/puddles' sky reflection (`SceneWater`, `world_frag_main.glsl`). Default **1**; `0` returns the analytic sky reflection and drops the tile sheen. Read once, when the world program is built |
 | turn 859 — the mirror only when water is on screen, the lamp pool shadows ranked | **`PresentTpp`** (`frame3d.cpp`): (a) the water's planar mirror is rendered only while a water pixel is really on screen — `mirrorSeen = waterShowing || puddleSeen` with `waterShowing = WaterInView() && PortWorld3D::WaterVisible()`; `WaterInView` alone tests the frustum, so a canal behind a row of houses (`[waterdbg] water in view 1 showing 0` at the night street 90,96) used to cost a whole second scene (world + models + sprites) every frame with nothing sampling it (measured: `reflection` 0.8–5.0 → 0.02–0.03 ms of CPU, the frame's passes 10 → 4–5 ms, `present` 10–13 → 4–5 ms); (b) the strobe lamp shadow tiles (`REG2_3D_VKLAMPPERIOD`, default 4) are now **ranked** instead of walked in slot order — the due tiles nearest the character are walked every frame and the rest share the same `ceil(tracked / period)` budget by the frames they have already waited over the distance (`LampShadowTileCache::mFrame`, `[lampview] … drawn D skipped S deferred F budget B tracked T`), because on a slow frame (a shared machine: 17–20 fps) the old fixed order left a moving car's pool shadow up to 3 frames — ~200 ms — behind and then jumped it forward; a moved light's tile still goes at once |
@@ -9540,3 +9541,31 @@ sprites above the radar, the test car its own, and the noted types are 2 (car) a
   `[pedsync]` now logs `weapon <class> (from <class>, <blend>)`.
 - `tools/build3d.sh --target gta2` green; hidden run in the street (bil, 2560×1440, OPENGL) clean: `149 models,
   777 217 triangles, 0 failed`; TPP stills of the running player and the walking pedestrians unchanged otherwise.
+
+## Turn 939 — the level's 3D preparation runs on the loading screen instead of the level's first frame
+
+- **`PortFrame3D::PreloadLevel()`** (`frame3d.hpp`/`frame3d.cpp`), called once from `PortLoading::Finish()`
+  (`port/src/loading.cpp`) after `sActive = false` and before the game's first frame. It does, in the order the first
+  frame used to: `EnsureModelsLoaded()` (the model load and the sprite stand-ins — the `!sTried` block of `PresentTpp`,
+  now a function both share), `BakeWorld()` (the bake, the world build, the pause menu's map), `PortModels3DDraw::Ensure`
+  (the model and sprite programs and the atlases — the model program is built only after the models are in) and, when
+  the level starts in the top-down view, `TopDownLighting()` (the sun's map; on Vulkan the shadow-only `far 1024`
+  shot). The 3D view skips the last one: it draws its own shadow maps.
+- It sets `gViewCamera = &gGame_0x40->mDrawPlayer->mViewCamera` before the bake — `Game::Draw` sets that pointer at
+  the top of every frame and `MapRenderer::PortBeginLayer` reads the camera's height and screen scale off it (the bake
+  crashed on a null camera without it). Nothing is flipped: the finished loading picture stays on the screen while the
+  work runs, and the level's own first frame draws only.
+- It bails out without a map, a drawing player, a renderer or a 3D target, and in the classic lighting mode with the
+  3D view off (nothing of the 3D layer is drawn there).
+- `[stream] preload %.1f ms: models %.1f, bake %.1f, programs %.1f, sun map %.1f` logs the split, next to the
+  existing `[stream] level:` line.
+- **Measured** (Vulkan, 2560×1440, `REG2_3D_NOPRELOAD=1` A/B in one build, bil start): top-down view `[gameprof-spike]
+  frame 0` **1034.66 → 71.83 ms** (grids 929.66 → 0.04, present 55.61 → 23.00, hud 41.38 → 41.76), preload 952.0 ms
+  (models 29.2, bake 737.1, programs 3.4, sun map 182.2); 3D view frame 0 **984.04 → 206.53 ms**, preload 808.2 ms
+  (models 29.9, bake 774.9, programs 3.4, sun map 0.0); OpenGL renderer frame 0 **819.41 → 59.66 ms** (preload
+  826.3 ms). The bake's numbers are unchanged (358045 triangles, 932 tiles,
+  the same per-level triangle counts), the day and 22:00 screenshots match the old path (mean |diff| < 2 of 255, moving
+  traffic only).
+- **`REG2_3D_NOPRELOAD=1`** puts the whole preparation back into the first frame (the A/B switch above).
+- The 3D view's remaining ~200 ms is its first Vulkan frame with the models (8192/4096 shadow maps, the model
+  pipeline, the shared frame) — not part of this turn.

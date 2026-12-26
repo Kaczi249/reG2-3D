@@ -5654,6 +5654,119 @@ void Load(const char* pGameFolder)
     }
 }
 
+// Turn 939: the addons' models and the lines that report them — what the first 3D frame of a level used to load,
+// now read from the level's preload (PreloadLevel) while the loading picture is still up. Once per process: the
+// addons' folder does not change between levels.
+void EnsureModelsLoaded()
+{
+    if (sTried)
+    {
+        return;
+    }
+    sTried = true;
+    Load(".");
+    // The test build: sprites stand in for the models. REG2_3D_SPRITES switches it on in any build.
+    if (getenv("REG2_3D_SPRITES") || getenv("REG2_3D_TOPDOWN3D"))
+    {
+        PortModels3DDraw::SetSpritesInsteadOfModels(true);
+    }
+    PortModels3DDraw::SetSpriteLoader(LoadSpritePixels);
+    if (const char* pDump = getenv("REG2_3D_DUMPATLAS"))
+    {
+        DumpAtlases(pDump);
+    }
+    if (const char* pCars = getenv("REG2_3D_CARDBG"))
+    {
+        DumpCarInfo(pCars);
+    }
+    LogLine("[render3d] reG2-3D build %s %s\n", __DATE__, __TIME__);
+    // The keys the game itself will read for driving, so "A turns right" can be settled from the log rather than
+    // by guessing: 0 forward, 1 back, 2 left, 3 right (DirectInput codes: 0xC8 up, 0xCB left...).
+    LogLine("[render3d] drive keys: forward 0x%02X back 0x%02X left 0x%02X right 0x%02X\n",
+            static_cast<unsigned>(port_ControlKey(0)), static_cast<unsigned>(port_ControlKey(1)),
+            static_cast<unsigned>(port_ControlKey(2)), static_cast<unsigned>(port_ControlKey(3)));
+    LogLine("[render3d] drive alt keys: forward 0x%02X back 0x%02X left 0x%02X right 0x%02X\n",
+            static_cast<unsigned>(port_AltControlKey(0)), static_cast<unsigned>(port_AltControlKey(1)),
+            static_cast<unsigned>(port_AltControlKey(2)), static_cast<unsigned>(port_AltControlKey(3)));
+}
+
+// reG2-3D (turn 939): the level's one-time 3D preparation, run from the loading screen (PortLoading::Finish) once
+// the map has booted. The first frame of a level used to carry all of it — the addons' models, the bake of the
+// map (the world build and the pause menu's map) and the top-down view's sun map — about a second of one frame,
+// with the game already running and the loading picture gone. Nothing here draws to the screen: the loading picture
+// stays up while it runs, and the frame that starts the level draws only.
+// Whether the level will start in the 3D view: PollToggle's own answer before the first frame has run (the option,
+// then the environment overrides a test run starts with).
+bool View3DAtBoot()
+{
+    const char* pEnv = getenv("REG2_3D_TPP");
+    if (pEnv && pEnv[0])
+    {
+        return pEnv[0] == '1';
+    }
+    if (getenv("REG2_3D_SELFTEST") || getenv("REG2_3D_TOPDOWN3D"))
+    {
+        return true;
+    }
+    return PortOptions3D::View3DEnabled();
+}
+
+// reG2-3D (turn 939): the level's one-time 3D preparation, run from the loading screen (PortLoading::Finish) once
+// the map has booted. The first frame of a level used to carry all of it — the addons' models, the bake of the
+// map (the world build and the pause menu's map) and the top-down view's sun map — about a second of one frame,
+// with the game already running and the loading picture gone. Nothing here draws to the screen: the loading picture
+// stays up while it runs, and the frame that starts the level draws only.
+void PreloadLevel()
+{
+    // REG2_3D_NOPRELOAD=1: the A/B switch — the level's preparation stays in its first frame, as it was.
+    if (getenv("REG2_3D_NOPRELOAD"))
+    {
+        return;
+    }
+    if (!gGame_0x40 || !gGame_0x40->mDrawPlayer)
+    {
+        return;
+    }
+    const bool tpp = sView3DOn >= 0 ? sView3DOn == 1 : View3DAtBoot();
+    // The classic lighting in the 2D view draws the game's own frame: no 3D layer, nothing to prepare.
+    if (!PortLighting::Modern() && !tpp)
+    {
+        return;
+    }
+    // The renderer's 3D target and programs: Ensure makes them (they exist by now from the boot's prewarm) and
+    // says no when there is no renderer or no frame to draw into yet.
+    GLRenderer* pRenderer = PortPass3D::Renderer();
+    if (!pRenderer || !PortPass3D::Ensure(pRenderer))
+    {
+        return;
+    }
+    const Uint64 startNs = SDL_GetTicksNS();
+    // The bake runs the game's own block renderer, which reads the camera's place and screen scale off gViewCamera:
+    // Game::Draw sets it at the top of every frame, and the first frame has not run yet.
+    gViewCamera = &gGame_0x40->mDrawPlayer->mViewCamera;
+    EnsureModelsLoaded();
+    const Uint64 modelsNs = SDL_GetTicksNS();
+    BakeWorld();
+    const Uint64 bakeNs = SDL_GetTicksNS();
+    // The programs and the atlases the 3D pass draws the models and the sprites with: PortModels3DDraw::Ensure
+    // builds the model program only once the addons' models are in, hence the load above comes first.
+    PortModels3DDraw::Ensure(PortPass3D::Funcs());
+    const Uint64 programsNs = SDL_GetTicksNS();
+    // The top-down view's own lighting pass: the sun's map, which is the Vulkan shadow shot on the Vulkan path. It
+    // is what the game's renderer would run at the start of its first scene, so it runs here with the same state the
+    // frame will see — and the frame finds the map already made for that box and that sun. The 3D view draws its
+    // own shadow maps instead.
+    if (!tpp)
+    {
+        TopDownLighting();
+    }
+    const Uint64 sunNs = SDL_GetTicksNS();
+    LogLine("[stream] preload %.1f ms: models %.1f, bake %.1f, programs %.1f, sun map %.1f\n",
+            static_cast<double>(sunNs - startNs) * 1e-6, static_cast<double>(modelsNs - startNs) * 1e-6,
+            static_cast<double>(bakeNs - modelsNs) * 1e-6, static_cast<double>(programsNs - bakeNs) * 1e-6,
+            static_cast<double>(sunNs - programsNs) * 1e-6);
+}
+
 bool Available()
 {
     return sLoaded;
@@ -10547,35 +10660,7 @@ void PresentTpp()
     {
         ParseScript();
     }
-    if (!sTried)
-    {
-        sTried = true;
-        Load(".");
-        // The test build: sprites stand in for the models. REG2_3D_SPRITES switches it on in any build.
-        if (getenv("REG2_3D_SPRITES") || getenv("REG2_3D_TOPDOWN3D"))
-        {
-            PortModels3DDraw::SetSpritesInsteadOfModels(true);
-        }
-        PortModels3DDraw::SetSpriteLoader(LoadSpritePixels);
-        if (const char* pDump = getenv("REG2_3D_DUMPATLAS"))
-        {
-            DumpAtlases(pDump);
-        }
-        if (const char* pCars = getenv("REG2_3D_CARDBG"))
-        {
-            DumpCarInfo(pCars);
-        }
-        LogLine("[render3d] reG2-3D build %s %s\n", __DATE__, __TIME__);
-        // The keys the game itself will read for driving, so "A turns right" can be settled from the log rather than
-        // by guessing: 0 forward, 1 back, 2 left, 3 right (DirectInput codes: 0xC8 up, 0xCB left...).
-        LogLine("[render3d] drive keys: forward 0x%02X back 0x%02X left 0x%02X right 0x%02X\n",
-                static_cast<unsigned>(port_ControlKey(0)), static_cast<unsigned>(port_ControlKey(1)),
-                static_cast<unsigned>(port_ControlKey(2)), static_cast<unsigned>(port_ControlKey(3)));
-        LogLine("[render3d] drive alt keys: forward 0x%02X back 0x%02X left 0x%02X right 0x%02X\n",
-                static_cast<unsigned>(port_AltControlKey(0)), static_cast<unsigned>(port_AltControlKey(1)),
-                static_cast<unsigned>(port_AltControlKey(2)), static_cast<unsigned>(port_AltControlKey(3)));
-
-    }
+    EnsureModelsLoaded();
     if ((!sTppOn && !sTopDown3D) || !gGame_0x40)
     {
         // The sprites the game has already drawn this frame were hidden for a view that is no longer on: the next

@@ -121,6 +121,12 @@ void ResetLevel();
 // views agree at every hour without either one being drawn twice. Does nothing in the classic lighting mode.
 void TopDownLighting();
 
+// reG2-3D (turn 939): the level's one-time 3D preparation — the addons' models, the map's bake (the world build and
+// the pause menu's map) and, in the top-down view, the sun's map — run while the finished loading picture is still
+// on the screen instead of in the first frame of the level, which stalled for about a second there. Called from
+// PortLoading::Finish after the level has booted; nothing is drawn to the screen, so the loading picture stays.
+void PreloadLevel();
+
 // True when this frame's top-down tiles are lit by the modern pass (the scene shader asks: 1 means the sun's shape,
 // the shadow map, the glint and the water are on).
 bool TopDownLit();
