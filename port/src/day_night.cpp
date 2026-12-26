@@ -30,7 +30,7 @@ f32 sLights;
 // The level's own ambient, as MapRenderer hands it in: what the top-down tiles are multiplied by at full darkness.
 f32 sAmbient;
 
-// turn 920: the day's curve. The cubic smoothstep this replaced still had a visible knee — its slope was at its
+// reG2-3D (turn 920): the day's curve. The cubic smoothstep this replaced still had a visible knee — its slope was at its
 // steepest at the middle of the window, so dawn looked like a line that was switched on. The quintic smootherstep
 // has zero slope and zero curvature at both ends, so the light arrives and leaves without an edge, and the window is
 // a little wider (4.5..7.5 and 17.5..20.5) so the same change takes half an hour longer.
@@ -60,7 +60,7 @@ f32 DayFraction(u32* pMinute = NULL)
     return static_cast<f32>(tick) / dayTicks;
 }
 
-// Dawn from 4.5 to 7.5, dusk from 17.5 to 20.5; exactly 1 by day and 0 by night (turn 920: wider windows and the
+// Dawn from 4.5 to 7.5, dusk from 17.5 to 20.5; exactly 1 by day and 0 by night (reG2-3D turn 920: wider windows and the
 // smootherstep, see SmootherStep above).
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D lighting reads the level's clock and ambient
 f32 DaylightAtHour(f32 hour)
