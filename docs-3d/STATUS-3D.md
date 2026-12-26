@@ -2587,3 +2587,74 @@ The scan build carries only the default outfit's 9 materials — the clothing la
 **Measured.** Old procedural GLBs: 60 989 tris, 106 materials each (182 967 tris total). New scan GLBs: 50 618 tris,
 9 materials each (151 854 tris total); in-game hidden run (`bil`, `tp 44.5 102`, TPP) — player and NPC rendered from
 the new files, no load errors.
+
+## Turn 943 — the livery's common part measured from the paint-variant atlas
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/cars/car_livery_common.py`, `assets/specs/cars/car_livery_common.json`,
+  `assets/specs/cars/car_livery_common.png`, `assets/specs/cars/car_livery_common.rgba`,
+  `assets/specs/cars/car_livery_specs.md`
+- **Verified:** the tool re-run into a scratch folder writes the json, the raw mask and the review sheet
+  byte-identical to the checked-in ones (`cmp`); 50 sprites / 52 cars / 587 variants over the 1024 × 1184
+  `atlas_pojazdy_lakiery` canvas; 4 sprites are `lowerBound` (4, 11, 22, 46 — the default plus one remap);
+  `commonPx > 0` on six sprites (4 2 476, 7 32, 11 1 948, 18 144, 46 4 812, 60 888); alpha mismatches 0;
+  the cross-check table has 50 rows
+
+**Problem.** The game paints a car in the engine: the lacquer palette entries (`p3081..p3117` of the style file's
+CARI remap) are recoloured per livery, so a model (or a sheet) must not bake the default livery's paint colour.
+The heuristics that guess where the lacquer is (`spriteanalysis.material_posterior`, the runtime
+`PortCarLivery::Analyze`) have no ground truth to be checked against.
+
+**Fix.** `tools/cars/car_livery_common.py` compares the livery-variant cells of the vehicle atlas pixel by pixel
+against the default cell: `lacquer(p)` = opaque and ANY variant differs at p; `common(p)` = opaque and EVERY
+variant equals the default at p. Outputs: the RGBA mask atlas (R = lacquer, G = common, A = opaque), a per-sprite
+json (sheet rect, cars sharing the sprite, pixel counts, variants, remaps, median lacquer colour per variant), a
+review sheet (default art | mask | common-only art | recoloured) and `car_livery_specs.md`
+(`body_px` vs lacquer, `materials.paint` vs lacquer per car — the 52 rows show the spec's `body_px` matches the
+measured lacquer wherever the sprite has no common part; the SWAT Van 46 is the largest common part, 4 812 px).
+
+## Turn 944 — the rear screen follows the measured band and fills the rake; the V-tails keep their stop
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/cars/spritescan.py` (`_glass_band(..., rear=True)`), `tools/models/blender/build_car.py`
+  (`rear_arc`, `rw_arched`, the rear rings of the three-box cabin, `rw_taper_plan`, `rw_glass_start`),
+  `assets/specs/cars/car_spec_000|002|005|013|035|039|040|044|046|047|048|049|050|051|053|056|057|062|070.json`,
+  39 `assets/models/cars/car_*.glb` rebuilt
+- **Verified:** full fleet rebuild 83 / 83 (`--factory-startup`, 0 failures), git shows **39** .glb and **19** .spec
+  files changed — the rebuilt fleet reproduces exactly that set. carcheck **83 cars, 0 flagged**, plan mean
+  **0.9574** (min 0.9048 SWAT Van 52, max 0.9887 Eddy 14 — unchanged); overhangs **0/83**; `--doors` clean;
+  `--insides` 0.958 trim / 245 paint / 41 see-through / 95 of 165 (unchanged); `--intersect` **0**;
+  `--overlaps` **0**; `--doubles` **0**; `--slivers` 18 779 → **18 851** (+72); `test_build_car.py` **40 ok** + the
+  one expected `mesh: non-manifold edges N`; fleet **549 632 tri / 470 495 vert** (was 546 200 / 468 462,
+  +3 432 tri / +2 033 vert)
+
+**Problem.** The windscreen got its measured `arc` in t900 and runs the whole rake since t902, but the rear screen
+was still a straight trapezoid: `rear_band` carried no profile and `rw_glass_start` stopped at 82 % of its rake,
+leaving an 18 % painted brow the sprite does not draw. Only 7 of the 20 measured rear bands are V-shaped
+(`rear_wedge`, apex past the band rows); the rest are plain three-box rear screens.
+
+**Fix.** `spritescan._glass_band(rear=True)` measures the rear band's profile from the boot end to the roof (the
+same six cumulative shares as the windscreen; `arc[0]` is the boot-end share, `arc[-1]` = 1.0 at the roof), and the
+19 specs that did not carry one got `rear_band.arc` (019 already had it). In `build_threebox`:
+`rw_arc = band['arc']`, `rw_arched = len(rw_arc) >= 3 and rw_arc[0] < 0.97 and not bubble`; the rear rings of the
+cabin use **7** stations with `plan = rear_arc(1 - t)` (the windscreen uses 9 — see the rejected alternative), the
+rear pane gets `taper_fn = rw_taper_plan` (the same plan narrowing), and `rw_glass_start = lerp(rear_window_base,
+roof_back, 0.82 if (bubble or rear_wedge) else 1.0)` — the bubble canopy is lofted into the roof, and the V-tail's
+pane narrows to the apex by the sprite's own taper and folded at its top on the last ring when laid up to the roof
+edge (Benson 035, 1 `car_glass` overlap pair in the first rebuild, back to 0 with the 82 % stop). 12 cars build
+with the arched rear screen (002 019 039 040 044 047 049 050 051 053 056 057), the 7 V-tails and the bubble 046
+keep their flat pane, and the 27 plain three-box rear screens get the whole rake without a profile.
+
+**Rejected alternatives.** Nine stations for the rear rings (the windscreen's count): `--slivers` 18 996 (+217 over
+the baseline) and no visible gain over seven — the extra needles land in `car_paint` on the roof rail / C pillar
+where the arc narrows the rings. Four stations with the arc plan measure the same slivers as seven on car_039
+(205) and lose the arc between stations. Dropping the arc plan (`plan = 1.0`, seven stations) measures 193 vs the
+194 of HEAD on car_039 but 188 vs 173 on car_057 — the probe shows the arc plan is where the +72 needle cells come
+from; accepted and recorded here as the stated reason for the sliver delta. Keeping the 82 % stop on every car
+(the t944 pane, no wedge exception) re-measures 1 overlap pair on car_035 — the wedge stop is the fix, not a
+preference.
+
+**Left.** Onebox / cabbox screens: `ws_t1 = 0.74` of the rake in `build_onebox` and the bubble's 0.80 stay as
+they are (P6's remaining half).

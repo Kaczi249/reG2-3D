@@ -62,10 +62,10 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `--insides` | **0.958 trim** average over 165 doors (rear leaves skipped; the doorway is the panel's own outline since t933), 245 cells body paint, **41** see-through, 95/165 doors at >= 0.95 (t937; 0.955 / 67 at t933; 0.848 / 1 077 / 99 / 29 by the old bounding-rectangle grid) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
-| `--slivers` | **18 779** (18 771 at t931, 18 549 at t927, 18 497 at t909; the t907 pane columns and cabin arc cut 3 358 needles) |
+| `--slivers` | **18 851** (18 779 at t937; the t944 rear arc adds 72 needle cells on the roof rail / C pillar of the 12 arched rear screens — nine stations measured 18 996; 18 771 at t931, 18 549 at t927, 18 497 at t909; the t907 pane columns and cabin arc cut 3 358 needles) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **546 200 / 468 462** (t933; 546 080 / 468 334 at t932; 546 510 / 465 908 at t927) |
+| fleet triangles / vertices | **549 632 / 470 495** (t944; 546 200 / 468 462 at t933; 546 080 / 468 334 at t932; 546 510 / 465 908 at t927) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
@@ -97,9 +97,12 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
    table-placed band too (share ≥ 0.18 + `coherent`), the pane's `arc` profile (six shares, cumulative max) reshapes
    the three-box cabin's front rings and the pane itself: 33 cars carry an arc (32 built — the train cab is
    excluded), the Panto, Sports Limousine and Taxi from a synthetic band. In t902 the pane runs the **whole rake**
-   (`ws_glass_end = roof_front`, was 80 %), so the band's widest rows are glass (46 models). Still open: the same
-   arc for the *rear* screen (`rear_band` has no profile; `rw_glass_start` stays 0.82) and the onebox/cabbox screens
-   (`ws_t1 = 0.74` of the rake in build_onebox; the bubble keeps 0.80).
+   (`ws_glass_end = roof_front`, was 80 %), so the band's widest rows are glass (46 models). In t944 the *rear*
+   screen got the same profile: 20 cars carry `rear_band.arc`, 12 build with the arched rear screen (7 stations,
+   `plan = rear_arc(1 - t)`, `rw_taper_plan`), the pane runs the whole rake (39 models) except the bubble canopy
+   and the 7 V-tail wedge cars (82 % stop — the wedge pane folds at its top on the roof edge, Benson 035), the
+   `--slivers` price is +72 (18 779 → 18 851). Still open: the onebox/cabbox screens (`ws_t1 = 0.74` of the rake
+   in build_onebox; the bubble keeps 0.80).
 2. **P7 — done in t930**: `--overlaps` 0 — the wrecks' 072 1, 073 1, 074 2 closed (the twisted arch clip, t930); the
    12 pontoon cars' wing shell (P7 c) is still open (under item 6 below).
 3. **P8 — Open items in STATUS-3D.md that touch cars**:

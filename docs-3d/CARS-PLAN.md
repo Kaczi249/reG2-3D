@@ -182,6 +182,15 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    `--intersect` 0, `--overlaps` 45, `--slivers` 20 514 → **20 426**, `--doubles` 0, flota 563 737 → 564 877 tri.
    **Zostaje** łuk *w kabinie* (`windscreen_arc` / `ws_tip`): wymaga `windscreen_measured`, więc dla tych 11 aut
    pierścienie kabiny dalej są prostokątem — zwęża się tylko szyba (pas), nie dach nad nią.
+   **Łuk tylnej szyby — ZROBIONE w t944.** `_glass_band(rear=True)` mierzy profil tylnego pasa od krawędzi
+   bagażnika do dachu; `rear_band.arc` niosą 20 aut (19 nowych + 019 z t900), łuk buduje **12 aut**
+   (002 019 039 040 044 047 049 050 051 053 056 057), 7 V-ogonów (`rear_wedge`: 000 005 013 035 048 062 070)
+   i bubble 046 (Stinger, arc zmierzony 0.815..1.0) zostają na płaskiej szybie z 82 %, a zwykłe trzy-bryłowe tyły
+   (39 modeli) jadą całą szerokość raki. Pierścienie tyłu: **7** stacji z `plan = rear_arc(1 - t)` (9 stacji windscreen dało
+   `--slivers` 18 996, siedem 18 851). Bramka: carcheck 83/0, plan 0.9574, `--intersect` 0, `--overlaps` 0,
+   `--slivers` 18 779 → 18 851 (+72, igły w `car_paint` na relingu dachu / słupku C od zwężenia pierścieni),
+   `--doubles` 0, flota 546 200 / 468 462 → 549 632 / 470 495 tri/vert.
+   **Zostaje z P6:** łuk w planie dla pasów onebox/cabbox (`ws_t1 = 0.74` w `build_onebox`, bubble 0.80).
 6. **P5 — Stretch Limousine 32 — ZROBIONE w t845.** Przyczyna nie była w `door_window_bounds`, a w samym pasie
    kabiny: był *syntetyczny* (tabela gry: wiersze 53..175), a sztuka rysuje kabinę na 66..193 — pas stał 9,4 cm
    (przód) i 14 cm (tył) przed drzwiami, a okno tylnych drzwi obcinało się do złego pasa. `SpriteParts._band_from_profile`

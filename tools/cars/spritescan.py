@@ -755,7 +755,7 @@ class SpriteParts:
                     "w": round(float(width) / span, 3)}
         return out
 
-    def _glass_band(self, rows, x0, x1):
+    def _glass_band(self, rows, x0, x1, rear=False):
         """How wide a screen band is, how it tapers along its own length and how round its corners are, read off
         the glass mask itself.
 
@@ -839,6 +839,13 @@ class SpriteParts:
             # A screen only widens towards the roof: the mask's own dips inside the band (a glint, the wiper line)
             # are dither, and a ring that narrowed again halfway up read as a notch in the pillars (the T-Rex's
             # arc 1.0 -> 0.87 -> 1.0 cut the door glass, turn 898).
+            # The roof end of a band is its widest end: the windscreen's is its last row (rows run from the nose
+            # back), the rear screen's its first. The rear band is read from its tail end towards the roof, so it
+            # gets the same domed plan the windscreen has — the arc used to be measured for windscreens only (it
+            # required the last row to be the wide one), which is why `rear_band` carried no profile at all and the
+            # builder laid the rear pane as a straight trapezoid (turn 944).
+            if rear and prof[0] > prof[-1] * 1.08:
+                prof = prof[::-1]
             prof = np.maximum.accumulate(prof)
             if (prof[-1] > 0.05 and prof[0] <= 0.92 * prof[-1]
                     and float(np.abs(np.diff(prof)).max()) <= 0.30 * wide):
@@ -1282,7 +1289,7 @@ class SpriteParts:
             "windscreen": ws_band if ws_real else
             {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0,
              "arc": [], "coherent": False},
-            "rear_window": self._glass_band(rw, x0, x1) if "rear_window" not in synth
+            "rear_window": self._glass_band(rw, x0, x1, rear=True) if "rear_window" not in synth
             else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0}}
 
     def _rear_band_from_glass(self, measured, glass_like, band_body, y0, y1):

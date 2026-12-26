@@ -3532,8 +3532,9 @@ python tools\build_atlases.py --dump "D:\Games\GTA 2\dumped\atlas" --out "…\ad
 
 ### Car tool files (`tools/cars/`, turn 297)
 
-The car tooling is five files, grouped by topic. Each merged file takes the old tool name as its first
-argument and otherwise the same flags; with no command it runs the main one.
+The car tooling is six files, grouped by topic. Each merged file takes the old tool name as its first
+argument and otherwise the same flags; with no command it runs the main one. `car_livery_common.py` is standalone
+(its own `--atlas` / `--out` flags, turn 943).
 
 | file | what it does | commands |
 |---|---|---|
@@ -3547,6 +3548,9 @@ door spans from the game's opening frames | `scan` (default), `sections`, `rim`,
 | `cars.py` | the generator: `--dump-spec` writes `car_spec_NNN.json`, `--check` measures the simple
 silhouette against the sprite, `--refresh-doors <folder>` patches only `door_art` in every spec from that folder's
 `doors.json` (turn 814: no atlases needed, the models take the measured doorways) | — |
+| `car_livery_common.py` | the livery ground truth: compares the paint-variant cells of `atlas_pojazdy_lakiery`
+pixel by pixel and writes the lacquer / common mask atlas, the per-sprite json, the review sheet and the
+`car_livery_specs.md` cross-check (turn 943) | `--atlas`, `--out`, `--only` |
 
 ### Car sprite analysis (`tools/cars/spritescan.py`)
 

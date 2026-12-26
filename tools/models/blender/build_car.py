@@ -7432,6 +7432,26 @@ def build_threebox():
                 return 1.0
             return ws_tip + (1.0 - ws_tip) * math.sqrt(max(0.0, 1.0 - (1.0 - u) * (1.0 - u)))
 
+        # The rear screen's own plan, the mirror of the windscreen's (turn 944): spritescan._glass_band now reads the
+        # arc for the rear band too (its roof end is the band's first row, rows run from the nose back), so the rear
+        # pane and the cabin's rear rings can take the arch the sprite draws instead of a straight trapezoid.
+        rw_band_raw = glass.get("rear_band") or {}
+        rw_half_raw = float(rw_band_raw.get("half") or 0.0)
+        rw_arc = [float(q) for q in (rw_band_raw.get("arc") or [])] if rw_half_raw > 0.0 and kind != "train" else []
+        # The dome canopy already closes its own rear screen (it is lofted, not laid), so the arch is for the glass
+        # the builder lays: `rw_arched` also needs a cabin whose rear rings are the loft's.
+        rw_arched = len(rw_arc) >= 3 and rw_arc[0] < 0.97 and not bubble
+
+        def rear_arc(t):
+            """Width share of the rear screen at the share t of its length, 0 at the boot end of the band and 1 at
+            the roof's back edge (spritescan stores the arc from the far end to the roof for both bands)."""
+            u = clamp(t, 0.0, 1.0)
+            if len(rw_arc) >= 3:
+                x = u * (len(rw_arc) - 1)
+                i = min(int(x), len(rw_arc) - 2)
+                return rw_arc[i] + (rw_arc[i + 1] - rw_arc[i]) * (x - i)
+            return 1.0
+
         # An arched screen narrows its rings from station to station; with the seven the flat screen needed the cells
         # between them twisted enough that the loft's diagonal stood through the pane (car_glass/car_paint on the
         # Meteors, turn 818), so an arch takes nine stations over the same span.
@@ -7488,9 +7508,18 @@ def build_threebox():
                     top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
                     greenhouse.append(cabin_station(z, top, wedge_plan(z)))
         else:
-            for t in (0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0):
+            # The rear screen's rings follow the sprite's own plan (rear_arc) the way the windscreen's follow
+            # `windscreen_arc`; the pane is laid all the way to the roof's back edge now (`rw_glass_start`), so the
+            # rings have to be there for it to follow. With the four rings the old flat screen needed, the pane's
+            # top stood out of the loft over the last sixth of the rake; an arched rear screen takes the nine
+            # stations the arched windscreen takes — seven, not nine: the nine added needle rows to the roof rail
+            # and its pad on every arched coupe (--slivers 18 779 -> 18 996, +217; seven measures 205 on car_039
+            # against the 205 of four stations and the 194 before t944), and the arc reads the same (turn 944).
+            rw_steps = (0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0) if not rw_arched else tuple(i / 6.0 for i in range(7))
+            for t in rw_steps:
                 top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
-                greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top))
+                plan = rear_arc(1.0 - t) if rw_arched else 1.0
+                greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top, plan))
     if fastback:
         for t in (0.28, 0.55, 0.80, 1.0):
             greenhouse.append(cabin_station(lerp(rear_window_base, tail_z, t),
@@ -7519,7 +7548,12 @@ def build_threebox():
     # pairs), and the rear screen keeps its own 0.82 (a wedge rear pane extended to the roof folded at its top,
     # Benson 035).
     ws_glass_end = lerp(windscreen_base, roof_front, 0.80 if bubble else 1.0)
-    rw_glass_start = lerp(rear_window_base, roof_back, 0.82)
+    # The rear pane runs the whole rake to the roof's back edge, as the windscreen runs to its front edge (turn
+    # 944): the 82 % stop left an 18 % painted brow the sprite does not draw. The dome canopy keeps its stop (it is
+    # lofted into the roof) and so does the V-shaped wedge tail: its pane narrows to the apex by the sprite's own
+    # taper and, laid up to the roof edge, folded at its top on the last ring (Benson 035, car_glass overlap in
+    # t944 — measured back to 0 with the 82 % stop).
+    rw_glass_start = lerp(rear_window_base, roof_back, 0.82 if (bubble or rear_wedge) else 1.0)
     # How far round the shoulder the screens run before the paint starts. A saloon keeps the glass to the middle of
     # its rounded cabin (the shoulders beside a screen are the A pillar and the roof rail); a bubble canopy's arch is
     # the whole cockpit, and the sprite draws its windscreen as wide as the roof, so only the nearly vertical rim
@@ -7716,8 +7750,21 @@ def build_threebox():
                          taper_fn=rw_taper_frac, split=rw_split, wide=tapered,
                          col_step=(0.1 if tapered else 0.2), min_half=(0.0025 if tapered else 1e-4))
         else:
+            # The rear pane gets the windscreen's taper too: the pane follows the arch the rear rings took
+            # (`rear_arc`) and never stands wider than the ring's lid at that z (turn 944 — a pane laid to the
+            # band's full width on narrowed rings stood out of the wall and crossed its paint on the front, turn 818).
+            rw_span = max(1e-4, roof_back - rear_window_base)
+            rw_b0, rw_b1 = rw_band_z if rw_band_z else (roof_back, rear_window_base)
+
+            def rw_taper_plan(z):
+                frac = rear_arc((z - rear_window_base) / rw_span)
+                band = band_half_at(rw_half_frac, rw_half_f, rw_half_r, (z - rw_b0) / max(1e-4, rw_b1 - rw_b0))
+                lid = cabin_top_scale_at(z) * cabin_base_half(z, frac) * 0.97
+                return min(band * frac, lid) / max(body_half_at(z), 1e-6)
+
             screen_panel(rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r, GLASS,
-                         rw_half_f, rw_half_r, rw_band_z, split=rw_split)
+                         rw_half_f, rw_half_r, rw_band_z,
+                         taper_fn=(rw_taper_plan if rw_arched else None), split=rw_split)
 
         # Side glass hangs only on the doors: a pane on a stretch of flank no door covers (a "quarter window"
         # between the doors or behind the last one) is invented — the top-down art draws no side glass at all —
