@@ -207,7 +207,16 @@ log). The numbering is the original one: other entries refer to these numbers.
       0.820 → 0.828, 157 → 97 see-through;
        (c) **closed in t909** — the 3 `--overlaps` pairs on 026 `car_trim` (the one-box shell's floor
       2 mm higher over the arch, `bottom_at=lambda z: box_wall_bottom(z) + 0.002`; `--overlaps` 7 → 4, only the
-      wrecks left); (d) the one-box/cab-box shells' ceiling is still a flat height (they do not take `top_at` yet).
+      wrecks left); (d) **closed in t931** — the one-box, cab-box and tractor doors now carry their **window band**
+      (the flank between the belt and the window top over a doorway is `car_paint_door_N`, so the pane hangs on the
+      door's own frame), and the three shells' ceilings follow the body's own lid per z (`top_at` with
+      `loft_lid_y` at the shell's own width); 017 Fire Truck 0.55 → 0.84, 058 Tow Truck 0.67 → 0.79, 041 Pickup
+      0.81 → clean, 069 U-Jerk 0.73 → 0.96, 063 Truck Cab 0.17 → 0.67, 064 Truck Cab SX 0.35 → 0.85, 023-026
+      0.88-0.91 → 0.85-0.89, 059/060 0.80-0.82 → 0.85-0.89, 085/086 0.73-0.79 → 0.80-0.90; fleet `--insides`
+      0.828 → **0.842** trim, 1 241 → **1 123** paint cells. New: the **Truck Cab's fuel tank drum** (63/64) is
+      built on the cab flank across the door span and stands 1.7-3 cm proud of the panel, so it hangs in the opening
+      when the door opens (16 chrome cells behind the door on 063, 7 on 064) — it belongs to the door, to the art's
+      own outline, or below the sill.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -2132,3 +2141,34 @@ other number moves — plan mean 0.9574 with no car worse, `--intersect` 0, `--d
 fleet −430 tri / +1 890 vert. The `--seams` open-edge count grows 108 822 → 112 224: the body is cut into the arch
 holes per triangle, so a ring chord crossing the diagonal lands a vertex there — the rim is the same 18-gon polyline
 the liner drum closes.
+
+## Turn 931 — the door carries its window band in the one-box, cab-box and tractor bodies, and their shell ceilings follow the body
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_*.glb` (24 rebuilt)
+- **Verified:** carcheck 83 cars 0 flagged (plan 0.9574, min 0.9048), `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, `--insides` 0.828 → **0.842** trim / 1 241 → **1 123** paint cells / 97 → 99 see-through, `--slivers` 18 549 → 18 771, fleet 546 510 → 546 080 tri / 465 908 → 468 248 vert
+
+**Problem.** Open item P8d (smallest first): on the one-box, cab-box and tractor bodies the door was cut only up to
+the belt — the flank **between the belt and the window top** over a doorway stayed body paint, and the door's glass
+pane (`car_glass_door_N`, a sheet of its own) hung just outside it. So the cab's paint was visible *through* the
+pane and, with the door open, stood in the opening behind the glass (017 Fire Truck `--insides` 0.55, 058 Tow Truck
+0.67, 063 Truck Cab 0.17, 064 Truck Cab SX 0.35, 069 U-Jerk 0.73). The three shells' ceilings were also one flat
+height (`min(...) - 0.020` over the door span), so the top rows of a doorway showed the roof's paint (14-16 cells).
+
+**Fix.** `build_car.py`:
+- `build_onebox` `body_material`, `build_cabbox` `cab_material`, `build_tractor` `cab_material`: the flank inside a
+  doorway is the door from the sill **to the window band's top** (`y <= win_top + 1e-3`) — the door's own frame, as
+  the three-box cabin got in turn 904.
+- `build_onebox`, `build_cabbox`, `build_tractor`: the interior shell's ceiling follows the body's own lid per z —
+  `top_at` with `loft_lid_y(<loft>, <sections>, z, w) - 0.012` read at the shell's own width in two passes (the
+  hypercar's rule of turn 927) — instead of one height 2 cm under the lowest station of the span.
+
+**Measured.** `--insides` per door (before → after): 017 Fire Truck 0.55 → 0.84 (paint 21 → 7), 058 Tow Truck 0.67 →
+0.79 (16 → 10), 041 Pickup 0.81 → clean (9 → 0), 069 U-Jerk 0.73 → 0.96 (13 → 2), 063 Truck Cab 0.17 → 0.67, 064
+Truck Cab SX 0.35 → 0.85, 023/024/025 0.91 → 0.89, 026 0.88 → 0.85, 059 0.80/0.82 → 0.85/0.89, 060 0.81 → 0.85, 067 /
+068 clean → 0.98, 085 0.79 → 0.80, 086 0.73 → 0.90. Fleet: trim **0.828 → 0.842**, paint cells **1 241 → 1 123**,
+see-through 97 → 99 (026 −1, 059/060/085 +1 each — the sampled doorway is taller now that the panel includes the
+band), 25/165 doors at ≥ 0.95. No new crossing, overlap or door flag; plan IoU unchanged; `--slivers` +222, fleet
+−430 tri / +2 340 vert (the taller panels). Sheets of the Tow Truck and Truck Cab with `--doors`: the open doorway
+is dark trim all the way up (the Truck Cab still has its fuel-tank drum across it — noted in P8).

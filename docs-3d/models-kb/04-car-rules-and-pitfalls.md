@@ -150,6 +150,15 @@ Cost +94 tris a bar (t874).
   0.96`, `wall_rows=3`, `warp = windscreen_warp`, `top_at` following the roof's crown — a flat ceiling poked
   through the rake). Measure it with `audit_car_models.py --insides` (the outermost front-facing surface behind
   each door panel: trim / body paint / nothing).
+- **The door carries its window band everywhere (t931, the one-box/cab-box/tractor bodies; t904 the three-box).**
+  The flank inside a doorway is `car_paint_door_N` from the sill to the **window band's top** (`y <= win_top +
+  1e-3` in `build_onebox`'s `body_material`, `build_cabbox`'s and `build_tractor`'s `cab_material`). Left as body
+  paint, the pane hung over paint that showed through the glass and stayed behind when the door swung away.
+- **Shell ceilings follow the body's lid per z (t927 hypercar, t931 one-box/cab-box/tractor):** `door_interior(...,
+  top_at=lambda z: ...)` reading `loft_lid_y(<loft>, <sections>, z, w) - 0.012` at the shell's own width in two
+  passes. A single height 2 cm under the span's lowest station left the top rows of the doorway showing the roof's
+  paint (14-16 cells on the Fire Truck / Tow Truck / pickups) — and a flat ceiling at the belt is what made the
+  cab's window band look open.
 - **The hypercar's interior (`shape == "hypercar"`, t927) is a shell too, not a box:** the Schmidt's box was cut
   back by its fit loop until only 0.11..0.16 m of it stood above the floor (`--insides` 0.50/0.21). It runs
   `door_interior` with `width_at = min(tub_flank, tub_half * tub_top_scale) * 0.92`, `bottom_at = loft_bottom_at

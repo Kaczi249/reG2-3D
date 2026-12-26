@@ -9363,7 +9363,10 @@ def build_onebox(bus_style=True):
             if not glass_panels and in_glass_band(band) and abs(n.x) > 0.55 and \
                     window_frame_ok(z, y, span["z0"], span["z1"], band_lo, band_hi):
                 return DOOR_GLASS_FIRST + span["index"]
-            if y <= belt + 1e-3:
+            # The whole door, sill to the window band's top: with the panes as their own sheets (`glass_panels`)
+            # the band above the belt stayed body paint, so the pane hung over paint that then stood behind it in
+            # the opening (turn 930; the three-box fix of turn 904, the cab-box one of this turn).
+            if y <= belt + 1e-3 or (glass_panels and y <= win_top + 1e-3):
                 return DOOR_FIRST + span["index"]
         # The flank band is glass only where the wall faces sideways: the faces turning into the corner belong to
         # the windscreen (or the rear glass) rule below, and painting them from here left a ragged, torn edge
@@ -9876,12 +9879,27 @@ def build_onebox(bus_style=True):
         sz0 = min(span["z0"] for span in side_spans)
         sz1 = max(span["z1"] for span in side_spans)
         # The box's top is clamped to the body's own top line over the door span: at the full belt+win_top height it
-        # stood out through the raked bonnet/roof and its side walls cut the paint (turn 408).
-        cab_int_top = min(belt + (win_top - belt) * 0.55,
-                          min(body_top(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
+        # stood out through the raked bonnet/roof and its side walls cut the paint (turn 408). One height for the
+        # whole doorway (2 cm under its lowest station) left the top rows of the opening showing the lid's paint,
+        # so the ceiling follows the lid itself, read at the shell's own width (turn 930).
+        cab_cap = win_top - 0.004
+        cab_int_top = min(cab_cap, min(body_top(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
+
+        def _onebox_ceil(z):
+            t = min(cab_cap, body_top(z) - 0.012)
+            for _ in range(2):
+                lid = loft_lid_y(box_used or (), box_sections, z, _onebox_shell_w(z, t))
+                if lid is not None:
+                    t = min(t, lid - 0.012)
+            return max(base + 0.06, t)
+
+        def _onebox_shell_w(z, y):
+            w = loft_surface_half(box_used, box_sections, z, y) if box_used else half_width_at(z)
+            return max(0.02, min(half_width_at(z) * TUB_NARROW * 0.84 * 0.97, w * 0.97))
+
         door_interior(sz0, sz1, max(0.02, max(half_width_at((sz0 + sz1) * 0.5), half_width_at(0.0)) *
                                      TUB_NARROW * 0.84),
-                      base + (car_height - base) * 0.06, cab_int_top,
+                      base + (car_height - base) * 0.06, cab_int_top, top_at=_onebox_ceil,
                       half_at=lambda z: half_width_at(z) * TUB_NARROW * rear_taper(z),
                       width_at=(lambda z, y: loft_surface_half(box_used, box_sections, z, y)) if box_used else None,
                       # 2 mm over the body's own floor: at 1.8 mm the floor strip lay on the wheel arch's liner
@@ -10365,7 +10383,10 @@ def build_cabbox():
             return TRIM
         side = abs(n.x) > 0.38
         span = door_at(n.x, z) if side else None
-        if side and span is not None and y >= base + 0.02 and y <= cab_belt + 1e-3:
+        # The whole door, sill to the window band's top: the band above the belt is the door's own frame, and the
+        # pane hangs on it. Left as paint it stood behind the pane — visible through the glass, and left behind in
+        # the opening when the door swung away (turn 930; the three-box fix of turn 904).
+        if side and span is not None and base + 0.02 <= y <= cab_win_top + 1e-3:
             return DOOR_FIRST + span["index"]
         return PAINT
 
@@ -10723,9 +10744,22 @@ def build_cabbox():
         sz1 = max(span["z1"] for span in side_doors)
         cab_inner = max(0.02, max(station_half_width(i, z) for i, z in enumerate(stations_z)
                                   if cab_start <= z <= cab_end) * TUB_NARROW * 0.82)
-        cab_int_top = min(cab_belt + (cab_win_top - cab_belt) * 0.6,
-                          min(cab_top_at(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
-        door_interior(sz0, sz1, cab_inner, base + 0.02, cab_int_top, half_at=cab_half_at,
+        cab_cap = cab_win_top - 0.004
+        cab_int_top = min(cab_cap, min(cab_top_at(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
+
+        def _cab_ceil(z):
+            # Ceiling per z, read off the cab's own lid at the shell's own width: the flat 2 cm under the lowest
+            # station left the top of the opening showing the roof's paint (Fire Truck 14 cells, Tow Truck 16,
+            # the pickups 16 each — turn 930).
+            t = cab_top_at(z) - 0.012
+            for _ in range(2):
+                w = max(0.02, min(cab_inner, loft_surface_half(cab_used, cab_sections, z, t) * 0.97))
+                lid = loft_lid_y(cab_used or (), cab_sections, z, w)
+                if lid is not None:
+                    t = min(t, lid - 0.012)
+            return max(base + 0.05, t)
+
+        door_interior(sz0, sz1, cab_inner, base + 0.02, cab_int_top, top_at=_cab_ceil, half_at=cab_half_at,
                       width_at=lambda z, y: loft_surface_half(cab_used, cab_sections, z, y),
                       bottom_at=lambda z: loft_bottom_at(cab_used, z),
                       breaks=[r[0] for r in (cab_used or ())])
@@ -11205,7 +11239,8 @@ def build_tractor():
             return TRIM
         side = abs(n.x) > 0.38
         span = door_at(n.x, z) if side else None
-        if side and span is not None and y >= cab_bottom + 0.01 and y <= belt + 1e-3:
+        # The whole door, sill to the window band's top (the band above the belt is the door's own frame, turn 930).
+        if side and span is not None and cab_bottom + 0.01 <= y <= win_top + 1e-3:
             return DOOR_FIRST + span["index"]
         return PAINT
 
@@ -11227,14 +11262,25 @@ def build_tractor():
 
     # The cab's dark inside behind the cut-out doors (turn 834, plan P3): the three-box, one-box, cab-box and beetle
     # bodies all carry this shell — the tractor had none, so through an open door the hull showed straight through
-    # its own closed backfaces. Its top stops under the belt (the doors are cut up to the belt line, and a shell
-    # cut higher would stand in the cab's window band).
+    # its own closed backfaces. The door now carries its window band (turn 930), so the road the opening takes runs
+    # up to the window top: the ceiling follows the cab's own lid, read at the shell's own width.
     if side_doors:
         _t_z0 = min(span["z0"] for span in side_doors)
         _t_z1 = max(span["z1"] for span in side_doors)
-        _t_top = min(belt, min(cab_top_at(lerp(_t_z0, _t_z1, k / 6.0)) for k in range(7)) - 0.020)
-        door_interior(_t_z0, _t_z1, max(0.02, width * max(cab_factor(0.0), cab_factor(1.0), cab_factor(0.5)) * 0.84),
-                      cab_bottom + (belt - cab_bottom) * 0.06, _t_top, half_at=cab_half_at,
+        _t_half = max(0.02, width * max(cab_factor(0.0), cab_factor(1.0), cab_factor(0.5)) * 0.84)
+
+        def _t_ceil(z):
+            t = cab_top_at(z) - 0.012
+            for _ in range(2):
+                w = max(0.02, min(_t_half, loft_surface_half(cab_used, cab_sections, z, t) * 0.97))
+                lid = loft_lid_y(cab_used or (), cab_sections, z, w)
+                if lid is not None:
+                    t = min(t, lid - 0.012)
+            return max(cab_bottom + 0.05, t)
+
+        _t_top = min(win_top - 0.004, min(cab_top_at(lerp(_t_z0, _t_z1, k / 6.0)) for k in range(7)) - 0.020)
+        door_interior(_t_z0, _t_z1, _t_half, cab_bottom + (belt - cab_bottom) * 0.06, _t_top, top_at=_t_ceil,
+                      half_at=cab_half_at,
                       bottom_at=lambda z: loft_bottom_at(cab_used, z), breaks=cab_ring_z)
 
     # The cab's side windows: a layer of its own on the cab flank — each door carries its pane, and the cab's

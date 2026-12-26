@@ -155,6 +155,7 @@ lists every turn) and [CARS-PLAN.md](../CARS-PLAN.md) (the car plan + the full c
 | t885 | ped hair pass (crown hole closed, receded corner, mop fringe, ponytail) |
 | t888 | coplanar `--overlaps` 131 → 45 (Transporter rail on the deck, Tank road wheels, door interior floor +1.2 mm) |
 | t889 | the windscreen plan band for synthetic (table-placed) bands with glass share ≥ 0.18 (11 cars) + wipers follow the pane's width; `--slivers` 20 516 → 20 426 |
+| t931 | the door carries its window band in the one-box, cab-box and tractor bodies (y <= win_top in the flank material functions) and their shell ceilings follow the lid per z; 017 0.55 -> 0.84, 058 0.67 -> 0.79, 063 0.17 -> 0.67, 064 0.35 -> 0.85; fleet `--insides` 0.828 -> 0.842 trim, 1 241 -> 1 123 paint, fleet 546 080 tri |
 | t927 | the Schmidt 036 (`hypercar`) interior box -> tub-following shell with a per-z deck ceiling: `--insides` 0.50/0.21 -> 0.83/0.58, fleet 0.820 -> 0.828 / 157 -> 97 see-through, fleet 546 510 tri |
 | t909 | the one-box interior shell's floor 2 mm higher over the wheel arch (`bottom_at + 0.002`): `--overlaps` 7 -> 4 (026 3 gone, only the wrecks 072-074 left) |
 | t914 | the AI car manual (`docs-3d/models-kb/ai-car-manual/`, 5 files), `audit_car_models.py --where` (hit positions), the spec-dependent `straight_side` helper check isolated in `test_build_car.py` |
