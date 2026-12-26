@@ -2279,6 +2279,21 @@ the GL path uses) plus the bounce and shadow grading of turn 364, not a regressi
 `REG2_3D_LAMPSHADOWDBG=1` logs `[lampshadow] 16 slots active`, so the lamp-head shadow camera reaches the Vulkan
 maps too.
 
+**Vulkan night parity (turn 925).** Turn 767's shared look (`uVkLook`: the GL 3D programs take the Vulkan lighting
+extras by default, `REG2_3D_GLVK=0` restores the old OpenGL look) closed the turn-566 gap between the backends, and
+turn 925 re-measured the night picture after turn 387's `Shade` / `lighting.glsl` / `BeginLampShadows` change:
+hidden Vulkan run (`REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1 REG2_3D_WATERREFLECT=1`), TPP 2560×1440,
+`vkmodels`/`glmodels` and `vkpost`/`glpost` captured back to back (one command each, so adjacent frames): at the
+construction yard (84.5, 243.4) hour 22 the model pass differs by **0.195–0.206/255** mean (0.001–0.002 % of the
+pixels > 8) and the post pass by **0.263–0.264**; in the spawn alley (44.5, 102) hour 22 — the "SAVE OR GAS" neon,
+which the game's own map-light cycle (`mOnTime`/`mOffTime`, item 31b) switches on and off — 0.285–0.286 (models) and
+0.220–0.317 (post: the 7 pairs of 9 whose two frames fell in the same light state; a pair across a flip differs by
+the light, 15/255, in both backends); in the lamp pool of turn 390 (42.5, 107, hour 0, `dist 3`, `pitch -0.35`)
+0.228–0.247 (models) and 0.258–0.278 (post), the mean brightness within 0.2/255. Lamp shadows are in the Vulkan
+picture: `REG2_3D_NOLAMPSHADOW=1` at night changes 6.99 % of the frame > 8 (mean 1.53/255) and
+`REG2_3D_LAMPSHADOWVIEW=1` shows the player's shadow at his feet. Before turn 387 the same comparison (turn 291) read
+0.44–1.4 (models) / 0.081 (post).
+
 **Vulkan frame-path caching (turn 470).** The Vulkan backend keeps its shadow maps across frames the way the GL
 path keeps its depth passes: the far sun map until its projection (the snapped box, the sun, the extent) or the
 world changes — moving bodies inside it are refreshed on that step, not every frame — and the near cascade and each

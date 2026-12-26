@@ -87,13 +87,15 @@ log). The numbering is the original one: other entries refer to these numbers.
        glass band on the dome, paint the rest.
 
 31. **OPEN (partly) — night shadows after turn 387.** Verified in t390 (Linux OpenGL): b (map-light flicker is the
-    original's behaviour), c (the night look numbers), e (lamp shadow direction with bodies in the pool). **Open:**
+    original's behaviour), c (the night look numbers), e (lamp shadow direction with bodies in the pool).
+    **Done in t925:** d — the Vulkan night look re-measured after t387 (shared `Shade`, `core.glsl`,
+    `BeginLampShadows`): `vkmodels`/`glmodels` **0.195–0.286/255** mean and `vkpost`/`glpost` **0.22–0.32/255** at
+    the construction yard, the spawn alley and the lamp pool (hours 0 and 22), the lamp shadows live in Vulkan
+    (`REG2_3D_NOLAMPSHADOW=1` A/B 1.53/255, 6.99 % > 8; `REG2_3D_LAMPSHADOWVIEW=1` draws the player's shadow at his
+    feet). **Open:**
     a. the shipped Windows release exe was still t386 (`build-release.sh windows` failed with Permission denied
        while the user's game ran from `release/release-windows/`; the private A/B build `build/build-windows-opt`
-       also carries a parallel car WIP and must not be copied into `release/`);
-    d. the Vulkan night look was not re-measured after t387 (shared `Shade`, `core.glsl`, `BeginLampShadows`;
-       `ShadowLampSlot` keeps `kLampShadowStrength` 1.0 in Vulkan) — measure `vkmodels`/GL agreement when Vulkan is
-       next touched.
+       also carries a parallel car WIP and must not be copied into `release/`).
 
 35. **OPEN — port candidates from Grand-Theft-Auto-2-Recompiled.** Plan and status table §0:
     [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md). Done: P1.1 (t422), P1.3 sprint/jump (t425), P1.2 (t433),
@@ -2024,3 +2026,16 @@ of sheet builds per car stalled the worker: 47 → 52 spikes). A/B: screenshot a
 - **Vault across the car**: while the pinned frame 5 is over a car, `VaultCar` finds the nearest car in the pool within 2.5 cells (the game's collision returns before it records `mCollidedEntity`), `ReadCarPlan` gives the footprint and the body's position along its facing maps to 0 (near edge) .. 1 (far edge). `t` holds 0.60 to 55 % across and smoothsteps to 0.78 (the frame-6 target). New switch `REG2_3D_JUMPDBG=1` logs the state every frame (`[jumpdbg]`).
 
 **Measured.** Before: pose t stepped 0.111 per game frame (weight steps up to 0.33), blocked 0.667 for the whole vault hold, body z 2.000 throughout (no height); after: weight steps ≤ 0.068 per rendered frame (plain) / 0.054 (vault), vault t 0.543 → 0.776 across the hold, lift 0.250 peak, draw z 2.000 → 2.250 at the hang, landing monotonic to 0.
+
+## Turn 925 — the Vulkan night look re-measured after turn 387: parity with GL is back to ~0.2/255 at night
+
+- **Date:** 2026-12-26
+- **Area:** renderer
+- **Files:** `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md` (open item 31d closed; no code)
+- **Verified:** hidden Vulkan run (`REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1 REG2_3D_WATERREFLECT=1`, TPP 2560×1440, isolated game folder `/tmp/reg2-night`, `REG2_3D_API=4611`): construction yard (84.5,243.4) hour 22, 4 pairs — `vkmodels`/`glmodels` **0.195–0.206/255** mean (> 8: 0.001–0.002 %, > 40: 13–16 px), `vkpost`/`glpost` **0.263–0.264/255** (> 8: 0.079 %, > 40: 7–9 px); spawn alley (44.5,102) hour 22 (the "SAVE OR GAS" neon, which the game's own map-light cycle switches on and off), 3 pairs — models **0.285–0.286/255**, post **0.220–0.317/255** on the 7 of 9 pairs whose two frames fell in the same light state (2 pairs across a light flip: 15.2 and 14.7/255, both renderers show both states); lamp pool (42.5,107) hour 0, the t390 spot, 3 pairs — models **0.228–0.247/255**, post **0.258–0.278/255**, brightness 34.5–34.9 vs 34.7–34.9; lamp shadows in Vulkan: `REG2_3D_NOLAMPSHADOW=1` A/B mean **1.53/255** (6.99 % > 8, max 149), `REG2_3D_LAMPSHADOWVIEW=1` shows the player's shadow at his feet; reference t291 (before t387): night `vkmodels`/`glmodels` 0.44–1.4/255, `vkpost`/`glpost` 0.081
+
+**Problem.** Open item 31d: the Vulkan night look was never re-measured after turn 387 rewrote `Shade` (the light split into an ambient term the moon's shape darkens and a lamp term the per-lamp maps darken with `shade²`), moved the shared code into `core.glsl` and `lighting.glsl` and turned the Vulkan lamp shadow passes into `BeginLampShadows` — plus turn 767 then gave the GL 3D programs the Vulkan lighting extras (`uVkLook`), so the 566-era 5.18/255 night gap between the backends no longer described the code.
+
+**Fix.** No code. Measured `vkmodels`/`glmodels` (the model pass, before post) and `vkpost`/`glpost` (the post pass) in one Vulkan run at three night spots, each pair one capture command after the other (so adjacent frames; the frame-to-frame noise of the neon is the game's own light cycle, item 31b), and A/B'd the lamp shadows in Vulkan.
+
+**Measured.** Vulkan vs GL at night after t387: models **0.195–0.286/255** mean (0.001–0.08 % > 8), post **0.220–0.317/255** (0.02–0.08 % > 8 away from a light flip), brightness within 0.2/255. Before t387 (t291) the same comparison read 0.44–1.4 (models) / 0.081 (post) — same order, and the t767 shared look closed the 5.18/255 gap t566 reported. Lamp shadows are active in Vulkan: `REG2_3D_NOLAMPSHADOW=1` changes 6.99 % of the frame > 8, the `REG2_3D_LAMPSHADOWVIEW=1` debug view shows the player's shadow at his feet.
