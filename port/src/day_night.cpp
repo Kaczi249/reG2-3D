@@ -38,7 +38,7 @@ f32 SmootherStep(f32 from, f32 to, f32 x)
 {
     f32 t = (x - from) / (to - from);
     t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f); // reG2-3D (turn 920): the quintic smootherstep
 }
 
 // The hour the level started at, in minutes from midnight; -1 for START TIME. After KeepHour, the hour at sSavedTick.
