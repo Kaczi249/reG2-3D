@@ -213,10 +213,11 @@ log). The numbering is the original one: other entries refer to these numbers.
       `loft_lid_y` at the shell's own width); 017 Fire Truck 0.55 → 0.84, 058 Tow Truck 0.67 → 0.79, 041 Pickup
       0.81 → clean, 069 U-Jerk 0.73 → 0.96, 063 Truck Cab 0.17 → 0.67, 064 Truck Cab SX 0.35 → 0.85, 023-026
       0.88-0.91 → 0.85-0.89, 059/060 0.80-0.82 → 0.85-0.89, 085/086 0.73-0.79 → 0.80-0.90; fleet `--insides`
-      0.828 → **0.842** trim, 1 241 → **1 123** paint cells. New: the **Truck Cab's fuel tank drum** (63/64) is
-      built on the cab flank across the door span and stands 1.7-3 cm proud of the panel, so it hangs in the opening
-      when the door opens (16 chrome cells behind the door on 063, 7 on 064) — it belongs to the door, to the art's
-      own outline, or below the sill.
+      0.828 → **0.842** trim, 1 241 → **1 123** paint cells;
+       (e) **closed in t932** — the Truck Cab's fuel tank drum (63/64) that stood across the doorway: the drum's
+      quads over a door are `car_chrome_door_N` (the door's own bright metal: `chrome` for the colour slot,
+      `door_<n>` for the hinge and the door extras), so the tank swings with the panel; 063 0.67 → 1.00, 064 0.85
+      → 1.00, fleet `--insides` 0.842 → **0.848**, 1 123 → **1 077** paint cells, 25 → 29/165 doors at >= 0.95.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -2172,3 +2173,36 @@ see-through 97 → 99 (026 −1, 059/060/085 +1 each — the sampled doorway is 
 band), 25/165 doors at ≥ 0.95. No new crossing, overlap or door flag; plan IoU unchanged; `--slivers` +222, fleet
 −430 tri / +2 340 vert (the taller panels). Sheets of the Tow Truck and Truck Cab with `--doors`: the open doorway
 is dark trim all the way up (the Truck Cab still has its fuel-tank drum across it — noted in P8).
+
+## Turn 932 — the Truck Cab's fuel tank swings with the door it stands on
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{063,064}.glb` (2 rebuilt)
+- **Verified:** carcheck 83 cars 0 flagged (plan 0.9574), `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, `--insides` 0.842 → **0.848** trim / 1 123 → **1 077** paint cells / 99 see-through, 25 → **29/165** doors at >= 0.95, `--slivers` 18 771, fleet 546 080 tri / 468 248 → 468 334 vert, `test_build_car.py` 40 ok
+
+**Problem.** Open item 43 P8e (the smallest of the list, found in t931): the Truck Cab's (063) and Truck Cab SX's
+(064) **fuel tank drum** (`add_flank_drum`, `tank_y = frame_y + (car_height - frame_y) * 0.20`) runs along the cab's
+flank where the sprite draws the outline wide, and the door spans the same z band — so 11 of the drum's quads stand
+over the doorway, 1.7-3 cm proud of the panel (`car_chrome` |x| 0.275-0.309 against the panel's 0.270-0.281). With
+the door open the tank stayed where it was, hanging in the opening: 16 chrome cells behind the door on 063 (2 x 8)
+and 7 on 064.
+
+**Fix.** `build_car.py`:
+- new material family `car_chrome_door_0..3` (`CHROME_DOOR_FIRST`, after the rear glass; colour (0.78, 0.80, 0.84);
+  the door extras loop (`hinge`/`swing`/`motion`/`angle`) now writes them for the `car_chrome_door_%d` name too —
+  without the door's measured `angle` the tank would swing at the default 1.30 rad while its panel stopped at
+  75.4/88.3 deg). The renderer needs no change: the name carries `chrome` for `CarSlot` and `door_<n>` for the
+  swing (`models3d_draw.cpp`, one hinge per door slot taken as the outermost mesh's face);
+- `add_flank_drum` takes `material` as a callable of z (each quad its material at its mid z, the caps at their own
+  end z);
+- `build_tractor`: the fuel tank's z grid gets the door edges and its material is `door_at(side, z)` ->
+  `CHROME_DOOR_FIRST + index` inside a doorway, `CHROME` outside (the 1.8 cm rear stub on 063 and the 2 cm tail on
+  064 stay on the flank).
+
+**Measured.** `--insides`: 063 0.67 → **1.000** (both doors), 064 0.85 → **1.000** (both doors, was 7 chrome
+cells); fleet **0.848** trim, paint cells **1 123 → 1 077** (the 46 chrome cells are gone), 29/165 doors at >= 0.95
+(was 25), see-through 99 (unchanged). `--doors` clean (the door panel, its glass and the tank share one hinge: the
+panel's front edge, the outermost face's x), no new `--intersect`, `--overlaps` or `--doubles` pair, plan IoU
+0.9574 unchanged (063 0.9458, 064 0.9422), `--slivers` 18 771, fleet vert +86 (the split's seam). A right-view
+sheet of 063 with `--doors`: the open doorway is dark from sill to window top.

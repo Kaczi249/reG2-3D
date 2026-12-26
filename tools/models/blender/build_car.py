@@ -134,6 +134,12 @@ REAR_GLASS_L = len(MATERIALS)
 MATERIALS = MATERIALS + ["car_glass_door_%dL" % i for i in range(4)]
 REAR_GLASS_R = len(MATERIALS)
 MATERIALS = MATERIALS + ["car_glass_door_%dR" % i for i in range(4)]
+# A door's own bright metal: the Truck Cab's fuel tank drum runs along the flank where the sprite draws the outline
+# wide and stands over the doorway, so the quads that cross a door carry that door's number under this name — the
+# renderer swings every mesh whose material says `door_<n>` with the panel (the name keeps `chrome` for the colour
+# slot), instead of leaving a tank hanging in the open doorway. The rest of the drum stays `car_chrome`.
+CHROME_DOOR_FIRST = len(MATERIALS)
+MATERIALS = MATERIALS + ["car_chrome_door_%d" % i for i in range(4)]
 # The rotating turret: the tank's cannon, the fire truck's water cannon, the gun jeep's machine gun. The renderer
 # turns every mesh whose material names a turret about the pivot of the `car_paint_turret` mesh, by the game's own
 # attached-sprite angle (Car::HandleRoofTurretRotation / PortTwinStick::AimTurret), so the names keep `paint`/`trim`
@@ -1318,6 +1324,10 @@ MATERIAL_COLOURS = {
     "car_glass_door_1": (0.10, 0.13, 0.18),
     "car_glass_door_2": (0.10, 0.13, 0.18),
     "car_glass_door_3": (0.10, 0.13, 0.18),
+    "car_chrome_door_0": (0.78, 0.80, 0.84),
+    "car_chrome_door_1": (0.78, 0.80, 0.84),
+    "car_chrome_door_2": (0.78, 0.80, 0.84),
+    "car_chrome_door_3": (0.78, 0.80, 0.84),
     **{"car_paint_door_%d%s" % (i, side): (0.72, 0.72, 0.72) for i in range(4) for side in ("L", "R")},
     **{"car_glass_door_%d%s" % (i, side): (0.10, 0.13, 0.18) for i in range(4) for side in ("L", "R")},
     "car_paint_turret": (0.72, 0.72, 0.72),
@@ -5285,7 +5295,11 @@ def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, seg
     side, bottom to top): both the wall's width and its section's vertices move along z, and a back edge that skips
     a vertex chords across the kink and dips a fraction of a millimetre into the wall. With `poly`, every vertex the
     wall has inside the drum's height range becomes a row of the drum, so each back edge follows the wall's own
-    segments."""
+    segments.
+
+    `material` may be a callable of z: the drum's own quads then take the material at their mid z (the Truck Cab's
+    tank is `car_chrome` on the flank but a door's material where it stands over a doorway, so the tank swings with
+    the door). Put the switch-over z into `zs` to keep the split on a quad edge."""
     if z1 - z0 < 1e-4:
         return
     zs = sorted(set([lerp(z0, z1, k / float(steps)) for k in range(steps + 1)]
@@ -5303,15 +5317,19 @@ def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, seg
         depth_z = depth(z) if callable(depth) else depth
         return depth_z * math.sqrt(max(0.0, 1.0 - t * t))
 
+    def mat_at(z):
+        return material(z) if callable(material) else material
+
     cols = []
     for z in zs:
         cols.append([(side * (flank(z, yy) + clear + arc_out(yy, z)), yy, z) for yy in ys])
     for i in range(len(zs) - 1):
+        quad_material = mat_at((zs[i] + zs[i + 1]) * 0.5)
         for k in range(len(ys) - 1):
             ym = (ys[k] + ys[k + 1]) * 0.5
             tm = max(-1.0, min(1.0, (ym - y) / max(radius, 1e-9)))
             mid = math.asin(tm)
-            quad(cols[i][k], cols[i + 1][k], cols[i + 1][k + 1], cols[i][k + 1], material,
+            quad(cols[i][k], cols[i + 1][k], cols[i + 1][k + 1], cols[i][k + 1], quad_material,
                  (side * math.cos(mid), math.sin(mid), 0.0))
     # End caps: one strip from the wall's own polyline (it follows the wall instead of a chord across it) out to the
     # arc. `clear`: the body's wall is triangulated while `flank` reads the loft's own sections, which differs from
@@ -5322,8 +5340,9 @@ def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, seg
     # cap plus a `clear`-wide skirt: the skirt was a 0.5 mm wide quad in every row pair, a needle each.
     for z, col, outward in ((zs[0], cols[0], -1.0), (zs[-1], cols[-1], 1.0)):
         foot = [(side * (flank(z, yy) + clear * 0.4), yy, z) for yy in ys]
+        cap_material = mat_at(z)
         for k in range(len(ys) - 1):
-            quad(foot[k], col[k], col[k + 1], foot[k + 1], material, (0.0, 0.0, outward))
+            quad(foot[k], col[k], col[k + 1], foot[k + 1], cap_material, (0.0, 0.0, outward))
 
 
 def add_door_handles(flank, y, material=TRIM, door_offset=0.0, wall_top=None):
@@ -11374,9 +11393,24 @@ def build_tractor():
         quad. A fixed 12 mm bump (turn 623) stood 1.4 art px proud of the waist and short of the widest rows."""
         return lambda z: max(0.0015, outline_half_at(z) * OUTLINE_FRAC - abs(cab_flank(z, y)) - 0.0005)
 
+    # The tank stands over the doorway on both sides (the door runs from the sill to the window top), so the quads
+    # that cross a door take that door's material and swing with it: the drum keeps its silhouette and the open
+    # doorway shows the cab's dark inside instead of a tank hanging in the air (turn 932).
+    tank_zs = list(cab_ring_z)
+    for span in side_doors:
+        for edge in (span["z0"], span["z1"]):
+            if tank_z0 + 1e-4 < edge < tank_z1 - 1e-4:
+                tank_zs.append(edge)
+
+    def tank_material(side):
+        def material(z):
+            span = door_at(side, z)
+            return CHROME_DOOR_FIRST + span["index"] if span is not None else CHROME
+        return material
+
     for side in (-1.0, 1.0):
-        add_flank_drum(cab_flank, side, tank_z0, tank_z1, tank_y, tank_r, drum_depth(tank_y), CHROME,
-                       steps=6, zs=cab_ring_z, poly=cab_wall_line)
+        add_flank_drum(cab_flank, side, tank_z0, tank_z1, tank_y, tank_r, drum_depth(tank_y),
+                       tank_material(side), steps=6, zs=tank_zs, poly=cab_wall_line)
         add_flank_drum(cab_flank, side, step_z0, step_z1, fender_y - 0.025, 0.019, drum_depth(fender_y - 0.025),
                        TRIM, steps=2, zs=cab_ring_z, poly=cab_wall_line)
     tandem = (z_rear_wheel - length * 0.10, z_rear_wheel + length * 0.10)
@@ -11978,7 +12012,8 @@ for span in DOORS:
         names = ("car_paint_door_%dL" % index, "car_paint_door_%dR" % index,
                  "car_glass_door_%dL" % index, "car_glass_door_%dR" % index)
     else:
-        names = ("car_paint_door_%d" % index, "car_glass_door_%d" % index)
+        names = ("car_paint_door_%d" % index, "car_glass_door_%d" % index,
+                 "car_chrome_door_%d" % index)
     names = [name for name in names if name in bpy.data.materials]
     if not names:
         continue

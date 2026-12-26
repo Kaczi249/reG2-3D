@@ -59,13 +59,13 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `carcheck.py` | **83 cars, 0 flagged** — plan mean **0.9574**, min 0.9048 (SWAT Van 52), max 0.9887 (Eddy 14) |
 | `audit_car_models.py` overhangs | **0/83** |
 | `--doors` | clean (since t904 the panel carries its window frame, so the check compares the pane with the panel's own top/bottom line) |
-| `--insides` | **0.842 trim** average over 165 doors (rear leaves skipped), 1 123 cells body paint, 99 see-through, 25/165 doors at >= 0.95 trim (t931; 0.828 / 157 at t927, 0.810 / 237 at t904) |
+| `--insides` | **0.848 trim** average over 165 doors (rear leaves skipped), 1 077 cells body paint, 99 see-through, 29/165 doors at >= 0.95 trim (t932; 0.842 / 97 at t931, 0.828 / 157 at t927, 0.810 / 237 at t904) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
 | `--slivers` | **18 771** (18 549 at t927, 18 497 at t909, 18 501 at t907; the t907 pane columns and cabin arc cut 3 358 needles) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **546 080 / 468 248** (t931; 546 510 / 465 908 at t927; 545 902 / 465 446 at t907) |
+| fleet triangles / vertices | **546 080 / 468 334** (t932; 546 080 / 468 248 at t931; 546 510 / 465 908 at t927) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |

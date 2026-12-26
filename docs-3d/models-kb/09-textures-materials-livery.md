@@ -49,6 +49,7 @@ car_paint, car_glass, car_trim, car_chrome, car_lamp, car_lamp_rear, car_underbo
 car_beacon_red, car_beacon_blue, car_beacon_amber,
 car_paint_door_0..3, car_glass_door_0..3,
 car_paint_door_0..3L, car_paint_door_0..3R, car_glass_door_0..3L, car_glass_door_0..3R,
+car_chrome_door_0..3,
 car_paint_turret, car_trim_turret, car_chrome_turret,
 car_roofsign
 ```
@@ -56,7 +57,7 @@ car_roofsign
 - `car_underbody` is merged into `car_trim` before export (same state; fewer draw calls). `car_tyre` and `car_rim`
   stay separate on purpose (rubber vs the steel slot read from the sprite).
 - A name containing `paint` wears the sprite sheet; `door_<n>` is parsed with `atoi`; `glass` + `door_<n>` is the
-  door glass; `turret` marks the rotating group (pivot = the `car_paint_turret` mesh's bounds); `car_roofsign` is
+  door glass; `chrome` + `door_<n>` (t932) is bright metal that swings with that door (the Truck Cab's fuel tank); `turret` marks the rotating group (pivot = the `car_paint_turret` mesh's bounds); `car_roofsign` is
   lit on the taxi-light bit; `car_beacon_*` flash and light; a broken lamp dims because lamps have their own
   materials.
 - **Ped names**: `ped_*` (the list and the outfit bits are in [06-peds.md](06-peds.md)); `ped_hair_*`, `ped_skin_f*`,

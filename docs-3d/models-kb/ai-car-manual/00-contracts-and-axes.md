@@ -126,7 +126,7 @@ cell_x, cell_z = spec["cells_per_px"]   # cells per art pixel = [size_px[0]/64/a
 | tyres / rims | `car_tyre`, `car_rim` | tyre tread UV + sidewall shader; rim steel slot |
 | bumper | `car_bumper` | 0..1 UV island into `details.rgba` (rubber bar) |
 | beacons | `car_beacon_red`, `car_beacon_blue`, `car_beacon_amber` | flash and light the roof |
-| doors (4) | `car_paint_door_0..3`, `car_glass_door_0..3` | one draw range per door; the panel and its window ride the same hinge |
+| doors (4) | `car_paint_door_0..3`, `car_glass_door_0..3`, `car_chrome_door_0..3` | one draw range per door; the panel, its window and any bright-metal part of the door ride the same hinge |
 | rear leaves | `car_paint_door_{0..3}L/R`, `car_glass_door_{0..3}L/R` | the two leaves of a back-door pair |
 | turret | `car_paint_turret`, `car_trim_turret`, `car_chrome_turret` | rotate about the `car_paint_turret` mesh's bounds |
 | roof sign | `car_roofsign` | lit by the taxi-light bit |

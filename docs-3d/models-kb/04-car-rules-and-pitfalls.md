@@ -159,6 +159,14 @@ Cost +94 tris a bar (t874).
   passes. A single height 2 cm under the span's lowest station left the top rows of the doorway showing the roof's
   paint (14-16 cells on the Fire Truck / Tow Truck / pickups) — and a flat ceiling at the belt is what made the
   cab's window band look open.
+- **Anything a door carries must say `door_<n>` in its material name (t932).** The renderer finds door meshes by
+  substring (`strstr(name, "door_")`) and takes the colour slot from the other words: `car_chrome_door_0` is bright
+  metal that swings with door 0. The builder's door-extras loop (`hinge`, `swing`, `motion`, `angle`) lists those
+  names explicitly — add a new door material there too, or its part swings at the default 1.30 rad while the panel
+  uses the sprite's measured angle. The Truck Cab's fuel tank drum uses this: its quads over a doorway are
+  `car_chrome_door_N` (`add_flank_drum` takes a callable material of z, and the door edges are put into the drum's
+  z grid so the split falls on a quad edge). All door meshes of one door share one hinge: the outermost face's x
+  and the minimum hinge z (`models3d_draw.cpp`), so a 3 cm proud tank becomes the hinge face of that door.
 - **The hypercar's interior (`shape == "hypercar"`, t927) is a shell too, not a box:** the Schmidt's box was cut
   back by its fit loop until only 0.11..0.16 m of it stood above the floor (`--insides` 0.50/0.21). It runs
   `door_interior` with `width_at = min(tub_flank, tub_half * tub_top_scale) * 0.92`, `bottom_at = loft_bottom_at
