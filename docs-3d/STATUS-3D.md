@@ -2966,3 +2966,37 @@ rects stay pixel-identical). New:
 **Measured.** Per the Verified block: the style reader is the game's own art (852 door cells and 77 + 637 paint
 cells equal to the dump); the two new PNGs are 3182×13446 and 2820×7870, both with `.md` (tables + code
 references) and `.json` (rects + mappings), generated into `/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/`.
+
+## Turn 954 — hair caps clear the skull and the hairline runs over the ear (no see-throughs)
+
+- **Date:** 2026-12-26
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`,
+  `assets/models/peds/ped_316.glb`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** builds 0/1/2: **62 996 tris** (unchanged), 106 materials, lowest vertex −0.0000; 360° hole scan on
+  face 0 (skin enclosed by hair, 4 pitches × 12 yaws): buzz 10 227 → **2 248** px, short 3 464 → 1 894, tail 3 714
+  → 2 206, afro 2 266 → 2 017, cap 782 → 737, beanie 3 875 → 3 674, mohawk 850 → 850; crown cluster of buzz,
+  beanie and afro 0 px; hidden game (`bil`, `tp 44.5 102`, TPP): `149 models, 789838 triangles, 0 failed`, hero
+  seen with the new hair; closeups rendered: 9 hair styles × game-like 3/4 views, buzz/short/beanie/… at the
+  temple and the crown, cop helmet look, hero, receding cut
+
+**Problem.** The user: "popraw jeszcze głowy i fryzury, żeby nie było prześwitów" — hair showed skin through:
+the buzz cut had a bright arc of scalp across the crown (a chord of the hair cap running inside the skull
+between two rows), the beanie and afro small skin dots at the crown, and every style had the ear top poking into
+the hair side with a skin wedge / a horn at the temple corner, because the hairline's `side` value (0.000 / −0.002)
+sat below the ear's top (0.0056) and the temple drop happened in one 28-side column.
+
+**Fix.** `build_ped.py`:
+- `hair_cap`: builds the rows as a table `[a, y, radial factor, offset, extra lift]`, then samples every chord
+  between rows (10 fractions) against `skull_at_widest(y)`: a chord closer than `clearance` 0.3 mm to the skull
+  lifts its upper ring radially (`deficit / f`, capped at 2.5 mm); rows above the skull's flat top (0.0337) are
+  skipped. Fixes the buzz crown arc and the beanie/afro dots without changing k/k_top or the row count.
+- `hairline`: `temple_a` 1.00 → 1.18 (the temple drop over three columns instead of two), `side_a` 1.50 → 1.64
+  (`side` held across the whole ear, 81..94°), new `nape_a` 2.30 (the line reaches `nape` by 132°; the old
+  smoothstep to 180° left the mastoid bare once `side` rose). Styles pass `side` 0.0060 (flat cap 0.0062) so the
+  hair sits ~0.4–0.8 mm over the ear's top instead of through it; beanie keeps its own curve (`temple_a` 1.00,
+  `side_a` 1.50, `side` −0.0140: it covers the ears); the receding cut's control points run 0.0064 → 0.0062
+  across the ear and drop behind it; the helmet call is unchanged.
+
+**Measured.** Ped GLB 62 996 tris, 106 materials (unchanged count); buzz crown hole cluster 2 000+ px → 0; hole
+scan totals above; hidden game 149 models / 789 838 tris / 0 failed.

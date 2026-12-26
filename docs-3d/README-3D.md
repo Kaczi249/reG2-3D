@@ -6158,6 +6158,23 @@ heel block under the heel (`box` 0.0166·girth × 0.0034 × 0.0094 at 0.0122 beh
 sole 5.8 mm (was 7.8), the shaft to 0.0790 — its first ring is the boot's own top section (0.0183 at 0.0380; a first
 run at 0.0178 left a 0.5 mm step all round the ankle). Ped GLB 60 549 → **62 996 tris**, 106 materials, 47 joints.
 
+**Hair: the caps clear the skull, the hairline runs over the ear (turn 954).** Two see-throughs the turns before
+left: the cranium shrinks fast at the crown (0.37 s → 0.18 s over 1.2 mm) and the hair cap's rows are heights
+the ease picks, not the cranium's own rings, so a chord between two rows ran inside the skull — the buzz cut
+(hair 3) showed a skin arc across the crown, the beanie (7) and afro (4) small dots; and the hairline `side`
+value sat at 0.000 / −0.002 beside the ear, below the ear's top (0.0056 above the head joint), so the ear poked
+into the cap and the 5 mm temple drop over one 28-side column read as a horn. `hair_cap` now lifts any ring
+whose chord to the row below cuts the skull (`clearance` 0.3 mm, sampled at 10 points of the chord, rows above
+the skull's flat top 0.0337 exempt; ring lifted radially, capped at 2.5 mm), and `hairline()` spreads the temple
+drop (`temple_a` 1.00 → 1.18), holds `side` across the whole ear (`side_a` 1.50 → 1.64) and reaches `nape` by
+`nape_a` = 132° instead of a smoothstep to 180° (which left the mastoid bare); the styles pass `side` 0.0060
+(flat cap 0.0062), the beanie keeps its own curve with `side` −0.0140 (it covers the ears), the receding cut's
+control points stay ~0.0062 across the ear. `ped_*.glb` rebuilt: same 62 996 tris. A 360° hole scan (skin pixels
+enclosed by hair in 360°/4-pitch orthographic views) on face 0: buzz 10 227 → 2 248 px, short 3 464 → 1 894,
+tail 3 714 → 2 206, afro 2 266 → 2 017 — what remains is the bare temple under the hairline and the neck below
+the nape; the long (5 830 → 6 531) and mop (3 472 → 6 257) counts sit higher only because their nape hairline
+reaches the nape by 132° and the scan then counts the neck skin under it.
+
 **Poses eased (renderer).** `frame3d.cpp`: the collapse of a body that went down eases towards the game's frames
 (`mFall += (target - mFall) · clamp(sWorldDt · 16)`), so a knock-down (8 frames) and a body that is simply lying
 (no frames at all — it used to cut from standing to flat in one frame) both go down as one motion; the fall
