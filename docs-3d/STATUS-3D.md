@@ -1941,3 +1941,16 @@ of sheet builds per car stalled the worker: 47 → 52 spikes). A/B: screenshot a
 - `reG2-3D` marker comments added on the remaining t911 hunks (upstream ledger: only the 8 pre-existing unmarked hunks left, none from these turns' files).
 
 **Measured.** Layout at 2560×1440: picture 264×230 at (188, 112) in 112..342; label columns 154/124 (on foot) and 149/124 (in car). PlayStation ON FOOT: AIM (L2) / WEAPON WHEEL (d-pad up) / PREVIOUS WEAPON (d-pad left) / NEXT WEAPON (d-pad right) / CAMERA VIEW (d-pad down) / SCORES (create) / MOVE (left stick, the low-left one) and ATTACK (R2) / LOOK AROUND (R1) / ENTER OR EXIT (triangle) / TAUNT (circle) / JUMP (cross) / MENU (options) / SPRINT (square) / AIM (right stick) / LOOK FURTHER (R3); IN A CAR: BRAKE (L2) / WEAPON WHEEL / PREVIOUS STATION / RADIO DIAL / CAMERA VIEW / MOVE (STEER) on the left, GAS (R2) / HORN / HANDBRAKE / CAMERA / LOOK FURTHER on the right.
+
+## Turn 919 — the sprite ↔ model defocus is nearly twice as wide: kVeilBlurHeight 0.016 → 0.030 with 24 taps and a per-pixel rotation
+
+- **Date:** 2026-12-26
+- **Area:** renderer
+- **Files:** `port/renderer/gl_renderer.cpp`, `docs-3d/README-3D.md`
+- **Verified:** hidden `bil` TPP 2560×1440 stills at (52,100) `GTA2GL_CAPTURE`, `REG2_3D_BLUR=1`: gradient energy 2.02 (0.40 of plain) → 1.74 (0.35); the fixed pattern read as a lattice at the wide radius, the per-pixel rotation removes it (fine-grain std over the sky 1.71 → 1.97 against 7.44 plain); dive capture f900..f944 and `REG2_3D_FRAMELOG` no-capture run: blur window (f903..f927) present median 0.37 ms (idle before 0.74 ms); `tools/build3d.sh` clean.
+
+**Problem.** The user: "zrób proszę większy blur podczas podmiany spriteów i modeli" — the defocus that peaks on the sprite card → model gap (turn 513) had a peak radius of only 0.016 of the screen height (~23 px at 1440p).
+
+**Fix.** `port/renderer/gl_renderer.cpp`: `kVeilBlurHeight` 0.016 → **0.030** (~43 px at 1440p); `kVeilFS` disc blur 12 → 24 taps (`sqrt(fi / 24.0)`, sum / 25), and each pixel turns the golden-angle pattern by its own rotation (`fract(sin(dot(gl_FragCoord.xy, …))) * 2π`): at the wider radius a fixed 12- or even 40-point pattern showed as a crosshatch on walls and lettering. Everything else (the bell `kSwapBlurCentre` 0.335 / `kBlurSpan` 0.25, the veil, the sprite/model stagger) is unchanged.
+
+**Measured.** Still at (52,100), `REG2_3D_BLUR=1` vs `REG2_3D_BLUR=0` on the same frame: high-pass texture energy 2.02 → 1.74 of the plain 5.00; the fixed 40-tap pattern at the wide radius still showed the lattice, the 24-tap rotated one does not; `REG2_3D_FRAMELOG` (no capture): present median during the blur window 0.37 ms vs 0.74 ms idle before; dive log unchanged (blur peak 0.9996 at f918, veil 0.557 on the gap frame).

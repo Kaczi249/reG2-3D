@@ -1145,15 +1145,17 @@ irradiance weighted by the baked sky visibility — see the level-ambient row of
   the 2D frame and the 3D picture alike (GL or Vulkan, shadows/bloom on or off). Switches: `REG2_3D_VEIL=0` turns
   it off, `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]` (frame,
   view, swoop, veil, blur) every frame.
-  **Screen defocus (turn 513).** `ViewTransitionBlur()` in `frame3d.cpp` is a bell over the swoop centred on the
-  gap between the sprite card leaving and the model arriving (`kSwapBlurCentre` = 0.335, `kBlurSpan` = 0.25,
-  `1 − |sSwoop − kSwapBlurCentre| / kBlurSpan` smoothstepped): 0 → 1 → 0, at its widest on the frames neither body
-  is drawn, in both directions. The renderer multiplies it by `kVeilBlurHeight` = 0.016 of the target's height and
-  feeds it to `kVeilFS` as `uVeilBlur` (`gl_renderer.cpp`): a 12-tap golden-angle disc blur over the whole frame
-  ahead of the veil's zoom smear, round through `uVeilAspect`, so the same part of the picture is blurred at any
-  resolution. Uniforms `mUniVeilBlur` / `mUniComposeVeilBlur` set in `Present` / `Compose`, zeroed in
-  `PresentImage` / `CompositeSurface`, composed by `ReadLogical` when either clock is non-zero (`GTA2GL_CAPTURE`
-  shows it). Switch: `REG2_3D_BLUR=<0..1>` holds the defocus at a strength for a still.
+  **Screen defocus (turn 513, widened turn 919).** `ViewTransitionBlur()` in `frame3d.cpp` is a bell over the swoop
+  centred on the gap between the sprite card leaving and the model arriving (`kSwapBlurCentre` = 0.335, `kBlurSpan` =
+  0.25, `1 − |sSwoop − kSwapBlurCentre| / kBlurSpan` smoothstepped): 0 → 1 → 0, at its widest on the frames neither
+  body is drawn, in both directions. The renderer multiplies it by `kVeilBlurHeight` = **0.030** of the target's
+  height (~43 px at 1440p; 0.016 before turn 919) and feeds it to `kVeilFS` as `uVeilBlur` (`gl_renderer.cpp`): a
+  24-tap golden-angle disc blur over the whole frame ahead of the veil's zoom smear, the tap pattern turned by a
+  per-pixel rotation (hash of `gl_FragCoord`) so the wide disc averages to soft grain instead of a lattice, round
+  through `uVeilAspect`, so the same part of the picture is blurred at any resolution. Uniforms `mUniVeilBlur` /
+  `mUniComposeVeilBlur` set in `Present` / `Compose`, zeroed in `PresentImage` / `CompositeSurface`, composed by
+  `ReadLogical` when either clock is non-zero (`GTA2GL_CAPTURE` shows it). Switch: `REG2_3D_BLUR=<0..1>` holds the
+  defocus at a strength for a still.
   **Staggered sprite → model change (turn 483, turn 513, turn 603).** `ViewTransitionSpriteFade()` and
   `ViewTransitionModelBlend()` in `frame3d.cpp` pick the picture for a car, pedestrian or modelled prop. The card
   goes first: the game-sprite billboard's own alpha fades 1 → 0 over swoop 0.22..0.32 (`kSwapSpriteOutStart` /

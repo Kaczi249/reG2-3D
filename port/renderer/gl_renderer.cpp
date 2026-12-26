@@ -450,10 +450,13 @@ const char* kPresentVS =
 // prepended to both final present shaders so it covers the 2D picture and the 3D frame alike — the sprite -> model
 // change happens under it. Both clocks are pure blur, no colour: uVeil is a radial zoom blur pulled towards the
 // screen centre (the veil, 0 off .. 1 peak) and uVeilBlur the defocus radius in fractions of the screen height
-// (turn 513: a 12-tap golden-angle disc blur over the whole frame, at its widest on the frames the sprite card has
-// gone and the model has not arrived yet — PortFrame3D::ViewTransitionBlur). uVeilAspect is the target's width /
+// (turn 513: a golden-angle disc blur over the whole frame, at its widest on the frames the sprite card has gone
+// and the model has not arrived yet — PortFrame3D::ViewTransitionBlur). uVeilAspect is the target's width /
 // height, so the disc stays round. Turn 916 took the warm light burst, the chromatic fringe and the vignette out:
-// the veil used to tint the whole picture yellow while it faded, and the blurs alone hide the change.
+// the veil used to tint the whole picture yellow while it faded, and the blurs alone hide the change. Turn 919 made
+// the disc twice as wide (kVeilBlurHeight) with 24 taps instead of 12, and turned the tap pattern by a per-pixel
+// rotation (hash of gl_FragCoord): at the bigger radius a fixed 12- or 40-point golden-angle pattern read as a
+// lattice over walls and lettering, while the rotated one averages to plain soft grain.
 const char* kVeilFS =
     "uniform float uVeil;\n"
     "uniform float uVeilBlur;\n"
@@ -466,15 +469,16 @@ const char* kVeilFS =
     "    if (uVeilBlur > 0.00001)\n"
     "    {\n"
     "        vec2 radius = vec2(uVeilBlur / uVeilAspect, uVeilBlur);\n"
+    "        float rot = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;\n"
     "        vec3 bacc = col;\n"
-    "        for (int i = 0; i < 12; i++)\n"
+    "        for (int i = 0; i < 24; i++)\n"
     "        {\n"
     "            float fi = float(i) + 0.5;\n"
-    "            float a = fi * 2.39996323;\n"
-    "            float rr = sqrt(fi / 12.0);\n"
+    "            float a = fi * 2.39996323 + rot;\n"
+    "            float rr = sqrt(fi / 24.0);\n"
     "            bacc += texture(tex, uv + vec2(cos(a), sin(a)) * (rr * radius)).rgb;\n"
     "        }\n"
-    "        col = bacc / 13.0;\n"
+    "        col = bacc / 25.0;\n"
     "    }\n"
     "    if (uVeil > 0.001)\n"
     "    {\n"
@@ -494,8 +498,9 @@ const char* kVeilFS =
     "}\n";
 
 // The defocus radius at peak (PortFrame3D::ViewTransitionBlur() == 1), a fraction of the target's height, so the
-// blur covers the same part of the picture at any resolution (turn 513).
-const float kVeilBlurHeight = 0.016f;
+// blur covers the same part of the picture at any resolution (turn 513). Turn 919 nearly doubled it (0.016 -> 0.030,
+// ~43 px at 1440p) so the sprite -> model swap lands under a blur that leaves no outline of either.
+const float kVeilBlurHeight = 0.030f;
 
 const char* kPresentFS =
     "uniform sampler2D uTex;\n"
