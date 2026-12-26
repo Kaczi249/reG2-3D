@@ -534,24 +534,12 @@ bool CarPadDown(int control, int code, bool l3Free)
 {
     if (control < 2)
     {
-        // reG2-3D (turn 911): the movement control's own direction (the stick, or a rebound d-pad / button)
-        bool own = false;
-        if (code == kPadUp)
-        {
-            own = Button(SDL_GAMEPAD_BUTTON_DPAD_UP);
-        }
-        else if (code == kPadDown)
-        {
-            own = Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-        }
-        else if (code == kStickUp)
-        {
-            own = Axis(SDL_GAMEPAD_AXIS_LEFTY) < -StickDeadZone();
-        }
-        else if (code == kStickDown)
-        {
-            own = Axis(SDL_GAMEPAD_AXIS_LEFTY) > StickDeadZone();
-        }
+        // reG2-3D (turn 923): in a vehicle the pedals are the TRIGGERS alone — the left stick only steers, so its up
+        // and down no longer accelerate or brake (they did, as the movement controls, with the triggers added on top
+        // since turn 911: the stick's throw was the spare pedal). A d-pad direction bound to forward or back still
+        // drives, as a rebound; the stick's own y is not read in a car at all.
+        const bool own = (code == kPadUp && Button(SDL_GAMEPAD_BUTTON_DPAD_UP)) ||
+                         (code == kPadDown && Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
         return own || Axis(control ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerDeadZone;
     }
     // reG2-3D (turn 920): the stick's x is the STEERING — the LEFT and RIGHT controls (2 and 3) only. A control that
@@ -1457,7 +1445,6 @@ void port_UpdatePad()
     const bool gunDown = twin == 1 && GunTriggerDown();
     const auto key = [](int control) { return sKeyDown[KeyFor(control)] || AltDown(control); };
     const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
-    const Sint16 y = Axis(SDL_GAMEPAD_AXIS_LEFTY);
     // A direction bound to the d-pad (rebound movement) presses it full; the stick's own x stays analog. The d-pad's
     // left and right are the radio stations otherwise, so they do not steer.
     const bool steerFull = key(2) || key(3) ||
@@ -1468,10 +1455,10 @@ void port_UpdatePad()
     const float steerCurve = PortSettings::SteerCurve() / 10.0f;
     const float pedalCurve = PortSettings::PedalCurve() / 10.0f;
     const float steer = Curved(CarAnalog(steerFull, x < 0 ? static_cast<Sint16>(-(x + 1)) : x, StickDeadZone()), steerCurve);
-    const bool fullForward = key(0) || (fwdCode == kPadUp && Button(SDL_GAMEPAD_BUTTON_DPAD_UP)) ||
-                             (fwdCode == kStickUp && y < -StickDeadZone());
-    const bool fullBackward = key(1) || (backCode == kPadDown && Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) ||
-                              (backCode == kStickDown && y > StickDeadZone());
+    // reG2-3D (turn 923): the pedals are full for the keyboard or a rebound d-pad direction only — the left stick
+    // steers and nothing else in a vehicle, so its y is not a pedal any more (the triggers are).
+    const bool fullForward = key(0) || (fwdCode == kPadUp && Button(SDL_GAMEPAD_BUTTON_DPAD_UP));
+    const bool fullBackward = key(1) || (backCode == kPadDown && Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
     sCarForward = Curved(CarAnalog(!analog || fullForward, Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTriggerDeadZone), pedalCurve);
     sCarBackward = Curved(CarAnalog(!analog || fullBackward, Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTriggerDeadZone), pedalCurve);
     // From three fifths of the wheels' turn: less, a car at town speeds slides sideways without turning. A thumb on the

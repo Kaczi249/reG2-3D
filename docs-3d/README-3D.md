@@ -6710,7 +6710,8 @@ of its schemes.
   also chooses the button symbols: PLAYSTATION draws the PlayStation cells in the prompts (the KEYBINDINGS GAMEPAD
   column and the hints, `prompts.cpp`'s `PadCells`), XBOX and NINTENDO the Xbox letters.
 - **The modern default pad map (turn 911, `kDefaultPad` in `compat/src/pad.cpp`)**: the left stick moves (and in a
-  car it steers while the triggers are gas and brake); the d-pad carries no movement: up **WEAPON WHEEL** (hold),
+  car it **only steers** — turn 923: the triggers are the pedals alone, the stick's up and down no longer
+  accelerate or brake); the d-pad carries no movement: up **WEAPON WHEEL** (hold),
   down **CAMERA VIEW**, left / right **PREVIOUS / NEXT WEAPON** on foot and the radio's **PREVIOUS / NEXT STATION** in
   a car (NEXT STATION held is the RADIO DIAL); **RT** ATTACK / GAS, **LT** AIM / BRAKE, **A** SPRINT, **B** HORN OR
   TAUNT (PUNCH shares it on foot), **X** JUMP OR BRAKE, **Y** ENTER OR EXIT, **RB** LOOK AROUND, **BACK** SCORES,
@@ -6719,8 +6720,9 @@ of its schemes.
   d-pad up WEAPON WHEEL / down CAMERA VIEW / left PREVIOUS WEAPON / right NEXT WEAPON, BACK SCORES, START MENU, R3
   LOOK FURTHER, the left stick MOVE, the right stick AIM with TWIN STICK and CAMERA otherwise; L3 and LB carry no
   default control.
-- **IN A CAR**: RT GAS, LT BRAKE, the left stick STEER (and its up / down the pedals; the analog driving, while
-  FORWARD and BACKWARD keep the stick's up and down), A HANDBRAKE, B HORN, Y EXIT, the d-pad up WEAPON WHEEL / down
+- **IN A CAR**: RT GAS, LT BRAKE, the left stick STEER — **only** steering since turn 923 (its up / down used to
+  be a spare pedal as the movement controls; a d-pad direction the player rebinds to forward / back still drives,
+  and the analog driving follows the triggers alone), A HANDBRAKE, B HORN, Y EXIT, the d-pad up WEAPON WHEEL / down
   CAMERA VIEW / left PREVIOUS STATION / right RADIO DIAL (NEXT STATION with the dial option off), the right stick
   CAMERA, RB roof-gun fire while aiming, BACK SCORES, START MENU, R3 LOOK FURTHER; SPRINT, PUNCH, the weapons and
   LOOK AROUND are not in a car.
@@ -9354,3 +9356,22 @@ the sun's own ghosts added nothing; all of it is gone and the frame pays for non
 - **Measured sky A/B** (hidden run, bil, 2560×1440, OPENGL, same camera / preset / step, the two extra decks gated
   off vs on): partly cloudy sky band mean |diff| 0.89/255 (they stay out of a thin sky), storm 5.51/255 with
   126 800 of 1 024 000 sky-band pixels changed by more than 8 — a closed deck gains the structure it lacked.
+
+## Turn 923 — in a vehicle the left stick only steers: the triggers are the pedals alone
+
+- `CarPadDown` (`port/compat/src/pad.cpp`) no longer reads the left stick's y for the movement controls in a car:
+  the forward / back controls (0, 1) are the triggers (RT gas, LT brake) plus a **rebound** d-pad direction
+  (`kPadUp` / `kPadDown`), and the stick's x stays the steering (turn 920's rule). The stick's own y is not read in a
+  vehicle at all any more.
+- `port_UpdatePad`: `fullForward` / `fullBackward` (the analog pedal's "full" term) dropped the stick terms too, so
+  a stick held up or down no longer pushes the analog gas / brake to 1.0 either; the keyboard's forward / back and a
+  rebound d-pad direction still drive full, and the pedals follow the triggers' travel.
+- Untouched: on foot (walking still reads the stick), touch controls (their car layout already puts GAS / BRAKE on
+  the triggers and writes only the steering axis for stick 0), and the engine layout (`padDrive` — forward / back on
+  the stick or d-pad — which is what turns the triggers into the pedals).
+- **Measured** (hidden run, `REG2_3D_PADDBG=1`, `REG2_3D_TESTNEWCAR="45.5,102,0"`, car at 45.5 102.0): before —
+  `pad.lefty-` → `[paddbg] control 0 down (pad code 230, key 200)` and the car 102.00 → 102.50, `pad.lefty+` →
+  `control 1 down (key 208)` and 102.50 → 100.50; after — `pad.lefty-` and `pad.lefty+` produce **no**
+  `[paddbg]` line and the car does not move at all, while `pad.righttrigger=1` → `control 0 down` 102.00 → 102.50
+  and `pad.lefttrigger=1` → `control 1 down` 102.50 → 100.50; `pad.leftx-` still presses control 2 (steering).
+  On foot `pad.lefty-` still walks the ped (y 102.00 → 109.94).
