@@ -2594,44 +2594,42 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
             # a staircase the liner drum had to reach past with its own radius, crossing every face beside it; the
             # clipped quad's edges are the circle's chords and the drum's facets (turn 405).
             if arches and warp_z is None and (abs(n_mid.x) > 0.42 or outboard):
-                quad2 = [(z0, p0[1]), (z0, p1[1]), (z1, q1[1]), (z1, q0[1])]
-                kept = [quad2]
+                # Turn 930: a twisted quad is cut as the two triangles loft_quad would draw, each clipped against the
+                # arch rings on its own, with every clipped piece mapped inside that triangle's own plane. The old
+                # cut fanned the pieces of the quad's bilinear patch, and where the patch twists (the wrecks' arch
+                # corners, 0.3 mm) a fan triangle went through the next piece of the same quad.
+                twist = ((p0[0] + q1[0] - p1[0] - q0[0]) * n_mid.x +
+                         (p0[1] + q1[1] - p1[1] - q0[1]) * n_mid.y) * 0.5
+                if abs(twist) < 1e-6:
+                    # the flat quad: one polygon, mapped by the bilinear `_quad_unmap`
+                    faces = [([(z0, p0[1]), (z0, p1[1]), (z1, q1[1]), (z1, q0[1])], (p0, p1, q0, q1), False)]
+                elif twist < 0.0:
+                    # loft_quad: (v0, v1, v2) = (p0, p1, q1), (v0, v2, v3) = (p0, q1, q0)
+                    faces = [([(z0, p0[1]), (z0, p1[1]), (z1, q1[1])], (p0, p1, q1, q1), True),
+                             ([(z0, p0[1]), (z1, q1[1]), (z1, q0[1])], (p0, p0, q0, q1), True)]
+                else:
+                    # loft_quad: (v0, v1, v3) = (p0, p1, q0), (v1, v2, v3) = (p1, q1, q0)
+                    faces = [([(z0, p0[1]), (z0, p1[1]), (z1, q0[1])], (p0, p1, q0, q0), True),
+                             ([(z0, p1[1]), (z1, q1[1]), (z1, q0[1])], (p1, p1, q0, q1), True)]
+                clipped = []
                 removed = False
-                for az, ay, ar in arches:
-                    if not kept or all(_quad_point_dist(poly, az, ay) >= ar for poly in kept):
+                for poly, corners, planar in faces:
+                    kept, cut = _clip_poly_to_arches(poly, arches)
+                    removed = removed or cut
+                    if not kept:
                         continue
-                    ring = arch_hole_ring(az, ay, ar)
-                    rest = []
-                    for poly in kept:
-                        if _quad_point_dist(poly, az, ay) >= ar:
-                            rest.append(poly)
-                            continue
-                        pieces = [poly]
-                        for i in range(len(ring)):
-                            a2, b2 = ring[i], ring[(i + 1) % len(ring)]
-                            mz, my = (a2[0] + b2[0]) * 0.5 - az, (a2[1] + b2[1]) * 0.5 - ay
-                            mlen = math.hypot(mz, my) or 1.0
-                            nz, ny = mz / mlen, my / mlen
-                            d = (nz * a2[0] + ny * a2[1] + nz * b2[0] + ny * b2[1]) * 0.5
-                            nxt = []
-                            for piece in pieces:
-                                out_p = _clip_halfplane(piece, nz, ny, d)
-                                if _poly_area(out_p) > 1e-12:
-                                    rest.append(out_p)
-                                in_p = _clip_halfplane(piece, -nz, -ny, -d)
-                                if _poly_area(in_p) > 1e-12:
-                                    nxt.append(in_p)
-                                    removed = True
-                            pieces = nxt
-                            if not pieces:
-                                break
-                    kept = rest
-                if not kept:
+                    if planar:
+                        # a triangle: its corners as the (a, b) sides of _quad_unmap (a folded edge), an affine map
+                        # that keeps the piece in the triangle's plane
+                        clipped.extend((piece, corners) for piece in kept)
+                    else:
+                        clipped.append((kept[0], corners))
+                if not clipped:
                     BODY.last_arch_cuts.append((min(z0, z1) - 0.002, max(z0, z1) + 0.002))
                     continue
                 if removed:
-                    for poly in kept:
-                        pts = [_quad_unmap(pt, p0, p1, q0, q1, z0, z1) for pt in poly]
+                    for poly, (ca, cb, cc, cd) in clipped:
+                        pts = [_quad_unmap(pt, ca, cb, cc, cd, z0, z1) for pt in poly]
                         pv = [V(pt) for pt in pts]
                         for i in range(1, len(pv) - 1):
                             add_face([pv[0], pv[i], pv[i + 1]], mat_face, n_mid)
@@ -2972,23 +2970,22 @@ def _quad_unmap(pt, p0, p1, q0, q1, z0, z1):
     return (xa + (xb - xa) * u, yy, zz)
 
 
-def _clip_quad_to_arches(p0, p1, q0, q1, z0, z1, arches):
-    """The (z, y) polygons a loft quad leaves after the wheel-arch circles' own 18-gons are cut out of it, and
-    whether anything was removed: the very cut `loft()` makes (clipping the quad by each 18-gon's half planes, so
-    the hole's edges are the circle's chords and the liner drum's facets)."""
-    quad2 = [(z0, p0[1]), (z0, p1[1]), (z1, q1[1]), (z1, q0[1])]
-    kept = [quad2]
+def _clip_poly_to_arches(poly, arches):
+    """A loft face's (z, y) polygon — the quad or one of its two triangles — with the wheel-arch circles' own
+    18-gons cut out of it: the convex pieces that are left and whether anything was removed (each 18-gon clipped
+    by its half planes, so the hole's edges are the circle's chords and the liner drum's facets)."""
+    kept = [poly]
     removed = False
     for az, ay, ar in arches:
-        if not kept or all(_quad_point_dist(poly, az, ay) >= ar for poly in kept):
+        if not kept or all(_quad_point_dist(p, az, ay) >= ar for p in kept):
             continue
         ring = arch_hole_ring(az, ay, ar)
         rest = []
-        for poly in kept:
-            if _quad_point_dist(poly, az, ay) >= ar:
-                rest.append(poly)
+        for p in kept:
+            if _quad_point_dist(p, az, ay) >= ar:
+                rest.append(p)
                 continue
-            pieces = [poly]
+            pieces = [p]
             for i in range(len(ring)):
                 a2, b2 = ring[i], ring[(i + 1) % len(ring)]
                 mz, my = (a2[0] + b2[0]) * 0.5 - az, (a2[1] + b2[1]) * 0.5 - ay
@@ -3009,6 +3006,12 @@ def _clip_quad_to_arches(p0, p1, q0, q1, z0, z1, arches):
                     break
         kept = rest
     return kept, removed
+
+
+def _clip_quad_to_arches(p0, p1, q0, q1, z0, z1, arches):
+    """The (z, y) polygons a loft quad leaves after the wheel-arch circles' own 18-gons are cut out of it, and
+    whether anything was removed: the very cut `loft()` makes."""
+    return _clip_poly_to_arches([(z0, p0[1]), (z0, p1[1]), (z1, q1[1]), (z1, q0[1])], arches)
 
 
 def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):

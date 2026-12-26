@@ -155,7 +155,10 @@ log). The numbering is the original one: other entries refer to these numbers.
       changed. What is still open: the same arc + full rake for the *rear* screen (`rear_band` has no profile, and
       `rw_glass_start` keeps 82 %: a wedge rear pane to the roof folded at its top on 035) and for the one-box /
       cab-box screens (`ws_t1 = 0.74` of the rake in build_onebox; the bubble's 0.80 stays).
-    - **P7 — the last 4 coplanar `--overlaps` pairs**: 072 1, 073 1, 074 2 (`car_paint`, the wrecks). Closed in t900:
+    - **P7 — the last 4 coplanar `--overlaps` pairs — done in t930, the fleet is at 0.** 072 1, 073 1, 074 2
+      (`car_paint`, the wrecks) came from the fan triangulation of an arch-clipped twisted loft quad (0.3 mm twist
+      in the (z, y) patch): the quad is cut as the two triangles `loft_quad` would draw, each clipped on its own
+      and mapped inside its own plane. Closed in t900:
       047 13 and 040 2 (`car_glass` — the arc's new rings stopped the pane's corner cells folding). Closed in t897:
       017 17 (the arch lip clamped to `base_x + ARCH_LIP_MIN_PROUD`, 0.6 mm before `fit` compresses it to 0.25 mm),
       041/069 3+3 (pickup tailgate lip 1 mm into the gate's top band), 052 3 (van roof skin flush with the loft roof
@@ -2096,3 +2099,36 @@ rebuilt (the branch is the hypercar's only), 9 096 → 11 200 tris, `--slivers` 
 **Fix.** `DrawGangRespectSa` (`port/src/hud_sa.cpp`): the emblem's y is `rowTop + kGangBarTop + kGangBarHeight * 0.5f` instead of `rowTop + kGangRow * 0.5f` — centred on the tube (as the classic HUD draws emblem and tube at the same y, `ypos + 2`), not on the row that also counts the dashes under the tube.
 
 **Measured.** Before: row 1 icon centre (59.0, 59.5) vs tube centre y 50.5, row 2 (60.5, 129.5) vs 120.0, row 3 (58.0, 197) vs 189.0 — 9 px low. After: (59.0, 49.5), (60.5, 120.0), (58.0, 188.0) — within 1 px; emblem-to-tube gap 7–12 px (the Z's art is widest); classic HUD unchanged. Evidence: `hud_gang_before_after.png`.
+
+## Turn 930 — the wrecks' last 4 coplanar `--overlaps` pairs: an arch-clipped twisted quad is cut as its two triangles
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/*.glb` (75 of 83), `docs-3d/models-kb/05-car-state-and-open-items.md`
+- **Verified:** `--overlaps` 4 → **0** (072 1, 073 1, 074 2 gone), `--intersect` 0 (unchanged), `--doubles` 0, `--doors` clean (unchanged), `--insides` 0.828 trim / 1 241 paint / 97 see-through (unchanged), overhangs 0/83, carcheck **83 cars, 0 flagged**, plan mean **0.9574** (no car worse), `--slivers` 18 549 → **18 559**, fleet 546 510 → **546 080 tri** / 465 908 → **467 798 vert**, `test_build_car.py` 40 ok + the pre-existing `mesh: non-manifold edges` 12 on 001 (identical before/after)
+
+**Problem.** Open item 43 P7: the last 4 coplanar overlapping face pairs in the fleet (072 1, 073 1, 074 2, all
+`car_paint`, the wrecks). Traced to the arch cut in `loft()`: a loft quad is clipped in (z, y) param space against
+the arch ring's 18 half-planes and every kept piece is drawn as a fan from `pv[0]` through the quad's **bilinear**
+`_quad_unmap`. Where the quad is twisted (`loft_quad` splits it for exactly that reason) the bilinear patch is two
+planes meeting along a diagonal, so a fan triangle from one piece crossed the neighbouring piece of the same quad
+(074: the needle triangle (A0, A3, A4) against (B2, B3, B4), same shape on 072's rear and 073's front arch). The
+twist there is 0.3 mm.
+
+**Fix.** `build_car.py`: the arch cut takes the twist the way `loft_quad` does
+(`twist = ((p0.x + q1.x − p1.x − q0.x) * n.x + (p0.y + q1.y − p1.y − q0.y) * n.y) * 0.5`) and clips the two base
+triangles separately — `(p0, p1, q1) + (p0, q1, q0)` for twist < 0, `(p0, p1, q0) + (p1, q1, q0)` for twist > 0, one
+bilinear polygon still for a flat quad. Each triangle's pieces are mapped with `_quad_unmap` called with a folded
+corner pair (`(p0, p1, q1, q1)` etc.), which is the affine map of that triangle only — every piece stays in its
+base triangle's plane, so none can cross another, and the diagonal is the one `loft_quad` draws. The clipping loop
+is factored out to `_clip_poly_to_arches(poly, arches)`; `_clip_quad_to_arches` keeps its old signature on top of
+it. Rejected: a sliver skip (min altitude < 0.8 mm — fixed all 4 pairs but dropped 30-55 real wall triangles a
+car), a canonical fan apex (2 pairs a car), both together (20-52 triangles dropped).
+
+**Measured.** `--overlaps` **4 → 0** — the coplanar list of the car plan is empty for the first time (373 at t884,
+45 at t888, 7 at t909, 4 after). 75 models rebuilt (every car with an arch-clipped twisted quad; 8 have none): no
+other number moves — plan mean 0.9574 with no car worse, `--intersect` 0, `--doors` clean, `--insides` 0.828 /
+1 241 / 97, overhangs 0/83, symmetry's unmatched counts identical, `--doubles` 0. `--slivers` +10 (18 549 → 18 559),
+fleet −430 tri / +1 890 vert. The `--seams` open-edge count grows 108 822 → 112 224: the body is cut into the arch
+holes per triangle, so a ring chord crossing the diagonal lands a vertex there — the rim is the same 18-gon polyline
+the liner drum closes.

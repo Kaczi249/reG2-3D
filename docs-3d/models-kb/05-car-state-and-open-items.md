@@ -61,11 +61,11 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `--doors` | clean (since t904 the panel carries its window frame, so the check compares the pane with the panel's own top/bottom line) |
 | `--insides` | **0.828 trim** average over 165 doors (rear leaves skipped), 1 241 cells body paint, 97 see-through, 25/165 doors at >= 0.95 trim (t927; 0.820 / 157 at t907, 0.810 / 237 at t904) |
 | `--intersect` | **0 pairs** |
-| `--overlaps` | **4 pairs** (072 1, 073 1, 074 2 — the wrecks; 7 at t904-907 with 026 3, closed in t909) |
-| `--slivers` | **18 549** (18 497 at t909, 18 501 at t907, 21 859 at t906; the t907 pane columns and cabin arc cut 3 358 needles) |
+| `--overlaps` | **0 pairs** (t930: the wrecks' 072 1, 073 1, 074 2 closed — the arch clip cuts a twisted quad as the two triangles `loft_quad` draws; 4 at t900-909, 7 at t904-907) |
+| `--slivers` | **18 559** (18 549 at t927, 18 497 at t909, 18 501 at t907, 21 859 at t906; the t907 pane columns and cabin arc cut 3 358 needles) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **546 510 / 465 908** (t927; 545 902 / 465 446 at t907; 592 526 / 490 876 at t906) |
+| fleet triangles / vertices | **546 080 / 467 798** (t930; 546 510 / 465 908 at t927; 545 902 / 465 446 at t907) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
@@ -74,7 +74,9 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | 1940s front | `wing_top_section` anatomy on the pontoon/finned cars + Medicar (t831), Cop Car without fins (t831) |
 | interior shells | tractor 63/64, tank 54 (t836); three-box cabin + tub shell behind every doorway (t904); bubble/teardrop canopy inner domes (t906); every `door_interior` shell now spans its whole doorway (the `steps` bug fixed, t904) |
 
-Remaining 4 overlaps (t900): 072 1, 073 1, 074 2 (`car_paint`, the wrecks). Closed in t900: 047 13 and 040 2
+Closed in t930: 072 1, 073 1, 074 2 (`car_paint`, the wrecks) — an arch-clipped twisted loft quad is cut as the
+two triangles `loft_quad` draws, each clipped and mapped inside its own plane (`loft()`, `_clip_poly_to_arches`), so
+the fan of one piece can no longer cross the next; the fleet `--overlaps` is 0 for the first time. Closed in t900: 047 13 and 040 2
 (`car_glass`) — the measured screen arc reshaped the cabin's front rings and the pane's own corner cells no longer
 fold. Closed in t897: 017 17 (the arch lip clamped to `ARCH_LIP_MIN_PROUD` 0.6 mm before `fit` compresses x by
 0.41 → 0.25 mm proud of the paint; now 1.2 mm → 0.49 mm), 041/069 3+3 (the pickup tailgate lip 1 mm into the gate's
@@ -98,7 +100,8 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
    (`ws_glass_end = roof_front`, was 80 %), so the band's widest rows are glass (46 models). Still open: the same
    arc for the *rear* screen (`rear_band` has no profile; `rw_glass_start` stays 0.82) and the onebox/cabbox screens
    (`ws_t1 = 0.74` of the rake in build_onebox; the bubble keeps 0.80).
-2. **P7 — the rest of the coplanar overlaps** (4 pairs listed above): 072 1, 073 1, 074 2 (the wrecks).
+2. **P7 — done in t930**: `--overlaps` 0 — the wrecks' 072 1, 073 1, 074 2 closed (the twisted arch clip, t930); the
+   12 pontoon cars' wing shell (P7 c) is still open (under item 6 below).
 3. **P8 — Open items in STATUS-3D.md that touch cars**:
    - **item 6** — per-car details: bonnet vents/ornaments, the trains' inset side rails, the Box Car's two wagon
      bodies with the coupling gap, the 12 pontoon cars' wing shell (a shell on the flank instead of a shaping of
