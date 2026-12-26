@@ -368,6 +368,33 @@ long long FileTime(const char_type* pFileName)
     return stamp >= 0 ? stamp / 10000000ll : -1;
 }
 
+// Removes pFileName and its backup copy (a .bak name is taken as the backup); true if any file was there and is gone.
+bool RemoveSaveFile(const char_type* pFileName)
+{
+    char_type names[2][260];
+    snprintf(names[0], sizeof(names[0]), "%s", pFileName);
+    const size_t length = strlen(names[0]);
+    if (length > 4 && !strcmp(names[0] + length - 4, ".bak"))
+    {
+        names[0][length - 4] = 0;
+    }
+    BackupName(names[0], names[1], sizeof(names[1]));
+    bool removed = false;
+    for (s32 i = 0; i < 2; i++)
+    {
+        if (FileStamp(names[i]) < 0)
+        {
+            continue;
+        }
+        RemoveFile(names[i]);
+        if (FileStamp(names[i]) < 0)
+        {
+            removed = true;
+        }
+    }
+    return removed;
+}
+
 // The jobs passed in a save and their total, as the pause screen counts them; false if the save or its script
 // cannot be read, or the script counts no jobs (bonus stages).
 bool ReadJobsPassed(const char_type* pFileName, s32* pPassed, s32* pTotal)
@@ -936,5 +963,33 @@ s32 List(u8 slot, LevelCheck pCheck, Entry* pEntries)
         }
     }
     return count;
+}
+
+bool Delete(u8 slot, const Entry& entry)
+{
+    if (!entry.mFileName[0])
+    {
+        return false;
+    }
+    bool removed = RemoveSaveFile(entry.mFileName);
+    // A church save lives in plyslotN.svg (the latest) and in its city's copy; a city's delete takes both when they
+    // are that save, never another city's latest file.
+    if (entry.mKind == kChurch && !entry.mBonusStage)
+    {
+        char_type name[260];
+        FileName(slot, "church", entry.mMainStage, name, sizeof(name));
+        removed = RemoveSaveFile(name) || removed;
+        LatestChurchName(slot, name, sizeof(name));
+        Header header;
+        if (IsValid(name, &header) && header.mMainStage == entry.mMainStage && !header.mBonusStage)
+        {
+            removed = RemoveSaveFile(name) || removed;
+        }
+    }
+    if (entry.mKind == kRetry)
+    {
+        RefreshCheckpoint();
+    }
+    return removed;
 }
 } // namespace PortSaves

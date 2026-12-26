@@ -12,6 +12,7 @@
 #include "Frontend.hpp"
 #include "Function.hpp"
 #include "Globals.hpp"
+#include "GameSession.hpp"
 #include "InputRecorder_67F8B0.hpp"
 #include "KeyboardLayout.hpp"
 #include "input.hpp"
@@ -84,6 +85,8 @@ enum Page
     kMapPage,
     kSavesPage,
     kLoadPage,
+    // reG2-3D: DELETE SAVE's question before a saved state is removed
+    kDeletePage,
     kQuitPage,
     kPlayersPage,
     kNumPages,
@@ -99,6 +102,9 @@ enum Kind
     kResume,
     kQuit,
     kSave,
+    // reG2-3D: the saves page's DELETE SAVE row and the question page's DELETE choice
+    kDeleteSave,
+    kDeleteConfirm,
     kRetry,
     kContinue,
     kSaveAndQuit,
@@ -142,7 +148,8 @@ void Add(Item* pItems, s32& count, const Item& item)
 // reG2-3D: the page titles in the order of the Page enum (a subpage row shows its title too)
 const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"CAMERA", L"DISPLAY", L"SOUND", L"CONTROLS",
                                            L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"GAMEPAD LAYOUT", L"STATISTICS",
-                                           L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
+                                           L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"DELETE SAVE", L"QUIT GAME",
+                                           L"PLAYERS"};
 
 // reG2-3D: the OPTIONS page list (the subpages PLAYER, WORLD, EFFECTS and KEYBINDINGS are not listed; they open from
 // their parent page's last rows).
@@ -275,6 +282,13 @@ s32 sTab;
 s32 sTabHover = -1;
 bool sTabEnabled[PortSaves::kNumCities];
 const wchar_t* const kCities[PortSaves::kNumCities] = {L"DOWNTOWN", L"RESIDENTIAL", L"INDUSTRIAL"};
+// The save row last highlighted in the current city: DELETE SAVE acts on it.
+s32 sSaveChoice = -1;
+// The save the confirmation page deletes, the page and row it came from, and its name in the question.
+PortSaves::Entry sDeleteEntry;
+Page sDeleteReturn;
+s32 sDeleteReturnRow;
+wchar_t sDeleteName[kTextLength];
 // The retry checkpoint the pause menu offers.
 PortSaves::Checkpoint sRetry;
 bool sRestart; // the job or frenzy still runs
@@ -510,16 +524,29 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kBack, 0, false});
             break;
         case kSavesPage:
+        {
+            bool any = false;
             for (s32 i = 0; i < sNumSaves; i++)
             {
                 if (sSaves[i].mMainStage == sTab)
                 {
                     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                     Add(pItems, n, Item{kSave, i, false});
+                    any = true;
                 }
             }
-            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-            Add(pItems, n, Item{kBack, 0, true});
+            if (any)
+            {
+                // reG2-3D: the DELETE SAVE row under the city's saves, then BACK
+                Add(pItems, n, Item{kDeleteSave, 0, true});
+            }
+            Add(pItems, n, Item{kBack, 0, false});
+            break;
+        }
+        // reG2-3D: the DELETE SAVE question, CANCEL first
+        case kDeletePage:
+            Add(pItems, n, Item{kDeleteConfirm, 0, false});
+            Add(pItems, n, Item{kBack, 1, false});
             break;
         case kLoadPage:
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
@@ -656,6 +683,11 @@ const wchar_t* EnglishName(const Item& item)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's line and the manual saves in the load list
         case kSaveSlot:
             return L"SAVE GAME";
+        // reG2-3D: the saves page's delete row and the confirmation's choice
+        case kDeleteSave:
+            return L"DELETE SAVE";
+        case kDeleteConfirm:
+            return L"DELETE";
         case kReady:
             return sReady == 2 ? L"NOT READY" : L"READY";
         case kVoteYes:
@@ -705,6 +737,50 @@ const wchar_t* ItemName(const Item& item)
     }
 #endif
     return Translate(EnglishName(item));
+}
+
+// reG2-3D: a save's heading for the delete question: CHURCH, AUTOSAVE, SLOT n, BEFORE LAST JOB/FRENZY or
+// BEFORE: <job title>.
+const wchar_t* SaveTitle(const PortSaves::Entry& save)
+{
+    static wchar_t sTitle[kTextLength];
+    wchar_t title[kTextLength - 16];
+    if (save.mKind == PortSaves::kRetry && save.mCheckpoint == PortSaves::kBeforeJob &&
+        JobTitle(save.mJob, title, GTA2_COUNTOF(title)))
+    {
+        PortSettings::Format(sTitle, kTextLength, Translate(L"BEFORE: %ls"), title);
+        FitText(sTitle, sSaveNameWidth);
+        return sTitle;
+    }
+    switch (save.mKind)
+    {
+        case PortSaves::kChurch:
+            return Translate(L"CHURCH");
+        case PortSaves::kAutosave:
+            return Translate(L"AUTOSAVE");
+        case PortSaves::kManual:
+            PortSettings::Format(sTitle, kTextLength, Translate(L"SLOT %d"), save.mManualSlot);
+            return sTitle;
+        default:
+            return Translate(save.mCheckpoint == PortSaves::kBeforeFrenzy ? L"BEFORE LAST FRENZY" : L"BEFORE LAST JOB");
+    }
+}
+
+// reG2-3D: the save row of the current city the saves page's DELETE SAVE row acts on.
+s32 SaveChoice()
+{
+    if (sSaveChoice >= 0 && sSaveChoice < sNumSaves && sSaves[sSaveChoice].mMainStage == sTab)
+    {
+        return sSaveChoice;
+    }
+    for (s32 i = 0; i < sNumSaves; i++)
+    {
+        if (sSaves[i].mMainStage == sTab)
+        {
+            return i;
+        }
+    }
+    return -1;
 }
 
 // The key names GTA2 Manager showed: data\keyboard\<lang>_kb.cfg, one name per DirectInput code.
@@ -956,12 +1032,29 @@ void GoTo(Page page)
     }
     sPage = page;
     // LOAD GAME's question on CANCEL, as the frontend's; QUIT GAME's choices on CANCEL if SAVE AND QUIT is greyed.
-    sSelected[page] = page == kLoadPage ? 1 : (page == kQuitPage && sQuitBlocked ? 2 : 0);
+    sSelected[page] = page == kLoadPage || page == kDeletePage ? 1 : (page == kQuitPage && sQuitBlocked ? 2 : 0);
+}
+
+// The save a delete confirmation came back to: its page and the row that was selected there.
+Result BackDelete()
+{
+    sPage = sDeleteReturn;
+    sSelected[sDeleteReturn] = sDeleteReturnRow;
+    if (sDeleteReturn == kMainPage && sPauseTabsActive)
+    {
+        sPauseSelections[sPauseTab] = sDeleteReturnRow;
+    }
+    return kWentBack;
 }
 
 // In game the saves page goes back to the pause menu.
 Result Back()
 {
+    // reG2-3D: CANCEL on DELETE SAVE goes back to the save's row, or to SAVE GAME
+    if (sPage == kDeletePage)
+    {
+        return BackDelete();
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): Escape backs out one level: a page to its tab's page, that page to the tab
     // bar, and the tab bar resumes the game.
     if (sPauseTabsActive)
@@ -1708,6 +1801,11 @@ void GetLayout(Layout* pLayout)
     {
         widths[c] = Width(Translate(kSaveHeadings[c]), normal);
     }
+    // reG2-3D: the saves page's DELETE SAVE row sets the name column's width too
+    if (saves && SaveChoice() >= 0)
+    {
+        nameWidth = Max(nameWidth, TextAt(Translate(L"DELETE SAVE"), 0, 0, normal, true, false, false));
+    }
     // The saves' columns where they are in every city, their kinds in what the others leave of the page from x 20.
     for (s32 i = 0; i < sNumSaves && saves; i++)
     {
@@ -1850,6 +1948,7 @@ void GetLayout(Layout* pLayout)
         f32 y = ListTop() + (sPage == kStatsPage ? sStatRows * kStatStep + kGapStep - kLineStep : 0);
         y += sPage == kTranscriptPage ? Max(sTranscript, kLineStep) + kGapStep - kLineStep : 0;
         y += sPage == kLoadPage ? kLineStep + kGapStep : 0;
+        y += sPage == kDeletePage ? 2 * kLineStep + kGapStep : 0;
         y += saves ? (count == 1 ? kTabsStep - kHeadingsStep + kGapStep : kTabsStep) : 0;
         for (s32 i = 0; i < count; i++)
         {
@@ -1880,7 +1979,8 @@ void GetLayout(Layout* pLayout)
     {
         const f32 top = 66;
         const f32 bottom = 376;
-        const f32 first = pLayout->mY[0] - (sPage == kLoadPage ? kLineStep + kGapStep : 0);
+        const f32 first = pLayout->mY[0] - (sPage == kLoadPage ? kLineStep + kGapStep
+                                                               : (sPage == kDeletePage ? 2 * kLineStep + kGapStep : 0));
         const f32 height = pLayout->mBottom - first;
         const f32 offset = height >= bottom - top ? top - first : (top + bottom - first - pLayout->mBottom) / 2;
         for (s32 i = 0; i < count; i++)
@@ -2069,7 +2169,10 @@ void DrawHints(f32 y)
         {{touch ? kNoGlyph : (pad ? PortPrompts::kPadSouth : PortPrompts::kKeyEnter), kNoGlyph}, touch ? L"OK" : L"ENTER", L"SELECT"},
         {{touch ? kNoGlyph : (pad ? PortPrompts::kPadEast : PortPrompts::kKeyEscape), kNoGlyph}, touch ? L"BACK" : L"ESC",
          resume ? L"RESUME" : (touch ? L"" : L"BACK")},
-        {{pad ? PortPrompts::kPadLeftShoulder : cityGlyphs[0], pad ? PortPrompts::kPadRightShoulder : cityGlyphs[1]}, cityKeys, L"CITY"}};
+        {{pad ? PortPrompts::kPadLeftShoulder : cityGlyphs[0], pad ? PortPrompts::kPadRightShoulder : cityGlyphs[1]}, cityKeys, L"CITY"},
+        // reG2-3D: Delete or the pad's X deletes the selected save (or the slot named on SAVE GAME)
+        {{touch ? kNoGlyph : (pad ? PortPrompts::kPadWest : PortPrompts::kKeyDelete), kNoGlyph}, touch ? L"" : (pad ? L"X" : L"DEL"),
+         L"DELETE"}};
     // Capture: B cancels on the keyboard columns, Back on the pad column (B can be bound there); Delete
     // clears a second key or a pad input.
     const bool padColumn = sColumn == kPadColumn;
@@ -2077,7 +2180,9 @@ void DrawHints(f32 y)
     const Hint kCapture[] = {{{cancel, kNoGlyph}, pad && padColumn ? L"BACK" : L"ESC", L"CANCEL"},
                              {{PortPrompts::kKeyDelete, kNoGlyph}, L"DEL", L"CLEAR"}};
     const bool capturing = sCapturing >= 0;
-    const s32 count = capturing && sColumn == kKeyColumn ? 1 : (!capturing && sPage == kSavesPage && !touch ? 3 : 2);
+    const s32 count = capturing && sColumn == kKeyColumn
+                          ? 1
+                          : (!capturing && sPage == kSavesPage ? (touch ? 2 : 4) : 2);
     DrawHintRow(capturing ? kCapture : kNavigate, count, y);
 }
 
@@ -2246,6 +2351,11 @@ void Open()
     sTranscript = -1;
     sMap = false;
     sNumSaves = 0;
+    sSaveChoice = -1;
+    sDeleteEntry = PortSaves::Entry();
+    sDeleteReturn = kSavesPage;
+    sDeleteReturnRow = 0;
+    sDeleteName[0] = 0;
     sQuitChoices = false;
     sQuitBlocked = NULL;
     sRadio = NULL;
@@ -2342,7 +2452,7 @@ void SelectPauseTab(PauseTab tab)
     }
     else
     {
-        sSelected[sPage] = sPage == kLoadPage ? 1 : (sPage == kQuitPage && sQuitBlocked ? 2 : 0);
+        sSelected[sPage] = sPage == kLoadPage || sPage == kDeletePage ? 1 : (sPage == kQuitPage && sQuitBlocked ? 2 : 0);
     }
 }
 
@@ -2453,6 +2563,7 @@ void OfferSaves(const PortSaves::Entry* pEntries, s32 count, const bool* pCities
         sTab = sTab < 0 && sTabEnabled[c] ? c : sTab;
     }
     sTab = sNumSaves ? sSaves[0].mMainStage : (sTab < 0 ? 0 : sTab);
+    sSaveChoice = -1;
 }
 
 void OpenSaves(const PortSaves::Entry* pEntries, s32 count, const bool* pCities)
@@ -2503,6 +2614,104 @@ const PortSaves::Entry& SelectedSave()
     const s32 count = Items(kSavesPage, items);
     const s32 selected = sSelected[kSavesPage];
     return sSaves[selected < count && items[selected].mKind == kSave ? items[selected].mArg : 0];
+}
+
+// reG2-3D: the profile's saves as the list reads them now (the frontend's levels for an original page, the pause
+// menu's from the game); false if no list was read.
+s32 ListSavesNow(PortSaves::Entry* pSaves, bool* pCities)
+{
+    return PortOptionsMenu::ListSaves(port_GameRunning() ? NULL : gFrontend, pSaves, pCities);
+}
+
+// The manual save of that slot, if one is written there (the pause menu's SAVE GAME row deletes it).
+bool FindManualSave(s32 index, PortSaves::Entry* pEntry)
+{
+    PortSaves::Entry saves[PortSaves::kMaxSaves];
+    bool cities[PortSaves::kNumCities];
+    const s32 count = ListSavesNow(saves, cities);
+    for (s32 i = 0; i < count; i++)
+    {
+        if (saves[i].mKind == PortSaves::kManual && saves[i].mManualSlot == index)
+        {
+            *pEntry = saves[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+void ClampSelection(Page page)
+{
+    Item items[kMaxItems];
+    const s32 count = Items(page, items);
+    s32& selected = sSelected[page];
+    selected = selected < 0 ? 0 : (selected >= count ? (count > 0 ? count - 1 : 0) : selected);
+}
+
+// After a delete: the saves are listed again, the city tab and the row where they still are.
+void ReloadSaves()
+{
+    const s32 tab = sTab;
+    PortSaves::Entry saves[PortSaves::kMaxSaves];
+    bool cities[PortSaves::kNumCities];
+    const s32 count = ListSavesNow(saves, cities);
+    OfferSaves(saves, count, cities);
+    if (tab >= 0 && tab < PortSaves::kNumCities && sTabEnabled[tab])
+    {
+        sTab = tab;
+    }
+    ClampSelection(kSavesPage);
+}
+
+// The save's delete question, CANCEL first; pName is what the question shows (a save's heading).
+void BeginDelete(const PortSaves::Entry& save, Page returnPage, s32 returnRow, const wchar_t* pName)
+{
+    sDeleteEntry = save;
+    sDeleteReturn = returnPage;
+    sDeleteReturnRow = returnRow;
+    wcsncpy(sDeleteName, pName ? pName : L"", kTextLength - 1);
+    sDeleteName[kTextLength - 1] = 0;
+    GoTo(kDeletePage);
+    sSelected[kDeletePage] = 1;
+}
+
+// DELETE on the confirmation page: removes the save, refreshes the list and the SAVE GAME row, goes back.
+Result FinishDelete()
+{
+    PortSaves::Delete(gGameSession.GetPlySlotIdx(), sDeleteEntry);
+    if (sDeleteEntry.mKind == PortSaves::kRetry)
+    {
+        sRetry = PortSaves::kNoCheckpoint;
+    }
+    PortSaveAny::Refresh();
+    sSaveChoice = -1;
+    const Page back = sDeleteReturn;
+    const s32 row = sDeleteReturnRow;
+    GoTo(back);
+    sSelected[back] = row;
+    ReloadSaves();
+    if (back == kSavesPage)
+    {
+        // back on a save row of the city, or on BACK when it has none left
+        s32 saveRows = 0;
+        for (s32 i = 0; i < sNumSaves; i++)
+        {
+            if (sSaves[i].mMainStage == sTab)
+            {
+                saveRows++;
+            }
+        }
+        sSelected[kSavesPage] = saveRows > 0 ? (row < saveRows ? row : saveRows - 1) : 0;
+    }
+    else
+    {
+        ClampSelection(back);
+    }
+    if (back == kMainPage && sPauseTabsActive)
+    {
+        sPauseSelections[sPauseTab] = sSelected[kMainPage];
+    }
+    return kWentBack;
 }
 
 // reG2-3D: the page covers the frontend's logo pad (frontend_page.cpp blacks the stretched art's logo out over it).
@@ -2570,6 +2779,11 @@ Result HandleInput(Input input)
         return kNothing;
     }
     const Item& item = items[selected];
+    // reG2-3D: DELETE SAVE deletes the save row the city was last on
+    if (sPage == kSavesPage && item.mKind == kSave)
+    {
+        sSaveChoice = item.mArg;
+    }
     switch (input)
     {
         case kUp:
@@ -2621,6 +2835,29 @@ Result HandleInput(Input input)
                 return input == kLeft ? kLowered : kRaised;
             }
 #endif
+            return kNothing;
+        case kDelete:
+            // reG2-3D: Delete (the pad's X) on a save row or on DELETE SAVE asks to delete that save; on the pause
+            // menu's SAVE GAME row the manual slot it points at
+            if (sPage == kSavesPage && (item.mKind == kSave || item.mKind == kDeleteSave))
+            {
+                const s32 choice = item.mKind == kSave ? item.mArg : SaveChoice();
+                if (choice >= 0)
+                {
+                    BeginDelete(sSaves[choice], kSavesPage, selected, ItemName(Item{kSave, choice, false}));
+                    return kEntered;
+                }
+                return kNothing;
+            }
+            if (sPage == kMainPage && item.mKind == kSaveSlot)
+            {
+                PortSaves::Entry entry;
+                if (FindManualSave(PortSaveAny::Slot(), &entry))
+                {
+                    BeginDelete(entry, kMainPage, selected, SaveTitle(entry));
+                    return kEntered;
+                }
+            }
             return kNothing;
         case kSelect:
             switch (item.mKind)
@@ -2688,6 +2925,19 @@ Result HandleInput(Input input)
                     return kVotedNo;
                 case kSave:
                     return kLoadSave;
+                // reG2-3D: the saves page's DELETE SAVE row and the confirmation
+                case kDeleteSave:
+                {
+                    const s32 choice = SaveChoice();
+                    if (choice < 0)
+                    {
+                        return kNothing;
+                    }
+                    BeginDelete(sSaves[choice], kSavesPage, selected, ItemName(Item{kSave, choice, false}));
+                    return kEntered;
+                }
+                case kDeleteConfirm:
+                    return FinishDelete();
                 case kRetry:
                     return kRetryCheckpoint;
                 case kContinue:
@@ -3019,6 +3269,13 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         const wchar_t* pQuestion = Translate(L"PROGRESS SINCE YOUR LAST SAVE WILL BE LOST");
         DrawHelp(pQuestion, layout.mX, ListTop() + layout.mOffsetY, layout.mX, layout.mPanelRight - 10, false, sPauseTabsActive);
     }
+    if (sPage == kDeletePage)
+    {
+        // reG2-3D: DELETE <save>? above DELETE and CANCEL, centred with the page on the pause tabs
+        wchar_t question[kTextLength + 32];
+        PortSettings::Format(question, GTA2_COUNTOF(question), Translate(L"DELETE %ls?"), sDeleteName);
+        DrawHelp(question, layout.mX, ListTop() + layout.mOffsetY, layout.mX, layout.mPanelRight - 10, false, sPauseTabsActive);
+    }
     wchar_t texts[kMaxTexts][kTextLength];
     for (s32 i = 0; i < layout.mCount; i++)
     {
@@ -3043,7 +3300,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             }
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's row width
             if (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot || item.mKind == kBinding ||
-                item.mKind == kSave || item.mKind == kPadView)
+                item.mKind == kSave || item.mKind == kDeleteSave || item.mKind == kPadView)
             {
                 rowRight = Max(rowRight, layout.mColumnX[0] + TextOffset(item) + Width(texts[0], normal) + 12);
             }
@@ -3231,13 +3488,17 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"CITY"},
         {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"SELECT"},
         {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"BACK"},
+        {{PortPrompts::kKeyDelete, kNoGlyph}, L"DEL", L"DELETE"},
     };
     static const Hint savesPad[] = {
         {{PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}, L"D-PAD", L"ITEM"},
         {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"CITY"},
         {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"SELECT"},
         {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"BACK"},
+        {{PortPrompts::kPadWest, kNoGlyph}, L"X", L"DELETE"},
     };
+    static const Hint slotKeyboard = {{PortPrompts::kKeyDelete, kNoGlyph}, L"DEL", L"DELETE"};
+    static const Hint slotPad = {{PortPrompts::kPadWest, kNoGlyph}, L"X", L"DELETE"};
     static const Hint savesTouch[] = {
         {{kNoGlyph, kNoGlyph}, L"TAP", L"SELECT"},
         {{kNoGlyph, kNoGlyph}, L"BACK", L"BACK"},
@@ -3266,6 +3527,15 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         {{kNoGlyph, kNoGlyph}, L"BACK", L"TABS"},
     };
 
+    // reG2-3D: the pause menu's SAVE GAME row takes Delete (the pad's X) to delete the manual slot it names
+    bool slotDelete = false;
+    if (!touch && sPage == kMainPage && !sPauseTabBar)
+    {
+        Item pageItems[kMaxItems];
+        const s32 pageCount = Items(kMainPage, pageItems);
+        const s32 pageSelected = sSelected[kMainPage];
+        slotDelete = pageSelected >= 0 && pageSelected < pageCount && pageItems[pageSelected].mKind == kSaveSlot;
+    }
     const Hint* hints = directKeyboard;
     s32 count = GTA2_COUNTOF_S(directKeyboard);
     bool items = false;
@@ -3309,6 +3579,10 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     if (items && sPage != TabRootPage(sPauseTab))
     {
         shown[count - 1].mLabel = Translate(L"BACK");
+    }
+    if (slotDelete && count < GTA2_COUNTOF_S(shown))
+    {
+        shown[count++] = pad ? slotPad : slotKeyboard;
     }
 
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the footer's help is small and runs horizontally in the bottom strip under the

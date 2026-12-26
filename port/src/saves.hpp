@@ -156,4 +156,8 @@ struct Entry
 typedef bool (*LevelCheck)(const Header& header);
 
 s32 List(u8 slot, LevelCheck pCheck, Entry* pEntries);
+
+// reG2-3D: deletes the save an entry names with its backup copy; a church save takes both plyslotN.svg and the
+// city's copy when they are that save. True if any file was removed.
+bool Delete(u8 slot, const Entry& entry);
 } // namespace PortSaves

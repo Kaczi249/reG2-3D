@@ -26,6 +26,8 @@ s32 Slot();
 void CycleSlot(s32 delta);
 // The line's value: "SLOT 3  EMPTY" or "SLOT 3  INDUSTRIAL 21 14:26".
 void SlotText(wchar_t* pOut, size_t size);
+// A save of the slot was deleted: the line's cached value is read again.
+void Refresh();
 // Writes the selected slot now; false if refused or if the write failed.
 bool SaveSelected();
 } // namespace PortSaveAny

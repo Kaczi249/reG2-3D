@@ -537,6 +537,11 @@ void CycleSlot(s32 delta)
     sInfoValid = false;
 }
 
+void Refresh()
+{
+    sInfoValid = false;
+}
+
 void SlotText(wchar_t* pOut, size_t size)
 {
     pOut[0] = 0;

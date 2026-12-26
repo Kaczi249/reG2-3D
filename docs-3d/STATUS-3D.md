@@ -1642,3 +1642,36 @@ Dementia Limousine 28 86 → 697, Box Car 6 65 → 785, Tanker 54 920 → 1 274,
 (`tools/audit/car_sheet_dump.py --out /tmp/reg2-livery`): Tank (turret ring and camo boxes back), Taxi (checker), T-Rex
 (flat body, flat roof, no blobs round the cabin), Morton; the preview of every sprite against its own sprite picture
 in the 77 dumps: the t902 look plus the paint specks gone.
+
+## Turn 905 — deleting saved states from the save/load menus
+
+- **Date:** 2026-12-26
+- **Area:** frontend
+- **Files:** `port/src/saves.cpp`, `port/src/saves.hpp`, `port/src/menu.cpp`, `port/src/menu.hpp`,
+  `port/src/options_menu.cpp`, `port/src/pause_menu.cpp`, `port/src/saveany.cpp`, `port/src/saveany.hpp`,
+  `port/src/settings.cpp`, `port/resources/translations/*_ui.txt`, `docs-3d/README-3D.md`
+- **Verified:** `tools/build3d.sh` (gta2 + reg2_assets) green; hidden `skip_frontend` run with the pause menu driven by
+  `tools/audit/gameapi.py` (a temporary `IsLevel` bypass to list saves without a frontend, reverted before the
+  build): LOAD GAME listed AUTOSAVE / SLOT 1 / SLOT 2 / DELETE SAVE / BACK and the footer showed `DEL DELETE`;
+  Delete on AUTOSAVE opened `DELETE SAVE — DELETE AUTOSAVE? / DELETE / CANCEL` (CANCEL first); ESC returned to the
+  selected row; confirming removed `plyslot0_auto_downtown.svg` and its `.bak`; DELETE SAVE then `DELETE SLOT 2?`
+  removed `anyslot0_2.svg`; `DELETE CHURCH?` removed `plyslot0.svg`, `plyslot0.svg.bak`,
+  `plyslot0_church_downtown.svg` and its `.bak` (4 files); deleting the last save showed NO SAVE / BACK; the pause
+  GAME tab's SAVE GAME row took Delete (`DELETE SLOT 1?`, footer `DEL DELETE`) and its value became `SLOT 1  EMPTY`.
+- **Measured:** files removed as listed above (main + `.bak` for manual/autosave/church); the list re-read on each
+  delete, selection kept on a remaining save row or BACK, and the SAVE GAME line refreshed to EMPTY.
+
+**Problem.** The save/load menus could only load a save: there was no way to delete a saved state (church, autosave,
+retry checkpoint or a SAVE ANYWHERE slot) from the frontend LOAD GAME list or the pause LOAD tab, and the SAVE GAME
+row could only overwrite the selected slot.
+
+**Fix.** `PortSaves::Delete(slot, entry)` removes the entry's file and its `.bak` copy (`RemoveSaveFile`), and for a
+church save both `plyslotN.svg` and the city's `plyslotN_church_<city>.svg` when their header is that city's save
+(never another city's latest file); a retry checkpoint calls `RefreshCheckpoint`. `PortSaveAny::Refresh()` drops the
+slot line's cache. In `menu.cpp` the saves page gained a DELETE SAVE row and the `kDelete` input (Delete key, pad X);
+`kDeletePage` asks `DELETE <save>?` (`SaveTitle`) with DELETE / CANCEL (CANCEL first, Back returns to the row it came
+from) and `FinishDelete` deletes, re-lists (`ReloadSaves`, keeping the city tab), re-clamps to a save row (or BACK),
+clears RETRY if the checkpoint went and refreshes SAVE GAME; the pause SAVE GAME row takes the same Delete key for its
+filled manual slot. `options_menu.cpp` maps `Frontend::mDeletePressed` and `pause_menu.cpp` maps `DIK_DELETE` (the pad's
+X already becomes it) to `PortMenu::kDelete`. Hints: `DEL`/`X` `DELETE` on the saves page and selected SAVE GAME row.
+Strings `r2_580..582` (four base languages + seven `_ui.txt` files).

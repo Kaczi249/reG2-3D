@@ -16,6 +16,8 @@ enum Input
     kRight,
     kSelect,
     kCancel,
+    // reG2-3D: the Delete key or the pad's X on a save or the SAVE GAME row asks to delete it.
+    kDelete,
 };
 
 // What an input did, numbered as the frontend's sounds up to kWentBack.
@@ -111,7 +113,8 @@ bool OnLeaveQuestion();
 void Close();
 
 // The frontend's LOAD GAME page: the saves under a tab per city (unreached cities dim unless saved), on the newest
-// save. Left and right change the city; Back closes it; a save chosen gives kLoadSave.
+// save. Left and right change the city; Back closes it; a save chosen gives kLoadSave. DELETE SAVE, or Delete on a
+// save (also on the pause menu's SAVE GAME row), asks to delete it and the page lists the saves again.
 void OpenSaves(const PortSaves::Entry* pEntries, s32 count, const bool* pCities);
 // After Open in game, with AUTOSAVE: QUIT GAME offers SAVE AND QUIT (kSaveAndQuitGame), greyed with that reason (English)
 // if not NULL, QUIT and CANCEL.

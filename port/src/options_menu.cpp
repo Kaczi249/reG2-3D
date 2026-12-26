@@ -215,7 +215,9 @@ PortMenu::Result HandleInput(Frontend* pFrontend)
         PortMenu::Input mInput;
     } kInputs[] = {{&Frontend::mReturnPressed, PortMenu::kSelect}, {&Frontend::mEscapePressed, PortMenu::kCancel},
                    {&Frontend::mUpPressed, PortMenu::kUp},          {&Frontend::mDownPressed, PortMenu::kDown},
-                   {&Frontend::mLeftPressed, PortMenu::kLeft},      {&Frontend::mRightPressed, PortMenu::kRight}};
+                   {&Frontend::mLeftPressed, PortMenu::kLeft},      {&Frontend::mRightPressed, PortMenu::kRight},
+                   // reG2-3D: Delete (and the pad's X) deletes the save on the saves page
+                   {&Frontend::mDeletePressed, PortMenu::kDelete}};
     for (const auto& input : kInputs)
     {
         if (pFrontend->*input.mPressed)

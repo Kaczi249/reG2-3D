@@ -6455,6 +6455,16 @@ next cell). `CellStandable` now rejects a block at the character's level only wh
 `InsideBlock(x, y, lz, zfrac)` is true only at a height strictly inside a solid block (fractional `z`, a lid and a
 ground type, flat or diagonal — not a ramp, not at the block's floor).
 
+**Deleting saved states (turn 905).** The saves page (frontend LOAD GAME and pause LOAD tab) has a **DELETE SAVE**
+row under the city's saves; Delete (the pad's X) on a highlighted save row or on that row opens the **DELETE SAVE**
+question (`DELETE <save>?` with DELETE and CANCEL, CANCEL first). `PortSaves::Delete` removes the save's file and its
+`.bak` copy; a CHURCH save removes both `player\plyslotN.svg` and `player\plyslotN_church_<city>.svg` (with their
+`.bak`) when they are that city's save, never another city's `plyslotN.svg`; a retry checkpoint also clears RETRY
+(`RefreshCheckpoint`). The list is read again at once, keeping the city tab and a save row of it (or NO SAVE / BACK
+when the city has none left). In the pause **GAME** tab the same Delete key on a filled **SAVE GAME** row deletes
+that manual slot (`DELETE SLOT n?`) and the line becomes `SLOT n  EMPTY` (`PortSaveAny::Refresh`). The footer shows
+`DEL`/`X` `DELETE` on the saves page and while the SAVE GAME row is selected; strings `r2_580..582`.
+
 ### SPRINT, JUMP ASSIST and the SPRINT control (turn 425, `PLAN-GTA2-RECOMPILED.md` P1.3)
 
 New module `port/src/playextras.{hpp,cpp}`. **SPRINT** (GAME page, group `port_sprint`, default on): hold the SPRINT

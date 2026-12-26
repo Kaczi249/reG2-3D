@@ -1150,6 +1150,10 @@ const Translation kTranslations[] = {
       L"KEINE ADAPTIVEN TRIGGER-EFFEKTE: DIE TRIGGER SIND EINFACHE TASTEN",
       L"NESSUN EFFETTO ADATTIVO: I GRILETTI SONO SEMPLICI TASTI",
       L"SIN EFECTOS ADAPTATIVOS: LOS GATILLOS SON SIMPLES BOTONES"}},
+    // reG2-3D (turn 904): deleting a save in the LOAD GAME list and on SAVE GAME
+    {L"DELETE SAVE", NULL, "r2_580", {L"EFFACER LA SAUVEGARDE", L"SPIELSTAND LÖSCHEN", L"ELIMINA SALVATAGGIO", L"BORRAR PARTIDA"}},
+    {L"DELETE", NULL, "r2_581", {L"EFFACER", L"LÖSCHEN", L"ELIMINA", L"BORRAR"}},
+    {L"DELETE %ls?", NULL, "r2_582", {L"EFFACER %ls ?", L"%ls LÖSCHEN?", L"ELIMINA %ls?", L"¿BORRAR %ls?"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
