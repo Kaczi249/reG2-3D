@@ -11,6 +11,7 @@
 #include "settings.hpp"
 #include "sprite.hpp"
 #include "view.hpp"
+// reG2-3D (turn 921): getenv, atoi and fprintf for Sources3D below.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,7 +41,7 @@ struct Heat
     const void* mpKey;
     const Sprite* mpSprite;
     s32 mId;
-    f32 mX, mY, mZ; // turn 921: where the fire is, kept here so the 3D post pass never touches a freed sprite
+    f32 mX, mY, mZ; // reG2-3D (turn 921): where the fire is, kept so the 3D post pass never touches a freed sprite
     f32 mTarget, mLevel;
     f32 mRampIn, mRampOut;
     bool mSeen;
@@ -72,6 +73,7 @@ void AddHeat(const void* pKey, s32 id, const Sprite* pSprite, f32 strength, f32 
         pHeat->mLevel = 0.0f;
     }
     pHeat->mpSprite = pSprite;
+    // reG2-3D (turn 921): the fire's own cell, for the 3D views' heat shimmer.
     pHeat->mX = pSprite->mXy.x.ToFloat();
     pHeat->mY = pSprite->mXy.y.ToFloat();
     pHeat->mZ = pSprite->mZpos.ToFloat();
@@ -303,6 +305,8 @@ void HeatSprite(const Sprite* pSprite)
 #endif
 }
 
+// reG2-3D (turn 921): the 3D views' heat sources for the post pass (port/3D/pass3d.cpp, shader/post.frag.glsl) —
+// the fires of this list, strongest first, as world cells and levels; REG2_3D_HAZE3D=0 off.
 int Sources3D(f32* pOut, int max)
 {
     const char* pSwitch = getenv("REG2_3D_HAZE3D");
