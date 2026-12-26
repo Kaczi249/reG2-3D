@@ -3291,3 +3291,29 @@ the portrait and the subtitles are pixel-sharp under the blur. Vulkan (`port_3d_
 125 → 44, timer 191 both. Dive log: blur 1.0000 on f913..f937, spr 1 → 0 on f916..f923, gap f924..f925, model 0 → 1
 on f926..f933; climb: blur 1.0000 on f1539..f1562, model 1 → 0 on f1543..f1550, card 0 → 1 on f1553..f1560, the veil's
 own tail still decaying over the top-down frame (`veil 0.9630` at f1577).
+
+## Turn 963 — a requested station snaps onto the loft's own ring within 3 mm (needle rings gone: −1 052 slivers, −3 074 tris)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{000,001,002,004,005,006,012,013,014,019,022,023,024,025,026,027,030,033,035,036,037,039,040,042,044,045,048,050,051,052,056,059,060,070,071,080,083,084,085}.glb`, `docs-3d/STATUS-3D.md`, `docs-3d/models-kb/{04,05,12}*.md`
+- **Verified:** `carcheck.py` 83 cars / 0 flagged, plan mean 0.9574 (min 0.9048) unchanged, door spans unchanged (worst 0.0234 Cop Car 12); `--insides` 0.993 trim, 18 paint, 30 see-through, 129/165 doors; `--overlaps` 0, `--doubles` 0; `--intersect` only the peer's uncommitted 086 (4 `car_glass/car_paint`); fleet 546 334 tri (was 549 408), `--slivers` 17 665 (was 18 717); `test_build_car.py` 40 ok + the pre-existing `mesh: non-manifold edges` 12 on car_spec_001
+
+**Problem.** `with_stations` only moved an existing station onto a requested z when it stood within 0.1 mm of it.
+A door edge, a pane edge or an arc ring landing 0.1–3 mm beside a station the loft already had got a second ring
+next to it, and the quad band between the two rings was a needle: 18 717 slivers across the fleet (Schmidt 036 had
+ring pairs 0.1–0.4 mm apart and 207 `car_paint` slivers; the Train 059 720, the Hot Dog Van 023 549, the Romero 000
+498, the Fire Truck 017 471). The band also shades with noise — a strip a fraction of a millimetre wide is almost
+edge-on everywhere.
+
+**Fix.** `build_car.py`: new constant `STATION_SNAP = 0.003`; `with_stations` snaps any station within 3 mm of a
+requested z (moves it onto that z, keeping its half width / floor / top) instead of adding a second station beside
+it. Measured at 1.5 mm (slivers 18 292 → 17 355, tris 538 450 → 536 692) and 3 mm (18 292 → 17 240 / 538 450 →
+535 376, door spans and plan identical) — the 3 mm value was taken; `STATION_ONLY` cars keep their own station
+lists as before.
+
+**Measured.** 39 models changed (the other 42 are byte-identical; 069 / 086 are the peer's uncommitted models and
+were left alone): on those 39 the slivers are 9 316 → 8 264 (−1 052) and the triangles 262 202 → 259 128 (−3 074);
+fleet 549 408 → 546 334 tri, `--slivers` 18 717 → 17 665. Largest drops: 059 720 → 644 (−76 tris), 085 271 → 195,
+080 213 → 139, 027 401 → 335, 039 197 → 135, 001 206 → 148, 071 219 → 165, 023 549 → 501, 036 425 → 377 (−484 tris),
+026 190 → 148. Nothing moved in plan, doors, `--insides`, `--overlaps`, `--doubles` or `--intersect`.

@@ -988,17 +988,24 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=No
     end_wall(z1, yb_list[-1], yt_list[-1], (0.0, 0.0, 1.0))
 
 
+# A requested station z (a door edge, a pane edge) closer than this to a station the loft already has moves
+# that station onto it instead of adding a second ring beside it (turn 963; was 0.1 mm).
+STATION_SNAP = 0.003
+
+
 def with_stations(stations, extra_z):
     """`stations` with extra stations inserted at the given z values, interpolating their neighbours' numbers
     (half width, floor, top): a door has to be cut on the station lines or its faces would carry the body past it."""
     out = list(stations)
     for z in sorted(set(round(float(v), 6) for v in extra_z)):
-        near = next((i for i, s in enumerate(out) if abs(z - s[0]) < 1e-4), None)
+        near = next((i for i, s in enumerate(out) if abs(z - s[0]) < STATION_SNAP), None)
         if near is not None:
-            # A station already standing within 0.1 mm of the requested z is moved onto it: the tub and the cabin
-            # are both given the door edges, and one loft skipping a ring the other inserted left their door rings
-            # 0.07 mm apart — the deck's paint quad ended on the tub's ring and the skirt's trim quad began on the
-            # cabin's, cutting each other there (the T-Rex's front door, turn 947).
+            # A station already standing within `STATION_SNAP` of the requested z is moved onto it: the tub and the
+            # cabin are both given the door edges, and one loft skipping a ring the other inserted left their door
+            # rings 0.07 mm apart — the deck's paint quad ended on the tub's ring and the skirt's trim quad began on
+            # the cabin's, cutting each other there (the T-Rex's front door, turn 947). The snap was 0.1 mm until
+            # turn 963: a requested edge a millimetre or two beside a loft's own ring left a needle band of quads
+            # round the screen or the doorway (Schmidt 0.1-0.4 mm ring pairs, 207 paint slivers).
             out[near] = (z, out[near][1], out[near][2], out[near][3])
             continue
         lo = max((s for s in out if s[0] < z), key=lambda s: s[0], default=None)

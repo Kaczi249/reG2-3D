@@ -56,6 +56,10 @@ really lofted is the chord between the two rings. Prefer the ring readers (`loft
   ends at the ring before the first chord whose slope `dy/dz` is under `WS_ROOF_SLOPE = 1.0` (45°). `body_top` eases
   to the roof, so the last chord of the rake is nearly flat and the pane sat on the roof's front lip there (003's
   top rows n.y 1.00, 067 / 085 0.88 → 0.62 / 0.16 / 0.19).
+- **A requested station snaps onto the loft's own ring within 3 mm (t963)**: `with_stations` moves an existing
+  station onto a requested z (a door edge, a pane edge, an arc ring) when it stands within `STATION_SNAP = 0.003`
+  (0.1 mm before) — otherwise a second ring lands a millimetre beside the first and the band between them is a
+  needle quad (Schmidt's 0.1–0.4 mm ring pairs, −1 052 slivers fleet-wide, −3 074 triangles).
 - **A glass band is a pane only when its plan widths are coherent** (t900): `_glass_band` reports `coherent`
   (one row's width cannot jump by 45 % of the pane's own width to the next) and the synthetic-band gate needs it
   besides `_band_glass_share >= 0.18`. A screen painted as a bright reflection (the Bank Van, the Bulwark) leaves

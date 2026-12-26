@@ -62,10 +62,10 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `--insides` | **0.9930 trim** average over 165 doors (the doorway is the panel's own outline since t933), **18** cells body paint, **30** see-through, **129/165** doors backed by trim over 0.95 (t956; 0.9911 / 18 / 43 / 127 at t951) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
-| `--slivers` | **18 717** (working tree at t961; 18 785 at t958, 18 851 at t937) |
+| `--slivers` | **17 665** (working tree at t963; 18 717 at t961, 18 851 at t937) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **549 408** triangles in the working tree (t961; 549 636 at t958) |
+| fleet triangles / vertices | **546 334** triangles in the working tree (t963; 549 408 at t961) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
