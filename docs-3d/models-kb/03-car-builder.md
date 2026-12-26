@@ -163,7 +163,9 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
   cabin shell above it), `add_door_seams`, `add_door_handles`, `rear_door_cap`, `tyre_inner_x`, `interior_half`.
   `door_interior(z0, z1, half, y0, y1, material, half_at, width_at, bottom_at, breaks, top_at, wall_rows, warp)`:
   `width_at(z, y)` follows the body's own wall, `bottom_at(z)` the arch-lifted floor, `top_at(z)` the roof line,
-  `wall_rows` subdivides a wall cell, `warp` follows `screen_bow_warp`.
+  `wall_rows` subdivides a wall cell, `warp` follows `screen_bow_warp`. The bubble/teardrop canopies (046, 036)
+  instead get a **dome** `loft_dome(..., material_of = TRIM)` 12 mm inside the canopy's own stations (t906) — a box
+  cannot back a half-cylinder.
 - Material extras written for the renderer: `hinge="rear"`, `swing="up"` (lift), `motion="slide"` + `slide=<cells>`,
   `motion="ramp"`, `angle=<deg>` (the measured final swing angle; the renderer's default is 1.30 rad).
 - Per-door glass rides on the door (`car_glass_door_N`); the door material names carry `paint`/`glass`/`door_N` so

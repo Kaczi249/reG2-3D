@@ -174,14 +174,23 @@ log). The numbering is the original one: other entries refer to these numbers.
     - **R8 — `nose_warp_z`** (fenders set back in z): `loft(warp_z=…)` must stop disabling the arch cuts first.
     - **P5 remnant** — the table band off the doorways on 12 more cars (t845 list: 4, 34, 26, 85, 59, 36, 22/30, 21,
       41, 63, 69, 28) where `_band_from_profile` refuses.
-    - **P8 — the doorway behind an open door (new, turn 904).** `--doors` is clean and the doorway is now backed by
-      dark trim (`--insides` 0.810 fleet trim). Left: (a) the belt band, the last 1–2 cm where the doorway still
-      shows body paint — the tub's deck and the cabin's skirt's top edge (colouring the skirt dark crossed the deck's
-      faces, 100–170 pairs per car); (b) the `bubble` (046 Stinger 0.67 trim) and `teardrop` (036 Schmidt) cabins,
-      which carry no cabin shell — they need the shell on their own `bubble_section_of`/canopy section; (c) the 3 new
-      `--overlaps` pairs on 026 `car_trim` (the van's interior shell meeting the floor pan's rim at the arch, now that
-      `door_interior` builds the whole doorway); (d) the one-box/cab-box shells' ceiling is still a flat height (they
-      do not take `top_at` yet) and the rear-door leaves (`2L/2R`) have no `--insides` sample of their own.
+    - **P8 — the doorway behind an open door (turns 904, 906).** `--doors` is clean and the doorway is now backed by
+      dark trim (`--insides` 0.820 fleet trim, 157 see-through cells). Done in t906: the `bubble` (046 Stinger) and
+      `teardrop` (036 Schmidt) canopies get an interior shell — a dome 12 mm inside the canopy's own, lofted with
+      `loft_dome` through the same arch stations (`arch_section` / `bubble_arch`), floor at belt + 4 mm; 046 trim
+      0.50 → 0.83 (see-through 18 → 2), 036 0.17/0.00 → 0.50/0.21 (see-through 38/39/24/24 → 22/23/16/16); `--insides`
+      no longer counts a rear leaf (`2L/2R`, 0 cells — a tail cap has no flank doorway).
+      Left: (a) the belt band, the last 1–2 cm where the doorway still shows body paint — the tub's deck and the
+      cabin's skirt's top edge. The dark deck is implemented and measured clean (trim 0.81 → 0.98) but the cabin's
+      skirt is *warped* at its foot (`windscreen_warp`) while the deck is not, so their rings never line up: every
+      z boundary of a material window leaves a ~2 mm strip where one is trim and the other paint and they cross
+      (`--intersect` 2–14 pairs per car). Attempts logged: skirt TRIM + deck TRIM with a sliding window (zip at the
+      door edge), skipping the skirt in the doorway (a 6 mm horizontal slit at the belt: 22 see-through cells),
+      stations 8 mm inside the door edge (crossing at the first ring). Needs the two lofts to share one z grid under
+      the cabin, or the skirt to stop passing through the deck; (b) 036 still has 80 see-through cells — the
+      teardrop's turquoise-box interior (`shape == "hypercar"`) is trimmed away over the doorway by the fit loop and
+      its floor sits at y 0.13 only; (c) the 3 `--overlaps` pairs on 026 `car_trim`; (d) the one-box/cab-box shells'
+      ceiling is still a flat height (they do not take `top_at` yet).
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -1675,3 +1684,33 @@ clears RETRY if the checkpoint went and refreshes SAVE GAME; the pause SAVE GAME
 filled manual slot. `options_menu.cpp` maps `Frontend::mDeletePressed` and `pause_menu.cpp` maps `DIK_DELETE` (the pad's
 X already becomes it) to `PortMenu::kDelete`. Hints: `DEL`/`X` `DELETE` on the saves page and selected SAVE GAME row.
 Strings `r2_580..582` (four base languages + seven `_ui.txt` files).
+
+## Turn 906 — a canopy shell for the Stinger and the Schmidt (bubble and teardrop cabins)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `tools/audit/audit_car_models.py`, `assets/models/cars/car_036.glb`, `assets/models/cars/car_046.glb`
+- **Verified:** carcheck 83 cars 0 flagged, `--intersect` 0, `--overlaps` 7 (unchanged), `--doubles` 0, `--doors` clean, `--insides` 0.820 trim / 157 see-through cells (was 0.810 / 237), `--slivers` 21 821 → 21 859, fleet 590 502 → 592 526 tri / 489 661 → 490 876 vert
+
+**Problem.** The two cars whose cabin is a canopy instead of a three-box greenhouse — the Stinger 046 (`bubble`) and
+the Schmidt 036 (`teardrop`/hypercar) — had no cabin interior shell at all: with a door open you looked straight
+through the car. `--insides` on the t904 fleet: 046 trim 0.50, 18 see-through cells per door; 036 trim 0.17 and 0.00 on
+the two halves, 38/39 and 24/24 see-through.
+
+**Fix.** `build_threebox`, a new block `if teardrop or bubble:` right after the canopy loft: the canopy's dark inside
+is a dome **12 mm inside the canopy's own** — the same `greenhouse` stations with every half width and top pulled in
+by `_cap_inset = 0.012`, lofted with `loft_dome(..., material_of = TRIM)` through the canopy's own section function
+(`arch_section(half, bottom, top, belt)` for the teardrop, `bubble_arch(...)` with `windscreen_warp` for the bubble).
+A box-shaped `door_interior` shell cannot back a half-cylinder (its ceiling is flat: at the dome's crown it poked
+through, lowered to the belt it left the upper rows empty — measured 0.29/0.08 trim and 442 pairs before the dome),
+and the stations whose crown is within 20 mm of the belt are dropped (a dome there is a sliver that pokes through the
+outer one); the floor sits at belt + 4 mm (at the belt itself its flat bottom crossed the deck, 57/23 pairs).
+`audit_car_models.py --insides` skips a door panel with no grid cell — the rear doors' leaves (`2L/2R`) are a cap on
+the tail plane and there is no flank doorway to sample (denominator 174 → 165 doors).
+
+**Measured.** 046 Stinger: trim 0.50 → 0.83, see-through 18 → 2 per door, 7 543 → 8 071 tris. 036 Schmidt: trim
+0.17/0.17 → 0.50/0.50 (front doors) and 0.00/0.00 → 0.21/0.21 (rear), see-through 38/39/24/24 → 22/23/16/16,
+9 096 → 10 592 tris. Whole fleet: trim 0.810 → 0.820, see-through 237 → 157, `--slivers` +38 (036 +30, 046 +8),
+`--intersect` and `--overlaps` unchanged. The belt row of every three-box door stays body paint for now (open item
+P8a: the dark deck works, 0.81 → 0.98, but the cabin's skirt is warped while the deck is not, so the two lofts'
+rings zip at any material boundary — left for the next turn).

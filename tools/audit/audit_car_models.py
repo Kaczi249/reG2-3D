@@ -583,6 +583,10 @@ def main():
             rep = insides_report(load_parts(path))
             bits = []
             for name, r in sorted(rep.items()):
+                # A rear door's leaves (2L/2R) are a cap on the tail plane: there is no flank doorway to sample (the
+                # probe's grid is in z and y), so a panel with no cell at all is not a door here.
+                if not r["cells"]:
+                    continue
                 doors += 1
                 cells += r["cells"]
                 trim += r["trim"]

@@ -7972,6 +7972,30 @@ def build_threebox():
              section_of=lambda half, bottom, top, z: cabin_section_at((z, half, bottom, top)))
         if glass_panels:
             build_glass_panels(cabin_crown)
+    if teardrop or bubble:
+        # The canopy's dark inside: a dome 12 mm inside the canopy's own (the same arch stations, every half width
+        # and top pulled in), lofted as one closed shell of trim. The doors' own upper frame is the dome itself
+        # (`cabin_material`), so with a door open the opening runs from the belt to the roof rail and has to back
+        # onto trim — the Schmidt was see-through on every row, the Stinger's last two (turn 905). A box-shaped
+        # shell (door_interior) cannot follow a half-cylinder: its ceiling is flat, and a flat one either poked
+        # through the dome or dropped to the belt and left the upper rows empty.
+        _cap_inset = 0.012
+        # The dome's own bottom runs down into the tub (`cabin_bottom`), where the deck is body paint: the shell
+        # starts just over the belt instead, or its skirt crossed the deck on every station (367 pairs on the
+        # Stinger).
+        # Only the stations whose crown stands clear of the belt: at the canopy's nose and tail the top is already
+        # at the belt and a dome there is a sliver that pokes through the outer one.
+        _inner = [(z, max(0.02, half - _cap_inset), belt + 0.004, top - _cap_inset, 1.0)
+                  for z, half, bottom, top in greenhouse if top - _cap_inset > belt + 0.02]
+        _keep = lambda *_a: TRIM  # noqa: E731
+        if teardrop:
+            loft_dome(_inner, _keep,
+                      section_of=lambda half, bottom, top, _s: arch_section(half, bottom, top, belt))
+        else:
+            loft_dome(_inner, _keep,
+                      section_of=lambda half, bottom, top, _s: bubble_arch(half, bottom, top),
+                      warp_z=windscreen_warp)
+
     if not (teardrop or bubble):
         # The cabin's own wall at (x, z) — the loft's rings of the cabin interpolated vertex for vertex, so a split
         # post laid on it follows the mesh and not a formula for the rake.

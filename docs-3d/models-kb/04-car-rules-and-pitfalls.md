@@ -151,6 +151,15 @@ Cost +94 tris a bar (t874).
 - The tub's **deck inboard of the lid's edge stays body paint** (it is what the doorway still shows in the last
   1-2 cm above the door edge): colouring it (or the cabin's skirt, `band < 0`) dark crossed the deck's own faces
   (100-170 `car_paint/car_trim` pairs per car). Open item P8.
+- **Bubble / teardrop cabins have no three-box shell** (`build_threebox`, `if teardrop or bubble:`, t906): their dark
+  inside is a **dome 12 mm inside the canopy's own** — the same `greenhouse` stations with half width and top pulled
+  in 12 mm, lofted with `loft_dome(..., material_of = TRIM)` through `arch_section(half, bottom, top, belt)`
+  (teardrop) or `bubble_arch(...)` + `windscreen_warp` (bubble), floor at `belt + 0.004`, stations whose crown is
+  within 20 mm of the belt dropped. A box shell (`door_interior`) cannot back a half-cylinder: its flat ceiling either
+  poked through the dome (442 pairs) or dropped to the belt (trim 0.29/0.08); a floor at the belt itself crossed the
+  deck (57/23 pairs).
+- `--insides` skips a door panel with no grid cell — a rear door's leaves (`2L/2R`) are a cap on the tail plane and
+  there is no flank doorway to sample.
 
 ## 8. Wheels and arches
 
