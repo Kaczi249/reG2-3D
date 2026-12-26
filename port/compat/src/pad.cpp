@@ -310,7 +310,7 @@ bool MenuDir(int code)
             return Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || Axis(SDL_GAMEPAD_AXIS_LEFTX) < -kThreshold;
         case kPadRight:
             return Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || Axis(SDL_GAMEPAD_AXIS_LEFTX) > kThreshold;
-        default:
+        default: // reG2-3D (turn 911): menu directions read the d-pad and the left stick directly
             return CodeDown(code); // reG2-3D (turn 911): a rebound direction
     }
 }
