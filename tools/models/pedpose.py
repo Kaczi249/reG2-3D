@@ -698,66 +698,73 @@ def airfall_anim(name, t):
 
 
 
-def joint_anim_jump(name, t, vault):
-    """models3d_draw.cpp JumpAnim(): t 0..1 through the game's jump frames (0 the feet leave the road, 1 they land).
-    A plain jump tucks both legs under the body; a vault over a vehicle leans the torso forward over the bonnet, lifts
-    the pelvis and sweeps the tucked legs to one side with the left arm reaching down.
+def joint_anim_jump(name, t, vault, phase=0.0, amp=0.0, run=0.0):
+    """models3d_draw.cpp JumpAnim() as BuildBones mixes it into the walk: the full jump pose blended over the
+    standing or walking pose by sin(pi*t), t 0..1 through the game's own jump frames (0 the feet leave the road, 1
+    they land, 0.5 the top of the tuck). `vault` is the weight of the over-the-vehicle jump (0 plain jump .. 1 the
+    vault; frame3d eases it over real time). A plain jump tucks both legs under the body; a vault over a vehicle
+    leans the torso forward over the bonnet, lifts the pelvis and sweeps the tucked legs to one side with the left
+    arm reaching down.
 
     Turn 895: the body is lifted and tucked — the game's z arc puts the body 0.25 above the road at the hang, and a
     car is 0.31-0.37 tall, so a body standing at its origin went through the car. The pelvis rises 0.16 of the 0.42
-    body on a vault (0.06 on a plain jump) with the knees tucked: the lowest point is 0.18 above the origin at the
-    vault's hang (0.43 over the road). The signs match the walk: an upright chain (the spine) leans forward with a
+    body on a vault (0.06 on a plain jump) with the knees tucked: the lowest point is 0.19 above the origin at the
+    vault's hang (0.44 over the road). The signs match the walk: an upright chain (the spine) leans forward with a
     negative X angle and a hanging limb (thigh, arm) swings forward with a positive one."""
     left = ".L" in name
-    rise = math.sin(math.pi * max(0.0, min(1.0, t)))
-    hip_fwd = (2.10 if left else 1.60) if vault else 1.30
-    hip_roll = ((-0.60 if left else -0.32) if vault else (-0.07 if left else 0.07))
-    if "Hip" in name:
-        return twist_roll_lean(0.0, hip_roll * 0.7 * rise, hip_fwd * 0.66 * rise)
-    if "Thigh" in name:
-        return twist_roll_lean(0.0, hip_roll * 0.3 * rise, hip_fwd * 0.34 * rise)
-    if "Calf" in name:
-        fold = (2.00 if left else 1.70) if vault else 1.50
-        return rot_x(-(0.15 + fold * rise) * (0.35 + 0.65 * rise))
-    if "Foot" in name:
-        return rot_x(-(0.45 if vault else 0.35) * rise)
-    if "Toe" in name:
-        return rot_x(0.10 * rise)
-    if "UpperArm" in name:
-        lean = (1.35 if left else 0.20) if vault else 0.75
-        roll = ((-0.50 if left else -0.90) if vault else (0.40 if left else -0.40))
-        return twist_roll_lean(0.0, roll * rise, lean * rise)
-    if "Shoulder" in name:
-        return twist_roll_lean(0.0, 0.0, 0.10 * rise)
-    if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
-        angle = 1.75 * math.sqrt(0.5) if "2." in name else 1.35 * 0.5
-        return rot_z(angle if left else -angle)
-    if "Thumb" in name:
-        return rot_x(0.5 * (THUMB_OPEN_DIST if "2." in name else THUMB_OPEN_PROX))
-    if "ForeArm" in name:
-        return rot_x(((0.15 if left else 0.85) if vault else 0.55) * rise)
-    if "Hand" in name:
-        return rot_x(((0.55 if left else -0.20) if vault else 0.15) * rise)
-    if "Pelvis" in name:
-        m = twist_roll_lean(0.0, (-0.16 if vault else 0.0) * rise, (-0.60 if vault else -0.12) * rise)
-        m[1, 3] += (0.160 if vault else 0.060) * rise
-        return m
-    if "Spine2" in name:
-        return twist_roll_lean(0.0, 0.0, -(0.08 if vault else 0.03) * rise)
-    if "Spine3" in name:
-        return twist_roll_lean(0.0, 0.0, -(0.08 if vault else 0.03) * rise)
-    if "Spine" in name:
-        return twist_roll_lean(0.0, 0.0, -(0.10 if vault else 0.04) * rise)
-    if "Chest" in name:
-        return twist_roll_lean(0.0, 0.0, -(0.16 if vault else 0.07) * rise)
-    if "Neck2" in name:
-        return twist_roll_lean(0.0, 0.0, (0.18 if vault else 0.05) * rise)
-    if "Neck" in name:
-        return twist_roll_lean(0.0, 0.0, (0.20 if vault else 0.06) * rise)
-    if "Head" in name:
-        return twist_roll_lean(0.0, 0.0, (0.35 if vault else 0.12) * rise)
-    return np.eye(4)
+    v = max(0.0, min(1.0, float(vault)))
 
+    def mix(plain, over):
+        return plain + (over - plain) * v
+
+    out = None
+    if "Hip" in name:
+        out = twist_roll_lean(0.0, mix(-0.07 if left else 0.07, -0.60 if left else -0.32) * 0.7,
+                              mix(1.30, 2.10 if left else 1.60) * 0.66)
+    elif "Thigh" in name:
+        out = twist_roll_lean(0.0, mix(-0.07 if left else 0.07, -0.60 if left else -0.32) * 0.3,
+                              mix(1.30, 2.10 if left else 1.60) * 0.34)
+    elif "Calf" in name:
+        out = rot_x(-(0.15 + mix(1.50, 2.00 if left else 1.70)))
+    elif "Foot" in name:
+        out = rot_x(-mix(0.35, 0.45))
+    elif "Toe" in name:
+        out = rot_x(0.10)
+    elif "UpperArm" in name:
+        out = twist_roll_lean(0.0, mix(0.40 if left else -0.40, -0.50 if left else -0.90),
+                              mix(0.75, 1.35 if left else 0.20))
+    elif "Shoulder" in name:
+        out = twist_roll_lean(0.0, 0.0, 0.10)
+    elif any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
+        angle = 1.75 * math.sqrt(0.5) if "2." in name else 1.35 * 0.5
+        out = rot_z(angle if left else -angle)
+    elif "Thumb" in name:
+        out = rot_x(0.5 * (THUMB_OPEN_DIST if "2." in name else THUMB_OPEN_PROX))
+    elif "ForeArm" in name:
+        out = rot_x(mix(0.55, 0.15 if left else 0.85))
+    elif "Hand" in name:
+        out = rot_x(mix(0.15, 0.55 if left else -0.20))
+    elif "Pelvis" in name:
+        out = twist_roll_lean(0.0, mix(0.0, -0.16), mix(-0.12, -0.60))
+        out[1, 3] += mix(0.060, 0.160)
+    elif "Spine2" in name:
+        out = twist_roll_lean(0.0, 0.0, -mix(0.03, 0.08))
+    elif "Spine3" in name:
+        out = twist_roll_lean(0.0, 0.0, -mix(0.03, 0.08))
+    elif "Spine" in name:
+        out = twist_roll_lean(0.0, 0.0, -mix(0.04, 0.10))
+    elif "Chest" in name:
+        out = twist_roll_lean(0.0, 0.0, -mix(0.07, 0.16))
+    elif "Neck2" in name:
+        out = twist_roll_lean(0.0, 0.0, mix(0.05, 0.18))
+    elif "Neck" in name:
+        out = twist_roll_lean(0.0, 0.0, mix(0.06, 0.20))
+    elif "Head" in name:
+        out = twist_roll_lean(0.0, 0.0, mix(0.12, 0.35))
+    else:
+        out = np.eye(4)
+    weight = math.sin(math.pi * max(0.0, min(1.0, t)))
+    return blend_pose(joint_anim(name, phase, amp, run), out, weight)
 
 def build_bones(ped, anim_of):
     """pose(joint) * inverse bind, in the model's own order."""

@@ -102,10 +102,11 @@ struct Instance
     float mWalkPhase;
     float mWalkSwing;
     float mWalkRun;
-    // A body in the air: 0 on the road, otherwise how far through the game's own jump frames it is (0..1), and
-    // whether that jump is a vault over a vehicle (the game's own bonus jump: Char::mJumpOverTimer is running).
+    // A body in the air: 0 on the road, otherwise how far through the game's own jump frames it is (0..1; the pose
+    // mixes over the walk by sin(pi*mJump)), and how far the jump is the vault over a vehicle (0 plain jump .. 1 the
+    // vault: frame3d eases it over real time so the vault is not cut in when the collision starts).
     float mJump;
-    bool mVault;
+    float mVault;
     // A gun in the hands: 0 unarmed, 1 carried in one hand, 2 in both, 3 a thrown weapon (molotov, grenade);
     // `mAttack` raises it to the aim. `mPunch` is the game's Punching_4 frame progress (0..1, negative when the
     // body is not punching or throwing) and `mRecoil` the kick of a shot (0..1, decaying).
@@ -299,10 +300,10 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 // walk) to 1 (a run) — the caller takes both from the body's speed.
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             float walkPhase, float walkSwing);
-// The same, in the air: `jump` 0 on the road, otherwise 0..1 through the game's own jump frames; `vault` marks the
-// jump over a vehicle.
+// The same, in the air: `jump` 0 on the road, otherwise 0..1 through the game's own jump frames; `vault` is how far
+// that jump is the one over a vehicle (0 the plain jump .. 1 the vault).
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
-            float walkPhase, float walkSwing, float jump, bool vault, float weapon = 0.0f, float attack = 0.0f,
+            float walkPhase, float walkSwing, float jump, float vault, float weapon = 0.0f, float attack = 0.0f,
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
             unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
             int climb = 0, float climbT = 0.0f, float shock = 0.0f, float idle = 0.0f, float guard = 0.0f,

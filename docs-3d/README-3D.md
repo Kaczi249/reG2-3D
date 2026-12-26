@@ -737,6 +737,19 @@ long as the trigger is held. `attack` is `Ped::mBf21C.bAttacking` (aiming/shooti
 (frame+1)/9`), and a jump over a car is recognised by `mForceTopLayer` or a collision with a car
 (`mCollidedEntityType == 1`) — not `mJumpOverTimer`, which also triggers an ordinary jump against a wall.
 
+**Jump and vault eased (turn 924).** `frame3d` keeps the jump's state per body (`PedAnimState::mJump`,
+`mJumpVault`, `mJumpH`) and eases it over real time instead of following the game's stepping frames: the pose
+progress `t` (18/s), the vault weight (14/s, so the plain jump's numbers hand over to the vault's as the collision
+starts instead of cutting) and the jump's height (22/s). `JumpAnim` is now the full jump pose (no `sin(pi*t)` inside;
+`vault` is a 0..1 weight that mixes the plain and vault numbers) and `BuildBones` blends it over the standing/walking
+pose by `sin(pi*t)` with `MatBlend`, so the body takes off and lands mid-stride. The game's own jump z stays in
+`gCharB4_Saved_Zpos` and never reaches the sprite's `mZpos` in the recompiled game (the 2D view shows a jump by
+scaling the sprite), so the 3D body is lifted by the same frame arithmetic — 0.05 a frame to +0.25 at the hang, 0.25
+held on frame 5, 0.125 / 0.0625 on frames 6/7 — eased into one rise and one fall. A vault pins frame 5 for the whole
+crossing; its pose is driven across the car's footprint instead (`VaultCar` finds the car in the pool: the game's
+collision returns before it records `mCollidedEntity`): the tuck holds through the middle and opens towards the
+landing as the body clears the far edge. `REG2_3D_JUMPDBG=1` logs the state every frame (`[jumpdbg]`).
+
 **Weapons rebuilt (turns 246, 447).** Armed characters had an empty raised hand — now the weapon is a 3D model
 attached to the hand bone. `tools/models/blender/build_weapon.py` built four solids in the pedestrian rig's rest pose
 in turn 246 (eleven shaped guns since 447, the second paragraph below)
@@ -5006,6 +5019,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_GIVEWEAPON=<typ>` | harness: from frame 2 gives the player a weapon of the type from `weapon_type` (0 pistol, 1 SMG, 4 molotov, 5 grenade, 8 flamethrower…) with ammo and selects it |
 | `REG2_3D_FIRETEST=<on>:<off>` | harness: holds attack (DIK_LCONTROL) from frame `on` to `off` (for molotov/grenade, releasing throws) |
 | `REG2_3D_JUMPTEST=<on>:<off>` | harness: presses jump (DIK_SPACE) from frame `on` to `off` |
+| `REG2_3D_JUMPDBG=1` | `[jumpdbg]` every frame of the player's jump: character state / animation / frame, the eased pose progress `t` and its target, the vault weight and how far across the car the body is, the eased lift and the drawn z (turn 924) |
 | `REG2_3D_WPNTEST=1` | `[wpntest]` log every 2 frames: weapon, `attack`, character state/animation/frame, `reload`, `throwCharge`, `top`/`col`/`jumpover`, instance count |
 | `REG2_3D_FADEDBG=1` | prints every 40 bodies the instance distance range (`0.9 .. 210.9 cells`); every model is drawn at that full range since turn 271 |
 | `REG2_3D_MODELFADE=<seconds>` | car/body model spawn/despawn fade duration in seconds (default 0.35; 0 disables the fade) |
@@ -9375,3 +9389,37 @@ the sun's own ghosts added nothing; all of it is gone and the frame pays for non
   `[paddbg]` line and the car does not move at all, while `pad.righttrigger=1` → `control 0 down` 102.00 → 102.50
   and `pad.lefttrigger=1` → `control 1 down` 102.50 → 100.50; `pad.leftx-` still presses control 2 (steering).
   On foot `pad.lefty-` still walks the ped (y 102.00 → 109.94).
+
+## Turn 924 — the jump and the vault run on real time: eased pose, weight and height, the crossing driven over the car
+
+- **What was wrong.** `frame3d.cpp` handed the model the game's raw jump frame as `t = (frame+1)/9` with no easing,
+  and `JumpAnim` replaced the walk outright with `sin(pi*t)`-scaled angles: the pose stepped with the game's frames
+  (every 2-3 ticks), cut from the walk into a rest pose at the take-off and from the tuck to the walk at the landing,
+  and the `vault` bool cut in the vault numbers the frame the car collision began. The vault pins
+  `mAnimationFrame` at 5 (`DoJump` / `HandleGenericCollision` clamp it while the body is over the car), so the pose
+  **stood frozen** for the whole ~0.5 s crossing while the body slid over the roof. And the game's jump z arc never
+  reached the sprite: `Jumping_5` adds +0.05 a frame to `gCharB4_Saved_Zpos`, but `ManageZCoordAndSlopes` reads the
+  sprite's own `mZpos` and `Char::Update` re-syncs it from the sprite every tick, so in the running game the body's
+  world z stayed on the road (the 2D view draws the jump by scaling the sprite up to 1.33) — the turn-895 pose lift
+  was the only height there was, and the body still passed through a 0.31-0.37 car.
+- **Pose** (`models3d_draw.cpp` `JumpAnim`, `BuildBones`): `JumpAnim` returns the full jump pose and takes `vault` as
+  a 0..1 weight mixing the plain and vault numbers (`mix(plain, over)`); `BuildBones` always builds the walk/stand
+  pose first (the `PrepareJointPose` skip for jumping is gone) and blends the jump over it with `MatBlend` by
+  `sin(pi*t)`. `Instance::mVault` / `AddPed(..., vault)` are a float weight now (the shadow-caster hash mixes it
+  with `mixf`).
+- **Easing** (`frame3d.cpp` `HideSprite`, `PedAnimState`): `mJump` eases to the frame target at 18/s (on landing the
+  pulse is carried on to t 1 so the pose mixes out to the walk and not back through the tuck), `mJumpVault` eases to
+  the over-car flag at 14/s, `mJumpH` eases to the frame's height at 22/s; a body knocked down resets all three.
+- **Height**: `climbTarget` = 0.05·(frame+1) for frames 0..4, 0.25 at frame 5, 0.125 / 0.0625 on frames 6/7, 0 —
+  the same numbers the game's `Jumping_5` adds to `gCharB4_Saved_Zpos` — added to `SpriteZ(p)`, so the hop is a real
+  rise and fall in 3D (peak 0.25, the turn-895 clearance now holds).
+- **Vault across the car**: while the pinned frame 5 is over a car, `VaultCar` (new, frame3d.cpp) finds the nearest
+  car in the pool within 2.5 cells, `ReadCarPlan` gives its footprint, and the body's position along its facing is
+  mapped onto it (0 near edge .. 1 far edge). `t` holds at 0.60 until 55 % across, then smoothsteps to 0.78 (the
+  frame-6 target): 0.543 -> 0.776 over 0.53 s instead of a fixed 0.667, weight 0.99 -> 0.65.
+- **Measured** (hidden run, `REG2_3D_JUMPDBG=1`, bil, 2560x1440, 144 fps, car at 44.5 105.0): vault — max per-frame
+  pose-weight step **0.054**, lift 0 -> 0.250 (peak) -> 0, across 0.19 -> 1.00, w 0.99 -> 0.65 over the hold, landing
+  w 0.35 -> 0.18 -> 0.08 -> 0.03 -> 0 monotonic; plain jump — lift peak 0.250, w peak 0.995, max step 0.068;
+  `pedpose.py jump` / `vault` strips and the clearance table re-rendered (vault min_y 0.196 at t 0.65, 0.224 at 0.50;
+  `+0.25` lift = 0.446 over the road at the hang); `tools/build3d.sh --target gta2` green. TPP stills over the car
+  show the body above the roof through the crossing and landing past it.

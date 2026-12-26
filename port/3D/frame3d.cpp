@@ -7244,6 +7244,37 @@ void ReadCarPlan(const Car* pCar, float* pWidth, float* pLength)
     }
 }
 
+// The car a vaulting body is crossing: the nearest car to the body, within a couple of cells. The game's own
+// collision handling returns early while Jumping_15, before it records the car in mCollidedEntity (Char::
+// HandleGenericCollision), so the renderer looks the car up in the pool itself — only while a vault holds its
+// pinned frame, for the few bodies that are vaulting.
+const Car* VaultCar(float x, float y)
+{
+    if (!gCar_BC_Pool)
+    {
+        return nullptr;
+    }
+    const float reach = 2.5f;
+    const Car* pBest = nullptr;
+    float best = reach * reach;
+    for (const Car* pCar = gCar_BC_Pool->GetFirstCar_420E50(); pCar; pCar = pCar->mpNext)
+    {
+        if (!pCar->mCarSprite)
+        {
+            continue;
+        }
+        const float dx = ToF(pCar->mCarSprite->mXy.x) - x;
+        const float dy = ToF(pCar->mCarSprite->mXy.y) - y;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 < best)
+        {
+            best = d2;
+            pBest = pCar;
+        }
+    }
+    return pBest;
+}
+
 // The cars are already in cells, but a sinking car's sprite loses mZoom pixels on every side (Sprite::Draw) and a
 // mini car is half as big (Car::mScale): the model follows both.
 float CarScale(const Car* pCar, const Sprite* pSprite)
@@ -7996,6 +8027,9 @@ bool HideSprite(void* pSprite)
                     float mAirFall;
                     float mClimbT;
                     float mLook;
+                    float mJump;       // the jump's pose progress (0 standing .. 0.5 the tuck's peak .. 1 landing)
+                    float mJumpVault;  // how far the jump is the vault over a vehicle (0 plain jump .. 1 the vault)
+                    float mJumpH;      // the jump's height over the road, eased over the game's 0.05 steps
                     Uint64 mTicks;
                 };
                 static PedAnimState sAnimStates[kKeptStates];
@@ -8073,6 +8107,10 @@ bool HideSprite(void* pSprite)
                     }
                     pAnim->mFall += (fallTarget - pAnim->mFall) * Clamp01(sWorldDt * 16.0f);
                     const float fall = pAnim->mFall;
+                    // Knocked off his feet mid-jump: the jump's state starts over when he is back on them.
+                    pAnim->mJump = 0.0f;
+                    pAnim->mJumpVault = 0.0f;
+                    pAnim->mJumpH = 0.0f;
                     // A charred corpse (Char_Anim_state::Charred_Corpse_21) is the blackened body the sprite draws
                     // burnt: the model's own colours go to soot, with just enough left to read as a body.
                     float charred[8][3];
@@ -8150,32 +8188,77 @@ bool HideSprite(void* pSprite)
                     // drops it, over the seventeen frames of the fall. The frames step, so the flail eases after
                     // them (the same per-body easing the smoke and the punch use) instead of ticking frame by frame.
                     const float airTarget = falling ? (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 17.0f : 0.0f;
-                    float jump = 0.0f;
-                    bool vault = false;
-                    if (pChar->GetCharState() == Char_B4_state::Jumping_15 ||
-                        pChar->mAnimationState == Char_Anim_state::Jumping_5)
+                    // The game's jump (Char::DoJump sets Jumping_15 and plays the frames of Jumping_5) and the vault
+                    // over a vehicle get their pose targets here and ease towards them in real time below: the
+                    // game's frames step (every FrameDelay ticks, and the vault pins one of them for the whole
+                    // crossing), so the pose runs on between them instead of ticking frame by frame.
+                    const bool jumping = pChar->GetCharState() == Char_B4_state::Jumping_15 ||
+                                         pChar->mAnimationState == Char_Anim_state::Jumping_5;
+                    // A jump in progress eases to its frame's progress; when the game leaves the jump the pulse is
+                    // carried on to its end (t 1, the pose mixed out) so the body lands on the walk and not back
+                    // through the tuck; a body that was never in the air stays at 0.
+                    float jumpTarget = pAnim->mJump < 0.5f ? 0.0f : 1.0f;
+                    float vaultTarget = 0.0f;
+                    float climbTarget = 0.0f;
+                    float vaultAcross = -1.0f;
+                    if (jumping)
                     {
+                        const int frame = static_cast<int>(pChar->mAnimationFrame);
                         // The game's jump plays frames 0..8 (rising 1-4, the hang at 5, landing at 8): the pose
-                        // runs over the whole cycle and is back to standing on the landing frame.
-                        jump = (static_cast<float>(pChar->mAnimationFrame) + 1.0f) / 9.0f;
-                        jump = jump < 0.08f ? 0.08f : (jump > 1.0f ? 1.0f : jump);
+                        // runs over the whole cycle and is back to the walk on the landing frame.
+                        jumpTarget = (static_cast<float>(frame) + 1.0f) / 9.0f;
+                        jumpTarget = jumpTarget < 0.08f ? 0.08f : (jumpTarget > 1.0f ? 1.0f : jumpTarget);
+                        // The jump's height, from the game's own arithmetic (Source/char.cpp Jumping_5: +0.05 a
+                        // frame to +0.25 at the hang, then the landing frames halve the fall): in the recompiled
+                        // game those values stay in gCharB4_Saved_Zpos and never reach the sprite's mZpos
+                        // (ManageZCoordAndSlopes reads the sprite's own z; the 2D view shows a jump by scaling the
+                        // sprite up), so the 3D body is lifted by the same steps here, eased below.
+                        climbTarget = frame <= 5 ? 0.05f * static_cast<float>(frame < 5 ? frame + 1 : 5)
+                                                 : (frame == 6 ? 0.125f : (frame == 7 ? 0.0625f : 0.0f));
                         // The vault is the same Jumping_5 state while the body is over a vehicle: the game stops the
                         // jump's arc at its hang frame, keeps the body on the top layer over the car and flags the
                         // collision as a car one. (mJumpOverTimer is not used here: it also opens an ordinary jump
                         // when a run is blocked by a wall or a crate.)
-                        vault = pChar->mCollidedEntityType == 1 || pChar->mForceTopLayer;
-                    }
-                    if (getenv("REG2_3D_PEDSYNC"))
-                    {
-                        // The 3D body stands where the game's own sprite stands and faces where it faces: the numbers
-                        // logged here are the ones the sprite itself carries, the same the top-down view draws with.
-                        LogLine("[pedsync] sprite %p at %.2f %.2f z %.2f, facing %.1f deg (%.2f %.2f) = the sprite's "
-                                "own; 3D body scale %.2f gait phase %.2f swing %.2f jump %.2f vault %d\n",
-                                (const void*)p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
-                                ToF(p->mRotation.rValue) * kAng16ToRadians * 57.2958f,
-                                sinf(ToF(p->mRotation.rValue) * kAng16ToRadians),
-                                cosf(ToF(p->mRotation.rValue) * kAng16ToRadians),
-                                look.mScale * (isPlayer ? kPlayerScale : 1.0f), phase, swing, jump, vault ? 1 : 0);
+                        const bool overCar = pChar->mCollidedEntityType == 1 || pChar->mForceTopLayer;
+                        vaultTarget = overCar ? 1.0f : 0.0f;
+                        if (overCar && frame == 5)
+                        {
+                            // The frame is pinned at 5 for as long as the body is over the car, so a pose read from
+                            // it alone would stand frozen while the body crossed the roof. The crossing is read
+                            // from the car's footprint: 0 at its near edge, 1 at its far edge along the way the
+                            // body faces. The tuck holds through the middle of the car and opens towards the
+                            // landing as the body clears it (frame 6 is t 0.778).
+                            const Car* pCar = VaultCar(ToF(p->mXy.x), ToF(p->mXy.y));
+                            float carW = 0.0f, carL = 0.0f;
+                            if (pCar && pCar->mCarSprite)
+                            {
+                                ReadCarPlan(pCar, &carW, &carL);
+                            }
+                            if (pCar && pCar->mCarSprite && carW > 0.0f && carL > 0.0f)
+                            {
+                                const float bodyAng = ToF(pChar->mRotation.rValue) * kAng16ToRadians;
+                                const float dx = sinf(bodyAng), dy = cosf(bodyAng);
+                                const float carAng = ToF(pCar->mCarSprite->mRotation.rValue) * kAng16ToRadians;
+                                const float cfx = sinf(carAng), cfy = cosf(carAng);
+                                const float crx = cosf(carAng), cry = -sinf(carAng);
+                                const float extent = fabsf(dx * cfx + dy * cfy) * carL * 0.5f +
+                                                     fabsf(dx * crx + dy * cry) * carW * 0.5f;
+                                if (extent > 0.05f)
+                                {
+                                    const float along =
+                                        (ToF(p->mXy.x) - ToF(pCar->mCarSprite->mXy.x)) * dx +
+                                        (ToF(p->mXy.y) - ToF(pCar->mCarSprite->mXy.y)) * dy;
+                                    vaultAcross = Clamp01(0.5f + 0.5f * along / extent);
+                                }
+                            }
+                            if (vaultAcross < 0.0f)
+                            {
+                                // No car to measure (the body has just cleared it): the end of the crossing.
+                                vaultAcross = 1.0f;
+                            }
+                            const float s = Clamp01((vaultAcross - 0.55f) / 0.45f);
+                            jumpTarget = 0.60f + 0.18f * (s * s * (3.0f - 2.0f * s));
+                        }
                     }
                     // The clock a standing body breathes and shifts its weight on: the wall time (wrapped so the
                     // float keeps its resolution), offset per body so a queue at a bus stop is not breathing in
@@ -8192,6 +8275,50 @@ bool HideSprite(void* pSprite)
                     }
                     pAnim->mAirFall += (airTarget - pAnim->mAirFall) * Clamp01(animDt * 18.0f);
                     const float airFall = pAnim->mAirFall < 0.02f ? 0.0f : pAnim->mAirFall;
+                    // The jump's pose eases after its frames the way the smoke and the punch do, and sinks back to
+                    // the walk when the game leaves the jump (the landing frame), so the body does not cut from the
+                    // tuck to a stride in one picture. The vault weight eases too: the jump's plain numbers hand
+                    // over to the vault's as the collision with the car begins and back again at the end.
+                    pAnim->mJump += (jumpTarget - pAnim->mJump) * Clamp01(animDt * 18.0f);
+                    if (!jumping && (pAnim->mJump < 0.004f || pAnim->mJump > 0.996f))
+                    {
+                        pAnim->mJump = 0.0f;
+                    }
+                    const float jump = pAnim->mJump;
+                    pAnim->mJumpVault += (vaultTarget - pAnim->mJumpVault) * Clamp01(animDt * 14.0f);
+                    const float vault = pAnim->mJumpVault < 0.004f ? 0.0f : pAnim->mJumpVault;
+                    // The jump's height eases over the game's steps the same way, so the hop is one rise and one
+                    // fall; after the landing frame the height sinks the rest of the way to the road.
+                    pAnim->mJumpH += (climbTarget - pAnim->mJumpH) * Clamp01(animDt * 22.0f);
+                    if (climbTarget <= 0.0f && pAnim->mJumpH < 0.001f)
+                    {
+                        pAnim->mJumpH = 0.0f;
+                    }
+                    const float zNow = SpriteZ(p);
+                    const float jumpZ = zNow + pAnim->mJumpH;
+                    if (isPlayer && getenv("REG2_3D_JUMPDBG") &&
+                        (jumping || jump > 0.0f || vault > 0.0f))
+                    {
+                        LogLine("[jumpdbg] f %d state %d anim %d frame %d | at %.2f %.2f t %.3f (target %.3f) "
+                                "vault %.2f across %.2f | lift %.3f (target %.3f) z %.3f -> %.3f | top %d col %d\n",
+                                sFrameCounter, static_cast<int>(pChar->GetCharState()),
+                                static_cast<int>(pChar->mAnimationState), static_cast<int>(pChar->mAnimationFrame),
+                                ToF(p->mXy.x), ToF(p->mXy.y), jump, jumpTarget, vault, vaultAcross, pAnim->mJumpH,
+                                climbTarget, zNow, jumpZ, pChar->mForceTopLayer ? 1 : 0,
+                                static_cast<int>(pChar->mCollidedEntityType));
+                    }
+                    if (getenv("REG2_3D_PEDSYNC"))
+                    {
+                        // The 3D body stands where the game's own sprite stands and faces where it faces: the numbers
+                        // logged here are the ones the sprite itself carries, the same the top-down view draws with.
+                        LogLine("[pedsync] sprite %p at %.2f %.2f z %.2f, facing %.1f deg (%.2f %.2f) = the sprite's "
+                                "own; 3D body scale %.2f gait phase %.2f swing %.2f jump %.2f vault %.2f\n",
+                                (const void*)p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                                ToF(p->mRotation.rValue) * kAng16ToRadians * 57.2958f,
+                                sinf(ToF(p->mRotation.rValue) * kAng16ToRadians),
+                                cosf(ToF(p->mRotation.rValue) * kAng16ToRadians),
+                                look.mScale * (isPlayer ? kPlayerScale : 1.0f), phase, swing, jump, vault);
+                    }
                     // A gun in his hand: the arms carry it in front instead of swinging with the steps, and the
                     // attack flag raises it to the aim. The weapon is the game's own (`mSelectedWeapon`); a
                     // two-handed one — smg, silenced smg, shotgun, rocket launcher, flamethrower — brings the
@@ -8431,7 +8558,7 @@ bool HideSprite(void* pSprite)
                     {
                         climbT = pAnim->mClimbT;
                     }
-                    PortModels3DDraw::AddPed(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                    PortModels3DDraw::AddPed(model, ToF(p->mXy.x), ToF(p->mXy.y), jumpZ,
                                              look.mScale * (isPlayer ? kPlayerScale : 1.0f),
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
                                              swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,

@@ -2050,7 +2050,7 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mWalkSwing = 0.0f;
     instance.mWalkRun = 0.0f;
     instance.mJump = 0.0f;
-    instance.mVault = false;
+    instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
@@ -2088,7 +2088,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 }
 
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
-            float walkPhase, float walkSwing, float jump, bool vault, float weapon, float attack, int hair,
+            float walkPhase, float walkSwing, float jump, float vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
             int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource,
             float airFall, float rest, float look)
@@ -2105,7 +2105,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mOutfit = outfit;
     sInstances.back().mSmoke = smoke < 0.0f ? 0.0f : (smoke > 1.0f ? 1.0f : smoke);
     sInstances.back().mJump = jump > 0.0f ? jump : 0.0f;
-    sInstances.back().mVault = vault;
+    sInstances.back().mVault = vault < 0.0f ? 0.0f : (vault > 1.0f ? 1.0f : vault);
     sInstances.back().mWeapon = weapon;
     sInstances.back().mAttack = attack;
     sInstances.back().mRest = rest < 0.0f ? 0.0f : (rest > 1.0f ? 1.0f : rest);
@@ -2454,7 +2454,7 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
     instance.mWalkSwing = 0.0f;
     instance.mWalkRun = 0.0f;
     instance.mJump = 0.0f;
-    instance.mVault = false;
+    instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
@@ -2501,7 +2501,7 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mWalkSwing = 0.0f;
     instance.mWalkRun = 0.0f;
     instance.mJump = 0.0f;
-    instance.mVault = false;
+    instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
@@ -2591,7 +2591,7 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mWalkSwing = 0.0f;
     instance.mWalkRun = 0.0f;
     instance.mJump = 0.0f;
-    instance.mVault = false;
+    instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
@@ -2641,7 +2641,7 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
     instance.mWalkSwing = 0.0f;
     instance.mWalkRun = 0.0f;
     instance.mJump = 0.0f;
-    instance.mVault = false;
+    instance.mVault = 0.0f;
     instance.mWeapon = 0.0f;
     instance.mAttack = 0.0f;
     instance.mPunch = -1.0f;
@@ -2742,7 +2742,7 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach)
         mixf(instance.mWalkSwing);
         mixf(instance.mWalkRun);
         mixf(instance.mJump);
-        mix(instance.mVault ? 1u : 0u);
+        mixf(instance.mVault);
         mixf(instance.mWeapon);
         mixf(instance.mAttack);
         mixf(instance.mRest);
@@ -9225,76 +9225,79 @@ static void AirFallAnim(const char* pName, float t, float out[16])
     return;
 }
 
-// The jump, and the vault over a vehicle: `t` runs 0..1 through the frames of the game's own jump (Char::DoJump
-// sets Char_Anim_state::Jumping_5 and plays five of them, the z rising 0.05 a frame to +0.25 and the landing
-// frames dropping it back). The pose fades in and out with sin(pi*t), so the frame the jump starts and the frame it
-// lands are the standing body again.
+// The jump, and the vault over a vehicle. JumpAnim is the pose itself (the full tuck); how far the body is through
+// the game's own jump (Char::DoJump sets Char_Anim_state::Jumping_5: frames 0..8, the z rising 0.05 a frame to +0.25
+// at the hang and dropping back on the landing frames) is the weight BuildBones mixes it into the walk with —
+// sin(pi*t) over the game's frames, so the body leaves and meets whatever the legs were doing instead of cutting to
+// a rest pose for the air. `vault` is the weight of the over-the-vehicle jump (0 the plain jump .. 1 the vault);
+// frame3d eases both the frame progress and the vault weight over real time, so the pose never steps and the vault
+// is not cut in when the collision starts.
 //
-// Turn 895: the body is lifted and tucked. The game's z arc puts the body 0.25 above the road at the hang, and a car
-// is 0.31-0.37 tall in the street models: a body standing at its origin went through the car (the legs and the
-// boots under the roof, the old vault leaning back over them). The pose now raises the pelvis (0.16 of the 0.42
-// body on a vault, 0.06 on a plain jump) and tucks the knees, so the lowest point of the body is 0.18 above its
-// origin at the vault's hang — 0.43 over the road, clear of a 0.37 car. The vault leans the torso forward over the
-// bonnet (0.60 rad at the pelvis and 1.02 rad through the spine), the head counter-rotates to look ahead, and the
-// left arm reaches down while the right swings out for balance; the plain jump is a smaller tuck with both arms
-// forward.
+// Turn 895: the body is lifted and tucked. The game's z arc puts the body 0.25 above the road at the hang (a vault
+// holds frame 5 for as long as the body is over the car, `mForceTopLayer` + `ResolveZOrder`, and only the draw
+// layer moves, not the position), and a car is 0.31-0.37 tall in the street models: a body standing at its origin
+// went through the car. The pose raises the pelvis (0.160 of the 0.42 body on a vault, 0.060 on a plain jump) and
+// tucks the knees, so the lowest point of the body is 0.19 above its origin at the vault's hang — 0.44 over the
+// road, clear of a 0.37 car. The vault leans the torso forward over the bonnet (0.60 rad at the pelvis and 1.02 rad
+// through the spine), the head counter-rotates to look ahead, and the left arm reaches down while the right swings
+// out for balance; the plain jump is a smaller tuck with both arms forward.
 //
 // The signs: the torso points up (+Y) and the model's front is -Z, so a positive X rotation tilts an upright chain
 // backwards and a hanging limb forwards — the spine leans forward with a negative angle, the thighs and arms swing
 // forward with a positive one (the same convention as JointPose's walk).
-static void JumpAnim(const char* pName, float t, bool vault, float out[16])
+static void JumpAnim(const char* pName, float vault, float out[16])
 {
     MatIdentity(out);
     const bool left = strstr(pName, ".L") != NULL;
-    const float clamped = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-    const float rise = sinf(3.14159265f * clamped);
-    // The vault's numbers and the plain jump's, side by side.
-    const float hipFwd = vault ? (left ? 2.10f : 1.60f) : 1.30f;
-    const float hipRoll = vault ? (left ? -0.60f : -0.32f) : (left ? -0.07f : 0.07f);
+    const float v = vault < 0.0f ? 0.0f : (vault > 1.0f ? 1.0f : vault);
+    // The plain jump's numbers and the vault's, side by side, mixed by the vault weight.
+    const auto mix = [v](float plain, float over) { return plain + (over - plain) * v; };
+    const float hipFwd = mix(1.30f, left ? 2.10f : 1.60f);
+    const float hipRoll = mix(left ? -0.07f : 0.07f, left ? -0.60f : -0.32f);
     if (strstr(pName, "Hip"))
     {
         // The legs fold at the hip and the knee: the hip bone takes the larger part of the swing (the walk's split).
-        MatTwistAndRoll(0.0f, hipRoll * 0.7f * rise, hipFwd * 0.66f * rise, out);
+        MatTwistAndRoll(0.0f, hipRoll * 0.7f, hipFwd * 0.66f, out);
         return;
     }
     if (strstr(pName, "Thigh"))
     {
-        MatTwistAndRoll(0.0f, hipRoll * 0.3f * rise, hipFwd * 0.34f * rise, out);
+        MatTwistAndRoll(0.0f, hipRoll * 0.3f, hipFwd * 0.34f, out);
         return;
     }
     if (strstr(pName, "Calf"))
     {
-        const float fold = vault ? (left ? 2.00f : 1.70f) : 1.50f;
-        MatRotationX(-(0.15f + fold * rise) * (0.35f + 0.65f * rise), out);
+        const float fold = mix(1.50f, left ? 2.00f : 1.70f);
+        MatRotationX(-(0.15f + fold), out);
         return;
     }
     if (strstr(pName, "Foot"))
     {
         // Toes pointed down in the air.
-        MatRotationX(-(vault ? 0.45f : 0.35f) * rise, out);
+        MatRotationX(-mix(0.35f, 0.45f), out);
         return;
     }
     if (strstr(pName, "Toe"))
     {
-        MatRotationX(0.10f * rise, out);
+        MatRotationX(0.10f, out);
         return;
     }
     if (strstr(pName, "UpperArm"))
     {
-        float lean = vault ? (left ? 1.35f : 0.20f) : 0.75f;
-        float roll = vault ? (left ? -0.50f : -0.90f) : (left ? 0.40f : -0.40f);
-        MatTwistAndRoll(0.0f, roll * rise, lean * rise, out);
+        const float lean = mix(0.75f, left ? 1.35f : 0.20f);
+        const float roll = mix(left ? 0.40f : -0.40f, left ? -0.50f : -0.90f);
+        MatTwistAndRoll(0.0f, roll, lean, out);
         return;
     }
     if (strstr(pName, "Shoulder"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, 0.10f * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, 0.10f, out);
         return;
     }
     if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
     {
-        // In the air the hands are relaxed, half open — JumpAnim replaces the walk pose entirely, so the fingers get
-        // their own slack here (the same 0.5 open the JointPose's bare hand uses).
+        // In the air the hands are relaxed, half open — the fingers get their own slack here (the same 0.5 open the
+        // JointPose's bare hand uses).
         const bool distal = strstr(pName, "2.") != NULL;
         const float angle = distal ? 1.75f * 0.7071f : 1.35f * 0.5f;
         MatRotationZ(left ? angle : -angle, out);
@@ -9308,56 +9311,56 @@ static void JumpAnim(const char* pName, float t, bool vault, float out[16])
     }
     if (strstr(pName, "ForeArm"))
     {
-        MatRotationX((vault ? (left ? 0.15f : 0.85f) : 0.55f) * rise, out);
+        MatRotationX(mix(0.55f, left ? 0.15f : 0.85f), out);
         return;
     }
     if (strstr(pName, "Hand"))
     {
-        MatRotationX((vault ? (left ? 0.55f : -0.20f) : 0.15f) * rise, out);
+        MatRotationX(mix(0.15f, left ? 0.55f : -0.20f), out);
         return;
     }
     if (strstr(pName, "Pelvis"))
     {
         // The lift is what keeps the body off the car: the translation is in the model's own units (0.422 tall).
-        MatTwistAndRoll(0.0f, (vault ? -0.16f : 0.0f) * rise, (vault ? -0.60f : -0.12f) * rise, out);
-        out[13] += (vault ? 0.160f : 0.060f) * rise;
+        MatTwistAndRoll(0.0f, mix(0.0f, -0.16f), mix(-0.12f, -0.60f), out);
+        out[13] += mix(0.060f, 0.160f);
         return;
     }
     if (strstr(pName, "Spine2"))
     {
         // The back curls through two joints, as it does in the walk, instead of bending twice at the waist.
-        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.08f : 0.03f) * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, -mix(0.03f, 0.08f), out);
         return;
     }
     if (strstr(pName, "Spine3"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.08f : 0.03f) * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, -mix(0.03f, 0.08f), out);
         return;
     }
     if (strstr(pName, "Spine"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.10f : 0.04f) * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, -mix(0.04f, 0.10f), out);
         return;
     }
     if (strstr(pName, "Chest"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -(vault ? 0.16f : 0.07f) * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, -mix(0.07f, 0.16f), out);
         return;
     }
     if (strstr(pName, "Neck2"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, (vault ? 0.18f : 0.05f) * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, mix(0.05f, 0.18f), out);
         return;
     }
     if (strstr(pName, "Neck"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, (vault ? 0.20f : 0.06f) * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, mix(0.06f, 0.20f), out);
         return;
     }
     if (strstr(pName, "Head"))
     {
         // The head comes back up so he looks where he is going, not at the road over the bonnet.
-        MatTwistAndRoll(0.0f, 0.0f, (vault ? 0.35f : 0.12f) * rise, out);
+        MatTwistAndRoll(0.0f, 0.0f, mix(0.12f, 0.35f), out);
         return;
     }
     return;
@@ -9585,7 +9588,7 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
     }
 }
 
-static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
+static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, float vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
                       float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
                       float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall, float rest,
@@ -9601,11 +9604,16 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     // hand — tools/models/peds.py `_finger_bones`). The shader takes 48 (uBones[48]); 64 would blow the 256 vec4
     // vertex uniform floor (64 mat4 is all of it).
     const int limit = count < 48 ? count : 48;
+    // The jump's own pose mixes over the standing or walking body by sin(pi*t): 0 as the feet leave the road and at
+    // the landing, 1 at the top of the arc. The walk keeps running underneath, so the body takes off and lands
+    // mid-stride instead of cutting to a rest pose.
+    const float jumpT = jump < 0.0f ? 0.0f : (jump > 1.0f ? 1.0f : jump);
+    const float jumpWeight = jump > 0.0f ? sinf(3.14159265f * jumpT) : 0.0f;
     // Turn 727: the pose values every joint of this body shares (and the two sides), computed once — see
     // JointPoseValues. The fighting set exists only while the body guards or punches.
     JointPoseValues resting[2];
     JointPoseValues fighting[2];
-    if (jump <= 0.0f && airFall <= 0.0f)
+    if (airFall <= 0.0f)
     {
         for (int side = 0; side < 2; side++)
         {
@@ -9639,15 +9647,11 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                 continue;
             }
             float anim[16];
-            // A body in the air has its own pose: the walk is not blended into it, the jump fades in and out of the
-            // standing body on its own, and the fall through the air flails outright.
+            // A body falling through the air flails outright (the walk is not blended into it); the jump mixes its
+            // own pose over the walk.
             if (airFall > 0.0f)
             {
                 AirFallAnim(pModel->mJoints[static_cast<size_t>(j)].mName, airFall, anim);
-            }
-            else if (jump > 0.0f)
-            {
-                JumpAnim(pModel->mJoints[static_cast<size_t>(j)].mName, jump, vault, anim);
             }
             else
             {
@@ -9668,6 +9672,14 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                     float lie[16];
                     ProneAnim(pModel->mJoints[static_cast<size_t>(j)].mName, prone, pronePose, proneDir, lie);
                     MatMultiply(lie, anim, anim);
+                }
+                if (jumpWeight > 0.0f)
+                {
+                    float air[16];
+                    float mixed[16];
+                    JumpAnim(pModel->mJoints[static_cast<size_t>(j)].mName, vault, air);
+                    MatBlend(anim, air, jumpWeight, mixed);
+                    memcpy(anim, mixed, sizeof(anim));
                 }
             }
             float local[16];
@@ -10805,7 +10817,7 @@ void Draw(const GLFuncs& gl)
             instance.mPose = static_cast<int>(sPoses.size());
             Pose& pose = sPoses.emplace_back();
             pose.mBoneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
-                                         instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
+                                         instance.mJump, instance.mVault, instance.mWeapon, instance.mAttack,
                                          instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
                                          instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
                                          instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,
@@ -12017,7 +12029,7 @@ void DrawPedShadows(const GLFuncs& gl)
         }
         else
         {
-            AddPed(c.mModel, c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mColours, c.mPhase, c.mSwing, 0.0f, false,
+            AddPed(c.mModel, c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mColours, c.mPhase, c.mSwing, 0.0f, 0.0f,
                    0.0f, 0.0f, 0, 0, 0, -1.0f, 0.0f, c.mOutfit, 0.0f, c.mRun, -1, 0, 0.0f, 0.0f, 0.0f, 0.0f, nullptr,
                    c.mAirFall);
         }
