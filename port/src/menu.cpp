@@ -863,6 +863,7 @@ void KeyName(s32 dik, wchar_t* pOut)
 void PadName(s32 code, wchar_t* pOut)
 {
     static const wchar_t* const kDirections[] = {L"LEFT", L"RIGHT", L"UP", L"DOWN"};
+    // reG2-3D (turn 911): a direction of the d-pad or of the left stick, named "D-PAD LEFT" / "STICK LEFT"
     if (code >= kPadLeft && code <= kStickDown)
     {
         const bool stick = code >= kStickLeft;

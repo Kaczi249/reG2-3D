@@ -181,19 +181,23 @@ f32 PauseTop()
 {
     return kPauseTop * PortSettings::HudScale();
 }
-// reG2-3D (turn 907): the touch buttons follow the modern default pad map (compat/src/pad.cpp's kDefaultPad): attack
+// reG2-3D (turn 911): the touch buttons follow the modern default pad map (compat/src/pad.cpp's kDefaultPad): attack
 // is RT, jump X, prev / next the d-pad's left and right (weapons on foot, radio in a car), the car's horn B and its
 // roof gun RB, as the pad's own buttons.
 const Button kButtons[] = {
+    // reG2-3D (turn 911): RT attacks, X jumps, the left stick's direction d-pad buttons step the weapons
     {kAttackLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnClassic, 24, 28, 0, 92},
     {kJumpLabel, kX, -1, kOnClassic, 132, 22, 0, 68},
     {kEnterLabel, kY, -1, kOnClassic, 30, 136, 0, 68},
+    // reG2-3D (turn 911): d-pad left / right (weapons on foot, radio in a car)
     {kPrevLabel, kLeft, -1, kOnClassic, 128, 112, 0, 56},
     {kNextLabel, kRight, -1, kOnClassic, 108, 184, 0, 56},
+    // reG2-3D (turn 911): the same on foot in TWIN STICK
     {kJumpLabel, kX, -1, kOnTwin, 20, 20, 0, 64},
     {kEnterLabel, kY, -1, kOnTwin, 20, 96, 0, 64},
     {kPrevLabel, kLeft, -1, kOnTwin, 84, 172, 0, 56},
     {kNextLabel, kRight, -1, kOnTwin, 20, 172, 0, 56},
+    // reG2-3D (turn 911): the car's roof gun on RB, the horn on B
     {kGasLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnCar, 24, 28, 0, 96},
     {kBrakeLabel, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, kOnCar, 138, 22, 0, 80},
     {kFireLabel, kRb, -1, kOnCar, 34, 140, 0, 64},
@@ -387,9 +391,9 @@ Mode CurrentMode()
     return port_TwinStick() == 1 ? kTwin : kClassic;
 }
 
-// CLASSIC on foot: the stick points where to go on the screen. The ped turns there with LEFT or RIGHT and walks with
-// FORWARD once within 90 degrees, as the keys would: the virtual pad's left stick carries it (the movement controls'
-// default bindings), so a network game's server sees the same.
+// reG2-3D (turn 911): CLASSIC on foot: the stick points where to go on the screen. The ped turns there with LEFT or
+// RIGHT and walks with FORWARD once within 90 degrees, as the keys would: the virtual pad's left stick carries it
+// (the movement controls' default bindings), so a network game's server sees the same.
 u32 WalkToward(f32 dx, f32 dy)
 {
     const Player* pPlayer = port_GameRunning() ? gGame_0x40->mLocalPlayer : NULL;
@@ -1481,8 +1485,8 @@ void Update()
     {
         if (i == 0 && sMode == kClassic)
         {
-            // reG2-3D (turn 907): the d-pad is no longer movement: CLASSIC's pointing stick drives the left stick axes
-            // the movement controls are bound to by default (the ped turns with left / right and walks with up).
+            // reG2-3D (turn 911): the left stick axes carry CLASSIC's pointing stick (the movement controls are bound
+            // to the stick by default: the ped turns with left / right and walks with up).
             const u32 walk = sSticks[0].mOn ? WalkToward(sSticks[0].mDx, sSticks[0].mDy) : 0;
             axes[SDL_GAMEPAD_AXIS_LEFTX] = (walk & kRight) ? 32767 : ((walk & kLeft) ? -32767 : 0);
             axes[SDL_GAMEPAD_AXIS_LEFTY] = (walk & kUp) ? -32767 : ((walk & kDown) ? 32767 : 0);

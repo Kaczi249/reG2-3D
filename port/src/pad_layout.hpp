@@ -1,6 +1,6 @@
 // GAMEPAD LAYOUT: the CONTROLS page's pad picture — which pad (Xbox, PlayStation, Nintendo), and what each button,
 // stick and trigger does in this port, read from the player's own pad bindings and the port's settings
-// (docs-3d/PLAN-GTA2-RECOMPILED.md P2.3; the pictures are generated modern drawings, port/resources/pad_pics.py).
+// (docs-3d/PLAN-GTA2-RECOMPILED.md P2.3; the pictures are generated flat line-art diagrams, port/resources/pad_pics.py).
 //
 // The page has two views, ON FOOT and IN A CAR, like the pad itself: the analog driving (RT gas, LT brake, the left
 // stick steering and its up / down the pedals) only in a car; the left stick moves, the right one aims or turns the

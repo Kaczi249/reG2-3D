@@ -297,7 +297,7 @@ bool CodeDown(int code)
     }
 }
 
-// Menu navigation: the d-pad (always, whatever the bindings) or the left stick, at a firm push.
+// reG2-3D (turn 911): menu navigation — the d-pad (always, whatever the bindings) or the left stick, at a firm push.
 bool MenuDir(int code)
 {
     switch (code)
@@ -311,7 +311,7 @@ bool MenuDir(int code)
         case kPadRight:
             return Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || Axis(SDL_GAMEPAD_AXIS_LEFTX) > kThreshold;
         default:
-            return CodeDown(code);
+            return CodeDown(code); // reG2-3D (turn 911): a rebound direction
     }
 }
 
@@ -520,13 +520,14 @@ float Beyond(Sint16 value, Sint16 deadZone)
     return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
 }
 
-// In a vehicle: RT accelerates and LT brakes or reverses, as do the movement controls' own directions (the left
-// stick's up and down, or the d-pad's if the player rebound them), and the left stick's x steers.
+// reG2-3D (turn 911): in a vehicle RT accelerates and LT brakes or reverses, as do the movement controls' own
+// directions (the left stick's up and down, or the d-pad's if the player rebound them), and the left stick's x steers.
 // The triggers' own controls give them up (AIM, ATTACK), SPECIAL 2 (the camera pan) to L3 if no control uses it.
 bool CarPadDown(int control, int code, bool l3Free)
 {
     if (control < 2)
     {
+        // reG2-3D (turn 911): the movement control's own direction (the stick, or a rebound d-pad / button)
         bool own = false;
         if (code == kPadUp)
         {
@@ -546,6 +547,7 @@ bool CarPadDown(int control, int code, bool l3Free)
         }
         return own || Axis(control ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerDeadZone;
     }
+    // reG2-3D (turn 911): the steering takes the stick's x (or a rebound d-pad direction)
     if (code == kPadLeft || code == kPadRight || code == kStickLeft || code == kStickRight)
     {
         const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
@@ -1192,6 +1194,7 @@ void port_AddPadMenuKeys(BYTE* pKeys)
         bool mDown;
         DWORD mDik;
     } keys[] = {
+        // reG2-3D (turn 911): MenuDir reads the d-pad or the left stick, whatever the movement controls are bound to.
         {MenuDir(kPadUp), DIK_UP},
         {MenuDir(kPadDown), DIK_DOWN},
         {MenuDir(kPadLeft), DIK_LEFT},
@@ -1346,6 +1349,7 @@ void port_UpdatePad()
     }
     // New presses: the pad is the last device used, as when its events come too late for the input they make (a
     // pad's first press as it connects); and for binding capture (Start stays the pause button).
+    // reG2-3D (turn 911): + 8 — the left stick's four directions are binding codes too
     int codes[kNumControls + 8];
     int n = 0;
     for (int c = 0; c < 12; c++)
@@ -1356,6 +1360,7 @@ void port_UpdatePad()
     {
         codes[n++] = c;
     }
+    // reG2-3D (turn 911): the left stick's directions as capture codes too
     for (int c = kStickLeft; c <= kStickDown; c++)
     {
         codes[n++] = c;
@@ -1419,6 +1424,7 @@ void port_UpdatePad()
     sAccelHeld = CodeDown(11) && (sAccelHeld || port_Driving() || port_EnteringCar());
     // The vehicle's triggers, unless FORWARD or BACKWARD has a pad input of the player's choice; how far they and the
     // stick press only in single player, as a network game's server gets the input bits alone.
+    // reG2-3D (turn 911): the analog driving follows whatever the movement controls are bound to (the stick by default)
     const int fwdCode = port_GetPadBinding(0), backCode = port_GetPadBinding(1);
     const int leftCode = port_GetPadBinding(2), rightCode = port_GetPadBinding(3);
     const bool padDrive = (fwdCode == kStickUp && backCode == kStickDown) || (fwdCode == kPadUp && backCode == kPadDown);
@@ -1551,6 +1557,7 @@ void port_UpdatePad()
         const DWORD keys[6] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_PRIOR, DIK_NEXT};
         for (int d = 0; d < 6; d++)
         {
+            // reG2-3D (turn 911): the d-pad or the left stick steps the pause rows
             const bool down = MenuDir(dirs[d]);
             if ((menuTaps || (roundMenu && d < 2)) && down && !sPrevDir[d])
             {

@@ -80,13 +80,15 @@ void port_InjectTestInput(unsigned frame);
 bool port_OpenURL(const char* pUrl);
 
 // The gamepad (pad.cpp). Pad binding codes: 0 to 11 the buttons (A, B, X, Y, LB, RB, Back, Start,
-// left and right stick press, LT, RT), then the four directions of the d-pad and the four of the left stick.
+// left and right stick press, LT, RT), then the four directions of the d-pad, then (reG2-3D, turn 911) the four
+// directions of the left stick.
 enum
 {
     kPadLeft = 224,
     kPadRight = 225,
     kPadUp = 226,
     kPadDown = 227,
+    // reG2-3D (turn 911): the left stick's directions, its own codes beside the d-pad's
     kStickLeft = 228,
     kStickRight = 229,
     kStickUp = 230,
@@ -140,9 +142,9 @@ int port_CapturedPad();
 void port_AddPadMenuKeys(BYTE* pKeys);
 void port_PadEvent(const SDL_Event& e);
 void port_UpdatePad();
-// TWIN STICK on foot: the left stick and the movement controls' pad bindings and second keys as a move, the right
-// stick as an aim, both screen-relative, y down, 0 within the dead zones. True if the mouse aims (it was used after
-// the pad).
+// reG2-3D (turn 911): TWIN STICK on foot: the left stick and the movement controls' pad bindings and second keys as
+// a move, the right stick as an aim, both screen-relative, y down, 0 within the dead zones. True if the mouse aims
+// (it was used after the pad).
 bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAimY);
 // reG2-3D (turn 859): the pad's own movement stick or a movement direction bound to the d-pad is held off centre (the
 // keyboard's keys are not counted).

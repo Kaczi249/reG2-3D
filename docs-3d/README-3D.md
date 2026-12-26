@@ -6643,7 +6643,7 @@ The rat port's PUNCH (its `gta2_punch_pressed`), on our own source:
   player only.
 - **Test switch**: `REG2_3D_PUNCHDBG=1` logs `[punch] held: the fists, the weapon stays drawn` / `released`.
 
-### GAMEPAD LAYOUT: the pad's picture with what each control does (turn 527, redrawn turn 911)
+### GAMEPAD LAYOUT: the pad's picture with what each control does (turn 527, redrawn turns 911 and 917)
 
 OPTIONS > CONTROLS > **GAMEPAD LAYOUT** (`port/src/pad_layout.{hpp,cpp}`, the page `kPadLayoutPage` in
 `port/src/menu.cpp`): the pad's drawing with a label at the end of a line to each control, read from the player's own
@@ -6673,18 +6673,32 @@ of its schemes.
 - **A shared button** shows the two functions' short names (e.g. the d-pad's left and right carry the weapons on foot
   and the radio stations in a car, so the view shows only the set that applies); a rebound control moves its label
   with it, and a d-pad direction the player gives back to movement shows MOVE / STEER.
-- **The pictures (turn 911)**: `port/resources/pad_pics.py` generates one modern vector drawing per pad style
-  (`port/resources/pad_xbox.svg`, `pad_playstation.svg`, `pad_nintendo.svg`): shaded bodies with rims and grips,
-  glossy face buttons in each pad's colours / PlayStation symbols, sticks with dished caps, d-pads, shoulders and
-  guide buttons, a soft drop shadow; `rsvg-convert` + Pillow render them to 1000-wide PNGs embedded with `#embed`
-  (`port_DrawPicture` slots 13..15); the 100×64 design box and its anchor table match the generator's geometry.
+- **The pictures are flat controller diagrams (turn 917)**: `port/resources/pad_pics.py` draws ONE controller layout
+  into the 100 × 87 design box (`port/resources/pad_xbox.svg`, `pad_playstation.svg`, `pad_nintendo.svg` →
+  `rsvg-convert` + Pillow → 1000-wide PNGs embedded with `#embed` in `port_DrawPicture` slots 13..15): a thin light
+  outline (`#DCE3EC`, 0.8 design units) on a transparent background, a faint body tint, dark wells, plain circles for
+  the sticks, a rounded-plus d-pad, face buttons in a diamond and the shoulder pills / capsules, following the Xbox
+  Wireless Controller's front view — left stick high-left, d-pad low-left, face diamond high-right, right stick low,
+  guide ring top-centre, Back/Start beside it, LT/RT pills above the LB/RB capsules. All three pad styles use that
+  one drawing; only the **markings** differ (`MARKINGS` in the generator): Xbox letters coloured (A green, B red, X
+  blue, Y yellow) with LT/LB/RB/RT, PlayStation shapes coloured (cross / circle / triangle / square) with
+  L2/L1/R1/R2 and the create / options icons, Switch white letters in the Switch order (B, A, Y, X) with ZL/L/R/ZR
+  and minus / plus icons; the shoulder names are printed inside the pills and capsules. **PlayStation swaps the two
+  left controls** (`swap_left`): its d-pad is drawn high-left where the Xbox has the left stick and its left stick
+  low-left where the Xbox has the d-pad.
+- **The anchors match the diagram**: `pad_layout.cpp` keeps one set of geometry constants (`kLStickX/Y`,
+  `kRStickX/Y`, the d-pad with reach 6.5, the face diamond at 4.7, Back/Start, `kStickClick`, the LT/LB/RB/RT boxes)
+  and `AnchorAt(kind, anchor)` returns the leader-line anchor of a control; for `kPadPlayStation` it swaps the
+  left-stick / L3 anchors with the d-pad's, so MOVE points at the low-left stick and WEAPON WHEEL / PREVIOUS WEAPON
+  / NEXT WEAPON / CAMERA VIEW at the high-left d-pad. The anchor dots sit on the rim or edge of a control (face
+  buttons on the rim 2.65 from the centre, Back/Start 2.4 below, the shoulder pills at 76 % of their height, the
+  capsules at their bottom edge) so none covers a marking. Labels at 0.78 of the menu text size (`kLabelScale`) so
+  the nine-row columns leave the picture 264 × 230 of the page's 640 × 480 canvas between them.
 - **PUNCH's button in a car**: PUNCH is an on-foot control, so in a vehicle HORN OR TAUNT's shared button stays the
   horn's even with the option on (`PunchSharesSpecial`).
 - **The layout**: the rows sit under the page's title, the pad's picture is centred in the middle of the screen
   (turn 530: centre y 227 of the 480-high canvas) and the help line (PAD PICTURE's) is drawn under the picture, so
-  selecting a row never moves it. The labels are drawn at 0.78 of the menu text size so the wider set (four d-pad
-  directions and both sticks) leaves the picture 272×174 of the page's 640×480 canvas (the 300-wide box was clamped
-  to its 140 minimum with the old label size).
+  selecting a row never moves it.
 - **Test switch**: `REG2_3D_PADLAYOUTDBG=1` logs the picture's rectangle and the label columns' widths every frame the
   page is drawn. Translations r2_477..r2_500.
 
@@ -7889,10 +7903,9 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   key).** Shown in KEYBINDINGS and on the GAMEPAD LAYOUT labels; `port_UpdatePad` calls
   `PortFrame3D::RequestViewToggle()` on its press and edge (the NOKEY rule leaves the keyboard's V to the frame's own
   check).
-- **GAMEPAD LAYOUT is drawn in code (turn 741; generated pictures again since turn 911).** `port/src/pad_layout.cpp`
-  draws the labels and leader lines from a 100×64 design box (`PadSpec kPads[kPadKinds]` — Xbox, PlayStation,
-  Nintendo); the generated PNGs (`pad_pics.py`, slots 13..15) fill the box. Nintendo: left stick high, d-pad low,
-  B/A/X/Y diamond.
+- **GAMEPAD LAYOUT is drawn in code (turn 741; generated pictures again since turn 917).** `port/src/pad_layout.cpp`
+  draws the labels and leader lines from a 100×87 design box (`AnchorAt(kind, anchor)` — Xbox, PlayStation with its
+  left stick and d-pad swapped, Nintendo); the generated PNGs (`pad_pics.py`, slots 13..15) fill the box.
 
 ## Turn 742 — the weapons as closed solids, and 3D pickups on the street (weapons, car weapons, powerup medals)
 
