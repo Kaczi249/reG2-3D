@@ -220,6 +220,9 @@ TUB_ARC = 4
 # 8 -> 6 (turn 907): the cabin's tumblehome over ~8 cm of height — six chords are within a fraction of a
 # millimetre of the curve, and the cabin's rings are the densest part of a three-box body.
 CABIN_ARC = 6
+# The rake's own slope (body_top's ease, rise per metre of z) under which the one-box screen's rake is the roof's
+# front lip rather than a screen — the pane ends there (`ws_t1`, turn 961). 1.0 = 45 degrees.
+WS_ROOF_SLOPE = 1.0
 # The Romero's cone tail (turn 802) is the one place where the cabin's own section IS the visible surface — a slab's
 # eight-step arc reads as a faceted dome there, so the tapered shape lofts its rings at twice the steps.
 CONE_ARC = 16
@@ -9480,8 +9483,10 @@ def build_onebox(bus_style=True):
     # Measured from the cowl, not the nose: a bonneted van's rake starts behind its bonnet (the Medicar's bonnet
     # reaches 0.31 and its rake 0.35, so `cab_rake * 0.74` fell in front of the cowl and the screen inverted).
     ws_t0 = lerp(bonnet, cab_rake, 0.10)
-    # The screen runs the whole rake up to the roof's own edge (turn 958, the three-box rule of t902): the 0.74
-    # strip left a painted brow over the top quarter of every one-box and cab-box screen.
+    # The screen runs up the rake and stops where the built surface itself turns into the roof's front lip: `body_top`
+    # eases to the roof, so the loft's last chords over the rake are nearly flat (003's top rows n.y 1.00, 067 / 085
+    # 0.88) — a pane run to `cab_rake` (turn 958) sat on the roof there. `ws_t1` is set from the loft's own rings
+    # once they exist (below, at `stations`): the first chord whose rise per metre drops under WS_ROOF_SLOPE.
     ws_t1 = cab_rake
     rw_t0 = 1.0 - tail_rake * 0.80
     rw_t1 = 1.0 - 0.08
@@ -9724,6 +9729,20 @@ def build_onebox(bus_style=True):
                         + [(z + length * 0.5) / length
                            for z in wing_fade_rows(stations, wing_z0, wing_z1, MEDICAR_WING_FADE)]]
     stations = with_stations(stations, door_edges + [-length * 0.5 + t * length for t in window_edges])
+    if cab_rake > bonnet + 1e-4:
+        # Where the screen's rake turns into the roof's lip, ring by ring: the pane ends at the ring before the first
+        # flat chord of the loft's own top (`WS_ROOF_SLOPE`, rise per metre of z). The ring past `cab_rake` is the
+        # roof itself, so the last chord of the rake is the one that turns over (003: slope 1.26 over the rake, then
+        # 0.03; without it its pane still ran out onto the flat lid).
+        _rake_a, _rake_b = -length * 0.5 + bonnet * length, -length * 0.5 + cab_rake * length
+        _rake_rings = [st for st in stations if _rake_a - 1e-6 <= st[0] <= _rake_b + 1e-6]
+        _roof_rings = [st for st in stations if st[0] > _rake_b + 1e-6]
+        if _roof_rings:
+            _rake_rings.append(_roof_rings[0])
+        for _ra, _rb in zip(_rake_rings, _rake_rings[1:]):
+            if (_rb[3] - _ra[3]) / max(1e-6, _rb[0] - _ra[0]) < WS_ROOF_SLOPE:
+                ws_t1 = min(ws_t1, (_ra[0] + length * 0.5) / length)
+                break
     if train_join is not None:
         # A station on each side of the gap and at each outer end, so the wagon shells end where the art's outline
         # ends (the join pattern's own last rows). The 3-point average the measured stations come from rounds the

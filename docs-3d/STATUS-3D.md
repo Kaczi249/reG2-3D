@@ -152,10 +152,11 @@ log). The numbering is the original one: other entries refer to these numbers.
       three-box cabin's front rings and the pane: 33 cars carry one (32 built; the train cab is excluded), the Panto,
       Sports Limousine and Taxi from a synthetic band. In t902 the pane runs the **whole rake** up to the roof's own
       edge (`ws_glass_end = roof_front`, was 80 %: a painted brow sat at the screen's widest rows); 46 models
-      changed. **t958**: the one-box and cab-box screens run the whole rake too (`ws_t1 = cab_rake` in
-      `build_onebox`, was 0.74 of the rake — a painted brow over the top quarter), 12 models. What is still open:
-      the same arc + full rake for the *rear* screen (`rear_band` has no profile, and `rw_glass_start` keeps 82 %:
-      a wedge rear pane to the roof folded at its top on 035) and the bubble's 0.80.
+      changed. **t958**: the one-box screens run the whole rake too (`ws_t1 = cab_rake` in `build_onebox`, was
+      0.74 of the rake — a painted brow over the top quarter), 12 models; **t961** pulled the pane back off the
+      roof's front lip (the ring before the first chord under `WS_ROOF_SLOPE`, 13 models, 003 n.y 1.00 → 0.62, 067
+      0.88 → 0.16). What is still open: the same arc + full rake for the *rear* screen (`rear_band` has no profile,
+      and `rw_glass_start` keeps 82 %: a wedge rear pane to the roof folded at its top on 035) and the bubble's 0.80.
     - **P7 — the last 4 coplanar `--overlaps` pairs — done in t930, the fleet is at 0.** 072 1, 073 1, 074 2
       (`car_paint`, the wrecks) came from the fan triangulation of an arch-clipped twisted loft quad (0.3 mm twist
       in the (z, y) patch): the quad is cut as the two triangles `loft_quad` would draw, each clipped on its own
@@ -3222,3 +3223,30 @@ segments and the fixed part was painted in the livery's colour instead of its ow
   → (116,132,156)(24,42,82) + fixed (88,111,98). Model viewer: the SWAT Van's rails read green-grey on their own
   lacquer over the pale body, the Cop Car's front panel takes the body's colour (the fixed white was winning the
   front pick before), the G4 Bank Van's panels keep their grey.
+
+## Turn 961 — the one-box windscreens stop at the roof's lip (`ws_t1` from the loft's own rings)
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{003,004,011,023,024,025,026,027,034,067,068,080,085}.glb`, `docs-3d/STATUS-3D.md`, `docs-3d/models-kb/{04,05,12}*.md`
+- **Verified:** `carcheck.py` 83 cars / 0 flagged, plan mean 0.9574 (min 0.9048) unchanged; `--insides` 0.993 trim, 18 paint, 30 see-through, 129/165 doors unchanged; `--overlaps` 0, `--doubles` 0; `--intersect` only the peer's uncommitted 086 (4 `car_glass/car_paint`); fleet 549 408 tri (was 549 636), `--slivers` 18 717 (was 18 785); `test_build_car.py` 40 ok + the pre-existing `mesh: non-manifold edges` 12; sheets of 067 / 034 looked at
+
+**Problem.** t958 ran the one-box screen up to `cab_rake`, the top of the rake — but `body_top` eases to the roof
+with a smoothstep, so the loft's last chord over the rake is nearly flat and the pane's top rows sat on the roof's
+front lip instead of on a screen: the median normal of the top 8 glass triangles was n.y 1.00 on 003 (a flat lid),
+0.90 on 085, 0.88 on 067 / 068, 0.92 on the Hot Dogs 023–025, 0.93 on the G4 Bank Van 004, 0.74 on the Medicar 034.
+
+**Fix.** `build_onebox`: new constant `WS_ROOF_SLOPE = 1.0` (rise per metre of z; 1.0 = 45°). After `stations` are
+built (with the door / window edges added) the rake's own rings are walked, the first ring past `cab_rake` (the roof)
+included: the pane's top becomes the ring before the first chord whose slope `dy/dz` drops under `WS_ROOF_SLOPE`
+(`ws_t1 = min(ws_t1, f(ring))`). Every consumer (the loft's glass faces in `body_material`, `add_screen_glass_panel`,
+`screen_allow`, the wipers, `screen_bow_warp`) reads `ws_t1`. Margins `ws_t1 - ws_t0` stay positive on every one-box
+car (0.29–1.49 art rows of 10).
+
+**Measured.** Top glass normal (median n.y of the top 8 triangles): 003 1.00 → **0.62**, 004 0.93 → **0.20**,
+023–025 0.92 → **0.22**, 067 / 068 0.88 → **0.16**, 085 0.90 → **0.19**, 034 0.74 → **0.54** (glass top y 0.420 →
+0.397); 011 Bus and 027 Ice-Cream Van take t958's full rake in the committed builder (glass top 0.531 → 0.581 and
+0.597 → 0.663, n.y 0.39 / 0.22 — their screens are steep, not flat); 026 and 080 unchanged (080's last rake chord is
+a real 52° rake, its roof ring sits 0.3 mm past it). 13 models changed: −228 triangles (84 339 → 84 111), −68
+slivers; the rest of the fleet is byte-identical. 069 / 086 also differ in a HEAD+mine build but are the peer's
+uncommitted models and were left alone.

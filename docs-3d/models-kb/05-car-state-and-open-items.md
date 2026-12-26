@@ -62,10 +62,10 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `--insides` | **0.9930 trim** average over 165 doors (the doorway is the panel's own outline since t933), **18** cells body paint, **30** see-through, **129/165** doors backed by trim over 0.95 (t956; 0.9911 / 18 / 43 / 127 at t951) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
-| `--slivers` | **18 785** (working tree at t958; 18 773 from HEAD at t956, 18 851 at t937) |
+| `--slivers` | **18 717** (working tree at t961; 18 785 at t958, 18 851 at t937) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **549 636** triangles in the working tree (t958; 549 728 from HEAD at t956) |
+| fleet triangles / vertices | **549 408** triangles in the working tree (t961; 549 636 at t958) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
@@ -101,8 +101,10 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
    screen got the same profile: 20 cars carry `rear_band.arc`, 12 build with the arched rear screen (7 stations,
    `plan = rear_arc(1 - t)`, `rw_taper_plan`), the pane runs the whole rake (39 models) except the bubble canopy
    and the 7 V-tail wedge cars (82 % stop — the wedge pane folds at its top on the roof edge, Benson 035), the
-   `--slivers` price is +72 (18 779 → 18 851). In t958 the one-box and cab-box screens run the whole rake too
-   (`ws_t1 = cab_rake` in build_onebox, was 0.74; 12 models, glass top 067 0.581 -> 0.626, 085 0.618 -> 0.694).
+   `--slivers` price is +72 (18 779 → 18 851). In t958 the one-box screens run the whole rake too
+   (`ws_t1 = cab_rake` in build_onebox, was 0.74; 12 models, glass top 067 0.581 -> 0.626, 085 0.618 -> 0.694);
+   t961 pulled them back off the roof's lip (the ring before the first chord under `WS_ROOF_SLOPE = 1.0`, 13
+   models, top-pane n.y 003 1.00 -> 0.62, 067 0.88 -> 0.16, 085 0.90 -> 0.19).
    Still open: the bubble's 0.80 and the one-box rear screen (`rw_t0` — no model changes with it; the rear panes
    come from the glass-panel builder).
 2. **P7 — done in t930**: `--overlaps` 0 — the wrecks' 072 1, 073 1, 074 2 closed (the twisted arch clip, t930); the
