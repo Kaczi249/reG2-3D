@@ -2695,6 +2695,103 @@ bool Analyze(const unsigned int* pixels, int w, int h, const Options& options, A
         out.mPaint[at] = 255;
         out.mDetail[at] = 0;
     }
+    // Turn 967: a hole in the art is not lacquer. The labelling takes a pixel beside a detail as paint when its
+    // colour is a gloss step of the segment, so the grey square in the middle of the Taxi Xpress' checker (which
+    // the class map reads as a lamp, paint weight 0) came out as an island of lacquer two pixels big: the 16x plan
+    // drew a brown dot in the middle of every second checker square — the "checker with eyes" in the user's
+    // screenshot. A lacquer island of at most kPinMax pixels that is completely enclosed by detail pixels of a
+    // non-paint class (trim, chrome, glass, lamps) is a gap in that detail, not a panel: give the sprite's own
+    // colour back, exactly as the art drew it.
+    {
+        constexpr int kPinMax = 4;
+        std::vector<unsigned char> seen(count, 0);
+        std::vector<size_t> stack;
+        std::vector<size_t> members;
+        for (size_t start = 0; start < count; start++)
+        {
+            if (seen[start] || out.mDetail[start] != 0 || !IsOpaque(pixels[start]))
+            {
+                continue;
+            }
+            stack.clear();
+            stack.push_back(start);
+            seen[start] = 1;
+            members.clear();
+            while (!stack.empty())
+            {
+                const size_t at = stack.back();
+                stack.pop_back();
+                members.push_back(at);
+                const int x = static_cast<int>(at % static_cast<size_t>(w));
+                const int y = static_cast<int>(at / static_cast<size_t>(w));
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx = x + dx, ny = y + dy;
+                        if (nx < 0 || nx >= w || ny < 0 || ny >= h)
+                        {
+                            continue;
+                        }
+                        const size_t nb = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                        if (out.mDetail[nb] == 0 && IsOpaque(pixels[nb]) && !seen[nb])
+                        {
+                            seen[nb] = 1;
+                            stack.push_back(nb);
+                        }
+                    }
+                }
+            }
+            if (static_cast<int>(members.size()) > kPinMax)
+            {
+                continue;
+            }
+            bool enclosed = true;
+            bool nonPaintRing = true;
+            for (size_t m = 0; m < members.size() && enclosed; m++)
+            {
+                const int x = static_cast<int>(members[m] % static_cast<size_t>(w));
+                const int y = static_cast<int>(members[m] / static_cast<size_t>(w));
+                for (int dy = -1; dy <= 1 && enclosed; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx = x + dx, ny = y + dy;
+                        if (nx < 0 || nx >= w || ny < 0 || ny >= h)
+                        {
+                            enclosed = false;
+                            break;
+                        }
+                        const size_t nb = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                        if (!IsOpaque(pixels[nb]))
+                        {
+                            enclosed = false;
+                            break;
+                        }
+                        if (out.mDetail[nb] == 0)
+                        {
+                            continue;
+                        }
+                        if (options.mClassMap != nullptr && MaterialIdOf(options.mClassMap[nb]) == 0)
+                        {
+                            nonPaintRing = false;
+                        }
+                    }
+                }
+            }
+            if (!enclosed || !nonPaintRing)
+            {
+                continue;
+            }
+            for (size_t m = 0; m < members.size(); m++)
+            {
+                const size_t at = members[m];
+                out.mDetail[at] = 255;
+                out.mLabel[at] = 255;
+                out.mPaint[at] = 0;
+            }
+        }
+    }
     return true;
 }
 

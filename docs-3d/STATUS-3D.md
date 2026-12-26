@@ -3522,3 +3522,35 @@ art's ratio is R/B 1.05, G/B 0.79 — now 0.90 / 0.78 (was 0.58 / 0.71). Overcas
 `18.7/14.5/16.0`. Noon (`104.3/112.3/102.5`) and dusk (`112.7/91.2/67.6`) unchanged in brightness.
 Still open for the art's city: the wet-road mirror under sodium lamps is the weather's own wet state (already
 present after rain); the art's green-lit doorway has no neon of that hue in bil's map data.
+
+## Turn 967 — the plan reads the sprite's own pixels (no second resample) and a pin-hole in the detail is art again (Taxi Xpress checker)
+
+- **Date:** 2026-12-27
+- **Area:** textures
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/car_livery.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** 77 sprite dumps (new build): detail 38 620 → **38 678** (+58 pin-hole px on 19 sprites: 64 9, 66 9, 50 6, 18 4, 48 4, 20 3, 42 3, 49 3, 45 2, …), no pixel lost a detail bit, segment colours / ids / shares identical; all 83 sheets re-dumped (`tools/audit/car_sheet_dump.py`) and the Taxi Xpress (051) re-rendered in the viewer (car_051, az 3.45 / el 0.85 / dist 1.55) against the user's screenshot
+
+**Problem.** The user's screenshot of the Taxi Xpress: the checker bands were soft white blobs with grey smudges
+and a brown dot in every second square; the sprite's 1-px lines were organic sploshes. Two causes: the plan tile
+sampled the 16x Lanczos-upscaled copy through a **second bilinear resample** at ~22 texels a source pixel, so every
+detail bled over its neighbour; and the labelling had turned the grey square of each checker cell into lacquer (the
+class map reads it as a lamp, paint weight 0, and `highlightPaint` accepted it), which the plan drew as a hole.
+
+**Fix.**
+- `BuildCarSheet`, plan tile: the texel reads the **source pixel** (`cleanArt`), one pixel at a time, instead of
+  resampling `scaled`. The lacquer/source mix (paint weight smoothstep 0.45..0.55) is unchanged, so paint is still
+  one flat lacquer and detail is still the sprite's own colour — only without the resample smear. `REG2_3D_CARPLANBIL=1`
+  restores the old bilinear read for an A/B.
+- `Analyze`, new last pass (after the sheen fold): a **pin-hole** — an opaque lacquer island of at most 4 px,
+  completely enclosed (8-neighbourhood) by detail pixels of a non-paint class (trim / chrome / glass / lamp) — is a
+  gap in that detail, not a panel: the sprite's own colour and the detail bit come back (`mDetail` 255, `mLabel` 255,
+  `mPaint` 0). 58 px over 19 sprites (the Taxi 6, the Taxi Xpress 2, the Transporters 9, …). No segment, id or share
+  moves (the pass runs after them).
+
+**Measured.** Dumps: +58 detail px, nothing lost, segments identical. Viewer: the checker is a checker again (square
+white / taupe cells, no brown dot), the `scaled` sharpening still feeds the end panels. Still open, and measured this
+turn: the sprites' **pale gloss streak** (the Taxi Xpress' bonnet centre line, 2 px wide × 13 px, colour (164,144,143),
+the same palette grey the sprite uses for its checker and the Tanker for its ladder) cannot be told from pale trim
+by colour, width, component or neighbourhood density — four candidate rules were measured (1 744 / 1 938 / 1 809 /
+1 707 px fleet-wide) and every one of them also ate the Tanker's ladder, the Container's corrugation and the Cop
+Car's white stripes, so none was shipped.

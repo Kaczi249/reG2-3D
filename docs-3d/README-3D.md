@@ -9420,6 +9420,18 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   and nothing else; segment colours unchanged. Soft-tops: Beamer 5 80 → 33, Minx 12 121 → 46, Morton 34 158 → 152,
   Maurice 35 132 → 121, Arachnid 38 88 → 47, T-Rex 51 43 → 24.
 
+### Turn 967 — the plan reads the sprite's own pixels; a pin-hole in the detail is art again (models3d_draw.cpp, car_livery.cpp)
+
+- `BuildCarSheet`, plan tile: one source pixel per texel (`cleanArt`), no second bilinear resample of the 16x
+  Lanczos copy — at ~22 texels a source pixel that resample smeared every detail over its neighbour (the Taxi
+  Xpress' checker came out as soft blobs). **`REG2_3D_CARPLANBIL=1`** restores the old bilinear read (A/B).
+- `Analyze`: a **pin-hole** — an opaque lacquer island ≤ 4 px, fully enclosed by detail of a non-paint class — is
+  restored to detail with the sprite's own colour (the grey square of the Taxi's checker was such a hole). 58 px
+  over 19 sprites; segments, ids and shares untouched.
+- Measured (77 sprites): detail 38 620 → 38 678, nothing lost. Open: the pale gloss streak (the Taxi Xpress'
+  bonnet line, (164,144,143)) cannot be separated from pale trim/ladders by colour or shape — four rules measured,
+  all of them also ate the Tanker's ladder and the Cop Car's stripes.
+
 ### Turn 966 — one-pixel lines and the sheen step are not details (car_livery.cpp Analyze)
 
 - a detail pixel with **at most two detail neighbours of eight** is a 1-px line (a panel seam, a crease, the pale rim

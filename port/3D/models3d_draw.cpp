@@ -7578,8 +7578,29 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             const float fu = SheetClamp(SheetFu(x, w, 0.0f, kSheetPlan), 0.0f, 1.0f);
             const float sx = ax0 + fu * aw;
             const float sy = ay0 + fv * ah;
-            const unsigned int c = SheetBilinear(&scaled[0], sw, sh, sx * static_cast<float>(scaleUsed),
-                                                 sy * static_cast<float>(scaleUsed));
+            // Turn 967: the plan reads the sprite's own pixels, one source pixel at a time, instead of a bilinear
+            // resample of the Lanczos-upscaled copy. The tile is ~22 texels a source pixel, so that second resample
+            // smeared every detail over its neighbour: the Taxi Xpress' checker came out as soft white blobs with
+            // grey smudges in them (the user's screenshot), the sprites' 1-px lines as organic sploshes. Reading
+            // the art directly keeps the pixel edges the artist drew — a checker square is a square, a lamp a
+            // rectangle — and the lacquer mix below still decides paint against detail on the same source pixel.
+            // REG2_3D_CARPLANBIL=1 restores the old bilinear read for an A/B.
+            static const bool sPlanBilinear = [] {
+                const char* pText = getenv("REG2_3D_CARPLANBIL");
+                return pText && pText[0] == '1';
+            }();
+            unsigned int c = 0u;
+            if (sPlanBilinear)
+            {
+                c = SheetBilinear(&scaled[0], sw, sh, sx * static_cast<float>(scaleUsed),
+                                  sy * static_cast<float>(scaleUsed));
+            }
+            else
+            {
+                const int px = ClampInt(static_cast<int>(sx), 0, e.mSourceW - 1);
+                const int py = ClampInt(static_cast<int>(sy), 0, e.mSourceH - 1);
+                c = cleanArt[static_cast<size_t>(py) * static_cast<size_t>(e.mSourceW) + static_cast<size_t>(px)];
+            }
             float segRgb[3] = {paintRgb[0], paintRgb[1], paintRgb[2]};
             unsigned int fallbackColour = paint;
             if (useLivery)
