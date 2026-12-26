@@ -237,10 +237,14 @@ log). The numbering is the original one: other entries refer to these numbers.
       the belt too (036 paint cells 3 → 0, `--insides` 0.861 → 0.882, no crossing: the 224 pairs the dark deck
       alone showed were the *paint* skirt crossing the deck, hidden while the deck was paint too). The **bubble**
       (046 Stinger) keeps the deck paint — under its warped dome the darkening gave no trim cell back and cut the
-      dome's skirt (4 pairs). What stays on 036: its 17 see-through cells are the belt row where only the deck's
-      crown covers the sample (2 cells per door) and the rest has no surface at all between the tub shell's
-      ceiling (0.194, held 12 mm under the deck at the shell's own 5 cm width) and the dome's inner floor
-      (belt + 4 mm) — a crowned ceiling cannot be built with the flat `top_at` of `door_interior`.
+      dome's skirt (4 pairs).
+       (j) **closed in t956** — the hypercar's belt row: the dome's inner floor sits **2 mm under the belt** over
+      the doorway envelope (was belt + 4 mm, which left the row under the floor and above the deck), so the dome's
+      first arc band starts at the belt and backs the row; the deck and the dome's skirt are trim across the whole
+      envelope (the pillar between the Schmidt's two doors included) so the two lofts' trim edges agree. 036 trim
+      0.882 → **0.972**, see-through 17 → **4** (doors 0/1 clean; doors 2/3 keep 2 cells of 24 each, the deck's
+      tail dive where no surface exists above it), `--intersect` 0, fleet `--insides` 0.9911 → **0.9930**,
+      see-through 43 → **30**.
        (i) **from t950**: the shell's trim threshold is `belt + 0.02` (was `belt + 0.03`), which recovered 2 of the
       4 cells the t948 unwarping had opened on 040. What is left of the see-through list is one class: a doorway
       whose measured `door_art` span starts ahead of the cabin (over the cowl) — 040 at z=-0.072 and 001 at z=0.083
@@ -3026,3 +3030,43 @@ mid-calf was a smooth flared rubber tube with four lace bars above the ankle: a 
 **Measured.** Boot top 0.0892 → **0.0508** above the ground (0.0180 above the ankle joint instead of 0.0564);
 collar half width 0.0210·girth → 0.0161·girth; tris 62 996 → 62 940; the trouser hem cuff (0.0343–0.0428,
 0.0154·girth) now sits wholly inside the collar; hidden game 149 models / 789 670 tris / 0 failed.
+
+## Turn 956 — the hypercar's dome floor sits 2 mm under the belt, so 036's doorway belt row is backed by trim
+
+- **Date:** 2026-12-26
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_036.glb` (1 rebuilt)
+- **Verified:** fleet built from HEAD (`20bcd0f7b`) vs HEAD + this change: `--insides` 0.9911 → **0.9930** trim, 18 paint cells, 43 → **30** see-through, 036 0.882 → **0.972** (doors 0/1 clean, 2/3 2 cells of 24 each); `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--doors` clean, `--slivers` 18 773 (unchanged), triangles 549 728 (unchanged), vertices 472 624 → 472 602, carcheck 83 cars 0 flagged (plan 0.9574, min 0.9048), `test_build_car.py` 40 ok
+
+**Problem.** Open item 43 P8h (the tail of it): the hypercar (036 Schmidt) still had 17 see-through doorway cells. The
+canopy's inner dome (`loft_dome(_inner)`, an arch section) had its flat floor at `belt + 0.004`, and its arc band
+starts at `sill = y_bottom + 0.002` = belt + 6 mm. The doorway's belt-row sample sits 1.5 mm **above** the belt:
+below the dome's floor and above the deck (the hypercar's deck is a dome falling to 0.20 at the flank), so the row
+looked straight through the car (2-7 cells per door).
+
+**Fix.** `build_car.py` (`build_threebox`, the hypercar — the `teardrop` shape only):
+- the canopy's inner dome floor is `belt - 0.002` for the stations inside the doorway envelope (`_door_z`), so the
+  arch's `sill` lands on the belt and the first arc band (belt → belt + 2 cm) backs the row; outside the envelope
+  it stays `belt + 0.004` (a floor lowered onto the deck there cut the deck's crown: 46 pairs tried, and in turn
+  936 182 pairs with a bigger drop);
+- the deck (`tub_material`) and the dome's skirt (`cabin_material`, canopy branch) are **TRIM across the whole
+  envelope** (`_door_z` exactly, no 4 mm margin) for the hypercar: its dome floor now runs under the belt from one
+  door to the other, so the pillar strip between the Schmidt's two doors is trim too, and the deck/skirt boundary
+  falls on the same z as the lowered floor's ends (a painted deck in the gap crossed the floor: 14 pairs; a 4 mm
+  margin put trim deck under the painted flank: 8 pairs).
+
+Tried and refused on the way (all measured on 036, `--insect` pairs / trim):
+- flat floor lowered to `deck - 2 mm` over the doorway: trim 0.972 but 32 pairs (the slope at the door edge cuts the
+  deck's paint quad there); with the margin stations also lowered: 40-48 pairs (the outer dome's paint skirt);
+- a floor following the deck's own surface (`tub_mesh_lid_y(x, z) - 2 mm` per vertex): 0.972, 42 pairs (the dome's
+  wall down to the deck cuts the paint deck ahead of the doorway);
+- darkening the deck alone (turn 948's rejection) still gives 224 pairs until the dome's skirt is trim too (t951).
+
+**Measured.** 036: trim 0.882 → **0.972**, paint cells 0, see-through **17 → 4** (doors 0/1 clean at 0.95+; doors
+2/3 keep 2 cells of 24 each — the rear of the cabin, where the deck's tail dive leaves nothing above the deck),
+`--intersect` 0, overlaps 0, doubles 0, `--slivers` 425 (unchanged), triangles unchanged (materials and vertex
+heights only), vertices −22. Fleet (HEAD-built): trim 0.9911 → **0.9930**, paint **18**, see-through **43 → 30**,
+`--slivers` 18 773, triangles 549 728, vertices 472 602. In main (with the peer's uncommitted 069/086 work) the
+fleet reads 0.993 trim / 18 paint / 30 see-through; the only `--intersect` pairs are the 4 `car_glass/car_paint` on
+086 that the peer's uncommitted model already had. No other model changed: a full rebuild from HEAD+patch leaves
+all 82 other cars byte-identical.

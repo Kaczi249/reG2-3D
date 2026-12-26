@@ -6935,7 +6935,13 @@ def build_threebox():
     # together with the dome's own skirt below the belt (`cabin_material`, canopy branch), so the two lofts' trim
     # edges agree.
     _belt_dark = shape not in ("bubble",)
-    _deck_z = ((min(sp["z0"] for sp in _side_spans) - 0.004, max(sp["z1"] for sp in _side_spans) + 0.004)
+    _door_z = ((min(sp["z0"] for sp in _side_spans), max(sp["z1"] for sp in _side_spans))
+               if _side_spans else None)
+    # The hypercar's deck is trim across the whole doorway envelope (its two doors with the pillar between them
+    # included): its dome floor runs just below the belt from one door to the other and a painted deck in the gap
+    # crossed it (036, turn 956). The other three-box bodies keep the 4 mm margin of turn 948.
+    _deck_margin = 0.0 if shape == "hypercar" else 0.004
+    _deck_z = ((min(sp["z0"] for sp in _side_spans) - _deck_margin, max(sp["z1"] for sp in _side_spans) + _deck_margin)
                if (_side_spans and _belt_dark) else None)
 
     def tub_material(z, y, n, band, x=0.0):
@@ -6957,6 +6963,9 @@ def build_threebox():
             if span is not None:
                 if abs(x) > tub_half(z) * tub_top_scale:
                     return DOOR_FIRST + span["index"]
+                return TRIM
+            if shape == "hypercar":
+                # between the hypercar's two doors (its deck is trim across the whole envelope, turn 956)
                 return TRIM
         return PAINT
 
@@ -7868,6 +7877,8 @@ def build_threebox():
                 if span is not None:
                     return DOOR_FIRST + span["index"]
             if y <= belt and abs(n.x) > 0.2:
+                if teardrop and _door_z is not None and _door_z[0] <= z <= _door_z[1]:
+                    return TRIM
                 side = 1.0 if x > 0.0 else -1.0
                 span = door_at(side, z)
                 if span is not None:
@@ -8134,7 +8145,18 @@ def build_threebox():
         # Stinger).
         # Only the stations whose crown stands clear of the belt: at the canopy's nose and tail the top is already
         # at the belt and a dome there is a sliver that pokes through the outer one.
-        _inner = [(z, max(0.02, half - _cap_inset), belt + 0.004, top - _cap_inset, 1.0)
+        # The hypercar's deck falls below the belt at the flank, so a dome floor at belt + 4 mm left the doorway's
+        # belt row (1.5 mm above the belt) under the floor and above the deck, with the dome's wall starting 4 mm
+        # too high: the row looked through the car (17 cells on 036). Over a doorway the floor sits 2 mm under the
+        # belt instead — just enough for the dome's first arc band to start at the belt — and outside the doorways
+        # it stays at belt + 4 mm (a floor on the deck there cut the paint, 46 pairs). The bubble (046) keeps
+        # belt + 4 mm (its dome is warped).
+        def _canopy_floor(z, half):
+            if teardrop and _door_z is not None and _door_z[0] - 1e-4 <= z <= _door_z[1] + 1e-4:
+                return belt - 0.002
+            return belt + 0.004
+
+        _inner = [(z, max(0.02, half - _cap_inset), _canopy_floor(z, half - _cap_inset), top - _cap_inset, 1.0)
                   for z, half, bottom, top in greenhouse if top - _cap_inset > belt + 0.02]
         _keep = lambda *_a: TRIM  # noqa: E731
         if teardrop:

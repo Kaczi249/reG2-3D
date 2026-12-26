@@ -163,6 +163,12 @@ Cost +94 tris a bar (t874).
   cabin shell's trim loops and guard use `SHELL_MIN_SPAN = 0.02`, never a share of the body length — a
   `length * 0.05` guard skipped the Land Roamers' whole cabin shell (their doorway is 6 cm long, 3.9 cm of it with
   the cabin's top clear of the belt).
+- **The hypercar's dome floor sits 2 mm under the belt (t956):** the canopy's inner dome floor is `belt - 0.002`
+  inside the doorway envelope (so the arch's `sill = y_bottom + 0.002` lands on the belt and the first arc band
+  backs the belt row, which otherwise sat between the deck and the floor) and `belt + 0.004` outside; the deck
+  and the dome's skirt are trim across the whole envelope (`_door_z` exactly, no 4 mm margin) so the two lofts'
+  trim boundaries fall on the same z. Lowering the floor onto the deck, or making it follow the deck's own shape,
+  cuts the deck's paint (32-48 pairs): the floor must stay above the deck outside the envelope.
 - **The canopy bodies (t948, t951):** the **hypercar** teardrop takes the belt rule too — its deck inside a
   doorway is `TRIM` and its dome's skirt below the belt (`cabin_material`, canopy branch, `y <= belt` and
   `|n.x| > 0.2` in a doorway) as well; the skirt dives through the deck there, so darkening the deck alone shows
