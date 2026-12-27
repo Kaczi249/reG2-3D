@@ -291,6 +291,18 @@ row_half_widths = [float(hw) for hw in (spec.get("row_half_widths_px") or [])]
 # flank. They keep the 25 stations; the plan gain the rows gave them (033 0.9649 -> 0.9776, 036 0.9662 -> 0.9717,
 # 045 0.9689 -> 0.9739, 046 0.9790 -> 0.9863, 057 0.9770 -> 0.9814, 062 0.9821 -> 0.9856, 083 0.9677 -> 0.9724)
 # waits until the door cut and the nose detail read the rows too.
+# Turn 989 (the user: every model is fitted individually): the cars that keep the pre-D1-1.1 arch section — the
+# arch lift goes into the section itself (`y_bottom` raised before `rounded_section`, so the flank pinches over the
+# axle) instead of the continuous `y_cut` the rest of the fleet takes. Each of the three was measured with the rule
+# on and crosses only with it: 037 the side marker (car_lamp/car_paint 4 — the marker reads the wall beside the
+# arch), 060 the Train Cab's side glass (car_glass/car_paint 50 — the pane's wall rows), 076 the Wreck 4's tyre
+# through the arch top (car_paint/car_trim 16). Anything added here must be re-gated (`--intersect`).
+ARCH_SECTION_PINCH = (12, 17, 23, 24, 25, 27, 36, 37, 41, 60, 71, 76)
+_arch_pinch = int(spec.get("car", -1)) in ARCH_SECTION_PINCH
+# The flank readers' default stance: the bilinear (outer) reading for the fleet (the paint beside an arch is the
+# clipped piece of the bilinear quad), the diagonal one for the pinch cars (their walls are the pre-D1-1.1 ones).
+_FLANK_OUTER = not _arch_pinch
+
 STATION_ONLY = (7, 41, 58, 69, 86, 33, 36, 45, 46, 57, 62, 83)
 STATION_ONLY_BREAKS = (58, 69)
 
@@ -583,6 +595,16 @@ if sprite_tyre_width > 0.0:
     tyre_width = max(tyre_width, min(sprite_tyre_width, tyre_width * 1.35, WHEEL_RADIUS * 0.95))
 
 
+def _flank_at(fn, z, y, outer=True):
+    """A builder's flank reader at (z, y): `outer` selects the bilinear reading (details stand on it) or the
+    diagonal one the paint is drawn on (`loft_quad` splits a twisted quad along its inner diagonal). Readers
+    without the argument take (z, y) only."""
+    code = getattr(fn, "__code__", None)
+    if code is not None and code.co_argcount >= 3:
+        return fn(z, y, outer)
+    return fn(z, y)
+
+
 def wheel_seat(axle_z, half):
     """Where the tyre sits at this axle: (outer face x, well drum's outer face x). Against the plan's half width
     when the builder left no flank to read (a plain box body).
@@ -592,11 +614,14 @@ def wheel_seat(axle_z, half):
     car 45's wheel check). The widest flank the tyre spans is its fender line."""
     if BODY.wheel_flank is not None:
         radius = car_wheel_radius(BODY.wheel_radius_scale)
-        flank_x = max(BODY.wheel_flank(axle_z, radius * (1.0 + 0.25 * k)) for k in range(5))
+        # Turn 988: the seat reads the loft's *diagonal* flank (`outer=False`): the paint is drawn on the inner
+        # diagonal of each twisted quad, so seating on the bilinear reading (details stand on that) pushed the
+        # tyre a few millimetres through the arch top (car_tyre/car_paint, Wreck 4 076).
+        flank_x = max(_flank_at(BODY.wheel_flank, axle_z, radius * (1.0 + 0.25 * k), False) for k in range(5))
         flank_x = max(0.02, min(half, flank_x))
         outer = flank_x + min(0.003, tyre_width * 0.08)
         if BODY.liner_flank is not None:
-            lx = max(BODY.liner_flank(axle_z, radius * (1.0 + 0.25 * k)) for k in range(5))
+            lx = max(_flank_at(BODY.liner_flank, axle_z, radius * (1.0 + 0.25 * k), False) for k in range(5))
             lx = max(0.02, min(half, lx))
             return outer, lx - 0.006
         return outer, flank_x - 0.006
@@ -1682,6 +1707,19 @@ class Section(list):
     lid_edge = None
 
 
+def sections_by_station(used, sections):
+    """A lookup (round(z, 9), round(y_bottom, 9)) -> the section the loft built for that ring (turn 985).
+
+    A ring the wheel arch lifted carries the cut height as its bottom; the builder's own `*_section_of(station)`
+    rebuilt the section from that tuple and so squeezed it (the `rounded_section` y_cut fix). Looking the ring's
+    own section up keeps glass panes and wall readers on the very surface the loft drew. A station whose bottom is
+    the nominal one (the `*_plain_sections`) misses the lookup and is built as before."""
+    out = {}
+    for r, sec in zip(used or (), sections or ()):
+        out.setdefault((round(float(r[0]), 9), round(float(r[2]), 9)), sec)
+    return out
+
+
 def clamp_band_levels(y_bottom, y_top, extra_levels):
     """The flank's extra band levels clamped inside the section, and kept apart: at a station a wheel arch lifted the
     sill over the lower levels they all clamped to the same floor (y_bottom + 2 % of the height), stacking coincident
@@ -1701,7 +1739,7 @@ def clamp_band_levels(y_bottom, y_top, extra_levels):
 
 
 def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra_levels=(), barrel=True, crown=0.0,
-                    bulge=0.0, lid_relief=None):
+                    bulge=0.0, lid_relief=None, y_cut=None):
     """A closed cross-section in the x/y plane. Passenger cars use `barrel=True`: a rocker fillet out of the floor,
     the widest point at mid-height (the shoulder) and tumblehome into the crown. Boxy bodies (vans, trucks, buses,
     containers) pass `barrel=False`: the flank stays a straight vertical plane from a short rocker fillet to the
@@ -1714,6 +1752,13 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
     half_width = max(half_width, 0.002)
     y_top = max(y_top, y_bottom + 0.004)
     h = y_top - y_bottom
+    # Turn 988 (review 1, D1-1.1): the wheel arch cuts the floor at `y_cut`, not the section. The flank curve, the
+    # shoulder and the crown stay measured from the nominal `y_bottom`, and the ring starts at `y_cut` on that same
+    # curve (at `flank_x(y_cut)`, not at 0.84 of the half width). The old code lifted `y_bottom` before building the
+    # section: over an axle the height shrank by 60-80 %, the shoulder slid up under the lid edge and the flank
+    # folded in to 84 % of its width — a dent in the side of every car right over each wheel.
+    y_cut = y_bottom if y_cut is None else max(y_bottom, min(float(y_cut), y_top - 0.004))
+    y_span = max(y_top - y_cut, 1e-5) / max(y_top - y_bottom, 1e-9)
     top_w = half_width * max(0.15, min(0.98, top_scale))
     if barrel:
         bottom_w = half_width * 0.84
@@ -1743,7 +1788,7 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
         t = max(0.0, min(1.0, (y - shoulder) / max(1e-5, y_top - shoulder)))
         return top_w + (half_width - top_w) * (math.cos(t * math.pi * 0.5) ** 0.85)
 
-    level_ys = clamp_band_levels(y_bottom, y_top, extra_levels)
+    level_ys = clamp_band_levels(y_cut, y_top, extra_levels)
 
     def safe_y(y, step):
         # Every station must keep the same number of section points (the loft stitches rings point-for-point).
@@ -1754,19 +1799,24 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
         for lv in level_ys:
             if abs(y - lv) < step * 0.42:
                 y = lv + (step * 0.5 if y >= lv else -step * 0.5)
-        return max(y_bottom + h * 0.002, min(y_top - h * 0.002, y))
+        return max(y_cut + h * 0.002, min(y_top - h * 0.002, y))
 
-    right = [(bottom_w, y_bottom, -1)]
+    def cut_y(y):
+        # The sample heights keep their share of the nominal curve, squeezed into what the arch left (an affine
+        # map of [y_bottom, y_top] onto [y_cut, y_top]) — the same point count on every ring, so the loft still
+        # stitches them, and every point on the same unchanged `flank_x`.
+        return y_cut + (y - y_bottom) * y_span
+
+    bot_x = flank_x(y_cut)
+    right = [(bot_x, y_cut, -1)]
     arc_step = (shoulder - y_bottom) / arc
     for i in range(1, arc + 1):
-        y = y_bottom + arc_step * i
-        y = safe_y(y, arc_step)
+        y = safe_y(cut_y(y_bottom + arc_step * i), arc_step * y_span)
         right.append((flank_x(y), y, -1))
     upper_steps = max(3, arc if barrel else 4)
     upper_step = (y_top - shoulder) / upper_steps
     for i in range(1, upper_steps + 1):
-        y = shoulder + upper_step * i
-        y = safe_y(y, upper_step)
+        y = safe_y(cut_y(shoulder + upper_step * i), upper_step * y_span)
         right.append((flank_x(y), y, -1))
     for j, y in enumerate(level_ys):
         right.append((flank_x(y), y, j))
@@ -1813,7 +1863,7 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
     # where the wheel arch is (the tub's underside ran straight through the tyres), and a single bottom quad could
     # only be kept or dropped whole.
     raw = (right + [(0.0, top_y, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)] +
-           [(-bottom_w * 0.55, y_bottom, -1), (bottom_w * 0.55, y_bottom, -1)])
+           [(-bot_x * 0.55, y_cut, -1), (bot_x * 0.55, y_cut, -1)])
     out = Section()
     n = len(raw)
     for i, (x, y, tag) in enumerate(raw):
@@ -2434,7 +2484,7 @@ def screen_bow_warp(z0, z1):
     bow_half_px = float(bow.get("half_px") or 0.0)
     span = max(z1 - z0, 1e-4)
     if glass.get("windscreen_split"):
-        # Turn 985 (review 1, D1-3.1; review 2, S8): a split screen of the 1940s is two panes set in a **V** — the
+        # Turn 988 (review 1, D1-3.1; review 2, S8): a split screen of the 1940s is two panes set in a **V** — the
         # centre line stands forward of the corners, not a flat plate. The measured quartic bow (0.5^4 = 0.06 of
         # the bow at half width) is all but flat across the middle 70 % of the glass, so a split screen read as a
         # single flat sheet with a gap in it. Its warp is the wedge instead: linear in |x| from the centre ridge,
@@ -2607,7 +2657,7 @@ def pierced_slab(stations, y_bottom, y_top, gaps, material):
 
 
 def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True, barrel=True, cap_material_of=None,
-         cap_rear=True, warp_z=None, crown=0.0, bulge=0.0, section_of=None):
+         cap_rear=True, warp_z=None, crown=0.0, bulge=0.0, section_of=None, sections_out=None):
     """A closed tube through (z, half_width, y_bottom, y_top) stations, capped at both ends. `cap_rear=False` leaves
     the rear end open for a caller that builds that face itself (the rear door leaves, rear_door_cap). `warp_z(x, z)`
     returns how far along the body a point is pushed when the sprite draws a curved edge instead of a straight one
@@ -2635,30 +2685,48 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
 
     BODY.last_arch_cuts = []
     for z, half_width, y_bottom, y_top in stations:
-        # Where the station sits inside a wheel arch the section starts at the arch's own curve, not at the sill:
+        # Where the station sits inside a wheel arch the floor starts at the arch's own curve, not at the sill:
         # the floor, the end caps and the underside of a cab-over nose (whose axle is right at the end of the body)
-        # all used to pass through the tyre.
+        # all used to pass through the tyre. Turn 985 (D1-1.1): that is `y_cut` — the section itself keeps the
+        # station's nominal `y_bottom`, so the flank above the arch is the same curve as the flank beside it.
+        y_nom = y_bottom
         if arches:
             low = arch_low_at(z, arches)
             if low is not None and low > y_bottom:
                 y_bottom = min(low, y_top - 0.006)
-        used.append((z, half_width, y_bottom, y_top))
-        radius = min(half_width * 0.45, (y_top - y_bottom) * 0.45)
+        y_cut = y_bottom
+        if _arch_pinch:
+            # This car keeps the old squeeze: the section is built from the lifted bottom (see ARCH_SECTION_PINCH).
+            y_nom = y_cut
+        used.append((z, half_width, y_cut, y_top))
+        radius = min(half_width * 0.45, (y_top - y_nom) * 0.45)
         if section_of is not None:
             code = getattr(section_of, "__code__", None)
-            section = (section_of(half_width, y_bottom, y_top, z) if code is not None and code.co_argcount >= 4
-                       else section_of(half_width, y_bottom, y_top))
+            npos = code.co_argcount if code is not None else 0
+            names = code.co_varnames[:npos + getattr(code, "co_kwonlyargcount", 0)] if code is not None else ()
+            if "y_cut" in names:
+                section = (section_of(half_width, y_nom, y_top, z, y_cut=y_cut) if npos >= 4
+                           else section_of(half_width, y_nom, y_top, y_cut=y_cut))
+            elif npos >= 4:
+                section = section_of(half_width, y_cut, y_top, z)
+            else:
+                section = section_of(half_width, y_cut, y_top)
         else:
-            section = rounded_section(half_width, y_bottom, y_top, radius, top_scale,
+            section = rounded_section(half_width, y_nom, y_top, radius, top_scale,
                                       arc=(TUB_ARC if barrel else 6),
-                                      extra_levels=extra_levels, barrel=barrel, crown=crown, bulge=bulge)
+                                      extra_levels=extra_levels, barrel=barrel, crown=crown, bulge=bulge,
+                                      y_cut=y_cut)
+        if sections_out is not None:
+            sections_out.append(section)
         rings.append((z, y_top, section,
                       [V((p[0], p[1], z + (warp_z(p[0], z, p[1]) if _w3 else warp_z(p[0], z) if warp_z else 0.0)))
                        for p, _n, _t in section],
-                      band_levels(y_bottom, y_top)))
+                      band_levels(y_bottom, y_top), y_cut > y_nom + 1e-9))
     for i in range(len(rings) - 1):
-        z0, _top0, sec0, vs0, lv0 = rings[i]
-        z1, _top1, sec1, vs1, _lv1 = rings[i + 1]
+        z0, _top0, sec0, vs0, lv0, lift0 = rings[i]
+        z1, _top1, sec1, vs1, _lv1, lift1 = rings[i + 1]
+        lv_y0 = used[i][2]
+        lv_y1 = used[i + 1][2]
         z_mid = (z0 + z1) * 0.5
         for k in range(len(sec0)):
             k2 = (k + 1) % len(sec0)
@@ -2678,6 +2746,12 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
             # The tub's underside faces at the sill have a downward normal, so the flank test alone let them run
             # straight through the tyre; the outboard part of the section is cut as well.
             outboard = abs(x_mid) > hw_mid * 0.55
+            # Turn 988: at a station the arch lifted (D1-1.1) the underside strip from the floor's inner point out
+            # to the flank is tangent to the arch circle, so the clip keeps a sliver of it that pokes through the
+            # wheel-well drum (car_paint/car_trim, 39 pairs on the Beamer). That strip is the inside of the arch
+            # opening: drop it instead of leaving it across the top of the wheel.
+            if arches and (lift0 or lift1) and n_mid.y < -0.25 and y_mid <= max(lv_y0, lv_y1) + 0.0015:
+                continue
             mat_face = material_of(z_mid, y_mid, n_mid, band, x_mid)
             # The arch is a circle around the axle, not a box, and the face is clipped to it: a face of the flank
             # (or the outboard underside) belongs to the wheel opening only inside that circle. The tub's underside
@@ -2736,7 +2810,7 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
         for end in (0, len(rings) - 1):
             if end != 0 and not cap_rear:
                 continue
-            z, top, sec, vs, _lv = rings[end]
+            z, top, sec, vs, _lv, _lift = rings[end]
             outward = Vector((0.0, 0.0, -1.0 if end == 0 else 1.0))
             centre = V((0.0, sum(p[1] for p, _n, _t in sec) / len(sec), z))
             rear = end != 0
@@ -3303,7 +3377,10 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
                 # ring stood a millimetre or two outside the flank and its funnel facet cut the body's own
                 # faces beside the opening (paint/trim on the pickups, turn 446).
                 _flank_bound = BODY.liner_flank if BODY.liner_flank is not None else BODY.wheel_flank
-                flank_x = _flank_bound(zz, yy)
+                # The drum clamps to the *diagonal* flank (`outer=False`): the loft splits a twisted quad along
+                # its inner diagonal (`loft_quad`), so `outer=True` (the bilinear reading details stand on) is up
+                # to 3 mm outside the paint the drum must stay under.
+                flank_x = _flank_at(_flank_bound, zz, yy, False)
                 # The arch lifts the next ring's bottom, twisting the loft's flank cells beside the hole: the
                 # cell's diagonal cuts inward of the smooth section by about the lift (a ring clamped to the
                 # smooth section 3 mm inside it still crossed that diagonal: car_paint/car_trim on the Box
@@ -5291,7 +5368,7 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
     if zs:
         cuts = sorted(set(cuts + [float(z) for z in zs if z0 + 1e-4 < z < z1 - 1e-4]))
     for side in (-1.0, 1.0):
-        # Turn 985 (review 1, section 4): the strip's quads share their vertices along the length and shade
+        # Turn 988 (review 1, section 4): the strip's quads share their vertices along the length and shade
         # smoothly (they used to be loose `smooth=False` quads, four vertices each, so the strip caught the light
         # as a chain of flat tiles).
         vmap = {}
@@ -5343,6 +5420,39 @@ def arch_lip_ring(ang, a_s, a_e, flare, offset):
     return tuple((dr, max(offset * 1.25, off * w) if i == 1 else off) for i, (dr, off) in enumerate(zip(radii, offs)))
 
 
+def _lip_wall(flank, flank_plain, zz, yy):
+    """The widest the wall is in a 6 mm stencil round (zz, yy). The paint beside an arch is the clipped piece of a
+    twisted quad, which can stand a few millimetres outside the flank's own interpolation there; the fender lip has
+    to clear the wall it is built against, not just the smooth section (turn 989)."""
+    v = flank(zz, yy)
+    if flank_plain is not None:
+        v = max(v, flank_plain(zz, yy))
+    for dz in (-0.006, 0.0, 0.006):
+        for dy in (-0.006, 0.0, 0.006):
+            if dz == 0.0 and dy == 0.0:
+                continue
+            w = flank(zz + dz, yy + dy)
+            if flank_plain is not None:
+                w = max(w, flank_plain(zz + dz, yy + dy))
+            v = max(v, w)
+    return v
+
+
+def _lip_x(flank, flank_plain, az, ay, ar, ang, dr, off):
+    """One point of the fender lip's ring: (x, y, z). The wall is the 6 mm stencil of the point's own wall
+    (`_lip_wall`), with the flare `off` over it, clamped by the plan cap (`ARCH_LIP_PLAN_SCALE`) where the wall
+    itself is still inside the plan. Where the wall stands at the cap the flare is kept whole: the cap was measured
+    when the arch stations were squeezed to 84 % of the half width (turn 697), so with the section continuous over
+    the axle it clamped the lip flush (turn 989). `arch_lip_faces` and `arch_lip_width` both call this, so a detail
+    placed under the lip reads the lip the mesh actually has."""
+    py = ay + math.sin(ang) * (ar + dr)
+    pz = az + math.cos(ang) * (ar + dr)
+    base_x = _lip_wall(flank, flank_plain, pz, py)
+    plan_cap = max(0.02, half_width_at(pz)) * ARCH_LIP_PLAN_SCALE
+    cap = base_x + off if base_x >= plan_cap - 1e-4 else max(base_x + ARCH_LIP_MIN_PROUD, plan_cap)
+    return min(base_x + off, cap), py, pz
+
+
 def arch_lip_width(z0, z1, y0, y1, width, flank, flank_plain=None, margin=0.0005, segments=12):
     """The widest the flared fender lip (add_arch_lips) stands over a rectangle of the flank, 0.0 where no lip quad
     reaches it. The lip is a coarse ring of quads (12 segments, up to ARCH_LIP_OFFSET * 3.2 proud of the flank) read
@@ -5371,11 +5481,10 @@ def arch_lip_width(z0, z1, y0, y1, width, flank, flank_plain=None, margin=0.0005
                 for ang, dr, off in ((a0, r0[ring][0], r0[ring][1]), (a1, r1[ring][0], r1[ring][1]),
                                      (a1, r1[ring + 1][0], r1[ring + 1][1]), (a0, r0[ring + 1][0],
                                                                               r0[ring + 1][1])):
-                    py, pz = ay + math.sin(ang) * (ar + dr), az + math.cos(ang) * (ar + dr)
-                    bx = flank(pz, py)
-                    if flank_plain is not None:
-                        bx = max(bx, flank_plain(pz, py))
-                    corners.append((bx + off, py, pz))
+                    # Turn 989: the very point the lip builds (`_lip_x`) — the same stencil, the same inner-edge
+                    # floor and the same plan cap. The detail under the lip (a side marker) is placed on this
+                    # width, so it has to follow every rule the lip does (car_lamp/car_paint on the Miara 037).
+                    corners.append(_lip_x(flank, flank_plain, az, ay, ar, ang, dr, off))
                 for u in (0.0, 0.25, 0.5, 0.75, 1.0):
                     for v in (0.0, 0.25, 0.5, 0.75, 1.0):
                         w = ((1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v)
@@ -5436,7 +5545,8 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, fl
                     if a_s < ang < a_e:
                         angles.append(ang)
         angles = sorted(angles)
-        # Turn 985 (review 1, section 4): the flare is one welded sheet per side — its two bands (the dark inner
+
+        # Turn 988 (review 1, section 4): the flare is one welded sheet per side — its two bands (the dark inner
         # edge and the painted flare) share their vertices along the arc and shade continuously, with only the
         # outline sharp. It used to be loose quads (`smooth=False`), so a 12-segment arc read as a chain of flat
         # facets and every quad held four vertices of its own.
@@ -5445,21 +5555,13 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, fl
             for dr_ring in range(3):
                 row = []
                 for ang in angles:
-                    rings = arch_lip_ring(ang, a_s, a_e, flare, offset)
-                    dr, off = rings[dr_ring]
-                    py = ay + math.sin(ang) * (ar + dr)
-                    pz = az + math.cos(ang) * (ar + dr)
-                    base_x = flank(pz, py)
-                    if flank_plain is not None:
-                        base_x = max(base_x, flank_plain(pz, py))
-                    out_x = min(base_x + off, max(base_x + ARCH_LIP_MIN_PROUD,
-                                                  max(0.02, half_width_at(pz)) * ARCH_LIP_PLAN_SCALE))
+                    dr, off = arch_lip_ring(ang, a_s, a_e, flare, offset)[dr_ring]
+                    out_x, py, pz = _lip_x(flank, flank_plain, az, ay, ar, ang, dr, off)
                     row.append((side * out_x, py, pz))
                 grid.append(row)
             add_welded_grid(grid, lambda r, c, mid: bands[min(r, len(bands) - 1)],
                             outward_of=lambda r, c, mid: (side, 0.0, 0.0),
                             smooth=True, sharp_perimeter=True)
-
 
 def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, ground=0.0012, zs=None, ys_extra=None):
     """A plaque on the flank that follows it: its outer face sits `proud` off the body at every grid point, its four
@@ -5554,7 +5656,7 @@ def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, seg
     cols = []
     for z in zs:
         cols.append([(side * (flank(z, yy) + clear + arc_out(yy, z)), yy, z) for yy in ys])
-    # Turn 985 (review 1, section 4): the drum's quads share their vertices, so its arc shades smoothly along the
+    # Turn 988 (review 1, section 4): the drum's quads share their vertices, so its arc shades smoothly along the
     # tank instead of as a chain of flat facets (they were loose `smooth=False` quads).
     def _drum_out(r, c, mid):
         ym = (ys[c] + ys[c + 1]) * 0.5
@@ -6222,7 +6324,7 @@ def dome_section(half, y_bottom, y_top, top_scale=0.45, sill=0.72, shoulder=0.42
 
 
 def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_material=PAINT, section_of=None,
-              extra_levels=(), warp_z=None, centre_of=None):
+              extra_levels=(), warp_z=None, centre_of=None, sections_out=None):
     """loft() for a body whose roof line and crown width change along it: each station is
     (z, half_width, y_bottom, y_top, top_scale). A Beetle's dome is one closed loft from the bonnet to the rear
     bumper — its crown is narrow at the ends and wide over the cabin — which a single top_scale cannot say.
@@ -6246,15 +6348,27 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
     _w3 = _wcode is not None and _wcode.co_argcount >= 3
     rings = []
     for z, half, y_bottom, y_top, top_scale in stations:
+        y_nom = y_bottom
         if arches:
             low = arch_low_at(z, arches)
             if low is not None and low > y_bottom:
                 y_bottom = min(low, y_top - 0.006)
+        y_cut = y_bottom
+        if _arch_pinch:
+            y_nom = y_cut
         if section_of is not None:
-            section = section_of(half, y_bottom, y_top, top_scale)
+            code = getattr(section_of, "__code__", None)
+            names = (code.co_varnames[:code.co_argcount + getattr(code, "co_kwonlyargcount", 0)]
+                     if code is not None else ())
+            if "y_cut" in names:
+                section = section_of(half, y_nom, y_top, top_scale, y_cut=y_cut)
+            else:
+                section = section_of(half, y_cut, y_top, top_scale)
         else:
-            radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
-            section = rounded_section(half, y_bottom, y_top, radius, top_scale, arc=8)
+            radius = min(half * 0.45, (y_top - y_nom) * 0.45)
+            section = rounded_section(half, y_nom, y_top, radius, top_scale, arc=8, y_cut=y_cut)
+        if sections_out is not None:
+            sections_out.append(section)
         cx = offset_x if centre_of is None else centre_of(z)
         rings.append((z, section,
                       [V((p[0] + cx, p[1],
@@ -7240,30 +7354,35 @@ def build_threebox():
     # A little crown over the bonnet and the boot (and the roof, below): the sprite draws the paint bright down the
     # middle of the panel and darker towards its edges, and a lid that is a sheet of plywood can only pick up a flat
     # colour from the light.
-    def tub_section_of(half, y_bot, y_top, z):
+    def tub_section_of(half, y_bot, y_top, z, y_cut=None):
         radius = min(half * 0.45, (y_top - y_bot) * 0.45)
         # The 1940s pontoon bodies get twice the arc chords (turn 970): at four a barrel's flank, shoulder and
         # crown are one flat plate each and the hull reads as a folded box next to the rounded hero reference.
         base = rounded_section(half, y_bot, y_top, radius, tub_top_scale,
                                arc=(8 if pontoon_body else TUB_ARC), extra_levels=flank_levels,
                                barrel=True, crown=TUB_CROWN,
-                               lid_relief=lid_relief_at(z, half) if lid_relief_at else None)
+                               lid_relief=lid_relief_at(z, half) if lid_relief_at else None, y_cut=y_cut)
         k = wing_k(z)
         if k <= 1e-6:
             return base
         return wing_top_section(base, half, y_bot, y_top, tub_top_scale, k, wing_x_at(z), wing_crest_at(z))
 
+    tub_sections = []
     tub_used = loft(tub, tub_material, tub_top_scale, arches, extra_levels=flank_levels, crown=TUB_CROWN,
-                    section_of=tub_section_of)
+                    section_of=tub_section_of, sections_out=tub_sections)
 
     def tub_ring_section(ring):
         return tub_section_of(ring[1], ring[2], ring[3], ring[0])
-    tub_sections = [tub_ring_section(r) for r in (tub_used or [])]
+    tub_sections = tub_sections or [tub_ring_section(r) for r in (tub_used or [])]
 
-    def tub_flank(z, y, outer=False):
+    def tub_flank(z, y, outer=None):
         # The body's own surface: the bilinear patches the tub loft built, between its own rings (arch-clipped
         # stations included). The old rounded_half_at re-sampled a 4-arc, uncrowned section and missed the mesh
-        # by a few millimetres, so every strip and lip cut into the paint (turn 398).
+        # by a few millimetres, so every strip and lip cut into the paint (turn 398). Turn 988: `outer` defaults to
+        # `_FLANK_OUTER` — True for the fleet, where the paint beside an arch is the clipped piece of the *bilinear*
+        # quad (up to 3 mm outside the diagonal split the old readers used), False for the `ARCH_SECTION_PINCH` cars.
+        if outer is None:
+            outer = _FLANK_OUTER
         top = tub_h(z)
         return loft_surface_half(tub_used, tub_sections, z, min(max(y, base + 0.002), top - 0.002), outer=outer)
 
@@ -8709,7 +8828,7 @@ def build_threebox():
         BODY.deck_surface_x = (lambda x, z: tub_mesh_lid_y(x, z))
         BODY.deck_half_at = (lambda z: tub_half(z) * 0.86)
         BODY.deck_zs = [r[0] for r in (tub_used or ())]
-        BODY.liner_flank = (lambda z, y, outer=False: tub_flank(z, y, outer))
+        BODY.liner_flank = (lambda z, y, outer=None: tub_flank(z, y, outer))
         BODY.bonnet_core_half = (lambda z: tub_half(z) if z <= windscreen_base else 0.02)
         BODY.bonnet_core_z0 = stations_z[0] + length * 0.018
         if BODY.deck_bonnet_end is None or windscreen_base < BODY.deck_bonnet_end:
@@ -9375,7 +9494,7 @@ def build_threebox():
         for ca, cb in zip(base_cuts, base_cuts[1:]):
             emit(ca, cb, 0)
         for side in (-1.0, 1.0):
-            # Turn 985 (review 1, section 4): shared vertices along the strip so it shades as one ribbon (it was
+            # Turn 988 (review 1, section 4): shared vertices along the strip so it shades as one ribbon (it was
             # loose `smooth=False` quads, four vertices each).
             vmap = {}
 
@@ -9488,6 +9607,8 @@ def build_threebox():
             for _z in (stations_z[0], -0.4219, -0.3979, -0.3769, -0.35):
                 sys.stderr.write("LIP z %.4f half %.4f wall_top %.4f tub_h %.4f\n" % (
                     _z, half_width_at(_z), tub_wall_top(_z), tub_h(_z)))
+        # Turn 988: the arch lip follows the bilinear flank (`outer=True`): the paint beside the opening is the
+        # clipped piece of the bilinear quad, which stands up to 3 mm outside the diagonal the lip used to read.
         add_arch_lips(tub_flank, arches, width, flank_plain=tub_flank_plain)
     if not pontoon_body:
         add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top,
@@ -10129,12 +10250,14 @@ def build_onebox(bus_style=True):
     have_rear_doors = rear_door_span() is not None
     lid_relief_at = lid_relief_sampler(spec, -length * 0.5, length * 0.5)
 
-    def onebox_section_of(half, y_bottom, y_top, z):
+    box_sections = []
+
+    def onebox_section_of(half, y_bottom, y_top, z, y_cut=None):
         """The box's own section, with the Medicar's front wings sculpted into the top over the bonnet."""
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         base = rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=(TUB_ARC if barrel else 6),
                                extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020,
-                               lid_relief=lid_relief_at(z, half) if lid_relief_at else None)
+                               lid_relief=lid_relief_at(z, half) if lid_relief_at else None, y_cut=y_cut)
         k = wing_k(z)
         if k <= 1e-6:
             return base
@@ -10225,10 +10348,15 @@ def build_onebox(bus_style=True):
         # `rounded_section` call with the P1 lid relief on top.
         box_used = loft(stations, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
                         cap_rear=not have_rear_doors, crown=0.05, bulge=0.020,
-                        section_of=onebox_section_of)
+                        section_of=onebox_section_of, sections_out=box_sections)
+
+    box_sec_by_st = sections_by_station(box_used, box_sections)
 
     def box_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]
+        hit = box_sec_by_st.get((round(float(station[0]), 9), round(float(y_bottom), 9)))
+        if hit is not None:
+            return hit
         if flatbed:
             # The flat wagon's deck is a square slab now (pierced_slab): its flank is the measured half width all the
             # way up, so the details placed on it (`flank(z, y)`) sit on the slab's own face (turn 658).
@@ -10243,7 +10371,7 @@ def build_onebox(bus_style=True):
 
     # The body's own rings, so every detail on the flank sits on the mesh: the old rounded_half_at re-sampled the
     # section without the crown and the bulge the loft builds it with (turn 406).
-    box_sections = [box_section_of(r) for r in (box_used or [])]
+    box_sections = box_sections or [box_section_of(r) for r in (box_used or [])]
 
     if glass_panels:
         def screen_allow(z, t0, t1, half_frac, corner_f, corner_r, half_front=0.0, half_rear=0.0):
@@ -10384,8 +10512,9 @@ def build_onebox(bus_style=True):
         if not have_rear_doors:
             box((0.0, (win_lo + win_hi) * 0.5, z_r + 0.0005 + 0.005),
                 (hw_r * 1.12, max(0.04, win_hi - win_lo), 0.010), GLASS)
-    def flank(z, y):
-        return loft_surface_half(box_used, box_sections, z, y)
+    def flank(z, y, outer=None):
+        return loft_surface_half(box_used, box_sections, z, y,
+                                 outer=_FLANK_OUTER if outer is None else outer)
 
     # The box before the arches lifted its bottoms (see the cab-box's flank_plain).
     box_plain_sections = [box_section_of(r) for r in stations]
@@ -10420,7 +10549,16 @@ def build_onebox(bus_style=True):
         # stood out through the raked bonnet/roof and its side walls cut the paint (turn 408). One height for the
         # whole doorway (2 cm under its lowest station) left the top rows of the opening showing the lid's paint,
         # so the ceiling follows the lid itself, read at the shell's own width (turn 930).
-        cab_cap = win_top - 0.004
+        # Turn 989: the ceiling reaches the doorway's own top. A door face is picked by its mid height (`y <=
+        # win_top`), so its top row runs on to the next section row above `win_top` — the doorway the audit samples
+        # is that high, and a ceiling at `win_top - 0.004` left the top row see-through (Hot Dog Dummy 4 085: 6
+        # cells). The cap is the first section row above `win_top` over the doorway's span.
+        def _door_cap(z):
+            ys_ = [q[1] for q in wall_polyline(box_used or (), box_section_of, z)] if box_used else []
+            above = [q for q in ys_ if q > win_top + 1e-4]
+            return min(above) if above else (win_top - 0.004)
+
+        cab_cap = max(win_top - 0.004, max(_door_cap(lerp(sz0, sz1, k / 8.0)) for k in range(9)))
         cab_int_top = min(cab_cap, min(body_top(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
 
         def _onebox_ceil(z):
@@ -10949,7 +11087,9 @@ def build_cabbox():
     zs.update(outline_breaks(cab_start, cab_end))
     cab_stations = [(z, cab_half_at(z), base, cab_top_at(z)) for z in sorted(zs)]
     cab_levels = (cab_sill, cab_belt, cab_win_top) if cab_has_sill else (cab_belt, cab_win_top)
-    cab_used = loft(cab_stations, cab_material, 0.92, arches, extra_levels=cab_levels, barrel=False)
+    cab_sections = []
+    cab_used = loft(cab_stations, cab_material, 0.92, arches, extra_levels=cab_levels, barrel=False,
+                    sections_out=cab_sections)
 
     # The windscreen is its own rounded pane laid on the cab's raked top (add_screen_glass_panel), the way the
     # one-box screens are: painted pillars at both sides, the corners from glass_band_params, and the centre post
@@ -10987,13 +11127,18 @@ def build_cabbox():
                 _f1 = clamp((_pz1 - hood_end) / ws_span, _f0 + 0.10, 1.0)
                 ws_z0, ws_z1 = hood_end + ws_span * _f0, hood_end + ws_span * _f1
 
+    cab_sec_by_st = sections_by_station(cab_used, cab_sections)
+
     def cab_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]
+        hit = cab_sec_by_st.get((round(float(station[0]), 9), round(float(y_bottom), 9)))
+        if hit is not None:
+            return hit
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=6, extra_levels=cab_levels,
                                barrel=False)
 
-    cab_sections = [cab_section_of(r) for r in (cab_used or [])]
+    cab_sections = cab_sections or [cab_section_of(r) for r in (cab_used or [])]
 
     def screen_allow(z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
         span = max(1e-4, z1 - z0)
@@ -11153,15 +11298,22 @@ def build_cabbox():
         # floor up to just under the roof rail.
         BODY.rear_door_ys = (cargo_bottom + (cargo_top - cargo_bottom) * 0.14, cargo_top - 0.022)
     have_rear_doors = rear_door_span() is not None
+    cargo_sections = []
     cargo_used = loft(cargo_stations, cargo_material, cargo_scale, cargo_arches, barrel=False,
+                      sections_out=cargo_sections,
                       cap_rear=not have_rear_doors)
+
+    cargo_sec_by_st = sections_by_station(cargo_used, cargo_sections)
 
     def cargo_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]
+        hit = cargo_sec_by_st.get((round(float(station[0]), 9), round(float(y_bottom), 9)))
+        if hit is not None:
+            return hit
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         return rounded_section(half, y_bottom, y_top, radius, cargo_scale, arc=6, barrel=False)
 
-    cargo_sections = [cargo_section_of(r) for r in (cargo_used or [])]
+    cargo_sections = cargo_sections or [cargo_section_of(r) for r in (cargo_used or [])]
     if have_rear_doors:
         z_r, hw_r, yb_r, yt_r = cargo_stations[-1]
         rear_door_cap(z_r, hw_r, yb_r, yt_r, cargo_scale, barrel=False)
@@ -11214,9 +11366,12 @@ def build_cabbox():
                 return lerp(bed_half(a), bed_half(b), (z - a) / max(1e-9, b - a))
         return bed_half(z)
 
-    def flank(z, y, outer=False):
+    def flank(z, y, outer=None):
         # The lofts' own surfaces (turn 406): rounded_half_at re-sampled the section without the arch-clipped
         # bottoms and without the stations' own tops. On a pickup the cargo range's wall is the bed's own side.
+        # Turn 988: `outer` defaults to `_FLANK_OUTER` (see tub_flank).
+        if outer is None:
+            outer = _FLANK_OUTER
         # The cab and the cargo are 1 mm apart (`cargo_start = cab_end + 0.001`): a ring that lands in that gap
         # (the front wheel arch's lip wrapping round to the cab's rear, the Fire Truck) read 0 here and collapsed
         # onto the centre line — the lip's quad ran from the centre to the flank and cut the door paint. Each loft
@@ -11808,7 +11963,9 @@ def build_tractor():
         return PAINT
 
     tractor_levels = (sill, belt, win_top) if cab_has_sill else (belt, win_top)
-    cab_used = loft(cab, cab_material, 0.92, extra_levels=tractor_levels, barrel=False)
+    cab_sections = []
+    cab_used = loft(cab, cab_material, 0.92, extra_levels=tractor_levels, barrel=False,
+                    sections_out=cab_sections)
 
     def cab_half_at(z):
         t = clamp((z - cab_front) / max(1e-6, cab_span), 0.0, 1.0)
@@ -11820,7 +11977,7 @@ def build_tractor():
         return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=6, extra_levels=tractor_levels,
                                barrel=False)
 
-    cab_sections = [tractor_section_of(r) for r in (cab_used or [])]
+    cab_sections = cab_sections or [tractor_section_of(r) for r in (cab_used or [])]
     cab_ring_z = [r[0] for r in (cab_used or [])]
 
     # The cab's dark inside behind the cut-out doors (turn 834, plan P3): the three-box, one-box, cab-box and beetle
@@ -12339,8 +12496,10 @@ def build_tank():
             return DOOR_FIRST + span["index"]
         return PAINT if y > hull_bottom + (car_height - hull_bottom) * 0.18 else TRIM
 
-    hull_used = loft(stations, hull_material, 0.86, barrel=False, section_of=hull_section)
-    hull_sections = [hull_section(*r[1:]) for r in (hull_used or ())]
+    hull_sections = []
+    hull_used = loft(stations, hull_material, 0.86, barrel=False, section_of=hull_section,
+                     sections_out=hull_sections)
+    hull_sections = hull_sections or [hull_section(*r[1:]) for r in (hull_used or ())]
 
     # The pods' ends: two blocks per side per step (the low flank inside the keel's width, the deck out to the pod's
     # outer edge), from the hull's cut to the end plane.

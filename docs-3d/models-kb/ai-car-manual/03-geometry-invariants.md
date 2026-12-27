@@ -9,15 +9,15 @@ The gates that must stay green after any change to the builder or to a spec:
 
 | gate | command | healthy value today |
 | --- | --- | --- |
-| plan IoU / placements | `python3 tools/audit/carcheck.py --all` | 83 cars, **0 flagged**; plan mean **0.9584** (min 0.9040 SWAT Van 052, max 0.9890 Eddy 014 / Maurice 040) — t983 |
+| plan IoU / placements | `python3 tools/audit/carcheck.py --all` | 83 cars, **0 flagged**; plan mean **0.9583** (min 0.9040 SWAT Van 052, max 0.9890 Eddy 014 / Maurice 040) — t989 |
 | hull vs hull | `audit_car_models.py --intersect` | **0 pairs** |
 | coplanar faces | `audit_car_models.py --overlaps` | **0** (since t930; was 4 pairs, the wrecks 072–074) |
-| slivers | `audit_car_models.py --slivers` | **20 745** (t983; a count, not a gate on its own — it must not grow) |
+| slivers | `audit_car_models.py --slivers` | **20 699** (t989; a count, not a gate on its own — it must not grow) |
 | duplicate triangles | `audit_car_models.py --doubles` | **0** |
 | doors | `audit_car_models.py --doors` | clean |
-| doorway interior | `audit_car_models.py --insides` | **131/165** doors ≥ 0.95 trim, 14 paint cells, 28 see-through, 0.994 trim (t983) |
+| doorway interior | `audit_car_models.py --insides` | **149/165** doors ≥ 0.95 trim, 4 paint cells, 16 see-through, 0.997 trim (t989) |
 | helper + mesh checks | `test_build_car.py` (spec 013 or the default) | **40 ok** + the one expected FAIL `mesh: non-manifold edges <N>` |
-| triangle budget | `git diff` of the build log, or the summary line | the fleet is **678 915 tri / 563 667 vert** over 83 cars (t983) — a change must explain every added triangle |
+| triangle budget | `git diff` of the build log, or the summary line | the fleet is **660 955 tri / 545 367 vert** over 83 cars (t989) — a change must explain every added triangle |
 
 ## 1. The hull is chords — read the loft's rings, never the curve
 
@@ -129,8 +129,8 @@ The only step that moves vertices after the body is built is `fit_sprite_bounds(
   dome 12 mm inside the canopy (`loft_dome` on the same greenhouse arch stations, `_cap_inset = 0.012`, floor
   `belt + 4 mm`, t906); one-box floor `bottom_at = box_wall_bottom(z) + 0.002` (t909).
 - **Enforced by** `--insides`: for each door leaf an 8 × 6 grid of rays (back-face culled) must hit trim over
-  `INSIDE_TRIM_MIN = 0.95` of the doorway. Today (t983): 131/165 doors ≥ 0.95 trim, 14 cells paint, 28 see-through,
-  0.994 trim overall. A new door/interior change must not lower the fleet trim or raise the see-through count.
+  `INSIDE_TRIM_MIN = 0.95` of the doorway. Today (t989): 149/165 doors ≥ 0.95 trim, 4 cells paint, 16 see-through,
+  0.997 trim overall. A new door/interior change must not lower the fleet trim or raise the see-through count.
 - `--seams` checks the seam steps, `--symmetry` that left/right agree.
 
 ## 7. Wheels and arches
@@ -141,6 +141,15 @@ The only step that moves vertices after the body is built is `fit_sprite_bounds(
   radius `car_wheel_radius(radius_scale=1.0, sprite_adjust=True)`, seat from `wheel_seat(axle_z, half)` on
   `wheel_flank(z, y)`.
 - `BODY.arch_circles = [(axle_z, axle_y, radius)]` with `ARCH_RADIUS = 1.10` (the hole is 10 % larger than the tyre).
+- **The arch cuts the floor, not the section** (t989, the audit's D1-1.1): a station inside a wheel arch passes its
+  nominal `y_bottom` (the flank curve, shoulder and crown) and the arch's `y_cut` separately; `rounded_section(...,
+  y_cut=)` starts the ring at `flank_x(y_cut)` on that curve. `loft`/`loft_dome` own that pair, `sections_out` +
+  `sections_by_station(used, sections)` are what a `*_section_of(station)` rebuild must look up (a ring the arch
+  lifted carries the cut height, a rebuilt section would be squeezed), the builders' `flank(z, y, outer=None)`
+  defaults to `_FLANK_OUTER` (True = the bilinear reading), the tyre seat and the well drum read the diagonal
+  (`outer=False`), and the tangent underside strip at the arch top is dropped. **`ARCH_SECTION_PINCH`** (12 car ids:
+  12, 17, 23, 24, 25, 27, 36, 37, 41, 60, 71, 76) keeps the pre-D1-1.1 squeezed section and the diagonal flank
+  default — each one measured with a crossing or a lost `--insides` door cell under the rule.
 - Arches cut the loft (`loft(arches=…)` → `arch_stations` densifies, `arch_low_at` lifts the sill, `_clip_quad_to_
   arches` splits faces, `pierced_slab` handles the floor), so the sill of a station inside an arch starts at the arch
   curve, never at `y_bottom`.

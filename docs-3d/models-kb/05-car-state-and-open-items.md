@@ -56,16 +56,16 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | metric | value |
 | --- | --- |
 | models / specs | 83 / 83 (77 unique sprites) |
-| `carcheck.py` | **83 cars, 0 flagged** — plan mean **0.9584** (t983; 0.9575 at t980, 0.9574 at t909), min 0.904 (SWAT Van 52), max 0.989 (Eddy 14) |
+| `carcheck.py` | **83 cars, 0 flagged** — plan mean **0.9583** (t989; 0.9584 at t983/988, 0.9575 at t980), min 0.904 (SWAT Van 52), max 0.989 (Eddy 14) |
 | `audit_car_models.py` overhangs | **0/83** |
 | `--doors` | clean (since t904 the panel carries its window frame, so the check compares the pane with the panel's own top/bottom line) |
-| `--insides` | **0.994 trim** average over 165 doors, **14** cells body paint, **28** see-through, **131/165** doors backed by trim over 0.95 (t983; 0.9930 / 18 / 30 / 129 at t956) |
+| `--insides` | **0.997 trim** average over 165 doors, **4** cells body paint, **16** see-through, **149/165** doors backed by trim over 0.95 (t989; 0.994 / 14 / 28 / 131 at t983) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
-| `--slivers` | **20 736** (t988, after the welded flare and the V screen; 20 745 at t983, 21 321 at t975/t980) |
+| `--slivers` | **20 699** (t989, after the arch `y_cut`; 20 736 at t988, 20 745 at t983, 21 321 at t975/t980) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **678 915** triangles / **563 659** vertices (t988; t983 563 667; 674 294 at t980 with the wheels v2, 596 814 at t975) |
+| fleet triangles / vertices | **660 955** triangles / **545 367** vertices (t989, after the arch `y_cut`; 678 915 / 563 659 at t988) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
@@ -122,7 +122,8 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
    (§5.2 there). This is the umbrella over items 6, R1, R2, R3 and G-steps in CARS-PLAN.md P9. **G5 wheels v2 done
    in t980** (all 83 rebuilt, 054 Tank unchanged; 14/16 sides, rounded shoulder, rim hole, lip, dish, 5 spokes,
    chrome centre cap, trim backing; fleet 596 814 → 674 294 tri; audits clean); **t983** rebuilt all 83 again with
-   the audit rules (fleet 678 915 tri, plan 0.9584); next: G4 interior kit, G2 inset glass, G1 curvature by cage.
+   the audit rules (fleet 660 955 tri, plan 0.9583 at t989); next: G4 interior kit, G2 inset glass, G1 curvature by
+   cage.
 4. **R1** — rounded loft end caps (needs the end details seated on the dome first — 04 §14).
 5. **R2** — tub + greenhouse as one multi-zone loft (today two lofts with T-junctions at the A/C pillars).
 6. **R3** — glass and door seams inset (1.5 mm inward instead of +2.2 mm / +3.0 mm out), box bevels, fins as a

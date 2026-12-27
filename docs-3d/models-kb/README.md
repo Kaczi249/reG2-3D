@@ -17,9 +17,9 @@ Built from three sources:
    review **older snapshots** of the scripts: the table there says what was adopted, what was rejected and what is
    still open.
 
-State: **turn 985** (2026-12-27) — the audit rules that passed the gate are in the code and all 83 specs + models
+State: **turn 989** (2026-12-27) — the audit rules that passed the gate are in the code and all 83 specs + models
 were re-dumped/rebuilt with them (plan mean 0.9584, `--intersect`/`--overlaps`/`--doubles` 0, `--slivers` 20 736,
-fleet 678 915 tri / 563 659 vert); t988 added the audit's welded detail sheets and the V-wedge split screen. Every number in this folder was either re-measured for this document or quoted from the journal
+fleet 678 915 tri / 563 659 vert); t988 added the audit's welded detail sheets and the V-wedge split screen; t989 landed the audit's D1-1.1 (the arch `y_cut`, `--insides` 149/165, fleet 660 955 tri) with a 12-car per-model list (`ARCH_SECTION_PINCH`). Every number in this folder was either re-measured for this document or quoted from the journal
 with its turn.
 
 ## Where to look first

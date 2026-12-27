@@ -82,13 +82,13 @@ is a non-deterministic build (set order, `hash`, time) — find it before commit
 ## 4. The gate sequence (run all of it every turn, after the build)
 
 ```bash
-python3 tools/audit/carcheck.py --all                       # 83 cars, 0 flagged; plan mean 0.9584 (min 0.9040, max 0.9890)
+python3 tools/audit/carcheck.py --all                       # 83 cars, 0 flagged; plan mean 0.9583 (min 0.9040, max 0.9890)
 python3 tools/audit/audit_car_models.py --intersect         # 0 pairs
 python3 tools/audit/audit_car_models.py --overlaps          # 0
-python3 tools/audit/audit_car_models.py --slivers           # 20 745
+python3 tools/audit/audit_car_models.py --slivers           # 20 699
 python3 tools/audit/audit_car_models.py --doubles           # 0
 python3 tools/audit/audit_car_models.py --doors             # clean (no lines)
-python3 tools/audit/audit_car_models.py --insides           # 0.994 trim, 14 paint cells, 28 see-through, 131/165 doors >= 0.95
+python3 tools/audit/audit_car_models.py --insides           # 0.997 trim, 4 paint cells, 16 see-through, 149/165 doors >= 0.95
 python3 tools/audit/audit_car_models.py                     # default: overhang report (SIDE .030 END .060 TOP .230 BOTTOM .120)
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
     assets/specs/cars/car_spec_013.json /tmp/t013.glb        # 40 ok + the 1 expected FAIL (non-manifold)

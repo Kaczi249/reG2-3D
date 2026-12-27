@@ -371,18 +371,23 @@ Cost +94 tris a bar (t874).
 - **S7 wheel pair consensus and the median wheel radius/tyre width** (t983): paint/trim crossings on 077.
 - **S8 the `windscreen_bow` rewrite** (t983: centre column plus four outer columns, sign fix): glass/paint crossings
   on 046.
-- **D1-1.1 the arch `y_cut`** (t988) — the one the audit calls the biggest defect: a station inside a wheel arch no
-  longer squeezes its section (`rounded_section` kept the nominal `y_bottom` for the flank curve, the shoulder and
-  the crown and started the ring at `y_cut = flank_x(y_cut)` on that same curve; `loft`/`loft_dome` pass both,
-  `sections_out`/`sections_by_station` keep the wall readers on the loft's own rings, `flank(...)` defaults to
-  `outer=True`, the tyre seat and the well drum read the diagonal, and the tangent underside strip at the arch top
-  is dropped). It does what the audit promises — the flank over each axle is the smooth nominal curve instead of a
-  16 % pinch (car_005: x 0.197 → 0.2326 at y 0.10) — and the fleet stays at plan 0.9582, `--overlaps` 0, 20 797
-  slivers, `--insides` 135/165 (22 paint, 32 see-through, 0.992). **But it was reverted:** 4 models kept crossings
-  at the arch — 011 (rear mud-flap / interior wall vs paint, 12), 037 (side marker, 4), 060 (Train Cab side glass,
-  50), 076 (tyre vs paint, 16) = 82 pairs — and the gate wants `--intersect` 0. The full attempt is kept in
-  `/tmp/bc_985_attempt.py` in the session that made it; redo it bottom-up (fix the detail readers first, then flip
-  the sections).
+- **D1-1.1 the arch `y_cut` was built, reverted once (t988) and landed in t989 with a per-car list.** A station inside
+  a wheel arch no longer squeezes its section: `rounded_section(..., y_cut=)` keeps the nominal `y_bottom` for the
+  flank curve, the shoulder and the crown and starts the ring at `y_cut = flank_x(y_cut)` on that same curve;
+  `loft`/`loft_dome` pass `y_nom` + `y_cut`, `sections_out`/`sections_by_station` keep every wall reader on the
+  loft's own rings, the flank readers default to `_FLANK_OUTER` (the bilinear reading, True for the fleet), the
+  tyre seat and the well drum read the diagonal, and the tangent underside strip at the arch top is dropped
+  (`--insides` 131/165 → 149/165 doors, 14 → 4 paint cells, 28 → 16 see-through; slivers 20 745 → 20 699; fleet
+  678 915 → 660 955 tri). **`ARCH_SECTION_PINCH = (12, 17, 23, 24, 25, 27, 36, 37, 41, 60, 71, 76)`** — 12 cars keep
+  the old squeezed section and the old diagonal flank default (`_FLANK_OUTER` False): each of them was measured to
+  lose either a crossing (`--intersect`: 037 the side marker, 060 the Train Cab side glass, 076 the tyre) or an
+  `--insides` door cell (the door faces' triangulation changes with the section and the audit's discrete grid
+  shifts). Anything added to that list must be re-gated. Two fixes came out of the same rule and stay global:
+  - the lip ring point `_lip_x` (one rule shared by `arch_lip_faces` and `arch_lip_width`, so a detail under the
+    lip reads the lip the mesh has) and the 6 mm wall stencil `_lip_wall`;
+  - the one-box interior ceiling `cab_cap` = the first section row **above** `win_top` over the doorway span,
+    because the door faces are chosen by their mid height and their top row runs on to the next section point
+    (Hot Dog Dummy 4 085: 6 see-through cells → 0, 44/44 trim).
 
 The full measurements of every rejected experiment are in [CARS-PLAN.md](../CARS-PLAN.md) (search the turn numbers
 listed in [12-glossary-and-history.md](12-glossary-and-history.md)).
