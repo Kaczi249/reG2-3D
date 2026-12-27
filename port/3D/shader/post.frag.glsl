@@ -45,6 +45,11 @@ uniform vec4 uHeat[8];
 // GTA2_HAZE3D_DEBUG=1: the heat of the pixel as a colour ramp instead of the shimmer (the 3D twin of the 2D view's
 // GTA2_HAZE_DEBUG).
 uniform float uHeatDebug;
+// Turn 1004: the light gather (gather.glsl, blur.glsl): its two half-size pictures, their size and whether it ran.
+uniform sampler2D uGatherSurface;
+uniform sampler2D uGatherAirTex;
+uniform vec2 uGatherDim;
+uniform float uGatherOn;
 out vec4 oColour;
 #endif
 float Lin(float d)
@@ -183,26 +188,33 @@ vec3 PostFxaa(vec3 centre)
   float lB = Luma(b);
   return (lB < lMin || lB > lMax) ? a : b;
 }
+// Turn 1004: the gather's half-size pictures at a full-size pixel: the four texels around it, each counted by how near
+// its surface is in depth, so the light of a roof does not run over its edge onto the street below.
+void PostGather(vec2 uv, float z, out vec4 surface, out vec4 air)
+{
+  vec2 q = uv * uGatherDim - 0.5;
+  vec2 b = floor(q), f = q - b;
+  surface = vec4(0.0);
+  air = vec4(0.0);
+  float sum = 0.0;
+  for (int i = 0; i < 4; i++)
+  {
+    vec2 o = vec2(float(i & 1), float(i >> 1));
+    vec2 p = clamp((b + o + 0.5) / uGatherDim, 0.5 / uGatherDim, 1.0 - 0.5 / uGatherDim);
+    float zs = Lin(textureLod(uDepth, p + 0.5 * uTexel, 0.0).r);
+    vec2 g = mix(1.0 - f, f, o);
+    float w = (g.x * g.y + 0.02) / (0.004 + abs(zs - z) / z);
+    surface += textureLod(uGatherSurface, p, 0.0) * w;
+    air += textureLod(uGatherAirTex, p, 0.0) * w;
+    sum += w;
+  }
+  surface /= sum;
+  air /= sum;
+}
 void main()
 {
   vec3 col = texture(uImage, vUv).rgb;
   float z = Lin(texture(uDepth, vUv).r);
-#ifdef REG2_VK_UNIFORMS
-// Turn 682: the global illumination's receiver — the world point and the facet normal, taken once at the top of
-// main() so the derivatives stay in uniform control flow.
-  float giZ = 0.0;
-  vec3 giP = PostWorldPos(vUv, giZ);
-// The centres of the first and the last texel: with a fixed margin both neighbours of a pixel at the picture's edge
-// were the same point, and its normal pointed straight up.
-  vec2 giLo = 0.5 * uTexel;
-  vec2 giHi = vec2(1.0) - giLo;
-  float giDz;
-  vec3 giN = PostWorldNormal(giP,
-                             PostWorldPos(clamp(vUv + vec2(uTexel.x, 0.0), giLo, giHi), giDz) -
-                             PostWorldPos(clamp(vUv - vec2(uTexel.x, 0.0), giLo, giHi), giDz),
-                             PostWorldPos(clamp(vUv + vec2(0.0, uTexel.y), giLo, giHi), giDz) -
-                             PostWorldPos(clamp(vUv - vec2(0.0, uTexel.y), giLo, giHi), giDz));
-#endif
 // Turn 921: the heat shimmer over the fires, ahead of the image effects: the picture is read a little off where a
 // fire's rising air is, so the flames' own outline and everything behind it wobble without any colour change.
   {
@@ -329,6 +341,25 @@ void main()
       }
     }
   }
+  if (uGatherOn > 0.5)
+  {
+// Turn 1004: the contact occlusion spares what glows by itself, then the bounce, and the air goes over everything.
+    vec4 surface, air;
+    PostGather(vUv, z, surface, air);
+// REG2_3D_GATHERVIEW: 1 the bounce, 2 the occlusion, 3 the air's light, 4 what the fog from above leaves.
+    if (uGatherOn > 1.5)
+    {
+      vec3 view = uGatherOn < 2.5 ? surface.rgb * 2.0 : (uGatherOn < 3.5 ? vec3(surface.a) : (uGatherOn < 4.5 ? air.rgb * 2.0 : vec3(air.a)));
+      oColour = vec4(clamp(view, 0.0, 1.0), 1.0);
+      return;
+    }
+    float lum = Luma(col);
+    col *= mix(surface.a, 1.0, smoothstep(0.65, 1.0, lum));
+// Light falls on the material: it multiplies what the surface shows, so the texture keeps its contrast. What is lit
+// already has its light; a floor of its own lets a surface near black take a little too.
+    col += (col * 1.25 + 0.015) * surface.rgb * (1.0 - smoothstep(0.30, 0.85, lum));
+    col = col * air.a + air.rgb;
+  }
 #ifdef REG2_VK_UNIFORMS
 // Global illumination (turn 682): on the Vulkan path this replaces the bloom pass — the BLOOM option's strength
 // (row 14.x, uGi) now feeds a screen-space diffuse bounce instead of a glow. Each surface point gathers the
@@ -340,8 +371,21 @@ void main()
 // shader's sky irradiance owns that light). What the pixel receives is the part of that gathered light brighter
 // than the pixel itself, tinted by the receiver's own hue (its colour without its brightness) — so a shaded
 // street takes the light of the sunlit facade beside it, and a lit surface does not gain from sampling itself.
-  if (uGi > 0.001 && giZ < 150.0)
+  if (uGi > 0.001 && z < 150.0)
   {
+// The receiver: the world point and the facet normal (six depth reads, so only where the bounce runs).
+  float giZ = 0.0;
+  vec3 giP = PostWorldPos(vUv, giZ);
+// The centres of the first and the last texel: with a fixed margin both neighbours of a pixel at the picture's edge
+// were the same point, and its normal pointed straight up.
+  vec2 giLo = 0.5 * uTexel;
+  vec2 giHi = vec2(1.0) - giLo;
+  float giDz;
+  vec3 giN = PostWorldNormal(giP,
+                             PostWorldPos(clamp(vUv + vec2(uTexel.x, 0.0), giLo, giHi), giDz) -
+                             PostWorldPos(clamp(vUv - vec2(uTexel.x, 0.0), giLo, giHi), giDz),
+                             PostWorldPos(clamp(vUv + vec2(0.0, uTexel.y), giLo, giHi), giDz) -
+                             PostWorldPos(clamp(vUv - vec2(0.0, uTexel.y), giLo, giHi), giDz));
     float gi = min(uGi, 1.6);
     float reachW = 1.0 + 2.5 * gi;
     vec2 reachUv = vec2(reachW / max(2.0 * uTan.x * giZ, 1e-3), reachW / max(2.0 * uTan.y * giZ, 1e-3));

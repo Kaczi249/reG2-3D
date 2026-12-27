@@ -112,6 +112,11 @@ set(REG2_SHADER_TEXT_ENTRIES
     SkyVert=${REG2_SHADER_TEXT_DIR}/sky.vert.glsl
     SkyFrag=${REG2_SHADER_TEXT_DIR}/sky.frag.glsl
     PostFrag=${REG2_SHADER_TEXT_DIR}/post.frag.glsl
+    # Turn 1004: the light gather and its blur, in front of the post pass of both renderers.
+    Gather=${REG2_SHADER_TEXT_DIR}/gather.glsl
+    GatherFrag=${REG2_SHADER_TEXT_DIR}/gather.frag.glsl
+    Blur=${REG2_SHADER_TEXT_DIR}/blur.glsl
+    BlurFrag=${REG2_SHADER_TEXT_DIR}/blur.frag.glsl
     # Turn 962: the view change's veil and defocus, prepended to the picture shaders of both renderers.
     VeilFrag=${REG2_SHADER_TEXT_DIR}/veil.glsl
     PresentVert=${REG2_SHADER_TEXT_DIR}/present.vert.glsl
@@ -178,7 +183,9 @@ if(TARGET gta2gl)
         # the world stages.
         set(REG2_VK_SHADER_DEPS ${REG2_SHADER_TEXT_DEPS} "${REG2_VK_SHADER_SOURCE_DIR}/world_frame.glsl"
             "${REG2_VK_SHADER_SOURCE_DIR}/model_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/sprite_frame.glsl"
-            "${REG2_VK_SHADER_SOURCE_DIR}/post_frame.glsl")
+            "${REG2_VK_SHADER_SOURCE_DIR}/post_frame.glsl"
+            "${REG2_VK_SHADER_SOURCE_DIR}/gather_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/gather_main.glsl"
+            "${REG2_VK_SHADER_SOURCE_DIR}/gather_rays.glsl")
         # Turn 359: the shared shader constants (see the top of this file) go to glslc as -D, and every compiled
         # module is also copied next to the binary (<runtime>/shaders/<stage>.spv): vk3d.cpp loads a file from there
         # in place of the embedded copy, so a shader can be replaced without rebuilding the game.
@@ -189,7 +196,8 @@ if(TARGET gta2gl)
         set(REG2_VK_RUNTIME_SHADER_DIR "${REG2_RUNTIME_DIR}/shaders")
         foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag
                 ModelVert:model.vert ModelFrag:model.frag SpriteVert:sprite.vert SpriteFrag:sprite.frag
-                PostVert:post.vert PostFrag:post.frag)
+                PostVert:post.vert PostFrag:post.frag GatherComp:gather.comp BlurComp:blur.comp
+                GatherRtComp:gather_rt.comp)
             string(REPLACE ":" ";" parts "${shader}")
             list(GET parts 0 name)
             list(GET parts 1 file)
@@ -199,16 +207,23 @@ if(TARGET gta2gl)
             # explicitly (vert or frag, not sky.vert).
             string(REPLACE "." ";" stageParts "${file}")
             list(GET stageParts 1 stage)
+            # Turn 1004: ray queries need SPIR-V 1.4 (the devices that have them read it); everything else stays at 1.3.
+            set(spvVersion)
+            set(glslangEnv vulkan1.1)
+            if(file MATCHES "_rt")
+                set(spvVersion --target-spv=spv1.4)
+                set(glslangEnv vulkan1.1 --target-env spirv1.4)
+            endif()
             if(REG2_GLSLC MATCHES "glslc(\\.exe)?$")
                 add_custom_command(OUTPUT "${spv}"
-                    COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 -I "${CMAKE_CURRENT_LIST_DIR}/3D" -fshader-stage=${stage}
+                    COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 ${spvVersion} -I "${CMAKE_CURRENT_LIST_DIR}/3D" -fshader-stage=${stage}
                             ${REG2_VK_CONSTANT_FLAGS} "${src}" -o "${spv}"
                     COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"
                     DEPENDS "${src}" ${REG2_VK_SHADER_DEPS} VERBATIM COMMENT "glslc ${file}.glsl")
             else()
                 add_custom_command(OUTPUT "${spv}"
-                    COMMAND "${REG2_GLSLC}" -V --target-env vulkan1.1 "-I${CMAKE_CURRENT_LIST_DIR}/3D" ${REG2_VK_CONSTANT_FLAGS}
+                    COMMAND "${REG2_GLSLC}" -V --target-env ${glslangEnv} "-I${CMAKE_CURRENT_LIST_DIR}/3D" ${REG2_VK_CONSTANT_FLAGS}
                             -S ${stage} "${src}" -o "${spv}"
                     COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"

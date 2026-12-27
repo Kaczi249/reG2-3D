@@ -170,12 +170,30 @@ void main()
   float wet = clamp(uWet, 0.0, 1.0) * uModern * (1.0 - step(0.5, uWater));
   vec3 eyeN = geoN;
   float wetUp = wet * smoothstep(0.25, 0.85, eyeN.z);
-  float puddle = 0.0;
+  float puddle = 0.0, pool = 0.0, rims = 0.0;
+  vec3 poolN = eyeN;
   if (wetUp > 0.001)
   {
-    puddle = smoothstep(0.25, 0.85, wetUp) *
-             (0.60 + 0.40 * sin(vWorld.x * 0.43 + sin(vWorld.y * 0.37) * 1.7) * cos(vWorld.y * 0.29 + vWorld.x * 0.11 + 0.8));
-    puddle = clamp(puddle, 0.0, 1.0);
+    // Turn 1004: the water stands where two octaves of noise are high, with a shoreline; the more it rains the further
+    // it spreads. Between the pools only the film is left.
+#if defined(REG2_LOW)
+    puddle = 0.5 * smoothstep(0.25, 0.85, wetUp);
+#else
+    float hollow = SceneFogNoise(vec3(vWorld.xy * 0.55, 3.0)) * 0.66 + SceneFogNoise(vec3(vWorld.xy * 1.9, 8.0)) * 0.34;
+    float shore = mix(0.80, 0.50, wetUp);
+    pool = smoothstep(shore, shore + 0.10, hollow) * smoothstep(0.92, 0.99, eyeN.z);
+    puddle = smoothstep(0.25, 0.85, wetUp) * (0.22 + 0.78 * pool);
+    if (pool > 0.01)
+    {
+      // Still water: flat over the paving, with the drops' rings on it; the lamps and the sun glint in it sharply.
+      vec2 ringN = vec2(0.0);
+      if (distance(uEye, vWorld) < 26.0) { ringN = SceneRainRings(vWorld.xy * 1.6, uTime, rims); }
+      poolN = normalize(eyeN + vec3(ringN * 0.30, 0.0));
+      n = normalize(mix(n, poolN, 0.85 * pool));
+      shininess = mix(shininess, 90.0, pool);
+      art *= mix(1.0, 0.78, pool);
+    }
+#endif
     art *= mix(1.0, 0.62, wetUp);
     specTint = mix(specTint, specTint * 2.3 + 0.05, wetUp);
   }
@@ -197,6 +215,8 @@ void main()
   {
     vec3 vd = normalize(uEye - vWorld);
     float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(eyeN, vd), 0.0, 1.0), 4.0);
+    // From straight above Schlick leaves four percent, and no pool would show at all: they keep a sky of their own.
+    fres = max(fres, 0.20 * pool);
     // Turn 597: a puddle is a flat sheet of water, so in a wet frame it reflects the city through the same lookup
     // the water uses (SceneMirrorReflection), bent by a slow ripple instead of a wave normal. Only a puddle lying in
     // the plane this frame's mirror was taken across samples it (uMirrorZ: the water surface when water is on
@@ -204,21 +224,21 @@ void main()
     vec3 refl = uSkyColour;
 #if defined(REG2_ENV_CUBE)
     // Turn 831: the environment cube map is the puddle's own reflection when the frame has no planar mirror.
-    refl = textureLod(uEnvCube, reflect(-vd, eyeN), 1.2).rgb;
+    refl = SceneEnv(reflect(-vd, poolN), 1.2);
 #endif
     if (uReflectionOn > 0.5 && abs(vWorld.z - uMirrorZ) < 0.05)
     {
       vec4 pw = texture(uWaterSpecMap, vWorld.xy * 0.19 + uTime * vec2(0.011, 0.007));
 #if defined(REG2_ENV_CUBE)
-      vec3 skyRefl = textureLod(uEnvCube, reflect(-vd, eyeN), 1.2).rgb;
+      vec3 skyRefl = SceneEnv(reflect(-vd, poolN), 1.2);
 #else
       vec3 horizon = mix(uSkyColour, vec3(1.0, 0.99, 0.96), 0.60);
       vec3 zenith = mix(uSkyColour, vec3(0.50, 0.66, 0.92), 0.55);
       vec3 skyRefl = mix(horizon, zenith, clamp(reflect(-vd, eyeN).z * 0.90, 0.0, 1.0));
 #endif
-      refl = SceneMirrorReflection(skyRefl, (pw.rg - 0.5) * 0.045);
+      refl = SceneMirrorReflection(skyRefl, (pw.rg - 0.5) * 0.045 + (poolN.xy - eyeN.xy) * 0.12);
     }
-    lit += refl * (puddle * fres * wetUp * 0.75) + uSkyColour * (wetUp * 0.035);
+    lit += (refl + vec3(0.30) * rims * pool * (0.2 + dot(refl, vec3(0.333)))) * (puddle * fres * wetUp * 0.75) + uSkyColour * (wetUp * 0.035);
   }
 #endif
   vec3 outv = FogAndFade(lit, vWorld);

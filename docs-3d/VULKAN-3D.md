@@ -992,3 +992,18 @@ entry point); with `EGL_NO_CONTEXT` EGL_BAD_MATCH (0x3009). The exported fd is a
 /dmabuf:`). The readback stays the OpenGL renderer's path and the Vulkan fallback: `post` 0.87–0.90 ms and picture
 59.0 vs 59.1 measured with the fallback active. Next probe if the driver ever takes it: a linear image in host-visible
 memory, or the DRM modifier via `VK_EXT_image_drm_format_modifier` plus libdrm (two AMD GPUs on this machine).
+
+## The light gather (turn 1004)
+
+Two compute dispatches between the world pass and the post pass (`vk3d_gather.inl`): `gather.comp.glsl` and
+`blur.comp.glsl` wrap the bodies OpenGL compiles as fragment shaders (`shader/gather.glsl`, `shader/blur.glsl`), with
+more samples. Four half-size RGBA16F images stay in `VK_IMAGE_LAYOUT_GENERAL`; the parameter rows are push constants;
+the post pass samples the blurred pair at bindings 3 and 4.
+
+Where the device has `VK_KHR_ray_query`, `gather_rt.comp.glsl` (SPIR-V 1.4) replaces the first dispatch: four rays a
+half-size pixel for the occlusion and the bounced light (`gather_rays.glsl`). The scene (`vk3d_rays.inl`) is built on
+the GPU from the world pass's own vertex buffer, once per bake. Cut-out tiles, water, cars and people are not in it; for
+those the screen-space answer stays. A device that refuses the extensions is created again without them.
+
+The environment reflection needs no cube map here: `SceneEnv` (`core.glsl`) evaluates the formula the OpenGL cube is
+filled with. The sky's top colour travels in the frame block's three spare floats (rows 11, 16, 17 `w`).

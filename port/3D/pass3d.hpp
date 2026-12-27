@@ -443,10 +443,15 @@ void PumpModelShots();
 // 14 (turn 586) carries the bloom strength and the FXAA switch; turn 896 added row 15 (x: how much of the sun the
 // cloud deck leaves visible, the god rays' gate; y: turn 921, how many heat sources follow); turn 921 added rows
 // 16..23: the heat sources of the 3D views' heat shimmer (x, y, z in cells, w the level 0..1).
-constexpr int kPostFrameRows = 24;
+// Turn 1004: row 24 — x whether the light gather ran, yz the size of its pictures.
+constexpr int kPostFrameRows = 25;
 constexpr int kPostHeatMax = 8;
 void SetPostFocus(float focusDistance);
 void GetPostFrameValues(float pRows[kPostFrameRows][4]);
+// Turn 1004: the light gather's parameters (gather.glsl): the rows uGatherMix, uGatherAir and uGatherSize. False when
+// the pass is off (REG2_3D_GATHER=0, a phone, the classic lighting): the post pass then runs its old bounce or bloom.
+constexpr int kGatherRows = 3;
+bool GatherValues(float pRows[kGatherRows][4]);
 
 void Shutdown();
 } // namespace PortPass3D

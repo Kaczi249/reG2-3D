@@ -507,6 +507,15 @@ GLint qHeatCount, qHeat, qHeatDebug;
 // Turn 962: the view change's veil and defocus on both programs that put the 3D picture into the game's frame (the
 // GL post pass and the composite of present.frag.glsl — the latter also draws the Vulkan picture).
 GLint qVeil, qVeilBlur, qVeilAspect;
+// Turn 1004: the light gather in OpenGL — the pass and its blur, each into two half-size pictures.
+GLint qGatherSurface, qGatherAir, qGatherDim, qGatherOn;
+PortShader::Program sGatherProgram, sBlurProgram;
+LightUniforms sGatherLight;
+GLint sGatherImage, sGatherDepth, sGatherMix, sGatherAir, sGatherSize;
+GLint sBlurDepth, sBlurSurface, sBlurAir, sBlurSize, sBlurNearFar;
+GLuint sGatherTex[4], sGatherFbo[2];
+int sGatherW, sGatherH;
+bool sGatherTried, sGatherReady;
 GLint pVeil, pVeilBlur, pVeilAspect;
 
 const char* kPostFS = PortShaderText::kPostFrag;
@@ -1979,6 +1988,10 @@ bool Ensure(GLRenderer* pRenderer)
     qVeil = PortShader::Uniform(gl, sPostProgram, "uVeil");
     qVeilBlur = PortShader::Uniform(gl, sPostProgram, "uVeilBlur");
     qVeilAspect = PortShader::Uniform(gl, sPostProgram, "uVeilAspect");
+    qGatherSurface = PortShader::Uniform(gl, sPostProgram, "uGatherSurface");
+    qGatherAir = PortShader::Uniform(gl, sPostProgram, "uGatherAirTex");
+    qGatherDim = PortShader::Uniform(gl, sPostProgram, "uGatherDim");
+    qGatherOn = PortShader::Uniform(gl, sPostProgram, "uGatherOn");
     gl.glGenVertexArrays(1, &sVao);
     sReady = true;
     return true;
@@ -3208,6 +3221,15 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
 }
 } // namespace
 
+namespace
+{
+float EnvStrength(const char* pName, float fallback)
+{
+    const char* pEnv = getenv(pName);
+    return pEnv && *pEnv ? static_cast<float>(atof(pEnv)) : fallback;
+}
+} // namespace
+
 float sPostFocus = 12.0f;
 
 void SetPostFocus(float focusDistance)
@@ -3222,7 +3244,15 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     FillPostValues(sPostFocus, &pv, false);
     if (sTopDownFrame)
     {
-        pv.mDof = pv.mRays = pv.mBlur = pv.mBloom = pv.mGi = 0.0f;
+        pv.mDof = pv.mRays = pv.mBlur = 0.0f;
+    }
+    float gather[kGatherRows][4];
+    if (GatherValues(gather))
+    {
+        pv.mGi = 0.0f; // the gather's own
+        pRows[24][0] = 1.0f + EnvStrength("REG2_3D_GATHERVIEW", 0.0f);
+        pRows[24][1] = static_cast<float>((sWidth + 1) / 2);
+        pRows[24][2] = static_cast<float>((sHeight + 1) / 2);
     }
     // The rows of the PostFrame block in port/3D/vulkan3d/post_frame.glsl, in order.
     pRows[0][0] = pv.mTexelX;
@@ -3289,6 +3319,169 @@ void SetViewVeil(GLint veil, GLint blur, GLint aspect)
     gl.glUniform1f(aspect, sFrameHeight > 0 ? static_cast<float>(sFrameWidth) / static_cast<float>(sFrameHeight) : 1.0f);
 }
 
+// The strengths are read every frame, so the test API's `env` compares them in one process.
+bool GatherValues(float pRows[kGatherRows][4])
+{
+    memset(pRows, 0, sizeof(float) * kGatherRows * 4);
+#if defined(__ANDROID__)
+    const float fallback = 0.0f;
+#else
+    const float fallback = 1.0f;
+#endif
+    if (EnvStrength("REG2_3D_GATHER", fallback) <= 0.0f || !PortLighting::Modern() || !PostEnabled() ||
+        PortShader::LowProfile())
+    {
+        return false;
+    }
+    pRows[0][0] = EnvStrength("REG2_3D_SSAO", 0.75f);
+    pRows[0][1] = EnvStrength("REG2_3D_GI", 0.85f);
+    pRows[0][2] = EnvStrength("REG2_3D_SHAFTS", 2.2f);
+    pRows[0][3] = EnvStrength("REG2_3D_BLOOM", 0.22f * static_cast<float>(PortSettings::Bloom())) * 1.1f;
+    pRows[1][0] = EnvStrength("REG2_3D_LAMPAIR", 7.0f);
+    pRows[1][1] = EnvStrength("REG2_3D_TDFOG", 1.0f);
+    pRows[1][2] = sTopDownFrame ? 1.0f : 0.0f;
+    pRows[1][3] = EnvStrength("REG2_3D_RAYS", 1.0f); // Vulkan's ray queries, where the device has them
+    pRows[2][0] = 1.0f / static_cast<float>(sWidth);
+    pRows[2][1] = 1.0f / static_cast<float>(sHeight);
+    pRows[2][2] = 1.0f / static_cast<float>((sWidth + 1) / 2);
+    pRows[2][3] = 1.0f / static_cast<float>((sHeight + 1) / 2);
+    return true;
+}
+
+namespace
+{
+bool EnsureGather(const GLFuncs& gl)
+{
+    if (!sGatherTried)
+    {
+        sGatherTried = true;
+        std::string text = "uniform vec3 uRight;\nuniform vec3 uUp;\nuniform vec3 uFwd;\nuniform float uTanHalf;\n"
+                           "uniform float uAspect;\nuniform vec2 uNearFar;\n";
+        text += LightingGlsl();
+        // The body's names have to stand in front of it: the pictures come first, then the shared text, then main().
+        std::string frag = PortShaderText::kGatherFrag;
+        const size_t body = frag.find("void main");
+        const std::string gather = PortScene::WithCore(text) + frag.substr(0, body) + PortShaderText::kGather +
+                                   frag.substr(body);
+        const std::string blur = std::string("uniform sampler2D uDepth;\nuniform sampler2D uGatherSurface;\n"
+                                             "uniform sampler2D uGatherAirTex;\n") +
+                                 PortShaderText::kBlur + PortShaderText::kBlurFrag;
+        sGatherProgram = PortShader::Build(gl, sEs, kPresentVS, gather.c_str(), "render3d/gather");
+        sBlurProgram = PortShader::Build(gl, sEs, kPresentVS, blur.c_str(), "render3d/blur");
+        if (sGatherProgram.mOk && sBlurProgram.mOk)
+        {
+            LookUpLight(gl, sGatherProgram, &sGatherLight);
+            sGatherImage = PortShader::Uniform(gl, sGatherProgram, "uImage");
+            sGatherDepth = PortShader::Uniform(gl, sGatherProgram, "uDepth");
+            sGatherMix = PortShader::Uniform(gl, sGatherProgram, "uGatherMix");
+            sGatherAir = PortShader::Uniform(gl, sGatherProgram, "uGatherAir");
+            sGatherSize = PortShader::Uniform(gl, sGatherProgram, "uGatherSize");
+            sBlurDepth = PortShader::Uniform(gl, sBlurProgram, "uDepth");
+            sBlurSurface = PortShader::Uniform(gl, sBlurProgram, "uGatherSurface");
+            sBlurAir = PortShader::Uniform(gl, sBlurProgram, "uGatherAirTex");
+            sBlurSize = PortShader::Uniform(gl, sBlurProgram, "uBlurSize");
+            sBlurNearFar = PortShader::Uniform(gl, sBlurProgram, "uBlurNearFar");
+        }
+        else
+        {
+            fprintf(stderr, "[render3d] no light gather: its shaders did not build\n");
+        }
+    }
+    if (!sGatherProgram.mOk || !sBlurProgram.mOk)
+    {
+        return false;
+    }
+    const int w = (sWidth + 1) / 2, h = (sHeight + 1) / 2;
+    if (sGatherW == w && sGatherH == h)
+    {
+        return sGatherReady;
+    }
+    sGatherW = w;
+    sGatherH = h;
+    if (!sGatherFbo[0])
+    {
+        gl.glGenTextures(4, sGatherTex);
+        gl.glGenFramebuffers(2, sGatherFbo);
+    }
+    sGatherReady = true;
+    for (int i = 0; i < 4; i++)
+    {
+        gl.glBindTexture(GL_TEXTURE_2D, sGatherTex[i]);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, sGatherFbo[i]);
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sGatherTex[2 * i], 0);
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, GL_TEXTURE_2D, sGatherTex[2 * i + 1], 0);
+        const GLenum buffers[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1};
+        gl.glDrawBuffers(2, buffers);
+        sGatherReady = sGatherReady && gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    }
+    if (!sGatherReady)
+    {
+        fprintf(stderr, "[render3d] no light gather: the driver cannot draw into half-float pictures\n");
+    }
+    return sGatherReady;
+}
+
+void BindUnit(const GLFuncs& gl, int unit, GLuint texture)
+{
+    gl.glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+    gl.glBindTexture(GL_TEXTURE_2D, texture);
+    gl.glBindSampler(static_cast<GLuint>(unit), 0);
+}
+
+// The gather and its blur over the finished 3D target. Leaves its two pictures in sGatherTex[2] and [3].
+bool RunGather(const GLFuncs& gl)
+{
+    float rows[kGatherRows][4];
+    if (!GatherValues(rows) || !EnsureGather(gl))
+    {
+        return false;
+    }
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glDepthMask(GL_FALSE);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.glViewport(0, 0, sGatherW, sGatherH);
+    gl.glBindVertexArray(sVao);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sGatherFbo[0]);
+    gl.glUseProgram(sGatherProgram.mId);
+    UploadLight(gl, sGatherLight);
+    // UploadLight points the maps at the units the world pass keeps them on: 1 the sun's box, 7 the near one.
+    BindUnit(gl, 1, ShadowTexture());
+    BindUnit(gl, 7, ShadowNearTexture());
+    BindUnit(gl, 2, sDepthTex);
+    BindUnit(gl, 0, sColourTex);
+    gl.glUniform1i(sGatherImage, 0);
+    gl.glUniform1i(sGatherDepth, 2);
+    gl.glUniform1f(PortShader::Uniform(gl, sGatherProgram, "uFlipY"), 1.0f);
+    gl.glUniform4f(sGatherMix, rows[0][0], rows[0][1], rows[0][2], rows[0][3]);
+    gl.glUniform4f(sGatherAir, rows[1][0], rows[1][1], rows[1][2], rows[1][3]);
+    gl.glUniform4f(sGatherSize, rows[2][0], rows[2][1], rows[2][2], rows[2][3]);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sGatherFbo[1]);
+    gl.glUseProgram(sBlurProgram.mId);
+    BindUnit(gl, 1, sGatherTex[1]);
+    BindUnit(gl, 0, sGatherTex[0]);
+    gl.glUniform1i(sBlurSurface, 0);
+    gl.glUniform1i(sBlurAir, 1);
+    gl.glUniform1i(sBlurDepth, 2);
+    gl.glUniform1f(PortShader::Uniform(gl, sBlurProgram, "uFlipY"), 1.0f);
+    gl.glUniform4f(sBlurSize, rows[2][0], rows[2][1], rows[2][2], rows[2][3]);
+    gl.glUniform2f(sBlurNearFar, 0.05f, 220.0f);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    return true;
+}
+} // namespace
+
 void PostProcess(GLRenderer* pRenderer, float focusDistance)
 {
     sPostActive = false;
@@ -3296,30 +3489,13 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     {
         return;
     }
-    // Turn 568: the top-down 3D frame (the game's 2D picture) runs no post pass: the camera follows the player every
-    // frame there, so the motion blur smeared its sprite cards (cars, bodies) — the same picture the Vulkan top-down
-    // frame already draws without a post pass (vk.mWithPost = !TopDownFrame()). The motion blur's previous camera
-    // still advances, so the first frame back in the 3D view does not blur along the stale one.
-    // Turn 921: from above the pass still runs when a fire is in the picture, for the heat shimmer alone (the 2D
-    // view's own heat haze does not exist here: it masks the flame sprites the 3D pipeline does not draw): every
-    // other effect is zeroed below so the top-down picture stays the one Compose would blit.
+    // From above the camera follows the player every frame, so the motion blur, the depth of field and the radial god
+    // rays stay out of the picture (turn 568: they smeared the sprite cards). Turn 1004: everything else of the pass
+    // runs there as well — the gathered light, the bloom, the edges and the roll-off are the same in both views.
     const bool topDown = TopDownFrame();
     if (topDown)
     {
         AdvancePostCamera();
-        float probe[kPostHeatMax * 4];
-        if (PortHeatHaze::Sources3D(probe, kPostHeatMax) <= 0)
-        {
-            if (getenv("REG2_3D_POSTDBG"))
-            {
-                static int sN;
-                if ((sN++ % 60) == 0)
-                {
-                    fprintf(stderr, "[postdbg] skipped in top-down (%d)\n", sN);
-                }
-            }
-            return;
-        }
     }
     if (getenv("REG2_3D_POSTDBG"))
     {
@@ -3333,13 +3509,17 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     // The post pass draws straight into the game's own target, sampling the 3D target it is not attached to: a
     // second intermediate texture and a composite step after it only added a copy (and a place for a feedback loop).
     pRenderer->FlushPending();
+    const bool gathered = RunGather(gl);
     pRenderer->BindSceneTarget();
     PostValues pv;
     FillPostValues(focusDistance, &pv, true);
     if (topDown)
     {
-        pv.mDof = pv.mRays = pv.mBlur = pv.mBloom = pv.mGi = 0.0f;
-        pv.mFxaa = pv.mTone = 0.0f;
+        pv.mDof = pv.mRays = pv.mBlur = 0.0f;
+    }
+    if (gathered)
+    {
+        pv.mBloom = 0.0f; // the gather's own
     }
     gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
@@ -3355,6 +3535,17 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glActiveTexture(GL_TEXTURE0 + 1);
     gl.glBindTexture(GL_TEXTURE_2D, sDepthTex);
     gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindSampler(1, 0);
+    if (gathered)
+    {
+        BindUnit(gl, 2, sGatherTex[2]);
+        BindUnit(gl, 3, sGatherTex[3]);
+        gl.glActiveTexture(GL_TEXTURE0);
+    }
+    gl.glUniform1i(qGatherSurface, 2);
+    gl.glUniform1i(qGatherAir, 3);
+    gl.glUniform2f(qGatherDim, static_cast<float>(sGatherW), static_cast<float>(sGatherH));
+    gl.glUniform1f(qGatherOn, gathered ? 1.0f + EnvStrength("REG2_3D_GATHERVIEW", 0.0f) : 0.0f);
     gl.glUniform1i(qImage, 0);
     gl.glUniform1i(qDepth, 1);
     gl.glUniform1f(qFlip, -1.0f);
@@ -4010,6 +4201,11 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[11][0] = v.mLightFwd.mX;
     pRows[11][1] = v.mLightFwd.mY;
     pRows[11][2] = v.mLightFwd.mZ;
+    // The three spare floats of the block: the top of the sky's gradient, which the environment reflection needs.
+    const SkyGradient sky = WeatherSky();
+    pRows[11][3] = sky.mTop.mX;
+    pRows[16][3] = sky.mTop.mY;
+    pRows[17][3] = sky.mTop.mZ;
     pRows[12][0] = v.mLightCentre.mX;
     pRows[12][1] = v.mLightCentre.mY;
     pRows[12][2] = v.mLightCentre.mZ;
@@ -4639,7 +4835,9 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     GetPostFrameValues(vk.mPost.mRows);
     // From above the pass is there for FXAA alone, or (turn 921) for the heat shimmer over a fire: row 15.y is the
     // heat source count.
-    vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f || vk.mPost.mRows[15][1] > 0.0f;
+    vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f || vk.mPost.mRows[15][1] > 0.0f ||
+                   vk.mPost.mRows[24][0] > 0.0f;
+    vk.mWithGather = GatherValues(vk.mGather);
     const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
     // Turn 689: the frame render split — the world params, the mirror shot (which carries the frame's shadow passes)
     // and the colour shot — under the same switch as the shots' own lines (every 30th frame).

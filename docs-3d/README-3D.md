@@ -3701,6 +3701,10 @@ and the slanted quad).
 | `REG2_3D_CRANEDBG=1` | log the crane's parts/objects after `REG2_3D_TESTCRANE` spawns them |
 | `REG2_3D_DEFDBG=<id>[,<id>…]` | dump the game's object table (sprite type/base, frames, size in cells) for those object ids |
 | `REG2_3D_SUNCLOUDDBG=1` | turn 901 (was `REG2_3D_FLAREDBG`, turn 896): twice a second `[sunclouddbg] sun uv u v front f | cover c sunCloud s | rays r` — how much of the sun/moon disc the cloud deck leaves visible (`uSunCloud`, the god rays' gate) |
+| `REG2_3D_GATHER=0` | turn 1004: switches the light gather off (`shader/gather.glsl`, `blur.glsl`): the bloom and the Vulkan bounce fall back to the post pass's own. Off by default on Android |
+| `REG2_3D_SSAO`, `REG2_3D_GI`, `REG2_3D_SHAFTS`, `REG2_3D_LAMPAIR`, `REG2_3D_TDFOG`, `REG2_3D_BLOOM` | turn 1004: the gather's strengths: contact occlusion (0.75), bounced light (0.85), sun shafts (2.2), the lamps' glow in the air (7.0), the fog from above (1.0), bloom (from the BLOOM option). Read every frame, so the test API's `env` compares them live |
+| `REG2_3D_RAYS=0` | turn 1004: no hardware ray queries in the Vulkan gather (set before the start: the device is created without the extensions; `env` at run time only switches the pass) |
+| `REG2_3D_GATHERVIEW=<n>` | turn 1004: draws one part of the gather: 1 the bounce, 2 the occlusion, 3 the air's light, 4 what the fog from above leaves |
 | `REG2_3D_FOGSTEPS=<n>` | turn 896: how many layers `SceneFog` walks the ray in (1..8; default 4, 1 on the low profile; `REG2_FOG_STEPS` in `core.glsl`, substituted by `PortScene::WithCore`) — the A/B of the fog's bank detail against the frame time |
 | `REG2_3D_FRAMELOG=<file>` | one line per 3D frame with that frame's own pass timings |
 | `REG2_3D_GODRAYS=<f>` | god-ray strength in the post pass (default 0.55; read every frame since turn 896): a 20-tap (10 on the low profile) radial march from the pixel toward the sun through the bright sky only (the depth mask is the far plane, so a roof, wall or car between sun and pixel leaves its own shaft), interleaved-gradient jitter per pixel, a weight falling toward the pixel end, the knee at Luma 0.74, gain 1.35; scaled by `uSunCloud` so the rays go behind a cloud with the sun's disc |
@@ -7181,7 +7185,7 @@ game's translation unit is compiled as C++ through the prelude); the other three
 - **The rest of P2.2** (the RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the bindings and the options) is the
   section below — turn 487.
 
-### VEHICLE HANDLING: the original's or MODERN (turn 1003)
+### VEHICLE HANDLING: the original's or MODERN (turn 1004)
 
 **CONTROLS > GENERAL > VEHICLE HANDLING** (`kHandling`, registry `port_handling`: 0 ORIGINAL, 1 MODERN; `r2_584`..`r2_586`).
 It acts at once, also in the middle of a drive. In the MODE table it is 0 / 0 / 1: ORIGINAL in CLASSIC and RE-G2, MODERN
@@ -7488,7 +7492,7 @@ tab's root):
   GRAPHICS IMAGE); Android's **TOUCH SCREEN** group stays. Its **MINIMAP** group is the subpage **MINIMAP** (turn 993:
   MINIMAP, MINIMAP SIZE, MINIMAP ZOOM, MINIMAP STYLE, MINIMAP ONLY; SDL builds only).
 - **SOUND** unchanged; **CONTROLS** is the category list (turn 997): **GENERAL** (`kGeneralSettings`: CONTROLS,
-  VEHICLE HANDLING (turn 1003), MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD
+  VEHICLE HANDLING (turn 1004), MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD
   ZONE, STEER CURVE, PEDAL CURVE), **AIMING** (turn 993), **GAMEPAD LAYOUT** and **KEYBINDINGS** (turn 456), then
   BACK set apart.
 

@@ -129,6 +129,9 @@ namespace
     X(PFN_vkCreatePipelineLayout, vkCreatePipelineLayout)  \
     X(PFN_vkDestroyPipelineLayout, vkDestroyPipelineLayout) \
     X(PFN_vkCreateGraphicsPipelines, vkCreateGraphicsPipelines) \
+    X(PFN_vkCreateComputePipelines, vkCreateComputePipelines) \
+    X(PFN_vkCmdDispatch, vkCmdDispatch)                    \
+    X(PFN_vkCmdUpdateBuffer, vkCmdUpdateBuffer)            \
     X(PFN_vkDestroyPipeline, vkDestroyPipeline)            \
     X(PFN_vkCreateQueryPool, vkCreateQueryPool)            \
     X(PFN_vkDestroyQueryPool, vkDestroyQueryPool)          \
@@ -746,6 +749,13 @@ bool CreateHostBuffer(unsigned int bytes, VkBufferUsageFlags usage, VkBuffer* pB
     allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocate.allocationSize = requirements.size;
     allocate.memoryTypeIndex = 0xFFFFFFFFu;
+    VkMemoryAllocateFlagsInfo addressFlags = {};
+    if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)
+    {
+        addressFlags.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+        addressFlags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+        allocate.pNext = &addressFlags;
+    }
     const char* pHostMem = getenv("REG2_3D_VKHOSTMEM");
     const bool sNoPref = pHostMem != nullptr && *pHostMem && atoi(pHostMem) == 0;
     if (!sNoPref && prefer == kHostDeviceLocal)
@@ -840,6 +850,9 @@ void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect
     barrier.subresourceRange.layerCount = 1;
     sVk.vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
+
+#include "vk3d_rays.inl"
+#include "vk3d_gather.inl"
 
 // One sampled RGBA8 texture of the world pass, with its staging buffer (freed after the upload was submitted).
 struct WorldTexture
@@ -1287,7 +1300,15 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
         totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
     // Turn 670: the world's vertices are read by the GPU every frame (tens of MB at a junction): the device-local
     // host-visible memory (the BAR) when the device has it, so the reads do not cross PCIe.
-    if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &sWorldCache.mVertexBuffer,
+    VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+#if defined(REG2_VK_RAYS)
+    if (sRaysAvailable) // turn 1004: the ray scene is built from the same vertices
+    {
+        usage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    }
+#endif
+    if (!CreateHostBuffer(vertexBytes, usage, &sWorldCache.mVertexBuffer,
                           &sWorldCache.mVertexMemory, kHostDeviceLocal))
     {
         Log("world vertex buffer failed");
@@ -1866,19 +1887,69 @@ bool Init()
             }
 #endif
         }
+        // Turn 1004: hardware ray queries for the light gather, where the device has every extension they need (each
+        // extension's own feature is mandatory with it). A device that then refuses is asked again without them.
+        const size_t plainExtensions = enabledExtensions.size();
+        const void* pRayFeatures = nullptr;
+#if defined(REG2_VK_RAYS)
+        VkPhysicalDeviceBufferDeviceAddressFeatures addressFeatures = {};
+        addressFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
+        addressFeatures.bufferDeviceAddress = VK_TRUE;
+        VkPhysicalDeviceAccelerationStructureFeaturesKHR structureFeatures = {};
+        structureFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+        structureFeatures.pNext = &addressFeatures;
+        structureFeatures.accelerationStructure = VK_TRUE;
+        VkPhysicalDeviceRayQueryFeaturesKHR rayFeatures = {};
+        rayFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+        rayFeatures.pNext = &structureFeatures;
+        rayFeatures.rayQuery = VK_TRUE;
+        const char* pRays = getenv("REG2_3D_RAYS");
+        if (!pRays || !*pRays || atoi(pRays) != 0)
+        {
+            unsigned int extCount = 0;
+            sVk.vkEnumerateDeviceExtensionProperties(devices[d], nullptr, &extCount, nullptr);
+            std::vector<VkExtensionProperties> exts(extCount + 1);
+            sVk.vkEnumerateDeviceExtensionProperties(devices[d], nullptr, &extCount, &exts[0]);
+            unsigned int have = 0;
+            for (unsigned int r = 0; r < kRayExtensionCount; r++)
+            {
+                for (unsigned int e = 0; e < extCount; e++)
+                {
+                    have += strcmp(exts[e].extensionName, kRayExtensions[r]) == 0 ? 1u : 0u;
+                }
+            }
+            if (have == kRayExtensionCount)
+            {
+                enabledExtensions.insert(enabledExtensions.end(), kRayExtensions, kRayExtensions + kRayExtensionCount);
+                pRayFeatures = &rayFeatures;
+            }
+        }
+#endif
         VkDeviceCreateInfo deviceInfo = {};
+        deviceInfo.pNext = pRayFeatures;
         deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
         deviceInfo.pEnabledFeatures = &features;
         deviceInfo.enabledExtensionCount = static_cast<unsigned int>(enabledExtensions.size());
         deviceInfo.ppEnabledExtensionNames = enabledExtensions.empty() ? nullptr : &enabledExtensions[0];
-        if (sVk.vkCreateDevice(devices[d], &deviceInfo, nullptr, &sDevice) != VK_SUCCESS)
+        VkResult created = sVk.vkCreateDevice(devices[d], &deviceInfo, nullptr, &sDevice);
+        sRaysAvailable = created == VK_SUCCESS && pRayFeatures;
+        if (created != VK_SUCCESS && pRayFeatures)
+        {
+            deviceInfo.pNext = nullptr;
+            deviceInfo.enabledExtensionCount = static_cast<unsigned int>(plainExtensions);
+            created = sVk.vkCreateDevice(devices[d], &deviceInfo, nullptr, &sDevice);
+        }
+        if (created != VK_SUCCESS)
         {
             sDevice = VK_NULL_HANDLE;
             continue;
         }
         sPhysical = devices[d];
+#if defined(REG2_VK_RAYS)
+        sRaysAvailable = sRaysAvailable && sRayScene.Load();
+#endif
         sQueueFamily = family;
         sExternalMemoryFd = externalMemoryFd;
         sExternalMemoryDmaBuf = externalMemoryDmaBuf && externalMemoryFd;
@@ -2000,6 +2071,10 @@ void Shutdown()
         sVk.vkDeviceWaitIdle(sDevice);
         DestroyShotEntries();
         DestroyReflectTarget();
+#if defined(REG2_VK_RAYS)
+        if (sRaysAvailable) { sRayScene.Destroy(); }
+        sRaysAvailable = false;
+#endif
         DestroyWorldCache();
         DestroyShadowCache();
         DestroyAOCache();
@@ -2465,6 +2540,7 @@ struct WorldObjects
     VkBuffer mPostParamsBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mPostParamsMemory = VK_NULL_HANDLE;
     VkDescriptorSet mPostSet = VK_NULL_HANDLE;
+    GatherPass mGather; // turn 1004: the light gather ahead of the post pass
     // Turn 331: a WorldObjects lives in the shot cache (WorldShotEntry) and is reused by every shot of the same
     // configuration; only its contents change. The host buffers grow (EnsureBuffer) instead of being recreated, the
     // world and shadow tile sets stay allocated under mDescriptorPool and the per-shot model/sprite/caster sets come
@@ -2493,6 +2569,7 @@ struct WorldObjects
             return;
         }
         sVk.vkDeviceWaitIdle(sDevice);
+        mGather.Destroy();
         if (mShotPool)
         {
             sVk.vkDestroyDescriptorPool(sDevice, mShotPool, nullptr);
@@ -4436,7 +4513,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 Log("post depth sampler failed");
                 return false;
             }
-            VkDescriptorSetLayoutBinding postBindings[3] = {};
+            VkDescriptorSetLayoutBinding postBindings[5] = {};
             postBindings[0].binding = 0;
             postBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             postBindings[0].descriptorCount = 1;
@@ -4449,9 +4526,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             postBindings[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             postBindings[2].descriptorCount = 1;
             postBindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+            // Turn 1004: 3 and 4 are the light gather's two pictures, written every shot below.
+            for (uint32_t b = 3; b < 5; b++)
+            {
+                postBindings[b] = postBindings[1];
+                postBindings[b].binding = b;
+            }
             VkDescriptorSetLayoutCreateInfo postSetInfo = {};
             postSetInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-            postSetInfo.bindingCount = 3;
+            postSetInfo.bindingCount = 5;
             postSetInfo.pBindings = postBindings;
             if (sVk.vkCreateDescriptorSetLayout(sDevice, &postSetInfo, nullptr, &o.mPostSetLayout) != VK_SUCCESS)
             {
@@ -4482,7 +4565,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             VkDescriptorPoolSize postPoolSizes[3] = {};
             postPoolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            postPoolSizes[0].descriptorCount = 2;
+            postPoolSizes[0].descriptorCount = 4;
             postPoolSizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             postPoolSizes[1].descriptorCount = 1;
             VkDescriptorPoolCreateInfo postPoolInfo = {};
@@ -4551,6 +4634,34 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 Log("post params upload failed");
                 return false;
             }
+        }
+        // Without a gather the post shader does not read the two (uGatherOn is 0), but they have to name something.
+        const bool gather = params.mWithGather && o.mGather.Ensure(width, height);
+        VkDescriptorImageInfo gatherInfo[2] = {
+            {o.mPostDepthSampler, o.mColourView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+            {o.mPostDepthSampler, o.mColourView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+        VkWriteDescriptorSet gatherWrites[2] = {};
+        for (int i = 0; i < 2; i++)
+        {
+            if (gather)
+            {
+                gatherInfo[i].imageView = o.mGather.mView[2 + i];
+                gatherInfo[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+            }
+            gatherWrites[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            gatherWrites[i].dstSet = o.mPostSet;
+            gatherWrites[i].dstBinding = static_cast<uint32_t>(3 + i);
+            gatherWrites[i].descriptorCount = 1;
+            gatherWrites[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            gatherWrites[i].pImageInfo = &gatherInfo[i];
+        }
+        sVk.vkUpdateDescriptorSets(sDevice, 2, gatherWrites, 0, nullptr);
+        if (params.mWithGather && !gather)
+        {
+            // The post block was uploaded with the gather on: this device draws without it.
+            PostParams plain = params.mPost;
+            plain.mRows[24][0] = 0.0f;
+            UploadBuffer(o.mPostParamsBuffer, o.mPostParamsMemory, plain.mRows, sizeof(plain.mRows));
         }
     }
     if (!reuse)
@@ -6871,14 +6982,41 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         // V4: the post pass samples the colour image the world pass just wrote and the scene depth (turn 339: the
         // R32_SFLOAT colour attachment, which the render pass already left in SHADER_READ_ONLY), and writes the
         // finished picture into its own target.
+        const VkPipelineStageFlags readers =
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         CmdTransition(o.mCommands, o.mColour, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, readers,
                       VK_ACCESS_SHADER_READ_BIT);
         CmdTransition(o.mCommands, o.mSceneDepth, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+                      readers, VK_ACCESS_SHADER_READ_BIT);
+        if (params.mWithGather && o.mGather.Ready())
+        {
+            GatherPass::Inputs in;
+            in.mFrame = {o.mFrameBuffer, 0, VK_WHOLE_SIZE};
+            in.mDyn = {o.mDynBuffer, 0, VK_WHOLE_SIZE};
+            in.mLamps = {o.mLampBuffer, 0, VK_WHOLE_SIZE};
+            in.mColour = {o.mPostColourSampler, o.mColourView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            in.mDepth = {o.mPostDepthSampler, o.mSceneDepthView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            in.mFar = {o.mShadowSampler, o.mFarView ? o.mFarView : o.mDummy.mView,
+                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            in.mNear = {o.mShadowSampler, o.mNearView ? o.mNearView : o.mDummy.mView,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            bool rays = false;
+#if defined(REG2_VK_RAYS)
+            if (o.mGather.mPipeline[2] && params.mGather[0][0] + params.mGather[0][1] > 0.0f &&
+                params.mGather[1][3] > 0.0f &&
+                sRayScene.Ensure(o.mCommands, o.mVertexBuffer, sWorldBatches.mBatches, sWorldBatches.mFirst))
+            {
+                rays = true;
+                in.mScene = sRayScene.mTop;
+            }
+#endif
+            o.mGather.Write(in, o.mPostDepthSampler);
+            o.mGather.Record(o.mCommands, params.mGather, rays);
+        }
         VkClearValue postClear = {};
         VkRenderPassBeginInfo postBegin = {};
         postBegin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;

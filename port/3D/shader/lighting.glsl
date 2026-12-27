@@ -361,7 +361,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
       float gloss = clamp((shininess - 8.0) / 88.0, 0.0, 1.0);
       float ndvEnv = clamp(dot(n, viewDir), 0.0, 1.0);
       float fresEnv = 0.04 + 0.96 * pow(1.0 - ndvEnv, 5.0);
-      vec3 env = textureLod(uEnvCube, reflect(-viewDir, n), (1.0 - gloss) * 4.5).rgb;
+      vec3 env = SceneEnv(reflect(-viewDir, n), (1.0 - gloss) * 4.5);
       colour += env * (fresEnv * (0.25 + 0.75 * gloss) * strength * 0.75);
     }
   }

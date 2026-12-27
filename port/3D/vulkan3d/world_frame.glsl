@@ -16,13 +16,13 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
     vec4 mModernSoftCloud;       // x modern, y shadowSoft, z cloud clock, w cloud cover
     vec4 mLightRightExtent;      // xyz sun light right, w light extent
     vec4 mLightUpTexel;          // xyz sun light up, w sun shadow texel
-    vec4 mLightFwdPad;           // xyz sun light forward, w unused
+    vec4 mLightFwdPad;           // xyz sun light forward, w the sky's top colour, red (uSkyTop)
     vec4 mLightCentreNearExtent; // xyz sun light centre, w near cascade extent
     vec4 mLightDepthNearDepth;   // xy sun depth range, zw near cascade depth range
     vec4 mNearFlags;             // x near shadow texel, y reflection clip on, z clip z, w reflection on
     vec4 mLampPosPass;           // xyz lamp position, w lamp pass flag
-    vec4 mLampRightPad;          // xyz lamp right, w unused
-    vec4 mLampUpPad;             // xyz lamp up, w unused
+    vec4 mLampRightPad;          // xyz lamp right, w the sky's top colour, green
+    vec4 mLampUpPad;             // xyz lamp up, w the sky's top colour, blue
     vec4 mLampFwdShadow;         // xyz lamp forward, w lamp shadow texel
     vec4 mLampNearFarTan;        // x lamp near, y lamp far, z lamp tan, w unused
     vec4 mScreenTime;            // xy screen size, z water time, w wetness (uWet)
@@ -52,6 +52,7 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
 #define uAmbientGround (wf.mAmbientGroundPad.xyz)
 #define uNight (wf.mAmbientNight.w)
 #define uSkyColour (wf.mSkyFog.xyz)
+#define uSkyTop (vec3(wf.mLightFwdPad.w, wf.mLampRightPad.w, wf.mLampUpPad.w))
 #define uFogDensity (wf.mSkyFog.w)
 #define uModern (wf.mModernSoftCloud.x)
 #define uShadowSoft (wf.mModernSoftCloud.y)

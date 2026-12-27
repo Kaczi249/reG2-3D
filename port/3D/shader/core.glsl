@@ -1,3 +1,7 @@
+// The pixel being shaded: a compute shader (vulkan3d/gather.comp.glsl) has no gl_FragCoord and names its own.
+#ifndef REG2_FRAGCOORD
+#define REG2_FRAGCOORD gl_FragCoord
+#endif
 #ifndef REG2_VK_UNIFORMS
 // The uniforms every pass that includes the core must have (the 3D pass's LIGHTING block and the top-down scene
 // shader both feed them): where the eye is, the sun's direction and its colour-scaled strength, the level's
@@ -76,8 +80,26 @@ uniform float uVkLook;
 // own fragment source (world3d.cpp kFS / vulkan3d/world.frag.glsl) before this file is inserted. The water uses
 // it for the sky reflection (SceneWater), the world's glossy surfaces for their sheen (Shade in lighting.glsl);
 // the models, the sprites and the top-down view keep the analytic sky reflection.
-#if defined(REG2_GL_ENV) || defined(REG2_GL_ENV_CUBE) || defined(REG2_VK_ENV)
+// Turn 1004: SceneEnv(direction, mip) is how a surface asks for it. OpenGL reads the cube; Vulkan evaluates the very
+// formula the cube is filled with (scene_shader.cpp EnvCubePixels) per pixel, so it needs no texture and no upload when
+// the light moves. Without either the Vulkan streets had a flat, too bright sky lying in every puddle.
+#if defined(REG2_GL_ENV) || defined(REG2_GL_ENV_CUBE)
 #define REG2_ENV_CUBE 1
+#define SceneEnv(dir, lod) textureLod(uEnvCube, dir, lod).rgb
+#elif defined(REG2_VK_ENV)
+#define REG2_ENV_CUBE 1
+vec3 SceneEnv(vec3 d, float lod)
+{
+  vec3 sky = mix(uSkyColour, uSkyTop, pow(max(d.z, 0.0), 0.60));
+  float sd = max(dot(d, uSunDir), 0.0);
+  // The mip chain's blur: a rough surface sees the disc spread wide and dim.
+  float tight = exp2(-1.4 * lod);
+  sky += uSunColour * (uSunStrength * 1.6 *
+                       (pow(sd, 220.0 * tight + 4.0) * 0.85 * tight + pow(sd, 18.0) * 0.14 + pow(sd, 4.0) * 0.030));
+  sky *= 1.0 - 0.22 * clamp(uCloudCover, 0.0, 1.0);
+  vec3 ground = uAmbientLight * (uAmbientGround * 0.55 + 0.10);
+  return clamp(mix(ground, sky, smoothstep(-0.22, 0.0, d.z)), 0.0, 1.0);
+}
 #endif
 // The per-tile specular map (uTileSpec, R strength, G gloss, B sky reflection weight): the world program's own.
 // Turn 859: the GL world program takes the two through REG2_GL_ENV_CUBE / REG2_GL_TILE_SPEC, so REG2_3D_ENVCUBE=0
@@ -170,7 +192,7 @@ vec3 SceneMirrorReflection(vec3 skyRefl, vec2 warp)
   {
     return skyRefl;
   }
-  vec2 suv = gl_FragCoord.xy / max(uScreenSize, vec2(1.0));
+  vec2 suv = REG2_FRAGCOORD.xy / max(uScreenSize, vec2(1.0));
   vec2 uvR = clamp(suv + warp, vec2(0.002), vec2(0.998));
   // A small blur along the screen axes: a rippled surface softens the mirror instead of giving a sharp
   // pixel-perfect copy, and the refraction of the waves reads as moving blur instead of noise. Turn 574: the
@@ -195,6 +217,48 @@ vec3 SceneMirrorReflection(vec3 skyRefl, vec2 warp)
 vec3 SceneBentNormal(vec3 normal, vec3 viewDir)
 {
   return normalize(normal - viewDir * min(dot(normal, viewDir) - 0.01, 0.0));
+}
+
+// The rings of the falling rain (turn 574; its own function since turn 1004, when the puddles took them too): how the
+// normal tilts at `p` (world cells) and how bright the rims are. Without rain the loop is skipped entirely.
+vec2 SceneRainRings(vec2 p, float time, out float ringLight)
+{
+  ringLight = 0.0;
+  vec2 ringN = vec2(0.0);
+  float rain = smoothstep(0.05, 0.85, uRain * 1.4); // as the streets' wetness follows it (UpdateWeather)
+  if (rain > 0.001)
+  {
+    const float slot = 0.62; // cells per ring slot: a drop lands in every slot every second or so
+    vec2 rp = p / slot;
+    vec2 ri = floor(rp);
+    for (int j = -1; j <= 1; j++)
+    {
+      for (int i = -1; i <= 1; i++)
+      {
+        vec2 id = ri + vec2(float(i), float(j));
+        vec2 h = SceneWaterHash(id);
+        float period = 0.85 + 0.75 * h.x;          // seconds from one drop in this slot to the next
+        float life = period * (0.45 + 0.20 * h.y); // the ring's own lifetime inside that period
+        float age = fract(time / period + h.y) * period;
+        if (age < life)
+        {
+          vec2 c = id + 0.25 + 0.50 * fract(h.yx * vec2(7.31, 3.17) + vec2(0.13, 0.57));
+          vec2 d = rp - c;
+          float r = length(d);
+          float u = age / life;
+          // One crest inside a trough (cos over the radius, fading with the envelope): two rings walking outward
+          // as the radius opens.
+          float q = (r - u * 0.36) / (0.05 + 0.06 * u);
+          float env = exp(-q * q * 0.75) * (1.0 - u) * (1.0 - u);
+          ringN += (r > 1e-4 ? d / r : vec2(0.0)) * (-sin(q * 3.1) * env);
+          ringLight += max(cos(q * 3.1), 0.0) * env;
+        }
+      }
+    }
+    ringN *= 1.45 * rain;
+    ringLight *= rain * 1.6;
+  }
+  return ringN;
 }
 
 // Water (turn 831): the tile's own art stays, three slow crossing swells and four warped layers of the isotropic
@@ -244,41 +308,9 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   // Rain rings (turn 574): the falling rain (uRain) raises a grid of expanding rings where the drops land — each
   // slot has its own drop period and lifetime, the ring opens, widens and fades, and its rim tilts the normal so the
   // sky reflection, the mirror and the sun glint bend round it. Without rain the loop is skipped entirely.
-  float ringLight = 0.0;
-  float rain = smoothstep(0.05, 0.85, uRain * 1.4); // as the streets' wetness follows it (UpdateWeather)
-  if (rain > 0.001)
-  {
-    const float slot = 0.62; // cells per ring slot: a drop lands in every slot every second or so
-    vec2 rp = p / slot;
-    vec2 ri = floor(rp);
-    vec2 ringN = vec2(0.0);
-    for (int j = -1; j <= 1; j++)
-    {
-      for (int i = -1; i <= 1; i++)
-      {
-        vec2 id = ri + vec2(float(i), float(j));
-        vec2 h = SceneWaterHash(id);
-        float period = 0.85 + 0.75 * h.x;          // seconds from one drop in this slot to the next
-        float life = period * (0.45 + 0.20 * h.y); // the ring's own lifetime inside that period
-        float age = fract(time / period + h.y) * period;
-        if (age < life)
-        {
-          vec2 c = id + 0.25 + 0.50 * fract(h.yx * vec2(7.31, 3.17) + vec2(0.13, 0.57));
-          vec2 d = rp - c;
-          float r = length(d);
-          float u = age / life;
-          // One crest inside a trough (cos over the radius, fading with the envelope): two rings walking outward
-          // as the radius opens.
-          float q = (r - u * 0.36) / (0.05 + 0.06 * u);
-          float env = exp(-q * q * 0.75) * (1.0 - u) * (1.0 - u);
-          ringN += (r > 1e-4 ? d / r : vec2(0.0)) * (-sin(q * 3.1) * env);
-          ringLight += max(cos(q * 3.1), 0.0) * env;
-        }
-      }
-    }
-    outNormal = normalize(outNormal + vec3(ringN * (1.45 * rain), 0.0));
-    ringLight *= rain * 1.6;
-  }
+  float ringLight;
+  vec2 ringN = SceneRainRings(p, time, ringLight);
+  outNormal = normalize(outNormal + vec3(ringN, 0.0));
   // Crest height from the same noise layers plus the slow swell: organic patches rather than stripe fronts.
   float hn = clamp((w1.a + w2.a * 0.8 + w3.a * 0.6 + w4.a * 0.4) / 2.8 * 2.0 - 1.0 + hs / 0.16, -1.0, 1.0);
   float crest = hn * 0.5 + 0.5;
@@ -327,7 +359,7 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   if (uReflectionOn < 0.5) { fres = max(fres, 0.30); }
   vec3 refl = reflect(-viewW, outNormal);
 #if defined(REG2_ENV_CUBE)
-  vec3 skyRefl = textureLod(uEnvCube, refl, 0.6 + 2.2 * (1.0 - crest) + 1.2 * foam).rgb;
+  vec3 skyRefl = SceneEnv(refl, 0.6 + 2.2 * (1.0 - crest) + 1.2 * foam);
   if (uReflectionOn < 0.5)
   {
     // Seen from straight above (the top-down view: no mirror) the cube's zenith is a dull colour and the ripples
@@ -410,6 +442,9 @@ vec3 SceneFog(vec3 colour, vec3 world)
   const float kFogShare = 0.55; // the density's share in that layer; the rest is uniform haze
   // The banks read only once there is fog: the clear sky's haze stays smooth.
   float thick = clamp(uFogDensity * 50.0, 0.0, 1.0);
+  // Turn 1004: in clear weather the banks were a tenth of a haze nobody can see, for 64 hashes a pixel. They come in
+  // with the fog itself.
+  float banks = thick * smoothstep(0.16, 0.34, thick);
   // The light the air scatters: the sky's horizon carried a little of the surface's own colour, and the sun's
   // forward lobes (the haze glows towards the sun and the far end of a street fades into lit air). One colour for
   // the whole ray — the phase depends on the view direction, which a straight ray keeps.
@@ -430,11 +465,11 @@ vec3 SceneFog(vec3 colour, vec3 world)
       float t = kFogStart + stepLen * (float(i) + 0.5);
       vec3 p = uEye + dir * t;
       float dens = (1.0 - kFogShare) + kFogShare * min(exp(-kFogFall * max(p.z - kFogBase, 0.0)), 1.5);
-      if (thick > 0.01)
+      if (banks > 0.0)
       {
         vec3 q = p * vec3(0.30, 0.60, 0.30) + vec3(uCloudTime * 0.42, uCloudTime * 0.15, 0.0);
         float n = SceneFogNoise(q) * 0.62 + SceneFogNoise(q * 2.3 + vec3(11.0, 3.0, 7.0)) * 0.38;
-        dens *= mix(1.0, 0.30 + 1.70 * n, thick);
+        dens *= mix(1.0, 0.30 + 1.70 * n, banks);
       }
       float dtau = uFogDensity * dens * stepLen;
       tau += dtau;
@@ -507,7 +542,7 @@ const vec2 kVogelDisk[REG2_PCF_TAPS] = vec2[REG2_PCF_TAPS](
 #endif
 float ShadowIgn()
 {
-  return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  return fract(52.9829189 * fract(dot(REG2_FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 }
 float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl, float extent, vec2 depthRange,
                  float texel, float widen, out float edge)
@@ -733,7 +768,8 @@ float SceneSunTerm(vec3 n, vec3 world, out float ndl, out float shadow)
   if (ndl > 0.0 && uShadowTexel > 0.0) { shadow = SceneShadow(world, n, ndl); }
 // A cloud between the sun and this point dims the direct light (the ambient key stays: the sky, not the sun,
 // is what a cloud leaves).
-  if (ndl > 0.0) { shadow *= SceneCloudShadow(world, uSunDir, uCloudTime); }
+  // Turn 1004: nine noise reads, so only where the sun still reaches.
+  if (ndl > 0.0 && shadow > 0.004) { shadow *= SceneCloudShadow(world, uSunDir, uCloudTime); }
 // The sun's own elevation divides out: without it the same road was half as bright at 18:00 as at noon.
   float facing = ndl / max(uSunDir.z, 0.02);
   float shape = uShadeLo + (1.0 - uShadeLo) * clamp(facing * shadow, 0.0, 1.2);

@@ -83,6 +83,9 @@ struct WorldParams
     // read that back instead of the raw colour image (the `vkpost` command).
     bool mWithPost;
     PostParams mPost;
+    // Turn 1004: the light gather ahead of the post pass (vk3d_gather.inl) and its rows (PortPass3D::GatherValues).
+    bool mWithGather;
+    float mGather[PortPass3D::kGatherRows][4];
     // Turn 321: the finished picture goes into the shared frame (SharedFrameFor) instead of the readback buffer — the
     // GL composite imports its file descriptor as a texture. Ignored when the device cannot export one or when a PNG
     // was asked for.

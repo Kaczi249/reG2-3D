@@ -1558,7 +1558,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Problem.** The user uses the system's JDK, but the script always took `build/tools/jdk21`.
 - **Fix.** `find_jdk`: `$JAVA_HOME`, then the system's `javac` 17 or newer, then `build/tools/jdk21`. `tools/android/android-sign.sh` picks its `keytool` the same way (checked with a throwaway key); the bundled JDK is deleted from this machine.
 
-## Turn 1003 — VEHICLE HANDLING: a second, MODERN handling beside the original one, switched in the menu
+## Turn 1004 — VEHICLE HANDLING: a second, MODERN handling beside the original one, switched in the menu
 
 - **Date:** 2026-12-27
 - **Area:** input
@@ -1567,3 +1567,22 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Problem.** The user: "Zaimplementuj nowy odzielny system i handling sterowania pojazdami, ale musi zostać też orygilany, ustaw tez przęłacznik w menu do zmiany".
 - **Fix.** `PortDriving::Step` drives the player's car in place of the original's four calls when the option is MODERN; the original's code is the `else`, unedited. A two-axle model with a grip limit per axle, solved in turns (6 passes a step), from the car's own `nyc.gci` numbers. Three things the measurements changed: the first grip and engine numbers were too fast and too wide for the city; backwards the steered wheels trail and the car span round (the lock is held to 60 % of the grip there); the original's dead zone in `IntegrateAndClampVelocities` swallowed a tank's first step every time, so it never pulled away (MODERN integrates without it).
 - **Measured.** Cells and 1/30 s steps, ORIGINAL → MODERN. Speed after 3 s of gas: Romero 0.142 → 0.189, Wellard 0.329 → 0.303, Cop Car 0.243 → 0.366, Bus 0.121 → 0.191, Fire Truck 0.170 → 0.209, Tank 0.100 → 0.100 (runs of 56-92 steps, so not the top speeds). Full lock under gas, radius: Romero 1.21 → 1.44 (its speed 0.078 → 0.175), Wellard 1.16 → 3.28 (0.119 → 0.298), Cop Car 1.08 → 5.28 (0.104 → 0.366): the original sheds the speed by itself, MODERN has to be braked for a corner. 0.7 s of handbrake and lock, then gas: Romero 35° → 105°, Wellard 49° → 127°, Cop Car 67° → 131°.
+
+## Turn 1004 — one light gather for OpenGL and Vulkan, both views; puddles, cheaper fog, Vulkan ray queries
+
+- **Area:** shaders, lighting, weather, Vulkan
+- **Gather:** a half-size pass before the post pass, from one source in both renderers and both views: contact
+  occlusion, bounced light, sun shafts through the shadow maps, the lamps' glow in haze and rain (a closed integral, no
+  march), the street fog seen from above, bloom. A 4x4 depth-aware blur and a depth-aware upsample follow. The post pass
+  now always runs from above too (edges, roll-off, gather), without depth of field, motion blur and radial rays.
+- **Bounce:** it multiplies the surface (`post.frag.glsl`). Added on top, it washed the dark parts out of the textures
+  and left a halo, as turn 682's bounce did.
+- **Vulkan only:** compute with more samples, and hardware ray queries where the device has them (VULKAN-3D.md).
+- **Wet streets:** pools with a shoreline out of two noise octaves instead of the sine pattern, the water's rain rings
+  on them (`SceneRainRings`), visible from above. Vulkan reflects the same sky as OpenGL (`SceneEnv`).
+- **Cheaper:** the fog's bank noise runs only when there is fog (it cost 64 hashes a pixel in clear weather), and the
+  cloud shadow only where the sun still reaches.
+- **Measured** (RX 9070 XT, 2560x1440, day, GPU time, the renderers' other work unchanged): the world pass about
+  0.1-0.4 ms faster, the gather about 0.5 ms, the rays 0.2-0.35 ms more. The card changes clocks between runs, so
+  compare inside one process (`env`), not across two.
+- **Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer (not installed here).
