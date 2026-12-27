@@ -224,12 +224,13 @@ TWO_HAND_AIM = ((0.216, 0.733, 0.182, 2.661, -1.226, 0.812), (1.006, -1.271, 0.5
 # Turn 803: the two-handed gun at rest (the player's, not aiming) — lowered to the right thigh, the left arm free
 # (TWO_HAND_REST's left row is unused: the left arm takes the free arm's pose). models3d_draw.cpp kTwoHandRest.
 TWO_HAND_REST = ((0.000, 0.140, 0.120, 0.320, 0.000, 0.000), (0.000, 0.000, 0.000, 0.160, 0.000, 0.000))
-# Turn 803: per weapon type (weapon_type 0..10): {restSwing, runFold, aimSway} — how the weapon arm swings with the
-# step at rest, how far a run tucks it up, and the vertical give of the aimed gun (models3d_draw.cpp
-# kWeaponMotion).
-WEAPON_MOTION = ((0.45, 0.30, 0.030), (0.34, 0.36, 0.026), (0.16, 0.22, 0.016), (0.45, 0.30, 0.030),
-                 (0.55, 0.20, 0.030), (0.55, 0.20, 0.030), (0.24, 0.28, 0.020), (0.55, 0.30, 0.030),
-                 (0.22, 0.26, 0.018), (0.30, 0.32, 0.024), (0.42, 0.30, 0.030))
+# Turn 803: per weapon type (weapon_type 0..10): {restSwing, runFold, aimSway, runLift} — how the weapon arm swings
+# with the step at rest, how far a run tucks it up, the vertical give of the aimed gun and how far the run lifts the
+# carried gun's muzzle off the road (models3d_draw.cpp kWeaponMotion; turn 979 added runLift).
+WEAPON_MOTION = ((0.45, 0.30, 0.030, 0.36), (0.34, 0.36, 0.026, 0.44), (0.16, 0.22, 0.016, 0.30),
+                 (0.45, 0.30, 0.030, 0.36), (0.55, 0.20, 0.030, 0.16), (0.55, 0.20, 0.030, 0.16),
+                 (0.24, 0.28, 0.020, 0.42), (0.55, 0.30, 0.030, 0.22), (0.22, 0.26, 0.018, 0.44),
+                 (0.30, 0.32, 0.024, 0.42), (0.42, 0.30, 0.030, 0.36))
 
 # The cigarette drag (models3d_draw.cpp JointPose, the smoke branches): the right arm's pose with the cigarette at
 # the lips — {twist, roll, lean, elbow, wrist, wrist_yaw}, the same layout as the two-hand hold — solved so the tip
@@ -329,7 +330,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     look_yaw = -max(-1.2, min(1.2, look))
     # Turn 803: the weapon's own walk and run character, the rest hold of the carried gun, the swing of a step, and
     # the give of an aimed gun.
-    rest_swing, run_fold, aim_sway = WEAPON_MOTION[max(0, min(10, int(weapon_type)))]
+    rest_swing, run_fold, aim_sway, run_lift = WEAPON_MOTION[max(0, min(10, int(weapon_type)))]
     rest_hold = rest * (1.0 - attack)
 
     def two_hand(arm, k):
@@ -337,11 +338,17 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             (TWO_HAND_REST[arm][k] - TWO_HAND_CARRY[arm][k]) * rest_hold
 
     step_swing = 0.40 * amp * (1.0 + 0.55 * run) * arm_stride
-    rest_step = rest_hold * rest_swing * step_swing * (1.0 - 0.50 * run)
+    # Turn 979: the carried gun's arm swings with the stride in a run as well as in a walk (the run used to cut its
+    # swing in half, so the gun arm hung frozen on the chest while the legs and the free arm ran).
+    rest_step = rest_hold * rest_swing * step_swing * (1.0 - 0.10 * run)
     aim_give = gun_aim * aim_sway * amp * math.sin(leg + math.pi)
     # Turn 803: the elbow lifts the lowered gun to the hip with the run and the step, and the wrist tips it back the
     # same amount — the carried gun keeps pointing at the road.
     rest_tuck = rest_hold * (run_fold * run + 0.35 * elbow)
+    # Turn 979: ... and in a run the muzzle comes up off the road (run_lift: a runner does not carry his pistol aimed
+    # at his own feet), with the elbow giving a little with each step (rest_bob: the hand rides the stride's bounce).
+    rest_lift = rest_hold * run_lift * run
+    rest_bob = rest_hold * 0.10 * amp * (1.0 + 0.5 * run) * max(0.0, math.sin(leg + math.pi + 1.15))
     stance = gun_aim * (1.0 - 0.55 * amp)
     swing += (0.10 if left else -0.14) * stance
     knee += 0.11 * stance
@@ -434,9 +441,12 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         if weapon > 0.0 and throwable < 0.5:
             # The gun and both arms ride on the chest, and the chest leans into a run and into the aim; the
             # shoulders take that lean back out so the barrel keeps one pitch. The step's own sway is cut as the
-            # sights come up: a steady aim, a loose carry.
+            # sights come up: a steady aim, a loose carry. Turn 979: the carry's sway grows with the run (both
+            # shoulder joints turn together, so the two hands stay on the gun) — the carried gun gave nothing with
+            # the steps and read as frozen on a running body.
             return twist_roll_lean(0.0, 0.0, 0.09 * amp + 0.45 * run + 0.11 * attack +
-                                   0.03 * amp * math.sin(leg + math.pi) * (1.0 - 0.6 * gun_aim))
+                                   (0.03 * amp + 0.055 * run * amp) * math.sin(leg + math.pi) *
+                                   (1.0 - 0.6 * gun_aim))
         roll = arm_swing * 0.15
         return twist_roll_lean(0.0, roll if left else -roll, 0.06 * amp * max(0.0, arm_stride) + 0.012 * still * breathe)
     if "ForeArm" in name:
@@ -448,12 +458,12 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
                     free_fold = 0.16 + 0.20 * amp + elbow + 0.55 * run + 0.10 * attack
                     fold = free_fold + (fold - free_fold) * (1.0 - rest_hold)
                 elif not left:
-                    fold += rest_tuck
+                    fold += rest_tuck + rest_bob
                 return rot_x(fold)
             if left and paired < 0.5:
                 return rot_x(0.16 + 0.20 * amp + elbow + 0.55 * run + 0.10 * attack)
             return rot_x(0.62 - 0.30 * rest_hold + 0.45 * attack + 0.22 * rc +
-                         0.10 * amp * (1.0 - attack) + 0.015 * still * breathe * rest_hold + rest_tuck)
+                         0.10 * amp * (1.0 - attack) + 0.015 * still * breathe * rest_hold + rest_tuck + rest_bob)
         if throwable > 0.5:
             if left:
                 if punch >= 0.0:
@@ -498,11 +508,15 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             return rot_x(0.10 + 0.20 * p_ext)
         if weapon > 0.0 and throwable < 0.5 and two_handed > 0.5:
             arm = 1 if left else 0
-            return twist_roll_lean(0.0, two_hand(arm, 5), two_hand(arm, 4) - (0.0 if left else rest_tuck))
+            # Turn 979: the wrist takes back the elbow's tuck less the run's muzzle lift (rest_lift) and half the
+            # step's bob (rest_bob), so the carried gun points forward-down instead of at the road and rides the step.
+            return twist_roll_lean(0.0, two_hand(arm, 5),
+                                   two_hand(arm, 4) - (0.0 if left else rest_tuck + 0.5 * rest_bob - rest_lift))
         # The wrist follows the forearm with a lag so the hand does not look welded on; holding a sight on a target
         # the wrist is what steadies the gun, so the lag goes out as the aim comes up. Turn 803: at rest the wrist
-        # also takes back the elbow's tuck.
-        return rot_x(0.10 * amp * max(0.0, math.sin(leg + math.pi + 0.2)) * (1.0 - gun_aim) - rest_tuck)
+        # also takes back the elbow's tuck; turn 979 adds the run's muzzle lift and the step's bob.
+        return rot_x(0.10 * amp * max(0.0, math.sin(leg + math.pi + 0.2)) * (1.0 - gun_aim) - rest_tuck -
+                     0.5 * rest_bob + rest_lift)
     if "Pelvis" in name:
         yaw = 0.10 * amp * stride
         if punch >= 0.0 and throwable < 0.5:

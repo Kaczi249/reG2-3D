@@ -6827,6 +6827,29 @@ bool IsFlameStreamSprite(Sprite* pSprite)
     return frame >= 73 && frame <= 88;
 }
 
+// The shooter of a flame stream puff: EmitFlameStreamSegment (ParticleManager.cpp) stores the shooter's sprite in
+// Particle_4C::mpSprite — a ped or a car — while the puff's own sprite is mpOwnSprite. The 3D view needs the shooter
+// to lay the stream on the weapon it is fired from (turn 979).
+Sprite* FlameStreamShooter(Sprite* pParticleSprite)
+{
+    if (!pParticleSprite || !gParticle_4C_Pool)
+    {
+        return nullptr;
+    }
+    for (Particle_4C* pPart = gParticle_4C_Pool->GetFirstUsed(); pPart; pPart = pPart->mpNext)
+    {
+        if (pPart->mpOwnSprite == pParticleSprite)
+        {
+            return pPart->mpSprite;
+        }
+    }
+    return nullptr;
+}
+
+// Where EmitFlameStreamSegment launches a ped's puff: kFpPoint02 + kFpPoint1 ahead of his sprite (0.02 + 0.1 cells
+// of the game's Fix16) and kFpPoint03 to the side. The stream is laid on the weapon by taking that lead back out.
+const float kFlameStreamLead = 0.12f;
+
 // The game's own particle sprites the 3D view replaces with the port's effect quads: the water cannon's jet and
 // splash (code_obj2 frames 111..126 and 132..145) and the explosion / flame bursts (20..36, 56..72, 147..163, 37..40,
 // 96). Frames 197..204 are the muzzle flash (Particle_4C state 40/41): placeholder squares the top-down view draws at
@@ -8015,7 +8038,61 @@ bool HideSprite(void* pSprite)
     {
         const float h = ToF(p->mpVisualShape->mHeight);
         const float w = h * 0.45f;
-        PortModels3DDraw::AddFlame(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), w, h * 0.62f,
+        const float hh = h * 0.62f;
+        float flameX = ToF(p->mXy.x);
+        float flameY = ToF(p->mXy.y);
+        float flameZ = SpriteZ(p);
+        // Turn 979: the game launches a ped's puffs 0.12 cells ahead of its sprite and lets them fly on (0.1 a tick,
+        // fifteen of them), so the top-down picture does not cover the shooter. In 3D that drew a wall of fire on
+        // the road in front of a body whose flamethrower was in his hands. The stream is laid on the weapon: its
+        // first puff at the muzzle, every puff kept at its own distance ahead of that along the barrel's direction
+        // (PedMuzzleRay: the hand joint's barrel axis, so the jet follows the gun wherever the pose points it), the
+        // puff's card centred on the muzzle's height. A car's flamethrower and a body without a gun model keep the
+        // game's own place.
+        bool flameOnGun = false;
+        if (Sprite* pShooter = FlameStreamShooter(p))
+        {
+            float muzzle[3];
+            float barrel[3];
+            if (PortModels3DDraw::PedMuzzleRay(pShooter, muzzle, barrel))
+            {
+                const float shA = ToF(pShooter->mRotation.rValue) * kAng16ToRadians;
+                const float fwdX = sinf(shA), fwdY = cosf(shA);   // Ang16's polar: forward and the body's right
+                const float rgtX = cosf(shA), rgtY = -sinf(shA);
+                const float ox = flameX - ToF(pShooter->mXy.x);
+                const float oy = flameY - ToF(pShooter->mXy.y);
+                const float along = ox * fwdX + oy * fwdY - kFlameStreamLead;
+                const float side = ox * rgtX + oy * rgtY;
+                flameX = muzzle[0] + barrel[0] * along + barrel[1] * side;
+                flameY = muzzle[1] + barrel[1] * along - barrel[0] * side;
+                // AddFlame stands a card's bottom on the height it is given: half the card below the muzzle puts the
+                // jet on the barrel's line, and the clamp keeps the lowest card's foot off the road.
+                flameZ = fmaxf(muzzle[2] - hh * 0.5f, SpriteZ(p) + 0.02f);
+                flameOnGun = true;
+                if (getenv("REG2_3D_FLAMEDBG"))
+                {
+                    static int sDbg;
+                    if (sDbg < 12)
+                    {
+                        sDbg++;
+                        LogLine("[flame] h %.3f hh %.3f lead along %.3f side %.3f muzzle %.3f %.3f %.3f dir %.3f %.3f "
+                                "%.3f -> %.3f %.3f %.3f\n",
+                                h, hh, along, side, muzzle[0], muzzle[1], muzzle[2], barrel[0], barrel[1], barrel[2],
+                                flameX, flameY, flameZ);
+                    }
+                }
+            }
+        }
+        if (!flameOnGun && getenv("REG2_3D_FLAMEDBG"))
+        {
+            static int sDbgMiss;
+            if (sDbgMiss < 6)
+            {
+                sDbgMiss++;
+                LogLine("[flame] no muzzle for the shooter: x %.3f y %.3f z %.3f h %.3f\n", flameX, flameY, flameZ, h);
+            }
+        }
+        PortModels3DDraw::AddFlame(pSpriteTexture, flameX, flameY, flameZ, w, hh,
                                    ToF(p->mRotation.rValue) * kAng16ToRadians);
         PortModels3DDraw::SetLastFade(0.55f);
         sInstances++;

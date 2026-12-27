@@ -1705,12 +1705,15 @@ void WeaponMuzzlePoint(int weaponModel, const PortModels3D::Model* pWeapon, floa
 }
 
 // The muzzles of the bodies drawn since the last frame: keyed by the game sprite the body stands for (Instance::
-// mSource), the world point a shot leaves the barrel from. A ring, because a street has more bodies than the few
-// armed ones that ever need it; `mSeq` tells a fresh entry from one a body that is gone left behind.
+// mSource), the world point a shot leaves the barrel from and the barrel's own direction (turn 979: the direction
+// lays the flamethrower's stream along the gun instead of down the body's facing). A ring, because a street has
+// more bodies than the few armed ones that ever need it; `mSeq` tells a fresh entry from one a body that is gone
+// left behind.
 struct MuzzleSlot
 {
     const void* mKey;
     float mP[3];
+    float mD[3];
     int mSeq;
 };
 MuzzleSlot sMuzzles[64];
@@ -1739,8 +1742,27 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int w
     const float sx = px * instance.mScale;
     const float sy = -pz * instance.mScale;
     const float sz = py * instance.mScale;
+    // The barrel points down the hanging arm in every weapon model's own frame (build_weapon.py: the muzzle is the
+    // model's furthest vertex along -Y, the grip at the fist), so the barrel's direction is that axis through the
+    // hand's matrix — the same transform as the muzzle point, without the translation.
+    const float dx = -handMatrix[4];
+    const float dy = -handMatrix[5];
+    const float dz = -handMatrix[6];
+    const float dsx = dx;
+    const float dsy = -dz;
+    const float dsz = dy;
     const float c = cosf(instance.mAngle);
     const float s = sinf(instance.mAngle);
+    float dirX = dsx * c + dsy * s;
+    float dirY = -dsx * s + dsy * c;
+    float dirZ = dsz;
+    const float dirLen = sqrtf(dirX * dirX + dirY * dirY + dirZ * dirZ);
+    if (dirLen > 1e-6f)
+    {
+        dirX /= dirLen;
+        dirY /= dirLen;
+        dirZ /= dirLen;
+    }
     MuzzleSlot* pSlot = nullptr;
     for (int i = 0; i < 64; i++)
     {
@@ -1759,6 +1781,9 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int w
     pSlot->mP[0] = sx * c + sy * s + instance.mX;
     pSlot->mP[1] = -sx * s + sy * c + instance.mY;
     pSlot->mP[2] = sz + instance.mZ;
+    pSlot->mD[0] = dirX;
+    pSlot->mD[1] = dirY;
+    pSlot->mD[2] = dirZ;
     pSlot->mSeq = sMuzzleSeq;
 }
 
@@ -1776,6 +1801,27 @@ bool PedMuzzle(const void* pSource, float out[3])
             out[0] = sMuzzles[i].mP[0];
             out[1] = sMuzzles[i].mP[1];
             out[2] = sMuzzles[i].mP[2];
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3])
+{
+    if (!pSource)
+    {
+        return false;
+    }
+    for (int i = 0; i < 64; i++)
+    {
+        if (sMuzzles[i].mKey == pSource && sMuzzleSeq - sMuzzles[i].mSeq <= 3)
+        {
+            for (int a = 0; a < 3; a++)
+            {
+                outPos[a] = sMuzzles[i].mP[a];
+                outDir[a] = sMuzzles[i].mD[a];
+            }
             return true;
         }
     }
@@ -8429,18 +8475,21 @@ static const float kTwoHandRest[2][6] = {
 //              the thigh, so a running body tucks it up to the hip;
 //   aimSway    the vertical give of the aimed gun with the steps (radians at a full stride) — the stride's bob is
 //              otherwise taken out of the aim, so the gun stays on the line; this is the little that is left.
-static const float kWeaponMotion[11][3] = {
-    {0.45f, 0.30f, 0.030f},   // 0 pistol
-    {0.34f, 0.36f, 0.026f},   // 1 smg
-    {0.16f, 0.22f, 0.016f},   // 2 rocket launcher
-    {0.45f, 0.30f, 0.030f},   // 3 shocker
-    {0.55f, 0.20f, 0.030f},   // 4 molotov
-    {0.55f, 0.20f, 0.030f},   // 5 grenade
-    {0.24f, 0.28f, 0.020f},   // 6 shotgun
-    {0.55f, 0.30f, 0.030f},   // 7 electro baton
-    {0.22f, 0.26f, 0.018f},   // 8 flamethrower
-    {0.30f, 0.32f, 0.024f},   // 9 silenced smg
-    {0.42f, 0.30f, 0.030f},   // 10 dual pistol
+//   runLift    turn 979: how far the run lifts the carried gun's muzzle off the road (radians at a full run) — the
+//              rest hold points the gun at the road by the thigh (turn 790), and a body running like that held its
+//              pistol aimed at its own feet; the longer the gun, the more the muzzle has to come up.
+static const float kWeaponMotion[11][4] = {
+    {0.45f, 0.30f, 0.030f, 0.36f},   // 0 pistol
+    {0.34f, 0.36f, 0.026f, 0.44f},   // 1 smg
+    {0.16f, 0.22f, 0.016f, 0.30f},   // 2 rocket launcher
+    {0.45f, 0.30f, 0.030f, 0.36f},   // 3 shocker
+    {0.55f, 0.20f, 0.030f, 0.16f},   // 4 molotov
+    {0.55f, 0.20f, 0.030f, 0.16f},   // 5 grenade
+    {0.24f, 0.28f, 0.020f, 0.42f},   // 6 shotgun
+    {0.55f, 0.30f, 0.030f, 0.22f},   // 7 electro baton
+    {0.22f, 0.26f, 0.018f, 0.44f},   // 8 flamethrower
+    {0.30f, 0.32f, 0.024f, 0.42f},   // 9 silenced smg
+    {0.42f, 0.30f, 0.030f, 0.36f},   // 10 dual pistol
 };
 
 // The cigarette drag (the smoke branches below): the right arm's pose with the cigarette at the lips, the same
@@ -8547,7 +8596,7 @@ struct JointPoseValues
     float armed, twoHanded, throwable, paired, gunAim, recoilClamped, pExt, pWind;
     float still, breathe, sway, look, fingerOpen;
     float rest, stance, lookYaw;
-    float restSwing, runFold, aimSway;
+    float restSwing, runFold, aimSway, runLift;
 };
 
 static void PrepareJointPose(bool left, float phase, float amp, float run, float weapon, float attack, float punch,
@@ -8650,6 +8699,7 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
         v->restSwing = kWeaponMotion[wt][0];
         v->runFold = kWeaponMotion[wt][1];
         v->aimSway = kWeaponMotion[wt][2];
+        v->runLift = kWeaponMotion[wt][3];
     }
     // Turn 800: the head turned towards what the body is looking at (frame3d.cpp: the player passing by). The
     // instance angle and the spine's own yaw turn the same way about the model's up axis, so a world yaw `look` is
@@ -8701,6 +8751,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     const float restSwing = pv.restSwing;
     const float runFold = pv.runFold;
     const float aimSway = pv.aimSway;
+    const float runLiftValue = pv.runLift;
     // Turn 803: how far the carried gun is down in the rest hold (frame3d.cpp: the player with no AIM held), and the
     // two-handed hold's own angles blended carry -> aim, or down to the rest hold when that is in effect: the
     // weapon arm's {twist, roll, lean, elbow, wrist, wrist_yaw} for one arm.
@@ -8713,12 +8764,19 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     // Turn 803: the walking arm's own swing (the one a free arm makes), and the weapon's share of it at rest; and the
     // give of an aimed gun with the step (small: the stride's bob is otherwise taken out of the aim).
     const float stepSwing = 0.40f * amp * (1.0f + 0.55f * run) * armStride;
-    const float restStep = restHold * restSwing * stepSwing * (1.0f - 0.50f * run);
+    // Turn 979: the carried gun's arm swings with the stride in a run as well as in a walk — the run used to cut its
+    // swing in half, so the gun arm hung frozen on the chest while the legs and the free arm ran.
+    const float restStep = restHold * restSwing * stepSwing * (1.0f - 0.10f * run);
     const float aimGive = gunAim * aimSway * amp * sinf(legPhase + 3.14159265f);
     // Turn 803: the elbow lifts the lowered gun to the hip as the walk turns into a run and as the arm comes forward
     // in a step (restTuck) and the wrist tips it back the same amount, so the carried gun keeps pointing at the road
     // instead of coming up to the horizon — a running body otherwise looked like it was aiming the pistol.
     const float restTuck = restHold * (runFold * run + 0.35f * elbow);
+    // Turn 979: and in a run the muzzle comes up off the road (restLift: a runner does not carry his pistol aimed at
+    // his own feet), with the elbow giving a little with each step (restBob: the hand rides the stride's bounce).
+    const float restLift = restHold * runLiftValue * run;
+    const float restBob =
+        restHold * 0.10f * amp * (1.0f + 0.5f * run) * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f));
     if (strstr(pName, "Hip"))
     {
         // The leg's swing is split over two joints: the hip takes the larger part and its roll lets the leg splay out
@@ -8891,9 +8949,12 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             // into the aim (0.05 + 0.06) — the shoulders take that lean back out, plus a small sway of the gun with
             // the steps. Both shoulders lie on the same x axis (same y and z), so the rotation is rigid for the
             // whole assembly and the two hands stay on the weapon.
+            // Turn 979: the carry's sway grows with the run (both shoulder joints turn together, so the two hands
+            // stay on the gun) — the carried gun gave nothing with the steps and read as frozen on a running body.
             MatTwistAndRoll(0.0f, 0.0f,
                             0.09f * amp + 0.45f * run + 0.11f * attack +
-                                0.03f * amp * sinf(legPhase + 3.14159265f) * (1.0f - 0.6f * gunAim),
+                                (0.03f * amp + 0.055f * run * amp) * sinf(legPhase + 3.14159265f) *
+                                    (1.0f - 0.6f * gunAim),
                             out);
             return;
         }
@@ -8923,7 +8984,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                 {
                     // Turn 803: the rest hold's elbow lifts the gun to the hip as the walk turns into a run
                     // (restTuck); the wrist takes the angle back (Hand), so the carried gun keeps pointing at the road.
-                    fold += restTuck;
+                    // Turn 979: with the step's bob (restBob) the hand rides the stride.
+                    fold += restTuck + restBob;
                 }
                 MatRotationX(fold, out);
                 return;
@@ -8940,7 +9002,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             // wrist takes the same angle back (Hand), so the gun keeps pointing at the road. Aiming it gives with
             // aimGive.
             MatRotationX(0.62f - 0.30f * restHold + 0.45f * attack + 0.22f * recoilClamped +
-                             0.10f * amp * (1.0f - attack) + 0.015f * still * breathe * restHold + restTuck,
+                             0.10f * amp * (1.0f - attack) + 0.015f * still * breathe * restHold + restTuck + restBob,
                          out);
             return;
         }
@@ -9049,14 +9111,17 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         {
             const int arm = left ? 1 : 0;
             // Turn 803: the wrist takes back the rest hold's elbow tuck (right arm only), so a running body's gun
-            // stays pointed at the road.
-            MatTwistAndRoll(0.0f, twoHand(arm, 5), twoHand(arm, 4) - (left ? 0.0f : restTuck), out);
+            // stays pointed at the road. Turn 979: less the run's muzzle lift (restLift) and half the step's bob
+            // (restBob) — the carried gun points forward-down in a run and rides the step.
+            MatTwistAndRoll(0.0f, twoHand(arm, 5),
+                            twoHand(arm, 4) - (left ? 0.0f : restTuck + 0.5f * restBob - restLift), out);
             return;
         }
         // The wrist follows the forearm with a lag, so the hand does not look welded on; holding a sight on a target
         // the wrist is what steadies the gun, so the lag goes out as the aim comes up. Turn 803: at rest the wrist
-        // also takes back the elbow's tuck (restTuck).
-        MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - gunAim) - restTuck,
+        // also takes back the elbow's tuck (restTuck); turn 979 adds the run's muzzle lift and the step's bob.
+        MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - gunAim) - restTuck -
+                         0.5f * restBob + restLift,
                      out);
         return;
     }

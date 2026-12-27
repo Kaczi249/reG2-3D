@@ -338,6 +338,9 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 // then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed
 // under the sprite. False when that body was not drawn holding a weapon this frame (or at all).
 bool PedMuzzle(const void* pSource, float out[3]);
+// The same, with the barrel's own direction (a unit vector in world space): turn 979 lays the flamethrower's stream
+// along the gun rather than down the body's facing.
+bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3]);
 // The same body, lying on the ground: killed, knocked down or on its way down. `dir` 0 falls forward (on its face)
 // and 1 backwards (on its back); `pose` 0 is the symmetric sprawl and 1 the twisted lying pose of the sprite.
 void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],

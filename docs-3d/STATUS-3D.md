@@ -3907,3 +3907,49 @@ all five walk/run phases with no leg showing through; the hero (leather jacket) 
 **Fix.** Wrote the pack to `/mnt/Storage/Games/GTA 2/tmp/` as `reg2_cars3d_01..06_build_car.py` (`tools/models/blender/build_car.py` 1–11826 in six string-safe chunks), `reg2_cars3d_07_build_car_tail_entry_tools.py` (build_car tail 11827–12861 + `vehicle_types.py`, `build_car_inscene.py`, `test_build_car.py`, `atlas.py`), `reg2_cars3d_08_sprites_spec_carparts.py` (`spriteanalysis.py`, `carparts.py`, `build_models.py`), `reg2_cars3d_09_spec_dump_spritescan.py` (`_toolpaths.py`, `cars.py`, `spritescan.py` 1–1589) and `reg2_cars3d_10_spritescan.py` (`spritescan.py` 1590–2667). Each source segment carries one banner comment with its path and line range; cuts avoid multi-line strings.
 
 **Measured.** 10 files, 18 663 lines (limit 2000 per file, largest 1995), 1.1 MB; coverage and content verified against the originals line by line.
+
+## Turn 979 — running with a weapon, and the flamethrower's stream leaves the gun
+
+- **Date:** 2026-12-27
+- **Area:** renderer
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/frame3d.cpp`,
+  `tools/models/pedpose.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** pose solver (`tools/models/pedpose.py`, 16 phases, build 158, hero look): carried pistol in a run —
+  barrel pitch −66.8…−38.2° → **−56.5…−6.9°**, hand travel 0.037 → **0.067 m**; SMG −70.2…−56.3° → **−54.2…−22.6°**,
+  hand 0.022 → **0.050 m**; flamethrower −68.3…−58.4° → **−50.5…−26.1°**; two-handed carry (pedestrian) muzzle travel
+  0.032 → **0.044 m**; SMG aim in a run −2.5…1.2° → −3.7…2.4° (aim line kept); hidden game (flamethrower,
+  `REG2_3D_FLAMEDBG=1`): `[flame] h 0.250 hh 0.155 lead along 0.100 side -0.034 muzzle 44.489 102.145 2.246 dir
+  0.394 0.864 -0.313 -> 44.498 102.244 2.168` — 12/12 puffs laid on the muzzle (no `no muzzle` line), stream
+  anchored at the gun in standing and walking fire screenshots; `154 models, 1408674 triangles, 0 failed`
+
+**Problem.** The user: "poprawisz teraz animacje z bronią, żeby bieganie z nią było bardziej naturalne? jeszcze
+animacje dla miotacza ognia poprawić, bo broń się nie zgrywa z wylatującym płomieniem." Two things: (1) the rest hold
+of a carried gun (turn 790) pointed the weapon at the road by the thigh and cut its stride swing in half in a run
+(`restStep` × (1 − 0.5·run)), so a running player held the gun aimed at his own feet with the gun arm frozen on the
+chest (pistol hand moved 3.7 cm a stride against the free arm's 11.5 cm) and the two-handed pedestrian carry's gun
+gave almost nothing with the steps; (2) the game launches the flamethrower's puffs (`EmitFlameStreamSegment`) 0.12
+cells ahead of the shooter on the ground and lets them fly on 0.1 a tick — so the top-down sprite does not cover him
+— while the 3D body holds the flamethrower in its hands: in 3D the jet was a wall of fire on the road in front of a
+body whose gun pointed somewhere else.
+
+**Fix.**
+- `models3d_draw.cpp` `kWeaponMotion[11][4]` + `PrepareJointPose` / `JointPose`: new fourth column `runLift` (radians
+  at a full run: 0.36 pistol/dual, 0.44 SMG and flamethrower, 0.42 shotgun/silenced SMG, 0.30 launcher/shocker, 0.22
+  baton, 0.16 molotov/grenade) → `restLift = restHold · runLift · run`, added to the wrist on top of the elbow tuck;
+  `restStep` factor (1 − 0.5·run) → (1 − 0.1·run); `restBob = restHold · 0.10 · amp · (1 + 0.5·run) ·
+  max(0, sin(leg + π + 1.15))` added to the elbow and half of it taken back by the wrist; the two-handed carry's
+  shoulder-assembly sway 0.03·amp → 0.03·amp + 0.055·run·amp (both shoulder joints turn together, so the two hands
+  stay on the gun). `pedpose.py` mirrors all four columns and terms (`WEAPON_MOTION`, `rest_lift`, `rest_bob`).
+- `models3d_draw.cpp` `PedMuzzleRecord` also stores the barrel's direction (the weapons' own `-Y` axis through the
+  hand joint's matrix — every model's muzzle is its furthest vertex along `-Y`), exposed as `PedMuzzleRay(pSource,
+  pos, dir)` (`models3d_draw.hpp`).
+- `frame3d.cpp` flame branch: `FlameStreamShooter(p)` finds the shooter (`Particle_4C::mpSprite`), `PedMuzzleRay`
+  gives muzzle + barrel; the puff's offset from the shooter is projected on his facing into `along` (less the game's
+  0.12-cell lead) and `side`, then laid on the muzzle along the barrel, the card centred on the muzzle's height
+  (`fz = max(muzzle z − height/2, ground + 0.02)`). A car's flamethrower or a body without a gun model keeps the
+  game's own place. `REG2_3D_FLAMEDBG=1` logs the first puffs and the first misses.
+
+**Measured.** Per the Verified line: the run hold raises the muzzle 12–30° (pistol −67…−38 → −56…−7), the weapon arm
+travels 1.8–2.3× its stride swing, the aimed gun keeps its line (±2°); the flame puffs go from `(ped + 0.12 fwd,
+ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hidden game 0 failed; pedpose strips
+(pistol/SMG/flamethrower run and aim, walking fire) all clean.

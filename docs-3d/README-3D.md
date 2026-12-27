@@ -780,6 +780,20 @@ molotov's flames) goes through `AddFlame` as well, in the game's own size and wi
 rockets with their trail and electric arcs (`IsShot`) lie flat, turned as the game turns them, 0.30 over the layer
 the game draws them on: the height of a gun.
 
+**The stream leaves the weapon (turn 979).** The game launches a ped's puffs from a point ahead of his sprite
+(`EmitFlameStreamSegment`: `kFpPoint02 + kFpPoint1` = 0.12 cells forward, 0.03 to the side, on the ground) and lets
+them fly on 0.1 a tick — so the top-down picture does not cover the shooter — while the 3D body holds the gun in his
+hands. In 3D that drew a wall of fire standing on the road in front of a body whose flamethrower pointed somewhere
+else. Now `HideSprite` finds the shooter (`FlameStreamShooter`: `Particle_4C::mpSprite`, the sprite the game's own
+`EmitFlameStreamSegment` sets) and asks the renderer for the weapon's muzzle and barrel (`PedMuzzleRay`, the muzzle
+point `PedMuzzle` already had plus the barrel's direction — the weapons' own `-Y` axis through the hand joint's
+matrix, `PedMuzzleRecord`): the puff's offset from the shooter is projected on his facing (along, with the game's
+0.12 lead taken back out, and sideways) and laid on the muzzle along the barrel, the card centred on the muzzle's
+height (`fz = max(muzzle z − height/2, ground + 0.02)` since `AddFlame` stands a card's bottom on the height it is
+given). A car's flamethrower (the shooter is a car, no muzzle record) and a body with no gun model keep the game's
+own place. `REG2_3D_FLAMEDBG=1` logs the first puffs (height, along, side, muzzle, barrel direction, result) and the
+first ones that found no muzzle.
+
 **Weapon, punch, throw, recoil and jump (turn 156).** `JointAnim` now has weapon classes: `1` pistol (one hand),
 `2` two-handed weapon (SMG, shotgun, rocket, flamethrower, dual pistols — the left hand supports the front), `3`
 thrown (molotov, grenade). Without a weapon the hands go into guard, and `punch` (frame progression
@@ -8741,6 +8755,18 @@ through the solved carry into the aim as `attack` comes on (`twoHand(arm, k) = c
 - `aimSway` — the give of the aimed gun with the step (0.016 launcher … 0.030 pistol).
 `tools/models/pedpose.py` mirrors all of it (`TWO_HAND_REST`, `WEAPON_MOTION`, `weapon_type=`), and its two-hand
 tables are synced with the renderer's (they were the pre-turn-753 solve).
+
+**Running with a weapon (turn 979).** The rest hold of turn 790 points the carried gun at the road by the thigh,
+and `kWeaponMotion` gained a fourth column, `runLift` (radians at a full run: 0.36 pistol / dual pistol, 0.44 SMG
+and flamethrower, 0.42 shotgun and silenced SMG, 0.30 launcher and shocker, 0.22 baton, 0.16 molotov/grenade),
+which the wrist adds as `restLift = restHold · runLift · run` on top of the elbow tuck — the muzzle comes up off the
+road as the body breaks into a run (pistol barrel pitch −67…−38° → **−56…−7°**, SMG −70…−56° → **−54…−23°**, the
+flamethrower −68…−58° → **−50…−26°**). The carried gun's arm no longer cuts its stride swing in half in a run
+(`restStep` factor (1 − 0.5·run) → (1 − 0.1·run): pistol hand travel 3.7 → 6.7 cm, SMG 2.2 → 5.0 cm), the elbow
+gives a little with each step (`restBob` 0.10 rad at amp 1 — the hand rides the stride's bounce; the wrist takes
+half of it back), and the two-handed carry's shoulder sway grows with the run (0.03·amp → 0.03·amp + 0.055·run·amp:
+muzzle travel 3.2 → 4.4 cm) — both shoulder joints turn together, so the two hands stay on the gun. Both the
+renderer and `pedpose.py` carry the four values; the aim pose keeps its line (SMG aim in a run −2.5…1.2° → −3.7…2.4°).
 
 ### Turn 805 — the livery scan keeps the art's structure; the fleet dump and report tool
 
