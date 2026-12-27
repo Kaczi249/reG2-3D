@@ -1081,7 +1081,13 @@ Rendering (`models3d_draw.cpp`):
   steel (a bright ring round every wheel); the trim/underbody/glass/bumper test now runs first. Geometry:
   `build_car.py` `PROFILE_TOLERANCE` 0.0025 (was 0.0055), barrel section arcs 8 / boxy 6, cabin 7 stations per
   screen and per roof arc, tyres 16 sides, wheel-well drums 18, fender lips 12 segments, bumpers 7×8, lamp domes 10
-  (83 models, 587 533 triangles, avg 7 079).
+  (83 models, 587 533 triangles, avg 7 079). **Turn 980 (H83 G5, wheels v2):** every wheel is now the reference
+  wheel — `WHEEL_SIDES` 14 / `HEAVY_WHEEL_SIDES` 16, a rounded outer shoulder into the tread crown, a real hole in
+  the outer sidewall (`0.56 r`), a lip ring (`0.52..0.58 r`), a dished barrel (`0.22 r` deep), a dark `car_trim`
+  backing disc behind five `car_rim` spokes and a `car_chrome` centre cap (`0.18 r`; the 1940s pontoon bodies keep
+  `0.30 r`, and the whitewall band moved to `0.62..0.82 r`); the `hub=False` inner dual tyres of the tractors get
+  the same hole. All 83 models rebuilt (054 Tank has no wheels): fleet **596 814 → 674 294 triangles** (+933/car),
+  plan IoU unchanged (0.9575), `--overlaps`/`--intersect`/`--doubles` 0, slivers 21 321 unchanged.
 - **on-the-fly texture scaling** (`CarTextureExact` / `CarTextureTier` + `UploadSpriteTextures`, turn 168,
   reworked in turn 171): a car sprite is 64 texels per cell, while a car one and a half cells long takes up
   several hundred screen pixels — one fixed scale suits neither a small buggy up close nor a bus in the distance.

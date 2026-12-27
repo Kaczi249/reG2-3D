@@ -240,10 +240,11 @@ FENDER_ARC = 4
 # the length it may reach (the rest of the dark band is the art's bonnet shading).
 GR_MAX_H = 0.016
 GR_MAX_ROW = 0.055
-# Sides of a road wheel's rings (tyre, rim cap and the well drum): a wheel is a hand's width on screen, so ten sides
-# keep the silhouette round at the game's scale; the heavy vehicles (lorries, pickups) keep twelve.
-WHEEL_SIDES = 10
-HEAVY_WHEEL_SIDES = 12
+# Sides of a road wheel's rings (tyre, rim and the well drum): turn 978 raised them from ten to fourteen so the
+# rounded shoulder of the new tyre profile reads as a circle at the game's scale; the heavy vehicles (lorries,
+# pickups) take sixteen.
+WHEEL_SIDES = 14
+HEAVY_WHEEL_SIDES = 16
 
 kind = spec.get("type", "car")
 style = spec.get("style", "")
@@ -2886,16 +2887,27 @@ def loft_lid_y(used, sections, z, x):
 
 
 def wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True):
-    """A rounded tyre with a dished spoked rim, the axle along x. The tread profile has a shoulder on each side
-    (sidewall -> shoulder -> tread) so the tyre shades round from top and three-quarter views instead of looking
-    like a flat disc. Twelve sides keep the silhouette round at the scale the car is seen."""
+    """A rounded tyre with a dished spoked rim, the axle along x. Turn 978: the references (the Gemini hero models
+    and the atelier's `wheels.py`) draw the tyre as a rounded shoulder into the tread and the rim as a lip, a dish
+    and spokes; the old three-ring profile plus one flat rim fan read as a chamfered disc with a grey saucer in it.
+    The profile now runs sidewall -> shoulder -> tread crown -> shoulder -> sidewall, and the rim is a lip ring, a
+    dished barrel, a dark backing disc behind five spokes and a hub cap."""
     sign = 1.0 if x > 0 else -1.0
     hw = wheel_width * 0.5
     BODY.wheels.append((x, radius, z, radius, hw))
     sides = max(8, int(sides))
     angles = [2.0 * math.pi * i / sides for i in range(sides)]
-    # Three rings are enough for a tyre seen at the game's scale: sidewall, tread crown, sidewall.
-    profile = [(hw, 0.88), (0.0, 1.0), (-hw, 0.88)]
+    # The tyre's own profile: a rounded shoulder into the tread crown on the visible outer side, and the old
+    # sloped inner sidewall on the body's side (that side sits in the arch, where the fuller crown crossed the
+    # hypercar's clipped tub corner and its trim band, 2 pairs on 036, turn 978).
+    profile = [
+        (hw, 0.86),
+        (hw * 0.92, 0.95),
+        (hw * 0.66, 0.99),
+        (hw * 0.30, 1.0),
+        (0.0, 1.0),
+        (-hw, 0.88),
+    ]
     rings = []
     for t, rf in profile:
         xx = x + sign * t
@@ -2910,54 +2922,83 @@ def wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True):
             outward = Vector((0.0, math.cos(mid), math.sin(mid)))
             add_face([r0[i], r1[i], r1[j], r0[j]], TYRE, outward)
     out_x, out_ring = rings[0]
-    cen_out = V((out_x, radius, z))
     in_x, in_ring = rings[-1]
     cen_in = V((in_x, radius, z))
+    # The outer sidewall closes round the rim's opening: the rim sits in a real hole in the tyre's face, so the
+    # dish and spokes behind it are seen instead of the old flat fan that buried them (turn 978).
+    # The hole is cut in every outer face, with or without a rim: the inner dual tyres of the tractors (hub=False)
+    # sit 2 mm behind the outer wheel, and their full fan ran through the outer wheel's rim dish (168 pairs on
+    # 063/064, turn 978). Behind the outer wheel's sidewall and rim the hole is never seen.
+    hole_r = radius * 0.56
+    ring_hole = [V((out_x, radius + math.cos(a) * hole_r, z + math.sin(a) * hole_r)) for a in angles]
     for i in range(sides):
         j = (i + 1) % sides
-        add_face([cen_out, out_ring[i], out_ring[j]], TYRE, Vector((sign, 0.0, 0.0)))
+        add_face([ring_hole[i], out_ring[i], out_ring[j], ring_hole[j]], TYRE, Vector((sign, 0.0, 0.0)))
         if inner_cap:
             add_face([cen_in, in_ring[j], in_ring[i]], TYRE, Vector((-sign, 0.0, 0.0)))
     if hub:
-        # The rim is a shallow dish with five spokes and a hub cap; the sidewall radius gives it a real lip.
-        # Turn 329: the rim is half the tyre's radius (was 0.47, a thin ring of rim inside a fat black tyre in the
-        # 3D view); the tyre rubber around it is the art's grey (ReadCarLook slot 4) and the rim its own steel (5).
         hub_x = out_x + sign * 0.0015
-        hub_radius = radius * 0.50
-        ring_outer = [V((hub_x, radius + math.cos(a) * hub_radius, z + math.sin(a) * hub_radius)) for a in angles]
-        hub_cen = V((hub_x + sign * radius * 0.045, radius, z))
+        lip_r = radius * 0.58
+        dish_r = radius * 0.52
+        dish_x = hub_x - sign * radius * 0.22
+        spoke_x = hub_x - sign * radius * 0.06
+        # The rim's lip and the dished barrel dropping from it to the dark backing behind the spokes.
+        ring_lip_o = [V((hub_x, radius + math.cos(a) * lip_r, z + math.sin(a) * lip_r)) for a in angles]
+        ring_lip_i = [V((hub_x, radius + math.cos(a) * dish_r, z + math.sin(a) * dish_r)) for a in angles]
+        ring_dish = [V((dish_x, radius + math.cos(a) * dish_r, z + math.sin(a) * dish_r)) for a in angles]
         for i in range(sides):
             j = (i + 1) % sides
-            add_face([hub_cen, ring_outer[i], ring_outer[j]], RIM, Vector((sign, 0.0, 0.0)))
+            mid = 2.0 * math.pi * (i + 0.5) / sides
+            add_face([ring_lip_o[i], ring_lip_o[j], ring_lip_i[j], ring_lip_i[i]], RIM,
+                     Vector((sign, 0.0, 0.0)))
+            add_face([ring_lip_i[i], ring_lip_i[j], ring_dish[j], ring_dish[i]], RIM,
+                     Vector((0.0, math.cos(mid), math.sin(mid))))
+        dish_cen = V((dish_x, radius, z))
+        for i in range(sides):
+            j = (i + 1) % sides
+            backing = add_face([dish_cen, ring_dish[i], ring_dish[j]], TRIM, Vector((sign, 0.0, 0.0)))
+            if backing is not None:
+                # The wheel's own face, not bodywork: `check_wheels` skips the well layer with the tyre and rim.
+                backing[well_layer] = 1
+        # Five spokes across the dish, just proud of the dark backing.
+        for k in range(5):
+            a = 2.0 * math.pi * (k + 0.5) / 5.0
+            ca, sa = math.cos(a), math.sin(a)
+            r0, r1 = radius * 0.17, dish_r + 0.004
+            w0, w1 = radius * 0.085, radius * 0.065
+
+            def spoke_pt(rr, ww, side):
+                return V((spoke_x, radius + ca * rr - sa * ww * side, z + sa * rr + ca * ww * side))
+
+            add_face([spoke_pt(r0, w0, 1.0), spoke_pt(r0, w0, -1.0),
+                      spoke_pt(r1, w1, -1.0), spoke_pt(r1, w1, 1.0)], RIM, Vector((sign, 0.0, 0.0)))
+        # The hub cap: a shallow dome, a hair proud of the lip, with a short barrel back to the rim plane. Its faces
+        # sit proud of the tyre's outer face, so the wheel check leaves them to the wheel. The 1940s pontoon bodies
+        # keep the wide cap the Taxi Xpress reference draws; every other wheel takes a smaller centre cap.
+        _pontoon_wheel = (spec.get("shape") or {}).get("body") in ("pontoon_40s", "fastback", "tapered")
+        cap_r = radius * (0.30 if _pontoon_wheel else 0.18)
+        cap_x = hub_x + sign * 0.0009
+        ring_cap = [V((cap_x, radius + math.cos(a) * cap_r, z + math.sin(a) * cap_r)) for a in angles]
+        ring_cap_base = [V((hub_x, radius + math.cos(a) * cap_r, z + math.sin(a) * cap_r)) for a in angles]
+        cap_cen = V((cap_x + sign * radius * 0.03, radius, z))
+        for i in range(sides):
+            j = (i + 1) % sides
+            mid = 2.0 * math.pi * (i + 0.5) / sides
+            add_face([cap_cen, ring_cap[i], ring_cap[j]], CHROME, Vector((sign, 0.0, 0.0)))
+            add_face([ring_cap_base[i], ring_cap[i], ring_cap[j], ring_cap_base[j]], CHROME,
+                     Vector((0.0, math.cos(mid), math.sin(mid))))
         # The whitewall band the concept sheet puts on the ambulance's tyres, and the 1940s pontoon bodies get the same
         # wheel a 1940s car is drawn with (the Gemini Taxi Xpress hero reference: a bright whitewall ring between the
         # rim's lip and the tread shoulder, with a chrome hub cap inside the grey rim, turn 967).
-        _whitewall = style == "medicar" or (spec.get("shape") or {}).get("body") in ("pontoon_40s", "fastback", "tapered")
+        _whitewall = style == "medicar" or _pontoon_wheel
         if _whitewall:
             ww_x = out_x + sign * 0.0018
-            r_out, r_in = radius * 0.76, radius * 0.54
+            r_out, r_in = radius * 0.82, radius * 0.62
             ring_ww_o = [V((ww_x, radius + math.cos(a) * r_out, z + math.sin(a) * r_out)) for a in angles]
             ring_ww_i = [V((ww_x, radius + math.cos(a) * r_in, z + math.sin(a) * r_in)) for a in angles]
             for i in range(sides):
                 j = (i + 1) % sides
                 add_face([ring_ww_o[i], ring_ww_o[j], ring_ww_i[j], ring_ww_i[i]], CHROME, Vector((sign, 0.0, 0.0)))
-        if (spec.get("shape") or {}).get("body") in ("pontoon_40s", "fastback", "tapered"):
-            # The hub cap: a chrome disc standing 2.4 mm proud of the rim's own fan (the grey rim, radius * 0.50),
-            # its dome a third of the rim's radius — the bright centre the 1940s wheel is drawn with.
-            cap_x = out_x + sign * 0.0024
-            cap_radius = radius * 0.30
-            ring_cap = [V((cap_x, radius + math.cos(a) * cap_radius, z + math.sin(a) * cap_radius)) for a in angles]
-            cap_cen = V((cap_x + sign * radius * 0.03, radius, z))
-            for i in range(sides):
-                j = (i + 1) % sides
-                add_face([cap_cen, ring_cap[i], ring_cap[j]], CHROME, Vector((sign, 0.0, 0.0)))
-            ring_cap_lo = [V((hub_x, radius + math.cos(a) * cap_radius, z + math.sin(a) * cap_radius)) for a in angles]
-            ring_cap_hi = [V((cap_x, radius + math.cos(a) * cap_radius, z + math.sin(a) * cap_radius)) for a in angles]
-            for i in range(sides):
-                j = (i + 1) % sides
-                mid = 2.0 * math.pi * (i + 0.5) / sides
-                add_face([ring_cap_lo[i], ring_cap_hi[i], ring_cap_hi[j], ring_cap_lo[j]], CHROME,
-                         Vector((0.0, math.cos(mid), math.sin(mid))))
 
 
 # The wheel opening is cut to the liner drum's own circle: the body's hole outline and the drum's facets are the same

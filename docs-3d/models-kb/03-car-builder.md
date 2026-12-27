@@ -179,8 +179,16 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
 
 - `car_wheel_radius(radius_scale, sprite_adjust)` → `WHEEL_RADIUS` (capped between 0.85× the formula and 1.55×),
   `wheel_seat(axle_z, half)` (seats the tyre against the body's flank, not the plan's widest point),
-  `wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True)` (`WHEEL_SIDES = 10`, `HEAVY_WHEEL_SIDES = 12`
+  `wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True)` (`WHEEL_SIDES = 14`, `HEAVY_WHEEL_SIDES = 16`
   for `HEAVY_WHEEL_KINDS = truck, tow, pickup`), `add_wheels(...)`.
+- Turn 980 (H83 G5, wheels v2 — the Gemini hero models' and the atelier's `wheels.py` reference): the tyre profile is
+  a rounded outer shoulder into the tread crown (inner side keeps the old slope — the fuller inner crown crossed the
+  Schmidt's clipped tub corner, 2 pairs on 036), the outer sidewall has a real hole (`hole_r = 0.56 r`, cut for every
+  wheel including the tractors' `hub=False` inner duals — their full fan crossed the outer wheel's rim dish, 168 pairs
+  on 063/064), and `hub=True` builds a lip ring (`0.52..0.58 r`), a dished barrel (`0.52 r`, `0.22 r` deep), a dark
+  `car_trim` backing disc (marked `well_layer`), five `car_rim` spokes and a `car_chrome` centre cap (`0.18 r`, the
+  pontoon bodies keep `0.30 r`) instead of the old flat rim fan. The whitewall band moved to `0.62..0.82 r` to stay
+  outside the new lip.
 - The wheel arch is a hole cut in the hull: `arch_hole_ring` (`ARCH_HOLE_SIDES = 18`), `_clip_halfplane`,
   `_clip_quad_to_arches` (Sutherland–Hodgman clip of loft quads against the arch polygon, fan-triangulated),
   `arch_liner` (the well drum, `well_layer`), `arch_stations(stations, arches, steps=8)`, `in_arch`,

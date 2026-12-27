@@ -3953,3 +3953,21 @@ body whose gun pointed somewhere else.
 travels 1.8–2.3× its stride swing, the aimed gun keeps its line (±2°); the flame puffs go from `(ped + 0.12 fwd,
 ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hidden game 0 failed; pedpose strips
 (pistol/SMG/flamethrower run and aim, walking fire) all clean.
+
+## Turn 980 — wheels v2 fleet-wide: rounded tyres, a rim lip, dish, five spokes and a hub cap on all 83 cars (H83 G5)
+
+- **Date:** 2026-12-27
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_*.glb` (82 of 83 rebuilt; `car_054.glb` Tank is byte-identical — it has track pods, no wheels), `docs-3d/models-kb/{03-car-builder,05-car-state-and-open-items,13-hero-car-pipeline}.md`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** `carcheck.py --all` 83 cars / **0 flagged**, plan mean **0.9575** (0.9574 in t975), min 0.9048, max 0.9887; `audit_car_models.py`: overhangs 0/83, `--overlaps` **0**, `--doubles` **0**, `--intersect` **0** (83/83 cars 0 pairs), `--slivers` **21 321** (unchanged), `--insides` **129/165** doors ≥ 0.95 / 18 paint / 30 see-through (0.993 trim, unchanged), `--doors` clean; `test_build_car.py` 40 ok + the pre-existing `mesh: non-manifold edges 12` on 001; `check_wheels` passed in every build; fleet **596 814 → 674 294** tri (+77 480, **+933/car**; min +832 car_000/001, max +1 828 car_063/064)
+
+**Problem.** After the hero/atelier reference review (t974, t978) the most visible gap between our cars and the references was the wheel: `wheel()` drew a 10-sided (12 heavy) three-ring tyre (`(hw, 0.88) -> (0, 1.0) -> (-hw, 0.88)`) with a flat rim fan at 0.50 r and, since t967, a whitewall ring and a chrome disc on the 18 pontoon bodies only. The Gemini hero models and the atelier's `wheels.py` revolve a rounded tyre (shoulder into the tread crown) and a rim with a lip, a dish, spokes and a hub cap; H83 G5 asks for "wheels v2" on the whole fleet (12–16 segments, cap, ~+0.4–0.9k tri per car).
+
+**Fix.** `build_car.py`, `wheel()` and the side constants:
+- `WHEEL_SIDES` 10 → **14**, `HEAVY_WHEEL_SIDES` 12 → **16**.
+- Tyre profile: outer sidewall `(hw, 0.86)`, rounded shoulder `(0.92 hw, 0.95)`, `(0.66 hw, 0.99)`, tread crown `(0.30 hw, 1.0)`/`(0, 1.0)`; the inner side keeps the old slope `(-hw, 0.88)` (a full inner crown crossed the Schmidt's arch-clipped tub corner and its trim band, 2 pairs on 036).
+- The outer sidewall is a `TYRE` annulus with a **hole** (`hole_r = 0.56 r`) — cut for every wheel, `hub=True` or not: the tractors' `hub=False` inner dual tyres sit 2 mm behind the outer wheel and their full fan ran through the outer wheel's rim dish (168 pairs each on 063/064).
+- `hub=True` rim: lip ring (`0.52..0.58 r` at the outer plane), dished barrel (`0.52 r`, `0.22 r` deep), dark `car_trim` backing disc (marked `well_layer`, so `check_wheels` leaves it to the wheel), **five `car_rim` spokes** (`0.17..0.524 r`, half-width 0.085 → 0.065 r; the first take `0.12..0.15 r` overlapped at the hub, 3 320 `car_rim` coplanar pairs in the first build), `car_chrome` centre cap (disc + short barrel, `0.18 r`; pontoon/fastback/tapered keep the 0.30 r cap). The whitewall band moves to `0.62..0.82 r` to clear the new lip.
+- All 83 models rebuilt with `blender -b --factory-startup --python-exit-code 1 --python build_car.py` (16 at once; `git status` shows exactly the 82 touched `.glb`s).
+
+**Measured.** Fleet 596 814 → **674 294** triangles (avg 7 192 → 8 125; inside the H83 §5.2 budget), 82 models changed (054 Tank has no wheels), plan IoU 0.9574 → 0.9575, slivers 21 321 unchanged, `--overlaps` 0, `--doubles` 0, `--intersect` 0 across all 83, `--insides` unchanged (129/165 doors, 0.993 trim), `--doors` clean, carcheck 0 flagged. Rejected and reverted: TUB_ARC 4 → 8 / CABIN_ARC 6 → 12 fleet-wide (+67 048 tri, plan unchanged, but slivers 21 321 → 27 393 and see-through 30 → 42 — not a wheel turn). Sheet check (`modelsheet.py`): car_001 (whitewall + cap + 5 spokes), car_013 / car_068 (grey 5-spoke rim in a dished barrel); the spoke/rim/sidewall planes read clean in the side views.

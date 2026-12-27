@@ -119,7 +119,10 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
    063, 068) are measured in [13-hero-car-pipeline.md](13-hero-car-pipeline.md): generator steps G1–G9 (curvature
    by cage, inset glass, fender solids + arch cut, interior kit, wheels v2, front-end vocabulary, trim/seams,
    emblems without 3D text, per-sprite details), then family batches B1–B5, with the per-type triangle budget
-   (§5.2 there). This is the umbrella over items 6, R1, R2, R3 and G-steps in CARS-PLAN.md P9.
+   (§5.2 there). This is the umbrella over items 6, R1, R2, R3 and G-steps in CARS-PLAN.md P9. **G5 wheels v2 done
+   in t980** (all 83 rebuilt, 054 Tank unchanged; 14/16 sides, rounded shoulder, rim hole, lip, dish, 5 spokes,
+   chrome centre cap, trim backing; fleet 596 814 → 674 294 tri; audits clean); next: G4 interior kit, G2 inset
+   glass, G1 curvature by cage.
 4. **R1** — rounded loft end caps (needs the end details seated on the dome first — 04 §14).
 5. **R2** — tub + greenhouse as one multi-zone loft (today two lofts with T-junctions at the A/C pillars).
 6. **R3** — glass and door seams inset (1.5 mm inward instead of +2.2 mm / +3.0 mm out), box bevels, fins as a
