@@ -3894,3 +3894,16 @@ rotation, the named looks the new bits; in-game test stand renders all nine look
 buttons, green hoodie, red bomber with zip and welts, green overshirt over the orange tee, teal sweater,
 maroon/brown/olive/purple/magenta street garments); hidden game `0 failed`; the coat's skirt follows the thighs in
 all five walk/run phases with no leg showing through; the hero (leather jacket) and cop looks are unchanged.
+
+## Turn 978 — the vehicle-model creation system packed into 10 code files for Gemini
+
+- **Date:** 2026-12-27
+- **Area:** cars
+- **Files:** `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md` (the pack itself is outside the repo: `/mnt/Storage/Games/GTA 2/tmp/reg2_cars3d_01..10_*.py`)
+- **Verified:** 10 files, 18 663 lines, max 1995 lines/file; every packed segment rebuilt byte-identical to its source (11 files: build_car.py 12 861 + spritescan.py 2667 + carparts.py 1144 + cars.py 381 + vehicle_types.py 365 + spriteanalysis.py 649 + test_build_car.py 190 + build_models.py 168 + build_car_inscene.py 124 + atlas.py 59 + _toolpaths.py 19), no source line missing or duplicated
+
+**Problem.** The user wanted the whole 3D vehicle-model creation system (sprite measurement → spec → Blender generator → build/entry scripts) gathered for a Gemini review in at most 10 files, code only and no README, under the per-file line limit.
+
+**Fix.** Wrote the pack to `/mnt/Storage/Games/GTA 2/tmp/` as `reg2_cars3d_01..06_build_car.py` (`tools/models/blender/build_car.py` 1–11826 in six string-safe chunks), `reg2_cars3d_07_build_car_tail_entry_tools.py` (build_car tail 11827–12861 + `vehicle_types.py`, `build_car_inscene.py`, `test_build_car.py`, `atlas.py`), `reg2_cars3d_08_sprites_spec_carparts.py` (`spriteanalysis.py`, `carparts.py`, `build_models.py`), `reg2_cars3d_09_spec_dump_spritescan.py` (`_toolpaths.py`, `cars.py`, `spritescan.py` 1–1589) and `reg2_cars3d_10_spritescan.py` (`spritescan.py` 1590–2667). Each source segment carries one banner comment with its path and line range; cuts avoid multi-line strings.
+
+**Measured.** 10 files, 18 663 lines (limit 2000 per file, largest 1995), 1.1 MB; coverage and content verified against the originals line by line.
