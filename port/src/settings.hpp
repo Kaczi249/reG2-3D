@@ -134,6 +134,9 @@ enum Id
     kShot3D,
     // reG2-3D (turn 831): BULLET MAGNET — the player's shots on a locked body steer onto it in flight (shot3d.cpp)
     kBulletMagnet,
+    // reG2-3D (turn 993): SEUKO MOD (port/src/modmenu.cpp): the mod menu on/off and its native cheats' master switch
+    kSeukoMod,
+    kSeukoCheats,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -162,6 +165,8 @@ enum Id
     kAimGroup,
     kPadGroup,
     kMinimapGroup,
+    // reG2-3D (turn 993): the GAME page's SEUKO MOD group (the mod menu and its native cheats)
+    kSeukoGroup,
     kGroupsEnd,
 };
 
@@ -172,6 +177,13 @@ extern const s32 kNumGameSettings;
 // reG2-3D: the GAME page's PLAYER subpage: PLAY and BLOOD & GORE
 extern const Id kPlayerSettings[];
 extern const s32 kNumPlayerSettings;
+// reG2-3D (turn 993): the CONTROLS page's AIMING subpage, and (SDL) the DISPLAY page's MINIMAP subpage
+extern const Id kAimingSettings[];
+extern const s32 kNumAimingSettings;
+#if defined(GTA2_PORT_SDL)
+extern const Id kMinimapSettings[];
+extern const s32 kNumMinimapSettings;
+#endif
 extern const Id kGraphicsSettings[];
 extern const s32 kNumGraphicsSettings;
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS
@@ -295,6 +307,10 @@ bool Shot3D();
 // reG2-3D (turn 831): BULLET MAGNET: a shot at the aim assist's locked body steers onto it in flight and reaches it
 // (port/src/shot3d.cpp).
 bool BulletMagnet();
+// reG2-3D (turn 993): SEUKO MOD (port/src/modmenu.cpp): the mod menu (F11) in game, and whether its NATIVE CHEATS page
+// may set the game's cheat flags (OFF clears them and keeps them clear).
+bool SeukoMod();
+bool SeukoCheats();
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM: with CLASSIC controls the player on foot in the 2D view faces
 // the mouse pointer (twin_stick.cpp).
 bool MouseAim();

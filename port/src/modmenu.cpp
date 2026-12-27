@@ -19,7 +19,6 @@
 #include "gtx_0x106C.hpp"
 #include "pause_menu.hpp"
 #include "plugins.hpp"
-#include "registry.hpp"
 #include "saveany.hpp"
 #include "saves.hpp"
 #include "settings.hpp"
@@ -94,11 +93,6 @@ bool sInfiniteAmmo;
 bool sInstantReload;
 bool sCarInvulnerable;
 bool sEngineOff;
-// The NATIVE CHEATS page's master switch: off clears every cheat flag and keeps it clear; the choice is kept in
-// the registry (Option\port_modmenu_cheats) so it survives a restart.
-bool sCheatsOn = true;
-bool sCheatsLoaded;
-const char* const kCheatsOption = "port_modmenu_cheats";
 
 // The choosers.
 s32 sWeaponChoice = weapon_type::pistol;
@@ -179,13 +173,6 @@ const CheatDef kCheats[] = {
 
 void Upkeep()
 {
-    for (s32 i = 0; i < static_cast<s32>(GTA2_COUNTOF(kCheats)); i++)
-    {
-        if (!sCheatsOn && *kCheats[i].mpFlag)
-        {
-            *kCheats[i].mpFlag = false;
-        }
-    }
     Player* p = Local();
     if (!p || !p->mPlayerPed)
     {
@@ -664,27 +651,6 @@ void ToggleInstantReloadSet(s32, bool on)
 }
 
 // ----- native cheats -----
-void LoadCheatsPref()
-{
-    if (!sCheatsLoaded)
-    {
-        sCheatsLoaded = true;
-        sCheatsOn = gRegistry.Get_Option_Int(kCheatsOption, 1) != 0;
-    }
-}
-
-void SaveCheatsPref()
-{
-    HKEY hKey;
-    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\DMA Design Ltd\\GTA2\\Option", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &hKey,
-                        NULL) == ERROR_SUCCESS)
-    {
-        const DWORD v = sCheatsOn ? 1 : 0;
-        RegSetValueExA(hKey, kCheatsOption, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&v), sizeof(v));
-        RegCloseKey(hKey);
-    }
-}
-
 void ClearAllCheats()
 {
     for (s32 i = 0; i < static_cast<s32>(GTA2_COUNTOF(kCheats)); i++)
@@ -693,33 +659,14 @@ void ClearAllCheats()
     }
 }
 
-bool ToggleCheatsGet(s32)
-{
-    LoadCheatsPref();
-    return sCheatsOn;
-}
-
-void ToggleCheatsSet(s32, bool on)
-{
-    LoadCheatsPref();
-    sCheatsOn = on;
-    SaveCheatsPref();
-    if (!on)
-    {
-        ClearAllCheats();
-    }
-}
-
 bool CheatGet(s32 idx)
 {
-    LoadCheatsPref();
-    return sCheatsOn && idx >= 0 && idx < static_cast<s32>(GTA2_COUNTOF(kCheats)) && *kCheats[idx].mpFlag;
+    return PortSettings::SeukoCheats() && idx >= 0 && idx < static_cast<s32>(GTA2_COUNTOF(kCheats)) && *kCheats[idx].mpFlag;
 }
 
 void CheatSet(s32 idx, bool on)
 {
-    LoadCheatsPref();
-    if (!sCheatsOn || idx < 0 || idx >= static_cast<s32>(GTA2_COUNTOF(kCheats)))
+    if (!PortSettings::SeukoCheats() || idx < 0 || idx >= static_cast<s32>(GTA2_COUNTOF(kCheats)))
     {
         return;
     }
@@ -839,7 +786,6 @@ const Row kWeaponRows[] = {
 
 #define MODMENU_CHEAT_ROW(i) {.mLabel = kCheats[i].mName, .mKind = kToggle, .mArg = i, .mGet = CheatGet, .mSet = CheatSet}
 const Row kCheatRows[] = {
-    {.mLabel = L"CHEATS", .mKind = kToggle, .mGet = ToggleCheatsGet, .mSet = ToggleCheatsSet},
     MODMENU_CHEAT_ROW(0),  MODMENU_CHEAT_ROW(1),  MODMENU_CHEAT_ROW(2),  MODMENU_CHEAT_ROW(3),  MODMENU_CHEAT_ROW(4),
     MODMENU_CHEAT_ROW(5),  MODMENU_CHEAT_ROW(6),  MODMENU_CHEAT_ROW(7),  MODMENU_CHEAT_ROW(8),  MODMENU_CHEAT_ROW(9),
     MODMENU_CHEAT_ROW(10), MODMENU_CHEAT_ROW(11), MODMENU_CHEAT_ROW(12), MODMENU_CHEAT_ROW(13), MODMENU_CHEAT_ROW(14),
@@ -1333,7 +1279,33 @@ void AfterStep()
     const bool activate = Edge(DIK_BACKSLASH) || Edge(DIK_RETURN);
     const bool back = Edge(DIK_ESCAPE) || Edge(DIK_BACK);
 
-    const bool inGame = InGame() && !gFrontend && !PortPauseMenu::IsOpen() && !PortSaves::Replaying();
+    // The GAME page's SEUKO MOD / CHEATS switches: off clears the game's cheat flags and keeps them clear.
+    if (!PortSettings::SeukoCheats())
+    {
+        ClearAllCheats();
+    }
+    // The GAME page's SEUKO MOD switch off: the menu closes and the toggles it pinned go back to off.
+    const bool enabled = PortSettings::SeukoMod();
+    if (!enabled && (sOpen || sInvulnerable || sInvisible || sFreezeWanted || sInfiniteAmmo || sInstantReload || sCarInvulnerable ||
+                     sEngineOff))
+    {
+        if (sInvulnerable)
+        {
+            SetInvulnerable(false);
+        }
+        if (sInvisible)
+        {
+            SetInvisible(false);
+        }
+        sFreezeWanted = false;
+        sInfiniteAmmo = false;
+        sInstantReload = false;
+        sCarInvulnerable = false;
+        sEngineOff = false;
+        sOpen = false;
+    }
+
+    const bool inGame = enabled && InGame() && !gFrontend && !PortPauseMenu::IsOpen() && !PortSaves::Replaying();
     if (!inGame)
     {
         sOpen = false;

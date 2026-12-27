@@ -68,13 +68,25 @@ const Id kGameSettings[] = {
 #endif
                             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE after AUTOSAVE
                             kSavesGroup, kAutosave, kSaveAnywhere,
-                            kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives};
+                            kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives,
+                            // reG2-3D (turn 993): the SEUKO MOD group: the mod menu and its native cheats
+                            kSeukoGroup, kSeukoMod, kSeukoCheats};
 const s32 kNumGameSettings = sizeof(kGameSettings) / sizeof(kGameSettings[0]);
 // reG2-3D: the GAME page's PLAYER subpage: PLAY (SPRINT, JUMP ASSIST, WEAPON WHEEL) and BLOOD & GORE (the merged
 // BLOOD option, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS)
 const Id kPlayerSettings[] = {kPlayGroup, kSprint, kJumpAssist, kWeaponWheel, kWheelSlow,
                               kGoreGroup, kBlood, kKeepBodies, kBigPools, kLongBlood, kFootprints};
 const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[0]);
+// reG2-3D (turn 993): the CONTROLS page's AIMING subpage: the crosshair, the reticle, the 3D view's aim assist and its
+// settings, the aim camera and 3D shots
+const Id kAimingSettings[] = {kCrosshair, kReticle, kAimAssist, kAimAssistRange, kAimLead, kBulletMagnet, kAimView,
+                              kShot3D, kAimCamera};
+const s32 kNumAimingSettings = sizeof(kAimingSettings) / sizeof(kAimingSettings[0]);
+// reG2-3D (turn 993): the DISPLAY page's MINIMAP subpage
+#if defined(GTA2_PORT_SDL)
+const Id kMinimapSettings[] = {kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
+const s32 kNumMinimapSettings = sizeof(kMinimapSettings) / sizeof(kMinimapSettings[0]);
+#endif
 #if defined(GTA2_PORT_SDL)
 // reG2-3D: the GRAPHICS page: PRESET, RENDERER, LIGHTING (MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS)
 // and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
@@ -95,24 +107,24 @@ const Id kGraphicsSettings[] = {kRenderer3D,
 // reG2-3D: the DISPLAY page's SCREEN and HUD groups, also on the web
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps,
                                // reG2-3D (docs-3d/STATUS-3D.md, turn 541): FONTS in the HUD group, after HUD STYLE
-                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group, the MINIMAP group of its own
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
-                               kMinimapGroup, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
+                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group
+                               // reG2-3D (turn 993): the MINIMAP group is the MINIMAP subpage now
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
-                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group, the MINIMAP group of its own
+                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group
+                               // reG2-3D (turn 993): the MINIMAP group is the MINIMAP subpage now
                                kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
-                               kMinimapGroup, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
 // reG2-3D: no separate VIEW group here: the camera options are on the CAMERA page, BRIGHTNESS in GRAPHICS
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
-                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group, the MINIMAP group of its own
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
-                               kMinimapGroup, kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
+                               // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group
+                               // reG2-3D (turn 993): the MINIMAP group is the MINIMAP subpage now
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback};
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
 // reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
@@ -200,7 +212,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"RETICLE",
                                        // reG2-3D (turn 806): the 3D view's aiming
                                        // reG2-3D (turn 831): BULLET MAGNET (port/src/shot3d.cpp)
-                                       L"AIM ASSIST", L"AIM ASSIST RANGE", L"AIM LEAD", L"AIM VIEW", L"3D SHOTS", L"BULLET MAGNET"};
+                                       L"AIM ASSIST", L"AIM ASSIST RANGE", L"AIM LEAD", L"AIM VIEW", L"3D SHOTS", L"BULLET MAGNET",
+                                       // reG2-3D (turn 993): SEUKO MOD (the mod menu) and its native cheats' master switch
+                                       L"MOD MENU", L"CHEATS"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -208,7 +222,9 @@ const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICU
                                                              // reG2-3D (turn 806): the CAMERA page's two groups name the views they move
                                                              L"2D CAMERA", L"3D VIEW", L"WEATHER", L"RADIO",
                                                              // reG2-3D (turn 806): the CONTROLS page's AIMING and PAD groups, the DISPLAY page's MINIMAP group
-                                                             L"AIMING", L"PAD", L"MINIMAP"};
+                                                             L"AIMING", L"PAD", L"MINIMAP",
+                                                             // reG2-3D (turn 993): the GAME page's SEUKO MOD group
+                                                             L"SEUKO MOD"};
 
 struct Language
 {
@@ -1321,6 +1337,11 @@ const char* ScreenName(Id id)
         // reG2-3D (turn 831): the aim assist's BULLET MAGNET
         case kBulletMagnet:
             return "port_bullet_magnet";
+        // reG2-3D (turn 993): SEUKO MOD (the mod menu) and its native cheats' master switch
+        case kSeukoMod:
+            return "port_seuko_mod";
+        case kSeukoCheats:
+            return "port_seuko_cheats";
         case kVibration:
             return "port_vibration";
         // reG2-3D (turn 848): DUALSENSE, the adaptive trigger effects (haptics.cpp)
@@ -1549,6 +1570,11 @@ s32 ScreenDefault(Id id)
     if (id == kMinimapScale || id == kMinimapZoom)
     {
         return 100;
+    }
+    // reG2-3D (turn 993): SEUKO MOD and its cheats are on by default
+    if (id == kSeukoMod || id == kSeukoCheats)
+    {
+        return 1;
     }
     // reG2-3D: the game's own EXPLODING SCORES and VSYNC, and the update check, are on by default
     return id == kExplodingScores || id == kVsync || id == kUpdateCheck ? 1 : 0;
@@ -2465,6 +2491,17 @@ bool BulletMagnet()
 {
     return Screen(kBulletMagnet) != 0;
 }
+
+// reG2-3D (turn 993): SEUKO MOD (port/src/modmenu.cpp): the mod menu in game, and its native cheats' master switch
+bool SeukoMod()
+{
+    return Screen(kSeukoMod) != 0;
+}
+
+bool SeukoCheats()
+{
+    return Screen(kSeukoCheats) != 0;
+}
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM (HYBRID uses it whenever the keyboard and mouse are the device)
 bool MouseAim()
 {
@@ -2870,6 +2907,13 @@ const wchar_t* Help(Id id)
         case kBulletMagnet:
             return Screen(id) ? L"YOUR SHOTS FOLLOW THE LOCKED BODY THROUGH THE AIR AND REACH IT, EVEN WHEN IT TURNS"
                               : L"YOUR SHOTS FLY STRAIGHT FROM THE GUN";
+        // reG2-3D (turn 993): SEUKO MOD and its native cheats' master switch
+        case kSeukoMod:
+            return Screen(id) ? L"THE SEUKO MOD MENU IN GAME: F11 OPENS IT (PLAYER, VEHICLES, WEAPONS, CHEATS)"
+                              : L"THE MOD MENU IS OFF: F11 DOES NOTHING";
+        case kSeukoCheats:
+            return Screen(id) ? L"THE MOD MENU'S NATIVE CHEATS (99 LIVES, INVINCIBILITY, WEAPONS, UNLOCK LEVELS...)"
+                              : L"ALL CHEAT FLAGS ARE OFF AND THE MOD MENU CANNOT SET THEM";
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, its help and the why of its needing CLASSIC controls
         case kMouseAim:
             return Hybrid() ? L"HYBRID USES MOUSE AIM WITH THE KEYBOARD AND MOUSE"
@@ -3640,6 +3684,9 @@ void Change(Id id, s32 delta)
         case kAimView:
         case kShot3D:
         case kBulletMagnet: // reG2-3D (turn 831)
+        // reG2-3D (turn 993): SEUKO MOD and its native cheats' master switch on/off
+        case kSeukoMod:
+        case kSeukoCheats:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
             break;
         case kAimAssistRange:

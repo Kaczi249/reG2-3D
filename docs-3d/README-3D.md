@@ -1652,13 +1652,21 @@ While the menu is open the player's input word is empty — the game does not mo
 | **PLAYER** | money (±$1000, +$10000), health (0–100), armour power-up, wanted level 0–6 stars (cleared with Enter) and its freeze (a locked level), invulnerability, invisibility, lives, multiplier, max/reset gang respect, power-up picker and give, teleport to the MAP's waypoint |
 | **VEHICLES** | model picker (all 87 `car_model_enum` entries by name), spawn remap, spawn vehicle (on foot, 1.5 blocks ahead of the player), fix, explode, engine off, vehicle invulnerable, current vehicle's remap |
 | **WEAPONS** | weapon picker (pistol … dual pistol), give weapon, give all weapons, ammo clips of the current weapon, infinite ammo, instant reload |
-| **NATIVE CHEATS** | **CHEATS** — the master switch (ON/OFF, kept in the registry as `Option\port_modmenu_cheats`): OFF clears every cheat flag and keeps it clear and ignores the toggles below; the 25 of the game's own cheat flags (99 lives, money, 10x multiplier, unlimited electrogun/flamethrower/jail card, gang respect, double damage, invisibility, mini cars, the unlock-levels cheats, GOREFEST, EATSOUP, GODOFGTA, RSJABBER, ARSESTAR, COCKTART) and **RESET ALL CHEATS**; a toggle applies at once (`Player::ApplyCheats`) |
+| **NATIVE CHEATS** | the 25 of the game's own cheat flags (99 lives, money, 10x multiplier, unlimited electrogun/flamethrower/jail card, gang respect, double damage, invisibility, mini cars, the unlock-levels cheats, GOREFEST, EATSOUP, GODOFGTA, RSJABBER, ARSESTAR, COCKTART) and **RESET ALL CHEATS**; a toggle applies at once (`Player::ApplyCheats`) |
 | **MISC** | quick save (SAVE ANYWHERE's selected slot, when not blocked), unlock all levels |
 
 The toggles that need it (invulnerability, invisibility, frozen wanted level, infinite ammo, instant reload,
 vehicle invulnerable, engine off) are re-applied each logic step; a level's end (`PortEffects::EndGame`) closes the
-menu and clears them. They are not stored in the registry — a new level starts with them off (the CHEATS master switch
-is kept in the registry).
+menu and clears them. They are not stored in the registry — a new level starts with them off.
+
+**The menu's own switches live in the game's options** (turn 993), not in the cheat page: OPTIONS → GAME has a
+**SEUKO MOD** group at the bottom (under DIFFICULTY) with two rows — **MOD MENU** (registry `port_seuko_mod`,
+default ON) and **CHEATS** (registry `port_seuko_cheats`, default ON; `PortSettings::SeukoMod()` / `SeukoCheats()`):
+
+| row | OFF does |
+| --- | --- |
+| **MOD MENU** | on the next logic step the panel closes, the toggles it keeps are reverted (invulnerable, invisible, frozen wanted level, infinite ammo, instant reload, vehicle invulnerable, engine off) and F11 does nothing |
+| **CHEATS** | every cheat flag is cleared and kept clear each logic step, and the NATIVE CHEATS page ignores its toggles (the game's own cheats and the rest of the menu keep working) |
 
 The panel is laid out from the real glyph widths of the HUD's style font (`MeasureRaw`, the same sprite lookup
 `DrawString` uses — `Frontend::GetMaxTextWidth` returns a fixed 16 px per glyph for the style fonts, an upper bound
@@ -7419,8 +7427,9 @@ each a plain settings page that fits above the pause tab grid and the frontend h
 long-tail options on subpages opened by a row at the bottom of their parent (Back returns to the parent, not the
 tab's root):
 
-- **GAME** (`kGameSettings`): LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; **SAVES** AUTOSAVE, SAVE
-  ANYWHERE; **DIFFICULTY** RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES; subpages **PLAYER** and **WORLD** (turn 485).
+- **GAME** (`kGameSettings`): subpages **PLAYER** and **WORLD** at the top (turn 993; below BACK until then),
+  then LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; **SAVES** AUTOSAVE, SAVE ANYWHERE; **DIFFICULTY**
+  RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES; **SEUKO MOD** MOD MENU, CHEATS (turn 993), set apart from BACK.
 - **PLAYER** (`kPlayerSettings`, opened from GAME): **PLAY** SPRINT, JUMP ASSIST, WEAPON WHEEL, WHEEL SLOW MOTION;
   **BLOOD AND GORE** BLOOD, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS. `BLOOD` is one option now: OFF /
   ORIGINAL / FULL, replacing BLOOD and BLOOD EFFECTS.
@@ -7436,7 +7445,8 @@ tab's root):
 - **CAMERA** (`kCameraSettings`): **VIEW** 3D VIEW, CHASE CAMERA; **CAMERA** CAMERA ZOOM, CAR ZOOM, CAR CAMERA;
   **3D CAMERA** CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD.
 - **DISPLAY** (`kDisplaySettings`): **SCREEN** and **HUD** only (its old VIEW group moved to CAMERA, BRIGHTNESS to
-  GRAPHICS IMAGE); Android's **TOUCH SCREEN** group stays.
+  GRAPHICS IMAGE); Android's **TOUCH SCREEN** group stays. Its **MINIMAP** group is the subpage **MINIMAP** (turn 993:
+  MINIMAP, MINIMAP SIZE, MINIMAP ZOOM, MINIMAP STYLE, MINIMAP ONLY; SDL builds only).
 - **SOUND**, **CONTROLS** (its options; subpage **KEYBINDINGS** as in turn 456) unchanged.
 
 **Merged options.** `SHADERS` became **MODERN LIGHTING** and now also switches the per-pixel pass the old PIXEL
@@ -7448,6 +7458,17 @@ BLOOD and FOOTPRINTS are greyed unless BLOOD is FULL. PRESET now sets MODERN LIG
 place of PIXEL LIGHTING, and BLOOD (CLASSIC ORIGINAL, ENHANCED FULL). LIGHTING (the time-of-day mode) is shown as
 TIME OF DAY under the WORLD page's TIME group (the old TIME OF DAY group was renamed TIME). New texts
 `r2_434`..`r2_444`.
+
+**Turn 993 — the pages fit their card.** The pause options strip is 310 design units (66…376): CONTROLS held 19
+settings (CONTROLS, PAD and AIMING groups) and needed 350 at the 12 px minimum row step, so on a small screen its
+rows ran into the help text and the tab grid; DISPLAY squeezed its rows to 12 px. Two subpages take the long groups
+out: **AIMING** (`kAimingSettings`: CROSSHAIR, RETICLE, AIM ASSIST, AIM ASSIST RANGE, AIM LEAD, BULLET MAGNET, AIM
+VIEW, 3D SHOTS, AIM CAMERA, opened from an AIMING row between PAD and GAMEPAD LAYOUT on CONTROLS) and **MINIMAP**
+(`kMinimapSettings`, opened from the MINIMAP row at the bottom of DISPLAY). Both return to their parent on Escape
+(`ParentPage`, `Back()`). Every pause options page is centred between the header and the tab grid and its rows are
+set apart by a gap where a group ends (`kGapStep - kLineStep` = 8 units): CONTROLS now 292 units at the 16 px step,
+DISPLAY 292 at 16, GAME 304 at 13, AIMING 200, MINIMAP 136. `SettingsPage(…, linksFirst)` puts the GAME page's
+PLAYER and WORLD links at the top and sets BACK apart from the last group.
 
 **Turn 485:** the GRAPHICS page's rows were the rendering proper (PRESET, RENDERER, LIGHTING, IMAGE), while WORLD's
 time of day and weather change how the game world behaves (the clock, the cycle's length and start, the fog), not

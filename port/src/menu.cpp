@@ -81,6 +81,9 @@ enum Page
     kKeyBindingsPage, // CONTROLS: the key and pad bindings
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CONTROLS: the pad's picture and its controls' functions
     kPadLayoutPage,
+    // reG2-3D (turn 993): CONTROLS's AIMING subpage and DISPLAY's MINIMAP subpage
+    kAimingPage,
+    kMinimapPage,
     kStatsPage,
     kTranscriptPage,
     kMapPage,
@@ -148,7 +151,9 @@ void Add(Item* pItems, s32& count, const Item& item)
 
 // reG2-3D: the page titles in the order of the Page enum (a subpage row shows its title too)
 const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"CAMERA", L"DISPLAY", L"SOUND", L"CONTROLS",
-                                           L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"GAMEPAD LAYOUT", L"STATISTICS",
+                                           L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"GAMEPAD LAYOUT",
+                                           // reG2-3D (turn 993): CONTROLS's AIMING and DISPLAY's MINIMAP subpages
+                                           L"AIMING", L"MINIMAP", L"STATISTICS",
                                            L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"DELETE SAVE", L"QUIT GAME",
                                            L"PLAYERS"};
 
@@ -170,7 +175,12 @@ Page ParentPage(Page page)
         case kKeyBindingsPage:
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT is CONTROLS's subpage too
         case kPadLayoutPage:
+        // reG2-3D (turn 993): AIMING is CONTROLS's subpage
+        case kAimingPage:
             return kControlsPage;
+        // reG2-3D (turn 993): MINIMAP is DISPLAY's subpage
+        case kMinimapPage:
+            return kDisplayPage;
         default:
             return kMainPage;
     }
@@ -328,11 +338,24 @@ std::vector<KeyName> sKeyNames;
 u32 sKeyNamesGeneration;
 
 // reG2-3D: a page of settings, each group's title over its first one, then the subpage rows (link1, link2; -1 none)
-// and BACK. A group without settings shows nothing.
-s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link1 = -1, s32 link2 = -1)
+// and BACK. A group without settings shows nothing. reG2-3D (turn 993): linksFirst puts the subpage rows at the top of the
+// page (the GAME page's PLAYER and WORLD), set apart from the settings that follow.
+s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link1 = -1, s32 link2 = -1,
+                 bool linksFirst = false)
 {
     s32 n = 0;
     const wchar_t* pTitle = NULL;
+    if (linksFirst)
+    {
+        if (link1 >= 0)
+        {
+            Add(pItems, n, Item{kGoTo, link1, false});
+        }
+        if (link2 >= 0)
+        {
+            Add(pItems, n, Item{kGoTo, link2, false});
+        }
+    }
     for (s32 i = 0; i < count; i++)
     {
         if (PortSettings::IsGroup(pIds[i]))
@@ -342,21 +365,26 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link
         else
         {
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-            Add(pItems, n, Item{kSetting, pIds[i], false, pTitle});
+            // reG2-3D (turn 993): the first setting after the top links starts set apart from them
+            Add(pItems, n, Item{kSetting, pIds[i], linksFirst && n == (link1 >= 0) + (link2 >= 0), pTitle});
             pTitle = NULL;
         }
     }
-    // reG2-3D: the subpage rows, set apart from the settings
-    if (link1 >= 0)
+    // reG2-3D: the subpage rows, set apart from the settings (at the bottom unless linksFirst)
+    if (!linksFirst)
     {
-        Add(pItems, n, Item{kGoTo, link1, true});
-    }
-    if (link2 >= 0)
-    {
-        Add(pItems, n, Item{kGoTo, link2, link1 < 0});
+        if (link1 >= 0)
+        {
+            Add(pItems, n, Item{kGoTo, link1, true});
+        }
+        if (link2 >= 0)
+        {
+            Add(pItems, n, Item{kGoTo, link2, link1 < 0});
+        }
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-    Add(pItems, n, Item{kBack, 0, link1 < 0 && link2 < 0});
+    // reG2-3D (turn 993): BACK set apart from the last group (the GAME page's SEUKO MOD)
+    Add(pItems, n, Item{kBack, 0, linksFirst ? true : (link1 < 0 && link2 < 0)});
     return n;
 }
 
@@ -503,9 +531,10 @@ s32 Items(Page page, Item* pItems)
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{inGame ? kQuit : kBack, 0, true});
             break;
-        // reG2-3D: GAME opens PLAYER (PLAY, BLOOD & GORE) and WORLD (TIME OF DAY, WEATHER)
+        // reG2-3D: GAME opens PLAYER (PLAY, BLOOD & GORE) and WORLD (TIME OF DAY, WEATHER) — at the top of the page
         case kGamePage:
-            return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings, kPlayerPage, kWorldPage);
+            return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings, kPlayerPage, kWorldPage,
+                                true);
         case kPlayerPage:
             return SettingsPage(pItems, PortSettings::kPlayerSettings, PortSettings::kNumPlayerSettings);
         case kWorldPage:
@@ -517,8 +546,19 @@ s32 Items(Page page, Item* pItems)
             return SettingsPage(pItems, PortSettings::kEffectsSettings, PortSettings::kNumEffectsSettings);
         case kCameraPage:
             return SettingsPage(pItems, PortSettings::kCameraSettings, PortSettings::kNumCameraSettings);
+        // reG2-3D (turn 993): DISPLAY opens the MINIMAP subpage (the minimap's own options)
+#if defined(GTA2_PORT_SDL)
+        case kDisplayPage:
+            return SettingsPage(pItems, PortSettings::kDisplaySettings, PortSettings::kNumDisplaySettings, kMinimapPage);
+        case kMinimapPage:
+            return SettingsPage(pItems, PortSettings::kMinimapSettings, PortSettings::kNumMinimapSettings);
+#else
         case kDisplayPage:
             return SettingsPage(pItems, PortSettings::kDisplaySettings, PortSettings::kNumDisplaySettings);
+        case kMinimapPage:
+            Add(pItems, n, Item{kBack, 0, false});
+            return n;
+#endif
         case kSoundPage:
             return SettingsPage(pItems, PortSettings::kSoundSettings, PortSettings::kNumSoundSettings);
         // reG2-3D: the EXPLOSIONS and WEATHER pages are the EFFECTS subpage and GAME's WORLD subpage now
@@ -573,27 +613,16 @@ s32 Items(Page page, Item* pItems)
         // reG2-3D: CONTROLS keeps the control options and opens KEYBINDINGS for the key and pad bindings
         case kControlsPage:
 #if defined(GTA2_PORT_SDL)
-            // reG2-3D (turn 806): the page in three groups — CONTROLS (the scheme, the mouse and the punch), AIMING (the
-            // crosshair, the reticle, the 3D view's aim assist and its settings, the aim camera) and PAD (the rumble and
-            // the stick's feel). CHASE CAMERA stays on the CAMERA page only.
+            // reG2-3D (turn 806): the page in two groups — CONTROLS (the scheme, the mouse and the punch) and PAD (the
+            // rumble and the stick's feel). CHASE CAMERA stays on the CAMERA page only.
+            // reG2-3D (turn 993): the AIMING group (the crosshair, the reticle, the 3D view's aim assist and its
+            // settings, the aim camera) is the AIMING subpage now, so the page fits its card.
             Add(pItems, n, Item{kSetting, PortSettings::kControls, false, L"CONTROLS"});
             // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading with CLASSIC controls (P1.1)
             Add(pItems, n, Item{kSetting, PortSettings::kMouseAim, false});
             Add(pItems, n, Item{kSetting, PortSettings::kStrafeAnimation, false});
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
             Add(pItems, n, Item{kSetting, PortSettings::kPunch, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kCrosshair, false, L"AIMING"});
-            // reG2-3D (turn 779): RETICLE, the ring or the GTA III-style crosshair
-            Add(pItems, n, Item{kSetting, PortSettings::kReticle, false});
-            // reG2-3D (turn 806): the 3D view's aim assist, its range, the lead, the shoulder aim view and 3D shots
-            Add(pItems, n, Item{kSetting, PortSettings::kAimAssist, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kAimAssistRange, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kAimLead, false});
-            // reG2-3D (turn 831): BULLET MAGNET, the shots following the locked body
-            Add(pItems, n, Item{kSetting, PortSettings::kBulletMagnet, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kAimView, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kShot3D, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});
             Add(pItems, n, Item{kSetting, PortSettings::kVibration, false, L"PAD"});
             // reG2-3D (turn 848): DUALSENSE, the adaptive trigger effects beside the rumble's VIBRATION switch
             Add(pItems, n, Item{kSetting, PortSettings::kDualSense, false});
@@ -604,12 +633,22 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kSetting, PortSettings::kSteerCurve, false});
             Add(pItems, n, Item{kSetting, PortSettings::kPedalCurve, false});
 #endif
+            // reG2-3D (turn 993): AIMING, the crosshair, the reticle, the aim assist and the 3D shots
+            Add(pItems, n, Item{kGoTo, kAimingPage, true});
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT, the pad's picture and its labels
-            Add(pItems, n, Item{kGoTo, kPadLayoutPage, true});
+            Add(pItems, n, Item{kGoTo, kPadLayoutPage, false});
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kGoTo, kKeyBindingsPage, false});
             Add(pItems, n, Item{kBack, 0, false});
             break;
+        // reG2-3D (turn 993): CONTROLS's AIMING subpage
+        case kAimingPage:
+#if defined(GTA2_PORT_SDL)
+            return SettingsPage(pItems, PortSettings::kAimingSettings, PortSettings::kNumAimingSettings);
+#else
+            Add(pItems, n, Item{kBack, 0, false});
+            return n;
+#endif
         case kKeyBindingsPage:
             for (s32 i = 0; i < kNumShownControls; i++)
             {
@@ -1076,7 +1115,7 @@ Result Back()
         }
         // reG2-3D: a subpage goes back to the page that opens it, not straight to the tab's root
         if (sPage == kPlayerPage || sPage == kEffectsPage || sPage == kWorldPage || sPage == kKeyBindingsPage ||
-            sPage == kPadLayoutPage)
+            sPage == kPadLayoutPage || sPage == kAimingPage || sPage == kMinimapPage)
         {
             sPage = ParentPage(sPage);
             return kWentBack;
@@ -1680,7 +1719,7 @@ bool HidesLogo()
 {
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page hides the logo with the other settings pages
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT hides it too
-    return !port_GameRunning() && sPage >= kGamePage && sPage <= kPadLayoutPage;
+    return !port_GameRunning() && sPage >= kGamePage && sPage <= kMinimapPage;
 }
 
 f32 ListTop()
@@ -1795,7 +1834,7 @@ void GetLayout(Layout* pLayout)
     const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tabs centre every page: an options or saves page centres its
     // columns as one block, a list centres each row, and the page is centred vertically above the tab grid.
-    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kPadLayoutPage;
+    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kMinimapPage;
     const bool pauseBlock = pauseSettings || (sPauseTabsActive && saves && count > 1);
 
     // The first column at its place, or further right for longer names, each a gap after the longest
@@ -1944,7 +1983,7 @@ void GetLayout(Layout* pLayout)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page (GAME, GRAPHICS...) carries many rows: its help
     // sits closer under the page and its lines may come one step tighter than kMinLineStep, so the page keeps clear
     // of the tab grid.
-    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kPadLayoutPage;
+    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kMinimapPage;
     const f32 helpGap = pauseOptions ? 8.0f : kGapStep + 4;
     const f32 helpLines = pauseOptions ? 24.0f : kLineStep * 2;
     const f32 minStep = kMinLineStep;
@@ -1967,7 +2006,10 @@ void GetLayout(Layout* pLayout)
             if (i)
             {
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): on a pause options page BACK keeps the line step
-                y += (pItems[i].mGap ? (pauseOptions ? step : gapStep) : step) + Height(pItems[i - 1], step) - step;
+                // reG2-3D (turn 993): a set-apart row (BACK, the subpage links) gets a small gap there too: the line
+                // step plus the normal gap's extra over it
+                y += (pItems[i].mGap ? (pauseOptions ? step + (kGapStep - kLineStep) : gapStep) : step) +
+                     Height(pItems[i - 1], step) - step;
             }
             y += pItems[i].mTitle ? kTitleStep + (i ? step / 2 : 0) : 0;
             pLayout->mY[i] = y;
@@ -1978,7 +2020,11 @@ void GetLayout(Layout* pLayout)
         // (its gap is only 8), not at its top
         pLayout->mUnderPage = y + (pauseOptions ? step : 0.0f) + helpGap;
         pLayout->mBottom = Max(y + Height(pItems[count - 1], step), help ? pLayout->mUnderPage + helpLines : 0);
-        if (pLayout->mBottom <= lowest || step <= minStep)
+        // reG2-3D (turn 993): a pause options page is centred between the header (66) and the tab grid (376) below, so
+        // what must fit is the page's whole height (rows, group titles and the help lines), not its bottom at ListTop
+        const bool fits = pauseOptions ? (pLayout->mBottom - pLayout->mY[0] <= 376.0f - 66.0f)
+                                       : (pLayout->mBottom <= lowest);
+        if (fits || step <= minStep)
         {
             break;
         }
@@ -3565,7 +3611,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         count = touch ? GTA2_COUNTOF_S(mapTouch) : (pad ? GTA2_COUNTOF_S(mapPad) : GTA2_COUNTOF_S(mapKeyboard));
     }
     // reG2-3D: the options pages and their subpages use the options hints
-    else if (sPage >= kGamePage && sPage <= kPadLayoutPage)
+    else if (sPage >= kGamePage && sPage <= kMinimapPage)
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
         count = touch ? GTA2_COUNTOF_S(optionsTouch) : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));
