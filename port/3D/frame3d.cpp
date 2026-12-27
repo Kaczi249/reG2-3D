@@ -1679,10 +1679,11 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
         }
     }
 
-    // The tint of that shape: almost neutral by day, warm at dusk, cold under the moon (luminance about 1, so it
-    // tints the light without dimming or lifting the level).
+    // The tint of that shape: almost neutral by day, magenta at dusk (turn 973, the Race render's pink half-light:
+    // red the strongest, green the weakest), cold under the moon (luminance about 1, so it tints the light without
+    // dimming or lifting the level).
     const PortPass3D::Vec3 dayTint = {1.00f, 0.99f, 0.97f};
-    const PortPass3D::Vec3 duskTint = {1.06f, 0.99f, 0.90f};
+    const PortPass3D::Vec3 duskTint = {1.08f, 0.94f, 1.03f};
     const PortPass3D::Vec3 nightTint = {0.90f, 0.95f, 1.04f};
     PortPass3D::Vec3 tint = {nightTint.mX + (dayTint.mX - nightTint.mX) * day,
                              nightTint.mY + (dayTint.mY - nightTint.mY) * day,
@@ -1711,10 +1712,12 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
         // 65.6/70.7/65.6 against 72.4/76.1/69.1 at 1.06/1.11/1.21 — too dark; 77.8/82.3/75.7 at the old values —
         // the user's "in the daytime the picture is over-lit". Night and dusk keep their values.
         const PortPass3D::Vec3 nightSky = {1.30f, 1.48f, 1.98f};
-        const PortPass3D::Vec3 duskSky = {1.85f, 1.42f, 0.96f};
+        // Turn 973: the dusk hemisphere is magenta (the Race render's pink sky light: red the strongest, blue above
+        // green) instead of amber — the sky's light and the light the ground throws back at the half-light.
+        const PortPass3D::Vec3 duskSky = {1.78f, 1.24f, 1.30f};
         const PortPass3D::Vec3 daySky = {1.26f, 1.33f, 1.44f};
         const PortPass3D::Vec3 nightGround = {0.42f, 0.41f, 0.38f};
-        const PortPass3D::Vec3 duskGround = {0.98f, 0.74f, 0.46f};
+        const PortPass3D::Vec3 duskGround = {0.96f, 0.70f, 0.62f};
         const PortPass3D::Vec3 dayGround = {0.85f, 0.77f, 0.62f};
         const PortPass3D::Vec3 skyBase = {nightSky.mX + (daySky.mX - nightSky.mX) * day,
                                           nightSky.mY + (daySky.mY - nightSky.mY) * day,
@@ -1746,16 +1749,25 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     // 0.022 / 0.014 / 0.020: red and blue equal, green two thirds — and the dusk-race render's sky is magenta
     // #55243D: both a city's light pollution (sodium lamps and lit windows on a dark sky), not the cold navy the
     // curve had (0.030 0.038 0.060: green above red, blue twice the red, a night-sky colour from a dark place).
-    // The new colour keeps the old luminance (0.0427) so the weather palette's dayness scale, the fog's brightness
-    // and the moon's disc do not move — only the hue is the city's. REG2_3D_NIGHTSKY=0 returns the old navy for an
-    // A/B.
+    // In turn 968 the new colour kept the old luminance (0.0427) so the weather palette's dayness scale, the fog's
+    // brightness and the moon's disc did not move — only the hue was the city's; turn 973 then takes that luminance a
+    // quarter down (0.0427 -> 0.0307) for the user's darker nights (see the nightSky comment below).
+    // REG2_3D_NIGHTSKY=0 returns the old navy for an A/B.
     static const bool sNightGlow = [] {
         const char* pSwitch = getenv("REG2_3D_NIGHTSKY");
         return !(pSwitch && *pSwitch && *pSwitch == '0');
     }();
+    // Turn 973: the half-light sky is the Race render's magenta (#5E304C: R/B 1.23, G/B 0.64) instead of warm
+    // brown — WeatherSky() tints the dome, the fog colour and the water's reflection by this clock' hue, so the
+    // whole sunset goes pink-violet with a warm band only toward the sun. The luminance (0.27) is the old one's
+    // (0.263), so the dusk's own brightness curve does not move.
     const PortPass3D::Vec3 daySky = {0.46f, 0.53f, 0.64f};
-    const PortPass3D::Vec3 duskSky = {0.34f, 0.25f, 0.20f};
-    PortPass3D::Vec3 nightSky = {0.050f, 0.031f, 0.046f};
+    const PortPass3D::Vec3 duskSky = {0.34f, 0.20f, 0.27f};
+    // Turn 973: the same city-glow hue a quarter darker — 0.050 0.031 0.046 -> 0.036 0.0225 0.033 (luma 0.0427 ->
+    // 0.0307, the ratios untouched). The user's darker nights: with the street ambient at 0.20 the sky was the
+    // brightest thing in a night frame, where the art's night sky is a dark backdrop that the street and its lamps
+    // sit in front of.
+    PortPass3D::Vec3 nightSky = {0.036f, 0.0225f, 0.033f};
     if (!sNightGlow)
     {
         nightSky = {0.030f, 0.038f, 0.060f};

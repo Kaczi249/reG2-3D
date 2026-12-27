@@ -25,14 +25,16 @@ namespace PortDayNight
 namespace
 {
 // Our own night brightness (the map's own night level is not read under the shader): REG2_3D_NIGHTAMBIENT
-// overrides it. 0.30: a moonlit street about a third of the noon one, the lamps carrying the rest — close to the
-// night level the original gave a map without a script (the 0.4 initial ambient) and to what bil's own script fades
-// the ambient to, so the picture's brightness does not jump.
+// overrides it. Turn 973: 0.30 -> 0.20. The user's "the nights should be darker", and the concept art says the
+// same: the Anywhere City night street (Artwork-AnywhereCity-GTA2) is mostly dark, its lamps and windows are what
+// carries a street, not a moonlit floor everywhere. 0.20 is a fifth of the noon ambient — the lamps and their
+// pools are unchanged, so the street reads as dark with bright pools instead of an evenly grey-lit one. Both views
+// read this number (OwnAmbient), so the top-down view dims with the 3D one.
 f32 NightAmbient()
 {
     static const f32 sLevel = [] {
         const char* pSwitch = getenv("REG2_3D_NIGHTAMBIENT");
-        const f32 value = pSwitch && *pSwitch ? static_cast<f32>(atof(pSwitch)) : 0.30f;
+        const f32 value = pSwitch && *pSwitch ? static_cast<f32>(atof(pSwitch)) : 0.20f;
         return value < 0.02f ? 0.02f : (value > 1.0f ? 1.0f : value);
     }();
     return sLevel;
@@ -55,9 +57,11 @@ void OwnAmbient(f32 day, f32* pR, f32* pG, f32* pB)
     const f32 night = 1.0f - day;
     const f32 warm = 4.0f * day * night;
     const f32 level = NightAmbient() * night + day;
-    // White day, cool moonlit night, the low sun's warm half-light — the tints turn 831 gave the 3D ambient.
+    // White day, cool moonlit night, the low sun's half-light — the tints turn 831 gave the 3D ambient; turn 973
+    // takes the half-light from amber to the magenta of the dusk-race render (ConceptArt-GTA2-Render-Race: the lit
+    // street #784D6F, R/B 1.08, G/B 0.70 — red the strongest, green the weakest, so a pink-violet glow, not orange).
     const f32 nightTint[3] = {0.90f, 0.99f, 1.18f};
-    const f32 duskTint[3] = {1.12f, 0.99f, 0.84f};
+    const f32 duskTint[3] = {1.10f, 0.90f, 1.00f};
     const f32 duskMix = (warm > 1.0f ? 1.0f : warm) * 0.55f;
     f32* pOut[3] = {pR, pG, pB};
     for (int c = 0; c < 3; c++)

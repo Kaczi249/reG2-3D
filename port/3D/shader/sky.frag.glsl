@@ -302,10 +302,11 @@ void main()
   vec3 dayLit = mix(uHorizon, vec3(1.0), 0.35) * 1.03 + uSunColour * 0.05;
   dayLit *= mix(0.58, 1.0, smoothstep(0.25, 0.85, skyLuma)) * day + (1.0 - day);
   // Turn 968: the dark half of a night cloud takes the clock's own hue — the concept art's city glow (violet under
-  // the sodium-lit sky, Anywhere City #291F27 / the race render #55243D) — at the luminance of the old fixed cold
-  // blue (0.16 0.20 0.30 is 0.199), so a night cloud keeps its brightness and follows the sky's hue.
+  // the sodium-lit sky, Anywhere City #291F27 / the race render #55243D). Turn 973: the luminance comes down from
+  // the old fixed cold blue's 0.199 to 0.14 — the user's darker nights: the clouds were the brightest thing in the
+  // night sky over a dark street, and the art's night sky is a clean dark glow with the city under it.
   vec3 nightHue = uHorizon / max(dot(uHorizon, vec3(0.299, 0.587, 0.114)), 1e-4);
-  vec3 nightLit = mix(uHorizon * 1.10, nightHue * 0.199, 0.55);
+  vec3 nightLit = mix(uHorizon * 1.10, nightHue * 0.14, 0.55);
   vec3 sunLit = mix(nightLit, dayLit, smoothstep(0.0, 1.0, day));
   // How far the view ray points at the sun: the forward lobe of every deck (warm rims toward a low sun).
   float fwd = max(dot(ray, uSunDir), 0.0);

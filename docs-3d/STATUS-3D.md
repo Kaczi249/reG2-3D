@@ -286,7 +286,8 @@ log). The numbering is the original one: other entries refer to these numbers.
 46. **OPEN (t971) — what is still unused in the 56 concept-art files** (`/mnt/Storage/Games/GTA 2/tmp/gta2-artwork/`,
     38 concepts + 18 renders, `manifest.csv`). Used so far: the police and SWAT palettes, the helmet's goggle band and
     shield badge, the vest's reflective stripes, the shoulder pads and the SWAT chest star (t957–964), the gang and
-    service palettes (t964) and the night city glow (t968). Left, in order of value:
+    service palettes (t964), the night city glow (t968) and the Race render's magenta dusk with the darker nights
+    (t973). Left, in order of value:
     a. **the special agent / FBI** (`ConceptArts-GTA2-SpecialAgent2.jpg`: long black leather coat, swept white hair,
        dark glasses, two teal pistols). The game's FBI is the character body (158) in remap 0, drawn from its own
        sprite (a blue jacket and blue trousers — sampled shirt 0.15/0.23/0.33, pants/sleeve 0.16/0.36/0.58) with no
@@ -298,8 +299,8 @@ log). The numbering is the original one: other entries refer to these numbers.
     c. **the weapons' art** (`ConceptArts-GTA2-Pistol / SUziMachineGun / Electrogun / RocketLauncher`, the Weapons
        render sheet, `Sketch-Weapons`): the shapes follow the game's HUD icons already; left are the art's teal/cyan
        receivers and the ElectroGun's blue muzzle glow (emission on `wpn_coil` / a muzzle light);
-    d. **atmosphere**: the Race render's magenta dusk sky (`#55243D`), the Anywhere City green-lit doorway and the
-       cyan/blue neon accents — a dusk sky preset tint and map neon colours;
+    d. **atmosphere**, what is left of it: the Anywhere City green-lit doorway (a green map light) and the cyan/blue
+       neon accents (the traffic lights' blue lens already reads blue) — the dusk magenta went in t973;
     e. **the car renders and wireframes** (Z-Type, Wellard, CopCar, Benson, The Chase, WantedLevel, PoliceChase,
        `TAXI-GTA2-RENDERWIREFRAME.png`, `COPCAR-GTA2-RENDERWIREFRAME.png`) are hero-model references — item 45's
        workstream decides.
@@ -3721,3 +3722,31 @@ crossings that appeared in an earlier take are gone). Rejected measurements, all
 now in the repo (`tools/models/hero/z_type.py`), `export_hero.py` learned the `ZT_*` flat colours, and the hero
 Z-Type is exported to the viewer at 070's footprint (`assets/models/hero/car_070_hero.glb`, 184 604 tri,
 0.5312 × 0.3126 × 1.0) — the Hero group now has both references side by side for the rebuild.
+
+## Turn 973 — darker nights (ambient 0.30 → 0.20, sky × 0.72, clouds 0.199 → 0.14) and the Race render's magenta dusk
+
+- **Date:** 2026-12-27
+- **Area:** renderer
+- **Files:** `port/3D/day_night3d.cpp`, `port/3D/frame3d.cpp`, `port/3D/shader/sky.frag.glsl`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** hidden run (bil, `tp 192.5 54.5`, TPP, `REG2_3D_WEATHER=clear`, 2560x1440 GL, frame mean RGB over rows 10 %..100 % / cols 5 %..80 %, before → after): hour 22 `40.9/37.0/45.1` → **`35.9/28.3/32.6`** (sky band `27.5/21.1/26.9` → `23.3/17.9/22.6`, R/B 1.02 → 1.03, G/B 0.78 → 0.79); hour 19 `99.2/71.8/49.0` → **`92.3/57.3/63.2`** (sky `97.1/81.9/81.0` → `94.3/72.1/90.8`: R/B 1.20 → 1.04, G/B 1.01 → 0.79 — green down, blue up); hour 0 `−8 %` (baseline measured at the same camera); hour 12 unchanged within the traffic/weather noise (`99.7/106.4/100.3` ↔ `98.2/105.7/102.9`); 2D view at night darkens with the 3D one (`25.0/33.0/54.3` → `19.4/27.7/45.8` at 0.30 vs 0.20, `REG2_3D_NIGHTAMBIENT` launch A/B); a lamp-lit wall at `128 128` keeps its lamp brightness; night weather states 33.6/26.0/27.6 (overcast), 34.6/26.0/27.7 (fog), 29.0/22.5/22.5 (rain); screenshots looked at (`/mnt/Storage/Games/GTA 2/tmp/atmosfera2/fin-h18.5.png`, `fin-h19.png`, `fin-h19.5.png`, `v2-h22.png`, `v2-noc-ulica.png`, `v2-noc-fog.png`); build clean
+- **Problem.** The user: "improve the atmosphere further, only I'd like the nights darker". The nights were lit by an
+  ambient of 0.30 (a third of noon) under a sky that turn 968 had set to the art's city-glow violet, so a night
+  street read as a uniformly moonlit grey-blue with the sky one of the brightest parts — the Anywhere City night art
+  is a dark street that its lamps and windows carry. And the art's second lighting half was still unused: the
+  dusk-race render (`ConceptArt-GTA2-Render-Race.png`) is a pink-violet city glow (sky `#5E304C`, R/B 1.23, G/B 0.64;
+  lit street `#784D6F`, R/B 1.08, G/B 0.70) while the game's half-light was amber on every surface (`duskTint`
+  1.12/0.99/0.84, `duskSky` 0.34/0.25/0.20, GI `duskSky` 1.85/1.42/0.96).
+- **Fix.**
+  - `day_night3d.cpp` `NightAmbient()`: default **0.30 → 0.20** (the top-down view reads the same number through
+    `OwnAmbient`, so both views dim together). `OwnAmbient`'s `duskTint` 1.12/0.99/0.84 → **1.10/0.90/1.00**.
+  - `frame3d.cpp` `SunForState`: `nightSky` 0.050/0.031/0.046 → **0.036/0.0225/0.033** (same hue, luma 0.0427 →
+    0.0307); the clock's `duskSky` 0.34/0.25/0.20 → **0.34/0.20/0.27** (same luma 0.27 vs 0.263, so `WeatherSky()`'s
+    dayness scale does not move); the shape tint `duskTint` 1.06/0.99/0.90 → **1.08/0.94/1.03**; the GI hemisphere
+    `duskSky` 1.85/1.42/0.96 → **1.78/1.24/1.30** and `duskGround` 0.98/0.74/0.46 → **0.96/0.70/0.62**.
+  - `sky.frag.glsl`: `nightLit` = `mix(uHorizon * 1.10, nightHue * 0.14, 0.55)` (was 0.199) — the night clouds were
+    the second-brightest thing over a dark street.
+  - `REG2_3D_NIGHTAMBIENT` still overrides the night level and `REG2_3D_NIGHTSKY=0` the hue, for an A/B.
+- **Measured.** Night 22 frame mean `40.9/37.0/45.1` → `35.9/28.3/32.6` (−12 % R, −23 % G, −28 % B) with the sky
+  `27.5/21.1/26.9` → `23.3/17.9/22.6`; dusk 19 frame `99.2/71.8/49.0` (amber) → `92.3/57.3/63.2` (magenta: blue +29 %,
+  green −20 %), dusk sky R/B 1.20 → 1.04, G/B 1.01 → 0.79 against the art's 1.23 / 0.64 at the sky top; day 12 and
+  the lamp-lit wall unchanged; the dusk ramp 18.5 → 20 stays monotone.
