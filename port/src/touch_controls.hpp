@@ -2,7 +2,7 @@
 // They drive a virtual gamepad, so the port's pad support does the rest (compat/src/pad.cpp):
 // - on foot, a floating stick on the left half walks where it points on the screen; on the right, ATTACK, JUMP, ENTER
 //   and the weapons; with TWIN STICK, the right half is a second floating stick that aims and fires while pushed far
-//   enough; the stick pushed past its ring sprints;
+//   reG2-3D: enough; the stick pushed past its ring sprints;
 // - on foot in the 3D view, whatever the controls setting, the right half turns the camera by the finger's travel, and so
 //   does a drag that starts on ATTACK; AIM is held by a tap until the next;
 // - in a vehicle, the left stick steers; GAS and BRAKE (RT, LT), HANDBRAKE, FIRE, HORN and EXIT on the right; in the 3D
@@ -26,7 +26,7 @@ void Draw();
 bool Shown();
 // The left edge of the menus' OK and BACK while shown, in frame pixels; else the frame's width.
 float MenuButtonsLeft();
-// The left edge of the buttons at the bottom right in a game while shown, in frame pixels; else the frame's width.
+// reG2-3D: The left edge of the buttons at the bottom right in a game while shown, in frame pixels; else the frame's width.
 float GameButtonsLeft();
 // The top of the left stick at rest, in frame pixels.
 float LeftStickTop();

@@ -784,7 +784,7 @@ static void DrawMapPage(f32 scale, const f32* pPage)
     const f32 pageLeft = pPage[0], pageTop = pPage[1], width = pPage[2] - pPage[0], height = pPage[3] - pPage[1];
     const f32 margin = PortSettings::SafeArea();
     const bool stylus = PortHudScreen::LayoutPixels();
-#if defined(GTA2_TOUCH_CONTROLS)
+#if defined(GTA2_TOUCH_CONTROLS) // reG2-3D (turn 1000)
     const s32 hints = PortTouch::Shown() ? 2 : PortMenu::PadMode();
 #else
     const s32 hints = stylus ? 3 : PortMenu::PadMode();

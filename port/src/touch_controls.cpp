@@ -66,7 +66,7 @@ const Uint64 kDpadRepeatDelayMs = 400;
 const Uint64 kDpadRepeatMs = 180;
 // The aiming stick fires from this far out of its range; nearer, it only turns the player.
 const f32 kFireForce = 0.35f;
-// The 3D view: a finger dragged over the right half turns the camera by its travel (as a mouse does, not by how far it
+// reG2-3D: The 3D view: a finger dragged over the right half turns the camera by its travel (as a mouse does, not by how far it
 // is held, as a stick does), in radians per density-independent pixel whatever SIZE is: 400 dp, half a phone's width,
 // is half a turn.
 const f32 kLookYaw = 0.0078f, kLookPitch = 0.0052f;
@@ -93,7 +93,7 @@ enum Mode
     kCar,
     kMenu,
     kMap, // the pause menu's MAP: dragged, pinched and tapped like a phone's map
-    kFoot3D, // on foot in the 3D view, whatever the controls setting: the right half turns the camera
+    kFoot3D, // reG2-3D: on foot in the 3D view, whatever the controls setting: the right half turns the camera
 };
 const u32 kOnClassic = 1u << kClassic, kOnTwin = 1u << kTwin, kOnCar = 1u << kCar, kOnMenu = 1u << kMenu, kOnMap = 1u << kMap,
           kOnFoot3D = 1u << kFoot3D;
@@ -253,7 +253,7 @@ enum FingerKind
     kDpadFinger,
     kMouseFinger,
     kMapFinger,
-    kLookFinger, // turns the 3D view's camera
+    kLookFinger, // reG2-3D: turns the 3D view's camera
     kBlocked, // in a game on no control: kept from the game's mouse
 };
 
@@ -262,7 +262,7 @@ struct Finger
     SDL_FingerID mId;
     FingerKind mKind;
     s32 mButton;
-    f32 mX, mY; // a map, look or button finger's place in frame pixels, and a map finger's in the window from 0 to 1
+    f32 mX, mY; // reG2-3D: a map, look or button finger's place in frame pixels, and a map finger's in the window from 0 to 1
     f32 mNx, mNy;
 };
 const s32 kMaxFingers = 10;
@@ -273,7 +273,7 @@ struct ButtonState
     s32 mFingers;
     Uint64 mPressedAt;
     unsigned mPressedFrame;
-    bool mLatched;
+    bool mLatched; // reG2-3D (turn 1000)
 };
 ButtonState sButtons[kNumButtons];
 
@@ -283,7 +283,7 @@ struct Stick
     f32 mX, mY; // where the finger landed, in frame pixels
     f32 mDx, mDy; // -1 to 1
     f32 mSlide; // along the steering bar, -1 to 1
-    bool mSprint; // pushed past the ring
+    bool mSprint; // reG2-3D: pushed past the ring
 };
 Stick sSticks[2];
 
@@ -418,7 +418,7 @@ Mode CurrentMode()
     {
         return kCar;
     }
-    if (PortFrame3D::TppActive())
+    if (PortFrame3D::TppActive()) // reG2-3D (turn 1000)
     {
         return kFoot3D;
     }
@@ -518,14 +518,14 @@ void StickMove(s32 stick, f32 x, f32 y)
 {
     Stick& s = sSticks[stick];
     const f32 r = kStickRadius * sLayout.mUnit;
-    const f32 reach = kSlideReach * sLayout.mUnit;
+    const f32 reach = kSlideReach * sLayout.mUnit; // reG2-3D (turn 1000)
     const bool bar = stick == 0 && sMode == kCar;
     if (bar)
     {
         s.mX = SDL_clamp(s.mX, x - reach * kFollowBar, x + reach * kFollowBar);
     }
     f32 dx = x - s.mX, dy = y - s.mY;
-    f32 d = sqrtf(dx * dx + dy * dy);
+    f32 d = sqrtf(dx * dx + dy * dy); // reG2-3D (turn 1000)
     if (!bar && d > r * kFollowReach)
     {
         const f32 k = r * kFollowReach / d;
@@ -542,7 +542,7 @@ void StickMove(s32 stick, f32 x, f32 y)
         dy *= r / d;
     }
     s.mDx = r > 0 ? dx / r : 0;
-    s.mDy = r > 0 ? dy / r : 0;
+    s.mDy = r > 0 ? dy / r : 0; // reG2-3D (turn 1000)
     s.mSlide = reach > 0 ? SDL_clamp((x - s.mX) / reach, -1.0f, 1.0f) : 0;
 }
 
@@ -570,7 +570,7 @@ void Mouse(Uint32 type, f32 nx, f32 ny)
         e.button.y = y;
     }
     port_OnInputEvent(e);
-}
+} // reG2-3D (turn 1000)
 
 // The finger's travel since its last place, as the 3D view's camera turn.
 void Look(Finger& f, f32 x, f32 y)
@@ -748,14 +748,14 @@ void StartFinger(const SDL_TouchFingerEvent& t)
     const f32 x = (t.x * l.mWindowW - l.mWindowX) / l.mWindowScale, y = (t.y * l.mWindowH - l.mWindowY) / l.mWindowScale;
     if (sVisible)
     {
-        // The nearest button whose edge the finger is within a fifth of the radius of: two buttons' slack overlaps.
+        // reG2-3D: The nearest button whose edge the finger is within a fifth of the radius of: two buttons' slack overlaps.
         s32 hit = -1;
         f32 nearest = 1.2f;
         for (s32 i = 0; i < kNumButtons; i++)
         {
             f32 bx, by, r;
             ButtonPlace(kButtons[i], &bx, &by, &r);
-            const f32 d = r > 0 ? hypotf(x - bx, y - by) / r : nearest;
+            const f32 d = r > 0 ? hypotf(x - bx, y - by) / r : nearest; // reG2-3D (turn 1000)
             if (Active(kButtons[i]) && d < nearest)
             {
                 hit = i;
@@ -775,7 +775,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
                 {
                     PortFrame3D::RequestViewToggle();
                 }
-                else if (kButtons[hit].mKey)
+                else if (kButtons[hit].mKey) // reG2-3D (turn 1000)
                 {
                     Key(kButtons[hit].mKey, true);
                 }
@@ -784,7 +784,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
                 state.mPressedFrame = port_FrameCount();
                 Tick();
             }
-            return;
+            return; // reG2-3D (turn 1000)
         }
         if (sMode == kMap)
         {
@@ -816,7 +816,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
             if (stick >= 0 && !sSticks[stick].mOn)
             {
                 f.mKind = stick ? kAimStick : kMoveStick;
-                sSticks[stick] = {true, x, y, 0, 0, 0, false};
+                sSticks[stick] = {true, x, y, 0, 0, 0, false}; // reG2-3D (turn 1000)
                 return;
             }
             // The 3D view: anywhere else on the right turns the camera, on foot and around a vehicle.
@@ -862,7 +862,7 @@ void MoveFinger(const SDL_TouchFingerEvent& t)
         case kMoveStick:
         case kAimStick:
             StickMove(pF->mKind == kAimStick, x, y);
-            break;
+            break; // reG2-3D (turn 1000)
         case kLookFinger:
             Look(*pF, x, y);
             break;
@@ -1555,7 +1555,7 @@ void Update()
     s32 axes[SDL_GAMEPAD_AXIS_COUNT] = {};
     for (s32 i = 0; i < kNumButtons; i++)
     {
-        // A latch is down by its state alone, not by the finger that has just let it go.
+        // reG2-3D: A latch is down by its state alone, not by the finger that has just let it go.
         const bool down = kButtons[i].mLatch ? sButtons[i].mLatched : sButtons[i].mFingers > 0 ||
                           (sButtons[i].mPressedAt && (now < sButtons[i].mPressedAt + kMinPressMs ||
                                                       (frame < sButtons[i].mPressedFrame + kMinPressFrames &&
@@ -1585,7 +1585,7 @@ void Update()
             axes[i * 2] = static_cast<s32>((bar ? SteerAxis(sSticks[i].mSlide) : sSticks[i].mDx) * 32767);
             axes[i * 2 + 1] = bar ? 0 : static_cast<s32>(sSticks[i].mDy * 32767);
         }
-    }
+    } // reG2-3D (turn 1000)
     if (sSticks[0].mOn && sSticks[0].mSprint)
     {
         buttons |= kA; // SPRINT, on foot
@@ -1629,7 +1629,7 @@ f32 MenuButtonsLeft()
     return left;
 }
 
-f32 GameButtonsLeft()
+f32 GameButtonsLeft() // reG2-3D (turn 1000)
 {
     int frameW = 640, frameH = 480;
     port_FrameSize(&frameW, &frameH);
@@ -1682,7 +1682,7 @@ void Draw()
         }
         f32 x, y, r;
         ButtonPlace(b, &x, &y, &r);
-        Plate(x, y, r, k, sButtons[i].mFingers > 0 || sButtons[i].mLatched);
+        Plate(x, y, r, k, sButtons[i].mFingers > 0 || sButtons[i].mLatched); // reG2-3D (turn 1000)
         Text(b.mLabel, x, y, r * 1.6f, SDL_min(1.0f, k * 0.95f));
     }
     if (sMode == kMap)
@@ -1732,7 +1732,7 @@ void Draw()
         }
         Plate(x, y, stickR, k * 0.8f * faint, false);
         const bool firing = i == 1 && s.mOn && sqrtf(s.mDx * s.mDx + s.mDy * s.mDy) >= kFireForce;
-        Circle(x + s.mDx * stickR, y + s.mDy * stickR, stickR * 0.42f, Rgba(firing || (s.mOn && s.mSprint) ? 0xFFD84A : 0xFFFFFF, knob), 0);
+        Circle(x + s.mDx * stickR, y + s.mDy * stickR, stickR * 0.42f, Rgba(firing || (s.mOn && s.mSprint) ? 0xFFD84A : 0xFFFFFF, knob), 0); // reG2-3D (turn 1000)
     }
 }
 } // namespace PortTouch

@@ -26,7 +26,7 @@
 #include <string.h>
 #include <time.h>
 #include <vector>
-#if defined(GTA2_TOUCH_CONTROLS)
+#if defined(GTA2_TOUCH_CONTROLS) // reG2-3D (turn 1000)
     #include "touch_controls.hpp"
 #endif
 
@@ -2150,7 +2150,7 @@ struct Hint
 // The touch controls' OK and BACK named in the hints while they are shown.
 bool TouchHints()
 {
-#if defined(GTA2_TOUCH_CONTROLS)
+#if defined(GTA2_TOUCH_CONTROLS) // reG2-3D (turn 1000)
     return PortTouch::Shown();
 #else
     return false;
