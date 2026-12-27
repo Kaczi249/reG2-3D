@@ -12,6 +12,7 @@
 #include "InputRecorder_67F8B0.hpp"
 #include "Ped.hpp"
 #include "Player.hpp"
+#include "ScriptManager.hpp"
 #include "TextTable.hpp"
 #include "TextureCache.hpp"
 #include "cSampleManager.hpp"
@@ -335,6 +336,48 @@ s32 StatSections(u8* pSections)
     pause = saved;
     return count;
 }
+
+// Residential District's 8 hidden Wang Cars: ste.scr tracks each with a saved flag (base pointers 348 to 355 in both
+// the 9.6 and V10.3 scripts, port/docs/script_versions.md), restored from any save by LoadScriptCounters.
+const u16 kWangCarsFlagFirst = 348;
+const s32 kWangCarsTotal = 8;
+
+bool IsResidentialScript()
+{
+    if (!gScriptManager || gGameSession.IsBonusStage())
+    {
+        return false;
+    }
+    const char_type* pName = gScriptManager->mScrFileName;
+    return (pName[0] == 's' || pName[0] == 'S') && (pName[1] == 't' || pName[1] == 'T') &&
+        (pName[2] == 'e' || pName[2] == 'E') && pName[3] == 0;
+}
+
+bool WangCarsFound(s32* pFound)
+{
+    if (!IsResidentialScript())
+    {
+        return false;
+    }
+    s32 found = 0;
+    for (s32 i = 0; i < kWangCarsTotal; i++)
+    {
+        const SCR_CMD_HEADER* pCmd = gScriptManager->GetBasePointer(static_cast<u16>(kWangCarsFlagFirst + i));
+        if (!pCmd || (pCmd->mType != SCRCMD_COUNTER_SAVE && pCmd->mType != SCRCMD_COUNTER_SET_SAVE))
+        {
+            return false;
+        }
+        if (static_cast<const SCR_POINTER*>(pCmd)->mCounter != 0)
+        {
+            found++;
+        }
+    }
+    if (pFound)
+    {
+        *pFound = found;
+    }
+    return true;
+}
 } // namespace
 
 bool IsOpen()
@@ -478,7 +521,8 @@ bool HandleKey(s32 action, Player* pPlayer)
         }
 #endif
         u8 sections[7];
-        PortMenu::OfferStatistics(StatSections(sections));
+        const s32 statRows = StatSections(sections);
+        PortMenu::OfferStatistics(statRows ? statRows + (WangCarsFound(NULL) ? 1 : 0) : 0);
         f32 top;
         f32 room;
         PortMenu::OnTranscript(&top, &room);
@@ -651,6 +695,16 @@ static void DrawStats(f32 scale, f32 left, f32 top, f32 rowTop, f32 rowStep)
         sStatTop = top + (rowTop + i * rowStep - 220) * scale;
         pause.mCurrentPauseSection = sections[i];
         pause.DrawPause();
+    }
+    s32 wangCars = 0;
+    if (count > 0 && WangCarsFound(&wangCars))
+    {
+        sStatTop = top + (rowTop + count * rowStep - 220) * scale;
+        wchar_t text[96];
+        PortSettings::Format(text, GTA2_COUNTOF(text), PortSettings::Translate(L"Wang Cars Found: %d/%d"), wangCars, kWangCarsTotal);
+        const s32 width = Frontend::GetMaxTextWidth(text, static_cast<u16>(word_7064D8));
+        DrawStringScaledPalette(text, Fix16((640 - width) / 2), 220, static_cast<u16>(word_7064D8), palette_types_enum::font_remaps_8, 6,
+                                0, 0);
     }
     sDrawingStats = false;
     gViewCamera->mUiScale = hudScale;
