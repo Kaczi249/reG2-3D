@@ -9399,7 +9399,7 @@ def build_onebox(bus_style=True):
     bonnet = prof.get("bonnet", 0.0)
     bonnet_top = base + (car_height - base) * prof.get("bonnet_top", params["belt"])
     cowl_top = bonnet_top if bonnet > 0.0 else base + (car_height - base) * 0.44
-    if kind == "van" and style != "medicar" and window_mode != "none":
+    if kind in ("van", "bus") and style != "medicar" and window_mode != "none":
         # Turn 787: a van is a bonneted delivery van (the Opel Blitz the user showed). The sprite draws the front
         # panel ahead of the windscreen band — bumper, grille, bonnet — and the band itself is the screen: its first
         # row is where the bonnet ends and the cab's rake starts, the roof band's first row is where the rake ends.
@@ -9409,8 +9409,16 @@ def build_onebox(bus_style=True):
         _ws_rows = _glass.get("windscreen") or []
         _roof_rows = _glass.get("roof") or []
         if len(_ws_rows) == 2 and len(_roof_rows) == 2:
-            bonnet = clamp(_ws_rows[0] / float(max(1, art_h)), 0.11, 0.22)
-            cab_rake = clamp(_roof_rows[0] / float(max(1, art_h)), bonnet + 0.04, 0.28)
+            if kind == "bus":
+                # Turn 945: a bus's band is the game's table rows too, and the guessed 0.07 rake sat in front of
+                # them: the Bus's band is rows 13..25 of 256 (5.1 %..9.8 %) with the roof at row 26 (10.2 %), the
+                # Karma Bus's 30..38 of 200 (15 %..19 %) with the roof at row 39 (19.5 %) — so its short nose is
+                # the rows ahead of the band and the rake is the band itself.
+                bonnet = clamp(_ws_rows[0] / float(max(1, art_h)), 0.03, 0.20)
+                cab_rake = clamp(_roof_rows[0] / float(max(1, art_h)), bonnet + 0.03, 0.30)
+            else:
+                bonnet = clamp(_ws_rows[0] / float(max(1, art_h)), 0.11, 0.22)
+                cab_rake = clamp(_roof_rows[0] / float(max(1, art_h)), bonnet + 0.04, 0.28)
             cowl_top = bonnet_top
     # A bonneted van carries the 1950s nose of add_van_nose and hangs its mirrors behind the screen (see below).
     van_bonnet = kind == "van" and bonnet > 0.0
@@ -9560,6 +9568,20 @@ def build_onebox(bus_style=True):
     # 0.88) — a pane run to `cab_rake` (turn 958) sat on the roof there. `ws_t1` is set from the loft's own rings
     # once they exist (below, at `stations`): the first chord whose rise per metre drops under WS_ROOF_SLOPE.
     ws_t1 = cab_rake
+    # Turn 945: where the sprite measured the pane's own rows (`windscreen_band.glass_rows`), the glass spans
+    # those rows of the rake instead of the fixed strip: the Bus draws its glass the whole band (rows 13..25 of
+    # a rake 13..26), the Karma Bus only its lower half (34..38 of 30..39), the Ice-Cream Van's pane stops at
+    # row 33 of a rake ending at 36. The rows are boundary counts, so the pane runs rows[0]..rows[1]+1.
+    _ws_band = (spec.get("glass") or {}).get("windscreen_band") or {}
+    _pane_rows = _ws_band.get("glass_rows")
+    if ws_half_frac > 0.0 and cab_rake > bonnet and _pane_rows and len(_pane_rows) == 2 \
+            and float(_pane_rows[1]) > float(_pane_rows[0]):
+        _lo_row, _hi_row = bonnet * art_h, cab_rake * art_h
+        if _hi_row - _lo_row > 1.0 and _lo_row - 0.75 <= float(_pane_rows[0]) \
+                and float(_pane_rows[1]) + 1.0 <= _hi_row + 0.75:
+            _f0 = clamp((float(_pane_rows[0]) - _lo_row) / (_hi_row - _lo_row), 0.0, 0.80)
+            _f1 = clamp((float(_pane_rows[1]) + 1.0 - _lo_row) / (_hi_row - _lo_row), _f0 + 0.10, 1.0)
+            ws_t0, ws_t1 = lerp(bonnet, cab_rake, _f0), lerp(bonnet, cab_rake, _f1)
     rw_t0 = 1.0 - tail_rake * 0.80
     rw_t1 = 1.0 - 0.08
 
@@ -10680,6 +10702,23 @@ def build_cabbox():
         ws_half_frac = 0.68
         ws_z0 = hood_end + ws_span * 0.16
         ws_z1 = screen_end - ws_span * 0.16
+    elif ws_rows and ws_span > 1e-6:
+        # Turn 945: the pane follows the rows the sprite drew the glass in where the band measured them
+        # (`glass_rows`): the Pickup's screen is its whole rake (rows 32..34 of the 32..35 the table gives), the
+        # U-Jerk's starts two fifths of the way up (12..14 of 10..15 — its 10-row nose is paint), the Wreck 4's
+        # stops five sixths up (57..61 of 57..63). The pane's ends map through the same rows the hood and screen
+        # ends were placed from, so a build whose rake was clamped keeps its pane inside the rake.
+        _pane_rows = (glass.get("windscreen_band") or {}).get("glass_rows")
+        if _pane_rows and len(_pane_rows) == 2 and float(_pane_rows[1]) > float(_pane_rows[0]):
+            _pz0 = stations_z[0] + float(_pane_rows[0]) / art_h * length
+            _pz1 = stations_z[0] + (float(_pane_rows[1]) + 1.0) / art_h * length
+            # Only where the rake is the band's own rows: a cab whose footprint clamped the measured band away
+            # from the rake (the Wreck 4's screen rows 57..62 of 218 land past its clamped rake 30..46) keeps the
+            # default strip instead of squeezing the pane to the rake's last fifth.
+            if hood_end - length * 0.005 <= _pz0 and _pz1 <= screen_end + length * 0.005:
+                _f0 = clamp((_pz0 - hood_end) / ws_span, 0.0, 0.80)
+                _f1 = clamp((_pz1 - hood_end) / ws_span, _f0 + 0.10, 1.0)
+                ws_z0, ws_z1 = hood_end + ws_span * _f0, hood_end + ws_span * _f1
 
     def cab_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]

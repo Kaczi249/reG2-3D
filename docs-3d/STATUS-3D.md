@@ -3783,3 +3783,27 @@ Z-Type is exported to the viewer at 070's footprint (`assets/models/hero/car_070
   not the sprite's), 3D text decals (45k tri), per-part objects for the game (draw calls), footprint-fit export
   (distorts the reference). The peer's uncommitted `car_069/086.glb` + `build_car.py` are not touched in this
   turn.
+
+## Turn 975 — the pending onebox/cabbox windscreen glass-rows work landed (build_car.py) and the 5 affected cars rebuilt (011, 027, 041, 069, 086); repo housekeeping
+
+- **Date:** 2026-12-27
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_011.glb`, `assets/models/cars/car_027.glb`, `assets/models/cars/car_041.glb`, `assets/models/cars/car_069.glb`, `assets/models/cars/car_086.glb`, `.vscode/mcp.json`, `.blender_ai/PROJECT.md`, `tools/models/build_models.py.bak`, `tools/models/peds.py.bak`, `docs-3d/models-kb/05-car-state-and-open-items.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** `carcheck.py --all` **83 cars, 0 flagged**; `audit_car_models.py`: overhangs 0/83, `--doors` clean, `--insides` 129/165 doors over 0.95 / 18 paint / 30 see-through (0.993 trim), `--intersect` 0, `--overlaps` 0, `--doubles` 0, `--slivers` 21 321 (21 315 in the t972 tree); `test_build_car.py` 40 ok + the one expected `mesh: non-manifold edges 12`; fleet 596 908 → **596 814** tris; 069 and 086 rebuild byte-identical to the working-tree GLB (069) / re-synced to the builder (086, was 32 tris of glass stale)
+- **Problem.** The working tree carried another session's uncommitted `build_car.py` change (comments "Turn 945"): a
+  bus's windscreen band now comes from the game's table rows (`kind == "bus"` in the van-bonnet branch of
+  `build_onebox`: band 13..25 of 256 on the Bus, 30..38 of 200 on the Karma Bus) and the front pane follows the
+  sprite's measured `windscreen_band.glass_rows` on every one-box and cab-box car (Bus 13..25, Karma Bus 34..38,
+  Ice-Cream Van 28..33, Pickup 32..34, U-Jerk 12..14, Wreck 4 57..61 guarded to the rake). Only 069 and 086 had
+  been rebuilt, and 086 was one code iteration behind. The user asked for everything uncommitted to be committed
+  and pushed.
+- **Fix.** Landed the builder change as is; rebuilt every car the change touches (011, 027, 041, 069, 086 — the
+  only specs with `glass_rows` under `build_onebox` / `build_cabbox`; 060, 076, 058, 003, 006, 059, 061 rebuild
+  byte-identical); 086 rebuilt with the current code; gate re-run. Committed the rest of the tree with it:
+  `.vscode/mcp.json` (the `codegraph` MCP server block removed), `.blender_ai/PROJECT.md` (ped-model notes),
+  `tools/models/build_models.py.bak`, `tools/models/peds.py.bak`.
+- **Measured.** Per car: 011 5 574 → 5 512 tris (−62; paint −50, trim −8, glass −4; bus band from the table rows),
+  086 5 470 → 5 438 (−32 glass only, pane top 0.5502 → 0.5418), 027 7 648 (pane top 0.6629 → 0.5918), 041 5 818
+  (pane front z −0.258 → −0.2521), 069 5 488 (already rebuilt). Slivers 21 315 → 21 321 (+6 from the Bus).
+  Proposed: nothing rejected; the other onebox/cabbox cars without `glass_rows` are untouched (byte-identical
+  rebuilds).
