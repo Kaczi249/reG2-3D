@@ -7003,7 +7003,10 @@ def build_threebox():
     # colour from the light.
     def tub_section_of(half, y_bot, y_top, z):
         radius = min(half * 0.45, (y_top - y_bot) * 0.45)
-        base = rounded_section(half, y_bot, y_top, radius, tub_top_scale, arc=TUB_ARC, extra_levels=flank_levels,
+        # The 1940s pontoon bodies get twice the arc chords (turn 970): at four a barrel's flank, shoulder and
+        # crown are one flat plate each and the hull reads as a folded box next to the rounded hero reference.
+        base = rounded_section(half, y_bot, y_top, radius, tub_top_scale,
+                               arc=(8 if pontoon_body else TUB_ARC), extra_levels=flank_levels,
                                barrel=True, crown=TUB_CROWN,
                                lid_relief=lid_relief_at(z, half) if lid_relief_at else None)
         k = wing_k(z)
@@ -7256,8 +7259,11 @@ def build_threebox():
 
     def cabin_section_at(station):
         ct = cone_t(station[0])
+        # The pontoon cabin's roof rail takes 12 chords to the roof slab's (was CABIN_ARC 6 — a 30-degree rail
+        # corner reads as a bevelled slab; turn 970).
+        cab_arc = 12 if (pontoon_body and cone_tail_end <= 0.0) else CABIN_ARC
         return greenhouse_section(station[1], station[2], station[3], cabin_top_scale_at(station[0]),
-                                  arc=(CONE_ARC if cone_tail_end > 0.0 else CABIN_ARC),
+                                  arc=(CONE_ARC if cone_tail_end > 0.0 else cab_arc),
                                   extra_levels=cabin_levels, crown=cabin_crown * (1.0 - ct), round_frac=ct,
                                   lid_relief=lid_relief_at(station[0], station[1]) if lid_relief_at else None)
     # The glasshouse stands on the body's own top edge: the tub's lid ends at `tub_top_scale` of its half width, and
@@ -7302,6 +7308,11 @@ def build_threebox():
     cabin_crown = 0.14
     roof_arc = 0.10
     roof_plan_taper = 0.07
+    if pontoon_body:
+        # The 1940s bodies are drawn as a rounded dome (the hero reference car's roof is an arc, not a slab): a
+        # deeper crown across the roof and a higher arc along it (turn 970).
+        cabin_crown = 0.20
+        roof_arc = 0.10
 
     # Turn 801: the cone's plan is an oval, not a wedge cut off at the roof's back edge (the user: "boki tyłu kabiny
     # powinny być owalne a nie tak ścięte"). The cabin is widest at the middle of its roof and draws in on a quarter
@@ -7548,7 +7559,12 @@ def build_threebox():
             greenhouse.append(station)
         for t in ((0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90) if cone_tail_end > 0.0
                   else (0.10, 0.30, 0.50, 0.70, 0.90)):
-            arc = math.sin(math.pi * t)
+            # sin^2, not sin, on the 1940s pontoon bodies: the arc's slope is zero at the roof's two ends, where the
+            # screens (rake()) arrive flat — with sin the roof rose straight off the top of each screen at a nonzero
+            # slope and the joint read as a crease across the roof's front and back edge (turn 970). The other
+            # bodies keep sin: sin^2 lowers their roof near the ends enough to leave the doorway's top row without
+            # the shell behind it (039, 042: +1 see-through cell each in `--insides`).
+            arc = math.sin(math.pi * t) ** 2 if pontoon_body else math.sin(math.pi * t)
             zr = lerp(roof_front, roof_back, t)
             plan = 1.0 - roof_plan_taper * arc
             if cone_tail_end > 0.0 and zr > cone_z0:
@@ -8569,18 +8585,48 @@ def build_threebox():
             recs = kept
             if len(recs) < 2:
                 return
+            def wing_cols(x_in, y_in, y_top, y_bot, crown, dx):
+                """The wing's own section across the arch: the five control points the shell always had (hull edge,
+                inner shoulder, crest, outer shoulder, lip) refined into a smooth curve with a monotone cubic
+                (PCHIP) through them, three chords per span — four chords round a ~180 degree arch read as a folded
+                plate, which is what made the 1940s wings angular (turn 970). The anchors are unchanged, so the
+                wing's crest, lip and hull edge stay where every other detail was measured."""
+                ctrl = [(0.0, y_in),
+                        (0.30, min(y_top + crown * 0.45, y_top + (y_top - y_in) * 0.55)),
+                        (0.62, y_top + crown),
+                        (0.86, y_top - crown * 0.25),
+                        (1.0, y_bot)]
+                xs = [c[0] for c in ctrl]
+                ys = [c[1] for c in ctrl]
+                n = len(xs)
+                d = [(ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]) for i in range(n - 1)]
+                m = [d[0]] + [0.0] * (n - 2) + [d[-1]]
+                for i in range(1, n - 1):
+                    if d[i - 1] * d[i] <= 0.0:
+                        m[i] = 0.0
+                    else:
+                        m[i] = 2.0 * d[i - 1] * d[i] / (d[i - 1] + d[i])
+                out = [(x_in, y_in)]
+                for i in range(n - 1):
+                    h = xs[i + 1] - xs[i]
+                    for k in (1, 2, 3):
+                        t = k / 3.0
+                        h00 = 2 * t ** 3 - 3 * t ** 2 + 1
+                        h10 = t ** 3 - 2 * t ** 2 + t
+                        h01 = -2 * t ** 3 + 3 * t ** 2
+                        h11 = t ** 3 - t ** 2
+                        xx = xs[i] + h * t
+                        yy = h00 * ys[i] + h10 * h * m[i] + h01 * ys[i + 1] + h11 * h * m[i + 1]
+                        out.append((x_in + dx * xx, yy))
+                out.append((x_out, y_bot))
+                return out
+
             rows = []
             under = []
             for z, y_top, y_in, y_bot, x_in, cap, arch_y in recs:
                 x_out = min(max(x_in + 0.018, cap if row_half_widths else outer_half(z) * 0.985), cap)
                 dx = x_out - x_in
-                cols = [
-                    (x_in, y_in),
-                    (x_in + dx * 0.30, min(y_top + crown * 0.45, y_top + (y_top - y_in) * 0.55)),
-                    (x_in + dx * 0.62, y_top + crown),
-                    (x_in + dx * 0.86, y_top - crown * 0.25),
-                    (x_out, y_bot),
-                ]
+                cols = wing_cols(x_in, y_in, y_top, y_bot, crown, dx)
                 pts = [(side * cx, cy, z) for cx, cy in cols]
                 pts.sort(key=lambda item: item[0])
                 rows.append(pts)

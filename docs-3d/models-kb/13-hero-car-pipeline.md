@@ -130,7 +130,7 @@ exists), a coupe (**035 Benson** — concept art exists), a van (**068 Van**), a
 | car | hero script | state |
 | --- | --- | --- |
 | 051 Taxi Xpress | **`tools/models/hero/taxi_xpress.py`** (the Gemini reference) → `assets/models/hero/car_051_hero.glb` via `tools/models/hero/export_hero.py`; also `narzedzia/build_taxi.py` + `taxi_geo.py` + `taxi_util.py` | in the repo and in the model viewer (Hero group, 43 748 tri, 0.5625 × 0.53 × 1.0 cells, `TX_*` flat colours); the port's own build: body shell, roof, fenders, 4 doors, windscreen, rear window, renders `tmp_ref/c_*.png` |
-| 070 Z-Type | `narzedzia/build_ztype.py` + `ztype_geo.py` | in progress (hull, fender, band, roof, windscreen, fixed glass, doors) |
+| 070 Z-Type | **`tools/models/hero/z_type.py`** (the second Gemini reference) → `assets/models/hero/car_070_hero.glb` via `export_hero.py --size 0.5312 0.3126 1.0` (184 604 tri, `ZT_*` flat colours); also `narzedzia/build_ztype.py` + `ztype_geo.py` | in the repo and in the model viewer (Hero group, t972); the port's own build: hull, fender, band, roof, windscreen, fixed glass, doors |
 | the other 81 | — | to do (one template per body type first) |
 
 ## 5. Geometry refinements the reference suggests
@@ -153,3 +153,54 @@ exists), a coupe (**035 Benson** — concept art exists), a van (**068 Van**), a
 - No mirrors, licence plates, wipers, boot/hood shut lines, underbody — add per car as the sprite shows them.
 - The checker band material is a UV checker, not the sprite's livery; hero renders must not be used as game
   textures (the runtime livery is in [09](09-textures-materials-livery.md)).
+
+## 7. The two references side by side (t972)
+
+| | `taxi_xpress.py` (§2) | `z_type.py` | `build_car.py` (in-game) |
+| --- | --- | --- | --- |
+| lines | 1 406 | 1 471 | ~12 200 |
+| hull | 15 stations × **7** half-profile points, (x, y, z) written per point | 11 stations × **14**-point closed ring from `build_body_ring(w_bot, w_flank, w_belt, w_upper, w_roof)` + per-station `dy_top / dy_bot / dy_pillar` | stations from the spec, two lofts (tub + cabin), arcs 4..16 |
+| smoothing | Mirror + **Subsurf 2/3** + EdgeSplit 42° | `loft_closed_rings(subsurf=3)` on body, both fenders, roof | none — chord counts only (`TUB_ARC`, `CABIN_ARC`, `rounded_section`, t972 raised the pontoon to 8/12) |
+| nose / tail | 4 cap quads on the centre plane | same (`loft_closed_rings` closes the ring) | end caps / fans |
+| interior | dark box | **hollow body**: 5 inner stations + Boolean DIFF (`Helper_Cabin_Hollow_Cutter`) — see-through | separate cabin shell + tub shell behind doorways |
+| fenders | `make_fender_section` 8 pts × 7 sections, closed solid; `build_wheel_cutter` 24-step arc, Boolean EXACT; flare ring 5 pts × 26 + liner | `build_fender_ring` **10 pts** × 8 front / 7 rear stations, subsurf 3; 48-step cylinder cutter, Boolean DIFF; liner + flare | `pontoon_fender`: welded grid rows × 9 arch angles, **no Boolean**; wing cols now a PCHIP cubic (t972) |
+| glass | 3-step inset (paint rim → recessed seal → glass rim) | separate patches projected on a hidden `body_ref` (Shrinkwrap) + Boolean cutters + `create_surface_ribbon` shut lines | panes from the sprite's `glass` bands / `glass_rows` / `arc` |
+| small parts | `sweep_bumper(path)`, revolve grille, roof sign, wheels from a profile | `extrude_2d_prism` (seats, plates), `revolve_profile_x`, `revolve_profile_local`, `rounded_rect_2d` (waterfall grille), `create_surface_sheet` | spec `parts`: lamp/grille/mirror profiles extruded, bumpers, trim |
+| exported tris | 43 748 (0.5625 × 0.53 × 1.0) | **184 604** (0.5312 × 0.3126 × 1.0) — subsurf 3 on everything | 6–9 k per car |
+
+What both scripts do the same way, and is portable to the in-game builder one piece at a time:
+
+1. **One lofted hull, a few stations, many profile points, and the y offsets inside the ring.** `Z-Type`'s
+   `dy_top / dy_bot / dy_pillar` shift the top/bottom/pillar points fore or aft *within* a station: that is how a
+   sloped bonnet, a raked screen and a tapering tail line come out of 11 stations. `build_car.py` keeps the same
+   number of stations but every ring point shares one z (the rake map bends the whole ring).
+2. **Smooth by subdivision, not by chords.** Both references buy curvature with Subsurf 2–3 and a handful of
+   sections. The trade-off for us: subsurf cannot survive 6 k-tri budget per game car — the pontoon family went
+   to 9–10 k with the 8/12-chord arcs instead (t972). If the goal is hero smoothness inside the game, the next
+   step is a *subsurf-1* apply on the paint hull only (≈ ×4 tris) with the sharp edges pinned.
+3. **Hollow body for see-through**, not a separate inner shell: a Boolean DIFF with an inset copy of the hull.
+4. **Separate closed solids for the fenders** and a Boolean arch cut (EXACT solver, solid cutter).
+5. **Glass as an inset, not an overlay**: paint rim → recessed seal → glass.
+6. **Shut lines as thin ribbons** on the body surface.
+
+## 8. From the spec JSON to a hero-style station table
+
+The hero tables are hand-written; our 83 cars each have the data to generate one. Fields already in
+`assets/specs/cars/car_spec_NNN.json` (checked on 070):
+
+| hero column | spec source | notes |
+| --- | --- | --- |
+| station y (length) | `art_px[1]` rows, `row_half_widths_px[row]` | 128 art rows → `z = -L/2 + row/art_h * L`, `L = size_px[1]/64` |
+| `w_belt` | `row_half_widths_px[row]` (max 0.2656 on 070 = the model's own half width) | the top-view silhouette = the sprite's `station_half_widths_px` medians |
+| `z_bot` (sill) | `profile.sill` (0.10) + `passenger_car_height()` | `car_height = clamp(passenger_car_height(width, profile.height), 0.20, 0.42)`; profile heights are fractions, not cells |
+| `z_belt` | `profile.belt` (0.62) | fraction of the same height |
+| `z_upper` / `z_roof` | `profile.win_top` (0.93), `profile.height` (0.68) | plus `parts.panels.roof.z0/z1` for the roof's own extent |
+| `w_roof` / `w_upper` | `profile.top_scale` (0.78) × `w_belt`, refined by `glass.roof` band half widths (`glass.windscreen_band.half`, `rear_band.half`) | the sprite's glass band is the widest point of the greenhouse |
+| `dy_top` (the hero's rake per station) | `glass.windscreen_band.arc` / `rear_band.arc` (per-row width fractions) and `windscreen_bow` | this is exactly the "curved front of the cabin" the user asked for: the arc lists are the plan-view curve of the screen |
+| `dy_pillar` | `profile.rake` / `rear_rake` | where the roof starts |
+| fender stations | `parts` (body/hood classes per row) + `wheels` (axle z, radius) | the arch radius in the hero is the wheel radius (`Z-Type` 0.425 m ≈ the 0.36 wheel in the spec's cells) |
+
+So a generator `hero_stations(spec)` can emit the same 11–15 × 7..14 table the references hand-write, driven by
+the sprite measurements we already trust (plan IoU, glass bands, profile fractions). That table would be a new
+`build_car_hero` path (subsurf 1, see-through hull, inset glass), fed by the same spec — not a change to the
+existing `build_car.py` loft, whose 83 models and audits are calibrated to the current arcs.

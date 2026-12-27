@@ -274,10 +274,14 @@ log). The numbering is the original one: other entries refer to these numbers.
     `build_car.py` and the per-car checklist: [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md).
     State: 051 Taxi Xpress — the Gemini script now in the repo (`tools/models/hero/taxi_xpress.py`) and exported to
     the viewer (`assets/models/hero/car_051_hero.glb`, Hero group, 43 748 tris, t969, via `export_hero.py`);
-    070 Z-Type (`narzedzia/build_ztype.py`, in progress); the other 81 to do — first one template per body type
+    070 Z-Type — the second Gemini reference is in the repo too (`tools/models/hero/z_type.py`) and exported
+    (`assets/models/hero/car_070_hero.glb`, 184 604 tri, Hero group, t972); the port's own `narzedzia/build_ztype.py`
+    in progress; the other 81 to do — first one template per body type
     (001 Wellard saloon, 035 Benson coupe, 068 Van, 007 Box Truck, then a bus/train/tank), then the variants.
     These are **hero/render** assets only (metres, `TX_*` materials) — the in-game models stay `build_car.py` +
-    `car_NNN.glb`.
+    `car_NNN.glb`. The in-game rebuild towards that geometry started t972 (1940s pontoon family, 18 cars: PCHIP wing,
+    8/12-chord arcs, deeper roof crown); the portable techniques and the spec→hero-station mapping are
+    [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md) §7–8.
 
 46. **OPEN (t971) — what is still unused in the 56 concept-art files** (`/mnt/Storage/Games/GTA 2/tmp/gta2-artwork/`,
     38 concepts + 18 renders, `manifest.csv`). Used so far: the police and SWAT palettes, the helmet's goggle band and
@@ -3684,3 +3688,36 @@ detail blobs, and the sprite's front bumper strip still lands on the bonnet's fr
 - **Measured.** Blue police vest `0.85/0.63/0.21` (amber) → `0.24/0.39/0.53` (steel blue), goggles amber → smoked blue;
   SWAT vest `0.66/0.48/0.20` (tan) → `0.85/0.55/0.11` (orange); character-body looks outfit `0x0` → `0x80000120`
   (jacket + boots + authored palette) for remaps 5-11, 13, 22, e.g. the Zaibatsu gangster of the street run.
+
+## Turn 972 — the 1940s pontoon family gets hero-style curvature (PCHIP wing sections, 8/12-chord arcs, deeper roof crown) — 18 cars
+
+- **Date:** 2026-12-27
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_{000,001,010,014,018,028,029,031,035,039,042,050,051,056,070,074,075,077}.glb`, `tools/models/hero/{z_type.py,export_hero.py}`, `assets/models/hero/car_070_hero.glb`, `docs-3d/models-kb/{04,05,12,13}-*.md`
+- **Verified:** `carcheck.py --json` 83 cars / 0 flagged / plan mean 0.9574 min 0.9048; `audit_car_models.py --insides` 129/165 doors, 18 paint, 30 see-through, 0.993 trim (same as the t967 baseline); `--overlaps` 0; `--doubles` 0; `--intersect` marks only 086 (the peer's uncommitted model); `test_build_car.py` 40 ok + the pre-existing `mesh: non-manifold edges 12` on 001; on the 18 rebuilt cars tris 114 810 → 161 784 (+46 974), slivers 3 028 → 6 678; fleet 549 934 → 596 908 tri, slivers 17 665 → 21 315; Z-Type hero export 184 604 tri
+
+**Problem.** The user: "karoseria i kabina jest strasznie kanciasta i okropna" — the body and cabin of our game cars read as flat boxes next to the Gemini reference
+(`TaxiXpress.py`, 15 stations × 7-point profile + subsurf 3, `Z-Type.py`, 11 stations × 14-point ring + subsurf 3,
+both in [models-kb/13](models-kb/13-hero-car-pipeline.md)). `build_car.py` has no subsurf, so its curvature is only
+what the chord counts give: the pontoon tub ring had 4 chords per half, the cabin 6, the wing fenders 5 fixed points
+with visible corners, and the roof arc `sin(pi t)` (infinite curvature at the screen edges).
+
+**Fix.** Five changes in `build_car.py`, all gated on `pontoon_body` (15 `pontoon_40s` + 2 `fastback` + 1 `tapered`
+= the 18 cars whose `shape.body` is one of those):
+- `build_threebox` `pontoon_fender`: new `wing_cols()` — the five wing anchors (0.0→y_in, 0.30→min(y_top+crown·0.45,
+  y_top+(y_top−y_in)·0.55), 0.62→y_top+crown, 0.86→y_top−crown·0.25, 1.0→y_bot) refined by a monotone cubic
+  (PCHIP tangents, harmonic mean, zeroed across a sign change), sampled 3 chords per span → 13 points instead of 5.
+- `rounded_section` arc for the pontoon tub: `TUB_ARC` 4 → **8** (per half).
+- `cabin_section_at`: `CABIN_ARC` 6 → **12** for the pontoon (not for the cone-tail kinds, `CONE_ARC` 16 stays).
+- `cabin_crown` **0.14 → 0.20** (deeper dome across the roof); `roof_arc` stays 0.10.
+- roof arc `sin(pi t) → sin(pi t)²` for the pontoon only (C1 at the screen/roof junction).
+
+**Measured.** On the 18: tris 114 810 → 161 784 (+41 %), slivers 3 028 → 6 678; fleet 596 908 tri / 21 315 slivers
+(the fleet total also carries the peer's uncommitted 069/086). `--insides` unchanged (129/165 doors, 18 paint,
+30 see-through, 0.993 trim), `--overlaps` 0, `--doubles` 0, no new crossings (056's `car_paint_door_2/3` × `car_trim`
+crossings that appeared in an earlier take are gone). Rejected measurements, all reverted: `sin²` on every shape
+(039 and 042 each gained a see-through door cell: 35 see-through vs 30); `roof_arc` 0.14/0.18 (039 2 cells) and 0.22
+(042 4 cells, and 056 crossings when the arcs were still low). Same turn: the second Gemini reference `Z-Type.py` is
+now in the repo (`tools/models/hero/z_type.py`), `export_hero.py` learned the `ZT_*` flat colours, and the hero
+Z-Type is exported to the viewer at 070's footprint (`assets/models/hero/car_070_hero.glb`, 184 604 tri,
+0.5312 × 0.3126 × 1.0) — the Hero group now has both references side by side for the rebuild.

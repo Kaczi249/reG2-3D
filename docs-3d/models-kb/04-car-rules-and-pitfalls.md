@@ -358,3 +358,16 @@ Cost +94 tris a bar (t874).
 
 The full measurements of every rejected experiment are in [CARS-PLAN.md](../CARS-PLAN.md) (search the turn numbers
 listed in [12-glossary-and-history.md](12-glossary-and-history.md)).
+
+### Curvature rules for the pontoon family (t972)
+
+- Chord counts are what "angular" means in `build_car.py`: there is no subsurf, so the tub ring (`TUB_ARC`),
+  cabin ring (`CABIN_ARC`) and fender wing are the whole curvature budget. The 1940s pontoons run **8 / 12**
+  chords per half (`rounded_section(arc=8)`, `cabin_section_at` → `cab_arc = 12`) and their wing section is a
+  monotone cubic through the 5 anchors (`wing_cols`, 13 points) — the other shapes keep 4 / 6 (`CONE_ARC` 16).
+- The roof arc is `sin(pi t)` on every shape; the pontoon uses `sin²(pi t)` so the junction with the screen is C1.
+  **Do not raise `roof_arc` for the pontoon**: 0.14/0.18 gives 039 two unbacked door cells, 0.22 gives 042 four
+  (and 056's `car_paint_door_2/3` × `car_trim` crossings while the arcs were low). `cabin_crown` 0.20 (the dome
+  across the roof) is safe, `roof_arc` stays 0.10.
+- Every such change costs triangles: +41 % on the 18 cars. Check `--insides` (see-through cells) before accepting:
+  higher arcs move the first non-door hit and may expose the doorway.

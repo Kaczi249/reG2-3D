@@ -34,6 +34,20 @@ HERO_COLOURS = {
     "TX_Sign_Glow": ((1.00, 0.80, 0.42), 0.0, 0.25),
     "TX_Sign_Text": ((0.11, 0.07, 0.02), 0.0, 0.45),
     "TX_Studio_Floor": ((0.03, 0.03, 0.035), 0.1, 0.30),
+    # Z-Type (tools/models/hero/z_type.py)
+    "ZT_Charcoal_Paint": ((0.030, 0.040, 0.046), 0.35, 0.15),
+    "ZT_Chrome": ((0.88, 0.90, 0.92), 1.0, 0.05),
+    "ZT_Brass_Gold": ((0.74, 0.58, 0.28), 0.92, 0.18),
+    "ZT_Zaibatsu_Yellow": ((0.86, 0.66, 0.03), 0.05, 0.22),
+    "ZT_Roof_Frame_Grey": ((0.24, 0.26, 0.27), 0.10, 0.25),
+    "ZT_Roof_Inner_Dark": ((0.016, 0.020, 0.023), 0.20, 0.20),
+    "ZT_Window_Glass": ((0.02, 0.03, 0.045), 0.0, 0.05),
+    "ZT_Headlight_Glass": ((1.00, 0.97, 0.88), 0.0, 0.08),
+    "ZT_Taillight_Ruby": ((0.72, 0.015, 0.015), 0.0, 0.08),
+    "ZT_Tire_Rubber": ((0.02, 0.02, 0.022), 0.0, 0.74),
+    "ZT_Dark_Matte": ((0.010, 0.011, 0.013), 0.1, 0.85),
+    "ZT_Vintage_Leather": ((0.045, 0.032, 0.026), 0.0, 0.50),
+    "ZT_Mahogany_Wood": ((0.18, 0.055, 0.020), 0.0, 0.18),
 }
 STUDIO_NAMES = ("Podloga_Studyjna", "Studio_Target")
 
