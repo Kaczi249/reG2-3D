@@ -2770,7 +2770,24 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
             # tyre; the outboard part of the section is cut as well. Dropping a whole face by a midpoint test left
             # a staircase the liner drum had to reach past with its own radius, crossing every face beside it; the
             # clipped quad's edges are the circle's chords and the drum's facets (turn 405).
+            # Turn 995 (the user: "dlaczego box truck ma dziury po bokach od góry"): a face whose (z, y) rectangle
+            # lies wholly outside every arch circle is not cut at all. It used to go into the clip anyway and the
+            # clip's cleanup, which keeps only polygons with an area in the (z, y) plane, threw away a horizontal
+            # face (a flat lid quad is a zero-area line there) — so every flat roof lost every lid band outboard of
+            # 0.55 of the half width: the Box Truck's cargo roof and cab roof were open either side of the centre
+            # (up-facing faces only |x| <= 0.156 of 0.26), and the same for the vans, buses and trucks.
+            _near_arch = False
             if arches and warp_z is None and (abs(n_mid.x) > 0.42 or outboard):
+                _zlo, _zhi = min(z0, z1), max(z0, z1)
+                _ylo = min(p0[1], p1[1], q0[1], q1[1])
+                _yhi = max(p0[1], p1[1], q0[1], q1[1])
+                for _az, _ay, _ar in arches:
+                    _dz = 0.0 if _zlo <= _az <= _zhi else min(abs(_zlo - _az), abs(_zhi - _az))
+                    _dy = 0.0 if _ylo <= _ay <= _yhi else min(abs(_ylo - _ay), abs(_yhi - _ay))
+                    if _dz * _dz + _dy * _dy < _ar * _ar:
+                        _near_arch = True
+                        break
+            if _near_arch:
                 # Turn 930: a twisted quad is cut as the two triangles loft_quad would draw, each clipped against the
                 # arch rings on its own, with every clipped piece mapped inside that triangle's own plane. The old
                 # cut fanned the pieces of the quad's bilinear patch, and where the patch twists (the wrecks' arch

@@ -173,6 +173,14 @@ Cost +94 tris a bar (t874).
   `BONNET_WINGS_OFF`, and `BODY.deck_surface_x = tub_mesh_lid_y` made it **worse** (30 + 24 → 34 + 60 pairs),
   because the plate spans the valley. Measure a bonnet profile with a top-most-surface probe across x at a z in
   the bonnet rows (082 at z −0.30: 0.196 centre → 0.163 valley → 0.172 crest).
+- **The arch clip only touches faces near an arch (t995).** In `loft()` a face with `abs(n_mid.x) > 0.42` or
+  `outboard` (`abs(x_mid) > hw_mid * 0.55`) goes to `_clip_poly_to_arches`, which builds the **polygon in the
+  (z, y) plane** and keeps only pieces with `_poly_area > 1e-12`. A flat lid quad (`crown = 0`, no `lid_relief` — the
+  boxy bodies: trucks, vans, buses, trains) is a zero-area line there, so it was thrown away while `removed` stayed
+  False: every lid band outboard of 0.55 of the half width of every flat roof was missing (the Box Truck 007's
+  cargo box open either side of the centre, |x| 0.156 of 0.26). `loft` now tests the squared distance from the
+  face's (z, y) rectangle to each arch centre against the radius (`_near_arch`) and emits the plain `loft_quad`
+  when it is clear — 24 bodies got 3 730 up faces back (`--slivers` 21 532 → 22 664).
 - **What is behind the open door.** The hull is closed and backfaces are culled, so a doorway has to back onto
   `car_trim`: the three-box `build_threebox` builds a **tub shell** (`door_interior` over the door span with
   `bottom_at = loft_bottom_at`, `width_at = min(tub_flank, tub_half*tub_top_scale) * 0.92`, ceiling at the old
