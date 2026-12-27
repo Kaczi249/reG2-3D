@@ -54,8 +54,14 @@ def read_dump(path):
     fill = np.frombuffer(data, dtype=np.uint8, count=n, offset=off).reshape(h, w)
     off += n
     src = np.frombuffer(data, dtype='<u4', count=n, offset=off).reshape(h, w)
+    off += n * 4
+    flat = None
+    if off + 4 + n * 4 <= len(data):
+        tag = struct.unpack_from('<I', data, off)[0]
+        if tag == 0x54414C46:  # "FLAT" — the posterised plan (turn 970)
+            flat = np.frombuffer(data, dtype='<u4', count=n, offset=off + 4).reshape(h, w)
     return dict(path=path, w=w, h=h, segments=segments, ids=ids, regions=regions, cls=cls, label=label,
-                paint=paint, detail=detail, fill=fill, src=src)
+                paint=paint, detail=detail, fill=fill, src=src, flat=flat)
 
 
 def srgb(src):

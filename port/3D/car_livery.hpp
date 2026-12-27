@@ -1,13 +1,16 @@
-// Runtime car livery library: scans a top-down vehicle sprite and turns it into a segmented lacquer plus a
-// sharpened detail layer for the 3D car models.
+// Runtime car livery library: scans a top-down vehicle sprite and turns it into a posterised lacquer plan plus
+// the flat ink colours of its details, for the 3D car models.
 //
-// The GTA2 sprites are tiny top-down drawings: a car is a handful of flat livery colours (body paint, a second
-// colour for a two-tone roof/bonnet such as the Medicar's red flanks and cream roof, a stripe) with small details
-// drawn on top (windows, chrome, lamps, grilles, emblems, shut lines). The library recovers the flat livery
-// colours as a small set of segments and marks every pixel as either livery paint (to be lacquered evenly) or a
-// detail (to be kept sharp and painted onto the model). `models3d_draw.cpp`'s car sheet (BuildCarSheet) then
-// lacquers each panel of the model with the segment that belongs to it — the flank with the rim band's segment,
-// the plan and roof with the top's segment, the ends with their own — while details stay on top of the paint.
+// Turn 970 — the library is a quantiser, not a filter. A GTA2 car sprite is a 40-70 px top-down drawing: a few
+// flat inks (the body paint with its shade ramp, a second paint for a two-tone car, white, grey, black, the lamp
+// colours) plus the artist's smooth shading (gloss streaks, soft shadows, anti-aliased edges). The sprite's
+// colours are quantised into a handful of families (k-means in a shade-tolerant space, families merged by hue),
+// the solid chromatic families become lacquer segments, and every other family is an ink drawn only where it is
+// thick enough to be a shape (a 3x3 cross of the same kind of ink): a streak, a seam, a glint or an anti-aliased
+// edge has no such core and falls back to the lacquer. `Analysis::mFlat` is the result — one flat colour per
+// sprite pixel — and `models3d_draw.cpp`'s car sheet (BuildCarSheet) reads it pixel by pixel for the plan tile
+// and the end panels, so the body is one even lacquer and the details (checkers, stripes, lamps, emblems) are
+// flat-coloured shapes with hard edges. The flank and roof tiles wear the lacquer of their own segment.
 #pragma once
 
 #include <vector>
@@ -39,6 +42,10 @@ struct Analysis
     std::vector<unsigned char> mPaint;
     std::vector<unsigned char> mDetail;
     std::vector<unsigned char> mFillLabel;
+    // Turn 970: the posterised plan — one flat 0xAABBGGRR colour per source pixel (alpha 0 = transparent): the
+    // segment's lacquer on livery pixels, the flat colour of the quantised ink on detail pixels. The sheet reads
+    // it pixel by pixel (no resampling of the art), so edges stay hard and the lacquer is one even colour.
+    std::vector<unsigned int> mFlat;
 
     // Region colours (0..1, shade applied): the largest segment, the dominant segment of the plan/top, of the
     // rim band (the sides), of the front (the sprite's last rows) and of the rear (its first rows).

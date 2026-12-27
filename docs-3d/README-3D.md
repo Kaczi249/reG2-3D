@@ -9420,6 +9420,31 @@ Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `models
   and nothing else; segment colours unchanged. Soft-tops: Beamer 5 80 → 33, Minx 12 121 → 46, Morton 34 158 → 152,
   Maurice 35 132 → 121, Arachnid 38 88 → 47, T-Rex 51 43 → 24.
 
+### Turn 970 — the car livery library rewritten: quantise the sprite into inks, keep only what is thick (car_livery.cpp, car_livery.hpp, models3d_draw.cpp)
+
+- **`Analyze` is a new algorithm.** The sprite's unique colours are clustered with **k-means (K = 10)** in a
+  shade-tolerant space (chroma vector `sat·(cos hue, sin hue)`; luminance weighs 0.22 on a chromatic ink and 1.05 on
+  a neutral, so a paint's shade ramp is one ink while white / grey / black stay apart). Clusters of one paint hue are
+  merged into **families**. The largest family is the body lacquer; a second family is a lacquer segment only when it
+  is solid paint (≥ 6 % of the sprite, saturation ≥ 0.30, not glass — the Medicar's cream roof); a family the fixed
+  mask marks is always a segment of its own. Every other family is an **ink**.
+- **Detail = ink thick enough to be a shape.** A pixel is a core when itself and its four orthogonal neighbours are
+  feature ink; kept detail = that core grown by one pixel. A gloss streak, a seam, a glint, an anti-aliased edge has no
+  core and falls into the lacquer; a checker cell, a lamp, a stripe, a grille has one. A component with a lamp-class
+  pixel (head / tail lens, the beacon bar) is kept at any size. The silhouette ring and every dropped pixel take the
+  nearest segment's lacquer (fill-label BFS).
+- **Windows** stay the model's glass: the class-map glass component that runs across the body wears the panel's
+  lacquer; a bright band a quarter of the body long becomes the soft top's roof segment (turns 864 / 878 / 880, now on
+  the new labels). Regions (`mSide/mTop/mFront/mRear/mRoof`) picked as before.
+- **`Analysis::mFlat`** (new): one flat `0xAABBGGRR` per source pixel. `BuildCarSheet` reads it pixel by pixel for the
+  plan tile and the end panels (no resample of the art); the texture is filtered linearly on the model, so edges are
+  anti-aliased at display resolution. `SharpenDetail` / `ColourAt` / `PaintWeightAt` stay for the old paths.
+  The dump (`REG2_3D_CARLIVDUMP`) appends the flat map behind the "FLAT" tag; `tools/audit/car_livery_fleet.py` reads it.
+- Measured (77 sprites): 25 872 detail px of 197 568 opaque (13.1 %; t966 had 38 678 detail px), segments per sprite
+  1×61, 2×12, 3×2, 4×2; `car_livery.cpp` 2 915 → 1 408 lines. Open: windows a few sprites draw in a colour the class
+  map does not call glass (the Rumbler's lavender band, the Karma Bus' black hatch, the Z-Type's dark arcs) stay as
+  detail blobs.
+
 ### Turn 967 — the plan reads the sprite's own pixels; a pin-hole in the detail is art again (models3d_draw.cpp, car_livery.cpp)
 
 - `BuildCarSheet`, plan tile: one source pixel per texel (`cleanArt`), no second bilinear resample of the 16x

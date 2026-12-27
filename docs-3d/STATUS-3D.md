@@ -3589,3 +3589,47 @@ never reached the model viewer, while the in-game 051 the user was looking at (`
 in-game cars, specs, audits and `build_car.py` are untouched (the 1940s smoothing experiment — PCHIP wing sections,
 sin² roof arc, deeper roof dome — was measured in a scratch worktree and dropped from this turn: crown 0.20 + sin² is
 clean over the fleet, roof_arc 0.22 crossed the trim band on 056).
+
+## Turn 970 — the car livery library rewritten from scratch: quantise the sprite into inks, draw only what is thick enough to be a shape
+
+- **Date:** 2026-12-27
+- **Area:** textures
+- **Files:** `port/3D/car_livery.cpp`, `port/3D/car_livery.hpp`, `port/3D/models3d_draw.cpp`, `tools/audit/car_livery_fleet.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** 77 sprite dumps (`REG2_3D_CARLIVDUMP`, flat map written behind the "FLAT" tag): detail 25 872 px of 197 568 opaque (13.1 %), segments per sprite 1×61, 2×12, 3×2, 4×2; 10 sheets re-dumped and the Taxi Xpress (051), Taxi (056), Medicar (034) and Meteor (048) rendered in the model viewer at the user's camera; all 77 flat maps compared side by side with the sprite art; `car_livery.cpp` 2 915 → 1 408 lines
+
+**Problem.** The user: "tekstura wygląda jakby ktoś nasrał, jakość jest nieakceptowalna. Stwórz ten algorytm od nowa na świeżo". The
+old scan was a per-pixel classifier plus a stack of folds (chroma fold, thin-line fold, sheen fold, pin-hole fold, window
+pass, canopy pass…). Every fold was a patch on the one before: the plan kept the sprite's shading (gloss streaks, soft
+brown/cream ramps), its anti-aliased edges and its line work, upscaled ~16× — the Taxi Xpress came out with a grey
+streak down the bonnet, blobs round the roof light and a checker of soft smeared squares.
+
+**Fix — a new algorithm: quantise, then keep what is thick.**
+- `Analyze` (rewritten): the sprite's unique colours are clustered with **k-means (K = 10)** in a shade-tolerant space
+  (chroma vector `sat·(cos hue, sin hue)` + luminance; luminance weighs 0.22 on a chromatic ink and 1.05 on a neutral,
+  so a paint's shade ramp is one ink while white / grey / black stay apart). Clusters of one paint hue are merged into
+  **families**; the largest family is the body lacquer, a second family is a lacquer segment only when it is solid
+  paint (≥ 6 % of the sprite, saturation ≥ 0.30, not glass — the Medicar's cream roof), and a family the fixed mask
+  (`car_livery_fixed.bin`) marks is always its own segment. Every other family is an **ink**.
+- Lacquer colour per segment: the circular mean hue / mean saturation / mean value of its pixels between the 25th and
+  85th luminance percentile (the old recipe), × the car-paint shade; ink colours: the family's mean RGB.
+- **Detail = an ink thick enough to be a shape**: a pixel is a core when itself and its four orthogonal neighbours are
+  feature ink; the detail kept is the core grown by one pixel. A gloss streak, a seam, a glint, an anti-aliased edge
+  has no such core and falls into the lacquer; a checker cell, a lamp, a stripe, a grille has one. A component with a
+  lamp-class pixel (head / tail lens, the beacon bar) is kept at any size. The silhouette ring and any dropped pixel
+  take the nearest segment's lacquer (fill-label BFS, as before).
+- Windows stay the model's own glass (the class-map glass component that runs across the body is painted with the
+  panel's lacquer; a bright band a quarter of the body long is a soft top's roof segment — the turn-864/878/880 rules,
+  now on the new labels). Regions (`mSide/mTop/mFront/mRear/mRoof`) are picked as before.
+- `Analysis::mFlat` (new): one flat `0xAABBGGRR` per source pixel. `BuildCarSheet` reads it **pixel by pixel** for the
+  plan tile and the end panels (no resample of the art at all); the texture is filtered linearly on the model, so the
+  edges are anti-aliased at display resolution instead of smeared over a source pixel. `SharpenDetail`, `ColourAt`,
+  `PaintWeightAt` stay for the paths that still use the sprite's own pixels.
+- `tools/audit/car_livery_fleet.py` reads the appended flat map (dump tag "FLAT").
+
+**Measured.** Fleet (77 sprites): 25 872 detail px of 197 568 opaque (13.1 %) — was 38 678 detail px in the folds world
+(t966) and 47 640 before t965; segments 1×61, 2×12, 3×2, 4×2. Taxi Xpress: the grey bonnet streak, the dark seams and
+the roof-light frame are gone, the checker is crisp squares of white and grey on one flat amber body; Taxi: checker kept
+complete (black, grey, white cells), bonnet flat; Medicar: red flanks, cream roof and bonnet, red cross in the plan;
+Meteor: brown body with the white engine parts only. Still open: the windows a few sprites draw in a colour the class
+map does not call glass (the Rumbler's lavender band, the Karma Bus' black hatch, the Z-Type's dark arcs) stay as
+detail blobs, and the sprite's front bumper strip still lands on the bonnet's front through the plan UV.

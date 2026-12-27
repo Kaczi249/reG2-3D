@@ -6385,6 +6385,13 @@ static void BuildLiveryAnalysis(SpriteTex* pEntry)
                 fwrite(&zero[0], 1, n, pFile);
             }
             fwrite(&pEntry->mSource[0], sizeof(unsigned int), n, pFile);
+            if (a.mFlat.size() == n)
+            {
+                // Turn 970: the posterised plan (one 0xAABBGGRR per pixel) follows the sprite, behind its own tag.
+                const unsigned int tag = 0x54414C46u; // "FLAT"
+                fwrite(&tag, sizeof(tag), 1, pFile);
+                fwrite(&a.mFlat[0], sizeof(unsigned int), n, pFile);
+            }
             fclose(pFile);
         }
     }
@@ -7569,6 +7576,12 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
         const char* pText = getenv("REG2_3D_CARPLANLAC");
         return !(pText && pText[0] == '0');
     }();
+    // Turn 970: the plan tile is the posterised livery plan (car_livery.hpp: Analysis::mFlat) — one flat colour per
+    // sprite pixel, read pixel by pixel: the segment's lacquer on the body, the flat ink colour on the details.
+    // The tile is ~20 texels a source pixel and the texture is filtered linearly on the model, so every edge comes
+    // out anti-aliased at display resolution instead of smeared over a whole source pixel; the sprite's shading
+    // (gloss streaks, soft shadows, edge ramps) is not in the map at all.
+    const bool flatPlan = useLivery && e.mLivery.mFlat.size() == e.mSource.size();
     SheetFullTile(0.0f, 0.0f, kSheetPlan, kSheetPlan, w, h, &x0, &y0, &x1, &y1);
     for (int y = y0; y < y1; y++)
     {
@@ -7578,6 +7591,16 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             const float fu = SheetClamp(SheetFu(x, w, 0.0f, kSheetPlan), 0.0f, 1.0f);
             const float sx = ax0 + fu * aw;
             const float sy = ay0 + fv * ah;
+            if (flatPlan)
+            {
+                const int px = ClampInt(static_cast<int>(sx), 0, e.mSourceW - 1);
+                const int py = ClampInt(static_cast<int>(sy), 0, e.mSourceH - 1);
+                const unsigned int f = e.mLivery.mFlat[static_cast<size_t>(py) * static_cast<size_t>(e.mSourceW) +
+                                                       static_cast<size_t>(px)];
+                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
+                    ((f >> 24) & 255u) >= 102u ? (f | 0xFF000000u) : paint;
+                continue;
+            }
             // Turn 967: the plan reads the sprite's own pixels, one source pixel at a time, instead of a bilinear
             // resample of the Lanczos-upscaled copy. The tile is ~22 texels a source pixel, so that second resample
             // smeared every detail over its neighbour: the Taxi Xpress' checker came out as soft white blobs with
@@ -7980,7 +8003,16 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
                         continue;
                     }
                     unsigned int outTexel = texel | 0xFF000000u;
-                    if (useLivery)
+                    if (useLivery && e.mLivery.mFlat.size() == e.mSource.size())
+                    {
+                        // Turn 970: the end panels wear the same posterised plan as the top (flat lacquer, flat inks).
+                        const unsigned int f = e.mLivery.mFlat[artAt];
+                        if (((f >> 24) & 255u) >= 102u)
+                        {
+                            outTexel = f | 0xFF000000u;
+                        }
+                    }
+                    else if (useLivery)
                     {
                         const unsigned char label = e.mLivery.mLabel[artAt];
                         if (label < e.mLivery.mCount)
