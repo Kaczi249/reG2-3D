@@ -3753,10 +3753,57 @@ def outline_rail(offset_x, z0, z1, half_x, y_bottom, y_top, material, top_scale=
                          Vector((0.0, 0.0, outward)), smooth=False)
 
 
-def lamp_dome(centre, width, height, depth, material, face=-1.0, sides=8):
-    """A rounded lamp lens (half-dome) sitting on a flat face; fallback when the sprite gave no contour. `sides`:
-    the polygon of the lens — a round headlamp wants more than the eight a corner lamp needs (turn 787)."""
+def lamp_bezel_flare(w, room_in, room_out):
+    """How far the chrome rim (`lamp_bezel`, turn 997) may flare at this lamp before it reaches the grille slab
+    (or the plate) inboard or the nose's edge outboard; 0 when there is no room for a rim at all."""
+    room = min(room_in, room_out)
+    flare = min(LAMP_BEZEL, 1.0 + 2.0 * room / max(1e-5, w))
+    return flare if flare >= 1.10 else 0.0
+
+
+def lamp_bezel(centre, width, height, material=CHROME, face=-1.0, sides=12, flare=1.22, rise=0.0042):
+    """The chrome rim round a lamp lens (turn 997): the reference cars' headlamps sit in a bright bezel (Z-Type,
+    Taxi Xpress), and at the game's scale a lens without one reads as a yellow blob pasted on the paint. The ring
+    starts on the lens's own base circle on the face plane (`flare` times the radius), rises `rise` and drops
+    back to the face — so it never crosses the lens, which only narrows in front of its base."""
     cx, cy, cz = centre
+    sides = max(8, int(sides))
+    prof = ((1.00, 0.0), (1.00, rise * 0.45), (1.04, rise * 0.85), (1.00 + (flare - 1.00) * 0.62, rise),
+            (flare, rise * 0.80), (flare, 0.0))
+    rings = []
+    for scale, ahead in prof:
+        z = cz + face * ahead
+        ring = []
+        for k in range(sides):
+            ang = 2.0 * math.pi * k / sides
+            ring.append(V((cx + math.cos(ang) * width * 0.5 * scale,
+                           cy + math.sin(ang) * height * 0.5 * scale, z)))
+        rings.append(ring)
+    # Outward normal from the profile's own tangent in the (radius, ahead) plane: the profile runs clockwise,
+    # so (-d ahead, +d radius) points away from the ring's axis and forward where the rim slopes out.
+    for i in range(len(rings) - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        dr = prof[i + 1][0] - prof[i][0]
+        da = prof[i + 1][1] - prof[i][1]
+        nr, na = -da, dr
+        ln = math.hypot(nr, na) or 1.0
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            mid = 2.0 * math.pi * (k + 0.5) / sides
+            outward = Vector((math.cos(mid) * nr / ln, math.sin(mid) * nr / ln, face * na / ln))
+            add_face([r0[k], r0[k2], r1[k2], r1[k]], material, outward)
+
+
+def lamp_dome(centre, width, height, depth, material, face=-1.0, sides=8, bezel=0.0):
+    """A rounded lamp lens (half-dome) sitting on a flat face; fallback when the sprite gave no contour. `sides`:
+    the polygon of the lens — a round headlamp wants more than the eight a corner lamp needs (turn 787).
+    `bezel` > 0 draws the chrome rim (`lamp_bezel`) round the lens at that flare."""
+    cx, cy, cz = centre
+    if bezel > 1.0:
+        # The rim shares the lens's own side count: a finer polygon inside an 8-gon lens has its chords inside the
+        # lens's corners, and the lens's corners poked out through the rim (car_chrome/car_lamp, 40-112 pairs).
+        lamp_bezel(centre, width, height, CHROME, face=face, sides=sides, flare=bezel,
+                   rise=max(0.0032, min(0.0055, width * 0.085)))
     layers = ((0.0, 1.0), (0.55, 0.84), (1.0, 0.40))
     sides = max(6, int(sides))
     rings = []
@@ -3839,6 +3886,9 @@ def add_contour_part_sym(profile, y_centre, height, material, half_override=None
 # the bonnet. Laid on the deck it read as a pale slab sticking out of the tail like a spoiler (the Minx's boot).
 # Such an end falls back to the standard pair of corner lamps.
 LAMP_MAX_WIDTH = 0.40
+# The chrome rim round a lamp lens (turn 997, `lamp_bezel`): how far it flares past the lens's own radius. The
+# callers cut it down where the grille slab or the nose's edge leaves less room.
+LAMP_BEZEL = 1.24
 
 
 def measured_lamp_like(rec):
@@ -3995,6 +4045,7 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
                 cx = math.copysign(min(need, limit), cx if cx != 0.0 else 1.0)
             return cx
 
+
         # A lamp is a box on a rounded corner: what is on the sprite's corner pixel sits at the widest part of the
         # nose, where the body has already started to round off. The lamp is placed and sized so that its outer end
         # stays inside the flank it is bolted to, or it reads as a light floating beside the car.
@@ -4021,7 +4072,9 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
                     # No room between the coupler stub and the edge the dome is clamped inside (the dense outline
                     # of a train's nose is its narrow end row): skipped rather than laid through the stub.
                     continue
-                lamp_dome((cx, fy, fz), w, lamp_h, 0.024, LAMP, face=-1.0)
+                _bz = lamp_bezel_flare(w, abs(cx) - w * 0.5 - grille_half - 0.0012,
+                                       end_half_front * 0.94 - (abs(cx) + w * 0.5))
+                lamp_dome((cx, fy, fz), w, lamp_h, 0.024, LAMP, face=-1.0, sides=12 if _bz else 8, bezel=_bz)
         else:
             lamps = [(-width * 0.5 + item["x"] * cell_x,
                       max(0.02, min(end_half_front * 0.60, item["w"] * cell_x)))
@@ -4039,7 +4092,9 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
                 cx = clamp(cx, -reach, reach)
                 if front_x_min > 0.0 and abs(cx) - w * 0.5 < front_x_min - 1e-6:
                     continue
-                lamp_dome((cx, fy, fz), w, lamp_h, 0.020, LAMP, face=-1.0)
+                _bz = lamp_bezel_flare(w, abs(cx) - w * 0.5 - grille_half - 0.0012,
+                                       end_half_front * 0.94 - (abs(cx) + w * 0.5))
+                lamp_dome((cx, fy, fz), w, lamp_h, 0.020, LAMP, face=-1.0, sides=12 if _bz else 8, bezel=_bz)
     if not rear_done:
         # A tall measured rear bar (the Wreck 4's stands 10 cm high) reaches the fallback dome's own height, so the
         # caller may set the dome's centre above the bar (build_cabbox passes `rear_lamp_y`).
@@ -4073,14 +4128,20 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
             for cx, w in pairs:
                 if rear_plate_x_min > 0.0 and abs(cx) - w * 0.5 < rear_plate_x_min - 1e-6:
                     continue
-                lamp_dome((cx, ry, rz), w, lamp_h, 0.020, LAMP_REAR, face=1.0)
+                _bz = lamp_bezel_flare(w, abs(cx) - w * 0.5 - plate_half - 0.0012,
+                                  end_half_rear * 0.94 - (abs(cx) + w * 0.5))
+                lamp_dome((cx, ry, rz), w, lamp_h, 0.020, LAMP_REAR, face=1.0, sides=12 if _bz else 8, bezel=_bz)
         else:
             for side in (-1.0, 1.0):
                 if (rear_plate_x_min > 0.0
                         and abs(side * end_half_rear * 0.62) - end_half_rear * 0.18 < rear_plate_x_min - 1e-6):
                     continue
+                _w = end_half_rear * 0.36
+                _bz = lamp_bezel_flare(_w,
+                                  abs(side * end_half_rear * 0.62) - _w * 0.5 - plate_half - 0.0012,
+                                  end_half_rear * 0.97 - (abs(side * end_half_rear * 0.62) + _w * 0.5))
                 lamp_dome((side * end_half_rear * 0.62, ry, rz),
-                          end_half_rear * 0.36, lamp_h * 0.9, 0.018, LAMP_REAR, face=1.0)
+                          _w, lamp_h * 0.9, 0.018, LAMP_REAR, face=1.0, sides=12 if _bz else 8, bezel=_bz)
 
 
 # Body kinds whose bumper bars never carry the chrome overriders (a van's, a truck's or a tank's bar stays plain).
@@ -9162,9 +9223,14 @@ def build_threebox():
             _bhalf, _by, _bh, _bm, _brec = bumper_params(0)
             _bar_top = _by + _bh * 0.5
             _ly = max(base + (belt - base) * 0.46, _bar_top + _lh * 0.5 + 0.004)
+            _oh = max(0.020, outer_half(_front_span[0] + length * 0.03))
             for _side in (-1.0, 1.0):
-                _lx = _side * max(0.020, outer_half(_front_span[0] + length * 0.03) * 0.88)
-                lamp_dome((_lx, _ly, _fz), _lw, _lh, 0.016, LAMP, face=-1.0)
+                _lx = _side * max(0.020, _oh * 0.88)
+                # The chrome rim (turn 997): the fender's own front face leaves room up to its outer edge.
+                _room = (_oh - 0.0015) - (abs(_lx) + _lw * 0.5)
+                _bz = min(LAMP_BEZEL, 1.0 + 2.0 * max(0.0, _room) / max(1e-5, _lw))
+                lamp_dome((_lx, _ly, _fz), _lw, _lh, 0.016, LAMP, face=-1.0,
+                          sides=12 if _bz >= 1.10 else 8, bezel=_bz if _bz >= 1.10 else 0.0)
 
         def tail_lamp():
             _lw = clamp(width * 0.055, 0.018, 0.034)
@@ -9173,9 +9239,13 @@ def build_threebox():
             _bhalf, _by, _bh, _bm, _brec = bumper_params(1)
             _bar_top = _by + _bh * 0.5
             _ly = max(base + (belt - base) * 0.40, _bar_top + _lh * 0.5 + 0.004)
+            _oh = max(0.018, outer_half(_rear_span[1] - length * 0.03))
             for _side in (-1.0, 1.0):
-                _lx = _side * max(0.018, outer_half(_rear_span[1] - length * 0.03) * 0.88)
-                lamp_dome((_lx, _ly, _rz), _lw, _lh, 0.014, LAMP_REAR, face=1.0)
+                _lx = _side * max(0.018, _oh * 0.88)
+                _room = (_oh - 0.0015) - (abs(_lx) + _lw * 0.5)
+                _bz = min(LAMP_BEZEL, 1.0 + 2.0 * max(0.0, _room) / max(1e-5, _lw))
+                lamp_dome((_lx, _ly, _rz), _lw, _lh, 0.014, LAMP_REAR, face=1.0,
+                          sides=12 if _bz >= 1.10 else 8, bezel=_bz if _bz >= 1.10 else 0.0)
 
     def bumper_params(end):
         station = 0 if end == 0 else stations_count - 1

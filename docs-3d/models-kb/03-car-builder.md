@@ -226,10 +226,16 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
   rounded ends (`BUMPER_END_SHARE = 0.12`, three rings a side, `end_scale = 1 − 0.48 t²` shrinking **only the
   height** — shrinking the depth cost plan IoU, t874), `bumper_geometry`, `bumper_finish`, `bar_top`,
   `bumper_guard_at`, `add_front_bumper_details`, `add_simple_bumpers` (`PLAIN_BAR_KINDS`), `add_exhaust`.
-- **Lamps** — `lamp_dome(centre, width, height, depth, material, face=-1.0, sides=8)` (sides=14 for the van/yellow
-  lamps), `add_lamps(lamp_y, size_frac=0.16, rear_hook, front_hook, …)` (measured lamps + fallback), `measured_lamp_like`,
-  `lamp_side_profile`, `measured_side_lamps`, `add_side_markers` (`LAMP_MAX_WIDTH = 0.40`). Since turn 869 the
-  headlamp lens is a band at the nose (`kHeadlampClear` in C++); the lamp position also drives the runtime beams.
+- **Lamps** — `lamp_dome(centre, width, height, depth, material, face=-1.0, sides=8, bezel=0.0)` (sides=14 for the
+  van/yellow lamps; with a bezel the fallback lenses go to 12), `lamp_bezel(centre, width, height, CHROME, face,
+  sides, flare, rise)` (the chrome rim round the lens, turn 998 — `lamp_dome` draws it when `bezel > 1.0`),
+  `lamp_bezel_flare(w, room_in, room_out)` (how far the rim may flare before it reaches the grille slab / the plate
+  / the nose's edge; `< 1.10` → no rim; `LAMP_BEZEL = 1.24`), `add_lamps(lamp_y, size_frac=0.16, rear_hook,
+  front_hook, …)` (measured lamps + fallback), `measured_lamp_like`, `lamp_side_profile`, `measured_side_lamps`,
+  `add_side_markers` (`LAMP_MAX_WIDTH = 0.40`). Since turn 869 the headlamp lens is a band at the nose
+  (`kHeadlampClear` in C++); the lamp position also drives the runtime beams. **The rim must share the lens's side
+  count**: a 12-gon rim inside an 8-gon lens has its chords inside the lens's corners and the lens's corners poked
+  through the rim (40–112 `car_chrome/car_lamp` pairs).
 - **Noses** — `add_van_nose(flank, nose_z, nose_top, bar_top_y, lamp_x, twin_lamp)` (chrome frame `add_front_ring`,
   dark backing `rrect_face_fan`, 4–8 chrome bars clipped to the opening, two round lamps with chrome bezel and an
   indicator, plate on the bumper face), `add_fire_nose` (chrome-barred grille between two round headlamps over a

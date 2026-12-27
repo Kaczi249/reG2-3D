@@ -62,10 +62,10 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `--insides` | **0.997 trim** average over 165 doors, **4** cells body paint, **16** see-through, **149/165** doors backed by trim over 0.95 (t989; 0.994 / 14 / 28 / 131 at t983) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
-| `--slivers` | **22 664** (t995, flat roofs closed; 21 532 at t994, 8-chord tub on 78 cars; 20 613 at t991, 20 699 at t989/990, 20 736 at t988, 20 745 at t983, 21 321 at t975/t980) |
+| `--slivers` | **22 700** (t998, lamp bezels; 22 664 at t995, flat roofs closed; 21 532 at t994, 8-chord tub on 78 cars; 20 613 at t991, 20 699 at t989/990, 20 736 at t988, 20 745 at t983, 21 321 at t975/t980) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **721 175** triangles / **588 678** vertices (t995, the closed flat roofs; 710 301 / 581 749 at t994, 8-chord tub on 78 cars; 667 109 / 552 470 at t991; 660 955 / 545 367 at t989; 678 915 / 563 659 at t988) |
+| fleet triangles / vertices | **752 815** triangles / **614 106** vertices (t998, the chrome lamp rims; 721 175 / 588 678 at t995, the closed flat roofs; 710 301 / 581 749 at t994, 8-chord tub on 78 cars; 667 109 / 552 470 at t991; 660 955 / 545 367 at t989; 678 915 / 563 659 at t988) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |

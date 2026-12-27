@@ -181,6 +181,13 @@ Cost +94 tris a bar (t874).
   cargo box open either side of the centre, |x| 0.156 of 0.26). `loft` now tests the squared distance from the
   face's (z, y) rectangle to each arch centre against the radius (`_near_arch`) and emits the plain `loft_quad`
   when it is clear — 24 bodies got 3 730 up faces back (`--slivers` 21 532 → 22 664).
+- **The chrome lamp rim shares the lens's side count (t998).** `lamp_bezel` draws a chrome ring round a lens: a
+  closed profile in the (radius, ahead) plane (foot on the lens's base circle → rise → drop back to the face plane),
+  normals from the profile's own tangent (-da, dr), no face lying in the face plane (so no coplanar overlap with
+  the nose cap). **Its polygon must have the lens's `sides`** — a 12-gon rim inside an 8-gon lens sits inside the
+  lens's corners at the vertices' angle and the lens's corners poke out through it (40–112
+  `car_chrome/car_lamp` pairs fleet-wide). The flare is cut per lamp by `lamp_bezel_flare(w, room_in, room_out)`
+  (grille slab inboard, nose edge outboard; `< 1.10` → no rim), so 9 of 83 cars keep the plain lens.
 - **What is behind the open door.** The hull is closed and backfaces are culled, so a doorway has to back onto
   `car_trim`: the three-box `build_threebox` builds a **tub shell** (`door_interior` over the door span with
   `bottom_at = loft_bottom_at`, `width_at = min(tub_flank, tub_half*tub_top_scale) * 0.92`, ceiling at the old

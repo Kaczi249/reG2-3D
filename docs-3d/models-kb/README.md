@@ -17,7 +17,7 @@ Built from three sources:
    review **older snapshots** of the scripts: the table there says what was adopted, what was rejected and what is
    still open.
 
-State: **turn 996** (2026-12-27) — the audit rules that passed the gate are in the code and all 83 specs + models
+State: **turn 998** (2026-12-27) — the audit rules that passed the gate are in the code and all 83 specs + models
 were re-dumped/rebuilt with them (plan mean 0.9583, `--intersect`/`--overlaps`/`--doubles` 0, `--slivers` 20 699,
 fleet 660 955 tri / 545 367 vert); t988 added the audit's welded detail sheets and the V-wedge split screen; t989
 landed the audit's D1-1.1 (the arch `y_cut`, `--insides` 149/165, fleet 660 955 tri) with a 12-car per-model list
@@ -30,8 +30,9 @@ vert, plan 0.9582, slivers 21 532, `--insides` 149/165 unchanged); t995 closed t
 every horizontal lid band outboard of 0.55 of the half width — 24 trucks/vans/buses got 3 730 up faces back, fleet
 721 175 tri / 588 678 vert, slivers 22 664); t996 moved the three per-model keep lists into the spec JSON
 (`build: {tub_arc, bonnet_wings, arch_pinch}`, from `vehicle_types.BUILD_OVERRIDES`) — all 83 specs re-dumped, the
-models byte-identical. Every number in this folder was either re-measured for this document or quoted from the
-journal with its turn.
+models byte-identical; t998 gave the lenses a chrome rim (`lamp_bezel`, 74 cars, +31 640 tri, fleet 752 815 tri /
+614 106 vert, slivers 22 700). Every number in this folder was either re-measured for this document or quoted from
+the journal with its turn.
 
 ## Where to look first
 
