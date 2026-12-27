@@ -1558,7 +1558,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Problem.** The user uses the system's JDK, but the script always took `build/tools/jdk21`.
 - **Fix.** `find_jdk`: `$JAVA_HOME`, then the system's `javac` 17 or newer, then `build/tools/jdk21`. `tools/android/android-sign.sh` picks its `keytool` the same way (checked with a throwaway key); the bundled JDK is deleted from this machine.
 
-## Turn 1004 — VEHICLE HANDLING: a second, MODERN handling beside the original one, switched in the menu
+## Turn 1003 — VEHICLE HANDLING: a second, MODERN handling beside the original one, switched in the menu
 
 - **Date:** 2026-12-27
 - **Area:** input

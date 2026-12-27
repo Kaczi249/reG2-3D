@@ -7185,7 +7185,7 @@ game's translation unit is compiled as C++ through the prelude); the other three
 - **The rest of P2.2** (the RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the bindings and the options) is the
   section below — turn 487.
 
-### VEHICLE HANDLING: the original's or MODERN (turn 1004)
+### VEHICLE HANDLING: the original's or MODERN (turn 1003)
 
 **CONTROLS > GENERAL > VEHICLE HANDLING** (`kHandling`, registry `port_handling`: 0 ORIGINAL, 1 MODERN; `r2_584`..`r2_586`).
 It acts at once, also in the middle of a drive. In the MODE table it is 0 / 0 / 1: ORIGINAL in CLASSIC and RE-G2, MODERN
@@ -7492,7 +7492,7 @@ tab's root):
   GRAPHICS IMAGE); Android's **TOUCH SCREEN** group stays. Its **MINIMAP** group is the subpage **MINIMAP** (turn 993:
   MINIMAP, MINIMAP SIZE, MINIMAP ZOOM, MINIMAP STYLE, MINIMAP ONLY; SDL builds only).
 - **SOUND** unchanged; **CONTROLS** is the category list (turn 997): **GENERAL** (`kGeneralSettings`: CONTROLS,
-  VEHICLE HANDLING (turn 1004), MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD
+  VEHICLE HANDLING (turn 1003), MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD
   ZONE, STEER CURVE, PEDAL CURVE), **AIMING** (turn 993), **GAMEPAD LAYOUT** and **KEYBINDINGS** (turn 456), then
   BACK set apart.
 
