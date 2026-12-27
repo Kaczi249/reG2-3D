@@ -220,7 +220,18 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    52 → **44 par na 3 autach** (17: 16, 22: 14, 30: 14; car_040 z 4 na **0**), `--slivers` 20 754 → **20 551**
    (−203), flota 553 930 → 553 078 tri / 459 081 → 458 612 vert; (c) 12 pontoon cars z szeroką maską (sprite nie
    przechodzi testu catwalk), skrzydło jako powłoka na burcie zamiast ukształtowania kadłuba.
-8. **P8 — z Open items w STATUS-3D.md (dotyczące aut)**: item **6** (detale/ozdoby per auto, maski, grille — dalej:
+8. **P9 — plan H83: przerobienie wszystkich 83 aut do klasy hero-referencji — ZAPLANOWANE w t974.**
+   Pięć referencji Gemini (`tools/models/hero/`: z_type, taxi_xpress, g4_bank_van, truck_cab, van) zmierzone
+   i opisane w [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md): co budują, jak (loft +
+   Subsurf / inset szyby / bryły błotników + Boolean / Shrinkwrap • BVH-snap / owele / sweep), ile (37,7k–184,6k
+   tri), czego im brakuje (proporcje ≠ sprite −31…+3 %, brak drzwi, brak UV/lakieru, 45k tri na 3D-tekst w G4).
+   Plan jawnie **nie kopiuje metrów referencji** — bryła dalej ze speccy sprite'a. Kolejność: **G1–G9** w
+   `build_car.py` (kontrola krzywizny/subdiv → inset szyby → oddzielne bryły błotników z cięciem łuku →
+   wnętrze → koła v2 → przód: grille/lampy/błotniki → trim/szwy/małe części → emblematy bez 3D-tekstu → reszta
+   itemu 6), potem partie **B1 pontoon (15) → B2 vany (12) → B3 ciężarówki/ciągniki/tow (8) → B4 osobówki (32)
+   → B5 specjalne (16)**; budżet w §5.2 planu (cel 14–38k/auto, flota ≤ 1,8M tri). Bramka bez zmian (carcheck,
+   audyty, test_build_car, determinizm) + nowy limit budżetu w `audit_car_models.py`.
+9. **P8 — z Open items w STATUS-3D.md (dotyczące aut)**: item **6** (detale/ozdoby per auto, maski, grille — dalej:
    wing shell, 12 pontoon, per-car bonnet vents/ornaments); item **25** (`CarBuilder` — refaktor modułowych
    globali, tylko `REG2_BUILD_STATS` i test robią z tego część); item **26/27** (zostało: wyciąć stary plan path
    `REG2_3D_CARSHEET=0` po akceptacji arkusza); item **37** — **domknięty w t814** (`door_art` w specach + drzwi w 3D).
@@ -362,7 +373,9 @@ python3 tools/models/modelsheet.py --models assets/models/cars --out <dir> --onl
 ### Kolejność
 
 P1 (relief) → P2 (klocki → siatka) → P3 (wnętrza) → P4 (drzwi na masce 26/85) → P6 (łuk szyby reszta) →
-P5/P7 (drobne) → P8 (item 6, 25, 26). Po każdej zmianie: cała bramka + przebudowa 83 modeli + wpis w dzienniku.
+P5/P7 (drobne) → P8 (item 6, 25, 26). Po t974 dochodzi **P9 — H83** (plan w
+[models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md) §5): G1 → G2 → G3 → G4 → G5 → G6 → G7 → G8 → G9,
+potem partie B1–B5; każdy krok osobnym obrotem z całą bramką. Po każdej zmianie: cała bramka + przebudowa 83 modeli + wpis w dzienniku.
 
 ## Dziennik (pełne sekcje od t831)
 

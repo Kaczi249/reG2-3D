@@ -3750,3 +3750,36 @@ Z-Type is exported to the viewer at 070's footprint (`assets/models/hero/car_070
   `27.5/21.1/26.9` → `23.3/17.9/22.6`; dusk 19 frame `99.2/71.8/49.0` (amber) → `92.3/57.3/63.2` (magenta: blue +29 %,
   green −20 %), dusk sky R/B 1.20 → 1.04, G/B 1.01 → 0.79 against the art's 1.23 / 0.64 at the sky top; day 12 and
   the lamp-lit wall unchanged; the dusk ramp 18.5 → 20 stays monotone.
+
+## Turn 974 — the five Gemini vehicle references analysed (tris, modifiers, parts, aspect) and exported into the Hero viewer; the plan H83 to rework all 83 cars
+
+- **Date:** 2026-12-27
+- **Area:** cars
+- **Files:** `tools/models/hero/g4_bank_van.py`, `tools/models/hero/truck_cab.py`, `tools/models/hero/van.py`, `tools/models/hero/export_hero.py`, `assets/models/hero/car_004_hero.glb`, `assets/models/hero/car_063_hero.glb`, `assets/models/hero/car_068_hero.glb`, `assets/models/hero/car_051_hero.glb`, `assets/models/hero/car_070_hero.glb`, `docs-3d/models-kb/13-hero-car-pipeline.md`, `docs-3d/models-kb/05-car-state-and-open-items.md`, `docs-3d/models-kb/README.md`, `docs-3d/CARS-PLAN.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** five references built headless in Blender 5.3.1: Z-Type 184 604 tri / 125 parts / 13 mats (2.100 × 4.955 × 1.690 m); Taxi Xpress 43 748 / 34 / 10 (2.019 × 4.798 × 1.666); G4 Bank Van 163 286 / 21 (10 solids + 11 text, text 45 004 = 28 %) / 12 (2.870 × 8.233 × 3.365); Truck Cab 109 210 / 17 / 15 (2.564 × 3.910 × 2.862); Van 37 692 / 26 / 15 (2.298 × 4.194 × 1.961); sprite-vs-reference plan aspect: 004 −31 %, 051 −25 %, 070 −20 %, 068 −6 %, 063 +3 %; hero GLBs in the Hero group: 004 0.430 × 0.505 × 1.234, 051 0.415 × 0.348 × 1.000, 063 0.646 × 0.721 × 0.984, 068 0.616 × 0.526 × 1.125, 070 0.425 × 0.344 × 1.000 cells (uniform, vs 051 0.5625 × 0.53 × 1.0 and 070 0.5312 × 0.3126 × 1.0 before, stretched by `--size`); viewer catalog Hero: 5 models; `py_compile` on all three new scripts
+- **Problem.** The user put five reference vehicle models in `…/referencje/gemini/` (two already in the repo as
+  `taxi_xpress.py` / `z_type.py`, three new: G4 Bank Van, Truck Cab, Van) and asked for an analysis of shape,
+  quality, details and geometry — how everything is made — and then a plan to rework all 83 sprite-derived game
+  cars on that basis.
+- **Fix.**
+  - The three new references are in `tools/models/hero/` (`van.py` copied with its line-107 stray indent fixed —
+    the original does not parse: `add_oriented_box`, `signs = [`); `export_hero.py` gains `--length L` (uniform
+    scale to the sprite's cell length, keeping the reference's proportions), drops every studio-collection object,
+    starts from `read_factory_settings(use_empty=True)` (truck_cab leaves the factory Cube in the scene: it was
+    exported and lifted the model 1 m), and `HERO_COLOURS` covers all `G$_*` / `GTA2_*` materials.
+  - All five hero GLBs re-exported with `--length` (size_px[1]/64): `car_004_hero` 163 286 tri, `car_051_hero`
+    43 748, `car_063_hero` 109 210, `car_068_hero` 37 692, `car_070_hero` 184 604 — Hero group now 5 models.
+  - `docs-3d/models-kb/13-hero-car-pipeline.md` rewritten: the measured table of the five, the aspect finding, a
+    per-model section map (hull/glass/fenders/details/materials, with tri counts per part), the shared craft
+    (loft + Subsurf, inset glass, Shrinkwrap/Solidify or BVH snap, Boolean cuts, revolves/sweeps, detail-
+    vocabulary matrix), the defects fixed, the diff against `build_car.py`, and **plan H83**: principles,
+    per-type triangle budget (14–38k/car, fleet ≤ 1.8M), generator steps G1–G9, family batches B1–B5 (15/12/8/
+    32/16), hero-tier phase, budget gate/LOD, acceptance checklist.
+  - `CARS-PLAN.md` P9, `05-car-state-and-open-items.md` item 3b and the kb `README.md` point at it.
+- **Measured.** Hero vs game tris for the five: 004 163 286 ↔ 5 663 (28.8×), 051 43 748 ↔ 9 796 (4.5×), 063
+  109 210 ↔ 11 897 (9.2×), 068 37 692 ↔ 6 368 (5.9×), 070 184 604 ↔ 8 772 (21.0×); fleet today 596 908 tri,
+  7 192 avg (spec `type` averages 2.3k trailer … 11.8k tractor). Reference aspect vs the sprite footprint
+  0.506↔0.349, 0.562↔0.421, 0.635↔0.656, 0.583↔0.548, 0.531↔0.424. Rejected: copying reference metres (aspect is
+  not the sprite's), 3D text decals (45k tri), per-part objects for the game (draw calls), footprint-fit export
+  (distorts the reference). The peer's uncommitted `car_069/086.glb` + `build_car.py` are not touched in this
+  turn.
