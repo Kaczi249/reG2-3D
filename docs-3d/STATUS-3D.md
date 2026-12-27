@@ -3554,3 +3554,36 @@ the same palette grey the sprite uses for its checker and the Tanker for its lad
 by colour, width, component or neighbourhood density — four candidate rules were measured (1 744 / 1 938 / 1 809 /
 1 707 px fleet-wide) and every one of them also ate the Tanker's ladder, the Container's corrugation and the Cop
 Car's white stripes, so none was shipped.
+
+## Turn 969 — the Gemini Taxi Xpress hero model is in the repo and in the model viewer (Hero group)
+
+- **Date:** 2026-12-27
+- **Area:** cars
+- **Files:** `tools/models/hero/taxi_xpress.py` (the Gemini reference, copied verbatim), `tools/models/hero/export_hero.py`, `assets/models/hero/car_051_hero.glb`, `docs-3d/models-kb/13-hero-car-pipeline.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** `blender -b --factory-startup --python tools/models/hero/export_hero.py -- tools/models/hero/taxi_xpress.py assets/models/hero/car_051_hero.glb` → **43 748 tris**, bbox x ±0.28125 (0.5625 wide), y 0..0.53, z ±0.5 (1.00 long) — the 051 footprint; headlights z −0.476..−0.445 (nose at −z), tail lamps z +0.445; sign text on the roof y 0.504..0.520; viewer `GET /api/models` lists `hero` → `hero/car_051_hero` (Hero 1), page screenshot shows the smooth rounded taxi next to the NPC; no `assets/models/cars/` file, spec, builder or audit number touched
+
+**Problem.** The user: "tu masz skrypt na gotową taksówkę, to co ty robisz?" — the finished (smooth, subsurf, inset-window) taxi from
+`/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/referencje/gemini/TaxiXpress.py` was sitting outside the repository and
+never reached the model viewer, while the in-game 051 the user was looking at (`assets/models/cars/car_051.glb`,
+7 034 tri, flat 4-chord sections) got only small tweaks.
+
+**Fix.**
+- `tools/models/hero/taxi_xpress.py`: the Gemini script copied into the repo verbatim (1 406 lines: body 15 stations ×
+  7 points + Subsurf 2, 3-step inset windows with a recessed rubber seal, lofted fender solids with Boolean wheel
+  arches and flare rings, swept bumpers, procedural materials, studio).
+- `tools/models/hero/export_hero.py`: a Blender exporter for hero scripts — runs the build (`__main__`), drops the
+  studio (lights, cameras, floor, the Boolean cutters `Cutter_*`, hidden helpers), converts curves/text to meshes and
+  applies every modifier (Mirror, Subsurf, Boolean) so the vertex data is final, flattens each `TX_*` material to a
+  plain Principled BSDF colour (glTF cannot carry the procedural node trees; colour/metallic/roughness table in the
+  file), turns the car to the game axes (contract 00-contracts-and-axes: +x the car's right, +y up, −z the nose; the
+  hero builds front −Y) and scales it to the game footprint (`--size W H L`, default 051: 0.5625 × 0.53 × 1.0; `--raw`
+  keeps metres).
+- `assets/models/hero/car_051_hero.glb`: the exported model — a new `hero` folder under `assets/models`, which the
+  model viewer lists as its own **Hero** group (no livery sheet: the hero materials are `TX_*`, not `car_*`).
+
+**Measured.** 43 748 triangles (44 068 before the cutters and the curve conversion), ten materials: `TX_Taxi_Yellow`
+17 616, `TX_Chrome` 9 908, `TX_Rubber` 7 604, `TX_Dark_Steel` 2 928, `TX_Checker_Stripe` 2 840, `TX_Cabin_Glass` 1 792,
+`TX_Headlight_Glow` 464, `TX_Taillight_Glow` 336, `TX_Sign_Text` 256, `TX_Sign_Glow` 4. Nothing else changed: the
+in-game cars, specs, audits and `build_car.py` are untouched (the 1940s smoothing experiment — PCHIP wing sections,
+sin² roof arc, deeper roof dome — was measured in a scratch worktree and dropped from this turn: crown 0.20 + sin² is
+clean over the fleet, roof_arc 0.22 crossed the trim band on 056).

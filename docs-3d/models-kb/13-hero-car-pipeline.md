@@ -129,7 +129,7 @@ exists), a coupe (**035 Benson** — concept art exists), a van (**068 Van**), a
 
 | car | hero script | state |
 | --- | --- | --- |
-| 051 Taxi Xpress | `narzedzia/build_taxi.py` + `taxi_geo.py` + `taxi_util.py` | built: body shell, roof, fenders, 4 doors, windscreen, rear window, materials; renders `tmp_ref/c_*.png` |
+| 051 Taxi Xpress | **`tools/models/hero/taxi_xpress.py`** (the Gemini reference) → `assets/models/hero/car_051_hero.glb` via `tools/models/hero/export_hero.py`; also `narzedzia/build_taxi.py` + `taxi_geo.py` + `taxi_util.py` | in the repo and in the model viewer (Hero group, 43 748 tri, 0.5625 × 0.53 × 1.0 cells, `TX_*` flat colours); the port's own build: body shell, roof, fenders, 4 doors, windscreen, rear window, renders `tmp_ref/c_*.png` |
 | 070 Z-Type | `narzedzia/build_ztype.py` + `ztype_geo.py` | in progress (hull, fender, band, roof, windscreen, fixed glass, doors) |
 | the other 81 | — | to do (one template per body type first) |
 
