@@ -3971,3 +3971,20 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - All 83 models rebuilt with `blender -b --factory-startup --python-exit-code 1 --python build_car.py` (16 at once; `git status` shows exactly the 82 touched `.glb`s).
 
 **Measured.** Fleet 596 814 → **674 294** triangles (avg 7 192 → 8 125; inside the H83 §5.2 budget), 82 models changed (054 Tank has no wheels), plan IoU 0.9574 → 0.9575, slivers 21 321 unchanged, `--overlaps` 0, `--doubles` 0, `--intersect` 0 across all 83, `--insides` unchanged (129/165 doors, 0.993 trim), `--doors` clean, carcheck 0 flagged. Rejected and reverted: TUB_ARC 4 → 8 / CABIN_ARC 6 → 12 fleet-wide (+67 048 tri, plan unchanged, but slivers 21 321 → 27 393 and see-through 30 → 42 — not a wheel turn). Sheet check (`modelsheet.py`): car_001 (whitewall + cap + 5 spokes), car_013 / car_068 (grey 5-spoke rim in a dished barrel); the spoke/rim/sidewall planes read clean in the side views.
+
+## Turn 982 — Rumbler (071): the roof stripes are paint (no ribs), the door glass stands on the flank, a ducktail boot
+
+- **Date:** 2026-12-27
+- **Area:** cars
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_071.glb`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** `build_car.py` car 071: 5 586 faces / 7 644 triangles (was 7 806); `carcheck.py --all --only 71`: 0 flagged, plan 0.9653 (was 0.9624); `audit_car_models.py --only car_071`: overhangs 0, `--overlaps` 0, `--doubles` 0, `--intersect` 0, `--slivers` 153 (was 165); hidden test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=71 REG2_3D_TESTSKIN=64`): the two white stripes run from the bonnet over the roof, no raised rib on the roof, no glass patch on the roof top
+
+**Problem.** The user's list for the Rumbler: the roof carried two raised strips (the part map's two long roof ornaments) where the sprite paints white racing stripes; the roof should get the same stripe painting as the bonnet. The door glass showed on the roof's own top (the measured roof band sits on the 0.62 clamp floor, so the cabin wall leaned under the glass and the panes lay on the roof from above). The tail fell flat from the rear screen to the bumper and the user wanted the boot raised a little and a sportier tail.
+
+**Fix.** `build_car.py`:
+- `roof_stripe_livery()` — a `roof` ornament narrower than 8 % of the body's width and longer than 15 % of its length (the Rumbler's two stripes; the only other car matching is the taxi, whose roof already reads the plan) is paint on the roof skin: `add_measured_details` skips it (`decorated_roof`) and `bake_plan_uv` keeps the roof on the plan art (`flat_roof` off), exactly as the bonnet is mapped.
+- `BODY_TWEAKS` / `body_tweak()` — per-car body numbers a top-down sprite cannot show: car 71 `roof_share` 0.62 → **0.68** (roof top faces |x| ≤ 0.153 → 0.172 m) so the door glass stands on the flank (|nx| 0.92 → 0.95, ny 0.35 → 0.28), and `ducktail` **0.030** — `deck_rise()` lifts the tub top behind the rear screen (z 0.4375..0.5) by 0.030·t², zero slope at the screen, so the boot lid kicks up to the tail edge (deck top at z 0.48: 0.178 → 0.201 m).
+- The ducktail is applied in `tub_height()` only; `tub_top_for_stations()` stays on `tub_base_height()` so the loft's station list (and the interior shells that read its rings) are not re-cut (that re-cut was 5 car_paint/car_trim crossings at z 0.24..0.26).
+- Rebuilt with `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- assets/specs/cars/car_spec_071.json assets/models/cars/car_071.glb`.
+
+**Measured.** Triangles 7 806 → 7 644; roof top y max 0.327 → 0.313 (the raised ribs are gone), roof top |x| ≤ 0.153 → 0.172; tail deck at z 0.48: 0.178 → 0.201 m; plan IoU 0.9624 → 0.9653; slivers 165 → 153; overhangs 0, `--overlaps` 0, `--doubles` 0, `--intersect` 0; test stand top view: stripes continue from bonnet over the roof and no dark glass patch on the roof.

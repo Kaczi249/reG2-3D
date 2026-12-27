@@ -3878,6 +3878,17 @@ tractor and the train) and `add_measured_details` lays a `roof` ornament with `a
 sign uses — one plate per side for a one-sided outline, `columns=1` for a strip narrower than 5 cm (four columns over
 9 mm only added slivers). 071 rebuilt: the ribs' underside 0.313 → 0.297 m, 5556 triangles (was 5572), crossings 0.
 
+**A roof the sprite paints as long narrow strips wears the plan art and no raised rib (turn 982).**
+`roof_stripe_livery()` in `build_car.py`: a `roof` ornament narrower than 8 % of the body's width and longer than
+15 % of its length (the Rumbler's two white racing stripes) is paint on the roof skin, not trim — `add_measured_details`
+skips it (`decorated_roof`) and `bake_plan_uv` leaves the roof on the plan art (`flat_roof` off), so the stripes run
+from the bonnet over the roof as the sprite draws them. `BODY_TWEAKS` (per car id, `body_tweak(key, default)`) holds
+the numbers a top-down sprite cannot show: car 71 `roof_share` 0.62 → 0.68 (the roof slab is wider, so the door glass
+stands on the flank and stays off the roof top) and `ducktail` 0.030 (`deck_rise()` lifts the tub top behind the rear
+screen as 0.030·t², zero slope at the screen — the boot lid kicks up to the tail edge). The rise is added in
+`tub_height()` only; `tub_top_for_stations()` keeps the untweaked top so the loft's station list and the interior
+shells that read its rings are not re-cut.
+
 **Split screens are only what the art draws (turn 553).** `spritescan._find_glass` no longer measures a windscreen
 post on a *synthetic* band (the table's rows, not the art's — 22 of the 36 split screens were synthetic), and
 `_split_post`'s bright fallback now needs a sharp narrow stripe (brightest column of the middle quarter within 12 %
