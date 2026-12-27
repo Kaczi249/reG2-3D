@@ -19,6 +19,7 @@
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the pedals' curve
 #include <math.h>
 #include "../../src/settings.hpp"
+#include "../../src/driving.hpp" // reG2-3D: VEHICLE HANDLING
 
 // reG2-3D (turn 741): the 2D/3D view toggle the frame's PollToggle reads (port/3D/frame3d.cpp); V was its own key
 namespace PortFrame3D
@@ -1467,7 +1468,8 @@ void port_UpdatePad()
     // touch controls has no spring to hold a stick part way: from two fifths.
     SDL_Gamepad* pActive = port_ActivePad();
     const char* pName = pActive ? SDL_GetGamepadName(pActive) : NULL;
-    const float least = pName && strcmp(pName, "Touch controls") == 0 ? 0.4f : 0.6f;
+    // reG2-3D: VEHICLE HANDLING: MODERN's car turns with a small push too, so the whole travel is the stick's
+    const float least = PortDriving::Modern() ? 0.0f : pName && strcmp(pName, "Touch controls") == 0 ? 0.4f : 0.6f;
     sCarSteer = analog && steer < 1.0f ? least + (1.0f - least) * steer : 1.0f;
     for (int i = 0; i < kNumBindings; i++)
     {

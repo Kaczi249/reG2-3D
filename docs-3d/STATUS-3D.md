@@ -1553,7 +1553,17 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** build
-- **Files:** `tools/build-release.sh`, `docs-3d/README-3D.md`
+- **Files:** `tools/build-release.sh`, `tools/android/android-sign.sh`, `docs-3d/README-3D.md`
 - **Verified:** `tools/build-release.sh android` on the system's JDK 27 (debug and unsigned release APK) and `tools/build-release.sh windows` from Linux, both from an empty build tree
 - **Problem.** The user uses the system's JDK, but the script always took `build/tools/jdk21`.
-- **Fix.** `find_jdk`: `$JAVA_HOME`, then the system's `javac` 17 or newer, then `build/tools/jdk21`.
+- **Fix.** `find_jdk`: `$JAVA_HOME`, then the system's `javac` 17 or newer, then `build/tools/jdk21`. `tools/android/android-sign.sh` picks its `keytool` the same way (checked with a throwaway key); the bundled JDK is deleted from this machine.
+
+## Turn 1003 — VEHICLE HANDLING: a second, MODERN handling beside the original one, switched in the menu
+
+- **Date:** 2026-12-27
+- **Area:** input
+- **Files:** `port/src/driving.cpp` (new), `port/src/driving.hpp` (new), `Source/CarPhysics.cpp`, `port/compat/src/pad.cpp`, `port/src/settings.cpp`, `port/src/settings.hpp`, `port/CMakeLists.txt`, `port/resources/translations/*_ui.txt` (7 files), `README.md`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Verified:** `tools/build3d.sh --target gta2` links; hidden runs on the test map with `REG2_3D_DRIVEDBG=1`, scripted manoeuvres in both handlings (models 0, 1, 11, 12, 17, 54; the lone cab 63 in MODERN only); a 28-input random drive in `bil` with walls and grass (606 steps in MODERN), then the switch to ORIGINAL in the pause menu and the same car driven on in ORIGINAL; virtual pad at 60 % trigger and 45 % stick in both; screenshots of the GENERAL page in both values; `ui_translations.py check` 0 problems. **Not verified:** by hand on a real pad or keyboard; a cab with its trailer hitched, oil, water and a network game (they take the original's path by the conditions in `Applies` / `Modern`, not run); Windows and Android builds
+- **Problem.** The user: "Zaimplementuj nowy odzielny system i handling sterowania pojazdami, ale musi zostać też orygilany, ustaw tez przęłacznik w menu do zmiany".
+- **Fix.** `PortDriving::Step` drives the player's car in place of the original's four calls when the option is MODERN; the original's code is the `else`, unedited. A two-axle model with a grip limit per axle, solved in turns (6 passes a step), from the car's own `nyc.gci` numbers. Three things the measurements changed: the first grip and engine numbers were too fast and too wide for the city; backwards the steered wheels trail and the car span round (the lock is held to 60 % of the grip there); the original's dead zone in `IntegrateAndClampVelocities` swallowed a tank's first step every time, so it never pulled away (MODERN integrates without it).
+- **Measured.** Cells and 1/30 s steps, ORIGINAL → MODERN. Speed after 3 s of gas: Romero 0.142 → 0.189, Wellard 0.329 → 0.303, Cop Car 0.243 → 0.366, Bus 0.121 → 0.191, Fire Truck 0.170 → 0.209, Tank 0.100 → 0.100 (runs of 56-92 steps, so not the top speeds). Full lock under gas, radius: Romero 1.21 → 1.44 (its speed 0.078 → 0.175), Wellard 1.16 → 3.28 (0.119 → 0.298), Cop Car 1.08 → 5.28 (0.104 → 0.366): the original sheds the speed by itself, MODERN has to be braked for a corner. 0.7 s of handbrake and lock, then gas: Romero 35° → 105°, Wellard 49° → 127°, Cop Car 67° → 131°.

@@ -44,6 +44,7 @@ missions, physics and timing. Press **V** to switch between the classic top-down
 | **CAMERA** | **CHASE CAMERA**, **CAMERA DISTANCE**, **DISTANCE AT SPEED**, **LOOK AHEAD** | The 3D camera follows your heading, pulls back and looks ahead with speed. |
 | **DISPLAY** > **HUD** | **HUD STYLE** | **CLASSIC** (the original GTA2 HUD) or **NEW** (GTA San Andreas style). |
 | **SOUND** | **3D SOUND**, **RADIO DIAL**, **RADIO TUNING**, **MIXTAPE SOURCE**, **MIXTAPE ORDER** | Spatial sound, the car radio's dial and your own music. |
+| **CONTROLS** > **GENERAL** | **VEHICLE HANDLING** | **ORIGINAL** GTA2 handling, or **MODERN**: tyre grip, smooth steering and handbrake drifts. |
 | **CONTROLS** | **MOUSE AIM**, **PUNCH**, **ANALOGUE FEEL**, **KEYBINDINGS** | Mouse aim with classic controls, fists, gamepad feel, rebinding. |
 
 ![The MAP tab — districts, gang territories, legend and zoom](docs-3d/screenshots/menu-map.png)

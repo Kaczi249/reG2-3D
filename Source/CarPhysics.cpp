@@ -25,6 +25,8 @@
 #if defined(GTA2_PORT_SDL)
 // Port: the gamepad's analog triggers and stick for the player's car (port/compat/src/pad.cpp).
 void port_PadVehicleInput(float* pForward, float* pBackward, float* pSteer);
+// reG2-3D: VEHICLE HANDLING, the MODERN handling of the player's car
+#include "../port/src/driving.hpp"
 #endif
 #if defined(GTA2_PORT)
 // Port: skid marks drawn between logic steps (SpawnSkidSegment), BLOOD EFFECTS.
@@ -3749,10 +3751,19 @@ bool CarPhysics::ProcessCarPhysicsStateMachine()
             ResetPoint6FDF50();
             bCollided = CheckAndHandleCarAndTrailerCollisions();
             EnforceTrailerControlLimits();
-            UpdateSteeringAngle();
-            ApplyInputsAndIntegratePhysics();
-            StabilizeVelocityAtSpeed();
-            EnforceGearSensitiveMaxSpeed();
+#if defined(GTA2_PORT_SDL)
+            // reG2-3D: VEHICLE HANDLING: MODERN takes these four's place for the player's car (port/src/driving.cpp)
+            if (!PortDriving::Step(this))
+#endif
+            {
+                UpdateSteeringAngle();
+                ApplyInputsAndIntegratePhysics();
+                StabilizeVelocityAtSpeed();
+                EnforceGearSensitiveMaxSpeed();
+            }
+#if defined(GTA2_PORT_SDL)
+            PortDriving::Trace(this); // reG2-3D: VEHICLE HANDLING, REG2_3D_DRIVEDBG
+#endif
             Field40Add();
             ApplyArrowSteerAssist();
             ScarePedsOnDrivingFast();

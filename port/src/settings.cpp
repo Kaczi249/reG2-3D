@@ -86,8 +86,9 @@ const s32 kNumAimingSettings = sizeof(kAimingSettings) / sizeof(kAimingSettings[
 // reG2-3D (turn 993): the DISPLAY page's MINIMAP subpage
 const Id kMinimapSettings[] = {kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
 const s32 kNumMinimapSettings = sizeof(kMinimapSettings) / sizeof(kMinimapSettings[0]);
-// reG2-3D (turn 997): the CONTROLS page's GENERAL subpage: the scheme, MOUSE AIM, STRAFE ANIMATION and PUNCH
-const Id kGeneralSettings[] = {kControls, kMouseAim, kStrafeAnimation, kPunch};
+// reG2-3D (turn 997): the CONTROLS page's GENERAL subpage: the scheme, VEHICLE HANDLING, MOUSE AIM, STRAFE ANIMATION
+// and PUNCH
+const Id kGeneralSettings[] = {kControls, kHandling, kMouseAim, kStrafeAnimation, kPunch};
 const s32 kNumGeneralSettings = sizeof(kGeneralSettings) / sizeof(kGeneralSettings[0]);
 // reG2-3D (turn 997): the CONTROLS page's PAD subpage: the rumble, the DualSense effects, the steering's feel and the
 // pedals' curve
@@ -219,7 +220,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (turn 831): BULLET MAGNET (port/src/shot3d.cpp)
                                        L"AIM ASSIST", L"AIM ASSIST RANGE", L"AIM LEAD", L"AIM VIEW", L"3D SHOTS", L"BULLET MAGNET",
                                        // reG2-3D (turn 993): SEUKO MOD (the mod menu) and its native cheats' master switch
-                                       L"MOD MENU", L"CHEATS"};
+                                       L"MOD MENU", L"CHEATS",
+                                       // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
+                                       L"VEHICLE HANDLING"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1177,6 +1180,16 @@ const Translation kTranslations[] = {
     {L"DELETE %ls?", NULL, "r2_582", {L"EFFACER %ls ?", L"%ls LÖSCHEN?", L"ELIMINA %ls?", L"¿BORRAR %ls?"}},
     // reG2-3D (turn 997): the CONTROLS page's GENERAL subpage title
     {L"GENERAL", NULL, "r2_583", {L"GÉNÉRAL", L"ALLGEMEIN", L"GENERALE", L"GENERAL"}},
+    // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
+    {L"VEHICLE HANDLING", NULL, "r2_584", {L"CONDUITE", L"FAHRVERHALTEN", L"GUIDA VEICOLI", L"CONDUCCIÓN"}},
+    {L"THE ORIGINAL GTA2 HANDLING", NULL, "r2_585",
+     {L"LA CONDUITE DU GTA2 ORIGINAL", L"DAS FAHRVERHALTEN DES ORIGINALEN GTA2", L"LA GUIDA DEL GTA2 ORIGINALE",
+      L"LA CONDUCCIÓN DEL GTA2 ORIGINAL"}},
+    {L"TYRES WITH REAL GRIP, SMOOTH STEERING AND HANDBRAKE DRIFTS. TRAFFIC DRIVES AS BEFORE", NULL, "r2_586",
+     {L"PNEUS AVEC VRAIE ADHÉRENCE, DIRECTION DOUCE ET DÉRAPAGES AU FREIN À MAIN. LE TRAFIC NE CHANGE PAS",
+      L"REIFEN MIT ECHTER HAFTUNG, WEICHE LENKUNG UND DRIFTS MIT DER HANDBREMSE. DER VERKEHR FÄHRT WIE BISHER",
+      L"GOMME CON VERA ADERENZA, STERZO FLUIDO E DERAPATE COL FRENO A MANO. IL TRAFFICO NON CAMBIA",
+      L"NEUMÁTICOS CON AGARRE REAL, DIRECCIÓN SUAVE Y DERRAPES CON EL FRENO DE MANO. EL TRÁFICO NO CAMBIA"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1471,6 +1484,9 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp reads the switch too)
         case kPunch:
             return "port_punch";
+        // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
+        case kHandling:
+            return "port_handling";
         // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp reads the switch too)
         case kMotionBlur:
             return "port_motion_blur";
@@ -1845,6 +1861,7 @@ const PresetValue kModeValues[] = {
     {kControls, {kControlsClassic, kControlsHybrid, kControlsHybrid}},
     // reG2-3D: play, the saves and the gore
     {kSprint, {0, 1, 1}},              {kJumpAssist, {0, 0, 1}},     {kPunch, {0, 0, 1}},
+    {kHandling, {0, 0, 1}}, // reG2-3D: VEHICLE HANDLING: the original's but in MODERN
     {kWeaponWheel, {0, 1, 1}},         {kWheelSlow, {0, 1, 1}},      {kSaveAnywhere, {0, 1, 1}},
     {kAutosave, {0, 1, 1}},            {kRetry, {0, 1, 1}},          {kKfRespawn, {0, 1, 1}},
     {kKeepBodies, {0, 0, 1}},          {kBigPools, {0, 0, 100}},     {kLongBlood, {0, 0, 1}},
@@ -2456,6 +2473,11 @@ bool StrafeAnimation()
     // reG2-3D (turn 741): HYBRID keeps the strafe legs too.
     return ControlsMode() != kControlsClassic && Screen(kStrafeAnimation) != 0;
 }
+// reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
+bool ModernHandling()
+{
+    return Screen(kHandling) == 1;
+}
 bool Crosshair()
 {
     return Screen(kCrosshair) != 0;
@@ -3023,6 +3045,10 @@ const wchar_t* Help(Id id)
             return L"A HIGHER CURVE STEERS GENTLER WITH A SMALL PUSH AND STILL FULL AT THE END";
         case kPedalCurve:
             return L"A HIGHER CURVE GIVES LESS GAS FROM A SMALL PUSH OF THE TRIGGER";
+        // reG2-3D: VEHICLE HANDLING
+        case kHandling:
+            return ModernHandling() ? L"TYRES WITH REAL GRIP, SMOOTH STEERING AND HANDBRAKE DRIFTS. TRAFFIC DRIVES AS BEFORE"
+                                    : L"THE ORIGINAL GTA2 HANDLING";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH
         case kPunch:
             return L"ATTACK WITH THE FISTS EVEN WITH A WEAPON DRAWN, ON FOOT: THE PUNCH KEY OR BUTTON";
@@ -3381,6 +3407,10 @@ void Value(Id id, wchar_t* pOut)
         case kHudStyle:
             Format(pOut, kValueLength, L"%ls", Translate(HudStyleNew() ? L"NEW" : L"CLASSIC"));
             break;
+        // reG2-3D: VEHICLE HANDLING
+        case kHandling:
+            Format(pOut, kValueLength, L"%ls", Translate(ModernHandling() ? L"MODERN" : L"ORIGINAL"));
+            break;
         // reG2-3D (turn 779): RETICLE
         case kReticle:
             Format(pOut, kValueLength, L"%ls", Translate(ReticleGta3() ? L"GTA III" : L"CLASSIC"));
@@ -3694,6 +3724,8 @@ void Change(Id id, s32 delta)
         // reG2-3D (turn 993): SEUKO MOD and its native cheats' master switch on/off
         case kSeukoMod:
         case kSeukoCheats:
+        // reG2-3D: VEHICLE HANDLING, read by driving.cpp every step
+        case kHandling:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
             break;
         case kAimAssistRange:

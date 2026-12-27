@@ -137,6 +137,8 @@ enum Id
     // reG2-3D (turn 993): SEUKO MOD (port/src/modmenu.cpp): the mod menu on/off and its native cheats' master switch
     kSeukoMod,
     kSeukoCheats,
+    // reG2-3D: VEHICLE HANDLING: the original's or MODERN (port/src/driving.cpp)
+    kHandling,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -296,6 +298,8 @@ bool AimCamera();
 bool FollowCamera();
 // STRAFE ANIMATION: with TWIN STICK, the legs follow the walk rather than the aim.
 bool StrafeAnimation();
+// reG2-3D: VEHICLE HANDLING is MODERN (port/src/driving.cpp), not the original's.
+bool ModernHandling();
 bool Crosshair();
 // reG2-3D (turn 779): RETICLE: the GTA III-style crosshair (true) or the classic ring (false).
 bool ReticleGta3();

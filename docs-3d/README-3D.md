@@ -3607,6 +3607,7 @@ and the slanted quad).
 | `REG2_3D_MIXTAPETEST=<step>:on\|off\|next\|prev\|label\|tracks` | test: the MIXTAPE harness — plays the radio tick's part for the player (a hidden run boards no car) and every 60 steps from `<step>` on tunes MIXTAPE on / off, presses the station key forwards / backwards, logs the RADIO line's label, or lists the playlist |
 | `REG2_3D_RADIODBG=1` | log of the RADIO DIAL: the stations it lists (RADIO OFF, the level's slots, MIXTAPE), the opening, each tune (target, direction, why), the steps it took and a give-up |
 | `REG2_3D_RADIOTEST=<step>:<cmd>[,<cmd>...]` | test: the RADIO DIAL harness — a hidden run boards no car, so the dial is taken as usable and the harness plays the radio tick's in-car change for it; every 12 steps from `<step>` on one command: `open`, `next`, `prev`, `release`, `knob`, `list`, `state` |
+| `REG2_3D_DRIVEDBG=1` | a line per step of the player's car (`[drive] modern` / `original`): position, speeds, turn, wheels, inputs, skids |
 | `REG2_3D_PUNCHDBG=1` | log of PUNCH: when the control holds the fists and when it lets go (`held: the fists, the weapon stays drawn` / `released`) |
 | `REG2_3D_PADLAYOUTDBG=1` | the GAMEPAD LAYOUT page, every frame it is drawn: the pad picture's size and place and the two label columns' widths |
 | `REG2_3D_HAPTICSDBG=1` | turn 844: the surface under the player's car (name, speed, shake), the kerb bumps and events, and every DualSense trigger effect report sent |
@@ -7180,6 +7181,28 @@ game's translation unit is compiled as C++ through the prelude); the other three
 - **The rest of P2.2** (the RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the bindings and the options) is the
   section below — turn 487.
 
+### VEHICLE HANDLING: the original's or MODERN (turn 1003)
+
+**CONTROLS > GENERAL > VEHICLE HANDLING** (`kHandling`, registry `port_handling`: 0 ORIGINAL, 1 MODERN; `r2_584`..`r2_586`).
+It acts at once, also in the middle of a drive. In the MODE table it is 0 / 0 / 1: ORIGINAL in CLASSIC and RE-G2, MODERN
+in MODERN.
+
+- **ORIGINAL** is `Source/CarPhysics.cpp` as it was.
+- **MODERN** (`port/src/driving.cpp`) takes the place of `UpdateSteeringAngle`, `ApplyInputsAndIntegratePhysics`,
+  `StabilizeVelocityAtSpeed` and `EnforceGearSensitiveMaxSpeed` in state 2 of `ProcessCarPhysicsStateMachine`. Each axle
+  holds the road sideways up to its grip and slides past it; the wheels turn as far as the tyres can use at the speed,
+  take a sixth of a second to get there and steer into a slide by themselves; the brakes are a constant deceleration that
+  shifts grip to the front; the handbrake leaves the rear axle 22-36 % of its grip; without gas the car rolls on (1.6 %
+  a step, the original loses about 4-5 %). The stick steers over its whole travel (the original's starts at 60 %).
+- **Per model** the numbers come from the same `data/nyc.gci` line (`SetupFor`): thrust, gears, top speed, brake friction,
+  turn in, turn ratio, rear end stability, handbrake slide value, mass, wheel offsets.
+- **Unchanged in both**: collisions, damage, slopes, skid marks and squeal (fed through `mFrontSkid` / `mRearSkid`), the
+  engine's sound.
+- **Still the original's with MODERN on**: traffic and police, a cab with its trailer, trains, a car in the air, in water
+  or spinning on oil, replays and network games (`Applies`, `Modern`).
+- `REG2_3D_DRIVEDBG=1` logs a line per step of the player's car, for either handling: position, speed along and across
+  the car, turn, wheels, inputs, skids.
+
 ### PUNCH: the fists with a weapon drawn (turn 492, `PLAN-GTA2-RECOMPILED.md` P2.3)
 
 The rat port's PUNCH (its `gta2_punch_pressed`), on our own source:
@@ -7465,7 +7488,7 @@ tab's root):
   GRAPHICS IMAGE); Android's **TOUCH SCREEN** group stays. Its **MINIMAP** group is the subpage **MINIMAP** (turn 993:
   MINIMAP, MINIMAP SIZE, MINIMAP ZOOM, MINIMAP STYLE, MINIMAP ONLY; SDL builds only).
 - **SOUND** unchanged; **CONTROLS** is the category list (turn 997): **GENERAL** (`kGeneralSettings`: CONTROLS,
-  MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD
+  VEHICLE HANDLING (turn 1003), MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD
   ZONE, STEER CURVE, PEDAL CURVE), **AIMING** (turn 993), **GAMEPAD LAYOUT** and **KEYBINDINGS** (turn 456), then
   BACK set apart.
 
@@ -9038,7 +9061,7 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL/FULL), MOTION BLUR, LIGHTING (DUSK/CYCLE/CYCLE), CLOCK, WEATHER (0/0/1),
   3D VIEW, CHASE CAMERA, DISTANCE AT SPEED, LOOK AHEAD, HUD STYLE, FONTS, MINIMAP (0/0/1), SPEEDOMETER, DAMAGE FLASH,
   CROSSHAIR, RETICLE, AIM CAMERA, STRAFE ANIMATION, AIM ASSIST, AIM ASSIST RANGE (0/1/2), AIM LEAD (0/0/1), AIM VIEW, 3D SHOTS,
-  CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVE ANYWHERE,
+  CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), VEHICLE HANDLING (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVE ANYWHERE,
   AUTOSAVE, RETRY, FRENZY RESPAWN, KEEP BODIES (0/0/1), BIG POOLS (0/0/100), LONGER BLOOD (0/0/1), FOOTPRINTS (0/3/3),
   SCORCH MARKS, DEBRIS (0/1/2), BLAST CLOUD (0/2/4 RANDOM), RADIO DIAL. **RE-G2 is the port's own set** — what a fresh
   profile and the welcome page get — and **MODERN everything at its most** (BLOOM `kMaxBloom` 5, AA 8, SHARP BILINEAR,

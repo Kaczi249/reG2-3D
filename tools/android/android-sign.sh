@@ -20,13 +20,15 @@ PROPS="$ANDROID/keystore.properties"
 KEYSTORE="$ANDROID/reg2-release.p12"
 ALIAS=reg2
 
-# The checkout's own JDK when there is one (the Android build's), the system's otherwise.
-if [ -x "$TOOLS/jdk21/bin/keytool" ]; then
+# The JDK: $JAVA_HOME, the system's, else the one in build/tools/jdk21 (as tools/build-release.sh picks it).
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/keytool" ]; then
+    KEYTOOL="$JAVA_HOME/bin/keytool"
+elif command -v keytool >/dev/null 2>&1; then
+    KEYTOOL=keytool
+else
     JAVA_HOME="$TOOLS/jdk21"
     KEYTOOL="$JAVA_HOME/bin/keytool"
     export JAVA_HOME
-else
-    KEYTOOL=keytool
 fi
 
 # apksigner from the newest build-tools: the checkout's own SDK (the one tools/build-release.sh builds with), the
