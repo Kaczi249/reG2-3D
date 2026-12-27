@@ -82,12 +82,10 @@ const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[
 const Id kAimingSettings[] = {kCrosshair, kReticle, kAimAssist, kAimAssistRange, kAimLead, kBulletMagnet, kAimView,
                               kShot3D, kAimCamera};
 const s32 kNumAimingSettings = sizeof(kAimingSettings) / sizeof(kAimingSettings[0]);
-// reG2-3D (turn 993): the DISPLAY page's MINIMAP subpage
 #if defined(GTA2_PORT_SDL)
+// reG2-3D (turn 993): the DISPLAY page's MINIMAP subpage
 const Id kMinimapSettings[] = {kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
 const s32 kNumMinimapSettings = sizeof(kMinimapSettings) / sizeof(kMinimapSettings[0]);
-#endif
-#if defined(GTA2_PORT_SDL)
 // reG2-3D: the GRAPHICS page: PRESET, RENDERER, LIGHTING (MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS)
 // and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
 // reG2-3D (turn 695): Android renders the 3D view with OPENGL only, so the page has no RENDERER row there.

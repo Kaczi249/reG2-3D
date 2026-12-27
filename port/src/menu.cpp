@@ -345,6 +345,7 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link
 {
     s32 n = 0;
     const wchar_t* pTitle = NULL;
+    // reG2-3D (turn 993): the subpage rows at the top of the page
     if (linksFirst)
     {
         if (link1 >= 0)
@@ -555,6 +556,7 @@ s32 Items(Page page, Item* pItems)
 #else
         case kDisplayPage:
             return SettingsPage(pItems, PortSettings::kDisplaySettings, PortSettings::kNumDisplaySettings);
+        // reG2-3D (turn 993): the MINIMAP subpage is SDL's only (no minimap options without SDL)
         case kMinimapPage:
             Add(pItems, n, Item{kBack, 0, false});
             return n;
