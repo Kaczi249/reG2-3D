@@ -1548,3 +1548,12 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Verified:** `tools/build3d.sh` and Gradle's `writeModelIndex` in a clean worktree; the runtime `assets/` has 208 files; a hidden run loads 148 models with 0 failures and every sheet and font; `--help` of the 11 scripts whose paths changed, `make_testmap.py` writes its level
 - **Problem.** The user: the asset folder of a build has too many files. Since turn 674 `reg2_assets` copied everything under `assets/` (specs, a 12 MB .blend, preview sheets) and never deleted anything, so files dropped long ago (`models/cars.glb`) stayed in the release. The five `models/hero/car_NNN_hero.glb` were also loaded by the game, as car 0: the number is read after the last `_`.
 - **Fix.** `stage_assets.cmake` copies the files on a list of patterns and deletes the rest of `<runtime>/assets`; Gradle takes the same set. What only scripts read moved to `tools/`. Deleted: `cars/index.json` and `ped_index.json` (no reader), `car_livery_common.*` and `car_livery_specs.md` (outputs, no reader), the second `gmpfile.py`, two `.bak`.
+
+## Turn 1002 — the Android build runs on the system's JDK
+
+- **Date:** 2026-12-27
+- **Area:** build
+- **Files:** `tools/build-release.sh`, `docs-3d/README-3D.md`
+- **Verified:** `tools/build-release.sh android` on the system's JDK 27 (debug and unsigned release APK) and `tools/build-release.sh windows` from Linux, both from an empty build tree
+- **Problem.** The user uses the system's JDK, but the script always took `build/tools/jdk21`.
+- **Fix.** `find_jdk`: `$JAVA_HOME`, then the system's `javac` 17 or newer, then `build/tools/jdk21`.

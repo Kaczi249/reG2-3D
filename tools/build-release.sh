@@ -6,7 +6,8 @@
 #                            assets the game loads (port/stage_assets.cmake) next to it
 #   build/tools/             the toolchains and the libraries built for them (not committed, like build/ itself):
 #                              llvm-mingw-linux, llvm-mingw-win, deps-mingw64   Windows (port/packaging/deps.sh mingw64)
-#                              android-sdk, deps-android, jdk21                  Android (port/android/deps.sh, JDK 21)
+#                              android-sdk, deps-android                         Android (port/android/deps.sh); the JDK is the
+#                                                                                system's, or jdk21 here without one
 #                              gradle-home, dl                                   Gradle's cache and the downloaded sources
 #
 #   tools/build-release.sh linux|windows|android|all
@@ -135,6 +136,27 @@ build_windows() {
     cp -r "$DEPS/licenses" "$RUNTIME/licenses"
 }
 
+# The JDK Gradle runs on: $JAVA_HOME, the system's (17 or newer), else the one in build/tools/jdk21.
+find_jdk() {
+    if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ]; then
+        echo "$JAVA_HOME"
+        return 0
+    fi
+    if JAVAC=$(command -v javac 2>/dev/null); then
+        MAJOR=$("$JAVAC" -version 2>&1 | sed -n 's/^javac \([0-9]*\).*/\1/p')
+        if [ "${MAJOR:-0}" -ge 17 ]; then
+            dirname "$(dirname "$(readlink -f "$JAVAC")")"
+            return 0
+        fi
+    fi
+    if [ -x "$TOOLS/jdk21/bin/javac" ]; then
+        echo "$TOOLS/jdk21"
+        return 0
+    fi
+    echo "[build-release] no JDK 17 or newer: install one or set JAVA_HOME" >&2
+    return 1
+}
+
 build_android() {
     if host_is_windows; then
         echo "[build-release] the android target needs a Linux host" >&2
@@ -143,7 +165,9 @@ build_android() {
     echo "[build-release] android -> $FORK/build/build-android, $FORK/release/release-android"
     NDK="$TOOLS/android-sdk/ndk/30.0.16248370"
     unset ANDROID_SDK_ROOT ANDROID_NDK_ROOT || true
-    export JAVA_HOME="$TOOLS/jdk21" ANDROID_HOME="$TOOLS/android-sdk" ANDROID_NDK_HOME="$NDK"
+    JAVA_HOME=$(find_jdk)
+    echo "[build-release] JDK $JAVA_HOME"
+    export JAVA_HOME ANDROID_HOME="$TOOLS/android-sdk" ANDROID_NDK_HOME="$NDK"
     export GRADLE_USER_HOME="$TOOLS/gradle-home" REG2_ANDROID_BUILD_DIR="$FORK/build/build-android"
     PATH="$JAVA_HOME/bin:$PATH"
     export PATH
