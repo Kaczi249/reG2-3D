@@ -40,11 +40,14 @@ const float kPlayerColours[11][3] = {
     {0.10f, 0.085f, 0.07f},   // trim: the badge and the vest's reflective stripes
 };
 
-// The blue police, from the concept art and the renders (ConceptArt-GTA2-Sketch-Cop1/2/3, the SWAT close-up, the
-// Police Chase and ElectroGun renders): the navy uniform and pot helmet, the golden amber high-visibility vest over
-// it (#D9A136), black boots, dark brown leather for the belt, pouches and holster. The sprite's own palette paints
-// the whole cop one flat teal (shirt, trousers, boots and helmet #24576B..#0F4D63, the vest the shirt darkened 0.45)
-// — colours the top-down art needs to read on a dark street, not the amber the artwork wears.
+// The blue police — every officer the game spawns (Police.cpp, Police_38.cpp: ped_remap_blue_police) — is blue, as
+// its own sprite is: the cop block's palette 0 recolours the whole sprite blue (its cloth #082C3D..#0E394A, the
+// highlights #4C688B..#A0CBF3, not one warm pixel on the figure) and the navy uniform and pot helmet of the concept
+// art (ConceptArt-GTA2-Sketch-Cop1/2/3) are blue as well. The golden-orange high-visibility vest of the artwork is
+// the SWAT's: the cop sprite with no remap is the SWAT (see kSwatColours), and its own palette is where the amber is
+// (#B97F1A..#FDC804 over #4B330A..#724602). Turn 972: the amber vest moved from this officer to the SWAT — this
+// palette gives the blue police a steel-blue vest over the navy uniform, smoked blue goggles, the navy helmet and
+// the pale silver badge and stripes, black boots, dark brown leather for the belt, pouches and holster.
 const float kPoliceColours[11][3] = {
     {0.106f, 0.235f, 0.325f}, // shirt, the navy uniform jacket (#1B3C53)
     {0.145f, 0.220f, 0.300f}, // trousers, slate navy (#25384D)
@@ -52,16 +55,18 @@ const float kPoliceColours[11][3] = {
     {0.08f, 0.16f, 0.22f},    // hair (under the helmet)
     {0.055f, 0.060f, 0.075f}, // boots, black leather
     {0.106f, 0.235f, 0.325f}, // sleeve, the uniform
-    {0.85f, 0.63f, 0.21f},    // vest, the amber high-visibility vest (#D9A136)
+    {0.243f, 0.392f, 0.525f}, // vest, the steel blue of the sprite's highlights (#3E6486)
     {0.20f, 0.135f, 0.085f},  // gear: belt, pouches, holster, brown leather (#332217)
     {0.085f, 0.195f, 0.29f},  // helmet, the navy of the uniform a shade darker (#16324A)
-    {0.86f, 0.68f, 0.22f},    // goggles, the amber lens of the concept art (#DBAE38)
+    {0.05f, 0.09f, 0.13f},    // goggles, smoked blue glass (the officer's sprite has no amber)
     {0.82f, 0.84f, 0.82f},    // trim: the badge and the vest's reflective stripes, pale silver (#D1D6D1)
 };
 
-// The SWAT of the artwork (ConceptArts-GTA2-Sketch-SWAT2, the SWAT3 close-up): the navy-black uniform and helmet, the
-// tan-amber vest (#A87A33 — darker and browner than the street cop's golden one), dark goggles, black boots, brown
-// gear. SWAT peds are the cop body with remap -1 (Police_38.cpp SpawnSWAT), which had no look at all before turn 959.
+// The SWAT — the cop body with remap -1 (Police_38.cpp SpawnSWAT), drawn from the cop sprite with no remap — wears
+// the golden-orange vest the game's own art gives it: that base palette paints the vest #4B330A..#724602 with the
+// gold #B97F1A / #D88401 / #FDC804, over the navy-blue uniform and helmet (#183051..#273B53). The concept art says
+// the same of the SWAT specifically: the tan-amber vest and pads and the chest star of ConceptArts-GTA2-Sketch-SWAT2,
+// the amber goggle band, POLICE shield and navy balaclava of the SWAT3 close-up.
 const float kSwatColours[11][3] = {
     {0.075f, 0.145f, 0.21f},  // shirt, the SWAT navy-black
     {0.10f, 0.15f, 0.21f},    // trousers
@@ -69,10 +74,10 @@ const float kSwatColours[11][3] = {
     {0.06f, 0.10f, 0.15f},    // hair (under the helmet)
     {0.04f, 0.045f, 0.055f},  // boots, black
     {0.075f, 0.145f, 0.21f},  // sleeve
-    {0.66f, 0.48f, 0.20f},    // vest, the artwork's tan amber (#A87A33)
+    {0.85f, 0.55f, 0.11f},    // vest, the orange of the SWAT sprite (#D98C1C)
     {0.16f, 0.11f, 0.07f},    // gear: belt, pouches, holster, gloves, brown leather
     {0.06f, 0.12f, 0.18f},    // helmet
-    {0.86f, 0.66f, 0.20f},    // goggles
+    {0.86f, 0.66f, 0.20f},    // goggles, the amber lens of the SWAT3 close-up (#DBAE38)
     {0.80f, 0.82f, 0.80f},    // trim: badge and reflective stripes
 };
 
@@ -248,21 +253,21 @@ inline Look Of(int blockBase, int remap)
     {
         return {"mannequin", kPedMannequin, nullptr};
     }
-    if (blockBase == 158)
+    if (blockBase == 158 && remap == 25)
     {
-        // The character body: the player's own look is 25.
-        if (remap == 25)
-        {
-            // The reference sheet's look: the leather jacket worn open at the throat over the white T-shirt, its
-            // sleeves rolled below the elbow, the duty belt with its pouches and drop-leg holster, cargo trousers,
-            // combat boots and the watch on the left wrist.
-            return {"player",
-                    kPedJacket | kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch |
-                        kPedAuthoredColours,
-                    kPlayerColours};
-        }
-        return {"", 0u, nullptr};
+        // The character body's own look: the player (25). The reference sheet's look: the leather jacket worn open at
+        // the throat over the white T-shirt, its sleeves rolled below the elbow, the duty belt with its pouches and
+        // drop-leg holster, cargo trousers, combat boots and the watch on the left wrist.
+        return {"player",
+                kPedJacket | kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch |
+                    kPedAuthoredColours,
+                kPlayerColours};
     }
+    // Every other look of the character body is a look of the table below, the same one the civilian body wears:
+    // the game puts the character body on every gang member, gang dummy and gang driver (Char_Pool.cpp), on the chain
+    // groups (SpawnPedChainGroupAt), the FBI (Police_38.cpp) and every script-created ped (Ped.cpp's default
+    // mGraphicType) — so before turn 971 the gang palettes and garments of the artwork only reached the
+    // civilian body and the gangsters of the street wore the sprite's own six colours with no garment layers.
     if (blockBase == 316)
     {
         // The cop body: 0..3 are the four police palettes, 4 the army, and -1 the SWAT (Police_38.cpp SpawnSWAT sets
@@ -273,7 +278,8 @@ inline Look Of(int blockBase, int remap)
             return {"swat", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves | kPedVestBadge | kPedPads,
                     kSwatColours};
         case 0:
-            // The officers the game spawns (Police.cpp, Police_38.cpp: ped_remap_blue_police) wear the artwork's look.
+            // The officers the game spawns (Police.cpp, Police_38.cpp: ped_remap_blue_police) wear the blue of their
+            // own sprite (turn 971: the amber vest of the artwork is the SWAT's).
             return {"blue police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves | kPedPads,
                     kPoliceColours};
         case 1:
@@ -289,9 +295,9 @@ inline Look Of(int blockBase, int remap)
             return {"", 0u, nullptr};
         }
     }
-    // The civilian body: the looks the sprite art names outright (a T-shirt shows bare arms, so the sleeves are
-    // short rather than long), the jacket looks (the leather jacket layer with its long sleeves in the outerwear
-    // colour) and the boots the rest of the street wears.
+    // The civilian looks — the civilian body's, and every look of the character body but the player's: the looks the
+    // art names outright (a T-shirt shows bare arms, so the sleeves are short rather than long), the jacket looks (the
+    // leather jacket layer with its long sleeves in the outerwear colour) and the boots the rest of the street wears.
     switch (remap)
     {
     case 5:

@@ -1753,18 +1753,26 @@ deforming body) and is not shipped; the GLBs are `build_ped.py`'s layered body:
 | `ped_mannequin_eye` / `_iris` / `_brow` / `_lip` | `kPedMannequin` (same `has("ped_mannequin")` match): the base body's own face detail — eyeballs, irises+pupils, brows+lashes, lips+nostrils+mouth seam | fixed: their own shades in the file (no colour slot) |
 
 Outfit and palette are chosen by `port/3D/ped_looks.hpp` (`PortPedLooks::Of(blockBase, remap)` — body block
-0/158/316 + look `ped_remap_enum`): player (block 158, look 25) = the leather-jacket look of the reference sheet and
+0/158/316 + look `ped_remap_enum`; turn 971: the character block 158 keeps the player at 25 and takes **every other
+look from the same table as the civilian block** — the game draws gang members, gang dummies, gang drivers, the chain
+groups, the FBI and every script-created ped on the character body, so before turn 971 the gang palettes and garments
+reached only the civilian body and a gangster in the street wore the sprite's own six colours with no garments): player
+(block 158, look 25) = the leather-jacket look of the reference sheet and
 render (`docs-3d/reference/hero-leather-jacket.png`, `hero-leather-render.png`, turn 728): `kPedJacket |
 kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` (black leather
 jacket zipped to the chest and open in a V over the white T-shirt, sleeves rolled below the elbow, dark cargo
 trousers, duty belt with pouches and drop-leg holster, black boots, watch on the left wrist; palette
 `kPlayerColours`), blue police (block 316, look 0 — the one the game sets for every officer) = duty belt, boots,
-vest, helmet, gloves, `kPedPads` with the concept art's palette `kPoliceColours` (turns 957-964: navy uniform and
-helmet, golden amber high-visibility vest #D9A136 with two pale reflective bands and the amber shoulder pads, amber
-goggles and a pale badge on the helmet, black boots, brown leather belt/pouches/holster/gloves; the artwork's cop —
-ConceptArt Sketch-Cop1/2/3, the Sketch-Sheet cop, the Police Chase and ElectroGun renders), SWAT (block 316, look -1:
-`Police_38.cpp SpawnSWAT` sets remap -1 on every SWAT ped) = the same outfit plus `kPedVestBadge` (the chest star) with
-`kSwatColours` (navy-black uniform, tan-amber vest #A87A33 and pads, the SWAT2 / SWAT3 concept art), green/red/yellow
+vest, helmet, gloves, `kPedPads` with the palette `kPoliceColours` (turns 957-964, recoloured blue in turn 971: navy
+uniform and helmet, **steel-blue** vest #3E6486 with two pale reflective bands and blue shoulder pads, smoked blue
+goggles and a pale badge on the helmet, black boots, brown leather belt/pouches/holster/gloves — the officer's own
+sprite is blue all over: the cop block's palette 0 is cloth #082C3D..#0E394A and highlights #4C688B..#A0CBF3 with
+not one warm pixel on the figure), SWAT (block 316, look -1: `Police_38.cpp SpawnSWAT` sets remap -1 on every SWAT
+ped, and the cop sprite with no remap is the SWAT) = the same outfit plus `kPedVestBadge` (the chest star) with
+`kSwatColours` (turn 971 moved the amber vest here from the blue police: the SWAT sprite's own base palette paints the
+vest #4B330A..#724602 with the gold #B97F1A / #D88401 / #FDC804, so the 3D vest, pads and stripes are the orange
+#D98C1C over the navy-black uniform, with the amber goggle band and the pale star — the SWAT2 / SWAT3 concept art),
+green/red/yellow
 police (looks 1..3) = duty belt, boots, vest, helmet on the sampled sprite palette (no pads, no star; their goggles
 come out the gear's dark and the vest stripes tone-on-tone), army (4) = `kArmyColours` from ConceptArts-GTA2-Military
 (turn 964: olive uniform and helmet, pale blue-white goggle lens, dark gloves, darker skin), "short sleeve" looks =

@@ -279,6 +279,29 @@ log). The numbering is the original one: other entries refer to these numbers.
     These are **hero/render** assets only (metres, `TX_*` materials) — the in-game models stay `build_car.py` +
     `car_NNN.glb`.
 
+46. **OPEN (t971) — what is still unused in the 56 concept-art files** (`/mnt/Storage/Games/GTA 2/tmp/gta2-artwork/`,
+    38 concepts + 18 renders, `manifest.csv`). Used so far: the police and SWAT palettes, the helmet's goggle band and
+    shield badge, the vest's reflective stripes, the shoulder pads and the SWAT chest star (t957–964), the gang and
+    service palettes (t964) and the night city glow (t968). Left, in order of value:
+    a. **the special agent / FBI** (`ConceptArts-GTA2-SpecialAgent2.jpg`: long black leather coat, swept white hair,
+       dark glasses, two teal pistols). The game's FBI is the character body (158) in remap 0, drawn from its own
+       sprite (a blue jacket and blue trousers — sampled shirt 0.15/0.23/0.33, pants/sleeve 0.16/0.36/0.58) with no
+       garment layers; a coat needs new geometry (the jacket shell ends at the waist), the hair slot is white;
+    b. **the characters' own details**: the scientist's black eye mask and the yellow/black hazard panel on the chest
+       (`ConceptArts-GTA2-Scientist.jpg`), the Loonies' red "L" on the green hoodie (`ConceptArts-GTA2-Gangs.jpg`),
+       the SWAT's balaclava (`Sketch-SWAT3`), the redneck's plaid pattern (a flat green now), a gang emblem on the
+       Zaibatsu / Yakuza suits;
+    c. **the weapons' art** (`ConceptArts-GTA2-Pistol / SUziMachineGun / Electrogun / RocketLauncher`, the Weapons
+       render sheet, `Sketch-Weapons`): the shapes follow the game's HUD icons already; left are the art's teal/cyan
+       receivers and the ElectroGun's blue muzzle glow (emission on `wpn_coil` / a muzzle light);
+    d. **atmosphere**: the Race render's magenta dusk sky (`#55243D`), the Anywhere City green-lit doorway and the
+       cyan/blue neon accents — a dusk sky preset tint and map neon colours;
+    e. **the car renders and wireframes** (Z-Type, Wellard, CopCar, Benson, The Chase, WantedLevel, PoliceChase,
+       `TAXI-GTA2-RENDERWIREFRAME.png`, `COPCAR-GTA2-RENDERWIREFRAME.png`) are hero-model references — item 45's
+       workstream decides.
+    The "Unknown 1..9" / Shooter / HareKrishna2 sheets have no canonical game look; the promo logo and the magazine
+    covers have no in-game use.
+
 ### Closed (dropped from this list in t889; details in the turn log)
 
 1–5, 7–10, 12–14, 16–17, 19–20, 23–24, 27–30, 32–34, 39, 41.
@@ -3633,3 +3656,31 @@ complete (black, grey, white cells), bonnet flat; Medicar: red flanks, cream roo
 Meteor: brown body with the white engine parts only. Still open: the windows a few sprites draw in a colour the class
 map does not call glass (the Rumbler's lavender band, the Karma Bus' black hatch, the Z-Type's dark arcs) stay as
 detail blobs, and the sprite's front bumper strip still lands on the bonnet's front through the plan UV.
+
+## Turn 971 — the amber vest goes to the SWAT, the blue police is blue, and the character body takes the gang looks
+
+- **Date:** 2026-12-27
+- **Area:** peds
+- **Files:** `port/3D/ped_looks.hpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** the cop sprites read with `tools/atlas/ped_atlas.py` out of `bil.sty`/`ste.sty`/`wil.sty` (all three palettes identical): SWAT (cop block 316, remap -1, the cop sprite with no remap) warm pixels `#4B330A` ×8, `#724602` ×3, `#B97F1A` ×3, `#D88401`, `#FDC804`, `#E3C022`, over the blues `#183051` ×7 / `#273B53` ×5 / `#203F62`; blue police (remap 0) cloth `#082C3D` ×7, `#0E394A` ×4, `#1A586A` high light `#4C688B` ×3 / `#769DCD` / `#A0CBF3`, warm pixels only the 4 skin ones (`#E79767`, `#FFA76F`); hidden run, test stand `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=0` → `[testped] remap 0 blue police: outfit 0x800020bc`, `REG2_3D_TESTPED=-1` → `remap -1 swat: outfit 0x800030bc`; screenshots looked at (`/mnt/Storage/Games/GTA 2/tmp/policja-2/t972-policja-blisko-zoom.png` navy uniform + steel-blue vest + pale stripes + smoked goggles, `t972-swat-blisko-zoom.png` navy-black uniform + orange vest, pads and star); character body: `REG2_3D_TESTPEDMODEL=158 REG2_3D_TESTPED=9` → `remap 9 kristna: outfit 0x80000120` (before turn 971 `0x0`), 11 → loony, 5 → redneck, 0 → `-` (the FBI's own sampled blue sprite), and in the street run `bil` (`tp 128 128`, `100 150`, …) `block 158 remap 8 zaibatsu outfit 0x80000120, tex 18x24` — a gangster on the character body in the black suit; build clean
+- **Problem.** Turn 957-964 gave the blue police the concept art's golden amber vest (#D9A136) and the SWAT the darker
+  tan one, but the game's own 2D art says the opposite: the cop sprite with **no remap** (the SWAT — `Police_38.cpp`
+  `SpawnSWAT` sets remap -1) is the one with the golden-orange vest, and the four `ped_remap_*_police` palettes
+  recolour the whole cop sprite blue/green/red/yellow with no warm colour at all — the blue police is blue. And the
+  gang palettes of turn 964 reached only the civilian body (0): `Of(158, remap)` returned an empty look for every
+  remap but the player's 25, while the game draws every gang member, gang dummy, gang driver, chain group, the FBI and
+  every script-created ped on the **character body** (`Char_Pool.cpp`, `Ped.cpp`'s default `mGraphicType`), so those
+  gangsters wore the sprite's six colours with no garment layers.
+- **Fix.**
+  - `ped_looks.hpp` `kPoliceColours`: the vest `0.85 0.63 0.21` → **`0.243 0.392 0.525`** (the steel blue of the
+    sprite's highlights, #3E6486) and the goggles `0.86 0.68 0.22` → **`0.05 0.09 0.13`** (smoked blue — the officer's
+    sprite has no amber anywhere); the navy shirt, trousers and helmet stay. The vest's stripes and the shoulder pads
+    take the vest's / trim's slots, so they follow.
+  - `kPoliceColours`'s and `kSwatColours`'s comments rewritten with the measured sprite palettes.
+  - `kSwatColours`: the vest `0.66 0.48 0.20` → **`0.85 0.55 0.11`**, the orange #D98C1C between the SWAT sprite's
+    gold #D88401 / #E3C022; the amber goggle band, the pale star and the navy-black uniform stay.
+  - `Of()`: the character body keeps only the player at remap 25 (`blockBase == 158 && remap == 25`) and takes every
+    other look from the same table the civilian body uses.
+- **Measured.** Blue police vest `0.85/0.63/0.21` (amber) → `0.24/0.39/0.53` (steel blue), goggles amber → smoked blue;
+  SWAT vest `0.66/0.48/0.20` (tan) → `0.85/0.55/0.11` (orange); character-body looks outfit `0x0` → `0x80000120`
+  (jacket + boots + authored palette) for remaps 5-11, 13, 22, e.g. the Zaibatsu gangster of the street run.
