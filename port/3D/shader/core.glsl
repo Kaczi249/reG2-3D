@@ -886,7 +886,10 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
   float ky = plane ? -nU * 2.0 * tanHalf * v.z / (nF * range) : 0.0;
   float ndl = abs(dot(nn, f));
   float biasWorld = plane ? 0.024 : 0.024 + 0.20 * sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.20);
-  float bias = biasWorld / range + 0.00004;
+  // Turn 1007: both are lengths along the light's own ray. Measured down the map's axis they were longer than the gap
+  // under a far wall's foot, and a strip of light lay along it.
+  float slant = uModern > 0.5 ? max(v.z / max(length(v), 1e-4), 0.25) : 1.0;
+  float bias = biasWorld * slant / range + 0.00004;
 // The atlas is 4x4 tiles (sixteen lights): the tile is a quarter of the texture across and a quarter down, so the
 // sampling offset and the atlas texel are scaled by the same counts; the bias stays in the tile's own texels.
   vec2 tileCount = vec2(4.0, 4.0);
@@ -902,7 +905,7 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
     float radius = (0.75 + 0.9 * pool) * (1.0 + 0.25 * uNight);
     float ang = ShadowIgn() * 6.2831853;
     float ca = cos(ang), sa = sin(ang);
-    float soft = (2.0 * tanHalf * v.z * uLampShadowTexel) * radius / range;
+    float soft = (2.0 * tanHalf * v.z * uLampShadowTexel) * radius * slant / range;
     for (int i = 0; i < REG2_PCF_TAPS; i++)
     {
       vec2 v = kVogelDisk[i];

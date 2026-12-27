@@ -19,8 +19,20 @@ vec2 gReliefUv = vec2(0.0);
 vec3 gReliefT = vec3(1.0, 0.0, 0.0), gReliefB = vec3(0.0, 1.0, 0.0), gReliefN = vec3(0.0, 0.0, 1.0);
 vec2 ReliefClamp(vec2 uv) { return clamp(uv, vec2(0.5 / 80.0), vec2(79.5 / 80.0)); }
 float ReliefAt(vec2 uv) { return textureLod(uTileNrm, ReliefClamp(uv), gReliefLod).a; }
+// Turn 1007: the step this pixel sees. x how much of it is drawn (0 none), y where across the tread (0 its nosing, 1 the
+// foot of the next riser), z how far up the riser, w the step's height over its depth. gStepUp is level, up the flight.
+vec4 gStep = vec4(0.0);
+vec3 gStepUp = vec3(1.0, 0.0, 0.0);
 float SceneReliefShadow(vec3 toLight)
 {
+  if (gStep.x > 0.01)
+  {
+    // The next riser stands between the tread and a light from up the flight.
+    float up = dot(toLight, gStepUp);
+    if (up <= 1e-4) { return 1.0; }
+    float over = gStep.z + max(toLight.z, 0.0) / up * (1.0 - gStep.y) / gStep.w;
+    return mix(1.0, smoothstep(0.75, 1.25, over), 0.85 * gStep.x);
+  }
   if (gReliefNear <= 0.01) { return 1.0; }
   vec3 l = vec3(dot(toLight, gReliefT), dot(toLight, gReliefB), dot(toLight, gReliefN)) / max(length(toLight), 1e-4);
   if (l.z <= 0.0) { return 1.0; }
@@ -122,6 +134,7 @@ void main()
 // per texel is sub-pixel sparkle that flickers as the camera moves, while the same tile's broad, widened sheen
 // keeps its brightness.
   float bumpDev = 0.0;
+  vec3 lieN = geoN; // the face water lies on: the tread of a step
 // Turn 543: relief from the tile's normal map (uTileNrm; the map's border heights were made equal to those of the
 // tiles the map puts next to it, so the bumps of neighbours line up) and an optional parallax slide of the art and
 // the relief along the view. The tangent frame comes from the world and UV derivatives, which follows the tile's
@@ -155,8 +168,57 @@ void main()
         // of the neighbour's own texels (8). Only where a texel is about a pixel or more; further off the plain normal
         // map stays.
         // What is walked on is laid flatter than a wall is built.
-        float underfoot = mix(1.0, 0.40, smoothstep(0.5, 0.9, abs(geoN.z)));
-        gReliefNear = uParallax > 0.0 && uAlphaTest < 0.5 ? 1.0 - smoothstep(0.55, 1.4, texels) : 0.0;
+        float underfoot = mix(1.0, 0.52, smoothstep(0.5, 0.9, abs(geoN.z)));
+        vec3 stepN = geoN;
+#if defined(REG2_TILE_SPEC)
+        // Turn 1007: a flight of steps. The map has a slope with steps painted on it; the slope's plane is the one through
+        // their nosings, and under it the eye's ray meets either the tread or the riser behind it.
+        int flight = 0;
+        if (uParallax > 0.0 && uAlphaTest < 0.5 && geoN.z > 0.2 && geoN.z < 0.999)
+        {
+          flight = int(texelFetch(uTileSpec, ivec2(0, 0), 0).a * 255.0 + 0.5);
+        }
+        float lean = sqrt(max(1.0 - geoN.z * geoN.z, 0.0));
+        if (flight > 1 && flight < 32 && abs(B.z) > 0.9 * lean)
+        {
+          float upV = B.z > 0.0 ? 1.0 : -1.0, rows = 64.0 / float(flight);
+          gStepUp = normalize(vec3(B.xy * upV, 0.0));
+          // The riser stands at the uphill end of the painted line, which stays on the tread as the shade in its corner.
+          float line = texelFetch(uTileSpec, ivec2(1, 0), 0).a * 255.0 / 8.0;
+          float across = fract((upV * (vUv.y * 64.0 - line) - 1.0) / rows);
+          float run = blen / float(flight) * geoN.z, rise = blen / float(flight) * lean;
+          vec3 d = normalize(vWorld - uEye);
+          float ahead = dot(d, gStepUp);
+          float toTread = d.z < -1e-4 ? across * rise / -d.z : 1e3;
+          float toRiser = ahead > 1e-4 ? (1.0 - across) * run / ahead : 1e3;
+          float reach = min(min(toTread, toRiser), 2.0 * run);
+          // Which of the two, softened over a pixel at the inner corner and at the nosing.
+          float pixel = max(length(vec2(duvx.y, duvy.y)) * 64.0 / rows, 1e-4);
+          float riser = clamp(0.5 + (toTread - toRiser) / max(toTread + toRiser, 1e-4) / pixel * 0.5, 0.0, 1.0);
+          riser = mix(0.5, riser, clamp(min(across, 1.0 - across) / pixel * 2.0, 0.0, 1.0));
+          float there = clamp(across + reach * ahead / run, 0.0, 1.0);
+          float height = clamp(across + reach * d.z / rise, 0.0, 1.0);
+          float drawn = 1.0 - smoothstep(0.16, 0.40, pixel);
+          vec2 onTread = vec2(reach * dot(d, T) / tlen, upV * (there - across) * rows / 64.0);
+          vec2 onRiser = vec2(onTread.x, upV * ((1.0 - across) * rows - 0.9 + 0.9 * height) / 64.0);
+          vec2 near = TileTextureUv(vUv + mix(onTread, onRiser, step(0.5, riser)));
+          tileUv = clamp(mix(tileUv, near, drawn), vec2(0.5 / 80.0), vec2(79.5 / 80.0));
+          artUv = tileUv;
+          // The riser is seen by the street and not by the sky, and the corner by neither.
+          float corner = mix(exp(-(1.0 - there) * run / rise * 1.6), exp(-height * 2.2), riser);
+          art = textureGrad(uTile, artUv, duvx * 0.8, duvy * 0.8).rgb;
+          ao *= 1.0 - 0.38 * corner * drawn;
+          // The edge people tread on is worn paler.
+          art *= 1.0 + 0.16 * drawn * (1.0 - smoothstep(0.04, 0.14, there)) * (1.0 - riser);
+          stepN = normalize(mix(geoN, mix(vec3(0.0, 0.0, 1.0), -gStepUp, riser), drawn));
+          lieN = stepN;
+          gStep = vec4(drawn, there, height, rise / run);
+          gFacetLean = mix(1.1, 0.25, drawn);
+          relief = vec4(0.5, 0.5, 1.0, 0.5);
+          nt = vec3(0.0, 0.0, 1.0);
+        }
+#endif
+        gReliefNear = gStep.x <= 0.0 && uParallax > 0.0 && uAlphaTest < 0.5 ? 1.0 - smoothstep(0.55, 1.4, texels) : 0.0;
         if (gReliefNear > 0.01)
         {
           vec3 V = normalize(uEye - vWorld);
@@ -194,14 +256,23 @@ void main()
           grain *= texture(uTileSpec, artUv).a;
 #endif
           art *= 1.0 + grain * 0.26 * close;
+          // Turn 1007: and the grain is rough: a light from the side catches it.
+          float here = SceneFogNoise(at * 90.0);
+          vec2 tilt = vec2(SceneFogNoise((at + T * 0.006) * 90.0), SceneFogNoise((at + B * 0.006) * 90.0)) - here;
+#if defined(REG2_TILE_SPEC)
+          tilt *= texture(uTileSpec, artUv).a;
+#endif
+          nt.xy -= tilt * 0.42 * close;
         }
         nt.xy *= uBumpStrength * fade * mix(1.0, underfoot, 0.6);
-        vec3 pn = normalize(geoN * max(nt.z, 0.15) + T * nt.x + B * nt.y);
-        if (dot(pn, geoN) < 0.25)
+        // What lies in a joint or between two tufts sees less of the sky.
+        ao *= 1.0 - 0.40 * fade * clamp((0.47 - relief.a) * 3.0, 0.0, 1.0);
+        vec3 pn = normalize(stepN * max(nt.z, 0.15) + T * nt.x + B * nt.y);
+        if (gStep.x <= 0.0 && dot(pn, geoN) < 0.25)
         {
           pn = normalize(mix(geoN, pn, 0.6));
         }
-        bumpDev = clamp(1.0 - dot(pn, geoN), 0.0, 1.0);
+        bumpDev = clamp(1.0 - dot(pn, stepN), 0.0, 1.0);
         if (uBumpView > 1.5)
         {
           REG2_OUT_COLOUR(vec4(vec3(relief.a), 1.0));
@@ -273,7 +344,7 @@ void main()
 // pattern — that reflects the sky at grazing angles. Classic mode (uModern 0) keeps the original flat look and the
 // water surface itself is left to SceneWater.
   float wet = clamp(uWet, 0.0, 1.0) * uModern * (1.0 - step(0.5, uWater));
-  vec3 eyeN = geoN;
+  vec3 eyeN = lieN;
   float wetUp = wet * smoothstep(0.25, 0.85, eyeN.z);
   float puddle = 0.0, pool = 0.0, rims = 0.0;
   vec3 poolN = eyeN;

@@ -2442,12 +2442,6 @@ void BuildTileRelief(TileLoader loader)
         }
     }
     PortTileRelief::Config config;
-    // Turn 624: `REG2_3D_BUMPROAD=1` gives the road tiles their relief back (an A/B for the painted lane lines,
-    // which read as raised ridges with a shadow side under the sun). Load-time, like BUMPHEIGHT.
-    if (const char* pRoad = getenv("REG2_3D_BUMPROAD"))
-    {
-        config.mRoadRelief = pRoad[0] && pRoad[0] != '0';
-    }
     if (const char* pShape = getenv("REG2_3D_BUMPSHAPE"))
     {
         if (pShape[0] == '0')
@@ -2455,7 +2449,13 @@ void BuildTileRelief(TileLoader loader)
             config.mShape = false;
             config.mHeightScale = 0.70f;
             config.mSmoothPasses = 6;
+            config.mRoadRelief = false;
         }
+    }
+    // Turn 624: `REG2_3D_BUMPROAD=0` lays the road tiles flat, 1 gives them relief. Load-time, like BUMPHEIGHT.
+    if (const char* pRoad = getenv("REG2_3D_BUMPROAD"))
+    {
+        config.mRoadRelief = pRoad[0] && pRoad[0] != '0';
     }
     // Turn 562: how tall the relief is, in level cells for a full 0..1 luminance range (higher = steeper slopes).
     // Baked once with the level, so unlike REG2_3D_BUMPSTRENGTH it is read at load.
@@ -2507,10 +2507,10 @@ void BuildTileRelief(TileLoader loader)
     fprintf(stderr,
             "[render3d] tile relief: %d relief tiles and %d padded albedos of %d tiles, %d seams (mean edge diff %.3f), "
             "%d matched sides, %d wrap sides, %d open sides, seam profile residual %.4f (max %.4f), height %.2f cells, "
-            "%d road tiles flat\n",
+            "%d road tiles flat, %d tiles of steps\n",
             maps, padded, static_cast<int>(keys.size()), stats.mSeamPairs, stats.mMeanMatchedEdgeDiff,
             stats.mMatchedSides, stats.mWrapSides, stats.mOpenSides, stats.mSeamProfileResidualMean,
-            stats.mSeamProfileResidualMax, config.mHeightScale, stats.mRoadTiles);
+            stats.mSeamProfileResidualMax, config.mHeightScale, stats.mRoadTiles, stats.mStepTiles);
     if (const char* pDump = getenv("REG2_3D_DUMPBUMP"))
     {
         if (pDump[0])

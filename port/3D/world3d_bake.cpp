@@ -2163,6 +2163,44 @@ unsigned short LookupMapWord(int x, int y, int level, int side)
     }
 }
 
+float RoofOver(float x, float y, float z)
+{
+    // The way to look, and the side of a cell passed on the way out of it and into the next.
+    static const int kWays[5][5] = {{0, 0, 1, 4, -1}, {-1, 0, 0, 0, 1}, {1, 0, 0, 1, 0}, {0, -1, 0, 2, 3}, {0, 1, 0, 3, 2}};
+    const auto solid = [](int cx, int cy, int cz, int side) {
+        const unsigned short word = LookupMapWord(cx, cy, cz, side);
+        return (word & 1023) != 0 && !((word >> 12) & 1);  // bit 12: a flat face, drawn on both sides
+    };
+    float roof = -1.0f;
+    for (const int* pWay : kWays)
+    {
+        int cx = static_cast<int>(floorf(x)), cy = static_cast<int>(floorf(y)), cz = static_cast<int>(floorf(z));
+        bool shut = false;
+        for (int i = 0; i < 10 && !shut; i++)
+        {
+            if (cx < 0 || cy < 0 || cz < 0 || cx > 255 || cy > 255 || cz > 7)
+            {
+                break;
+            }
+            shut = solid(cx, cy, cz, pWay[3]);
+            if (shut && pWay[2])
+            {
+                roof = static_cast<float>(cz + 1);
+            }
+            cx += pWay[0], cy += pWay[1], cz += pWay[2];
+            if (!shut && pWay[4] >= 0 && cx >= 0 && cy >= 0 && cx <= 255 && cy <= 255 && solid(cx, cy, cz, pWay[4]))
+            {
+                break;  // the front of another house first
+            }
+        }
+        if (!shut)
+        {
+            return -1.0f;
+        }
+    }
+    return roof;
+}
+
 unsigned char LookupMapShape(int x, int y, int level)
 {
     const gmp_block_info* pBlock = gMap_0x370 ? gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y),

@@ -9417,6 +9417,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     l.mPriority = 0.0f;  // reG2-3D: the map lights need no boost (see mPriority in frame_lights.hpp)
                 }
             }
+            const int mapLights = frameCount;
             {
                 // Deduplicating the renderer's submitted lamps used to scan every gathered map light for each one
                 // (hundreds x hundreds per frame). A small spatial hash keyed to the 0.05-cell match tolerance makes
@@ -9579,6 +9580,27 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     l.mCeiling = 1e6f;
                     l.mDirX = l.mDirY = l.mWidth = l.mBeam = 0.0f;
                     l.mPriority = 2.0f;
+                }
+            }
+            // Turn 1007: some of the map's lamps stand inside the houses (one in seven in Downtown). The original has no
+            // walls for its light, so there they light the street as well; with the shaders on a house keeps its lamp to
+            // itself. One just under a terrace or a roof is that surface's own lamp and is lifted out onto it. Dark
+            // rather than gone, and after the search above, so that the renderer's own copy of a lamp is still known for one.
+            const char* pInside = getenv("REG2_3D_LAMPINSIDE");
+            if (PortLighting::Modern() && !(pInside && atoi(pInside) == 1))
+            {
+                for (int i = 0; i < mapLights; i++)
+                {
+                    PortFrameLight& l = frameLights[i];
+                    const float roof = PortWorld3D::RoofOver(l.mX, l.mY, l.mZ);
+                    if (roof >= 0.0f && roof - l.mZ < 1.0f)
+                    {
+                        l.mZ = roof + 0.25f;
+                    }
+                    else if (roof >= 0.0f)
+                    {
+                        l.mR = l.mG = l.mB = 0.0f;
+                    }
                 }
             }
             struct ScoredLight

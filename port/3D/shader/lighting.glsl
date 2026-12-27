@@ -83,6 +83,11 @@ float SceneFaceShade(float code, vec3 normal)
   return c == 0 ? g.x : (c == 1 ? g.y : (c == 2 ? g.z : g.w));
 }
 
+#if defined(REG2_GL_WORLD) || defined(REG2_VK_AO)
+// How far a lamp's angle goes by the flat face under the relief; less on a step, whose faces are real ones.
+float gFacetLean = 1.1;
+#endif
+
 // The ambient occlusion at a surface, the top-down view's own lookup (FaceOcclusion / Occlusion in
 // port/renderer/gl_renderer.cpp) driven by the 3D surface normal instead of the triangle's axis: the same half-block
 // grid, the same weights over the axis facings, the same strength — so a wall gets the same darkening in the 3D view
@@ -220,7 +225,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   vec3 lampN = n;
 #if defined(REG2_GL_WORLD) || defined(REG2_VK_AO)
   // A tile's relief is guessed from its picture: a lamp a cell away, low over the ground, made hills of it.
-  lampN = normalize(n + 1.1 * (dot(gFacetNormal, uEye - world) < 0.0 ? -gFacetNormal : gFacetNormal));
+  lampN = normalize(n + gFacetLean * (dot(gFacetNormal, uEye - world) < 0.0 ? -gFacetNormal : gFacetNormal));
 #endif
   // Turn 359: the lights' single bounce — what a light sends out comes back scattered off the surfaces it lights, so
   // the lamps (and the sun, below) fill the scene beyond their own direct contribution. kLampBounce is the share of
@@ -232,7 +237,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   vec3 lampIndirect = vec3(0.0);
 #if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
   const float kLampBounce = 0.10;
-  const float kLampShadowFill = 0.30;
+  float kLampShadowFill = linear ? 0.20 : 0.30; // turn 1007: 0.30 read as light coming through the house
   // Turn 657: the sun's own bounce a little stronger (0.18 -> 0.26) — a shadowed face next to a sunlit one read
   // as a cut-out, the fill is what makes the shadow sit in the picture.
   const float kSunBounce = 0.26;

@@ -171,6 +171,9 @@ bool PickAt(float u, float v, PickResult* pOut);
 // The map's own word and shape code for one block face (side: 0 left -x, 1 right +x, 2 top -y, 3 bottom +y, 4 lid,
 // 5 underside) — the HUD names a face in the map data as well as in the bake's fill file.
 unsigned short LookupMapWord(int x, int y, int level, int side);
+// Turn 1007: for a point shut in by the map's faces, seen from behind on every side and above (inside a house), the
+// height of the roof over it; negative for one in the open.
+float RoofOver(float x, float y, float z);
 unsigned char LookupMapShape(int x, int y, int level);
 // The fill record the bake read for one block face; false when the fill file has none for it.
 bool LookupFill(int x, int y, int level, int side, unsigned short* pTile, unsigned char* pRotation,

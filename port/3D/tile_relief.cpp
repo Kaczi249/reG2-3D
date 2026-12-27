@@ -1,6 +1,7 @@
 #include "tile_relief.hpp"
 #include "tile_panes.hpp"
 #include "tile_height.hpp"
+#include "tile_steps.hpp"
 
 #include <algorithm>
 #include <array>
@@ -378,7 +379,7 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
             }
             PortTilePanes::Find(tiles[static_cast<size_t>(i)].mPixels, &panes);
             std::vector<float>& height = lum[static_cast<size_t>(i)];
-            PortTileHeight::Shape(padded, panes, &height);
+            PortTileHeight::Shape(padded, panes, tiles[static_cast<size_t>(i)].mRoad, &height);
             for (int side = 0; side < kSides; side++)
             {
                 for (int t = 0; t < kSize; t++)
@@ -754,6 +755,15 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
                     texel = (texel & 0x00FFFFFFu) | (panes[static_cast<size_t>(at)] == 2 ? 0u : 96u << 24);
                 }
             }
+        }
+        // Turn 1007: a flight of steps says so in the A of the border's corner, which no picture reaches: how many
+        // steps, and beside it the row of the first line in eighths of a texel.
+        if (const PortTileSteps::Flight* pFlight = tile.mCutOut ? nullptr : PortTileSteps::Find(tile.mPixels))
+        {
+            const unsigned int line = static_cast<unsigned int>(pFlight->mLine * 8.0f + 0.5f);
+            result.mSpec[0] = (result.mSpec[0] & 0x00FFFFFFu) | (static_cast<unsigned int>(pFlight->mCount) << 24);
+            result.mSpec[1] = (result.mSpec[1] & 0x00FFFFFFu) | (line << 24);
+            stats.mStepTiles++;
         }
         }
 

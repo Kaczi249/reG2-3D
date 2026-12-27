@@ -1630,3 +1630,27 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
   0.1 ms in the world pass. The filter and the grain are in both sides of that.
 - **Checked:** both renderers by day and by night, a low sun, a storm, both views; classic lighting against turn 1005.
   **Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer, shimmer in motion.
+
+## Turn 1007 — steps built by the shader, relief on the ground, lamps inside houses no longer light the street
+
+- **Area:** shaders, world, lighting
+- **MODERN lighting only**, OpenGL and Vulkan from one source; no game file is changed. The low profile (Android) keeps
+  neither relief nor steps.
+- **Light through walls:** some of the map's lamps stand inside solid houses, and the original has no walls for its
+  light. A lamp shut in on every side (`PortWorld3D::RoofOver`) goes dark if the roof is a block or more above it (264 of
+  Downtown's 1982); one half a block under a terrace or a roof is that surface's own and is lifted out onto it. The
+  shadow maps' bias and soft edge are now lengths along the light's ray, which left a lit strip at the foot of a wall,
+  and the scattered fill in a lamp's shadow is 0.20 (0.30). `REG2_3D_LAMPINSIDE=1` leaves the lamps where the map has them.
+- **Steps** (`tile_steps.hpp`): fourteen tiles, picked by eye from all that the three maps put on a slope and known by a
+  hash of their pixels. On a slope the eye's ray is met by a tread or a riser under the plane of the nosings, with their
+  own normals, shade in the corner and the next riser's shadow. Seven of the fourteen are cut-outs in the maps (open
+  steel stairs) and stay pictures; so does every other tile, and every step tile on flat ground.
+- **Ground:** the roads take relief too, with the paint taken down to the asphalt first, so markings stay flat; tiles
+  without joints (grass, gravel, asphalt) are rough by their broad light and dark. Pavements and roofs take 0.52 of the
+  walls' depth (0.40). Joints are darker, and close up the grain tilts the normal. `REG2_3D_BUMPROAD=0` lays the roads flat.
+- **Not done:** the steps are drawn, not built: feet, the silhouette and the shadow maps still have the smooth slope.
+- **Measured** (RX 9070 XT, 2560x1440, Vulkan GPU time, against turn 1006): 0.05 to 0.2 ms in the world pass, most with
+  a flight of steps filling the picture.
+- **Checked:** both renderers by day, by night and in rain, both views, steps on all three maps; classic lighting
+  against turn 1006. **Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer, shimmer in
+  motion.

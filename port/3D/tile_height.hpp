@@ -37,10 +37,47 @@ inline void Spread(std::vector<float>* pField, int radius, bool largest)
     }
 }
 
+// The mean within `radius` of each texel of a kPadded square.
+inline std::vector<float> Mean(const std::vector<float>& field, int radius)
+{
+    std::vector<float> from(field), to(field.size());
+    for (int pass = 0; pass < 2; pass++)
+    {
+        const int step = pass == 0 ? 1 : kPadded;
+        for (int at = 0; at < kPadded * kPadded; at++)
+        {
+            const int along = pass == 0 ? at % kPadded : at / kPadded;
+            const int low = std::max(-radius, -along), high = std::min(radius, kPadded - 1 - along);
+            float sum = 0.0f;
+            for (int d = low; d <= high; d++)
+            {
+                sum += from[static_cast<size_t>(at + d * step)];
+            }
+            to[static_cast<size_t>(at)] = sum / static_cast<float>(high - low + 1);
+        }
+        from.swap(to);
+    }
+    return from;
+}
+
 // `luma` is the tile with its neighbours' texels around it (kPadded squared), `panes` PortTilePanes' mask of the tile.
 // *pOut gets kSize squared heights; only their differences mean something (Build centres them).
-inline void Shape(const std::vector<float>& luma, const std::vector<unsigned char>& panes, std::vector<float>* pOut)
+inline void Shape(const std::vector<float>& luma, const std::vector<unsigned char>& panes, bool road, std::vector<float>* pOut)
 {
+    // Turn 1007: paint lies flat on a road. What is lighter than the road itself is taken down to it, so that a marking
+    // neither rises nor leaves a trench between two lines; the cracks, the manholes and the drains are left.
+    if (road)
+    {
+        std::vector<float> flat(luma);
+        std::nth_element(flat.begin(), flat.begin() + flat.size() / 2, flat.end());
+        const float top = flat[flat.size() / 2] * 1.10f;
+        for (size_t i = 0; i < flat.size(); i++)
+        {
+            flat[i] = std::min(luma[i], top);
+        }
+        Shape(flat, panes, false, pOut);
+        return;
+    }
     // Thin bright lines are highlights and lettering: painted, not raised.
     std::vector<float> plain(luma);
     Spread(&plain, 1, false);
@@ -107,6 +144,24 @@ inline void Shape(const std::vector<float>& luma, const std::vector<unsigned cha
             }
         }
     }
+    // Turn 1007: a picture without joints (grass, soil, gravel, asphalt) is rough all over: the light texels are the tufts
+    // and the stones. Only what is a few texels wide counts, or a stain would be a hill.
+    float jointed = 0.0f;
+    for (float cut : depth)
+    {
+        jointed += cut;
+    }
+    const float loose = std::min(std::max(1.5f - jointed / static_cast<float>(depth.size()) / 0.04f, 0.0f), 1.0f);
+    std::vector<float> rough(inner.size(), 0.0f);
+    if (loose > 0.0f)
+    {
+        const std::vector<float> fine = Mean(luma, 1), wide = Mean(luma, 5);
+        for (size_t i = 0; i < rough.size(); i++)
+        {
+            const size_t from = (i / kSize + kPad) * kPadded + (i % kSize + kPad);
+            rough[i] = loose * std::min(std::max(1.1f * (fine[from] - wide[from]), -0.10f), 0.10f);
+        }
+    }
     // The panes with their ragged edges and the curtains' gaps closed, so that a window is one straight-sided recess.
     std::vector<float> glass(luma.size(), 0.0f);
     for (int i = 0; i < kSize * kSize; i++)
@@ -119,7 +174,7 @@ inline void Shape(const std::vector<float>& luma, const std::vector<unsigned cha
     for (size_t i = 0; i < inner.size(); i++)
     {
         const bool pane = glass[(i / kSize + kPad) * kPadded + (i % kSize + kPad)] > 0.5f;
-        (*pOut)[i] = pane ? wall - 0.50f : 0.30f * inner[i] - 0.42f * depth[i];
+        (*pOut)[i] = pane ? wall - 0.50f : 0.30f * inner[i] - 0.42f * depth[i] + rough[i];
     }
 }
 } // namespace PortTileHeight

@@ -87,8 +87,9 @@ struct Config
     int mSmoothPasses = 1;
     // Turn 624: give the road tiles (TileInput::mRoad) a relief map of their own. Off by default: the bright
     // painted markings become raised ridges with a dark side under the sun (and slide in the parallax), which is
-    // not what painted paint does. `REG2_3D_BUMPROAD=1` turns it back on for an A/B.
-    bool mRoadRelief = false;
+    // not what painted paint does.
+    // Turn 1007: on, for the shaped heights leave the paint out. `REG2_3D_BUMPROAD=0` lays the roads flat again.
+    bool mRoadRelief = true;
     // Turn 1006: heights from the picture's structure (tile_height.hpp). `REG2_3D_BUMPSHAPE=0` takes the luminance again,
     // with the depth and the smoothing it had.
     bool mShape = true;
@@ -124,6 +125,7 @@ struct Stats
     int mWrapSides;
     int mOpenSides;
     int mSeamPairs;
+    int mStepTiles;  // tiles that carry a flight of steps (tile_steps.hpp)
     int mRoadTiles;  // road tiles kept in the graph whose relief output was dropped to the flat normal (turn 611)
     float mMeanMatchedEdgeDiff;
     // Residual height difference across the matched seams after the border profiles converged (0..1 luminance).
