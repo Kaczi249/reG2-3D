@@ -225,10 +225,21 @@ def lid_relief_sampler(spec, z_first, z_last, limit=None):
         return sample
 
     return at
-# Arc steps of the body's own cross-section on each side (the lower wall and the shoulder above it): eight each
-# gave a 45-point ring and the barrel reads just as round at six (37 points, a ninth off every ring of the loft).
-# The cabin keeps eight: at six the GT-A1's cabin wall crossed its trim strip (10 paint/trim pairs, turn 576).
-TUB_ARC = 4
+# Arc steps of the body's own cross-section on each side (the lower wall and the shoulder above it). Turn 993 (the
+# user: "Popraw bryłę wszystkich aut, ma być gładka i smukła, a nie ociosany kloc"): eight chords a side on the whole
+# fleet — the 1940s pontoon bodies have run eight since turn 970 and read rounder than the rest, which kept four
+# (a barrel's flank, shoulder and crown as one flat plate each). Tested fleet-wide: plan 0.9583 -> 0.9582, `--insides`
+# 149/165 -> 145/165, `--slivers` 20 613 -> 25 488 and three models in `--intersect`; the five below are the per-car
+# keep list (four chords as before) measured to lose a door cell or a crossing:
+#   019 the GT-A1's chrome (110 pairs)   082 the Jagular XK's chrome (46)   072 the Wreck 0's paint/trim (4)
+#   026 the Hot Dog Dummy 3 and 085 the Hot Dog Dummy 4: a see-through cell behind the door.
+TUB_ARC = 8
+TUB_ARC_KEEP = (19, 26, 72, 82, 85)
+
+
+def tub_arc():
+    return 4 if int(spec.get("car", -1)) in TUB_ARC_KEEP else TUB_ARC
+
 # 8 -> 6 (turn 907): the cabin's tumblehome over ~8 cm of height — six chords are within a fraction of a
 # millimetre of the curve, and the cabin's rings are the densest part of a three-box body.
 CABIN_ARC = 6
@@ -2713,7 +2724,7 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
                 section = section_of(half_width, y_cut, y_top)
         else:
             section = rounded_section(half_width, y_nom, y_top, radius, top_scale,
-                                      arc=(TUB_ARC if barrel else 6),
+                                      arc=(tub_arc() if barrel else 6),
                                       extra_levels=extra_levels, barrel=barrel, crown=crown, bulge=bulge,
                                       y_cut=y_cut)
         if sections_out is not None:
@@ -7374,7 +7385,7 @@ def build_threebox():
         # The 1940s pontoon bodies get twice the arc chords (turn 970): at four a barrel's flank, shoulder and
         # crown are one flat plate each and the hull reads as a folded box next to the rounded hero reference.
         base = rounded_section(half, y_bot, y_top, radius, tub_top_scale,
-                               arc=(8 if pontoon_body else TUB_ARC), extra_levels=flank_levels,
+                               arc=(8 if pontoon_body else tub_arc()), extra_levels=flank_levels,
                                barrel=True, crown=TUB_CROWN,
                                lid_relief=lid_relief_at(z, half) if lid_relief_at else None, y_cut=y_cut)
         k = wing_k(z)
@@ -10274,7 +10285,7 @@ def build_onebox(bus_style=True):
     def onebox_section_of(half, y_bottom, y_top, z, y_cut=None):
         """The box's own section, with the Medicar's front wings sculpted into the top over the bonnet."""
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
-        base = rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=(TUB_ARC if barrel else 6),
+        base = rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=(tub_arc() if barrel else 6),
                                extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020,
                                lid_relief=lid_relief_at(z, half) if lid_relief_at else None, y_cut=y_cut)
         k = wing_k(z)
