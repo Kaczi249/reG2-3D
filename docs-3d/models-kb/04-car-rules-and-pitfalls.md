@@ -371,6 +371,18 @@ Cost +94 tris a bar (t874).
 - **S7 wheel pair consensus and the median wheel radius/tyre width** (t983): paint/trim crossings on 077.
 - **S8 the `windscreen_bow` rewrite** (t983: centre column plus four outer columns, sign fix): glass/paint crossings
   on 046.
+- **D1-1.1 the arch `y_cut`** (t988) — the one the audit calls the biggest defect: a station inside a wheel arch no
+  longer squeezes its section (`rounded_section` kept the nominal `y_bottom` for the flank curve, the shoulder and
+  the crown and started the ring at `y_cut = flank_x(y_cut)` on that same curve; `loft`/`loft_dome` pass both,
+  `sections_out`/`sections_by_station` keep the wall readers on the loft's own rings, `flank(...)` defaults to
+  `outer=True`, the tyre seat and the well drum read the diagonal, and the tangent underside strip at the arch top
+  is dropped). It does what the audit promises — the flank over each axle is the smooth nominal curve instead of a
+  16 % pinch (car_005: x 0.197 → 0.2326 at y 0.10) — and the fleet stays at plan 0.9582, `--overlaps` 0, 20 797
+  slivers, `--insides` 135/165 (22 paint, 32 see-through, 0.992). **But it was reverted:** 4 models kept crossings
+  at the arch — 011 (rear mud-flap / interior wall vs paint, 12), 037 (side marker, 4), 060 (Train Cab side glass,
+  50), 076 (tyre vs paint, 16) = 82 pairs — and the gate wants `--intersect` 0. The full attempt is kept in
+  `/tmp/bc_985_attempt.py` in the session that made it; redo it bottom-up (fix the detail readers first, then flip
+  the sections).
 
 The full measurements of every rejected experiment are in [CARS-PLAN.md](../CARS-PLAN.md) (search the turn numbers
 listed in [12-glossary-and-history.md](12-glossary-and-history.md)).
@@ -404,6 +416,14 @@ listed in [12-glossary-and-history.md](12-glossary-and-history.md)).
 - **D1-3.2/D1-3.3**: split screens keep their inner glass column square (`bevel_cols=`); the B-pillar gap is
   `max(length·0.004, 0.005)` and its frame margin `max(0.006, length·0.006)` (`door_window_frame`).
 - **D1-5.2**: `build_car_inscene.py` execs the module with `REG2_IN_SCENE: True` instead of rewriting its source.
+- **D1-4 welded detail sheets (t988)**: the arch flare (`arch_lip_faces`) is one welded grid per side
+  (`add_welded_grid(..., smooth=True, sharp_perimeter=True)`) instead of loose `smooth=False` quads, and the rocker
+  strip, the flank strip (`flank_strip`) and the flank drum (`add_flank_drum`) share their vertices along their
+  length — the ribbons shade as one surface; faces unchanged (503 530), exported vertices 563 667 → 563 659.
+- **D1-3.1 / S8 V-wedge split screen (t988)**: `screen_bow_warp` returns a wedge for every `glass.windscreen_split`
+  car (29 models): `depth · (0.82·u + 0.18·u³) · (1 − t)` with `u = |x| / edge_x` and
+  `depth = max(bow, 0.022 · width)` — the centre line stands forward of the corners; before, the quartic bow was
+  flat over the middle 70 % and a car without a measured bow got no warp at all.
 - **S4 `front_arch`/`rear_arch` split**: `pontoon_body` reads the front arch only; `_hood_narrow` from
   `hood_shape` + cowl.
 - The Fire Truck's own rules (t983): no boot ornaments on `style == "fire"`, the chrome rear step clamped under the

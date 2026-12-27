@@ -2433,6 +2433,27 @@ def screen_bow_warp(z0, z1):
     bow_px = float(bow.get("px") or 0.0)
     bow_half_px = float(bow.get("half_px") or 0.0)
     span = max(z1 - z0, 1e-4)
+    if glass.get("windscreen_split"):
+        # Turn 985 (review 1, D1-3.1; review 2, S8): a split screen of the 1940s is two panes set in a **V** — the
+        # centre line stands forward of the corners, not a flat plate. The measured quartic bow (0.5^4 = 0.06 of
+        # the bow at half width) is all but flat across the middle 70 % of the glass, so a split screen read as a
+        # single flat sheet with a gap in it. Its warp is the wedge instead: linear in |x| from the centre ridge,
+        # never flatter than `WEDGE_MIN` of the body's width (a four-row band in the sprite cannot measure a V, so
+        # the floor is what makes the screen stand as one).
+        WEDGE_MIN = 0.022
+        edge_x = (bow_half_px / spec["size_px"][0] * width) if bow_half_px > 1.0 else 0.55 * width
+        edge_x = max(0.02, min(edge_x, width * 0.5))
+        depth = max(bow_px / spec["size_px"][1] * length, WEDGE_MIN * width)
+        depth = min(depth, span * 0.5)
+
+        def v_warp(x, z):
+            t = clamp((z - z0) / span, 0.0, 1.0)
+            if t >= 1.0:
+                return 0.0
+            u = min(abs(x), edge_x) / max(edge_x, 1e-9)
+            return depth * (0.82 * u + 0.18 * u ** 3) * (1.0 - t)
+
+        return v_warp
     if not (bow_px > 0.3 and bow_half_px > 1.0):
         return None
     edge_x = bow_half_px / spec["size_px"][0] * width
@@ -5270,6 +5291,19 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
     if zs:
         cuts = sorted(set(cuts + [float(z) for z in zs if z0 + 1e-4 < z < z1 - 1e-4]))
     for side in (-1.0, 1.0):
+        # Turn 985 (review 1, section 4): the strip's quads share their vertices along the length and shade
+        # smoothly (they used to be loose `smooth=False` quads, four vertices each, so the strip caught the light
+        # as a chain of flat tiles).
+        vmap = {}
+
+        def vp(z, yy):
+            key = (round(z, 7), round(yy, 7))
+            v = vmap.get(key)
+            if v is None:
+                v = V((side * (flank(z, yy) + offset), yy, z))
+                vmap[key] = v
+            return v
+
         for za, zb in zip(cuts, cuts[1:]):
             if zb - za < 1e-4:
                 continue
@@ -5283,9 +5317,8 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
                 # ramp face (paint/trim on the Beamer and the limousines, turn 429).
                 if bottom is not None and (bottom(za) > ya + 1e-5 or bottom(zb) > ya + 1e-5):
                     continue
-                quad((side * (flank(za, ya) + offset), ya, za), (side * (flank(zb, ya) + offset), ya, zb),
-                     (side * (flank(zb, yb) + offset), yb, zb), (side * (flank(za, yb) + offset), yb, za),
-                     material, (side, 0.0, 0.0))
+                add_face([vp(za, ya), vp(zb, ya), vp(zb, yb), vp(za, yb)], material,
+                         Vector((side, 0.0, 0.0)), smooth=True)
 
 
 ARCH_LIP_OFFSET = 0.004
@@ -5403,27 +5436,29 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, fl
                     if a_s < ang < a_e:
                         angles.append(ang)
         angles = sorted(angles)
+        # Turn 985 (review 1, section 4): the flare is one welded sheet per side — its two bands (the dark inner
+        # edge and the painted flare) share their vertices along the arc and shade continuously, with only the
+        # outline sharp. It used to be loose quads (`smooth=False`), so a 12-segment arc read as a chain of flat
+        # facets and every quad held four vertices of its own.
         for side in (-1.0, 1.0):
-            for k in range(len(angles) - 1):
-                a0, a1 = angles[k], angles[k + 1]
-                if a1 - a0 < 1e-4:
-                    continue
-                cols = []
-                for ang in (a0, a1):
-                    col = []
-                    for dr, off in arch_lip_ring(ang, a_s, a_e, flare, offset):
-                        py = ay + math.sin(ang) * (ar + dr)
-                        pz = az + math.cos(ang) * (ar + dr)
-                        base_x = flank(pz, py)
-                        if flank_plain is not None:
-                            base_x = max(base_x, flank_plain(pz, py))
-                        out_x = min(base_x + off, max(base_x + ARCH_LIP_MIN_PROUD,
-                                                      max(0.02, half_width_at(pz)) * ARCH_LIP_PLAN_SCALE))
-                        col.append((side * out_x, py, pz))
-                    cols.append(col)
-                for row in range(2):
-                    quad(cols[0][row], cols[1][row], cols[1][row + 1], cols[0][row + 1],
-                         bands[row], (side, 0.0, 0.0))
+            grid = []
+            for dr_ring in range(3):
+                row = []
+                for ang in angles:
+                    rings = arch_lip_ring(ang, a_s, a_e, flare, offset)
+                    dr, off = rings[dr_ring]
+                    py = ay + math.sin(ang) * (ar + dr)
+                    pz = az + math.cos(ang) * (ar + dr)
+                    base_x = flank(pz, py)
+                    if flank_plain is not None:
+                        base_x = max(base_x, flank_plain(pz, py))
+                    out_x = min(base_x + off, max(base_x + ARCH_LIP_MIN_PROUD,
+                                                  max(0.02, half_width_at(pz)) * ARCH_LIP_PLAN_SCALE))
+                    row.append((side * out_x, py, pz))
+                grid.append(row)
+            add_welded_grid(grid, lambda r, c, mid: bands[min(r, len(bands) - 1)],
+                            outward_of=lambda r, c, mid: (side, 0.0, 0.0),
+                            smooth=True, sharp_perimeter=True)
 
 
 def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, ground=0.0012, zs=None, ys_extra=None):
@@ -5519,14 +5554,16 @@ def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, seg
     cols = []
     for z in zs:
         cols.append([(side * (flank(z, yy) + clear + arc_out(yy, z)), yy, z) for yy in ys])
-    for i in range(len(zs) - 1):
-        quad_material = mat_at((zs[i] + zs[i + 1]) * 0.5)
-        for k in range(len(ys) - 1):
-            ym = (ys[k] + ys[k + 1]) * 0.5
-            tm = max(-1.0, min(1.0, (ym - y) / max(radius, 1e-9)))
-            mid = math.asin(tm)
-            quad(cols[i][k], cols[i + 1][k], cols[i + 1][k + 1], cols[i][k + 1], quad_material,
-                 (side * math.cos(mid), math.sin(mid), 0.0))
+    # Turn 985 (review 1, section 4): the drum's quads share their vertices, so its arc shades smoothly along the
+    # tank instead of as a chain of flat facets (they were loose `smooth=False` quads).
+    def _drum_out(r, c, mid):
+        ym = (ys[c] + ys[c + 1]) * 0.5
+        tm = max(-1.0, min(1.0, (ym - y) / max(radius, 1e-9)))
+        ang_m = math.asin(tm)
+        return (side * math.cos(ang_m), math.sin(ang_m), 0.0)
+
+    add_welded_grid(cols, lambda r, c, mid: mat_at((zs[r] + zs[r + 1]) * 0.5),
+                    outward_of=_drum_out, smooth=True)
     # End caps: one strip from the wall's own polyline (it follows the wall instead of a chord across it) out to the
     # arc. `clear`: the body's wall is triangulated while `flank` reads the loft's own sections, which differs from
     # those triangles by a fraction of a millimetre — a back edge laid exactly on the sections sat just inside them
@@ -9338,6 +9375,18 @@ def build_threebox():
         for ca, cb in zip(base_cuts, base_cuts[1:]):
             emit(ca, cb, 0)
         for side in (-1.0, 1.0):
+            # Turn 985 (review 1, section 4): shared vertices along the strip so it shades as one ribbon (it was
+            # loose `smooth=False` quads, four vertices each).
+            vmap = {}
+
+            def vp(z, yy):
+                key = (round(z, 7), round(yy, 7))
+                v = vmap.get(key)
+                if v is None:
+                    v = V((side * (tub_flank(z, yy) + offset), yy, z))
+                    vmap[key] = v
+                return v
+
             for za, zb in zip(cuts, cuts[1:]):
                 if any(ga - 1e-6 <= (za + zb) * 0.5 <= gb + 1e-6
                        for s, ga, gb in gaps if s == side):
@@ -9347,10 +9396,8 @@ def build_threebox():
                     continue
                 for j in range(rows):
                     ya, yb = y + height * j / rows, y + height * (j + 1) / rows
-                    quad((side * (tub_flank(za, ya) + offset), ya, za),
-                         (side * (tub_flank(zb, ya) + offset), ya, zb),
-                         (side * (tub_flank(zb, yb) + offset), yb, zb),
-                         (side * (tub_flank(za, yb) + offset), yb, za), material, (side, 0.0, 0.0))
+                    add_face([vp(za, ya), vp(zb, ya), vp(zb, yb), vp(za, yb)], material,
+                             Vector((side, 0.0, 0.0)), smooth=True)
 
     if params["spear"] and not skipped("spear"):
         # The spear leaves the fender's own rear edge where the fender is bolted over the wing: run through it, the
