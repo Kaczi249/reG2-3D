@@ -352,6 +352,14 @@ Cost +94 tris a bar (t874).
 
 ## 14. Tried and rejected (do not retry without a new measurement)
 
+- **a fleet-wide chord raise for a smoother hull (t992 experiment)**: `TUB_ARC` 4 → 8 and `CABIN_ARC` 6 → 12 on the
+  non-pontoon bodies (the pontoon family's own 8/12, t972) gave fleet 727 271 tri (+60 162) but plan 0.9583 →
+  0.9582, `--insides` 149/165 → **145/165** (6 paint, 20 see-through), `--slivers` 20 613 → 25 488 and three
+  `--intersect` cars (019 110 chrome/paint, 082 46, 072 4). `TUB_ARC` 6 with `CABIN_ARC` 8 (695 326 tri) was worse
+  still (`--insides` **137/165**, 32 paint, 70 chrome/paint pairs); `TUB_ARC` 6 with `CABIN_ARC` 6 was the same
+  137/165 — so it is the **tub** chord count that moves the door-interior cells, not the cabin's. The density has to
+  be won per car (a keep list like `ARCH_SECTION_PINCH`) or with a curved cage (G1) that leaves the ring's points
+  on the same (`safe_y`) levels; a blanket raise is rejected. Reverted, build byte-identical to t991.
 - **R1 rounded loft end caps** (2–3 shrinking rings with `smooth=True`): shrinking rings cut the details standing on
   the end section — 801 `car_chrome/car_paint` + 245 `car_lamp/car_paint` + 188 `car_bumper/car_paint` pairs. First
   seat the end details on the dome, then the rings.
