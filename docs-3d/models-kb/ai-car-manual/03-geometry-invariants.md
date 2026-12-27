@@ -147,7 +147,7 @@ The only step that moves vertices after the body is built is `fit_sprite_bounds(
   `sections_by_station(used, sections)` are what a `*_section_of(station)` rebuild must look up (a ring the arch
   lifted carries the cut height, a rebuilt section would be squeezed), the builders' `flank(z, y, outer=None)`
   defaults to `_FLANK_OUTER` (True = the bilinear reading), the tyre seat and the well drum read the diagonal
-  (`outer=False`), and the tangent underside strip at the arch top is dropped. **`ARCH_SECTION_PINCH`** (12 car ids:
+  (`outer=False`), and the tangent underside strip at the arch top is dropped. **`build.arch_pinch`** (12 car ids — spec field since t996, `vehicle_types.BUILD_OVERRIDES`:
   12, 17, 23, 24, 25, 27, 36, 37, 41, 60, 71, 76) keeps the pre-D1-1.1 squeezed section and the diagonal flank
   default — each one measured with a crossing or a lost `--insides` door cell under the rule.
 - Arches cut the loft (`loft(arches=…)` → `arch_stations` densifies, `arch_low_at` lifts the sill, `_clip_quad_to_

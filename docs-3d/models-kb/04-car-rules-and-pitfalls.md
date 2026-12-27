@@ -166,11 +166,11 @@ Cost +94 tris a bar (t874).
 - **The bonnet wings are the three-box fleet's maska (t991).** `build_threebox` sculpts the tub's top over the
   bonnet rows with `wing_top_section` (a domed narrow bonnet, a catwalk valley at `wing_x_at` of the half width,
   the fender crest `wing_crest` below the centre line) for **every** three-box body that has a bonnet:
-  `bonnet_wings = (not pontoon_body) and shape not in ("hypercar", "bubble") and car not in BONNET_WINGS_OFF`,
+  `bonnet_wings = (not pontoon_body) and shape not in ("hypercar", "bubble") and bool(_BUILD.get("bonnet_wings", True))`,
   `wings_on = police_wings or bonnet_wings` — `wing_k`, `wing_fade_rows` and `wing_crest` all follow `wings_on`.
   `wing_crest` = 26 mm on the police cruiser, `clamp((tub_h(z_front_wheel) − base)·0.16, 0.012, 0.028)` elsewhere.
   A part lying flat across the bonnet (a chrome lip ornament) is pierced by the sculpted dome: 016 and 045 are in
-  `BONNET_WINGS_OFF`, and `BODY.deck_surface_x = tub_mesh_lid_y` made it **worse** (30 + 24 → 34 + 60 pairs),
+  `build.bonnet_wings` (t996 moved the list into the spec: `vehicle_types.BUILD_OVERRIDES`), and `BODY.deck_surface_x = tub_mesh_lid_y` made it **worse** (30 + 24 → 34 + 60 pairs),
   because the plate spans the valley. Measure a bonnet profile with a top-most-surface probe across x at a z in
   the bonnet rows (082 at z −0.30: 0.196 centre → 0.163 valley → 0.172 crest).
 - **The arch clip only touches faces near an arch (t995).** In `loft()` a face with `abs(n_mid.x) > 0.42` or
@@ -366,9 +366,9 @@ Cost +94 tris a bar (t874).
   `--intersect` cars (019 110 chrome/paint, 082 46, 072 4). `TUB_ARC` 6 with `CABIN_ARC` 8 (695 326 tri) was worse
   still (`--insides` **137/165**, 32 paint, 70 chrome/paint pairs); `TUB_ARC` 6 with `CABIN_ARC` 6 was the same
   137/165 — so it is the **tub** chord count that moves the door-interior cells, not the cabin's. The density has to
-  be won per car (a keep list like `ARCH_SECTION_PINCH`) or with a curved cage (G1) that leaves the ring's points
+  be won per car (a keep list like `build.arch_pinch`) or with a curved cage (G1) that leaves the ring's points
   on the same (`safe_y`) levels; a blanket raise is rejected. Reverted, build byte-identical to t991.
-  **t994 landed it per car**: `TUB_ARC = 8` with `TUB_ARC_KEEP = (19, 26, 72, 82, 85)` and `tub_arc()` (4 for those
+  **t994 landed it per car**: `tub_arc` 8 by default, 4 on 19, 26, 72, 82, 85 (`build.tub_arc` in the spec since t996) and `tub_arc()` (4 for those
   five, 8 for the rest; the pontoon family's own `arc=8` unchanged, `CABIN_ARC` stays 6) — plan 0.9582, `--insides`
   149/165 / 0.997 trim, `--intersect` / `--overlaps` / `--doubles` 0, `--slivers` 21 532, fleet 710 301 tri / 581 749
   vert.
@@ -414,7 +414,7 @@ Cost +94 tris a bar (t874).
   loft's own rings, the flank readers default to `_FLANK_OUTER` (the bilinear reading, True for the fleet), the
   tyre seat and the well drum read the diagonal, and the tangent underside strip at the arch top is dropped
   (`--insides` 131/165 → 149/165 doors, 14 → 4 paint cells, 28 → 16 see-through; slivers 20 745 → 20 699; fleet
-  678 915 → 660 955 tri). **`ARCH_SECTION_PINCH = (12, 17, 23, 24, 25, 27, 36, 37, 41, 60, 71, 76)`** — 12 cars keep
+  678 915 → 660 955 tri). **`build.arch_pinch` — 12 cars (12, 17, 23, 24, 25, 27, 36, 37, 41, 60, 71, 76) keep
   the old squeezed section and the old diagonal flank default (`_FLANK_OUTER` False): each of them was measured to
   lose either a crossing (`--intersect`: 037 the side marker, 060 the Train Cab side glass, 076 the tyre) or an
   `--insides` door cell (the door faces' triangulation changes with the section and the audit's discrete grid

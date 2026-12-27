@@ -17,7 +17,7 @@ Built from three sources:
    review **older snapshots** of the scripts: the table there says what was adopted, what was rejected and what is
    still open.
 
-State: **turn 995** (2026-12-27) — the audit rules that passed the gate are in the code and all 83 specs + models
+State: **turn 996** (2026-12-27) — the audit rules that passed the gate are in the code and all 83 specs + models
 were re-dumped/rebuilt with them (plan mean 0.9583, `--intersect`/`--overlaps`/`--doubles` 0, `--slivers` 20 699,
 fleet 660 955 tri / 545 367 vert); t988 added the audit's welded detail sheets and the V-wedge split screen; t989
 landed the audit's D1-1.1 (the arch `y_cut`, `--insides` 149/165, fleet 660 955 tri) with a 12-car per-model list
@@ -28,8 +28,10 @@ band −1 above the rail too; 1 570 triangles TRIM → PAINT in 39 models, gate 
 to 8 chords a side on 78 cars (`TUB_ARC = 8`, `TUB_ARC_KEEP = (19, 26, 72, 82, 85)`) — fleet 710 301 tri / 581 749
 vert, plan 0.9582, slivers 21 532, `--insides` 149/165 unchanged); t995 closed the flat roofs (the arch clip dropped
 every horizontal lid band outboard of 0.55 of the half width — 24 trucks/vans/buses got 3 730 up faces back, fleet
-721 175 tri / 588 678 vert, slivers 22 664). Every number in this folder was either re-measured for this document or
-quoted from the journal with its turn.
+721 175 tri / 588 678 vert, slivers 22 664); t996 moved the three per-model keep lists into the spec JSON
+(`build: {tub_arc, bonnet_wings, arch_pinch}`, from `vehicle_types.BUILD_OVERRIDES`) — all 83 specs re-dumped, the
+models byte-identical. Every number in this folder was either re-measured for this document or quoted from the
+journal with its turn.
 
 ## Where to look first
 

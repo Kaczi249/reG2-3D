@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "build": {
+  "tub_arc": 8,
+  "bonnet_wings": true,
+  "arch_pinch": true
+ },
  "hood_shape": {
   "present": false,
   "half_front": 0.581,

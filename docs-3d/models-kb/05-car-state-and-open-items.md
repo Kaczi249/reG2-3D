@@ -71,7 +71,7 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
 | doors in 3D | `door_art` in 68 specs; 67 of 83 models rebuilt for the measured doorways (t814) |
 | lid relief | three-box tub lid, one-box box, three-box roof (t853/t857) |
-| 1940s front | `wing_top_section` anatomy on the pontoon/finned cars + Medicar (t831), Cop Car without fins (t831); **the whole non-pontoon three-box fleet since t991** (`BONNET_WINGS_OFF = (16, 45)` — the two cars whose chrome lip ornament crosses the sculpted dome) |
+| 1940s front | `wing_top_section` anatomy on the pontoon/finned cars + Medicar (t831), Cop Car without fins (t831); **the whole non-pontoon three-box fleet since t991** (`build.bonnet_wings` false on 16, 45 — the two cars whose chrome lip ornament crosses the sculpted dome; the list moved into the spec in t996) |
 | interior shells | tractor 63/64, tank 54 (t836); three-box cabin + tub shell behind every doorway (t904); bubble/teardrop canopy inner domes (t906); every `door_interior` shell now spans its whole doorway (the `steps` bug fixed, t904) |
 
 Closed in t930: 072 1, 073 1, 074 2 (`car_paint`, the wrecks) — an arch-clipped twisted loft quad is cut as the

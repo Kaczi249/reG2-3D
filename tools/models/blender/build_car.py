@@ -225,20 +225,18 @@ def lid_relief_sampler(spec, z_first, z_last, limit=None):
         return sample
 
     return at
-# Arc steps of the body's own cross-section on each side (the lower wall and the shoulder above it). Turn 993 (the
-# user: "Popraw bryłę wszystkich aut, ma być gładka i smukła, a nie ociosany kloc"): eight chords a side on the whole
-# fleet — the 1940s pontoon bodies have run eight since turn 970 and read rounder than the rest, which kept four
-# (a barrel's flank, shoulder and crown as one flat plate each). Tested fleet-wide: plan 0.9583 -> 0.9582, `--insides`
-# 149/165 -> 145/165, `--slivers` 20 613 -> 25 488 and three models in `--intersect`; the five below are the per-car
-# keep list (four chords as before) measured to lose a door cell or a crossing:
-#   019 the GT-A1's chrome (110 pairs)   082 the Jagular XK's chrome (46)   072 the Wreck 0's paint/trim (4)
-#   026 the Hot Dog Dummy 3 and 085 the Hot Dog Dummy 4: a see-through cell behind the door.
+# Arc steps of the body's own cross-section on each side (the lower wall and the shoulder above it). Turn 994 (the
+# user: "Popraw bryłę wszystkich aut, ma być gładka i smukła, a nie ociosany kloc"): eight chords a side on the
+# fleet — the 1940s pontoon bodies have run eight since turn 970. The per-model value lives in the spec JSON
+# (`build.tub_arc`, tools/cars/vehicle_types.py BUILD_OVERRIDES), which keeps four on the five cars the finer ring
+# hurt (019, 026, 072, 082, 085); TUB_ARC is the fallback for a spec without the field, and `_BUILD` is the car's
+# own build switches read off the spec.
+_BUILD = spec.get("build") or {}
 TUB_ARC = 8
-TUB_ARC_KEEP = (19, 26, 72, 82, 85)
 
 
 def tub_arc():
-    return 4 if int(spec.get("car", -1)) in TUB_ARC_KEEP else TUB_ARC
+    return int(_BUILD.get("tub_arc", TUB_ARC))
 
 # 8 -> 6 (turn 907): the cabin's tumblehome over ~8 cm of height — six chords are within a fraction of a
 # millimetre of the curve, and the cabin's rings are the densest part of a three-box body.
@@ -304,12 +302,10 @@ row_half_widths = [float(hw) for hw in (spec.get("row_half_widths_px") or [])]
 # waits until the door cut and the nose detail read the rows too.
 # Turn 989 (the user: every model is fitted individually): the cars that keep the pre-D1-1.1 arch section — the
 # arch lift goes into the section itself (`y_bottom` raised before `rounded_section`, so the flank pinches over the
-# axle) instead of the continuous `y_cut` the rest of the fleet takes. Each of the three was measured with the rule
-# on and crosses only with it: 037 the side marker (car_lamp/car_paint 4 — the marker reads the wall beside the
-# arch), 060 the Train Cab's side glass (car_glass/car_paint 50 — the pane's wall rows), 076 the Wreck 4's tyre
-# through the arch top (car_paint/car_trim 16). Anything added here must be re-gated (`--intersect`).
-ARCH_SECTION_PINCH = (12, 17, 23, 24, 25, 27, 36, 37, 41, 60, 71, 76)
-_arch_pinch = int(spec.get("car", -1)) in ARCH_SECTION_PINCH
+# axle) instead of the continuous `y_cut` the rest of the fleet takes. The list is `build.arch_pinch` in the spec
+# (tools/cars/vehicle_types.py BUILD_OVERRIDES: 037 the side marker, 060 the Train Cab's side glass, 076 the tyre
+# and the nine cars that lost a door cell). Anything added there must be re-gated (`--intersect`).
+_arch_pinch = bool(_BUILD.get("arch_pinch", False))
 # The flank readers' default stance: the bilinear (outer) reading for the fleet (the paint beside an arch is the
 # clipped piece of the bilinear quad), the diagonal one for the pinch cars (their walls are the pre-D1-1.1 ones).
 _FLANK_OUTER = not _arch_pinch
@@ -7197,13 +7193,12 @@ def build_threebox():
     # keeps its measured plan, arches and flank, only the top over the bonnet rows changes shape (the sprite's
     # own plan art still paints it). The hypercar's canopy dome and the Stinger's bubble have no bonnet; the list
     # is the per-model keep list for any art that draws a flat hood.
-    # 016 Panto, 045 Spritzer: their sprite paints a chrome lip ornament that runs outboard across the fender
-    # ridge; laid flat on the lid's centre height it is pierced by the sculpted dome (car_chrome/car_paint 30 + 24
-    # pairs) and the bonnet dome cannot carry a flat plate across the valley (`deck_surface_x` made it 34 + 60).
-    BONNET_WINGS_OFF = (16, 45)
+    # The keep list is `build.bonnet_wings` in the spec (tools/cars/vehicle_types.py BUILD_OVERRIDES): 016 Panto and
+    # 045 Spritzer paint a chrome lip ornament that runs outboard across the fender ridge, which the sculpted dome
+    # pierces (car_chrome/car_paint 30 + 24 pairs).
     police_wings = style == "police" and shape == "finned_50s"
     bonnet_wings = (not pontoon_body) and shape not in ("hypercar", "bubble") \
-        and int(spec.get("car", -1)) not in BONNET_WINGS_OFF
+        and bool(_BUILD.get("bonnet_wings", True))
     wings_on = police_wings or bonnet_wings
     wing_x = 0.58
     # The fender crest stands below the bonnet's centre line: the Cop Car's own 26 mm on the police cruiser, a

@@ -7,6 +7,11 @@
   "body": "pontoon_40s",
   "doors": ""
  },
+ "build": {
+  "tub_arc": 8,
+  "bonnet_wings": true,
+  "arch_pinch": false
+ },
  "hood_shape": {
   "present": false,
   "half_front": 0.463,

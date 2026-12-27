@@ -253,6 +253,57 @@ def vehicle(model):
     return VEHICLES.get(int(model), ("Car %d" % int(model), "car", "saloon"))
 
 
+# ---- Per-model build switches -------------------------------------------------------------------------------------
+# Every one of these is a decision the builder cannot take from the sprite: it was measured model by model and is
+# written into the car's spec JSON (`build`: see tools/cars/cars.py) so the whole configuration of a model travels
+# with its data. The builder (tools/models/blender/build_car.py) reads them off the spec; the defaults are the fleet
+# rule.
+#
+#   tub_arc      chords a side of the body's cross-section. 8 since turn 994 ("gładka i smukła, a nie ociosany
+#                kloc"): the 1940s pontoons have run 8 since turn 970. 4 keeps the old flat-sided ring for the five
+#                cars the finer ring hurt — 019 the GT-A1 and 082 the Jagular XK (their chrome crossed the paint,
+#                110 and 46 pairs), 072 the Wreck 0 (paint/trim 4) and 026 / 085 the Hot Dog Dummy 3 and 4 (one
+#                see-through door cell each).
+#   bonnet_wings the 1940s bonnet sculpt (`wing_top_section`: domed narrow bonnet, catwalk valley, fender crests)
+#                on a three-box body, turn 991. False on 016 the Panto and 045 the Spritzer: their sprite paints a
+#                chrome lip ornament across the fender ridge and the sculpted dome pierces the flat plate
+#                (car_chrome/car_paint 30 + 24 pairs).
+#   arch_pinch   the pre-D1-1.1 arch section: the station's `y_bottom` is raised before the section is built, so
+#                the flank pinches over the axle (turn 989). True on the twelve cars the continuous `y_cut` hurt:
+#                037 the side marker, 060 the Train Cab's side glass, 076 the tyre (crossings), and
+#                012/017/023/024/025/027/036/041/071 an `--insides` door cell.
+BUILD_DEFAULTS = {"tub_arc": 8, "bonnet_wings": True, "arch_pinch": False}
+
+BUILD_OVERRIDES = {
+    12: {"arch_pinch": True},
+    16: {"bonnet_wings": False},
+    17: {"arch_pinch": True},
+    19: {"tub_arc": 4},
+    23: {"arch_pinch": True},
+    24: {"arch_pinch": True},
+    25: {"arch_pinch": True},
+    26: {"tub_arc": 4},
+    27: {"arch_pinch": True},
+    36: {"arch_pinch": True},
+    37: {"arch_pinch": True},
+    41: {"arch_pinch": True},
+    45: {"bonnet_wings": False},
+    60: {"arch_pinch": True},
+    71: {"arch_pinch": True},
+    72: {"tub_arc": 4},
+    76: {"arch_pinch": True},
+    82: {"tub_arc": 4},
+    85: {"tub_arc": 4},
+}
+
+
+def build_overrides(model):
+    """The model's own build switches with the fleet defaults filled in (a dict, written into the spec's `build`)."""
+    out = dict(BUILD_DEFAULTS)
+    out.update(BUILD_OVERRIDES.get(int(model), {}))
+    return out
+
+
 # The profile of every kind a builder knows. Fractions are of the body's height, measured from the ground up.
 PROFILES = {
     # Cars: the three-box builder has its own proportions (belt at the waist, a raked cabin); the entry here is the

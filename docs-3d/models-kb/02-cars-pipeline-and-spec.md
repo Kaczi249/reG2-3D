@@ -134,6 +134,12 @@ livery scan (t793/t805) are what actually landed.
   `police`), though its `BODY_SHAPES` entry stays `finned_50s` as the name of the flank/spear family.
 - `SPLIT_SCREENS` — override for the measured split windscreen (e.g. `17: True` Fire Truck — the sprite draws the
   pillar, the hue-based glass reader misses that pale screen); `DOOR_SWINGS` — `"up"` for lifting doors.
+- `BUILD_OVERRIDES` / `BUILD_DEFAULTS` / `build_overrides(model)` (turn 996) — the **per-model build switches** the
+  builder cannot read off the sprite, written into the spec as `build`: `tub_arc` (chords a side of the body's
+  section, default 8 — 4 on 19, 26, 72, 82, 85), `bonnet_wings` (the 1940s bonnet sculpt, default true — false on
+  16, 45) and `arch_pinch` (the pre-D1-1.1 arch section, default false — true on 12, 17, 23, 24, 25, 27, 36, 37, 41,
+  60, 71, 76). `build_car.py` reads them off the spec (`_BUILD = spec.get("build") or {}`), so a model's whole
+  configuration travels in its JSON — the three lists that used to sit at the top of `build_car.py` are gone.
 - CLI: `python3 tools/cars/vehicle_types.py [types|profiles]`.
 
 ## 5. `tools/cars/cars.py` — writing the spec
@@ -162,6 +168,7 @@ Top-level keys present in all 83 specs (2026-12-25):
 | `car`, `name`, `type`, `style` | — | model id, display name, kind, style (`vehicle_types.VEHICLES`) |
 | `shape` | — | `{body, doors}` — `body` = `BODY_SHAPES` name (`""` = three-box), `doors` = `"up"` for lifting doors |
 | `hood_shape` | — | `{present, half_front, half_cowl, row_front, row_cowl}` — the measured narrow bonnet (catwalk) |
+| `build` | — | `{tub_arc, bonnet_wings, arch_pinch}` — the model's own build switches (`vehicle_types.BUILD_OVERRIDES`, turn 996) |
 | `sprite` | index | the car sprite index in the atlas |
 | `size_px`, `art_px`, `canvas_px`, `art_rect` | px | sprite sizes: the sprite's own box, the art canvas, the opaque art rectangle (measured at `ALPHA_SOLID` = 128 since t983 — the old bbox used any alpha > 0) |
 | `cells_per_px` | cells/px | `[cell_x, cell_z]` scale of one sprite pixel |

@@ -279,6 +279,11 @@ def main():
             "style": style,
             "shape": {"body": vehicle_types.body_shape(number),
                       "doors": vehicle_types.door_swing(number)},
+            # The per-model build switches (tools/cars/vehicle_types.py: BUILD_OVERRIDES): what the builder cannot
+            # read off the sprite and was measured model by model — the tub ring's chords a side (`tub_arc`), the
+            # 1940s bonnet sculpt (`bonnet_wings`), the pre-D1-1.1 arch section (`arch_pinch`). Written into the
+            # JSON so a model's own configuration travels with the car instead of sitting in a list in the builder.
+            "build": vehicle_types.build_overrides(number),
             # The measured narrow-bonnet groove of the 1940s front (spritescan.SpriteParts.hood_catwalk): whether the
             # art draws a dark shut line between a narrow bonnet and the fenders, and the half-width fraction it
             # sits at near the front of the bonnet and at the cowl. The builder uses it for the pontoon hull.
