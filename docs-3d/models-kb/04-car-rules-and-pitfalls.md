@@ -163,6 +163,16 @@ Cost +94 tris a bar (t874).
   alongside `band < 0 and abs(n.x) > 0.2`; without it the roof's shoulders and crown over every doorway were
   `car_trim` — a grey rectangle on the roof above the doors seen from above (051, 070, 001 …; 1 570 triangles in 39
   models, all TRIM → PAINT when fixed). Any new `band < 0` rule in a two-level cabin has the same trap.
+- **The bonnet wings are the three-box fleet's maska (t991).** `build_threebox` sculpts the tub's top over the
+  bonnet rows with `wing_top_section` (a domed narrow bonnet, a catwalk valley at `wing_x_at` of the half width,
+  the fender crest `wing_crest` below the centre line) for **every** three-box body that has a bonnet:
+  `bonnet_wings = (not pontoon_body) and shape not in ("hypercar", "bubble") and car not in BONNET_WINGS_OFF`,
+  `wings_on = police_wings or bonnet_wings` — `wing_k`, `wing_fade_rows` and `wing_crest` all follow `wings_on`.
+  `wing_crest` = 26 mm on the police cruiser, `clamp((tub_h(z_front_wheel) − base)·0.16, 0.012, 0.028)` elsewhere.
+  A part lying flat across the bonnet (a chrome lip ornament) is pierced by the sculpted dome: 016 and 045 are in
+  `BONNET_WINGS_OFF`, and `BODY.deck_surface_x = tub_mesh_lid_y` made it **worse** (30 + 24 → 34 + 60 pairs),
+  because the plate spans the valley. Measure a bonnet profile with a top-most-surface probe across x at a z in
+  the bonnet rows (082 at z −0.30: 0.196 centre → 0.163 valley → 0.172 crest).
 - **What is behind the open door.** The hull is closed and backfaces are culled, so a doorway has to back onto
   `car_trim`: the three-box `build_threebox` builds a **tub shell** (`door_interior` over the door span with
   `bottom_at = loft_bottom_at`, `width_at = min(tub_flank, tub_half*tub_top_scale) * 0.92`, ceiling at the old

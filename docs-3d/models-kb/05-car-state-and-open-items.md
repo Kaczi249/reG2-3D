@@ -62,16 +62,16 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | `--insides` | **0.997 trim** average over 165 doors, **4** cells body paint, **16** see-through, **149/165** doors backed by trim over 0.95 (t989; 0.994 / 14 / 28 / 131 at t983) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
-| `--slivers` | **20 699** (t989, after the arch `y_cut`; 20 736 at t988, 20 745 at t983, 21 321 at t975/t980) |
+| `--slivers` | **20 613** (t991, after the bonnet wings; 20 699 at t989/990, 20 736 at t988, 20 745 at t983, 21 321 at t975/t980) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **660 955** triangles / **545 367** vertices (t989, after the arch `y_cut`; 678 915 / 563 659 at t988) |
+| fleet triangles / vertices | **667 109** triangles / **552 470** vertices (t991, with the fleet-wide bonnet wings; 660 955 / 545 367 at t989; 678 915 / 563 659 at t988) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
 | doors in 3D | `door_art` in 68 specs; 67 of 83 models rebuilt for the measured doorways (t814) |
 | lid relief | three-box tub lid, one-box box, three-box roof (t853/t857) |
-| 1940s front | `wing_top_section` anatomy on the pontoon/finned cars + Medicar (t831), Cop Car without fins (t831) |
+| 1940s front | `wing_top_section` anatomy on the pontoon/finned cars + Medicar (t831), Cop Car without fins (t831); **the whole non-pontoon three-box fleet since t991** (`BONNET_WINGS_OFF = (16, 45)` — the two cars whose chrome lip ornament crosses the sculpted dome) |
 | interior shells | tractor 63/64, tank 54 (t836); three-box cabin + tub shell behind every doorway (t904); bubble/teardrop canopy inner domes (t906); every `door_interior` shell now spans its whole doorway (the `steps` bug fixed, t904) |
 
 Closed in t930: 072 1, 073 1, 074 2 (`car_paint`, the wrecks) — an arch-clipped twisted loft quad is cut as the

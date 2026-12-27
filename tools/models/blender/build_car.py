@@ -7163,9 +7163,24 @@ def build_threebox():
     # with the dark-blue wing tops either side, so over the bonnet's rows the tub's top carries a wing each side of
     # the narrow bonnet lid (`wing_top_section`): the hull keeps its plan, its wheel arches and its flank, and only
     # the top over the bonnet changes shape.
+    # Turn 991 (the user): the 1940s "maska" — a domed narrow bonnet between two fender crests with a catwalk
+    # valley either side — is what the sprite draws on most of the fleet, not only on the pontoon family. The
+    # Cop Car's sculpt (`wing_top_section`, turn 821) now goes on every three-box body that has a bonnet: the hull
+    # keeps its measured plan, arches and flank, only the top over the bonnet rows changes shape (the sprite's
+    # own plan art still paints it). The hypercar's canopy dome and the Stinger's bubble have no bonnet; the list
+    # is the per-model keep list for any art that draws a flat hood.
+    # 016 Panto, 045 Spritzer: their sprite paints a chrome lip ornament that runs outboard across the fender
+    # ridge; laid flat on the lid's centre height it is pierced by the sculpted dome (car_chrome/car_paint 30 + 24
+    # pairs) and the bonnet dome cannot carry a flat plate across the valley (`deck_surface_x` made it 34 + 60).
+    BONNET_WINGS_OFF = (16, 45)
     police_wings = style == "police" and shape == "finned_50s"
+    bonnet_wings = (not pontoon_body) and shape not in ("hypercar", "bubble") \
+        and int(spec.get("car", -1)) not in BONNET_WINGS_OFF
+    wings_on = police_wings or bonnet_wings
     wing_x = 0.58
-    wing_crest = 0.026
+    # The fender crest stands below the bonnet's centre line: the Cop Car's own 26 mm on the police cruiser, a
+    # share of the body's height (12-28 mm) on the rest, so a low coupe does not get the saloon's step.
+    wing_crest = 0.026 if police_wings else clamp((tub_h(z_front_wheel) - base) * 0.16, 0.012, 0.028)
     wing_z0 = stations_z[0] + length * 0.010
     _ws_rows = (spec.get("glass") or {}).get("windscreen")
     wing_z1 = ((-length * 0.5 + float(_ws_rows[0]) / float(art_h) * length) if _ws_rows
@@ -7175,7 +7190,7 @@ def build_threebox():
         # Full strength from the nose back (turn 831): the old fade at the bumper zeroed the wings exactly where the
         # 40s/50s front's separation of the narrow bonnet and the lower fenders has to be at its widest. Only the
         # cowl end blends the profile back into the plain body section.
-        if not police_wings or z >= wing_z1:
+        if not wings_on or z >= wing_z1:
             return 0.0
         t = clamp((z - wing_z0) / max(1e-5, wing_z1 - wing_z0), 0.0, 1.0)
         k = min(1.0, (1.0 - t) / WING_FADE)
@@ -7301,7 +7316,7 @@ def build_threebox():
     # car_paint_door_<n>), and the loft gets a station on every door edge so no face straddles the seam. Turning the
     # door then takes its own piece of the flank with it and leaves an opening — no slab hung on top of the body.
     door_edges = [edge for span in DOORS for edge in (span["z0"], span["z1"])]
-    if police_wings:
+    if wings_on:
         # The wing unrolls ring by ring where it melts into the cowl: station rows over that stretch keep the folded
         # profile from springing open in one quad (`wing_fade_rows`).
         door_edges = door_edges + wing_fade_rows(tub, wing_z0, wing_z1)
