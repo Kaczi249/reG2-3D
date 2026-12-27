@@ -45,6 +45,9 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_jacket", "ped_sleeve_jacket", "ped_sleeve_rolled", "ped_zip", "ped_collar", "ped_collar_crew",
              "ped_placket", "ped_button", "ped_watch", "ped_watch_face", "ped_mannequin",
              "ped_mannequin_eye", "ped_mannequin_iris", "ped_mannequin_brow", "ped_mannequin_lip",
+             "ped_hoodie", "ped_sleeve_hoodie", "ped_sweater", "ped_sleeve_sweater",
+             "ped_bomber", "ped_sleeve_bomber", "ped_coat", "ped_sleeve_coat",
+             "ped_overshirt", "ped_sleeve_overshirt", "ped_bomber_zip", "ped_coat_trim",
              ]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
@@ -58,6 +61,22 @@ SKIN_ARM = MATERIALS.index("ped_skin_arm")
 JACKET = MATERIALS.index("ped_jacket")
 SLEEVE_JACKET = MATERIALS.index("ped_sleeve_jacket")
 SLEEVE_ROLLED = MATERIALS.index("ped_sleeve_rolled")
+# Turn 977: the second outfit on the same body — a hooded sweatshirt, a knit sweater, a bomber jacket, a long coat
+# and an open overshirt, each its own garment with its own sleeves (port/3D/models3d_draw.hpp kPedHoodie ...).
+HOODIE = MATERIALS.index("ped_hoodie")
+SLEEVE_HOODIE = MATERIALS.index("ped_sleeve_hoodie")
+SWEATER = MATERIALS.index("ped_sweater")
+SLEEVE_SWEATER = MATERIALS.index("ped_sleeve_sweater")
+BOMBER = MATERIALS.index("ped_bomber")
+SLEEVE_BOMBER = MATERIALS.index("ped_sleeve_bomber")
+COAT = MATERIALS.index("ped_coat")
+SLEEVE_COAT = MATERIALS.index("ped_sleeve_coat")
+OVERSHIRT = MATERIALS.index("ped_overshirt")
+SLEEVE_OVERSHIRT = MATERIALS.index("ped_sleeve_overshirt")
+# The bomber's zip, pull and welt pockets and the coat's buttons and buckle are each garment's own metal: sharing
+# ped_zip / ped_buckle would draw the leather jacket's zip and the belt's buckle on every garment that is worn.
+BOMBER_ZIP = MATERIALS.index("ped_bomber_zip")
+COAT_TRIM = MATERIALS.index("ped_coat_trim")
 ZIP = MATERIALS.index("ped_zip")
 COLLAR = MATERIALS.index("ped_collar")
 COLLAR_CREW = MATERIALS.index("ped_collar_crew")
@@ -115,6 +134,13 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_jacket": (0.115, 0.120, 0.130),
                  "ped_sleeve_jacket": (0.115, 0.120, 0.130),
                  "ped_sleeve_rolled": (0.115, 0.120, 0.130),
+                 "ped_hoodie": (0.28, 0.33, 0.38), "ped_sleeve_hoodie": (0.28, 0.33, 0.38),
+                 "ped_sweater": (0.42, 0.40, 0.35), "ped_sleeve_sweater": (0.42, 0.40, 0.35),
+                 "ped_bomber": (0.47, 0.17, 0.12), "ped_sleeve_bomber": (0.47, 0.17, 0.12),
+                 "ped_coat": (0.40, 0.33, 0.24), "ped_sleeve_coat": (0.40, 0.33, 0.24),
+                 "ped_overshirt": (0.36, 0.42, 0.40), "ped_sleeve_overshirt": (0.36, 0.42, 0.40),
+                 "ped_bomber_zip": (0.30, 0.30, 0.33),
+                 "ped_coat_trim": (0.58, 0.47, 0.22),
                  "ped_zip": (0.30, 0.30, 0.33),
                  "ped_button": (0.30, 0.26, 0.18),
                  "ped_watch": (0.085, 0.072, 0.062),
@@ -205,6 +231,11 @@ MATERIAL_PBR = {
     "ped_skin": (0.0, 0.55), "ped_skin_arm": (0.0, 0.58), "ped_lip": (0.0, 0.42),
     "ped_hair": (0.0, 0.62), "ped_beard": (0.0, 0.66),
     "ped_jacket": (0.0, 0.38), "ped_holster": (0.0, 0.38),
+    "ped_hoodie": (0.0, 0.88), "ped_sleeve_hoodie": (0.0, 0.88), "ped_sweater": (0.0, 0.92),
+    "ped_sleeve_sweater": (0.0, 0.92), "ped_bomber": (0.0, 0.72), "ped_sleeve_bomber": (0.0, 0.72),
+    "ped_coat": (0.0, 0.86), "ped_sleeve_coat": (0.0, 0.86), "ped_overshirt": (0.0, 0.90),
+    "ped_sleeve_overshirt": (0.0, 0.90),
+    "ped_bomber_zip": (0.80, 0.30), "ped_coat_trim": (0.80, 0.28),
     "ped_shoes": (0.0, 0.42), "ped_shoes_boot": (0.0, 0.42), "ped_shoes_low": (0.0, 0.42),
     "ped_buckle": (0.85, 0.24), "ped_zip": (0.82, 0.26), "ped_watch_face": (0.80, 0.20),
     "ped_helmet_visor": (0.15, 0.14), "ped_helmet_badge": (0.80, 0.30), "ped_vest_badge": (0.80, 0.30),
@@ -2148,6 +2179,34 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((roll_x, roll_y - 0.0085, 0.0)), 0.0130 * girth),
     ], SLEEVE_ROLLED, arm_w, sides=10, depth=0.92)
 
+    # Turn 977: the sleeves of the second outfit — the hoodie, the knit sweater, the bomber, the long coat and the
+    # open overshirt. The same deltoid cap and one tube to the wrist as the long sleeve, in the garment's own
+    # colour, gathering into a cuff band at the wrist: a ribbed cuff on the hoodie, the sweater and the bomber
+    # (the sleeve swells and is taken in before the band), a plain turned cuff on the coat and the overshirt.
+    _midx, _midy = el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5
+
+    def garment_sleeve(material, scale, elbow, elbow0, mid, gathered, cuff):
+        loft(deltoid(scale) + [
+            (Vector((el[0], el[1] + 0.014, 0.0)), elbow * girth),
+            (Vector((el[0], el[1], 0.0)), elbow0 * girth),
+            (Vector((_midx, _midy, 0.0)), mid * girth),
+            (Vector((wr[0], wr[1] + 0.036, 0.0)), gathered * girth),
+            (Vector((wr[0], wr[1] + 0.024, 0.0)), gathered * 0.90 * girth),
+        ], material, arm_w, sides=10, depth=0.92, cap=(True, False))
+        loft([(Vector((wr[0], wr[1] + dy, 0.0)), rr * girth) for dy, rr in cuff],
+             material, arm_w, sides=10, depth=0.92)
+
+    garment_sleeve(SLEEVE_HOODIE, 1.10, 0.0158, 0.0144, 0.0134, 0.0114, (
+        (0.0265, 0.0106), (0.0210, 0.0118), (0.0090, 0.0114), (0.0010, 0.0098)))
+    garment_sleeve(SLEEVE_SWEATER, 1.06, 0.0148, 0.0136, 0.0126, 0.0106, (
+        (0.0245, 0.0099), (0.0195, 0.0111), (0.0085, 0.0107), (0.0010, 0.0092)))
+    garment_sleeve(SLEEVE_BOMBER, 1.13, 0.0168, 0.0154, 0.0146, 0.0126, (
+        (0.0285, 0.0118), (0.0225, 0.0134), (0.0105, 0.0128), (0.0010, 0.0108)))
+    garment_sleeve(SLEEVE_COAT, 1.07, 0.0152, 0.0139, 0.0129, 0.0119, (
+        (0.0150, 0.0130), (0.0020, 0.0124)))
+    garment_sleeve(SLEEVE_OVERSHIRT, 1.06, 0.0147, 0.0135, 0.0124, 0.0107, (
+        (0.0230, 0.0110), (0.0170, 0.0126), (0.0065, 0.0121), (0.0010, 0.0108)))
+
     # The shoulder pad of the tactical/hi-vis vest (the coloured cop of ConceptArt-GTA2-Sketch-Sheet: a big amber
     # pad over the upper arm; the SWAT2 art's tan one): a short band round the upper arm, 2.5-3 mm proud of the long
     # sleeve, its ends rolled in onto the sleeve. Drawn with kPedVest (PedWears), in the vest's own colour.
@@ -2543,54 +2602,173 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 JACKET_SLACK = 0.0042
 
 
-def jacket_section(y, slack=JACKET_SLACK):
-    hx, hz = torso_section(y)
-    return hx * girth + slack, hz * girth + slack
+def garment_section(y, slack):
+    """(half width, half depth) of an outer garment shell at height y: the shirt's own section with `slack` of air
+    above the shirt's hem; below it the trousers' outline (the hips ellipse or the two thighs' sections, whichever
+    is wider) with the same slack — a garment that hangs past the waistband wraps the trousers, not the shirt
+    (turn 977: the older jacket_section clamped to the shirt's hem ring, so a hip-length shell would have been
+    narrower than the hips it hangs over)."""
+    if y >= SHIRT_PROFILE[0][0]:
+        hx, hz = torso_section(y)
+        return hx * girth + slack, hz * girth + slack
+    pts = [trouser_section(2.0 * math.pi * i / 48, y) for i in range(48)]
+    return max(abs(pt.x) for pt in pts) + slack, max(abs(pt.z) for pt in pts) + slack
 
 
-def jacket_front(x, y, slack=JACKET_SLACK):
-    """The jacket shell's front z at (x, y): its own ellipse, so a zip or a pocket lies on the surface."""
-    hx, hz = jacket_section(y, slack)
+def garment_front(x, y, slack):
+    """A garment shell's front z at (x, y): its own ellipse, so a zip, a pocket or a button lies on the surface."""
+    hx, hz = garment_section(y, slack)
     t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
     return -hz * math.sqrt(max(0.0, 1.0 - t * t))
 
 
-def jacket_shell(rows, sides=18, neck_rows=()):
-    """The jacket over the shirt: rows of (y, half width, half depth, gap) swept round the back with the front open
-    by `gap` (the half width of the opening, in metres), plus the front edges' rim turned in onto the shirt, so the
-    open V has a thickness instead of a paper edge. `neck_rows` are the plain (y, half width, half depth) rings that
-    carry the shoulder top on in to the neck (turn 817): the shell used to stop at a ring 12 mm off the neck, and
-    the shirt's shoulder showed as a blue band round the throat whenever the camera looked down at the collar."""
+def jacket_section(y, slack=JACKET_SLACK):
+    return garment_section(y, slack)
+
+
+def jacket_front(x, y, slack=JACKET_SLACK):
+    return garment_front(x, y, slack)
+
+
+def garment_shell(rows, material, sides=18, neck_rows=(), bone=None):
+    """An outer garment's shell over the shirt (the leather jacket's jacket_shell, generalised in turn 977): rows of
+    (y, half width, half depth, gap) swept round the body from the hem up, with the front open by `gap` (the half
+    width of the opening, in metres) and the open edges' rims turned in onto the shirt so the opening has a
+    thickness instead of a paper edge; a garment with gap 0 on every row is closed — one loop round the body, no
+    rim. `neck_rows` are the plain (y, half width, half depth) rings that carry the shoulder top on in to the neck
+    (turn 817). `bone` maps a point to its skin weights: the torso chain by default (the long coat passes its own
+    blend, which follows the thighs below the hips)."""
+    if bone is None:
+        bone = lambda pt: torso_weights(pt.y)
+    open_front = any(row[3] > 0.0 for row in rows)
+    all_rows = list(rows) + [(y, hx, hz, rows[-1][3]) for y, hx, hz in neck_rows]
+    cols = sides + 1 if open_front else sides
     grid_pts, grid_vs, rim_vs = [], [], []
-    last_gap = rows[-1][3]
-    for index, (y, hx, hz, gap) in enumerate(list(rows) + [(y, hx, hz, last_gap) for y, hx, hz in neck_rows]):
-        a0 = math.asin(max(-1.0, min(1.0, gap / max(hx, 1e-9))))
-        angles = [a0 + (2.0 * math.pi - 2.0 * a0) * k / sides for k in range(sides + 1)]
+    for index, (y, hx, hz, gap) in enumerate(all_rows):
+        if open_front:
+            a0 = math.asin(max(-1.0, min(1.0, gap / max(hx, 1e-9))))
+            angles = [a0 + (2.0 * math.pi - 2.0 * a0) * k / sides for k in range(sides + 1)]
+        else:
+            angles = [2.0 * math.pi * k / sides for k in range(sides)]
         pts = [Vector((-math.sin(a) * hx, y, -math.cos(a) * hz)) for a in angles]
         grid_pts.append(pts)
-        grid_vs.append([vert(pt, torso_weights(pt.y)) for pt in pts])
-        if index < len(rows):
-            shx, shz = jacket_section(y, 0.0)
+        grid_vs.append([vert(pt, bone(pt)) for pt in pts])
+        if index < len(rows) and open_front:
+            shx, shz = garment_section(y, 0.0)
             rim_vs.append([vert(Vector((-math.sin(a) * shx, y, -math.cos(a) * shz)), torso_weights(y))
                            for a in (angles[0], angles[-1])])
         else:
             rim_vs.append(None)  # the neckline has no front rim: its ends are the sides of the throat
     for i in range(len(grid_pts) - 1):
         for k in range(sides):
-            quad = [grid_vs[i][k], grid_vs[i][k + 1], grid_vs[i + 1][k + 1], grid_vs[i + 1][k]]
-            pts = [grid_pts[i][k], grid_pts[i][k + 1], grid_pts[i + 1][k + 1], grid_pts[i + 1][k]]
+            j = (k + 1) % cols
+            quad = [grid_vs[i][k], grid_vs[i][j], grid_vs[i + 1][j], grid_vs[i + 1][k]]
+            pts = [grid_pts[i][k], grid_pts[i][j], grid_pts[i + 1][j], grid_pts[i + 1][k]]
             centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
             radial = Vector((centre.x, 0.0, centre.z))
             radial = radial / max(radial.length, 1e-9)
             d = (pts[2] + pts[3]) * 0.5 - (pts[0] + pts[1]) * 0.5
             # the surface's own outward: a strip that climbs while it turns in (the shoulder, the neckline) faces up
-            face(quad, JACKET, radial * d.y - Vector((0.0, 1.0, 0.0)) * d.dot(radial))
+            face(quad, material, radial * d.y - Vector((0.0, 1.0, 0.0)) * d.dot(radial))
         if rim_vs[i] is None or rim_vs[i + 1] is None:
             continue
-        face([grid_vs[i][0], grid_vs[i + 1][0], rim_vs[i + 1][0], rim_vs[i][0]], JACKET,
+        face([grid_vs[i][0], grid_vs[i + 1][0], rim_vs[i + 1][0], rim_vs[i][0]], material,
              Vector((-1.0, 0.0, -0.55)))
-        face([grid_vs[i][sides], rim_vs[i][1], rim_vs[i + 1][1], grid_vs[i + 1][sides]], JACKET,
+        face([grid_vs[i][sides], rim_vs[i][1], rim_vs[i + 1][1], grid_vs[i + 1][sides]], material,
              Vector((1.0, 0.0, -0.55)))
+
+
+_DRAPE_TOP = torso[1] + 0.026
+_DRAPE_BOT = pelvis[1] - 0.014
+
+
+def loose_section(y, slack):
+    """(half width, half depth) of a loose garment's shell at height y: the shirt's own section above the chest and
+    the trousers' below the hips, and between the two the wider of the body's section and the straight line
+    between them. A sweatshirt, a bomber or a coat drapes from the chest to the hips; following the shirt's own
+    profile would pinch the shell in at the narrow waist (0.040 against the chest's 0.047 and the hips' 0.053) and
+    read as a peplum, and the belt buckle (0.041 forward at the waistband) poked through it."""
+    hx, hz = garment_section(y, slack)
+    if y >= _DRAPE_TOP or y <= _DRAPE_BOT:
+        return hx, hz
+    tx, tz = garment_section(_DRAPE_TOP, slack)
+    bx, bz = garment_section(_DRAPE_BOT, slack)
+    u = (_DRAPE_TOP - y) / (_DRAPE_TOP - _DRAPE_BOT)
+    return max(hx, tx + (bx - tx) * u), max(hz, tz + (bz - tz) * u)
+
+
+def loose_front(x, y, slack):
+    """loose_section's front z at (x, y), the way garment_front is garment_section's."""
+    hx, hz = loose_section(y, slack)
+    t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
+    return -hz * math.sqrt(max(0.0, 1.0 - t * t))
+
+
+def garment_rows(spec, section=garment_section):
+    """[(y, slack, gap)] → the (y, half width, half depth, gap) rows garment_shell takes."""
+    out = []
+    for y, slack, gap in spec:
+        hx, hz = section(y, slack)
+        out.append((y, hx, hz, gap))
+    return out
+
+
+def front_patch(material, rows, slack, lift, bone=None, cols=8, front=None):
+    """A raised panel lying on a garment shell's front — a kangaroo pocket, a chest pocket, a placket: rows of
+    (y, x centre, half width) from the bottom to the top; every point sits on the shell's own ellipse at that x,
+    lifted `lift` metres forward. The edges (the first and last row, the outermost columns) fade back into the
+    shell, sinking a fraction of a millimetre inside it, so the panel reads as part of the garment instead of a box
+    pasted on it (and two coplanar surfaces cannot z-fight)."""
+    if bone is None:
+        bone = lambda pt: torso_weights(pt.y)
+    front = front or garment_front
+    n = len(rows)
+    grid_pts, grid_vs = [], []
+    for i, (y, xc, halfw) in enumerate(rows):
+        fy = min(1.0, 1.6 * math.sin(math.pi * i / max(n - 1.0, 1.0)))
+        pts = []
+        for k in range(cols + 1):
+            t = (k / cols) * 2.0 - 1.0
+            fx = math.cos(0.5 * math.pi * t) ** 0.45
+            x = xc + t * halfw
+            f = fx * fy
+            pts.append(Vector((x, y, front(x, y, slack) - lift * f + 0.0006 * (1.0 - f))))
+        grid_pts.append(pts)
+        grid_vs.append([vert(pt, bone(pt)) for pt in pts])
+    for i in range(n - 1):
+        for k in range(cols):
+            quad = [grid_vs[i][k], grid_vs[i][k + 1], grid_vs[i + 1][k + 1], grid_vs[i + 1][k]]
+            c = (grid_pts[i][k] + grid_pts[i][k + 1] + grid_pts[i + 1][k + 1] + grid_pts[i + 1][k]) * 0.25
+            face(quad, material, Vector((c.x * 0.6, 0.0, -1.0)))
+
+
+def back_patch(material, rows, slack, lift, bone=None, cols=10, section=None):
+    """A raised panel on a garment shell's back — the hoodie's hood lying down the back, a back sail: rows of
+    (y, half arc) from the bottom to the top, in radians about the spine (0 is the middle of the back); the edges
+    fade back into the shell the way front_patch's do."""
+    if bone is None:
+        bone = lambda pt: torso_weights(pt.y)
+    section = section or garment_section
+    n = len(rows)
+    grid_pts, grid_vs = [], []
+    for i, (y, half_arc) in enumerate(rows):
+        hx, hz = section(y, slack)
+        fy = min(1.0, 1.6 * math.sin(math.pi * i / max(n - 1.0, 1.0)))
+        pts = []
+        for k in range(cols + 1):
+            t = (k / cols) * 2.0 - 1.0
+            a = math.pi - t * half_arc
+            fx = math.cos(0.5 * math.pi * t) ** 0.45
+            f = fx * fy
+            l = lift * f - 0.0006 * (1.0 - f)
+            pts.append(Vector((-math.sin(a) * (hx + l), y, -math.cos(a) * (hz + l))))
+        grid_pts.append(pts)
+        grid_vs.append([vert(pt, bone(pt)) for pt in pts])
+    for i in range(n - 1):
+        for k in range(cols):
+            quad = [grid_vs[i][k], grid_vs[i][k + 1], grid_vs[i + 1][k + 1], grid_vs[i + 1][k]]
+            c = (grid_pts[i][k] + grid_pts[i][k + 1] + grid_pts[i + 1][k + 1] + grid_pts[i + 1][k]) * 0.25
+            face(quad, material, Vector((c.x, 0.0, c.z)))
 
 
 _jacket_rows = []
@@ -2613,7 +2791,7 @@ for _jy, _jslack, _jgap in (
 # the shoulder top narrows into the collar base, all the way round the neck
 _jacket_rows.append((torso[1] + 0.0745, 0.0314 * girth, 0.0272 * girth, 0.0216))
 # and the neckline closes the rest of the way in onto the neck (turn 817): the ring above sat 12 mm off it
-jacket_shell(_jacket_rows, neck_rows=[
+garment_shell(_jacket_rows, JACKET, neck_rows=[
     (torso[1] + 0.0764, 0.0282 * girth, 0.0256 * girth),
     (torso[1] + 0.0782, 0.0250 * girth, 0.0250 * girth),   # over the shirt's crew neck (0.0244 girth): the blue
 ])                                                         # ring left showing round the throat is its own 2 mm band
@@ -2655,6 +2833,318 @@ hood([
     (torso[1] + 0.0400, _jhx + 0.0010, _jhz + 0.0010),
     (torso[1] + 0.0440, _jhx + 0.0010, _jhz + 0.0010),
 ], JACKET, torso_weights, t0=1.25, sides=14, crown=False)
+
+# ---- the second outfit: hoodie, sweater, bomber, long coat and overshirt (turn 977) -----------------------------
+# Five more garments on the leather jacket's pattern: a shell over the shirt (garment_shell), the sleeves the arm
+# loop above builds in the same garment's colour (garment_sleeve), and the details that tell them apart. Every
+# garment material is the outerwear slot 6 (models3d_draw.cpp PedSlot), so a look's palette paints the whole
+# garment one colour the way the sprite art paints its jacket or hoodie, and the renderer draws only the one its
+# outfit bit names (kPedHoodie, kPedSweater, kPedBomber, kPedCoat, kPedOvershirt).
+
+# --- the hooded sweatshirt: a closed pullover, its hem over the hips with a ribbed band, a kangaroo pocket on the
+# belly, the hood lying down the upper back (a raised saddle from the collar to the shoulder blades), drawstrings
+# from the neckline and a ribbed crew neck.
+HOODIE_SLACK = 0.0062
+_hoodie_hem = pelvis[1] - 0.014
+garment_shell(garment_rows([
+    (_hoodie_hem - 0.002, 0.0010, 0.0),                    # the hem, rolled in onto the trousers
+    (_hoodie_hem, HOODIE_SLACK + 0.0016, 0.0),
+    (_hoodie_hem + 0.018, HOODIE_SLACK + 0.0014, 0.0),     # the ribbed hem band stands proud of the body
+    (_hoodie_hem + 0.021, HOODIE_SLACK, 0.0),
+    (waist + 0.002, HOODIE_SLACK, 0.0),
+    (torso[1] + 0.004, HOODIE_SLACK, 0.0),
+    (torso[1] + 0.024, HOODIE_SLACK, 0.0),
+    (torso[1] + 0.042, HOODIE_SLACK, 0.0),
+    (torso[1] + 0.058, HOODIE_SLACK, 0.0),
+    (torso[1] + 0.069, HOODIE_SLACK - 0.0008, 0.0),
+], loose_section), HOODIE, neck_rows=[
+    (torso[1] + 0.0745, 0.0316 * girth, 0.0274 * girth),
+    (torso[1] + 0.0766, 0.0284 * girth, 0.0258 * girth),
+    (torso[1] + 0.0784, 0.0252 * girth, 0.0252 * girth),
+])
+back_patch(HOODIE, [                                        # the hood, lying down the back: from the collar to just
+    (torso[1] + 0.004, 0.72),                               # under the shoulder blades, widest a third of the way
+    (torso[1] + 0.012, 1.02),                               # down — a bag of cloth folded flat between the shoulders
+    (torso[1] + 0.024, 1.20),
+    (torso[1] + 0.040, 1.24),
+    (torso[1] + 0.054, 1.12),
+    (torso[1] + 0.066, 0.86),
+    (torso[1] + 0.072, 0.58),
+], HOODIE_SLACK, 0.0060, cols=14, section=loose_section)
+front_patch(HOODIE, [                                       # the kangaroo pocket
+    (_hoodie_hem + 0.012, 0.0, 0.026 * girth),
+    (_hoodie_hem + 0.019, 0.0, 0.031 * girth),
+    (_hoodie_hem + 0.028, 0.0, 0.033 * girth),
+    (_hoodie_hem + 0.038, 0.0, 0.032 * girth),
+    (_hoodie_hem + 0.048, 0.0, 0.028 * girth),
+    (_hoodie_hem + 0.056, 0.0, 0.021 * girth),
+], HOODIE_SLACK, 0.0030, cols=12, front=loose_front)
+for _sx in (1.0, -1.0):                                     # the two drawstrings from the neckline
+    _dx0 = _sx * 0.0108 * girth
+    _dz0 = -0.0274 * girth * math.sqrt(max(0.0, 1.0 - (_dx0 / (0.0316 * girth)) ** 2)) - 0.0014
+    loft([(Vector((_dx0, torso[1] + 0.0748, _dz0)), 0.0012),
+          (Vector((_dx0 * 1.06, torso[1] + 0.0580,
+                   loose_front(_dx0 * 1.06, torso[1] + 0.0580, HOODIE_SLACK) - 0.0022)), 0.0012),
+          (Vector((_dx0 * 1.12, torso[1] + 0.0390,
+                   loose_front(_dx0 * 1.12, torso[1] + 0.0390, HOODIE_SLACK) - 0.0020)), 0.0010)],
+         HOODIE, torso_weights, sides=5, cap=(True, True))
+loft([                                                      # the thick ribbed crew neck
+    (Vector((0.0, torso[1] + 0.0744, 0.0)), 0.0318 * girth, 1.0, 1.04),
+    (Vector((0.0, torso[1] + 0.0802, 0.0)), 0.0306 * girth, 1.0, 1.04),
+    (Vector((0.0, torso[1] + 0.0860, 0.0)), 0.0288 * girth, 1.0, 1.04),
+], HOODIE, "Chest", sides=16, cap=False)
+
+# --- the knit sweater: the same pullover pattern, no hood and no pocket: a taller ribbed hem, a ribbed hem and
+# cuffs, a thick ribbed crew neck and a raised cable band down the middle of the chest.
+SWEATER_SLACK = 0.0058
+_sweater_hem = pelvis[1] - 0.010
+garment_shell(garment_rows([
+    (_sweater_hem - 0.002, 0.0010, 0.0),
+    (_sweater_hem, SWEATER_SLACK + 0.0014, 0.0),
+    (_sweater_hem + 0.004, SWEATER_SLACK + 0.0024, 0.0),
+    (_sweater_hem + 0.022, SWEATER_SLACK + 0.0024, 0.0),
+    (_sweater_hem + 0.025, SWEATER_SLACK, 0.0),
+    (waist + 0.002, SWEATER_SLACK, 0.0),
+    (torso[1] + 0.004, SWEATER_SLACK, 0.0),
+    (torso[1] + 0.024, SWEATER_SLACK, 0.0),
+    (torso[1] + 0.042, SWEATER_SLACK, 0.0),
+    (torso[1] + 0.058, SWEATER_SLACK, 0.0),
+    (torso[1] + 0.069, SWEATER_SLACK - 0.0008, 0.0),
+], loose_section), SWEATER, neck_rows=[
+    (torso[1] + 0.0745, 0.0314 * girth, 0.0272 * girth),
+    (torso[1] + 0.0766, 0.0282 * girth, 0.0256 * girth),
+    (torso[1] + 0.0784, 0.0250 * girth, 0.0250 * girth),
+])
+loft([
+    (Vector((0.0, torso[1] + 0.0740, 0.0)), 0.0312 * girth, 1.0, 1.04),
+    (Vector((0.0, torso[1] + 0.0810, 0.0)), 0.0300 * girth, 1.0, 1.04),
+    (Vector((0.0, torso[1] + 0.0874, 0.0)), 0.0280 * girth, 1.0, 1.04),
+], SWEATER, "Chest", sides=16, cap=False)
+front_patch(SWEATER, [                                      # the cable-knit chest panel: a narrow raised band down the
+    (waist - 0.002, 0.0, 0.0115 * girth),                   # middle of the sweater, a braid-like welt
+    (waist + 0.020, 0.0, 0.0125 * girth),
+    (torso[1] + 0.026, 0.0, 0.0125 * girth),
+    (torso[1] + 0.050, 0.0, 0.0110 * girth),
+    (torso[1] + 0.066, 0.0, 0.0075 * girth),
+], SWEATER_SLACK, 0.0016, cols=6, front=loose_front)
+
+# --- the bomber jacket: hip length, a ribbed waistband and cuffs, a zip closed to the chest and open in a V at the
+# throat, a ribbed stand collar, a left-chest zip pocket and two slanted welt pockets.
+BOMBER_SLACK = 0.0066
+_bomber_hem = pelvis[1] - 0.006
+garment_shell(garment_rows([
+    (_bomber_hem - 0.002, 0.0012, 0.0010),
+    (_bomber_hem, BOMBER_SLACK + 0.0014, 0.0010),
+    (_bomber_hem + 0.004, BOMBER_SLACK + 0.0030, 0.0010),
+    (_bomber_hem + 0.022, BOMBER_SLACK + 0.0030, 0.0012),  # the ribbed waistband
+    (_bomber_hem + 0.026, BOMBER_SLACK, 0.0014),
+    (waist + 0.006, BOMBER_SLACK, 0.0016),
+    (torso[1] + 0.006, BOMBER_SLACK, 0.0018),
+    (torso[1] + 0.024, BOMBER_SLACK, 0.0022),
+    (torso[1] + 0.040, BOMBER_SLACK, 0.0040),              # the zip is closed to here ...
+    (torso[1] + 0.052, BOMBER_SLACK, 0.0078),
+    (torso[1] + 0.062, BOMBER_SLACK, 0.0116),              # ... and opens into the V
+    (torso[1] + 0.069, BOMBER_SLACK - 0.0008, 0.0146),
+    (torso[1] + 0.0725, BOMBER_SLACK - 0.0016, 0.0158),
+], loose_section), BOMBER, neck_rows=[
+    (torso[1] + 0.0745, 0.0314 * girth, 0.0272 * girth),
+    (torso[1] + 0.0764, 0.0282 * girth, 0.0256 * girth),
+    (torso[1] + 0.0782, 0.0250 * girth, 0.0250 * girth),
+])
+hood([                                                      # the ribbed stand collar, open at the throat
+    (torso[1] + 0.0718, 0.0320 * girth, 0.0288 * girth),
+    (torso[1] + 0.0774, 0.0336 * girth, 0.0302 * girth),
+    (torso[1] + 0.0834, 0.0332 * girth, 0.0298 * girth),
+    (torso[1] + 0.0862, 0.0314 * girth, 0.0282 * girth),
+], BOMBER, "Chest", t0=0.82, sides=14, crown=False)
+loft([(Vector((0.0, _zy, loose_front(0.0, _zy, BOMBER_SLACK) - 0.0006)), 0.0030 * girth, 0.38, 1.0)
+      for _zy in (_bomber_hem - 0.001, _bomber_hem + 0.010, _bomber_hem + 0.022, _bomber_hem + 0.026,
+                  waist + 0.006, torso[1] + 0.006, torso[1] + 0.024, torso[1] + 0.040, torso[1] + 0.0505)],
+     BOMBER_ZIP, torso_weights, sides=6)
+box((0.0, torso[1] + 0.0455, loose_front(0.0, torso[1] + 0.0455, BOMBER_SLACK) - 0.0022),
+    (0.0045, 0.0120, 0.0026), BOMBER_ZIP, torso_weights(torso[1] + 0.0455))
+_bx0, _by0 = 0.0205 * girth, torso[1] + 0.028
+_bx1, _by1 = 0.0280 * girth, torso[1] + 0.046
+loft([(Vector((_bx0, _by0, loose_front(_bx0, _by0, BOMBER_SLACK) - 0.0006)), 0.0022 * girth, 0.40, 1.0),
+      (Vector((_bx1, _by1, loose_front(_bx1, _by1, BOMBER_SLACK) - 0.0006)), 0.0022 * girth, 0.40, 1.0)],
+     BOMBER_ZIP, torso_weights, sides=6)
+box((_bx1 + 0.0010, _by1 + 0.0045, loose_front(_bx1, _by1, BOMBER_SLACK) - 0.0022),
+    (0.0040, 0.0090, 0.0024), BOMBER_ZIP, torso_weights(_by1), tilt=-0.20)
+for _sx in (1.0, -1.0):                                     # the two slanted welt pockets
+    _p0x, _p0y = _sx * 0.0230 * girth, _bomber_hem + 0.030
+    _p1x, _p1y = _sx * 0.0330 * girth, _bomber_hem + 0.052
+    loft([(Vector((_p0x, _p0y, loose_front(_p0x, _p0y, BOMBER_SLACK) - 0.0006)), 0.0020 * girth, 0.40, 1.0),
+          (Vector((_p1x, _p1y, loose_front(_p1x, _p1y, BOMBER_SLACK) - 0.0006)), 0.0020 * girth, 0.40, 1.0)],
+         BOMBER_ZIP, torso_weights, sides=6)
+
+# --- the long coat: closed from the neck to the hips, a skirt from the hips to just above the knee (its own
+# weights blend from the torso chain to the thighs, so it swings with the legs instead of standing round them), a
+# raised button placket, a belt with a brass buckle, a wide turned collar with lapels and two welt pockets.
+COAT_SLACK = 0.0058
+_coat_y0 = pelvis[1] + 0.002
+_knee_y = p("Calf.L")[1]
+_coat_y1 = _knee_y + 0.012
+_coat_hx0, _coat_hz0 = loose_section(_coat_y0, COAT_SLACK)
+_coat_hx1, _coat_hz1 = _coat_hx0 + 0.008, _coat_hz0 + 0.008
+
+
+def coat_bone(point):
+    """The coat's skin weights: the torso chain above the hips; below them the skirt follows the thigh on its own
+    side (half and half on the centre line), blending in over 70 mm — a rigid skirt is walked through at the
+    knee, and a skirt welded to both legs folds along the middle."""
+    y = point.y
+    t = (_coat_y0 - y) / 0.070
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    t = t * t * (3.0 - 2.0 * t) * 0.78
+    out = {}
+    if t < 1.0:
+        for name, weight in torso_weights(y).items():
+            out[name] = out.get(name, 0.0) + weight * (1.0 - t)
+    if t > 0.0:
+        sx = 0.5 + 0.5 * max(-1.0, min(1.0, point.x / 0.014))
+        sx = sx * sx * (3.0 - 2.0 * sx)
+        out["Thigh.L"] = out.get("Thigh.L", 0.0) + t * sx
+        out["Thigh.R"] = out.get("Thigh.R", 0.0) + t * (1.0 - sx)
+    return out
+
+
+garment_shell(garment_rows([
+    (_coat_y0, COAT_SLACK, 0.0),                           # the hem ring the skirt is welded onto
+    (waist - 0.002, COAT_SLACK, 0.0),
+    (torso[1] + 0.004, COAT_SLACK, 0.0),
+    (torso[1] + 0.026, COAT_SLACK, 0.0),
+    (torso[1] + 0.044, COAT_SLACK, 0.0),
+    (torso[1] + 0.060, COAT_SLACK, 0.0),
+    (torso[1] + 0.069, COAT_SLACK - 0.0008, 0.0),
+], loose_section), COAT, neck_rows=[
+    (torso[1] + 0.0745, 0.0316 * girth, 0.0274 * girth),
+    (torso[1] + 0.0766, 0.0284 * girth, 0.0258 * girth),
+    (torso[1] + 0.0784, 0.0252 * girth, 0.0252 * girth),
+])
+_coat_skirt = []
+_coat_rings = 7
+for _i in range(_coat_rings + 1):
+    _u = _i / _coat_rings
+    _w = _u ** 1.15
+    _coat_skirt.append((_coat_y0 + (_coat_y1 - _coat_y0) * _u, _coat_hx0 + (_coat_hx1 - _coat_hx0) * _w,
+                        _coat_hz0 + (_coat_hz1 - _coat_hz0) * _w))
+_coat_skirt.append((_coat_y1 - 0.003, _coat_hx1 - 0.0025, _coat_hz1 - 0.0025))   # the hem's bevelled edge
+_coat_skirt_pts, _coat_skirt_vs = [], []
+for _y, _hx, _hz in _coat_skirt:
+    _pts = [Vector((-math.sin(2.0 * math.pi * _k / 18) * _hx, _y, -math.cos(2.0 * math.pi * _k / 18) * _hz))
+            for _k in range(18)]
+    _coat_skirt_pts.append(_pts)
+    _coat_skirt_vs.append([vert(_pt, coat_bone(_pt)) for _pt in _pts])
+for _i in range(len(_coat_skirt_pts) - 1):
+    for _k in range(18):
+        _j = (_k + 1) % 18
+        _q = [_coat_skirt_vs[_i][_k], _coat_skirt_vs[_i][_j], _coat_skirt_vs[_i + 1][_j], _coat_skirt_vs[_i + 1][_k]]
+        _c = (_coat_skirt_pts[_i][_k] + _coat_skirt_pts[_i][_j] + _coat_skirt_pts[_i + 1][_j] +
+              _coat_skirt_pts[_i + 1][_k]) * 0.25
+        face(_q, COAT, Vector((_c.x, 0.0, _c.z)))
+
+
+def coat_skirt_at(y):
+    """The skirt's (half width, half depth) at height y, for a pocket or a button to sit on its surface."""
+    for (y0, hx0, hz0), (y1, hx1, hz1) in zip(_coat_skirt, _coat_skirt[1:]):
+        if y1 <= y <= y0:
+            u = (y0 - y) / (y0 - y1) if y0 != y1 else 0.0
+            return hx0 + (hx1 - hx0) * u, hz0 + (hz1 - hz0) * u
+    return _coat_skirt[-1][1], _coat_skirt[-1][2]
+
+
+front_patch(COAT, [                                         # the raised button placket
+    (waist - 0.008, 0.0, 0.0115 * girth),
+    (torso[1] + 0.004, 0.0, 0.0125 * girth),
+    (torso[1] + 0.020, 0.0, 0.0130 * girth),
+    (torso[1] + 0.036, 0.0, 0.0135 * girth),
+    (torso[1] + 0.054, 0.0, 0.0140 * girth),
+    (torso[1] + 0.064, 0.0, 0.0120 * girth),
+    (torso[1] + 0.069, 0.0, 0.0070 * girth),
+    (torso[1] + 0.0715, 0.0, 0.0030 * girth),
+], COAT_SLACK, 0.0020, cols=8, front=loose_front)
+for _by in (torso[1] + 0.008, torso[1] + 0.026, torso[1] + 0.044):   # three buttons above the belt
+    box((0.0, _by, loose_front(0.0, _by, COAT_SLACK) - 0.0028), (0.0105 * girth, 0.0105 * girth, 0.0036),
+        COAT_TRIM, torso_weights(_by))
+_bhx, _bhz = loose_section(waist, COAT_SLACK + 0.0024)
+hood([                                                      # the belt round the waist
+    (waist - 0.009, _bhx, _bhz),
+    (waist - 0.006, _bhx + 0.0008, _bhz + 0.0008),
+    (waist + 0.006, _bhx + 0.0008, _bhz + 0.0008),
+    (waist + 0.009, _bhx, _bhz),
+], COAT, torso_weights, t0=0.0, sides=20, crown=False)
+box((0.0, waist, loose_front(0.0, waist, COAT_SLACK + 0.0032) - 0.0020), (0.0210 * girth, 0.0170, 0.0042),
+    COAT_TRIM, torso_weights(waist))
+hood([                                                      # the wide turned collar
+    (torso[1] + 0.0712, 0.0322 * girth, 0.0290 * girth),
+    (torso[1] + 0.0790, 0.0334 * girth, 0.0304 * girth),
+    (torso[1] + 0.0872, 0.0358 * girth, 0.0332 * girth),
+    (torso[1] + 0.0938, 0.0378 * girth, 0.0354 * girth),
+], COAT, "Chest", t0=[0.78, 0.75, 0.70, 0.64], sides=14, crown=False)
+for _sx in (1.0, -1.0):                                     # the lapels: slanted strips from the collar down to the
+    front_patch(COAT, [                                     # top button, lying on the coat's chest
+        (torso[1] + 0.018, _sx * 0.0175 * girth, 0.0055 * girth),
+        (torso[1] + 0.030, _sx * 0.0210 * girth, 0.0065 * girth),
+        (torso[1] + 0.046, _sx * 0.0252 * girth, 0.0074 * girth),
+        (torso[1] + 0.060, _sx * 0.0294 * girth, 0.0080 * girth),
+        (torso[1] + 0.068, _sx * 0.0318 * girth, 0.0076 * girth),
+    ], COAT_SLACK, 0.0024, cols=4, front=loose_front)
+for _sx in (1.0, -1.0):                                     # the two welt pockets on the skirt
+    _py = pelvis[1] - 0.030
+    _px = _sx * 0.0330 * girth
+    _shx, _shz = coat_skirt_at(_py)
+    _pz = -_shz * math.sqrt(max(0.0, 1.0 - (_px / max(_shx, 1e-9)) ** 2)) - 0.0016
+    box((_px, _py, _pz), (0.0340 * girth, 0.0090, 0.0042), COAT, coat_bone(Vector((_px, _py, _pz))),
+        tilt=_sx * 0.22)
+
+# --- the open overshirt: an unbuttoned shirt worn over the tee — hip length, the front open all the way down (a
+# gap that widens a little from the hem to the neckline), a pointed shirt collar, two flap chest pockets on the
+# chest and the yoke across the back; the tee shows in the opening.
+OVERSHIRT_SLACK = 0.0048
+_os_hem = pelvis[1] - 0.010
+garment_shell(garment_rows([
+    (_os_hem - 0.002, 0.0010, 0.0026),
+    (_os_hem, OVERSHIRT_SLACK, 0.0036),
+    (_os_hem + 0.014, OVERSHIRT_SLACK + 0.0004, 0.0046),
+    (waist - 0.004, OVERSHIRT_SLACK + 0.0004, 0.0054),
+    (waist + 0.004, OVERSHIRT_SLACK + 0.0004, 0.0064),
+    (torso[1] + 0.008, OVERSHIRT_SLACK + 0.0004, 0.0082),
+    (torso[1] + 0.024, OVERSHIRT_SLACK + 0.0004, 0.0106),
+    (torso[1] + 0.042, OVERSHIRT_SLACK + 0.0004, 0.0140),
+    (torso[1] + 0.058, OVERSHIRT_SLACK, 0.0176),
+    (torso[1] + 0.068, OVERSHIRT_SLACK - 0.0006, 0.0200),
+    (torso[1] + 0.0725, OVERSHIRT_SLACK - 0.0014, 0.0212),
+], loose_section), OVERSHIRT, neck_rows=[
+    (torso[1] + 0.0745, 0.0312 * girth, 0.0272 * girth),
+    (torso[1] + 0.0764, 0.0282 * girth, 0.0256 * girth),
+    (torso[1] + 0.0782, 0.0250 * girth, 0.0250 * girth),
+])
+hood([                                                      # the pointed shirt collar
+    (torso[1] + 0.0710, 0.0300 * girth, 0.0276 * girth),
+    (torso[1] + 0.0792, 0.0320 * girth, 0.0292 * girth),
+    (torso[1] + 0.0862, 0.0352 * girth, 0.0318 * girth),
+], OVERSHIRT, "Chest", t0=0.62, t1=2.0 * math.pi - 0.62, sides=14, crown=False)
+for _sx in (1.0, -1.0):                                     # the collar points
+    _ly = torso[1] + 0.0640
+    _lx = _sx * 0.0268 * girth
+    box((_lx, _ly, loose_front(_lx, _ly, OVERSHIRT_SLACK) - 0.0004), (0.0260 * girth, 0.0210, 0.0046),
+        OVERSHIRT, torso_weights(_ly), tilt=_sx * 0.34)
+for _sx in (1.0, -1.0):                                     # the two flap chest pockets
+    _px = _sx * 0.0270 * girth
+    front_patch(OVERSHIRT, [
+        (torso[1] + 0.0300, _px, 0.0135 * girth),
+        (torso[1] + 0.0360, _px, 0.0155 * girth),
+        (torso[1] + 0.0480, _px, 0.0155 * girth),
+        (torso[1] + 0.0540, _px, 0.0135 * girth),
+    ], OVERSHIRT_SLACK + 0.0004, 0.0018, cols=6, front=loose_front)
+    _fy = torso[1] + 0.0520
+    box((_px, _fy, loose_front(_px, _fy, OVERSHIRT_SLACK + 0.0004) - 0.0024), (0.0300 * girth, 0.0110, 0.0034),
+        OVERSHIRT, torso_weights(_fy))
+_yhx, _yhz = loose_section(torso[1] + 0.042, OVERSHIRT_SLACK)
+hood([                                                      # the yoke seam across the back
+    (torso[1] + 0.0400, _yhx + 0.0009, _yhz + 0.0009),
+    (torso[1] + 0.0440, _yhx + 0.0009, _yhz + 0.0009),
+], OVERSHIRT, torso_weights, t0=1.25, sides=14, crown=False)
 
 # ---- the tactical vest (hero render: a plate carrier over the shirt, pouches, straps, webbing) -------------------
 # A shell over the shirt torso, from just above the waistband to the chest: its hem and its chest edge are rolled in

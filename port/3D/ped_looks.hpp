@@ -301,10 +301,11 @@ inline Look Of(int blockBase, int remap)
     switch (remap)
     {
     case 5:
-        // The open plaid shirt over the orange tee (the jacket layer is the plaid shirt, the shirt slot the tee).
-        return {"redneck", kPedJacket | kPedBoots, kRedneckColours};
+        // The open plaid shirt over the orange tee (turn 977: the overshirt layer — open front, collar, chest
+        // pockets — carries the plaid, the shirt slot is the tee under it).
+        return {"redneck", kPedOvershirt | kPedBoots, kRedneckColours};
     case 6:
-        return {"redneck", kPedJacket | kPedBoots, kRedneckBlondColours};
+        return {"redneck", kPedOvershirt | kPedBoots, kRedneckBlondColours};
     case 7:
         // The yellow scientist of ConceptArts-GTA2-Scientist.jpg: the gold coverall over a black undersuit, black
         // gloves and rubber boots.
@@ -313,21 +314,34 @@ inline Look Of(int blockBase, int remap)
         // The Zaibatsu Z-Men: the black suit.
         return {"zaibatsu", kPedJacket | kPedBoots, kZaibatsuColours};
     case 9:
-        // The Hare Krishnas: the saffron coat.
-        return {"kristna", kPedJacket | kPedBoots, kKrishnaColours};
+        // The Hare Krishnas: the saffron coat — turn 977: the long coat layer, down to the knee.
+        return {"kristna", kPedCoat | kPedBoots, kKrishnaColours};
     case 10:
-        return {"russian", kPedJacket | kPedBoots, kRussianColours};
+        // The Russian Mafia's red bomber jacket (turn 977: the bomber layer).
+        return {"russian", kPedBomber | kPedBoots, kRussianColours};
     case 11:
-        // The Loonies: the green hoodie.
-        return {"loony", kPedJacket | kPedBoots, kLoonyColours};
+        // The Loonies: the green hoodie (turn 977: the hooded sweatshirt layer, the hood down the back).
+        return {"loony", kPedHoodie | kPedBoots, kLoonyColours};
+    case 12:
+        // Elvis: the rock-and-roll jacket in the sprite's own colours (turn 977).
+        return {"elvis", kPedBomber | kPedBoots, nullptr};
     case 13:
         return {"yakuza", kPedJacket | kPedBoots, kYakuzaColours};
     case 14:
         return {"fireman", kPedDutyBelt | kPedBoots, nullptr};
+    case 15:
+        // The car thief in the green shorts: the open overshirt over the tee (turn 977).
+        return {"green shorts", kPedOvershirt, nullptr};
     case 16:
-        return {"medic", kPedBoots, nullptr};
+        return {"medic", kPedSweater | kPedBoots, nullptr};
     case 17:
-        return {"mugger", kPedJacket | kPedBoots, nullptr};
+        // The mugger: the hooded sweatshirt (turn 977).
+        return {"mugger", kPedHoodie | kPedBoots, nullptr};
+    case 18:
+        // The plain street dummies take the knit sweater and the hoodie (turn 977), so the street is not one shirt.
+        return {"blue dummy", kPedSweater, nullptr};
+    case 19:
+        return {"light blue dummy", kPedHoodie | kPedBoots, nullptr};
     case 20:
         return {"tshirt and shorts dummy", kPedShortSleeves, nullptr};
     case 21:
@@ -335,7 +349,28 @@ inline Look Of(int blockBase, int remap)
     case 22:
         return {"prison uniform", kPedBoots, kPrisonColours};
     default:
-        return {"", 0u, nullptr};
+        break;
     }
+    if (remap >= 31 && remap <= 51)
+    {
+        // The ordinary street pedestrians' own palettes (Char_Pool.cpp: a dummy spawn draws remap 0..24, and the
+        // values from 4 up are shifted by +27, so the palettes that walk the street are 31..51). Turn 977 turns the
+        // second outfit over them: hoodie, sweater, bomber, overshirt, coat in turn, in the sprite's own colours
+        // (the outerwear slot is the shirt darkened — frame3d.cpp SamplePedColours).
+        switch ((remap - 31) % 5)
+        {
+        case 0:
+            return {"street hoodie", kPedHoodie, nullptr};
+        case 1:
+            return {"street sweater", kPedSweater, nullptr};
+        case 2:
+            return {"street bomber", kPedBomber | kPedBoots, nullptr};
+        case 3:
+            return {"street overshirt", kPedOvershirt, nullptr};
+        default:
+            return {"street coat", kPedCoat | kPedBoots, nullptr};
+        }
+    }
+    return {"", 0u, nullptr};
 }
 } // namespace PortPedLooks

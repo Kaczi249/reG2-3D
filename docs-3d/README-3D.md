@@ -1756,14 +1756,21 @@ deforming body) and is not shipped; the GLBs are `build_ped.py`'s layered body:
 
 | material (layer) | outfit bit | colour slot |
 | --- | --- | --- |
-| `ped_sleeve_long` / `ped_sleeve_short` / `ped_skin_arm` | no `kPedShortSleeves`+`kPedBareArms`+`kPedJacket`+`kPedRolledSleeves` / `kPedShortSleeves` / always | `sleeve` / `sleeve` / `skin` |
+| `ped_sleeve_long` / `ped_sleeve_short` / `ped_skin_arm` | no `kPedShortSleeves`+`kPedBareArms`+a top (`kPedJacket`, `kPedHoodie`, `kPedSweater`, `kPedBomber`, `kPedCoat`, `kPedOvershirt`)+`kPedRolledSleeves` / `kPedShortSleeves` / always | `sleeve` / `sleeve` / `skin` |
 | `ped_sleeve_jacket` | `kPedJacket`, hidden by `kPedRolledSleeves` | `vest` (outerwear) |
 | `ped_sleeve_rolled` | `kPedRolledSleeves` (jacket sleeves rolled below the elbow, forearms bare) | `vest` (outerwear) |
 | `ped_jacket` | `kPedJacket` (shell + collar + lapels + back yoke, turn 728) | `vest` (outerwear) |
 | `ped_zip` | `kPedJacket` (front zip, pull, chest zip pocket) | `gear` |
+| `ped_hoodie`, `ped_sleeve_hoodie` | `kPedHoodie` (turn 977: the closed pullover — hem over the hips with a ribbed band, kangaroo pocket on the belly, the hood lying down the upper back, two drawstrings, ribbed crew neck, ribbed cuffs) | `vest` (outerwear) |
+| `ped_sweater`, `ped_sleeve_sweater` | `kPedSweater` (turn 977: the knit pullover — tall ribbed hem and cuffs, thick ribbed crew neck, a raised cable band down the chest, no hood, no pocket) | `vest` (outerwear) |
+| `ped_bomber`, `ped_sleeve_bomber` | `kPedBomber` (turn 977: the hip-length bomber — ribbed waistband and cuffs, zip closed to the chest and open in a V at the throat, ribbed stand collar) | `vest` (outerwear) |
+| `ped_bomber_zip` | `kPedBomber` (turn 977: the bomber's own zip, pull, left-chest zip pocket and two slanted welt pockets) | `gear` |
+| `ped_coat`, `ped_sleeve_coat` | `kPedCoat` (turn 977: the long coat — torso shell closed to the hips, a skirt to just above the knee weighted from the torso chain to the thighs, belt, wide turned collar, lapel strips, raised button placket, welt pockets) | `vest` (outerwear) |
+| `ped_coat_trim` | `kPedCoat` (turn 977: the coat's three buttons and its buckle) | fixed: the file's brass (no slot, like `ped_buckle`) |
+| `ped_overshirt`, `ped_sleeve_overshirt` | `kPedOvershirt` (turn 977: the open shirt over the tee — front open all the way down in a gap that widens to the neck, pointed collar, two flap chest pockets, back yoke, buttoned cuffs) | `vest` (outerwear) |
 | `ped_vest`, `ped_vest_strap`, `ped_vest_pouch` | `kPedVest` | `vest` (outerwear) |
-| `ped_collar`, `ped_placket`, `ped_button` | no `kPedShortSleeves`+`kPedBareArms`+`kPedJacket` (a button shirt's collar, placket and buttons) | `shirt` / `shirt` / `gear` |
-| `ped_collar_crew` | any of `kPedShortSleeves`, `kPedBareArms`, `kPedJacket` (the T-shirt's crew neck) | `shirt` |
+| `ped_collar`, `ped_placket`, `ped_button` | no `kPedShortSleeves`+`kPedBareArms`+a top (`kPedJacket`, `kPedHoodie`, `kPedSweater`, `kPedBomber`, `kPedCoat`, `kPedOvershirt`) (a button shirt's collar, placket and buttons) | `shirt` / `shirt` / `gear` |
+| `ped_collar_crew` | any of `kPedShortSleeves`, `kPedBareArms`, `kPedJacket`, `kPedHoodie`, `kPedSweater`, `kPedBomber`, `kPedCoat`, `kPedOvershirt` (the T-shirt's crew neck) | `shirt` |
 | `ped_watch`, `ped_watch_face` | `kPedWatch` (left wrist) | fixed (`gear` strap / steel dial) |
 | `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves` | `ped_belt` always; the rest `kPedDutyBelt` / `kPedGloves` (rear pouches, pistol grip and lower thigh strap, turn 728) | `gear` (new) |
 | `ped_shoes_low` / `ped_shoes_boot` | no `kPedBoots` / `kPedBoots` (boot laces are in `ped_shoes_boot`) | `shoes` |
@@ -1802,16 +1809,21 @@ green/red/yellow
 police (looks 1..3) = duty belt, boots, vest, helmet on the sampled sprite palette (no pads, no star; their goggles
 come out the gear's dark and the vest stripes tone-on-tone), army (4) = `kArmyColours` from ConceptArts-GTA2-Military
 (turn 964: olive uniform and helmet, pale blue-white goggle lens, dark gloves, darker skin), "short sleeve" looks =
-short sleeve (with the crew neck and without the placket/buttons), mugger (17) = `kPedJacket | kPedBoots` on the
-sampled palette, fireman (14, duty belt), medic (16) = boots on the sampled palette, and the gang and service looks
+short sleeve (with the crew neck and without the placket/buttons), mugger (17) = `kPedHoodie | kPedBoots` on the
+sampled palette (turn 977), fireman (14, duty belt), medic (16) = `kPedSweater | kPedBoots` (turn 977), elvis (12) =
+`kPedBomber | kPedBoots` (turn 977), green shorts (15) = `kPedOvershirt` (turn 977), blue dummy (18) = `kPedSweater`
+and light blue dummy (19) = `kPedHoodie | kPedBoots` (turn 977), and the gang and service looks
 of the concept artwork (turn 964, the Gangs sheet + the character sheets, palettes in `ped_looks.hpp`): **redneck**
-(5, 6) = `kPedJacket | kPedBoots` with the open green plaid shirt over the orange (5) / yellow-orange (6) tee, blue
+(5, 6) = `kPedOvershirt | kPedBoots` (turn 977: the open overshirt layer) with the open green plaid shirt over the
+orange (5) / yellow-orange (6) tee, blue
 jeans, brown boots and the ginger / blond hair (`kRedneckColours` / `kRedneckBlondColours`); **yellow scientist** (7)
 = `kPedJacket | kPedBoots | kPedGloves`, gold coverall over the black undersuit, red-brown hair, black gloves and
 rubber boots (`kScientistColours`); **zaibatsu** (8) = `kPedJacket | kPedBoots`, the black suit and off-white shirt
-(`kZaibatsuColours`); **kristna** (9, Hare Krishna) = `kPedJacket | kPedBoots`, the saffron coat over the brown inner
-shirt (`kKrishnaColours`); **russian** (10) = `kPedJacket | kPedBoots`, the red jacket and white shirt, brown trousers
-(`kRussianColours`); **loony** (11) = `kPedJacket | kPedBoots`, the green hoodie and jeans (`kLoonyColours`);
+(`kZaibatsuColours`); **kristna** (9, Hare Krishna) = `kPedCoat | kPedBoots` (turn 977: the long coat), the saffron coat over the brown inner
+shirt (`kKrishnaColours`); **russian** (10) = `kPedBomber | kPedBoots` (turn 977), the red bomber over the white shirt,
+brown trousers
+(`kRussianColours`); **loony** (11) = `kPedHoodie | kPedBoots` (turn 977: the hooded sweatshirt), the green hoodie and
+jeans (`kLoonyColours`);
 **yakuza** (13) = `kPedJacket | kPedBoots`, the dark blue suit and white shirt (`kYakuzaColours`); **prison uniform**
 (22) = `kPedBoots`, the orange jumpsuit (`kPrisonColours`). The **NEKKID cheat** (`Source/Char_Pool.cpp`: dummy peds spawn with
 `ped_remap_naked_dummy` 26) is the mannequin look: `Of(block, 26)` = `kPedMannequin`, which draws `ped_mannequin` — the
@@ -1820,7 +1832,36 @@ geometry — torso, slimmed hips without the trouser waistband rim, legs without
 with an armpit web joining them to the torso, hands, neck, cranium, ears, face shape 0 with its nose, eyeballs, irises,
 brows, lips (its own `ped_mannequin_eye/iris/brow/lip` shades) and built-in bare feet with toes — and hides every other
 ped part.
-`REG2_3D_TESTPED=26` previews it on the test stand. Colours of the other looks are sampled by `ReadPedLook` from frame
+`REG2_3D_TESTPED=26` previews it on the test stand.
+
+**The second outfit (turn 977).** Five more garments on the leather jacket's pattern, each its own shell
+(`garment_shell`) with its own sleeves (`garment_sleeve`, the same deltoid cap and tube to the wrist as the long
+sleeve) and its own trim, one outfit bit each (`kPedHoodie`, `kPedSweater`, `kPedBomber`, `kPedCoat`,
+`kPedOvershirt`): the **hooded sweatshirt** (`ped_hoodie`), a closed pullover whose hem hangs over the hips with a
+ribbed band, a kangaroo pocket (`front_patch`) on the belly, the hood lying down the upper back as a raised saddle
+(`back_patch`), two drawstrings from the neckline and a ribbed crew neck; the **knit sweater** (`ped_sweater`), the
+same pullover without hood and pocket, a taller ribbed hem, a thick ribbed crew neck and a cable band down the chest;
+the **bomber jacket** (`ped_bomber`), hip length, a ribbed waistband and cuffs (the sleeve swells and is gathered in
+before the cuff), a zip closed to the chest and open in a V at the throat, a ribbed stand collar, a left-chest zip
+pocket and two slanted welt pockets (`ped_bomber_zip`); the **long coat** (`ped_coat`), closed to the hips with a
+skirt to just above the knee (`coat_bone`: the torso chain above the hips, then the thigh on each point's own side —
+half and half on the centre line — blending in over 70 mm and reaching 0.78, so it swings with the legs instead of
+being walked through at the knee), a belt with a brass buckle, a wide turned collar, slanted lapel strips, a raised
+button placket and two welt pockets on the skirt, its buttons and buckle in `ped_coat_trim` (no colour slot: brass);
+and the **open overshirt** (`ped_overshirt`), an unbuttoned shirt over the tee — the front open all the way down (a
+gap that widens from 3.6 mm to 21 mm at the neck), a pointed collar, two flap chest pockets and the back yoke, the tee
+showing in the opening. The loose garments take `loose_section`: the shirt's own section above the chest and the
+trousers' below the hips, and between the two the wider of the body's section and the straight line between them — a
+sweatshirt or a coat drapes from chest to hips instead of being pinched in at the shirt's narrow waist (which read as
+a peplum and let the belt buckle show through at 0.041 m forward). Look assignments: rednecks 5/6 = overshirt,
+kristna 9 = coat, russian 10 = bomber, loony 11 = hoodie, elvis 12 = bomber, green shorts 15 = overshirt, medic 16 =
+sweater, mugger 17 = hoodie, blue dummy 18 = sweater, light blue dummy 19 = hoodie | boots, and the ordinary street
+palettes — `Char_Pool.cpp` gives a dummy spawn remap 0..24 with the values from 4 up shifted by +27, so the street's
+palettes are 31..51 — turn over the five garments in order (`(remap - 31) % 5`: hoodie, sweater, bomber, overshirt,
+coat; the bomber and the coat with boots) in the sprite's own colours (outerwear slot = the shirt × 0.45). The cloth
+outerwear takes the cloth detail tile (the leather grain stays for the leather jacket and the bomber). Ped GLB 63 986
+→ **72 890 tris**, 111 → 123 materials. In-game preview: `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=158` and
+`env REG2_3D_TESTPED 9` (or 11 / 10 / 5 / 16 / 31..35) on the running game's API ("env" sets any switch at runtime). Colours of the other looks are sampled by `ReadPedLook` from frame
 0 of the sprite **of its own block** (not sprite 0 of the type); when the sleeve band is pure skin, the sleeve gets
 the skin colour (`kPedBareArms`). The eleven colour slots are shirt, pants, skin, hair, shoes, sleeve, vest, gear,
 helmet, goggles, trim (`Instance::mColours[11][3]`); the last five are derived from the six sampled ones unless the

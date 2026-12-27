@@ -65,7 +65,13 @@ WATCH = 1 << 10
 MANNEQUIN = 1 << 11    # the store dummy (the NEKKID cheat's look): hides every other ped part
 VEST_BADGE = 1 << 12   # the SWAT chest star (the sketch-SWAT2 star on the vest)
 PADS = 1 << 13         # the hi-vis vest's shoulder pads
-TEE = SHORT_SLEEVES | BARE_ARMS | JACKET
+HOODIE = 1 << 14       # the hooded sweatshirt: shell, hood down the back, kangaroo pocket, ribbed hem and cuffs
+SWEATER = 1 << 15      # the knit sweater: closed pullover, ribbed hem, cuffs and crew neck
+BOMBER = 1 << 16       # the bomber jacket: ribbed waistband and cuffs, zip, stand collar, welt pockets
+COAT = 1 << 17         # the long coat: closed to the hips, a skirt to the knee, belt, lapels, buttons
+OVERSHIRT = 1 << 18    # the open overshirt over the tee: open front, shirt collar, flap chest pockets
+OUTER = JACKET | HOODIE | SWEATER | BOMBER | COAT | OVERSHIRT
+TEE = SHORT_SLEEVES | BARE_ARMS | OUTER
 # Not an outfit bit in the game: the cigarette is drawn while Instance::mSmoke is on (models3d_draw.cpp PedWears),
 # and a strip of a smoking body passes it here the same way (a bit above the outfit's own).
 SMOKING = 1 << 16
@@ -91,15 +97,24 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         if int(name[-1]) != face:
             return False
     if "ped_sleeve_long" in name:
-        return (outfit & (SHORT_SLEEVES | BARE_ARMS | JACKET | ROLLED_SLEEVES)) == 0
+        return (outfit & (SHORT_SLEEVES | BARE_ARMS | OUTER | ROLLED_SLEEVES)) == 0
     if "ped_sleeve_short" in name:
         return (outfit & SHORT_SLEEVES) != 0
     if "ped_sleeve_jacket" in name:
         return (outfit & JACKET) != 0 and (outfit & ROLLED_SLEEVES) == 0
     if "ped_sleeve_rolled" in name:
         return (outfit & ROLLED_SLEEVES) != 0
+    for _sleeve, _bit in (("ped_sleeve_hoodie", HOODIE), ("ped_sleeve_sweater", SWEATER),
+                          ("ped_sleeve_bomber", BOMBER), ("ped_sleeve_coat", COAT),
+                          ("ped_sleeve_overshirt", OVERSHIRT)):
+        if _sleeve in name:
+            return (outfit & _bit) != 0
     if "ped_jacket" in name:
         return (outfit & JACKET) != 0
+    for _garment, _bit in (("ped_hoodie", HOODIE), ("ped_sweater", SWEATER), ("ped_bomber", BOMBER),
+                           ("ped_coat", COAT), ("ped_overshirt", OVERSHIRT)):
+        if _garment in name:
+            return (outfit & _bit) != 0
     if "ped_zip" in name:
         return (outfit & JACKET) != 0
     if "ped_placket" in name or "ped_button" in name:

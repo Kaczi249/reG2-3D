@@ -1112,6 +1112,23 @@ int PedSlot(const char* pName)
     {
         return 6;
     }
+    // Turn 977: the second outfit's garments are the outerwear slot too — one colour for the whole garment — but
+    // the bomber's zip and its pocket welts are the gear slot (7, the zip's own dark metal) and the coat's buttons
+    // and buckle have no slot at all, keeping the model's brass the way the belt's buckle does.
+    if (strstr(pName, "ped_bomber_zip") != nullptr)
+    {
+        return 7;
+    }
+    if (strstr(pName, "ped_coat_trim") != nullptr)
+    {
+        return -1;
+    }
+    if (strstr(pName, "ped_hoodie") != nullptr || strstr(pName, "ped_sweater") != nullptr ||
+        strstr(pName, "ped_bomber") != nullptr || strstr(pName, "ped_coat") != nullptr ||
+        strstr(pName, "ped_overshirt") != nullptr)
+    {
+        return 6;
+    }
     // The shirt's collar, crew neck and placket (and its buttons, below) are the shirt's own colour.
     if (strstr(pName, "ped_collar") != nullptr || strstr(pName, "ped_placket") != nullptr)
     {
@@ -1483,7 +1500,10 @@ static PedPart PedPartOf(const char* pName)
         part.mFace = pName[n - 1] - '0';
     }
     // The layers: without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
-    const unsigned int tee = kPedShortSleeves | kPedBareArms | kPedJacket;
+    // Turn 977: every outer garment is a "top" the way the jacket is — it hides the shirt's placket and collar and
+    // shows the crew neck (the tee's own or the garment's own neck band).
+    const unsigned int outer = kPedJacket | kPedHoodie | kPedSweater | kPedBomber | kPedCoat | kPedOvershirt;
+    const unsigned int tee = kPedShortSleeves | kPedBareArms | outer;
     if (has("ped_mannequin"))
     {
         // The store dummy of the NEKKID cheat's look: its own smooth body, drawn alone (every other ped part hides
@@ -1517,6 +1537,28 @@ static PedPart PedPartOf(const char* pName)
     else if (has("ped_sleeve_rolled"))
     {
         part.mNeeds = kPedRolledSleeves;
+    }
+    else if (has("ped_sleeve_hoodie") || has("ped_hoodie"))
+    {
+        part.mNeeds = kPedHoodie;
+    }
+    else if (has("ped_sleeve_sweater") || has("ped_sweater"))
+    {
+        part.mNeeds = kPedSweater;
+    }
+    else if (has("ped_sleeve_bomber") || has("ped_bomber"))
+    {
+        // the bomber's own zip, pull and welt pockets (ped_bomber_zip) carry the word too
+        part.mNeeds = kPedBomber;
+    }
+    else if (has("ped_sleeve_coat") || has("ped_coat"))
+    {
+        // and the coat's own buttons and buckle (ped_coat_trim)
+        part.mNeeds = kPedCoat;
+    }
+    else if (has("ped_sleeve_overshirt") || has("ped_overshirt"))
+    {
+        part.mNeeds = kPedOvershirt;
     }
     else if (has("ped_jacket"))
     {
@@ -11529,6 +11571,19 @@ void Draw(const GLFuncs& gl)
                     {
                         tile = kPedDetailLeather;
                         cloth = 1.0f;
+                        // Turn 977: the cloth outerwear (the hoodie, the sweater, the long coat, the overshirt) takes
+                        // the weave tile; the leather jacket and the bomber keep the grain.
+                        const char* pMatName =
+                            range.mMaterial >= 0 &&
+                                    static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size()
+                                ? pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName
+                                : nullptr;
+                        if (slot == 6 && pMatName != nullptr &&
+                            (strstr(pMatName, "ped_hoodie") != nullptr || strstr(pMatName, "ped_sweater") != nullptr ||
+                             strstr(pMatName, "ped_coat") != nullptr || strstr(pMatName, "ped_overshirt") != nullptr))
+                        {
+                            tile = kPedDetailCloth;
+                        }
                     }
                     else if (slot == 4)
                     {

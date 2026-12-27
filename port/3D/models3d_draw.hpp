@@ -36,6 +36,15 @@ enum PedOutfitBits
     // The shoulder pad of the hi-vis vest (the amber pad over each upper arm in the Sketch-Sheet cop and the SWAT2
     // art, turn 961): drawn only by the looks that set the bit (build_ped.py ped_vest_pad).
     kPedPads = 1u << 13,
+    // Turn 977: the second outfit on the same body — each garment its own shell, its own sleeves and its own trim
+    // (build_ped.py: ped_hoodie, ped_sweater, ped_bomber, ped_coat, ped_overshirt and their ped_sleeve_*). A top
+    // (kPedJacket and these five) covers the shirt's placket and collar and shows the crew neck instead, like the
+    // tee does.
+    kPedHoodie = 1u << 14,     // the hooded sweatshirt: closed shell, hood down the back, kangaroo pocket, ribbed hem
+    kPedSweater = 1u << 15,    // the knit sweater: closed shell, ribbed hem and cuffs, cable chest panel
+    kPedBomber = 1u << 16,     // the bomber jacket: ribbed waistband and cuffs, zip, stand collar, welt pockets
+    kPedCoat = 1u << 17,       // the long coat: closed to the hips, a skirt to the knee, belt, lapels, buttons
+    kPedOvershirt = 1u << 18,  // the open overshirt worn over the tee: open front, shirt collar, flap chest pockets
     // The colours are the look's own (the player: the official render) and not the sprite's sample: the shader
     // keeps them as they are instead of pulling them towards grey the way a sprite's poster colours are.
     kPedAuthoredColours = 1u << 31,

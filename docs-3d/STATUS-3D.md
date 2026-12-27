@@ -3838,3 +3838,59 @@ shoulder turned on one ring.
 **Measured.** Ped GLB 63 506 → **63 986 tris** (+480: 2 rings × 10 sides × 2 arms × 5 arm lofts + the mannequin
 copy), 111 materials, 47 joints; shoulder top ring 1.8 → 6.4 mm radius, cap z half at the top 0.0017 → 0.0059;
 hidden game 151 models / 1 071 868 tris / 0 failed.
+
+## Turn 977 — five more garments: hoodie, sweater, bomber, long coat, open overshirt
+
+- **Date:** 2026-12-27
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `port/3D/models3d_draw.hpp`,
+  `port/3D/models3d_draw.cpp`, `port/3D/ped_looks.hpp`, `assets/models/peds/ped_000.glb`,
+  `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `docs-3d/README-3D.md`,
+  `docs-3d/STATUS-3D.md`
+- **Verified:** ped GLB builds 0/1/2: **72 890 tris** (63 986), 123 materials (111), 47 joints; hidden game with the
+  ped test stand (`REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=158`, env `REG2_3D_TESTPED` cycled 9/11/10/5/16/31..35):
+  `[testped] remap 9 kristna: outfit 0x80020020` (coat | boots | authored), 11 loony `0x80004020` (hoodie),
+  10 russian `0x80010020` (bomber), 5 redneck `0x80040020` (overshirt), 16 medic `0x8020` (sweater), 31..35
+  `street hoodie/sweater/bomber/overshirt/coat` (`0x4000`, `0x8000`, `0x10020`, `0x40000`, `0x20020`); street log
+  shows the 31..51 palettes taking the rotation; `154 models, 1408674 triangles, 0 failed`; previews: each garment
+  rest/walk/run/punch, the coat across 5 walk/run phases (skirt follows the legs, no poke-through), hero and cop
+  looks unchanged
+
+**Problem.** The user: "wymodeluj mi więcej bluz i kurtek" — the body carried one outer garment, the leather jacket
+(plus the tactical vest), and nearly every pedestrian wore it (the gang looks were all `kPedJacket` with different
+palettes) while the plain street peds had a button shirt; the concept-art looks (the Loonies' hoodie, the Russian's
+bomber, the Hare Krishnas' long coat, the Rednecks' open plaid shirt) had no garment of their own.
+
+**Fix.** `tools/models/blender/build_ped.py`:
+- Five new garment layers — `ped_hoodie` / `ped_sweater` / `ped_bomber` / `ped_coat` / `ped_overshirt` with their
+  `ped_sleeve_*` and two trim materials (`ped_bomber_zip`, `ped_coat_trim`) — built from the generalised
+  `garment_shell(rows, material, sides, neck_rows, bone)` (the leather jacket's `jacket_shell`; gap 0 = a closed
+  loop), `garment_section`/`garment_front` (the shirt above its hem, the trousers' own outline below it),
+  `loose_section`/`loose_front` (a drape from chest to hips for the loose garments: the shirt's narrow waist pinched
+  the shell into a peplum and let the belt buckle through), `front_patch` / `back_patch` (raised panels — pockets,
+  placket, lapels, the hood on the back), `garment_sleeve` (the deltoid cap + tube + cuff band in the garment's
+  colour) and `coat_bone` (the coat skirt's weights: torso chain above the hips, then the thigh on each point's side,
+  0.78 at the hem).
+- Hoodie: hem over the hips (pelvis − 0.014) with a ribbed band, kangaroo pocket, hood lying down the back, two
+  drawstrings, ribbed crew neck. Sweater: taller ribbed hem, thick crew neck, cable chest band. Bomber: hip-length,
+  ribbed waistband and cuffs, zip closed to the chest and open in a V, ribbed stand collar, chest zip pocket and two
+  slanted welts. Coat: closed torso shell from the hips up, skirt to knee + 0.012 (18 sides, A-line +8 mm at the hem,
+  bevelled edge), belt + brass buckle, wide collar, lapel strips, button placket and three buttons, two welt pockets.
+  Overshirt: front open all the way (gap 3.6 mm at the hem → 21 mm at the neck), pointed collar and points, two flap
+  chest pockets, back yoke.
+- `port/3D/models3d_draw.hpp`: bits `kPedHoodie` 1<<14, `kPedSweater` 1<<15, `kPedBomber` 1<<16, `kPedCoat` 1<<17,
+  `kPedOvershirt` 1<<18. `models3d_draw.cpp`: `PedPartOf` — one rule per garment covering its sleeves and trim
+  (substring match), the "top" set `tee` (`kPedShortSleeves | kPedBareArms | kPedJacket | the five`) hiding the
+  shirt's collar/placket/buttons, showing the crew neck, and `ped_sleeve_long` hidden under any of them; `PedSlot` —
+  the new garments are slot 6 (outerwear), `ped_bomber_zip` slot 7 (gear), `ped_coat_trim` −1 (the file's brass);
+  the cloth outerwear takes the cloth detail tile instead of the leather grain. `ped_looks.hpp`: rednecks → overshirt,
+  kristna → coat, russian → bomber, loony → hoodie, elvis → bomber, green shorts → overshirt, medic → sweater,
+  mugger → hoodie, blue dummy → sweater, light blue dummy → hoodie | boots, and the street palettes 31..51 rotate the
+  five garments in the sprite's own colours. `pedpose.py` mirrors the bits and the layer rules.
+
+**Measured.** Ped GLB 63 986 → **72 890 tris**, 111 → 123 materials, 47 joints (all three builds); the new garments
+add 8.9 k tris across the five layers (all carried in every file, one drawn per look). Look log: 31..51 take the
+rotation, the named looks the new bits; in-game test stand renders all nine looks (saffron coat with collar, belt and
+buttons, green hoodie, red bomber with zip and welts, green overshirt over the orange tee, teal sweater,
+maroon/brown/olive/purple/magenta street garments); hidden game `0 failed`; the coat's skirt follows the thighs in
+all five walk/run phases with no leg showing through; the hero (leather jacket) and cop looks are unchanged.
