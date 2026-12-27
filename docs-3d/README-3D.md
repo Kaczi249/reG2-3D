@@ -7081,7 +7081,7 @@ weapons keeping their relative sizes — with the ammo under each picture (`K.F.
 truck's two), the pointed piece lighter and a little larger with a yellow edge. The hub names the pointed weapon.
 
 - **Control**: a new binding **WEAPON WHEEL** in the CONTROLS page's KEYBINDINGS table (control 16; keyboard **T**,
-  pad **d-pad up** by default since turn 911). While the wheel is **on** (WEAPON WHEEL, `port_weapon_wheel`, default
+  pad **LB** by default since turn 997 — d-pad up from turn 911 to 996). While the wheel is **on** (WEAPON WHEEL, `port_weapon_wheel`, default
   on) the button opens it at once (held); the wheel also still works when the player binds it to the PREVIOUS WEAPON
   button, the old default where a hold past 250 ms opened it and a shorter tap was one PREVIOUS WEAPON press (the
   pad layer holds the control's key back and the wheel presses it for a single logic step). Switched off, a shared
@@ -7191,20 +7191,20 @@ of its schemes.
   at hand from SDL's gamepad type, `port_PadKind()` in `compat/src/pad.cpp`, Xbox with no pad), then BACK. PAD PICTURE
   also chooses the button symbols: PLAYSTATION draws the PlayStation cells in the prompts (the KEYBINDINGS GAMEPAD
   column and the hints, `prompts.cpp`'s `PadCells`), XBOX and NINTENDO the Xbox letters.
-- **The modern default pad map (turn 911, `kDefaultPad` in `compat/src/pad.cpp`)**: the left stick moves (and in a
-  car it **only steers** — turn 923: the triggers are the pedals alone, the stick's up and down no longer
-  accelerate or brake); the d-pad carries no movement: up **WEAPON WHEEL** (hold),
-  down **CAMERA VIEW**, left / right **PREVIOUS / NEXT WEAPON** on foot and the radio's **PREVIOUS / NEXT STATION** in
-  a car (NEXT STATION held is the RADIO DIAL); **RT** ATTACK / GAS, **LT** AIM / BRAKE, **A** SPRINT, **B** HORN OR
-  TAUNT (PUNCH shares it on foot), **X** JUMP OR BRAKE, **Y** ENTER OR EXIT, **RB** LOOK AROUND, **BACK** SCORES,
-  **START** MENU, **R3** LOOK FURTHER, **L3** free. The pad's keyboard-side defaults are unchanged.
-- **ON FOOT**: LT AIM, RT ATTACK, LB —, RB LOOK AROUND, A SPRINT, B TAUNT (or PUNCH), X JUMP, Y ENTER OR EXIT, the
-  d-pad up WEAPON WHEEL / down CAMERA VIEW / left PREVIOUS WEAPON / right NEXT WEAPON, BACK SCORES, START MENU, R3
-  LOOK FURTHER, the left stick MOVE, the right stick AIM with TWIN STICK and CAMERA otherwise; L3 and LB carry no
-  default control.
-- **IN A CAR**: RT GAS, LT BRAKE, the left stick STEER — **only** steering since turn 923 (its up / down used to
-  be a spare pedal as the movement controls; a d-pad direction the player rebinds to forward / back still drives,
-  and the analog driving follows the triggers alone), A HANDBRAKE, B HORN, Y EXIT, the d-pad up WEAPON WHEEL / down
+- **The modern default pad map (turn 911, `kDefaultPad` in `compat/src/pad.cpp`; turn 997 moved WEAPON WHEEL to
+  LB)**: the left stick moves (and in a car it **only steers** — turn 923: the triggers are the pedals alone, the
+  stick's up and down no longer accelerate or brake); the d-pad carries no movement: down **CAMERA VIEW**, left /
+  right **PREVIOUS / NEXT WEAPON** on foot and the radio's **PREVIOUS / NEXT STATION** in a car (NEXT STATION held
+  is the RADIO DIAL); **RT** ATTACK / GAS, **LT** AIM / BRAKE, **LB** WEAPON WHEEL (hold), **A** SPRINT, **B** HORN
+  OR TAUNT (PUNCH shares it on foot), **X** JUMP OR BRAKE, **Y** ENTER OR EXIT, **RB** LOOK AROUND, **BACK** SCORES,
+  **START** MENU, **R3** LOOK FURTHER, **L3** and the d-pad up free. The pad's keyboard-side defaults are unchanged.
+- **ON FOOT**: LT AIM, RT ATTACK, LB WEAPON WHEEL, RB LOOK AROUND, A SPRINT, B TAUNT (or PUNCH), X JUMP, Y ENTER OR
+  EXIT, the d-pad down CAMERA VIEW / left PREVIOUS WEAPON / right NEXT WEAPON, BACK SCORES, START MENU, R3 LOOK
+  FURTHER, the left stick MOVE, the right stick AIM with TWIN STICK and CAMERA otherwise; L3 and the d-pad up carry
+  no default control.
+- **IN A CAR**: RT GAS, LT BRAKE, LB WEAPON WHEEL, the left stick STEER — **only** steering since turn 923 (its up /
+  down used to be a spare pedal as the movement controls; a d-pad direction the player rebinds to forward / back
+  still drives, and the analog driving follows the triggers alone), A HANDBRAKE, B HORN, Y EXIT, the d-pad down
   CAMERA VIEW / left PREVIOUS STATION / right RADIO DIAL (NEXT STATION with the dial option off), the right stick
   CAMERA, RB roof-gun fire while aiming, BACK SCORES, START MENU, R3 LOOK FURTHER; SPRINT, PUNCH, the weapons and
   LOOK AROUND are not in a car.
@@ -7447,7 +7447,10 @@ tab's root):
 - **DISPLAY** (`kDisplaySettings`): **SCREEN** and **HUD** only (its old VIEW group moved to CAMERA, BRIGHTNESS to
   GRAPHICS IMAGE); Android's **TOUCH SCREEN** group stays. Its **MINIMAP** group is the subpage **MINIMAP** (turn 993:
   MINIMAP, MINIMAP SIZE, MINIMAP ZOOM, MINIMAP STYLE, MINIMAP ONLY; SDL builds only).
-- **SOUND**, **CONTROLS** (its options; subpage **KEYBINDINGS** as in turn 456) unchanged.
+- **SOUND** unchanged; **CONTROLS** is the category list (turn 997): **GENERAL** (`kGeneralSettings`: CONTROLS,
+  MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD
+  ZONE, STEER CURVE, PEDAL CURVE), **AIMING** (turn 993), **GAMEPAD LAYOUT** and **KEYBINDINGS** (turn 456), then
+  BACK set apart.
 
 **Merged options.** `SHADERS` became **MODERN LIGHTING** and now also switches the per-pixel pass the old PIXEL
 LIGHTING option turned on (`ApplyRenderOptions` gives its value to `port_SetRenderOptions` too); the PIXEL LIGHTING row
@@ -7470,6 +7473,14 @@ set apart by a gap where a group ends (`kGapStep - kLineStep` = 8 units): CONTRO
 DISPLAY 292 at 16, GAME 304 at 13, AIMING 200, MINIMAP 136. `SettingsPage(…, linksFirst)` puts the GAME page's
 PLAYER and WORLD links at the top and sets BACK apart from the last group.
 
+**Turn 997 — CONTROLS is a category list.** The user: "zrób mi porządek w opcjach sterowania, tam jest za dużo opcji
+na raz na ekranie, chcę pochować to w kategorie". The CONTROLS page listed 10 settings in two groups at once; now it
+opens with the rows **GENERAL**, **PAD**, **AIMING**, **GAMEPAD LAYOUT**, **KEYBINDINGS** and BACK (5 rows plus BACK,
+set apart). `kGeneralPage` holds CONTROLS, MOUSE AIM, STRAFE ANIMATION and PUNCH; `kPadPage` holds VIBRATION,
+DUALSENSE, ANALOGUE FEEL, STEER DEAD ZONE, STEER CURVE and PEDAL CURVE. Both are subpages of CONTROLS (`ParentPage`,
+`Back()`, title `GENERAL` = `r2_583`; `PAD` already has `r2_552`). The new `kGeneralSettings` / `kPadSettings`
+tables live in `port/src/settings.cpp` (SDL only; the DirectX build has no pad options).
+
 **Turn 485:** the GRAPHICS page's rows were the rendering proper (PRESET, RENDERER, LIGHTING, IMAGE), while WORLD's
 time of day and weather change how the game world behaves (the clock, the cycle's length and start, the fog), not
 how it is drawn — so `kWorldPage` moved to GAME (`SettingsPage(kGameSettings, ..., kPlayerPage, kWorldPage)`,
@@ -7483,9 +7494,8 @@ The CONTROLS page had the key/pad binding table and the control options in one l
 own **KEYBINDINGS** page (`kKeyBindingsPage` in `port/src/menu.cpp`, title `r2_395`), opened from a `KEYBINDINGS`
 row at the bottom of CONTROLS (below the control options, set apart by a gap):
 
-- **CONTROLS** keeps the option switches only — CONTROLS (CLASSIC / TWIN STICK), MOUSE AIM, AIM CAMERA, CHASE
-  CAMERA, STRAFE ANIMATION, CROSSHAIR, VIBRATION — laid out as a plain settings page (no binding columns), then
-  KEYBINDINGS and BACK.
+- **CONTROLS** is the category list now (turn 997): GENERAL and PAD (the option switches), AIMING (turn 993),
+  GAMEPAD LAYOUT (turn 527) and KEYBINDINGS, then BACK set apart.
 - **KEYBINDINGS** holds the 16 binding rows (FORWARD … SPRINT, WEAPON WHEEL, SCORES) in the three columns KEYBOARD / ALTERNATE /
   GAMEPAD, DEFAULT KEYS and BACK, exactly as the CONTROLS page had them; it is not an entry of the OPTIONS page
   list (the pause OPTIONS tab's and the frontend's page loops skip it), and Escape / Back on it returns to

@@ -86,6 +86,13 @@ const s32 kNumAimingSettings = sizeof(kAimingSettings) / sizeof(kAimingSettings[
 // reG2-3D (turn 993): the DISPLAY page's MINIMAP subpage
 const Id kMinimapSettings[] = {kMinimap, kMinimapScale, kMinimapZoom, kMinimapSkin, kMinimapOnly};
 const s32 kNumMinimapSettings = sizeof(kMinimapSettings) / sizeof(kMinimapSettings[0]);
+// reG2-3D (turn 997): the CONTROLS page's GENERAL subpage: the scheme, MOUSE AIM, STRAFE ANIMATION and PUNCH
+const Id kGeneralSettings[] = {kControls, kMouseAim, kStrafeAnimation, kPunch};
+const s32 kNumGeneralSettings = sizeof(kGeneralSettings) / sizeof(kGeneralSettings[0]);
+// reG2-3D (turn 997): the CONTROLS page's PAD subpage: the rumble, the DualSense effects, the steering's feel and the
+// pedals' curve
+const Id kPadSettings[] = {kVibration, kDualSense, kAnalogFeel, kSteerDead, kSteerCurve, kPedalCurve};
+const s32 kNumPadSettings = sizeof(kPadSettings) / sizeof(kPadSettings[0]);
 // reG2-3D: the GRAPHICS page: PRESET, RENDERER, LIGHTING (MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS)
 // and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
 // reG2-3D (turn 695): Android renders the 3D view with OPENGL only, so the page has no RENDERER row there.
@@ -1168,6 +1175,8 @@ const Translation kTranslations[] = {
     {L"DELETE SAVE", NULL, "r2_580", {L"EFFACER LA SAUVEGARDE", L"SPIELSTAND LÖSCHEN", L"ELIMINA SALVATAGGIO", L"BORRAR PARTIDA"}},
     {L"DELETE", NULL, "r2_581", {L"EFFACER", L"LÖSCHEN", L"ELIMINA", L"BORRAR"}},
     {L"DELETE %ls?", NULL, "r2_582", {L"EFFACER %ls ?", L"%ls LÖSCHEN?", L"ELIMINA %ls?", L"¿BORRAR %ls?"}},
+    // reG2-3D (turn 997): the CONTROLS page's GENERAL subpage title
+    {L"GENERAL", NULL, "r2_583", {L"GÉNÉRAL", L"ALLGEMEIN", L"GENERALE", L"GENERAL"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 

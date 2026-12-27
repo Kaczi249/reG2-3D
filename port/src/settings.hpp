@@ -183,6 +183,11 @@ extern const s32 kNumAimingSettings;
 #if defined(GTA2_PORT_SDL)
 extern const Id kMinimapSettings[];
 extern const s32 kNumMinimapSettings;
+// reG2-3D (turn 997): the CONTROLS page's GENERAL and PAD subpages
+extern const Id kGeneralSettings[];
+extern const s32 kNumGeneralSettings;
+extern const Id kPadSettings[];
+extern const s32 kNumPadSettings;
 #endif
 extern const Id kGraphicsSettings[];
 extern const s32 kNumGraphicsSettings;

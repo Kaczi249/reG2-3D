@@ -1639,3 +1639,6 @@ APAGAR
 
 [r2_582]
 APAGAR %ls?
+
+[r2_583]
+GERAL

@@ -74,6 +74,10 @@ enum Page
     kDisplayPage,
     kSoundPage,
     kControlsPage,
+    // reG2-3D (turn 997): CONTROLS's categories — GENERAL (the scheme, the mouse and the punch) and PAD (the rumble,
+    // the DualSense effects and the analogue feel); the CONTROLS page is the list of categories now
+    kGeneralPage,
+    kPadPage,
     // reG2-3D: the subpages, opened by a row at the bottom of their parent page (Back goes back there)
     kPlayerPage,      // GAME: PLAY and BLOOD & GORE
     kWorldPage,       // GAME: TIME OF DAY and WEATHER
@@ -151,6 +155,8 @@ void Add(Item* pItems, s32& count, const Item& item)
 
 // reG2-3D: the page titles in the order of the Page enum (a subpage row shows its title too)
 const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"CAMERA", L"DISPLAY", L"SOUND", L"CONTROLS",
+                                           // reG2-3D (turn 997): CONTROLS's GENERAL and PAD categories
+                                           L"GENERAL", L"PAD",
                                            L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"GAMEPAD LAYOUT",
                                            // reG2-3D (turn 993): CONTROLS's AIMING and DISPLAY's MINIMAP subpages
                                            L"AIMING", L"MINIMAP", L"STATISTICS",
@@ -177,6 +183,9 @@ Page ParentPage(Page page)
         case kPadLayoutPage:
         // reG2-3D (turn 993): AIMING is CONTROLS's subpage
         case kAimingPage:
+        // reG2-3D (turn 997): GENERAL and PAD are CONTROLS's categories
+        case kGeneralPage:
+        case kPadPage:
             return kControlsPage;
         // reG2-3D (turn 993): MINIMAP is DISPLAY's subpage
         case kMinimapPage:
@@ -612,37 +621,38 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kQuit, 1, false});
             Add(pItems, n, Item{kBack, 1, false});
             break;
-        // reG2-3D: CONTROLS keeps the control options and opens KEYBINDINGS for the key and pad bindings
+        // reG2-3D: CONTROLS is the category list — GENERAL, PAD, AIMING, GAMEPAD LAYOUT and KEYBINDINGS
         case kControlsPage:
 #if defined(GTA2_PORT_SDL)
-            // reG2-3D (turn 806): the page in two groups — CONTROLS (the scheme, the mouse and the punch) and PAD (the
-            // rumble and the stick's feel). CHASE CAMERA stays on the CAMERA page only.
-            // reG2-3D (turn 993): the AIMING group (the crosshair, the reticle, the 3D view's aim assist and its
-            // settings, the aim camera) is the AIMING subpage now, so the page fits its card.
-            Add(pItems, n, Item{kSetting, PortSettings::kControls, false, L"CONTROLS"});
-            // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading with CLASSIC controls (P1.1)
-            Add(pItems, n, Item{kSetting, PortSettings::kMouseAim, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kStrafeAnimation, false});
-            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
-            Add(pItems, n, Item{kSetting, PortSettings::kPunch, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kVibration, false, L"PAD"});
-            // reG2-3D (turn 848): DUALSENSE, the adaptive trigger effects beside the rumble's VIBRATION switch
-            Add(pItems, n, Item{kSetting, PortSettings::kDualSense, false});
-            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the
-            // pedals' curve (compat/src/pad.cpp)
-            Add(pItems, n, Item{kSetting, PortSettings::kAnalogFeel, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kSteerDead, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kSteerCurve, false});
-            Add(pItems, n, Item{kSetting, PortSettings::kPedalCurve, false});
+            // reG2-3D (turn 997): the scheme, the mouse and the punch
+            Add(pItems, n, Item{kGoTo, kGeneralPage, false});
+            // reG2-3D (turn 997): the rumble, the DualSense effects, the analogue feel, the steering and the pedals
+            Add(pItems, n, Item{kGoTo, kPadPage, false});
 #endif
             // reG2-3D (turn 993): AIMING, the crosshair, the reticle, the aim assist and the 3D shots
-            Add(pItems, n, Item{kGoTo, kAimingPage, true});
+            Add(pItems, n, Item{kGoTo, kAimingPage, false});
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT, the pad's picture and its labels
             Add(pItems, n, Item{kGoTo, kPadLayoutPage, false});
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kGoTo, kKeyBindingsPage, false});
-            Add(pItems, n, Item{kBack, 0, false});
+            Add(pItems, n, Item{kBack, 0, true});
             break;
+        // reG2-3D (turn 997): CONTROLS's GENERAL category: the scheme, MOUSE AIM, STRAFE ANIMATION and PUNCH
+        case kGeneralPage:
+#if defined(GTA2_PORT_SDL)
+            return SettingsPage(pItems, PortSettings::kGeneralSettings, PortSettings::kNumGeneralSettings);
+#else
+            Add(pItems, n, Item{kBack, 0, false});
+            return n;
+#endif
+        // reG2-3D (turn 997): CONTROLS's PAD category: VIBRATION, DUALSENSE, ANALOGUE FEEL and its curves
+        case kPadPage:
+#if defined(GTA2_PORT_SDL)
+            return SettingsPage(pItems, PortSettings::kPadSettings, PortSettings::kNumPadSettings);
+#else
+            Add(pItems, n, Item{kBack, 0, false});
+            return n;
+#endif
         // reG2-3D (turn 993): CONTROLS's AIMING subpage
         case kAimingPage:
 #if defined(GTA2_PORT_SDL)
@@ -1077,7 +1087,8 @@ void GoTo(Page page)
     {
         sPauseSelections[sPauseTab] = sSelected[kMainPage];
     }
-    if (page == kControlsPage || page == kKeyBindingsPage || page == kPadLayoutPage)
+    if (page == kControlsPage || page == kGeneralPage || page == kPadPage || page == kKeyBindingsPage ||
+        page == kPadLayoutPage)
     {
         sColumn = PadMode() ? kPadColumn : kKeyColumn;
     }
@@ -1117,7 +1128,8 @@ Result Back()
         }
         // reG2-3D: a subpage goes back to the page that opens it, not straight to the tab's root
         if (sPage == kPlayerPage || sPage == kEffectsPage || sPage == kWorldPage || sPage == kKeyBindingsPage ||
-            sPage == kPadLayoutPage || sPage == kAimingPage || sPage == kMinimapPage)
+            sPage == kPadLayoutPage || sPage == kAimingPage || sPage == kMinimapPage || sPage == kGeneralPage ||
+            sPage == kPadPage)
         {
             sPage = ParentPage(sPage);
             return kWentBack;

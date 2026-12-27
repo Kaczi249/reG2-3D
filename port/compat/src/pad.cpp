@@ -33,7 +33,8 @@ const int kScoresControl = 12;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, a binding of the port alone (the game never sees its key)
 const int kSprintControl = 15;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL, a binding of the port alone (port/src/weapon_wheel.cpp);
-// its pad default is the PREVIOUS WEAPON button, where a hold opens the wheel and a tap stays PREVIOUS WEAPON
+// its pad default since turn 997 is LB (a hold opens the wheel); bound to the PREVIOUS WEAPON button, a hold opens
+// the wheel and a tap stays PREVIOUS WEAPON
 const int kWheelControl = 16;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION, whose control the RADIO DIAL (port/src/radio_dial.cpp)
 // reads in a radio car: a tap is the next station, a hold the dial
@@ -43,7 +44,8 @@ const int kPrevStationControl = 13;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, a binding of the port alone (port/src/punch.cpp); its pad default
 // is the HORN OR TAUNT button, which it takes while the PUNCH setting is on (on foot)
 const int kPunchControl = 17;
-// reG2-3D (turn 741): CAMERA VIEW, the 2D/3D view toggle (frame3d.cpp's PollToggle, the V key): the pad's free R3.
+// reG2-3D (turn 741): CAMERA VIEW, the 2D/3D view toggle (frame3d.cpp's PollToggle, the V key): the pad's d-pad down
+// since turn 911 (R3 looks further).
 const int kViewControl = 18;
 // reG2-3D (turn 779): AIM, the 3D view's aiming mode (frame3d.cpp's TppAiming): LT on the pad, the right mouse button
 // on the keyboard and mouse; the aim assist, the reticle and the aim camera all follow from it.
@@ -59,13 +61,13 @@ const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT,
                                           // reG2-3D (turn 779): AIM has no keyboard key (its second key is the right mouse button)
                                           0};
 // reG2-3D (turn 907): the modern default pad map. The left stick moves (on foot, and in a car it steers while the
-// triggers are gas and brake); the d-pad carries no movement: up WEAPON WHEEL (hold), down CAMERA VIEW, left/right
-// PREVIOUS and NEXT WEAPON on foot and the radio's PREVIOUS / NEXT STATION in a car (NEXT STATION held is the RADIO
-// DIAL). RT attack / gas, LT aim / brake, A sprint, B horn or taunt (PUNCH shares it on foot), X jump / handbrake,
-// Y enter or exit, RB look around, Back scores (fixed: the capture takes Back as cancel), Start pause, R3 look
-// further (no control uses it), L3 free.
+// triggers are gas and brake); the d-pad carries no movement: down CAMERA VIEW, left/right PREVIOUS and NEXT WEAPON
+// on foot and the radio's PREVIOUS / NEXT STATION in a car (NEXT STATION held is the RADIO DIAL). RT attack / gas,
+// LT aim / brake, A sprint, B horn or taunt (PUNCH shares it on foot), X jump / handbrake, Y enter or exit, RB look
+// around, Back scores (fixed: the capture takes Back as cancel), Start pause, R3 look further, L3 free.
+// reG2-3D (turn 997): LB is the WEAPON WHEEL (hold), as on modern pads; the d-pad up is free then.
 const int kDefaultPad[kNumBindings] = {kStickUp, kStickDown, kStickLeft, kStickRight, 11, 3, 2, kPadLeft, kPadRight, 1,
-                                       5, -1, 6, kPadLeft, kPadRight, 0, kPadUp, 1, kPadDown, 10};
+                                       5, -1, 6, kPadLeft, kPadRight, 0, 4, 1, kPadDown, 10};
 // W, S, A, D, F and E by position; the stations on the mouse's two side buttons.
 const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
                                        kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0,

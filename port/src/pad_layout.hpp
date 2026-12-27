@@ -4,8 +4,8 @@
 //
 // The page has two views, ON FOOT and IN A CAR, like the pad itself: the analog driving (RT gas, LT brake, the left
 // stick steering and its up / down the pedals) only in a car; the left stick moves, the right one aims or turns the
-// camera; the d-pad carries the WEAPON WHEEL, CAMERA VIEW, the weapons / the radio stations and the shared buttons
-// (PUNCH on HORN OR TAUNT's while it is on).
+// camera; LB carries the WEAPON WHEEL, the d-pad the CAMERA VIEW and the weapons / the radio stations and the shared
+// buttons (PUNCH on HORN OR TAUNT's while it is on).
 #pragma once
 
 #include "types.hpp"
