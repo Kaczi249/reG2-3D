@@ -11,12 +11,16 @@ Built from three sources:
 2. **the work log** — [STATUS-3D.md](../STATUS-3D.md) (open items + the newest turns), [status/INDEX.md](../status/INDEX.md)
    (every turn), [CARS-PLAN.md](../CARS-PLAN.md) (the car plan + the full car entries from t831),
    [README-3D.md](../README-3D.md), [CARS-3D.md](../CARS-3D.md) (car anatomy), [DOORS-2D.md](../DOORS-2D.md);
-3. **ten external review documents** (Gemini sessions) in `/mnt/Storage/Downloads/model-docs/1.pdf … 10.pdf`,
-   distilled in [11-external-reviews.md](11-external-reviews.md). The PDFs review **older snapshots** of the scripts:
-   the table there says what was adopted, what was rejected and what is still open.
+3. **ten external review PDFs** (Gemini sessions) in `/mnt/Storage/Downloads/model-docs/1.pdf … 10.pdf`, plus the
+   **two audits pasted into the session in turn 983** (the "full architectural & geometric audit" D1-1.1…6 and the
+   "10 systemic measurement rules" S1–S10) — all distilled in [11-external-reviews.md](11-external-reviews.md). They
+   review **older snapshots** of the scripts: the table there says what was adopted, what was rejected and what is
+   still open.
 
-State: **turn 914** (2026-12-26). Every number in this folder was either re-measured for this document or quoted
-from the journal with its turn.
+State: **turn 983** (2026-12-27) — the audit rules that passed the gate are in the code and all 83 specs + models
+were re-dumped/rebuilt with them (plan mean 0.9584, `--intersect`/`--overlaps`/`--doubles` 0, `--slivers` 20 745,
+fleet 678 915 tri). Every number in this folder was either re-measured for this document or quoted from the journal
+with its turn.
 
 ## Where to look first
 
@@ -45,14 +49,14 @@ from the journal with its turn.
 | [01-pipeline-overview.md](01-pipeline-overview.md) | the philosophy, folder map, the five pipelines (cars, peds, weapons+pickups, props, vegetation), data contracts (units, axes, names), the whole rebuild |
 | [02-cars-pipeline-and-spec.md](02-cars-pipeline-and-spec.md) | `spritescan.py`, `carparts.py`, `spriteanalysis.py`, `vehicle_types.py`, `cars.py`; every field of `car_spec_NNN.json`; doors and anatomy documents |
 | [03-car-builder.md](03-car-builder.md) | `build_car.py`: body kinds, sections and lofts, glass, doors, wheels/arches, bumpers, lamps, grilles, plates, mirrors, details, UV bake, fit, weld, normals, export; switches |
-| [04-car-rules-and-pitfalls.md](04-car-rules-and-pitfalls.md) | the measured rules (outline, chords, coplanar steps, slivers, glass, doors, mirrors, tyres, normals, UV) with the numbers behind them; audit thresholds; what was tried and rejected |
-| [05-car-state-and-open-items.md](05-car-state-and-open-items.md) | the gate commands, the fleet baseline (t884), door statistics, the open items list (P6, P7, P8, R1–R10) and the "do not touch without a new measurement" list |
+| [04-car-rules-and-pitfalls.md](04-car-rules-and-pitfalls.md) | the measured rules (outline, chords, coplanar steps, slivers, glass, doors, mirrors, tyres, normals, UV) with the numbers behind them; audit thresholds; what was tried and rejected (§14) and the t983 audit rules that were adopted (§15) |
+| [05-car-state-and-open-items.md](05-car-state-and-open-items.md) | the gate commands, the fleet baseline (t983: plan 0.9584, `--slivers` 20 745, 131/165 doors, 678 915 tri), door statistics, the open items list (P6–P9, R1–R8, the t983 audit leftovers) and the "do not touch without a new measurement" list |
 | [06-peds.md](06-peds.md) | `peds.py`, `ped_spec.json`, `build_ped.py` (rig, materials/outfit bits, faces, hair, beards, hands, boots, clothes), `pedpose.py`, test switches, lessons |
 | [07-weapons-and-pickups.md](07-weapons-and-pickups.md) | `build_weapon.py` (rest-pose space, scale, support point, budget, helpers), `build_pickup.py` (car weapons, medals, briefcase), pickups of the hand weapons, runtime support, sheets |
 | [08-props-and-vegetation.md](08-props-and-vegetation.md) | `build_phone.py`, `build_traffic_light.py`, `build_crane_mast.py`, `build_props.py`, `build_tree.py`; object numbering, orientation contract, materials |
 | [09-textures-materials-livery.md](09-textures-materials-livery.md) | material classes and names, plan UV regions (`bake_plan_uv`), the runtime car sheet and livery scanner, detail textures, vegetation atlas, ped colours and cloth |
 | [10-running-debugging.md](10-running-debugging.md) | every command: builds, measuring, audits, model sheets/viewer, hidden game test stand and `gameapi.py`, the `REG2_3D_*` model switches, recipes, Windows notes |
-| [11-external-reviews.md](11-external-reviews.md) | the 10 PDF reviews: what each one is, its top findings and the status of each finding in today's code |
+| [11-external-reviews.md](11-external-reviews.md) | the 10 PDF reviews **and the two t983 audits** (documents 11–12): what each one is, its top findings and the status of each finding in today's code |
 | [13-hero-car-pipeline.md](13-hero-car-pipeline.md) | the hero (render) car models: the five Gemini references (Z-Type, Taxi Xpress, G4 Bank Van, Truck Cab, Van) measured (parts, tris, modifiers, proportions vs the sprite), how each is built, the defects fixed in the repo copies, the diff against `build_car.py`, and the **H83 plan** to rework all 83 cars (principles, tri budget, generator steps G1–G9, family batches B1–B5, acceptance) |
 | [12-glossary-and-history.md](12-glossary-and-history.md) | terms, and the turn-by-turn history of the model work with pointers to the full entries |
 

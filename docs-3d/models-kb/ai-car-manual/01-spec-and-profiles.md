@@ -21,7 +21,7 @@ tables in `tools/cars/vehicle_types.py` (§3). Change a measured number → chan
 | `size_px` | `[I, I]` | px | the game's `car_info` `w, h` → `width = w/64`, `length = h/64` cells |
 | `art_px` | `[I, I]` | px | size of the opaque art (`art_w, art_h`); rows and columns are in this space |
 | `cells_per_px` | `[F, F]` | cells/px | `[size_px[0]/64/art_w, size_px[1]/64/art_h]` = `cell_x, cell_z` |
-| `canvas_px`, `art_rect` | `[I, …]` | px | sprite canvas `[w, h]` and the art's bounding box `[x0, y0, x1, y1]` in the canvas |
+| `canvas_px`, `art_rect` | `[I, …]` | px | sprite canvas `[w, h]` and the art's bounding box `[x0, y0, x1, y1]` in the canvas (the bbox is measured at `ALPHA_SOLID` = 128 since t983, not any alpha > 0) |
 | `table` | obj | **px** | the game's car table: `{front_window, rear_window, front_wheel, rear_wheel}` — offsets **in sprite pixels from the car's centre, positive towards the front** (same space as `door_px`). Fallback for the cabin band and the axle rows; `z = -value / 64` for a window/wheel offset |
 | `station_half_widths_px` | `[[F, F] × 25]` | `[row, half]` half in cells | the silhouette at 25 stations: `[station_row, half_width]`; `half_width_at(z)`, `straight_side`, `carcheck.plan_iou` |
 | `row_half_widths_px` | `[F × art_h]` | cells | the silhouette at **every art row** (index = row, row 0 front); the dense outline (`DENSE_OUTLINE`, `outline_half_at(z)`) |
@@ -35,6 +35,7 @@ tables in `tools/cars/vehicle_types.py` (§3). Change a measured number → chan
 | `glass.windscreen_band`, `glass.rear_band` | obj | — | the measured plan of each screen: `half` (widest share of the half width), `half_front`, `half_rear` (taper), `corner_front`, `corner_rear` (share of the band the corners round over), `apex` (row where a V rear window closes), `glass_rows: [r0, r1]`, **`coherent: B`** (no row jumps by > 45 % of the widest row), **`arc: [F × 6]`** (the pane's plan profile cowl → roof as six width shares, cumulative max; `[]` if the band is not a dome) |
 | `glass.windscreen_bow` | obj | `px`, `half_px` | `{px: F, half_px: F}` — how far the screen's front edge bows back at its outer columns, and at which half width |
 | `glass.windscreen_measured`, `glass.rear_window_measured` | B | — | `false` = the band was placed from the table (**synthetic** — a position, not proof of glass) |
+| `glass.roof_livery` | B | — | the roof carries a painted emblem/livery (> 12 % of its pixels with `chroma_dist > 0.10`; 24 cars, t983): `bake_plan_uv` keeps that roof on the plan art instead of a flat roof colour |
 | `beacon`, `roof_sign` | obj or `null` | — | measured roof beacon / taxi sign |
 | `doors`, `seats` | I | — | doors in the game table; seats from `car_info` |
 | `door_px` | `[[rx, ry] × n]` | px | the game's door entry points: `rx` lateral from the centre (wraps by 64: `±64` = a rear-face door), `ry` along, positive = front |

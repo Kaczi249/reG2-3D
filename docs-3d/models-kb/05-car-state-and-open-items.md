@@ -13,7 +13,7 @@ blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/
     assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb
 
 # the model checks
-python3 tools/audit/carcheck.py --all                # whole fleet, all columns; 83 cars 0 flagged, plan mean 0.9574
+python3 tools/audit/carcheck.py --all                # whole fleet, all columns; 83 cars 0 flagged, plan mean 0.9584
 python3 tools/audit/audit_car_models.py              # overhangs outside the painted shell
 python3 tools/audit/audit_car_models.py --doors      # door glass against its panel (DOOR_TOP_TOL 0.006)
 python3 tools/audit/audit_car_models.py --insides    # doorway probe: trim / paint / see-through cells (INSIDE_TRIM_MIN 0.95)
@@ -121,8 +121,8 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
    emblems without 3D text, per-sprite details), then family batches B1–B5, with the per-type triangle budget
    (§5.2 there). This is the umbrella over items 6, R1, R2, R3 and G-steps in CARS-PLAN.md P9. **G5 wheels v2 done
    in t980** (all 83 rebuilt, 054 Tank unchanged; 14/16 sides, rounded shoulder, rim hole, lip, dish, 5 spokes,
-   chrome centre cap, trim backing; fleet 596 814 → 674 294 tri; audits clean); next: G4 interior kit, G2 inset
-   glass, G1 curvature by cage.
+   chrome centre cap, trim backing; fleet 596 814 → 674 294 tri; audits clean); **t983** rebuilt all 83 again with
+   the audit rules (fleet 678 915 tri, plan 0.9584); next: G4 interior kit, G2 inset glass, G1 curvature by cage.
 4. **R1** — rounded loft end caps (needs the end details seated on the dome first — 04 §14).
 5. **R2** — tub + greenhouse as one multi-zone loft (today two lofts with T-junctions at the A/C pillars).
 6. **R3** — glass and door seams inset (1.5 mm inward instead of +2.2 mm / +3.0 mm out), box bevels, fins as a

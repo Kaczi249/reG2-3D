@@ -135,10 +135,12 @@ axle) — never place the lip on a curve.
 Glass panes (sheets lying `offset = 0.0022` off the wall; `CANOPY_GLASS_OFFSET = 0.0030`):
 
 ```python
-add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True), plan_art=False)
+add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True), plan_art=False,
+                bevel_cols=(True, True))   # bevel_cols = the two column bevels; a split screen passes
+                # (False, True) / (True, False) so the panes stay square at the pillar (t983)
 add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
                        plan_art=False, wall_columns=False, split=0.0, col_step=0.2, offset=0.0022)
-add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, side, material)
+add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, side, material, margin_rear=None)
 add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, material, corner=0.0, side=1.0,
                        round_inner=True, round_front=True, round_rear=True, out_hint=(0.0, 1.0, 0.0),
                        glass_offset=CANOPY_GLASS_OFFSET)

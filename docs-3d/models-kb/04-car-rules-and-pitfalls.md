@@ -13,8 +13,12 @@ your own measured rule to it when you learn one.
 - **The 25 stations stay the audit measure**: a station is the median of the rows between its neighbours
   (`sample_rows`), so a one-row notch is dropped; `carcheck.plan_iou` samples the model at the same stations. Do not
   replace the stations with the raw rows in the audit.
-- **Sub-pixel edge** (t860, R4): a row's half width is read from the alpha **coverage** of the columns just outside
+- **Sub-pixel edge** (t860, R4): a row's half width is read from the alpha **coverage** of the column just outside
   the solid part (`row_half`), not a binary alpha ≥ 128 cut. Zigzag of the row widths −24 %, plan 0.9571 → 0.9574.
+  Turn 983 (S5): that coverage is the **single adjacent pixel** with a **shadow floor 0.25**
+  (`edge_cov(a) = max(0, (a − 0.25)/0.25)`) — the old sum of three alpha columns each side let the art's drop
+  shadow widen the row; plan 0.9575 → 0.9584. The `ALPHA_SOLID = 128` cut is used where the *opaque* box matters
+  (`art_rect`, `measure_door_detail`, t983).
 - **`straight_side()`** lifts the middle of the body to its widest point for the classic three-boxes (72 % of the
   length); `MEASURED_SHAPES` (`hypercar`, `bubble`) skip it; the train keeps its coupling dip. Do not "fix" the
   outline by post-deforming the ends — see §14 (R6).
@@ -252,7 +256,8 @@ Cost +94 tris a bar (t874).
 - `car_wheel_radius()` stays between 0.85× and 1.55× the sprite-trim formula.
 - Arch surfaces: hole cut by clipping quads against the 18-gon (`_clip_quad_to_arches`), well drum `arch_liner`,
   lips `add_arch_lips` (`ARCH_LIP_OFFSET = 0.004`, end taper 0.45).
-- Wheel counts/sides: `WHEEL_SIDES = 10`, `HEAVY_WHEEL_SIDES = 12` (`truck, tow, pickup`), `ARCH_HOLE_SIDES = 18`.
+- Wheel counts/sides: `WHEEL_SIDES = 14`, `HEAVY_WHEEL_SIDES = 16` (`truck, tow, pickup`) — both raised in t980
+  (were 10 / 12), `ARCH_HOLE_SIDES = 18`.
 
 ## 9. The 1940s/50s front (Medicar 34, Cop Car 12, pontoon_40s cars)
 

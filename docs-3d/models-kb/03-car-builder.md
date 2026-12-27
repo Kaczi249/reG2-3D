@@ -64,6 +64,13 @@ With `REG2_BUILD_STATS=1` the builder also prints the wall time of each stage (`
 | `tank` | `build_tank()` | turret, hatches |
 | anything else | `build_threebox()` | default |
 
+**The front and the rear are two decisions** (t983, the audit's S4): `build_threebox` derives `front_arch`
+(`pontoon_40s` when the shape says so **or** the sprite measures the narrow bonnet widening to the cowl —
+`_hood_narrow`: `hood_shape.present` with `half_front ≤ 0.50` and `half_cowl > half_front + 0.04`; `winged_50s` for
+the police car; else `flush`) separately from `rear_arch` (`fastback`, `tapered_cone`, `finned_50s`, `teardrop`,
+`notchback`). `pontoon_body = front_arch == "pontoon_40s"`; a `tapered` (Romero) tail is no longer a pontoon front
+(it measures no bonnet at all). 8 cars change shape with this (0, 2, 13, 32, 33, 40, 47, 48).
+
 Each builder sets `BODY.body_layout` (`threebox`, `onebox`, `cabbox`, `beetle`, `tractor`, `trailer`, `tank`) and
 records on `BODY` what the later stages need: the flank function (`wheel_flank`, `wheel_flank_plain`, …), the arch
 circles (`arch_circles`), the belt line (`belt_line`), the deck surface (`deck_surface`, `deck_top_at`,
@@ -105,6 +112,12 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
   clipping (`arches`), caps (a flat fan; `cap_material_of`), `warp_z`, `lid_relief`; it records its rings in
   `BODY.loft_rings` (the wheel-well drum and the tyres read them).
 - `loft_dome(...)` — the dome/fender loft with `offset_x`, its own cap material and `section_of`.
+- Turn 983 (the audit's S6): the lid relief is capped — `CABIN_LID_RELIEF = 0.0025` is passed to
+  `lid_relief_sampler(spec, z_first, z_last, limit=…)` for the three-box greenhouse roof, which is read with
+  `cabin_relief_at(z)`; the one-box lid keeps `LID_RELIEF = 0.006`.
+- `_IN_SCENE = bool(globals().get("REG2_IN_SCENE"))` (t983, D1-5.2): when the module is exec'd inside a running
+  Blender (`build_car_inscene.py` passes the flag in its globals instead of rewriting the source text with
+  `str.replace`), the builder skips `read_factory_settings()` and the `.glb` export (`_skip_export`).
 - `loft_quad(...)` — a twisted ring-to-ring quad is split along the **inner** diagonal (the exporter's outer diagonal
   stood proud of the bilinear surface the glass sits 2.2 mm off).
 - `loft_sheet_warp(...)`, `lid_y_from_section`, `loft_lid_y`, `loft_lid_y(used, sections, z, x)`, `loft_bottom_at`,
@@ -133,15 +146,21 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
 ## 6. Glass
 
 - Panes are **separate sheets** standing `offset = 0.0022` (2.2 mm) off the body wall, with rounded corners:
-  `add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True), plan_art=False)`,
+  `add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True), plan_art=False, bevel_cols=(True, True))`,
   `add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
   …)` (the windscreen; 17 z-shares crowding the ends, `screen_bow_warp`), `add_side_glass_panel(...)` (side
   windows), `add_canopy_glass_panel(..., corner, side, offset=CANOPY_GLASS_OFFSET=0.0030)` (the canopy/teardrop cars),
   `add_flat_glass_pane`.
 - Corner rounding: `glass_round_allow(half, radius, edge, span)` (`kGlassCorner = 0.34`, `GLASS_CORNER_DEFAULT =
-  0.22`), `panel_window_ok(...)`, `band_half_at(half, half_front, half_rear, t)` (the tapered band),
-  `split_pillar_half(glass, key, lo, hi, frac)` (the gap for a split screen — the centre pillar is the gap in the
-  glass, not a geometry of its own since turn 527).
+  0.22`), `panel_window_ok(..., margin_rear=None)`, `band_half_at(half, half_front, half_rear, t)` (the tapered
+  band), `split_pillar_half(glass, key, lo, hi, frac)` (the gap for a split screen — the centre pillar is the gap in
+  the glass, not a geometry of its own since turn 527).
+- Turn 983 (the audit's D1-3.2/D1-3.3): `bevel_cols=(bool, bool)` switches the two column bevels of a panel off —
+  the split screen's two panes pass `(False, True)` / `(True, False)` so they do not round where they meet at the
+  pillar; the B-pillar window gap is `max(length·0.004, 0.005)` with `pillar_before` / `pillar_after` on
+  `door_window_bounds`, the slim margin is `door_window_frame(index, z0, z1)` = `max(0.006, length·0.006)`
+  (`side_panel`, `cabin_material`, `pane_stations`), and `panel_window_ok` / `add_side_glass_panel` take
+  `margin_rear=` for the rear edge of a pane.
 - `add_glass_panel(..., plan_art=True)` sets `BODY.glass_plan_uv` — that pane gets `uv_role` 2 and reads the
   sprite's own glass band from the plan region (only the canopy/teardrop cars; door/side glass uses `(-1,-1)` and the
   flat glass tint).
@@ -191,6 +210,9 @@ with `atoi`; `glass` + `door_<n>` = door glass; `turret` names the rotating grou
   outside the new lip.
 - The wheel arch is a hole cut in the hull: `arch_hole_ring` (`ARCH_HOLE_SIDES = 18`), `_clip_halfplane`,
   `_clip_quad_to_arches` (Sutherland–Hodgman clip of loft quads against the arch polygon, fan-triangulated),
+  `_clip_poly_to_arches` (its per-piece sibling: pieces come out of `_fan_triangles(pts)` since t983 — the
+  best-shaped fan for 3–5 corners, a centroid fan from 6 — and vertices closer than 0.8 mm are dropped first:
+  slivers 21 321 → 20 745),
   `arch_liner` (the well drum, `well_layer`), `arch_stations(stations, arches, steps=8)`, `in_arch`,
   `arch_low_at`, `arch_section`, `add_arch_lips` (`ARCH_LIP_OFFSET = 0.004`, `ARCH_LIP_END_TAPER = 0.45`,
   `ARCH_LIP_PLAN_SCALE = 1.02`, `ARCH_LIP_MIN_PROUD = 0.0012`, `arch_lip_ring`, `arch_lip_width`,

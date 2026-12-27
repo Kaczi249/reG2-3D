@@ -33,7 +33,9 @@ What `SpriteParts` reads off the sprite (row 0 = front — the art is flipped on
   the rows between neighbouring stations; `sample_rows` in `cars.py`), and the dense profile at **every art row**
   (`row_half_widths_px`, 127–129 rows per car, written since turn 735). Since turn 860 (R4) a row's half width is
   read with the **alpha coverage** of the columns just outside the solid part (`row_half` in `cars.py`) — the
-  sub-pixel the 64-px sprite carries (zigzag −24 %).
+  sub-pixel the 64-px sprite carries (zigzag −24 %). Turn 983 (S5): the coverage comes from the **single adjacent
+  pixel** with a **shadow floor 0.25** (`edge_cov(a) = max(0, (a − 0.25)/0.25)`), not the sum of the three alpha
+  columns each side — the art's drop shadow had been widening every row; fleet plan 0.9575 → 0.9584.
 - **wheels** — dark components touching the left/right edge: rectangles, radius, centres (`wheels` in the spec).
 - **lamps** — bright blobs at the ends + the game's own light positions (`lamp_front`, `lamp_rear`, `lamp_px`).
 - **rim** — the side band just inside the silhouette (`rim.band_px`, `end_front_px`, `end_rear_px`), used by
@@ -43,7 +45,11 @@ What `SpriteParts` reads off the sprite (row 0 = front — the art is flipped on
   `glass_rows`, and on the windscreen `coherent` + `arc` — turn 900: `arc` is the pane's plan profile, six width
   shares from the cowl to the roof, cumulative-max so a screen only widens; `coherent` says the band's widths do not
   jump row to row, which gates the synthetic-band reading), `windscreen_split`, `windscreen_post{x,w}`, `rear_window_split`, `rear_post`, `windscreen_bow{px,
-  half_px}`, `canopy`, and the flags `windscreen_measured` / `rear_window_measured`.
+  half_px}`, `canopy`, `roof_livery`, and the flags `windscreen_measured` / `rear_window_measured`.
+  - **`roof_livery`** (t983, the audit's D1-2.1): `SpriteParts.roof_livery()` — the roof panel holds more than
+    12 % bright pixels (`palette.chroma_dist > 0.10`) — 24 cars. The spec's `glass.roof_livery` makes
+    `bake_plan_uv` keep that roof on the plan art (`flat_roof` off, together with the roof-stripe livery of t982)
+    instead of a flat roof colour. A simpler "non-paint > 12 %" read gave 57/83 and was rejected.
   - **Cabin reconciliation**: the art decides *where the glass was drawn*; the game's car table
     (`table.front_window`/`rear_window`) decides *where the cab is*. `spritescan._reconcile_cabin` places the cab on
     the table and refines it with the art band only if the band lies at that end (tolerance 3 % of the length). A
@@ -58,10 +64,22 @@ What `SpriteParts` reads off the sprite (row 0 = front — the art is flipped on
     the profile passed, so the Panto, the Sports Limousine and the Taxi get it too (t900). The pane itself covers
     the **whole rake up to the roof's row** (`ws_glass_end = roof_front`, t902 — the sprite draws its glass to the
     roof row: the band's widest row is its last).
+  - **Disjoint, kind-aware anatomy** (t983, the audit's S3): the three bands no longer overlap — the canopy split
+    at 25 % of its span (`ws_end = canopy[0] + 0.25·span`, `rw_start = canopy[1] − 0.25·span`, roof between them);
+    `_reconcile_cabin` is kind-aware — train/trailer/tank (except the loco and the coach) stay measured-only,
+    van/bus/apc get no synthetic `rear_window`, a truck/tow/pickup cabin band is clamped at
+    `max(door_rows) + 0.04·art_rows` and a passenger `t0` goes through `_waist_cabin_start()` when it lands past the
+    front door or past 0.52·art_rows; `sections()` keeps at least `max(2, 0.02·length)` tail rows and
+    `shared_cabin_bands()` no longer requires a rear window (a van band may carry `None`). The Fire Truck's bands
+    went from roof 43..219 / windscreen 31..42 / rear window 220..231 to 34..68 / 31..33 / 69..72.
 - **relief** — `relief_rows()` (turn 853): a high-pass brightness grid (not the old dome `height_field`), **25 rows
   × 5 shares** across the half width, stored in the spec as `relief: {values, shares}`; the builder lifts the lid
   and roof along it (`LID_RELIEF = 0.006`, `lid_relief_sampler`). Only the three-box and one-box bodies/roofs use
-  it (see [04](04-car-rules-and-pitfalls.md) for the bodies where it was measured and rejected).
+  it (see [04](04-car-rules-and-pitfalls.md) for the bodies where it was measured and rejected). Turn 983 (S6): the
+  luminance is blurred **masked** (`spriteanalysis._masked_blur(lum, clean, radius)` with
+  `clean = paint & ~glass & ~tyre & ~lamp`), the detail grid is zeroed outside clean paint, the `cols` come from
+  the full mask (no `~tyre_mask`), and the builder caps the lift with `CABIN_LID_RELIEF = 0.0025`
+  (`lid_relief_sampler(..., limit=)`) while the three-box greenhouse roof reads `cabin_relief_at()`.
 - **`hood_catwalk()`** — looks for the dark valley between the narrow bonnet and the fenders (the 1940s front).
   Measured on 83 cars; for the 12 two-colour bonnets it is a colour edge, not a valley (measured and rejected, turn
   871 — see [04](04-car-rules-and-pitfalls.md)).
@@ -126,9 +144,10 @@ python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/sp
 python3 tools/cars/cars.py --refresh-doors assets/specs/cars   # only replace door_art from doors.json (t814)
 ```
 
-Key functions: `row_half()` (alpha-coverage half width of one row), `sample_rows()` (the 25-station median
-profile, `STATION_COUNT = 25`), `row_half_widths()`, `shared_cabin_bands()` (one sprite → one cabin band),
-`door_art_records()` / `DOOR_ART_FIELDS`.
+Key functions: `row_half()` (alpha-coverage half width of one row, single pixel + the 0.25 shadow floor since
+t983), `sample_rows()` (the 25-station median profile, `STATION_COUNT = 25`), `row_half_widths()`,
+`shared_cabin_bands()` (one sprite → one cabin band), `door_art_records()` / `DOOR_ART_FIELDS`. In
+`spritescan.py`: `SpriteParts.roof_livery()`, `_reconcile_cabin()` with `_waist_cabin_start()` (t983).
 
 `DOOR_ART_FIELDS` (what a `door_art` record carries): `door, side, rx, ry, kind, hinge_end, lift, row0, row1,
 col0, col1, hinge_row, hinge_col, art_h, art_w, length_px, z0, z1, hinge_z, slide_px, slide_cells, open_frac,
@@ -144,14 +163,14 @@ Top-level keys present in all 83 specs (2026-12-25):
 | `shape` | — | `{body, doors}` — `body` = `BODY_SHAPES` name (`""` = three-box), `doors` = `"up"` for lifting doors |
 | `hood_shape` | — | `{present, half_front, half_cowl, row_front, row_cowl}` — the measured narrow bonnet (catwalk) |
 | `sprite` | index | the car sprite index in the atlas |
-| `size_px`, `art_px`, `canvas_px`, `art_rect` | px | sprite sizes: the sprite's own box, the art canvas, the opaque art rectangle |
+| `size_px`, `art_px`, `canvas_px`, `art_rect` | px | sprite sizes: the sprite's own box, the art canvas, the opaque art rectangle (measured at `ALPHA_SOLID` = 128 since t983 — the old bbox used any alpha > 0) |
 | `cells_per_px` | cells/px | `[cell_x, cell_z]` scale of one sprite pixel |
 | `table` | **px** | `{front_window, rear_window, front_wheel, rear_wheel}` — the game's car table offsets in sprite px from the car's centre, **positive towards the front**; the builder divides by `PIXELS_PER_CELL` and negates them to model z (`z_front_wheel = -front_wheel / 64`) |
 | `station_half_widths_px` | `[row, half_cells]` × 25 | the silhouette stations (median profile; `carcheck.plan_iou` reads these) |
 | `row_half_widths_px` | cells × ~128 | the silhouette at **every art row** (turn 735); dense outline for wrecks/boxes/tractors |
 | `wheels` | cells | the measured wheels: centre, radius, width, per side |
 | `lamp_front`, `lamp_rear`, `lamp_px` | px / cells | lamp blobs + the game's lamp pixel positions |
-| `glass` | — | see above: `roof`, `windscreen`, `rear_window`, `canopy`, `windscreen_split`, `windscreen_post`, `rear_window_split`, `rear_post`, `windscreen_band`, `rear_band`, `windscreen_bow`, `windscreen_measured`, `rear_window_measured`. A band is `{half, half_front, half_rear, corner_front, corner_rear, apex, glass_rows, coherent, arc}`: `arc` = six cumulative width shares along the band's rows (present on 33 cars), `coherent` = no row jumps 45 % of the pane (the gate that rejects a painted reflection as a band) |
+| `glass` | — | see above: `roof`, `windscreen`, `rear_window`, `canopy`, `windscreen_split`, `windscreen_post`, `rear_window_split`, `rear_post`, `windscreen_band`, `rear_band`, `windscreen_bow`, `roof_livery` (24 cars, t983), `windscreen_measured`, `rear_window_measured`. A band is `{half, half_front, half_rear, corner_front, corner_rear, apex, glass_rows, coherent, arc}`: `arc` = six cumulative width shares along the band's rows (present on 33 cars), `coherent` = no row jumps 45 % of the pane (the gate that rejects a painted reflection as a band) |
 | `beacon`, `roof_sign` | — | measured roof beacon / taxi sign (or `null`) |
 | `doors`, `door_px` | count / `[rx, ry]` px | doors in the game table; `door_px` entries are sprite px from the car's centre — `ry` positive towards the front, `rx` positive = the car's right, `rx` wrapped by ±64 = a door in the rear face (read by `door_spans()`) |
 | `door_art` | — | the measured doorways (`DOOR_ART_FIELDS`; 68 cars have it) |

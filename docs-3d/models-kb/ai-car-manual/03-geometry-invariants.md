@@ -9,15 +9,15 @@ The gates that must stay green after any change to the builder or to a spec:
 
 | gate | command | healthy value today |
 | --- | --- | --- |
-| plan IoU / placements | `python3 tools/audit/carcheck.py --all` | 83 cars, **0 flagged**; plan mean 0.9574 (min 0.9048, max 0.9887) |
+| plan IoU / placements | `python3 tools/audit/carcheck.py --all` | 83 cars, **0 flagged**; plan mean **0.9584** (min 0.9040 SWAT Van 052, max 0.9890 Eddy 014 / Maurice 040) — t983 |
 | hull vs hull | `audit_car_models.py --intersect` | **0 pairs** |
-| coplanar faces | `audit_car_models.py --overlaps` | **4 pairs** (the wrecks 072 1, 073 1, 074 2) |
-| slivers | `audit_car_models.py --slivers` | **18 497** (a count, not a gate on its own — it must not grow) |
+| coplanar faces | `audit_car_models.py --overlaps` | **0** (since t930; was 4 pairs, the wrecks 072–074) |
+| slivers | `audit_car_models.py --slivers` | **20 745** (t983; a count, not a gate on its own — it must not grow) |
 | duplicate triangles | `audit_car_models.py --doubles` | **0** |
 | doors | `audit_car_models.py --doors` | clean |
-| doorway interior | `audit_car_models.py --insides` | 0.820 trim, 1 241 paint cells, 157 see-through |
+| doorway interior | `audit_car_models.py --insides` | **131/165** doors ≥ 0.95 trim, 14 paint cells, 28 see-through, 0.994 trim (t983) |
 | helper + mesh checks | `test_build_car.py` (spec 013 or the default) | **40 ok** + the one expected FAIL `mesh: non-manifold edges <N>` |
-| triangle budget | `git diff` of the build log, or the summary line | the fleet is **545 902 tri / 465 446 vert** over 83 cars — a change must explain every added triangle |
+| triangle budget | `git diff` of the build log, or the summary line | the fleet is **678 915 tri / 563 667 vert** over 83 cars (t983) — a change must explain every added triangle |
 
 ## 1. The hull is chords — read the loft's rings, never the curve
 
@@ -57,8 +57,8 @@ from the curve. Fix: rebuild from `used` (loft return) instead of from `half_wid
 - `END_TAPER_MAX_CUT = 5.0` art px, `END_TIP_ROUND = 1.0` art px — the end stations are the 3-point average pulled
   back towards the raw art station; the pull-back is skipped at an end whose arch is clipped by the end plane
   (Roadster 045).
-- Enforced by `carcheck.py` plan IoU (per car): min 0.9048 (SWAT Van 052), mean 0.9574. A change that lowers the
-  fleet plan IoU by more than 0.0001 in the mean, or pushes any car under 0.90, is a regression.
+- Enforced by `carcheck.py` plan IoU (per car): min 0.9040 (SWAT Van 052), mean 0.9584 (t983). A change that lowers
+  the fleet plan IoU by more than 0.0001 in the mean, or pushes any car under 0.90, is a regression.
 
 ## 3. Every detail stands proud of its host — after `fit_sprite_bounds`
 
@@ -129,13 +129,14 @@ The only step that moves vertices after the body is built is `fit_sprite_bounds(
   dome 12 mm inside the canopy (`loft_dome` on the same greenhouse arch stations, `_cap_inset = 0.012`, floor
   `belt + 4 mm`, t906); one-box floor `bottom_at = box_wall_bottom(z) + 0.002` (t909).
 - **Enforced by** `--insides`: for each door leaf an 8 × 6 grid of rays (back-face culled) must hit trim over
-  `INSIDE_TRIM_MIN = 0.95` of the doorway. Today: 25/165 doors ≥ 0.95 trim, 1 241 cells paint, 157 see-through,
-  0.820 trim overall. A new door/interior change must not lower the fleet trim or raise the see-through count.
+  `INSIDE_TRIM_MIN = 0.95` of the doorway. Today (t983): 131/165 doors ≥ 0.95 trim, 14 cells paint, 28 see-through,
+  0.994 trim overall. A new door/interior change must not lower the fleet trim or raise the see-through count.
 - `--seams` checks the seam steps, `--symmetry` that left/right agree.
 
 ## 7. Wheels and arches
 
-- `wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True)` (heavy wheels `HEAVY_WHEEL_SIDES = 12`)
+- `wheel(x, z, radius, wheel_width, sides=14, hub=True, inner_cap=True)` (`WHEEL_SIDES = 14`; heavy wheels
+  `HEAVY_WHEEL_SIDES = 16` — both raised in t980, wheels v2)
   appends `(wx, wy=radius, wz, wr, ww)` to `BODY.wheels`. Axles: `z_front_wheel`, `z_rear_wheel` (measured rows),
   radius `car_wheel_radius(radius_scale=1.0, sprite_adjust=True)`, seat from `wheel_seat(axle_z, half)` on
   `wheel_flank(z, y)`.
