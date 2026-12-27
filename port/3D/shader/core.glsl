@@ -42,6 +42,9 @@ uniform float uCloudCover;
 uniform float uWet;
 // How hard it rains now, 0..1: the rings on the water stop with the rain, not when the streets are dry.
 uniform float uRain;
+// Turn 1005: the picture is kept in half floats until the post pass (PortPass3D::HdrOn), so light above white is not cut
+// off where it is drawn; the post pass rolls it off once, over the finished picture.
+uniform float uHdr;
 uniform vec3 uLightRight;
 uniform vec3 uLightUp;
 uniform vec3 uLightFwd;
@@ -101,6 +104,10 @@ vec3 SceneEnv(vec3 d, float lod)
   return clamp(mix(ground, sky, smoothstep(-0.22, 0.0, d.z)), 0.0, 1.0);
 }
 #endif
+// What a pass writes: up to eight times white with the half-float picture, the display's range without it.
+#define SceneOut(c) clamp(c, 0.0, uHdr > 0.5 ? 8.0 : 1.0)
+// What lights itself (a lamp's lens, a sign) is brighter than any lit surface, which a display-range picture cannot say.
+#define SceneEmit (uHdr > 0.5 ? 1.9 : 1.0)
 // The per-tile specular map (uTileSpec, R strength, G gloss, B sky reflection weight): the world program's own.
 // Turn 859: the GL world program takes the two through REG2_GL_ENV_CUBE / REG2_GL_TILE_SPEC, so REG2_3D_ENVCUBE=0
 // and REG2_3D_TILESPEC=0 can switch either off for an A/B without dropping the other.
@@ -138,6 +145,20 @@ vec3 SceneLightContribution(vec3 world, vec3 pos, float radius, vec3 colour, flo
   }
   if (att > 0.0 && below > 0.0) { return colour * att * below; }
   return vec3(0.0);
+}
+
+// Turn 1005: how a surface with the normal `n` takes a lamp at `toLamp`, against the flat street at the same spot (1.0
+// there, so the pools on the ground keep the original's size and strength in both views): a wall facing the lamp takes
+// more, one seen edge on less, its far side a trace of what the street scatters. The original has no such term, and a
+// house stood in the lamp's colour on all four sides, its roof with them. The game keeps its lamps half a block over
+// the pavement; the light comes from the lantern above that point.
+float SceneLampFacing(vec3 n, vec3 toLamp)
+{
+  vec3 l = normalize(toLamp + vec3(0.0, 0.0, 0.9));
+  const float kWrap = 0.22; // a lantern is no point
+  float own = max((dot(n, l) + kWrap) / (1.0 + kWrap), 0.0);
+  float street = max((l.z + kWrap) / (1.0 + kWrap), 0.45);
+  return 0.24 + 0.76 * min(own / street, 1.45);
 }
 
 // A Blinn-Phong lobe standing in for the sun's specular on one surface: enough for paint, glass and water.

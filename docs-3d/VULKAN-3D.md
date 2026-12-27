@@ -1004,6 +1004,8 @@ Where the device has `VK_KHR_ray_query`, `gather_rt.comp.glsl` (SPIR-V 1.4) repl
 half-size pixel for the occlusion and the bounced light (`gather_rays.glsl`). The scene (`vk3d_rays.inl`) is built on
 the GPU from the world pass's own vertex buffer, once per bake. Cut-out tiles, water, cars and people are not in it; for
 those the screen-space answer stays. A device that refuses the extensions is created again without them.
+Turn 1005: up to six more rays go to the lamps without a shadow map (`GatherLampShade`); the share of light they lose
+multiplies the occlusion.
 
 The environment reflection needs no cube map here: `SceneEnv` (`core.glsl`) evaluates the formula the OpenGL cube is
 filled with. The sky's top colour travels in the frame block's three spare floats (rows 11, 16, 17 `w`).

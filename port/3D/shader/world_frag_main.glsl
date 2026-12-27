@@ -4,6 +4,9 @@
 // Turn 543: a non-water tile is uploaded with PortTileRelief's border padding (turn 562: 80x80, 8 texels of its
 // neighbour on every side) so the relief and the parallax sample can cross a tile edge without leaving the real
 // art. Water tiles keep their raw 64x64 texture (their UVs repeat for the sea ring).
+#ifndef REG2_UNPAINT
+#define REG2_UNPAINT 0.35 // how much of a tile's painted shading is taken out (0 none, 1 all of it)
+#endif
 vec2 TileTextureUv(vec2 uv)
 {
   return (uv * 64.0 + 8.0) / 80.0;
@@ -163,6 +166,34 @@ void main()
     shininess = mix(10.0, 96.0, specTex.g * (1.0 - clamp(bumpDev * 6.0, 0.0, 0.88)));
   }
 #endif
+// Turn 1005: the light the artist painted, and the light that ought to be there.
+  vec3 paneGlow = vec3(0.0);
+#if !defined(REG2_LOW)
+  if (uModern > 0.5 && uWater < 0.5 && uAlphaTest < 0.5)
+  {
+    const vec3 kLuma = vec3(0.299, 0.587, 0.114);
+    // A tile carries its own shading: dark along a kerb, under a sill, at the foot of a wall. Occlusion, relief and the
+    // sun do that now, so where the tile's broad light falls under its own mean it is lifted part of the way back. What
+    // is small (the mortar, a crack, a marking) is not broad and stays; nothing is darkened.
+    float broad = dot(textureLod(uTile, TileTextureUv(vUv), 3.0).rgb, kLuma);
+    float mean = dot(textureLod(uTile, vec2(0.5), 8.0).rgb, kLuma);
+    art *= clamp(pow((mean + 0.04) / (broad + 0.04), REG2_UNPAINT), 1.0, 1.30);
+#if defined(REG2_TILE_SPEC)
+    // The window panes (uTileSpec's alpha, found when the map loads): after dark some of the rooms have a light on, each
+    // block and storey for itself. A pane painted lit shines in its own colours, a dark one gets a room behind it.
+    if (uNight > 0.05 && abs(geoN.z) < 0.35)
+    {
+      vec3 cell = floor(vWorld - geoN * 0.5);
+      vec3 h = fract(cell * vec3(0.1031, 0.1030, 0.0973));
+      h += dot(h, h.yzx + 33.33);
+      float home = fract((h.x + h.y) * h.z);
+      float pane = (1.0 - texture(uTileSpec, TileTextureUv(vUv)).a) * step(home, 0.42) * uNight;
+      vec3 room = mix(vec3(1.0, 0.70, 0.36), vec3(0.78, 0.86, 1.0), step(0.34, home)) * (0.34 + 0.4 * home);
+      paneGlow = max(room, texel.rgb * 1.3) * pane;
+    }
+#endif
+  }
+#endif
 // Wet streets (uWet 0..1: the weather's rain with a slow drying tail): the tile's art darkens and its specular map
 // strengthens, and an up-facing surface takes a film of standing water — broken into puddles by a slow world-space
 // pattern — that reflects the sky at grazing angles. Classic mode (uModern 0) keeps the original flat look and the
@@ -210,6 +241,7 @@ void main()
     gSkyLit = 0.0;
   }
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade, geoN));
+  lit = max(lit, paneGlow * SceneEmit);
 #if !defined(REG2_LOW)
   if (puddle > 0.001)
   {
@@ -242,5 +274,5 @@ void main()
   }
 #endif
   vec3 outv = FogAndFade(lit, vWorld);
-  REG2_OUT_COLOUR(vec4(clamp(outv, 0.0, 1.0), 1.0));
+  REG2_OUT_COLOUR(vec4(SceneOut(outv), 1.0));
 }

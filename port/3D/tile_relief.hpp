@@ -104,7 +104,8 @@ struct Result
     std::vector<unsigned int> mArt;
     // Turn 831: the tile's specular map (kPaddedSize x kPaddedSize, the albedo's layout): R specular strength (the
     // art's bright pixels: chrome, glass, lamp lenses, white paint), G gloss (smooth bright surfaces are glossy,
-    // busy dark ones matte), B how much of the sky the surface reflects (neutral bright = metal/glass), A 255.
+    // busy dark ones matte), B how much of the sky the surface reflects (neutral bright = metal/glass), A 255 or
+    // less where the tile has a window pane (turn 1005, tile_panes.hpp).
     // Built from the padded albedo for every tile with art (cut-outs and road tiles too).
     std::vector<unsigned int> mSpec;
     int mWidth;

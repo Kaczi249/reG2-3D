@@ -350,6 +350,7 @@ struct LightUniforms
     // How wet the streets are (0..1, the weather's rain with a slow drying tail).
     GLint mWet;
     GLint mRain;
+    GLint mHdr;
     // Turn 329: the global ambient hemisphere (sky colour, ground bounce, weight).
     GLint mAmbientSky, mAmbientGround, mAmbientHemi;
     // The clock's night weight (0 day, 1 full night) and how wide the directional shadow's penumbra is this frame.
@@ -451,6 +452,9 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4]);
 // Turn 1004: the light gather's parameters (gather.glsl): the rows uGatherMix, uGatherAir and uGatherSize. False when
 // the pass is off (REG2_3D_GATHER=0, a phone, the classic lighting): the post pass then runs its old bounce or bloom.
 constexpr int kGatherRows = 3;
+// Turn 1005: whether the 3D picture is drawn into half floats (REG2_3D_HDR=0 off): only where the post pass that brings
+// it back into the display's range runs, and never for the mirror.
+bool HdrOn();
 bool GatherValues(float pRows[kGatherRows][4]);
 
 void Shutdown();

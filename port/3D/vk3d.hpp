@@ -85,6 +85,8 @@ struct WorldParams
     PostParams mPost;
     // Turn 1004: the light gather ahead of the post pass (vk3d_gather.inl) and its rows (PortPass3D::GatherValues).
     bool mWithGather;
+    // Turn 1005: the colour target in half floats (PortPass3D::HdrOn); the post pass writes the 8-bit picture.
+    bool mHdr;
     float mGather[PortPass3D::kGatherRows][4];
     // Turn 321: the finished picture goes into the shared frame (SharedFrameFor) instead of the readback buffer — the
     // GL composite imports its file descriptor as a texture. Ignored when the device cannot export one or when a PNG

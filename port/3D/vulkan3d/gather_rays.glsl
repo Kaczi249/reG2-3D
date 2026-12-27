@@ -26,6 +26,42 @@ vec3 GatherHitLight(vec3 p)
     float sun = uShadowTexel > 0.0 && uModern > 0.5 ? GatherSunSeen(p + uSunDir * 0.05) * uSunStrength : 0.0;
     return min(0.30 * (uAmbientLight * 0.55 + uSunColour * (0.5 * sun)), vec3(0.90));
 }
+// The lamps beyond the sixteen that have a shadow map: what share of the light on this point a wall holds back. Shade
+// has already added those lamps in full, so the picture is multiplied by what is left (its light is summed in squares).
+float GatherLampShade(vec3 world, vec3 n, float z)
+{
+    vec3 from = world + n * (0.02 + 0.003 * z);
+    float all = dot(uAmbientLight, uAmbientLight) / 3.0, blocked = 0.0;
+    int rays = 0;
+    int lightCount = min(uDynCount, kMaxDynLights);
+    for (int g = 0; g * kDynLightGroup < lightCount; g++)
+    {
+        vec3 q = world - uDynGroup[g].xyz;
+        if (dot(q, q) > uDynGroup[g].w * uDynGroup[g].w) { continue; }
+        for (int i = g * kDynLightGroup; i < min((g + 1) * kDynLightGroup, lightCount); i++)
+        {
+            vec4 lamp = uDynPosRange[i];
+            vec3 to = lamp.xyz - world;
+            float d2 = dot(to, to);
+            if (d2 > lamp.w * lamp.w || uDynDir[i].w > 0.0) { continue; }
+            float haze;
+            vec3 c = SceneLightContribution(world, lamp.xyz, lamp.w, uDynColourCeil[i].rgb, uDynColourCeil[i].w,
+                                            uDynDir[i], 0.0, haze) * SceneLampFacing(n, to);
+            float e = dot(c, c) * (1.55 / 3.0);
+            all += e;
+            if (uDynShadowSlot[i] >= 0 || e < 0.004 || rays >= 6) { continue; }
+            rays++;
+            // Not all the way: the lantern stands in its own post or on a wall.
+            float d = sqrt(d2);
+            rayQueryEXT ray;
+            rayQueryInitializeEXT(ray, uScene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                                  uGatherAir.z > 0.5 ? 1u : 3u, from, 0.0, to / max(d, 1e-3), max(d - 0.35, 0.0));
+            while (rayQueryProceedEXT(ray)) { }
+            if (rayQueryGetIntersectionTypeEXT(ray, true) != gl_RayQueryCommittedIntersectionNoneEXT) { blocked += e; }
+        }
+    }
+    return sqrt(max(1.0 - 0.85 * blocked / max(all, 1e-4), 0.0));
+}
 vec4 GatherTraced(vec3 world, vec3 n, float z, float tile, vec4 screen)
 {
     vec3 t = normalize(abs(n.z) < 0.9 ? cross(n, vec3(0.0, 0.0, 1.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
@@ -52,5 +88,6 @@ vec4 GatherTraced(vec3 world, vec3 n, float z, float tile, vec4 screen)
     }
     vec3 fill = light * (uGatherMix.y / float(REG2_GATHER_RAYS));
     float open = 1.0 - min(closed / float(REG2_GATHER_RAYS), 0.85) * uGatherMix.x * 0.60;
-    return vec4(max(screen.rgb, fill), min(screen.a, open));
+    float lamps = uModern > 0.5 && uNight > 0.05 ? GatherLampShade(world, n, z) : 1.0;
+    return vec4(max(screen.rgb, fill), min(screen.a, open) * lamps);
 }

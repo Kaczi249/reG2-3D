@@ -1,4 +1,5 @@
 #include "tile_relief.hpp"
+#include "tile_panes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -685,6 +686,21 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
                 float env = bright * (1.0f - 0.65f * sat);
                 env = env < 0.0f ? 0.0f : (env > 1.0f ? 1.0f : env);
                 result.mSpec[static_cast<size_t>(y) * kPadSize + x] = PackRgba(bright, gloss, env, 1.0f);
+            }
+        }
+        // Turn 1005: A says where the window panes are: 255 no pane, less for a pane (a dark one 96, a lit one 0).
+        if (!tile.mCutOut && !tile.mRoad && !tile.mWater)
+        {
+            std::vector<unsigned char> panes;
+            PortTilePanes::Find(tile.mPixels, &panes);
+            for (int at = 0; at < kSize * kSize; at++)
+            {
+                if (panes[static_cast<size_t>(at)])
+                {
+                    unsigned int& texel =
+                        result.mSpec[static_cast<size_t>(at / kSize + kPadPx) * kPadSize + (at % kSize + kPadPx)];
+                    texel = (texel & 0x00FFFFFFu) | (panes[static_cast<size_t>(at)] == 2 ? 0u : 96u << 24);
+                }
             }
         }
         }

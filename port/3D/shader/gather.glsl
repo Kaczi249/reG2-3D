@@ -219,7 +219,8 @@ vec3 GatherBloom(vec2 uv, float noise)
     vec3 c = textureLod(uImage, clamp(p, vec2(0.0), vec2(1.0)), 0.0).rgb;
     // The brightest channel decides, so a red tail lamp blooms as a white one does.
     float hi = max(max(c.r, c.g), c.b);
-    sum += c * smoothstep(0.84, 1.0, hi);
+    // With the half-float picture only what is over white: a sunlit wall is bright, it does not glow.
+    sum += uHdr > 0.5 ? min(c * smoothstep(0.95, 1.7, hi), vec3(3.0)) : c * smoothstep(0.84, 1.0, hi);
   }
   return sum / float(REG2_BLOOM_TAPS);
 }

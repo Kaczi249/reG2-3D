@@ -651,8 +651,8 @@ void main()
   if (uGlow > 0.001)
   {
     float g = clamp(uGlow, 0.0, 1.0);
-    vec3 lamp = uGlowColour * (0.62 + 0.32 * g);
+    vec3 lamp = uGlowColour * ((0.62 + 0.32 * g) * SceneEmit);
     lit = mix(lit, max(lit, lamp), g);
   }
-  REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), uFade));
+  REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), uFade));
 }

@@ -115,7 +115,7 @@ void main()
     vec3 rgb = texel.rgb * uSpriteTint.rgb;
     if (uEmissive > 0.5) { REG2_OUT_COLOUR(vec4(rgb, a)); return; }
     vec3 lit = Shade(rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);
-    REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), a));
+    REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), a));
     return;
   }
   if (texel.a < 0.4) { discard; }
@@ -140,7 +140,7 @@ void main()
   if (uSpritePlain > 0.5)
   {
     vec3 plainLit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vWorld, vec3(0.0), 24.0, 1.0, 1.0, 1.0);
-    REG2_OUT_COLOUR(vec4(clamp(plainLit, 0.0, 1.0), uSpriteTint.a));
+    REG2_OUT_COLOUR(vec4(SceneOut(plainLit), uSpriteTint.a));
     return;
   }
   // The art as it is, lit the way the tile underneath it is (Shade): a sprite stand-in belongs to the same
@@ -150,5 +150,5 @@ void main()
   // queried at the roof height (uSpriteSunLift) instead of at the card — the body does not shade its picture.
   vec3 lit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vWorld + vec3(0.0, 0.0, uSpriteSunLift), vec3(0.02),
                    24.0, 1.0, 1.0);
-  REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), uSpriteTint.a));
+  REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), uSpriteTint.a));
 }

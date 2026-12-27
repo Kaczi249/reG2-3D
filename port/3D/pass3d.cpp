@@ -55,6 +55,7 @@ Sun sSun = {{0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {0.35f, 
 
 GLuint sFbo;
 GLuint sColourTex;
+bool sColourHdr; // turn 1005: sColourTex is RGBA16F
 GLuint sDepthTex;
 // Turn 593: soft particles — the depth-only target the scene's depth is blitted into right before the effect quads
 // are drawn (CaptureSoftFxDepth), so a quad meeting a wall or the street can fade out instead of cutting an edge.
@@ -508,7 +509,7 @@ GLint qHeatCount, qHeat, qHeatDebug;
 // GL post pass and the composite of present.frag.glsl — the latter also draws the Vulkan picture).
 GLint qVeil, qVeilBlur, qVeilAspect;
 // Turn 1004: the light gather in OpenGL — the pass and its blur, each into two half-size pictures.
-GLint qGatherSurface, qGatherAir, qGatherDim, qGatherOn;
+GLint qGatherSurface, qGatherAir, qGatherDim, qGatherOn, qHdrPost;
 PortShader::Program sGatherProgram, sBlurProgram;
 LightUniforms sGatherLight;
 GLint sGatherImage, sGatherDepth, sGatherMix, sGatherAir, sGatherSize;
@@ -1090,7 +1091,9 @@ bool CreateTarget(const GLFuncs& gl)
     }
     gl.glGenTextures(1, &sColourTex);
     gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sWidth, sHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    sColourHdr = HdrOn();
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, sColourHdr ? GL_RGBA16F : GL_RGBA8, sWidth, sHeight, 0, GL_RGBA,
+                    sColourHdr ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -1867,7 +1870,7 @@ bool Ensure(GLRenderer* pRenderer)
     }
     const float wantedScale = RenderScale();
     if (sReady && sFrameWidth == pRenderer->TargetWidth() && sFrameHeight == pRenderer->TargetHeight() &&
-        fabsf(sTargetScale - wantedScale) < 0.001f)
+        fabsf(sTargetScale - wantedScale) < 0.001f && sColourHdr == HdrOn())
     {
         return true;
     }
@@ -1992,6 +1995,7 @@ bool Ensure(GLRenderer* pRenderer)
     qGatherAir = PortShader::Uniform(gl, sPostProgram, "uGatherAirTex");
     qGatherDim = PortShader::Uniform(gl, sPostProgram, "uGatherDim");
     qGatherOn = PortShader::Uniform(gl, sPostProgram, "uGatherOn");
+    qHdrPost = PortShader::Uniform(gl, sPostProgram, "uHdrPost");
     gl.glGenVertexArrays(1, &sVao);
     sReady = true;
     return true;
@@ -3319,6 +3323,17 @@ void SetViewVeil(GLint veil, GLint blur, GLint aspect)
     gl.glUniform1f(aspect, sFrameHeight > 0 ? static_cast<float>(sFrameWidth) / static_cast<float>(sFrameHeight) : 1.0f);
 }
 
+bool HdrOn()
+{
+#if defined(__ANDROID__)
+    const float fallback = 0.0f;
+#else
+    const float fallback = 1.0f;
+#endif
+    return EnvStrength("REG2_3D_HDR", fallback) > 0.0f && PortLighting::Modern() && PostEnabled() &&
+           !PortShader::LowProfile();
+}
+
 // The strengths are read every frame, so the test API's `env` compares them in one process.
 bool GatherValues(float pRows[kGatherRows][4])
 {
@@ -3545,6 +3560,7 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUniform1i(qGatherSurface, 2);
     gl.glUniform1i(qGatherAir, 3);
     gl.glUniform2f(qGatherDim, static_cast<float>(sGatherW), static_cast<float>(sGatherH));
+    gl.glUniform1f(qHdrPost, sColourHdr ? 1.0f : 0.0f);
     gl.glUniform1f(qGatherOn, gathered ? 1.0f + EnvStrength("REG2_3D_GATHERVIEW", 0.0f) : 0.0f);
     gl.glUniform1i(qImage, 0);
     gl.glUniform1i(qDepth, 1);
@@ -3862,6 +3878,7 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mCloudCover = PortShader::Uniform(gl, program, "uCloudCover");
     pUniforms->mWet = PortShader::Uniform(gl, program, "uWet");
     pUniforms->mRain = PortShader::Uniform(gl, program, "uRain");
+    pUniforms->mHdr = PortShader::Uniform(gl, program, "uHdr");
     pUniforms->mSunColour = PortShader::Uniform(gl, program, "uSunColour");
     pUniforms->mAmbientLight = PortShader::Uniform(gl, program, "uAmbientLight");
     pUniforms->mAmbientSky = PortShader::Uniform(gl, program, "uAmbientSky");
@@ -4235,6 +4252,7 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[19][0] = pProjection ? pProjection->mNear : 0.0f;
     pRows[19][1] = pProjection ? pProjection->mFar : 1.0f;
     pRows[19][2] = pProjection ? pProjection->mTan : 1.0f;
+    pRows[19][3] = HdrOn() && !sReflectionClipOn ? 1.0f : 0.0f;
     pRows[20][0] = static_cast<float>(sWidth);
     pRows[20][1] = static_cast<float>(sHeight);
     // The water's clock: the GL world draw sets uTime to SDL_GetTicks()/1000 at its own draw.
@@ -4333,6 +4351,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mCloudCover, sCurrent.mCloudCover);
     gl.glUniform1f(uniforms.mWet, sWet);
     gl.glUniform1f(uniforms.mRain, sCurrent.mRain);
+    gl.glUniform1f(uniforms.mHdr, sColourHdr && !sReflectionClipOn ? 1.0f : 0.0f);
     gl.glUniform3f(uniforms.mSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
     gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
     gl.glUniform3f(uniforms.mAmbientSky, sun.mAmbientSky.mX, sun.mAmbientSky.mY, sun.mAmbientSky.mZ);
@@ -4715,6 +4734,7 @@ bool BuildReflectionParams(PortVk3D::WorldParams* pVk)
     // The captured rows already carry the mirrored camera and the reflection clip; the lamp-pass flag and the GL
     // debug views are cleared as in the colour shot.
     pVk->mFrame[15][3] = 0.0f;
+    pVk->mFrame[19][3] = 0.0f; // the mirror is an 8-bit picture
     pVk->mFrame[22][0] = 0.0f;
     pVk->mFrame[22][1] = 0.0f;
     pVk->mFrame[22][2] = 0.0f;
@@ -4838,6 +4858,9 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f || vk.mPost.mRows[15][1] > 0.0f ||
                    vk.mPost.mRows[24][0] > 0.0f;
     vk.mWithGather = GatherValues(vk.mGather);
+    vk.mHdr = vk.mWithPost && vk.mFrame[19][3] > 0.5f;
+    if (!vk.mHdr) { vk.mFrame[19][3] = 0.0f; }
+    vk.mPost.mRows[24][3] = vk.mHdr ? 1.0f : 0.0f;
     const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
     // Turn 689: the frame render split — the world params, the mirror shot (which carries the frame's shadow passes)
     // and the colour shot — under the same switch as the shots' own lines (every 30th frame).

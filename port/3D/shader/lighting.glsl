@@ -213,6 +213,15 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   vec3 ambient = uAmbientLight;
 #endif
   vec3 lamps = vec3(0.0);
+  // Turn 1005: with the shaders on the lights are summed as light, not as screen colours: squared (the display's curve,
+  // near enough), added, and the root taken at the end. Two lamps over one spot no longer add up to a white patch, and
+  // a lamp's edge runs out softly. Classic lighting sums the way the original does.
+  bool linear = uModern > 0.5 && plain < 0.5;
+  vec3 lampN = n;
+#if defined(REG2_GL_WORLD) || defined(REG2_VK_AO)
+  // A tile's relief is guessed from its picture: a lamp a cell away, low over the ground, made hills of it.
+  lampN = normalize(n + 1.1 * (dot(gFacetNormal, uEye - world) < 0.0 ? -gFacetNormal : gFacetNormal));
+#endif
   // Turn 359: the lights' single bounce — what a light sends out comes back scattered off the surfaces it lights, so
   // the lamps (and the sun, below) fill the scene beyond their own direct contribution. kLampBounce is the share of
   // a lamp's own unshadowed light that returns as diffuse fill (a wall beside a street lamp catches its glow); the
@@ -269,7 +278,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
       float haze = 0.0;
       vec3 lampRaw = SceneLightContribution(world, posRange.xyz, posRange.w, colourCeil.rgb, colourCeil.w, beamDir,
                                             0.0, haze);
-      vec3 lamp = lampRaw;
+      float facing = linear ? SceneLampFacing(lampN, toLamp) : 1.0;
+      vec3 lamp = lampRaw * facing;
 // Every light that has a slot this frame (up to kLampShadowSlots nearby lamps) shadows its own pool: a body standing in one
 // keeps its own shadow, and the next lamp down the street does not wait to be the chosen one. The slot is
 // already resolved per light index by UploadLight, so there is no loop over the slot table here.
@@ -292,10 +302,11 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // Turn 359: the light's single bounce (see kLampBounce/kLampShadowFill above): a share of the unshadowed lamp as
 // diffuse fill, plus a share of the part this lamp's shadow map blocked, returning off the lit surroundings.
 #if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
-      lampIndirect += (lampRaw * kLampBounce + (lampRaw - lamp) * kLampShadowFill) * uVkLook;
+      lampIndirect += (lampRaw * kLampBounce + (lampRaw * facing - lamp) * kLampShadowFill) * uVkLook;
 #endif
-      if (beamDir.w > 0.0) { spots += lamp; }
-      else { lamps += lamp; }
+      vec3 lampSum = linear ? lamp * lamp : lamp;
+      if (beamDir.w > 0.0) { spots += lampSum; }
+      else { lamps += lampSum; }
 #if !defined(REG2_LOW)
       if (lamp.r + lamp.g + lamp.b > 0.002)
       {
@@ -309,7 +320,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
     }
   }
   // The beams together add no more than this (kSpotCap in gbh_api.cpp): a row of cars must not light a junction.
-  lamps += min(spots, vec3(0.6));
+  lamps += min(spots, vec3(linear ? 0.55 : 0.6));
   // Ambient occlusion with the top-down scene shader's own weights: the ambient takes all of it, the moving lights a
   // quarter (kAoOfLights in gbh_api.cpp), the sun none.
 // The top-down view's own face shade (SceneFaceShade), applied as that shader applies it: the ambient takes it in
@@ -340,7 +351,18 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   sunBounce = vec3(max(uSunStrength, 0.0) * clamp(uSunDir.z, 0.0, ndl) * (1.0 - shadow) * (1.0 - 0.6 * clamp(n.z, 0.0, 1.0)) *
                    kSunBounce * uModern * (1.0 - plain) * uVkLook);
 #endif
-  vec3 colour = art * (ambientTerm * shape + lampTerm + sunBounce) * mix(vec3(1.0), uSunColour, 1.0 - plain);
+  vec3 colour;
+  if (linear)
+  {
+    // The sun's or the moon's tint belongs to its own light, not to the lamps'.
+    vec3 skyLight = (ambientTerm * shape + sunBounce) * uSunColour;
+    float lampAo = mix(1.0, ao, 0.25) * shade * shade;
+    colour = art * sqrt(skyLight * skyLight + (lamps * 1.55 + lampIndirect * lampIndirect) * (lampAo * lampAo));
+  }
+  else
+  {
+    colour = art * (ambientTerm * shape + lampTerm + sunBounce) * mix(vec3(1.0), uSunColour, 1.0 - plain);
+  }
 #if !defined(REG2_LOW)
   // The sun's specular (SceneSpecular in the shared core): enough for paint, glass and water.
   colour += SceneSpecular(n, world, viewDir, specular, shininess, ndl, shadow) * 0.5;
@@ -373,7 +395,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // with a hard edge where the light ended; the shoulder keeps them under 1.0 and keeps their gradation (v = 1.0
 // lands at 0.93, 1.5 at 0.99, and only past that does it reach white). Turn 767: the GL 3D programs take it too
 // with uVkLook (REG2_3D_GLVK); the post pass's own roll-off (turn 760) then works on the result in both.
-  if (plain < 0.5 && uVkLook > 0.5)
+  if (plain < 0.5 && uVkLook > 0.5 && uHdr < 0.5)
   {
     vec3 hi = max(colour - vec3(0.80), vec3(0.0));
     colour = min(colour, vec3(0.80)) + 0.20 * (vec3(1.0) - exp(-hi / 0.20));

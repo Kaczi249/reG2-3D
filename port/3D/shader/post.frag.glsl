@@ -50,6 +50,8 @@ uniform sampler2D uGatherSurface;
 uniform sampler2D uGatherAirTex;
 uniform vec2 uGatherDim;
 uniform float uGatherOn;
+// Turn 1005: the picture is in half floats and still holds what is brighter than white.
+uniform float uHdrPost;
 out vec4 oColour;
 #endif
 float Lin(float d)
@@ -126,6 +128,16 @@ vec2 PostHeatOffset(vec2 uv, float z, out float heat)
 // mid-tones are untouched (0.86 stays 0.86), 1.0 lands at 0.95 and only a value far past white reaches it. It is
 // applied to the finished picture of both renderers, after the post effects and the fill, so the sky, the sun's
 // glint, additive sparks and the lamp emission all pass the same curve.
+// Turn 1005: the one shoulder of the half-float picture. Everything up to 0.76 stays as it is; above it the light bends
+// towards white and never gets there. The brightest channel sets the curve, so a colour keeps its hue, and only what is
+// far over white (a headlight, the sun's disc, a flash) pales the way film does.
+vec3 PostFilmShoulder(vec3 c)
+{
+  float hi = max(max(c.r, c.g), c.b);
+  if (hi <= 0.76) { return c; }
+  float shoulder = 0.76 + 0.24 * (1.0 - exp(-(hi - 0.76) / 0.34));
+  return mix(c / hi, vec3(1.0), 0.45 * smoothstep(1.3, 4.0, hi)) * shoulder;
+}
 vec3 PostHighlightRolloff(vec3 c, float amount)
 {
   if (amount <= 0.001) { return c; }
@@ -469,6 +481,6 @@ void main()
 // composite instead (pass3d.cpp CompositeVulkanFrame, through present.frag.glsl); the Vulkan post pass leaves it out.
   col = Veil(col, uImage, vUv);
 #endif
-  col = PostHighlightRolloff(col, uTone);
+  col = uHdrPost > 0.5 ? PostFilmShoulder(col) : PostHighlightRolloff(col, uTone);
   oColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

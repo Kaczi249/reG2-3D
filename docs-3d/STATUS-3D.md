@@ -1586,3 +1586,26 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
   0.1-0.4 ms faster, the gather about 0.5 ms, the rays 0.2-0.35 ms more. The card changes clocks between runs, so
   compare inside one process (`env`), not across two.
 - **Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer (not installed here).
+
+## Turn 1005 — the shader's own light: lamps with direction, HDR, lit windows, painted shading taken back, traced lamp shadows
+
+- **Area:** shaders, lighting, Vulkan
+- **MODERN lighting only.** Classic lighting takes none of it, and no game file is changed.
+- **Lamps:** a surface takes a lamp's light by the way it faces it (`SceneLampFacing`, measured against flat street, so
+  the ground keeps its level). The lights are summed in squares, which is near linear light: two lamps no longer add up
+  to a flat patch, and coloured pools mix.
+- **HDR:** the scene target is half-float (RGBA16F) with one film shoulder at the end of the post pass; the bloom takes
+  what is really brighter than white. Off on Android, in the low profile, in classic lighting and without the post pass;
+  `REG2_3D_HDR=0` switches it off.
+- **Windows:** `tile_panes.hpp` finds the window panes in a wall tile's pixels when the map loads, the painted-lit ones
+  and the dark ones; the mask is the alpha of the tile's specular map. At night about four in ten blocks of wall have
+  theirs lit. It judges by shape and colour: some patches that are not windows (a pipe's stripe, a sill) light up too.
+- **Painted shading:** where a tile's broad light is under the tile's mean, part of it (`REG2_UNPAINT` 0.35) is given
+  back, since occlusion, relief and the sun shade the same places. Small detail stays. The change is slight.
+- **Vulkan ray queries:** up to six rays a pixel for the lamps beyond the sixteen with a shadow map
+  (`GatherLampShade`), so they no longer shine through a building.
+- **Not done:** ray-traced reflections in puddles and car paint. Puddles keep the planar mirror and the sky; the cars'
+  paint is being changed in other work.
+- **Measured** (RX 9070 XT, 2560x1440, GPU time): the world pass and HDR within the noise, all rays together 0.2 ms.
+- **Checked:** OpenGL and Vulkan by day, by night and in a storm, both views; `REG2_3D_HDR=0`; classic lighting
+  against the old shaders. **Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer.

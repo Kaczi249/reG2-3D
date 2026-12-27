@@ -4113,6 +4113,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // Colour and depth targets, the same size as the GL 3D target the frame hands this shot. Attachment 1 is the
     // scene depth as a colour sample (R32_SFLOAT, turn 339) and the D32 depth buffer is attachment 2. The reflection
     // shot draws into the persistent mirror image the colour pass samples at binding 6.
+    const VkFormat colourFormat =
+        params.mHdr && !params.mReflectionMode ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
     if (!reuse)
     {
         if (params.mReflectionMode)
@@ -4126,7 +4128,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             o.mColourExternal = true;
         }
         else if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height),
-                          VK_FORMAT_R8G8B8A8_UNORM,
+                          colourFormat,
                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                               (params.mWithPost ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u),
                               VK_IMAGE_ASPECT_COLOR_BIT, &o.mColour, &o.mColourMemory, &o.mColourView))
@@ -4158,7 +4160,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
 
         VkAttachmentDescription attachments[3] = {};
-        attachments[0].format = VK_FORMAT_R8G8B8A8_UNORM;
+        attachments[0].format = colourFormat;
         attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -7320,8 +7322,8 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         sShotEpoch = epoch;
     }
     char keyText[256];
-    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
-             width, height, params.mWithPost ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
+    snprintf(keyText, sizeof(keyText), "%dx%d p%d h%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
+             width, height, params.mWithPost ? 1 : 0, params.mHdr ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
              params.mWithModels ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0, nearSize, lampAtlasUsed ? 1 : 0,
              lampSize, static_cast<unsigned int>(params.mDynLights.size()),
              static_cast<unsigned int>(params.mLampSlots.size()), params.mShadowOnly ? 1 : 0,

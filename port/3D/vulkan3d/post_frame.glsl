@@ -58,5 +58,6 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
 #define uHeatCount (int(pf.mCloudSun.y + 0.5))
 #define uHeat (pf.mHeat)
 #define uHeatDebug (pf.mCloudSun.z)
+#define uHdrPost (pf.mGather.w)
 #define uGatherOn (pf.mGather.x)
 #define uGatherDim (pf.mGather.yz)
