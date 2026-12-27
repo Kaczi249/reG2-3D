@@ -1652,12 +1652,20 @@ While the menu is open the player's input word is empty — the game does not mo
 | **PLAYER** | money (±$1000, +$10000), health (0–100), armour power-up, wanted level 0–6 stars (cleared with Enter) and its freeze (a locked level), invulnerability, invisibility, lives, multiplier, max/reset gang respect, power-up picker and give, teleport to the MAP's waypoint |
 | **VEHICLES** | model picker (all 87 `car_model_enum` entries by name), spawn remap, spawn vehicle (on foot, 1.5 blocks ahead of the player), fix, explode, engine off, vehicle invulnerable, current vehicle's remap |
 | **WEAPONS** | weapon picker (pistol … dual pistol), give weapon, give all weapons, ammo clips of the current weapon, infinite ammo, instant reload |
-| **NATIVE CHEATS** | 25 of the game's own cheat flags (99 lives, money, 10x multiplier, unlimited electrogun/flamethrower/jail card, gang respect, double damage, invisibility, mini cars, the unlock-levels cheats, GOREFEST, EATSOUP, GODOFGTA, RSJABBER, ARSESTAR, COCKTART) and **RESET ALL CHEATS**; a toggle applies at once (`Player::ApplyCheats`) |
+| **NATIVE CHEATS** | **CHEATS** — the master switch (ON/OFF, kept in the registry as `Option\port_modmenu_cheats`): OFF clears every cheat flag and keeps it clear and ignores the toggles below; the 25 of the game's own cheat flags (99 lives, money, 10x multiplier, unlimited electrogun/flamethrower/jail card, gang respect, double damage, invisibility, mini cars, the unlock-levels cheats, GOREFEST, EATSOUP, GODOFGTA, RSJABBER, ARSESTAR, COCKTART) and **RESET ALL CHEATS**; a toggle applies at once (`Player::ApplyCheats`) |
 | **MISC** | quick save (SAVE ANYWHERE's selected slot, when not blocked), unlock all levels |
 
 The toggles that need it (invulnerability, invisibility, frozen wanted level, infinite ammo, instant reload,
 vehicle invulnerable, engine off) are re-applied each logic step; a level's end (`PortEffects::EndGame`) closes the
-menu and clears them. They are not stored in the registry — a new level starts with them off.
+menu and clears them. They are not stored in the registry — a new level starts with them off (the CHEATS master switch
+is kept in the registry).
+
+The panel is laid out from the real glyph widths of the HUD's style font (`MeasureRaw`, the same sprite lookup
+`DrawString` uses — `Frontend::GetMaxTextWidth` returns a fixed 16 px per glyph for the style fonts, an upper bound
+only): values are right-aligned in their column, the panel is 200+ design units wide and the same width on every page,
+the footer hint is centred and shrunk to fit, and a page taller than the screen (NATIVE CHEATS' 27 rows) squeezes its
+row height and text scale together so every row stays inside the panel and its highlight. The look: navy panel with a
+blue header, gold accent bar and outline on the selected row, and a subtle alternating row shade.
 
 **Plugins** (`port/src/plugins.cpp`, API in `port/include/reg2_plugin.h`) — the job of
 [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) done by the game on every platform: there is

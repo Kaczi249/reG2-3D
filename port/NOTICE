@@ -24,4 +24,12 @@ Modified versions, and works based on this Program, must keep this attribution i
 Appropriate Legal Notices and in their documentation: "Based on reG2,
 https://github.com/reG2-project/reG2".
 
+Third-party credits (no code from these projects is included):
+
+- MOD MENU (port/src/modmenu.cpp) is a native re-implementation of the feature set of
+  gta2-seuko-mod by izawartka, https://github.com/izawartka/gta2-seuko-mod.
+- The plugin loader (port/src/plugins.cpp, port/include/reg2_plugin.h) provides, natively and on
+  every platform, the job done for Windows games by Ultimate ASI Loader by ThirteenAG (MIT),
+  https://github.com/ThirteenAG/Ultimate-ASI-Loader.
+
 reG2 includes no game data. Grand Theft Auto and GTA2 are trademarks of Take-Two Interactive.

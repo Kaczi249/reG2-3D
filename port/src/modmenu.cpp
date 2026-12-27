@@ -19,6 +19,7 @@
 #include "gtx_0x106C.hpp"
 #include "pause_menu.hpp"
 #include "plugins.hpp"
+#include "registry.hpp"
 #include "saveany.hpp"
 #include "saves.hpp"
 #include "settings.hpp"
@@ -93,6 +94,11 @@ bool sInfiniteAmmo;
 bool sInstantReload;
 bool sCarInvulnerable;
 bool sEngineOff;
+// The NATIVE CHEATS page's master switch: off clears every cheat flag and keeps it clear; the choice is kept in
+// the registry (Option\port_modmenu_cheats) so it survives a restart.
+bool sCheatsOn = true;
+bool sCheatsLoaded;
+const char* const kCheatsOption = "port_modmenu_cheats";
 
 // The choosers.
 s32 sWeaponChoice = weapon_type::pistol;
@@ -173,6 +179,13 @@ const CheatDef kCheats[] = {
 
 void Upkeep()
 {
+    for (s32 i = 0; i < static_cast<s32>(GTA2_COUNTOF(kCheats)); i++)
+    {
+        if (!sCheatsOn && *kCheats[i].mpFlag)
+        {
+            *kCheats[i].mpFlag = false;
+        }
+    }
     Player* p = Local();
     if (!p || !p->mPlayerPed)
     {
@@ -651,14 +664,62 @@ void ToggleInstantReloadSet(s32, bool on)
 }
 
 // ----- native cheats -----
+void LoadCheatsPref()
+{
+    if (!sCheatsLoaded)
+    {
+        sCheatsLoaded = true;
+        sCheatsOn = gRegistry.Get_Option_Int(kCheatsOption, 1) != 0;
+    }
+}
+
+void SaveCheatsPref()
+{
+    HKEY hKey;
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\DMA Design Ltd\\GTA2\\Option", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &hKey,
+                        NULL) == ERROR_SUCCESS)
+    {
+        const DWORD v = sCheatsOn ? 1 : 0;
+        RegSetValueExA(hKey, kCheatsOption, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&v), sizeof(v));
+        RegCloseKey(hKey);
+    }
+}
+
+void ClearAllCheats()
+{
+    for (s32 i = 0; i < static_cast<s32>(GTA2_COUNTOF(kCheats)); i++)
+    {
+        *kCheats[i].mpFlag = false;
+    }
+}
+
+bool ToggleCheatsGet(s32)
+{
+    LoadCheatsPref();
+    return sCheatsOn;
+}
+
+void ToggleCheatsSet(s32, bool on)
+{
+    LoadCheatsPref();
+    sCheatsOn = on;
+    SaveCheatsPref();
+    if (!on)
+    {
+        ClearAllCheats();
+    }
+}
+
 bool CheatGet(s32 idx)
 {
-    return idx >= 0 && idx < static_cast<s32>(GTA2_COUNTOF(kCheats)) && *kCheats[idx].mpFlag;
+    LoadCheatsPref();
+    return sCheatsOn && idx >= 0 && idx < static_cast<s32>(GTA2_COUNTOF(kCheats)) && *kCheats[idx].mpFlag;
 }
 
 void CheatSet(s32 idx, bool on)
 {
-    if (idx < 0 || idx >= static_cast<s32>(GTA2_COUNTOF(kCheats)))
+    LoadCheatsPref();
+    if (!sCheatsOn || idx < 0 || idx >= static_cast<s32>(GTA2_COUNTOF(kCheats)))
     {
         return;
     }
@@ -673,10 +734,7 @@ void CheatSet(s32 idx, bool on)
 
 void ActionResetCheats(s32)
 {
-    for (s32 i = 0; i < static_cast<s32>(GTA2_COUNTOF(kCheats)); i++)
-    {
-        CheatSet(i, false);
-    }
+    ClearAllCheats();
 }
 
 // ----- misc -----
@@ -781,6 +839,7 @@ const Row kWeaponRows[] = {
 
 #define MODMENU_CHEAT_ROW(i) {.mLabel = kCheats[i].mName, .mKind = kToggle, .mArg = i, .mGet = CheatGet, .mSet = CheatSet}
 const Row kCheatRows[] = {
+    {.mLabel = L"CHEATS", .mKind = kToggle, .mGet = ToggleCheatsGet, .mSet = ToggleCheatsSet},
     MODMENU_CHEAT_ROW(0),  MODMENU_CHEAT_ROW(1),  MODMENU_CHEAT_ROW(2),  MODMENU_CHEAT_ROW(3),  MODMENU_CHEAT_ROW(4),
     MODMENU_CHEAT_ROW(5),  MODMENU_CHEAT_ROW(6),  MODMENU_CHEAT_ROW(7),  MODMENU_CHEAT_ROW(8),  MODMENU_CHEAT_ROW(9),
     MODMENU_CHEAT_ROW(10), MODMENU_CHEAT_ROW(11), MODMENU_CHEAT_ROW(12), MODMENU_CHEAT_ROW(13), MODMENU_CHEAT_ROW(14),
@@ -921,7 +980,7 @@ void Back()
 }
 
 // ---- drawing -----------------------------------------------------------------------------------------------------
-// One quad from (x0, y0) to (x1, y1) in screen pixels, blended.
+// One quad from (x0, y0) to (x1, y1) in screen pixels, blended (colours r | g << 8 | b << 16 | a << 24).
 void Quad(f32 x0, f32 y0, f32 x1, f32 y1, u32 rgba)
 {
     const f32 xyuv[24] = {x0, y0, 0, 0, x1, y0, 0, 0, x1, y1, 0, 0, x0, y0, 0, 0, x1, y1, 0, 0, x0, y1, 0, 0};
@@ -929,15 +988,121 @@ void Quad(f32 x0, f32 y0, f32 x1, f32 y1, u32 rgba)
     port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv, colours, 6);
 }
 
-f32 Text(f32 x, f32 y, const wchar_t* pText, f32 scale)
+void Border(f32 x0, f32 y0, f32 x1, f32 y1, f32 t, u32 rgba)
+{
+    Quad(x0, y0, x1, y0 + t, rgba);
+    Quad(x0, y1 - t, x1, y1, rgba);
+    Quad(x0, y0 + t, x0 + t, y1 - t, rgba);
+    Quad(x1 - t, y0 + t, x1, y1 - t, rgba);
+}
+
+// A glyph's pixels in the HUD's style font, the same lookup DrawString uses (the port's GetMaxTextWidth returns a
+// fixed 16 px per glyph for the style fonts, an upper bound only — the menu's layout needs the real widths).
+bool GlyphSize(u16 font, wchar_t ch, s32* pW, s32* pH)
+{
+    if (ch == L' ' || ch == L'\n' || ch == L'#' || !gGtx_0x106C)
+    {
+        return false;
+    }
+    if (font >= 0x65 && font <= 107)
+    {
+        *pW = 16;
+        if (pH)
+        {
+            *pH = 16;
+        }
+        return true;
+    }
+    if (font >= 0xC9 && font <= 203)
+    {
+        *pW = 32;
+        if (pH)
+        {
+            *pH = 32;
+        }
+        return true;
+    }
+    if (ch < 33 || ch > 126)
+    {
+        return false;
+    }
+    const u16 rel = gGtx_0x106C->GetSpriteIdxFromFont(font, static_cast<s16>(ch - 33));
+    const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::font_7, rel);
+    const sprite_index* pIdx = gGtx_0x106C->get_sprite_index(trueIdx);
+    if (!pIdx)
+    {
+        return false;
+    }
+    *pW = pIdx->mWidth;
+    if (pH)
+    {
+        *pH = pIdx->mHeight;
+    }
+    return true;
+}
+
+s32 MeasureRaw(const wchar_t* pText, u16 font)
+{
+    if (!pText || !*pText || !gGtx_0x106C)
+    {
+        return 0;
+    }
+    const s32 space = gGtx_0x106C->GetSpaceCharWidth(&font);
+    s32 w = 0;
+    for (const wchar_t* p = pText; *p; p++)
+    {
+        if (*p == L' ')
+        {
+            w += space;
+            continue;
+        }
+        s32 gw = 0;
+        if (GlyphSize(font, *p, &gw, NULL))
+        {
+            w += gw;
+        }
+    }
+    return w;
+}
+
+s32 GlyphHeight(u16 font)
+{
+    s32 h = 0;
+    for (wchar_t ch = 33; ch < 127; ch++)
+    {
+        s32 gw = 0, gh = 0;
+        if (GlyphSize(font, ch, &gw, &gh) && gh > h)
+        {
+            h = gh;
+        }
+    }
+    return h > 0 ? h : 16;
+}
+
+bool RowValueText(const Row& row, wchar_t* out, s32 size)
+{
+    out[0] = 0;
+    if (row.mValue)
+    {
+        row.mValue(row.mArg, out, size);
+    }
+    else if (row.mKind == kToggle && row.mGet)
+    {
+        const wchar_t* pText = PortSettings::Translate(row.mGet(row.mArg) ? L"ON" : L"OFF");
+        wcsncpy(out, pText, size - 1);
+        out[size - 1] = 0;
+    }
+    return out[0] != 0;
+}
+
+f32 Text(f32 x, f32 y, const wchar_t* pText, f32 scale, f32 ui)
 {
     if (!pText || !*pText)
     {
         return 0.0f;
     }
-    const f32 ui = gViewCamera->mUiScale.ToFloat() * scale;
-    DrawString(pText, Fix16(x), Fix16(y), static_cast<u16>(gDebugFont), Fix16(ui), palette_types_enum::sprites_2, 0, 0, 0);
-    return static_cast<f32>(Frontend::GetMaxTextWidth(const_cast<wchar_t*>(pText), static_cast<u16>(gDebugFont))) * ui;
+    DrawString(pText, Fix16(x), Fix16(y), static_cast<u16>(gDebugFont), Fix16(ui * scale), palette_types_enum::sprites_2, 0, 0, 0);
+    return static_cast<f32>(MeasureRaw(pText, static_cast<u16>(gDebugFont))) * ui * scale;
 }
 } // namespace
 
@@ -1258,7 +1423,7 @@ void Reset()
 
 void Draw()
 {
-    if (!sOpen || !gViewCamera || !InGame() || gFrontend || PortPauseMenu::IsOpen())
+    if (!sOpen || !gViewCamera || !InGame() || gFrontend || PortPauseMenu::IsOpen() || !gGtx_0x106C)
     {
         return;
     }
@@ -1269,56 +1434,147 @@ void Draw()
     {
         return;
     }
-    const s32 count = RowCount(sPage);
-    const s32 sel = Clamp(sSel[sPage], 0, count > 0 ? count - 1 : 0);
-    const f32 left = 16.0f * ui;
-    const f32 top = 22.0f * ui;
-    const f32 panelW = 320.0f * ui;
-    const f32 headerH = 20.0f * ui;
-    const f32 footerH = 16.0f * ui;
-    // The rows are 15 units apart, squeezed when the page is too tall for the screen (the cheats page's 27 rows).
-    f32 rowH = 15.0f * ui;
-    const f32 room = h - top - headerH - footerH - 8.0f * ui;
-    if ((count + 1) * rowH > room)
-    {
-        rowH = room / (count + 1);
-    }
-    const f32 panelH = headerH + (count + 1) * rowH + footerH;
-    Quad(left, top, left + panelW, top + panelH, 0xC8101018u);
-    Quad(left, top, left + panelW, top + headerH, 0xE0202060u);
-
+    const u16 font = static_cast<u16>(gDebugFont);
+    const s32 glyphH = GlyphHeight(font);
     const Page& page = kPages[sPage];
-    Text(left + 8.0f * ui, top + 3.0f * ui, PortSettings::Translate(page.mTitle), 1.0f);
+    const s32 count = page.mCount;
+    const s32 sel = Clamp(sSel[sPage], 0, count > 0 ? count - 1 : 0);
+
+    // The layout is in the HUD's 640x480 design units, scaled by ui to the screen's pixels.
+    const f32 screenW = w / ui, screenH = h / ui;
+    const f32 pad = 6.0f;
+    const f32 gap = 12.0f;
+    const f32 leftD = 12.0f, topD = 10.0f, edgeD = 8.0f;
+
+    // The widest label over every page and a value column for the fixed-length values, so the panel keeps its width
+    // from page to page; a longer value on the row is shrunk to its column.
+    s32 labelMax = 0;
+    for (s32 pg = 0; pg < kNumPages; pg++)
+    {
+        for (s32 i = 0; i < kPages[pg].mCount; i++)
+        {
+            const s32 lw = MeasureRaw(PortSettings::Translate(kPages[pg].mRows[i].mLabel), font);
+            if (lw > labelMax)
+            {
+                labelMax = lw;
+            }
+        }
+    }
+    static const wchar_t* const kValueSamples[] = {L"OFF", L"ON", L"50 STYPE", L"$9999999", L"100/100", L"READY"};
+    s32 valueMax = 0;
+    for (s32 i = 0; i < static_cast<s32>(GTA2_COUNTOF(kValueSamples)); i++)
+    {
+        const s32 vw = MeasureRaw(PortSettings::Translate(kValueSamples[i]), font);
+        if (vw > valueMax)
+        {
+            valueMax = vw;
+        }
+    }
+
+    // Rows 0.8 design units, squeezed (text and all) when the page is taller than the screen: the NATIVE CHEATS page's
+    // 28 rows.
+    f32 rowScale = 0.8f;
+    const f32 titleScale = 1.0f;
+    const f32 headerH = glyphH * titleScale + 9.0f;
+    const f32 footerH = glyphH * 0.62f + 9.0f;
+    const f32 panelMaxH = screenH - topD - edgeD;
+    f32 rowH = glyphH * rowScale + 5.0f;
+    if (count > 0 && count * rowH > panelMaxH - headerH - footerH)
+    {
+        rowH = (panelMaxH - headerH - footerH) / count;
+        rowScale = (rowH - 3.0f) / glyphH;
+        if (rowScale > 0.8f)
+        {
+            rowScale = 0.8f;
+        }
+        if (rowScale < 0.4f)
+        {
+            rowScale = 0.4f;
+        }
+    }
+
+    // The width is taken at the unsqueezed row scale, so the panel stays the same width on every page (the squeezed
+    // NATIVE CHEATS page keeps the room of the others).
+    const f32 baseScale = 0.8f;
+    f32 designW = pad * 2 + (labelMax + gap) * baseScale + valueMax * baseScale;
+    designW = fmaxf(designW, 200.0f);
+    const wchar_t* pTitle = PortSettings::Translate(page.mTitle);
+    const s32 titleRaw = MeasureRaw(pTitle, font);
+    f32 titleUse = titleScale;
+    if (titleRaw > 0 && titleRaw * titleUse > designW - pad * 2)
+    {
+        designW = titleRaw * titleUse + pad * 2;
+    }
+    const f32 maxW = screenW - leftD - edgeD;
+    if (designW > maxW)
+    {
+        designW = maxW;
+    }
+    if (titleRaw > 0 && titleRaw * titleUse > designW - pad * 2)
+    {
+        titleUse = (designW - pad * 2) / titleRaw;
+    }
+    const wchar_t* pFooter = PortSettings::Translate(L"F11 CLOSE   ARROWS MOVE / CHANGE   ENTER CHOOSE");
+    const s32 footerRaw = MeasureRaw(pFooter, font);
+    f32 footerScale = 0.62f;
+    if (footerRaw > 0 && footerRaw * footerScale > designW - pad * 2)
+    {
+        footerScale = (designW - pad * 2) / footerRaw;
+    }
+    if (footerScale < 0.35f)
+    {
+        footerScale = 0.35f;
+    }
+
+    const f32 panelH = headerH + count * rowH + footerH;
+    const f32 x0 = leftD * ui, y0 = topD * ui;
+    const f32 pw = designW * ui, ph = panelH * ui;
+
+    // Shadow, body, header, accent line, border.
+    Quad(x0 + 2.0f * ui, y0 + 2.0f * ui, x0 + pw + 2.0f * ui, y0 + ph + 2.0f * ui, 0x60000000u);
+    Quad(x0, y0, x0 + pw, y0 + ph, 0xE6221410u);
+    Quad(x0, y0, x0 + pw, y0 + headerH * ui, 0xE67A4A2Au);
+    Quad(x0, y0 + (headerH - 1.5f) * ui, x0 + pw, y0 + headerH * ui, 0xF0D88C5Au);
+    Border(x0, y0, x0 + pw, y0 + ph, 1.5f * ui, 0xE69A5F35u);
+    Text(x0 + pad * ui, y0 + (headerH - glyphH * titleUse) * 0.5f * ui, pTitle, titleUse, ui);
 
     for (s32 i = 0; i < count; i++)
     {
         const Row& row = page.mRows[i];
-        const f32 y = top + headerH + i * rowH;
+        const f32 ry = y0 + (headerH + i * rowH) * ui;
+        const f32 rh = rowH * ui;
         if (i == sel)
         {
-            Quad(left + 3.0f * ui, y, left + panelW - 3.0f * ui, y + rowH - 1.0f * ui, 0xE03A3A98u);
+            Quad(x0 + 2.0f * ui, ry, x0 + pw - 2.0f * ui, ry + rh - 1.0f * ui, 0xE6924C32u);
+            Quad(x0 + 2.0f * ui, ry, x0 + 5.0f * ui, ry + rh - 1.0f * ui, 0xF03CC8FFu);
+            Border(x0 + 2.0f * ui, ry, x0 + pw - 2.0f * ui, ry + rh - 1.0f * ui, 1.0f * ui, 0xC0F0A870u);
+        }
+        else if (i & 1)
+        {
+            Quad(x0 + 2.0f * ui, ry, x0 + pw - 2.0f * ui, ry + rh - 1.0f * ui, 0x14FFFFFFu);
         }
         const wchar_t* pLabel = PortSettings::Translate(row.mLabel);
-        Text(left + 8.0f * ui, y + 1.0f * ui, pLabel, 0.8f);
-        wchar_t value[64] = L"";
-        if (row.mValue)
+        const f32 ty = ry + (rh - glyphH * rowScale * ui) * 0.5f;
+        Text(x0 + pad * ui, ty, pLabel, rowScale, ui);
+        wchar_t value[64];
+        if (RowValueText(row, value, static_cast<s32>(GTA2_COUNTOF(value))))
         {
-            row.mValue(row.mArg, value, static_cast<s32>(GTA2_COUNTOF(value)));
-        }
-        else if (row.mKind == kToggle && row.mGet)
-        {
-            wcsncpy(value, PortSettings::Translate(row.mGet(row.mArg) ? L"ON" : L"OFF"), GTA2_COUNTOF(value) - 1);
-            value[GTA2_COUNTOF(value) - 1] = 0;
-        }
-        if (value[0])
-        {
-            // A fixed column: the fonts' measured width is only an upper bound (port note in the docs), so the labels
-            // are kept short enough to end before it.
-            Text(left + 224.0f * ui, y + 1.0f * ui, value, 0.8f);
+            // Right-aligned in the panel's value column; shrunk where the label's real width and the value together
+            // are wider than the row.
+            const f32 valueRight = x0 + (designW - pad) * ui;
+            const s32 vraw = MeasureRaw(value, font);
+            f32 vs = rowScale;
+            const f32 avail = (designW - pad * 2) * ui - MeasureRaw(pLabel, font) * rowScale * ui - 6.0f * ui;
+            if (vraw > 0 && vraw * vs * ui > avail)
+            {
+                vs = fmaxf(0.35f, avail / (vraw * ui));
+            }
+            Text(valueRight - vraw * vs * ui, ty, value, vs, ui);
         }
     }
 
-    Text(left + 8.0f * ui, top + headerH + count * rowH + 2.0f * ui,
-         PortSettings::Translate(L"F11 CLOSE  ARROWS MOVE AND CHANGE  ENTER CHOOSE"), 0.62f);
+    const f32 footerW = footerRaw * footerScale * ui;
+    Text(x0 + (pw - footerW) * 0.5f, y0 + (headerH + count * rowH + (footerH - glyphH * footerScale) * 0.5f) * ui, pFooter,
+         footerScale, ui);
 }
 } // namespace PortModMenu

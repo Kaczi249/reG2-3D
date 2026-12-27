@@ -88,6 +88,12 @@ reG2-3D stands on other people's work; their licences and credits stay with them
   MIXTAPE, radio dial, ANALOGUE FEEL and PUNCH are ports of its modules (its docs are in
   [`docs-3d/reference/rat/`](docs-3d/reference/rat/), the CC0 pad drawings in
   [`port/resources/CREDITS-pads.md`](port/resources/CREDITS-pads.md));
+  [izawartka/gta2-seuko-mod](https://github.com/izawartka/gta2-seuko-mod) — **MOD MENU** (F11 in game,
+  `port/src/modmenu.cpp`) is a native re-implementation of its GTA2 trainer feature set and keys for reG2-3D
+  (the original patches the Windows `gta2.exe`, no code from it is included; credited as its licence asks);
+  [ThirteenAG/Ultimate-ASI-Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (MIT) — the plugin loader
+  (`port/src/plugins.cpp`, API in `port/include/reg2_plugin.h`) does its job natively in the game on every
+  platform (no code from the loader is included);
   [gennariarmando/gta2-frontend-fix](https://github.com/gennariarmando/gta2-frontend-fix) — loading screen,
   MOUSE AIM and menu details re-implemented (no licence, no code taken);
   [gennariarmando/classic-hud](https://github.com/gennariarmando/classic-hud) — **HUD STYLE = NEW** layout;
@@ -328,6 +334,10 @@ as before.
 - [SDL3](https://libsdl.org), [OpenAL Soft](https://openal-soft.org).
 - Some of the crash fixes come from the community, among them [Vike's GTA2 11.44](https://gtamp.com/gta2/) patch.
 - The logo uses the [Michroma](https://github.com/googlefonts/Michroma-font) font (OFL).
+- The MOD MENU is a native port of the feature set of [gta2-seuko-mod](https://github.com/izawartka/gta2-seuko-mod)
+  by izawartka (its original Windows ASI trainer is not included), and the plugin loader is reG2-3D's own
+  implementation of the job [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (ThirteenAG, MIT)
+  does for Windows games.
 - The rest of the third-party repositories, libraries and their versions — the reG2-3D fork's own credits — are
   listed in [Other repositories and credits](#other-repositories-and-credits).
 
