@@ -3807,3 +3807,34 @@ Z-Type is exported to the viewer at 070's footprint (`assets/models/hero/car_070
   (pane front z −0.258 → −0.2521), 069 5 488 (already rebuilt). Slivers 21 315 → 21 321 (+6 from the Bus).
   Proposed: nothing rejected; the other onebox/cabbox cars without `glass_rows` are untouched (byte-identical
   rebuilds).
+
+## Turn 976 — shoulders are deltoids, not tube ends (fuller shoulder cap, blend carried down the arm)
+
+- **Date:** 2026-12-27
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`,
+  `assets/models/peds/ped_316.glb`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** builds 0/1/2: **63 986 tris** (63 506), 111 materials, 47 joints; deltoid's first ring 1.8 → 6.4 mm
+  (0.42 of the arm's radius, was 0.12), cap depth 1.80× the ring radius at the top (z half at the top ring
+  0.0017 → 0.0059), blend runs 54 mm below the shoulder joint (was 18 mm); build 2 (`ped_316`) plain-shirt look:
+  the open gap at the shoulder-armpit is closed; 8 looks × 4 poses (rest/walk/run/punch) rendered — no holes;
+  hidden game (`test`, `tp 44.5 102`, TPP): `151 models, 1071868 triangles, 0 failed`, hero shot 3/4 clean
+
+**Problem.** The user: "ręce wyglądają jak na zawiasie, chcę pełniejsze wypełnienie" — the shoulder cap hung under
+the shirt's shelf as a cone (its first ring was 0.12 of the arm's radius = 1.8 mm), so the outer shoulder dipped
+below the shelf and the arm read as a ball joint; on the tallest build (girth 1.0, height 1.03) the sleeve and the
+torso did not meet at all — an open dark gap at the shoulder in the plain-shirt look. And the deltoid's blend from
+the chest to the upper arm finished inside the cap: the last ring was already 100% `UpperArm`, so the whole
+shoulder turned on one ring.
+
+**Fix.** `build_ped.py`, `deltoid()`:
+- `arc` starts at 0.42 (was 0.12): the cap's top ring is 6.4 mm instead of a 1.8 mm point, so the shoulder fills the
+  corner between the shelf and the arm instead of hanging as a cone.
+- each ring's front-back width is scaled `1.0 + 0.8·(1 - i/(n-1))^1.5`: the cap is up to 1.8× deeper front to back
+  (a deltoid wrapping the side of the chest, not a tube end).
+- two more rings below the cap (24 mm and 36 mm under the joint, radius factor 0.975 / 0.950, weights
+  Chest 0.20 / 0.10 → UpperArm): the shoulder bends over 54 mm and the armpit stretches instead of splitting.
+
+**Measured.** Ped GLB 63 506 → **63 986 tris** (+480: 2 rings × 10 sides × 2 arms × 5 arm lofts + the mannequin
+copy), 111 materials, 47 joints; shoulder top ring 1.8 → 6.4 mm radius, cap z half at the top 0.0017 → 0.0059;
+hidden game 151 models / 1 071 868 tris / 0 failed.

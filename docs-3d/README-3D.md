@@ -6245,6 +6245,13 @@ heel block under the heel (`box` 0.0166·girth × 0.0034 × 0.0094 at 0.0122 beh
 sole 5.8 mm (was 7.8), the shaft to 0.0790 — its first ring is the boot's own top section (0.0183 at 0.0380; a first
 run at 0.0178 left a 0.5 mm step all round the ankle). Ped GLB 60 549 → **62 996 tris**, 106 materials, 47 joints.
 
+**Shoulders are deltoids (turn 976).** The deltoid cap's first ring was 0.12 of the arm's radius (a 1.8 mm point),
+so the cap hung under the shirt's shelf as a cone and the arm read as a ball joint; on the tallest build the sleeve
+and the torso did not meet at the shoulder. `deltoid()` in `build_ped.py`: `arc` starts at 0.42 (ring 1.8 → 6.4 mm),
+each ring's front-back width is `1.0 + 0.8·(1 - i/(n-1))^1.5` (cap up to 1.8× deeper, z half at the top 0.0017 →
+0.0059), and two more rings below the cap (24 / 36 mm under the joint, radius 0.975 / 0.950, weights Chest 0.20 /
+0.10 → UpperArm) carry the blend 54 mm down the arm instead of 18 mm. Ped GLB 63 986 tris, 111 materials, 47 joints.
+
 **Boots are ankle boots (turn 955).** The shaft that climbed to 0.0790 with a turned-over cuff
 (0.0195→0.0210→0.0210→0.0194·girth at 0.0782–0.0892) read as a rubber wellington; the boot is now an ankle boot:
 the upper's top ring is 0.0372 (W 0.0166, F = B 0.0156), `BOOT_SHAFT` runs 0.0372 → 0.0508 and rolls in to

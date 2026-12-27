@@ -2039,8 +2039,10 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         # 0.018 inboard of and below the joint (the widest ring, the jacket sleeve at 14.7 mm, is smaller than the
         # 18 mm turn, so nothing can fold), and the 0.0180 ring at the end of it takes the tube straight down the
         # arm. The radii grow linearly along the turn so the top of the tube stays under the shirt's shelf at
-        # 0.3076 all the way to the neck side, and the outer shoulder keeps its old silhouette to a millimetre.
-        arc = (0.12, 0.23, 0.34, 0.45, 0.56, 0.67, 0.78, 0.89, 1.0)     # ring radius / the arm's own
+        # 0.3076 all the way to the neck side. Turn 976: the turn starts at 0.42 of the arm's radius, not 0.12 —
+        # the first ring was a 1.8 mm point, so the cap came out as a cone hung under the shelf with a 5 mm notch
+        # between it and the shoulder and the arm read as a ball joint (a hinge) rather than a shoulder.
+        arc = (0.42, 0.49, 0.57, 0.64, 0.71, 0.79, 0.86, 0.93, 1.0)     # ring radius / the arm's own
         chest = (0.70, 0.60, 0.48, 0.34, 0.20, 0.10, 0.05, 0.0, 0.0)
         clav = (0.30, 0.36, 0.40, 0.42, 0.40, 0.36, 0.25, 0.15, 0.0)
         # The shirt's shoulder shelf is torso[1] + 0.072: the rig scales with height_scale and that 0.072 does not,
@@ -2061,9 +2063,18 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
             if clav[i] > 0.0:
                 bone["Shoulder" + side] = clav[i]
             bone["UpperArm" + side] = max(0.0, 1.0 - chest[i] - clav[i])
-            out.append((Vector((cx, cy_, 0.0)), 0.0145 * arc[i] * scale * girth, 1.0, 0.92, bone))
+            # the shoulder's own depth: a deltoid wrapping the side of the chest, not a tube end (turn 976)
+            full = (1.0 - i / (n - 1.0)) ** 1.5
+            out.append((Vector((cx, cy_, 0.0)), 0.0145 * arc[i] * scale * girth, 1.0 + 0.8 * full, 0.92, bone))
         out.append((Vector((sh[0], sh[1] - drop - 0.0180, 0.0)), 0.0145 * scale * girth, 1.0, 0.92,
                     "UpperArm" + side))
+        # Turn 976: the blend runs on below the cap — two more rings of the same tube whose weights fade from the
+        # chest to the upper arm over 22 mm. The cap's own last ring was already 100% upper arm, so the whole
+        # shoulder turned on that one ring (the arm swung off the flank like a hinge); with the blend carried
+        # down the top of the arm the shoulder bends over 40 mm and the armpit stretches instead of splitting.
+        for _dy, _chest, _r in ((0.0240, 0.20, 0.975), (0.0360, 0.10, 0.950)):
+            out.append((Vector((sh[0], sh[1] - drop - _dy, 0.0)), 0.0145 * _r * scale * girth, 1.0, 0.92,
+                        {"Chest": _chest, "UpperArm" + side: 1.0 - _chest}))
         return out
 
     # The arm itself: skin from the shoulder to the wrist, a shade thinner than the sleeves that may cover it. The
