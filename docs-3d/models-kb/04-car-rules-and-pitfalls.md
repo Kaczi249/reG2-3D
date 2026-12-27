@@ -1,5 +1,8 @@
 # 04 — Cars: measured rules, thresholds and traps
 
+> **Historical.** This describes the Blender car builder `build_car.py`, removed on 2026-12-27. The cars are built by
+> `tools/models/carsmith`: see [14-carsmith.md](14-carsmith.md).
+
 > Invariant form (rule → why → fix): [ai-car-manual/03-geometry-invariants.md](ai-car-manual/03-geometry-invariants.md).
 
 Every rule here was paid for by a measured turn. If you are about to change car geometry, read this first — and add

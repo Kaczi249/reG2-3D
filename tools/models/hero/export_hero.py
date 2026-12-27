@@ -19,7 +19,7 @@ Bank Van is 31 % narrower for its length than its sprite, Taxi Xpress 25 %, Z-Ty
 so `--size` squeezes a reference out of shape; `--length` is the export the hero viewer group uses.
 
 No measured car model or audit reads the result: `tools/models/hero/glb/` is a separate viewer group and the game's
-cars stay `assets/models/cars/car_NNN.glb` (build_car.py).
+cars stay `assets/models/cars/car_NNN.glb` (tools/models/carsmith).
 """
 import bpy
 import os

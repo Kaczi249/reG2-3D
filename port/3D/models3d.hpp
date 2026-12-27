@@ -38,6 +38,9 @@ struct Material
     // A door that lifts instead of swinging out on a vertical hinge (material extras `swing = "up"`): the renderer
     // turns the panel about the roof line, so its underside comes up towards the sky (the Schmidt).
     int mLift;
+    // reG2-3D: where a lifting door hangs when that is not its outer top edge (extras `hinge_x`, cells from the centre
+    // line): the Schmidt's leaves take their half of the glass roof along and turn at the bar down its middle.
+    float mHingeX;
     // A sliding door (extras `motion = "slide"`): the panel and its glass travel along the body by `mSlideCells`
     // cells (+ towards the rear, from the sprite's own opening frames) instead of swinging — the bus, the trains,
     // the vans' side door, the APC's side doors.
@@ -45,6 +48,13 @@ struct Material
     float mSlideCells;
     // A ramp (extras `motion = "ramp"`): one leaf folding down about its bottom edge (the APC's back).
     int mRamp;
+    // A folding door (extras `motion = "fold"`, the Karma Bus): half the leaf's length in cells, the distance from the
+    // hinge to the fold; 0 = a stiff leaf.
+    float mFold;
+    // A burnt-out wreck's panels (extras `burnt`): no clear coat, rust in patches.
+    int mBurnt;
+    // A cabin behind dark glass (extras `enclosed`): only drawn while a door is open.
+    int mEnclosed;
     // The final swing angle in radians (extras `angle`, the degrees the sprite's last frame draws the leaf at);
     // 0 = the 1.30 rad default.
     float mSwing;
@@ -60,12 +70,24 @@ struct Joint
     float mRest[16];
 };
 
+// reG2-3D (carsmith lacquer): one flat colour of a car's paint job. Either sampled from the sprite the car stands in
+// for - the mean of the pixels at mPoints (u, v pairs inside the sprite's opaque rectangle, v = 0 at the tail) in the
+// colour variant the car wears - or a fixed colour (mPoints empty) for a marking that is the same on every car.
+struct LacquerColour
+{
+    std::vector<float> mPoints;
+    float mFixed[3];
+};
+
 // A whole model file: the meshes and the materials they name.
 struct Model
 {
     std::vector<Mesh> mMeshes;
     std::vector<Material> mMaterials;
     std::vector<Joint> mJoints;   // empty: not skinned
+    // The car's paint job (extras `lacquer` on the car_paint material). Paint face uvs then address colour i of N at
+    // ((i + 0.5) / N, 0.5) and no part of the sprite's picture is laid on the body. Empty: the old car sheet.
+    std::vector<LacquerColour> mLacquer;
     std::string mError;
     // What the file name says: a car model id or a pedestrian graphic type, and which of the two it is.
     int mKind;    // 0 car, 1 ped

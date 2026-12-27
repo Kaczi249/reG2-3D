@@ -90,7 +90,7 @@ Swing doors by hinge end: **136 front-hinged**, **2 rear-hinged** (car 86 door 2
   `hinge_row`/`hinge_col` is the hinge point in sprite pixels (`hinge_col` = the body edge on the door's side at
   `hinge_row`).
 * **Mirrored art.** Doors 1 and 3 draw the horizontal mirror of doors 0 and 2's delta slots. The closed bodies
-  are not perfectly symmetric, so the two sides' measured spans can differ by one pixel (max 0.0157 cells in the
+  are not perfectly symmetric, so the two sides' measured spans can differ by one pixel (max 0.0156 cells in the
   fleet); the art itself is identical.
 * **Shared sprites.** Cars that reuse another model's sprite share its door art byte for byte: sprite 13: cars 14/84; sprite 20: cars 23/24/25/26/85; sprite 61: cars 67/68.
 
@@ -111,22 +111,21 @@ the panel lifts about the roof line as a plate (gull-wing / up door).
 the opening stays inside the silhouette or the panel travels along the flank, parallel to the car (sliding door).
 
 Panel outside the flank, sliding along the car parallel to it (frame 1 to frame 4 shift, + toward the front, - toward the rear):
-* car 3 door 0 (right): panel shifts -8 px, opening rows 44..63 (20 px long along the car)
-* car 3 door 1 (left): panel shifts -8 px, opening rows 44..64 (21 px long along the car)
-* car 11 door 0 (right): panel shifts -13 px, opening rows 71..104 (34 px long along the car)
-* car 11 door 1 (left): panel shifts -13 px, opening rows 71..104 (34 px long along the car)
-* car 11 door 2 (left): panel shifts +14 px, opening rows 27..55 (29 px long along the car)
-* car 59 door 0 (right): panel shifts -15 px, opening rows 83..112 (30 px long along the car)
-* car 59 door 1 (left): panel shifts -15 px, opening rows 82..112 (31 px long along the car)
-* car 59 door 2 (right): panel shifts +16 px, opening rows 15..46 (32 px long along the car)
-* car 59 door 3 (left): panel shifts +16 px, opening rows 15..46 (32 px long along the car)
-* car 60 door 0 (right): panel shifts +10 px, opening rows 22..51 (30 px long along the car)
-* car 60 door 1 (left): panel shifts +10 px, opening rows 22..51 (30 px long along the car)
-Opening only inside the silhouette (the panel slides over the body; no pixels leave it):
-* car 67 door 2 (right): opening rows 16..30 (15 px long), cols 41..46
-* car 67 door 3 (left): opening rows 16..30 (15 px long), cols 11..16
-* car 68 door 2 (right): opening rows 16..30 (15 px long), cols 41..46
-* car 68 door 3 (left): opening rows 16..30 (15 px long), cols 11..16
+* car 3 door 0 (right): panel shifts -8 px, opening rows 51..63 (13 px long along the car)
+* car 3 door 1 (left): panel shifts -8 px, opening rows 51..63 (13 px long along the car)
+* car 11 door 0 (right): panel shifts -13 px, opening rows 83..104 (22 px long along the car)
+* car 11 door 1 (left): panel shifts -13 px, opening rows 83..104 (22 px long along the car)
+* car 11 door 2 (left): panel shifts +14 px, opening rows 28..42 (15 px long along the car)
+* car 59 door 0 (right): panel shifts -15 px, opening rows 95..110 (16 px long along the car)
+* car 59 door 1 (left): panel shifts -15 px, opening rows 95..110 (16 px long along the car)
+* car 59 door 2 (right): panel shifts +16 px, opening rows 18..34 (17 px long along the car)
+* car 59 door 3 (left): panel shifts +16 px, opening rows 18..34 (17 px long along the car)
+* car 60 door 0 (right): panel shifts +10 px, opening rows 22..38 (17 px long along the car)
+* car 60 door 1 (left): panel shifts +10 px, opening rows 22..38 (17 px long along the car)
+* car 67 door 2 (right): panel shifts +15 px, opening rows 16..30 (15 px long along the car)
+* car 67 door 3 (left): panel shifts +15 px, opening rows 16..30 (15 px long along the car)
+* car 68 door 2 (right): panel shifts +15 px, opening rows 16..30 (15 px long along the car)
+* car 68 door 3 (left): panel shifts +15 px, opening rows 16..30 (15 px long along the car)
 
 ### `hatch` — 2 doors (cars 54)
 
@@ -154,23 +153,23 @@ nothing, so the car opens no door in the 2D sprite.
 | 0 | Romero | car / coupe | 0 | 32x64 | 2 | 2 | swing | right 23..38; left 24..39 |
 | 1 | Wellard | car / saloon | 1 | 30x64 | 2 | 2 | lift | right 14..27; left 14..27 |
 | 2 | Aniston BD4 | sports / coupe | 2 | 30x64 | 2 | 2 | swing | right 26..40; left 26..40 |
-| 3 | Pacifier | apc / apc | 3 | 48x85 | 3 | 3 | slide, ramp | right 44..63; left 44..64; rear 6..29 |
+| 3 | Pacifier | apc / apc | 3 | 48x85 | 3 | 3 | slide, ramp | right 51..63; left 51..63; rear 6..29 |
 | 4 | G4 Bank Van | van / bank | 4 | 40x79 | 3 | 3 | swing, rear-swing | right 63..75; left 63..75; rear 12..18 |
 | 5 | Beamer | sports / convertible | 5 | 32x64 | 2 | 2 | swing | right 18..34; left 18..34 |
 | 6 | Box Car | train / boxcar | 6 | 42x128 | 0 | 0 | - | - |
 | 7 | Box Truck | truck / box | 7 | 34x107 | 3 | 3 | swing, rear-swing | right 82..95; left 82..95; rear 12..13 |
 | 8 | Bug | beetle / bug | 8 | 30x52 | 2 | 2 | swing | right 19..32; left 19..32 |
 | 10 | Bulwark | car / saloon | 9 | 34x64 | 4 | 4 | swing | right 30..44; left 30..44; right 16..29; left 16..29 |
-| 11 | Bus | bus / city | 10 | 40x127 | 3 | 3 | slide | right 71..104; left 71..104; left 27..55 |
+| 11 | Bus | bus / city | 10 | 40x127 | 3 | 3 | slide | right 83..104; left 83..104; left 28..42 |
 | 12 | Cop Car | car / police | 11 | 32x63 | 4 | 4 | swing | right 25..39; left 25..39; right 14..27; left 14..27 |
 | 13 | Minx | compact / convertible | 12 | 30x58 | 2 | 2 | swing | right 22..35; left 22..35 |
 | 14 | Eddy | car / saloon | 13 | 30x62 | 2 | 2 | swing | right 24..36; left 24..36 |
-| 16 | Panto | compact / hatch | 14 | 32x56 | 2 | 2 | swing | right 21..39; left 21..39 |
+| 16 | Panto | compact / hatch | 14 | 32x56 | 2 | 2 | swing | right 21..35; left 21..35 |
 | 17 | Fire Truck | truck / fire | 15 | 40x123 | 2 | 2 | swing | right 92..103; left 92..104 |
-| 18 | Shark | car / saloon | 16 | 34x63 | 4 | 4 | swing | right 31..41; left 30..40; right 13..31; left 13..31 |
+| 18 | Shark | car / saloon | 16 | 34x63 | 4 | 4 | swing | right 27..41; left 27..40; right 13..26; left 13..26 |
 | 19 | GT-A1 | sports / race | 17 | 30x63 | 2 | 2 | swing | right 24..39; left 24..39 |
 | 21 | Garbage Truck | truck / garbage | 18 | 36x86 | 2 | 2 | swing | right 50..61; left 50..61 |
-| 22 | Armed Land Roamer | compact / jeep | 19 | 26x47 | 2 | 2 | swing | right 20..24; left 20..24 |
+| 22 | Armed Land Roamer | compact / jeep | 19 | 26x47 | 2 | 2 | swing | right 16..24; left 16..24 |
 | 23 | Hot Dog Van | van / hotdog | 20 | 44x86 | 2 | 2 | swing | right 59..70; left 59..70 |
 | 24 | Hot Dog Dummy 1 | van / hotdog_noprop | 20 | 44x86 | 2 | 2 | swing | right 59..70; left 59..70 |
 | 25 | Hot Dog Dummy 2 | van / hotdog_noprop | 20 | 44x86 | 2 | 2 | swing | right 59..70; left 59..70 |
@@ -178,7 +177,7 @@ nothing, so the car opens no door in the 2D sprite.
 | 27 | Ice-Cream Van | van / icecream | 21 | 44x86 | 2 | 2 | swing | right 59..69; left 59..69 |
 | 28 | Dementia Limousine | limo / limo | 22 | 26x78 | 4 | 4 | swing | right 46..58; left 46..58; right 15..27; left 15..27 |
 | 29 | Dementia | compact / micro | 23 | 26x44 | 2 | 2 | swing | right 17..30; left 17..30 |
-| 30 | Land Roamer | compact / jeep | 24 | 26x47 | 2 | 2 | swing | right 20..24; left 20..24 |
+| 30 | Land Roamer | compact / jeep | 24 | 26x47 | 2 | 2 | swing | right 16..24; left 16..24 |
 | 31 | Jefferson | sports / coupe | 25 | 26x61 | 2 | 2 | swing | right 14..26; left 14..26 |
 | 32 | Stretch Limousine | limo / limo | 27 | 32x111 | 4 | 4 | swing | right 57..70; left 57..70; right 20..34; left 19..34 |
 | 33 | Sports Limousine | limo / limo | 28 | 32x109 | 4 | 4 | swing | right 61..77; left 61..77; right 46..59; left 45..59 |
@@ -206,8 +205,8 @@ nothing, so the car opens no door in the 2D sprite.
 | 56 | Taxi | car / taxi | 50 | 34x64 | 4 | 4 | swing | right 29..42; left 29..42; right 14..28; left 14..28 |
 | 57 | T-Rex | sports / coupe | 51 | 30x64 | 2 | 2 | swing | right 23..38; left 23..38 |
 | 58 | Tow Truck | tow / tow | 52 | 40x79 | 2 | 2 | swing | right 52..64; left 52..64 |
-| 59 | Train | train / loco | 53 | 42x128 | 4 | 4 | slide | right 83..112; left 82..112; right 15..46; left 15..46 |
-| 60 | Train Cab | train / coach | 54 | 42x128 | 2 | 2 | slide | right 22..51; left 22..51 |
+| 59 | Train | train / loco | 53 | 42x128 | 4 | 4 | slide | right 95..110; left 95..110; right 18..34; left 18..34 |
+| 60 | Train Cab | train / coach | 54 | 42x128 | 2 | 2 | slide | right 22..38; left 22..38 |
 | 61 | Train FB | train / flatbed | 55 | 42x128 | 0 | 0 | - | - |
 | 62 | Trance-Am | sports / muscle | 56 | 28x64 | 2 | 2 | swing | right 21..34; left 21..34 |
 | 63 | Truck Cab | tractor / tractor | 57 | 40x63 | 2 | 2 | swing | right 30..43; left 30..43 |
@@ -249,8 +248,8 @@ model cells (front = -z). `&deg;` = `leaf_deg` per frame (0 along the car, 90 st
 | 1 | 1 | left | lift | -13 | -13 | 14..27 | 9..11 | 14 | 0.062..0.281 | 0.070 (-) | - | - | 57, 83, 90, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 2 | 0 | right | swing | 15 | 1 | 26..40 | 42..45 | 15 | -0.141..0.094 | -0.133 (front) | 40,45 | 5, 33, 61, 74 | 83, 98, 100, 100 | 7-10 |
 | 2 | 1 | left | swing | -15 | 1 | 26..40 | 16..19 | 15 | -0.141..0.094 | -0.133 (front) | 40,16 | 5, 33, 61, 74 | 78, 98, 100, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 3 | 0 | right | slide | 23 | 13 | 44..63 | 43..46 | 20 | -0.242..0.070 | 0.062 (-) | - | 2, 4, 4, 1 | 68, 63, 68, 100 | 7-10 |
-| 3 | 1 | left | slide | -23 | 13 | 44..64 | 3..6 | 21 | -0.258..0.070 | 0.062 (-) | - | 2, 4, 4, 1 | 72, 67, 72, 100 | 24-27 &rarr; 7-10 (mirrored) |
+| 3 | 0 | right | slide | 23 | 13 | 51..63 | 43..46 | 13 | -0.242..-0.039 | -0.047 (-) | - | 2, 4, 4, 1 | 68, 63, 68, 100 | 7-10 |
+| 3 | 1 | left | slide | -23 | 13 | 51..63 | 3..6 | 13 | -0.242..-0.039 | -0.047 (-) | - | 2, 4, 4, 1 | 72, 67, 72, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 3 | 2 | rear | ramp | 0 | -43 | 6..29 | 11..38 | 24 | 0.289..0.664 | 0.656 (-) | - | - | 30, 63, 83, 100 | 11-14 |
 | 4 | 0 | right | swing | 20 | 22 | 63..75 | 45..49 | 13 | -0.383..-0.180 | -0.375 (front) | 75,49 | 4, 35, 66, 80 | 62, 94, 100, 100 | 7-10 |
 | 4 | 1 | left | swing | -20 | 22 | 63..75 | 10..14 | 13 | -0.383..-0.180 | -0.375 (front) | 75,10 | 4, 35, 66, 80 | 56, 94, 100, 100 | 24-27 &rarr; 7-10 (mirrored) |
@@ -266,9 +265,9 @@ model cells (front = -z). `&deg;` = `leaf_deg` per frame (0 along the car, 90 st
 | 10 | 1 | left | swing | -17 | 8 | 30..44 | 15..19 | 15 | -0.203..0.031 | -0.195 (front) | 44,15 | 5, 36, 68, 78 | 77, 96, 100, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 10 | 2 | right | swing | 17 | 6 | 16..29 | 44..48 | 14 | 0.031..0.250 | 0.039 (front) | 29,48 | 5, 32, 63, 77 | 97, 97, 98, 100 | 11-14 |
 | 10 | 3 | left | swing | -17 | -6 | 16..29 | 15..19 | 14 | 0.031..0.250 | 0.039 (front) | 29,15 | 5, 32, 63, 77 | 97, 97, 98, 100 | 28-31 &rarr; 11-14 (mirrored) |
-| 11 | 0 | right | slide | 20 | 24 | 71..104 | 41..45 | 34 | -0.636..-0.108 | -0.116 (-) | - | 2, 5, 2, 0 | 40, 42, 70, 100 | 7-10 |
-| 11 | 1 | left | slide | -20 | 24 | 71..104 | 6..10 | 34 | -0.636..-0.108 | -0.116 (-) | - | 2, 5, 2, 0 | 41, 42, 70, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 11 | 2 | left | slide | -20 | -21 | 27..55 | 6..9 | 29 | 0.124..0.574 | 0.132 (-) | - | 1, 4, 2, 1 | 65, 67, 90, 100 | 11-14 |
+| 11 | 0 | right | slide | 20 | 24 | 83..104 | 41..45 | 22 | -0.636..-0.295 | -0.302 (-) | - | 2, 5, 2, 0 | 40, 42, 70, 100 | 7-10 |
+| 11 | 1 | left | slide | -20 | 24 | 83..104 | 6..10 | 22 | -0.636..-0.295 | -0.302 (-) | - | 2, 5, 2, 0 | 41, 42, 70, 100 | 24-27 &rarr; 7-10 (mirrored) |
+| 11 | 2 | left | slide | -20 | -21 | 28..42 | 6..9 | 15 | 0.326..0.558 | 0.333 (-) | - | 1, 4, 2, 1 | 65, 67, 90, 100 | 11-14 |
 | 12 | 0 | right | swing | 16 | 0 | 25..39 | 42..44 | 15 | -0.117..0.117 | -0.109 (front) | 39,44 | 5, 34, 62, 74 | 92, 95, 95, 100 | 7-10 |
 | 12 | 1 | left | swing | -16 | 0 | 25..39 | 13..15 | 15 | -0.117..0.117 | -0.109 (front) | 39,13 | 5, 34, 62, 74 | 92, 95, 95, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 12 | 2 | right | swing | 16 | -10 | 14..27 | 42..44 | 14 | 0.070..0.289 | 0.078 (front) | 27,44 | 3, 27, 60, 71 | 80, 86, 94, 100 | 11-14 |
@@ -277,20 +276,20 @@ model cells (front = -z). `&deg;` = `leaf_deg` per frame (0 along the car, 90 st
 | 13 | 1 | left | swing | -13 | 4 | 22..35 | 15..18 | 14 | -0.119..0.103 | -0.111 (front) | 35,15 | 6, 35, 64, 77 | 78, 94, 98, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 14 | 0 | right | swing | 15 | 0 | 24..36 | 37..41 | 13 | -0.094..0.109 | -0.086 (front) | 36,41 | 7, 28, 64, 76 | 88, 95, 100, 100 | 7-10 |
 | 14 | 1 | left | swing | -15 | 0 | 24..36 | 12..16 | 13 | -0.094..0.109 | -0.086 (front) | 36,12 | 7, 28, 64, 76 | 88, 95, 100, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 16 | 0 | right | swing | 15 | 5 | 21..39 | 42..45 | 19 | -0.188..0.109 | -0.180 (front) | 39,46 | 4, 41, 68, 82 | 68, 85, 90, 100 | 7-10 |
-| 16 | 1 | left | swing | -15 | 5 | 21..39 | 16..19 | 19 | -0.188..0.109 | -0.180 (front) | 39,15 | 4, 41, 68, 82 | 69, 83, 90, 100 | 24-27 &rarr; 7-10 (mirrored) |
+| 16 | 0 | right | swing | 15 | 5 | 21..35 | 42..45 | 15 | -0.125..0.109 | -0.117 (front) | 35,45 | 4, 41, 68, 82 | 68, 85, 90, 100 | 7-10 |
+| 16 | 1 | left | swing | -15 | 5 | 21..35 | 16..19 | 15 | -0.125..0.109 | -0.117 (front) | 35,16 | 4, 41, 68, 82 | 69, 83, 90, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 17 | 0 | right | swing | 19 | 34 | 92..103 | 47..49 | 12 | -0.664..-0.477 | -0.656 (front) | 103,49 | 6, 32, 60, 84 | 14, 57, 86, 100 | 7-10 |
 | 17 | 1 | left | swing | -19 | 34 | 92..104 | 8..10 | 13 | -0.680..-0.477 | -0.672 (front) | 104,8 | 6, 32, 60, 84 | 13, 67, 87, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 18 | 0 | right | swing | 14 | 5 | 31..41 | 38..40 | 11 | -0.154..0.015 | -0.146 (front) | 41,42 | 0, 45, 74, 90 | 40, 60, 80, 100 | 7-10 |
-| 18 | 1 | left | swing | -14 | 5 | 30..40 | 13..15 | 11 | -0.138..0.031 | -0.131 (front) | 40,12 | 0, 45, 74, 89 | 42, 67, 92, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 18 | 2 | right | swing | 14 | -4 | 13..31 | 38..40 | 19 | 0.000..0.292 | 0.008 (front) | 31,40 | 37, 65, 78 | 81, 87, 100, 100 | 11-14 |
-| 18 | 3 | left | swing | -14 | -4 | 13..31 | 12..15 | 19 | 0.000..0.292 | 0.008 (front) | 31,13 | 37, 65, 78 | 76, 86, 100, 100 | 28-31 &rarr; 11-14 (mirrored) |
+| 18 | 0 | right | swing | 14 | 5 | 27..41 | 38..40 | 15 | -0.154..0.077 | -0.146 (front) | 41,42 | 0, 45, 74, 90 | 40, 60, 80, 100 | 7-10 |
+| 18 | 1 | left | swing | -14 | 5 | 27..40 | 13..15 | 14 | -0.138..0.077 | -0.131 (front) | 40,12 | 0, 45, 74, 89 | 42, 67, 92, 100 | 24-27 &rarr; 7-10 (mirrored) |
+| 18 | 2 | right | swing | 14 | -4 | 13..26 | 38..40 | 14 | 0.077..0.292 | 0.085 (front) | 26,40 | 37, 65, 78 | 81, 87, 100, 100 | 11-14 |
+| 18 | 3 | left | swing | -14 | -4 | 13..26 | 12..15 | 14 | 0.077..0.292 | 0.085 (front) | 26,13 | 37, 65, 78 | 76, 86, 100, 100 | 28-31 &rarr; 11-14 (mirrored) |
 | 19 | 0 | right | swing | 17 | -1 | 24..39 | 32..40 | 16 | -0.117..0.133 | -0.109 (front) | 39,40 | 3, 23, 70, 89 | 80, 94, 99, 100 | 7-10 |
 | 19 | 1 | left | swing | -17 | -1 | 24..39 | 13..21 | 16 | -0.117..0.133 | -0.109 (front) | 39,13 | 3, 23, 70, 89 | 80, 97, 99, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 21 | 0 | right | swing | 17 | 13 | 50..61 | 37..43 | 12 | -0.297..-0.109 | -0.289 (front) | 61,43 | 17, 62, 78 | 52, 82, 94, 100 | 7-10 |
 | 21 | 1 | left | swing | -17 | 13 | 50..61 | 8..14 | 12 | -0.297..-0.109 | -0.289 (front) | 61,8 | 17, 62, 78 | 52, 83, 96, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 22 | 0 | right | swing | 13 | 0 | 20..24 | 32..33 | 5 | -0.023..0.055 | -0.016 (front) | 24,33 | 8, 36, 70, 86 | 60, 60, 80, 100 | 7-10 |
-| 22 | 1 | left | swing | -13 | 0 | 20..24 | 8..9 | 5 | -0.023..0.055 | -0.016 (front) | 24,8 | 8, 36, 70, 86 | 67, 67, 67, 100 | 24-27 &rarr; 7-10 (mirrored) |
+| 22 | 0 | right | swing | 13 | 0 | 16..24 | 32..33 | 9 | -0.023..0.117 | -0.016 (front) | 24,33 | 8, 36, 70, 86 | 60, 60, 80, 100 | 7-10 |
+| 22 | 1 | left | swing | -13 | 0 | 16..24 | 8..9 | 9 | -0.023..0.117 | -0.016 (front) | 24,8 | 8, 36, 70, 86 | 67, 67, 67, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 23 | 0 | right | swing | 20 | 21 | 59..70 | 45..48 | 12 | -0.438..-0.250 | -0.430 (front) | 70,48 | 3, 29, 62, 82 | 75, 92, 100, 100 | 7-10 |
 | 23 | 1 | left | swing | -20 | 21 | 59..70 | 9..13 | 12 | -0.438..-0.250 | -0.430 (front) | 70,9 | 3, 29, 62, 82 | 76, 89, 100, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 24 | 0 | right | swing | 20 | 21 | 59..70 | 45..48 | 12 | -0.438..-0.250 | -0.430 (front) | 70,48 | 3, 29, 62, 82 | 75, 92, 100, 100 | 7-10 |
@@ -307,8 +306,8 @@ model cells (front = -z). `&deg;` = `leaf_deg` per frame (0 along the car, 90 st
 | 28 | 3 | left | swing | -13 | -19 | 15..27 | 11..14 | 13 | 0.172..0.375 | 0.180 (front) | 27,11 | 2, 28, 62, 76 | 67, 86, 98, 100 | 28-31 &rarr; 11-14 (mirrored) |
 | 29 | 0 | right | swing | 13 | 2 | 17..30 | 34..37 | 14 | -0.109..0.109 | -0.102 (front) | 30,37 | 3, 30, 65, 79 | 80, 80, 95, 100 | 7-10 |
 | 29 | 1 | left | swing | -13 | 2 | 17..30 | 12..15 | 14 | -0.109..0.109 | -0.102 (front) | 30,12 | 3, 30, 65, 79 | 75, 86, 97, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 30 | 0 | right | swing | 13 | 0 | 20..24 | 32..33 | 5 | -0.023..0.055 | -0.016 (front) | 24,33 | 8, 36, 70, 86 | 60, 60, 80, 100 | 7-10 |
-| 30 | 1 | left | swing | -13 | 0 | 20..24 | 8..9 | 5 | -0.023..0.055 | -0.016 (front) | 24,8 | 8, 36, 70, 86 | 67, 67, 67, 100 | 24-27 &rarr; 7-10 (mirrored) |
+| 30 | 0 | right | swing | 13 | 0 | 16..24 | 32..33 | 9 | -0.023..0.117 | -0.016 (front) | 24,33 | 8, 36, 70, 86 | 60, 60, 80, 100 | 7-10 |
+| 30 | 1 | left | swing | -13 | 0 | 16..24 | 8..9 | 9 | -0.023..0.117 | -0.016 (front) | 24,8 | 8, 36, 70, 86 | 67, 67, 67, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 31 | 0 | right | swing | 12 | -10 | 14..26 | 31..34 | 13 | 0.055..0.258 | 0.062 (front) | 26,33 | 14, 42, 65, 80 | 78, 100, 100, 100 | 7-10 |
 | 31 | 1 | left | swing | -12 | -10 | 14..26 | 11..14 | 13 | 0.055..0.258 | 0.062 (front) | 26,12 | 14, 42, 65, 80 | 83, 100, 100, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 32 | 0 | right | swing | 16 | 16 | 57..70 | 40..45 | 14 | -0.242..-0.023 | -0.234 (front) | 70,45 | 3, 24, 59, 74 | 87, 93, 100, 100 | 7-10 |
@@ -377,12 +376,12 @@ model cells (front = -z). `&deg;` = `leaf_deg` per frame (0 along the car, 90 st
 | 57 | 1 | left | swing | -15 | 2 | 23..38 | 14..17 | 16 | -0.109..0.141 | -0.102 (front) | 38,14 | 3, 36, 65, 76 | 76, 98, 98, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 58 | 0 | right | swing | 20 | 17 | 52..64 | 44..48 | 13 | -0.398..-0.195 | -0.391 (front) | 64,48 | 4, 26, 63, 83 | 73, 95, 100, 100 | 7-10 |
 | 58 | 1 | left | swing | -20 | 17 | 52..64 | 9..13 | 13 | -0.398..-0.195 | -0.391 (front) | 64,9 | 4, 26, 63, 83 | 74, 92, 100, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 59 | 0 | right | slide | 22 | 38 | 83..112 | 40..44 | 30 | -0.766..-0.297 | -0.305 (-) | - | 3, 5, 4, 0 | 50, 53, 81, 100 | 7-10 |
-| 59 | 1 | left | slide | -22 | 38 | 82..112 | 3..7 | 31 | -0.766..-0.281 | -0.289 (-) | - | 3, 5, 4, 0 | 49, 54, 78, 100 | 24-27 &rarr; 7-10 (mirrored) |
-| 59 | 2 | right | slide | 22 | -38 | 15..46 | 40..44 | 32 | 0.266..0.766 | 0.273 (-) | - | 4, 7, 3, 1 | 46, 50, 80, 100 | 11-14 |
-| 59 | 3 | left | slide | -22 | -38 | 15..46 | 3..7 | 32 | 0.266..0.766 | 0.273 (-) | - | 4, 6, 4, 1 | 46, 49, 79, 100 | 28-31 &rarr; 11-14 (mirrored) |
-| 60 | 0 | right | slide | 22 | -47 | 22..51 | 30..40 | 30 | 0.188..0.656 | 0.195 (-) | - | 4, 3, 1 | 52, 59, 83, 100 | 7-10 |
-| 60 | 1 | left | slide | -22 | -47 | 22..51 | 1..11 | 30 | 0.188..0.656 | 0.195 (-) | - | 4, 3, 1 | 52, 58, 81, 100 | 24-27 &rarr; 7-10 (mirrored) |
+| 59 | 0 | right | slide | 22 | 38 | 95..110 | 40..44 | 16 | -0.734..-0.484 | -0.492 (-) | - | 3, 5, 4, 0 | 50, 53, 81, 100 | 7-10 |
+| 59 | 1 | left | slide | -22 | 38 | 95..110 | 3..7 | 16 | -0.734..-0.484 | -0.492 (-) | - | 3, 5, 4, 0 | 49, 54, 78, 100 | 24-27 &rarr; 7-10 (mirrored) |
+| 59 | 2 | right | slide | 22 | -38 | 18..34 | 40..44 | 17 | 0.453..0.719 | 0.461 (-) | - | 4, 7, 3, 1 | 46, 50, 80, 100 | 11-14 |
+| 59 | 3 | left | slide | -22 | -38 | 18..34 | 3..7 | 17 | 0.453..0.719 | 0.461 (-) | - | 4, 6, 4, 1 | 46, 49, 79, 100 | 28-31 &rarr; 11-14 (mirrored) |
+| 60 | 0 | right | slide | 22 | -47 | 22..38 | 30..40 | 17 | 0.391..0.656 | 0.398 (-) | - | 4, 3, 1 | 52, 59, 83, 100 | 7-10 |
+| 60 | 1 | left | slide | -22 | -47 | 22..38 | 1..11 | 17 | 0.391..0.656 | 0.398 (-) | - | 4, 3, 1 | 52, 58, 81, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 62 | 0 | right | swing | 14 | -1 | 21..34 | 37..40 | 14 | -0.047..0.172 | -0.039 (front) | 34,40 | 9, 36, 66, 81 | 78, 95, 98, 100 | 7-10 |
 | 62 | 1 | left | swing | -14 | -1 | 21..34 | 13..16 | 14 | -0.047..0.172 | -0.039 (front) | 34,13 | 9, 36, 66, 81 | 76, 98, 98, 100 | 24-27 &rarr; 7-10 (mirrored) |
 | 63 | 0 | right | swing | 18 | 0 | 30..43 | 45..51 | 14 | -0.180..0.039 | -0.172 (front) | 43,51 | 4, 36, 61, 75 | 70, 82, 93, 100 | 7-10 |

@@ -1,0 +1,432 @@
+"""The body shell: one surface from the front bumper line to the tail, from sill to sill.
+
+A cross-section is four parts, sill to centre line, and every part exists at every station:
+
+    FLANK  sill -> fender crest      width from the sprite's outline W(z), height F(z)
+    DECK   crest -> cabin base       the valley beside a 1940s bonnet, the flat shoulder of a modern one
+    WALL   cabin base -> roof rail   the side glass; on a bonnet it is the bonnet's own side
+    TOP    roof rail -> centre line  bonnet, windscreen, roof, rear screen and boot, one after the other
+
+So the bonnet, the screens and the roof are the same strip of cells walking up and down the side elevation, which is
+how a car body is drawn - and why there is no seam anywhere to hide.
+"""
+import numpy as np
+
+from core import Surface, pchip, smoothstep, unit
+
+FLANK, DECK, WALL, TOP = 0, 1, 2, 3
+# Along the car: what a TOP cell is.
+HOOD, SCREEN, ROOF, REAR, BOOT, NOSE, TAIL = range(7)
+
+
+def gauss(y, sigma, x=None):
+    """Gaussian smoothing on an even lattice with reflected ends; `sigma` in samples, a number or one per sample."""
+    y = np.asarray(y, float)
+    if np.ndim(sigma) == 0:
+        if sigma <= 0:
+            return y.copy()
+        n = int(4 * sigma) + 1
+        k = np.exp(-0.5 * (np.arange(-n, n + 1) / sigma) ** 2)
+        pad = np.concatenate([2 * y[0] - y[1:n + 1][::-1], y, 2 * y[-1] - y[-n - 1:-1][::-1]])
+        return np.convolve(pad, k / k.sum(), 'valid')
+    out = y.copy()
+    for i, s in enumerate(sigma):
+        if s > 0.3:
+            n = int(3 * s) + 1
+            j = np.clip(np.arange(i - n, i + n + 1), 0, len(y) - 1)
+            w = np.exp(-0.5 * ((np.arange(-n, n + 1)) / s) ** 2)
+            out[i] = (y[j] * w).sum() / w.sum()
+    return out
+
+
+class Curve(object):
+    """A function of z sampled densely, evaluated by interpolation."""
+    N = 1200
+
+    def __init__(self, z, v):
+        self.z, self.v = np.asarray(z, float), np.asarray(v, float)
+
+    def __call__(self, z):
+        return np.interp(z, self.z, self.v)
+
+
+class Outline2D(object):
+    """The sprite's silhouette: the half width along the car and the curve of its two ends across it."""
+
+    def __init__(self, spec, smooth=2.2, slack=0.0):
+        """`slack`: how many sprite pixels a side may stand off the drawn edge to run straight (see _calm)."""
+        self.L, self.W = spec["size_px"][1] / 64.0, spec["size_px"][0] / 64.0
+        rows = np.array(spec["row_half_widths_px"], float)
+        n = len(rows)
+        self.rows = np.minimum(rows, self.W / 2)
+        pad = np.concatenate([rows[:1], rows, rows[-1:]])
+        med = np.median(np.stack([pad[:-2], pad[1:-1], pad[2:]]), 0)
+        self.rz = -self.L / 2 + (np.arange(n) + 0.5) / n * self.L
+        self.raw = np.minimum(med, self.W / 2)
+        self.half = np.minimum(self._calm(gauss(self.raw, smooth), slack / 64.0), self.W / 2)
+
+    def _calm(self, y, slack):
+        """The smoothest side inside a band around the drawn one. An edge that steps out a pixel, back in and out again
+        is how a straight wall looks in 64 dots a cell; followed faithfully it makes corrugated iron of a van. The band
+        lies outwards (the box of the collision is the widest row) and closes towards the ends, where the steps are the
+        real rounding of the corners."""
+        if not slack:
+            return y
+        n = len(y)
+        room = np.clip((np.minimum(np.arange(n), n - 1 - np.arange(n)) - .05 * n) / (.05 * n), 0, 1) * slack
+        lo, hi = y - .25 * room, np.minimum(y + room, max(self.raw.max(), y.max()))
+        hi = np.maximum(hi, lo)
+        out = y
+        for sigma in (12.0, 7.0, 4.0):
+            for _ in range(60):
+                out = np.clip(gauss(out, sigma), lo, hi)
+        return gauss(out, 2.0)
+
+    def width(self, z):
+        return np.interp(z, self.rz, self.half)
+
+    def end_curve(self, front, reach, xs):
+        """How far behind the car's end the silhouette starts at each lateral position (0 at the foremost point)."""
+        r = self.raw if front else self.raw[::-1]
+        d = (np.arange(len(r)) + 0.5) / len(r) * self.L
+        env = np.maximum.accumulate(np.concatenate([[0.0], r]))
+        dd = np.concatenate([[0.0], d])
+        x = np.asarray(xs)
+        k = np.clip(np.searchsorted(env, x - 1e-6), 1, len(env) - 1)
+        lo, hi = env[k - 1], env[k]
+        v = dd[k - 1] + (dd[k] - dd[k - 1]) * np.clip((x - lo) / np.maximum(hi - lo, 1e-6), 0, 1)
+        return np.minimum(v, reach)
+
+
+class Region(object):
+    def __init__(self, phi, mask=None):
+        self.phi, self.mask = phi, mask
+
+
+class Hull(object):
+    """Style fields (heights as shares of H above the ground, lengths in cells) -> the grid surface. See styles.py."""
+
+    def __init__(self, st, out, z0=None, z1=None):
+        self.st, self.o = st, out
+        L = out.L
+        self.z0 = -L / 2 if z0 is None else z0
+        self.z1 = L / 2 if z1 is None else z1
+        self.H = st["H"]
+        self._curves()
+        self._grid()
+
+    # -- the drawing ------------------------------------------------------
+    def _curves(self):
+        st, H, o = self.st, self.H, self.o
+        z = np.linspace(self.z0, self.z1, Curve.N)
+        dz = z[1] - z[0]
+        zc, zh, zr, zt = st["zc"], st["zh"], st["zr"], st["zt"]
+        self.zc, self.zh, self.zr, self.zt = zc, zh, zr, zt
+        a, b = self.z0, self.z1
+
+        def knots(pairs, scale=1.0):
+            p = sorted(pairs)
+            keep = [p[0]]
+            for q in p[1:]:
+                if q[0] > keep[-1][0] + 1e-4:
+                    keep.append(q)
+            return pchip([q[0] for q in keep], [q[1] * scale for q in keep], z)
+
+        # The centre line, seen from the side.
+        hood = knots([(a, st["nose_h"]), (a + (zc - a) * 0.45, st["nose_h"] + (st["cowl_h"] - st["nose_h"]) * st["hood_arch"]),
+                      (zc, st["cowl_h"]), (b, st["cowl_h"])], H)
+        zp = zh + (zr - zh) * st["roof_peak"]
+        roof = knots([(a, st["head_h"]), (zh, st["head_h"]), (zp, 1.0), (zr, st["rear_h"]), (b, st["rear_h"])], H)
+        boot = knots([(a, st["boot_h"]), (zt, st["boot_h"]), (zt + (b - zt) * 0.55, st["boot_h"] + (st["tail_h"] - st["boot_h"]) * (1 - st["boot_arch"])),
+                      (b, st["tail_h"])], H)
+        t = np.clip((z - zc) / max(zh - zc, 1e-4), 0, 1)
+        s = np.clip((z - zr) / max(zt - zr, 1e-4), 0, 1)
+        ws = hood * 0 + st["cowl_h"] * H + (st["head_h"] - st["cowl_h"]) * H * (t + st["ws_bulge"] * t * (1 - t))
+        rs = st["boot_h"] * H + (st["rear_h"] - st["boot_h"]) * H * ((1 - s) + st["rs_bulge"] * s * (1 - s))
+        C = np.where(z < zc, hood, np.where(z < zh, ws, np.where(z < zr, roof, np.where(z < zt, rs, boot))))
+        rnd = st["roof_round"]
+        sig = np.maximum(rnd * np.exp(-((z - zh) / (1.6 * rnd)) ** 2), st["rear_round"] * np.exp(-((z - zr) / (1.6 * st["rear_round"])) ** 2))
+        soft = st["base_round"]
+        if soft > 0:
+            sig = np.maximum(sig, soft * np.exp(-((z - zt) / (1.6 * soft)) ** 2))
+        C = gauss(C, sig / dz)
+        if st["canvas"]:        # cloth hangs a little between its hoops
+            u = np.clip((z - zh) / (zr - zh), 0, 1) * st["canvas"]
+            self.sag = np.sin(np.pi * (u % 1.0)) ** 2 * (u > 0) * (u < st["canvas"])
+            C = C - .0050 * self.sag
+        self.C = Curve(z, C)
+        up = np.clip((z - zc) / max(zh - zc, 1e-4), 0, 1) * np.clip((zt - z) / max(zt - zr, 1e-4), 0, 1)
+        self.up = Curve(z, up)
+        crown = np.where(z < 0.5 * (zc + zr), st["hood_crown"] + (st["roof_crown"] - st["hood_crown"]) * up,
+                         st["boot_crown"] + (st["roof_crown"] - st["boot_crown"]) * up) * H
+        if not st["box"]:      # the roof flattens towards the rear pane, which needs height at its sides
+            crown = crown * (1 - st["rear_flat"] * smoothstep(zp, zr, z) * (z < zt + .1))
+        E = C - crown
+        # The deck line the cabin stands on.
+        zwf, zwr = st["zwf"], st["zwr"]
+        belt = st["belt_h"] * H
+        base = knots([(a, st["valley_f"]), (zwf, st["valley_f"]), (zc - 0.02, st["valley_c"]), (zc + st["bow"] + 0.02, st["belt_h"]),
+                      (0.5 * (zc + zt), st["belt_h"]), (zt - 0.03, st["belt_r"]), (max(zwr + 0.03, zt + 0.03), st["valley_r"]), (b, st["valley_r"] + st["tail_h"] - st["boot_h"])], H)
+        B = np.minimum(base, E - 0.0015)
+        self.B, self.E = Curve(z, B), Curve(z, np.maximum(E, B + 0.0015))
+        self.belt = belt
+        # Fender crest.
+        F = knots([(a, st["fend_nose"]), (zwf - 0.01, st["fend_f"]), (min(zc + 0.03, st["zwf"] + 0.34 * o.L), st["fend_m"]),
+                   (0.5 * (zwf + zwr) + 0.05, st["fend_m"]), (zwr - 0.015, st["fend_r"]), (b, st["fend_tail"])], H)
+        self.F = Curve(z, F)
+        W = o.width(z)
+        ends = 0.075 * min(1.0, o.L)
+        self.We0, self.We1 = float(o.width(self.z0 + ends)), float(o.width(self.z1 - ends))
+        W = np.where(z < self.z0 + ends, np.maximum(W, self.We0 * (1 - 0.0 * (z - self.z0))), W)
+        if st["tail_from_sprite"]:
+            W = np.where(z > self.z1 - ends, np.maximum(W, self.We1), W)
+        W = gauss(W, st["flank_smooth"] / dz)
+        if st["flank_flat"]:
+            m = (z > self.z0 + 0.1) & (z < self.z1 - 0.1)
+            top = np.percentile(W[m], 70)
+            W = np.where(m, W + (top - W) * st["flank_flat"], W)
+            W = gauss(W, 0.02 / dz)
+        W = np.minimum(W, o.W / 2 - st["skin"])
+        self.W = Curve(z, W)
+        # A fender's trailing edge sweeps back towards the sill: the lower flank reads a widened copy of the outline.
+        n = int(st["fender_sweep"] / dz)
+        if n > 0:
+            pad = np.pad(W, n, mode='edge')
+            wide = np.max(np.lib.stride_tricks.sliding_window_view(pad, 2 * n + 1), 1)
+            self.Wlow = Curve(z, gauss(wide, 0.35 * n))
+        else:
+            self.Wlow = self.W
+        cw, rw = st["cab_w"], st["roof_w"]
+        G = knots([(a, st["hood_wn"]), (a + 0.04, st["hood_wn"]), (zc - 0.02, st["hood_wc"]), (zc + st["bow"] + 0.015, cw),
+                   (0.5 * (zc + zt), cw), (zt - st["rbow"] - 0.02, st["cab_wr"]), (zt + 0.05, st["boot_w"]), (b, st["boot_wt"])])
+        if st["cone"]:          # the cabin runs out to a point at the foot of the rear screen, seen from above
+            t = np.clip((z - st["cone"][0]) / (zt - st["cone"][0]), 0, 1)
+            G = np.where(z > st["cone"][0], np.maximum(cw * (1 - t ** st["cone"][1]), st["cone"][2]), G)
+            G = gauss(G, .010 / dz)
+        cap = W - st["shoulder"]
+        G = np.minimum(G, cap)
+        if not st["cone"]:
+            G = self._glass_house(z, G, cap, dz)
+        self.G = Curve(z, G)
+        Rk = knots([(a, 0.0), (zc, 0.0), (zh, 1.0), (zr, 1.0), (zt, 0.0), (b, 0.0)])
+        roofw = knots([(a, st["roof_wf"]), (zh, st["roof_wf"]), (zp, rw), (zr, st["roof_wr"]), (b, st["roof_wr"])])
+        inset = np.clip((np.maximum(E, B) - B) / (0.12 * H), 0, 1) * 0.006
+        R = (G - inset) * (1 - Rk) + np.minimum(roofw, G - 0.004) * Rk
+        if st["canvas"]:
+            R = R - .0022 * self.sag
+        self.R = Curve(z, R)
+        lateral = np.linspace(0, o.W / 2, 60)
+        f = o.end_curve(True, ends, lateral)
+        r = o.end_curve(False, ends, lateral)
+        w = 1.6
+        self.zf = Curve(lateral, gauss(np.concatenate([f[::-1], f]), w)[60:] * st["nose_curve"])
+        self.zr_ = Curve(lateral, gauss(np.concatenate([r[::-1], r]), w)[60:] * st["tail_curve"] if st["tail_from_sprite"] else lateral * 0)
+        # The corner of the nose stays ahead of the front arch (and the tail's behind the rear one).
+        if True:
+            ra = st["wheel"] * st["arch"] + .020
+            for c, room in ((self.zf, st["zwf"] - ra - (self.z0 + st["nose_in"] + st["nose_d"])), (self.zr_, (self.z1 - st["tail_in"] - st["tail_d"]) - st["zwr"] - ra)):
+                room, top = max(room, .004), c.v.max()
+                if c is self.zr_ and not st["tail_from_sprite"]:
+                    continue
+                if top > room:
+                    c.v = np.where(c.v > room * .5, room * .5 + (c.v - room * .5) * (room * .5) / max(top - room * .5, 1e-6), c.v)
+        self._ends()
+
+    def _glass_house(self, z, G, cap, dz):
+        """The cabin's side in plan as one shallow arc. Glass is flat or bent one way: where the wall followed the
+        waist of the sprite's outline, every side window came out as a wave."""
+        st = self.st
+        a, b = self.zc + st["bow"] + .015, min(self.zt - max(st["rbow"], 0) - .02, self.z1 - .05)
+        m = (z >= a) & (z <= b)
+        if m.sum() < 30:
+            return G
+        k = np.polyfit(z[m], G[m], 2)
+        if k[0] > 0:                    # hollow: a straight side instead
+            k = np.concatenate([[0], np.polyfit(z[m], G[m], 1)])
+        if st["box"]:                   # a van is a box: both sides run parallel
+            k = np.array([0, 0, np.percentile(G[m], 40)])
+        arc = np.polyval(k, z)
+        core = (z >= a + .1 * (b - a)) & (z <= b - .1 * (b - a))
+        arc = arc - np.clip((arc - cap)[core].max(), 0, .015)
+        t = smoothstep(a - .02, a + .03, z) * (1 - smoothstep(b - .03, b + .02, z))
+        return np.minimum(gauss(G * (1 - t) + arc * t, .008 / dz), cap)
+
+    def _ends(self):
+        """The lattice bends round the two ends (zf, zr_), which moves a point of the flank along the car. Its width has to
+        be the outline's where it lands: read at the station, the taper of a tail counted twice and left a hollow there."""
+        st = self.st
+        z, reach = self.W.z, st["end_reach"]
+        tf = smoothstep(self.z0 + st["nose_in"] + st["nose_d"] + reach, self.z0 + st["nose_in"] + st["nose_d"], z)
+        b = self.z1 - st["tail_in"] - st["tail_d"]
+        tr = smoothstep(b - reach, b, z)
+        for c in ((self.W,) if self.Wlow is self.W else (self.W, self.Wlow)):
+            w = c.v
+            for _ in range(8):
+                w = .5 * w + .5 * np.interp(z + self.zf(w) * tf - self.zr_(w) * tr, z, c.v)
+            c.v = gauss(w, .010 / (z[1] - z[0]))
+
+    # -- the lattice ------------------------------------------------------
+    def _section(self, z):
+        """Half section at stations z -> (len(z), rows, 3) without the ends' shaping; rows run sill -> centre."""
+        st = self.st
+        nf, nd, nw, nt = st["rows"]
+        W, G, R = self.W(z)[:, None], self.G(z)[:, None], self.R(z)[:, None]
+        F, B, E, C = self.F(z)[:, None], self.B(z)[:, None], self.E(z)[:, None], self.C(z)[:, None]
+        Wl = self.Wlow(z)[:, None]
+        sill = st["sill"] * self.H
+        F = np.maximum(F, sill + 0.05)
+        rf = np.minimum(st["fend_round"], (W - G) * 0.92)
+        xf = W - rf
+        ym = sill + (F - sill) * st["waist"]
+        # FLANK: a straight-ish lower panel, then a superellipse over the shoulder.
+        k = max(2, int(round(nf * 0.45)))
+        s = np.linspace(0, 1, k + 1)[None, :-1]
+        x1 = Wl - st["tuck"] * (1 - s) ** 2
+        y1 = sill + (ym - sill) * s
+        q = np.linspace(0, np.pi / 2, nf - k + 1)[None, :]
+        e = st["shoulder_exp"]
+        frac = np.sin(q) ** e
+        Wq = Wl + (W - Wl) * np.clip(frac * 1.6, 0, 1)
+        x2 = xf + (Wq - xf) * np.cos(q) ** e
+        y2 = ym + (F - ym) * frac
+        # DECK
+        s = np.linspace(0, 1, nd + 1)[None, 1:]
+        blend = 0.5 - 0.5 * np.cos(np.pi * s)
+        blend = blend * st["valley_round"] + s * (1 - st["valley_round"])
+        x3 = xf + (G - xf) * s
+        y3 = F + (B - F) * blend
+        # WALL
+        s = np.linspace(0, 1, nw + 1)[None, 1:]
+        x4 = G + (R - G) * (s ** st["tumble_exp"]) + st["wall_bulge"] * 4 * s * (1 - s) * np.clip((E - B) / (0.2 * self.H), 0, 1)
+        y4 = B + (E - B) * s
+        # TOP
+        s = np.linspace(0, 1, nt + 1)[None, 1:]
+        up = self.up(z)[:, None]
+        p = st["hood_exp"] + (st["roof_exp"] - st["hood_exp"]) * smoothstep(0, 1, up)
+        w = 1 - s ** (1.0 + 0.35 * up)
+        w = np.cos(s * np.pi / 2) * (0.35 * up) + (1 - s) * (1 - 0.35 * up)
+        x5 = R * w
+        y5 = E + (C - E) * (1 - w ** p)
+        x = np.concatenate([np.broadcast_to(a, (len(z), a.shape[1])) for a in (x1, x2, x3, x4, x5)], 1)
+        y = np.concatenate([np.broadcast_to(a, (len(z), a.shape[1])) for a in (y1, y2, y3, y4, y5)], 1)
+        self.k_crest, self.k_base, self.k_edge = nf, nf + nd, nf + nd + nw
+        return x, y
+
+    def _stations(self):
+        st = self.st
+        z0, z1 = self.z0 + st["nose_in"] + st["nose_d"], self.z1 - st["tail_in"] - st["tail_d"]
+        self.zn, self.ztl = z0, z1
+        marks = [z0, self.zc, self.zh, self.zr, self.zt, z1]
+        marks = [m for i, m in enumerate(marks) if i in (0, 5) or z0 + 0.012 < m < z1 - 0.012]
+        step = st["step"]
+        zs = []
+        for a, b in zip(marks[:-1], marks[1:]):
+            n = max(2, int(np.ceil((b - a) / step)))
+            zs.extend(np.linspace(a, b, n + 1)[:-1])
+        zs.append(marks[-1])
+        zs = np.array(zs)
+        # The edges of the doors lie on stations: a shut line is narrower than a cell and would fall between two.
+        for d in st.get("door_marks") or ():
+            i = int(np.argmin(np.abs(zs - d)))
+            if 0 < i < len(zs) - 1 and np.abs(zs[i] - np.array(marks)).min() > 1e-6 and zs[i - 1] + .004 < d < zs[i + 1] - .004:
+                zs[i] = d
+        return zs
+
+    def _grid(self):
+        st = self.st
+        z = self._stations()
+        nc = st["cap_rows"]
+        self.nc = nc
+        x, y = self._section(z)
+        n, m = x.shape
+        zz = np.repeat(z[:, None], m, 1)
+        # The screens bow: their corners are set back (front) or forward (rear) of the middle.
+        base_x = np.maximum(self.G(z)[:, None], 1e-3)
+        s = np.clip(np.abs(x) / base_x, 0, 1)
+        fade = np.ones(m)
+        fade[:self.k_crest + 1] = 0
+        d = self.k_base - self.k_crest
+        fade[self.k_crest:self.k_base + 1] = smoothstep(0, 1, np.arange(d + 1) / float(d))
+        s = np.where(np.arange(m)[None] <= self.k_base, fade[None], s ** st["bow_exp"]) * fade[None]
+        reach_f = max(0.05, 2.0 * st["bow"])
+        wf = np.where(z < self.zc, smoothstep(self.zc - reach_f, self.zc, z), 1 - smoothstep(self.zh, self.zh + reach_f * 1.2, z))
+        reach_r = max(0.05, 2.0 * abs(st["rbow"]))
+        wr = np.where(z < self.zr, smoothstep(self.zr - reach_r, self.zr, z), 1 - smoothstep(self.zt, self.zt + reach_r, z))
+        top_f = st["bow"] * (1 - 0.25 * np.clip((z - self.zc) / max(self.zh - self.zc, 1e-3), 0, 1))
+        zz = zz + s * (wf * top_f)[:, None] - s * (wr * st["rbow"])[:, None]
+        # The height of a bowed point is still its station's; only the bonnet and boot under it move along.
+        # The ends: the front follows the sprite's own front edge, then rolls down into a face.
+        reach = st["end_reach"]
+        tf = smoothstep(self.zn + reach, self.zn, z)[:, None]
+        tr = smoothstep(self.ztl - reach, self.ztl, z)[:, None]
+        zz = zz + self.zf(np.abs(x)) * tf - self.zr_(np.abs(x)) * tr
+
+        def cap(i, sign, D, e, yc, ends, tuck, lean):
+            xs, ys, zs = x[i], y[i], zz[i]
+            out = []
+            yc = yc * self.H
+            for a in np.linspace(0, np.pi / 2, nc + 1)[1:]:
+                c, sn = np.cos(a) ** e, np.sin(a) ** e
+                yy = yc + (ys - yc) * c
+                xx = xs * (1 - tuck * (1 - c))
+                out.append((xx, yy, zs + sign * (D * sn - lean * (yy - yc))))
+            return out
+        front = cap(0, -1, st["nose_d"], st["nose_exp"], st["nose_c"], self.zf, st["nose_tuck"], st["nose_lean"])[::-1]
+        rear = cap(-1, 1, st["tail_d"], st["tail_exp"], st["tail_c"], self.zr_, st["tail_tuck"], st["tail_lean"])
+        X = np.concatenate([[f[0] for f in front], x, [f[0] for f in rear]])
+        Y = np.concatenate([[f[1] for f in front], y, [f[1] for f in rear]])
+        Z = np.concatenate([[f[2] for f in front], zz, [f[2] for f in rear]])
+        half = np.stack([X, Y, Z], -1)
+        left = half[:, :-1].copy()
+        left[..., 0] *= -1
+        full = np.concatenate([half, left[:, ::-1]], 1)
+        self.m = m
+        nu, nv = full.shape[:2]
+        self.zs = np.concatenate([np.full(nc, z[0]), z, np.full(nc, z[-1])])
+        # What each cell is.
+        part = np.zeros(nv - 1, int)
+        h = np.array([FLANK] * self.k_crest + [DECK] * (self.k_base - self.k_crest) + [WALL] * (self.k_edge - self.k_base)
+                     + [TOP] * (m - 1 - self.k_edge))
+        part[:m - 1], part[m - 1:] = h, h[::-1]
+        mid = 0.5 * (self.zs[:-1] + self.zs[1:])
+        zone = np.select([mid < self.zc, mid < self.zh, mid < self.zr, mid < self.zt], [HOOD, SCREEN, ROOF, REAR], BOOT)
+        zone[:nc] = NOSE
+        zone[nu - 1 - nc:] = TAIL
+        self.part, self.zone = part, zone
+        tags = part[None, :] + 10 * zone[:, None]
+        # Creases: the cabin's foot, the cowl and the foot of the rear screen.
+        cu, cv = np.zeros((nu, nv), bool), np.zeros((nu, nv), bool)
+        # (sharp only where the wall really stands on the deck; a bonnet blends into its valley)
+        wall = (self.E(self.zs) - self.B(self.zs)) > st["foot_crease"] * self.H
+        inside = np.ones(nu, bool)
+        inside[:nc + 1] = inside[nu - nc - 1:] = False
+        for j in (self.k_base, nv - 1 - self.k_base):
+            cv[:, j] = wall & inside
+        for zz_, on in ((self.zc, st["cowl_crease"]), (self.zt, st["base_round"] <= 0)):
+            if on:
+                i = int(np.argmin(np.abs(self.zs - zz_)))
+                cu[i, self.k_base:nv - self.k_base] = True
+        self.surface = Surface(full, crease=(cu, cv), tags=tags)
+        if self.surface.n[nu // 2, m - 1, 0, 0, 1] < 0:      # the lattice is left-handed: face the normals outwards
+            self.surface.n = -self.surface.n
+
+    # -- queries ----------------------------------------------------------
+    def top_y(self, x, z):
+        hit = self.surface.cast((x, 5.0, z), (0, -1, 0))
+        return hit if hit else (np.array([x, float(self.C(z)), z]), np.array([0, 1.0, 0]))
+
+    def side(self, sign, y, z):
+        hit = self.surface.cast((sign * 5.0, y, z), (-sign, 0, 0))
+        return hit if hit else (np.array([sign * float(self.W(z)), y, z]), np.array([sign, 0, 0.0]))
+
+    def front(self, x, y):
+        hit = self.surface.cast((x, y, -5.0), (0, 0, 1))
+        return hit
+
+    def back(self, x, y):
+        return self.surface.cast((x, y, 5.0), (0, 0, -1))
+
+    def mask(self, parts=None, zones=None):
+        pm = np.ones_like(self.part, bool) if parts is None else np.isin(self.part, parts)
+        zm = np.ones_like(self.zone, bool) if zones is None else np.isin(self.zone, zones)
+        return zm[:, None] & pm[None, :]

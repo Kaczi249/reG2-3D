@@ -1,5 +1,8 @@
 # AI car manual — 04: build & audit playbook
 
+> **Historical.** This describes the Blender car builder `build_car.py`, removed on 2026-12-27. The cars are built by
+> `tools/models/carsmith`: see [14-carsmith.md](../14-carsmith.md).
+
 The order of operations for any change to a car model. Everything here is a command you run from the repo root
 (`/mnt/Storage/Games/GTA 2/reG2-3D` on Linux, `D:\Games\GTA 2\reG2-3D` in Git Bash on Windows); `blender` is on
 `PATH` (5.3.x).

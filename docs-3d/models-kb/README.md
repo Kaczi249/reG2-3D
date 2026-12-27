@@ -41,7 +41,7 @@ the journal with its turn.
 | **change a car model, deterministically, as an AI agent** | **[ai-car-manual/00-contracts-and-axes.md](ai-car-manual/00-contracts-and-axes.md)** (the 5-file spec-style manual: contracts → spec → builder API → invariants → playbook) |
 | know how the model pipeline works end to end and where everything lives | [01-pipeline-overview.md](01-pipeline-overview.md) |
 | understand what a car spec holds and how the sprite is measured | [02-cars-pipeline-and-spec.md](02-cars-pipeline-and-spec.md) |
-| change the car builder (`build_car.py`) | [03-car-builder.md](03-car-builder.md) |
+| change the old Blender car builder (`build_car.py`, `--car-builder blender`) | [03-car-builder.md](03-car-builder.md) |
 | know the measured rules and traps before touching car geometry | [04-car-rules-and-pitfalls.md](04-car-rules-and-pitfalls.md) |
 | see the current gate numbers, what is open, what was already rejected | [05-car-state-and-open-items.md](05-car-state-and-open-items.md) |
 | change a pedestrian (rig, face, hair, beard, hands, clothes, poses) | [06-peds.md](06-peds.md) |
@@ -50,6 +50,8 @@ the journal with its turn.
 | understand materials, plan UVs, the car sheet and the runtime livery | [09-textures-materials-livery.md](09-textures-materials-livery.md) |
 | find the exact command to build, audit, render or test | [10-running-debugging.md](10-running-debugging.md) |
 | know what an external review said and what came of it | [11-external-reviews.md](11-external-reviews.md) |
+| **change a weapon, pickup, street prop or the map tree (the current builder)** | **[15-propsmith.md](15-propsmith.md)** — `tools/models/propsmith/`, plain Python, seconds for all |
+| **change how a car looks (the current builder)** | **[14-carsmith.md](14-carsmith.md)** — `tools/models/carsmith/`, plain Python, seconds for the fleet |
 | **build / review a hero (render) car model** — the five Gemini references (051, 070, 004, 063, 068) and the H83 plan for all 83 cars | [13-hero-car-pipeline.md](13-hero-car-pipeline.md) |
 | decode a term or find the turn a feature landed in | [12-glossary-and-history.md](12-glossary-and-history.md) |
 

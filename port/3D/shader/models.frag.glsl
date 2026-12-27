@@ -5,6 +5,7 @@ in vec2 vUv;
 in vec3 vLocal;
 in vec3 vLocalNrm;
 in vec3 vPaintLocal;
+in vec2 vDent;
 #else
 layout(location = 0) in vec3 vNrm;
 layout(location = 1) in vec3 vWorld;
@@ -12,6 +13,7 @@ layout(location = 2) in vec2 vUv;
 layout(location = 3) in vec3 vLocal;
 layout(location = 4) in vec3 vLocalNrm;
 layout(location = 5) in vec3 vPaintLocal;
+layout(location = 6) in vec2 vDent;
 #endif
 #ifndef REG2_VK_UNIFORMS
 uniform float uReflectionClipOn;
@@ -501,17 +503,27 @@ void main()
   {
     albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth);
   }
+#endif
+// The shade baked into a pedestrian (build_ped.py, bake_shade): how much of the sky a point of the body sees — under
+// the chin, in the folds, at the roots of the hair. It comes as the length of the model's normal, and falls a little
+// warm, the way light that has bounced off skin and cloth does.
+  if (uSelfLit > 0.001)
+  {
+    albedo *= pow(vec3(clamp(length(vLocalNrm), 0.05, 1.0)), vec3(0.90, 1.04, 1.10));
+  }
+#if !defined(REG2_LOW)
 // An authored street object (the phone booth) has loose texels of its own, so its grime is procedural: a
 // blocky grain of small cells, vertical streaks running down from the hood, and the darkening a wall takes
-// where it meets the pavement and up under the lip. The same colours then read as painted metal, not a slab.
+// where it meets the pavement and up under the lip. Kept faint: the models carry their own panels and edges, and
+// strong streaks drew wood grain over them.
   if (uGrime > 0.5)
   {
     vec3 cell = floor(vLocal * vec3(120.0, 100.0, 120.0));
     float grain = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     vec3 col2 = floor(vLocal * vec3(95.0, 5.0, 95.0));
     float streak = fract(sin(dot(col2, vec3(93.989, 67.345, 11.111))) * 24634.6345);
-    float grime = (0.84 + 0.18 * grain) * (1.0 - 0.32 * smoothstep(0.42, 1.0, streak));
-    float foot = mix(0.55, 1.0, smoothstep(0.0, 0.17, vLocal.y));
+    float grime = (0.94 + 0.08 * grain) * (1.0 - 0.09 * smoothstep(0.55, 1.0, streak));
+    float foot = mix(0.72, 1.0, smoothstep(0.0, 0.12, vLocal.y));
     float lip = mix(0.80, 1.0, 1.0 - smoothstep(0.33, 0.50, vLocal.y));
     albedo *= grime * foot * lip;
   }
@@ -519,14 +531,23 @@ void main()
 // A lens the game's own damage has already smashed: the lamp goes dark and loses its shine, where the car's
 // `mDamagedAreas` says so. Only the glass or lamp materials (the translucent ones) are touched.
   if (uLampBroken > 0.5) { albedo *= 0.16; }
-// Damage, from the car's own health: the paint dulls and the bare metal shows through in scratches. Model space
+// Damage: the sprite's own folds and burnt patches (vDent), with scratches through them in model space
 // (vPaintLocal, before the door rotation, so a scratch stays on the door while it swings), converted to the level's
 // axes and scale; the per-instance seed keeps two cars of the same model from wearing the same scratches. World
 // space made the pattern slide over the body every frame the car moved or turned.
 #if defined(REG2_LOW)
-  if (uDamage > 0.01) { albedo *= mix(1.0, 0.62, clamp(uDamage, 0.0, 1.0)); }
+  if (uGlass < 0.5 && vDent.y != 1.0) { albedo *= vDent.y; }
 #else
-  if (uDamage > 0.01)
+// Only where the sprite's own damage art is (vDent, from the vertex stage): its dark folds and burnt patches darken the
+// paint and take its colour, its light ones show bare metal, and the deeper the fold the more scores run through it.
+  float dented = smoothstep(0.02, 0.35, vDent.x);
+  if (uGlass < 0.5 && vDent.y != 1.0)
+  {
+    float grey = dot(albedo, vec3(0.299, 0.587, 0.114));
+    albedo = mix(albedo, vec3(grey), clamp((1.0 - vDent.y) * 0.75, 0.0, 0.6)) * min(vDent.y, 1.0);
+    albedo = mix(albedo, vec3(0.62, 0.61, 0.59), clamp((vDent.y - 1.12) * 0.8, 0.0, 0.5));
+  }
+  if (dented > 0.0)
   {
     vec3 pLocal = vec3(vPaintLocal.x, -vPaintLocal.z, vPaintLocal.y) * uScale;
     vec2 q = vec2(pLocal.x + pLocal.y * 0.6 + uSeed * 17.0, pLocal.z * 2.3 - pLocal.y * 0.4 + uSeed * 9.0) * 11.0;
@@ -537,30 +558,22 @@ void main()
 // Broken up along the row so a scratch reads as a score in the paint, not as a barcode down the whole body.
     float gap = step(0.45, fract(q.x * 0.13 + seed * 7.0));
     float scratch = dash * lane * gap;
-    albedo = mix(albedo, albedo * 0.40 + vec3(0.24, 0.23, 0.21), scratch * uDamage * 0.80);
-    albedo *= mix(1.0, 0.80, uDamage);
-// A badly damaged car is scorched: soot in big soft patches from the same noise family, glued to the body.
-    float burn = uDamage > 0.55 ? (uDamage - 0.55) / 0.45 : 0.0;
-    if (burn > 0.0)
-    {
-      vec2 b = vec2(pLocal.x * 3.1 + pLocal.z * 1.7 + uSeed * 7.0, pLocal.y * 3.3 + pLocal.z * 2.9 + uSeed * 4.0);
-      float soot = smoothstep(0.35, 0.75, sin(b.x) * 0.5 + 0.5) * (0.6 + 0.4 * sin(b.y * 1.7));
-      albedo = mix(albedo, vec3(0.075, 0.070, 0.066), clamp(soot * burn * 0.85, 0.0, 0.85));
-    }
-    // Cracked glass: the game's own `WindshieldDamage_4` bit (uCrack) smashes the windscreen — the sprite swaps to
-    // its broken-glass frame on that bit, so the model crazes the glass on the same hit and not on every dent.
-    if (uGlass > 0.5 && uCrack > 0.5)
-    {
-// Two crossing families of thin fractures, each broken up so a line reads as a crack across the pane and not
-// as stripes painted over it; the glass underneath goes milky where it has been smashed.
-      float ca = abs(sin(vLocal.x * 89.0 + sin(vLocal.z * 53.0) * 2.2 + vLocal.z * 23.0));
-      float cb = abs(sin(vLocal.z * 103.0 + sin(vLocal.x * 61.0) * 1.8 - vLocal.x * 31.0));
-      float gap = step(0.20, fract(vLocal.x * 9.0 + vLocal.z * 13.0));
-      float crack = max(smoothstep(0.9982, 0.9998, ca), smoothstep(0.9986, 0.9999, cb)) * gap;
-      float milk = 0.07 + 0.12 * (sin(vLocal.x * 19.0 + vLocal.z * 23.0) * 0.5 + 0.5);
-      albedo = mix(albedo, vec3(0.58, 0.61, 0.64), milk);
-      albedo = mix(albedo, vec3(0.84, 0.87, 0.90), crack * 0.85);
-    }
+    albedo = mix(albedo, albedo * 0.40 + vec3(0.24, 0.23, 0.21), scratch * dented * 0.70);
+  }
+  // Cracked glass: the game's own `WindshieldDamage_4` bit (uCrack) is the windscreen alone, so only a pane that looks
+  // ahead is smashed: cracks run out from the place that was hit, broken rings go round it, and the glass turns milky.
+  if (uGlass > 0.5 && uCrack > 0.5 && normalize(vLocalNrm).z < -0.30)
+  {
+    vec2 c = vec2(vLocal.x - (uSeed - 0.5) * 0.16, vLocal.y - uPlanSize.z * 0.80);
+    float r = length(c), a = atan(c.y, c.x);
+    float ray = abs(sin(a * 6.5 + sin(r * 60.0 + uSeed * 6.0) * 0.35)) * r;
+    float ring = abs(fract(r * 26.0 + sin(a * 5.0) * 0.22) - 0.5) / 26.0;
+    float broken = step(0.35, fract(sin(floor(r * 26.0) * 7.1 + floor(a * 4.1) * 3.7) * 43.7));
+    float wide = max(fwidth(vLocal.x) + fwidth(vLocal.y), 0.0006);
+    float crack = max(1.0 - smoothstep(0.0009, 0.0009 + wide, ray / 6.5), (1.0 - smoothstep(0.0006, 0.0006 + wide, ring)) * broken * step(r, 0.13));
+    float milk = 0.10 + 0.30 * (1.0 - smoothstep(0.0, 0.10, r));
+    albedo = mix(albedo, vec3(0.58, 0.61, 0.64), milk);
+    albedo = mix(albedo, vec3(0.84, 0.87, 0.90), crack * 0.75);
   }
 #endif
 // The specular strength comes from the art: the bright pixels of the sprite (chrome, a lamp lens, a highlight the
@@ -568,15 +581,70 @@ void main()
 // built from the sprite's own luminance — SceneSpecularMap in the shared shader core. A material with no sheet uv
 // (chrome, rims, lamps, pedestrians) has texel = 0, so its own colour is what feeds the map: passing the zeroed
 // texel gave every one of them the map's dark minimum.
+#if !defined(REG2_LOW)
+  // A burnt-out wreck (uMetal -1): charred metal with rust in patches, as its sprite is drawn, its mean colour kept.
+  if (uMetal < -0.5)
+  {
+    vec3 q = vPaintLocal * 13.0;
+    float rust = sin(q.x + 1.7 * sin(q.z * 0.8)) * sin(q.z + 1.3 * sin(q.y * 1.1 + q.x)) + 0.5 * sin(q.x * 2.7 + q.y * 3.1) * sin(q.z * 2.9 + q.x);
+    float fine = sin(vPaintLocal.x * 95.0 + 3.0 * sin(q.z * 3.0)) * sin(vPaintLocal.z * 88.0 + 2.0 * sin(q.x * 3.7));
+    albedo *= mix(vec3(0.74, 0.76, 0.80), vec3(1.62, 1.25, 0.96), smoothstep(-0.25, 0.85, rust + 0.25 * fine));
+  }
+#endif
   vec3 specBase = texel.a >= 0.4 ? texel.rgb : albedo;
   float shine = SceneSpecularMap(specBase, uSpecStrength);
-  vec3 lit = Shade(albedo, vNrm, vWorld, vec3(shine), uShininess, 1.0, 1.0);
+// A car's lacquer (uMetal of the painted panels) wears a clear coat, below: its highlights are the coat's own, so the
+// broad lobe that only made the paint paler is taken down here and the lamps' lobe is tightened.
+#if !defined(REG2_LOW)
+  bool lacquered = uMetal > 0.001 && uMetal <= 1.4;
+#else
+  bool lacquered = false;
+#endif
+// Folded metal: the normals are the whole body's, so the folds take theirs from the moved surface itself.
+  vec3 nrm = normalize(vNrm);
+#if !defined(REG2_LOW)
+  if (dented > 0.0)
+  {
+    vec3 fold = cross(dFdx(vWorld), dFdy(vWorld));
+    if (dot(fold, fold) > 1e-20)
+    {
+      fold = normalize(fold);
+      if (dot(fold, vNrm) < 0.0) { fold = -fold; }
+      nrm = normalize(mix(normalize(vNrm), fold, dented * 0.8));
+    }
+  }
+#endif
+  vec3 lit = Shade(albedo, nrm, vWorld, vec3(lacquered ? shine * 0.35 : shine), lacquered ? 220.0 : uShininess, 1.0, 1.0);
 // The metallic sheen of a car's lacquer: the paint reflects the street it stands in — the sky above, the road
 // below and the sun as a sharp glint — tinted by the paint's own colour (a metal's reflection carries the
 // colour of the metal) and strongest at a grazing view, which is the Fresnel a metal shows. It is added to the
 // level's own light rather than replacing it, so the car keeps matching the sprite the street is drawn with.
 #if !defined(REG2_LOW)
-  if (uMetal > 0.001 && uMetal < 3.5)
+  if (lacquered)
+  {
+// The clear coat: a thin colourless varnish that mirrors the street sharply and lets the paint through where it does
+// not. It takes from the paint what it reflects (a mix, not a sum), so a glossy car is no paler than a matt one: the
+// colour stays the sprite's, the gloss is in the edges of the reflection sliding over the panels.
+    vec3 cn = nrm;
+    vec3 cview = normalize(uEye - vWorld);
+    if (dot(cn, cview) < 0.0) { cn = -cn; }
+    vec3 cr = reflect(-cview, cn);
+    float cfres = 0.07 + 0.93 * pow(1.0 - max(dot(cn, cview), 0.0), 5.0);
+// What stands around a car in the city: sky, brightest low over the roofs, and the dark line of the houses.
+    float az = atan(cr.y, cr.x);
+    float roofs = 0.20 + 0.06 * sin(az * 3.0 + 0.7) + 0.04 * sin(az * 7.0 + 2.1);
+    vec3 sky = mix(uSkyColour * 1.75 + vec3(0.06), uSkyColour * 0.85, smoothstep(0.15, 0.95, cr.z));
+    vec3 street = mix(vec3(0.050, 0.048, 0.046), uSkyColour * 0.22 + vec3(0.02), smoothstep(-0.35, 0.10, cr.z));
+    vec3 cenv = mix(street, sky, smoothstep(roofs - 0.035, roofs + 0.035, cr.z));
+// Dents and soot take the shine off with the paint.
+    float gloss = (1.0 - 0.55 * dented) * clamp(vDent.y, 0.25, 1.0);
+    lit = mix(lit, cenv, clamp(cfres * 0.85, 0.0, 0.80) * gloss);
+// The sun: a small hard glint with a faint halo of the varnish round it.
+    float s = max(dot(cr, uSunDir), 0.0);
+    lit += uSunColour * (pow(s, 900.0) * 1.10 + pow(s, 70.0) * 0.12) * gloss * gSunReach * uModern *
+           smoothstep(0.04, 0.30, uSunStrength);
+  }
+  else if (uMetal > 0.001 && uMetal < 3.5)
   {
     vec3 mn = normalize(vNrm);
     if (dot(mn, uEye - vWorld) < 0.0) { mn = -mn; }
@@ -638,7 +706,9 @@ void main()
   {
     vec3 n = normalize(vNrm);
     float up = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
-    lit = mix(lit, albedo * (0.80 + 0.30 * up), uSelfLit);
+// A soft key from over one shoulder, so a face and a fold have a lit side and a shaded one at any hour.
+    float key = clamp(dot(n, vec3(-0.46, 0.55, 0.70)) * 0.5 + 0.5, 0.0, 1.0);
+    lit = mix(lit, albedo * (0.62 + 0.26 * up + 0.36 * key * key), uSelfLit);
   }
 // A ringing phone's handset, a lit lamp lens, the taxi's roof sign: the surfaces that light themselves. The draw
 // loop hands uGlow to the material and zero to the rest of the model.

@@ -4,7 +4,7 @@
 The in-game view answers "how does it read on the street"; it does not answer "is the roof curved, is the door a seam,
 is the window a separate panel" — the lighting, the camera's own lens and the sprite projection all sit between the
 mesh and the eye. This tool opens the file itself, frames it from a few angles and writes the pictures, so a change to
-a builder (tools/models/blender/build_car.py) can be judged on the mesh instead of on a screenshot of the game.
+a builder (tools/models/carsmith) can be judged on the mesh instead of on a screenshot of the game.
 
     python3 tools/models/render_model.py assets/models/cars/car_062.glb --out /tmp/car62 --views 4
 

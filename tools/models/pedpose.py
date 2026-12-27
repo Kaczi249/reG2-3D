@@ -7,14 +7,11 @@ strip of frames without building the game or opening a window.
 
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/walk.png walk
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/run.png run
-    python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/jump.png jump
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/vault.png vault
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/walk1.png walk1 --weapon-model 0
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/run2.png run2 --weapon-model 1
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/gun2.png gun2 --weapon-model 1
-    python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/punch.png punch
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/throw.png throw
-    python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/prone.png prone --dir 1 --pose 0
 
 The model is filtered the way the renderer draws it (models3d_draw.cpp): one hair style, one beard, one face shape and
 the garment layers the outfit names. The defaults are the plain body a look without an outfit gets (hair 0, beard 0,
@@ -22,11 +19,9 @@ face 0, long sleeves, low shoes, no vest/gloves/duty belt/cargo pockets); pass -
 another look or --all to draw every variant at once.
 
 Actions: walk, run (phase strips), walk1/run1 (pistol), walk2/run2 (two-handed gun), gun1/gun2 (aimed), rest1/rest2
-(a carried gun in the rest hold, then standing and aimed), punch, throw,
-throwwalk, recoil, smoke (the cigarette drag, 0..1; pass `--outfit 256` to draw the cigarette), jump, vault, airfall
-(the flail of a body falling through the air, 0..1 over the game's seventeen frames) and prone (fall 0..1 with `--dir`
-0 face down / 1 on the back and `--pose` 0 sprawl / 1 twisted; the strip shows the ground plane the vertex shader's
-uProne lift puts the body on). `--weapon-model N` attaches
+(a carried gun in the rest hold, then standing and aimed), throw,
+throwwalk, recoil, smoke (the cigarette drag, 0..1; pass `--outfit 256` to draw the cigarette), vault. The jump, the falls,
+the fists and the car poses are the sprite clips of tools/models/pedclips.py. `--weapon-model N` attaches
 assets/models/weapons/wpn_N.glb to the right hand the way the renderer does. The fingers open per finger
 (`FINGER_OPEN`: index 1.00, middle 0.94, ring 0.84, little 0.70 of `finger_open`) and the thumb opposes across the
 palm about z (`THUMB_OPPOSE` 0.30 rad at finger_open 1) — the game's JointPose mirror is still the single
@@ -68,13 +63,15 @@ PADS = 1 << 13         # the hi-vis vest's shoulder pads
 HOODIE = 1 << 14       # the hooded sweatshirt: shell, hood down the back, kangaroo pocket, ribbed hem and cuffs
 SWEATER = 1 << 15      # the knit sweater: closed pullover, ribbed hem, cuffs and crew neck
 BOMBER = 1 << 16       # the bomber jacket: ribbed waistband and cuffs, zip, stand collar, welt pockets
-COAT = 1 << 17         # the long coat: closed to the hips, a skirt to the knee, belt, lapels, buttons
+COAT = 1 << 17         # the parka: closed, a short skirt over the seat, belt, lapels, buttons
 OVERSHIRT = 1 << 18    # the open overshirt over the tee: open front, shirt collar, flap chest pockets
+SHORTS = 1 << 19        # shorts to the knee over the bare leg instead of the long trousers
+TALL_BOOTS = 1 << 20    # with SHORTS: knee-high boots, the shorts tucked into them as breeches
 OUTER = JACKET | HOODIE | SWEATER | BOMBER | COAT | OVERSHIRT
 TEE = SHORT_SLEEVES | BARE_ARMS | OUTER
 # Not an outfit bit in the game: the cigarette is drawn while Instance::mSmoke is on (models3d_draw.cpp PedWears),
 # and a strip of a smoking body passes it here the same way (a bit above the outfit's own).
-SMOKING = 1 << 16
+SMOKING = 1 << 30
 
 
 def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
@@ -137,6 +134,14 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         return (outfit & DUTY_BELT) != 0
     if "ped_pants_pocket" in name:
         return (outfit & CARGO_PANTS) != 0
+    if "ped_pants_long" in name:
+        return (outfit & SHORTS) == 0
+    if "ped_pants_short" in name:
+        return (outfit & SHORTS) != 0
+    if "ped_skin_leg" in name:
+        return (outfit & SHORTS) != 0 and (outfit & TALL_BOOTS) == 0
+    if "ped_shoes_tall" in name:
+        return (outfit & TALL_BOOTS) != 0
     if "ped_shoes_boot" in name:
         return (outfit & BOOTS) != 0
     if "ped_shoes_low" in name:
@@ -221,6 +226,9 @@ def smoothstep01(e0, e1, v):
 # 72.9 -> 77.9, aim cant 87.4 -> 90, yaw 1.5 -> 0; the Python copy had kept the pre-753 numbers, turn 802).
 TWO_HAND_CARRY = ((0.226, 0.436, -0.284, 2.792, -1.145, 0.463), (1.134, -1.030, 0.424, 0.475, 0.000, 0.000))
 TWO_HAND_AIM = ((0.216, 0.733, 0.182, 2.661, -1.226, 0.812), (1.006, -1.271, 0.572, 0.295, 0.000, 0.000))
+# The pistol in both hands before the chest: the right hand keeps the barrel's line, the left closes over it.
+PISTOL_CARRY = ((-0.363, 0.322, 0.354, 0.926, -0.438, -0.351), (1.502, -0.475, 0.701, 0.198, 0.000, -0.044))
+PISTOL_AIM = ((-0.481, 0.368, 0.507, 1.040, -0.075, -0.357), (1.115, -0.302, 0.848, 0.606, 0.053, -0.171))
 # Turn 803: the two-handed gun at rest (the player's, not aiming) — lowered to the right thigh, the left arm free
 # (TWO_HAND_REST's left row is unused: the left arm takes the free arm's pose). models3d_draw.cpp kTwoHandRest.
 TWO_HAND_REST = ((0.000, 0.140, 0.120, 0.320, 0.000, 0.000), (0.000, 0.000, 0.000, 0.160, 0.000, 0.000))
@@ -282,10 +290,63 @@ def skew_stride(leg):
     return math.sin(leg + 0.22 * math.sin(leg))
 
 
+# The legs' gait, from motion capture: 20 samples over a cycle that starts at the foot's heel strike, in degrees.
+# HIP is the thigh forward, KNEE the fold, PITCH the sole against the road (toe up is positive; 0 is a planted foot),
+# TOE the toes bent up as the heel leaves the ground. First row a walk, second a run. The hips are the measured curve
+# stretched: the game's walk covers the ground of a jog. models3d_draw.cpp kGait holds the same numbers.
+GAIT = {
+    "hip": ((35, 33, 29, 23, 15, 8, -1, -8, -16, -22, -25, -23, -16, -2, 13, 25, 33, 38, 39, 37),
+            (40, 38, 34, 28, 20, 11, 2, -7, -12, -10, -2, 10, 24, 37, 48, 54, 55, 52, 47, 43)),
+    "knee": ((5, 11, 16, 18, 16, 13, 10, 7, 6, 6, 10, 20, 36, 50, 58, 58, 49, 33, 16, 6),
+             (20, 30, 38, 38, 32, 25, 20, 20, 32, 52, 72, 88, 95, 92, 80, 62, 42, 26, 18, 17)),
+    "pitch": ((22, 10, 1, 0, 0, 0, 0, -1, -4, -11, -22, -38, -54, -58, -50, -36, -20, -4, 10, 20),
+              (4, 0, 0, 0, -4, -14, -30, -48, -66, -74, -76, -72, -62, -50, -36, -22, -10, 0, 6, 7)),
+    "toe": ((0, 0, 0, 0, 0, 0, 0, 1, 4, 11, 22, 32, 28, 10, 0, 0, 0, 0, 0, 0),
+            (0, 0, 0, 0, 4, 14, 26, 32, 18, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
+}
+# The leg in the model's own units (peds.py rest pose): thigh, shin, the ankle over the sole, the heel behind it and
+# the ball of the foot in front.
+THIGH_LEN, SHIN_LEN, ANKLE_H, HEEL_Z, BALL_Z = 0.0895, 0.0801, 0.0332, 0.018, 0.030
+
+
+def gait(track, leg, run):
+    """One leg's curve in radians at `leg` (pi/2 is the heel strike), eased between its samples and from walk to run."""
+    c = ((leg - math.pi / 2.0) / (2.0 * math.pi)) % 1.0 * 20.0
+    i = int(c) % 20
+    t = c - math.floor(c)
+    out = []
+    for row in GAIT[track]:
+        a, b, d, e = row[i - 1], row[i], row[(i + 1) % 20], row[(i + 2) % 20]
+        out.append(b + 0.5 * t * (d - a + t * (2.0 * a - 5.0 * b + 4.0 * d - e + t * (3.0 * (b - d) + e - a))))
+    return math.radians(out[0] + (out[1] - out[0]) * run)
+
+
+def leg_pose(leg, amp, run, stance, left):
+    """(swing, knee, foot, toe) of one leg: the joint angles and the sole's own pitch against the road."""
+    swing = gait("hip", leg, run) * amp + (0.10 if left else -0.14) * stance
+    knee = 0.07 * (1.0 - amp) + gait("knee", leg, run) * amp + 0.11 * stance
+    return swing, knee, gait("pitch", leg, run) * amp, gait("toe", leg, run) * amp
+
+
+def leg_reach(swing, knee, pitch):
+    """How far under the hip the lowest point of the foot is."""
+    ankle = THIGH_LEN * math.cos(swing) + SHIN_LEN * math.cos(swing - knee)
+    return ankle + ANKLE_H * math.cos(pitch) + max(BALL_Z * -math.sin(pitch), HEEL_Z * math.sin(pitch))
+
+
+def pelvis_height(phase, amp, run, stance):
+    """What keeps the lower foot on the road: the pelvis over its rest height, with a run's two flights a cycle."""
+    reach = max(leg_reach(*leg_pose(phase + (0.0 if left else math.pi), amp, run, stance, left)[:3])
+                for left in (True, False))
+    c = ((phase - math.pi / 2.0) / math.pi) % 1.0
+    air = 0.012 * run * amp * math.sin(math.pi * (c - 0.76) / 0.24) if c > 0.76 else 0.0
+    return reach - (THIGH_LEN + SHIN_LEN + ANKLE_H) + air
+
+
 def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0, recoil=0.0, smoke=0.0, idle=0.0,
                 rest=0.0, look=0.0, weapon_type=0):
     """One joint's pose for the body outside a fight (or inside one: `punch` >= 0). models3d_draw.cpp JointPose(),
-    branch for branch. Phase 0 is the leg passing under the body going forward, pi/2 the heel strike, 3*pi/2 the
+    branch for branch. Phase 0 is the leg swinging through under the body, pi/2 the heel strike, 3*pi/2 the
     toe-off; the other leg is half a cycle behind. `amp` is the stride size (0 a standing body), `run` how far the
     walk has turned into a run (0..1). Weapon classes mirror the renderer: 1 one-handed gun, 2 two-handed long gun,
     3 thrown weapon, 4 a pistol in each hand (weapon_type 10: both arms take the one-handed pose, the left mirrored);
@@ -300,16 +361,16 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     stride = skew_stride(leg)
     run = max(0.0, min(1.0, run))
     amp = max(0.0, min(1.0, amp))
-    swing = (0.56 + 0.28 * run) * amp * stride
-    knee = 0.07 + (0.92 + 0.34 * run) * amp * max(0.0, math.sin(leg + 1.42)) + \
-        0.17 * amp * max(0.0, math.sin(leg + 0.62))
     # The arm swings against its own side's leg, but a shade late: a real arm follows the leg instead of being
     # welded to it, and that small lag is most of what separates a body that walks from a puppet that ticks.
     arm_stride = -skew_stride(leg - 0.16)
     armed = 1.0 if weapon > 0.0 else 0.0
     arm_swing = 0.40 * amp * (1.0 + 0.55 * run) * arm_stride * (1.0 - 0.80 * armed)
     elbow = 0.42 * amp * (0.30 + 0.70 * max(0.0, math.sin(leg + math.pi + 1.15)))
-    two_handed = 1.0 if 1.5 < weapon < 2.5 else 0.0
+    # The one-handed guns are held in both hands as the sprites hold them (frames 37..52 and 139..142); the baton is not.
+    pistol = 0.5 < weapon < 1.5 and int(weapon_type) != 7
+    two_handed = 1.0 if 1.5 < weapon < 2.5 or pistol else 0.0
+    carry_row, aim_row = (PISTOL_CARRY, PISTOL_AIM) if pistol else (TWO_HAND_CARRY, TWO_HAND_AIM)
     throwable = 1.0 if 2.5 < weapon < 3.5 else 0.0
     paired = 1.0 if weapon > 3.5 else 0.0
     rc = max(0.0, min(1.4, recoil))
@@ -334,8 +395,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     rest_hold = rest * (1.0 - attack)
 
     def two_hand(arm, k):
-        return TWO_HAND_CARRY[arm][k] + (TWO_HAND_AIM[arm][k] - TWO_HAND_CARRY[arm][k]) * attack + \
-            (TWO_HAND_REST[arm][k] - TWO_HAND_CARRY[arm][k]) * rest_hold
+        return carry_row[arm][k] + (aim_row[arm][k] - carry_row[arm][k]) * attack + \
+            (TWO_HAND_REST[arm][k] - carry_row[arm][k]) * rest_hold
 
     step_swing = 0.40 * amp * (1.0 + 0.55 * run) * arm_stride
     # Turn 979: the carried gun's arm swings with the stride in a run as well as in a walk (the run used to cut its
@@ -354,8 +415,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     # road: the pistol's barrel swept 30 degrees in a walk and 43 in a run, now 10 and 18.
     rest_line = rest_step + rest_hold * 0.05 * amp * math.sin(leg + math.pi)
     stance = gun_aim * (1.0 - 0.55 * amp)
-    swing += (0.10 if left else -0.14) * stance
-    knee += 0.11 * stance
+    swing, knee, pitch, toe = leg_pose(leg, amp, run, stance, left)
     # The fingers (models3d_draw.cpp JointPose, `fingerOpen`): the hand mesh is modelled closed round a weapon's
     # grip, so the rest pose is a grip and the finger bones only open it — 0 shut, 1 a flat hand. A hand on a gun
     # stays shut; the throwing hand is shut while carried and opens as the throw releases (p_ext); a punch is a
@@ -387,12 +447,12 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     if "Calf" in name:
         return rot_x(-knee)
     if "Foot" in name:
-        heel = 0.20 * amp * max(0.0, math.sin(leg - 0.35))
-        return rot_x(-(swing - knee) * 0.85 + heel)
+        # The ankle takes the leg's own angle out and puts the sole's pitch in: a planted foot lies flat.
+        return rot_x(max(-0.75, min(0.60, pitch - (swing - knee))))
     if "Toe" in name:
-        return rot_x(0.34 * amp * max(0.0, math.sin(leg - 2.95)))
+        return rot_x(toe)
     if "UpperArm" in name:
-        away = 0.085 * (0.55 + 0.45 * amp) + 0.07 * run
+        away = 0.085 * (0.55 + 0.45 * amp) + 0.03 * run
         bob = 0.05 * amp * math.sin(leg + math.pi)
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return arm_pose(SMOKE_POSE[0] * smoke, away * (1.0 - smoke) + SMOKE_POSE[1] * smoke,
@@ -448,7 +508,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             # sights come up: a steady aim, a loose carry. Turn 979: the carry's sway grows with the run (both
             # shoulder joints turn together, so the two hands stay on the gun) — the carried gun gave nothing with
             # the steps and read as frozen on a running body.
-            return twist_roll_lean(0.0, 0.0, 0.09 * amp + 0.45 * run + 0.11 * attack +
+            return twist_roll_lean(0.0, 0.0, 0.09 * amp + 0.25 * run + 0.11 * attack +
                                    (0.03 * amp + 0.055 * run * amp) * math.sin(leg + math.pi) *
                                    (1.0 - 0.6 * gun_aim))
         roll = arm_swing * 0.15
@@ -459,20 +519,20 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
                 arm = 1 if left else 0
                 fold = two_hand(arm, 3) + 0.10 * rc * (0.0 if left else 1.0)
                 if left and rest_hold > 0.001:
-                    free_fold = 0.16 + 0.20 * amp + elbow + 0.55 * run + 0.10 * attack
+                    free_fold = 0.16 + 0.20 * amp + elbow + 0.80 * run + 0.10 * attack
                     fold = free_fold + (fold - free_fold) * (1.0 - rest_hold)
                 elif not left:
                     fold += rest_tuck + rest_bob
                 return rot_x(fold)
             if left and paired < 0.5:
-                return rot_x(0.16 + 0.20 * amp + elbow + 0.55 * run + 0.10 * attack)
+                return rot_x(0.16 + 0.20 * amp + elbow + 0.80 * run + 0.10 * attack)
             return rot_x(0.62 - 0.30 * rest_hold + 0.45 * attack + 0.22 * rc +
                          0.10 * amp * (1.0 - attack) + 0.015 * still * breathe * rest_hold + rest_tuck + rest_bob)
         if throwable > 0.5:
             if left:
                 if punch >= 0.0:
                     return rot_x(0.70 + 0.15 * p_ext)
-                return rot_x(0.16 + 0.20 * amp + elbow + 0.55 * run)
+                return rot_x(0.16 + 0.20 * amp + elbow + 0.80 * run)
             if punch >= 0.0:
                 return rot_x(0.15 + 1.45 * p_wind)
             return rot_x(0.95 + 0.15 * attack + rest * (1.0 - attack) * run_fold * run)
@@ -482,7 +542,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             return rot_x(0.15 + 1.15 * (1.0 - p_ext))
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return rot_x((0.16 + 0.20 * amp + elbow) * (1.0 - smoke) + SMOKE_POSE[3] * smoke)
-        return rot_x(0.16 + 0.20 * amp + elbow + 0.55 * run + 0.03 * still * breathe)
+        return rot_x(0.16 + 0.20 * amp + elbow + 0.80 * run + 0.03 * still * breathe)
     if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
         # The four fingers curl and uncurl about z — the knuckle row's own axis (tools/models/peds.py
         # `_finger_bones`); the distal bone folds further so the opened hand is flat. The left hand's axis points
@@ -530,8 +590,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         # The hip drops on the side of the leg that is off the ground (it is mid-swing at phase 0 for the left leg),
         # and the whole body drifts over the foot that is carrying it.
         m = twist_roll_lean(yaw, -0.055 * amp * math.cos(phase) + 0.014 * still * sway,
-                            -0.05 * run + 0.015 * rc)
-        m[1, 3] -= 0.0075 * amp * (1.0 - math.cos(2.0 * phase)) * (1.0 + 0.5 * run) + 0.005 * stance
+                            -0.04 * run + 0.015 * rc)
+        m[1, 3] += pelvis_height(phase, amp, run, stance)
         m[0, 3] += -0.0042 * amp * math.cos(phase) + 0.0016 * still * sway
         return m
     if "Spine3" in name:
@@ -539,22 +599,22 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         if punch >= 0.0:
             yaw += (0.06 * p_wind - 0.05 * (1.0 - p_wind)) if throwable > 0.5 else -0.05 * p_ext
         return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + 0.006 * still * sway,
-                               -(0.02 * amp + 0.07 * run) + 0.004 * still * breathe)
+                               -(0.02 * amp + 0.04 * run) + 0.004 * still * breathe)
     if "Spine2" in name:
         yaw = -0.04 * amp * stride
         if punch >= 0.0:
             yaw += (0.05 * p_wind - 0.04 * (1.0 - p_wind)) if throwable > 0.5 else -0.05 * p_ext
         return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + 0.008 * still * sway,
-                               -(0.02 * amp + 0.06 * run) + 0.02 * rc + 0.005 * still * breathe)
+                               -(0.02 * amp + 0.03 * run) + 0.02 * rc + 0.005 * still * breathe)
     if "Spine" in name:
         yaw = -0.05 * amp * stride
         if punch >= 0.0:
             yaw += (0.12 * p_wind - 0.10 * (1.0 - p_wind)) if throwable > 0.5 else -0.10 * p_ext
         return twist_roll_lean(yaw, 0.07 * amp * math.cos(phase) + 0.008 * still * sway,
-                               -0.06 * run + 0.02 * rc + 0.006 * still * breathe)
+                               -0.03 * run + 0.02 * rc + 0.006 * still * breathe)
     if "Chest" in name:
         yaw = -0.10 * amp * stride * (1.0 - 0.6 * armed)
-        lean = -(0.05 * amp + 0.21 * run + 0.05 * attack)
+        lean = -(0.05 * amp + 0.11 * run + 0.05 * attack)
         if weapon > 0.0 and throwable < 0.5:
             lean -= 0.06 * attack
             yaw += 0.06 * two_handed * attack
@@ -576,13 +636,13 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         if punch >= 0.0:
             yaw += (-0.05 * p_wind + 0.05 * p_ext) if throwable > 0.5 else 0.05 * p_ext
         return twist_roll_lean(yaw + 0.030 * still * look + 0.20 * look_yaw, 0.015 * amp * math.cos(phase),
-                               0.015 * amp + 0.004 * still * breathe + 0.10 * run + 0.02 * attack)
+                               0.015 * amp + 0.004 * still * breathe + 0.05 * run + 0.02 * attack)
     if "Neck" in name:
         yaw = 0.04 * amp * stride
         if punch >= 0.0:
             yaw += (-0.12 * p_wind + 0.12 * p_ext) if throwable > 0.5 else 0.12 * p_ext
         return twist_roll_lean(yaw + 0.045 * still * look + 0.30 * look_yaw, 0.03 * amp * math.cos(phase),
-                               0.03 * amp - 0.006 * still * breathe + 0.20 * run + 0.03 * attack)
+                               0.03 * amp - 0.006 * still * breathe + 0.10 * run + 0.03 * attack)
     if "Head" in name:
         yaw = 0.05 * amp * stride
         if punch >= 0.0:
@@ -590,7 +650,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         return twist_roll_lean(yaw + 0.050 * still * look + 0.50 * look_yaw,
                                0.05 * amp * math.cos(phase) + 0.018 * still * sway,
                                0.02 * amp * (1.0 - math.cos(2.0 * phase)) - 0.12 * smoke - 0.012 * still * breathe
-                               + 0.10 * run + 0.01 * attack)
+                               + 0.07 * run + 0.01 * attack)
     return np.eye(4)
 
 
@@ -610,175 +670,29 @@ def joint_anim(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     return blend_pose(base, fighting, guard)
 
 
-def prone_anim(name, t, pose=0, dir=0):
-    """models3d_draw.cpp ProneAnim(): the limbs go limp over the fall (`t` 0..1) into the game's lying sprites
-    (offsets 72/80/156/157): arms spread beside the body with elbows out, legs trailing; `pose` 1 is the twisted
-    pair (left leg drawn up, right arm across the chest). `dir` 1 is a body on its back, 0 face down: the whole
-    body is tipped over by the renderer's uProne, so a rotation towards the model's front is up on the back and
-    down when face down — the arms and legs follow that side, or a face-down body's limbs push into the pavement
-    and a body on its back waves in the air. The angles were read off the posed mesh against the ground plane
-    (arm and foot heights within ~1 cm of the pavement)."""
-    out = np.eye(4)
-    k = max(0.0, min(1.0, t))
-    if k <= 0.0:
-        return out
+def joint_anim_vault(name, t, phase=0.0, amp=0.0, run=0.0):
+    """models3d_draw.cpp VaultAnim() as BuildBones mixes it into the walk: the leap over a vehicle, blended over the
+    standing or walking pose by sin(pi*t), t 0..1 through the game's own jump frames. The torso leans over the bonnet, the
+    pelvis lifts and the tucked legs sweep to one side with the left arm reaching down. The plain jump, the falls, the
+    fists and the car poses follow the sprites' frames: tools/models/pedclips.py."""
     left = ".L" in name
-    twist = 1.0 if pose else 0.0
-    back = bool(dir)
-    front = 1.0 if back else -1.0  # towards the model's front, read in the ground's frame
-    # The collapse itself, models3d_draw.cpp ProneAnim: a body going down does not hinge at the ankles like a plank.
-    # In the middle of the fall the knees give way and the pelvis sinks, the torso folds and the arms come down
-    # towards the ground; the buckle peaks half way (0 at both ends), so the standing body and the lying pose are
-    # unchanged and only the way the body gets there is different.
-    buckle = math.sin(math.pi * k)
-    if "Hip" in name:
-        return twist_roll_lean(0.0, (-0.08 if left else 0.08) * k, 0.52 * buckle)
-    if "Thigh" in name:
-        roll = (-0.16 if left else 0.16) * k
-        bend = ((0.42 if back else 0.15) if left else 0.0) * twist * k + 0.24 * buckle
-        return twist_roll_lean(0.0, roll, bend)
-    if "Calf" in name:
-        if twist > 0.5 and left:
-            knee = (1.20 if back else 0.80) * k
-        else:
-            knee = ((0.35 if back else 0.15) if not twist else (0.20 if back else 0.15)) * k
-        return rot_x(-(knee + 0.95 * buckle))
-    if "Foot" in name:
-        return rot_x((0.16 if left else 0.22) * k * front - 0.18 * buckle)
-    if "UpperArm" in name:
-        if twist > 0.5:
-            roll = 1.50 if left else 0.45
-            lean = -0.45 if back else (-0.08 if left else 0.05)
-        else:
-            roll = 1.05 if left else -1.05
-            lean = -0.42 if back else 0.22
-        return twist_roll_lean(0.0, roll * k, lean * k + 0.42 * buckle)
-    if "Shoulder" in name:
-        return twist_roll_lean(0.0, 0.0, 0.10 * k * front)
-    if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
-        # A lying body's fingers slacken a little more (models3d_draw.cpp ProneAnim).
-        return rot_z((0.30 * k) if left else -(0.30 * k))
-    if "Thumb" in name:
-        return rot_x((0.15 if "2." in name else 0.25) * k)
-    if "ForeArm" in name:
-        elbow = (0.12 if back else 0.14) * k
-        return rot_x(elbow + 0.55 * buckle)
-    if "Hand" in name:
-        return rot_x(0.15 * k * front)
-    if "Spine3" in name:
-        return twist_roll_lean(0.04 * twist * k, 0.0, 0.03 * k - 0.07 * buckle)
-    if "Spine2" in name:
-        return twist_roll_lean(0.06 * twist * k, 0.0, 0.05 * k - 0.09 * buckle)
-    if "Chest" in name:
-        return twist_roll_lean(0.12 * twist * k, 0.0, 0.06 * k - 0.13 * buckle)
-    if "Neck2" in name:
-        return twist_roll_lean(-0.08 * k, 0.0, -0.06 * buckle)
-    if "Neck" in name:
-        return twist_roll_lean(-0.20 * k, 0.0, -0.10 * buckle)
-    if "Head" in name:
-        return twist_roll_lean(-0.25 * k, 0.35 * k, 0.10 * k * front - 0.12 * buckle)
-    if "Pelvis" in name:
-        out = twist_roll_lean(0.0, 0.06 * twist * k, 0.0)
-        out[1, 3] -= 0.075 * buckle
-        return out
-    return out
-
-
-def airfall_anim(name, t):
-    """models3d_draw.cpp AirFallAnim(): a body falling through the air — the game's own Normal_Fall_11 / Lethal_Fall_12
-    (sprite offsets 81..97, seventeen frames). The peds' own art shows him spread out with the arms wide and the legs
-    running, so the 3D body keeps its feet down and flails: the back arches, the arms spread and windmill, the legs
-    kick alternately. `t` runs 0..1 through the seventeen frames."""
-    out = np.eye(4)
-    left = ".L" in name
-    cyc = 2.0 * math.pi * 1.5 * t          # a cycle and a half of flailing over the seventeen frames
-    phi = cyc if left else cyc + math.pi   # the legs and arms alternate: the other side is half a cycle behind
-    arch = 0.06 * math.sin(cyc)
-    if "Pelvis" in name:
-        return twist_roll_lean(0.0, arch, 0.14 + arch)
-    if "Spine3" in name:
-        return twist_roll_lean(0.03 * math.sin(phi), 0.0, 0.05)
-    if "Spine2" in name:
-        return twist_roll_lean(0.04 * math.sin(phi), 0.0, 0.05)
-    if "Spine" in name:
-        return twist_roll_lean(0.04 * math.sin(phi), 0.0, 0.04)
-    if "Chest" in name:
-        return twist_roll_lean(0.05 * math.sin(phi), 0.0, 0.06)
-    if "Neck2" in name:
-        return twist_roll_lean(0.0, 0.0, -0.04)
-    if "Neck" in name:
-        return twist_roll_lean(0.0, 0.0, -0.06)
-    if "Head" in name:
-        return twist_roll_lean(0.10 * math.sin(cyc), 0.06 * math.sin(cyc), 0.10)
-    if "Shoulder" in name:
-        return twist_roll_lean(0.0, 0.0, 0.10)
-    if "UpperArm" in name:
-        # Wide out to the side and circling: the arm comes up over the head and back down to the hip.
-        roll = (1.24 if left else -1.24) + (0.22 if left else -0.22) * math.sin(phi)
-        lean = 0.08 + 0.30 * math.cos(phi)
-        return twist_roll_lean(0.0, roll, lean)
-    if "ForeArm" in name:
-        return rot_x(0.55 + 0.40 * math.sin(phi + 1.0))
-    if "Hand" in name:
-        return rot_x(0.12 * math.sin(phi + 0.4))
-    if "Hip" in name:
-        return twist_roll_lean(0.0, 0.24 if left else -0.24, 0.30 * math.sin(phi))
-    if "Thigh" in name:
-        return twist_roll_lean(0.0, 0.10 if left else -0.10, 0.14 * math.sin(phi))
-    if "Calf" in name:
-        return rot_x(-(0.30 + 0.42 * max(0.0, math.sin(phi + 1.2))))
-    if "Foot" in name:
-        return rot_x(-0.34)
-    if "Toe" in name:
-        return rot_x(0.10)
-    if any(f in name for f in ("Index", "Middle", "Ring", "Little")):
-        # The hands are open and clawing at the air (the same spread the jump gives them, a little wider).
-        distal = "2." in name
-        ang = (1.75 * 0.95) if distal else (1.35 * 0.88)
-        return rot_z(ang if left else -ang)
-    if "Thumb" in name:
-        distal = "2." in name
-        return rot_x(0.5 * (THUMB_OPEN_DIST if distal else THUMB_OPEN_PROX))
-    return out
-
-
-
-
-def joint_anim_jump(name, t, vault, phase=0.0, amp=0.0, run=0.0):
-    """models3d_draw.cpp JumpAnim() as BuildBones mixes it into the walk: the full jump pose blended over the
-    standing or walking pose by sin(pi*t), t 0..1 through the game's own jump frames (0 the feet leave the road, 1
-    they land, 0.5 the top of the tuck). `vault` is the weight of the over-the-vehicle jump (0 plain jump .. 1 the
-    vault; frame3d eases it over real time). A plain jump tucks both legs under the body; a vault over a vehicle
-    leans the torso forward over the bonnet, lifts the pelvis and sweeps the tucked legs to one side with the left
-    arm reaching down.
-
-    Turn 895: the body is lifted and tucked — the game's z arc puts the body 0.25 above the road at the hang, and a
-    car is 0.31-0.37 tall, so a body standing at its origin went through the car. The pelvis rises 0.16 of the 0.42
-    body on a vault (0.06 on a plain jump) with the knees tucked: the lowest point is 0.19 above the origin at the
-    vault's hang (0.44 over the road). The signs match the walk: an upright chain (the spine) leans forward with a
-    negative X angle and a hanging limb (thigh, arm) swings forward with a positive one."""
-    left = ".L" in name
-    v = max(0.0, min(1.0, float(vault)))
-
-    def mix(plain, over):
-        return plain + (over - plain) * v
 
     out = None
     if "Hip" in name:
-        out = twist_roll_lean(0.0, mix(-0.07 if left else 0.07, -0.60 if left else -0.32) * 0.7,
-                              mix(1.30, 2.10 if left else 1.60) * 0.66)
+        out = twist_roll_lean(0.0, (-0.60 if left else -0.32) * 0.7,
+                              (2.10 if left else 1.60) * 0.66)
     elif "Thigh" in name:
-        out = twist_roll_lean(0.0, mix(-0.07 if left else 0.07, -0.60 if left else -0.32) * 0.3,
-                              mix(1.30, 2.10 if left else 1.60) * 0.34)
+        out = twist_roll_lean(0.0, (-0.60 if left else -0.32) * 0.3,
+                              (2.10 if left else 1.60) * 0.34)
     elif "Calf" in name:
-        out = rot_x(-(0.15 + mix(1.50, 2.00 if left else 1.70)))
+        out = rot_x(-(0.15 + (2.00 if left else 1.70)))
     elif "Foot" in name:
-        out = rot_x(-mix(0.35, 0.45))
+        out = rot_x(-0.45)
     elif "Toe" in name:
         out = rot_x(0.10)
     elif "UpperArm" in name:
-        out = twist_roll_lean(0.0, mix(0.40 if left else -0.40, -0.50 if left else -0.90),
-                              mix(0.75, 1.35 if left else 0.20))
+        out = twist_roll_lean(0.0, (-0.50 if left else -0.90),
+                              (1.35 if left else 0.20))
     elif "Shoulder" in name:
         out = twist_roll_lean(0.0, 0.0, 0.10)
     elif any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
@@ -787,26 +701,26 @@ def joint_anim_jump(name, t, vault, phase=0.0, amp=0.0, run=0.0):
     elif "Thumb" in name:
         out = rot_x(0.5 * (THUMB_OPEN_DIST if "2." in name else THUMB_OPEN_PROX))
     elif "ForeArm" in name:
-        out = rot_x(mix(0.55, 0.15 if left else 0.85))
+        out = rot_x((0.15 if left else 0.85))
     elif "Hand" in name:
-        out = rot_x(mix(0.15, 0.55 if left else -0.20))
+        out = rot_x((0.55 if left else -0.20))
     elif "Pelvis" in name:
-        out = twist_roll_lean(0.0, mix(0.0, -0.16), mix(-0.12, -0.60))
-        out[1, 3] += mix(0.060, 0.160)
+        out = twist_roll_lean(0.0, -0.16, -0.60)
+        out[1, 3] += 0.160
     elif "Spine2" in name:
-        out = twist_roll_lean(0.0, 0.0, -mix(0.03, 0.08))
+        out = twist_roll_lean(0.0, 0.0, -0.08)
     elif "Spine3" in name:
-        out = twist_roll_lean(0.0, 0.0, -mix(0.03, 0.08))
+        out = twist_roll_lean(0.0, 0.0, -0.08)
     elif "Spine" in name:
-        out = twist_roll_lean(0.0, 0.0, -mix(0.04, 0.10))
+        out = twist_roll_lean(0.0, 0.0, -0.10)
     elif "Chest" in name:
-        out = twist_roll_lean(0.0, 0.0, -mix(0.07, 0.16))
+        out = twist_roll_lean(0.0, 0.0, -0.16)
     elif "Neck2" in name:
-        out = twist_roll_lean(0.0, 0.0, mix(0.05, 0.18))
+        out = twist_roll_lean(0.0, 0.0, 0.18)
     elif "Neck" in name:
-        out = twist_roll_lean(0.0, 0.0, mix(0.06, 0.20))
+        out = twist_roll_lean(0.0, 0.0, 0.20)
     elif "Head" in name:
-        out = twist_roll_lean(0.0, 0.0, mix(0.12, 0.35))
+        out = twist_roll_lean(0.0, 0.0, 0.35)
     else:
         out = np.eye(4)
     weight = math.sin(math.pi * max(0.0, min(1.0, t)))
@@ -983,8 +897,6 @@ if __name__ == '__main__':
     parser.add_argument("--weapon-model", type=int, default=-1, help="attach assets/models/weapons/wpn_N.glb")
     parser.add_argument("--yaw", type=float, default=62.0)
     parser.add_argument("--pitch", type=float, default=-14.0)
-    parser.add_argument("--dir", type=int, default=0, help="prone: 0 face down, 1 on the back")
-    parser.add_argument("--pose", type=int, default=0, help="prone: 0 sprawl, 1 twisted")
     args = parser.parse_args()
     model, out, what = args.model, args.out, args.what
     phases = [i / 8.0 for i in range(8)]
@@ -998,7 +910,6 @@ if __name__ == '__main__':
                  lambda n, p=p: joint_anim(n, p * 2.0 * math.pi, 1.0, run, cls, attack, weapon_type=wt))
                 for p in phases]
 
-    ground = False
     if what == "walk":
         poses = [("phase %.2f" % p, lambda n, p=p: joint_anim(n, p * 2.0 * math.pi, 1.0)) for p in phases]
     elif what == "run":
@@ -1026,8 +937,6 @@ if __name__ == '__main__':
     elif what == "smoke":
         poses = [("s %.2f" % s, lambda n, s=s: joint_anim(n, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, s)) for s in
                  (0.0, 0.25, 0.5, 0.75, 1.0)]
-    elif what == "punch":
-        poses = [("t %.2f" % t, lambda n, t=t: joint_anim(n, 0.0, 0.0, 0.0, 0.0, 0.0, t)) for t in strike]
     elif what == "throw":
         poses = [("t %.2f" % t, lambda n, t=t: joint_anim(n, 0.0, 0.0, 0.0, 3.0, 0.0, t)) for t in strike]
     elif what == "throwwalk":
@@ -1035,20 +944,10 @@ if __name__ == '__main__':
                  for p in phases]
     elif what == "recoil":
         poses = [("r %.2f" % r, lambda n, r=r: joint_anim(n, 0.0, 0.0, 0.0, 2.0, 1.0, -1.0, r)) for r in strike]
-    elif what == "airfall":
-        poses = [("t %.2f" % tt, lambda n, tt=tt: airfall_anim(n, tt)) for tt in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)]
-    elif what == "prone":
-        ground = True
-        sign = -1.0 if args.dir else 1.0
-        poses = []
-        for f in (0.15, 0.35, 0.55, 0.75, 0.9, 1.0):
-            def anim_of(n, f=f, d=args.dir, p=args.pose):
-                return prone_anim(n, f, p, d) @ joint_anim(n, 0.0, 0.0)
-            poses.append(("fall %.2f" % f, (sign * f * 1.5707963, anim_of)))
-        poses.append(("lying", (sign * 1.5707963, lambda n: prone_anim(n, 1.0, args.pose, args.dir))))
+    elif what == "vault":
+        poses = [("t %.1f" % (i / 5.0), lambda n, i=i: joint_anim_vault(n, i / 5.0)) for i in range(6)]
     else:
-        vault = what == "vault"
-        poses = [("t %.1f" % (i / 5.0), lambda n, i=i, v=vault: joint_anim_jump(n, i / 5.0, v)) for i in range(6)]
+        parser.error("no such action: %s (jump, falls, fists, car poses: tools/models/pedclips.py --sheet)" % what)
     strip(model, out, poses, hair=args.hair, beard=args.beard, face=args.face, outfit=args.outfit,
-          draw_all=args.all, size=args.size, weapon_model=args.weapon_model, ground=ground, yaw=args.yaw,
+          draw_all=args.all, size=args.size, weapon_model=args.weapon_model, yaw=args.yaw,
           pitch=args.pitch)

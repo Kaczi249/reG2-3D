@@ -3,7 +3,7 @@
 
 The game's sprite art only covers a car from above: a flank, a bumper or a grille has no pixels of its own and every
 such face used to wear a few stretched texels of the sprite. These textures are ours — made here, not read from the
-game's data — and the model's own uv (tools/models/blender/build_car.py) points at them.
+game's data — and the model's own uv (tools/models/carsmith) points at them.
 
     python3 tools/atlas/detail_textures.py                 # writes assets/atlases/details.rgba (+ a PNG preview)
     python3 tools/atlas/detail_textures.py --out /tmp/x    # somewhere else
@@ -24,7 +24,7 @@ And the cars' three tiling tiles (`car_paint.rgba`, `car_tyre.rgba`, `car_trim.r
 flake under the lacquer, the tyre's tread and the plastic grain of the trim — the micro-detail the sprite cannot
 hold. These store a grey delta around 0.5: the shader does `albedo *= 1 + (texel - 0.5) * swing`, the swing being
 the runtime's per-material strength. One tile covers 6.25 cm of the car (a quarter of the body's unit), and the
-tyre's uv runs five tiles round the wheel's circumference (build_car.py).
+tyre's uv runs five tiles round the wheel's circumference.
 """
 
 import os
@@ -154,16 +154,13 @@ def ped_pixel(kind, u, v, size):
         fibre = hash01(iu, v // 8, 23) if warp_up else hash01(u // 8, iv, 24)
         dye = vnoise(u, v, 32, 22)
         fold = vnoise(u, v, 64, 25)
-        value = 0.700 + 0.195 * top + 0.045 * fibre + 0.040 * dye + 0.060 * fold
+        value = 0.800 + 0.110 * top + 0.030 * fibre + 0.025 * dye + 0.035 * fold
     elif kind == "hair":
-        # Strands down the head: a fine streak every four texels with a slow wave along its length, bundled into
-        # clumps 32 texels across whose gaps stay dark, the odd brighter hair on top.
-        wave = 1.6 * math.sin(6.2831853 * v / 64.0)
-        strand = 0.5 + 0.5 * math.cos(6.2831853 * (u + wave) / 4.0)
-        wide = 0.5 + 0.5 * math.cos(6.2831853 * (u + 1.7 * wave) / 8.0 + 2.1)
-        clump = 0.5 + 0.5 * math.cos(6.2831853 * (u + 0.6 * wave) / 32.0 + 0.7)
-        fibre = hash01(u, v // 8, 33)
-        value = 0.660 + 0.130 * strand ** 1.3 + 0.090 * wide + 0.085 * clump + 0.060 * fibre
+        # Strands along v: noise stretched thirty times as long as it is wide, at two widths. No period and no wave —
+        # a regular streak with a slow swing is what a plank of wood looks like.
+        fine = vnoise(u * 32, v, 64, 33) if u % 2 == 0 else vnoise(u * 32 + 17, v, 64, 34)
+        lock = vnoise(u * 8, v, 64, 35)
+        value = 0.640 + 0.230 * fine + 0.130 * lock
     else:
         # Leather and rubber (the vest, the gear, the soles): pebbles four texels across with dark creases between
         # them, a fine scuff and the slow wear of a surface that is touched every day.

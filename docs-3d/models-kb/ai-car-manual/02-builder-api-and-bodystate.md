@@ -1,5 +1,8 @@
 # AI car manual — 02: builder API, mesh layers, the BODY contract
 
+> **Historical.** This describes the Blender car builder `build_car.py`, removed on 2026-12-27. The cars are built by
+> `tools/models/carsmith`: see [14-carsmith.md](../14-carsmith.md).
+
 `tools/models/blender/build_car.py` is one 12 502-line script that **builds the whole model at import time** (there
 is no `main()`): it reads `sys.argv` after `--` for `<car_spec.json> <out.glb>`, then executes top to bottom.
 `test_build_car.py` sets `sys.argv` the same way and imports the file as a module. Any top-level side effect you

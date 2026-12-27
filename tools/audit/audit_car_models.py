@@ -516,7 +516,7 @@ def insides_report(parts, nz=INSIDE_GRID_Z, ny=INSIDE_GRID_Y):
                 inner = next((n for _x, n in hits if "door" not in n), None)
                 if inner is None:
                     none += 1
-                elif inner == "car_trim":
+                elif inner.startswith("car_trim"):
                     trim += 1
                 else:
                     paint += 1

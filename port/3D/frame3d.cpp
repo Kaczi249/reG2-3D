@@ -5,6 +5,7 @@
 
 #include "frame_lights.hpp"
 #include "models3d_draw.hpp"
+#include "ped_clips.hpp"
 #include "ped_looks.hpp"
 #include "../compat/src/port_platform.hpp"
 #include "debug3d.hpp"
@@ -1245,7 +1246,7 @@ struct PedWalk
 // stride and a run of 1.89 a whole cell, so the feet cover the road they are drawn over. A body barely moving takes
 // a short shuffle instead of a long stride on the spot.
 const float kPedStrideRest = 0.30f;
-const float kPedWalkStride = 0.56f;
+const float kPedWalkStride = 0.50f;
 const float kPedRunStride = 1.00f;
 const float kPedStandSpeed = 0.10f;
 const float kPedWalkSpeed = 0.94f;
@@ -3213,9 +3214,6 @@ bool SampleSpriteColour(const STexture* pTexture, const SpriteBox& box, const fl
 // A pedestrian's part read out of its sprite as a colour *family*: the art shades one shirt with three or four reds,
 // so the colour a body has to wear is the lightest of the family that covers most of the part, not the single most
 // frequent pixel (which is usually the shadow side). `rect` is a rectangle of the sprite's opaque box.
-bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float rect[4], bool skipSkin,
-                     const float* pSkin, float out[3]);
-
 // A sprite's pixels as RGBA, for the stand-in pass: the alpha is kept, because a sprite's background is the hole the
 // quad has to leave.
 struct PedLook
@@ -4100,185 +4098,6 @@ bool SampleSpriteColour(const STexture* pTexture, const SpriteBox& box, const fl
     return true;
 }
 
-// Skin, in the sense a pedestrian's sprite uses: a tan — red above green above blue, with the green close enough to
-// the red that it is not a shirt, the blue close enough to the green that it is not a yellow hat, and bright enough
-// that it is not hair. The old test ("the warmest colour of the face band") picked the green hands of half the
-// pedestrians, because on those the face is hidden and green beats tan on the score.
-bool IsSkinColour(unsigned int colour)
-{
-    const float r = (colour & 0xFF) / 255.0f;
-    const float g = ((colour >> 8) & 0xFF) / 255.0f;
-    const float b = ((colour >> 16) & 0xFF) / 255.0f;
-    return r > g && g > b && g >= r * 0.40f && g <= r * 0.88f && b >= g * 0.30f && b <= g * 0.85f && r >= 0.35f;
-}
-
-// The chroma of a colour, squeezed to a coarse bucket: two shades of the same shirt land in the same or a
-// neighbouring bucket, a shirt and the skin beside it never do.
-int ChromaBucket(unsigned int colour)
-{
-    const int r = static_cast<int>(colour & 0xFF);
-    const int g = static_cast<int>((colour >> 8) & 0xFF);
-    const int b = static_cast<int>((colour >> 16) & 0xFF);
-    const int high = r > g ? (r > b ? r : b) : (g > b ? g : b);
-    if (high <= 0)
-    {
-        return 0;
-    }
-    const int qr = (r * 4 + high / 2) / high;
-    const int qg = (g * 4 + high / 2) / high;
-    const int qb = (b * 4 + high / 2) / high;
-    return qr * 25 + qg * 5 + qb;
-}
-
-// Whether a colour is the skin tone measured on the face: the shading of one skin keeps its channel ratios (green
-// to red, blue to green) and only the luminance moves. The generic tan test also let peach, orange and beige
-// shirts through, and those were then excluded from the cloth sample; comparing against the face's own ratios
-// keeps the shirt while still catching the darker and lighter shades of the same skin.
-bool MatchesSkin(unsigned int colour, const float skin[3])
-{
-    const float r = (colour & 0xFF) / 255.0f;
-    const float g = ((colour >> 8) & 0xFF) / 255.0f;
-    const float b = ((colour >> 16) & 0xFF) / 255.0f;
-    if (r < 0.05f || g < 0.04f || b < 0.02f)
-    {
-        return false;
-    }
-    const float sr = skin[0] > 0.05f ? skin[0] : 0.65f;
-    const float sg = skin[1] > 0.04f ? skin[1] : 0.44f;
-    const float sb = skin[2] > 0.02f ? skin[2] : 0.31f;
-    const float lum = 0.299f * r + 0.587f * g + 0.114f * b;
-    const float skinLum = 0.299f * sr + 0.587f * sg + 0.114f * sb;
-    if (lum < skinLum * 0.38f || lum > skinLum * 2.4f)
-    {
-        return false;
-    }
-    return fabsf(g / r - sg / sr) <= 0.12f && fabsf(b / g - sb / sg) <= 0.12f;
-}
-
-// Two coarse chroma buckets are the same family when they differ by at most one step on each axis: palette shading
-// can land on either side of the quantisation boundary, and exact-bucket matching split a shirt's main colour in
-// two and let a smaller detail win.
-bool SameChromaFamily(int a, int b)
-{
-    const int dr = a / 25 - b / 25;
-    if (dr < -1 || dr > 1)
-    {
-        return false;
-    }
-    const int dg = (a / 5) % 5 - (b / 5) % 5;
-    if (dg < -1 || dg > 1)
-    {
-        return false;
-    }
-    const int db = a % 5 - b % 5;
-    return db >= -1 && db <= 1;
-}
-
-bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float rect[4], bool skipSkin,
-                     const float* pSkin, float out[3])
-{
-    const float width = static_cast<float>(box.mX1 - box.mX0);
-    const float height = static_cast<float>(box.mY1 - box.mY0);
-    const int x0 = box.mX0 + static_cast<int>(rect[0] * width);
-    const int x1 = box.mX0 + static_cast<int>(rect[2] * width + 0.5f);
-    const int y0 = box.mY0 + static_cast<int>(rect[1] * height);
-    const int y1 = box.mY0 + static_cast<int>(rect[3] * height + 0.5f);
-    // A pedestrian's sprite is a handful of pixels: 96 distinct colours is far more than any of them has, and the
-    // pass gives up on the (hypothetical) sprite that has more.
-    unsigned int colours[96];
-    int counts[96];
-    int buckets[96];
-    int n = 0;
-    for (int y = y0; y <= y1; y++)
-    {
-        for (int x = x0; x <= x1; x++)
-        {
-            const unsigned int colour = SpritePixel(pTexture, x, y);
-            if (!colour || (skipSkin && (pSkin ? MatchesSkin(colour, pSkin) : IsSkinColour(colour))))
-            {
-                continue;
-            }
-            int slot = -1;
-            for (int i = 0; i < n; i++)
-            {
-                if (colours[i] == colour)
-                {
-                    slot = i;
-                    break;
-                }
-            }
-            if (slot < 0)
-            {
-                if (n >= static_cast<int>(sizeof(colours) / sizeof(colours[0])))
-                {
-                    continue;
-                }
-                slot = n++;
-                colours[slot] = colour;
-                counts[slot] = 0;
-                buckets[slot] = ChromaBucket(colour);
-            }
-            counts[slot]++;
-        }
-    }
-    if (n == 0)
-    {
-        return false;
-    }
-    // The family that covers the most of the band: every colour of it is the same part of the body.
-    int bestBucket = buckets[0];
-    int bestCount = -1;
-    for (int i = 0; i < n; i++)
-    {
-        int family = 0;
-        for (int j = 0; j < n; j++)
-        {
-            if (SameChromaFamily(buckets[j], buckets[i]))
-            {
-                family += counts[j];
-            }
-        }
-        if (family > bestCount)
-        {
-            bestCount = family;
-            bestBucket = buckets[i];
-        }
-    }
-    // The lightest shade of that family that is still used more than in passing: the art's own lit side, which is
-    // the colour the 3D body wears while its shading draws the darker sides.
-    const int floor = bestCount >= 16 ? bestCount / 8 : 2;
-    unsigned int pick = 0;
-    float pickLum = -1.0f;
-    for (int pass = 0; pass < 2 && pick == 0; pass++)
-    {
-        for (int i = 0; i < n; i++)
-        {
-            if (!SameChromaFamily(buckets[i], bestBucket))
-            {
-                continue;
-            }
-            if (pass == 0 && counts[i] < floor)
-            {
-                continue;
-            }
-            const float lum = Luminance(colours[i]);
-            if (lum > pickLum)
-            {
-                pickLum = lum;
-                pick = colours[i];
-            }
-        }
-    }
-    if (pick == 0)
-    {
-        return false;
-    }
-    out[0] = (pick & 0xFF) / 255.0f;
-    out[1] = ((pick >> 8) & 0xFF) / 255.0f;
-    out[2] = ((pick >> 16) & 0xFF) / 255.0f;
-    return true;
-}
-
 // A vehicle's colours, all read from the car sprite the game would have drawn — the sprite the game recoloured with
 // this car's own remap, so a red car stays red and two cars of the same model can differ. Slots 0..3 are the paint
 // of the body, the dark parts, the bright ones and the tail lamps; turn 329 added 4 (the tyre rubber) and 5 (a
@@ -4695,6 +4514,7 @@ enum StaticPropKind
     kPropPhone = 2,
     kPropTrafficLamp = 3,
     kPropPickup = 4,
+    kPropThrown = 5, // in the air: turns end over end
 };
 
 // The pickups that carry a 3D model (tools/models/blender/build_weapon.py writes the hand weapons' and the car
@@ -4790,6 +4610,27 @@ int StaticPropModel(int objectIdx, int* pKind)
     {
         model = PortModels3D::FindObject(2);
         kind = kPropModel;
+    }
+    else if (objectIdx == objects::cone_3)
+    {
+        model = PortModels3D::FindObject(3);
+        kind = kPropModel;
+    }
+    // A cone somebody drove over: while it slides (155) and where it comes to rest (53) it lies on its side.
+    else if (objectIdx == objects::moving_cone_155 || objectIdx == 53)
+    {
+        model = PortModels3D::FindObject(53);
+        kind = kPropModel;
+    }
+    else if (objectIdx == objects::mine_10)
+    {
+        model = PortModels3D::FindObject(10);
+        kind = kPropModel;
+    }
+    else if (objectIdx == objects::moving_molotov_138 || objectIdx == objects::grenade_obj_183)
+    {
+        model = PortModels3D::FindObject(objectIdx);
+        kind = kPropThrown;
     }
     else if (IsModelledPickup(objectIdx))
     {
@@ -4923,6 +4764,13 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
         noteAngle = spin;
         PortModels3DDraw::Add(model, px, py, noteZ, 1.0f, spin);
     }
+    else if (kind == kPropThrown)
+    {
+        // The model is authored about its own middle, so the tumble turns it in place.
+        const float clock = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f;
+        PortModels3DDraw::Add(model, px, py, pz, 1.0f, angle);
+        PortModels3DDraw::AddCarTilt(-fmodf(clock * 11.0f, 6.2831853f), 0.0f);
+    }
     else
     {
         PortModels3DDraw::Add(model, px, py, pz, 1.0f, angle);
@@ -4951,7 +4799,7 @@ void AddStaticObjectModels()
     const int poolCount = static_cast<int>(sizeof(gObject_2C_Pool->mPool) / sizeof(gObject_2C_Pool->mPool[0]));
     static const bool sStaticDbg = getenv("REG2_3D_STATICDBG") != nullptr;
     int added = 0;
-    int kindCounts[5] = {0};
+    int kindCounts[6] = {0};
     for (int i = 0; i < poolCount; i++)
     {
         const Object& object = gObject_2C_Pool->mPool[i];
@@ -4985,7 +4833,7 @@ void AddStaticObjectModels()
         }
         AddStaticPropModel(p, &object, pSpriteTexture, objectIdx, model, kind);
         added++;
-        if (kind >= 0 && kind < 5)
+        if (kind >= 0 && kind < 6)
         {
             kindCounts[kind]++;
         }
@@ -5006,201 +4854,209 @@ void AddStaticObjectModels()
     }
 }
 
-// The share of a band's opaque pixels that is skin. The arm band of a pedestrian whose look is a T-shirt with bare
-// arms (the player's own) is all skin; the cloth sampler, which skips skin, has then nothing left to read there but
-// the edge of the shirt and painted his sleeves in the shirt's colour.
-float BandSkinShare(const STexture* pTexture, const SpriteBox& box, const float rect[4], const float* pSkin)
+// The parts of a pedestrian in the game's art. The figure is seen from above, 16 pixels wide, so no band of rows is a
+// part of the body — but its palette is laid out by part: every one of the 53 looks recolours the same runs of indices,
+// one run per garment. Which index a pixel has therefore says what it is, whatever colour the look gives it.
+enum PedPart
 {
-    const float width = static_cast<float>(box.mX1 - box.mX0);
-    const float height = static_cast<float>(box.mY1 - box.mY0);
-    const int x0 = box.mX0 + static_cast<int>(rect[0] * width);
-    const int x1 = box.mX0 + static_cast<int>(rect[2] * width + 0.5f);
-    const int y0 = box.mY0 + static_cast<int>(rect[1] * height);
-    const int y1 = box.mY0 + static_cast<int>(rect[3] * height + 0.5f);
-    int skin = 0;
-    int total = 0;
-    for (int y = y0; y <= y1; y++)
+    kPartArmour,   // the cop's body armour
+    kPartTop,      // shirt, or whatever a civilian wears over his back
+    kPartTrousers, // the character's and the cop's trousers
+    kPartJacket,   // their jacket: the lit half of the same cloth
+    kPartSkin,
+    kPartShoes,
+    kPartLegs,     // the civilian's trousers
+    kPartCalf,     // his lower leg: more of the trousers, the bare leg under shorts, or a tall boot
+    kPartSleeve,   // the arm: the skin's own colours on a short sleeve
+    kPartHair,     // the cop's helmet
+    kPedPartCount
+};
+const u8 kPedPartIndex[kPedPartCount][2] = {{30, 60},   {72, 95},   {96, 129},  {130, 170}, {176, 182},
+                                            {192, 197}, {206, 212}, {216, 223}, {224, 232}, {240, 249}};
+
+// Every part's average colour over the pixels the sprite draws it with. False for a part the sprite has not got, or
+// whose run this palette leaves unset (black, or the editor's plain green).
+void ReadPedParts(const STexture* pTexture, float out[kPedPartCount][3], bool have[kPedPartCount])
+{
+    memset(out, 0, sizeof(float) * 3 * kPedPartCount);
+    int counts[kPedPartCount] = {};
+    const u8* pPixels = pTexture->field_14_original_pixel_data_ptr;
+    for (int y = 0; y < pTexture->field_10_height && pPixels; y++)
     {
-        for (int x = x0; x <= x1; x++)
+        for (int x = 0; x < pTexture->field_E_width; x++)
         {
             const unsigned int colour = SpritePixel(pTexture, x, y);
-            if (!colour)
+            const u8 index = pPixels[static_cast<size_t>(y) * 256 + x];
+            const int c[3] = {static_cast<int>(colour & 0xFF), static_cast<int>((colour >> 8) & 0xFF),
+                              static_cast<int>((colour >> 16) & 0xFF)};
+            if (!colour || (!c[0] && !c[1] && !c[2]) || (c[1] > 90 && c[1] > 3 * c[0] && c[1] > 3 * c[2]))
             {
                 continue;
             }
-            total++;
-            if (pSkin ? MatchesSkin(colour, pSkin) : IsSkinColour(colour))
+            for (int part = 0; part < kPedPartCount; part++)
             {
-                skin++;
+                if (index >= kPedPartIndex[part][0] && index <= kPedPartIndex[part][1])
+                {
+                    counts[part]++;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        out[part][k] += c[k] / 255.0f;
+                    }
+                }
             }
         }
     }
-    return total > 0 ? static_cast<float>(skin) / static_cast<float>(total) : 0.0f;
+    for (int part = 0; part < kPedPartCount; part++)
+    {
+        have[part] = counts[part] > 0;
+        for (int k = 0; k < 3 && have[part]; k++)
+        {
+            out[part][k] /= counts[part];
+        }
+    }
 }
 
-// A pedestrian's six material colours (shirt, pants, skin, hair, shoes, sleeve), read out of the art of the sprite
-// it is drawn with, plus the five the model derives from them (vest, gear: belt, pouches, holster, gloves, helmet,
-// goggles, trim: badge and reflective stripes). The ped's
-// clothes are its palette, but the frames are the same body turned and animated, so the caller has to hand this the
-// base frame of the variant (see ReadPedLook): a band of rows is the head on one frame and the legs on the next.
-// `pBareArms` is set when the arms are skin (the look is a T-shirt, no sleeves to draw).
-int SamplePedColours(const STexture* pTexture, float out[11][3], bool* pBareArms = nullptr)
+// How far apart two colours are in hue, whichever shade of it each is drawn in.
+float HueApart(const float a[3], const float b[3])
 {
-    // The parts, as rectangles of that frame's opaque box (the head above, the torso, the arms at the sides, the legs
-    // and the shoes below). Each is read as a colour family — the lit shade of the family that covers most of the
-    // band — and a band whose families are all skin (a hand hanging in it) is skipped rather than read as cloth.
-    static const float kParts[5][4] = {
-        {0.15f, 0.28f, 0.85f, 0.66f},  // shirt, the torso
-        {0.05f, 0.68f, 0.95f, 0.86f},  // pants, the legs
-        {0.25f, 0.00f, 0.75f, 0.16f},  // hair, only the top of the head (a wider band reads the shirt collar)
-        {0.15f, 0.86f, 0.95f, 1.00f},  // shoes, the feet
-        {0.00f, 0.30f, 0.25f, 0.80f},  // sleeve, the arm down one side
-    };
-    SpriteBox box;
-    const bool haveBox = SpriteBounds(pTexture, &box);
-    int found = 0;
-    if (haveBox)
+    const float topA = fmaxf(0.01f, fmaxf(a[0], fmaxf(a[1], a[2])));
+    const float topB = fmaxf(0.01f, fmaxf(b[0], fmaxf(b[1], b[2])));
+    float apart = 0.0f;
+    for (int k = 0; k < 3; k++)
     {
-        // Skin first, from the face band (the head between the hair's top and the torso). The old whole-figure tan
-        // scan also caught peach and orange shirts, dropped them from the cloth sample and made the arms look bare;
-        // a frame whose face is hidden falls back to the whole figure's tan family. The measured tone is then what
-        // the cloth bands and the arm band exclude / count as skin (MatchesSkin), not the generic tan test.
-        unsigned int colours[96];
-        int counts[96];
-        int n = 0;
-        const auto collectSkin = [&](const float rect[4]) {
-            const float width = static_cast<float>(box.mX1 - box.mX0);
-            const float height = static_cast<float>(box.mY1 - box.mY0);
-            const int rx0 = box.mX0 + static_cast<int>(rect[0] * width);
-            const int rx1 = box.mX0 + static_cast<int>(rect[2] * width + 0.5f);
-            const int ry0 = box.mY0 + static_cast<int>(rect[1] * height);
-            const int ry1 = box.mY0 + static_cast<int>(rect[3] * height + 0.5f);
-            for (int y = ry0; y <= ry1; y++)
-            {
-                for (int x = rx0; x <= rx1; x++)
-                {
-                    const unsigned int colour = SpritePixel(pTexture, x, y);
-                    if (!colour || !IsSkinColour(colour))
-                    {
-                        continue;
-                    }
-                    int slot = -1;
-                    for (int i = 0; i < n; i++)
-                    {
-                        if (colours[i] == colour)
-                        {
-                            slot = i;
-                            break;
-                        }
-                    }
-                    if (slot < 0)
-                    {
-                        if (n >= static_cast<int>(sizeof(colours) / sizeof(colours[0])))
-                        {
-                            continue;
-                        }
-                        slot = n++;
-                        colours[slot] = colour;
-                        counts[slot] = 0;
-                    }
-                    counts[slot]++;
-                }
-            }
-        };
-        static const float kFaceBand[4] = {0.30f, 0.14f, 0.70f, 0.30f};
-        static const float kWholeBox[4] = {0.0f, 0.0f, 1.0f, 1.0f};
-        collectSkin(kFaceBand);
-        if (n == 0)
+        apart += fabsf(a[k] / topA - b[k] / topB);
+    }
+    return apart;
+}
+
+// A pedestrian's eleven material colours (shirt, pants, skin, hair, shoes, sleeve, outerwear, gear, helmet, goggles,
+// trim), all from the sprite: the clothes the look wears are the artwork's (ped_looks.hpp), their colours the game's.
+// `pTexture` is the base frame of the body's own block (0 civilian, 158 character, 316 cop) in the look's palette.
+// `pOutfit` is the look's, and loses its long sleeves where the sprite draws bare arms.
+int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], unsigned int* pOutfit)
+{
+    using namespace PortModels3DDraw;
+    const unsigned int kOuter = kPedJacket | kPedHoodie | kPedSweater | kPedBomber | kPedCoat | kPedOvershirt;
+    float part[kPedPartCount][3];
+    bool have[kPedPartCount];
+    ReadPedParts(pTexture, part, have);
+    int found = 0;
+    for (int i = 0; i < kPedPartCount; i++)
+    {
+        found += have[i] ? 1 : 0;
+    }
+    const auto set = [&](int slot, int from, float scale) {
+        for (int k = 0; k < 3; k++)
         {
-            collectSkin(kWholeBox);
+            out[slot][k] = part[from][k] * scale;
         }
-        int skinCount = 0;
-        unsigned int skinColour = 0;
-        for (int i = 0; i < n; i++)
+    };
+    const auto fallback = [&](int to, int from) {
+        if (!have[to] && have[from])
         {
-            skinCount += counts[i];
+            memcpy(part[to], part[from], sizeof(part[to]));
+            have[to] = true;
         }
-        for (int i = 0; i < n && skinCount >= 2; i++)
+    };
+    if (!have[kPartSkin])
+    {
+        part[kPartSkin][0] = 0.65f;
+        part[kPartSkin][1] = 0.44f;
+        part[kPartSkin][2] = 0.31f;
+    }
+    if (!have[kPartShoes])
+    {
+        part[kPartShoes][0] = 0.20f;
+        part[kPartShoes][1] = 0.14f;
+        part[kPartShoes][2] = 0.08f;
+    }
+    fallback(kPartTop, kPartJacket);
+    fallback(kPartTrousers, kPartLegs);
+    fallback(kPartTrousers, kPartTop);
+    fallback(kPartJacket, kPartTop);
+    fallback(kPartSleeve, blockBase == 316 ? kPartJacket : kPartTop);
+    fallback(kPartHair, kPartShoes);
+    fallback(kPartArmour, kPartJacket);
+    // Bare arms: the sleeve has the skin's hue, whichever shade of it the two are drawn in.
+    const float sleeveTop = fmaxf(part[kPartSleeve][0], fmaxf(part[kPartSleeve][1], part[kPartSleeve][2]));
+    const bool bareArms = blockBase != 316 && HueApart(part[kPartSleeve], part[kPartSkin]) < 0.16f && sleeveTop > 0.35f;
+    // The jacket is drawn in a colour of its own only on the gangs' and the player's looks; on the others the garment
+    // the sprite shows is the coloured one, and what is under it a darker shade of it.
+    float jacketTint = 0.0f;
+    for (int k = 0; k < 3; k++)
+    {
+        jacketTint = fmaxf(jacketTint, fabsf(part[kPartJacket][k] - part[kPartJacket][(k + 1) % 3]));
+    }
+    float topLight = fmaxf(part[kPartTop][0], fmaxf(part[kPartTop][1], part[kPartTop][2]));
+    const bool ownJacket = blockBase == 158 && have[kPartJacket] && (jacketTint > 0.04f || topLight < 0.20f);
+    set(0, kPartTop, 1.0f);
+    set(1, kPartTrousers, 1.0f);
+    set(2, kPartSkin, 1.0f);
+    set(3, kPartHair, 1.0f);
+    set(4, kPartShoes, 1.0f);
+    set(5, kPartSleeve, 1.0f);
+    set(6, ownJacket ? kPartJacket : kPartTop, 1.0f);
+    set(7, kPartShoes, 0.75f);
+    set(8, kPartHair, 1.0f);
+    set(9, kPartShoes, 0.40f);
+    set(10, kPartHair, 1.0f);
+    if (blockBase == 316)
+    {
+        // The cop: armour over the uniform, and the blue of his helmet where the others have their hair.
+        set(5, kPartJacket, 1.0f);
+        set(6, kPartArmour, 1.0f);
+        set(3, kPartShoes, 0.6f);
+        for (int k = 0; k < 3; k++)
         {
-            if (counts[i] * 8 >= skinCount && Luminance(colours[i]) > Luminance(skinColour))
-            {
-                skinColour = colours[i];
-            }
+            out[10][k] = 0.5f + 0.5f * part[kPartHair][k];
         }
-        bool haveSkin = false;
-        if (skinColour)
+    }
+    else if ((*pOutfit & kOuter) != 0u && !ownJacket)
+    {
+        set(0, kPartTop, 0.55f);
+    }
+    // The civilian's lower leg has a run of its own. In the skin's hue it is bare — shorts; in the shoe's, under trousers
+    // of another colour, it is a tall boot.
+    if (blockBase == 0 && have[kPartCalf] && have[kPartLegs])
+    {
+        if (HueApart(part[kPartCalf], part[kPartSkin]) < 0.16f && HueApart(part[kPartCalf], part[kPartLegs]) > 0.30f)
         {
-            out[2][0] = (skinColour & 0xFF) / 255.0f;
-            out[2][1] = ((skinColour >> 8) & 0xFF) / 255.0f;
-            out[2][2] = ((skinColour >> 16) & 0xFF) / 255.0f;
-            found++;
-            haveSkin = true;
+            *pOutfit |= kPedShorts;
+        }
+        else if (HueApart(part[kPartCalf], part[kPartShoes]) < 0.30f &&
+                 HueApart(part[kPartCalf], part[kPartLegs]) > 0.60f)
+        {
+            *pOutfit |= kPedShorts | kPedTallBoots | kPedBoots;
+        }
+    }
+    if (bareArms)
+    {
+        if ((*pOutfit & kPedRolledSleeves) != 0u || ((*pOutfit & kOuter) != 0u && ownJacket))
+        {
+            // The jacket's sleeves are pushed up, so the arms the sprite draws bare are bare.
+            *pOutfit = (*pOutfit & ~kOuter) | kPedJacket | kPedRolledSleeves;
+            memcpy(out[5], out[6], sizeof(out[5]));
         }
         else
         {
-            // No tan family anywhere in the art: a grey sprite (a monochrome or desaturated figure), and the neutral
-            // grey fallback then gave the model a grey face. The skin belongs to the body, not to the clothes the
-            // palette happens to paint, so a sprite with no skin tone in it gets a plain mid tan.
-            out[2][0] = 0.65f;
-            out[2][1] = 0.44f;
-            out[2][2] = 0.31f;
-        }
-        // The five cloth parts: shirt, pants, hair, shoes, sleeve (the material slots in PedLook's order).
-        static const int kSlots[5] = {0, 1, 3, 4, 5};
-        bool have[5];
-        for (int i = 0; i < 5; i++)
-        {
-            have[i] = SamplePedFamily(pTexture, box, kParts[i], true, haveSkin ? out[2] : nullptr, out[kSlots[i]]);
-            if (have[i])
-            {
-                found++;
-            }
-        }
-        // A part with nothing of its own in its band takes a neighbour's colour instead of the neutral grey: a
-        // pedestrian in one-piece overalls has no trousers to tell from its shirt, and one whose feet are hidden
-        // wears its trousers' colour on its shoes.
-        if (!have[1])
-        {
-            memcpy(out[1], out[0], sizeof(out[1]));
-        }
-        if (!have[3])
-        {
-            memcpy(out[4], out[1], sizeof(out[4]));
-        }
-        if (!have[4])
-        {
+            *pOutfit = (*pOutfit & ~kOuter) | kPedShortSleeves;
+            set(0, kPartTop, 1.0f);
             memcpy(out[5], out[0], sizeof(out[5]));
         }
-        if (!have[2])
-        {
-            memcpy(out[3], out[4], sizeof(out[3]));
-        }
-        // Bare arms: the arm band is all skin, so the sleeve is the skin too — the model then wears the arm itself
-        // (ped_skin_arm) with no sleeve over it, and the outfit says so (kPedBareArms).
-        if (BandSkinShare(pTexture, box, kParts[4], haveSkin ? out[2] : nullptr) >= 0.5f)
-        {
-            memcpy(out[5], out[2], sizeof(out[5]));
-            if (pBareArms)
-            {
-                *pBareArms = true;
-            }
-        }
-    }
-    // The five colours the sprite's six slots do not carry: the vest is the shirt in dark leather; the gear (belt,
-    // pouches, holster, gloves) the shoes' dark; the helmet the shirt's dark leather too (the uniform in its own
-    // navy/green); the goggles the gear's dark (a sampled helmet wears a dark lens); the trim (badge and vest
-    // stripes) the vest's own tone, so the pale bands of the artwork show only on the authored police palette. A look
-    // with a palette of its own (the player's render, the police and SWAT of the concept art) overrides them in
-    // ReadPedLook.
-    for (int c = 0; c < 3; c++)
-    {
-        out[6][c] = out[0][c] * 0.45f;
-        out[7][c] = out[4][c];
-        out[8][c] = out[6][c];
-        out[9][c] = out[7][c];
-        out[10][c] = out[6][c];
     }
     return found;
+}
+
+// The hero's T-shirt is white: the official render shows it, and the top-down sprite has no pixel for what is under
+// his jacket (its shirt run is the jacket's own shadow). Everything else he wears keeps the sprite's colours.
+void DressHero(int blockBase, int remap, float out[11][3])
+{
+    if (blockBase == 158 && remap == 25)
+    {
+        out[0][0] = 0.80f;
+        out[0][1] = 0.78f;
+        out[0][2] = 0.73f;
+    }
 }
 
 // How tall a pedestrian of this sprite type stands, in cells, from the game's own sprite index table: the height
@@ -5430,31 +5286,15 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
     {
         pLookTexture = pBase;
     }
-    bool bareArms = false;
-    const int found = SamplePedColours(pLookTexture, pLook->mColours, &bareArms);
-    if (found <= 0)
-    {
-        SamplePedColours(pTexture, pLook->mColours, &bareArms);
-    }
-    if (bareArms)
-    {
-        pLook->mOutfit |= PortModels3DDraw::kPedBareArms;
-    }
-    if (look.mColours)
-    {
-        // The look's own palette (the player's official render, the police of the concept art) rather than the
-        // sprite's six colours, which paint the player in a black T-shirt and the cop one flat teal.
-        memcpy(pLook->mColours, look.mColours, sizeof(pLook->mColours));
-        pLook->mOutfit |= PortModels3DDraw::kPedAuthoredColours;
-    }
-
-    pLook->mValid = found > 0 || look.mColours != nullptr;
+    int found = SamplePedColours(pLookTexture, blockBase, pLook->mColours, &pLook->mOutfit);
+    DressHero(blockBase, static_cast<int>(pSprite->mRemap), pLook->mColours);
+    pLook->mValid = found > 0;
     if (pLook->mValid)
     {
         sPedLooks[key] = *pLook;
     }
     LogLine(
-            "[render3d] ped look: block %d remap %d %s, scale %.2f, %d/6 colours, outfit 0x%x, tex %dx%d; shirt %.2f "
+            "[render3d] ped look: block %d remap %d %s, scale %.2f, %d/9 parts, outfit 0x%x, tex %dx%d; shirt %.2f "
             "%.2f %.2f pants %.2f %.2f %.2f skin %.2f %.2f %.2f hair %.2f %.2f %.2f shoes %.2f %.2f %.2f sleeve %.2f "
             "%.2f %.2f vest %.2f %.2f %.2f gear %.2f %.2f %.2f helmet %.2f %.2f %.2f goggles %.2f %.2f %.2f trim "
             "%.2f %.2f %.2f\n",
@@ -6872,8 +6712,10 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
 // sprite for the body, so without this the 3D view stood the model back up where it fell.
 bool PedIsDown(Char* pChar)
 {
-    // Held by the electric shock he stands and shakes (AddPed's `shock`), although the game counts him as immobilized.
-    if (pChar->mAnimationState == Char_Anim_state::Electrocuted_17 && pChar->mPedState1 != ped_state_1::dead_9)
+    // The driver a carjacker is pulling out is immobilized as well, but the car door's frame holds him; the tick before
+    // it he has no animation state yet.
+    if (pChar->mAnimationState == Char_Anim_state::Getting_pulled_out_of_car_8 ||
+        pChar->mPedState2 == ped_state_2::ped2_at_car_door_17)
     {
         return false;
     }
@@ -6909,22 +6751,274 @@ bool PedIsDown(Char* pChar)
         case Char_Anim_state::Lying_Pose_19:
         case Char_Anim_state::Lying_Pose_20:
         case Char_Anim_state::Charred_Corpse_21:
+        case Char_Anim_state::Electrocuted_17:
             return true;
         default:
             return false;
     }
 }
 
-// A body still in the air: the game's own fall (Char_Anim_state::Normal_Fall_11 / Lethal_Fall_12 — the frames
-// 81..97 of the ped block), a pedestrian who walked off a ledge or was blown off one. The game drops the sprite's z
-// frame by frame (ped_state_2::falling_19) and only its landing hands the body over to a knocks-down or a lying
-// pose, so while this is true the 3D body must not be collapsed at its feet: it flails upright, and the landing is
-// the collapse. `PedIsDown` still files the fall with the down states (the sprite's own flail is a lying-height
-// card in the top-down view); the caller takes the air case out of it.
-bool PedFallingInAir(Char* pChar)
+// A head the sprite paints in the skin's own hue has no hair on it (the Krishnas).
+const int kPedShaven = 10;  // past the model's ten cuts: none of them is drawn
+
+bool ShavenHead(const PedLook& look)
 {
-    return pChar->mAnimationState == Char_Anim_state::Normal_Fall_11 ||
-           pChar->mAnimationState == Char_Anim_state::Lethal_Fall_12;
+    return HueApart(look.mColours[3], look.mColours[2]) < 0.06f;
+}
+
+// Which haircut, beard and face a body wears.
+void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair, int* pBeard, int* pFace)
+{
+    int hair, beard, face;
+    // The haircut: the ped model carries ten styles (tools/blender/build_ped.py) and a body wears
+    // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
+    // down a street and constant for one pedestrian, and it costs no game state (the game has no
+    // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..9> picks the player's, since his own address
+    // would give him whichever style the allocator happened to produce. The player is the hero of
+    // the reference render: the buzz cut with the temples receded (9), the stubble (beard 4) and
+    // the face modelled after it (8).
+    const unsigned long long hash =
+        static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)) * 2654435761ull;
+    hair = static_cast<int>(hash >> 17) % 10;
+    // The facial hair takes the same hash at another depth: half the men are clean-shaven and the
+    // rest wear a moustache, a goatee, a full beard or stubble, so a street is not a queue of
+    // identical faces. REG2_3D_PLAYERBEARD=<0..4> picks the player's.
+    beard = static_cast<int>((hash >> 29) % 8);
+    beard = beard >= 4 ? beard - 3 : 0;
+    // And the face shape: the jaw, the chin, the nose and the mouth differ in the eight the model
+    // carries (three authored, five blended between them). REG2_3D_PLAYERFACE=<0..8> picks the
+    // player's.
+    face = static_cast<int>((hash >> 21) % 8);
+    if (isPlayer)
+    {
+        if (const char* pPlayerHair = getenv("REG2_3D_PLAYERHAIR"))
+        {
+            hair = atoi(pPlayerHair);
+        }
+        else
+        {
+            // The reference render's cut: a buzz with the temples receded (ped_hair_9, turn 764).
+            hair = 9;
+        }
+        if (const char* pPlayerBeard = getenv("REG2_3D_PLAYERBEARD"))
+        {
+            beard = atoi(pPlayerBeard);
+        }
+        else
+        {
+            beard = 4;
+        }
+        if (const char* pPlayerFace = getenv("REG2_3D_PLAYERFACE"))
+        {
+            face = atoi(pPlayerFace);
+        }
+        else
+        {
+            // The hero's own face (ped_skin_f8): nobody on the street has it.
+            face = 8;
+        }
+    }
+    if (ShavenHead(look))
+    {
+        hair = kPedShaven;
+        beard = 0;
+    }
+    *pHair = hair;
+    *pBeard = beard;
+    *pFace = face;
+}
+
+// The action clip a body plays (PedClipPlay), kept from frame to frame. The game's own state picks the clip and its
+// frame counter the place in it, with the ticks the frame has already stood for the way to the next one, so the motion
+// is continuous and keeps the original's pace. `mLie` is how the body went down (the first key of kLie it rests in) and
+// `mTurn` 1 while it is drawn the other way round.
+struct PedClipState
+{
+    const void* mKey;
+    int mLastFrame;
+    PortModels3DDraw::PedClipPlay mPlay;
+    int mLie;
+    float mTurn;
+};
+
+// `swing` is how much of a stride the body shows, `weight` and `angle` come back as the renderer needs them. True for a
+// body that is down (or in the air on its way there).
+bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDraw::PedClipPlay* pOut, float* pAngle,
+                   float* pSink)
+{
+    static PedClipState sStates[kKeptStates];
+    PedClipState& state = KeptState(sStates, p);
+    // A sprite seen for the first time, or handed to another body while it was out of the picture.
+    const bool fresh = !state.mLastFrame || sFrameCounter - state.mLastFrame > 2;
+    if (fresh)
+    {
+        state.mPlay = PortModels3DDraw::PedClipPlay();
+        state.mLie = -1;
+        state.mTurn = 0.0f;
+    }
+    state.mLastFrame = sFrameCounter;
+    PortModels3DDraw::PedClipPlay& play = state.mPlay;
+
+    const int frame = static_cast<int>(pChar->mAnimationFrame);
+    // How far the frame is through the ticks the game gives it (Char::UpdateAnimState's frame limits).
+    const auto at = [pChar](int key, int limit)
+    { return static_cast<float>(key) + Clamp01(static_cast<float>(pChar->mFrameTimer) / static_cast<float>(limit + 1)); };
+    const int blockBase = PedSpriteBlockBase(static_cast<int>(p->mTypeSpriteIdx));
+    const bool down = PedIsDown(pChar);
+    int clip = -1;
+    float place = 0.0f;
+    float rate = 10.0f; // how fast the clip takes the body over, per second
+    bool mirror = false;
+    bool turned = false;
+    play.mLegs = 1.0f;
+    *pSink = 0.0f;
+    if (down)
+    {
+        switch (pChar->mAnimationState)
+        {
+            case Char_Anim_state::Knocked_Down_Hit_Front_15:
+                clip = PedClips::kFallFront;
+                place = at(frame, frame > 5 ? 3 : 4);
+                state.mLie = 0;
+                break;
+            case Char_Anim_state::Knocked_Down_Hit_Behind_16:
+                clip = PedClips::kFallBehind;
+                place = at(frame, frame > 5 ? 3 : 4);
+                state.mLie = 1;
+                break;
+            case Char_Anim_state::Normal_Fall_11:
+            case Char_Anim_state::Lethal_Fall_12:
+                clip = PedClips::kDrop;
+                place = at(frame, 1);
+                state.mLie = 2;
+                break;
+            default:
+                if (pChar->mPedState2 == ped_state_2::sinking_20)
+                {
+                    // The game shrinks the sprite over ten ticks; the body goes under with its arms up.
+                    clip = PedClips::kDrown;
+                    *pSink = 0.42f * Clamp01(1.0f - static_cast<float>(pChar->mTimer) / 10.0f);
+                    break;
+                }
+                if (state.mLie < 0 || state.mLie == 2)
+                {
+                    // The lying frames: 72 and the burnt 151..155 on the back, 80 on the face with the body turned
+                    // round, 156 and 157 on the face ahead. A body that was seen going down stays the way it fell.
+                    const int ladder = static_cast<int>(p->mTypeSpriteIdx) - blockBase;
+                    const int ahead = ladder == 156 ? 3 : (ladder == 157 ? 4 : state.mLie);
+                    state.mLie = ahead >= 0 ? ahead : (ladder == 80 ? 1 : 0);
+                }
+                clip = PedClips::kLie;
+                place = static_cast<float>(state.mLie);
+                break;
+        }
+        // Hit from behind the game turns the body half round and draws it falling backwards: the way it was going.
+        turned = state.mLie == 1;
+    }
+    else
+    {
+        state.mLie = -1;
+        switch (pChar->mAnimationState)
+        {
+            case Char_Anim_state::Jumping_5:
+                clip = PedClips::kJump;
+                place = at(frame, pChar->mFrameDelay);
+                rate = 16.0f;
+                break;
+            case Char_Anim_state::Entering_Car_6:
+            case Char_Anim_state::Carjacking_9:
+                // The large door offset walks the body through the plain walk frames.
+                if (!pChar->mFlagsBf.bDoorOffsetLarge)
+                {
+                    clip = frame < 4 ? PedClips::kEnterDoor : (frame < 9 ? PedClips::kEnterSeat : PedClips::kCarjack);
+                    place = frame < 4 ? at(frame, frame ? 3 : 5) : (frame < 9 ? at(frame - 4, 1) : at(frame - 9, 2));
+                }
+                break;
+            case Char_Anim_state::Exiting_Car_7:
+                if (!pChar->mFlagsBf.bDoorOffsetLarge)
+                {
+                    clip = PedClips::kExit;
+                    place = at(frame, frame < 4 ? 3 : 1);
+                    rate = 60.0f;
+                }
+                break;
+            case Char_Anim_state::Getting_pulled_out_of_car_8:
+                clip = PedClips::kPulled;
+                rate = 60.0f;
+                break;
+            case Char_Anim_state::Punching_4:
+            {
+                const auto* pWeapon = pChar->mpPed ? pChar->mpPed->mSelectedWeapon : nullptr;
+                const int type = pWeapon ? pWeapon->GetWeaponType() : -1;
+                // A bottle or a grenade is thrown by JointPose; the fists are the frames 115..130.
+                if (type != weapon_type::molotov && type != weapon_type::grenade)
+                {
+                    clip = PedClips::kPunch;
+                    place = at(frame, 2);
+                    // The civilians' frames strike with the right hand, the other two blocks with the left.
+                    mirror = blockBase != 0;
+                    play.mLegs = 1.0f - Clamp01(swing * 1.5f);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        const bool seated = clip == PedClips::kEnterSeat || clip == PedClips::kPulled ||
+                            (clip == PedClips::kExit && frame < 4);
+        if (seated && pChar->mpPed && (pChar->mpPed->get_target_car_door() & 1))
+        {
+            // The right-hand doors: the leg that is still outside is the right one.
+            mirror = true;
+        }
+    }
+    if (clip < 0)
+    {
+        play.mWeight = play.mWeight - dt * (play.mClip == PedClips::kLie ? 3.5f : 8.0f);
+        if (play.mWeight <= 0.0f)
+        {
+            play.mWeight = 0.0f;
+            play.mClip = -1;
+        }
+    }
+    else
+    {
+        if (clip != play.mClip || mirror != play.mMirror)
+        {
+            const bool cross = play.mClip >= 0 && play.mWeight > 0.3f && mirror == play.mMirror &&
+                               turned == (state.mTurn > 0.5f);
+            play.mFrom = cross ? play.mClip : -1;
+            play.mFromAt = play.mAt;
+            play.mMix = cross ? 0.0f : 1.0f;
+            play.mClip = clip;
+            play.mMirror = mirror;
+            play.mAt = place;
+        }
+        else if (place < play.mAt - 1.0f)
+        {
+            play.mAt = place; // the clip starts over
+        }
+        else
+        {
+            play.mAt += (place - play.mAt) * Clamp01(dt * 30.0f);
+        }
+        play.mWeight = fresh && down ? 1.0f : Clamp01(play.mWeight + dt * rate);
+    }
+    play.mMix = Clamp01(play.mMix + dt * 9.0f);
+    // On his feet again he comes round to the game's own facing while he gets up.
+    state.mTurn = clip >= 0 ? (turned ? 1.0f : 0.0f) : (play.mWeight > 0.0f ? fminf(state.mTurn, play.mWeight) : 0.0f);
+    *pAngle += 3.14159265f * state.mTurn;
+    *pOut = play;
+    // REG2_3D_CLIPDBG=1: the state, the game's frame and the clip of every body that plays one.
+    static const bool sClipDbg = getenv("REG2_3D_CLIPDBG") != nullptr;
+    if (sClipDbg && play.mClip >= 0)
+    {
+        LogLine("[clip] f %d ped %p anim %d frame %d.%d sprite %d | clip %d at %.2f weight %.2f mix %.2f turn %.2f\n",
+                sFrameCounter, static_cast<const void*>(p), static_cast<int>(pChar->mAnimationState), frame,
+                static_cast<int>(pChar->mFrameTimer), static_cast<int>(p->mTypeSpriteIdx) - blockBase, play.mClip,
+                play.mAt, play.mWeight, play.mMix, state.mTurn);
+    }
+    return down;
 }
 
 // The flamethrower's stream: Particle_4C state 31 walks its sprite through the fifteen flame frames
@@ -7657,6 +7751,22 @@ Car* CarryingCar(const Sprite* pSprite)
     return nullptr;
 }
 
+// The picture of the gang icon the game has hung on a car (Car::AttachGangIcon), null without one.
+const STexture* GangIconTexture(const Car* pCar)
+{
+    for (const AttachedSprite* a = pCar->mAttachments.mP18; a && gTextureCache_15D8; a = a->mpNext)
+    {
+        Sprite* pSprite = a->mpSprite;
+        const Object* pObject = pSprite ? pSprite->AsObject2C() : nullptr;
+        if (pObject && pObject->IsGangIcon())
+        {
+            return gTextureCache_15D8->GetSpriteTexture(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx,
+                                                        pSprite->mPaletteType, pSprite->mRemap);
+        }
+    }
+    return nullptr;
+}
+
 // How high a car on a flatbed trailer stands over the trailer's own road: the game keeps both at one height and only
 // draws the load later (layer 18, Car::UpdateAttachedToSprite).
 float CarLift(const Sprite* pSprite)
@@ -7909,24 +8019,16 @@ bool HideSprite(void* pSprite)
                         caster.mAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
                         memcpy(caster.mColours, look.mColours, sizeof(caster.mColours));
                         caster.mOutfit = look.mOutfit;
-                        if (PedFallingInAir(pChar))
+                        float speed = 0.0f, sink = 0.0f;
+                        PedGait(p, caster.mX, caster.mY, sWorldDt, &caster.mPhase, &caster.mSwing, &caster.mRun, &speed,
+                                pChar->mAnimationState);
+                        caster.mDown = PedClipUpdate(p, pChar, caster.mSwing, sWorldDt, &caster.mClip, &caster.mAngle,
+                                                     &sink);
+                        if (caster.mDown)
                         {
-                            // In the air the shadow follows the flail, not a lying pose at his feet.
-                            caster.mAirFall = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 17.0f;
+                            caster.mSwing = 0.0f;
                         }
-                        else if (PedIsDown(pChar))
-                        {
-                            caster.mDown = true;
-                            caster.mFall = 1.0f;
-                            caster.mFallDir = 0;
-                            caster.mFallPose = 0;
-                        }
-                        else
-                        {
-                            float speed = 0.0f;
-                            PedGait(p, caster.mX, caster.mY, sWorldDt, &caster.mPhase, &caster.mSwing, &caster.mRun,
-                                    &speed, pChar->mAnimationState);
-                        }
+                        caster.mZ -= sink;
                         PortModels3DDraw::CapturePedShadow(caster);
                         return false;
                     }
@@ -8349,6 +8451,10 @@ bool HideSprite(void* pSprite)
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
                                      pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear, wreck);
             PortModels3DDraw::SetLastFadeKey(p);
+            if (!sTopDown3D)
+            {
+                PortModels3DDraw::SetLastEmblem(GangIconTexture(pCar));
+            }
             // The body leans with the ramp under it: the game keeps a car's z on the ramp's height field but the
             // sprite it draws is a picture from above with no attitude, so the 3D car drove up a ramp level on its
             // bumper. See CarSlopeTilt for the sampling and the easing.
@@ -8419,10 +8525,9 @@ bool HideSprite(void* pSprite)
                 // proportions against the map and wears the sprite's own colours.
                 PedLook look;
                 ReadPedLook(p, &look);
-                const bool falling = PedFallingInAir(pChar);
-                const bool down = !falling && PedIsDown(pChar);
+                const bool down = PedIsDown(pChar);
                 // reG2-3D (turn 775): the aim assist's candidate: a body on its feet (a man down is no target).
-                if (!down && !falling)
+                if (!down)
                 {
                     NoteTppPed(p, pPed, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), look.mScale);
                 }
@@ -8434,15 +8539,12 @@ bool HideSprite(void* pSprite)
                 {
                     const void* mKey;
                     int mLastFrame;
-                    float mFall;
                     int mLastReload;
                     float mRecoil;
                     float mAttack;
                     float mGuard;
                     float mPunch;
                     float mSmoke;
-                    float mAirFall;
-                    float mClimbT;
                     float mLook;
                     float mJump;       // the jump's pose progress (0 standing .. 0.5 the tuck's peak .. 1 landing)
                     float mJumpVault;  // how far the jump is the vault over a vehicle (0 plain jump .. 1 the vault)
@@ -8462,72 +8564,17 @@ bool HideSprite(void* pSprite)
                     pAnim->mTicks = SDL_GetTicks();
                 }
                 pAnim->mLastFrame = sFrameCounter;
+                // The body's own haircut, beard and face, whether it stands or lies.
+                int hair = 0, beard = 0, face = 0;
+                PedHeadLook(p, look, gGame_0x40->mDrawPlayer && pPed == gGame_0x40->mDrawPlayer->GetCameraModePed(), &hair,
+                            &beard, &face);
+                PortModels3DDraw::PedClipPlay clip;
+                float sink = 0.0f;
+                float bodyAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
                 if (down)
                 {
-                    // Run over, shot or knocked off its feet: a body on the ground, not a man still standing at the
-                    // spot where the game laid him down. The collapse is animated instead of cutting from the
-                    // standing pose to the lying one, so being hit reads as a fall.
-                    // Which way he went down and how he lies, read from the very sprite the top-down view would draw:
-                    // the lying poses of the ped block are offsets 72 (on his back, arms up), 80 (on his face), 156
-                    // and 157 (the two twisted ones, 156 face down and 157 on his back). While the game is still
-                    // playing the knock-down or the fall it has no lying pose yet, so the state says which way the
-                    // body goes: hit from the front throws it backwards, hit from behind pushes it onto its face.
-                    int fallDir = 0;
-                    int fallPose = 0;
-                    const int blockBase = PedSpriteBlockBase(static_cast<int>(p->mTypeSpriteIdx));
-                    const int ladder = static_cast<int>(p->mTypeSpriteIdx) - blockBase;
-                    switch (ladder)
-                    {
-                        case 72:
-                            fallDir = 1;
-                            break;
-                        case 80:
-                            fallDir = 0;
-                            break;
-                        case 156:
-                            fallDir = 0;
-                            fallPose = 1;
-                            break;
-                        case 157:
-                            fallDir = 1;
-                            fallPose = 1;
-                            break;
-                        default:
-                            switch (pChar->mAnimationState)
-                            {
-                                case Char_Anim_state::Knocked_Down_Hit_Front_15:
-                                case Char_Anim_state::Electrocuted_17:
-                                    fallDir = 1;
-                                    break;
-                                case Char_Anim_state::Knocked_Down_Hit_Behind_16:
-                                case Char_Anim_state::Normal_Fall_11:
-                                case Char_Anim_state::Lethal_Fall_12:
-                                default:
-                                    fallDir = 0;
-                                    break;
-                            }
-                            break;
-                    }
-                    // The game's own frames drive the collapse where it has them: the knock-down runs eight frames
-                    // (base + 65..72 / 73..80) and the fall seventeen (base + 81..97). Those frames step (every
-                    // FrameDelay ticks) and a body that is simply lying has no frames at all — the old code cut it
-                    // from standing to flat in one frame and moved the stepping ones in eight stills. The collapse
-                    // now eases towards the frames: one continuous motion down, the frames setting the pace.
-                    float fallTarget = 1.0f;
-                    if (pChar->mAnimationState == Char_Anim_state::Knocked_Down_Hit_Front_15 ||
-                        pChar->mAnimationState == Char_Anim_state::Knocked_Down_Hit_Behind_16)
-                    {
-                        const float f = (static_cast<float>(pChar->mAnimationFrame) + 1.0f) / 8.0f;
-                        fallTarget = f < 0.05f ? 0.05f : (f > 1.0f ? 1.0f : f);
-                    }
-                    else if (pChar->mAnimationState == Char_Anim_state::Normal_Fall_11 ||
-                             pChar->mAnimationState == Char_Anim_state::Lethal_Fall_12)
-                    {
-                        const float f = (static_cast<float>(pChar->mAnimationFrame) + 1.0f) / 17.0f;
-                        fallTarget = f < 0.05f ? 0.05f : (f > 1.0f ? 1.0f : f);
-                    }
-                    pAnim->mFall += (fallTarget - pAnim->mFall) * Clamp01(sWorldDt * 16.0f);
-                    const float fall = pAnim->mFall;
+                    // Run over, shot, knocked off its feet or falling: the clip of the game's own frames.
+                    PedClipUpdate(p, pChar, 0.0f, sWorldDt, &clip, &bodyAngle, &sink);
                     // Knocked off his feet mid-jump: the jump's state starts over when he is back on them.
                     pAnim->mJump = 0.0f;
                     pAnim->mJumpVault = 0.0f;
@@ -8545,12 +8592,14 @@ bool HideSprite(void* pSprite)
                             }
                         }
                     }
-                    PortModels3DDraw::AddPedLying(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), look.mScale,
-                                                  ToF(p->mRotation.rValue) * kAng16ToRadians,
-                                                  pChar->mAnimationState == Char_Anim_state::Charred_Corpse_21
-                                                      ? charred
-                                                      : look.mColours,
-                                                  fall, look.mOutfit, fallDir, fallPose);
+                    // Held by the current (Electrocuted_17) the body shakes, on the clock the stride leaves free.
+                    const bool shocked = pChar->mAnimationState == Char_Anim_state::Electrocuted_17;
+                    PortModels3DDraw::AddPed(
+                        model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p) - sink, look.mScale, bodyAngle,
+                        pChar->mAnimationState == Char_Anim_state::Charred_Corpse_21 ? charred : look.mColours,
+                        shocked ? static_cast<float>(SDL_GetTicks() % 600000) * 0.001f : 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                        0.0f, hair, beard, face, -1.0f, 0.0f, look.mOutfit);
+                    PortModels3DDraw::SetLastPedClip(clip, true, shocked ? 1.0f : 0.0f);
                     // Turn 556: the player's own body does not dissolve (a warp of the player keeps him solid);
                     // every other body and car follows the spawn/despawn fade.
                     if (!(gGame_0x40->mDrawPlayer && pPed == gGame_0x40->mDrawPlayer->GetCameraModePed()))
@@ -8560,8 +8609,6 @@ bool HideSprite(void* pSprite)
                 }
                 else
                 {
-                    // Back on his feet: forget the collapse so a second knock-down falls again instead of snapping.
-                    pAnim->mFall = 0.0f;
                     float phase = 0.0f, swing = 0.0f, run = 0.0f, speed = 0.0f;
                     PedGait(p, ToF(p->mXy.x), ToF(p->mXy.y), sWorldDt, &phase, &swing, &run, &speed,
                             pChar->mAnimationState);
@@ -8605,10 +8652,6 @@ bool HideSprite(void* pSprite)
                     // body in the air gets its own pose instead of the walk, and the game's own bonus jump over a
                     // vehicle — the one mJumpOverTimer opens when a pedestrian runs into a car — sweeps the legs to
                     // one side and puts a hand on the bonnet.
-                    // A fall through the air (Normal_Fall_11 / Lethal_Fall_12): the body flails upright while the game
-                    // drops it, over the seventeen frames of the fall. The frames step, so the flail eases after
-                    // them (the same per-body easing the smoke and the punch use) instead of ticking frame by frame.
-                    const float airTarget = falling ? (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 17.0f : 0.0f;
                     // The game's jump (Char::DoJump sets Jumping_15 and plays the frames of Jumping_5) and the vault
                     // over a vehicle get their pose targets here and ease towards them in real time below: the
                     // game's frames step (every FrameDelay ticks, and the vault pins one of them for the whole
@@ -8694,8 +8737,6 @@ bool HideSprite(void* pSprite)
                     {
                         animDt = 0.2f;
                     }
-                    pAnim->mAirFall += (airTarget - pAnim->mAirFall) * Clamp01(animDt * 18.0f);
-                    const float airFall = pAnim->mAirFall < 0.02f ? 0.0f : pAnim->mAirFall;
                     // The jump's pose eases after its frames the way the smoke and the punch do, and sinks back to
                     // the walk when the game leaves the jump (the landing frame), so the body does not cut from the
                     // tuck to a stride in one picture. The vault weight eases too: the jump's plain numbers hand
@@ -8817,9 +8858,9 @@ bool HideSprite(void* pSprite)
                         pAnim->mLastReload = reload;
                         recoil = pAnim->mRecoil;
                     }
-                    // The punch (and a thrown weapon's throw) is the game's own Punching_4 state, frames 0..7.
+                    // A thrown weapon's throw is the game's own Punching_4 state, frames 0..7 (the fists play the clip).
                     float punch = -1.0f;
-                    if (pChar->mAnimationState == Char_Anim_state::Punching_4)
+                    if (pChar->mAnimationState == Char_Anim_state::Punching_4 && weapon == 3.0f)
                     {
                         punch = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
                         punch = punch > 1.0f ? 1.0f : punch;
@@ -8904,53 +8945,6 @@ bool HideSprite(void* pSprite)
                     }
                     pAnim->mLook += (lookTarget - pAnim->mLook) * Clamp01(animDt * 6.5f);
                     const float lookYaw = pAnim->mLook > -0.004f && pAnim->mLook < 0.004f ? 0.0f : pAnim->mLook;
-                    // The haircut: the ped model carries ten styles (tools/blender/build_ped.py) and a body wears
-                    // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
-                    // down a street and constant for one pedestrian, and it costs no game state (the game has no
-                    // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..9> picks the player's, since his own address
-                    // would give him whichever style the allocator happened to produce. The player is the hero of
-                    // the reference render: the buzz cut with the temples receded (9), the stubble (beard 4) and
-                    // the square face (1).
-                    const unsigned long long hash =
-                        static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)) * 2654435761ull;
-                    int hair = static_cast<int>(hash >> 17) % 10;
-                    // The facial hair takes the same hash at another depth: half the men are clean-shaven and the
-                    // rest wear a moustache, a goatee, a full beard or stubble, so a street is not a queue of
-                    // identical faces. REG2_3D_PLAYERBEARD=<0..4> picks the player's.
-                    int beard = static_cast<int>((hash >> 29) % 8);
-                    beard = beard >= 4 ? beard - 3 : 0;
-                    // And the face shape: the jaw, the chin, the nose and the mouth differ in the eight the model
-                    // carries (three authored, five blended between them). REG2_3D_PLAYERFACE=<0..7> picks the
-                    // player's.
-                    int face = static_cast<int>((hash >> 21) % 8);
-                    if (isPlayer)
-                    {
-                        if (const char* pPlayerHair = getenv("REG2_3D_PLAYERHAIR"))
-                        {
-                            hair = atoi(pPlayerHair);
-                        }
-                        else
-                        {
-                            // The reference render's cut: a buzz with the temples receded (ped_hair_9, turn 764).
-                            hair = 9;
-                        }
-                        if (const char* pPlayerBeard = getenv("REG2_3D_PLAYERBEARD"))
-                        {
-                            beard = atoi(pPlayerBeard);
-                        }
-                        else
-                        {
-                            beard = 4;
-                        }
-                        if (const char* pPlayerFace = getenv("REG2_3D_PLAYERFACE"))
-                        {
-                            face = atoi(pPlayerFace);
-                        }
-                        else
-                        {
-                            face = 1;
-                        }
-                    }
                     // A cigarette in his hand: Char_B4_state::Smoking_35 plays the game's own eight frames of the
                     // stand-sit-smoke idle, and the hand comes up to the mouth over the first of them, stays for the
                     // drag (frame 5 is where the game lets the smoke out) and drops again. The frames hand the arm
@@ -8960,52 +8954,20 @@ bool HideSprite(void* pSprite)
                     if (pChar->mCharState == Char_B4_state::Smoking_35)
                     {
                         const int f = static_cast<int>(pChar->mAnimationFrame);
-                        smokeTarget = f <= 1 ? 0.5f * static_cast<float>(f) : (f <= 5 ? 1.0f : 0.5f * (7 - f));
+                        // 57..64: the hand starts up on the second frame, is at the lips on 60..62 and halfway down on 63.
+                        static const float kSmokeFrame[8] = {0.0f, 0.25f, 0.55f, 1.0f, 1.0f, 1.0f, 0.25f, 0.0f};
+                        smokeTarget = kSmokeFrame[f < 0 ? 0 : (f > 7 ? 7 : f)];
                     }
                     pAnim->mSmoke += (smokeTarget - pAnim->mSmoke) * Clamp01(animDt * 10.0f);
                     const float smoke = pAnim->mSmoke;
-                    // The game's own car and current animations: the eight frames of a climb in, a climb out or a
-                    // pull through the window, and the electrocuted body shaking on the spot. The pose the walk
-                    // cannot carry is the renderer's (models3d_draw.cpp: CarPoseAnim); the frames are the game's.
-                    int climb = 0;
-                    float climbT = 0.0f, shock = 0.0f;
-                    switch (pChar->mAnimationState)
-                    {
-                        case Char_Anim_state::Entering_Car_6:
-                        case Char_Anim_state::Carjacking_9:
-                            climb = 1;
-                            climbT = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
-                            break;
-                        case Char_Anim_state::Exiting_Car_7:
-                            climb = 2;
-                            climbT = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
-                            break;
-                        case Char_Anim_state::Getting_pulled_out_of_car_8:
-                            climb = 3;
-                            climbT = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
-                            break;
-                        case Char_Anim_state::Electrocuted_17:
-                            shock = 1.0f;
-                            // The shake's clock: a body held by the current stands where it is, so its stride phase is
-                            // free to carry the jitter (the renderer reads it as seconds of shaking).
-                            phase = static_cast<float>(SDL_GetTicks()) * 0.001f;
-                            break;
-                        default:
-                            break;
-                    }
-                    // The eight frames of a climb step every FrameDelay ticks: the pose eases after them, the way the
-                    // smoke and the punch do.
-                    pAnim->mClimbT += (climbT - pAnim->mClimbT) * Clamp01(animDt * 20.0f);
-                    if (climb > 0)
-                    {
-                        climbT = pAnim->mClimbT;
-                    }
+                    // The car doors, the jump and the fists are the game's own frames.
+                    PedClipUpdate(p, pChar, swing, sWorldDt, &clip, &bodyAngle, &sink);
                     PortModels3DDraw::AddPed(model, ToF(p->mXy.x), ToF(p->mXy.y), jumpZ,
-                                             look.mScale * (isPlayer ? kPlayerScale : 1.0f),
-                                             ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
-                                             swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
-                                             recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
-                                             idle, guardEase, p, airFall, restHold, lookYaw, weaponPrev, weaponBlend);
+                                             look.mScale * (isPlayer ? kPlayerScale : 1.0f), bodyAngle, look.mColours,
+                                             phase, swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
+                                             recoil, look.mOutfit, smoke, run, weaponModel, idle, guardEase, p, restHold,
+                                             lookYaw, weaponPrev, weaponBlend);
+                    PortModels3DDraw::SetLastPedClip(clip);
                     if (!isPlayer)
                     {
                         PortModels3DDraw::SetLastFadeKey(p);
@@ -9056,6 +9018,12 @@ bool HideSprite(void* pSprite)
             if (pOwner)
             {
                 const int model = PortModels3D::FindCar(pOwner->mCarInfoIdx);
+                if (model >= 0 && !sTopDown3D && pGang->IsGangIcon() && PortModels3DDraw::HasEmblem(model))
+                {
+                    // The model wears it on its roof (SetLastEmblem): this card would hover over it.
+                    sSpritesHidden++;
+                    return true;
+                }
                 if (model >= 0)
                 {
                     float iconW = ToF(p->mpVisualShape->mWidth);
@@ -12105,8 +12073,7 @@ void PresentTpp()
             unsigned int testOutfit = 0u;
             // REG2_3D_TESTPED=<remap>: the body wears the colours and the garments of that pedestrian look on the
             // character body (the model's own block), sampled from its sprite the way the game's peds are — so a
-            // look can be judged with a real palette and outfit on it. A look with a palette of its own (the player,
-            // 25, and the blue police, 0) takes that instead.
+            // look can be judged with a real palette and outfit on it.
             if (const char* pRemap = getenv("REG2_3D_TESTPED"))
             {
                 const int remap = atoi(pRemap);
@@ -12116,24 +12083,15 @@ void PresentTpp()
                                      : (pTestModel && pTestModel->mNumber == 158 ? 158 : 0);
                 const PortPedLooks::Look lk = PortPedLooks::Of(pedBlock, remap);
                 testOutfit = lk.mOutfit;
-                if (lk.mColours)
-                {
-                    memcpy(pedColours, lk.mColours, sizeof(pedColours));
-                    testOutfit |= PortModels3DDraw::kPedAuthoredColours;
-                }
-                else if (gTextureCache_15D8)
+                if (gTextureCache_15D8)
                 {
                     const STexture* pPedSprite = gTextureCache_15D8->GetSpriteTexture(
-                        sprite_types_enum::ped_3, static_cast<u16>(pedBlock), palette_types_enum::ped_remaps_4,
-                        remap);
+                        sprite_types_enum::ped_3, static_cast<u16>(pedBlock),
+                        remap < 0 ? palette_types_enum::sprites_2 : palette_types_enum::ped_remaps_4, remap);
                     if (pPedSprite)
                     {
-                        bool bareArms = false;
-                        SamplePedColours(pPedSprite, pedColours, &bareArms);
-                        if (bareArms)
-                        {
-                            testOutfit |= PortModels3DDraw::kPedBareArms;
-                        }
+                        SamplePedColours(pPedSprite, pedBlock, pedColours, &testOutfit);
+                        DressHero(pedBlock, remap, pedColours);
                     }
                 }
                 LogLine("[testped] remap %d %s: outfit 0x%x shirt %.2f %.2f %.2f pants %.2f %.2f %.2f skin %.2f %.2f "
@@ -12150,8 +12108,8 @@ void PresentTpp()
             const float testWeapon =
                 getenv("REG2_3D_TESTWEAPON") ? static_cast<float>(atof(getenv("REG2_3D_TESTWEAPON"))) : 0.0f;
             const float testAttack = getenv("REG2_3D_TESTATTACK") ? 1.0f : 0.0f;
-            // REG2_3D_TESTHAIR=<0..8>: which of the ped model's hair styles the test body wears;
-            // REG2_3D_TESTBEARD=<0..4> and REG2_3D_TESTFACE=<0..2> pick its beard and face shape.
+            // REG2_3D_TESTHAIR=<0..9>: which of the ped model's hair styles the test body wears;
+            // REG2_3D_TESTBEARD=<0..4> and REG2_3D_TESTFACE=<0..8> pick its beard and face shape.
             const int testHair = getenv("REG2_3D_TESTHAIR") ? atoi(getenv("REG2_3D_TESTHAIR")) : 0;
             const int testBeard = getenv("REG2_3D_TESTBEARD") ? atoi(getenv("REG2_3D_TESTBEARD")) : 0;
             const int testFace = getenv("REG2_3D_TESTFACE") ? atoi(getenv("REG2_3D_TESTFACE")) : 0;
@@ -12183,17 +12141,18 @@ void PresentTpp()
             static const int kTestPedSource = 0;
             const void* pTestSource = getenv("REG2_3D_TESTMUZZLE") ? static_cast<const void*>(&kTestPedSource)
                                                                    : nullptr;
-            if (const char* pProne = getenv("REG2_3D_TESTPRONE"))
+            if (const char* pClip = getenv("REG2_3D_TESTCLIP"))
             {
-                // REG2_3D_TESTPRONE=<fall 0..1>[,<0|1 on his back>[,<0|1 twisted pose>]]: a posed lying body, the same
-                // way TESTWALK poses a standing one.
-                const float fall = atof(pProne);
-                const char* pComma = strchr(pProne, ',');
-                const int lieDir = pComma ? atoi(pComma + 1) : 0;
-                const char* pComma2 = pComma ? strchr(pComma + 1, ',') : nullptr;
-                const int liePose = pComma2 ? atoi(pComma2 + 1) : 0;
-                PortModels3DDraw::AddPedLying(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
-                                              fall > 0.0f ? fall : 1.0f, testOutfit, lieDir, liePose);
+                // REG2_3D_TESTCLIP=<clip>,<key>[,<mirror>]: the test body in an action clip (PedClips::Clip in
+                // ped_clips.hpp, in its order), the key with a fraction for the way to the next one.
+                PortModels3DDraw::PedClipPlay clip;
+                int mirror = 0;
+                sscanf(pClip, "%d,%f,%d", &clip.mClip, &clip.mAt, &mirror);
+                clip.mWeight = 1.0f;
+                clip.mMirror = mirror != 0;
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
+                                         0.0f, 0.0f, 0.0f, 0.0f, testHair, testBeard, testFace, -1.0f, 0.0f, testOutfit);
+                PortModels3DDraw::SetLastPedClip(clip, true);
             }
             else if (const char* pWalk = getenv("REG2_3D_TESTWALK"))
             {
@@ -12206,25 +12165,8 @@ void PresentTpp()
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
                                          static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
                                          testAttack, testHair, testBeard, testFace, testPunch, testRecoil, testOutfit, testSmoke,
-                                         testRun, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource, 0.0f,
+                                         testRun, testWeaponModel, 0.0f, testGuard, pTestSource,
                                          testRest, testLook);
-            }
-            else if (const char* pPose = getenv("REG2_3D_TESTPOSE"))
-            {
-                // REG2_3D_TESTPOSE=<1..3>[,<t>]: the car poses (1 getting in, 2 getting out, 3 pulled out) at frame
-                // progress t; REG2_3D_TESTPOSE=4: the electrocuted body shaking; REG2_3D_TESTPOSE=5,<t>: a body
-                // falling through the air (Normal_Fall_11 / Lethal_Fall_12), t 0..1 through its seventeen frames.
-                const int kind = atoi(pPose);
-                const char* pComma = strchr(pPose, ',');
-                const float t = pComma ? static_cast<float>(atof(pComma + 1)) : 0.5f;
-                const int climb = kind >= 1 && kind <= 3 ? kind : 0;
-                const float shock = kind == 4 ? 1.0f : 0.0f;
-                const float clock = kind == 4 ? static_cast<float>(SDL_GetTicks()) * 0.001f : 0.0f;
-                const float airFall = kind == 5 ? t : 0.0f;
-                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, clock,
-                                         0.0f, 0.0f, false, testWeapon, testAttack, testHair, testBeard,
-                                         testFace, testPunch, testRecoil, testOutfit, 0.0f, 0.0f, -1, climb, t, shock,
-                                         0.0f, 0.0f, pTestSource, airFall, testRest, testLook);
             }
             else if (pJump)
             {
@@ -12234,16 +12176,15 @@ void PresentTpp()
                                          static_cast<float>(atof(pJump)), getenv("REG2_3D_TESTVAULT") != nullptr,
                                          testWeapon, testAttack, testHair, testBeard, testFace, testPunch, testRecoil,
                                          testOutfit,
-                                         0.0f, 0.0f, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource, 0.0f,
+                                         0.0f, 0.0f, testWeaponModel, 0.0f, testGuard, pTestSource,
                                          testRest, testLook);
             }
             else
             {
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
                                          0.0f, false, testWeapon, testAttack, testHair, testBeard, testFace,
-                                         testPunch, testRecoil, testOutfit, testSmoke, 0.0f, testWeaponModel, 0, 0.0f,
-                                         0.0f, 0.0f, testGuard,
-                                         pTestSource, 0.0f, testRest, testLook);
+                                         testPunch, testRecoil, testOutfit, testSmoke, 0.0f, testWeaponModel, 0.0f,
+                                         testGuard, pTestSource, testRest, testLook);
             }
             if (pTestSource)
             {

@@ -1,6 +1,6 @@
 ---
 name: reg2-car-fix
-description: Fixing a reG2-3D car model (build_car.py / car_spec_NNN.json) so it matches its GTA2 sprite — loop, tools, gates and how to report.
+description: Fixing a reG2-3D car model (tools/models/carsmith / car_spec_NNN.json) so it matches its GTA2 sprite — loop, tools, gates and how to report.
 ---
 
 # Fixing a car so it matches its sprite
@@ -11,17 +11,14 @@ goal. Work ONE car and ONE feature per turn.
 ## Loop (use it every time)
 
 1. `analyze_sprite` on the car's side sprite (or `car_spec_NNN.json` station data) → the target profile.
-2. `run_python` exec of `tools/models/blender/build_car_inscene.py` → the car appears in the `Cars`
-   collection of the open scene (`car_NNN <name>`). Do NOT go through `run_command: blender -b` + GLB import
-   unless you need a GLB on disk (export only for the game build).
-3. `python3 tools/audit/car_vision.py --only car_NNN --sprite <sprite.png>` → renders the ortho side view
-   and compares the silhouette with the sprite: `profile_delta_pct` (mean |model - sprite| per station),
-   `score` (100 - 2*delta), both aspects. Without `--sprite` it returns just `model_profile`, `aspect` and
-   the render to look at.
+2. `python3 tools/models/carsmith/build.py --only N` → `build/carsmith/car_NNN.glb`; import that file into the open
+   scene. (The Blender builder `build_car.py` is gone; how carsmith works: `docs-3d/models-kb/14-carsmith.md`.)
+3. `python3 tools/models/carsmith/preview.py out.png build/carsmith/car_NNN.glb --views f,s,r,t` → the car from four
+   sides in one picture, `--open` with its doors open.
 4. `capture_viewport` / `compare_view` → look at it. No report without an image.
-5. Fix ONE thing in `build_car.py` or the spec (profile station, rake, arch, pane row…), rebuild in scene,
+5. Fix ONE thing: the car's row in `carsmith/styles.py` first, the builder or the spec only if a row cannot say it; rebuild,
    re-measure. Stop when the number moved and the render shows it.
-6. `python3 tools/audit/carcheck.py --only N` and `python3 tools/audit/audit_car_models.py --only car_NNN`
+6. `python3 tools/audit/carcheck.py --cars build/carsmith` and `python3 tools/audit/audit_car_models.py --only car_NNN`
    must stay clean (no new overlaps / slivers).
 7. Report with the before/after numbers (profile_delta, score, IoU), what changed, and the flip side
    (which other cars the rule change touches — fleet rebuild only at the end with `build_models.py`).

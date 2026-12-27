@@ -78,7 +78,8 @@ Details: [02-cars-pipeline-and-spec.md](02-cars-pipeline-and-spec.md) (measureme
 ```
 tools/models/peds.py --dump-spec ──► tools/specs/peds/ped_spec.json   (47 bones, rest pose, 3 builds, ground_lift)
 tools/models/blender/build_ped.py ──► assets/models/peds/ped_{000,158,316}.glb
-tools/models/pedpose.py           ──► posed strips (mirror of the renderer's JointAnim / ProneAnim / …)
+tools/models/pedpose.py           ──► posed strips (mirror of the renderer's JointPose / JointAnim / VaultAnim)
+tools/models/pedclips.py          ──► port/3D/ped_clips.hpp (the action clips solved from the sprite frames)
 ```
 
 The ped model carries **all** looks at once (faces 0..7, hair 0..9, beards 0..4 × face, every clothing layer as its

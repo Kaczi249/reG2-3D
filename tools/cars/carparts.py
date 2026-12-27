@@ -857,7 +857,7 @@ def extract_paint_layers(parts):
     classes[(parts.bright_mask | parts.lamp_mask) & mask] = (0.95, 0.94, 0.88)
 
     # The per-pixel part labels (bonnet, roof, boot, doors, bumpers, lamps, details) in the same audit: this is
-    # what tools/cars/cars.py writes into the spec and build_car.py builds the model's details from.
+    # what tools/cars/cars.py writes into the spec and the model builder may read.
     parts_result = analyse(parts, with_labels=True)
     part_labels = parts_result.pop("labels")
     return {

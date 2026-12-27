@@ -159,6 +159,9 @@ float SceneSkyVisibility(vec3 world)
 // was white by day and glowed at night (Vulkan only, as the sky's light on a surface is).
 float gSkyLit = 1.0;
 
+// Whether the sun reaches the fragment (Shade leaves it here): a clear coat mirrors no sun in the shade.
+float gSunReach = 1.0;
+
 // Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
 // every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
 // model they lie under (uSpriteSunLift), so a car or a body does not shade its own picture.
@@ -351,6 +354,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   float shape = 1.0;
 #if !defined(REG2_LOW)
   if (plain < 0.5) { shape = SceneSunTerm(n, shadowWorld, ndl, shadow); }
+  gSunReach = shadow;
 #endif
   // Turn 387: a shadow weighs only the light it blocks. The sun/moon's shape is the directional (sky) term's own
   // modulation — it darkens `ambientTerm` alone; each lamp's shadow (ShadowLampSlot in the loop above) already

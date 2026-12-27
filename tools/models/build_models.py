@@ -6,10 +6,12 @@ What it runs, in order:
 
   1. `tools/models/peds.py --dump-spec tools/specs/peds/ped_spec.json` — the rig's rest pose and the three builds;
   2. `tools/cars/cars.py --dump-spec tools/specs/cars` — one `car_spec_NNN.json` per car from the sprite measurements;
-  3. `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` — the models themselves, into
+  3. `tools/models/carsmith/build.py` — the cars, without Blender; `tools/models/blender/build_ped.py`, `build_tree.py` — the rest, into
      `assets/models/{cars,peds,vegetation}`, and the hand-authored street props of `assets/models/objects`
      (`build_phone.py`, `build_traffic_light.py`, `build_crane_mast.py`, `build_props.py` — no spec, the art is in
-     the script). `make`-less parallelism: Blender runs several builds at once.
+     the script). `make`-less parallelism: Blender runs several builds at once;
+  4. `tools/models/propsmith/build.py` — last, over them: every weapon, pickup, street prop and tree the game really
+     uses. The Blender scripts of step 3 only still matter for the unused ones (bushes, tree_1, tree_2, ...).
 
 The asset folder is the only place models are edited; a build copies what changed into `<runtime>/assets` next to the binary and the game
 data folder's `addons` (`reg2_assets` target in port/cmake3d.cmake).
@@ -132,10 +134,6 @@ def main():
     for build_index, number in ((0, "000"), (1, "158"), (2, "316")):
         jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(BLENDER, "build_ped.py"),
                      "--", ped_spec, os.path.join(models_peds, "ped_%s.glb" % number), str(build_index)])
-    for spec in sorted(glob.glob(os.path.join(car_specs, "car_spec_*.json"))):
-        name = os.path.basename(spec).replace("car_spec_", "car_").replace(".json", ".glb")
-        jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(BLENDER, "build_car.py"),
-                     "--", spec, os.path.join(models_cars, name)])
     for name in ("tree_0", "tree_1", "tree_2", "bush_0", "bush_1"):
         jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(BLENDER, "build_tree.py"),
                      "--", name, os.path.join(models_veg, name + ".glb")])
@@ -147,8 +145,13 @@ def main():
         jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
                      os.path.join(BLENDER, script), "--", models_objects])
 
-    if args.only:
-        wanted = {v.strip() for v in args.only.split(",") if v.strip()}
+    wanted = {v.strip() for v in args.only.split(",") if v.strip()}
+    ids = sorted(int(os.path.basename(f)[9:-5]) for f in glob.glob(os.path.join(car_specs, "car_spec_*.json")))
+    ids = [i for i in ids if not wanted or any(w in "car_%03d.glb" % i or w == "cars" for w in wanted)]
+    if ids:
+        print(run([sys.executable, os.path.join(HERE, "carsmith", "build.py"), "--specs", car_specs, "--out",
+                   models_cars, "--jobs", str(args.jobs), "--only", ",".join(map(str, ids))]).splitlines()[-1])
+    if wanted:
         jobs = [job for job in jobs if any(w in os.path.basename(arg) for arg in job for w in wanted)]
 
     print("%d Blender builds, %d at once" % (len(jobs), args.jobs))
@@ -160,6 +163,11 @@ def main():
             done += 1
             if done % 10 == 0 or done == len(jobs):
                 print("  %d/%d" % (done, len(jobs)))
+    props = [w[:-4] if w.endswith(".glb") else w for w in sorted(wanted)]
+    props = [w for w in props if w.startswith(("obj", "wpn", "tree"))]
+    if props or not wanted:
+        print(run([sys.executable, os.path.join(HERE, "propsmith", "build.py"), "--out", args.out, "--quiet",
+                   "--only", ",".join(props)]).splitlines()[-1])
     audit(args.out)
     print("models in %s" % args.out)
 

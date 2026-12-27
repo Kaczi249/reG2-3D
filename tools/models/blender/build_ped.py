@@ -13,13 +13,21 @@
 # Axes: the game reads glTF (up +Y, forward -Z); Blender is up +Z, forward +Y, and the exporter converts. The rig's
 # bones point straight up with roll 0, so a joint's local X is the model's left-right axis — which is what the
 # renderer's JointAnim rotates to bend a hip, knee or elbow.
+import bisect
+import copy
 import json
 import math
+import os
 import sys
 
 import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tailor
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if len(args) < 2:
@@ -33,11 +41,12 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.unit_settings.system = 'METRIC'
 
+FACE_COUNT = 9      # eight faces of the street and the hero's own (8)
 MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped_sleeve", "ped_eye",
              "ped_lip", "ped_iris", "ped_buckle", "ped_sole"] + ["ped_hair_%d" % i for i in range(10)] + \
-            ["ped_beard_%d_f%d" % (b, i) for b in range(1, 5) for i in range(8)] + \
-            ["ped_skin_f%d" % i for i in range(8)] + ["ped_lip_f%d" % i for i in range(8)] + \
-            ["ped_seam_f%d" % i for i in range(8)] + \
+            ["ped_beard_%d_f%d" % (b, i) for b in range(1, 5) for i in range(FACE_COUNT)] + \
+            ["ped_skin_f%d" % i for i in range(FACE_COUNT)] + ["ped_lip_f%d" % i for i in range(FACE_COUNT)] + \
+            ["ped_seam_f%d" % i for i in range(FACE_COUNT)] + ["ped_brow_f%d" % i for i in range(FACE_COUNT)] + \
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
              "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_helmet_visor", "ped_helmet_badge",
@@ -48,6 +57,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_hoodie", "ped_sleeve_hoodie", "ped_sweater", "ped_sleeve_sweater",
              "ped_bomber", "ped_sleeve_bomber", "ped_coat", "ped_sleeve_coat",
              "ped_overshirt", "ped_sleeve_overshirt", "ped_bomber_zip", "ped_coat_trim",
+             "ped_pants_long", "ped_pants_short", "ped_skin_leg", "ped_shoes_tall",
              ]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
@@ -97,6 +107,12 @@ GLOVES = MATERIALS.index("ped_gloves")
 SHOES_LOW = MATERIALS.index("ped_shoes_low")
 SHOES_BOOT = MATERIALS.index("ped_shoes_boot")
 PANTS_POCKET = MATERIALS.index("ped_pants_pocket")
+# The leg wear the sprite's lower-leg run tells apart (frame3d.cpp SamplePedColours): long trousers, shorts with the
+# bare leg under them, or breeches (the shorts) in knee-high boots. ped_pants itself is only the hips.
+PANTS_LONG = MATERIALS.index("ped_pants_long")
+PANTS_SHORT = MATERIALS.index("ped_pants_short")
+SKIN_LEG = MATERIALS.index("ped_skin_leg")
+SHOES_TALL = MATERIALS.index("ped_shoes_tall")
 # The cigarette in the right hand and its lit end: the renderer draws them only while its body is smoking
 # (models3d_draw.cpp, PedWears: Instance::mSmoke), so a non-smoker carries none.
 CIG = MATERIALS.index("ped_cig")
@@ -107,7 +123,7 @@ PUPIL = MATERIALS.index("ped_pupil")
 # ped_lip, ped_iris and ped_sole are shades of the skin, hair and shoe the pedestrian is wearing (the renderer
 # derives them, models3d_draw.cpp); these are the stand-ins for the file and for tools/modelsheet.py. The buckle is
 # brass on everybody. The garments' stand-ins are the hero render's palette (docs-3d/reference/hero-3d-target.png).
-MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
+MATERIAL_BASE = {"ped_eye": (0.62, 0.61, 0.58),
                  "ped_lip": (0.42, 0.22, 0.20),
                  "ped_iris": (0.22, 0.15, 0.10),
                  "ped_pupil": (0.015, 0.015, 0.020),
@@ -123,6 +139,8 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_shoes_low": (0.10, 0.09, 0.08),
                  "ped_shoes_boot": (0.09, 0.09, 0.10),
                  "ped_pants_pocket": (0.17, 0.18, 0.20),
+                 "ped_pants_long": (0.17, 0.18, 0.20), "ped_pants_short": (0.17, 0.18, 0.20),
+                 "ped_skin_leg": (0.75, 0.52, 0.38), "ped_shoes_tall": (0.09, 0.09, 0.10),
                  "ped_helmet": (0.13, 0.15, 0.18),
                  "ped_helmet_visor": (0.86, 0.66, 0.18),
                  "ped_helmet_badge": (0.80, 0.78, 0.70),
@@ -151,10 +169,11 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_mannequin_brow": (0.44, 0.39, 0.35),
                  "ped_mannequin_lip": (0.69, 0.60, 0.56),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
-                 **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(8)},
-                 **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(8)},
-                 **{"ped_lip_f%d" % i: (0.42, 0.22, 0.20) for i in range(8)},
-                 **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(8)}}
+                 **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(FACE_COUNT)},
+                 **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(FACE_COUNT)},
+                 **{"ped_lip_f%d" % i: (0.42, 0.22, 0.20) for i in range(FACE_COUNT)},
+                 **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(FACE_COUNT)},
+                 **{"ped_brow_f%d" % i: (0.13, 0.09, 0.06) for i in range(FACE_COUNT)}}
 
 rest = spec["rest_pose"]
 parents = spec.get("parents", {})
@@ -270,6 +289,9 @@ for name in MATERIALS:
 # already made. (The uv is per vertex since this turn too, see the uv pass, so the exporter now keeps one vertex per
 # (material, position, normal): the model's 43 059 vertices became ~28 500.)
 _vert_cache = {}
+strand_uv = {}   # BMVert -> (u, v): the locks carry their own uv, along the lock
+shade_of = {}    # BMVert -> 0..1: shade laid on by hand (the roots of a lock, the ribs of a knit), times the baked one
+UV_DENSITY = 16.0  # tiles of the detail textures per metre
 
 
 def vert(point, bone):
@@ -296,6 +318,10 @@ def vert(point, bone):
     return v
 
 
+_twins = {}      # (material, BMVert) -> its copy for a second garment on the same points
+_twin_of = {}
+
+
 def face(verts, material, outward, smooth=True):
     """One face, wound so its normal points along `outward` (game axes)."""
     try:
@@ -304,12 +330,18 @@ def face(verts, material, outward, smooth=True):
         # Turn 817: the same points already carry a face of another material — the moustache is built once for the
         # moustache beard, once for the goatee and once for the full beard, all on the same points, in their own
         # materials. Now that vert() welds the points into one vertex, give this face copies of them.
-        copies = []
+        # One copy per material, shared by its faces: a copy per face left the sleeves of the garments that share a shape
+        # flat shaded, square by square.
         for v in verts:
-            nv = bm.verts.new(v.co)
-            vert_weights[nv] = vert_weights[v]
-            copies.append(nv)
-        f = bm.faces.new(copies)
+            if (material, v) not in _twins:
+                nv = _twins[(material, v)] = bm.verts.new(v.co)
+                vert_weights[nv] = vert_weights[v]
+                _twin_of[nv] = v
+        copies = [_twins[(material, v)] for v in verts]
+        try:
+            f = bm.faces.new(copies)
+        except ValueError:          # the same piece twice in one material
+            return next(iter(set(copies[0].link_faces).intersection(*(c.link_faces for c in copies[1:]))))
     f.material_index = material
     f.smooth = smooth
     f.normal_update()
@@ -318,7 +350,15 @@ def face(verts, material, outward, smooth=True):
     return f
 
 
-def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
+def fold_shade(depth):
+    """A furrow `depth` metres deep lies in its own shadow: too narrow for bake_shade's rays, so it is laid on here."""
+    return 1.0 - 0.38 * min(1.0, depth / 0.0020)
+
+
+tube_uv = {}     # BMFace -> {BMVert: (u, v)}: the cloth of a tube runs along it, round the shoulder's bend too
+
+
+def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0, fold=None, turns=0):
     """A smooth tube through (point, radius) profiles, with flat fan caps: the shape of the torso and limbs.
 
     `width` and `depth` scale the cross-section along the body's own left-right (x) and front-back (z) axes, so a
@@ -362,11 +402,22 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
         for s in range(sides):
             ang = 2.0 * math.pi * s / sides
             off = (u * math.cos(ang) + v * math.sin(ang)) * radius
-            gp = Vector(point) + Vector((off.x * ring_width, off.y, off.z * ring_depth))
+            off = Vector((off.x * ring_width, off.y, off.z * ring_depth))
+            deep = 0.0
+            if fold is not None:
+                # a fold only ever sinks the cloth, so what is laid on the garment stays on top of it
+                deep = fold(point[1], math.atan2(off.x, -off.z))
+                off *= 1.0 - min(0.4, deep / max(off.length, 1e-6))
+            gp = Vector(point) + off
             pts.append(gp)
             vs.append(vert(gp, ring_bone))
+            if fold is not None:
+                shade_of[vs[-1]] = fold_shade(deep)
         rings.append((pts, vs))
     built = []
+    along = [0.0]
+    for a, b in zip(profiles, profiles[1:]):
+        along.append(along[-1] - (Vector(b[0]) - Vector(a[0])).length * UV_DENSITY)
     for i in range(count - 1):
         mid = (Vector(profiles[i][0]) + Vector(profiles[i + 1][0])) * 0.5
         for s in range(sides):
@@ -375,6 +426,9 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
             pts = [rings[i][0][s], rings[i][0][j], rings[i + 1][0][j], rings[i + 1][0][s]]
             centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
             built.append(face(quad, material, centre - mid))
+            if turns:
+                u0, u1 = turns * s / sides, turns * (s + 1) / sides
+                tube_uv[built[-1]] = dict(zip((q if q in built[-1].verts else _twins.get((material, q), q) for q in quad), ((u0, along[i]), (u1, along[i]), (u1, along[i + 1]), (u0, along[i + 1]))))
     if cap:
         cap_ends = cap if isinstance(cap, (tuple, list)) else (cap, cap)
         for end, sign, wanted in ((0, -1.0, cap_ends[0]), (count - 1, 1.0, cap_ends[1])):
@@ -388,6 +442,59 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
                 j = (s + 1) % sides
                 built.append(face([centre, vs[s], vs[j]], material, outward))
     return built
+
+
+def creases(marks, limit=0.0024):
+    """The folds of a garment as a function (y, angle) -> depth in metres, the angle 0 at the front and pi/2 at +x.
+    A mark is (height, half height, depth, angle, tilt[, reach]): a furrow round the limb, deepest at `angle`, climbing
+    `tilt` metres to either side of it and fading out by `reach` (1 is half way round, 3 a short pucker). Where furrows meet
+    they level off at `limit`: the sum of four of them went through the slack of a jacket and showed the shirt."""
+    def depth(y, a):
+        d = 0.0
+        for mark in marks:
+            yc, half, deep, at, tilt = mark[:5]
+            reach = mark[5] if len(mark) > 5 else 1.0
+            side = 0.5 + 0.5 * math.cos(a - at)
+            t = (y - yc - tilt * (1.0 - side) * 2.0) / half
+            if abs(t) < 3.0:
+                d += deep * math.exp(-t * t) * side ** reach
+        return limit * (1.0 - math.exp(-d / limit))
+    return depth
+
+
+def cloth_tube(stations, material, bone, sides=14, step=0.0050, depth=1.0, cap=True, fold=None):
+    """loft() with the stations joined by a smooth curve and a ring every `step`, so a sleeve or a trouser leg has the
+    rings to bend with at the joint and to carry its folds. Stations are loft profiles."""
+    full = []
+    for st in stations:
+        full.append((Vector(st[0]), st[1], st[2] if len(st) > 2 else 1.0, st[3] if len(st) > 3 else depth,
+                     st[4] if len(st) > 4 else bone))
+
+    def weights(b, y):
+        b = b(y) if callable(b) else b
+        return {b: 1.0} if isinstance(b, str) else b
+
+    def curve(a, b, c, d, t):
+        return b + (c - a) * (0.5 * t) + (a * 2.0 - b * 5.0 + c * 4.0 - d) * (0.5 * t * t) + \
+            (b * 3.0 - a - c * 3.0 + d) * (0.5 * t * t * t)
+
+    out = []
+    for i in range(len(full) - 1):
+        p0, p1, p2, p3 = full[max(0, i - 1)], full[i], full[i + 1], full[min(len(full) - 1, i + 2)]
+        n = max(1, int(round((p2[0] - p1[0]).length / step)))
+        for k in range(n):
+            t = k / n
+            at = p1[0].lerp(p2[0], t)
+            w = {}
+            for b, share in ((p1[4], 1.0 - t), (p2[4], t)):
+                for name, val in weights(b, at.y).items():
+                    w[name] = w.get(name, 0.0) + val * share
+            w = dict(sorted(w.items(), key=lambda kv: -kv[1])[:4])
+            lo, hi = min(p1[1], p2[1]), max(p1[1], p2[1])
+            r = max(lo * 0.985, min(hi * 1.015, curve(p0[1], p1[1], p2[1], p3[1], t)))
+            out.append((at, r, p1[2] + (p2[2] - p1[2]) * t, p1[3] + (p2[3] - p1[3]) * t, w))
+    out.append(full[-1])
+    return loft(out, material, bone, sides=sides, cap=cap, fold=fold, turns=2)
 
 
 def hood(rings, material, bone, t0=0.9, t1=None, sides=20, crown=True):
@@ -537,13 +644,28 @@ waist = spine[1] + 0.020
 SHIRT_PROFILE = [
     (pelvis[1] + 0.012, 0.0374, 0.0310),  # hem, inside the trousers' waistband
     (pelvis[1] + 0.022, 0.0392, 0.0325),  # at the waistband's top edge: the first ring that shows
-    (waist, 0.0382, 0.0316),
-    (waist + 0.014, 0.0446, 0.0352),
+    (waist, 0.0402, 0.0324),
+    (waist + 0.014, 0.0444, 0.0348),
     (torso[1] + 0.026, 0.0472, 0.0366),
-    (torso[1] + 0.042, 0.0498, 0.0378),
-    (torso[1] + 0.062, 0.0500, 0.0350),
-    (torso[1] + 0.072, 0.0474, 0.0290),   # the shoulder line: a flat shelf out to the sleeve, not a bottle neck
+    (torso[1] + 0.042, 0.0508, 0.0384),
+    (torso[1] + 0.056, 0.0526, 0.0376),
+    (torso[1] + 0.064, 0.0512, 0.0342),
+    (torso[1] + 0.070, 0.0460, 0.0302),   # the shoulders slope from the neck to the arm (the trapezius)
+    (torso[1] + 0.0745, 0.0374, 0.0270),
+    (torso[1] + 0.0780, 0.0290, 0.0244),
 ]
+
+
+def neck_rings(slack):
+    """The rings that carry a garment's shoulders on in to the neck: the shirt's own slope with `slack` over it."""
+    out = [(y, hx * girth + slack, hz * girth + slack) for y, hx, hz in SHIRT_PROFILE[-2:]]
+    return out + [(torso[1] + 0.0805, 0.0252 * girth, 0.0240 * girth)]
+
+
+def collar_rings(slack, stand):
+    """The same for a garment with a turned collar: it ends at the collar's stand, and the T-shirt's neck shows inside."""
+    y, hx, hz = SHIRT_PROFILE[-2]
+    return [(y, hx * girth + slack, hz * girth + slack), (torso[1] + 0.0772, stand[0] * girth + 0.0004, stand[1] * girth + 0.0004)]
 
 
 # The trousers: the hips' ellipse that the waistband and the belt quote, from the hip line up. Below the hip line the
@@ -593,13 +715,28 @@ WAISTBAND_Y = pelvis[1] + 0.022          # the trousers' top edge: the torso's w
 TROUSER_MARGIN = 0.0018 * girth
 
 
+# The trouser leg (height, radius before the girth): straight and wide, the cut of the artwork's work trousers, down
+# to a hem that breaks over the shoe; and the leg itself inside it — thigh, knee, calf muscle, ankle.
+_ankle_y = p("Foot.L")[1]
+TROUSER_LEG = ((_ankle_y + 0.0030, 0.0206), (_ankle_y + 0.0120, 0.0204), (_ankle_y + 0.0300, 0.0200),
+               (THIGH_KNEE_Y - 0.0200, 0.0204), (THIGH_KNEE_Y, 0.0208), (THIGH_KNEE_Y + 0.0200, 0.0218),
+               (THIGH_HIP_Y - 0.0350, 0.0233), (THIGH_HIP_Y - 0.0100, 0.0242), (THIGH_TOP_Y, 0.0248))
+BARE_LEG = ((_ankle_y - 0.0020, 0.0106, 0.0010), (_ankle_y + 0.0100, 0.0108, 0.0008),
+            (_ankle_y + 0.0280, 0.0134, 0.0016), (THIGH_KNEE_Y - 0.0260, 0.0166, 0.0030),
+            (THIGH_KNEE_Y - 0.0120, 0.0160, 0.0016), (THIGH_KNEE_Y, 0.0156, -0.0008),
+            (THIGH_KNEE_Y + 0.0120, 0.0172, -0.0008), (THIGH_KNEE_Y + 0.0400, 0.0204, 0.0),
+            (THIGH_HIP_Y - 0.0200, 0.0226, 0.0), (THIGH_TOP_Y, 0.0236, 0.0))
+SHORTS_HEM_Y = THIGH_KNEE_Y + 0.0100
+
+
 def thigh_radius(y):
-    """The thigh loft's own radius at height y (pre-girth, the same rings the leg lofts below use): 0.0248 at the
-    top ring, 0.0236 at hip - 0.020, then the knee loft's taper to 0.0200."""
-    if y >= THIGH_HIP_Y - 0.020:
-        return 0.0236 + 0.0012 * min(1.0, (y - (THIGH_HIP_Y - 0.020)) / 0.032)
-    span = (THIGH_HIP_Y - 0.020) - (THIGH_KNEE_Y + 0.020)
-    return 0.0200 + 0.0036 * max(0.0, min(1.0, (y - (THIGH_KNEE_Y + 0.020)) / span))
+    """The trouser leg's own radius at height y (before the girth)."""
+    if y <= TROUSER_LEG[0][0]:
+        return TROUSER_LEG[0][1]
+    for (y0, r0), (y1, r1) in zip(TROUSER_LEG, TROUSER_LEG[1:]):
+        if y <= y1:
+            return r0 + (r1 - r0) * (y - y0) / (y1 - y0)
+    return TROUSER_LEG[-1][1]
 
 
 def thigh_shrink(y):
@@ -609,17 +746,6 @@ def thigh_shrink(y):
         return 0.0
     u = min(1.0, (y - THIGH_TOP_Y) / 0.020)
     return u * u * (3.0 - 2.0 * u)
-
-
-def trouser_half_width(y):
-    """The trouser shell's own half width at height y (its widest point, at the side): the hip ellipse or the thigh
-    section grown by the margin, whichever is wider — for the cargo pocket and the holster to sit on."""
-    hx0, _hz0 = hip_ellipse(y)
-    width = hx0 * girth
-    if y <= THIGH_TOP_Y:
-        leg = (thigh_radius(y) * 1.0 + TROUSER_MARGIN / girth) * girth
-        width = max(width, THIGH_CX + leg * (1.0 - thigh_shrink(y)))
-    return width
 
 
 def trouser_section(a, y, grow=1.0):
@@ -726,7 +852,12 @@ def trouser_bone(point):
     return out
 
 
-def trouser_shell(material, sides=14):
+def trouser_weights_y(y):
+    """trouser_bone for a detail that crosses the middle of the hips: by height alone."""
+    return trouser_bone(Vector((0.0, y, 0.0)))
+
+
+def trouser_shell(material, sides=24):
     """The trousers from the crotch to the waistband. Every ring below the hip line is the union of the hip ellipse
     and the two thighs' own sections (hip +/- THIGH_CX, the thigh radius and the same 0.94 depth the leg lofts use)
     grown by a millimetre and a half, sampled at `sides` angles — so the shell wraps the legs as their own outline.
@@ -738,9 +869,10 @@ def trouser_shell(material, sides=14):
     The weights blend from the legs to the torso over the 20 mm below the waistband's top edge: the low rows carry
     the same leg_weights(y) the thigh loft carries at that height, so a trouser leg and the thigh inside it move as
     one, and the waistband (where the belt sits) is the torso's own. Returns the faces it built (the mannequin
-    layer drops the waistband rows of its copy)."""
-    rows = [(CROTCH_Y, 1.0), (pelvis[1] - 0.040, 1.0), (pelvis[1] - 0.034, 1.0), (pelvis[1] - 0.026, 1.0),
-            (pelvis[1] - 0.016, 1.0), (pelvis[1] - 0.006, 1.0), (pelvis[1] + 0.004, 1.0),
+    layer drops the waistband rows of its copy). The lowest rows sink into the legs, so the shell runs out in them
+    instead of ending in a ledge over the thighs."""
+    rows = [(CROTCH_Y, -0.7), (pelvis[1] - 0.040, -0.3), (pelvis[1] - 0.034, 0.1), (pelvis[1] - 0.026, 0.55),
+            (pelvis[1] - 0.016, 0.9), (pelvis[1] - 0.006, 1.0), (pelvis[1] + 0.004, 1.0),
             (pelvis[1] + 0.012, 1.0), (pelvis[1] + 0.017, 1.0), (pelvis[1] + 0.020, 1.0),
             (pelvis[1] + 0.022, 1.0), (pelvis[1] + 0.024, 1.0)]
     ring_pts, ring_vs = [], []
@@ -776,22 +908,26 @@ def torso_section(y):
     return SHIRT_PROFILE[-1][1], SHIRT_PROFILE[-1][2]
 
 
-body([(x, y, z) for y, x, z in SHIRT_PROFILE], SHIRT, torso_weights, cap=(False, True))
+_shirt_rows = []
+for _a, _b in zip(SHIRT_PROFILE, SHIRT_PROFILE[1:]):         # a ring every 4 mm, for the folds (shirt_folds, below)
+    _n = max(1, int(round((_b[0] - _a[0]) / 0.0040)))
+    _shirt_rows += [tuple(u + (v - u) * k / _n for u, v in zip(_a, _b)) for k in range(_n)]
+# (these two lofts are the mannequin's body only: the clothes are cut in the tailor's shop below)
+body([(x, y, z) for y, x, z in _shirt_rows + [SHIRT_PROFILE[-1]]], SHIRT, torso_weights, sides=24, cap=(False, True))     # 24: the mannequin's waist joins the trouser shell's 24
 TROUSER_FACES = set(trouser_shell(PANTS))
+BODY_FACES = {f for f in bm.faces if f.material_index in (SHIRT, PANTS)}
 # The neck is thinner than the jaw it carries: at the old 0.021 radius it was wider than the chin, so the bottom of
 # the head stood inside the neck and the face read as a ball with no jaw at all. Its girth follows the body's only
 # partly — a heavy build has a thick neck, not a jaw swallowed by it — and the two lofts blend along the chain
 # (Chest → Neck → Neck2) so the throat bends with the chest and the head's own tilt.
 neck_girth = 1.0 + 0.35 * (girth - 1.0)
-loft([
-    (Vector((0.0, torso[1] + 0.060, 0.0)), 0.0225 * neck_girth),
-    (Vector((0.0, torso[1] + 0.076, 0.0)), 0.0190 * neck_girth),
-    (Vector((0.0, neck[1] + 0.002, 0.0)), 0.0158 * neck_girth),
-], SKIN, neck_weights, sides=12, cap=False)
-loft([
-    (Vector((0.0, neck[1] + 0.002, 0.0)), 0.0158 * neck_girth),
-    (Vector((0.0, neck[1] + 0.011, 0.0)), 0.0150 * neck_girth),
-], SKIN, neck_weights, sides=12, cap=False)
+_neck = ((torso[1] + 0.060, 0.0225), (torso[1] + 0.076, 0.0190), (neck[1] + 0.002, 0.0158), (neck[1] + 0.011, 0.0150))
+_neck_rings = []
+for (_y0, _r0), (_y1, _r1) in zip(_neck, _neck[1:]):        # a ring every 2 mm, for the shade under the chin to fall across
+    _n = max(1, int(round((_y1 - _y0) / 0.0022)))
+    _neck_rings += [(Vector((0.0, _y0 + (_y1 - _y0) * _k / _n, 0.0)), (_r0 + (_r1 - _r0) * _k / _n) * neck_girth)
+                    for _k in range(_n)]
+loft(_neck_rings + [(Vector((0.0, _neck[-1][0], 0.0)), _neck[-1][1] * neck_girth)], SKIN, neck_weights, sides=16, cap=False)
 
 # The head is a seventh of the body's height (0.0305 radius against the 0.422 rig): 0.0325 was a head and a half
 # too big next to the shoulders and made the figure read as a child in a coat.
@@ -803,7 +939,6 @@ loft([
 # a nose that reaches past the cheek, lips and ears. The old face was a sphere with two flat boxes stuck on it, one
 # for the eye and one for the brow: a mask, and it read as one from every angle but dead ahead.
 skull_r = 0.0305 * (1.0 + 0.03 * build)
-face_z = -skull_r
 s = skull_r
 h0 = head[1]
 # (height above the head joint in metres, half width, half depth, z centre) — the last three in skull radii.
@@ -811,10 +946,10 @@ h0 = head[1]
 # and the beards their own face's sections with skull_at(), and the hairline runs at the temples (-0.012), so
 # anything above that must be common to all of them.
 CRANIUM = [
-    (-0.0120, 0.70, 0.80, -0.13),   # below the cheekbones, at the hairline
-    (-0.0070, 0.76, 0.88, -0.06),   # cheekbones
-    (-0.0020, 0.78, 0.915, -0.03),  # under the eyes
-    (+0.0005, 0.782, 0.9185, -0.027),   # the socket floor (Y 0.01 of sculpt_offset), the recess's own height
+    (-0.0120, 0.70, 0.815, -0.115),   # below the cheekbones, at the hairline
+    (-0.0070, 0.76, 0.885, -0.055),   # cheekbones
+    (-0.0020, 0.78, 0.925, -0.02),  # under the eyes
+    (+0.0005, 0.788, 0.938, -0.008),   # the socket floor (Y 0.01 of sculpt_offset), the recess's own height
     (+0.0030, 0.80, 0.95, 0.00),    # eye line, the temples
     (+0.0055, 0.795, 0.9475, 0.005),    # the upper socket rim, under the brow (Y 0.15)
     (+0.0080, 0.79, 0.945, 0.01),   # brow
@@ -826,405 +961,546 @@ CRANIUM = [
     (+0.0325, 0.30, 0.37, 0.05),    # top
     (+0.0337, 0.14, 0.18, 0.05),    # the dome closes instead of ending in a flat fan
 ]
-# Three faces: the jaw, the chin, the nose and the mouth differ, the cranium above does not.
-# (rings, nose profiles, nose width, nostril, mouth half width); nose rings are (height, z centre, radius) in
-# skull radii, from the root under the brow to the base between the nostrils.
-FACE_SHAPES = [
-    # 0 — an oval face: a soft jaw, a medium chin, a straight nose
-    ([(-0.0305, 0.25, 0.30, -0.485),  # under the chin
-      (-0.0260, 0.44, 0.51, -0.395),  # chin
-      (-0.0215, 0.55, 0.625, -0.295), # lower jaw
-      (-0.0190, 0.596, 0.660, -0.236),    # the hollow under the cheekbone (Y -0.51)
-      (-0.0170, 0.64, 0.70, -0.20),   # jaw, at the mouth
-      (-0.0145, 0.68, 0.77, -0.16)],  # cheek, under the hairline
-     [(+0.0042, -0.908, 0.048),
-      (+0.0010, -0.932, 0.052),
-      (-0.0022, -0.960, 0.068),
-      (-0.0048, -0.984, 0.084),
-      (-0.0070, -0.998, 0.100),
-      (-0.0088, -0.986, 0.108),
-      (-0.0102, -0.966, 0.082),
-      (-0.0108, -0.948, 0.036)], 1.25, (0.062, -0.0088, -0.990), 0.25),
-    # 1 — a square face: a wide flat jaw and chin, a wider and shorter nose, a wider mouth
-    ([(-0.0295, 0.37, 0.34, -0.44),
-      (-0.0250, 0.56, 0.55, -0.375),
-      (-0.0212, 0.66, 0.64, -0.27),
-      (-0.0190, 0.676, 0.672, -0.213),
-      (-0.0170, 0.69, 0.71, -0.18),
-      (-0.0145, 0.69, 0.76, -0.15)],
-     [(+0.0040, -0.906, 0.050),
-      (+0.0008, -0.930, 0.056),
-      (-0.0024, -0.957, 0.073),
-      (-0.0050, -0.980, 0.090),
-      (-0.0072, -0.993, 0.105),
-      (-0.0090, -0.982, 0.112),
-      (-0.0104, -0.962, 0.086),
-      (-0.0110, -0.944, 0.038)], 1.38, (0.070, -0.0090, -0.984), 0.29),
-    # 2 — a long narrow face: a longer chin, a narrower jaw, a long narrow nose, a small mouth
-    ([(-0.0325, 0.21, 0.285, -0.53),
-      (-0.0272, 0.38, 0.49, -0.46),
-      (-0.0225, 0.50, 0.60, -0.325),
-      (-0.0190, 0.545, 0.645, -0.248),
-      (-0.0170, 0.58, 0.68, -0.22),
-      (-0.0145, 0.63, 0.76, -0.18)],
-     [(+0.0044, -0.910, 0.043),
-      (+0.0012, -0.936, 0.048),
-      (-0.0022, -0.966, 0.062),
-      (-0.0052, -0.992, 0.078),
-      (-0.0076, -1.006, 0.090),
-      (-0.0096, -0.994, 0.098),
-      (-0.0110, -0.974, 0.074),
-      (-0.0116, -0.956, 0.032)], 1.18, (0.055, -0.0096, -0.998), 0.21),
+# Eight faces: the rings below the hairline — the jaw and the chin — of three authored heads and of mixes between them;
+# the cranium above is common. What else tells the faces apart is in FACE_TRAITS.
+JAWS = [
+    # an oval face: a soft jaw, a medium chin
+    [(-0.0305, 0.25, 0.30, -0.485),  # under the chin
+     (-0.0260, 0.44, 0.51, -0.395),  # chin
+     (-0.0215, 0.55, 0.625, -0.295), # lower jaw
+     (-0.0190, 0.596, 0.660, -0.236),    # the hollow under the cheekbone
+     (-0.0170, 0.64, 0.70, -0.20),   # jaw, at the mouth
+     (-0.0145, 0.68, 0.77, -0.16)],  # cheek, under the hairline
+    # a square face: a wide flat jaw and chin (the hero's)
+    [(-0.0295, 0.37, 0.34, -0.44),
+     (-0.0250, 0.56, 0.55, -0.375),
+     (-0.0212, 0.66, 0.64, -0.27),
+     (-0.0190, 0.676, 0.672, -0.213),
+     (-0.0170, 0.69, 0.71, -0.18),
+     (-0.0145, 0.69, 0.76, -0.15)],
+    # a long narrow face: a longer chin, a narrower jaw
+    [(-0.0325, 0.21, 0.285, -0.53),
+     (-0.0272, 0.38, 0.49, -0.46),
+     (-0.0225, 0.50, 0.60, -0.325),
+     (-0.0190, 0.545, 0.645, -0.248),
+     (-0.0170, 0.58, 0.68, -0.22),
+     (-0.0145, 0.63, 0.76, -0.18)],
+    # the hero's: the square face with a heavier jaw and a broad chin (the official render)
+    [(-0.0302, 0.41, 0.36, -0.455),
+     (-0.0254, 0.60, 0.575, -0.385),
+     (-0.0214, 0.70, 0.655, -0.272),
+     (-0.0190, 0.712, 0.680, -0.213),
+     (-0.0170, 0.716, 0.715, -0.18),
+     (-0.0145, 0.708, 0.765, -0.15)],
 ]
-def blend_face(a, b, t, nose_len=1.0, nose_w_mul=1.0, mouth_mul=1.0):
-    """A face shape mixed between two of the authored ones: every ring, nose section, nose width, nostril and mouth
-    width is a linear mix, then the nose is stretched down from its root (`nose_len`), widened (`nose_w_mul`) and
-    the mouth scaled (`mouth_mul`). A convex mix of two valid ring tables is itself a valid shell, so the generated
-    shapes need no hand checking, and the three authored ones (0, 1, 2) stay exactly as they were — the hero wears 1.
-    Turn 764: the model carries eight faces instead of three."""
-    rings = [tuple(a[0][i][k] + (b[0][i][k] - a[0][i][k]) * t for k in range(4)) for i in range(len(a[0]))]
-    root_y = a[1][0][0] + (b[1][0][0] - a[1][0][0]) * t
-    nose = []
-    for i, (ay, az, ar) in enumerate(a[1]):
-        by, bz, br = b[1][i]
-        y = ay + (by - ay) * t
-        nose.append((root_y + (y - root_y) * nose_len, az + (bz - az) * t, (ar + (br - ar) * t) * nose_w_mul))
-    nose_w = (a[2] + (b[2] - a[2]) * t) * nose_w_mul
-    ny = a[3][1] + (b[3][1] - a[3][1]) * t
-    nostril = (a[3][0] + (b[3][0] - a[3][0]) * t, root_y + (ny - root_y) * nose_len, a[3][2] + (b[3][2] - a[3][2]) * t)
-    mouth_w = (a[4] + (b[4] - a[4]) * t) * mouth_mul
-    return (rings, nose, nose_w, nostril, mouth_w)
 
 
-FACE_SHAPES = FACE_SHAPES + [
-    blend_face(FACE_SHAPES[0], FACE_SHAPES[1], 0.50, nose_len=1.02, mouth_mul=1.04),            # 3 oval-square
-    blend_face(FACE_SHAPES[1], FACE_SHAPES[2], 0.50, nose_len=0.97, mouth_mul=0.96),            # 4 square-narrow
-    blend_face(FACE_SHAPES[0], FACE_SHAPES[2], 0.50, nose_len=1.04, nose_w_mul=0.94),           # 5 oval-narrow
-    blend_face(FACE_SHAPES[0], FACE_SHAPES[1], 0.30, nose_len=1.06, nose_w_mul=1.06, mouth_mul=0.95),   # 6
-    blend_face(FACE_SHAPES[2], FACE_SHAPES[1], 0.35, nose_len=0.95, nose_w_mul=1.08, mouth_mul=1.06),   # 7
-]
-HEAD_RINGS = FACE_SHAPES[0][0] + CRANIUM
+def blend_jaw(a, b, t):
+    """A jaw between two of the authored ones: a mix of two valid ring tables is a valid shell."""
+    return [tuple(u + (v - u) * t for u, v in zip(ra, rb)) for ra, rb in zip(JAWS[a], JAWS[b])]
+
+
+FACE_TABLES = [rings + CRANIUM for rings in JAWS[:3] + [blend_jaw(0, 1, 0.50), blend_jaw(1, 2, 0.50), blend_jaw(0, 2, 0.50),
+                                                    blend_jaw(0, 1, 0.30), blend_jaw(2, 1, 0.35), JAWS[3]]]
+HEAD_RINGS = FACE_TABLES[0]
+
+
+def section_curve(table):
+    """The skull's half width, half depth and centre as smooth curves of the height, through a ring table (a monotone
+    cubic, so the sections bend evenly between two rings instead of in facets)."""
+    ys = [ring[0] for ring in table]
+    gaps = [b - a for a, b in zip(ys, ys[1:])]
+    curves = []
+    for k in (1, 2, 3):
+        vs = [ring[k] for ring in table]
+        d = [(b - a) / g for a, b, g in zip(vs, vs[1:], gaps)]
+        m = [d[0]] + [0.0] * (len(vs) - 2) + [d[-1]]
+        for i in range(1, len(vs) - 1):
+            if d[i - 1] * d[i] > 0.0:
+                w1, w2 = 2.0 * gaps[i] + gaps[i - 1], gaps[i] + 2.0 * gaps[i - 1]
+                m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+        curves.append((vs, m))
+
+    def at(y):
+        y = max(ys[0], min(ys[-1], y))
+        i = min(len(gaps) - 1, max(0, bisect.bisect_right(ys, y) - 1))
+        g, t = gaps[i], (y - ys[i]) / gaps[i]
+        return tuple(((2.0 * t ** 3 - 3.0 * t ** 2 + 1.0) * vs[i] + (t ** 3 - 2.0 * t ** 2 + t) * g * m[i]
+                      + (-2.0 * t ** 3 + 3.0 * t ** 2) * vs[i + 1] + (t ** 3 - t ** 2) * g * m[i + 1]) * s
+                     for vs, m in curves)
+    return at
+
+
+_curves = {}
+_curve_tables = []      # keeps the tables alive, so an id is never reused
 
 
 def skull_at(y, rings=None):
-    """Half width, half depth and z centre (metres) of the skull at height y above the head joint: the ring table
-    read between two sections, so the hair and the ears can quote the head rather than guess at it."""
+    """Half width, half depth and z centre (metres) of the skull at height y above the head joint."""
     table = rings if rings is not None else HEAD_RINGS
-    if y <= table[0][0]:
-        ring = table[0]
-        return ring[1] * s, ring[2] * s, ring[3] * s
-    for lower, upper in zip(table, table[1:]):
-        if y <= upper[0]:
-            t = (y - lower[0]) / (upper[0] - lower[0])
-            return tuple((lower[k] + (upper[k] - lower[k]) * t) * s for k in (1, 2, 3))
-    ring = table[-1]
-    return ring[1] * s, ring[2] * s, ring[3] * s
+    curve = _curves.get(id(table))
+    if curve is None:
+        curve = _curves[id(table)] = section_curve(table)
+        _curve_tables.append(table)
+    return curve(y)
 
 
 def skull_at_widest(y):
     """The widest of the eight faces at height y: the hair is shared by all of them, so it has to clear the widest
     jaw and not only the one this ped happens to wear (the beards, built per face since turn 795, quote their own
     section table instead)."""
-    return tuple(max(v) for v in zip(*(skull_at(y, shape[0] + CRANIUM) for shape in FACE_SHAPES)))
+    return tuple(max(v) for v in zip(*(skull_at(y, table) for table in FACE_TABLES)))
 
 
-def sculpt_offset(x, y_rel, a):
-    """Small displacements (metres) that turn the elliptical skull section into a face: a brow ridge over the eyes,
-    a recessed socket around each eye, cheekbones, a hollow under them, a muzzle carrying the lips and a chin.
-    `a` is the ring angle (0 = front), so only the face side is touched; the back of the head stays the clean
-    ellipse the hair quotes."""
-    front = max(0.0, math.cos(a))
-    if front <= 1e-6:
-        return 0.0, 0.0
-    X, Y = x / s, y_rel / s
-
-    def g(v, c, w):
-        return math.exp(-((v - c) / w) ** 2)
-
-    dx = dz = 0.0
-    # The brow ridge runs over the eyes, not over the bridge of the nose (the old ridge was centred on X = 0 and sat
-    # at the forehead ring): it is strongest above each eye, so the brow overhangs the socket and throws it into
-    # shade, and the forehead above it stays a plain dome.
-    brow = g(Y, 0.32, 0.16) * (0.66 + 0.34 * g(abs(X), 0.34, 0.24)) * front
-    dz -= 0.072 * brow
-    for side in (1.0, -1.0):
-        # The eye socket is a deep, flat-bottomed recess following the orbital plane, not the skull's ellipse: the
-        # ellipse curves forward towards the nose, so a Gaussian recess left the inner side of the eye buried in
-        # skin and the pupil read as looking at the nose (cross-eyed). `orbit` is the height the ellipse stands
-        # forward of its own value at the eye centre; adding it back inside keeps the socket floor level across the
-        # whole eye, wide towards the nose and narrow to the temple. The recess is narrow in height (wy) so the
-        # brow ring above and the cheek ring below stay out and form the socket's rim.
-        d = X - side * 0.33
-        wx = math.exp(-(d / (0.27 if d * side < 0.0 else 0.23)) ** 4)
-        wy = g(Y, 0.10, 0.13)
-        # `orbit` is the height the ellipse stands off its own value at the eye centre (positive towards the nose,
-        # negative towards the temple); adding it back over the eye's whole width levels the socket floor in x, so a
-        # flat eye lens sits inside the recess instead of poking out at its outer corner.
-        orbit = 0.95 * (math.sqrt(max(0.0, 1.0 - (X / 0.80) ** 2)) - 0.911)
-        socket = wx * wy * front
-        dz += 0.105 * socket + orbit * min(1.0, wx * 1.2) * wy * front
-        # The cheekbone: a ridge under the outer half of the eye, out and forward; and the hollow under it, so the
-        # cheek has a bone and a shadow line instead of one smooth balloon from the eye to the jaw.
-        cheek = g(X, side * 0.50, 0.17) * g(Y, -0.16, 0.11) * front
-        dz -= 0.038 * cheek
-        dx += side * 0.030 * cheek
-        hollow = g(X, side * 0.40, 0.16) * g(Y, -0.50, 0.16) * front
-        dz += 0.034 * hollow
-    muzzle = g(Y, -0.61, 0.18) * g(X, 0.0, 0.26) * front
-    dz -= 0.020 * muzzle
-    chin = g(Y, -0.85, 0.16) * g(X, 0.0, 0.24) * front
-    dz -= 0.058 * chin
-    return dx * s, dz * s
+# ---- the face -----------------------------------------------------------------------------------------------------
+# One surface: the skull's sections with the features sculpted into it (skin_point), sampled on a grid whose rows run
+# round the lids and the lips and whose columns pass through the corners of the eyes and of the mouth. The upper
+# lip, the lid and the wing of the nose are therefore edges of the skin itself and nothing is laid on the face. All
+# lengths of this section are in skull radii (X across, Y up from the head joint, Z back), like the ring tables.
+#
+# What tells the eight faces apart besides the jaw and the chin of their rings: the nose (bridge height, width,
+# length, tip), the lips, the cheekbone, the hollow under it, the chin and the mouth's half width. Everything from
+# the brow up is the same in all of them, because the brows, the eyes and the hair are shared.
+# The expression is the face's own too: `lids` is how far the eye is open, `tilt` how much higher its outer corner stands,
+# `droop` how far the corners of the mouth hang, `fold` the crease from the nose to the mouth, `frown` the furrows
+# between the brows, `ridge` the weight of the brow ridge and `brow` the brow itself: how much lower its inner end lies,
+# how much higher its outer one, how thick it is.
+FACE_TRAITS = [
+    dict(bridge=1.00, nose_w=1.00, nose_len=1.00, tip=1.00, lips=1.00, cheek=1.0, hollow=0.8, chin=1.0, mouth=0.245),
+    dict(bridge=1.05, nose_w=1.16, nose_len=0.98, tip=1.02, lips=0.85, cheek=1.2, hollow=0.7, chin=1.3, mouth=0.275,
+         lids=0.92, droop=0.25, fold=1.3, frown=0.3, ridge=1.25, brow=(0.012, 0.0, 1.20)),
+    dict(bridge=1.20, nose_w=0.88, nose_len=1.08, tip=1.12, lips=0.80, cheek=1.1, hollow=1.6, chin=1.1, mouth=0.225,
+         lids=0.90, droop=0.35, fold=1.5, frown=0.2, brow=(0.004, 0.006, 0.80)),
+    dict(bridge=0.90, nose_w=1.10, nose_len=1.00, tip=0.95, lips=1.15, cheek=0.8, hollow=0.4, chin=0.9, mouth=0.255,
+         lids=1.06, droop=-0.25, brow=(-0.012, -0.004, 1.05)),
+    dict(bridge=1.30, nose_w=1.00, nose_len=1.05, tip=1.00, lips=0.90, cheek=1.4, hollow=1.3, chin=1.2, mouth=0.245,
+         lids=0.88, tilt=0.020, fold=1.2, frown=0.45, ridge=1.3, brow=(0.018, 0.010, 1.25)),
+    dict(bridge=0.95, nose_w=0.92, nose_len=0.96, tip=0.90, lips=1.10, cheek=1.2, hollow=1.0, chin=0.8, mouth=0.235,
+         lids=1.08, tilt=0.018, droop=-0.2, fold=0.7, brow=(-0.006, 0.010, 0.78)),
+    dict(bridge=0.75, nose_w=1.28, nose_len=0.97, tip=1.05, lips=1.35, cheek=1.0, hollow=0.5, chin=0.9, mouth=0.265,
+         fold=1.2, ridge=1.15, brow=(0.0, 0.0, 1.15)),
+    dict(bridge=1.10, nose_w=1.12, nose_len=1.06, tip=1.15, lips=0.95, cheek=0.9, hollow=1.2, chin=1.4, mouth=0.255,
+         lids=0.86, tilt=0.004, droop=0.5, fold=1.8, frown=0.5, ridge=1.3, brow=(0.008, -0.014, 1.35)),
+    # the hero (8): the glare of the official render
+    dict(bridge=1.22, nose_w=1.18, nose_len=1.01, tip=1.04, lips=0.72, cheek=1.6, hollow=1.0, chin=1.5, mouth=0.270,
+         lids=0.66, tilt=0.030, droop=1.0, fold=2.6, frown=1.0, ridge=1.9, brow=(0.046, 0.012, 1.28)),
+]
+FACE_DEFAULTS = dict(lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0))
+for _t in FACE_TRAITS:
+    for _k, _v in FACE_DEFAULTS.items():
+        _t.setdefault(_k, _v)
+EYE_X, EYE_Y, EYE_HALF = 0.330, 0.130, 0.165     # the eye's centre and half width
+EYEBALL_R, EYEBALL_Z = 0.230, -0.612             # the ball under the lids and its centre
+SEAM_Y = -0.545                                  # where the lips meet
+LIP_UP, LIP_DOWN = 0.070, 0.088                  # the lips' heights at the middle
+FACE_TOP = 0.0125 / s                            # the face shells end here, the shared cranium goes on
 
 
-def skull_front(x, y_rel, rings=None):
-    """The sculpted skin's front z at (x, height above the head joint): the ring section plus sculpt_offset()."""
-    hx, hz, zc = skull_at(y_rel, rings)
-    t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
-    a = math.asin(t)
-    z = zc - hz * math.sqrt(max(0.0, 1.0 - t * t))
-    _dx, dz = sculpt_offset(x, y_rel, a)
-    return z + dz
+def _jitter(i, seed):
+    """A deterministic number in 0..1 for a lock index: so a head of hair is uneven the same way on every build."""
+    v = math.sin(i * 12.9898 + seed * 78.233) * 43758.5453
+    return v - math.floor(v)
 
 
-def head_shell(rings, material, bone, sides=24, caps=(True, True)):
-    """The skull: a closed stack of the face sections (each given as (height, half width, half depth, z centre) in
-    metres) with the facial planes of sculpt_offset() pushed into the front half. Sections rather than a loft along
-    a path, because loft() builds its rings square to the path and a section that steps forward for the chin would
-    tilt the one above it."""
-    ring_vs, ring_pts = [], []
-    for y, hx, hz, zc in rings:
-        angles = [2.0 * math.pi * i / sides for i in range(sides)]
-        pts = []
-        for a in angles:
-            x = math.sin(a) * hx
-            z = zc - math.cos(a) * hz
-            dx, dz = sculpt_offset(x, y - h0, a)
-            pts.append(Vector((x + dx, y, z + dz)))
-        ring_pts.append(pts)
-        ring_vs.append([vert(gp, bone) for gp in pts])
-    for i in range(len(rings) - 1):
-        mid_z = 0.5 * (rings[i][3] + rings[i + 1][3])
-        for k in range(sides):
-            j = (k + 1) % sides
-            quad = [ring_vs[i][k], ring_vs[i][j], ring_vs[i + 1][j], ring_vs[i + 1][k]]
-            pts = [ring_pts[i][k], ring_pts[i][j], ring_pts[i + 1][j], ring_pts[i + 1][k]]
-            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
-            face(quad, material, centre - Vector((0.0, centre.y, mid_z)))
-    for end, sign, wanted in ((0, -1.0, caps[0]), (len(rings) - 1, 1.0, caps[1])):
-        if not wanted:
-            continue
-        y, _hx, _hz, zc = rings[end]
-        centre = vert(Vector((0.0, y, zc)), bone)
-        vs = ring_vs[end]
-        for k in range(sides):
-            j = (k + 1) % sides
-            face([centre, vs[k], vs[j]], material, Vector((0.0, sign, 0.0)))
-    return ring_vs
+def step(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
 
 
-# The top ring of each of the three face shells (all three at CRANIUM[0]) and the cranium's own first ring: the two
-# sides meet there in separate vertices — they have to, the renderer picks the face shape by material (ped_skin_f0..2
-# against ped_skin) — and `seam_normals()` below gives the seam the normal of both sides' faces together.
+def bell(v, c, w):
+    return math.exp(-((v - c) / w) ** 2)
+
+
+def smooth_min(a, b, k):
+    h = max(0.0, min(1.0, 0.5 + 0.5 * (b - a) / k))
+    return b + (a - b) * h - k * h * (1.0 - h)
+
+
+def mouth_drop(t, ax):
+    """How far the line between the lips has sunk at |x|: nothing in the middle, the most at the corner."""
+    m = ax / t["mouth"]
+    return 0.050 * t["droop"] * min(1.0, m) ** 2.2 * (1.0 - step(1.0, 1.6, m))
+
+
+def skin_shade(face_id, x, Y):
+    """The shade a crease of the face lies in (the baked one is too coarse for them): 1 is none."""
+    t, ax = FACE_TRAITS[face_id], abs(x)
+    if Y > 0.40:
+        return 1.0
+    d = 0.42 * t["frown"] * bell(ax, 0.080, 0.022) * bell(Y, 0.255, 0.070)
+    d += 0.16 * t["frown"] * bell(Y, 0.150, 0.020) * bell(ax, 0.0, 0.10)
+    fold_x = 0.177 + 0.15 * step(-0.27, -0.56, Y)
+    d += 0.15 * min(2.4, t["fold"]) * bell(ax, fold_x, 0.030) * step(-0.64, -0.50, Y) * (1.0 - step(-0.32, -0.22, Y))
+    d += 0.16 * bell(Y, -0.695, 0.035) * bell(x, 0.0, 0.17)                                        # under the lip
+    d += (0.10 + 0.10 * (t["ridge"] - 1.0)) * bell(ax, 0.20, 0.11) * bell(Y, 0.195, 0.045)         # over the lid
+    d += 0.10 * bell(ax, 0.30, 0.13) * bell(Y, 0.045, 0.022)                                       # under the eye
+    d += 0.14 * max(0.0, t["droop"]) * bell(ax, t["mouth"] * 1.12, 0.035) * bell(Y, SEAM_Y - 0.075, 0.050)
+    return 1.0 - min(0.55, d)
+
+
+def skin_point(face_id, a, Y):
+    """The skin at ring angle `a` (0 = front) and height Y of a face, in skull radii."""
+    hx, hz, zc = (v / s for v in skull_at(Y * s, FACE_TABLES[face_id]))
+    X, Z = math.sin(a) * hx, zc - math.cos(a) * hz
+    front = max(0.0, math.cos(a)) ** 0.6 if math.cos(a) > 0.0 else 0.0
+    if front <= 0.0 or Y > 0.62:
+        return X, Y, Z
+    t = FACE_TRAITS[face_id]
+    ax, sx = abs(X), (1.0 if X >= 0.0 else -1.0)
+    # the brow ridge over the eyes, the glabella between them, and the temple falling away behind its end
+    low = 0.030 * (t["ridge"] - 1.0)
+    Z -= (0.040 * t["ridge"] * bell(Y, 0.285 - low, 0.085) * (1.0 - step(0.33, 0.405, Y) * step(1.0, 1.2, t["ridge"]))
+          * (bell(ax, 0.30, 0.22) + 0.35 * bell(ax, 0.0, 0.14)) * front)
+    # the frown: a furrow either side of the glabella, the brow's muscle gathered beside it
+    Z += t["frown"] * 0.020 * bell(ax, 0.080, 0.022) * bell(Y, 0.255, 0.065)
+    Z -= t["frown"] * 0.018 * bell(ax, 0.155, 0.045) * bell(Y, 0.235, 0.050)
+    # the orbit: the skin falls back to one plane across the eye whatever the skull's curve does there
+    w = step(0.085, 0.185, ax) * (1.0 - step(0.50, 0.66, ax)) * step(-0.06, 0.09, Y) * (1.0 - step(0.165, 0.285, Y))
+    Z += (-0.800 + 0.10 * max(0.0, ax - 0.40) - Z) * w * 0.92
+    # the lids: the skin goes over the eyeball, so it bulges round the opening and folds in above it
+    dx, dy = ax - EYE_X, Y - EYE_Y
+    lid = EYEBALL_R + (0.024 if dy > 0.0 else 0.017)
+    rr = lid * lid - dx * dx - 1.35 * dy * dy
+    if rr > 0.0:
+        Z = smooth_min(Z, EYEBALL_Z - math.sqrt(rr), 0.018)
+    # the cheekbone, the hollow under it, the cheek's fat beside the mouth and the fold from the nose to its corner
+    cheek = bell(ax, 0.50, 0.17) * bell(Y, -0.07, 0.115) * front * t["cheek"]
+    Z -= 0.036 * cheek
+    X += sx * 0.022 * cheek
+    Z += 0.030 * bell(ax, 0.47, 0.13) * bell(Y, -0.42, 0.15) * front * t["hollow"]
+    X -= sx * 0.022 * step(0.45, 0.62, ax) * bell(Y, -0.40, 0.17) * t["hollow"]
+    fold_x = 0.165 + 0.15 * step(-0.27, -0.56, Y)
+    Z += 0.013 * t["fold"] * bell(ax, fold_x + 0.012, 0.028) * step(-0.62, -0.50, Y) * (1.0 - step(-0.36, -0.24, Y))
+    Z -= 0.010 * t["fold"] * bell(ax, fold_x + 0.070, 0.050) * step(-0.60, -0.48, Y) * (1.0 - step(-0.30, -0.18, Y))
+    # the muzzle, the chin and the crease between it and the lower lip
+    Z -= 0.040 * bell(Y, -0.53, 0.17) * bell(X, 0.0, 0.27)
+    Z -= 0.050 * bell(Y, -0.845, 0.11) * bell(X, 0.0, 0.20) * t["chin"]
+    Z += 0.022 * bell(Y, -0.695, 0.045) * bell(X, 0.0, 0.20)
+    # the nose
+    n = EYE_Y + 0.04 + (Y - EYE_Y - 0.04) / t["nose_len"]
+    if -0.42 < n < 0.30 and ax < 0.42:
+        ridge = nose_ridge(n)
+        ridge = (ridge * (t["bridge"] if n > -0.12 else 1.0 + (t["bridge"] - 1.0) * step(-0.24, -0.12, n))
+                 * (1.0 + (t["tip"] - 1.0) * bell(n, -0.26, 0.07)))
+        half = (0.070 + 0.030 * step(0.12, -0.10, n) + 0.014 * bell(n, -0.255, 0.06)) * t["nose_w"]
+        Z -= ridge * math.exp(-(ax / half) ** 2.4)
+        wing = bell(ax, 0.118 * t["nose_w"], 0.050) * bell(n, -0.283, 0.052)
+        under = step(-0.362, -0.322, n)
+        Z -= 0.092 * wing * under
+        Z += 0.012 * bell(ax, 0.185 * t["nose_w"], 0.022) * bell(n, -0.285, 0.05)
+    # the groove under the nose and the lips themselves (lip_open: how far the lip reaches at this X)
+    Z += 0.012 * bell(X, 0.0, 0.030) * bell(Y, -0.425, 0.040)
+    m = ax / t["mouth"]
+    if m < 1.45:
+        open_ = lip_open(m)
+        line = SEAM_Y - mouth_drop(t, ax)
+        o = (Y - line) / max(0.12, open_)
+        fade = 1.0 - step(0.75, 1.15, m)
+        Z -= 0.034 * bell(o, 0.034, 0.030) * fade * (0.7 + 0.3 * t["lips"])
+        Z -= 0.044 * bell(o, -0.045, 0.036) * fade * t["lips"]
+        Z += 0.030 * bell(Y, line, 0.010) * (1.0 - step(0.9, 1.15, m))
+        Z += 0.016 * bell(m, 1.05, 0.14) * bell(Y, line, 0.05)
+    return X, Y, Z
+
+
+def nose_ridge(n):
+    """How far the ridge of the nose stands off the face at height n: the root between the eyes, the bridge, the tip
+    and the step back to the upper lip."""
+    marks = ((-0.40, 0.0), (-0.372, 0.012), (-0.345, 0.095), (-0.315, 0.178), (-0.275, 0.212), (-0.235, 0.204),
+             (-0.16, 0.160), (-0.05, 0.110), (0.06, 0.066), (0.15, 0.040), (0.22, 0.026), (0.30, 0.0))
+    for (n0, r0), (n1, r1) in zip(marks, marks[1:]):
+        if n <= n1:
+            return r0 + (r1 - r0) * max(0.0, (n - n0) / (n1 - n0))
+    return 0.0
+
+
+def lip_open(m):
+    """The lips' height at m = |x| / the mouth's half width, 1 in the middle: closed at the corner, and the rows open
+    again beyond it."""
+    if m <= 1.0:
+        return max(0.10, (1.0 - m ** 2.3) ** 0.75)
+    return 0.10 + 0.90 * step(1.0, 1.7, m)
+
+
+def lid_open(e, upper):
+    """The lid's height over the line of the corners at e (-1 the inner corner, 1 the outer)."""
+    if abs(e) >= 1.0:
+        return 0.0
+    c = e + (0.12 if upper else -0.14) * (1.0 - e * e)     # the upper lid peaks inwards, the lower one outwards
+    return (0.053 if upper else 0.041) * max(0.0, 1.0 - abs(c) ** 2.2) ** 0.85
+
+
+# The grid. Columns: X at the eye line for the front of the face, then ring angles round to the back of the head.
+_COLUMN_X = (0.0, 0.040, 0.080, 0.122, 0.165, 0.205, 0.247, 0.288, 0.330, 0.372, 0.413, 0.455, 0.495, 0.550, 0.615,
+             0.680, 0.745)
+_COLUMN_A = tuple(math.asin(x / 0.800) for x in _COLUMN_X) + tuple(math.radians(d) for d in (81, 94, 109, 126, 144, 162))
+FACE_COLUMNS = [-a for a in reversed(_COLUMN_A[1:])] + list(_COLUMN_A) + [math.pi]
+LIP_ROWS_DOWN = (-0.088, -0.060, -0.030, -0.006)
+LIP_ROWS_UP = (0.006, 0.026, 0.048, 0.070)
+FACE_ROWS = ([-0.90, -0.84, -0.785, -0.735, -0.690, -0.655]
+             + [SEAM_Y + o for o in LIP_ROWS_DOWN] + [SEAM_Y] + [SEAM_Y + o for o in LIP_ROWS_UP]
+             + [-0.440, -0.405, -0.375, -0.353, -0.332, -0.305, -0.270, -0.230, -0.185, -0.135, -0.085, -0.035, 0.010,
+                0.050, 0.085, 0.110]
+             + [0.124, 0.127, 0.133, 0.136]
+             + [0.155, 0.175, 0.200, 0.230, 0.265, 0.305, 0.350, FACE_TOP])
+ROW_LID_LOW = FACE_ROWS.index(0.127)     # the lower lid's inner edge; the upper lid's is the next row
+ROW_LIPS = (FACE_ROWS.index(SEAM_Y + LIP_ROWS_DOWN[0]), FACE_ROWS.index(SEAM_Y + LIP_ROWS_UP[-1]))
+ROW_SEAM = FACE_ROWS.index(SEAM_Y)
+
+
+def grid_point(face_id, column, row):
+    """The skin at a grid node: the row bent round the lids and the lips, the column drawn to the corner of the mouth."""
+    a, Y = FACE_COLUMNS[column], FACE_ROWS[row]
+    t = FACE_TRAITS[face_id]
+    if abs(a) > 1.5:
+        return skin_point(face_id, a, Y)
+    if -0.40 < Y < 0.0:          # the nose's own rows go with its length
+        Y = max(-0.398, 0.17 + (Y - 0.17) * (1.0 + (t["nose_len"] - 1.0) * step(0.0, -0.10, Y)))
+    # the column of X 0.33 at the eye line goes to the corner of the mouth, the ones either side with it
+    near = bell(Y, SEAM_Y, 0.16)
+    hx = skull_at(Y * s, FACE_TABLES[face_id])[0] / s
+    corner = math.asin(min(0.95, t["mouth"] / hx))
+    at = _COLUMN_A[8]
+    pull = corner / at
+    aa = abs(a)
+    bent = aa * pull if aa <= at else corner + (aa - at) * (1.3 - corner) / (1.3 - at) if aa < 1.3 else aa
+    a = math.copysign(aa + (bent - aa) * near, a)
+    X = math.sin(a) * hx
+    ax = abs(X)
+    o = Y - SEAM_Y
+    if -0.19 < o < 0.14:
+        open_ = lip_open(ax / t["mouth"])
+        edge = LIP_UP if o > 0.0 else -LIP_DOWN
+        limit = 0.14 if o > 0.0 else -0.19
+        size = open_ * (0.72 + 0.28 * t["lips"])
+        if abs(o) <= abs(edge):
+            o *= size
+        else:
+            o = edge * size + (o - edge) * (limit - edge * size) / (limit - edge)
+        if o > 0.0:              # the bow of the upper lip
+            o += 0.010 * (bell(ax, 0.055, 0.035) - 1.3 * bell(ax, 0.0, 0.028)) * step(0.0, 0.05, o)
+        sag = mouth_drop(t, ax) * (1.0 - step(0.45, 1.0, abs(o / limit)))
+        Y = SEAM_Y + o - 0.006 * step(0.6, 1.1, ax / t["mouth"]) - sag
+    e = (ax - EYE_X) / EYE_HALF
+    if -1.45 < e < 1.45 and -0.05 < Y < 0.30:
+        fall = (1.0 - (Y - 0.133) / 0.167) if Y > EYE_Y else (1.0 - (0.127 - Y) / 0.177)
+        fall = max(0.0, min(1.0, fall))
+        Y += t["lids"] * (lid_open(e, True) * fall if Y > EYE_Y else -lid_open(e, False) * fall)
+        Y += t["tilt"] * max(-1.0, min(1.0, e)) * fall * (1.0 - step(1.0, 1.45, abs(e)))
+    x, y, z = skin_point(face_id, a, Y)
+    if row in (ROW_LID_LOW, ROW_LID_LOW + 1) and abs(e) < 1.0:
+        # the lid's inner edge, back on the eyeball
+        dx, dy = ax - EYE_X, Y - EYE_Y
+        z = EYEBALL_Z - math.sqrt(max(0.0, (EYEBALL_R + 0.004) ** 2 - dx * dx - 1.35 * dy * dy))
+    return x, y, z
+
+
+def to_head(q):
+    return Vector((q[0] * s, h0 + q[1] * s, q[2] * s))
+
+
+def grid_normals(points):
+    """The outward normal of every node of a closed-round grid points[row][column]."""
+    out = []
+    count = len(points[0])
+    for r in range(len(points)):
+        line = []
+        for c in range(count):
+            du = points[r][(c + 1) % count] - points[r][c - 1]
+            dv = points[min(r + 1, len(points) - 1)][c] - points[max(r - 1, 0)][c]
+            n = dv.cross(du)
+            line.append(n.normalized() if n.length > 1e-12 else Vector((0.0, -1.0, 0.0)))
+        out.append(line)
+    return out
+
+
+def grid_faces(points, vs, material_of, skip=None):
+    """The quads of a closed-round grid, columns running from -x over the front to +x and the back."""
+    count = len(points[0])
+    for r in range(len(points) - 1):
+        for c in range(count):
+            j = (c + 1) % count
+            if skip is not None and skip(r, c):
+                continue
+            quad = [points[r][c], points[r][j], points[r + 1][j], points[r + 1][c]]
+            n = (quad[3] - quad[0]).cross(quad[1] - quad[0]) + (quad[1] - quad[2]).cross(quad[3] - quad[2])
+            if n.length < 1e-14:
+                continue
+            face([vs[r][c], vs[r][j], vs[r + 1][j], vs[r + 1][c]], material_of(r, c), n)
+
+
 SEAM_RINGS = []
+SHADE_FREE = set()      # faces that cast no baked shade: a relief finer than the grid of the cloth under it
+FACE_GRIDS = []      # per face (points, normals): the beards are laid on the same nodes
 
 
-def nose_shell(profiles, material, bone, nose_w, sides=16, depth=0.82):
-    """The nose: a stack of horizontal elliptical sections (height above the head joint, z centre and radius in
-    skull radii), built the way the skull is. A loft along the sloped bridge tilted its rings and folded the tip
-    (three inverted faces per shape); horizontal sections keep every ring square to the face and let the ridge run
-    from the root under the brow to a rounded tip and a flat base between the nostrils."""
-    angles = [2.0 * math.pi * i / sides for i in range(sides)]
-    ring_vs, ring_pts = [], []
-    for y_rel, z_s, r in profiles:
-        y = h0 + y_rel
-        rx = r * nose_w * s
-        rz = r * depth * s
-        zc = z_s * s
-        pts = [Vector((math.sin(a) * rx, y, zc - math.cos(a) * rz)) for a in angles]
-        ring_pts.append(pts)
-        ring_vs.append([vert(gp, bone) for gp in pts])
-    for i in range(len(profiles) - 1):
-        mid_y = h0 + 0.5 * (profiles[i][0] + profiles[i + 1][0])
-        mid_z = 0.5 * (profiles[i][1] + profiles[i + 1][1]) * s
-        for k in range(sides):
-            j = (k + 1) % sides
-            quad = [ring_vs[i][k], ring_vs[i][j], ring_vs[i + 1][j], ring_vs[i + 1][k]]
-            pts = [ring_pts[i][k], ring_pts[i][j], ring_pts[i + 1][j], ring_pts[i + 1][k]]
-            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
-            face(quad, material, centre - Vector((0.0, mid_y, mid_z)))
-    for end, sign in ((0, 1.0), (len(profiles) - 1, -1.0)):
-        y_rel, z_s, _r = profiles[end]
-        y = h0 + y_rel
-        zc = z_s * s
-        centre = vert(Vector((0.0, y, zc)), bone)
-        vs = ring_vs[end]
-        for k in range(sides):
-            j = (k + 1) % sides
-            face([centre, vs[k], vs[j]], material, Vector((0.0, sign, 0.0)))
+def build_face(face_id):
+    skin = MATERIALS.index("ped_skin_f%d" % face_id)
+    lip = MATERIALS.index("ped_lip_f%d" % face_id)
+    seam = MATERIALS.index("ped_seam_f%d" % face_id)
+    count = len(FACE_COLUMNS)
+    bottom = FACE_TABLES[face_id][0][0] / s
+    rows = [to_head(skin_point(face_id, a, bottom)) for a in FACE_COLUMNS]
+    points = [rows] + [[to_head(grid_point(face_id, c, r)) for c in range(count)] for r in range(len(FACE_ROWS))]
+    normals = grid_normals(points)
+    FACE_GRIDS.append((points, normals))
+    vs = [[vert(q, "Head") for q in line] for line in points]
+    for q_line, v_line in zip(points, vs):
+        for a, q, v in zip(FACE_COLUMNS, q_line, v_line):
+            if abs(a) < 1.2:
+                shade_of[v] = skin_shade(face_id, q.x / s, (q.y - h0) / s)
+    corner = {c for c, a in enumerate(FACE_COLUMNS) if abs(a) < _COLUMN_A[8] - 1e-6}      # columns inside the mouth
+    first = {c for c, a in enumerate(FACE_COLUMNS) if abs(a) < _COLUMN_A[8] + 1e-6}
+    eye_cells = {c for c, a in enumerate(FACE_COLUMNS)
+                 if _COLUMN_A[4] - 1e-6 <= a < _COLUMN_A[12] - 1e-6 or -_COLUMN_A[12] - 1e-6 <= a < -_COLUMN_A[4] - 1e-6}
 
+    def material_of(r, c):
+        r -= 1
+        if c in first and (c + 1) in first and ROW_LIPS[0] <= r < ROW_LIPS[1]:
+            return lip
+        return skin
 
-def build_face(shape, index):
-    """One face shape: the sculpted skull shell, the nose with its wings and nostrils, the lips and the seam of the
-    mouth. Every one of them is drawn in this shape's own skin and lip materials (ped_skin_f0..2, ped_lip_f0..2),
-    which is how the renderer draws the shape an instance was given and leaves the other two out."""
-    skin = MATERIALS.index("ped_skin_f%d" % index)
-    lip = MATERIALS.index("ped_lip_f%d" % index)
-    seam = MATERIALS.index("ped_seam_f%d" % index)
-    rings, nose, nose_w, nostril, mouth_w = shape
-    # Only the rings below the hairline differ between the three faces: the cranium above them is built once, in
-    # the shared skin material (build_cranium below), instead of being copied into all three ped_skin_f0..2 shells.
-    table = rings + [CRANIUM[0]]
-    rings_vs = head_shell([(h0 + y, hx * s, hz * s, zc * s) for y, hx, hz, zc in table], skin, "Head", sides=28,
-                          caps=(True, False))
-    SEAM_RINGS.append(rings_vs[-1])
-
-    def at_face(xs, y_rel, inset=0.0):
-        """A point on this face's skin at x = xs * s, `inset` * s in front of the surface."""
-        x = xs * s
-        return Vector((x, h0 + y_rel, skull_front(x, y_rel, table) - inset * s))
-
-    # The nose: a tapered ridge from the root under the brow through the bridge to a rounded tip and a base between
-    # the nostrils; the wing spheres give it alae, so it is a nose and not a stick on a flat cheek.
-    nose_shell(nose, skin, "Head", nose_w * 1.04, depth=0.78)
+    grid_faces(points, vs, material_of, skip=lambda r, c: r - 1 == ROW_LID_LOW and c in eye_cells)
+    zc = sum((q.z for q in rows), 0.0) / count
+    centre = vert(Vector((0.0, rows[0].y - 0.0006, zc)), "Head")
+    for c in range(count):
+        face([centre, vs[0][c], vs[0][(c + 1) % count]], skin, Vector((0.0, -1.0, 0.0)))
+    SEAM_RINGS.append(vs[-1])
+    # the line between the lips: a dark thread in the crease
+    line = [points[ROW_SEAM + 1][c] + Vector((0.0, 0.0, -0.0001)) for c in sorted(first)]
+    loft([(q, 0.0080 * s * (1.0 - 0.7 * abs(i / (len(line) - 1.0) * 2.0 - 1.0) ** 3)) for i, q in enumerate(line)],
+         seam, "Head", sides=5, cap=False)
+    # the nostrils: two dark hollows under the tip
+    t = FACE_TRAITS[face_id]
     for side in (1.0, -1.0):
-        # Turn 950: with the tip rolled under, the nostrils are dark openings tucked beneath it instead of two
-        # lip-coloured beads hanging off a flat base, and the wings sit a little fuller beside the tip.
-        sphere((side * (nostril[0] + 0.045) * s, h0 + nostril[1] - 0.0006, nostril[2] * s + 0.020 * s),
-               0.056 * s, skin, "Head", rings=4, sides=8, scale=(0.92, 0.78, 0.95))
-        sphere((side * nostril[0] * 0.95 * s, h0 + nostril[1] - 0.0022, nostril[2] * s - 0.020 * s), 0.032 * s,
-               seam, "Head", rings=3, sides=8, scale=(1.0, 0.50, 0.80))
-
-    # The mouth: two lips that meet at the corners over a dark seam. A loft's `depth` squashes the cross-section
-    # across the path and `width` front to back, so the first version's `depth=0.34` made two 0.8 mm tall ridges
-    # standing 1.2 mm off the face, and their paths stayed 4.8 mm apart all the way out — the lips never touched and
-    # the corners of the mouth were an open gap. Now each lip's path climbs/falls to the seam line at the corners
-    # (`dy * (1 - t**1.8)`), the radius is the lip's height with `width=0.55` giving only the protrusion, so the two
-    # tubes touch along the whole seam and meet in a corner, and the seam tube sits a hair proud of the crease.
-    # Turn 737: the lips sat 2 mm proud of the chin in a side view — a muzzle instead of a mouth. They are flatter
-    # now (0.42 of the tube's radius in front of the face, not 0.55), the corners roll back into the skin
-    # (`tuck`, squared towards the corners), and the seam is a finer dark crease.
-    lip_columns = (-1.0, -0.76, -0.42, 0.0, 0.42, 0.76, 1.0)
-    seam_y = -0.0166
-
-    def lip_loft(dy, height, factors, bow=0.0, tuck=0.014):
-        pts = []
-        for x, k in zip(lip_columns, factors):
-            t = abs(x)
-            y = seam_y + dy * (1.0 - t ** 1.9)
-            if bow:
-                y -= bow * (1.0 - min(1.0, t / 0.6))
-            pts.append((at_face(x * mouth_w, y, 0.0002 + tuck * t * t), height * k * s))
-        loft(pts, lip, "Head", sides=10, width=0.42, depth=1.0, cap=False)
-
-    lip_loft(+0.0010, 0.034, (0.26, 0.80, 1.00, 0.92, 1.00, 0.80, 0.26), bow=0.0004)   # the upper lip, cupid's bow
-    lip_loft(-0.0011, 0.040, (0.26, 0.80, 1.00, 1.08, 1.00, 0.80, 0.26))                 # the lower, fuller in front
-    seam_xs = (-0.94, -0.72, -0.38, 0.0, 0.38, 0.72, 0.94)
-    seam_f = (0.26, 0.80, 0.95, 1.0, 0.95, 0.80, 0.26)
-    loft([(at_face(x * mouth_w, seam_y, 0.0004 + 0.016 * x * x), 0.012 * k * s) for x, k in zip(seam_xs, seam_f)],
-         seam, "Head", sides=6, width=0.80, depth=1.0, cap=False)
+        x = 0.062 * t["nose_w"]
+        y = 0.17 + (-0.341 - 0.17) * t["nose_len"]
+        hx = skull_at(y * s, FACE_TABLES[face_id])[0] / s
+        q = skin_point(face_id, math.asin(x / hx), y)
+        sphere((side * x * s, h0 + (y - 0.002) * s, (q[2] + 0.010) * s), s, seam, "Head", rings=4, sides=8,
+               scale=(0.024, 0.013, 0.036))
 
 
 def build_cranium():
-    """The skull above the hairline: the same eleven sections in every face shape, one shell in ped_skin (28 sides
-    and a ring at the socket floor and under the brow rim, so sculpt_offset's eye socket and brow ridge are sampled
-    where they change)."""
-    return head_shell([(h0 + y, hx * s, hz * s, zc * s) for y, hx, hz, zc in CRANIUM], SKIN, "Head", sides=28,
-                      caps=(False, True))[0]
+    """The skull above the brow, shared by every face, on the same columns."""
+    heights = [FACE_TOP, 0.50, 0.60, 0.705, 0.80, 0.88, 0.95, 1.01, 1.06, 1.095]
+    points = [[to_head(skin_point(0, a, y)) for a in FACE_COLUMNS] for y in heights]
+    vs = [[vert(q, "Head") for q in line] for line in points]
+    grid_faces(points, vs, lambda r, c: SKIN)
+    top = vert(Vector((0.0, h0 + 1.108 * s, 0.05 * s)), "Head")
+    for c in range(len(FACE_COLUMNS)):
+        face([top, vs[-1][c], vs[-1][(c + 1) % len(FACE_COLUMNS)]], SKIN, Vector((0.0, 1.0, 0.0)))
+    return vs[0]
 
 
-for shape_index, shape in enumerate(FACE_SHAPES):
-    build_face(shape, shape_index)
+for _fi in range(len(FACE_TABLES)):
+    build_face(_fi)
 CRANIUM_SEAM = build_cranium()
 
-# The eyes: a white lens lofted along the socket floor, an iris and a pupil on it, an eyelid over each edge in skin
-# and a brow on the brow ridge. The socket floor lies ~3 mm behind the brow ring and ~2 mm behind the cheek ring, so
-# the eye sits in a socket; the lens is 0.6 mm proud of the floor and follows its curve (an ellipsoid lens that flat
-# sank into the floor on the nose side, and the pupil read as looking inwards), the lids crop the white to an almond
-# and give the eye an edge. Eyes, brows and ears are shared by the three shapes: they sit at the eye line, above
-# everything the shapes disagree about.
-eye_x = 0.33 * s
-eye_y = h0 + 0.0040
-eye_floor = skull_front(eye_x, 0.0040)
-eye_front = eye_floor - 0.026 * s
-for sx in (1.0, -1.0):
-    ex = sx * eye_x
-    loft([(Vector((ex + t * 0.145 * s, eye_y, skull_front(ex + t * 0.145 * s, 0.0040) - 0.010 * s)),
-           r * s, 1.0, 0.016 / r)
-          for t, r in ((-1.0, 0.016), (-0.72, 0.038), (-0.40, 0.054), (0.0, 0.060),
-                       (0.40, 0.054), (0.72, 0.038), (1.0, 0.016))],
-         EYE, "Head", sides=10)
-    sphere((ex, eye_y, eye_front + 0.006 * s), s, IRIS, "Head", rings=3, sides=10,
-           scale=(0.053, 0.053, 0.010))
-    sphere((ex, eye_y, eye_front - 0.002 * s), s, PUPIL, "Head", rings=3, sides=8,
-           scale=(0.024, 0.024, 0.006))
-    # The lids: a tube over each edge of the lens, its inner edge following the lip of the lid down to the corner
-    # (|t| = 1 at the canthus), placed in front of the socket skin and of the white it crops.
-    for sign, cover, r_mid, r_end in ((1.0, 0.044, 0.017, 0.010), (-1.0, 0.048, 0.015, 0.010)):
-        profiles = []
-        for t in (-1.0, -0.72, -0.38, 0.0, 0.38, 0.72, 1.0):
-            a = abs(t)
-            r = (r_mid + (r_end - r_mid) * a ** 1.6) * s
-            x = ex + t * 0.175 * s
-            y = eye_y + sign * (cover * (1.0 - a ** 1.35) * s + r * 0.9)
-            z = min(skull_front(x, y - h0) - 0.004 * s, eye_front + r * 0.80 - 0.0001)
-            profiles.append((Vector((x, y, z)), r))
-        loft(profiles, SKIN, "Head", sides=8, depth=0.80, cap=False)
-    # Turn 756: the upper lid's inner rim carries a lash line. The lid was plain skin from the white up to the
-    # crease, so at any distance the eye read as a white almond with nothing but a brow above it; a thin dark tube
-    # (the hair's own colour, since a lash is the hair's colour) follows the same arc a shade lower and a shade
-    # forward of the lid tube's lower edge, and stops at the canthi.
-    lash = []
-    for t in (-0.94, -0.70, -0.38, 0.0, 0.38, 0.70, 0.94):
-        a = abs(t)
-        r = (0.0125 - 0.0052 * a ** 1.6) * s
-        x = ex + t * 0.170 * s
-        y = eye_y + (0.044 * (1.0 - a ** 1.35)) * s - 0.0022 * s
-        # In front of the white, not behind it: the white's front plane is eye_front and the lid's tube touches it
-        # (its centre stands r*0.8 back and its depth 0.8 r brings the face of it level), so a lash centred at
-        # eye_front + r*0.8 was buried inside the lid.
-        z = min(skull_front(x, y - h0) - 0.004 * s, eye_front - 1.1 * r)
-        lash.append((Vector((x, y, z)), r))
-    loft(lash, HAIR, "Head", sides=6, depth=0.70, cap=(True, True))
-    # The brow: a thick low strip of hair on the brow ridge, its inner end sitting down on the bridge (the scowl of
-    # the reference sheet's face), the arch above the pupil and the tail dropping towards the temple.
-    loft([
-        (Vector((sx * x * s, h0 + y, skull_front(sx * x * s, y) - 0.0022 * s)), r * s)
-        for x, y, r in ((0.12, 0.0052, 0.016), (0.26, 0.0074, 0.024), (0.40, 0.0088, 0.026),
-                        (0.53, 0.0082, 0.021), (0.62, 0.0066, 0.012))
-    ], HAIR, "Head", sides=6, depth=0.72)
+# The eyes: a ball behind the lids, the iris and the pupil on it as discs of the same curvature, and a point of light
+# in the pupil's upper corner. The lash line runs along the edge of the upper lid, the brow lies on the brow ridge.
 
-# The ears: flattened against the sides of the head and a couple of millimetres proud of it, tall enough to read
-# as an ear under the hair instead of a shard. Turn 737: an oval plate with a rolled helix rim around its top and
-# back edge (a small tube along the outline, 0.9 mm proud) — a flat disc had no ear in it at all.
+
+def ball_point(sx, x, y, lift):
+    dx, dy = x - EYE_X, y - EYE_Y
+    return Vector((sx * x * s, h0 + y * s,
+                   (EYEBALL_Z - math.sqrt(max(0.0, (EYEBALL_R + lift) ** 2 - dx * dx - 1.35 * dy * dy))) * s))
+
+
+def eye_disc(sx, x, y, radius, lift, material, sides):
+    centre = vert(ball_point(sx, x, y, lift + 0.002), "Head")
+    ring = [vert(ball_point(sx, x + radius * math.cos(2.0 * math.pi * k / sides),
+                            y + radius * math.sin(2.0 * math.pi * k / sides), lift), "Head") for k in range(sides)]
+    for k in range(sides):
+        face([centre, ring[k], ring[(k + 1) % sides]], material, Vector((0.0, 0.0, -1.0)))
+
+
 for sx in (1.0, -1.0):
-    _ey, _ez, _ry, _rz = h0 - 0.0010, 0.008 * s, 0.188 * 1.12 * s, 0.188 * 0.58 * s
-    sphere((sx * 0.795 * s, _ey, _ez), 0.188 * s, SKIN, "Head", rings=5, sides=12,
-           scale=(0.30, 1.12, 0.58))
-    rim_pts = []
-    for k in range(11):
-        ang = -1.15 + (k / 10.0) * 4.05       # from the front of the lobe, over the top, round the back
-        # Turn 950: the tube tapers to the lobe and the back so its ends roll into the plate instead of standing
-        # there as two beads.
-        rim_pts.append((Vector((sx * (0.795 * s + 0.0010),
-                                _ey + math.cos(ang) * _ry,
-                                _ez + math.sin(ang) * _rz)),
-                        0.00045 + 0.00062 * math.sin(math.pi * k / 10.0) ** 0.5))
-    loft(rim_pts, SKIN, "Head", sides=6, cap=(True, True))
-    # Turn 756: an inner fold (the antihelix) and the lobe. The rim made the outline of an ear and the plate inside
-    # was a bare oval: the antihelix is a second, shorter arc of the same tube a third of the way in from the rim
-    # (from the top of the ear down the back to the lobe), and the lobe a small swelling at the bottom front,
-    # both in skin so the shading does the work.
-    anti = []
-    for k in range(7):
-        ang = 0.55 + (k / 6.0) * 2.30           # from above the canal, round the back, down to the lobe
-        anti.append((Vector((sx * (0.795 * s + 0.0022),
-                             _ey + math.cos(ang) * _ry * 0.58,
-                             _ez + math.sin(ang) * _rz * 0.60)),
-                     0.00032 + 0.00058 * math.sin(math.pi * k / 6.0) ** 0.5))
-    loft(anti, SKIN, "Head", sides=6, cap=(True, True))
-    sphere((sx * (0.795 * s + 0.0012), _ey - _ry * 0.86, _ez - _rz * 0.10), 0.0031, SKIN, "Head", rings=3, sides=8,
-           scale=(0.62, 1.05, 0.95))
+    cols = [EYE_X + EYE_HALF * 1.08 * (k / 4.0 - 1.0) for k in range(9)]
+    lines = [EYE_Y + 0.085 * (k / 2.0 - 1.0) for k in range(5)]
+    grid = [[vert(ball_point(sx, x, y, 0.0), "Head") for x in cols] for y in lines]
+    for r in range(4):
+        for c in range(8):
+            face([grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], grid[r + 1][c]], EYE, Vector((0.0, 0.0, -1.0)))
+    gaze = EYE_X - 0.006
+    eye_disc(sx, gaze, EYE_Y + 0.006, 0.066, 0.006, IRIS, 16)
+    eye_disc(sx, gaze, EYE_Y + 0.006, 0.030, 0.010, PUPIL, 12)
+    eye_disc(sx, gaze + 0.018, EYE_Y + 0.028, 0.010, 0.014, EYE, 6)
+
+# The brows and the lashes, per face: they carry most of its expression. The brow is a patch of hair with ragged edges on
+# the brow ridge, thinner towards both ends.
+def build_brow(face_id):
+    t = FACE_TRAITS[face_id]
+    material = MATERIALS.index("ped_brow_f%d" % face_id)
+    low, high, thick = t["brow"]
+    for sx in (1.0, -1.0):
+        lash = []
+        for k in range(9):
+            e = -0.96 + 1.98 * k / 8.0
+            x = EYE_X + EYE_HALF * e
+            y = EYE_Y + t["lids"] * lid_open(e, True) + t["tilt"] * e + 0.003
+            q = ball_point(sx, min(x, EYE_X + EYE_HALF), y, 0.026)
+            lash.append((q, (0.0055 + 0.0055 * step(-1.0, 0.7, e)) * s * (1.0 if k < 8 else 0.4)))
+        loft(lash, material, "Head", sides=5, cap=(True, True))
+        marks = ((0.094, 0.240, 0.014), (0.122, 0.254, 0.027), (0.165, 0.267, 0.032), (0.215, 0.279, 0.032),
+                 (0.255, 0.288, 0.031), (0.300, 0.298, 0.030), (0.345, 0.305, 0.028), (0.390, 0.309, 0.026),
+                 (0.435, 0.307, 0.023), (0.480, 0.301, 0.019), (0.525, 0.288, 0.015), (0.580, 0.266, 0.006))
+        patch = []
+        for i, (x, y, half) in enumerate(marks):
+            out_ = (x - 0.094) / 0.486
+            y += -low * (1.0 - out_) ** 1.6 + high * out_
+            half *= thick * (1.0 + 0.16 * (-1.0) ** i)
+            line = []
+            for k in range(5):
+                f = k / 2.0 - 1.0
+                yy = y + f * half + 0.006 * (_jitter(i, 7 + face_id) - 0.5)
+                q = skin_point(face_id, math.asin(x / (skull_at(yy * s)[0] / s)), yy)
+                lift = 0.022 * (1.0 - f * f) * min(1.0, 0.45 + 0.25 * i) - 0.006
+                line.append(vert(Vector((sx * q[0] * s, h0 + q[1] * s, (q[2] - lift) * s)), "Head"))
+            patch.append(line)
+        for i in range(len(patch) - 1):
+            for k in range(4):
+                face([patch[i][k], patch[i][k + 1], patch[i + 1][k + 1], patch[i + 1][k]], material,
+                     Vector((0.3 * sx, 0.0, -1.0)))
+
+
+for _fi in range(len(FACE_TABLES)):
+    build_brow(_fi)
+
+# The ears: a shell on rings about the ear's own centre, from the bowl at the canal over the inner fold and the
+# groove to the rolled rim, which dies away into the cheek at the front and into the lobe below.
+EAR_Y, EAR_Z = -0.035, 0.115
+for sx in (1.0, -1.0):
+    sides = 22
+    radii = (0.22, 0.42, 0.58, 0.72, 0.86, 0.96, 1.00, 0.86)
+    ears = []
+    for q_r in radii:
+        line = []
+        for k in range(sides):
+            th = 2.0 * math.pi * k / sides           # 0 up, a quarter turn is towards the back
+            up, back = math.cos(th), math.sin(th)
+            rim = step(-0.55, 0.05, back + 0.55 * max(0.0, up)) * step(-0.95, -0.45, up + 0.3 * max(0.0, back))
+            if radii.index(q_r) == 7:
+                h = -0.075
+            else:
+                h = (0.004 * bell(q_r, 0.0, 0.4) + rim * (0.050 * bell(q_r, 0.62, 0.13) + 0.070 * bell(q_r, 0.95, 0.10))
+                     + 0.034 * (1.0 - rim) * step(0.3, 0.7, q_r) * (1.0 - 0.6 * step(0.8, 1.0, q_r)))
+            y = EAR_Y + up * q_r * (0.235 if up > 0.0 else 0.215) + 0.02 * back * q_r
+            z = EAR_Z + back * q_r * (0.140 if up > 0.0 else 0.140 - 0.045 * up * up) + 0.05 * (y - EAR_Y)
+            skull_x = skull_at(y * s)[0] / s * math.sqrt(max(0.05, 1.0 - (z / 0.95) ** 2))
+            line.append(Vector((sx * (skull_x + 0.012 + h + 0.020 + 0.48 * max(-0.06, z - EAR_Z + 0.06)) * s,
+                                h0 + y * s, z * s)))
+        ears.append(line)
+    vs = [[vert(q, "Head") for q in line] for line in ears]
+    mid = vert(Vector((sum((q.x for q in ears[0]), 0.0) / sides, h0 + EAR_Y * s, EAR_Z * s)), "Head")
+    for k in range(sides):
+        j = (k + 1) % sides
+        face([mid, vs[0][k], vs[0][j]], SKIN, Vector((sx, 0.0, 0.0)))
+        for r in range(len(radii) - 1):
+            out_ = Vector((sx, 0.0, 0.0)) if r < 5 else (ears[r][k] - Vector((ears[r][k].x, h0 + EAR_Y * s, EAR_Z * s)))
+            if r == 6:
+                out_ = out_ - Vector((sx * 0.01, 0.0, 0.0))
+            face([vs[r][k], vs[r][j], vs[r + 1][j], vs[r + 1][k]], SKIN, out_)
 
 # ---- the hair ---------------------------------------------------------------------------------------------------
 # The hair is a hood over the head, not a cap on top of it: the skin shell is the whole skull, so a second shell that
@@ -1239,11 +1515,7 @@ for sx in (1.0, -1.0):
 # peaked cap (a curved visor, not a box), a lumpy afro of overlapping lobes, a ponytail tie and a tapering tail of
 # three locks, a mohawk of separate spikes, a ribbed knitted watch cap with a turned cuff and a top knob, and a
 # shaggy mop whose fringe hangs in separate locks over the brow and the temples.
-def hair_ring(y, k, out=0.0005):
-    """A hood ring at height y above the head joint: the skull's section there, k times over and `out` metres more.
-    The widest of the three faces, so a hood clears the square jaw as well as the narrow one."""
-    hx, hz, zc = skull_at_widest(y)
-    return (h0 + y, hx * k + out, hz * k + out, zc)
+
 
 
 def smile(a, b, x):
@@ -1313,15 +1585,8 @@ def hairline_curve(points):
     return edge
 
 
-def skull_pt(a, y, k=1.0, out=0.0, z_off=0.0):
-    """The point on the (widest) skull at angle a and height y above the head joint, k times over and `out` metres
-    off the skin; angle 0 is the front of the face and pi the back of the head."""
-    hx, hz, zc = skull_at_widest(y)
-    return Vector((math.sin(a) * (hx * k + out), h0 + y, zc + z_off - math.cos(a) * (hz * k + out)))
-
-
 def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=28, rows=7, bone="Head",
-             comb=0.0, comb_n=12, comb_phase=0.0, rip=0.0, rip_n=9, clearance=0.0003):
+             comb=0.0, comb_n=12, comb_phase=0.0, rip=0.0, rip_n=9, clearance=0.0003, shade=1.0):
     """A cap of hair over the skull: its lower edge follows the hairline curve `edge(a)` and the rows climb the
     skull's own sections (the widest of the three faces, so the cap clears a square jaw) to a ring near the crown,
     closed with a fan. A row stands `k` times the section plus `out` metres off the skull, growing to `k_top`
@@ -1403,6 +1668,7 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
         pts = [cap_point(a, y, rr, roff, extra) for a, y, rr, roff, extra in row]
         ring_pts.append(pts)
         ring_vs.append([vert(gp, bone) for gp in pts])
+        shade_of.update((v, shade * (0.86 + 0.24 * _jitter(i, 41 + len(ring_vs)))) for i, v in enumerate(ring_vs[-1]))
     for r in range(len(ring_vs) - 1):
         for sidx in range(sides):
             j = (sidx + 1) % sides
@@ -1414,501 +1680,457 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
     top_pts = ring_pts[-1]
     cz = sum(p.z for p in top_pts) / len(top_pts)
     centre = vert(Vector((0.0, h0 + top + 0.0004, cz)), bone)
+    shade_of[centre] = shade
     for sidx in range(sides):
         j = (sidx + 1) % sides
         face([centre, ring_vs[-1][sidx], ring_vs[-1][j]], material, Vector((0.0, 1.0, 0.0)))
 
 
-def _jitter(i, seed):
-    """A deterministic number in 0..1 for a lock index: so a head of hair is uneven the same way on every build."""
-    v = math.sin(i * 12.9898 + seed * 78.233) * 43758.5453
-    return v - math.floor(v)
+# ---- the locks ----------------------------------------------------------------------------------------------------
+# A head of hair is a thin cap on the scalp (hair_cap, whose edge is the hairline) under a hundred or so locks: each
+# one a tapering ridge that starts sunk in the hair below it, follows a direction field over the scalp and ends on
+# top of the next. `flow(p)` gives the combing direction at a point of the scalp in skull radii.
+SCALP_C = Vector((0.0, 0.25, 0.03))      # the point the scalp is looked at from
+_SCALP = [tuple(v / s for v in skull_at_widest((-1.10 + 0.005 * i) * s)) for i in range(441)]
 
 
-def hair_flow(edge, material, count=20, k=1.045, k_top=1.13, out=0.0016, top=0.0348, bone="Head", seed=0,
-              t_end=-0.045, radius=0.0031, width=1.30, depth=0.42, sweep=0.0, sides=5, flare=0.030):
-    """Combed clumps of hair lying over a hair_cap(): `count` flattened locks, each laid along a meridian of the
-    skull from near the crown (`t` 0.92) down over the hairline (`t` 0, and past it to `t_end` — the uneven edge),
-    each with its own length, thickness and sideways drift (`sweep`, radians of angle drift from the crown to the
-    tip, so the locks lie combed to one side instead of radiating). They stand 1-2 mm proud of the cap, so the hair
-    reads as strands over the scalp instead of a smooth helmet with a hard rim."""
-    for i in range(count):
-        u = _jitter(i, seed)
-        v = _jitter(i + 37, seed)
-        w = _jitter(i + 91, seed)
-        a = 2.0 * math.pi * (i + 0.5 + 0.45 * (u - 0.5)) / count
-        a = a + sweep * (0.55 + 0.45 * w)
-        end_t = t_end - 0.050 * v
-        lift = out * (0.75 + 0.55 * w)
-        rad = radius * (0.72 + 0.52 * v)
-        ts = (0.92, 0.74, 0.54, 0.34, 0.14, 0.0, end_t * 0.55, end_t)
-        radii = (0.46, 0.80, 1.00, 0.96, 0.80, 0.62, 0.42, 0.16)
-        pts = []
-        for t, rk in zip(ts, radii):
-            y = edge(a) + (top - edge(a)) * t
-            tt = max(0.0, t)
-            kk = k + (k_top - k) * (tt ** 1.4) + flare * (1.0 - tt) * (0.6 + 0.4 * w)
-            pts.append((skull_pt(a, y, kk, lift + 0.0004 * (1.0 - tt)), rad * rk, width, depth))
-        loft(pts, material, bone, sides=sides, cap=(False, True))
+def scalp_inside(q):
+    if q.y >= 1.105:
+        return False
+    f = max(0.0, min(439.999, (q.y + 1.10) / 0.005))
+    i = int(f)
+    hx, hz, zc = (_SCALP[i][k] + (_SCALP[i + 1][k] - _SCALP[i][k]) * (f - i) for k in range(3))
+    return (q.x / hx) ** 2 + ((q.z - zc) / hz) ** 2 < 1.0
 
 
-def hair_tuft(base, normal, along, height, half_along, half_side, material, bone="Head"):
-    """One pointed tuft of hair: a four-sided blade standing on the scalp at `base` and rising `height` metres out
-    along `normal` (half depth `half_along` in the scalp direction `along`, half breadth `half_side` across it),
-    with one smaller mid ring so the blade narrows instead of being a raw pyramid and a tip vertex."""
-    n = normal.normalized()
-    across = along.cross(n).normalized()
-
-    def ring(h, s_along, s_side):
-        c = base + n * h
-        pts = [c - along * (half_along * s_along) - across * (half_side * s_side),
-               c + along * (half_along * s_along) - across * (half_side * s_side),
-               c + along * (half_along * s_along) + across * (half_side * s_side),
-               c - along * (half_along * s_along) + across * (half_side * s_side)]
-        return pts, [vert(p, bone) for p in pts]
-
-    l_pts, lower = ring(0.0, 1.0, 1.0)
-    u_pts, upper = ring(0.55 * height, 0.56, 0.48)
-    tip_pt = base + n * height
-    tip = vert(tip_pt, bone)
-    for i in range(4):
-        j = (i + 1) % 4
-        # The outward vector is computed in game space (the ring points), not from the BMVerts' Blender-space .co:
-        # subtracting a game-space vector from .co and letting face() convert it again pointed the normals of the
-        # mohawk spikes at random.
-        out1 = (l_pts[i] + l_pts[j] + u_pts[j] + u_pts[i]) * 0.25 - (base + n * (0.24 * height))
-        face([lower[i], lower[j], upper[j], upper[i]], material, out1)
-        out2 = (u_pts[i] + u_pts[j] + tip_pt) / 3.0 - (base + n * (0.78 * height))
-        face([upper[i], upper[j], tip], material, out2)
+def scalp(q):
+    """The scalp under a point (skull radii): (the point on the skin, the outward normal)."""
+    d = (q - SCALP_C).normalized()
+    lo, hi = 0.3, 1.8
+    for _ in range(16):
+        mid = 0.5 * (lo + hi)
+        if scalp_inside(SCALP_C + d * mid):
+            lo = mid
+        else:
+            hi = mid
+    at = SCALP_C + d * lo
+    return at, Vector((at.x / 0.64, (at.y - 0.25) / 0.74, (at.z - 0.03) / 0.90)).normalized()
 
 
-def hair_crest(material):
-    """A mohawk: eleven separate pointed blades along the sagittal midline from the forehead over the crown to the
-    back, each standing on the skull's own surface and pointing out along its radial normal, over a low shaved base
-    ridge so the scalp shows between the spikes but not a gap under them."""
-    stations = ((0.0116, 'f', 0.0036, 0.20), (0.0160, 'f', 0.0078, 0.23), (0.0208, 'f', 0.0125, 0.25),
-                (0.0258, 'f', 0.0158, 0.26), (0.0298, 'f', 0.0172, 0.26), (0.0320, 't', 0.0178, 0.26),
-                (0.0298, 'b', 0.0168, 0.25), (0.0258, 'b', 0.0146, 0.24), (0.0208, 'b', 0.0112, 0.23),
-                (0.0156, 'b', 0.0068, 0.21), (0.0108, 'b', 0.0030, 0.19))
-    ridge_rows = []
-    for y_rel, where, h, w in stations:
-        hx, hz, zc = skull_at_widest(y_rel)
-        z = zc - hz if where == 'f' else (zc + hz if where == 'b' else zc)
-        n = Vector((0.0, y_rel - 0.006, z)).normalized()
-        tang = Vector((0.0, -n.z, n.y))
-        base = Vector((0.0, h0 + y_rel, z))
-        hair_tuft(base, n, tang, h, w * s * 0.5, 0.055 * s, material)
-        hh = 0.34 * h
-        ridge_rows.append(([vert(Vector((side * w * 0.95 * s * 0.5, h0 + y_rel, z)), "Head") for side in (-1.0, 1.0)],
-                           [vert(Vector((side * w * 0.50 * s * 0.5, h0 + y_rel + n.y * hh, z + n.z * hh)), "Head")
-                            for side in (-1.0, 1.0)], n))
-    for i in range(len(ridge_rows) - 1):
-        (b0, t0, n0), (b1, t1, n1) = ridge_rows[i], ridge_rows[i + 1]
-        face([t0[0], t0[1], t1[1], t1[0]], material, (n0 + n1) * 0.5)
-        face([b0[0], t0[0], t1[0], b1[0]], material, Vector((-1.0, 0.0, 0.0)))
-        face([b0[1], b1[1], t1[1], t0[1]], material, Vector((1.0, 0.0, 0.0)))
-    for end, sign in ((0, 1.0), (len(ridge_rows) - 1, -1.0)):
-        base, top, normal = ridge_rows[end]
-        face([base[0], base[1], top[1], top[0]], material, normal * sign)
+def scalp_angle(q):
+    return math.atan2(q.x, -(q.z - 0.02))
 
 
-def hair_lock(path, radii, material, sides=6, width=1.0, depth=1.0, bone="Head", cap=(False, True)):
-    """One hanging lock of hair: a tapered loft through `path` (points), radius `radii` at each point."""
-    loft([(Vector(p), r, width, depth) for p, r in zip(path, radii)], material, bone, sides=sides, cap=cap)
+def scalp_roots(count, edge, margin=0.0, seed=0):
+    """`count` points spread evenly over the scalp above the hairline, uneven by a little."""
+    out = []
+    total = int(count * 1.9)
+    for i in range(total):
+        up = 1.0 - (i + 0.5) / total * 1.62
+        around = i * 2.399963 + 0.7 * (_jitter(i, seed) - 0.5)
+        r = math.sqrt(max(0.0, 1.0 - up * up))
+        at, _n = scalp(SCALP_C + Vector((math.sin(around) * r, up, -math.cos(around) * r)))
+        if at.y * s > edge(scalp_angle(at)) + margin * s:
+            out.append(at)
+    return out
 
 
-# 0 — a short crop: the hairline runs behind the ears and straight across the forehead above the brows. Combed
-# ridges round the head with a ragged cut edge and a sideburn each side. This is the cut the player wears.
-_SHORT_EDGE = hairline(0.0152, 0.0085, 0.0060, -0.0155)
-hair_cap(_SHORT_EDGE, HAIR_SHORT, k=1.036, k_top=1.095, sides=28, rows=7,
-         comb=0.0228, comb_n=6, rip=0.0006, rip_n=6)
-hair_flow(_SHORT_EDGE, HAIR_SHORT, count=26, k=1.036, k_top=1.095, out=0.0010, seed=3, t_end=0.001,
-          radius=0.0034, sweep=0.20, flare=0.006)
-for sx in (1.0, -1.0):
-    a = sx * 1.34
-    loft([(skull_pt(a, 0.0110, 1.035, 0.0004), 0.0024, 1.0, 0.85), (skull_pt(a, 0.0062, 1.030, 0.0004), 0.0020, 1.0, 0.80),
-          (skull_pt(a, 0.0018, 1.022, 0.0003), 0.0011, 1.0, 0.75)], HAIR_SHORT, "Head", sides=6)
+def hair_strand(material, root, flow, length, width, lift=(0.02, 0.10, 0.05), segments=5, seed=0, hang=-9.0,
+                edge=None, over=0.05, thick=0.055, droop=0.0, ear=0.0, under=9):
+    """One lock from `root`: `lift` is its height over the scalp at the root, in the middle and at the tip, `hang` the
+    height below which it leaves the scalp and falls free, `under` the first segment that needs an underside, `edge` and `over` stop it that far under the hairline."""
+    u, v = _jitter(seed, 5), _jitter(seed, 9)
+    length *= 0.80 + 0.40 * u
+    width *= 0.80 + 0.40 * v
+    path, normals = [], []
+    q, n = scalp(root)
+    free = False
+    for i in range(segments + 1):
+        t = i / float(segments)
+        h = lift[0] + (lift[1] - lift[0]) * step(0.0, 0.45, t) + (lift[2] - lift[1]) * step(0.55, 1.0, t)
+        h += ear * bell(q.y, 0.0, 0.26) * bell(q.z, 0.12, 0.26) * step(0.45, 0.7, abs(q.x))
+        path.append((q if free else q + n * h, t))
+        normals.append(n)
+        d = flow(q)
+        d = d + Vector(((_jitter(seed, 13) - 0.5) * 0.35, 0.0, (_jitter(seed, 17) - 0.5) * 0.35))
+        if not free:
+            d = d - n * d.dot(n)
+        d = d.normalized() if d.length > 1e-6 else Vector((0.0, -1.0, 0.0))
+        if free:
+            d = Vector((d.x * 0.18, -1.0, d.z * 0.18 + droop)).normalized()
+        nq = (q + n * (h if nq_free(q, hang) and not free else 0.0)) + d * (length / segments)
+        if nq.y < hang:
+            free = True
+            q = nq
+            n = Vector((nq.x, 0.0, nq.z)).normalized()
+        else:
+            q, n = scalp(nq)
+        if edge is not None and not free and q.y * s < edge(scalp_angle(q)) - over * s and i >= 2:
+            # the tip: end here, on the hairline
+            low = (edge(scalp_angle(q)) - over * s) / s
+            q, n = scalp(Vector((q.x, low, q.z)))
+            path.append((q + n * lift[2], 1.0))
+            normals.append(n)
+            break
+    rows = []
+    for i, (q, _t) in enumerate(path):
+        t = i / (len(path) - 1.0)
+        d = path[min(i + 1, len(path) - 1)][0] - path[max(i - 1, 0)][0]
+        side = d.cross(normals[i])
+        side = side.normalized() if side.length > 1e-9 else Vector((1.0, 0.0, 0.0))
+        w = width * 0.5 * (0.62 + 0.38 * step(0.0, 0.35, t)) * (1.0 - 0.88 * step(0.45, 1.0, t))
+        th = thick * (1.0 - 0.75 * step(0.5, 1.0, t))
+        left, right = q - side * w - normals[i] * th, q + side * w - normals[i] * th
+        line = [vert(to_head(v3), "Head") for v3 in (left, q, right, q - normals[i] * th * 1.25)]
+        for k, v3 in enumerate(line):
+            strand_uv[v3] = ((seed * 0.37 % 1.0) + (0.0, 0.5, 1.0, 0.5)[k] * width * s * UV_DENSITY,
+                             (seed * 0.61 % 1.0) + t * length * s * UV_DENSITY)
+            shade_of[v3] = (0.72, 1.08, 0.72, 0.60)[k] * (0.78 + 0.22 * step(0.0, 0.5, t))
+        rows.append((line, q, normals[i]))
+    for i, ((l0, q0, n0), (l1, q1, n1)) in enumerate(zip(rows, rows[1:])):
+        side = (q1 - q0).cross(n0)
+        face([l0[0], l0[1], l1[1], l1[0]], material, n0 - side * 2.0)
+        face([l0[1], l0[2], l1[2], l1[1]], material, n0 + side * 2.0)
+        if i < under:
+            continue
+        face([l0[2], l0[3], l1[3], l1[2]], material, -n0 + side)
+        face([l0[3], l0[0], l1[0], l1[3]], material, -n0 - side)
 
-# 1 — long: the hairline lower at the temples and a curtain of separate locks from the nape down past the collar,
-# the middle locks longer than the ones at the sides.
-_LONG_EDGE = hairline(0.0150, 0.0072, 0.0060, -0.0340)
-hair_cap(_LONG_EDGE, HAIR_LONG, k=1.055, k_top=1.140, sides=28, rows=7,
-         comb=0.0204, comb_n=7, rip=0.0005, rip_n=6)
-hair_flow(_LONG_EDGE, HAIR_LONG, count=24, k=1.055, k_top=1.140, out=0.0018, seed=11, t_end=-0.024,
-          radius=0.0033, sweep=-0.10, flare=0.018)
-# the curtain down the back: a wide row from ear to ear, the middle locks longest, each of its own length and
-# thickness, hanging 1-2 cm below the nape and curling out at the ends
-for k in range(13):
-    a = math.pi + (k - 6) * 0.24
-    mid = 1.0 - abs(k - 6) / 6.0
-    back = 1.0 - mid * 0.42
-    ln = 0.010 + 0.014 * _jitter(k, 21)
-    pts = [skull_pt(a, 0.0040, 1.045, 0.0004)]
-    pts.append(skull_pt(a, -0.0070, 1.068, 0.0010))
-    pts.append(skull_pt(a, -0.0210, 1.090, 0.0018) + Vector((0.0, 0.0, 0.010 * back)))
-    pts.append(skull_pt(a, -0.0340 * back - 0.008, 1.086, 0.0016) + Vector((0.0, 0.0, 0.016 * back)))
-    pts.append(Vector((0.0, h0 - 0.0430 * back - ln, 0.0)) +
-               Vector((skull_pt(a, -0.040, 1.0, 0.0).x * 1.10, 0.0, skull_pt(a, -0.040, 1.0, 0.0).z * 1.06 +
-                       0.016 * back)))
-    hair_lock(pts, [0.0050, 0.0056, 0.0048, 0.0038, 0.0013], HAIR_LONG, sides=6, width=1.12, depth=0.58)
-# two locks in front of the ears, framing the face
-for sx in (1.0, -1.0):
-    a = sx * 1.50
-    pts = [skull_pt(a, 0.0075, 1.05, 0.0004), skull_pt(a, -0.0040, 1.078, 0.0010),
-           skull_pt(a, -0.0150, 1.082, 0.0014), skull_pt(a, -0.0240, 1.062, 0.0012)]
-    hair_lock(pts, [0.0038, 0.0044, 0.0036, 0.0012], HAIR_LONG, sides=6, width=1.10, depth=0.55)
+
+def nq_free(q, hang):
+    return q.y - 0.12 < hang
+
+
+def comb(whorl, down=0.0, back=0.0, side=0.0):
+    """A combing direction: away from the whorl, plus a pull down, back and to one side."""
+    def flow(q):
+        away = q - Vector(whorl)
+        away = away.normalized() if away.length > 1e-6 else Vector((0.0, 0.0, 1.0))
+        return away + Vector((side, -down, back))
+    return flow
+
+
+def smooth_cap(edge, material, k=1.022, k_top=1.050, out=0.0005, sides=40, rows=8, rip=0.0004, rip_n=9, **more):
+    hair_cap(edge, material, k=k, k_top=k_top, out=out, sides=sides, rows=rows, rip=rip, rip_n=rip_n, **more)
+
+
+# 0 — a short cut with a side parting: the sides and the back lie down, the top is combed over from the parting
+_SHORT_EDGE = hairline_curve([(0.00, 0.0190), (0.40, 0.0186), (0.72, 0.0172), (0.95, 0.0142), (1.12, 0.0090),
+                              (1.26, 0.0010), (1.40, 0.0008), (1.50, 0.0066), (1.72, 0.0066), (1.95, 0.0010),
+                              (2.30, -0.0100), (math.pi, -0.0128)])
+smooth_cap(_SHORT_EDGE, HAIR_SHORT, shade=0.72)
+
+
+def _short_flow(q):
+    side = comb((0.0, 1.10, 0.30), down=0.9, back=0.25)(q)
+    top = Vector((1.0, 0.15, -0.35 if q.z > -0.45 else 0.35))
+    if q.x < -0.36:
+        top = Vector((-0.8, -0.6, 0.25))
+    w = step(0.55, 0.85, q.y) * (1.0 - step(0.25, 0.65, q.z))
+    return side.normalized() * (1.0 - w) + top.normalized() * w
+
+
+for _i, _q in enumerate(scalp_roots(125, _SHORT_EDGE, seed=3)):
+    _top = step(0.6, 0.95, _q.y)
+    hair_strand(HAIR_SHORT, _q, _short_flow, 0.46 + 0.16 * _top, 0.20, (0.02, 0.075 + 0.075 * _top, 0.045), seed=_i,
+                edge=_SHORT_EDGE, over=0.02)
+
+# 1 — long: a centre parting, the hair falling behind the ears and over the collar
+_LONG_EDGE = hairline_curve([(0.00, 0.0205), (0.30, 0.0192), (0.62, 0.0165), (0.90, 0.0125), (1.12, 0.0060),
+                             (1.30, -0.0030), (1.60, -0.0060), (1.95, -0.0150), (2.40, -0.0230), (math.pi, -0.0250)])
+smooth_cap(_LONG_EDGE, HAIR_LONG, k=1.030, k_top=1.065, shade=0.72)
+
+
+def _long_flow(q):
+    sx = 1.0 if q.x >= 0.0 else -1.0
+    top = Vector((sx * 1.0, -0.12, 0.30))
+    front = step(-0.10, -0.45, q.z)
+    fall = Vector((sx * (0.10 + 0.9 * front), -1.0 + 0.4 * front, (0.15 if q.z < 0.35 else 0.0) + 0.75 * front))
+    w = step(0.95, 0.70, q.y)
+    return top * (1.0 - w) + fall * w
+
+
+for _i, _q in enumerate(scalp_roots(118, _LONG_EDGE, seed=11)):
+    _reach = _q.y + 1.55 + 0.25 * _jitter(_i, 2) - (0.35 if _q.z < -0.2 else 0.0)
+    hair_strand(HAIR_LONG, _q, _long_flow, max(0.6, _reach * 1.05), 0.29, (0.02, 0.13, 0.10), segments=6, seed=_i, under=3,
+                hang=-0.55, thick=0.06, droop=0.10, ear=0.15)
+for _i in range(34):                      # the first row, tucked back from the forehead to either side of the parting
+    _a = -1.10 + 2.20 * _i / 33.0
+    _q = Vector((math.sin(_a) * 0.8, _LONG_EDGE(_a) / s + 0.03 + 0.16 * (_i % 2), -math.cos(_a) * 0.9))
+    hair_strand(HAIR_LONG, _q, _long_flow, 1.5, 0.21, (0.0, 0.115, 0.10), segments=6, seed=400 + _i, under=3, hang=-0.55, thick=0.05,
+                droop=0.10, ear=0.15)
+
+for _i in range(15):                      # the curtain over the nape and the collar
+    _a = math.pi + (_i - 7) * 0.185
+    _w = 1.0 - abs(_i - 7) / 9.0
+    _path = [Vector((math.sin(_a) * _rx, _y, -math.cos(_a) * _rz + 0.02)) for _y, _rx, _rz in (
+        (0.16, 0.80, 0.90), (-0.20, 0.86, 0.93), (-0.60, 0.80, 0.86), (-1.00, 0.76, 0.80),
+        (-1.42 - 0.20 * _w - 0.12 * _jitter(_i, 41), 0.78, 0.84))]
+    loft([(to_head(q), r_ * s, 1.0, 1.0) for q, r_ in zip(_path, (0.07, 0.115, 0.115, 0.095, 0.012))], HAIR_LONG, "Head",
+         sides=6, cap=(False, True))
 
 # 2 — a flat cap with a peak: the crown stands off the skull, the hairline sits low over the forehead and comes
 # down behind the ear, and a curved visor projects from the front with a rounded nose and a top button.
-hair_cap(hairline(0.0172, 0.0125, 0.0062, -0.0105), HAIR_CAP, k=1.095, k_top=1.165, sides=28, rows=7,
-         comb=0.0)
+hair_cap(hairline(0.0172, 0.0125, 0.0062, -0.0105), HAIR_CAP, k=1.095, k_top=1.165, sides=36, rows=9, comb=0.0)
 _hx_c, _hz_c, _zc_c = skull_at_widest(0.0172)
 hood([(h0 + 0.0172, _hx_c * 1.078, _hz_c * 1.078, _zc_c),      # root under the cap's front edge
       (h0 + 0.0168, _hx_c * 1.150, _hz_c * 1.42, _zc_c),       # the peak running forward
       (h0 + 0.0160, _hx_c * 1.10, _hz_c * 1.64, _zc_c),        # its nose
-      (h0 + 0.0155, _hx_c * 0.95, _hz_c * 1.60, _zc_c)], HAIR_CAP, "Head", t0=-0.92, t1=0.92, sides=12,
+      (h0 + 0.0155, _hx_c * 0.95, _hz_c * 1.60, _zc_c)], HAIR_CAP, "Head", t0=-0.92, t1=0.92, sides=20,
      crown=False)
-sphere((0.0, h0 + 0.0352, 0.0016), 0.0030, HAIR_CAP, "Head", rings=3, sides=8)      # the button
+sphere((0.0, h0 + 0.0352, 0.0016), 0.0022, HAIR_CAP, "Head", rings=3, sides=8)      # the button
 
-# 3 — a buzz cut: the cap only a breath off the skull, with a fine clipped texture. Nine rows and a wider k than the
-# other caps: at five rows and k 1.026 the crown's own curve sat outside the straight quads between two rows and
-# diamond patches of scalp came through the hair (the hero wears this cut).
-hair_cap(hairline(0.0142, 0.0072, 0.0060, -0.0170), HAIR_BUZZ, k=1.036, k_top=1.074, out=0.0006, sides=28,
-         rows=9, comb=0.004, comb_n=13, rip=0.0, rip_n=11)
+# 3 — a buzz cut: a cap a breath off the scalp with a natural hairline and sideburns
+_BUZZ_EDGE = hairline_curve([(0.00, 0.0182), (0.42, 0.0180), (0.74, 0.0172), (0.96, 0.0140), (1.12, 0.0086),
+                             (1.26, 0.0008), (1.40, 0.0006), (1.50, 0.0066), (1.74, 0.0066), (1.98, 0.0010),
+                             (2.32, -0.0110), (math.pi, -0.0150)])
+smooth_cap(_BUZZ_EDGE, HAIR_BUZZ, k=1.016, k_top=1.042, out=0.0004, top=0.0352, sides=52, rows=12, clearance=0.0005)
 
-# 4 — an afro: a full cap under a mass of overlapping rounded lobes (not one ball) so the outline is lumpy.
-hair_cap(hairline(0.0158, 0.0085, 0.0060, -0.0150), HAIR_AFRO, k=1.075, k_top=1.160, sides=28, rows=7)
-# The afro's mass: one lumpy dome (a jittered sphere) instead of fourteen overlapping balls: the same silhouette from
-# the GTA2 camera for a fraction of the triangles.
-def hair_blob(centre, radius, material, scale=(1.0, 1.0, 1.0), rings=6, sides=12, jitter=0.16, seed=0,
-              bone="Head"):
-    cx, cy, cz = centre
-
-    def point(phi, theta, w):
-        return Vector((cx + math.sin(phi) * math.cos(theta) * radius * scale[0] * w,
-                       cy + math.cos(phi) * radius * scale[1] * w,
-                       cz + math.sin(phi) * math.sin(theta) * radius * scale[2] * w))
-
-    top = vert(point(0.0, 0.0, 1.0), bone)
-    bottom = vert(point(math.pi, 0.0, 1.0), bone)
-    centre_vec = Vector(centre)
-    ring_vs, ring_pts = [], []
-    for r in range(1, rings):
-        phi = math.pi * r / rings
-        pts = []
-        for s in range(sides):
-            theta = 2.0 * math.pi * s / sides
-            k = (r * 7 + s * 13 + seed * 31) % 11
-            pts.append(point(phi, theta, 1.0 + (k / 10.0 - 0.5) * jitter))
-        ring_pts.append(pts)
-        ring_vs.append([vert(gp, bone) for gp in pts])
-    for s in range(sides):
-        j = (s + 1) % sides
-        face([top, ring_vs[0][s], ring_vs[0][j]], material, ring_pts[0][s] + ring_pts[0][j] - centre_vec * 2)
-        face([bottom, ring_vs[-1][j], ring_vs[-1][s]], material,
-             ring_pts[-1][s] + ring_pts[-1][j] - centre_vec * 2)
-    for r in range(len(ring_vs) - 1):
-        for s in range(sides):
-            j = (s + 1) % sides
-            quad = [ring_vs[r][s], ring_vs[r][j], ring_vs[r + 1][j], ring_vs[r + 1][s]]
-            pts = [ring_pts[r][s], ring_pts[r][j], ring_pts[r + 1][j], ring_pts[r + 1][s]]
-            face(quad, material, (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25 - centre_vec)
+# 4 — an afro: one round mass of curls, its surface broken into rounded clumps
+_AFRO_EDGE = hairline_curve([(0.00, 0.0180), (0.50, 0.0172), (0.90, 0.0140), (1.15, 0.0070), (1.34, 0.0000),
+                             (1.50, 0.0040), (1.80, 0.0010), (2.30, -0.0130), (math.pi, -0.0150)])
+_curls = [Vector((math.sqrt(1.0 - _u * _u) * math.sin(_i * 2.399963), _u, -math.sqrt(1.0 - _u * _u) * math.cos(_i * 2.399963)))
+          for _i, _u in ((_i, 1.0 - (_i + 0.5) / 150.0 * 1.75) for _i in range(150))]
 
 
-# Turn 737: the mass was one tall narrow dome (0.72 of the radius in height, 1.0 wide) that read as a chef's hat
-# from every angle. Now the afro is a low wide dome with a second, smaller lobe over the crown so the outline is
-# round and uneven, and the locks of the cap show under its rim.
-hair_blob((0.0, h0 + 0.0245, 0.0030), 0.0330, HAIR_AFRO, scale=(1.06, 0.70, 1.02), rings=6, sides=14,
-          jitter=0.20, seed=4)
-hair_blob((0.0, h0 + 0.0318, 0.0055), 0.0235, HAIR_AFRO, scale=(1.02, 0.78, 0.96), rings=5, sides=12,
-          jitter=0.26, seed=9)
+def _afro_point(a, t):
+    y0 = _AFRO_EDGE(a) / s
+    base, _n = scalp(Vector((math.sin(a) * 0.8, y0, -math.cos(a) * 0.9)))
+    low = (base - SCALP_C).normalized()
+    phi0 = math.acos(max(-1.0, min(1.0, low.y)))
+    phi = phi0 * (1.0 - t)
+    d = Vector((math.sin(a) * math.sin(phi), math.cos(phi), -math.cos(a) * math.sin(phi)))
+    near = max(d.dot(c) for c in _curls)
+    lump = 0.095 * max(0.0, 1.0 - (math.acos(min(1.0, near)) / 0.17) ** 2)
+    r0 = (base - SCALP_C).length
+    puff = step(0.0, 0.16, t)
+    r = (r0 - 0.02) * (1.0 - puff) + (1.20 + lump) * puff
+    if t > 0.0:
+        r = max(r, (scalp(SCALP_C + d)[0] - SCALP_C).length + 0.04)
+    return SCALP_C + d * r, 0.62 + 0.38 * lump / 0.095
 
-# 5 — a ponytail: the short cut, a tie band at the back of the crown and a tail of three locks falling to the nape.
-_TAIL_EDGE = hairline(0.0152, 0.0085, 0.0060, -0.0155)
-hair_cap(_TAIL_EDGE, HAIR_TAIL, k=1.040, k_top=1.125, sides=28, rows=7,
-         comb=0.0204, comb_n=6, rip=0.0005, rip_n=6)
-hair_flow(_TAIL_EDGE, HAIR_TAIL, count=24, k=1.040, k_top=1.125, out=0.0014, seed=17, t_end=-0.008,
-          radius=0.0029, sweep=0.0, flare=0.010)
-tail_root = Vector((0.0, h0 + 0.0085, 0.93 * s))
-loft([(tail_root + Vector((0.0, 0.0045, 0.0)), 0.0062, 1.0, 1.0),
-      (tail_root + Vector((0.0, -0.0025, 0.004)), 0.0070, 1.0, 1.0),
-      (tail_root + Vector((0.0, -0.0095, 0.008)), 0.0058, 1.0, 1.0)], HAIR_TAIL, "Head", sides=10)
-# Turn 885: the two side locks hug the main one (they started +-8 mm off the tail's axis and splayed to +-16.5 mm
-# by its end, so from behind the tail read as three separate fat prongs with gaps between them).
-hair_lock([tail_root + Vector((0.0, -0.0050, 0.004)), Vector((0.0, h0 - 0.0060, 1.045 * s)),
-           Vector((0.0, h0 - 0.0210, 1.085 * s)), Vector((0.0, h0 - 0.0350, 1.055 * s)),
-           Vector((0.0, h0 - 0.0430, 0.980 * s))],
-          [0.0038, 0.0066, 0.0062, 0.0048, 0.0014], HAIR_TAIL, sides=8, width=1.0, depth=1.0)
-for sx in (1.0, -1.0):
-    hair_lock([Vector((sx * 0.0056, h0 - 0.0045, 1.008 * s)), Vector((sx * 0.0100, h0 - 0.0170, 1.048 * s)),
-               Vector((sx * 0.0114, h0 - 0.0300, 1.020 * s)), Vector((sx * 0.0092, h0 - 0.0365, 0.965 * s))],
-              [0.0026, 0.0036, 0.0028, 0.0009], HAIR_TAIL, sides=6)
 
-# 6 — a mohawk: the sides stay skin (the skull shell), a crest of separate spikes runs from the forehead over the
-# crown to the back.
-hair_crest(HAIR_MOHAWK)
+_rows = []
+for _r in range(17):
+    _line = []
+    for _c in range(52):
+        _q, _shade = _afro_point(-math.pi + 2.0 * math.pi * (_c + 0.5 * (_r % 2)) / 52.0, (_r / 16.5) ** 0.9)
+        _v = vert(to_head(_q), "Head")
+        shade_of[_v] = _shade
+        _line.append((_q, _v))
+    _rows.append(_line)
+grid_faces([[to_head(q) for q, _v in line] for line in _rows], [[v for _q, v in line] for line in _rows],
+           lambda r, c: HAIR_AFRO)
+_v = vert(to_head(SCALP_C + Vector((0.0, 1.28, 0.0))), "Head")
+for _c in range(52):
+    face([_v, _rows[-1][_c][1], _rows[-1][(_c + 1) % 52][1]], HAIR_AFRO, Vector((0.0, 1.0, 0.0)))
 
-# 7 — a knitted watch cap: the cap's band is the hairline, a turned-up ribbed cuff sits at the brim, the dome is
-# ribbed and a small knob tops it.
-hair_cap(hairline(0.0178, 0.0090, -0.0140, -0.0235, temple_a=1.00, side_a=1.50), HAIR_BEANIE, k=1.090,
-         k_top=1.185, top=0.0365, sides=28,
-         rows=7, comb=0.0252, comb_n=7, comb_phase=0.0)
-# the cuff: a band a touch wider than the cap, round the brim (the hairline curve at k=1.10)
-cuff_rows, cuff_cols = 3, 14
-band_pts = []
-for r in range(cuff_rows):
-    t = r / (cuff_rows - 1.0)
-    row = []
-    for sidx in range(cuff_cols):
-        a = 2.0 * math.pi * sidx / cuff_cols
-        y = hairline(0.0178, 0.0090, -0.0140, -0.0235, temple_a=1.00, side_a=1.50)(a) + 0.0045 - t * 0.0080
-        hx, hz, zc = skull_at_widest(y)
-        kk = 1.105 + 0.012 * math.sin(math.pi * t)
-        rr = kk * (1.0 + 0.038 * math.cos(6 * a))
-        row.append(Vector((math.sin(a) * (hx * rr + 0.0008), h0 + y, zc - math.cos(a) * (hz * rr + 0.0008))))
-    band_pts.append(row)
-band_vs = [[vert(p, "Head") for p in row] for row in band_pts]
-for r in range(cuff_rows - 1):
-    for sidx in range(cuff_cols):
-        j = (sidx + 1) % cuff_cols
-        quad = [band_vs[r][sidx], band_vs[r][j], band_vs[r + 1][j], band_vs[r + 1][sidx]]
-        centre = (band_pts[r][sidx] + band_pts[r][j] + band_pts[r + 1][j] + band_pts[r + 1][sidx]) * 0.25
-        zc = skull_at_widest(centre.y - h0)[2]
-        face(quad, HAIR_BEANIE, centre - Vector((0.0, centre.y, zc)))
-# the bottom edge of the cuff rolls under to meet the head
-for sidx in range(cuff_cols):
-    j = (sidx + 1) % cuff_cols
-    a0, a1 = 2.0 * math.pi * sidx / cuff_cols, 2.0 * math.pi * j / cuff_cols
-    inner = [skull_pt(a0, hairline(0.0178, 0.0090, -0.0140, -0.0235, temple_a=1.00, side_a=1.50)(a0) - 0.0035,
-                     1.070, 0.0000),
-             skull_pt(a1, hairline(0.0178, 0.0090, -0.0140, -0.0235, temple_a=1.00, side_a=1.50)(a1) - 0.0035,
-                     1.070, 0.0000)]
-    iv = [vert(p, "Head") for p in inner]
-    quad = [band_vs[-1][sidx], band_vs[-1][j], iv[1], iv[0]]
-    centre = (band_pts[-1][sidx] + band_pts[-1][j] + inner[0] + inner[1]) * 0.25
-    face(quad, HAIR_BEANIE, Vector((centre.x, -0.6, centre.z - skull_at_widest(centre.y - h0)[2])))
-sphere((0.0, h0 + 0.0392, 0.0016 * s), 0.0034, HAIR_BEANIE, "Head", rings=4, sides=8)  # the top knob
+# 5 — a ponytail: the hair combed back from the hairline to a tie at the back of the crown, and the tail
+_TAIL_EDGE = hairline_curve([(0.00, 0.0205), (0.40, 0.0200), (0.72, 0.0178), (0.98, 0.0140), (1.15, 0.0085),
+                             (1.28, 0.0030), (1.42, 0.0040), (1.55, 0.0068), (1.80, 0.0050), (2.10, -0.0050),
+                             (2.50, -0.0130), (math.pi, -0.0140)])
+smooth_cap(_TAIL_EDGE, HAIR_TAIL, k=1.022, k_top=1.048, shade=0.75)
+_TIE = Vector((0.0, 0.36, 1.02))
 
-# 8 — a mop: a heavy cap with a row of separate hanging locks across the forehead and down the temples.
-# Turn 885: the fringe and the temple lock were shortened and the hairline raised (0.0138 -> 0.0156 at the front,
-# 0.0042 -> 0.0086 at the temple, -0.0080 -> -0.0040 beside the ear): the centre lock hung to 7.6 mm above the head
-# joint, over the eyebrows (their arch is at 9.0 mm) and into the eye's upper lid, and the temple locks hung to the
-# outer corner of the eye. The locks now end 1.3 mm above the brow at the centre, and the outer ones taper shorter.
-_MOP_EDGE = hairline(0.0156, 0.0086, 0.0060, -0.0250)
-hair_cap(_MOP_EDGE, HAIR_MOP, k=1.075, k_top=1.160, sides=28, rows=7,
-         comb=0.0180, comb_n=7, rip=0.0006, rip_n=6)
-hair_flow(_MOP_EDGE, HAIR_MOP, count=26, k=1.075, k_top=1.160, out=0.0022, seed=23, t_end=-0.046,
-          radius=0.0035, sweep=0.0, flare=0.034)
-for i in range(9):
-    a = (i - 4) * 0.34
-    edge_y = _MOP_EDGE(a)
-    drop = 0.0042 - 0.0024 * abs(i - 4) / 4.0
-    pts = [skull_pt(a, edge_y + 0.0042, 1.075, 0.0006), skull_pt(a, edge_y - 0.0014, 1.085, 0.0014),
-           skull_pt(a, edge_y - drop * 0.65, 1.080, 0.0020), skull_pt(a, edge_y - drop, 1.060, 0.0016)]
-    hair_lock(pts, [0.0042, 0.0046, 0.0034, 0.0011], HAIR_MOP, sides=6, width=1.0, depth=0.62)
-for sx in (1.0, -1.0):
-    a = sx * 1.30
-    edge_y = _MOP_EDGE(a)
-    hair_lock([skull_pt(a, edge_y + 0.0030, 1.075, 0.0006), skull_pt(a, edge_y - 0.0030, 1.085, 0.0014),
-               skull_pt(a, edge_y - 0.0070, 1.070, 0.0014)], [0.0040, 0.0038, 0.0012], HAIR_MOP, sides=6,
-              width=1.0, depth=0.60)
 
-# 9 — the hero's cut (turn 764): a buzz cut with the temples receded — the hairline climbs from the forehead to a
-# high corner over each temple before it drops back to the sideburn, the M a receding hairline draws. The reference
-# render's head is a near-crop with a high, pushed-back hairline at the corners and the hair only a breath off the
-# skull, so this is the buzz cut's own shell with the front of `hairline` narrowed (`front_a` 0.55 -> 0.40) and its
-# temple raised from 0.0072 to 0.0230 (the forehead front stays at 0.0135, just above the buzz cut's 0.0142 is the
-# highest the cap can sit before the skin shows above the brows).
-_RECEDE_EDGE = hairline_curve([(0.00, 0.0136), (0.38, 0.0138), (0.62, 0.0158), (0.84, 0.0174), (1.02, 0.0172),
-                               (1.18, 0.0146), (1.34, 0.0092), (1.52, 0.0064), (1.74, 0.0062), (1.98, 0.0012),
-                               (2.28, -0.0060), (2.65, -0.0132), (math.pi, -0.0168)])
-# Turn 885: the corners are rounded (hairline_curve, monotone cubic through the stations): the four-point hairline
-# climbed 13 -> 21 mm and back to 2 mm in two smoothsteps — a scissor-cut V over the temple. The peak stays just as
-# high (19.6 mm over the temple at 56 deg), and the line is away from the brow's tail by 82 deg instead of 75 deg.
-hair_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.036, k_top=1.082, out=0.0006, sides=44, rows=10, comb=0.004, comb_n=14,
-         rip=0.0, rip_n=12)
-# The one strand that never recedes: a low tuft left on the forehead's centre (the widow's peak), so the middle of
-# the hairline sits below the corners instead of the whole front rising in one arc.
-# Turn 950: the three fat locks stood off the forehead as separate rolls. One flat, low lock lies on the skin
-# along the centre of the hairline: a widow's peak a fraction of a millimetre proud of the forehead.
-hair_lock([skull_pt(0.0, 0.0182, 1.036, 0.0002), skull_pt(0.0, 0.0160, 1.038, 0.0006),
-           skull_pt(0.0, 0.0138, 1.036, 0.0006), skull_pt(0.0, 0.0120, 1.030, 0.0003)],
-          [0.0010, 0.0014, 0.0012, 0.0004], HAIR_RECEDE, sides=8, width=3.4, depth=0.14)
+def _tail_flow(q):
+    return (_TIE - q).normalized()
+
+
+for _i, _q in enumerate(scalp_roots(115, _TAIL_EDGE, seed=17)):
+    _far = (_TIE - _q).length
+    if _far > 0.30:
+        hair_strand(HAIR_TAIL, _q, _tail_flow, min(0.75, _far), 0.17, (0.01, 0.060, 0.040), seed=_i, thick=0.045)
+for _i in range(30):                      # the hairline's own row, so the edge is combed hair and not a cut
+    _a = -1.15 + 2.30 * _i / 29.0
+    _q = Vector((math.sin(_a) * 0.8, _TAIL_EDGE(_a) / s + 0.01, -math.cos(_a) * 0.9))
+    hair_strand(HAIR_TAIL, _q, _tail_flow, 0.60, 0.15, (0.0, 0.055, 0.04), seed=200 + _i, thick=0.045)
+loft([(to_head(_TIE + Vector((0.0, 0.10, -0.06))), 0.0048), (to_head(_TIE + Vector((0.0, 0.03, 0.04))), 0.0062),
+      (to_head(_TIE + Vector((0.0, -0.05, 0.12))), 0.0052)], HAIR_TAIL, "Head", sides=12, cap=True)
+for _i in range(17):
+    _th = _i * 2.399963
+    _rad = 0.030 * math.sqrt(_i + 0.4)
+    _sx, _sz = math.cos(_th) * _rad, math.sin(_th) * _rad
+    _ln = 1.25 - 0.25 * _jitter(_i, 31)
+    _path = [_TIE + Vector((_sx * 0.7, -0.02, 0.09 + _sz * 0.6)), _TIE + Vector((_sx * 1.3, -0.22, 0.20 + _sz)),
+             _TIE + Vector((_sx * 1.5, -0.50, 0.23 + _sz)), _TIE + Vector((_sx * 1.4, -0.80, 0.17 + _sz)),
+             _TIE + Vector((_sx * 1.0, -_ln, 0.08 + _sz * 0.7))]
+    loft([(to_head(q), r * s) for q, r in zip(_path, (0.045, 0.062, 0.060, 0.045, 0.008))], HAIR_TAIL, "Head", sides=6,
+         cap=(False, True))
+
+# 6 — a mohawk: shaved sides and a crest of overlapping blades from the forehead over the crown to the nape
+
+
+def _crest_blade(i, along, off):
+    """One spike: `along` is the angle over the head from the front (0) to the nape."""
+    root = Vector((off, 0.25 + math.sin(along) * 0.9, 0.03 - math.cos(along) * 0.95))
+    at, n = scalp(root)
+    n = Vector((off * 2.2, n.y, n.z)).normalized()
+    lean = Vector((0.0, 0.10, 0.55)) if along < 2.2 else Vector((0.0, 0.25, 0.30))
+    height = 0.60 * (0.62 + 0.38 * math.sin(max(0.0, min(math.pi, (along - 0.25) * 1.15)))) * (0.80 + 0.4 * _jitter(i, 7))
+    rows = []
+    for k in range(5):
+        t = k / 4.0
+        c = at - n * 0.03 + (n + lean * 0.40 * t).normalized() * height * t
+        w, d = 0.085 * (1.0 - t ** 1.6) + 0.003, 0.150 * (1.0 - t ** 1.4) + 0.003
+        fwd = Vector((0.0, -n.z, n.y)).normalized()
+        line = [c + fwd * d, c + Vector((w, 0.0, 0.0)), c - fwd * d, c - Vector((w, 0.0, 0.0))]
+        vs = [vert(to_head(q), "Head") for q in line]
+        for j, v3 in enumerate(vs):
+            shade_of[v3] = 0.55 + 0.45 * step(0.0, 0.55, t)
+            strand_uv[v3] = (i * 0.37 + j * 0.03, i * 0.61 + t * height * s * UV_DENSITY)
+        rows.append((line, vs, c))
+    for (l0, v0, c0), (l1, v1, c1) in zip(rows, rows[1:]):
+        for j in range(4):
+            m = (j + 1) % 4
+            face([v0[j], v0[m], v1[m], v1[j]], HAIR_MOHAWK, (l0[j] + l0[m]) * 0.5 - c0)
+
+
+for _i in range(46):
+    _crest_blade(_i, 0.38 + 2.42 * _i / 45.0, (-0.035, 0.030, -0.010, 0.040)[_i % 4])
+
+# 7 — a knitted watch cap: a ribbed dome over a turned-up cuff
+_BEANIE_EDGE = hairline(0.0178, 0.0120, 0.0064, -0.0110, temple_a=1.00, side_a=1.50)
+hair_cap(_BEANIE_EDGE, HAIR_BEANIE, k=1.075, k_top=1.150, top=0.0372, sides=64, rows=8, comb=0.012, comb_n=21)
+_cuff = []
+for _t, _out in ((-0.0030, 1.060), (-0.0034, 1.125), (0.0010, 1.150), (0.0056, 1.150), (0.0074, 1.120), (0.0070, 1.060)):
+    _line = []
+    for _c in range(64):
+        _a = -math.pi + 2.0 * math.pi * _c / 64.0
+        _y = _BEANIE_EDGE(_a) + _t
+        _hx, _hz, _zc = skull_at_widest(_y)
+        _k = _out * (1.0 + (0.012 if _c % 2 else -0.012) * (1.0 if _out > 1.10 else 0.0))
+        _line.append(Vector((math.sin(_a) * (_hx * _k + 0.0006), h0 + _y, _zc - math.cos(_a) * (_hz * _k + 0.0006))))
+    _cuff.append(_line)
+_cuff_vs = [[vert(q, "Head") for q in line] for line in _cuff]
+for _r, _line in enumerate(_cuff_vs):
+    for _c, _v in enumerate(_line):
+        shade_of[_v] = 1.0 if _c % 2 else 0.74
+grid_faces(_cuff, _cuff_vs, lambda r, c: HAIR_BEANIE)
+
+# 8 — a mop: heavy straight hair from a whorl at the crown, a fringe over the forehead and the ears covered
+_MOP_EDGE = hairline_curve([(0.00, 0.0168), (0.50, 0.0162), (0.90, 0.0110), (1.15, 0.0030), (1.35, -0.0060),
+                            (1.80, -0.0100), (2.30, -0.0180), (math.pi, -0.0200)])
+smooth_cap(_MOP_EDGE, HAIR_MOP, k=1.045, k_top=1.090, shade=0.70)
+_mop_flow = comb((0.06, 1.12, 0.22), down=0.55, side=0.10)
+for _i, _q in enumerate(scalp_roots(135, _MOP_EDGE, seed=23)):
+    hair_strand(HAIR_MOP, _q, _mop_flow, 0.80, 0.23, (0.03, 0.15, 0.105), segments=5, seed=_i, under=3, edge=_MOP_EDGE,
+                over=0.03, thick=0.065, ear=0.13)
+
+# 9 — the hero's cut: cropped hair combed back from a hairline that has climbed at the temples
+_RECEDE_EDGE = hairline_curve([(0.00, 0.0190), (0.26, 0.0196), (0.50, 0.0226), (0.74, 0.0240), (0.94, 0.0206),
+                               (1.10, 0.0130), (1.24, 0.0018), (1.40, 0.0006), (1.50, 0.0066), (1.74, 0.0064),
+                               (1.98, 0.0010), (2.32, -0.0110), (math.pi, -0.0150)])
+smooth_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.014, k_top=1.040, out=0.0004, top=0.0352, sides=52, rows=12, clearance=0.0005,
+           shade=0.80)
+
+
+def _recede_flow(q):
+    w = max(step(0.45, 0.85, q.y), step(-0.30, -0.55, q.z) * step(0.30, 0.50, q.y))
+    return Vector((0.10 * q.x, -1.0, 0.45)) * (1.0 - w) + Vector((0.35 * q.x, 0.05, 1.0)) * w
+
+
+# cropped to a few millimetres: many short fine locks, and a fringe of finer ones all along the hairline
+for _i, _q in enumerate(scalp_roots(330, _RECEDE_EDGE, margin=0.02, seed=29)):
+    _top = step(0.55, 0.9, _q.y)
+    hair_strand(HAIR_RECEDE, _q, _recede_flow, 0.17 + 0.07 * _top, 0.085, (0.0, 0.020 + 0.026 * _top, 0.012), segments=2,
+                seed=_i, edge=_RECEDE_EDGE, over=0.0, thick=0.022)
+for _i in range(84):
+    _a = -1.90 + 3.80 * _i / 83.0
+    _r = Vector((math.sin(_a) * 0.8, _RECEDE_EDGE(_a) / s - 0.010 + 0.022 * _jitter(_i, 3), -math.cos(_a) * 0.9))
+    hair_strand(HAIR_RECEDE, _r, _recede_flow if abs(_a) < 0.95 else (lambda q: Vector((0.0, 1.0, 0.35))), 0.15, 0.052,
+                (-0.004, 0.018, 0.012), segments=2, seed=300 + _i, thick=0.016)
 
 # ---- the beards ------------------------------------------------------------------------------------------------
-# Facial hair, one material per style — a moustache (1), a goatee (2), a full beard (3), a five o'clock shadow (4);
-# 0 is clean-shaven and has no geometry — and since turn 795 one per face shape as well (ped_beard_1_f0..7 …
-# ped_beard_4_f0..7, the _f suffix as the skin and lip materials carry): the eight faces differ by up to 5 mm at the
-# jaw, by 4 mm at the chin and in the half width of the mouth (0.29 to 0.40 skull radii), so a shell shared by all
-# of them had to be sized for the widest and floated off the narrowest like a mask, and the mouth corner of the
-# square face stood outside a moustache cut for the narrow one — a wedge of skin between the moustache and the
-# cheek beard. The renderer draws the one of the face an instance wears (models3d_draw.cpp, PedWears) and shades
-# it from the ped's hair slot, except ped_beard_4: a stubble is a shadow, so it is mixed towards the skin.
-#
-# Every one of them is a thin shell on the face's own skull sections (face_hair_shell), through sculpt_offset(),
-# not a `k` factor over the widest skull: the shell has a row on every section height of the face's table, because
-# the skin's sections are where its faces bend — a row between two of them takes the height and angle the table
-# interpolates to, but sculpt_offset() at that height is not what the flat skin face between the sections holds
-# (under the chin and in the hollow of the cheek the flat face stands outside the sculpted surface), so the shell
-# cut behind the skin there and showed a band of it across the chin.
-
-MOUTH_LIP_Y = -0.0132      # the moustache's own line, just above the upper lip: its underside meets the lip
-LIP_BOTTOM_Y = -0.0196     # the lowest point of the lower lip: the chin beard stops just under it
-BEARD_LINE_Y = -0.0126     # the end of the moustache: the cheek beard's front edge starts there, on the mouth corner
-BEARD_TOP_Y = 0.0030       # the top of the cheek patch, under the hair at the temple
-BEARD_TOP_A = 1.30         # ... at this angle round the skull (the sideburn)
-BEARD_SIDE_A = 1.52        # the back edge of the cheek patch, in front of the ear
-CHEEK_BOTTOM_Y = -0.0280   # the cheek patch's lowest row (the chin band carries the beard below it)
+# Facial hair, one material per style and face (ped_beard_1_f0..7 a moustache, 2 a goatee, 3 a full beard, 4 a
+# five o'clock shadow; 0 is clean-shaven). A beard is the face's own grid again, raised by `beard_depth`: positive
+# inside the beard's outline, negative outside it, so the hair rises out of the skin along the outline instead of
+# ending in a cut edge. The renderer takes the colour from the hair slot, and mixes ped_beard_4 towards the skin.
 
 
-def rows_with_rings(rows, table):
-    """`rows` — (height above the head joint, start angle, end angle) — with the face's own skull sections added
-    as rows between its first and its last: the angles are interpolated at the section's height, so the shell's
-    bands follow the skin's own sections instead of chording across them."""
-    lo, hi = rows[0][0], rows[-1][0]
-    ys = sorted({y for y, _a0, _a1 in rows} | {r[0] for r in table if lo < r[0] < hi})
-    out = []
-    for y in ys:
-        if y <= lo:
-            out.append((y, rows[0][1], rows[0][2]))
-        elif y >= hi:
-            out.append((y, rows[-1][1], rows[-1][2]))
-        else:
-            for r0, r1 in zip(rows, rows[1:]):
-                if r0[0] <= y <= r1[0]:
-                    t = (y - r0[0]) / (r1[0] - r0[0])
-                    out.append((y, r0[1] + (r1[1] - r0[1]) * t, r0[2] + (r1[2] - r0[2]) * t))
-                    break
-    return out
+def beard_depth(style, face_id, x, y, a):
+    """How far the beard stands off the skin at a point of the face (skull radii)."""
+    mouth = FACE_TRAITS[face_id]["mouth"]
+    ax, aa = abs(x), abs(a)
+    # the lips stay free
+    lips = (math.sqrt((ax / (mouth * 1.04)) ** 2.0 + ((y - SEAM_Y) / (0.078 if y > SEAM_Y else 0.098)) ** 2) - 1.0) * 0.09
+    base = 0.17 + (-0.362 - 0.17) * FACE_TRAITS[face_id]["nose_len"]
+    if style == 1:
+        d = min(base - 0.010 - 0.13 * max(0.0, ax - 0.10) - y, y - (SEAM_Y + 0.045 - 0.14 * (ax / mouth) ** 3),
+                mouth * 1.22 - ax)
+        return max(-0.10, min(0.042, 0.95 * min(d, lips + 0.012)))
+    if style == 2:
+        d = min(base - 0.010 - 0.30 * max(0.0, ax - 0.15) - y, mouth * 1.30 - 0.10 * step(-0.70, -0.95, y) - ax, lips)
+        return max(-0.10, min(0.055, 0.95 * d))
+    marks = ((0.0, base - 0.012), (0.20, base - 0.020), (0.42, -0.440), (0.62, -0.400), (0.85, -0.290), (1.05, -0.130),
+             (1.18, 0.030), (1.27, 0.200), (1.60, 0.250))
+    top = marks[-1][1]
+    for (a0, y0), (a1, y1) in zip(marks, marks[1:]):
+        if aa <= a1:
+            top = y0 + (y1 - y0) * step(a0, a1, aa)
+            break
+    back = (1.43 + 0.35 * step(-0.25, -0.75, y) - aa) * 0.7
+    d = min(top - y, back, lips, (0.17 - y) * 0.6)
+    if style == 4:
+        return d
+    return max(-0.10, min(0.050 + 0.030 * bell(y, -0.85, 0.25), 0.80 * d))
 
 
-def face_hair_shell(table, material, rows, sides=12, out=0.0005):
-    """One face shape's facial hair: rows of (height above the head joint, start angle, end angle) on the face's own
-    skull sections, through sculpt_offset() and `out` metres proud of it. A strip of the face, open at both edges."""
-    ring_vs, ring_pts = [], []
-    for y_rel, a0, a1 in rows:
-        y = h0 + y_rel
-        hx, hz, zc = skull_at(y_rel, table)
-        pts = []
-        for k in range(sides + 1):
-            a = a0 + (a1 - a0) * k / sides
-            x = math.sin(a) * hx
-            z = zc - math.cos(a) * hz
-            dx, dz = sculpt_offset(x, y_rel, a)
-            pts.append(Vector((x + dx + math.sin(a) * out, y, z + dz - math.cos(a) * out)))
-        ring_pts.append(pts)
-        ring_vs.append([vert(pt, "Head") for pt in pts])
-    for i in range(len(rows) - 1):
-        mid_z = skull_at(0.5 * (rows[i][0] + rows[i + 1][0]), table)[2]
-        for k in range(sides):
-            quad = [ring_vs[i][k], ring_vs[i][k + 1], ring_vs[i + 1][k + 1], ring_vs[i + 1][k]]
-            pts = [ring_pts[i][k], ring_pts[i][k + 1], ring_pts[i + 1][k + 1], ring_pts[i + 1][k]]
-            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
-            face(quad, material, centre - Vector((0.0, centre.y, mid_z)))
+def build_beard(style, face_id):
+    material = MATERIALS.index("ped_beard_%d_f%d" % (style, face_id))
+    points, normals = FACE_GRIDS[face_id]
+    count = len(FACE_COLUMNS)
+    last = 1 + FACE_ROWS.index(0.200)
+    depth, raised, dark = [], [], {}
+    for r in range(last):
+        dl, pl = [], []
+        for c in range(count):
+            q, n = points[r][c], normals[r][c]
+            a = FACE_COLUMNS[c]
+            d = beard_depth(style, face_id, q.x / s, (q.y - h0) / s, a)
+            dark.setdefault(r, []).append(1.0 - 0.38 * step(-0.030, 0.210, d) * (0.90 + 0.10 * _jitter(r * 53 + c, 4)))
+            if style == 4:
+                d = max(-0.10, min(0.0050, 0.35 * (d + 0.012)))
+            if d > 0.02:         # uneven like hair, not a moulded shell
+                d *= 0.86 + 0.28 * _jitter(r * 53 + c, style)
+            dl.append(d)
+            pl.append(q + n * (d * s))
+        depth.append(dl)
+        raised.append(pl)
+    vs = {}
+
+    def node(r, c):
+        if (r, c) not in vs:
+            v = bm.verts.new(to_blender(raised[r][c]))
+            vert_weights[v] = {"Head": 1.0}
+            # stubble is the skin's colour under a shade that fades out at its edge
+            shade_of[v] = dark[r][c] if style == 4 else 0.70 + 0.30 * step(0.0, 0.035, depth[r][c])
+            vs[(r, c)] = v
+        return vs[(r, c)]
+
+    for r in range(last - 1):
+        for c in range(count):
+            j = (c + 1) % count
+            cell = ((r, c), (r, j), (r + 1, j), (r + 1, c))
+            if max(depth[k][m] for k, m in cell) <= 0.0:
+                continue
+            quad = [raised[k][m] for k, m in cell]
+            n = (quad[3] - quad[0]).cross(quad[1] - quad[0]) + (quad[1] - quad[2]).cross(quad[3] - quad[2])
+            face([node(k, m) for k, m in cell], material, n)
+    under = [c for c in range(count) if depth[0][c] > 0.0]
+    if under:
+        mid = sum((raised[0][c] for c in range(count)), Vector((0.0, 0.0, 0.0))) / count
+        centre = bm.verts.new(to_blender(mid - Vector((0.0, 0.0010, 0.0))))
+        vert_weights[centre] = {"Head": 1.0}
+        for c in under:
+            j = (c + 1) % count
+            if depth[0][j] > 0.0:
+                face([centre, node(0, c), node(0, j)], material, Vector((0.0, -1.0, 0.0)))
 
 
-def beard_angle(table, y_rel, x_target, out):
-    """The angle at height y_rel where the face's hair shell (`out` metres proud of the sculpted skin) passes
-    x = x_target. The beard line is laid out in x, not in angle: the skull narrows from the mouth down to the chin,
-    so one angle for all the rows put the edge in a different place on every face shape, and the mouth corner —
-    a fixed fraction of the skull's width — stopped lining up with it."""
-    lo, hi = 0.0, BEARD_SIDE_A
-    for _ in range(48):
-        a = 0.5 * (lo + hi)
-        hx, _hz, _zc = skull_at(y_rel, table)
-        x = math.sin(a) * hx
-        dx, _dz = sculpt_offset(x, y_rel, a)
-        if x + dx + math.sin(a) * out < x_target:
-            lo = a
-        else:
-            hi = a
-    return 0.5 * (lo + hi)
-
-
-def cheek_rows(table, mouth_x, out):
-    """The cheek patch's rows for one side: the beard line stands on the mouth corner (`mouth_x`, the face's own
-    mouth half width) below BEARD_LINE_Y and climbs to the sideburn at the temple, and every row takes the angle
-    the face's hair shell passes that x at — with a row on each of the face's section heights. Turn 800: the line
-    bows — `smile` in x, so it leaves the mouth corner almost straight up, sweeps across the cheek and turns up
-    into the sideburn. A straight interpolation put a ruler-straight diagonal on the cheek, which read as a mask
-    cut out of a card rather than a beard line."""
-    top_hx = skull_at(BEARD_TOP_Y, table)[0]
-    x_top = math.sin(BEARD_TOP_A) * (top_hx + out)
-    ys = sorted({CHEEK_BOTTOM_Y, BEARD_LINE_Y, BEARD_TOP_Y} |
-                {r[0] for r in table if CHEEK_BOTTOM_Y < r[0] < BEARD_TOP_Y})
-    rows = []
-    for y in ys:
-        t = min(1.0, max(0.0, (y - BEARD_LINE_Y) / (BEARD_TOP_Y - BEARD_LINE_Y)))
-        t = t * t * (3.0 - 2.0 * t)
-        x = mouth_x + (x_top - mouth_x) * t
-        rows.append((y, beard_angle(table, y, x, out), BEARD_SIDE_A))
-    return rows
-
-
-def moustache(material, table, mouth_w):
-    """A moustache lying on the sculpted muzzle above the upper lip: five columns across this face's mouth, the ends
-    drooping a little, carried by its own skin surface. Across the mouth corner it meets the cheek beard, so no
-    strip of skin is left between them."""
-    profiles = []
-    for x, r in zip((-1.0, -0.53, 0.0, 0.53, 1.0), (0.026, 0.040, 0.046, 0.040, 0.026)):
-        xw = x * mouth_w * s
-        z = skull_front(xw, MOUTH_LIP_Y, table) - 0.006 * s
-        profiles.append((Vector((xw, h0 + MOUTH_LIP_Y - 0.0014 * abs(x), z)), r * s))
-    loft(profiles, material, "Head", sides=8, depth=0.55, cap=False)
-
-
-def chin_band(table, material, bottom, sides, out, top=LIP_BOTTOM_Y - 0.0006, half=1.45):
-    """A band round the chin and the jaw from `bottom` (a little under the lowest section, so the beard wraps the
-    underside of the chin) up to `top`, `half` radians either side of the front."""
-    face_hair_shell(table, material, rows_with_rings([(bottom - 0.0017, -half, half), (top, -half, half)], table),
-                    sides=sides, out=out)
-
-
-for _fi, _shape in enumerate(FACE_SHAPES):
-    _stable = _shape[0] + CRANIUM
-    _mouth_w = _shape[4]
-    _mouth_x = _mouth_w * s
-    _bottom = _shape[0][0][0]
-
-    # 1 — a moustache on this face's own muzzle
-    moustache(MATERIALS.index("ped_beard_1_f%d" % _fi), _stable, _mouth_w)
-
-    # 2 — a goatee: the moustache and a patch on the chin, from under the lower lip round the chin
-    _goat = MATERIALS.index("ped_beard_2_f%d" % _fi)
-    moustache(_goat, _stable, _mouth_w)
-    chin_band(_stable, _goat, _bottom, sides=10, out=0.0012, half=0.60)
-
-    # 3 — a full beard: the moustache, the chin and the jaw, the cheeks and the sideburns. The chin band stops under
-    # the lower lip so the mouth stays a mouth; the cheek patches carry it up the sides of the face.
-    _full = MATERIALS.index("ped_beard_3_f%d" % _fi)
-    moustache(_full, _stable, _mouth_w)
-    chin_band(_stable, _full, _bottom, sides=12, out=0.0012)
-    for _side in (1.0, -1.0):
-        face_hair_shell(_stable, _full,
-                        [(y, _side * a0, _side * a1) for y, a0, a1 in cheek_rows(_stable, _mouth_x, 0.0015)],
-                        sides=8, out=0.0015)
-
-    # 4 — stubble (ped_beard_4): a five o'clock shadow of clipped beard on the jaw, the chin, the upper lip and the
-    # lower cheeks. A breath off the skin (0.5 mm) rather than a shell of hair, and the same per-face build: the
-    # three authored faces differ by up to 5 mm at the jaw, and one shell sized for the widest floated off the
-    # narrow face like a mask and cut behind the chin ring of the others.
-    _stub = MATERIALS.index("ped_beard_4_f%d" % _fi)
-    loft([(Vector((x * _mouth_w * s, h0 + MOUTH_LIP_Y - 0.0014 * abs(x),
-                   skull_front(x * _mouth_w * s, MOUTH_LIP_Y, _stable) - 0.0022 * s)), r * s)
-          for x, r in zip((-1.0, -0.53, 0.0, 0.53, 1.0), (0.015, 0.021, 0.025, 0.021, 0.015))],
-         _stub, "Head", sides=8, depth=0.55, cap=False)
-    # the jaw, chin and the sides of the mouth down from the lip to under the chin
-    _jaw = [(-0.0312, -1.02, 1.02), (-0.0272, -1.20, 1.20), (-0.0232, -1.26, 1.26),
-            (-0.0192, -1.24, 1.24), (-0.0158, -1.10, 1.10)]
-    face_hair_shell(_stable, _stub,
-                    rows_with_rings([(_bottom - 0.0017, -0.72, 0.72)] +
-                                    [r for r in _jaw if r[0] > _bottom + 0.0005], _stable),
-                    sides=12)
-    # the cheek patches and a short sideburn either side, in front of the ear, on the same beard line as the beard
-    for _side in (1.0, -1.0):
-        face_hair_shell(_stable, _stub,
-                        [(y, _side * a0, _side * a1) for y, a0, a1 in cheek_rows(_stable, _mouth_x, 0.0008)],
-                        sides=8, out=0.0008)
+for _fi in range(len(FACE_TABLES)):
+    for _style in (1, 2, 3, 4):
+        build_beard(_style, _fi)
 
 # ---- the helmet (the police and army looks) ----------------------------------------------------------------------
 # A steel-pot helmet: a dome from above the brows round the temples and the nape to the crown, standing further off
@@ -2046,10 +2268,10 @@ def belt_ring(y, slack=0.0022):
 # its rings sit on the waistband's own knots (+0.008, +0.020, +0.022): a single span from +0.006 to the top was a
 # straight cone while the waistband profile bulges between its knots, and the waistband came through the belt in
 # blue wedges (the belt is exactly 2.2 mm outside the trousers ring for ring)
-body([belt_ring(pelvis[1] + 0.006), belt_ring(pelvis[1] + 0.008), belt_ring(pelvis[1] + 0.020),
-      belt_ring(pelvis[1] + 0.022), belt_ring(pelvis[1] + 0.0236)], BELT, torso_weights, cap=False)
+body([belt_ring(pelvis[1] + 0.0100, 0.0002), belt_ring(pelvis[1] + 0.0104, 0.0022), belt_ring(pelvis[1] + 0.012, 0.0026), belt_ring(pelvis[1] + 0.020),
+      belt_ring(pelvis[1] + 0.022), belt_ring(pelvis[1] + 0.0236)], BELT, torso_weights, sides=24, cap=False)
 _belt_z = pants_section(pelvis[1] + 0.017)[1] + 0.0022
-box((0.0, pelvis[1] + 0.017, -(_belt_z * girth + 0.0010)), (0.0150, 0.0120, 0.0036), BUCKLE,
+box((0.0, pelvis[1] + 0.017, -(_belt_z * girth + 0.0010)), (0.0128, 0.0108, 0.0034), BUCKLE,
     torso_weights(pelvis[1] + 0.017))
 # POUCH_ANCHOR
 
@@ -2062,23 +2284,530 @@ box((0.0, pelvis[1] + 0.017, -(_belt_z * girth + 0.0010)), (0.0150, 0.0120, 0.00
 # The collar stands on the shirt's shoulder shelf and hugs the neck: the old one (radius 0.0318·girth at the base,
 # its first ring 2.5 mm under the shelf) flared out over the shoulder and took the whole space the vest's straps
 # need beside the neck.
-hood([
-    (torso[1] + 0.0715, 0.0268 * girth),
-    (torso[1] + 0.0790, 0.0254 * girth),
-    (torso[1] + 0.0855, 0.0224 * girth),
-], COLLAR, "Chest", t0=0.66, t1=5.62, sides=14, crown=False)
-# The two collar points lying on the chest either side of the opening.
-collar_y = 0.3000 * height_scale
-for sx in (1.0, -1.0):
-    box((sx * 0.0140 * girth, collar_y, -((torso_section(collar_y)[1] + 0.0016) * girth)),
-        (0.0190, 0.0165, 0.0040), COLLAR, torso_weights(collar_y), tilt=sx * 0.35)
+# (built with the other turned collars, further down: turned_collar)
 # The crew neck of a T-shirt (a short-sleeve look or the jacket over it): a low round band round the base of the
 # neck, where the popped shirt collar would stand — the tee has no collar to pop.
-loft([
-    (Vector((0.0, torso[1] + 0.0695, 0.0)), 0.0268 * girth, 1.0, 1.06),
-    (Vector((0.0, torso[1] + 0.0735, 0.0)), 0.0258 * girth, 1.0, 1.06),
-    (Vector((0.0, torso[1] + 0.0775, 0.0)), 0.0244 * girth, 1.0, 1.06),
-], COLLAR_CREW, "Chest", sides=14, cap=False)
+body([(0.0318, torso[1] + 0.0764, 0.0262), (0.0304, torso[1] + 0.0792, 0.0254), (0.0278, torso[1] + 0.0812, 0.0240),
+      (0.0252, torso[1] + 0.0814, 0.0226), (0.0232, torso[1] + 0.0796, 0.0210)], COLLAR_CREW, "Chest", sides=24, cap=False)
+# The mannequin layer (further down) takes its arms from the long sleeve's own arm loft — the fuller deltoid and
+# forearm (the bare arm is the 0.84 copy the sleeves are cut to leave room for), and leaves the ankle hems out.
+
+
+def seam(points, material, bone, radius=0.00042, shade=0.52):
+    """A line of stitching: a thread lying on the cloth, half sunk in it and darker than it."""
+    built = loft([(Vector(q), radius) for q in points], material, bone, sides=4, cap=False)
+    for f_ in built:
+        shade_of.update((v, shade) for v in f_.verts)
+    return built
+
+
+def ring_seam(cx, y, radius, depth, material, bone, n=16):
+    """A line of stitching round a sleeve or a leg."""
+    return seam([(cx + math.cos(2.0 * math.pi * k / n) * radius, y, math.sin(2.0 * math.pi * k / n) * radius * depth)
+                 for k in range(n + 1)], material, bone, radius=0.00036, shade=0.66)
+
+
+def rib_band(rows, material, bone, ribs, centre=(0.0, 0.0), relief=0.0006, dark=0.60):
+    """Knitted ribbing: a band of (height, half width, half depth) rings whose surface goes up and down `ribs` times to
+    the turn, dark in the grooves."""
+    n = 2 * ribs
+    grid, pts = [], []
+    widest = max(range(len(rows)), key=lambda i: rows[i][1])
+    beside = min(widest + 1, len(rows) - 1)
+    way = 1.0 if rows[beside][0] > rows[beside - 1][0] else -1.0     # the rows climb on the outside, or go down
+    for y, hx, hz in rows:
+        line = []
+        for k in range(n):
+            a, r = 2.0 * math.pi * k / n, -relief if k % 2 else 0.0
+            line.append(Vector((centre[0] - math.sin(a) * (hx + r), y, centre[1] - math.cos(a) * (hz + r))))
+        pts.append(line)
+        grid.append([vert(q, bone) for q in line])
+        for k in range(1, n, 2):
+            shade_of[grid[-1][k]] = dark
+    for i in range(len(rows) - 1):
+        for k in range(n):
+            j = (k + 1) % n
+            c = (pts[i][k] + pts[i][j] + pts[i + 1][j] + pts[i + 1][k]) * 0.25
+            radial = Vector((c.x - centre[0], 0.0, c.z - centre[1])).normalized()
+            d = (pts[i + 1][k] + pts[i + 1][j] - pts[i][k] - pts[i][j]) * way
+            SHADE_FREE.add(face([grid[i][k], grid[i][j], grid[i + 1][j], grid[i + 1][k]], material,
+                                radial * d.y - Vector((0.0, 1.0, 0.0)) * d.dot(radial)))
+
+
+def garment_section(y, slack):
+    """(half width, half depth) of an outer garment shell at height y: the shirt's own section with `slack` of air
+    above the shirt's hem; below it the trousers' outline (the hips ellipse or the two thighs' sections, whichever
+    is wider) with the same slack — a garment that hangs past the waistband wraps the trousers, not the shirt
+    (turn 977: the older jacket_section clamped to the shirt's hem ring, so a hip-length shell would have been
+    narrower than the hips it hangs over)."""
+    if y >= SHIRT_PROFILE[0][0]:
+        hx, hz = torso_section(y)
+        return hx * girth + slack, hz * girth + slack
+    pts = [trouser_section(2.0 * math.pi * i / 48, y) for i in range(48)]
+    return max(abs(pt.x) for pt in pts) + slack, max(abs(pt.z) for pt in pts) + slack
+
+
+_DRAPE_TOP = torso[1] + 0.026
+_DRAPE_BOT = pelvis[1] - 0.014
+
+
+def loose_section(y, slack):
+    """(half width, half depth) of a loose garment's shell at height y: the shirt's own section above the chest and
+    the trousers' below the hips, and between the two the wider of the body's section and the straight line
+    between them. A sweatshirt, a bomber or a coat drapes from the chest to the hips; following the shirt's own
+    profile would pinch the shell in at the narrow waist (0.040 against the chest's 0.047 and the hips' 0.053) and
+    read as a peplum, and the belt buckle (0.041 forward at the waistband) poked through it."""
+    hx, hz = garment_section(y, slack)
+    if y >= _DRAPE_TOP or y <= _DRAPE_BOT:
+        return hx, hz
+    tx, tz = garment_section(_DRAPE_TOP, slack)
+    bx, bz = garment_section(_DRAPE_BOT, slack)
+    u = (_DRAPE_TOP - y) / (_DRAPE_TOP - _DRAPE_BOT)
+    return max(hx, tx + (bx - tx) * u), max(hz, tz + (bz - tz) * u)
+
+
+def over(materials):
+    """The outer surface of what is built so far in these materials, to lay a piece of cloth on."""
+    keep = [f for f in bm.faces if f.material_index in materials and f not in BODY_FACES]
+    points, index, tris = [], {}, []
+    for f in keep:
+        tri = []
+        for v in f.verts:
+            if v not in index:
+                index[v] = len(points)
+                points.append((v.co.x, v.co.z, -v.co.y))            # game axes
+            tri.append(index[v])
+        tris.append(tri)
+    return BVHTree.FromPolygons(points, tris)
+
+
+# ---- the tailor's shop ------------------------------------------------------------------------------------------
+# Every garment is one piece of cloth, the torso with its sleeves and the hips with their legs (tailor.py): cut with the
+# limbs held a little away from the body, then laid onto the rest pose. The renderer colours the sleeves and the
+# trouser legs on their own, so a garment is parted along the armhole and under the crotch into materials that share their
+# vertices, and the variants of a sleeve (long, short, rolled) are the same cloth cut at another length.
+CLOTH_GRID = 0.0036
+ARM_SPREAD = math.radians(40.0)
+LEG_SPREAD = math.radians(12.0)
+cloth_shade = {}        # BMVert -> how much sky it sees in the cut, where the arm does not cover the flank (bake_shade)
+TAILORED = set()        # the faces cut here
+_sh, _el, _wr = p("UpperArm.L"), p("ForeArm.L"), p("Hand.L")
+SHOULDER_DROP = 0.0150    # the middle of the arm's top under the joint: the shoulder slopes down from the neck to it
+SHORT_CUFF_Y = _sh[1] - (_sh[1] - _el[1]) * 0.56
+ROLL_Y = _el[1] - (_el[1] - _wr[1]) * 0.24
+
+
+def drape(lines, marks=(), around_=0.042, limit=0.0024, ridge=0.45):
+    """How cloth falls: a function (y, angle) -> depth, negative where it stands up. A line is a furrow (angle, height, angle,
+    height, half width, depth) from one point to the other, deepest near its first end — where the cloth hangs from or is
+    held — running out towards the second, with a ridge along either side; `around_` is the limb's radius, to measure across
+    it. `marks` are creases()'s own, the rings of a bent elbow or knee."""
+    rings = creases(marks, limit) if marks else None
+
+    def depth(y, a):
+        d = 0.0
+        for a0, y0, a1, y1, half, deep in lines:
+            da = (a - a0 + math.pi) % (2.0 * math.pi) - math.pi
+            px, py = da * around_, y - y0
+            lx, ly = (a1 - a0) * around_, y1 - y0
+            length = math.hypot(lx, ly)
+            t = (px * lx + py * ly) / (length * length)
+            if t < -0.35 or t > 1.3:
+                continue
+            # a slight sag: no fold is a ruled line
+            off = abs((px * ly - py * lx) / length + 0.06 * length * math.sin(math.pi * max(0.0, min(1.0, t))))
+            if off > 3.6 * half:
+                continue
+            u = off / half
+            fall = step(-0.35, 0.12, t) * (1.0 - step(0.35, 1.3, t))
+            d += deep * fall * (math.exp(-u * u) - ridge * math.exp(-((u - 1.9) / 0.75) ** 2))
+        d = limit * math.tanh(d / limit)
+        return d + (rings(y, a) if rings else 0.0)
+    return depth
+
+
+def lay_out(cloth, rest_of, piece_materials, extra=None, thick=0.0010, turn_in=0.0036, only=None):
+    """Turn the finished cut into faces. `rest_of(points, normals)` lays it on the body: (points, normals, weights,
+    furrow depth). `piece_materials` maps a piece of the cloth to its material; pieces in `only` are built, the others
+    are there for their edges' sake. Open edges are turned in: `thick` of cloth, then `turn_in` back under it.
+    `extra(points, rest)` is one more lift off the surface. Returns the armhole lines, as lists of (point, weights)."""
+    cloth.finish()
+    pts = cloth.points
+    nrm = tailor.gradient(cloth.field, pts)
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
+    rest, rest_n, weights, deep = rest_of(pts, nrm)
+    lift = -deep + (extra(pts, rest) if extra is not None else 0.0)
+    rest = rest + rest_n * lift[:, None]
+    flat = pts + nrm * lift[:, None]
+    # the sky each vertex sees, with the limbs held out
+    tree = BVHTree.FromPolygons([tuple(q) for q in flat], cloth.polys)
+    fine = tailor.normals(flat, cloth.polys)
+    made = {}
+    shared = {k for poly, piece in zip(cloth.polys, cloth.piece) if piece == 0 for k in poly}
+
+    def bm_vert(k):
+        if k in made:
+            return made[k]
+        if only is None or k in shared:
+            v = vert(Vector(rest[k]), weights[k])
+        else:                                       # a variant of a piece already built: its own copy of the points
+            v = bm.verts.new(to_blender(Vector(rest[k])))
+            vert_weights[v] = dict(weights[k])
+        made[k] = v
+        if v not in cloth_shade:
+            n = Vector(fine[k])
+            t1 = n.orthogonal().normalized()
+            t2 = n.cross(t1)
+            at = Vector(flat[k]) + n * 0.0006
+            dark = 0.0
+            for x, y, z in CLOTH_RAYS:
+                hit = tree.ray_cast(at, t1 * x + t2 * y + n * z, 0.030)
+                if hit[0] is not None:
+                    dark += 1.0 - hit[3] / 0.030
+            cloth_shade[v] = 1.0 - dark / len(CLOTH_RAYS)
+            shade_of[v] = 1.0 - 0.30 * max(0.0, min(1.0, float(deep[k]) / 0.0018))
+        return v
+
+    rest_fine = tailor.normals(rest, cloth.polys)
+    for poly, piece in zip(cloth.polys, cloth.piece):
+        if only is not None and piece not in only:
+            continue
+        TAILORED.add(face([bm_vert(k) for k in poly], piece_materials[piece], Vector(rest_fine[poly].sum(0))))
+    # the turned edges
+    open_edges = tailor.boundary(cloth.polys)
+    inward, edge_of = {}, {}
+    ends = {k for (a, b), _i in open_edges for k in (a, b)}
+    for poly in cloth.polys:
+        middle = rest[poly].mean(0)
+        for k in poly:
+            if k in ends:
+                inward[k] = inward.get(k, 0.0) + (middle - rest[k])
+    for k, d in inward.items():
+        d = d - rest_fine[k] * (d @ rest_fine[k])
+        d = d / max(np.linalg.norm(d), 1e-9)
+        a = rest[k] - rest_fine[k] * thick - d * 0.0002
+        b = rest[k] - rest_fine[k] * (thick + 0.0003) + d * turn_in
+        edge_of[k] = (a, b)
+    for (a, b), i in open_edges:
+        piece = cloth.piece[i]
+        if only is not None and piece not in only:
+            continue
+        ring = [bm_vert(a), bm_vert(b)]
+        for j, dark in ((0, 0.62), (1, 0.45)):
+            nxt = [vert(Vector(edge_of[k][j]), weights[k]) for k in (a, b)]
+            for v in nxt:
+                shade_of.setdefault(v, dark)
+                cloth_shade.setdefault(v, 1.0)
+            corners = list(dict.fromkeys((ring[0], ring[1], nxt[1], nxt[0])))
+            mid = (rest[a] + rest[b]) * 0.5
+            out = -(inward[a] + inward[b]) if j == 0 else -(rest_fine[a] + rest_fine[b])
+            if len(corners) > 2:
+                TAILORED.add(face(corners, piece_materials[piece], Vector(out)))
+            ring = nxt
+    # where the pieces meet
+    lines = []
+    for piece in sorted(set(cloth.piece) - {0}):
+        other = [q == piece for q in cloth.piece]
+        free = {e for e, _i in open_edges}
+        inner = [e for e, _i in tailor.boundary(cloth.polys, other) if e not in free]
+        lines += [[(Vector(rest[k]), weights[k]) for k in line] for line in tailor.loops(inner)]
+    return lines
+
+
+CLOTH_RAYS = []
+for _i in range(22):
+    _z = math.sqrt((_i + 0.5) / 22)
+    _r, _a = math.sqrt(1.0 - _z * _z), _i * 2.399963
+    CLOTH_RAYS.append((_r * math.cos(_a), _r * math.sin(_a), _z))
+
+
+def four(weights):
+    top = sorted(weights.items(), key=lambda kv: -kv[1])[:4]
+    total = sum(w for _n, w in top)
+    return {n: w / total for n, w in top}
+
+
+def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds, gap=None, trunk_bone=None,
+                 power=2.12, drop=0.0, melt=0.0100, thick=0.0010, stitched=True):
+    """A shirt, a jacket, a coat. `section(y)` is the torso's (half width, half depth), `hem` the height it ends at,
+    `sleeve` the sleeve's (height, radius) from the shoulder down, `neck` the half width and depth of the neckline's
+    ellipse, `sleeves` a list of (material, height of the cuff, flare), `gap(y)` half the front's opening, `drop` how far
+    the armhole lies out on the arm, `melt` how softly the sleeve runs into the torso."""
+    top_y = SHIRT_PROFILE[-1][0]
+
+    def closing(y):                      # above the shoulders the cloth goes on in to the neck, for the neckline to be cut in
+        hx, hz = section(min(y, top_y))
+        k = max(0.0, y - top_y) * 2.6
+        return max(0.010, hx - k), max(0.010, hz - k)
+
+    trunk = tailor.Trunk(closing, hem - 0.03, top_y + 0.04, power, smooth=0.0016)
+    arm = tailor.Limb((_sh[0], _sh[1]), _sh[0], _sh[1] - SHOULDER_DROP, sleeve, ARM_SPREAD)
+    shoulder = arm.turn(np.array([[_sh[0], _sh[1] - SHOULDER_DROP, 0.0]]), np.array([ARM_SPREAD]))[0]
+    r0 = float(arm.r(_sh[1] - SHOULDER_DROP))
+
+    def half(q):
+        a = tailor.smooth_union(arm(q), tailor.capsule(q, (0.034, _sh[1] - 0.0062 + 1.15 * (r0 - 0.0133 * girth), 0.0), shoulder, 0.0133, r0, 1.16), 0.006)
+        return tailor.smooth_union(trunk(q), a, melt)
+
+    field = tailor.mirrored(half)
+    # the armhole: down over the shoulder to the armpit, and on between the arm and the flank
+    s0, s1 = np.array([0.0600 + drop, _sh[1] + 0.006]), np.array([0.0555 + drop, _sh[1] - 0.0210])
+    along = (s0 - s1) / np.linalg.norm(s0 - s1)
+    beta = ARM_SPREAD * 0.5
+
+    def beyond(pts):
+        """How far a point is out on the arm's side of the armhole."""
+        x, y = np.abs(pts[:, 0]) - s1[0], pts[:, 1] - s1[1]
+        return np.minimum(x * along[1] - y * along[0], x * math.cos(beta) + y * math.sin(beta))
+
+    def on_arm(pts):
+        q = pts.copy()
+        q[:, 0] = np.abs(q[:, 0])
+        return arm.turn(q, np.full(len(q), -ARM_SPREAD))
+
+    def share(pts):
+        return tailor.smoothstep(-0.0095, 0.0115, beyond(pts))
+
+    def rest_of(pts, nrm):
+        w = share(pts)
+        sign = np.where(pts[:, 0] < 0.0, -1.0, 1.0)
+        q = pts * np.stack([sign, np.ones_like(sign), np.ones_like(sign)], 1)
+        n = nrm * np.stack([sign, np.ones_like(sign), np.ones_like(sign)], 1)
+        r = arm.turn(q, -ARM_SPREAD * w)
+        c, s = np.cos(-ARM_SPREAD * w), np.sin(-ARM_SPREAD * w)
+        rn = np.stack([c * n[:, 0] - s * n[:, 1], s * n[:, 0] + c * n[:, 1], n[:, 2]], 1)
+        r[:, 0] *= sign
+        rn[:, 0] *= sign
+        deep = np.zeros(len(pts))
+        out = []
+        for i, (x, y, z) in enumerate(r):
+            d = 0.0
+            side = ".L" if sign[i] > 0.0 else ".R"
+            if w[i] < 1.0:
+                fade = step(torso[1] + 0.070, torso[1] + 0.058, y) if y > torso[1] + 0.058 else 1.0
+                d += (1.0 - w[i]) * folds(y, math.atan2(x, -z)) * fade
+            if w[i] > 0.0:
+                d += w[i] * arm_folds(y, math.atan2((x - sign[i] * _sh[0]) * sign[i], -z) + (0.0 if sign[i] > 0 else 0.7))
+            deep[i] = d
+            skin = {}
+            clav = 0.42 * 4.0 * w[i] * (1.0 - w[i])
+            body_w = trunk_bone(Vector((x, y, z))) if trunk_bone else torso_weights(pts[i][1])
+            for name, val in body_w.items():
+                skin[name] = skin.get(name, 0.0) + val * (1.0 - w[i]) * (1.0 - clav)
+            for name, val in arm_weights(side)(y).items():
+                skin[name] = skin.get(name, 0.0) + val * w[i] * (1.0 - clav)
+            if clav > 0.0:
+                skin["Shoulder" + side] = clav
+            out.append(four({k: v for k, v in skin.items() if v > 1e-4}))
+        return r, rn, out, deep
+
+    reach = 0.075 + (_sh[1] - min(c for _m, c, _f in sleeves)) * math.sin(ARM_SPREAD) + 0.030
+    low = min(hem, _sh[1] - (_sh[1] - min(c for _m, c, _f in sleeves)) * math.cos(ARM_SPREAD)) - 0.016
+    cloth = tailor.Cloth(field, (-reach, low, -0.075), (reach, torso[1] + 0.090, 0.075), CLOTH_GRID)
+    cloth.trim(lambda q: np.where(beyond(q) > 0.012, 1.0, q[:, 1] - hem))
+    ax, az = neck
+
+    def neckline(q):
+        r = np.sqrt((q[:, 0] / ax) ** 2 + (q[:, 2] / az) ** 2)
+        return np.where(q[:, 1] > torso[1] + 0.060, (r - 1.0) * min(ax, az), 1.0)
+
+    cloth.trim(neckline)
+    if gap is not None:
+        cloth.trim(lambda q: np.where((q[:, 2] < 0.0) & (np.abs(q[:, 0]) < 0.04),
+                                      np.abs(q[:, 0]) - np.array([gap(y) for y in q[:, 1]]), 1.0))
+    cloth.trim(lambda q: -(beyond(q) - 0.0015), label=1)
+    lines = []
+    for i, (sleeve_material, cuff, flare) in enumerate(sleeves):
+        cut = copy.deepcopy(cloth)
+        cut.trim(lambda q: np.where(beyond(q) > 0.004, on_arm(q)[:, 1] - cuff, 1.0))
+
+        def wide(pts, rest, cuff=cuff, flare=flare):
+            return flare * share(pts) * tailor.smoothstep(cuff + 0.030, cuff + 0.002, rest[:, 1])
+        found = lay_out(cut, rest_of, {0: material, 1: sleeve_material}, extra=wide if flare else None, thick=thick,
+                        only=None if i == 0 else {1})
+        lines = lines or found
+    if stitched:
+        for line in lines:
+            if len(line) > 8:
+                thread(line, material)
+    return field
+
+
+def thread(line, material, radius=0.00040, shade=0.55):
+    """seam() along the cloth's own vertices, with their weights."""
+    for f_ in loft([(q, radius, 1.0, 1.0, w) for q, w in line], material, None, sides=4, cap=False):
+        shade_of.update((v, shade) for v in f_.verts)
+        SHADE_FREE.add(f_)
+
+
+def around(tree, a, y, lift=0.0, centre=(0.0, 0.0), sign=1.0, reach=0.12):
+    """The point of the cloth `tree` (over()) at angle `a` (0 in front, pi / 2 at +x, times `sign`) and height y."""
+    d = Vector((math.sin(a) * sign, 0.0, -math.cos(a)))
+    hit = tree.ray_cast(Vector((centre[0], y, centre[1])) + d * reach, -d, reach)
+    if hit[0] is None:
+        raise SystemExit("around: nothing at angle %.2f, height %.4f" % (a, y))
+    return Vector(hit[0]) + d * lift
+
+
+def front_of(materials):
+    """front(x, y, slack) of the cloth itself, for what is sewn onto it."""
+    tree = over(materials)
+
+    def front(x, y, slack=0.0):
+        hit = tree.ray_cast(Vector((x, y, -0.2)), Vector((0.0, 0.0, 1.0)), 0.2)
+        if hit[0] is None:                       # in the open front: the nearest cloth
+            near = tree.find_nearest(Vector((x, y, -0.045)))
+            return near[0].z
+        return hit[0].z
+    return front
+
+
+def sleeve_radii(upper, elbow, mid, wrist, cuff):
+    """The sleeve's radius down the arm, before the girth: full to the top of the cuff and taken in there."""
+    return [(_sh[1] - 0.0120, upper * girth), (_sh[1] - 0.0360, upper * girth), (_el[1] + 0.0140, elbow * girth),
+            (_el[1], elbow * 0.97 * girth), ((_el[1] + _wr[1]) * 0.5, mid * girth), (cuff + 0.0080, wrist * girth),
+            (cuff + 0.0020, (wrist - 0.0006) * girth), (cuff - 0.0010, (wrist - 0.0018) * girth), (cuff - 0.02, (wrist - 0.0018) * girth)]
+
+
+# Where cloth creases. A sleeve: pulled from the armpit across the arm, broken in the bend of the elbow, and in short
+# slanting puckers where it stands on the cuff.
+def arm_drape(amount, cuff):
+    k, e, c = 0.0012 * amount, _el[1], cuff
+    return drape([
+        (-1.6, _sh[1] - 0.026, 0.2, _sh[1] - 0.044, 0.0032, 1.1 * k), (-1.9, _sh[1] - 0.036, -3.4, _sh[1] - 0.052, 0.0032, k),
+        (1.9, _sh[1] - 0.034, 0.7, _sh[1] - 0.052, 0.0034, 0.8 * k),
+        (0.2, e + 0.004, 1.7, e + 0.020, 0.0028, 1.5 * k), (-0.1, e + 0.003, -1.6, e + 0.018, 0.0028, 1.4 * k),
+        (0.3, e - 0.004, 1.8, e - 0.019, 0.0028, 1.3 * k), (-0.3, e - 0.006, -1.7, e - 0.022, 0.0030, 1.3 * k),
+        (2.7, e - 0.010, 4.0, e - 0.026, 0.0032, 0.9 * k),
+        (0.5, c + 0.004, 1.5, c + 0.019, 0.0026, 1.3 * k), (2.3, c + 0.004, 3.1, c + 0.020, 0.0026, 1.3 * k),
+        (4.0, c + 0.004, 4.9, c + 0.018, 0.0026, 1.3 * k), (5.4, c + 0.004, 6.1, c + 0.016, 0.0024, 1.1 * k)],
+        [(e, 0.0034, 1.1 * k, 0.0, 0.005, 1.6)], around_=0.0142, limit=0.0019)
+
+
+def torso_drape(amount, hem, gather=1.0):
+    """The torso: drag lines from the armpits over the chest and the shoulder blades, a slanting fold in the flanks, and the
+    puckers standing on the hem (`gather`: how much cloth is taken in there)."""
+    k, g, t = 0.0012 * amount, hem, torso[1]
+    lines = [
+        (1.30, t + 0.049, 0.45, t + 0.030, 0.0036, 1.1 * k), (-1.30, t + 0.050, -0.52, t + 0.033, 0.0036, 1.1 * k),
+        (1.42, t + 0.041, 0.80, t + 0.008, 0.0040, 1.1 * k), (-1.42, t + 0.040, -0.70, t + 0.012, 0.0040, 1.0 * k),
+        (1.62, t + 0.030, 1.35, t - 0.008, 0.0040, 0.8 * k), (-1.65, t + 0.028, -1.95, t - 0.010, 0.0040, 0.8 * k),
+        (1.85, t + 0.049, 2.75, t + 0.026, 0.0038, 1.0 * k), (-1.85, t + 0.050, -2.65, t + 0.022, 0.0038, 1.0 * k),
+        (1.75, t + 0.038, 2.45, t + 0.002, 0.0042, 0.9 * k), (-1.75, t + 0.036, -2.50, t - 0.002, 0.0042, 0.9 * k),
+        (1.25, g + 0.010, 0.35, g + 0.030, 0.0036, 0.9 * k), (-1.10, g + 0.012, -0.30, g + 0.029, 0.0036, 0.8 * k),
+        (2.30, g + 0.012, 3.20, g + 0.030, 0.0038, 0.9 * k), (-2.20, g + 0.010, -2.95, g + 0.026, 0.0038, 0.9 * k)]
+    for i in range(15):                      # none of them alike, none in line with the next
+        a = 0.20 + 2.0 * math.pi * (i + 0.28 * math.sin(i * 2.4)) / 15.0
+        lines.append((a, g + 0.0015, a + 0.16 * math.sin(i * 1.7 + 1.0), g + 0.0125 + 0.0050 * math.sin(i * 3.1), 0.0026,
+                      gather * k * (0.85 + 0.35 * math.sin(i * 4.3))))
+    return drape(lines, limit=0.0019)
+
+
+# --- the shirt (a T-shirt with the short sleeves, a uniform's or a dress shirt with the long): tucked into the trousers
+# and bloused a little over the belt.
+def shirt_section(y):
+    hx, hz = torso_section(y)
+    full = 0.0009 * bell(y, waist + 0.0005, 0.0060)
+    return hx * girth + full, hz * girth + full
+
+
+tailored_top(shirt_section, pelvis[1] + 0.0170, sleeve_radii(0.0133, 0.0135, 0.0121, 0.0116, _wr[1] + 0.0080),
+             (0.0246 * girth, 0.0220 * girth), SHIRT,
+             [(SLEEVE_LONG, _wr[1] + 0.0080, 0.0), (SLEEVE_SHORT, SHORT_CUFF_Y - 0.0045, 0.0010)],
+             torso_drape(0.85, waist - 0.006), arm_drape(0.85, _wr[1] + 0.0080), melt=0.0090)
+SHIRT_FRONT = front_of({SHIRT})
+
+
+# --- the trousers: the hips and both legs, the long ones to a hem that breaks over the shoe, the short ones above the knee.
+def tailored_trousers():
+    trunk = tailor.Trunk(lambda y: tuple(v * girth for v in hip_ellipse(y)), CROTCH_Y - 0.03, pelvis[1] + 0.04, 2.0, smooth=0.0012)
+    leg = tailor.Limb((THIGH_CX, THIGH_HIP_Y), THIGH_CX, THIGH_HIP_Y - 0.002, [(y, r * girth) for y, r in TROUSER_LEG], LEG_SPREAD)
+
+    def half(q):
+        hips = np.maximum(trunk(q), CROTCH_Y + 0.004 - q[:, 1])
+        return tailor.smooth_union(hips, leg(q), 0.0080)
+
+    field = tailor.mirrored(half)
+    split = CROTCH_Y - 0.0060
+    long_hem = _ankle_y + 0.0026
+    folds = {}
+    for side, sign, flip in ((".L", 1.0, 0.35), (".R", -1.0, -0.2)):
+        hip_y, knee_y = THIGH_HIP_Y, THIGH_KNEE_Y
+        a_, k_ = _ankle_y, 0.0014
+        folds[side] = drape([
+            (-sign * 1.2, hip_y - 0.030, sign * 0.5, hip_y - 0.006, 0.0040, 1.1 * k_),        # out of the crotch, over the thigh
+            (-sign * 1.1, hip_y - 0.040, sign * 0.7, hip_y - 0.026, 0.0040, 0.9 * k_),
+            (-sign * 1.9, hip_y - 0.032, -sign * 3.5, hip_y - 0.014, 0.0042, 1.1 * k_),       # and under the seat
+            (-sign * 2.0, hip_y - 0.044, -sign * 3.7, hip_y - 0.034, 0.0042, 0.8 * k_),
+            (3.0 + flip, knee_y + 0.006, 1.3 + flip, knee_y + 0.022, 0.0034, 1.2 * k_),        # the back of the knee
+            (3.3 + flip, knee_y + 0.004, 4.9 + flip, knee_y + 0.020, 0.0034, 1.2 * k_),
+            (3.1 - flip, knee_y - 0.004, 1.5 - flip, knee_y - 0.020, 0.0034, 1.1 * k_),
+            (3.2 - flip, knee_y - 0.006, 4.8 - flip, knee_y - 0.024, 0.0034, 1.1 * k_),
+            (0.3 + flip, a_ + 0.026, 2.2 + flip, a_ + 0.041, 0.0034, 1.2 * k_),                # the break over the shoe
+            (-0.2 + flip, a_ + 0.023, -2.1 + flip, a_ + 0.036, 0.0034, 1.2 * k_),
+            (2.8 + flip, a_ + 0.014, 0.9 + flip, a_ + 0.026, 0.0032, 1.3 * k_),
+            (3.4 + flip, a_ + 0.013, 5.2 + flip, a_ + 0.024, 0.0032, 1.2 * k_),
+            (0.0 - flip, a_ + 0.010, 1.7 - flip, a_ + 0.017, 0.0030, 1.2 * k_),
+            (-0.4 - flip, a_ + 0.011, -2.0 - flip, a_ + 0.019, 0.0030, 1.1 * k_)],
+            [(knee_y + 0.001, 0.0038, 0.0009, 3.14, 0.006, 1.6)], around_=0.0215, limit=0.0021)
+
+    def rest_of(pts, nrm):
+        ax = np.abs(pts[:, 0])
+        w = tailor.smoothstep(THIGH_HIP_Y + 0.012, THIGH_HIP_Y - 0.026, pts[:, 1]) * tailor.smoothstep(0.0, 0.0100, ax)
+        sign = np.where(pts[:, 0] < 0.0, -1.0, 1.0)
+        flipx = np.stack([sign, np.ones_like(sign), np.ones_like(sign)], 1)
+        q, n = pts * flipx, nrm * flipx
+        r = leg.turn(q, -LEG_SPREAD * w)
+        r[:, 0] = np.maximum(r[:, 0], np.minimum(ax, 0.0006))
+        c, s = np.cos(-LEG_SPREAD * w), np.sin(-LEG_SPREAD * w)
+        rn = np.stack([c * n[:, 0] - s * n[:, 1], s * n[:, 0] + c * n[:, 1], n[:, 2]], 1)
+        r, rn = r * flipx, rn * flipx
+        deep, out = np.zeros(len(pts)), []
+        for i, (x, y, z) in enumerate(r):
+            side = ".L" if sign[i] > 0.0 else ".R"
+            deep[i] = folds[side](y, math.atan2(x - sign[i] * THIGH_CX, -z)) * step(THIGH_HIP_Y + 0.004, THIGH_HIP_Y - 0.010, y) \
+                * step(0.001, 0.008, ax[i])
+            own = 0.5 + 0.5 * step(0.0, 0.0060, ax[i])
+            t = step(THIGH_TOP_Y - 0.004, WAISTBAND_Y - 0.004, y)
+            skin = {}
+            for name, val in torso_weights(y).items():
+                skin[name] = skin.get(name, 0.0) + val * t
+            for tail, part in ((side, own), (".R" if side == ".L" else ".L", 1.0 - own)):
+                for name, val in leg_weights(tail)(y).items():
+                    skin[name] = skin.get(name, 0.0) + val * (1.0 - t) * part
+            out.append(four({k: v for k, v in skin.items() if v > 1e-4}))
+        return r, rn, out, deep
+
+    def on_leg(q):
+        a = q.copy()
+        a[:, 0] = np.abs(a[:, 0])
+        return leg.turn(a, np.full(len(a), -LEG_SPREAD))
+
+    reach = THIGH_CX + 0.034 + (THIGH_HIP_Y - long_hem) * math.sin(LEG_SPREAD)
+    cloth = tailor.Cloth(field, (-reach, long_hem - 0.012, -0.05), (reach, pelvis[1] + 0.030, 0.05), 0.0038)
+    cloth.trim(lambda q: pelvis[1] + 0.0225 - q[:, 1])
+    cloth.trim(lambda q: q[:, 1] - split, label=1)
+    for i, (material, hem, flare) in enumerate(((PANTS_LONG, long_hem, 0.0), (PANTS_SHORT, SHORTS_HEM_Y, 0.0026))):
+        cut = copy.deepcopy(cloth)
+        cut.trim(lambda q: on_leg(q)[:, 1] - hem)
+
+        def wide(pts, rest, hem=hem, flare=flare):
+            return flare * tailor.smoothstep(split - 0.004, hem + 0.012, rest[:, 1])
+        lay_out(cut, rest_of, {0: PANTS, 1: material}, extra=wide if flare else None, thick=0.0011, only=None if i == 0 else {1})
+    for material, y in ((PANTS_LONG, long_hem + 0.0062), (PANTS_SHORT, SHORTS_HEM_Y + 0.0060)):        # the hems' stitching
+        tree = over({material})
+        for sign in (1.0, -1.0):
+            seam([around(tree, 2.0 * math.pi * k / 24, y, 0.00015, (sign * THIGH_CX, 0.0), reach=0.0260) for k in range(25)], material,
+                 leg_weights(".L" if sign > 0.0 else ".R"), radius=0.00036, shade=0.66)
+
+
+tailored_trousers()
+TROUSER_CLOTH = over({PANTS, PANTS_LONG})
+for _sign, _tail in ((1.0, ".L"), (-1.0, ".R")):          # the T-shirt sleeve's hem
+    _tree = over({SLEEVE_SHORT})
+    seam([around(_tree, 2.0 * math.pi * _k / 20, SHORT_CUFF_Y + 0.0025, 0.00015, (_sign * _sh[0], 0.0), reach=0.030) for _k in range(21)],
+         SLEEVE_SHORT, arm_weights(_tail), radius=0.00036, shade=0.66)
+
 # The placket: a strip down the shirt front, following its curve, with buttons down it. It lies only about a
 # millimetre and a half off the shirt, and takes the shirt's own blended spine weights at each height, so it travels
 # with the shirt under the vest instead of turning out through it on a walk (it was 5-8 mm proud and rigid on the
@@ -2098,9 +2827,8 @@ for y in (0.2865 * height_scale, 0.2700 * height_scale, 0.2535 * height_scale, 0
     sphere((0.0, y, -((torso_section(y)[1] + 0.0010) * girth)), 0.0052, BUTTON, torso_weights(y), rings=3, sides=8,
            scale=(1.0, 1.0, 0.22))
 
-# The mannequin layer (further down) takes its arms from the long sleeve's own arm loft — the fuller deltoid and
-# forearm (the bare arm is the 0.84 copy the sleeves are cut to leave room for), and leaves the ankle hems out.
-SLEEVE_ARM_FACES = set()
+
+ARM_RINGS = {}      # side -> (y, x, radius) of the arm from the shoulder down, for the mannequin's armpits
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     sh = p("UpperArm" + side)
     shb = p("Shoulder" + side)
@@ -2108,158 +2836,104 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     wr = p("Hand" + side)
     arm_w = arm_weights(side)
 
-    # The shoulder: a deltoid loft that starts inside the shirt's shoulder shelf and swells over the arm's joint
-    # into the arm's own ring 18 mm below it. The old shoulder was a ball centred on the joint — a rotation about
-    # the joint leaves a ball where it is (which is why a sprawled lying body never tore it off), but it also stood
-    # 10 mm above the shirt's shoulder line with 7 mm of air between it and the torso, a ball joint over a gap.
-    # The loft's upper rings take the chest's and the clavicle's weights (the Shoulder bone) and blend into the arm,
-    # so the shoulder rolls over the joint instead of turning a rigid lump inside the chest when the arm comes up.
+    # The shoulder: a tube that comes out of the chest under the slope of the trapezius and turns down into the arm
+    # over the joint, so its top carries the line from the neck on; it is deepest where it leaves the chest, so the
+    # armhole is a shallow seam and the sleeve does not stand on the chest like a balloon. It turns on a curve wider than its own radius (a
+    # tighter one folds the sleeve inside the arm). The weights run chest -> clavicle -> upper arm along the turn and
+    # on down the first 36 mm of the arm, so the shoulder rolls and the armpit stretches when the arm comes up.
     def deltoid(scale):
-        # Turn 743: the shoulder cap has to turn the quarter from the shirt's shoulder shelf down the arm without
-        # folding. The old stations swept outboard to the arm (dx 21.5 -> 2.0 mm) and then dropped 18 mm over one
-        # 3.9 mm segment: a ~30 degree corner carried by a 14.5 mm ring. A tube cannot turn tighter than its own
-        # ring radius — the inside of the bend passes through itself, and the sleeve's quads came out *inside* the
-        # arm's own skin (the skin is the 0.84 copy of the same tube), so the bare arm showed at the top of the
-        # shoulder in every sleeved look. The ring centres now ride a quarter circle of radius 0.018 about a centre
-        # 0.018 inboard of and below the joint (the widest ring, the jacket sleeve at 14.7 mm, is smaller than the
-        # 18 mm turn, so nothing can fold), and the 0.0180 ring at the end of it takes the tube straight down the
-        # arm. The radii grow linearly along the turn so the top of the tube stays under the shirt's shelf at
-        # 0.3076 all the way to the neck side. Turn 976: the turn starts at 0.42 of the arm's radius, not 0.12 —
-        # the first ring was a 1.8 mm point, so the cap came out as a cone hung under the shelf with a 5 mm notch
-        # between it and the shoulder and the arm read as a ball joint (a hinge) rather than a shoulder.
-        arc = (0.42, 0.49, 0.57, 0.64, 0.71, 0.79, 0.86, 0.93, 1.0)     # ring radius / the arm's own
-        chest = (0.70, 0.60, 0.48, 0.34, 0.20, 0.10, 0.05, 0.0, 0.0)
-        clav = (0.30, 0.36, 0.40, 0.42, 0.40, 0.36, 0.25, 0.15, 0.0)
-        # The shirt's shoulder shelf is torso[1] + 0.072: the rig scales with height_scale and that 0.072 does not,
-        # so on the tallest build (1.03) the joint lands at 0.3148 with the shelf at 0.3147 and the top of the tube
-        # came out 1.6 mm above the shirt — a sliver of bare shoulder over the collar in every plain-shirt look.
-        # Drop the whole cap so its top stays under the shelf on every build (the jacket body rides 4.2 mm higher,
-        # so it clears by more).
-        drop = max(0.0, sh[1] - (SHIRT_PROFILE[-1][0] - 0.0006) + 0.0145 * arc[0] * 1.07 * girth)
+        sink = 0.0030 if scale <= 1.0 else 0.0      # a jacket's shoulder stands on the shirt's
+        a0 = Vector((sh[0] - sign * 0.0290, sh[1] - 0.0038 - sink, 0.0))
+        a1 = Vector((sh[0] - sign * 0.0030, sh[1] - sink, 0.0))
+        a2 = Vector((sh[0] - sign * 0.0008, sh[1] - 0.0230, 0.0))
+        chest = (1.00, 0.78, 0.56, 0.38, 0.25, 0.17, 0.12, 0.10)
+        clav = (0.00, 0.22, 0.36, 0.42, 0.40, 0.30, 0.16, 0.04)
         out = []
-        n = len(arc)
-        for i in range(n - 1):
-            th = math.radians(90.0 * (1.0 - i / (n - 1.0)))     # 90 degrees at the shelf, 0 at the arm's top
-            cx = sh[0] - sign * 0.018 * (1.0 - math.cos(th))
-            cy_ = sh[1] - drop - 0.018 * (1.0 - math.sin(th))
-            bone = {}
-            if chest[i] > 0.0:
-                bone["Chest"] = chest[i]
-            if clav[i] > 0.0:
-                bone["Shoulder" + side] = clav[i]
-            bone["UpperArm" + side] = max(0.0, 1.0 - chest[i] - clav[i])
-            # the shoulder's own depth: a deltoid wrapping the side of the chest, not a tube end (turn 976)
-            full = (1.0 - i / (n - 1.0)) ** 1.5
-            out.append((Vector((cx, cy_, 0.0)), 0.0145 * arc[i] * scale * girth, 1.0 + 0.8 * full, 0.92, bone))
-        out.append((Vector((sh[0], sh[1] - drop - 0.0180, 0.0)), 0.0145 * scale * girth, 1.0, 0.92,
-                    "UpperArm" + side))
-        # Turn 976: the blend runs on below the cap — two more rings of the same tube whose weights fade from the
-        # chest to the upper arm over 22 mm. The cap's own last ring was already 100% upper arm, so the whole
-        # shoulder turned on that one ring (the arm swung off the flank like a hinge); with the blend carried
-        # down the top of the arm the shoulder bends over 40 mm and the armpit stretches instead of splitting.
-        for _dy, _chest, _r in ((0.0240, 0.20, 0.975), (0.0360, 0.10, 0.950)):
-            out.append((Vector((sh[0], sh[1] - drop - _dy, 0.0)), 0.0145 * _r * scale * girth, 1.0, 0.92,
-                        {"Chest": _chest, "UpperArm" + side: 1.0 - _chest}))
+        for i in range(8):
+            t = i / 7.0
+            c = a0 * (1.0 - t) ** 2 + a1 * (2.0 * t * (1.0 - t)) + a2 * t * t
+            bone = {"Chest": chest[i], "Shoulder" + side: clav[i],
+                    "UpperArm" + side: max(0.0, 1.0 - chest[i] - clav[i])}
+            grow = 1.0 - (1.0 - t) ** 2
+            out.append((c, (0.0114 + 0.0020 * grow) * scale * girth, 1.0, 0.92 + 0.42 * (1.0 - t) ** 1.5 + 0.45 * bell(t, 0.42, 0.20), bone))
+        out.append((Vector((sh[0], sh[1] - 0.0360, 0.0)), 0.0133 * scale * girth, 1.0, 0.94,
+                    {"Chest": 0.04, "UpperArm" + side: 0.96}))
         return out
+
+    ARM_RINGS[side] = [(c.y, c.x, r) for c, r, _w, _d, _b in deltoid(1.0)]
 
     # The arm itself: skin from the shoulder to the wrist, a shade thinner than the sleeves that may cover it. The
     # model carries every sleeve variant at once and the renderer draws the one the body's outfit names, so an arm
     # with a short sleeve or none at all is a whole arm underneath and not a hole where the sleeve was cut off.
     # One loft from shoulder to wrist: the arm_weights blend around the elbow anyway, and two lofts left an
     # unwelded ring there whose normals broke in a visible crease.
-    loft(deltoid(0.84) + [
-        (Vector((el[0], el[1] + 0.014, 0.0)), 0.0119 * girth),
-        (Vector((el[0], el[1], 0.0)), 0.0106 * girth),
-        (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0097 * girth),
-        (Vector((wr[0], wr[1], 0.0)), 0.0079 * girth),
-    ], SKIN_ARM, arm_w, sides=10, depth=0.92, cap=(True, False))
+    bare = [
+        (Vector((el[0], el[1] + 0.022, 0.0)), 0.0124 * girth),      # the biceps
+        (Vector((el[0], el[1] + 0.004, 0.0)), 0.0103 * girth),
+        (Vector((el[0], el[1] - 0.010, 0.0)), 0.0108 * girth),      # the forearm's muscle under the elbow
+        (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0098 * girth),
+        (Vector((wr[0], wr[1] + 0.010, 0.0)), 0.0077 * girth),
+        (Vector((wr[0], wr[1], 0.0)), 0.0078 * girth),
+    ]
+    # (its top is inside the short sleeve: no look goes without one)
+    cloth_tube([(Vector((sh[0], SHORT_CUFF_Y + 0.0120, 0.0)), 0.0118 * girth)] + bare, SKIN_ARM, arm_w, sides=16, depth=0.94, cap=(False, False))
+    cloth_tube(deltoid(0.93) + bare, MATERIALS.index("ped_mannequin"), arm_w, sides=14, depth=0.92,
+               cap=(True, False))
 
     # The long sleeve: the shoulder cap over the joint where the arm leaves the chest, the arm to the wrist and the
     # cuff turned back there.
-    SLEEVE_ARM_FACES.update(loft(deltoid(1.0) + [
-        (Vector((el[0], el[1] + 0.014, 0.0)), 0.0132 * girth),
-        (Vector((el[0], el[1], 0.0)), 0.0118 * girth),
-        (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0108 * girth),
-        (Vector((wr[0], wr[1], 0.0)), 0.0088 * girth),
-    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=(True, False)))
     loft([
         (Vector((wr[0], wr[1] + 0.0090, 0.0)), 0.0126 * girth),
         (Vector((wr[0], wr[1] + 0.0015, 0.0)), 0.0121 * girth),
-    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92)
-
-    # The short sleeve: the shoulder cap and half the upper arm, with a hem turned back at its end; the forearm is
-    # the arm itself. (The hero render: a T-shirt sleeve ends just above the elbow.) The turned hem is a fold that
-    # starts a couple of millimetres *above* the sleeve's end and a shade wider, so it wraps the sleeve's end: the
-    # old hem began 2 mm below the end of the sleeve and only 0.4 mm wider, and the ring of slot left all round the
-    # arm showed the skin through — a green band between the sleeve and its cuff.
-    cuff_y = sh[1] - (sh[1] - el[1]) * 0.56
-    loft(deltoid(1.0) + [
-        (Vector((sh[0], cuff_y + 0.008, 0.0)), 0.0142 * girth),
-    ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92, cap=(True, False))
-    loft([
-        (Vector((sh[0], cuff_y + 0.010, 0.0)), 0.0150 * girth),
-        (Vector((sh[0], cuff_y + 0.003, 0.0)), 0.0158 * girth),
-        (Vector((sh[0], cuff_y - 0.003, 0.0)), 0.0150 * girth),
-        (Vector((sh[0], cuff_y - 0.007, 0.0)), 0.0134 * girth),
-    ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92)
+    ], SLEEVE_LONG, arm_w, sides=14, depth=0.92)
 
     # The leather jacket sleeve: the shoulder cap a shade fuller than the shirt's (it has to cover the jacket's
     # shoulder, JACKET_SLACK over the shirt), the arm to the wrist and a plain cuff turned back there.
-    loft(deltoid(1.07) + [
-        (Vector((el[0], el[1] + 0.014, 0.0)), 0.0144 * girth),
-        (Vector((el[0], el[1], 0.0)), 0.0130 * girth),
-        (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0118 * girth),
-        (Vector((wr[0], wr[1], 0.0)), 0.0096 * girth),
-    ], SLEEVE_JACKET, arm_w, sides=10, depth=0.92, cap=(True, False))
     loft([
         (Vector((wr[0], wr[1] + 0.0095, 0.0)), 0.0136 * girth),
         (Vector((wr[0], wr[1] + 0.0015, 0.0)), 0.0131 * girth),
-    ], SLEEVE_JACKET, arm_w, sides=10, depth=0.92)
+    ], SLEEVE_JACKET, arm_w, sides=14, depth=0.92)
 
     # The rolled sleeve (the hero's look): the jacket sleeve ends just below the elbow in a thick turned-up roll, so
     # the forearms are the bare skin arm under it.
-    roll_y = el[1] - (el[1] - wr[1]) * 0.24
-    roll_x = el[0] + (wr[0] - el[0]) * 0.24
-    loft(deltoid(1.07) + [
-        (Vector((el[0], el[1] + 0.014, 0.0)), 0.0144 * girth),
-        (Vector((el[0], el[1], 0.0)), 0.0136 * girth),
-        (Vector((roll_x, roll_y, 0.0)), 0.0132 * girth),
-    ], SLEEVE_ROLLED, arm_w, sides=10, depth=0.92, cap=(True, False))
+    roll_y, roll_x = ROLL_Y, el[0]
     loft([
         (Vector((roll_x, roll_y + 0.0105, 0.0)), 0.0130 * girth),
         (Vector((roll_x, roll_y + 0.0075, 0.0)), 0.0152 * girth),
         (Vector((roll_x, roll_y + 0.0010, 0.0)), 0.0160 * girth),
         (Vector((roll_x, roll_y - 0.0055, 0.0)), 0.0152 * girth),
         (Vector((roll_x, roll_y - 0.0085, 0.0)), 0.0130 * girth),
-    ], SLEEVE_ROLLED, arm_w, sides=10, depth=0.92)
+    ], SLEEVE_ROLLED, arm_w, sides=14, depth=0.92)
 
     # Turn 977: the sleeves of the second outfit — the hoodie, the knit sweater, the bomber, the long coat and the
     # open overshirt. The same deltoid cap and one tube to the wrist as the long sleeve, in the garment's own
     # colour, gathering into a cuff band at the wrist: a ribbed cuff on the hoodie, the sweater and the bomber
     # (the sleeve swells and is taken in before the band), a plain turned cuff on the coat and the overshirt.
-    _midx, _midy = el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5
+    def garment_cuff(material, cuff, ribs=0):
+        """`cuff` is the band from its top to the wrist; the sleeve (tailored) blouses over its top."""
+        rows = [(wr[1] + dy, rr * girth) for dy, rr in cuff]
+        if ribs:
+            rib_band([(y, r, r * 0.92) for y, r in rows], material, arm_w, ribs, centre=(wr[0], 0.0))
+        else:
+            loft([(Vector((wr[0], y, 0.0)), r) for y, r in rows], material, arm_w, sides=16, depth=0.92, cap=False)
+            ring_seam(wr[0], rows[1][0] - 0.0020, rows[1][1] * 1.004, 0.92, material, arm_w)
 
-    def garment_sleeve(material, scale, elbow, elbow0, mid, gathered, cuff):
-        loft(deltoid(scale) + [
-            (Vector((el[0], el[1] + 0.014, 0.0)), elbow * girth),
-            (Vector((el[0], el[1], 0.0)), elbow0 * girth),
-            (Vector((_midx, _midy, 0.0)), mid * girth),
-            (Vector((wr[0], wr[1] + 0.036, 0.0)), gathered * girth),
-            (Vector((wr[0], wr[1] + 0.024, 0.0)), gathered * 0.90 * girth),
-        ], material, arm_w, sides=10, depth=0.92, cap=(True, False))
-        loft([(Vector((wr[0], wr[1] + dy, 0.0)), rr * girth) for dy, rr in cuff],
-             material, arm_w, sides=10, depth=0.92)
-
-    garment_sleeve(SLEEVE_HOODIE, 1.10, 0.0158, 0.0144, 0.0134, 0.0114, (
-        (0.0265, 0.0106), (0.0210, 0.0118), (0.0090, 0.0114), (0.0010, 0.0098)))
-    garment_sleeve(SLEEVE_SWEATER, 1.06, 0.0148, 0.0136, 0.0126, 0.0106, (
-        (0.0245, 0.0099), (0.0195, 0.0111), (0.0085, 0.0107), (0.0010, 0.0092)))
-    garment_sleeve(SLEEVE_BOMBER, 1.13, 0.0168, 0.0154, 0.0146, 0.0126, (
-        (0.0285, 0.0118), (0.0225, 0.0134), (0.0105, 0.0128), (0.0010, 0.0108)))
-    garment_sleeve(SLEEVE_COAT, 1.07, 0.0152, 0.0139, 0.0129, 0.0119, (
-        (0.0150, 0.0130), (0.0020, 0.0124)))
-    garment_sleeve(SLEEVE_OVERSHIRT, 1.06, 0.0147, 0.0135, 0.0124, 0.0107, (
-        (0.0230, 0.0110), (0.0170, 0.0126), (0.0065, 0.0121), (0.0010, 0.0108)))
+    garment_cuff(SLEEVE_HOODIE, (
+        (0.0165, 0.0112), (0.0130, 0.0113), (0.0060, 0.0108), (0.0008, 0.0099), (0.0014, 0.0086)), ribs=20)
+    garment_cuff(SLEEVE_SWEATER, (
+        (0.0165, 0.0106), (0.0130, 0.0107), (0.0060, 0.0103), (0.0008, 0.0095), (0.0014, 0.0084)), ribs=20)
+    garment_cuff(SLEEVE_BOMBER, (
+        (0.0160, 0.0115), (0.0125, 0.0116), (0.0060, 0.0111), (0.0008, 0.0101), (0.0014, 0.0088)), ribs=20)
+    garment_cuff(SLEEVE_COAT, (
+        (0.0170, 0.0124), (0.0166, 0.0131), (0.0012, 0.0127), (0.0002, 0.0122), (0.0010, 0.0100)))
+    garment_cuff(SLEEVE_OVERSHIRT, (
+        (0.0150, 0.0113), (0.0146, 0.0119), (0.0012, 0.0114), (0.0002, 0.0109), (0.0010, 0.0090)))
+    for _dy in (0.0045, 0.0105):                             # the overshirt's cuff buttons
+        sphere((wr[0] + sign * 0.0118 * girth, wr[1] + _dy, 0.0), 0.0018, SLEEVE_OVERSHIRT, arm_w(wr[1]), rings=3, sides=7,
+               scale=(0.4, 1.0, 1.0))
+    # the hems' stitching: the T-shirt's sleeve and the jacket's two sleeves
+    ring_seam(roll_x, roll_y + 0.0062, 0.01545 * girth, 0.92, SLEEVE_ROLLED, arm_w)
+    ring_seam(wr[0], wr[1] + 0.0075, 0.01350 * girth, 0.92, SLEEVE_JACKET, arm_w)
 
     # The shoulder pad of the tactical/hi-vis vest (the coloured cop of ConceptArt-GTA2-Sketch-Sheet: a big amber
     # pad over the upper arm; the SWAT2 art's tan one): a short band round the upper arm, 2.5-3 mm proud of the long
@@ -2271,7 +2945,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((sh[0], sh[1] - 0.040, 0.0)), _pad * 1.19),
         (Vector((sh[0], sh[1] - 0.054, 0.0)), _pad * 1.15),
         (Vector((sh[0], sh[1] - 0.058, 0.0)), _pad * 0.82),
-    ], VEST_PAD, arm_w, sides=10, depth=0.92)
+    ], VEST_PAD, arm_w, sides=14, depth=0.92)
 
     if side == ".L":
         # The wristwatch (the hero's look, kPedWatch): a strap round the forearm above the wrist and a flat face on
@@ -2464,28 +3138,44 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     loft([(hp(ax, wr[1] + dy, z), hx + 0.0009, 1.0, (hz + 0.0009) / (hx + 0.0009))
           for ax, dy, z, hx, hz in PALM[:6]], GLOVES, arm_w, sides=12)
 
-HEM_FACES = set()
+
+# The trousers' tailoring: the fly, the slanted mouths of the front pockets, two patch pockets on the seat and the
+# belt loops over the waistband.
+def on_trousers(a, y, lift=0.0002):
+    return around(TROUSER_CLOTH, a, y, lift)
+
+
+SEAM_FACES = []     # not on the mannequin
+SEAM_FACES += seam([on_trousers(0.17 * step(-0.030, -0.018, d), pelvis[1] + d) for d in (-0.030, -0.027, -0.023, -0.018, -0.006, 0.005)],
+                   PANTS, trouser_weights_y)
+for _s in (1.0, -1.0):
+    SEAM_FACES += seam([on_trousers(_s * (0.62 + 0.62 * k / 6.0), pelvis[1] + 0.006 - 0.019 * (k / 6.0) ** 1.6) for k in range(7)],
+                       PANTS, trouser_weights_y, radius=0.00055)
+    _pocket = [(0.32, 0.000), (0.32, -0.018), (0.34, -0.0215), (0.56, -0.0240), (0.78, -0.0215), (0.80, -0.018), (0.80, 0.000), (0.32, 0.000)]
+    _line = []
+    for (a0, y0), (a1, y1) in zip(_pocket, _pocket[1:]):
+        _line += [on_trousers(math.pi - _s * (a0 + (a1 - a0) * k / 3.0), pelvis[1] + y0 + (y1 - y0) * k / 3.0) for k in range(3)]
+    SEAM_FACES += seam(_line + [_line[0]], PANTS, trouser_weights_y)
+
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     hip = p("Thigh" + side)
     knee = p("Calf" + side)
     ankle = p("Foot" + side)
     leg_w = leg_weights(side)
-    # The top of the thigh follows the hip joint and the rest the thigh, so the leg's swing bends over two joints.
-    # One loft from hip to ankle: leg_weights blends around knee and ankle, and the old thigh (0.0180) and calf
-    # (0.0185) lofts met in an unwelded ring with a 0.5 mm gap at the knee.
-    loft([
-        (Vector((hip[0], hip[1] + 0.012, 0.0)), 0.0248 * girth),
-        (Vector((hip[0], hip[1] - 0.020, 0.0)), 0.0236 * girth),
-        (Vector((knee[0], knee[1] + 0.020, 0.0)), 0.0200 * girth),
-        (Vector((knee[0], knee[1], 0.0)), 0.0185 * girth),
-        (Vector((ankle[0], ankle[1] + 0.030, 0.0)), 0.0158 * girth),
-        (Vector((ankle[0], ankle[1], 0.0)), 0.0125 * girth),
-    ], PANTS, leg_w, sides=10, depth=0.94, cap=(True, False))
-    # The hem: the trouser leg ends turned up and a shade wider, over the top of the shoe.
-    HEM_FACES.update(loft([
-        (Vector((ankle[0], ankle[1] + 0.0100, 0.0)), 0.0154 * girth),
-        (Vector((ankle[0], ankle[1] + 0.0015, 0.0)), 0.0150 * girth),
-    ], PANTS, leg_w, sides=10, depth=0.94))
+    # The leg itself, for the shorts (and the mannequin): in the long trousers it is hidden.
+    cloth_tube([(Vector((hip[0], y, z)), r * girth) for y, r, z in reversed(BARE_LEG)], SKIN_LEG, leg_w, sides=16,
+               depth=0.96, cap=(True, False))
+    # the outer seam, from the pocket to the hem
+    seam([around(TROUSER_CLOTH, math.pi / 2.0, y, 0.0, (hip[0], 0.0), sign) for y in
+          [hip[1] - 0.004 - (hip[1] - 0.004 - _ankle_y - 0.004) * k / 16.0 for k in range(17)]], PANTS_LONG, leg_w,
+         shade=0.62)
+    # The knee-high boot of the looks whose lower leg is the shoe's brown: its shaft goes up inside the breeches' hem.
+    cloth_tube([(Vector((ankle[0], y, z)), r * girth) for y, r, z in (
+        (SHORTS_HEM_Y + 0.004, 0.0186, 0.0), (knee[1], 0.0192, 0.0), (knee[1] - 0.012, 0.0196, 0.0010),
+        (knee[1] - 0.026, 0.0194, 0.0022), (_ankle_y + 0.030, 0.0170, 0.0010), (_ankle_y + 0.018, 0.0176, 0.0),
+        (_ankle_y + 0.0045, 0.0176, 0.0))], SHOES_TALL, leg_w, sides=18, depth=0.96, cap=(False, False),
+        fold=creases([(_ankle_y + 0.031, 0.0040, 0.0012, 0.0, 0.004, 1.0),
+                      (_ankle_y + 0.022, 0.0038, 0.0013, 0.5 * sign, 0.004, 1.0)]))
     # The cargo pocket: a bellows pocket wrapped round the outside of each thigh, a little forward of the leg's
     # centre line so it clears the holster on the right thigh (the hero render's cargo trousers). Turn 985: the
     # pocket was a flat box standing on the leg's widest point. A box on a thigh this round only touches it along
@@ -2574,10 +3264,16 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                 w[name] = w.get(name, 0.0) + val * shaft
         return w
 
+    def foot_weights_y(y):
+        """foot_weights on the instep, by height alone: the toe cap bends with the toe, the lacing with the foot."""
+        return foot_weights(Vector((ankle[0], y, -0.036 + 1.1 * max(0.0, y - FOOT_GROUND - 0.0090))))
+
     def shoe_shell(sections, material, sides=FOOT_SIDES, caps=(True, True)):
         """A shoe shell stacked in horizontal rings: sections as (height above the ground, F, B, W, taper, p)."""
         ring_pts, ring_vs, ring_c = [], [], []
         for y, F, B, W, taper, p in sections:
+            low = max(0.0, min(1.0, (0.0372 - y) / 0.0100))
+            F, W = F * (1.0 - 0.09 * low), W * (1.0 - 0.07 * low)      # a foot is a seventh of the height
             pts = []
             for k in range(sides):
                 a = 2.0 * math.pi * k / sides
@@ -2619,6 +3315,22 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         return ((0.0002,) + small, (0.0010,) + welt, (0.0028,) + welt, (0.0044,) + welt, (0.0058,) + tucked)
 
     shoe_shell(LOW_SECTIONS, SHOES_LOW)
+    # the low shoe's lacing over the instep, the eyelet rows either side of it and the seam of the toe cap
+    def on_shoe(x, y, lift=0.0004):
+        F, _B, W, taper, power = shoe_at(LOW_SECTIONS, y)
+        low = max(0.0, min(1.0, (0.0372 - y) / 0.0100))
+        F, W = F * (1.0 - 0.09 * low), W * (1.0 - 0.07 * low) * taper
+        z = F * (1.0 - min(0.98, abs(x) / W) ** power) ** (1.0 / power)
+        return Vector((ankle[0] + x * girth, y + FOOT_GROUND + lift, -z * girth - lift))
+    for _i in range(5):
+        _y = 0.0165 + 0.0036 * _i
+        for f_ in loft([(on_shoe(_x, _y + 0.0012 * (_x / 0.0065 if _i % 2 else -_x / 0.0065)), 0.00080)
+                        for _x in (-0.0065, -0.0035, 0.0, 0.0035, 0.0065)], SHOES_LOW, foot_weights_y, sides=5):
+            shade_of.update((v, 1.35) for v in f_.verts)
+    for _s in (1.0, -1.0):
+        seam([on_shoe(_s * 0.0078, 0.0150 + 0.0170 * k / 5.0, 0.0002) for k in range(6)], SHOES_LOW, foot_weights_y)
+    seam([on_shoe(0.0125 * (k / 4.0 - 1.0), 0.0128 - 0.0040 * (k / 4.0 - 1.0) ** 2, 0.0001) for k in range(9)], SHOES_LOW,
+         foot_weights_y)
     shoe_shell(BOOT_SECTIONS, SHOES_BOOT, caps=(True, False))
     shoe_shell(sole_sections(BOOT_SECTIONS), SOLE)
     # the heel block: its own rubber block under the back of the boot, so the profile has a step at the arch
@@ -2653,19 +3365,6 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 JACKET_SLACK = 0.0042
 
 
-def garment_section(y, slack):
-    """(half width, half depth) of an outer garment shell at height y: the shirt's own section with `slack` of air
-    above the shirt's hem; below it the trousers' outline (the hips ellipse or the two thighs' sections, whichever
-    is wider) with the same slack — a garment that hangs past the waistband wraps the trousers, not the shirt
-    (turn 977: the older jacket_section clamped to the shirt's hem ring, so a hip-length shell would have been
-    narrower than the hips it hangs over)."""
-    if y >= SHIRT_PROFILE[0][0]:
-        hx, hz = torso_section(y)
-        return hx * girth + slack, hz * girth + slack
-    pts = [trouser_section(2.0 * math.pi * i / 48, y) for i in range(48)]
-    return max(abs(pt.x) for pt in pts) + slack, max(abs(pt.z) for pt in pts) + slack
-
-
 def garment_front(x, y, slack):
     """A garment shell's front z at (x, y): its own ellipse, so a zip, a pocket or a button lies on the surface."""
     hx, hz = garment_section(y, slack)
@@ -2681,111 +3380,92 @@ def jacket_front(x, y, slack=JACKET_SLACK):
     return garment_front(x, y, slack)
 
 
-def garment_shell(rows, material, sides=18, neck_rows=(), bone=None):
-    """An outer garment's shell over the shirt (the leather jacket's jacket_shell, generalised in turn 977): rows of
-    (y, half width, half depth, gap) swept round the body from the hem up, with the front open by `gap` (the half
-    width of the opening, in metres) and the open edges' rims turned in onto the shirt so the opening has a
-    thickness instead of a paper edge; a garment with gap 0 on every row is closed — one loop round the body, no
-    rim. `neck_rows` are the plain (y, half width, half depth) rings that carry the shoulder top on in to the neck
-    (turn 817). `bone` maps a point to its skin weights: the torso chain by default (the long coat passes its own
-    blend, which follows the thighs below the hips)."""
-    if bone is None:
-        bone = lambda pt: torso_weights(pt.y)
-    open_front = any(row[3] > 0.0 for row in rows)
-    all_rows = list(rows) + [(y, hx, hz, rows[-1][3]) for y, hx, hz in neck_rows]
-    cols = sides + 1 if open_front else sides
-    grid_pts, grid_vs, rim_vs = [], [], []
-    for index, (y, hx, hz, gap) in enumerate(all_rows):
-        if open_front:
-            a0 = math.asin(max(-1.0, min(1.0, gap / max(hx, 1e-9))))
-            angles = [a0 + (2.0 * math.pi - 2.0 * a0) * k / sides for k in range(sides + 1)]
-        else:
-            angles = [2.0 * math.pi * k / sides for k in range(sides)]
-        pts = [Vector((-math.sin(a) * hx, y, -math.cos(a) * hz)) for a in angles]
-        grid_pts.append(pts)
-        grid_vs.append([vert(pt, bone(pt)) for pt in pts])
-        if index < len(rows) and open_front:
-            shx, shz = garment_section(y, 0.0)
-            rim_vs.append([vert(Vector((-math.sin(a) * shx, y, -math.cos(a) * shz)), torso_weights(y))
-                           for a in (angles[0], angles[-1])])
-        else:
-            rim_vs.append(None)  # the neckline has no front rim: its ends are the sides of the throat
-    for i in range(len(grid_pts) - 1):
-        for k in range(sides):
-            j = (k + 1) % cols
-            quad = [grid_vs[i][k], grid_vs[i][j], grid_vs[i + 1][j], grid_vs[i + 1][k]]
-            pts = [grid_pts[i][k], grid_pts[i][j], grid_pts[i + 1][j], grid_pts[i + 1][k]]
-            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
-            radial = Vector((centre.x, 0.0, centre.z))
-            radial = radial / max(radial.length, 1e-9)
-            d = (pts[2] + pts[3]) * 0.5 - (pts[0] + pts[1]) * 0.5
-            # the surface's own outward: a strip that climbs while it turns in (the shoulder, the neckline) faces up
-            face(quad, material, radial * d.y - Vector((0.0, 1.0, 0.0)) * d.dot(radial))
-        if rim_vs[i] is None or rim_vs[i + 1] is None:
-            continue
-        face([grid_vs[i][0], grid_vs[i + 1][0], rim_vs[i + 1][0], rim_vs[i][0]], material,
-             Vector((-1.0, 0.0, -0.55)))
-        face([grid_vs[i][sides], rim_vs[i][1], rim_vs[i + 1][1], grid_vs[i + 1][sides]], material,
-             Vector((1.0, 0.0, -0.55)))
+def loose_cut(slack, extra=()):
+    """A loose garment's section(y): `slack` over the body, and more of it in the `extra` places (height, spread, amount) —
+    the cloth that bags over a ribbed hem or is drawn in by a belt."""
+    def section(y):
+        hx, hz = loose_section(y, slack)
+        more = sum(amount * bell(y, at, wide) for at, wide, amount in extra)
+        # over the shoulders the slack thins out: the coat hangs from them
+        more -= 0.35 * slack * step(torso[1] + 0.052, torso[1] + 0.074, y)
+        return hx + more, hz + more
+    return section
 
 
-_DRAPE_TOP = torso[1] + 0.026
-_DRAPE_BOT = pelvis[1] - 0.014
+def welt(points, front, material, bone=torso_weights, wide=0.0034, high=0.0012, dark=0.55):
+    """A narrow strip of cloth or metal sewn along a line of (x, y): a pocket's welt, a zip."""
+    line = []
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        n = max(1, int(round(math.hypot(x1 - x0, y1 - y0) / 0.0040)))
+        line += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n)]
+    line.append(points[-1])
+    built = loft([(Vector((x, y, front(x, y) - 0.0003)), wide * 0.5, 1.0, high / (wide * 0.5)) for x, y in line], material, bone, sides=8)
+    return built
 
 
-def loose_section(y, slack):
-    """(half width, half depth) of a loose garment's shell at height y: the shirt's own section above the chest and
-    the trousers' below the hips, and between the two the wider of the body's section and the straight line
-    between them. A sweatshirt, a bomber or a coat drapes from the chest to the hips; following the shirt's own
-    profile would pinch the shell in at the narrow waist (0.040 against the chest's 0.047 and the hips' 0.053) and
-    read as a peplum, and the belt buckle (0.041 forward at the waistband) poked through it."""
-    hx, hz = garment_section(y, slack)
-    if y >= _DRAPE_TOP or y <= _DRAPE_BOT:
-        return hx, hz
-    tx, tz = garment_section(_DRAPE_TOP, slack)
-    bx, bz = garment_section(_DRAPE_BOT, slack)
-    u = (_DRAPE_TOP - y) / (_DRAPE_TOP - _DRAPE_BOT)
-    return max(hx, tx + (bx - tx) * u), max(hz, tz + (bz - tz) * u)
+def cloth_seam(points, tree_front, material, bone=torso_weights, radius=0.00042, shade=0.5, step_=0.0035):
+    """A line of stitching through the (x, y) points on a garment's front."""
+    line = []
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        n = max(1, int(round(math.hypot(x1 - x0, y1 - y0) / step_)))
+        line += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n)]
+    line.append(points[-1])
+    return seam([(x, y, tree_front(x, y)) for x, y in line], material, bone, radius=radius, shade=shade)
 
 
-def loose_front(x, y, slack):
-    """loose_section's front z at (x, y), the way garment_front is garment_section's."""
-    hx, hz = loose_section(y, slack)
-    t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
-    return -hz * math.sqrt(max(0.0, 1.0 - t * t))
+def back_seam(tree, y, material, a0=2.05, dip=0.004, n=22):
+    """The yoke's seam across the shoulder blades."""
+    seam([around(tree, a0 + (2.0 * math.pi - 2.0 * a0) * k / n, y - dip * math.sin(math.pi * k / n)) for k in range(n + 1)],
+         material, torso_weights, shade=0.5)
 
 
-def garment_rows(spec, section=garment_section):
-    """[(y, slack, gap)] → the (y, half width, half depth, gap) rows garment_shell takes."""
-    out = []
-    for y, slack, gap in spec:
-        hx, hz = section(y, slack)
-        out.append((y, hx, hz, gap))
-    return out
+def hem_line(tree, y, material, gap=0.0, bone=torso_weights, n=44):
+    """The stitching round a garment's hem, `gap` the angle left open in front."""
+    seam([around(tree, gap + (2.0 * math.pi - 2.0 * gap) * k / n, y) for k in range(n + 1)], material, bone, shade=0.6)
+
+
+def patch_rows(rows):
+    """A patch's outline with a row every 5 mm and a last one right beside each end, where the edge turns down."""
+    dense = []
+    for a, b in zip(rows, rows[1:]):
+        n = max(1, int(round(abs(b[0] - a[0]) / 0.0050)))
+        dense += [tuple(u + (v - u) * k / n for u, v in zip(a, b)) for k in range(n)]
+    dense.append(rows[-1])
+
+    def beside(a, b):
+        k = min(0.4, 0.0009 / max(1e-6, abs(b[0] - a[0])))
+        return tuple(u + (v - u) * k for u, v in zip(a, b))
+    return [dense[0], beside(dense[0], dense[1])] + dense[1:-1] + [beside(dense[-1], dense[-2]), dense[-1]]
+
+
+def patch_columns(cols, half):
+    """Where a patch's columns lie (-1..1): even across it, and one a millimetre inside each side."""
+    k = 1.0 - min(0.3, 0.0009 / half)
+    return [-1.0] + [k * (2.0 * i / (cols - 2) - 1.0) for i in range(cols - 1)] + [1.0]
 
 
 def front_patch(material, rows, slack, lift, bone=None, cols=8, front=None):
     """A raised panel lying on a garment shell's front — a kangaroo pocket, a chest pocket, a placket: rows of
     (y, x centre, half width) from the bottom to the top; every point sits on the shell's own ellipse at that x,
-    lifted `lift` metres forward. The edges (the first and last row, the outermost columns) fade back into the
-    shell, sinking a fraction of a millimetre inside it, so the panel reads as part of the garment instead of a box
-    pasted on it (and two coplanar surfaces cannot z-fight)."""
+    lifted `lift` metres forward. Along its outline the panel turns down over a millimetre and ends inside the shell,
+    the edge of a piece of cloth sewn on."""
     if bone is None:
         bone = lambda pt: torso_weights(pt.y)
     front = front or garment_front
+    rows = patch_rows(rows)
     n = len(rows)
     grid_pts, grid_vs = [], []
     for i, (y, xc, halfw) in enumerate(rows):
-        fy = min(1.0, 1.6 * math.sin(math.pi * i / max(n - 1.0, 1.0)))
         pts = []
-        for k in range(cols + 1):
-            t = (k / cols) * 2.0 - 1.0
-            fx = math.cos(0.5 * math.pi * t) ** 0.45
+        for k, t in enumerate(patch_columns(cols, halfw)):
             x = xc + t * halfw
-            f = fx * fy
-            pts.append(Vector((x, y, front(x, y, slack) - lift * f + 0.0006 * (1.0 - f))))
+            f = 0.0 if i in (0, n - 1) or k in (0, cols) else 1.0
+            pts.append(Vector((x, y, front(x, y, slack) - lift * f + 0.0012 * (1.0 - f))))
         grid_pts.append(pts)
         grid_vs.append([vert(pt, bone(pt)) for pt in pts])
+        for k, v in enumerate(grid_vs[-1]):         # the edge of the piece lies in its own shade, like a stitched seam
+            if i in (0, n - 1) or k in (0, cols):
+                shade_of[v] = 0.42
     for i in range(n - 1):
         for k in range(cols):
             quad = [grid_vs[i][k], grid_vs[i][k + 1], grid_vs[i + 1][k + 1], grid_vs[i + 1][k]]
@@ -2793,28 +3473,29 @@ def front_patch(material, rows, slack, lift, bone=None, cols=8, front=None):
             face(quad, material, Vector((c.x * 0.6, 0.0, -1.0)))
 
 
-def back_patch(material, rows, slack, lift, bone=None, cols=10, section=None):
+def back_patch(material, rows, slack, lift, bone=None, cols=10, section=None, tree=None):
     """A raised panel on a garment shell's back — the hoodie's hood lying down the back, a back sail: rows of
     (y, half arc) from the bottom to the top, in radians about the spine (0 is the middle of the back); the edges
     fade back into the shell the way front_patch's do."""
     if bone is None:
         bone = lambda pt: torso_weights(pt.y)
     section = section or garment_section
+    rows = patch_rows(rows)
     n = len(rows)
     grid_pts, grid_vs = [], []
     for i, (y, half_arc) in enumerate(rows):
         hx, hz = section(y, slack)
-        fy = min(1.0, 1.6 * math.sin(math.pi * i / max(n - 1.0, 1.0)))
         pts = []
-        for k in range(cols + 1):
-            t = (k / cols) * 2.0 - 1.0
+        for k, t in enumerate(patch_columns(cols, half_arc * hx)):
             a = math.pi - t * half_arc
-            fx = math.cos(0.5 * math.pi * t) ** 0.45
-            f = fx * fy
-            l = lift * f - 0.0006 * (1.0 - f)
-            pts.append(Vector((-math.sin(a) * (hx + l), y, -math.cos(a) * (hz + l))))
+            f = 0.0 if i in (0, n - 1) or k in (0, cols) else 1.0
+            l = lift * f - 0.0012 * (1.0 - f)
+            pts.append(Vector((-math.sin(a) * (hx + l), y, -math.cos(a) * (hz + l))) if tree is None else around(tree, -a, y, l))
         grid_pts.append(pts)
         grid_vs.append([vert(pt, bone(pt)) for pt in pts])
+        for k, v in enumerate(grid_vs[-1]):         # the edge of the piece lies in its own shade, like a stitched seam
+            if i in (0, n - 1) or k in (0, cols):
+                shade_of[v] = 0.42
     for i in range(n - 1):
         for k in range(cols):
             quad = [grid_vs[i][k], grid_vs[i][k + 1], grid_vs[i + 1][k + 1], grid_vs[i + 1][k]]
@@ -2822,68 +3503,124 @@ def back_patch(material, rows, slack, lift, bone=None, cols=10, section=None):
             face(quad, material, Vector((c.x, 0.0, c.z)))
 
 
-_jacket_rows = []
-for _jy, _jslack, _jgap in (
-        (waist - 0.017, 0.0008, 0.0010),          # the hem, rolled in onto the shirt
-        (waist - 0.013, 0.0042, 0.0012),
-        (waist + 0.001, 0.0044, 0.0013),
-        (waist + 0.014, 0.0044, 0.0014),
-        (torso[1] + 0.004, 0.0044, 0.0016),       # the zip is closed to here
-        (torso[1] + 0.014, 0.0044, 0.0052),       # and opens into the V
-        (torso[1] + 0.024, 0.0044, 0.0088),
-        (torso[1] + 0.034, 0.0044, 0.0122),
-        (torso[1] + 0.044, 0.0044, 0.0152),
-        (torso[1] + 0.054, 0.0044, 0.0178),
-        (torso[1] + 0.062, 0.0043, 0.0196),
-        (torso[1] + 0.069, 0.0041, 0.0208),
-        (torso[1] + 0.0725, 0.0038, 0.0214)):
-    _jhx, _jhz = jacket_section(_jy, _jslack)
-    _jacket_rows.append((_jy, _jhx, _jhz, _jgap))
-# the shoulder top narrows into the collar base, all the way round the neck
-_jacket_rows.append((torso[1] + 0.0745, 0.0314 * girth, 0.0272 * girth, 0.0216))
-# and the neckline closes the rest of the way in onto the neck (turn 817): the ring above sat 12 mm off it
-garment_shell(_jacket_rows, JACKET, neck_rows=[
-    (torso[1] + 0.0764, 0.0282 * girth, 0.0256 * girth),
-    (torso[1] + 0.0782, 0.0250 * girth, 0.0250 * girth),   # over the shirt's crew neck (0.0244 girth): the blue
-])                                                         # ring left showing round the throat is its own 2 mm band
+def turned_collar(material, shell, stand, fold_back, fold_front, throat, leaf, tip, lift=0.0026, cols=34):
+    """A shirt's or a jacket's collar: a stand round the neck, folded over along its top edge, whose leaf lies down on the
+    shoulders and ends in a point on either side of the open throat. `stand` is its (half width, half depth), `throat`
+    the angle it opens at, `fold_back` / `fold_front` the heights of the fold, `leaf` how far the leaf reaches out, `tip`
+    the (x, y) of the point. The leaf is dropped onto the garment (`shell`, over()), so it follows its slope."""
+    hx, hz = stand
 
-# the collar: a turned leather stand collar, wider than the shirt's, open at the throat and flaring at its top edge
-hood([
-    (torso[1] + 0.0715, 0.0318 * girth, 0.0284 * girth),
-    (torso[1] + 0.0790, 0.0326 * girth, 0.0294 * girth),
-    (torso[1] + 0.0865, 0.0344 * girth, 0.0316 * girth),
-    (torso[1] + 0.0918, 0.0360 * girth, 0.0334 * girth),
-], JACKET, "Chest", t0=[0.76, 0.73, 0.68, 0.63], sides=14, crown=False)
-# the two collar points folded down on the chest either side of the V
-for _sx in (1.0, -1.0):
-    _ly = torso[1] + 0.0665
-    _lx = _sx * 0.0268 * girth
-    box((_lx, _ly, jacket_front(_lx, _ly) - 0.0004), (0.0260, 0.0200, 0.0048), JACKET, torso_weights(_ly),
-        tilt=_sx * 0.34)
+    def drop(q, a, front, extra):
+        """`q` raised off the garment to `extra` at least, looking down and in at the shoulder or, in front, back at the chest."""
+        d = Vector((0.55 * math.sin(a), -1.0, 0.55 * math.cos(a))) * (1.0 - front) + Vector((0.0, -0.25, 1.0)) * front
+        d = d.normalized()
+        hit = shell.ray_cast(q - d * 0.05, d, 0.12)
+        if hit[0] is None or abs(Vector(hit[0]).dot(d) - q.dot(d)) > 0.016:
+            return q, None
+        return q, Vector(hit[0]) - d * extra
+
+    grid = []
+    angles = [throat + (2.0 * math.pi - 2.0 * throat) * i / (cols - 1.0) for i in range(cols)]
+    angles = [angles[0]] + angles + [angles[-1]]
+    for i, a in enumerate(angles):
+        closed = i in (0, len(angles) - 1)              # the leaf's cut edge at the throat, turned in
+        side = min(a, 2.0 * math.pi - a)
+        f = 1.0 - step(throat, throat + 0.95, side)
+        top = fold_front + (fold_back - fold_front) * step(throat, 2.0, side)
+        dx, dz = -math.sin(a), -math.cos(a)
+        foot = torso[1] + 0.0722
+        line = [Vector((dx * hx, foot, dz * hz)), Vector((dx * (hx - 0.0006), top - 0.0012, dz * (hz - 0.0006))),
+                Vector((dx * (hx + 0.0008), top, dz * (hz + 0.0008))),
+                Vector((dx * (hx + 0.0026), top - 0.0010, dz * (hz + 0.0026)))]
+        out_ = Vector((dx * (hx + leaf), torso[1] + 0.070, dz * (hz + leaf * 0.92)))
+        point = Vector((math.copysign(tip[0], dx), tip[1], -0.050))
+        end = out_.lerp(point, f ** 1.25)
+        _q, laid = drop(end, a, step(0.15, 0.6, f), lift)
+        end = laid if laid is not None else end
+        for k in (1, 2, 3):
+            u = k / 3.0
+            q = line[3].lerp(end, u) + Vector((dx * 0.3, 0.55, dz * 0.3)) * (0.0016 * math.sin(math.pi * u))
+            _q, laid = drop(q, a, step(0.15, 0.6, f), lift)
+            if laid is not None and k < 3 and (laid - q).dot(Vector((dx * 0.5, 1.0, dz * 0.5))) > 0.0:
+                q = laid
+            line.append(q if k < 3 else end)
+        inward = drop(end, a, step(0.15, 0.6, f), -0.0006)[1]
+        line.append(inward if inward is not None else end - Vector((0.0, lift, 0.0)))
+        if closed:
+            for k in (2, 3):
+                line[k] = line[1].copy()
+            for k in (4, 5, 6):
+                low = drop(line[k], a, step(0.15, 0.6, f), -0.0024)[1]
+                line[k] = low if low is not None else line[1]
+        grid.append(line)
+    vs = [[vert(q, torso_weights(min(q.y, torso[1] + 0.074))) for q in line] for line in grid]
+    for i, line in enumerate(vs):
+        shade_of[line[-1]] = 0.45
+        shade_of[line[0]] = 0.6
+        if i in (0, len(vs) - 1):
+            shade_of.update((v, 0.85) for v in line[2:])
+    mid = len(grid) // 2
+    n = (grid[mid + 1][5] - grid[mid][5]).cross(grid[mid][6] - grid[mid][5])
+    turn = 1.0 if n.y > 0.0 else -1.0
+    for i in range(len(grid) - 1):
+        for k in range(len(grid[0]) - 1):
+            q = (grid[i][k], grid[i + 1][k], grid[i + 1][k + 1], grid[i][k + 1])
+            n = (q[2] - q[0]).cross(q[3] - q[1]) * turn
+            if n.length < 1e-12:
+                continue
+            corners = list(dict.fromkeys((vs[i][k], vs[i + 1][k], vs[i + 1][k + 1], vs[i][k + 1])))
+            if len(corners) > 2:
+                face(corners, material, n)
+
+
+turned_collar(COLLAR, over({SHIRT}), (0.0262 * girth, 0.0236 * girth), torso[1] + 0.0862, torso[1] + 0.0785, 0.50, 0.0068,
+              (0.0168 * girth, torso[1] + 0.0560), lift=0.0020)
+
+def vee(closed, points):
+    """Half the opening of a front that is shut up to `closed`, then runs through the (height, half width) points."""
+    knots = [(closed, 0.0)] + list(points)
+
+    def gap(y):
+        if y <= closed:
+            return 0.0
+        for (y0, g0), (y1, g1) in zip(knots, knots[1:]):
+            if y <= y1:
+                return g0 + (g1 - g0) * (y - y0) / (y1 - y0)
+        return knots[-1][1]
+    return gap
+
+
+_jk_hem, _jk_cuff = waist - 0.0165, _wr[1] + 0.0085
+tailored_top(lambda y: tuple(v + 0.0010 * bell(y, waist - 0.004, 0.006) for v in jacket_section(y)),
+             _jk_hem, sleeve_radii(0.0147, 0.0146, 0.0132, 0.0126, _jk_cuff), (0.0322 * girth, 0.0290 * girth), JACKET,
+             [(SLEEVE_JACKET, _jk_cuff, 0.0), (SLEEVE_ROLLED, ROLL_Y, 0.0)],
+             torso_drape(1.15, _jk_hem), arm_drape(1.2, _jk_cuff), drop=0.0015,
+             gap=vee(torso[1] + 0.006, ((torso[1] + 0.014, 0.0040), (torso[1] + 0.034, 0.0118), (torso[1] + 0.054, 0.0178),
+                                        (torso[1] + 0.069, 0.0208))), thick=0.0014)
+jacket_front = front_of({JACKET})
+_jacket_tree = over({JACKET})
+
+# the collar: turned down over the shoulders, its points on the chest either side of the V (the official render)
+turned_collar(JACKET, over({JACKET, SLEEVE_JACKET, SHIRT, COLLAR_CREW}), (0.0318 * girth, 0.0286 * girth), torso[1] + 0.0890, torso[1] + 0.0790,
+              0.60, 0.0125, (0.0272 * girth, torso[1] + 0.0475))
 
 # the zip on the closed part of the front and its pull at the top
-# Turn 817: the stations are ascending — `torso[1] - 0.010` (0.2185) sat below `waist - 0.004` (0.2228), so the
-# zip's path went up, back down and up again and the tube folded across itself (5 coplanar overlapping face pairs,
-# 15 mm2 of z-fight on the jacket front). The middle station is waist + 0.001 now, between its neighbours.
-loft([(Vector((0.0, _zy, jacket_front(0.0, _zy) - 0.0006)), 0.0032 * girth, 0.38, 1.0)
-      for _zy in (waist - 0.0145, waist - 0.004, waist + 0.001, torso[1] + 0.004, torso[1] + 0.0135)],
-     ZIP, torso_weights, sides=6)
-_pull_y = torso[1] + 0.010
-box((0.0, _pull_y, jacket_front(0.0, _pull_y) - 0.0022), (0.0045, 0.0120, 0.0026), ZIP, torso_weights(_pull_y))
+welt([(0.0, _jk_hem + 0.0010), (0.0, torso[1] + 0.0110)], jacket_front, ZIP, wide=0.0046, high=0.0014)
+for _sx in (1.0, -1.0):                                     # the leather turned back beside it, and its stitching up the V
+    cloth_seam([(_sx * 0.0052, _jk_hem + 0.002), (_sx * 0.0052, torso[1] + 0.006), (_sx * 0.0100, torso[1] + 0.018), (_sx * 0.0158, torso[1] + 0.034)],
+               jacket_front, JACKET)
+_pull_y = torso[1] + 0.0075
+box((0.0, _pull_y, jacket_front(0.0, _pull_y) - 0.0020), (0.0036, 0.0085, 0.0020), ZIP, torso_weights(_pull_y))
 # the slanted chest zip pocket on the left of the chest (the reference sheet's left breast)
-_px0, _py0 = 0.0205 * girth, torso[1] + 0.0255
-_px1, _py1 = 0.0275 * girth, torso[1] + 0.0505
-loft([(Vector((_px0, _py0, jacket_front(_px0, _py0) - 0.0006)), 0.0022 * girth, 0.40, 1.0),
-      (Vector((_px1, _py1, jacket_front(_px1, _py1) - 0.0006)), 0.0022 * girth, 0.40, 1.0)],
-     ZIP, torso_weights, sides=6)
-box((_px1 + 0.0010, _py1 + 0.0045, jacket_front(_px1, _py1) - 0.0022), (0.0040, 0.0090, 0.0024), ZIP,
-    torso_weights(_py1), tilt=-0.20)
-# the yoke seam across the back, just under the shoulder blades
-_jhx, _jhz = jacket_section(torso[1] + 0.042)
-hood([
-    (torso[1] + 0.0400, _jhx + 0.0010, _jhz + 0.0010),
-    (torso[1] + 0.0440, _jhx + 0.0010, _jhz + 0.0010),
-], JACKET, torso_weights, t0=1.25, sides=14, crown=False)
+_px0, _py0 = 0.0215 * girth, torso[1] + 0.0225
+_px1, _py1 = 0.0285 * girth, torso[1] + 0.0430
+welt([(_px0, _py0), (_px1, _py1)], jacket_front, ZIP, wide=0.0036)
+box((_px1 + 0.0004, _py1 + 0.0010, jacket_front(_px1, _py1) - 0.0018), (0.0030, 0.0062, 0.0018), ZIP, torso_weights(_py1), tilt=-0.20)
+for _sx in (1.0, -1.0):                                     # the hand pockets' welts
+    welt([(_sx * 0.0235 * girth, waist - 0.0020), (_sx * 0.0325 * girth, waist + 0.0180)], jacket_front, JACKET, wide=0.0046, high=0.0015)
+    cloth_seam([(_sx * 0.0207 * girth, waist - 0.0015), (_sx * 0.0297 * girth, waist + 0.0185)], jacket_front, JACKET, radius=0.0006, shade=0.4)
+back_seam(_jacket_tree, torso[1] + 0.0440, JACKET)
+hem_line(_jacket_tree, _jk_hem + 0.0065, JACKET, gap=0.10)
 
 # ---- the second outfit: hoodie, sweater, bomber, long coat and overshirt (turn 977) -----------------------------
 # Five more garments on the leather jacket's pattern: a shell over the shirt (garment_shell), the sleeves the arm
@@ -2895,33 +3632,29 @@ hood([
 # --- the hooded sweatshirt: a closed pullover, its hem over the hips with a ribbed band, a kangaroo pocket on the
 # belly, the hood lying down the upper back (a raised saddle from the collar to the shoulder blades), drawstrings
 # from the neckline and a ribbed crew neck.
-HOODIE_SLACK = 0.0062
-_hoodie_hem = pelvis[1] - 0.014
-garment_shell(garment_rows([
-    (_hoodie_hem - 0.002, 0.0010, 0.0),                    # the hem, rolled in onto the trousers
-    (_hoodie_hem, HOODIE_SLACK + 0.0016, 0.0),
-    (_hoodie_hem + 0.018, HOODIE_SLACK + 0.0014, 0.0),     # the ribbed hem band stands proud of the body
-    (_hoodie_hem + 0.021, HOODIE_SLACK, 0.0),
-    (waist + 0.002, HOODIE_SLACK, 0.0),
-    (torso[1] + 0.004, HOODIE_SLACK, 0.0),
-    (torso[1] + 0.024, HOODIE_SLACK, 0.0),
-    (torso[1] + 0.042, HOODIE_SLACK, 0.0),
-    (torso[1] + 0.058, HOODIE_SLACK, 0.0),
-    (torso[1] + 0.069, HOODIE_SLACK - 0.0008, 0.0),
-], loose_section), HOODIE, neck_rows=[
-    (torso[1] + 0.0745, 0.0316 * girth, 0.0274 * girth),
-    (torso[1] + 0.0766, 0.0284 * girth, 0.0258 * girth),
-    (torso[1] + 0.0784, 0.0252 * girth, 0.0252 * girth),
-])
-back_patch(HOODIE, [                                        # the hood, lying down the back: from the collar to just
-    (torso[1] + 0.004, 0.72),                               # under the shoulder blades, widest a third of the way
-    (torso[1] + 0.012, 1.02),                               # down — a bag of cloth folded flat between the shoulders
-    (torso[1] + 0.024, 1.20),
-    (torso[1] + 0.040, 1.24),
-    (torso[1] + 0.054, 1.12),
-    (torso[1] + 0.066, 0.86),
-    (torso[1] + 0.072, 0.58),
-], HOODIE_SLACK, 0.0060, cols=14, section=loose_section)
+HOODIE_SLACK = 0.0050
+_hoodie_hem = pelvis[1] - 0.012
+_hd_top, _hd_cuff = _hoodie_hem + 0.0165, _wr[1] + 0.0165       # the tops of its ribbed hem and cuffs: the cloth bags over them
+tailored_top(loose_cut(HOODIE_SLACK, ((_hd_top + 0.0045, 0.0060, 0.0024),)), _hd_top - 0.0014,
+             sleeve_radii(0.0149, 0.0152, 0.0139, 0.0137, _hd_cuff), (0.0258 * girth, 0.0244 * girth), HOODIE,
+             [(SLEEVE_HOODIE, _hd_cuff - 0.0016, 0.0)], torso_drape(1.3, _hd_top), arm_drape(1.35, _hd_cuff), drop=0.0035,
+             melt=0.0130, thick=0.0018)
+hoodie_front = front_of({HOODIE})
+
+
+def hem_ribs(material, y0, y1, slack, ribs=52):
+    rib_band([(y, *loose_section(y, slack + d)) for y, d in ((y0 - 0.0004, -0.0016), (y0, 0.0004), ((y0 + y1) * 0.5, 0.0010),
+                                                            (y1, 0.0006), (y1 + 0.0008, -0.0022))],
+             material, torso_weights, ribs)
+
+
+hem_ribs(HOODIE, _hoodie_hem - 0.0005, _hd_top, HOODIE_SLACK - 0.0006)
+_hoodie_tree = over({HOODIE})
+back_patch(HOODIE, [                                        # the hood, lying on the back: a bag that ends in a blunt point
+    (torso[1] + 0.0300, 0.10), (torso[1] + 0.0330, 0.34), (torso[1] + 0.0390, 0.60), (torso[1] + 0.0480, 0.80),
+    (torso[1] + 0.0580, 0.86), (torso[1] + 0.0680, 0.74)], 0.0, 0.0046, cols=16, tree=_hoodie_tree)
+turned_collar(HOODIE, over({HOODIE, SLEEVE_HOODIE}), (0.0300 * girth, 0.0280 * girth), torso[1] + 0.0900, torso[1] + 0.0800,
+              0.30, 0.0175, (0.0125 * girth, torso[1] + 0.0610), lift=0.0050)       # and its opening, rolled round the neck
 front_patch(HOODIE, [                                       # the kangaroo pocket
     (_hoodie_hem + 0.012, 0.0, 0.026 * girth),
     (_hoodie_hem + 0.019, 0.0, 0.031 * girth),
@@ -2929,114 +3662,91 @@ front_patch(HOODIE, [                                       # the kangaroo pocke
     (_hoodie_hem + 0.038, 0.0, 0.032 * girth),
     (_hoodie_hem + 0.048, 0.0, 0.028 * girth),
     (_hoodie_hem + 0.056, 0.0, 0.021 * girth),
-], HOODIE_SLACK, 0.0030, cols=12, front=loose_front)
+], HOODIE_SLACK, 0.0022, cols=14, front=hoodie_front)
+for _sx in (1.0, -1.0):                                     # its slanted mouths are stitched twice
+    cloth_seam([(_sx * 0.0215 * girth, _hoodie_hem + 0.0540), (_sx * 0.0300 * girth, _hoodie_hem + 0.0400)], lambda x, y: hoodie_front(x, y) - 0.0021, HOODIE)
 for _sx in (1.0, -1.0):                                     # the two drawstrings from the neckline
     _dx0 = _sx * 0.0108 * girth
     _dz0 = -0.0274 * girth * math.sqrt(max(0.0, 1.0 - (_dx0 / (0.0316 * girth)) ** 2)) - 0.0014
     loft([(Vector((_dx0, torso[1] + 0.0748, _dz0)), 0.0012),
           (Vector((_dx0 * 1.06, torso[1] + 0.0580,
-                   loose_front(_dx0 * 1.06, torso[1] + 0.0580, HOODIE_SLACK) - 0.0022)), 0.0012),
+                   hoodie_front(_dx0 * 1.06, torso[1] + 0.0580) - 0.0009)), 0.0012),
           (Vector((_dx0 * 1.12, torso[1] + 0.0390,
-                   loose_front(_dx0 * 1.12, torso[1] + 0.0390, HOODIE_SLACK) - 0.0020)), 0.0010)],
+                   hoodie_front(_dx0 * 1.12, torso[1] + 0.0390) - 0.0008)), 0.0010)],
          HOODIE, torso_weights, sides=5, cap=(True, True))
-loft([                                                      # the thick ribbed crew neck
-    (Vector((0.0, torso[1] + 0.0744, 0.0)), 0.0318 * girth, 1.0, 1.04),
-    (Vector((0.0, torso[1] + 0.0802, 0.0)), 0.0306 * girth, 1.0, 1.04),
-    (Vector((0.0, torso[1] + 0.0860, 0.0)), 0.0288 * girth, 1.0, 1.04),
-], HOODIE, "Chest", sides=16, cap=False)
+rib_band([(torso[1] + _y, _r * girth, _r * 1.04 * girth) for _y, _r in (   # the ribbed crew neck
+    (0.0744, 0.0318), (0.0802, 0.0312), (0.0846, 0.0298), (0.0860, 0.0284), (0.0850, 0.0268), (0.0800, 0.0262))],
+    HOODIE, "Chest", 34)
 
 # --- the knit sweater: the same pullover pattern, no hood and no pocket: a taller ribbed hem, a ribbed hem and
 # cuffs, a thick ribbed crew neck and a raised cable band down the middle of the chest.
-SWEATER_SLACK = 0.0058
+SWEATER_SLACK = 0.0042
 _sweater_hem = pelvis[1] - 0.010
-garment_shell(garment_rows([
-    (_sweater_hem - 0.002, 0.0010, 0.0),
-    (_sweater_hem, SWEATER_SLACK + 0.0014, 0.0),
-    (_sweater_hem + 0.004, SWEATER_SLACK + 0.0024, 0.0),
-    (_sweater_hem + 0.022, SWEATER_SLACK + 0.0024, 0.0),
-    (_sweater_hem + 0.025, SWEATER_SLACK, 0.0),
-    (waist + 0.002, SWEATER_SLACK, 0.0),
-    (torso[1] + 0.004, SWEATER_SLACK, 0.0),
-    (torso[1] + 0.024, SWEATER_SLACK, 0.0),
-    (torso[1] + 0.042, SWEATER_SLACK, 0.0),
-    (torso[1] + 0.058, SWEATER_SLACK, 0.0),
-    (torso[1] + 0.069, SWEATER_SLACK - 0.0008, 0.0),
-], loose_section), SWEATER, neck_rows=[
-    (torso[1] + 0.0745, 0.0314 * girth, 0.0272 * girth),
-    (torso[1] + 0.0766, 0.0282 * girth, 0.0256 * girth),
-    (torso[1] + 0.0784, 0.0250 * girth, 0.0250 * girth),
-])
-loft([
-    (Vector((0.0, torso[1] + 0.0740, 0.0)), 0.0312 * girth, 1.0, 1.04),
-    (Vector((0.0, torso[1] + 0.0810, 0.0)), 0.0300 * girth, 1.0, 1.04),
-    (Vector((0.0, torso[1] + 0.0874, 0.0)), 0.0280 * girth, 1.0, 1.04),
-], SWEATER, "Chest", sides=16, cap=False)
-front_patch(SWEATER, [                                      # the cable-knit chest panel: a narrow raised band down the
-    (waist - 0.002, 0.0, 0.0115 * girth),                   # middle of the sweater, a braid-like welt
-    (waist + 0.020, 0.0, 0.0125 * girth),
-    (torso[1] + 0.026, 0.0, 0.0125 * girth),
-    (torso[1] + 0.050, 0.0, 0.0110 * girth),
-    (torso[1] + 0.066, 0.0, 0.0075 * girth),
-], SWEATER_SLACK, 0.0016, cols=6, front=loose_front)
+_sw_top, _sw_cuff = _sweater_hem + 0.0205, _wr[1] + 0.0165
+tailored_top(loose_cut(SWEATER_SLACK, ((_sw_top + 0.0040, 0.0055, 0.0020),)), _sw_top - 0.0014,
+             sleeve_radii(0.0144, 0.0147, 0.0133, 0.0130, _sw_cuff), (0.0252 * girth, 0.0240 * girth), SWEATER,
+             [(SLEEVE_SWEATER, _sw_cuff - 0.0016, 0.0)], torso_drape(1.0, _sw_top), arm_drape(1.15, _sw_cuff), drop=0.0010,
+             thick=0.0016)
+sweater_front = front_of({SWEATER})
+hem_ribs(SWEATER, _sweater_hem - 0.0005, _sw_top, SWEATER_SLACK - 0.0002)
+rib_band([(torso[1] + _y, _r * girth, _r * 1.04 * girth) for _y, _r in (
+    (0.0740, 0.0312), (0.0808, 0.0305), (0.0860, 0.0290), (0.0874, 0.0276), (0.0862, 0.0262), (0.0800, 0.0256))],
+    SWEATER, "Chest", 34)
+for _xc in (-0.0150, 0.0, 0.0150):                         # three knitted cables down the chest: two plaited strands each
+    for _phase in (0.0, math.pi):
+        _cable = []
+        for _k in range(23):
+            _y = waist + 0.002 + (torso[1] + 0.056 - waist - 0.002) * _k / 22.0
+            _x = _xc * girth + 0.0026 * math.sin(_k * 1.05 + _phase)
+            _cable.append((Vector((_x, _y, sweater_front(_x, _y) - 0.0004 - 0.0007 * math.cos(_k * 1.05 + _phase))),
+                           0.0021))
+        SHADE_FREE.update(loft(_cable, SWEATER, torso_weights, sides=5, cap=False))
 
 # --- the bomber jacket: hip length, a ribbed waistband and cuffs, a zip closed to the chest and open in a V at the
 # throat, a ribbed stand collar, a left-chest zip pocket and two slanted welt pockets.
-BOMBER_SLACK = 0.0066
-_bomber_hem = pelvis[1] - 0.006
-garment_shell(garment_rows([
-    (_bomber_hem - 0.002, 0.0012, 0.0010),
-    (_bomber_hem, BOMBER_SLACK + 0.0014, 0.0010),
-    (_bomber_hem + 0.004, BOMBER_SLACK + 0.0030, 0.0010),
-    (_bomber_hem + 0.022, BOMBER_SLACK + 0.0030, 0.0012),  # the ribbed waistband
-    (_bomber_hem + 0.026, BOMBER_SLACK, 0.0014),
-    (waist + 0.006, BOMBER_SLACK, 0.0016),
-    (torso[1] + 0.006, BOMBER_SLACK, 0.0018),
-    (torso[1] + 0.024, BOMBER_SLACK, 0.0022),
-    (torso[1] + 0.040, BOMBER_SLACK, 0.0040),              # the zip is closed to here ...
-    (torso[1] + 0.052, BOMBER_SLACK, 0.0078),
-    (torso[1] + 0.062, BOMBER_SLACK, 0.0116),              # ... and opens into the V
-    (torso[1] + 0.069, BOMBER_SLACK - 0.0008, 0.0146),
-    (torso[1] + 0.0725, BOMBER_SLACK - 0.0016, 0.0158),
-], loose_section), BOMBER, neck_rows=[
-    (torso[1] + 0.0745, 0.0314 * girth, 0.0272 * girth),
-    (torso[1] + 0.0764, 0.0282 * girth, 0.0256 * girth),
-    (torso[1] + 0.0782, 0.0250 * girth, 0.0250 * girth),
-])
+BOMBER_SLACK = 0.0054
+_bomber_hem = pelvis[1] - 0.004
+_bm_top, _bm_cuff = _bomber_hem + 0.0205, _wr[1] + 0.0160
+tailored_top(loose_cut(BOMBER_SLACK, ((_bm_top + 0.0060, 0.0080, 0.0034),)), _bm_top - 0.0014,
+             sleeve_radii(0.0152, 0.0160, 0.0147, 0.0146, _bm_cuff), (0.0262 * girth, 0.0244 * girth), BOMBER,
+             [(SLEEVE_BOMBER, _bm_cuff - 0.0016, 0.0)], torso_drape(1.35, _bm_top), arm_drape(1.4, _bm_cuff), drop=0.0025,
+             melt=0.0120, gap=vee(torso[1] + 0.044, ((torso[1] + 0.056, 0.0062), (torso[1] + 0.070, 0.0128), (torso[1] + 0.080, 0.0150))),
+             thick=0.0016)
+bomber_front = front_of({BOMBER})
+_bomber_tree = over({BOMBER})
+hem_ribs(BOMBER, _bomber_hem - 0.0005, _bm_top, BOMBER_SLACK)
+bomber_front = front_of({BOMBER})
 hood([                                                      # the ribbed stand collar, open at the throat
     (torso[1] + 0.0718, 0.0320 * girth, 0.0288 * girth),
     (torso[1] + 0.0774, 0.0336 * girth, 0.0302 * girth),
     (torso[1] + 0.0834, 0.0332 * girth, 0.0298 * girth),
     (torso[1] + 0.0862, 0.0314 * girth, 0.0282 * girth),
 ], BOMBER, "Chest", t0=0.82, sides=14, crown=False)
-loft([(Vector((0.0, _zy, loose_front(0.0, _zy, BOMBER_SLACK) - 0.0006)), 0.0030 * girth, 0.38, 1.0)
-      for _zy in (_bomber_hem - 0.001, _bomber_hem + 0.010, _bomber_hem + 0.022, _bomber_hem + 0.026,
-                  waist + 0.006, torso[1] + 0.006, torso[1] + 0.024, torso[1] + 0.040, torso[1] + 0.0505)],
-     BOMBER_ZIP, torso_weights, sides=6)
-box((0.0, torso[1] + 0.0455, loose_front(0.0, torso[1] + 0.0455, BOMBER_SLACK) - 0.0022),
-    (0.0045, 0.0120, 0.0026), BOMBER_ZIP, torso_weights(torso[1] + 0.0455))
-_bx0, _by0 = 0.0205 * girth, torso[1] + 0.028
-_bx1, _by1 = 0.0280 * girth, torso[1] + 0.046
-loft([(Vector((_bx0, _by0, loose_front(_bx0, _by0, BOMBER_SLACK) - 0.0006)), 0.0022 * girth, 0.40, 1.0),
-      (Vector((_bx1, _by1, loose_front(_bx1, _by1, BOMBER_SLACK) - 0.0006)), 0.0022 * girth, 0.40, 1.0)],
-     BOMBER_ZIP, torso_weights, sides=6)
-box((_bx1 + 0.0010, _by1 + 0.0045, loose_front(_bx1, _by1, BOMBER_SLACK) - 0.0022),
-    (0.0040, 0.0090, 0.0024), BOMBER_ZIP, torso_weights(_by1), tilt=-0.20)
-for _sx in (1.0, -1.0):                                     # the two slanted welt pockets
-    _p0x, _p0y = _sx * 0.0230 * girth, _bomber_hem + 0.030
-    _p1x, _p1y = _sx * 0.0330 * girth, _bomber_hem + 0.052
-    loft([(Vector((_p0x, _p0y, loose_front(_p0x, _p0y, BOMBER_SLACK) - 0.0006)), 0.0020 * girth, 0.40, 1.0),
-          (Vector((_p1x, _p1y, loose_front(_p1x, _p1y, BOMBER_SLACK) - 0.0006)), 0.0020 * girth, 0.40, 1.0)],
-         BOMBER_ZIP, torso_weights, sides=6)
+welt([(0.0, _bomber_hem + 0.0005), (0.0, torso[1] + 0.0480)], bomber_front, BOMBER_ZIP, wide=0.0044, high=0.0014)
+for _sx in (1.0, -1.0):
+    cloth_seam([(_sx * 0.0056, _bm_top + 0.0030), (_sx * 0.0056, torso[1] + 0.044), (_sx * 0.0120, torso[1] + 0.058)], bomber_front, BOMBER)
+    # the player's red jacket of the concept sketch: two patch pockets on the chest with pointed, buttoned flaps
+    _px = _sx * 0.0255 * girth
+    front_patch(BOMBER, [(torso[1] + 0.0110, _px, 0.0112 * girth), (torso[1] + 0.0135, _px, 0.0130 * girth), (torso[1] + 0.0330, _px, 0.0130 * girth)],
+                0.0, 0.0014, cols=8, front=bomber_front)
+    front_patch(BOMBER, [(torso[1] + 0.0225, _px, 0.0020 * girth), (torso[1] + 0.0262, _px, 0.0136 * girth), (torso[1] + 0.0355, _px, 0.0138 * girth)],
+                0.0, 0.0026, cols=10, front=bomber_front)
+    sphere((_px, torso[1] + 0.0262, bomber_front(_px, torso[1] + 0.0262) - 0.0028), 0.0017, BOMBER_ZIP, torso_weights(torso[1] + 0.0262),
+           rings=3, sides=8, scale=(1.0, 1.0, 0.4))
+    # and the slanted welts of the hand pockets
+    welt([(_sx * 0.0240 * girth, _bm_top + 0.0040), (_sx * 0.0335 * girth, _bm_top + 0.0240)], bomber_front, BOMBER, wide=0.0046, high=0.0015)
+    cloth_seam([(_sx * 0.0212 * girth, _bm_top + 0.0045), (_sx * 0.0307 * girth, _bm_top + 0.0245)], bomber_front, BOMBER, radius=0.0006, shade=0.4)
+box((0.0, torso[1] + 0.0445, bomber_front(0.0, torso[1] + 0.0430) - 0.0020), (0.0036, 0.0085, 0.0020), BOMBER_ZIP, torso_weights(torso[1] + 0.0445))
+back_seam(_bomber_tree, torso[1] + 0.0440, BOMBER)
 
-# --- the long coat: closed from the neck to the hips, a skirt from the hips to just above the knee (its own
-# weights blend from the torso chain to the thighs, so it swings with the legs instead of standing round them), a
+# --- the parka: closed from the neck to the hips and a short skirt over the seat, no longer: the sprite draws the
+# trousers striding out from under every coat (its weights blend from the torso chain to the thighs), a
 # raised button placket, a belt with a brass buckle, a wide turned collar with lapels and two welt pockets.
-COAT_SLACK = 0.0058
+COAT_SLACK = 0.0050
 _coat_y0 = pelvis[1] + 0.002
-_knee_y = p("Calf.L")[1]
-_coat_y1 = _knee_y + 0.012
+_coat_y1 = pelvis[1] - 0.034
 _coat_hx0, _coat_hz0 = loose_section(_coat_y0, COAT_SLACK)
-_coat_hx1, _coat_hz1 = _coat_hx0 + 0.008, _coat_hz0 + 0.008
+_coat_hx1, _coat_hz1 = _coat_hx0 + 0.0030, _coat_hz0 + 0.0030
 
 
 def coat_bone(point):
@@ -3059,143 +3769,93 @@ def coat_bone(point):
     return out
 
 
-garment_shell(garment_rows([
-    (_coat_y0, COAT_SLACK, 0.0),                           # the hem ring the skirt is welded onto
-    (waist - 0.002, COAT_SLACK, 0.0),
-    (torso[1] + 0.004, COAT_SLACK, 0.0),
-    (torso[1] + 0.026, COAT_SLACK, 0.0),
-    (torso[1] + 0.044, COAT_SLACK, 0.0),
-    (torso[1] + 0.060, COAT_SLACK, 0.0),
-    (torso[1] + 0.069, COAT_SLACK - 0.0008, 0.0),
-], loose_section), COAT, neck_rows=[
-    (torso[1] + 0.0745, 0.0316 * girth, 0.0274 * girth),
-    (torso[1] + 0.0766, 0.0284 * girth, 0.0258 * girth),
-    (torso[1] + 0.0784, 0.0252 * girth, 0.0252 * girth),
-])
-_coat_skirt = []
-_coat_rings = 7
-for _i in range(_coat_rings + 1):
-    _u = _i / _coat_rings
-    _w = _u ** 1.15
-    _coat_skirt.append((_coat_y0 + (_coat_y1 - _coat_y0) * _u, _coat_hx0 + (_coat_hx1 - _coat_hx0) * _w,
-                        _coat_hz0 + (_coat_hz1 - _coat_hz0) * _w))
-_coat_skirt.append((_coat_y1 - 0.003, _coat_hx1 - 0.0025, _coat_hz1 - 0.0025))   # the hem's bevelled edge
-_coat_skirt_pts, _coat_skirt_vs = [], []
-for _y, _hx, _hz in _coat_skirt:
-    _pts = [Vector((-math.sin(2.0 * math.pi * _k / 18) * _hx, _y, -math.cos(2.0 * math.pi * _k / 18) * _hz))
-            for _k in range(18)]
-    _coat_skirt_pts.append(_pts)
-    _coat_skirt_vs.append([vert(_pt, coat_bone(_pt)) for _pt in _pts])
-for _i in range(len(_coat_skirt_pts) - 1):
-    for _k in range(18):
-        _j = (_k + 1) % 18
-        _q = [_coat_skirt_vs[_i][_k], _coat_skirt_vs[_i][_j], _coat_skirt_vs[_i + 1][_j], _coat_skirt_vs[_i + 1][_k]]
-        _c = (_coat_skirt_pts[_i][_k] + _coat_skirt_pts[_i][_j] + _coat_skirt_pts[_i + 1][_j] +
-              _coat_skirt_pts[_i + 1][_k]) * 0.25
-        face(_q, COAT, Vector((_c.x, 0.0, _c.z)))
+def coat_section(y):
+    if y >= _coat_y0:
+        hx, hz = loose_cut(COAT_SLACK)(y)
+    else:
+        u = min(1.0, (_coat_y0 - y) / (_coat_y0 - _coat_y1))
+        hx, hz = _coat_hx0 + (_coat_hx1 - _coat_hx0) * u, _coat_hz0 + (_coat_hz1 - _coat_hz0) * u
+    drawn = 0.0022 * bell(y, waist, 0.0075) - 0.0012 * bell(y, waist + 0.019, 0.0085) - 0.0008 * bell(y, waist - 0.018, 0.0080)
+    return hx - drawn, hz - drawn               # drawn in by its belt, full above and below it
 
 
-def coat_skirt_at(y):
-    """The skirt's (half width, half depth) at height y, for a pocket or a button to sit on its surface."""
-    for (y0, hx0, hz0), (y1, hx1, hz1) in zip(_coat_skirt, _coat_skirt[1:]):
-        if y1 <= y <= y0:
-            u = (y0 - y) / (y0 - y1) if y0 != y1 else 0.0
-            return hx0 + (hx1 - hx0) * u, hz0 + (hz1 - hz0) * u
-    return _coat_skirt[-1][1], _coat_skirt[-1][2]
-
+_ct_cuff = _wr[1] + 0.0150
+tailored_top(coat_section, _coat_y1 - 0.0010, sleeve_radii(0.0152, 0.0151, 0.0138, 0.0128, _ct_cuff), (0.0326 * girth, 0.0294 * girth), COAT,
+             [(SLEEVE_COAT, _ct_cuff, 0.0)], torso_drape(1.1, waist + 0.004), arm_drape(1.2, _ct_cuff), drop=0.0025, melt=0.0120,
+             trunk_bone=coat_bone, thick=0.0018)
+coat_front = front_of({COAT})
+_coat_tree = over({COAT})
+back_seam(_coat_tree, torso[1] + 0.0430, COAT)
 
 front_patch(COAT, [                                         # the raised button placket
-    (waist - 0.008, 0.0, 0.0115 * girth),
-    (torso[1] + 0.004, 0.0, 0.0125 * girth),
-    (torso[1] + 0.020, 0.0, 0.0130 * girth),
-    (torso[1] + 0.036, 0.0, 0.0135 * girth),
-    (torso[1] + 0.054, 0.0, 0.0140 * girth),
-    (torso[1] + 0.064, 0.0, 0.0120 * girth),
-    (torso[1] + 0.069, 0.0, 0.0070 * girth),
-    (torso[1] + 0.0715, 0.0, 0.0030 * girth),
-], COAT_SLACK, 0.0020, cols=8, front=loose_front)
+    (waist - 0.008, 0.0, 0.0092 * girth),
+    (torso[1] + 0.036, 0.0, 0.0092 * girth),
+    (torso[1] + 0.061, 0.0, 0.0092 * girth),
+], COAT_SLACK, 0.0018, cols=8, front=coat_front)
 for _by in (torso[1] + 0.008, torso[1] + 0.026, torso[1] + 0.044):   # three buttons above the belt
-    box((0.0, _by, loose_front(0.0, _by, COAT_SLACK) - 0.0028), (0.0105 * girth, 0.0105 * girth, 0.0036),
+    box((0.0, _by, coat_front(0.0, _by) - 0.0024), (0.0062 * girth, 0.0062 * girth, 0.0030),
         COAT_TRIM, torso_weights(_by))
-_bhx, _bhz = loose_section(waist, COAT_SLACK + 0.0024)
-hood([                                                      # the belt round the waist
-    (waist - 0.009, _bhx, _bhz),
-    (waist - 0.006, _bhx + 0.0008, _bhz + 0.0008),
-    (waist + 0.006, _bhx + 0.0008, _bhz + 0.0008),
-    (waist + 0.009, _bhx, _bhz),
-], COAT, torso_weights, t0=0.0, sides=20, crown=False)
-box((0.0, waist, loose_front(0.0, waist, COAT_SLACK + 0.0032) - 0.0020), (0.0210 * girth, 0.0170, 0.0042),
-    COAT_TRIM, torso_weights(waist))
-hood([                                                      # the wide turned collar
-    (torso[1] + 0.0712, 0.0322 * girth, 0.0290 * girth),
-    (torso[1] + 0.0790, 0.0334 * girth, 0.0304 * girth),
-    (torso[1] + 0.0872, 0.0358 * girth, 0.0332 * girth),
-    (torso[1] + 0.0938, 0.0378 * girth, 0.0354 * girth),
-], COAT, "Chest", t0=[0.78, 0.75, 0.70, 0.64], sides=14, crown=False)
-for _sx in (1.0, -1.0):                                     # the lapels: slanted strips from the collar down to the
-    front_patch(COAT, [                                     # top button, lying on the coat's chest
-        (torso[1] + 0.018, _sx * 0.0175 * girth, 0.0055 * girth),
-        (torso[1] + 0.030, _sx * 0.0210 * girth, 0.0065 * girth),
-        (torso[1] + 0.046, _sx * 0.0252 * girth, 0.0074 * girth),
-        (torso[1] + 0.060, _sx * 0.0294 * girth, 0.0080 * girth),
-        (torso[1] + 0.068, _sx * 0.0318 * girth, 0.0076 * girth),
-    ], COAT_SLACK, 0.0024, cols=4, front=loose_front)
-for _sx in (1.0, -1.0):                                     # the two welt pockets on the skirt
-    _py = pelvis[1] - 0.030
-    _px = _sx * 0.0330 * girth
-    _shx, _shz = coat_skirt_at(_py)
-    _pz = -_shz * math.sqrt(max(0.0, 1.0 - (_px / max(_shx, 1e-9)) ** 2)) - 0.0016
-    box((_px, _py, _pz), (0.0340 * girth, 0.0090, 0.0042), COAT, coat_bone(Vector((_px, _py, _pz))),
-        tilt=_sx * 0.22)
+_belt_n = 40                                                # the belt round the waist, drawn tight on the cloth
+_belt_r = [around(_coat_tree, 2.0 * math.pi * _k / _belt_n, waist) - Vector((0.0, waist, 0.0)) for _k in range(_belt_n)]
+_belt_r = [(_belt_r[_k - 1] + _belt_r[_k] * 2.0 + _belt_r[(_k + 1) % _belt_n]) * 0.25 for _k in range(_belt_n)]
+_belt_rows = [[vert(Vector((_q.x, waist + _dy, _q.z)) + _q.normalized() * _out, torso_weights(waist + _dy)) for _q in _belt_r]
+              for _dy, _out in ((-0.0064, -0.0010), (-0.0062, 0.0020), (-0.0052, 0.0026), (0.0052, 0.0026), (0.0062, 0.0020), (0.0064, -0.0010))]
+for _i in range(5):
+    for _k in range(_belt_n):
+        _j = (_k + 1) % _belt_n
+        _f = face([_belt_rows[_i][_k], _belt_rows[_i][_j], _belt_rows[_i + 1][_j], _belt_rows[_i + 1][_k]], COAT,
+                  _belt_r[_k] * (1.0 if _i in (1, 2, 3) else 0.25) + Vector((0.0, (-0.03, 0.0, 0.0, 0.0, 0.03)[_i], 0.0)))
+box((0.0, waist, _belt_r[0].z - 0.0036), (0.0140 * girth, 0.0125, 0.0030), COAT_TRIM, torso_weights(waist))
+turned_collar(COAT, over({COAT, SLEEVE_COAT}), (0.0322 * girth, 0.0290 * girth), torso[1] + 0.0915, torso[1] + 0.0800,
+              0.40, 0.0150, (0.0262 * girth, torso[1] + 0.0480), lift=0.0030)
+for _sx in (1.0, -1.0):                                     # the two chest pockets and their flaps
+    front_patch(COAT, [(torso[1] + 0.014, _sx * 0.0262 * girth, 0.0096 * girth),
+                       (torso[1] + 0.036, _sx * 0.0262 * girth, 0.0100 * girth)],
+                COAT_SLACK, 0.0016, cols=7, front=coat_front)
+    front_patch(COAT, [(torso[1] + 0.0305, _sx * 0.0262 * girth, 0.0070 * girth),
+                       (torso[1] + 0.0325, _sx * 0.0262 * girth, 0.0108 * girth),
+                       (torso[1] + 0.0400, _sx * 0.0262 * girth, 0.0108 * girth)],
+                COAT_SLACK, 0.0028, cols=7, front=coat_front)
+for _sx in (1.0, -1.0):                                     # the two patch pockets under the belt
+    front_patch(COAT, [(pelvis[1] + _dy, _sx * 0.0270 * girth, _hw * girth) for _dy, _hw in (
+        (0.0040, 0.0095), (0.0080, 0.0112), (0.0180, 0.0115), (0.0225, 0.0118), (0.0255, 0.0112))],
+        COAT_SLACK, 0.0022, cols=8, front=coat_front)
 
 # --- the open overshirt: an unbuttoned shirt worn over the tee — hip length, the front open all the way down (a
 # gap that widens a little from the hem to the neckline), a pointed shirt collar, two flap chest pockets on the
 # chest and the yoke across the back; the tee shows in the opening.
-OVERSHIRT_SLACK = 0.0048
-_os_hem = pelvis[1] - 0.010
-garment_shell(garment_rows([
-    (_os_hem - 0.002, 0.0010, 0.0026),
-    (_os_hem, OVERSHIRT_SLACK, 0.0036),
-    (_os_hem + 0.014, OVERSHIRT_SLACK + 0.0004, 0.0046),
-    (waist - 0.004, OVERSHIRT_SLACK + 0.0004, 0.0054),
-    (waist + 0.004, OVERSHIRT_SLACK + 0.0004, 0.0064),
-    (torso[1] + 0.008, OVERSHIRT_SLACK + 0.0004, 0.0082),
-    (torso[1] + 0.024, OVERSHIRT_SLACK + 0.0004, 0.0106),
-    (torso[1] + 0.042, OVERSHIRT_SLACK + 0.0004, 0.0140),
-    (torso[1] + 0.058, OVERSHIRT_SLACK, 0.0176),
-    (torso[1] + 0.068, OVERSHIRT_SLACK - 0.0006, 0.0200),
-    (torso[1] + 0.0725, OVERSHIRT_SLACK - 0.0014, 0.0212),
-], loose_section), OVERSHIRT, neck_rows=[
-    (torso[1] + 0.0745, 0.0312 * girth, 0.0272 * girth),
-    (torso[1] + 0.0764, 0.0282 * girth, 0.0256 * girth),
-    (torso[1] + 0.0782, 0.0250 * girth, 0.0250 * girth),
-])
-hood([                                                      # the pointed shirt collar
-    (torso[1] + 0.0710, 0.0300 * girth, 0.0276 * girth),
-    (torso[1] + 0.0792, 0.0320 * girth, 0.0292 * girth),
-    (torso[1] + 0.0862, 0.0352 * girth, 0.0318 * girth),
-], OVERSHIRT, "Chest", t0=0.62, t1=2.0 * math.pi - 0.62, sides=14, crown=False)
-for _sx in (1.0, -1.0):                                     # the collar points
-    _ly = torso[1] + 0.0640
-    _lx = _sx * 0.0268 * girth
-    box((_lx, _ly, loose_front(_lx, _ly, OVERSHIRT_SLACK) - 0.0004), (0.0260 * girth, 0.0210, 0.0046),
-        OVERSHIRT, torso_weights(_ly), tilt=_sx * 0.34)
+OVERSHIRT_SLACK = 0.0044
+_os_hem, _os_cuff = pelvis[1] - 0.010, _wr[1] + 0.0130
+_os_gap = vee(_os_hem - 0.030, ((_os_hem, 0.0046), (waist - 0.004, 0.0056), (torso[1] + 0.008, 0.0082), (torso[1] + 0.024, 0.0106),
+                                (torso[1] + 0.042, 0.0140), (torso[1] + 0.058, 0.0176), (torso[1] + 0.068, 0.0200)))
+tailored_top(loose_cut(OVERSHIRT_SLACK), _os_hem, sleeve_radii(0.0146, 0.0145, 0.0131, 0.0124, _os_cuff), (0.0310 * girth, 0.0280 * girth),
+             OVERSHIRT, [(SLEEVE_OVERSHIRT, _os_cuff, 0.0)], torso_drape(1.2, _os_hem + 0.006), arm_drape(1.25, _os_cuff), drop=0.0015, gap=_os_gap)
+overshirt_front = front_of({OVERSHIRT})
+_overshirt_tree = over({OVERSHIRT})
+turned_collar(OVERSHIRT, over({OVERSHIRT, SLEEVE_OVERSHIRT, SHIRT, COLLAR_CREW}), (0.0306 * girth, 0.0276 * girth), torso[1] + 0.0870,
+              torso[1] + 0.0780, 0.60, 0.0095, (0.0262 * girth, torso[1] + 0.0520), lift=0.0022)
 for _sx in (1.0, -1.0):                                     # the two flap chest pockets
     _px = _sx * 0.0270 * girth
     front_patch(OVERSHIRT, [
-        (torso[1] + 0.0300, _px, 0.0135 * girth),
-        (torso[1] + 0.0360, _px, 0.0155 * girth),
-        (torso[1] + 0.0480, _px, 0.0155 * girth),
-        (torso[1] + 0.0540, _px, 0.0135 * girth),
-    ], OVERSHIRT_SLACK + 0.0004, 0.0018, cols=6, front=loose_front)
-    _fy = torso[1] + 0.0520
-    box((_px, _fy, loose_front(_px, _fy, OVERSHIRT_SLACK + 0.0004) - 0.0024), (0.0300 * girth, 0.0110, 0.0034),
-        OVERSHIRT, torso_weights(_fy))
-_yhx, _yhz = loose_section(torso[1] + 0.042, OVERSHIRT_SLACK)
-hood([                                                      # the yoke seam across the back
-    (torso[1] + 0.0400, _yhx + 0.0009, _yhz + 0.0009),
-    (torso[1] + 0.0440, _yhx + 0.0009, _yhz + 0.0009),
-], OVERSHIRT, torso_weights, t0=1.25, sides=14, crown=False)
+        (torso[1] + 0.0215, _px, 0.0110 * girth),
+        (torso[1] + 0.0245, _px, 0.0142 * girth),
+        (torso[1] + 0.0450, _px, 0.0142 * girth),
+    ], 0.0, 0.0014, cols=8, front=overshirt_front)
+    front_patch(OVERSHIRT, [(torso[1] + 0.0385, _px, 0.0020 * girth), (torso[1] + 0.0410, _px, 0.0140 * girth),
+                            (torso[1] + 0.0425, _px, 0.0152 * girth), (torso[1] + 0.0490, _px, 0.0152 * girth)],
+                0.0, 0.0026, cols=10, front=overshirt_front)
+    sphere((_px, torso[1] + 0.0412, overshirt_front(_px, torso[1] + 0.0412) - 0.0029), 0.0019, OVERSHIRT,
+           torso_weights(torso[1] + 0.0412), rings=3, sides=8, scale=(1.0, 1.0, 0.4))
+back_seam(_overshirt_tree, torso[1] + 0.0440, OVERSHIRT)
+hem_line(_overshirt_tree, _os_hem + 0.0048, OVERSHIRT, gap=0.16)
+for _sx in (1.0, -1.0):                                     # the button band down either edge
+    cloth_seam([(_sx * (_os_gap(_y) + 0.0068), _y) for _y in (_os_hem + 0.006, waist - 0.004, torso[1] + 0.008, torso[1] + 0.024, torso[1] + 0.042)],
+               overshirt_front, OVERSHIRT)
+for _k in range(6):                                         # its buttons
+    _y = _os_hem + 0.010 + (torso[1] + 0.046 - _os_hem - 0.010) * _k / 5.0
+    _x = -(_os_gap(_y) + 0.0036)
+    sphere((_x, _y, overshirt_front(_x, _y) - 0.0004), 0.0016, OVERSHIRT, torso_weights(_y), rings=3, sides=8, scale=(1.0, 1.0, 0.45))
+
 
 # ---- the tactical vest (hero render: a plate carrier over the shirt, pouches, straps, webbing) -------------------
 # A shell over the shirt torso, from just above the waistband to the chest: its hem and its chest edge are rolled in
@@ -3206,7 +3866,7 @@ hood([                                                      # the yoke seam acro
 # at its height (torso_weights — Spine at the waist, Spine2, Spine3, Chest above the shoulder line): the vest then
 # twists and leans with the shirt under it. The vest stands VEST_SLACK off the shirt everywhere, which is more than
 # the placket (1 mm) and the buttons (2 mm) the shirt carries under it.
-VEST_SLACK = 0.0026
+VEST_SLACK = 0.0033
 
 
 def vest_ring(y, slack=VEST_SLACK, shrink=1.0):
@@ -3227,7 +3887,7 @@ vest_rings = [
     vest_ring(torso[1] + 0.050),
     vest_ring(torso[1] + 0.052, 0.0004, 0.970),  # chest edge, rolled in onto the shirt
 ]
-body(vest_rings, VEST, torso_weights, cap=False)
+body(vest_rings, VEST, torso_weights, sides=36, cap=False)
 
 
 def shirt_surface(x, y, front):
@@ -3259,39 +3919,26 @@ def shoulder_strap(xc, half_w, lift, edge_lift, sink):
     straight tube at one height and the shirt's shoulder shelf swallowed it whole. `lift` is the band's height on
     its centre column and `edge_lift` on its two edges (a padded strap is crowned). The two ends stop 2 mm under the
     vest's chest edge, inside its surface, so the strap comes out from under the vest and has no loose end."""
-    xs = [xc - half_w, xc, xc + half_w]
-    lifts = [edge_lift, lift, edge_lift]
-    y_top = torso[1] + 0.072        # the shirt's shoulder shelf: the last ring of SHIRT_PROFILE
-    y_edge = torso[1] + 0.050       # just under the vest's chest edge
-    side = [y_edge, y_edge + 0.008, y_edge + 0.014, y_top - 0.006, y_top - 0.0008]
-    stations = [('side', y, True) for y in side] + [('top', t) for t in (-1.0, -0.5, 0.0, 0.5, 1.0)] + \
-               [('side', y, False) for y in reversed(side)]
+    tree = over({SHIRT, SLEEVE_LONG})
+    across = (-1.0, -0.75, 0.0, 0.75, 1.0)
     rows = []
-    for i, station in enumerate(stations):
-        end = 0.35 if i in (0, len(stations) - 1) else 1.0
+    for i in range(23):
+        a = math.pi * i / 22.0
         row = []
-        for j, x in enumerate(xs):
-            if station[0] == 'side':
-                _, y, front = station
-                p = shirt_surface(x, y, front)
-                n = shirt_normal(x, y, p.z)
-            else:
-                hx, hz = (v * girth for v in torso_section(y_top))
-                zt = hz * math.sqrt(max(0.0, 1.0 - (x / max(hx, 1e-9)) ** 2))
-                p = Vector((x, y_top, station[1] * zt))
-                n = Vector((0.0, 1.0, 0.0))
-            row.append((p, n, end))
+        for u in across:
+            c, d = Vector((xc + u * half_w, torso[1] + 0.0500, 0.0)), Vector((0.0, math.sin(a), -math.cos(a)))
+            hit = tree.ray_cast(c + d * 0.09, -d, 0.09)
+            row.append((Vector(hit[0]), d))
         rows.append(row)
-    outer = [[vert(p + n * (lifts[j] * end), torso_weights(p.y)) for j, (p, n, end) in enumerate(row)]
-             for row in rows]
-    inner = [[vert(p - n * sink, torso_weights(p.y)) for p, n, _end in (row[0], row[-1])] for row in rows]
-    for i in range(len(rows) - 1):
-        for j in range(len(xs) - 1):
-            n_out = (rows[i][j][1] + rows[i][j + 1][1] + rows[i + 1][j][1] + rows[i + 1][j + 1][1]).normalized()
-            face([outer[i][j], outer[i][j + 1], outer[i + 1][j + 1], outer[i + 1][j]], VEST_STRAP, n_out)
-        face([outer[i][0], outer[i + 1][0], inner[i + 1][0], inner[i][0]], VEST_STRAP, Vector((-1.0, 0.0, 0.0)))
-        face([outer[i][-1], inner[i][-1], inner[i + 1][-1], outer[i + 1][-1]], VEST_STRAP,
-             Vector((1.0, 0.0, 0.0)))
+    rows = [[(sum((rows[max(0, min(22, i + k))][j][0] * w for k, w in ((-1, 0.25), (0, 0.5), (1, 0.25))), Vector()), rows[i][j][1])
+             for j in range(5)] for i in range(23)]           # drawn tight: it bridges the shirt's folds
+    lifts = [-sink, edge_lift, lift, edge_lift, -sink]
+    outer = [[vert(q + d * (lifts[j] * (0.35 if i in (0, 22) else 1.0)), torso_weights(q.y)) for j, (q, d) in enumerate(row)]
+             for i, row in enumerate(rows)]
+    for i in range(22):
+        for j in range(4):
+            face([outer[i][j], outer[i][j + 1], outer[i + 1][j + 1], outer[i + 1][j]], VEST_STRAP,
+                 rows[i][j][1] + Vector(((-1.5, 0.0, 0.0, 1.5)[j], 0.0, 0.0)))
 
 
 # The straps run beside the collar (0.0268·girth at its base) and inside the shoulder shelf's rim (0.0442·girth).
@@ -3451,9 +4098,9 @@ MANNEQUIN_IRIS = MATERIALS.index("ped_mannequin_iris")
 MANNEQUIN_BROW = MATERIALS.index("ped_mannequin_brow")
 MANNEQUIN_LIP = MATERIALS.index("ped_mannequin_lip")
 MANNEQUIN_FACE0 = MATERIALS.index("ped_skin_f0")
-MANNEQUIN_COLOURS = {EYE: MANNEQUIN_EYE, IRIS: MANNEQUIN_IRIS, PUPIL: MANNEQUIN_IRIS, HAIR: MANNEQUIN_BROW,
+MANNEQUIN_COLOURS = {EYE: MANNEQUIN_EYE, IRIS: MANNEQUIN_IRIS, PUPIL: MANNEQUIN_IRIS, MATERIALS.index("ped_brow_f0"): MANNEQUIN_BROW,
                      MATERIALS.index("ped_lip_f0"): MANNEQUIN_LIP, MATERIALS.index("ped_seam_f0"): MANNEQUIN_LIP}
-MANNEQUIN_PARTS = {SHIRT, PANTS, SKIN, MANNEQUIN_FACE0, EYE, IRIS, PUPIL, HAIR,
+MANNEQUIN_PARTS = {SHIRT, PANTS, SKIN_LEG, SKIN, MANNEQUIN_FACE0, EYE, IRIS, PUPIL, MATERIALS.index("ped_brow_f0"),
                    MATERIALS.index("ped_lip_f0"), MATERIALS.index("ped_seam_f0")}
 # The mannequin has no waistband: its hips are the trouser shell only up to the shirt's hem ring (pelvis + 0.012).
 # Above that row the shell's waistband rim (the belt band, 2.4 mm proud of the shirt) is left out of the copy and
@@ -3483,19 +4130,29 @@ def _mannequin_leg(y):
     return 1.0 - 0.045 * t
 
 
+def _mannequin_thigh(y):
+    """How much fuller the bare leg is drawn about its own axis at height y: it swells into the hip shell over the top
+    of the thigh, so the shell's lower edge does not stand off the leg like a pair of briefs."""
+    t = max(0.0, min(1.0, (y - (CROTCH_Y - 0.050)) / 0.050))
+    t = t * t * (3.0 - 2.0 * t)
+    bare = BARE_LEG[-1][1]
+    for (y0, r0, _z0), (y1, r1, _z1) in zip(BARE_LEG, BARE_LEG[1:]):
+        if y0 <= y <= y1:
+            bare = r0 + (r1 - r0) * (y - y0) / (y1 - y0)
+    return 1.0 + t * ((thigh_radius(y) * girth + TROUSER_MARGIN - 0.0003) / (bare * girth) - 1.0)
+
+
 _mannequin_copy = {}  # source BMVert -> the mannequin's own copy (seam_normals reads it for the head seam)
 bm.normal_update()
-for _f in bm.faces:
-    if _f in SLEEVE_ARM_FACES:
-        _kfun = None
-    elif _f in HEM_FACES:
-        continue
-    elif _f in TROUSER_FACES:
+for _f in [f_ for f_ in bm.faces if f_ not in SEAM_FACES]:
+    if _f in TROUSER_FACES:
         if max(_v.co.z for _v in _f.verts) > MANNEQUIN_WAIST_Y + 1e-5:
             continue  # the waistband rows
         _kfun = _mannequin_slim
+    elif _f.material_index in (SHIRT, PANTS) and _f not in BODY_FACES:
+        continue            # the clothes: the mannequin has the plain body under them
     elif _f.material_index in MANNEQUIN_PARTS:
-        _kfun = (lambda _y: _mannequin_slim(_y) * _mannequin_leg(_y)) if _f.material_index == PANTS else None
+        _kfun = (lambda _y: _mannequin_slim(_y) * _mannequin_leg(_y)) if _f.material_index == SKIN_LEG else None
     else:
         continue
     _vs = []
@@ -3505,6 +4162,10 @@ for _f in bm.faces:
             _nv = bm.verts.new(_v.co)
             if _kfun is not None:
                 _k = _kfun(_v.co.z)
+                if _f.material_index == SKIN_LEG:
+                    _cx, _g = math.copysign(THIGH_CX, _v.co.x), _mannequin_thigh(_v.co.z)
+                    _nv.co.x = _cx + (_nv.co.x - _cx) * _g
+                    _nv.co.y *= _g
                 _nv.co.x *= _k
                 _nv.co.y *= _k  # Blender y is the negated front-back axis (z), scaled with x
             vert_weights[_nv] = vert_weights[_v]
@@ -3531,6 +4192,12 @@ for _v, _nv in _mannequin_copy.items():
     _target = trouser_section(-_a, MANNEQUIN_WAIST_Y, 1.0)
     _nv.co = to_blender(_target)
     vert_weights[_nv] = trouser_bone(_target)
+
+# The plain body has served: from here on ped_shirt and ped_pants are the tailored clothes alone.
+bmesh.ops.delete(bm, geom=list(BODY_FACES), context='FACES')
+BODY_FACES = set()
+_vert_cache = {k: v for k, v in _vert_cache.items() if v.is_valid}
+shade_of = {v: k for v, k in shade_of.items() if v.is_valid}
 
 # The mannequin's bare feet: a loft along the foot from the rounded heel to the toes with its underside on the
 # ground plane (the ground_lift below lifts the whole model onto y = 0), the instep high enough to swallow the
@@ -3564,22 +4231,8 @@ def _mannequin_arm_ring(y, side, sign):
     """(centre x, radius) of the mannequin arm's ring at height y: the long sleeve's arm loft — the deltoid arc
     from the shoulder shelf down, then the straight arm — read between its rings (the armpit webbing below quotes
     the arm it has to meet)."""
-    sh = p("UpperArm" + side)
-    el = p("ForeArm" + side)
-    wr = p("Hand" + side)
-    arc = (0.12, 0.23, 0.34, 0.45, 0.56, 0.67, 0.78, 0.89, 1.0)
-    drop = max(0.0, sh[1] - (SHIRT_PROFILE[-1][0] - 0.0006) + 0.0145 * arc[0] * 1.07 * girth)
-    rings = []
-    n = len(arc)
-    for i in range(n - 1):
-        th = math.radians(90.0 * (1.0 - i / (n - 1.0)))
-        rings.append((sh[1] - drop - 0.018 * (1.0 - math.sin(th)),
-                      sh[0] - sign * 0.018 * (1.0 - math.cos(th)), 0.0145 * arc[i] * girth))
-    rings.append((sh[1] - drop - 0.018, sh[0], 0.0145 * girth))
-    rings.append((el[1] + 0.014, el[0], 0.0132 * girth))
-    rings.append((el[1], el[0], 0.0118 * girth))
-    rings.append((0.5 * (el[1] + wr[1]), 0.5 * (el[0] + wr[0]), 0.0108 * girth))
-    rings.append((wr[1], wr[0], 0.0088 * girth))
+    rings = ARM_RINGS[side]
+    rings = rings[max(range(len(rings)), key=lambda i: rings[i][0]):]
     if y >= rings[0][0]:
         return rings[0][1], rings[0][2]
     for (y0, x0, r0), (y1, x1, r1) in zip(rings, rings[1:]):
@@ -3599,8 +4252,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     _mq_sides = 10
     _mq_rings = []
     # the arm's top ring (the same drop the deltoid above uses), the rows 0.7 mm .. 33.7 mm under it
-    _mq_top = p("UpperArm" + side)[1] - max(0.0, p("UpperArm" + side)[1] - (SHIRT_PROFILE[-1][0] - 0.0006) +
-                                             0.0145 * 0.12 * 1.07 * girth)
+    _mq_top = p("UpperArm" + side)[1] - 0.0010
     for _y in tuple(_mq_top - _d for _d in (0.0007, 0.0042, 0.0087, 0.0137, 0.0187, 0.0237, 0.0287, 0.0337)):
         _arm_x, _arm_r = _mannequin_arm_ring(_y, side, sign)
         _tx, _tz = torso_section(_y)[0] * girth, torso_section(_y)[1] * girth
@@ -3648,8 +4300,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 # is planar-projected from its own dominant normal axis at one texel density (UV_DENSITY tiles per metre), so the
 # grain is the same size on the shirt, the face and the trousers and nothing is stretched. The sampler repeats
 # (GL_REPEAT), so a face crossing a tile edge shows no seam.
-UV_DENSITY = 16.0
-HAIR_UV = set(i for i, name in enumerate(MATERIALS) if name.startswith("ped_hair"))
+HAIR_UV = set(i for i, name in enumerate(MATERIALS) if name.startswith(("ped_hair", "ped_brow")))
 # Turn 817: the uv is per vertex, not per face corner. Per face it was a planar projection from the face's own
 # dominant axis, which gave every corner of a shared vertex a different uv — the glTF exporter then split the vertex
 # once per corner, and 43 059 vertices in the file described 26 247 points (the detail tiles are tiling noise with
@@ -3677,10 +4328,47 @@ for _v in bm.verts:
         _u, _v2 = _co.y, _co.z
     else:
         _u, _v2 = _co.x, _co.z
-    _uv_of[_v] = (_u * UV_DENSITY, _v2 * UV_DENSITY)
+    _uv_of[_v] = strand_uv.get(_v) or (_u * UV_DENSITY, _v2 * UV_DENSITY)
+# The torso, the head and the limbs are wrapped instead: u runs round the part's own axis, a whole number of tiles to the
+# turn, so the weave follows the sleeve and nothing smears where a planar projection changes its axis from one vertex
+# to the next. Hands, feet and hair keep the projection above.
+_WRAP = {"Head": (0.0, 0.0, 3), "Torso": (0.0, 0.0, 5)}
+for _side in (".L", ".R"):
+    _WRAP["Arm" + _side] = (p("ForeArm" + _side)[0], p("ForeArm" + _side)[2], 2)
+    _WRAP["Leg" + _side] = (p("Calf" + _side)[0], p("Calf" + _side)[2], 2)
+
+
+def _wrap_part(v):
+    name = max(vert_weights[v].items(), key=lambda kv: kv[1])[0]
+    tail = name[-2:] if name[-2:] in (".L", ".R") else ""
+    if name.startswith(("UpperArm", "ForeArm")):
+        return "Arm" + tail
+    if name.startswith(("Thigh", "Calf")):
+        return "Leg" + tail
+    if name in ("Head", "Neck", "Neck2"):
+        return "Head"
+    if name in ("Pelvis", "Spine", "Spine2", "Spine3", "Chest") or name.startswith(("Hip", "Clavicle", "Shoulder")):
+        return "Torso"
+    return None
+
+
 for _face in bm.faces:
-    for _loop in _face.loops:
-        _loop[uv_layer].uv = _uv_of[_loop.vert]
+    if _face in tube_uv and all(_v in tube_uv[_face] for _v in _face.verts):
+        for _loop in _face.loops:
+            _loop[uv_layer].uv = tube_uv[_face][_loop.vert]
+        continue
+    _parts = [_wrap_part(_v) for _v in _face.verts]
+    _part = max(set(_parts), key=lambda k: (_parts.count(k), str(k)))
+    if _part is None or None in _parts or any(_v in _hair_verts for _v in _face.verts):
+        for _loop in _face.loops:
+            _loop[uv_layer].uv = _uv_of[_loop.vert]
+        continue
+    _cx, _cz, _turns = _WRAP[_part]
+    _angles = [math.atan2(_l.vert.co.x - _cx, _l.vert.co.y + _cz) for _l in _face.loops]
+    if max(_angles) - min(_angles) > math.pi:
+        _angles = [_a + 2.0 * math.pi if _a < 0.0 else _a for _a in _angles]
+    for _loop, _a in zip(_face.loops, _angles):
+        _loop[uv_layer].uv = (_a / (2.0 * math.pi) * _turns, _loop.vert.co.z * UV_DENSITY)
 
 # ---- the ground: the soles stand on y = 0 ------------------------------------------------------------------------
 # The boot soles reached 19.6 mm below the rig's origin while the renderer stands a body with its origin on the
@@ -3755,6 +4443,116 @@ def seam_normals():
 
 
 seam_vertex_normals = seam_normals()
+
+
+# ---- the baked shade ----------------------------------------------------------------------------------------------
+# How much of the sky every vertex sees, as a vertex colour (COLOR_0): rays over the half-space of its normal, no
+# longer than SHADE_REACH, against the body and the garment the vertex belongs to — never against another garment,
+# because the renderer draws one outfit out of the many in the file. models3d.cpp folds it into the normal's length.
+SHADE_REACH = 0.026
+SHADE_RAYS = 18
+SHADE_BASE = [SHIRT, PANTS, PANTS_LONG, SKIN, COLLAR_CREW, SHOES_LOW]
+SHADE_HEAD = [SKIN, SHIRT, COLLAR_CREW]
+
+
+def shade_group(name):
+    """The materials that are drawn together with this one and stand close to it."""
+    tail = name.rsplit("_", 1)[-1]
+    if tail[:1] == "f" and tail[1:].isdigit() and "beard" not in name:
+        return ("face", tail[1:])
+    for word in ("jacket", "hoodie", "sweater", "bomber", "coat", "overshirt", "vest", "mannequin"):
+        if word in name:
+            return ("wear", word)
+    if name.startswith("ped_helmet"):
+        return ("wear", "helmet")
+    return ("own", name)
+
+
+def bake_shade():
+    bm.normal_update()
+    bm.verts.ensure_lookup_table()
+    coords = [v.co.copy() for v in bm.verts]
+    by_group = {}
+    sewn = {}
+    home = {}
+    for f in bm.faces:
+        if f in SHADE_FREE:
+            continue
+        g = shade_group(MATERIALS[f.material_index])
+        tri = tuple(v.index for v in f.verts)
+        by_group.setdefault(g, []).append(tri)
+        if f not in TAILORED and 'sleeve' not in MATERIALS[f.material_index]:     # the arm hangs against the flank only at rest
+            sewn.setdefault(g, []).append(tri)
+        by_group.setdefault(("mat", f.material_index), []).append(tri)
+        for v in f.verts:
+            home.setdefault(v.index, (g, f.material_index))
+    base = BVHTree.FromPolygons(coords, [t for m in SHADE_BASE for t in by_group[("mat", m)]])
+    head = BVHTree.FromPolygons(coords, [t for m in SHADE_HEAD for t in by_group[("mat", m)]])
+    face0 = by_group[("mat", MATERIALS.index("ped_skin_f0"))]
+    skull = BVHTree.FromPolygons(coords, [t for m in SHADE_HEAD for t in by_group[("mat", m)]] + face0)
+    own = {}
+    sewn = {g: BVHTree.FromPolygons(coords, tris) for g, tris in sewn.items() if g[0] == "wear"}
+    rays = []
+    for i in range(SHADE_RAYS):
+        z = math.sqrt((i + 0.5) / SHADE_RAYS)           # cosine weighted over the half-space
+        r, a = math.sqrt(1.0 - z * z), i * 2.399963
+        rays.append((r * math.cos(a), r * math.sin(a), z))
+    shade = [1.0] * len(coords)
+    for v in bm.verts:
+        if v.index not in home or v.normal.length < 0.5:
+            continue
+        g, material = home[v.index]
+        name = MATERIALS[material]
+        if g not in own:
+            own[g] = BVHTree.FromPolygons(coords, by_group[g])
+        if v in cloth_shade:             # shaded in the cut: only what is sewn or laid onto the cloth is missing
+            trees = (sewn[g],) if g in sewn else ()
+        elif g[0] == "face":
+            trees = (own[g], head)
+        elif g == ("wear", "mannequin"):
+            trees = (own[g],)
+        elif name.startswith(("ped_beard", "ped_shoes", "ped_sole", "ped_skin_leg", "ped_pants", "ped_shirt")):
+            trees = (own[g],)            # the long trousers of SHADE_BASE are not worn over these, and
+                                         # the hips, the legs and the shirt run into each other as one garment
+        elif name.startswith(("ped_hair", "ped_eye", "ped_iris", "ped_pupil")) or name.startswith("ped_helmet"):
+            trees = (own[g], skull)
+        else:
+            trees = (own[g], base)
+        n = v.normal
+        t1 = n.orthogonal().normalized()
+        t2 = n.cross(t1)
+        at = v.co + n * 0.0007
+        dark = 0.0
+        for x, y, z in rays:
+            d = t1 * x + t2 * y + n * z
+            near = SHADE_REACH
+            for tree in trees:
+                hit = tree.ray_cast(at, d, near)
+                if hit[0] is not None:
+                    near = hit[3]
+            dark += 1.0 - near / SHADE_REACH
+        shade[v.index] = (1.0 - dark / SHADE_RAYS) * cloth_shade.get(v, 1.0)
+    soft = list(shade)                                  # one round of smoothing takes the rays' own noise out
+    for v in bm.verts:
+        near = [shade[o.index] for o in (e.other_vert(v) for e in v.link_edges) if o.normal.dot(v.normal) > 0.45]
+        if near:
+            soft[v.index] = 0.5 * shade[v.index] + 0.5 * sum(near) / len(near)
+    out = []
+    for k, v in zip(soft, bm.verts):
+        g, material = home.get(v.index, (None, SHIRT))
+        gain = 1.25
+        if g is not None and (g[0] == "face" or material in (SKIN, MANNEQUIN)):
+            # skin scatters the light into its own shadows; behind the jaw the grid is too coarse for the ear's
+            side = step(0.62, 0.74, abs(v.co.x) / s) if v.co.z > h0 - 0.02 else 0.0
+            gain = 0.75 - 0.45 * side
+        out.append(max(0.25, min(1.0, max(k, 0.05) ** gain * shade_of.get(v, 1.0))))
+    return out
+
+
+for _copy, _source in _twin_of.items():
+    if _source in shade_of:
+        shade_of.setdefault(_copy, shade_of[_source])
+vertex_shade = bake_shade()
 weights_of = [vert_weights[v] for v in bm.verts]
 me = bpy.data.meshes.new("Ped")
 bm.to_mesh(me)
@@ -3762,6 +4560,9 @@ bm.free()
 if seam_vertex_normals:
     me.normals_split_custom_set([seam_vertex_normals.get(loop.vertex_index, (0.0, 0.0, 0.0))
                                  for loop in me.loops])
+_shade_layer = me.color_attributes.new("Shade", 'FLOAT_COLOR', 'POINT')
+_shade_layer.data.foreach_set("color", [c for k in vertex_shade for c in (k, k, k, 1.0)])
+me.color_attributes.active_color = _shade_layer
 for name in MATERIALS:
     me.materials.append(bpy.data.materials[name])
 body = bpy.data.objects.new("Ped", me)
@@ -3796,5 +4597,5 @@ modifier.object = arm
 
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.export_scene.gltf(filepath=glb_out, export_format='GLB', use_selection=True, export_yup=True,
-                          export_apply=True, export_animations=False)
+                          export_apply=True, export_animations=False, export_vertex_color='ACTIVE')
 print("built %s -> %s (build %d, %d faces)" % (spec_path, glb_out, build, len(me.polygons)))

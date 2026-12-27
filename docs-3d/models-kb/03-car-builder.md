@@ -1,5 +1,8 @@
 # 03 — The car builder (`tools/models/blender/build_car.py`)
 
+> **Historical.** This describes the Blender car builder `build_car.py`, removed on 2026-12-27. The cars are built by
+> `tools/models/carsmith`: see [14-carsmith.md](14-carsmith.md).
+
 > API reference form: [ai-car-manual/02-builder-api-and-bodystate.md](ai-car-manual/02-builder-api-and-bodystate.md).
 
 12 502 lines of Python + `bmesh`, run inside Blender. It reads one spec `car_spec_NNN.json` at import time and writes

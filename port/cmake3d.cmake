@@ -268,4 +268,30 @@ if(EXISTS "${REG2_ASSETS_DIR}")
         COMMAND ${CMAKE_COMMAND} "-DSRC=${REG2_ASSETS_DIR}" "-DDEST=${REG2_RUNTIME_DIR}/assets"
                 -P "${CMAKE_CURRENT_LIST_DIR}/stage_assets.cmake"
         VERBATIM COMMENT "copying the game's assets into ${REG2_RUNTIME_DIR}/assets")
+    # The car models are built from their sources here (tools/models/carsmith, plain Python + numpy, a few seconds) when
+    # the generator, a paint job or a car spec changed since the last time, so a release never ships last week's cars.
+    # A .glb in assets/models/cars edited by hand is overwritten then; -DREG2_BUILD_CARS=OFF leaves the folder alone.
+    option(REG2_BUILD_CARS "Rebuild assets/models/cars with tools/models/carsmith when its sources change" ON)
+    get_filename_component(REG2_CARSMITH "${CMAKE_CURRENT_LIST_DIR}/../tools/models/carsmith" ABSOLUTE)
+    if(REG2_BUILD_CARS AND EXISTS "${REG2_CARSMITH}/build.py")
+        find_program(REG2_PYTHON NAMES python3 python)
+        set(REG2_HAVE_NUMPY 1)
+        if(REG2_PYTHON)
+            execute_process(COMMAND "${REG2_PYTHON}" -c "import numpy" RESULT_VARIABLE REG2_HAVE_NUMPY OUTPUT_QUIET ERROR_QUIET)
+        endif()
+        if(REG2_HAVE_NUMPY EQUAL 0)
+            file(GLOB REG2_CAR_SOURCES CONFIGURE_DEPENDS "${REG2_CARSMITH}/*.py" "${REG2_CARSMITH}/lacquer.json"
+                 "${CMAKE_CURRENT_LIST_DIR}/../tools/specs/cars/car_spec_*.json")
+            set(REG2_CAR_STAMP "${CMAKE_CURRENT_BINARY_DIR}/reg2_cars.stamp")
+            add_custom_command(OUTPUT "${REG2_CAR_STAMP}"
+                COMMAND "${REG2_PYTHON}" "${REG2_CARSMITH}/build.py" --quiet --specs "${CMAKE_CURRENT_LIST_DIR}/../tools/specs/cars"
+                        --out "${REG2_ASSETS_DIR}/models/cars"
+                COMMAND ${CMAKE_COMMAND} -E touch "${REG2_CAR_STAMP}"
+                DEPENDS ${REG2_CAR_SOURCES} VERBATIM COMMENT "building the car models (tools/models/carsmith)")
+            add_custom_target(reg2_cars DEPENDS "${REG2_CAR_STAMP}")
+            add_dependencies(reg2_assets reg2_cars)
+        else()
+            message(WARNING "reG2-3D: no python3 with numpy - the car models are copied as they are, not rebuilt")
+        endif()
+    endif()
 endif()

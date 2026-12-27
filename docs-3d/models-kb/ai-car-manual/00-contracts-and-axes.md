@@ -1,5 +1,8 @@
 # AI car manual — 00: contracts and axes
 
+> **Historical.** This describes the Blender car builder `build_car.py`, removed on 2026-12-27. The cars are built by
+> `tools/models/carsmith`: see [14-carsmith.md](../14-carsmith.md).
+
 How to change a **car** model without breaking the engine. Read this file first, then:
 
 | file | what it covers |

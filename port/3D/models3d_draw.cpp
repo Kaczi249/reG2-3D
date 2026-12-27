@@ -1,4 +1,5 @@
 #include "models3d_draw.hpp"
+#include "ped_clips.hpp"
 
 #include "cull3d.hpp"
 #include "world3d.hpp"
@@ -75,6 +76,10 @@ struct GpuMesh
     float mSlideCells;
     int mRamp;
     float mSwing;
+    // A folding door: the distance from the hinge to the fold in the middle of the leaf (extras `fold`), 0 = none.
+    float mFold;
+    // -1 for a leaf hung on its rear edge (extras `hinge = "rear"`): it turns out the other way about.
+    float mTurn;
     // A turret mesh (its material names a turret): turned about mTurretPivot (model-space x/z) by the instance's
     // turret angle. The pivot is the turret base's own centre (the car_paint_turret mesh), shared by the whole
     // assembly so the barrel swings about the dome instead of its own middle.
@@ -96,7 +101,7 @@ struct GpuMesh
         unsigned char mBeacon;      // 0 none, 1 red, 2 blue, 3 other (the lens flashes about the clock)
         unsigned char mGlowKind;    // car lamps: 0 none, 1 roofsign (taxi), 2 rear lamp, 3 other lamp
         unsigned char mLampBroken;  // 0 none, 1 rear lamp, 2 front lamp (which damage bits smash it)
-        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble
+        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble, 6 brow
         signed char mCarSlot;       // the car colour slot of the name, -1 when not a car
         signed char mObjSlot;       // the authored object's colour slot, -1
         bool mLampGlass;            // a translucent or "lamp" material: the tight highlight, the broken-lens uniform
@@ -106,6 +111,8 @@ struct GpuMesh
         bool mPlanPaint;            // the paint panels sample the sprite's plan
         bool mPickup;               // a pickup's own surface (no authored-object grime)
         bool mGrime;                // an authored object: the grime layer
+        bool mEnclosed;             // a car's cabin, unseen while its doors are shut
+        bool mEmblem;               // the gang icon's patch on a car's roof (Instance::mEmblemKey)
         bool mRoofsign;             // the taxi's roof sign: the car slot and the glow
     };
     Look mLook;
@@ -712,6 +719,8 @@ void BuildModel(const GLFuncs& gl, int model)
         range.mSlideCells = 0.0f;
         range.mRamp = 0;
         range.mSwing = 0.0f;
+        range.mFold = 0.0f;
+        range.mTurn = 1.0f;
         range.mTurret = 0;
         range.mTurretPivot[0] = 0.0f;
         range.mTurretPivot[1] = 0.0f;
@@ -756,6 +765,10 @@ void BuildModel(const GLFuncs& gl, int model)
                     range.mLift = 1;
                     range.mDoorHinge[1] = mesh.mMax[1];
                     range.mDoorSide = 1.0f;
+                    if (material.mHingeX > 0.0f)
+                    {
+                        range.mDoorHinge[0] = range.mDoorHinge[0] < 0.0f ? -material.mHingeX : material.mHingeX;
+                    }
                 }
                 // A sliding door (extras `motion = "slide"`): no hinge — the panel translates along the body by the
                 // travel the sprite's frames measured (extras `slide`, cells, + towards the rear).
@@ -773,6 +786,8 @@ void BuildModel(const GLFuncs& gl, int model)
                     range.mDoorHinge[1] = mesh.mMax[2];
                     range.mDoorSide = 1.0f;
                 }
+                range.mFold = material.mFold;
+                range.mTurn = material.mHinge == 1 && !material.mLift ? -1.0f : 1.0f;
                 if (material.mSwing > 0.0f)
                 {
                     range.mSwing = material.mSwing;
@@ -1306,6 +1321,8 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
     {
         look.mCarSlot = static_cast<signed char>(CarSlot(pName));
         look.mRoofsign = has("roofsign");
+        look.mEmblem = has("emblem");
+        look.mEnclosed = pMaterial && pMaterial->mEnclosed;
     }
     if (kind == 1 && pName)
     {
@@ -1316,7 +1333,7 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
         const bool stubble = has("ped_beard_4");
         // The order the draw loop's branches take: the lip first, the stubble before the plain beard/iris shades,
         // the rest by `beard ? 0.92 : (iris ? 0.85 : 0.45)`. A material with none of them has no shade of its own.
-        look.mPedDetail = lip ? 1 : (sole ? 3 : (stubble ? 5 : (beard ? 4 : (iris ? 2 : 0))));
+        look.mPedDetail = lip ? 1 : (sole ? 3 : (stubble ? 5 : (beard ? 4 : (iris ? 2 : (has("ped_brow") ? 6 : 0)))));
         // The mannequin (the NEKKID cheat's look) is a smooth plastic/plaster surface: a mild, tight highlight instead
         // of the matte default. Its material has no colour slot (PedSlot -1), so it keeps the GLB's own neutral tone.
         if (has("ped_mannequin"))
@@ -1455,7 +1472,7 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
             {
                 if (has("paint"))
                 {
-                    look.mMetal = 1.0f;
+                    look.mMetal = pMaterial->mBurnt ? -1.0f : 1.0f;
                 }
                 else if (has("chrome") || (!has("trim") && has("rim")))
                 {
@@ -1479,15 +1496,15 @@ static PedPart PedPartOf(const char* pName)
     PedPart part;
     part.mSlot = PedSlot(pName);
     const auto has = [pName](const char* pText) { return strstr(pName, pText) != nullptr; };
-    // A trailing number: ped_hair_0..9, ped_beard_1..4, and ped_skin_f0..7 / ped_lip_f0..7 for the eight face
-    // shapes. Everything else on the head (the eyes, the brows, the ears) and the body is shared. All four beards
-    // (ped_beard_1..4_f0..7) carry a face suffix as well: they are thin layers on the sculpted face, so they are
+    // A trailing number: ped_hair_0..9, ped_beard_1..4, and ped_skin_f0..8 / ped_lip / ped_brow for the nine face
+    // shapes (8 is the hero's). Everything else on the head (the eyes, the ears) and the body is shared. All four beards
+    // (ped_beard_1..4_f0..8) carry a face suffix as well: they are thin layers on the sculpted face, so they are
     // built per face shape and the _f check below picks the one the body wears.
     if (strncmp(pName, "ped_hair_", 9) == 0)
     {
         part.mHair = pName[9] >= '0' && pName[9] <= '9' ? pName[9] - '0' : -1;
         // A helmet hides the hair: the styles are shells over the whole skull, so drawn under a helmet the afro or
-        // the cap would come out through its dome. The brows stay (ped_hair, no style suffix).
+        // the cap would come out through its dome. The brows stay (ped_brow_f0..8).
         part.mHides = kPedHelmet;
     }
     if (strncmp(pName, "ped_beard_", 10) == 0)
@@ -1495,7 +1512,7 @@ static PedPart PedPartOf(const char* pName)
         part.mBeard = pName[10] >= '0' && pName[10] <= '4' ? pName[10] - '0' : -1;
     }
     const size_t n = strlen(pName);
-    if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '7')
+    if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '8')
     {
         part.mFace = pName[n - 1] - '0';
     }
@@ -1607,6 +1624,23 @@ static PedPart PedPartOf(const char* pName)
     else if (has("ped_pants_pocket"))
     {
         part.mNeeds = kPedCargoPants;
+    }
+    else if (has("ped_pants_long"))
+    {
+        part.mHides = kPedShorts;
+    }
+    else if (has("ped_pants_short"))
+    {
+        part.mNeeds = kPedShorts;
+    }
+    else if (has("ped_skin_leg"))
+    {
+        part.mNeeds = kPedShorts;
+        part.mHides = kPedTallBoots;
+    }
+    else if (has("ped_shoes_tall"))
+    {
+        part.mNeeds = kPedTallBoots;
     }
     else if (has("ped_shoes_boot"))
     {
@@ -2170,9 +2204,6 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mFlat = false;
     instance.mFlame = false;
     instance.mProne = false;
-    instance.mFall = 1.0f;
-    instance.mProneDir = 0;
-    instance.mPronePose = 0;
     instance.mPlanKey = nullptr;
     instance.mPlanWidth = 0.0f;
     instance.mPlanHeight = 0.0f;
@@ -2199,10 +2230,7 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mIdle = 0.0f;
     instance.mGuard = 0.0f;
     instance.mGlow = 0.0f;
-    instance.mClimb = 0;
-    instance.mClimbT = 0.0f;
     instance.mShock = 0.0f;
-    instance.mAirFall = 0.0f;
     instance.mSiren = false;
     instance.mLampFront = 0.0f;
     instance.mLampRear = 0.0f;
@@ -2230,18 +2258,13 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
             float walkPhase, float walkSwing, float jump, float vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
-            int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource,
-            float airFall, float rest, float look, float weaponPrev, float weaponBlend)
+            int weaponModel, float idle, float guard, const void* pSource, float rest, float look, float weaponPrev, float weaponBlend)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
     sInstances.back().mSource = pSource;
     sInstances.back().mIdle = idle;
     sInstances.back().mGuard = guard < 0.0f ? 0.0f : (guard > 1.0f ? 1.0f : guard);
     sInstances.back().mWalkRun = walkRun;
-    sInstances.back().mClimb = climb;
-    sInstances.back().mClimbT = climbT < 0.0f ? 0.0f : (climbT > 1.0f ? 1.0f : climbT);
-    sInstances.back().mShock = shock < 0.0f ? 0.0f : (shock > 1.0f ? 1.0f : shock);
-    sInstances.back().mAirFall = airFall < 0.0f ? 0.0f : (airFall > 1.0f ? 1.0f : airFall);
     sInstances.back().mOutfit = outfit;
     sInstances.back().mSmoke = smoke < 0.0f ? 0.0f : (smoke > 1.0f ? 1.0f : smoke);
     sInstances.back().mJump = jump > 0.0f ? jump : 0.0f;
@@ -2256,22 +2279,21 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mRecoil = recoil;
     // Nine cuts in the ped model (ped_hair_0..8, tools/blender/build_ped.py): short crop, long, cap, buzz, afro,
     // tail, mohawk, watch cap, mop. An instance wears exactly one of them.
-    sInstances.back().mHair = ((hair % 10) + 10) % 10;
+    sInstances.back().mHair = hair == 10 ? hair : ((hair % 10) + 10) % 10;  // 10: a shaven head, no cut drawn
     sInstances.back().mBeard = ((beard % 5) + 5) % 5;
     // Three face shapes (tools/blender/build_ped.py): jaw, chin, nose and mouth differ, the eyes and the hair do not.
-    sInstances.back().mFace = ((face % 8) + 8) % 8;
+    sInstances.back().mFace = ((face % 9) + 9) % 9;
     sInstances.back().mWeaponModel = weaponModel;
 }
 
-void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
-                 float fall, unsigned int outfit, int dir, int pose)
+void SetLastPedClip(const PedClipPlay& clip, bool down, float shock)
 {
-    AddPed(model, x, y, z, scale, angle, colours);
-    sInstances.back().mOutfit = outfit;
-    sInstances.back().mProne = true;
-    sInstances.back().mFall = fall < 0.0f ? 0.0f : (fall > 1.0f ? 1.0f : fall);
-    sInstances.back().mProneDir = dir ? 1 : 0;
-    sInstances.back().mPronePose = pose ? 1 : 0;
+    if (!sInstances.empty())
+    {
+        sInstances.back().mClip = clip;
+        sInstances.back().mProne = down;
+        sInstances.back().mShock = shock;
+    }
 }
 
 void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
@@ -2347,6 +2369,36 @@ void AddCarTilt(float pitch, float roll)
     }
     sInstances.back().mTilt[0] = pitch;
     sInstances.back().mTilt[1] = roll;
+}
+
+void SetLastEmblem(const void* pTexture)
+{
+    if (!sInstances.empty())
+    {
+        sInstances.back().mEmblemKey = pTexture;
+    }
+}
+
+static const PortModels3D::Mesh* EmblemMesh(int model)
+{
+    const PortModels3D::Model* pModel = PortModels3D::Get(model);
+    if (pModel && pModel->mKind == 0)
+    {
+        for (const PortModels3D::Mesh& mesh : pModel->mMeshes)
+        {
+            if (mesh.mMaterial >= 0 && static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size() &&
+                strcmp(pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName, "car_emblem") == 0)
+            {
+                return &mesh;
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool HasEmblem(int model)
+{
+    return EmblemMesh(model) != nullptr;
 }
 
 void SetLastFade(float fade)
@@ -2580,9 +2632,6 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
     instance.mFlat = false;
     instance.mFlame = false;
     instance.mProne = false;
-    instance.mFall = 1.0f;
-    instance.mProneDir = 0;
-    instance.mPronePose = 0;
     instance.mPlanKey = nullptr;
     instance.mDamage = 0.0f;
     instance.mWreck = 0.0f;
@@ -2629,9 +2678,6 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mFlat = true;
     instance.mFlame = false;
     instance.mProne = false;
-    instance.mFall = 1.0f;
-    instance.mProneDir = 0;
-    instance.mPronePose = 0;
     instance.mPlanKey = nullptr;
     instance.mDamage = 0.0f;
     instance.mWreck = 0.0f;
@@ -2719,9 +2765,6 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mFlat = true;
     instance.mFlame = false;
     instance.mProne = false;
-    instance.mFall = 1.0f;
-    instance.mProneDir = 0;
-    instance.mPronePose = 0;
     instance.mPlanKey = nullptr;
     instance.mPlanWidth = 0.0f;
     instance.mPlanHeight = 0.0f;
@@ -2771,9 +2814,6 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
     instance.mFlat = flat;
     instance.mFlame = true;
     instance.mProne = false;
-    instance.mFall = 1.0f;
-    instance.mProneDir = 0;
-    instance.mPronePose = 0;
     instance.mPlanKey = nullptr;
     instance.mPlanWidth = 0.0f;
     instance.mPlanHeight = 0.0f;
@@ -2884,10 +2924,13 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach)
         mixf(instance.mAngle);
         mix(instance.mOutfit);
         mix(instance.mProne ? 1u : 0u);
-        mixf(instance.mFall);
+        mix(static_cast<unsigned int>(instance.mClip.mClip));
+        mix(static_cast<unsigned int>(instance.mClip.mFrom));
+        mixf(instance.mClip.mAt);
+        mixf(instance.mClip.mMix);
+        mixf(instance.mClip.mWeight);
+        mixf(instance.mShock);
         mixf(instance.mFade * instance.mSmoothFade);
-        mix(static_cast<unsigned int>(instance.mProneDir));
-        mix(static_cast<unsigned int>(instance.mPronePose));
         mixf(instance.mWalkPhase);
         mixf(instance.mWalkSwing);
         mixf(instance.mWalkRun);
@@ -6929,7 +6972,14 @@ void RequestPrepare(const void* pKey, bool carPaint, float planW, float planH, f
     job.mCarPaint = carPaint;
     job.mPlanW = carPaint ? planW : 0.0f;
     job.mPlanH = carPaint ? planH : 0.0f;
-    job.mSheetTop = carPaint ? sheetTop : 0.0f;
+    // reG2-3D (carsmith lacquer): a fleet that brings its own paint jobs never asks for a car sheet.
+    bool wantSheet = false;
+    for (int i = 0; i < PortModels3D::Count() && !wantSheet; i++)
+    {
+        const PortModels3D::Model* pCar = PortModels3D::Get(i);
+        wantSheet = pCar && pCar->mKind == 0 && pCar->mLacquer.empty();
+    }
+    job.mSheetTop = carPaint && wantSheet ? sheetTop : 0.0f;
     job.mPixels.assign(source.mPixels,
                        source.mPixels + static_cast<size_t>(source.mWidth) * static_cast<size_t>(source.mHeight));
     {
@@ -8334,6 +8384,138 @@ static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, 
     return pEntry->mSheetId;
 }
 
+// reG2-3D (carsmith lacquer): the paint job of a model that names its own colours (PortModels3D::LacquerColour): one
+// flat cell a colour, read from the sprite variant the car wears. No analysis, no picture of the sprite: the markings
+// are faces of the model that address a cell of their own. Kept in the entry's sheet slot, so it lives and dies with it.
+static GLuint CarLacquerTexture(const GLFuncs& gl, const void* pKey, const PortModels3D::Model& model)
+{
+    SpriteTex* pEntry = EnsureSpriteEntry(pKey, true);
+    if (!pEntry || pEntry->mSource.empty() || pEntry->mSourceW <= 0 || pEntry->mSourceH <= 0)
+    {
+        return 0;
+    }
+    if (pEntry->mSheetId && !pEntry->mSheetStale)
+    {
+        return pEntry->mSheetId;
+    }
+    // REG2_3D_LACQUERGAIN: the sampled colour to the material's, so that the lit body shows the sprite's own colour.
+    static const float sGain = getenv("REG2_3D_LACQUERGAIN") ? static_cast<float>(atof(getenv("REG2_3D_LACQUERGAIN"))) : 1.0f;
+    const int kCell = 8;
+    const int count = static_cast<int>(model.mLacquer.size());
+    const int w = count * kCell;
+    std::vector<unsigned int> pixels(static_cast<size_t>(w * kCell), 0xFF000000u);
+    for (int i = 0; i < count; i++)
+    {
+        const PortModels3D::LacquerColour& colour = model.mLacquer[static_cast<size_t>(i)];
+        float sum[3] = {0.0f, 0.0f, 0.0f};
+        int n = 0;
+        for (size_t p = 0; p + 1 < colour.mPoints.size(); p += 2)
+        {
+            const float u = pEntry->mRect[0] + colour.mPoints[p] * pEntry->mRect[2];
+            const float v = pEntry->mRect[1] + colour.mPoints[p + 1] * pEntry->mRect[3];
+            const int x = ClampInt(static_cast<int>(u * static_cast<float>(pEntry->mSourceW)), 0, pEntry->mSourceW - 1);
+            const int y = ClampInt(static_cast<int>(v * static_cast<float>(pEntry->mSourceH)), 0, pEntry->mSourceH - 1);
+            const unsigned int texel = pEntry->mSource[static_cast<size_t>(y * pEntry->mSourceW + x)];
+            if ((texel >> 24) < 102u)
+            {
+                continue;
+            }
+            for (int c = 0; c < 3; c++)
+            {
+                sum[c] += static_cast<float>(SheetChannel(texel, c));
+            }
+            n++;
+        }
+        float rgb[3];
+        for (int c = 0; c < 3; c++)
+        {
+            rgb[c] = SheetClamp((n ? sum[c] / static_cast<float>(n) : colour.mFixed[c] * 255.0f) * sGain, 0.0f, 255.0f);
+        }
+        const unsigned int packed = SheetPack(rgb);
+        for (int y = 0; y < kCell; y++)
+        {
+            std::fill_n(pixels.begin() + static_cast<ptrdiff_t>(y * w + i * kCell), kCell, packed);
+        }
+    }
+    UploadCarSheetPixels(gl, pEntry, pixels, w, kCell, 1, NowMs(), "lacquer");
+    return pEntry->mSheetId;
+}
+
+// The gang icon for one model's roof patch: the picture cut out of its cell and laid in the middle of a clear sheet with
+// the patch's proportions, as large as it fits but hardly larger than the game draws it. One per icon and model.
+std::map<std::pair<const void*, int>, GLuint> sEmblems;
+
+static GLuint CarEmblemTexture(const GLFuncs& gl, const void* pKey, int model)
+{
+    const auto found = sEmblems.find({pKey, model});
+    if (found != sEmblems.end())
+    {
+        return found->second;
+    }
+    const PortModels3D::Mesh* pMesh = EmblemMesh(model);
+    const SpriteTex* pEntry = EnsureSpriteEntry(pKey, false);
+    if (!pMesh || !pEntry || pEntry->mSource.empty() || pEntry->mSourceW <= 0 || pEntry->mSourceH <= 0)
+    {
+        return 0;
+    }
+    const int sw = pEntry->mSourceW;
+    int x0 = sw, y0 = pEntry->mSourceH, x1 = -1, y1 = -1;
+    for (int y = 0; y < pEntry->mSourceH; y++)
+    {
+        for (int x = 0; x < sw; x++)
+        {
+            if ((pEntry->mSource[static_cast<size_t>(y * sw + x)] >> 24) >= 102u)
+            {
+                x0 = x < x0 ? x : x0;
+                x1 = x > x1 ? x : x1;
+                y0 = y < y0 ? y : y0;
+                y1 = y > y1 ? y : y1;
+            }
+        }
+    }
+    GLuint id = 0;
+    if (x1 >= x0)
+    {
+        const int kScale = 8;
+        // One clear pixel round the art, so that its edge is filtered against nothing.
+        const int artW = x1 - x0 + 3, artH = y1 - y0 + 3;
+        std::vector<unsigned int> art(static_cast<size_t>(artW * artH), 0u), big;
+        for (int y = 1; y < artH - 1; y++)
+        {
+            for (int x = 1; x < artW - 1; x++)
+            {
+                art[static_cast<size_t>(y * artW + x)] =
+                    pEntry->mSource[static_cast<size_t>((y0 + y - 1) * sw + x0 + x - 1)];
+            }
+        }
+        UpscaleLanczos(&art[0], artW, artH, kScale, &big);
+        // The patch in the icon's own pixels (64 to a cell) at the size it will have there.
+        const float patchW = (pMesh->mMax[0] - pMesh->mMin[0]) * 64.0f;
+        const float patchH = (pMesh->mMax[2] - pMesh->mMin[2]) * 64.0f;
+        const float kLargest = 1.2f;
+        const float size = std::min({kLargest, patchW / static_cast<float>(artW), patchH / static_cast<float>(artH)});
+        const int w = std::max(artW * kScale, static_cast<int>(patchW / size * kScale + 0.5f));
+        const int h = std::max(artH * kScale, static_cast<int>(patchH / size * kScale + 0.5f));
+        std::vector<unsigned int> pixels(static_cast<size_t>(w) * static_cast<size_t>(h), 0u);
+        const int left = (w - artW * kScale) / 2, top = (h - artH * kScale) / 2;
+        for (int y = 0; y < artH * kScale; y++)
+        {
+            std::copy_n(big.begin() + static_cast<ptrdiff_t>(y) * artW * kScale, artW * kScale,
+                        pixels.begin() + static_cast<ptrdiff_t>(top + y) * w + left);
+        }
+        gl.glGenTextures(1, &id);
+        UploadBindTexture(gl, id);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+        gl.glGenerateMipmap(GL_TEXTURE_2D);
+        SetSpriteTexParams(gl, true);
+#if defined(REG2_VK3D)
+        PortVkModels::RegisterTexture(id, &pixels[0], w, h, PortVkModels::kSpriteMips);
+#endif
+    }
+    sEmblems[{pKey, model}] = id;
+    return id;
+}
+
 // ---- the walk cycle: a rotation per joint, applied in the joint's own space ----------------
 
 static void MatIdentity(float m[16])
@@ -8457,6 +8639,16 @@ static const float kTwoHandCarry[2][6] = {
 static const float kTwoHandAim[2][6] = {
     {0.216f, 0.733f, 0.182f, 2.661f, -1.226f, 0.812f},
     {1.006f, -1.271f, 0.572f, 0.295f, 0.000f, 0.000f},
+};
+// A one-handed gun in both hands before the chest, as the game's sprites hold every gun (frames 37..52 and 139..142):
+// the right hand brings it to the middle without turning the barrel off its line, the left closes over the fist.
+static const float kPistolCarry[2][6] = {
+    {-0.363f, 0.322f, 0.354f, 0.926f, -0.438f, -0.351f},
+    {1.502f, -0.475f, 0.701f, 0.198f, 0.000f, -0.044f},
+};
+static const float kPistolAim[2][6] = {
+    {-0.481f, 0.368f, 0.507f, 1.040f, -0.075f, -0.357f},
+    {1.115f, -0.302f, 0.848f, 0.606f, 0.053f, -0.171f},
 };
 // Turn 803: the two-handed gun at rest (the player's, not aiming). Carried low in the right hand by the thigh —
 // the same arm pose as the one-handed rest hold (shoulder 0.12 rad forward, elbow 0.32, roll 0.14) — with the left
@@ -8590,14 +8782,91 @@ static float SkewStride(float leg)
 // expressions are the same ones, so the poses are unchanged.
 struct JointPoseValues
 {
+    bool pistol;
     bool left;
     float phase, legPhase, stride, swing, knee, armStride, armSwing, elbow;
+    float footPitch, toe, pelvisLift;
     float amp, run, weapon, attack, punch, recoil, smoke, idle;
     float armed, twoHanded, throwable, paired, gunAim, recoilClamped, pExt, pWind;
     float still, breathe, sway, look, fingerOpen;
     float rest, stance, lookYaw;
     float restSwing, runFold, aimSway, runLift;
 };
+
+// The legs' gait, from motion capture: 20 samples over a cycle that starts at the foot's heel strike, in degrees, a walk
+// and a run. The hips are the measured curve stretched: the game's walk covers the ground of a jog. The same numbers
+// as tools/models/pedpose.py GAIT, which draws the strips to judge a change on.
+enum GaitTrack
+{
+    kGaitHip,
+    kGaitKnee,
+    kGaitPitch,
+    kGaitToe
+};
+static const float kGait[4][2][20] = {
+    {{35, 33, 29, 23, 15, 8, -1, -8, -16, -22, -25, -23, -16, -2, 13, 25, 33, 38, 39, 37},
+     {40, 38, 34, 28, 20, 11, 2, -7, -12, -10, -2, 10, 24, 37, 48, 54, 55, 52, 47, 43}},  // hip: the thigh forward
+    {{5, 11, 16, 18, 16, 13, 10, 7, 6, 6, 10, 20, 36, 50, 58, 58, 49, 33, 16, 6},
+     {20, 30, 38, 38, 32, 25, 20, 20, 32, 52, 72, 88, 95, 92, 80, 62, 42, 26, 18, 17}},  // knee: the fold
+    {{22, 10, 1, 0, 0, 0, 0, -1, -4, -11, -22, -38, -54, -58, -50, -36, -20, -4, 10, 20},
+     {4, 0, 0, 0, -4, -14, -30, -48, -66, -74, -76, -72, -62, -50, -36, -22, -10, 0, 6, 7}},  // pitch: the sole against the road, toe up
+    {{0, 0, 0, 0, 0, 0, 0, 1, 4, 11, 22, 32, 28, 10, 0, 0, 0, 0, 0, 0},
+     {0, 0, 0, 0, 4, 14, 26, 32, 18, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},  // toe: bent up as the heel leaves the ground
+};
+// The leg in the model's own units (tools/models/peds.py): thigh, shin, the ankle over the sole, the heel behind it and
+// the ball of the foot in front.
+static const float kThighLen = 0.0895f, kShinLen = 0.0801f, kAnkleHeight = 0.0332f, kHeelZ = 0.018f, kBallZ = 0.030f;
+
+// One leg's curve in radians at `leg` (pi/2 is the heel strike), eased between its samples and from walk to run.
+static float Gait(GaitTrack track, float leg, float run)
+{
+    float c = (leg - 1.57079633f) / 6.28318531f;
+    c = (c - floorf(c)) * 20.0f;
+    const int i = static_cast<int>(c) % 20;
+    const float t = c - floorf(c);
+    float out[2];
+    for (int k = 0; k < 2; k++)
+    {
+        const float* pRow = kGait[track][k];
+        const float a = pRow[(i + 19) % 20], b = pRow[i], d = pRow[(i + 1) % 20], e = pRow[(i + 2) % 20];
+        out[k] = b + 0.5f * t * (d - a + t * (2.0f * a - 5.0f * b + 4.0f * d - e + t * (3.0f * (b - d) + e - a)));
+    }
+    return (out[0] + (out[1] - out[0]) * run) * 0.0174532925f;
+}
+
+// One leg's joints: the swing forward, the knee's fold, the sole's own pitch against the road and the toes' bend.
+struct LegPose
+{
+    float swing, knee, pitch, toe;
+};
+
+static LegPose LegPoseAt(float leg, float amp, float run, float stance, bool left)
+{
+    LegPose out;
+    out.swing = Gait(kGaitHip, leg, run) * amp + (left ? 0.10f : -0.14f) * stance;
+    // A knee is never locked: a standing body keeps a slight bend.
+    out.knee = 0.07f * (1.0f - amp) + Gait(kGaitKnee, leg, run) * amp + 0.11f * stance;
+    out.pitch = Gait(kGaitPitch, leg, run) * amp;
+    out.toe = Gait(kGaitToe, leg, run) * amp;
+    return out;
+}
+
+// What keeps the lower foot on the road: the pelvis over its rest height, with a run's two flights a cycle.
+static float PelvisHeight(float phase, float amp, float run, float stance)
+{
+    float reach = 0.0f;
+    for (int side = 0; side < 2; side++)
+    {
+        const LegPose leg = LegPoseAt(phase + (side ? 0.0f : 3.14159265f), amp, run, stance, side == 1);
+        const float sole = sinf(leg.pitch);
+        reach = fmaxf(reach, kThighLen * cosf(leg.swing) + kShinLen * cosf(leg.swing - leg.knee) +
+                                 kAnkleHeight * cosf(leg.pitch) + fmaxf(-kBallZ * sole, kHeelZ * sole));
+    }
+    float c = (phase - 1.57079633f) / 3.14159265f;
+    c -= floorf(c);
+    const float air = c > 0.76f ? 0.012f * run * amp * sinf(3.14159265f * (c - 0.76f) / 0.24f) : 0.0f;
+    return reach - (kThighLen + kShinLen + kAnkleHeight) + air;
+}
 
 static void PrepareJointPose(bool left, float phase, float amp, float run, float weapon, float attack, float punch,
                              float recoil, float smoke, float idle, float rest, float look, int weaponType,
@@ -8617,11 +8886,6 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     amp = amp < 0.0f ? 0.0f : (amp > 1.0f ? 1.0f : amp);
     v->amp = amp;
     v->run = run;
-    v->swing = (0.56f + 0.28f * run) * amp * v->stride;
-    // A knee is never locked: a standing body keeps a slight bend, and the walk folds it over that. Only folding
-    // made the supporting leg a straight stick that snapped at the hip.
-    v->knee = 0.07f + (0.92f + 0.34f * run) * amp * fmaxf(0.0f, sinf(legPhase + 1.42f)) +
-              0.17f * amp * fmaxf(0.0f, sinf(legPhase + 0.62f));
     // The arm swings against its own side's leg, but a shade late: a real arm follows the leg instead of being
     // welded to it, and that small lag is most of what separates a body that walks from a puppet that ticks.
     v->armStride = -SkewStride(legPhase - 0.16f);
@@ -8635,7 +8899,9 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     // where both arms take the one-handed gun's pose, the left one mirrored about the body's own centre line.
     // `attack` is the game's bAttacking (aiming / firing), `recoil` the shot's kick, `punch` the game's Punching_4
     // frame progress (0..1, negative when the body is not punching).
-    v->twoHanded = (weapon > 1.5f && weapon < 2.5f) ? 1.0f : 0.0f;
+    // The one-handed guns take both hands too; the baton (weapon_type 7) does not.
+    v->pistol = weapon > 0.5f && weapon < 1.5f && weaponType != 7;
+    v->twoHanded = (weapon > 1.5f && weapon < 2.5f) || v->pistol ? 1.0f : 0.0f;
     v->throwable = (weapon > 2.5f && weapon < 3.5f) ? 1.0f : 0.0f;
     v->paired = weapon > 3.5f ? 1.0f : 0.0f;
     // How far the gun is up on its target (0 carried, 1 aimed): the body squares on the target as it comes up.
@@ -8648,8 +8914,12 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     // the knees softened. It fades out with the stride: a running body has no time to plant its feet.
     const float stance = v->gunAim * (1.0f - 0.55f * amp);
     v->stance = stance;
-    v->swing += (left ? 0.10f : -0.14f) * stance;
-    v->knee += 0.11f * stance;
+    const LegPose legs = LegPoseAt(legPhase, amp, run, stance, left);
+    v->swing = legs.swing;
+    v->knee = legs.knee;
+    v->footPitch = legs.pitch;
+    v->toe = legs.toe;
+    v->pelvisLift = PelvisHeight(phase, amp, run, stance);
     v->recoilClamped = recoil < 0.0f ? 0.0f : (recoil > 1.4f ? 1.4f : recoil);
     v->pExt = 0.0f;
     v->pWind = 0.0f;
@@ -8756,10 +9026,12 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     // two-handed hold's own angles blended carry -> aim, or down to the rest hold when that is in effect: the
     // weapon arm's {twist, roll, lean, elbow, wrist, wrist_yaw} for one arm.
     const float restHold = rest * (1.0f - attack);
+    const auto& carryHold = pv.pistol ? kPistolCarry : kTwoHandCarry;
+    const auto& aimHold = pv.pistol ? kPistolAim : kTwoHandAim;
     const auto twoHand = [&](int arm, int k)
     {
-        return kTwoHandCarry[arm][k] + (kTwoHandAim[arm][k] - kTwoHandCarry[arm][k]) * attack +
-               (kTwoHandRest[arm][k] - kTwoHandCarry[arm][k]) * restHold;
+        return carryHold[arm][k] + (aimHold[arm][k] - carryHold[arm][k]) * attack +
+               (kTwoHandRest[arm][k] - carryHold[arm][k]) * restHold;
     };
     // Turn 803: the walking arm's own swing (the one a free arm makes), and the weapon's share of it at rest; and the
     // give of an aimed gun with the step (small: the stride's bob is otherwise taken out of the aim).
@@ -8807,21 +9079,18 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     }
     if (strstr(pName, "Foot"))
     {
-        // The shin has already turned the foot by swing - knee; taking most of that back keeps the sole on the road.
-        // The rest is the roll of the foot itself: the toe comes up at the heel strike and lies flat through the
-        // stance.
-        const float heel = 0.20f * amp * fmaxf(0.0f, sinf(legPhase - 0.35f));
-        MatRotationX(-(swing - knee) * 0.85f + heel, out);
+        // The ankle takes the leg's own angle out and puts the sole's pitch in: a planted foot lies flat.
+        MatRotationX(fmaxf(-0.75f, fminf(0.60f, pv.footPitch - (swing - knee))), out);
         return;
     }
     if (strstr(pName, "Toe"))
     {
-        MatRotationX(0.34f * amp * fmaxf(0.0f, sinf(legPhase - 2.95f)), out);
+        MatRotationX(pv.toe, out);
         return;
     }
     if (strstr(pName, "UpperArm"))
     {
-        const float away = 0.085f * (0.55f + 0.45f * amp) + 0.07f * run;
+        const float away = 0.085f * (0.55f + 0.45f * amp) + 0.03f * run;
         const float bob = 0.05f * amp * sinf(legPhase + 3.14159265f);
         // Smoking (Char_B4_state::Smoking_35, the game's own frames 53+4..7): the right hand comes up to the mouth
         // and stays there for the drag, the other arm hangs as it does at rest. The unarmed idle only: with a gun
@@ -8948,15 +9217,15 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         }
         if (weapon > 0.0f && throwable < 0.5f)
         {
-            // The gun and both arms ride on the chest, and the chest leans into a run (Pelvis 0.05 + Spine 0.06 +
-            // Spine2 0.02*amp + 0.06 + Spine3 0.02*amp + 0.07 + Chest 0.05*amp + 0.21 = 0.09*amp + 0.45*run) and
+            // The gun and both arms ride on the chest, and the chest leans into a run (Pelvis 0.04 + Spine 0.03 +
+            // Spine2 0.02*amp + 0.03 + Spine3 0.02*amp + 0.04 + Chest 0.05*amp + 0.11 = 0.09*amp + 0.25*run) and
             // into the aim (0.05 + 0.06) — the shoulders take that lean back out, plus a small sway of the gun with
             // the steps. Both shoulders lie on the same x axis (same y and z), so the rotation is rigid for the
             // whole assembly and the two hands stay on the weapon.
             // Turn 979: the carry's sway grows with the run (both shoulder joints turn together, so the two hands
             // stay on the gun) — the carried gun gave nothing with the steps and read as frozen on a running body.
             MatTwistAndRoll(0.0f, 0.0f,
-                            0.09f * amp + 0.45f * run + 0.11f * attack +
+                            0.09f * amp + 0.25f * run + 0.11f * attack +
                                 (0.03f * amp + 0.055f * run * amp) * sinf(legPhase + 3.14159265f) *
                                     (1.0f - 0.6f * gunAim),
                             out);
@@ -8981,7 +9250,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                 float fold = twoHand(arm, 3) + (left ? 0.0f : 0.10f * recoilClamped);
                 if (left && restHold > 0.001f)
                 {
-                    const float freeFold = 0.16f + 0.20f * amp + elbow + 0.55f * run + 0.10f * attack;
+                    const float freeFold = 0.16f + 0.20f * amp + elbow + 0.80f * run + 0.10f * attack;
                     fold = freeFold + (fold - freeFold) * (1.0f - restHold);
                 }
                 else if (!left)
@@ -8996,7 +9265,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             }
             if (left && paired < 0.5f)
             {
-                MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run + 0.10f * attack, out);
+                MatRotationX(0.16f + 0.20f * amp + elbow + 0.80f * run + 0.10f * attack, out);
                 return;
             }
             // The pistol's aim: 0.45 rad of elbow on top of the 0.62 carry (0.66 pointed the barrel 15-20 degrees up
@@ -9019,7 +9288,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                     MatRotationX(0.70f + 0.15f * pExt, out);
                     return;
                 }
-                MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run, out);
+                MatRotationX(0.16f + 0.20f * amp + elbow + 0.80f * run, out);
                 return;
             }
             if (punch >= 0.0f)
@@ -9048,7 +9317,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             return;
         }
         // Bent up on a run, where a straight arm flailing at the hip reads as a walk.
-        MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run + 0.03f * still * breathe, out);
+        MatRotationX(0.16f + 0.20f * amp + elbow + 0.80f * run + 0.03f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
@@ -9148,8 +9417,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         // the whole body drifts over the foot that is carrying it: the old roll was a quarter cycle out and hiked
         // the hip at the heel strike instead of letting it fall in the swing.
         MatTwistAndRoll(yaw, -0.055f * amp * cosf(phase) + 0.014f * still * sway,
-                        -0.05f * run + 0.015f * recoilClamped, out);
-        out[13] -= 0.0075f * amp * (1.0f - cosf(2.0f * phase)) * (1.0f + 0.5f * run) + 0.005f * stance;
+                        -0.04f * run + 0.015f * recoilClamped, out);
+        out[13] += pv.pelvisLift;
         out[12] += -0.0042f * amp * cosf(phase) + 0.0016f * still * sway;
         return;
     }
@@ -9164,7 +9433,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             yaw += throwable > 0.5f ? (0.06f * pWind - 0.05f * (1.0f - pWind)) : -0.05f * pExt;
         }
         MatTwistAndRoll(yaw, 0.04f * amp * cosf(phase) + 0.006f * still * sway,
-                        -(0.02f * amp + 0.07f * run) + 0.004f * still * breathe, out);
+                        -(0.02f * amp + 0.04f * run) + 0.004f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Spine2"))
@@ -9175,7 +9444,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             yaw += throwable > 0.5f ? (0.05f * pWind - 0.04f * (1.0f - pWind)) : -0.05f * pExt;
         }
         MatTwistAndRoll(yaw, 0.04f * amp * cosf(phase) + 0.008f * still * sway,
-                        -(0.02f * amp + 0.06f * run) + 0.02f * recoilClamped + 0.005f * still * breathe, out);
+                        -(0.02f * amp + 0.03f * run) + 0.02f * recoilClamped + 0.005f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Spine"))
@@ -9193,16 +9462,16 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             }
         }
         // The waist takes the pelvis' twist back out, so the chest turns less than the hips do, and it adds to the
-        // forward lean of a run (pelvis 0.05 + spine 0.06 + Spine2 0.06 + Spine3 0.07 + chest 0.21 is about 19
+        // forward lean of a run (pelvis 0.04 + spine 0.03 + Spine2 0.03 + Spine3 0.04 + chest 0.11 is about 14
         // degrees over the legs, which is what running looks like from the side).
         MatTwistAndRoll(yaw, 0.07f * amp * cosf(phase) + 0.008f * still * sway,
-                        -0.06f * run + 0.02f * recoilClamped + 0.006f * still * breathe, out);
+                        -0.03f * run + 0.02f * recoilClamped + 0.006f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Chest"))
     {
         float yaw = -0.10f * amp * stride * (1.0f - 0.6f * armed);
-        float lean = -(0.05f * amp + 0.21f * run + 0.05f * attack);
+        float lean = -(0.05f * amp + 0.11f * run + 0.05f * attack);
         if (weapon > 0.0f && throwable < 0.5f)
         {
             // Aiming squares the shoulders on the target; a long gun turns the body slightly into the stock, and
@@ -9245,7 +9514,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         }
         // Turn 800: the head's look is shared out over the two neck joints and the head itself (0.20 / 0.30 / 0.50).
         MatTwistAndRoll(yaw + 0.030f * still * look + 0.20f * lookYaw, 0.015f * amp * cosf(phase),
-                        0.015f * amp + 0.004f * still * breathe + 0.10f * run + 0.02f * attack, out);
+                        0.015f * amp + 0.004f * still * breathe + 0.05f * run + 0.02f * attack, out);
         return;
     }
     if (strstr(pName, "Neck"))
@@ -9257,7 +9526,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         }
         // The neck takes a part of the chest's motion back, which keeps the head steady while the body moves under it.
         MatTwistAndRoll(yaw + 0.045f * still * look + 0.30f * lookYaw, 0.03f * amp * cosf(phase),
-                        0.03f * amp - 0.006f * still * breathe + 0.20f * run + 0.03f * attack, out);
+                        0.03f * amp - 0.006f * still * breathe + 0.10f * run + 0.03f * attack, out);
         return;
     }
     if (strstr(pName, "Head"))
@@ -9270,7 +9539,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         // A smoker dips his head a little towards the cigarette.
         MatTwistAndRoll(yaw + 0.050f * still * look + 0.50f * lookYaw, 0.05f * amp * cosf(phase) + 0.018f * still * sway,
                         0.02f * amp * (1.0f - cosf(2.0f * phase)) - 0.12f * smoke - 0.012f * still * breathe +
-                            0.10f * run + 0.01f * attack,
+                            0.07f * run + 0.01f * attack,
                         out);
         return;
     }
@@ -9294,317 +9563,28 @@ static void JointAnim(const char* pName, const JointPoseValues& resting, const J
     MatBlend(out, fightPose, guard, out);
 }
 
-// How a body lies once it has gone down, from the game's own lying sprites (Char::UpdateAnimState writes
-// baseId + 72 / 80 / 156 / 157: lying on the floor, lying pose 14, 19 and 20). In all four the arms are spread
-// beside the body with the elbows out and the legs trail. `pose` 1 is the twisted pair (19, 20): one leg drawn up
-// and the arm on that side across the body. `t` runs 0..1 over the fall, so the limbs go limp while the body tips
-// instead of appearing folded.
-//
-// `dir` is the side the body ends on (Instance::mProneDir: 0 face down, 1 on its back) and the limbs depend on it:
-// the renderer tips the whole posed body over with uProne, so a rotation towards the model's front is DOWN when
-// face down and UP on the back. One shared pose sent a face-down body's arms and legs through the pavement and
-// left a body on its back with its arms waving 5 cm above the road; the angles below were read off the posed mesh
-// against the ground plane (arms, hands and feet within ~1 cm of it in all four lying poses).
-static void ProneAnim(const char* pName, float t, int pose, int dir, float out[16])
-{
-    MatIdentity(out);
-    const float k = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-    if (k <= 0.0f)
-    {
-        return;
-    }
-    const bool left = strstr(pName, ".L") != NULL;
-    const float twist = pose ? 1.0f : 0.0f;
-    const bool back = dir != 0;
-    // A rotation towards the model's front (negative Z), read in the ground's frame.
-    const float front = back ? 1.0f : -1.0f;
-    // The collapse itself: a body going down does not hinge at the ankles like a plank (uProne is that hinge). Half
-    // way through the fall the knees give way and the pelvis sinks, the torso folds and the arms come down towards
-    // the ground, so the body crumples instead of topple. The buckle peaks mid-fall and is zero at both ends — the
-    // standing body and the lying pose the sprite draws are unchanged, only the way the body gets there.
-    const float buckle = sinf(3.14159265f * k);
-    if (strstr(pName, "Hip"))
-    {
-        // Sideways splay only: the hips lie flat on the ground in every lying pose. The buckle's knee fold swings
-        // the thigh forward from the hip.
-        MatTwistAndRoll(0.0f, (left ? -0.08f : 0.08f) * k, 0.52f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Thigh"))
-    {
-        const float roll = (left ? -0.16f : 0.16f) * k;
-        // The drawn-up leg of the twisted pose: the knee comes up on the back, and on the stomach the thigh stays
-        // down while the shin folds up (the Calf branch).
-        const float bend = (left ? (back ? 0.42f : 0.15f) : 0.0f) * twist * k + 0.24f * buckle;
-        MatTwistAndRoll(0.0f, roll, bend, out);
-        return;
-    }
-    if (strstr(pName, "Calf"))
-    {
-        float knee;
-        if (twist > 0.5f && left)
-        {
-            knee = (back ? 1.20f : 0.80f) * k;
-        }
-        else if (twist > 0.5f)
-        {
-            knee = (back ? 0.20f : 0.15f) * k;
-        }
-        else
-        {
-            knee = (back ? 0.35f : 0.15f) * k;
-        }
-        MatRotationX(-(knee + 0.95f * buckle), out);
-        return;
-    }
-    if (strstr(pName, "Foot"))
-    {
-        MatRotationX((left ? 0.16f : 0.22f) * k * front - 0.18f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "UpperArm"))
-    {
-        // The sprawl is sideways — the roll about the body's own front-back axis, which uProne keeps in the ground
-        // plane — plus a lean towards the ground so the arm comes down from the middle of the body's thickness to
-        // the pavement. The lean's sign is the ground's: front down when face down, front up on the back.
-        float roll = left ? 1.05f : -1.05f;
-        float lean = back ? -0.42f : 0.22f;
-        if (twist > 0.5f)
-        {
-            if (left)
-            {
-                // The left arm is thrown out beside the head.
-                roll = 1.50f;
-                lean = back ? -0.45f : -0.08f;
-            }
-            else
-            {
-                // The right arm folds in across the chest.
-                roll = 0.45f;
-                lean = back ? -0.45f : 0.05f;
-            }
-        }
-        MatTwistAndRoll(0.0f, roll * k, lean * k + 0.42f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Shoulder"))
-    {
-        MatTwistAndRoll(0.0f, 0.0f, 0.10f * k * front, out);
-        return;
-    }
-    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
-    {
-        // A lying body's fingers are slack: half open (ProneAnim adds to the JointPose pose, whose `fingerOpen`
-        // already opened a bare hand; this lifts a shut one a little).
-        MatRotationZ(left ? 0.30f * k : -0.30f * k, out);
-        return;
-    }
-    if (strstr(pName, "Thumb"))
-    {
-        MatRotationX((strstr(pName, "2.") ? 0.15f : 0.25f) * k, out);
-        return;
-    }
-    if (strstr(pName, "ForeArm"))
-    {
-        // A small elbow bend both ways: the forearm rests on the ground instead of folding into it or waving over it.
-        MatRotationX((back ? 0.12f : 0.14f) * k + 0.55f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Hand"))
-    {
-        MatRotationX(0.15f * k * front, out);
-        return;
-    }
-    if (strstr(pName, "Spine3"))
-    {
-        MatTwistAndRoll(0.04f * twist * k, 0.0f, 0.03f * k - 0.07f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Spine2"))
-    {
-        MatTwistAndRoll(0.06f * twist * k, 0.0f, 0.05f * k - 0.09f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Chest"))
-    {
-        MatTwistAndRoll(0.12f * twist * k, 0.0f, 0.06f * k - 0.13f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Neck2"))
-    {
-        MatTwistAndRoll(-0.08f * k, 0.0f, -0.06f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Neck"))
-    {
-        MatTwistAndRoll(-0.20f * k, 0.0f, -0.10f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Head"))
-    {
-        // The head lies on its side: turned about the body's long axis (roll), with the chin dropped.
-        MatTwistAndRoll(-0.25f * k, 0.35f * k, 0.10f * k * front - 0.12f * buckle, out);
-        return;
-    }
-    if (strstr(pName, "Pelvis"))
-    {
-        MatTwistAndRoll(0.0f, 0.06f * twist * k, 0.0f, out);
-        // The pelvis sinks with the buckled knees (bone-local Y is the body's up axis; 7.5 cm at the middle).
-        out[13] -= 0.075f * buckle;
-        return;
-    }
-    return;
-}
-
-// A body falling through the air: the game's own Normal_Fall_11 / Lethal_Fall_12 (the sprite's frames 81..97, the
-// spread-eagled flail of a pedestrian who walked off a ledge or was blown off one). He is not lying down yet — the
-// game drops the sprite's z frame by frame until it lands — so unlike ProneAnim this pose is for a body still on
-// its feet in the air: the back arches, the arms spread wide and windmill, the legs kick alternately. `t` runs 0..1
-// through the seventeen frames (one a frame), a cycle and a half of flailing over them. The pose replaces the walk
-// outright, the way JumpAnim does.
-static void AirFallAnim(const char* pName, float t, float out[16])
-{
-    MatIdentity(out);
-    const bool left = strstr(pName, ".L") != NULL;
-    const float clamped = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-    const float cyc = clamped * 2.0f * 3.14159265f * 1.5f;   // a cycle and a half over the game's seventeen frames
-    const float phi = left ? cyc : cyc + 3.14159265f;        // the other side is half a cycle behind
-    const float arch = 0.06f * sinf(cyc);
-    if (strstr(pName, "Pelvis"))
-    {
-        MatTwistAndRoll(0.0f, arch, 0.14f + arch, out);
-        return;
-    }
-    if (strstr(pName, "Spine3"))
-    {
-        MatTwistAndRoll(0.03f * sinf(phi), 0.0f, 0.05f, out);
-        return;
-    }
-    if (strstr(pName, "Spine2"))
-    {
-        MatTwistAndRoll(0.04f * sinf(phi), 0.0f, 0.05f, out);
-        return;
-    }
-    if (strstr(pName, "Spine"))
-    {
-        MatTwistAndRoll(0.04f * sinf(phi), 0.0f, 0.04f, out);
-        return;
-    }
-    if (strstr(pName, "Chest"))
-    {
-        MatTwistAndRoll(0.05f * sinf(phi), 0.0f, 0.06f, out);
-        return;
-    }
-    if (strstr(pName, "Neck2"))
-    {
-        MatTwistAndRoll(0.0f, 0.0f, -0.04f, out);
-        return;
-    }
-    if (strstr(pName, "Neck"))
-    {
-        MatTwistAndRoll(0.0f, 0.0f, -0.06f, out);
-        return;
-    }
-    if (strstr(pName, "Head"))
-    {
-        MatTwistAndRoll(0.10f * sinf(cyc), 0.06f * sinf(cyc), 0.10f, out);
-        return;
-    }
-    if (strstr(pName, "Shoulder"))
-    {
-        MatTwistAndRoll(0.0f, 0.0f, 0.10f, out);
-        return;
-    }
-    if (strstr(pName, "UpperArm"))
-    {
-        // Wide out to the side (1.24 rad is 71 degrees — the spread of the sprite) and circling: the arm comes up
-        // over the head and back down to the hip.
-        const float roll = (left ? 1.24f : -1.24f) + (left ? 0.22f : -0.22f) * sinf(phi);
-        const float lean = 0.08f + 0.30f * cosf(phi);
-        MatTwistAndRoll(0.0f, roll, lean, out);
-        return;
-    }
-    if (strstr(pName, "ForeArm"))
-    {
-        MatRotationX(0.55f + 0.40f * sinf(phi + 1.0f), out);
-        return;
-    }
-    if (strstr(pName, "Hand"))
-    {
-        MatRotationX(0.12f * sinf(phi + 0.4f), out);
-        return;
-    }
-    if (strstr(pName, "Hip"))
-    {
-        MatTwistAndRoll(0.0f, left ? 0.24f : -0.24f, 0.30f * sinf(phi), out);
-        return;
-    }
-    if (strstr(pName, "Thigh"))
-    {
-        MatTwistAndRoll(0.0f, left ? 0.10f : -0.10f, 0.14f * sinf(phi), out);
-        return;
-    }
-    if (strstr(pName, "Calf"))
-    {
-        MatRotationX(-(0.30f + 0.42f * fmaxf(0.0f, sinf(phi + 1.2f))), out);
-        return;
-    }
-    if (strstr(pName, "Foot"))
-    {
-        MatRotationX(-0.34f, out);
-        return;
-    }
-    if (strstr(pName, "Toe"))
-    {
-        MatRotationX(0.10f, out);
-        return;
-    }
-    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
-    {
-        // The hands are open and clawing at the air (the spread JumpAnim gives them, a little wider).
-        const bool distal = strstr(pName, "2.") != NULL;
-        const float angle = distal ? 1.75f * 0.95f : 1.35f * 0.88f;
-        MatRotationZ(left ? angle : -angle, out);
-        return;
-    }
-    if (strstr(pName, "Thumb"))
-    {
-        const bool distal = strstr(pName, "2.") != NULL;
-        MatRotationX(0.5f * (distal ? 0.25f : 0.35f), out);
-        return;
-    }
-    return;
-}
-
-// The jump, and the vault over a vehicle. JumpAnim is the pose itself (the full tuck); how far the body is through
-// the game's own jump (Char::DoJump sets Char_Anim_state::Jumping_5: frames 0..8, the z rising 0.05 a frame to +0.25
-// at the hang and dropping back on the landing frames) is the weight BuildBones mixes it into the walk with —
-// sin(pi*t) over the game's frames, so the body leaves and meets whatever the legs were doing instead of cutting to
-// a rest pose for the air. `vault` is the weight of the over-the-vehicle jump (0 the plain jump .. 1 the vault);
-// frame3d eases both the frame progress and the vault weight over real time, so the pose never steps and the vault
-// is not cut in when the collision starts.
+// The vault over a vehicle (the plain jump is the clip kJump). How far the body is through the game's own jump
+// (Char_Anim_state::Jumping_5, frames 0..8) is the weight BuildBones mixes it in with, sin(pi*t) times the vault's own
+// weight; frame3d eases both over real time, so the vault is not cut in when the collision starts.
 //
 // Turn 895: the body is lifted and tucked. The game's z arc puts the body 0.25 above the road at the hang (a vault
 // holds frame 5 for as long as the body is over the car, `mForceTopLayer` + `ResolveZOrder`, and only the draw
 // layer moves, not the position), and a car is 0.31-0.37 tall in the street models: a body standing at its origin
-// went through the car. The pose raises the pelvis (0.160 of the 0.42 body on a vault, 0.060 on a plain jump) and
+// went through the car. The pose raises the pelvis (0.160 of the 0.42 body) and
 // tucks the knees, so the lowest point of the body is 0.19 above its origin at the vault's hang — 0.44 over the
 // road, clear of a 0.37 car. The vault leans the torso forward over the bonnet (0.60 rad at the pelvis and 1.02 rad
 // through the spine), the head counter-rotates to look ahead, and the left arm reaches down while the right swings
-// out for balance; the plain jump is a smaller tuck with both arms forward.
+// out for balance.
 //
 // The signs: the torso points up (+Y) and the model's front is -Z, so a positive X rotation tilts an upright chain
 // backwards and a hanging limb forwards — the spine leans forward with a negative angle, the thighs and arms swing
 // forward with a positive one (the same convention as JointPose's walk).
-static void JumpAnim(const char* pName, float vault, float out[16])
+static void VaultAnim(const char* pName, float out[16])
 {
     MatIdentity(out);
     const bool left = strstr(pName, ".L") != NULL;
-    const float v = vault < 0.0f ? 0.0f : (vault > 1.0f ? 1.0f : vault);
-    // The plain jump's numbers and the vault's, side by side, mixed by the vault weight.
-    const auto mix = [v](float plain, float over) { return plain + (over - plain) * v; };
-    const float hipFwd = mix(1.30f, left ? 2.10f : 1.60f);
-    const float hipRoll = mix(left ? -0.07f : 0.07f, left ? -0.60f : -0.32f);
+    const float hipFwd = left ? 2.10f : 1.60f;
+    const float hipRoll = left ? -0.60f : -0.32f;
     if (strstr(pName, "Hip"))
     {
         // The legs fold at the hip and the knee: the hip bone takes the larger part of the swing (the walk's split).
@@ -9618,14 +9598,14 @@ static void JumpAnim(const char* pName, float vault, float out[16])
     }
     if (strstr(pName, "Calf"))
     {
-        const float fold = mix(1.50f, left ? 2.00f : 1.70f);
+        const float fold = left ? 2.00f : 1.70f;
         MatRotationX(-(0.15f + fold), out);
         return;
     }
     if (strstr(pName, "Foot"))
     {
         // Toes pointed down in the air.
-        MatRotationX(-mix(0.35f, 0.45f), out);
+        MatRotationX(-0.45f, out);
         return;
     }
     if (strstr(pName, "Toe"))
@@ -9635,8 +9615,8 @@ static void JumpAnim(const char* pName, float vault, float out[16])
     }
     if (strstr(pName, "UpperArm"))
     {
-        const float lean = mix(0.75f, left ? 1.35f : 0.20f);
-        const float roll = mix(left ? 0.40f : -0.40f, left ? -0.50f : -0.90f);
+        const float lean = left ? 1.35f : 0.20f;
+        const float roll = left ? -0.50f : -0.90f;
         MatTwistAndRoll(0.0f, roll, lean, out);
         return;
     }
@@ -9662,289 +9642,230 @@ static void JumpAnim(const char* pName, float vault, float out[16])
     }
     if (strstr(pName, "ForeArm"))
     {
-        MatRotationX(mix(0.55f, left ? 0.15f : 0.85f), out);
+        MatRotationX((left ? 0.15f : 0.85f), out);
         return;
     }
     if (strstr(pName, "Hand"))
     {
-        MatRotationX(mix(0.15f, left ? 0.55f : -0.20f), out);
+        MatRotationX((left ? 0.55f : -0.20f), out);
         return;
     }
     if (strstr(pName, "Pelvis"))
     {
         // The lift is what keeps the body off the car: the translation is in the model's own units (0.422 tall).
-        MatTwistAndRoll(0.0f, mix(0.0f, -0.16f), mix(-0.12f, -0.60f), out);
-        out[13] += mix(0.060f, 0.160f);
+        MatTwistAndRoll(0.0f, -0.16f, -0.60f, out);
+        out[13] += 0.160f;
         return;
     }
     if (strstr(pName, "Spine2"))
     {
         // The back curls through two joints, as it does in the walk, instead of bending twice at the waist.
-        MatTwistAndRoll(0.0f, 0.0f, -mix(0.03f, 0.08f), out);
+        MatTwistAndRoll(0.0f, 0.0f, -0.08f, out);
         return;
     }
     if (strstr(pName, "Spine3"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -mix(0.03f, 0.08f), out);
+        MatTwistAndRoll(0.0f, 0.0f, -0.08f, out);
         return;
     }
     if (strstr(pName, "Spine"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -mix(0.04f, 0.10f), out);
+        MatTwistAndRoll(0.0f, 0.0f, -0.10f, out);
         return;
     }
     if (strstr(pName, "Chest"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -mix(0.07f, 0.16f), out);
+        MatTwistAndRoll(0.0f, 0.0f, -0.16f, out);
         return;
     }
     if (strstr(pName, "Neck2"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, mix(0.05f, 0.18f), out);
+        MatTwistAndRoll(0.0f, 0.0f, 0.18f, out);
         return;
     }
     if (strstr(pName, "Neck"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, mix(0.06f, 0.20f), out);
+        MatTwistAndRoll(0.0f, 0.0f, 0.20f, out);
         return;
     }
     if (strstr(pName, "Head"))
     {
         // The head comes back up so he looks where he is going, not at the road over the bonnet.
-        MatTwistAndRoll(0.0f, 0.0f, mix(0.12f, 0.35f), out);
+        MatTwistAndRoll(0.0f, 0.0f, 0.35f, out);
         return;
     }
     return;
 }
 
 
-// The skinning palette: pose(joint) * inverseBind, the pose built from the rest transforms stored with the model.
-// The poses the game's own animation states play that the walk cannot carry: getting into a car or dragging its
-// driver out (Char_Anim_state Entering_Car_6 / Exiting_Car_7 / Getting_pulled_out_of_car_8 / Carjacking_9, frames
-// 0..7) and being electrocuted (Electrocuted_17). `climb` picks which of the three car poses, `t` how far through
-// its frames, and `shock` how far the body is locked by the current, which shakes on `clock`. Like ProneAnim it
-// returns a local-space animation matrix the caller multiplies into the joint's own animation.
-static void CarPoseAnim(const char* pName, int climb, float t, float shock, float clock, float out[16])
+// The action clips (ped_clips.hpp): the game's own sprite frames as poses of the rig, solved by tools/models/pedclips.py
+// from where each frame has the head, the hands and the feet. A key is a row of PedClips::kFields angles; the back and
+// the neck share theirs out over their joints and the leg's swing is split between the hip and the thigh.
+enum ClipField
 {
-    MatIdentity(out);
-    if (climb <= 0 && shock <= 0.01f)
+    kClipPelvis = 0,
+    kClipYaw = 3,
+    kClipSpine = 6,
+    kClipNeck = 9,
+    kClipArmL = 12,
+    kClipArmR = 16,
+    kClipLegL = 20,
+    kClipLegR = 25
+};
+
+static void ClipKey(int clip, int key, bool mirror, float out[PedClips::kFields])
+{
+    const int count = PedClips::kRange[clip][1];
+    const int row = PedClips::kRange[clip][0] + (key < 0 ? 0 : (key >= count ? count - 1 : key));
+    memcpy(out, PedClips::kKeys[row], sizeof(float) * PedClips::kFields);
+    if (!mirror)
     {
         return;
     }
+    for (int i = 0; i < 4; i++)
+    {
+        std::swap(out[kClipArmL + i], out[kClipArmR + i]);
+    }
+    for (int i = 0; i < 5; i++)
+    {
+        std::swap(out[kClipLegL + i], out[kClipLegR + i]);
+    }
+    // The sideways move, every twist and every roll change their sign.
+    static const int kSigned[] = {0, 3, 4, 6, 7, 9, 10, 12, 13, 16, 17, 20, 21, 25, 26};
+    for (int i : kSigned)
+    {
+        out[i] = -out[i];
+    }
+}
+
+// One joint of a key; false for the joints a clip leaves to the body (the fingers).
+static bool ClipJoint(const char* pName, const float* v, float out[16])
+{
     const bool left = strstr(pName, ".L") != NULL;
-    if (shock > 0.01f)
+    const float* pArm = v + (left ? kClipArmL : kClipArmR);
+    const float* pLeg = v + (left ? kClipLegL : kClipLegR);
+    static const struct
     {
-        // The body locks: legs straight and together, arms pinned to the sides with the hands curled in, the head
-        // tipped back, and the whole pose quivering — the jitter runs through every joint on the same fast clock so
-        // the frame reads as one body shaking and not as a dance.
-        const float s = shock;
-        const float j1 = sinf(clock * 39.0f) * 0.07f * s;
-        const float j2 = sinf(clock * 33.0f + 1.1f) * 0.06f * s;
-        if (strstr(pName, "Hip"))
-        {
-            MatTwistAndRoll(j1, (left ? -0.02f : 0.02f) * s, -0.06f * s + j2, out);
-            return;
-        }
-        if (strstr(pName, "Thigh"))
-        {
-            MatTwistAndRoll(0.0f, (left ? -0.03f : 0.03f) * s, 0.05f * s + j2 * 0.6f, out);
-            return;
-        }
-        if (strstr(pName, "Calf"))
-        {
-            MatRotationX(-0.05f * s - 0.03f * s * (j1 / 0.07f), out);
-            return;
-        }
-        if (strstr(pName, "UpperArm"))
-        {
-            // Arms clamped to the ribs, elbows out: the current pulls them back against the body.
-            MatTwistAndRoll(0.0f, (left ? -0.16f : 0.16f) * s, -0.18f * s + j1, out);
-            return;
-        }
-        if (strstr(pName, "ForeArm"))
-        {
-            MatRotationX(0.45f * s + j2, out);
-            return;
-        }
-        if (strstr(pName, "Hand"))
-        {
-            MatRotationX(0.30f * s, out);
-            return;
-        }
-        if (strstr(pName, "Spine"))
-        {
-            // The back arches and the frame shakes side to side.
-            MatTwistAndRoll(j1 * 0.8f, j2 * 0.5f, 0.05f * s, out);
-            return;
-        }
-        if (strstr(pName, "Chest"))
-        {
-            MatTwistAndRoll(j1 * 0.6f, j2 * 0.4f, 0.08f * s, out);
-            return;
-        }
-        if (strstr(pName, "Neck") || strstr(pName, "Head"))
-        {
-            MatTwistAndRoll(-j1, 0.0f, 0.14f * s, out);
-            return;
-        }
-        return;
-    }
-    // The car poses run over the sprite's eight frames: `t` 0 the standing body at the door, 1 folded into the seat.
-    const float k = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-    if (climb == 2)
+        const char* mName;
+        int mField;
+        float mShare;
+    } kChain[] = {{"Spine3", kClipSpine, 0.25f}, {"Spine2", kClipSpine, 0.20f}, {"Spine", kClipSpine, 0.20f},
+                  {"Chest", kClipSpine, 0.35f},  {"Neck2", kClipNeck, 0.20f},   {"Neck", kClipNeck, 0.30f},
+                  {"Head", kClipNeck, 0.50f}};
+    for (const auto& link : kChain)
     {
-        // Getting out is the same climb backwards, with the body rising onto its feet at the door.
-        const float in = 1.0f - k;
-        if (strstr(pName, "Pelvis"))
+        if (strstr(pName, link.mName))
         {
-            MatTwistAndRoll(0.0f, 0.0f, -0.42f * in, out);
-            out[13] -= 0.14f * in;
-            return;
+            const float* a = v + link.mField;
+            MatTwistAndRoll(a[0] * link.mShare, a[1] * link.mShare, a[2] * link.mShare, out);
+            return true;
         }
-        if (strstr(pName, "Hip"))
-        {
-            MatTwistAndRoll(0.0f, left ? -0.10f * in : 0.10f * in, (left ? 0.30f : 0.62f) * in, out);
-            return;
-        }
-        if (strstr(pName, "Thigh"))
-        {
-            MatTwistAndRoll(0.0f, left ? -0.06f * in : 0.06f * in, (left ? 0.14f : 0.26f) * in, out);
-            return;
-        }
-        if (strstr(pName, "Calf"))
-        {
-            MatRotationX(-(left ? 0.55f : 0.95f) * in, out);
-            return;
-        }
-        if (strstr(pName, "UpperArm"))
-        {
-            MatTwistAndRoll(0.0f, (left ? -0.12f : 0.12f) * in, (left ? 0.95f : 0.80f) * in, out);
-            return;
-        }
-        if (strstr(pName, "ForeArm"))
-        {
-            MatRotationX(0.75f * in, out);
-            return;
-        }
-        if (strstr(pName, "Spine"))
-        {
-            MatTwistAndRoll(0.0f, 0.0f, -0.10f * in, out);
-            return;
-        }
-        if (strstr(pName, "Chest"))
-        {
-            MatTwistAndRoll(0.0f, 0.0f, -0.12f * in, out);
-            return;
-        }
-        return;
     }
-    if (climb == 3)
-    {
-        // Pulled out through the window (Getting_pulled_out_of_car_8): upright, hauled backwards off his feet with
-        // both arms flung out and the legs trailing.
-        if (strstr(pName, "Pelvis"))
-        {
-            MatTwistAndRoll(0.0f, 0.0f, 0.16f * k, out);
-            return;
-        }
-        if (strstr(pName, "Hip"))
-        {
-            MatTwistAndRoll(0.0f, left ? -0.16f * k : 0.16f * k, (left ? -0.24f : -0.10f) * k, out);
-            return;
-        }
-        if (strstr(pName, "Thigh"))
-        {
-            MatTwistAndRoll(0.0f, left ? -0.10f * k : 0.10f * k, (left ? -0.10f : -0.04f) * k, out);
-            return;
-        }
-        if (strstr(pName, "Calf"))
-        {
-            MatRotationX(-(left ? 0.45f : 0.75f) * k, out);
-            return;
-        }
-        if (strstr(pName, "UpperArm"))
-        {
-            MatTwistAndRoll(0.0f, (left ? -0.55f : 0.55f) * k, (left ? 1.35f : 1.15f) * k, out);
-            return;
-        }
-        if (strstr(pName, "ForeArm"))
-        {
-            MatRotationX((left ? 0.55f : 0.35f) * k, out);
-            return;
-        }
-        if (strstr(pName, "Chest"))
-        {
-            MatTwistAndRoll(0.0f, 0.0f, 0.10f * k, out);
-            return;
-        }
-        return;
-    }
-    if (climb != 1)
-    {
-        return;
-    }
-    // Getting in, and a carjacking through the same eight frames: the head and shoulders duck into the doorway,
-    // one knee comes up onto the sill, the arms reach in for the wheel, and the body folds down into the seat.
-    const float fold = SmoothStep01(0.05f, 0.85f, k);
     if (strstr(pName, "Pelvis"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -0.50f * fold, out);
-        out[13] -= 0.16f * fold;
-        return;
-    }
-    if (strstr(pName, "Hip"))
-    {
-        MatTwistAndRoll(0.0f, left ? -0.08f * fold : 0.08f * fold, (left ? 0.26f : 0.70f) * fold, out);
-        return;
-    }
-    if (strstr(pName, "Thigh"))
-    {
-        MatTwistAndRoll(0.0f, left ? -0.05f * fold : 0.05f * fold, (left ? 0.12f : 0.34f) * fold, out);
-        return;
-    }
-    if (strstr(pName, "Calf"))
-    {
-        MatRotationX(-(left ? 0.40f : 1.10f) * fold, out);
-        return;
-    }
-    if (strstr(pName, "Foot"))
-    {
-        MatRotationX((left ? 0.10f : 0.24f) * fold, out);
-        return;
+        MatTwistAndRoll(v[kClipYaw], v[kClipYaw + 1], v[kClipYaw + 2], out);
+        for (int i = 0; i < 3; i++)
+        {
+            out[12 + i] = v[kClipPelvis + i];
+        }
+        return true;
     }
     if (strstr(pName, "UpperArm"))
     {
-        MatTwistAndRoll(0.0f, (left ? -0.10f : 0.10f) * fold, (left ? 0.90f : 0.78f) * fold, out);
-        return;
+        MatArm(pArm[0], pArm[1], pArm[2], out);
+        return true;
     }
     if (strstr(pName, "ForeArm"))
     {
-        MatRotationX(0.65f * fold, out);
-        return;
+        MatRotationX(pArm[3], out);
+        return true;
     }
-    if (strstr(pName, "Spine"))
+    if (strstr(pName, "Hip"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -0.12f * fold, out);
-        return;
+        MatArm(0.0f, pLeg[1] * 0.7f, pLeg[2] * 0.7f, out);
+        return true;
     }
-    if (strstr(pName, "Chest"))
+    if (strstr(pName, "Thigh"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, -0.14f * fold, out);
-        return;
+        MatArm(pLeg[0], pLeg[1] * 0.3f, pLeg[2] * 0.3f, out);
+        return true;
     }
-    if (strstr(pName, "Neck") || strstr(pName, "Head"))
+    if (strstr(pName, "Calf"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, 0.10f * fold, out);
+        MatRotationX(-pLeg[3], out);
+        return true;
+    }
+    if (strstr(pName, "Foot"))
+    {
+        MatRotationX(pLeg[4], out);
+        return true;
+    }
+    if (strstr(pName, "Shoulder") || strstr(pName, "Hand") || strstr(pName, "Toe"))
+    {
+        MatIdentity(out);
+        return true;
+    }
+    return false;
+}
+
+// The two keys on either side of a clip's position, ready for every joint of the body.
+struct ClipKeys
+{
+    float mA[PedClips::kFields];
+    float mB[PedClips::kFields];
+    float mT;
+
+    void Read(int clip, float at, bool mirror)
+    {
+        const float clamped = at < 0.0f ? 0.0f : at;
+        const int key = static_cast<int>(clamped);
+        ClipKey(clip, key, mirror, mA);
+        ClipKey(clip, key + 1, mirror, mB);
+        mT = clamped - static_cast<float>(key);
+    }
+    bool Joint(const char* pName, float out[16]) const
+    {
+        float a[16], b[16];
+        if (!ClipJoint(pName, mA, a) || !ClipJoint(pName, mB, b))
+        {
+            return false;
+        }
+        MatBlend(a, b, mT, out);
+        return true;
+    }
+};
+
+// The legs and the hips, which a punch thrown on the move leaves to the walk.
+static bool IsLegJoint(const char* pName)
+{
+    return strstr(pName, "Pelvis") || strstr(pName, "Hip") || strstr(pName, "Thigh") || strstr(pName, "Calf") ||
+           strstr(pName, "Foot") || strstr(pName, "Toe");
+}
+
+// The current of Electrocuted_17: every limb of the lying body quivers on one fast clock.
+static void ShockAnim(const char* pName, float shock, float clock, float out[16])
+{
+    const float side = strstr(pName, ".L") ? 1.0f : -1.0f;
+    const float j1 = sinf(clock * 39.0f + side) * shock;
+    const float j2 = sinf(clock * 33.0f + 1.1f * side) * shock;
+    if (strstr(pName, "UpperArm") || strstr(pName, "ForeArm") || strstr(pName, "Hip") || strstr(pName, "Calf"))
+    {
+        MatTwistAndRoll(0.0f, 0.07f * j1, 0.09f * j2, out);
         return;
     }
+    if (strstr(pName, "Spine") || strstr(pName, "Head"))
+    {
+        MatTwistAndRoll(0.03f * j1, 0.03f * j2, 0.0f, out);
+        return;
+    }
+    MatIdentity(out);
 }
 
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, float vault,
                       float weapon, float weaponPrev, float weaponBlend, float attack, float punch, float recoil,
-                      float prone, int pronePose, int proneDir,
                       float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
-                      float* pLeftHandMatrix, int climb, float climbT, float shock, float airFall, float rest,
-                      float look, int weaponType)
+                      float* pLeftHandMatrix, const PedClipPlay& clip, float shock, float rest, float look,
+                      int weaponType)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -9956,11 +9877,20 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     // hand — tools/models/peds.py `_finger_bones`). The shader takes 48 (uBones[48]); 64 would blow the 256 vec4
     // vertex uniform floor (64 mat4 is all of it).
     const int limit = count < 48 ? count : 48;
-    // The jump's own pose mixes over the standing or walking body by sin(pi*t): 0 as the feet leave the road and at
-    // the landing, 1 at the top of the arc. The walk keeps running underneath, so the body takes off and lands
-    // mid-stride instead of cutting to a rest pose.
+    // The vault mixes over the body by sin(pi*t): 0 as the feet leave the road and at the landing, 1 at the top.
     const float jumpT = jump < 0.0f ? 0.0f : (jump > 1.0f ? 1.0f : jump);
-    const float jumpWeight = jump > 0.0f ? sinf(3.14159265f * jumpT) : 0.0f;
+    const float vaultWeight = jump > 0.0f ? sinf(3.14159265f * jumpT) * vault : 0.0f;
+    const float clipWeight = clip.mClip >= 0 && clip.mClip < PedClips::kClipCount ? clip.mWeight : 0.0f;
+    const bool clipCross = clipWeight > 0.0f && clip.mFrom >= 0 && clip.mFrom < PedClips::kClipCount && clip.mMix < 1.0f;
+    ClipKeys clipNow, clipFrom;
+    if (clipWeight > 0.0f)
+    {
+        clipNow.Read(clip.mClip, clip.mAt, clip.mMirror);
+    }
+    if (clipCross)
+    {
+        clipFrom.Read(clip.mFrom, clip.mFromAt, clip.mMirror);
+    }
     // Turn 727: the pose values every joint of this body shares (and the two sides), computed once — see
     // JointPoseValues. The fighting set exists only while the body guards or punches.
     JointPoseValues resting[2];
@@ -9970,22 +9900,19 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     // it is changing to, and the joints blend between them by `weaponBlend` (0 the old class .. 1 the new).
     const float blend = weaponBlend < 0.0f ? 0.0f : (weaponBlend > 1.0f ? 1.0f : weaponBlend);
     const bool blending = blend < 0.999f && weaponPrev != weapon;
-    if (airFall <= 0.0f)
+    for (int side = 0; side < 2; side++)
     {
-        for (int side = 0; side < 2; side++)
+        PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, rest, look,
+                         weaponType, &resting[side]);
+        if (guard > 0.004f)
         {
-            PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, rest, look,
-                             weaponType, &resting[side]);
-            if (guard > 0.004f)
-            {
-                PrepareJointPose(side == 1, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f,
-                                 smoke, idle, rest, look, weaponType, &fighting[side]);
-            }
-            if (blending)
-            {
-                PrepareJointPose(side == 1, phase, amp, run, weaponPrev, attack, -1.0f, recoil, smoke, idle, rest,
-                                 look, weaponType, &previous[side]);
-            }
+            PrepareJointPose(side == 1, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f,
+                             smoke, idle, rest, look, weaponType, &fighting[side]);
+        }
+        if (blending)
+        {
+            PrepareJointPose(side == 1, phase, amp, run, weaponPrev, attack, -1.0f, recoil, smoke, idle, rest,
+                             look, weaponType, &previous[side]);
         }
     }
     float global[48][16];
@@ -10009,48 +9936,42 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                 continue;
             }
             float anim[16];
-            // A body falling through the air flails outright (the walk is not blended into it); the jump mixes its
-            // own pose over the walk.
-            if (airFall > 0.0f)
+            const char* pName = pModel->mJoints[static_cast<size_t>(j)].mName;
+            const bool jointLeft = strstr(pName, ".L") != NULL;
+            JointAnim(pName, resting[jointLeft ? 1 : 0], fighting[jointLeft ? 1 : 0], guard, anim);
+            if (blending)
             {
-                AirFallAnim(pModel->mJoints[static_cast<size_t>(j)].mName, airFall, anim);
+                float prev[16];
+                float mixed[16];
+                JointPose(pName, previous[jointLeft ? 1 : 0], prev);
+                MatBlend(prev, anim, blend, mixed);
+                memcpy(anim, mixed, sizeof(anim));
             }
-            else
+            float pose[16];
+            float mixed[16];
+            const float share = clipWeight * (IsLegJoint(pName) ? clip.mLegs : 1.0f);
+            if (share > 0.0f && clipNow.Joint(pName, pose))
             {
-                const bool jointLeft = strstr(pModel->mJoints[static_cast<size_t>(j)].mName, ".L") != NULL;
-                JointAnim(pModel->mJoints[static_cast<size_t>(j)].mName, resting[jointLeft ? 1 : 0],
-                          fighting[jointLeft ? 1 : 0], guard, anim);
-                if (blending)
+                float from[16];
+                if (clipCross && clipFrom.Joint(pName, from))
                 {
-                    float prev[16];
-                    float mixed[16];
-                    JointPose(pModel->mJoints[static_cast<size_t>(j)].mName, previous[jointLeft ? 1 : 0], prev);
-                    MatBlend(prev, anim, blend, mixed);
-                    memcpy(anim, mixed, sizeof(anim));
+                    MatBlend(from, pose, clip.mMix, mixed);
+                    memcpy(pose, mixed, sizeof(pose));
                 }
-                if (climb > 0 || shock > 0.01f)
-                {
-                    // `phase` is the clock the electrocuted body shakes on (the caller adds to it while the current
-                    // holds him): a standing body has no stride for it to drive.
-                    float pose[16];
-                    CarPoseAnim(pModel->mJoints[static_cast<size_t>(j)].mName, climb, climbT, shock, phase, pose);
-                    MatMultiply(pose, anim, anim);
-                }
-                if (prone > 0.01f)
-                {
-                    // Going down: the limbs fold into the sprawl of the sprite's own lying poses over the fall.
-                    float lie[16];
-                    ProneAnim(pModel->mJoints[static_cast<size_t>(j)].mName, prone, pronePose, proneDir, lie);
-                    MatMultiply(lie, anim, anim);
-                }
-                if (jumpWeight > 0.0f)
-                {
-                    float air[16];
-                    float mixed[16];
-                    JumpAnim(pModel->mJoints[static_cast<size_t>(j)].mName, vault, air);
-                    MatBlend(anim, air, jumpWeight, mixed);
-                    memcpy(anim, mixed, sizeof(anim));
-                }
+                MatBlend(anim, pose, share, mixed);
+                memcpy(anim, mixed, sizeof(anim));
+            }
+            if (shock > 0.01f)
+            {
+                ShockAnim(pName, shock, phase, pose);
+                MatMultiply(anim, pose, mixed);
+                memcpy(anim, mixed, sizeof(anim));
+            }
+            if (vaultWeight > 0.0f)
+            {
+                VaultAnim(pName, pose);
+                MatBlend(anim, pose, vaultWeight, mixed);
+                memcpy(anim, mixed, sizeof(anim));
             }
             float local[16];
             MatMultiply(pModel->mJoints[static_cast<size_t>(j)].mRest, anim, local);
@@ -11064,7 +10985,12 @@ void Draw(const GLFuncs& gl)
         {
             if (sPlanTexture && instance.mPlanKey)
             {
-                if (sCarSheet && pModel && pModel->mKind == 0)
+                if (pModel && pModel->mKind == 0 && !pModel->mLacquer.empty())
+                {
+                    sprite = CarLacquerTexture(gl, instance.mPlanKey, *pModel);
+                    carSheet = sprite != 0;
+                }
+                else if (sCarSheet && pModel && pModel->mKind == 0)
                 {
                     // A van's roof aerial stands well above the body: the height fraction the sheet layout uses is
                     // the body's, so the model's top is capped at its own width (build_car.py does the same).
@@ -11140,23 +11066,18 @@ void Draw(const GLFuncs& gl)
         // the corner is whole, so reading those dented the healthy corners of a lit car and left the hit corner
         // straight (turn 249). A corner the game flagged is dented deeply enough to see at once, because the game
         // sets the flag on the first solid hit while 16000 damage points (where `damage` would read 1.0) is a car
-        // already half wrecked. A car that has taken real damage without its corner flags set (a scripted hit)
-        // dents all four corners, less deeply.
+        // already half wrecked. No flag, no dent: the sprite shows none then either. Where the metal folds and how the
+        // paint looks there is baked into the model from the sprite's damage art (tools/models/carsmith/damage.py).
         // The four corner strengths, uploaded per mesh below: a wheel is bodywork's neighbour, not bodywork.
         float dentFR = 0.0f, dentFL = 0.0f, dentRR = 0.0f, dentRL = 0.0f;
         {
             const unsigned bits = instance.mDamageBits;
             const float dent = instance.mDamage < 0.0f ? 0.0f : (instance.mDamage > 1.0f ? 1.0f : instance.mDamage);
-            const float hit = 0.55f + 0.45f * dent;
-            float fr = (bits & (1u << 2)) ? hit : 0.0f; // BottomRightDamage_2: front-left
-            float fl = (bits & (1u << 3)) ? hit : 0.0f; // BottomLeftDamage_3: front-right
-            float rr = (bits & (1u << 1)) ? hit : 0.0f; // TopRightDamage_1: rear-left
-            float rl = (bits & (1u << 0)) ? hit : 0.0f; // TopLeftDamage_0: rear-right
-            if (fr + fl + rr + rl <= 0.0f && dent > 0.12f)
-            {
-                const float all = 0.18f + 0.42f * ((dent - 0.12f) / 0.88f);
-                fr = fl = rr = rl = all;
-            }
+            const float hit = 0.80f + 0.20f * dent;
+            const float fr = (bits & (1u << 2)) ? hit : 0.0f; // BottomRightDamage_2: front-left
+            const float fl = (bits & (1u << 3)) ? hit : 0.0f; // BottomLeftDamage_3: front-right
+            const float rr = (bits & (1u << 1)) ? hit : 0.0f; // TopRightDamage_1: rear-left
+            const float rl = (bits & (1u << 0)) ? hit : 0.0f; // TopLeftDamage_0: rear-right
             dentFR = fr;
             dentFL = fl;
             dentRR = rr;
@@ -11189,10 +11110,9 @@ void Draw(const GLFuncs& gl)
             pose.mBoneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
                                          instance.mJump, instance.mVault, instance.mWeapon, instance.mWeaponPrev,
                                          instance.mWeaponBlend, instance.mAttack,
-                                         instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
-                                         instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
-                                         instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClimb,
-                                         instance.mClimbT, instance.mShock, instance.mAirFall, instance.mRest,
+                                         instance.mPunch, instance.mRecoil, instance.mSmoke, instance.mIdle,
+                                         instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClip,
+                                         instance.mShock, instance.mRest,
                                          instance.mLook, instance.mWeaponModel);
             if (instance.mWeaponModel >= 0 && !instance.mProne)
             {
@@ -11214,8 +11134,7 @@ void Draw(const GLFuncs& gl)
         ModelUniform1f(gl, uScale, instance.mScale);
         ModelUniform1f(gl, uAngle, instance.mAngle);
         ModelUniform2f(gl, uTilt, instance.mTilt[0], instance.mTilt[1]);
-        ModelUniform1f(gl, uProne, instance.mProne ? instance.mFall * 1.5707963f * (instance.mProneDir ? -1.0f : 1.0f)
-                                                : 0.0f);
+        ModelUniform1f(gl, uProne, 0.0f);
         // A pedestrian wears its sprite's own (already lit) palette; a car and the props are lit by the street.
         ModelUniform1f(gl, uSelfLit, pModel && pModel->mKind == 1 ? 0.62f : 0.0f);
         depthOnly = colorPass && fade < 1.0f && !depthDone;
@@ -11266,7 +11185,27 @@ void Draw(const GLFuncs& gl)
             {
                 continue;
             }
-            if (meshLodSkip && range.mIndexCount < meshLodMin)
+            // The roof patch of a gang's icon: only in the picture and only on a car that wears one. Its clear part would
+            // hide the roof from the depth-only draw of a dissolving car.
+            const bool emblem = range.mLook.mEmblem;
+            // The seats and the lining behind dark glass: nothing to draw until a door opens, or the eye is in there.
+            if (range.mLook.mEnclosed && viewDist > gpu.mRadius * instance.mScale && instance.mDoors[0] <= 0.0f &&
+                instance.mDoors[1] <= 0.0f && instance.mDoors[2] <= 0.0f && instance.mDoors[3] <= 0.0f)
+            {
+                continue;
+            }
+            GLuint emblemTex = 0;
+            if (emblem)
+            {
+                emblemTex = colorPass && !depthOnly && instance.mEmblemKey
+                                ? CarEmblemTexture(gl, instance.mEmblemKey, instance.mModel)
+                                : 0;
+                if (!emblemTex)
+                {
+                    continue;
+                }
+            }
+            if (!emblem && meshLodSkip && range.mIndexCount < meshLodMin)
             {
                 sStatLodSkipped++;
                 continue;
@@ -11304,80 +11243,15 @@ void Draw(const GLFuncs& gl)
                     const int chosen = instance.mHasColours && slot >= 0 ? slot : -1;
                     if (chosen >= 0)
                     {
-                        // The model wears the sprite's own colours, near enough: the 3D body is the pedestrian the
-                        // top-down view draws, and a shirt at half its chroma read as a different, greyer shirt next
-                        // to the 2D one. Turn 423 lifted the mutes from the old 0.42-0.50 (which, together with the
-                        // shader's own cloth darkening, put the garments 35-40 % under the palette) to 0.75-1.0: a
-                        // little of the poster saturation is still held back on cloth, skin and hair are the art's
-                        // own. REG2_3D_PEDMUTE overrides the value for an A/B against the sprites.
-                        float mute;
-                        float lift;
-                        switch (slot)
-                        {
-                        case 0: // shirt
-                        case 1: // pants
-                        case 5: // sleeve
-                            mute = 0.80f;
-                            lift = 1.00f;
-                            break;
-                        case 4: // shoes
-                            mute = 0.84f;
-                            lift = 1.00f;
-                            break;
-                        case 2: // skin
-                            mute = 1.00f;
-                            lift = 1.00f;
-                            break;
-                        case 6: // vest, already a dark leather of the render's own palette
-                        case 8: // helmet: the shirt at 0.45 of a sampled look, the uniform's navy on the authored police
-                            mute = 0.75f;
-                            lift = 1.00f;
-                            break;
-                        case 9:  // goggles: the gear colour on a sampled look, the artwork's amber on the police
-                        case 10: // trim: the badge and the vest's stripes
-                            mute = 0.78f;
-                            lift = 1.00f;
-                            break;
-                        case 7: // gear: belt, pouches, holster, gloves
-                            mute = 0.78f;
-                            lift = 1.00f;
-                            break;
-                        default: // hair
-                            mute = 1.00f;
-                            lift = 1.00f;
-                            break;
-                        }
-                        // A look with colours of its own (the player's official render: port/src/ped_looks.hpp) has
-                        // been mixed for the street already — the mutes and the lift below belong to the sprite's
-                        // flat poster palette only.
-                        if ((instance.mOutfit & kPedAuthoredColours) != 0u)
-                        {
-                            mute = 1.0f;
-                            lift = 1.0f;
-                        }
-                        static const bool sPedMute = getenv("REG2_3D_PEDMUTE") != nullptr;
-                        static const float sPedMuteValue =
-                            sPedMute ? static_cast<float>(atof(getenv("REG2_3D_PEDMUTE"))) : -1.0f;
-                        if (sPedMuteValue >= 0.0f && sPedMuteValue <= 1.0f)
-                        {
-                            // 1 = the sprite's colours untouched, 0 = grey: the switch the comparison is measured with.
-                            mute = sPedMuteValue;
-                        }
+                        // The model wears the sprite's own colours: the 3D body is the pedestrian the top-down view
+                        // draws. REG2_3D_PEDMUTE pulls them towards grey for an A/B (1 = untouched, 0 = grey).
+                        static const float sPedMute =
+                            getenv("REG2_3D_PEDMUTE") ? static_cast<float>(atof(getenv("REG2_3D_PEDMUTE"))) : 1.0f;
+                        const float* pColour = instance.mColours[chosen];
+                        const float luma = 0.299f * pColour[0] + 0.587f * pColour[1] + 0.114f * pColour[2];
                         for (int c = 0; c < 3; c++)
                         {
-                            const float value = instance.mColours[chosen][c];
-                            const float luma = 0.299f * instance.mColours[chosen][0] +
-                                               0.587f * instance.mColours[chosen][1] +
-                                               0.114f * instance.mColours[chosen][2];
-                            colour[c] = (luma + (value - luma) * mute) * lift;
-                        }
-                        // A bright cloth colour with its chroma pulled to grey still stays light: pull the top
-                        // down a little as well, or a white shirt turns into a lamp in the sun.
-                        if ((instance.mOutfit & kPedAuthoredColours) == 0u)
-                        {
-                            colour[0] *= 0.94f;
-                            colour[1] *= 0.94f;
-                            colour[2] *= 0.94f;
+                            colour[c] = luma + (pColour[c] - luma) * sPedMute;
                         }
                     }
                     else if (material.mName)
@@ -11392,7 +11266,8 @@ void Draw(const GLFuncs& gl)
                         const bool sole = look.mPedDetail == 3;
                         const bool beard = look.mPedDetail == 4 || look.mPedDetail == 5;
                         const bool stubble = look.mPedDetail == 5;
-                        if (instance.mHasColours && (lip || iris || sole || beard))
+                        const bool brow = look.mPedDetail == 6;
+                        if (instance.mHasColours && (lip || iris || sole || beard || brow))
                         {
                             const int source = lip ? 2 : (sole ? 4 : 3);
                             for (int c = 0; c < 3; c++)
@@ -11402,22 +11277,30 @@ void Draw(const GLFuncs& gl)
                             const float luma = 0.299f * colour[0] + 0.587f * colour[1] + 0.114f * colour[2];
                             if (lip)
                             {
-                                colour[0] = luma * 0.42f + colour[0] * 0.52f + 0.045f;
-                                colour[1] = luma * 0.42f + colour[1] * 0.52f - 0.020f;
-                                colour[2] = luma * 0.42f + colour[2] * 0.52f - 0.018f;
+                                // The skin's own colour with more blood in it.
+                                colour[0] = instance.mColours[2][0] * 0.86f;
+                                colour[1] = instance.mColours[2][1] * 0.66f;
+                                colour[2] = instance.mColours[2][2] * 0.68f;
                             }
                             else if (stubble)
                             {
-                                // Stubble is a shadow, not a beard: a mix of the hair with the skin under it, so it
-                                // reads as a clipped five o'clock shadow on the face instead of a dark mask.
+                                // Stubble is a shadow, not a beard: the skin with a little of the hair in it. How dark
+                                // it is comes from the shade baked into the model, which fades out at its edge.
                                 for (int c = 0; c < 3; c++)
                                 {
-                                    colour[c] = 0.60f * instance.mColours[2][c] + 0.26f * instance.mColours[3][c];
+                                    colour[c] = 0.90f * instance.mColours[2][c] + 0.06f * instance.mColours[3][c];
                                 }
+                            }
+                            else if (iris && luma > 0.16f)
+                            {
+                                // A blond's eyes are not yellow nor a medic's green: only the depth is the hair's.
+                                colour[0] = 0.16f + 0.10f * colour[0];
+                                colour[1] = 0.17f + 0.10f * colour[1];
+                                colour[2] = 0.18f + 0.10f * colour[2];
                             }
                             else
                             {
-                                const float keep = beard ? 0.92f : (iris ? 0.85f : 0.45f);
+                                const float keep = beard ? 0.92f : (iris ? 0.85f : (brow ? 0.72f : 0.45f));
                                 for (int c = 0; c < 3; c++)
                                 {
                                     colour[c] *= keep;
@@ -11751,9 +11634,9 @@ void Draw(const GLFuncs& gl)
                 else
                 {
                     const float swing = range.mSwing > 0.0f ? range.mSwing : 1.30f;
-                    ModelUniform1f(gl, uDoorAngle, range.mRamp ? open * 1.5708f : open * range.mDoorSide * swing);
+                    ModelUniform1f(gl, uDoorAngle, range.mRamp ? open * 1.5708f : open * range.mDoorSide * range.mTurn * swing);
                     ModelUniform2f(gl, uDoorHinge, range.mDoorHinge[0], range.mDoorHinge[1]);
-                    ModelUniform1f(gl, uDoorLift, range.mRamp ? 2.0f : (range.mLift ? 1.0f : 0.0f));
+                    ModelUniform1f(gl, uDoorLift, range.mRamp ? 2.0f : (range.mLift ? 1.0f : -range.mFold));
                     ModelUniform1f(gl, uDoorSlide, 0.0f);
                 }
             }
@@ -11773,6 +11656,12 @@ void Draw(const GLFuncs& gl)
             {
                 ModelUniform1f(gl, uTurretAngle, 0.0f);
                 ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
+            }
+            if (emblem)
+            {
+                ModelUniform1f(gl, uHasTexture, 1.0f);
+                ModelUniform1f(gl, uPlanTex, 0.0f);
+                ModelBindTexture(gl, emblemTex);
             }
             if (!sModelSkipGl)
             {
@@ -11798,6 +11687,12 @@ void Draw(const GLFuncs& gl)
                     fprintf(stderr, "[modeldbg] mesh %zu: count %d err before %d after %d\n", m, range.mIndexCount,
                             before, after);
                 }
+            }
+            if (emblem)
+            {
+                ModelUniform1f(gl, uHasTexture, textured ? 1.0f : 0.0f);
+                ModelUniform1f(gl, uPlanTex, planActive ? 1.0f : 0.0f);
+                ModelBindTexture(gl, sprite);
             }
         }
         // The gun in the hand: the weapon model hangs off the right hand's joint, so it follows the arm as the body
@@ -12320,9 +12215,6 @@ void DrawCarShadows(const GLFuncs& gl)
         instance.mSpriteShadow = false;
         instance.mFlat = false;
         instance.mProne = false;
-    instance.mFall = 1.0f;
-    instance.mProneDir = 0;
-    instance.mPronePose = 0;
         instance.mPlanKey = nullptr;
         instance.mPlanWidth = c.mPlanWidth;
         instance.mPlanHeight = c.mPlanHeight;
@@ -12378,9 +12270,9 @@ unsigned int CommitPedShadows()
         mix(&c.mOutfit, sizeof(c.mOutfit));
         const unsigned char down = c.mDown ? 1 : 0;
         mix(&down, sizeof(down));
-        const float fall[3] = {c.mFall, static_cast<float>(c.mFallDir), static_cast<float>(c.mFallPose)};
-        mix(fall, sizeof(fall));
-        mix(&c.mAirFall, sizeof(c.mAirFall));
+        const float clip[5] = {static_cast<float>(c.mClip.mClip), c.mClip.mAt, static_cast<float>(c.mClip.mFrom),
+                               c.mClip.mMix, c.mClip.mWeight};
+        mix(clip, sizeof(clip));
     }
     return hash;
 }
@@ -12412,17 +12304,9 @@ void DrawPedShadows(const GLFuncs& gl)
     for (size_t i = 0; i < sPedShadowCommitted.size(); i++)
     {
         const PedShadow& c = sPedShadowCommitted[i];
-        if (c.mDown)
-        {
-            AddPedLying(c.mModel, c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mColours, c.mFall, c.mOutfit,
-                        c.mFallDir, c.mFallPose);
-        }
-        else
-        {
-            AddPed(c.mModel, c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mColours, c.mPhase, c.mSwing, 0.0f, 0.0f,
-                   0.0f, 0.0f, 0, 0, 0, -1.0f, 0.0f, c.mOutfit, 0.0f, c.mRun, -1, 0, 0.0f, 0.0f, 0.0f, 0.0f, nullptr,
-                   c.mAirFall);
-        }
+        AddPed(c.mModel, c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mColours, c.mPhase, c.mSwing, 0.0f, 0.0f, 0.0f,
+               0.0f, 0, 0, 0, -1.0f, 0.0f, c.mOutfit, 0.0f, c.mRun);
+        SetLastPedClip(c.mClip, c.mDown);
     }
     const bool savedCarShadowDraw = sCarShadowDraw;
     sCarShadowDraw = true;
@@ -12451,6 +12335,17 @@ void ResetLevel()
             }
         }
     }
+    if (sGl)
+    {
+        for (const auto& emblem : sEmblems)
+        {
+            if (emblem.second)
+            {
+                sGl->glDeleteTextures(1, &emblem.second);
+            }
+        }
+    }
+    sEmblems.clear();
     sSpriteTextures.clear();
     sSpriteIndex.clear();
     sSpriteUploaded.clear();

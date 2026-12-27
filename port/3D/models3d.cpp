@@ -668,9 +668,13 @@ bool Load(const char* path, Model* pModel)
             mat.mAtlasCell = -1;
             mat.mHinge = 0;
             mat.mLift = 0;
+            mat.mHingeX = 0.0f;
             mat.mSlide = 0;
             mat.mSlideCells = 0.0f;
             mat.mRamp = 0;
+            mat.mFold = 0.0f;
+            mat.mBurnt = 0;
+            mat.mEnclosed = 0;
             mat.mSwing = 0.0f;
             if (const JVal* pExtras = m.Get("extras"))
             {
@@ -688,6 +692,13 @@ bool Load(const char* path, Model* pModel)
                         mat.mLift = 1;
                     }
                 }
+                if (const JVal* pHingeX = pExtras->Get("hinge_x"))
+                {
+                    if (pHingeX->mType == JVal::NUM)
+                    {
+                        mat.mHingeX = static_cast<float>(pHingeX->mNum);
+                    }
+                }
                 if (const JVal* pMotion = pExtras->Get("motion"))
                 {
                     if (pMotion->mType == JVal::STR && pMotion->mStr == "slide")
@@ -699,11 +710,49 @@ bool Load(const char* path, Model* pModel)
                         mat.mRamp = 1;
                     }
                 }
+                if (pExtras->Get("enclosed"))
+                {
+                    mat.mEnclosed = 1;
+                }
+                if (pExtras->Get("burnt"))
+                {
+                    mat.mBurnt = 1;
+                }
+                if (const JVal* pFold = pExtras->Get("fold"))
+                {
+                    if (pFold->mType == JVal::NUM)
+                    {
+                        mat.mFold = static_cast<float>(pFold->mNum);
+                    }
+                }
                 if (const JVal* pSlide = pExtras->Get("slide"))
                 {
                     if (pSlide->mType == JVal::NUM)
                     {
                         mat.mSlideCells = static_cast<float>(pSlide->mNum);
+                    }
+                }
+                if (const JVal* pLacquer = pExtras->Get("lacquer"))
+                {
+                    // reG2-3D (carsmith lacquer): three numbers are a fixed colour, an even count the sample points.
+                    for (const JVal& colour : pLacquer->mArr)
+                    {
+                        LacquerColour lacquer = {std::vector<float>(), {0.5f, 0.5f, 0.5f}};
+                        if (colour.mArr.size() == 3)
+                        {
+                            for (int c = 0; c < 3; c++)
+                            {
+                                lacquer.mFixed[c] = static_cast<float>(colour.mArr[static_cast<size_t>(c)].mNum);
+                            }
+                        }
+                        else
+                        {
+                            for (const JVal& number : colour.mArr)
+                            {
+                                lacquer.mPoints.push_back(static_cast<float>(number.mNum));
+                            }
+                        }
+                        pModel->mLacquer.push_back(lacquer);
                     }
                 }
                 if (const JVal* pAngle = pExtras->Get("angle"))
@@ -762,6 +811,18 @@ bool Load(const char* path, Model* pModel)
             if (const JVal* pNrm = pAttrs->Get("NORMAL"))
             {
                 gltf.ReadFloats(static_cast<size_t>(pNrm->mNum), 3, &mesh.mNrm);
+                // The shade baked into a pedestrian's vertices (build_ped.py) travels as the length of the normal: every
+                // vertex layout and shader input stays as it is, and the lighting normalises the direction anyway.
+                std::vector<float> shade;
+                const JVal* pShade = pAttrs->Get("COLOR_0");
+                if (pShade && gltf.ReadVec4(static_cast<size_t>(pShade->mNum), true, &shade) &&
+                    shade.size() / 4 == mesh.mNrm.size() / 3)
+                {
+                    for (size_t v = 0; v < mesh.mNrm.size(); v++)
+                    {
+                        mesh.mNrm[v] *= shade[v / 3 * 4];
+                    }
+                }
             }
             if (const JVal* pUv = pAttrs->Get("TEXCOORD_0"))
             {

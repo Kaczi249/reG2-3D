@@ -43,11 +43,10 @@ enum PedOutfitBits
     kPedHoodie = 1u << 14,     // the hooded sweatshirt: closed shell, hood down the back, kangaroo pocket, ribbed hem
     kPedSweater = 1u << 15,    // the knit sweater: closed shell, ribbed hem and cuffs, cable chest panel
     kPedBomber = 1u << 16,     // the bomber jacket: ribbed waistband and cuffs, zip, stand collar, welt pockets
-    kPedCoat = 1u << 17,       // the long coat: closed to the hips, a skirt to the knee, belt, lapels, buttons
+    kPedCoat = 1u << 17,       // the parka: closed, a short skirt over the seat, belt, lapels, buttons
+    kPedShorts = 1u << 19,     // shorts to the knee over the bare leg instead of the long trousers
+    kPedTallBoots = 1u << 20,  // with kPedShorts: knee-high boots, the shorts tucked into them as breeches
     kPedOvershirt = 1u << 18,  // the open overshirt worn over the tee: open front, shirt collar, flap chest pockets
-    // The colours are the look's own (the player: the official render) and not the sprite's sample: the shader
-    // keeps them as they are instead of pulling them towards grey the way a sprite's poster colours are.
-    kPedAuthoredColours = 1u << 31,
 };
 
 // One model placed in the level: a loaded model index, a position in cells, a scale and a facing angle in radians.
@@ -55,6 +54,22 @@ enum PedOutfitBits
 // sleeve, vest, gear (belt, pouches, holster, gloves), helmet, goggles, trim (badge, reflective stripes): the first
 // six are read from the very sprite the game would have drawn, the rest derived from them (or the look's own), and
 // every body on screen keeps its own.
+// An action of the game's own sprite frames played on the skeleton (ped_clips.hpp, solved by tools/models/pedclips.py):
+// `mClip` a PedClips::Clip or -1, `mAt` the key it is at with the way to the next one, `mWeight` how far it has taken
+// over from the walk. A change of clips crosses over from `mFrom` at `mFromAt` by `mMix`. `mLegs` is the clip's share
+// of the legs (a punch thrown on the move leaves them to the walk) and `mMirror` swaps the two sides.
+struct PedClipPlay
+{
+    int mClip = -1;
+    float mAt = 0.0f;
+    int mFrom = -1;
+    float mFromAt = 0.0f;
+    float mMix = 1.0f;
+    float mWeight = 0.0f;
+    float mLegs = 1.0f;
+    bool mMirror = false;
+};
+
 struct Instance
 {
     int mModel;
@@ -76,6 +91,9 @@ struct Instance
     // sprite's own texture, laid flat where the game would have drawn it.
     const void* mSpriteKey;
     float mSpriteWidth, mSpriteHeight;
+    // The gang icon a car wears (its texture): laid into the model's `car_emblem` patch on the roof. Null: no icon, and
+    // the patch is not drawn.
+    const void* mEmblemKey = nullptr;
     // The card's triangles in SpriteVerts(): the unit quad by default, AddFlatQuad's own otherwise.
     int mFirstVert = 0, mNumVerts = 6;
     // Whether the sprite casts a shadow (the game's own CastsShadow: peds, cars, objects with mHasShadows) — the
@@ -104,17 +122,9 @@ struct Instance
     // A flamethrower flame particle: additive and unlit, drawn after the bodies so the overlapping frames read as
     // one continuous jet from the muzzle (src = the game's own particle frames).
     bool mFlame;
-    // A body that has gone down: its model lies on the floor instead of standing at the spot where it fell.
-    // `mFall` runs 0..1 over the collapse — the body tips over about its feet instead of cutting from standing to
-    // lying in one frame, so being hit reads as a fall.
+    // A body that has gone down: it holds no weapon, and its clip (mClip) lays it on the floor.
     bool mProne;
-    float mFall;
-    // Which way the body went down and how it lies: `mProneDir` 0 falls forward onto its face and 1 backwards onto
-    // its back (the game's own knock-down state says which: hit from the front throws the body backwards, hit from
-    // behind pushes it onto its face), `mPronePose` picks the sprawl (0 symmetric, 1 the twisted pose the sprite's
-    // lying poses 19 and 20 draw).
-    int mProneDir;
-    int mPronePose;
+    PedClipPlay mClip;
     // How far through the walking cycle this body is, and how much of it to show: phase accumulates with the distance
     // the body covers, the swing is zero for one standing still. `mWalkRun` is how far the walk has turned into a
     // run (0 walking, 1 running), taken from the body's own speed.
@@ -219,16 +229,8 @@ struct Instance
         // weapons/wpn_0..3): hung off the right hand's joint so the hand that is raised to aim actually holds
         // something. -1 keeps the hands empty.
         int mWeaponModel;
-        // The game's own car and current animations (Char_Anim_state): `mClimb` 1 getting in or carjacking, 2 getting
-        // out, 3 pulled out, with `mClimbT` how far through its frames the body is; `mShock` is being electrocuted, the
-        // body locked straight and shaking. All three 0 for an ordinary standing or walking body.
-        int mClimb;
-        float mClimbT;
+        // Being electrocuted (Char_Anim_state::Electrocuted_17): the lying body quivers.
         float mShock;
-        // Falling through the air (Char_Anim_state::Normal_Fall_11 / Lethal_Fall_12): 0 on the ground, otherwise 0..1
-        // through the game's seventeen fall frames. The body flails upright instead of being tipped over as a lying
-        // body — the game drops its z frame by frame until it lands and hands it to the collapse.
-        float mAirFall;
     // The body's joints in this frame's pose list, -1 until a pass has worked them out.
     mutable int mPose = -1;
 };
@@ -298,10 +300,7 @@ struct PedShadow
     float mRun;
     unsigned int mOutfit;
     bool mDown;
-    float mFall;
-    int mFallDir;
-    int mFallPose;
-    float mAirFall;
+    PedClipPlay mClip;
 };
 void BeginPedShadowCapture();
 void CapturePedShadow(const PedShadow& caster);
@@ -324,14 +323,13 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 // walk) to 1 (a run) — the caller takes both from the body's speed.
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
             float walkPhase, float walkSwing);
-// The same, in the air: `jump` 0 on the road, otherwise 0..1 through the game's own jump frames; `vault` is how far
-// that jump is the one over a vehicle (0 the plain jump .. 1 the vault).
+// The same, in the air over a vehicle: `jump` is 0..1 through the game's own jump frames and `vault` how far the jump is
+// the one over a vehicle (the plain jump is a clip, SetLastPedClip).
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
             float walkPhase, float walkSwing, float jump, float vault, float weapon = 0.0f, float attack = 0.0f,
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
             unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
-            int climb = 0, float climbT = 0.0f, float shock = 0.0f, float idle = 0.0f, float guard = 0.0f,
-            const void* pSource = nullptr, float airFall = 0.0f, float rest = 0.0f, float look = 0.0f,
+            float idle = 0.0f, float guard = 0.0f, const void* pSource = nullptr, float rest = 0.0f, float look = 0.0f,
             float weaponPrev = 0.0f, float weaponBlend = 1.0f);
 // The muzzle of the gun the body drawn for this game sprite holds, in world space (x, y, height): the weapon
 // model's own muzzle — its furthest point down the barrel — carried by the hand joint while the body was posed and
@@ -341,10 +339,9 @@ bool PedMuzzle(const void* pSource, float out[3]);
 // The same, with the barrel's own direction (a unit vector in world space): turn 979 lays the flamethrower's stream
 // along the gun rather than down the body's facing.
 bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3]);
-// The same body, lying on the ground: killed, knocked down or on its way down. `dir` 0 falls forward (on its face)
-// and 1 backwards (on its back); `pose` 0 is the symmetric sprawl and 1 the twisted lying pose of the sprite.
-void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[11][3],
-                 float fall = 1.0f, unsigned int outfit = 0u, int dir = 0, int pose = 0);
+// The action clip the body added last plays (the jump, the car doors, the punch, the falls and the lying poses).
+// `down` is a body that has gone down, which holds no weapon; `shock` 0..1 the current that shakes it.
+void SetLastPedClip(const PedClipPlay& clip, bool down = false, float shock = 0.0f);
 // An authored object (the phone booth): four colours read from the sprite it stands in for — the frame takes the
 // phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.
 void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
@@ -369,6 +366,10 @@ void AddCarTilt(float pitch, float roll);
 // The cross-fade alpha (0..1) of the instance just added — the most recent AddCar/AddPed/AddSprite call: 1 on an
 // ordinary frame, 0..1 for a model or its sprite stand-in during the 2D <-> 3D view change.
 void SetLastFade(float fade);
+// The gang icon on the roof of the last car added (Instance::mEmblemKey).
+void SetLastEmblem(const void* pTexture);
+// Whether a car model has a place for an icon on its roof (a `car_emblem` mesh, tools/models/carsmith/emblem.py).
+bool HasEmblem(int model);
 // Turn 556: gives the instance just added its game-sprite identity (a car's or a body's Sprite*) so UpdateModelFades
 // can fade it in on load and leave a fading ghost when the game drops it. Call right after AddCar/AddPed(AddPedLying),
 // before any billboard card for the same sprite is added.

@@ -2359,6 +2359,33 @@ def measure_door_lift(base, first, opened):
     return False
 
 
+def _doorway_rows(kind, outside, row0, row1):
+    """The doorway's rows read off the leaf itself, where the repainted flank says something else.
+
+    The pixels that change inside the silhouette are the opening and whatever else the art repaints there: the panel
+    of a sliding door after it has moved (the bus: opening and panel together, half again too long), the shade along
+    the sill (the Shark's rear door reached six rows into the front one), or only a part of the opening because the
+    rest was dark already (the Land Roamer: 5 of 9 rows). The leaf outside the silhouette has no such company:
+    a sliding panel stands square before its doorway in the first frame that shows it, still closed; a leaf hinged in front ends at the
+    doorway's rear edge in the first frame, nearly shut, and at its front edge in the last, square out."""
+    boxes = [_bbox(o) if int(o.sum()) >= 4 else None for o in outside]
+    if kind == "slide":
+        if boxes[0]:
+            return boxes[0][0], boxes[0][1]
+        if boxes[-1]:       # flush at first (the train cab): what the panel in its last place leaves uncovered
+            if boxes[-1][0] - row0 >= row1 - boxes[-1][1]:
+                return row0, boxes[-1][0] - 1
+            return boxes[-1][1] + 1, row1
+        return row0, row1
+    if kind != "swing" or not boxes[-1] or boxes[-1][0] + boxes[-1][1] < row0 + row1:      # (hinged at the rear)
+        return row0, row1
+    if boxes[0] and boxes[0][0] <= row0 - 3:
+        row0 = boxes[0][0]
+    if boxes[-1][1] <= row1 - 4:
+        row1 = boxes[-1][1]
+    return row0, row1
+
+
 def measure_door_detail(base, frames, table_side):
     """The whole of one door, read from its closed body and its four opening frames (`frames` = crops f1..f4 of
     the same sprite; the game's `open_<model>_d<door>_f<frame>`, the closed body with one delta bit applied).
@@ -2440,6 +2467,7 @@ def measure_door_detail(base, frames, table_side):
 
     if ins_last.any():
         row0, row1, col0, col1 = _bbox(ins_last)
+        row0, row1 = _doorway_rows(kind, outside, row0, row1)
         if swing_row is not None:
             hinge_row = row1 if abs(swing_row - row1) < abs(swing_row - row0) else row0
         else:

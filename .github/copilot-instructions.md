@@ -64,6 +64,6 @@ switch the settings to one OS. On a Windows host (the user's current machine, ch
 runtime is `release/release-windows/reG23D.exe` (hidden run: isolate a game folder via `GTA2_DIR` with junctions to
 `%APPDATA%\reG2` and its own registry — `docs-3d/README-3D.md`, "Moving the checkout"). Blender on Windows is
 `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (on the user `PATH` since turn 327).
-Car models: `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py --
-tools/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb` (83 of them; the user often says
+Car models: `python3 tools/models/carsmith/build.py --only N --install` (no Blender; 83 of them, and the game build
+rebuilds them when the generator changes — `docs-3d/models-kb/14-carsmith.md`; the user often says
 "popraw model X" meaning one car's generator, not the .glb).

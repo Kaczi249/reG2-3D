@@ -59,8 +59,11 @@ uniform float uLampBroken;
 #ifndef REG2_VK_UNIFORMS
 uniform float uWreck;
 #endif
-// Damage on the body: the four corners the game's own damage flags mark, pushed in (front-right, front-left,
-// rear-right, rear-left), and the plan size of the model they are measured against.
+#ifndef REG2_VK_UNIFORMS
+uniform float uCrack;
+#endif
+// Damage on the body: how hard each corner the game's own damage flags mark has been hit (bits 2, 3, 1, 0), and the
+// plan size of the model.
 #ifndef REG2_VK_UNIFORMS
 uniform vec4 uDent;
 #endif
@@ -99,6 +102,8 @@ out vec3 vLocalNrm;
 // The vertex in the model's space *before* the door rotation: the sprite projection reads this, so a door panel
 // carries the same pixels it hides when it is shut while it swings open.
 out vec3 vPaintLocal;
+// How deep the metal is folded here (0..1) and the tone of its paint (1 = unchanged).
+out vec2 vDent;
 CAMERA_GLSL
 LIGHT_GLSL
 #else
@@ -108,6 +113,7 @@ layout(location = 2) out vec2 vUv;
 layout(location = 3) out vec3 vLocal;
 layout(location = 4) out vec3 vLocalNrm;
 layout(location = 5) out vec3 vPaintLocal;
+layout(location = 6) out vec2 vDent;
 #include "shader/camera.glsl"
 #include "shader/light.glsl"
 #endif
@@ -121,7 +127,7 @@ void main()
   {
     // A weapon held in a hand: the whole model rides the hand joint's own matrix (nothing of it is skinned).
     local = (uAttachMatrix * vec4(aPos, 1.0)).xyz;
-    localNrm = mat3(uAttachMatrix) * aNrm;
+    localNrm = normalize(mat3(uAttachMatrix) * aNrm);
   }
   else if (uSkinned > 0.5)
   {
@@ -138,51 +144,34 @@ void main()
       }
     }
     local = p.xyz;
-    localNrm = np;
+    // The length of a pedestrian's normal is the shade baked into the model (models3d.cpp, COLOR_0): the blend of the
+    // joints keeps the direction, the length is the vertex's own.
+    localNrm = normalize(np) * length(aNrm);
   }
-  // A crushed corner: the block the game flagged is pushed in along the car's own axes, and the displacement
-  // depends only on where the vertex stands — the body, the doors, the bumper and the lamps are separate meshes,
-  // and pushing along the surface normal moved two surfaces that share a seam in different directions, which
-  // tore the corner open and left pieces of bumper hanging in the air (turn 253). A model with no damage gets
-  // none of this.
-  if (uDent.x + uDent.y + uDent.z + uDent.w > 0.01 && dot(uPlanSize, uPlanSize) > 0.0)
+  // Damage as the car's own sprite draws it (tools/models/carsmith/damage.py): the difference between the whole sprite
+  // and the one with the game's damage delta on it, read at every vertex. A car has no skeleton, so the two skinning
+  // attributes carry it: aWeights = how deep the metal is folded for the four corners (rear right, rear left, front
+  // left, front right: the game's bits 0..3), the low byte of aJoints = the tone of the paint there (128 = unchanged),
+  // the high bytes of its first two = depth and tone of the windscreen bit. A model without them has joints of -1.
+  // The displacement depends only on the place, never on the normal: two parts that share a seam stay together
+  // (turn 253). The sprite's outline does not change with the damage, so the metal goes down and hardly sideways;
+  // the wheels get no uDent. `crush` in damage.py is the same sum for the previews: keep the two alike.
+  vDent = vec2(0.0, 1.0);
+  if (uSkinned < 0.5 && uAttach < 0.5 && aJoints.x >= 0.0 && uPlanSize.z > 0.0 &&
+      uDent.x + uDent.y + uDent.z + uDent.w + uCrack > 0.01)
   {
-    float hw = uPlanSize.x * 0.5;
-    float hl = uPlanSize.y * 0.5;
     float top = uPlanSize.z;
-// Above the sill only: the tyres and the arches keep their shape while the wing above them folds in.
-    float up = clamp((local.y - top * 0.16) / max(top * 0.55, 1e-4), 0.0, 1.0);
+    vec4 hit = uDent.wzxy; // uDent: front left, front right, rear left, rear right in the game's bits 2, 3, 1, 0
+    vec2 screen = floor(aJoints.xy / 256.0);
+    vec4 tone = vec4(aJoints.xy - screen * 256.0, aJoints.zw) / 128.0;
+    vec4 dark = mix(vec4(1.0), tone, hit);
+    float up = clamp((local.y / top - 0.16) / 0.55, 0.0, 1.0);
     up = up * up * (3.0 - 2.0 * up);
-    vec2 push = vec2(0.0);
-    float dent = 0.0;
-    for (int c = 0; c < 4; c++)
-    {
-      float d = c == 0 ? uDent.x : (c == 1 ? uDent.y : (c == 2 ? uDent.z : uDent.w));
-      if (d <= 0.001) { continue; }
-      // uDent is front-right, front-left, rear-right, rear-left: the sides alternate in x, the ends in z.
-      float sx = (c == 0 || c == 2) ? 1.0 : -1.0;
-      float sz = c < 2 ? -1.0 : 1.0;
-      float fx = clamp(local.x * sx / max(hw, 1e-4), -1.0, 1.0);
-      float fz = clamp(local.z * sz / max(hl, 1e-4), -1.0, 1.0);
-      float wx = smoothstep(0.30, 1.0, fx);
-      float wz = smoothstep(0.25, 1.0, fz);
-      float w = wx * wz * up * d;
-      dent += w;
-      push += vec2(sx * wx, sz * wz) * w;
-    }
-    dent = min(dent, 1.35);
-    local.x -= push.x * hw * 0.62;
-    local.z -= push.y * hl * 0.34;
-    local.y -= dent * top * 0.14;
-// The folded metal buckles: a wave across the crush that follows the body's own axes, so two surfaces at the
-// same place still move together.
-    float waveArg = local.z * 52.0 + local.x * 31.0;
-    float waveH = dent * top * 0.055;
-    local.y += sin(waveArg) * waveH;
-    local.x += sin(local.z * 44.0) * dent * hw * 0.040;
-// Tilt the shading normal with the buckle: without the slope the dented bonnet still reflected the sky like a
-// flat mirror across the folds (the metal branch is driven by the vertex normal).
-    localNrm = normalize(localNrm + vec3(-cos(waveArg) * 31.0 * waveH, 0.0, -cos(waveArg) * 52.0 * waveH));
+    float dent = min(dot(aWeights, hit) + screen.x / 255.0 * uCrack, 1.0) * up;
+    vDent = vec2(dent, dark.x * dark.y * dark.z * dark.w * mix(1.0, screen.y / 128.0, uCrack));
+    local.x -= clamp(local.x / 0.12, -1.0, 1.0) * dent * 0.016;
+    local.z -= clamp(local.z / 0.20, -1.0, 1.0) * dent * 0.016;
+    local.y -= dent * min(top * 0.19, 0.075);
   }
 // A door panel swings about its hinge: the game keeps each car door's own state (Car_Door::mState and its
 // animation frame), the instance carries the open fraction and this turns the panel in the model's own space.
@@ -219,6 +208,24 @@ void main()
       local.y = uDoorHinge.y + rel.y * dc + side * rel.x * ds;
       localNrm = vec3(localNrm.x * dc - side * localNrm.y * ds, localNrm.y * dc + side * localNrm.x * ds,
                       localNrm.z);
+    }
+    else if (uDoorLift < 0.0)
+    {
+      // A folding door (the Karma Bus): the half on the hinge turns out, the other half turns back from the fold,
+      // -uDoorLift cells from the hinge, so the open leaf stands out of the flank folded in two.
+      vec2 rel = vec2(local.x, local.z) - uDoorHinge;
+      float along = uDoorAngle * uDoorHinge.x < 0.0 ? -1.0 : 1.0;
+      vec2 fold = vec2(0.0, 0.0);
+      vec2 turn = vec2(dc, ds);
+      if (rel.y * along > -uDoorLift)
+      {
+        fold = vec2(0.0, -uDoorLift * along);
+        turn.y = -ds;
+      }
+      rel -= fold;
+      local.x = uDoorHinge.x + fold.y * ds + rel.x * turn.x + rel.y * turn.y;
+      local.z = uDoorHinge.y + fold.y * dc - rel.x * turn.y + rel.y * turn.x;
+      localNrm = vec3(localNrm.x * turn.x + localNrm.z * turn.y, localNrm.y, -localNrm.x * turn.y + localNrm.z * turn.x);
     }
     else
     {

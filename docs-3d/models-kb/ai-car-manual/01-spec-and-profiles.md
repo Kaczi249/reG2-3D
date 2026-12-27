@@ -1,5 +1,8 @@
 # AI car manual — 01: the spec and the profile tables
 
+> **Historical.** This describes the Blender car builder `build_car.py`, removed on 2026-12-27. The cars are built by
+> `tools/models/carsmith`: see [14-carsmith.md](../14-carsmith.md).
+
 Every car is built from one JSON spec, `tools/specs/cars/car_spec_NNN.json` (NNN = game model id), which holds
 **measurements only** (no geometry). Everything the builder knows about a car comes from here or from the shared
 tables in `tools/cars/vehicle_types.py` (§3). Change a measured number → change the measurement tool and re-dump

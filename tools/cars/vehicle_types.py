@@ -2,7 +2,7 @@
 
 The names are the retail game's own, from `<game folder>/data/nyc.gci` (the folder read by `GTA2_DIR` / `RECOMPLAUNCHER_DATA` or the per-user setup folder) (the `{Name}` header of each car block, in
 `car_model_enum` order; the enum itself lives in `Source/enums.hpp`). The 83 records cover model ids 0..86 with four
-unused slots (9, 15, 20, 43). The body kind is what the Blender builder (`tools/models/blender/build_car.py`) switches on:
+unused slots (9, 15, 20, 43). The body kind is what the Blender builder (`tools/models/carsmith`) switches on:
 a 1950s sedan, a low sports coupé, a one-box van or bus, a cab-plus-box truck, a pickup, a tank, a trailer, a train...
 The style names the variant details (roof hot dog, fire ladder, taxi sign, ...).
 
@@ -256,7 +256,7 @@ def vehicle(model):
 # ---- Per-model build switches -------------------------------------------------------------------------------------
 # Every one of these is a decision the builder cannot take from the sprite: it was measured model by model and is
 # written into the car's spec JSON (`build`: see tools/cars/cars.py) so the whole configuration of a model travels
-# with its data. The builder (tools/models/blender/build_car.py) reads them off the spec; the defaults are the fleet
+# with its data. The builder (tools/models/carsmith) reads them off the spec; the defaults are the fleet
 # rule.
 #
 #   tub_arc      chords a side of the body's cross-section. 8 since turn 994 ("gładka i smukła, a nie ociosany

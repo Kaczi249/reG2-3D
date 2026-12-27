@@ -7,7 +7,7 @@ windows and the lamps sit where the game says they do (`front_wheel`, `rear_whee
     python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json \
         --dump-spec tools/specs/cars            # one car_spec_NNN.json per car
 
-`--only 0,15` does a few. The models themselves are built from the specs by `tools/models/blender/build_car.py`
+`--only 0,15` does a few. The models themselves are built from the specs by `tools/models/carsmith`
 (through `tools/models/build_models.py`); this tool no longer writes any .glb (turn 419).
 
 What a spec holds: the sprite index, the measured palette classes and panels (paint, glass, chrome, trim, lamps,
@@ -195,7 +195,7 @@ def main():
     parser.add_argument("--cars", default="", help="the JSON REG2_3D_CARDBG wrote")
     parser.add_argument("--only", default="", help="comma separated car numbers, all by default")
     parser.add_argument("--dump-spec", default="", help="write one car_spec_NNN.json per car into this folder, for the "
-                                                       "Blender builder (tools/models/blender/build_car.py) to model from")
+                                                       "car builder (tools/models/carsmith) to model from")
     parser.add_argument("--refresh-doors", default="", help="only replace the `door_art` of every existing "
                                                            "car_spec_NNN.json in this folder with the measurement in "
                                                            "its doors.json (no sprite re-measurement)")
@@ -370,7 +370,7 @@ def main():
             # than seats, which is what tells a real four-door from the table splitting a coupe's door in two.
             "seats": int(info.get("passengers", 0)) + 1,
             # Where the game puts a pedestrian at this car's doors (car_info::doors, rx/ry in sprite pixels):
-            # the Blender builder hangs the door panels there (build_car.py: add_doors).
+            # the car builder hangs the door panels there (carsmith/car.py: doors_of).
             "door_px": info.get("door_px") or [],
             # The doors as the sprite's own opening frames show them (tools/cars/spritescan.py doors --out doors.json beside the
             # specs): the doorway's span along the body and the end the open door stays attached to. Absent for a
@@ -383,7 +383,7 @@ def main():
             "parts": carparts.analyse(parts),
             # The art's own high-pass shading as a relief grid (spritescan.SpriteParts.relief_rows, plan P1): 25 rows
             # along the body by 5 shares of the half width, ±1.0 = a full highlight or groove. The builder lifts the
-            # lid by it (build_car.py LID_RELIEF); the cells interpolation happens there, on the model's z.
+            # lid by it (the former Blender builder); the cells interpolation happens there, on the model's z.
             "relief": {"shares": [0.0, 0.25, 0.5, 0.75, 1.0], "values": parts.relief_rows()},
             "rim": {"depth_px": rim["depth_px"], "half_px": rim["half_px"], "ratio": rim["ratio"],
                     "band_px": rim["band_px"], "end_rear_px": rim["end_rear_px"],

@@ -1,5 +1,8 @@
 # AI car manual — 03: geometry invariants (rules, not history)
 
+> **Historical.** This describes the Blender car builder `build_car.py`, removed on 2026-12-27. The cars are built by
+> `tools/models/carsmith`: see [14-carsmith.md](../14-carsmith.md).
+
 Every rule below is stated as **what must be true**, **why** (what breaks without it), **what measures it** (the tool
 that turns red) and **the fix pattern**. Keep this file as the checklist for any edit to `build_car.py`. Section 04
 is the command sequence; `00-contracts-and-axes.md` is the coordinate system; `02-builder-api-and-bodystate.md` has

@@ -1654,3 +1654,15 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Checked:** both renderers by day, by night and in rain, both views, steps on all three maps; classic lighting
   against turn 1006. **Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer, shimmer in
   motion.
+
+## Turn 1008 — the work of several sessions in one commit: carsmith, propsmith, action clips, plan for VR
+
+- **Area:** models, tools, docs
+- **Cars:** all bodies come from `tools/models/carsmith` (Python and numpy, no Blender); the Blender builder and the audits
+  that belonged to it are gone. The game build rebuilds the cars when their sources change (`-DREG2_BUILD_CARS=OFF`
+  leaves the folder alone). See `docs-3d/models-kb/14-carsmith.md`.
+- **Objects, weapons, plants:** `tools/models/propsmith`, five objects are new. See `docs-3d/models-kb/15-propsmith.md`.
+- **Characters:** the poses for doors, seats, jumps and blows are clips with keys (`port/3D/ped_clips.hpp`).
+- **Plan only:** VR (`docs-3d/PLAN-VR.md`), no code yet.
+- **Checked:** the commit builds; 153 models load without a failure; the game starts and draws in OpenGL and Vulkan, both
+  views. The models and clips were not looked over one by one here, and some of that work is still going on.

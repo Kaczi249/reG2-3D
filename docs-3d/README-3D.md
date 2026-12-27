@@ -3635,7 +3635,6 @@ and the slanted quad).
 | `REG2_3D_NOCHASE=1` | disables camera following the car in TPP (on by default: the camera holds the car's heading, otherwise after the first turn "steering is reversed") |
 | `REG2_3D_STEERTEST=1` (+ `REG2_3D_STEERPROBE=1`) | harness: presses forward, then forward+left, and logs the sign of the sprite's rotation (`[steertest]`) |
 | `REG2_3D_TESTANGLE=<rad>` | test model (car and pedestrian) angle — e.g. `3.1416` shows the pedestrian's face |
-| `REG2_3D_TESTPRONE=1` | with `REG2_3D_TESTMODEL=<ped>`: that model drawn lying down (`AddPedLying`) |
 | `REG2_3D_TESTDECAL=1` | with `REG2_3D_TESTMODEL=<n>`: adds a flat decal (skid mark/puddle) in front of the camera — decal path preview |
 | `REG2_3D_CHASE=1` | same as the **CHASE CAMERA** option in the menu (CONTROLS); off by default |
 | `REG2_3D_INPUTDBG=1` | logs the input bits the game sees (`[input] forward/back/left/right`) |
@@ -5292,7 +5291,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTDIST=<cells>` | with `REG2_3D_TESTMODEL`: how far in front of the camera the test model stands (default 1,6) |
 | `REG2_3D_TESTDAMAGE=<0..1>` | with `REG2_3D_TESTMODEL=<car>`: dents, soot and cracked glass on the test model |
 | `REG2_3D_TESTWRECK=1` | with `REG2_3D_TESTMODEL=<car>`: the wreck pose — the burnt-out body sits on its springs |
-| `REG2_3D_TESTPOSE=<1..3>[,<t>]` | with `REG2_3D_TESTMODEL=<ped>`: the game's car poses at frame progress `t` — `1` getting in/carjacking, `2` getting out, `3` pulled out through the window; `REG2_3D_TESTPOSE=4` the electrocuted body shaking; `REG2_3D_TESTPOSE=5,<t>` a body falling through the air (t 0..1 through its 17 frames) |
+| `REG2_3D_TESTCLIP=<clip>,<key>[,<mirror>]` | with `REG2_3D_TESTMODEL=<ped>`: the body in one key of an action clip (`port/3D/ped_clips.hpp`: 0 jump, 1 enter door, 2 enter seat, 3 carjack, 4 exit, 5 pulled out, 6 punch, 7/8 fall front/behind, 9 drop, 10 lying, 11 drowning); replaces `TESTPOSE` and `TESTPRONE` |
 | `REG2_3D_TESTMODEL=<n>` | holds a single model (index from `addons/models/index.json`) 1,6 cells in front of the camera — checking an individual file |
 | `REG2_3D_TESTSKIN=<i>` | with `REG2_3D_TESTMODEL=<car>`: gives the model the sprite with index `i` (`car_2`, palette 2) — the model is evaluated together with its own texture, without looking for the car in the city. The four colours come from that sprite the way a live car's do (`ReadCarLook`, turn 301), so the lacquer matches the art; without a skin the fixed `kTestCar` colours are used |
 | `REG2_3D_TESTSKINREMAP=<n>` | with `REG2_3D_TESTSKIN`: the sprite in that remap variant (`CarRemapTextures.GetRemappedTexture(i, n)`) instead of remap 0 — the recoloured art the game hands a live car of the type, so the analyser is tested on the palette the game really uses (turn 388) |

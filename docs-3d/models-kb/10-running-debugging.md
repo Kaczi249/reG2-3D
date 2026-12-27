@@ -242,7 +242,7 @@ On startup the log prints the model line — look for `[models3d] 139 models, 76
 | `REG2_3D_TESTWALK=<phase>`, `REG2_3D_TESTJUMP=<0..1>`, `REG2_3D_TESTVAULT=1` | gait / jump / vault |
 | `REG2_3D_TESTWEAPON=<1\|2\|3>`, `REG2_3D_TESTWEAPONMODEL=<0..10>`, `REG2_3D_TESTATTACK=1`, `REG2_3D_TESTRECOIL=<0..1>`, `REG2_3D_TESTMUZZLE=1` | armed pose, chosen weapon, firing pose, recoil, muzzle flash |
 | `REG2_3D_TESTSMOKE=<0..1>`, `REG2_3D_TESTPUNCH=<0..1>` | smoke drag, punch/throw |
-| `REG2_3D_TESTPOSE=<1..3>[,<t>]`, `=4` (shock), `=5,<t>` (air fall), `REG2_3D_TESTPRONE=<fall>[,[back],[twist]]` | car poses, electrocution, fall flail, prone |
+| `REG2_3D_TESTCLIP=<clip>,<key>[,<mirror>]`, `REG2_3D_CLIPDBG=1` | one key of an action clip on the test body; log of the clips the bodies play |
 | `REG2_3D_PLAYERHAIR`, `REG2_3D_PLAYERBEARD`, `REG2_3D_PLAYERFACE` | the player's own look |
 
 ### Any model

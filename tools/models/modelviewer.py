@@ -233,7 +233,7 @@ def group_folders(models_root):
 
 
 def livery_roots():
-    """Folders that may hold the runtime livery sheets (tools/audit/car_sheet_dump.py writes `livery_<sprite>.rgba`):
+    """Folders that may hold the runtime livery sheets (tools/models/carsmith/lacquer.py --sheets writes `livery_<sprite>.rgba`):
     `$REG2_3D_LIVERY`, the per-user reG2 folder's `livery`, the release folders, assets/livery and /tmp/reg2-livery."""
     roots = []
     value = os.environ.get("REG2_3D_LIVERY")
@@ -576,7 +576,7 @@ async function parseGlb(url) {
       const vbase = vertBase;
       const n = attrs.NORMAL !== undefined ? readAccessor(gltf, dv, binStart, attrs.NORMAL)
                                            : new Float32Array((p.length / 3) * 3).fill(1);
-      // The car's paint faces carry the atlas uv (build_car.py PLAN_UV_REGIONS) the runtime livery sheet answers;
+      // The car's paint faces carry the atlas uv (tools/models/carsmith/uv.py) the runtime livery sheet answers;
       // the rest of the models' uv addresses ped detail tiles or nothing, and is only passed through.
       const tu = attrs.TEXCOORD_0 !== undefined ? readAccessor(gltf, dv, binStart, attrs.TEXCOORD_0) : null;
       const mat = prim.material !== undefined ? materials[prim.material] : null;
@@ -1012,7 +1012,7 @@ async function ensureGpu(id) {
   return gpu;
 }
 
-// The livery sheet of one car: the texture the game builds for the sprite (tools/audit/car_sheet_dump.py wrote it
+// The livery sheet of one car: its lacquer colours as the game reads them (tools/models/carsmith/lacquer.py --sheets wrote it
 // from `REG2_3D_CARSHEETDBG`). Decoded here into a plain RGBA texture — the file is "RGBA", width, height as uint32
 // LE, then uint32 pixels 0xAABBGGRR, i.e. the game's own sheet bytes.
 async function ensureSheet(model) {
@@ -1363,7 +1363,7 @@ function updateInfo() {
       const sheet = state.sheets.get(m.livery);
       if (!sheet) return '<br>Livery sheet: ' + (state.sheets.has(m.livery) ? 'not readable' : 'loading…');
       return '<br>Livery sheet: <b>' + sheet.w + ' × ' + sheet.h + '</b>' + (state.liveryOn ? '' : ' (off)');
-    })() : '<br>Livery sheet: <i>none — run tools/audit/car_sheet_dump.py</i>');
+    })() : '<br>Livery sheet: <i>none — run tools/models/carsmith/lacquer.py --sheets</i>');
 }
 
 function updateHash() {
@@ -1626,7 +1626,7 @@ def main():
                              "found automatically in $GTA2_DIR/$RECOMPLAUNCHER_DATA or the per-user reG2 folder "
                              "(addons/atlases, ...), assets/atlases or /tmp/atlases")
     parser.add_argument("--livery", default="",
-                        help="folder of the runtime livery sheets dumped by tools/audit/car_sheet_dump.py "
+                        help="folder of the runtime livery sheets dumped by tools/models/carsmith/lacquer.py --sheets "
                              "(livery_<sprite>.rgba); found automatically in $REG2_3D_LIVERY, the per-user reG2 "
                              "folder's livery, release/*/livery, assets/livery or /tmp/reg2-livery")
     parser.add_argument("--host", default="127.0.0.1")
@@ -1687,7 +1687,7 @@ def main():
     if livery_root:
         print("Livery sheets: %s (%d sprites; press L in the viewer to toggle)" % (livery_root, livery_count))
     else:
-        print("Livery sheets: none (run tools/audit/car_sheet_dump.py --out <folder>, then pass --livery <folder> "
+        print("Livery sheets: none (run tools/models/carsmith/lacquer.py --sheets <folder>, then pass --livery <folder> "
               "or set REG2_3D_LIVERY to it)")
     print("Open: %s   (Ctrl+C stops)" % url)
     sys.stdout.flush()

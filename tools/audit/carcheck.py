@@ -140,10 +140,10 @@ def plan_iou(model, spec):
                 if m.any():
                     t = (z - p[m, 2]) / (q[m, 2] - p[m, 2])
                     parts.append(np.abs(p[m, 0] + (q[m, 0] - p[m, 0]) * t))
-            inside = ((np.minimum(np.minimum(a[:, 2], b[:, 2]), c[:, 2]) <= z) &
-                      (np.maximum(np.maximum(a[:, 2], b[:, 2]), c[:, 2]) >= z))
-            if inside.any():
-                parts.append(np.abs(np.concatenate([a[inside, 0], b[inside, 0], c[inside, 0]])))
+            # (corners on the plane itself; taking every corner of a crossed triangle read coarse meshes too wide)
+            on = np.abs(pos[tris.ravel(), 2] - z) < 1e-5
+            if on.any():
+                parts.append(np.abs(pos[tris.ravel()[on], 0]))
             if parts:
                 half[i] = max(half[i], float(np.concatenate(parts).max()))
     union = float(np.maximum(sprite, half).sum())
@@ -300,6 +300,7 @@ def main():
     ap.add_argument("--only", default="", help="comma separated car numbers")
     ap.add_argument("--all", action="store_true", help="print every car, not only the flagged ones")
     ap.add_argument("--json", default="", help="write the measurements to this file")
+    ap.add_argument("--cars", default=CARS, help="folder of car_NNN.glb to check (default: the installed fleet)")
     args = ap.parse_args()
 
     only = {int(v) for v in args.only.split(",") if v.strip()}
@@ -310,7 +311,7 @@ def main():
         car = int(spec["car"])
         if only and car not in only:
             continue
-        glb = os.path.join(CARS, "car_%03d.glb" % car)
+        glb = os.path.join(args.cars, "car_%03d.glb" % car)
         if not os.path.exists(glb):
             continue
         m = measure(load_model(glb), spec)
@@ -318,7 +319,7 @@ def main():
         for need in REQUIRED:
             if need not in m["materials"]:
                 flags.append("no %s" % need)
-        if spec.get("type") in GLASS_REQUIRED_FOR_KINDS and not any("glass" in n for n in m["materials"]):
+        if spec.get("type") in GLASS_REQUIRED_FOR_KINDS and spec.get("style") != "wreck" and not any("glass" in n for n in m["materials"]):
             flags.append("no glass material")
         # The bow column is a screening number, not a verdict: the model is sampled half way out to its side and the
         # sprite at its outermost column, and the builder's screen is a quartic (half way out = 1/16 of the edge).
