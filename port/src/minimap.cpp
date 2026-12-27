@@ -21,7 +21,7 @@
 #include "winmain.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's radar rotation and GPS route
 #include "radar3d.hpp"
-#if defined(__ANDROID__)
+#if defined(GTA2_TOUCH_CONTROLS)
 #include "touch_controls.hpp"
 #endif
 #include <math.h>
@@ -706,7 +706,7 @@ void Draw()
     // reG2-3D: MINIMAP SIZE scales the minimap alone, apart from HUD SCALE (GitHub #134).
     f32 ui = hud * static_cast<f32>(PortSettings::MinimapScalePercent()) / 100.0f;
     bool top = false;
-#if defined(__ANDROID__)
+#if defined(GTA2_TOUCH_CONTROLS)
     if (PortTouch::Shown())
     {
         top = true;

@@ -66,6 +66,15 @@ const Uint64 kDpadRepeatDelayMs = 400;
 const Uint64 kDpadRepeatMs = 180;
 // The aiming stick fires from this far out of its range; nearer, it only turns the player.
 const f32 kFireForce = 0.35f;
+// The 3D view: a finger dragged over the right half turns the camera by its travel (as a mouse does, not by how far it
+// is held, as a stick does), in radians per density-independent pixel whatever SIZE is: 400 dp, half a phone's width,
+// is half a turn.
+const f32 kLookYaw = 0.0078f, kLookPitch = 0.0052f;
+// On foot the left stick pushed this far past its ring, in its radius, sprints.
+const f32 kSprintReach = 1.45f;
+// Past this the stick's or the steering bar's centre follows the finger, so that a thumb that has slid away turns back
+// at once instead of first crossing all the way it slid.
+const f32 kFollowReach = 1.8f, kFollowBar = 1.15f;
 // CLASSIC's walking stick: nearer its centre, it presses nothing.
 const f32 kWalkDeadZone = 0.25f;
 // In density-independent pixels at SIZE 100.
@@ -84,9 +93,12 @@ enum Mode
     kCar,
     kMenu,
     kMap, // the pause menu's MAP: dragged, pinched and tapped like a phone's map
+    kFoot3D, // on foot in the 3D view, whatever the controls setting: the right half turns the camera
 };
-const u32 kOnClassic = 1u << kClassic, kOnTwin = 1u << kTwin, kOnCar = 1u << kCar, kOnMenu = 1u << kMenu, kOnMap = 1u << kMap;
-const u32 kInGame = kOnClassic | kOnTwin | kOnCar;
+const u32 kOnClassic = 1u << kClassic, kOnTwin = 1u << kTwin, kOnCar = 1u << kCar, kOnMenu = 1u << kMenu, kOnMap = 1u << kMap,
+          kOnFoot3D = 1u << kFoot3D;
+const u32 kOnFoot = kOnClassic | kOnTwin | kOnFoot3D;
+const u32 kInGame = kOnFoot | kOnCar;
 
 enum Label
 {
@@ -112,6 +124,8 @@ enum Label
     kChatLabel,
     // reG2-3D (turn 693): the camera view toggle.
     kCameraLabel,
+    kAimLabel,
+    kHandbrakeLabel,
     kNumLabels,
 };
 
@@ -120,21 +134,22 @@ const char kLanguageCodes[] = "efgis";
 // reG2-3D (turn 693): every row gains CAMERA, the 2D/3D view toggle.
 const char* const kLabels[5][kNumLabels] = {
     {"ATTACK", "JUMP", "ENTER", "GAS", "BRAKE", "FIRE", "HORN", "EXIT", "OK", "BACK", "<", ">", "II", "^",
-     "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA"},
+     "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA", "AIM", "HAND-\nBRAKE"},
     {"FRAPPER", "SAUTER", "MONTER", "GAZ", "FREIN", "TIRER", "KLAXON", "SORTIR", "OK", "RETOUR", "<", ">",
-     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA", "VISER", "FREIN\nA MAIN"}, // reG2-3D (turn 693)
     {"ANGRIFF", "SPRINGEN", "EIN-\nSTEIGEN", "GAS", "BREMSE", "FEUER", "HUPE", "AUS-\nSTEIGEN", "OK",
-     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAMERA"}, // reG2-3D (turn 693)
+     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAMERA", "ZIELEN", "HAND-\nBREMSE"}, // reG2-3D (turn 693)
     {"ATTACCA", "SALTA", "SALI", "GAS", "FRENO", "SPARA", "CLACSON", "SCENDI", "OK", "INDIETRO", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAMERA"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAMERA", "MIRA", "FRENO\nA MANO"}, // reG2-3D (turn 693)
     {"ATACAR", "SALTAR", "SUBIR", "GAS", "FRENO", "DISPARAR", "CLAXON", "BAJAR", "OK", "ATRAS", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAMARA"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAMARA", "APUNTAR", "FRENO\nDE MANO"}, // reG2-3D (turn 693)
 };
 
 // The port's languages (PortLanguages): each label's key in <code>_ui.txt, NULL for the symbols. Drawn in the game's font
 // only, as lang kPortLabels; English where the translation lacks one.
 const char* const kLabelKeys[kNumLabels] = {"r2_327", "r2_328", "r2_329", "r2_330", "r2_331", "r2_332", "r2_333", "r2_334", "r2_335",
-                                            "r2_336", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "r2_337", "r2_338", NULL}; // reG2-3D (turn 693): CAMERA has no key
+                                            "r2_336", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "r2_337", "r2_338", NULL, // reG2-3D (turn 693): CAMERA has no key
+                                            "r2_494", "r2_487"}; // the pad layout page's AIM and HANDBRAKE
 const s32 kPortLabels = 5;
 
 // The label in the table's glyph codes, '\n' between its lines.
@@ -174,6 +189,8 @@ struct Button
     bool mNet; // only in a network game's round
     SDL_Scancode mKey; // pressed as this key instead
     bool mViewToggle; // reG2-3D (turn 693): toggles the 2D/3D camera with the dive, as V does
+    bool mLatch; // a tap holds it down until the next tap
+    bool mLooks; // in the 3D view, the finger on it dragged turns the camera too
 };
 const f32 kPauseTop = 0.21f;
 // Under the HUD's money, hearts and weapon, which grow with HUD SCALE.
@@ -184,6 +201,8 @@ f32 PauseTop()
 // reG2-3D (turn 911): the touch buttons follow the modern default pad map (compat/src/pad.cpp's kDefaultPad): attack
 // is RT, jump X, prev / next the d-pad's left and right (weapons on foot, radio in a car), the car's horn B and its
 // roof gun RB, as the pad's own buttons.
+// On a short screen the pause button's row starts 228 units up (MakeLayout), so nothing in a game's modes may reach
+// higher: EXIT and NEXT once lay under CAMERA there, and a tap on it left the car.
 const Button kButtons[] = {
     // reG2-3D (turn 911): RT attacks, X jumps, the left stick's direction d-pad buttons step the weapons
     {kAttackLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnClassic, 24, 28, 0, 92},
@@ -191,24 +210,32 @@ const Button kButtons[] = {
     {kEnterLabel, kY, -1, kOnClassic, 30, 136, 0, 68},
     // reG2-3D (turn 911): d-pad left / right (weapons on foot, radio in a car)
     {kPrevLabel, kLeft, -1, kOnClassic, 128, 112, 0, 56},
-    {kNextLabel, kRight, -1, kOnClassic, 108, 184, 0, 56},
+    {kNextLabel, kRight, -1, kOnClassic, 108, 169, 0, 56},
     // reG2-3D (turn 911): the same on foot in TWIN STICK
     {kJumpLabel, kX, -1, kOnTwin, 20, 20, 0, 64},
     {kEnterLabel, kY, -1, kOnTwin, 20, 96, 0, 64},
-    {kPrevLabel, kLeft, -1, kOnTwin, 84, 172, 0, 56},
-    {kNextLabel, kRight, -1, kOnTwin, 20, 172, 0, 56},
+    {kPrevLabel, kLeft, -1, kOnTwin, 84, 168, 0, 56},
+    {kNextLabel, kRight, -1, kOnTwin, 20, 168, 0, 56},
+    // On foot in the 3D view: ATTACK under the thumb, whose drag also aims it, and the others on two arcs around it.
+    // AIM (LT) is a latch: a thumb cannot hold it and turn the camera.
+    {kAttackLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnFoot3D, 24, 28, 0, 92, false, SDL_SCANCODE_UNKNOWN, false, false, true},
+    {kJumpLabel, kX, -1, kOnFoot3D, 140, 18, 0, 64},
+    {kAimLabel, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, kOnFoot3D, 126, 90, 0, 64, false, SDL_SCANCODE_UNKNOWN, false, true},
+    {kEnterLabel, kY, -1, kOnFoot3D, 32, 150, 0, 64},
+    {kPrevLabel, kLeft, -1, kOnFoot3D, 172, 160, 0, 48},
+    {kNextLabel, kRight, -1, kOnFoot3D, 112, 166, 0, 48},
     // reG2-3D (turn 911): the car's roof gun on RB, the horn on B
     {kGasLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnCar, 24, 28, 0, 96},
     {kBrakeLabel, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, kOnCar, 138, 22, 0, 80},
     {kFireLabel, kRb, -1, kOnCar, 34, 140, 0, 64},
     {kHornLabel, kB, -1, kOnCar, 236, 30, 0, 56},
-    {kExitLabel, kY, -1, kOnCar, 104, 210, 0, 60},
+    {kHandbrakeLabel, kX, -1, kOnCar, 114, 112, 0, 64},
+    {kExitLabel, kY, -1, kOnCar, 190, 118, 0, 60},
     // Under the HUD's money, hearts and weapon, which take the top fifth of the right edge at HUD SCALE 100.
     {kPauseLabel, kStart, -1, kInGame, 16, -1, kPauseTop, 56},
     // reG2-3D (turn 693): left of the pause button, the 2D <-> 3D camera toggle (V on a keyboard).
     {kCameraLabel, 0, -1, kInGame, 80, -1, kPauseTop, 56, false, SDL_SCANCODE_UNKNOWN, true},
-    // A network game's round: SCORES held shows the scoreboard (the pad's Back), CHAT starts a line (F10); left of
-    // the vehicle's EXIT column, which reaches up to the pause button's row on short screens
+    // A network game's round: SCORES held shows the scoreboard (the pad's Back), CHAT starts a line (F10)
     {kScoresLabel, kBackBit, -1, kInGame, 172, -1, kPauseTop, 56, true},
     {kChatLabel, 0, -1, kInGame, 236, -1, kPauseTop, 56, true, SDL_SCANCODE_F10},
     {kOkLabel, kA, -1, kOnMenu, 18, 22, 0, 84},
@@ -226,6 +253,7 @@ enum FingerKind
     kDpadFinger,
     kMouseFinger,
     kMapFinger,
+    kLookFinger, // turns the 3D view's camera
     kBlocked, // in a game on no control: kept from the game's mouse
 };
 
@@ -234,7 +262,7 @@ struct Finger
     SDL_FingerID mId;
     FingerKind mKind;
     s32 mButton;
-    f32 mX, mY; // a map finger's place in frame pixels, and in the window from 0 to 1
+    f32 mX, mY; // a map, look or button finger's place in frame pixels, and a map finger's in the window from 0 to 1
     f32 mNx, mNy;
 };
 const s32 kMaxFingers = 10;
@@ -245,6 +273,7 @@ struct ButtonState
     s32 mFingers;
     Uint64 mPressedAt;
     unsigned mPressedFrame;
+    bool mLatched;
 };
 ButtonState sButtons[kNumButtons];
 
@@ -254,6 +283,7 @@ struct Stick
     f32 mX, mY; // where the finger landed, in frame pixels
     f32 mDx, mDy; // -1 to 1
     f32 mSlide; // along the steering bar, -1 to 1
+    bool mSprint; // pushed past the ring
 };
 Stick sSticks[2];
 
@@ -388,6 +418,10 @@ Mode CurrentMode()
     {
         return kCar;
     }
+    if (PortFrame3D::TppActive())
+    {
+        return kFoot3D;
+    }
     return port_TwinStick() == 1 ? kTwin : kClassic;
 }
 
@@ -484,8 +518,24 @@ void StickMove(s32 stick, f32 x, f32 y)
 {
     Stick& s = sSticks[stick];
     const f32 r = kStickRadius * sLayout.mUnit;
+    const f32 reach = kSlideReach * sLayout.mUnit;
+    const bool bar = stick == 0 && sMode == kCar;
+    if (bar)
+    {
+        s.mX = SDL_clamp(s.mX, x - reach * kFollowBar, x + reach * kFollowBar);
+    }
     f32 dx = x - s.mX, dy = y - s.mY;
-    const f32 d = sqrtf(dx * dx + dy * dy);
+    f32 d = sqrtf(dx * dx + dy * dy);
+    if (!bar && d > r * kFollowReach)
+    {
+        const f32 k = r * kFollowReach / d;
+        s.mX = x - dx * k;
+        s.mY = y - dy * k;
+        dx *= k;
+        dy *= k;
+        d = r * kFollowReach;
+    }
+    s.mSprint = stick == 0 && ((1u << sMode) & kOnFoot) && d > r * kSprintReach;
     if (d > r)
     {
         dx *= r / d;
@@ -493,7 +543,6 @@ void StickMove(s32 stick, f32 x, f32 y)
     }
     s.mDx = r > 0 ? dx / r : 0;
     s.mDy = r > 0 ? dy / r : 0;
-    const f32 reach = kSlideReach * sLayout.mUnit;
     s.mSlide = reach > 0 ? SDL_clamp((x - s.mX) / reach, -1.0f, 1.0f) : 0;
 }
 
@@ -521,6 +570,17 @@ void Mouse(Uint32 type, f32 nx, f32 ny)
         e.button.y = y;
     }
     port_OnInputEvent(e);
+}
+
+// The finger's travel since its last place, as the 3D view's camera turn.
+void Look(Finger& f, f32 x, f32 y)
+{
+    const f32 dp = sLayout.mUnit / PortSettings::TouchSize();
+    if (dp > 0)
+    {
+        PortFrame3D::AddLook((x - f.mX) / dp * kLookYaw, (y - f.mY) / dp * kLookPitch);
+    }
+    f.mX = x, f.mY = y;
 }
 
 Finger* FindFinger(SDL_FingerID id)
@@ -688,32 +748,43 @@ void StartFinger(const SDL_TouchFingerEvent& t)
     const f32 x = (t.x * l.mWindowW - l.mWindowX) / l.mWindowScale, y = (t.y * l.mWindowH - l.mWindowY) / l.mWindowScale;
     if (sVisible)
     {
+        // The nearest button whose edge the finger is within a fifth of the radius of: two buttons' slack overlaps.
+        s32 hit = -1;
+        f32 nearest = 1.2f;
         for (s32 i = 0; i < kNumButtons; i++)
         {
             f32 bx, by, r;
             ButtonPlace(kButtons[i], &bx, &by, &r);
-            r *= 1.15f; // a finger's slack
-            if (Active(kButtons[i]) && (x - bx) * (x - bx) + (y - by) * (y - by) <= r * r)
+            const f32 d = r > 0 ? hypotf(x - bx, y - by) / r : nearest;
+            if (Active(kButtons[i]) && d < nearest)
             {
-                f.mKind = kButtonFinger;
-                f.mButton = i;
-                if (sButtons[i].mFingers++ == 0)
-                {
-                    // reG2-3D (turn 693): the CAMERA button asks the frame to toggle the view.
-                    if (kButtons[i].mViewToggle)
-                    {
-                        PortFrame3D::RequestViewToggle();
-                    }
-                    else if (kButtons[i].mKey)
-                    {
-                        Key(kButtons[i].mKey, true);
-                    }
-                    sButtons[i].mPressedAt = SDL_GetTicks();
-                    sButtons[i].mPressedFrame = port_FrameCount();
-                    Tick();
-                }
-                return;
+                hit = i;
+                nearest = d;
             }
+        }
+        if (hit >= 0)
+        {
+            f.mKind = kButtonFinger;
+            f.mButton = hit;
+            f.mX = x, f.mY = y;
+            ButtonState& state = sButtons[hit];
+            if (state.mFingers++ == 0)
+            {
+                // reG2-3D (turn 693): the CAMERA button asks the frame to toggle the view.
+                if (kButtons[hit].mViewToggle)
+                {
+                    PortFrame3D::RequestViewToggle();
+                }
+                else if (kButtons[hit].mKey)
+                {
+                    Key(kButtons[hit].mKey, true);
+                }
+                state.mLatched = kButtons[hit].mLatch && !state.mLatched;
+                state.mPressedAt = SDL_GetTicks();
+                state.mPressedFrame = port_FrameCount();
+                Tick();
+            }
+            return;
         }
         if (sMode == kMap)
         {
@@ -745,7 +816,14 @@ void StartFinger(const SDL_TouchFingerEvent& t)
             if (stick >= 0 && !sSticks[stick].mOn)
             {
                 f.mKind = stick ? kAimStick : kMoveStick;
-                sSticks[stick] = {true, x, y, 0, 0, 0};
+                sSticks[stick] = {true, x, y, 0, 0, 0, false};
+                return;
+            }
+            // The 3D view: anywhere else on the right turns the camera, on foot and around a vehicle.
+            if (stick < 0 && PortFrame3D::TppActive())
+            {
+                f.mKind = kLookFinger;
+                f.mX = x, f.mY = y;
                 return;
             }
             f.mKind = kBlocked;
@@ -784,6 +862,15 @@ void MoveFinger(const SDL_TouchFingerEvent& t)
         case kMoveStick:
         case kAimStick:
             StickMove(pF->mKind == kAimStick, x, y);
+            break;
+        case kLookFinger:
+            Look(*pF, x, y);
+            break;
+        case kButtonFinger:
+            if (kButtons[pF->mButton].mLooks)
+            {
+                Look(*pF, x, y);
+            }
             break;
         case kDpadFinger:
             DpadAim(x, y);
@@ -1468,7 +1555,8 @@ void Update()
     s32 axes[SDL_GAMEPAD_AXIS_COUNT] = {};
     for (s32 i = 0; i < kNumButtons; i++)
     {
-        const bool down = sButtons[i].mFingers > 0 ||
+        // A latch is down by its state alone, not by the finger that has just let it go.
+        const bool down = kButtons[i].mLatch ? sButtons[i].mLatched : sButtons[i].mFingers > 0 ||
                           (sButtons[i].mPressedAt && (now < sButtons[i].mPressedAt + kMinPressMs ||
                                                       (frame < sButtons[i].mPressedFrame + kMinPressFrames &&
                                                        now < sButtons[i].mPressedAt + kMaxPressWaitMs)));
@@ -1497,6 +1585,10 @@ void Update()
             axes[i * 2] = static_cast<s32>((bar ? SteerAxis(sSticks[i].mSlide) : sSticks[i].mDx) * 32767);
             axes[i * 2 + 1] = bar ? 0 : static_cast<s32>(sSticks[i].mDy * 32767);
         }
+    }
+    if (sSticks[0].mOn && sSticks[0].mSprint)
+    {
+        buttons |= kA; // SPRINT, on foot
     }
     const f32 aimForce = sqrtf(sSticks[1].mDx * sSticks[1].mDx + sSticks[1].mDy * sSticks[1].mDy);
     if (sSticks[1].mOn && aimForce >= kFireForce)
@@ -1537,6 +1629,28 @@ f32 MenuButtonsLeft()
     return left;
 }
 
+f32 GameButtonsLeft()
+{
+    int frameW = 640, frameH = 480;
+    port_FrameSize(&frameW, &frameH);
+    f32 left = static_cast<f32>(frameW);
+    if (!sVisible || !((1u << sMode) & kInGame))
+    {
+        return left;
+    }
+    MakeLayout();
+    for (const Button& b : kButtons)
+    {
+        if (Active(b) && b.mBottom >= 0)
+        {
+            f32 x, y, r;
+            ButtonPlace(b, &x, &y, &r);
+            left = SDL_min(left, x - r);
+        }
+    }
+    return left;
+}
+
 f32 LeftStickTop()
 {
     MakeLayout();
@@ -1568,7 +1682,7 @@ void Draw()
         }
         f32 x, y, r;
         ButtonPlace(b, &x, &y, &r);
-        Plate(x, y, r, k, sButtons[i].mFingers > 0);
+        Plate(x, y, r, k, sButtons[i].mFingers > 0 || sButtons[i].mLatched);
         Text(b.mLabel, x, y, r * 1.6f, SDL_min(1.0f, k * 0.95f));
     }
     if (sMode == kMap)
@@ -1618,7 +1732,7 @@ void Draw()
         }
         Plate(x, y, stickR, k * 0.8f * faint, false);
         const bool firing = i == 1 && s.mOn && sqrtf(s.mDx * s.mDx + s.mDy * s.mDy) >= kFireForce;
-        Circle(x + s.mDx * stickR, y + s.mDy * stickR, stickR * 0.42f, Rgba(firing ? 0xFFD84A : 0xFFFFFF, knob), 0);
+        Circle(x + s.mDx * stickR, y + s.mDy * stickR, stickR * 0.42f, Rgba(firing || (s.mOn && s.mSprint) ? 0xFFD84A : 0xFFFFFF, knob), 0);
     }
 }
 } // namespace PortTouch

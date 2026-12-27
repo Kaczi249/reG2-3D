@@ -48,6 +48,9 @@ void SetView3D(bool on);
 // The same toggle as a press of V (with the dive/swoop): the touch controls' CAMERA button asks for it.
 void RequestViewToggle();
 
+// The touch controls' look: turns the 3D view's camera at its next frame, in radians, right and down positive.
+void AddLook(float yaw, float pitch);
+
 // The screen veil of the 2D <-> 3D view change, 0 off .. 1 peak: the 3D pass's composite smears the picture it puts
 // into the game's frame towards its centre with a radial zoom blur of this strength (shader/veil.glsl), with no
 // colour change (the warm burst of turn 468 is gone since turn 916), so the cut between the 2D picture and the 3D

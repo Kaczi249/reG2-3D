@@ -29,6 +29,9 @@
 #include "minimap_internal.hpp"
 #include <SDL3/SDL.h>
 #endif
+#if defined(GTA2_TOUCH_CONTROLS)
+#include "touch_controls.hpp"
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -971,6 +974,17 @@ void DrawFallback(const Canvas& c, Player* pPlayer, s16 textFont)
 }
 #endif
 
+// The right edge of the texts at the bottom right: left of the touch controls' buttons, which would cover them.
+f32 BottomRight(const Canvas& c, f32 right)
+{
+#if defined(GTA2_TOUCH_CONTROLS)
+    return fminf(right, PortTouch::GameButtonsLeft() - 6.0f * c.mUi);
+#else
+    (void)c;
+    return right;
+#endif
+}
+
 void DrawBottomNames(const Canvas& c, s16 zoneFont, s16 carFont)
 {
     const Hud_MapZone& zone = gHud_2B00->mZoneName;
@@ -985,6 +999,7 @@ void DrawBottomNames(const Canvas& c, s16 zoneFont, s16 carFont)
     const f32 zoneLine = static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(static_cast<u16>(zoneFont))) * nameUi;
     const f32 carLine = static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(static_cast<u16>(carFont))) * nameUi;
     // Stacked up from the bottom right corner of the safe area.
+    const f32 right = BottomRight(c, c.mRight);
     f32 y = c.mBottom - kMarginBottom * c.mUi;
     if (carShown)
     {
@@ -1000,13 +1015,13 @@ void DrawBottomNames(const Canvas& c, s16 zoneFont, s16 carFont)
             a = t * 31 / 40;
         }
         a = a < 0 ? 0 : (a > 31 ? 31 : a);
-        DrawTextScreen(c.mRight, y, car.mCarName, carFont, nameUi, palette_types_enum::sprites_2, 0, a < 31, static_cast<u8>(a));
+        DrawTextScreen(right, y, car.mCarName, carFont, nameUi, palette_types_enum::sprites_2, 0, a < 31, static_cast<u8>(a));
         y -= 2.0f * c.mUi;
     }
     if (zoneShown)
     {
         y -= zoneLine;
-        DrawTextScreen(c.mRight, y, zone.mWstr, zoneFont, nameUi, palette_types_enum::sprites_2, 0, zone.mAlphaFlag != 0,
+        DrawTextScreen(right, y, zone.mWstr, zoneFont, nameUi, palette_types_enum::sprites_2, 0, zone.mAlphaFlag != 0,
                        static_cast<u8>(zone.mTransparency));
     }
 }
@@ -1050,6 +1065,7 @@ void DrawSpeedometer(const Canvas& c, Player* pPlayer, s16 textFont, f32 dt)
     wchar_t text[24];
     swprintf(text, L"%d KM/H", static_cast<s32>(sShown + 0.5f));
     const f32 ui = c.mUi * kNameScale;
+    const f32 right = BottomRight(c, c.X(kRight));
     // Above both names of DrawBottomNames and a mission text of two lines
     f32 top = c.mBottom - (kMarginBottom + 58.0f) * c.mUi;
     const Hud_Brief& brief = gHud_2B00->mBrief;
@@ -1057,14 +1073,14 @@ void DrawSpeedometer(const Canvas& c, Player* pPlayer, s16 textFont, f32 dt)
     {
         // Above a longer one too, where its lines reach this corner (a narrow screen, a large HUD SCALE)
         PortUiCentred centred;
-        const f32 left = c.X(kRight) - static_cast<f32>(Frontend::GetMaxTextWidth(text, static_cast<u16>(textFont))) * ui;
+        const f32 left = right - static_cast<f32>(Frontend::GetMaxTextWidth(text, static_cast<u16>(textFont))) * ui;
         if (UI_X(Fix16(640)).ToFloat() > left)
         {
             const f32 line = static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(static_cast<u16>(textFont)));
             top = fminf(top, c.mBottom - ((static_cast<f32>(brief.mNumLines) + kNameScale) * line + 2.0f) * c.mUi);
         }
     }
-    DrawTextScreen(c.X(kRight), top, text, textFont, ui, palette_types_enum::sprites_2, 0);
+    DrawTextScreen(right, top, text, textFont, ui, palette_types_enum::sprites_2, 0);
 }
 
 // reG2-3D: GitHub #161 — DAMAGE FLASH: a red pulse at the screen's edges when the player's health drops.

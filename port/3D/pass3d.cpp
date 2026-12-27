@@ -162,6 +162,18 @@ void SetRenderScale(float scale)
     sAdaptiveScale = clamped;
 }
 
+float sReachScale = 1.0f;
+
+void SetReachScale(float scale)
+{
+    sReachScale = scale < 0.25f ? 0.25f : (scale > 1.0f ? 1.0f : scale);
+}
+
+float ReachScale()
+{
+    return sReachScale;
+}
+
 bool AdaptiveRenderScale()
 {
     static const bool sOn = [] {
@@ -1345,9 +1357,9 @@ float WorldFarCut()
     if (pSwitch && *pSwitch)
     {
         const float reach = static_cast<float>(atof(pSwitch));
-        return reach > 0.0f ? reach : 0.0f;
+        return reach > 0.0f ? reach * sReachScale : 0.0f;
     }
-    return sDefault;
+    return sDefault * sReachScale;
 }
 
 void SetRenderer(GLRenderer* pRenderer)

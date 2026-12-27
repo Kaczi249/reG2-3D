@@ -3621,6 +3621,8 @@ and the slanted quad).
 | `REG2_3D_TOPDOWN3D=1` | **test build**: camera **locked** above the character (pitch −1.42, 7.5 cells, mouse does not work) + sprites instead of models; `V` toggles between this and the game image |
 | `REG2_3D_NOCULL=1` | without batch rejection (frustum + line of sight) — for performance comparison |
 | `REG2_3D_OCCLUSION=0` | turn 875: the screen-space occlusion grid off (the frustum tests and the cluster gates stay) — for A/B; default on |
+| `REG2_3D_NOMERGE=1` | turn 1000: OpenGL draws every world batch by itself instead of joining neighbours in the buffer; read every pass, so the API `env REG2_3D_NOMERGE 1` flips it live |
+| `REG2_3D_CULLAUDIT=1` | turn 1000: keeps the level's vertices on the CPU for the API's `cullaudit` |
 | `REG2_3D_LIGHTCULL=0` | turn 877: the dynamic light list's frustum + occlusion cull off (every gathered light is ranked, as before) — for A/B at night; read every frame |
 | `REG2_3D_LIGHTCULLDBG=1` | turn 877: once a second `[lightcull] gathered N: K out of view, J behind mass, B beams, M kept`; `[lampdbg]` now also prints the count the frame sent (`PortPass3D::ActiveDynLightCount()`) |
 | `REG2_3D_NOCLUSTER=1` | turn 875: the 32-cell cluster gates off (the per-batch frustum tests alone) — for A/B |
@@ -5491,6 +5493,9 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `brief <key>` | a brief — the dialog in the HUD's bottom band — from the text table (turn 843: `brief 2962`), for the HUD layout tests |
 | `trains [board]` | the level's train carriages as `model@x,y` (turn 858); `trains board` sets the Enter key's own objective (`enter_train_37`) on the nearest one (it has to be within the game's 4 cells, the reply says `near X`) — for the ride camera's tests |
 | `pick <u> <v>` | what is under a frame point (`u` horizontal, `v` down, 0..1): point, cell, level, normal, tile, cut-out |
+| `cullaudit <x> <y> <z> <yaw> <pitch>` | turn 1000 (`REG2_3D_CULLAUDIT=1`): rasterises the level in software from that eye with and without the culling and answers how many pixels a culled batch would have shown, and which test (cluster, frustum, occlusion) dropped it |
+| `car <model>` | turn 1000: that car in front of the player on foot |
+| `touch <finger> down\|move\|up <x> <y>` | turn 1000: a finger on the screen (0..1 of the window); only in a build with `-DREG2_TOUCH_DESKTOP=ON`. A hidden window needs `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` for the virtual pad |
 | `shot <file.png>` | the next composed frame; the reply comes after the file is written |
 | `vksky <file.png>` | the next 3D sky rendered by the Vulkan backend with the same camera and sky values (turn 278, [VULKAN-3D.md](./VULKAN-3D.md)) — the GL sky in the frame stays as it is, so both can be compared |
 | `vkworld <file.png>` | the next 3D world pass rendered by the Vulkan backend (V1, turn 280, [VULKAN-3D.md](./VULKAN-3D.md)) — sky, ground/ocean and the visible batches from the same camera/light values; needs the run started with `REG2_3D_VULKAN=1` |
@@ -6174,6 +6179,17 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   button (in game, all three game layouts) toggles the top-down 2D view and the behind-the-back 3D view with the same
   dive and veil as `V`: it calls `PortFrame3D::RequestViewToggle()` (`port/3D/frame3d.cpp`), which `PollToggle()`
   reads as a V press.
+- **Touch layout of the 3D view (turn 1000).** On foot (`kFoot3D`, whatever CONTROLS says): the left stick walks and
+  sprints when pushed 1.45 radii out; any other place on the right half turns the camera by the finger's travel (400 dp
+  = half a turn, `PortFrame3D::AddLook`, through the mouse's own path), and so does a drag that starts on ATTACK; AIM is
+  a latch (tap on, tap off). In a vehicle: HANDBRAKE, and the free part of the right half looks around the car. A tap
+  goes to the nearest button; the stick and the steering bar follow a thumb that slid past them. Nothing in the bottom
+  right group may reach above 228 units: the PAUSE / CAMERA row starts there on a short screen. The HUD's speed, zone
+  and car names stand left of the buttons (`PortTouch::GameButtonsLeft`). A desktop build with the controls:
+  `-DREG2_TOUCH_DESKTOP=ON` (define `GTA2_TOUCH_CONTROLS`).
+- **Adaptive quality (turn 1000, `port/3D/adaptive3d.hpp`).** When a smaller render scale does not make the frame
+  faster (the processor is the limit), the picture gets its sharpness back and the draw reach shrinks instead, down to
+  0.6 (`PortPass3D::ReachScale`: far cut, trees, models); a failed step up is held off for longer each time.
 - **Turn 884 — level-load streaming.** The 3D programs have a disk binary cache (`~/.local/share/reG2-3D/shadercache`,
   `REG2_3D_SHADERCACHE`) and are prewarmed on the game's first frame (`[stream] prewarm`); the low-profile shaders no
   longer get tile relief or specular maps built (`BumpEnabled` follows `PortShader::LowProfile()`, `Config::mSpec`):

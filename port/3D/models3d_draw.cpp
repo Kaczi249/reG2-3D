@@ -10933,7 +10933,7 @@ void Draw(const GLFuncs& gl)
 #endif
         }();
         if (colorPass && sTreeReach > 0.0f && pModel && (pModel->mKind == 4 || pModel->mKind == 5) &&
-            viewDist > sTreeReach + gpu.mRadius * instance.mScale)
+            viewDist > sTreeReach * PortPass3D::ReachScale() + gpu.mRadius * instance.mScale)
         {
             continue;
         }
@@ -10956,7 +10956,7 @@ void Draw(const GLFuncs& gl)
 #endif
         }();
         if (colorPass && sModelReach > 0.0f && !instance.mAlwaysDrawn &&
-            viewDist > sModelReach + gpu.mRadius * instance.mScale)
+            viewDist > sModelReach * PortPass3D::ReachScale() + gpu.mRadius * instance.mScale)
         {
             continue;
         }

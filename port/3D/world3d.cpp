@@ -488,6 +488,45 @@ bool sOccludersBuilt;
 // A bit per cell per level (256x256x8), from the bake (SetMassBits).
 std::vector<unsigned char> sMassBits;
 
+// Draws of neighbouring ranges of the packed buffer under one state, joined into one glDrawArrays: the batches lie in
+// the buffer in the loop's own order, so the triangles and their order are the ones the single draws had (the Vulkan
+// list joins them the same way, vk3d.cpp appendDraw). Flush before any state change and at the end.
+// REG2_3D_NOMERGE=1 draws every batch by itself, for a comparison.
+struct DrawRun
+{
+    const GLFuncs& mGl;
+    int mFirst = 0;
+    int mCount = 0;
+    int mCalls = 0;
+    const bool mSingle; // read per pass, so the test API's "env" switches it between two frames
+
+    explicit DrawRun(const GLFuncs& gl)
+        : mGl(gl), mSingle(getenv("REG2_3D_NOMERGE") != nullptr && atoi(getenv("REG2_3D_NOMERGE")) != 0)
+    {
+    }
+    void Flush()
+    {
+        if (mCount > 0)
+        {
+            mGl.glDrawArrays(GL_TRIANGLES, mFirst, mCount);
+            mCalls++;
+            mCount = 0;
+        }
+    }
+    void Add(const Batch& batch)
+    {
+        if (mCount == 0 || mSingle || mFirst + mCount != batch.mFirst)
+        {
+            Flush();
+            mFirst = batch.mFirst;
+        }
+        mCount += batch.mVertexCount;
+    }
+};
+
+// REG2_3D_CULLAUDIT: the level's vertices kept on the CPU for CullAudit, empty otherwise.
+std::vector<Vertex> sAuditVertices;
+
 // The per-view cull state: the view it was built for, the cluster visibility and the occlusion grid (PortCull3D).
 // Built by EnsureViewCull once per view (the camera changes: a new frame, the reflection's mirror camera).
 PortCull3D::View sCullView;
@@ -3112,6 +3151,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(packed.size() * sizeof(Vertex)), &packed[0],
                         GL_STATIC_DRAW);
         SetupBatchVao(gl);
+        if (getenv("REG2_3D_CULLAUDIT"))
+        {
+            sAuditVertices = packed;
+        }
     }
     mark(5);
     sTileUploaded = uploaded;
@@ -4221,6 +4264,147 @@ void EnsureViewCull()
     EnsureViewCullForView(PortCull3D::CurrentView());
 }
 
+int CullAudit(const float eye[3], float yaw, float pitch, float tanX, float tanY, CullAuditResult* pOut)
+{
+    *pOut = CullAuditResult();
+    if (sAuditVertices.empty())
+    {
+        return -1;
+    }
+    PortCull3D::View view = {};
+    view.mValid = true;
+    view.mTanX = tanX;
+    view.mTanY = tanY;
+    const float cp = cosf(pitch), sp = sinf(pitch), cy = cosf(yaw), sy = sinf(yaw);
+    // The basis BuildCameraBasis (frame3d.cpp) makes: right is up x forward in the map's handedness.
+    const float fwd[3] = {sy * cp, cy * cp, sp}, right[3] = {-cy, sy, 0.0f}, up[3] = {-sy * sp, -cy * sp, cp};
+    for (int a = 0; a < 3; a++)
+    {
+        view.mEye[a] = eye[a];
+        view.mFwd[a] = fwd[a];
+        view.mRight[a] = right[a];
+        view.mUp[a] = up[a];
+    }
+    EnsureViewCullForView(view);
+    const int kW = 192, kH = 108;
+    static float sDepth[kW * kH];
+    static int sOwner[kW * kH];
+    std::fill(sDepth, sDepth + kW * kH, 1e30f);
+    std::fill(sOwner, sOwner + kW * kH, -1);
+    const float kNear = 0.02f;
+    for (int pass = 0; pass < 2; pass++) // the opaque batches, then the cut-out ones in front of them
+    {
+        for (size_t b = 0; b < sBatches.size(); b++)
+        {
+            const Batch& batch = sBatches[b];
+            if (sBatchAlpha[b] != (pass == 1))
+            {
+                continue;
+            }
+            for (int v = 0; v + 2 < batch.mVertexCount; v += 3)
+            {
+                const Vertex* pV = &sAuditVertices[static_cast<size_t>(batch.mFirst + v)];
+                float in[3][3];
+                bool ahead = false;
+                for (int c = 0; c < 3; c++)
+                {
+                    const float d[3] = {pV[c].mPos[0] - eye[0], pV[c].mPos[1] - eye[1], pV[c].mPos[2] - eye[2]};
+                    in[c][0] = d[0] * right[0] + d[1] * right[1] + d[2] * right[2];
+                    in[c][1] = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
+                    in[c][2] = d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2];
+                    ahead = ahead || in[c][2] > kNear;
+                }
+                if (!ahead)
+                {
+                    continue;
+                }
+                // Against the near plane, then a fan of at most two triangles.
+                float poly[4][3];
+                int n = 0;
+                for (int c = 0; c < 3; c++)
+                {
+                    const float* pA = in[c];
+                    const float* pB = in[(c + 1) % 3];
+                    if (pA[2] > kNear)
+                    {
+                        memcpy(poly[n++], pA, sizeof(poly[0]));
+                    }
+                    if ((pA[2] > kNear) != (pB[2] > kNear))
+                    {
+                        const float t = (kNear - pA[2]) / (pB[2] - pA[2]);
+                        for (int a = 0; a < 3; a++)
+                        {
+                            poly[n][a] = pA[a] + (pB[a] - pA[a]) * t;
+                        }
+                        n++;
+                    }
+                }
+                float px[4], py[4], pw[4];
+                for (int c = 0; c < n; c++)
+                {
+                    pw[c] = 1.0f / poly[c][2];
+                    px[c] = (0.5f + 0.5f * poly[c][0] * pw[c] / tanX) * kW;
+                    py[c] = (0.5f - 0.5f * poly[c][1] * pw[c] / tanY) * kH;
+                }
+                for (int k = 1; k + 1 < n; k++)
+                {
+                    const int i1 = k, i2 = k + 1;
+                    const float area = (px[i1] - px[0]) * (py[i2] - py[0]) - (px[i2] - px[0]) * (py[i1] - py[0]);
+                    if (fabsf(area) < 1e-6f)
+                    {
+                        continue;
+                    }
+                    const int x0 = static_cast<int>(fmaxf(0.0f, floorf(fminf(px[0], fminf(px[i1], px[i2])))));
+                    const int x1 = static_cast<int>(fminf(kW - 1.0f, floorf(fmaxf(px[0], fmaxf(px[i1], px[i2])))));
+                    const int y0 = static_cast<int>(fmaxf(0.0f, floorf(fminf(py[0], fminf(py[i1], py[i2])))));
+                    const int y1 = static_cast<int>(fminf(kH - 1.0f, floorf(fmaxf(py[0], fmaxf(py[i1], py[i2])))));
+                    for (int y = y0; y <= y1; y++)
+                    {
+                        for (int x = x0; x <= x1; x++)
+                        {
+                            const float qx = x + 0.5f, qy = y + 0.5f;
+                            const float w1 = ((qx - px[0]) * (py[i2] - py[0]) - (px[i2] - px[0]) * (qy - py[0])) / area;
+                            const float w2 = ((px[i1] - px[0]) * (qy - py[0]) - (qx - px[0]) * (py[i1] - py[0])) / area;
+                            if (w1 < 0.0f || w2 < 0.0f || w1 + w2 > 1.0f)
+                            {
+                                continue;
+                            }
+                            const float depth = 1.0f / (pw[0] + w1 * (pw[i1] - pw[0]) + w2 * (pw[i2] - pw[0]));
+                            // A hair of depth: a face behind another in the same plane is no loss.
+                            if (depth < sDepth[y * kW + x] - 0.03f)
+                            {
+                                sDepth[y * kW + x] = depth;
+                                sOwner[y * kW + x] = static_cast<int>(b);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::vector<unsigned char> drop(sBatches.size(), 0);
+    for (size_t b = 0; b < sBatches.size(); b++)
+    {
+        const Batch& batch = sBatches[b];
+        drop[b] = !BatchInViewCluster(static_cast<int>(b))                                          ? 1
+                  : !PortCull3D::BoxInView(view, batch.mMin, batch.mMax, batch.mRadius)             ? 2
+                  : PortCull3D::OcclusionActive() && PortCull3D::BoxOccluded(batch.mMin, batch.mMax, batch.mRadius) ? 3
+                                                                                                    : 0;
+        pOut->mDrawn += drop[b] == 0;
+        pOut->mOccluded += drop[b] == 3;
+    }
+    for (int i = 0; i < kW * kH; i++)
+    {
+        if (sOwner[i] >= 0 && drop[static_cast<size_t>(sOwner[i])])
+        {
+            pOut->mLost[drop[static_cast<size_t>(sOwner[i])] - 1]++;
+        }
+        pOut->mEmptyBelow += sOwner[i] < 0 && i >= kW * (kH * 2 / 3);
+    }
+    sCullViewValid = false;
+    return pOut->mLost[0] + pOut->mLost[1] + pOut->mLost[2];
+}
+
 void EnsureViewCullFor(const float eye[3], const float right[3], const float up[3], const float fwd[3], float tanX,
                        float tanY)
 {
@@ -4337,6 +4521,7 @@ void Draw(const GLFuncs& gl)
         gl.glEnableVertexAttribArray(3);
         GLuint boundTexture = static_cast<GLuint>(~0u);
         float alphaTestState = -1.0f;
+        DrawRun run(gl);
         int drawn = 0;
         int culled = 0;
         const PortPass3D::Camera& camera = PortPass3D::GetCamera();
@@ -4393,17 +4578,20 @@ void Draw(const GLFuncs& gl)
             const GLuint texture = sBatchGl[i];
             if (texture != boundTexture)
             {
+                run.Flush();
                 gl.glBindTexture(GL_TEXTURE_2D, texture);
                 boundTexture = texture;
             }
             const float alphaTest = sBatchAlpha[i] ? 1.0f : 0.0f;
             if (alphaTest != alphaTestState)
             {
+                run.Flush();
                 gl.glUniform1f(uDepthAlphaTest, alphaTest);
                 alphaTestState = alphaTest;
             }
-            gl.glDrawArrays(GL_TRIANGLES, sBatches[i].mFirst, sBatches[i].mVertexCount);
+            run.Add(sBatches[i]);
         }
+        run.Flush();
         gl.glBindVertexArray(0);
         if (getenv("REG2_3D_CULLDBG"))
         {
@@ -4644,6 +4832,7 @@ void Draw(const GLFuncs& gl)
     float alphaTestState = -1.0f;
     float waterState = -1.0f;
     bool offsetState = false;
+    DrawRun run(gl);
     gl.glUniform1f(uTime, static_cast<float>(SDL_GetTicks()) / 1000.0f);
     // The open sea beyond the map edge: a flat water ring at the level's own water surface height, drawn with the
     // same water material and tile as the ponds, so the edge of the city reads as water to the horizon instead of
@@ -4884,6 +5073,7 @@ void Draw(const GLFuncs& gl)
         const GLuint texture = sBatchGl[i];
         if (texture != boundTexture)
         {
+            run.Flush();
             gl.glBindTexture(GL_TEXTURE_2D, texture);
             boundTexture = texture;
         }
@@ -4891,6 +5081,7 @@ void Draw(const GLFuncs& gl)
         const GLuint bumpTexture = sBatchBump[i] ? sBatchBump[i] : sFlatBumpTex;
         if (bumpTexture != boundBumpTexture)
         {
+            run.Flush();
             gl.glActiveTexture(GL_TEXTURE12);
             gl.glBindTexture(GL_TEXTURE_2D, bumpTexture);
             gl.glActiveTexture(GL_TEXTURE0);
@@ -4900,6 +5091,7 @@ void Draw(const GLFuncs& gl)
         const GLuint specTexture = sBatchSpec[i] ? sBatchSpec[i] : sFlatSpecTex;
         if (specTexture != boundSpecTexture)
         {
+            run.Flush();
             gl.glActiveTexture(GL_TEXTURE13);
             gl.glBindTexture(GL_TEXTURE_2D, specTexture);
             gl.glActiveTexture(GL_TEXTURE0);
@@ -4911,12 +5103,14 @@ void Draw(const GLFuncs& gl)
         const float alphaTest = (sBatchAlpha[i] && !(shadowPass && sNoCutShadow)) ? 1.0f : 0.0f;
         if (alphaTest != alphaTestState)
         {
+            run.Flush();
             gl.glUniform1f(uAlphaTest, alphaTest);
             alphaTestState = alphaTest;
         }
         const float water = sBatchWater[i] ? 1.0f : 0.0f;
         if (water != waterState)
         {
+            run.Flush();
             gl.glUniform1f(uWater, water);
             waterState = water;
         }
@@ -4928,6 +5122,7 @@ void Draw(const GLFuncs& gl)
         const bool cutOut = !shadowPass && !lampPass && sBatchAlpha[i];
         if (cutOut != offsetState)
         {
+            run.Flush();
             if (cutOut)
             {
                 gl.glEnable(GL_POLYGON_OFFSET_FILL);
@@ -4939,8 +5134,9 @@ void Draw(const GLFuncs& gl)
             }
             offsetState = cutOut;
         }
-        gl.glDrawArrays(GL_TRIANGLES, sBatches[i].mFirst, sBatches[i].mVertexCount);
+        run.Add(sBatches[i]);
     }
+    run.Flush();
     if (offsetState)
     {
         gl.glDisable(GL_POLYGON_OFFSET_FILL);
@@ -4988,6 +5184,7 @@ void Draw(const GLFuncs& gl)
         static double sTotalMs;
         static int sFrames;
         static int sBatchTotal;
+        static int sCallTotal;
         static int sOccludedTotal;
         static int sClustersTotal;
         static double sCullTotal;
@@ -4996,6 +5193,7 @@ void Draw(const GLFuncs& gl)
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - statsStart).count();
         sTotalMs += ms;
         sBatchTotal += drawn;
+        sCallTotal += run.mCalls;
         sOccludedTotal += occluded;
         sClustersTotal += sCullClustersVisible;
         sOccludersTotal += sCullOccluders;
@@ -5003,13 +5201,15 @@ void Draw(const GLFuncs& gl)
         if (++sFrames >= 60)
         {
             fprintf(stderr,
-                    "[render3d] stats: world draw %.2f ms/frame, %.0f batches/frame, %.0f occluded by mass, "
+                    "[render3d] stats: world draw %.2f ms/frame, %.0f batches/frame in %.0f calls, %.0f occluded by mass, "
                     "cull %.3f ms/frame (%d of %d clusters in view, %d occluder boxes)\n",
                     sTotalMs / sFrames, static_cast<double>(sBatchTotal) / sFrames,
+                    static_cast<double>(sCallTotal) / sFrames,
                     static_cast<double>(sOccludedTotal) / sFrames, sCullTotal / sFrames, sClustersTotal / sFrames,
                     static_cast<int>(sClusters.size()), sOccludersTotal / sFrames);
             sTotalMs = 0.0;
             sBatchTotal = 0;
+            sCallTotal = 0;
             sOccludedTotal = 0;
             sClustersTotal = 0;
             sOccludersTotal = 0;

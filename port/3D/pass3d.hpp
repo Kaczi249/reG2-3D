@@ -173,6 +173,10 @@ void SetRenderScale(float scale);
 bool AdaptiveRenderScale();
 float MinRenderScale();
 float MaxRenderScale();
+// The share of the profile's own reach (WorldFarCut, the models' and trees' reach) the view is drawn to: 1, less while
+// a phone short of draw calls holds the frame back (adaptive3d.hpp). The far cut's fog moves with it, so nothing pops.
+void SetReachScale(float scale);
+float ReachScale();
 
 // The sun's shadow map. `BeginShadow` binds a depth-only target and sets the light's basis around `centre` (the
 // character), the geometry passes then project into the light's space, and `EndShadow` puts the camera's target back

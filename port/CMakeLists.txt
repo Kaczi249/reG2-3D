@@ -240,7 +240,15 @@ else()
         # libmain.so, whose SDL_main SDLActivity runs (android/README.md), with the touch controls.
         add_library(gta2 SHARED ${gta2_src} src/touch_controls.cpp)
     else()
+        # reG2-3D: a desktop build with the touch controls, to test them without a phone (the test API's "touch").
+        option(REG2_TOUCH_DESKTOP "Build the touch controls into the desktop game (for tests)" OFF)
         add_executable(gta2 ${gta2_src})
+        if(REG2_TOUCH_DESKTOP)
+            target_sources(gta2 PRIVATE src/touch_controls.cpp)
+        endif()
+    endif()
+    if(ANDROID OR REG2_TOUCH_DESKTOP)
+        target_compile_definitions(gta2 PRIVATE GTA2_TOUCH_CONTROLS)
     endif()
     target_compile_definitions(gta2 PRIVATE GTA2_PORT_SDL)
     # A browser has no UDP sockets: no network play on the web.

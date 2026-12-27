@@ -60,6 +60,17 @@ void EnsureViewCull();
 // rows (the camera it renders with), so the cluster gate and the occlusion grid match that camera.
 void EnsureViewCullFor(const float eye[3], const float right[3], const float up[3], const float fwd[3], float tanX,
                        float tanY);
+// REG2_3D_CULLAUDIT=1 (the test API's `cullaudit`): what the culling throws away against what the view shows. The
+// level is drawn in software from the eye, 192x108 with each pixel's batch, and every pixel whose batch a test drops is
+// lost: by the cluster gate, the view test or the occlusion grid. The number of lost pixels, -1 without the switch.
+struct CullAuditResult
+{
+    int mLost[3];
+    int mDrawn;
+    int mOccluded;
+    int mEmptyBelow; // pixels of the frame's lower third with nothing drawn at all: the void seen through the ground
+};
+int CullAudit(const float eye[3], float yaw, float pitch, float tanX, float tanY, CullAuditResult* pOut);
 // The cluster gate: false when the batch's 32-cell cluster is wholly outside the view. Still true when the gates are
 // not built (before the first Build, or with the culling off), so a caller never drops everything by asking early.
 bool BatchInViewCluster(int index);

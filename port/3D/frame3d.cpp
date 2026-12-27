@@ -11,6 +11,9 @@
 #include "settings.hpp"
 // reG2-3D (turn 806): 3D SHOTS — the shot's z and climb, for the tracer
 #include "../src/shot3d.hpp"
+#if defined(GTA2_TOUCH_CONTROLS)
+#include "../src/touch_controls.hpp"
+#endif
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (port/src/gore.cpp)
 #include "../src/gore.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE, DISTANCE AT SPEED and LOOK AHEAD (port/src/cameraextras.cpp)
@@ -28,6 +31,7 @@
 #include "models3d.hpp"
 #include "pass3d.hpp"
 #include "world3d.hpp"
+#include "adaptive3d.hpp"
 #include "cull3d.hpp"
 #include "world3d_capture.hpp"
 #include "tdsprites_api.hpp"
@@ -69,6 +73,7 @@
 #include "Pool.hpp"
 // reG2-3D: the car door states the 3D doors open on
 #include "car_door_state.hpp"
+#include "../src/modmenu.hpp"
 #include "winmain.hpp"
 #include "registry.hpp"
 #include "root_sound.hpp"
@@ -3051,6 +3056,9 @@ static void PollAimCam()
     }
 }
 
+// The touch controls' look not yet turned into the view's (AddLook), in radians.
+float sTouchLookX, sTouchLookY;
+
 void PollMouse(SDL_Window* pWindow)
 {
     PollAimCam();
@@ -3071,6 +3079,7 @@ void PollMouse(SDL_Window* pWindow)
         float drainX = 0.0f;
         float drainY = 0.0f;
         SDL_GetRelativeMouseState(&drainX, &drainY);
+        sTouchLookX = sTouchLookY = 0.0f;
         return;
     }
     // REG2_3D_SPIN=<rad/frame>: a scripted yaw turn for tests, so a headless run exercises every view direction
@@ -3087,7 +3096,11 @@ void PollMouse(SDL_Window* pWindow)
             sYaw += 6.28318530718f;
         }
     }
-    if (getenv("REG2_3D_NOMOUSE"))
+    // A finger's look, in the mouse's own units: it turns the view (or orbits the car) as the mouse does below.
+    float dx = sTouchLookX / kMouseYaw;
+    float dy = sTouchLookY / kMousePitch;
+    sTouchLookX = sTouchLookY = 0.0f;
+    if (getenv("REG2_3D_NOMOUSE") && dx == 0.0f && dy == 0.0f)
     {
         return;
     }
@@ -3099,9 +3112,11 @@ void PollMouse(SDL_Window* pWindow)
         float warpY = 0.0f;
         SDL_GetRelativeMouseState(&warpX, &warpY);
     }
-    float dx = 0.0f;
-    float dy = 0.0f;
-    SDL_GetRelativeMouseState(&dx, &dy);
+    float mouseX = 0.0f;
+    float mouseY = 0.0f;
+    SDL_GetRelativeMouseState(&mouseX, &mouseY);
+    dx += mouseX;
+    dy += mouseY;
     // The right stick looks too: in the top-down view the sticks were wired to the reticle only (port_TwinStickInput),
     // so in TPP — where the aim is the camera's own direction — the pad could not turn the view at all. Its axis is
     // read on the pad itself so the mouse and the pad add up instead of one swallowing the other.
@@ -5813,6 +5828,12 @@ void PreloadLevel()
 bool Available()
 {
     return sLoaded;
+}
+
+void AddLook(float yaw, float pitch)
+{
+    sTouchLookX += yaw;
+    sTouchLookY += pitch;
 }
 
 bool TppActive()
@@ -10315,6 +10336,49 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         }
     }
     {
+        // The culling against a software picture of the same view (PortWorld3D::CullAudit): no frame has to be drawn.
+        float eye[3], yaw = 0.0f, pitch = 0.0f;
+        if (sscanf(pCommand, "cullaudit %f %f %f %f %f", &eye[0], &eye[1], &eye[2], &yaw, &pitch) == 5)
+        {
+            PortWorld3D::CullAuditResult r;
+            const float tanY = tanf(kFieldOfView * 0.5f);
+            const int lost = PortWorld3D::CullAudit(eye, yaw, pitch, tanY * 16.0f / 9.0f, tanY, &r);
+            snprintf(pReply, static_cast<size_t>(replySize), "%s cullaudit %d cluster %d view %d occlusion %d drawn %d occluded %d empty %d",
+                     lost < 0 ? "err (REG2_3D_CULLAUDIT=1)" : "ok", lost, r.mLost[0], r.mLost[1], r.mLost[2], r.mDrawn, r.mOccluded, r.mEmptyBelow);
+            return;
+        }
+    }
+#if defined(GTA2_TOUCH_CONTROLS)
+    {
+        // A finger on the screen, as the window's pump hands it over: x and y are shares of the window, 0 to 1.
+        int id = 0;
+        char action[8] = "";
+        if (sscanf(pCommand, "touch %i %7s %f %f", &id, action, &a, &b) == 4)
+        {
+            SDL_Event e;
+            SDL_zero(e);
+            e.type = strcmp(action, "down") == 0 ? SDL_EVENT_FINGER_DOWN
+                                                 : (strcmp(action, "up") == 0 ? SDL_EVENT_FINGER_UP : SDL_EVENT_FINGER_MOTION);
+            e.tfinger.fingerID = static_cast<SDL_FingerID>(id);
+            e.tfinger.x = a;
+            e.tfinger.y = b;
+            const bool taken = PortTouch::Event(e);
+            snprintf(pReply, static_cast<size_t>(replySize), "ok touch %d", taken ? 1 : 0);
+            return;
+        }
+    }
+#endif
+    {
+        // A car in front of the player on foot (the mod menu's SPAWN VEHICLE), for the driving views' tests: the Enter key
+        // gets him in, and `tp` then moves the car with him in it.
+        int model = 0;
+        if (sscanf(pCommand, "car %i", &model) == 1)
+        {
+            snprintf(pReply, static_cast<size_t>(replySize), "%s", PortModMenu::SpawnCar(model, -1) ? "ok car" : "err car");
+            return;
+        }
+    }
+    {
         // reG2-3D (turn 843): a brief (the dialog in the HUD's bottom band) from the text table, for the layout tests
         char key[16] = "";
         if (sscanf(pCommand, "brief %15s", key) == 1)
@@ -10646,14 +10710,15 @@ bool SphereInCameraView(const PortPass3D::Camera& cam, const PortPass3D::Vec3& c
 // (the shaders stay compiled); REG2_3D_RENDERSCALE pins the scale and turns this off, REG2_3D_ADAPT=0 on a phone.
 // Turn 773: the phone's window is 30 fps, not 60: a 22 ms high water aimed the scale at a 16 ms frame, which on the
 // Mi 9 Lite settled at 0.2 (a 312x144 target — the "everything is blurry" report) for a frame rate the screen's
-// 60 Hz could not show anyway. Android shrinks above 32 ms and grows below 24 ms, aiming at 26 ms; the desktop keeps
-// 22/16/16 ms. REG2_3D_ADAPT_HI and REG2_3D_ADAPT_LO override the pair in milliseconds.
+// 60 Hz could not show anyway. Android shrinks above 35 ms and grows below 24 ms (a steady 30 fps on a 60 Hz screen is
+// 33.3 ms: above the old 32 ms mark, it kept shrinking a frame that was already on time); the desktop keeps 22/16 ms.
+// The controller itself (adaptive3d.hpp) shortens the reach instead when a smaller target does not help. REG2_3D_ADAPT_HI and REG2_3D_ADAPT_LO override the pair in milliseconds.
 static void UpdateAdaptiveRenderScale()
 {
     static const double sHiMs = [] {
         double value = 22.0;
 #if defined(__ANDROID__)
-        value = 32.0;
+        value = 35.0;
 #endif
         if (const char* pSwitch = getenv("REG2_3D_ADAPT_HI"))
         {
@@ -10682,14 +10747,12 @@ static void UpdateAdaptiveRenderScale()
     static Uint64 sWindowStart;
     static double sSumMs;
     static int sFrames;
-    static int sCalmWindows;
     if (!sTppOn || !PortPass3D::AdaptiveRenderScale())
     {
         sLastNs = 0;
         sWindowStart = 0;
         sSumMs = 0.0;
         sFrames = 0;
-        sCalmWindows = 0;
         return;
     }
     const Uint64 now = SDL_GetTicksNS();
@@ -10718,44 +10781,16 @@ static void UpdateAdaptiveRenderScale()
     const double avg = sSumMs / static_cast<double>(sFrames);
     sSumMs = 0.0;
     sFrames = 0;
-    const float scale = PortPass3D::RenderScale();
-    const float minScale = PortPass3D::MinRenderScale();
-    const float maxScale = PortPass3D::MaxRenderScale();
-    float next = scale;
-    if (avg > sHiMs)
+    static AdaptiveQuality sQuality(static_cast<float>(sHiMs), static_cast<float>(sLoMs), PortPass3D::MinRenderScale(),
+                                    PortPass3D::MaxRenderScale(), 0.6f, PortPass3D::RenderScale());
+    const float scale = sQuality.mScale;
+    const float reach = sQuality.mReach;
+    if (sQuality.Step(static_cast<float>(avg)))
     {
-        sCalmWindows = 0;
-        double ratio = sqrt(((sHiMs + sLoMs) * 0.5) / avg);
-        if (ratio < 0.5)
-        {
-            ratio = 0.5;
-        }
-        next = static_cast<float>(scale * ratio);
-        if (next < minScale)
-        {
-            next = minScale;
-        }
-    }
-    else if (avg < sLoMs)
-    {
-        if (++sCalmWindows >= 2)
-        {
-            sCalmWindows = 0;
-            next = scale * 1.12f;
-            if (next > maxScale)
-            {
-                next = maxScale;
-            }
-        }
-    }
-    else
-    {
-        sCalmWindows = 0;
-    }
-    if (next < scale - 0.01f || next > scale + 0.01f)
-    {
-        PortPass3D::SetRenderScale(next);
-        fprintf(stderr, "[render3d] render scale %.2f -> %.2f (frame %.1f ms)\n", scale, next, avg);
+        PortPass3D::SetRenderScale(sQuality.mScale);
+        PortPass3D::SetReachScale(sQuality.mReach);
+        fprintf(stderr, "[render3d] render scale %.2f -> %.2f, reach %.2f -> %.2f (frame %.1f ms)\n", scale,
+                sQuality.mScale, reach, sQuality.mReach, avg);
     }
 }
 

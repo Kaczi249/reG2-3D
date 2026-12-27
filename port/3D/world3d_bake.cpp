@@ -1262,14 +1262,14 @@ bool Bake()
         //   down:   up, and (above level 2) the cell below is down — so a roof on pillars or a block over a map
         //           hole is not mass. Level 2 is the ground storey: the map leaves the street block under a building
         //           empty, the building's block sits at z=2 on the ground plane and the eye is never below it;
-        //   closed: the cell's cube is not open to the air on any side — every side whose neighbour at the same
-        //           level is not mass carries a wall face tile in the block itself (the renderer draws a block's own
-        //           faces). One pass against the snapshot the down pass left: iterating would strip a whole building
-        //           behind a single missing wall face (a ramp beside a roof), and the measured set without it culled
-        //           a visible batch at the far view.
+        //   closed: no air reaches the cell. A side is open when the cell beyond it is not mass and the block carries no
+        //           opaque wall face there (the renderer draws a block's own faces; a `flat` face is a cut-out one can
+        //           see through). An open cell is air, so it opens the cells beside it the same way, through every
+        //           side without a wall between, until nothing changes. A single pass (turn 871 to 999) cleared only
+        //           the mouth of an underpass: the cells deeper under the bridge deck stayed "mass", and from a car
+        //           driving through they hid the street and the walls ahead.
         // The result is a set of cubes whose every outward face (all but the buried bottom) is drawn geometry, so
-        // the hull of any of them lies on the picture. Measured on this level: 6 203 cells of the 72 743 solid ones,
-        // 1 086 boxes after the greedy mesh; 84 of 5 787 batches drawn in a wide street view drop behind them.
+        // the hull of any of them lies on the picture.
         const auto bitGet = [](const unsigned char* bits, size_t cell) {
             return (bits[cell >> 3] & (1u << (cell & 7))) != 0;
         };
@@ -1309,7 +1309,9 @@ bool Bake()
                     {
                         continue;
                     }
-                    const bool lid = bitGet(sSolidBits, cell) && !bitGet(sHoleBits, cell);
+                    // A cut-out lid (a grating, a glass roof) shows what is under it.
+                    const bool lid = bitGet(sSolidBits, cell) && !bitGet(sHoleBits, cell) &&
+                                     (pBlock->mLid & block_face::flat) == 0;
                     const bool above = klevel < 7 && bitGet(sUpBits, cellOf(kx, ky, klevel + 1));
                     if (lid || above)
                     {
@@ -1418,51 +1420,82 @@ bool Bake()
                 }
             }
         }
-        // closed: every side whose neighbour at the same level is not mass (as the down pass left it) has to carry a
-        // wall face tile in the block itself. One pass against a snapshot: iterating to a fixed point would strip
-        // the whole building behind a single missing wall face.
-        static unsigned char sMassSnapshot[256 * 256 * 8 / 8];
-        memcpy(sMassSnapshot, sMassBitsWork, sizeof(sMassSnapshot));
-        for (int klevel = 2; klevel <= 7; klevel++)
+        // closed: the fixed point described above, as a flood from the cells with an open side.
         {
-            for (int ky = 0; ky < 256; ky++)
+            // The block's own face on a side: MapRenderer draws mLeft on the -x side, mRight on the +x side, mBottom on
+            // the +y side and mTop on the -y side (kSideDx / kSideDy).
+            const auto walled = [](const gmp_block_info* pBlock, int side) {
+                const u16 face = side == 0 ? pBlock->mLeft
+                                           : (side == 1 ? pBlock->mRight : (side == 2 ? pBlock->mBottom : pBlock->mTop));
+                return (face & block_face::tile_idx_mask) != 0 && (face & block_face::flat) == 0;
+            };
+            const auto blockAt = [](int x, int y, int level) {
+                return gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(level));
+            };
+            std::vector<int> open;
+            const auto clear = [&](size_t cell) {
+                bitClear(sMassBitsWork, cell);
+                open.push_back(static_cast<int>(cell));
+            };
+            int leaked = 0;
+            for (int klevel = 2; klevel <= 7; klevel++)
             {
-                for (int kx = 0; kx < 256; kx++)
+                for (int ky = 0; ky < 256; ky++)
                 {
-                    const size_t cell = cellOf(kx, ky, klevel);
-                    if (!bitGet(sMassBitsWork, cell))
+                    for (int kx = 0; kx < 256; kx++)
                     {
-                        continue;
-                    }
-                    const gmp_block_info* pBlock =
-                        gMap_0x370->GetBlockOrNull(static_cast<u8>(kx), static_cast<u8>(ky), static_cast<u8>(klevel));
-                    if (!pBlock)
-                    {
-                        bitClear(sMassBitsWork, cell);
-                        continue;
-                    }
-                    for (int side = 0; side < 4; side++)
-                    {
-                        const int nx = kx + kSideDx[side];
-                        const int ny = ky + kSideDy[side];
-                        if (nx >= 0 && ny >= 0 && nx < 256 && ny < 256 &&
-                            bitGet(sMassSnapshot, cellOf(nx, ny, klevel)))
+                        const size_t cell = cellOf(kx, ky, klevel);
+                        // `open` holds the cells cleared by this very scan too: the flood below visits their sides.
+                        if (!bitGet(sMassBitsWork, cell))
                         {
                             continue;
                         }
-                        // MapRenderer: mLeft is the -x side drawn at gXCoord, mRight the +x side at gXCoord+1,
-                        // mBottom the +y side at gYCoord+1, mTop the -y side.
-                        const u16 face = side == 0 ? pBlock->mLeft
-                                                   : (side == 1 ? pBlock->mRight
-                                                                : (side == 2 ? pBlock->mBottom : pBlock->mTop));
-                        if ((face & block_face::tile_idx_mask) == 0)
+                        const gmp_block_info* pBlock = blockAt(kx, ky, klevel);
+                        bool closed = pBlock != nullptr;
+                        for (int side = 0; side < 4 && closed; side++)
                         {
-                            bitClear(sMassBitsWork, cell);
-                            break;
+                            const int nx = kx + kSideDx[side], ny = ky + kSideDy[side];
+                            const bool beside = nx >= 0 && ny >= 0 && nx < 256 && ny < 256 &&
+                                                bitGet(sMassBitsWork, cellOf(nx, ny, klevel));
+                            closed = beside || walled(pBlock, side);
+                        }
+                        if (!closed)
+                        {
+                            clear(cell);
                         }
                     }
                 }
             }
+            const size_t mouths = open.size();
+            while (!open.empty())
+            {
+                const int cell = open.back();
+                open.pop_back();
+                const int kx = cell % 256, ky = (cell / 256) % 256, klevel = cell / (256 * 256);
+                for (int side = 0; side < 4; side++)
+                {
+                    const int nx = kx + kSideDx[side], ny = ky + kSideDy[side];
+                    if (nx < 0 || ny < 0 || nx > 255 || ny > 255 || !bitGet(sMassBitsWork, cellOf(nx, ny, klevel)))
+                    {
+                        continue;
+                    }
+                    const gmp_block_info* pBeside = blockAt(nx, ny, klevel);
+                    // The neighbour's side towards this cell (the sides pair up as 0-1 and 2-3).
+                    if (!pBeside || !walled(pBeside, side ^ 1))
+                    {
+                        clear(cellOf(nx, ny, klevel));
+                        leaked++;
+                    }
+                }
+                // Air under a storey: that storey no longer stands on mass, its underside is open.
+                if (klevel < 7 && bitGet(sMassBitsWork, cellOf(kx, ky, klevel + 1)))
+                {
+                    clear(cellOf(kx, ky, klevel + 1));
+                    leaked++;
+                }
+            }
+            fprintf(stderr, "[render3d] occlusion mass: %d open cells, %d more behind them\n", static_cast<int>(mouths),
+                    leaked);
         }
         int mass = 0;
         for (size_t cell = 0; cell < 8u * 256u * 256u; cell++)

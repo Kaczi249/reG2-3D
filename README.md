@@ -235,7 +235,7 @@ the gamepad.
   with the other or the mouse. Shots go where you aim and the camera leads a little ahead the way you aim;
   hold Shift (LT on a pad) to look out toward the cursor. The turrets of the fire truck, tank and gun jeep aim the same way.
 - **Touch** (Android): a stick and buttons on foot, a steering bar with GAS and BRAKE in vehicles, two sticks with
-  twin stick. They hide while a gamepad or keyboard is used.
+  twin stick. In the 3D view, drag on the right half to look around. They hide while a gamepad or keyboard is used.
 
 ![Twin stick](docs/images/pc_twin_stick.gif)
 

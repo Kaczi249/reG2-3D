@@ -13,7 +13,7 @@
 #include "../../renderer/gl_context.hpp"
 #include "../../setup/setup.hpp"
 #include "../../src/net_hooks.hpp" // gPortIdleHook, gPortServer
-#if defined(__ANDROID__)
+#if defined(GTA2_TOUCH_CONTROLS)
     #include "../../src/touch_controls.hpp"
 #endif
 
@@ -312,7 +312,7 @@ BOOL WINAPI PeekMessageA(MSG* pMsg, HWND, UINT, UINT, UINT flags)
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
-#if defined(__ANDROID__)
+#if defined(GTA2_TOUCH_CONTROLS)
             if (PortTouch::Event(e))
             {
                 continue;
@@ -323,7 +323,7 @@ BOOL WINAPI PeekMessageA(MSG* pMsg, HWND, UINT, UINT, UINT flags)
         }
         if (!gPortServer) // nobody plays on a dedicated server: its players' input comes from the network
         {
-#if defined(__ANDROID__)
+#if defined(GTA2_TOUCH_CONTROLS)
             PortTouch::Update();
 #endif
             port_UpdatePad();
