@@ -40,9 +40,9 @@ chromaticity matches the paint and its brightness is a plausible shaded/brighten
 paint details (a vent, a panel line) with a local high-pass luminance, and leaves every non-paint pixel (livery,
 chrome, glass, lamps, tyres) as its own art.
 
-    python3 tools/cars/carparts.py --atlases ... --cars assets/specs/cars/cars.json --out /tmp/carparts [--only 50]
-    python3 tools/cars/carparts.py map --atlases ... --cars assets/specs/cars/cars.json --out /tmp/carmaps --only 70,12,37
-    python3 tools/cars/carparts.py review --atlases ... --cars assets/specs/cars/cars.json --out /tmp/review [--render]
+    python3 tools/cars/carparts.py --atlases ... --cars tools/specs/cars/cars.json --out /tmp/carparts [--only 50]
+    python3 tools/cars/carparts.py map --atlases ... --cars tools/specs/cars/cars.json --out /tmp/carmaps --only 70,12,37
+    python3 tools/cars/carparts.py review --atlases ... --cars tools/specs/cars/cars.json --out /tmp/review [--render]
 
 The audit PNG of any command paints every class/label in its own colour next to the sprite, so the segmentation can
 be inspected instead of trusted.

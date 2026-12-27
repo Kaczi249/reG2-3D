@@ -1,11 +1,11 @@
 """Rebuilds every 3D model with Blender from the specs the measuring tools write.
 
-    python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json
+    python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json
 
 What it runs, in order:
 
-  1. `tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json` — the rig's rest pose and the three builds;
-  2. `tools/cars/cars.py --dump-spec assets/specs/cars` — one `car_spec_NNN.json` per car from the sprite measurements;
+  1. `tools/models/peds.py --dump-spec tools/specs/peds/ped_spec.json` — the rig's rest pose and the three builds;
+  2. `tools/cars/cars.py --dump-spec tools/specs/cars` — one `car_spec_NNN.json` per car from the sprite measurements;
   3. `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` — the models themselves, into
      `assets/models/{cars,peds,vegetation}`, and the hand-authored street props of `assets/models/objects`
      (`build_phone.py`, `build_traffic_light.py`, `build_crane_mast.py`, `build_props.py` — no spec, the art is in
@@ -103,11 +103,11 @@ def audit(out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--atlases", required=True, help="addons/atlases with car_body.json and its pages")
-    parser.add_argument("--cars", default=os.path.join(ROOT, "assets", "specs", "cars", "cars.json"),
-                        help="the JSON REG2_3D_CARDBG wrote (default: assets/specs/cars/cars.json)")
+    parser.add_argument("--cars", default=os.path.join(ROOT, "tools", "specs", "cars", "cars.json"),
+                        help="the JSON REG2_3D_CARDBG wrote (default: tools/specs/cars/cars.json)")
     parser.add_argument("--out", default=os.path.join(ROOT, "assets", "models"),
                         help="models root to write into (cars/, peds/, vegetation/ under it)")
-    parser.add_argument("--specs", default=os.path.join(ROOT, "assets", "specs"), help="where the specs are written")
+    parser.add_argument("--specs", default=os.path.join(ROOT, "tools", "specs"), help="where the specs are written")
     parser.add_argument("--blender", default="blender", help="Blender executable")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4, help="Blender processes to run at once")
     parser.add_argument("--only", default="", help="comma separated cars / peds / trees / bushes subset")

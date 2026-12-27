@@ -319,7 +319,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--atlas", required=True, help="folder with atlas_pojazdy_lakiery.json/.png")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--specs", default=None, help="assets/specs/cars (cross-check)")
+    ap.add_argument("--specs", default=None, help="tools/specs/cars (cross-check)")
     ap.add_argument("--only", default=None, help="car indices, comma separated")
     ap.add_argument("--no-atlas", action="store_true", help="skip the .rgba atlas")
     a = ap.parse_args(argv)

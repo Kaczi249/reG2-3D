@@ -142,7 +142,7 @@ def dump_one(binary, folder, out_path, timeout):
 def main():
     parser = argparse.ArgumentParser(description="Dump the runtime car livery sheets for the model viewer")
     parser.add_argument("--out", default="", help="folder for the livery_<sprite>.rgba sheets (default /tmp/reg2-livery)")
-    parser.add_argument("--specs", default=os.path.join(ROOT, "assets", "specs"), help="folder of the car specs")
+    parser.add_argument("--specs", default=os.path.join(ROOT, "tools", "specs"), help="folder of the car specs")
     parser.add_argument("--game", default="", help="the game binary (default release/release-linux/reG23D)")
     parser.add_argument("--data", default="", help="the game folder to start the game from (default the test folder)")
     parser.add_argument("--cars", default="", help="comma separated car numbers (default every car)")

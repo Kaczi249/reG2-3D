@@ -30,13 +30,13 @@ the code of `build_ped.py` (peds — the rig's rest pose is the spec).
 
 | path | what it is |
 | --- | --- |
-| `assets/specs/cars/cars.json` | the game's `car_info` table, dumped with `REG2_3D_CARDBG` |
-| `assets/specs/cars/car_spec_NNN.json` | one measured spec per car (83): everything the builder reads |
-| `assets/specs/cars/doors.json` | every door measured from the game's opening frames (`spritescan.py doors`) |
-| `assets/specs/cars/car_anatomy.json` + [`CARS-3D.md`](../CARS-3D.md) | the anatomy report (`sprite_study.py anatomy`) |
-| `assets/specs/peds/ped_spec.json` | the ped rig's rest pose, bones, parents, three builds (`peds.py --dump-spec`) |
-| `assets/models/cars/car_NNN.glb` | 83 car models (+ `index.json` mapping of the models folder) |
-| `assets/models/peds/ped_000/158/316.glb` | 3 ped builds (girth/height variants), + `ped_index.json` |
+| `tools/specs/cars/cars.json` | the game's `car_info` table, dumped with `REG2_3D_CARDBG` |
+| `tools/specs/cars/car_spec_NNN.json` | one measured spec per car (83): everything the builder reads |
+| `tools/specs/cars/doors.json` | every door measured from the game's opening frames (`spritescan.py doors`) |
+| `tools/specs/cars/car_anatomy.json` + [`CARS-3D.md`](../CARS-3D.md) | the anatomy report (`sprite_study.py anatomy`) |
+| `tools/specs/peds/ped_spec.json` | the ped rig's rest pose, bones, parents, three builds (`peds.py --dump-spec`) |
+| `assets/models/cars/car_NNN.glb` | 83 car models |
+| `assets/models/peds/ped_000/158/316.glb` | 3 ped builds (girth/height variants) |
 | `assets/models/weapons/wpn_0..10.glb` | the hand weapons, one per game `weapon_type` |
 | `assets/models/objects/obj_NNN.glb` | props, weapon pickups, car weapons, powerup medals, briefcase (see [08](08-props-and-vegetation.md), [07](07-weapons-and-pickups.md)) |
 | `assets/models/vegetation/{tree,bush}_N.glb` | 3 trees, 2 bushes |
@@ -60,7 +60,7 @@ REG2_3D_CARDBG        │                              wheels, lamps, rim, relie
                       ├─► tools/cars/carparts.py   (pixel parts: paint classes, panels, details, bumpers…)
                       ├─► tools/cars/vehicle_types.py (roster, kind/style, side elevation PROFILES)
                       ▼
-      tools/cars/cars.py --dump-spec  ──► assets/specs/cars/car_spec_NNN.json
+      tools/cars/cars.py --dump-spec  ──► tools/specs/cars/car_spec_NNN.json
                       ▼
       tools/models/blender/build_car.py  ──► assets/models/cars/car_NNN.glb
                       ▼
@@ -76,7 +76,7 @@ Details: [02-cars-pipeline-and-spec.md](02-cars-pipeline-and-spec.md) (measureme
 ### 3.2 Pedestrians
 
 ```
-tools/models/peds.py --dump-spec ──► assets/specs/peds/ped_spec.json   (47 bones, rest pose, 3 builds, ground_lift)
+tools/models/peds.py --dump-spec ──► tools/specs/peds/ped_spec.json   (47 bones, rest pose, 3 builds, ground_lift)
 tools/models/blender/build_ped.py ──► assets/models/peds/ped_{000,158,316}.glb
 tools/models/pedpose.py           ──► posed strips (mirror of the renderer's JointAnim / ProneAnim / …)
 ```
@@ -144,13 +144,13 @@ materials `veg_bark`, `veg_leaf`, `veg_leaf_dark`. Details: [08](08-props-and-ve
 ## 6. The whole rebuild
 
 ```sh
-python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json
+python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json
 ```
 
 The driver runs, in order:
 
-1. `tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json`;
-2. `tools/cars/cars.py --atlases … --cars assets/specs/cars/cars.json --dump-spec assets/specs/cars`;
+1. `tools/models/peds.py --dump-spec tools/specs/peds/ped_spec.json`;
+2. `tools/cars/cars.py --atlases … --cars tools/specs/cars/cars.json --dump-spec tools/specs/cars`;
 3. in parallel (Blender, `--jobs` processes):
    - `build_ped.py -- <ped_spec.json> <out.glb> <0|1|2>` for the three builds,
    - `build_car.py -- <car_spec_NNN.json> car_NNN.glb` for all specs,
@@ -167,7 +167,7 @@ door frames, `cars.py --dump-spec` refreshes `door_art` in the specs (turn 388);
 spec files. To rebuild **models only** from the committed specs, call Blender on each spec directly:
 
 ```sh
-for s in assets/specs/cars/car_spec_*.json; do
+for s in tools/specs/cars/car_spec_*.json; do
   n=$(basename "$s" .json | sed 's/car_spec_/car_/')
   blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- "$s" "assets/models/cars/$n.glb"
 done

@@ -1,7 +1,7 @@
 """Export a hero (hand-authored, metres) car build script as a game-scale .glb the model viewer can open.
 
 Run:  blender -b --factory-startup --python tools/models/hero/export_hero.py -- \
-          tools/models/hero/taxi_xpress.py assets/models/hero/car_051_hero.glb --length 1.0
+          tools/models/hero/taxi_xpress.py tools/models/hero/glb/car_051_hero.glb --length 1.0
 
 The hero scripts (the five Gemini references in this folder, the port's `narzedzia/` builds) are authored in real
 metres with procedural Principled-BSDF materials and a render studio.  This exporter:
@@ -12,13 +12,13 @@ metres with procedural Principled-BSDF materials and a render studio.  This expo
     +x = the car's right, +y = up from the ground line, -z = the nose; the hero scripts build front = -Y, Z up),
   * scales it to the car's cell length, keeping the reference's own proportions (`--length L`), or stretches it
     to an exact game footprint (`--size W H L`; default the Taxi Xpress 051 footprint 0.5625 x 0.53 x 1.0, see
-    assets/specs/cars/car_spec_051.json) and exports the .glb.
+    tools/specs/cars/car_spec_051.json) and exports the .glb.
 
 The five references do not share the sprite's plan aspect (docs-3d/models-kb/13-hero-car-pipeline.md §1.1: G4
 Bank Van is 31 % narrower for its length than its sprite, Taxi Xpress 25 %, Z-Type 20 %, Van 6 %, Truck Cab +3 %),
 so `--size` squeezes a reference out of shape; `--length` is the export the hero viewer group uses.
 
-No measured car model or audit reads the result: `assets/models/hero/` is a separate viewer group and the game's
+No measured car model or audit reads the result: `tools/models/hero/glb/` is a separate viewer group and the game's
 cars stay `assets/models/cars/car_NNN.glb` (build_car.py).
 """
 import bpy

@@ -7,7 +7,7 @@ one `.glb`. This file is the map of what is inside.
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- \
-    assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb
+    tools/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb
 ```
 
 `--python-exit-code 1` is essential: without it Blender exits 0 after a Python traceback and the old `.glb` stays in

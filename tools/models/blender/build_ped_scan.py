@@ -8,7 +8,7 @@ apart: the 47-bone armature from the spec's rest pose (all bones pointing up, ro
 build_ped.py does), the build's girth / height_scale, the ped_* material names the renderer reads
 (port/3D/models3d_draw.cpp: PedSlot / PedPartOf / PedWears) and this file's export call.
 
-The mesh is the scan in assets/models/peds/src/human_src.blend: Human.Body, Human.Eyes, the default outfit
+The mesh is the scan in tools/models/blender/src/human_src.blend: Human.Body, Human.Eyes, the default outfit
 (Clothes.TShirt.A, Clothes.Pants.Jeans, Clothes.Sneaker.A) and Hair.03.  It is warped so the scan's own joints
 land on the rig's joints, skinned to the same chains build_ped.py uses (torso by height, arms along
 Shoulder/UpperArm/ForeArm/Hand, legs along Hip/Thigh/Calf/Foot/Toe, neck and head by height; the hand carries its
@@ -25,7 +25,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-SRC_BLEND = os.path.join(REPO, "assets", "models", "peds", "src", "human_src.blend")
+SRC_BLEND = os.path.join(REPO, "tools", "models", "blender", "src", "human_src.blend")
 MODEL_HEIGHT = 0.422                 # tools/models/peds.py HEIGHT (model units)
 SCAN_HEIGHT = 1.796                  # the scan's stature, metres: soles on z = 0, top of the head
 SCALE = MODEL_HEIGHT / SCAN_HEIGHT

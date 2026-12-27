@@ -10,7 +10,7 @@ baseline below.
 ```sh
 # build (one car; the whole set: see 01-pipeline-overview.md §6)
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- \
-    assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb
+    tools/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb
 
 # the model checks
 python3 tools/audit/carcheck.py --all                # whole fleet, all columns; 83 cars 0 flagged, plan mean 0.9584
@@ -26,10 +26,10 @@ python3 tools/audit/audit_car_models.py --overlaps --where --only car_072   # + 
 # the builder's own checks (one car, inside Blender; 40 ok + the one expected FAIL mesh: non-manifold N)
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
-    assets/specs/cars/car_spec_013.json /tmp/t013.glb
+    tools/specs/cars/car_spec_013.json /tmp/t013.glb
 
 # determinism: after a rebuilt-for-rebuilt fleet, git must show exactly the .glb files the change touched
-git status --short assets/models/cars assets/specs/cars
+git status --short assets/models/cars tools/specs/cars
 
 # a look at the result (no game needed)
 python3 tools/models/modelsheet.py --models assets/models/cars --out /tmp/modelsheet --only 57 --plan --doors --size 420

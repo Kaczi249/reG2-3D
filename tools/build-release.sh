@@ -3,7 +3,7 @@
 #
 #   build/build-<target>     the CMake / Gradle build tree
 #   release/release-<target> the runnable output: the binary (or the APKs) with the runtime libraries and the
-#                            3D assets (models/ + atlases/) next to it
+#                            assets the game loads (port/stage_assets.cmake) next to it
 #   build/tools/             the toolchains and the libraries built for them (not committed, like build/ itself):
 #                              llvm-mingw-linux, llvm-mingw-win, deps-mingw64   Windows (port/packaging/deps.sh mingw64)
 #                              android-sdk, deps-android, jdk21                  Android (port/android/deps.sh, JDK 21)
@@ -147,12 +147,12 @@ build_android() {
     export GRADLE_USER_HOME="$TOOLS/gradle-home" REG2_ANDROID_BUILD_DIR="$FORK/build/build-android"
     PATH="$JAVA_HOME/bin:$PATH"
     export PATH
-    (cd "$FORK/port/android" && ./gradlew -I "$FORK/tools/android-build-dir.gradle" \
+    (cd "$FORK/port/android" && ./gradlew -I "$FORK/tools/android/android-build-dir.gradle" \
         -Preg2.deps="$TOOLS/deps-android" assembleDebug assembleRelease)
     mkdir -p "$FORK/release/release-android"
     cp "$FORK/build/build-android/_app/outputs/apk/debug/app-debug.apk" \
        "$FORK/release/release-android/reG2-android-debug.apk"
-    # A keystore (port/android/keystore.properties, tools/android-sign.sh keygen) or the REG2_KEYSTORE variables make
+    # A keystore (port/android/keystore.properties, tools/android/android-sign.sh keygen) or the REG2_KEYSTORE variables make
     # Gradle sign the release; without them the APK is the unsigned one.
     if [ -f "$FORK/build/build-android/_app/outputs/apk/release/app-release.apk" ]; then
         cp "$FORK/build/build-android/_app/outputs/apk/release/app-release.apk" \

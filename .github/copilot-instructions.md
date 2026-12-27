@@ -65,5 +65,5 @@ runtime is `release/release-windows/reG23D.exe` (hidden run: isolate a game fold
 `%APPDATA%\reG2` and its own registry — `docs-3d/README-3D.md`, "Moving the checkout"). Blender on Windows is
 `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (on the user `PATH` since turn 327).
 Car models: `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py --
-assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb` (83 of them; the user often says
+tools/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb` (83 of them; the user often says
 "popraw model X" meaning one car's generator, not the .glb).

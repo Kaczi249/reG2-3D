@@ -47,15 +47,15 @@ release. Without the signing secrets that job fails, and so does the release. Th
 Before a release, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (for 0.9.0, `900.txt`): a few
 lines that F-Droid and Obtainium show as the release's changes.
 
-### Signing on this machine (tools/android-sign.sh)
+### Signing on this machine (tools/android/android-sign.sh)
 
 <!-- reG2-3D (docs-3d/UPSTREAM-3D.md): the local keystore + signing flow below is the fork's; upstream signs in CI only. -->
 
 ```bash
-sh tools/android-sign.sh keygen    # once: port/android/reg2-release.p12 + keystore.properties (both git-ignored)
+sh tools/android/android-sign.sh keygen    # once: port/android/reg2-release.p12 + keystore.properties (both git-ignored)
 sh tools/build-release.sh android  # signs by itself: release/release-android/reG2-android-release.apk
-sh tools/android-sign.sh sign [in.apk] [out.apk]   # or sign an already built APK, then verify it
-sh tools/android-sign.sh info      # alias, owner, validity and the SHA-256 fingerprint
+sh tools/android/android-sign.sh sign [in.apk] [out.apk]   # or sign an already built APK, then verify it
+sh tools/android/android-sign.sh info      # alias, owner, validity and the SHA-256 fingerprint
 ```
 
 `keygen` makes a PKCS12 keystore (alias `reg2`, RSA 4096, 10 000 days) with a random 48-hex-character password and

@@ -3,7 +3,7 @@
 Osobny plik dla nitki **modeli samochodów 3D**: plan (cel, stan zmierzony, otwarte punkty, kolejność, bramka
 jakości) oraz **cały dziennik** tej nitki — wszystkie obroty, które ruszyły budowniczego aut
 (`tools/models/blender/build_car.py`), pomiary sprite'ów, które czyta (`tools/cars/*`), specy
-(`assets/specs/cars/`), modele (`assets/models/cars/`), ich rendery i audyty (`tools/models/modelsheet.py`,
+(`tools/specs/cars/`), modele (`assets/models/cars/`), ich rendery i audyty (`tools/models/modelsheet.py`,
 `tools/audit/carcheck.py`, `audit_car_models.py`) oraz lakier / klasyfikacja materiałów aut w runtime
 (`port/3D/car_livery.cpp`, `port/3D/models3d*.cpp`).
 
@@ -34,7 +34,7 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    zwężenie, zaokrąglenia, słupki, łuk `windscreen_bow`, rim, koła, drzwi `door_art`, delta-slots) +
    `tools/cars/carparts.py` (części: lampy, grille, lusterka, detale, zderzaki) + `tools/cars/sprite_study.py`
    (anatomia → `CARS-3D.md`).
-2. **Spec** — `tools/cars/cars.py --dump-spec` → `assets/specs/cars/car_spec_NNN.json` (wszystko zmierzone; plus
+2. **Spec** — `tools/cars/cars.py --dump-spec` → `tools/specs/cars/car_spec_NNN.json` (wszystko zmierzone; plus
    tabela `PROFILES` z `tools/cars/vehicle_types.py` = wysokości/elewacja per rodzaj — sprite z góry nie ma
    wysokości) + `cars.py --refresh-doors` (t814: `door_art` z `doors.json`).
 3. **Budowniczy** — `tools/models/blender/build_car.py` (Blender): loft kadłuba z sekcji, kabina i szyby na
@@ -363,7 +363,7 @@ refleksy sztuki (chrom tnący lakier: 24/10/10 par na 060/067/068); lusterka z `
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- \
-    assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb
+    tools/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb
 python3 tools/audit/carcheck.py
 python3 tools/audit/audit_car_models.py --doors | --intersect | --overlaps | --slivers | --doubles
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py

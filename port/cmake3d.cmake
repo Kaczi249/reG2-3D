@@ -240,53 +240,17 @@ if(TARGET gta2gl)
 endif()
 
 # --- the 3D view's assets, from one place ---------------------------------------------------------------
-# Everything the 3D view generates lives in reG2-3D/assets, in sections: models/{cars,peds,objects,vegetation}
-# and atlases/{car,ped}.rgba, plus specs/ for the model builders. That folder is the only place the assets are edited;
-# every build copies what changed into <runtime>/assets (next to the reG23D binary; assets/models and assets/atlases).
+# assets/ holds the files the game loads and nothing else: models/{cars,peds,objects,vegetation,weapons}, atlases/,
+# audio/, facefills/ and fonts/. That folder is the only place they are edited; every build copies what changed into
+# <runtime>/assets, next to the binary (stage_assets.cmake has the list). What the builders of these files read, and
+# the sheets made for looking at, lie beside the scripts in tools/ (tools/specs, tools/models/hero/glb, ...).
 # Nothing is ever written into the game's data folder: the port reads that folder and keeps the rest in memory.
 if(NOT REG2_ASSETS_DIR)
     set(REG2_ASSETS_DIR "${CMAKE_CURRENT_LIST_DIR}/../assets")
 endif()
 if(EXISTS "${REG2_ASSETS_DIR}")
-    set(REG2_ASSET_COPIES "${REG2_RUNTIME_DIR}/assets")
-    # The list of the model files written beside them ("cars/car_000.glb" per line). An APK's assets cannot be
-    # walked like a directory, so SDL's IO reads this index instead; on the desktop it is only a fallback.
-    file(GLOB_RECURSE REG2_MODEL_GLBS RELATIVE "${REG2_ASSETS_DIR}/models" CONFIGURE_DEPENDS
-         "${REG2_ASSETS_DIR}/models/*.glb")
-    list(SORT REG2_MODEL_GLBS)
-    set(REG2_MODEL_INDEX_TEXT "")
-    foreach(rel IN LISTS REG2_MODEL_GLBS)
-        string(APPEND REG2_MODEL_INDEX_TEXT "${rel}\n")
-    endforeach()
-    set(REG2_MODEL_INDEX "${CMAKE_CURRENT_BINARY_DIR}/reg2_models_index.txt")
-    file(WRITE "${REG2_MODEL_INDEX}" "${REG2_MODEL_INDEX_TEXT}")
-    # Turn 674: everything under assets/ ships — every subfolder (models, atlases, audio, fonts, facefills,
-    # relief, specs, ...) and every file beside them — so a new asset folder needs no build-file edit.
-    file(GLOB REG2_ASSET_SUBDIRS LIST_DIRECTORIES true RELATIVE "${REG2_ASSETS_DIR}" CONFIGURE_DEPENDS
-         "${REG2_ASSETS_DIR}/*")
-    file(GLOB REG2_ASSET_FILES RELATIVE "${REG2_ASSETS_DIR}" CONFIGURE_DEPENDS "${REG2_ASSETS_DIR}/*")
-    list(SORT REG2_ASSET_SUBDIRS)
-    list(SORT REG2_ASSET_FILES)
-    set(REG2_ASSET_COMMANDS)
-    foreach(dest IN LISTS REG2_ASSET_COPIES)
-        foreach(sub IN LISTS REG2_ASSET_SUBDIRS)
-            if(IS_DIRECTORY "${REG2_ASSETS_DIR}/${sub}")
-                list(APPEND REG2_ASSET_COMMANDS
-                    COMMAND ${CMAKE_COMMAND} -E make_directory "${dest}/${sub}"
-                    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${REG2_ASSETS_DIR}/${sub}" "${dest}/${sub}")
-            endif()
-        endforeach()
-        foreach(item IN LISTS REG2_ASSET_FILES)
-            if(NOT IS_DIRECTORY "${REG2_ASSETS_DIR}/${item}")
-                list(APPEND REG2_ASSET_COMMANDS
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${REG2_ASSETS_DIR}/${item}" "${dest}/${item}")
-            endif()
-        endforeach()
-        if(EXISTS "${REG2_ASSETS_DIR}/models")
-            list(APPEND REG2_ASSET_COMMANDS
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${REG2_MODEL_INDEX}" "${dest}/models/index.txt")
-        endif()
-    endforeach()
-    add_custom_target(reg2_assets ALL ${REG2_ASSET_COMMANDS}
-        COMMENT "copying everything from ${REG2_ASSETS_DIR} into <runtime>/assets")
+    add_custom_target(reg2_assets ALL
+        COMMAND ${CMAKE_COMMAND} "-DSRC=${REG2_ASSETS_DIR}" "-DDEST=${REG2_RUNTIME_DIR}/assets"
+                -P "${CMAKE_CURRENT_LIST_DIR}/stage_assets.cmake"
+        VERBATIM COMMENT "copying the game's assets into ${REG2_RUNTIME_DIR}/assets")
 endif()

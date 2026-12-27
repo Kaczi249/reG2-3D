@@ -9,7 +9,7 @@ Files:
 | file | role |
 | --- | --- |
 | `tools/models/peds.py` | the rig: 47 bones, rest pose, the three builds, the glTF writer of the *simple* body; `--dump-spec <ped_spec.json>` |
-| `assets/specs/peds/ped_spec.json` | rest pose, bones, parents, builds, `ground_lift` (written by `peds.py --dump-spec`) |
+| `tools/specs/peds/ped_spec.json` | rest pose, bones, parents, builds, `ground_lift` (written by `peds.py --dump-spec`) |
 | `tools/models/blender/build_ped.py` | the real model: body, head, hair, beard, hands, boots, clothes; run inside Blender |
 | `tools/models/pedpose.py` | poses the skinned model with the renderer's own joint maths to PNG strips (no game, no window) |
 | `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (60 989 triangles each, 106 materials) |
@@ -144,10 +144,10 @@ hands loop (`THUMB`, `PALM`, `FINGERS`, knuckle spheres), `shoe` (5-station, 12-
 
 ```sh
 # the spec (rig numbers only)
-python3 tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json
+python3 tools/models/peds.py --dump-spec tools/specs/peds/ped_spec.json
 # the three builds
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_ped.py -- \
-    assets/specs/peds/ped_spec.json assets/models/peds/ped_000.glb 0      # 158 → 1, 316 → 2
+    tools/specs/peds/ped_spec.json assets/models/peds/ped_000.glb 0      # 158 → 1, 316 → 2
 # posed strips without the game
 python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/walk.png walk
 python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/gun2.png gun2 --weapon-model 1

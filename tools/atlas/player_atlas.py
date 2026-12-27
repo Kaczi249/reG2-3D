@@ -11,9 +11,9 @@ The player wears **`ped_remap_player` (25)**, not the block's base palette (rema
 long-sleeved suit, while look 25 is the hero — black T-shirt, bare arms. The remap is the palette the game swaps in
 under the sprites (`Char::UpdateAnimState` -> `SetRemap`), so the frames are read at remap 25.
 
-    python3 tools/atlas/player_atlas.py --sty ste.sty --scale 8 --out assets/player-atlas
-    python3 tools/atlas/player_atlas.py --dump /tmp/gta2-atlas --out assets/player-atlas
-    python3 tools/atlas/player_atlas.py --atlases "$GTA2_DIR/addons/atlases" --out assets/player-atlas
+    python3 tools/atlas/player_atlas.py --sty ste.sty --scale 8 --out tools/atlas/player-atlas
+    python3 tools/atlas/player_atlas.py --dump /tmp/gta2-atlas --out tools/atlas/player-atlas
+    python3 tools/atlas/player_atlas.py --atlases "$GTA2_DIR/addons/atlases" --out tools/atlas/player-atlas
 
 Output, in --out:
 
@@ -351,7 +351,7 @@ def main():
                         help="ped remap (look) of the frames; 25 = ped_remap_player, the player's own (default), "
                              "-1 = each sprite's own palette")
     parser.add_argument("--out", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__)))), "assets", "player-atlas"))
+        os.path.abspath(__file__)))), "tools", "atlas", "player-atlas"))
     parser.add_argument("--scale", type=int, default=4, help="scale of the labelled sheets (default 4)")
     args = parser.parse_args()
     style_path = None

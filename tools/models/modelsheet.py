@@ -7,7 +7,7 @@ against the sprite it is meant to stand in for (IoU), the same measure tools/car
 
     python3 tools/models/modelsheet.py --models "$GTA2_DIR/addons/models" --out dumped/model-views
     python3 tools/models/modelsheet.py --models "$GTA2_DIR/addons/models" --out dumped/model-views \
-        --only car_000,car_030 --cars assets/specs/cars/cars.json --atlases "$GTA2_DIR/addons/atlases"
+        --only car_000,car_030 --cars tools/specs/cars/cars.json --atlases "$GTA2_DIR/addons/atlases"
 
 Output, in --out:
 

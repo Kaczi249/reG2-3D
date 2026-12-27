@@ -34,15 +34,19 @@ val copyLicenses = tasks.register<Copy>("copyLicenses") {
     into(generatedAssets.map { it.dir("licenses") })
 }
 
-// The 3D view's assets (models and atlases) in the APK, under assets/assets: the desktop build copies them beside
+// The 3D view's assets (models and atlases, the files port/stage_assets.cmake lists) in the APK, under assets/assets: the desktop build copies them beside
 // the binary, on Android the game reads them from the package through SDL's IO (see LoadAtStartup in
 // port/renderer/models3d.cpp, which probes "assets/assets/models").
-val copy3dAssets = tasks.register<Copy>("copy3dAssets") {
+val copy3dAssets = tasks.register<Sync>("copy3dAssets") {
     from(rootProject.file("../../assets/models")) {
         into("models")
-        exclude("index.txt")
+        include("cars/car_*.glb", "peds/ped_*.glb", "objects/obj_*.glb", "vegetation/*.glb", "weapons/wpn_*.glb")
+        includeEmptyDirs = false
     }
-    from(rootProject.file("../../assets/atlases")) { into("atlases") }
+    from(rootProject.file("../../assets/atlases")) {
+        into("atlases")
+        include("*.rgba", "*.bin")
+    }
     from(rootProject.file("../../assets/audio")) { into("audio") }
     into(generatedAssets.map { it.dir("assets") })
 }
@@ -119,7 +123,7 @@ android {
 
     // Release signing from the environment (the CI's secrets): REG2_KEYSTORE (a path), REG2_KEYSTORE_PASSWORD,
     // REG2_KEY_ALIAS and REG2_KEY_PASSWORD, or from port/android/keystore.properties (storeFile, storePassword,
-    // keyAlias, keyPassword) that tools/android-sign.sh keygen writes beside this project and git ignores — the
+    // keyAlias, keyPassword) that tools/android/android-sign.sh keygen writes beside this project and git ignores — the
     // environment wins. Neither: the release APK is left unsigned.
     val signingProps = Properties().apply {
         val f = rootProject.file("keystore.properties")

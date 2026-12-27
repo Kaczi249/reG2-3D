@@ -12,7 +12,7 @@ directions: `Char::UpdateAnimState` picks the sprite (`base + offset + mAnimatio
 Output in --out:
 
     hero/        character_1 (158) in remap 25 (ped_remap_player, the player's look), scale 8: hero_native.png,
-                 hero_labelled.png, hero_anims.png, manifest.json (the same as assets/player-atlas)
+                 hero_labelled.png, hero_anims.png, manifest.json (the same as tools/atlas/player-atlas)
     civilian/    block 0   (civilian_0): labelled.png + anims.png + native.png + manifest.json at remap 0
     character/   block 158 (character_1)
     cop/         block 316 (cop_2)

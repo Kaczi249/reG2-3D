@@ -1,11 +1,11 @@
 #!/bin/sh
 # Signing the Android release APK locally.
 #
-#   tools/android-sign.sh keygen      make port/android/reg2-release.p12 and port/android/keystore.properties
-#   tools/android-sign.sh sign [in.apk] [out.apk]
+#   tools/android/android-sign.sh keygen      make port/android/reg2-release.p12 and port/android/keystore.properties
+#   tools/android/android-sign.sh sign [in.apk] [out.apk]
 #                                    sign release/release-android/reG2-android-release-unsigned.apk (default)
 #                                    -> release/release-android/reG2-android-release.apk, then verify it
-#   tools/android-sign.sh info        the keystore's certificate fingerprint
+#   tools/android/android-sign.sh info        the keystore's certificate fingerprint
 #
 # The keystore and its passwords are git-ignored and never leave this checkout: back them up, because an app signed
 # with another key cannot update an installed one. tools/build-release.sh android signs by itself when the
@@ -13,7 +13,7 @@
 # override it, as the CI does.
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-FORK=$(dirname "$SCRIPT_DIR")
+FORK=$(dirname "$(dirname "$SCRIPT_DIR")")
 TOOLS="$FORK/build/tools"
 ANDROID="$FORK/port/android"
 PROPS="$ANDROID/keystore.properties"
@@ -72,7 +72,7 @@ keygen() {
     chmod 600 "$KEYSTORE"
     umask 077
     cat > "$PROPS" <<EOF
-# Written by tools/android-sign.sh keygen. Git-ignored: keep it with the keystore, never commit it.
+# Written by tools/android/android-sign.sh keygen. Git-ignored: keep it with the keystore, never commit it.
 storeFile=reg2-release.p12
 storePassword=$password
 keyAlias=$ALIAS
@@ -86,7 +86,7 @@ EOF
 }
 
 info() {
-    [ -f "$KEYSTORE" ] || { echo "[android-sign] no keystore at $KEYSTORE: run tools/android-sign.sh keygen" >&2; exit 1; }
+    [ -f "$KEYSTORE" ] || { echo "[android-sign] no keystore at $KEYSTORE: run tools/android/android-sign.sh keygen" >&2; exit 1; }
     if [ -f "$PROPS" ]; then
         "$KEYTOOL" -list -v -keystore "$KEYSTORE" -alias "$(prop keyAlias)" -storepass "$(prop storePassword)" |
             grep -E "Alias name|Owner|Valid from|SHA256"
@@ -99,7 +99,7 @@ sign() {
     in=${1:-$FORK/release/release-android/reG2-android-release-unsigned.apk}
     out=${2:-$FORK/release/release-android/reG2-android-release.apk}
     [ -f "$KEYSTORE" ] && [ -f "$PROPS" ] ||
-        { echo "[android-sign] no keystore: run tools/android-sign.sh keygen first" >&2; exit 1; }
+        { echo "[android-sign] no keystore: run tools/android/android-sign.sh keygen first" >&2; exit 1; }
     [ -f "$in" ] ||
         { echo "[android-sign] no APK at $in (build it with tools/build-release.sh android)" >&2; exit 1; }
     SIGNER=$(find_apksigner)
@@ -114,7 +114,7 @@ case "${1:-}" in
     sign) shift; sign "$@" ;;
     info) info ;;
     *)
-        echo "usage: tools/android-sign.sh keygen | sign [in.apk] [out.apk] | info" >&2
+        echo "usage: tools/android/android-sign.sh keygen | sign [in.apk] [out.apk] | info" >&2
         exit 2
         ;;
 esac

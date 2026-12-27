@@ -33,13 +33,13 @@ copying the file next to the binary; the game does not read `assets/models` from
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- \
-    assets/specs/cars/car_spec_057.json assets/models/cars/car_057.glb
+    tools/specs/cars/car_spec_057.json assets/models/cars/car_057.glb
 ```
 
 ### All 83 cars from the committed specs (no re-measure)
 
 ```sh
-for s in assets/specs/cars/car_spec_*.json; do
+for s in tools/specs/cars/car_spec_*.json; do
   n=$(basename "$s" .json | sed 's/car_spec_/car_/')
   blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- "$s" "assets/models/cars/$n.glb"
 done
@@ -48,7 +48,7 @@ done
 ### The whole pipeline (re-dump the specs from the atlases, then everything)
 
 ```sh
-python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json
+python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json
 #   --only car_057 | ped | props | tree      --jobs N      --out <models root>      --specs <specs root>   --blender <path>
 ```
 
@@ -59,9 +59,9 @@ the car door frames — turn 388). Check `git status` afterwards.
 ### Peds
 
 ```sh
-python3 tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json
+python3 tools/models/peds.py --dump-spec tools/specs/peds/ped_spec.json
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_ped.py -- \
-    assets/specs/peds/ped_spec.json assets/models/peds/ped_000.glb 0       # 158 → 1, 316 → 2
+    tools/specs/peds/ped_spec.json assets/models/peds/ped_000.glb 0       # 158 → 1, 316 → 2
 ```
 
 ### Weapons and pickups
@@ -95,13 +95,13 @@ REG2_3D_DUMPATLAS=/tmp/gta2-atlas ./release/release-linux/reG23D
 # 2. pack the authoring pages the tools read
 python3 tools/atlas/build_atlases.py --dump /tmp/gta2-atlas --out "$GTA2_DIR/addons/atlases"
 # 3. measure
-python3 tools/cars/spritescan.py doors --dump /tmp/gta2-atlas --cars assets/specs/cars/cars.json \
-    --out assets/specs/cars/doors.json
-python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
-    --dump-spec assets/specs/cars                 # --only 0,15  --refresh-doors
+python3 tools/cars/spritescan.py doors --dump /tmp/gta2-atlas --cars tools/specs/cars/cars.json \
+    --out tools/specs/cars/doors.json
+python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json \
+    --dump-spec tools/specs/cars                 # --only 0,15  --refresh-doors
 python3 tools/cars/door_report.py                 # regenerates docs-3d/DOORS-2D.md
 python3 tools/cars/sprite_study.py anatomy --atlases "$GTA2_DIR/addons/atlases" \
-    --cars assets/specs/cars/cars.json --out assets/specs/cars/car_anatomy.json --doc docs-3d/CARS-3D.md
+    --cars tools/specs/cars/cars.json --out tools/specs/cars/car_anatomy.json --doc docs-3d/CARS-3D.md
 ```
 
 Other `spritescan.py` subcommands: `scan` (default; `--atlases --cars --out --only --scale`, default scale 4),
@@ -124,7 +124,7 @@ python3 tools/audit/audit_car_models.py --only car_036 ...              # comma-
 python3 tools/audit/audit_car_models.py --overlaps --where --only car_072   # + up to 12 hit positions per model
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
-    assets/specs/cars/car_spec_013.json
+    tools/specs/cars/car_spec_013.json
 ```
 
 `--slivers` prints per car/material counts (no fleet total printed — the journal's number is their sum, 18 497 at
@@ -141,7 +141,7 @@ with `--slivers`, `--doubles`, `--overlaps` and `--intersect`: after each model'
 ```sh
 python3 tools/models/modelsheet.py --models assets/models --out /tmp/sheet --size 256
 python3 tools/models/modelsheet.py --models assets/models --out /tmp/sheet --only car_057 --plan --doors --size 420
-python3 tools/models/modelsheet.py --models assets/models --out /tmp/sheet --cars assets/specs/cars/cars.json \
+python3 tools/models/modelsheet.py --models assets/models --out /tmp/sheet --cars tools/specs/cars/cars.json \
     --atlases "$GTA2_DIR/addons/atlases" --only car_000,car_030
 ```
 
@@ -264,7 +264,7 @@ The complete list with descriptions is in [README-3D.md](../README-3D.md) (the s
 
 ### "Popraw model X" (the user's usual request) — a car
 
-1. Identify the car number (`assets/specs/cars/car_spec_NNN.json` `name`/`type`/`style`; `vehicle_types.py types`).
+1. Identify the car number (`tools/specs/cars/car_spec_NNN.json` `name`/`type`/`style`; `vehicle_types.py types`).
 2. Look at the model and the sprite: `modelsheet.py --only car_NNN --plan --doors --tex` (with `--atlases`), or
    `modelviewer.py`, or the hidden test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=NN REG2_3D_TESTSKIN=…`).
 3. Decide **what** is wrong: the measurement (spec field), the profile table (`PROFILES`/`STYLE_OVERRIDES`), or the

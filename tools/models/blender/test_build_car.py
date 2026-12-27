@@ -2,7 +2,7 @@
 
     blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py
     blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
-        assets/specs/cars/car_spec_013.json
+        tools/specs/cars/car_spec_013.json
 
 The script builds one car with the builder's own entry point (the default is the Wellard, a plain three-box saloon)
 and then checks the pure geometry helpers the builder is made of — the contour mirroring/symmetrizing the measured
@@ -24,7 +24,7 @@ BUILD_CAR = os.path.join(HERE, "build_car.py")
 AUDIT = os.path.join(ROOT, "tools", "audit", "audit_car_models.py")
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-spec_path = args[0] if args else os.path.join(ROOT, "assets", "specs", "cars", "car_spec_001.json")
+spec_path = args[0] if args else os.path.join(ROOT, "tools", "specs", "cars", "car_spec_001.json")
 glb_out = args[1] if len(args) > 1 else os.path.join(tempfile.gettempdir(), "test_build_car.glb")
 
 # build_car.py reads its own arguments at import time and builds the model then and there.

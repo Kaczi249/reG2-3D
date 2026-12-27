@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the reG2-3D folder
 DEFAULT_MODELS = os.path.join(ROOT, "assets", "models")
-DEFAULT_SPECS = os.path.join(ROOT, "assets", "specs")
+DEFAULT_SPECS = os.path.join(ROOT, "tools", "specs")
 PIXELS_PER_CELL = 64.0
 NPC_HEIGHT = 0.359  # 0.422 model ped height * 0.85 look scale used by frame3d.cpp
 
@@ -1620,7 +1620,7 @@ def main():
     parser = argparse.ArgumentParser(description="Interactive GLB model viewer for reG2-3D")
     parser.add_argument("--models", default="",
                         help="folder of the models (default: the source tree's assets/models)")
-    parser.add_argument("--specs", default=DEFAULT_SPECS, help="folder of the specs (assets/specs)")
+    parser.add_argument("--specs", default=DEFAULT_SPECS, help="folder of the specs (tools/specs)")
     parser.add_argument("--atlases", default="",
                         help="folder of the sprite atlas packed from the game's dump (car_body.json + pages); "
                              "found automatically in $GTA2_DIR/$RECOMPLAUNCHER_DATA or the per-user reG2 folder "

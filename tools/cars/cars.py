@@ -4,8 +4,8 @@ For every car the game knows (`car_info`, dumped with `REG2_3D_CARDBG`), the pla
 sprite (`car_body` atlas, scale 2), so the model's outline matches what the top-down view draws, and the wheels, the
 windows and the lamps sit where the game says they do (`front_wheel`, `rear_wheel`, `front_window`, `rear_window`).
 
-    python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
-        --dump-spec assets/specs/cars            # one car_spec_NNN.json per car
+    python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json \
+        --dump-spec tools/specs/cars            # one car_spec_NNN.json per car
 
 `--only 0,15` does a few. The models themselves are built from the specs by `tools/models/blender/build_car.py`
 (through `tools/models/build_models.py`); this tool no longer writes any .glb (turn 419).
@@ -32,7 +32,7 @@ import vehicle_types
 
 # The game's sprites are 64 pixels to a cell; the car table's sizes, offsets and the atlas rects are in those.
 PIXELS_PER_CELL = atlas.PIXELS_PER_CELL
-# What one door record in the spec's `door_art` keeps from the measurement (assets/specs/cars/doors.json, written by
+# What one door record in the spec's `door_art` keeps from the measurement (tools/specs/cars/doors.json, written by
 # `spritescan.py doors`): the doorway's span and hinge, the kind of opening and how it moves — the rest of the
 # measurement (per-frame boxes, counts, centroids) stays in doors.json / docs-3d/DOORS-2D.md.
 DOOR_ART_FIELDS = ("door", "side", "rx", "ry", "kind", "hinge_end", "lift", "row0", "row1", "col0", "col1",

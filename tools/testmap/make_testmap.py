@@ -24,7 +24,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _gamedata  # noqa: E402
-import gmpfile  # noqa: E402
+import _toolpaths  # noqa: E402,F401
+import gmpfile  # noqa: E402  (tools/editor3d)
 from gmpfile import FIELD, PAVEMENT, ROAD, MapFile, pack_block  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

@@ -9,7 +9,7 @@
 #   reG2-3D/tools/build3d.sh --target gta2  # a single target instead of the default set
 #
 # The runtime folder holds only what the game needs: reG23D, any runtime libraries the build copies beside it, and the
-# assets folder (models/ + atlases/). CMake's cache, headers, static libraries and object files stay in the separate
+# assets folder (only what the game loads: port/stage_assets.cmake). CMake's cache, headers, static libraries and object files stay in the separate
 # CMake tree. Both live inside reG2-3D, so the folder above the fork holds nothing but the code and the game's data;
 # nothing is written into the game's data folder at any point.
 set -e

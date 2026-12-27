@@ -43,11 +43,11 @@ be looked at instead of trusted.
 
 Commands:
 
-    python3 tools/cars/spritescan.py --atlases ... --cars assets/specs/cars/cars.json --out dumped/parts
+    python3 tools/cars/spritescan.py --atlases ... --cars tools/specs/cars/cars.json --out dumped/parts
     python3 tools/cars/spritescan.py sections --atlases ... --cars ... --only 50 [--json sections.json]
     python3 tools/cars/spritescan.py rim --atlases ... --cars ... --out dumped/rim [--only 50]
-    python3 tools/cars/spritescan.py doors --dump /tmp/atlas --out assets/specs/cars/doors.json
-    python3 tools/cars/spritescan.py doors --spec assets/specs/cars          # print the table only
+    python3 tools/cars/spritescan.py doors --dump /tmp/atlas --out tools/specs/cars/doors.json
+    python3 tools/cars/spritescan.py doors --spec tools/specs/cars          # print the table only
 
 The study that runs `sections` and `rim` over the whole roster is `tools/cars/sprite_study.py`.
 
@@ -2661,7 +2661,7 @@ def main_doors(argv=None):
                                      description="Every car door measured from the game's own opening frames.")
     parser.add_argument("--dump", default="", help="folder with atlas_car.* and atlas_car_open.* (and "
                                                    "atlas_car_deltas.json) written by REG2_3D_DUMPATLAS")
-    parser.add_argument("--cars", default="assets/specs/cars/cars.json", help="cars.json from REG2_3D_CARDBG")
+    parser.add_argument("--cars", default="tools/specs/cars/cars.json", help="cars.json from REG2_3D_CARDBG")
     parser.add_argument("--spec", default="", help="folder of car_spec_NNN.json (prints the table, no dump needed)")
     parser.add_argument("--out", default="", help="write the measurements to this JSON")
     args = parser.parse_args(argv)

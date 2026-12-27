@@ -1403,7 +1403,7 @@ tools/build-release.sh all
   JDK 21 in `build/tools/jdk21` (Gradle 9.9.4 also runs on the system's JDK 27), the per-ABI libraries in
   `build/tools/deps-android` (`port/android/deps.sh`, built from a space-free temp prefix). compileSdk 37 (minor 2),
   buildToolsVersion 37.0.0, targetSdk 36 (kept for runtime compatibility), minSdk 26. `unset ANDROID_SDK_ROOT` is needed when it points at
-  another SDK. Gradle's build tree is redirected out of `port/android/app/build` by `tools/android-build-dir.gradle`
+  another SDK. Gradle's build tree is redirected out of `port/android/app/build` by `tools/android/android-build-dir.gradle`
   (`REG2_ANDROID_BUILD_DIR`), and `port/android/app/.cxx` is a link to `build/build-android/cxx`.
 
 Our part of the build (3D sources, `find_package(ZLIB)`, asset copying) is in `port/cmake3d.cmake`, pulled in by
@@ -1417,11 +1417,13 @@ toolchain must be clang: gcc does not know `-fasm-blocks` / `-fno-autolink`.
 `-fuse-ld=lld`. Without it, linking with the system `ld` ends at `unrecognized option
 '--no-dependent-libraries'`.
 
-**3D assets (models, runtime sheets and specs) live in `reG2-3D/assets/`** — models in
+**The files the game loads live in `reG2-3D/assets/`, and nothing else does (turn 1001)** — models in
 `assets/models/{cars,peds,objects,vegetation,weapons}/*.glb`, the runtime sheets `assets/atlases/{details,veg}.rgba`
-and specs in `assets/specs/{cars,peds}/`. This is the only place where they are edited and (for models, runtime
-sheets and specs) they are tracked by git; `cmake --build` (`reg2_assets`) copies what changed to `<runtime>/assets`
-(next to the `reG23D` binary; `assets/models` and `assets/atlases`). The loader reads `assets/models` next to the
+plus `audio/`, `facefills/` and `fonts/`. What the builders read lies beside them in `tools/`: the specs in
+`tools/specs/{cars,peds}/`, the scanned pedestrian in `tools/models/blender/src/`, the study models in
+`tools/models/hero/glb/`. `cmake --build` (`reg2_assets`, `port/stage_assets.cmake`) copies the files on its list to
+`<runtime>/assets` next to the `reG23D` binary and deletes the others there; a new kind of asset needs a line in that
+list and in `copy3dAssets` (`port/android/app/build.gradle.kts`). A model's name must end in its number. The loader reads `assets/models` next to the
 binary, or `<game folder>/addons/models` (and `<data folder>/addons/models` / `assets/models`) recursively, so
 category subdirectories are transparent; copying `assets/` to `<game>/addons` is optional, the release packages
 already carry it beside the binary.
@@ -1435,13 +1437,13 @@ remaining authoring atlas pages (`car_body*`, `ped_stand*`, `*_lie*`, `code_obj*
 `tools/atlas/build_atlases.py --out <folder>`; on a reG2 install the game data lives in the per-user `reG2/data`
 folder). The `dumped/` directory is a local working directory (ignored by git).
 
-**All models (cars, peds, trees/bushes) are built by Blender** from measurement data in `assets/specs/`:
+**All models (cars, peds, trees/bushes) are built by Blender** from measurement data in `tools/specs/`:
 
 ```sh
-python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json
+python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json
 ```
 
-`assets/specs/cars/car_spec_NNN.json`, `assets/specs/peds/ped_spec.json` and `assets/specs/cars/cars.json` are in
+`tools/specs/cars/car_spec_NNN.json`, `tools/specs/peds/ped_spec.json` and `tools/specs/cars/cars.json` are in
 the repo, so a single model can be rebuilt directly with Blender (`build_car.py`/`build_ped.py`/`build_tree.py`),
 while `build_models.py` is for recomputing specifications from sprites (requires previously generated atlas
 pages).
@@ -1454,7 +1456,7 @@ table's spacing. To rebuild the models *without* touching the specs (what turn 3
 directly:
 
 ```sh
-for s in assets/specs/cars/car_spec_*.json; do
+for s in tools/specs/cars/car_spec_*.json; do
   n=$(basename "$s" .json | sed 's/car_spec_/car_/')
   blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- "$s" "assets/models/cars/$n.glb"
 done
@@ -1469,7 +1471,7 @@ helpers and of one built model, run inside Blender:
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
-    assets/specs/cars/car_spec_013.json
+    tools/specs/cars/car_spec_013.json
 ```
 
 It builds the given spec (the Wellard by default) with the builder's own entry point and checks: `lerp`/`clamp`, the
@@ -1483,8 +1485,8 @@ The model builders are plain Python + Blender (no Windows-only code); the runtim
 (`models3d_draw.cpp`/`frame3d.cpp`) are standard C++, so a Linux checkout needs only `tools/build3d.sh` — the
 rebuilt `.glb` files are committed and are not rebuilt per host.
 
-The driver does, in order: `tools/models/peds.py --dump-spec` → `assets/specs/peds/ped_spec.json` (pose, builds),
-`tools/cars/cars.py --dump-spec assets/specs/cars` (a spec for each of the 83 cars from the sprite; the tool writes
+The driver does, in order: `tools/models/peds.py --dump-spec` → `tools/specs/peds/ped_spec.json` (pose, builds),
+`tools/cars/cars.py --dump-spec tools/specs/cars` (a spec for each of the 83 cars from the sprite; the tool writes
 no `.glb` at all since turn 419 — the simple path is gone), then in parallel
 `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` → `assets/models/{cars,peds,vegetation}/` (91
 builds), plus the hand-authored street props of `assets/models/objects/` (`build_phone.py`, `build_traffic_light.py`,
@@ -1714,8 +1716,8 @@ trainer's features are the MOD MENU above.
 ## Resources (addons)
 
 ```
-reG2-3D/assets/models/cars/              83 cars (car_NNN.glb) + index.json (tool mapping)
-reG2-3D/assets/models/peds/              3 peds (ped_000/158/316.glb) + ped_index.json
+reG2-3D/assets/models/cars/              83 cars (car_NNN.glb)
+reG2-3D/assets/models/peds/              3 peds (ped_000/158/316.glb)
 reG2-3D/assets/models/objects/           obj_0.glb (phone booth), obj_2.glb (concrete wall block), obj_21.glb (roadblock),
                                          obj_137.glb (crane mast), obj_142.glb + obj_150.glb (crusher),
                                          obj_170.glb + obj_255.glb (traffic lights) and the prop models built by build_props.py
@@ -1724,8 +1726,8 @@ reG2-3D/assets/models/weapons/           11 weapon models (wpn_0..10, one per we
 reG2-3D/assets/atlases/details.rgba      generated detail textures (bumpers), read by the 3D renderer
 reG2-3D/assets/atlases/ped_*.rgba        4 pedestrians' detail tiles (skin, cloth, hair, leather; GL_REPEAT), turn 426
 reG2-3D/assets/atlases/veg.rgba          leaf-card sheet, read by the 3D renderer
-reG2-3D/assets/specs/cars/               cars.json, car_spec_NNN.json, car_anatomy.json, doors.json, sections_prior.json
-reG2-3D/assets/specs/peds/               ped_spec.json
+reG2-3D/tools/specs/cars/               cars.json, car_spec_NNN.json, car_anatomy.json, doors.json, sections_prior.json
+reG2-3D/tools/specs/peds/               ped_spec.json
 release/release-<target>/assets/         result of `reg2_assets`: models/ (with subdirectories) and atlases/ next to reG23D
 <game folder>/addons/                    optional copy of models/ and atlases/ next to the game's data/ folder
 ```
@@ -1741,7 +1743,7 @@ The **player** frame sheet (for viewing / model visualisation, not loaded by the
 `python3 tools/atlas/player_atlas.py --sty ste.sty --scale 8` — sprites and the ped remap palette straight from the
 style file (`ste.wil.bil.sty` share the sprite pages, only the district palettes differ; a bare name is looked up in
 the game data folder), or `--dump /tmp/gta2-atlas` (pixels straight from `REG2_3D_DUMPATLAS`), or
-`--atlases "$GTA2_DIR/addons/atlases"` → `assets/player-atlas/` (`player_native.png`, `player_labelled.png`,
+`--atlases "$GTA2_DIR/addons/atlases"` → `tools/atlas/player-atlas/` (`player_native.png`, `player_labelled.png`,
 `player_anims.png`, `manifest.json`; the committed sheets are the ×8 run): 158 frames of the `character_1` block
 (`ped` indices 158..315) **in remap 25 (`ped_remap_player`) — the player's outfit, black T-shirt with bare arms**;
 remap 0 is the same character in long sleeves (`--remap -1` keeps each sprite's own palette), and the `user` sprites
@@ -1755,7 +1757,7 @@ by the engine (`Sprite::mRotation`) — there is no 8-direction grid.
   three bodies side by side with the offset over each frame (`+N`); `atlas_ped_all.md` is its description (blocks,
   the state table with code references, notes, look names).
 - `hero/` — `character_1` in remap 25 (`ped_remap_player`) at ×8: `hero_native.png` (pixel-equal to
-  `assets/player-atlas/player_native.png`), `hero_labelled.png`, `hero_anims.png`, `manifest.json`.
+  `tools/atlas/player-atlas/player_native.png`), `hero_labelled.png`, `hero_anims.png`, `manifest.json`.
 - one folder per body block — `civilian/`, `character/`, `cop/` — with `*_native.png`, `*_labelled.png` (×4),
   `*_anims.png` (×4: one row per run of `ANIMATIONS` plus `unused_runs()` — 98..114, 131..134, 141..142, 149..150,
   25 frames no state references), `manifest.json` (`frames`, `nativeFrames`, `animCells`, `unusedRuns`, `looks`),
@@ -1770,8 +1772,8 @@ by the engine (`Sprite::mRotation`) — there is no 8-direction grid.
   36, 35, 34, 33, `Getting_pulled_out_of_car_8` 36, knocked down 65..72 / 73..80, falling 81..97, lying +72 / +80 /
   +156 / +157, `Charred_Corpse_21` 155, `Electrocuted_17` 151..155; reusing `bDoorOffsetLarge` plays the walking
   frames 0..7. The earlier list (19..26 "carjacking A", 24..31 "carjacking B") was wrong about those runs and
-  counted 32 as unused. `assets/player-atlas` was regenerated with the new list and `player_atlas.py`'s default
-  `--out` now points at the repository's `assets/player-atlas` (it resolved to `tools/assets/...` before).
+  counted 32 as unused. `tools/atlas/player-atlas` was regenerated with the new list and `player_atlas.py`'s default
+  `--out` now points at the repository's `tools/atlas/player-atlas` (it resolved to `tools/assets/...` before).
 - `player_atlas.py`'s `load_style` / `build_sheet` / `build_anim_sheet` take a `base=` block argument (default
   `PLAYER_BASE`); the generator reads the sprite pages with numpy (`SPRG` index array -> 256-entry LUT per palette)
   and runs in ~3.5 s.
@@ -1800,7 +1802,7 @@ from the style file: `SPRG`/`SPRX` (pixel indices), `PPAL`/`PALX`/`SPRB`/`PALB` 
 `car_remaps_3` bases), `DELX`/`DELS` (the sprite deltas) and `CARI` (the car table, read as
 `gtx_0x106C::BuildCarInfoContainer`, `Source/gtx_0x106C.cpp:355`; `ste`/`wil`/`bil.sty` share the sprite pages and
 differ only in the district palettes); names from `tools/cars/vehicle_types.py`; the door labels take the measured
-kinds from `assets/specs/cars/doors.json`:
+kinds from `tools/specs/cars/doors.json`:
 - `atlas_pojazdy.png` (1412×2580) — **all 83 car models in their default paint**: the sprite in its own palette
   (`sprites_2`, `car_<sprite>_p2_r0`), i.e. the look after `Sprite::SetPaletteSprites()` (`Source/sprite.hpp:346`);
   the 3 shared sprites (13: Eddy / Special Agent Car, 20: Hot Dog Van + Hot Dog Dummy 1..4, 61: TV Van / Van) appear
@@ -1850,7 +1852,7 @@ python3 tools/atlas/build_atlases.py --dump /tmp/gta2-atlas --out "$GTA2_DIR/add
 
 The pedestrian model (`tools/models/blender/build_ped.py`) has **all clothing layers at once** — the renderer draws
 only those that the given look's outfit wears (`Instance::mOutfit`, `PedOutfitBits` bits in `models3d_draw.hpp`;
-filter `PedWears`). The scanned-character builder (`build_ped_scan.py`, `assets/models/peds/src/human_src.blend`;
+filter `PedWears`). The scanned-character builder (`build_ped_scan.py`, `tools/models/blender/src/human_src.blend`;
 turn 942) was tried and reverted in turn 947 — it carried the plain default outfit only (no jacket/layers, one
 deforming body) and is not shipped; the GLBs are `build_ped.py`'s layered body:
 
@@ -3681,7 +3683,7 @@ and the slanted quad).
 | `REG2_3D_BUMPROAD=<0\|1>` | turn 624: relief on the carriageway tiles — default off (flat normal: the painted lane lines, arrows and zebra crossings are flat paint, not raised ridges); `1` gives the road its relief back for an A/B; read at load |
 | `REG2_3D_BUMPVIEW=<1\|2>` | debug view: `1` the tangent normal map, `2` the height |
 | `REG2_3D_PARALLAX=<texels>` | turn 546: parallax slide of albedo and relief along the view, in padded texels (turn 606: default 6, was 5 in t562 and 3 in t546; `0` off; stays inside the 8-texel neighbour padding) |
-| `REG2_3D_DUMPBUMP=<folder>` | turn 546: saves every relief tile as `bump-NNN.ppm` (normal) + `bump-NNN-height.pgm` (turn 562: 80x80, was 72x72; turn 624: only tiles that get a relief — road tiles with `BUMPROAD` off are not dumped; `tools/atlas/tile_relief_sheet.py` packs them into sheets in `assets/relief/`, turn 550) |
+| `REG2_3D_DUMPBUMP=<folder>` | turn 546: saves every relief tile as `bump-NNN.ppm` (normal) + `bump-NNN-height.pgm` (turn 562: 80x80, was 72x72; turn 624: only tiles that get a relief — road tiles with `BUMPROAD` off are not dumped; `tools/atlas/tile_relief_sheet.py` packs them into sheets in `tools/atlas/relief/`, turn 550) |
 | `REG2_3D_NOROADWET=1` | road without the wet sheen |
 | `REG2_3D_NOKERB=1` | road (cells with movement arrows) at pavement height — for comparison with the kerb |
 | `REG2_3D_MAPDBG=x0,y0,x1,y1` | map blocks from the game data (`lid`, L/R/T/B walls, slope) per level 0–7 — for comparison with what 3D draws |
@@ -3814,7 +3816,7 @@ pixel by pixel and writes the lacquer / common mask atlas, the per-sprite json, 
 Before a model is made, the sprite is broken down into parts — and it is a picture to look at, not to trust:
 
 ```sh
-python3 tools/cars/spritescan.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
+python3 tools/cars/spritescan.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json \
     --out dumped/parts [--only 0,30]
 ```
 
@@ -4117,10 +4119,10 @@ one `body`. Each section has: `row0`/`row1` (range of artwork rows), `fraction` 
 
 ```sh
 # one sprite
-python3 tools/cars/spritescan.py sections --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json --only 50
+python3 tools/cars/spritescan.py sections --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json --only 50
 # study of the whole list: aggregates per car type, outliers, montages and the median table (prior) per type
-python3 tools/cars/sprite_study.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
-    --out dumped/sprite-study --render --prior-out assets/specs/cars/sections_prior.json
+python3 tools/cars/sprite_study.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json \
+    --out dumped/sprite-study --render --prior-out tools/specs/cars/sections_prior.json
 # what shifted between two detector passes (algorithm tuning)
 python3 tools/cars/sprite_study.py --compare dumped/sprite-study/sections.json /tmp/sections-new.json
 ```
@@ -4129,7 +4131,7 @@ python3 tools/cars/sprite_study.py --compare dumped/sprite-study/sections.json /
 (`three-box`/`cab-box`/`box`/`plain`/`canopy`), the median and quartiles of each section's share, the median `corner` and `axles`,
 prints **outlier cars** (a section further than 10 pp from its type's median — this is a hint to look at the
 artwork, not a verdict), draws `montage_<typ>.png` with the sections overlaid on the artwork and saves `sections.json`,
-`report.txt`, `outliers.txt`. `--prior-out` saves the median table (`assets/specs/cars/sections_prior.json`), and
+`report.txt`, `outliers.txt`. `--prior-out` saves the median table (`tools/specs/cars/sections_prior.json`), and
 `--prior-in` checks a given pass against it (list of discrepancies).
 
 State (2026-12): 83 cars, **72 with measured bands**, 11 without (trains, tank, bus, some vans — a single `body`);
@@ -4202,17 +4204,17 @@ Three sources, none guessed:
   (4 frames per door), `DamageAreaFlags::ApplyDamageDeltas` applies `sprite_delta::ApplyToPixels` (or
   `ApplyMirroredToPixels` for doors 1 and 3 — the same graphic mirrored). Dump: `atlas_car_open.*`
   (`open_<model>_d<door>_f<frame>`), written by `REG2_3D_DUMPATLAS`;
-* **measurement** — `python3 tools/cars/spritescan.py doors --dump <folder atlasu> --out assets/specs/cars/doors.json`: pixels changed
+* **measurement** — `python3 tools/cars/spritescan.py doors --dump <folder atlasu> --out tools/specs/cars/doors.json`: pixels changed
   inside the silhouette = the door opening (row range → `z0`/`z1` in cells), changed outside the silhouette = the leaf,
   so the end of the opening nearest the leaf is the **hinge** (`hinge_z`). `cars.py --dump-spec` puts this into the spec as
-  `door_art` (already written into the committed specs; `cars.py --refresh-doors assets/specs/cars` patches just that
+  `door_art` (already written into the committed specs; `cars.py --refresh-doors tools/specs/cars` patches just that
   block from an updated `doors.json`, turn 814).
 
 Model: `door_spans()` in `tools/models/blender/build_car.py` takes `z0/z1/hinge_z` from the measurement (without a measurement — the old estimate from
 `door_px`); `REAR_DOORS` (doors in the rear wall) get two leaves via `add_rear_doors()`.
 
 **The full fleet diagnostic (turn 807) — `docs-3d/DOORS-2D.md`.** `tools/cars/door_report.py` writes the complete
-report from `assets/specs/cars/doors.json` (regenerated with the fixed dump): 83 cars, 172 doors in the game table
+report from `tools/specs/cars/doors.json` (regenerated with the fixed dump): 83 cars, 172 doors in the game table
 (15/47/6/15 cars with 0/2/3/4 doors; 83 right, 84 left, 5 rear face), **170 doors with the four opening frames**
 (680 frame pictures) and 2 without art (42 A-Type doors 2/3 — its delta table ends at slot 10). Each door record
 carries `kind` (`swing` 138, `lift` 10, `slide` 15, `rear-swing` 4, `ramp` 1, `hatch` 2, `none` 2), `hinge_end`
@@ -4261,8 +4263,8 @@ The 2D diagnostic (`docs-3d/DOORS-2D.md`, turn 807) measured every door of the f
 the hinge end, the final leaf angle and the motion kind. Since turn 814 that measurement is what the models are built
 from and what the renderer plays:
 
-* **spec** — `python3 tools/cars/cars.py --refresh-doors assets/specs/cars` patches every `car_spec_NNN.json`'s
-  `door_art` from `assets/specs/cars/doors.json` (`DOOR_ART_FIELDS` / `door_art_records()` in `tools/cars/cars.py`:
+* **spec** — `python3 tools/cars/cars.py --refresh-doors tools/specs/cars` patches every `car_spec_NNN.json`'s
+  `door_art` from `tools/specs/cars/doors.json` (`DOOR_ART_FIELDS` / `door_art_records()` in `tools/cars/cars.py`:
   `door`, `side`, `rx`, `ry`, `kind`, `hinge_end`, `lift`, the rows/cols of the art, `length_px`, `z0`/`z1`/`hinge_z`,
   `slide_px`, `slide_cells`, `open_frac`, `leaf_deg`) — no rebuild of the atlases needed. 68 specs take it.
 * **doorway** — `door_spans()` (`tools/models/blender/build_car.py`) now uses the measured span for **lift** doors too
@@ -4452,8 +4454,8 @@ Where in the sprite of each of the 83 cars lies the bonnet, windscreen, roof, re
 generated from the measurement (`tools/cars/sprite_study.py anatomy`), not scattered across the code:
 
 ```sh
-python3 tools/cars/sprite_study.py anatomy --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
-    --out assets/specs/cars/car_anatomy.json --doc docs-3d/CARS-3D.md
+python3 tools/cars/sprite_study.py anatomy --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json \
+    --out tools/specs/cars/car_anatomy.json --doc docs-3d/CARS-3D.md
 ```
 
 Two sources are combined in `spritescan._reconcile_cabin`: the **game table** (`front_window`/`rear_window` — offsets
@@ -4872,10 +4874,10 @@ Car models are made from **game data + sprite analysis**: measurements from the 
 # 1. car table (once, any TPP pass)
 REG2_3D_CARDBG=cars.json ./reG23D            # ...or $env:REG2_3D_CARDBG="cars.json"; .\reG23D.exe
 # 2. spec for Blender + build (or the whole set: tools/models/build_models.py)
-python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
-    --dump-spec assets/specs/cars
+python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json \
+    --dump-spec tools/specs/cars
 blender -b --factory-startup --python tools/models/blender/build_car.py -- \
-    assets/specs/cars/car_spec_002.json assets/models/cars/car_002.glb
+    tools/specs/cars/car_spec_002.json assets/models/cars/car_002.glb
 ```
 
 - **input validation and the build log (turn 298).** `validate_spec()` runs before any geometry and names the bad
@@ -5088,8 +5090,7 @@ Measured: 79 cars with Blender, top-view silhouette IoU **min 0.871, average 0.9
   (`port_FrameLights`, see "Light comes from the game").
 
 **What is installed:** a set built in Blender (83 cars, 3 peds, 3 trees, 2 bushes, booth) in
-`assets/models/{cars,peds,objects,vegetation}/`; `assets/models/cars/index.json` maps car numbers to files,
-`assets/models/peds/ped_index.json` — the peds.
+`assets/models/{cars,peds,objects,vegetation}/`; the number in a file's name is the game's.
 
 **Ped height (turn 148)**: the model scale is `PedReferenceHeight(type)/(0.422·0.70)`, where the reference is the **mode**
 of the type's frame heights from the `sprite_index` table (for `ped_3` = 0.250 cell = standing frame); previously the scale
@@ -5195,7 +5196,7 @@ and `report.json` collects the measurements. Faster and repeatable than screensh
 
 ```sh
 python3 tools/models/modelsheet.py --models "$GTA2_DIR/addons/models" --out dumped/model-views/rnc2 \
-    --cars assets/specs/cars/cars.json --atlases "$GTA2_DIR/addons/atlases"       # --only 0,30,car_060
+    --cars tools/specs/cars/cars.json --atlases "$GTA2_DIR/addons/atlases"       # --only 0,30,car_060
 ```
 
 What it counts: triangles/vertices, dimensions in cells, material share, degenerate triangles, **edges used
@@ -6213,7 +6214,7 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   (`uFogFar`) hides it (`REG2_3D_WORLDFAR`), models get a 100-cell reach (`REG2_3D_MODELREACH`), the adaptive render
   scale aims at 30 fps (32/24 ms, `REG2_3D_ADAPT_HI`/`_LO`) instead of a 16 ms frame that pinned it at 0.2, and the
   last blit sharpens the stretched target with a 4-tap unsharp mask (`REG2_3D_SHARPEN`). Release APKs are signed
-  from `port/android/keystore.properties` (`tools/android-sign.sh keygen|sign|info`), git-ignored.
+  from `port/android/keystore.properties` (`tools/android/android-sign.sh keygen|sign|info`), git-ignored.
 
 - **References** (`/mnt/Storage/Downloads/models/*.blend`): the Mustang (flat hard-surface + separate parts/materials) and
   the character (smooth, separate eyes) confirm the current split in `build_car.py`/`build_ped.py`.
@@ -6268,7 +6269,7 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   of the wall word (`word >> 13`) are honoured as in `draw_bottom`/`draw_top` (`DrawTileImpl`).
   Example: block 225,63 lvl 3, word `0x2cc7` (flag 1 = mirror u) gives in 3D `u ≈ 63.5` at x=225 and `u ≈ 0.5` at
   x=226, as in top-down.
-- **Player frame atlas**: `tools/atlas/player_atlas.py` → `assets/player-atlas/` (`player_native.png`, `player_labelled.png`,
+- **Player frame atlas**: `tools/atlas/player_atlas.py` → `tools/atlas/player-atlas/` (`player_native.png`, `player_labelled.png`,
   `player_anims.png`, `manifest.json`) — 158 frames of the `ped_graphic_type::character_1` block (`ped` indices 158..315)
   in remap 25 (`ped_remap_player`, the player: black T-shirt, bare arms — remap 0 is his dressed version),
   grouped into animations (frames counted by `mAnimationFrame`, direction is the sprite's rotation in the engine).
@@ -6616,7 +6617,7 @@ the cuff and the palm). Previews in `pedpose.py`.
   no-flag fallback starts at `damage 0.12`. `REG2_3D_CARDBG=1` logs a hit car's `mDamage` / `mDamagedAreas`.
 - **Schmidt (car 36)**: the `hypercar` shape no longer overrides the height with 0.66; it uses the profile's 0.84
   (0.2475 → 0.312 cells of roof, length and width matching the sprite plan unchanged; the wedge is kept by the low
-  belt and the glass canopy). Rebuilt from `assets/specs/cars/car_spec_036.json`.
+  belt and the glass canopy). Rebuilt from `tools/specs/cars/car_spec_036.json`.
 - **Lacquer** (`AnalyzeCarSpritePaint`): wider paint mask, highlights grown into the paint, Gaussian shade field
   (σ 2.2, 9×9) instead of the 5×5 box, paint written as `paint · detail` + soft sheen. `REG2_3D_CARPAINT=0` is the
   A/B switch.
@@ -6735,7 +6736,7 @@ the cuff and the palm). Previews in `pedpose.py`.
 ## Turn 266: car model audit and the rubber material
 
 - `tools/audit/carcheck.py` — fleet-wide consistency audit of `assets/models/cars/*.glb` against
-  `assets/specs/cars/car_spec_*.json`: materials carried, the windscreen's bow and its split-screen gap measured on
+  `tools/specs/cars/car_spec_*.json`: materials carried, the windscreen's bow and its split-screen gap measured on
   the mesh, the tyres against the body's flank. Flags missing materials, a missing split screen, a proud tyre; `--json`,
   `--only`, `--all`.
   Since turn 295 the `plan` column is the model's footprint against the sprite's own 25 stations (half width at
@@ -9411,7 +9412,7 @@ this checkout keeps them there:
 ```sh
 REG2_3D_DUMPATLAS="$PWD/build/atlas-dump" ./reG23D      # raw dump (~222 MB: atlas_car*.rgba/json, atlas_car_deltas.json …)
 python3 tools/atlas/build_atlases.py --dump build/atlas-dump --out build/atlases   # pages + manifests (~139 MB)
-python3 tools/cars/cars.py --atlases build/atlases --cars assets/specs/cars/cars.json --dump-spec assets/specs/cars
+python3 tools/cars/cars.py --atlases build/atlases --cars tools/specs/cars/cars.json --dump-spec tools/specs/cars
 ```
 
 Everything that measures sprites (`tools/cars/cars.py`, `spritescan.py`, `modelsheet.py --atlases …`) takes

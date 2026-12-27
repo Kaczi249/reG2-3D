@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""save_ped_src.py - saves the scanned pedestrian the ped builder uses (assets/models/peds/src/human_src.blend).
+"""save_ped_src.py - saves the scanned pedestrian the ped builder uses (tools/models/blender/src/human_src.blend).
 
 Run it in the Blender session that has the scan open (the character with Human.Body, Human.Eyes and the
 default outfit as separate objects, metres, Z up, feet on z = 0, facing -Y):
 
     blender --python tools/models/blender/save_ped_src.py
 
-It writes only those six objects (with their meshes, materials and UVs) to assets/models/peds/src/human_src.blend
+It writes only those six objects (with their meshes, materials and UVs) to tools/models/blender/src/human_src.blend
 and touches nothing in the open scene.  build_ped_scan.py loads that file and nothing else.
 """
 import os
@@ -14,7 +14,7 @@ import bpy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-DST = os.path.join(REPO, "assets", "models", "peds", "src", "human_src.blend")
+DST = os.path.join(REPO, "tools", "models", "blender", "src", "human_src.blend")
 
 PARTS = ["Human.Body", "Human.Eyes", "Clothes.TShirt.A", "Clothes.Pants.Jeans", "Clothes.Sneaker.A", "Hair.03"]
 

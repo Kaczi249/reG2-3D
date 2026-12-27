@@ -82,7 +82,7 @@ DOORS_ATLAS = "atlas_pojazdy_drzwi"
 DAMAGE_ATLAS = "atlas_pojazdy_uszkodzenia"
 BASE_PALETTE = 2  # sprites_2 — the sprite's own palette (`p2_r0` in the dump)
 DOORS_SPEC = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                          "assets", "specs", "cars", "doors.json")
+                          "tools", "specs", "cars", "doors.json")
 WARN = (235, 140, 120)
 
 # Car_Door::AnimateOpening (Source/Car_10.cpp): kDoorFirstDeltaIdx_61A808 for doors 0..3, four frames each.
@@ -752,7 +752,7 @@ def write_variants_description(md_path, page, cars, remap_base, remap_count):
 
 # ---- atlas 3: the door-opening frames ----------------------------------------------------------------------------
 def load_door_measure(path):
-    """`assets/specs/cars/doors.json` (`tools/cars/spritescan.py doors`): model -> {door: measured record}. The side,
+    """`tools/specs/cars/doors.json` (`tools/cars/spritescan.py doors`): model -> {door: measured record}. The side,
     kind of opening and hinge measured from the frames label the cells; without the file the cells say `dN` only."""
     if not path or not os.path.isfile(path):
         return {}
@@ -899,7 +899,7 @@ def build_doors_atlas(art, cars, out_png, scale, measure):
         "image": os.path.basename(out_png), "width": width, "height": height, "scale": scale,
         "sources": {"sprites": "style file SPRG/SPRX + PPAL/PALX (sprites_2 p2_r0 as the dump's atlas_car)",
                     "deltas": "style file DELX/DELS (sprite_delta), patched as DamageAreaFlags::ApplyDamageDeltas",
-                    "doors": "CARI door_info; side/kind from assets/specs/cars/doors.json when present"},
+                    "doors": "CARI door_info; side/kind from tools/specs/cars/doors.json when present"},
         "modelCount": len(rows), "doorCount": n_doors, "doorsWithArt": n_art,
         "framesPerDoor": DOOR_FRAME_COUNT, "doorFirstBits": list(DOOR_FIRST_BITS),
         "frameTicks": list(DOOR_FRAME_TICKS),
@@ -927,7 +927,7 @@ def write_doors_description(md_path, art, cars, measure):
     add("Piksele: plik stylu gry (`SPRG`/`SPRX` = indeksy pikseli, `PPAL`/`PALX` = palety; `ste/wil/bil.sty` mają "
         "identyczne strony sprite'ów), delty: `DELX`/`DELS` — te same klatki co zrzut `REG2_3D_DUMPATLAS` "
         "(`atlas_car_open.*`, nazwy `open_<model>_d<drzwi>_f<klatka>`). Tabela drzwi: `CARI` (`car_info::num_doors` + "
-        "`door_info {rx, ry}`); strona i rodzaj otwarcia: `assets/specs/cars/doors.json` "
+        "`door_info {rx, ry}`); strona i rodzaj otwarcia: `tools/specs/cars/doors.json` "
         "(`tools/cars/spritescan.py doors`).")
     add("")
     n_doors = sum(len(c["doors"]) for c in rows)
@@ -1235,7 +1235,7 @@ def main():
     parser.add_argument("--which", choices=("all", "cars", "variants", "doors", "damage"), default="all",
                         help="which atlas to build (default: all four)")
     parser.add_argument("--doors", default=DOORS_SPEC,
-                        help="doors.json with the measured door kinds (default: assets/specs/cars/doors.json)")
+                        help="doors.json with the measured door kinds (default: tools/specs/cars/doors.json)")
     args = parser.parse_args()
     style = resolve_sty(args.sty)
     os.makedirs(args.out, exist_ok=True)

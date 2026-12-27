@@ -49,7 +49,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CARS = os.path.join(ROOT, "assets", "models", "cars")
-SPECS = os.path.join(ROOT, "assets", "specs", "cars")
+SPECS = os.path.join(ROOT, "tools", "specs", "cars")
 
 REQUIRED = ("car_paint", "car_trim", "car_tyre")
 OPTIONAL = ("car_chrome", "car_lamp", "car_lamp_rear")   # a trailer has no lamps, a tank no bright trim

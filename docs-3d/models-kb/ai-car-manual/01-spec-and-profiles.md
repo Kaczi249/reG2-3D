@@ -1,6 +1,6 @@
 # AI car manual — 01: the spec and the profile tables
 
-Every car is built from one JSON spec, `assets/specs/cars/car_spec_NNN.json` (NNN = game model id), which holds
+Every car is built from one JSON spec, `tools/specs/cars/car_spec_NNN.json` (NNN = game model id), which holds
 **measurements only** (no geometry). Everything the builder knows about a car comes from here or from the shared
 tables in `tools/cars/vehicle_types.py` (§3). Change a measured number → change the measurement tool and re-dump
 (§4); change a guessed height → change `vehicle_types.py` and re-dump.
@@ -150,11 +150,11 @@ Rules when editing:
 ## 4. Regenerating a spec (and what it overwrites)
 
 ```sh
-python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
-    --dump-spec assets/specs/cars            # ALL 83 specs (rewrites them); --only 13,57 for a subset
-python3 tools/cars/cars.py --refresh-doors assets/specs/cars   # only door_art from doors.json
-python3 tools/cars/spritescan.py doors --dump /tmp/gta2-atlas --cars assets/specs/cars/cars.json \
-    --out assets/specs/cars/doors.json
+python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/specs/cars/cars.json \
+    --dump-spec tools/specs/cars            # ALL 83 specs (rewrites them); --only 13,57 for a subset
+python3 tools/cars/cars.py --refresh-doors tools/specs/cars   # only door_art from doors.json
+python3 tools/cars/spritescan.py doors --dump /tmp/gta2-atlas --cars tools/specs/cars/cars.json \
+    --out tools/specs/cars/doors.json
 ```
 
 - `--dump-spec` needs the authoring atlas pages (`REG2_3D_DUMPATLAS` → `tools/atlas/build_atlases.py --out

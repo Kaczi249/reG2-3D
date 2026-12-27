@@ -6,15 +6,15 @@ The order of operations for any change to a car model. Everything here is a comm
 
 ## 0. What a car is addressed by
 
-- **car number** = `car` in the spec and the number in the file names: `assets/specs/cars/car_spec_<NNN>.json` →
+- **car number** = `car` in the spec and the number in the file names: `tools/specs/cars/car_spec_<NNN>.json` →
   `assets/models/cars/car_<NNN>.glb`. The two always agree (verified over the 83 specs, 0 mismatches).
 - The audit tools name a model `car_<NNN>.glb`; `--only` takes a **comma-separated list of prefixes**
   (`--only car_013` or `--only car_01` matches 010–019).
 - Spec fields used constantly (file `01-spec-and-profiles.md`): `car`, `name`, `type`, `sprite`, `size_px`, `art_px`,
   `cells_per_px`, `table`, `row_half_widths_px`, `wheels`, `lamp_front/lamp_rear/lamp_px`, `glass`, `doors`,
   `door_px`, `door_art`, `parts`, `rim`, `profile`, `sections`, `shape.body`.
-- Specs are generated: `tools/cars/cars.py --atlases … --cars assets/specs/cars/cars.json --dump-spec
-  assets/specs/cars` (optionally `--only 0,15`), which re-measures the sprite and **overwrites the whole spec
+- Specs are generated: `tools/cars/cars.py --atlases … --cars tools/specs/cars/cars.json --dump-spec
+  tools/specs/cars` (optionally `--only 0,15`), which re-measures the sprite and **overwrites the whole spec
   file**. A hand edit to a spec survives only until the next dump — if the number is measured, fix the measuring
   tool (`tools/cars/`), not the JSON. `--refresh-doors <folder>` rewrites just `door_art` from `doors.json`.
   `tools/models/build_models.py` rebuilds **everything including the specs** — do not use it as a car build loop.
@@ -23,7 +23,7 @@ The order of operations for any change to a car model. Everything here is a comm
 
 ```bash
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- \
-    assets/specs/cars/car_spec_013.json assets/models/cars/car_013.glb
+    tools/specs/cars/car_spec_013.json assets/models/cars/car_013.glb
 ```
 
 - `--factory-startup` is required (the add-ons would change the exporter); `--python-exit-code 1` is required
@@ -31,7 +31,7 @@ blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/
 - The last line is the summary the whole turn will quote:
 
 ```
-built assets/specs/cars/car_spec_013.json (compact/convertible, Minx) -> assets/models/cars/car_013.glb (5269 faces, 3935 verts, zero-area 0, boundary 1033, non-manifold 12, welded 1469, unified 504, fit 0.7143 0.5249)
+built tools/specs/cars/car_spec_013.json (compact/convertible, Minx) -> assets/models/cars/car_013.glb (5269 faces, 3935 verts, zero-area 0, boundary 1033, non-manifold 12, welded 1469, unified 504, fit 0.7143 0.5249)
 ```
 
 | field | meaning |
@@ -54,7 +54,7 @@ built assets/specs/cars/car_spec_013.json (compact/convertible, Minx) -> assets/
 ```bash
 python3 - <<'EOF'
 import glob, os, subprocess
-specs = sorted(glob.glob('assets/specs/cars/car_spec_*.json'))
+specs = sorted(glob.glob('tools/specs/cars/car_spec_*.json'))
 cmd = ['blender','-b','--factory-startup','--python-exit-code','1','--python',
        'tools/models/blender/build_car.py','--', None, None]
 def one(sp):
@@ -75,7 +75,7 @@ EOF
 
 ## 3. Determinism check
 
-`git status --short assets/models/cars assets/specs/cars` must be **empty** after a fleet rebuild when you changed no
+`git status --short assets/models/cars tools/specs/cars` must be **empty** after a fleet rebuild when you changed no
 builder code (and must list exactly the cars a builder change touched). A `.glb` that changes without a code change
 is a non-deterministic build (set order, `hash`, time) — find it before committing.
 
@@ -91,7 +91,7 @@ python3 tools/audit/audit_car_models.py --doors             # clean (no lines)
 python3 tools/audit/audit_car_models.py --insides           # 0.997 trim, 4 paint cells, 16 see-through, 149/165 doors >= 0.95
 python3 tools/audit/audit_car_models.py                     # default: overhang report (SIDE .030 END .060 TOP .230 BOTTOM .120)
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
-    assets/specs/cars/car_spec_013.json /tmp/t013.glb        # 40 ok + the 1 expected FAIL (non-manifold)
+    tools/specs/cars/car_spec_013.json /tmp/t013.glb        # 40 ok + the 1 expected FAIL (non-manifold)
 ```
 
 Optional, when the turn touches outline density, seams, symmetry or lights:

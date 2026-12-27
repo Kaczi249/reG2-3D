@@ -23,7 +23,7 @@ render settings are set at the end. Every dimension is a **hard-coded table in r
 | 068 Van | `tools/models/hero/van.py` | 1 326 | 26 | **37 692** | 2.298 × 4.194 × 1.961 | 15 | EDGE_SPLIT 16, BEVEL 6, SUBSURF 1, BOOLEAN 1 (22 parts) |
 
 "Parts" = mesh objects the exporter keeps (studio floor, lights, cameras, hidden Boolean cutters, the Z-Type
-`*_Ref` helper surfaces and the hollow-cabin cutters excluded). `tris` = the exported `assets/models/hero/
+`*_Ref` helper surfaces and the hollow-cabin cutters excluded). `tris` = the exported `tools/models/hero/glb/
 car_NNN_hero.glb`. The reference sheets (7-view renders) sit beside the scripts in
 `/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/referencje/gemini/*.webp`; the sources live there too.
 
@@ -59,11 +59,11 @@ and the five hero GLBs in the viewer are now exported that way:
 
 | hero GLB | tris | size in cells (W × H × L), uniform | old footprint export |
 | --- | ---: | --- | --- |
-| `assets/models/hero/car_004_hero.glb` | 163 286 | 0.430 × 0.505 × 1.234 | new |
-| `assets/models/hero/car_051_hero.glb` | 43 748 | 0.415 × 0.348 × 1.000 | 0.5625 × 0.53 × 1.0 (+34 % wide) |
-| `assets/models/hero/car_063_hero.glb` | 109 210 | 0.646 × 0.721 × 0.984 | new |
-| `assets/models/hero/car_068_hero.glb` | 37 692 | 0.616 × 0.526 × 1.125 | new |
-| `assets/models/hero/car_070_hero.glb` | 184 604 | 0.425 × 0.344 × 1.000 | 0.5312 × 0.3126 × 1.0 (+25 % wide) |
+| `tools/models/hero/glb/car_004_hero.glb` | 163 286 | 0.430 × 0.505 × 1.234 | new |
+| `tools/models/hero/glb/car_051_hero.glb` | 43 748 | 0.415 × 0.348 × 1.000 | 0.5625 × 0.53 × 1.0 (+34 % wide) |
+| `tools/models/hero/glb/car_063_hero.glb` | 109 210 | 0.646 × 0.721 × 0.984 | new |
+| `tools/models/hero/glb/car_068_hero.glb` | 37 692 | 0.616 × 0.526 × 1.125 | new |
+| `tools/models/hero/glb/car_070_hero.glb` | 184 604 | 0.425 × 0.344 × 1.000 | 0.5312 × 0.3126 × 1.0 (+25 % wide) |
 
 **Consequence for the rework:** the silhouette must come from the sprite's measured stations (`carcheck` plan
 IoU ≥ 0.95, `fit_sprite_bounds`), never from a reference's metres. The references give the *language* (curvature,
@@ -279,7 +279,7 @@ check (fail the build over budget, like `check_mesh`).
 
 - 5 scripts in `tools/models/hero/` (van.py line-107 fix), `export_hero.py` gains `--length` (uniform scale),
   the studio-collection drop, the empty-scene start and the flat colours for the three new references.
-- 5 hero GLBs in `assets/models/hero/` (viewer group **Hero**), uniformly scaled to the sprite length — §1.1.
+- 5 hero GLBs in `tools/models/hero/glb/` (viewer group **Hero**), uniformly scaled to the sprite length — §1.1.
 - This analysis (§1–§3).
 
 ### 5.4 Phase 1 — generator upgrades in `build_car.py` (in this order)
@@ -366,7 +366,7 @@ and its parts inventory (the detail vocabulary in §3.5, item 5).
 ## 8. From the spec JSON to a hero-style station table
 
 The hero tables are hand-written; our 83 cars each have the data to generate one. Fields already in
-`assets/specs/cars/car_spec_NNN.json` (checked on 070):
+`tools/specs/cars/car_spec_NNN.json` (checked on 070):
 
 | hero column | spec source | notes |
 | --- | --- | --- |
@@ -388,7 +388,7 @@ existing loft's calibrated arcs directly (they are the gate baseline).
 
 | car | hero script | hero GLB (uniform, cells) | tris | state |
 | --- | --- | --- | ---: | --- |
-| 004 G4 Bank Van | `tools/models/hero/g4_bank_van.py` | `assets/models/hero/car_004_hero.glb` 0.430 × 0.505 × 1.234 | 163 286 | in repo + viewer (Hero), t974 |
+| 004 G4 Bank Van | `tools/models/hero/g4_bank_van.py` | `tools/models/hero/glb/car_004_hero.glb` 0.430 × 0.505 × 1.234 | 163 286 | in repo + viewer (Hero), t974 |
 | 051 Taxi Xpress | `tools/models/hero/taxi_xpress.py` | `car_051_hero.glb` 0.415 × 0.348 × 1.000 | 43 748 | in repo + viewer, t974 (was footprint-stretched) |
 | 063 Truck Cab | `tools/models/hero/truck_cab.py` | `car_063_hero.glb` 0.646 × 0.721 × 0.984 | 109 210 | in repo + viewer, t974 |
 | 068 Van | `tools/models/hero/van.py` (line-107 fix) | `car_068_hero.glb` 0.616 × 0.526 × 1.125 | 37 692 | in repo + viewer, t974 |

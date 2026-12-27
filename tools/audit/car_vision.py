@@ -117,7 +117,7 @@ def main():
         if part.isdigit(): numbers.append(part.zfill(3))
     results = {}
     for number in numbers:
-        spec_path = os.path.join(ROOT, "assets/specs/cars/car_spec_%s.json" % number)
+        spec_path = os.path.join(ROOT, "tools/specs/cars/car_spec_%s.json" % number)
         glb = os.path.join(ROOT, "assets/models/cars/car_%s.glb" % number)
         out = args.out or "/tmp/car_vision_%s.png" % number
         if not os.path.isfile(spec_path) or not os.path.isfile(glb):

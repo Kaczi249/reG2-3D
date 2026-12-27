@@ -357,7 +357,7 @@ Cost +94 tris a bar (t874).
 | --- | --- |
 | heights, belt, sill, roof tumblehome, rake, bonnet | `tools/cars/vehicle_types.py` `PROFILES` / `STYLE_OVERRIDES` |
 | body shape family, split screen override, door swing override | `vehicle_types.py` `BODY_SHAPES`, `SPLIT_SCREENS`, `DOOR_SWINGS` |
-| measured car data (outline, glass, doors, relief, parts) | `tools/cars/*` → `assets/specs/cars/car_spec_NNN.json` |
+| measured car data (outline, glass, doors, relief, parts) | `tools/cars/*` → `tools/specs/cars/car_spec_NNN.json` |
 | glass corner radius, offsets, corner shares | `build_car.py` (`kGlassCorner = 0.34`, `GLASS_CORNER_DEFAULT = 0.22`, `offset = 0.0022`, `CANOPY_GLASS_OFFSET = 0.0030`) |
 | crown / lid / relief / arcs | `TUB_CROWN = 0.10`, `LID_RELIEF = 0.006`, `LID_STEP_FRACTIONS`, `TUB_ARC = 4`, `CABIN_ARC = 6` (t907) |
 | wheels, arches, lips | `WHEEL_SIDES`, `HEAVY_WHEEL_SIDES`, `ARCH_HOLE_SIDES = 18`, `ARCH_RADIUS = 1.10`, `ARCH_LIP_OFFSET = 0.004` |
