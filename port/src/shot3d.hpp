@@ -8,9 +8,12 @@
 //
 // This module takes the player's shots on foot in the TPP view over: each logic step it sets the bullet's sprite z
 // along the line to its target's feet — the aim assist's locked body, else the point under the crosshair
-// (TppAimSlope) — and the game's own collision does the rest (the z slab of the body's or car's box, the wall region
-// test at the bullet's z, the ground). The horizontal flight stays the game's own, untouched; a shot at the player's
-// own level keeps mDz 0 and is the original's, bit for bit.
+// (TppAimPoint) — and the game's own collision does the rest (the z slab of the body's or car's box, the wall region
+// test at the bullet's z, the ground). The z is the spawn's plus the slope over the horizontal distance actually
+// flown, so the bullet stays on that straight line as the game's friction slows it down. The horizontal flight stays
+// the game's own, untouched; a shot at the player's own level keeps slope 0 and is the original's, bit for bit. Its
+// heading is the aim's own (TppAimYaw): the direction from the player to the crosshair point, so a free-aimed shot
+// meets the crosshair rather than the parallel line the aim camera's shoulder offset used to give it (turn 999).
 //
 // reG2-3D (turn 831): BULLET MAGNET — with that setting on, a shot fired at the aim assist's locked body is steered in
 // flight onto it: each logic step the heading turns towards the point the body will be at (3.5 degrees a step) and the
@@ -36,9 +39,10 @@ namespace PortShot3D
 bool Register(Ped* pShooter, Object* pBullet);
 // Once a logic step (winmain.cpp, PortRunGameFrame): every live shot's z, and the magnet's turn onto its body.
 void AfterStep();
-// A shot of this module's: its z in cells and how much it climbs each step (0 for a level shot), for the tracer.
-// False for every other sprite.
-bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz);
+// A shot of this module's: its z in cells, how much it climbs for each cell it travels (0 for a level shot), and
+// how far its card and tracer are drawn above the bullet (0 on a free-aimed 3D shot, the chest's height on a locked
+// body, the gun-height 0.30 on a flat shot), for the tracer. False for every other sprite.
+bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz, f32* pLift = nullptr);
 // A new game or a loaded save: the old level's shots are gone.
 void Reset();
 } // namespace PortShot3D

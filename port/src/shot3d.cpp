@@ -38,9 +38,14 @@ struct Shot
     Object* mpObject;
     Sprite* mpSprite; // identity: the slot may be reused, a new bullet has another sprite
     s32 mModel;
-    f32 mZ0;   // the bullet's z when it left, in cells
-    f32 mDz;   // its climb each step, in cells (0: a level shot)
-    s32 mAge;  // steps since it left
+    f32 mX0, mY0; // the bullet's horizontal position when it left, in cells
+    f32 mZ0;      // the bullet's z when it left, in cells
+    // Its climb for each cell it travels on the map (0: a level shot). The game's bullets slow down a little each
+    // step (mSpeed + mFriction), so a climb per step would steepen the line as the shot goes: the z comes from the
+    // horizontal distance travelled, keeping the flight on the straight line from the spawn to its aim point.
+    f32 mSlope;
+    f32 mLift; // how far the card and the tracer are drawn above the bullet, in cells (see Register)
+    s32 mAge; // steps since it left
     // reG2-3D (turn 831): the aim assist's locked body the shot follows (BULLET MAGNET), none for a plain shot
     Ped* mpTarget;
     Sprite* mpTargetSprite; // identity of that body's sprite
@@ -194,7 +199,9 @@ bool Register(Ped* pShooter, Object* pBullet)
     const f32 z0 = ToF(pSprite->mZpos);
     const f32 speed = ToF(pBullet->mObj3c->mSpeed);
     // What the shot climbs for each cell it travels: to the locked body's feet (its z slab is what the collision reads,
-    // gDummyZ half a cell each way), else to the point under the crosshair (frame3d.cpp's TppAimSlope).
+    // gDummyZ half a cell each way), else to the point under the crosshair (frame3d.cpp's TppAimPoint). The point is
+    // taken from the bullet's own spawn point — the weapon starts the bullet a quarter of a cell ahead of the ped —
+    // so the flight line meets the crosshair point exactly instead of stopping short of it by the spawn offset.
     f32 slope = 0.0f;
     if (shot3d && pTargetSprite)
     {
@@ -208,7 +215,17 @@ bool Register(Ped* pShooter, Object* pBullet)
     }
     if (shot3d && slope == 0.0f)
     {
-        slope = PortFrame3D::TppAimSlope();
+        f32 aimX = 0.0f, aimY = 0.0f, aimZ = 0.0f;
+        if (PortFrame3D::TppAimPoint(&aimX, &aimY, &aimZ))
+        {
+            const f32 dx = aimX - ToF(pSprite->mXy.x);
+            const f32 dy = aimY - ToF(pSprite->mXy.y);
+            const f32 reach = sqrtf(dx * dx + dy * dy);
+            if (reach > 0.05f)
+            {
+                slope = (aimZ - z0) / reach;
+            }
+        }
     }
     if (slope > kMaxSlope)
     {
@@ -217,6 +234,31 @@ bool Register(Ped* pShooter, Object* pBullet)
     else if (slope < -kMaxSlope)
     {
         slope = -kMaxSlope;
+    }
+    // The card and tracer are drawn at the bullet's own z plus this lift. A free-aimed 3D shot is drawn on its own
+    // flight line to the point under the crosshair (no lift — the tracer meets the crosshair); a shot at the aim
+    // assist's locked body flies to its feet (the collision slab) so its picture is lifted to the chest the reticle
+    // rests on; a flat shot keeps the old gun-height lift, standing on the road like a post otherwise.
+    f32 lift = 0.30f;
+    if (shot3d)
+    {
+        lift = 0.0f;
+        if (pTargetSprite)
+        {
+            f32 lockX = 0.0f, lockY = 0.0f, lockZ = 0.0f;
+            if (PortFrame3D::TppAimTarget(&lockX, &lockY, &lockZ, nullptr, nullptr))
+            {
+                const f32 chest = lockZ - ToF(pTargetSprite->mZpos);
+                if (chest > 0.0f && chest < 0.8f)
+                {
+                    lift = chest;
+                }
+            }
+            if (lift == 0.0f)
+            {
+                lift = 0.30f;
+            }
+        }
     }
     // reG2-3D (turn 831): a shot at a locked body lives long enough to reach it (the original's 25 steps are 5 cells)
     if (magnet)
@@ -235,15 +277,18 @@ bool Register(Ped* pShooter, Object* pBullet)
     s.mpObject = pBullet;
     s.mpSprite = pSprite;
     s.mModel = pBullet->mModel;
+    s.mX0 = ToF(pSprite->mXy.x);
+    s.mY0 = ToF(pSprite->mXy.y);
     s.mZ0 = z0;
-    s.mDz = shot3d ? speed * slope : 0.0f;
+    s.mSlope = shot3d ? slope : 0.0f;
+    s.mLift = lift;
     s.mAge = 0;
     s.mpTarget = magnet ? pTarget : nullptr;
     s.mpTargetSprite = magnet ? const_cast<Sprite*>(pTargetSprite) : nullptr;
     if (getenv("REG2_3D_SHOTDBG"))
     {
-        fprintf(stderr, "[shotdbg] shot model %d from %.2f %.2f z %.2f: climb %.3f a step (%.3f a cell)%s%s\n",
-                pBullet->mModel, ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), z0, s.mDz, slope,
+        fprintf(stderr, "[shotdbg] shot model %d from %.2f %.2f z %.2f: climb %.3f a cell (%.3f a step at %.2f)%s%s\n",
+                pBullet->mModel, ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), z0, s.mSlope, s.mSlope * speed, speed,
                 pTargetSprite ? " at the locked body" : " along the view", magnet ? ", magnetised" : "");
     }
     // reG2-3D (turn 831): the magnet's own numbers: the flight's timer (25 steps and 5 cells in the original)
@@ -253,6 +298,20 @@ bool Register(Ped* pShooter, Object* pBullet)
                 pBullet->mObj3c->mNextDefinitionTimer);
     }
     return shot3d;
+}
+
+// The shot's z on its line: the spawn z plus the slope over the horizontal distance it has actually travelled. The
+// bullets slow a little each step (mSpeed + mFriction), so this keeps the shot on the straight line to its aim point
+// (a climb per step steepened as the horizontal speed dropped). A level shot (slope 0) keeps the game's own z.
+f32 ShotZ(const Shot& s)
+{
+    if (s.mSlope == 0.0f || !s.mpSprite)
+    {
+        return s.mpSprite ? ToF(s.mpSprite->mZpos) : s.mZ0;
+    }
+    const f32 dx = ToF(s.mpSprite->mXy.x) - s.mX0;
+    const f32 dy = ToF(s.mpSprite->mXy.y) - s.mY0;
+    return s.mZ0 + s.mSlope * sqrtf(dx * dx + dy * dy);
 }
 
 void AfterStep()
@@ -270,24 +329,24 @@ void AfterStep()
         {
             Steer(s);
         }
-        if (s.mDz != 0.0f)
+        if (s.mSlope != 0.0f)
         {
-            const f32 z = s.mZ0 + s.mDz * static_cast<f32>(s.mAge);
-            // Every step's z comes from the start and the age, not from the last step's z: no rounding drift, and a
-            // slope the game's own probe wrote over the sprite's z cannot pull the flight off its line.
+            // Every step's z comes from the spawn and the horizontal distance flown, not from the last step's z: no
+            // rounding drift, a slope the game's own probe wrote over the sprite's z cannot pull the flight off its
+            // line, and the game's slowing bullets (mSpeed + mFriction) stay on the line to the aim point.
+            const f32 z = ShotZ(s);
             s.mpSprite->set_z_lazy(Fix16(z));
             static const bool sDbg = getenv("REG2_3D_SHOTDBG2") != nullptr;
             if (sDbg && (s.mAge == 5 || s.mAge == 15))
             {
-                fprintf(stderr, "[shotdbg] age %d: z %.3f (left at %.3f, %.3f a step)\n", s.mAge, ToF(s.mpSprite->mZpos),
-                        s.mZ0, s.mDz);
+                fprintf(stderr, "[shotdbg] age %d: z %.3f (left at %.3f, %.3f a cell)\n", s.mAge, z, s.mZ0, s.mSlope);
             }
         }
         i++;
     }
 }
 
-bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz)
+bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz, f32* pLift)
 {
     for (s32 i = 0; i < sNumShots; i++)
     {
@@ -296,11 +355,15 @@ bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz)
         {
             if (pZ)
             {
-                *pZ = s.mDz != 0.0f ? s.mZ0 + s.mDz * static_cast<f32>(s.mAge) : ToF(pSprite->mZpos);
+                *pZ = s.mSlope != 0.0f ? ShotZ(s) : ToF(pSprite->mZpos);
             }
             if (pDz)
             {
-                *pDz = s.mDz;
+                *pDz = s.mSlope;
+            }
+            if (pLift)
+            {
+                *pLift = s.mLift;
             }
             return true;
         }
@@ -325,11 +388,12 @@ bool Register(Ped* pShooter, Object* pBullet)
 void AfterStep()
 {
 }
-bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz)
+bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz, f32* pLift)
 {
     (void)pSprite;
     (void)pZ;
     (void)pDz;
+    (void)pLift;
     return false;
 }
 void Reset()

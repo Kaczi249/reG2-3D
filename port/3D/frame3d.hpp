@@ -93,18 +93,21 @@ bool TppAimedSprite(int* pType, short* pSprite, int* pPalette, short* pRemap);
 // the crosshair's own ray (the pitch too) takes the nearest one of the best class within a lock angle. True with the
 // ped's world point and its place on the screen in the HUD's pixels (for the reticle); false with nothing to lock.
 bool TppAimTarget(float* pX, float* pY, float* pZ, float* pScreenX, float* pScreenY);
-// The 3D view's aim heading in radians: the locked ped's direction from the player, or CameraYaw() without one. Every
-// shot, the character's facing while attacking and the reticle read it, so the crosshair can be on a body above or
-// below the shooter (a ramp, a roof, a bridge) and not only on the level plane.
+// The 3D view's aim heading in radians: the locked ped's direction from the player, else the direction from the
+// player to the point under the crosshair (TppAimPoint, so a free-aimed shot leaves for where the crosshair rests
+// instead of parallel to the camera over the shoulder), else CameraYaw(). Every shot, the character's facing while
+// attacking and the reticle read it, so the crosshair can be on a body above or below the shooter (a ramp, a roof, a
+// bridge) and not only on the level plane.
 float TppAimYaw();
 // The body the aim assist locked (a Ped*), nullptr when there is none: the 3D shots' flight (port/src/shot3d.cpp)
 // aims at its feet, and the aim assist's instant hit (twin_stick.cpp's VerticalAssist) takes a shot to it when the
 // flight is off and it stands off the shooter's level.
 void* TppAimTargetPed();
-// reG2-3D (turn 806): how much a 3D SHOTS shot climbs for each cell it travels to the point under the crosshair (the
-// camera's ray marched to the level's geometry): the flight's own climb when nothing is locked. 0 with no camera, or a
-// look at the player's own level.
-float TppAimSlope();
+// reG2-3D (turn 999): the world point under the crosshair — the camera's ray marched to the level's geometry (or to
+// the player's own floor when the look is down, or its far point when climbing). The 3D shots' free aim heads for it
+// and climbs to its z from the bullet's own spawn point, so the shot meets the crosshair (turn 806: the climb alone,
+// from the player and along the camera's yaw, left every shot the shoulder offset's width beside the crosshair).
+bool TppAimPoint(float* pX, float* pY, float* pZ);
 
 // What the camera looks at (the player's position, or the cell REG2_3D_CAMAT pointed it at): the coordinates the
 // debug overlay shows so a place on a screenshot can be reported and found again.

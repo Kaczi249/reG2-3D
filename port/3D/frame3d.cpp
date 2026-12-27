@@ -6096,8 +6096,6 @@ const float kAimLockRange = 10.0f;
 // aim does not flick between two bodies at the edge of the cone.
 const float kAimKeepAngle = 0.34f;
 const float kAimKeepRange = 13.0f;
-// reG2-3D (turn 806): the most a crosshair-aimed shot climbs or drops for each cell it travels (1.2, about 50 degrees)
-const float kAimShotsMaxSlope = 1.2f;
 // reG2-3D (turn 831): the lead is capped at this many cells ahead of a running body (was 2.5: a body at full pelt at the
 // far end of the assist is 4 cells ahead by the time the bullet gets there, so the cap clipped the lead — but a slow
 // bullet over a long shot must not ask for the moon either).
@@ -6106,9 +6104,11 @@ AimPed sAimPeds[kAimPeds];
 int sAimPedCount;
 float sAimLockX, sAimLockY, sAimLockZ;
 float sAimLockScreenX, sAimLockScreenY;
-// reG2-3D (turn 806): how much the view climbs per cell ahead (the camera forward's z over its horizontal length):
-// the 3D shots' free-aim climb when the aim assist locks nothing (TppAimSlope)
-float sAimSlope;
+// reG2-3D (turn 999): the point under the crosshair for a shot fired at nothing locked (TppAimPoint), and the heading
+// from the player to it (TppAimYaw): the shot's free aim on the 3D view's crosshair
+float sAimPointX, sAimPointY, sAimPointZ;
+float sAimPointYaw;
+bool sAimPointValid;
 Ped* sAimLockPed; // reG2-3D (turn 775): the locked body itself, for the shot's vertical half (TppAimTargetPed)
 bool sAimLockScreenValid;
 bool sAimLocked;
@@ -6272,7 +6272,7 @@ static void ResetAimedSprite()
     sAimLockScreenValid = false;
     sAimLockClass = -1;
     sAimLockPed = nullptr;
-    sAimSlope = 0.0f;
+    sAimPointValid = false;
     sSpritesSeen.clear();
     sRiders.clear();
 }
@@ -6330,13 +6330,16 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     sAimLockScreenValid = false;
     sAimLockClass = -1;
     sAimLockPed = nullptr;
-    // reG2-3D (turn 806): where the crosshair meets the world for the shots fired at nothing locked (TppAimSlope): the
-    // camera's ray marched until the level's own geometry stops it (CameraBlocked, the aim assist's line of sight test),
-    // and the climb from the player's feet to that point for each cell the shot travels. The eye sits above the feet,
-    // so the ray's own pitch is not the shot's: a look down at the street is met at the player's own floor level (a
-    // level shot, as the original's), the ramp or roof the crosshair rests on is a climb, the street under a bridge a
-    // drop. A level look is a level shot too, and a ray that meets nothing while climbing goes to its far point.
-    sAimSlope = 0.0f;
+    // reG2-3D (turn 806, turn 999): where the crosshair meets the world for the shots fired at nothing locked
+    // (TppAimPoint, TppAimYaw): the camera's ray marched until the level's own geometry stops it (CameraBlocked, the
+    // aim assist's line of sight test). The eye sits above the player and over the right shoulder in the aim camera,
+    // so the ray is not the player's own line: a shot fired along the camera's yaw missed the crosshair by the
+    // shoulder's 0.13 cells. Both the heading and the climb are taken from the player to this point instead, so the
+    // shot line meets the crosshair where it rests (on the wall, the ramp, the roof the ray hits). A look down at the
+    // street is met at the player's own floor level (a level shot, as the original's), the street under a bridge is a
+    // drop, and a ray that meets nothing while climbing goes to its far point. A level look (the ray meets nothing at
+    // eye height) has no point to head for and keeps the camera's own heading.
+    sAimPointValid = false;
     {
         const Sprite* pViewSprite = pViewPed ? pViewPed->GetSprite() : nullptr;
         if (camera.mValid && pViewSprite)
@@ -6356,6 +6359,47 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
                     break;
                 }
             }
+            if (hit)
+            {
+                // The first contact is between this step and the one before it: bisect to it (±0.008 cells), so the
+                // aim point sits on the surface the crosshair rests on and not up to a quarter cell short of it or
+                // past it (a step past on the ground put the aim point 0.2 cells under the street at some pitches).
+                float lo = d - kStep;
+                float hi = d;
+                for (int i = 0; i < 5; i++)
+                {
+                    const float mid = (lo + hi) * 0.5f;
+                    const PortPass3D::Vec3 p = {camera.mEye.mX + camera.mFwd.mX * mid,
+                                                camera.mEye.mY + camera.mFwd.mY * mid,
+                                                camera.mEye.mZ + camera.mFwd.mZ * mid};
+                    if (CameraBlocked(p, kRadius, kRadius))
+                    {
+                        hi = mid;
+                    }
+                    else
+                    {
+                        lo = mid;
+                    }
+                }
+                // That contact is the 0.03 probe touching the surface: walk the last stretch with a 2 mm probe in 2 mm
+                // steps (a step wider than the probe's diameter jumped over a wall face) so the point is the surface
+                // itself (on the street the probe's radius lifted the aim point 3 cm and the shot passed that much
+                // above the crosshair at close range).
+                const float kFineStep = 0.002f, kFineRadius = 0.002f, kFineReach = 0.20f;
+                float f = hi;
+                while (f < d + kFineReach)
+                {
+                    f += kFineStep;
+                    const PortPass3D::Vec3 p = {camera.mEye.mX + camera.mFwd.mX * f, camera.mEye.mY + camera.mFwd.mY * f,
+                                                camera.mEye.mZ + camera.mFwd.mZ * f};
+                    if (CameraBlocked(p, kFineRadius, kFineRadius))
+                    {
+                        hi = f;
+                        break;
+                    }
+                }
+                d = hi;
+            }
             if (!hit)
             {
                 if (camera.mFwd.mZ < -1e-4f)
@@ -6370,13 +6414,37 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
             }
             if (d > 0.0f)
             {
-                const float hitZ = camera.mEye.mZ + camera.mFwd.mZ * d;
-                const float hx = camera.mEye.mX + camera.mFwd.mX * d - ToF(pViewSprite->mXy.x);
-                const float hy = camera.mEye.mY + camera.mFwd.mY * d - ToF(pViewSprite->mXy.y);
-                const float h = sqrtf(hx * hx + hy * hy);
-                if (h > 0.5f)
+                const float px = camera.mEye.mX + camera.mFwd.mX * d;
+                const float py = camera.mEye.mY + camera.mFwd.mY * d;
+                const float pz = camera.mEye.mZ + camera.mFwd.mZ * d;
+                const float hx = px - ToF(pViewSprite->mXy.x);
+                const float hy = py - ToF(pViewSprite->mXy.y);
+                // Only a point in front of the shooter is a point to head for: the eye sits behind him and a hit on
+                // it (the camera squeezed against a wall, or a steep look at the floor behind) would otherwise turn
+                // the shot back towards the camera.
+                const float fwdLen = sqrtf(camera.mFwd.mX * camera.mFwd.mX + camera.mFwd.mY * camera.mFwd.mY);
+                const float ahead = fwdLen > 1e-4f ? (hx * camera.mFwd.mX + hy * camera.mFwd.mY) / fwdLen : 0.0f;
+                if (ahead > 0.5f)
                 {
-                    sAimSlope = ClampTo((hitZ - feetZ) / h, -kAimShotsMaxSlope, kAimShotsMaxSlope);
+                    sAimPointX = px;
+                    sAimPointY = py;
+                    sAimPointZ = pz;
+                    sAimPointYaw = atan2f(hx, hy);
+                    sAimPointValid = true;
+                    if (getenv("REG2_3D_AIMDBG"))
+                    {
+                        static Uint64 sNextPoint;
+                        const Uint64 nowMs = SDL_GetTicks();
+                        if (nowMs >= sNextPoint)
+                        {
+                            sNextPoint = nowMs + 500;
+                            LogLine("[aimdbg] aim point %.3f %.3f %.3f from %.3f %.3f yaw %.4f (camera eye %.3f %.3f %.3f "
+                                    "fwd %.3f %.3f %.3f)\n",
+                                    px, py, pz, ToF(pViewSprite->mXy.x), ToF(pViewSprite->mXy.y), sAimPointYaw,
+                                    camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ, camera.mFwd.mX, camera.mFwd.mY,
+                                    camera.mFwd.mZ);
+                        }
+                    }
                 }
             }
         }
@@ -6555,11 +6623,18 @@ void* TppAimTargetPed()
     return sAimLocked ? static_cast<void*>(sAimLockPed) : nullptr;
 }
 
-// reG2-3D (turn 806): how much a 3D SHOTS shot climbs for each cell it travels to the point under the crosshair, when
-// the aim assist locks nothing (ResolveAimedPed above): 0 with no camera, or a look at the player's own level.
-float TppAimSlope()
+// reG2-3D (turn 999): the point under the crosshair for the 3D shots' free aim (ResolveAimedPed above): false with no
+// camera yet, or on a level look where the ray meets nothing.
+bool TppAimPoint(float* pX, float* pY, float* pZ)
 {
-    return sAimSlope;
+    if (!sAimPointValid)
+    {
+        return false;
+    }
+    if (pX) *pX = sAimPointX;
+    if (pY) *pY = sAimPointY;
+    if (pZ) *pZ = sAimPointZ;
+    return true;
 }
 
 float TppAimYaw()
@@ -6572,6 +6647,24 @@ float TppAimYaw()
         {
             return atan2f(dx, dy);
         }
+    }
+    if (sAimPointValid)
+    {
+        // Head for the point under the crosshair from where the shooter stands now: the point is from the last
+        // frame's camera, and a step's movement would otherwise put the shot a little beside it.
+        Player* pPlayer = gGame_0x40 ? gGame_0x40->mDrawPlayer : nullptr;
+        Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
+        const Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
+        if (pSprite)
+        {
+            const float dx = sAimPointX - ToF(pSprite->mXy.x);
+            const float dy = sAimPointY - ToF(pSprite->mXy.y);
+            if (dx * dx + dy * dy > 1e-4f)
+            {
+                return atan2f(dx, dy);
+            }
+        }
+        return sAimPointYaw;
     }
     return CameraYaw();
 }
@@ -6947,19 +7040,23 @@ void EmitTracer(const Sprite* pSprite)
     {
         return;
     }
-    f32 z = 0.0f, dz = 0.0f;
-    const bool flown = PortShot3D::Flight(pSprite, &z, &dz);
+    f32 z = 0.0f, dz = 0.0f, lift = 0.30f;
+    const bool flown = PortShot3D::Flight(pSprite, &z, &dz, &lift);
     if (!flown)
     {
         z = SpriteZ(pSprite);
         dz = 0.0f;
+        lift = 0.30f;
     }
     const f32 x = ToF(pSprite->mXy.x);
     const f32 y = ToF(pSprite->mXy.y);
     // reG2-3D (turn 908): the card's own lift in the 3D view (cardZ in HideSprite): at the barrel's height, not on
     // the road. In the top-down views the card lies on the road itself (no lift), so the tracer only clears it by a
-    // hair — a 0.30 lift there would also slide the streak off the bullet in the straight-down perspective.
-    z += sTopDown3D ? 0.06f : 0.30f;
+    // hair — a 0.30 lift there would also slide the streak off the bullet in the straight-down perspective. Turn 999:
+    // a 3D SHOTS flight brings its own lift (shot3d.cpp's Register) — 0 on a free-aimed shot, so the tracer follows
+    // the line to the point under the crosshair and meets it; the locked body's chest height on an aim-assist shot;
+    // the 0.30 gun height only on the flat shots that still lie on the road.
+    z += sTopDown3D ? 0.06f : lift;
     const f32 yaw = ToF(pObject->mObj3c->mAngle.rValue) * kAng16ToRadians;
     f32 dx = sinf(yaw), dy = cosf(yaw), climb = dz;
     const f32 len = sqrtf(dx * dx + dy * dy + climb * climb);
@@ -7907,12 +8004,19 @@ bool HideSprite(void* pSprite)
         {
             CarCardTextures(p, pSpriteTexture, &pBodyKey, &pLightsKey);
         }
-        // Shots lie along their way at the height of a gun: they stood on the road like posts.
+        // Shots lie along their way at the height of a gun: they stood on the road like posts. A 3D SHOTS flight
+        // brings its own lift (shot3d.cpp's Register): 0 on a free-aimed shot (the card stays on the line to the
+        // crosshair), the locked body's chest height on an aim-assist shot, the 0.30 gun height on a flat shot.
         const bool isShot = IsShot(p);
         const bool shot = !sTopDown3D && isShot;
+        float shotLift = 0.30f;
+        if (shot)
+        {
+            PortShot3D::Flight(p, nullptr, nullptr, &shotLift);
+        }
         const float cardX = ToF(p->mXy.x);
         const float cardY = ToF(p->mXy.y);
-        const float cardZ = SpriteZ(p) + (shot ? 0.30f : 0.0f);
+        const float cardZ = SpriteZ(p) + (shot ? shotLift : 0.0f);
         const float cardW = ToF(p->mpVisualShape->mWidth);
         const float cardH = ToF(p->mpVisualShape->mHeight);
         const float cardAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;

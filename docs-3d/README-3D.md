@@ -10091,3 +10091,19 @@ sprites above the radar, the test car its own, and the noted types are 2 (car) a
 - **`REG2_3D_NOPRELOAD=1`** puts the whole preparation back into the first frame (the A/B switch above).
 - The 3D view's remaining ~200 ms is its first Vulkan frame with the models (8192/4096 shadow maps, the model
   pipeline, the shared frame) — not part of this turn.
+
+## Turn 999 — the TPP shots meet the crosshair
+
+- **`PortFrame3D::TppAimPoint(float* x, float* y, float* z)`** (replaces `TppAimSlope`): the world point under the
+  crosshair — the camera's ray marched with `CameraBlocked` (0.25-cell steps), bisected to the first probe contact and
+  then walked with a 2 mm probe in 2 mm steps to the surface; when the look down meets nothing the player's floor
+  plane is used, when climbing without a hit its far point; false with no camera, on a level look, or when the point
+  is not more than 0.5 cells ahead of the shooter. **`TppAimYaw()`** returns the locked body's direction, else the
+  direction from the shooter's current position to that point (so a free-aimed shot leaves for where the crosshair
+  rests instead of parallel to the camera, 0.13 cells over the shoulder), else `CameraYaw()`. **`REG2_3D_AIMDBG=1`**
+  logs `[aimdbg] aim point x y z from px py yaw ...` twice a second.
+- **3D SHOTS** (`shot3d.cpp`): the free-aim slope is taken from the bullet's own spawn point to `TppAimPoint`; the
+  shot's z each step is `z0 + slope × horizontal distance flown` (the game's friction slows the bullet, so a climb
+  per step steepened), and `Flight` returns z, the slope (climb per cell) and a lift: **0** for a free-aimed shot
+  (card and tracer lie on the line to the crosshair), the locked body's chest height on an aim-assist shot, the old
+  0.30 gun height on flat shots. Top-down views keep the 0.06 lift.
