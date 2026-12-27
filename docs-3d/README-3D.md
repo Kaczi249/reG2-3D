@@ -1631,6 +1631,70 @@ above. The tools (`tools/audit/`, `tools/models/modelviewer.py`) read the same v
 `tools/_gamedata.py`. `--data` accepts either the game folder or its `data` folder. A separate test profile can use
 `RECOMPLAUNCHER_DATA=/tmp/adump` with its own registry and data copy.
 
+## MOD MENU and plugins (turn 986)
+
+**MOD MENU** (`port/src/modmenu.cpp`) — a native port of the GTA2 trainer [gta2-seuko-mod](https://github.com/izawartka/gta2-seuko-mod)
+(izawartka), in the game itself, on every platform reG2-3D builds for (the original is an ASI plugin for the Windows
+`gta2.exe`; its hard-coded addresses and Windows hooks cannot run in a recompiled binary).
+
+| key | action |
+| --- | --- |
+| **F11** | open / close the menu (the original's key) |
+| **`[` / `]`** or **Up / Down** | move the selection |
+| **`\`** or **Enter** | choose a page / toggle / run the action |
+| **Left / Right** | change a value (or toggle) |
+| **Escape / Backspace** | go back, or close the menu on the main page |
+
+While the menu is open the player's input word is empty — the game does not move and Escape does not pause it.
+
+| page | what it has |
+| --- | --- |
+| **PLAYER** | money (±$1000, +$10000), health (0–100), armour power-up, wanted level 0–6 stars (cleared with Enter) and its freeze (a locked level), invulnerability, invisibility, lives, multiplier, max/reset gang respect, power-up picker and give, teleport to the MAP's waypoint |
+| **VEHICLES** | model picker (all 87 `car_model_enum` entries by name), spawn remap, spawn vehicle (on foot, 1.5 blocks ahead of the player), fix, explode, engine off, vehicle invulnerable, current vehicle's remap |
+| **WEAPONS** | weapon picker (pistol … dual pistol), give weapon, give all weapons, ammo clips of the current weapon, infinite ammo, instant reload |
+| **NATIVE CHEATS** | 25 of the game's own cheat flags (99 lives, money, 10x multiplier, unlimited electrogun/flamethrower/jail card, gang respect, double damage, invisibility, mini cars, the unlock-levels cheats, GOREFEST, EATSOUP, GODOFGTA, RSJABBER, ARSESTAR, COCKTART) and **RESET ALL CHEATS**; a toggle applies at once (`Player::ApplyCheats`) |
+| **MISC** | quick save (SAVE ANYWHERE's selected slot, when not blocked), unlock all levels |
+
+The toggles that need it (invulnerability, invisibility, frozen wanted level, infinite ammo, instant reload,
+vehicle invulnerable, engine off) are re-applied each logic step; a level's end (`PortEffects::EndGame`) closes the
+menu and clears them. They are not stored in the registry — a new level starts with them off.
+
+**Plugins** (`port/src/plugins.cpp`, API in `port/include/reg2_plugin.h`) — the job of
+[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) done by the game on every platform: there is
+no proxy DLL, the game itself opens the shared libraries in the `plugins/` and `scripts/` folders (next to the binary
+and in the game folder) and starts them.
+
+| platform | files |
+| --- | --- |
+| Windows | `*.asi`, `*.dll` (a PE DLL built against `reg2_plugin.h`) |
+| Linux / macOS / Android | `*.so`, `*.dylib`, `*.asi` (an ELF / Mach-O shared object) |
+
+A plugin exports (any of):
+
+```c
+#include "reg2_plugin.h"   // port/include/reg2_plugin.h
+
+int  reG2_PluginInit(const Reg2PluginApi* api);  // the reG2 entry: the host API table
+void InitializeASI(void);                        // the ASI loader's entry, no arguments (called after reG2_PluginInit)
+void reG2_PluginShutdown(void);                  // optional, at exit
+```
+
+The **host API** (`Reg2PluginApi`, version `REG2_PLUGIN_API_VERSION` 1): `game_version()`, `log(text)`, and on the
+local player `get_money/set_money`, `get_health/set_health`, `get_wanted_stars/set_wanted_stars`,
+`set_invulnerable`, `set_invisible`, `give_weapon(weapon_kind, clips)`, `give_powerup(index)`, `spawn_car(model,
+remap)`, `repair_car()`, `get_player_pos(x, y, z)`, `teleport(x, y)` and `register_tick(fn)` — a function called
+every logic step (about 30 a second). All return 0 / false while no single-player game is running. The API is
+versioned: check `api->version` and `api->size`.
+
+| switch | effect |
+| --- | --- |
+| `REG2_3D_NO_PLUGINS=1` | the plugin loader does nothing |
+| `REG2_3D_PLUGIN_DIR=<dir>[;<dir>]` (`:` on Unix) | extra folders to search |
+
+Plugins built for the original `gta2.exe` (seuko-mod, WidescreenFix, …) do **not** run here: they patch the original
+executable's addresses and call the Windows API. This loader is for plugins built against `reg2_plugin.h`; the
+trainer's features are the MOD MENU above.
+
 ## Resources (addons)
 
 ```

@@ -22,6 +22,8 @@
 #include "mixtape.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's slow motion (port/src/radio_dial.cpp)
 #include "radio_dial.hpp"
+// reG2-3D (turn 986): the MOD MENU's keys (port/src/modmenu.cpp)
+#include "modmenu.hpp"
 #include "sprite.hpp"
 #include "view.hpp"
 // reG2-3D (turn 619): the shared effect particle layer (PortParticles).
@@ -622,6 +624,8 @@ void AfterStep()
 {
     ZoomKeys(); // reG2-3D (GitHub #214)
     InfoKey();  // reG2-3D (GitHub #227)
+    // reG2-3D (turn 986): the MOD MENU's keys and toggles (port/src/modmenu.cpp)
+    PortModMenu::AfterStep();
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn && sProfStepStart)
     {

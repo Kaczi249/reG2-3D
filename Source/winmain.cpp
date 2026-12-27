@@ -87,6 +87,8 @@
 #include "../port/src/mixtape.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
 #include "../port/src/radio_dial.hpp"
+// reG2-3D (turn 986): the MOD MENU (port/src/modmenu.cpp), its input word
+#include "../port/src/modmenu.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
 #include "../port/src/punch.hpp"
 #include "../port/src/day_night.hpp"
@@ -1540,7 +1542,8 @@ EXPORT void __stdcall do_network_and_local_inputs()
             }
 
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's own presses (and what it holds back)
-            sCurrentNetInputs.mInputs[sNetworkPlayerIdx].mInputs = PortWeaponWheel::InputWord(gInputRecorder.get_input_bits());
+            sCurrentNetInputs.mInputs[sNetworkPlayerIdx].mInputs =
+                PortModMenu::InputWord(PortWeaponWheel::InputWord(gInputRecorder.get_input_bits()));
             Net_Send_Our_Inputs();
 #if defined(GTA2_PORT)
             // Port: in reG2's frame loop the frames are drawn between the steps (PortRunGameFrame). A headless
@@ -1580,7 +1583,7 @@ EXPORT void __stdcall do_network_and_local_inputs()
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's own presses (and what it holds back)
         const u32 inputs = PortWeaponWheel::InputWord(gInputRecorder.get_input_bits());
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH's attack bit in the local game's word (port/src/punch.cpp)
-        gGame_0x40->mLocalPlayer->SetInputs(PortPunch::InputWord(inputs));
+        gGame_0x40->mLocalPlayer->SetInputs(PortModMenu::InputWord(PortPunch::InputWord(inputs)));
     }
 }
 

@@ -12,6 +12,8 @@
 #include "mixtape.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
 #include "radio_dial.hpp"
+// reG2-3D (turn 986): the MOD MENU's toggles (port/src/modmenu.cpp)
+#include "modmenu.hpp"
 #include "fire_smoke.hpp"
 #include "gun_fx.hpp"
 #include "heat_haze.hpp"
@@ -38,5 +40,7 @@ void EndGame()
     PortMixtape::Reset();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL closes
     PortRadioDial::Reset();
+    // reG2-3D (turn 986): the MOD MENU closes and its toggles go back to off
+    PortModMenu::Reset();
 }
 } // namespace PortEffects

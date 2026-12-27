@@ -10,6 +10,8 @@
 #include <vector>
 #include "../../net/net_main.hpp"
 #include "../../src/net_hooks.hpp" // gPortCrashHook, gPortServer
+// reG2-3D (turn 986): the plugin loader (port/src/plugins.cpp), run before the game's WinMain
+#include "../../src/plugins.hpp"
 #include "crash_report.hpp" // reG2-3D: the crash report (crash_report.cpp)
 #if defined(__ANDROID__)
     // SDLActivity runs SDL_main from libmain.so.
@@ -287,6 +289,8 @@ int main(int argc, char** argv)
     RegisterAudioFocus();
 #endif
 
+    // reG2-3D (turn 986): the plugins/ and scripts/ folders' shared libraries, before the game starts
+    PortPlugins::Load();
     const int result = WinMain(reinterpret_cast<HINSTANCE>(1), NULL, &cmdLine[0], SW_SHOWNORMAL);
 #if defined(__EMSCRIPTEN__)
     // The page takes over (stores the files, shows itself); the runtime stays, as exit() from a resumed stack traps.
