@@ -381,19 +381,28 @@ void main()
     specTint = mix(specTint, specTint * 2.3 + 0.05, wetUp);
   }
   art *= mix(1.0, 0.80, wet * (1.0 - wetUp)); // walls and undersides dampen a little too
-  // Water (modern lighting only, like the top-down pass): the tile's art stays, directional wave trains turn
-  // the normal, the specular map modulates the sun's glint and a Fresnel term pulls the sky into it at grazing
-  // angles — the one surface the map has that reflects. In classic mode (uModern 0) the tile is left flat.
+  // Water (modern lighting only): SceneWaterSurface in the shared core. Classic lighting leaves the tile flat.
+  vec3 waterMirror = vec3(0.0);
   if (uWater > 0.5 && uModern > 0.5)
   {
-// The ripple, the Fresnel and the glint are SceneWater in the shared core (port/renderer/scene_shader.cpp).
+    float shore = 0.0;
+#if !defined(REG2_LOW)
+    // How solid the map is half a cell away, to any side, in the block over the water. The water's own block counts for
+    // a sixth of it.
+    if (InOcclusionVolume(vWorld))
+    {
+      vec4 sides = textureLod(uAoSides, (vec3(vWorld.xy, vWorld.z + 0.5) * 2.0 + 0.5) / uAoGrid, 0.0);
+      shore = clamp(max(max(sides.r, sides.g), max(sides.b, sides.a)) * 1.5 - 0.27, 0.0, 1.0);
+    }
+#endif
     vec3 waterN;
-    art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);
+    art = SceneWaterSurface(art, textureLod(uTile, vec2(0.5), 8.0).rgb, shore, 0.7 * length(fwidth(vWorld.xy)), vWorld, uTime,
+                            waterN, specTint, shininess, waterMirror);
     n = waterN;
     gSkyLit = 0.0;
   }
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade, geoN));
-  lit = max(lit, paneGlow * SceneEmit);
+  lit = max(lit, paneGlow * SceneEmit) + waterMirror;
 #if !defined(REG2_LOW)
   if (puddle > 0.001)
   {

@@ -1683,3 +1683,31 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Checked:** the same street-level pictures on all three maps before and after, both renderers, by day and by night,
   the view from above, classic lighting against turn 1006, GPU time against turn 1006 (at most 0.2 ms more, as after
   turn 1007). **Not checked:** Windows and Android builds, NVIDIA/Intel, shimmer in motion.
+
+## Turn 1010 — water: a wind sea, light off it apart from light under it, foam at the quays
+
+- **Date:** 2026-12-28
+- **Area:** renderer
+- **Files:** `port/3D/shader/core.glsl`, `port/3D/shader/world_frag_main.glsl`, `port/3D/scene_shader.cpp`
+- **Verified:** three maps, day / low sun / night / rain, the real top-down view, OpenGL and Vulkan alike; the 2560x1440
+  frame's sky+world stage -0.07 … +0.18 ms against turn 1009 (Vulkan)
+
+**Problem.** The tile's drawing showed as a grid on open water. The reflection was handed to `Shade` with the surface's
+colour and lit a second time, so it was dull by day and nearly gone at night, lamps on the quay included. The waves were
+round noise without crests, and nothing marked where the water met a wall.
+**Fix.**
+- `WaterSpecularPixels`: the page is the sum of 90 waves in a fan round the wind, drawn together towards the crests. RG
+  slope, B a lace of foam, A height. `SceneWaterSurface` counts on its RMS slope (0.30) and height (0.36).
+- `SceneWaterSurface` (core.glsl): four layers of the page, each turned its own way. What the pixel's footprint blurs out
+  of the slope goes into the roughness, which widens the glint, softens the mirror and lowers the Fresnel term far away.
+  It returns the light from under the surface; `mirror` (sky and planar mirror) is added after `Shade` as it is.
+  `SceneWater` keeps the old signature for the 2D renderer (`gl_renderer.cpp`).
+- The sea keeps the tile's mean colour (its smallest mip); the drawing is a 40 % detail that fades with distance.
+- `SceneWaterMirror`: seven reads along the screen's height, bent by the slope as the eye sees it (it was bent by the
+  world's axes, whichever way the camera looked).
+- Foam at quays: the AO side volume in the block over the water says how near a wall is. No new texture or binding.
+
+**Measured.** main frame, sky+world ms, before -> after: low 1.78 -> 1.71, high 1.04 -> 1.13, straight down 0.98 -> 1.06,
+night 1.43 -> 1.61. `REG2_3D_VKGPU` prints the small mirror pass as a frame of its own: keep the two apart when averaging.
+Classic lighting does not run any of it; its pictures differ by no more than two runs of one binary (the animated tile).
+Not checked: Windows and Android builds, NVIDIA/Intel.
