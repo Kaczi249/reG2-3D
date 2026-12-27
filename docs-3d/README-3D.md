@@ -2112,6 +2112,19 @@ so a trouser leg and the thigh inside it move as one) to `torso_weights(y)` at t
 2.2 mm` at `pelvis + 0.006 / + 0.019` (2.3 mm proud at both rings), and the buckle, the duty-belt pouches, the cargo
 pockets and the holster are placed on `trouser_half_width(y)`. Ped GLBs 11566 → 11804 tris.
 
+**Cargo pockets and holster wrap the thigh (turn 985).** `leg_panel(material, side, phi0, phi1, ya, yb, thick, cols,
+rows, taper0, taper1, edge)` (build_ped.py) builds one curved panel on the leg loft's own ellipse (`thigh_radius` in
+girth, 0.94 depth) — `phi` 0 is the front of the leg, π/2 its outer side — bowed `thick` out of the leg in the middle
+and its rim turned 2.5 mm into the trousers, so the boundary is buried in the leg and only the face shows; the
+weights are `leg_weights(side)(y)` like the leg loft. The cargo pocket is two panels per leg (pocket φ 0.44..1.62,
+`knee + 0.028 .. hip − 0.022`, 5.2 mm thick; flap φ 0.36..1.70, 10 mm wider and 20 mm tall with a straight lower hem,
+7.2 mm thick) and the drop-leg holster is one panel over the outer-back quarter of the right thigh (φ 1.72..2.52,
+`hip − 0.092 .. hip − 0.026`, 8.0 mm thick, open at the mouth where the pistol's grip box stands), held by two strap
+lofts at `hip − 0.086` / `hip − 0.030` on `thigh_radius(y)·girth + TROUSER_MARGIN + 1.4 mm`. They used to be `box()`
+slabs at `trouser_half_width(y)`: a box on a leg this round touches it along one line and stands 13 mm proud with its
+edges hanging 20 mm clear of the leg, which read as a slab floating beside the thigh and a gap that opened as the leg
+swung. Ped GLBs 72 890 → **72 926 tris** (123 mats, 47 joints).
+
 **Detail textures on the renderer's side (turn 426).** The skin pores, cloth weave, hair strands and leather grain
 used to be calculated in the fragment shader from the vertex's model-space position. They are real textures now, made
 by `tools/atlas/detail_textures.py` next to the bumper sheet and loaded by the renderer:
@@ -8801,6 +8814,15 @@ gives a little with each step (`restBob` 0.10 rad at amp 1 — the hand rides th
 half of it back), and the two-handed carry's shoulder sway grows with the run (0.03·amp → 0.03·amp + 0.055·run·amp:
 muzzle travel 3.2 → 4.4 cm) — both shoulder joints turn together, so the two hands stay on the gun. Both the
 renderer and `pedpose.py` carry the four values; the aim pose keeps its line (SMG aim in a run −2.5…1.2° → −3.7…2.4°).
+
+**The carried gun keeps its line through the step (turn 985).** `restLine = restStep + restHold · 0.05·amp·sin(legPhase
++ π)` (models3d_draw.cpp `JointPose`, the same in `pedpose.py`): the pitch the barrel takes from the step's swing of
+the whole arm and from the shoulder's bob. The wrist takes it back (`- restLine` on the one-handed gun and its paired
+left, `+ restStep` inside the two-handed rest hold's wrist) — the gun bobs with the hand at his side without waving at
+the road. Pistol barrel pitch across the cycle: walk **−69.5…−34.8° → −57.0…−46.5°** (range 34.6 → 10.5°), run
+**−56.5…−6.9° → −39.8…−22.3°** (49.5 → 17.5°); SMG walk **−76.4…−49.4° → −65.2…−60.2°** (27.0 → 5.0°), run
+**−74.8…−32.3° → −59.1…−47.6°** (42.5 → 11.6°); rocket walk range 13.5 → 5.0°, run 24.4 → 12.0°. The carry and the
+aim (rest 0, attack 1 → `restHold` 0) are untouched.
 
 ### Turn 805 — the livery scan keeps the art's structure; the fleet dump and report tool
 

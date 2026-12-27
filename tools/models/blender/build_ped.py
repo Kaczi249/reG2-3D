@@ -643,6 +643,60 @@ def trouser_section(a, y, grow=1.0):
     return Vector((sx * t, y, sz * t))
 
 
+def leg_panel(material, side, phi0, phi1, ya, yb, thick, cols=8, rows=5, taper0=0.30, taper1=0.30, edge=0.0007):
+    """A curved panel on the thigh's own section (the leg loft's ellipse, `thigh_radius`): phi 0 is the front of
+    the leg and pi/2 its outer side. The outer face bows `thick` out of the leg in the middle of the panel and the
+    rim turns 2.5 mm into the trousers, so the panel's boundary is buried in the leg and only its face shows.
+    `taper0` / `taper1` are the shares of the height over which the thickness falls off at the bottom and the top
+    (0 keeps the full thickness to the edge, for a flap's straight lower hem). Turn 985: the cargo pockets and the
+    holster were flat boxes standing on the thigh's widest point; on a leg this round a box touches it along a
+    single line, so both read as slabs floating beside the leg with a gap under the edge that opened as it swung."""
+    cx = p("Thigh" + side)[0]
+    sign = 1.0 if side == ".L" else -1.0
+    weights = leg_weights(side)
+
+    def on_leg(phi, y, lift):
+        rx = thigh_radius(y) * girth
+        rz = rx * 0.94
+        nx, nz = sign * math.sin(phi) / rx, -math.cos(phi) / rz
+        nl = math.hypot(nx, nz)
+        return Vector((cx + sign * math.sin(phi) * rx + nx / nl * lift, y,
+                       -math.cos(phi) * rz + nz / nl * lift))
+
+    def grid(lift_of):
+        return [[on_leg(phi0 + (phi1 - phi0) * i / cols, ya + (yb - ya) * j / rows, lift_of(i / cols, j / rows))
+                 for i in range(cols + 1)] for j in range(rows + 1)]
+
+    def lift(iu, iv):
+        fv = 1.0
+        if taper0 > 0.0:
+            fv = min(fv, iv / taper0)
+        if taper1 > 0.0:
+            fv = min(fv, (1.0 - iv) / taper1)
+        return edge + thick * math.sqrt(4.0 * iu * (1.0 - iu)) * math.sqrt(max(0.0, fv))
+
+    outer = grid(lift)
+    inner = grid(lambda iu, iv: -0.0025)
+    vs = [[vert(pt, weights) for pt in row] for row in outer]
+    ivs = [[vert(pt, weights) for pt in row] for row in inner]
+    built = []
+    for j in range(rows):
+        for i in range(cols):
+            quad = [vs[j][i], vs[j][i + 1], vs[j + 1][i + 1], vs[j + 1][i]]
+            pts = [outer[j][i], outer[j][i + 1], outer[j + 1][i + 1], outer[j + 1][i]]
+            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
+            built.append(face(quad, material, centre - Vector((cx, centre.y, 0.0))))
+    for i in range(cols):                      # the bottom and the top rim
+        for j, ny in ((0, -1.0), (rows, 1.0)):
+            quad = [vs[j][i], vs[j][i + 1], ivs[j][i + 1], ivs[j][i]]
+            built.append(face(quad, material, Vector((0.0, ny, 0.0))))
+    for j in range(rows):                      # the two side rims, facing out of the panel's arc
+        for i, nz in ((0, -1.0), (cols, 1.0)):
+            quad = [vs[j][i], vs[j + 1][i], ivs[j + 1][i], ivs[j][i]]
+            built.append(face(quad, material, Vector((0.0, 0.0, nz))))
+    return built
+
+
 def trouser_bone(point):
     """The trouser shell's skin weights at a point: the legs blend into the torso over the 20 mm below the
     waistband's top edge (the mannequin's hips take the same weights)."""
@@ -2432,19 +2486,16 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((ankle[0], ankle[1] + 0.0100, 0.0)), 0.0154 * girth),
         (Vector((ankle[0], ankle[1] + 0.0015, 0.0)), 0.0150 * girth),
     ], PANTS, leg_w, sides=10, depth=0.94))
-    # The cargo pocket: a bellows pocket on the outside of each thigh, a little forward of the leg's centre line so
-    # it clears the holster on the right thigh (the hero render's cargo trousers). It hangs below the trouser
-    # shell's hem (pelvis - 0.055) and its back face sits 1.5 mm inside the shell's own surface there, so it stands
-    # on the trousers instead of cutting through them.
-    _pk_y = hip[1] - 0.070
-    box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0036), _pk_y, -0.010), (0.010, 0.048, 0.034),
-        PANTS_POCKET, "Thigh" + side)
-    # the pocket's flap: a short band over the top of the bellows pocket, standing a millimetre prouder of the leg.
-    # Turn 817: its top face was at the pocket's own top plane (both at _pk_y + 0.024), so the two coplanar faces
-    # z-fought across the whole top of the pocket (84 overlapping pairs, 348 mm2). The flap now ends 2 mm above the
-    # pocket's top (centre +0.0185, half height 0.0075: top +0.026, bottom +0.011 buried inside the pocket).
-    box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0042), _pk_y + 0.0185, -0.010), (0.0116, 0.0150, 0.036),
-        PANTS_POCKET, "Thigh" + side)
+    # The cargo pocket: a bellows pocket wrapped round the outside of each thigh, a little forward of the leg's
+    # centre line so it clears the holster on the right thigh (the hero render's cargo trousers). Turn 985: the
+    # pocket was a flat box standing on the leg's widest point. A box on a thigh this round only touches it along
+    # one line — the pocket stood 13 mm proud of the curve and hung 20 mm clear of the leg at both edges, so from
+    # behind it read as a slab floating beside the leg, and the gap opened and closed as the leg swung. It is now
+    # a panel on the leg loft's own ellipse (thigh_radius, the same section the leg is built from), 5 mm thicker
+    # in the middle and its rim turned 2.5 mm into the trousers, where the leg hides it; the flap is the same
+    # panel, a shade prouder and 10 mm wider, lying over its top edge.
+    leg_panel(PANTS_POCKET, side, 0.44, 1.62, knee[1] + 0.028, hip[1] - 0.022, 0.0052, 8, 5)
+    leg_panel(PANTS_POCKET, side, 0.36, 1.70, hip[1] - 0.032, hip[1] - 0.012, 0.0072, 10, 3, taper0=0.0, taper1=0.55)
     # ---- the shoes and the boots: one shell of horizontal sections, sole to shaft ---------------------------
     # Each section is the shoe's plan at one height above the ground: an egg-shaped superellipse in the x-z plane,
     # the toe reaching F ahead of the ankle joint (-z), the heel B behind it (+z), half width W at the ball and the
@@ -3364,24 +3415,25 @@ for sx in (1.0, -1.0):
 for px_ in (-0.022, 0.022):
     box((px_ * girth, pelvis[1] + 0.017, (_belt_hz * girth + 0.0090)), (0.021, 0.026, 0.011), POUCH,
         torso_weights(pelvis[1] + 0.017))
-# The holster hangs off the right thigh (the hero render's drop-leg holster), on the outside of the leg.
+# The holster hangs off the right thigh (the hero render's drop-leg holster), on the outside of the leg. Turn 985:
+# it was two flat boxes on the leg's widest point like the cargo pockets — a slab standing clear of the thigh with
+# a gap under its bottom edge — so the holster body is now a panel on the thigh's own section (leg_panel), over the
+# outer-back quarter of the leg, with its mouth open at the top; the pistol's grip stands proud of the leather there
+# and two straps hold the rig round the thigh.
 _hip = p("Thigh.R")
-# The holster hangs off the right thigh on the trouser shell's own outline: its strap reaches up to the hip, so it
-# takes the shell's width there (a fixed thigh radius put it inside the shell and the two crossed).
-box((-(trouser_half_width(_hip[1] - 0.058 + 0.031) + 0.0056), _hip[1] - 0.058, 0.012), (0.014, 0.062, 0.022),
-    HOLSTER, "Thigh.R")
-box((-(trouser_half_width(_hip[1] - 0.018 + 0.008) + 0.0036), _hip[1] - 0.018, 0.010), (0.008, 0.016, 0.018),
-    HOLSTER, "Thigh.R")
+leg_panel(HOLSTER, ".R", 1.72, 2.52, _hip[1] - 0.092, _hip[1] - 0.026, 0.0080, 6, 5, taper0=0.22, taper1=0.0)
 # The pistol in the holster: the grip and the slide's top stand proud of the leather at the holster's mouth.
-box((-(trouser_half_width(_hip[1] - 0.058 + 0.031) + 0.0064), _hip[1] - 0.020, 0.020), (0.0120, 0.030, 0.0130),
+_mouth_r = thigh_radius(_hip[1] - 0.026) * girth
+box((_hip[0] - (math.sin(2.12) * _mouth_r + 0.0050), _hip[1] - 0.020, 0.012), (0.0120, 0.030, 0.0130),
     HOLSTER, "Thigh.R", tilt=-0.18)
-# The lower leg strap round the thigh under the holster, on the trouser shell's own outline.
-_strap_y = _hip[1] - 0.080
-_strap_r = trouser_half_width(_strap_y) - THIGH_CX + 0.0014
-loft([
-    (Vector((_hip[0], _strap_y + 0.0045, 0.0)), _strap_r),
-    (Vector((_hip[0], _strap_y - 0.0045, 0.0)), _strap_r),
-], HOLSTER, leg_weights(".R"), sides=10, depth=0.94, cap=(False, False))
+# The two straps round the thigh (the drop-leg rig): one under the holster, one at the hip holding it up, on the
+# trouser leg's own outline.
+for _strap_y in (_hip[1] - 0.086, _hip[1] - 0.030):
+    _strap_r = thigh_radius(_strap_y) * girth + TROUSER_MARGIN + 0.0014
+    loft([
+        (Vector((_hip[0], _strap_y + 0.0045, 0.0)), _strap_r),
+        (Vector((_hip[0], _strap_y - 0.0045, 0.0)), _strap_r),
+    ], HOLSTER, leg_weights(".R"), sides=10, depth=0.94, cap=(False, False))
 
 # ---- the mannequin layer: the base character body (the NEKKID cheat's store dummy) -------------------------------
 # The naked-dummy look (port/3D/ped_looks.hpp, remap 26 -> kPedMannequin) is the base character body that the

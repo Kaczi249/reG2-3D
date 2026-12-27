@@ -349,6 +349,10 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     # at his own feet), with the elbow giving a little with each step (rest_bob: the hand rides the stride's bounce).
     rest_lift = rest_hold * run_lift * run
     rest_bob = rest_hold * 0.10 * amp * (1.0 + 0.5 * run) * max(0.0, math.sin(leg + math.pi + 1.15))
+    # Turn 985: the pitch the carried gun's barrel takes from the step's swing of the whole arm (rest_step) and from
+    # the shoulder's bob. The wrist takes it back, so the gun bobs with the hand at his side without waving at the
+    # road: the pistol's barrel swept 30 degrees in a walk and 43 in a run, now 10 and 18.
+    rest_line = rest_step + rest_hold * 0.05 * amp * math.sin(leg + math.pi)
     stance = gun_aim * (1.0 - 0.55 * amp)
     swing += (0.10 if left else -0.14) * stance
     knee += 0.11 * stance
@@ -509,14 +513,16 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         if weapon > 0.0 and throwable < 0.5 and two_handed > 0.5:
             arm = 1 if left else 0
             # Turn 979: the wrist takes back the elbow's tuck less the run's muzzle lift (rest_lift) and half the
-            # step's bob (rest_bob), so the carried gun points forward-down instead of at the road and rides the step.
+            # step's bob (rest_bob), so the carried gun points forward-down instead of at the road and rides the
+            # step. Turn 985: and the step's swing of the whole arm (rest_step), which swept the lowered muzzle.
             return twist_roll_lean(0.0, two_hand(arm, 5),
-                                   two_hand(arm, 4) - (0.0 if left else rest_tuck + 0.5 * rest_bob - rest_lift))
+                                   two_hand(arm, 4) - (0.0 if left else rest_tuck + 0.5 * rest_bob - rest_lift + rest_step))
         # The wrist follows the forearm with a lag so the hand does not look welded on; holding a sight on a target
         # the wrist is what steadies the gun, so the lag goes out as the aim comes up. Turn 803: at rest the wrist
-        # also takes back the elbow's tuck; turn 979 adds the run's muzzle lift and the step's bob.
+        # also takes back the elbow's tuck; turn 979 adds the run's muzzle lift and the step's bob; turn 985 the
+        # step's swing of the arm (rest_line), which kept the pistol's muzzle sweeping.
         return rot_x(0.10 * amp * max(0.0, math.sin(leg + math.pi + 0.2)) * (1.0 - gun_aim) - rest_tuck -
-                     0.5 * rest_bob + rest_lift)
+                     0.5 * rest_bob + rest_lift - rest_line)
     if "Pelvis" in name:
         yaw = 0.10 * amp * stride
         if punch >= 0.0 and throwable < 0.5:

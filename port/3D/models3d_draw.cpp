@@ -8777,6 +8777,10 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     const float restLift = restHold * runLiftValue * run;
     const float restBob =
         restHold * 0.10f * amp * (1.0f + 0.5f * run) * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f));
+    // Turn 985: the pitch the carried gun's barrel takes from the step's swing of the whole arm (restStep) and from
+    // the shoulder's bob. The wrist takes it back, so the gun bobs with the hand at his side without waving at the
+    // road: the pistol's barrel swept 30 degrees in a walk and 43 in a run, now 10 and 18.
+    const float restLine = restStep + restHold * 0.05f * amp * sinf(legPhase + 3.14159265f);
     if (strstr(pName, "Hip"))
     {
         // The leg's swing is split over two joints: the hip takes the larger part and its roll lets the leg splay out
@@ -9112,16 +9116,18 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             const int arm = left ? 1 : 0;
             // Turn 803: the wrist takes back the rest hold's elbow tuck (right arm only), so a running body's gun
             // stays pointed at the road. Turn 979: less the run's muzzle lift (restLift) and half the step's bob
-            // (restBob) — the carried gun points forward-down in a run and rides the step.
+            // (restBob) — the carried gun points forward-down in a run and rides the step. Turn 985: and the step's
+            // swing of the whole arm (restStep), which is what swept the lowered muzzle 27 degrees in a walk.
             MatTwistAndRoll(0.0f, twoHand(arm, 5),
-                            twoHand(arm, 4) - (left ? 0.0f : restTuck + 0.5f * restBob - restLift), out);
+                            twoHand(arm, 4) - (left ? 0.0f : restTuck + 0.5f * restBob - restLift + restStep), out);
             return;
         }
         // The wrist follows the forearm with a lag, so the hand does not look welded on; holding a sight on a target
         // the wrist is what steadies the gun, so the lag goes out as the aim comes up. Turn 803: at rest the wrist
-        // also takes back the elbow's tuck (restTuck); turn 979 adds the run's muzzle lift and the step's bob.
+        // also takes back the elbow's tuck (restTuck); turn 979 adds the run's muzzle lift and the step's bob;
+        // turn 985 the step's swing of the arm (restLine), which kept the pistol's muzzle sweeping.
         MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - gunAim) - restTuck -
-                         0.5f * restBob + restLift,
+                         0.5f * restBob + restLift - restLine,
                      out);
         return;
     }
