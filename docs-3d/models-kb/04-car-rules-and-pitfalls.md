@@ -157,6 +157,12 @@ Cost +94 tris a bar (t874).
   and swings with it; `tub_material` makes the tub's shoulder band over a doorway (its top skin outboard of the
   lid's edge, `|x| > tub_half(z) * tub_top_scale`, `n.y > 0.5`) the door too. Left as paint, both stayed behind the
   open door as a painted frame/ledge.
+- **The skirt is only below the belt (t990).** In `cabin_material`'s `glass_panels` branch `band` has just two
+  values: 0 (belt → roof rail) and −1, and −1 is **both** the cabin's skirt below the deck **and** the entire roof
+  above the rail. The trim rule (the skirt over a doorway, t947) therefore needs `y <= belt + 1e-4`
+  alongside `band < 0 and abs(n.x) > 0.2`; without it the roof's shoulders and crown over every doorway were
+  `car_trim` — a grey rectangle on the roof above the doors seen from above (051, 070, 001 …; 1 570 triangles in 39
+  models, all TRIM → PAINT when fixed). Any new `band < 0` rule in a two-level cabin has the same trap.
 - **What is behind the open door.** The hull is closed and backfaces are culled, so a doorway has to back onto
   `car_trim`: the three-box `build_threebox` builds a **tub shell** (`door_interior` over the door span with
   `bottom_at = loft_bottom_at`, `width_at = min(tub_flank, tub_half*tub_top_scale) * 0.92`, ceiling at the old

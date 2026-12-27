@@ -8283,7 +8283,11 @@ def build_threebox():
                 span = door_at(n.x, z)
                 if span is not None:
                     return DOOR_FIRST + span["index"]
-            if band < 0 and abs(n.x) > 0.2:
+            # Turn 990: the skirt is only the band *below* the belt. `band` is -1 above the roof rail too, so
+            # the roof's own shoulders and crown over a doorway fell into this rule and came out TRIM — a grey
+            # rectangle on the roof above the doors, visible from above (the interior shell's ceiling showed
+            # through it on every crowned cabin the player looked down on: the Taxi Xpress, Z-Type, Wellard…).
+            if band < 0 and y <= belt + 1e-4 and abs(n.x) > 0.2:
                 span = door_at(n.x, z)
                 if span is not None:
                     return TRIM
