@@ -781,6 +781,11 @@ float SceneCloudShadow(vec3 world, vec3 sunDir, float time) { return 1.0; }
 // The sun's shape on a surface, measured against a flat, sunlit face: 1.0 there (so a road or a roof comes out
 // the brightness the top-down view draws the same tile at, at any hour of the day), uShadeLo in shadow or turned
 // away from the sun, a little above 1 on a wall facing a low sun. `ndl` and `shadow` come back for the glint.
+#if (defined(REG2_GL_WORLD) || defined(REG2_VK_AO)) && !defined(REG2_LOW)
+#define REG2_RELIEF_RAYS 1
+// Turn 1006: how much of a light from `toLight` the tile's own relief lets through (world_frag_main.glsl).
+float SceneReliefShadow(vec3 toLight);
+#endif
 float SceneSunTerm(vec3 n, vec3 world, out float ndl, out float shadow)
 {
   ndl = max(dot(n, uSunDir), 0.0);
@@ -791,6 +796,9 @@ float SceneSunTerm(vec3 n, vec3 world, out float ndl, out float shadow)
 // is what a cloud leaves).
   // Turn 1004: nine noise reads, so only where the sun still reaches.
   if (ndl > 0.0 && shadow > 0.004) { shadow *= SceneCloudShadow(world, uSunDir, uCloudTime); }
+#if defined(REG2_RELIEF_RAYS)
+  if (ndl > 0.0 && shadow > 0.004) { shadow *= SceneReliefShadow(uSunDir); }
+#endif
 // The sun's own elevation divides out: without it the same road was half as bright at 18:00 as at noon.
   float facing = ndl / max(uSunDir.z, 0.02);
   float shape = uShadeLo + (1.0 - uShadeLo) * clamp(facing * shadow, 0.0, 1.2);

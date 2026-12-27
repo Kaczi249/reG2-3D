@@ -2448,6 +2448,15 @@ void BuildTileRelief(TileLoader loader)
     {
         config.mRoadRelief = pRoad[0] && pRoad[0] != '0';
     }
+    if (const char* pShape = getenv("REG2_3D_BUMPSHAPE"))
+    {
+        if (pShape[0] == '0')
+        {
+            config.mShape = false;
+            config.mHeightScale = 0.70f;
+            config.mSmoothPasses = 6;
+        }
+    }
     // Turn 562: how tall the relief is, in level cells for a full 0..1 luminance range (higher = steeper slopes).
     // Baked once with the level, so unlike REG2_3D_BUMPSTRENGTH it is read at load.
     if (const char* pHeight = getenv("REG2_3D_BUMPHEIGHT"))
@@ -4759,7 +4768,8 @@ void Draw(const GLFuncs& gl)
         const char* pParallax = getenv("REG2_3D_PARALLAX");
         const float parallax = bumpOn ? (pParallax && pParallax[0] ? static_cast<float>(atof(pParallax)) : 6.0f) : 0.0f;
         gl.glUniform1f(uBumpStrength, strength);
-        gl.glUniform1f(uBumpView, pView ? static_cast<float>(atoi(pView)) : 0.0f);
+        // Turn 1006: below zero the player asked for square texels (the texture filter): no close-up filter.
+        gl.glUniform1f(uBumpView, pView ? static_cast<float>(atoi(pView)) : (sTileSamplerFilter == 3 ? -1.0f : 0.0f));
         gl.glUniform1f(uParallax, parallax);
     }
     gl.glBindSampler(1, 0);

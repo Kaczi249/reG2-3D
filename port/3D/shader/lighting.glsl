@@ -252,6 +252,9 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 #endif
   int lightCount = uDynCount < kMaxDynLights ? uDynCount : kMaxDynLights;
   int groupCount = (lightCount + kDynLightGroup - 1) / kDynLightGroup;
+#if defined(REG2_RELIEF_RAYS)
+  int reliefRays = 3;
+#endif
   for (int g = 0; g < groupCount; g++)
   {
 // The group's bounding sphere first: the set is sorted spatially (SetDynamicLights in pass3d.cpp), so most
@@ -297,6 +300,14 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
           float sat = cmax > 1e-4 ? (cmax - cmin) / cmax : 0.0;
           lamp *= ShadowLampSlot(shadowWorld, n, shadowSlot, kLampShadowStrength * (1.0 - 0.22 * sat));
         }
+      }
+#endif
+#if defined(REG2_RELIEF_RAYS)
+      // The strongest few: a row of lamps must not cost a walk through the relief each.
+      if (linear && reliefRays > 0 && max(lamp.r, max(lamp.g, lamp.b)) > 0.05)
+      {
+        reliefRays--;
+        lamp *= SceneReliefShadow(toLamp + vec3(0.0, 0.0, 0.5));
       }
 #endif
 // Turn 359: the light's single bounce (see kLampBounce/kLampShadowFill above): a share of the unshadowed lamp as

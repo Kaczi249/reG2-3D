@@ -3679,7 +3679,8 @@ and the slanted quad).
 | `REG2_3D_NOGRASS=1` | grass without the shader (bare tile) — for comparison |
 | `REG2_3D_BUMP=<0\|1>` | turn 546: global tile relief (normal maps from the tile's luminance, seam-matched between neighbours); on by default, MODERN lighting only; `0` at launch skips the relief but keeps the padded albedo |
 | `REG2_3D_BUMPSTRENGTH=<f>` | relief strength multiplier (turn 562: default 1.0, was 0.6; `1.8` with `PARALLAX=8` is the visibly strong end, read per frame) |
-| `REG2_3D_BUMPHEIGHT=<cells>` | turn 562: the bake's relief height for a full 0..1 luminance range (turn 606: default 0.70, was 0.14; read at load — the maps are baked with the level) |
+| `REG2_3D_BUMPHEIGHT=<cells>` | turn 562: the bake's relief height for a full 0..1 luminance range (turn 606: default 0.70, was 0.14; turn 1006: 0.11; read at load — the maps are baked with the level) |
+| `REG2_3D_BUMPSHAPE=0` | turn 1006: the tile heights from the luminance again, as before that turn (read at load) |
 | `REG2_3D_BUMPBLUR=<passes>` | turn 606: [1 2 1]/4 smoothing passes over the tile's height field before the normals and the parallax depth are taken from it (default 6, σ ≈ 1.7 texels; `0` = the unsmoothed turn-562 maps; read at load like `BUMPHEIGHT`) |
 | `REG2_3D_BUMPROAD=<0\|1>` | turn 624: relief on the carriageway tiles — default off (flat normal: the painted lane lines, arrows and zebra crossings are flat paint, not raised ridges); `1` gives the road its relief back for an A/B; read at load |
 | `REG2_3D_BUMPVIEW=<1\|2>` | debug view: `1` the tangent normal map, `2` the height |

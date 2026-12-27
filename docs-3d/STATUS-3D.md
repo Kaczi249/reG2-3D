@@ -1609,3 +1609,24 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Measured** (RX 9070 XT, 2560x1440, GPU time): the world pass and HDR within the noise, all rays together 0.2 ms.
 - **Checked:** OpenGL and Vulkan by day, by night and in a storm, both views; `REG2_3D_HDR=0`; classic lighting
   against the old shaders. **Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer.
+
+## Turn 1006 — the tiles' relief: heights from structure, occlusion parallax, shadows in the relief, sharper close up
+
+- **Area:** shaders, world, lighting
+- **MODERN lighting only**, OpenGL and Vulkan from one source; no game file is changed. The low profile (Android) keeps
+  no relief, as before.
+- **Heights** (`tile_height.hpp`): the relief took a texel's luminance for its height, so stones were pillows and lit
+  windows bulged. Now what is dark and thin (joints, frames, gaps) is cut into faces that stay flat, specks are left
+  out, bright lines are paint, and the window panes (`tile_panes.hpp`) lie back in the wall. The seams between tiles are
+  matched as before. `REG2_3D_BUMPSHAPE=0` takes the old heights.
+- **Parallax:** the eye's ray walks through the relief (6 to 16 reads, by the angle) and stops where it meets it, so a
+  stone hides the joint behind it. Only where a texel is about a pixel or more; pavements and roofs take 0.4 of the
+  walls' depth. `REG2_3D_PARALLAX` is still the depth in texels (6; 0 switches it off).
+- **Shadows in the relief:** the sun and the three first strong lamps on a pixel are walked to through the same heights
+  (`SceneReliefShadow`, six reads).
+- **Close up:** a Catmull-Rom filter and a fine grain in place of the blur of a 64-texel tile. Panes take no grain, and
+  the square-texel filter option takes neither.
+- **Measured** (RX 9070 XT, 2560x1440, Vulkan GPU time, the walk against `REG2_3D_PARALLAX=0` in one process): 0.05 to
+  0.1 ms in the world pass. The filter and the grain are in both sides of that.
+- **Checked:** both renderers by day and by night, a low sun, a storm, both views; classic lighting against turn 1005.
+  **Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer, shimmer in motion.

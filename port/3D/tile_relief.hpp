@@ -70,7 +70,8 @@ struct Config
     // the measured tilt of the stored normals is 29.4 deg mean / 60.7 deg at the 90th percentile (turn 562's 0.14
     // smoothed 0 passes was 19.6 / 42.2, turn 546's 0.05 was 8.0 / 18.0) and the texel-to-texel tilt step drops
     // 13.0 -> 8.8 deg mean — deeper and smoother at once. `REG2_3D_BUMPHEIGHT` overrides it at load.
-    float mHeightScale = 0.70f;
+    // Turn 1006: 0.11, near the depth the parallax walks (6 texels of 64); 0.70 belonged to the luminance heights.
+    float mHeightScale = 0.11f;
     // How many texels inside the tile the seam profile is ramped into (both sides end at the same border height).
     float mEdgeBlendPx = 4.0f;
     // Mean absolute RGB difference (0..1) an edge pair must beat to be treated as a continuous seam.
@@ -82,11 +83,15 @@ struct Config
     // smoothed fields after). Softens the one-texel luminance steps so the deeper relief has smooth shoulders
     // (sigma grows as sqrt(passes/2) texels: 6 passes is ~1.7). 0 gives the unsmoothed turn-562 maps back;
     // `REG2_3D_BUMPBLUR` overrides it at load.
-    int mSmoothPasses = 6;
+    // Turn 1006: 1, for the shaped heights have edges of their own.
+    int mSmoothPasses = 1;
     // Turn 624: give the road tiles (TileInput::mRoad) a relief map of their own. Off by default: the bright
     // painted markings become raised ridges with a dark side under the sun (and slide in the parallax), which is
     // not what painted paint does. `REG2_3D_BUMPROAD=1` turns it back on for an A/B.
     bool mRoadRelief = false;
+    // Turn 1006: heights from the picture's structure (tile_height.hpp). `REG2_3D_BUMPSHAPE=0` takes the luminance again,
+    // with the depth and the smoothing it had.
+    bool mShape = true;
     // Turn 884: build the tile specular map (Result::mSpec). Only the full shaders read it — the Android low
     // profile (REG2_LOW) drops every specular term from Shade, so a phone would generate and upload ~20 MB of
     // textures nothing samples. world3d.cpp sets this from the shader profile; `REG2_3D_TILESPEC=1` forces it on.

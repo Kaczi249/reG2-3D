@@ -11,6 +11,47 @@ vec2 TileTextureUv(vec2 uv)
 {
   return (uv * 64.0 + 8.0) / 80.0;
 }
+#if defined(REG2_RELIEF_RAYS)
+// Turn 1006: the point of the tile's relief this pixel sees, for the walk to it and from it to the lights. All zero
+// (gReliefNear) far away, on water and where the relief is off.
+float gReliefNear = 0.0, gReliefHeight = 0.5, gReliefLod = 0.0, gReliefDepth = 0.0; // the depth in texels
+vec2 gReliefUv = vec2(0.0);
+vec3 gReliefT = vec3(1.0, 0.0, 0.0), gReliefB = vec3(0.0, 1.0, 0.0), gReliefN = vec3(0.0, 0.0, 1.0);
+vec2 ReliefClamp(vec2 uv) { return clamp(uv, vec2(0.5 / 80.0), vec2(79.5 / 80.0)); }
+float ReliefAt(vec2 uv) { return textureLod(uTileNrm, ReliefClamp(uv), gReliefLod).a; }
+float SceneReliefShadow(vec3 toLight)
+{
+  if (gReliefNear <= 0.01) { return 1.0; }
+  vec3 l = vec3(dot(toLight, gReliefT), dot(toLight, gReliefB), dot(toLight, gReliefN)) / max(length(toLight), 1e-4);
+  if (l.z <= 0.0) { return 1.0; }
+  // Up through what relief is left above the point; six reads, closer together near it.
+  float room = max(0.86 - gReliefHeight, 0.0);
+  vec2 run = l.xy / max(l.z, 0.18) * (gReliefDepth / 80.0);
+  float over = 0.0;
+  for (int i = 1; i <= 6; i++)
+  {
+    float t = float(i) / 6.0;
+    t = room * t * (0.4 + 0.6 * t);
+    over = max(over, (ReliefAt(gReliefUv + run * t) - gReliefHeight - t - 0.02) * (1.0 - 0.4 * float(i) / 6.0));
+  }
+  return 1.0 - 0.80 * gReliefNear * smoothstep(0.0, 0.16, over);
+}
+// A magnified texel's own shape: Catmull-Rom in five bilinear reads, held inside what the texture has around the point.
+vec3 TileArtNear(vec2 uv)
+{
+  vec2 at = uv * 80.0, centre = floor(at - 0.5) + 0.5, f = at - centre;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
+  vec2 p0 = (centre - 1.0) / 80.0, p3 = (centre + 2.0) / 80.0, p12 = (centre + w2 / w12) / 80.0;
+  vec3 mid = textureLod(uTile, p12, 0.0).rgb;
+  vec4 sum = vec4(mid, 1.0) * (w12.x * w12.y);
+  sum += vec4(textureLod(uTile, vec2(p12.x, p0.y), 0.0).rgb, 1.0) * (w12.x * w0.y);
+  sum += vec4(textureLod(uTile, vec2(p0.x, p12.y), 0.0).rgb, 1.0) * (w0.x * w12.y);
+  sum += vec4(textureLod(uTile, vec2(p3.x, p12.y), 0.0).rgb, 1.0) * (w3.x * w12.y);
+  sum += vec4(textureLod(uTile, vec2(p12.x, p3.y), 0.0).rgb, 1.0) * (w12.x * w3.y);
+  return max(sum.rgb / sum.a, vec3(0.0));
+}
+#endif
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
@@ -70,6 +111,7 @@ void main()
 // top of it (no invented grain on grass, no damp patches on the road, no relief faked out of the pixels). What
 // the 3D view adds is the sun's shape and its shadows — in Shade — and the fog.
   vec3 art = texel.rgb;
+  vec2 artUv = TileTextureUv(vUv); // where in the tile this pixel looks: the relief moves it
   vec3 n = normalize(vNrm);
 // The baked ambient occlusion from the surface's own normal, before the water's ripples turn it: the top-down
 // view's AO (SceneOcclusion in the shared lighting), so a wall reads as dark in both views.
@@ -108,20 +150,52 @@ void main()
         vec3 nt = relief.rgb * 2.0 - 1.0;
         float texels = max(length(duvx), length(duvy)) * 64.0;
         float fade = 1.0 - smoothstep(1.5, 5.0, texels);
-        if (uParallax > 0.0)
+        // Turn 1006: the eye's ray walks down through the relief and stops where it meets it, so a stone hides the joint
+        // behind it and a window lies back in its wall. Height 0.5 is the tile's plane; the walk stays inside the border
+        // of the neighbour's own texels (8). Only where a texel is about a pixel or more; further off the plain normal
+        // map stays.
+        // What is walked on is laid flatter than a wall is built.
+        float underfoot = mix(1.0, 0.40, smoothstep(0.5, 0.9, abs(geoN.z)));
+        gReliefNear = uParallax > 0.0 && uAlphaTest < 0.5 ? 1.0 - smoothstep(0.55, 1.4, texels) : 0.0;
+        if (gReliefNear > 0.01)
         {
           vec3 V = normalize(uEye - vWorld);
           vec3 Vt = vec3(dot(V, T), dot(V, B), dot(V, geoN));
-          // Height 0.5 is the tile's mean plane (flat tiles stay put); the slide is in texels of the 80-texel padded
-          // image, inside its 8-texel border, so a sample across a seam lands on the neighbour's own art.
-          vec2 slide = Vt.xy / max(Vt.z, 0.35) * ((relief.a - 0.5) * uParallax * fade / 80.0);
-          vec2 tuv = clamp(tileUv + slide, vec2(0.5 / 80.0), vec2(79.5 / 80.0));
-          relief = texture(uTileNrm, tuv);
+          gReliefT = T; gReliefB = B; gReliefN = geoN;
+          gReliefLod = max(log2(texels), 0.0);
+          gReliefDepth = uParallax * underfoot;
+          vec2 slope = Vt.xy / max(Vt.z, 0.30) * (gReliefDepth * gReliefNear / 80.0);
+          int steps = int(mix(16.0, 6.0, clamp(Vt.z, 0.0, 1.0)));
+          float drop = 0.90 / float(steps), h = 0.95, was = 0.0, over = h - ReliefAt(tileUv + slope * (h - 0.5));
+          for (int i = 0; i < steps && over > 0.0; i++)
+          {
+            was = over;
+            h -= drop;
+            over = h - ReliefAt(tileUv + slope * (h - 0.5));
+          }
+          h += drop * clamp(-over / max(was - over, 1e-4), 0.0, 1.0);
+          artUv = ReliefClamp(tileUv + slope * (h - 0.5));
+          gReliefUv = artUv;
+          gReliefHeight = ReliefAt(artUv);
+          vec2 gx = duvx * 0.8, gy = duvy * 0.8;
+          relief = textureGrad(uTileNrm, artUv, gx, gy);
           nt = relief.rgb * 2.0 - 1.0;
-          vec3 slideArt = texture(uTile, tuv).rgb;
-          art = mix(art, slideArt, fade);
+          art = textureGrad(uTile, artUv, gx, gy).rgb;
         }
-        nt.xy *= uBumpStrength * fade;
+        // Close up, where a texel covers many pixels: a sharper filter, and the grain of the material the texel is too
+        // coarse for. It fades with distance and leaves glass alone.
+        float close = 1.0 - smoothstep(0.18, 0.60, texels);
+        if (close > 0.01 && uBumpView > -0.5 && uAlphaTest < 0.5)
+        {
+          art = mix(art, TileArtNear(artUv), close);
+          vec3 at = (T * (artUv.x - tileUv.x) + B * (artUv.y - tileUv.y)) * 1.25 + vWorld;
+          float grain = SceneFogNoise(at * 150.0) * 0.6 + SceneFogNoise(at * 390.0) * 0.4 - 0.5;
+#if defined(REG2_TILE_SPEC)
+          grain *= texture(uTileSpec, artUv).a;
+#endif
+          art *= 1.0 + grain * 0.26 * close;
+        }
+        nt.xy *= uBumpStrength * fade * mix(1.0, underfoot, 0.6);
         vec3 pn = normalize(geoN * max(nt.z, 0.15) + T * nt.x + B * nt.y);
         if (dot(pn, geoN) < 0.25)
         {
@@ -158,7 +232,7 @@ void main()
 #if defined(REG2_TILE_SPEC)
   if (uWater < 0.5)
   {
-    vec4 specTex = texture(uTileSpec, TileTextureUv(vUv));
+    vec4 specTex = texture(uTileSpec, artUv);
     specTint = 0.012 + 0.050 * specTex.r;
     // Turn 859: the relief's own tilt narrows the gloss the tile can carry (bumpDev above) — specular anti-aliasing.
     // A bumpy tile's per-pixel normals turned a shininess-96 lobe into sub-pixel glints that sparkled and flickered
@@ -175,7 +249,7 @@ void main()
     // A tile carries its own shading: dark along a kerb, under a sill, at the foot of a wall. Occlusion, relief and the
     // sun do that now, so where the tile's broad light falls under its own mean it is lifted part of the way back. What
     // is small (the mortar, a crack, a marking) is not broad and stays; nothing is darkened.
-    float broad = dot(textureLod(uTile, TileTextureUv(vUv), 3.0).rgb, kLuma);
+    float broad = dot(textureLod(uTile, artUv, 3.0).rgb, kLuma);
     float mean = dot(textureLod(uTile, vec2(0.5), 8.0).rgb, kLuma);
     art *= clamp(pow((mean + 0.04) / (broad + 0.04), REG2_UNPAINT), 1.0, 1.30);
 #if defined(REG2_TILE_SPEC)
@@ -187,9 +261,9 @@ void main()
       vec3 h = fract(cell * vec3(0.1031, 0.1030, 0.0973));
       h += dot(h, h.yzx + 33.33);
       float home = fract((h.x + h.y) * h.z);
-      float pane = (1.0 - texture(uTileSpec, TileTextureUv(vUv)).a) * step(home, 0.42) * uNight;
+      float pane = (1.0 - texture(uTileSpec, artUv).a) * step(home, 0.42) * uNight;
       vec3 room = mix(vec3(1.0, 0.70, 0.36), vec3(0.78, 0.86, 1.0), step(0.34, home)) * (0.34 + 0.4 * home);
-      paneGlow = max(room, texel.rgb * 1.3) * pane;
+      paneGlow = max(room, art * 1.3) * pane;
     }
 #endif
   }

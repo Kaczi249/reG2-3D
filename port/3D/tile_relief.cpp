@@ -1,5 +1,6 @@
 #include "tile_relief.hpp"
 #include "tile_panes.hpp"
+#include "tile_height.hpp"
 
 #include <algorithm>
 #include <array>
@@ -335,6 +336,57 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
             if (padSrc[static_cast<size_t>(i * kSides + kSideBottom)].mReplicate)
             {
                 padSrc[static_cast<size_t>(i * kSides + kSideBottom)] = {i, kSideTop, false, false};
+            }
+        }
+    }
+
+    // Turn 1006: the height is the picture's structure, not its luminance (tile_height.hpp), read with the neighbours'
+    // texels around the tile. From here on `lum` and the sides' profiles are heights either way.
+    if (config.mShape)
+    {
+        const auto pixelLuma = [](unsigned int pixel) -> float {
+            return (0.299f * static_cast<float>(pixel & 0xFFu) + 0.587f * static_cast<float>((pixel >> 8) & 0xFFu) +
+                    0.114f * static_cast<float>((pixel >> 16) & 0xFFu)) / 255.0f;
+        };
+        std::vector<float> padded(static_cast<size_t>(kPadSize) * kPadSize);
+        std::vector<unsigned char> panes;
+        for (int i = 0; i < tileCount; i++)
+        {
+            if (!reliefValid[static_cast<size_t>(i)])
+            {
+                continue;
+            }
+            for (int y = 0; y < kPadSize; y++)
+            {
+                for (int x = 0; x < kPadSize; x++)
+                {
+                    // A corner of the border repeats the side's own end.
+                    const int tx = x - kPadPx, ty = y - kPadPx;
+                    const int cx = tx < 0 ? 0 : (tx >= kSize ? kSize - 1 : tx), cy = ty < 0 ? 0 : (ty >= kSize ? kSize - 1 : ty);
+                    unsigned int pixel = tiles[static_cast<size_t>(i)].mPixels[cy * kSize + cx];
+                    const int side = tx < 0 ? kSideLeft : (tx >= kSize ? kSideRight : (ty < 0 ? kSideTop : (ty >= kSize ? kSideBottom : -1)));
+                    if (side >= 0)
+                    {
+                        const PadSource& src = padSrc[static_cast<size_t>(i * kSides + side)];
+                        const bool upright = side == kSideLeft || side == kSideRight;
+                        const int out = upright ? (tx < 0 ? -tx - 1 : tx - kSize) : (ty < 0 ? -ty - 1 : ty - kSize);
+                        pixel = SourcePixel(tiles[static_cast<size_t>(src.mTile)], src.mSide, src.mReverse, upright ? cy : cx,
+                                            src.mReplicate ? 0 : out);
+                    }
+                    padded[static_cast<size_t>(y) * kPadSize + x] = pixelLuma(pixel);
+                }
+            }
+            PortTilePanes::Find(tiles[static_cast<size_t>(i)].mPixels, &panes);
+            std::vector<float>& height = lum[static_cast<size_t>(i)];
+            PortTileHeight::Shape(padded, panes, &height);
+            for (int side = 0; side < kSides; side++)
+            {
+                for (int t = 0; t < kSize; t++)
+                {
+                    int x = 0, y = 0;
+                    SidePixel(side, t, &x, &y);
+                    sides[static_cast<size_t>(i) * kSides + side].mLum[t] = height[static_cast<size_t>(y) * kSize + x];
+                }
             }
         }
     }
