@@ -272,10 +272,12 @@ log). The numbering is the original one: other entries refer to these numbers.
     (`/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/referencje/gemini/`, 44 068 tri, 4.8 m, subsurf, inset windows with
     a recessed seal, separate fender solids with Boolean arches). Plan, technique map, materials, the diff against
     `build_car.py` and the per-car checklist: [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md).
-    State: 051 Taxi Xpress (`narzedzia/build_taxi.py`), 070 Z-Type (`narzedzia/build_ztype.py`, in progress); the
-    other 81 to do — first one template per body type (001 Wellard saloon, 035 Benson coupe, 068 Van, 007 Box
-    Truck, then a bus/train/tank), then the variants. These are **hero/render** assets only (metres, `TX_*`
-    materials) — the in-game models stay `build_car.py` + `car_NNN.glb`.
+    State: 051 Taxi Xpress — the Gemini script now in the repo (`tools/models/hero/taxi_xpress.py`) and exported to
+    the viewer (`assets/models/hero/car_051_hero.glb`, Hero group, 43 748 tris, t969, via `export_hero.py`);
+    070 Z-Type (`narzedzia/build_ztype.py`, in progress); the other 81 to do — first one template per body type
+    (001 Wellard saloon, 035 Benson coupe, 068 Van, 007 Box Truck, then a bus/train/tank), then the variants.
+    These are **hero/render** assets only (metres, `TX_*` materials) — the in-game models stay `build_car.py` +
+    `car_NNN.glb`.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
