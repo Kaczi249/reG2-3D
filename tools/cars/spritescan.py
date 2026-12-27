@@ -957,6 +957,12 @@ class SpriteParts:
             return None
         # The roof: the longest bright run, inside the body rather than at one end.
         # The body's own paint: the chromaticity of the bright rows.
+        # Turn 981 (review 2, D1-5.1) proposed taking the paint's chromaticity from the palette's paint model and
+        # the brightness reference from the paint rows only. Measured and reverted: the palette model moved the
+        # detected screen on the taxis off the art's band onto the roof sign (Taxi Xpress 42..46 -> 75..80, Taxi
+        # 32..35 -> 63..67), the hot-dog dummies (28..35 -> 59..62) and Wreck 0 (94..98 -> 72..78), and the paint
+        # rows' 88th percentile lost the screens whose roof is lit brighter than their bonnet (Jefferson 55..67 ->
+        # 64..66) — 32 windscreens and 43 rear windows changed across the fleet, several for the worse.
         paint_rows = np.zeros(self.height, bool)
         paint_rows[y0:y1 + 1] = S[y0:y1 + 1] >= 0.75 * ref
         paint_rows &= np.isfinite(C[:, 0])
@@ -992,14 +998,19 @@ class SpriteParts:
             if canopy[0] - y0 < 0.08 * n or y1 - canopy[1] < 0.08 * n:
                 return None
             span = canopy[1] - canopy[0]
-            return {"roof": (int(canopy[0] + 0.25 * span), int(canopy[1] - 0.25 * span)),
-                    "windscreen": (int(canopy[0]), int(canopy[0] + 0.25 * span)),
-                    "rear_window": (int(canopy[1] - 0.25 * span), int(canopy[1])),
+            # Disjoint bands (review 2, S3): the screen ends the row before the roof starts, the roof ends the
+            # row before the rear screen starts — the old ranges shared their boundary rows.
+            ws_end = int(canopy[0] + 0.25 * span)
+            rw_start = int(canopy[1] - 0.25 * span)
+            return {"roof": (ws_end + 1, max(ws_end + 1, rw_start - 1)),
+                    "windscreen": (int(canopy[0]), ws_end),
+                    "rear_window": (rw_start, int(canopy[1])),
                     "canopy": True}
         peak = float(np.nanmax(distance[y0:y1 + 1])) if np.isfinite(distance[y0:y1 + 1]).any() else 0.0
         if peak < 0.12:
             return {"roof": (int(roof[0]), int(roof[1])), "windscreen": None, "rear_window": None, "canopy": False}
-        candidate = np.isfinite(distance) & (distance > max(0.16, 0.55 * peak)) & np.isfinite(S) & (S < 0.90 * ref)
+        candidate = np.isfinite(distance) & (distance > max(0.16, 0.55 * peak)) & np.isfinite(S) & \
+            (S < 0.90 * ref)
         runs = [(a, b) for a, b in row_runs(candidate, y0, y1) if b - a + 1 >= max(2, int(0.012 * n))]
         # A highlight down the middle of a windscreen can split its band in two: join runs one row apart.
         joined = []
@@ -1097,6 +1108,22 @@ class SpriteParts:
                 "rear_window": (int(rear[0]), int(rear[1])) if rear else None,
                 "canopy": False}
 
+    def _waist_cabin_start(self, y0, front_door):
+        """Where the body starts to narrow into its waist ahead of the front doorway (review 2, S3): the last row
+        before the door where the silhouette is at least 1.5 px narrower than the row before it (the Wellard row
+        47); the door edge less 6 % of the body when the art draws no waist."""
+        start = None
+        prev = None
+        for y in range(y0, int(front_door) + 1):
+            xs = np.nonzero(self.mask[y])[0]
+            width = float(xs.max() - xs.min() + 1) if len(xs) else 0.0
+            if prev is not None and width <= prev - 1.5:
+                start = y
+            prev = width
+        if start is None:
+            return front_door - 0.06 * max(1, self.height - 1 - y0)
+        return float(start)
+
     def _reconcile_cabin(self, measured, table_rows, y0, y1):
         """Joins the art's bands with the game's own car table: the table knows where the side windows sit along the
         body (they are the offsets the game itself smashes a window at), the art knows what the glass looks like.
@@ -1105,11 +1132,25 @@ class SpriteParts:
         the table says where the cabin is and the art only refines the screens at its two ends."""
         if table_rows is None:
             return measured
+        # Turn 981 (review 2, S3): the table's window offsets are where the game smashes a side window, not a
+        # cabin — a wagon, a trailer or a tank has none to place (only a locomotive's or a coach's cab screen),
+        # a lorry's cab ends with its door, and a table entry that puts the windscreen behind the front doorway
+        # (the Wellard's front_window -8) or in the rear half of the car is a broken number.
+        if self.kind in ("train", "trailer", "tank") and \
+                not (self.kind == "train" and self.style in ("loco", "coach")):
+            return measured if (measured and measured.get("roof")) else None
         if measured is None:
             measured = {"roof": None, "windscreen": None, "rear_window": None, "canopy": False}
         t0, t1 = table_rows
-        span = float(t1 - t0)
         length = float(max(1, y1 - y0))
+        art_rows = float(max(1, y1 - y0 + 1))
+        if self.kind in ("truck", "tow", "pickup") and self.door_rows:
+            t1 = min(t1, int(round(max(self.door_rows) + 0.04 * art_rows)))
+        if self.kind in ("car", "sports", "compact", "limo") and self.door_rows and t0 > 0:
+            front_door = float(min(self.door_rows))
+            if t0 > front_door + 0.02 * art_rows or t0 > 0.52 * art_rows:
+                t0 = int(round(self._waist_cabin_start(y0, front_door)))
+        span = float(t1 - t0)
         if span < 0.12 * length:
             return measured
         if measured.get("canopy") and measured.get("roof"):
@@ -1140,18 +1181,29 @@ class SpriteParts:
             ws_measured = bool(ws and ws[0] - tol <= t0 <= ws[1] + tol)
             rw_measured = bool(rw and rw[0] - tol <= t1 <= rw[1] + tol)
         windscreen = ws if ws_measured else (int(t0), int(t0 + depth))
-        rear_window = rw if rw_measured else (int(t1 - depth), int(t1))
+        # A van's, a bus's or an APC's rear zone is the end of the roof, not a slanted sedan screen (S3): only a
+        # measured rear window is kept for them.
+        van_like = self.kind in ("van", "bus", "apc")
+        if rw_measured:
+            rear_window = rw
+        elif van_like:
+            rear_window = None
+        else:
+            rear_window = (int(t1 - depth), int(t1))
         roof_lo = windscreen[1] + 1
-        roof_hi = rear_window[0] - 1
+        roof_hi = rear_window[0] - 1 if rear_window else int(t1)
         if roof_hi - roof_lo + 1 < 0.35 * span:
             roof_lo = int(t0 + 0.08 * span)
             roof_hi = int(t1 - 0.09 * span)
             windscreen = (int(t0), roof_lo - 1)
-            rear_window = (roof_hi + 1, int(t1))
-            ws_measured = rw_measured = False
+            rear_window = None if van_like else (roof_hi + 1, int(t1))
+            ws_measured = False
+            rw_measured = bool(rear_window is None)
+        synth = ([] if ws_measured else ["windscreen"]) + ([] if rw_measured else ["rear_window"])
+        if rear_window is None:
+            synth = [key for key in synth if key != "rear_window"]
         return {"roof": (roof_lo, roof_hi), "windscreen": windscreen, "rear_window": rear_window,
-                "canopy": False, "synthetic": ([] if ws_measured else ["windscreen"]) +
-                ([] if rw_measured else ["rear_window"])}
+                "canopy": False, "synthetic": synth}
 
     def _band_from_profile(self, band):
         """The cabin rows read off the sprite's own centre-line brightness where the game's car table put the band
@@ -1508,6 +1560,19 @@ class SpriteParts:
         height = box_blur(np.where(self.mask, height, 0.0).astype(np.float32), 2)
         self.height_field = np.nan_to_num(np.maximum(height, 0.42), nan=0.42)
         self.peak_height = float(self.height_field.max())
+    def roof_livery(self):
+        """True when the roof carries a painted emblem or livery instead of one flat colour of paint (review 2,
+        D1-2.1): at least 12 % of the roof band's pixels stand a clear chromaticity distance (> 0.10) off the body
+        paint — the GT-A1's white roundel, the taxi's checker, the hot-dog vans' bun, the Furore's stripe. The
+        builder maps such a roof with the plan uv (the sprite's own top-down art) instead of sampling one flat
+        colour from the middle of the band, which sampled the emblem's own colour and erased it. The plain lit
+        roof of most sprites (a brighter shade of the same paint) stays below it."""
+        roof = self.roof_mask & self.mask
+        area = int(roof.sum())
+        if area < 8:
+            return False
+        return bool(int((self.palette.chroma_dist[roof] > 0.10).sum()) > 0.12 * area)
+
     def relief_rows(self, stations=25, shares=(0.0, 0.25, 0.5, 0.75, 1.0), radius=4):
         """The art's own shading as a grid the builder can lift the lid by (plan P1): `stations` rows along the body
         (the rows `station_half_widths_px` samples, so the builder's own stations line up with it) by `shares` of
@@ -1521,8 +1586,15 @@ class SpriteParts:
         to 0 at the silhouette's edge (the flank has to stay even) and averaged left/right so the grid carries no
         cut-out sidewall shadow."""
         lum = luminance(self.rgb)
-        residual = lum - box_blur(lum, radius)
-        paint = lum[self.paint_mask]
+        # Turn 981 (review 2, S6): the blur runs over paint pixels only. The old box blur crossed the sharp edges
+        # of a roof against its black windscreen or of a livery stripe against the paint and printed a halo
+        # (+0.79 before a screen, -0.81 on it), which the lid then lifted as a step. Painted decals (emblems, the
+        # Z-Type's yellow Z, a checker band, a livery) are not sheet-metal relief either: they stay at 0.
+        clean = self.palette.paint & ~self.glass_mask & ~self.tyre_mask & ~self.lamp_mask
+        if int(clean.sum()) < 32:
+            clean = self.paint_mask & self.mask
+        residual = lum - spriteanalysis._masked_blur(lum, clean, radius)
+        paint = lum[clean]
         if len(paint):
             median = float(np.median(paint))
             high = float(np.percentile(paint, 92))
@@ -1530,12 +1602,15 @@ class SpriteParts:
         else:
             span = 0.12
         detail = np.clip(residual / span, -1.0, 1.0)
+        detail = np.where(clean, detail, 0.0)
         detail = detail * np.clip(distance_inside(self.mask) / 3.0, 0.0, 1.0)
-        detail = box_blur(np.where(self.mask, detail, 0.0).astype(np.float32), 1)
+        detail = spriteanalysis._masked_blur(detail, clean, 1)
         rows = []
         for i in range(stations):
             r = int(round(i * (self.height - 1) / float(max(1, stations - 1))))
-            cols = np.nonzero(self.mask[r] & ~self.tyre_mask[r])[0]
+            # The full silhouette's row, tyres included: subtracting the tyre mask put share 1.0 in the body's
+            # inside on the axle rows (where the edge taper is 0), and the lid rose over the rear axle (S6).
+            cols = np.nonzero(self.mask[r])[0]
             if len(cols) < 4:
                 rows.append([0.0] * len(shares))
                 continue
@@ -1865,9 +1940,14 @@ def sections(parts):
         if windscreen:
             bands["windscreen"] = tuple(windscreen)
         bands["roof"] = tuple(roof)
+        # The tail keeps at least a couple of rows (review 2, S3): a synthetic rear window that ran to the last
+        # row left the tail band reversed (Box Truck [216, 215], Land Roamers, Wreck 6).
+        min_tail = max(2, int(0.02 * length))
         if rear:
+            rear = (rear[0], max(rear[0], min(rear[1], y_last - min_tail)))
             bands["rear_window"] = tuple(rear)
         after = rear[1] if rear else roof[1]
+        after = min(after, y_last - min_tail)
         bands["tail"] = (after + 1, y_last)
     else:
         # Nothing measured along the centre line (a bus, a train, a tank): the body is one section, not a guess.
@@ -2304,7 +2384,9 @@ def measure_door_detail(base, frames, table_side):
     if base is None or any(frame is None or frame.shape != base.shape for frame in frames):
         return None
     height, width = base.shape[:2]
-    body = base[:, :, 3] > 0
+    # The silhouette at the same threshold the atlas box is cropped with: `> 0` counted the drop shadow
+    # under the car as body, which shifted the body rows and the doorway's z0/z1 against art_rect (S7).
+    body = base[:, :, 3] >= atlas.ALPHA_SOLID
     body_rows = np.where(body.any(axis=1))[0]
     if not len(body_rows):
         return None

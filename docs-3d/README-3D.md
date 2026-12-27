@@ -4863,6 +4863,23 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   every widest row and kept 0.6 px too much at a waist: the Z-Type's doors read 28 against 28.6). Fleet plan IoU
   mean **0.9735 → 0.9757** (Romero 0.9548 → 0.9823, Bulwark 0.9645 → 0.9836, Eddy 0.9780 → 0.9961, Dementia
   Limousine 0.9530 → 0.9712).
+- **the two audit documents' rules that survived the gate (turn 983).** Measurement (`tools/cars`): `row_half()`
+  takes the single adjacent pixel of a row with a **shadow floor 0.25** instead of summing three alpha columns
+  (`edge_cov(a) = max(0, (a − 0.25)/0.25)`); the canopy anatomy (`spritescan.py`) is **disjoint** and
+  **kind-aware** — the windscreen / roof / rear-window bands split at 25 % of the canopy span, `_reconcile_cabin`
+  leaves train/trailer/tank measured-only, gives no synthetic rear window to a van/bus/apc, clamps a truck's cabin
+  band at `max(door_rows) + 0.04·art_rows` and a passenger car's `t0` through `_waist_cabin_start()`, and
+  `sections()` keeps `max(2, 0.02·length)` tail rows; `relief_rows` blurs only clean paint
+  (`spriteanalysis._masked_blur`, no glass/tyre/lamp) and its detail grid is zeroed outside it; `art_rect` and
+  `measure_door_detail` use the `ALPHA_SOLID` (128) threshold; `parts.roof_livery()` (roof pixels with
+  `chroma_dist > 0.10` over 12 %) goes into the spec's new `glass.roof_livery` and keeps those roofs (24 cars, plus
+  70/19) on the plan art in `bake_plan_uv`. Builder (`build_car.py`): `CABIN_LID_RELIEF = 0.0025` caps the lid
+  lift (`lid_relief_sampler(..., limit=)`, three-box roof through `cabin_relief_at`); `add_glass_panel(bevel_cols=)`
+  leaves the inner column of a split screen square; the B-pillar window gap is `max(length·0.004, 0.005)` with
+  `door_window_frame()`'s `max(0.006, length·0.006)` margin (`panel_window_ok(margin_rear=)`); the arch-clipped
+  pieces drop sub-0.8 mm vertices and fan through `_fan_triangles()` in `loft`/`loft_dome`; `front_arch`/`rear_arch`
+  are split (`pontoon_body` reads the front arch only); `build_car_inscene.py` execs the module with
+  `REG2_IN_SCENE: True` instead of rewriting its source text.
 - **the hull through the rows (turn 737).** `DENSE_OUTLINE` makes the whole station array the row profile for the
   wreck and box bodies (`style == "wreck"` and the van, bus, apc, train, truck, tow and pickup kinds): the hull
   lofts through the art's own rows, the three end trims are skipped (the rows already carry the tip) and `dense_z`

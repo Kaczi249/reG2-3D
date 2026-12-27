@@ -61,14 +61,13 @@ def build(spec_path, collection="Cars"):
     try:
         sys.argv = ["blender", "--", spec_path, out]
         text = open(builder, "r", encoding="utf-8").read()
-        # build_car.py starts by wiping the session and ends by exporting: in the open scene neither happens -
-        # keep the file, and the export is stubbed to a marker file so the generator's own export check passes
-        text = text.replace("bpy.ops.wm.read_factory_settings(use_empty=True)", "pass  # in-scene build keeps the open scene")
-        text = text.replace("bpy.ops.object.select_all(action='SELECT')", "pass  # export skipped in-scene")
-        text = text.replace("bpy.ops.export_scene.gltf(", "_skip_export(")
+        # build_car.py itself keeps the open scene and stubs its export when it sees REG2_IN_SCENE in its globals
+        # (review 2, D1-5.2): no text is rewritten here, so reformatting the generator can never make this wrapper
+        # wipe the scene the user has open.
         source = compile(text, builder, "exec")
         headless = bpy.app.background
-        exec(source, {"__name__": "__build_car_inscene__", "__file__": builder, "_skip_export": _skip_export})
+        exec(source, {"__name__": "__build_car_inscene__", "__file__": builder, "REG2_IN_SCENE": True,
+                      "_skip_export": _skip_export})
     finally:
         sys.argv = saved_argv
         if os.path.exists(out):

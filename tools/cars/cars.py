@@ -63,8 +63,15 @@ def row_half(mask_row, alpha_row, width_px, cell_x):
     x0, x1 = xs[0], xs[-1]
     if alpha_row is None:
         return (x1 - x0 + 1) * 0.5 * cell_x
-    cov_l = float(sum(alpha_row[x] for x in range(max(0, x0 - 3), x0)))
-    cov_r = float(sum(alpha_row[x] for x in range(x1 + 1, min(width_px, x1 + 4))))
+    # Turn 981: the sprite's drop shadow is a soft alpha ramp outside the silhouette (alpha < 0.25 is shadow, not
+    # paint). The old sum over three columns either side counted that ramp as if it were antialiasing and made a
+    # row's width jump whenever the silhouette stepped a pixel or two (the shadow halo 1-3 px wide). Only the one
+    # column directly beside the solid edge is read, and the shadow floor is taken off its coverage.
+    def edge_cov(a):
+        return max(0.0, (float(a) - 0.25) / 0.25) if a > 0.25 else 0.0
+
+    cov_l = edge_cov(alpha_row[x0 - 1]) if x0 > 0 else 0.0
+    cov_r = edge_cov(alpha_row[x1 + 1]) if x1 + 1 < width_px else 0.0
     return (x1 + 1 + cov_r - (x0 - cov_l)) * 0.5 * cell_x
 
 
@@ -145,10 +152,13 @@ def shared_cabin_bands(table, sprites):
         except Exception:
             continue
         cabin = parts.cabin
-        if not cabin or not cabin.get("roof") or not cabin.get("windscreen") or not cabin.get("rear_window"):
+        if not cabin or not cabin.get("roof") or not cabin.get("windscreen"):
             continue
         band = {"roof": tuple(cabin["roof"]), "windscreen": tuple(cabin["windscreen"]),
-                "rear_window": tuple(cabin["rear_window"]), "canopy": bool(cabin.get("canopy")),
+                # A van has no sedan rear screen (spritescan._reconcile_cabin, review 2, S3): its shared band
+                # carries no rear window either, and the scaled dummies on the same sprite take the same None.
+                "rear_window": tuple(cabin["rear_window"]) if cabin.get("rear_window") else None,
+                "canopy": bool(cabin.get("canopy")),
                 "synthetic": list(cabin.get("synthetic") or [])}
         for number in cars:
             if number != reference:
@@ -242,7 +252,11 @@ def main():
                                        cabin_rows=shared_bands.get(number))
         # The sprite's own canvas and the rectangle its art sits in: the plan uv maps the model's top surfaces
         # to those pixels, and the renderer binds the sprite itself as the texture there.
-        art_rect = sprite.split()[3].getbbox() or (0, 0, sprite.width, sprite.height)
+        # The same ALPHA_SOLID threshold the atlas box is cropped with (atlas.art_box): the raw alpha bbox included
+        # the sprite's drop shadow on the widest rows, so art_rect and the art the builder reads were not the
+        # same rectangle (review 2, S7).
+        _art_alpha = sprite.split()[3].point(lambda v: 255 if v >= atlas.ALPHA_SOLID else 0)
+        art_rect = _art_alpha.getbbox() or (0, 0, sprite.width, sprite.height)
         name, kind, style = vehicle_types.vehicle(number)
         cabin = parts.cabin
         # A split windscreen: the measured pillar between the panes, unless `vehicle_types.split_screen` knows
@@ -334,6 +348,9 @@ def main():
                 # a van's back is a door, and a synthesized rear window must not put glass on it.
                 "windscreen_measured": bool(cabin) and "windscreen" not in (cabin.get("synthetic") or []),
                 "rear_window_measured": bool(cabin) and "rear_window" not in (cabin.get("synthetic") or []),
+                # The roof carries a painted emblem / livery (spritescan.SpriteParts.roof_livery): the builder
+                # maps such a roof with the plan uv (the art) instead of one flat colour sampled from its middle.
+                "roof_livery": parts.roof_livery(),
             },
             # Where the sprite paints an emergency light bar on the roof (spritescan.SpriteParts.roof_beacon): the
             # Cop Car's and the SWAT Van's red/blue band, as a share of the roof's length from its front. None

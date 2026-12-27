@@ -355,6 +355,17 @@ Cost +94 tris a bar (t874).
   the paint — `--intersect` 58 → thousands of pairs (car_000 363, 004 677, 023 836).
 - **raising the screen's lower rows (`floor`)** in `add_screen_glass_panel` (t833): 28/43/76/68/24 pairs on
   031/039/042/070/082.
+- **the paint colour of `_measured_windows` taken from the roof emblem** (t983, the Gemini audit's D1-5.1): the
+  windscreens moved onto the roof signs on the Taxis, the hot-dog dummies and Wreck 0 and the Jefferson lost its
+  screen — 32 windscreens and 43 rear windows changed. The roof-livery read that *was* adopted is the narrower
+  `glass.roof_livery` (roof pixels with `chroma_dist > 0.10` over 12 %, 24 cars; the plain "non-paint > 12 %" gave
+  57/83 and was rejected).
+- **S2 of the second audit** (t983): the `find_lamps` centre-axis and rear-8 % rejection, the DETAIL corner
+  exclusion in `carparts.py`, the `add_measured_details` twin-pick (larger area) / grille / overlap / deck-half
+  changes — `car_chrome/car_lamp` and chrome/paint crossings on 005/017/083 and overlaps on 000/001/018/040.
+- **S7 wheel pair consensus and the median wheel radius/tyre width** (t983): paint/trim crossings on 077.
+- **S8 the `windscreen_bow` rewrite** (t983: centre column plus four outer columns, sign fix): glass/paint crossings
+  on 046.
 
 The full measurements of every rejected experiment are in [CARS-PLAN.md](../CARS-PLAN.md) (search the turn numbers
 listed in [12-glossary-and-history.md](12-glossary-and-history.md)).
@@ -371,3 +382,28 @@ listed in [12-glossary-and-history.md](12-glossary-and-history.md)).
   across the roof) is safe, `roof_arc` stays 0.10.
 - Every such change costs triangles: +41 % on the 18 cars. Check `--insides` (see-through cells) before accepting:
   higher arcs move the first non-door hit and may expose the doorway.
+
+## 15. The t983 audit rules that were adopted (do not re-litigate; they are in the code)
+
+- **S5 `row_half()` shadow floor**: one adjacent pixel, `edge_cov(a) = max(0, (a − 0.25)/0.25)`; fleet plan
+  0.9575 → 0.9584.
+- **S3 disjoint, kind-aware canopy anatomy** (`spritescan.py`): 25 % split at the canopy ends; `_reconcile_cabin`
+  measured-only for train/trailer/tank, no synthetic rear window for van/bus/apc, truck/tow/pickup cabin band
+  clamped at `max(door_rows) + 0.04·art_rows`, passenger `t0` via `_waist_cabin_start()`; `sections()` keeps
+  `max(2, 0.02·length)` tail rows. The Fire Truck: roof 43..219 → 34..68.
+- **S6 masked relief**: `relief_rows` blurs clean paint only (`spriteanalysis._masked_blur`), the detail grid is
+  zeroed outside it and `cols` come from the full mask; the builder caps the lid lift at `CABIN_LID_RELIEF = 0.0025`.
+- **S7 art box**: `art_rect` and `measure_door_detail` use `ALPHA_SOLID` (128).
+- **D1-4 sub-0.8 mm clipped vertices dropped and `_fan_triangles()`** in `loft`/`loft_dome`: slivers 21 321 →
+  20 745.
+- **D1-3.2/D1-3.3**: split screens keep their inner glass column square (`bevel_cols=`); the B-pillar gap is
+  `max(length·0.004, 0.005)` and its frame margin `max(0.006, length·0.006)` (`door_window_frame`).
+- **D1-5.2**: `build_car_inscene.py` execs the module with `REG2_IN_SCENE: True` instead of rewriting its source.
+- **S4 `front_arch`/`rear_arch` split**: `pontoon_body` reads the front arch only; `_hood_narrow` from
+  `hood_shape` + cowl.
+- The Fire Truck's own rules (t983): no boot ornaments on `style == "fire"`, the chrome rear step clamped under the
+  measured tail lamp, 1.2 mm stand-off on the fire lockers' flank read (its cargo's first loft quad chords across
+  the outline's one-row step).
+
+What of the two audits was **not** attempted is listed in [05-car-state-and-open-items.md](05-car-state-and-open-items.md)
+§3 and in the t983 turn.

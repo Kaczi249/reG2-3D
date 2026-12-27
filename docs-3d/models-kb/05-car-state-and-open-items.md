@@ -56,16 +56,16 @@ The gate command, the `--where` diagnostics and the per-failure trees are in
 | metric | value |
 | --- | --- |
 | models / specs | 83 / 83 (77 unique sprites) |
-| `carcheck.py` | **83 cars, 0 flagged** — plan mean **0.9574**, min 0.9048 (SWAT Van 52), max 0.9887 (Eddy 14) |
+| `carcheck.py` | **83 cars, 0 flagged** — plan mean **0.9584** (t983; 0.9575 at t980, 0.9574 at t909), min 0.904 (SWAT Van 52), max 0.989 (Eddy 14) |
 | `audit_car_models.py` overhangs | **0/83** |
 | `--doors` | clean (since t904 the panel carries its window frame, so the check compares the pane with the panel's own top/bottom line) |
-| `--insides` | **0.9930 trim** average over 165 doors (the doorway is the panel's own outline since t933), **18** cells body paint, **30** see-through, **129/165** doors backed by trim over 0.95 (t956; 0.9911 / 18 / 43 / 127 at t951) |
+| `--insides` | **0.994 trim** average over 165 doors, **14** cells body paint, **28** see-through, **131/165** doors backed by trim over 0.95 (t983; 0.9930 / 18 / 30 / 129 at t956) |
 | `--intersect` | **0 pairs** |
 | `--overlaps` | **0** (t930 closed the last 4 on the wrecks 072-074; 7 at t927 with 026 3, 4 at t909) |
-| `--slivers` | **21 321** (t975, after the 011/027/041/069/086 glass-rows rebuild; 21 315 at t972, 17 665 at t967, 18 717 at t961) |
+| `--slivers` | **20 745** (t983, after the clipped-piece fans; 21 321 at t975/t980) |
 | `--doubles` | **0** |
 | `test_build_car.py` | **40 ok** + the one expected `mesh: non-manifold edges N` (12 on 001 and 013, 20 on 033, 32 on 006) |
-| fleet triangles / vertices | **596 814** triangles (t975, after the 011/027/041/069/086 glass-rows rebuild; 596 908 at t972 with the pontoon family +46 974; 549 934 at t967, 546 334 at t963) |
+| fleet triangles / vertices | **678 915** triangles (t983; 674 294 at t980 with the wheels v2, 596 814 at t975) |
 | windscreen plan band | measured for synthetic (table-placed) bands too when the band's glass share ≥ 0.18 (t889): 11 cars |
 | models in the sprite footprint (`fit_sprite_bounds`) | **0/83** outside (t818) |
 | smoothing | `weld_body` + `set_sharp_from_angle(40°)` (t815) + `unify_paint_normals` (t833) |
@@ -134,6 +134,13 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
 9. **R8** — `nose_warp_z` (fenders set back in z) — `loft(warp_z=…)` must stop disabling the arch cuts first.
 10. Outside the car thread (other sessions): item 41 (Vulkan-only `shot`), 38 (particles), 35, 36, 40, 31 a/d, 11
     (ped skeleton bones), 15, 18, 22.
+11. **The two Gemini audits of t983 — what stayed open** (the adopted rules are in
+    [04](04-car-rules-and-pitfalls.md) §15, the rejected ones in §14): the loft's `y_bottom` raise before the arch
+    cut (D1-1.1), the DENSE_OUTLINE envelope (D1-1.2) and a PCHIP profile (D1-1.3), the pontoon fenders/skirts, the
+    V-waterfall grille, bullet headlamps, the fastback tail height (D1-2.2–2.5), the V windscreen (D1-3.1), the
+    glass offset 2.2 mm + trim ring (D1-3.4), the welded grid for the faceted details and loft cap quad strips
+    (D1-4 remainder, the 17 glass shares are a measured rule), the livery multi-remap (S1), `MAX_SCREEN_SLOPE` (S9)
+    and the Z-Type checks (S10).
 
 ## 4. Do not touch without a new measurement
 
@@ -146,6 +153,8 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
 - bumper end shrinking depth (t874);
 - rotating the `roof` uv role onto the bonnet of medicar/police (t831);
 - the `DENSE_OUTLINE` kinds list without re-running `--intersect` and `--overlaps` on the affected cars.
+- the audit's S2 lamp/detail rules, the S7 wheel pair consensus and the S8 `windscreen_bow` rewrite (all measured
+  and reverted in t983, see [04](04-car-rules-and-pitfalls.md) §14).
 
 ## 5. The definition of done for a car turn
 

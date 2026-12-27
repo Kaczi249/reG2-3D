@@ -358,29 +358,36 @@ def anatomy(parts):
     if not ys:
         return None
     first, last = ys[0], ys[-1]
-    length = float(max(1, last - first))
+    # Turn 981 (review 2, S3): the fractions divide by the row count (art_rows), not by last - first, so the tail
+    # ends at exactly 1.0 instead of 1.0079..1.0115; and the tail keeps at least max(2, 2 %) rows.
+    art_rows = float(max(1, last - first + 1))
 
     def fraction(row):
-        return (row - first) / length
+        return (row - first) / art_rows
 
     roof = cabin.get("roof")
     if not roof:
         return {"sections": {"nose": (0.0, 1.0)}, "source": "none", "rows": (first, last), "row_bands": {}}
     windscreen = cabin.get("windscreen")
     rear = cabin.get("rear_window")
+    min_tail = max(2, int(0.02 * art_rows))
+    if rear:
+        rear = (rear[0], max(rear[0], min(rear[1], last - min_tail)))
+    after = rear[1] if rear else roof[1]
+    after = min(after, last - min_tail)
     bands = {
         "nose": (first, (windscreen[0] if windscreen else roof[0]) - 1),
         "windscreen": windscreen,
         "roof": roof,
         "rear_window": rear,
-        "tail": ((rear[1] if rear else roof[1]) + 1, last),
+        "tail": (after + 1, last),
     }
     sections = {}
     for name in SECTIONS:
         band = bands.get(name)
         if band is None:
             continue
-        sections[name] = (round(fraction(band[0]), 4), round((fraction(band[1]) + 1.0 / length), 4))
+        sections[name] = (round(fraction(band[0]), 4), round(fraction(band[1] + 1), 4))
     return {"sections": sections, "source": cabin.get("source", "?"), "rows": (first, last),
             "synthetic": list(cabin.get("synthetic") or []), "canopy": bool(cabin.get("canopy")),
             "row_bands": {k: list(v) for k, v in bands.items() if v}}

@@ -34,6 +34,8 @@ proposes a code patch, treat it as a proposal: the current code is what the gate
 | 8 | Optymalizacja geometrii pojazdów | 5 answers: 40s-50s geometry, BMesh audit, analyzer, ped/weapons/props, Cop Car screen | the R1–R10 list; most landed in t831–t884 |
 | 9 | Broń i pickupy | weapons in hand vs street pickups, per-weapon bugs, powerups, C++ hooks | largely implemented in t738–t832 |
 | 10 | Analiza skryptów GTA 2 | holistic car review, `pontoon_front_section`, Cop Car / Medicar | anatomy adopted in t831; several proposals still open (R1–R3, R8) |
+| 11 | the pasted "full architectural & geometric audit" (t983) | `build_car.py`, `spritescan.py`, `carparts.py`, `cars.py`, `spriteanalysis.py`, `vehicle_types.py` | defects D1-1.1…6 and optimisations §4: the glass bevels, the B-pillar margin, the clipped-piece fans, the roof livery and the in-scene wrapper landed; the loft/`fit`/pontoon/grille/lamp geometry items stayed open |
+| 12 | the pasted "10 systemic measurement rules" S1–S10 (t983) | the measurement scripts | S3 (anatomy), S5 (shadow floor), S6 (masked relief), S7 (`art_rect`/door detail at `ALPHA_SOLID`) and S4 (arch split) landed; S1, S9, S10 open; S2, S7-wheels and S8 measured and reverted |
 
 ## 1.pdf — "Ulepszenie grafiki auta"
 
@@ -241,3 +243,40 @@ alligator dome, catwalk below the bonnet, fender crest below the hood, bonnet ta
 - morph targets, a shared ped UV atlas, baked animation clips in the `.glb`, vectorised ped skinning;
 - the `body_features` measurement schema (only the `relief` grid and `wing_zone` were added);
 - the three-solid front (hood core + separate fenders) — replaced by `wing_top_section`.
+
+
+## 11–12 — the two pasted audits of turn 983
+
+**What they are.** Two Gemini answers the user pasted into the session on 27 Dec 2026 (no PDFs; the texts are in the
+session attachments):
+
+- **A — "full architectural & geometric audit"**: defects **D1-1.1–1.4** (the loft raises `y_bottom` before
+  `rounded_section`; DENSE_OUTLINE noise and `STRAIGHT_SIDE_MAX_LIFT`; RDP is C0, wants PCHIP; `fit_sprite_bounds`
+  crushing the ends), **D1-2.1–2.5** (the roof logo erased by the flat `PLAN_ROOF_STYLES` roof and the lid-relief
+  artefacts; the pontoon fender too low, cut too early, no skirt or well liner; the flat grille instead of a
+  V-waterfall and the dead `if fastback and not pontoon_body:` branch; headlamps at the corners instead of bullets;
+  the fastback tail too high), **D1-3.1–3.4** (V windscreen and centre pillar; the bevel of the split screen's inner
+  glass corners; the B-pillar's double margin and the quarter windows; the 2.2 mm glass offset and trim ring),
+  **D1-4** optimisations (glass shares 17 → 7 cosine, a micro-edge filter in `_clip_poly_to_arches`, a centroid fan,
+  the faceted details welded to a grid, loft cap quad strips, hidden interiors, `WHEEL_SIDES` → 16, door seams
+  5.5 → 1 mm), **D1-5.1** `_measured_windows`' paint colour from the roof emblem and **D1-5.2** the
+  `build_car_inscene.py` `str.replace` hack.
+- **B — "the 10 systemic measurement rules" S1–S10**: livery multi-remap (S1); corner reflections for details and
+  lamps (S2); anatomy intervals (`art_rows`, disjoint canopy, kind awareness, validated bands) (S3); the
+  `front_arch` vs `rear_arch` split (S4); the `row_half` shadow floor 0.25 (S5); `relief_rows` on a masked blur, the
+  detail grid on clean paint, `cols` from the full mask, a lid-relief cap (S6); the wheel pair consensus and
+  `ALPHA_SOLID` for the door detail (S7); the `windscreen_bow` sign fix (S8); `MAX_SCREEN_SLOPE` (S9); the Z-Type
+  checks (S10).
+
+**What became of them (t983).** Every rule was built, rebuilt over the fleet and gated. Adopted: S3, S4, S5, S6,
+S7 (`art_rect` + door detail), D1-2.1 (as the narrower `glass.roof_livery`), D1-3.2, D1-3.3, D1-4 (the micro-edge
+filter and `_fan_triangles`), D1-5.2. Measured and reverted: D1-5.1's palette paint reference, S2, the S7 wheel
+consensus, S8. Not attempted (open in [05](05-car-state-and-open-items.md) §3): D1-1.1–1.4, D1-2.2–2.5, D1-3.1,
+D1-3.4, the rest of D1-4, S1, S9, S10. The numbers for each decision are in the t983 turn of
+[STATUS-3D.md](../STATUS-3D.md) and in [04](04-car-rules-and-pitfalls.md) §14–§15.
+
+**Why the reverted ones failed (the standing lesson).** The audits reason from the code, not from the sprite: a
+rule that reads "the lamps should exclude the centre axis" or "the wheel size should be a median of the pair" is a
+guess about the artwork. On this fleet the guesses moved real geometry: the palette-based paint reference put
+windscreens on roof signs, the lamp exclusions balanced the chrome/lamp material borders onto the paint, the wheel
+consensus crossed the arch trim on 077, and the bow rewrite crossed the Stinger's glass. The gate decides.
