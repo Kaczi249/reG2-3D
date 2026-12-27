@@ -1666,3 +1666,20 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Plan only:** VR (`docs-3d/PLAN-VR.md`), no code yet.
 - **Checked:** the commit builds; 153 models load without a failure; the game starts and draws in OpenGL and Vulkan, both
   views. The models and clips were not looked over one by one here, and some of that work is still going on.
+
+## Turn 1009 — flat windows, finer joints, whole lit panes
+
+- **Area:** shaders, world, lighting
+- **MODERN lighting only**, OpenGL and Vulkan from one source; no game file is changed.
+- **Windows and doors lie flat** in the plane of their wall. The relief had read curtains, bars and the soft shadows
+  painted round every window as heights: wavy frames, swollen glass. `PortTileHeight::Masonry` now tells wall from window
+  by the picture's broad tone and unrest and lets only the wall have relief; the share is in B of the tile's normal map
+  (Z follows from X and Y). It works by tone, not by outline: a very dark ledge or a sign goes flat as well.
+- **Joints** are lines of up to four texels (eight), about 1.6 texels deep at the default parallax; a wall's face is
+  exactly in the wall's plane (it stood off it by the depth of the joints, which showed at every tile's edge at a slant).
+- **Glass** has no grain and takes a little of the sky where it is seen aslant.
+- **Lit panes at night** are whole upright rectangles, their bars left out, and only where the wall has a window: the
+  ragged lower edges and the small lights between windows are gone.
+- **Checked:** the same street-level pictures on all three maps before and after, both renderers, by day and by night,
+  the view from above, classic lighting against turn 1006, GPU time against turn 1006 (at most 0.2 ms more, as after
+  turn 1007). **Not checked:** Windows and Android builds, NVIDIA/Intel, shimmer in motion.

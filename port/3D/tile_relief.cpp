@@ -343,6 +343,7 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
 
     // Turn 1006: the height is the picture's structure, not its luminance (tile_height.hpp), read with the neighbours'
     // texels around the tile. From here on `lum` and the sides' profiles are heights either way.
+    std::vector<std::vector<float> > masonry(static_cast<size_t>(tileCount)); // tile_height.hpp, empty for the old heights
     if (config.mShape)
     {
         const auto pixelLuma = [](unsigned int pixel) -> float {
@@ -350,7 +351,6 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
                     0.114f * static_cast<float>((pixel >> 16) & 0xFFu)) / 255.0f;
         };
         std::vector<float> padded(static_cast<size_t>(kPadSize) * kPadSize);
-        std::vector<unsigned char> panes;
         for (int i = 0; i < tileCount; i++)
         {
             if (!reliefValid[static_cast<size_t>(i)])
@@ -377,9 +377,8 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
                     padded[static_cast<size_t>(y) * kPadSize + x] = pixelLuma(pixel);
                 }
             }
-            PortTilePanes::Find(tiles[static_cast<size_t>(i)].mPixels, &panes);
             std::vector<float>& height = lum[static_cast<size_t>(i)];
-            PortTileHeight::Shape(padded, panes, tiles[static_cast<size_t>(i)].mRoad, &height);
+            PortTileHeight::Shape(padded, tiles[static_cast<size_t>(i)].mRoad, &height, &masonry[static_cast<size_t>(i)]);
             for (int side = 0; side < kSides; side++)
             {
                 for (int t = 0; t < kSize; t++)
@@ -452,7 +451,11 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
             {
                 continue;
             }
-            const float offset = 0.5f - static_cast<float>(sum[static_cast<size_t>(root)] / count[static_cast<size_t>(root)]);
+            // Turn 1009: the shaped heights have the wall's face and the windows at 0 already. Centred on their mean, they
+            // stood off the real wall by the depth of the joints, and at a slant every tile's edge showed it.
+            const float offset = config.mShape ? 0.5f
+                                               : 0.5f - static_cast<float>(sum[static_cast<size_t>(root)] /
+                                                                           count[static_cast<size_t>(root)]);
             std::vector<float>& tileLum = lum[static_cast<size_t>(i)];
             for (size_t p = 0; p < tileLum.size(); p++)
             {
@@ -856,6 +859,7 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
             }
         }
         result.mNormal.assign(static_cast<size_t>(kPadSize) * kPadSize, FlatPixel());
+        const std::vector<float>& wall = masonry[static_cast<size_t>(i)];
         for (int y = 0; y < kPadSize; y++)
         {
             for (int x = 0; x < kPadSize; x++)
@@ -868,8 +872,11 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
                 const float ny = -(down - up) * slopeScale;
                 const float nz = 1.0f;
                 const float inv = 1.0f / sqrtf(nx * nx + ny * ny + nz * nz);
+                // Turn 1009: B is the share of wall, for the shader's grain and gloss; Z follows from X and Y.
+                const size_t wx = static_cast<size_t>(std::min(std::max(x - kPadPx, 0), kSize - 1));
+                const size_t wy = static_cast<size_t>(std::min(std::max(y - kPadPx, 0), kSize - 1));
                 result.mNormal[static_cast<size_t>(y) * kPadSize + x] =
-                    PackRgba(nx * inv * 0.5f + 0.5f, ny * inv * 0.5f + 0.5f, nz * inv * 0.5f + 0.5f,
+                    PackRgba(nx * inv * 0.5f + 0.5f, ny * inv * 0.5f + 0.5f, wall.empty() ? 1.0f : wall[wy * kSize + wx],
                              hp[static_cast<size_t>(y) * kPadSize + x]);
             }
         }
