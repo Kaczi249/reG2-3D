@@ -21,7 +21,7 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "../3D/frame3d.hpp"
 // reG2-3D (turn 631): the shared effect particle layer (PortParticles) - one quad list for both views.
-#include "effect_looks.hpp"
+#include "effect_looks.hpp" // reG2-3D (turn 1021)
 #include "particles.hpp"
 void port_ClearSmokeLights();
 #endif
@@ -392,7 +392,7 @@ void BuildPuffs(f64 now)  // reG2-3D
         q.mColour[1] = shade * (1.0f - 0.45f * warm);
         q.mColour[2] = shade * (1.0f - 0.75f * warm);
         q.mColour[3] = alpha;
-        q.mTexture = static_cast<u8>(PortParticles::kBillow + (p.mSeed & 3u));
+        q.mTexture = static_cast<u8>(PortParticles::kBillow + (p.mSeed & 3u)); // reG2-3D (turn 1021)
         q.mAdditive = false;
         q.mFlat = false;
         q.mNoDepth = false;
@@ -406,7 +406,7 @@ void BuildPuffs(f64 now)  // reG2-3D
             fire.mColour[0] = 1.0f;
             fire.mColour[1] = 0.52f + 0.30f * warm;
             fire.mColour[2] = 0.10f + 0.12f * warm;
-            fire.mColour[3] = fminf(1.0f, alpha * (0.20f + 0.40f * warm)); // the flames are BuildFlames' (turn 1021)
+            fire.mColour[3] = fminf(1.0f, alpha * (0.20f + 0.40f * warm)); // reG2-3D (turn 1021): the flames are BuildFlames'
             fire.mTexture = 1;
             fire.mAdditive = true;
             PortParticles::Emit(fire);
@@ -414,7 +414,7 @@ void BuildPuffs(f64 now)  // reG2-3D
     }
 }
 
-// The flames themselves (turn 1021): tongues over each burning fire, at the height it burns at (a car's on its
+// reG2-3D (turn 1021): the flames themselves, tongues over each burning fire, at the height it burns at (a car's on its
 // bonnet, a fire's on the road). The game's own flame sprites burn among them.
 void BuildFlames(f64 now)
 {
@@ -562,7 +562,7 @@ void Update()
 #endif
     // reG2-3D (turn 631): the quads go to PortParticles (particles.cpp) - effect quads in the 3D views, projected quads of
     // the same textures per layer in the classic top-down view - so there is no per-layer 2D atlas here any more.
-    BuildFlames(now);
+    BuildFlames(now); // reG2-3D (turn 1021)
     BuildPuffs(now);
     BuildEmbers(now);
 }
