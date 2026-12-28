@@ -1965,6 +1965,136 @@ when the game folder has no loading pictures, stays at the left edge.
 the commit also carries the other sessions' turns 1014 to 1021.
 **Not checked:** the near fade in the game, the loading page at 16:9 and on a phone, the Windows build running.
 
+## Turn 1023 — first-person view (V), cabin eye checked in every car, first-person hands
+
+Not committed yet (waits for the user's go).
+
+- **First-person view** (PLAN-VR stage 1): `V` cycles top-down → behind the back → first person (`port_view_fpp`,
+  `REG2_3D_EYE`, API `view eye`). On foot the eye rides the head joint; in a car it sits at the cabin's `cockpit.eye`
+  and the player's body is hidden. Near plane 0.015 (`Camera::mNear`).
+- **First-person body** (`models3d_draw.cpp`): the colour passes draw a second pose with Head, Neck*, Chest and Spine3
+  folded to one point 0.10 under the eye, so the arms, the weapon and the legs are seen and the collar is not; shadow
+  and mirrors keep the whole body. The eye keeps 0.05 from walls (the boom's 0.18 pulled it behind the shoulders).
+- **Hands**: the pistol aim's left arm re-set (`kPistolAim`) so the palm is under the right fist; with a long gun the
+  body stands 0.025 lower and 0.02 left of the eye, the gun comes in from the lower right.
+- **Cabin eye** (`tools/models/carsmith/cabincheck.py`, used by `build.py`): `settle_eye` moves each car's eye until
+  the level line is 5° over the windscreen's foot and 9° under the visor/mirror at −10/0/+10° of heading (wipers
+  ignored), 0.032 clear of solids, leaning up to 0.04 towards the glass where height alone fails (008, 026, 028, 029,
+  031, 036, 038, 083). `cabincheck.py` reports 0 of 65 flagged.
+- **Jefferson (031)**: the wheel sat in the door lining; `interior.py` now steps the column inwards until the rim
+  clears lining and paint. The eye was 0.041 from the roof, cut open by the old 0.05 near plane.
+- **Test mode**: `REG2_3D_TESTMODEL=0 REG2_3D_TESTCAR=<n> REG2_3D_TESTCABIN=1` puts the first-person camera in the
+  test car's cabin; all 65 cabins were viewed this way (level and looking down).
+- Glass seen from inside mirrors a tenth of what it does from outside (`models.frag.glsl`).
+- **Larger windscreens** (`carsmith/styles.py`): the bands of body left under and over the pane are narrower in every
+  family (BASE .05/.03 → .025/.015, bubble .17/.10 → .08/.05, van .24/.15 → .12/.07, pickup .20/.12 → .10/.06) and the
+  margins a little smaller; the forties' cowl is .645 (was .665); new `ws_reach` moves the pane's foot towards the
+  nose, 3 art rows on 008, 031, 036, 038, 039, 070, 071, 082, whose sprite leaves a short pane. Viewed from outside
+  (twelve cars before/after) and from the cabin (sixteen cars); `cabincheck.py` still reports 0 flagged.
+
+- **All cars reviewed**: the 83 models from the front quarter and the 65 cabins again after the windscreen change
+  (screenshots through `REG2_3D_TESTCAR`); nothing broken found.
+- **First person, no idle gestures**: the cigarette and idle poses are not played on the player's body in the eye
+  view (the hand at the face filled the picture). No motion blur in the eye view (the cabin and the gun were smeared).
+- **Stereo preview** (PLAN-VR stage 2, first step): `REG2_3D_STEREO=<metres between the eyes>` draws the eye view
+  once per eye, side by side, from two parallel cameras (`PortPass3D::SetPresentRect`, the per-eye loop in
+  `PresentTpp`); scene, shadows and cull are done once. OpenGL only; 77 fps against 144 mono in the test spot.
+- `REG2_3D_ORBIT=<radians>` swings the third-person boom round the player for pose screenshots.
+- **OpenXR session** (PLAN-VR stage 2): `port/vr/xr_session.cpp`, built into the Linux desktop binary when the
+  OpenXR and EGL headers are found (`REG2_VR` in `port/cmake3d.cmake`), turned on with `REG2_VR=1`. The loader is
+  opened at run time, so nothing is linked. The head pose goes on top of the game's eye and heading
+  (`PortVR::HeadCamera`, before the cull), each eye is drawn in its half of the frame with a symmetric lens covering
+  the headset's and copied to the headset's picture (`SubmitEye`: sRGB decode, turned bottom row first), frames
+  without the eye view go to a flat screen 2 m ahead (`EndScene`, called from `DumpFullFrame`). VR forces OPENGL and
+  starts in first person. With no runtime, no headset or no EGL context the game plays on the window.
+  `REG2_VR_FAKE=<yaw,pitch,roll,x,y,z>` runs it with no runtime; `REG2_VR_DUMP=<prefix>` writes the eye pictures.
+- **First person, the driver's body**: in a cabin the player's body is drawn without its head instead of being left
+  out: the hands on the wheel (the drive clip), the knees under it. Looking down the eye leans 0.035 towards the
+  wheel. `REG2_3D_FPNODRIVER` leaves the body out as before.
+- **First person, the chest**: looking down past 40 degrees only the head and neck are folded away (to a point inside
+  the collar) and the chest is drawn, so the shirt and the legs are seen instead of a ragged dark shape; looking
+  ahead the chest is still folded (the eye stands in it). The body is raised into the picture only with a weapon in
+  hand or the fists up. In a headset these go by the head's pitch (`EyePitch`). `REG2_3D_FPFOLDSET=2` is the old fold.
+- **First person, arms and gun at a wall**: the body on foot is drawn into the nearest 3 % of the depth range
+  (`SetDepthSliver`, `glDepthRangef`), so it stays in front of a wall the player stands against. OpenGL only;
+  `REG2_3D_FPNOSQUASH` turns it off.
+- **First person, no depth of field** (`PortPass3D::SetEyeFrame`).
+- **Hand weapons are not green**: `tools/models/propsmith/weapons.py` gives the weapon in the hand gunmetal, bare
+  steel, rubber, walnut, sand paint, amber glass and cast iron (the street pickups and the HUD icons keep their
+  green). `tools/atlas/weapon_textures.py` paints its 13 material maps from the same colours and now also writes the
+  game's tiles, `assets/atlases/wpn_<material>.rgba` (512 or 256 px). The renderer binds a weapon material's tile to
+  unit 11 and the model shader lays it on the gun in model space at 13 cm (`uMatKind 6`, `uCloth 2`; the detail
+  texel is read in colour now, the cars' and pedestrians' grey tiles are unchanged). `REG2_3D_NOWEAPONTEX` turns the
+  tiles off. Normal and roughness maps are still not loaded.
+- **First person, shots leave the barrel**: the player's own bullet card and tracer are drawn off the game's line
+  towards the muzzle of the first-person body, fully at the muzzle and not at all six cells out (`FpShotOffset`).
+  The game's bullet is not moved. `REG2_3D_TRACERDBG` logs it.
+- **First person, lens**: 72 degrees top to bottom (104 across 16:9) instead of the boom's 60; `REG2_3D_FPFOV`.
+- **First person, looking up**: the body leans back about its eyes with the look (colour passes only,
+  `SetLastEyeTilt`), so the arms and the gun stay in the picture; the muzzle point leans with it. Not with a
+  throwable. A long gun's body stands 0.05 further ahead and 0.045 lower (`REG2_3D_FPLONG`), so the gun is a smaller
+  part of the picture.
+- **Stereo, half-width target**: with two eyes the 3D target is half the frame's width (`SetStereoTarget`); each eye
+  was drawn at the full frame's size and squeezed into its half. Fake headset run at the test spot, 2560x1440:
+  76 fps before, 151 after (mono is held at 144 by the monitor). `REG2_3D_STEREOFULL` keeps the old size.
+
+Checked: OpenGL, desktop, hidden runs in an isolated profile; the VR code in the fake run (seven head poses, both
+eyes and the flat screen upright, colours equal to the window) and its fall back to the window with no runtime.
+Not checked: **a real headset** (session, pictures in the headset, pace), Vulkan, Android, live mouse, the cabin
+while driving after these changes. In VR the HUD and crosshair are not in the headset, aiming follows the body and
+not the head, and an eye has the resolution of half the game window. Model sizes (triangles): cars 2.83 M in 83 files (mean 34 k, largest 77 k, already through `carsmith/slim.py`),
+pedestrian rigs 277-284 k each, hand weapons 3.6-7.1 k each (a third of them under 3 mm2), objects 122 k in 51 files;
+no degenerate or doubled triangles apart from 3 in the rigs (figures from before the pedestrian pass below).
+
+- **First person, the hands that were missing** (`frame3d.cpp` body block, `models3d_draw.cpp` `FpTune`):
+  - *Something to throw* is held up ahead of the right shoulder (upper arm 0.95 rad forward, elbow 1.45), so the
+    bottle or the grenade is in the picture's lower right; the body stands 0.03 cells lower for it. Only the
+    player's own body from its eyes takes this hold (`Instance::mFirstPerson`, `JointPoseValues::fp`).
+  - *Fists*: the punch is the game's frames played as a clip (`PedClips::kPunch`), not the guard pose, so the old
+    "raise the body with the guard" never ran. While the clip plays the body stands 0.03 back and 0.08 up, and the
+    fists and forearms cross the picture. The clip keys no fingers: the hands are closed while it plays, for every
+    body (they hung half open, in the third person as well).
+  - *Looking down*: the body stands back from the eye (0.03 cells, 0.08 with a gun, whose aim leans the chest
+    forward), eased in from 26 to 57 degrees down. Unarmed he sees his chest, belt, hands and shoes; with a gun the
+    arm and the gun over the pavement, no longer the inside of his own collar.
+  - The numbers are `REG2_3D_FPT=<v0,...>` (the table is at `FpTune`), re-read every frame under `REG2_3D_FPLIVE`,
+    which is how they were set: the test API's `env` between screenshots of one run.
+  Looked at (OpenGL, hidden, isolated profile): unarmed, pistol, shotgun, molotov, grenade — ahead, down, up,
+  walking, the punch and the throw. Not looked at: the other guns after this change, the driver's seat, Vulkan, a
+  headset. Known: the throw raises the hand into the middle of the picture for its length; between 30 and 55
+  degrees down nothing of the body is in the picture yet.
+
+- **Hand weapons, same drawings, cleaner parts** (`tools/models/propsmith/weapons.py`; the user: the guns must keep
+  the style of the game's icons, so a first, more realistic redesign was thrown away). Kept from the icons: every
+  silhouette, panel, rib and colour. Changed: turned parts have their full number of sides (the rear end was a
+  12-gon seen from the first person, now 28), the grip's chequering lies in the cheek and ends inside it instead of
+  standing out as rods, the rear sight is a notch from behind (the same block from the side), and the shotgun lost a
+  plate that lay inside the rear's own body (a black patch). 3.8-8.0 k triangles a gun. The pickups (`obj_200..210`,
+  `obj_218`) are built from the same drawings and were rebuilt. Looked at: Blender renders of the eight guns from
+  three sides, and the pistol in the first person in the game. Not looked at in the game: the other guns, the
+  pickups on the street.
+
+- **Pedestrian models, two triangle lists** (`tools/models/pedslim.py --peds`, numpy, no Blender): a vertex is pulled
+  onto a neighbour only when the surface stays within 0.5-1.3 mm, the shading within 5-12 degrees, and its uv, skin
+  weights and baked shade are what its faces interpolated there anyway; borders and creases stay. The three rigs went
+  277-284 k -> 241-248 k triangles (87 %): the garments are curved everywhere, there was little to take for free.
+  Each piece also carries a coarse list over the SAME vertices (primitive `extras.far`, surface within 7 mm, 47 % of
+  the original; hair and shoes have none). `PortModels3D::Mesh::mFarIdx` follows the fine list in the mesh's index
+  buffer; a body farther than `REG2_3D_PEDLOD` cells (1.6 = 6.6 m, 0 = never) is drawn from it in the picture, the
+  sun's map and the lamps' tiles, in OpenGL and Vulkan (`PortVkModels::Draw::mFirstIndex`). Files 11.3 -> 10.6 MB.
+  `REG2_3D_STATS` now prints the model triangles of a frame: 7.5 M -> 5.0 M at the test spot (all passes, cars
+  included); the passes' time there 3.29 -> 3.11 ms, so the gain on this desktop card is small. Looked at: the far
+  list forced at arm's length (`REG2_3D_PEDLOD=0.01`) in both renderers — whole bodies, no holes, a face gets
+  facets only that close. Not checked: Android, a walk through a crowd watching for the switch, the picture quality
+  beyond these screenshots (nothing here makes a body look better up close).
+The shot offset found no muzzle for about a fifth of the logged bullets (738 of 3496); those are drawn on the game's
+line as before. Not looked into.
+The driver's view was looked at in 9 cars (ahead, down, steep down, steering). `car 61` of the test API (a train
+carriage spawned on the street) crashes in the game's `Car::TrainUpdate`; not looked into.
+Known: unarmed and with a throwable no hands are in the picture, a punch shows only a fingertip at the lower edge;
+in vans the leaning eye comes close to the wheel; cars 001 and 042
+have ragged lining at the left pillar; arms and gun pass through a wall the player stands against.
+
 ## Turn 1024 — Android: the second start, a lost OpenGL context, a guard on the cached shaders
 
 Reports: "at first it's working perfectly, but when I open it the 2nd time it just crashes" (no platform given), and
@@ -1999,3 +2129,130 @@ met is not known. In a level the game takes about 750 MB on the phone (385 MB of
 
 **Release.** v0.1.1 is this turn on top of v0.1.0 (Android's `REG2_VERSION`, `GTA2_VERSION` in the build trees' caches).
 Turn 1023 (first person, VR) is not in it.
+
+## Turn 1025 — whole steering wheels in every car, and they turn
+
+Report: the Stinger's steering wheel is sunk or torn off, other cars may have the same; add a turning animation.
+
+- **Cause** (`interior.py` `trim_outside`): the step that removes cabin parts sticking out of the body cut triangles out of
+  the rim under low windscreens. The Stinger (46) lost 56 degrees of it, cars 1 and 70 nearly 80; 31, 47, 48, 51, 71 and 82
+  lost pieces. The vans' wheels were also stretched oval, and car 26's `wheel_r` was wrong.
+- **Fix**: the wheel is never cut. `wheel_place` finds a place where the whole rim fits, the dashboard is built to it, and
+  the wheel stays round when a car is stretched. All 83 cars were generated again.
+- **Turning**: the wheel follows the front wheels, for the player and the traffic, in both handlings and both renderers. The
+  driver's hands hold the rim and move with it (inverse kinematics in `HoldWheel`). `REG2_3D_NOSTEERWHEEL=1` turns it off.
+- `cabincheck.py` now measures the rim (gap, oval, room) and runs in parallel.
+
+Checked: `cabincheck.py` and `carcheck.py` on the fleet, 0 flagged; the cabins of all 65 cars that have one looked at with the
+wheel turned; the Stinger and the G4 Bank Van driven (OpenGL and Vulkan, original and MODERN handling); two damaged cars.
+Not checked: **a phone, a VR headset, the cost in frame time**. Known: in car 70 the left forearm slightly cuts into the
+door lining.
+
+## Turn 1026 — a crash in the intro movie turns the intro off; one log, `reG23D.log`
+
+A Windows 10 player's report on the second-start crash: it still crashes, and the game works once the intro's files are
+deleted. The crash was not reproduced and its cause is not known.
+
+- **Guard** (`registry.cpp` `SkipCrashedMovie`, `port_MoviePlays`; `bink.cpp`): `port_movie_plays` is 1 in
+  `gta2_registry.ini` while a movie is open. A start that finds it at 1 sets `do_play_movie` to 0 and logs it, so a
+  crash there closes the game once and not at every start. Killing the game in the intro does the same.
+- **Windows crashes left no report**: `main` replaced the crash handler (`crash_win32.cpp`) with an older one that only
+  printed to stderr (`crash_report.cpp`), so an access violation closed the game with no message and no log; only `abort()`
+  was reported. Confirmed on v0.1.1 under Wine. The older handler is removed.
+- **One log** (`log.cpp`): `reG2.log` (engine) and `reG2-3d.log` (3D view) are now `reG23D.log`, named after the
+  executable; a server's is `reG23D-server.log`. The 3D view's writer thread moved there (`port_LogText`). A new start keeps the
+  last crash report of an earlier one, with the 40 lines before it, at the top of its log.
+- **Movie player**: `PresentImage` bound the frame's texture to whichever unit was active, now to unit 0; the log says at which
+  frame a movie was closed. The decoder was read through and no fault was found in it.
+
+Checked: the whole intro with sound (a dummy device), Windows build of v0.1.1 under Wine and Linux with the address
+sanitizer; the decoder on 480 damaged copies of the intro (354 opened, no memory error), also with a 32-bit `long` as on
+Windows; focus lost, Alt+Enter, clicks and keys during the movie; `preintro.bik` before it; the update check on; the
+guard with a game killed in the intro (Linux, Wine) and with one that ended in good order; under Wine a null pointer write
+and `abort()`, both reported, and the report kept by the next start; the log's place and name on Linux and Wine.
+Not checked: **Windows itself**, its audio (WASAPI) and graphics drivers, the player's own movie files.
+
+## Turn 1027 — cheaper shadows and lamps in the Vulkan view; the cars lose their wax
+
+Two requests: take over from RBDOOM-3-BFG what makes our renderer faster (the ideas, not the code), and the vehicles, which
+looked waxed and did not belong in the city.
+
+- **Level and casters apart** (`vk3d.cpp`): the near sun map and the lamps' maps keep a copy with the level alone. A frame
+  copies back only the 32x32 tiles the moving bodies touched (`NearCasterTiles`) and draws the bodies on top; before, a
+  moving clock or car redrew the whole street into the map each frame. The shadows' sun moves in small steps
+  (`SetShadowLightBasis`), so the level map lives longer than a frame. `REG2_3D_VKLEVELSHADOW`, `REG2_3D_SUNSTEP`.
+- **Lamps by strips of the map** (`BuildDynLightSlabs`, `lighting.glsl`): 64 strips across x and 64 across y hold a bit for
+  each light that reaches them; a pixel walks the bits set in both of its strips. Desktop shaders only (more than 16 lights).
+- **Front to back** (`vk3d.cpp`): the world's opaque draws go nearest first, then the cut-outs. `REG2_3D_VKNOSORT=1`: off.
+- **Car paint** (`models.frag.glsl`): the varnish mirrored a tenth of the street everywhere and the paint was pushed to 1.28 of
+  its saturation and 1.75 of its brightness. Now a twenty-fifth, 0.90 to 0.68 (the more vivid, the less) and 1.34, a wider and
+  weaker sun glint, uneven wear, dust on what faces up, road dirt at the sills and rain streaks, a different amount on each car
+  (`uSeed`). Chrome is duller. MODERN LIGHTING off is unchanged; the phone's shaders take the calmer colour, not the dirt.
+
+Measured (RX 9070 XT, 2560x1440, Vulkan, old and new builds in turn, two runs each, other programs running): the frame's GPU
+time 3.1 to 2.7 ms by day and 6.9 to 5.3 ms at night; at noon 3.5 to 3.2 ms, within the spread of the runs. The new paint costs
+0.07 ms with a car filling much of the picture.
+Checked: frames held still, each switch on and off, day, dusk and night, street and top-down views, no difference beyond the
+noise of two equal frames; the lamps' strips the same on OpenGL; no shadow left behind by a car turned in place; cars in both
+renderers. Not checked: **a phone, Windows, other graphics cards, a long drive**.
+
+## Turn 1028 — the game starts on more machines: a portable Linux package, fallbacks for Vulkan and the 3D view
+
+An audit for the machines the game did not start on or showed a black world on.
+
+- **Linux package**: v0.1.1's tarball came from `build-release.sh linux` and asked for GLIBC_2.43 and the system's SDL3,
+  libarchive and libunshield; Ubuntu 24.04, Debian 13 and Fedora refused it. `build-release.sh linux-portable` builds the
+  tarball and the AppImage in a container against Debian 11. Publish that one.
+  `linux_packages.sh` copied `assets/` too late, so that tarball had no models; now it has them (the server package none).
+- **Vulkan memory** (`vk3d_memory.inl`): one allocation for each image and buffer reached 5625; drivers may stop at 4096.
+  Resources now share 32 MB blocks (about 30 allocations).
+- **Vulkan that keeps failing**: five failed frames in a row and OpenGL draws from there on (`PortOptions3D::VulkanFailed`).
+- **Choice of the device**: the graphics card OpenGL runs on first, then a discrete one; processor renderers are left out
+  unless `REG2_3D_VULKAN=1`. No shared frame under Wine or between two cards: a readback (`SharedFrameWanted`).
+- **3D view**: no half-float targets, so 8 bits a channel; no targets at all, or no world, so the classic top-down view
+  (`Broken3D` in `frame3d.cpp`). Without the models people and cars are drawn as their flat sprites.
+
+Checked with libraries that refuse each thing in turn, and the Windows build under Wine with both renderers. Not checked:
+**native Windows, NVIDIA and Intel cards, a phone, two graphics cards, macOS**.
+
+## Turn 1029 — the Vulkan frame waits later, the sun's rays move to the half-size pass
+
+What was left to gain after 1027. A CPU sample showed the main thread waiting for the graphics card 54 % of the time.
+
+- **The wait comes later** (`PresentTpp`): the wait for the previous picture stood at the top of the frame, so bones, lights and
+  casters were gathered only after it. It now stands right before the new picture is submitted, and that work runs beside the
+  graphics card. `REG2_3D_VKLATEWAIT=0`: the old place.
+- **Sun and moon rays at half size** (`GatherSunRays` in `gather.glsl`): the post pass marched 20 taps for each pixel of the
+  screen. The light gather now does 10 at half resolution and its blur smooths them. Where the gather does not run (Android,
+  `REG2_3D_GATHER=0`) the post pass marches as before.
+- The `gpu stages` line also names the gather's part of the post pass.
+
+Measured (RX 9070 XT, 2560x1440, Vulkan): the later wait takes a frame from 4.22 to 3.47 ms by day, 4.45 to 3.96 at noon and 5.77
+to 5.10 at night. The rays cost about 0.6 ms less whenever the sun's direction is in the picture (post pass 0.92 to 0.13, gather
++0.17). Against the build before 1027, two runs each in turn: day 222/217 to 280/277 fps, night 107/107 to 184/156 fps; noon
+215/201 to 224/204, no clear gain.
+Checked: a held frame is the same with the wait in either place; the rays keep their brightness (33.6 against 32.3 at 16:30, 37.0
+against 36.8 at 17:30) and lose the dot pattern they left on walls; rain, walking, the 2D, top-down and eye views, fast view
+changes and pausing, and OpenGL. Not checked: **Windows, other graphics cards, a phone, a long drive**.
+
+## Turn 1030 — a graphics driver that fails on the menu's first frame no longer locks the player out
+
+Two players, on Windows 10 and on Android 12 (a Tecno Spark, a Mali GPU), report that the game crashes or freezes when the
+intro ends. The menu's first frame, right after the intro, compiles every 3D program and creates the Vulkan device
+(`PortStream3D::Prewarm`). The cause is not confirmed: neither device is here.
+
+- **Start guard** (`shader_common.cpp` `StartBegin`, `StartStep`, `StartDone`): each step is written to `start.txt` in the
+  shader cache's folder before it runs, and the file goes once 5 frames were drawn or the app closes in good order. After two starts
+  in a row that ended in a step, that step is left out until another version of the game or the driver: Vulkan alone, or the
+  3D view and its lighting (the classic view stays). The log names the step.
+- `REG2_3D_STARTCRASH=<step>` ends the process in a step (`Vulkan`, `render3d/world`...), `REG2_3D_STARTGUARD=0` turns
+  the guard off.
+- **Ruled out**: a damaged game file. After the intro the menu reads `1.tga`, `1_Play.tga`, `LevelComplete.tga` and `D.wav`; each one
+  missing, empty, cut or random gives an error message (the pictures) or plays on (the music). Also the menu's clock, which stood
+  during the intro: it catches up on 20 s in 2 ms.
+
+Checked: Linux with the address sanitizer, a start ended in `Vulkan` and in `render3d/world` twice, then two starts that reach a
+level each; the same with the Windows build under Wine. Not checked: **the two players' devices**, any Mali GPU, a crash in the first 3D frame of a level (not guarded).
+
+**Release.** v0.1.2 is turns 1023 and 1025-1030 on top of v0.1.1. The first-person view (`V`) goes out as experimental; VR
+stays behind `REG2_VR=1`. The Linux packages come from `build-release.sh linux-portable`, the tarball and an AppImage.

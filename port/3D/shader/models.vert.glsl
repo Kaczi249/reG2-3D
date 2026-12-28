@@ -125,7 +125,8 @@ void main()
   // Skinned: the joints move the vertex in the model's own space before the instance transform.
   vec3 local = aPos;
   vec3 localNrm = aNrm;
-  if (uAttach > 0.5)
+  // (uAttach 2 is a part of a car that turns: below, after the dents.)
+  if (uAttach > 0.5 && uAttach < 1.5)
   {
     // A weapon held in a hand: the whole model rides the hand joint's own matrix (nothing of it is skinned).
     local = (uAttachMatrix * vec4(aPos, 1.0)).xyz;
@@ -161,7 +162,7 @@ void main()
   // (turn 253). The sprite's outline does not change with the damage, so the metal goes down and hardly sideways;
   // the wheels get no uDent. `crush` in damage.py is the same sum for the previews: keep the two alike.
   vDent = vec2(0.0, 1.0);
-  if (uSkinned < 0.5 && uAttach < 0.5 && aJoints.x >= 0.0 && uPlanSize.z > 0.0 &&
+  if (uSkinned < 0.5 && (uAttach < 0.5 || uAttach > 1.5) && aJoints.x >= 0.0 && uPlanSize.z > 0.0 &&
       uDent.x + uDent.y + uDent.z + uDent.w + uCrack > 0.01)
   {
     float top = uPlanSize.z;
@@ -176,6 +177,12 @@ void main()
     local.x -= clamp(local.x / 0.12, -1.0, 1.0) * dent * 0.016;
     local.z -= clamp(local.z / 0.20, -1.0, 1.0) * dent * 0.016;
     local.y -= dent * min(top * 0.19, 0.075);
+  }
+  if (uAttach > 1.5)
+  {
+    // The steering wheel, about its own column.
+    local = (uAttachMatrix * vec4(local, 1.0)).xyz;
+    localNrm = mat3(uAttachMatrix) * localNrm;
   }
 // A door panel swings about its hinge: the game keeps each car door's own state (Car_Door::mState and its
 // animation frame), the instance carries the open fraction and this turns the panel in the model's own space.

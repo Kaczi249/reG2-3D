@@ -234,9 +234,15 @@ steering wheel and column, pedals, gear and hand brake levers, mirror, visors, d
 the taxi's partition and meter, the limousines' lounge, the ambulance's ward, the troop carrier, the buses' saloon.
 
 - Colours are the material's own, not the sprite's: `SETS` (seat, second, dash, panel, roof, carpet), `FAMILY` and `CAR` pick one.
-- Materials all start with `car_trim_cabin`. Meant to move: `_wheel` (about `cockpit.wheel`), `_needle`; `_door_<n>` goes with the door.
+- Materials all start with `car_trim_cabin`. `_wheel*` is the steering wheel alone (rim, spokes, hub) and turns in the
+  game about `cockpit.wheel`: nothing else may use that material. Meant to move: `_needle`; `_door_<n>` goes with the door.
 - `trim_outside` drops what would stick out of the body. `damage.refine` splits the lining and the roof as finely as the metal
   over them: with their own coarse vertices they came through a crushed roof.
+- **The steering wheel** (turn 1025): `trim_outside` skips it, or a low windscreen cuts a piece out of the rim. `wheel_place`
+  moves it back, down and sideways until the whole rim is inside the body, at most `ARM` (.092) ahead of the seat so the hands
+  reach it; the dashboard is built afterwards, where the wheel ended. `wheel_of` / `round_wheel` keep it round and rigid when
+  `fit` or `taller` stretches the car: use them around any new stretch.
+- `cabincheck.py` flags a gap in the rim (`GAP`, degrees), an oval one (`OVAL`) and one too near the body (`ROOM`).
 - node `extras.cockpit`, in cells, model axes (+y up, nose at -z): `seats` (where people sit, the driver's first), `eye` (the
   driver's), `wheel` (its centre), `wheel_axis` (towards the driver), `wheel_r`. The game reads `seats` and `wheel`.
 - **The driver sits at +x.** The level is left-handed, so model +x is the car's left on the screen, the side of door 0 where the
@@ -260,7 +266,11 @@ back. All ambient traffic shares one Ped, so its look is picked by the car's id.
 pass only, no reflections, and only within the reach of the clear glass. Nobody in a wreck or in the top-down view.
 `REG2_3D_TESTRIDERS=<n>` fills n seats of the test car.
 
-To do: a moving steering wheel and needles.
+**The steering wheel turns** (turn 1025, `frame3d.cpp` `CarSteering`): the angle comes from `CarPhysics::mPointingAngRad`, eased,
+up to 1.5 rad. `models.vert.glsl` turns the wheel's vertices (`uAttach` 2) after the dents. The driver's hands go to the rim by
+two-bone IK (`HoldWheel` in `models3d_draw.cpp`) and follow it for .62 of its angle.
+
+To do: moving needles.
 
 ## Glass and hardware
 

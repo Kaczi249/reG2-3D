@@ -286,14 +286,15 @@ PNG: kolor, normalne (układ OpenGL) oraz zacienienie, chropowatość i metalicz
 | `wpn_tank` | emalia z odpryskami i rdzą | 200 mm |
 | `wpn_hose`, `wpn_coil` | oplot węża, uzwojenie | 50 mm |
 | `wpn_bottle`, `wpn_rag` | szkło ze śladami palców, bawełna z plamami | 200 / 100 mm |
-| `wpn_grenade` | żeliwo pod oliwkową farbą | 100 mm |
+| `wpn_grenade` | ciemne żeliwo | 100 mm |
 | `wpn_wood`, `wpn_brass` | orzech i mosiądz łusek, dla przyszłych części | 200 / 50 mm |
 
 - Kolory i nazwy są te same co w `tools/models/propsmith/weapons.py`, więc wygląd pozostaje zgodny z grą.
 - Mapy mają 1024 px (kafelki 200 mm) lub 512 px, czyli ok. 5 pikseli na milimetr, a dla kafelków 50 mm ok. 10.
   Gdyby w goglach zabrakło ostrości, `--size 2048` daje dwa razy gęstsze.
-- **Gra ich jeszcze nie wczytuje.** Obecne modele broni nie mają współrzędnych UV, a shader nie zna map normalnych.
-  Podłączenie należy do etapu 4: UV w skali rzeczywistej (`uv = milimetry / mm` z `materials.json`) albo rzutowanie z trzech stron.
+- **Gra wczytuje mapy koloru (tura 1023)** jako kafle `assets/atlases/wpn_<materiał>.rgba`, rzutowane z trzech stron
+  w przestrzeni modelu co 13 cm. Bronie w dłoni nie są już zielone (stal, guma, orzech, piaskowa farba); zielone
+  zostają pickupy i ikony HUD. Mapy normalnych i chropowatości nadal nie są wczytywane (etap 4).
 - **Zostaje dla nowych modeli** (etap 6): starte krawędzie, zacienienie zakamarków i napisy, wypalane osobno dla każdej broni.
 - Folder ma ok. 16 MB, a skrypt odtwarza go w niecałe pół minuty.
 
@@ -332,14 +333,43 @@ Wielkość jest względna: S < M < L < XL.
 
 ### Etap 1. Widok z oczu na zwykłym ekranie (M)
 
-1. Kamera na wysokości oczu z ukrytym ciałem gracza.
-2. Odczyt `extras.cockpit` i kamera w fotelu, przezroczyste szyby w aucie gracza.
+1. Kamera na wysokości oczu z ukrytym ciałem gracza. **Zrobione jako widok FPP (2026-12-28):** trzeci widok pod
+   klawiszem V (z góry, zza pleców, FPP), zapamiętywany w rejestrze (`port_view_fpp`); `REG2_3D_EYE=1` i `view eye`
+   w Test API też go włączają. Pieszo oko siedzi w kości głowy z animacji (pochylenie w biegu), ciało jest rysowane
+   bez głowy i podniesione o 0,07 komórki przy patrzeniu przed siebie, żeby ręce z bronią były w kadrze
+   (`REG2_3D_FPBODY=tył,góra,przód` do strojenia). FPP pieszo to stały tryb celowania: ciało patrzy tam, gdzie kamera,
+   klawisze chodzą bokiem, celownik jest zawsze. Tura 1023: w przejściach koloru głowa, szyja i klatka są
+   zwinięte do punktu pod okiem (cień i lustra mają całe ciało), bliska płaszczyzna 0,015, oko trzyma 0,05 od ścian,
+   lewa dłoń podpiera chwyt pistoletu, przy broni długiej ciało stoi niżej i w lewo; obejrzane wszystkie bronie.
+   Brakuje: opcji w menu, dłoni w kadrze bez broni, rąk przy ścianie (przechodzą przez mur).
+2. Odczyt `extras.cockpit` i kamera w fotelu, przezroczyste szyby w aucie gracza. **Wersja robocza jest (2026-12-28):**
+   kamera w punkcie `eye` kabiny (`Model::mEye`), także na miejscu pasażera; kabina i pasażerowie nie zanikają przy
+   oku, ciało gracza jest w aucie pominięte w całości. Sprawdzone zrzutami w aucie 000 na postoju i przy 37 km/h. Tura 1023: oko każdego
+   z 65 aut ustawia `carsmith/cabincheck.py` (linia wzroku w szybie, pod osłoną i lusterkiem, z dala od dachu) i każde
+   obejrzano w grze (`REG2_3D_TESTCABIN`). Brakuje: rąk na
+   kierownicy, wyłączenia rozmycia ruchu dla kabiny; auta bez kotwic i czołg mają kamerę
+   zza pojazdu.
 3. Lista miejsc, gdzie świat źle wygląda z bliska.
 
 **Warunek:** przejście i przejechanie pierwszego miasta bez dziur w obrazie i kamery w ścianie.
 
 ### Etap 2. OpenXR i stereo (L)
 
+0. **Zrobione (tura 1023):** pętla dwóch oczu na zwykłym ekranie — `REG2_3D_STEREO=0.064` rysuje widok FPP dwa razy
+   obok siebie z dwóch równoległych kamer; scena, cienie i odcinanie liczone raz. Rozmycie ruchu w FPP wyłączone.
+   Projekcja jest jeszcze symetryczna, obraz idzie do okna, nie do gogli.
+0a. **Zrobione (tura 1023):** sesja OpenXR w `port/vr/xr_session.cpp`, włączana przez `REG2_VR=1`. Loader jest
+   otwierany w czasie działania (bez linkowania), kontekst gry jest podawany przez `XR_MNDX_egl_enable` (OpenGL ES
+   albo OpenGL, jak wybierze gra). Pozycja i obrót głowy nakładają się na oko i kierunek postaci z gry (pochylenie
+   myszą jest pomijane), kamera klatki (odcinanie, cienie, dźwięk) idzie za głową. Każde oko jest rysowane w swojej
+   połowie klatki gry z symetrycznym polem widzenia obejmującym pole gogli i kopiowane do obrazu gogli (z poprawką
+   sRGB i obróceniem w pionie). Klatki bez widoku FPP (menu, widok z góry) trafiają na płaski ekran 2 m przed
+   graczem. Bez runtime'u, gogli albo kontekstu EGL gra działa w oknie jak dotąd. `REG2_VR_FAKE=<yaw,pitch,roll,x,y,z>`
+   uruchamia ten sam kod bez runtime'u, `REG2_VR_DUMP=<prefiks>` zapisuje obrazy oczu i ekranu.
+   **Niesprawdzone na goglach** (sprawdzony tryb testowy i powrót do okna bez runtime'u). Braki: HUD i celownik nie
+   trafiają do gogli, celowanie idzie za postacią, nie za głową, rozdzielczość oka to połowa okna gry, brak `--vr`.
+0b. **Zrobione (tura 1023):** ciało kierowcy bez głowy w kabinie (dłonie na kierownicy), klatka piersiowa widoczna
+   przy patrzeniu w dół (wg pochylenia głowy w goglach), ręce i broń rysowane przed ścianą, bez głębi ostrości w FPP.
 1. Sesja, tekstury oczu, zdjęcie gogli, podgląd w oknie. Z `--vr` gra wymusza OpenGL 3.3 (na Linuksie próbuje dziś
    najpierw OpenGL ES, a shadery mają oba warianty).
 2. Rozdzielenie `PresentTpp()` na aktualizację i rysowanie.

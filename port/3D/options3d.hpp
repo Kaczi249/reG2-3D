@@ -17,6 +17,10 @@ bool View3DEnabled();
 // Keep the registry in step with the V key's view toggle.
 void SetView3DEnabled(bool enabled);
 
+// The 3D view is the first-person one (the V key's third view), stored beside it; default off.
+bool FppEnabled();
+void SetFppEnabled(bool enabled);
+
 // RENDERER: 0 OPENGL, 1 VULKAN. A value never saved reads the default: OPENGL (the restored classic back-end; turn
 // 366), VULKAN is an independent option the menu selects (only when the machine can run it).
 int Renderer();
@@ -27,6 +31,10 @@ bool VulkanRenderer();
 // Whether the CPU copies of the world's batches and tile pixels are kept for the Vulkan world pass (kept on a
 // desktop with the backend so switching RENDERER to VULKAN needs no level reload; REG2_3D_VULKAN=0 turns it off).
 bool VulkanRetain();
+
+// Turn 1028: the Vulkan backend keeps failing at run time: OPENGL draws from here on, until RENDERER is set to VULKAN
+// again or the game starts anew. The setting itself is left alone.
+void VulkanFailed();
 
 // Called by PortSettings::ApplyRenderOptions at start-up and whenever an option changes, with MODERN LIGHTING's value.
 void Apply(bool modernLighting);

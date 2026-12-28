@@ -1,15 +1,21 @@
-// The log: SDL's log lines kept in memory, written to reG2.log (a network server's: reG2-server.log, so a client
-// beside it keeps its own) only for a crash or an error box, in $RECOMPLAUNCHER_DATA, else next to the executable
-// when that folder is writable, else in the per-user folder.
+// The log: SDL's log lines kept in memory and written to a file for a crash or an error box, in $RECOMPLAUNCHER_DATA,
+// else next to the executable when that folder is writable, else in the per-user folder.
 // $GTA2_LOG_FILE: every line written to that file as it comes.
+// reG2-3D (turn 1026): one log, named after the executable: reG23D.log (a network server's: reG23D-server.log, so a
+// client beside it keeps its own). The 3D layer's lines (port_LogText) go to it too and start it, from a thread of its
+// own: a line on a slow disk measured 6.3 ms, a stall in the frame (turn 910).
 #include "port_platform.hpp"
 #include "../../src/build_id.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <chrono>
+#include <condition_variable>
 #include <deque>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -47,6 +53,26 @@ struct State
     size_t mDropped = 0;
     File mFile = NoFile();
     std::string mPath;
+
+    // reG2-3D (turn 1026): the lines on their way to the file. On the heap for the life of the process: a thread may
+    // still wait on the signal while the exit runs.
+    std::timed_mutex mFileLock; // the file; taken before mLock
+    std::timed_mutex mLock; // the lines
+    std::condition_variable_any mSignal;
+    std::deque<std::string> mQueue;
+    std::string mPartial; // port_LogText's line without its end yet
+    std::thread mWriter;
+    bool mToFile = false; // lines go to mQueue, not to mFirst and mLast
+    bool mEnding = false;
+};
+
+// Not for ever: a crash may have left a lock held, and its report goes on without it.
+struct Guard
+{
+    std::unique_lock<std::timed_mutex> mHeld;
+    explicit Guard(std::timed_mutex& lock) : mHeld(lock, std::chrono::milliseconds(500))
+    {
+    }
 };
 
 // Built on first use: the log starts in a constructor that may run before this file's.
@@ -57,7 +83,8 @@ State& S()
 }
 
 bool sWriteTried;
-const char* sLogName = "reG2.log";
+bool sEveryLine; // $GTA2_LOG_FILE
+const char* sLogName = "reG23D.log"; // reG2-3D (turn 1026)
 SDL_LogOutputFunction sDefaultOutput;
 void* sDefaultUserData;
 bool sMainReturned;
@@ -136,36 +163,217 @@ void Keep(const std::string& line)
     s.mLast.push_back(line);
 }
 
-void SDLCALL LogOutput(void*, int category, SDL_LogPriority priority, const char* message)
+std::string Stamped(const char* level, const std::string& text)
 {
     const Uint64 ms = SDL_GetTicks();
     char stamp[32];
     snprintf(stamp, sizeof(stamp), "[%4u.%03u] ", (unsigned)(ms / 1000), (unsigned)(ms % 1000));
-    const char* level = priority >= SDL_LOG_PRIORITY_ERROR ? "ERROR: " : priority == SDL_LOG_PRIORITY_WARN ? "WARN: " : "";
-    const std::string line = std::string(stamp) + level + message;
-    if (S().mFile != NoFile())
+    return stamp + (level + text);
+}
+
+void OpenLog();
+
+// The lines so far go to the file from here on, the start-up's first.
+void ToFile(State& s)
+{
+    if (s.mToFile)
+    {
+        return;
+    }
+    s.mToFile = true;
+    s.mQueue.insert(s.mQueue.end(), s.mFirst.begin(), s.mFirst.end());
+    if (s.mDropped)
+    {
+        s.mQueue.push_back("(" + std::to_string(s.mDropped) + " lines not kept)");
+    }
+    s.mQueue.insert(s.mQueue.end(), s.mLast.begin(), s.mLast.end());
+    s.mFirst.clear();
+    s.mLast.clear();
+}
+
+// Writes the lines that wait, on this thread.
+void Drain()
+{
+    State& s = S();
+    Guard file(s.mFileLock);
+    OpenLog();
+    std::deque<std::string> lines;
+    {
+        Guard lock(s.mLock);
+        lines.swap(s.mQueue);
+    }
+    for (const std::string& line : lines)
     {
         WriteLine(line);
     }
+}
+
+void WriterMain()
+{
+    State& s = S();
+    for (;;)
+    {
+        {
+            std::unique_lock<std::timed_mutex> lock(s.mLock);
+            s.mSignal.wait(lock, [&s] { return !s.mQueue.empty() || s.mEnding; });
+            if (s.mEnding)
+            {
+                return; // EndWriter writes the rest
+            }
+        }
+        Drain();
+    }
+}
+
+void EndWriter()
+{
+    State& s = S();
+    {
+        Guard lock(s.mLock);
+        s.mEnding = true;
+    }
+    s.mSignal.notify_all();
+    if (s.mWriter.joinable())
+    {
+        s.mWriter.join();
+    }
+    if (s.mToFile)
+    {
+        Drain();
+    }
+}
+
+// start: the line starts the file (the 3D layer's do, SDL's wait in memory for one, a crash or an error box).
+void Add(const std::string& line, bool start)
+{
+    State& s = S();
+    bool now = false;
+    {
+        Guard lock(s.mLock);
+        if (start)
+        {
+            ToFile(s);
+        }
+        if (!s.mToFile)
+        {
+            Keep(line);
+            return;
+        }
+        s.mQueue.push_back(line);
+#if defined(__EMSCRIPTEN__)
+        now = true;
+#else
+        now = s.mEnding || (sEveryLine && !start);
+        if (!now && !s.mWriter.joinable())
+        {
+            s.mWriter = std::thread(WriterMain);
+        }
+#endif
+    }
+    if (now)
+    {
+        Drain();
+    }
     else
     {
-        Keep(line);
+        s.mSignal.notify_one();
     }
+}
+
+void SDLCALL LogOutput(void*, int category, SDL_LogPriority priority, const char* message)
+{
+    const char* level = priority >= SDL_LOG_PRIORITY_ERROR ? "ERROR: " : priority == SDL_LOG_PRIORITY_WARN ? "WARN: " : "";
+    Add(Stamped(level, message), false);
     if (sDefaultOutput)
     {
         sDefaultOutput(sDefaultUserData, category, priority, message);
     }
 }
 
-bool CreateLog(const std::string& path)
+// reG2-3D (turn 1026): the last crash of an earlier start, which the file about to be created replaces: the report and
+// the lines before it, or the part an earlier log carried here already.
+const char kCarried[] = "===== The last crash, from an earlier start:";
+const char kCarriedEnd[] = "===== This start:";
+
+std::string LastCrash(const std::string& path)
 {
+#if defined(_WIN32)
+    size_t size = 0;
+    char* pData = static_cast<char*>(SDL_LoadFile(path.c_str(), &size));
+    const std::string old(pData ? pData : "", pData ? size : 0);
+    SDL_free(pData);
+    const size_t crash = old.rfind("] CRASH: ");
+    if (crash == std::string::npos)
+    {
+        return "";
+    }
+    size_t end = old.find(kCarriedEnd);
+    if (end != std::string::npos && crash < end)
+    {
+        const size_t start = old.find(kCarried);
+        return start < end ? old.substr(start, end - start) : "";
+    }
+    const size_t own = end == std::string::npos ? 0 : old.find('\n', end) + 1;
+    size_t start = crash;
+    for (int i = 0; i < 40 && start > own; i++)
+    {
+        const size_t eol = old.rfind('\n', start - 1);
+        start = eol == std::string::npos || eol < own ? own : eol;
+    }
+    start += old[start] == '\n';
+    return std::string(kCarried) + kEol + old.substr(start, 64 * 1024) + kEol;
+#else
+    (void)path;
+    return ""; // only Windows writes its crash report here
+#endif
+}
+
+bool CreateLog(const std::string& path, bool carry = true)
+{
+    const std::string crash = carry ? LastCrash(path) : "";
     S().mFile = Create(path.c_str());
     if (S().mFile == NoFile())
     {
         return false;
     }
     S().mPath = path;
+    if (!crash.empty())
+    {
+        Write(crash.data(), crash.size());
+        WriteLine(kCarriedEnd);
+    }
     return true;
+}
+
+// Creates the file, once.
+void OpenLog()
+{
+    if (sWriteTried)
+    {
+        return;
+    }
+    sWriteTried = true;
+    bool created = false;
+    const char* data = SDL_getenv("RECOMPLAUNCHER_DATA");
+    if (data && *data)
+    {
+        created = CreateLog(std::string(data) + "/" + sLogName);
+    }
+#if !defined(__APPLE__)
+    // A macOS bundle must not change: its signature covers the folder.
+    else if (const char* base = SDL_GetBasePath())
+    {
+        created = CreateLog(std::string(base) + sLogName);
+    }
+#endif
+    if (!created)
+    {
+        if (char* pref = SDL_GetPrefPath("", "reG2"))
+        {
+            CreateLog(std::string(pref) + sLogName);
+            SDL_free(pref);
+        }
+    }
 }
 
 std::string OsVersion()
@@ -219,18 +427,18 @@ void port_StartLog(int argc, char** argv)
     const wchar_t* pEnvPath = _wgetenv(L"GTA2_LOG_FILE");
     if (pEnvPath)
     {
-        CreateLog(Utf8(pEnvPath));
+        CreateLog(Utf8(pEnvPath), false);
     }
 #else
     if (const char* pEnvPath = getenv("GTA2_LOG_FILE"))
     {
-        CreateLog(pEnvPath);
+        CreateLog(pEnvPath, false);
     }
 #endif
-    sWriteTried = S().mFile != NoFile();
+    sWriteTried = sEveryLine = S().mToFile = S().mFile != NoFile();
     for (int i = 1; i < argc; i++)
     {
-        sLogName = strcmp(argv[i], "--server") ? sLogName : "reG2-server.log";
+        sLogName = strcmp(argv[i], "--server") ? sLogName : "reG23D-server.log";
     }
     SDL_GetLogOutputFunction(&sDefaultOutput, &sDefaultUserData);
     SDL_SetLogOutputFunction(LogOutput, NULL);
@@ -265,55 +473,44 @@ void port_StartLog(int argc, char** argv)
         SDL_free(ppLocales);
     }
     SDL_Log("Keyboard layout %s, locales %s", klid, locales.c_str());
+    atexit(EndWriter); // reG2-3D (turn 1026): after the next
     atexit(LogExitWithoutReturn);
 }
 
 const char* port_WriteLog()
 {
-    if (!sWriteTried)
     {
-        sWriteTried = true;
-        bool created = false;
-        const char* data = SDL_getenv("RECOMPLAUNCHER_DATA");
-        if (data && *data)
+        Guard lock(S().mLock);
+        ToFile(S());
+    }
+    Drain();
+    return S().mPath.c_str();
+}
+
+// reG2-3D (turn 1026): the 3D layer's text: whole lines, or parts of one.
+void port_LogText(const char* text)
+{
+    std::vector<std::string> lines;
+    {
+        State& s = S();
+        Guard lock(s.mLock);
+        s.mPartial += text;
+        for (size_t eol; (eol = s.mPartial.find('\n')) != std::string::npos; s.mPartial.erase(0, eol + 1))
         {
-            created = CreateLog(std::string(data) + "/" + sLogName);
-        }
-#if !defined(__APPLE__)
-        // A macOS bundle must not change: its signature covers the folder.
-        else if (const char* base = SDL_GetBasePath())
-        {
-            created = CreateLog(std::string(base) + sLogName);
-        }
-#endif
-        if (!created)
-        {
-            if (char* pref = SDL_GetPrefPath("", "reG2"))
+            if (eol)
             {
-                created = CreateLog(std::string(pref) + sLogName);
-                SDL_free(pref);
+                lines.push_back(Stamped("", s.mPartial.substr(0, eol)));
             }
-        }
-        if (created)
-        {
-            State& s = S();
-            for (const std::string& line : s.mFirst)
-            {
-                WriteLine(line);
-            }
-            if (s.mDropped)
-            {
-                WriteLine("(" + std::to_string(s.mDropped) + " lines not kept)");
-            }
-            for (const std::string& line : s.mLast)
-            {
-                WriteLine(line);
-            }
-            s.mFirst.clear();
-            s.mLast.clear();
         }
     }
-    return S().mPath.c_str();
+    for (const std::string& line : lines)
+    {
+#if defined(__EMSCRIPTEN__)
+        Add(line, false);
+#else
+        Add(line, true);
+#endif
+    }
 }
 
 std::string port_WithLogPath(const char* text)
@@ -331,4 +528,9 @@ void port_LogExit(int code)
 {
     sMainReturned = true;
     SDL_Log("Exit code %d", code);
+    // reG2-3D (turn 1026): Android ends the process without the exit handlers
+    if (S().mToFile)
+    {
+        Drain();
+    }
 }

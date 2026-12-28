@@ -39,6 +39,8 @@ case $PKG in
         rm "$D"/bin/libopenal.so* "$D/licenses/OpenAL-Soft.txt"
 # reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
         cp "$HERE/server/README.md" "$D/"
+        # reG2-3D: a server draws nothing
+        rm -rf "$D/bin/assets"
         cp "$HERE/server/reg2-server" "$D/reG23D-server"
         chmod 755 "$D/reG23D-server"
         chmod 644 "$D/README.md"

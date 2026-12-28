@@ -12,7 +12,6 @@
 #include "../../src/net_hooks.hpp" // gPortCrashHook, gPortServer
 // reG2-3D (turn 986): the plugin loader (port/src/plugins.cpp), run before the game's WinMain
 #include "../../src/plugins.hpp"
-#include "crash_report.hpp" // reG2-3D: the crash report (crash_report.cpp)
 #include "../../3D/shader_common.hpp" // reG2-3D: PortShader::CacheProven
 #if defined(__ANDROID__)
     // SDLActivity runs SDL_main from libmain.so.
@@ -224,7 +223,6 @@ void port_InstallCrashReport()
 
 int main(int argc, char** argv)
 {
-    port_InstallWindowsCrashFilter(); // reG2-3D: the Windows half of the crash report (crash_report.cpp)
     // Wine drops SDL_* variables before a Windows program sees them.
     if (const char* driver = getenv("GTA2_AUDIO_DRIVER"))
     {

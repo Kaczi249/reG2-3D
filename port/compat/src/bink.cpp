@@ -21,6 +21,7 @@ struct Movie
     Uint64 mFrameNs;
     Uint64 mStartNs; // when the first frame was shown, 0 before
     bool mSound;
+    bool mOpened; // reG2-3D (turn 1026): counted in sDecoders
 };
 
 struct Buffer
@@ -44,10 +45,16 @@ Buffer* B(BINKBUFFER* hbinkbuffer)
 // The movie the sound comes from: one plays while the next opens.
 Movie* sSoundMovie;
 Buffer* sCopyBuffer;
+int sDecoders; // reG2-3D (turn 1026): the movies open, for port_MoviePlays
 
 bool OpenDecoder(Movie* m, const char* name)
 {
     char path[PATH_MAX];
+    if (sDecoders++ == 0) // reG2-3D (turn 1026): before anything of the movie is read
+    {
+        port_MoviePlays(true);
+    }
+    m->mOpened = true;
     m->mDecoder = bink_open_file(port_resolve_path(name, path), BINK_MODE_DISK);
     unsigned long w = 0, h = 0, flags = 0, frame = 0, frames = 0;
     double usf = 0;
@@ -93,7 +100,13 @@ void CloseDecoder(Movie* m)
     {
         bink_close(m->mDecoder);
         m->mDecoder = NULL;
+        SDL_Log("Movie closed at frame %d of %d", (int)m->mHeader.current_frame, (int)m->mHeader.total_frames); // reG2-3D (turn 1026)
     }
+    if (m->mOpened && --sDecoders == 0) // reG2-3D (turn 1026)
+    {
+        port_MoviePlays(false);
+    }
+    m->mOpened = false;
 }
 } // namespace
 

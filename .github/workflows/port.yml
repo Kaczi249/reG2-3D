@@ -114,7 +114,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      # The Windows exe with its debug information, for the module+offset frames of reG2.log's crash reports.
+      # The Windows exe with its debug information, for the module+offset frames of reG23D.log's crash reports.
       - uses: actions/upload-artifact@v4
         if: startsWith(matrix.target, 'mingw')
         with:

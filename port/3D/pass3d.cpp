@@ -1,4 +1,5 @@
 #include "pass3d.hpp"
+#include "xr_session.hpp"
 
 #include "cull3d.hpp"
 #include "reg2_shaders_text.hpp"
@@ -69,6 +70,8 @@ int sFrameWidth;
 int sFrameHeight;
 bool sReady;
 bool sFailed;
+// Turn 1028: the driver cannot draw into half floats (OpenGL ES 3.0 without EXT_color_buffer_half_float): 8 bits then.
+bool sHdrRefused;
 bool sEs;
 
 // The sun's shadow map: a depth texture the size of the shadow target, and the box around the character the light
@@ -270,6 +273,7 @@ bool VulkanFramePath()
 
 // Turn 355: the top-down frame: a 3D render from the game's top-down camera, without the faces the bake added.
 bool sTopDownFrame;
+bool sEyeFrame; // the first-person view: no depth of field (the focus sat on the hands and blurred the street)
 
 // The cloud march in the sky (turn 277): steps through the slab, each calling a five-octave field, one detail noise
 // where the cloud is dense and, for a dense sample, two more densities for its own shading — the most expensive
@@ -515,7 +519,7 @@ GLint qVeil, qVeilBlur, qVeilAspect;
 GLint qGatherSurface, qGatherAir, qGatherDim, qGatherOn, qHdrPost;
 PortShader::Program sGatherProgram, sBlurProgram;
 LightUniforms sGatherLight;
-GLint sGatherImage, sGatherDepth, sGatherMix, sGatherAir, sGatherSize;
+GLint sGatherImage, sGatherDepth, sGatherMix, sGatherAir, sGatherSize, sGatherSun;
 GLint sBlurDepth, sBlurSurface, sBlurAir, sBlurSize, sBlurNearFar;
 GLuint sGatherTex[4], sGatherFbo[2];
 int sGatherW, sGatherH;
@@ -806,6 +810,14 @@ int EnvCount(const char* pName, int fallback)
 // What the driver can hold, and what this platform asks for. A GLES 3.0 fragment stage may report as few as 224
 // uniform vectors; the dynamic lights are a block (so GL_MAX_UNIFORM_BLOCK_SIZE is the limit, 64 bytes a light plus
 // 16 for the count and one 16-byte sphere per group of 16), and the lamp slots are a 2 KB block of their own.
+int DynLightTableBytes(int count)
+{
+    // posRange 16N, colourCeil 16N, dir 16N, shadowSlot 16N, group 16G (= N bytes), count 4 rounded to 16; with more
+    // than one group the slabs' map and bits.
+    const int slabs = count > kDynLightGroup ? 16 + 2 * kDynSlabs * ((count + 127) / 128) * 16 : 0;
+    return 65 * count + 16 + slabs;
+}
+
 void ProbeLightBudget(const GLFuncs& gl)
 {
     if (sDynLightCount >= 0)
@@ -831,6 +843,10 @@ void ProbeLightBudget(const GLFuncs& gl)
     if (byBlock > kMaxDynLights)
     {
         byBlock = kMaxDynLights;
+    }
+    while (byBlock > kDynLightGroup && DynLightTableBytes(byBlock) > blockBytes)
+    {
+        byBlock -= kDynLightGroup;
     }
 #if defined(__ANDROID__)
     // A phone's frame is fill-rate bound: the per-pixel loop over the lights is the night's own cost there. The
@@ -885,11 +901,46 @@ void UploadBlock(const GLFuncs& gl, GLuint* pBuffer, int* pBytes, const unsigned
     gl.glBindBufferBase(GL_UNIFORM_BUFFER, static_cast<GLuint>(binding), *pBuffer);
 }
 
+// Turn 1027: which lights reach into which strip of the map (LightSlabs in lighting.glsl): kDynSlabs strips across x
+// and as many across y, laid over all that the frame's lights reach. A point's candidates are the lights of both its
+// strips.
+void BuildDynLightSlabs(int count, int lights, unsigned char* pRaw)
+{
+    float* pMap = reinterpret_cast<float*>(pRaw);
+    unsigned int* pBits = reinterpret_cast<unsigned int*>(pRaw + 16);
+    const int rowWords = (count + 127) / 128 * 4;
+    for (int axis = 0; axis < 2; axis++)
+    {
+        auto at = [axis](const DynamicLight& light) { return axis == 0 ? light.mPos.mX : light.mPos.mY; };
+        // A little over the reach, for the rounding on both sides.
+        auto reach = [](const DynamicLight& light) { return (light.mRange > 0.0f ? light.mRange : 0.0f) + 0.05f; };
+        float lo = 0.0f, hi = 1.0f;
+        for (int i = 0; i < lights; i++)
+        {
+            const float a = at(sDynamicLights[i]), r = reach(sDynamicLights[i]);
+            lo = i == 0 || a - r < lo ? a - r : lo;
+            hi = i == 0 || a + r > hi ? a + r : hi;
+        }
+        const float scale = static_cast<float>(kDynSlabs) / (hi - lo);
+        pMap[axis] = lo;
+        pMap[2 + axis] = scale;
+        for (int i = 0; i < lights; i++)
+        {
+            const float a = at(sDynamicLights[i]), r = reach(sDynamicLights[i]);
+            const int first = std::max(static_cast<int>((a - r - lo) * scale), 0);
+            const int last = std::min(static_cast<int>((a + r - lo) * scale), kDynSlabs - 1);
+            for (int slab = first; slab <= last; slab++)
+            {
+                pBits[(axis * kDynSlabs + slab) * rowWords + (i >> 5)] |= 1u << (i & 31);
+            }
+        }
+    }
+}
+
 void BuildDynLightTable(int count, std::vector<unsigned char>& out)
 {
     const int groups = count / kDynLightGroup;
-    // posRange 16N, colourCeil 16N, dir 16N, shadowSlot 16N, group 16G (= N bytes), count 4 rounded to 16.
-    const int bytes = 65 * count + 16;
+    const int bytes = DynLightTableBytes(count);
     out.assign(static_cast<size_t>(bytes), 0);
     unsigned char* pRaw = &out[0];
     const int lights = sDynamicCount < count ? sDynamicCount : count;
@@ -936,6 +987,10 @@ void BuildDynLightTable(int count, std::vector<unsigned char>& out)
         pGroup[3] = sDynamicGroup[g][3];
     }
     *reinterpret_cast<int*>(pRaw + 65 * count) = lights;
+    if (count > kDynLightGroup)
+    {
+        BuildDynLightSlabs(count, lights, pRaw + 65 * count + 16);
+    }
 }
 
 void UploadDynLights(const GLFuncs& gl)
@@ -1091,6 +1146,8 @@ bool CreateTarget(const GLFuncs& gl)
         gl.glDeleteTextures(1, &sSoftDepthTex);
         gl.glDeleteFramebuffers(1, &sFbo);
         gl.glDeleteFramebuffers(1, &sSoftDepthFbo);
+        sFbo = sSoftDepthFbo = 0; // a second try must not delete names that are in use again
+        sColourTex = sDepthTex = sSoftDepthTex = 0;
     }
     gl.glGenTextures(1, &sColourTex);
     gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
@@ -1119,7 +1176,12 @@ bool CreateTarget(const GLFuncs& gl)
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (status != GL_FRAMEBUFFER_COMPLETE)
     {
-        fprintf(stderr, "[render3d] framebuffer incomplete: 0x%x\n", status);
+        fprintf(stderr, "[render3d] framebuffer incomplete: 0x%x (%s)\n", status, sColourHdr ? "half floats" : "8 bits");
+        if (sColourHdr)
+        {
+            sHdrRefused = true;
+            return CreateTarget(gl);
+        }
         return false;
     }
     // Turn 593: the soft-particle depth copy (CaptureSoftFxDepth): a depth-only target the scene's depth is blitted
@@ -1472,6 +1534,15 @@ const GLFuncs& Funcs()
 {
     static GLFuncs sNone = {};
     return sGl ? *sGl : sNone;
+}
+
+// The part of the frame's width the post pass and the composite draw into (SetPresentRect): all of it, or one eye's
+// half in the stereo preview.
+static float sPresentX = 0.0f, sPresentW = 1.0f;
+void SetPresentRect(float x, float w)
+{
+    sPresentX = x;
+    sPresentW = w;
 }
 
 void SetCamera(const Camera& camera)
@@ -1864,16 +1935,19 @@ std::string SkySource()
 }
 
 float sTargetScale = -1.0f;
+// Two eyes side by side (PLAN-VR): each is drawn into a target half the frame's width, the size of the half it is
+// shown in. A full-width target cost every eye twice the fragments it has room for.
+bool sStereoTarget, sTargetIsStereo;
 
 bool Ensure(GLRenderer* pRenderer)
 {
-    if (sFailed || !pRenderer)
+    if (sFailed || !pRenderer || PortShader::StartSkips3D()) // turn 1030
     {
         return false;
     }
     const float wantedScale = RenderScale();
     if (sReady && sFrameWidth == pRenderer->TargetWidth() && sFrameHeight == pRenderer->TargetHeight() &&
-        fabsf(sTargetScale - wantedScale) < 0.001f && sColourHdr == HdrOn())
+        fabsf(sTargetScale - wantedScale) < 0.001f && sColourHdr == HdrOn() && sTargetIsStereo == sStereoTarget)
     {
         return true;
     }
@@ -1891,7 +1965,8 @@ bool Ensure(GLRenderer* pRenderer)
     // draws its HUD over. The 2D view is untouched — it draws into the game's own target at full size.
     const float scale = wantedScale;
     sTargetScale = scale;
-    sWidth = static_cast<int>(static_cast<float>(sFrameWidth) * scale + 0.5f);
+    sTargetIsStereo = sStereoTarget;
+    sWidth = static_cast<int>(static_cast<float>(sFrameWidth) * scale * (sStereoTarget ? 0.5f : 1.0f) + 0.5f);
     sHeight = static_cast<int>(static_cast<float>(sFrameHeight) * scale + 0.5f);
     if (sWidth < 64)
     {
@@ -2004,6 +2079,11 @@ bool Ensure(GLRenderer* pRenderer)
     return true;
 }
 
+bool Failed()
+{
+    return sFailed || PortShader::StartSkips3D();
+}
+
 bool Ready()
 {
     return sReady;
@@ -2013,8 +2093,18 @@ void SetShadowLightBasis(const Vec3& centre)
 {
     // The light looks along the sun, from a box centred on the character: right and up are any pair across that
     // direction, and the world's own up keeps the map from tumbling as the sun moves.
-    const Sun sun = EffectiveSun();
-    Vec3 fwd = {-sun.mToSun.mX, -sun.mToSun.mY, -sun.mToSun.mZ};
+    // Turn 1027: the day clock moves the sun every frame, and a map of the level is only worth keeping for a light
+    // that stands still, so the shadows' sun moves in steps of 0.001 (a texel or two of the near map at a shadow's
+    // tip, some ten steps a second). REG2_3D_SUNSTEP sets the step, 0 follows the clock.
+    static Vec3 sHeldSun = {0.0f, 0.0f, 0.0f};
+    const char* pStep = getenv("REG2_3D_SUNSTEP");
+    const float step = pStep && *pStep ? static_cast<float>(atof(pStep)) : 0.001f;
+    const Vec3 toSun = EffectiveSun().mToSun;
+    if (fabsf(toSun.mX - sHeldSun.mX) + fabsf(toSun.mY - sHeldSun.mY) + fabsf(toSun.mZ - sHeldSun.mZ) >= step)
+    {
+        sHeldSun = toSun;
+    }
+    Vec3 fwd = {-sHeldSun.mX, -sHeldSun.mY, -sHeldSun.mZ};
     const float len = sqrtf(fwd.mX * fwd.mX + fwd.mY * fwd.mY + fwd.mZ * fwd.mZ);
     if (len > 1e-4f)
     {
@@ -3255,6 +3345,10 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     {
         pv.mDof = pv.mRays = pv.mBlur = 0.0f;
     }
+    if (sEyeFrame)
+    {
+        pv.mDof = pv.mBlur = 0.0f;
+    }
     float gather[kGatherRows][4];
     if (GatherValues(gather))
     {
@@ -3335,7 +3429,7 @@ bool HdrOn()
 #else
     const float fallback = 1.0f;
 #endif
-    return EnvStrength("REG2_3D_HDR", fallback) > 0.0f && PortLighting::Modern() && PostEnabled() &&
+    return !sHdrRefused && EnvStrength("REG2_3D_HDR", fallback) > 0.0f && PortLighting::Modern() && PostEnabled() &&
            !PortShader::LowProfile();
 }
 
@@ -3396,6 +3490,7 @@ bool EnsureGather(const GLFuncs& gl)
             sGatherMix = PortShader::Uniform(gl, sGatherProgram, "uGatherMix");
             sGatherAir = PortShader::Uniform(gl, sGatherProgram, "uGatherAir");
             sGatherSize = PortShader::Uniform(gl, sGatherProgram, "uGatherSize");
+            sGatherSun = PortShader::Uniform(gl, sGatherProgram, "uGatherSun");
             sBlurDepth = PortShader::Uniform(gl, sBlurProgram, "uDepth");
             sBlurSurface = PortShader::Uniform(gl, sBlurProgram, "uGatherSurface");
             sBlurAir = PortShader::Uniform(gl, sBlurProgram, "uGatherAirTex");
@@ -3457,7 +3552,7 @@ void BindUnit(const GLFuncs& gl, int unit, GLuint texture)
 }
 
 // The gather and its blur over the finished 3D target. Leaves its two pictures in sGatherTex[2] and [3].
-bool RunGather(const GLFuncs& gl)
+bool RunGather(const GLFuncs& gl, const PostValues& post)
 {
     float rows[kGatherRows][4];
     if (!GatherValues(rows) || !EnsureGather(gl))
@@ -3486,6 +3581,7 @@ bool RunGather(const GLFuncs& gl)
     gl.glUniform4f(sGatherMix, rows[0][0], rows[0][1], rows[0][2], rows[0][3]);
     gl.glUniform4f(sGatherAir, rows[1][0], rows[1][1], rows[1][2], rows[1][3]);
     gl.glUniform4f(sGatherSize, rows[2][0], rows[2][1], rows[2][2], rows[2][3]);
+    gl.glUniform4f(sGatherSun, post.mSunU[0], post.mSunU[1], post.mRays * post.mSunFront * post.mSunCloud * 1.35f, 0.0f);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sGatherFbo[1]);
     gl.glUseProgram(sBlurProgram.mId);
@@ -3529,19 +3625,24 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     // The post pass draws straight into the game's own target, sampling the 3D target it is not attached to: a
     // second intermediate texture and a composite step after it only added a copy (and a place for a feedback loop).
     pRenderer->FlushPending();
-    const bool gathered = RunGather(gl);
-    pRenderer->BindSceneTarget();
     PostValues pv;
     FillPostValues(focusDistance, &pv, true);
     if (topDown)
     {
         pv.mDof = pv.mRays = pv.mBlur = 0.0f;
     }
+    if (sEyeFrame)
+    {
+        pv.mDof = pv.mBlur = 0.0f;
+    }
+    const bool gathered = RunGather(gl, pv);
+    pRenderer->BindSceneTarget();
     if (gathered)
     {
-        pv.mBloom = 0.0f; // the gather's own
+        pv.mBloom = pv.mRays = 0.0f; // the gather's own
     }
-    gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
+    gl.glViewport(static_cast<int>(sPresentX * static_cast<float>(sFrameWidth)), 0,
+                  static_cast<int>(sPresentW * static_cast<float>(sFrameWidth)), sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_BLEND);
     gl.glDisable(GL_CULL_FACE);
@@ -3674,7 +3775,8 @@ void Compose(GLRenderer* pRenderer)
     pRenderer->FlushPending();
     pRenderer->BindSceneTarget();
     // The frame's own viewport: the 3D target is sampled across all of it (linear, so a smaller target is stretched).
-    gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
+    gl.glViewport(static_cast<int>(sPresentX * static_cast<float>(sFrameWidth)), 0,
+                  static_cast<int>(sPresentW * static_cast<float>(sFrameWidth)), sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_CULL_FACE);
     gl.glDisable(GL_SCISSOR_TEST);
@@ -3745,6 +3847,8 @@ bool SaveLogicalFrame(const char* pPath)
 
 void DumpFullFrame(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
 {
+    // PLAN-VR stage 2: the end of the game's frame is the end of the headset's.
+    PortVR::EndScene(pRenderer, fbo, width, height);
     static int sFrames;
     static int sShot;
     // REG2_3D_API's "shot <path>": the frame composed right now, answered to the script once the file is on disk.
@@ -4113,7 +4217,7 @@ void FillFrameValues(FrameValues* p)
     // A short near plane (0.05 cells): with true clip-space w in ProjectWorld the hardware clips geometry behind the
     // eye, and a camera zoomed right up to the character against a wall still keeps his body in front of the near
     // plane instead of cutting it away.
-    p->mNearFar[0] = 0.05f;
+    p->mNearFar[0] = sCamera.mNear > 0.0f ? sCamera.mNear : 0.05f; // first person: Camera::mNear
     p->mNearFar[1] = 220.0f;
     // The moon's own shadow is the same directional map as the sun's, only wider: a diffuse light throws a soft
     // penumbra. Turn 387: 1.8x the texels at midnight instead of the old 3.4x — at 3.4 a pedestrian's shadow was a
@@ -4807,7 +4911,26 @@ bool SharedFrameWanted()
 {
     static const bool sWanted = [] {
         const char* pSwitch = getenv("REG2_3D_VKSHARED");
-        return !(pSwitch && *pSwitch && atoi(pSwitch) == 0);
+        if (pSwitch && *pSwitch)
+        {
+            return atoi(pSwitch) != 0;
+        }
+#if defined(_WIN32)
+        // Turn 1028: under Wine and Proton OpenGL takes the handle without an error and samples an empty picture: a
+        // black world behind the HUD.
+        const HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+        if (ntdll && ::GetProcAddress(ntdll, "wine_get_version"))
+        {
+            fprintf(stderr, "[render3d] shared frame: off under Wine, frames come back by readback\n");
+            return false;
+        }
+#endif
+        if (!PortVk3D::SharesGlDevice())
+        {
+            fprintf(stderr, "[render3d] shared frame: OpenGL runs on another GPU, frames come back by readback\n");
+            return false;
+        }
+        return true;
     }();
     return sWanted;
 }
@@ -4861,6 +4984,15 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f || vk.mPost.mRows[15][1] > 0.0f ||
                    vk.mPost.mRows[24][0] > 0.0f;
     vk.mWithGather = GatherValues(vk.mGather);
+    if (vk.mWithGather)
+    {
+        // The sun's rays are the gather's (shader/gather.glsl GatherSunRays) and not the post pass's then.
+        float(*pPost)[4] = vk.mPost.mRows;
+        vk.mGather[3][0] = pPost[2][0];
+        vk.mGather[3][1] = pPost[2][1];
+        vk.mGather[3][2] = pPost[1][2] * pPost[2][2] * pPost[15][0] * 1.35f;
+        pPost[1][2] = 0.0f;
+    }
     vk.mHdr = vk.mWithPost && vk.mFrame[19][3] > 0.5f;
     if (!vk.mHdr) { vk.mFrame[19][3] = 0.0f; }
     vk.mPost.mRows[24][3] = vk.mHdr ? 1.0f : 0.0f;
@@ -5016,6 +5148,18 @@ void PumpModelShots()
         // A failed shot hands the next frame back to the GL 3D passes instead of leaving the picture without a 3D
         // view (VulkanOnly reads this frame's result on the next frame).
         sVkFrameLastOk = sVkFrameValid;
+        // Turn 1028: every try uploads the world and builds the pipelines anew, so a backend that keeps failing (no
+        // memory, a lost device) held the game at a few frames a second behind OpenGL's picture.
+        static int sFailures;
+        sFailures = sVkFrameValid ? 0 : sFailures + 1;
+        if (sFailures >= 5)
+        {
+            sFailures = 0;
+            fprintf(stderr, "[render3d] the Vulkan renderer keeps failing: OpenGL from here on\n");
+            PortOptions3D::VulkanFailed();
+            sVkFrameLastOk = false;
+            PortVk3D::Shutdown();
+        }
         if (getenv("REG2_3D_VULKANFRAMEDBG"))
         {
             fprintf(stderr, "[vk3d] frame %dx%d -> %s\n", sWidth, sHeight, sVkFrameValid ? "ok" : "failed");
@@ -5485,10 +5629,13 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
         // the whole frame being built every frame (14.7 MB at 2560x1440).
         gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, &sVkFramePixels[0]);
     }
-    // The frame the game draws into, drawn the way Compose draws the GL 3D target.
+    // The frame the game draws into, drawn the way Compose draws the GL 3D target. The capture ahead of this may have
+    // loaded a texture behind the renderer's back.
+    pRenderer->InvalidateState();
     pRenderer->FlushPending();
     pRenderer->BindSceneTarget();
-    gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
+    gl.glViewport(static_cast<int>(sPresentX * static_cast<float>(sFrameWidth)), 0,
+                  static_cast<int>(sPresentW * static_cast<float>(sFrameWidth)), sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_CULL_FACE);
     gl.glDisable(GL_SCISSOR_TEST);
@@ -5584,6 +5731,7 @@ void ContextLost()
     sVkSharedTex = sVkSharedMem = 0;
 #endif
     sFailed = false;
+    sHdrRefused = false;
 }
 } // namespace PortPass3D
 
@@ -5603,6 +5751,16 @@ float ShadowExtent()
 void SetShadowExtent(float cells)
 {
     sExtentOverride = cells > 0.0f ? (cells < 8.0f ? 8.0f : cells) : 0.0f;
+}
+
+void SetStereoTarget(bool on)
+{
+    sStereoTarget = on;
+}
+
+void SetEyeFrame(bool on)
+{
+    sEyeFrame = on;
 }
 
 void SetTopDownFrame(bool on)

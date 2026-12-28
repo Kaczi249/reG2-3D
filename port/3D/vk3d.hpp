@@ -46,6 +46,9 @@ struct SkyParams
 bool Init();
 bool Ready();
 void Shutdown();
+// Turn 1028: false when the device is known to be another GPU than the OpenGL context's (a laptop with two): a picture
+// one of them wrote is then not handed to the other in place, but read back.
+bool SharesGlDevice();
 
 // Renders the sky into a Vulkan image of its own, reads it back and writes it as a PNG: the check of the Vulkan
 // path against the GL one (same camera, same sky values, so the pictures can be compared).

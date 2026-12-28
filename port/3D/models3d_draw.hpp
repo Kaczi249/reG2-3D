@@ -68,6 +68,14 @@ struct PedClipPlay
     float mWeight = 0.0f;
     float mLegs = 1.0f;
     bool mMirror = false;
+    // A driver's hands closed round the steering wheel, over whatever the clip does with his arms: for the left hand and the
+    // right one the point of the rim they hold, the way from the hub to it and the way up along the rim, and the way of the
+    // column towards him; in the body's own space (x to its left, y up, -z ahead).
+    bool mHold = false;
+    float mRim[2][3] = {};
+    float mRimOut[2][3] = {};
+    float mRimUp[2][3] = {};
+    float mRimAxis[3] = {};
 };
 
 struct Instance
@@ -116,6 +124,16 @@ struct Instance
     bool mUnlitCard = false;
     // A static map piece (the crane mast): never faded out by the game's body drawing range.
     bool mAlwaysDrawn;
+    // PLAN-VR stage 1: the player's own body in the eye view: left out of the colour passes, its shadow stays.
+    bool mEyeHidden = false;
+    // PLAN-VR stage 1: the car the eye view sits in: it and the people in it do not fade out of the eye's way.
+    bool mEyeInside = false;
+    // The first-person view's own body: drawn without its head in the colour passes (the eye is in it).
+    bool mNoHead = false;
+    // The first-person body leant back about its own eyes by this angle, in the colour passes only: the arms and the
+    // gun follow a look upwards and stay in the picture (SetLastEyeTilt).
+    float mEyeTilt = 0.0f;
+    bool mFirstPerson = false;  // the player's own body seen from its eyes: the arms take the first-person holds
     // A ground decal: a skid mark or a blood pool lies on the floor at the sprite's own angle instead of standing
     // up facing the camera, which is how the game's own top-down view shows it.
     bool mFlat;
@@ -210,6 +228,8 @@ struct Instance
     // (tank cannon, water cannon, gun jeep machine gun: `Car::HandleRoofTurretRotation` / `PortTwinStick::AimTurret`).
     // The shader turns every mesh whose material names a turret about the turret base's own centre.
     float mTurretAngle;
+    // How far the steering wheel is turned, in radians, to the left positive (SetLastSteering).
+    float mSteering = 0.0f;
     // How far each of the car's doors is open, 0 shut .. 1 swung out, straight from the game's own Car_Door state
     // (car door states opening_2/open_1/closing_3 and the door's animation frame).
     float mDoors[4];
@@ -351,6 +371,8 @@ int InstanceCount();
 // The body added last sits in the car at place `host`: it fades with the car, casts no shadow of its own and is left out
 // where the car's windows are too far away to look through.
 void SetLastRider(int host);
+// The car added last: its steering wheel turned by `angle` radians, to the left positive.
+void SetLastSteering(float angle);
 // An authored object (the phone booth): four colours read from the sprite it stands in for — the frame takes the
 // phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.
 void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
@@ -386,6 +408,19 @@ bool HasEmblem(int model);
 // can fade it in on load and leave a fading ghost when the game drops it. Call right after AddCar/AddPed(AddPedLying),
 // before any billboard card for the same sprite is added.
 void SetLastFadeKey(const void* pKey);
+// PLAN-VR stage 1: the instance added last is the body the eye view looks out of (Instance::mEyeHidden).
+void SetLastEyeHidden();
+// PLAN-VR stage 1: the eye view sits in this instance (a car; Instance::mEyeInside).
+void SetEyeInside(int instance);
+// The instance added last is the first-person view's own body (Instance::mNoHead).
+void SetLastNoHead();
+void SetLastEyeTilt(float pitch);
+// The first-person holds' numbers (REG2_3D_FPT=<v0,v1,...>, read every frame under REG2_3D_FPLIVE): see FpTune's
+// table in models3d_draw.cpp.
+float FpTune(int index);
+// Where the first-person body's eyes were in the pose drawn last, from the body's own place (the level's axes);
+// false when no such body has been posed since the last call.
+bool EyeHeadOffset(float out[3]);
 // Turn 556: once a frame, after the frame's instances are gathered: advances the car/body spawn/despawn fades by
 // `dt` seconds and appends the fading-out ghosts of the models the game no longer handed in. The duration is
 // REG2_3D_MODELFADE seconds (0 turns the fade off). ResetModelFades drops the tracked models (view or level change).
@@ -483,6 +518,8 @@ bool Ready();
 // The sprite stand-in program built (it is built before the models, and independently of them): a failed model
 // program can still put the game's own sprites in the 3D view instead of leaving them in the 2D layer.
 bool SpritesReady();
+// Turn 1028: not even the sprites' program could be built: nothing can stand on the 3D world.
+bool Failed();
 
 void Draw(const GLFuncs& gl);
 

@@ -10,20 +10,21 @@ import numpy as np
 import kit
 from kit import colour, core
 
-# The icons' own greys (a green gunmetal), a little apart from each other so that the parts read at arm's length.
-BODY = colour("wpn_blued", 60, 74, 67)
-LIGHT = colour("wpn_metal", 108, 130, 118)
-DARK = colour("wpn_dark", 21, 26, 24)
-GRIP = colour("wpn_grip", 40, 44, 40)
-CHECK = colour("wpn_grip_check", 74, 82, 74)
-TUBE = colour("wpn_tank", 84, 108, 95)
-HOSE = colour("wpn_hose", 134, 160, 146)
+# Gunmetal, bare steel, rubber, walnut and sand paint: the weapon in the hand is not green (the street pickups and
+# the HUD icons are, see GREEN below). The same colours are the base of tools/atlas/weapon_textures.py's tiles.
+BODY = colour("wpn_blued", 52, 56, 62)
+LIGHT = colour("wpn_metal", 132, 134, 138)
+DARK = colour("wpn_dark", 24, 24, 26)
+GRIP = colour("wpn_grip", 38, 36, 34)
+CHECK = colour("wpn_grip_check", 72, 58, 46)
+TUBE = colour("wpn_tank", 118, 108, 88)
+HOSE = colour("wpn_hose", 70, 70, 74)
 COIL = colour("wpn_coil", 176, 196, 255)
-BOTTLE = colour("wpn_bottle", 62, 104, 78)
+BOTTLE = colour("wpn_bottle", 122, 74, 30)
 RAG = colour("wpn_rag", 206, 198, 172)
 FLAME = colour("wpn_flame", 255, 138, 16)
 FLAME_RED = colour("wpn_flame_red", 214, 40, 6)
-OLIVE = colour("wpn_grenade", 66, 84, 66)
+OLIVE = colour("wpn_grenade", 58, 58, 56)
 
 # The street pickups wear the green of the code_obj1 sprites (18..105); the car's smg their orange-brown (134..141).
 GREEN = [colour("pck_g_dark", 20, 62, 34), colour("pck_g_mid", 38, 104, 58), colour("pck_g_light", 62, 146, 86),
@@ -49,7 +50,7 @@ class Gun(object):
 
     def tube(self, mat, row, profile, sides=20, x=0.0, sx=1.0, sy=1.0):
         """A turned part along the barrel: [(radius, column)]."""
-        kit.turned(self.m, mat, (x, -row, 0), (0, 0, 1), profile, max(8, int(sides * .7)), sx=sx, sy=sy)
+        kit.turned(self.m, mat, (x, -row, 0), (0, 0, 1), profile, max(10, sides), sx=sx, sy=sy)
 
     def cyl(self, mat, row, c0, c1, r, sides=20, bevel=0.4, x=0.0, sx=1.0, sy=1.0):
         self.tube(mat, row, [(0, c0), (r - bevel, c0), (r, c0 + bevel), (r, c1 - bevel), (r - bevel, c1), (0, c1)], sides, x, sx, sy)
@@ -71,31 +72,36 @@ class Gun(object):
         """The rear half every gun in the art shares, moved by (columns, rows) from where the pistol's icon has it."""
         q = lambda *p: np.array([(a + dc, b + dr) for a, b in p], float)
         self.side(BODY, kit.soft(q((16, 2), (37, 2), (37, 12), (31.6, 12), (31, 15), (16, 15)), (.2, 1.2, 1.2, 1, .4, .3)), half - .5, .8)
-        self.cyl(BODY, 6.6 + dr, 25.6 + dc, 38.2 + dc, 4.5, 18, .9, sx=.96)                 # the round rear end
-        self.cyl(DARK, 6.6 + dr, 37.9 + dc, 38.6 + dc, 3.3, 18, .2, sx=.96)
+        self.cyl(BODY, 6.6 + dr, 25.6 + dc, 38.2 + dc, 4.5, 28, .9, sx=.96)                 # the round rear end
+        self.cyl(DARK, 6.6 + dr, 37.9 + dc, 38.6 + dc, 3.3, 28, .2, sx=.96)
         # the frame plate round the action, the button in it and the dark collar hung below the top
         self.flanks(BODY, kit.soft(q((17.2, 3.4), (26, 3.4), (28.5, 7), (28.5, 13.6), (17.2, 13.6)), .8), half - .5, .55, .25)
         self.flanks(DARK, kit.soft(q((19.6, 2.8), (26.4, 2.8), (25.2, 7.8), (20.9, 7.8)), .9), half + .05, .22)
-        self.pin(LIGHT, 5 + dr, 23 + dc, 1.35, half + .25, .35, 12)
+        self.pin(LIGHT, 5 + dr, 23 + dc, 1.35, half + .25, .35, 16)
         self.flanks(LIGHT, kit.soft(q((26.8, 8), (31.2, 8), (31.2, 9.1), (26.8, 9.1)), .4), 4.25, .3)   # the lit safety catch
-        self.pin(DARK, 12 + dr, 19.2 + dc, .7, half + .05, .2, 8)
-        self.pin(DARK, 12 + dr, 27 + dc, .7, half + .05, .2, 8)
+        self.pin(DARK, 12 + dr, 19.2 + dc, .7, half + .05, .2, 10)
+        self.pin(DARK, 12 + dr, 27 + dc, .7, half + .05, .2, 10)
         # trigger guard and trigger
         self.line(BODY, [(0, 14.6 + dr, 18.8 + dc), (0, 17.6 + dr, 18.9 + dc), (0, 19.2 + dr, 20 + dc), (0, 19.5 + dr, 22.5 + dc),
-                         (0, 19.2 + dr, 25.5 + dc), (0, 18.4 + dr, 27 + dc)], .62, 8)
-        self.line(LIGHT, [(0, 14.6 + dr, 23.4 + dc), (0, 16.2 + dr, 23.3 + dc), (0, 17.8 + dr, 22.4 + dc)], .5, 6)
+                         (0, 19.2 + dr, 25.5 + dc), (0, 18.4 + dr, 27 + dc)], .62, 10)
+        self.line(LIGHT, [(0, 14.6 + dr, 23.4 + dc), (0, 16.2 + dr, 23.3 + dc), (0, 17.8 + dr, 22.4 + dc)], .5, 8)
         # the raked grip with its chequered cheeks
         self.side(GRIP, kit.soft(q((25.8, 13.8), (31.6, 13.8), (31.6, 16), (35, 21.4), (38.2, 25.4), (37.6, 28.4), (33.6, 30), (30.4, 30),
                                    (27.4, 23.4)), (.2, .2, 1, 3, 1.6, 1.2, 1, .9, 3)), 2.9, 1.1)
         cheek = q((28.6, 16.6), (30.8, 16.6), (34, 21.8), (36.6, 25.4), (36.2, 27.2), (32, 27.4), (29.2, 22.4))
         self.flanks(DARK, kit.soft(cheek, .5), 2.85, .22)
-        d = core.unit(np.array([.52, .85]))
-        for k in range(6):                                                                    # diagonal cuts of the chequering
-            a = np.array([29.2 + dc, 18.2 + dr]) + d * k * 1.75
-            self.flanks(CHECK, kit.bar(a[0] - .1, a[1] + .5, a[0] + 2.9 + .12 * k, a[1] - 1.1, .75), 3.02, .22, .1)
+        # the diagonal cuts of the chequering: each ends inside the cheek and lies in its face, not on rods proud of it
+        along, across = core.unit(np.array([.42, .91])), core.unit(np.array([.91, -.42]))
+        for k in range(7):
+            m = np.array([30.1 + dc, 18.0 + dr]) + along * k * 1.32
+            wide = 1.0 + .16 * k
+            a, b = m - across * wide, m + across * wide
+            self.flanks(CHECK, kit.bar(a[0], a[1], b[0], b[1], .55), 3.05, .1, .04)
         self.side(DARK, kit.soft(q((30.2, 29.4), (37.6, 28), (37.4, 29.2), (33.4, 30.7), (30.4, 30.7)), .4), 3.0, .3)
-        if sight:
-            self.side(DARK, q((30.6, 2.2), (31.2, .8), (32.8, .8), (33.4, 2.2)), 1.4, .2)
+        if sight:                                                                             # the same block from the side, a notch from behind
+            for s in (-1, 1):
+                self.side(DARK, q((30.6, 2.2), (31.2, .8), (32.8, .8), (33.4, 2.2)), .5, .15, s * .95)
+            self.side(DARK, q((30.6, 2.3), (30.9, 1.5), (33.1, 1.5), (33.4, 2.3)), 1.4, .1)
 
     def action(self, c0, c1, r0=2, r1=14, half=3.4):
         """The slotted front receiver of the smg, the launcher and the shotgun: two dark slots between bright ribs."""
@@ -139,7 +145,7 @@ def pistol():
     g.flanks(TUBE, kit.soft([(5, 4.6), (15.4, 4.6), (15.4, 8), (5, 8)], .5), 3.0, .3)
     for k in range(4):
         g.flanks(DARK, kit.bar(6.4 + k * 1.3, 5, 6.0 + k * 1.3, 7.6, .5), 3.25, .15, .05)
-    g.muzzle(6.4, 1.0, 2.1, .7)
+    g.muzzle(6.4, 1.0, 2.1, .7, LIGHT, 3.0, 24)
     g.side(DARK, [(3, 3.2), (3.4, 2), (4.8, 2), (5.4, 3.2)], .7, .15)
     g.rear(0, 0)
     return g.m
@@ -154,23 +160,23 @@ def smg_body(g, d=0):
 
 def smg():
     g = Gun()
-    g.tube(DARK, 7.6, [(1.5, 1.2), (1.7, 1.5), (1.7, 6), (0, 6)], 14)
-    g.muzzle(7.6, .9, 1.75, .65, DARK, 1.6, 14)
-    g.tube(BODY, 7.6, [(0, 4.6), (2.6, 4.6), (4.0, 6.2), (4.4, 7.4), (4.4, 12), (4.0, 12.6), (4.0, 14.4), (0, 14.4)], 20)
+    g.tube(DARK, 7.6, [(1.5, 1.2), (1.7, 1.5), (1.7, 6), (0, 6)], 18)
+    g.muzzle(7.6, .9, 1.75, .65, DARK, 1.6, 18)
+    g.tube(BODY, 7.6, [(0, 4.6), (2.6, 4.6), (4.0, 6.2), (4.4, 7.4), (4.4, 12), (4.0, 12.6), (4.0, 14.4), (0, 14.4)], 28)
     for c in (7.6, 9.3, 11):
-        g.tube(DARK, 7.6, [(4.3, c - .35), (4.62, c - .2), (4.62, c + .3), (4.3, c + .45)], 20)
+        g.tube(DARK, 7.6, [(4.3, c - .35), (4.62, c - .2), (4.62, c + .3), (4.3, c + .45)], 28)
     smg_body(g)
     return g.m
 
 
 def silenced():
     g = Gun()
-    g.tube(DARK, 7.5, [(2.5, 1.2), (2.8, 1.6), (2.8, 20), (2.5, 20.4), (0, 20.4)], 18)
-    g.muzzle(7.5, 1.0, 2.8, 1.5, DARK, 1.4, 18)
+    g.tube(DARK, 7.5, [(2.5, 1.2), (2.8, 1.6), (2.8, 20), (2.5, 20.4), (0, 20.4)], 24)
+    g.muzzle(7.5, 1.0, 2.8, 1.5, DARK, 1.4, 24)
     for c in (4, 8, 12, 16):
-        g.tube(GRIP, 7.5, [(2.7, c), (3.0, c + .15), (3.0, c + .8), (2.7, c + .95)], 18)
-    g.tube(BODY, 7.5, [(0, 19.8), (3.4, 19.8), (4.5, 21), (4.5, 27), (3.9, 27.6), (3.9, 29.4), (0, 29.4)], 20)
-    g.tube(LIGHT, 7.5, [(4.4, 22), (4.75, 22.2), (4.75, 23.8), (4.4, 24)], 20)
+        g.tube(GRIP, 7.5, [(2.7, c), (3.0, c + .15), (3.0, c + .8), (2.7, c + .95)], 24)
+    g.tube(BODY, 7.5, [(0, 19.8), (3.4, 19.8), (4.5, 21), (4.5, 27), (3.9, 27.6), (3.9, 29.4), (0, 29.4)], 28)
+    g.tube(LIGHT, 7.5, [(4.4, 22), (4.75, 22.2), (4.75, 23.8), (4.4, 24)], 28)
     smg_body(g, 15)
     return g.m
 
@@ -225,14 +231,13 @@ def shotgun():
     g.cyl(LIGHT, 12.4, .8, 2.2, 1.7, 16, .3)
     g.side(DARK, kit.soft([(6, 3.4), (8.8, 3.4), (8.8, 15.4), (6, 15.4)], .8), 2.9, .5)          # the barrel clamp
     g.side(DARK, [(6.6, 3.6), (7, 2), (8, 2), (8.4, 3.6)], .7, .15)
-    g.cyl(TUBE, 5.8, 31.6, 39.5, 3.5, 18, .8)
+    g.cyl(TUBE, 5.8, 31.6, 39.5, 3.5, 24, .8)
     prof = [(0, 28), (3.0, 28)]
     for k in range(5):                                                                            # the ribbed pump
         prof += [(3.7, 28.5 + k * 3.1), (3.7, 30.6 + k * 3.1), (3.0, 30.8 + k * 3.1), (3.0, 31.4 + k * 3.1)]
     g.tube(GRIP, 12.6, prof + [(0, 43.6)], 18, sy=1.05)
     g.action(38.6, 52.6, .8, 14.4, 3.4)
     g.rear(36, -1, sight=False)
-    g.side(BODY, kit.soft([(62, .9), (66, 1.6), (69, 4.6), (69, 12), (62, 12)], (1, 2, 2, 1.5, .3)), 3.0, .8)
     return g.m
 
 

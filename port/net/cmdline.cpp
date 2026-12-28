@@ -21,7 +21,7 @@ const char kUsage[] =
     "                        .zip, .7z) into the game folder, then quit; prints progress lines (RecompLauncher)\n"
     "  --help                this list\n"
     "\n"
-    "A dedicated server (headless: no window, no dialog, no sound; errors go to stderr and reG2-server.log):\n"
+    "A dedicated server (headless: no window, no dialog, no sound; errors go to stderr and reG23D-server.log):\n"
     "  --server              needs data/fstyle.sty, nyc.gci, a .gxt and its maps' .mmp, .gmp, .sty, .scr\n"
     "  --port N              UDP port, 27920\n"
     "  --map <mmp>           a map: data/<mmp>.mmp, by its file name (ls data/*.mmp)\n"

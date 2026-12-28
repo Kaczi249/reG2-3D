@@ -3,6 +3,7 @@
 #include "gl_renderer.hpp"
 #include "models3d_draw.hpp"
 #include "pass3d.hpp"
+#include "shader_common.hpp"
 #include "world3d.hpp"
 
 #include <SDL3/SDL.h>
@@ -24,6 +25,12 @@ bool Prewarm(GLRenderer* pRenderer)
     static bool sDone;
     if (sDone || !pRenderer)
     {
+        // Turn 1030: the start guard ends once the frames after the prewarm were shown.
+        static int sFrames;
+        if (sDone && sFrames < 5 && ++sFrames == 5)
+        {
+            PortShader::StartDone();
+        }
         return false;
     }
     if (const char* pSwitch = getenv("REG2_3D_PREWARM"))
@@ -38,6 +45,13 @@ bool Prewarm(GLRenderer* pRenderer)
         return false;
     }
     const Uint64 start = SDL_GetTicksNS();
+    PortShader::StartBegin(PortPass3D::Funcs()); // turn 1030
+    if (PortShader::StartSkips3D())
+    {
+        sDone = true;
+        return false;
+    }
+    PortShader::StartStep("the 3D view's frame");
     // The present/post/sky programs and the 3D target come with Ensure; it needs the frame's size, which is why this
     // waits for the first frame with a target (the window may still be 0x0 while it is being created).
     if (!PortPass3D::Ensure(pRenderer))

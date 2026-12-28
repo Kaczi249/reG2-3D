@@ -9,7 +9,7 @@ struct GatherPass
     // where the device has ray queries)
     static const int kBindings = 9;
     VkImage mImage[4] = {};         // surface, air as gathered; surface, air blurred
-    VkDeviceMemory mMemory[4] = {};
+    GpuMemory mMemory[4] = {};
     VkImageView mView[4] = {};
     VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout mLayout = VK_NULL_HANDLE;
@@ -26,7 +26,7 @@ struct GatherPass
         {
             if (mView[i]) { sVk.vkDestroyImageView(sDevice, mView[i], nullptr); }
             if (mImage[i]) { sVk.vkDestroyImage(sDevice, mImage[i], nullptr); }
-            if (mMemory[i]) { sVk.vkFreeMemory(sDevice, mMemory[i], nullptr); }
+            if (mMemory[i]) { FreeMemory(mMemory[i]); }
         }
         for (int i = 0; i < 3; i++)
         {

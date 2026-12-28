@@ -123,6 +123,7 @@ the original, and any key or a pad button that works in the menus skips it. libb
 frame rate and shows it in true colour, letterboxed, whatever the renderer settings; its sound goes through
 the game's mixer. The start turns `do_play_movie` on once, as soon as the game has the intro; set to 0
 afterwards, it stays. A movie that cannot be decoded is skipped.
+reG2-3D (turn 1026): if a start ends while it plays (a crash), the next one turns it off (`do_play_movie = 0`).
 Renderer options are in `gta2gl.ini` (`renderer/gta2gl.ini.example`);
 with the debug setting `do_debug_keys`, Scroll Lock toggles them.
 
@@ -149,10 +150,12 @@ data (`data/fstyle.sty`), and writes its settings and saves there:
 It holds `data/` (the game's data, the music in `data/GTAudio/`), `gta2_registry.ini` (settings),
 `gta2gl.ini` (renderer options), `player/` (saves and high scores) and `test/` (replays, logs).
 
-After an error message or, on Windows, a crash, `reG2.log` (a network server's: `reG2-server.log`; the start-up steps, the OpenGL driver,
-errors, message boxes and the crash report) is written in `RECOMPLAUNCHER_DATA` when it is set, else next to the
-executable when that folder is writable, else in the per-user folder, and the message gives its path. A run without an error
-writes no log.
+<!-- reG2-3D (turn 1026): one log, named after the executable -->
+The log is `reG23D.log` (a network server's: `reG23D-server.log`): the start-up steps, the OpenGL driver, the 3D view's lines,
+errors, message boxes and, on Windows, the crash report. It is written in `RECOMPLAUNCHER_DATA` when that is set, else next to
+the executable when that folder is writable, else in the per-user folder, from the 3D view's first line, an error message or
+a crash on; an error message gives its path. Each start writes it anew and keeps the last crash report of an earlier start at its
+top.
 
 Without the data there, a message box names what the setup reads (`kSourceKinds` in `setup/install.hpp`)
 and offers three choices:
@@ -429,7 +432,7 @@ The releases are 64-bit:
   `libEGL.dll` and `libGLESv2.dll`, this README and the libraries' licences. Built with llvm-mingw on UCRT, part of
   Windows 10 and later. The exe with
   its debug information is `work/symbols/reG23D-x64.exe` (the `symbols-*` artifact; reG2-3D binary name): the frames of a
-  crash report in `reG2.log` are module+offset, and the exe's are found with
+  crash report in `reG23D.log` are module+offset, and the exe's are found with
   `llvm-symbolizer --obj=reG23D-x64.exe -f -C 0x<0x140000000 + offset>`.
 - Linux, portable: `reG2-linux-x86_64.tar.gz`. Extract it anywhere and start `./reG23D` (reG2-3D). It brings
   SDL 3 (linked in) and OpenAL Soft, and takes glibc (2.29 or later), OpenGL, X11, Wayland and sound from the system,
@@ -520,7 +523,7 @@ the AppImage in a clean Debian, Ubuntu or Arch Linux container with the librarie
 | `GTA2_HEADLESS=1` | no window content, sound or gamepads (a network server is headless without `--window`) |
 | `GTA2_SPEED=<k>` | the game's clock k times faster |
 | `GTA2_NO_OPENAL=1`, `GTA2_HRTF=1` | no 3D sound; binaural 3D sound |
-| `GTA2_LOG_FILE=<file>` | the log written to that file as the game runs, instead of `reG2.log` |
+| `GTA2_LOG_FILE=<file>` | the log written to that file as the game runs, instead of `reG23D.log` |
 | `GTA2_NO_MESSAGEBOX=1` | message boxes only logged, never shown |
 | `GTA2_TEST_CRASH=1`, `GTA2_TEST_CRASH=abort` | a null pointer write or `abort()` once the window exists, to try the crash report |
 | `GTA2_TEST_CONTEXT_LOST=<frame>[,<frame>...]` | reG2-3D (turn 1024): the OpenGL context lost at those frames and made again, as Android does in the background (a desktop build keeps no copies of the textures for that: `-DGTA2GL_KEEP_TEXTURES=1`) |

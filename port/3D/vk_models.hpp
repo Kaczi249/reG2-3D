@@ -62,6 +62,7 @@ struct Draw
     int mModel;
     int mMesh;
     int mIndexCount;
+    int mFirstIndex;  // where in the mesh's index buffer the draw starts: past the fine list for the far one
     int mTextures[kTextureSlots];  // indices into the texture snapshot; -1 when the unit was unbound
     // The ModelFrame block's uniform rows and the attach matrix (Block's layout without the bones).
     float mRows[kBlockRows][4];

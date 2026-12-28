@@ -28,6 +28,15 @@ bool LowProfile();
 void CountCacheFrame();
 void CacheProven();
 
+// Turn 1030: the 3D layer's start (its programs, its Vulkan device), which the first frame of the menu runs: a driver
+// that crashes or hangs there never lets the player past the intro. Each step is noted in a file before it runs. After
+// two starts in a row that ended in it, the step is left out until the next version: Vulkan alone, or all of the 3D.
+void StartBegin(const GLFuncs& gl);
+void StartStep(const char* what);
+void StartDone(); // it is behind: a few frames were shown, or the app closes in good order
+bool StartSkips3D();
+bool StartSkipsVulkan();
+
 // Attribute locations are bound before linking so the VAO layout never changes.
 Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag,
                             const char* const* pNames, int attributeCount);

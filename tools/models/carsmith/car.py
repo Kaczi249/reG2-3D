@@ -812,4 +812,7 @@ class Car(object):
     def fit(self):
         """Onto the sprite's outline: the last word belongs to the footprint."""
         import footprint
+        import interior
+        wheel = interior.wheel_of(self.m)
         footprint.fit(self)
+        interior.round_wheel(self.m, wheel)

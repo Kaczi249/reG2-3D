@@ -12,7 +12,7 @@
   ],
   "start": {
     "program": ["reG23D.exe", "reG2.app", "reG2-linux-x86_64.AppImage", "reG23D"],
-    "env": { "GTA2_LOG_FILE": "{data}/reG2.log", "REG2_3D_BINARY": "reG2-3D" }
+    "env": { "GTA2_LOG_FILE": "{data}/reG23D.log", "REG2_3D_BINARY": "reG2-3D" }
   },
   "prepare": {
     "program": ["reG23D.exe", "reG2.app", "reG2-linux-x86_64.AppImage", "reG23D"],
