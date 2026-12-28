@@ -13,6 +13,7 @@
 // reG2-3D (turn 986): the plugin loader (port/src/plugins.cpp), run before the game's WinMain
 #include "../../src/plugins.hpp"
 #include "crash_report.hpp" // reG2-3D: the crash report (crash_report.cpp)
+#include "../../3D/shader_common.hpp" // reG2-3D: PortShader::CacheProven
 #if defined(__ANDROID__)
     // SDLActivity runs SDL_main from libmain.so.
     #include <SDL3/SDL_main.h>
@@ -166,6 +167,7 @@ static bool OnAppEvent(void*, SDL_Event* e)
     if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
     {
         port_EnterBackground();
+        PortShader::CacheProven(); // reG2-3D: the system may end the app there, which is no crash
     }
     return true;
 }
@@ -300,6 +302,11 @@ int main(int argc, char** argv)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): before SDL_Quit and the static destructors — the audio thread must not
     // outlive the mixer's own statics.
     port_ShutdownAudio();
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): all that is on its way to a file, now: on Android GameActivity ends the
+    // process without the exit handlers.
+    PortShader::CacheProven();
+    port_FlushRegistry();
+    fflush(NULL);
     SDL_Quit();
     return result;
 }

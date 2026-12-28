@@ -146,6 +146,28 @@ void Translate(const SDL_Event& e)
             break;
     }
 }
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): GTA2_TEST_CONTEXT_LOST=<frame>[,<frame>...]: the OpenGL context is destroyed and made
+// anew at those frames, as SDL does it on a phone that dropped it while the app was in the background.
+void TestLoseContext()
+{
+    static const char* sNext = getenv("GTA2_TEST_CONTEXT_LOST");
+    if (!sNext || !*sNext || !sMainWindow || port_FrameCount() < static_cast<unsigned>(atoi(sNext)))
+    {
+        return;
+    }
+    sNext = strchr(sNext, ',');
+    sNext = sNext ? sNext + 1 : NULL;
+    if (SDL_GLContext context = SDL_GL_GetCurrentContext())
+    {
+        SDL_GL_DestroyContext(context);
+        SDL_GL_MakeCurrent(sMainWindow->mSdl, SDL_GL_CreateContext(sMainWindow->mSdl));
+        SDL_Event reset;
+        SDL_zero(reset);
+        reset.type = SDL_EVENT_RENDER_DEVICE_RESET;
+        SDL_PushEvent(&reset);
+    }
+}
 } // namespace
 
 bool port_IsAltEnter(const SDL_Event& e)
@@ -309,6 +331,7 @@ BOOL WINAPI PeekMessageA(MSG* pMsg, HWND, UINT, UINT, UINT flags)
     if (Queue().empty())
     {
         port_InjectTestInput(port_FrameCount());
+        TestLoseContext(); // reG2-3D (docs-3d/UPSTREAM-3D.md): GTA2_TEST_CONTEXT_LOST
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {

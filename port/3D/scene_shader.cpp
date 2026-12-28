@@ -124,9 +124,21 @@ void WaterSpecularPixels(int* pSize, std::vector<unsigned char>* pPixels)
     }
 }
 
+namespace
+{
+GLuint sWaterSpecular;
+GLuint sEnvCube;
+} // namespace
+
+void ContextLost()
+{
+    sWaterSpecular = 0;
+    sEnvCube = 0;
+}
+
 GLuint WaterSpecularMap(const GLFuncs& gl)
 {
-    static GLuint sTexture;
+    GLuint& sTexture = sWaterSpecular;
     if (sTexture)
     {
         return sTexture;
@@ -230,7 +242,7 @@ void EnvCubePixels(const EnvCubeParams& params, int size, std::vector<unsigned c
 
 GLuint EnvCubeMap(const GLFuncs& gl, const EnvCubeParams& params, bool* pChanged)
 {
-    static GLuint sTexture;
+    GLuint& sTexture = sEnvCube;
     // Regenerated only when the frame's light values moved by a visible amount: the sun and the clock are eased
     // every frame, so an exact compare would rebuild the cube every frame. Quantised to 1/64 the sky changes a
     // handful of times through a whole day.

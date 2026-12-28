@@ -458,4 +458,6 @@ bool HdrOn();
 bool GatherValues(float pRows[kGatherRows][4]);
 
 void Shutdown();
+// Drops every GL object without deleting it: its context is gone (PortFrame3D::ContextLost).
+void ContextLost();
 } // namespace PortPass3D

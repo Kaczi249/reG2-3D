@@ -153,12 +153,19 @@ public class GameActivity extends SDLActivity {
         }
     }
 
-    // The game quit, or the player closed the app: the process ends with it, so the next start loads the game afresh.
+    // The game quit, the player closed the app, or the system took the activity away in the background: the process ends
+    // with it, so the next start loads the game afresh. reG2-3D (docs-3d/UPSTREAM-3D.md): in every case, as SDL ends a
+    // process it finds with a game already run, and that next start closed at once; and by a kill, since System.exit
+    // runs the game's destructors under its thread. The game has written its files by then (main.cpp).
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (isFinishing()) {
-            System.exit(0);
+        int pid = android.os.Process.myPid();
+        if (isChangingConfigurations()) {
+            // The system is about to make the activity again, in front of the player: the game opens anew by itself.
+            startActivity(new android.content.Intent(this, RestartActivity.class)
+                    .putExtra(RestartActivity.EXTRA_PID, pid).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         }
+        android.os.Process.killProcess(pid);
     }
 }

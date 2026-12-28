@@ -132,6 +132,8 @@ void PresentTpp();
 // the per-level model caches go, so the next frame bakes this level instead of drawing the last one's geometry and
 // tiles. Called from InitializeGame before the new map loads.
 void ResetLevel();
+// The GL context is gone with all its objects: forgets them, to be made again in the new one.
+void ContextLost();
 
 // The top-down view's own lighting pass (the sun's shape and its shadow map), run from the game's renderer at the
 // start of its scene while the 3D view is off: the same sun and the same map the 3D view lights with, so the two

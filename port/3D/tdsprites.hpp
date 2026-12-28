@@ -13,6 +13,4 @@ namespace PortTdSprites
 // Draws the committed sprites into the bound shadow map (the sun's pass): upright cards projected through the
 // light's own basis, the sprite's alpha tested so transparent artwork casts no shadow.
 void DrawShadow(const GLFuncs& gl);
-
-void Shutdown();
 } // namespace PortTdSprites

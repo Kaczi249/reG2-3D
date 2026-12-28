@@ -99,6 +99,13 @@ std::string CacheDir()
         {
             return std::string();
         }
+#if defined(_WIN32)
+        // The Windows drivers keep a cache of their own; this one runs only when asked for (REG2_3D_SHADERCACHE=1).
+        if (!pSwitch || !*pSwitch)
+        {
+            return std::string();
+        }
+#endif
         if (const char* pEnv = getenv("REG2_3D_SHADERCACHE_DIR"))
         {
             if (*pEnv)
@@ -160,7 +167,7 @@ std::uint64_t ProgramKey(const GLFuncs& gl, bool es, const std::string& vs, cons
                          const char* const* pNames, int attributeCount)
 {
     std::uint64_t hash = 1469598103934665603ull;
-    HashBytes(&hash, "reG2-3D shader cache 1", 22);
+    HashBytes(&hash, "reG2-3D shader cache 2", 22);
     const unsigned char esByte = es ? 1 : 0;
     HashBytes(&hash, &esByte, 1);
     const std::string header = VersionHeader(es);
@@ -187,6 +194,60 @@ std::uint64_t ProgramKey(const GLFuncs& gl, bool es, const std::string& vs, cons
     return hash;
 }
 
+// The guard against a driver that takes a binary and then crashes on it: every start after the first would crash.
+// guard.txt says "loading" from the first binary taken until the programs have drawn for a while (CacheProven). A start
+// that finds it like that follows a crash: it turns the cache off for this driver, and the file says "off" from then on.
+enum GuardState
+{
+    kGuardUnread,
+    kGuardOpen,    // the cache may be used, no binary taken yet
+    kGuardLoading, // the file says "loading"
+    kGuardProven,
+    kGuardOff,
+};
+GuardState sGuard = kGuardUnread;
+std::uint64_t sGuardDriver;
+int sGuardFrames;
+
+void WriteGuard(const char* state)
+{
+    if (FILE* pFile = fopen((CacheDir() + "guard.txt").c_str(), "wb"))
+    {
+        fprintf(pFile, "%016llx %s\n", static_cast<unsigned long long>(sGuardDriver), state);
+        fclose(pFile);
+    }
+}
+
+// False when the cache is off for this driver.
+bool GuardAllows(const GLFuncs& gl)
+{
+    if (sGuard == kGuardUnread)
+    {
+        sGuard = kGuardOpen;
+        sGuardDriver = 1469598103934665603ull;
+        HashBytes(&sGuardDriver, "guard 2", 7);
+        const GLenum names[3] = {GL_VERSION, GL_VENDOR, GL_RENDERER};
+        for (int i = 0; i < 3; i++)
+        {
+            const char* pText = reinterpret_cast<const char*>(gl.glGetString(names[i]));
+            HashBytes(&sGuardDriver, pText ? pText : "", pText ? strlen(pText) : 0);
+        }
+        if (FILE* pFile = fopen((CacheDir() + "guard.txt").c_str(), "rb"))
+        {
+            unsigned long long driver = 0;
+            const int read = fscanf(pFile, "%16llx", &driver);
+            fclose(pFile);
+            if (read == 1 && driver == sGuardDriver)
+            {
+                fprintf(stderr, "[shader] the last start with cached programs did not finish: the cache is off for this driver\n");
+                WriteGuard("off");
+                sGuard = kGuardOff;
+            }
+        }
+    }
+    return sGuard != kGuardOff;
+}
+
 // Loads a cached binary into a fresh program; false when the file is missing or the driver rejects the binary.
 bool LoadBinary(const GLFuncs& gl, const std::string& path, std::uint64_t key, Program* pProgram)
 {
@@ -210,6 +271,12 @@ bool LoadBinary(const GLFuncs& gl, const std::string& path, std::uint64_t key, P
     if (!readOk)
     {
         return false;
+    }
+    if (sGuard != kGuardLoading)
+    {
+        sGuard = kGuardLoading;
+        sGuardFrames = 0;
+        WriteGuard("loading");
     }
     const GLuint id = gl.glCreateProgram();
     gl.glProgramBinary(id, static_cast<GLenum>(format), &bytes[0], static_cast<GLsizei>(length));
@@ -236,6 +303,10 @@ void SaveBinary(const GLFuncs& gl, const std::string& path, std::uint64_t key, G
         return;
     }
     std::vector<unsigned char> bytes(static_cast<size_t>(length));
+    // An error an earlier call left behind is not this one's.
+    for (int i = 0; i < 16 && gl.glGetError() != GL_NO_ERROR; i++)
+    {
+    }
     GLenum format = 0;
     GLsizei written = 0;
     gl.glGetProgramBinary(program, length, &written, &format, &bytes[0]);
@@ -297,6 +368,23 @@ bool LowProfile()
     return LowProfileOn();
 }
 
+void CacheProven()
+{
+    if (sGuard == kGuardLoading)
+    {
+        sGuard = kGuardProven;
+        remove((CacheDir() + "guard.txt").c_str());
+    }
+}
+
+void CountCacheFrame()
+{
+    if (sGuard == kGuardLoading && ++sGuardFrames >= 120)
+    {
+        CacheProven();
+    }
+}
+
 Program Build(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag)
 {
     return BuildWithAttributes(gl, es, vs, fs, tag, nullptr, 0);
@@ -308,7 +396,7 @@ Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const ch
     Program program = {0, false};
     const auto start = std::chrono::steady_clock::now();
     // Turn 884: the program-binary cache first: a hit is one glProgramBinary instead of two compiles and a link.
-    const bool cache = !CacheDir().empty() && CacheUsable(gl);
+    const bool cache = !CacheDir().empty() && CacheUsable(gl) && GuardAllows(gl);
     const std::uint64_t key = cache ? ProgramKey(gl, es, vs, fs, tag, pNames, attributeCount) : 0;
     const std::string path = cache ? CachePath(tag, key) : std::string();
     if (cache && LoadBinary(gl, path, key, &program))

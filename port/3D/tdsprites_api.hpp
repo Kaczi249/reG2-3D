@@ -22,4 +22,6 @@ void DrawShadow(const GLFuncs& gl);
 // (the car's roof), so the car's own model in the sun map does not shade its body. 0 for every other sprite.
 void SetCarSpriteShadowLift(float lift);
 float TakeCarSpriteShadowLift();
+// Drops the quads and the GL names (the level or the context is gone).
+void Shutdown();
 } // namespace PortTdSprites

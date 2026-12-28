@@ -23,6 +23,11 @@ Program Build(const GLFuncs& gl, bool es, const char* vs, const char* fs, const 
 // the world builder skips the tile relief and specular maps the low-profile shaders never sample.
 bool LowProfile();
 
+// The program cache's crash guard: a frame drawn with the programs, and the app closing or going to the background in
+// good order. Either way the cached binaries are known not to crash the driver.
+void CountCacheFrame();
+void CacheProven();
+
 // Attribute locations are bound before linking so the VAO layout never changes.
 Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag,
                             const char* const* pNames, int attributeCount);

@@ -497,6 +497,7 @@ bool sVkFrameLastOk;
 // Turn 914: when the picture the composite will draw was submitted (SDL_GetTicksNS).
 Uint64 sVkFrameNs;
 unsigned int sVkFrameTex;
+unsigned int sPostDumpFbo, sPostDumpTex; // the measuring dump of the post pass
 int sVkFrameTexW, sVkFrameTexH;
 GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qSunUv, qSunFront, qSunColour, qTime, qFlip;
 GLint qEye, qRight, qUp, qFwd, qTan, qPrevEye, qPrevRight, qPrevUp, qPrevFwd, qPrevTan, qBlur;
@@ -3611,8 +3612,6 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     PortTestApi::TakeGlPost(glPostPath, sizeof(glPostPath));
     if (glPostPath[0])
     {
-        static unsigned int sPostDumpFbo;
-        static unsigned int sPostDumpTex;
         if (!sPostDumpFbo)
         {
             gl.glGenFramebuffers(1, &sPostDumpFbo);
@@ -5544,6 +5543,47 @@ void Shutdown()
     sVkFramePixels.clear();
     sRenderer = nullptr;
     sGl = nullptr;
+}
+
+void ContextLost()
+{
+    // The names are dropped, not deleted: a new context hands the same numbers out again.
+    GLRenderer* pRenderer = sRenderer;
+    sGl = nullptr;
+    Shutdown();
+    if (pRenderer)
+    {
+        SetRenderer(pRenderer); // the renderer and its function table outlive the context
+    }
+    sFbo = sColourTex = sDepthTex = 0;
+    sSoftDepthTex = sSoftDepthFbo = 0;
+    sWidth = sHeight = 0;
+    sFrameWidth = sFrameHeight = 0;
+    sShadowFbo = sShadowTex = 0;
+    sNearShadowFbo = sNearShadowTex = 0;
+    sLampShadowFbo = sLampShadowTex = 0;
+    sShadowCreated = sNearShadowCreated = sLampShadowCreated = false;
+    sShadowGl = sNearShadowGl = sLampShadowGl = false;
+    sShadowSizeCreated = 0;
+    sReflectionFbo = sReflectionTex = sReflectionDepth = 0;
+    sReflectionCreated = false;
+    sReflectionW = sReflectionH = 0;
+    sVao = sSkyVao = 0;
+    sPresentProgram = sPostProgram = sSkyProgram = sGatherProgram = sBlurProgram = PortShader::Program{0, false};
+    for (GLuint& texture : sGatherTex)
+    {
+        texture = 0;
+    }
+    sGatherFbo[0] = sGatherFbo[1] = 0;
+    sGatherW = sGatherH = 0;
+    sGatherTried = sGatherReady = false;
+    sPostDumpFbo = sPostDumpTex = 0;
+    sVkFrameTex = 0;
+    sVkFrameTexW = sVkFrameTexH = 0;
+#if defined(REG2_VK3D)
+    sVkSharedTex = sVkSharedMem = 0;
+#endif
+    sFailed = false;
 }
 } // namespace PortPass3D
 

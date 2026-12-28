@@ -48,6 +48,8 @@ static bool TouchShown()
 #include "cull3d.hpp"
 #include "world3d_capture.hpp"
 #include "tdsprites_api.hpp"
+#include "scene_shader.hpp"
+#include "shader_common.hpp"
 
 #include "world3d_bake.hpp"
 #include "testapi.hpp"
@@ -11621,6 +11623,7 @@ void PresentTpp()
     // traffic system spawns off screen arrives with its paint analysis already done (models3d_draw.cpp's
     // RequestPrepare). On the frame the level bakes this runs while the bake still has ~700 ms of work ahead of it.
     PrepareCarSprites();
+    PortShader::CountCacheFrame();
     BakeWorld();
     PortWorldBake::RefreshWaterTextures();
     if (!PortWorld3D::HasGeometry())
@@ -13410,6 +13413,7 @@ void TopDownLighting()
         camera.mValid = true;
         PortPass3D::SetCamera(camera);
     }
+    PortShader::CountCacheFrame();
     BakeWorld();
     if (!PortWorld3D::HasGeometry())
     {
@@ -13592,6 +13596,22 @@ void TopDownLighting()
 bool TopDownLit()
 {
     return sTopDownLit;
+}
+
+void ContextLost()
+{
+    // Android takes the GL context away (the app in the background, a driver reset) and SDL makes another. The 3D
+    // layer kept drawing with the dead one's names, which crashed the driver on the way back into the game. Each
+    // module drops its names; the next frame makes the programs, the targets and the level's mesh again. Called with
+    // no context current.
+    PortWorld3D::ContextLost();
+    PortModels3DDraw::ContextLost();
+    PortTdSprites::Shutdown();
+    PortScene::ContextLost();
+    PortPass3D::ContextLost();
+    sWorldBaked = false;
+    sWorldFailed = false;
+    InvalidateWorldShadows();
 }
 
 void ResetLevel()

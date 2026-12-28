@@ -523,6 +523,7 @@ the AppImage in a clean Debian, Ubuntu or Arch Linux container with the librarie
 | `GTA2_LOG_FILE=<file>` | the log written to that file as the game runs, instead of `reG2.log` |
 | `GTA2_NO_MESSAGEBOX=1` | message boxes only logged, never shown |
 | `GTA2_TEST_CRASH=1`, `GTA2_TEST_CRASH=abort` | a null pointer write or `abort()` once the window exists, to try the crash report |
+| `GTA2_TEST_CONTEXT_LOST=<frame>[,<frame>...]` | the OpenGL context lost at those frames and made again, as Android does in the background (a desktop build keeps no copies of the textures for that: `-DGTA2GL_KEEP_TEXTURES=1`) |
 | `GTA2_AUDIO_DRIVER`, `GTA2_AUDIO_FILE` | SDL's audio driver and disk output file (wine hides `SDL_*` variables from Windows programs) |
 | `GTA2_DEBUG_OUTPUT=1` | the game's debug strings on stderr and in the log |
 | `GTA2_SETUP_PATH=<folder or file>` | the setup installs from it without asking; a source missing an essential file, or an error, still shows its message, unless `GTA2_NO_MESSAGEBOX=1` |

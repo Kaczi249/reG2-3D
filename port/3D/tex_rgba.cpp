@@ -12,6 +12,27 @@
 
 namespace PortMipTexture
 {
+float MaxAnisotropy(const GLFuncs& gl)
+{
+    static const float sMax = [&gl] {
+        GLint count = 0;
+        gl.glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+        for (GLint i = 0; i < count; i++)
+        {
+            const char* pName = reinterpret_cast<const char*>(gl.glGetStringi(GL_EXTENSIONS, i));
+            if (pName && (!strcmp(pName, "GL_EXT_texture_filter_anisotropic") ||
+                          !strcmp(pName, "GL_ARB_texture_filter_anisotropic")))
+            {
+                GLint most = 1;
+                gl.glGetIntegerv(0x84FF, &most); // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+                return static_cast<float>(most < 1 ? 1 : (most < 16 ? most : 16));
+            }
+        }
+        return 1.0f;
+    }();
+    return sMax;
+}
+
 Texture Load(const GLFuncs& gl, const char* path, bool repeat)
 {
     Texture texture = {0, 0, 0, false, {}};
@@ -54,7 +75,11 @@ Texture Load(const GLFuncs& gl, const char* path, bool repeat)
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-    gl.glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
+    const float anisotropy = MaxAnisotropy(gl);
+    if (anisotropy > 1.0f)
+    {
+        gl.glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, anisotropy < 8.0f ? anisotropy : 8.0f);
+    }
 
     texture.mWidth = static_cast<int>(size[0]);
     texture.mHeight = static_cast<int>(size[1]);

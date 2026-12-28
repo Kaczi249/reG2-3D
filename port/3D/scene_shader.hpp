@@ -54,6 +54,9 @@ void EnvCubePixels(const EnvCubeParams& params, int size, std::vector<unsigned c
 // `pChanged` reports whether the texture was regenerated; 0 when GL refused the texture.
 GLuint EnvCubeMap(const GLFuncs& gl, const EnvCubeParams& params, bool* pChanged = nullptr);
 
+// Forgets both maps: their GL context is gone (PortFrame3D::ContextLost).
+void ContextLost();
+
 // `body` with the SCENE_CORE marker replaced by the core (unchanged when the marker is absent).
 std::string WithCore(const std::string& body);
 } // namespace PortScene

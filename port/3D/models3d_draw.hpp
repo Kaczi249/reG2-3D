@@ -498,4 +498,6 @@ void ResetLevel();
 void RequestPrepare(const void* pKey, bool carPaint, float planW = 0.0f, float planH = 0.0f, float sheetTop = 0.0f);
 
 void Shutdown();
+// Drops every GL object without deleting it: its context is gone (PortFrame3D::ContextLost).
+void ContextLost();
 } // namespace PortModels3DDraw

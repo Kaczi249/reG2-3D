@@ -93,7 +93,6 @@
     X(PFNGLCOLORMASKPROC, glColorMask)                                     \
     X(PFNGLDEPTHFUNCPROC, glDepthFunc)                                     \
     X(PFNGLCULLFACEPROC, glCullFace)                                       \
-    X(PFNGLGETTEXLEVELPARAMETERIVPROC, glGetTexLevelParameteriv)           \
     X(PFNGLTEXPARAMETERFPROC, glTexParameterf)                             \
     X(PFNGLGENERATEMIPMAPPROC, glGenerateMipmap)                           \
     X(PFNGLDRAWELEMENTSPROC, glDrawElements)                               \

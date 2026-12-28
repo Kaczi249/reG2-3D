@@ -25,4 +25,7 @@ struct Texture
 // and the passes then draw their material colour alone. `repeat` sets the wrap to GL_REPEAT for the tiling detail
 // tiles (the pedestrians' skin, cloth, hair and leather: sampled through a uv that runs in tiles per metre).
 Texture Load(const GLFuncs& gl, const char* path, bool repeat = false);
+
+// The anisotropy to ask for, 16 at most: 1 on a driver without the extension, which takes the parameter for an error.
+float MaxAnisotropy(const GLFuncs& gl);
 } // namespace PortMipTexture

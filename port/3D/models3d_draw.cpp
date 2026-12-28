@@ -2168,16 +2168,6 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
 
 void EnsureEffectTextures(const GLFuncs& gl)
 {
-    // A fresh function table means a new GPU context (a level change): the old names are gone with it.
-    static const GLFuncs* sOwner;
-    if (sOwner != &gl)
-    {
-        sOwner = &gl;
-        for (int i = 0; i < kEffectSlots; i++)
-        {
-            sEffectTex[i] = 0;
-        }
-    }
     for (int slot = 0; slot < kEffectSlots; slot++)
     {
         if (sEffectTex[slot])
@@ -12693,6 +12683,38 @@ void ResetLevel()
     ClearCarShadows();
     ClearPedShadows();
     ResetModelFades();
+}
+
+void ContextLost()
+{
+    // The names are dropped, not deleted: a new context hands the same numbers out again. Ensure loads the sheets and
+    // makes the programs anew, and BuildModel the meshes, from the models the addons left in memory.
+    sGl = nullptr;
+    ResetLevel();
+    sModels.clear();
+    for (PortMipTexture::Texture& sheet : sSheets)
+    {
+        sheet = PortMipTexture::Texture();
+    }
+    for (PortMipTexture::Texture& tile : sPedDetail)
+    {
+        tile = PortMipTexture::Texture();
+    }
+    for (PortMipTexture::Texture& tile : sCarDetail)
+    {
+        tile = PortMipTexture::Texture();
+    }
+    sDetailTex = PortMipTexture::Texture();
+    for (GLuint& texture : sEffectTex)
+    {
+        texture = 0;
+    }
+    sSpriteProgram = 0;
+    sSpriteVao = sSpriteVbo = 0;
+    sProgram = PortShader::Program{0, false};
+    sUniformValues.clear();
+    sReady = false;
+    sFailed = false;
 }
 
 void Shutdown()

@@ -2,6 +2,7 @@
 // and the registration of the built-in render and video DLLs.
 #include "port_platform.hpp"
 #include "../../src/loading.hpp" // PortLoading::AfterFlip (reG2-3D turn 763)
+#include "../../3D/frame3d.hpp" // reG2-3D: PortFrame3D::ContextLost
 #include "../../net/eval/sim_bench.hpp"
 #include "../../renderer/gl_context.hpp"
 #include "../../renderer/vid_system.hpp"
@@ -111,6 +112,8 @@ void port_GbhContextRestored();
 void port_RecoverGLContext()
 {
     SDL_Log("OpenGL context lost: the renderer is made again");
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D layer's objects went with the context as well.
+    PortFrame3D::ContextLost();
     if (sVidSystem && sVidSystem->RecoverContext())
     {
         port_GbhContextRestored();

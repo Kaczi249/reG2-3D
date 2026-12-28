@@ -1964,3 +1964,38 @@ when the game folder has no loading pictures, stays at the left edge.
 **Release.** v0.1.0 is built with `GTA2_VERSION=0.1.0` in the build trees' caches and `REG2_VERSION=0.1.0` for Gradle;
 the commit also carries the other sessions' turns 1014 to 1021.
 **Not checked:** the near fade in the game, the loading page at 16:9 and on a phone, the Windows build running.
+
+## Turn 1024 — Android: the second start, a lost OpenGL context, a guard on the cached shaders
+
+Reports: "at first it's working perfectly, but when I open it the 2nd time it just crashes" (no platform given), and
+trouble on a Tecno Spark 10C (Unisoc T606, Mali-G57, Android 12; no details given).
+
+- **The second start closed at once** (`GameActivity.onDestroy`): the process ended only when the activity was
+  finishing. When the system destroyed or recreated the activity in the background, the process stayed, and SDL ends a
+  process it finds with a game already run. Seen on the phone with the old code: reopening the game left the home
+  screen. The process now ends with the activity in every case, by a kill (no destructors under the game's thread);
+  `main.cpp` writes the registry and the files out before that. When the system is making the activity again in front of
+  the player, a kill alone sometimes ended on the home screen too: `RestartActivity`, in its own process, then opens the
+  game. `density`, `colorMode`, `touchscreen`, `mcc` and `mnc`
+  no longer recreate the activity.
+- **A lost OpenGL context** (`PortFrame3D::ContextLost`): only the 2D renderer was made again, the 3D layer went on
+  with the dead context's names. On a desktop with the old code: a crash inside the driver and a GPU reset. Every 3D
+  module now drops its names, and the next frame makes the programs, targets, textures and the level's mesh again.
+- **Cached shader programs** (`shader_common.cpp`): they are first used on the second start, so a driver that crashes
+  on them would do it on every start but the first. `guard.txt` in the cache folder says "loading" until the programs
+  have drawn 120 frames; a start that finds it turns the cache off for that driver. The cache's version is 2. On
+  Windows it is off unless `REG2_3D_SHADERCACHE=1`: the drivers there have their own.
+- `glGetTexLevelParameteriv` (OpenGL ES 3.1, used nowhere) is no longer required, so ES 3.0 devices are not refused
+  for it; anisotropic filtering is asked for only where the extension exists.
+- `GTA2_TEST_CONTEXT_LOST=<frame>,...` loses the context on purpose (`port/README.md`).
+
+Checked: address sanitizer runs in isolated profiles with the phone's settings (context lost in the menu, from above,
+in 3D, twice in one run: the picture comes back); the guard with a game killed while loading; all 17 shader programs
+through glslangValidator as ES 3.0; a Mi 9 Lite (Adreno 616, Android 15): context loss, home and back, the activity
+recreated in the background and the game opened again.
+Not checked: **a Mali or PowerVR phone, Android 12, the 32-bit build on a device**. Which of the causes the reporters
+met is not known. In a level the game takes about 750 MB on the phone (385 MB of it native heap), which is much for a
+4 GB device; not reduced.
+
+**Release.** v0.1.1 is this turn on top of v0.1.0 (Android's `REG2_VERSION`, `GTA2_VERSION` in the build trees' caches).
+Turn 1023 (first person, VR) is not in it.

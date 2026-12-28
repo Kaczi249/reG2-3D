@@ -90,6 +90,8 @@ int Triangles();
 int TileCount();
 // Drops the baked world; with `sameLevel` its uploaded tiles stay, for a level of which only some blocks changed.
 void Reset(bool sameLevel = false);
+// Drops every GL object without deleting it: its context is gone (PortFrame3D::ContextLost).
+void ContextLost();
 
 bool Capturing();
 

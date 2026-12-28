@@ -13,6 +13,7 @@
 #include "options3d.hpp"
 #include "tile_relief.hpp"
 #include "shader_common.hpp"
+#include "tex_rgba.hpp"
 
 #include "pass3d.hpp"
 
@@ -389,11 +390,12 @@ void EnsureTileSampler(const GLFuncs& gl)
     gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    GLint maxAnisotropy = 1;
-    gl.glGetIntegerv(0x84FF, &maxAnisotropy);
-    const float anisotropy = static_cast<float>(maxAnisotropy < 16 ? (maxAnisotropy < 1 ? 1 : maxAnisotropy) : 16);
-    gl.glSamplerParameterf(sTileSampler, 0x84FE, anisotropy);
-    gl.glSamplerParameterf(sBumpSampler, 0x84FE, anisotropy);
+    const float anisotropy = PortMipTexture::MaxAnisotropy(gl);
+    if (anisotropy > 1.0f)
+    {
+        gl.glSamplerParameterf(sTileSampler, 0x84FE, anisotropy);
+        gl.glSamplerParameterf(sBumpSampler, 0x84FE, anisotropy);
+    }
     sTileSamplerFilter = filter;
 }
 
@@ -1959,6 +1961,25 @@ void Reset(bool sameLevel)
     sOceanBuiltZ = -2000.0f;
     sFailed = false;
     TilesUploaded = 0;
+}
+
+// The GL context died with every object in it (Android): the names are dropped, not deleted, since a new context hands
+// the same numbers out again. The next bake makes the program, the vertices and the tiles anew.
+void ContextLost()
+{
+    sGl = nullptr;
+    Reset();
+    sPackedVbo = 0;
+    sFlatBumpTex = sFlatSpecTex = 0;
+    sTileSampler = sBumpSampler = 0;
+    sTileSamplerFilter = -1;
+    sVao = sGroundVao = sGroundVbo = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        sDebugVbo[i] = sDebugVao[i] = 0;
+    }
+    sProgram = sDepthProgram = sDebugProgram = PortShader::Program{0, false};
+    sReady = false;
 }
 
 bool HasGeometry()
