@@ -272,6 +272,7 @@ void OriginalPageMouse(Frontend* pFrontend)
         return;
     }
 #if defined(GTA2_UPDATE_CHECK)
+    // reG2-3D (turn 1012): from 440, MENU STYLE NEW's footer line
     if (left && pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && NewerRelease() && Inside(x, y, 300.0f, 440.0f, 640.0f, 480.0f))
     {
         port_OpenURL("https://github.com/reG2-project/reG2/releases/latest");
@@ -631,6 +632,7 @@ void VersionText(wchar_t* pOut)
 
 void DrawUpdate(wchar_t* pVersion, s16 font)
 {
+    // reG2-3D (turn 1012): the line's place is the caller's (MENU STYLE NEW draws it in its footer)
     DrawUpdateAt(pVersion, font, 300, 460);
 }
 
@@ -644,6 +646,7 @@ void DrawUpdateAt(wchar_t* pVersion, s16 font, s32 x, s32 y)
         wchar_t wide[32];
         Widen(text, wide);
         // Remap 10 gives this font the red of the selected menu option.
+        // reG2-3D (turn 1012): at the caller's place
         DrawString(wide, x + Frontend::GetMaxTextWidth(pVersion, font), y, font, 1, palette_types_enum::font_remaps_8, 10, 0, 0);
     }
 #endif

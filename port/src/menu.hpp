@@ -6,7 +6,7 @@
 #include "saves.hpp"
 #include "types.hpp"
 
-struct Frontend;
+struct Frontend; // reG2-3D (turn 1012): the main menu's pages (FrontPage, below)
 
 namespace PortMenu
 {
