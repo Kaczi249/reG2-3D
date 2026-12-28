@@ -257,12 +257,21 @@ void port_FrontendStretch(bool stretched)
     }
 }
 
+// reG2-3D (turn 1013): when a movie's frame was last shown, so the touch controls know a movie is on the screen (a
+// tap skips it, as a key or a pad button does).
+static Uint64 sMovieFrameAt;
+bool port_MovieShowing()
+{
+    return sMovieFrameAt && SDL_GetTicks() - sMovieFrameAt < 400;
+}
+
 void port_ShowMovieFrame(const unsigned char* pRgba, int width, int height)
 {
     if (!sVidSystem)
     {
         return;
     }
+    sMovieFrameAt = SDL_GetTicks(); // reG2-3D (turn 1013)
     sTestFrame++;
     sVidSystem->SetTestFrame(sTestFrame);
     sVidSystem->ShowImage(pRgba, width, height);

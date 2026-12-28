@@ -1357,6 +1357,12 @@ cmake --build build/build-linux -j$(nproc)
 
 ### Releases for Linux, Windows and Android
 
+**Android, turn 1013.** The top-down view on a phone is the 3D pipeline's frame, as on a desktop (the classic 2D
+frame with MODERN LIGHTING cost 148 ms a frame at 2340x1080; `REG2_3D_TD2D=1` brings it back). The 3D view's touch
+layout has a camera stick (the virtual pad's right stick). A file `env.txt` in
+`/sdcard/Android/data/io.github.reG2_project.reG2/files/` with `NAME=VALUE` lines sets environment variables at
+start, so the `REG2_3D_*` switches can be used on a phone (`adb push env.txt …`).
+
 The fork keeps its build trees in `build/` and its runnable outputs in `release/` (both ignored by git):
 
 | folder | what |
@@ -6996,6 +7002,10 @@ GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|open
 
 
 ### HUD STYLE: classic and GTA San Andreas (turn 398, layout redone in turn 399)
+
+**Turn 1013:** HUD STYLE has a third value, **HYBRID** (`port_hud_style` 2): the original HUD in the top-down view,
+the new one in the 3D view. `PortSettings::HudStyle()` is the stored value; `HudStyleNew()` answers for the view that
+is on now (`PortFrame3D::TppActive()`). HYBRID belongs to no MODE (the row reads CUSTOM).
 
 **HUD STYLE** in the DISPLAY page, HUD group (registry `port_hud_style`): **CLASSIC** (default) is the original GTA2
 HUD unchanged, **NEW** is a GTA San Andreas style layout after `gennariarmando/classic-hud`, built from the game's own

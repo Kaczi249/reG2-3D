@@ -15,6 +15,15 @@
 #if defined(GTA2_TOUCH_CONTROLS)
 #include "../src/touch_controls.hpp"
 #endif
+// reG2-3D (turn 1013): the touch controls are on the screen (a build without them: never).
+static bool TouchShown()
+{
+#if defined(GTA2_TOUCH_CONTROLS)
+    return PortTouch::Shown();
+#else
+    return false;
+#endif
+}
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (port/src/gore.cpp)
 #include "../src/gore.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE, DISTANCE AT SPEED and LOOK AHEAD (port/src/cameraextras.cpp)
@@ -1056,23 +1065,11 @@ bool PollToggle()
             sView3DOn = PortOptions3D::View3DEnabled() ? 1 : 0;
         }
     }
-    // Turn 694: a phone's top-down view is the game's own 2D picture (fast); the 3D pipeline's top-down frame is a
-    // desktop default. REG2_3D_TOPDOWN3D keeps the 3D top-down frame on a phone, REG2_3D_TD2D forces classic 2D.
-    static const bool sClassic2D = [] {
-        if (getenv("REG2_3D_TD2D") != nullptr)
-        {
-            return true;
-        }
-        if (getenv("REG2_3D_TOPDOWN3D") != nullptr)
-        {
-            return false;
-        }
-#if defined(__ANDROID__)
-        return true;
-#else
-        return false;
-#endif
-    }();
+    // Turn 1013: a phone's top-down view is the 3D pipeline's frame too, as a desktop's. Turn 694 had left it the
+    // game's own 2D picture ("fast"), but with MODERN LIGHTING that picture runs the full lighting core for every
+    // pixel of the native screen: 148 ms a frame on a Mi 9 Lite against 40 ms for the 3D frame, which has the low
+    // profile and the render scale — and the two views had different effects. REG2_3D_TD2D forces classic 2D.
+    static const bool sClassic2D = getenv("REG2_3D_TD2D") != nullptr;
     // REG2_3D_NOKEY leaves the key alone: a scripted run that presses other keys would otherwise switch the view too.
     const bool* pKeys = SDL_GetKeyboardState(nullptr);
     // REG2_3D_VKEYAT=<frame>[,<frame>...]: a scripted press of V on those frames, so a headless run exercises the
@@ -6310,8 +6307,10 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
             }
         }
     }
-    if (!camera.mValid || !sTppOn || sTopDown3D || !pViewPed || pViewPed->get_car() || !port_AimPadHeld() ||
-        !PortSettings::AimAssist() || getenv("REG2_3D_NOAIMASSIST"))
+    // Turn 1013: with the touch controls the assist is on whenever he is on foot in the 3D view — a thumb cannot hold
+    // AIM, turn the camera and fire at once, and the reticle is on the screen all the time there (DrawReticle).
+    if (!camera.mValid || !sTppOn || sTopDown3D || !pViewPed || pViewPed->get_car() ||
+        !(port_AimPadHeld() || TouchShown()) || !PortSettings::AimAssist() || getenv("REG2_3D_NOAIMASSIST"))
     {
         sAimPedCount = 0;
         return;
@@ -10737,12 +10736,18 @@ static void UpdateAdaptiveRenderScale()
     static Uint64 sWindowStart;
     static double sSumMs;
     static int sFrames;
-    if (!sTppOn || !PortPass3D::AdaptiveRenderScale())
+    // Turn 1013: the first windows after the view comes on are not measured. They hold the level's first frames (shader
+    // compiles, uploads: 80 ms on a Mi 9 Lite), and a window that slow sent the target straight to its floor, where the
+    // next, ordinary window read as "the smaller target helped".
+    static int sWarmUp = 3;
+    // Turn 1013: the top-down 3D frame is the same target, so it adapts as well.
+    if ((!sTppOn && !sTopDown3D) || !PortPass3D::AdaptiveRenderScale())
     {
         sLastNs = 0;
         sWindowStart = 0;
         sSumMs = 0.0;
         sFrames = 0;
+        sWarmUp = 3;
         return;
     }
     const Uint64 now = SDL_GetTicksNS();
@@ -10771,6 +10776,11 @@ static void UpdateAdaptiveRenderScale()
     const double avg = sSumMs / static_cast<double>(sFrames);
     sSumMs = 0.0;
     sFrames = 0;
+    if (sWarmUp > 0)
+    {
+        sWarmUp--;
+        return;
+    }
     static AdaptiveQuality sQuality(static_cast<float>(sHiMs), static_cast<float>(sLoMs), PortPass3D::MinRenderScale(),
                                     PortPass3D::MaxRenderScale(), 0.6f, PortPass3D::RenderScale());
     const float scale = sQuality.mScale;

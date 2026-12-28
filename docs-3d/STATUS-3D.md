@@ -1737,3 +1737,53 @@ game in the new style, a clean `assets/`, and simpler documentation.
 **Measured.** `README-3D.md` 10 168 -> about 110 lines. Not checked: the results pages for dead / area complete /
 bonus stage (same code, not reached in a test), the pause menu after the shared text-centring change beyond its GAME
 tab, pad, touch, other languages, Vulkan, Windows, Android at run time.
+
+## Turn 1013 — HUD STYLE: HYBRID, new defaults, Android: top-down through the 3D pipeline and a camera stick
+
+- **Date:** 2026-12-28
+- **Area:** frontend
+- **Files:** `port/src/settings.cpp`, `port/src/settings.hpp`, `port/3D/options3d.cpp`, `docs-3d/REFERENCE-3D.md`; Android files below
+- **Verified:** Linux, isolated game folder with `port_hud_style` 2: screenshots show the original HUD in the top-down
+  view and the new HUD in the 3D view after `V`.
+
+**Problem.** The user wants the original HUD in the top-down view and the new one in the 3D view, and other
+defaults for a fresh setup.
+
+**Fix.** HUD STYLE: CLASSIC / NEW / HYBRID (`HudStyle()`, `HudStyleNew()` asks `PortFrame3D::TppActive()` for
+HYBRID). Defaults of a fresh setup: RENDERER VULKAN on a desktop (`PortOptions3D::DefaultRenderer`; a phone and the
+web stay on OpenGL), BLOOM off (the MODE table's RE-G2 column), MOD MENU and CHEATS off (`ScreenDefault`). CONTROLS
+HYBRID and MODERN LIGHTING on were the defaults already. PATH TRACING is not on `main` (it is on the branch `relief3`,
+off by default there).
+
+**Measured.** An existing setup keeps its stored values: only a key that is not in the registry yet reads the new
+default. Not checked: a first start with an empty registry; Vulkan as the default on a machine without Vulkan (the
+code falls back to OpenGL when `PortVk3D::Init` fails); Windows.
+
+**Android (Mi 9 Lite on adb, Adreno 616, 2340x1080).** Files: `port/3D/frame3d.cpp`, `port/3D/pass3d.cpp`,
+`port/3D/shader/post.frag.glsl`, `port/src/touch_controls.cpp`,
+`port/android/app/src/main/java/org/reg2/GameActivity.java`.
+
+- *Top-down view slow, and with other effects than the 3D view.* A phone drew the top-down view as the game's own 2D
+  picture (turn 694), which with MODERN LIGHTING runs the full lighting core for every pixel of the native screen:
+  148 ms a frame (16.7 ms with the lighting and the effects off). It is now the 3D pipeline's top-down frame, as on a
+  desktop — the same low profile and render scale as the 3D view: 23 ms at scale 0.35, 33 ms at 0.5 on a quiet
+  square, about 40 ms on a street full of cars. `REG2_3D_TD2D=1` still gives the classic 2D frame.
+- *Render scale.* The adaptive scale now also runs in the top-down view, skips its first three windows after the
+  view comes on (level start: shader compiles), and its floor is 0.25 instead of 0.2.
+- *No camera stick.* The 3D view's touch layout has a right stick left of the buttons; it is the virtual pad's right
+  stick, so the camera turns as with a real pad. A drag elsewhere on the right half still turns the camera.
+- *Touch controls, second pass* (`port/src/touch_controls.cpp`, `port/src/twin_stick.cpp`,
+  `port/compat/src/video_port.cpp`): with MENU STYLE NEW the menus show no d-pad and no OK (they covered the rows;
+  rows, tabs and arrows are tapped), only BACK in the corner — a network game's results keep the pad's controls; a
+  tap skips a movie (`port_MovieShowing`), since there is no OK to skip it with; a stick's knob is drawn in the middle
+  when no finger holds it; on foot in the 3D view with the touch controls the reticle shows all the time and the
+  aim assist needs no AIM. A first version of the menu change sent menu taps to the stick branch (no row could be
+  tapped); fixed before the release build. The user ran this build on the phone and reported it OK at a first look.
+- *Post shader.* `(void)uv;` does not compile in GLSL ES ("'void': cannot construct this type"); removed.
+- *Test switch.* `env.txt` in `/sdcard/Android/data/<package>/files/` (NAME=VALUE lines) sets environment variables
+  in any build, so the `REG2_3D_*` switches work on a phone.
+
+Verified on the phone by screenshots and the `REG2_3D_PROF` lines: main menu, top-down view, 3D view, the camera
+stick turning the view. Not checked: driving, a long session, other phones, whether the "glitches" the user first
+saw are gone (none appeared in these runs). Open: the 3D view still runs at 40–60 ms on this phone (draw calls of
+the car and prop models); the menu's touch d-pad covers the lowest menu row.

@@ -15,6 +15,7 @@
 #include "languages.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's own menu options
 #include "../3D/options3d.hpp"
+#include "../3D/frame3d.hpp" // reG2-3D: HUD STYLE HYBRID asks which view is on
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's source and order in the SOUND page (port/src/mixtape.cpp)
 #include "mixtape.hpp"
 #include "registry.hpp"
@@ -257,7 +258,8 @@ const s32 kNumTextureFilters = sizeof(kTextureFilters) / sizeof(kTextureFilters[
 const wchar_t* const kMinimapSkins[] = {L"SCANNER", L"RADAR"};
 const s32 kNumMinimapSkins = sizeof(kMinimapSkins) / sizeof(kMinimapSkins[0]);
 // reG2-3D: HUD STYLE in the order of PortSettings::HudStyleNew (settings.hpp kHudStyle).
-const wchar_t* const kHudStyles[] = {L"CLASSIC", L"NEW"};
+// reG2-3D: HYBRID is CLASSIC in the top-down view and NEW in the 3D view.
+const wchar_t* const kHudStyles[] = {L"CLASSIC", L"NEW", L"HYBRID"};
 // reG2-3D (turn 741): CONTROLS: CLASSIC, TWIN STICK and HYBRID (keyboard and mouse: mouse aim; gamepad: twin stick).
 enum Controls
 {
@@ -1610,10 +1612,10 @@ s32 ScreenDefault(Id id)
     {
         return 100;
     }
-    // reG2-3D (turn 993): SEUKO MOD and its cheats are on by default
+    // reG2-3D: SEUKO MOD (the mod menu) and its cheats are off by default (turn 993 had them on)
     if (id == kSeukoMod || id == kSeukoCheats)
     {
-        return 1;
+        return 0;
     }
     // reG2-3D: the game's own EXPLODING SCORES and VSYNC, and the update check, are on by default
     return id == kExplodingScores || id == kVsync || id == kUpdateCheck ? 1 : 0;
@@ -1856,7 +1858,7 @@ const s32 kReG2Msaa = 4; // reG2-3D
 // lighting, the gore, the explosions) is stored as the menu counts it, not as a switch.
 const PresetValue kModeValues[] = {
     // reG2-3D: MODERN LIGHTING (with PIXEL LIGHTING merged into it), BLOOD merged to a level and MOTION BLUR
-    {kTrueColour, {0, 1, 1}},          {kBloom, {0, 2, kMaxBloom}},  {kShaders3D, {0, 1, 1}},
+    {kTrueColour, {0, 1, 1}},          {kBloom, {0, 0, kMaxBloom}} /* reG2-3D: RE-G2 (the default) has BLOOM off */,  {kShaders3D, {0, 1, 1}},
     {kTextureFilter, {0, 2, 4}},       {kAntiAliasing, {0, kReG2Msaa, 8}}, {kShadows, {0, 1, 1}},
     {kHeadlights, {0, 1, 1}},          {kLightEffects, {0, 1, 1}},   {kAmbientOcclusion, {0, 1, 1}},
     {kFireEffects, {0, 1, 1}},         {kGunEffects, {0, 1, 1}},     {kBlood, {1, 2, 2}},
@@ -1911,6 +1913,9 @@ s32 PresetSetting(Id id)
         // reG2-3D (turn 828): the other rows that are a level or a list rather than a switch
         case kLighting:
             return Clamp(Screen(id), 0, kNumLightings - 1);
+        // reG2-3D: HUD STYLE is a list (HYBRID is in no mode)
+        case kHudStyle:
+            return Clamp(Screen(id), 0, kNumHudStyles - 1);
         case kBigPools:
             return BigPools();
         case kFootprints:
@@ -2308,6 +2313,12 @@ f32 HudScale()
     return HudScalePercent() / 100.0f;
 }
 
+// reG2-3D: HUD STYLE as stored: CLASSIC (0), NEW (1) or HYBRID (2).
+s32 HudStyle()
+{
+    return Clamp(Screen(kHudStyle), 0, kNumHudStyles - 1);
+}
+
 // reG2-3D: HUD STYLE: CLASSIC (0) or the GTA San Andreas style (1), with the measurement switch override.
 bool HudStyleNew()
 {
@@ -2327,7 +2338,9 @@ bool HudStyleNew()
         return sEnv != 0;
     }
 #endif
-    return Clamp(Screen(kHudStyle), 0, kNumHudStyles - 1) == 1;
+    // reG2-3D: HYBRID (2): the original HUD in the top-down view, the new one in the 3D view.
+    const s32 style = HudStyle();
+    return style == 1 || (style == 2 && PortFrame3D::TppActive());
 }
 
 // reG2-3D (turn 1011): MENU STYLE: CLASSIC (0) or NEW (1, the shared shell of menu_shell.hpp); SDL only (the shell draws
@@ -3022,8 +3035,9 @@ const wchar_t* Help(Id id)
             return L"A RED PULSE AT THE SCREEN'S EDGES WHEN YOU ARE HIT";
         // reG2-3D: HUD STYLE
         case kHudStyle:
-            return HudStyleNew() ? L"GTA SAN ANDREAS STYLE: WEAPON BOX WITH AMMO, CLOCK, ARMOR AND HEALTH BARS AND GREEN CASH AT THE TOP RIGHT"
-                                 : L"THE ORIGINAL GTA2 HUD";
+            return HudStyle() == 2   ? L"THE ORIGINAL GTA2 HUD IN THE TOP-DOWN VIEW, THE NEW HUD IN THE 3D VIEW"
+                   : HudStyle() == 1 ? L"GTA SAN ANDREAS STYLE: WEAPON BOX WITH AMMO, CLOCK, ARMOR AND HEALTH BARS AND GREEN CASH AT THE TOP RIGHT"
+                                     : L"THE ORIGINAL GTA2 HUD";
         // reG2-3D (turn 1011): MENU STYLE
         case kMenuStyle:
             return MenuStyleNew() ? L"ONE LAYOUT FOR EVERY MENU: TABS ON TOP, THE OPTIONS' CATEGORIES ON THE LEFT"
@@ -3446,7 +3460,7 @@ void Value(Id id, wchar_t* pOut)
             break;
         // reG2-3D: HUD STYLE
         case kHudStyle:
-            Format(pOut, kValueLength, L"%ls", Translate(HudStyleNew() ? L"NEW" : L"CLASSIC"));
+            Format(pOut, kValueLength, L"%ls", Translate(kHudStyles[HudStyle()]));
             break;
         // reG2-3D (turn 1011): MENU STYLE
         case kMenuStyle:
@@ -3937,7 +3951,7 @@ void Change(Id id, s32 delta)
             break;
         // reG2-3D: HUD STYLE
         case kHudStyle:
-            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap((HudStyleNew() ? 1 : 0) + delta, kNumHudStyles));
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(HudStyle() + delta, kNumHudStyles));
             break;
         // reG2-3D (turn 1011): MENU STYLE
         case kMenuStyle:

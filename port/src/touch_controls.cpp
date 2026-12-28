@@ -25,6 +25,7 @@ int port_TwinStick();
 bool port_InVehicle();
 bool port_FrontendTyping();
 bool port_ChatTyping();
+bool port_MovieShowing(); // reG2-3D (turn 1013)
 int port_NetRoundPad();
 #if defined(GTA2_NET_PLAY)
 bool NetMenu_Typing(); // port/net/menu.cpp
@@ -350,6 +351,8 @@ void MakeLayout()
     l.mUnit = SDL_min(l.mUnit, (l.mBottom - l.mTop) * (1.0f - PauseTop()) / 284.0f);
 }
 
+bool TapMenu(); // reG2-3D (turn 1013)
+
 // A button's centre and radius in frame pixels.
 void ButtonPlace(const Button& b, f32* pX, f32* pY, f32* pR)
 {
@@ -357,6 +360,12 @@ void ButtonPlace(const Button& b, f32* pX, f32* pY, f32* pR)
     *pR = b.mSize * l.mUnit / 2;
     *pX = l.mRight - b.mRight * l.mUnit - *pR;
     *pY = b.mBottom < 0 ? l.mTop + (l.mBottom - l.mTop) * b.mTop * PortSettings::HudScale() + *pR : l.mBottom - b.mBottom * l.mUnit - *pR;
+    if (b.mLabel == kBackLabel && TapMenu()) // reG2-3D (turn 1013): the corner, under the menu's rows
+    {
+        *pR = 48 * l.mUnit / 2;
+        *pX = l.mRight - 12 * l.mUnit - *pR;
+        *pY = l.mBottom - 12 * l.mUnit - *pR;
+    }
     if (b.mLabel == kCloseLabel)
     {
         // In the MAP's top right corner, clear of the key's column beside it.
@@ -370,6 +379,10 @@ void ButtonPlace(const Button& b, f32* pX, f32* pY, f32* pR)
 // The button is on the screen in this mode.
 bool Active(const Button& b)
 {
+    if (b.mLabel == kOkLabel && TapMenu()) // reG2-3D (turn 1013)
+    {
+        return false;
+    }
     return (b.mModes & (1u << sMode)) && (!b.mNet || port_NetRoundPad());
 }
 
@@ -384,6 +397,13 @@ void Key(SDL_Scancode scancode, bool down)
     port_OnInputEvent(e);
 }
 
+// reG2-3D (turn 1013): MENU STYLE NEW is a touch menu already (its rows, tabs and arrows are tapped): the d-pad and
+// OK would only cover its rows, so BACK alone stays, in the corner. A network game's results keep the pad's controls.
+bool TapMenu()
+{
+    return sMode == kMenu && PortSettings::MenuStyleNew() && port_NetRoundPad() != 2;
+}
+
 void DpadPlace(f32* pX, f32* pY, f32* pR)
 {
     const Layout& l = sLayout;
@@ -392,13 +412,20 @@ void DpadPlace(f32* pX, f32* pY, f32* pR)
     *pY = l.mBottom - 28 * l.mUnit - *pR;
 }
 
+// reG2-3D (turn 1013): the 3D view has a right stick too, which turns the camera (the virtual pad's right stick, as a
+// real pad's does); a drag anywhere else on the right half still turns it by the finger's travel.
+bool LookStick()
+{
+    return (sMode == kFoot3D || sMode == kCar) && PortFrame3D::TppActive();
+}
+
 // A stick's place at rest, where it shows faint.
 void StickHome(s32 stick, f32* pX, f32* pY)
 {
     const Layout& l = sLayout;
     const f32 r = kStickRadius * l.mUnit;
-    // The aiming stick's left of TWIN STICK's buttons.
-    *pX = stick == 0 ? l.mLeft + 48 * l.mUnit + r : l.mRight - 170 * l.mUnit - r;
+    // The aiming stick's left of TWIN STICK's buttons; the 3D view's camera stick left of its wider button block.
+    *pX = stick == 0 ? l.mLeft + 48 * l.mUnit + r : l.mRight - (LookStick() ? 280 : 170) * l.mUnit - r; // reG2-3D (turn 1013)
     *pY = l.mBottom - 48 * l.mUnit - r;
 }
 
@@ -702,7 +729,8 @@ void EndFinger(Finger& f)
             break;
         case kMoveStick:
         case kAimStick:
-            sSticks[f.mKind == kAimStick].mOn = false;
+            // reG2-3D (turn 1013): the whole stick is cleared, not only mOn: the knob was drawn where the thumb left it.
+            sSticks[f.mKind == kAimStick] = Stick();
             break;
         case kDpadFinger:
             DpadSet(0);
@@ -803,7 +831,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
         {
             f32 cx, cy, r;
             DpadPlace(&cx, &cy, &r);
-            if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r)
+            if (!TapMenu() && (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r) // reG2-3D (turn 1013)
             {
                 f.mKind = kDpadFinger;
                 DpadAim(x, y);
@@ -812,7 +840,18 @@ void StartFinger(const SDL_TouchFingerEvent& t)
         }
         else
         {
-            const s32 stick = x < (l.mLeft + l.mRight) / 2 ? 0 : (sMode == kTwin ? 1 : -1);
+            s32 stick = x < (l.mLeft + l.mRight) / 2 ? 0 : (sMode == kTwin ? 1 : -1);
+            // reG2-3D (turn 1013): the 3D view's camera stick, where it is drawn.
+            if (stick < 0 && LookStick())
+            {
+                f32 hx, hy;
+                StickHome(1, &hx, &hy);
+                const f32 reach = kStickRadius * l.mUnit * 1.5f;
+                if ((x - hx) * (x - hx) + (y - hy) * (y - hy) <= reach * reach)
+                {
+                    stick = 1;
+                }
+            }
             if (stick >= 0 && !sSticks[stick].mOn)
             {
                 f.mKind = stick ? kAimStick : kMoveStick;
@@ -835,8 +874,9 @@ void StartFinger(const SDL_TouchFingerEvent& t)
         f.mKind = kMouseFinger;
         Mouse(SDL_EVENT_MOUSE_MOTION, t.x, t.y);
         Mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, t.x, t.y);
-        // A tap skips the intro as A does: a click does not.
-        if (!port_GameRunning() && gFrontend && gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO)
+        // A tap skips the intro as A does: a click does not. reG2-3D (turn 1013): and a movie, now that MENU STYLE
+        // NEW has no OK button to skip it with.
+        if (!port_GameRunning() && (port_MovieShowing() || (gFrontend && gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO)))
         {
             sTapAUntil = SDL_GetTicks() + kMinPressMs;
             sTapAFrame = port_FrameCount() + kMinPressFrames;
@@ -1591,7 +1631,7 @@ void Update()
         buttons |= kA; // SPRINT, on foot
     }
     const f32 aimForce = sqrtf(sSticks[1].mDx * sSticks[1].mDx + sSticks[1].mDy * sSticks[1].mDy);
-    if (sSticks[1].mOn && aimForce >= kFireForce)
+    if (sSticks[1].mOn && aimForce >= kFireForce && sMode == kTwin) // reG2-3D (turn 1013): the camera stick never fires
     {
         axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] = 32767;
     }
@@ -1612,7 +1652,7 @@ f32 MenuButtonsLeft()
     int frameW = 640, frameH = 480;
     port_FrameSize(&frameW, &frameH);
     f32 left = static_cast<f32>(frameW);
-    if (!sVisible || sMode != kMenu)
+    if (!sVisible || sMode != kMenu || TapMenu())
     {
         return left;
     }
@@ -1689,6 +1729,10 @@ void Draw()
     {
         return;
     }
+    if (TapMenu()) // reG2-3D (turn 1013)
+    {
+        return;
+    }
     if (sMode == kMenu)
     {
         f32 x, y, r;
@@ -1712,7 +1756,7 @@ void Draw()
         return;
     }
     const f32 stickR = kStickRadius * sLayout.mUnit;
-    for (s32 i = 0; i < (sMode == kTwin ? 2 : 1); i++)
+    for (s32 i = 0; i < (sMode == kTwin || LookStick() ? 2 : 1); i++) // reG2-3D (turn 1013): the camera stick
     {
         const Stick& s = sSticks[i];
         f32 x, y;
@@ -1727,12 +1771,13 @@ void Draw()
         if (i == 0 && sMode == kCar)
         {
             Bar(x, y, k * 0.8f * faint, SDL_min(1.0f, k * 0.8f) * faint);
-            Circle(x + s.mSlide * kSlideReach * sLayout.mUnit, y, kKnobRadius * sLayout.mUnit, Rgba(0xFFFFFF, knob), 0);
+            Circle(x + (s.mOn ? s.mSlide : 0) * kSlideReach * sLayout.mUnit, y, kKnobRadius * sLayout.mUnit, Rgba(0xFFFFFF, knob), 0);
             continue;
         }
         Plate(x, y, stickR, k * 0.8f * faint, false);
-        const bool firing = i == 1 && s.mOn && sqrtf(s.mDx * s.mDx + s.mDy * s.mDy) >= kFireForce;
-        Circle(x + s.mDx * stickR, y + s.mDy * stickR, stickR * 0.42f, Rgba(firing || (s.mOn && s.mSprint) ? 0xFFD84A : 0xFFFFFF, knob), 0); // reG2-3D (turn 1000)
+        const bool firing = i == 1 && sMode == kTwin && s.mOn && sqrtf(s.mDx * s.mDx + s.mDy * s.mDy) >= kFireForce;
+        const f32 kx = s.mOn ? s.mDx : 0, ky = s.mOn ? s.mDy : 0; // reG2-3D (turn 1013): at rest the knob is in the middle
+        Circle(x + kx * stickR, y + ky * stickR, stickR * 0.42f, Rgba(firing || (s.mOn && s.mSprint) ? 0xFFD84A : 0xFFFFFF, knob), 0); // reG2-3D (turn 1000)
     }
 }
 } // namespace PortTouch

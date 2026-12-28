@@ -202,7 +202,9 @@ bool AdaptiveRenderScale()
 float MinRenderScale()
 {
     static const float sMin = [] {
-        float value = 0.2f;
+        // Turn 1013: 0.25, not 0.2 — a fifth of a phone's frame is 468x216 pixels, and on a street full of cars the
+        // frame is held by the draw calls, so the last step down only cost the picture.
+        float value = 0.25f;
         if (const char* pSwitch = getenv("REG2_3D_RENDERSCALE_MIN"))
         {
             if (*pSwitch)

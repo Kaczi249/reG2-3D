@@ -98,9 +98,13 @@ void SetView3DEnabled(bool enabled)
 
 int DefaultRenderer()
 {
-    // Turn 366: OPENGL is the default again — the classic GL top-down and 3D view are the restored base; VULKAN is
-    // an independent back-end the RENDERER option selects once the player asks for it.
+    // VULKAN is the default on a desktop (turn 366 to 1012 it was OPENGL); a phone always renders with OPENGL
+    // (Renderer, below) and the web build has no Vulkan.
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     return 0;
+#else
+    return 1;
+#endif
 }
 
 int Renderer()

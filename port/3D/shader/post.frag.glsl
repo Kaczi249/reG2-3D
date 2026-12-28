@@ -117,8 +117,7 @@ vec2 PostHeatOffset(vec2 uv, float z, out float heat)
   vec2 wobble = na * wa + nb * (1.0 - wa);
   return wobble * (best * 0.03) * vec2(0.5 / (uTan.x * bestFz), 0.5 / (uTan.y * bestFz));
 #else
-  (void)uv;
-  (void)z;
+  // No (void)uv: a cast to void is C, and GLSL ES compilers refuse it (Adreno: "'void' : cannot construct this type").
   return vec2(0.0);
 #endif
 }

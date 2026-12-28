@@ -22,6 +22,19 @@
 #include "winmain.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
 #include "../3D/frame3d.hpp"
+#if defined(GTA2_TOUCH_CONTROLS)
+#include "touch_controls.hpp"
+#endif
+// reG2-3D (turn 1013): the touch controls are on the screen (a build without them: never).
+static bool TouchShown()
+{
+#if defined(GTA2_TOUCH_CONTROLS)
+    return PortTouch::Shown();
+#else
+    return false;
+#endif
+}
+bool port_InVehicle(); // reG2-3D (turn 1013)
 #include "../3D/models3d_draw.hpp"
 
 #if defined(GTA2_PORT_SDL)
@@ -1222,7 +1235,10 @@ void DrawReticle()
     const bool tpp = PortFrame3D::TppActive();
     // reG2-3D (turn 779): in the 3D view the reticle is the aiming reticle: it shows only while the player aims (the
     // AIM control held: LT on the pad, the right mouse button on the keyboard and mouse).
-    if (!pSprite || !gViewCamera || !PortSettings::Crosshair() || (tpp && !PortFrame3D::TppAiming()))
+    // reG2-3D (turn 1013): with the touch controls it shows all the time on foot in the 3D view: the shots follow the
+    // view's centre there with or without AIM, and a thumb needs to see where that is.
+    if (!pSprite || !gViewCamera || !PortSettings::Crosshair() ||
+        (tpp && !PortFrame3D::TppAiming() && !(TouchShown() && !port_InVehicle())))
     {
         return;
     }

@@ -266,6 +266,8 @@ bool Clock();
 // HUD SCALE: 1 for the original's size.
 f32 HudScale();
 // reG2-3D: HUD STYLE: NEW draws the GTA San Andreas style HUD (hud_sa.hpp), CLASSIC the original GTA2 one.
+// HYBRID (2) is CLASSIC in the top-down view and NEW in the 3D view: HudStyleNew answers for the view on now.
+s32 HudStyle();
 bool HudStyleNew();
 // reG2-3D (turn 1011): MENU STYLE: NEW draws the main menu, the options and the pause menu in one shared layout
 // (menu_shell.hpp, menu_modern.inl), CLASSIC the menus as they were before it. REG2_3D_MENUSTYLE=0/1 overrides.

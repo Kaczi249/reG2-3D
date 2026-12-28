@@ -42,8 +42,33 @@ public class GameActivity extends SDLActivity {
                 }
             }
         }
+        // reG2-3D: any build: NAME=VALUE lines of env.txt in the app's own storage (Android/data/<package>/files/env.txt,
+        // written over adb) set the game's diagnostic variables, so a release build can be measured on a phone.
+        readEnvFile();
         super.onCreate(savedInstanceState);
         preferFastestRefresh();
+    }
+
+    // reG2-3D: see onCreate.
+    private void readEnvFile() {
+        java.io.File dir = getExternalFilesDir(null);
+        java.io.File file = dir == null ? null : new java.io.File(dir, "env.txt");
+        if (file == null || !file.isFile()) {
+            return;
+        }
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                int eq = line.indexOf('=');
+                if (eq > 0 && !line.startsWith("#")) {
+                    setEnv(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
+                    Log.i("reG2", "env.txt: " + line);
+                }
+            }
+        } catch (java.io.IOException e) {
+            Log.e("reG2", "env.txt: " + e);
+        }
     }
 
     private static void setEnv(String name, String value) {
