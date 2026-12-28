@@ -38,6 +38,8 @@ constexpr int kDynLightGroup = 16;
 // The most lights any device is asked for (the CPU keeps at most this many; the shader holds DynLightCount()).
 constexpr int kMaxDynLights = REG2_SHADER_DYN_LIGHTS;
 constexpr int kDynGroups = kMaxDynLights / kDynLightGroup;
+// The strips of the map the lights are sorted into, across x and across y (lighting.glsl has the same number).
+constexpr int kDynSlabs = 64;
 
 // How many dynamic lights the shaders are compiled for on this driver. The light arrays are a std140 uniform block,
 // so what limits them is GL_MAX_UNIFORM_BLOCK_SIZE ((block - 16) / 65 lights, rounded down to a group) and not the
@@ -66,6 +68,8 @@ struct Camera
     float mTanHalfFov;
     float mAspect;
     bool mValid;
+    // The near plane, cells: the first-person view sets a shorter one, for the hands, the weapon and a car's cabin.
+    float mNear = 0.05f;
 };
 
 // The weather on top of the clock: how much of the sun gets through, how thick the fog is, and the sky's two
@@ -164,6 +168,8 @@ Sun EffectiveSun();
 // Prepares the target and the composite program.
 bool Ensure(GLRenderer* pRenderer);
 bool Ready();
+// Turn 1028: the target or a program could not be made; Ensure does not try again.
+bool Failed();
 
 // The 3D target's size as a fraction of the game frame (turn 694: Android starts at 0.4 and adapts between 0.2
 // and 0.5 from the measured frame time; REG2_3D_RENDERSCALE overrides it and turns the adaptation off).
@@ -285,6 +291,9 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance);
 // Turn 306: advances the motion blur's previous camera without drawing the GL post pass (Vulkan-only mode).
 void AdvancePostCamera();
 void Compose(GLRenderer* pRenderer);
+// PLAN-VR stage 2: the share of the frame's width (start, width; 0..1) the post pass and the composite draw into —
+// one eye's half in the stereo preview, (0, 1) otherwise.
+void SetPresentRect(float x, float w);
 // V4's per-frame composite (on by default on a desktop since turn 341; REG2_3D_VULKANFRAME=0 or REG2_3D_VULKAN=0
 // turns it off): the Vulkan picture of this frame is drawn into the game's target over the GL one, with the same
 // present draw Compose uses. No-op when the frame was not rendered by the Vulkan backend.
@@ -305,6 +314,10 @@ bool TopDownShadowsVulkan();
 // Turn 355: the frame is the top-down view: the world pass from the game's own top-down camera with sprites instead of
 // models, and without the faces the bake added.
 void SetTopDownFrame(bool on);
+// The first-person view (PLAN-VR): the post pass leaves out the depth of field and the motion blur.
+void SetEyeFrame(bool on);
+// Two eyes side by side: the 3D target is half the frame's width from the next frame on.
+void SetStereoTarget(bool on);
 bool TopDownFrame();
 void BeginVulkanShadowCapture();
 bool VulkanShadowMaps(int mask);
@@ -449,9 +462,9 @@ constexpr int kPostFrameRows = 25;
 constexpr int kPostHeatMax = 8;
 void SetPostFocus(float focusDistance);
 void GetPostFrameValues(float pRows[kPostFrameRows][4]);
-// Turn 1004: the light gather's parameters (gather.glsl): the rows uGatherMix, uGatherAir and uGatherSize. False when
+// Turn 1004: the light gather's parameters (gather.glsl): the rows uGatherMix, uGatherAir, uGatherSize and uGatherSun. False when
 // the pass is off (REG2_3D_GATHER=0, a phone, the classic lighting): the post pass then runs its old bounce or bloom.
-constexpr int kGatherRows = 3;
+constexpr int kGatherRows = 4;
 // Turn 1005: whether the 3D picture is drawn into half floats (REG2_3D_HDR=0 off): only where the post pass that brings
 // it back into the display's range runs, and never for the mirror.
 bool HdrOn();

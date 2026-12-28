@@ -1,6 +1,7 @@
 #include "shader_common.hpp"
 
 #include "reg2_shaders_text.hpp"
+#include "../src/build_id.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -368,8 +369,125 @@ bool LowProfile()
     return LowProfileOn();
 }
 
+namespace
+{
+const int kStartTries = 2;
+std::uint64_t sStartKey;
+int sStartTries; // the starts in a row that ended in a step, this one counted
+bool sStartOpen; // steps are noted
+bool sStartSkips3D;
+bool sStartSkipsVulkan;
+
+const std::string& StartFile()
+{
+    static const std::string sFile = [] {
+        const char* pSwitch = getenv("REG2_3D_STARTGUARD");
+        if (pSwitch && *pSwitch && atoi(pSwitch) == 0)
+        {
+            return std::string();
+        }
+        if (!CacheDir().empty())
+        {
+            return CacheDir() + "start.txt";
+        }
+        char* pPath = SDL_GetPrefPath("reG2-3D", "shadercache"); // Windows, where the cache is off
+        const std::string file = pPath ? std::string(pPath) + "start.txt" : std::string();
+        SDL_free(pPath);
+        return file;
+    }();
+    return sFile;
+}
+
+void WriteStart(int tries, const char* what)
+{
+    if (FILE* pFile = fopen(StartFile().c_str(), "wb"))
+    {
+        fprintf(pFile, "%016llx %d %s\n", static_cast<unsigned long long>(sStartKey), tries, what);
+        fclose(pFile);
+    }
+}
+} // namespace
+
+void StartBegin(const GLFuncs& gl)
+{
+    static bool sBegun;
+    if (sBegun || StartFile().empty())
+    {
+        return;
+    }
+    sBegun = true;
+    // Another version of the game or of the driver tries again.
+    sStartKey = 1469598103934665603ull;
+    HashBytes(&sStartKey, port_BuildId(), strlen(port_BuildId()));
+    const GLenum names[3] = {GL_VERSION, GL_VENDOR, GL_RENDERER};
+    for (int i = 0; i < 3; i++)
+    {
+        const char* pText = reinterpret_cast<const char*>(gl.glGetString(names[i]));
+        HashBytes(&sStartKey, pText ? pText : "", pText ? strlen(pText) : 0);
+    }
+    unsigned long long key = 0;
+    int tries = 0;
+    char what[64] = "";
+    if (FILE* pFile = fopen(StartFile().c_str(), "rb"))
+    {
+        if (fscanf(pFile, "%16llx %d %63[^\n]", &key, &tries, what) != 3 || key != sStartKey)
+        {
+            tries = 0;
+        }
+        fclose(pFile);
+    }
+    if (tries > 0)
+    {
+        SDL_Log("3D: the last start ended in \"%s\" (%d in a row)", what, tries);
+    }
+    if (tries >= kStartTries)
+    {
+        // The file stays as it is: the starts after this one leave the step out too.
+        sStartSkipsVulkan = strcmp(what, "Vulkan") == 0;
+        sStartSkips3D = !sStartSkipsVulkan;
+        SDL_Log("3D: %s off on this device with this version", sStartSkipsVulkan ? "Vulkan is" : "the 3D view and its lighting are");
+        return;
+    }
+    sStartTries = tries + 1;
+    sStartOpen = true;
+}
+
+void StartStep(const char* what)
+{
+    if (sStartOpen)
+    {
+        WriteStart(sStartTries, what);
+        // REG2_3D_STARTCRASH=<step>: the process ends there, to try the guard
+        const char* pCrash = getenv("REG2_3D_STARTCRASH");
+        if (pCrash && strcmp(pCrash, what) == 0)
+        {
+            std::_Exit(3);
+        }
+    }
+}
+
+void StartDone()
+{
+    if (sStartOpen)
+    {
+        sStartOpen = false;
+        remove(StartFile().c_str());
+    }
+}
+
+bool StartSkips3D()
+{
+    return sStartSkips3D;
+}
+
+bool StartSkipsVulkan()
+{
+    return sStartSkipsVulkan;
+}
+
 void CacheProven()
 {
+    StartDone();
     if (sGuard == kGuardLoading)
     {
         sGuard = kGuardProven;
@@ -394,6 +512,7 @@ Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const ch
                             const char* const* pNames, int attributeCount)
 {
     Program program = {0, false};
+    StartStep(tag); // turn 1030
     const auto start = std::chrono::steady_clock::now();
     // Turn 884: the program-binary cache first: a hit is one glProgramBinary instead of two compiles and a link.
     const bool cache = !CacheDir().empty() && CacheUsable(gl) && GuardAllows(gl);

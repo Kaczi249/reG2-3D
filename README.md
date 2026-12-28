@@ -72,7 +72,7 @@ The fork builds its own binary, `reG23D`:
 
 ```sh
 tools/build3d.sh                                  # Linux: build/build-linux, runtime release/release-linux
-tools/build-release.sh linux|windows|android|all # release builds (Windows via llvm-mingw, Android via Gradle)
+tools/build-release.sh linux|linux-portable|windows|android|all # release builds (Windows via llvm-mingw, Android via Gradle)
 ```
 
 The build is described in [`tools/README.md`](tools/README.md) and [`docs-3d/README-3D.md`](docs-3d/README-3D.md).
@@ -310,7 +310,7 @@ with CLASSIC, only churches save, as in the original.
 
 reG2 looks for the game in `GTA2_DIR`, the current folder and its own folder, else in the per-user folder
 below, where the first start copies it. Settings (`gta2_registry.ini`) and saves (`player/`) sit next to
-the game data; `reG2.log` is written only after a crash or an error. Started from RecompLauncher, all of it
+the game data; `reG23D.log`, the last run's log, is next to the program (or in the per-user folder when that one is read-only). Started from RecompLauncher, all of it
 goes in the game's `recompdata` folder instead.
 
 | System | Per-user folder |

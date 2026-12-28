@@ -296,6 +296,20 @@ vec3 StreetMirror(vec3 r)
 }
 #endif
 
+#if !defined(REG2_LOW)
+// Turn 1027: a car's coat as a street leaves it. Smooth noise in the car's own space, so the dirt rides with the body.
+float CoatNoise(vec3 p)
+{
+  vec3 c = floor(p), f = p - c;
+  f = f * f * (3.0 - 2.0 * f);
+  vec4 h = vec4(0.0, 157.0, 113.0, 270.0) + dot(c, vec3(1.0, 157.0, 113.0));
+  vec4 a = fract(sin(h) * 43.7585453), b = fract(sin(h + 1.0) * 43.7585453);
+  vec4 x = mix(a, b, f.x);
+  vec2 y = mix(x.xz, x.yw, f.y);
+  return mix(y.x, y.y, f.z);
+}
+#endif
+
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
@@ -495,9 +509,12 @@ void main()
       duv = (an.x > an.y && an.x > an.z) ? vPaintLocal.yz : (an.y > an.z ? vPaintLocal.xz : vPaintLocal.xy);
 // Trim and underbody: the grain tile at 12.5 cm; paint: the flake tile at 6.25 cm of the car (a quarter of the
 // model's unit, a texel is about a millimetre of the coat).
-      duv *= uMatKind < 4.5 ? 32.0 : 16.0;
+// A hand weapon's material (uMatKind 6): its tile at 13 cm, as the trim's.
+      duv *= (uMatKind < 4.5 || uMatKind > 5.5) ? 32.0 : 16.0;
     }
-    albedo *= 1.0 + (texture(uDetail, duv).r - 0.5) * swing;
+// All three channels: the cars' and the pedestrians' tiles are grey, a weapon's material tile carries its colour
+// (rust on the tank, the grain of the walnut).
+    albedo *= 1.0 + (texture(uDetail, duv).rgb - 0.5) * swing;
   }
 #endif
 // Glass: the sprite's own window pixels, pulled a little towards the glass's dark tint, with the sky's colour
@@ -538,7 +555,7 @@ void main()
 // palette colour (1 cloth, 0.6 shoes, 0 no tile). Nothing is calculated from the vertex position here any more: the
 // pattern is the texture, so it is the same one the renderer draws on every body (turn 426).
 #if !defined(REG2_LOW)
-  if (uCloth > 0.001)
+  if (uCloth > 0.001 && uMatKind < 5.5)
   {
     albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth);
   }
@@ -636,11 +653,39 @@ void main()
   // which left a roof at half the brightness of its own picture (measured at noon: 0.41-0.61 of the lacquer strip).
   // The lacquer is lifted by what the scene takes, so that the body in the 3D view has the colour of its sprite.
   // The sky and the clear coat's reflections then lay a pale veil over it, which a yellow or an orange shows as olive
-  // and beige: the lacquer is also taken away from its own grey by a quarter.
+  // and beige: the lacquer was also taken away from its own grey by a quarter.
+  // Turn 1027: with the thinner coat below there is no such veil, and the lift with that push made candy of the paint
+  // in a street of grey stone: less of the one, and a little towards the grey instead of away from it.
+  float coatDirt = 0.0;
   if (uMetal > 0.001 && uMetal <= 1.4)
   {
     float lacquerGrey = dot(albedo, vec3(0.299, 0.587, 0.114));
-    albedo = max(mix(vec3(lacquerGrey), albedo, 1.28), vec3(0.0)) * 1.75;
+    float lacquerMax = max(albedo.r, max(albedo.g, albedo.b));
+    float vivid = (lacquerMax - min(albedo.r, min(albedo.g, albedo.b))) / max(lacquerMax, 0.02);
+    vec2 lift = uModern > 0.5 ? vec2(mix(0.90, 0.68, smoothstep(0.45, 0.90, vivid)), 1.34) : vec2(1.28, 1.75);
+    albedo = max(mix(vec3(lacquerGrey), albedo, lift.x), vec3(0.0)) * lift.y;
+#if !defined(REG2_LOW)
+    // Sun-bleached and unevenly worn paint, dust that settles on what faces up, road dirt thrown up from the wheels
+    // and rain streaks down the sides. How much of it there is differs from car to car (uSeed).
+    if (uModern > 0.5)
+    {
+      vec3 p = vPaintLocal + uSeed * vec3(19.0, 7.0, 31.0);
+      vec3 ln = normalize(vLocalNrm);
+      float wear = 0.55 + 0.45 * fract(uSeed * 7.31);
+      float broad = CoatNoise(p * 9.0);
+      float patchy = broad * 0.6 + CoatNoise(p * 27.0) * 0.4;
+      float fine = mix(0.5, CoatNoise(p * 110.0), 1.0 - smoothstep(0.003, 0.009, fwidth(p.x) + fwidth(p.y) + fwidth(p.z)));
+      float high = clamp(vLocal.y / max(uPlanSize.z, 0.05), 0.0, 1.0);
+      float side = 1.0 - smoothstep(0.35, 0.80, abs(ln.y));
+      float splash = (1.0 - smoothstep(0.12, 0.30 + 0.34 * patchy, high)) * (0.45 + 0.55 * side);
+      float streak = CoatNoise(vec3(p.x * 130.0, p.y * 6.0 + broad * 3.0, p.z * 130.0)) * 0.6 + CoatNoise(vec3(p.x * 47.0, p.y * 4.0 + broad * 5.0, p.z * 47.0)) * 0.4;
+      streak = smoothstep(0.52, 0.92, streak) * side * smoothstep(0.15, 0.55, high);
+      float settled = smoothstep(0.45, 0.85, patchy) * max(ln.y, 0.0);
+      coatDirt = clamp((splash * 0.75 + streak * 0.34 + settled * 0.30) * wear * (0.75 + 0.50 * fine), 0.0, 0.80);
+      albedo *= 1.0 + (patchy - 0.5) * 0.26 * wear + (fine - 0.5) * 0.10;
+      albedo = mix(albedo, vec3(0.200, 0.185, 0.155), coatDirt);
+    }
+#endif
   }
   vec3 specBase = texel.a >= 0.4 ? texel.rgb : albedo;
   float shine = SceneSpecularMap(specBase, uSpecStrength);
@@ -727,15 +772,17 @@ void main()
     vec3 cview = normalize(uEye - vWorld);
     if (dot(cn, cview) < 0.0) { cn = -cn; }
     vec3 cr = reflect(-cview, cn);
-    float cfres = 0.10 + 0.90 * pow(1.0 - max(dot(cn, cview), 0.0), 4.0);
+// Turn 1027: a varnish mirrors a twenty-fifth of what it faces, not a tenth: that tenth, everywhere and as sharp as
+// glass, was the wax on every car. The dirt takes the mirror with it, and spreads the sun's glint.
+    float cfres = 0.04 + 0.96 * pow(1.0 - max(dot(cn, cview), 0.0), 5.0);
     vec3 cenv = StreetMirror(cr);
 // Dents and soot take the shine off with the paint.
-    float gloss = (1.0 - 0.55 * dented) * clamp(vDent.y, 0.25, 1.0);
-    lit = mix(lit, cenv, clamp(cfres * 0.85, 0.0, 0.80) * gloss);
+    float gloss = (1.0 - 0.55 * dented) * clamp(vDent.y, 0.25, 1.0) * (1.0 - coatDirt);
+    lit = mix(lit, cenv, clamp(cfres * 0.75, 0.0, 0.45) * gloss);
 // The sun: a small hard glint with a faint halo of the varnish round it.
     float s = max(dot(cr, uSunDir), 0.0);
-    lit += uSunColour * (pow(s, 900.0) * 1.10 + pow(s, 70.0) * 0.12) * gloss * gSunReach * smoothstep(0.04, 0.30, uSunStrength);
-    lit += gCoatLamps * gloss;
+    lit += uSunColour * (pow(s, 420.0) * 0.55 + pow(s, 36.0) * 0.07) * gloss * gSunReach * smoothstep(0.04, 0.30, uSunStrength);
+    lit += gCoatLamps * gloss * 0.60;
   }
   else if (uModern > 0.5 && uMetal > 0.001 && uMetal < 3.5)
   {
@@ -760,12 +807,15 @@ void main()
 // its own colour and mostly near the grazing angles (clear-coat Fresnel), so a flat panel stays the sprite's
 // colour and the sky shows on the flank and the roof's edge; chrome and the rims keep the metal response.
     bool metalBody = uMetal > 1.4;
+// Turn 1027: a car's chrome (uSkyOpen: only a car has its surroundings) is grey steel dulled by the road, not a mirror.
+    float dull = metalBody && uSkyOpen.x > 0.0 ? 0.68 : 1.0;
+    if (dull < 1.0) { lit = mix(vec3(dot(lit, vec3(0.299, 0.587, 0.114))), lit, 0.55) * 0.80; }
     vec3 tinted = metalBody ? mix(vec3(1.0), albedo * 1.5 + vec3(0.08), 0.62)
                             : (albedo * 1.45 + vec3(0.035));
     // Turn 699: the clear coat's base went 0.07 -> 0.10 (a little more of the street on a flat panel, most of it
     // still at the grazing angle) and the sun's lobe 20 -> 24 (a tighter glint on the lacquer).
     float reflectAt = metalBody ? (0.30 + 0.70 * mfres) : (0.10 + 0.90 * mfres);
-    lit += env * tinted * uMetal * reflectAt * (0.55 + 0.45 * mndv);
+    lit += env * tinted * uMetal * reflectAt * (0.55 + 0.45 * mndv) * dull;
   }
 #endif
 // Glass reflects what it faces: the sky above and the street below, by the mirrored view direction, so the sheen
@@ -779,14 +829,17 @@ void main()
   if (glassFace && uModern > 0.5)
   {
     vec3 gn = normalize(vNrm);
-    if (dot(gn, uEye - vWorld) < 0.0) { gn = -gn; }
+    // A pane seen from its back is seen from inside the cabin (the first-person view): there the mirrored
+    // direction points into the car, not at the sky, and the sheen it found there painted the windscreen over.
+    float gInside = dot(gn, uEye - vWorld) < 0.0 ? 0.10 : 1.0;
+    if (gInside < 0.5) { gn = -gn; }
     vec3 gview = normalize(uEye - vWorld);
     vec3 grefl = reflect(-gview, gn);
     float gndv = max(dot(gn, gview), 0.0);
     float gfres = 0.04 + 0.96 * pow(1.0 - gndv, 5.0);
     vec3 genv = StreetMirror(grefl);
     genv += uSunColour * pow(max(dot(grefl, uSunDir), 0.0), 64.0) * gSunReach * 1.80;
-    glassSheen = genv * (0.16 + 0.84 * gfres) + gCoatLamps * 0.8;
+    glassSheen = (genv * (0.16 + 0.84 * gfres) + gCoatLamps * 0.8) * gInside;
     lit += glassSheen;
   }
 #endif

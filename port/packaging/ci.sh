@@ -11,7 +11,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update -qq
-COMMON="cmake ninja-build pkg-config curl ca-certificates xz-utils file"
+# reG2-3D (docs-3d/UPSTREAM-3D.md): glslc and the Vulkan headers for the Vulkan renderer (port/cmake3d.cmake)
+COMMON="cmake ninja-build pkg-config curl ca-certificates xz-utils file glslc libvulkan-dev"
 case $T in
     # The headers and libraries come from the system root that deps.sh makes with mmdebstrap.
     linux32 | linuxarm64) PKGS="clang lld llvm g++ mmdebstrap gpg debian-archive-keyring" ;;
@@ -22,6 +23,12 @@ case $T in
     *) echo "ci.sh: unknown target $T" >&2; exit 1 ;;
 esac
 apt-get install -y -qq --no-install-recommends $COMMON $PKGS > /dev/null
+
+# reG2-3D: the headers alone, in a folder of their own: /usr/include would shadow the target's system root.
+export REG2_VULKAN_HEADERS="$W/vulkan-headers"
+rm -rf "$REG2_VULKAN_HEADERS"
+mkdir -p "$REG2_VULKAN_HEADERS"
+cp -rL /usr/include/vulkan /usr/include/vk_video "$REG2_VULKAN_HEADERS/"
 
 # reG2-3D (t522): bumped sources (SDL3 3.4.22, zlib 1.4, xz 5.8.5)
 SRC="SDL3-3.4.22.tar.gz openal-soft-1.25.2.tar.gz unshield-1.6.2.tar.gz libarchive-3.8.12.tar.xz zlib-1.4.tar.gz xz-5.8.5.tar.gz"

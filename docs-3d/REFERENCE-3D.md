@@ -33,7 +33,7 @@ Summary by area:
 | build + packaging | `port/CMakeLists.txt`, `port/packaging/{linux_packages,windows_zip,appimage,macos_app}.sh`, `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | `include(port/cmake3d.cmake)` for the 3D build, both platform source lists for `pause_menu_gta2.cpp`, and every package copies the `assets/` tree (models + runtime sheets) beside the binary |
 | renderer | `gbh_api.cpp`, `gl_renderer.hpp/.cpp`, `gl_funcs.hpp` | capture of bake triangles and the frame light list, 4 accessors + 2 `PortPass3D` calls, 10 GL entry points at the end of the list |
 | port | `day_night.cpp/.hpp`, `lights.cpp/.hpp`, `settings.cpp/.hpp`, `menu.cpp`, `twin_stick.cpp` | source of time-of-day numbers for 3D (`Hour`, `AmbientLevel`, `DaylightAt`, `Lighting*` in `day_night3d.cpp`), `LampPixel`, CHASE CAMERA option, crosshair/movement in 3D |
-| compatibility layer | `main.cpp`, `dinput.cpp`, `pad.cpp`, `port_platform.hpp`, `window.cpp` | Windows crash filter (`crash_report.cpp`), heap-allocated device list + control swap, `REG2_3D_HIDDEN` |
+| compatibility layer | `main.cpp`, `dinput.cpp`, `pad.cpp`, `port_platform.hpp`, `window.cpp` | heap-allocated device list + control swap, `REG2_3D_HIDDEN` |
 
 Game logic is not touched: the bake **reads** blocks (`RenderBlockAt` with capture enabled, drawing nothing), and
 the game still draws its own frames in its own projection. The 3D view replaces the image only in TPP.
@@ -1374,7 +1374,8 @@ The fork keeps its build trees in `build/` and its runnable outputs in `release/
 | `build/tools/` | the toolchains and libraries used for them: `llvm-mingw-linux`, `llvm-mingw-win`, `deps-mingw64`, `android-sdk`, `deps-android`, `jdk21`, `gradle-home`, `vulkan-headers`, `glslc` (the Windows-host Vulkan shader compiler, `bin/`), `dl` (the downloaded sources) |
 
 ```sh
-tools/build-release.sh linux      # tools/build3d.sh
+tools/build-release.sh linux      # tools/build3d.sh: for this machine only, it needs the libraries of the system it was built on
+tools/build-release.sh linux-portable  # the one to publish: port/packaging/ci.sh linux64 in a Debian container (podman or docker)
 tools/build-release.sh windows    # llvm-mingw cross build (port/toolchain-mingw64-clang.cmake)
 tools/build-release.sh android    # Gradle: -Preg2.deps=build/tools/deps-android
 tools/build-release.sh all
@@ -3249,8 +3250,8 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   prepared entries (generation counter). The bilateral colour weight of the material map is a table (same `expf`, by the
   integer squared distance of two 8-bit colours): `BuildCarMaterialMap` 2.6-4.1 → 1.0-1.4 ms;
 - **the log file is written off the frame (turn 910)** ([frame3d.cpp](../port/3D/frame3d.cpp) `LogLine`): one flushed
-  line to `reG2-3d.log` on the NTFS checkout measured **6.3 ms** — the new-ped-look line landed in the frame that draws
-  the body first — so `LogLine` now queues the formatted line for a writer thread (same thread joined at exit); stderr
+  line to `reG23D.log` on the NTFS checkout measured **6.3 ms** — the new-ped-look line landed in the frame that draws
+  the body first — so `LogLine` queues the formatted line for a writer thread (in `compat/src/log.cpp` since turn 1026; joined at exit); stderr
   still gets it at once. (The queue, mutex and condition variable are heap-allocated so an exit cannot destroy a signal
   a thread still waits on.)
 - **the car's sheet is resampled off the frame too (turn 912)** ([models3d_draw.cpp](../port/3D/models3d_draw.cpp)
@@ -3301,7 +3302,9 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   CPU finishes the frame and captures the next; a picture older than 200 ms (a view switch, a loading screen) is
   dropped instead of flashed. Vulkan hidden run, 20 s walk, 2560×1440 / 144 Hz: present median 5.20 → 1.92 ms, p95
   6.94 → 3.24, frames over the 6.94 ms budget **10.3 → 1.5 per second**, the wait free in 96 % of frames
-  (median 0.01 ms). `REG2_3D_VKPIPELINE=0` restores the same-frame wait (the A/B switch);
+  (median 0.01 ms). `REG2_3D_VKPIPELINE=0` restores the same-frame wait (the A/B switch). Since turn 1029 the
+  composite runs right before the new shot (`PumpModelShots`), not first, so the capture of bones, lights and casters
+  runs beside the GPU too (`REG2_3D_VKLATEWAIT=0`: the old place);
 - **renderer pass optimisation (turn 386)**: the frame's CPU time is the GL driver's draw-issue cost (`[prof]`
   pass times), so the per-batch state is gone and redundant cascade work is skipped:
   - **one packed world VBO** ([world3d.cpp](../port/3D/world3d.cpp)): the level's vertices live in a single
@@ -3717,7 +3720,7 @@ and the slanted quad).
 | `REG2_3D_HDR=0` | turn 1005: the scene target back to 8 bits a channel, with the old highlight curve. Off by itself on Android, in the low profile, in classic lighting and without the post pass |
 | `REG2_3D_FOGSTEPS=<n>` | turn 896: how many layers `SceneFog` walks the ray in (1..8; default 4, 1 on the low profile; `REG2_FOG_STEPS` in `core.glsl`, substituted by `PortScene::WithCore`) — the A/B of the fog's bank detail against the frame time |
 | `REG2_3D_FRAMELOG=<file>` | one line per 3D frame with that frame's own pass timings |
-| `REG2_3D_GODRAYS=<f>` | god-ray strength in the post pass (default 0.55; read every frame since turn 896): a 20-tap (10 on the low profile) radial march from the pixel toward the sun through the bright sky only (the depth mask is the far plane, so a roof, wall or car between sun and pixel leaves its own shaft), interleaved-gradient jitter per pixel, a weight falling toward the pixel end, the knee at Luma 0.74, gain 1.35; scaled by `uSunCloud` so the rays go behind a cloud with the sun's disc |
+| `REG2_3D_GODRAYS=<f>` | god-ray strength in the post pass (default 0.55; read every frame since turn 896): a 20-tap (10 on the low profile) radial march from the pixel toward the sun through the bright sky only (the depth mask is the far plane, so a roof, wall or car between sun and pixel leaves its own shaft), interleaved-gradient jitter per pixel, a weight falling toward the pixel end, the knee at Luma 0.74, gain 1.35; scaled by `uSunCloud` so the rays go behind a cloud with the sun's disc. Since turn 1029 the light gather marches them instead when it runs: 10 taps at half resolution (`GatherSunRays` in `gather.glsl`), and the post pass's march is off |
 | `REG2_3D_HOLEDBG=1` | per-cell hole/floor fill diagnostics during the bake |
 | `REG2_3D_HOLEVIEW=1` | paint the hole view in the sky shader (debug) |
 | `REG2_3D_LIGHTCOUNT=<n>` | cap the dynamic lights handed to the shader (`1..kFrameLights`; default and ceiling `kFrameLights`) |
@@ -5283,7 +5286,7 @@ another — in `RGBA` format for `tools/audit/rgba_to_png.py`. `REG2_3D_HIDDEN` 
 require a screen or a click.
 
 
-The `reG2-3d.log` log reports **the keys the game actually listens to**:
+The `reG23D.log` log reports **the keys the game actually listens to**:
 
 ```
 [render3d] drive keys: forward 0xC8 back 0xD0 left 0xCB right 0xCD   (DIK_UP/DOWN/LEFT/RIGHT)
@@ -5298,6 +5301,9 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTCAR=<numer>` | with `REG2_3D_TESTMODEL=1`: holds in front of the camera the model of **the car with that number** (the `TESTMODEL` index is `readdir` order, not the car number) |
 | `REG2_3D_TESTDIST=<cells>` | with `REG2_3D_TESTMODEL`: how far in front of the camera the test model stands (default 1,6) |
 | `REG2_3D_TESTDAMAGE=<0..1>` | with `REG2_3D_TESTMODEL=<car>`: dents, soot and cracked glass on the test model |
+| `REG2_3D_TESTSTEER=<radians>` | the test car's steering wheel at that angle, positive = left (with `REG2_3D_TESTCABIN=1`, `REG2_3D_TESTRIDERS=1` for the hands) |
+| `REG2_3D_NOSTEERWHEEL=1` | steering wheels do not turn |
+| `REG2_3D_HOLDDBG=1` | logs how far each hand is from its place on the steering wheel's rim |
 | `REG2_3D_TESTWRECK=1` | with `REG2_3D_TESTMODEL=<car>`: the wreck pose — the burnt-out body sits on its springs |
 | `REG2_3D_TESTCLIP=<clip>,<key>[,<mirror>]` | with `REG2_3D_TESTMODEL=<ped>`: the body in one key of an action clip (`port/3D/ped_clips.hpp`: 0 jump, 1 enter door, 2 enter seat, 3 carjack, 4 exit, 5 pulled out, 6 punch, 7/8 fall front/behind, 9 drop, 10 lying, 11 drowning); replaces `TESTPOSE` and `TESTPRONE` |
 | `REG2_3D_TESTMODEL=<n>` | holds a single model (index from `addons/models/index.json`) 1,6 cells in front of the camera — checking an individual file |
@@ -5379,6 +5385,10 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **16** since turn 694; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **2** since turn 694). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
 | `REG2_3D_VULKAN` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): measurement override of the **RENDERER** option (Turn 353: the GRAPHICS menu option, registry `port_3d_renderer`; OPENGL by default since turn 366 — at startup a desktop still retains the CPU copy of the world's batches and tile pixels (26 MB) the Vulkan world pass draws from for a live switch). `REG2_3D_VULKAN=0` turns the whole Vulkan path off (GL 3D passes, CPU copies freed after the bake); `REG2_3D_VULKAN=1` forces it on |
+| `REG2_3D_VKLEVELSHADOW=<0..7>` | turn 1027: the level-only shadow maps of the Vulkan view: `0` off (every map drawn whole), `1` the near sun map, `2` the lamps, `3` both (default); `+4` copies the whole near map each frame instead of the touched tiles (to look for shadows left behind) |
+| `REG2_3D_VKLATEWAIT=0` | turn 1029: waits for the previous Vulkan picture at the top of the frame instead of right before the next one is submitted (the A/B switch) |
+| `REG2_3D_VKNOSORT=1` | turn 1027: the Vulkan world pass in the bake's order instead of nearest first |
+| `REG2_3D_SUNSTEP=<f>` | turn 1027: the step in which the shadows' sun direction follows the clock (default `0.001`; `0` follows it every frame) |
 | `REG2_3D_VULKANFRAME` | measurement override of the **RENDERER** option: the Vulkan backend draws every 3D frame (the frame path is slower than the GL one on Windows — 47–50 fps of the frame path vs 99–120 fps on the GL path on the RX 9070 XT; the top-down 2D view is upstream GL either way). Since turn 306 it is the only renderer of the 3D picture — `PortPass3D::VulkanOnly()` skips the GL world/models/sky/post/Compose rasterisation while the GL draw loop still feeds the model/sprite/caster capture (measured 8.6 → 3.8 ms of GL work a frame, picture identical to 0.004/255). Takes effect from the frame after the first valid Vulkan shot, so a Vulkan failure falls back to GL for a frame; a machine with no Vulkan device keeps the GL path (`PortVk3D::Init`). `REG2_3D_VULKANFRAME=0` keeps the retention on but renders on GL |
 | `REG2_3D_VULKANBOTH=1` | debug: with `REG2_3D_VULKANFRAME=1` keeps the pre-turn-306 behaviour (the GL 3D passes rasterise under the Vulkan picture) — the A/B for "one renderer at a time" |
 | `REG2_3D_VKSHARED=0` | switches off the direct way of the finished Vulkan picture to OpenGL (on by default since turn 538): it is copied into a linear exportable image that GL samples, instead of reading the pixels back and uploading them. On Linux GL takes it as an EGL image (`EGL_LINUX_DMA_BUF_EXT`) with Mesa's drivers if the window has an EGL context, as under Wayland; NVIDIA has it only as an external texture, so there the path blocks itself and frames come back by readback. Turn 334 added the Windows side (`VK_KHR_external_memory_win32` opaque HANDLE + `GL_EXT_memory_object_win32`): the export and the import work, but AMD's WGL GL_EXT_memory_object reports zero tiling types and `glTextureStorageMem2DEXT` returns GL_INVALID_OPERATION, so there too frames come back by readback |
@@ -5435,7 +5445,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NOPLANTEX=1` | disables the sprite texture on the top surfaces of cars (back to painting with material colours only) |
 | `REG2_3D_NOMODELS=1`, `REG2_3D_MODELDBG=1` | world without models; dump of model instances/uniforms/GL errors |
 
-TPP diagnostics also go to the `reG2-3d.log` file in the data directory (next to `reG2.log`): the `view:` line says whether
+TPP diagnostics also go to the `reG23D.log` file next to the executable, the same file as the engine's log (turn 1026): the `view:` line says whether
 the view got enabled and whether the world/composition/model are ready (`models N, world 0/1, pass 0/1`).
 
 Known gaps in TPP: no water, no shadows under models and no object/pickup models. The HUD (bars, minimap, clock, cash,

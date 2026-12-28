@@ -1,4 +1,5 @@
 #include "options3d.hpp"
+#include "xr_session.hpp"
 
 #include "frame3d.hpp"
 #include "lighting3d.hpp"
@@ -40,6 +41,7 @@ int EnvSwitch(const char* pName)
 bool sVulkanFrame;
 bool sVulkanRetain;
 bool sStateValid;
+bool sVulkanBroken; // VulkanFailed
 #if defined(GTA2_PORT_SDL)
 unsigned sStateAt;
 #endif
@@ -54,14 +56,16 @@ void ComputeState()
     // REG2_3D_VULKANFRAME says otherwise.
     const bool frameOn = sEnvFrame >= 0 ? sEnvFrame != 0 : vulkanOn;
 #if defined(REG2_VK3D)
-    sVulkanFrame = vulkanOn && frameOn && PortVk3D::Init();
+    sVulkanBroken = sVulkanBroken && vulkanOn;
+    const bool usable = vulkanOn && !sVulkanBroken && PortVk3D::Init();
+    sVulkanFrame = usable && frameOn;
     // Turn 786: the CPU copies of the world (the batch vertices and the tile pixels and relief maps the Vulkan pass
     // uploads from) are kept only while the Vulkan path is the one in use. They used to be kept on a desktop in the
     // OpenGL renderer too (~89 MB: sBatchVerts 38 MB + the tiles and their relief maps 51 MB, turn 353) so that
     // changing RENDERER to VULKAN in the menu needed no level reload; now the switch to Vulkan re-bakes the world
     // (BakeWorld sees the change and calls PortWorld3D::Reset(true) + Build) and the switch back to OpenGL frees the
     // copies (PortWorld3D::ReleaseRetained).
-    sVulkanRetain = vulkanOn;
+    sVulkanRetain = usable;
 #else
     (void)vulkanOn;
     (void)frameOn;
@@ -96,6 +100,16 @@ void SetView3DEnabled(bool enabled)
     gRegistry.Set_Screen_Setting(kViewKey, enabled ? 1 : 0);
 }
 
+bool FppEnabled()
+{
+    return gRegistry.Get_Screen_Setting("port_view_fpp", 0) != 0;
+}
+
+void SetFppEnabled(bool enabled)
+{
+    gRegistry.Set_Screen_Setting("port_view_fpp", enabled ? 1 : 0);
+}
+
 int DefaultRenderer()
 {
     // VULKAN is the default on a desktop (turn 366 to 1012 it was OPENGL); a phone always renders with OPENGL
@@ -109,6 +123,10 @@ int DefaultRenderer()
 
 int Renderer()
 {
+    if (PortVR::Wanted())
+    {
+        return 0; // PLAN-VR: the headset's pictures are OpenGL ones
+    }
 #if defined(__ANDROID__)
     // Turn 695: the Vulkan backend on a phone was measured at ~1 fps (an Adreno 616): the GL draw loop still runs
     // as its capture (glGetUniformfv readbacks) and the shot is composited by a readback. A phone always renders
@@ -143,6 +161,12 @@ bool VulkanRenderer()
 {
     EnsureState();
     return sVulkanFrame;
+}
+
+void VulkanFailed()
+{
+    sVulkanBroken = true;
+    sStateValid = false;
 }
 
 bool VulkanRetain()

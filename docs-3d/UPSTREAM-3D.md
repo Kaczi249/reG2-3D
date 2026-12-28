@@ -117,7 +117,6 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `Source/sprite.cpp` | 9 | `if (PortFrame3D::HideSprite(this)) return;` — a vehicle/corpse with a 3D model is drawn by the model pass, not as a sprite, and only leaves its tyre tracks and footprints of blood; before it a player's body that is not to be seen is left out (waiting for its restart, another player's INVISIBILITY). |
 | `Source/Object_5C.cpp` | 10 | `Object::UpdateMovementAndEffects`: the attached car-fire explosion takes the car sprite's own z instead of `Car::GetZPos()` (which adds a block while the car rises) — the flames stay on the car on a ramp (turn 754). |
 | `port/CMakeLists.txt` | 9 | `include(port/cmake3d.cmake)` at the end and the separate pause-menu header in both platform source lists. The rest of the 3D build (sources, zlib, asset staging) is in **`port/cmake3d.cmake`** (new file). |
-| `port/compat/src/main.cpp` | 2 | include + `port_InstallWindowsCrashFilter()` in `main` (Windows SEH; implementation: `compat/src/crash_report.cpp`, new file). |
 | `port/compat/src/dinput.cpp` | 23 | device list on the heap (`Devices()` — closes a UAF on `exit()` from the frame limit) + `pDev->Push(port_SteerDik(dik), …)` (swapping controls in 3D). |
 | `port/compat/src/pad.cpp` | 37 | `port_SetSteerInvert`/`port_SteerDik`/`port_ControlKey`/`port_AltControlKey`, `Press()` with control mapping, `port_MouseMovedFrame` (`sMouseMovedFrame`). |
 | `port/compat/src/mouse.cpp` | 39 | `port_MousePos` finds the pointer on the frontend's centred page; `port_MouseEndFrame` leaves the relative mouse mode of the 3D view's mouse look for a menu, when no game runs and once `V` has gone back to the top-down view. |
@@ -153,6 +152,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `Source/gtx_0x106C.cpp` | 4 | `PortGlyphs::NoteStyleFile` in `LoadSty`: the style's file, for its rebuilt .ttf faces. |
 | `port/android/app/build.gradle.kts` | 39 | quoted prefix-map flags (a `GTA 2` path with a space) and the 3D `assets` staged into the APK. |
 | `port/packaging/appimage.sh` | 2 | copies the built `assets/` tree beside `usr/bin/reg2` in the AppImage. |
+| `port/packaging/ci.sh` | 15 | installs glslc and the Vulkan headers in the container, so the packages have the Vulkan renderer. |
 | `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | 2 | installs `build/assets` to `/app/bin/assets` beside the binary. |
 | `port/packaging/linux_packages.sh` | 2 | copies `assets/` into the portable tarball next to `bin/reg2`. |
 | `port/packaging/macos_app.sh` | 2 | copies `assets/` into `reG2.app/Contents/MacOS/` next to the executable. |
@@ -233,6 +233,9 @@ fail depth, `FreeToDepth`, `EndCmd`, `port_InVehicle`, `GetCameraModePed`, the f
   and a headerless bridge to `frame3d.cpp`,
 - `shader_common.cpp/.hpp`, `scene_shader.cpp/.hpp`, `tex_rgba.cpp/.hpp`, `frame_lights.hpp`.
 
+VR (`port/vr/xr_session.cpp/.hpp`, added to `gta2gl` in `port/cmake3d.cmake` when `REG2_VR` finds the OpenXR and EGL
+headers; other builds compile the header's empty stand-ins): the OpenXR session, PLAN-VR stage 2.
+
 3D logic (`port/3D/`, the game half, added to `gta2` in `port/cmake3d.cmake`):
 
 - `frame3d.cpp/.hpp` — the TPP frame: camera, light, models, sprites (test harness `REG2_3D_TEST*`),
@@ -244,7 +247,7 @@ fail depth, `FreeToDepth`, `EndCmd`, `port_InVehicle`, `GetCameraModePed`, the f
 - `lighting3d.cpp/.hpp` — the 3D light model (sun/moon, shadow, ambient) read from the game day cycle,
 - `options3d.cpp/.hpp`, `ped_looks.hpp`, `testapi.cpp/.hpp`, `tpphud.cpp/.hpp`.
 
-Build and tools: `port/cmake3d.cmake`, `compat/src/crash_report.cpp/.hpp`, `tools/` (`atlas/`, `cars/`, `models/` + `blender/`, `audit/`, `repo/`, and `build3d.sh` at the top — see `tools/README.md`),
+Build and tools: `port/cmake3d.cmake`, `tools/` (`atlas/`, `cars/`, `models/` + `blender/`, `audit/`, `repo/`, and `build3d.sh` at the top — see `tools/README.md`),
 `assets/` (models, runtime sheets `details.rgba`/`veg.rgba`, specs), `.gitattributes`, `.vscode/` (portable settings/MCP), `docs-3d/` (this documentation). The local working
 directory `dumped/` and custom atlas pages are not part of the repository (`.gitignore`).
 

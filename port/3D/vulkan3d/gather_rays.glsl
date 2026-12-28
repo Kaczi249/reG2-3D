@@ -34,12 +34,14 @@ float GatherLampShade(vec3 world, vec3 n, float z)
     float all = dot(uAmbientLight, uAmbientLight) / 3.0, blocked = 0.0;
     int rays = 0;
     int lightCount = min(uDynCount, kMaxDynLights);
-    for (int g = 0; g * kDynLightGroup < lightCount; g++)
+    ivec2 slabs = LightSlabs(world);
+    for (int word = 0; word * 32 < lightCount; word++)
     {
-        vec3 q = world - uDynGroup[g].xyz;
-        if (dot(q, q) > uDynGroup[g].w * uDynGroup[g].w) { continue; }
-        for (int i = g * kDynLightGroup; i < min((g + 1) * kDynLightGroup, lightCount); i++)
+        uint bits = LightWord(slabs, word);
+        while (bits != 0u)
         {
+            int i = word * 32 + LowestBit(bits);
+            bits &= bits - 1u;
             vec4 lamp = uDynPosRange[i];
             vec3 to = lamp.xyz - world;
             float d2 = dot(to, to);

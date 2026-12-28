@@ -9,12 +9,13 @@
 // Resolves a game path to the host file system; out must hold PATH_MAX bytes.
 const char* port_resolve_path(const char* path, char* out);
 
-// The log (log.cpp): SDL's log lines, in memory until port_WriteLog writes them to reG2.log.
+// The log (log.cpp): SDL's log lines, in memory until port_WriteLog writes them to reG23D.log (reG2-3D, turn 1026).
 void port_StartLog(int argc, char** argv);
 const char* port_WriteLog(); // the log's UTF-8 path, empty if it could not be written
 std::string port_WithLogPath(const char* text); // text and, after it, the written log's path
 void port_LogWrite(const char* text, size_t size); // to the written log, without allocating
 void port_LogExit(int code);
+void port_LogText(const char* text); // reG2-3D (turn 1026): the 3D layer's text, to the same log from the first line
 #if defined(__EMSCRIPTEN__)
 // A wait: the game's loop yields to the browser instead (web/src/web_platform.cpp).
 extern "C" void port_WebMarkIdle();
@@ -57,6 +58,8 @@ bool port_NoMessageBox();
 unsigned port_RegistryGeneration();
 // Writes the changes a menu holds back now, as when the app goes to the background and may be ended there.
 void port_FlushRegistry();
+// reG2-3D (turn 1026): a movie starts or has ended: a start that finds one still playing turns the intro off (registry.cpp).
+void port_MoviePlays(bool plays);
 // While true, the changes are held back; they are written together when it ends. Returns whether they were held before.
 bool port_DeferRegistrySaves(bool defer);
 // The app went to the background (Android): the game paused and the settings written.

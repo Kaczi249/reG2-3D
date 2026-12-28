@@ -13,6 +13,7 @@
 uniform vec4 uGatherMix;  // strengths: x occlusion, y bounce, z sun shafts, w bloom
 uniform vec4 uGatherAir;  // x the lamps' glow, y the fog from above, z 1 in the top-down view, w Vulkan's ray queries on
 uniform vec4 uGatherSize; // xy the full picture's texel, zw this pass's own texel
+uniform vec4 uGatherSun;  // xy the sun's (the moon's) place in the picture, z the strength of its rays, 0 without them
 #endif
 #ifndef REG2_GATHER_TAPS
 #define REG2_GATHER_TAPS 10
@@ -225,6 +226,27 @@ vec3 GatherBloom(vec2 uv, float noise)
   return sum / float(REG2_BLOOM_TAPS);
 }
 
+// Turn 1029: the rays that fan out from the sun or the moon in the picture, out of the post pass: there they cost twenty
+// far-flung reads for each full pixel, a millisecond at 1440p whenever the disc was in view. Here a quarter of the pixels
+// take ten, and the blur over the noise tile makes 160 evenly spaced ones of them.
+vec3 GatherSunRays(vec2 uv, float noise)
+{
+  const int kTaps = 10;
+  vec2 sun = clamp(uGatherSun.xy, vec2(0.0), vec2(1.0));
+  if (max(abs(uGatherSun.x - 0.5), abs(uGatherSun.y - 0.5)) >= 0.8 || textureLod(uDepth, sun, 0.0).r < 0.9995) { return vec3(0.0); }
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < kTaps; i++)
+  {
+    float t = (float(i) + (noise + 0.5) / 16.0) / float(kTaps);
+    // A twentieth of the way past the middle of the disc, so that both its halves count.
+    vec2 p = clamp(mix(uv, sun, t + 0.05), vec2(0.0), vec2(1.0));
+    vec3 c = textureLod(uImage, p, 0.0).rgb;
+    float m = max(dot(c, vec3(0.299, 0.587, 0.114)) - 0.74, 0.0) * step(0.9995, textureLod(uDepth, p, 0.0).r);
+    sum += c * (m * (1.0 - 0.55 * t)); // the air near the disc carries more light
+  }
+  return sum / float(kTaps) * uSunColour * uGatherSun.z;
+}
+
 #ifdef REG2_RAY_QUERY
 vec4 GatherTraced(vec3 world, vec3 n, float z, float tile, vec4 screen); // vulkan3d/gather_rays.glsl
 #endif
@@ -272,5 +294,8 @@ void Gather(vec2 uv, ivec2 px, out vec4 oSurface, out vec4 oAir)
     air = air * (0.5 + 0.5 * left) + uSkyColour * (1.0 - left);
   }
   if (uGatherMix.w > 0.0) { air += GatherBloom(uv, noise) * uGatherMix.w; }
-  oAir = vec4(min(air, vec3(1.5)), left);
+  air = min(air, vec3(1.5));
+  // Past the limit: one reading in sixteen meets the disc, far over white, and the blur spreads it.
+  if (uGatherSun.z > 0.001) { air += GatherSunRays(uv, noise); }
+  oAir = vec4(air, left);
 }

@@ -10,8 +10,11 @@
 #                                                                                system's, or jdk21 here without one
 #                              gradle-home, dl                                   Gradle's cache and the downloaded sources
 #
-#   tools/build-release.sh linux|windows|android|all
+#   tools/build-release.sh linux|linux-portable|windows|android|all
 #
+# linux is for this machine: it takes the C library, SDL3, libarchive and libunshield of the system it was built on and
+# starts on no older one. linux-portable is the one to publish: port/packaging/ci.sh in a Debian container (podman or
+# docker) against Debian 11's libraries, the tarball and the AppImage, in release/release-linux-portable.
 # Linux uses the system clang/lld, Ninja and SDL3 (the same as tools/build3d.sh). The Windows and Android
 # toolchains must already be in build/tools; see docs-3d/REFERENCE-3D.md ("building a release").
 set -eu
@@ -88,6 +91,25 @@ build_linux() {
     fi
     echo "[build-release] linux -> $FORK/build/build-linux, $FORK/release/release-linux"
     sh "$FORK/tools/build3d.sh"
+}
+
+build_linux_portable() {
+    RUN=$(command -v podman || command -v docker) || {
+        echo "[build-release] linux-portable needs podman or docker" >&2
+        return 1
+    }
+    OUT="$FORK/release/release-linux-portable"
+    WORK="$FORK/build/build-linux-portable"
+    echo "[build-release] linux-portable -> $WORK, $OUT"
+    # The work folder stays inside the container: the Debian system root has file names (Dpkg::...) an NTFS or exFAT
+    # checkout refuses. The downloads and the packages alone are outside.
+    rm -rf "$WORK/out"
+    mkdir -p "$WORK/dl" "$WORK/out" "$OUT"
+    "$RUN" run --rm -e GTA2_VERSION="${GTA2_VERSION:-}" -e GTA2_COMMIT="$(git -C "$FORK" rev-parse HEAD)" \
+        -v "$FORK:/src:ro" -v "$WORK/dl:/work/dl" -v "$WORK/out:/pkg" -w /src docker.io/library/debian:trixie \
+        sh -c 'sh port/packaging/ci.sh linux64 /work && cp /work/out/reG2-linux-x86_64.* /pkg/'
+    cp "$WORK"/out/reG2-linux-x86_64.* "$OUT/"
+    ls -l "$OUT"
 }
 
 build_windows() {
@@ -191,6 +213,7 @@ build_android() {
 
 case "$TARGET" in
     linux) build_linux ;;
+    linux-portable) build_linux_portable ;;
     windows) build_windows ;;
     android) build_android ;;
     all)
@@ -203,7 +226,7 @@ case "$TARGET" in
         fi
         ;;
     *)
-        echo "usage: tools/build-release.sh linux|windows|android|all" >&2
+        echo "usage: tools/build-release.sh linux|linux-portable|windows|android|all" >&2
         exit 2
         ;;
 esac

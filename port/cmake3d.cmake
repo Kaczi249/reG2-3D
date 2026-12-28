@@ -20,7 +20,6 @@ set(RE_G2_3D_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/3D/tpphud.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/radar3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/testapi.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/compat/src/crash_report.cpp
     # The loading screen (port/src/loading.cpp; the PS1 loading pictures and bar, PLAN-GTA2-FRONTEND-FIX.md P1.3).
     ${CMAKE_CURRENT_LIST_DIR}/src/loading.cpp
     # The style fonts written as TrueType faces in the game (turn 520; port/src/font_face.cpp).
@@ -62,6 +61,30 @@ if(TARGET gta2gl)
     # types.hpp from there.
     target_include_directories(gta2gl PRIVATE ${ROOT}/Source ${CMAKE_CURRENT_LIST_DIR}/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
                                               ${CMAKE_CURRENT_LIST_DIR}/src)
+endif()
+
+# PLAN-VR stage 2: the headset through OpenXR (port/vr/xr_session.cpp, REG2_VR=1 at run time). A Linux desktop build
+# that finds the OpenXR and EGL headers gets it; the loader itself is opened at run time, so nothing is linked and the
+# binary starts on a machine without one. Every other build compiles the header's empty stand-ins.
+option(REG2_VR "PC VR through OpenXR (docs-3d/PLAN-VR.md)" ON)
+if(TARGET gta2gl)
+    target_include_directories(gta2gl PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr)
+endif()
+if(TARGET gta2)
+    target_include_directories(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr)
+endif()
+if(REG2_VR AND TARGET gta2gl AND TARGET gta2 AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    find_path(REG2_OPENXR_INCLUDE_DIR openxr/openxr.h)
+    find_path(REG2_EGL_INCLUDE_DIR EGL/egl.h)
+    if(REG2_OPENXR_INCLUDE_DIR AND REG2_EGL_INCLUDE_DIR)
+        target_sources(gta2gl PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr/xr_session.cpp)
+        target_include_directories(gta2gl PRIVATE ${REG2_OPENXR_INCLUDE_DIR} ${REG2_EGL_INCLUDE_DIR})
+        target_compile_definitions(gta2gl PRIVATE REG2_VR)
+        target_compile_definitions(gta2 PRIVATE REG2_VR)
+        message(STATUS "reG2-3D: VR (OpenXR) is built in")
+    else()
+        message(STATUS "reG2-3D: VR left out, no OpenXR or EGL headers")
+    endif()
 endif()
 
 # The 3D pass writes its PNG captures with zlib (pass3d.cpp). Windows takes it from the linker's default libraries
@@ -154,7 +177,7 @@ endif()
 # in build/tools/vulkan-headers (the Windows cross build takes it from the NDK, see below).
 if(TARGET gta2gl)
     set(REG2_VK_HEADERS "")
-    foreach(candidate "${ROOT}/build/tools/vulkan-headers/include" "${CMAKE_SYSROOT}/usr/include")
+    foreach(candidate "$ENV{REG2_VULKAN_HEADERS}" "${ROOT}/build/tools/vulkan-headers/include" "${CMAKE_SYSROOT}/usr/include")
         if(candidate AND EXISTS "${candidate}/vulkan/vulkan.h")
             set(REG2_VK_HEADERS "${candidate}")
             break()

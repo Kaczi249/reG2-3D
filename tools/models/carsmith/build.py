@@ -35,6 +35,12 @@ def build(number, out, specs, bits=0):
     mesh = vehicles.make(spec)
     if mesh is None:
         return number, None
+    if "eye" in mesh.anchors:
+        # The first-person view's eye, settled on the finished cabin: at the windscreen's height, clear of the roof.
+        import cabincheck
+        names = np.array([name for name, chunks in mesh.parts.items() for c in chunks for _ in range(len(c[0]) // 3)])
+        tris = np.concatenate([np.asarray(c[0], float).reshape(-1, 3, 3) for chunks in mesh.parts.values() for c in chunks])
+        mesh.anchors["eye"] = cabincheck.settle_eye(mesh.anchors["eye"][0], tris, names)[None]
     import lacquer
     colours = lacquer.swatches(number)
     for name, chunks in mesh.parts.items():

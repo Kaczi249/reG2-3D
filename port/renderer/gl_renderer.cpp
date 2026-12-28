@@ -2614,6 +2614,7 @@ void GLRenderer::PresentImage(const u8* pRgba, s32 width, s32 height, s32 drawab
         return;
     }
     Flush();
+    gl.glActiveTexture(GL_TEXTURE0); // reG2-3D (turn 1026): the unit the draw below reads, whichever was left active
     gl.glBindTexture(GL_TEXTURE_2D, mSurfaceTex);
     if (mSurfaceW != width || mSurfaceH != height)
     {

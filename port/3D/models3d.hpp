@@ -17,6 +17,9 @@ struct Mesh
     std::vector<float> mNrm;    // xyz, empty when the file has none
     std::vector<float> mUv;     // uv, empty when the file has none
     std::vector<uint32_t> mIdx;
+    // The same vertices with fewer triangles, for a body seen from afar (the primitive's `extras.far`, written by
+    // tools/models/pedslim.py); empty when the file has none.
+    std::vector<uint32_t> mFarIdx;
     int mMaterial;              // index into Model::mMaterials, -1 for none
     // Skinning: four joints and four weights per vertex, empty on a rigid mesh (a car).
     std::vector<int> mJoints;
@@ -117,6 +120,11 @@ struct Model
     // side, the driver's first, and the steering wheel's centre; the axes of mLampFront. Empty: no cabin to sit in.
     std::vector<std::array<float, 3>> mSeats;
     float mSteeringWheel[3];
+    float mSteeringAxis[3]; // of its column, towards the driver
+    float mSteeringRadius;
+    // PLAN-VR stage 1: the driver's eyes (extras `cockpit.eye`), the same axes; mHasEye false without one.
+    float mEye[3];
+    bool mHasEye = false;
 };
 
 // Loads one .glb. False leaves *pModel empty and its mError set.

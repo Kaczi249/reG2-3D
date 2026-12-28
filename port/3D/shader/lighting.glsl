@@ -11,6 +11,12 @@
 // The grouping the CPU side fills (pass3d.hpp kDynLightGroup / kDynGroups): 16 lights per bounding sphere.
 #define kDynLightGroup 16
 #define kDynGroups (kMaxDynLights / kDynLightGroup)
+// A single group (a phone's 16 lights) is quicker read one by one.
+#if REG2_DYN_LIGHT_COUNT > 16
+#define REG2_LIGHT_SLABS 1
+#define kDynSlabs 64
+#define kDynSlabRows ((kMaxDynLights + 127) / 128)
+#endif
 // The arrays are a std140 uniform block, not plain uniforms. As plain uniforms 256 lights were 1024 fragment
 // uniform vectors on their own (three vec4 per light plus its shadow-slot row), and a GLES 3.0 fragment stage may
 // report as few as 224 for everything: the world and model programs failed to link on the phone, which is why the
@@ -24,6 +30,9 @@
 //   int  uDynShadowSlot[kMaxDynLights]  the lamp shadow slot that shadows this light, or -1
 //   vec4 uDynGroup[kDynGroups]          one bounding sphere (xyz centre, w radius) per 16 lights
 //   int  uDynCount                      how many of the arrays are filled this frame
+//   vec4 uDynSlabMap                    xy where the slabs begin, zw slabs a cell (BuildDynLightSlabs in pass3d.cpp)
+//   uvec4 uDynSlabs[]                   the lights that reach into each strip of the map, a bit a light: the strips
+//                                       across x, then those across y, kDynSlabRows to a strip
 #ifndef REG2_DYN_BLOCK_LAYOUT
 #define REG2_DYN_BLOCK_LAYOUT layout(std140)
 #endif
@@ -34,7 +43,27 @@ REG2_DYN_BLOCK_LAYOUT uniform DynLights {
   int uDynShadowSlot[kMaxDynLights];
   vec4 uDynGroup[kDynGroups];
   int uDynCount;
+#ifdef REG2_LIGHT_SLABS
+  vec4 uDynSlabMap;
+  uvec4 uDynSlabs[2 * kDynSlabs * kDynSlabRows];
+#endif
 };
+#ifdef REG2_LIGHT_SLABS
+// Turn 1027: the lights that can reach a point, 32 to a word: those of its strip across x that are in its strip
+// across y as well. The sixteen spheres of the groups each cover a street; most of their lights reached nothing here.
+ivec2 LightSlabs(vec3 world)
+{
+  ivec2 at = ivec2(clamp((world.xy - uDynSlabMap.xy) * uDynSlabMap.zw, vec2(0.0), vec2(float(kDynSlabs) - 0.5)));
+  return ivec2(at.x, at.y + kDynSlabs) * kDynSlabRows;
+}
+uint LightWord(ivec2 slabs, int word)
+{
+  int row = word >> 2, column = word & 3;
+  return uDynSlabs[slabs.x + row][column] & uDynSlabs[slabs.y + row][column];
+}
+// The number of the lowest bit set: the exponent of that bit as a float (findLSB is not in GLSL ES 3.00).
+int LowestBit(uint bits) { return int(floatBitsToUint(float(bits & (~bits + 1u))) >> 23) - 127; }
+#endif
 // The original's own arithmetic: art times the level's ambient plus the lights that reach the pixel (LightSum in
 // gl_renderer.cpp), in the colours the art is drawn in. On top of it, what the top-down view has not got: the sun
 // shapes that light and a specular lobe for paint, glass, chrome and water.
@@ -276,6 +305,16 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 #if defined(REG2_RELIEF_RAYS)
   int reliefRays = 3;
 #endif
+#ifdef REG2_LIGHT_SLABS
+  ivec2 lightSlabs = LightSlabs(world);
+  for (int word = 0; word * 32 < lightCount; word++)
+  {
+    uint lightBits = LightWord(lightSlabs, word);
+    while (lightBits != 0u)
+    {
+      int i = word * 32 + LowestBit(lightBits);
+      lightBits &= lightBits - 1u;
+#else
   for (int g = 0; g < groupCount; g++)
   {
 // The group's bounding sphere first: the set is sorted spatially (SetDynamicLights in pass3d.cpp), so most
@@ -287,6 +326,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
     int last = first + kDynLightGroup < lightCount ? first + kDynLightGroup : lightCount;
     for (int i = first; i < last; i++)
     {
+#endif
 // The reach test, reading only the light's position and radius: a pixel is out of reach of most of the lights,
 // and fetching their colour, ceiling, beam and shadow slot (or calling the contribution with its sqrt and
 // ceiling test) only to get a zero back was the per-pixel cost of every night frame.

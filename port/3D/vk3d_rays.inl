@@ -18,7 +18,7 @@ struct RayScene
     struct Buffer
     {
         VkBuffer mBuffer = VK_NULL_HANDLE;
-        VkDeviceMemory mMemory = VK_NULL_HANDLE;
+        GpuMemory mMemory = VK_NULL_HANDLE;
         VkDeviceAddress mAddress = 0;
     };
     PFN_vkCreateAccelerationStructureKHR mCreate = nullptr;
@@ -57,7 +57,7 @@ struct RayScene
     void Free(Buffer* pBuffer)
     {
         if (pBuffer->mBuffer) { sVk.vkDestroyBuffer(sDevice, pBuffer->mBuffer, nullptr); }
-        if (pBuffer->mMemory) { sVk.vkFreeMemory(sDevice, pBuffer->mMemory, nullptr); }
+        if (pBuffer->mMemory) { FreeMemory(pBuffer->mMemory); }
         *pBuffer = Buffer();
     }
 
@@ -82,8 +82,8 @@ struct RayScene
         allocate.allocationSize = need.size;
         allocate.memoryTypeIndex = MemoryType(need.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         if (allocate.memoryTypeIndex == 0xFFFFFFFFu ||
-            sVk.vkAllocateMemory(sDevice, &allocate, nullptr, &pOut->mMemory) != VK_SUCCESS ||
-            sVk.vkBindBufferMemory(sDevice, pOut->mBuffer, pOut->mMemory, 0) != VK_SUCCESS)
+            !AllocateMemory(need, allocate, false, &pOut->mMemory) ||
+            BindBufferMemory(pOut->mBuffer, pOut->mMemory) != VK_SUCCESS)
         {
             return false;
         }

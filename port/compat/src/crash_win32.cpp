@@ -1,6 +1,7 @@
 // Windows crash report: an unhandled exception or abort() writes the log, then the fault, the
 // registers, the stack as module+offset and the loaded modules, and a message box names the log.
 #include "port_platform.hpp"
+#include "../../src/build_id.hpp"
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -199,6 +200,10 @@ void Report(const char* summary, const CONTEXT* pContext, const EXCEPTION_RECORD
             (unsigned long long)pRecord->ExceptionInformation[1]);
     }
     Out("Thread %lu", GetCurrentThreadId());
+    // reG2-3D (turn 1026): the next start carries the report into its own log
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    Out("reG2 %s, %04u-%02u-%02u %02u:%02u", port_BuildId(), now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute);
     if (pContext)
     {
         LogRegisters(*pContext);

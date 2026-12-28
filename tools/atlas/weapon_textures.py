@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "weapon-textures")
-STEEL = (150, 156, 154)
+STEEL = (154, 156, 160)
 
 
 def smooth(x, lo, hi):
@@ -126,21 +126,21 @@ def blued(t):
     """The body: phosphated steel, matt and a little grainy, oiled by hands, scratched down to the metal here and there."""
     grain, cloud, oil = t.noise(.35), t.cloud(28), smooth(t.cloud(45), .1, 1.6)
     t.h = grain * .0035 + t.noise(1.4) * .002
-    t.paint((60, 74, 67), cloud * .045 + grain * .035, t.cloud(60) * .007)
+    t.paint((52, 56, 62), cloud * .045 + grain * .035, t.cloud(60) * .007)
     t.rough = .56 + grain * .03 + cloud * .025 - oil * .07
     t.metal[:] = .45
     s = t.scratches(26, 7, .07)
     t.h -= s * .010
     t.cover(STEEL, np.clip(s * 1.1, 0, .8), .34, 1)
     hair = t.scratches(150, 9, .025)
-    t.cover((92, 106, 98), hair * .45, .42)
+    t.cover((96, 100, 106), hair * .45, .42)
 
 
 def metal(t):
     """Bare parts: brushed steel."""
     brush, fine, cloud = t.noise(.22, .5, 45), t.noise(.09, .4, 60), t.cloud(40)
     t.h = brush * .0042 + fine * .0020
-    t.paint((108, 130, 118), brush * .035 + fine * .025 + cloud * .03, cloud * .006)
+    t.paint((132, 134, 138), brush * .035 + fine * .025 + cloud * .03, cloud * .006)
     t.rough = .33 + brush * .035 + cloud * .03 + smooth(t.cloud(18), .8, 2.2) * .12
     t.metal[:] = 1
     s = t.scratches(70, 8, .04)
@@ -156,7 +156,7 @@ def dark(t):
     g = np.abs(t.noise(.75, .4))
     skin = smooth(g, .05, .55)
     t.h = skin * .018 + t.noise(.2) * .0012
-    t.paint((21, 26, 24), (skin - .8) * .22 + t.cloud(35) * .06)
+    t.paint((24, 24, 26), (skin - .8) * .22 + t.cloud(35) * .06)
     t.rough = .66 - skin * .08 + t.cloud(30) * .03
     s = t.scratches(70, 5, .05)
     t.h -= s * .006
@@ -172,7 +172,7 @@ def grip(t):
     dot = 1 - smooth(d, .16, .32)
     worn = smooth(t.cloud(35), .3, 1.8)
     t.h = dot * .16 * (1 - .35 * worn) + t.noise(.25) * .004
-    t.paint((40, 44, 40), dot * .10 - .05 + t.cloud(25) * .05)
+    t.paint((38, 36, 34), dot * .10 - .05 + t.cloud(25) * .05)
     t.rough = .80 - worn * dot * .22 + t.noise(.4) * .02
     dust = (1 - dot) * smooth(t.cloud(20), 0, 1.8)
     t.cover((92, 92, 80), dust * .22, .92)
@@ -186,7 +186,7 @@ def check(t):
     worn = smooth(t.cloud(16), .2, 1.6)
     top = np.minimum(tri, .80 - .22 * worn)
     t.h = top * .42 + t.noise(.2) * .003
-    t.paint((74, 82, 74), (top - .5) * .35 + t.cloud(14) * .04)
+    t.paint((72, 58, 46), (top - .5) * .35 + t.cloud(14) * .04)
     t.rough = .70 - worn * smooth(tri, .5, .8) * .24
     t.cover((38, 38, 32), (1 - smooth(tri, .04, .26)) * .5, .92)
 
@@ -195,7 +195,7 @@ def tank(t):
     """Tubes and bottles of gas: thick enamel with orange peel, chipped to the primer and the steel."""
     peel, cloud = t.noise(1.5, .45), t.cloud(50)
     t.h = peel * .006
-    t.paint((84, 108, 95), cloud * .035 + t.noise(.3) * .008, t.cloud(70) * .006)
+    t.paint((118, 108, 88), cloud * .035 + t.noise(.3) * .008, t.cloud(70) * .006)
     t.rough = .36 + cloud * .035 + smooth(t.cloud(22), .5, 2) * .15
     field = t.cloud(9, 6) + t.cloud(50) * .55
     edge, chip = smooth(field, 2.70, 2.78), smooth(field, 2.92, 3.0)
@@ -218,7 +218,7 @@ def hose(t):
     h = np.where(odd, np.sin(np.pi * fb) ** .5 * (.4 + .6 * np.sin(np.pi * fa)), np.sin(np.pi * fa) ** .5 * (.4 + .6 * np.sin(np.pi * fb)))
     strand = np.where(odd, np.cos(2 * np.pi * fb * 5), np.cos(2 * np.pi * fa * 5))
     t.h = h * .32 + strand * .018 + t.noise(.2) * .003
-    t.paint((134, 160, 146), (h - .65) * .40 + strand * .05 + t.cloud(20) * .05)
+    t.paint((70, 70, 74), (h - .65) * .40 + strand * .05 + t.cloud(20) * .05)
     t.rough = .82 + t.noise(.3) * .03
     t.cover((52, 50, 40), smooth(t.cloud(22), .5, 2.2) * (1.1 - h) * .7, .9)
 
@@ -237,7 +237,7 @@ def coil(t):
 def bottle(t):
     """The Molotov's glass: nearly smooth, a slow wave of the mould, finger marks."""
     t.h = t.noise(22) * .05 + t.noise(6) * .004
-    t.paint((62, 104, 78), t.cloud(60) * .03)
+    t.paint((122, 74, 30), t.cloud(60) * .03)
     smear = smooth(t.cloud(16), .5, 2.2)
     ridge = .5 + .5 * np.sin(2 * np.pi * (t.v * round(t.mm / .5) + t.noise(9) * 1.4))
     t.rough = .07 + smear * (.10 + .14 * ridge)
@@ -266,7 +266,7 @@ def grenade(t):
     """Cast iron under olive paint: the sand mould's skin, paint gone from the high spots."""
     cast = t.noise(.9, .7) * .6 + t.noise(2.6) * .5
     t.h = cast * .022 - smooth(t.noise(1.1, .4), 2.0, 3.0) * .06
-    t.paint((66, 84, 66), t.cloud(25) * .06 + cast * .03, t.cloud(35) * .009)
+    t.paint((58, 58, 56), t.cloud(25) * .06 + cast * .03, t.cloud(35) * .009)
     t.rough = .68 + t.noise(.4) * .03
     bare = smooth(cast + t.cloud(18) * .8, 1.9, 2.5)
     t.cover((92, 92, 86), bare * .85, .46, .9)
@@ -326,12 +326,38 @@ def build(job):
     return "%-15s %d px, %d mm, relief %.3f mm" % (name, t.n // 2, mm, np.ptp(t.h))
 
 
+def game_tiles(out, folder):
+    """The colour maps as the game's detail tiles: assets/atlases/wpn_<material>.rgba.
+
+    The game draws a weapon's material as its flat colour times a tiling tile (models.frag.glsl, uDetail): a texel is
+    0.5 + (colour / the tile's mean colour - 1) / 2, so 0.5 leaves the colour alone and the swing of 2 the renderer
+    sets gives back the map. One tile covers 1/32 of the model's unit, 130 mm: the 50 mm maps are laid 2 x 2 in it.
+    """
+    import struct
+    os.makedirs(folder, exist_ok=True)
+    for name, (_, mm) in MATERIALS.items():
+        px = np.asarray(Image.open(os.path.join(out, name + "_color.png")).convert("RGB"), float)
+        if mm <= 50:
+            px = np.tile(px, (2, 2, 1))
+        size = 512 if mm >= 200 else 256
+        img = Image.fromarray(px.round().astype(np.uint8)).resize((size, size), Image.LANCZOS)
+        px = np.asarray(img, float)
+        mean = px.reshape(-1, 3).mean(0)
+        tile = np.clip(0.5 + (px / mean - 1.0) / 2.0, 0, 1)
+        rgba = np.concatenate([(tile * 255).round().astype(np.uint8), np.full((size, size, 1), 255, np.uint8)], -1)
+        with open(os.path.join(folder, name + ".rgba"), "wb") as fh:
+            fh.write(b"RGBA" + struct.pack("<II", size, size) + rgba.tobytes())
+        print("%-15s %d px tile, mean colour %s" % (name, size, mean.round().astype(int)), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--size", type=int, default=1024, help="pixels of the 200 mm tiles; smaller tiles get half")
     ap.add_argument("--only", default="", help="names, comma separated")
     ap.add_argument("--heights", default="", help="a folder for 16-bit height maps too, for a preview render")
+    ap.add_argument("--game", default=os.path.join(os.path.dirname(os.path.dirname(OUT)), "..", "assets", "atlases"),
+                    help="where the game's own tiles (wpn_<material>.rgba) go; empty to skip")
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     a = ap.parse_args()
     for folder in filter(None, (a.out, a.heights)):
@@ -344,6 +370,8 @@ def main():
         json.dump({n: {"mm": mm, "maps": [n + "_color.png", n + "_normal.png", n + "_orm.png"]}
                    for n, (_, mm) in MATERIALS.items()}, fh, indent=1)
         fh.write("\n")
+    if a.game and not a.only:
+        game_tiles(a.out, os.path.normpath(a.game))
 
 
 if __name__ == "__main__":

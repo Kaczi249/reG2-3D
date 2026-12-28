@@ -5,7 +5,7 @@ of 37 cm has a radius of .044. Every material starts with `car_trim_cabin`: dama
 leaves them out when the car is too far away to look into (extras `enclosed`). The colours are the material's own
 (`Mesh.tints`), picked per car in `look`.
 
-Parts meant to move are materials of their own: `_wheel` (the steering wheel, about `extras.cockpit.wheel`),
+Parts that move are materials of their own: `_wheel` (the steering wheel and nothing else, about `extras.cockpit.wheel`),
 `_needle` (the gauges) and everything with `_door_<n>`, which goes with the door.
 """
 import numpy as np
@@ -21,6 +21,7 @@ DIAL, MARK, NEEDLE, RUBBER = C + "_dial", C + "_mark", C + "_needle", C + "_rubb
 
 EYE = .160                                      # cells from the cushion to the eyes of somebody sitting on it
 WHEEL_R = .044
+ARM = .092                                      # the wheel is no farther ahead of the seat's middle: his hands have to reach round it
 THICK = .0105                                   # how far the lining stands inside the metal
 AXIS = unit(np.array([0, .50, .87]))            # of the steering column, towards the driver
 X, Y = np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
@@ -182,10 +183,14 @@ def dial(m, c, n, r, at=.35, marks=9, rim=True):
     lathe(m, METAL, c, n, [(r * .12, .0012), (r * .10, .0026), (.0002, .0028)], 8)
 
 
+def rim_radius(style):
+    return WHEEL_R * (1.06 if style == "forties" else .92 if style == "sport" else 1.0)
+
+
 def steering(m, c, style):
     c = np.asarray(c, float)
     u, v = X, np.cross(AXIS, X)
-    r, thick = WHEEL_R * (1.06 if style == "forties" else .92 if style == "sport" else 1.0), .0032 if style == "sport" else .0026
+    r, thick = rim_radius(style), .0032 if style == "sport" else .0026
     a = np.linspace(0, 2 * np.pi, 32, endpoint=False)
     sweep(m, WHEEL, c + np.cos(a)[:, None] * u * r + np.sin(a)[:, None] * v * r, AXIS, circle(thick, 7), closed=True)
     hub = c - AXIS * .010
@@ -214,7 +219,7 @@ def column(m, c, end, style, shifter):
     rounded_box(m, RUBBER, a - X * .032 + v * .0042, (.007, .0036, .0036), .0016)
     if shifter:
         sweep(m, METAL, [a + X * .006, a + X * .026 + v * .004, a + X * .041 + v * .010 + AXIS * .006], AXIS, circle(.0014, 6))
-        lathe(m, WHEEL, a + X * .042 + v * .0104 + AXIS * .0064, X, [(.0002, -.0045), (.0034, -.003), (.0042, 0), (.0034, .003), (.0002, .0045)], 10)
+        lathe(m, RUBBER, a + X * .042 + v * .0104 + AXIS * .0064, X, [(.0002, -.0045), (.0034, -.003), (.0042, 0), (.0034, .003), (.0002, .0045)], 10)
 
 
 def pedals(m, x, y, z):
@@ -234,7 +239,7 @@ def gears(m, x, y, z, style):
     lathe(m, RUBBER, (x, y, z), Y, [(.0125, .001), (.0110, .005), (.0088, .0062), (.0082, .0095), (.0058, .0108), (.0050, .0140), (.0024, .0160)], 12)
     top = np.array([x - .004, y + tall, z + (.020 if tall > .06 else .008)])
     sweep(m, METAL, [(x, y + .012, z), (x - .001, y + tall * .55, z + .003), top], X, circle(.0018, 6))
-    lathe(m, WHEEL, top, Y, [(.0002, -.0050), (.0040, -.0042), (.0062, 0), (.0050, .0040), (.0002, .0060)], 12)
+    lathe(m, RUBBER, top, Y, [(.0002, -.0050), (.0040, -.0042), (.0062, 0), (.0050, .0040), (.0002, .0060)], 12)
     # handbrake
     b = np.array([x + .014, y + .003, z + .062])
     rounded_box(m, RUBBER, b, (.010, .008, .024), .003)
@@ -308,9 +313,9 @@ def furnish(car):
     return True
 
 
-def trim_outside(car, names, air=.0018):
-    """Drops what would stand out of the body: in a crease of the shell a lining set inwards comes out on the other side."""
-    h, m = car.hull, car.m
+def shell_test(car):
+    """A test of points against the shell: outside(v, air) is true where a point is less than `air` inside it, or out of it."""
+    h = car.hull
     p = h.surface.p[:, :h.m]
     lo, hi = np.array([0, p[..., 1].min(), p[..., 2].min()]), np.array([np.abs(p[..., 0]).max(), p[..., 1].max(), p[..., 2].max()])
     step = np.array([.0025, .0025, .0060])
@@ -330,16 +335,24 @@ def trim_outside(car, names, air=.0018):
             ok = np.where(np.isfinite(row))[0]
             row[:] = np.interp(np.arange(len(row)), ok, row[ok]) if len(ok) else 0
 
-    def outside(v):
+    def outside(v, air):
         v = np.stack([np.abs(v[:, 0]), np.maximum(v[:, 1], lo[1] + .004), np.clip(v[:, 2], lo[2], hi[2])], 1)
         c = np.round((v - lo) / step).astype(int)
         over = np.minimum(c[:, 0], dim[0] - 1), np.minimum(c[:, 1], dim[1] - 1)
         return (v[:, 1] > top[c[:, 2], over[0]] - air) | (v[:, 0] > wide[c[:, 2], over[1]] - air)
+    return outside
+
+
+def trim_outside(car, names, air=.0018):
+    """Drops what would stand out of the body: in a crease of the shell a lining set inwards comes out on the other side.
+    Not the steering wheel: `wheel_place` finds it a place where all of it is inside, and a wheel with a piece cut out of
+    its rim is worse than one that touches."""
+    m, outside = car.m, shell_test(car)
     for k in names:
-        if "_metal" in k and "_door_" in k:
+        if "_metal" in k and "_door_" in k or k.startswith(WHEEL):
             continue
         for n, (v, nn, u) in enumerate(m.parts[k]):
-            keep = np.repeat(~outside(v).reshape(-1, 3).any(1), 3)
+            keep = np.repeat(~outside(v, air).reshape(-1, 3).any(1), 3)
             m.parts[k][n] = v[keep], nn[keep], u[keep]
 
 
@@ -513,10 +526,12 @@ def places(car, room):
     # the screen +x is the car's left, where the game's driver gets in (door 0).
     dx = seats[0][0]
     before = {k: len(v) for k, v in m.parts.items()}
-    dashboard(car, room, zd, dash_y, dx)
     wheel = np.array([dx, dash_y + (.016 if fam == "van" else .008), zw])
     low = perch + .044 + WHEEL_R * .87                  # his knees go under it
     wheel[1] = max(wheel[1], min(low, wheel[1] + (.050 if st["box"] else .020)))
+    wheel = wheel_place(car, wheel, z0)
+    dx = wheel[0]
+    dashboard(car, room, zd, dash_y, dx)
     steering(m, wheel, fam)
     lever = fam in ("forties", "fifties")
     column(m, wheel, zd - .01, fam, lever)
@@ -537,7 +552,45 @@ def places(car, room):
     eye = (sx, min(max(sy + (EYE / 1.15 if st["box"] else EYE), look), float(h.C(sz)) - .030), sz + .012)
     seats = settle(car, seats, z0)
     m.anchors = {"seats": np.array(seats), "eye": np.array([eye]), "wheel": np.array([wheel])}
-    m.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": WHEEL_R}
+    m.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(rim_radius(fam), 5)}
+
+
+def wheel_place(car, c, z0):
+    """The wheel's centre, moved as little as it takes for the whole rim to stand inside the lining: under a low, raked
+    windscreen its top came through the glass, beside a pillar that leans in its outer side did. Towards the driver first,
+    then down, then to the middle of the car (his hands are in front of him: the last resort)."""
+    outside = shell_test(car)
+    c = np.array([c[0], c[1], max(c[2], z0 - ARM)])
+    spin = np.linspace(0, 2 * np.pi, 32, endpoint=False)
+    rim = (WHEEL_R * 1.06 + .003) * (np.cos(spin)[:, None] * X + np.sin(spin)[:, None] * np.cross(AXIS, X))
+    room = max(z0 - .072 - c[2], 0)             # his chest
+    moves = sorted(((back + 1.3 * down + 2.0 * side, side, down, back) for back in np.arange(0, min(room, .052) + 1e-6, .004)
+                    for down in np.arange(0, .0241, .004) for side in np.arange(0, .0481, .004)))
+    for air in (THICK + .006, THICK + .003, THICK, .006, .002):
+        for _, side, down, back in moves:
+            at = c + [-side * np.sign(c[0]), -down, back]
+            # (across a wall that leans in the room is less than it is sideways or up: that way it is measured too)
+            if not outside(at + rim, air).any() and not outside(at + rim + np.stack([np.sign(at[0] + rim[:, 0]), np.ones(32), np.zeros(32)], 1) * .71 * air, .001).any():
+                return at
+    raise ValueError("car %d: no room for the steering wheel" % car.spec["car"])
+
+
+def round_wheel(mesh, before, k=1.0):
+    """A steering wheel stays a wheel: the car around it was stretched, it is only moved (and scaled by `k` all round), or it
+    would wobble as an oval when it turns. `before` = `wheel_of(mesh)` from before the stretch."""
+    if before is None:
+        return
+    at, parts = before
+    for name, chunks in parts.items():
+        mesh.parts[name] = [((p - at) * k + mesh.anchors["wheel"][0], n, u) for p, n, u in chunks]
+    if k != 1.0:
+        mesh.about["wheel_r"] = round(mesh.about["wheel_r"] * k, 5)
+
+
+def wheel_of(mesh):
+    if "wheel" not in mesh.anchors:
+        return None
+    return mesh.anchors["wheel"][0].copy(), {k: [(p.copy(), n.copy(), u) for p, n, u in v] for k, v in mesh.parts.items() if k.startswith(WHEEL)}
 
 
 def wheel_box(m, s, x_in, x_out, y, z, r, floor):

@@ -834,6 +834,15 @@ bool Load(const char* path, Model* pModel)
             {
                 continue;
             }
+            // The coarse triangle list over the same vertices (tools/models/pedslim.py).
+            if (const JVal* pPrimExtras = prim.Get("extras"))
+            {
+                const JVal* pFar = pPrimExtras->Get("far");
+                if (pFar && !gltf.ReadIndices(static_cast<size_t>(pFar->mNum), mesh.mPos.size() / 3, &mesh.mFarIdx))
+                {
+                    mesh.mFarIdx.clear();
+                }
+            }
             if (const JVal* pJoints = pAttrs->Get("JOINTS_0"))
             {
                 std::vector<float> joints;
@@ -1045,6 +1054,7 @@ static void NodeTransform(const JVal& node, float out[16])
 static void ReadCockpit(const Gltf* pGltf, Model* pModel)
 {
     pModel->mSeats.clear();
+    pModel->mHasEye = false;
     const JVal* pNodes = pGltf->pRoot->Get("nodes");
     const auto point = [](const JVal* p, float out[3])
     {
@@ -1067,6 +1077,15 @@ static void ReadCockpit(const Gltf* pGltf, Model* pModel)
         {
             continue;
         }
+        if (!point(pCockpit->Get("wheel_axis"), pModel->mSteeringAxis))
+        {
+            pModel->mSteeringAxis[0] = 0.0f;
+            pModel->mSteeringAxis[1] = 0.4983f;
+            pModel->mSteeringAxis[2] = 0.8670f;
+        }
+        const JVal* pRadius = pCockpit->Get("wheel_r");
+        pModel->mSteeringRadius = pRadius ? static_cast<float>(pRadius->mNum) : 0.044f;
+        pModel->mHasEye = point(pCockpit->Get("eye"), pModel->mEye);
         for (const JVal& seat : pSeats->mArr)
         {
             std::array<float, 3> at;

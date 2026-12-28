@@ -135,7 +135,7 @@ a join is turned away otherwise, with what differs on the network page (and prin
 1. **The host** starts a server: `./reG23D --server --map downtown-6p` (`--players`, `--maps` and the rest above). It has no
    window and prints its log; on Windows, where nothing shows it, add `--window` (closing the window ends it) or end it
    in the Task Manager. The menu can't start one yet. Then it joins it like the others, at `127.0.0.1`. From the same
-   folder too: a server writes its own log (`reG2-server.log`) and never writes gta2_registry.ini, the client's settings.
+   folder too: a server writes its own log (`reG23D-server.log`) and never writes gta2_registry.ini, the client's settings.
 2. **Its network**: the server listens on **UDP 27920** (`--port` for another). Over the internet the host's router
    forwards that port to the host's machine (port forwarding, in the router's settings: UDP, 27920, to the machine's
    LAN address), and its firewall lets it in: Windows asks the first time the server starts (allow it on private and,
@@ -157,7 +157,7 @@ and a short manual, [`../packaging/server/README.md`](../packaging/server/README
 the port to open, the settings and troubleshooting. The details behind it:
 
 - A server is a plain command-line program: no window, no dialog, no sound and no setup. Its log goes to stderr (and to
-  a file with `GTA2_LOG_FILE=<path>`; a fatal error also writes `reG2-server.log` next to the program), an error ends it
+  a file with `GTA2_LOG_FILE=<path>`; a fatal error also writes `reG23D-server.log` next to the program), an error ends it
   with a non-zero exit code, and SIGINT or SIGTERM end it cleanly with 0, after telling its players. It needs glibc 2.29
   or later and none of the desktop libraries the game's README lists. The AppImage works too
   (`./reG2-linux-x86_64.AppImage --server ...`, with `--appimage-extract-and-run` before `--server` where FUSE is missing).

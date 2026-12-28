@@ -184,6 +184,23 @@ bool EnableMovieOnce()
     return true;
 }
 
+// reG2-3D (turn 1026): the last start ended while a movie played (port_MoviePlays), so a crash there would close every
+// start: the intro stays off from now on. do_play_movie = 1 turns it on again. True if it changed the settings.
+bool SkipCrashedMovie()
+{
+    Key& screen = GetKey("HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen");
+    const auto it = screen.mValues.find("port_movie_plays");
+    if (it == screen.mValues.end() || it->second.second.mData.empty() || !it->second.second.mData[0])
+    {
+        return false;
+    }
+    SDL_Log("Movie: the last start ended while the intro played, so it is off now (do_play_movie)");
+    const DWORD off = 0;
+    SetValue(screen, "do_play_movie", REG_DWORD, &off, 4);
+    SetValue(screen, "port_movie_plays", REG_DWORD, &off, 4);
+    return true;
+}
+
 // Unless the stored language has its data\<code>.gxt (a port language: its translation and e.gxt): the system's
 // first one there, else English, else the first there. True if it changed the settings.
 bool ChooseLanguage()
@@ -324,7 +341,8 @@ void Load()
         }
     }
     fclose(f);
-    if (SetDefaults() | EnableMovieOnce() | ChooseLanguage())
+    const bool changed = SetDefaults() | EnableMovieOnce() | ChooseLanguage();
+    if (SkipCrashedMovie() || changed) // reG2-3D: after EnableMovieOnce, which turns the intro on
     {
         Save();
     }
@@ -380,6 +398,15 @@ unsigned port_RegistryGeneration()
 void port_RegistryReadOnly()
 {
     sReadOnly = true;
+}
+
+// reG2-3D (turn 1026): written before a movie's first frame and after its end, for SkipCrashedMovie.
+void port_MoviePlays(bool plays)
+{
+    Load();
+    const DWORD value = plays;
+    SetValue(GetKey("HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen"), "port_movie_plays", REG_DWORD, &value, 4);
+    Save();
 }
 
 void port_FlushRegistry()
