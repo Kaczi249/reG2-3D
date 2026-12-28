@@ -1,15 +1,15 @@
 // The model pass's per-draw block (V2 of docs-3d/VULKAN-3D.md): every uniform the GL model program sets for one
-// draw (models3d_draw.cpp), packed into 17 vec4 rows plus the bones and the attach matrix. The rows are filled by
+// draw (models3d_draw.cpp), packed into 19 vec4 rows plus the bones and the attach matrix. The rows are filled by
 // the capture in vk_models.cpp from the values the GL path had at its glDrawElements; the members carry an `m`
 // prefix so no macro name can collide with a member. The camera, sun and shadow uniforms come from the same
 // WorldFrame block the world pass reads (world_frame.glsl, included first).
 layout(set = 0, binding = 13, std140) uniform ModelFrame
 {
-    vec4 mRows[17];
+    vec4 mRows[19];
     mat4 mAttachMatrix;
 } mf;
 // Turn 717: the skinning matrices a skinned draw reads, in a block of their own (dynamic: one block per pose). The
-// mesh's own block above only holds the 17 rows and the attach matrix, so a pedestrian's dozen meshes bind the same
+// mesh's own block above only holds the 19 rows and the attach matrix, so a pedestrian's dozen meshes bind the same
 // bone block instead of carrying a copy each.
 layout(set = 0, binding = 15, std140) uniform ModelBones
 {
@@ -58,6 +58,9 @@ layout(set = 0, binding = 15, std140) uniform ModelBones
 #define uSeed (mf.mRows[13].w)
 #define uPlanRect (mf.mRows[14])
 #define uPlanTexel (mf.mRows[15].xy)
+#define uSkyOpen (mf.mRows[15].zw)
+#define uSkylineA (mf.mRows[17])
+#define uSkylineB (mf.mRows[18])
 #define uRimBand (mf.mRows[16].xyz)
 #define uMatKind (mf.mRows[16].w)
 #define uBones (mb.mBones)

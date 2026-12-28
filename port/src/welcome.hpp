@@ -1,5 +1,6 @@
 // The first start's CHOOSE YOUR STYLE screen, before the start menu: CLASSIC or ENHANCED (settings.hpp's styles),
-// ENHANCED first, shown until one is chosen; Escape does nothing there. GTA2_WELCOME=1 shows it again.
+// ENHANCED first; Escape does nothing there. reG2-3D (turn 1020): off — the first start takes RE-G2 without asking;
+// only GTA2_WELCOME=1 shows the page.
 #pragma once
 
 class Frontend;

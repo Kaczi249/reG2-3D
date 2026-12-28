@@ -52,6 +52,14 @@ uniform vec3 uPaint;
 #ifndef REG2_VK_UNIFORMS
 uniform float uGrime;
 #endif
+// Turn 1015: what stands round a car (frame3d.cpp SetCarSurroundings): the height of the skyline as the sine of its angle, in
+// eight directions from +x every 45 degrees; and uSkyOpen: x the share of the sky it sees plus 0.01 (0: not known, not a
+// car), y how much of the sky right above is a deck or a roof.
+#ifndef REG2_VK_UNIFORMS
+uniform vec4 uSkylineA;
+uniform vec4 uSkylineB;
+uniform vec2 uSkyOpen;
+#endif
 #ifndef REG2_VK_UNIFORMS
 uniform float uCloth;
 #endif
@@ -258,6 +266,36 @@ layout(location = 1) out vec4 oSceneDepth;
 #ifndef REG2_OUT_COLOUR
 #define REG2_OUT_COLOUR(v) oColour = (v)
 #endif
+#if !defined(REG2_LOW)
+float Skyline(int i)
+{
+  i &= 7;
+  return i < 4 ? uSkylineA[i] : uSkylineB[i - 4];
+}
+
+// The street in a mirror (lacquer, chrome, glass): the road, the houses as high as they stand round this car, the sky over
+// them or the deck it is under. The road and the houses are lit by the hour and by the lamps that light the car.
+vec3 StreetMirror(vec3 r)
+{
+  float az = atan(r.y, r.x + 1e-5);
+  float roofs = 0.20;
+  if (uSkyOpen.x > 0.0)
+  {
+    float at = az * 1.2732395 + 8.0;
+    int i = int(floor(at));
+    roofs = mix(Skyline(i), Skyline(i + 1), smoothstep(0.25, 0.75, at - floor(at)));
+  }
+  roofs += 0.035 * sin(az * 5.0 + 0.7) + 0.020 * sin(az * 13.0 + 2.1);
+  vec3 lamps = min(gLampLight, vec3(1.2));
+  vec3 road = uAmbientLight * vec3(0.105, 0.100, 0.095) + lamps * 0.13;
+  vec3 house = uAmbientLight * vec3(0.200, 0.185, 0.170) + lamps * 0.07;
+  vec3 sky = mix(uSkyColour * 1.75 + vec3(0.06), uSkyColour * 0.85, smoothstep(0.15, 0.95, r.z));
+  sky = mix(sky, uAmbientLight * 0.15 + lamps * 0.12, uSkyOpen.y);
+  vec3 env = mix(road, house, smoothstep(-0.10, 0.03, r.z));
+  return mix(env, sky, smoothstep(roofs - 0.035, roofs + 0.035, r.z));
+}
+#endif
+
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
@@ -472,6 +510,7 @@ void main()
 // pixel over a glass face is not allowed to turn it back into paint: on the bodies whose plan rows under the
 // screen hold the radiator grille, that rule painted the grille straight onto the windscreen.
   bool glassFace = uGlass > 0.5;
+  float glassSolid = 0.0; // how much of a clear pane a crack has turned white
 #if !defined(REG2_LOW)
   if (planPaint && abs(normalize(vLocalNrm).y) >= 0.55)
   {
@@ -489,7 +528,7 @@ void main()
     albedo = glassArt && texel.a >= 0.4 ? texel.rgb : uColour;
 // Near-black glass: the art's canopy hue stays as a hint (the sprite's remap colours the windows), the pane
 // itself is a dark solid — the shine is the reflection added after Shade, not a pale albedo (turn 418).
-    albedo = mix(albedo, vec3(0.015, 0.018, 0.024), glassArt ? 0.55 : 0.72);
+    albedo = mix(albedo, vec3(0.015, 0.018, 0.024), (glassArt ? 0.55 : 0.72) * (uModern > 0.5 ? 1.0 : 0.45));
   }
 // Pedestrian detail: the sprite gives a body eight flat palette colours and a 16x18 pixel sprite cannot hold pores,
 // a weave, strands or grain. Those are the renderer's own tiling textures now (tools/atlas/detail_textures.py ->
@@ -572,6 +611,7 @@ void main()
     float wide = max(fwidth(vLocal.x) + fwidth(vLocal.y), 0.0006);
     float crack = max(1.0 - smoothstep(0.0009, 0.0009 + wide, ray / 6.5), (1.0 - smoothstep(0.0006, 0.0006 + wide, ring)) * broken * step(r, 0.13));
     float milk = 0.10 + 0.30 * (1.0 - smoothstep(0.0, 0.10, r));
+    glassSolid = max(milk, crack * 0.75);
     albedo = mix(albedo, vec3(0.58, 0.61, 0.64), milk);
     albedo = mix(albedo, vec3(0.84, 0.87, 0.90), crack * 0.75);
   }
@@ -591,12 +631,30 @@ void main()
     albedo *= mix(vec3(0.74, 0.76, 0.80), vec3(1.62, 1.25, 0.96), smoothstep(-0.25, 0.85, rust + 0.25 * fine));
   }
 #endif
+  // reG2-3D (lacquer lift): a car's sprite is drawn already lit - its roof is the colour the artist meant the car to
+  // have in daylight - and the top-down view shows it as it is. The model's panels are lit a second time by the scene,
+  // which left a roof at half the brightness of its own picture (measured at noon: 0.41-0.61 of the lacquer strip).
+  // The lacquer is lifted by what the scene takes, so that the body in the 3D view has the colour of its sprite.
+  // The sky and the clear coat's reflections then lay a pale veil over it, which a yellow or an orange shows as olive
+  // and beige: the lacquer is also taken away from its own grey by a quarter.
+  if (uMetal > 0.001 && uMetal <= 1.4)
+  {
+    float lacquerGrey = dot(albedo, vec3(0.299, 0.587, 0.114));
+    albedo = max(mix(vec3(lacquerGrey), albedo, 1.28), vec3(0.0)) * 1.75;
+  }
   vec3 specBase = texel.a >= 0.4 ? texel.rgb : albedo;
   float shine = SceneSpecularMap(specBase, uSpecStrength);
 // A car's lacquer (uMetal of the painted panels) wears a clear coat, below: its highlights are the coat's own, so the
 // broad lobe that only made the paint paler is taken down here and the lamps' lobe is tightened.
 #if !defined(REG2_LOW)
   bool lacquered = uMetal > 0.001 && uMetal <= 1.4;
+// The back of a car's outer panel, seen from inside through a gap of the lining: bare dark metal, no varnish.
+  if (lacquered && dot(gFacetNormal, vNrm) * dot(gFacetNormal, uEye - vWorld) < 0.0)
+  {
+    albedo = vec3(0.030);
+    shine = 0.0;
+    lacquered = false;
+  }
 #else
   bool lacquered = false;
 #endif
@@ -614,7 +672,47 @@ void main()
     }
   }
 #endif
-  vec3 lit = Shade(albedo, nrm, vWorld, vec3(lacquered ? shine * 0.35 : shine), lacquered ? 220.0 : uShininess, 1.0, 1.0);
+// Turn 1015: MODERN LIGHTING off is the original's flat light: no varnish, no chrome, no mirror in the glass. What is left
+// is the original's own way to give a block its shape, a fixed shade for each way a face looks (the top full, the sides
+// darker), here smooth because a body is round. A pedestrian carries its own shading.
+  float faceShade = 1.0;
+  float bodyAo = 1.0;
+#if defined(REG2_LOW)
+  bool flatLight = true; // the phone's shaders have no sun to shape a body with
+#else
+  bool flatLight = uModern < 0.5;
+#endif
+  if (flatLight)
+  {
+    if (uSelfLit < 0.001)
+    {
+      vec3 w = nrm * nrm;
+      faceShade = w.x * (nrm.x > 0.0 ? 0.80 : 0.88) + w.y * (nrm.y > 0.0 ? 0.84 : 0.76) + w.z * (nrm.z > 0.0 ? 1.0 : 0.60);
+    }
+    lacquered = false;
+    shine = 0.0;
+  }
+  if (uModern > 0.5)
+  {
+    if (uSkyOpen.x > 0.0)
+    {
+// The sky a car sees where it stands (its surroundings, frame3d.cpp SetCarSurroundings), and what its own body and the road
+// under it hide: the sills, the wheels and the skirts are darker than the shoulders.
+      gStreetFill = 0.45;
+      gModelSky = 0.95 * (uSkyOpen.x - 0.01);
+      float up = clamp(vLocal.y / max(uPlanSize.z, 0.05), 0.0, 1.0);
+      bodyAo = 1.0 - 0.50 * (1.0 - smoothstep(0.02, 0.50, up)) * (1.0 - clamp(nrm.z, 0.0, 1.0));
+    }
+#if !defined(REG2_LOW)
+    if (lacquered || glassFace || (uMetal > 0.001 && uMetal < 3.5))
+    {
+      vec3 v = normalize(uEye - vWorld);
+      gCoat = 1.0;
+      gCoatDir = reflect(-v, dot(nrm, v) < 0.0 ? -nrm : nrm);
+    }
+#endif
+  }
+  vec3 lit = Shade(albedo, nrm, vWorld, vec3(lacquered ? shine * 0.35 : shine), lacquered ? 220.0 : uShininess, bodyAo, faceShade);
 // The metallic sheen of a car's lacquer: the paint reflects the street it stands in — the sky above, the road
 // below and the sun as a sharp glint — tinted by the paint's own colour (a metal's reflection carries the
 // colour of the metal) and strongest at a grazing view, which is the Fresnel a metal shows. It is added to the
@@ -629,22 +727,17 @@ void main()
     vec3 cview = normalize(uEye - vWorld);
     if (dot(cn, cview) < 0.0) { cn = -cn; }
     vec3 cr = reflect(-cview, cn);
-    float cfres = 0.07 + 0.93 * pow(1.0 - max(dot(cn, cview), 0.0), 5.0);
-// What stands around a car in the city: sky, brightest low over the roofs, and the dark line of the houses.
-    float az = atan(cr.y, cr.x);
-    float roofs = 0.20 + 0.06 * sin(az * 3.0 + 0.7) + 0.04 * sin(az * 7.0 + 2.1);
-    vec3 sky = mix(uSkyColour * 1.75 + vec3(0.06), uSkyColour * 0.85, smoothstep(0.15, 0.95, cr.z));
-    vec3 street = mix(vec3(0.050, 0.048, 0.046), uSkyColour * 0.22 + vec3(0.02), smoothstep(-0.35, 0.10, cr.z));
-    vec3 cenv = mix(street, sky, smoothstep(roofs - 0.035, roofs + 0.035, cr.z));
+    float cfres = 0.10 + 0.90 * pow(1.0 - max(dot(cn, cview), 0.0), 4.0);
+    vec3 cenv = StreetMirror(cr);
 // Dents and soot take the shine off with the paint.
     float gloss = (1.0 - 0.55 * dented) * clamp(vDent.y, 0.25, 1.0);
     lit = mix(lit, cenv, clamp(cfres * 0.85, 0.0, 0.80) * gloss);
 // The sun: a small hard glint with a faint halo of the varnish round it.
     float s = max(dot(cr, uSunDir), 0.0);
-    lit += uSunColour * (pow(s, 900.0) * 1.10 + pow(s, 70.0) * 0.12) * gloss * gSunReach * uModern *
-           smoothstep(0.04, 0.30, uSunStrength);
+    lit += uSunColour * (pow(s, 900.0) * 1.10 + pow(s, 70.0) * 0.12) * gloss * gSunReach * smoothstep(0.04, 0.30, uSunStrength);
+    lit += gCoatLamps * gloss;
   }
-  else if (uMetal > 0.001 && uMetal < 3.5)
+  else if (uModern > 0.5 && uMetal > 0.001 && uMetal < 3.5)
   {
     vec3 mn = normalize(vNrm);
     if (dot(mn, uEye - vWorld) < 0.0) { mn = -mn; }
@@ -652,17 +745,14 @@ void main()
     vec3 mrefl = reflect(-mview, mn);
     float mndv = max(dot(mn, mview), 0.0);
     float mfres = 0.04 + 0.96 * pow(1.0 - mndv, 5.0);
-// The sky the level is drawn under, fading to the dark of the street below the horizon.
-    vec3 skyUp = mix(uSkyColour * 0.90, uSkyColour * 1.25 + vec3(0.04, 0.05, 0.07), clamp(mrefl.z, 0.0, 1.0));
-    vec3 ground = vec3(0.085, 0.082, 0.076);
-    vec3 env = mix(ground, skyUp, smoothstep(-0.10, 0.16, mrefl.z));
+    vec3 env = StreetMirror(mrefl);
 // The sun's own reflection: a tight lobe on the mirrored direction (the clear coat's gloss), only while the sun
 // is up and the panel faces it, plus a broad sheen over the sky.
 // Turn 760: the lobe was 24 with a 1.15 sun — a 28-degree wide spot of more than a full sun colour added on top of
 // the paint, which laid a blown white sheet over a horizontal bonnet at noon (the "over-lit" light the user asked
 // to reduce). 64 is a clear-coat glint a few degrees wide and 0.90 keeps it under the highlight shoulder.
-    float sunLobe = pow(max(dot(mrefl, uSunDir), 0.0), 64.0) * uModern;
-    env += uSunColour * sunLobe * 0.90;
+    float sunLobe = pow(max(dot(mrefl, uSunDir), 0.0), 64.0) * gSunReach;
+    env += uSunColour * sunLobe * 0.90 + gCoatLamps * 1.5;
 // A metal's mirror term is strong at every angle (its F0 is close to 0.5-0.8, not the 0.04 of a dielectric),
 // and the Fresnel lifts it further at the grazing view. Turn 329: the lacquer is not a metal — the old formula
 // (0.30 base, a third of the reflection plain white) lifted a sunlit bonnet by a quarter in white light and
@@ -684,7 +774,9 @@ void main()
 // Fresnel starts at 0.04 and climbs to 1 at a grazing view, so a windscreen seen from behind stays dark while the
 // roof rail and the side glass catch the sky; the sun adds a tight glint while the modern light is on.
 #if !defined(REG2_LOW)
-  if (glassFace)
+  vec3 glassBody = lit;
+  vec3 glassSheen = vec3(0.0);
+  if (glassFace && uModern > 0.5)
   {
     vec3 gn = normalize(vNrm);
     if (dot(gn, uEye - vWorld) < 0.0) { gn = -gn; }
@@ -692,11 +784,10 @@ void main()
     vec3 grefl = reflect(-gview, gn);
     float gndv = max(dot(gn, gview), 0.0);
     float gfres = 0.04 + 0.96 * pow(1.0 - gndv, 5.0);
-    vec3 gsky = mix(uSkyColour * 1.00, uSkyColour * 1.40 + vec3(0.05, 0.06, 0.08), clamp(grefl.z, 0.0, 1.0));
-    vec3 gground = vec3(0.050, 0.048, 0.044);
-    vec3 genv = mix(gground, gsky, smoothstep(-0.12, 0.10, grefl.z));
-    genv += uSunColour * pow(max(dot(grefl, uSunDir), 0.0), 64.0) * uModern * 1.80;
-    lit += genv * (0.16 + 0.84 * gfres);
+    vec3 genv = StreetMirror(grefl);
+    genv += uSunColour * pow(max(dot(grefl, uSunDir), 0.0), 64.0) * gSunReach * 1.80;
+    glassSheen = genv * (0.16 + 0.84 * gfres) + gCoatLamps * 0.8;
+    lit += glassSheen;
   }
 #endif
 // The sprite art of a pedestrian is drawn lit from above and its palette is the colour of that light, so the
@@ -731,5 +822,19 @@ void main()
     vec3 lamp = uGlowColour * ((0.62 + 0.32 * g) * SceneEmit);
     lit = mix(lit, max(lit, lamp), g);
   }
-  REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), uFade));
+  float seen = uFade;
+#if !defined(REG2_LOW)
+// A clear window (uGlass 1..2, models3d_draw.cpp): the pane is a thin smoked film and what it mirrors. The pass blends by
+// alpha, so the film's part and the mirror's are put into one colour whose weight is as large as both together.
+  if (glassFace && uGlass > 1.001)
+  {
+    float film = max(0.30, glassSolid);
+    float mirror = clamp(dot(glassSheen, vec3(0.30, 0.59, 0.11)) * 1.25, 0.0, 0.92);
+    float cover = film + (1.0 - film) * mirror;
+    float clear = clamp(uGlass - 1.0, 0.0, 1.0);
+    lit = mix(lit, (glassBody * film + glassSheen) / cover, clear);
+    seen *= mix(1.0, cover, clear);
+  }
+#endif
+  REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), seen));
 }

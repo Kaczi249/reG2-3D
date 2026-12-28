@@ -23,4 +23,7 @@ bool SkipsBackground();
 // are drawn by the port in the menus' shell (port/src/menu_front.inl); false on any other page and in the classic
 // style, where the original draws.
 bool DrawPage(Frontend* pFrontend);
+// reG2-3D (turn 1014): MENU STYLE NEW: at the end of Frontend::DrawCredits, in place of the art's mask over the
+// scrolling text: the logo and the shades that hide the text behind it; false in the classic style.
+bool CreditsOverlay();
 } // namespace PortFrontend

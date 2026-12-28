@@ -115,7 +115,8 @@ int WriteUpdateBody(const void* pData, int bytes, void* pUser)
 // GTA2_UPDATE_URL replaces GitHub's API in tests.
 int SDLCALL FetchLatest(void*)
 {
-    const char* url = SDL_getenv("GTA2_UPDATE_URL") ? SDL_getenv("GTA2_UPDATE_URL") : "https://api.github.com/repos/reG2-project/reG2/releases/latest";
+    // reG2-3D (turn 1015): the fork's releases, not upstream reG2's
+    const char* url = SDL_getenv("GTA2_UPDATE_URL") ? SDL_getenv("GTA2_UPDATE_URL") : "https://api.github.com/repos/Kaczi249/reG2-3D/releases/latest";
     UpdateBody* pBody = static_cast<UpdateBody*>(SDL_calloc(1, sizeof(UpdateBody)));
     if (!pBody)
     {
@@ -275,7 +276,8 @@ void OriginalPageMouse(Frontend* pFrontend)
     // reG2-3D (turn 1012): from 440, MENU STYLE NEW's footer line
     if (left && pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && NewerRelease() && Inside(x, y, 300.0f, 440.0f, 640.0f, 480.0f))
     {
-        port_OpenURL("https://github.com/reG2-project/reG2/releases/latest");
+        // reG2-3D (turn 1015): the fork's releases page
+        port_OpenURL("https://github.com/Kaczi249/reG2-3D/releases/latest");
         return;
     }
 #endif
@@ -419,6 +421,18 @@ bool Update(Frontend* pFrontend)
         pFrontend->mLastInputTime = timeGetTime(); // the demo waits for the choice
         return true;
     }
+#if defined(GTA2_PORT_SDL)
+    // reG2-3D (turn 1014): REG2_3D_MENUPAGE=<page> opens one of the frontend's pages (Frontend.hpp's MENUPAGE_*) from
+    // the start page once, for looking at the pages a test cannot play its way to (4 GAME COMPLETE, 10 NICE TRY,
+    // 2 DEAD, 3 AREA COMPLETE, 6 BONUS AREA, 11 PLAYER QUIT, 9 CREDITS).
+    static bool sPageOpened;
+    const char* pOpen = sPageOpened ? NULL : getenv("REG2_3D_MENUPAGE");
+    if (pOpen && pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && pFrontend->mState == FrontendState::Menu_Navigation_1)
+    {
+        sPageOpened = true;
+        pFrontend->ChangeMenuPage(static_cast<u16>(atoi(pOpen)));
+    }
+#endif
     if (pFrontend->mCurrentPageIdx != kMenuPage)
     {
         if (sShown)
@@ -545,7 +559,10 @@ bool UpdateDialog(Frontend* pFrontend)
     {
         const f32 width = static_cast<f32>(Frontend::GetMaxTextWidth(const_cast<wchar_t*>(names[i]), pFrontend->mSelectedFont));
         const f32 top = static_cast<f32>(continueTop + i * kChoiceStep);
-        if (OnText(x, y, kQuestionLeft, top, width, pFrontend->mSelectedFont))
+        // reG2-3D (turn 1014): MENU STYLE NEW's answers are rows of the page (PortMenu::DrawFrontDialog)
+        const bool on = PortMenu::FrontPage(pFrontend) ? PortMenu::FrontDialogRowAt(x, y) == i
+                                                       : OnText(x, y, kQuestionLeft, top, width, pFrontend->mSelectedFont);
+        if (on)
         {
             if (cursor != choices[i])
             {
@@ -582,6 +599,19 @@ bool DrawDialog(Frontend* pFrontend)
     if (pFrontend->mDialogType != kReplaceDialog)
     {
         return false;
+    }
+    // reG2-3D (turn 1014): MENU STYLE NEW: the question in the shell, on the page's column
+    {
+        static const wchar_t* const kCities[PortSaves::kNumCities] = {L"DOWNTOWN", L"RESIDENTIAL", L"INDUSTRIAL"};
+        const u8 city = static_cast<u8>(gGameSession.GetMainStageIdx());
+        wchar_t text[160];
+        PortSettings::Format(text, GTA2_COUNTOF(text), PortSettings::Translate(L"YOUR %ls AUTOSAVE WILL BE REPLACED"),
+                             PortSettings::Translate(kCities[city < PortSaves::kNumCities ? city : 0]));
+        if (PortMenu::DrawFrontDialog(pFrontend, PortSettings::Translate(L"AUTOSAVE"), text, PortSettings::Translate(L"CONTINUE"),
+                                      PortSettings::Translate(L"CANCEL"), pFrontend->mDialogCursorYpos == kContinueY ? 0 : 1))
+        {
+            return true;
+        }
     }
     // In the title bar as the original dialog's DELETE PLAYER, then the question and its choices.
     DrawStringDefaultPalette(PortSettings::Translate(L"AUTOSAVE"), Fix16(275), Fix16(gText_0x14->LangIsJapanese() ? 16 : 12),

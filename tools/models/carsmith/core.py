@@ -77,6 +77,7 @@ class Mesh(object):
         self.shy = []       # (material, chunk) of the pieces footprint.fit keeps a hair behind the sprite's ends
         self.parts = {}
         self.extras = {}
+        self.tints = {}     # material -> its own colour, where the name alone does not say it (interior.py)
         self.anchors = {}   # name -> (k, 3) points that go where the metal goes: the cockpit (car.py cabin)
         self.about = {}     # what else the model says of its cockpit (written beside the points)
 
@@ -178,7 +179,7 @@ class Mesh(object):
             used, tri = np.unique(tri, return_inverse=True)
             first, tri = first[used], tri.reshape(-1, 3)
             total_v += len(first)
-            rgb = colours(name)
+            rgb = self.tints.get(name) or colours(name)
             metal = 0.9 if ("chrome" in name or name == "car_rim") else 0.0
             rough = 0.15 if ("glass" in name or "chrome" in name) else 0.35 if "paint" in name else 0.6
             m = {"name": name, "doubleSided": True,
@@ -556,11 +557,25 @@ def _chain(segs):
             n = unit(np.array([nodes[k][1] for k in path]))
             o = np.array([nodes[k][2] for k in path])
             o = unit(o - n * np.einsum('ij,ij->i', o, n)[:, None])
-            out.append(_thin(Outline(p, n, o, closed)))
+            out.append(_square(_thin(Outline(p, n, o, closed))))
     return out
 
 
-def _thin(line, gap=0.0035, far=0.045, bend=0.9975):
+def _square(line):
+    """The way out of the region, square to the line as it runs: summed from the cells the cut crossed it leaned with
+    every one of them, and what was swept along it (a frame, a rubber) wavered."""
+    p = line.p
+    if len(p) < 3:
+        return line
+    t = (np.roll(p, -1, 0) - np.roll(p, 1, 0)) if line.closed else np.gradient(p, axis=0)
+    o = unit(np.cross(line.n, unit(t)))
+    if np.einsum('ij,ij->', o, line.o) < 0:
+        o = -o
+    bad = np.einsum('ij,ij->i', o, line.o) < .3      # a point where the line doubles back keeps what it had
+    return Outline(p, line.n, np.where(bad[:, None], line.o, o), line.closed)
+
+
+def _thin(line, gap=0.0045, far=0.060, bend=0.9962):
     """Drop points closer than `gap`, and those a straight run does not need: what is swept along costs per point."""
     keep = [0]
     last = len(line.p) - 1

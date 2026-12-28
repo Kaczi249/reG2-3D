@@ -373,8 +373,13 @@ def tractor(c):
         cylinder(c, (0, .211, zc), UP, [(k, 0), (k + .003, .002), (k + .006, 0)], 24, "car_chrome")
     apron(c, z(86), e - .020, h - .095, lift=.030)
     for s in (1, -1):
-        for y0, y1, rr in ((.18, .62, .011), (.62, .70, .009)):
-            rod(c, (s * 27 * cx, y0, z(75.5)), (s * 27 * cx, y1, z(75.5)), rr, "car_chrome", 10)
+        # The stacks end just over the cab's roof, so that a ceiling clears them wherever it clears the cab, and stand
+        # close to its back wall: the corner of a turning trailer sweeps .422 round the hitch (Car.cpp: 30/64 behind
+        # the cab's middle), and they are .427 away from it.
+        x, zs, top = s * 27 * cx, 30 / 64 - np.sqrt(.438 ** 2 - (27 * cx) ** 2), c.st["H"] + .020
+        for y0, y1, rr in ((.18, top - .075, .011), (top - .075, top, .009)):
+            rod(c, (x, y0, zs), (x, y1, zs), rr, "car_chrome", 10)
+        rod(c, (x, top - .082, zs), (x, top - .070, zs), .0125, "car_chrome", 10)
         cylinder(c, (s * (float(c.o.width(z(80))) - .038), .13, z(80)), BACK, [(.0003, -.06), (.034, -.055), (.036, -.045), (.036, .045), (.034, .055), (.0003, .06)], 14, "car_chrome")
     tail_end(c, e, h * .80, .10, .135)
 

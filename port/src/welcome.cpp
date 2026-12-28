@@ -360,8 +360,10 @@ PortSettings::Style StyleAt(f32 x, f32 y)
 
 bool ShouldShow()
 {
+    // reG2-3D (turn 1020): the page is off (the user's wish) — only GTA2_WELCOME=1 still shows it. The first start
+    // takes the style the page offered first, RE-G2, without asking (Update).
     const char* pAgain = SDL_getenv("GTA2_WELCOME");
-    return (pAgain && atoi(pAgain)) || !gRegistry.Get_Screen_Setting("port_style_chosen", 0);
+    return pAgain && atoi(pAgain);
 }
 
 void Close()
@@ -386,6 +388,12 @@ bool Update(Frontend* pFrontend)
     if (sState == kNotChecked)
     {
         sState = kDone;
+        // reG2-3D (turn 1020): the first start, the page being off: RE-G2's settings, as its Enter there wrote them
+        if (!gRegistry.Get_Screen_Setting("port_style_chosen", 0))
+        {
+            PortSettings::ApplyStyle(PortSettings::kReG2Style);
+            gRegistry.Set_Screen_Setting("port_style_chosen", 1);
+        }
         // The players sit at the middle of each screenshot's height, 2/3 and 1/3 across.
         if (ShouldShow() && Load(kClassicPng, sizeof(kClassicPng), 2.0f / 3, &sPictures[kClassicSlot]) &&
             Load(kEnhancedPng, sizeof(kEnhancedPng), 1.0f / 3, &sPictures[kEnhancedSlot]) &&

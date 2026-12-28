@@ -7,8 +7,9 @@ top-down picture in every remap. Markings are faces of their own above the lacqu
 
     python3 tools/models/carsmith/lacquer.py --atlases build/atlases     # pick the points again -> lacquer.json
 
-A colour is the plain average of its paint, shade and highlight included. The body's comes from every lacquer pixel of the
-sprite - the ones that change from one colour variant to another - unless PAINT names the places:
+A plain car's colours are its panels' lit lacquer, read by sprite.py (roof, bonnet, boot; the body wears the bonnet's).
+Where that reading is not trusted the body's colour is the lit half of every lacquer pixel of the sprite - the ones
+that change their hue from one colour variant to another. PAINT names the places for everything else:
 
 PAINT[car][name] is a list of boxes (x0, x1, r0, r1) in art pixels - |x| from the centre line, rows from the nose - or
 ("fixed", r, g, b), or ("bright", boxes) for a thin light line among darker art, or ("lit", boxes) for paint among black
@@ -74,12 +75,38 @@ PAINT = {
 _store = None
 
 
+# How far a bonnet or a boot is taken towards the roof's lacquer. The sprite draws the roof lightest and the bonnet at
+# about .6 of it, which is how the artist says "higher"; on a body with a light of its own the full step reads as two
+# colours, so the panels below the roof keep half of it.
+TOWARDS_ROOF = .5
+
+
 def paint(car):
-    """name -> boxes, the body first; a plain car's body is read from its bonnet, roof and boot."""
+    """name -> boxes, the body first. A plain car's colours are its panels' lit lacquer as sprite.py reads them:
+    ("panel", name) stands for that reading; the body (flanks, nose, tail) wears the bonnet's."""
     got = dict(PAINT.get(car, {}))
+    if not got:
+        import sprite
+        a = sprite.read(car)
+        if a and a.get("ok"):
+            got = dict(body=("panel", "hood"), roof=("panel", "roof"), hood=("panel", "hood"), boot=("panel", "boot" if "boot" in a["points"] else "hood"))
     out = {"body": got.pop("body", None)}
     out.update(got)
     return out
+
+
+def _panel(car, name):
+    """The sample points of a panel, as (u, v) of the art rectangle; below the roof half of them are the roof's."""
+    import sprite
+    a = sprite.read(car)["points"]
+    own = np.array(a[name]).reshape(-1, 2)
+    if name == "roof":
+        return own
+    roof = np.array(a["roof"]).reshape(-1, 2)
+    n = min(len(own), len(roof))
+    k = int(round(n * TOWARDS_ROOF))
+    pick = lambda q, m: q[np.unique(np.linspace(0, len(q) - 1, max(m, 1)).astype(int))]
+    return np.concatenate([pick(own, n - k), pick(roof, k)]) if k else own
 
 
 def names(car):
@@ -97,9 +124,10 @@ def swatches(car):
 def _lacquer(variants):
     """The pixels that are lacquer: those that change with the car's colour from one variant of the sprite to another.
     Glass, chrome, tyres and the black outline are the same in all of them."""
-    v = np.stack(variants)
+    v = np.stack(variants).astype(float)
     seen = (v[..., 3] > 100).all(0)
-    return seen & (v[..., :3].astype(float).std(0).max(-1) > 9)
+    chroma = v[..., :3] - (v[..., :3] @ [.299, .587, .114])[..., None]      # (a remap also tints glass and chrome a little: sprite.py)
+    return seen & (chroma.std(0).max(-1) > 20)
 
 
 def _strip(path, colours):
@@ -137,6 +165,12 @@ def measure(atlases, sheets=None):
             if isinstance(boxes, str):
                 out[name], seen[name] = out[boxes], seen[boxes]
                 continue
+            if boxes and boxes[0] == "panel":
+                picks = [tuple(q) for q in _panel(spec["car"], boxes[1])]
+                out[name] = [round(float(q), 4) for p in picks for q in p]
+                c = seen[name] = np.mean([art[int(v * h), int(u * w)] for u, v in picks], 0)
+                print("car %2d %-14s %-8s %s (panel)" % (spec["car"], spec["name"][:14], name, c.astype(int)))
+                continue
             if boxes and boxes[0] == "fixed":
                 out[name], seen[name] = list(boxes[1:]), np.array(boxes[1:]) * 255
                 continue
@@ -146,6 +180,8 @@ def measure(atlases, sheets=None):
                 boxes, lo, hi = boxes[1], .30, .94
             picks = []
             mask = _lacquer(every) if boxes is None else np.ones((h, w), bool)
+            if boxes is None:                # the whole car's lacquer: its lit half, not the shaded rims (sprite.py)
+                lo, hi = .50, .92
             boxes = boxes or [(0, w, 0, h)]
             for x0, x1, r0, r1 in boxes:     # each box counts the same, whatever its size
                 v, u = np.where(((x >= x0) & (x <= x1))[None] & ((row >= r0) & (row <= r1))[:, None] & mask)

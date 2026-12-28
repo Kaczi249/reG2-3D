@@ -547,6 +547,7 @@ std::vector<Model> sModels;
 } // namespace
 
 static void ReadSkin(const Gltf* pGltf, Model* pModel);
+static void ReadCockpit(const Gltf* pGltf, Model* pModel);
 
 // SDL's IO, not stdio: on Android the models live inside the APK's assets, which only the asset manager (behind
 // SDL_IOFromFile) can open; on the desktop the same call reads a plain file.
@@ -869,6 +870,7 @@ bool Load(const char* path, Model* pModel)
         return false;
     }
     ReadSkin(&gltf, pModel);
+    ReadCockpit(&gltf, pModel);
     // Turn 864: the lamp lenses the 3D view anchors a car's light and its light shaft at. The material names are the
     // builder's (`car_lamp`, `car_lamp_rear`, `car_roofsign`): the front lamp is the one named "lamp" that is
     // neither the tail lamp nor a roof sign (the same rule CarSlot in models3d_draw.cpp paints by), the tail lamp
@@ -1037,6 +1039,44 @@ static void NodeTransform(const JVal& node, float out[16])
         }
     }
     memcpy(out, m, sizeof(m));
+}
+
+// The seats and the steering wheel of a car (Model::mSeats).
+static void ReadCockpit(const Gltf* pGltf, Model* pModel)
+{
+    pModel->mSeats.clear();
+    const JVal* pNodes = pGltf->pRoot->Get("nodes");
+    const auto point = [](const JVal* p, float out[3])
+    {
+        if (!p || p->mArr.size() < 3)
+        {
+            return false;
+        }
+        for (size_t i = 0; i < 3; i++)
+        {
+            out[i] = static_cast<float>(p->mArr[i].mNum);
+        }
+        return true;
+    };
+    for (size_t n = 0; pNodes && n < pNodes->mArr.size(); n++)
+    {
+        const JVal* pExtras = pNodes->mArr[n].Get("extras");
+        const JVal* pCockpit = pExtras ? pExtras->Get("cockpit") : nullptr;
+        const JVal* pSeats = pCockpit ? pCockpit->Get("seats") : nullptr;
+        if (!pSeats || !point(pCockpit->Get("wheel"), pModel->mSteeringWheel))
+        {
+            continue;
+        }
+        for (const JVal& seat : pSeats->mArr)
+        {
+            std::array<float, 3> at;
+            if (point(&seat, at.data()))
+            {
+                pModel->mSeats.push_back(at);
+            }
+        }
+        return;
+    }
 }
 
 // Fills the model's joints from the file's first skin, and each joint's rest transform from the node tree.

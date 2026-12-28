@@ -216,6 +216,8 @@ struct Instance
     // The car's lean on a slope, in radians: pitch about its own lateral axis (nose up positive) and roll about its
     // length (the right flank up positive). Set by the caller from the map's ramp height field under the wheels.
     float mTilt[2];
+    float mSkyline[8];  // what stands round a car (SetLastSurroundings)
+    float mSkyOpen[2];
     // Which of the pedestrian model's hair styles this body wears (ped_hair_0..8, tools/blender/build_ped.py): the
     // model carries all nine and only the chosen one is drawn.
     int mHair;
@@ -231,6 +233,8 @@ struct Instance
         int mWeaponModel;
         // Being electrocuted (Char_Anim_state::Electrocuted_17): the lying body quivers.
         float mShock;
+    // Somebody sitting in a car: the car's place in the list, -1 for everything else (SetLastRider).
+    int mHost = -1;
     // The body's joints in this frame's pose list, -1 until a pass has worked them out.
     mutable int mPose = -1;
 };
@@ -342,6 +346,11 @@ bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3]);
 // The action clip the body added last plays (the jump, the car doors, the punch, the falls and the lying poses).
 // `down` is a body that has gone down, which holds no weapon; `shock` 0..1 the current that shakes it.
 void SetLastPedClip(const PedClipPlay& clip, bool down = false, float shock = 0.0f);
+// How many bodies and cars were handed in so far: the next one's place in the list.
+int InstanceCount();
+// The body added last sits in the car at place `host`: it fades with the car, casts no shadow of its own and is left out
+// where the car's windows are too far away to look through.
+void SetLastRider(int host);
 // An authored object (the phone booth): four colours read from the sprite it stands in for — the frame takes the
 // phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.
 void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
@@ -363,6 +372,9 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
 // The car just added leans with the road it stands on: `pitch` (radians, nose up positive) about its own lateral
 // axis and `roll` (right flank up positive) about its length. Both zero on level ground.
 void AddCarTilt(float pitch, float roll);
+// Turn 1015: what stands round the last car added, for its light and its reflections: the skyline in eight directions from
+// +x every 45 degrees (the sine of its angle), the share of the sky it sees and how much of it is roofed right above.
+void SetLastSurroundings(const float skyline[8], float skyOpen, float roof);
 // The cross-fade alpha (0..1) of the instance just added — the most recent AddCar/AddPed/AddSprite call: 1 on an
 // ordinary frame, 0..1 for a model or its sprite stand-in during the 2D <-> 3D view change.
 void SetLastFade(float fade);
@@ -430,7 +442,7 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
 const unsigned int* EffectPixels(int slot, int* pWidth, int* pHeight);
 
 void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
-               bool additive, bool flat = false, bool noDepth = false);
+               bool additive, bool flat = false, bool noDepth = false, bool glow = false);
 int Count();
 // Fingerprint of the dynamic casters (models, sprite cards) whose geometry can reach the sphere (x, y, z, reach):
 // two equal values mean nothing inside it moved, appeared or changed pose since the last call. The lamp shadow pass

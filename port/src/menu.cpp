@@ -2446,6 +2446,12 @@ bool FrontResultsBadge(const Frontend* pFrontend, f32* pRect)
     return true;
 }
 
+// reG2-3D (turn 1014): GAME COMPLETE or NICE TRY is the page: its background is the art's band of photos.
+bool FrontEndPage(const Frontend* pFrontend)
+{
+    return FrontPageOf(pFrontend) && FrontEndOf(pFrontend);
+}
+
 bool DrawFrontPage(Frontend* pFrontend)
 {
     if (!FrontPageOf(pFrontend))
@@ -2462,6 +2468,10 @@ bool DrawFrontPage(Frontend* pFrontend)
     {
         FrontResults(pFrontend, pPage);
     }
+    else if (FrontEndOf(pFrontend))
+    {
+        FrontEnd(pFrontend, pPage);
+    }
     else if (pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU)
     {
         FrontStart(pFrontend, pPage);
@@ -2475,6 +2485,36 @@ bool DrawFrontPage(Frontend* pFrontend)
         FrontScoresPage(pFrontend, pPage);
     }
     return true;
+}
+
+// reG2-3D (turn 1014): a question on a main menu page in the shell; the row (0 or 1) of the question drawn last
+// under a point of the page, -1 for none.
+bool DrawFrontDialog(const Frontend* pFrontend, const wchar_t* pTitle, const wchar_t* pQuestion, const wchar_t* pFirst,
+                     const wchar_t* pSecond, s32 selected)
+{
+    if (!FrontPageOf(pFrontend) || FrontResultsOf(pFrontend) || FrontEndOf(pFrontend))
+    {
+        return false;
+    }
+    sScale = 1;
+    sLeft = 0;
+    sTop = 0;
+    sFrontRowCount = 0;
+    sFrontSpan = false;
+    FrontDialog(pTitle, pQuestion, pFirst, pSecond, selected);
+    return true;
+}
+
+s32 FrontDialogRowAt(f32 x, f32 y)
+{
+    for (s32 i = 0; i < sFrontRowCount && x >= FrontLeft() && x < FrontRight(); i++)
+    {
+        if (y >= sFrontRows[i].mTop && y < sFrontRows[i].mBottom)
+        {
+            return sFrontRows[i].mOption;
+        }
+    }
+    return -1;
 }
 
 bool FrontPageMouse(Frontend* pFrontend, f32 x, f32 y, bool moved, bool left, s32 wheel)

@@ -64,6 +64,13 @@ bool FrontResultsOf(const Frontend* pFrontend)
     return page == MENUPAGE_DEAD || page == MENUPAGE_AREA_COMPLETE || page == MENUPAGE_BONUS_AREA || page == MENUPAGE_RESULTS_PLAYER_QUIT;
 }
 
+// reG2-3D (turn 1014): the pages a finished game ends on (GAME COMPLETE, NICE TRY): a line of text and MAIN MENU.
+bool FrontEndOf(const Frontend* pFrontend)
+{
+    const u16 page = pFrontend->mCurrentPageIdx;
+    return page == MENUPAGE_GAME_COMPLETE || page == MENUPAGE_NICE_TRY;
+}
+
 bool FrontPageOf(const Frontend* pFrontend)
 {
     if (pFrontend == NULL || !Modern() || pFrontend->mState == FrontendState::Booting_Map_2)
@@ -71,7 +78,8 @@ bool FrontPageOf(const Frontend* pFrontend)
         return false;
     }
     const u16 page = pFrontend->mCurrentPageIdx;
-    return page == MENUPAGE_START_MENU || page == MENUPAGE_PLAY || page == MENUPAGE_VIEW_HIGH_SCORE || FrontResultsOf(pFrontend);
+    return page == MENUPAGE_START_MENU || page == MENUPAGE_PLAY || page == MENUPAGE_VIEW_HIGH_SCORE || FrontResultsOf(pFrontend) ||
+           FrontEndOf(pFrontend);
 }
 
 // The red rule across the column, bright over its first stretch (as the shell's header).
@@ -646,4 +654,65 @@ void FrontResults(Frontend* pFrontend, MenuPage* pPage)
     FrontFooterRule();
     FrontPageHints(false, false);
     FrontSpan(left, split);
+}
+
+// reG2-3D (turn 1014): GAME COMPLETE and NICE TRY: under the art's band of photos with the logo (frontend_page.cpp)
+// a red rule, the page's line in the title font in the middle (smaller if it is too long for the page), and its one
+// option, MAIN MENU, on the shell's bar under it.
+const f32 kEndBannerBottom = 220.0f;
+void FrontEnd(Frontend* pFrontend, MenuPage* pPage)
+{
+    const f32 left = PortMenuShell::Left();
+    const f32 right = PortMenuShell::Right();
+    const f32 middle = (PortMenuShell::FrameLeft() + PortMenuShell::FrameRight()) / 2;
+    FrontSpan(left, right);
+    FrontRule(kEndBannerBottom + 14.0f);
+    wchar_t* pText = pPage->mElementsArray[0].mElementNameStr;
+    const f32 width = static_cast<f32>(Frontend::GetMaxTextWidth(pText, gFrontendTitleFont));
+    const f32 room = right - left - 2 * kFrontInset;
+    const f32 scale = width > room ? room / width : 1.0f;
+    DrawPageTitle(pText, middle - width * scale / 2, kEndBannerBottom + 52.0f, scale);
+    {
+        const MenuItem& item = pPage->mOptionsArray[0];
+        const f32 half = Max(130.0f, Width(item.mOptionNameStr, MenuFont()) / 2 + kFrontInset + 20.0f);
+        FrontSpan(middle - half, middle + half);
+        const f32 top = kEndBannerBottom + 112.0f;
+        const f32 height = 30.0f;
+        PortMenuShell::SelectedRow(FrontLeft(), top, FrontRight(), top + height, true);
+        const wchar_t* pName = item.mOptionNameStr;
+        Text(pName, middle - Width(pName, MenuFont()) / 2, FrontTextY(top, height), MenuFont(), true, false);
+        if (sFrontRowCount < GTA2_COUNTOF_S(sFrontRows))
+        {
+            const FrontRow row = {0, top, top + height, false, 0.0f, 0.0f};
+            sFrontRows[sFrontRowCount++] = row;
+        }
+    }
+    const f32 spanLeft = FrontLeft();
+    const f32 spanRight = FrontRight();
+    FrontSpan(left, right);
+    FrontFooterRule();
+    FrontPageHints(false, false);
+    FrontSpan(spanLeft, spanRight);
+    (void)pFrontend;
+}
+
+// reG2-3D (turn 1014): a question over one of the main menu's pages (a new game that would replace the autosave): the
+// shell's header with its title, the question in a panel at the head of the column, and the two answers as rows
+// under it (options 0 and 1, for the mouse).
+void FrontDialog(const wchar_t* pTitle, const wchar_t* pQuestion, const wchar_t* pFirst, const wchar_t* pSecond, s32 selected)
+{
+    FrontHeader(pTitle);
+    FrontRule(kFrontRowsTop - 8.0f);
+    const f32 step = 19.0f;
+    f32 top = kFrontRowsTop + 8.0f;
+    // The panel is drawn first, so the question is measured by a pass far off the page.
+    const f32 height = FrontWrapped(pQuestion, FrontLeft() + kFrontInset, FrontRight() - kFrontInset, -4000.0f, step, false) + 4000.0f;
+    PortMenuShell::Panel(FrontLeft(), top, FrontRight(), top + height + 20.0f);
+    FrontWrapped(pQuestion, FrontLeft() + kFrontInset, FrontRight() - kFrontInset, top + 10.0f, step, false);
+    top += height + 20.0f + 12.0f;
+    const f32 row = 26.0f;
+    FrontOption(0, pFirst, NULL, false, false, top, row, selected == 0, false);
+    FrontOption(1, pSecond, NULL, false, false, top + row, row, selected == 1, false);
+    FrontFooterRule();
+    FrontPageHints(false, true);
 }

@@ -2,6 +2,7 @@
 #if defined(GTA2_PORT)
 // Port: TWIN STICK's free aim (ComputeAimAngle) and the shooters' lead (UpdateFacingAngle).
 #include "../port/src/twin_stick.hpp"
+#include "../port/src/traffic_driver.hpp" // reG2-3D: his look is the one at the wheel
 // Port: VIBRATION for the player's hits (TakeDamage).
 #include "../port/src/rumble.hpp"
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
@@ -1473,6 +1474,7 @@ void Ped::SpawnDriverRunAway(Car* pCar, Ped* pCarThief)
                 if (pPed->get_occupation() == ped_ocupation_enum::dummy_driver_4)
                 {
                     pPed = gPedManager->SpawnRunAwayGuy();
+                    PortTrafficDriver::Dress(pPed, pCar); // reG2-3D: the outfit he sat at the wheel in
                 }
                 if (!pPed)
                 {

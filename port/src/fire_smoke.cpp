@@ -21,6 +21,7 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "../3D/frame3d.hpp"
 // reG2-3D (turn 631): the shared effect particle layer (PortParticles) - one quad list for both views.
+#include "effect_looks.hpp"
 #include "particles.hpp"
 void port_ClearSmokeLights();
 #endif
@@ -373,9 +374,10 @@ void BuildPuffs(f64 now)  // reG2-3D
         }  // reG2-3D
         const f32 size = kPuffScale * p.mScale * (1.25f + 0.45f * ease);
         const f32 z = sZ[sOrder[o]];
-        // A little darker where it leaves the fire.
-        const f32 shade = 0.78f + 0.22f * u;  // reG2-3D (turn 631)
-        const f32 spin = Hash(p.mSeed, 4) * 6.2831853f + (Hash(p.mSeed, 5) - 0.5f) * 1.2f * u;
+        // Sooty where it leaves the fire, thinning to grey (turn 1021; it was a pale puff).
+        const f32 shade = 0.30f + 0.38f * u;  // reG2-3D (turn 631)
+        // Turned only a little: the lump is lit from above.
+        const f32 spin = (Hash(p.mSeed, 4) - 0.5f) * 1.2f + (Hash(p.mSeed, 5) - 0.5f) * 1.2f * u;
         // Turn 631: one description of the wisp for both views (PortParticles, particles.cpp): the soft smoke puff
         // of the shared effect textures, and over a fire the additive flame quad so it reads bright instead of
         // olive smoke. The 3D views draw it as an effect quad, the classic top-down view projected at the same cell.
@@ -390,7 +392,7 @@ void BuildPuffs(f64 now)  // reG2-3D
         q.mColour[1] = shade * (1.0f - 0.45f * warm);
         q.mColour[2] = shade * (1.0f - 0.75f * warm);
         q.mColour[3] = alpha;
-        q.mTexture = 0;
+        q.mTexture = static_cast<u8>(PortParticles::kBillow + (p.mSeed & 3u));
         q.mAdditive = false;
         q.mFlat = false;
         q.mNoDepth = false;
@@ -404,11 +406,28 @@ void BuildPuffs(f64 now)  // reG2-3D
             fire.mColour[0] = 1.0f;
             fire.mColour[1] = 0.52f + 0.30f * warm;
             fire.mColour[2] = 0.10f + 0.12f * warm;
-            fire.mColour[3] = fminf(1.0f, alpha * (0.55f + 1.2f * warm));
+            fire.mColour[3] = fminf(1.0f, alpha * (0.20f + 0.40f * warm)); // the flames are BuildFlames' (turn 1021)
             fire.mTexture = 1;
             fire.mAdditive = true;
             PortParticles::Emit(fire);
         }  // reG2-3D
+    }
+}
+
+// The flames themselves (turn 1021): tongues over each burning fire, at the height it burns at (a car's on its
+// bonnet, a fire's on the road). The game's own flame sprites burn among them.
+void BuildFlames(f64 now)
+{
+    for (s32 i = 0; i < sNumEmitters; i++)
+    {
+        const Emitter& e = sEmitters[i];
+        if (!e.mSeen || e.mTarget <= 0.0f || e.mpKind == &kBlast)
+        {
+            continue;
+        }
+        const bool onRoad = e.mpKind == &kFire || e.mpKind == &kMolotov;
+        PortEffectLooks::Flames(e.mX, e.mY, e.mZ + (onRoad ? 0.01f : 0.6f * e.mpKind->mHeight), e.mpKind->mSpread, e.mLevel, now,
+                                e.mSeed);
     }
 }
 
@@ -543,6 +562,7 @@ void Update()
 #endif
     // reG2-3D (turn 631): the quads go to PortParticles (particles.cpp) - effect quads in the 3D views, projected quads of
     // the same textures per layer in the classic top-down view - so there is no per-layer 2D atlas here any more.
+    BuildFlames(now);
     BuildPuffs(now);
     BuildEmbers(now);
 }

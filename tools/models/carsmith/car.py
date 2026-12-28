@@ -7,8 +7,6 @@ from hull import BOOT, Curve, DECK, FLANK, HOOD, Hull, NOSE, Outline2D, REAR, RO
 from uv import Sheet
 
 GAP = .0032
-CABIN = "car_trim_cabin"      # what stands inside: the renderer leaves it out while the doors are shut
-EYE = .160                    # cells from the cushion to the eyes of somebody sitting on it (0.40 = a standing ped)
 
 
 def doors_of(spec):
@@ -254,17 +252,51 @@ class Car(object):
         h, st = self.hull, self.st
         z = h.E.z
         E = h.E.v - st["rail"]
-        self.win_top = Curve(z, np.minimum(gauss(E, st["win_ease"] / (z[1] - z[0])), E + .1 * st["rail"]))
+        # Over the roof the upper edge is one shallow arc, as a door frame is pressed: the roof rail above it may rise
+        # and fall with the crown of the roof, the glass under it does not.
+        top = E
+        m = (z >= h.zh + .12 * (h.zr - h.zh)) & (z <= h.zr - .12 * (h.zr - h.zh))
+        if m.sum() > 20:
+            k = np.polyfit(z[m], E[m], 2)
+            if k[0] > 0:
+                k = np.concatenate([[0], np.polyfit(z[m], E[m], 1)])
+            arc = np.polyval(k, z)
+            top = np.where((z > h.zh) & (z < h.zr), np.minimum(arc - max(0.0, float((arc - E)[m].max())), E), E)
+        self.win_top = Curve(z, np.minimum(gauss(top, st["win_ease"] / (z[1] - z[0])), top + .1 * st["rail"]))
         self.win_sill = Curve(z, h.B.v + st["side_sill"])
         spans = self._window_spans(1) + self._window_spans(-1)
         if not spans:
             return
         a, b = min(s[0] for s in spans), max(s[1] for s in spans)
         m = (z >= a) & (z <= b)
-        if m.sum() > 20:
-            line = np.polyval(np.polyfit(z[m], h.B.v[m], 1), z)
+        core = (z >= a + .22 * (b - a)) & (z <= b - .22 * (b - a))      # (its two ends are where the deck climbs to the cabin)
+        if m.sum() > 20 and core.sum() > 8:
+            k = np.polyfit(z[core], h.B.v[core], 1)
+            k[0] = np.clip(k[0], -.10, .03)
+            line = np.polyval(k, z)
             line += max(0.0, float((h.B.v - line)[m].max()) - .5 * st["side_sill"]) + st["side_sill"]
             self.win_sill = Curve(z, line)
+
+    def wall_line(self, side, z0, z1, y):
+        """Points and normals along the cabin's side at height y(z), read off the lattice itself: a ray cast at the
+        height of the roof rail lands on the roof or under it from one station to the next."""
+        h = self.hull
+        s = h.surface
+        P_, N_ = [], []
+        for i in range(h.nc + 1, len(h.zs) - h.nc - 1):
+            col = s.p[i, h.k_base:h.k_edge + 1]
+            zi = float(col[:, 2].mean())
+            if not z0 <= zi <= z1:
+                continue
+            nn = np.array([s.n[i, j, 1, 1] + s.n[i, j, 0, 1] + s.n[i, j, 1, 0] + s.n[i, j, 0, 0] for j in range(h.k_base, h.k_edge + 1)])
+            t = np.clip(np.interp(float(y(zi)), col[:, 1], np.arange(len(col))), 0, len(col) - 1.001)
+            j = int(t)
+            P_.append(col[j] * (1 - (t - j)) + col[j + 1] * (t - j))
+            N_.append(unit(nn[j] * (1 - (t - j)) + nn[j + 1] * (t - j)))
+        P_, N_ = np.array(P_), np.array(N_)
+        if side < 0 and len(P_):
+            P_, N_ = P_ * [-1, 1, 1], N_ * [-1, 1, 1]
+        return P_, N_
 
     def _girth(self, i, j):
         """How far a point of the shell lies from the centre line, measured over the roof and down the side."""
@@ -520,65 +552,9 @@ class Car(object):
         sweep(m, "car_trim", [(0, y - .008, h.zn + .02), (0, y - .008, h.ztl - .02)], (0, 1, 0), rrect(.035, .010, .004, 1))
 
     def cabin(self):
-        """A dark lining behind the doorways and two rows of seats."""
-        st, h, m = self.st, self.hull, self.m
-        if not st["interior"] or st.get("wreck"):
-            return
-        s = h.surface
-        n0, n1 = np.searchsorted(h.zs, [st["zc"] + .01, min(st["zr"] if st["canvas"] else st["zt"], h.ztl) - .005])
-        n = s.n.mean((2, 3))
-        inner = s.p - n * .0125
-        ii = list(range(n0, n1, 2)) + [n1]
-        jj = list(range(1, s.p.shape[1] - 1, 2))
-        for a, b in zip(ii, ii[1:]):
-            for c, d in zip(jj, jj[1:]):
-                q = np.array([inner[a, c], inner[b, c], inner[b, d], inner[a, d]])
-                ctr = q.mean(0)
-                if self._open_side(ctr, h.part[c]):
-                    continue
-                at = self.door_at(ctr)
-                if at is not None and (h.part[c] in (FLANK, DECK, WALL) or at.get("gull") and abs(ctr[0]) > at["gull"]["x"]):
-                    continue
-                if h.part[c] == FLANK and q[:, 1].max() > min(h.B(ctr[2]), h.F(ctr[2])) - .014:      # (nor over the crest of a wing taller than the belt)
-                    continue
-                if DECK in h.part[c:d]:       # (in the crease between wing and cabin the lining would show outside)
-                    continue
-                if self.axles and any(np.hypot(ctr[2] - z, ctr[1] - r) < r * 1.35 for z, r in self.axles):
-                    continue
-                if (ctr[1] > h.E(ctr[2]) - .03) and st["zh"] > ctr[2]:
-                    continue
-                m.poly(CABIN, q, -np.array([n[a, c], n[b, c], n[b, d], n[a, d]]))
-        ds = [d for d in self.doors if d["side"] > 0]
-        y = st["sill"] * st["H"] + .012
-        hb = st["belt_h"] * st["H"]
-        rows = sorted({round((d["z0"] + d["z1"]) / 2, 3) for d in ds}) or []
-        rows = [st["z"](r) for r in st["seat_rows"]] if st["seat_rows"] else rows
-        w = min(st["cab_w"] * .42, .085)
-        seats = []
-        for z in rows[:3]:
-            q, x, ww = z + .012, st["cab_w"] * .47, w
-            if st["cone"]:      # in a cabin that narrows, the seat keeps clear of the glass behind its back
-                q = min(q, st["cone"][0] + .02)
-                ww = min(w, float(h.G(q + .06)) * .36)
-                x = min(x, float(h.G(q + .06)) - ww / 2 - .022)
-            for sx in (1, -1):
-                P.seat(m, sx * x, y + .012, q, ww, hb - y - .005, mat=CABIN)
-                seats.append((sx * x, y + .037, q))
-        if rows:
-            zf = max(rows[0] - .085, st["zc"] + .02)
-            # (clear of the windscreen, whose corners are set back: a dash as wide as the cabin came out beside it)
-            room = np.sqrt(np.clip((zf - .034 - st["zc"]) / max(st["bow"], 1e-3), .30, 1))
-            x, yy = min(st["cab_w"] * .93, float(h.G(zf - .02)) * room - .014), hb - .012
-            rounded_box(m, CABIN, (0, yy - .012, zf - .004), (2 * x, .034, .035), .010)
-            P.steering(m, -st["cab_w"] * .46, yy + .004, zf + .034, .024, mat=CABIN)
-            # Where the driver sits, for a cockpit view: the seats' cushions (his is the first), his eye, his wheel.
-            seats.sort(key=lambda p: (round(p[2], 3), p[0]))
-            sx, sy, sz = seats[0]
-            eye = (sx, min(max(sy + EYE, yy + .034), float(h.C(sz)) - .030), sz + .012)
-            m.anchors = {"seats": np.array(seats), "eye": np.array([eye]), "wheel": np.array([(-st["cab_w"] * .46, yy + .004, zf + .034)])}
-            m.about = {"wheel_axis": [round(float(q), 4) for q in P.WHEEL_AXIS], "wheel_r": .024}
-        if not st["canvas"] and not st["side_open"]:        # behind closed doors and dark glass nobody sees it
-            m.extras[CABIN] = {"enclosed": 1}
+        """Lining, seats, dashboard and controls: interior.py."""
+        import interior
+        interior.furnish(self)
 
     # -- the face, the tail and the trim ---------------------------------------
     def dress(self):
@@ -698,8 +674,10 @@ class Car(object):
         for s in (1, -1):
             w = self.windows[s]
             if w and not st["gull"]:
-                z = np.linspace(min(a for a, b in w) + .004, max(b for a, b in w) - .004, 26)
-                P.side_line(self.m, h, s, z, self.win_top(z) + st["rail"] * .70 + .0040, mat="car_paint" if st["family"] == "van" else st["glass_frame"], w=.0016, t=.0022)
+                pts, nn = self.wall_line(s, max(min(a for a, b in w) + .004, st["zh"] + .004), min(max(b for a, b in w) - .004, st["zr"] - .004), lambda z: self.win_top(z) + st["rail"] * .70 + .0040)
+                if len(pts) > 2:
+                    k = np.clip(np.minimum(np.linspace(0, 6, len(pts)), np.linspace(6, 0, len(pts))) + .25, 0, 1)
+                    sweep(self.m, "car_paint" if st["family"] == "van" else st["glass_frame"], pts, nn, [(-.0016, -.0008), (-.00096, .0022), (.00096, .0022), (.0016, -.0008)], scale=k)
             if st["glass_frame"] == "car_chrome" and len(self.axles) == 2:
                 a, b = self.axles[0][0] + self.arch_r + .016, self.axles[1][0] - self.arch_r - .016
                 if b - a > .1:

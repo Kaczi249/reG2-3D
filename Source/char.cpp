@@ -42,6 +42,7 @@
 #include "ped_graphic_type.hpp"
 #include "block_face.hpp"
 #if defined(GTA2_PORT)
+#include "../port/src/traffic_driver.hpp" // reG2-3D: his look is the one at the wheel
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
 #endif
 
@@ -1062,6 +1063,9 @@ void Char::UpdateAnimState()
                         {
                             case ped_ocupation_enum::dummy_driver_4:
                                 pDriver = gPedManager->SpawnRunAwayGuy();
+#if defined(GTA2_PORT)
+                                PortTrafficDriver::Dress(pDriver, pCar); // reG2-3D: the outfit he sat at the wheel in
+#endif
                                 if (pCar->mCarInfoIdx == car_model_enum::apc ||
                                     pCar->mCarInfoIdx == car_model_enum::JEEP ||
                                     pCar->mCarInfoIdx == car_model_enum::TANK)

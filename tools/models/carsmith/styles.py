@@ -32,7 +32,7 @@ BASE = dict(
     valley_round=.6, shoulder=.012, fender_sweep=.0, flank_smooth=.022, flank_flat=0.0,
     # plan
     roof_wf=None, roof_wr=None, cab_wr=None, straight=(.95, .90, .97), boot_w=None, boot_wt=None, nose_curve=1.0, tail_curve=1.0, tail_from_sprite=True,
-    tumble_exp=1.15, wall_bulge=.002, hood_exp=2.6, roof_exp=3.2, bow_exp=2.0, foot_crease=.10, cowl_crease=True,
+    tumble_exp=1.15, wall_bulge=.002, hood_exp=2.6, roof_exp=3.2, bow_exp=2.0, foot_crease=.10, cowl_crease=True, roof_fill=0,
     # ends
     nose_in=.024, nose_d=.034, nose_exp=.58, nose_c=.27, nose_tuck=.05, nose_lean=.05, end_reach=.16,
     tail_in=.024, tail_d=.034, tail_exp=.58, tail_c=.28, tail_tuck=.05, tail_lean=.05,
@@ -77,6 +77,9 @@ FAMILIES = {
 }
 
 
+import numpy as np
+
+
 def car(family, ws, rs, cab, roof, hood, **kw):
     kw.update(family=family, ws=ws, rs=rs, cab=cab, roof=roof, hood=hood)
     return kw
@@ -92,8 +95,12 @@ CARS = {
            hood_arch=.6, door_swing=65),
     2: car("fifties", (42, 49, 5), (91, 107, 0), 23, 18, (14, 20), grille=MOUTH(.10, .36, .46), hood_crown=.07, H=.29),
     5: car("fifties", (54.5, 61.5, 7), (95, 106, 4), 22.5, 18.5, (13, 21), grille=TALL(.026, .034, .0, .07, 5), H=.285),
-    8: car("bubble", (33.5, 42, 2), (84.5, 90, 5), 18.3, 16.5, (12, 18), fend_round=.060, valley_f=.42, valley_r=.42, grille=TALL(.016, .026, .0, .05, 3), lamps=("round", .017, .40, .70),
-           strips=((0, 8, 32, .006, .004),), valley_round=.9),
+    # The Bug is a beetle: one arch from the windscreen's head to the rear bumper, a domed roof, a round nose that falls
+    # away between two separate wings. The sprite's roof is an oval; its glass band reaches out to column 22.
+    8: car("bubble", (33.5, 42, 2), (84.5, 90, 5), 22.0, 18.5, (10, 17), split_front=.006, fend_round=.060, valley_f=.40, valley_r=.58, grille=None, lamps=("round", .017, .40, .70),
+           strips=((0, 8, 32, .006, .004),), valley_round=.9, nose_h=.40, cowl_h=.61, hood_arch=.80, hood_crown=.13, hood_exp=2.0, head_h=.95, roof_peak=.42, rear_h=.90, roof_crown=.10,
+           roof_exp=3.0, tumble_exp=1.5, boot_h=.80, tail_h=.40, boot_arch=.55, boot_crown=.12, rs_bulge=.20, rear_round=.060, base_round=.075, roof_round=.034, rear_flat=.2,
+           nose_d=.058, nose_exp=.80, fend_nose=.40, fend_tail=.36, straight=(.90, .80, .90), boot_w=15, boot_wt=11, rs_side=.5, quarter_min=.04, roof_fill=.030),
     10: car("forties", (26.5, 34, 10), (110, 115.5, 8), 25, 20, (14, 24), valley_f=.52, fend_f=.60, fend_nose=.50, nose_h=.60, grille=MOUTH(.09, .35, .50, 6),
             valley_r=.52, fend_r=.60),
     12: car("forties", (40, 46, 5), (107.5, 112, -2), 23.5, 17, (12, 21), split_front=.008, split_rear=.006, rs_side=.45, nose_h=.66, grille=TALL(.052, .055, .004, .11, 9),
@@ -123,9 +130,12 @@ CARS = {
             grille=TALL(.010, .012, .0, .05, 3), wheel=.054, split_front=.0, rs_vee=False, lamps=("round", .012, .52, .62), strips=((0, 6, 20, .004, .004),)),
     37: car("sport", (40, 61, 9), (92, 111, 0), 22.4, 17, (16, 22), rear_louvre=True, tail_h=.60, H=.255, lamps=("oval", .013, .47, .74), nostrils=(14, 9),
             boot_h=.67, bumper=None),
-    38: car("bubble", (36.5, 42.5, 1), (88.5, 93, 5), 18.6, 15.5, (12, 18), balloon=True, H=.375, grille=TALL(.014, .022, .0, .05, 3),
-            strips=((0, 12, 30, .010, .008),), wheel=.092, tyre=.075, belt_h=.63, cowl_h=.66, nose_h=.60, boot_h=.60, sill=.24, fend_f=.62, fend_r=.62,
-            fend_m=.56, valley_f=.52, valley_r=.60),
+    # (the Bug's body on balloon tyres: the same arch from the windscreen to the tail)
+    38: car("bubble", (36.5, 42.5, 1), (88.5, 93, 5), 22.0, 18.0, (11, 17), balloon=True, H=.375, grille=None,
+            strips=((0, 12, 30, .010, .008),), wheel=.092, tyre=.075, belt_h=.63, cowl_h=.66, nose_h=.52, boot_h=.80, sill=.24, fend_f=.62, fend_r=.62,
+            fend_m=.56, valley_f=.52, valley_r=.58, belt_r=.63, flank_smooth=.05, hood_arch=.80, hood_crown=.12, hood_exp=2.0, head_h=.95, roof_peak=.42, rear_h=.90, roof_crown=.10, roof_exp=3.0,
+            tumble_exp=1.5, tail_h=.42, boot_arch=.55, boot_crown=.12, rs_bulge=.20, rear_round=.060, base_round=.075, roof_round=.034, rear_flat=.2,
+            straight=(.90, .80, .90), boot_w=15, boot_wt=11, rs_side=.5, quarter_min=.04, roof_fill=.030),
     39: car("forties", (49.4, 54.5, 2), (90.5, 101.5, 3), 21, 18, (12, 20), H=.29, nose_h=.63, grille=TALL(.030, .032, .0, .07, 7)),
     40: car("fifties", (36.5, 42, 3), (91, 97.6, 4), 21.7, 18, (13, 21), H=.285, grille=TALL(.024, .030, .0, .065, 5), split_front=.0),
     42: car("forties", (49.8, 57.7, 5), (107, 112, 5), 21.8, 16.5, (11, 20), grille=TALL(.030, .040, .0, .09, 9), strips=((0, 10, 46, .004, .003),), nose_h=.66),
@@ -233,6 +243,14 @@ def resolve(spec):
         st["zr"], st["zt"], st["rbow"], st["box"] = end + .02, end + .05, 0.0, True
     else:
         st["zr"], st["zt"], st["rbow"], st["box"] = z(st["rs"][0]), z(st["rs"][1]), st["rs"][2] * cz, False
+    # The glass house as the sprite draws it, row by row (trace.py -> roof.json); `cab` and `roof` then only say where to look.
+    import trace
+    t = trace.traced({84: 14}.get(spec["car"], spec["car"]))
+    st["plan"] = None
+    if t and not st.get("wreck"):
+        rows = np.arange(t["rows"][0], t["rows"][1] + 1) + .5
+        st["plan"] = (np.array([z(r) for r in rows]), np.array(t["roof"]) * cx, np.array(t["cab"]) * cx)
+        st["cab"], st["roof"] = float(np.median(t["cab"])), float(np.max(t["roof"]))
     st["cab_w"], st["roof_w"] = st["cab"] * cx, st["roof"] * cx
     st["hood_wn"], st["hood_wc"] = st["hood"][0] * cx, st["hood"][1] * cx
     st["cab_wr"] = st["cab_w"] * st["straight"][2] if st["cab_wr"] is None else st["cab_wr"] * cx
@@ -261,6 +279,10 @@ def resolve(spec):
         ra = st["wheel"] * st["arch"] + .010
         st["zwf"] = max(st["zwf"], -L / 2 + st["nose_in"] + st["nose_d"] + ra)
         st["zwr"] = min(st["zwr"], L / 2 - st["tail_in"] - st["tail_d"] - ra)
+    import sprite
+    read = sprite.read({84: 14}.get(spec["car"], spec["car"])) or {}
+    if read.get("ok") and (read.get("split") or {}).get("rise", 0) >= .9 and "split_front" not in row:
+        st["split_front"] = .009      # the sprite draws a post down the middle of the windscreen
     if (spec.get("glass") or {}).get("windscreen_split") and not st.get("wreck"):
         st["split_front"] = st["split_front"] or .009
     if st["split_front"]:         # a post thinner than this vanishes at the game's distance

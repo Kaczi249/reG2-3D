@@ -13,12 +13,28 @@ FACET = np.cos(np.radians(14.0))     # how far a rebuilt triangle may lean from 
 SHARP = .05                          # no triangle thinner than this (its height by its longest side) unless it was one
 
 
+# What a material may lose, as (TOL x, TURN degrees, FACET degrees). The body and its glass are looked at from a
+# car's length and catch the light: they keep the strict numbers above. Fittings are small and seen in passing; the
+# upholstery is seen through the glass or from the driver's seat, where a pleat a tenth of a pixel deep is lost anyway.
+CLASSES = (
+    (("cabin_seat", "cabin_lining", "cabin_carpet", "cabin_roof", "cabin_panel", "cabin_rubber"), (4.0, 15.0, 26.0)),
+    (("cabin",), (2.2, 10.0, 20.0)),
+    (("paint", "glass", "canvas", "emblem", "lamp"), (1.0, 5.0, 14.0)),
+    (("",), (2.0, 9.0, 18.0)),
+)
+
+
+def limits(name):
+    return next(v for keys, v in CLASSES if any(k in name for k in keys))
+
+
 def slim(mesh, passes=14):
     """Every material of the mesh; returns (triangles before, after)."""
     before = mesh.count()
     for name, chunks in mesh.parts.items():
         p, n, u = [np.concatenate([c[k] for c in chunks]) for k in range(3)]
-        mesh.parts[name] = [_reduce(p, n, u, passes)]
+        k, turn, facet = limits(name)
+        mesh.parts[name] = [_reduce(p, n, u, passes + (6 if k > 1 else 0), TOL * k, np.cos(np.radians(turn)), np.cos(np.radians(facet)))]
     return before, mesh.count()
 
 
@@ -33,7 +49,7 @@ def _thin(p, t, a):
     return a / np.maximum(e * e, 1e-15)
 
 
-def _reduce(p, n, u, passes):
+def _reduce(p, n, u, passes, TOL=TOL, TURN=TURN, FACET=FACET):
     key = np.concatenate([np.round(p * 2e5), np.round(n * 200), np.round(u * 4e4)], 1).astype(np.int64)
     _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     P, Q, U = p[first], n[first], u[first]

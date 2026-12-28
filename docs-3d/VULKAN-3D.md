@@ -267,7 +267,7 @@ already has at each `glDrawElements` and re-renders the same meshes with the sam
   sit under `#ifndef REG2_VK_UNIFORMS`, the Vulkan branch gives the inputs/outputs their `layout(location = …)` and
   the markers become `#include`s (`camera.glsl`, `light.glsl`, `core.glsl`, `lighting.glsl`), and the vertex body ends
   with the clip fix. New `vulkan3d/model.vert.glsl` / `model.frag.glsl` include `world_frame.glsl` (the camera, sun
-  and shadow uniforms as before), a new `vulkan3d/model_frame.glsl` (`ModelFrame` block: 17 vec4 rows + `mat4
+  and shadow uniforms as before), a new `vulkan3d/model_frame.glsl` (`ModelFrame` block: 19 vec4 rows + `mat4
   mBones[32]` + `mat4 mAttachMatrix`, every model uniform aliased by `#define`), the model samplers at bindings
   1 (sheet/plan), 9..12 (rim/end/class/detail) and the world's shadow maps at 2..4, water spec at 5 and the light
   tables at 7/8.

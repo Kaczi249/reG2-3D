@@ -188,7 +188,8 @@ enum ModernKind
 {
     kNotModern,
     kModernMenu,
-    kModernFront
+    kModernFront,
+    kModernCredits // reG2-3D (turn 1014): the credits: the original scrolls the text, the page around it is the port's
 };
 
 ModernKind Modern()
@@ -201,8 +202,21 @@ ModernKind Modern()
     {
         return kModernMenu;
     }
-    return PortMenu::FrontPage(gFrontend) ? kModernFront : kNotModern;
+    if (PortMenu::FrontPage(gFrontend))
+    {
+        return kModernFront;
+    }
+    return gFrontend->mCurrentPageIdx == MENUPAGE_CREDITS && gFrontend->mState == FrontendState::Menu_Navigation_1 ? kModernCredits
+                                                                                                                    : kNotModern;
 }
+
+// reG2-3D (turn 1014): the credits' art (Credits.tga, tgaArray 22): a photo down each side (120 wide) and the logo
+// between them. The photos stand at the frame's edges, their inner edges faded; the text scrolls up the middle.
+const u8 kCreditsPicture = 22;
+const f32 kCreditsPhoto = 120.0f;
+const f32 kCreditsFade = 34.0f;
+// The scrolling text is covered above this line (the logo's room) and fades out over the last lines of the page.
+const f32 kCreditsTop = 150.0f;
 
 // The photo is the left tile of the frontend's art, 278 of the page's 640 wide; behind the settings menu only its
 // part left of the art's logo.
@@ -340,6 +354,30 @@ void ModernBackground(bool dim, f32 sideX, f32 designW, f32 designH)
     // frame by MakeScreenTableAndSetWindow): the page is the whole frame.
     pgbh_SetWindow(left, 0.0f, right - 1.0f, designH - 1.0f);
     PortMenuShell::Fill(left, 0.0f, right, designH, 0x000000);
+    if (!dim && gFrontend->mCurrentPageIdx == MENUPAGE_CREDITS)
+    {
+        // reG2-3D (turn 1014): the credits: the art's two photos at the frame's edges (the DMA and Rockstar logos are
+        // in their feet); the logo is drawn over the text (CreditsOverlay).
+        Blit(kCreditsPicture, 0, 0, static_cast<s32>(kCreditsPhoto), static_cast<s32>(designH), left, 0.0f);
+        Blit(kCreditsPicture, static_cast<s32>(designW - kCreditsPhoto), 0, static_cast<s32>(designW), static_cast<s32>(designH),
+             right - kCreditsPhoto, 0.0f);
+        PortMenuShell::Fade(left + kCreditsPhoto - kCreditsFade, 0.0f, left + kCreditsPhoto, designH, 0x000000, 0.0f, 1.0f, false);
+        PortMenuShell::Fade(right - kCreditsPhoto, 0.0f, right - kCreditsPhoto + kCreditsFade, designH, 0x000000, 1.0f, 0.0f, false);
+        return;
+    }
+    if (!dim && PortMenu::FrontEndPage(gFrontend))
+    {
+        // reG2-3D (turn 1014): GAME COMPLETE / NICE TRY: the art's band of photos with the logo (the top 220 rows of
+        // GameComplete.tga, tgaArray 16) in the middle of the frame's top, its ends faded where the frame is wider.
+        const f32 x = (left + right - designW) / 2;
+        Blit(16, 0, 0, static_cast<s32>(designW), 220, x, 0.0f);
+        if (sideX > 0.5f)
+        {
+            PortMenuShell::Fade(x, 0.0f, x + kPhotoFade, 220.0f, 0x000000, 1.0f, 0.0f, false);
+            PortMenuShell::Fade(x + designW - kPhotoFade, 0.0f, x + designW, 220.0f, 0x000000, 0.0f, 1.0f, false);
+        }
+        return;
+    }
     f32 badge[4];
     if (!dim && PortMenu::FrontResultsBadge(gFrontend, badge))
     {
@@ -449,6 +487,28 @@ bool SkipsBackground()
     return Modern() != kNotModern;
 }
 
+// reG2-3D (turn 1014): over the credits' scrolling text: black above the logo's room and a fade at the page's foot
+// (between the photos), then the logo in the middle.
+bool CreditsOverlay()
+{
+    if (Modern() != kModernCredits)
+    {
+        return false;
+    }
+    const f32 left = PortMenuShell::FrameLeft() + kCreditsPhoto;
+    const f32 right = PortMenuShell::FrameRight() - kCreditsPhoto;
+    PortMenuShell::Fill(left, 0.0f, right, kCreditsTop, 0x000000);
+    PortMenuShell::Fade(left, kCreditsTop, right, kCreditsTop + 26.0f, 0x000000, 1.0f, 0.0f, true);
+    PortMenuShell::Fade(left, 480.0f - 46.0f, right, 480.0f, 0x000000, 0.0f, 1.0f, true);
+    if (LoadPad(gFrontend))
+    {
+        const f32 x = (PortMenuShell::FrameLeft() + PortMenuShell::FrameRight() - static_cast<f32>(kPadW)) / 2;
+        Picture(kSlot, kPadW, kPadH, sPixels.data(), sVersion, x, static_cast<f32>(kPadTop), x + static_cast<f32>(kPadW),
+                static_cast<f32>(kPadBottom));
+    }
+    return true;
+}
+
 bool DrawPage(Frontend* pFrontend)
 {
     if (!PortMenu::DrawFrontPage(pFrontend))
@@ -542,6 +602,11 @@ void Page()
 namespace PortFrontend
 {
 bool SkipsBackground()
+{
+    return false;
+}
+
+bool CreditsOverlay()
 {
     return false;
 }

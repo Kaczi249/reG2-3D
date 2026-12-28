@@ -42,6 +42,22 @@ def K(head, pelvis, hr, hl, fr, fl, ground=0, **prior):
     return {"head": head, "pelvis": pelvis, "hr": hr, "hl": hl, "fr": fr, "fl": fl, "ground": ground, "prior": prior}
 
 
+SEAT = 0.14   # how high the cushion of the seated clips is over the body's own zero (frame3d.cpp kSeatHeight)
+RIDER = 0.95  # the scale a body is drawn at in a car (frame3d.cpp kRiderScale)
+
+
+def seated(wheel=None):
+    """A body in a car, from the middle of its cushion's upper side: the driver with his hands on a wheel `wheel` = (up,
+    ahead) cells from there (radius .044, tilted as carsmith's), a passenger with his hands on his thighs."""
+    at = lambda x, y, z: (x / RIDER / PX, y / RIDER / PX, SEAT + z / RIDER)
+    if wheel:
+        up, ahead = wheel
+        hands = [at(s * .043, ahead + .002, up + .008) for s in (-1, 1)]
+    else:
+        hands = [at(s * .026, .040, .042) for s in (-1, 1)]
+    return K(at(0, -.030, .160), at(0, -.024, .010), *hands, at(-.018, .125, -.012), at(.018, .125, -.012))
+
+
 def turned(key):
     """The same key for a body that faces up the picture (the frames of a body hit from behind)."""
     out = dict(key)
@@ -166,6 +182,10 @@ CLIPS = {
     "Drown": [
         K((0, -2, .400), (0, 0, .207), (-8, 1, .31), (7, 3, .31), (-2, 0, .045), (2, 0, .045)),
     ],
+    # In a car, not of the sprites (the original draws nobody in there): at a wheel far ahead and close by, low and high.
+    "DriveFar": [seated((.088, .130)), seated((.145, .130))],
+    "DriveNear": [seated((.088, .055)), seated((.145, .055))],
+    "Ride": [seated()],
 }
 
 
@@ -327,7 +347,7 @@ def solve_clip(name):
     out = []
     for key in CLIPS[name]:
         # The lying bodies are separate poses, not the frames of one motion.
-        out.append(solve(key, out[-1] if out and name != "Lie" else None, parent, offset))
+        out.append(solve(key, out[-1] if out and name not in ("Lie", "DriveFar", "DriveNear") else None, parent, offset))
     return out
 
 

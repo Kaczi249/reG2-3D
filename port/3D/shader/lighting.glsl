@@ -162,6 +162,17 @@ float gSkyLit = 1.0;
 // Whether the sun reaches the fragment (Shade leaves it here): a clear coat mirrors no sun in the shade.
 float gSunReach = 1.0;
 
+// Turn 1015: a varnished surface (models.frag.glsl: a car's lacquer, chrome, glass) asks for the lamps' own mirror
+// images: it sets gCoat and the mirrored view direction and finds the images in gCoatLamps. gLampLight is the lamps'
+// light at the fragment, which the street in its reflection is lit by; gModelSky how much of the sky it stands under.
+float gCoat = 0.0;
+vec3 gCoatDir = vec3(0.0, 0.0, 1.0);
+vec3 gCoatLamps = vec3(0.0);
+vec3 gLampLight = vec3(0.0);
+float gModelSky = 0.85;
+// What the lit street round a body sends back up at its sides: a share of what a face turned from the lamp goes without.
+float gStreetFill = 0.0;
+
 // Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
 // every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
 // model they lie under (uSpriteSunLift), so a car or a body does not shade its own picture.
@@ -206,7 +217,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // sits on that boundary — the open-air value is the one the wall can actually see.
   float skyVis = SceneSkyVisibility(world + gFacetNormal * (dot(gFacetNormal, uEye - world) < 0.0 ? -0.75 : 0.75));
 #else
-  float skyVis = 0.85;
+  float skyVis = gModelSky;
 #endif
 // A vertical face leans towards the street's bounce near its foot and towards the open sky higher up — the
 // canyon above it widens with height, which the local sky visibility follows — instead of taking the same 50/50
@@ -220,6 +231,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 #else
   vec3 ambient = uAmbientLight;
 #endif
+  // Turn 1015: classic lighting is the original's sum and nothing else: no bounce, no lamp shadow, no glint, no shoulder.
+  float extras = uVkLook * uModern;
   vec3 lamps = vec3(0.0);
   // Turn 1005: with the shaders on the lights are summed as light, not as screen colours: squared (the display's curve,
   // near enough), added, and the root taken at the end. Two lamps over one spot no longer add up to a white patch, and
@@ -256,7 +269,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 #if defined(REG2_LOW)
   float shadowTexelOn = 0.0;
 #else
-  float shadowTexelOn = uLampShadowTexel > 0.0 ? 1.0 : 0.0;
+  float shadowTexelOn = uLampShadowTexel > 0.0 && uModern > 0.5 ? 1.0 : 0.0;
 #endif
   int lightCount = uDynCount < kMaxDynLights ? uDynCount : kMaxDynLights;
   int groupCount = (lightCount + kDynLightGroup - 1) / kDynLightGroup;
@@ -290,6 +303,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
       vec3 lampRaw = SceneLightContribution(world, posRange.xyz, posRange.w, colourCeil.rgb, colourCeil.w, beamDir,
                                             0.0, haze);
       float facing = linear ? SceneLampFacing(lampN, toLamp) : 1.0;
+      facing += gStreetFill * max(1.0 - facing, 0.0);
       vec3 lamp = lampRaw * facing;
 // Every light that has a slot this frame (up to kLampShadowSlots nearby lamps) shadows its own pool: a body standing in one
 // keeps its own shadow, and the next lamp down the street does not wait to be the chosen one. The slot is
@@ -321,14 +335,19 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // Turn 359: the light's single bounce (see kLampBounce/kLampShadowFill above): a share of the unshadowed lamp as
 // diffuse fill, plus a share of the part this lamp's shadow map blocked, returning off the lit surroundings.
 #if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
-      lampIndirect += (lampRaw * kLampBounce + (lampRaw * facing - lamp) * kLampShadowFill) * uVkLook;
+      lampIndirect += (lampRaw * kLampBounce + (lampRaw * facing - lamp) * kLampShadowFill) * extras;
 #endif
       vec3 lampSum = linear ? lamp * lamp : lamp;
       if (beamDir.w > 0.0) { spots += lampSum; }
       else { lamps += lampSum; }
 #if !defined(REG2_LOW)
-      if (lamp.r + lamp.g + lamp.b > 0.002)
+      if (uModern > 0.5 && lampRaw.r + lampRaw.g + lampRaw.b > 0.002)
       {
+        if (gCoat > 0.5 && len2 > 1e-4)
+        {
+          float image = max(dot(gCoatDir, toLamp * inversesqrt(len2)), 0.0);
+          gCoatLamps += sqrt(max(lamp, vec3(0.0))) * (pow(image, 700.0) * 1.30 + pow(image, 48.0) * 0.10);
+        }
         if (len2 > 1e-4)
         {
           vec3 hv = normalize(toLamp * inversesqrt(len2) + viewDir);
@@ -340,6 +359,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   }
   // The beams together add no more than this (kSpotCap in gbh_api.cpp): a row of cars must not light a junction.
   lamps += min(spots, vec3(linear ? 0.55 : 0.6));
+  gLampLight = linear ? sqrt(max(lamps * 1.55, vec3(0.0))) : lamps;
   // Ambient occlusion with the top-down scene shader's own weights: the ambient takes all of it, the moving lights a
   // quarter (kAoOfLights in gbh_api.cpp), the sun none.
 // The top-down view's own face shade (SceneFaceShade), applied as that shader applies it: the ambient takes it in
@@ -415,7 +435,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // with a hard edge where the light ended; the shoulder keeps them under 1.0 and keeps their gradation (v = 1.0
 // lands at 0.93, 1.5 at 0.99, and only past that does it reach white). Turn 767: the GL 3D programs take it too
 // with uVkLook (REG2_3D_GLVK); the post pass's own roll-off (turn 760) then works on the result in both.
-  if (plain < 0.5 && uVkLook > 0.5 && uHdr < 0.5)
+  if (plain < 0.5 && extras > 0.5 && uHdr < 0.5)
   {
     vec3 hi = max(colour - vec3(0.80), vec3(0.0));
     colour = min(colour, vec3(0.80)) + 0.20 * (vec3(1.0) - exp(-hi / 0.20));

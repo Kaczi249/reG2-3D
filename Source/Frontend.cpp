@@ -1540,6 +1540,13 @@ void Frontend::DrawCredits()
         }
     }
 
+#if defined(GTA2_PORT)
+    // reG2-3D (turn 1014): MENU STYLE NEW's credits page covers the text behind its logo itself (frontend_page.cpp)
+    if (PortFrontend::CreditsOverlay())
+    {
+        return;
+    }
+#endif
     if (pgbh_BlitImage(tgaArray[23].mImg, 0, 0, 451, 144, 85, 0) == -10)
     {
         Load_tga(23u);

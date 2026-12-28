@@ -814,8 +814,8 @@ bool UploadBuffer(VkBuffer buffer, VkDeviceMemory memory, const void* pData, uns
     return true;
 }
 
-// Turn 668: one ModelFrame block (PortVkModels::Block's layout) written straight into host memory — the 17 rows
-// and the attach matrix, 336 B. Turn 717: the 48 bone matrices are not part of it any more: they are written once per
+// Turn 668: one ModelFrame block (PortVkModels::Block's layout) written straight into host memory — the 19 rows
+// and the attach matrix, 368 B. Turn 717: the 48 bone matrices are not part of it any more: they are written once per
 // pose into a bone buffer of their own (WriteBoneBlock) and the draw binds that block at binding 15. A pedestrian's
 // dozen meshes share one pose, so the shot used to copy 3 KB into every one of their blocks.
 void WriteModelBlock(unsigned char* pDst, const PortVkModels::Draw& draw)

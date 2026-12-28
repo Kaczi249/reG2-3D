@@ -1,6 +1,6 @@
 # Plan: MENU STYLE NEW (the menus' new layout)
 
-State after turn 1012 and what is left. The code: `port/src/menu_shell.cpp` / `menu_shell.hpp` (the shell),
+State after turn 1020 and what is left. The code: `port/src/menu_shell.cpp` / `menu_shell.hpp` (the shell),
 `port/src/menu_modern.inl` (the options and pause pages), `port/src/menu_front.inl` (the main menu's pages and the
 results), the branches in `menu.cpp`, `pause_menu.cpp`, `frontend_page.cpp`, `options_menu.cpp`, and one hook in
 `Source/Frontend.cpp` (`Frontend::DrawMenu`). CLASSIC (OPTIONS > DISPLAY > MENU STYLE) is the menus of before turn
@@ -25,13 +25,19 @@ results), the branches in `menu.cpp`, `pause_menu.cpp`, `frontend_page.cpp`, `op
     style: the art's badge (GTA2 or R.I.P.) and the options on the left, the statistics (LAST / BEST) and the area's
     score table on the right.
 
+- **Turn 1014** (the user: every screen, and GET READY shows on Android in place of the loading screen): the loading
+  page (no longer needs `Load0x.tga`: without them the photo of the area being loaded), the credits, GAME COMPLETE /
+  NICE TRY and the autosave question are in the shell's style. `REG2_3D_MENUPAGE=<n>` opens a page for a look.
+- **Turn 1020:** the first start's CHOOSE YOUR STYLE page is off (the user's wish; `GTA2_WELCOME=1` still shows it);
+  the pause menu's lists (GAME, the quit question) have a 22 unit row step; the new pages looked at in 4:3 and 21:9,
+  the autosave question with the mouse.
+
 ## To do
 
 - **Custom levels:** a row on PLAY, in the room kept free under the rows (the user's wish, 2026-12-28; not started,
   not designed).
-- The full-page screens still drawn by the original: credits, game complete / nice try, the multiplayer results, the
-  loading picture.
-- Not checked yet: the results pages other than "player quit" (dead, area complete with its five options, the bonus
-  stage with its rating text) — they share the code but were not reached in a test; touch; the network game's pages;
-  key capture on KEYBINDINGS; long save lists; texts of other languages on the new pages; Vulkan; Windows and Android.
-- The pause menu's list panels (GAME, the quit question) have tight rows; look at their line step.
+- Still the original's: the multiplayer results, the network lobby, the parental-control password page (none is
+  reachable from the start page).
+- The loading page has no text (the level boots between the frontend's fonts and the game's); look at it on the phone.
+- Not checked yet: touch; the network game's pages; key capture on KEYBINDINGS; long save lists; texts of other
+  languages on the new pages; Vulkan; Windows and Android.

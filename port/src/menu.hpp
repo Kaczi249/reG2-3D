@@ -166,6 +166,13 @@ void Draw(f32 scale, f32 left, f32 top, bool panel);
 // coordinates, whether it moved, the left button, the wheel) to the rows drawn last; false as DrawFrontPage.
 bool FrontPage(const Frontend* pFrontend);
 bool DrawFrontPage(Frontend* pFrontend);
+// reG2-3D (turn 1014): the page is GAME COMPLETE or NICE TRY (drawn by DrawFrontPage; its art is a band of photos).
+bool FrontEndPage(const Frontend* pFrontend);
+// reG2-3D (turn 1014): a question with two answers over a main menu page, in the shell (false: not such a page, the
+// caller draws it the classic way), and the answer (0 or 1) drawn last under a point of the page, -1 for none.
+bool DrawFrontDialog(const Frontend* pFrontend, const wchar_t* pTitle, const wchar_t* pQuestion, const wchar_t* pFirst,
+                     const wchar_t* pSecond, s32 selected);
+s32 FrontDialogRowAt(f32 x, f32 y);
 // The frontend is on a page of results (dead, quit, area complete, bonus stage): where the art's badge goes on it
 // (left, top, right, bottom of the page's coordinates, once PortMenuShell::SetFrame has the frame).
 bool FrontResultsBadge(const Frontend* pFrontend, f32* pRect);

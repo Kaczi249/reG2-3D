@@ -9,6 +9,7 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's effect quads and the shared textures
 #include "../3D/frame3d.hpp"
 #include "../3D/models3d_draw.hpp"
+#include "../3D/pass3d.hpp"
 void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners,
                         const u32* pColours, s32 count, bool additive);
 #endif
@@ -18,7 +19,7 @@ namespace PortParticles
 namespace
 {
 const s32 kMaxQuads = 512;
-const s32 kNumTextures = 12; // models3d_draw.cpp kEffectSlots
+const s32 kNumTextures = kNumSlots; // models3d_draw.cpp kEffectSlots
 // The 2D path's own texture slots: the port's other particle modules use 0..5 (fire_smoke, blastextras, gun_fx).
 const s32 kFirstSlot2D = 6;
 
@@ -118,6 +119,25 @@ void BeginFrame()
     sEmitted3D = 0;
 }
 
+f32 AngleAlong(f32 dx, f32 dy, f32 dz, f32* pShare)
+{
+    f32 right = dx, up = -dy; // the classic top-down view: x to the right, y down the screen
+#if defined(GTA2_PORT_SDL)
+    const PortPass3D::Camera camera = PortPass3D::GetCamera();
+    if (In3D() && camera.mValid)
+    {
+        right = dx * camera.mRight.mX + dy * camera.mRight.mY + dz * camera.mRight.mZ;
+        up = dx * camera.mUp.mX + dy * camera.mUp.mY + dz * camera.mUp.mZ;
+    }
+#endif
+    if (pShare)
+    {
+        const f32 length = sqrtf(dx * dx + dy * dy + dz * dz);
+        *pShare = length > 1e-5f ? sqrtf(right * right + up * up) / length : 0.0f;
+    }
+    return atan2f(up, right);
+}
+
 void Emit(const Quad& q)
 {
     if (q.mTexture >= kNumTextures)
@@ -128,7 +148,7 @@ void Emit(const Quad& q)
     if (In3D())
     {
         PortModels3DDraw::AddEffect(q.mTexture, q.mX, q.mY, q.mZ, q.mWidth, q.mHeight, q.mAngle, q.mColour,
-                                   q.mAdditive, q.mFlat, q.mNoDepth);
+                                   q.mAdditive, q.mFlat, q.mNoDepth, q.mGlow);
         sEmitted3D++;
         return;
     }
@@ -175,7 +195,7 @@ void DrawQueued(s32 layer, bool all)
             for (s32 i = 0; i < sNumQuads; i++)
             {
                 const Quad& q = sQuads[i];
-                if (q.mTexture != slot || q.mAdditive != additive || (!all && LayerOf(q.mZ) != layer))
+                if (q.mTexture != slot || (q.mAdditive || q.mGlow) != additive || (!all && LayerOf(q.mZ) != layer))
                 {
                     continue;
                 }
@@ -248,7 +268,7 @@ void Flush2D()
 
 void EmitTestRow(float x, float y, float z)
 {
-    static const f32 kTints[kNumTextures][4] = {{0.55f, 0.55f, 0.55f, 0.80f}, {1.00f, 0.55f, 0.16f, 0.95f},
+    static const f32 kTints[12][4] = {{0.55f, 0.55f, 0.55f, 0.80f}, {1.00f, 0.55f, 0.16f, 0.95f},
                                                 {1.00f, 0.88f, 0.45f, 0.95f}, {0.70f, 0.86f, 1.00f, 0.85f},
                                                 {1.00f, 0.95f, 0.70f, 0.95f}, {0.86f, 0.70f, 0.36f, 0.95f},
                                                 {0.25f, 0.22f, 0.20f, 0.75f}, {0.70f, 0.72f, 0.75f, 0.90f},
@@ -257,20 +277,22 @@ void EmitTestRow(float x, float y, float z)
     for (s32 i = 0; i < kNumTextures; i++)
     {
         Quad q;
-        q.mX = x + (static_cast<f32>(i) - 5.5f) * 0.55f;
+        // Twelve to a row.
+        q.mX = x + (static_cast<f32>(i % 12) - 5.5f) * 0.55f;
         q.mY = y;
-        q.mZ = z;
+        q.mZ = z + static_cast<f32>(i / 12) * 0.5f;
         q.mWidth = 0.45f;
         q.mHeight = 0.45f;
         q.mAngle = 0.0f;
         for (s32 c = 0; c < 4; c++)
         {
-            q.mColour[c] = kTints[i][c];
+            q.mColour[c] = i < 12 ? kTints[i][c] : 1.0f;
         }
         q.mTexture = static_cast<u8>(i);
         q.mAdditive = i == 1 || i == 2 || i == 4 || i == 9 || i == 10 || i == 11;
         q.mFlat = false;
         q.mNoDepth = false;
+        q.mGlow = i >= kFireball && i < kBillow;
         Emit(q);
     }
 }

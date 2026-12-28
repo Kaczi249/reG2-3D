@@ -1123,6 +1123,12 @@ def skin_shade(face_id, x, Y):
     d += 0.16 * bell(Y, -0.695, 0.035) * bell(x, 0.0, 0.17)                                        # under the lip
     d += (0.10 + 0.10 * (t["ridge"] - 1.0)) * bell(ax, 0.20, 0.11) * bell(Y, 0.195, 0.045)         # over the lid
     d += 0.10 * bell(ax, 0.30, 0.13) * bell(Y, 0.045, 0.022)                                       # under the eye
+    # What gives a face its relief from the game's distance, where the sculpt alone reads as a flat mask: the sides of
+    # the nose, the shadow under its tip, the inner corner of the orbit and the hollow under the cheekbone.
+    d += 0.13 * bell(ax, 0.108 * t["nose_w"], 0.030) * step(-0.30, -0.20, Y) * (1.0 - step(0.04, 0.16, Y))
+    d += 0.20 * bell(Y, -0.405, 0.024) * bell(ax, 0.055, 0.075)
+    d += 0.12 * bell(ax, 0.155, 0.050) * bell(Y, 0.150, 0.060)
+    d += 0.07 * t["hollow"] * bell(ax, 0.47, 0.13) * bell(Y, -0.36, 0.12)
     d += 0.14 * max(0.0, t["droop"]) * bell(ax, t["mouth"] * 1.12, 0.035) * bell(Y, SEAM_Y - 0.075, 0.050)
     return 1.0 - min(0.55, d)
 
@@ -1161,6 +1167,8 @@ def skin_point(face_id, a, Y):
     fold_x = 0.165 + 0.15 * step(-0.27, -0.56, Y)
     Z += 0.013 * t["fold"] * bell(ax, fold_x + 0.012, 0.028) * step(-0.62, -0.50, Y) * (1.0 - step(-0.36, -0.24, Y))
     Z -= 0.010 * t["fold"] * bell(ax, fold_x + 0.070, 0.050) * step(-0.60, -0.48, Y) * (1.0 - step(-0.30, -0.18, Y))
+    # the middle of the face stands forward of the cheeks' sides: without it the face is a mask bent round a cylinder
+    Z -= 0.022 * bell(Y, -0.20, 0.24) * bell(ax, 0.20, 0.22) * front
     # the muzzle, the chin and the crease between it and the lower lip
     Z -= 0.040 * bell(Y, -0.53, 0.17) * bell(X, 0.0, 0.27)
     Z -= 0.050 * bell(Y, -0.845, 0.11) * bell(X, 0.0, 0.20) * t["chin"]
@@ -1171,11 +1179,11 @@ def skin_point(face_id, a, Y):
         ridge = nose_ridge(n)
         ridge = (ridge * (t["bridge"] if n > -0.12 else 1.0 + (t["bridge"] - 1.0) * step(-0.24, -0.12, n))
                  * (1.0 + (t["tip"] - 1.0) * bell(n, -0.26, 0.07)))
-        half = (0.070 + 0.030 * step(0.12, -0.10, n) + 0.014 * bell(n, -0.255, 0.06)) * t["nose_w"]
+        half = (0.074 + 0.030 * step(0.12, -0.10, n) + 0.014 * bell(n, -0.255, 0.06)) * t["nose_w"]
         Z -= ridge * math.exp(-(ax / half) ** 2.4)
-        wing = bell(ax, 0.118 * t["nose_w"], 0.050) * bell(n, -0.283, 0.052)
+        wing = bell(ax, 0.118 * t["nose_w"], 0.056) * bell(n, -0.283, 0.052)
         under = step(-0.362, -0.322, n)
-        Z -= 0.092 * wing * under
+        Z -= 0.106 * wing * under
         Z += 0.012 * bell(ax, 0.185 * t["nose_w"], 0.022) * bell(n, -0.285, 0.05)
     # the groove under the nose and the lips themselves (lip_open: how far the lip reaches at this X)
     Z += 0.012 * bell(X, 0.0, 0.030) * bell(Y, -0.425, 0.040)
@@ -1195,8 +1203,9 @@ def skin_point(face_id, a, Y):
 def nose_ridge(n):
     """How far the ridge of the nose stands off the face at height n: the root between the eyes, the bridge, the tip
     and the step back to the upper lip."""
-    marks = ((-0.40, 0.0), (-0.372, 0.012), (-0.345, 0.095), (-0.315, 0.178), (-0.275, 0.212), (-0.235, 0.204),
-             (-0.16, 0.160), (-0.05, 0.110), (0.06, 0.066), (0.15, 0.040), (0.22, 0.026), (0.30, 0.0))
+    # (a straighter bridge and a rounder tip than the first sculpt, whose nose was a ski jump in profile)
+    marks = ((-0.40, 0.0), (-0.372, 0.016), (-0.345, 0.090), (-0.315, 0.160), (-0.275, 0.196), (-0.235, 0.196),
+             (-0.16, 0.162), (-0.05, 0.122), (0.06, 0.082), (0.15, 0.050), (0.22, 0.030), (0.30, 0.0))
     for (n0, r0), (n1, r1) in zip(marks, marks[1:]):
         if n <= n1:
             return r0 + (r1 - r0) * max(0.0, (n - n0) / (n1 - n0))
@@ -1216,7 +1225,7 @@ def lid_open(e, upper):
     if abs(e) >= 1.0:
         return 0.0
     c = e + (0.12 if upper else -0.14) * (1.0 - e * e)     # the upper lid peaks inwards, the lower one outwards
-    return (0.053 if upper else 0.041) * max(0.0, 1.0 - abs(c) ** 2.2) ** 0.85
+    return (0.046 if upper else 0.034) * max(0.0, 1.0 - abs(c) ** 2.2) ** 0.85     # (a relaxed eye: wider open it stares)
 
 
 # The grid. Columns: X at the eye line for the front of the face, then ring angles round to the back of the head.
@@ -1474,10 +1483,10 @@ for sx in (1.0, -1.0):
             else:
                 h = (0.004 * bell(q_r, 0.0, 0.4) + rim * (0.050 * bell(q_r, 0.62, 0.13) + 0.070 * bell(q_r, 0.95, 0.10))
                      + 0.034 * (1.0 - rim) * step(0.3, 0.7, q_r) * (1.0 - 0.6 * step(0.8, 1.0, q_r)))
-            y = EAR_Y + up * q_r * (0.235 if up > 0.0 else 0.215) + 0.02 * back * q_r
-            z = EAR_Z + back * q_r * (0.140 if up > 0.0 else 0.140 - 0.045 * up * up) + 0.05 * (y - EAR_Y)
+            y = EAR_Y + up * q_r * (0.205 if up > 0.0 else 0.190) + 0.02 * back * q_r
+            z = EAR_Z + back * q_r * (0.125 if up > 0.0 else 0.125 - 0.040 * up * up) + 0.05 * (y - EAR_Y)
             skull_x = skull_at(y * s)[0] / s * math.sqrt(max(0.05, 1.0 - (z / 0.95) ** 2))
-            line.append(Vector((sx * (skull_x + 0.012 + h + 0.020 + 0.48 * max(-0.06, z - EAR_Z + 0.06)) * s,
+            line.append(Vector((sx * (skull_x + 0.012 + h + 0.006 + 0.14 * max(-0.06, z - EAR_Z + 0.06)) * s,
                                 h0 + y * s, z * s)))
         ears.append(line)
     vs = [[vert(q, "Head") for q in line] for line in ears]

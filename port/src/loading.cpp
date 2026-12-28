@@ -6,6 +6,9 @@
 #include "dma_video.hpp"
 #include "debug.hpp"
 #include "gbh_graphics.hpp"
+// reG2-3D (turn 1014): MENU STYLE NEW's loading page: the level being loaded (its photo) and the menus' style
+#include "GameSession.hpp"
+#include "settings.hpp"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,13 +17,25 @@
 #if defined(GTA2_PORT_SDL)
 #include <SDL3/SDL.h>
 void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
+void port_DrawPictureVersioned(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
 void port_FrameSize(int* pW, int* pH);
+void port_FrameScreenSize(int* pW, int* pH);
 void port_SetFrontendRendering(bool on);
 // reG2-3D: the frontend's widescreen frame: the design stretched over the whole frame for the picture (frontend_page.cpp).
 void port_FrontendStretch(bool stretched);
 // reG2-3D (turn 763): the mixer held silent while the loading picture is up (port_platform.hpp / miles.cpp).
 void port_HoldAudio(bool hold);
 #endif
+
+// reG2-3D (turn 1014): the game's frontend picture table (Source/Frontend.cpp), as frontend_page.cpp reads it: the
+// photos of the menu's pages.
+struct TgaInfo
+{
+    char mTgaName[128];
+    s32 mLen;
+    s32 mImg;
+};
+extern TgaInfo tgaArray[25];
 
 namespace PortLoading
 {
@@ -89,6 +104,8 @@ void Rect(f32 left, f32 top, f32 right, f32 bottom, u32 colour)
 
 // The game's 640x480 16-bit (X1R5G5B5) type-2 TGA, as pause_menu_gta2.cpp reads the logo and frontend's tgaArray the
 // menus: the whole picture, opaque (no keying), bottom-up unless the header says otherwise.
+bool ReadArt(const char* path, Art& art);
+
 bool LoadArt(s32 index)
 {
     Art& art = sArts[index];
@@ -100,6 +117,15 @@ bool LoadArt(s32 index)
     art.mSlot = kFirstSlot + index;
     char path[64];
     snprintf(path, sizeof(path), "data\\frontend\\Load0%d.tga", index);
+    return ReadArt(path, art);
+}
+
+// A picture of the game's frontend art (16-bit type-2 TGA) whole, as opaque RGBA rows, top row first.
+bool ReadArt(const char* path, Art& art)
+{
+    art.mW = 0;
+    art.mH = 0;
+    art.mPixels.clear();
     FILE* pFile = fopen(path, "rb");
     u8 header[18];
     if (!pFile || fread(header, 1, sizeof(header), pFile) != sizeof(header) || header[2] != 2 || header[16] != 16)
@@ -169,7 +195,185 @@ void SelectArt()
     if (!sMissingLogged)
     {
         sMissingLogged = true;
-        SDL_Log("Loading: no data\\frontend\\Load00..03.tga (the original loading pictures); the original page");
+        SDL_Log("Loading: no data\\frontend\\Load00..03.tga (the original loading pictures); %s",
+                PortSettings::MenuStyleNew() ? "the level's photo" : "the original page");
+    }
+}
+
+// reG2-3D (turn 1014): MENU STYLE NEW's loading page, the main menu's page with a progress line: black over the whole
+// frame (no bars on a wide screen), a loading picture filling the frame (the area photo instead: at the left edge, faded),
+// the GTA2 logo where the menu's pages have it, and a thin red line filling along the foot. The picture is one of the
+// PlayStation loading pictures when the game folder has them (Load00..03.tga: they are not part of the PC game, a
+// phone's copy has none — it showed the original's GET READY page), else the photo of the area being loaded, the one
+// its row has on PLAY, with the logo taken from the menu's art.
+bool Modern()
+{
+    return PortSettings::MenuStyleNew();
+}
+
+// The menu's page: the photo is the left tile of the art, 278 of 640 wide; the logo's pad spans the tiles.
+const s32 kTileW = 278;
+const s32 kPadLeft = 147;
+const s32 kPadTop = 53;
+const s32 kPadRight = 494;
+const s32 kPadBottom = 144;
+const s32 kPadW = kPadRight - kPadLeft;
+const s32 kPadH = kPadBottom - kPadTop;
+Art sTile;                 // the area's photo
+std::vector<u32> sBadge;   // the logo, cut to its outline
+s32 sTileIndex = -1;       // tgaArray's index of the photo loaded
+u32 sTileVersion;
+
+// The area's photo and the logo across its edge (the photo's tile has the logo's left part, the menu's right tile
+// 2.tga the rest), the logo cut to its rounded outline as frontend_page.cpp's LoadPad.
+bool LoadTile()
+{
+    const s32 stage = gGameSession.GetMainStageIdx();
+    const s32 area = stage >= 0 && stage < 3 ? stage : 0;
+    const s32 index = (gGameSession.IsBonusStage() ? 5 : 9) + area; // 2_Bonus1..3.tga, 2_Level1..3.tga
+    if (index == sTileIndex)
+    {
+        return !sTile.mPixels.empty();
+    }
+    sTileIndex = index;
+    sTileVersion++;
+    sBadge.clear();
+    Art right;
+    if (!ReadArt(tgaArray[index].mTgaName, sTile) || sTile.mW < kTileW || sTile.mH < kPadBottom)
+    {
+        sTile.mPixels.clear();
+        return false;
+    }
+    if (ReadArt(tgaArray[4].mTgaName, right) && right.mW >= kPadRight - kTileW && right.mH >= kPadBottom)
+    {
+        sBadge.assign(static_cast<size_t>(kPadW) * kPadH, 0);
+        for (s32 y = 0; y < kPadH; y++)
+        {
+            for (s32 x = 0; x < kPadW; x++)
+            {
+                const s32 srcX = kPadLeft + x;
+                const u32 pixel = srcX < kTileW ? sTile.mPixels[static_cast<size_t>(kPadTop + y) * sTile.mW + srcX]
+                                                : right.mPixels[static_cast<size_t>(kPadTop + y) * right.mW + (srcX - kTileW)];
+                // The badge is a stadium: ends of radius 45.5, full to 47 from its spine, gone by 48.
+                const f32 cx = static_cast<f32>(x) + 0.5f;
+                const f32 sx = cx < 45.5f ? 45.5f : (cx > 301.5f ? 301.5f : cx);
+                const f32 dx = cx - sx;
+                const f32 dy = static_cast<f32>(y) + 0.5f - 45.5f;
+                const f32 dist = sqrtf(dx * dx + dy * dy);
+                const f32 alpha = dist <= 47.0f ? 1.0f : (dist >= 48.0f ? 0.0f : 48.0f - dist);
+                sBadge[static_cast<size_t>(y) * kPadW + x] = (pixel & 0xFFFFFFu) | (static_cast<u32>(alpha * 255.0f + 0.5f) << 24);
+            }
+        }
+    }
+    return true;
+}
+
+// Something to show: a loading picture, or under MENU STYLE NEW the area's photo.
+bool Ready()
+{
+    if (sArt >= 0 && LoadArt(sArt))
+    {
+        return true;
+    }
+    return Modern() && LoadTile();
+}
+
+void Textured(s32 slot, s32 w, s32 h, const u32* pPixels, u32 version, f32 x0, f32 y0, f32 x1, f32 y1)
+{
+    const f32 xyuv[24] = {x0, y0, 0, 0, x1, y0, 1, 0, x1, y1, 1, 1, x0, y0, 0, 0, x1, y1, 1, 1, x0, y1, 0, 1};
+    const u32 white = 0xFFFFFFFFu;
+    const u32 colours[6] = {white, white, white, white, white, white};
+    port_DrawPictureVersioned(slot, w, h, pPixels, version, xyuv, colours, 6, false);
+}
+
+// A rectangle whose colour runs from its left edge to its right one.
+void Across(f32 left, f32 top, f32 right, f32 bottom, u32 from, u32 to)
+{
+    const f32 corners[8] = {left, top, right, top, right, bottom, left, bottom};
+    const u32 colours[4] = {from, to, to, from};
+    Quad(corners, colours);
+}
+
+// The page in the frame: the draws are in the design's pixels centred in the frame (port_FrontendStretch(false)), the
+// frame reaching past the design on a wide screen; a unit is a 480th of the height.
+void ComposeModern(f32 fraction)
+{
+    int dw = 0, dh = 0, sw = 0, sh = 0;
+    port_FrameSize(&dw, &dh);
+    port_FrameScreenSize(&sw, &sh);
+    if (dw <= 0 || dh <= 0)
+    {
+        return;
+    }
+    const f32 u = static_cast<f32>(dh) / 480.0f;
+    const f32 side = sw > dw ? static_cast<f32>(sw - dw) * 0.5f : 0.0f;
+    const f32 left = -side;
+    const f32 right = static_cast<f32>(dw) + side;
+    const f32 bottom = static_cast<f32>(dh);
+    const u32 black = Rgba(0, 0, 0, 255);
+    const u32 clear = Rgba(0, 0, 0, 0);
+    Rect(left, 0, right, bottom, black);
+    const bool art = sArt >= 0 && LoadArt(sArt);
+    if (art)
+    {
+        // reG2-3D (turn 1015): the loading picture fills the frame at any shape: scaled in its own proportions until it
+        // covers the frame. A wide screen cuts its foot off (the GTA2 logo is in its top), a tall one its two sides evenly.
+        const Art& picture = sArts[sArt];
+        const f32 frameW = right - left;
+        const f32 scale = fmaxf(frameW / static_cast<f32>(picture.mW), bottom / static_cast<f32>(picture.mH));
+        const f32 cutU = (1.0f - frameW / (static_cast<f32>(picture.mW) * scale)) * 0.5f;
+        const f32 u0 = cutU, u1 = 1.0f - cutU, v0 = 0.0f, v1 = bottom / (static_cast<f32>(picture.mH) * scale);
+        const f32 xyuv[24] = {left, 0, u0, v0, right, 0, u1, v0, right, bottom, u1, v1,
+                              left, 0, u0, v0, right, bottom, u1, v1, left, bottom, u0, v1};
+        const u32 white = 0xFFFFFFFFu;
+        const u32 colours[6] = {white, white, white, white, white, white};
+        port_DrawPictureVersioned(picture.mSlot, picture.mW, picture.mH, picture.mPixels.data(), 1, xyuv, colours, 6, false);
+    }
+    else if (!sTile.mPixels.empty())
+    {
+        // The area's photo as on the menu's pages: its tile at the left edge, faded into the black, the art's red
+        // bar in its top covered, the logo across its edge.
+        const f32 width = static_cast<f32>(kTileW) * u;
+        const f32 v = static_cast<f32>(kTileW) / static_cast<f32>(sTile.mW);
+        const f32 xyuv[24] = {left, 0, 0, 0, left + width, 0, v, 0, left + width, bottom, v, 1,
+                              left, 0, 0, 0, left + width, bottom, v, 1, left, bottom, 0, 1};
+        const u32 white = 0xFFFFFFFFu;
+        const u32 colours[6] = {white, white, white, white, white, white};
+        port_DrawPictureVersioned(kFirstSlot, sTile.mW, sTile.mH, sTile.mPixels.data(), sTileVersion, xyuv, colours, 6, false);
+        Across(left + width - 56.0f * u, 0, left + width, bottom, clear, black);
+        Rect(left, 0, right, 48.0f * u, black);
+        if (!sBadge.empty())
+        {
+            Textured(kFirstSlot + 1, kPadW, kPadH, sBadge.data(), sTileVersion, left + kPadLeft * u, kPadTop * u, left + kPadRight * u,
+                     kPadBottom * u);
+        }
+    }
+    // The foot: a shade under the line, the line's track across the frame's margins, its red fill.
+    if (art)
+    {
+        const f32 shadeCorners[8] = {left, bottom - 110.0f * u, right, bottom - 110.0f * u, right, bottom, left, bottom};
+        const u32 shade = Rgba(0, 0, 0, 200);
+        const u32 shadeColours[4] = {clear, clear, shade, shade};
+        Quad(shadeCorners, shadeColours);
+    }
+    // Beside the area's photo the line is the menu column's (the photo's foot has the DMA logo), with the column's
+    // red rule under the logo as on the start page.
+    const f32 barLeft = left + (art ? 24.0f : 300.0f) * u;
+    const f32 barRight = right - 24.0f * u;
+    const f32 barTop = bottom - (art ? 34.0f : 42.0f) * u;
+    if (!art)
+    {
+        const f32 ruleTop = 156.0f * u;
+        Rect(barLeft, ruleTop, barRight, ruleTop + 1.5f * u, Rgba(0x7A, 0x1A, 0x1A, 255));
+        Rect(barLeft, ruleTop, barLeft + 120.0f * u, ruleTop + 1.5f * u, Rgba(0xB7, 0x23, 0x23, 255));
+    }
+    const f32 barBottom = barTop + 4.0f * u;
+    Rect(barLeft, barTop, barRight, barBottom, Rgba(255, 255, 255, 36));
+    const f32 filled = fminf(fmaxf(fraction, 0.0f), 1.0f) * (barRight - barLeft);
+    if (filled > 0.5f)
+    {
+        // The menus' reds: the dark one at the line's start, the bright one at its head.
+        Across(barLeft, barTop, barLeft + filled, barBottom, Rgba(0x7A, 0x1A, 0x1A, 255), Rgba(0xD8, 0x2A, 0x2A, 255));
     }
 }
 
@@ -234,7 +438,7 @@ bool FrameSize(f32* pDrawingW, f32* pDrawingH)
 // A full frame of the loading screen, drawn and presented the way the frontend presents its own frames.
 void ShowFrame(f32 fraction)
 {
-    if (sArt < 0 || !LoadArt(sArt))
+    if (!Ready())
     {
         return;
     }
@@ -247,8 +451,15 @@ void ShowFrame(f32 fraction)
     port_SetFrontendRendering(true);
     pgbh_BeginScene();
     // reG2-3D: the picture fills the frame across the frontend's design (a boot straight after the frontend leaves it set).
-    port_FrontendStretch(true);
-    Compose(fraction, drawingW, drawingH);
+    port_FrontendStretch(!Modern());
+    if (Modern())
+    {
+        ComposeModern(fraction); // reG2-3D (turn 1014)
+    }
+    else
+    {
+        Compose(fraction, drawingW, drawingH);
+    }
     pgbh_EndScene();
     port_SetFrontendRendering(false);
     FreeSurface();
@@ -260,24 +471,29 @@ void ShowFrame(f32 fraction)
 bool DrawPage()
 {
     SelectArt();
-    if (sArt < 0)
-    {
-        return false;
-    }
     f32 drawingW;
     f32 drawingH;
-    if (!FrameSize(&drawingW, &drawingH) || !LoadArt(sArt))
+    if (!Ready() || !FrameSize(&drawingW, &drawingH))
     {
         return false;
     }
-    // reG2-3D: the frontend's page draws in the design's own pixels; the picture fills the whole frame instead.
-    port_FrontendStretch(true);
-    Compose(0.04f, drawingW, drawingH);
-    port_FrontendStretch(false);
+    if (Modern())
+    {
+        // reG2-3D (turn 1014): MENU STYLE NEW's page, in the design's own pixels over the whole frame
+        port_FrontendStretch(false);
+        ComposeModern(0.04f);
+    }
+    else
+    {
+        // reG2-3D: the frontend's page draws in the design's own pixels; the picture fills the whole frame instead.
+        port_FrontendStretch(true);
+        Compose(0.04f, drawingW, drawingH);
+        port_FrontendStretch(false);
+    }
     if (!sPageLogged)
     {
         sPageLogged = true;
-        SDL_Log("Loading: frontend page, art Load0%d", sArt);
+        SDL_Log("Loading: frontend page, art %d", sArt);
     }
     return true;
 }
@@ -298,7 +514,7 @@ void Begin()
         port_HoldAudio(true);
     }
     SelectArt();
-    if (sArt < 0)
+    if (!Ready())
     {
         return;
     }

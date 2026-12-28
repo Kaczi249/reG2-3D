@@ -236,10 +236,10 @@ TWO_HAND_REST = ((0.000, 0.140, 0.120, 0.320, 0.000, 0.000), (0.000, 0.000, 0.00
 # Turn 803: per weapon type (weapon_type 0..10): {restSwing, runFold, aimSway, runLift} — how the weapon arm swings
 # with the step at rest, how far a run tucks it up, the vertical give of the aimed gun and how far the run lifts the
 # carried gun's muzzle off the road (models3d_draw.cpp kWeaponMotion; turn 979 added runLift).
-WEAPON_MOTION = ((0.45, 0.30, 0.030, 0.36), (0.34, 0.36, 0.026, 0.44), (0.16, 0.22, 0.016, 0.30),
-                 (0.45, 0.30, 0.030, 0.36), (0.55, 0.20, 0.030, 0.16), (0.55, 0.20, 0.030, 0.16),
-                 (0.24, 0.28, 0.020, 0.42), (0.55, 0.30, 0.030, 0.22), (0.22, 0.26, 0.018, 0.44),
-                 (0.30, 0.32, 0.024, 0.42), (0.42, 0.30, 0.030, 0.36))
+WEAPON_MOTION = ((0.45, 0.75, 0.030, 0.30), (0.34, 0.36, 0.026, 0.44), (0.16, 0.22, 0.016, 0.30),
+                 (0.45, 0.75, 0.030, 0.30), (0.55, 0.20, 0.030, 0.16), (0.55, 0.20, 0.030, 0.16),
+                 (0.24, 0.28, 0.020, 0.42), (0.55, 0.70, 0.030, 0.30), (0.22, 0.26, 0.018, 0.44),
+                 (0.30, 0.32, 0.024, 0.42), (0.42, 0.75, 0.030, 0.30))
 
 # The cigarette drag (models3d_draw.cpp JointPose, the smoke branches): the right arm's pose with the cigarette at
 # the lips — {twist, roll, lean, elbow, wrist, wrist_yaw}, the same layout as the two-hand hold — solved so the tip
@@ -345,6 +345,46 @@ def pelvis_height(phase, amp, run, stance):
     return reach - (THIGH_LEN + SHIN_LEN + ANKLE_H) + air
 
 
+def free_arm(leg, amp, run, idle, left):
+    """(swing, out, twist, elbow, wrist) of an arm with nothing to hold, over the stride. A walking arm is a pendulum:
+    the forearm follows the upper arm and the hand follows the forearm, each a little later than the joint above it. A
+    running arm is carried bent and driven back rather than forward, the fist crossing in front of the chest. The two
+    arms never swing quite the same twice (`idle` is the clock)."""
+    arm = leg + math.pi - 0.16
+    s = -skew_stride(leg - 0.16)
+    size = amp * (1.0 + 0.10 * math.sin(idle * 0.73 + (0.0 if left else 2.1)))
+    forward = 0.5 + 0.5 * math.sin(arm - 0.45)
+    swing = size * ((0.05 + 0.40 * s) * (1.0 - run) + (-0.12 + 0.85 * s) * run)
+    out = 0.047 + amp * (0.040 + 0.045 * run) - size * (0.030 + 0.050 * run) * math.sin(arm - 0.30)
+    twist = amp * (0.10 + 0.22 * forward) * (1.0 - run) + (0.16 + 0.20 * forward) * run * amp
+    elbow = 0.16 + size * ((0.06 + 0.44 * forward) * (1.0 - run) + (0.95 + 0.60 * forward) * run)
+    wrist = size * (0.05 - (0.16 - 0.04 * run) * math.cos(arm - 0.55))
+    return swing, out, twist, elbow, wrist
+
+
+def torso_wave(phase, amp, run, loose):
+    """How far the trunk's own motion over a stride goes past the squared-up body of an aimed gun (`loose` 0): the
+    extra twist (yaw) of Pelvis, Spine, Spine2, Spine3, Chest, Neck2, Neck, Head, each a little later than the one under
+    it, and the nod (lean) of the same joints at each foot strike, which the neck and the head take back; and their roll, the
+    hips dropping towards the leg in the air and the shoulders the other way."""
+    k = amp * loose
+    yaw = [k * (w + (r - w) * run) * -skew_stride(phase - lag) for w, r, lag in TORSO_TWIST]
+    nod = [k * (w + (r - w) * run) * math.cos(2.0 * (phase - 0.5 * math.pi) - lag) for w, r, lag in TORSO_NOD]
+    roll = [k * (w + (r - w) * run) * math.cos(phase - lag) for w, r, lag in TORSO_ROLL]
+    return yaw, nod, roll
+
+
+# {walk, run, lag} of torso_wave, joint by joint from the pelvis up (models3d_draw.cpp kTorsoTwist, kTorsoNod).
+TORSO_TWIST = ((0.03, 0.08, 0.0), (-0.02, -0.05, 0.10), (-0.02, -0.05, 0.20), (-0.02, -0.05, 0.30),
+               (-0.05, -0.08, 0.40), (0.02, 0.04, 0.45), (0.03, 0.06, 0.50), (0.03, 0.07, 0.55))
+TORSO_NOD = ((0.0, 0.0, 0.0), (-0.006, -0.014, 0.6), (-0.006, -0.014, 0.8), (-0.006, -0.014, 1.0),
+             (-0.008, -0.020, 1.2), (0.006, 0.014, 1.5), (0.008, 0.020, 1.7), (0.012, 0.026, 2.0))
+TORSO_ROLL = ((-0.025, -0.020, 0.0), (0.018, 0.012, 0.15), (0.014, 0.010, 0.30), (0.014, 0.010, 0.45),
+              (0.022, 0.012, 0.60), (-0.010, -0.006, 0.60), (-0.016, -0.010, 0.65), (-0.020, -0.012, 0.70))
+# The leg from the hip to the sole, over which the hips' drift to the side is taken out again.
+LEG_LEN = THIGH_LEN + SHIN_LEN + ANKLE_H
+
+
 def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0, recoil=0.0, smoke=0.0, idle=0.0,
                 rest=0.0, look=0.0, weapon_type=0):
     """One joint's pose for the body outside a fight (or inside one: `punch` >= 0). models3d_draw.cpp JointPose(),
@@ -388,13 +428,27 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     # Turn 790: the rest hold of a carried gun, and the aim stance — the feet apart, the left forward and the right
     # back, the knees softened, fading out with the stride as a running body has no time to plant them.
     rest = max(0.0, min(1.0, rest))
+    # The trunk moves freely, less with a gun carried and not at all with one on a target.
+    loose = (1.0 - gun_aim) * (1.0 - 0.5 * armed)
+    wave_yaw, wave_nod, wave_roll = torso_wave(phase, amp, run, loose)
+    # The hips over the stride. The leg takes their turn, roll and drift back out (Hip), so a foot on the road stays
+    # where it was put.
+    hip_yaw = 0.10 * amp * skew_stride(phase + math.pi) + wave_yaw[0]
+    hip_roll = -0.055 * amp * math.cos(phase) + wave_roll[0]
+    hip_shift = -0.0042 * amp * math.cos(phase)
+    free_swing, free_out, free_twist, free_elbow, free_wrist = free_arm(leg, amp, run, idle, left)
     # Turn 800: the head's look (a world yaw) goes to the joints negated: a positive joint yaw turns the face to the
     # body's right, while a positive world yaw goes to the body's left.
     look_yaw = -max(-1.2, min(1.2, look))
     # Turn 803: the weapon's own walk and run character, the rest hold of the carried gun, the swing of a step, and
     # the give of an aimed gun.
     rest_swing, run_fold, aim_sway, run_lift = WEAPON_MOTION[max(0, min(10, int(weapon_type)))]
-    rest_hold = rest * (1.0 - attack)
+    # A long gun is not run with in one hand: as the walk turns into a run it comes up across the body in both hands
+    # (`port`, the carry hold lowered by the shoulders), and goes back down to the thigh as he slows.
+    port = (1.0 - attack) * smoothstep01(0.30, 0.85, run * amp) if (two_handed > 0.5 and not pistol) else 0.0
+    rest_hold = rest * (1.0 - attack) * (1.0 - port)
+    # A gun in one hand runs as an arm does: the swing of the step grows to nearly a free arm's.
+    rest_swing += (min(0.90, 2.0 * rest_swing) - rest_swing) * run
 
     def two_hand(arm, k):
         return carry_row[arm][k] + (aim_row[arm][k] - carry_row[arm][k]) * attack + \
@@ -430,6 +484,9 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         finger_open = -1.0
     elif smoke > 0.01 and not left:
         finger_open = 0.55 * (1.0 - smoke) + 0.16 * smoke
+    else:
+        # The hand closes loosely in a run.
+        finger_open = 0.55 - 0.33 * run * amp + 0.08 * amp * math.sin(leg + math.pi - 0.9)
     finger_open = -1.0 if finger_open < -1.0 else (1.0 if finger_open > 1.0 else finger_open)
     # A standing body is not a statue: it breathes, its weight drifts from foot to foot and it looks about. `still`
     # is how much of that shows (nothing while the legs are carrying him somewhere), and `idle` is the clock.
@@ -439,9 +496,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     sway = math.sin(idle * 0.85)
     look = math.sin(idle * 0.31 + 0.7)
     if "Hip" in name:
-        return twist_roll_lean(0.0,
-                               (-0.055 * amp - 0.03 * run + 0.100 * stance) if left
-                               else (0.055 * amp + 0.03 * run - 0.100 * stance), swing * 0.70)
+        splay = -0.030 * amp - 0.025 * run + 0.100 * stance
+        return twist_roll_lean(-hip_yaw, (splay if left else -splay) - hip_roll - hip_shift / LEG_LEN, swing * 0.70)
     if "Thigh" in name:
         return twist_roll_lean(0.0, (-0.035 * amp + 0.050 * stance) if left else (0.035 * amp - 0.050 * stance),
                                swing * 0.30)
@@ -462,19 +518,17 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             if two_handed > 0.5:
                 arm = 1 if left else 0
                 if left and rest_hold > 0.001:
-                    free_swing = arm_swing / max(1.0 - 0.80 * armed, 1e-6) * \
-                        (1.0 - (0.45 - 0.25 * rest) * armed)
-                    free_roll = away * (1.0 - 0.6 * attack)
-                    free_lean = free_swing * (1.0 - 0.7 * attack) + 0.10 * attack
+                    # The shoulders have taken the chest's lean out for the gun's sake: the free arm gives it back.
+                    free_roll = free_out * (1.0 - 0.6 * attack)
+                    free_lean = (free_swing - 0.09 * amp - 0.31 * run) * (1.0 - 0.7 * attack) + 0.10 * attack
                     hold = 1.0 - rest_hold
-                    return arm_pose(two_hand(1, 0) * hold, free_roll + (two_hand(1, 1) - free_roll) * hold,
+                    return arm_pose(free_twist * rest_hold + two_hand(1, 0) * hold, free_roll + (two_hand(1, 1) - free_roll) * hold,
                                     free_lean + (two_hand(1, 2) - free_lean) * hold)
                 return arm_pose(two_hand(arm, 0), two_hand(arm, 1),
-                                two_hand(arm, 2) + (0.0 if left else rest_step + aim_give))
+                                two_hand(arm, 2) + (0.0 if left else rest_step + aim_give - 0.30 * rest_hold * run))
             if left and paired < 0.5:
-                free_swing = arm_swing / max(1.0 - 0.80 * armed, 1e-6) *                     (1.0 - (0.45 - 0.25 * rest) * armed)
-                return twist_roll_lean(0.0, away * (1.0 - 0.6 * attack),
-                                       free_swing * (1.0 - 0.7 * attack) + 0.10 * attack)
+                return arm_pose(free_twist * (1.0 - attack), free_out * (1.0 - 0.6 * attack),
+                                (free_swing - 0.09 * amp - 0.31 * run) * (1.0 - 0.7 * attack) + 0.10 * attack)
             # Waiting in a ready carry the pistol hangs lower and gives with the steps; raised to the aim it is
             # steady — the stride's bob came through the arm and pointed the barrel 10 degrees up every step. With
             # a pistol in each hand the left arm takes the same pose with its roll negated (the left arm's axis
@@ -490,7 +544,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             if left:
                 if punch >= 0.0:
                     return twist_roll_lean(0.0, -0.20, 0.40 + 0.55 * p_ext)
-                return twist_roll_lean(0.0, away, arm_swing)
+                return arm_pose(free_twist, free_out, free_swing)
             bob = 0.04 * amp * math.sin(leg + math.pi)
             if punch >= 0.0:
                 return twist_roll_lean(0.0, 0.18, 0.25 + 1.20 * p_ext + 0.45 * p_wind)
@@ -499,7 +553,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             if left:
                 return twist_roll_lean(0.0, -0.28 - 0.10 * p_ext, 0.50 + 0.15 * p_ext)
             return twist_roll_lean(0.0, 0.10 + 0.12 * p_ext, 0.20 + 1.15 * p_ext)
-        return twist_roll_lean(0.0, (away if left else -away) + 0.020 * still * breathe, arm_swing + 0.012 * still * breathe)
+        return arm_pose(free_twist if left else -free_twist, (free_out if left else -free_out) + 0.020 * still * breathe,
+                        free_swing + 0.012 * still * breathe)
     if "Shoulder" in name:
         if punch >= 0.0 and not left:
             return twist_roll_lean(0.0, 0.0, 0.05 + 0.28 * p_ext)
@@ -509,31 +564,33 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             # sights come up: a steady aim, a loose carry. Turn 979: the carry's sway grows with the run (both
             # shoulder joints turn together, so the two hands stay on the gun) — the carried gun gave nothing with
             # the steps and read as frozen on a running body.
-            return twist_roll_lean(0.0, 0.0, 0.09 * amp + 0.25 * run + 0.11 * attack +
-                                   (0.03 * amp + 0.055 * run * amp) * math.sin(leg + math.pi) *
+            return twist_roll_lean(0.0, 0.0, 0.09 * amp + 0.31 * run + 0.11 * attack - 0.40 * port +
+                                   (0.03 * amp + 0.055 * run * amp + 0.05 * port) * math.sin(leg + math.pi) *
                                    (1.0 - 0.6 * gun_aim))
-        roll = arm_swing * 0.15
-        return twist_roll_lean(0.0, roll if left else -roll, 0.06 * amp * max(0.0, arm_stride) + 0.012 * still * breathe)
+        # The shoulder goes with its arm and gives at each foot strike.
+        roll = free_swing * 0.12 - (0.020 + 0.025 * run) * amp * math.cos(2.0 * (phase - 0.5 * math.pi) - 0.9)
+        return twist_roll_lean(0.0, roll if left else -roll,
+                               (0.09 + 0.05 * run) * amp * arm_stride + 0.012 * still * breathe)
     if "ForeArm" in name:
         if weapon > 0.0 and throwable < 0.5:
             if two_handed > 0.5:
                 arm = 1 if left else 0
                 fold = two_hand(arm, 3) + 0.10 * rc * (0.0 if left else 1.0)
                 if left and rest_hold > 0.001:
-                    free_fold = 0.16 + 0.20 * amp + elbow + 0.80 * run + 0.10 * attack
+                    free_fold = free_elbow + 0.10 * attack
                     fold = free_fold + (fold - free_fold) * (1.0 - rest_hold)
                 elif not left:
                     fold += rest_tuck + rest_bob
                 return rot_x(fold)
             if left and paired < 0.5:
-                return rot_x(0.16 + 0.20 * amp + elbow + 0.80 * run + 0.10 * attack)
+                return rot_x(free_elbow * (1.0 - attack) + (0.30 + 0.80 * run) * attack)
             return rot_x(0.62 - 0.30 * rest_hold + 0.45 * attack + 0.22 * rc +
                          0.10 * amp * (1.0 - attack) + 0.015 * still * breathe * rest_hold + rest_tuck + rest_bob)
         if throwable > 0.5:
             if left:
                 if punch >= 0.0:
                     return rot_x(0.70 + 0.15 * p_ext)
-                return rot_x(0.16 + 0.20 * amp + elbow + 0.80 * run)
+                return rot_x(free_elbow)
             if punch >= 0.0:
                 return rot_x(0.15 + 1.45 * p_wind)
             return rot_x(0.95 + 0.15 * attack + rest * (1.0 - attack) * run_fold * run)
@@ -543,7 +600,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             return rot_x(0.15 + 1.15 * (1.0 - p_ext))
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return rot_x((0.16 + 0.20 * amp + elbow) * (1.0 - smoke) + SMOKE_POSE[3] * smoke)
-        return rot_x(0.16 + 0.20 * amp + elbow + 0.80 * run + 0.03 * still * breathe)
+        return rot_x(free_elbow + 0.03 * still * breathe)
     if name.startswith(FINGER_NAMES):
         return finger_pose(name, finger_open, left)
     if "Hand" in name:
@@ -562,8 +619,13 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             # Turn 979: the wrist takes back the elbow's tuck less the run's muzzle lift (rest_lift) and half the
             # step's bob (rest_bob), so the carried gun points forward-down instead of at the road and rides the
             # step. Turn 985: and the step's swing of the whole arm (rest_step), which swept the lowered muzzle.
+            if left:
+                hold = 1.0 - rest_hold
+                return twist_roll_lean(0.0, two_hand(1, 5) * hold, two_hand(1, 4) * hold + free_wrist * rest_hold)
             return twist_roll_lean(0.0, two_hand(arm, 5),
-                                   two_hand(arm, 4) - (0.0 if left else rest_tuck + 0.5 * rest_bob - rest_lift + rest_step))
+                                   two_hand(arm, 4) - (rest_tuck + 0.5 * rest_bob - rest_lift + rest_step))
+        if weapon <= 0.0 or (left and paired < 0.5):
+            return rot_x(free_wrist * (1.0 - gun_aim))
         # The wrist follows the forearm with a lag so the hand does not look welded on; holding a sight on a target
         # the wrist is what steadies the gun, so the lag goes out as the aim comes up. Turn 803: at rest the wrist
         # also takes back the elbow's tuck; turn 979 adds the run's muzzle lift and the step's bob; turn 985 the
@@ -571,37 +633,37 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         return rot_x(0.10 * amp * max(0.0, math.sin(leg + math.pi + 0.2)) * (1.0 - gun_aim) - rest_tuck -
                      0.5 * rest_bob + rest_lift - rest_line)
     if "Pelvis" in name:
-        yaw = 0.10 * amp * stride
+        yaw = hip_yaw
         if punch >= 0.0 and throwable < 0.5:
             yaw -= 0.10 * p_ext
         # The hip drops on the side of the leg that is off the ground (it is mid-swing at phase 0 for the left leg),
         # and the whole body drifts over the foot that is carrying it.
-        m = twist_roll_lean(yaw, -0.055 * amp * math.cos(phase) + 0.014 * still * sway,
-                            -0.04 * run + 0.015 * rc)
+        m = twist_roll_lean(yaw, hip_roll + 0.014 * still * sway,
+                            -0.10 * run + 0.015 * rc + wave_nod[0])
         m[1, 3] += pelvis_height(phase, amp, run, stance)
-        m[0, 3] += -0.0042 * amp * math.cos(phase) + 0.0016 * still * sway
+        m[0, 3] += hip_shift + 0.0016 * still * sway
         return m
     if "Spine3" in name:
-        yaw = -0.04 * amp * stride
+        yaw = -0.04 * amp * stride + wave_yaw[3]
         if punch >= 0.0:
             yaw += (0.06 * p_wind - 0.05 * (1.0 - p_wind)) if throwable > 0.5 else -0.05 * p_ext
-        return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + 0.006 * still * sway,
-                               -(0.02 * amp + 0.04 * run) + 0.004 * still * breathe)
+        return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + wave_roll[3] + 0.006 * still * sway,
+                               -(0.02 * amp + 0.04 * run) + wave_nod[3] + 0.004 * still * breathe)
     if "Spine2" in name:
-        yaw = -0.04 * amp * stride
+        yaw = -0.04 * amp * stride + wave_yaw[2]
         if punch >= 0.0:
             yaw += (0.05 * p_wind - 0.04 * (1.0 - p_wind)) if throwable > 0.5 else -0.05 * p_ext
-        return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + 0.008 * still * sway,
-                               -(0.02 * amp + 0.03 * run) + 0.02 * rc + 0.005 * still * breathe)
+        return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + wave_roll[2] + 0.008 * still * sway,
+                               -(0.02 * amp + 0.03 * run) + wave_nod[2] + 0.02 * rc + 0.005 * still * breathe)
     if "Spine" in name:
-        yaw = -0.05 * amp * stride
+        yaw = -0.05 * amp * stride + wave_yaw[1]
         if punch >= 0.0:
             yaw += (0.12 * p_wind - 0.10 * (1.0 - p_wind)) if throwable > 0.5 else -0.10 * p_ext
-        return twist_roll_lean(yaw, 0.07 * amp * math.cos(phase) + 0.008 * still * sway,
-                               -0.03 * run + 0.02 * rc + 0.006 * still * breathe)
+        return twist_roll_lean(yaw, 0.07 * amp * math.cos(phase) + wave_roll[1] + 0.008 * still * sway,
+                               -0.03 * run + wave_nod[1] + 0.02 * rc + 0.006 * still * breathe)
     if "Chest" in name:
-        yaw = -0.10 * amp * stride * (1.0 - 0.6 * armed)
-        lean = -(0.05 * amp + 0.11 * run + 0.05 * attack)
+        yaw = -0.10 * amp * stride * (1.0 - 0.6 * armed) + wave_yaw[4]
+        lean = -(0.05 * amp + 0.11 * run + 0.05 * attack) + wave_nod[4]
         if weapon > 0.0 and throwable < 0.5:
             lean -= 0.06 * attack
             yaw += 0.06 * two_handed * attack
@@ -616,28 +678,28 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         # three spine joints have put on it at this stride (hips 0.10 - spines 0.13 = -0.03, and the chest's own
         # -0.10 * (1 - 0.6) = -0.04), so the gun riding on it keeps its line instead of sweeping ±5° with every step.
         yaw += gun_aim * 0.07 * amp * stride
-        roll = -0.12 * amp * math.cos(phase) + 0.006 * still * sway + gun_aim * 0.025 * amp * math.cos(phase)
+        roll = -0.12 * amp * math.cos(phase) + wave_roll[4] + 0.006 * still * sway + gun_aim * 0.025 * amp * math.cos(phase)
         return twist_roll_lean(yaw, roll, lean - 0.014 * still * breathe)
     if "Neck2" in name:
-        yaw = 0.025 * amp * stride
+        yaw = 0.025 * amp * stride + wave_yaw[5]
         if punch >= 0.0:
             yaw += (-0.05 * p_wind + 0.05 * p_ext) if throwable > 0.5 else 0.05 * p_ext
-        return twist_roll_lean(yaw + 0.030 * still * look + 0.20 * look_yaw, 0.015 * amp * math.cos(phase),
-                               0.015 * amp + 0.004 * still * breathe + 0.05 * run + 0.02 * attack)
+        return twist_roll_lean(yaw + 0.030 * still * look + 0.20 * look_yaw, 0.015 * amp * math.cos(phase) + wave_roll[5],
+                               0.015 * amp + 0.004 * still * breathe + 0.05 * run + 0.02 * attack + wave_nod[5])
     if "Neck" in name:
-        yaw = 0.04 * amp * stride
+        yaw = 0.04 * amp * stride + wave_yaw[6]
         if punch >= 0.0:
             yaw += (-0.12 * p_wind + 0.12 * p_ext) if throwable > 0.5 else 0.12 * p_ext
-        return twist_roll_lean(yaw + 0.045 * still * look + 0.30 * look_yaw, 0.03 * amp * math.cos(phase),
-                               0.03 * amp - 0.006 * still * breathe + 0.10 * run + 0.03 * attack)
+        return twist_roll_lean(yaw + 0.045 * still * look + 0.30 * look_yaw, 0.03 * amp * math.cos(phase) + wave_roll[6],
+                               0.03 * amp - 0.006 * still * breathe + 0.10 * run + 0.03 * attack + wave_nod[6])
     if "Head" in name:
-        yaw = 0.05 * amp * stride
+        yaw = 0.05 * amp * stride + wave_yaw[7]
         if punch >= 0.0:
             yaw += (-0.10 * p_wind + 0.10 * p_ext) if throwable > 0.5 else 0.10 * p_ext
         return twist_roll_lean(yaw + 0.050 * still * look + 0.50 * look_yaw,
-                               0.05 * amp * math.cos(phase) + 0.018 * still * sway,
+                               0.05 * amp * math.cos(phase) + wave_roll[7] + 0.018 * still * sway,
                                0.02 * amp * (1.0 - math.cos(2.0 * phase)) - 0.12 * smoke - 0.012 * still * breathe
-                               + 0.07 * run + 0.01 * attack)
+                               + 0.07 * run + 0.01 * attack + wave_nod[7])
     return np.eye(4)
 
 
@@ -918,6 +980,12 @@ if __name__ == '__main__':
                                                          0.0, None, 1.0, 0.0, wt)) for p in phases] + \
                 [("still", lambda n: joint_anim(n, 0.0, 0.0, 0.0, cls, 0.0, -1.0, 0.0, 0.0, 0.0, None, 1.0, 0.0, wt)),
                  ("aim", lambda n: joint_anim(n, 0.0, 0.0, 0.0, cls, 1.0, -1.0, 0.0, 0.0, 0.0, None, 1.0, 0.0, wt))]
+    elif what in ("runrest1", "runrest2"):
+        # The player running with his gun down (rest hold): what a run with a weapon looks like in the game.
+        cls = 1.0 if what == "runrest1" else 2.0
+        wt = max(0, args.weapon_model) if args.weapon_model >= 0 else (0 if what == "runrest1" else 1)
+        poses = [("p %.2f" % p, lambda n, p=p: joint_anim(n, p * 2.0 * math.pi, 1.0, 1.0, cls, 0.0, -1.0, 0.0, 0.0,
+                                                         0.0, None, 1.0, 0.0, wt)) for p in phases]
     elif what == "smoke":
         poses = [("s %.2f" % s, lambda n, s=s: joint_anim(n, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, s)) for s in
                  (0.0, 0.25, 0.5, 0.75, 1.0)]

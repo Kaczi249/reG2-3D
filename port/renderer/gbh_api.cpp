@@ -2339,7 +2339,8 @@ namespace
 // slot 5 its blast cloud billow (port/src/blastextras.cpp).
 // reG2-3D (turn 619): 6 the port's own particle modules (fire_smoke, blastextras, gun_fx) plus the 12 shared effect
 // textures of PortParticles (particles.cpp: slots 6..17, models3d_draw.cpp MakeEffectPixels).
-const s32 kNumParticleTextures = 6 + 12;
+// reG2-3D (turn 1021): 36 of them now (PortParticles::kNumSlots).
+const s32 kNumParticleTextures = 6 + 36;
 RTexture* gParticleTextures[kNumParticleTextures];
 u32 gParticleVersions[kNumParticleTextures];
 // reG2-3D (turn 637): the same textures again with the alpha already in the colour, for the additive draw — its

@@ -144,18 +144,20 @@ class Hull(object):
         ws = hood * 0 + st["cowl_h"] * H + (st["head_h"] - st["cowl_h"]) * H * (t + st["ws_bulge"] * t * (1 - t))
         rs = st["boot_h"] * H + (st["rear_h"] - st["boot_h"]) * H * ((1 - s) + st["rs_bulge"] * s * (1 - s))
         C = np.where(z < zc, hood, np.where(z < zh, ws, np.where(z < zr, roof, np.where(z < zt, rs, boot))))
-        rnd = st["roof_round"]
-        sig = np.maximum(rnd * np.exp(-((z - zh) / (1.6 * rnd)) ** 2), st["rear_round"] * np.exp(-((z - zr) / (1.6 * st["rear_round"])) ** 2))
-        soft = st["base_round"]
-        if soft > 0:
-            sig = np.maximum(sig, soft * np.exp(-((z - zt) / (1.6 * soft)) ** 2))
-        C = gauss(C, sig / dz)
+        # The three corners of the side elevation are rounded one by one, each with its own radius: the curve is
+        # exchanged for its smoothed self round the corner and nowhere else. (One pass with a radius that varied
+        # along the car left a kink where the radius ran out.)
+        for z0, r in ((zh, st["roof_round"]), (zr, st["rear_round"]), (zt, st["base_round"])):
+            if r > 0:
+                w = 1 - smoothstep(2.2 * r, 3.6 * r, np.abs(z - z0))
+                C = C + w * (gauss(C, r / dz) - C)
         if st["canvas"]:        # cloth hangs a little between its hoops
             u = np.clip((z - zh) / (zr - zh), 0, 1) * st["canvas"]
             self.sag = np.sin(np.pi * (u % 1.0)) ** 2 * (u > 0) * (u < st["canvas"])
             C = C - .0050 * self.sag
         self.C = Curve(z, C)
         up = np.clip((z - zc) / max(zh - zc, 1e-4), 0, 1) * np.clip((zt - z) / max(zt - zr, 1e-4), 0, 1)
+        up = gauss(up, .018 / dz)        # (its two corners were two kinks in the roof rail)
         self.up = Curve(z, up)
         crown = np.where(z < 0.5 * (zc + zr), st["hood_crown"] + (st["roof_crown"] - st["hood_crown"]) * up,
                          st["boot_crown"] + (st["roof_crown"] - st["boot_crown"]) * up) * H
@@ -197,8 +199,16 @@ class Hull(object):
         else:
             self.Wlow = self.W
         cw, rw = st["cab_w"], st["roof_w"]
-        G = knots([(a, st["hood_wn"]), (a + 0.04, st["hood_wn"]), (zc - 0.02, st["hood_wc"]), (zc + st["bow"] + 0.015, cw),
-                   (0.5 * (zc + zt), cw), (zt - st["rbow"] - 0.02, st["cab_wr"]), (zt + 0.05, st["boot_w"]), (b, st["boot_wt"])])
+        plan = st.get("plan")
+        if plan is not None:    # the cabin's foot as the sprite draws it, row by row (trace.py)
+            pz, proof, pcab = plan
+            g0, g1 = zc + st["bow"] + 0.015, zt - st["rbow"] - 0.02
+            mid = [(float(q), float(v)) for q, v in zip(pz[::3], pcab[::3]) if g0 + .012 < q < g1 - .012]
+            G = knots([(a, st["hood_wn"]), (a + 0.04, st["hood_wn"]), (zc - 0.02, st["hood_wc"]), (g0, float(pcab[0]))] + mid
+                      + [(g1, float(pcab[-1])), (zt + 0.05, min(st["boot_w"], float(pcab[-1]) * .95)), (b, min(st["boot_wt"], float(pcab[-1]) * .80))])
+        else:
+            G = knots([(a, st["hood_wn"]), (a + 0.04, st["hood_wn"]), (zc - 0.02, st["hood_wc"]), (zc + st["bow"] + 0.015, cw),
+                       (0.5 * (zc + zt), cw), (zt - st["rbow"] - 0.02, st["cab_wr"]), (zt + 0.05, st["boot_w"]), (b, st["boot_wt"])])
         if st["cone"]:          # the cabin runs out to a point at the foot of the rear screen, seen from above
             t = np.clip((z - st["cone"][0]) / (zt - st["cone"][0]), 0, 1)
             G = np.where(z > st["cone"][0], np.maximum(cw * (1 - t ** st["cone"][1]), st["cone"][2]), G)
@@ -210,8 +220,27 @@ class Hull(object):
         self.G = Curve(z, G)
         Rk = knots([(a, 0.0), (zc, 0.0), (zh, 1.0), (zr, 1.0), (zt, 0.0), (b, 0.0)])
         roofw = knots([(a, st["roof_wf"]), (zh, st["roof_wf"]), (zp, rw), (zr, st["roof_wr"]), (b, st["roof_wr"])])
+        if plan is not None:    # ... and the roof rail: one shallow arc through the traced rows
+            # The two ends of the lit patch are the rounded corners of the roof, which the bow of the screens draws:
+            # followed row by row they pinched the roof in front of both screens.
+            core = (pz > zh + .18 * (zr - zh)) & (pz < zr - .18 * (zr - zh))
+            if core.sum() >= 5:
+                k = np.polyfit(pz[core], proof[core], 2)
+                if k[0] > 0:
+                    k = np.concatenate([[0], np.polyfit(pz[core], proof[core], 1)])
+                arc = np.polyval(k, np.clip(z, zh, zr))
+                roofw = np.maximum(arc, .88 * arc.max())      # (the fitted arc falls away too fast at its two ends)
+        if st["roof_fill"]:      # a round cabin: the roof is nowhere narrower than its foot less this (upright pillars)
+            roofw = np.maximum(roofw, G - st["roof_fill"])
         inset = np.clip((np.maximum(E, B) - B) / (0.12 * H), 0, 1) * 0.006
         R = (G - inset) * (1 - Rk) + np.minimum(roofw, G - 0.004) * Rk
+        if plan is not None and not st["box"]:
+            # Behind a traced roof the rail runs from the roof's width to the cabin's foot: narrow at the head of the
+            # rear screen and wide again at its foot, a waist that showed as a notch under the rear window. It is
+            # exchanged for its smoothed self there, as the centre line's corners are.
+            r = max(.5 * (zt - zr), .02)
+            w = smoothstep(zr - 2.2 * r, zr - .8 * r, z) * (1 - smoothstep(zt + .8 * r, zt + 2.2 * r, z))
+            R = R + w * (np.minimum(gauss(R, 1.1 * r / dz), R + .02) - R)
         if st["canvas"]:
             R = R - .0022 * self.sag
         self.R = Curve(z, R)

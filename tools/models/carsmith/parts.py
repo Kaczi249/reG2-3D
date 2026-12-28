@@ -1,4 +1,4 @@
-"""The hardware: wheels, lamps, grilles, bumpers, mirrors, seats. Every part is seated by asking the hull where it is."""
+"""The hardware: wheels, lamps, grilles, bumpers, mirrors. Every part is seated by asking the hull where it is."""
 import numpy as np
 
 from core import Outline, circle, frame, lathe, rounded_box, rrect, smoothstep, sweep, unit
@@ -289,23 +289,3 @@ def side_line(m, hull, side, zs, ys, mat="car_chrome", w=.003, t=.0022, taper=Tr
 def exhaust(m, x, y, z, r=.006, n=1):
     lathe(m, "car_chrome", (x, y, z), (0, 0, 1), [(r, -.05), (r, 0), (r * .72, 0), (r * .70, -.012)], 10, crease=(1, 2))
     lathe(m, "car_trim", (x, y, z), (0, 0, 1), [(r * .72, -.010), (.0003, -.010)], 10)
-
-
-def seat(m, x, y, z, w, h, mat="car_trim", lean=.22):
-    c, s = np.cos(lean), np.sin(lean)
-    rounded_box(m, mat, (x, y + .012, z), (w, .026, w * 1.0), .009)
-    R = np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
-    rounded_box(m, mat, (x, y + .02 + h * .5, z + w * .52 + s * h * .4), (w * .96, h, .020), .009, R.T if False else np.array([[1, 0, 0], [0, c, 0 - s], [0, s, c]]))
-
-
-WHEEL_AXIS = unit(np.array([0, .45, .9]))      # of the steering column, towards the driver
-
-
-def steering(m, x, y, z, r=.028, mat="car_trim"):
-    ax = WHEEL_AXIS
-    u = np.array([1.0, 0, 0])
-    v = np.cross(ax, u)
-    a = np.linspace(0, 2 * np.pi, 14, endpoint=False)
-    sweep(m, mat, np.array([x, y, z]) + np.cos(a)[:, None] * u * r + np.sin(a)[:, None] * v * r, ax, circle(.0028, 4), closed=True)
-    sweep(m, mat, [np.array([x, y, z]) - u * r, np.array([x, y, z]) + u * r], ax, circle(.0025, 4))
-    sweep(m, mat, [np.array([x, y, z]), np.array([x, y, z]) - ax * .05], u, circle(.004, 5))

@@ -3,6 +3,7 @@
 // found for a sprite, so a missing addons folder is not an error.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -112,6 +113,10 @@ struct Model
     // light out to beyond this point so the nose/bumper never shades the light's own pool.
     float mFrontZ;
     float mBackZ;
+    // Where people sit in a car (extras `cockpit`, tools/models/carsmith/interior.py): the middle of every cushion's upper
+    // side, the driver's first, and the steering wheel's centre; the axes of mLampFront. Empty: no cabin to sit in.
+    std::vector<std::array<float, 3>> mSeats;
+    float mSteeringWheel[3];
 };
 
 // Loads one .glb. False leaves *pModel empty and its mError set.

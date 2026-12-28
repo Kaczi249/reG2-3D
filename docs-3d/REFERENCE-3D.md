@@ -5322,6 +5322,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTHAIR=<0..8>` | with `REG2_3D_TESTMODEL=<ped>`: which model hairstyle (0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap, 8 fringe) |
 | `REG2_3D_TESTBEARD=<0..4>` | with `REG2_3D_TESTMODEL=<ped>`: which beard (0 shaved, 1 moustache, 2 goatee, 3 full beard, 4 stubble) |
 | `REG2_3D_TESTFACE=<0..2>` | with `REG2_3D_TESTMODEL=<ped>`: which face shape (0 oval, 1 square jaw, 2 long narrow) |
+| `REG2_3D_DRIVERLOOK=<0\|1>` | turn 1019: a traffic driver thrown out keeps the outfit and head he had at the wheel (default **1**); `0` = the original's random outfit |
 | `REG2_3D_PLAYERHAIR=<0..8>` | player's hairstyle (default 3 = buzz cut, the reference sheet; pedestrians pick from 9 sprite-address daughters) |
 | `REG2_3D_PLAYERBEARD=<0..4>` | player's beard (default 4 = stubble; pedestrians: half without beard, the rest moustache/goatee/beard/stubble) |
 | `REG2_3D_PLAYERFACE=<0..2>` | player's face shape (default 1 = square jaw; 0 oval, 2 long narrow; pedestrians pick from three) |
@@ -6067,14 +6068,22 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   captured casters so a missing model shadow shows up in the dump.
 - **The shared particle layer (turn 619, open item 38).** `PortParticles` (`port/src/particles.{hpp,cpp}`) is the
   one description of an effect particle for both pictures: a `Quad` in world cells (centre, size, angle, RGBA tint,
-  one of the 12 shared procedural textures of `MakeEffectPixels`, additive / flat / no-depth flags). `Emit` sends it
+  one of the 36 shared procedural textures (`PortParticles::kNumSlots`, 12 until turn 1021), additive / flat / no-depth flags). `Emit` sends it
   to `PortModels3DDraw::AddEffect` while a 3D view draws (behind the back and the top-down 3D camera), and in the
   classic top-down view queues it for its layer (`Draw2DLayer`, called from `MapRenderer::Draw` per layer), where it
   is projected with `PortView::GroundToScreen` and drawn through `port_DrawParticles` with the *same* texture
-  (`PortModels3DDraw::EffectPixels` exports the pixels; `kNumParticleTextures` is 18, slots 6..17 this layer's).
+  (`PortModels3DDraw::EffectPixels` exports the pixels; `kNumParticleTextures` is 42, slots 6..41 this layer's).
   So a particle looks the same in both views instead of each view having its own copy of the numbers. First effect
   moved: `PortShotFlash` (a shot's muzzle flash, the network game's); `REG2_3D_PARTICLES=0` turns the classic
   top-down picture off, `REG2_3D_TESTPART=1` draws a test row of every texture in the current view.
+- **Fire and water as several quads (turn 1021).** `PortEffectLooks` (`port/src/effect_looks.{hpp,cpp}`) turns one moment
+  of an effect into a few quads of the shared layer, without state: the details come from a seed, so a particle looks the
+  same at the same age in every view. `EmitParticleLook` (`frame3d.cpp`) calls it for the game's fireballs (20..36, 56..72),
+  a fire's flames (147..163), the water jet (111..126) and the splash (132..145); `FlameJet` replaces the flamethrower's
+  sprites while FIRE EFFECTS is on; `fire_smoke.cpp` uses `Flames`, `blastextras.cpp` `BlastWave`. The textures are slots
+  12..35 of the layer (`FxSlot` in `particles.hpp`), made by `port/3D/effect_pixels.hpp`: an 8 frame fireball, an 8 frame
+  tongue of flame, 4 smoke billows, mist, drops, stream, crown; 128 px, 64 on Android. Laid-over quads are drawn farthest
+  first; over the budget the far ones go. The flashes (37..40, 96, 197..204) stay one quad.
 - **The game's own particle sprites on the same layer (turn 626).** The game's placeholder particle sprites — the
   explosion fireball (frames 20..36 / 56..72 / 147..163), the explosion flash (37..40), the single burst (96), the
   water cannon's jet (111..123) and splash (132), the muzzle flash (197..204) and the two cigarette-smoke sprites
@@ -7384,7 +7393,8 @@ view on and off in network games and replays:
 - **CAMERA DISTANCE** (`port_cam_distance`, slider 60–200 %, default 100): the length of the 3D view's boom in
   percent of its own (on foot and in a car) — `BuildCamera` multiplies `wanted` by `PortCameraExtras::BoomScale`;
   the wall/ramp/clearance handling runs on the lengthened boom. In a vehicle the on-foot boom is multiplied by
-  `sDistanceScale`: **2.2** in a car and **2.7** in a tank (turn 664; was 2.5 / 3.0 — the car sat a little too far
+  `sDistanceScale`: **2.7** in a tank, in any other vehicle by its length since turn 1017 (`kCarBoomGap`: a one-cell car 1.41
+  cells, a two-cell bus about 2.6). Before that **2.2** in every car (turn 664; was 2.5 / 3.0 — the car sat a little too far
   away in normal driving: the resting boom is 1.63 cells since turn 869 (0.74 × 2.2; 1.72 before), at top speed
   1.84 vs 2.15 with DISTANCE AT SPEED on). Which scale applies comes from `sInVehicle` (`pPed->get_car() != nullptr`,
   set in `PresentTpp`), so the shorter boom also tells `BuildCamera` this is a vehicle view — the on-foot pitch

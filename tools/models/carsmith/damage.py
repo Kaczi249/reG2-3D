@@ -26,6 +26,7 @@ BEND, SHADE = .0018, .13            # an edge is split where the fold leaves the
 EDGE, EDGE_PARTS = .032, .045       # cells: the longest edge a face may have where the metal folds: the body, the rest
 DROP, DROP_MAX, PUSH = .19, .075, .016      # share of the height and cells a full dent goes down, cells it goes in
 SKIP = ("car_tyre", "car_rim", "car_trim_cabin")       # what refine leaves as it is
+SKIN = ("car_trim_cabin_lining", "car_trim_cabin_roof")     # but for what lies right under the metal and would come through it
 _store = None
 
 
@@ -110,18 +111,19 @@ def _lift(y, top):
 def refine(mesh, car, size):
     """Halve the long edges where the metal folds, unless the fold is straight along them. An edge is judged by its own
     two ends and the map between them, so neighbours stay joined. What is judged is what the shader does with the map:
-    the depth times the lift of the height, and the tone only where it shows (paint, cloth and glass). The cabin is not
-    drawn while the doors are shut and bends with its own vertices."""
+    the depth times the lift of the height, and the tone only where it shows (paint, cloth and glass). The cabin
+    bends with its own vertices, its lining and its roof as finely as the metal over them."""
     m = maps(car)
     if m is None:
         return
     top = mesh.bounds()[1][1]
     drop = min(top * DROP, DROP_MAX) / 255.0
     for name, chunks in mesh.parts.items():
-        if any(k in name for k in SKIP):
+        skin = name.startswith(SKIN)
+        if not skin and any(k in name for k in SKIP):
             continue
         body = "paint" in name or "canvas" in name
-        edge = EDGE if body else EDGE_PARTS
+        edge = EDGE if body or skin else EDGE_PARTS
         shade = SHADE if body or "glass" in name else np.inf
         for c, (p, n, u) in enumerate(chunks):
             for _ in range(3):

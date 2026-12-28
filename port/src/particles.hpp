@@ -15,7 +15,22 @@ namespace PortParticles
 {
 // One particle, in world cells. mTexture is one of the shared effect textures (models3d_draw.cpp MakeEffectPixels,
 // 64x64 RGBA): 0 smoke puff, 1 fire blob, 2 spark, 3 water spray, 4 flash star, 5 spent casing, 6 soot mark,
-// 7 metal shard, 8 rain streak, 9 splash ring, 10 beam cone, 11 lamp glow.
+// 7 metal shard, 8 rain streak, 9 splash ring, 10 beam cone, 11 lamp glow. From kFireball up: fire, smoke and water in
+// frames (turn 1021, port/3D/effect_pixels.hpp), which port/src/effect_looks.cpp puts together into the effects.
+enum FxSlot
+{
+    kFireball = 12, // a ball of fire from white-hot to rags in soot, by age
+    kFireballFrames = 8,
+    kFlame = 20, // a tongue of flame standing on the quad's lower edge, by age
+    kFlameFrames = 8,
+    kBillow = 28, // a lump of smoke, four shapes
+    kBillowShapes = 4,
+    kMist = 32,   // fine spray
+    kDrops = 33,  // loose drops
+    kStream = 34, // a length of a jet, along the quad's x
+    kCrown = 35,  // water thrown up from the quad's lower edge
+    kNumSlots = 36,
+};
 struct Quad
 {
     f32 mX, mY, mZ;      // centre
@@ -26,7 +41,15 @@ struct Quad
     bool mAdditive;      // additive and unlit (fire, sparks, flashes)
     bool mFlat;          // lies in the map plane: a decal on the ground (a scorch, a splash ring)
     bool mNoDepth;       // drawn over the bodies (a flash at the shooter's own gun)
+    // Unlit like an additive quad, but laid over the picture by its alpha (the 3D views; the classic top-down view
+    // adds it): a ball of fire. Any number of them over one another stay the fire's own colour and hide what is
+    // behind, where added they summed to a flat white-pink wall in the half-float picture.
+    bool mGlow = false;
 };
+
+// The quad angle that lays its x along a direction in the map (z up), in the view being drawn. pShare: how much of the
+// direction's length that view sees (0 looking along it).
+f32 AngleAlong(f32 dx, f32 dy, f32 dz, f32* pShare);
 
 // A new frame's list: the previous frame's undrawn 2D quads are dropped (frame_loop.cpp BeginDraw).
 void BeginFrame();

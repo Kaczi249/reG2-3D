@@ -1787,3 +1787,180 @@ Verified on the phone by screenshots and the `REG2_3D_PROF` lines: main menu, to
 stick turning the view. Not checked: driving, a long session, other phones, whether the "glitches" the user first
 saw are gone (none appeared in these runs). Open: the 3D view still runs at 40–60 ms on this phone (draw calls of
 the car and prop models); the menu's touch d-pad covers the lowest menu row.
+
+
+## Turn 1014 — MENU STYLE NEW on every frontend screen: loading, credits, game complete, the autosave question
+
+- **Area:** frontend (`port/src/loading.cpp`, `frontend_page.cpp`, `menu_front.inl`, `menu.cpp`, `options_menu.cpp`,
+  `Source/Frontend.cpp`)
+- **Bug (Android): GET READY in place of the loading screen.** The loading picture was one of `Load00..03.tga`, the
+  PlayStation pictures; they are not part of the PC game, so a phone's game folder has none and the original's page
+  (the text GET READY over the menu's art) showed. With MENU STYLE NEW the loading page no longer needs them.
+- **Loading page** (`PortLoading::ComposeModern`): black over the whole frame, a picture in its own shape at the left
+  edge with its right edge faded, a thin red progress line at the foot. The picture is a `Load0x.tga` when there is
+  one (whole, not stretched any more), else the photo of the area being loaded (its row's photo on PLAY: `2_Level1..3`,
+  `2_Bonus1..3`) with the logo across its edge and the column's red rule. CLASSIC is unchanged (stretched picture, or
+  the original page without the pictures).
+- **Credits:** the art's two photos at the frame's edges, the logo in the middle, the text scrolling between them
+  under a shade (`PortFrontend::CreditsOverlay` in place of the art's mask).
+- **GAME COMPLETE / NICE TRY:** the art's band of photos with the logo across the top, the line in the title font,
+  MAIN MENU on the shell's bar (`FrontEnd`).
+- **The autosave question** (a new game that would replace the area's autosave): the shell's header, the question in
+  a panel, CONTINUE / CANCEL as rows of the column; the mouse finds the rows (`DrawFrontDialog`, `FrontDialogRowAt`).
+- **Test switch:** `REG2_3D_MENUPAGE=<n>` opens a frontend page from the start page (2 dead, 3 area complete,
+  4 game complete, 6 bonus area, 9 credits, 10 nice try, 11 player quit).
+- **Checked** (Linux, 16:9 window, screenshots of scripted runs): the loading page with the PlayStation pictures and
+  in a game folder without them, credits, both end pages, the autosave question with the keyboard, the three results
+  pages opened by the switch (they draw; their numbers are a leftover session's), CLASSIC's credits.
+- **Not checked:** on a phone (the build is made, the page there was not looked at), 4:3 and 21:9, the question with
+  the mouse, a start without the frontend (`skip_frontend`), Vulkan, Windows.
+- **Left as they are:** the first start's CHOOSE YOUR STYLE page (its own wide layout), the multiplayer results and
+  lobby (not reachable: the start page has no MULTIPLAYER), the parental-control password page.
+
+
+## Turn 1015 — MODERN LIGHTING off is fully classic; cars lit by the street they stand in
+
+- **Date:** 2026-12-28
+- **Area:** cars, renderer
+- **Files:** `port/3D/shader/models.frag.glsl`, `lighting.glsl`, `port/3D/vulkan3d/model_frame.glsl`, `port/3D/pass3d.cpp`,
+  `frame3d.cpp`, `models3d_draw.cpp/.hpp`, `vk_models.hpp`
+
+**Problem.** With MODERN LIGHTING off the lacquer, the chrome and the glass still mirrored the sky: only their sun glint
+looked at `uModern`. The lamps' shadows and glints, god rays, depth of field, the Vulkan bounce light and the highlight
+roll-off ran on as well. With it on, a car took the open sky's light everywhere: under a deck it glowed against the road.
+**Fix.** Classic: all of the above off, no shadow passes, and a fixed shade by the way a face looks (top full, sides darker).
+BLOOM, MOTION BLUR and ANTI-ALIASING keep their own options. Modern: the skyline in eight directions and the roof overhead
+are read from the map for each car (again after 0.2 cell, eased), shape the reflection and set the sky's share of the light;
+lamps mirror as glints in their own colour; the lit street fills the sides turned from a lamp; sills and wheels are darker.
+The ModelFrame block has 19 rows (was 17). Low profile (Android): no reflections, but the sky share and the fixed shade.
+**Checked** (screenshots, day and night, four places on bil): OpenGL and Vulkan, both modes, switching while the game runs
+(a temporary switch, not the menu), the low profile on desktop. Frame rate, old against new, one at a time: OpenGL 144 and
+144 (capped), Vulkan at night 156 and 165.
+**Not checked:** on a phone, Windows.
+
+
+## Turn 1016 — every car has an interior, and clear windows show it
+
+- **Date:** 2026-12-28
+- **Area:** cars, renderer, tools
+- **Files:** `tools/models/carsmith/interior.py` (new), `car.py`, `parts.py`, `core.py`, `damage.py`, `assets/models/cars/*`,
+  `port/3D/models3d_draw.cpp`, `port/3D/shader/models.frag.glsl`
+
+**Done.** 65 vehicles are furnished: seats, dashboard, wheel, levers, pedals, lining, door panels, and what a police car, taxi,
+limousine, ambulance, bus or troop carrier has of its own. Within 15 cells the windows are clear (panes drawn last, farthest
+first); further off the old dark glass. Details: [14-carsmith.md](models-kb/14-carsmith.md), "Cabin and clear windows".
+**Checked:** carcheck 0 flagged, no doubled faces, no new overhang; screenshots in OpenGL, Vulkan and with MODERN LIGHTING off,
+day, night, doors open, cracked windscreen (forced by a temporary switch). Frame rate, clear glass on and off, busy street:
+OpenGL 144 and 144 (capped); Vulkan 157, 157 and 146, 171, no loss outside the noise.
+**Open:** nobody sits in the cars (done in turn 1018). Android keeps the dark glass (not tried on a phone).
+**Not checked:** Windows, an integrated GPU, every car by eye in the game (about 15 were; all 65 in Blender).
+
+
+## Turn 1017 — the camera behind a vehicle framed as in San Andreas
+
+- **Date:** 2026-12-28
+- **Area:** renderer
+- **Files:** `port/3D/frame3d.cpp`
+
+**Problem.** The boom was 1.63 cells for every vehicle: a car stood small in the street, a bus filled the picture.
+**Fix.** The boom is `(length + kCarBoomGap 0.55 + tall) * kCarBoomLens 0.91` (`ModelLength`; `tall` = the roof over 0.40; a
+trailer's length counts): 1.41 cells for a one-cell car. The view looks `kCarPitch` 0.10 further down and turns about a point
+just over the roof (`kCarFocusOver`), not a walker's head. CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD, the bonnet view
+and the tank are as they were. The bonnet view's trigger is at most 85 % of the boom, so a short CAMERA DISTANCE does not set it off.
+San Andreas' medium zoom and its 70 degree lens are from public sources; its base distance is a match by eye.
+**Checked** (screenshots, parked and driving): cars 5 and 29, the bus, the ice cream van, the tank; OpenGL and Vulkan.
+**Not checked:** a cab with its trailer, on a phone.
+
+## Turn 1018 — people in the cars, and the steering wheel on the left
+
+- **Date:** 2026-12-28
+- **Area:** cars, peds, renderer, tools
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/models3d.*`, `port/3D/models3d_draw.*`, `tools/models/pedclips.py`,
+  `port/3D/ped_clips.hpp`, `tools/models/carsmith/interior.py`, `assets/models/cars`
+- **Verified:** carcheck 0 flagged, 0 doubled triangles, 65 cabins with the driver at +x; OpenGL 143.9 fps (capped), Vulkan 158.2
+
+**Problem.** Clear windows showed cars that drove themselves. The driver's station was also on the wrong side: the level is
+left-handed, so model -x is the car's right, while the game's driver gets in on the left (door 0).
+**Fix.** `AddRiders` puts the game's driver and passengers on the seats of `extras.cockpit`; the game's state is only read. New
+clips `DriveFar`, `DriveNear`, `Ride`. The driver's station is mirrored to +x. Seats of vans, trucks and buses rise to
+the windows, a bus bench takes one person, and a rear seat without headroom gets nobody. Details: 14-carsmith.md.
+**Checked in the game.** Test cars with full seats, traffic, a ramp, night, MODERN LIGHTING off, carjacking and driving off, on
+OpenGL and Vulkan.
+**Open:** the steering wheel does not turn. Android keeps the dark glass, so it shows nobody.
+
+## Turn 1019 — a traffic driver looks the same at the wheel and thrown out
+
+- **Date:** 2026-12-28
+- **Area:** peds, cars, renderer
+- **Files:** `port/src/traffic_driver.hpp` (new), `Source/char.cpp`, `Source/Ped.cpp`, `port/3D/frame3d.cpp`
+- **Verified:** OpenGL and Vulkan, screenshots and the peds' palette numbers before and after a carjacking
+
+**Problem.** The game makes a traffic driver's body only when the door opens, in one of four outfits at random
+(`PedManager::SpawnRunAwayGuy`), so the driver seen in the car (turn 1018) changed clothes and head on the way out.
+**Fix.** `PortTrafficDriver` picks one of the same four outfits (palettes 18-21) and the head by the car's number, for the body
+at the wheel and the one in the street. `SpawnRunAwayGuy` is untouched and still draws its random number, so the game's random
+stream is the original's; `Dress` runs after it, at both callers. `REG2_3D_DRIVERLOOK=0` gives the original's random outfit back.
+In a network game the number is the server's.
+**Checked in the game.** Four carjackings and two drivers scared out of their cars: the same palette and head number; with the
+switch off, the random outfit.
+**Not checked:** the soldiers of the APC, JEEP and TANK (their code is unchanged), a network game, a phone. A driver already
+in the street when a game is loaded may get another head.
+
+## Turn 1020 — the CHOOSE YOUR STYLE page off, wider rows in the pause menu's lists, the new pages checked at 4:3 and 21:9
+
+- **Date:** 2026-12-28
+- **Area:** frontend, menus
+- **Files:** `port/src/welcome.cpp`, `port/src/welcome.hpp`, `port/src/menu_modern.inl`, `port/README.md`, `docs-3d/PLAN-MENU.md`
+- **Verified:** OpenGL on Linux, screenshots from scripted runs
+
+**CHOOSE YOUR STYLE (the user: switch the page off entirely).** `PortWelcome` no longer shows on the first start. The first
+start writes RE-G2's settings (`PortSettings::ApplyStyle`, the page's first offer) and `port_style_chosen` without asking; MODE
+in OPTIONS still changes it. The page's code is kept: `GTA2_WELCOME=1` shows it.
+**The pause menu's lists.** GAME and the quit question stood at the options' 15 unit row step; a list's rows now start at 22
+(`kModernListRow`) and still close up before the panel runs out of room.
+**Checked in the game.** A start from a folder without a registry: the start menu at once, `port_style_chosen` and `gl_preset`
+written. GAME and QUIT GAME in the pause menu. The start page, PLAY, the loading page, the credits, GAME COMPLETE and AREA
+COMPLETE in a 4:3 (1280x960) and a 21:9 (2240x960) window. The autosave question with the mouse: the pointer marks a row, a
+click on CONTINUE starts the game, on CANCEL goes back to PLAY.
+**Not checked:** a phone, Vulkan, Windows, the page shown with `GTA2_WELCOME=1` after this change.
+
+
+## Turn 1021 — explosions, fire, the flamethrower and water redrawn
+
+- **Date:** 2026-12-28
+- **Area:** effects, particles
+- **Files:** `port/src/effect_looks.cpp`, `port/src/effect_looks.hpp`, `port/3D/effect_pixels.hpp`, `port/src/particles.cpp`, `port/src/particles.hpp`, `port/src/fire_smoke.cpp`, `port/src/blastextras.cpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`, `port/renderer/gbh_api.cpp`, `port/CMakeLists.txt`
+- **Verified:** OpenGL and Vulkan on Linux, screenshots from scripted runs beside the build before
+
+**What it was.** Every port effect was one soft round quad: a blast was a pile of smooth balls, a fire an orange haze, the
+fire truck's jet a smooth blue band, the flamethrower stretched sprite cards.
+**What it is.** Each moment of an effect is a few quads with procedural flipbook textures (`PortEffectLooks`, textures in
+`effect_pixels.hpp`; REFERENCE-3D, the shared particle layer). Blast: ragged fireballs, a pressure ring, dust, spark streaks.
+Fire: single tongues of flame that rise and die, dark smoke. Flamethrower: a stream that opens into rolling fire. Water: a jet
+whole at the nozzle, then drops and spray, rings where it lands; a splash where it hits.
+**Left alone.** The game's own sprites where the port draws none of its own; the flamethrower's sprites with FIRE EFFECTS off.
+**Cost.** 1280x720, OpenGL, frame rate capped near 144: fire 142 to 149 fps, a series of blasts 134 to 143, against 144 to 147
+and 134 to 140 before (two runs each). Android draws fewer quads and 64 px textures.
+**Checked in the game.** Blast, fire, flamethrower and hose in the 3D view and from above, OpenGL and Vulkan; blast and fire at
+night; a burning car (OpenGL); a car blown up, the hose and the flamethrower in the classic 2D frame (`REG2_3D_TD2D=1`).
+**Not checked:** a phone, Windows, FIRE EFFECTS off, a body or a car falling into water.
+
+
+## Turn 1022 — release v0.1.0: the fork's update link, the loading picture fills the frame, a shorter near fade
+
+- **Date:** 2026-12-28
+- **Area:** release, frontend, renderer
+- **Files:** `port/src/options_menu.cpp`, `port/src/loading.cpp`, `port/3D/models3d_draw.cpp`, `port/3D/effect_pixels.hpp`
+- **Verified:** Linux, Windows and Android release builds; the loading page in a 2560x1080 screenshot
+
+**Update check.** The latest release is asked of `Kaczi249/reG2-3D` and the start page's notice opens that repository's
+releases page (both were upstream reG2's). A release needs a tag `v<x.y.z>` above the game's version to be announced.
+**Loading page (MENU STYLE NEW).** A loading picture (`Load00..03.tga`) is scaled in its own proportions until it covers
+the frame: a wide screen cuts its foot off (the GTA2 logo is in its top), a tall one its sides. The area's photo, shown
+when the game folder has no loading pictures, stays at the left edge.
+**Near fade.** A character fades between 0.45 and 0.12 of a cell from the eye (0.86 and 0.22 before), a vehicle within
+0.16 of its bodywork (0.35).
+**Windows.** `effect_pixels.hpp` named a variable `far`, a macro of the Windows headers: renamed.
+**Release.** v0.1.0 is built with `GTA2_VERSION=0.1.0` in the build trees' caches and `REG2_VERSION=0.1.0` for Gradle;
+the commit also carries the other sessions' turns 1014 to 1021.
+**Not checked:** the near fade in the game, the loading page at 16:9 and on a phone, the Windows build running.

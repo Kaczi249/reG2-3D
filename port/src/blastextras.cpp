@@ -19,6 +19,7 @@
 
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (turn 633): the shared effect particle layer (PortParticles) - one quad list for both views.
+#include "effect_looks.hpp"
 #include "particles.hpp"
 #endif
 
@@ -82,6 +83,7 @@ s32 ForcePlume()
 // the game's clock (a paused game holds them still).
 // -------------------------------------------------------------------------------------------------------------------
 u32 sTicks;
+f64 sAcc; // the part of the next tick that has passed, in seconds
 
 struct Blast
 {
@@ -89,6 +91,7 @@ struct Blast
     u32 mBornTick, mId;
     u8 mPlume; // 0 none, 1 column, 2 mushroom, 3 plume (the rat port's BLAST CLOUD); the kind this blast raises
     f32 mPAcc; // the column's billows due
+    f32 mPower; // how large the blast is, 1 the game's large one
 };
 const s32 kMaxBlasts = 16;
 const u32 kBlastTicks = 120; // 4 s, as the rat port keeps them for the fog
@@ -253,7 +256,7 @@ void AddScorch(f32 x, f32 y, f32 z)
     }
 }
 
-void AddBlast(f32 x, f32 y, f32 z)
+void AddBlast(f32 x, f32 y, f32 z, f32 power = 1.0f)
 {
     s32 k = 0;
     if (sNumBlasts < kMaxBlasts)
@@ -270,7 +273,7 @@ void AddBlast(f32 x, f32 y, f32 z)
             }
         }
     }
-    sBlasts[k] = {x, y, z, sTicks, sNextBlastId++, 0, 0.0f};
+    sBlasts[k] = {x, y, z, sTicks, sNextBlastId++, 0, 0.0f, power};
     // The cloud: 40 % of the blasts raise one (or every one / none with REG2_3D_BLASTPLUME), as the rat port has it.
     const s32 style = BlastCloudStyle();
     const s32 force = ForcePlume();
@@ -447,7 +450,8 @@ void TrackBlast(const Explosion& e, bool used, bool* pSeen, s16* pSeenId, u8* pP
     {
         fprintf(stderr, "[blast] blast type %d at %.2f,%.2f z %.2f\n", type, x, y, z);
     }
-    AddBlast(x, y, z);
+    AddBlast(x, y, z, type == explosion_type::large_20 ? 1.0f
+                                                       : (type == explosion_type::item_19 || type == explosion_type::no_ring_32 ? 0.8f : 0.6f));
 }
 
 void TrackBlasts()
@@ -934,6 +938,18 @@ void Build()
         emberN++;
     }
 
+    // --- what a blast throws out: the pressure ring, the dust along the ground and the splinters (turn 1021) ----
+    for (s32 i = 0; i < sNumBlasts; i++)
+    {
+        const Blast& b = sBlasts[i];
+        const f32 age = static_cast<f32>(sTicks - b.mBornTick) * kTick + static_cast<f32>(sAcc);
+        if (age < PortEffectLooks::kBlastWaveLife)
+        {
+            // The mushroom raises its own ring of dust.
+            PortEffectLooks::BlastWave(b.mX, b.mY, b.mZ, b.mPower, age, b.mPlume != 2, b.mId * 2654435761u);
+        }
+    }
+
     // --- the blast cloud: the column, the mushroom (stem, cap, ground ring) or the plume, lowest first -----------
     if (sNumPuffs > 0)
     {
@@ -1017,12 +1033,13 @@ void Build()
             q.mZ = z;
             q.mWidth = size;
             q.mHeight = size;
-            q.mAngle = p.mRot + p.mSpin * age;
+            // Turn 1021: a lit lump of smoke, one of four; turned only a little, as its light comes from above.
+            q.mAngle = sinf(p.mRot) * 0.7f + p.mSpin * age * 0.5f;
             q.mColour[0] = r * (1.0f / 255.0f);
             q.mColour[1] = gg * (1.0f / 255.0f);
             q.mColour[2] = bb * (1.0f / 255.0f);
             q.mColour[3] = Clamp01(dens);
-            q.mTexture = 0;
+            q.mTexture = static_cast<u8>(PortParticles::kBillow + (static_cast<s32>(p.mRot * 100.0f) & 3));
             q.mAdditive = false;
             q.mFlat = false;
             q.mNoDepth = false;
@@ -1048,7 +1065,6 @@ void Build()
 // The frame: once, when the first layer of the map's draw asks for its quads.
 // -------------------------------------------------------------------------------------------------------------------
 f64 sLastSeconds = -1.0;
-f64 sAcc;
 u32 sFrame;
 
 void TestHook()

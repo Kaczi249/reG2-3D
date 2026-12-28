@@ -47,6 +47,8 @@ for m in bpy.data.materials:
     key = next((k for k in ("emblem", "canvas", "lamp_rear", "beacon_red", "beacon_blue", "beacon_amber", "roofsign", "lamp", "glass", "trim", "chrome", "tyre", "bumper", "rim", "paint") if k in n), "paint")
     c = COL[key] if not job["clay"] else {"glass": (.03,.05,.08), "paint": (.6,.6,.6)}.get(key, COL[key])
     b.inputs["Base Color"].default_value = (*c, 1)
+    if key == "emblem" and job["clay"]:     # the place for a gang's emblem is not part of the shape
+        b.inputs["Alpha"].default_value = 0
     b.inputs["Roughness"].default_value = {"paint": .28, "canvas": .95, "glass": .05, "chrome": .12, "rim": .25, "lamp": .1, "lamp_rear": .15}.get(key, .6)
     b.inputs["Metallic"].default_value = {"chrome": 1, "rim": .8}.get(key, 0)
     if key == "paint":

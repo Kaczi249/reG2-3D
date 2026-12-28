@@ -56,7 +56,7 @@ i obrazu, takie jak dzisiejszy widok 3D. Skutki dla planu:
 | Wejście analogowe | `port_TwinStickInput`, `port_PadVehicleInput` | gotowe miejsca na gałki i kierownicę |
 | Koło broni i radia, wibracje | `weapon_wheel`, `radio_dial`, `rumble`, `haptics` | do ponownego użycia |
 | Dźwięk przestrzenny | `UpdateSoundListener` w `port/3D/frame3d.cpp` | wystarczy podać pozę głowy |
-| Kotwice kokpitu | **65 z 83 pojazdów** ma pozycję oczu, siedzeń i kierownicy (`extras.cockpit`) | gra ich jeszcze nie czyta |
+| Kotwice kokpitu | **65 z 83 pojazdów** ma pozycję oczu, siedzeń i kierownicy (`extras.cockpit`) | gra czyta siedzenia i kierownicę (tura 1018); oczu jeszcze nie |
 
 ## 3. Czego brakuje
 
@@ -117,9 +117,11 @@ Samo zagęszczenie siatki nie da więc wyglądu dobrej gry VR. Potrzebna jest os
 
 ### 3.6 Wnętrza samochodów
 
-- Kabina to siedzenia, deska, kierownica i podsufitka: 836–4 089 trójkątów. 63 kabiny są ukryte za
-  **nieprzezroczystą szybą**.
-- Kierownica ma ok. 20 cm średnicy, a powinna mieć ok. 37 cm.
+- **Zrobione 2026-12-28 (tura 1016):** 65 pojazdów ma pełną kabinę: fotele, deskę z zegarami i radiem, kierownicę 37 cm,
+  dźwignie, pedały, tapicerkę drzwi. Szyby są przezroczyste do 15 kratek od kamery (na Androidzie wyłączone).
+- To jakość do zwykłej gry, bez tekstur. Na VR zostają: tekstury, ruch kierownicy i wskazówek, kamera w punkcie `eye`.
+- **Zrobione 2026-12-28 (tura 1018):** w autach widać kierowców i pasażerów, z rękami na kierownicy. Kierownica jest po lewej
+  stronie auta (model +x), tam gdzie gra wsadza kierowcę. W VR ciało gracza trzeba ukryć albo zastąpić rękami.
 - Pozycje oczu wyznaczyła reguła, więc każde auto trzeba obejrzeć osobno.
 - Kotwic nie mają: 006, 054, 055, 059, 060, 061, 065, 066 oraz 072–081 (w tym wraki).
 

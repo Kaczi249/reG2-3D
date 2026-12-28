@@ -198,7 +198,8 @@ window; closing it cancels the copy.
 
 ## Welcome screen, options and saves
 
-The first start shows CHOOSE YOUR STYLE before the start menu. CLASSIC is the game as it was: its
+The CHOOSE YOUR STYLE screen is off: the first start takes ENHANCED (RE-G2) without asking, and MODE in OPTIONS
+changes it. With `GTA2_WELCOME=1` the screen still shows before the start menu. CLASSIC is the game as it was: its
 look, its controls and church saves only. ENHANCED, selected at first, turns on the new lights and
 shadows, the day and night cycle, twin stick controls, AUTOSAVE, RETRY JOBS and FRENZY RESPAWN. Pick one with the
 keys, the mouse or a pad (Left and Right, or LB and RB, as the hint under it shows); every setting can
@@ -504,7 +505,7 @@ the AppImage in a clean Debian, Ubuntu or Arch Linux container with the librarie
 |---|---|
 | `GTA2_INPUT=<frame>:<key>[:<frames held>],...` | key presses at given frames (SDL key names: `Return`, `Up`, `Left Ctrl`, `Alt+Return`, `Shift+1`, `Comma`), a virtual gamepad (`pad.a`, `pad.dpup`, `pad.lefty-`, `pad.rightx=0.5` for part of an axis; `pad2.` a second one, the first then idle; it logs the rumble it gets), or the mouse (`mouse.<x>x<y>` moves it to that window position, `mouse.left`, `mouse.right`, `mouse.wheelup`, `mouse.wheeldown`); the menus' links then open no browser |
 | `GTA2_EXIT_AT=<frame>` | quit at that frame |
-| `GTA2_WELCOME=1` | the first start's CHOOSE YOUR STYLE screen shown again |
+| `GTA2_WELCOME=1` | the CHOOSE YOUR STYLE screen shown (off otherwise) |
 | `GTA2_CURSOR_BMP=<file>` | the mouse cursor's image written to that BMP |
 | `GTA2_AO_DEBUG=1` | AMBIENT OCCLUSION alone, in grey, on the surfaces it applies to |
 | `GTA2_HAZE_DEBUG=1` | FIRE EFFECTS' heat haze: its heat shown as a colour ramp |

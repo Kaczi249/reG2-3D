@@ -3120,8 +3120,10 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     p->mNear = 0.05f;
     p->mFar = 220.0f;
     p->mFocus = focusDistance > 0.2f ? focusDistance : 0.2f;
-    p->mDof = sDof;
-    p->mRays = rays;
+    // Turn 1015: MODERN LIGHTING off takes the picture's own effects of the light with it.
+    const bool modern = PortLighting::Modern();
+    p->mDof = modern ? sDof : 0.0f;
+    p->mRays = modern ? rays : 0.0f;
     p->mSunU[0] = sunU;
     p->mSunU[1] = sunV;
     p->mSunFront = sunFront;
@@ -3191,11 +3193,11 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     // command flips it in one process.
     const char* pGiEnv = getenv("REG2_3D_GI");
     p->mGi = (pGiEnv && *pGiEnv) ? static_cast<float>(atof(pGiEnv))
-                                 : 0.22f * static_cast<float>(PortSettings::Bloom());
+                                 : (modern ? 0.22f * static_cast<float>(PortSettings::Bloom()) : 0.0f);
     p->mNight = sNight;
     // Turn 760: the highlight roll-off, read every frame so the test API's `env` flips it in an A/B.
     const char* pToneEnv = getenv("REG2_3D_TONEMAP");
-    p->mTone = (pToneEnv && *pToneEnv) ? (atof(pToneEnv) > 0.0 ? 1.0f : 0.0f) : 1.0f;
+    p->mTone = (pToneEnv && *pToneEnv) ? (atof(pToneEnv) > 0.0 ? 1.0f : 0.0f) : (modern ? 1.0f : 0.0f);
     const char* pFxaaEnv = getenv("REG2_3D_FXAA");
     p->mFxaa = (pFxaaEnv && *pFxaaEnv) ? (atoi(pFxaaEnv) ? 1.0f : 0.0f)
                                         : (PortSettings::AntiAliasing() ? 1.0f : 0.0f);
@@ -4159,7 +4161,7 @@ void FillFrameValues(FrameValues* p)
         projectionSlot >= 0 && sLampSlots[projectionSlot].mActive ? &sLampSlots[projectionSlot] : nullptr;
     p->mLampPass = sLampShadowPass ? 1.0f : 0.0f;
     p->mLampShadowTexel =
-        (!NoShadowMaps() && sLampShadowCreated) ? 1.0f / static_cast<float>(LampShadowSize()) : 0.0f;
+        (!NoShadowMaps() && sLampShadowCreated && sSunShadowsEnabled) ? 1.0f / static_cast<float>(LampShadowSize()) : 0.0f;
     p->mVkLook = VkLookWeight();
 }
 } // namespace

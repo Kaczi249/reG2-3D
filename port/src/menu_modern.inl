@@ -30,6 +30,9 @@ const f32 kModernHelpStep = 13.0f;
 // A list of actions' panel, in the middle of the page.
 const f32 kModernListLeft = 80.0f;
 const f32 kModernListRight = 560.0f;
+// reG2-3D (turn 1020): a list's rows stand further apart than the options' (GAME, the quit question: a few rows in
+// a panel of their own read as one block at the options' step).
+const f32 kModernListRow = 22.0f;
 // The tab row: from one label to the next.
 const f32 kModernTabGap = 30.0f;
 
@@ -574,7 +577,7 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
     // The rows, from the top of their window: closer together before the page scrolls.
     f32 rel[kMaxItems];
     f32 total = 0;
-    for (f32 step = kModernRow;; step--)
+    for (f32 step = (options || saves || content) ? kModernRow : kModernListRow;; step--)
     {
         layout.mLineStep = step;
         f32 y = 0;

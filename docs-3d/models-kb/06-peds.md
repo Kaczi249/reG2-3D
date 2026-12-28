@@ -122,6 +122,8 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
   falls, the drop, lying, drowning) as pixel positions of the head, hands and feet read off the 158 frames of a block,
   and solves the rig's joints for them (worst error 1.3 px, 1 px = 1/64 cell). `frame3d.cpp` `PedClipUpdate` maps the
   game's animation state and frame counter to a place in a clip, so the pace is the original's.
+  `DriveFar`, `DriveNear` and `Ride` are people in cars (`seated`): the first two are a grid of wheel positions that `AddRider`
+  blends for each car, see 14-carsmith.md.
   `Initial_18` is a standing body (sprite 0), not the pulled-out one (state 8, sprite 36).
 - **Clothes are tailored** (`tailor.py`, `tailored_top` / `tailored_trousers` in `build_ped.py`): a garment is one piece of
   cloth, torso with sleeves, hips with legs. It is a distance field cut with the arms 40° and the legs 12° away from the
@@ -198,6 +200,23 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
   ease toward the game's frames; the two-hand hold, the rest hold and the smoke hold are solved tables in
   `JointPose` (`kTwoHandCarry`, `kTwoHandAim`, `kSmoke`, `kTwoHandRest`, `kWeaponMotion`), mirrored in `pedpose.py`.
   A change to a hold is solved with `pedpose.py` (support point error, barrel level, cant) and mirrored in both.
+- **Walk and run**: the legs are motion capture (`kGait`); the rest of the body follows them, each joint a little later
+  than the one it hangs on. `TorsoWave` (`kTorsoTwist`, `kTorsoNod`, `kTorsoRoll`) twists the shoulders against the hips,
+  gives at each foot strike and drops the hip of the leg in the air; it fades out as a gun is aimed, so the barrel keeps
+  its line. `FreeArm` swings an empty arm: a pendulum in a walk, bent and driven back in a run. The hip joint takes the
+  pelvis' turn, roll and drift back out, so a foot on the road does not slide sideways. The same functions are in
+  `pedpose.py` (`torso_wave`, `free_arm`): change both together.
+- **The run** (2026-12-28): the whole body tips into it from the hips (Pelvis `-0.10 * run`; the shoulders of an armed
+  body take `0.31 * run` back out). A free arm drives back and forth about a point behind the body with the elbow at
+  about a right angle. A gun in one hand runs as an arm does (`restSwing` grows towards 0.9, `runFold` 0.75 bends the
+  elbow, the wrist keeps the muzzle some 30 degrees down). A long gun is not run with in one hand: `port` takes the rest
+  hold back to the two-hand carry as the walk turns into a run and the shoulders lower it across the chest
+  (`-0.40 * port`); the same lowering takes a pedestrian's carried gun down from his face. `pedpose.py runrest1` /
+  `runrest2` show the player's run with the gun down.
+- **Faces** (2026-12-28): a straighter nose bridge and rounder tip (`nose_ridge`), wider wings, the middle of the face
+  standing forward of the cheeks, calmer lids (`lid_open`), ears closer to the head, and painted relief in `skin_shade`
+  (sides of the nose, under its tip, the inner corner of the orbit, under the cheekbone): from the game's distance the
+  sculpt alone read as a flat mask.
 - **Poses**: `pedpose.py` is the place to see them (walk/run, walk1/run1 (pistol), walk2/run2 (two-handed),
   gun1/gun2, rest1/rest2, throw, throwwalk, recoil, smoke, vault); the actions are `pedclips.py --sheet`.
 
