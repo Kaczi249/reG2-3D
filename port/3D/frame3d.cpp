@@ -2845,6 +2845,16 @@ float EyePitch()
     return sHeadPitchOn ? sHeadPitch : sViewPitch;
 }
 
+// Turn 1031: with something in his hands he looks down with the arms and what they hold, as he does looking up: the
+// whole first-person body leans about its eyes. The body is then posed as for a look straight ahead, and this is the pitch that
+// is left for the pose (the nod, the bowed eye, the chest). 0..1: how far the hands are full.
+float sFpHandsFull;
+float BodyPitch()
+{
+    const float pitch = EyePitch();
+    return pitch < 0.0f ? pitch * (1.0f - sFpHandsFull) : pitch;
+}
+
 bool EyeViewNow()
 {
     if (!sEyeView || !sTppOn || sInTank || sTopDownAudit || sTopDownGamePose)
@@ -2944,7 +2954,7 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
                 sEyeHeadEased[2] = kEyeHeight;
             }
             // Looking down, the eye leans out over the chest, as a bowed head does: the collar stays out of the picture.
-            const float bowed = 1.0f - Clamp01((EyePitch() + 0.70f) / 0.45f);
+            const float bowed = 1.0f - Clamp01((BodyPitch() + 0.70f) / 0.45f);
             const float lean = sEyeForward + 0.05f * bowed;
             PortPass3D::Vec3 eye = focus;
             eye.mX += sEyeHeadEased[0] + sinf(viewYaw) * lean;
@@ -7351,42 +7361,93 @@ const f32 kTracerHead = 0.08f;
 float sFpTilt; // how far the first-person body leans back with a look upwards
 const void* sFpShooter;       // the sprite of the first-person body (the muzzle's key), set as the body is added
 int sFpShooterFrame = -1000;
-bool FpShotOffset(f32 x, f32 y, f32 z, f32 dx, f32 dy, f32 climb, f32 out[3])
+// Turn 1031: where the barrel was when the shot was fired is kept for each shot (sFpShots): taken from the barrel's place
+// now, a shot in the air swung sideways as the player turned, and a steep one lost the barrel altogether. `flown`:
+// the shot is one of the player's own (PortShot3D::Flight).
+struct FpShot
 {
+    const void* mKey;
+    int mFrame;      // last seen
+    f32 mAt[3];      // and where
+    f32 mMuzzle[3];  // the barrel's mouth as it was fired
+    f32 mOff[3];     // from the flight's line to it
+    bool mOurs;
+};
+FpShot sFpShots[32];
+
+bool FpShotOffset(const void* pKey, bool flown, f32 x, f32 y, f32 z, f32 dx, f32 dy, f32 climb, f32 out[3])
+{
+    static const bool sDbg = getenv("REG2_3D_TRACERDBG") != nullptr;
     out[0] = out[1] = out[2] = 0.0f;
-    float muzzle[3];
-    if (!EyeViewNow() || sFrameCounter - sFpShooterFrame > 2 || !PortModels3DDraw::PedMuzzle(sFpShooter, muzzle))
+    if (!EyeViewNow())
     {
-        if (getenv("REG2_3D_TRACERDBG"))
-        {
-            LogLine("[tracerdbg] first person: no muzzle (eye %d, body %d frames ago)\n", EyeViewNow() ? 1 : 0,
-                    sFrameCounter - sFpShooterFrame);
-        }
         return true;
     }
-    const f32 mx = muzzle[0] - x, my = muzzle[1] - y, mz = muzzle[2] - z;
-    const f32 along = mx * dx + my * dy + mz * climb; // the muzzle's place along the flight, from the bullet
-    const f32 ox = mx - dx * along, oy = my - dy * along, oz = mz - climb * along;
-    if (ox * ox + oy * oy + oz * oz > 0.25f)
+    FpShot* pShot = nullptr;
+    FpShot* pOldest = &sFpShots[0];
+    for (FpShot& shot : sFpShots)
     {
-        return true; // somebody else's shot
+        if (shot.mKey == pKey)
+        {
+            pShot = &shot;
+            break;
+        }
+        pOldest = shot.mFrame < pOldest->mFrame ? &shot : pOldest;
     }
-    const f32 past = -along; // how far beyond the muzzle the bullet is
+    // A sprite is used again for another shot: not seen for some frames, or somewhere else at once.
+    bool fresh = !pShot || sFrameCounter - pShot->mFrame > 2 || sFrameCounter < pShot->mFrame;
+    if (!fresh)
+    {
+        const f32 mx = x - pShot->mAt[0], my = y - pShot->mAt[1];
+        fresh = mx * mx + my * my > 4.0f || mx * dx + my * dy < -0.5f;
+    }
+    if (fresh)
+    {
+        pShot = pShot ? pShot : pOldest;
+        pShot->mKey = pKey;
+        float muzzle[3];
+        pShot->mOurs = sFrameCounter - sFpShooterFrame <= 2 && PortModels3DDraw::PedMuzzle(sFpShooter, muzzle);
+        if (pShot->mOurs)
+        {
+            const f32 mx = muzzle[0] - x, my = muzzle[1] - y, mz = muzzle[2] - z;
+            const f32 along = mx * dx + my * dy + mz * climb; // the muzzle's place along the flight, from the bullet
+            const f32 off[3] = {mx - dx * along, my - dy * along, mz - climb * along};
+            const f32 far2 = off[0] * off[0] + off[1] * off[1] + off[2] * off[2];
+            // Somebody else's shot starts elsewhere; the player's own are known, wherever the barrel is.
+            pShot->mOurs = flown ? far2 < 1.0f && along > -3.0f : far2 < 0.25f && along > -1.5f;
+            for (int a = 0; a < 3; a++)
+            {
+                pShot->mMuzzle[a] = muzzle[a];
+                pShot->mOff[a] = off[a];
+            }
+        }
+        if (sDbg)
+        {
+            LogLine("[tracerdbg] first person: shot %s, flown %d, body %d and muzzle %d frames ago, off line %.3f %.3f %.3f\n",
+                    pShot->mOurs ? "from the barrel" : "left on its line", flown ? 1 : 0, sFrameCounter - sFpShooterFrame,
+                    PortModels3DDraw::PedMuzzleAge(sFpShooter), pShot->mOff[0], pShot->mOff[1], pShot->mOff[2]);
+        }
+    }
+    pShot->mFrame = sFrameCounter;
+    pShot->mAt[0] = x;
+    pShot->mAt[1] = y;
+    pShot->mAt[2] = z;
+    if (!pShot->mOurs)
+    {
+        return true;
+    }
+    // How far beyond the muzzle the bullet is.
+    const f32 past = (x - pShot->mMuzzle[0]) * dx + (y - pShot->mMuzzle[1]) * dy + (z - pShot->mMuzzle[2]) * climb;
     if (past < 0.02f)
     {
         return false; // still inside the body and the gun: not drawn
     }
     const f32 reach = 6.0f;
     const f32 w = past >= reach ? 0.0f : 1.0f - past / reach;
-    static const bool sDbg = getenv("REG2_3D_TRACERDBG") != nullptr;
-    if (sDbg)
+    for (int a = 0; a < 3; a++)
     {
-        LogLine("[tracerdbg] first person: bullet %.2f %.2f %.2f, muzzle %.2f %.2f %.2f, past %.2f, off line %.3f %.3f %.3f, weight %.2f\n",
-                x, y, z, muzzle[0], muzzle[1], muzzle[2], past, ox, oy, oz, w);
+        out[a] = pShot->mOff[a] * w;
     }
-    out[0] = ox * w;
-    out[1] = oy * w;
-    out[2] = oz * w;
     return true;
 }
 
@@ -7435,7 +7496,7 @@ void EmitTracer(const Sprite* pSprite)
     dy /= len;
     climb /= len;
     f32 fromMuzzle[3];
-    if (!FpShotOffset(x, y, z, dx, dy, climb, fromMuzzle))
+    if (!FpShotOffset(pSprite, flown, x, y, z, dx, dy, climb, fromMuzzle))
     {
         return;
     }
@@ -8672,9 +8733,11 @@ bool HideSprite(void* pSprite)
         const bool isShot = IsShot(p);
         const bool shot = !sTopDown3D && isShot;
         float shotLift = 0.30f;
+        f32 shotClimb = 0.0f;
+        bool shotFlown = false;
         if (shot)
         {
-            PortShot3D::Flight(p, nullptr, nullptr, &shotLift);
+            shotFlown = PortShot3D::Flight(p, nullptr, &shotClimb, &shotLift);
         }
         float cardX = ToF(p->mXy.x);
         float cardY = ToF(p->mXy.y);
@@ -8686,7 +8749,9 @@ bool HideSprite(void* pSprite)
             {
                 const f32 yaw = ToF(pShotObject->mObj3c->mAngle.rValue) * kAng16ToRadians;
                 f32 fromMuzzle[3];
-                if (!FpShotOffset(cardX, cardY, cardZ, sinf(yaw), cosf(yaw), 0.0f, fromMuzzle))
+                const f32 flat = 1.0f / sqrtf(1.0f + shotClimb * shotClimb);
+                if (!FpShotOffset(p, shotFlown, cardX, cardY, cardZ, sinf(yaw) * flat, cosf(yaw) * flat, shotClimb * flat,
+                                  fromMuzzle))
                 {
                     EmitTracer(p);
                     sInstances++;
@@ -9199,6 +9264,12 @@ bool HideSprite(void* pSprite)
                     {
                         PortModels3DDraw::SetLastFadeKey(p);
                     }
+                    else if (EyeViewNow())
+                    {
+                        // Turn 1031: first person, knocked off his feet: the body falls away in front of the eye, which stays
+                        // where it stood; the player looked at the back of his own head, or into it. The shadow stays.
+                        PortModels3DDraw::SetLastEyeHidden();
+                    }
                 }
                 else
                 {
@@ -9588,10 +9659,11 @@ bool HideSprite(void* pSprite)
                         static float sGunEaseNow = 0.0f;
                         const float gun = weapon > 0.5f && !(weapon > 2.5f && weapon < 3.5f) ? 1.0f : 0.0f;
                         sGunEaseNow += (gun - sGunEaseNow) * Clamp01(animDt * 8.0f);
+                        sFpHandsFull += ((weapon > 0.5f ? 1.0f : 0.0f) - sFpHandsFull) * Clamp01(animDt * 8.0f);
                         // Looking down, the eyes are ahead of the chest (the head nods forward on the neck): the body
                         // stands back from the eye by FpTune(12) cells, so the chest, the legs and the feet are what
                         // he sees instead of the inside of his own collar.
-                        const float nod = Clamp01((-EyePitch() - 0.45f) / 0.55f);
+                        const float nod = Clamp01((-BodyPitch() - 0.45f) / 0.55f);
                         const float back = sFpBodyBack + sLong[0] * sLongEase + PortModels3DDraw::FpTune(3) * sThrowEase +
                                            PortModels3DDraw::FpTune(6) * sFistEase +
                                            (PortModels3DDraw::FpTune(12) + PortModels3DDraw::FpTune(13) * sGunEaseNow) * nod * nod *
@@ -9602,7 +9674,7 @@ bool HideSprite(void* pSprite)
                         fpY = -cosf(sViewYaw) * back + sinf(sViewYaw) * side;
                         // Raised while he looks ahead, so the hands and the weapon are in the picture's lower part;
                         // back on his feet as he looks down, where the eye would otherwise stand in his chest.
-                        const float ahead = Clamp01((EyePitch() + 0.70f) / 0.45f);
+                        const float ahead = Clamp01((BodyPitch() + 0.70f) / 0.45f);
                         // Only with a weapon in the hand, or a fist in the air: the raised chest of an unarmed
                         // player stood in front of the eye.
                         static float sArmedEase = 0.0f;
@@ -9611,7 +9683,7 @@ bool HideSprite(void* pSprite)
                         // Not with something to throw: nothing is held out ahead, and the shoulders came up into the
                         // picture's lower corners.
                         const float sGunEase = sGunEaseNow;
-                        sFpTilt = sGunEase * (EyePitch() > 0.0f ? EyePitch() : 0.0f);
+                        sFpTilt = EyePitch() > 0.0f ? sGunEase * EyePitch() : sFpHandsFull * EyePitch();
                         fpZ = (sFpBodyUp * sArmedEase + sLong[1] * sLongEase + PortModels3DDraw::FpTune(4) * sThrowEase +
                                PortModels3DDraw::FpTune(7) * sFistEase) *
                               ahead * ahead * (3.0f - 2.0f * ahead);
@@ -9639,7 +9711,7 @@ bool HideSprite(void* pSprite)
                     PortModels3DDraw::SetLastPedClip(clip);
                     if (eyeBody)
                     {
-                        // Looking up, the arms and the gun come up with the look.
+                        // Looking up and down, the arms and what they hold go with the look.
                         PortModels3DDraw::SetLastEyeTilt(sFpTilt);
                     }
                     if (isPlayer && EyeViewNow())

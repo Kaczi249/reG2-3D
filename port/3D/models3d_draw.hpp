@@ -360,6 +360,8 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 // then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed
 // under the sprite. False when that body was not drawn holding a weapon this frame (or at all).
 bool PedMuzzle(const void* pSource, float out[3]);
+// Frames since the body's muzzle was recorded; -1: never (REG2_3D_TRACERDBG's line).
+int PedMuzzleAge(const void* pSource);
 // The same, with the barrel's own direction (a unit vector in world space): turn 979 lays the flamethrower's stream
 // along the gun rather than down the body's facing.
 bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3]);

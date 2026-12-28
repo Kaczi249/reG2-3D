@@ -2256,3 +2256,24 @@ level each; the same with the Windows build under Wine. Not checked: **the two p
 
 **Release.** v0.1.2 is turns 1023 and 1025-1030 on top of v0.1.1. The first-person view (`V`) goes out as experimental; VR
 stays behind `REG2_VR=1`. The Linux packages come from `build-release.sh linux-portable`, the tarball and an AppImage.
+
+## Turn 1031 — small fixes from the audit; first person: the gun stays in the picture, shots keep their barrel
+
+- **Registry**: a damaged `hex(` entry in `gta2_registry.ini` hung every start (`registry.cpp`); it is skipped and logged.
+- **Installer on Linux**: an archive with a name the C locale cannot write (Polish, German) was refused (`install.cpp`,
+  `ARCHIVE_WARN`).
+- **A game folder that cannot be opened** is said in a message box; the game closed without a word (`setup.cpp`).
+- **WAV files cut short**: the length is held to the file's own (`miles.cpp`).
+- **Android**: the weather's sounds and the map's wall fills (`assets/facefills`, new in the APK) are read with `fopen`,
+  which does not reach into the APK: `port_ApkAsset` copies them out once a run.
+- **First person, looking down** with something in the hands: the arms and what they hold lean with the look, as they did
+  looking up (`sFpHandsFull`, `BodyPitch`), and about the camera itself, not the body's eyes (`EyeTiltPoint`). Before, the
+  gun slid out of the picture. With empty hands nothing changed: chest, belt and shoes.
+- **First person, shots**: the barrel's place is kept for each shot as it is fired (`sFpShots`). Shots in the air swung with
+  a turn, and steep ones were not known as the player's own. 90 of 90 leave the barrel.
+- **First person, knocked down**: the body is not drawn for the eye (it looked at, or into, its own head).
+- **First person, the throw**: the arm swings wider of the shoulder.
+
+Checked: OpenGL and Vulkan, hidden runs: pistol, a long gun, molotov and grenade, up to straight down; a blast beside the
+player; the registry and archive cases against the old build. Not checked: **the message box on the screen, the Android part on a
+phone, a cut WAV, a headset**.

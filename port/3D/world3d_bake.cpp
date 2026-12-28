@@ -12,6 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include "block_face.hpp"
+#include "../compat/src/port_platform.hpp" // port_ApkAsset
 
 // Turn 295: the game's per-face tile shade (MapRenderer::set_shading_lev) — the top-down view's own face colours,
 // read here where MapRenderer.hpp is already the first include.
@@ -1604,7 +1605,9 @@ bool Bake()
                             snprintf(editPath, sizeof(editPath), "%s", probes[c]);
                         }
                     }
-                    if (editPath[0] == '\0')
+                    // Turn 1031: in the APK the file is no file; it is copied out first.
+                    if (editPath[0] == '\0' && !port_ApkAsset(("facefills/" + base + ".csv").c_str(), editPath,
+                                                               sizeof(editPath)))
                     {
                         snprintf(editPath, sizeof(editPath), "%s", probes[0]);
                     }

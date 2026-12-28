@@ -280,12 +280,14 @@ public:
         archive* a = s->Begin();
         archive_entry* e;
         int r = ARCHIVE_FATAL;
-        while (a && (r = archive_read_next_header(a, &e)) == ARCHIVE_OK)
+        // reG2-3D (turn 1031): ARCHIVE_WARN is a name the C locale has no letters for (Polish, German); the entry is fine
+        while (a && ((r = archive_read_next_header(a, &e)) == ARCHIVE_OK || r == ARCHIVE_WARN))
         {
             if (archive_entry_filetype(e) == AE_IFREG)
             {
                 const char* name = archive_entry_pathname_utf8(e);
-                s->mEntries.push_back({name ? name : archive_entry_pathname(e), (uint64_t)archive_entry_size(e)});
+                name = name ? name : archive_entry_pathname(e); // reG2-3D (turn 1031): NULL too, for such a name
+                s->mEntries.push_back({name ? name : "?", (uint64_t)archive_entry_size(e)});
             }
         }
         archive_read_free(a);
@@ -298,7 +300,8 @@ public:
         archive_entry* e;
         size_t index = 0;
         bool ok = a != NULL;
-        while (ok && archive_read_next_header(a, &e) == ARCHIVE_OK)
+        int r; // reG2-3D (turn 1031): the same entries as in Open
+        while (ok && ((r = archive_read_next_header(a, &e)) == ARCHIVE_OK || r == ARCHIVE_WARN))
         {
             if (archive_entry_filetype(e) != AE_IFREG)
             {

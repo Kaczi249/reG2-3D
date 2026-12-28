@@ -12,6 +12,8 @@
 #include <string.h>
 #include <limits.h>
 #include <algorithm>
+#include <map>
+#include <string>
 #include <mutex>
 #include <vector>
 
@@ -251,7 +253,10 @@ bool OpenWav(Stream* s, const char* path)
         else if (!memcmp(chunk, "data", 4))
         {
             s->mDataStart = ftell(s->mFile);
-            s->mDataSize = size;
+            // reG2-3D (turn 1031): a file cut short holds less than its header says
+            fseek(s->mFile, 0, SEEK_END);
+            const long left = ftell(s->mFile) - s->mDataStart;
+            s->mDataSize = left > 0 && (u32)left < size ? (u32)left : size;
             break;
         }
         else
@@ -862,6 +867,48 @@ void DropFading()
     sDriver->mFadingStreams.clear();
 }
 
+} // namespace
+
+// reG2-3D (turn 1031): see port_platform.hpp
+bool port_ApkAsset(const char* name, char* pPath, size_t size)
+{
+#if defined(__ANDROID__)
+    const char* pStorage = SDL_GetAndroidInternalStoragePath();
+    if (!pStorage)
+    {
+        return false;
+    }
+    std::string flat(name);
+    for (char& c : flat)
+    {
+        c = c == '/' ? '_' : c;
+    }
+    snprintf(pPath, size, "%s/apk_%s", pStorage, flat.c_str());
+    static std::recursive_mutex sMutex;
+    static std::map<std::string, bool> sCopied;
+    std::lock_guard<std::recursive_mutex> lock(sMutex);
+    const auto it = sCopied.find(flat);
+    if (it != sCopied.end())
+    {
+        return it->second;
+    }
+    size_t bytes = 0;
+    void* pData = SDL_LoadFile((std::string("assets/") + name).c_str(), &bytes);
+    const bool ok = pData && SDL_SaveFile(pPath, pData, bytes);
+    SDL_free(pData);
+    sCopied[flat] = ok;
+    SDL_Log("APK asset %s: %s", name, ok ? "copied" : "not there");
+    return ok;
+#else
+    (void)name;
+    (void)pPath;
+    (void)size;
+    return false;
+#endif
+}
+
+namespace
+{
 // reG2-3D: opens a weather sound by name: the runtime's assets/audio next to the binary first, then the working
 // folder's own and its parents (a test profile's cwd is the game folder, not the runtime).
 Stream* OpenWeatherWav(const char* name)
@@ -872,6 +919,19 @@ Stream* OpenWeatherWav(const char* name)
     }
     char path[PATH_MAX];
     Stream* s = NULL;
+    if (port_ApkAsset((std::string("audio/") + name).c_str(), path, sizeof(path)))
+    {
+        Stream* candidate = new Stream();
+        if (OpenWav(candidate, path))
+        {
+            return candidate;
+        }
+        if (candidate->mFile)
+        {
+            fclose(candidate->mFile);
+        }
+        delete candidate;
+    }
     const char* pBase = SDL_GetBasePath();
     const char* prefixes[5] = {NULL, NULL, "assets/audio/", "../assets/audio/", "../../assets/audio/"};
     char basePrefix[PATH_MAX];

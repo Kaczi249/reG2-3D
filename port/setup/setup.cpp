@@ -662,6 +662,12 @@ bool port_PrepareGameFolder(bool forceSetup, bool server, const char* dataDir)
     if (ec || dir.empty())
     {
         SDL_Log("Cannot enter the game folder %s: %s", PathToUtf8(dir).c_str(), ec ? ec.message().c_str() : SDL_GetError());
+        // reG2-3D (turn 1031): said to the player too; the game closed without a word
+        if (!server && !EnvSet("GTA2_NO_MESSAGEBOX"))
+        {
+            const std::string text = "The game folder cannot be opened:\n" + PathToUtf8(dir) + "\n\nIt was given by: " + why;
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "reG2-3D", text.c_str(), NULL);
+        }
         return false;
     }
     // Folders the game writes to and does not create.

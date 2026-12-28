@@ -1931,6 +1931,18 @@ bool PedMuzzle(const void* pSource, float out[3])
     return false;
 }
 
+int PedMuzzleAge(const void* pSource)
+{
+    for (int i = 0; i < 64; i++)
+    {
+        if (pSource && sMuzzles[i].mKey == pSource)
+        {
+            return sMuzzleSeq - sMuzzles[i].mSeq;
+        }
+    }
+    return -1;
+}
+
 bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3])
 {
     if (!pSource)
@@ -2680,7 +2692,19 @@ static void EyeTiltPoint(const Instance& instance, float p[3], bool direction)
     if (!direction)
     {
         const float c = cosf(instance.mAngle), s = sinf(instance.mAngle);
-        const float ey = sEyeHead[0] * s + sEyeHead[1] * c, ez = sEyeHead[2];
+        // Turn 1031: about the camera itself, which the body is drawn a little off from (frame3d.cpp fpX..fpZ): about the
+        // body's own eyes a pistol slid out of the picture's lower edge with a look down.
+        float eye[3] = {sEyeHead[0], sEyeHead[1], sEyeHead[2]};
+        const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+        if (camera.mValid)
+        {
+            const float at[3] = {camera.mEye.mX - instance.mX, camera.mEye.mY - instance.mY, camera.mEye.mZ - instance.mZ};
+            if (at[0] * at[0] + at[1] * at[1] < 0.25f)
+            {
+                memcpy(eye, at, sizeof(eye));
+            }
+        }
+        const float ey = eye[0] * s + eye[1] * c, ez = eye[2];
         p[1] += ey - (ey * ct - ez * st);
         p[2] += ez - (ey * st + ez * ct);
     }
@@ -9631,7 +9655,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             if (punch >= 0.0f)
             {
                 // An overhand throw: the arm comes up behind the shoulder and swings forward over it.
-                MatTwistAndRoll(0.0f, 0.18f, 0.25f + 1.20f * pExt + 0.45f * pWind, out);
+                // First person: wider of the shoulder, so the hand passes beside the crosshair.
+                MatTwistAndRoll(0.0f, 0.18f + 0.22f * pv.fp, 0.25f + 1.20f * pExt + 0.45f * pWind, out);
             }
             else
             {
@@ -11827,7 +11852,7 @@ void Draw(const GLFuncs& gl)
                 // The chest stays only while the eye looks down past 40 degrees: there it leans out over the chest
                 // (frame3d's bowed head). Looking ahead the eye stands in the raised chest, and a punch swings the
                 // shoulders through it.
-                const bool keepChest = sFoldSet == 1 && PortPass3D::GetCamera().mFwd.mZ < -0.64f;
+                const bool keepChest = sFoldSet == 1 && instance.mEyeTilt > -0.2f && PortPass3D::GetCamera().mFwd.mZ < -0.64f;
                 if (keepChest)
                 {
                     for (int j = 0; j < open.mBoneCount; j++)

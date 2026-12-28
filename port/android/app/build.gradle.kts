@@ -48,6 +48,11 @@ val copy3dAssets = tasks.register<Sync>("copy3dAssets") {
         include("*.rgba", "*.bin")
     }
     from(rootProject.file("../../assets/audio")) { into("audio") }
+    // reG2-3D (turn 1031): the fills of the map's open walls (world3d_bake.cpp)
+    from(rootProject.file("../../assets/facefills")) {
+        into("facefills")
+        include("*.csv")
+    }
     into(generatedAssets.map { it.dir("assets") })
 }
 

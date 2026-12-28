@@ -330,7 +330,16 @@ void Load()
                 p += 2;
                 while (*p)
                 {
-                    bytes.push_back((BYTE)strtoul(p, &p, 16));
+                    // reG2-3D (turn 1031): a damaged entry ends here; strtoul stays where it finds no digit, for ever
+                    char* pNext;
+                    const BYTE value = (BYTE)strtoul(p, &pNext, 16);
+                    if (pNext == p)
+                    {
+                        SDL_Log("Registry: damaged entry %s", name.c_str());
+                        break;
+                    }
+                    bytes.push_back(value);
+                    p = pNext;
                     if (*p == ',')
                     {
                         p++;
