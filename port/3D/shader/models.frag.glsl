@@ -708,7 +708,14 @@ void main()
     float up = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
 // A soft key from over one shoulder, so a face and a fold have a lit side and a shaded one at any hour.
     float key = clamp(dot(n, vec3(-0.46, 0.55, 0.70)) * 0.5 + 0.5, 0.0, 1.0);
-    lit = mix(lit, albedo * (0.62 + 0.26 * up + 0.36 * key * key), uSelfLit);
+// The hour rules how much of it there is: the level's own ambient (white 1 at noon, about 0.2 and cool at night,
+// pink at dusk) tints the term, dims it and takes its share down, so after dark a body stands in the light of the
+// street — the ambient and the lamps around it — and not in a light of its own.
+    float hour = clamp(dot(uAmbientLight, vec3(0.30, 0.59, 0.11)), 0.0, 1.0);
+    vec3 tint = mix(vec3(1.0), uAmbientLight / max(hour, 0.02), 0.6 * (1.0 - hour));
+// A little is left at night (half of the brightness, half the share), so a dark suit still parts from a dark wall.
+    float keep = pow(hour, 0.45);
+    lit = mix(lit, albedo * tint * keep * (0.62 + 0.26 * up + 0.36 * key * key), uSelfLit * (0.45 + 0.55 * hour));
   }
 // A ringing phone's handset, a lit lamp lens, the taxi's roof sign: the surfaces that light themselves. The draw
 // loop hands uGlow to the material and zero to the rest of the model.

@@ -293,7 +293,7 @@ The complete list with descriptions is in [README-3D.md](../README-3D.md) (the s
 
 `build_ped.py` → three `build_ped.py` runs → `pedpose.py` strips for the affected poses/looks →
 `modelsheet.py` views → hidden ped test (`REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=158 REG2_3D_TESTHAIR=…`).
-The rig is contract-frozen (`BODY`-free, 47 bones).
+The rig is contract-frozen (`BODY`-free, 57 bones).
 
 ### A weapon change
 

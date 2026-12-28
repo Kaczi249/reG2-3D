@@ -98,6 +98,7 @@
     X(PFNGLGENERATEMIPMAPPROC, glGenerateMipmap)                           \
     X(PFNGLDRAWELEMENTSPROC, glDrawElements)                               \
     X(PFNGLDISABLEVERTEXATTRIBARRAYPROC, glDisableVertexAttribArray)       \
+    X(PFNGLUNIFORM4FVPROC, glUniform4fv)                                   \
     X(PFNGLUNIFORMMATRIX4FVPROC, glUniformMatrix4fv)                       \
     X(PFNGLPOLYGONOFFSETPROC, glPolygonOffset)                             \
     /* reG2-3D: the Vulkan V2 model pass reads the model program's uniforms back at each draw (vk_models.cpp). */ \

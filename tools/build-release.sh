@@ -171,7 +171,9 @@ build_android() {
     export GRADLE_USER_HOME="$TOOLS/gradle-home" REG2_ANDROID_BUILD_DIR="$FORK/build/build-android"
     PATH="$JAVA_HOME/bin:$PATH"
     export PATH
-    (cd "$FORK/port/android" && ./gradlew -I "$FORK/tools/android/android-build-dir.gradle" \
+    # --no-daemon: a daemon left by another checkout that shares gradle-home keeps that checkout's SDK path, and javac then
+    # finds no android.* packages once the checkout is gone.
+    (cd "$FORK/port/android" && ./gradlew --no-daemon -I "$FORK/tools/android/android-build-dir.gradle" \
         -Preg2.deps="$TOOLS/deps-android" assembleDebug assembleRelease)
     mkdir -p "$FORK/release/release-android"
     cp "$FORK/build/build-android/_app/outputs/apk/debug/app-debug.apk" \

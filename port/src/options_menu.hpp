@@ -25,6 +25,8 @@ void Draw(Frontend* pFrontend);
 
 // reG2-3D: the settings menu's page is up and covers the frontend's logo pad (menu.hpp's LogoHidden, frontend_page.cpp).
 bool HidesLogo();
+// reG2-3D (turn 1011): the settings menu's page is shown under MENU STYLE NEW (the shell is the whole page).
+bool ModernPage();
 
 // The pointer on an original page this frame, in the frame's coordinates, and whether it clicked; false when it neither
 // moved nor clicked.

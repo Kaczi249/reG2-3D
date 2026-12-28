@@ -1206,6 +1206,14 @@ void Frontend::DrawMenu()
 
             if (option_idx == pMenuPage->mCurrentOptionIdx)
             {
+#if defined(GTA2_PORT)
+                // reG2-3D (turn 1011): MENU STYLE NEW: the selected option on the menus' bar (port/src/menu_shell.hpp)
+                if (mState == FrontendState::Menu_Navigation_1)
+                {
+                    PortFrontend::Highlight(x_pos - 12.0f, y_pos - 2.0f,
+                                            x_pos + Frontend::GetMaxTextWidth(wstr_array, mSelectedFont) + 12.0f, y_pos + 14.0f);
+                }
+#endif
                 DrawStringDefaultPalette(wstr_array, x_pos, y_pos, mSelectedFont, 1);
 
                 if (mCurrentPageIdx == MENUPAGE_PLAY)
@@ -3213,7 +3221,11 @@ void Frontend::Render()
         // reG2-3D: a full-page art (the score tables, results, credits) keeps the 640x480 page centred, the split pages
         // stretch their photo art across the frame.
         PortFrontend::BeforeBackground();
-        DrawBackground();
+        // reG2-3D (turn 1011): MENU STYLE NEW's settings page is the menu shell alone (port/src/menu_shell.hpp)
+        if (!PortFrontend::SkipsBackground())
+        {
+            DrawBackground();
+        }
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the logo at its own shape over the art stretched across the frame, the
         // page's own drawings (text, figures) in the design's own pixels.
         PortFrontend::Page();

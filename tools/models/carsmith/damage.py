@@ -22,9 +22,10 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILE = os.path.join(HERE, "damage.npz")
-BEND, SHADE = .0012, .10            # an edge is split where the fold leaves the straight line by this many cells, or the tone by this much
-EDGE, EDGE_PARTS = .027, .045       # cells: the longest edge a face may have where the metal folds: the body, the rest
+BEND, SHADE = .0018, .13            # an edge is split where the fold leaves the straight line by this many cells, or the tone by this much
+EDGE, EDGE_PARTS = .032, .045       # cells: the longest edge a face may have where the metal folds: the body, the rest
 DROP, DROP_MAX, PUSH = .19, .075, .016      # share of the height and cells a full dent goes down, cells it goes in
+SKIP = ("car_tyre", "car_rim", "car_trim_cabin")       # what refine leaves as it is
 _store = None
 
 
@@ -100,17 +101,28 @@ def sample(m, p, size):
     return (q[..., i, j] * (1 - fv) * (1 - fu) + q[..., i + 1, j] * fv * (1 - fu) + q[..., i, j + 1] * (1 - fv) * fu + q[..., i + 1, j + 1] * fv * fu)
 
 
+def _lift(y, top):
+    """How much of a dent a point at the height y takes: none at the sill, all of it from the belt up (as the shader has it)."""
+    up = np.clip((y / top - .16) / .55, 0, 1)
+    return up * up * (3 - 2 * up)
+
+
 def refine(mesh, car, size):
     """Halve the long edges where the metal folds, unless the fold is straight along them. An edge is judged by its own
-    two ends and the map between them, so neighbours stay joined."""
+    two ends and the map between them, so neighbours stay joined. What is judged is what the shader does with the map:
+    the depth times the lift of the height, and the tone only where it shows (paint, cloth and glass). The cabin is not
+    drawn while the doors are shut and bends with its own vertices."""
     m = maps(car)
     if m is None:
         return
-    drop = min(mesh.bounds()[1][1] * DROP, DROP_MAX) / 255.0
+    top = mesh.bounds()[1][1]
+    drop = min(top * DROP, DROP_MAX) / 255.0
     for name, chunks in mesh.parts.items():
-        if any(k in name for k in ("car_tyre", "car_rim")):
+        if any(k in name for k in SKIP):
             continue
-        edge = EDGE if "paint" in name or "canvas" in name else EDGE_PARTS
+        body = "paint" in name or "canvas" in name
+        edge = EDGE if body else EDGE_PARTS
+        shade = SHADE if body or "glass" in name else np.inf
         for c, (p, n, u) in enumerate(chunks):
             for _ in range(3):
                 t = p.reshape(-1, 3, 3)
@@ -121,9 +133,14 @@ def refine(mesh, car, size):
                 a, b = a[i, j], b[i, j]
                 if len(a):
                     fa, fb = sample(m, a, size), sample(m, b, size)
-                    off = [np.abs(sample(m, a + (b - a) * s, size) - fa - (fb - fa) * s).max(1) for s in (.25, .5, .75)]
-                    off = np.maximum.reduce(off)
-                    cut[i, j] = (off[0] * drop > BEND) | (off[1] / 128.0 > SHADE)
+                    la, lb = _lift(a[:, 1], top), _lift(b[:, 1], top)
+                    bend, tone = [], []
+                    for s in (.25, .5, .75):
+                        q = a + (b - a) * s
+                        f = sample(m, q, size)
+                        bend.append(np.abs(f[0] * _lift(q[:, 1], top) - fa[0] * la - (fb[0] * lb - fa[0] * la) * s).max(0))
+                        tone.append(np.abs(f[1] - fa[1] - (fb[1] - fa[1]) * s).max(0))
+                    cut[i, j] = (np.maximum.reduce(bend) * drop > BEND) | (np.maximum.reduce(tone) / 128.0 > shade)
                 if not cut.any():
                     break
                 p, n, u = _split(cut, p, n, u)

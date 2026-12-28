@@ -479,6 +479,8 @@ void MenuScreen(Frontend* pFrontend)
         }
         pFrontend->mMenuScreen = RedBar_16;
         wcsncpy(pFrontend->mMenuPagesArray[kMenuPage].mElementsArray[0].mElementNameStr, PortMenu::Title(), 50);
+        // reG2-3D (turn 1011): MENU STYLE NEW's shell draws the title in its header (menu_modern.inl)
+        pFrontend->mMenuPagesArray[kMenuPage].mElementsArray[0].mIsItDisplayed = !PortMenu::ModernStyle();
     }
     else if (gPortFrontendScreen)
     {
@@ -594,6 +596,13 @@ bool DrawDialog(Frontend* pFrontend)
 bool HidesLogo()
 {
     return sShown && PortMenu::LogoHidden();
+}
+
+// reG2-3D (turn 1011): the settings menu's page is the one shown, under MENU STYLE NEW: the page is the shell's
+// (frontend_page.cpp draws no art and no title bar for it).
+bool ModernPage()
+{
+    return sShown && gFrontend && gFrontend->mCurrentPageIdx == kMenuPage && PortMenu::ModernStyle();
 }
 
 void Draw(Frontend* pFrontend)

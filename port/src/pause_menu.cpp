@@ -29,6 +29,7 @@
 #include "winmain.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen pause tabs are drawn by the separate GTA2 presentation module.
 #include "pause_menu_gta2.hpp"
+#include "menu_shell.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE on the RADIO line (port/src/mixtape.cpp)
 #include "mixtape.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL takes NEXT STATION in a radio car (port/src/radio_dial.cpp)
@@ -609,6 +610,14 @@ static bool Navigate(s32 action)
     {
         i++;
     }
+    // reG2-3D (turn 1011): MENU STYLE NEW: Page Up and Page Down (the pad's LB and RB), Q and E switch the tabs from
+    // any page but the saves (their cities, below) and a key being bound.
+    if (PortMenu::ModernStyle() && PortMenu::PauseTabsActive() && !PortMenu::OnSaves() &&
+        (action == DIK_PRIOR || action == DIK_Q || action == DIK_NEXT || action == DIK_E))
+    {
+        Apply(PortMenu::StepPauseTab(action == DIK_PRIOR || action == DIK_Q ? -1 : 1));
+        return true;
+    }
     // LOAD GAME's cities: also Page Up and Page Down (the pad's LB and RB), Q and E, as in the frontend.
     const bool previousCity = action == DIK_PRIOR || action == DIK_Q;
     if (PortMenu::OnSaves() && (previousCity || action == DIK_NEXT || action == DIK_E))
@@ -919,7 +928,15 @@ void Draw()
     const f32 scale = PortScreenUiScale().ToFloat() * (1 - 2 * PortSettings::SafeArea());
     const f32 left = (gViewCamera->mScreenPxWidth - 640.0f * scale) / 2;
     const f32 top = (gViewCamera->mScreenPxHeight - 480.0f * scale) / 2;
-    const f32 menuTop = top + 10 * scale;
+    // reG2-3D (turn 1011): MENU STYLE NEW lays the page out on the whole canvas (the header is its top), in the shell
+    // framed by the screen; the map page takes the room under the tab row.
+    const bool modern = PortMenu::ModernStyle();
+    const f32 menuTop = modern ? top : top + 10 * scale;
+    PortPauseMenuGta2::SetMapLayout(modern);
+    if (modern)
+    {
+        PortMenuShell::SetFrame(scale, left, top, -left / scale, -top / scale, 640.0f + left / scale, 480.0f + top / scale);
+    }
     PortMenu::OfferRadio(sNetwork ? NULL : StationName());
     f32 page[4];
     const bool hudMap = !sNetwork && MapOnHudScreen(page);
@@ -971,9 +988,17 @@ void Draw()
         UseFrontendStyle(false);
         PortPauseMenuGta2::DrawMapText(scale, left, menuTop);
         const f32 panelLeft = -left / scale;
-        // reG2-3D (turn 742, turn 770): the pause pages' header (the page's title and the logo; no red title bar).
-        PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, PortMenu::Title());
-        PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
+        // reG2-3D (turn 1011): MENU STYLE NEW: the shell's header, tab row and footer
+        if (modern)
+        {
+            PortMenu::DrawModernChrome(scale, left, menuTop);
+        }
+        else
+        {
+            // reG2-3D (turn 742, turn 770): the pause pages' header (the page's title and the logo; no red title bar).
+            PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, PortMenu::Title());
+            PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
+        }
         UseGameStyle();
         if (back)
         {
@@ -1026,7 +1051,8 @@ void Draw()
         Transcript(rowTop, room, scale, left, menuTop);
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): keep the category bar over every fullscreen pause page.
-    if (PortMenu::PauseTabsActive())
+    // reG2-3D (turn 1011): MENU STYLE NEW's tab row is the page's own (PortMenu::Draw)
+    if (PortMenu::PauseTabsActive() && !modern)
     {
         UseFrontendStyle(false);
         PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());

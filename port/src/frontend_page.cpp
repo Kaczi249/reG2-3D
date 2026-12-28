@@ -2,6 +2,8 @@
 #include "title_bar.hpp"
 #include "Frontend.hpp"
 #include "options_menu.hpp"
+// reG2-3D (turn 1011): MENU STYLE NEW's shell
+#include "menu_shell.hpp"
 #include "types.hpp"
 #include <math.h>
 #include <stdio.h>
@@ -175,6 +177,32 @@ bool LoadPad(Frontend* pFrontend)
     return true;
 }
 
+// reG2-3D (turn 1011): MENU STYLE NEW on this screen: the settings menu's own page (kModernMenu: the shell is the whole
+// page, the art is not drawn), or a page of a photo beside its menu (kModernSplit: the art in its own pixels in the
+// middle of the frame, the shell's backdrop beside it). The pages that are one picture stay as they are.
+enum ModernKind
+{
+    kNotModern,
+    kModernMenu,
+    kModernSplit
+};
+
+ModernKind Modern()
+{
+    if (gFrontend == nullptr || !PortMenuShell::Active())
+    {
+        return kNotModern;
+    }
+    if (PortOptionsMenu::ModernPage())
+    {
+        return kModernMenu;
+    }
+    return SinglePage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))) ? kNotModern : kModernSplit;
+}
+
+// The art's edges fade into the backdrop over this much of a wide frame's sides.
+const f32 kModernEdge = 110.0f;
+
 // A solid rectangle of the design's coordinates.
 void Rect(f32 left, f32 top, f32 right, f32 bottom, u32 colour)
 {
@@ -197,6 +225,16 @@ void BeforeBackground()
     {
         return;
     }
+    // reG2-3D (turn 1011): MENU STYLE NEW: the shell's backdrop over the whole frame; the art of a page with a photo
+    // goes over its middle in its own pixels (never stretched), black fading out beside it (Page).
+    if (Modern() != kNotModern)
+    {
+        port_FrontendStretch(false);
+        const f32 sideX = static_cast<f32>(screenW - designW) * 0.5f;
+        PortMenuShell::SetFrame(1.0f, 0.0f, 0.0f, -sideX, 0.0f, static_cast<f32>(designW) + sideX, static_cast<f32>(designH));
+        PortMenuShell::Backdrop();
+        return;
+    }
     if (!SinglePage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))))
     {
         return;
@@ -211,6 +249,19 @@ void BeforeBackground()
     }
 }
 
+bool SkipsBackground()
+{
+    return Modern() == kModernMenu;
+}
+
+void Highlight(f32 left, f32 top, f32 right, f32 bottom)
+{
+    if (Modern() == kModernSplit)
+    {
+        PortMenuShell::SelectedRow(left, top, right, bottom, true);
+    }
+}
+
 void Page()
 {
     int designW = 0;
@@ -219,7 +270,26 @@ void Page()
     int screenH = 0;
     port_FrameSize(&designW, &designH);
     port_FrameScreenSize(&screenW, &screenH);
-    if (designW > 0 && designH > 0 && gFrontend != nullptr &&
+    // reG2-3D (turn 1011): MENU STYLE NEW: the settings menu's page is the shell's alone; a page with a photo has its
+    // art in its own pixels, the black of its edges fading into the backdrop on a wide frame, and the one title bar.
+    const ModernKind modern = designW > 0 && designH > 0 ? Modern() : kNotModern;
+    if (modern == kModernMenu)
+    {
+        port_FrontendStretch(false);
+        return;
+    }
+    if (modern == kModernSplit)
+    {
+        const f32 sideX = static_cast<f32>(screenW - designW) * 0.5f;
+        if (sideX > 0.5f)
+        {
+            const f32 edge = sideX < kModernEdge ? sideX : kModernEdge;
+            PortMenuShell::Fade(static_cast<f32>(designW), 0.0f, static_cast<f32>(designW) + edge, static_cast<f32>(designH), 0x000000, 1.0f,
+                                0.0f, false);
+            PortMenuShell::Fade(-edge, 0.0f, 0.0f, static_cast<f32>(designH), 0x000000, 0.0f, 1.0f, false);
+        }
+    }
+    else if (designW > 0 && designH > 0 && gFrontend != nullptr &&
         SinglePage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))))
     {
         // The whole page is the art, drawn in its own pixels: only the settings pages' logo pad is blacked (the art's
@@ -286,7 +356,16 @@ void Page()
 #else
 namespace PortFrontend
 {
+bool SkipsBackground()
+{
+    return false;
+}
+
 void Page()
+{
+}
+
+void Highlight(f32, f32, f32, f32)
 {
 }
 } // namespace PortFrontend

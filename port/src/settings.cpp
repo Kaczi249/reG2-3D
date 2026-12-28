@@ -115,14 +115,14 @@ const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps
                                // reG2-3D (docs-3d/STATUS-3D.md, turn 541): FONTS in the HUD group, after HUD STYLE
                                // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group
                                // reG2-3D (turn 993): the MINIMAP group is the MINIMAP subpage now
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback};
+                               kHudGroup, kHudScale, kHudStyle, kMenuStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
                                // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group
                                // reG2-3D (turn 993): the MINIMAP group is the MINIMAP subpage now
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
+                               kHudGroup, kHudScale, kHudStyle, kMenuStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
 // reG2-3D: no separate VIEW group here: the camera options are on the CAMERA page, BRIGHTNESS in GRAPHICS
@@ -130,7 +130,7 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
                                // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group
                                // reG2-3D (turn 993): the MINIMAP group is the MINIMAP subpage now
-                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback};
+                               kHudGroup, kHudScale, kHudStyle, kMenuStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback};
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
 // reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
@@ -222,7 +222,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (turn 993): SEUKO MOD (the mod menu) and its native cheats' master switch
                                        L"MOD MENU", L"CHEATS",
                                        // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
-                                       L"VEHICLE HANDLING"};
+                                       L"VEHICLE HANDLING",
+                                       // reG2-3D (turn 1011): MENU STYLE (menu_shell.hpp)
+                                       L"MENU STYLE"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1190,6 +1192,17 @@ const Translation kTranslations[] = {
       L"REIFEN MIT ECHTER HAFTUNG, WEICHE LENKUNG UND DRIFTS MIT DER HANDBREMSE. DER VERKEHR FÄHRT WIE BISHER",
       L"GOMME CON VERA ADERENZA, STERZO FLUIDO E DERAPATE COL FRENO A MANO. IL TRAFFICO NON CAMBIA",
       L"NEUMÁTICOS CON AGARRE REAL, DIRECCIÓN SUAVE Y DERRAPES CON EL FRENO DE MANO. EL TRÁFICO NO CAMBIA"}},
+    // reG2-3D (turn 1011): MENU STYLE (menu_shell.hpp)
+    {L"MENU STYLE", NULL, "r2_587", {L"STYLE DES MENUS", L"MENÜSTIL", L"STILE MENU", L"ESTILO DE MENÚS"}},
+    {L"ONE LAYOUT FOR EVERY MENU: TABS ON TOP, THE OPTIONS' CATEGORIES ON THE LEFT", NULL, "r2_588",
+     {L"UNE MISE EN PAGE POUR TOUS LES MENUS : ONGLETS EN HAUT, CATÉGORIES DES OPTIONS À GAUCHE",
+      L"EIN LAYOUT FÜR ALLE MENÜS: REITER OBEN, DIE KATEGORIEN DER OPTIONEN LINKS",
+      L"UN LAYOUT PER TUTTI I MENU: SCHEDE IN ALTO, CATEGORIE DELLE OPZIONI A SINISTRA",
+      L"UN DISEÑO PARA TODOS LOS MENÚS: PESTAÑAS ARRIBA, CATEGORÍAS DE LAS OPCIONES A LA IZQUIERDA"}},
+    {L"THE MENUS AS THEY WERE BEFORE THE NEW LAYOUT", NULL, "r2_589",
+     {L"LES MENUS TELS QU'ILS ÉTAIENT AVANT", L"DIE MENÜS WIE VOR DEM NEUEN LAYOUT", L"I MENU COM'ERANO PRIMA",
+      L"LOS MENÚS COMO ERAN ANTES"}},
+    {L"PAUSE", NULL, "r2_590", {L"PAUSE", L"PAUSE", L"PAUSA", L"PAUSA"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1487,6 +1500,9 @@ const char* ScreenName(Id id)
         // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
         case kHandling:
             return "port_handling";
+        // reG2-3D (turn 1011): MENU STYLE
+        case kMenuStyle:
+            return "port_menu_style";
         // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp reads the switch too)
         case kMotionBlur:
             return "port_motion_blur";
@@ -1852,6 +1868,7 @@ const PresetValue kModeValues[] = {
     {kLookAhead, {0, 1, 1}},
     // reG2-3D: the HUD, the reticle and the aiming camera
     {kHudStyle, {0, 1, 1}},            {kFontStyle, {0, 1, 1}},      {kMinimap, {0, 0, 1}},
+    {kMenuStyle, {0, 1, 1}}, // reG2-3D (turn 1011): the menus' own layout is CLASSIC's too
     {kSpeedometer, {0, 1, 1}},         {kDamageFeedback, {0, 1, 1}}, {kCrosshair, {0, 1, 1}},
     {kReticle, {0, 1, 1}},             {kAimCamera, {0, 1, 1}},      {kStrafeAnimation, {0, 1, 1}},
     // reG2-3D (turn 806): the 3D view's aiming; MODERN reaches farthest with the assist
@@ -2311,6 +2328,26 @@ bool HudStyleNew()
     }
 #endif
     return Clamp(Screen(kHudStyle), 0, kNumHudStyles - 1) == 1;
+}
+
+// reG2-3D (turn 1011): MENU STYLE: CLASSIC (0) or NEW (1, the shared shell of menu_shell.hpp); SDL only (the shell draws
+// with port_DrawPicture). REG2_3D_MENUSTYLE=0/1 overrides the stored option, for tests.
+bool MenuStyleNew()
+{
+#if defined(GTA2_PORT_SDL)
+    static const int sEnv = []()
+    {
+        const char* pValue = getenv("REG2_3D_MENUSTYLE");
+        return !pValue || !*pValue ? -1 : (atoi(pValue) != 0 ? 1 : 0);
+    }();
+    if (sEnv >= 0)
+    {
+        return sEnv != 0;
+    }
+    return Clamp(Screen(kMenuStyle), 0, 1) == 1;
+#else
+    return false;
+#endif
 }
 
 // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS: the rebuilt outline faces (true, the default) or the game's own
@@ -2987,6 +3024,10 @@ const wchar_t* Help(Id id)
         case kHudStyle:
             return HudStyleNew() ? L"GTA SAN ANDREAS STYLE: WEAPON BOX WITH AMMO, CLOCK, ARMOR AND HEALTH BARS AND GREEN CASH AT THE TOP RIGHT"
                                  : L"THE ORIGINAL GTA2 HUD";
+        // reG2-3D (turn 1011): MENU STYLE
+        case kMenuStyle:
+            return MenuStyleNew() ? L"ONE LAYOUT FOR EVERY MENU: TABS ON TOP, THE OPTIONS' CATEGORIES ON THE LEFT"
+                                  : L"THE MENUS AS THEY WERE BEFORE THE NEW LAYOUT";
         // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS
         case kFontStyle:
             return FontFaces() ? L"ALL TEXT FROM THE GAME'S FONTS REBUILT AS SMOOTH OUTLINES, SHARP AT ANY SCREEN SIZE"
@@ -3406,6 +3447,10 @@ void Value(Id id, wchar_t* pOut)
         // reG2-3D: HUD STYLE
         case kHudStyle:
             Format(pOut, kValueLength, L"%ls", Translate(HudStyleNew() ? L"NEW" : L"CLASSIC"));
+            break;
+        // reG2-3D (turn 1011): MENU STYLE
+        case kMenuStyle:
+            Format(pOut, kValueLength, L"%ls", Translate(MenuStyleNew() ? L"NEW" : L"CLASSIC"));
             break;
         // reG2-3D: VEHICLE HANDLING
         case kHandling:
@@ -3893,6 +3938,10 @@ void Change(Id id, s32 delta)
         // reG2-3D: HUD STYLE
         case kHudStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap((HudStyleNew() ? 1 : 0) + delta, kNumHudStyles));
+            break;
+        // reG2-3D (turn 1011): MENU STYLE
+        case kMenuStyle:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
             break;
         // reG2-3D (turn 779): RETICLE
         case kReticle:

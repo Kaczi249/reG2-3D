@@ -139,6 +139,8 @@ enum Id
     kSeukoCheats,
     // reG2-3D: VEHICLE HANDLING: the original's or MODERN (port/src/driving.cpp)
     kHandling,
+    // reG2-3D (turn 1011): MENU STYLE: NEW (the shared shell of menu_shell.hpp) or CLASSIC (the menus as before)
+    kMenuStyle,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -265,6 +267,9 @@ bool Clock();
 f32 HudScale();
 // reG2-3D: HUD STYLE: NEW draws the GTA San Andreas style HUD (hud_sa.hpp), CLASSIC the original GTA2 one.
 bool HudStyleNew();
+// reG2-3D (turn 1011): MENU STYLE: NEW draws the main menu, the options and the pause menu in one shared layout
+// (menu_shell.hpp, menu_modern.inl), CLASSIC the menus as they were before it. REG2_3D_MENUSTYLE=0/1 overrides.
+bool MenuStyleNew();
 // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS: NEW (the default) draws every text from the game's fonts rebuilt
 // as outline faces, ORIGINAL the game's own pixel text; port/renderer/gbh_api.cpp follows it (REG2_3D_FONTHD still
 // overrides).

@@ -1,6 +1,6 @@
 # PLAN-VR: pełna wersja PCVR reG2-3D
 
-Stan na 2026-12-28. To jest plan: nic z niego nie jest jeszcze zrobione. Liczby pochodzą z kodu, dokumentacji i plików
+Stan na 2026-12-28. Zrobione są tekstury materiałów broni (§6.1) i bazowe modele dłoni (§3.4), reszta to plan. Liczby pochodzą z kodu, dokumentacji i plików
 `.glb` w drzewie roboczym z tego dnia. Czego nie udało się potwierdzić, zebrane jest w §10.
 
 ## 1. Ustalenia
@@ -12,16 +12,37 @@ Decyzje użytkownika:
 - **Maksymalna jakość broni, rąk i wnętrz pojazdów.**
 - **Pociski lecą jak w grze**: ta sama prędkość, zasięg i kolizje.
 - **Przeładowanie i magazynki powstają od zera**, bo gra ich nie ma.
+- **Dłonie na gotowej siatce bazowej**, dopracowanej do §6. Użyta: „Hand - Realistic” z Human Base Meshes 1.4.1
+  Blender Studio, CC0.
+- **Naboje z upuszczonego magazynka wracają do zapasu.** Przepadanie jest opcją.
+- **Pistolet zachowuje odstęp 0,70 s** z gry.
+- **Logika gry zostaje pierwotna i nie jest modyfikowana** (§1.1). Ta zasada ma pierwszeństwo przed resztą planu.
 
 Założenia przyjęte w planie:
 
-- Domyślne jest **przeładowanie ręczne**. Uproszczone i automatyczne są opcjami.
-- Logika gry zostaje bez zmian: 30 kroków na sekundę, te same misje, zapisy i AI.
+- Domyślne jest **przeładowanie ręczne** (przyjęte przeze mnie, bez sprzeciwu). Uproszczone i automatyczne są opcjami.
 - Tylko jeden gracz. Gra sieciowa przesyła wejście jako 32 bity na gracza i nie ma tam miejsca na pozy rąk.
 - Renderer OpenGL (§3.2).
 
 Największe ryzyka: nakład pracy na modele, choroba symulatorowa przy jeździe i dopasowanie celowania w 3D do pocisków,
 które w grze lecą po płaszczyźnie.
+
+### 1.1 Nie zmieniamy logiki gry
+
+VR **czyta** stan gry, **podaje jej wejście** (przyciski, gałki, kierunek celowania) i **rysuje** obraz. Nie zmienia
+obrażeń, amunicji, odstępów strzałów, AI, fizyki, misji ani zapisów. Pliki w `Source/` dostają najwyżej wpięcia wejścia
+i obrazu, takie jak dzisiejszy widok 3D. Skutki dla planu:
+
+| Temat | Rozwiązanie bez zmiany logiki |
+| --- | --- |
+| Magazynki i przeładowanie | nakładka: blokuje przycisk strzału, gdy broń nie jest gotowa; `mAmmo` liczy gra |
+| Podwójny pistolet | strzela parą, jak w grze; spust dowolnej ręki wyzwala oba, celuje ręka główna |
+| Szybkostrzelność | jak w grze dla każdej broni |
+| Strzelanie z auta | tylko bronie samochodowe, jak w grze |
+| Znajdźki, telefony | przez podejście, jak w grze; ruch ręki to najwyżej animacja |
+| Cios i pałka | zamach ręką wciska przycisk ataku; zasięg i obrażenia z gry |
+| Rzut | przytrzymanie spustu ładuje siłę jak w grze, puszczenie rzuca w kierunku wskazanym ręką |
+| Poziom trudności | bez osobnego dla VR; ułatwieniem są prostsze tryby przeładowania |
 
 ## 2. Co już mamy
 
@@ -76,9 +97,13 @@ Samo zagęszczenie siatki nie da więc wyglądu dobrej gry VR. Potrzebna jest os
 
 ### 3.4 Dłonie
 
-- Obecna dłoń ma ok. 2 000 trójkątów i jest **wymodelowana jako pięść na uchwycie**.
-- Palec ma 2 kości, a OpenXR opisuje dłoń 26 punktami.
-- Shader ma limit 48 kości na model, a szkielet postaci zajmuje 47. **Dłonie VR muszą być osobnym modelem.**
+- **Bazowe modele są gotowe:** `assets/vr/hand_right.glb` i `hand_left.glb`, po 26 384 trójkąty i ok. 1 MB. Mają 26 stawów
+  jak w OpenXR, wagi, UV i osobne materiały skóry i paznokci. Wymiary to 15 × 6,5 × 28 cm. Tworzy je
+  `tools/models/blender/build_vr_hand.py`, a źródło i licencję podaje `assets/vr/CREDITS.txt`.
+- **Brakuje:** tekstur i mapy normalnych, póz, wariantów z §8 (etap 5), pełnego przedramienia i wczytywania w grze.
+  Modeli nie sprawdzono jeszcze w goglach ani z żadnym środowiskiem OpenXR.
+- Szkielet postaci ma teraz 57 kości (3 na palec), a shader mieści 64. Dwóch dłoni po 26 stawów nie da się do niego
+  dołożyć, więc **dłonie VR pozostają osobnymi modelami**.
 
 ### 3.5 Bronie i strzelanie
 
@@ -129,6 +154,23 @@ Samo zagęszczenie siatki nie da więc wyglądu dobrej gry VR. Potrzebna jest os
 Przyciski zależą od ręki trzymającej broń, więc układ dla leworęcznych jest lustrem. Profil OpenXR:
 `/interaction_profiles/meta/touch_controller_plus`, zapasowo `/interaction_profiles/oculus/touch_controller`.
 
+### 4.1 Sytuacje szczególne
+
+Zmienia się tylko obraz i wejście, przebieg zdarzeń jest z gry.
+
+| Sytuacja | W VR |
+| --- | --- |
+| Skrypt misji przejmuje kamerę lub blokuje sterowanie | głowa zawsze śledzona; ujęcie skryptu na panelu albo po wygaszeniu, nigdy szarpnięcie widoku |
+| Skrypt lub znajdźka daje broń, gdy ręce są zajęte | broń trafia do kabury, naładowana |
+| Przejazd pociągiem | port wymusza dziś widok z góry; w VR gracz stoi w wagonie, zapasowo widok z góry na panelu |
+| Wyciągnięcie z auta, porażenie, powalenie | krótkie wygaszenie i stabilny widok do końca animacji |
+| Pożar gracza | płomienie na rękach i brzegach obrazu, mocne wibracje |
+| Utonięcie, śmierć, aresztowanie | wygaszenie i panel z komunikatem |
+| Skok, upadek z dachu | wysokość z gry, winieta w locie |
+
+**Orientacja w mieście.** Gra powstała do widoku z góry, więc z poziomu ulicy trudniej znaleźć cel. Pomagają: radar na
+zegarku i na desce auta, znacznik celu w świecie w miejscu strzałki misji (`TppArrow`) oraz mapa na przycisku Y.
+
 ## 5. System magazynków i przeładowania (od zera)
 
 ### 5.1 Podział odpowiedzialności
@@ -153,7 +195,7 @@ GOTOWA ───────────► BEZ MAGAZYNKA ───► MAGAZYNEK
 - Nabój może zostać w komorze po wyjęciu magazynka i da się go wystrzelić.
 - Pusta komora i spust: suchy trzask, bez strzału.
 - Częściowo pusty magazynek po schowaniu na pas zachowuje swoje naboje. Upuszczony na ziemię oddaje je po chwili do zapasu,
-  żeby ręczne przeładowanie nie kasowało amunicji. Tryb realistyczny (naboje przepadają) może być opcją.
+  żeby ręczne przeładowanie nie kasowało amunicji. Tryb realistyczny (naboje przepadają) jest opcją.
 - Zmiana broni, wejście do auta, śmierć i wczytanie zapisu mają ustalony wynik: broń wraca naładowana, jeśli jest z czego.
 - Zapis gry nie zmienia formatu. Po wczytaniu magazynek jest pełny, a reszta trafia do zapasu.
 
@@ -165,22 +207,25 @@ maszynowy zużywa 1 na pocisk, więc „99” to 990 pocisków. Pojemności poni
 | Broń | Zużycie na strzał (wewn.) | Odstęp strzałów | Pojemność (propozycja) | Obsługa ręczna |
 | --- | ---: | ---: | --- | --- |
 | Pistolet | 10 | 0,70 s | 12 strzałów | magazynek, zamek |
-| Podwójny pistolet | 10 za parę | 0,37 s | 12 par | dwa magazynki, każda ręka osobno |
+| Podwójny pistolet | 10 za parę | 0,37 s | 12 par | dwa magazynki, strzał parą |
 | Pistolet maszynowy | 1 | 0,10 s | 30 pocisków | magazynek, rączka zamka, chwyt oburącz |
 | Wersja z tłumikiem | 1 | 0,10 s | 30 pocisków | jak wyżej |
 | Strzelba | 10 | 1,37 s | 6 | naboje pojedynczo, pompka po każdym strzale |
 | Wyrzutnia rakiet | 10 | 1,70 s | 1 | rakieta wkładana ręką, oparcie na ramieniu |
 | Miotacz ognia | 1 na krok (30/s) | ciągły | 10 s ognia | zawór i wymiana zbiornika |
-| Paralizator | do ustalenia | ciągły | bateria | wymiana baterii |
+| Paralizator | 1, z szansą 50% na krok z trafieniem | ciągły | bateria | wymiana baterii |
 | Pałka elektryczna | 10 | 0,70 s | bateria | uderzenie ruchem ręki |
 | Koktajl Mołotowa | 10 | na rzut | 1 | podpalenie zapalniczką, rzut |
 | Granat | 10 | na rzut | 1 | zawleczka, rzut |
 
-- **Podwójny pistolet** w grze strzela zawsze parą. Osobne strzały z obu rąk wymagają małej zmiany w `Weapon.cpp`.
-- **Szybkostrzelność** pistoletu (0,70 s) będzie w VR odczuwalna. Na początek zostaje jak w grze, a przerwę wypełnia
-  ruch zamka i odrzut. Skrócenie to osobna decyzja po testach.
-- **Granat** wybucha w ręce po pełnym naładowaniu rzutu. Naładowanie ma ruszać po puszczeniu łyżki, nie po chwyceniu.
-- **Przeciwnicy nie przeładowują**, więc ręczne przeładowanie podnosi trudność. Sprawdzić to na misjach.
+- **Podwójny pistolet** strzela zawsze parą za 10 jednostek, a pociski rozchodzą się lekko na boki. Tak zostaje.
+- **Odstęp strzałów** gra odlicza tylko przy wciśniętym ataku. Przy pojedynczych naciśnięciach kolejny strzał z pistoletu
+  padałby ok. 0,7 s po spuście. Rozwiązanie w samym wejściu: po strzale moduł **trzyma przycisk ataku**, aż
+  `mReloadTimer` dojdzie do zera, i puszcza go krok przed następnym strzałem. Kolejne naciśnięcie strzela wtedy od razu,
+  a tempo pozostaje z gry. Do sprawdzenia: czy trzymany atak nie zmienia chodu postaci i reakcji przechodniów.
+- **Granat** wybucha w ręce po pełnym naładowaniu rzutu. Naładowanie rusza dopiero ze spustem (zwolnienie łyżki), nie po chwyceniu.
+- **Przeciwnicy nie przeładowują**, więc ręczne przeładowanie podnosi trudność. AI zostaje bez zmian, a kto woli, wybiera
+  tryb uproszczony lub automatyczny.
 
 ### 5.4 Lot pocisku „jak w grze”
 
@@ -193,11 +238,12 @@ maszynowy zużywa 1 na pocisk, więc „99” to 990 pocisków. Pojemności poni
 5. **Wyprzedzanie celu:** gracz celuje przed biegnącego, więc lufa nie wskazuje żadnego ciała. Strzał z grubsza poziomy
    ma wtedy lecieć po poziomie gracza, a nie wznosić się nad cel. Potrzebny osobny test.
 6. `shot3d.cpp` ogranicza nachylenie do 1,2 (ok. 50°). Sprawdzić strzały niemal pionowe z dachu.
-7. Lufa wystająca przez ścianę nie strzela.
+7. Lufa wystająca przez ścianę nie strzela (moduł nie przekazuje spustu).
+8. Wznoszenie pocisku liczy istniejący moduł portu (`shot3d.cpp`), nie kod gry. Tylko tam trafiają zmiany z tej listy.
 
 ### 5.5 Reszta systemu
 
-Dźwięki (wyrzut i włożenie magazynka, zamek, suchy trzask, łuski), wibracje dla każdej czynności, podświetlenie miejsca
+Dźwięki na wolnej licencji, ze źródłem w `CREDITS.txt` (wyrzut i włożenie magazynka, zamek, suchy trzask, łuski), wibracje dla każdej czynności, podświetlenie miejsca
 wkładania, przyciąganie magazynka w promieniu kilku centymetrów i krótki samouczek na pierwszą broń każdego typu.
 
 ## 6. Cele jakości
@@ -219,8 +265,35 @@ weryfikacji pomiarem.
 **Jak powstają modele.** Skrypty generujące bryły, które dały dzisiejsze modele, same nie wystarczą. Proces: model
 wysokiej gęstości w Blenderze → wersja do gry → wypalenie map normalnych i zacienienia → tekstury → kontrola w goglach.
 Dla 65 kabin powstaje **wspólna biblioteka części** wysokiej jakości (zegary, kierownice, fotele, dźwignie, klamki,
-radia), a deskę rozdzielczą i układ dostaje każde auto osobno. Dłonie warto oprzeć na gotowej siatce o wolnej lub
-kupionej licencji, bo realistyczna anatomia od zera to najdroższy element całego planu.
+radia), a deskę rozdzielczą i układ dostaje każde auto osobno. Dłonie opierają się na gotowej siatce CC0
+(§3.4). Mają dziś ok. 26 tys. trójkątów bez pełnego przedramienia, a pory, linie i żyły mają dać mapy. Zagęszczać siatkę
+warto dopiero wtedy, gdy w goglach będzie widać kanty. Projekt jest na AGPL i ma repozytorium na GitHubie, więc każdy
+zewnętrzny model musi mieć licencję pozwalającą udostępniać plik: najlepiej CC0 lub CC-BY.
+
+### 6.1 Tekstury broni: zrobione
+
+`tools/atlas/weapon_textures.py` rysuje 13 kafelkowych materiałów do `tools/atlas/weapon-textures/`. Każdy ma trzy mapy
+PNG: kolor, normalne (układ OpenGL) oraz zacienienie, chropowatość i metaliczność w kolejności glTF.
+
+| Materiał | Powierzchnia | Kafelek |
+| --- | --- | ---: |
+| `wpn_blued` | fosforanowana stal korpusu, rysy do metalu | 200 mm |
+| `wpn_metal` | szczotkowana stal | 200 mm |
+| `wpn_dark` | odlewane tworzywo | 100 mm |
+| `wpn_grip`, `wpn_grip_check` | guma w kropki, kratka chwytu | 100 / 50 mm |
+| `wpn_tank` | emalia z odpryskami i rdzą | 200 mm |
+| `wpn_hose`, `wpn_coil` | oplot węża, uzwojenie | 50 mm |
+| `wpn_bottle`, `wpn_rag` | szkło ze śladami palców, bawełna z plamami | 200 / 100 mm |
+| `wpn_grenade` | żeliwo pod oliwkową farbą | 100 mm |
+| `wpn_wood`, `wpn_brass` | orzech i mosiądz łusek, dla przyszłych części | 200 / 50 mm |
+
+- Kolory i nazwy są te same co w `tools/models/propsmith/weapons.py`, więc wygląd pozostaje zgodny z grą.
+- Mapy mają 1024 px (kafelki 200 mm) lub 512 px, czyli ok. 5 pikseli na milimetr, a dla kafelków 50 mm ok. 10.
+  Gdyby w goglach zabrakło ostrości, `--size 2048` daje dwa razy gęstsze.
+- **Gra ich jeszcze nie wczytuje.** Obecne modele broni nie mają współrzędnych UV, a shader nie zna map normalnych.
+  Podłączenie należy do etapu 4: UV w skali rzeczywistej (`uv = milimetry / mm` z `materials.json`) albo rzutowanie z trzech stron.
+- **Zostaje dla nowych modeli** (etap 6): starte krawędzie, zacienienie zakamarków i napisy, wypalane osobno dla każdej broni.
+- Folder ma ok. 16 MB, a skrypt odtwarza go w niecałe pół minuty.
 
 ## 7. Architektura
 
@@ -247,9 +320,9 @@ Wielkość jest względna: S < M < L < XL.
 
 ### Etap 0. Przygotowanie (S)
 
-1. Zamknąć i zacommitować trwające zmiany w autach i shaderach.
-2. Postawić WiVRn (strumieniowanie na Questa z Linuksa), a do testów bez gogli Monado z symulowanym zestawem.
-   Nagłówki OpenXR są w systemie, ale nie znalazłem zainstalowanego środowiska uruchomieniowego.
+1. ~~Zamknąć i zacommitować trwające zmiany w autach i shaderach.~~ Zrobione w t1008.
+2. Naprawić WiVRn: jest zainstalowany (26.11), ale `wivrn-server` nie startuje, bo brakuje
+   `libboost_iostreams.so.1.92.0` (zapewne niepełna aktualizacja systemu). Do testów bez gogli Monado z symulowanym zestawem.
 3. Uruchomić `hello_xr` na Queście 3, także w wariancie OpenGL.
 4. Zmierzyć punkt wyjścia w trzech scenach: ruchliwa ulica w dzień, noc z deszczem, pościg.
 
@@ -265,7 +338,8 @@ Wielkość jest względna: S < M < L < XL.
 
 ### Etap 2. OpenXR i stereo (L)
 
-1. Sesja, tekstury oczu, zdjęcie gogli, podgląd w oknie.
+1. Sesja, tekstury oczu, zdjęcie gogli, podgląd w oknie. Z `--vr` gra wymusza OpenGL 3.3 (na Linuksie próbuje dziś
+   najpierw OpenGL ES, a shadery mają oba warianty).
 2. Rozdzielenie `PresentTpp()` na aktualizację i rysowanie.
 3. Asymetryczna projekcja we wszystkich shaderach, wspólne odcinanie dla obu oczu.
 4. MSAA 4×. Wyłączone w VR: rozmycie ruchu, głębia ostrości, zanurkowanie kamery. Efekty ekranowe zgodne w obu oczach.
@@ -294,7 +368,8 @@ Wielkość jest względna: S < M < L < XL.
 
 ### Etap 5. Dłonie (L)
 
-1. Model według §6 na szkielecie 26 punktów OpenXR, w pozie otwartej. Lewa jako lustro prawej.
+1. ~~Siatka bazowa na szkielecie 26 stawów OpenXR, lewa i prawa.~~ Zrobione (§3.4). Zostają: kontrola osi stawów, skali
+   i zgięć w goglach, tekstury skóry i paznokci według §6, przedramię.
 2. Warianty: goła dłoń, rękawiczka, rękaw kurtki bohatera, zegarek z działającym ekranem.
 3. Pozy: otwarta, pięść, wskazywanie, chwyt pistoletu, chwyt przedni, magazynek, zamek, kierownica, granat.
 4. Mieszanie póz według spustu, chwytu, dotyku i zbliżenia palców do przycisków.
@@ -330,7 +405,8 @@ broni, zapisie i wczytaniu; pociski trafiają stojących, biegnących i stojący
 ### Etap 8. Dopracowanie (L)
 
 Widoczny tułów i nogi, wsiadanie za klamkę, walka wręcz ruchem rąk, dopracowanie najbrzydszych z bliska miejsc świata,
-opcje dostępności, balans misji z ręcznym przeładowaniem, dokumentacja i wydanie na Linuksa i Windows.
+opcje dostępności, przejście misji z ręcznym przeładowaniem, dokumentacja i wydanie na Linuksa i Windows.
+Testy na Windows z Quest Link i SteamVR, ustalenie minimalnej karty graficznej.
 
 ### Zależności
 
@@ -363,21 +439,15 @@ wiadomo, jak model wygląda w grze.
 
 ## 10. Do potwierdzenia
 
-- Czy WiVRn przyjmie obraz z kontekstu OpenGL tej gry. Na Linuksie gra może dostać kontekst OpenGL ES, a OpenXR na PC
-  oczekuje raczej zwykłego OpenGL. Sprawdzają to etapy 0 i 2.
-- Czy blokada spustu nie zatrzymuje odliczania `mReloadTimer`, które odbywa się w funkcjach strzału.
-- Zużycie amunicji paralizatora i pełna lista miejsc, które zmieniają `mAmmo`.
+- Czy WiVRn przyjmie obraz z kontekstu OpenGL tej gry. Sprawdzają to etapy 0 i 2.
+- Skutki uboczne trzymania ataku między strzałami (§5.3).
+- Czy lot pocisków 25 m/s dobrze się celuje w goglach. Prędkość zostaje, zmieniać można tylko rysowanie smugi.
 - Rzeczywisty koszt klatki w VR. Dotychczasowe pomiary są z jednego ekranu 2560×1440.
 - Budżety trójkątów i tekstur z §6 to moje założenia, nie wynik pomiaru.
 
 ## 11. Otwarte decyzje
 
-| Pytanie | Rekomendacja |
-| --- | --- |
-| Gotowa siatka bazowa dłoni (wolna lub kupiona) czy modelowanie od zera? | gotowa |
-| Upuszczony magazynek: naboje wracają czy przepadają? | wracają, przepadanie jako opcja |
-| Szybkostrzelność pistoletu 0,70 s: jak w grze czy krócej? | jak w grze, decyzja po testach |
-| Podwójny pistolet: strzał parą czy każda ręka osobno? | osobno |
+- Czy trzymać wygenerowane tekstury broni w gicie, czy tylko skrypt. Rekomendacja: tylko skrypt.
 
 ## Źródła
 

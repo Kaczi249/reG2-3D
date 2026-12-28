@@ -47,7 +47,7 @@ class Rider(object):
                 unit(np.stack([np.interp(z, P[o, 2], N[o, c]) for c in range(3)], 1)))
 
 
-def wheel(m, x, y, z, side, r, w, kind="cap", sides=18):
+def wheel(m, x, y, z, side, r, w, kind="cap", sides=24):
     """x = the outer face. The profile runs from the inner bead over the tread to the outer bead."""
     ax = np.array([side, 0, 0.0])
     c = np.array([x, y, z], float)

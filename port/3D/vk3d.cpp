@@ -826,7 +826,11 @@ void WriteModelBlock(unsigned char* pDst, const PortVkModels::Draw& draw)
 
 void WriteBoneBlock(unsigned char* pDst, const float* pBones)
 {
-    memcpy(pDst, pBones, sizeof(PortVkModels::BoneBlock));
+    // Whole column-major matrices in, three rows a joint out.
+    float rows[PortVkModels::kMaxBones * 12];
+    PortVkModels::BoneRows(pBones, PortVkModels::kMaxBones, rows);
+    static_assert(sizeof(rows) == sizeof(PortVkModels::BoneBlock), "one bone block");
+    memcpy(pDst, rows, sizeof(rows));
 }
 
 void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, unsigned int baseMip,

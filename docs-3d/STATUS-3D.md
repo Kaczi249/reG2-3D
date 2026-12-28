@@ -1666,3 +1666,34 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Plan only:** VR (`docs-3d/PLAN-VR.md`), no code yet.
 - **Checked:** the commit builds; 153 models load without a failure; the game starts and draws in OpenGL and Vulkan, both
   views. The models and clips were not looked over one by one here, and some of that work is still going on.
+
+## Turn 1011 — MENU STYLE: the main menu, the options and the pause menu rebuilt in one layout; the old menus kept as CLASSIC
+
+- **Area:** menus (`port/src/menu_shell.cpp/.hpp`, `port/src/menu_modern.inl`, `menu.cpp`, `pause_menu.cpp`,
+  `frontend_page.cpp`, `options_menu.cpp`, `settings.cpp`, `Source/Frontend.cpp`)
+- **Setting:** OPTIONS > DISPLAY > MENU STYLE: NEW (the default) or CLASSIC (`port_menu_style`; `REG2_3D_MENUSTYLE=0/1`
+  overrides it). CLASSIC runs the code of before this turn, untouched: every new path is behind `PortMenu::ModernStyle()`.
+- **Shell** (`menu_shell`): one frame for every menu — the pause menu's backdrop, the title on the left and the small
+  logo on the right over a red rule, translucent panels, the selected row on a bar with a red accent, the key hints
+  under a rule at the foot.
+- **Pause menu:** one row of tabs under the header (MAP, BRIEF, STATS, LOAD, OPTIONS, GAME) in place of the 3x2 grid
+  at the foot; Page Up/Down, Q/E and LB/RB step through the tabs. The map fills the page under the tabs.
+- **Options (main menu and pause):** the categories in a column on the left (GAME, PLAYER, WORLD, GRAPHICS, EFFECTS,
+  CAMERA, DISPLAY, MINIMAP, SOUND, CONTROLS, AIMING, GAMEPAD, GAMEPAD LAYOUT, KEYBINDINGS), the category's settings
+  in a panel beside it: the values in one column on every page, the help at the panel's foot, a scroll bar when the
+  rows do not fit. No BACK rows and no rows that open a subpage: Escape, the right mouse button or B go back.
+  KEYBINDINGS' four columns are fitted to the panel by text size.
+- **Lists and questions** (GAME's actions, quit, delete, load warnings): a panel in the middle of the page. The saves
+  have their cities as tabs in the panel's head.
+- **Main menu's own pages** (start, PLAY, the score tables): the art in its own shape in the middle of a wide screen
+  (no longer stretched), the shell's backdrop beside it, the selected option on the shell's bar. The full-page screens
+  (credits, results, loading) are as before.
+- **Rejected by the user (2026-12-28):** the main menu is not redesigned (only unstretched), the pause menu's
+  backdrop does not belong in it, and the selection bars do not fit the text. Notes and what is left:
+  `docs-3d/PLAN-MENU.md`.
+- **Checked** (Linux, OpenGL ES window at 16:9, scripted input and screenshots): every pause tab; every options
+  category in the pause menu and in the main menu; saving, the saves page and loading from the main menu; the quit
+  question; keyboard, mouse (tabs, categories, a slider) and pad (shoulder buttons, d-pad, A); Spanish texts; CLASSIC
+  against screenshots taken before the change (main menu, options, pause tabs).
+- **Not checked:** touch, the network game's pause menu and lobby page, 4:3 and ultrawide, the web and non-SDL builds,
+  Windows, key capture on KEYBINDINGS, the saves page inside the pause menu with more saves than fit.

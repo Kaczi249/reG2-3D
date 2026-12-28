@@ -26,6 +26,9 @@ import os
 import struct
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender"))
+import handmesh
+
 # Height of the rig in model units (0.422 as the original files, which the renderer divides the sprite height by).
 HEIGHT = 0.422
 
@@ -35,25 +38,12 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE = range(7)
 MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80)}
 
-# The fingers: four fingers and a thumb per hand, two bones each (proximal and distal). The hand mesh is modelled
-# closed round a weapon's grip (build_ped.py: the grip channel |x| 0.0584..0.0656, y 0.154..0.170, z -0.002..0.014),
-# so the rest pose is a grip and the bones sit on that curl: the knuckle at |x| 0.0674, y 0.1574 and the middle joint
-# at |x| 0.0578, y 0.1548 for the four fingers (stacked 4.2 mm apart front to back, the index at -z); the thumb
-# sits on the palm's own inner face: the Thumb1 joint at (0.0580, 0.1754, -0.0040) (the palm's surface under the
-# thenar, |x| 0.0594 there) and Thumb2 at (0.0625, 0.1699, -0.0050), so its distal half presses the grip's front-top
-# corner. Turn 784: the thumb used to run from (0.0680, 0.1740, -0.0028) — the outboard face of the palm — to
-# (0.0568, 0.1658, -0.0042) across the palm's thickness, which in an open hand read as a peg sticking out of the
-# palm's side. `sx` is -1 for the right hand (x negative) and +1 for the left. The renderer opens the fingers by
-# rotating the proximal and distal bones about z (the thumb about x) — models3d_draw.cpp JointPose, and the mirror
-# in tools/models/pedpose.py.
+# `sx` is -1 for the right hand (x negative) and +1 for the left.
 def _finger_bones(side, sx):
-    out = []
-    for name, fz in (("Index", -0.0017), ("Middle", 0.0025), ("Ring", 0.0067), ("Little", 0.0109)):
-        out.append((name + "1." + side, "Hand." + side, (sx * 0.0054, -0.0225, fz)))
-        out.append((name + "2." + side, name + "1." + side, (-sx * 0.0075, -0.0020, 0.0)))
-    out.append(("Thumb1." + side, "Hand." + side, (-sx * 0.0040, -0.0045, -0.0040)))
-    out.append(("Thumb2." + side, "Thumb1." + side, (sx * 0.0034, -0.0041, -0.0008)))
-    return out
+    """The bones of a hand, three to a finger: `Index1` turns at the knuckle, `Index2` and `Index3` at the finger's two
+    joints; `Thumb1` is the thumb's metacarpal, turning at the wrist, `Thumb2` and `Thumb3` its two phalanges. These are the
+    joints an OpenXR hand has. Their places come from the hand's own mesh (blender/handmesh.py), open and hanging down."""
+    return handmesh.bones(side, sx)
 
 
 # name, parent, translation from the parent (x, y, z), in model units
@@ -95,9 +85,9 @@ BONES = [
     ("Foot.R", "Calf.R", (0.0, -0.0801, 0.0)),
     ("Toe.R", "Foot.R", (0.0, -0.0100, -0.0300)),
 ]
-# 47 bones: 27 for the body and 20 for the fingers (four fingers and a thumb, two bones each, per hand). The shader's
-# skinning palette takes 48 (models3d_draw.cpp, uBones[48]).
-assert len(BONES) == 47
+# 57 bones: 27 for the body and 30 for the hands (four fingers and a thumb, three bones each, per hand). The shader's
+# skinning palette takes 64 (PortVkModels::kMaxBones, models.vert.glsl uBones[192]).
+assert len(BONES) == 57
 
 
 def bone_index(name):

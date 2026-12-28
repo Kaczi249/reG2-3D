@@ -1,4 +1,6 @@
 #include "menu.hpp"
+// reG2-3D (turn 1011): MENU STYLE NEW's shell; its pages are menu_modern.inl, included below
+#include "menu_shell.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): use the separate pause-menu presentation layer.
 #include "pause_menu_gta2.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot line
@@ -59,6 +61,9 @@ bool port_DeferRegistrySaves(bool defer);
 
 namespace PortMenu
 {
+// reG2-3D (turn 1011): a click on a pause tab, for MENU STYLE NEW's mouse (menu_modern.inl) too
+Result ClickTab(s32 tab);
+
 namespace
 {
 using PortSettings::Translate;
@@ -339,6 +344,15 @@ bool sDragging; // a slider's knob, with the left button held
 char_type sPrevKeys[256];
 #endif
 
+// reG2-3D (turn 1011): MENU STYLE NEW (menu_modern.inl): the options' categories have the input (not the settings
+// beside them), the category shown last, and the text's size against the classic menu's (TextAt).
+bool sSideFocus;
+f32 sTextScale = 1.0f;
+bool Modern();
+s32 ModernFilter(enum Page page, struct Item* pItems, s32 count);
+Result ModernBack();
+enum Page ModernOptionsPage();
+
 struct KeyName
 {
     wchar_t mName[24];
@@ -398,7 +412,9 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link
     return n;
 }
 
-s32 Items(Page page, Item* pItems)
+// reG2-3D (turn 1011): the classic menu's items for a page; Items() below takes the rows MENU STYLE NEW's shell stands
+// in for out of them.
+s32 ClassicItems(Page page, Item* pItems)
 {
     const bool inGame = port_GameRunning();
     s32 n = 0;
@@ -684,6 +700,13 @@ s32 Items(Page page, Item* pItems)
             break;
     }
     return n;
+}
+
+// reG2-3D (turn 1011): a page's items: the classic menu's, without the links and BACK rows under MENU STYLE NEW.
+s32 Items(Page page, Item* pItems)
+{
+    const s32 count = ClassicItems(page, pItems);
+    return Modern() ? ModernFilter(page, pItems, count) : count;
 }
 
 const wchar_t* EnglishName(const Item& item)
@@ -1075,6 +1098,9 @@ Page TabRootPage(PauseTab tab)
             return sMap ? kMapPage : kMainPage;
         case kStatsTab:
             return sStatRows ? kStatsPage : kMainPage;
+        // reG2-3D (turn 1011): MENU STYLE NEW's OPTIONS tab is its categories with the one shown last
+        case kOptionsTab:
+            return Modern() ? ModernOptionsPage() : kMainPage;
         default:
             return kMainPage;
     }
@@ -1113,6 +1139,11 @@ Result BackDelete()
 // In game the saves page goes back to the pause menu.
 Result Back()
 {
+    // reG2-3D (turn 1011): MENU STYLE NEW backs out through its own levels (menu_modern.inl)
+    if (Modern())
+    {
+        return ModernBack();
+    }
     // reG2-3D: CANCEL on DELETE SAVE goes back to the save's row, or to SAVE GAME
     if (sPage == kDeletePage)
     {
@@ -1202,7 +1233,8 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the main-menu font is drawn and measured at kMenuFontScale; the other
     // pages' fonts keep their size.
     const bool menuFont = font == MenuFont();
-    const f32 fontScale = menuFont ? kMenuFontScale : 1.0f;
+    // reG2-3D (turn 1011): MENU STYLE NEW's pages draw their text smaller (sTextScale; 1 in the classic menu)
+    const f32 fontScale = (menuFont ? kMenuFontScale : 1.0f) * sTextScale;
     const bool bars = GetCharWidthFromFontType(font, L'-') < 3;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the main menu's selected font carries its own red art; the score font's
     // selection is reddened by a palette remap instead.
@@ -2386,7 +2418,25 @@ void DiscardMouse()
     port_TakeMouse(&x, &y, &left, &right, &wheel);
 #endif
 }
+
+// reG2-3D (turn 1011): MENU STYLE NEW's pages, beside the classic layout above.
+Page sOptionsPage = kGamePage;
+#include "menu_modern.inl"
 } // namespace
+
+// reG2-3D (turn 1011): MENU STYLE NEW for the menus' callers (the pause menu, the frontend's page).
+bool ModernStyle()
+{
+    return Modern();
+}
+
+void DrawModernChrome(f32 scale, f32 left, f32 top)
+{
+    sScale = scale;
+    sLeft = left;
+    sTop = top;
+    ModernChrome();
+}
 
 wchar_t KeyCap(s32 dik)
 {
@@ -2438,6 +2488,10 @@ void Open()
     sVote[0] = 0;
     sCapturing = -1;
     sDragging = false;
+    // reG2-3D (turn 1011): MENU STYLE NEW opens the options on their categories, each page at its top
+    sSideFocus = true;
+    sOptionsPage = kGamePage;
+    memset(sModernScroll, 0, sizeof(sModernScroll));
     DiscardMouse();
 #if defined(GTA2_PORT_SDL)
     port_DeferRegistrySaves(true);
@@ -2518,6 +2572,12 @@ void SelectPauseTab(PauseTab tab)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): each tab shows its page straight away (the map, the statistics, the load
     // warning), or its list of actions/settings.
     sPage = TabRootPage(tab);
+    // reG2-3D (turn 1011): MENU STYLE NEW's OPTIONS tab shows a category, the input on the categories, its rows kept
+    if (Modern() && tab == kOptionsTab)
+    {
+        sSideFocus = true;
+        return;
+    }
     if (sPage == kMainPage)
     {
         Item items[kMaxItems];
@@ -2589,6 +2649,12 @@ bool OnTranscript(f32* pTop, f32* pRoom)
 {
     *pTop = ListTop();
     *pRoom = kHintsY - kLineStep - kGapStep - ListTop();
+    // reG2-3D (turn 1011): MENU STYLE NEW: inside the page's panel under the tab row
+    if (Modern())
+    {
+        *pTop = PortMenuShell::kContentTopTabs + 12;
+        *pRoom = PortMenuShell::kContentBottom - PortMenuShell::kContentTopTabs - 24;
+    }
     return sPage == kTranscriptPage;
 }
 
@@ -2596,6 +2662,13 @@ bool OnStatistics(f32* pTop, f32* pStep)
 {
     *pTop = ListTop();
     *pStep = kStatStep;
+    // reG2-3D (turn 1011): MENU STYLE NEW: the rows in the middle of the page's panel under the tab row
+    if (Modern())
+    {
+        const f32 height = sStatRows * kStatStep;
+        *pTop = Max(PortMenuShell::kContentTopTabs + 10,
+                    (PortMenuShell::kContentTopTabs + PortMenuShell::kContentBottom - height) / 2);
+    }
     return sPage == kStatsPage;
 }
 
@@ -2807,6 +2880,16 @@ void Close()
 
 Result HandleInput(Input input)
 {
+    // reG2-3D (turn 1011): MENU STYLE NEW's tab row and categories take the input first (menu_modern.inl); a page's
+    // own rows are handled below as in the classic menu.
+    if (Modern())
+    {
+        Result result;
+        if (ModernInput(input, &result))
+        {
+            return result;
+        }
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tab bar takes every arrow over its 3x2 grid; Enter enters the
     // selected tab's page and hands the input to it.
     if (sPauseTabsActive && sPauseTabBar)
@@ -3105,9 +3188,24 @@ Result ClickTab(s32 tab)
     return tab == previous ? kEntered : (tab < previous ? kLowered : kRaised);
 }
 
+// reG2-3D (turn 1011): MENU STYLE NEW: the tab before or after the shown one in the row's order, the input on the row.
+Result StepPauseTab(s32 step)
+{
+    if (!sPauseTabsActive || sCapturing >= 0)
+    {
+        return kNothing;
+    }
+    const s32 position = ModernTabPosition(sPauseTab) + (step < 0 ? kNumPauseTabs - 1 : 1);
+    SelectPauseTab(kModernTabs[position % kNumPauseTabs]);
+    sPauseTabBar = true;
+    return step < 0 ? kLowered : kRaised;
+}
+
 Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y)
 {
-    const s32 tab = PortPauseMenuGta2::PauseTabAt((x - left) / scale, (y - top) / scale);
+    // reG2-3D (turn 1011): MENU STYLE NEW's tab row
+    const s32 tab = Modern() ? ModernTabAt((x - left) / scale, (y - top) / scale)
+                             : PortPauseMenuGta2::PauseTabAt((x - left) / scale, (y - top) / scale);
     return tab >= 0 ? ClickTab(tab) : kNothing;
 }
 
@@ -3123,7 +3221,9 @@ Result HoverPauseTab(f32 scale, f32 left, f32 top)
     float frameX = 0.0f;
     float frameY = 0.0f;
     port_MousePos(&frameX, &frameY);
-    const s32 tab = PortPauseMenuGta2::PauseTabAt((frameX - left) / scale, (frameY - top) / scale);
+    // reG2-3D (turn 1011): MENU STYLE NEW's tab row
+    const s32 tab = Modern() ? ModernTabAt((frameX - left) / scale, (frameY - top) / scale)
+                             : PortPauseMenuGta2::PauseTabAt((frameX - left) / scale, (frameY - top) / scale);
     if (tab < 0 || tab == static_cast<s32>(sPauseTab))
     {
         return kNothing;
@@ -3142,6 +3242,11 @@ Result HoverPauseTab(f32 scale, f32 left, f32 top)
 Result HandleMouse(f32 scale, f32 left, f32 top)
 {
 #if defined(GTA2_PORT_SDL)
+    // reG2-3D (turn 1011): MENU STYLE NEW's pages take the mouse themselves (menu_modern.inl)
+    if (Modern())
+    {
+        return ModernMouse(scale, left, top);
+    }
     float frameX;
     float frameY;
     int leftClicks;
@@ -3284,11 +3389,22 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
 
 const wchar_t* Title()
 {
+    // reG2-3D (turn 1011): MENU STYLE NEW's options are one page: the category is named in its column
+    if (Modern() && IsOptionsPage(sPage))
+    {
+        return Translate(L"OPTIONS");
+    }
     return Translate(sNetwork && sPage == kQuitPage ? L"LEAVE GAME" : kTitles[sPage]);
 }
 
 void Draw(f32 scale, f32 left, f32 top, bool panel)
 {
+    // reG2-3D (turn 1011): MENU STYLE NEW draws the page in the shell (menu_modern.inl); the classic menu follows
+    if (Modern())
+    {
+        ModernDraw(scale, left, top);
+        return;
+    }
     sRoom = Max(0, left / scale - 10);
     sScale = scale;
     sLeft = left;
@@ -3625,7 +3741,8 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         count = touch ? GTA2_COUNTOF_S(mapTouch) : (pad ? GTA2_COUNTOF_S(mapPad) : GTA2_COUNTOF_S(mapKeyboard));
     }
     // reG2-3D: the options pages and their subpages use the options hints
-    else if (sPage >= kGamePage && sPage <= kMinimapPage)
+    // reG2-3D (turn 1011): MENU STYLE NEW's categories are a list (the items' hints below)
+    else if (sPage >= kGamePage && sPage <= kMinimapPage && !(Modern() && sSideFocus))
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
         count = touch ? GTA2_COUNTOF_S(optionsTouch) : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));
@@ -3655,6 +3772,33 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     {
         shown[count - 1].mLabel = Translate(L"BACK");
     }
+    // reG2-3D (turn 1011): MENU STYLE NEW: a row of tabs takes left and right only; out of the pause menu Escape goes
+    // back, and a key being bound shows what cancels and clears it.
+    const bool modern = Modern();
+    if (modern && sPauseTabBar)
+    {
+        shown[0].mMoreGlyphs[0] = kNoGlyph;
+        shown[0].mMoreGlyphs[1] = kNoGlyph;
+    }
+    for (s32 i = 0; i < count && modern && !sPauseTabsActive; i++)
+    {
+        if (!wcscmp(shown[i].mLabel, L"TABS") || !wcscmp(shown[i].mLabel, L"RESUME"))
+        {
+            shown[i].mLabel = L"BACK";
+        }
+    }
+    if (modern && sCapturing >= 0)
+    {
+        const bool padColumn = sColumn == kPadColumn;
+        shown[0] = Hint{{pad ? (padColumn ? PortPrompts::kPadBack : PortPrompts::kPadEast) : PortPrompts::kKeyEscape, kNoGlyph},
+                        pad && padColumn ? L"BACK" : L"ESC", L"CANCEL"};
+        count = 1;
+        if (sColumn != kKeyColumn)
+        {
+            shown[1] = Hint{{PortPrompts::kKeyDelete, kNoGlyph}, L"DEL", L"CLEAR"};
+            count = 2;
+        }
+    }
     if (slotDelete && count < GTA2_COUNTOF_S(shown))
     {
         shown[count++] = pad ? slotPad : slotKeyboard;
@@ -3674,9 +3818,10 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     sTop = top;
     const f32 gap = 24;
     const f32 lineStep = 17;
-    const f32 right = 630 / kHintScale;
+    // reG2-3D (turn 1011): MENU STYLE NEW's footer ends on the shell's content edge
+    const f32 right = (modern ? PortMenuShell::kRight : 630.0f) / kHintScale;
     const f32 leftLimit = 10 / kHintScale;
-    const f32 bottomY = 452 / kHintScale;
+    const f32 bottomY = (modern ? PortMenuShell::kFooterTextY - 5.0f : 452.0f) / kHintScale;
     f32 widths[8];
     for (s32 i = 0; i < count; i++)
     {

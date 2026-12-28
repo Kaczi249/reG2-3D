@@ -1,0 +1,106 @@
+{
+ "wpn_blued": {
+  "mm": 200,
+  "maps": [
+   "wpn_blued_color.png",
+   "wpn_blued_normal.png",
+   "wpn_blued_orm.png"
+  ]
+ },
+ "wpn_metal": {
+  "mm": 200,
+  "maps": [
+   "wpn_metal_color.png",
+   "wpn_metal_normal.png",
+   "wpn_metal_orm.png"
+  ]
+ },
+ "wpn_dark": {
+  "mm": 100,
+  "maps": [
+   "wpn_dark_color.png",
+   "wpn_dark_normal.png",
+   "wpn_dark_orm.png"
+  ]
+ },
+ "wpn_grip": {
+  "mm": 100,
+  "maps": [
+   "wpn_grip_color.png",
+   "wpn_grip_normal.png",
+   "wpn_grip_orm.png"
+  ]
+ },
+ "wpn_grip_check": {
+  "mm": 50,
+  "maps": [
+   "wpn_grip_check_color.png",
+   "wpn_grip_check_normal.png",
+   "wpn_grip_check_orm.png"
+  ]
+ },
+ "wpn_tank": {
+  "mm": 200,
+  "maps": [
+   "wpn_tank_color.png",
+   "wpn_tank_normal.png",
+   "wpn_tank_orm.png"
+  ]
+ },
+ "wpn_hose": {
+  "mm": 50,
+  "maps": [
+   "wpn_hose_color.png",
+   "wpn_hose_normal.png",
+   "wpn_hose_orm.png"
+  ]
+ },
+ "wpn_coil": {
+  "mm": 50,
+  "maps": [
+   "wpn_coil_color.png",
+   "wpn_coil_normal.png",
+   "wpn_coil_orm.png"
+  ]
+ },
+ "wpn_bottle": {
+  "mm": 200,
+  "maps": [
+   "wpn_bottle_color.png",
+   "wpn_bottle_normal.png",
+   "wpn_bottle_orm.png"
+  ]
+ },
+ "wpn_rag": {
+  "mm": 100,
+  "maps": [
+   "wpn_rag_color.png",
+   "wpn_rag_normal.png",
+   "wpn_rag_orm.png"
+  ]
+ },
+ "wpn_grenade": {
+  "mm": 100,
+  "maps": [
+   "wpn_grenade_color.png",
+   "wpn_grenade_normal.png",
+   "wpn_grenade_orm.png"
+  ]
+ },
+ "wpn_wood": {
+  "mm": 200,
+  "maps": [
+   "wpn_wood_color.png",
+   "wpn_wood_normal.png",
+   "wpn_wood_orm.png"
+  ]
+ },
+ "wpn_brass": {
+  "mm": 50,
+  "maps": [
+   "wpn_brass_color.png",
+   "wpn_brass_normal.png",
+   "wpn_brass_orm.png"
+  ]
+ }
+}

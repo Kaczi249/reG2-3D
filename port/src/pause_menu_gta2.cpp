@@ -177,12 +177,14 @@ void DrawBackdrop(f32 width, f32 height)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the MAP page's layout in the 640x480 pause canvas: the map area above the controls
 // row, the LEGEND button beside the map's own buttons, and the legend drawn while its button is on as a translucent
 // panel over the map (two columns of icon and name, as GTA San Andreas' map legend).
-const f32 kMapPageLeft = 20;
-const f32 kMapPageRight = 620;
-const f32 kMapPageTop = 34;
-const f32 kMapPageBottom = 360;
-const f32 kMapButtonsTop = 366;
-const f32 kMapButtonsBottom = 392;
+// reG2-3D (turn 1011): variables since MENU STYLE NEW places the map under its tab row (SetMapLayout); these are the
+// pause menu's own values, which CLASSIC keeps.
+f32 kMapPageLeft = 20;
+f32 kMapPageRight = 620;
+f32 kMapPageTop = 34;
+f32 kMapPageBottom = 360;
+f32 kMapButtonsTop = 366;
+f32 kMapButtonsBottom = 392;
 const f32 kMapButtonWidth = 30;
 const f32 kMapLegendButtonLeft = 120;
 const f32 kMapLegendButtonRight = 210;
@@ -352,6 +354,50 @@ void Rect(f32 left, f32 top, f32 right, f32 bottom, s32 colour)
     pgbh_DrawFlatRect(verts, colour);
 }
 } // namespace
+
+// reG2-3D (turn 1011): the map page's place in the canvas: the pause menu's own (modern false) or under MENU STYLE
+// NEW's header and tab row, down to its footer.
+void SetMapLayout(bool modern)
+{
+    kMapPageLeft = modern ? 24.0f : 20.0f;
+    kMapPageRight = modern ? 616.0f : 620.0f;
+    kMapPageTop = modern ? 90.0f : 34.0f;
+    kMapPageBottom = modern ? 398.0f : 360.0f;
+    kMapButtonsTop = modern ? 404.0f : 366.0f;
+    kMapButtonsBottom = modern ? 430.0f : 392.0f;
+}
+
+// reG2-3D (turn 1011): the logo's and the backdrop's pixels for the menu shell (menu_shell.cpp), which draws them in
+// the frontend too; the picture slots are the ones used here, the pixels being the same.
+bool LogoPicture(const u32** ppPixels, s32* pWidth, s32* pHeight, s32* pSlot)
+{
+#if defined(GTA2_PORT_SDL)
+    if (LoadLogo())
+    {
+        *ppPixels = sLogoPixels.data();
+        *pWidth = sLogoW;
+        *pHeight = sLogoH;
+        *pSlot = kLogoSlot;
+        return true;
+    }
+#endif
+    return false;
+}
+
+bool BackdropPicture(const u32** ppPixels, s32* pWidth, s32* pHeight, s32* pSlot)
+{
+#if defined(GTA2_PORT_SDL)
+    if (LoadBackdrop())
+    {
+        *ppPixels = sBackdropPixels.data();
+        *pWidth = sBackdropW;
+        *pHeight = sBackdropH;
+        *pSlot = kBackdropSlot;
+        return true;
+    }
+#endif
+    return false;
+}
 
 void DrawFullscreenBackdrop(f32 scale, f32 left, f32 top)
 {

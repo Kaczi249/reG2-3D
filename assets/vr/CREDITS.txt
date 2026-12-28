@@ -1,0 +1,6 @@
+hand_right.glb, hand_left.glb
+  Mesh: "Hand - Realistic" from Human Base Meshes 1.4.1 by Blender Studio
+  (https://www.blender.org/download/demo-files/). License: CC0 1.0 Universal (public domain).
+  Skeleton (26 joints of XR_EXT_hand_tracking), weights and the finer mesh: tools/models/blender/build_vr_hand.py.
+
+The same mesh makes the hands of the pedestrians (assets/models/peds, tools/models/blender/handmesh.py, hand_base.npz).

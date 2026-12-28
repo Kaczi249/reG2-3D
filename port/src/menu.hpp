@@ -54,6 +54,15 @@ enum PauseTab
     kNumPauseTabs,
 };
 
+// reG2-3D (turn 1011): MENU STYLE is NEW: the pages are drawn in the shared shell (menu_shell.hpp, menu_modern.inl),
+// which the callers frame (PortMenuShell::SetFrame) and put the backdrop under.
+bool ModernStyle();
+// The shell's header with the page's title, the pause menu's tab row and the footer's hints, for the page the pause
+// menu draws itself (the MAP). Needs the frontend's style.
+void DrawModernChrome(f32 scale, f32 left, f32 top);
+// The pause menu's tab before (-1) or after (1) the shown one.
+Result StepPauseTab(s32 step);
+
 bool PauseTabsActive();
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tab bar has the input: the arrows pick a tab and Enter opens its page;
 // otherwise the page itself (its items, or the map's controls) does.

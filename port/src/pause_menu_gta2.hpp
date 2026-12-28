@@ -23,6 +23,12 @@ enum MapKeyResult
     kMapKeyBack,   // Escape, B or M: the caller leaves the map page
 };
 
+// reG2-3D (turn 1011): MENU STYLE NEW (menu_shell.hpp): the map page's place under the shell's tab row (false: the
+// pause menu's own), and the logo's and the backdrop's pixels with their picture slots for the shell.
+void SetMapLayout(bool modern);
+bool LogoPicture(const u32** ppPixels, s32* pWidth, s32* pHeight, s32* pSlot);
+bool BackdropPicture(const u32** ppPixels, s32* pWidth, s32* pHeight, s32* pSlot);
+
 // The pause menu opened: the legend starts closed.
 void ResetMapPage();
 bool MapLegendOpen();

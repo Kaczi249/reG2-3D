@@ -13,7 +13,7 @@ layout(set = 0, binding = 13, std140) uniform ModelFrame
 // bone block instead of carrying a copy each.
 layout(set = 0, binding = 15, std140) uniform ModelBones
 {
-    mat4 mBones[48];
+    vec4 mBones[192];  // three rows a joint, 64 joints (PortVkModels::BoneBlock)
 } mb;
 
 #define uOffset (mf.mRows[0].xyz)

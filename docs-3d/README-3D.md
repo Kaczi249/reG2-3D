@@ -115,6 +115,19 @@ games) is shown disabled. Existing options pages, including `SHADERS` and `3D VI
 The menus borrow three PS1-style details from `gta2-frontend-fix` (turn 430, [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md) P2.1): the numeric settings' sliders are a 32-segment level meter (`DrawSlider` in `menu.cpp`, `kSliderSegments`) filled from green through yellow to red up to the value — unselected rows at 55 % brightness, a setting whose requirement is off at 40 %, the empty segments dark grey; a binding waiting for a key gets a moving rainbow scan behind its row and a bright strip along its foot (`DrawCaptureScan`); and the selected row's accent and top rule on the frontend options page breathe between 62 % and 100 % brightness (`PulseColour` in `DrawSelectedRow`, `pause_menu_gta2.cpp`). No icons or bitmaps were taken from the plugin (it has no licence).
 
 
+### MENU STYLE: NEW and CLASSIC (turn 1011)
+
+OPTIONS > DISPLAY > MENU STYLE picks the menus' layout (`PortSettings::MenuStyleNew()`, registry `port_menu_style`,
+`REG2_3D_MENUSTYLE=0/1`). NEW is one shell for the main menu, the options and the pause menu
+(`port/src/menu_shell.cpp`: backdrop, header with title and logo, panels, selected-row bar, footer hints) with the
+pages laid out by `port/src/menu_modern.inl` (included in `menu.cpp`): the pause menu's tabs in one row under the
+header, the options as a column of categories beside the category's settings, lists and questions in a centred panel.
+CLASSIC is everything described in the sections around this one — the 3x2 tab grid, the options' list of pages with
+subpages and BACK rows, the red title bar, the art stretched over a wide screen — and its code is unchanged:
+`menu.cpp`'s `Draw`, `HandleInput`, `HandleMouse`, `Back` and `Items` branch to the `Modern*` functions only when
+`Modern()` is true, `pause_menu.cpp` and `frontend_page.cpp` likewise. To drop the new layout, set the default in
+`settings.cpp`'s `kModeValues` (`kMenuStyle`) to 0; to add a page to it, give `ModernLayout`/`ModernDraw` its rows.
+
 ### Widescreen main menu and loading screen (turn 516, logo and text at their own shape turn 533)
 
 `Frontend::Render` calls `port_FrontendFrame(!PortWelcome::Shown())` (`port/compat/src/video_port.cpp`) before the

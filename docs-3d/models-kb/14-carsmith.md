@@ -211,10 +211,17 @@ python3 tools/audit/carcheck.py --cars build/carsmith     # plan, doors, windows
 Look at the result in the game as well (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=<id> REG2_3D_TESTSKIN=<sprite>`): the
 wavy walls passed every audit and were only visible there.
 
-State on 2026-12-28 (83 cars): 2,223,793 triangles, 118,000 of them in cabins that are not drawn while the doors are shut; length and width equal the sprite's (the wrecks up to
+State on 2026-12-28 (83 cars): 2,041,569 triangles (2,223,793 before `damage.refine` judged what the shader does and left the cabin alone), 64,000 of them in cabins that are not drawn while the doors are shut; length and width equal the sprite's (the wrecks up to
 0.004 cell narrower, their panels are bent after the fit); outline overlap (IoU) 0.959 on average, 0.901 at worst (the
 flat wagon, 61), against 0.958 and 0.904 for the Blender fleet; carcheck 0 flagged; 0 doubled triangles. Nine vehicles
 "overhang" in `audit_car_models.py`: buffers, landing legs, smokestacks and the tow frame, all meant.
+
+## The lattice under the windows
+
+The wall of the cabin has 8 rows (`rows` in `styles.py`, third number; 4 until 2026-12-28). With 4, the window's upper
+edge, the door's shut line above it and the roof rail fell into one cell: frames came out wavy and the shut line broken.
+The door's top runs half way up the rail (`door` in `car.py`). `rs_side` below .66 widens a rear pane on a strongly
+arched roof (12, 46, 62). Wheels are lathed with 24 sides.
 
 ## Known limits
 

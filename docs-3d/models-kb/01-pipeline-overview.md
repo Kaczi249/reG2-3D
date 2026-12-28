@@ -76,7 +76,7 @@ Details: [02-cars-pipeline-and-spec.md](02-cars-pipeline-and-spec.md) (measureme
 ### 3.2 Pedestrians
 
 ```
-tools/models/peds.py --dump-spec ──► tools/specs/peds/ped_spec.json   (47 bones, rest pose, 3 builds, ground_lift)
+tools/models/peds.py --dump-spec ──► tools/specs/peds/ped_spec.json   (57 bones, rest pose, 3 builds, ground_lift)
 tools/models/blender/build_ped.py ──► assets/models/peds/ped_{000,158,316}.glb
 tools/models/pedpose.py           ──► posed strips (mirror of the renderer's JointPose / JointAnim / VaultAnim)
 tools/models/pedclips.py          ──► port/3D/ped_clips.hpp (the action clips solved from the sprite frames)
@@ -126,7 +126,7 @@ materials `veg_bark`, `veg_leaf`, `veg_leaf_dark`. Details: [08](08-props-and-ve
 | material names | `car_paint*`, `car_glass*`, `car_trim`, `car_chrome`, `car_lamp*`, `car_bumper`, `car_tyre`, `car_rim`, `car_beacon_*`, `car_roofsign`, `car_*_turret`, `car_*_door_N[LR]`, `ped_*`, `wpn_*`, `pwr_*`, `pck_*`, `booth_*`, `traffic_*`, `veg_*` | the renderer reads state/colour/door behaviour off the name |
 | door metadata | material extras on the door materials: `hinge="rear"`, `swing="up"`, `motion="slide"` + `slide=<cells>`, `motion="ramp"`, `angle=<deg>` | written by `build_car.py`, read by `ReadCarDoors` |
 | UVs | paint faces carry the plan-atlas UVs (`PLAN_UV_REGIONS`), glass/trim/chrome/lamps/tyres use `(-1,-1)` (material colour); `car_bumper` and `car_tyre` carry tile UVs into `details.rgba` / `car_tyre.rgba` | `bake_plan_uv`, the shader |
-| ped rig | 47 bones (27 body + 20 fingers) named exactly as the renderer addresses them | `peds.py` / `build_ped.py`, `pedpose.py` mirrors the renderer |
+| ped rig | 57 bones (27 body + 30 hand) named exactly as the renderer addresses them | `peds.py` / `build_ped.py`, `pedpose.py` mirrors the renderer |
 | ped layers | every face/hair/beard/outfit layer in one file as its own material, selected by `PedWears` / outfit bits | `build_ped.py`, `ped_looks.hpp` |
 
 ## 5. How the runtime finds the models

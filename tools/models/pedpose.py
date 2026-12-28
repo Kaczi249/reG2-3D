@@ -22,10 +22,8 @@ Actions: walk, run (phase strips), walk1/run1 (pistol), walk2/run2 (two-handed g
 (a carried gun in the rest hold, then standing and aimed), throw,
 throwwalk, recoil, smoke (the cigarette drag, 0..1; pass `--outfit 256` to draw the cigarette), vault. The jump, the falls,
 the fists and the car poses are the sprite clips of tools/models/pedclips.py. `--weapon-model N` attaches
-assets/models/weapons/wpn_N.glb to the right hand the way the renderer does. The fingers open per finger
-(`FINGER_OPEN`: index 1.00, middle 0.94, ring 0.84, little 0.70 of `finger_open`) and the thumb opposes across the
-palm about z (`THUMB_OPPOSE` 0.30 rad at finger_open 1) — the game's JointPose mirror is still the single
-`fingerOpen` for all four fingers.
+assets/models/weapons/wpn_N.glb to the right hand the way the renderer does. The poses of the hand are
+tools/models/blender/handmesh.py.
 """
 
 import os
@@ -43,6 +41,9 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import modelsheet as ms
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender"))
+import handmesh
 
 # The look's garment bits (port/3D/models3d_draw.hpp, PedOutfitBits): the model carries every layer from
 # build_ped.py and the renderer draws the ones the outfit names.
@@ -245,18 +246,19 @@ WEAPON_MOTION = ((0.45, 0.30, 0.030, 0.36), (0.34, 0.36, 0.026, 0.44), (0.16, 0.
 # of the cigarette in the hand sits on the mouth (the white paper + ember are part of the ped model, weighted to
 # Hand.R; tools/models/blender/build_ped.py).
 SMOKE_POSE = (-1.074, 0.038, 0.746, 2.393, -0.213, -0.09)
-# How far each finger follows `finger_open` (JointPose, the four-finger branch): the index opens fully, the middle,
-# ring and little keep more of their curl, so an opened hand fans out instead of opening as one plate.
-FINGER_OPEN = {"Index": 1.00, "Middle": 0.94, "Ring": 0.84, "Little": 0.70}
-# The thumb's opposition across the palm as the hand opens (radians at finger_open 1, about z on top of the x opening).
-THUMB_OPPOSE = 0.42
-# The thumb's forward swing when the hand opens (about x, proximal and distal bone): a thumb hanging down
-# along the palm's front face needs only a little, or it lifts off the palm like a horn.
-THUMB_OPEN_PROX = 0.35
-THUMB_OPEN_DIST = 0.25
 # The cigarette's tip in the right hand's rest frame: the hand joint's own rest position less the offset the
 # builder puts the tube at (build_ped.py: wr[0] + 0.0052, wr[1] - 0.0410, -0.0052).
 CIGARETTE_TIP_OFFSET = (0.0052, -0.0410, -0.0052)
+
+FINGER_NAMES = handmesh.FINGERS + (handmesh.THUMB,)
+
+
+def finger_pose(name, open_k, left):
+    """A finger joint's turn (models3d_draw.cpp FingerPose): the poses are blender/handmesh.py's own."""
+    turn = handmesh.pose(open_k)[name.split(".")[0]]
+    out = np.eye(4)
+    out[:3, :3] = handmesh.rotation(turn if left else (turn[0], -turn[1], -turn[2]))
+    return out
 
 
 def arm_pose(twist, roll, lean):
@@ -416,20 +418,19 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     rest_line = rest_step + rest_hold * 0.05 * amp * math.sin(leg + math.pi)
     stance = gun_aim * (1.0 - 0.55 * amp)
     swing, knee, pitch, toe = leg_pose(leg, amp, run, stance, left)
-    # The fingers (models3d_draw.cpp JointPose, `fingerOpen`): the hand mesh is modelled closed round a weapon's
-    # grip, so the rest pose is a grip and the finger bones only open it — 0 shut, 1 a flat hand. A hand on a gun
-    # stays shut; the throwing hand is shut while carried and opens as the throw releases (p_ext); a punch is a
-    # fist; the cigarette hand barely opens; a bare hand hangs half open.
+    # The fingers (models3d_draw.cpp FingerPose): -1 a fist, 0 round a weapon's grip, 1 an open hand. A hand on a gun
+    # stays on its grip; the throwing hand opens as the throw releases (p_ext); a punch is a fist; the cigarette hand
+    # barely opens; a bare hand hangs half open.
     finger_open = 0.55
     if weapon > 0.0 and throwable < 0.5:
         finger_open = 0.0
     elif throwable > 0.5 and not left:
         finger_open = 0.10 + 0.95 * p_ext if punch >= 0.0 else 0.0
     elif punch >= 0.0:
-        finger_open = 0.0
+        finger_open = -1.0
     elif smoke > 0.01 and not left:
         finger_open = 0.55 * (1.0 - smoke) + 0.16 * smoke
-    finger_open = 0.0 if finger_open < 0.0 else (1.0 if finger_open > 1.0 else finger_open)
+    finger_open = -1.0 if finger_open < -1.0 else (1.0 if finger_open > 1.0 else finger_open)
     # A standing body is not a statue: it breathes, its weight drifts from foot to foot and it looks about. `still`
     # is how much of that shows (nothing while the legs are carrying him somewhere), and `idle` is the clock.
     still = 1.0 - 2.2 * amp - run
@@ -543,22 +544,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return rot_x((0.16 + 0.20 * amp + elbow) * (1.0 - smoke) + SMOKE_POSE[3] * smoke)
         return rot_x(0.16 + 0.20 * amp + elbow + 0.80 * run + 0.03 * still * breathe)
-    if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
-        # The four fingers curl and uncurl about z — the knuckle row's own axis (tools/models/peds.py
-        # `_finger_bones`); the distal bone folds further so the opened hand is flat. The left hand's axis points
-        # the other way, so its angles are negated. The little finger keeps more of its curl than the index
-        # (FINGER_OPEN): an opened hand fans out instead of opening like one plate.
-        distal = "2." in name
-        finger = next(key for key in FINGER_OPEN if name.startswith(key))
-        open_k = finger_open * FINGER_OPEN[finger]
-        angle = 1.75 * math.sqrt(open_k) if distal else 1.35 * open_k
-        return rot_z(angle if left else -angle)
-    if "Thumb" in name:
-        # The thumb opens forwards, out of the palm, about x — the same on both hands — and opposes across the
-        # palm about z as the hand opens (THUMB_OPPOSE).
-        distal = "2." in name
-        oppose = THUMB_OPPOSE * finger_open * (1.0 if left else -1.0)
-        return rot_x(finger_open * (THUMB_OPEN_DIST if distal else THUMB_OPEN_PROX)) @ rot_z(oppose)
+    if name.startswith(FINGER_NAMES):
+        return finger_pose(name, finger_open, left)
     if "Hand" in name:
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return twist_roll_lean(0.0, SMOKE_POSE[5] * smoke,
@@ -695,11 +682,8 @@ def joint_anim_vault(name, t, phase=0.0, amp=0.0, run=0.0):
                               (1.35 if left else 0.20))
     elif "Shoulder" in name:
         out = twist_roll_lean(0.0, 0.0, 0.10)
-    elif any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
-        angle = 1.75 * math.sqrt(0.5) if "2." in name else 1.35 * 0.5
-        out = rot_z(angle if left else -angle)
-    elif "Thumb" in name:
-        out = rot_x(0.5 * (THUMB_OPEN_DIST if "2." in name else THUMB_OPEN_PROX))
+    elif name.startswith(FINGER_NAMES):
+        out = finger_pose(name, 0.5, left)
     elif "ForeArm" in name:
         out = rot_x((0.15 if left else 0.85))
     elif "Hand" in name:

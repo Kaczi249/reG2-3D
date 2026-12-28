@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draws the hand weapons' tiling PBR textures for the VR models (docs-3d/PLAN-VR.md). The game does not load them yet.
 
-    python3 tools/atlas/weapon_textures.py                         # tools/atlas/weapon-textures, 2048 px
-    python3 tools/atlas/weapon_textures.py --only wpn_blued --size 1024 --out /tmp/x
+    python3 tools/atlas/weapon_textures.py                         # tools/atlas/weapon-textures, 1024 px
+    python3 tools/atlas/weapon_textures.py --only wpn_blued --size 2048 --out /tmp/x
 
 One set per material name of tools/models/propsmith/weapons.py, plus wood and brass for the parts the VR models add:
 
@@ -16,6 +16,7 @@ model. The flames of the Molotov are an effect, not a surface, and have no textu
 """
 import argparse
 import json
+import multiprocessing
 import os
 import zlib
 
@@ -97,6 +98,7 @@ class Tile:
             self.metal = self.metal + (metal - self.metal) * mask
 
     def maps(self, relief=1.0):
+        """The three pictures, drawn at twice their size and averaged down."""
         step = self.mm / self.n
         dx = (np.roll(self.h, -1, 1) - np.roll(self.h, 1, 1)) / (2 * step) * relief
         dy = (np.roll(self.h, -1, 0) - np.roll(self.h, 1, 0)) / (2 * step) * relief
@@ -112,8 +114,9 @@ class Tile:
             low = np.fft.ifft2(H * np.exp(-2 * (np.pi * w) ** 2 * r2)).real
             ao *= 1 - np.clip((low - self.h) / w, 0, 1) * .55
         orm = np.stack([ao, np.clip(self.rough, .03, 1), np.clip(self.metal, 0, 1)], -1)
-        dither = self.rng.uniform(-.5, .5, self.h.shape)[..., None]
-        return (np.clip(self.colour + dither, 0, 255).round().astype(np.uint8),
+        colour, nrm, orm = (m.reshape(self.n // 2, 2, self.n // 2, 2, 3).mean((1, 3)) for m in (self.colour, nrm, orm))
+        nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
+        return (np.clip(colour, 0, 255).round().astype(np.uint8),
                 (nrm * 127.5 + 127.5).round().astype(np.uint8), (orm * 255).round().astype(np.uint8))
 
 
@@ -123,9 +126,9 @@ def blued(t):
     """The body: phosphated steel, matt and a little grainy, oiled by hands, scratched down to the metal here and there."""
     grain, cloud, oil = t.noise(.35), t.cloud(28), smooth(t.cloud(45), .1, 1.6)
     t.h = grain * .0035 + t.noise(1.4) * .002
-    t.paint((60, 74, 67), cloud * .045 + grain * .035, t.cloud(60) * .02)
-    t.rough = .56 + grain * .03 + cloud * .025 - oil * .14
-    t.metal[:] = .85
+    t.paint((60, 74, 67), cloud * .045 + grain * .035, t.cloud(60) * .007)
+    t.rough = .56 + grain * .03 + cloud * .025 - oil * .07
+    t.metal[:] = .45
     s = t.scratches(26, 7, .07)
     t.h -= s * .010
     t.cover(STEEL, np.clip(s * 1.1, 0, .8), .34, 1)
@@ -136,8 +139,8 @@ def blued(t):
 def metal(t):
     """Bare parts: brushed steel."""
     brush, fine, cloud = t.noise(.22, .5, 45), t.noise(.09, .4, 60), t.cloud(40)
-    t.h = brush * .0016 + fine * .0008
-    t.paint((108, 130, 118), brush * .035 + fine * .025 + cloud * .03, cloud * .015)
+    t.h = brush * .0042 + fine * .0020
+    t.paint((108, 130, 118), brush * .035 + fine * .025 + cloud * .03, cloud * .006)
     t.rough = .33 + brush * .035 + cloud * .03 + smooth(t.cloud(18), .8, 2.2) * .12
     t.metal[:] = 1
     s = t.scratches(70, 8, .04)
@@ -192,7 +195,7 @@ def tank(t):
     """Tubes and bottles of gas: thick enamel with orange peel, chipped to the primer and the steel."""
     peel, cloud = t.noise(1.5, .45), t.cloud(50)
     t.h = peel * .006
-    t.paint((84, 108, 95), cloud * .035 + t.noise(.3) * .008, t.cloud(70) * .015)
+    t.paint((84, 108, 95), cloud * .035 + t.noise(.3) * .008, t.cloud(70) * .006)
     t.rough = .36 + cloud * .035 + smooth(t.cloud(22), .5, 2) * .15
     field = t.cloud(9, 6) + t.cloud(50) * .55
     edge, chip = smooth(field, 2.70, 2.78), smooth(field, 2.92, 3.0)
@@ -256,14 +259,14 @@ def rag(t):
     f = t.cloud(26)
     ring = np.exp(-((f - .95) / .09) ** 2)
     t.cover((128, 104, 62), smooth(f, .85, 1.5) * .45 + ring * .22, .70)
-    t.cover((46, 34, 24), smooth(t.cloud(30), 1.9, 2.7) * .85, .95)
+    t.cover((46, 34, 24), smooth(t.cloud(30), 2.2, 3.0) * .6, .95)
 
 
 def grenade(t):
     """Cast iron under olive paint: the sand mould's skin, paint gone from the high spots."""
     cast = t.noise(.9, .7) * .6 + t.noise(2.6) * .5
     t.h = cast * .022 - smooth(t.noise(1.1, .4), 2.0, 3.0) * .06
-    t.paint((66, 84, 66), t.cloud(25) * .06 + cast * .03, t.cloud(35) * .025)
+    t.paint((66, 84, 66), t.cloud(25) * .06 + cast * .03, t.cloud(35) * .009)
     t.rough = .68 + t.noise(.4) * .03
     bare = smooth(cast + t.cloud(18) * .8, 1.9, 2.5)
     t.cover((92, 92, 86), bare * .85, .46, .9)
@@ -289,7 +292,7 @@ def wood(t):
 def brass(t):
     """Cartridge cases: drawn brass, a little tarnished."""
     draw, stain = t.noise(.12, .5, 50), smooth(t.cloud(12), .3, 2.2)
-    t.h = draw * .0008
+    t.h = draw * .0022
     t.paint((190, 150, 78), draw * .03 + t.cloud(20) * .03, t.cloud(20) * .02)
     t.rough = .24 + draw * .03 + stain * .18
     t.metal[:] = 1
@@ -308,28 +311,35 @@ MATERIALS = {
 }
 
 
+def build(job):
+    name, size, out, heights = job
+    painter, mm = MATERIALS[name]
+    t = Tile(name, mm, 2 * (size if mm >= 200 else size // 2))
+    painter(t)
+    for kind, px in zip(("color", "normal", "orm"), t.maps()):
+        Image.fromarray(px).save(os.path.join(out, "%s_%s.png" % (name, kind)), optimize=True)
+    if heights:
+        lo, hi = t.h.min(), t.h.max()
+        Image.fromarray(((t.h - lo) / (hi - lo) * 65535).astype(np.uint16)).save(os.path.join(heights, name + ".png"))
+        with open(os.path.join(heights, name + ".txt"), "w") as fh:
+            fh.write("%f" % (hi - lo))
+    return "%-15s %d px, %d mm, relief %.3f mm" % (name, t.n // 2, mm, np.ptp(t.h))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=OUT)
-    ap.add_argument("--size", type=int, default=2048, help="pixels of the 200 mm tiles; smaller tiles get half")
+    ap.add_argument("--size", type=int, default=1024, help="pixels of the 200 mm tiles; smaller tiles get half")
     ap.add_argument("--only", default="", help="names, comma separated")
-    ap.add_argument("--heights", default="", help="a folder for 16-bit height maps too")
+    ap.add_argument("--heights", default="", help="a folder for 16-bit height maps too, for a preview render")
+    ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     a = ap.parse_args()
-    os.makedirs(a.out, exist_ok=True)
+    for folder in filter(None, (a.out, a.heights)):
+        os.makedirs(folder, exist_ok=True)
     names = [n for n in a.only.split(",") if n] or list(MATERIALS)
-    for name in names:
-        painter, mm = MATERIALS[name]
-        t = Tile(name, mm, a.size if mm >= 200 else a.size // 2)
-        painter(t)
-        for kind, px in zip(("color", "normal", "orm"), t.maps()):
-            Image.fromarray(px, "RGB").save(os.path.join(a.out, "%s_%s.png" % (name, kind)), optimize=True)
-        if a.heights:
-            os.makedirs(a.heights, exist_ok=True)
-            lo, hi = t.h.min(), t.h.max()
-            Image.fromarray(((t.h - lo) / (hi - lo) * 65535).astype(np.uint16)).save(os.path.join(a.heights, name + ".png"))
-            with open(os.path.join(a.heights, name + ".txt"), "w") as fh:
-                fh.write("%f" % (hi - lo))
-        print("%-15s %d px, %d mm, relief %.3f mm" % (name, t.n, mm, np.ptp(t.h)))
+    with multiprocessing.Pool(a.jobs) as pool:
+        for line in pool.imap(build, [(n, a.size, a.out, a.heights) for n in names]):
+            print(line, flush=True)
     with open(os.path.join(a.out, "materials.json"), "w") as fh:
         json.dump({n: {"mm": mm, "maps": [n + "_color.png", n + "_normal.png", n + "_orm.png"]}
                    for n, (_, mm) in MATERIALS.items()}, fh, indent=1)

@@ -11,7 +11,9 @@
 
 namespace PortVkModels
 {
-constexpr int kMaxBones = 48;
+// The joints a skinned model may have: the ped rig has 57 (tools/models/peds.py). The CPU keeps whole matrices, the
+// shaders of both renderers take three rows of each (models.vert.glsl uBones[192]).
+constexpr int kMaxBones = 64;
 // The uniform rows of the ModelFrame block before the matrices (vulkan3d/model_frame.glsl, same order).
 constexpr int kBlockRows = 17;
 constexpr int kTextureSlots = 5;  // sheet (or the plan sprite), rim, end, class map, detail
@@ -24,9 +26,23 @@ struct Block
 // Turn 717: the bone matrices of a skinned draw are a block of their own (vulkan3d/model_frame.glsl, binding 15):
 // a body's meshes all share one pose, so the capture dedupes them (one block per pose change) and every draw of
 // that body binds the same bone block — the ModelFrame block carries only the 336 bytes of rows and attach matrix.
+inline void BoneRows(const float* pMatrices, int count, float* pRows)
+{
+    for (int b = 0; b < count; b++)
+    {
+        const float* m = pMatrices + b * 16;
+        for (int r = 0; r < 3; r++)
+        {
+            for (int c = 0; c < 4; c++)
+            {
+                *pRows++ = m[c * 4 + r];
+            }
+        }
+    }
+}
 struct BoneBlock
 {
-    float mBones[kMaxBones][16];
+    float mBones[kMaxBones][12];
 };
 
 // One captured draw: a (model, mesh) pair and the state the GL program had when it drew it. `mSeq` is the position
@@ -86,7 +102,7 @@ struct SpriteDraw
     int mFirstVert, mNumVerts; // its triangles in PortModels3DDraw::SpriteVerts()
 };
 
-// Turn 670: the bone matrices (kMaxBones x 16 floats = 3 072 B) of one skinned captured draw. AddDrawBones appends
+// Turn 670: the bone matrices (kMaxBones x 16 floats = 4 096 B) of one skinned captured draw. AddDrawBones appends
 // the block and returns its index for Draw::mBoneIndex; GetDrawBones returns it, or null for -1.
 int AddDrawBones(const float* pBones);
 const float* GetDrawBones(int boneIndex);

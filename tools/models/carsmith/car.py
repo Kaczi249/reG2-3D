@@ -126,7 +126,7 @@ class Car(object):
 
         def door(p, i, j):
             f = np.full(len(p), -1.0)
-            top = self.win_top(zst(i)) + st["rail"] * .70
+            top = self.win_top(zst(i)) + st["rail"] * .50
             if not st["box"]:       # past the glass house a door ends under the shoulder
                 t = np.clip((zst(i) - st["zt"] + .03) / .03, 0, 1)
                 top = top * (1 - t) + (h.F(zst(i)) - .010) * t

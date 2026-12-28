@@ -112,7 +112,7 @@ def apron(car, z0, z1, inner, mat="car_paint", y0=.115, lift=.050, top=None):
 def axle(car, z, r, half, w=None, rim="truck"):
     w = car.st["tyre"] if w is None else w
     for s in (1, -1):
-        P.wheel(car.m, s * half, r, z, s, r, w, rim, sides=18)
+        P.wheel(car.m, s * half, r, z, s, r, w, rim)
     sweep(car.m, "car_trim", [(-half + w, r, z), (half - w, r, z)], (0, 1, 0), circle(.010, 6), caps=False)
 
 

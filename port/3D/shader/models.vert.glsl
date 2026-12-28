@@ -12,7 +12,9 @@ layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
 #endif
 #ifndef REG2_VK_UNIFORMS
-uniform mat4 uBones[48];
+// The joints, three rows of each matrix (the fourth is always 0 0 0 1): 64 joints take the 192 vec4 that 48 whole
+// matrices took, so a hand has all three phalanges of every finger and the 256 vec4 of a GLES vertex stage still hold.
+uniform vec4 uBones[192];
 #endif
 #ifndef REG2_VK_UNIFORMS
 uniform float uSkinned;
@@ -131,7 +133,7 @@ void main()
   }
   else if (uSkinned > 0.5)
   {
-    vec4 p = vec4(0.0);
+    vec3 p = vec3(0.0);
     vec3 np = vec3(0.0);
     for (int i = 0; i < 4; i++)
     {
@@ -139,11 +141,13 @@ void main()
       float w = aWeights[i];
       if (joint >= 0 && w > 0.0)
       {
-        p += (uBones[joint] * vec4(aPos, 1.0)) * w;
-        np += (mat3(uBones[joint]) * aNrm) * w;
+        vec4 r0 = uBones[joint * 3], r1 = uBones[joint * 3 + 1], r2 = uBones[joint * 3 + 2];
+        vec4 at = vec4(aPos, 1.0);
+        p += vec3(dot(r0, at), dot(r1, at), dot(r2, at)) * w;
+        np += vec3(dot(r0.xyz, aNrm), dot(r1.xyz, aNrm), dot(r2.xyz, aNrm)) * w;
       }
     }
-    local = p.xyz;
+    local = p;
     // The length of a pedestrian's normal is the shade baked into the model (models3d.cpp, COLOR_0): the blend of the
     // joints keeps the direction, the length is the vertex's own.
     localNrm = normalize(np) * length(aNrm);

@@ -6,9 +6,7 @@
 
 #include "reg2_shaders_text.hpp"
 #include "scene_shader.hpp"
-#if defined(REG2_VK3D)
 #include "vk_models.hpp"
-#endif
 
 #include "car_livery.hpp"
 #include "models3d.hpp"
@@ -149,7 +147,7 @@ std::vector<Instance> sInstances;
 struct Pose
 {
     int mBoneCount;
-    float mBones[48 * 16];
+    float mBones[PortVkModels::kMaxBones * 16];
     float mHand[16];
     float mLeftHand[16];
 };
@@ -370,7 +368,7 @@ GLint uBumper, uDetail;
 GLint uBones, uSkinned;
 // V2: the model program's bone array, one location per element. The Vulkan capture reads each matrix with its
 // own location: glGetUniformfv on the array's location returns only part of the array on the GLES path here.
-GLint uBoneLocs[48];
+GLint uBoneLocs[PortVkModels::kMaxBones];  // the first row of each joint
 // A weapon in a body's hand: the weapon model's own vertices are laid onto the hand's joint matrix instead of
 // being skinned (the weapon has no rig of its own) — `uAttachMatrix` is the hand's skinning matrix.
 GLint uAttach, uAttachMatrix;
@@ -417,7 +415,7 @@ double SheetBudgetMs()
 // a body's bone matrices per change instead of one per mesh: a pedestrian's dozen meshes are all drawn with one
 // pose, and each of them used to copy the 3 KB out of the tracked uniforms and again into the bone list.
 unsigned int sBoneSerial;
-float sBoneState[48 * 16];
+float sBoneState[PortVkModels::kMaxBones * 16];
 
 // Whether the program has to be told: false for the value it was given earlier in this Draw(). The size is a constant
 // so that the compiler compares in place: a frame comes here some hundred thousand times.
@@ -501,7 +499,16 @@ void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolea
     }
     if (changed && !sModelSkipGl)
     {
-        gl.glUniformMatrix4fv(loc, count, transpose, pValues);
+        if (loc == uBones)
+        {
+            float rows[PortVkModels::kMaxBones * 12];
+            PortVkModels::BoneRows(pValues, count, rows);
+            gl.glUniform4fv(loc, count * 3, rows);
+        }
+        else
+        {
+            gl.glUniformMatrix4fv(loc, count, transpose, pValues);
+        }
     }
 #if defined(REG2_VK3D)
     if (loc == uBones && PortVkModels::Capturing())
@@ -509,7 +516,7 @@ void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolea
         // Turn 717: the serial follows the values themselves (not the per-Draw() bookkeeping KeepUniform does): the
         // same pose drawn again in another pass is the same bones. Only while the Vulkan capture is armed — a GL
         // frame has nobody to tell.
-        const int n = static_cast<int>(count) < 48 ? static_cast<int>(count) : 48;
+        const int n = static_cast<int>(count);
         bool moved = false;
         for (int i = 0; i < n; i++)
         {
@@ -3236,10 +3243,10 @@ bool Ensure(const GLFuncs& gl)
     uShadowPass = PortShader::Uniform(gl, sProgram, "uShadowPass");
     uShadowPush = PortShader::Uniform(gl, sProgram, "uShadowPush");
     uBones = PortShader::Uniform(gl, sProgram, "uBones");
-    for (int i = 0; i < 48; i++)
+    for (int i = 0; i < PortVkModels::kMaxBones; i++)
     {
         char boneName[32];
-        snprintf(boneName, sizeof(boneName), "uBones[%d]", i);
+        snprintf(boneName, sizeof(boneName), "uBones[%d]", i * 3);
         uBoneLocs[i] = PortShader::Uniform(gl, sProgram, boneName);
     }
     uSkinned = PortShader::Uniform(gl, sProgram, "uSkinned");
@@ -8567,6 +8574,62 @@ static void MatRotationZ(float angle, float out[16])
     out[5] = c;
 }
 
+// The hand's poses (tools/models/blender/handmesh.py, the same numbers): a fist, a hand round a weapon's grip and an
+// open hand; `open` runs from -1 over 0 to 1. The mesh is modelled open, its fingers straight down, so a finger curls
+// about z — the row of the knuckles — and an opened one spreads about x. The thumb's joints take whole rotation vectors.
+// The numbers are the left hand's; the right hand mirrors them.
+static void FingerPose(const char* pName, float open, bool left, float out[16])
+{
+    static const float kFist[4][3] = {{1.32f, 1.62f, 0.92f}, {1.36f, 1.66f, 0.95f}, {1.38f, 1.66f, 0.95f}, {1.40f, 1.70f, 1.00f}};
+    static const float kGrip[4][3] = {{0.72f, 1.32f, 0.62f}, {0.80f, 1.38f, 0.66f}, {0.86f, 1.36f, 0.66f}, {0.92f, 1.26f, 0.62f}};
+    static const float kOpen[4][3] = {{-0.10f, 0.02f, 0.00f}, {-0.08f, 0.02f, 0.00f}, {-0.08f, 0.04f, 0.00f}, {-0.06f, 0.06f, 0.00f}};
+    static const float kSpread[4] = {0.13f, 0.03f, -0.07f, -0.17f};
+    static const float kThumb[3][3][3] = {
+        {{0.22f, 1.51f, 0.17f}, {0.03f, 0.17f, -0.97f}, {-0.44f, 0.13f, -0.89f}},
+        {{0.39f, 1.46f, 0.21f}, {-0.61f, 0.11f, -0.99f}, {-0.05f, 0.01f, -0.00f}},
+        {{0.04f, 0.14f, -0.30f}, {-0.11f, -0.01f, 0.04f}, {-0.16f, -0.00f, -0.04f}}};
+    const int joint = strstr(pName, "1.") ? 0 : (strstr(pName, "2.") ? 1 : 2);
+    const float shut = open < 0.0f ? -open : 0.0f;
+    const float wide = open > 0.0f ? open : 0.0f;
+    const float grip = 1.0f - shut - wide;
+    float v[3] = {0.0f, 0.0f, 0.0f};
+    if (strstr(pName, "Thumb"))
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            v[c] = kThumb[0][joint][c] * shut + kThumb[1][joint][c] * grip + kThumb[2][joint][c] * wide;
+        }
+    }
+    else
+    {
+        const int finger = strstr(pName, "Index") ? 0 : (strstr(pName, "Middle") ? 1 : (strstr(pName, "Ring") ? 2 : 3));
+        v[0] = joint == 0 ? kSpread[finger] * wide : 0.0f;
+        v[2] = -(kFist[finger][joint] * shut + kGrip[finger][joint] * grip + kOpen[finger][joint] * wide);
+    }
+    if (!left)
+    {
+        v[1] = -v[1];
+        v[2] = -v[2];
+    }
+    MatIdentity(out);
+    const float angle = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (angle < 1e-5f)
+    {
+        return;
+    }
+    const float x = v[0] / angle, y = v[1] / angle, z = v[2] / angle;
+    const float c = cosf(angle), s = sinf(angle), t = 1.0f - c;
+    out[0] = c + x * x * t;
+    out[1] = y * x * t + z * s;
+    out[2] = z * x * t - y * s;
+    out[4] = x * y * t - z * s;
+    out[5] = c + y * y * t;
+    out[6] = z * y * t + x * s;
+    out[8] = x * z * t + y * s;
+    out[9] = y * z * t - x * s;
+    out[10] = c + z * z * t;
+}
+
 // Yaw about the model's own up axis: the hips and the shoulders turn against each other in a walk, and that twist is
 // what makes a body read as walking instead of sliding.
 static void MatRotationY(float angle, float out[16])
@@ -8930,11 +8993,9 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
         v->pExt = s * s; // 0 at the guard, 1 at the strike, back to the guard
         v->pWind = 1.0f - SmoothStep01(0.22f, 0.55f, t);
     }
-    // The fingers: the hand mesh is modelled closed round a weapon's grip (build_ped.py), so the rest pose is a grip
-    // and the finger bones only ever open it — `fingerOpen` 0 is shut, 1 a flat hand. A hand on a gun stays shut;
-    // the throwing hand is shut while the weapon is carried and opens as the throw releases (Punching_4 drives it
-    // through `pExt`); a punch is a fist; the cigarette hand barely opens round the paper; a bare hand hangs half
-    // open instead of clutching an invisible gun.
+    // The fingers (FingerPose): -1 a fist, 0 round a weapon's grip, 1 an open hand. A hand on a gun stays on its grip;
+    // the throwing hand holds the weapon while it is carried and opens as the throw releases (Punching_4 drives it
+    // through `pExt`); a punch is a fist; the cigarette hand barely opens round the paper; a bare hand hangs half open.
     float fingerOpen = 0.55f;
     if (weapon > 0.0f && v->throwable < 0.5f)
     {
@@ -8946,13 +9007,13 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     }
     else if (punch >= 0.0f)
     {
-        fingerOpen = 0.0f;
+        fingerOpen = -1.0f;
     }
     else if (smoke > 0.01f && !left)
     {
         fingerOpen = 0.55f * (1.0f - smoke) + 0.16f * smoke;
     }
-    fingerOpen = fingerOpen < 0.0f ? 0.0f : (fingerOpen > 1.0f ? 1.0f : fingerOpen);
+    fingerOpen = fingerOpen < -1.0f ? -1.0f : (fingerOpen > 1.0f ? 1.0f : fingerOpen);
     v->fingerOpen = fingerOpen;
     // A standing body is not a statue: it breathes, its weight drifts from foot to foot and it looks about. `still`
     // is how much of that shows (none while the legs are carrying him somewhere) and `idle` is the clock it runs on.
@@ -9320,38 +9381,10 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         MatRotationX(0.16f + 0.20f * amp + elbow + 0.80f * run + 0.03f * still * breathe, out);
         return;
     }
-    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
+    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little") ||
+        strstr(pName, "Thumb"))
     {
-        // The four fingers curl and uncurl about z — the axis through the knuckle row, the fingers being stacked
-        // front to back (tools/models/peds.py `_finger_bones`): the distal bone folds further than the proximal, so
-        // an opened hand is flat. The left hand's own axis points the other way, so its angles are negated.
-        const bool distal = strstr(pName, "2.") != NULL;
-        // The distal joint gives up its curl first (it is bent ~104 degrees round the grip at rest, and a half-open
-        // finger is nearly straight already), so its angle follows the square root of the opening.
-        // Each finger follows the opening by its own share (pedpose.py FINGER_OPEN): the index straightens first,
-        // the little finger keeps more of its curl, so an opened hand fans out instead of opening as one plate.
-        const float open = fingerOpen * (strstr(pName, "Index") ? 1.00f
-                                         : strstr(pName, "Middle") ? 0.94f
-                                         : strstr(pName, "Ring") ? 0.84f : 0.70f);
-        const float angle = distal ? 1.75f * sqrtf(open) : 1.35f * open;
-        MatRotationZ(left ? angle : -angle, out);
-        return;
-    }
-    if (strstr(pName, "Thumb"))
-    {
-        // The thumb opens forwards, out of the palm, about x — the same on both hands, x being the mirror axis —
-        // and opposes across the palm about z as the hand opens (pedpose.py THUMB_OPPOSE, 0.30 rad; the left hand's
-        // z points the other way, so the sign is mirrored).
-        const bool distal = strstr(pName, "2.") != NULL;
-        float rx[16];
-        float rz[16];
-        // Turn 784: the thumb mesh now hangs down the front of the palm (a thumb, not a rod across the palm), so
-        // the opening swing is a small forward tilt (0.35 / 0.25 rad, pedpose.py THUMB_OPEN_PROX / _DIST) and a
-        // 0.42 rad oppose that straightens the inboard slant of the rest pose — 0.85 rad of x swung the thumbnail
-        // off the palm's front face like a horn.
-        MatRotationX(fingerOpen * (distal ? 0.25f : 0.35f), rx);
-        MatRotationZ(0.42f * fingerOpen * (left ? 1.0f : -1.0f), rz);
-        MatMultiply(rx, rz, out);
+        FingerPose(pName, fingerOpen, left, out);
         return;
     }
     if (strstr(pName, "Hand"))
@@ -9625,19 +9658,11 @@ static void VaultAnim(const char* pName, float out[16])
         MatTwistAndRoll(0.0f, 0.0f, 0.10f, out);
         return;
     }
-    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
+    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little") ||
+        strstr(pName, "Thumb"))
     {
-        // In the air the hands are relaxed, half open — the fingers get their own slack here (the same 0.5 open the
-        // JointPose's bare hand uses).
-        const bool distal = strstr(pName, "2.") != NULL;
-        const float angle = distal ? 1.75f * 0.7071f : 1.35f * 0.5f;
-        MatRotationZ(left ? angle : -angle, out);
-        return;
-    }
-    if (strstr(pName, "Thumb"))
-    {
-        const bool distal = strstr(pName, "2.") != NULL;
-        MatRotationX(0.5f * (distal ? 0.25f : 0.35f), out);
+        // In the air the hands are relaxed, half open.
+        FingerPose(pName, 0.5f, left, out);
         return;
     }
     if (strstr(pName, "ForeArm"))
@@ -9863,7 +9888,7 @@ static void ShockAnim(const char* pName, float shock, float clock, float out[16]
 
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, float vault,
                       float weapon, float weaponPrev, float weaponBlend, float attack, float punch, float recoil,
-                      float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
+                      float smoke, float idle, float guard, float out[PortVkModels::kMaxBones * 16], float* pHandMatrix,
                       float* pLeftHandMatrix, const PedClipPlay& clip, float shock, float rest, float look,
                       int weaponType)
 {
@@ -9872,11 +9897,10 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     {
         return 0;
     }
-    // The ped rig has 47 bones: 27 for the body (three spine joints, a two-joint neck, a hip and a thigh per leg, a
-    // shoulder, a hand and a toe per limb) and 20 for the fingers (four fingers and a thumb, two bones each, per
-    // hand — tools/models/peds.py `_finger_bones`). The shader takes 48 (uBones[48]); 64 would blow the 256 vec4
-    // vertex uniform floor (64 mat4 is all of it).
-    const int limit = count < 48 ? count : 48;
+    // The ped rig has 57 bones: 27 for the body (three spine joints, a two-joint neck, a hip and a thigh per leg, a
+    // shoulder, a hand and a toe per limb) and 30 for the hands (three phalanges for each of the four fingers, the
+    // thumb's metacarpal and two phalanges, per hand — tools/models/peds.py `_finger_bones`).
+    const int limit = count < PortVkModels::kMaxBones ? count : PortVkModels::kMaxBones;
     // The vault mixes over the body by sin(pi*t): 0 as the feet leave the road and at the landing, 1 at the top.
     const float jumpT = jump < 0.0f ? 0.0f : (jump > 1.0f ? 1.0f : jump);
     const float vaultWeight = jump > 0.0f ? sinf(3.14159265f * jumpT) * vault : 0.0f;
@@ -9915,8 +9939,8 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                              look, weaponType, &previous[side]);
         }
     }
-    float global[48][16];
-    bool done[48];
+    float global[PortVkModels::kMaxBones][16];
+    bool done[PortVkModels::kMaxBones];
     for (int j = 0; j < limit; j++)
     {
         done[j] = false;
@@ -10153,7 +10177,7 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     read(uPlanTexel, 2, pRows + 15 * 4 + 0);
     read(uRimBand, 3, pRows + 16 * 4 + 0);
     read(uMatKind, 1, pRows + 16 * 4 + 3);
-    // Turn 670: the 48 bone matrices are read only for a skinned draw (a walking body; uSkinned is row 2 col 3). A
+    // Turn 670: the bone matrices are read only for a skinned draw (a walking body; uSkinned is row 2 col 3). A
     // rigid draw — a car, a prop, a tree — leaves them out: three kilobytes a draw that the shader never samples
     // (models.vert.glsl reads uBones only under uSkinned > 0.5), which was most of what the capture walk copied.
     if (pRows[2 * 4 + 3] > 0.5f)

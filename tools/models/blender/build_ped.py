@@ -5,7 +5,7 @@
 # The body is lofted torso and limbs, a head with jaw, ears and a hair cap, hands with four fingers wrapped round
 # the weapon's grip channel and a thumb over it, feet with a toe — assembled here in bmesh from the spec's rest
 # pose. The body lofts quote their own silhouette (half width and half depth per ring, see `body()`), so the torso
-# is narrower than the arms that hang beside it: `tools/peds.py` builds its own, older body for measuring only. Blender also builds the rig: an armature with the 47 bones the renderer's
+# is narrower than the arms that hang beside it: `tools/peds.py` builds its own, older body for measuring only. Blender also builds the rig: an armature with the 57 bones the renderer's
 # walk and jump cycles address by name (27 for the body and 20 for the fingers: four fingers and a thumb, two bones
 # each, per hand — placed by `_finger_bones` in tools/models/peds.py), vertex groups with weights blended across
 # each joint (so the limbs bend instead of breaking at the seams), and the GLB export that carries the skin.
@@ -27,6 +27,7 @@ from mathutils.bvhtree import BVHTree
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import handmesh
 import tailor
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -656,18 +657,6 @@ SHIRT_PROFILE = [
 ]
 
 
-def neck_rings(slack):
-    """The rings that carry a garment's shoulders on in to the neck: the shirt's own slope with `slack` over it."""
-    out = [(y, hx * girth + slack, hz * girth + slack) for y, hx, hz in SHIRT_PROFILE[-2:]]
-    return out + [(torso[1] + 0.0805, 0.0252 * girth, 0.0240 * girth)]
-
-
-def collar_rings(slack, stand):
-    """The same for a garment with a turned collar: it ends at the collar's stand, and the T-shirt's neck shows inside."""
-    y, hx, hz = SHIRT_PROFILE[-2]
-    return [(y, hx * girth + slack, hz * girth + slack), (torso[1] + 0.0772, stand[0] * girth + 0.0004, stand[1] * girth + 0.0004)]
-
-
 # The trousers: the hips' ellipse that the waistband and the belt quote, from the hip line up. Below the hip line the
 # trouser shell is not an ellipse at all — it is the two thighs' own sections grown by a millimetre and a half (see
 # trouser_shell below): the legs of the trousers. The waistband stands 2.4 mm proud of the shirt at its top edge and
@@ -909,7 +898,7 @@ def torso_section(y):
 
 
 _shirt_rows = []
-for _a, _b in zip(SHIRT_PROFILE, SHIRT_PROFILE[1:]):         # a ring every 4 mm, for the folds (shirt_folds, below)
+for _a, _b in zip(SHIRT_PROFILE, SHIRT_PROFILE[1:]):         # a ring every 4 mm, as the mannequin bends
     _n = max(1, int(round((_b[0] - _a[0]) / 0.0040)))
     _shirt_rows += [tuple(u + (v - u) * k / _n for u, v in zip(_a, _b)) for k in range(_n)]
 # (these two lofts are the mannequin's body only: the clothes are cut in the tailor's shop below)
@@ -2293,7 +2282,7 @@ body([(0.0318, torso[1] + 0.0764, 0.0262), (0.0304, torso[1] + 0.0792, 0.0254), 
 # forearm (the bare arm is the 0.84 copy the sleeves are cut to leave room for), and leaves the ankle hems out.
 
 
-def seam(points, material, bone, radius=0.00042, shade=0.52):
+def seam(points, material, bone, radius=0.00038, shade=0.64):
     """A line of stitching: a thread lying on the cloth, half sunk in it and darker than it."""
     built = loft([(Vector(q), radius) for q in points], material, bone, sides=4, cap=False)
     for f_ in built:
@@ -2386,7 +2375,7 @@ def over(materials):
 # limbs held a little away from the body, then laid onto the rest pose. The renderer colours the sleeves and the
 # trouser legs on their own, so a garment is parted along the armhole and under the crotch into materials that share their
 # vertices, and the variants of a sleeve (long, short, rolled) are the same cloth cut at another length.
-CLOTH_GRID = 0.0036
+CLOTH_GRID = 0.0042      # metres between the cloth's vertices: fine enough for a fold of 3 mm
 ARM_SPREAD = math.radians(40.0)
 LEG_SPREAD = math.radians(12.0)
 cloth_shade = {}        # BMVert -> how much sky it sees in the cut, where the arm does not cover the flank (bake_shade)
@@ -2633,7 +2622,7 @@ def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds
     return field
 
 
-def thread(line, material, radius=0.00040, shade=0.55):
+def thread(line, material, radius=0.00034, shade=0.74):
     """seam() along the cloth's own vertices, with their weights."""
     for f_ in loft([(q, radius, 1.0, 1.0, w) for q, w in line], material, None, sides=4, cap=False):
         shade_of.update((v, shade) for v in f_.verts)
@@ -2784,7 +2773,7 @@ def tailored_trousers():
         return leg.turn(a, np.full(len(a), -LEG_SPREAD))
 
     reach = THIGH_CX + 0.034 + (THIGH_HIP_Y - long_hem) * math.sin(LEG_SPREAD)
-    cloth = tailor.Cloth(field, (-reach, long_hem - 0.012, -0.05), (reach, pelvis[1] + 0.030, 0.05), 0.0038)
+    cloth = tailor.Cloth(field, (-reach, long_hem - 0.012, -0.05), (reach, pelvis[1] + 0.030, 0.05), CLOTH_GRID)
     cloth.trim(lambda q: pelvis[1] + 0.0225 - q[:, 1])
     cloth.trim(lambda q: q[:, 1] - split, label=1)
     for i, (material, hem, flare) in enumerate(((PANTS_LONG, long_hem, 0.0), (PANTS_SHORT, SHORTS_HEM_Y, 0.0026))):
@@ -2827,6 +2816,77 @@ for y in (0.2865 * height_scale, 0.2700 * height_scale, 0.2535 * height_scale, 0
     sphere((0.0, y, -((torso_section(y)[1] + 0.0010) * girth)), 0.0052, BUTTON, torso_weights(y), rings=3, sides=8,
            scale=(1.0, 1.0, 0.22))
 
+
+# ---- the hand both arms wear (handmesh.py) ----------------------------------------------------------------------------
+WRIST_R, WRIST_FLAT = 0.0071, 0.80        # the wrist: half its breadth front to back, and its thickness to that
+# the skin from the hand's edge up the forearm: height over the joint, half thickness, half breadth
+WRIST_SKIN = ((0.0070, 0.0058, 0.0071), (0.0100, 0.0062, 0.0073), (0.0130, 0.0069, 0.0076), (0.0160, 0.0076, 0.0080),
+              (0.0190, 0.0083, 0.0084))
+HAND_P, HAND_F, _hand_uv, _hand_nail, HAND_W = handmesh.fit(1)
+
+
+def _fit_wrist():
+    """The hand's end is brought to the arm's own section, all of it at the joint and nothing 7 mm further down."""
+    p = HAND_P
+    ring = p[np.abs(p[:, 1]) < 0.0012]
+    mid = 0.5 * (ring.min(0) + ring.max(0))
+    half = 0.5 * (ring.max(0) - ring.min(0))
+    t = np.clip((p[:, 1] + 0.0070) / 0.0070, 0.0, 1.0)
+    t = (t * t * (3.0 - 2.0 * t))[:, None]
+    want = np.array([WRIST_R * WRIST_FLAT * girth, 1.0, WRIST_R * girth])
+    q = (p - mid) * (want / half)
+    # above the joint the section turns into the wrist's plain oval, for the skin that goes on from there
+    oval = want / np.maximum(np.hypot(q[:, 0:1] / want[0], q[:, 2:3] / want[2]), 1e-6) / want
+    q *= 1.0 + (oval - 1.0) * np.clip(p[:, 1:2] / 0.0035, 0.0, 1.0)
+    q[:, 1] = p[:, 1]
+    return p + (q - p) * t
+
+
+HAND_P = _fit_wrist()
+HAND_KEEP = (HAND_P[HAND_F][:, :, 1] < 0.0046).all(1)
+_hand_n = np.zeros_like(HAND_P)
+for _k in range(4):
+    _a, _b, _c = (HAND_P[HAND_F[:, (_k + d) % 4]] for d in (3, 0, 1))
+    np.add.at(_hand_n, HAND_F[:, _k], np.cross(_c - _b, _a - _b))
+_hand_n /= np.maximum(np.linalg.norm(_hand_n, axis=1, keepdims=True), 1e-12)
+# the nails: the fold of skin round one lies in shade
+HAND_SHADE = np.ones(len(HAND_P))
+HAND_SHADE[np.intersect1d(HAND_F[_hand_nail], HAND_F[~_hand_nail])] = 0.74
+_first = sum(HAND_W[:, handmesh.BONES.index(n + "1")] for n in handmesh.FINGERS)
+_past = sum(HAND_W[:, handmesh.BONES.index(n + str(k))] for n in handmesh.FINGERS for k in (2, 3)) + \
+    HAND_W[:, handmesh.BONES.index("Thumb2")] * 0.5 + HAND_W[:, handmesh.BONES.index("Thumb3")]
+_web = np.array([handmesh.JOINTS[n][0] * 0.45 + handmesh.JOINTS[n][1] * 0.55 for n in handmesh.FINGERS])
+_along = np.array([_web[int(np.argmin(np.abs(_web[:, 2] - z))), 1] for z in HAND_P[:, 2]])
+HAND_GLOVED = HAND_KEEP & ((_past < 0.35) & ((_first < 0.5) | (HAND_P[:, 1] > _along)))[HAND_F].all(1)
+HAND_GLOVE = HAND_P + _hand_n * 0.00075
+
+
+def _wrist_skin():
+    """Rings of skin from the hand's open edge up to the forearm's own section, one point over another."""
+    global HAND_P, HAND_F, HAND_W, HAND_SHADE, HAND_KEEP, HAND_GLOVED
+    kept = HAND_F[HAND_KEEP]
+    edges = {(int(q[i]), int(q[(i + 1) % 4])) for q in kept for i in range(4)}
+    rim = [(a, b) for a, b in edges if (b, a) not in edges]
+    points = sorted({a for e in rim for a in e})
+    angle = np.arctan2(HAND_P[points, 0], HAND_P[points, 2])
+    below, faces, rings = {i: i for i in points}, [], []
+    for up, thick, broad in WRIST_SKIN:
+        ring = np.stack([np.sin(angle) * thick * girth, np.full(len(points), up), np.cos(angle) * broad * girth], 1)
+        now = {i: len(HAND_P) + len(rings) * len(points) + k for k, i in enumerate(points)}
+        faces += [[below[b], below[a], now[a], now[b]] for a, b in rim]
+        rings.append(ring)
+        below = now
+    new = np.concatenate(rings)
+    whole = np.zeros((len(new), HAND_W.shape[1]))
+    whole[:, 0] = 1.0
+    HAND_P, HAND_W = np.concatenate([HAND_P, new]), np.concatenate([HAND_W, whole])
+    HAND_SHADE = np.concatenate([HAND_SHADE, np.ones(len(new))])
+    HAND_F = np.concatenate([HAND_F, np.array(faces)])
+    HAND_KEEP = np.concatenate([HAND_KEEP, np.ones(len(faces), bool)])
+    HAND_GLOVED = np.concatenate([HAND_GLOVED, np.zeros(len(faces), bool)])
+
+
+_wrist_skin()
 
 ARM_RINGS = {}      # side -> (y, x, radius) of the arm from the shoulder down, for the mannequin's armpits
 for side, sign in ((".L", 1.0), (".R", -1.0)):
@@ -2872,8 +2932,9 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((el[0], el[1] + 0.004, 0.0)), 0.0103 * girth),
         (Vector((el[0], el[1] - 0.010, 0.0)), 0.0108 * girth),      # the forearm's muscle under the elbow
         (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0098 * girth),
-        (Vector((wr[0], wr[1] + 0.010, 0.0)), 0.0077 * girth),
-        (Vector((wr[0], wr[1], 0.0)), 0.0078 * girth),
+        # the wrist's skin belongs to the hand (WRIST_SKIN): the arm ends in the same section, under the hand's last ring
+        (Vector((wr[0], wr[1] + WRIST_SKIN[-1][0], 0.0)), WRIST_SKIN[-1][2] * girth, WRIST_SKIN[-1][1] / WRIST_SKIN[-1][2], 1.0),
+        (Vector((wr[0], wr[1] + WRIST_SKIN[-1][0] - 0.0020, 0.0)), WRIST_SKIN[-1][2] * girth * 0.94, WRIST_SKIN[-1][1] / WRIST_SKIN[-1][2], 1.0),
     ]
     # (its top is inside the short sleeve: no look goes without one)
     cloth_tube([(Vector((sh[0], SHORT_CUFF_Y + 0.0120, 0.0)), 0.0118 * girth)] + bare, SKIN_ARM, arm_w, sides=16, depth=0.94, cap=(False, False))
@@ -2963,166 +3024,29 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                scale=(0.34, 1.05, 1.15))
 
     # ---- the hand ------------------------------------------------------------------------------------------------
-    # A flattened palm, four fingers wrapped round the weapon's grip channel and a thumb over its front corner.
-    # In the rest frame the palm faces the thigh (+x for the right hand, -x for the left) and the fingers stack
-    # front-to-back, the index at -z. Every weapon's grip sits in this same channel of the fist — |x| 0.0584..0.0656,
-    # y 0.154..0.170, z -0.002..0.014 (tools/models/blender/build_weapon.py) — so the palm presses the grip's
-    # outboard face with its skin at |x| 0.0646, the fingers come from the knuckles over the grip's underside and up
-    # its inboard face, and the thumb closes over the front-top corner. The hand this replaces was a tapered cone
-    # 18.6 mm thick in x and only 14.8 mm across z — thicker side to side than front to back — with a box for a thumb.
-    def hp(ax, y, z):
-        """A hand point from |x|: the hand is the same shape on both sides."""
-        return Vector((sign * ax, y, z))
+    # A realistic hand (handmesh.py, hand_base.npz), modelled open and hanging: the palm faces the thigh, the fingers stack
+    # front to back, the index at -z. The poses close it round the grip of a weapon — |x| 0.0584..0.0656, y 0.154..0.170,
+    # z -0.002..0.014 (build_weapon.py) — or into a fist, three bones to a finger.
+    def hand_vert(at, w):
+        bone = {name + side: float(share) for name, share in zip(handmesh.BONES[1:], w[1:]) if share > 0.0}
+        for name, share in arm_w(wr[1] + at[1]).items():
+            bone[name] = bone.get(name, 0.0) + share * float(w[0])
+        bone = dict(sorted(((n, x) for n, x in bone.items() if x > 0.004), key=lambda kv: -kv[1])[:4])
+        return vert(Vector((wr[0] + sign * at[0], wr[1] + at[1], at[2])), bone)
 
-    # the palm: from the forearm's end ring (which it wraps) down to the knuckle row, tapering out of the wrist and
-    # thicker at the knuckles. `loft` scales a ring by its radius in the ring's own plane and by `depth` along z, so
-    # every hand ring reads (point, half thickness in x, 1.0, breadth across z / that thickness).
-    PALM = [(0.0624, 0.0016, 0.0004, 0.0080 * girth, 0.0074 * girth),
-            (0.0632, -0.0008, 0.0008, 0.0070, 0.0076),
-            (0.0650, -0.0036, 0.0018, 0.0056, 0.0082),
-            (0.0668, -0.0072, 0.0026, 0.0044, 0.0086),
-            (0.0678, -0.0112, 0.0034, 0.0038, 0.0088),
-            (0.0680, -0.0152, 0.0040, 0.0035, 0.0088),
-            (0.0680, -0.0184, 0.0044, 0.0034, 0.0086),
-            (0.0678, -0.0204, 0.0046, 0.0032, 0.0082),
-            # Turn 784: a rounded knuckle end. The palm used to stop at dy 20.4 mm on a flat fan the whole breadth of
-            # the hand, so from the back it read as a board with a cut edge and the fingers left it through a slot.
-            # Two shrinking rings past the knuckle line (22.5 mm) round that edge off and fill the gaps between the
-            # finger roots with a web, while staying inside the finger row (the palm is narrower than they are).
-            (0.0674, -0.0218, 0.0046, 0.0024, 0.0074),
-            (0.0668, -0.0228, 0.0046, 0.0015, 0.0060)]
-    loft([(hp(ax, wr[1] + dy, z), hx, 1.0, hz / hx) for ax, dy, z, hx, hz in PALM], SKIN, arm_w, sides=16,
-         cap=(False, True))
-    # The knuckle row: one ridge across the four finger roots (weighted to the hand, so it rides with the palm and
-    # hides the seam where the fingers leave it), swelling over each knuckle instead of four loose beads, and the
-    # thenar pad at the thumb's root.
-    # Turn 784: the ridge was written 0.0046 + (k - 2) * 0.0021 over nine stations, i.e. centred 4.2 mm behind the
-    # finger row and reaching z 0.0172 — 6 mm past the little finger's own 0.0109, a flat tab sticking out behind
-    # the hand. Centred on the row now (k - 4): z -0.0038 .. 0.0130, a 2 mm margin round the four fingers.
-    # Turn 784: that ridge was a tube at |x| 0.0672, i.e. inside the palm's own slab (its back face is 0.0714 there)
-    # and never seen at all; lifted out to 0.0700 it became a ragged frill across the back of the hand. Four round
-    # knuckles instead, one over each finger root (z -0.0017 / 0.0025 / 0.0067 / 0.0109, 4.2 mm apart), 0.3..0.7 mm
-    # proud of the back of the hand and overlapping in z into one row, all on the hand bone.
-    # Turn 948: the four knuckle spheres are gone — they were weighted to the Hand bone, so with the fingers open
-    # (the bare hand in the walk) they stood out as four loose beads on the back of the palm. The knuckles are the
-    # palm's own rounded end and the fingers' swelling at the knuckle ring, which turns with the finger.
-    # The thenar pad under the thumb's root: the palm's inner face is |x| 0.0597 there, so the pad swells 3.6 mm
-    # inboard of it and runs 10 mm down from the wrist, merging into the thumb's root (Turn 784: it sat on the old
-    # outboard thumb root at |x| 0.0646 and read as a ball on the palm's side).
-    sphere((sign * 0.0590, wr[1] - 0.0035, -0.0025), 0.0040, SKIN, "Hand" + side, rings=4, sides=8,
-           scale=(0.66, 1.25, 0.80))
-    # the four fingers: roots inside the palm, a swelling at the knuckle, the PIP and the DIP joint (the bones' own
-    # joints — <Name>1 at station 2, <Name>2 at station 8), round the grip's underside and up its inboard face, the
-    # tips curling back onto the grip's top corner. (|x|, depth below the wrist, half radius)
-    # Turn 948: the tip keeps its width almost to the end and only then rounds off (the old taper ran down to a
-    # 0.62 mm ring, so an opened hand showed four pointed claws).
-    FINGER = [(0.0678, 0.0177, 0.00190), (0.0677, 0.0199, 0.00194), (0.0674, 0.0225, 0.00208),
-              (0.0664, 0.0246, 0.00188), (0.0650, 0.0261, 0.00182), (0.0634, 0.0268, 0.00180),
-              (0.0616, 0.0268, 0.00181), (0.0596, 0.0263, 0.00185), (0.0578, 0.0251, 0.00202),
-              (0.0569, 0.0231, 0.00182), (0.0565, 0.0207, 0.00170), (0.0562, 0.0183, 0.00164),
-              (0.0562, 0.0161, 0.00166), (0.0569, 0.0144, 0.00158), (0.0578, 0.0131, 0.00136),
-              (0.0584, 0.0123, 0.00095)]
-    # the skin weights per ring, graded over four rings each side of the knuckle (station 2) and the PIP joint
-    # (station 8) — the joints tools/models/peds.py `_finger_bones` puts the bones on. A single 50/50 ring at the
-    # joint pinches the finger into a diamond (the two rotations average to a ring cos(angle/2) wide); spreading the
-    # blend over neighbours keeps the finger round while it bends. Each entry is (hand, <Name>1, <Name>2).
-    FINGER_WEIGHTS = ((1.0, 0.0, 0.0), (0.85, 0.15, 0.0), (0.55, 0.45, 0.0), (0.15, 0.85, 0.0),
-                      (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.80, 0.20),
-                      (0.0, 0.50, 0.50), (0.0, 0.20, 0.80), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0),
-                      (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0))
-    # Turn 784: the four fingers were one profile copied four times, so the little finger was as long and as thick as
-    # the middle one and a hanging hand read as four equal noodles. The proximal part (stations 0..8, knuckle to the
-    # PIP joint) has to keep its path — the two joints sit on the bones — so the length difference is taken out of
-    # the distal part (stations 9..15), which is re-spaced along its own curl from the PIP: the little finger ends
-    # at 0.80 of the wrap, the ring at 0.93, the index at 0.96, and every radius carries its own thickness.
-    def finger_profile(length_scale, thick_scale):
-        # Turn 953: back to the grip curl the bones are made for (the fingers wrap the grip the same way as before),
-        # only shorter: the distal part (stations 9..15) is re-spaced along its own curl from the PIP, so every
-        # finger is length_scale of its old length and the little finger stays the shortest.
-        tail = FINGER[8:]
-        cum = [0.0]
-        for (a0, d0, _), (a1, d1, _) in zip(tail, tail[1:]):
-            cum.append(cum[-1] + math.hypot(a1 - a0, d1 - d0))
-        # Turn 954: the phalanges are shortened as well — the knuckle (station 2) stays on its bone, everything past
-        # it is pulled in by PHALANX, and the distal part is re-spaced along its own curl by length_scale, so the PIP
-        # ring stays on the shortened PIP bone.
-        kx, ky = FINGER[2][0], FINGER[2][1]
-        out = [(ax, dy, r * thick_scale) for ax, dy, r in FINGER[:2]]
-        out.append((kx, ky, FINGER[2][2] * thick_scale))
-        for ax, dy, r in FINGER[3:9]:
-            out.append((kx + (ax - kx) * PHALANX, ky + (dy - ky) * PHALANX, r * thick_scale))
-        px, py = out[-1][0], out[-1][1]
-        for k in range(1, len(tail)):
-            sp = cum[k] * length_scale
-            j = 0
-            while j + 2 < len(cum) and cum[j + 1] < sp:
-                j += 1
-            span = cum[j + 1] - cum[j]
-            t = 0.0 if span <= 1e-9 else (sp - cum[j]) / span
-            a0, d0, _ = tail[j]
-            a1, d1, _ = tail[j + 1]
-            ax = a0 + (a1 - a0) * t
-            dy = d0 + (d1 - d0) * t
-            out.append((px + (ax - FINGER[8][0]) * PHALANX, py + (dy - FINGER[8][1]) * PHALANX,
-                        tail[k][2] * thick_scale))
-        return out
+    def hand_faces(points, quads, material, shade=None):
+        made = {}
+        for q in quads:
+            c = points[q]
+            n = np.cross(c[2] - c[0], c[3] - c[1])
+            for i in q:
+                if i not in made:
+                    made[i] = hand_vert(points[i], HAND_W[i])
+                    if shade is not None:
+                        shade_of[made[i]] = shade[i]
+            face([made[i] for i in q], material, Vector((sign * n[0], n[1], n[2])))
 
-    PHALANX = 0.78
-    FINGERS = (("Index", 0.78, 0.98, 0.00185), ("Middle", 0.82, 1.00, 0.00190),
-               ("Ring", 0.76, 0.95, 0.00182), ("Little", 0.64, 0.88, 0.00156))
-    for k, (fname, len_s, thick_s, fw) in enumerate(FINGERS):
-        fz = 0.0046 + (k - 1.5) * 0.0042
-        hand_name, near, far = "Hand" + side, fname + "1" + side, fname + "2" + side
-        loft([(hp(ax, wr[1] - dy, fz), r, 1.0, fw / r,
-               {hand_name: FINGER_WEIGHTS[i][0], near: FINGER_WEIGHTS[i][1], far: FINGER_WEIGHTS[i][2]})
-              for i, (ax, dy, r) in enumerate(finger_profile(len_s, thick_s))], SKIN, arm_w, sides=10,
-             cap=(False, True))
-        # Turn 950: the back of the hand. The palm's rounded end had no knuckle on it, so a closed fist read as a
-        # board with tubes leaving it. One swell over each finger's own joint, weighted to the finger's proximal bone
-        # so it turns with the finger (the four beads Turn 948 dropped were on the Hand bone and floated when the
-        # fingers opened), and a nail plate on the dorsal side of every distal phalanx.
-        prof = finger_profile(len_s, thick_s)
-        ax0, dy0, r0 = prof[10]
-        ax1, dy1, r1 = prof[13]
-        mx, mdy = 0.5 * (ax0 + ax1), 0.5 * (dy0 + dy1)
-        ddx, ddy = mx - 0.0615, mdy - 0.0188          # out through the back of the curled tip, away from the grip
-        dl = math.hypot(ddx, ddy) or 1.0
-        ddx, ddy = ddx / dl, ddy / dl
-        rn = 0.5 * (r0 + r1)
-        sphere(hp(mx + ddx * rn * 0.60, wr[1] - (mdy + ddy * rn * 0.60), fz), rn * 0.98, SKIN, far, rings=4,
-               sides=8, scale=(0.36, 1.18, 0.80))
-    # the thumb: down the palm's front-inner corner, from under the thenar pad past the Thumb1 joint (dy 4.5 mm,
-    # station 1-2) and the Thumb2 joint (dy 10.0 mm, station 4) to the grip's front-top corner. Turn 784: it used
-    # to run from |x| 0.0680 — the *outboard* face of the palm — to 0.0568 across the palm's thickness: a thin rod
-    # buried in the palm except for its tip, so in a half-open hand it stuck out of the palm's side as a peg. Now it
-    # follows the palm's own inner surface (|x| 0.0588 at dy 3 mm to 0.0637 at dy 11 mm) on its inboard side, and
-    # curves out past the palm's front face (z -0.006) to 4.5 mm proud of it at the tip, just ahead of the index
-    # finger (its front face is z -0.0036). Its root starts inside the palm at the wrist (dy 0.8 mm) so the loft's
-    # end cap is buried, a thumb is thicker than a finger (5.8 mm at the root, 3.6 mm at the tip), and its distal
-    # half presses the grip's front face (z -0.002).
-    # Turn 948: a shade slimmer down the shaft and a rounded tip (the old thumb was a fat tube with a flat end).
-    THUMB = [(0.0600, -0.0008, -0.0030, 0.00270), (0.0608, -0.0028, -0.0042, 0.00262),
-             (0.0614, -0.0046, -0.0049, 0.00250), (0.0622, -0.0064, -0.0053, 0.00236),
-             (0.0626, -0.0080, -0.0055, 0.00220), (0.0624, -0.0094, -0.0054, 0.00204),
-             (0.0618, -0.0104, -0.0051, 0.00186), (0.0612, -0.0111, -0.0047, 0.00166),
-             (0.0608, -0.0116, -0.0043, 0.00142), (0.0606, -0.0119, -0.0040, 0.00095)]
-    # the thumb's own weights: the root belongs to the hand (0..2, the Hand -> Thumb1 blend at the Thumb1 joint),
-    # the middle to Thumb1 (2..4), the distal to Thumb2 (4..8)
-    thumb_w = [{"Hand" + side: 0.85, "Thumb1" + side: 0.15}, {"Hand" + side: 0.45, "Thumb1" + side: 0.55},
-               {"Thumb1" + side: 0.92, "Hand" + side: 0.08}, {"Thumb1" + side: 1.0},
-               {"Thumb1" + side: 0.62, "Thumb2" + side: 0.38},
-               {"Thumb1" + side: 0.22, "Thumb2" + side: 0.78},
-               {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}]
-    loft([(hp(ax, wr[1] + dy, z), r, 1.0, 0.90, thumb_w[i]) for i, (ax, dy, z, r) in enumerate(THUMB)], SKIN, arm_w,
-         sides=10)
-    # Turn 951: the thumbnail, a flat plate on the forward face of the distal phalanx — placed from the thumb's own
-    # distal stations (station 7 -> 8, the middle of the last phalanx, 0.7 r in front of its axis) so it stays on
-    # the shortened thumb (the first version sat at the old tip's height and floated 4 mm off the hand).
-    _t7, _t8 = THUMB[7], THUMB[8]
-    _tr = 0.5 * (_t7[3] + _t8[3])
-    sphere(hp(0.5 * (_t7[0] + _t8[0]), wr[1] + 0.5 * (_t7[1] + _t8[1]),
-              0.5 * (_t7[2] + _t8[2]) - 0.70 * _tr),
-           _tr, SKIN, "Thumb2" + side, rings=4, sides=8, scale=(0.92, 1.18, 0.34))
+    hand_faces(HAND_P, HAND_F[HAND_KEEP], SKIN, HAND_SHADE)
     if side == ".R":
         # The cigarette: a slim paper tube between the fingers of the right hand, its lit end out past the knuckles
         # (visible from y = 0.156 down to 0.139, the rest buried in the fist). The renderer draws it only while the
@@ -3134,9 +3058,8 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
               (Vector((cig_x, wr[1] - 0.0385, cig_z)), 0.00095)], CIG, "Hand.R", sides=8, cap=(False, False))
         loft([(Vector((cig_x, wr[1] - 0.0385, cig_z)), 0.00100),
               (Vector((cig_x, wr[1] - 0.0410, cig_z)), 0.00080)], EMBER, "Hand.R", sides=8, cap=(False, True))
-    # Fingerless gloves: a shell of leather over the wrist and the palm, a shade proud of the palm, the fingers bare.
-    loft([(hp(ax, wr[1] + dy, z), hx + 0.0009, 1.0, (hz + 0.0009) / (hx + 0.0009))
-          for ax, dy, z, hx, hz in PALM[:6]], GLOVES, arm_w, sides=12)
+    # Fingerless gloves: a shell of leather over the palm and the first half of the fingers' first phalanx.
+    hand_faces(HAND_GLOVE, HAND_F[HAND_GLOVED], GLOVES)
 
 
 # The trousers' tailoring: the fly, the slanted mouths of the front pockets, two patch pockets on the seat and the
@@ -3365,19 +3288,8 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 JACKET_SLACK = 0.0042
 
 
-def garment_front(x, y, slack):
-    """A garment shell's front z at (x, y): its own ellipse, so a zip, a pocket or a button lies on the surface."""
-    hx, hz = garment_section(y, slack)
-    t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
-    return -hz * math.sqrt(max(0.0, 1.0 - t * t))
-
-
 def jacket_section(y, slack=JACKET_SLACK):
     return garment_section(y, slack)
-
-
-def jacket_front(x, y, slack=JACKET_SLACK):
-    return garment_front(x, y, slack)
 
 
 def loose_cut(slack, extra=()):
@@ -3444,14 +3356,13 @@ def patch_columns(cols, half):
     return [-1.0] + [k * (2.0 * i / (cols - 2) - 1.0) for i in range(cols - 1)] + [1.0]
 
 
-def front_patch(material, rows, slack, lift, bone=None, cols=8, front=None):
+def front_patch(material, rows, slack, lift, bone=None, cols=8, *, front):
     """A raised panel lying on a garment shell's front — a kangaroo pocket, a chest pocket, a placket: rows of
     (y, x centre, half width) from the bottom to the top; every point sits on the shell's own ellipse at that x,
     lifted `lift` metres forward. Along its outline the panel turns down over a millimetre and ends inside the shell,
     the edge of a piece of cloth sewn on."""
     if bone is None:
         bone = lambda pt: torso_weights(pt.y)
-    front = front or garment_front
     rows = patch_rows(rows)
     n = len(rows)
     grid_pts, grid_vs = [], []
@@ -3623,8 +3534,8 @@ back_seam(_jacket_tree, torso[1] + 0.0440, JACKET)
 hem_line(_jacket_tree, _jk_hem + 0.0065, JACKET, gap=0.10)
 
 # ---- the second outfit: hoodie, sweater, bomber, long coat and overshirt (turn 977) -----------------------------
-# Five more garments on the leather jacket's pattern: a shell over the shirt (garment_shell), the sleeves the arm
-# loop above builds in the same garment's colour (garment_sleeve), and the details that tell them apart. Every
+# Five more garments, tailored the way the leather jacket is (tailored_top), with their collars, ribs, pockets and seams
+# laid onto the cloth itself (front_of, around). Every
 # garment material is the outerwear slot 6 (models3d_draw.cpp PedSlot), so a look's palette paints the whole
 # garment one colour the way the sprite art paints its jacket or hoodie, and the renderer draws only the one its
 # outfit bit names (kPedHoodie, kPedSweater, kPedBomber, kPedCoat, kPedOvershirt).
@@ -3888,28 +3799,6 @@ vest_rings = [
     vest_ring(torso[1] + 0.052, 0.0004, 0.970),  # chest edge, rolled in onto the shirt
 ]
 body(vest_rings, VEST, torso_weights, sides=36, cap=False)
-
-
-def shirt_surface(x, y, front):
-    """A point on the shirt's side surface at (x, height y): the loft's own ellipse section there."""
-    hx, hz = torso_section(y)
-    hx, hz = hx * girth, hz * girth
-    t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
-    z = hz * math.sqrt(max(0.0, 1.0 - t * t))
-    return Vector((x, y, -z if front else z))
-
-
-def shirt_normal(x, y, z):
-    """The shirt's outward normal at (x, y, z) on its surface: the ellipse's gradient, the height's slope included."""
-    hx, hz = (v * girth for v in torso_section(y))
-    hx0, hz0 = torso_section(y - 0.0015)
-    hx1, hz1 = torso_section(y + 0.0015)
-    dxh = (hx1 - hx0) * girth / 0.003
-    dzh = (hz1 - hz0) * girth / 0.003
-    n = Vector((2.0 * x / (hx * hx),
-                -2.0 * x * x * dxh / (hx ** 3) - 2.0 * z * z * dzh / (hz ** 3),
-                2.0 * z / (hz * hz)))
-    return n.normalized() if n.length > 1e-9 else Vector((0.0, 0.0, -1.0))
 
 
 def shoulder_strap(xc, half_w, lift, edge_lift, sink):
@@ -4194,7 +4083,9 @@ for _v, _nv in _mannequin_copy.items():
     vert_weights[_nv] = trouser_bone(_target)
 
 # The plain body has served: from here on ped_shirt and ped_pants are the tailored clothes alone.
-bmesh.ops.delete(bm, geom=list(BODY_FACES), context='FACES')
+# So has the top of the bare leg, which no shorts leave uncovered and which came out at the hip in a long stride.
+bmesh.ops.delete(bm, geom=list(BODY_FACES) + [f for f in bm.faces if f.material_index == SKIN_LEG and f not in BODY_FACES and
+                                              min(v.co.z for v in f.verts) > SHORTS_HEM_Y + 0.022], context='FACES')
 BODY_FACES = set()
 _vert_cache = {k: v for k, v in _vert_cache.items() if v.is_valid}
 shade_of = {v: k for v, k in shade_of.items() if v.is_valid}

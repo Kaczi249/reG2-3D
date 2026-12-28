@@ -8,7 +8,7 @@ Files:
 
 | file | role |
 | --- | --- |
-| `tools/models/peds.py` | the rig: 47 bones, rest pose, the three builds, the glTF writer of the *simple* body; `--dump-spec <ped_spec.json>` |
+| `tools/models/peds.py` | the rig: 57 bones, rest pose, the three builds, the glTF writer of the *simple* body; `--dump-spec <ped_spec.json>` |
 | `tools/specs/peds/ped_spec.json` | rest pose, bones, parents, builds, `ground_lift` (written by `peds.py --dump-spec`) |
 | `tools/models/blender/build_ped.py` | the real model: body, head, hair, beard, hands, boots, clothes; run inside Blender |
 | `tools/models/pedpose.py` | poses the skinned model with the renderer's own joint maths to PNG strips (no game, no window) |
@@ -19,8 +19,10 @@ Files:
 
 ## 1. Rig and builds
 
-- **47 bones** (`tools/models/peds.py` `BONES`, `assert len(BONES) == 47`): **27 body** bones + **20 fingers**
-  (4 fingers × 2 bones + 2 thumb bones, per hand, `_finger_bones`). The shader skinning palette takes `uBones[48]`.
+- **57 bones** (`tools/models/peds.py` `BONES`, `assert len(BONES) == 57`): **27 body** bones + **30 hand** bones
+  (per hand: 4 fingers × 3 phalanges, and the thumb's metacarpal + 2 phalanges — the joints OpenXR has; `_finger_bones`
+  takes them from `handmesh.py`). The palette takes **64** (`PortVkModels::kMaxBones`), sent as three rows a joint:
+  `uniform vec4 uBones[192]`, so it costs no more than the 48 whole matrices did (the GLES floor is 256 vec4).
   Body: `Root, Pelvis, Spine, Spine2, Spine3, Chest, Neck, Neck2, Head`, `Shoulder/UpperArm/ForeArm/Hand .L/.R`,
   `Hip/Thigh/Calf/Foot/Toe .L/.R`.
 - Bone names are the renderer's API — `JointPose` / `JointAnim` / `VaultAnim` in `models3d_draw.cpp` address them
@@ -31,12 +33,16 @@ Files:
   lift to every vertex and bone so a body stands with its soles on y = 0 (and `build_weapon.py` adds the same
   `PED_LIFT` so the grip stays in the fist). Added after the UV pass; the builder warns if the lowest vertex is not
   within 0.6 mm of y = 0.
-- **Fingers**: the hand is modelled **closed round a weapon's grip** (grip channel `|x| 0.0584..0.0656`,
-  `y 0.154..0.170`, `z −0.002..0.014`); the finger bones sit on that curl; the renderer opens them by rotating the
-  proximal/distal bones about z (the thumb about x). `JointPose`/`pedpose` open with `THUMB_OPEN_PROX 0.35`,
-  `THUMB_OPEN_DIST 0.25` (about x), `THUMB_OPPOSE 0.42` (about z). `FINGERS` = Index 0.97/0.98, Middle 1.00/1.00,
-  Ring 0.93/0.95, Little 0.80/0.88 (length/thickness scales); `FINGER_OPEN` index 1.00, middle 0.94, ring 0.84,
-  little 0.70.
+- **Hands**: `tools/models/blender/handmesh.py` + `hand_base.npz` — the realistic hand of Blender Studio's Human Base
+  Meshes (CC0), ~6 000 triangles a hand, modelled **open**, the fingers down; the file holds the joints, the weights and
+  the poses. `open` runs from −1 (a fist: punches) over 0 (round a weapon's grip, channel `|x| 0.0584..0.0656`,
+  `y 0.154..0.170`, `z −0.002..0.014`) to 1 (flat); a bare hand hangs at 0.55. The same tables are in `FingerPose`
+  (`models3d_draw.cpp`): **change both**. Rings of skin (`WRIST_SKIN`) join the hand to the forearm without a seam; the
+  fingerless gloves are the palm's own faces pushed out. An old 47-bone glb with this executable has wrong fingers.
+- **VR hands**: `assets/vr/hand_right.glb`, `hand_left.glb` (`build_vr_hand.py`) — the same mesh, metres, 26 384
+  triangles, the 26 joints of `XR_EXT_hand_tracking` with OpenXR's axes: skin matrix = joint pose × inverse bind.
+- **Night**: a body's own light (`uSelfLit`, `models.frag.glsl`) follows the level's ambient (`uAmbientLight`): all of it
+  at noon, the sky's tint at dusk, about half as bright at night, so the lamps light the bodies.
 
 ## 2. What is in the model (`build_ped.py`)
 
@@ -99,8 +105,8 @@ everything else is keyed on the name:
 Key builders inside `build_ped.py`: `body`, `loft`, `hood`, `box`, `sphere`, `trouser_shell`, `thigh_radius`,
 `torso_section`, `CRANIUM`, `FACE_TRAITS`, `skin_point`, `grid_point`, `build_face`, `build_cranium`, `build_beard`,
 `skull_at`, `hair_cap`, `hair_strand`, `scalp`, `scalp_roots`, `hairline`, `hairline_curve`, `seam`, `front_patch`,
-`bake_shade`, `helmet`, `belt_ring`, `jacket_shell`, `vest_ring`, `vest_band`, `shoulder_strap`, `beater`, `sphere`, … and the
-hands loop (`THUMB`, `PALM`, `FINGERS`, knuckle spheres), `shoe` (5-station, 12-side loft), `sole` loft.
+`bake_shade`, `helmet`, `belt_ring`, `tailored_top`, `vest_ring`, `vest_band`, `shoulder_strap`, `beater`, `sphere`, … and the
+hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` loft.
 
 ## 2b. Clothes and motion follow the sprites
 
@@ -117,8 +123,18 @@ hands loop (`THUMB`, `PALM`, `FINGERS`, knuckle spheres), `shoe` (5-station, 12-
   and solves the rig's joints for them (worst error 1.3 px, 1 px = 1/64 cell). `frame3d.cpp` `PedClipUpdate` maps the
   game's animation state and frame counter to a place in a clip, so the pace is the original's.
   `Initial_18` is a standing body (sprite 0), not the pulled-out one (state 8, sprite 36).
-- **Cloth**: `cloth_tube` joins the stations of a sleeve or a trouser leg with a ring every 5 mm, `creases` sinks folds
-  into it. A fold only goes inward: what is under it needs 2 mm of room, or the skin shows through.
+- **Clothes are tailored** (`tailor.py`, `tailored_top` / `tailored_trousers` in `build_ped.py`): a garment is one piece of
+  cloth, torso with sleeves, hips with legs. It is a distance field cut with the arms 40° and the legs 12° away from the
+  body, meshed evenly (`CLOTH_GRID` 4.2 mm), trimmed at the hem, cuffs, neckline, open front and armhole, its edges turned
+  in, then laid onto the rest pose. The armhole and the line under the crotch part it into the materials the renderer
+  colours (`ped_jacket` / `ped_sleeve_jacket` …), which share their vertices there; long, short and rolled sleeves are
+  the same cloth cut at another length.
+- **Folds** are `drape`: slanting furrows (from the armpit, the crotch, the bend of an elbow or a knee, puckers on a hem)
+  with a ridge on either side. Rings round the body read as a tyre man. Under a fold there must be 2 mm of room.
+- **What is sewn on** (pockets, zips, welts, buttons, seams) is laid on the cloth itself by rays: `front_of`, `around`, `over`.
+- **The cloth's shade is baked in the cut** (`cloth_shade`), where the arm does not cover the flank; `bake_shade` adds only
+  what lies on the cloth. In the rest pose the arms left a black patch on the flanks.
+- The old shirt and trouser lofts are built for the mannequin alone (`BODY_FACES`) and deleted after it has copied them.
 - The parka (`ped_coat`) ends at the seat: the sprite shows the trousers under every coat.
 
 ## 3. Rules learned on the ped thread (t717–t885)
@@ -135,7 +151,7 @@ hands loop (`THUMB`, `PALM`, `FINGERS`, knuckle spheres), `shoe` (5-station, 12-
 - **Loft ring frame**: `loft()` carries its ring frame from the previous station (`u·u_prev < 0 → u = −u`); the
   shoulder's quarter turn used to flip the frame and produce a bow-tie band (skin showing on a jacket shoulder,
   t747).
-- **`deltoid()` is a quarter turn** of radius 0.018 about a centre 0.018 inboard/below the joint — an exact homothetic
+- **`deltoid()`** (the mannequin's arm only) **is a quarter turn** of radius 0.018 about a centre 0.018 inboard/below the joint — an exact homothetic
   copy of the skin tube; a 30° corner folded the sleeve inside the skin (t743: visible shoulder skin 59/99 px → 0).
 - **Hair caps clear the skull**: the cranium's last rings shrink fast; `hair_cap` rows are eased
   (`ty = 1 − (1 − t)^1.25`, `kk` with its own `t^1.4`) so the cap's chords never cut inside the dome (t885: hair 1
@@ -153,11 +169,9 @@ hands loop (`THUMB`, `PALM`, `FINGERS`, knuckle spheres), `shoe` (5-station, 12-
   `ear` lifts it over the ear, `under` is the first segment with an underside (a lock lying on the head needs none).
 - **Collars** are one function, `turned_collar`: a stand, a fold and a leaf dropped by rays onto the garment under it
   (`over(materials)`), so it follows the shoulder. Pass everything the leaf can lie on, the T-shirt in the open throat too.
-- **Ribbing** is `rib_band` (hems, cuffs, crew necks), stitching is `seam` / `ring_seam` / `hem_seam`, and the edge of a
+- **Ribbing** is `rib_band` (hems, cuffs, crew necks), stitching is `seam` / `ring_seam` / `hem_line` / `back_seam`, and the edge of a
   `front_patch` / `back_patch` is dark by itself.
-- **Rows of a `garment_shell` must climb**: the leather jacket had two in the wrong order and the shell folded over itself
-  in a dark dashed line; the builder stops on it now.
-- **Two garments with the same shape** (the 1.12 sleeves) share points, and `face()` gives the second one copies per
+- **Two pieces with the same shape** share points, and `face()` gives the second one copies per
   material (`_twins`). A copy per face made it flat shaded, square by square.
 - **`creases` level off at `limit`**: furrows that meet used to add up to more than a jacket's slack and show the shirt.
 - **Baked shade** (`bake_shade`): how much sky each vertex sees, written as `COLOR_0`. `models3d.cpp` folds it into the
@@ -241,4 +255,4 @@ number>`, `REG2_3D_TESTPED=<remap>`, `REG2_3D_TESTHAIR`, `REG2_3D_TESTBEARD`, `R
   for variants, vectorised skinning in `pedpose.py` (speed only), baked animation clips in the `.glb` (the renderer
   keeps its own procedural poses — see [11-external-reviews.md](11-external-reviews.md) for what was and was not
   adopted);
-- the ped skeleton bone list is contract-frozen at 47 (`uBones[48]`); new detail goes on the existing bones.
+- the ped skeleton has 57 bones and the palette 64: seven are free.

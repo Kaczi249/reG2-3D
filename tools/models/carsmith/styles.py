@@ -22,7 +22,7 @@ offsets are cells. Change a number here, rebuild that car, look at it: tools/mod
 GROW, GROW_WHEEL = 1.20, 1.08
 
 BASE = dict(
-    H=.315, rows=(9, 5, 4, 8), step=.026, cap_rows=6, skin=.002,
+    H=.315, rows=(9, 5, 8, 8), step=.026, cap_rows=6, skin=.002,
     # side elevation
     nose_h=.56, cowl_h=.64, hood_arch=.62, head_h=.965, rear_h=.955, roof_peak=.42, boot_h=.62, tail_h=.52, boot_arch=.25,
     ws_bulge=.10, rs_bulge=.14, roof_round=.009, rear_round=.020, base_round=.0, hood_crown=.055, roof_crown=.10, boot_crown=.05,
@@ -96,7 +96,7 @@ CARS = {
            strips=((0, 8, 32, .006, .004),), valley_round=.9),
     10: car("forties", (26.5, 34, 10), (110, 115.5, 8), 25, 20, (14, 24), valley_f=.52, fend_f=.60, fend_nose=.50, nose_h=.60, grille=MOUTH(.09, .35, .50, 6),
             valley_r=.52, fend_r=.60),
-    12: car("forties", (40, 46, 5), (107.5, 112, -2), 23.5, 17, (12, 21), split_front=.008, split_rear=.006, nose_h=.66, grille=TALL(.052, .055, .004, .11, 9),
+    12: car("forties", (40, 46, 5), (107.5, 112, -2), 23.5, 17, (12, 21), split_front=.008, split_rear=.006, rs_side=.45, nose_h=.66, grille=TALL(.052, .055, .004, .11, 9),
             fend_f=.60, valley_f=.47, fend_nose=.50, extras=("lightbar", "aerial"), quarter=False, blisters=((.11, .015, -.29, -.23, .010),), bumper=("car_bumper", .21, .040, .024), guards=0, kit=("hinges", "cap", "cowl", "board", "rib", "blocks")),
     13: car("sport", (36, 43.5, 2.5), (81, 87, 4), 22, 18, (14, 20), H=.285, grille=MOUTH(.085, .34, .46, 6), hoodscoop=(.05, 26, 33),
             lamps=("round", .019, .54, .76), rim="wire", vents=((22, 30, 11),), glass_frame="car_chrome"),
@@ -133,7 +133,7 @@ CARS = {
             fend_f=.60),
     45: car("sport", (36.7, 44, 8), (88, 93, 11), 21.7, 17, (13, 21), H=.275, tails=("twin", .009, .47, .74), grille=MOUTH(.07, .32, .42, 3),
             lamps=("twin", .012, .48, .72), glass_frame="car_chrome"),
-    46: car("sport", (44, 55, 11), (84, 97, 0), 21, 15.5, (12, 21), split_rear=.012, H=.265, lamps=("slim", .016, .47, .72), boot_h=.70,
+    46: car("sport", (44, 55, 11), (84, 97, 0), 21, 15.5, (12, 21), split_rear=.012, rs_side=.40, H=.265, lamps=("slim", .016, .47, .72), boot_h=.70,
             tail_h=.52),
     47: car("sport", (29, 45, 22), (82, 89, -1), 22.5, 19.5, (16, 22), H=.250, nostrils=(14, 9), mid_louvre=(91, 101, 16), wing=(118, 126), bumper=None,
             lamps=("oval", .014, .47, .76), tail_h=.64, cowl_h=.60, nose_curve=.0),
@@ -150,7 +150,7 @@ CARS = {
             kit=("hinges", "cap", "cowl"), extras=("taxi",), bumper=("car_bumper", .22, .032, .018), hood_crown=.08),
     57: car("sport", (45, 54, 4), (88.6, 93.5, 2), 24, 19, (15, 23), H=.268, nose_h=.54, grille=MOUTH(.09, .32, .43, 5), hoodscoop=(.045, 20, 27),
             lamps=("round", .015, .49, .78), tail_h=.62, boot_h=.65),
-    62: car("sport", (45.8, 58.3, 10), (92, 107, 0), 20.8, 17, (14, 20), H=.272, nose_h=.55, split_rear=.008, engine_front=(8, 34), grille=("twin", .07, .34, .47, 5),
+    62: car("sport", (45.8, 58.3, 10), (92, 107, 0), 20.8, 17, (14, 20), H=.272, nose_h=.55, split_rear=.005, rs_side=.40, engine_front=(8, 34), grille=("twin", .07, .34, .47, 5),
             tail_h=.60, lamps=("round", .013, .50, .82)),
     70: car("forties", (50.2, 58.3, 10), (100.6, 106.5, 5), 20.4, 16.5, (7, 19), H=.292, nose_h=.70, grille=TALL(.034, .030, .0, .10, 9, .006),
             strips=((0, 14, 48, .007, .004),), boot_h=.66, rear_h=.92, tail_h=.34, lamps=("stand", .021, 14, 18)),
@@ -248,6 +248,7 @@ def resolve(spec):
         st["zwf"], st["zwr"] = z(st["wheel_rows"][0]), z(st["wheel_rows"][1])
     if not st.get("axles"):       # an axle painted right at the end still needs a wing in front of it
         # (the axles are the game's own: first the nose gets shorter, then the wheel smaller, and only then they move)
+        least = st["wheel"] * .86
         for end, d, room in (("nose", st["bumper"], st["zwf"] + L / 2), ("tail", st["bumper"], L / 2 - st["zwr"])):
             if not d:
                 st[end + "_in"] = .004
@@ -256,7 +257,7 @@ def resolve(spec):
                 st[end + "_d"] = max(st[end + "_d"] - short, .016)
                 short = st[end + "_in"] + st[end + "_d"] + st["wheel"] * st["arch"] + .012 - room
                 if short > 0:
-                    st["wheel"] = max(st["wheel"] - short, st["wheel"] * .86)
+                    st["wheel"] = max(st["wheel"] - short, least)      # (once: both ends short must not shrink it twice)
         ra = st["wheel"] * st["arch"] + .010
         st["zwf"] = max(st["zwf"], -L / 2 + st["nose_in"] + st["nose_d"] + ra)
         st["zwr"] = min(st["zwr"], L / 2 - st["tail_in"] - st["tail_d"] - ra)
