@@ -425,11 +425,11 @@ void BuildFlames(f64 now)
         {
             continue;
         }
-        const bool onRoad = e.mpKind == &kFire || e.mpKind == &kMolotov;
+        const bool onRoad = e.mpKind == &kFire || e.mpKind == &kMolotov; // reG2-3D
         PortEffectLooks::Flames(e.mX, e.mY, e.mZ + (onRoad ? 0.01f : 0.6f * e.mpKind->mHeight), e.mpKind->mSpread, e.mLevel, now,
                                 e.mSeed);
-    }
-}
+    } // reG2-3D
+} // reG2-3D
 
 void BuildEmbers(f64 now)
 {
