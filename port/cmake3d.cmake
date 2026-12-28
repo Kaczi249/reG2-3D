@@ -185,7 +185,7 @@ if(TARGET gta2gl)
             "${REG2_VK_SHADER_SOURCE_DIR}/model_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/sprite_frame.glsl"
             "${REG2_VK_SHADER_SOURCE_DIR}/post_frame.glsl"
             "${REG2_VK_SHADER_SOURCE_DIR}/gather_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/gather_main.glsl"
-            "${REG2_VK_SHADER_SOURCE_DIR}/gather_rays.glsl")
+            "${REG2_VK_SHADER_SOURCE_DIR}/gather_rays.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/trace_frame.glsl")
         # Turn 359: the shared shader constants (see the top of this file) go to glslc as -D, and every compiled
         # module is also copied next to the binary (<runtime>/shaders/<stage>.spv): vk3d.cpp loads a file from there
         # in place of the embedded copy, so a shader can be replaced without rebuilding the game.
@@ -197,11 +197,19 @@ if(TARGET gta2gl)
         foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag
                 ModelVert:model.vert ModelFrag:model.frag SpriteVert:sprite.vert SpriteFrag:sprite.frag
                 PostVert:post.vert PostFrag:post.frag GatherComp:gather.comp BlurComp:blur.comp
-                GatherRtComp:gather_rt.comp)
+                GatherRtComp:gather_rt.comp WorldPathFrag:world_path.frag ModelPathFrag:model_path.frag
+                SpritePathFrag:sprite_path.frag TraceRtComp:trace_rt.comp TraceBlurComp:trace_blur.comp
+                TraceSkinVert:trace_skin.vert)
             string(REPLACE ":" ";" parts "${shader}")
             list(GET parts 0 name)
             list(GET parts 1 file)
-            set(src "${REG2_VK_SHADER_SOURCE_DIR}/${file}.glsl")
+            # Turn 1011: a _path program is the plain one compiled for PATH TRACING (REG2_PATH).
+            string(REPLACE "_path." "." sourceFile "${file}")
+            set(src "${REG2_VK_SHADER_SOURCE_DIR}/${sourceFile}.glsl")
+            set(variant)
+            if(NOT sourceFile STREQUAL file)
+                set(variant -DREG2_PATH=1)
+            endif()
             set(spv "${REG2_VK_GENERATED_DIR}/${file}.spv")
             # Both compilers infer the stage from the extension; the file is named .vert.glsl / .frag.glsl, so it is named
             # explicitly (vert or frag, not sky.vert).
@@ -217,13 +225,13 @@ if(TARGET gta2gl)
             if(REG2_GLSLC MATCHES "glslc(\\.exe)?$")
                 add_custom_command(OUTPUT "${spv}"
                     COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 ${spvVersion} -I "${CMAKE_CURRENT_LIST_DIR}/3D" -fshader-stage=${stage}
-                            ${REG2_VK_CONSTANT_FLAGS} "${src}" -o "${spv}"
+                            ${REG2_VK_CONSTANT_FLAGS} ${variant} "${src}" -o "${spv}"
                     COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"
                     DEPENDS "${src}" ${REG2_VK_SHADER_DEPS} VERBATIM COMMENT "glslc ${file}.glsl")
             else()
                 add_custom_command(OUTPUT "${spv}"
-                    COMMAND "${REG2_GLSLC}" -V --target-env ${glslangEnv} "-I${CMAKE_CURRENT_LIST_DIR}/3D" ${REG2_VK_CONSTANT_FLAGS}
+                    COMMAND "${REG2_GLSLC}" -V --target-env ${glslangEnv} "-I${CMAKE_CURRENT_LIST_DIR}/3D" ${REG2_VK_CONSTANT_FLAGS} ${variant}
                             -S ${stage} "${src}" -o "${spv}"
                     COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"

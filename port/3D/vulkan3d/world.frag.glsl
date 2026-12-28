@@ -31,6 +31,14 @@ layout(location = 0) out vec4 oColour;
 // the depth-buffer value the GL depth texture holds), written by every colour path of the shared main.
 layout(location = 1) out vec4 oSceneDepth;
 #define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); } while (false)
+#ifdef REG2_PATH
+// Turn 1011: the colour and the normal the traced light needs (attachments 2 and 3, PATH TRACING only).
+layout(location = 2) out vec4 oPathArt;
+layout(location = 3) out vec4 oPathN;
+#undef REG2_OUT_COLOUR
+#define REG2_PATH_LIT 1
+#define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); oPathArt = vec4(gPathArt * (gPathKeep * gFogKeep), oColour.a); oPathN = vec4(gPathN, gPathMirror * gFogKeep); } while (false)
+#endif
 
 layout(set = 0, binding = 1) uniform sampler2D uTile;
 layout(set = 0, binding = 2) uniform sampler2D uShadowMap;

@@ -1711,3 +1711,30 @@ round noise without crests, and nothing marked where the water met a wall.
 night 1.43 -> 1.61. `REG2_3D_VKGPU` prints the small mirror pass as a frame of its own: keep the two apart when averaging.
 Classic lighting does not run any of it; its pictures differ by no more than two runs of one binary (the animated tile).
 Not checked: Windows and Android builds, NVIDIA/Intel.
+
+## Turn 1011 — PATH TRACING, an option of the Vulkan renderer, off by default
+
+- **Date:** 2026-12-28
+- **Area:** renderer
+- **Files:** `port/3D/vk3d_trace.inl`, `port/3D/vulkan3d/trace_*.glsl`, `port/3D/vk3d.cpp`, `port/3D/shader/lighting.glsl`,
+  `port/3D/shader/world_frag_main.glsl`, `port/3D/shader/models*.frag.glsl`, `port/3D/options3d.cpp`, `port/src/settings.cpp`
+- **Verified:** three maps, day / low sun / night / rain, behind-the-back and top-down; switched in the pause menu and at
+  run time; off: the pictures differ from turn 1009's by no more than two runs of one binary, GPU time the same
+
+**What it is.** GRAPHICS > LIGHTING > PATH TRACING. Off (the default) the frame is the raster one: none of the option's
+images, pipelines or acceleration structures exist until it is first switched on. It is greyed out without VULKAN and
+MODERN LIGHTING, says so when the card has no ray queries, and turns itself off for the run if something fails.
+**How.**
+- The raster pass still finds the surfaces. Its `_path` programs (the same sources with `REG2_PATH`) draw only what is
+  not light on a surface, and leave the surface's colour, normal and mirror share in two more attachments.
+- `trace_rt.comp`: a ray at the sun's disc, one at a lamp picked by its share of the light, a path of two bounces that
+  asks for the sun and a lamp at every hit, and a mirror ray for glass, varnish and wet ground.
+- `trace_blur.comp`: gathers over the frames (reprojected, bounded by what the neighbours see now), five smoothing steps,
+  and the light laid on the picture. Sun and lamp shadows are smoothed apart from the bounced light and stay sharp.
+- Cars and people are in the scene: rigid parts by their matrix, bent ones through `trace_skin.vert` every frame.
+- Not traced: water, sky, and the top-down view's sprite cards, which keep their raster light.
+- A corner gets back some of the depth the square root takes out of it, and an enclosed yard a floor of skylight:
+  without it the start alley was too dark to play in.
+
+**Measured.** 2560x1440, RX 9070 XT, whole frame: off 3.4-4.2 ms, on 8.7-12.8 ms.
+**Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer (not installed here).

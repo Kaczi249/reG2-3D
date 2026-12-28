@@ -62,6 +62,14 @@ layout(location = 0) out vec4 oColour;
 // Turn 339: the second colour attachment (R32_SFLOAT) carries gl_FragCoord.z, the depth the post pass samples.
 layout(location = 1) out vec4 oSceneDepth;
 #define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); } while (false)
+#ifdef REG2_PATH
+// Turn 1011: the colour and the normal the traced light needs (attachments 2 and 3, PATH TRACING only).
+layout(location = 2) out vec4 oPathArt;
+layout(location = 3) out vec4 oPathN;
+#undef REG2_OUT_COLOUR
+// A sprite is a picture with its own light: it only covers what lies behind it.
+#define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); oPathArt = oPathN = vec4(0.0, 0.0, 0.0, oColour.a); } while (false)
+#endif
 #include "shader/core.glsl"
 #include "shader/lighting.glsl"
 #endif

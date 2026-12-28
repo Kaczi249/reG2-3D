@@ -44,6 +44,8 @@ struct SkyParams
 // Creates the Vulkan instance, device and queue on first use. False (with the reason in the log) when this machine
 // has no Vulkan device at all; every call below is a no-op then.
 bool Init();
+// Turn 1011: whether PATH TRACING can run on the device that Init found (ray queries and what goes with them).
+bool PathTracingAvailable();
 bool Ready();
 void Shutdown();
 
@@ -85,6 +87,8 @@ struct WorldParams
     PostParams mPost;
     // Turn 1004: the light gather ahead of the post pass (vk3d_gather.inl) and its rows (PortPass3D::GatherValues).
     bool mWithGather;
+    // Turn 1011: PATH TRACING (PortOptions3D::PathTracing): the light by traced rays, where the device can (vk3d_trace.inl).
+    bool mPathTracing;
     // Turn 1005: the colour target in half floats (PortPass3D::HdrOn); the post pass writes the 8-bit picture.
     bool mHdr;
     float mGather[PortPass3D::kGatherRows][4];

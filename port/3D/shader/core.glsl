@@ -448,6 +448,9 @@ float SceneFogNoise(vec3 p)
                 mix(SceneFogHash(i + vec3(0.0, 1.0, 1.0)), SceneFogHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y);
   return mix(a, b, f.z);
 }
+#ifdef REG2_PATH
+float gFogKeep = 1.0; // turn 1011: what the fog leaves of the surface's own light
+#endif
 vec3 SceneFog(vec3 colour, vec3 world)
 {
   vec3 ray = world - uEye;
@@ -505,6 +508,9 @@ vec3 SceneFog(vec3 colour, vec3 world)
     }
   }
   vec3 outColour = colour * exp(-tau) + acc;
+#ifdef REG2_PATH
+  gFogKeep = exp(-tau) + 0.40 * tau;
+#endif
 #ifndef REG2_VK_UNIFORMS
   // The GL far cut (WorldFarCut, a phone's reach): the Vulkan frame block has no such uniform and draws no cut.
   if (uFogFar > 0.0)

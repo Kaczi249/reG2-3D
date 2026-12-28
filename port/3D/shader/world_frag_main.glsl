@@ -134,6 +134,9 @@ void main()
 // The baked ambient occlusion from the surface's own normal, before the water's ripples turn it: the top-down
 // view's AO (SceneOcclusion in the shared lighting), so a wall reads as dark in both views.
   float ao = SceneOcclusion(n, vWorld);
+#ifdef REG2_PATH_LIT
+  float aoBaked = ao;
+#endif
   vec3 geoN = dot(n, uEye - vWorld) < 0.0 ? -n : n;
 // Turn 859: how far the relief turns the face's normal (0 on a flat tile, up to ~0.3 on a bumpy one). The specular
 // map's gloss is scaled down by it below — specular anti-aliasing: a shininess-96 glint on normals that wander
@@ -401,6 +404,9 @@ void main()
     n = waterN;
     gSkyLit = 0.0;
   }
+#ifdef REG2_PATH_LIT
+  gPathNook = clamp(ao / max(aoBaked, 0.05), 0.0, 1.0);
+#endif
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade, geoN));
   lit = max(lit, paneGlow * SceneEmit) + waterMirror;
 #if !defined(REG2_LOW)
@@ -431,6 +437,10 @@ void main()
 #endif
       refl = SceneMirrorReflection(skyRefl, (pw.rg - 0.5) * 0.045 + (poolN.xy - eyeN.xy) * 0.12);
     }
+#ifdef REG2_PATH_LIT
+    gPathMirror += puddle * fres * wetUp * 0.75;
+    refl = vec3(0.0);
+#endif
     lit += (refl + vec3(0.30) * rims * pool * (0.2 + dot(refl, vec3(0.333)))) * (puddle * fres * wetUp * 0.75) + uSkyColour * (wetUp * 0.035);
   }
 #endif

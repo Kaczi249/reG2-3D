@@ -4859,6 +4859,7 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
                    vk.mPost.mRows[24][0] > 0.0f;
     vk.mWithGather = GatherValues(vk.mGather);
     vk.mHdr = vk.mWithPost && vk.mFrame[19][3] > 0.5f;
+    vk.mPathTracing = PortOptions3D::PathTracing() && PortLighting::Modern();
     if (!vk.mHdr) { vk.mFrame[19][3] = 0.0f; }
     vk.mPost.mRows[24][3] = vk.mHdr ? 1.0f : 0.0f;
     const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);

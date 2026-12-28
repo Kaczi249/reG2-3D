@@ -28,10 +28,15 @@ bool VulkanRenderer();
 // desktop with the backend so switching RENDERER to VULKAN needs no level reload; REG2_3D_VULKAN=0 turns it off).
 bool VulkanRetain();
 
+// PATH TRACING (GRAPHICS page, turn 1011): off by default. The option as saved (REG2_3D_PATHTRACE overrides it); the
+// backend draws with rays only where the device has them and MODERN LIGHTING is on.
+bool PathTracing();
+
 // Called by PortSettings::ApplyRenderOptions at start-up and whenever an option changes, with MODERN LIGHTING's value.
 void Apply(bool modernLighting);
 
 const wchar_t* ShaderHelp();
 const wchar_t* View3DHelp();
 const wchar_t* RendererHelp();
+const wchar_t* PathTracingHelp();
 } // namespace PortOptions3D

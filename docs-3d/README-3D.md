@@ -3705,6 +3705,9 @@ and the slanted quad).
 | `REG2_3D_GATHER=0` | turn 1004: switches the light gather off (`shader/gather.glsl`, `blur.glsl`): the bloom and the Vulkan bounce fall back to the post pass's own. Off by default on Android |
 | `REG2_3D_SSAO`, `REG2_3D_GI`, `REG2_3D_SHAFTS`, `REG2_3D_LAMPAIR`, `REG2_3D_TDFOG`, `REG2_3D_BLOOM` | turn 1004: the gather's strengths: contact occlusion (0.75), bounced light (0.85), sun shafts (2.2), the lamps' glow in the air (7.0), the fog from above (1.0), bloom (from the BLOOM option). Read every frame, so the test API's `env` compares them live |
 | `REG2_3D_RAYS=0` | turn 1004: no hardware ray queries in the Vulkan gather (set before the start: the device is created without the extensions; `env` at run time only switches the pass) |
+| `REG2_3D_PATHTRACE=0/1` | turn 1011: the PATH TRACING option off / on, over the setting (`port_3d_path_tracing`, off by default) |
+| `REG2_3D_PATHBOUNCES=n` | turn 1011: how many times a path bounces (1..8, default 2) |
+| `REG2_3D_PATHVIEW=n` | turn 1011: one part of the traced light: 1 bounced and sky, 2 sun, 3 lamps, 4 mirrors, 5 surface colour, 6 normals, 7 before smoothing, 8 frames gathered, 9 all light |
 | `REG2_3D_GATHERVIEW=<n>` | turn 1004: draws one part of the gather: 1 the bounce, 2 the occlusion, 3 the air's light, 4 what the fog from above leaves |
 | `REG2_3D_HDR=0` | turn 1005: the scene target back to 8 bits a channel, with the old highlight curve. Off by itself on Android, in the low profile, in classic lighting and without the post pass |
 | `REG2_3D_FOGSTEPS=<n>` | turn 896: how many layers `SceneFog` walks the ray in (1..8; default 4, 1 on the low profile; `REG2_FOG_STEPS` in `core.glsl`, substituted by `PortScene::WithCore`) — the A/B of the fog's bank detail against the frame time |
@@ -7479,7 +7482,7 @@ tab's root):
 - **PLAYER** (`kPlayerSettings`, opened from GAME): **PLAY** SPRINT, JUMP ASSIST, WEAPON WHEEL, WHEEL SLOW MOTION;
   **BLOOD AND GORE** BLOOD, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS. `BLOOD` is one option now: OFF /
   ORIGINAL / FULL, replacing BLOOD and BLOOD EFFECTS.
-- **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; **LIGHTING** MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT
+- **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; **LIGHTING** MODERN LIGHTING, PATH TRACING (turn 1011), SHADOWS, CAR HEADLIGHTS, LIGHT
   EFFECTS; **IMAGE** BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING; subpage **EFFECTS**.
 - **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
   SCORCH MARKS, DEBRIS, BLAST CLOUD (the old ADVANCED and EXPLOSIONS pages are gone).
