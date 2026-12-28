@@ -1,5 +1,10 @@
 # Modele aut — plan poprawy i dziennik (pełne obroty od t831)
 
+> **Stan na 2026-12-27:** auta buduje `tools/models/carsmith` (czysty Python + numpy, bez Blendera) — opis w
+> [models-kb/14-carsmith.md](models-kb/14-carsmith.md). Budowniczy `tools/models/blender/build_car.py` i jego test
+> zostały usunięte (są w historii gita). Plan i dziennik poniżej opisują pracę nad tamtym budowniczym: pomiary
+> sprite'ów, specy i reguły pozostają w mocy, nazwy funkcji `build_car.py` są historyczne.
+
 Osobny plik dla nitki **modeli samochodów 3D**: plan (cel, stan zmierzony, otwarte punkty, kolejność, bramka
 jakości) oraz **cały dziennik** tej nitki — wszystkie obroty, które ruszyły budowniczego aut
 (`tools/models/blender/build_car.py`), pomiary sprite'ów, które czyta (`tools/cars/*`), specy
@@ -14,7 +19,7 @@ w całości od Turn 831 (ówczesna zasada: obrót o modelach aut dostawał pełn
 skrót). Wcześniejsze obroty (t43–t828) były tu dosłowną kopią z STATUS-3D.md i zostały usunięte w t889.
 
 Dokumenty powiązane: [DOORS-2D.md](DOORS-2D.md) (drzwi w sprite'ach — 172 drzwi na 83 auta),
-[CARS-3D.md](CARS-3D.md) (anatomia sprite'a auta), [README-3D.md](README-3D.md) (przełączniki i zachowania),
+[CARS-3D.md](CARS-3D.md) (anatomia sprite'a auta), [REFERENCE-3D.md](REFERENCE-3D.md) (przełączniki i zachowania),
 [models-kb/](models-kb/README.md) (baza wiedzy o modelach), [STATUS-3D.md](STATUS-3D.md) (pełny log).
 
 Zrzut kodu do recenzji zewnętrznej (t828): `/mnt/Storage/Games/GTA 2/tmp/reG2-3D-modelowanie-aut/` — 10 plików
@@ -704,7 +709,7 @@ The user: store the whole atlas in the project folder but not in the public repo
 raw `REG2_3D_DUMPATLAS` dump: `atlas_car*.rgba/json`, `atlas_car_deltas.json`, …) and **`build/atlases`** (139 MB,
 `tools/atlas/build_atlases.py` output: `car_body.json` + pages, `car_door.json`, …). Every measuring tool takes
 `--atlases build/atlases` from now on (`tools/cars/cars.py`, `spritescan.py`, `modelsheet.py --atlases …`), and
-`git status` stays clean. Documented in `docs-3d/README-3D.md` (the commands to re-dump and rebuild them).
+`git status` stays clean. Documented in `docs-3d/REFERENCE-3D.md` (the commands to re-dump and rebuild them).
 
 ### Turn 857 — P1 continued: the cabin roof takes the relief too, and which other bodies were measured and refused
 

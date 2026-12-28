@@ -11855,6 +11855,24 @@ void PresentTpp()
                     ToF(fz), sFrameCounter);
         }
     }
+    // REG2_3D_TESTBLAST=<every>[,<cells>]: a large explosion (explosion_type::large_20) <cells> ahead of the camera
+    // focus on the ground every <every> frames, so a hidden run can watch a blast's fireball, flash and glow.
+    if (const char* pTestBlast = getenv("REG2_3D_TESTBLAST"))
+    {
+        static int sBlastFrames;
+        const int every = atoi(pTestBlast) > 0 ? atoi(pTestBlast) : 120;
+        const char* pComma = strchr(pTestBlast, ',');
+        const float dist = pComma ? static_cast<float>(atof(pComma + 1)) : 2.5f;
+        if (gObject_5C && gMap_0x370 && ++sBlastFrames % every == 0)
+        {
+            const float x = focus.mX + camera.mFwd.mX * dist;
+            const float y = focus.mY + camera.mFwd.mY * dist;
+            const Fix16 fz = gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y));
+            Object* pBlast = gObject_5C->CreateExplosion(Fix16(x), Fix16(y), fz, Ang16(0), explosion_type::large_20, 0);
+            LogLine("[testblast] %s blast at %.2f %.2f z %.2f (frame %d)\n", pBlast ? "spawned" : "refused", x, y,
+                    ToF(fz), sFrameCounter);
+        }
+    }
     // REG2_3D_TESTCARFIRE=<frame>: sets the player's own car alight at that frame - a car_fire_4 explosion attached
     // to the car, as Car::SpawnFire makes (without the fire brigade's dispatch) - so a hidden run can watch a burning
     // car on a ramp.

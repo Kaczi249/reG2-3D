@@ -1,4 +1,4 @@
-// VEHICLE HANDLING: a second handling model for the player's vehicles, beside the original one (docs-3d/README-3D.md,
+// VEHICLE HANDLING: a second handling model for the player's vehicles, beside the original one (docs-3d/REFERENCE-3D.md,
 // "VEHICLE HANDLING").
 //
 // ORIGINAL is the game's own (Source/CarPhysics.cpp), untouched. MODERN replaces only the part of a physics step between

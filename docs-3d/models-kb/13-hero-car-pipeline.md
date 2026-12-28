@@ -1,7 +1,7 @@
 # 13 — Hero (render) car models — the five Gemini references and the plan for all 83 cars
 
 > **This is not the in-game car pipeline.** The game draws `assets/models/cars/car_NNN.glb` built procedurally by
-> `tools/models/blender/build_car.py` from the sprite (measured plan, plan UVs, `car_*` materials — see
+> `tools/models/carsmith` (until 2026-12-27 the Blender script `build_car.py`) from the sprite (measured plan, plan UVs, `car_*` materials — see
 > [03-car-builder.md](03-car-builder.md)). This file covers the **hero models**: per-car, hand-authored Blender
 > assets at real-world scale, built for studio renders, taken as the **quality and style reference** for the
 > game's cars, and the **plan (H83)** to bring the 83 in-game models up to that class.

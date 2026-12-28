@@ -201,5 +201,5 @@ python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars tools/spe
     --dump-spec tools/specs/cars
 ```
 
-`tools/specs/cars/cars.json` itself is produced by the game (`REG2_3D_CARDBG`); see `docs-3d/README-3D.md` for the
+`tools/specs/cars/cars.json` itself is produced by the game (`REG2_3D_CARDBG`); see `docs-3d/REFERENCE-3D.md` for the
 dump switch. See [10-running-debugging.md](10-running-debugging.md) for the full command list.

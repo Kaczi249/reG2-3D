@@ -39,7 +39,7 @@ Files:
   `y 0.154..0.170`, `z −0.002..0.014`) to 1 (flat); a bare hand hangs at 0.55. The same tables are in `FingerPose`
   (`models3d_draw.cpp`): **change both**. Rings of skin (`WRIST_SKIN`) join the hand to the forearm without a seam; the
   fingerless gloves are the palm's own faces pushed out. An old 47-bone glb with this executable has wrong fingers.
-- **VR hands**: `assets/vr/hand_right.glb`, `hand_left.glb` (`build_vr_hand.py`) — the same mesh, metres, 26 384
+- **VR hands**: `tools/models/vr/hand_right.glb`, `hand_left.glb` (`build_vr_hand.py`) — the same mesh, metres, 26 384
   triangles, the 26 joints of `XR_EXT_hand_tracking` with OpenXR's axes: skin matrix = joint pose × inverse bind.
 - **Night**: a body's own light (`uSelfLit`, `models.frag.glsl`) follows the level's ambient (`uAmbientLight`): all of it
   at noon, the sky's tint at dusk, about half as bright at night, so the lamps light the bodies.
@@ -65,7 +65,7 @@ everything else is keyed on the name:
 - **Beards 0..4**: 0 shaved, 1 moustache, 2 goatee, 3 full beard, 4 stubble (the skin's colour under a shade baked
   into `COLOR_0` that fades out at the edge, so it has no outline).
 - **Outfit layers** (each its own material; the renderer draws the layer the look's outfit bit names, see the table
-  in [README-3D.md](../README-3D.md) "Ped clothing: layers and looks"): `ped_sleeve_long`, `ped_sleeve_short`,
+  in [REFERENCE-3D.md](../REFERENCE-3D.md) "Ped clothing: layers and looks"): `ped_sleeve_long`, `ped_sleeve_short`,
   `ped_skin_arm`, `ped_sleeve_jacket`, `ped_sleeve_rolled`, `ped_jacket`, `ped_zip`, `ped_vest`, `ped_vest_strap`,
   `ped_vest_pouch`, `ped_collar`, `ped_placket`, `ped_button`, `ped_collar_crew`, `ped_watch`, `ped_watch_face`,
   `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves`, `ped_shoes_low`, `ped_shoes_boot`, `ped_pants_pocket`,

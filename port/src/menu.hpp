@@ -6,6 +6,8 @@
 #include "saves.hpp"
 #include "types.hpp"
 
+struct Frontend;
+
 namespace PortMenu
 {
 enum Input
@@ -157,6 +159,17 @@ bool LogoHidden();
 // The 640x480 layout at that scale and screen position, on a black panel sized to the page if asked.
 // Needs the frontend's style.
 void Draw(f32 scale, f32 left, f32 top, bool panel);
+
+// reG2-3D (turn 1012): MENU STYLE NEW's main menu (menu_front.inl): the frontend's start page, PLAY and the high
+// scores are drawn in the shell. FrontPage: the frontend is on one of them. DrawFrontPage draws it in the frontend's
+// own 640x480 page (false: not such a page, the original draws). FrontPageMouse gives the pointer (the page's
+// coordinates, whether it moved, the left button, the wheel) to the rows drawn last; false as DrawFrontPage.
+bool FrontPage(const Frontend* pFrontend);
+bool DrawFrontPage(Frontend* pFrontend);
+// The frontend is on a page of results (dead, quit, area complete, bonus stage): where the art's badge goes on it
+// (left, top, right, bottom of the page's coordinates, once PortMenuShell::SetFrame has the frame).
+bool FrontResultsBadge(const Frontend* pFrontend, f32* pRect);
+bool FrontPageMouse(Frontend* pFrontend, f32 x, f32 y, bool moved, bool left, s32 wheel);
 
 // reG2-3D: Draw device-aware controls in the full-screen pause footer.
 void DrawPauseHints(f32 scale, f32 left, f32 top);

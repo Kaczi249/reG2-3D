@@ -15,6 +15,9 @@
 
 // The pages' text against the classic menu's (the rows are closer: more of them fit beside the categories).
 const f32 kBodyScale = 0.8f;
+// The menu font's letters stand this much of its line under the line's middle: taken off a row's text, they are in
+// the middle of the row and of its selection bar.
+const f32 kModernInk = 0.075f;
 const f32 kModernRow = 15.0f;
 const f32 kModernMinRow = 13.0f;
 // A group's title above its first row, the space before it, and the space before a row set apart.
@@ -443,7 +446,7 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
     view.mCentred = !options && !saves;
 
     // The categories' column, as wide as its longest name.
-    f32 left = PortMenuShell::kMargin;
+    f32 left = PortMenuShell::Left();
     if (options)
     {
         view.mNumCats = ModernCategories(view.mCats, view.mCatGaps);
@@ -456,7 +459,7 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
             view.mCatY[i] = y;
             y += kModernRow;
         }
-        view.mSideRight = PortMenuShell::kMargin + Max(150.0f, widest + 26);
+        view.mSideRight = PortMenuShell::Left() + Max(150.0f, widest + 26);
         left = view.mSideRight + 8;
     }
 
@@ -486,7 +489,7 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
         }
     }
     const f32 panelLeft = options || saves || content ? left : kModernListLeft;
-    const f32 panelRight = options || saves || content ? PortMenuShell::kRight : kModernListRight;
+    const f32 panelRight = options || saves || content ? PortMenuShell::Right() : kModernListRight;
     if (saves)
     {
         // What the columns leave of the panel, a job's title cut to fit (ItemName).
@@ -702,9 +705,9 @@ void ModernTabsLayout(f32* pX, f32* pWidths)
         pWidths[i] = Max(TextAt(pLabel, 0, 0, MenuFont(), false, false, false), TextAt(pLabel, 0, 0, MenuFont(), true, false, false));
         total += pWidths[i];
     }
-    const f32 room = PortMenuShell::kRight - PortMenuShell::kMargin - total - 16;
+    const f32 room = PortMenuShell::Right() - PortMenuShell::Left() - total - 16;
     const f32 gap = room / (kNumPauseTabs - 1) < kModernTabGap ? Max(6.0f, room / (kNumPauseTabs - 1)) : kModernTabGap;
-    f32 x = PortMenuShell::kMargin + 8;
+    f32 x = PortMenuShell::Left() + 8;
     for (s32 i = 0; i < kNumPauseTabs; i++)
     {
         pX[i] = x;
@@ -769,7 +772,7 @@ void ModernChrome()
         pTitle = Translate(sPauseTab == kLoadTab ? L"LOAD GAME" : kModernTabNames[sPauseTab]);
     }
     PortMenuShell::Header(true, false);
-    DrawPageTitle(pTitle, sLeft + PortMenuShell::kTitleX * sScale, sTop + PortMenuShell::kTitleY * sScale, sScale);
+    DrawPageTitle(pTitle, sLeft + PortMenuShell::Left() * sScale, sTop + PortMenuShell::kTitleY * sScale, sScale);
     if (sPauseTabsActive)
     {
         PortMenuShell::TabsRule();
@@ -849,21 +852,22 @@ void ModernDraw(f32 scale, f32 left, f32 top)
         ModernLayout(&layout, &view);
         const s16 normal = MenuFont();
         const bool pageFocus = !(sPauseTabsActive && sPauseTabBar);
-        const f32 textY = (layout.mLineStep - 16.0f * kBodyScale) / 2;
+        // reG2-3D (turn 1012): the letters, not the font's line, in the row's middle (kFrontInk, menu_front.inl)
+        const f32 textY = (layout.mLineStep - 16.0f * kBodyScale) / 2 - 16.0f * kBodyScale * kModernInk;
 
         // The categories.
         if (view.mOptions)
         {
-            PortMenuShell::Panel(PortMenuShell::kMargin, view.mTop, view.mSideRight, view.mBottom);
+            PortMenuShell::Panel(PortMenuShell::Left(), view.mTop, view.mSideRight, view.mBottom);
             for (s32 i = 0; i < view.mNumCats; i++)
             {
                 const bool current = view.mCats[i] == sPage;
                 if (current)
                 {
-                    PortMenuShell::SelectedRow(PortMenuShell::kMargin + 4, view.mCatY[i], view.mSideRight - 4, view.mCatY[i] + kModernRow,
+                    PortMenuShell::SelectedRow(PortMenuShell::Left() + 4, view.mCatY[i], view.mSideRight - 4, view.mCatY[i] + kModernRow,
                                                pageFocus && sSideFocus);
                 }
-                Text(CategoryName(view.mCats[i]), PortMenuShell::kMargin + 14, view.mCatY[i] + (kModernRow - 16.0f * kBodyScale) / 2, normal,
+                Text(CategoryName(view.mCats[i]), PortMenuShell::Left() + 14, view.mCatY[i] + (kModernRow - 16.0f * kBodyScale) / 2, normal,
                      current);
             }
         }
@@ -898,8 +902,8 @@ void ModernDraw(f32 scale, f32 left, f32 top)
             }
             else
             {
-                Sprite(kLeftArrowSprite, before, tabY + 6);
-                Sprite(kArrowSprite, after, tabY + 6);
+                PortMenuShell::Arrow(before, tabY + 6, 8.0f, true, PortMenuShell::kRed);
+                PortMenuShell::Arrow(after, tabY + 6, 8.0f, false, PortMenuShell::kRed);
             }
             for (s32 i = 0; i < PortSaves::kNumCities; i++)
             {
@@ -1003,13 +1007,14 @@ void ModernDraw(f32 scale, f32 left, f32 top)
             }
             if (selected && item.mKind == kBinding && layout.mColumns > 1)
             {
-                Sprite(kArrowSprite, layout.mColumnX[sColumn] - 9, y + layout.mLineStep / 2);
+                PortMenuShell::Arrow(layout.mColumnX[sColumn] - 9, y + layout.mLineStep / 2, 8.0f, false, PortMenuShell::kRed);
             }
-            // The arrows a value is changed with, beside it on the selected row.
+            // The arrows a value is changed with, beside it on the selected row (the shell's triangles: the game's
+            // arrow sprites carry a black box, which shows on the bar).
             if (selected && !dim && (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot || item.mKind == kPadView))
             {
-                Sprite(kLeftArrowSprite, layout.mColumnX[0] - 9, y + layout.mLineStep / 2);
-                Sprite(kArrowSprite, valueX + Width(texts[0], normal) + 9, y + layout.mLineStep / 2);
+                PortMenuShell::Arrow(layout.mColumnX[0] - 9, y + layout.mLineStep / 2, 8.0f, true, PortMenuShell::kRed);
+                PortMenuShell::Arrow(valueX + Width(texts[0], normal) + 9, y + layout.mLineStep / 2, 8.0f, false, PortMenuShell::kRed);
             }
         }
         sTextScale = bodyScale;
@@ -1135,7 +1140,7 @@ Result ModernMouse(f32 scale, f32 left, f32 top)
     ModernView view;
     ModernLayout(&layout, &view);
     // A category: a click shows it, with the input on the column.
-    if (view.mOptions && x >= PortMenuShell::kMargin && x < view.mSideRight)
+    if (view.mOptions && x >= PortMenuShell::Left() && x < view.mSideRight)
     {
         for (s32 i = 0; i < view.mNumCats && leftClicks; i++)
         {

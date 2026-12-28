@@ -1,6 +1,6 @@
-"""The hands of the VR version: assets/vr/hand_right.glb and hand_left.glb.
+"""The hands of the VR version: tools/models/vr/hand_right.glb and hand_left.glb (they move to assets/ when the game loads them).
 
-    blender -b --factory-startup --python tools/models/blender/build_vr_hand.py -- assets/vr
+    blender -b --factory-startup --python tools/models/blender/build_vr_hand.py -- tools/models/vr
 
 The mesh of the pedestrians' hands (handmesh.py, hand_base.npz, CC0) at its real size, one subdivision finer, on the 26
 joints of XR_EXT_hand_tracking: palm, wrist, the thumb's four and five for every finger, named after XrHandJointEXT. The

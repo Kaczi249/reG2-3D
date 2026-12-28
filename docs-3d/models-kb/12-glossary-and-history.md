@@ -57,13 +57,13 @@
 | **RDP** | Ramer–Douglas–Peucker simplification of a profile (`simplify_profile`, `PROFILE_TOLERANCE`) |
 | **trace / delta slot** | a game sprite frame in the opening/damage deltas the doors are measured from |
 | **`.rgba`** | the port's raw image format: `b"RGBA"`, u32 w, u32 h, rows top first |
-| **`REG2_*` switches** | environment switches: `REG2_3D_*` runtime/debug, `REG2_BUILD_*` builder (`README-3D.md` has the tables) |
+| **`REG2_*` switches** | environment switches: `REG2_3D_*` runtime/debug, `REG2_BUILD_*` builder (`REFERENCE-3D.md` has the tables) |
 
 ## 2. The history of the model thread (key turns)
 
 The full entries are in [STATUS-3D.md](../STATUS-3D.md) (the newest turns; [status/INDEX.md](../status/INDEX.md)
 lists every turn) and [CARS-PLAN.md](../CARS-PLAN.md) (the car plan + the full car entries from t831);
-[README-3D.md](../README-3D.md) has the switch/behaviour reference.
+[REFERENCE-3D.md](../REFERENCE-3D.md) has the switch/behaviour reference.
 
 ### Starting point (t43–t192)
 
@@ -190,6 +190,6 @@ lists every turn) and [CARS-PLAN.md](../CARS-PLAN.md) (the car plan + the full c
 - the standing plan for cars: [CARS-PLAN.md](../CARS-PLAN.md) §Plan ("Co zostało (otwarte)") — summarised in
   [05](05-car-state-and-open-items.md) §3;
 - the open items of the whole port: [STATUS-3D.md](../STATUS-3D.md) "Open items";
-- the behaviour/switch reference: [README-3D.md](../README-3D.md);
+- the behaviour/switch reference: [REFERENCE-3D.md](../REFERENCE-3D.md);
 - the policies of the session: commit `t<N>: <what changed>` + push every turn, journal entries in
-  `docs-3d/STATUS-3D.md` and the car journal, `docs-3d/README-3D.md` for every new switch or behaviour.
+  `docs-3d/STATUS-3D.md` and the car journal, `docs-3d/REFERENCE-3D.md` for every new switch or behaviour.

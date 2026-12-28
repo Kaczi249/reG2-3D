@@ -1,7 +1,7 @@
 // reG2-3D (turn 1011): MENU STYLE NEW's shell — the one look the main menu, the options and the pause menu share: the
 // dark backdrop across the screen, the header (the page's title on the left, the GTA2 logo on the right, a red rule
 // under them), translucent panels, the selected row's bar and the footer's rule. The pages themselves are laid out by
-// menu_modern.inl (the options and the pause menu's pages) and frontend_page.cpp (the main menu's original pages).
+// menu_modern.inl (the options and the pause menu's pages) and menu_front.inl (the main menu's pages, turn 1012).
 // MENU STYLE CLASSIC draws none of it: the menus as they were (menu.cpp, pause_menu_gta2.cpp) stay in the source.
 #pragma once
 
@@ -12,6 +12,7 @@ namespace PortMenuShell
 // The shell's layout in the 640x480 canvas every menu page is laid out in.
 const f32 kMargin = 24.0f;          // the content's left and right
 const f32 kRight = 640.0f - kMargin;
+const f32 kWideHalf = 440.0f;       // the widest content of a wide frame, from the canvas's middle
 const f32 kTitleX = kMargin;        // the page title's top left (the frontend's title font)
 const f32 kTitleY = 13.0f;
 const f32 kLogoWidth = 84.0f;       // the header's logo: its right edge on the content's
@@ -36,9 +37,15 @@ bool Active();
 
 // Where the canvas is on the screen (a canvas unit is scale pixels, its top left at left, top) and the box it may
 // bleed into, in canvas units: the whole screen in game, the frontend's frame (wider than 640 on a wide screen).
-void SetFrame(f32 scale, f32 left, f32 top, f32 frameLeft, f32 frameTop, f32 frameRight, f32 frameBottom);
+// reG2-3D (turn 1012): with wide the content (header, panels, rows, footer) spreads over a frame wider than the canvas
+// instead of staying on the canvas's 640 (the main menu and its options: no bars beside the page).
+void SetFrame(f32 scale, f32 left, f32 top, f32 frameLeft, f32 frameTop, f32 frameRight, f32 frameBottom, bool wide = false);
 f32 FrameLeft();
 f32 FrameRight();
+// The content's left and right ends: kMargin and kRight, or with a wide frame its margins (up to kWideHalf either side
+// of the canvas's middle).
+f32 Left();
+f32 Right();
 
 // A flat rectangle in canvas units, alpha 0..1.
 void Fill(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alpha = 1.0f);
@@ -60,6 +67,8 @@ void Panel(f32 left, f32 top, f32 right, f32 bottom);
 void SelectedRow(f32 left, f32 top, f32 right, f32 bottom, bool focused);
 // A scroll bar's track and thumb on the panel's right edge: the list's first visible fraction and the visible share.
 void ScrollBar(f32 x, f32 top, f32 bottom, f32 start, f32 share);
+// A value's arrow: a triangle size wide and high around a point, pointing left or right.
+void Arrow(f32 centreX, f32 centreY, f32 size, bool left, u32 rgb);
 // The GTA2 logo at its own shape, width canvas units wide, centred on a point.
 void Logo(f32 centreX, f32 centreY, f32 width);
 } // namespace PortMenuShell

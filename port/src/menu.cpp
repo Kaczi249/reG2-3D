@@ -24,6 +24,10 @@
 #include "settings.hpp"
 #include "TextTable.hpp"
 #include "languages.hpp"
+// reG2-3D (turn 1012): the main menu's pages read the players and the score tables (menu_front.inl)
+#include "PlyDat.hpp"
+EXTERN_GLOBAL(bool, bIsFrench); // Source/debug.hpp
+EXTERN_GLOBAL(u8, bIsLeftRightLoopEnabled); // Source/Frontend.cpp: a value steps round from its last choice to its first
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -2422,7 +2426,92 @@ void DiscardMouse()
 // reG2-3D (turn 1011): MENU STYLE NEW's pages, beside the classic layout above.
 Page sOptionsPage = kGamePage;
 #include "menu_modern.inl"
+// reG2-3D (turn 1012): MENU STYLE NEW's main menu pages (the start page, PLAY, the high scores).
+#include "menu_front.inl"
 } // namespace
+
+// reG2-3D (turn 1012): MENU STYLE NEW's main menu pages for the frontend (frontend_page.cpp, options_menu.cpp).
+bool FrontPage(const Frontend* pFrontend)
+{
+    return FrontPageOf(pFrontend);
+}
+
+bool FrontResultsBadge(const Frontend* pFrontend, f32* pRect)
+{
+    if (!FrontPageOf(pFrontend) || !FrontResultsOf(pFrontend))
+    {
+        return false;
+    }
+    ResultsBadge(pRect);
+    return true;
+}
+
+bool DrawFrontPage(Frontend* pFrontend)
+{
+    if (!FrontPageOf(pFrontend))
+    {
+        return false;
+    }
+    sScale = 1;
+    sLeft = 0;
+    sTop = 0;
+    sFrontRowCount = 0;
+    sFrontSpan = false;
+    MenuPage* pPage = &pFrontend->mMenuPagesArray[pFrontend->mCurrentPageIdx];
+    if (FrontResultsOf(pFrontend))
+    {
+        FrontResults(pFrontend, pPage);
+    }
+    else if (pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU)
+    {
+        FrontStart(pFrontend, pPage);
+    }
+    else if (pFrontend->mCurrentPageIdx == MENUPAGE_PLAY)
+    {
+        FrontPlay(pFrontend, pPage);
+    }
+    else
+    {
+        FrontScoresPage(pFrontend, pPage);
+    }
+    return true;
+}
+
+bool FrontPageMouse(Frontend* pFrontend, f32 x, f32 y, bool moved, bool left, s32 wheel)
+{
+    if (!FrontPageOf(pFrontend))
+    {
+        return false;
+    }
+    if (pFrontend->mState != FrontendState::Menu_Navigation_1 || !(moved || left || wheel) || x < FrontLeft() || x >= FrontRight())
+    {
+        return true;
+    }
+    MenuPage* pPage = &pFrontend->mMenuPagesArray[pFrontend->mCurrentPageIdx];
+    for (s32 i = 0; i < sFrontRowCount; i++)
+    {
+        const FrontRow& row = sFrontRows[i];
+        if (y < row.mTop || y >= row.mBottom)
+        {
+            continue;
+        }
+        pPage->mCurrentOptionIdx = static_cast<u16>(row.mOption); // silently, as HandleMouse
+        if (wheel && row.mValue)
+        {
+            (wheel < 0 ? pFrontend->mLeftPressed : pFrontend->mRightPressed) = true;
+        }
+        else if (left && row.mValue && x >= row.mValueLeft)
+        {
+            (x < row.mValueMiddle ? pFrontend->mLeftPressed : pFrontend->mRightPressed) = true;
+        }
+        else if (left)
+        {
+            pFrontend->mReturnPressed = true;
+        }
+        break;
+    }
+    return true;
+}
 
 // reG2-3D (turn 1011): MENU STYLE NEW for the menus' callers (the pause menu, the frontend's page).
 bool ModernStyle()
@@ -3819,7 +3908,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     const f32 gap = 24;
     const f32 lineStep = 17;
     // reG2-3D (turn 1011): MENU STYLE NEW's footer ends on the shell's content edge
-    const f32 right = (modern ? PortMenuShell::kRight : 630.0f) / kHintScale;
+    const f32 right = (modern ? PortMenuShell::Right() : 630.0f) / kHintScale;
     const f32 leftLimit = 10 / kHintScale;
     const f32 bottomY = (modern ? PortMenuShell::kFooterTextY - 5.0f : 452.0f) / kHintScale;
     f32 widths[8];

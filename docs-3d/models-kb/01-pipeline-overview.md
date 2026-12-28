@@ -47,7 +47,7 @@ the code of `build_ped.py` (peds — the rig's rest pose is the spec).
 | `tools/atlas/` | `atlas.py` (shared reader), `build_atlases.py` (authoring pages from a dump), `detail_textures.py`, `veg_atlas.py`, `player_atlas.py`, `ped_atlas.py`, `weapon_atlas.py` |
 | `tools/audit/` | `carcheck.py`, `audit_car_models.py` (the car gate), `car_sheet_dump.py`, `car_livery_fleet.py`, `gameapi.py` (drives a hidden game), `rgba_to_png.py` |
 | `port/3D/` | runtime: `models3d_draw.{hpp,cpp}`, `frame3d.cpp`, `ped_looks.hpp`, `car_livery.{hpp,cpp}`, `shader/` |
-| `docs-3d/` | the log: `STATUS-3D.md` (open items + newest turns), `status/INDEX.md` + `status/tNNNN-MMMM.md` (every turn), `CARS-PLAN.md` (car plan + full car entries from t831), `README-3D.md` (reference), `DOORS-2D.md`, `CARS-3D.md`, `models-kb/` (this folder) |
+| `docs-3d/` | the log: `STATUS-3D.md` (open items + newest turns), `status/INDEX.md` + `status/tNNNN-MMMM.md` (every turn), `CARS-PLAN.md` (car plan + full car entries from t831), `REFERENCE-3D.md` (reference), `DOORS-2D.md`, `CARS-3D.md`, `models-kb/` (this folder) |
 
 ## 3. The five pipelines
 
@@ -181,11 +181,11 @@ done
 
 | change | edit | rebuild |
 | --- | --- | --- |
-| a measured number of one car (outline, glass, doors, relief, parts) | `tools/cars/*` (measurement) + `cars.py --dump-spec` → `car_spec_NNN.json` | that car's `build_car.py` |
+| a measured number of one car (outline, glass, doors, relief, parts) | `tools/cars/*` (measurement) + `cars.py --dump-spec` → `car_spec_NNN.json` | that car (`tools/models/carsmith/build.py --only NNN`) |
 | a height / side-profile guess for a kind or style | `vehicle_types.py` (`PROFILES`, `STYLE_OVERRIDES`, `BODY_SHAPES`, `SPLIT_SCREENS`, `DOOR_SWINGS`), then re-dump the spec(s) | the affected cars |
-| geometry of a body kind, a detail, a rule | `tools/models/blender/build_car.py` | the affected cars |
+| geometry of a body kind, a detail, a rule | `tools/models/carsmith/` ([14-carsmith.md](14-carsmith.md)) | the affected cars |
 | a ped's geometry, clothes, hair, face | `tools/models/blender/build_ped.py` (rig in `tools/models/peds.py`) | the three ped builds |
 | a weapon or a pickup | `build_weapon.py`, `build_pickup.py` | the weapon/pickup set |
 | a prop / tree | its `build_*.py` | that object |
 | a material name / colour rule / livery | `build_car.py` / builder + `port/3D/models3d_draw.cpp` / `car_livery.cpp` / shaders | runtime build (+ the models if names change) |
-| a test switch or the test stand | `port/3D/*` + `docs-3d/README-3D.md` | `tools/build3d.sh` |
+| a test switch or the test stand | `port/3D/*` + `docs-3d/REFERENCE-3D.md` | `tools/build3d.sh` |

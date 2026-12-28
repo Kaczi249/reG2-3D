@@ -10,6 +10,8 @@ namespace PortOptionsMenu
 // The start menu's corner line, our version in place of the game's, then a newer release in red if there is one.
 void VersionText(wchar_t* pOut);
 void DrawUpdate(wchar_t* pVersion, s16 font);
+// reG2-3D (turn 1012): the same after a version line drawn at x, y (MENU STYLE NEW's start page).
+void DrawUpdateAt(wchar_t* pVersion, s16 font, s32 x, s32 y);
 
 // After the original pages are set up.
 void Setup(Frontend* pFrontend);

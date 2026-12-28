@@ -103,7 +103,7 @@ every turn is listed in [INDEX.md](INDEX.md).
 - ✅ **Phone booth** built procedurally in Blender (`bpy.data` + `bmesh`, not UI operators):
   1008 tris, 4 materials, dimensions 0.6 × 0.46 × 1.9 in game units, normals recalculated.
   Saved as `addons/models/obj_0.glb`, the game swallows it: `[models3d] 80 models, 196462 triangles`.
-- ✅ Authoring rules described in `README-3D.md` (names, units, pivot, normals, export).
+- ✅ Authoring rules described in `REFERENCE-3D.md` (names, units, pivot, normals, export).
 
 ## Textures from the original atlas (2026-12-12)
 
@@ -432,7 +432,7 @@ Upstream reG2 moved forward (the `reG2/` directory got new sources, ~1115 files)
 from 2026-12-08, so we synchronised it **in full** and recreated the hooks.
 
 **How**: `robocopy reG2 -> reG2-3D /E` (overwrites everything, doesn't delete files upstream doesn't have),
-then the hooks from the table in `README-3D.md` recreated by hand. Build: `port/CMakeLists.txt` = upstream
+then the hooks from the table in `REFERENCE-3D.md` recreated by hand. Build: `port/CMakeLists.txt` = upstream
 + 3 files of the 3D module in both source lists.
 
 **What arrived from upstream** (new files): `blood_effects.*` (blood, tyre marks), `gun_fx.*` (shell casings),

@@ -105,7 +105,7 @@ Fixed atlas layout, each region inset by `PLAN_UV_PAD = 0.008`:
 - The sheet is built at the size of the first car that wears the sprite; cars sharing a sprite share the sheet.
 - `REG2_3D_CARSHEET=0` — old shader plan path (`PlanUv`/`PlanRimUv`, rim/end/class textures) for an A/B;
   `REG2_3D_CARSHEETDBG=1` writes each sheet to `/tmp/carsheet_NNN_WxH.rgba` (format: "RGBA", u32 w, u32 h, then
-  w*h u32 0xAABBGGRR). That is what `tools/audit/car_sheet_dump.py` reads.
+  w*h u32 0xAABBGGRR). (Its reader, `car_sheet_dump.py`, was removed on 2026-12-27; the viewer's livery sheets come from `tools/models/carsmith/lacquer.py --sheets`.)
 - The shader's glass faces with a UV (`uGlass > 0.5`, `vUv.x >= 0`, `uPlanTex < 0.5`, `uHasTexture > 0.5`) take the
   sheet's texel instead of `uColour`.
 - `uMatKind`: 1 tyre, 2 headlamp lens, 3 tail lens, 4 trim, 5 paint (procedural flake grain ±2.75 % on paint);
@@ -126,7 +126,7 @@ The paint and detail layers of the sheet come from a standalone library:
   colour, nose/tail bands flatten livery pixels to the front/rear segment, the flat roof is the top segment.
 - Switches: `REG2_3D_CARLIVERY=0` (old single-colour sheet), `REG2_3D_CARSHARP=0` / `REG2_3D_CARSHARPAMT=<0..2.5>`
   (detail unsharp), `REG2_3D_CARSEGDBG=1` (`[carseg]` lines). `REG2_3D_CARLIVDUMP=<folder>` writes one analysis dump
-  per sprite (`LIV1` format) for `tools/audit/car_livery_fleet.py`.
+  per sprite (`LIV1` format; its fleet report script was removed on 2026-12-27).
 - Example: Medicar (sprite 29) splits into cream (top/front/rear) and red (sides); other sprites get 1–3 segments.
 
 ### Seeing the sheet offline

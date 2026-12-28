@@ -13,7 +13,7 @@
 #   tools/build-release.sh linux|windows|android|all
 #
 # Linux uses the system clang/lld, Ninja and SDL3 (the same as tools/build3d.sh). The Windows and Android
-# toolchains must already be in build/tools; see docs-3d/README-3D.md ("building a release").
+# toolchains must already be in build/tools; see docs-3d/REFERENCE-3D.md ("building a release").
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 FORK=$(dirname "$SCRIPT_DIR")

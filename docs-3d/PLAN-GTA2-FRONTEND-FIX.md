@@ -31,7 +31,7 @@ change the task queue.
 
 Checked against `port/src/settings.hpp` (`PortSettings::Id`), `port/src/menu.cpp`, `port/src/options_menu.cpp`,
 `port/compat/src/pad.cpp`, `port/compat/src/mouse.cpp`, `port/compat/src/cursor.cpp`, `port/src/twin_stick.cpp` and
-`docs-3d/README-3D.md`. Most of the plugin is a 2022–23 predecessor of what reG2 already does, usually more fully:
+`docs-3d/REFERENCE-3D.md`. Most of the plugin is a 2022–23 predecessor of what reG2 already does, usually more fully:
 
 | frontend-fix feature (source) | already in reG2 / reG2-3D |
 | --- | --- |
@@ -68,7 +68,7 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
 - **Lands in:** `port/src/twin_stick.cpp` (`PlayerPed()` / `PedControls()` gate: run `Aim()`/`DrawReticle()` with the
   new option while the twin-stick stick-move path stays off; clear the game's own turn input while the aim is live,
   as `SetAim` already does for twin stick), `port/src/settings.{hpp,cpp}` (new `Id`, GAME/CONTROLS page value and
-  help, stored `REG2_3D_*`/`port_*` registry key), `port/src/menu.cpp` (CONTROLS page), `docs-3d/README-3D.md`.
+  help, stored `REG2_3D_*`/`port_*` registry key), `port/src/menu.cpp` (CONTROLS page), `docs-3d/REFERENCE-3D.md`.
 - **Gates:** single player only while aiming (the aim is not network-synced), off in replays; acts only on foot.
 - **Effort:** S–M (1 turn). **Risk:** low–medium (input path shared by 2D, TPP, touch; verify TPP stays unchanged).
 - **Status (turn 443): not implemented** — the settings confirmation (section 6) confirmed the mouse heading exists
@@ -182,7 +182,7 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
 - **Optional later — P2.1** PS1 skin, only if the user wants the PlayStation look.
 
 Verification for each: hidden Linux run with `tools/audit/gameapi.py` (`state`, `tp`, `shot`, `env`, `quit`),
-A/B screenshots for visuals; no new `REG2_3D_*` switch without a line in `docs-3d/README-3D.md`; any change to an
+A/B screenshots for visuals; no new `REG2_3D_*` switch without a line in `docs-3d/REFERENCE-3D.md`; any change to an
 upstream file marked `reG2-3D` and checked with `python3 tools/repo/upstream_report.py --check`.
 
 ## 5. Open question for the user
@@ -216,7 +216,7 @@ OPTIONS tab, registry read back after quitting):
 | PS1 pause menu with SFX/MUSIC sliders, text speed, resume, quit confirm | pause menu tabs MAP / LOAD / BRIEF / STATS / OPTIONS / GAME; OPTIONS = GAME, GRAPHICS, DISPLAY, SOUND, CONTROLS, WEATHER pages; QUIT page with confirm | `menu.cpp`, `pause_menu_gta2.cpp` | screenshots of the pause pages in this report |
 | loading screen (picture + progress bar) | P1.3, now implemented (turn 443) | `port/src/loading.{hpp,cpp}` | runtime: see STATUS-3D turn 443 |
 | skip intro (`Set<BYTE>(0x4D145C + 2, 0)`), no demo, no credits on ESC, enter key fix, `stateTwoKeys` | the port's own input/frontend layer: intro gated by registry `do_play_movie` (`Frontend.cpp`), Bink intro skippable with A/touch (`touch_controls.cpp`) | not patches on `gta2.exe` | not applicable as a 1:1 patch |
-| console main-menu music `M.wav` | the decompiled game itself opens `m.wav` after returning from a game and falls back to `d.wav` (`sound_obj::ProcessType2_Frontend_412490`, `cSampleManager::OpenStream`) | README-3D note only | code: present in `Source/sound_obj.cpp` |
+| console main-menu music `M.wav` | the decompiled game itself opens `m.wav` after returning from a game and falls back to `d.wav` (`sound_obj::ProcessType2_Frontend_412490`, `cSampleManager::OpenStream`) | REFERENCE-3D note only | code: present in `Source/sound_obj.cpp` |
 | settings in `ufiles/settings.xml` (pugixml) | `gta2_registry.ini` text registry (per-user folder) | `port/compat/src/registry.cpp` | no XML needed |
 
 ## 7. P1.1 MOUSE AIM as its own option (turn 450) — what it is and what it touches

@@ -97,9 +97,9 @@ Samo zagęszczenie siatki nie da więc wyglądu dobrej gry VR. Potrzebna jest os
 
 ### 3.4 Dłonie
 
-- **Bazowe modele są gotowe:** `assets/vr/hand_right.glb` i `hand_left.glb`, po 26 384 trójkąty i ok. 1 MB. Mają 26 stawów
+- **Bazowe modele są gotowe:** `tools/models/vr/hand_right.glb` i `hand_left.glb` (do `assets/vr/` trafią, gdy gra zacznie je ładować), po 26 384 trójkąty i ok. 1 MB. Mają 26 stawów
   jak w OpenXR, wagi, UV i osobne materiały skóry i paznokci. Wymiary to 15 × 6,5 × 28 cm. Tworzy je
-  `tools/models/blender/build_vr_hand.py`, a źródło i licencję podaje `assets/vr/CREDITS.txt`.
+  `tools/models/blender/build_vr_hand.py`, a źródło i licencję podaje `tools/models/vr/CREDITS.txt`.
 - **Brakuje:** tekstur i mapy normalnych, póz, wariantów z §8 (etap 5), pełnego przedramienia i wczytywania w grze.
   Modeli nie sprawdzono jeszcze w goglach ani z żadnym środowiskiem OpenXR.
 - Szkielet postaci ma teraz 57 kości (3 na palec), a shader mieści 64. Dwóch dłoni po 26 stawów nie da się do niego
@@ -451,7 +451,7 @@ wiadomo, jak model wygląda w grze.
 
 ## Źródła
 
-W repo: [README-3D.md](README-3D.md), [VULKAN-3D.md](VULKAN-3D.md), [postacie](models-kb/06-peds.md),
+W repo: [REFERENCE-3D.md](REFERENCE-3D.md), [VULKAN-3D.md](VULKAN-3D.md), [postacie](models-kb/06-peds.md),
 [bronie](models-kb/07-weapons-and-pickups.md), [carsmith i kabiny](models-kb/14-carsmith.md).
 
 Zewnętrzne:

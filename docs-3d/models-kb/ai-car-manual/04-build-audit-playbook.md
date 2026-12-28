@@ -238,7 +238,7 @@ python3 tools/models/modelsheet.py --models assets/models/cars --out /tmp/sheets
    `- **Date:**`, `- **Area:**`, `- **Files:**`, `- **Verified:**` (every gate number, before → after), then
    `**Problem.**` / `**Fix.**` / `**Measured.**`; run `python3 tools/repo/status_log.py --index` (and `--rotate`
    above ~4 000 lines). Update the Open items block at the top when an item closes or opens.
-3. Docs: `docs-3d/README-3D.md` for every new `REG2_3D_*` switch or changed player-visible behaviour;
+3. Docs: `docs-3d/REFERENCE-3D.md` for every new `REG2_3D_*` switch or changed player-visible behaviour;
    `docs-3d/CARS-PLAN.md` for the car workstream's plan; this KB (`docs-3d/models-kb/`) when a contract, a threshold,
    a gate baseline or a diagnostic changes.
 4. Commit `t<N>: <what changed>` with the trailer `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`,

@@ -78,7 +78,7 @@ files.
 2. Every hook in an upstream file: a comment `// reG2-3D (docs-3d/UPSTREAM-3D.md): ...` and one line, where possible.
 3. We do not change files we do not have to (upstream formatting stays as it is — no mass reformats, because every
    such file is a future conflict on sync).
-4. After every sync: `./tools/build3d.sh` and a test in the game (README-3D.md, "Test API").
+4. After every sync: `./tools/build3d.sh` and a test in the game (REFERENCE-3D.md, "Test API").
 
 ## Ledger and upstream pull requests merged ahead of upstream (turn 652)
 
@@ -107,6 +107,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | --- | ---: | --- |
 | `Source/Camera.cpp` | 30 | `UpdateBoundaries`: in the behind-the-back view the view box is stretched over the ground the picture shows (`PortFrame3D::ViewBoundsReach`, turn 615). |
 | `Source/Char_Pool.cpp` | 7 | the limits for the pedestrians on the screen and in all are for `PortSpawnScreens()` screens. |
+| `Source/Frontend.cpp` | 48 | among the frontend hooks: at the top of `Frontend::DrawMenu`, `PortFrontend::DrawPage(this)` — MENU STYLE NEW draws the start page, PLAY, the high scores and the results itself (`port/src/menu_front.inl`, turn 1012; it replaced turn 1011's `PortFrontend::Highlight` call). |
 | `Source/Game.cpp` | 8 | `PortFrame3D::PresentTpp()` in `Game::Draw` after the world (the 3D pipeline draws the whole frame under the haze, the scores and the HUD). |
 | `port/src/net_hooks.hpp` | 12 | `PortSpawnScreens()`: how many screens' worth of traffic and pedestrians the game keeps, three for the 3D view's larger box. |
 | `Source/Hud.cpp` | 46 | `PortDebug3D::DrawOverlay()` at the end of `Hud::DrawGui` (agent panel). `PlaceInView3D`: in the 3D view an arrow is put on its target once per step (`Hud_Arrow::Service`) and again when it is drawn (`DrawArrow`), with the camera of that frame. |

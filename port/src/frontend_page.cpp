@@ -4,6 +4,9 @@
 #include "options_menu.hpp"
 // reG2-3D (turn 1011): MENU STYLE NEW's shell
 #include "menu_shell.hpp"
+// reG2-3D (turn 1012): MENU STYLE NEW's main menu pages (menu_front.inl)
+#include "menu.hpp"
+#include "gbh_graphics.hpp"
 #include "types.hpp"
 #include <math.h>
 #include <stdio.h>
@@ -177,14 +180,15 @@ bool LoadPad(Frontend* pFrontend)
     return true;
 }
 
-// reG2-3D (turn 1011): MENU STYLE NEW on this screen: the settings menu's own page (kModernMenu: the shell is the whole
-// page, the art is not drawn), or a page of a photo beside its menu (kModernSplit: the art in its own pixels in the
-// middle of the frame, the shell's backdrop beside it). The pages that are one picture stay as they are.
+// reG2-3D (turn 1011, 1012): MENU STYLE NEW on this screen: the settings menu's own page (kModernMenu) or one of the
+// main menu's pages the port draws (kModernFront: the start page, PLAY, the high scores). Either way the frontend's art
+// is not drawn: the page is black, with the screen's photo in its own pixels on the left (never stretched, never the
+// pause menu's backdrop). The screens that are one picture (results, credits, loading) stay as they are.
 enum ModernKind
 {
     kNotModern,
     kModernMenu,
-    kModernSplit
+    kModernFront
 };
 
 ModernKind Modern()
@@ -197,11 +201,202 @@ ModernKind Modern()
     {
         return kModernMenu;
     }
-    return SinglePage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))) ? kNotModern : kModernSplit;
+    return PortMenu::FrontPage(gFrontend) ? kModernFront : kNotModern;
 }
 
-// The art's edges fade into the backdrop over this much of a wide frame's sides.
-const f32 kModernEdge = 110.0f;
+// The photo is the left tile of the frontend's art, 278 of the page's 640 wide; behind the settings menu only its
+// part left of the art's logo.
+const f32 kPhotoWidth = 278.0f;
+const f32 kPhotoWidthDim = static_cast<f32>(kPadLeft);
+// Its right edge fades into the page's black over this much.
+const f32 kPhotoFade = 56.0f;
+
+// The art's Rockstar logo (the foot of the right tile, where the menu's column and footer are now), taken out of it
+// to stand small in the frame's upper right corner. Its box in the tile's own pixels (362 wide). The
+// DMA logo is part of the photos and stays where the art has it.
+const s32 kRockstarLeft = 280;
+const s32 kRockstarTop = 402;
+const s32 kRockstarW = 66;
+const s32 kRockstarH = 64;
+const s32 kLogosSlot = 17;
+// On the page: this high, its top here, its right end on the frame's margin.
+const f32 kLogosHeight = 30.0f;
+const f32 kLogosTop = 9.0f;
+
+// The DMA logo is in the foot of the photos; the results pages have no photo and get it from their own picture
+// (LevelComplete.tga, the same in PlayerDead.tga), small, in the footer's left end.
+const s32 kDmaPicture = 17;
+const s32 kDmaLeft = 17;
+const s32 kDmaTop = 410;
+const s32 kDmaW = 48;
+const s32 kDmaH = 56;
+const s32 kDmaSlot = 18;
+const f32 kDmaTopOnPage = 443.0f;
+
+std::vector<u32> sLogos;
+std::vector<u32> sDma;
+bool sLogosTried;
+
+// A box of one of the art's pictures (16-bit type-2 TGA, as ReadPadColumns) as opaque RGBA rows.
+bool ReadBox(const char* pName, s32 left, s32 top, s32 width, s32 height, std::vector<u32>* pOut)
+{
+    FILE* pFile = fopen(pName, "rb");
+    u8 header[18];
+    if (!pFile || fread(header, 1, sizeof(header), pFile) != sizeof(header) || header[2] != 2 || header[16] != 16)
+    {
+        if (pFile)
+        {
+            fclose(pFile);
+        }
+        return false;
+    }
+    const s32 w = header[12] | header[13] << 8;
+    const s32 h = header[14] | header[15] << 8;
+    const long pixels = 18 + header[0];
+    const bool topDown = (header[17] & 0x20) != 0;
+    bool ok = left >= 0 && top >= 0 && left + width <= w && top + height <= h;
+    std::vector<u16> row(static_cast<size_t>(w > 0 ? w : 1));
+    pOut->assign(static_cast<size_t>(width) * height, 0);
+    for (s32 y = 0; y < height && ok; y++)
+    {
+        const s32 srcRow = topDown ? top + y : h - 1 - (top + y);
+        ok = fseek(pFile, pixels + static_cast<long>(static_cast<size_t>(srcRow) * w * 2), SEEK_SET) == 0 &&
+             fread(row.data(), 2, static_cast<size_t>(w), pFile) == static_cast<size_t>(w);
+        for (s32 x = 0; x < width && ok; x++)
+        {
+            const u16 p = row[left + x];
+            const u32 r = ((p >> 10) & 31) * 255 / 31;
+            const u32 g = ((p >> 5) & 31) * 255 / 31;
+            const u32 b = (p & 31) * 255 / 31;
+            (*pOut)[static_cast<size_t>(y) * width + x] = r | (g << 8) | (b << 16) | 0xFF000000u;
+        }
+    }
+    fclose(pFile);
+    return ok;
+}
+
+// The Rockstar logo's pixels, from the start page's right tile (1.tga).
+bool LoadLogos()
+{
+    if (!sLogosTried)
+    {
+        sLogosTried = true;
+        if (!ReadBox(tgaArray[0].mTgaName, kRockstarLeft, kRockstarTop, kRockstarW, kRockstarH, &sLogos))
+        {
+            sLogos.clear();
+        }
+        if (!ReadBox(tgaArray[kDmaPicture].mTgaName, kDmaLeft, kDmaTop, kDmaW, kDmaH, &sDma))
+        {
+            sDma.clear();
+        }
+    }
+    return !sLogos.empty();
+}
+
+// A picture of a slot between two corners of the page.
+void Picture(s32 slot, s32 width, s32 height, const u32* pPixels, u32 version, f32 x0, f32 y0, f32 x1, f32 y1)
+{
+    const f32 xyuv[24] = {x0, y0, 0, 0, x1, y0, 1, 0, x1, y1, 1, 1, x0, y0, 0, 0, x1, y1, 1, 1, x0, y1, 0, 1};
+    const u32 white = 0xFFFFFFFFu;
+    const u32 colours[6] = {white, white, white, white, white, white};
+    port_DrawPictureVersioned(slot, width, height, pPixels, version, xyuv, colours, 6, false);
+}
+
+// The Rockstar logo in the frame's upper right corner.
+void RockstarLogo(f32 right)
+{
+    if (LoadLogos())
+    {
+        const f32 w = kLogosHeight * static_cast<f32>(kRockstarW) / static_cast<f32>(kRockstarH);
+        const f32 x1 = right - PortMenuShell::kMargin;
+        Picture(kLogosSlot, kRockstarW, kRockstarH, sLogos.data(), 1, x1 - w, kLogosTop, x1, kLogosTop + kLogosHeight);
+    }
+}
+
+// One of the art's pictures, or a part of it, in its own pixels at a place of the page.
+void Blit(u8 index, s32 srcLeft, s32 srcTop, s32 srcRight, s32 srcBottom, f32 x, f32 y)
+{
+    const s32 dstX = static_cast<s32>(floorf(x + 0.5f));
+    const s32 dstY = static_cast<s32>(floorf(y + 0.5f));
+    if (pgbh_BlitImage(tgaArray[index].mImg, srcLeft, srcTop, srcRight, srcBottom, dstX, dstY) == -10)
+    {
+        gFrontend->Load_tga(index);
+        pgbh_BlitImage(tgaArray[index].mImg, srcLeft, srcTop, srcRight, srcBottom, dstX, dstY);
+    }
+}
+
+// MENU STYLE NEW's background, over the whole frame (a wide screen has no bars beside the page): black, the screen's
+// photo in its own pixels at the frame's left edge with its right edge faded (the DMA logo is in its foot), the art's
+// logo where the art has it (across the photo's edge: the photo's tile carries half of it) and the art's Rockstar
+// logo, small, in the upper right corner. The main menu's pages other than the start page have the shell's header over
+// the photo's top (the art's red bar is there). Behind the settings menu (dim true) there is only the start page's
+// OPTIONS photo, darkened, up to where the logo would start.
+void ModernBackground(bool dim, f32 sideX, f32 designW, f32 designH)
+{
+    const f32 left = -sideX;
+    const f32 right = designW + sideX;
+    PortMenuShell::SetFrame(1.0f, 0.0f, 0.0f, left, 0.0f, right, designH, true);
+    // The frontend's draws (text, figures) outside the 640 of the design are dropped (gbh_SetWindow, set for every
+    // frame by MakeScreenTableAndSetWindow): the page is the whole frame.
+    pgbh_SetWindow(left, 0.0f, right - 1.0f, designH - 1.0f);
+    PortMenuShell::Fill(left, 0.0f, right, designH, 0x000000);
+    f32 badge[4];
+    if (!dim && PortMenu::FrontResultsBadge(gFrontend, badge))
+    {
+        // A page of results: no photo. The art's badge (the logo, or R.I.P.) heads the left column, the DMA logo is in
+        // the footer's left end.
+        if (LoadPad(gFrontend))
+        {
+            Picture(kSlot, kPadW, kPadH, sPixels.data(), sVersion, badge[0], badge[1], badge[2], badge[3]);
+        }
+        RockstarLogo(right);
+        if (!sDma.empty())
+        {
+            const f32 x0 = PortMenuShell::Left();
+            Picture(kDmaSlot, kDmaW, kDmaH, sDma.data(), 1, x0, kDmaTopOnPage, x0 + kLogosHeight * static_cast<f32>(kDmaW) / static_cast<f32>(kDmaH),
+                    kDmaTopOnPage + kLogosHeight);
+        }
+        return;
+    }
+    u8 index = 0;
+    u8 index2 = 0;
+    const s32 screen = static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen));
+    if (dim)
+    {
+        index = 1; // 1_Options.tga
+    }
+    else if (screen == HiScoresDisplay_12)
+    {
+        index = 8;  // 2_League.tga: the photo of VIEW HIGH SCORES (the tables' own page is one picture)
+        index2 = 4; // 2.tga
+    }
+    else
+    {
+        gFrontend->GetTgaIdxsForMenuScreen(static_cast<u8>(screen), &index, &index2);
+    }
+    const f32 width = dim ? kPhotoWidthDim : kPhotoWidth;
+    Blit(index, 0, 0, static_cast<s32>(width), static_cast<s32>(designH), left, 0.0f);
+    if (dim)
+    {
+        PortMenuShell::Fill(left, 0.0f, left + width, designH, 0x000000, 0.72f);
+    }
+    PortMenuShell::Fade(left + width - kPhotoFade, 0.0f, left + width, designH, 0x000000, 0.0f, 1.0f, false);
+    if (dim)
+    {
+        return;
+    }
+    if (gFrontend->mCurrentPageIdx != MENUPAGE_START_MENU)
+    {
+        PortMenuShell::Fill(left, 0.0f, right, PortMenuShell::kHeaderRuleY, 0x000000);
+    }
+    if (LoadPad(gFrontend))
+    {
+        Picture(kSlot, kPadW, kPadH, sPixels.data(), sVersion, left + static_cast<f32>(kPadLeft), static_cast<f32>(kPadTop),
+                left + static_cast<f32>(kPadRight), static_cast<f32>(kPadBottom));
+    }
+    RockstarLogo(right);
+    (void)index2;
+}
 
 // A solid rectangle of the design's coordinates.
 void Rect(f32 left, f32 top, f32 right, f32 bottom, u32 colour)
@@ -225,14 +420,14 @@ void BeforeBackground()
     {
         return;
     }
-    // reG2-3D (turn 1011): MENU STYLE NEW: the shell's backdrop over the whole frame; the art of a page with a photo
-    // goes over its middle in its own pixels (never stretched), black fading out beside it (Page).
-    if (Modern() != kNotModern)
+    // reG2-3D (turn 1011, 1012): MENU STYLE NEW: the page's own background in the design's pixels (never the pause
+    // menu's backdrop): black and the screen's photo.
+    const ModernKind modern = Modern();
+    if (modern != kNotModern)
     {
         port_FrontendStretch(false);
-        const f32 sideX = static_cast<f32>(screenW - designW) * 0.5f;
-        PortMenuShell::SetFrame(1.0f, 0.0f, 0.0f, -sideX, 0.0f, static_cast<f32>(designW) + sideX, static_cast<f32>(designH));
-        PortMenuShell::Backdrop();
+        ModernBackground(modern == kModernMenu, static_cast<f32>(screenW - designW) * 0.5f, static_cast<f32>(designW),
+                         static_cast<f32>(designH));
         return;
     }
     if (!SinglePage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))))
@@ -251,15 +446,18 @@ void BeforeBackground()
 
 bool SkipsBackground()
 {
-    return Modern() == kModernMenu;
+    return Modern() != kNotModern;
 }
 
-void Highlight(f32 left, f32 top, f32 right, f32 bottom)
+bool DrawPage(Frontend* pFrontend)
 {
-    if (Modern() == kModernSplit)
+    if (!PortMenu::DrawFrontPage(pFrontend))
     {
-        PortMenuShell::SelectedRow(left, top, right, bottom, true);
+        return false;
     }
+    // What Frontend::DrawMenu ends with: the port's own drawing over the page.
+    PortOptionsMenu::Draw(pFrontend);
+    return true;
 }
 
 void Page()
@@ -270,26 +468,13 @@ void Page()
     int screenH = 0;
     port_FrameSize(&designW, &designH);
     port_FrameScreenSize(&screenW, &screenH);
-    // reG2-3D (turn 1011): MENU STYLE NEW: the settings menu's page is the shell's alone; a page with a photo has its
-    // art in its own pixels, the black of its edges fading into the backdrop on a wide frame, and the one title bar.
-    const ModernKind modern = designW > 0 && designH > 0 ? Modern() : kNotModern;
-    if (modern == kModernMenu)
+    // reG2-3D (turn 1011, 1012): MENU STYLE NEW's pages are the shell's alone, in the design's pixels.
+    if (designW > 0 && designH > 0 && Modern() != kNotModern)
     {
         port_FrontendStretch(false);
         return;
     }
-    if (modern == kModernSplit)
-    {
-        const f32 sideX = static_cast<f32>(screenW - designW) * 0.5f;
-        if (sideX > 0.5f)
-        {
-            const f32 edge = sideX < kModernEdge ? sideX : kModernEdge;
-            PortMenuShell::Fade(static_cast<f32>(designW), 0.0f, static_cast<f32>(designW) + edge, static_cast<f32>(designH), 0x000000, 1.0f,
-                                0.0f, false);
-            PortMenuShell::Fade(-edge, 0.0f, 0.0f, static_cast<f32>(designH), 0x000000, 0.0f, 1.0f, false);
-        }
-    }
-    else if (designW > 0 && designH > 0 && gFrontend != nullptr &&
+    if (designW > 0 && designH > 0 && gFrontend != nullptr &&
         SinglePage(static_cast<s32>(static_cast<u8>(gFrontend->mMenuScreen))))
     {
         // The whole page is the art, drawn in its own pixels: only the settings pages' logo pad is blacked (the art's
@@ -365,8 +550,9 @@ void Page()
 {
 }
 
-void Highlight(f32, f32, f32, f32)
+bool DrawPage(Frontend*)
 {
+    return false;
 }
 } // namespace PortFrontend
 #endif

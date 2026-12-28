@@ -207,7 +207,7 @@ def main(argv=None):
     add("  An open door closes by itself after `mStayOpenTimer` = **50 ticks** (`Open()` while open re-arms it to 50).")
     add("  Opening takes 14 ticks for the full 4-frame sweep, closing 6 ticks.")
     add("* **Sprite coordinates (raw, as in the dump).** Row 0 is the car's **REAR** and the bottom row its **FRONT**")
-    add("  (the art's front is at the bottom — docs-3d/README-3D.md \"Car sprite orientation\"); column 0 is the left")
+    add("  (the art's front is at the bottom — docs-3d/REFERENCE-3D.md \"Car sprite orientation\"); column 0 is the left")
     add("  edge. `alpha = 0` is transparent; the closed silhouette rows are `y0..y1`.")
     add("* **Units.** 64 pixels = one cell = 1.0 model unit. The model's length runs along z with the **front at -z**;")
     add("  `z0` is the doorway's front edge, `z1` its rear edge, `hinge_z` the hinge row (same formula as turn 145: the")

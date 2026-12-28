@@ -18,6 +18,7 @@ f32 sScale = 1.0f;
 f32 sLeft;
 f32 sTop;
 f32 sFrame[4] = {0.0f, 0.0f, 640.0f, 480.0f};
+bool sWide;
 
 #if defined(GTA2_PORT_SDL)
 // port_DrawPicture's colour: the bytes r, g, b, a.
@@ -54,8 +55,9 @@ bool Active()
     return PortSettings::MenuStyleNew();
 }
 
-void SetFrame(f32 scale, f32 left, f32 top, f32 frameLeft, f32 frameTop, f32 frameRight, f32 frameBottom)
+void SetFrame(f32 scale, f32 left, f32 top, f32 frameLeft, f32 frameTop, f32 frameRight, f32 frameBottom, bool wide)
 {
+    sWide = wide;
     sScale = scale;
     sLeft = left;
     sTop = top;
@@ -73,6 +75,16 @@ f32 FrameLeft()
 f32 FrameRight()
 {
     return sFrame[2];
+}
+
+f32 Left()
+{
+    return sWide ? fminf(kMargin, fmaxf(sFrame[0] + kMargin, 320.0f - kWideHalf)) : kMargin;
+}
+
+f32 Right()
+{
+    return sWide ? fmaxf(kRight, fminf(sFrame[2] - kMargin, 320.0f + kWideHalf)) : kRight;
 }
 
 #if defined(GTA2_PORT_SDL)
@@ -106,6 +118,17 @@ void Backdrop()
     }
 }
 
+void Arrow(f32 centreX, f32 centreY, f32 size, bool left, u32 rgb)
+{
+    const f32 half = size * 0.5f * sScale;
+    const f32 x = sLeft + centreX * sScale, y = sTop + centreY * sScale;
+    const f32 tip = left ? x - half : x + half, base = left ? x + half : x - half;
+    const f32 xyuv[12] = {tip, y, 0, 0, base, y - half, 0, 0, base, y + half, 0, 0};
+    const u32 colour = Rgba(rgb, 1.0f);
+    const u32 colours[3] = {colour, colour, colour};
+    port_DrawPicture(-1, 0, 0, NULL, xyuv, colours, 3, false);
+}
+
 void Logo(f32 centreX, f32 centreY, f32 width)
 {
     const u32* pPixels;
@@ -127,21 +150,21 @@ void Header(bool logo, bool band)
     }
     if (logo)
     {
-        Logo(kRight - kLogoWidth * 0.5f, kLogoMiddleY, kLogoWidth);
+        Logo(Right() - kLogoWidth * 0.5f, kLogoMiddleY, kLogoWidth);
     }
     // The rule: dark red across the content, bright over its first stretch (under the title).
-    Fill(kMargin, kHeaderRuleY, kRight, kHeaderRuleY + 1.5f, kDarkRed);
-    Fill(kMargin, kHeaderRuleY, kMargin + 120.0f, kHeaderRuleY + 1.5f, kRed);
+    Fill(Left(), kHeaderRuleY, Right(), kHeaderRuleY + 1.5f, kDarkRed);
+    Fill(Left(), kHeaderRuleY, Left() + 120.0f, kHeaderRuleY + 1.5f, kRed);
 }
 
 void TabsRule()
 {
-    Fill(kMargin, kTabsRuleY, kRight, kTabsRuleY + 1.0f, kLine, 0.14f);
+    Fill(Left(), kTabsRuleY, Right(), kTabsRuleY + 1.0f, kLine, 0.14f);
 }
 
 void FooterRule()
 {
-    Fill(kMargin, kFooterRuleY, kRight, kFooterRuleY + 1.0f, kLine, 0.14f);
+    Fill(Left(), kFooterRuleY, Right(), kFooterRuleY + 1.0f, kLine, 0.14f);
 }
 
 void Panel(f32 left, f32 top, f32 right, f32 bottom)
@@ -176,6 +199,10 @@ void Fade(f32, f32, f32, f32, u32, f32, f32, bool)
 }
 
 void Backdrop()
+{
+}
+
+void Arrow(f32, f32, f32, bool, u32)
 {
 }
 

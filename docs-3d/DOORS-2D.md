@@ -73,7 +73,7 @@ Swing doors by hinge end: **136 front-hinged**, **2 rear-hinged** (car 86 door 2
   An open door closes by itself after `mStayOpenTimer` = **50 ticks** (`Open()` while open re-arms it to 50).
   Opening takes 14 ticks for the full 4-frame sweep, closing 6 ticks.
 * **Sprite coordinates (raw, as in the dump).** Row 0 is the car's **REAR** and the bottom row its **FRONT**
-  (the art's front is at the bottom — docs-3d/README-3D.md "Car sprite orientation"); column 0 is the left
+  (the art's front is at the bottom — docs-3d/REFERENCE-3D.md "Car sprite orientation"); column 0 is the left
   edge. `alpha = 0` is transparent; the closed silhouette rows are `y0..y1`.
 * **Units.** 64 pixels = one cell = 1.0 model unit. The model's length runs along z with the **front at -z**;
   `z0` is the doorway's front edge, `z1` its rear edge, `hinge_z` the hinge row (same formula as turn 145: the

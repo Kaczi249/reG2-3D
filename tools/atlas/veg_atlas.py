@@ -10,7 +10,8 @@ radial branch crown, tile 220 the drooping conifer). Their art is dark olive —
 (57, 66, 33), shadow (33, 41, 16), deepest (18, 24, 10) and brown twigs — so the atlas uses those colours instead of
 the saturated green the first procedural sheet had.
 
-    python3 tools/atlas/veg_atlas.py                      # writes assets/atlases/veg.rgba + veg.png
+    python3 tools/atlas/veg_atlas.py                      # writes assets/atlases/veg.rgba
+    python3 tools/atlas/veg_atlas.py --preview veg.png    # and the same sheet as a PNG to look at
 
 Tiles: 0/1 broadleaf clusters (two densities), 2 conifer spray (twig with needles, base at the tile's bottom), 3 palm
 frond (rachis with paired leaflets, base at the bottom, tip at the top — the palm strip maps it across the tile).
@@ -184,7 +185,8 @@ def palm_tile(seed, size):
 def main():
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", default=os.path.join(root, "assets", "atlases"), help="folder for veg.rgba/veg.png")
+    parser.add_argument("--out", default=os.path.join(root, "assets", "atlases"), help="folder for veg.rgba")
+    parser.add_argument("--preview", help="also write the sheet as a PNG to this file (assets/ holds only what the game loads)")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
@@ -199,7 +201,8 @@ def main():
     for t, art in enumerate(tiles):
         page.paste(art, ((t % TILES) * tile, (t // TILES) * tile))
     page = bleed(page)
-    page.save(os.path.join(args.out, "veg.png"))
+    if args.preview:
+        page.save(args.preview)
     with open(os.path.join(args.out, "veg.rgba"), "wb") as handle:
         handle.write(b"RGBA")
         handle.write(struct.pack("<II", SIZE, SIZE))

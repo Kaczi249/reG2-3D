@@ -1,6 +1,6 @@
 """The hands: a realistic hand mesh, its joints, its skin weights and its poses.
 
-The mesh is `hand_base.npz` — the realistic hand of Blender Studio's Human Base Meshes 1.4.1 (CC0, see assets/vr/CREDITS.txt), a
+The mesh is `hand_base.npz` — the realistic hand of Blender Studio's Human Base Meshes 1.4.1 (CC0, see tools/models/vr/CREDITS.txt), a
 right hand, open, in metres: the wrist at the origin, the fingers down -z, the palm towards +y, the thumb towards +x.
 Both users read it from here: build_ped.py puts it on the pedestrians, build_vr_hand.py makes the hands of the VR
 version, so the two always agree on where a knuckle is.

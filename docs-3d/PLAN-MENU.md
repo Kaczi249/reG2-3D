@@ -1,38 +1,37 @@
 # Plan: MENU STYLE NEW (the menus' new layout)
 
-State after turn 1011 and what is left. The code: `port/src/menu_shell.cpp/.hpp` (the shell), `port/src/menu_modern.inl`
-(the pages), the branches in `menu.cpp`, `pause_menu.cpp`, `frontend_page.cpp`, `options_menu.cpp`, `Source/Frontend.cpp`.
-CLASSIC (OPTIONS > DISPLAY > MENU STYLE) is the menus of before turn 1011 and must stay as it is.
+State after turn 1012 and what is left. The code: `port/src/menu_shell.cpp` / `menu_shell.hpp` (the shell),
+`port/src/menu_modern.inl` (the options and pause pages), `port/src/menu_front.inl` (the main menu's pages and the
+results), the branches in `menu.cpp`, `pause_menu.cpp`, `frontend_page.cpp`, `options_menu.cpp`, and one hook in
+`Source/Frontend.cpp` (`Frontend::DrawMenu`). CLASSIC (OPTIONS > DISPLAY > MENU STYLE) is the menus of before turn
+1011 and must stay as it is.
 
-## Done in turn 1011
+## Done
 
-- The pause menu: one row of tabs, the map under it, lists and questions in a centred panel.
-- The options (pause menu and main menu): the categories' column beside the category's settings.
-- The saves page, the footer's hints, mouse and pad on the new pages.
+- **Turn 1011:** the pause menu (one row of tabs, the map under it, lists and questions in a centred panel); the
+  options in the pause menu and the main menu (the categories' column beside the category's settings); the saves page,
+  the footer's hints, mouse and pad on those pages.
+- **Turn 1012** (the user's review of turn 1011 answered):
+  - The main menu's pages are drawn by the port in the shell: the start page, PLAY (with name entry) and VIEW HIGH
+    SCORES. The screen's photo stands in its own pixels at the frame's left edge (the DMA logo is part of it), the
+    art's GTA2 logo where the art has it, the options in a column right of the photo, the art's Rockstar logo small in
+    the upper right corner. The pause menu's backdrop is gone from the frontend.
+  - Widescreen: the page is the whole frame — no black bars beside it — at 4:3, 16:9 and 21:9; the options pages use
+    the width too (up to 880 units).
+  - One rule for the selection bar: its height is the row's, the text is centred in it by the font's line, its ends
+    are the same on every row of a list. The value arrows are drawn triangles (the sprites had a black box).
+  - PLAY keeps VIEW HIGH SCORES as a row only; the room under the rows is free on purpose (see below).
+  - The results of a game that ended (player dead, player quit, area complete, bonus stage) are a page of the same
+    style: the art's badge (GTA2 or R.I.P.) and the options on the left, the statistics (LAST / BEST) and the area's
+    score table on the right.
 
-## The user's review of turn 1011 (2026-12-28): the main menu is wrong
+## To do
 
-1. **The main menu was not redesigned.** The start page, PLAY and the score tables are still the original pages: the
-   original art in the middle, the original text at the original places and size, the old red title bar. Turn 1011
-   only stopped stretching the art and put a bar behind the selected option. The task was a new design, as the pause
-   menu got.
-2. **The pause menu's backdrop must not be in the main menu.** `PortFrontend::BeforeBackground` draws
-   `PortMenuShell::Backdrop()` (the pause module's backdrop picture) beside the art and behind the settings page in
-   the frontend. Take it out of the frontend: the main menu needs a background of its own, in the main menu's style
-   (its photo art, black), not the in-game pause picture.
-3. **The selection bars do not fit the text.** `PortFrontend::Highlight` (called from `Frontend::DrawMenu`) guesses
-   the bar from the option's x, y and its width in the selected font plus fixed margins (-12, -2, +12, +14): it sits
-   off the text's line and its length differs from row to row. The same has to be checked on the new pages
-   (`PortMenuShell::SelectedRow` against the rows' text in `ModernDraw`: the text's vertical place in the bar, the
-   bar's ends against the value arrows and sliders).
-
-## To do next (not started)
-
-- Design the main menu's pages from scratch in the new style, keeping the GTA2 look: start (PLAY / OPTIONS / QUIT),
-  PLAY (player, load, high scores, area, bonus stage), the score tables, name entry. Decide with the user first: where
-  the photo goes, the logo's size and place, the size of the options' text, what replaces the red title bar.
-- A background for the frontend that is not the pause menu's backdrop (point 2), also behind the frontend's options.
-- Selection: one rule for every menu — the bar's height from the font's line, the text centred in it, the same
-  left and right ends on all rows of a list (point 3).
-- Then look again at everything listed as not checked in `STATUS-3D.md`, turn 1011 (touch, the network game's pages,
-  4:3 and ultrawide, key capture, long save lists, Polish texts).
+- **Custom levels:** a row on PLAY, in the room kept free under the rows (the user's wish, 2026-12-28; not started,
+  not designed).
+- The full-page screens still drawn by the original: credits, game complete / nice try, the multiplayer results, the
+  loading picture.
+- Not checked yet: the results pages other than "player quit" (dead, area complete with its five options, the bonus
+  stage with its rating text) — they share the code but were not reached in a test; touch; the network game's pages;
+  key capture on KEYBINDINGS; long save lists; texts of other languages on the new pages; Vulkan; Windows and Android.
+- The pause menu's list panels (GAME, the quit question) have tight rows; look at their line step.

@@ -1,4 +1,4 @@
-// reG2-3D plugin API (the loader: port/src/plugins.cpp; docs-3d/README-3D.md, "Plugins").
+// reG2-3D plugin API (the loader: port/src/plugins.cpp; docs-3d/REFERENCE-3D.md, "Plugins").
 //
 // A plugin is a shared library put in `plugins/` or `scripts/` next to the game binary or in the game folder
 // (reG2-3D's own folders; an ASI plugin built for the original gta2.exe cannot run here, its code points at the

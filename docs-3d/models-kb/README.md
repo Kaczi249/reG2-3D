@@ -10,7 +10,7 @@ Built from three sources:
    (`models3d_draw.*`, `frame3d.cpp`, `ped_looks.hpp`, `car_livery.*`, the model shaders);
 2. **the work log** — [STATUS-3D.md](../STATUS-3D.md) (open items + the newest turns), [status/INDEX.md](../status/INDEX.md)
    (every turn), [CARS-PLAN.md](../CARS-PLAN.md) (the car plan + the full car entries from t831),
-   [README-3D.md](../README-3D.md), [CARS-3D.md](../CARS-3D.md) (car anatomy), [DOORS-2D.md](../DOORS-2D.md);
+   [REFERENCE-3D.md](../REFERENCE-3D.md), [CARS-3D.md](../CARS-3D.md) (car anatomy), [DOORS-2D.md](../DOORS-2D.md);
 3. **ten external review PDFs** (Gemini sessions) in `/mnt/Storage/Downloads/model-docs/1.pdf … 10.pdf`, plus the
    **two audits pasted into the session in turn 983** (the "full architectural & geometric audit" D1-1.1…6 and the
    "10 systemic measurement rules" S1–S10) — all distilled in [11-external-reviews.md](11-external-reviews.md). They

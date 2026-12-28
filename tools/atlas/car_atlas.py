@@ -1097,7 +1097,7 @@ def build_damage_atlas(art, cars, out_png, scale):
                    "bity 0..4 naraz (maska 0x1F, w kolejności rosnącej — jak w ApplyDamageDeltas).")
     footer = [
         "Bit 4 (szyba) nie ma artu w %d autach (%s) — komórka powtarza bazę z dopiskiem „brak artu”; gra wtedy nic "
-        "nie zmienia. Te same bity Models3D wgłębia w modelu 3D (uDent) i łamie szybę (uCrack) — README-3D, „Car "
+        "nie zmienia. Te same bity Models3D wgłębia w modelu 3D (uDent) i łamie szybę (uCrack) — REFERENCE-3D, „Car "
         "damage and wreck on the model”." % (len(no_windshield), ", ".join("#%d" % m for m in no_windshield)),
         "Auta bez artu uszkodzeń (%d, brak wiersza): %s — 10 wraków (sprite to już wrak) i Tank." % (
             len(no_damage), ", ".join("#%d" % c["model"] for c in no_damage)),
@@ -1178,13 +1178,13 @@ def write_damage_description(md_path, art, cars):
     add("")
     add("- **Orientacja sprite'a**: przód auta jest na dole obrazu (dolne wiersze), więc górne wiersze to tył; lewa "
         "połowa obrazu to prawa strona auta. Dlatego `TopLeftDamage_0` to tył-prawy, a `BottomRightDamage_2` to "
-        "przód-lewy (README-3D, „Car damage and wreck on the model”).")
+        "przód-lewy (REFERENCE-3D, „Car damage and wreck on the model”).")
     add("- **Kumulatywne**: `Car::DamageArea` tylko ustawia bity (i gasi światła/roof lighty wg `HasPopupHeadlights()`); "
         "`Car::RepairDamage` / warsztat (`ResprayOrChangePlates`) czyści wszystkie pięć. Wartości: `TryDamageArea` "
         "mapuje strefę kolizji 0..3 na `DamageArea(3..0)`, `IsAreaDamaged` czyta bit strefy.")
     add("- **Paleta**: delty nadpisują **indeksy** pikseli, a dopiero paleta nadaje kolor — dlatego uszkodzenia są te "
         "same w każdym lakierze (`p2_r0` i `r0..r36`).")
-    add("- **3D**: te same bity wgłębiają narożnik modelu (`uDent`), a bit 4 łamie szybę (`uCrack`) — README-3D, "
+    add("- **3D**: te same bity wgłębiają narożnik modelu (`uDent`), a bit 4 łamie szybę (`uCrack`) — REFERENCE-3D, "
         "„Car damage and wreck on the model” (turn 249).")
     add("")
     add("## %d modeli z artem uszkodzeń" % len(rows))

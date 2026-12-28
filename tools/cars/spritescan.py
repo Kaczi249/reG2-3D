@@ -2391,7 +2391,7 @@ def measure_door_detail(base, frames, table_side):
     the same sprite; the game's `open_<model>_d<door>_f<frame>`, the closed body with one delta bit applied).
 
     Raw sprite pixels throughout: row 0 is the car's REAR, the bottom row its FRONT (the art's front is at the
-    bottom, docs-3d/README-3D.md "Car sprite orientation"), column 0 the left edge. A pixel is "changed" when the
+    bottom, docs-3d/REFERENCE-3D.md "Car sprite orientation"), column 0 the left edge. A pixel is "changed" when the
     frame differs from the closed body by more than 30 in RGB sum; changed pixels inside the closed silhouette are
     the opening (its row span gives the doorway), changed pixels outside it are the leaf/panel.
 

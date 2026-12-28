@@ -272,12 +272,17 @@ void OriginalPageMouse(Frontend* pFrontend)
         return;
     }
 #if defined(GTA2_UPDATE_CHECK)
-    if (left && pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && NewerRelease() && Inside(x, y, 300.0f, 450.0f, 640.0f, 480.0f))
+    if (left && pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && NewerRelease() && Inside(x, y, 300.0f, 440.0f, 640.0f, 480.0f))
     {
         port_OpenURL("https://github.com/reG2-project/reG2/releases/latest");
         return;
     }
 #endif
+    // reG2-3D (turn 1012): MENU STYLE NEW's main menu pages take the pointer on their own rows (menu_front.inl)
+    if (PortMenu::FrontPageMouse(pFrontend, x, y, moved, left != 0, wheel))
+    {
+        return;
+    }
     MenuPage* pPage = &pFrontend->mMenuPagesArray[pFrontend->mCurrentPageIdx];
     for (s32 i = 0; i < pPage->mNumberOfElements && left; i++)
     {
@@ -626,6 +631,11 @@ void VersionText(wchar_t* pOut)
 
 void DrawUpdate(wchar_t* pVersion, s16 font)
 {
+    DrawUpdateAt(pVersion, font, 300, 460);
+}
+
+void DrawUpdateAt(wchar_t* pVersion, s16 font, s32 x, s32 y)
+{
 #if defined(GTA2_UPDATE_CHECK)
     if (const s32 newer = NewerRelease())
     {
@@ -634,7 +644,7 @@ void DrawUpdate(wchar_t* pVersion, s16 font)
         wchar_t wide[32];
         Widen(text, wide);
         // Remap 10 gives this font the red of the selected menu option.
-        DrawString(wide, 300 + Frontend::GetMaxTextWidth(pVersion, font), 460, font, 1, palette_types_enum::font_remaps_8, 10, 0, 0);
+        DrawString(wide, x + Frontend::GetMaxTextWidth(pVersion, font), y, font, 1, palette_types_enum::font_remaps_8, 10, 0, 0);
     }
 #endif
 }

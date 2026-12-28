@@ -10,7 +10,7 @@ features into reG2-3D (see [docs-3d/PLAN-GTA2-RECOMPILED.md](../../PLAN-GTA2-REC
 
 The documents describe that project's own binary layout and its `GBH` graphics backend API. Addresses such as
 `0x4...` and `g..._5...` refer to the **freeware GTA2 executable** the recompilation targets, not to ours; our
-matching symbols and hooks are listed in [docs-3d/README-3D.md](../../README-3D.md) and
+matching symbols and hooks are listed in [docs-3d/REFERENCE-3D.md](../../REFERENCE-3D.md) and
 [docs-3d/STATUS-3D.md](../../STATUS-3D.md).
 
 | File | What is in it |

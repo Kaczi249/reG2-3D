@@ -171,7 +171,7 @@ python3 tools/models/modelviewer.py --livery /tmp/reg2-livery   # L / Livery tog
 
 Searchable list, orbit/zoom/pan, a grid of every model in a group, wireframe, paint colours, an NPC height marker
 (a ped scaled to ~0.36), the car sprite's plan outline, live rescan. The livery folder comes from
-`tools/audit/car_sheet_dump.py` (see [09](09-textures-materials-livery.md) §3).
+`tools/models/carsmith/lacquer.py --sheets <folder>` (see [09](09-textures-materials-livery.md) §3).
 
 ### `pedpose.py` — posed ped strips
 
@@ -258,7 +258,7 @@ object number; `REG2_3D_TESTMODEL=83` shows `obj_0.glb`) 1.6 cells in front of t
 `REG2_3D_SPRITEBANDS=1`, `REG2_3D_PEDSYNC=1`, `REG2_3D_STATICDBG`, `REG2_3D_PHONEDBG`, `REG2_3D_HEADLAMPDBG=1`,
 `REG2_3D_BEAMSHADOW=0`, `REG2_3D_MESHDBG`, `REG2_3D_LIGHTDBG`/`[lampdbg]` (lights), `REG2_3D_MEM=1`.
 Build-time switches: `REG2_BUILD_STATS=1` (per-stage timings), `REG2_BUILD_SKIP=…` (drops a detail builder: `lamps, deck, badges, flank, measured, roof, split, rocker, archlips, handles, markers, mirrors, plate, grille, exhaust, wipers, seams, mudflaps, aerial, spear`), `REG2_SKIP_WHEELCHECK=1` (bypass `check_wheels`, do not commit a model that needed it), `REG2_3D_WHEELDBG=1` (prints the body points inside a tyre).
-The complete list with descriptions is in [README-3D.md](../README-3D.md) (the switch tables).
+The complete list with descriptions is in [REFERENCE-3D.md](../REFERENCE-3D.md) (the switch tables).
 
 ## 8. Recipes
 
@@ -314,5 +314,5 @@ unused material slots, the SUPPORT gap.
 | `carcheck` flags `plan` | the model's half width at the 25 stations against the sprite's: the outline changed (dense profile? `straight_side`? `fit_sprite_bounds`?) |
 | `carcheck` flags `door` / `door off band` | the door panel is away from the measured doorway or the doorway is outside the cabin band (`door_art`, `shared_cabin_bands`) |
 | a sprite does not load in the tools | the authoring atlas pages are missing — dump them (`REG2_3D_DUMPATLAS` → `build_atlases.py`) |
-| Windows path / toolchain | see [README-3D.md](../README-3D.md) "Moving the checkout" and the custom build scripts (Git Bash, `pip` cmake/ninja, llvm-mingw in `build/tools`) |
+| Windows path / toolchain | see [REFERENCE-3D.md](../REFERENCE-3D.md) "Moving the checkout" and the custom build scripts (Git Bash, `pip` cmake/ninja, llvm-mingw in `build/tools`) |
 | a `.glb` edit that git shows as changed after an identical rebuild | the builder is deterministic for the same Blender version; check Blender version / spec bytes; a changed timestamp is not written into the GLB |

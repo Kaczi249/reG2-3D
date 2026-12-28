@@ -58,7 +58,7 @@ P1.6 bits listed in the table.
 
 **Per-turn checks:** the hidden run in a game folder with its own registry (`REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1
 REG2_3D_API=<port>`, driven with `tools/audit/gameapi.py`), `python3 tools/repo/upstream_report.py --check`,
-`python3 tools/repo/rat_watch.py --check`, and the docs (`docs-3d/STATUS-3D.md`, `README-3D.md`).
+`python3 tools/repo/rat_watch.py --check`, and the docs (`docs-3d/STATUS-3D.md`, `REFERENCE-3D.md`).
 
 ## 1. Why code cannot be copied as it stands
 
@@ -83,7 +83,7 @@ and a copy of their MIT licence under `docs-3d/reference/rat/LICENSE`. Rendered 
 
 ## 2. What reG2 / reG2-3D already has (do not re-port)
 
-Before choosing, both feature sets were compared against our `port/src/` and `docs-3d/README-3D.md`
+Before choosing, both feature sets were compared against our `port/src/` and `docs-3d/REFERENCE-3D.md`
 (`PortSettings::Id` in [settings.hpp](../port/src/settings.hpp), module headers):
 
 | area | already in reG2 / reG2-3D |
@@ -260,7 +260,7 @@ files.
   network game (the HUD shows the weapon wanted meanwhile), the input word edited in `do_network_and_local_inputs`.
   Controller: our own pad layer (`compat/src/pad.cpp`) carries the control — a new binding 16 **WEAPON WHEEL**
   (keyboard T, pad LB shared with PREVIOUS WEAPON: hold 250 ms = wheel, tap = previous), shown in KEYBINDINGS;
-  the rat port's scheme system was not copied (see `docs-3d/README-3D.md`, "WEAPON WHEEL"). Settings WEAPON WHEEL /
+  the rat port's scheme system was not copied (see `docs-3d/REFERENCE-3D.md`, "WEAPON WHEEL"). Settings WEAPON WHEEL /
   WHEEL SLOW MOTION in the ADVANCED page's PLAY group (`port_weapon_wheel`, `port_weapon_wheel_slow`).
   Not exercised in the hidden run: the in-car toggle and a real network switch.
 
@@ -468,7 +468,7 @@ Do not copy the generated blobs (`src/gta2_uisfx.h` 36 830 lines, `gta2_uipads.h
 ## 7. Proposed order (each item ends with a hidden-game check and a STATUS/README update)
 
 - **Phase 0 — reference import (1 turn):** section 4 docs + section 5 assets/tools + `docs-3d/reference/rat/
-  LICENSE`; add a row to `docs-3d/README-3D.md`; no code.
+  LICENSE`; add a row to `docs-3d/REFERENCE-3D.md`; no code.
 - **Phase 1 — quick wins (6–8 turns):** P1.1 air rescue + save anywhere (1–2) → P1.2 gore switches (1) → P1.3
   sprint/jump assist/cheat switches (1–2) → P1.4 camera extras (1) → P1.5 weather/fog top-down (1) then 3D fog
   (1).
@@ -479,7 +479,7 @@ Do not copy the generated blobs (`src/gta2_uisfx.h` 36 830 lines, `gta2_uipads.h
 
 Verification for each: hidden Linux run with `gameapi.py` (`state`, `tp`, `shot`, `env`, `quit`), A/B screenshots
 for visuals, frame-time measurement where the path runs every frame; no new `REG2_3D_*` switch without a line in
-`docs-3d/README-3D.md`; any change to an upstream file marked `reG2-3D` and checked with
+`docs-3d/REFERENCE-3D.md`; any change to an upstream file marked `reG2-3D` and checked with
 `python3 tools/repo/upstream_report.py --check`.
 
 ## 8. Open question for the user

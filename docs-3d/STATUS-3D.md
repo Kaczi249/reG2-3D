@@ -1,6 +1,6 @@
 # STATUS — reG2-3D work log
 
-`README-3D.md` says *how*; this file says *what and when*: the **open items** and the **recent turns**.
+`REFERENCE-3D.md` says *how*; this file says *what and when*: the **open items** and the **recent turns**.
 The full journal is kept — every turn since turn 2 is in one of these places:
 
 | where | what |
@@ -359,7 +359,7 @@ log). The numbering is the original one: other entries refer to these numbers.
 - **Date:** 2026-12-26
 - **Area:** peds
 - **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`,
-  `assets/models/peds/ped_316.glb`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+  `assets/models/peds/ped_316.glb`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** builds 0/1/2: **62 940 tris** (62 996), 106 materials, 47 joints, lowest vertex 0.0002, boot top
   0.0508 above the ground (was 0.0892), collar 0.0161·girth at the top; hidden game (`test`, `tp 44.5 102`, TPP
   dist 0.55/0.85): `149 models, 789670 triangles, 0 failed`, hero boots short and laced in the shot; walk/run
@@ -424,7 +424,7 @@ all 82 other cars byte-identical.
 
 - **Date:** 2026-12-26
 - **Area:** peds
-- **Files:** `port/3D/ped_looks.hpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/3D/ped_looks.hpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** `tools/build3d.sh --target gta2`; hidden run (test folder, API 4628, `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=0`) — `[testped] remap 0 blue police: outfit 0x800000b4 shirt 0.11 0.23 0.32 pants 0.14 0.22 0.30 sleeve 0.11 0.23 0.32`, a live spawned cop `[render3d] ped look: block 316 remap 0 blue police … outfit 0x800000b4 … vest 0.85 0.63 0.21 gear 0.20 0.14 0.09 helmet 0.09 0.19 0.29`; screenshots: amber vest with the pouches, navy uniform and helmet, brown belt + holster, black boots; army (4) `outfit 0xb4` helmet back to shirt × 0.45 (0.35 0.36 0.34 grey), green/red/yellow police (1..3) unchanged dark helmets, hero (158/25) and civilian (0/21) unchanged; `[models3d] 149 models, 789670 triangles, 0 failed`
 
 **Problem.** The concept art and renders of the GTA 2 police (ConceptArt-GTA2-Sketch-Cop1/2/3, the SWAT close-up, the
@@ -490,7 +490,7 @@ to the roof edge changed no model: their rear panes come from the glass-panel bu
 
 - **Date:** 2026-12-26
 - **Area:** peds
-- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `port/3D/ped_looks.hpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `tools/models/modelsheet.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `port/3D/ped_looks.hpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `tools/models/modelsheet.py`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** builds 0/1/2: **34 404 faces** (34 224; +180 = goggles 50 + badge 14 + 2 stripes 116), `modelsheet.py --ped-outfit 188`: **15 828 tri** (15 472), **29 mats** (26), 0 degenerate, inv 4 (unchanged), open 696 (632, the lens borders), `ped_helmet_visor` 98 tri, `ped_helmet_badge` 26, `ped_vest_stripe` 232; hidden run (test folder, API 4628, `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTDIST=0.35`, `REG2_3D_NOPOST=1` sharp shots): `[testped] remap 0 blue police: outfit 0x800000bc …`, `[testped] remap -1 swat: outfit 0x800000bc shirt 0.08 0.14 0.21 …`, `[testped] remap 4 army: outfit 0xb4`, `[models3d] 149 models, 794174 triangles, 0 failed`; screenshots: the amber goggle band wraps the front of the helmet (±74.5°), the pale shield badge sits above it, two silver stripes cross the vest belly below the pouches, gloves on the hands; army keeps dark sampled goggles and tone-on-tone stripes
 
 **Problem.** Turn 957 gave the blue police the concept art's palette, but the artwork's cop (ConceptArt-GTA2-Sketch-Cop1/2/3,
@@ -602,7 +602,7 @@ uncommitted models and were left alone.
 
 - **Date:** 2026-12-26
 - **Area:** renderer
-- **Files:** `port/3D/shader/veil.glsl` (new), `port/3D/shader/present.frag.glsl`, `port/3D/shader/post.frag.glsl`, `port/cmake3d.cmake`, `port/3D/pass3d.cpp`, `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/renderer/gl_renderer.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Files:** `port/3D/shader/veil.glsl` (new), `port/3D/shader/present.frag.glsl`, `port/3D/shader/post.frag.glsl`, `port/cmake3d.cmake`, `port/3D/pass3d.cpp`, `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/renderer/gl_renderer.cpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
 - **Verified:** stills at 52,100 (TPP, 2560x1440) with `REG2_3D_VEIL=1 REG2_3D_BLUR=1`: picture strong edges (|d|>60) 4465 → **331** (−93 %) while the timer's own glyph edges stay 191 max / 1254 → 1288; same in `REG2_3D_NOPOST=1` (compose path), the top-down 3D frame (compose path) and Vulkan (picture edge max 125 → 44, timer max 191 both); `VKEYAT=900,1500`: blur plateau 1.0 on f913..f937 (dive) and f1539..f1562 (climb), sprite fade f916..f923, gap f924..f925, model in f926..f933, model out f1543..f1550, card in f1553..f1560; fps 144-146 unchanged; classic 2D (`REG2_3D_TD2D=1`) still gets the veil from the final present
 
 **Problem.** The veil and defocus lived in the renderer's final present pass (`gl_renderer.cpp` `kVeilFS` prepended to
@@ -669,7 +669,7 @@ fleet 549 408 → 546 334 tri, `--slivers` 18 717 → 17 665. Largest drops: 059
 
 - **Date:** 2026-12-27
 - **Area:** peds
-- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `tools/models/pedpose.py`, `tools/models/modelsheet.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_draw.cpp`, `tools/models/pedpose.py`, `tools/models/modelsheet.py`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** builds 0/1/2: **34 534 faces** (34 404; +130 = two pads of 60 faces — 4 quad bands × 10 sides + 10-tri cap fans — and the 10-tri star), `modelsheet --ped-outfit 4284` (police + gloves, no star): 16 038 tri (15 828, +210 = `ped_vest_pad` 200 + `ped_vest_badge` 10), 31 mats (29), 0 degenerate, inv 4 (unchanged), open 706 (696); hidden runs (test folder, API 4629, `TESTDIST=0.35`, `NOPOST=1`): `[testped] remap -1 swat: outfit 0x800030bc` (star + pads), `remap 0 blue police: outfit 0x800020bc` (pads, no star), `remap 4 army: outfit 0x800000bc shirt 0.30 0.35 0.21 …` (`kArmyColours`), `remap 1 green police: outfit 0xb4` (sampled, unchanged); civilian looks 5/6/7/8/9/10/11/13 `0x80000120`, 7 `0x80000128`, 22 `0x80000020` with their own palettes; 14/16/17/21 sampled as before; `[models3d] 149 models, 794 576 triangles, 0 failed`; sheets of all looks looked at
 
 **Problem.** Turn 959 finished the police/SWAT palette and details; the remaining 56 artwork files still carried unused
@@ -714,7 +714,7 @@ the cops' remap 0), and the Other/Unknown sheets (no canonical look to attach th
 
 - **Date:** 2026-12-27
 - **Area:** textures
-- **Files:** `port/3D/car_livery.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/3D/car_livery.cpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** 77 sprite dumps swept with the new build (`REG2_3D_CARLIVDUMP`): detail 47 640 → **47 394** (−246) on 9 sprites (61 79, 48 70, 21 28, 19 23, 41 22, 17 14, 47 5, 13 3, 50 2), no pixel gained a detail bit, segment colours and shares unchanged; 83 models at 2 angles in the viewer (166 shots) + 83 sheets re-dumped (`tools/audit/car_sheet_dump.py`)
 
 **Problem.** The user asked for every model to be looked at in the preview, one by one — no artefacts on the lacquer. The
@@ -785,7 +785,7 @@ tri, `--slivers` 17 665, plan 0.9574).
 
 - **Date:** 2026-12-27
 - **Area:** textures
-- **Files:** `port/3D/car_livery.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/3D/car_livery.cpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** 77 sprite dumps (new build): detail 47 394 → **38 620** (−8 774: thin lines 7 046, sheen 1 728), no pixel gained a detail bit, segment colours, ids and shares unchanged; sheets of 11 affected cars re-dumped and compared before/after (Z-Type 63, Taxi 50, Medicar 29, Pacifier 3, Stinger 40, Meteor 42, Tank 48, SWAT Van 46, Train 53, Train FB 55, Karma Bus 26)
 
 **Problem.** Turn 965's audit left the lacquer even but the plan tile still carried the sprite's own *line work*: the
@@ -833,7 +833,7 @@ fleet 546 334 → **549 934** tri, `--slivers` 17 665 unchanged, no new crossing
 
 - **Date:** 2026-12-27
 - **Area:** renderer
-- **Files:** `port/3D/frame3d.cpp`, `port/3D/shader/sky.frag.glsl`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/shader/sky.frag.glsl`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** hidden runs (bil, `tp 192.5 54.5`, TPP, hour 22, `REG2_3D_WEATHER=clear` settled 4.5 s, sky band 60..300 × 300..1300, mean RGB): clear night `15.1/18.4/25.6` → **23.4/17.7/22.6**, median `#0E1118` → **`#131015`** (R/B 0.58 → 0.90, G/B 0.71 → 0.78); overcast night `15.5/16.5/19.2` → **18.7/14.5/16.0**; A/B with `REG2_3D_NIGHTSKY=0` at the same camera reproduces the old picture (median `#0E1118`, mean `15.1/18.4/25.6`); noon and dusk means unchanged (`104.3/112.3/102.5` and `112.7/91.2/67.6`); screenshots looked at (clear/overcast/fog night, dusk, noon); build clean (the sky SPIR-V regenerated)
 
 **Problem.** The 56 artwork files show a night city on three screens — the Anywhere City street (also on the lower
@@ -864,7 +864,7 @@ present after rain); the art's green-lit doorway has no neon of that hue in bil'
 
 - **Date:** 2026-12-27
 - **Area:** textures
-- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/car_livery.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/car_livery.cpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** 77 sprite dumps (new build): detail 38 620 → **38 678** (+58 pin-hole px on 19 sprites: 64 9, 66 9, 50 6, 18 4, 48 4, 20 3, 42 3, 49 3, 45 2, …), no pixel lost a detail bit, segment colours / ids / shares identical; all 83 sheets re-dumped (`tools/audit/car_sheet_dump.py`) and the Taxi Xpress (051) re-rendered in the viewer (car_051, az 3.45 / el 0.85 / dist 1.55) against the user's screenshot
 
 **Problem.** The user's screenshot of the Taxi Xpress: the checker bands were soft white blobs with grey smudges
@@ -929,7 +929,7 @@ clean over the fleet, roof_arc 0.22 crossed the trim band on 056).
 
 - **Date:** 2026-12-27
 - **Area:** textures
-- **Files:** `port/3D/car_livery.cpp`, `port/3D/car_livery.hpp`, `port/3D/models3d_draw.cpp`, `tools/audit/car_livery_fleet.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/3D/car_livery.cpp`, `port/3D/car_livery.hpp`, `port/3D/models3d_draw.cpp`, `tools/audit/car_livery_fleet.py`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** 77 sprite dumps (`REG2_3D_CARLIVDUMP`, flat map written behind the "FLAT" tag): detail 25 872 px of 197 568 opaque (13.1 %), segments per sprite 1×61, 2×12, 3×2, 4×2; 10 sheets re-dumped and the Taxi Xpress (051), Taxi (056), Medicar (034) and Meteor (048) rendered in the model viewer at the user's camera; all 77 flat maps compared side by side with the sprite art; `car_livery.cpp` 2 915 → 1 408 lines
 
 **Problem.** The user: "tekstura wygląda jakby ktoś nasrał, jakość jest nieakceptowalna. Stwórz ten algorytm od nowa na świeżo". The
@@ -973,7 +973,7 @@ detail blobs, and the sprite's front bumper strip still lands on the bonnet's fr
 
 - **Date:** 2026-12-27
 - **Area:** peds
-- **Files:** `port/3D/ped_looks.hpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/3D/ped_looks.hpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** the cop sprites read with `tools/atlas/ped_atlas.py` out of `bil.sty`/`ste.sty`/`wil.sty` (all three palettes identical): SWAT (cop block 316, remap -1, the cop sprite with no remap) warm pixels `#4B330A` ×8, `#724602` ×3, `#B97F1A` ×3, `#D88401`, `#FDC804`, `#E3C022`, over the blues `#183051` ×7 / `#273B53` ×5 / `#203F62`; blue police (remap 0) cloth `#082C3D` ×7, `#0E394A` ×4, `#1A586A` high light `#4C688B` ×3 / `#769DCD` / `#A0CBF3`, warm pixels only the 4 skin ones (`#E79767`, `#FFA76F`); hidden run, test stand `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=0` → `[testped] remap 0 blue police: outfit 0x800020bc`, `REG2_3D_TESTPED=-1` → `remap -1 swat: outfit 0x800030bc`; screenshots looked at (`/mnt/Storage/Games/GTA 2/tmp/policja-2/t972-policja-blisko-zoom.png` navy uniform + steel-blue vest + pale stripes + smoked goggles, `t972-swat-blisko-zoom.png` navy-black uniform + orange vest, pads and star); character body: `REG2_3D_TESTPEDMODEL=158 REG2_3D_TESTPED=9` → `remap 9 kristna: outfit 0x80000120` (before turn 971 `0x0`), 11 → loony, 5 → redneck, 0 → `-` (the FBI's own sampled blue sprite), and in the street run `bil` (`tp 128 128`, `100 150`, …) `block 158 remap 8 zaibatsu outfit 0x80000120, tex 18x24` — a gangster on the character body in the black suit; build clean
 - **Problem.** Turn 957-964 gave the blue police the concept art's golden amber vest (#D9A136) and the SWAT the darker
   tan one, but the game's own 2D art says the opposite: the cop sprite with **no remap** (the SWAT — `Police_38.cpp`
@@ -1034,7 +1034,7 @@ Z-Type is exported to the viewer at 070's footprint (`assets/models/hero/car_070
 
 - **Date:** 2026-12-27
 - **Area:** renderer
-- **Files:** `port/3D/day_night3d.cpp`, `port/3D/frame3d.cpp`, `port/3D/shader/sky.frag.glsl`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/3D/day_night3d.cpp`, `port/3D/frame3d.cpp`, `port/3D/shader/sky.frag.glsl`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** hidden run (bil, `tp 192.5 54.5`, TPP, `REG2_3D_WEATHER=clear`, 2560x1440 GL, frame mean RGB over rows 10 %..100 % / cols 5 %..80 %, before → after): hour 22 `40.9/37.0/45.1` → **`35.9/28.3/32.6`** (sky band `27.5/21.1/26.9` → `23.3/17.9/22.6`, R/B 1.02 → 1.03, G/B 0.78 → 0.79); hour 19 `99.2/71.8/49.0` → **`92.3/57.3/63.2`** (sky `97.1/81.9/81.0` → `94.3/72.1/90.8`: R/B 1.20 → 1.04, G/B 1.01 → 0.79 — green down, blue up); hour 0 `−8 %` (baseline measured at the same camera); hour 12 unchanged within the traffic/weather noise (`99.7/106.4/100.3` ↔ `98.2/105.7/102.9`); 2D view at night darkens with the 3D one (`25.0/33.0/54.3` → `19.4/27.7/45.8` at 0.30 vs 0.20, `REG2_3D_NIGHTAMBIENT` launch A/B); a lamp-lit wall at `128 128` keeps its lamp brightness; night weather states 33.6/26.0/27.6 (overcast), 34.6/26.0/27.7 (fog), 29.0/22.5/22.5 (rain); screenshots looked at (`/mnt/Storage/Games/GTA 2/tmp/atmosfera2/fin-h18.5.png`, `fin-h19.png`, `fin-h19.5.png`, `v2-h22.png`, `v2-noc-ulica.png`, `v2-noc-fog.png`); build clean
 - **Problem.** The user: "improve the atmosphere further, only I'd like the nights darker". The nights were lit by an
   ambient of 0.30 (a third of noon) under a sky that turn 968 had set to the art's city-glow violet, so a night
@@ -1120,7 +1120,7 @@ Z-Type is exported to the viewer at 070's footprint (`assets/models/hero/car_070
 - **Date:** 2026-12-27
 - **Area:** peds
 - **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`,
-  `assets/models/peds/ped_316.glb`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+  `assets/models/peds/ped_316.glb`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** builds 0/1/2: **63 986 tris** (63 506), 111 materials, 47 joints; deltoid's first ring 1.8 → 6.4 mm
   (0.42 of the arm's radius, was 0.12), cap depth 1.80× the ring radius at the top (z half at the top ring
   0.0017 → 0.0059), blend runs 54 mm below the shoulder joint (was 18 mm); build 2 (`ped_316`) plain-shirt look:
@@ -1152,7 +1152,7 @@ hidden game 151 models / 1 071 868 tris / 0 failed.
 - **Area:** peds
 - **Files:** `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `port/3D/models3d_draw.hpp`,
   `port/3D/models3d_draw.cpp`, `port/3D/ped_looks.hpp`, `assets/models/peds/ped_000.glb`,
-  `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `docs-3d/README-3D.md`,
+  `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `docs-3d/REFERENCE-3D.md`,
   `docs-3d/STATUS-3D.md`
 - **Verified:** ped GLB builds 0/1/2: **72 890 tris** (63 986), 123 materials (111), 47 joints; hidden game with the
   ped test stand (`REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=158`, env `REG2_3D_TESTPED` cycled 9/11/10/5/16/31..35):
@@ -1220,7 +1220,7 @@ all five walk/run phases with no leg showing through; the hero (leather jacket) 
 - **Date:** 2026-12-27
 - **Area:** renderer
 - **Files:** `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/frame3d.cpp`,
-  `tools/models/pedpose.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+  `tools/models/pedpose.py`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** pose solver (`tools/models/pedpose.py`, 16 phases, build 158, hero look): carried pistol in a run —
   barrel pitch −66.8…−38.2° → **−56.5…−6.9°**, hand travel 0.037 → **0.067 m**; SMG −70.2…−56.3° → **−54.2…−22.6°**,
   hand 0.022 → **0.050 m**; flamethrower −68.3…−58.4° → **−50.5…−26.1°**; two-handed carry (pedestrian) muzzle travel
@@ -1265,7 +1265,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** cars
-- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_*.glb` (82 of 83 rebuilt; `car_054.glb` Tank is byte-identical — it has track pods, no wheels), `docs-3d/models-kb/{03-car-builder,05-car-state-and-open-items,13-hero-car-pipeline}.md`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_*.glb` (82 of 83 rebuilt; `car_054.glb` Tank is byte-identical — it has track pods, no wheels), `docs-3d/models-kb/{03-car-builder,05-car-state-and-open-items,13-hero-car-pipeline}.md`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** `carcheck.py --all` 83 cars / **0 flagged**, plan mean **0.9575** (0.9574 in t975), min 0.9048, max 0.9887; `audit_car_models.py`: overhangs 0/83, `--overlaps` **0**, `--doubles` **0**, `--intersect` **0** (83/83 cars 0 pairs), `--slivers` **21 321** (unchanged), `--insides` **129/165** doors ≥ 0.95 / 18 paint / 30 see-through (0.993 trim, unchanged), `--doors` clean; `test_build_car.py` 40 ok + the pre-existing `mesh: non-manifold edges 12` on 001; `check_wheels` passed in every build; fleet **596 814 → 674 294** tri (+77 480, **+933/car**; min +832 car_000/001, max +1 828 car_063/064)
 
 **Problem.** After the hero/atelier reference review (t974, t978) the most visible gap between our cars and the references was the wheel: `wheel()` drew a 10-sided (12 heavy) three-ring tyre (`(hw, 0.88) -> (0, 1.0) -> (-hw, 0.88)`) with a flat rim fan at 0.50 r and, since t967, a whitewall ring and a chrome disc on the 18 pontoon bodies only. The Gemini hero models and the atelier's `wheels.py` revolve a rounded tyre (shoulder into the tread crown) and a rim with a lip, a dish, spokes and a hub cap; H83 G5 asks for "wheels v2" on the whole fleet (12–16 segments, cap, ~+0.4–0.9k tri per car).
@@ -1283,7 +1283,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** cars
-- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_071.glb`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `tools/models/blender/build_car.py`, `assets/models/cars/car_071.glb`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** `build_car.py` car 071: 5 586 faces / 7 644 triangles (was 7 806); `carcheck.py --all --only 71`: 0 flagged, plan 0.9653 (was 0.9624); `audit_car_models.py --only car_071`: overhangs 0, `--overlaps` 0, `--doubles` 0, `--intersect` 0, `--slivers` 153 (was 165); hidden test stand (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=71 REG2_3D_TESTSKIN=64`): the two white stripes run from the bonnet over the roof, no raised rib on the roof, no glass patch on the roof top
 
 **Problem.** The user's list for the Rumbler: the roof carried two raised strips (the part map's two long roof ornaments) where the sprite paints white racing stripes; the roof should get the same stripe painting as the bonnet. The door glass showed on the roof's own top (the measured roof band sits on the 0.62 clamp floor, so the cabin wall leaned under the glass and the panes lay on the roof from above). The tail fell flat from the rear screen to the bumper and the user wanted the boot raised a little and a sportier tail.
@@ -1300,7 +1300,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** cars
-- **Files:** `tools/cars/cars.py`, `tools/cars/spritescan.py`, `tools/cars/sprite_study.py`, `tools/models/blender/build_car.py`, `tools/models/blender/build_car_inscene.py`, `assets/specs/cars/car_spec_*.json` (83), `assets/models/cars/car_*.glb` (83), `docs-3d/README-3D.md`, `docs-3d/models-kb/{04-car-rules-and-pitfalls,05-car-state-and-open-items,11-external-reviews}.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `tools/cars/cars.py`, `tools/cars/spritescan.py`, `tools/cars/sprite_study.py`, `tools/models/blender/build_car.py`, `tools/models/blender/build_car_inscene.py`, `assets/specs/cars/car_spec_*.json` (83), `assets/models/cars/car_*.glb` (83), `docs-3d/REFERENCE-3D.md`, `docs-3d/models-kb/{04-car-rules-and-pitfalls,05-car-state-and-open-items,11-external-reviews}.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** `carcheck.py --all` 83 cars / **0 flagged**, plan mean **0.9575 → 0.9584** (min 0.904, max 0.989); `audit_car_models.py`: overhangs 0/83, `--doors` clean, `--insides` **131/165** doors ≥ 0.95 / 14 paint / 28 see-through (**0.994** trim; t980 129/165, 18, 30, 0.993), `--overlaps` **0**, `--doubles` **0**, `--intersect` **0** (83/83, 0 pairs), `--slivers` 21 321 → **20 745**; `test_build_car.py` 40 ok + the pre-existing `mesh: non-manifold edges 12`; fleet **674 294 → 678 915** triangles (+56/car); 83/83 models rebuilt, `check_wheels` clean in every build
 
 **Problem.** The user pasted two Gemini audit documents (an architectural/geometric audit of `build_car.py`, `spritescan.py`, `carparts.py`, `cars.py`, `spriteanalysis.py` and `vehicle_types.py` with defects D1-1.1…6, and a second one with the ten systemic measurement rules S1–S10) and asked which parts of them can be implemented without conflicting with the standing rules in `models-kb` — the accepted ones, the ones a measurement rejects (with numbers) and the ones left open.
@@ -1342,7 +1342,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** peds
-- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `port/3D/models3d_draw.cpp`, `tools/models/pedpose.py`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `assets/models/peds/ped_158.glb`, `assets/models/peds/ped_316.glb`, `port/3D/models3d_draw.cpp`, `tools/models/pedpose.py`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** GLB `72 890 → 72 926 tris`, 123 mats, 47 joints (3 builds, 39 500 faces each); hidden game `[models3d] 154 models, 1476504 triangles, 0 failed`, API state ok, screenshot of the hero walking; barrel pitch measured across a 24-phase cycle with the `pedpose.py` mirror (pistol walk 34.6 → **10.5°**, run 49.5 → **17.5°**; SMG walk 27.0 → **5.0°**, run 42.5 → **11.6°**; rocket walk 13.5 → **5.0°**, run 24.4 → **12.0°**)
 
 **Problem.** Two model pieces were flat boxes standing on the thigh's widest point (`box(...)` placed on `trouser_half_width(y)`): the cargo pockets of the hero's cargo trousers and the drop-leg holster. A box on a leg this round only touches it along one line, so both stood 13 mm proud of the curve and hung clear of the leg at the edges — from behind (the view the player has all the time) each read as a slab floating beside the thigh with a gap under it, and the gap opened and closed as the leg swung. On the animation side the carried gun at rest (the `rest` hold of a lowered pistol/SMG) swung its whole arm with the step (`restStep`) and the shoulder bob, and nothing took that pitch back out of the barrel: the pistol's muzzle swept 35° in a walk and 50° in a run — waving at the road as the player walked.
@@ -1355,7 +1355,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** frontend
-- **Files:** `port/src/modmenu.cpp`, `port/src/modmenu.hpp`, `port/src/plugins.cpp`, `port/src/plugins.hpp`, `port/include/reg2_plugin.h`, `port/CMakeLists.txt`, `port/compat/src/main.cpp`, `port/src/frame_loop.cpp`, `port/src/game_effects.cpp`, `Source/Hud.cpp`, `Source/winmain.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`
+- **Files:** `port/src/modmenu.cpp`, `port/src/modmenu.hpp`, `port/src/plugins.cpp`, `port/src/plugins.hpp`, `port/include/reg2_plugin.h`, `port/CMakeLists.txt`, `port/compat/src/main.cpp`, `port/src/frame_loop.cpp`, `port/src/game_effects.cpp`, `Source/Hud.cpp`, `Source/winmain.cpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`
 - **Verified:** `tools/build3d.sh` links; hidden run (test profile, `skip_frontend`, bil, 144 fps, 30 logic steps/s): a test plugin loaded from `REG2_3D_PLUGIN_DIR` and from `<game>/plugins/` (`plugin: loaded …/testplugin.so`, API logged `money 0 -> 123456, health 77, stars 3`, `spawn_car(54)=1 give_powerup(2)=1 give_weapon(0,5)=1`, `pos=1 44.50 102.00 2.00`), `REG2_3D_NO_PLUGINS=1` logged `plugin: off (REG2_3D_NO_PLUGINS)`; `GTA2_INPUT`-scripted menu: F11 opened the panel, PLAYER page money `$0 → $2000` (2× Right), wanted 0 → 1, armour ON, NATIVE CHEATS `99 LIVES` ON → HUD `x99`, the player's position stayed `44.50 102.00` while the menu was open (input masked), SPAWN VEHICLE put a STYPE on the road 1.5 blocks ahead, ENGINE OFF ON; screenshots `/tmp/reg2_menu_player.png`, `/tmp/reg2_menuB.png` (t986 run)
 
 **Problem.** The user linked Ultimate ASI Loader (ThirteenAG) and gta2-seuko-mod (izawartka) — the Windows ASI proxy DLL and the GTA2 trainer built on it — and asked for them to be implemented in the game so it works on every system. Neither can be used as-is: the loader is a Windows PE proxy, and the trainer is an x86 DLL that patches the original `gta2.exe` (11.44) at hard-coded addresses and hooks DirectInput — reG2-3D is a recompiled, native binary built for Windows, Linux, macOS and Android (no PE addresses, no Windows API). The only way to have both on every platform is the same job done inside the game: a cross-platform plugin loader and the trainer's features as native code.
@@ -1370,7 +1370,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** frontend
-- **Files:** `port/src/modmenu.cpp`, `README.md`, `port/NOTICE`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Files:** `port/src/modmenu.cpp`, `README.md`, `port/NOTICE`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
 - **Verified:** `tools/build3d.sh` links; hidden run (test profile, `skip_frontend`, bil, 2560×1440, default HUD scale), five `GTA2_INPUT`-scripted screenshots of every page (main, player, vehicles, weapons, native cheats) — panel 40…1133 px wide on every page, header title, all rows, selection highlight and footer hint inside the panel; NATIVE CHEATS' 27 rows squeezed (row scale 0.72 × 0.8) and all inside the 1440 px frame; `CHEATS` OFF cleared `BLOOD (GOREFEST)` from ON to OFF, `99 LIVES` did not toggle (`OFF`), registry `port_modmenu_cheats = 0`; `CHEATS` ON again → `99 LIVES` ON, registry `1`
 
 **Problem.** The menu panel was 320 design units wide with the values at a fixed x 224, but the HUD's style fonts are variable width and `Frontend::GetMaxTextWidth` returns a fixed 16 px per glyph for them (an upper bound only): the footer hint ("F11 CLOSE ARROWS MOVE AND CHANGE ENTER CHOOSE") ran past the panel's right edge, long cheat labels overlapped the value column, and the selected row's text could spill out of its highlight. The NATIVE CHEATS page squeezed only the row height on a tall list, so its text stuck out of the highlight vertically. The user also asked for a menu option to have the cheats on or off, and asked for the main README, licence note and credits to name the mod and loader repositories if they were used.
@@ -1380,7 +1380,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Layout from the measurement**: the panel width is computed from the widest label over every page plus a value column (at the unsqueezed 0.8 row scale, minimum 200 design units) and stays the same on every page; values are right-aligned in their column and shrink to the row if a long dynamic value (e.g. `NOT DURING A JOB OR FRENZY`) needs it; a page taller than the screen squeezes the row height and the text scale together (`rowScale = (rowH - 3) / glyphH`, min 0.4) so the 27-row cheats page fits; the title and footer shrink to the panel when needed and the footer is centred.
 - **Look**: navy panel with a blue header and accent line, 1.5 px border, alternating row shade, selected row with a blue fill, gold left accent bar and outline; text vertically centred in its row.
 - **CHEATS master switch**: the first row of NATIVE CHEATS (`CHEATS` ON/OFF). OFF clears every native cheat flag, keeps it clear each logic step and ignores the per-cheat toggles; ON lets them work again. The choice is stored in the registry (`Option\port_modmenu_cheats`, `gRegistry.Get_Option_Int` on first use, `RegSetValueExA` on change).
-- **Credits**: the root `README.md` (Other repositories and credits + Credits) and `port/NOTICE` now name [izawartka/gta2-seuko-mod](https://github.com/izawartka/gta2-seuko-mod) (MOD MENU is a native re-implementation of its feature set and keys; no code from it is included, credited, as its licence asks) and [ThirteenAG/Ultimate-ASI-Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (MIT; the plugin loader does its job natively; no code from it is included); `docs-3d/README-3D.md` documents the switch, the registry key and the layout.
+- **Credits**: the root `README.md` (Other repositories and credits + Credits) and `port/NOTICE` now name [izawartka/gta2-seuko-mod](https://github.com/izawartka/gta2-seuko-mod) (MOD MENU is a native re-implementation of its feature set and keys; no code from it is included, credited, as its licence asks) and [ThirteenAG/Ultimate-ASI-Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (MIT; the plugin loader does its job natively; no code from it is included); `docs-3d/REFERENCE-3D.md` documents the switch, the registry key and the layout.
 
 **Measured.** Five pages screenshotted at 2560×1440: panel x 40…1133 on the main/player/vehicles/cheats pages (same width), header/rows/selection/footer all inside the border; before: footer extended ~110 px past the 1109 px panel edge and the value column overlapped `BASIC WEAPONS MAX AMMO` etc. CHEATS OFF: `BLOOD (GOREFEST)` ON → OFF, `99 LIVES` press ignored (OFF), registry 0; CHEATS ON: `99 LIVES` ON (HUD lives counter rolls toward 99), registry 1.
 
@@ -1451,7 +1451,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** frontend
-- **Files:** `port/src/settings.hpp`, `port/src/settings.cpp`, `port/src/menu.cpp`, `port/src/modmenu.cpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Files:** `port/src/settings.hpp`, `port/src/settings.cpp`, `port/src/menu.cpp`, `port/src/modmenu.cpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
 - **Verified:** `tools/build3d.sh` links; hidden run (test profile, `skip_frontend`) at 2560×1440 full screen and at 800×600 / 640×480 windowed — `GTA2_INPUT`-scripted screenshots of every options page: GAME (PLAYER, WORLD, gap, MODE…, SAVES, DIFFICULTY, SEUKO MOD: MOD MENU, CHEATS, gap, BACK), PLAYER, WORLD, GRAPHICS, CAMERA, DISPLAY (…, MINIMAP, BACK), MINIMAP, SOUND, CONTROLS (…, PAD, gap, AIMING, GAMEPAD LAYOUT, KEYBINDINGS, BACK), AIMING, GAMEPAD LAYOUT, KEYBINDINGS — rows, help text and the pause tab grid all inside the card at 640×480 (the layout is in 640×480 design units, scaled by `PortScreenUiScale`); `CHEATS` OFF wrote `port_seuko_cheats = 0`, `MOD MENU` OFF wrote `port_seuko_mod = 0`; layout simulation of `GetLayout`: CONTROLS 350 units at the 12 px minimum step (no fit, > 310) → 292 at 16 px, DISPLAY 302 at 12 px → 292 at 16 px, GAME 304 at 13 px, AIMING 200, MINIMAP 136 (all at 16 px)
 
 **Problem.** Three asks from the user: (1) the cheats switch belongs in the game's own options, not in the cheat menu — "po co w samym menu cheatów dodawać opcje czy mają być włączone? zmień to a tę opcję z menu cheatów usuń"; (2) the GAME page's PLAYER and WORLD links read better at the top, with a gap before BACK so BACK does not belong to the SEUKO MOD group ("player i world przenieś na górę, a przed back daj odstęp"); (3) the options pages did not fit their card — "popraw i przebuduj menu opcji tak żeby wszystko zmieścić na jednej karcie, w niskich rozdzielczościach opcje najeżdżają na opis, przegrupuj wszystko i uporządkuj". The pause options strip is 310 design units (66…376); CONTROLS held 19 settings in three groups and needed 350 at the 12 px minimum step, so its last rows overlapped the help text and the tab grid on a small screen; DISPLAY (17 settings with the MINIMAP group) squeezed to 12 px as well.
@@ -1497,7 +1497,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** input
-- **Files:** `port/compat/src/pad.cpp`, `port/src/menu.cpp`, `port/src/settings.hpp`, `port/src/settings.cpp`, `port/src/pad_layout.hpp`, `port/resources/translations/*_ui.txt` (7 files), `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Files:** `port/compat/src/pad.cpp`, `port/src/menu.cpp`, `port/src/settings.hpp`, `port/src/settings.cpp`, `port/src/pad_layout.hpp`, `port/resources/translations/*_ui.txt` (7 files), `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
 - **Verified:** `tools/build3d.sh --target gta2` links; hidden `skip_frontend` run, `GTA2_INPUT` virtual pad (`REG2_3D_WHEELDBG=1`): LB (`pad.leftshoulder`) opens the WEAPON WHEEL (`[wheel] open: driving 0, foot set 0, 1 pieces, sel 0`) and d-pad up does nothing; `GTA2_INPUT`-scripted screenshots of the pause options: CONTROLS hub (GENERAL, PAD, AIMING, GAMEPAD LAYOUT, KEYBINDINGS, gap, BACK), GENERAL (CONTROLS HYBRID, MOUSE AIM, STRAFE ANIMATION, PUNCH, BACK + help), PAD (VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD ZONE 25 %, STEER CURVE 1.0, PEDAL CURVE 1.0, BACK + help); GAMEPAD LAYOUT ON FOOT and IN A CAR show WEAPON WHEEL pointing at LB, d-pad up unlabelled; `port/tools/ui_translations.py check` 0 problems
 - **Problem.** The user: "zmodygikuj mi domyślne sterowanie na padzie na bardziej nowoczesne, może by koło wyboru broni przenieść na lewy bumper jest wolny? przy okazji zrób mi porządek w opcjach sterowania, tam jest za dużo opcji na raz na ekranie, chcę pochować to w kategorie". The d-pad up carried WEAPON WHEEL (since turn 911) with LB free, and the CONTROLS page listed 10 settings (CONTROLS, MOUSE AIM, STRAFE ANIMATION, PUNCH, VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD ZONE, STEER CURVE, PEDAL CURVE) at once, next to AIMING, GAMEPAD LAYOUT and KEYBINDINGS.
 - **Fix.**
@@ -1521,7 +1521,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** weapons
-- **Files:** `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/src/shot3d.cpp`, `port/src/shot3d.hpp`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/src/shot3d.cpp`, `port/src/shot3d.hpp`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
 - **Verified:** `tools/build3d.sh --target gta2` links; hidden `skip_frontend` run (`GTA2_DIR`, bil, 2560x1440, Vulkan, `REG2_3D_API=4601 REG2_3D_FORCEAIM=1 REG2_3D_NOAIMASSIST=1 REG2_3D_SHOTDBG=1 REG2_3D_TRACERDBG=1 REG2_3D_AIMDBG=1`, `pick 0.5 0.5` = the world point under the crosshair): at `tp 44.5 102` the on-foot camera's crosshair point is (44.37 110.02 3.02): before `aim` = yaw 0.000 and the shotdbg flight left at yaw 0.000 from x 44.50 (0.13 cells beside the point), slope 0.127/cell with the card/tracer 0.30 above the line; after `aim` = yaw **-0.016** (= atan2(-0.13, 8.02)) and the aim point **44.370 109.999 3.021**, the slope **0.131/cell** (spawn 44.50 102.25 to that point) and the tracer on the flight line (lift 0). Against the reachable wall at yaw 3.14 / pitch -0.06: pick (44.63 100.00 2.34), aim point **44.633 100.000 2.340**, aim yaw **3.075**, shot slope **0.194/cell** from the spawn (44.52 101.75 2.00); the bullet's last logged frame (44.63 100.09 2.32) is on the line to that point (expected at y = 100.09: x 44.63, z 2.32) and the screenshot frames show the tracer steering into the reticle and onto its centre
 - **Problem.** The user: "Popraw celownik, pozycję kamery, bo strzały nie lecą idealnie w celownik w trybie tpp". The aim camera rides kAimSide 0.13 cells over the right shoulder, but the free-aim heading was the camera's yaw (CameraYaw) — a line parallel to the crosshair ray, 0.13 cells beside the point under the crosshair — and the z climb was taken from the player's feet along the same yaw. The climb's ray was the 0.25-cell CameraBlocked march (up to a step off the visible surface, and its 0.03 probe radius held it 0.03 off it — 0.15 cells short on a sloping floor), a climb per step steepened as the game's friction slows the bullets (mSpeed + mFriction), and the card and tracer were drawn 0.30 above the flight line: at 8 cells the tracer sat about 20 px left and 46 px above the crosshair, and a wall 3 cells away was hit beside the crosshair point.
 - **Fix.**
@@ -1534,7 +1534,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** render
-- **Files:** `port/3D/world3d_bake.cpp`, `port/3D/world3d.cpp`, `port/3D/world3d.hpp`, `port/3D/adaptive3d.hpp` (new), `port/3D/pass3d.cpp`, `port/3D/pass3d.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/src/touch_controls.cpp`, `port/src/touch_controls.hpp`, `port/src/hud_sa.cpp`, `port/src/menu.cpp`, `port/src/minimap.cpp`, `port/src/pause_menu.cpp`, `port/compat/src/window.cpp`, `port/CMakeLists.txt`, `README.md`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Files:** `port/3D/world3d_bake.cpp`, `port/3D/world3d.cpp`, `port/3D/world3d.hpp`, `port/3D/adaptive3d.hpp` (new), `port/3D/pass3d.cpp`, `port/3D/pass3d.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/src/touch_controls.cpp`, `port/src/touch_controls.hpp`, `port/src/hud_sa.cpp`, `port/src/menu.cpp`, `port/src/minimap.cpp`, `port/src/pause_menu.cpp`, `port/compat/src/window.cpp`, `port/CMakeLists.txt`, `README.md`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
 - **Verified:** `tools/build3d.sh --target gta2` and `tools/build-release.sh android` (debug and unsigned release APK) build; `cullaudit` on the final binary **0 losing views of 5 175** (half under decks, half open); merged against single draws on the same frames: 0-0.05 % of pixels, the noise of moving traffic; touch checked in a `REG2_TOUCH_DESKTOP` build through the API `touch` verb (look, ATTACK drag, AIM latch, walk / sprint, enter, gas, steer, handbrake, CAMERA, exit) with screenshots, and by script for overlaps at 5 screen sizes x 3 SIZE x 2 HUD SCALE. **Not verified:** on a phone (none attached); the user's own in-car view under the bridge was not reproduced as a picture, the evidence is the audit; the adaptive controller was only simulated
 - **Problem.** The user: terrain missing while driving under a bridge ("culling jest zbyt agresywny"), optimise the 3D code and the Android version, improve the Android controls and their layout. (1) The occlusion grid's "mass" boxes counted cells one can stand in: a roofed cell was closed by its own lid alone, and see-through (`flat`) faces counted as opaque. (2) OpenGL drew every batch by itself. (3) The adaptive scale blurred the picture even where the processor was the limit. (4) In the 3D view the touch layout was TWIN STICK's: the right stick turned the camera and fired, in a car the camera could not be turned and there was no handbrake; EXIT lay 27 units under CAMERA on a phone-sized screen.
 - **Fix.** (1) A flood to a fixed point: a cell with a side that has no opaque wall next to non-mass is open, and openness spreads through wall-less sides and upwards; cut-out faces are no walls. (2) `DrawRun` joins neighbouring ranges under one state in the colour and depth loops. (3) `AdaptiveQuality`: levers that did not help are given back, the draw reach is the second one. (4) `kFoot3D` and the look drag, HANDBRAKE, nearest-button taps, following stick, moved EXIT and NEXT, HUD texts clear of the buttons.
@@ -1553,7 +1553,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** build
-- **Files:** `tools/build-release.sh`, `tools/android/android-sign.sh`, `docs-3d/README-3D.md`
+- **Files:** `tools/build-release.sh`, `tools/android/android-sign.sh`, `docs-3d/REFERENCE-3D.md`
 - **Verified:** `tools/build-release.sh android` on the system's JDK 27 (debug and unsigned release APK) and `tools/build-release.sh windows` from Linux, both from an empty build tree
 - **Problem.** The user uses the system's JDK, but the script always took `build/tools/jdk21`.
 - **Fix.** `find_jdk`: `$JAVA_HOME`, then the system's `javac` 17 or newer, then `build/tools/jdk21`. `tools/android/android-sign.sh` picks its `keytool` the same way (checked with a throwaway key); the bundled JDK is deleted from this machine.
@@ -1562,7 +1562,7 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 
 - **Date:** 2026-12-27
 - **Area:** input
-- **Files:** `port/src/driving.cpp` (new), `port/src/driving.hpp` (new), `Source/CarPhysics.cpp`, `port/compat/src/pad.cpp`, `port/src/settings.cpp`, `port/src/settings.hpp`, `port/CMakeLists.txt`, `port/resources/translations/*_ui.txt` (7 files), `README.md`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Files:** `port/src/driving.cpp` (new), `port/src/driving.hpp` (new), `Source/CarPhysics.cpp`, `port/compat/src/pad.cpp`, `port/src/settings.cpp`, `port/src/settings.hpp`, `port/CMakeLists.txt`, `port/resources/translations/*_ui.txt` (7 files), `README.md`, `docs-3d/REFERENCE-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
 - **Verified:** `tools/build3d.sh --target gta2` links; hidden runs on the test map with `REG2_3D_DRIVEDBG=1`, scripted manoeuvres in both handlings (models 0, 1, 11, 12, 17, 54; the lone cab 63 in MODERN only); a 28-input random drive in `bil` with walls and grass (606 steps in MODERN), then the switch to ORIGINAL in the pause menu and the same car driven on in ORIGINAL; virtual pad at 60 % trigger and 45 % stick in both; screenshots of the GENERAL page in both values; `ui_translations.py check` 0 problems. **Not verified:** by hand on a real pad or keyboard; a cab with its trailer hitched, oil, water and a network game (they take the original's path by the conditions in `Applies` / `Modern`, not run); Windows and Android builds
 - **Problem.** The user: "Zaimplementuj nowy odzielny system i handling sterowania pojazdami, ale musi zostać też orygilany, ustaw tez przęłacznik w menu do zmiany".
 - **Fix.** `PortDriving::Step` drives the player's car in place of the original's four calls when the option is MODERN; the original's code is the `else`, unedited. A two-axle model with a grip limit per axle, solved in turns (6 passes a step), from the car's own `nyc.gci` numbers. Three things the measurements changed: the first grip and engine numbers were too fast and too wide for the city; backwards the steered wheels trail and the car span round (the lock is held to 60 % of the grip there); the original's dead zone in `IntegrateAndClampVelocities` swallowed a tank's first step every time, so it never pulled away (MODERN integrates without it).
@@ -1697,3 +1697,43 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
   against screenshots taken before the change (main menu, options, pause tabs).
 - **Not checked:** touch, the network game's pause menu and lobby page, 4:3 and ultrawide, the web and non-SDL builds,
   Windows, key capture on KEYBINDINGS, the saves page inside the pause menu with more saves than fit.
+
+## Turn 1012 — the main menu and the results page redesigned, widescreen menus without bars, the repository and the docs cleaned for release
+
+- **Date:** 2026-12-28
+- **Area:** frontend, docs
+- **Files:** `port/src/menu_front.inl` (new), `port/src/menu.cpp`, `menu.hpp`, `menu_modern.inl`, `menu_shell.cpp`,
+  `menu_shell.hpp`, `frontend_page.cpp`, `frontend_page.hpp`, `options_menu.cpp`, `options_menu.hpp`,
+  `port/renderer/gbh_api.cpp`, `Source/Frontend.cpp`; `docs-3d/README-3D.md` (rewritten), `docs-3d/REFERENCE-3D.md`
+  (the old README-3D), `docs-3d/PLAN-MENU.md`, `tools/models/vr/` (from `assets/vr/`), `tools/atlas/veg_atlas.py`
+- **Verified:** Linux, OpenGL, headless gamescope with scripted keys and mouse, screenshots at 1280x720, 2560x1080 and
+  1024x768: start page, PLAY, name entry, VIEW HIGH SCORES, the options, the "player quit" results page; mouse (hover,
+  click, value arrows, right button back) on the wide layout; CLASSIC start page and PLAY unchanged;
+  `upstream_report.py --check` passes; `assets/` holds 212 files, all of the shipped patterns.
+
+**Problem.** The user rejected turn 1011's main menu (not redesigned, the pause backdrop in it, selection bars off
+the text) and asked for: no black bars on a wide screen, the DMA and Rockstar logos kept, the results page after a
+game in the new style, a clean `assets/`, and simpler documentation.
+
+**Fix.**
+- `menu_front.inl`: MENU STYLE NEW draws the start page, PLAY (with name entry), VIEW HIGH SCORES and the results
+  (dead, quit, area complete, bonus stage) itself; `Frontend::DrawMenu` hands over through `PortFrontend::DrawPage`
+  (turn 1011's `Highlight` hook is gone). The options, their state and input stay the frontend's; the mouse finds the
+  rows drawn last (`PortMenu::FrontPageMouse`).
+- `frontend_page.cpp` `ModernBackground`: the page is the whole frame (`PortMenuShell::SetFrame(..., wide)`,
+  `pgbh_SetWindow` widened); black, the screen's photo in its own pixels at the left edge (DMA logo in it), the art's
+  GTA2 logo pad, the Rockstar logo taken from `1.tga` small in the upper right corner (picture slot 17). The results
+  pages have no photo: the art's badge (GTA2 or R.I.P.) heads the left column and the DMA logo from
+  `LevelComplete.tga` stands in the footer (slot 18; `kNumPictures` 17 -> 19).
+- One rule for the text in a bar (`kModernInk`), drawn triangles for the value arrows (`PortMenuShell::Arrow`),
+  `PortMenuShell::Left()/Right()` give the options pages up to 880 units on a wide frame.
+- PLAY keeps VIEW HIGH SCORES as a row; the room under the rows is free for a later CUSTOM LEVELS row.
+- Clean-up: `assets/vr` (hand models no code loads) moved to `tools/models/vr`; `veg_atlas.py` writes its preview PNG
+  only with `--preview`; stray files out of `assets/`.
+- Docs: `README-3D.md` is a short way in; its 10 000 lines are `REFERENCE-3D.md` (references repointed in code and
+  docs); dead paths of the removed Blender car builder fixed in the current knowledge-base files; `PLAN-MENU.md`
+  rewritten.
+
+**Measured.** `README-3D.md` 10 168 -> about 110 lines. Not checked: the results pages for dead / area complete /
+bonus stage (same code, not reached in a test), the pause menu after the shared text-centring change beyond its GAME
+tab, pad, touch, other languages, Vulkan, Windows, Android at run time.
