@@ -1771,6 +1771,7 @@ void Draw()
         if (i == 0 && sMode == kCar)
         {
             Bar(x, y, k * 0.8f * faint, SDL_min(1.0f, k * 0.8f) * faint);
+            // reG2-3D (turn 1013): at rest the knob is in the middle
             Circle(x + (s.mOn ? s.mSlide : 0) * kSlideReach * sLayout.mUnit, y, kKnobRadius * sLayout.mUnit, Rgba(0xFFFFFF, knob), 0);
             continue;
         }
