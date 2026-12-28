@@ -827,7 +827,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
             PortPauseMenu::HandleKey(PortPauseMenu::kOpenMapAction, gGame_0x40->mLocalPlayer);
             return;
         }
-        if (sMode == kMenu)
+        if (sMode == kMenu) // reG2-3D (turn 1013): the d-pad only without the tap menu
         {
             f32 cx, cy, r;
             DpadPlace(&cx, &cy, &r);
@@ -1652,7 +1652,7 @@ f32 MenuButtonsLeft()
     int frameW = 640, frameH = 480;
     port_FrameSize(&frameW, &frameH);
     f32 left = static_cast<f32>(frameW);
-    if (!sVisible || sMode != kMenu || TapMenu())
+    if (!sVisible || sMode != kMenu || TapMenu()) // reG2-3D (turn 1013)
     {
         return left;
     }
@@ -1775,6 +1775,7 @@ void Draw()
             continue;
         }
         Plate(x, y, stickR, k * 0.8f * faint, false);
+        // reG2-3D (turn 1013): only TWIN STICK's aiming stick fires
         const bool firing = i == 1 && sMode == kTwin && s.mOn && sqrtf(s.mDx * s.mDx + s.mDy * s.mDy) >= kFireForce;
         const f32 kx = s.mOn ? s.mDx : 0, ky = s.mOn ? s.mDy : 0; // reG2-3D (turn 1013): at rest the knob is in the middle
         Circle(x + kx * stickR, y + ky * stickR, stickR * 0.42f, Rgba(firing || (s.mOn && s.mSprint) ? 0xFFD84A : 0xFFFFFF, knob), 0); // reG2-3D (turn 1000)
