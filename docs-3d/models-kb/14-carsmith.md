@@ -212,14 +212,26 @@ Car 26 (the small hot dog dummy) is left in its box: it is its sister's sprite d
 `drawn.of_glb(spec, path)` gives the checkers (`carcheck.py`, `compare.py`, `pixelcheck.py`) the spec to match: as
 drawn when the file states its plan, the box for an older file. The A-Type went from 340 missing pixels of 2000 to 8.
 
-### The floor under open frames (`belly.py`, `belly.json`)
+### Onto the outline, and the floor under open frames (`belly.py`, `belly.json`)
 
-A sprite is solid: it draws dark metal between a tractor's chassis rails and under a transporter's runways, where a
-model of rails and decks shows the road. `belly.fill` (in `build.py`, after the stretch) looks at the model from above
-in sprite pixels and lays a flat `car_trim` plate at y 0.078 under every drawn pixel left open, inner pixels only (a
-drawn pixel with all eight neighbours drawn) and holes of 3 pixels or more. The opaque masks are in `belly.json`
-(`python3 tools/models/carsmith/belly.py` rewrites it from the style file) so the build needs no game data. Truck Cab
-366 missing pixels → 16, Transporter 782 → 144, Tow Truck 270 → 66.
+Two steps of `build.py` after the stretch, both against the sprite's opaque pixels. The masks are in `belly.json`
+(`python3 tools/models/carsmith/belly.py` rewrites it from the style file) so the build needs no game data.
+
+`belly.trim` draws in whatever stands outside the picture. A vehicle of boxes (rail stock, trailers, the tank) is as
+wide as its widest row while its picture steps a pixel in and out along the side (ribs, brackets, steps) and rounds
+its corners; a car's ends are a bumper's bar where the picture is a rounded nose. The outline is each side's outermost
+drawn pixel a row, joined straight from row to row; triangles that reach more than a quarter of a pixel (`SLIVER`)
+outside it are cut at the rows where the outline bends and their points moved in across, the rest have their points
+moved only. Then the same along the car, column by column, for the two ends. Tyres and rims are left round. It costs
+triangles: the fleet went from 2.85 to 3.20 million.
+
+`belly.fill` lays a flat `car_trim` plate under every drawn pixel the model leaves open. A sprite is solid: it draws
+dark metal between a tractor's chassis rails and under a transporter's runways, where a model of rails and decks shows
+the road. Each hole's plate lies 0.012 under the low metal round it (the lower quarter of the heights of its
+neighbours, never under y 0.078), so it closes the frame it lies in — one height for all showed from the side as a
+line hanging under the transporter. For a car only inner pixels count (all eight neighbours drawn) and holes of 3
+pixels or more; with `edge=True` — everything in `trucks.WHOLE` and `trucks.ROWS`, and the wrecks, whose panels are
+bent in after the fit — the plates go out to the outline: buffers, brackets, a wreck's burnt floor.
 
 ### Lamps (`lamps.py`, `lamps.json`)
 
@@ -371,8 +383,10 @@ python3 tools/models/carsmith/pixelcheck.py --cars build/carsmith [--only 42,56]
 `pixelcheck.py` counts, per car, the sprite's pixels the model does not cover from above (missing: red on the sheet)
 and the pixels it covers outside the picture (extra: blue), a pixel counting as covered above 50 %; for traced cars
 also the side glass against the traced band (informative: the panes are narrower than the band by the rail and sill).
-It is a measure, not a gate. Fleet on 2026-12-29: 216,463 sprite pixels; before the drawn size, the follow-the-edge
-outline and the floor plates 6500 missing (3.00 %) and 5099 extra (2.36 %).
+It is a measure, not a gate. Fleet on 2026-12-29: 216,463 sprite pixels, 608 missing (0.28 %) and 416 extra (0.19 %);
+before the drawn size, the follow-the-edge outline, the trim and the plates 6500 (3.00 %) and 5099 (2.36 %). What is
+left: transparent pixels inside a picture that the model covers (the flat wagon's and the transporter's slots, 101 and
+70), car 26, and corners a hull rounds more than its picture (Big Bug 35, Pacifier 31).
 
 `audit_car_models.py` (`--doubles`, `--overlaps`) reads `assets/models/cars`; its `CARS` constant names the folder.
 Look at the result in the game as well (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=<id> REG2_3D_TESTSKIN=<sprite>`): the
