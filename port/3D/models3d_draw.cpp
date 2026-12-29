@@ -10663,8 +10663,8 @@ static void HoldWheel(const PortModels3D::Model* pModel, const PedClipPlay& clip
         const float d = fmaxf(fminf(wanted, (a + b) * 0.999f), fabsf(a - b) + 0.001f);
         const float along = (a * a - b * b + d * d) / (2.0f * d);
         const float off = sqrtf(fmaxf(a * a - along * along, 0.0f));
-        // The elbow hangs, a little out from the body.
-        const float hang[3] = {side ? -0.40f : 0.40f, -1.0f, 0.15f};
+        // The elbow hangs beside the body: held out from it, it went through the door of a narrow car.
+        const float hang[3] = {side ? 0.10f : -0.10f, -1.0f, 0.15f};
         const float dot = hang[0] * reach[0] + hang[1] * reach[1] + hang[2] * reach[2];
         float bend[3] = {hang[0] - reach[0] * dot, hang[1] - reach[1] * dot, hang[2] - reach[2] * dot};
         Normalise(bend);
@@ -10681,7 +10681,9 @@ static void HoldWheel(const PortModels3D::Model* pModel, const PedClipPlay& clip
         static const bool sHoldDbg = getenv("REG2_3D_HOLDDBG") != nullptr;
         if (sHoldDbg)
         {
-            fprintf(stderr, "[hold] %s hand: %.4f cells short of the rim\n", side ? "right" : "left", fmaxf(wanted - d, 0.0f));
+            fprintf(stderr, "[hold] %s hand: %.4f cells short of the rim; shoulder %.3f %.3f %.3f elbow %.3f %.3f %.3f hand %.3f %.3f %.3f\n",
+                    side ? "right" : "left", fmaxf(wanted - d, 0.0f), shoulder[0], shoulder[1], shoulder[2], elbow[0], elbow[1], elbow[2],
+                    newHand[12], newHand[13], newHand[14]);
         }
         // The fingers hang on the hand: they keep their places in it.
         const float* h = global[hand];

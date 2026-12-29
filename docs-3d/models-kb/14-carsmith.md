@@ -361,6 +361,8 @@ the taxi's partition and meter, the limousines' lounge, the ambulance's ward, th
   moves it back, down and sideways until the whole rim is inside the body, at most `ARM` (.092) ahead of the seat so the hands
   reach it; the dashboard is built afterwards, where the wheel ended. `wheel_of` / `round_wheel` keep it round and rigid when
   `fit` or `taller` stretches the car: use them around any new stretch.
+- `driver=(seat, wheel, size)` (turn 1094, the Schmidt): the driver's seat and the wheel in cells from the middle, and the wheel's
+  size, for a cabin whose door leaves his arm no room. Eye, dashboard and pedals follow; the chairs stay.
 - `cabincheck.py` flags a gap in the rim (`GAP`, degrees), an oval one (`OVAL`) and one too near the body (`ROOM`).
 - **The cabin is rebuilt with the body, every time**: `furnish` places everything from the hull the car was just drawn
   with (`Room`: floor, belt, `half(z, y)` from `G` and `R`), so a wall that leans differently or a wider roof moves lining,

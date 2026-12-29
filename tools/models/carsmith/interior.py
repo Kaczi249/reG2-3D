@@ -187,10 +187,10 @@ def rim_radius(style):
     return WHEEL_R * (1.06 if style == "forties" else .92 if style == "sport" else 1.0)
 
 
-def steering(m, c, style):
+def steering(m, c, style, k=1.0):
     c = np.asarray(c, float)
     u, v = X, np.cross(AXIS, X)
-    r, thick = rim_radius(style), .0032 if style == "sport" else .0026
+    r, thick = rim_radius(style) * k, .0032 if style == "sport" else .0026
     a = np.linspace(0, 2 * np.pi, 32, endpoint=False)
     sweep(m, WHEEL, c + np.cos(a)[:, None] * u * r + np.sin(a)[:, None] * v * r, AXIS, circle(thick, 7), closed=True)
     hub = c - AXIS * .010
@@ -524,7 +524,10 @@ def places(car, room):
     # ---- the driver
     # Built as in a drawing of a car with its wheel on the left, at -x, and then mirrored: the level is left-handed, so on
     # the screen +x is the car's left, where the game's driver gets in (door 0).
-    dx = seats[0][0]
+    dx, small = seats[0][0], 1.0
+    if st["driver"]:        # a cabin so narrow that his elbow was in the door: he sits nearer the middle, on what is there
+        side, dx, small = st["driver"][0], -st["driver"][1], st["driver"][2]
+        seats = [(side if x > 0 and z == z0 else x, y, z) for x, y, z in seats]         # (his is the one at +x: see above)
     before = {k: len(v) for k, v in m.parts.items()}
     wheel = np.array([dx, dash_y + (.016 if fam == "van" else .008), zw])
     low = perch + .044 + WHEEL_R * .87                  # his knees go under it
@@ -532,7 +535,7 @@ def places(car, room):
     wheel = wheel_place(car, wheel, z0)
     dx = wheel[0]
     dashboard(car, room, zd, dash_y, dx)
-    steering(m, wheel, fam)
+    steering(m, wheel, fam, small)
     lever = fam in ("forties", "fifties")
     column(m, wheel, zd - .01, fam, lever)
     pedals(m, dx, fy, max(zd - .040, float(room.screen(abs(dx))) + .036))
@@ -552,7 +555,7 @@ def places(car, room):
     eye = (sx, min(max(sy + (EYE / 1.15 if st["box"] else EYE), look), float(h.C(sz)) - .030), sz + .012)
     seats = settle(car, seats, z0)
     m.anchors = {"seats": np.array(seats), "eye": np.array([eye]), "wheel": np.array([wheel])}
-    m.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(rim_radius(fam), 5)}
+    m.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(rim_radius(fam) * small, 5)}
 
 
 def wheel_place(car, c, z0):

@@ -5419,7 +5419,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTDAMAGE=<0..1>` | with `REG2_3D_TESTMODEL=<car>`: dents, soot and cracked glass on the test model |
 | `REG2_3D_TESTSTEER=<radians>` | the test car's steering wheel at that angle, positive = left (with `REG2_3D_TESTCABIN=1`, `REG2_3D_TESTRIDERS=1` for the hands) |
 | `REG2_3D_NOSTEERWHEEL=1` | steering wheels do not turn |
-| `REG2_3D_HOLDDBG=1` | logs how far each hand is from its place on the steering wheel's rim |
+| `REG2_3D_HOLDDBG=1` | logs how far each hand is from its place on the steering wheel's rim, and where shoulder, elbow and hand are |
 | `REG2_3D_TESTWRECK=1` | with `REG2_3D_TESTMODEL=<car>`: the wreck pose — the burnt-out body sits on its springs |
 | `REG2_3D_TESTCLIP=<clip>,<key>[,<mirror>]` | with `REG2_3D_TESTMODEL=<ped>`: the body in one key of an action clip (`port/3D/ped_clips.hpp`: 0 jump, 1 enter door, 2 enter seat, 3 carjack, 4 exit, 5 pulled out, 6 punch, 7/8 fall front/behind, 9 drop, 10 lying, 11 drowning); replaces `TESTPOSE` and `TESTPRONE` |
 | `REG2_3D_TESTMODEL=<n>` | holds a single model (index from `addons/models/index.json`) 1,6 cells in front of the camera — checking an individual file |

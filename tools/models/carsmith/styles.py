@@ -18,6 +18,7 @@ lamp_x, tail_x = art columns of a headlight's and a brake light's centre from th
 should not stand where the game lights them (lamps.json); 0 = where the family puts them.
 cone = (row where the cabin starts to narrow towards the back, how full the curve is, half width of its tip), or None.
 cone_rows = ((row, half width), ...) of the cone's foot where one curve does not follow the sprite.
+driver = (his seat, the wheel: cells from the middle, the wheel's size) where the doors leave his arm no room, or None.
 head_bow = share of the windscreen's bow that is gone at its upper edge (1 = the edge runs straight across).
 roof_from = row from which the roof has its own width, when it is `roof_wf` wide over the windscreen.
 side_windows = ((row, row), ...): the panes of a side from the front, instead of those the doors give.
@@ -48,7 +49,7 @@ BASE = dict(
     tail_in=.024, tail_d=.034, tail_exp=.58, tail_c=.28, tail_tuck=.05, tail_lean=.05,
     # parts
     wheel=.066, tyre=.040, rim="cap", arch=1.13, lip=.0045, lip_mat=None, skirt=False,
-    glass_frame="car_chrome", split_front=0.0, split_rear=0.0, canopy=False, ws_margin=(.006, .007, .011), ws_band=(.025, .015), screen_r=.007, rs_margin=(.007, .008, .012), rs_side=.66, rs_foot=.12, rs_corner=.011, rs_wrap=False, rear_flat=.45, cone=None, cone_rows=None, rs_end=None, head_bow=.25,
+    glass_frame="car_chrome", split_front=0.0, split_rear=0.0, canopy=False, ws_margin=(.006, .007, .011), ws_band=(.025, .015), screen_r=.007, rs_margin=(.007, .008, .012), rs_side=.66, rs_foot=.12, rs_corner=.011, rs_wrap=False, rear_flat=.45, cone=None, cone_rows=None, rs_end=None, head_bow=.25, driver=None,
     side_sill=.015, rail=.018, pillar=.021, quarter=True, door_top=True, win_ease=.012, calm=1.2, canvas=0, side_open=None, seat_rows=None, rear_bumper=True,
     grille=None, lamps=("round", .015, .50, .74), tails=("round", .010, .47, .80), bumper=("car_chrome", .235, .032, .013), guards=2,
     spear=None, strips=(), mirrors=True, plate=True, win_r=.006, gull=None, door_swing=None, fold=False, rail_line=None, panes=0, win_doors=9, quarter_min=.085, tail_glass=None, exhaust=1, wipers=True, interior=True, extras=(), kit=("hinges", "cap", "cowl"), lamp_size=1.22, grille_size=1.15,
@@ -140,7 +141,7 @@ CARS = {
             cone=(72, 1.7, 1.6), boot_w=1.6, boot_wt=1.6, sill=.172, nose_h=.575, cowl_h=.655, belt_h=.625, belt_r=.62, boot_h=.625, tail_h=.45, boot_arch=.5,
             fend_nose=.49, fend_f=.585, fend_m=.585, fend_r=.585, fend_tail=.445, valley_f=.555, valley_c=.61, valley_r=.60, valley_round=.4, rs_bulge=.30,
             roof_crown=.14, roof_exp=2.2, tumble_exp=1.9, roof_wr=11.5, hood_crown=.075, win_r=.028, flank_flat=.70,
-            grille=TALL(.010, .012, .0, .05, 3), wheel=.054, split_front=.0, rs_vee=False, lamps=("round", .012, .52, .62), strips=((0, 6, 20, .004, .004),), ws_reach=3),
+            grille=TALL(.010, .012, .0, .05, 3), wheel=.054, split_front=.0, rs_vee=False, lamps=("round", .012, .52, .62), strips=((0, 6, 20, .004, .004),), ws_reach=3, driver=(.039, .030, .91)),
     37: car("sport", (40, 61, 9), (92, 111, 0), 22.4, 17, (16, 22), rear_louvre=True, tail_h=.60, H=.255, lamps=("oval", .013, .47, .74), nostrils=(14, 9),
             boot_h=.67, bumper=None),
     # (the Bug's body on balloon tyres: the same arch from the windscreen to the tail)

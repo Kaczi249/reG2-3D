@@ -3437,3 +3437,17 @@ keyboard's keys.
 (`kReG2Lighting`). The MODERN mode turns it on, and so does its own row in GRAPHICS. Desktops and the web keep it on.
 **Known.** A phone that already has a saved mode keeps the lighting it has: MODE then shows CUSTOM instead of RE-G2 until RE-G2
 is chosen again.
+
+## Turn 1094 — The driver's arm stays out of the door (Schmidt)
+
+- **Date:** 2026-12-30
+- **Area:** cars
+- **Files:** `tools/models/carsmith/interior.py`, `tools/models/carsmith/styles.py`, `assets/models/cars/car_036.glb`, `port/3D/models3d_draw.cpp`
+- **Verified:** hidden runs, driver's view towards the door with the wheel straight and turned fully both ways: Schmidt (Vulkan and
+  OpenGL), Shark, Jefferson, Romero. `cabincheck` and `pixelcheck` pass for the Schmidt; cars 0, 31, 46 and 62 rebuild byte for
+  byte the same. **Not verified:** the Schmidt with a passenger beside the driver.
+
+**Problem.** In first person the Schmidt's driver had his left forearm in the door, up to 0.029 cells (12 cm).
+**Cause.** The cabin is the narrowest of all, he sat close to its side, and `HoldWheel` held every driver's elbows out from the body.
+**Fix.** The elbows hang beside the body, in every car. The new style key `driver` puts the Schmidt's driver at 0.039 cells from the
+middle instead of 0.056 and his steering wheel at 0.030 instead of 0.052, 9 % smaller. By measurement the arm now clears the door.
