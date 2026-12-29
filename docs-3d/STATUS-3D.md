@@ -2617,7 +2617,7 @@ between the two the run frames slide over the ground.
 (`!PortFrame3D::TppActive()`; the top-down view draws sprites also through the 3D pipeline) the stick's place in the
 band is rounded to walk or run at its middle (67.5 % of the stick's travel).
 
-## Turn 1049 — the game checked on Android emulators (Android 16 and 8, x86_64); `tools/android/emu_tiers.py`
+## Turn 1051 — the game checked on Android emulators (Android 16 and 8, x86_64); `tools/android/emu_tiers.py`
 
 - **Date:** 2026-12-29
 - **Area:** build

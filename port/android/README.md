@@ -127,7 +127,7 @@ default GLES translator takes 76 dynamic lights of the renderer's 256 (the rende
 takes them all. Game data can be pushed straight into the game folder with `adb push`, or as a .zip into
 `/sdcard/Download` for the setup.
 
-reG2-3D, an emulator without a window (turn 1049; everything under `build/`, the SDK is `build/tools/android-sdk`):
+reG2-3D, an emulator without a window (turn 1051; everything under `build/`, the SDK is `build/tools/android-sdk`):
 
 ```sh
 SDK="$PWD/build/tools/android-sdk"; export ANDROID_AVD_HOME="$PWD/build/emu/avd" ANDROID_SDK_ROOT="$SDK"
