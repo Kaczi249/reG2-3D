@@ -430,7 +430,7 @@ bool net::ReadSnapshotHeader(BitReader& r, SnapshotHeader& h)
         const int n = (int)r.Bits(2) + 1;
         for (int k = 0; k < n; k++)
         {
-            h.forwarded.controls[i][k] = (r.Bits(1) && k > 0 ? h.forwarded.controls[i][k - 1] : r.Bits(12));
+            h.forwarded.controls[i][k] = r.Bits(1) && k > 0 ? h.forwarded.controls[i][k - 1] : r.Bits(12); // reG2-3D: 32 bits wide, for the walk bit
         }
         h.forwarded.count[i] = (uint8_t)n;
     }

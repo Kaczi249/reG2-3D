@@ -448,7 +448,7 @@ void TestMessages()
     for (int i = 0; i < net::kMaxForwardSlots; i++)
     {
         all.forwarded.count[i] = 1;
-        all.forwarded.controls[i][0] = 0x100 + i;
+        all.forwarded.controls[i][0] = 0x100 + i; // reG2-3D: 32 bits wide, for the walk bit
     }
     net::BitWriter aw;
     net::WriteSnapshotHeader(aw, all);
