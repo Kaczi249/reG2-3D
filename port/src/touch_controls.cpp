@@ -12,7 +12,7 @@
 #include "languages.hpp"
 #include "menu.hpp"
 #include "minimap.hpp"
-#include "modmenu.hpp"
+#include "modmenu.hpp" // reG2-3D (GitHub #65)
 #include "pause_menu.hpp"
 #include "settings.hpp"
 // reG2-3D (turn 693): the touch CAMERA button toggles the 2D/3D camera (PortFrame3D).
@@ -252,7 +252,7 @@ const Button kButtons[] = {
     // A network game's round: SCORES held shows the scoreboard (the pad's Back), CHAT starts a line (F10)
     {kScoresLabel, kBackBit, -1, kInGame, 104, kStrip, 40, true},
     {kChatLabel, 0, -1, kInGame, 152, kStrip, 40, true, SDL_SCANCODE_F10},
-    // The mod menu, in SCORES' place: a network game has none (Active)
+    // reG2-3D (GitHub #65): the mod menu, in SCORES' place: a network game has none (Active)
     {kModLabel, 0, -1, kInGame, 104, kStrip, 40},
     {kOkLabel, kA, -1, kOnMenu, 18, 22, 84},
     {kBackLabel, kB, -1, kOnMenu, 28, 128, 64},
@@ -425,6 +425,7 @@ bool Active(const Button& b)
     {
         return false;
     }
+    // reG2-3D (GitHub #65)
     if (b.mLabel == kModLabel && !PortModMenu::Offered())
     {
         return false;
@@ -447,6 +448,7 @@ void Key(SDL_Scancode scancode, bool down)
 // OK would only cover its rows, so BACK alone stays, in the corner. A network game's results keep the pad's controls.
 bool TapMenu()
 {
+    // reG2-3D (GitHub #65): nor under the mod menu
     return sMode == kMenu && PortSettings::MenuStyleNew() && port_NetRoundPad() != 2 && !PortModMenu::IsOpen();
 }
 
@@ -454,7 +456,7 @@ void DpadPlace(f32* pX, f32* pY, f32* pR)
 {
     const Layout& l = sLayout;
     *pR = kDpadSize * l.mUnit / 2;
-    // The mod menu's panel is on the left: beside OK there
+    // reG2-3D (GitHub #65): the mod menu's panel is on the left: beside OK there
     *pX = PortModMenu::IsOpen() ? l.mRight - 116 * l.mUnit - *pR : l.mLeft + 36 * l.mUnit + *pR;
     *pY = l.mBottom - 28 * l.mUnit - *pR;
 }
@@ -476,6 +478,7 @@ Mode CurrentMode()
     {
         return kMap;
     }
+    // reG2-3D (GitHub #65): the mod menu has the menus' controls too
     // A network game's results: the d-pad and OK choose the next map
     if (!port_GameRunning() || PortPauseMenu::IsOpen() || port_NetRoundPad() == 2 || PortModMenu::IsOpen())
     {
@@ -921,7 +924,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
                 {
                     PortFrame3D::RequestViewToggle();
                 }
-                else if (kButtons[hit].mLabel == kModLabel)
+                else if (kButtons[hit].mLabel == kModLabel) // reG2-3D (GitHub #65)
                 {
                     PortModMenu::PadPress(PortModMenu::kPadToggle);
                 }
@@ -981,7 +984,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
             return;
         }
     }
-    if (sMode == kMenu && !PortModMenu::IsOpen()) // the mod menu takes no pointer
+    if (sMode == kMenu && !PortModMenu::IsOpen()) // reG2-3D (GitHub #65): the mod menu takes no pointer
     {
         f.mKind = kMouseFinger;
         // reG2-3D: where it went down, to tell a tap from a scroll
