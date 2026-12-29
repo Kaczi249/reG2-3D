@@ -7,13 +7,13 @@ top-down picture in every remap. Markings are faces of their own above the lacqu
 
     python3 tools/models/carsmith/lacquer.py                             # pick the points again -> lacquer.json
 
-A plain car's colours are its panels' lit lacquer, read by sprite.py (roof, bonnet, boot; the body wears the bonnet's).
+A plain car has one colour, the dominant one of its bonnet's lit lacquer, read by sprite.py (see _panel).
 Where that reading is not trusted the body's colour is the lit half of every lacquer pixel of the sprite - the ones
 that change their hue from one colour variant to another. PAINT names the places for everything else:
 
 PAINT[car][name] is a list of boxes (x0, x1, r0, r1) in art pixels - |x| from the centre line, rows from the nose - or
 ("fixed", r, g, b), or ("bright", boxes) for a thin light line among darker art, or ("lit", boxes) for paint among black
-panel gaps, or ("at", points) for single places (x from the centre line, signed; row from the nose). The first name, `body`, is the lacquer of everything that has no colour of its own; `hood`, `roof`, `boot`,
+panel gaps. The first name, `body`, is the lacquer of everything that has no colour of its own; `hood`, `roof`, `boot`,
 `nose`, `flank` recolour that part of the shell. `cabin` is the pillars and window frames: a hardtop
 with a colour of its own (`roof` and `cabin`), which the sprite draws the same grey in every colour of the car.
 """
@@ -68,11 +68,6 @@ PAINT = {
     66: dict(body=[(6, 30, 50, 62), (20, 34, 215, 240)]),
     67: dict(body=[(6, 30, 30, 100)]),
     68: dict(body=[(6, 30, 30, 100)]),
-    # The black car (variant 2, the Zaibatsu's) is painted in greys that lean to green, most of all on the lit roof. These
-    # are the places whose shades are black there and still the car's own colour in the other eleven variants.
-    70: dict(body=("at", [(-7, 17), (-27, 9), (-23, 9), (23, 9), (-25, 11), (-27, 15), (-13, 19), (13, 21), (-13, 23),
-                          (13, 23), (-13, 25), (13, 25), (-13, 119), (-13, 119), (-13, 119), (-13, 119), (-27, 7), (27, 7),
-                          (27, 13), (15, 21), (-23, 109), (-23, 111), (25, 113), (-11, 121)])),
     71: dict(body=[(0, 5, 18, 55), (0, 5, 76, 108)], stripe=[(8, 14, 20, 55)]),
     83: dict(body=[(9, 20, 20, 35), (9, 13, 62, 90)], stripe=[(0, 6, 62, 90)]),
     86: dict(body=[(12, 28, 60, 170)], strip=[(0, 8, 80, 110)]),
@@ -80,38 +75,39 @@ PAINT = {
 _store = None
 
 
-# How far a bonnet or a boot is taken towards the roof's lacquer. The sprite draws the roof lightest and the bonnet at
-# about .6 of it, which is how the artist says "higher"; on a body with a light of its own the full step reads as two
-# colours, so the panels below the roof keep half of it.
-TOWARDS_ROOF = .5
+# Turn 1081: a plain car is one colour, the one most of its bonnet has. Until then its panels were read one by one and
+# the bonnet was taken half way to the roof's lacquer: the sprite draws the roof in other shades of the palette, up to 70
+# degrees of hue away, so the mixture was a colour the picture has nowhere (the Zaibatsu's black Z-Type came out green).
+SAME = {84: 14, 48: 47}  # reads that car's sprite: the same one (84), or the same body without an engine on it (48)
+DOMINANT = 1 / 3.0       # the share of the bonnet's places that is averaged: those nearest to its median
 
 
 def paint(car):
-    """name -> boxes, the body first. A plain car's colours are its panels' lit lacquer as sprite.py reads them:
-    ("panel", name) stands for that reading; the body (flanks, nose, tail) wears the bonnet's."""
+    """name -> boxes, the body first. A plain car wears its bonnet's dominant colour all over: ("panel", "hood") stands
+    for the places on it that sprite.py read."""
     got = dict(PAINT.get(car, {}))
     if not got:
         import sprite
-        a = sprite.read(car)
+        a = sprite.read(SAME.get(car, car))
         if a and a.get("ok"):
-            got = dict(body=("panel", "hood"), roof=("panel", "roof"), hood=("panel", "hood"), boot=("panel", "boot" if "boot" in a["points"] else "hood"))
+            got = dict(body=("panel", "hood"))
     out = {"body": got.pop("body", None)}
     out.update(got)
     return out
 
 
-def _panel(car, name):
-    """The sample points of a panel, as (u, v) of the art rectangle; below the roof half of them are the roof's."""
+def _panel(car, name, every, bare=None):
+    """The places of a panel, as (u, v) of the art rectangle, whose colour is nearest to the panel's median in all the
+    colour variants together. Without the highlights and the shaded edges their mean is the panel's dominant colour."""
     import sprite
-    a = sprite.read(car)["points"]
-    own = np.array(a[name]).reshape(-1, 2)
-    if name == "roof":
-        return own
-    roof = np.array(a["roof"]).reshape(-1, 2)
-    n = min(len(own), len(roof))
-    k = int(round(n * TOWARDS_ROOF))
-    pick = lambda q, m: q[np.unique(np.linspace(0, len(q) - 1, max(m, 1)).astype(int))]
-    return np.concatenate([pick(own, n - k), pick(roof, k)]) if k else own
+    q = np.array(sprite.read(SAME.get(car, car))["points"][name]).reshape(-1, 2)
+    h, w = every[0].shape[:2]
+    if bare is not None:        # only where this car's own sprite shows the same metal
+        y, x = (q[:, 1] * h).astype(int), (q[:, 0] * w).astype(int)
+        q = q[(np.stack(every)[:, y, x] == np.stack(bare)[:, y, x]).all((0, 2))]
+    v = np.stack(every).astype(float)[:, (q[:, 1] * h).astype(int), (q[:, 0] * w).astype(int), :3]      # variant, place, rgb
+    off = np.abs(v - np.median(v, 1, keepdims=True)) / np.maximum(np.median(v, 1, keepdims=True), 8)
+    return q[np.sort(np.argsort(off.mean((0, 2)), kind="stable")[:max(8, int(len(q) * DOMINANT))])]
 
 
 def names(car):
@@ -161,6 +157,12 @@ def measure(atlases, sheets=None, sty=None):
         if page not in pages:
             pages[page] = Image.open(os.path.join(atlases, page)).convert("RGBA")
         return np.array(pages[page].crop((e["x"] + r[0], e["y"] + r[1], e["x"] + r[2], e["y"] + r[3])))
+    def bare(car):
+        """The pictures of the car whose sprite is read in this one's place, if it is another picture."""
+        if style is None or car not in SAME or car == 84:
+            return None
+        return list(style.pictures(json.load(open(os.path.join(root, "tools/specs/cars/car_spec_%03d.json" % SAME[car]))), True)[:, ::-1])
+
     for f in sorted(os.listdir(os.path.join(root, "tools/specs/cars"))):
         if not f.startswith("car_spec_"):
             continue
@@ -177,20 +179,13 @@ def measure(atlases, sheets=None, sty=None):
                 out[name], seen[name] = out[boxes], seen[boxes]
                 continue
             if boxes and boxes[0] == "panel":
-                picks = [tuple(q) for q in _panel(spec["car"], boxes[1])]
+                picks = [tuple(q) for q in _panel(spec["car"], boxes[1], every, bare(spec["car"]))]
                 out[name] = [round(float(q), 4) for p in picks for q in p]
                 c = seen[name] = np.mean([art[int(v * h), int(u * w)] for u, v in picks], 0)
                 print("car %2d %-14s %-8s %s (panel)" % (spec["car"], spec["name"][:14], name, c.astype(int)))
                 continue
             if boxes and boxes[0] == "fixed":
                 out[name], seen[name] = list(boxes[1:]), np.array(boxes[1:]) * 255
-                continue
-            if boxes and boxes[0] == "at":
-                picks = [((q + w / 2) / w, (r + .5) / h) for q, r in boxes[1]]
-                picks = [(u, 1 - v) for u, v in picks]       # (the picture is stored tail first)
-                out[name] = [round(float(q), 4) for p in picks for q in p]
-                c = seen[name] = np.mean([art[int(v * h), int(u * w)] for u, v in picks], 0)
-                print("car %2d %-14s %-8s %s (at)" % (spec["car"], spec["name"][:14], name, c.astype(int)))
                 continue
             if boxes and boxes[0] == "bright":
                 boxes, lo, hi = boxes[1], .86, .97

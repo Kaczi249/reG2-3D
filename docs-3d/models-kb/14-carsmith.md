@@ -10,7 +10,7 @@ python3 tools/models/carsmith/build.py --only 12,51    # a few
 python3 tools/models/carsmith/build.py --install       # -> assets/models/cars, what the game's build copies
 ```
 
-A normal game build (`tools/build3d.sh`, `tools/build-release.sh`) does the last step by itself: the CMake target
+A normal game build (`tools/build.sh`) does the last step by itself: the CMake target
 `reg2_cars` rebuilds `assets/models/cars` whenever a file of the generator, `lacquer.json`, `roof.json`, `sprite.json`, `lamps.json` or a car spec changed, then
 `reg2_assets` copies the folder next to the binary. A `.glb` there that was edited by hand is overwritten by that;
 `-DREG2_BUILD_CARS=OFF` leaves the folder alone. Without Python + numpy the build warns and copies what is there.
@@ -195,9 +195,13 @@ colour variants of the sprite, which is exactly the lacquer. After changing wher
 run `python3 tools/models/carsmith/lacquer.py` to renew `lacquer.json`
 (`--sheets DIR` writes the colours for `modelviewer.py --livery DIR` and `preview.py --livery DIR`).
 
-Colour variant 2 is the black car, painted in greys that lean to green (the lit roof most). The Z-Type (70), which the
-Zaibatsu drive in it, reads its paint at single places (`("at", points)`) that are black there and keep the car's colour in
-the other variants, a little darker. Fourteen other cars wear variant 2 and still come out grey-green in it.
+A plain car has one colour all over, the dominant one of its bonnet: of the bonnet's 48 places the third nearest to the
+median in all variants together (`_panel`). Roof and bonnet are different shades of the palette, up to 70 degrees of hue
+apart, so a mixture is a colour the picture has nowhere. The Meteor with the bared engine (48) reads the plain Meteor's (47)
+bonnet where both sprites show the same metal; the agents' car (84) reads the Eddy's (14), whose sprite it shares.
+
+Colour variant 2 is the black car, drawn in near blacks that lean to green. `CarLacquerTexture` turns that paint, and only
+that one, into a neutral black. The strips of `lacquer.py --sheets` do not know this rule.
 
 Models that share a sprite (23-26 and 85, 14 and 84, 67 and 68) must have the same colour list: the game keeps one
 paint strip per sprite variant. These models need a binary with `CarLacquerTexture`; an older one paints them wrongly.
@@ -290,9 +294,8 @@ still the family's: a patch is the lamp seen from above with its glow, which say
 - `ok` (`trusted`) holds only for the plain car families whose read windscreen lies within 4 rows of the style's and whose
   tones are sane. Only those use the reading.
 
-A car without a `PAINT` entry and with an `ok` reading takes its colours per panel (`("panel", name)`): the roof its own, the
-bonnet, boot and body theirs mixed half and half with the roof's points (`TOWARDS_ROOF`). Other cars without an entry read
-the lit half of all their lacquer.
+A car without a `PAINT` entry and with an `ok` reading takes its one colour from the bonnet (`("panel", "hood")`, see Paint).
+Other cars without an entry read the lit half of all their lacquer.
 
 Heights are not read from the sprite: a roof is drawn as a flat bright plateau with a dark rim, and the art is lit from one
 end, so brightness does not order the panels by height. Heights stay in `styles.py`.
