@@ -68,7 +68,7 @@ modules:
       - ninja -C build -j${FLATPAK_BUILDER_N_JOBS}
       - install -Dm755 build/reG23D /app/bin/reG23D
       # reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside /app/bin/reG23D
-      - cp -r build/assets /app/bin/assets
+      - sh port/packaging/assets.sh build /app/bin
       - sh port/packaging/linux/install_desktop.sh /app build
       - install -Dm644 -t /app/share/doc/reG2 port/README.md
       - install -Dm644 port/3rdParty/libbink/LICENSE /app/share/licenses/$FLATPAK_ID/libbink.txt

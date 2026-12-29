@@ -3292,7 +3292,8 @@ Meteor at full speed into a full-lock bend: largest slip angle 73 -> 27 degrees.
 - **Area:** input, renderer
 - **Files:** `port/patches/InputRecorder_67F8B0.cpp.patch`, `port/src/playextras.cpp`, `port/src/playextras.hpp`,
   `port/src/driving.cpp`, `port/src/driving.hpp`, `port/compat/src/pad.cpp`, `port/3D/vk3d.cpp`, `port/3D/frame3d.cpp`,
-  `port/src/options_menu.cpp`, `port/README.md`, `docs-3d/REFERENCE-3D.md`, `docs-3d/VULKAN-3D.md`
+  `port/src/options_menu.cpp`, `port/README.md`, `port/packaging/assets.sh` and the scripts that call it,
+  `docs-3d/REFERENCE-3D.md`, `docs-3d/VULKAN-3D.md`
 - **Verified:** recordings made with scripted keys and played back in a new process, hidden, bil, CLASSIC controls. On foot with
   sprints and two assisted jumps: the same place and facing at the end. In a car, MODERN three times and ORIGINAL once: all
   424 to 437 steps of the drive log the same. A file with no flag, or the walk's old one, plays with the original's handling.
@@ -3305,3 +3306,9 @@ validation layer had six kinds of messages. 15 changed places in two upstream fi
 the casters of a shadow pass no longer name the shadow maps they are drawn into, every map has its layout from the start, the
 two shadow render passes match, and the shared frame is a linear image by its DRM modifier (where the device has none: as before).
 **Measured.** Validation messages in the two runs: 6 kinds -> none.
+
+**The Linux packages had no 3D assets.** The AppImage, the tar.gz, the Flatpak and the macOS bundle still copied the loose
+`assets/` folder, and builds write `assets.pak` since `c43d83aba`; the copy was skipped without a word, or failed (Flatpak). The
+AppImage was 9 MB, 78 MB in v0.1.3. `port/packaging/assets.sh` copies either one and fails when there is neither. In the macOS
+bundle they now go to `Contents/Resources`, the folder `SDL_GetBasePath` gives there. **Not verified:** the macOS bundle and the
+Flatpak.

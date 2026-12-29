@@ -17,7 +17,7 @@ llvm-strip --strip-unneeded -R .comment -o "$A/usr/lib/libopenal.so.1" "$B/libop
 chmod 755 "$A/usr/bin/reG23D"
 chmod 644 "$A"/usr/lib/*
 # reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside usr/bin/reG23D
-[ -d "$B/assets" ] && cp -r "$B/assets" "$A/usr/bin/assets"
+sh "$HERE/assets.sh" "$B" "$A/usr/bin"
 
 printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/reG23D" "$@"\n' > "$A/AppRun"
 chmod 755 "$A/AppRun"

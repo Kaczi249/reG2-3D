@@ -19,8 +19,8 @@ for s in 16 32 128 256 512; do
 done
 mkdir -p "$APP/Contents/Resources"
 iconutil -c icns -o "$APP/Contents/Resources/reG2.icns" "$I"
-# reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets next to the executable inside the bundle
-[ -d "$B/assets" ] && cp -R "$B/assets" "$APP/Contents/MacOS/assets"
+# reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets in the bundle's Resources, where SDL_GetBasePath looks
+sh "$HERE/assets.sh" "$B" "$APP/Contents/Resources"
 
 otool -L "$APP/Contents/MacOS/reG23D" "$APP"/Contents/Frameworks/*.dylib
 for f in "$APP/Contents/MacOS/reG23D" "$APP"/Contents/Frameworks/*.dylib; do
