@@ -796,20 +796,37 @@ class Car(object):
                     P.lamp(m, p - ax * r * .15, ax, r, "car_lamp_rear", pod=self.sheet("panel", p, side=s)[0], depth=.7 if kind == "pod" else .4, sides=12, sy=1.25 if kind in ("pod", "fin") else 1)
 
     def wipers(self):
-        st, h, m = self.st, self.hull, self.m
-        s = h.surface
-        for sx in (1, -1):
-            x0, x1 = sx * st["hood_wc"] * .30, sx * st["hood_wc"] * .62
-            pts, nn = [], []
-            for t in np.linspace(0, 1, 5):
-                x = x0 + (x1 - x0) * t * .75
-                y = (st["cowl_h"] + .012 + (st["head_h"] - st["cowl_h"]) * .50 * t) * st["H"]
-                hit = h.front(x, y)
-                if hit is None:
-                    return
-                pts.append(hit[0] + hit[1] * .0022)
-                nn.append(hit[1])
-            sweep(m, "car_trim", pts, unit(np.array(nn)), rrect(.0014, .0012, .0005, 1))
+        """Two wipers at rest: each lies along the foot of its half of the windscreen, clear of the view."""
+        st, m = self.st, self.m
+        p, n = [np.concatenate([c[k] for name, chunks in m.parts.items() if "glass" in name and "door" not in name for c in chunks]).reshape(-1, 3, 3) for k in (0, 1)]
+        on = (n[..., 2].mean(1) < -.15) & (p[..., 2].mean(1) < st["zh"] + st["bow"])
+        p, n = p[on], n[on]
+
+        def foot(x, up):
+            """The glass at x, `up` above its lower edge: (point, normal)."""
+            rows = []
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                d = p[:, b, 0] - p[:, a, 0]
+                t = (x - p[:, a, 0]) / np.where(np.abs(d) > 1e-9, d, np.inf)
+                k = (np.abs(d) > 1e-9) & (t >= 0) & (t <= 1)
+                q = np.concatenate([p[k, a] + (p[k, b] - p[k, a]) * t[k, None], n[k, a] + (n[k, b] - n[k, a]) * t[k, None]], 1)
+                rows.append(q)
+            rows = np.concatenate(rows)
+            if not len(rows):
+                return None
+            rows = rows[np.argsort(rows[:, 1])]
+            y = rows[0, 1] + up
+            q = np.array([np.interp(y, rows[:, 1], rows[:, k]) for k in range(6)])
+            return np.array([x, y, q[2]]), unit(q[3:])
+        if not len(p):
+            return
+        x0, x1 = st["split_front"] + .004, float(np.abs(p[..., 0]).max())
+        for s in (1, -1):
+            # The arm's foot by the middle, then the blade, a finger above the frame.
+            on = [foot(s * (x0 + (x1 - x0) * a), up) for a, up in zip((.10, .16, .24, .34, .44, .54, .64, .74), (.0020, .0055) + (.0085,) * 6)]
+            if any(q is None for q in on):
+                continue
+            sweep(m, "car_trim", [q + v * .0022 for q, v in on], np.array([v for _, v in on]), rrect(.0014, .0012, .0005, 1))
 
     def build(self):
         self.shell()
