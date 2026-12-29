@@ -3424,3 +3424,16 @@ tank, and have none.
 (`PortModMenu::Offered`); the d-pad, A and B (touch: the menus' d-pad, OK and BACK) drive it. The footer still names the
 keyboard's keys.
 **On a phone.** The owner tried it on a Mi 9 Lite (0.2.0-dev): it works.
+
+## Turn 1092 — MODERN LIGHTING is off by default on Android
+
+- **Date:** 2026-12-30
+- **Area:** settings
+- **Files:** `port/src/settings.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** the APK builds. The picture without MODERN LIGHTING on Linux with `REG2_3D_TIER=low`, bil, day and night: complete,
+  no shader failed. **Not verified:** the new default itself on a phone or an emulator.
+
+**Asked for by the owner.** RE-G2, the mode of a fresh setup and the welcome page, has MODERN LIGHTING off on Android
+(`kReG2Lighting`). The MODERN mode turns it on, and so does its own row in GRAPHICS. Desktops and the web keep it on.
+**Known.** A phone that already has a saved mode keeps the lighting it has: MODE then shows CUSTOM instead of RE-G2 until RE-G2
+is chosen again.

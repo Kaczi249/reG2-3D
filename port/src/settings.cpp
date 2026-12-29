@@ -2105,13 +2105,19 @@ const s32 kReG2Bloom = 0; // reG2-3D (turn 1049): no BLOOM on a phone or the web
 const s32 kReG2Msaa = 4; // reG2-3D
 const s32 kReG2Bloom = 2; // reG2-3D (turn 1049): RE-G2 has BLOOM at 2 on a desktop
 #endif
+// reG2-3D (turn 1092): RE-G2 has no MODERN LIGHTING on a phone: its GPU pays for it with a smaller, softer picture
+#if defined(__ANDROID__)
+const s32 kReG2Lighting = 0;
+#else
+const s32 kReG2Lighting = 1;
+#endif
 // reG2-3D (turn 828): the MODE table. RE-G2 is the port's own set and the default of every row it holds
 // (ScreenDefault); MODERN is everything the port adds, at its most. A preference (language, volumes, HUD scale,
 // camera zoom, analogue feel, key bindings) is never part of a mode. A row that is a level or a list (BLOOD, the
 // lighting, the gore, the explosions) is stored as the menu counts it, not as a switch.
 const PresetValue kModeValues[] = {
     // reG2-3D: MODERN LIGHTING (with PIXEL LIGHTING merged into it), BLOOD merged to a level and MOTION BLUR
-    {kTrueColour, {0, 1, 1}},          {kBloom, {0, kReG2Bloom, kMaxBloom}} /* reG2-3D (turn 1049): RE-G2 (the default) has BLOOM at 2 on a desktop */,  {kShaders3D, {0, 1, 1}},
+    {kTrueColour, {0, 1, 1}},          {kBloom, {0, kReG2Bloom, kMaxBloom}} /* reG2-3D (turn 1049): RE-G2 (the default) has BLOOM at 2 on a desktop */,  {kShaders3D, {0, kReG2Lighting, 1}}, // reG2-3D (turn 1092): off on a phone
     {kTextureFilter, {0, 2, 4}},       {kAntiAliasing, {0, kReG2Msaa, 8}}, {kShadows, {0, 1, 1}},
     {kHeadlights, {0, 1, 1}},          {kLightEffects, {0, 1, 1}},   {kAmbientOcclusion, {0, 1, 1}},
     {kFireEffects, {0, 1, 1}},         {kGunEffects, {0, 1, 1}},     {kBlood, {1, 2, 2}},
@@ -2216,6 +2222,11 @@ bool ModeMatches(s32 preset)
         // stores 1 for a key that was not there yet, so the two say nothing about the player's choice while the mode
         // is guessed.
         if (sModeGuessing && (id == kBlood || id == kLighting || id == kAimLead)) // reG2-3D (turn 838): AIM LEAD — an old profile's ON came from the old RE-G2 default
+        {
+            continue;
+        }
+        // reG2-3D (turn 1092): nor does an old phone profile's MODERN LIGHTING, ON by the old default
+        if (sModeGuessing && id == kShaders3D && kReG2Lighting == 0)
         {
             continue;
         }
