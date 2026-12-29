@@ -25,6 +25,23 @@ u32 InputWord(u32 inputs);
 // A level ends: the menu is closed and every toggle is off.
 void Reset();
 
+// reG2-3D (GitHub #65): the menu from a gamepad and from the touch controls' MOD button. Offered: the GAME page's
+// MOD MENU and CHEATS are both on and a single-player game is running, not paused. PadPress is one press for the next
+// logic step; the open menu's Back also ends the KEYS page's wait for a key.
+enum PadKey
+{
+    kPadToggle = 1,
+    kPadUp = 2,
+    kPadDown = 4,
+    kPadLeft = 8,
+    kPadRight = 16,
+    kPadChoose = 32,
+    kPadBack = 64,
+};
+bool Offered();
+bool IsOpen();
+void PadPress(u32 keys);
+
 // The same actions the menu runs, for the plugin API (port/src/plugins.cpp, port/include/reg2_plugin.h). Each returns
 // 0 / false without a running single-player game.
 int GetMoney();

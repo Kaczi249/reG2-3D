@@ -20,6 +20,7 @@
 #include <math.h>
 #include "../../src/settings.hpp"
 #include "../../src/driving.hpp" // reG2-3D: VEHICLE HANDLING
+#include "../../src/modmenu.hpp" // reG2-3D: the mod menu from the pad (GitHub #65)
 
 // reG2-3D (turn 741): the 2D/3D view toggle the frame's PollToggle reads (port/3D/frame3d.cpp); V was its own key
 namespace PortFrame3D
@@ -889,7 +890,7 @@ void port_WheelStick(float* pX, float* pY)
 // (up) for the list; and the arrow keys' press edges (Left or Up before, Right or Down after) stepping the stations.
 bool port_RadioHeld()
 {
-    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
+    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping() || PortModMenu::IsOpen())
     {
         return false;
     }
@@ -1513,7 +1514,47 @@ void port_UpdatePad()
     const bool quitShown = inGame && port_QuitMessageShown();
     const int roundPad = inGame && !quitShown ? port_NetRoundPad() : 0;
     const bool roundMenu = roundPad == 2;
-    const bool gameListens = inGame && !quitShown && !roundMenu;
+    // reG2-3D (GitHub #65): the mod menu: the d-pad's up opens it unless a control has that button; open, the d-pad or
+    // the left stick, A and B drive it, and the controls wait for a new press
+    const bool modMenu = inGame && !quitShown && PortModMenu::IsOpen();
+    {
+        static bool sPrevMod[4];
+        const int dirs[4] = {kPadUp, kPadDown, kPadLeft, kPadRight};
+        const u32 keys[4] = {PortModMenu::kPadUp, PortModMenu::kPadDown, PortModMenu::kPadLeft, PortModMenu::kPadRight};
+        for (int d = 0; d < 4; d++)
+        {
+            const bool down = MenuDir(dirs[d]);
+            if (modMenu && down && !sPrevMod[d])
+            {
+                PortModMenu::PadPress(keys[d]);
+            }
+            sPrevMod[d] = down;
+        }
+        static bool sPrevOpen;
+        const bool open = Button(SDL_GAMEPAD_BUTTON_DPAD_UP);
+        if (open && !sPrevOpen && !modMenu && PortModMenu::Offered())
+        {
+            bool free = true;
+            for (int i = 0; i < kNumBindings; i++)
+            {
+                free = free && port_GetPadBinding(i) != kPadUp;
+            }
+            if (free)
+            {
+                PortModMenu::PadPress(PortModMenu::kPadToggle);
+            }
+        }
+        sPrevOpen = open;
+        if (modMenu && a && !sPrevA)
+        {
+            PortModMenu::PadPress(PortModMenu::kPadChoose);
+        }
+        if (modMenu && b && !sPrevB)
+        {
+            PortModMenu::PadPress(PortModMenu::kPadBack);
+        }
+    }
+    const bool gameListens = inGame && !quitShown && !roundMenu && !modMenu;
     const bool chatting = inGame && port_ChatTyping(); // W, A, S, D and F type: they are no controls' second keys then
     const int twin = inGame && !quitShown ? port_TwinStick() : 0;
     // RT both accelerates and, on foot in TWIN STICK, fires: held from a car or while getting in one, it stays the
@@ -1678,7 +1719,7 @@ void port_UpdatePad()
     static const bool sNoKey = getenv("REG2_3D_NOKEY") != NULL;
     const bool viewPadDown = OwnPadDown(kViewControl);
     const bool viewKeyDown = !sNoKey && (sKeyDown[KeyFor(kViewControl)] || AltDown(kViewControl));
-    const bool viewDown = inGame && !quitShown && !chatting && (viewPadDown || viewKeyDown);
+    const bool viewDown = inGame && !quitShown && !chatting && ((viewPadDown && !modMenu) || viewKeyDown);
     if (viewDown && !sPrevView)
     {
         PortFrame3D::RequestViewToggle();

@@ -38,6 +38,7 @@
 #include "minimap_internal.hpp"
 bool port_DikHeld(DWORD dik);
 bool port_ChatTyping();
+int port_NetRoundPad();
 #endif
 
 // port/renderer/gbh_api.cpp: the port's own interface triangles (slot -1: no texture, colours r|g<<8|b<<16|a<<24).
@@ -115,6 +116,7 @@ const s32 kNumPages = 8;
 
 bool sOpen;
 u32 sHeldBack; // the player's keys a row's own press still holds down (ENTER AS PASSENGER): not his until let go
+u32 sPadKeys; // PadPress's, until the next logic step
 s32 sPage = kMainPage;
 s32 sSel[kNumPages];
 
@@ -2130,6 +2132,28 @@ u32 InputWord(u32 inputs)
     return sOpen ? 0u : inputs & ~sHeldBack;
 }
 
+bool Offered()
+{
+#if defined(GTA2_PORT_SDL)
+    if (port_ChatTyping() || port_NetRoundPad())
+    {
+        return false;
+    }
+#endif
+    return PortSettings::SeukoMod() && PortSettings::SeukoCheats() && InGame() && !gFrontend && !PortPauseMenu::IsOpen() &&
+           !PortSaves::Replaying();
+}
+
+bool IsOpen()
+{
+    return sOpen;
+}
+
+void PadPress(u32 keys)
+{
+    sPadKeys |= keys;
+}
+
 void AfterStep()
 {
     // The DirectX build has no compat/src/main.cpp: the plugins load at the first logic step (Load is idempotent).
@@ -2141,13 +2165,15 @@ void AfterStep()
     }
     KeysLoad();
     ReadKeys();
-    const bool f11 = Edge(static_cast<DWORD>(sMenuKeys[kKeyOpen]));
-    const bool up = Edge(static_cast<DWORD>(sMenuKeys[kKeyUp])) || Edge(DIK_UP);
-    const bool down = Edge(static_cast<DWORD>(sMenuKeys[kKeyDown])) || Edge(DIK_DOWN);
-    const bool left = Edge(DIK_LEFT);
-    const bool right = Edge(DIK_RIGHT);
-    const bool activate = Edge(static_cast<DWORD>(sMenuKeys[kKeyChoose])) || Edge(DIK_RETURN);
-    const bool back = Edge(static_cast<DWORD>(sMenuKeys[kKeyBack])) || Edge(DIK_ESCAPE);
+    const u32 padKeys = sPadKeys;
+    sPadKeys = 0;
+    const bool f11 = Edge(static_cast<DWORD>(sMenuKeys[kKeyOpen])) || (padKeys & kPadToggle);
+    const bool up = Edge(static_cast<DWORD>(sMenuKeys[kKeyUp])) || Edge(DIK_UP) || (padKeys & kPadUp);
+    const bool down = Edge(static_cast<DWORD>(sMenuKeys[kKeyDown])) || Edge(DIK_DOWN) || (padKeys & kPadDown);
+    const bool left = Edge(DIK_LEFT) || (padKeys & kPadLeft);
+    const bool right = Edge(DIK_RIGHT) || (padKeys & kPadRight);
+    const bool activate = Edge(static_cast<DWORD>(sMenuKeys[kKeyChoose])) || Edge(DIK_RETURN) || (padKeys & kPadChoose);
+    const bool back = Edge(static_cast<DWORD>(sMenuKeys[kKeyBack])) || Edge(DIK_ESCAPE) || (padKeys & kPadBack);
 
     // The GAME page's SEUKO MOD / CHEATS switches: off clears the game's cheat flags and keeps them clear.
     if (!PortSettings::SeukoCheats())
@@ -2188,7 +2214,11 @@ void AfterStep()
     else if (sOpen && sCapture != kCaptureNone)
     {
         // A key is asked for (the KEYS page, Insert on a row): the next one pressed is it and does nothing else.
-        for (s32 i = 1; i < 256; i++)
+        if (padKeys & (kPadBack | kPadToggle)) // a phone has no key to press
+        {
+            sCapture = kCaptureNone;
+        }
+        for (s32 i = 1; i < 256 && sCapture != kCaptureNone; i++)
         {
             if (sKeyHit[i])
             {
@@ -2264,6 +2294,10 @@ void AfterStep()
             if (back)
             {
                 Back();
+                if (!sOpen && (padKeys & kPadBack))
+                {
+                    sHeldBack = ~0u; // the pad's B is a control in the game too
+                }
             }
             if (Edge(DIK_INSERT))
             {

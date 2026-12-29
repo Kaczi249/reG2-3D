@@ -1701,6 +1701,13 @@ above. The tools (`tools/audit/`, `tools/models/modelviewer.py`) read the same v
 F11, `[`, `]`, `\` and Backspace are the defaults: the **KEYS** page sets each of the five (Enter on its row, then
 the key). The arrow keys, Enter and Escape always work in the open menu, whatever the five are set to.
 
+**Gamepad and touch** (GitHub #65): with **both** MOD MENU and CHEATS on, in a single-player game that is not paused
+(`PortModMenu::Offered`), the d-pad's up opens the menu (unless a control is bound to it) and the touch controls show a
+small **MOD** button in the strip along the top. Open, the d-pad or the left stick moves and changes, A chooses, B goes
+back; on a touch screen the menus' d-pad, OK and BACK do, all three on the right, clear of the panel. The pad's other
+controls (the camera view and the radio too) wait until it is closed. `pad.cpp` and `touch_controls.cpp` hand
+the presses over with `PortModMenu::PadPress`.
+
 While the menu is open the player's input word is empty — the game does not move and Escape does not pause it.
 
 | page | what it has |

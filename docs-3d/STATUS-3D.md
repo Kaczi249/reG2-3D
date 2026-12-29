@@ -3341,3 +3341,16 @@ The emulator, uncapped, LOW / MEDIUM / HIGH / ULTRA: day 135 / 413 / 413 / 251 f
 runs; the PC's GPU, so not a phone's speed).
 **Open.** A phone whose GPU is the limit pays 1.6 to 2.4 times more for a pixel. The frame-time controller answers with a smaller
 picture (LOW: 0.4 down to 0.25 of the frame), so it gets softer. How this comes out needs a real phone.
+
+## Turn 1091 — the mod menu from a gamepad and a touch screen (GitHub #65)
+
+- **Date:** 2026-12-30
+- **Area:** input
+- **Files:** `port/src/modmenu.cpp`, `port/src/modmenu.hpp`, `port/compat/src/pad.cpp`, `port/src/touch_controls.cpp`
+- **Verified:** hidden runs with the test API's `pad` and `touch` (a `REG2_TOUCH_DESKTOP` build): open, move, enter VEHICLES, change SPAWN REMAP, back, close; with CHEATS off no MOD button and the d-pad's up does nothing
+
+**Problem.** The mod menu opened with F11 alone, so Android had no way into it.
+**Fix.** The d-pad's up and a MOD touch button open it, only while MOD MENU and CHEATS are both on
+(`PortModMenu::Offered`); the d-pad, A and B (touch: the menus' d-pad, OK and BACK) drive it. The footer still names the
+keyboard's keys.
+**On a phone.** The owner tried it on a Mi 9 Lite (0.2.0-dev): it works.

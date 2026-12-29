@@ -12,6 +12,7 @@
 #include "languages.hpp"
 #include "menu.hpp"
 #include "minimap.hpp"
+#include "modmenu.hpp"
 #include "pause_menu.hpp"
 #include "settings.hpp"
 // reG2-3D (turn 693): the touch CAMERA button toggles the 2D/3D camera (PortFrame3D).
@@ -129,6 +130,7 @@ enum Label
     kCameraLabel,
     kAimLabel,
     kHandbrakeLabel,
+    kModLabel, // reG2-3D (GitHub #65): opens the mod menu
     kNumLabels,
 };
 
@@ -137,22 +139,22 @@ const char kLanguageCodes[] = "efgis";
 // reG2-3D (turn 693): every row gains CAMERA, the 2D/3D view toggle. Short (turn 1057): its button is a small one.
 const char* const kLabels[5][kNumLabels] = {
     {"ATTACK", "JUMP", "ENTER", "GAS", "BRAKE", "FIRE", "HORN", "EXIT", "OK", "BACK", "<", ">", "II", "^",
-     "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "AIM", "HAND-\nBRAKE"},
+     "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "AIM", "HAND-\nBRAKE", "MOD"},
     {"FRAPPER", "SAUTER", "MONTER", "GAZ", "FREIN", "TIRER", "KLAXON", "SORTIR", "OK", "RETOUR", "<", ">",
-     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "VISER", "FREIN\nA MAIN"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "VISER", "FREIN\nA MAIN", "MOD"}, // reG2-3D (turn 693)
     {"ANGRIFF", "SPRINGEN", "EIN-\nSTEIGEN", "GAS", "BREMSE", "FEUER", "HUPE", "AUS-\nSTEIGEN", "OK",
-     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAM", "ZIELEN", "HAND-\nBREMSE"}, // reG2-3D (turn 693)
+     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAM", "ZIELEN", "HAND-\nBREMSE", "MOD"}, // reG2-3D (turn 693)
     {"ATTACCA", "SALTA", "SALI", "GAS", "FRENO", "SPARA", "CLACSON", "SCENDI", "OK", "INDIETRO", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAM", "MIRA", "FRENO\nA MANO"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAM", "MIRA", "FRENO\nA MANO", "MOD"}, // reG2-3D (turn 693)
     {"ATACAR", "SALTAR", "SUBIR", "GAS", "FRENO", "DISPARAR", "CLAXON", "BAJAR", "OK", "ATRAS", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAM", "APUNTAR", "FRENO\nDE MANO"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAM", "APUNTAR", "FRENO\nDE MANO", "MOD"}, // reG2-3D (turn 693)
 };
 
 // The port's languages (PortLanguages): each label's key in <code>_ui.txt, NULL for the symbols. Drawn in the game's font
 // only, as lang kPortLabels; English where the translation lacks one.
 const char* const kLabelKeys[kNumLabels] = {"r2_327", "r2_328", "r2_329", "r2_330", "r2_331", "r2_332", "r2_333", "r2_334", "r2_335",
                                             "r2_336", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "r2_337", "r2_338", NULL, // reG2-3D (turn 693): CAMERA has no key
-                                            "r2_494", "r2_487"}; // the pad layout page's AIM and HANDBRAKE
+                                            "r2_494", "r2_487", NULL}; // the pad layout page's AIM and HANDBRAKE
 const s32 kPortLabels = 5;
 
 // The label in the table's glyph codes, '\n' between its lines.
@@ -250,6 +252,8 @@ const Button kButtons[] = {
     // A network game's round: SCORES held shows the scoreboard (the pad's Back), CHAT starts a line (F10)
     {kScoresLabel, kBackBit, -1, kInGame, 104, kStrip, 40, true},
     {kChatLabel, 0, -1, kInGame, 152, kStrip, 40, true, SDL_SCANCODE_F10},
+    // The mod menu, in SCORES' place: a network game has none (Active)
+    {kModLabel, 0, -1, kInGame, 104, kStrip, 40},
     {kOkLabel, kA, -1, kOnMenu, 18, 22, 84},
     {kBackLabel, kB, -1, kOnMenu, 28, 128, 64},
     {kCloseLabel, kB, -1, kOnMap, 16, 0, 56},
@@ -421,6 +425,10 @@ bool Active(const Button& b)
     {
         return false;
     }
+    if (b.mLabel == kModLabel && !PortModMenu::Offered())
+    {
+        return false;
+    }
     return (b.mModes & (1u << sMode)) && (!b.mNet || port_NetRoundPad());
 }
 
@@ -439,14 +447,15 @@ void Key(SDL_Scancode scancode, bool down)
 // OK would only cover its rows, so BACK alone stays, in the corner. A network game's results keep the pad's controls.
 bool TapMenu()
 {
-    return sMode == kMenu && PortSettings::MenuStyleNew() && port_NetRoundPad() != 2;
+    return sMode == kMenu && PortSettings::MenuStyleNew() && port_NetRoundPad() != 2 && !PortModMenu::IsOpen();
 }
 
 void DpadPlace(f32* pX, f32* pY, f32* pR)
 {
     const Layout& l = sLayout;
     *pR = kDpadSize * l.mUnit / 2;
-    *pX = l.mLeft + 36 * l.mUnit + *pR;
+    // The mod menu's panel is on the left: beside OK there
+    *pX = PortModMenu::IsOpen() ? l.mRight - 116 * l.mUnit - *pR : l.mLeft + 36 * l.mUnit + *pR;
     *pY = l.mBottom - 28 * l.mUnit - *pR;
 }
 
@@ -468,7 +477,7 @@ Mode CurrentMode()
         return kMap;
     }
     // A network game's results: the d-pad and OK choose the next map
-    if (!port_GameRunning() || PortPauseMenu::IsOpen() || port_NetRoundPad() == 2)
+    if (!port_GameRunning() || PortPauseMenu::IsOpen() || port_NetRoundPad() == 2 || PortModMenu::IsOpen())
     {
         return kMenu;
     }
@@ -912,6 +921,10 @@ void StartFinger(const SDL_TouchFingerEvent& t)
                 {
                     PortFrame3D::RequestViewToggle();
                 }
+                else if (kButtons[hit].mLabel == kModLabel)
+                {
+                    PortModMenu::PadPress(PortModMenu::kPadToggle);
+                }
                 else if (kButtons[hit].mKey) // reG2-3D (turn 1000)
                 {
                     Key(kButtons[hit].mKey, true);
@@ -968,7 +981,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
             return;
         }
     }
-    if (sMode == kMenu)
+    if (sMode == kMenu && !PortModMenu::IsOpen()) // the mod menu takes no pointer
     {
         f.mKind = kMouseFinger;
         // reG2-3D: where it went down, to tell a tap from a scroll
