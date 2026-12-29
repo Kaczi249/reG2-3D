@@ -1,0 +1,14 @@
+sound_obj::HandlePedVoiceEvent() gave an Elvis impersonator his random line whether he was alive or not (upstream's
+issue 170). A dead one is silent now, and does not run the lines' shared wait down for the living.
+
+--- a/Source/sound_obj.cpp
++++ b/Source/sound_obj.cpp
+@@ -6144,7 +6144,7 @@
+         }
+ 
+         s32 occupation = pPed->get_occupation();
+-        if (occupation == ped_ocupation_enum::elvis || occupation == ped_ocupation_enum::elvis_leader)
++        if ((occupation == ped_ocupation_enum::elvis || occupation == ped_ocupation_enum::elvis_leader) && !pPed->isDead())
+         {
+             if (!sElvisVoiceCooldown)
+             {
